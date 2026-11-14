@@ -101,6 +101,27 @@ namespace banana
 	static std::string sortKey(const Game& g) { return lower(g.sort.empty() ? g.title : g.sort); }
 
 	struct GlEntry { std::string name, sortname, genre, date, image, thumb, cart, boxback; };
+	// The box art of a gamelist.xml entry. Scrapers disagree on which tag holds it (Skraper / ES: <thumbnail> the box,
+	// <image> a screenshot; ROCKNIX's own lists: <image> the box, <thumbnail> the title screen), so the picture's folder
+	// or name decides: one in a box folder first, a title screen or screenshot only when there's nothing else.
+	static bool lowerHas(const std::string& p, std::initializer_list<const char*> words)
+	{
+		std::string l = p;
+		for (char& c : l) c = (char)tolower((unsigned char)c);
+		for (const char* w : words) if (l.find(w) != std::string::npos) return true;
+		return false;
+	}
+	static std::string gamelistBox(const std::string& thumb, const std::string& image)
+	{
+		auto boxy = [](const std::string& p) { return lowerHas(p, { "/box/", "/boxart/", "/boxarts/", "/box2d/", "/covers/", "/cover/", "-box.", "-boxart.", "-thumb.", "-cover." }); };
+		auto screen = [](const std::string& p) { return lowerHas(p, { "/label/", "/labels/", "/title/", "/titles/", "/titlescreens/", "/screenshot", "/snap", "/images/screens", "-image.", "-title.", "-screenshot.", "-snap." }); };
+		const bool t = exists(thumb), i = exists(image);
+		if (t && boxy(thumb)) return thumb;
+		if (i && boxy(image)) return image;
+		if (t && !screen(thumb)) return thumb;
+		if (i && !screen(image)) return image;
+		return t ? thumb : i ? image : "";
+	}
 
 	static std::string xmlText(const std::string& block, const char* tag)
 	{
@@ -682,7 +703,7 @@ namespace banana
 						g.genre = trim(cut == std::string::npos ? genre : genre.substr(0, cut));
 						const std::string& d = it->second.date;
 						if (d.size() >= 4 && d.compare(0, 4, "0000") && std::all_of(d.begin(), d.begin() + 4, ::isdigit)) g.year = d.substr(0, 4);
-						g.box = exists(it->second.thumb) ? it->second.thumb : (exists(it->second.image) ? it->second.image : "");
+						g.box = gamelistBox(it->second.thumb, it->second.image);
 						if (exists(it->second.cart)) g.cart = it->second.cart;
 						if (exists(it->second.boxback)) g.label = it->second.boxback;
 					}

@@ -94,6 +94,10 @@ TA=$OUT/thor-art; rm -rf "$TA"; mkdir -p "$TA/data"; cp -r "$FX/roms" "$TA/"; cp
 echo "setup 2" > "$TA/data/setup-done"; echo "theme = user:thor-oled" >> "$TA/data/settings.conf"
 convert -size 140x200 xc:'#c82828' "$TA/roms/nds/media/box/Banana Kart DS.png" 2>/dev/null
 convert -size 300x200 xc:'#2828c8' -quality 90 "$TA/roms/nds/media/box/Monkey Puzzle League.jpg" 2>/dev/null
+# (and the box over a title screen: a gamelist.xml whose <thumbnail> is the title screen, in label/, and <image> the box,
+# as ROCKNIX's 3DS list has them: the tall red box must be the one shown)
+mkdir -p "$TA/roms/nds/media/label"; convert -size 320x192 xc:'#2828c8' "$TA/roms/nds/media/label/Banana Kart DS.png" 2>/dev/null
+printf '<gameList><game><path>./Banana Kart DS.nds</path><name>Banana Kart DS</name><image>./media/box/Banana Kart DS.png</image><thumbnail>./media/label/Banana Kart DS.png</thumbnail></game></gameList>\n' > "$TA/roms/nds/gamelist.xml"
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-art-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \

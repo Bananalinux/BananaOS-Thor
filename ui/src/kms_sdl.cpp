@@ -110,7 +110,7 @@ namespace banana
 	}
 
 	// the views of sway's tree: each one's container id, output, whether it is fullscreen and focused, its pid
-	struct SwayView { long id; std::string output; int ox, oy; bool fs, focused; long pid; std::string name; };
+	struct SwayView { long id; std::string output; int ox, oy; bool fs, focused; long pid; std::string name; bool visible; };
 	static void swayViews(const JVal* n, std::string out, int ox, int oy, std::vector<SwayView>& v)
 	{
 		if (!n || !n->isObj()) return;
@@ -120,7 +120,7 @@ namespace banana
 			if (const JVal* r = n->get("rect")) { ox = (int)r->num("x"); oy = (int)r->num("y"); }
 		}
 		if (n->num("pid", 0) > 0)
-			v.push_back({ (long)n->num("id"), out, ox, oy, n->num("fullscreen_mode") == 1, n->flag("focused"), (long)n->num("pid"), n->str("name") });
+			v.push_back({ (long)n->num("id"), out, ox, oy, n->num("fullscreen_mode") == 1, n->flag("focused"), (long)n->num("pid"), n->str("name"), n->flag("visible") });
 		for (const char* k : { "nodes", "floating_nodes" })
 			if (const JVal* a = n->get(k))
 				if (a->isArr()) for (const JPtr& c : a->arr) swayViews(c.get(), out, ox, oy, v);
@@ -442,15 +442,28 @@ namespace banana
 			exposed = true; sdlDue = monoNs();
 			// (an output that went away and came back - a VT handed to a game and back - had sway move our window to
 			// the other output, where it stayed hidden behind the top one: each window back on its own output)
+			// (or left on a workspace of its output that is no longer the one shown, not fullscreen: sway made a new one)
 			if (leased < 0 && !sdlSheet)
-				for (const SwayView& v : swayTree())
+			{
+				std::vector<SwayView> views = swayTree();
+				for (const SwayView& v : views)
 					for (int sc = 0; sc < 2; sc++)
-						if (v.pid == (long)getpid() && sdlWin[sc] && v.name == (sc == 0 ? "banana-ui top" : "banana-ui bottom") &&
-							!sdlOut[sc].empty() && v.output != sdlOut[sc])
-						{
-							fprintf(stderr, "banana-ui: display (SDL): screen %d's window was on %s: back to %s\n", sc, v.output.c_str(), sdlOut[sc].c_str());
-							swayRun("[con_id=" + std::to_string(v.id) + "] move window to output " + sdlOut[sc] + ", fullscreen enable");
-						}
+					{
+						if (v.pid != (long)getpid() || !sdlWin[sc] || v.name != (sc == 0 ? "banana-ui top" : "banana-ui bottom") ||
+							sdlOut[sc].empty() || (v.output == sdlOut[sc] && v.visible && v.fs))
+							continue;
+						// the workspace its output shows now
+						std::string ws;
+						if (JPtr w = parseJson(swayAsk(1, "")))
+							if (w->isArr())
+								for (const JPtr& e : w->arr)
+									if (e->str("output") == sdlOut[sc] && e->flag("visible")) ws = e->str("name");
+						fprintf(stderr, "banana-ui: display (SDL): screen %d's window was %s on %s: back to %s%s\n", sc,
+							v.visible ? "shown" : "hidden", v.output.c_str(), sdlOut[sc].c_str(), ws.empty() ? "" : (" workspace " + ws).c_str());
+						swayRun("[con_id=" + std::to_string(v.id) + "] " + (ws.empty() ? "move window to output " + sdlOut[sc] :
+							"move container to workspace \"" + ws + "\"") + ", fullscreen enable");
+					}
+			}
 		}
 		SDL_Event ev;
 		bool redraw = false;

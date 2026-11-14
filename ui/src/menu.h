@@ -32,6 +32,9 @@ namespace banana
 		virtual bool animating() const = 0;
 		virtual void setLog(std::function<void(const std::string&)> log) = 0;
 		virtual void trim() {}	// a game is starting: drawn pictures it can make again let go (the memory is the game's)
+		// the screensaver (main.cpp's Saver: the AYN Thor's OLED panels after a while untouched): on, the menu draws its
+		// theme's saver screens instead of its own; false when it has none (then the menu stays as it is)
+		virtual bool setSaver(bool /*on*/) { return false; }
 		// workOnce guards what it shares with the drawing itself: the worker may run it without the UI's lock
 		virtual bool ownLocking() const { return false; }
 	};

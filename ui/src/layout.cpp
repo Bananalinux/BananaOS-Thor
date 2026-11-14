@@ -54,7 +54,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -661,6 +661,7 @@ namespace banana
 			std::string rest;
 			if (nId == HOOK("time")) { usedTime = true; out = EV(now - start); return true; }
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
+			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
@@ -1638,6 +1639,8 @@ namespace banana
 			return nullptr;
 		}
 
+		double saverAt = 0;		// when it came on (the hook "saverTime": ms since)
+		bool saver = false;		// the screensaver: only the theme's "saver.top" / "saver.bottom" screens are drawn
 		void render()
 		{
 			hits.clear();
@@ -1664,6 +1667,15 @@ namespace banana
 				ss.parent = &vs;
 				ss.set("screen", EV((double)screen));
 				Frame f{ screenStage ? ax : 0, screenStage ? ay : 0, 1, 1, screen };
+				auto sv = screens.find(std::string("saver.") + side);
+				if (saver)
+				{
+					if (sv != screens.end())
+						for (size_t i = 0; i < sv->second.size(); i++) renderNode(sv->second[i].get(), ss, f, scrW, scrH, std::string("saver.") + side + std::to_string(i));
+					else m->be->fill(0, 0, 4096, 4096, rnds::Color{ 0, 0, 0, 1 });
+					m->be->endScreen();
+					continue;
+				}
 				if (const auto* nodes = screenFor(viewName(), side))
 					for (size_t i = 0; i < nodes->size(); i++) renderNode((*nodes)[i].get(), ss, f, scrW, scrH, std::string(side) + std::to_string(i));
 				auto all = screens.find(std::string("all.") + side);
@@ -2215,6 +2227,13 @@ namespace banana
 	}
 
 	void LayoutMenu::render() { d->render(); }
+	bool LayoutMenu::setSaver(bool on)
+	{
+		if (on && d->screens.find("saver.top") == d->screens.end() && d->screens.find("saver.bottom") == d->screens.end()) return false;
+		if (on && !d->saver) d->saverAt = d->now;
+		d->saver = on;
+		return true;
+	}
 	bool LayoutMenu::renderChrome(const std::string& name, int screen) { return d->renderChrome(name, screen); }
 
 	bool LayoutMenu::animating() const

@@ -1216,6 +1216,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		}
 		else if (op == "lib") { int s = 0, g = 0; cs >> s >> g; lib.openLibrary(s); ui.setLibrary(s, g); }
 		else if (op == "wait") { double ms = 0; cs >> ms; now += ms; }
+		// saver on|off: the screensaver's screens (what the main loop shows after screensaver_seconds untouched)
+		else if (op == "saver") { std::string v; cs >> v; logf("saver %s: %s", v.c_str(), ui.setSaver(v == "on") ? "shown" : "no saver screens"); }
 		// mark: the game the menu is on as one running (its shelf and its file, what a launch keeps); findgame: found
 		// again as the Home menu does, the menu put on it; rescan: the card read again meanwhile
 		else if (op == "mark")
@@ -2815,6 +2817,23 @@ int main(int argc, char** argv)
 	// path comes from bananad. It runs only for a RetroArch game whose panel is the bottom screen (Mode A): the menu
 	// and every other program keep the bottom screen awake, so ownership is never taken here, only by runGame().
 	BottomIdle bottomIdle;
+	// The screensaver (the AYN Thor's two OLED panels: a still menu would burn in): after settings.conf's
+	// screensaver_seconds (15 on a Thor, 0 = off elsewhere) with no button and no touch, while the menu is up and
+	// Settings closed, the menu draws its theme's saver screens (LayoutMenu::setSaver); the first press or touch only
+	// wakes it (swallowed, with its release), what's pressed after acts as usual
+	struct { double seconds = 0, last = 0; bool on = false; Key swallow = Key::NONE; bool swallowTouch = false; } saver;
+	auto saverReload = [&]()
+	{
+		std::string board;
+		if (const char* b = getenv("BANANA_BOARD")) board = b;
+		else { std::ifstream bf("/etc/banana/board"); std::getline(bf, board); }
+		while (!board.empty() && isspace((unsigned char)board.back())) board.pop_back();
+		const char* def = board == "thor" ? "15" : "0";
+		std::string v = getConfValue(o.data + "/settings.conf", "screensaver_seconds", getConfValue("/etc/banana/settings.conf", "screensaver_seconds", def));
+		saver.seconds = std::max(0.0, atof(v.c_str()));
+		saver.last = nowMs();
+	};
+	saverReload();
 	auto bottomReload = [&]()
 	{
 		auto cv = [&](const char* k, const char* d) { return getConfValue(o.data + "/settings.conf", k, getConfValue("/etc/banana/settings.conf", k, d)); };
@@ -2912,6 +2931,7 @@ int main(int argc, char** argv)
 			lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
 			sound.enabled = settings["sounds"] != "off";
 			bottomReload();	// the idle dim's timeout or level may have changed
+			saverReload();
 			ui->dataChanged();
 			sound.play("select");
 			break;
@@ -2983,8 +3003,40 @@ int main(int argc, char** argv)
 	auto isHome = [&](int code) { return std::find(homeCodes.begin(), homeCodes.end(), code) != homeCodes.end(); };
 	struct { bool on = false, quick = false, resume = false, end = false; pid_t pid = 0; std::string rom, next; double told = 0; } home;
 	std::function<void(const bool&)> mainLoop;	// (the menu's own loop, below: run here until the game is gone back to)
+	auto saverOff = [&](const char* why)
+	{
+		if (!saver.on) return;
+		std::lock_guard<std::mutex> l(worker.uiLock);
+		ui->setSaver(false);
+		saver.on = false;
+		saver.last = nowMs();
+		dirty = true;
+		logf("screensaver: off (%s)", why);
+	};
 	auto handle = [&](const InputEvent& ev)
 	{
+		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
+		if (!home.on)
+		{
+			const bool down = ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN;
+			if (saver.on)
+			{
+				if (down)
+				{
+					saverOff(ev.type == InputEvent::PRESS ? "a button" : "a touch");
+					saver.swallow = ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
+					saver.swallowTouch = ev.type == InputEvent::TOUCH_DOWN;
+				}
+				return;
+			}
+			if (ev.type == InputEvent::RELEASE && saver.swallow != Key::NONE && ev.key == saver.swallow) { saver.swallow = Key::NONE; return; }
+			if (saver.swallowTouch && (ev.type == InputEvent::TOUCH_MOVE || ev.type == InputEvent::TOUCH_UP))
+			{
+				if (ev.type == InputEvent::TOUCH_UP) saver.swallowTouch = false;
+				return;
+			}
+			if (down || ev.type == InputEvent::TOUCH_MOVE) saver.last = nowMs();
+		}
 		// (the bottom screen's idle dim is a game-panel thing only, so its touch handling is in gamePanel's own sink)
 		// the Home button over a stopped game: back into it
 		if (home.on && isHome(ev.code)) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }
@@ -4046,6 +4098,7 @@ int main(int argc, char** argv)
 		logf("game end: the menu back in %.0f ms (its iris over; the panels open in %.0f ms, %d retries)", gameEnded - ended,
 			opened - ended, openTries);
 		dirty = true;
+		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
 		batteryDue = true;	// a step passed during the game shows now
 	};
 
@@ -4291,6 +4344,13 @@ int main(int argc, char** argv)
 			if (fetchNotice.check(o.data, now)) { logf("notice: %s", fetchNotice.title.c_str()); settingsView.offerSd2Roms(); dirty = true; }
 		}
 
+		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
+		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (ui->setSaver(true)) { saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds); }
+			else saver.seconds = 0;	// (a theme with no saver screens: nothing to show, the timer stops)
+		}
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4339,6 +4399,11 @@ int main(int argc, char** argv)
 		{
 			int b = boost.wake(nowMs());
 			if (b >= 0 && (timeout < 0 || b < timeout)) timeout = b;
+		}
+		if (!saver.on && saver.seconds > 0 && !want && !drawn)
+		{
+			int s = std::max(1, (int)(saver.last + saver.seconds * 1000 - nowMs() + 1));
+			if (timeout < 0 || s < timeout) timeout = s;
 		}
 		int toMinute = (int)((60 - wall % 60) * 1000);
 		if (timeout < 0 || timeout > toMinute) timeout = want || drawn ? timeout : toMinute;

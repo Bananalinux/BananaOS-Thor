@@ -47,6 +47,7 @@ namespace banana
 		void finishWork() override { while (workOnce()) {} }
 		void setNotifiers(std::function<void()> queued, std::function<void()> finished) override { mQueued = queued; mFinished = finished; }
 		bool animating() const override;
+		bool setSaver(bool on) override;
 		void setLog(std::function<void(const std::string&)> log) override;
 		bool ownLocking() const override { return true; }	// (the jobs share only the queue, under jm)
 		// what was wrong with the theme (shown on the top screen with "debug": true, and logged)

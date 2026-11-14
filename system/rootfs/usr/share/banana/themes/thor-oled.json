@@ -147,6 +147,30 @@
   "hints": { "home": [["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
 
   "components": {
+    // the screensaver (main.cpp's Saver, the AYN Thor's OLED panels): the logo's bananas raining down a black screen, each
+    // one its own size, speed and place (from its index: rx, ry, rk, 0..1), the larger ones nearer (faster, brighter),
+    // swaying a little; nothing stands still, nothing stays lit in one place. n logos, seed apart per screen
+    "logorain": {
+      "type": "group", "children": [
+        { "type": "rect", "fill": "#000000" },
+        { "type": "list", "source": "range", "count": "=n", "direction": "row", "x": 0, "y": 0, "w": "100%", "h": "100%",
+          "itemW": 0, "itemH": "=H", "gap": 0, "scrollMode": "none",
+          "item": {
+            "type": "group", "w": "=W", "h": "=H",
+            "with": { "rx": "=mod(sin((i + seed) * 12.9898) * 43758.5453, 1)", "ry": "=mod(sin((i + seed) * 78.233) * 24634.6345, 1)",
+                      "rk": "=mod(sin((i + seed) * 39.346) * 11135.1716, 1)" },
+            "children": [
+              { "type": "group",
+                "with": { "k": "=2 + floor(4 * rk)", "t": "=saverTime / 1000" },
+                "children": [
+                  { "type": "image", "src": "thor-oled/banana-rain.png", "fit": "pixelContain",
+                    "w": "=29 * k", "h": "=31 * k",
+                    "x": "=rx * (W - 29 * k) + sin(t * (0.4 + 0.5 * ry) + i) * 10 * k",
+                    "y": "=mod(t * (30 + 45 * k) + ry * (H + 200), H + 200) - 100",
+                    "opacity": "=0.3 + 0.16 * (k - 2) + 0.1 * ry" }
+                ] }
+            ] } }
+      ] },
     // a surface of the material hp px high: the gradient, the lit line along its top, a hairline round it
     "mat": {
       "type": "rect", "border": "=2 * u", "borderColor": "=hair",
@@ -346,6 +370,8 @@
   },
 
   "screens": {
+    // the screensaver: both screens raining logos (setSaver; nothing else drawn meanwhile)
+    "saver": { "top": [ { "use": "logorain", "with": { "n": 40, "seed": 0 } } ], "bottom": [ { "use": "logorain", "with": { "n": 20, "seed": 100 } } ] },
     // the status bar over every view
     "all": { "top": [ { "use": "statusbar" } ] },
 

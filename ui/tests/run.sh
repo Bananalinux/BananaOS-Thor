@@ -117,6 +117,24 @@ set -- $(convert "$OUT/thor-shot-sel-top.png" -format "%[fx:int(255*p{1800,540}.
 [ "${2:-0}" -gt 40 ] && [ "${2:-0}" -gt $(( ${1:-0} + 20 )) ] || { echo "FAIL thor-shot: the screenshot isn't behind the selected game ($*)"; fail=1; }
 set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
+# the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the
+# RG DS's own theme has none (the main loop then never starts it)
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/thor-saver-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TA/roms" --data "$TA/data" \
+    --script "home 0; wait 300; saver on; wait 16; shot a; wait 1500; shot b; saver off; wait 16; shot c" 2> "$OUT/thor-saver.log" || { echo "FAIL thor-saver: banana-ui exited $?"; fail=1; }
+grep -q 'saver on: shown' "$OUT/thor-saver.log" || { echo "FAIL thor-saver: Thor OLED's saver screens weren't shown"; fail=1; }
+for sc in top bot; do
+    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+        { echo "FAIL thor-saver: the $sc screen's logos don't move"; fail=1; }
+    awk "BEGIN { exit !($(convert "$OUT/thor-saver-a-$sc.png" -fill white +opaque black -format '%[fx:mean]' info: 2>/dev/null || echo 0) > 0.01) }" ||
+        { echo "FAIL thor-saver: the $sc screen has no logos"; fail=1; }
+done
+[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+    { echo "FAIL thor-saver: the menu didn't come back after it"; fail=1; }
+"$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"
+grep -q 'saver on: no saver screens' "$OUT/rgds-saver.log" || { echo "FAIL rgds-saver: the RG DS theme took a screensaver"; fail=1; }
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
 grep -q 'splash boot at 1390 ms' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: no boot animation at the Thor's shapes ($(grep -m1 splash "$OUT/thor-oled.log"))"; fail=1; }

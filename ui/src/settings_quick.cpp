@@ -98,6 +98,8 @@ namespace banana
 		for (int i = 0; i < (int)items.size(); i++) if (items[i].kind == Item::VOLUME) { qRows.push_back(i); break; }
 		if (!gRomFile.empty())
 		{
+			// over a game: Quit game first among the choices (the owner: easy to leave a game; -2), then its mode (-1)
+			qRows.push_back(-2);
 			qRows.push_back(-1);
 			qPerf = 0;
 			const std::string pf = gamePerf(gRomFile);
@@ -118,6 +120,7 @@ namespace banana
 		std::string r = "sel=" + std::to_string(qSel);
 		for (int q : qRows)
 		{
+			if (q == -2) { r += " quit"; continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
 			r += " " + (it.key.empty() ? std::string("volume") : it.key) + "=" + (it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "?");
@@ -129,6 +132,7 @@ namespace banana
 	{
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
+		if (q == -2) return QUIT_GAME;
 		if (q < 0)
 		{
 			// the game's performance mode: saved for it (main.cpp applies it again as the game goes on)
@@ -298,7 +302,8 @@ namespace banana
 			std::string label, value;
 			bool slider = false;
 			float frac = 0;
-			if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
+			if (q == -2) { label = "Quit game"; value = ""; }
+			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
 			{
 				const Item& it = items[q];
@@ -315,7 +320,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -459,7 +464,8 @@ namespace banana
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u;
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
-			if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
+			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "poweroff"; lit = true; }
+			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
 			{
 				const Item& it = items[q];

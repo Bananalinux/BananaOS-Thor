@@ -126,10 +126,13 @@ grep -q '^sgdb_key=KEY123$' "$TS/data/accounts.conf" || { echo "FAIL thor accoun
 # choices three a row (down from the last slider is the game's mode, right of it the fan); A steps a choice and the
 # game's mode is kept for the game; a tap on a slider sets its level; the meters show what the sysstat tool says; B closes
 printf '#!/bin/sh\nprintf "cpu=20\\ncpu_mhz=2710\\ncpu_c=50\\ngpu=4\\ngpu_mhz=680\\ngpu_c=44\\nmem_used_mb=2048\\nmem_total_mb=7300\\nmem_pct=28\\npower_mw=3300\\npower_state=Charging\\nbattery=100\\nfan_pct=16\\n"\n' > "$TS/sysstat"; chmod +x "$TS/sysstat"
-ts_run quick "home 0; quick $TS/roms/nds/Peel Quest.nds; quickstate; shot quick; press down; press down; press down; press a; quickstate; press right; press a; quickstate; press up; quickstate; touch 1 320 130; quickstate; press b; quickstate" BANANA_SYSSTAT="$TS/sysstat"
-ts_check quick "quickstate: sel=0 top=[0-9]* bottom=[0-9]* volume=[0-9]* perf= fan=[a-z]* leds=[a-z]* leds_level=[a-z]* leds_effect=[a-z]*"
-ts_check quick "quickstate: sel=3 .* perf=powersave fan=moderate"
-ts_check quick "quickstate: sel=4 .* perf=powersave fan=a"
+# (over a game, Quit game is the first tile: A on it asks the Home menu to end the game, main.cpp's homeMenu)
+ts_run quick "home 0; quick $TS/roms/nds/Peel Quest.nds; quickstate; shot quick; press down; press down; press down; quickstate; press a; press right; press a; quickstate; press right; press a; quickstate; press up; quickstate; touch 1 320 130; quickstate; press b; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quick "quickstate: sel=0 top=[0-9]* bottom=[0-9]* volume=[0-9]* quit perf= fan=[a-z]* leds=[a-z]* leds_level=[a-z]* leds_effect=[a-z]*"
+ts_check quick "quickstate: sel=3 .* quit perf= "
+ts_check quick "press a: settings result 13"
+ts_check quick "quickstate: sel=4 .* perf=powersave fan=moderate"
+ts_check quick "quickstate: sel=5 .* perf=powersave fan=a"
 ts_check quick "quickstate: sel=2 "
 ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=60 "
 ts_check quick "quickstate: closed"

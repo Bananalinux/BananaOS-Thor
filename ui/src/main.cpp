@@ -2914,11 +2914,13 @@ int main(int argc, char** argv)
 	};
 
 	// what a change on the settings screen means for the menu (called with uiLock held)
+	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
 	auto applySettings = [&](Settings::Result r)
 	{
 		switch (r)
 		{
 		case Settings::MOVED: sound.play("scroll"); break;
+		case Settings::QUIT_GAME: sound.play("select"); quitGameAsked = true; logf("home: Quit game"); break;
 		case Settings::LANGUAGE:
 			// every text cached in the menus is in the old language: banana-ui starts again (init runs it anew)
 			logf("language changed to %s: starting again", getConfValue(o.data + "/settings.conf", "language", "en").c_str());
@@ -3377,19 +3379,21 @@ int main(int argc, char** argv)
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
 	};
-	// the Home button while a game runs: its press and release timed (a tap: the menu; two seconds: the quick menu)
+	// the Home button while a game runs: its press and release timed (a tap: the quick menu; two seconds: the menu)
 	struct HomeTap
 	{
 		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
 		double down = 0;
-		int ask = 0;	// 1 the menu, 2 the quick menu
+		int ask = 0;	// 1 the menu (held), 2 the quick menu (a tap)
 		void event(const InputEvent& ev)
 		{
 			if (!codes || std::find(codes->begin(), codes->end(), ev.code) == codes->end()) return;
 			if (ev.type == InputEvent::PRESS) down = nowMs();
-			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 1; }
+			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 2; }
 		}
-		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 2; } }	// (held 2 s: the quick menu; the owner's call, 2026-11-14)
+		// (a tap: the quick menu, Quit game first among its tiles; held 2 s: the whole menu over the stopped game. The
+		// owner's call, 2026-11-14: the Thor menu on one press, and an easy way out of a game)
+		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 1; } }
 		int take() { int a = ask; ask = 0; return a; }
 	};
 	// a game that has both panels (through leaseBoth) and no game panel: only the Home button is the menu's
@@ -3403,6 +3407,11 @@ int main(int argc, char** argv)
 		const int pidFd = (int)syscall(SYS_pidfd_open, pid, 0);
 		HomeTap tap;
 		tap.codes = &homeCodes;
+		// the virtual terminal the menu's screens are on: a game that takes the panels by switching to another one
+		// (BananaDS on the Thor: VT12, DRM master from sway) has its own Home button handling; the menu can't draw
+		// there, and stopping the game behind a menu nobody sees would hang it, so Home is left to the game meanwhile
+		auto activeVt = []() { std::ifstream f("/sys/class/tty/tty0/active"); std::string v; std::getline(f, v); return v; };
+		const std::string menuVt = activeVt();
 		for (;;)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
@@ -3410,6 +3419,13 @@ int main(int argc, char** argv)
 			tap.tick(nowMs());
 			if (int a = tap.take())
 			{
+				if (!menuVt.empty() && activeVt() != menuVt)
+				{
+					logf("home: the game has the screens on %s (the menu's: %s), its own Home button handling", activeVt().c_str(), menuVt.c_str());
+					tap = HomeTap();
+					tap.codes = &homeCodes;
+					continue;
+				}
 				homeMenu(pid, a == 2);
 				// (the presses made in the menu aren't the game's Home presses)
 				tap = HomeTap();
@@ -4138,6 +4154,8 @@ int main(int argc, char** argv)
 	while (!quit && !stop)
 	{
 		// the quick menu over a stopped game is its page and nothing else: closed (B), the game goes on
+		if (home.on && quitGameAsked) { quitGameAsked = false; home.end = true; home.next.clear(); home.resume = true; continue; }
+		quitGameAsked = false;
 		if (home.on && home.quick && !settingsView.isOpen()) { home.resume = true; continue; }
 #ifdef __ANDROID__
 		// Android: the Home button held over a game (the app times it): the quick menu on an overlay of the bottom

@@ -51,5 +51,17 @@ ok log "backlight off 1"; ok log "backlight on 1"
 : > "$T/log"
 env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" nds "/roms/nds/a.nds"
 grep -q "backlight" "$T/log" && { echo "FAIL rocknix services: the DS's bottom screen was darkened"; fail=1; }
+# a Ports script that uses both screens (PokeDaisy's launcher: POCKET_SCREENS) keeps the bottom one lit; another doesn't
+: > "$T/log"; mkdir -p "$T/ports"
+printf '#!/bin/bash
+export POCKET_SCREENS=${POCKET_SCREENS:-two}
+' > "$T/ports/PokeDaisy.sh"
+printf '#!/bin/bash
+echo hello
+' > "$T/ports/Other.sh"
+env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" ports "$T/ports/PokeDaisy.sh"
+grep -q "backlight" "$T/log" && { echo "FAIL rocknix services: PokeDaisy's bottom screen was darkened"; fail=1; }
+env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" ports "$T/ports/Other.sh"
+grep -q "backlight off 1" "$T/log" || { echo "FAIL rocknix services: a one-screen port's bottom screen wasn't darkened"; fail=1; }
 [ $fail = 0 ] && echo "rocknix services: all passed"
 exit $fail

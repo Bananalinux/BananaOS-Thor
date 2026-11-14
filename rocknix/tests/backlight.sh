@@ -34,6 +34,12 @@ grep -qx 'display.brightness=30' "$T/system.cfg" && grep -qx 'display.brightness
     bad "ROCKNIX's settings: $(tr '\n' ' ' < "$T/system.cfg")"
 run off 1; [ "$(cat "$T/thor/class/backlight/ae94000.dsi.0/brightness")" = 0 ] || bad "off 1"
 run on 1; [ "$(cat "$T/thor/class/backlight/ae94000.dsi.0/brightness")" = 614 ] || bad "on 1 didn't restore"
+# with no level kept (a Thor nobody set the brightness on in Settings): "on" brings back the level "off" took, not 0
+# (the owner's bottom screen stayed dark after PokeDaisy, 2026-11-14)
+mv "$T/data/backlight" "$T/data/backlight.kept"; echo 1500 > "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+run off 1; run on 1; [ "$(cat "$T/thor/class/backlight/ae94000.dsi.0/brightness")" = 1500 ] || bad "on 1 with nothing kept: $(cat "$T/thor/class/backlight/ae94000.dsi.0/brightness")"
+run off 1; run off 1; run on 1; [ "$(cat "$T/thor/class/backlight/ae94000.dsi.0/brightness")" = 1500 ] || bad "off twice lost the level"
+mv "$T/data/backlight.kept" "$T/data/backlight"
 echo 1 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; run restore
 [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 3276 ] || bad "restore"
 # the RG DS: backlight0 and backlight1 under no DSI host, backlight1 the top

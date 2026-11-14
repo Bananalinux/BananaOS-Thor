@@ -97,8 +97,17 @@ restore)
     for s in 0 1; do v=$(kept $s); [ -n "$v" ] && [ "$v" -gt 0 ] && write $s $v; done
     sync
     ;;
-off) write "$2" 0; mkdir -p "$RUN"; touch "$RUN/backlight-off-$2" ;;
-on) rm -f "$RUN/backlight-off-$2"; v=$(kept "$2"); [ -n "$v" ] && [ "$v" -gt 0 ] && write "$2" $v ;;
+# (off keeps the level it turned off in its marker, once: "on" brings that back when banana/backlight keeps none - a
+# Thor whose brightness nobody set in Settings stayed dark after a game, 2026-11-14 - and a second "off" doesn't
+# overwrite it with the 0 of the first)
+off)
+    mkdir -p "$RUN"
+    [ -s "$RUN/backlight-off-$2" ] || { v=$(get "$2"); echo "${v:-}" > "$RUN/backlight-off-$2"; }
+    write "$2" 0 ;;
+on)
+    was=$(cat "$RUN/backlight-off-$2" 2>/dev/null); rm -f "$RUN/backlight-off-$2"
+    v=$(kept "$2"); [ -n "$v" ] && [ "$v" -gt 0 ] || v=$was
+    [ -n "$v" ] && [ "$v" -gt 0 ] && write "$2" $v ;;
 sync) sync ;;
 *) echo "backlight names | get <0|1> | set <0|1> <0-1000> | restore | off <0|1> | on <0|1> | sync" >&2; exit 2 ;;
 esac

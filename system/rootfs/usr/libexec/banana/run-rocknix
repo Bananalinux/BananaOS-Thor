@@ -65,6 +65,9 @@ fi
 # the bottom screen
 bottom=$(conf bottom_in_games); [ -n "$bottom" ] || bottom=auto
 case $SYSTEM in nds|ndsiware|3ds|n3ds|gameandwatch|wiiu|dsi) two=1 ;; *) two= ;; esac
+# (a Ports script that puts something on both screens: PokeDaisy's launcher, POCKET_SCREENS; its companion and a DS
+# game's touch screen are on the bottom one, which was dark)
+[ "$SYSTEM" = ports ] && grep -qs 'POCKET_SCREENS' "$ROM" && two=1
 dark=
 case $bottom in off) dark=1 ;; auto) [ -z "$two" ] && dark=1 ;; esac
 [ -n "$BANANA_RA_CMD" ] && dark=	# (the game panel is on it)

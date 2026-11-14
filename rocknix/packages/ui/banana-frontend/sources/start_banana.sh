@@ -34,6 +34,24 @@ echo "pipewire @DEFAULT_AUDIO_SINK@" > "$RUN/mixer"
 LOG=${DATA}/logs/banana-ui.log
 [ -f "${LOG}" ] && mv -f "${LOG}" "${LOG}.1"
 
+# BananaDS's settings (the AYN Thor: BananaDS in /storage/bananads, which it reads its bananads.conf from): the menu's
+# BananaDS page and its game options write /data/bananads, the folder made BananaDS's own. What was written to the menu's
+# separate folder before is merged in first (its keys win: the owner's choices there never reached BananaDS)
+if [ -d /storage/bananads ] && [ ! -L "${D}/bananads" ]; then
+  if [ -f "${D}/bananads/bananads.conf" ]; then
+    touch /storage/bananads/bananads.conf
+    while IFS= read -r line; do
+      key=$(echo "${line%%=*}" | sed 's/[[:space:]]*$//'); [ -n "$key" ] || continue
+      case "$key" in \#*) continue ;; esac
+      grep -v "^[[:space:]]*${key}[[:space:]]*=" /storage/bananads/bananads.conf > /storage/bananads/bananads.conf.new
+      echo "$line" >> /storage/bananads/bananads.conf.new
+      mv -f /storage/bananads/bananads.conf.new /storage/bananads/bananads.conf
+    done < "${D}/bananads/bananads.conf"
+  fi
+  rm -rf "${D}/bananads"
+  ln -s /storage/bananads "${D}/bananads"
+fi
+
 # the menu's own app launchers (the Apps tab of the Thor's tabs home: Library::inApps "banana-apps"): ROCKNIX's Steam
 # (Big Picture; its Install Steam tool in a terminal while it isn't installed)
 mkdir -p "${D}/apps"

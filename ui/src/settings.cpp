@@ -725,9 +725,20 @@ namespace banana
 		// then a page for each emulator's own settings, in that emulator's files, both whichever is chosen (to set one up
 		// before switching to it). Both draw the DS's 3D with SuperDrastic's Gengis Engine, always (run-drastic, run-bananads).
 		const char* N = "Nintendo DS";
-		add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
-			menu, "nds_emulator", { "SuperDrastic", "BananaDS" }, { "superdrastic", "bananads" });
-		items.back().hints = { "DraStic: the fastest. Its own settings are on its page below.", "Banana's own, built on melonDS: the most accurate. Its own settings are on its page below." };
+		if (board_() == "thor")
+		{
+			// (the AYN Thor: ROCKNIX's DS emulators and BananaDS; run-rocknix starts the one chosen here)
+			add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
+				menu, "nds_emulator", { "BananaDS", "melonDS", "DraStic" }, { "bananads", "melonds", "superdrastic" });
+			items.back().hints = { "Banana's own, built on melonDS: two screens, widescreen, the most accurate. Its own settings are on its page below.",
+				"ROCKNIX's melonDS.", "ROCKNIX's DraStic: the fastest." };
+		}
+		else
+		{
+			add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
+				menu, "nds_emulator", { "SuperDrastic", "BananaDS" }, { "superdrastic", "bananads" });
+			items.back().hints = { "DraStic: the fastest. Its own settings are on its page below.", "Banana's own, built on melonDS: the most accurate. Its own settings are on its page below." };
+		}
 		add(N, "nds", "Quick resume", "What quitting a game does.",
 			menu, "quick_resume", { "Off", "On" }, { "off", "on" });
 		items.back().hints = { "Quitting ends the game. Next time it starts from its title screen.", "Quitting keeps your place, even through a shutdown. Next time the game carries on from there." };
@@ -754,7 +765,9 @@ namespace banana
 			add(N, "nds", nameLabel.c_str(), ("Your name on the " + deviceName() + ", as the DS games know it: what they call you. 10 characters at most.").c_str(),
 				"", "ds_name", {}, {}, Item::PAGE);
 		}
-		add(N, "nds", "SuperDrastic", "SuperDrastic's own settings: picture, speed, sound and its hotkeys.", "", "nds_superdrastic", {}, {}, Item::PAGE);
+		// (not on the AYN Thor: SuperDrastic is the RG DS's DraStic; the Thor's is ROCKNIX's, set up there)
+		if (board_() != "thor")
+			add(N, "nds", "SuperDrastic", "SuperDrastic's own settings: picture, speed, sound and its hotkeys.", "", "nds_superdrastic", {}, {}, Item::PAGE);
 		add(N, "nds", "BananaDS", "BananaDS's own settings: picture, speed, sound and its hotkeys.", "", "nds_bananads", {}, {}, Item::PAGE);
 		std::vector<std::string> shaderNames, shaderValues;
 		shaderChoices(data, shaderNames, shaderValues);

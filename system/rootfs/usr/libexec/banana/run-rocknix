@@ -21,6 +21,17 @@ conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.
 emu=; core=; e=
 for a in "$@"; do case $a in --emulator=*) emu=${a#--emulator=} ;; --core=*) core=${a#--core=} ;; esac; done
 e=$emu
+# the DS on the AYN Thor: Settings > Nintendo DS > Emulator (banana/settings.conf nds_emulator) as the default, in place
+# of es_systems.cfg's: BananaDS (start_bananads.sh, the sideload's), melonDS or DraStic (ROCKNIX's); a game's or the
+# system's own choice in ROCKNIX's settings still wins (rocknix-options resolve)
+if [ "$SYSTEM" = nds ] && [ -n "$emu" ]; then
+    case $(conf nds_emulator) in
+        bananads) [ -x /usr/bin/start_bananads.sh ] && emu=bananads core=bananads-sa ;;
+        melonds) emu=melonds core=melonds-sa ;;
+        superdrastic|drastic) emu=drastic core=drastic-sa ;;
+    esac
+    e=$emu
+fi
 if [ -n "$emu" ] && pick=$("$LIB/rocknix-options" resolve "$SYSTEM" "${ROM##*/}" "$emu" "$core" 2>/dev/null) && [ -n "$pick" ]; then
     e=${pick%% *}; c=${pick#* }
     # (BananaFront's start script loads the libretro core this names: bananafront-<core>)

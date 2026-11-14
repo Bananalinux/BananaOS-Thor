@@ -13,7 +13,12 @@
 #   rocknix-options resolve <system> <rom file> <emulator> <core>   the game's emulator and core: its own, else its
 #       system's, else those given (es_systems.cfg's default, as the systems.conf "run" line has them)
 #
-# (host tests: ROCKNIX_SETTINGS, ROCKNIX_ES_SYSTEMS, ROCKNIX_ES_FEATURES, ROCKNIX_SHADERS, ROCKNIX_LOCK)
+# Emulators ROCKNIX's list hasn't got come from the menu's own list beside it (ROCKNIX_ES_EXTRA, default
+# /usr/share/banana/rocknix/emulators-extra.conf, the AYN Thor's sideload: BananaDS for the DS): a line each,
+# "<system> <emulator> <core> [default]", listed after ROCKNIX's; "default" makes it the system's default in their place.
+# runemu.sh starts such a standalone emulator as /usr/bin/start_<core without its -sa>.sh.
+#
+# (host tests: ROCKNIX_SETTINGS, ROCKNIX_ES_SYSTEMS, ROCKNIX_ES_FEATURES, ROCKNIX_SHADERS, ROCKNIX_LOCK, ROCKNIX_ES_EXTRA)
 import os
 import re
 import sys
@@ -120,21 +125,41 @@ def write(changes):
 
 
 # ---- es_systems.cfg and es_features.cfg -------------------------------------------------------------------------
+ES_EXTRA = os.environ.get('ROCKNIX_ES_EXTRA') or '/usr/share/banana/rocknix/emulators-extra.conf'
+
+
+def extra_emulators(system):
+    """[(emulator, core, default?)] the menu's own list adds to a system's"""
+    out = []
+    try:
+        with open(ES_EXTRA, encoding='utf-8') as f:
+            for ln in f:
+                w = ln.split('#', 1)[0].split()
+                if len(w) >= 3 and w[0] == system and re.match(r'^[A-Za-z0-9_.-]+$', w[1]) and re.match(r'^[A-Za-z0-9_.-]+$', w[2]):
+                    out.append((w[1], w[2], len(w) > 3 and w[3] == 'default'))
+    except OSError:
+        pass
+    return out
+
+
 def system_emulators(system):
-    """[(emulator, core, default?)] in es_systems.cfg's order"""
+    """[(emulator, core, default?)] in es_systems.cfg's order, then the menu's own (extra_emulators)"""
+    out = []
     try:
         root = ET.parse(ES_SYSTEMS).getroot()
+        for s in root.findall('system'):
+            if (s.findtext('name') or '').strip() != system:
+                continue
+            for emu in s.findall('./emulators/emulator'):
+                for core in emu.findall('./cores/core'):
+                    out.append((emu.get('name', ''), (core.text or '').strip(), core.get('default') == 'true'))
+            break
     except (OSError, ET.ParseError):
-        return []
-    for s in root.findall('system'):
-        if (s.findtext('name') or '').strip() != system:
-            continue
-        out = []
-        for emu in s.findall('./emulators/emulator'):
-            for core in emu.findall('./cores/core'):
-                out.append((emu.get('name', ''), (core.text or '').strip(), core.get('default') == 'true'))
-        return out
-    return []
+        pass
+    extra = [x for x in extra_emulators(system) if (x[0], x[1]) not in [(e, c) for e, c, _ in out]]
+    if any(d for _, _, d in extra):
+        out = [(e, c, False) for e, c, _ in out]
+    return out + extra
 
 
 def default_pair(emus):
@@ -292,7 +317,12 @@ def main(a):
             write({scoped(system, rom, key): value})
     elif len(a) >= 5 and a[0] == 'resolve':
         lines = read_settings()
-        emus = [(a[3], a[4], True)] + [x for x in system_emulators(a[1]) if (x[0], x[1]) != (a[3], a[4])]
+        listed = system_emulators(a[1])
+        # (the run line's emulator is the fallback, unless the menu's own list made another the system's default)
+        if any(d for _, _, d in extra_emulators(a[1])):
+            emus = listed
+        else:
+            emus = [(a[3], a[4], True)] + [x for x in listed if (x[0], x[1]) != (a[3], a[4])]
         e, c = effective(lines, a[1], a[2], emus)
         print(e, c)
     else:

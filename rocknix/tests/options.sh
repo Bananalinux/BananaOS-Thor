@@ -50,5 +50,18 @@ env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu.sh" BANANA_RUN="$T/run"
 grep -qF 'runemu /roms/gba/Other.gba -Pgba --core=gpsp --emulator=retroarch --controllers=' "$T/log" || bad "run-rocknix: $(cat "$T/log")"
 grep -qx 'global.retroachievements.username=player1' "$T/system.cfg" && grep -qx 'global.retroachievements=1' "$T/system.cfg" ||
     bad "the RetroAchievements account not given to ROCKNIX"
+# the menu's own emulators (emulators-extra.conf, the Thor's sideload: BananaDS for the DS): listed after ROCKNIX's,
+# and "default" takes the system's default from the run line's; a choice for the system or the game still wins; without
+# the list, the run line's emulator as before
+printf '# test\nnds bananads bananads-sa default\ngba bogus "bad name\n' > "$T/extra.conf"
+NDS_DEF=$(sed -n '/<name>nds</,/<\/system>/p' "$HERE/tests/es_systems.cfg" | sed -n 's/.*<emulator name="\([^"]*\)".*/\1/p' | head -1)
+NDS_CORE=$(sed -n '/<name>nds</,/<\/system>/p' "$HERE/tests/es_systems.cfg" | sed -n 's/.*<core[^>]*>\([^<]*\)<.*/\1/p' | head -1)
+[ "$(ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" resolve nds b.nds "$NDS_DEF" "$NDS_CORE")" = "bananads bananads-sa" ] ||
+    bad "the extra default: $(ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" resolve nds b.nds "$NDS_DEF" "$NDS_CORE")"
+ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" rows nds b.nds | grep '^emulator' | grep -q 'bananads/bananads-sa' || bad "BananaDS not offered in the DS's emulators"
+ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" set nds "b.nds" emulator "$NDS_DEF/$NDS_CORE"
+[ "$(ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" resolve nds b.nds "$NDS_DEF" "$NDS_CORE")" = "$NDS_DEF $NDS_CORE" ] || bad "the game's choice lost to the extra default"
+[ "$(ROCKNIX_ES_EXTRA="$T/none.conf" "$O" resolve nds c.nds "$NDS_DEF" "$NDS_CORE")" = "$NDS_DEF $NDS_CORE" ] || bad "without the list: not the run line's"
+ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" rows gba - | grep '^emulator' | grep -q bogus && bad "a bad extra line was taken"
 [ $fail = 0 ] && echo "rocknix options: all passed"
 exit $fail

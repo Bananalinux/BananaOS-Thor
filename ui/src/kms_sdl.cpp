@@ -435,6 +435,9 @@ namespace banana
 		uint64_t ticks;
 		if (sdlTimer >= 0 && read(sdlTimer, &ticks, sizeof ticks) < 0) {}
 		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
+		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
+		// back - asks for nothing, and an idle menu presents nothing: the whole of both screens again after 3 quiet s)
+		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL) { exposed = true; sdlDue = monoNs(); }
 		SDL_Event ev;
 		bool redraw = false;
 		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' own events matter here)

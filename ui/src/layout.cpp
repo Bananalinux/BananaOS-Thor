@@ -1773,12 +1773,18 @@ namespace banana
 				const int fullW = out.w, fullH = out.h;
 				const Fx& fx = j.fx;
 				if (fx.sat != 1) saturate(out, fx.sat);
-				if (fx.blur > 0) out = blurred(out, fx.blur);	// (smaller: drawn stretched to its size)
+				if (fx.blur > 0)
+				{
+					out = blurred(out, fx.blur);
+					// (made small and blurred, then brought back to its full size here, once: drawn stretched and smoothed,
+					// a large one - the Thor theme's 1300-unit backdrop - cost 50-90 ms a frame in software while the menu moved)
+					if (out.w < fullW || out.h < fullH) out = rnds::resize(out, fullW, fullH);
+				}
 				if (fx.mask) masked(out, fx);
 				out = roundCorners(out, j.radius * out.w / std::max(1, fullW));
 				float drawW = (float)fullW, drawH = (float)fullH;
 				if (fx.blur <= 0 && (fx.rot != 0 || fx.tilt != 0)) { float wx = 0, wy = 0; out = warped(out, fx, wx, wy); ox += wx; oy += wy; drawW = (float)out.w; drawH = (float)out.h; }
-				it.tex = m->be->upload(out, fx.blur > 0);
+				it.tex = m->be->upload(out, fx.blur > 0 && (out.w < fullW || out.h < fullH));
 				it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH;
 			}
 			{

@@ -64,7 +64,7 @@ stage() {
     ln -sf /storage/.config/banana-data "$R/data"
     # the kit
     mkdir -p "$R/../kit"
-    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$R/../kit/"
+    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" "$R/../kit/"
 }
 
 install() {
@@ -84,6 +84,7 @@ grep -q " /run/banana-root overlay " /proc/mounts && umount -l /run/banana-root
 rm -rf $B/root $B/work $B/bin; mv $B/new/root $B/root
 mkdir -p $B/bin $C/system.d/rocknix.target.wants $C/system.d/essway.service.d $C/autostart
 install -m 0755 $B/new/kit/banana-ns $B/bin/banana-ns
+install -m 0755 $B/new/kit/steam-thorbtn.py $B/steam-thorbtn.py
 install -m 0644 $B/new/kit/banana-root.service $B/new/kit/bananasway.service $C/system.d/
 install -m 0644 $B/new/kit/essway-banana.conf $C/system.d/essway.service.d/banana.conf
 install -m 0755 $B/new/kit/099-banana $C/autostart/099-banana

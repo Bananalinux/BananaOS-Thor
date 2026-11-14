@@ -45,6 +45,9 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
 # chroot and does nothing - gamescope then can't have the panels and Steam quit at once - and starts essway (the menu)
 # again when Steam ends; the menu goes with sway meanwhile)
 if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
+  # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it)
+  [ -f /storage/.banana/steam-thorbtn.py ] &&
+    systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 /storage/.banana/steam-thorbtn.py >/dev/null 2>&1
   exec systemd-run --unit=steam-launch --collect --no-block -E HOME=/storage /usr/bin/start_steam.sh
 fi
 exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"

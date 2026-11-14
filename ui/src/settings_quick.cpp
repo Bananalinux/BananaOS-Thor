@@ -464,7 +464,7 @@ namespace banana
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u;
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
-			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "poweroff"; lit = true; }
+			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
 			{

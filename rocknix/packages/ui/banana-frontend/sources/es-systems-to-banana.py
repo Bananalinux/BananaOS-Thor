@@ -83,6 +83,13 @@ run = /usr/libexec/banana/run-store-app %ROM%
 perf = balanced
 flat = yes
 
+[banana-apps]
+name = Banana apps
+maker = BananaOS
+folder = /storage/.config/banana-data/apps
+ext = sh
+run = /bin/bash %ROM%
+
 [files]
 name = Files
 maker = BananaOS

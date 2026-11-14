@@ -34,6 +34,18 @@ echo "pipewire @DEFAULT_AUDIO_SINK@" > "$RUN/mixer"
 LOG=${DATA}/logs/banana-ui.log
 [ -f "${LOG}" ] && mv -f "${LOG}" "${LOG}.1"
 
+# the menu's own app launchers (the Apps tab of the Thor's tabs home: Library::inApps "banana-apps"): ROCKNIX's Steam
+# (Big Picture; its Install Steam tool in a terminal while it isn't installed)
+mkdir -p "${D}/apps"
+cat > "${D}/apps/Steam.sh.new" <<'EOF2'
+#!/bin/bash
+# Steam: ROCKNIX's Steam app (start_steam.sh, Big Picture), or its installer while Steam isn't there
+. /etc/profile
+if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then exec /usr/bin/start_steam.sh; fi
+exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"
+EOF2
+mv -f "${D}/apps/Steam.sh.new" "${D}/apps/Steam.sh"
+
 # ROCKNIX's systems: the user's es_systems.cfg if there is one, else the image's
 ES=/storage/.config/emulationstation/es_systems.cfg
 [ -f "${ES}" ] || ES=/usr/config/emulationstation/es_systems.cfg

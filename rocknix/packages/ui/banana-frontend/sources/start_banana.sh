@@ -41,7 +41,12 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
 #!/bin/bash
 # Steam: ROCKNIX's Steam app (start_steam.sh, Big Picture), or its installer while Steam isn't there
 . /etc/profile
-if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then exec /usr/bin/start_steam.sh; fi
+# (outside the menu's namespace, as a unit of its own: start_steam.sh stops sway with systemctl, which inside it sees a
+# chroot and does nothing - gamescope then can't have the panels and Steam quit at once - and starts essway (the menu)
+# again when Steam ends; the menu goes with sway meanwhile)
+if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
+  exec systemd-run --unit=steam-launch --collect --no-block -E HOME=/storage /usr/bin/start_steam.sh
+fi
 exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"
 EOF2
 mv -f "${D}/apps/Steam.sh.new" "${D}/apps/Steam.sh"

@@ -100,7 +100,7 @@ namespace banana
 	// the order a list is in: the sort title where there is one, else the title, without case
 	static std::string sortKey(const Game& g) { return lower(g.sort.empty() ? g.title : g.sort); }
 
-	struct GlEntry { std::string name, sortname, genre, date, image, thumb, cart, boxback; };
+	struct GlEntry { std::string name, sortname, genre, date, image, thumb, cart, boxback, video; };
 	// The box art of a gamelist.xml entry. Scrapers disagree on which tag holds it (Skraper / ES: <thumbnail> the box,
 	// <image> a screenshot; ROCKNIX's own lists: <image> the box, <thumbnail> the title screen), so the picture's folder
 	// or name decides: one in a box folder first, a title screen or screenshot only when there's nothing else.
@@ -171,7 +171,7 @@ namespace banana
 			if (path.empty()) continue;
 			GlEntry e;
 			e.name = xmlText(b, "name"); e.sortname = xmlText(b, "sortname"); e.genre = xmlText(b, "genre"); e.date = xmlText(b, "releasedate");
-			e.image = rel(xmlText(b, "image")); e.thumb = rel(xmlText(b, "thumbnail"));
+			e.image = rel(xmlText(b, "image")); e.thumb = rel(xmlText(b, "thumbnail")); e.video = rel(xmlText(b, "video"));
 			e.cart = rel(xmlText(b, "cartridge")); e.boxback = rel(xmlText(b, "boxback"));
 			out[path] = e;
 		}
@@ -515,7 +515,8 @@ namespace banana
 	struct MediaIndex
 	{
 		std::map<std::string, std::unordered_map<std::string, std::string>> dirs;	// folder -> lower-case name -> name
-		std::string find(const std::string& sysDir, const char* kind, const std::string& stem)
+		std::string find(const std::string& sysDir, const char* kind, const std::string& stem,
+						 std::initializer_list<const char*> exts = { ".png", ".jpg" })
 		{
 			std::string d = sysDir + "/media/" + kind;
 			auto it = dirs.find(d);
@@ -530,7 +531,7 @@ namespace banana
 				it = dirs.emplace(d, std::move(names)).first;
 			}
 			if (it->second.empty()) return "";
-			for (const char* ext : { ".png", ".jpg" })
+			for (const char* ext : exts)
 			{
 				auto n = it->second.find(lower(stem + ext));
 				if (n != it->second.end()) return d + "/" + n->second;
@@ -694,6 +695,7 @@ namespace banana
 					std::string stem = base.substr(0, base.rfind('.'));
 					if (lower(stem).size() > 3 && lower(stem).compare(stem.size() - 3, 3, ".p8") == 0) stem.resize(stem.size() - 3);	// a .p8.png cart
 					g.title = cleanTitle(stem);
+					std::string titleShot;
 					auto it = gl.find(rel);
 					if (it != gl.end())
 					{
@@ -704,6 +706,15 @@ namespace banana
 						const std::string& d = it->second.date;
 						if (d.size() >= 4 && d.compare(0, 4, "0000") && std::all_of(d.begin(), d.begin() + 4, ::isdigit)) g.year = d.substr(0, 4);
 						g.box = gamelistBox(it->second.thumb, it->second.image);
+						if (exists(it->second.video)) g.video = it->second.video;
+						// the picture of the game running: whichever of the two isn't the box (a title screen only when
+						// there's no screenshot in media/ either: titleShot)
+						for (const std::string* p : { &it->second.image, &it->second.thumb })
+							if (*p != g.box && exists(*p))
+							{
+								if (lowerHas(*p, { "/label/", "/labels/", "/title/", "/titles/", "/titlescreens/", "-title." })) { if (titleShot.empty()) titleShot = *p; }
+								else if (g.shot.empty()) g.shot = *p;
+							}
 						if (exists(it->second.cart)) g.cart = it->second.cart;
 						if (exists(it->second.boxback)) g.label = it->second.boxback;
 					}
@@ -716,6 +727,11 @@ namespace banana
 					if (g.box.empty()) g.box = media.find(dir, "box", stem);
 					if (g.cart.empty()) g.cart = media.find(dir, "cart", stem);
 					if (g.label.empty()) g.label = media.find(dir, "label", stem);
+					if (g.video.empty()) g.video = media.find(dir, "videos", stem, { ".mp4", ".mkv", ".webm", ".avi" });
+					if (g.video.empty()) g.video = media.find(dir, "video", stem, { ".mp4", ".mkv", ".webm", ".avi" });
+					for (const char* k : { "screenshot", "screenshots", "snap", "snaps" })
+						if (g.shot.empty()) g.shot = media.find(dir, k, stem);
+					if (g.shot.empty()) g.shot = !titleShot.empty() ? titleShot : media.find(dir, "label", stem);
 					std::string key = def.id + "/" + g.rel;
 					if (it != gl.end()) g.sort = it->second.sortname;
 					g.scraped = g.title;
@@ -1045,7 +1061,7 @@ namespace banana
 		r.plays = std::to_string(g.plays);
 		r.last = relDay(g.last);
 		r.time = fmtTime(g.seconds);
-		r.box = g.box; r.cart = g.cart; r.label = g.label;
+		r.box = g.box; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));
 		// the DS ROM's own icon on the cartridge: when there is no art (from inside a .zip too), or on every one when the

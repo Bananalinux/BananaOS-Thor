@@ -107,6 +107,14 @@ artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] 
 set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
 set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 90 ] && [ "$(convert "$OUT/thor-art-tall-bot.png" -format '%[fx:int(255*p{530,540}.g)]' info:)" -gt 100 ] ||
     { echo "FAIL thor-art: a tall cover's tile is as wide as a square one ($*)"; fail=1; }
+# the top screen behind the selected game (the tabs home): its screenshot, dimmed, over the whole screen (Banana Kart DS
+# has one: green in media/screenshot), where a game without one has black
+mkdir -p "$TA/roms/nds/media/screenshot"; convert -size 256x192 xc:'#20c040' "$TA/roms/nds/media/screenshot/Banana Kart DS.png" 2>/dev/null
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/thor-shot-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+    --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; shot sel" 2> "$OUT/thor-shot.log" || { echo "FAIL thor-shot: banana-ui exited $?"; fail=1; }
+set -- $(convert "$OUT/thor-shot-sel-top.png" -format "%[fx:int(255*p{1800,540}.r)] %[fx:int(255*p{1800,540}.g)]" info: 2>/dev/null)
+[ "${2:-0}" -gt 40 ] && [ "${2:-0}" -gt $(( ${1:-0} + 20 )) ] || { echo "FAIL thor-shot: the screenshot isn't behind the selected game ($*)"; fail=1; }
 set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }

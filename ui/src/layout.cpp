@@ -2,6 +2,7 @@
 #include "library.h"
 #include "pool.h"
 #include "theme.h"
+#include "video.h"
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
@@ -53,7 +54,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -91,7 +92,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -367,7 +368,7 @@ namespace banana
 			auto n = std::make_shared<Node>();
 			n->serial = ++serials;
 			n->type = v.str("type", v.get("children") ? "group" : v.get("text") ? "text" : v.get("src") ? "image" : v.get("source") ? "list" : "rect");
-			static const std::set<std::string> types = { "rect", "text", "image", "group", "list" };
+			static const std::set<std::string> types = { "rect", "text", "image", "group", "list", "video" };
 			if (!types.count(n->type)) { err(where + ": unknown type \"" + n->type + "\""); return nullptr; }
 			std::string here = where + (v.get("id") ? "#" + v.str("id") : "") + "(" + n->type + ")";
 			for (auto& e : v.obj)
@@ -631,6 +632,8 @@ namespace banana
 			else if (fId == GAMEF("label")) out = EV(g.label);
 			else if (fId == GAMEF("art")) out = EV(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart);
 			else if (fId == GAMEF("artAspect")) out = EV(imageAspect(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart));
+			else if (fId == GAMEF("video")) out = EV(g.video);
+			else if (fId == GAMEF("shot")) out = EV(g.shot);
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
 			else if (fId == GAMEF("romIcon")) out = EV(g.rom.empty() ? std::string() : "romicon:" + g.rom);
 			else if (fId == GAMEF("icon")) out = EV(g.icon);
@@ -658,6 +661,7 @@ namespace banana
 			std::string rest;
 			if (nId == HOOK("time")) { usedTime = true; out = EV(now - start); return true; }
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
+			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
 			if (nId == HOOK("screenX")) { out = EV((double)scrArea[0]); return true; }
@@ -1237,6 +1241,59 @@ namespace banana
 			const ImgTex& im = it->second;
 			if (im.tex) m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
 		}
+		// a "video" element: src (a file; "" plays nothing), shown after "delay" ms on the same src (default 700: not
+		// while the selection runs past), silent and looping, cut to cover its box, once its first frame is there (what's
+		// drawn under it shows until then; the hook "videoShowing" says when its frames are up, to leave that out). Its
+		// own opacity is put into the frames as they're made (a dimmed background is then a plain copy, not a blend:
+		// the software renderer drew 100-150 ms a frame blending a scaled one); the opacity of what holds it fades it.
+		// One video at a time: the last drawn element's; it stops when no element draws it
+		banana::VideoPlayer video;
+		std::string videoWant;
+		double videoWantAt = 0, videoDelay = 700;
+		uint64_t videoSerial = 0;
+		rnds::TexPtr videoTex;
+		std::string videoTexSrc;
+		bool videoDrawn = false, videoShowing = false;
+		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
+		{
+			std::string src = imageSrc(c, K("src"));
+			if (src != videoWant) { videoWant = src; videoWantAt = now; }
+			videoDelay = num(c, K("delay"), 700);
+			videoDrawn = true;
+			if (src.empty()) { if (!video.path().empty()) video.close(); return; }
+			const float bw = std::round(w * s), bh = std::round(h * s), bx = std::round(x * s), by = std::round(y * s);
+			const int pw = std::max(2, (int)bw), ph = std::max(2, (int)bh);
+			const float own = (float)std::max(0.0, std::min(1.0, num(c, K("opacity"), 1)));
+			if (video.path() != src || video.path().empty())
+			{
+				if (now - videoWantAt < videoDelay) return;
+				videoSerial = 0;
+				videoTex.reset();
+				videoTexSrc.clear();
+			}
+			video.open(src, pw, ph, own);	// (the same file at the same size: nothing done)
+			rnds::Bitmap b;
+			if (video.take(videoSerial, b.px, b.w, b.h)) { videoTex = m->be->upload(b, false); videoTexSrc = src; }
+			if (!videoTex || videoTexSrc != src || videoTex->w <= 0 || videoTex->h <= 0) return;
+			videoShowing = true;
+			uint32_t tc = 0xffffffff;
+			color(c, K("tint"), tc);
+			m->be->draw(videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, colorFrom(tc, own > 0 ? std::min(1.0f, f.opacity / own) : 0));
+		}
+		// after a frame: a video no element drew any more stops (another view, a game started)
+		void videoAfterFrame()
+		{
+			if (!videoDrawn && (!video.path().empty() || videoTex)) { video.close(); videoTex.reset(); videoTexSrc.clear(); videoWant.clear(); }
+			if (!videoDrawn || videoTexSrc != videoWant) videoShowing = false;
+			videoDrawn = false;
+		}
+		// ms until the video wants the next frame drawn (its next frame, or the end of its delay), -1 none
+		int videoWake() const
+		{
+			if (videoWant.empty()) return -1;
+			if (video.path() != videoWant) return std::max(0, (int)(videoWantAt + videoDelay - now));
+			return video.nextFrameMs();
+		}
 		void drawPlaceholder(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			uint32_t pc;
@@ -1363,6 +1420,7 @@ namespace banana
 				drawText(c, ax0, ay0, has(c, K("w")) ? aw : 0, has(c, K("h")) ? ah : 0, cf, L);
 			}
 			else if (n->type == "image") drawImage(c, ax0, ay0, aw, ah, cf);
+			else if (n->type == "video") drawVideo(c, ax0, ay0, aw, ah, cf);
 			else if (n->type == "group")
 			{
 				// a group can paint a box behind its children too
@@ -1616,6 +1674,7 @@ namespace banana
 			}
 			s = s0; dk = 1;
 			lastFrame = monoMs();
+			videoAfterFrame();
 		}
 
 		bool renderChrome(const std::string& name, int screen)
@@ -2171,8 +2230,9 @@ namespace banana
 			std::lock_guard<std::mutex> l(jm);
 			if (!d->done.empty()) return 0;
 		}
-		if (d->usedTime) return std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs()));
-		return -1;
+		int vw = d->videoWake();
+		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
+		return vw;
 	}
 
 	bool LayoutMenu::workOnce() { return d->work(); }

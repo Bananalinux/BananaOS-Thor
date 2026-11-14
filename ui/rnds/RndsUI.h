@@ -47,6 +47,8 @@ namespace rnds
 		std::string last;
 		std::string time;
 		std::string box;		// the 2D box cover (top screen)
+		std::string video;		// its scraped video (a theme's "video" background), when there is one
+		std::string shot;		// a picture of the game running (screenshot, else its title screen), when there is one
 		std::string cart;		// the real cartridge scan (its label art fills the drawn cartridge)
 		std::string label;		// label art made from the cover (the media tool's "boxback"), when there is no scan
 		std::string cartArt;	// the bottom screen's cartridge picture when the host chose one (the DS game's own icon,

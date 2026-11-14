@@ -1,3 +1,4 @@
+comma := ,
 # banana-ui. Cross builds set CXX (and PKG_CONFIG for the target's sysroot); Buildroot does both.
 #   make                 the frontend (needs libdrm, freetype; ALSA=1 by default for the menu sounds)
 #   make host            a headless build for this machine (no ALSA), for tests and screenshots
@@ -32,6 +33,16 @@ endif
 # (banana-ui's own: asked for when it is built, so its helpers need none of its libraries)
 UI_FLAGS += $(shell $(PKG_CONFIG) --cflags $(PKGS))
 UI_LIBS = $(shell $(PKG_CONFIG) --libs $(PKGS))
+# VIDEO=1: a theme's "video" element plays (src/video.cpp, FFmpeg: the AYN Thor's ROCKNIX image has it); FFMPEG_DIR, when
+# set, holds include/ and lib/ (headers of the image's FFmpeg and its .so files to link against). Without it, a stub
+VIDEO ?= 0
+SRC += src/video.cpp
+ifeq ($(VIDEO),1)
+# (FFMPEG_DIR's headers and libraries first: a toolchain's sysroot may carry another FFmpeg, whose sonames the image
+# hasn't got)
+UI_FLAGS := $(if $(FFMPEG_DIR),-I$(FFMPEG_DIR)/include) $(UI_FLAGS) -DBANANA_VIDEO
+UI_LIBS := $(if $(FFMPEG_DIR),-L$(FFMPEG_DIR)/lib -Wl$(comma)--allow-shlib-undefined) -lavformat -lavcodec -lswscale -lavutil $(UI_LIBS)
+endif
 
 banana-ui: $(SRC) $(wildcard src/*.h src/fetch/*.h rnds/*.h)
 	$(CXX) $(CXXFLAGS) $(UI_FLAGS) $(LDFLAGS) -o $@ $(SRC) $(UI_LIBS) $(LDLIBS)

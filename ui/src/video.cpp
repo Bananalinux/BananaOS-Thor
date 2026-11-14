@@ -1,0 +1,190 @@
+// banana-ui: VideoPlayer (video.h). FFmpeg only with VIDEO=1 (-DBANANA_VIDEO); otherwise a stub that never plays.
+#include "video.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <chrono>
+#include <time.h>
+
+#ifdef BANANA_VIDEO
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/imgutils.h>
+#include <libswscale/swscale.h>
+}
+#endif
+
+namespace banana
+{
+	static int64_t monoNowMs()
+	{
+		timespec t;
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+	}
+
+	bool VideoPlayer::supported()
+	{
+#ifdef BANANA_VIDEO
+		return true;
+#else
+		return false;
+#endif
+	}
+
+	bool VideoPlayer::open(const std::string& path, int w, int h, float dim)
+	{
+		dim = std::max(0.0f, std::min(1.0f, dim));
+		if (path == cur && w == curW && h == curH && dim == curDim && worker.joinable()) return !failed.load();
+		close();
+		cur = path;
+		curW = w;
+		curH = h;
+		curDim = dim;
+		if (!supported() || path.empty() || w <= 0 || h <= 0 || (size_t)w * h > 4096u * 4096u) return false;
+		stop = false;
+		failed = false;
+		worker = std::thread(&VideoPlayer::run, this, path, w, h, dim);
+		return true;
+	}
+
+	void VideoPlayer::close()
+	{
+		stop = true;
+		if (worker.joinable()) worker.join();
+		std::lock_guard<std::mutex> l(m);
+		frame.clear();
+		fw = fh = 0;
+		cur.clear();
+		curW = curH = 0;
+		nextDueMs = -1;
+	}
+
+	bool VideoPlayer::take(uint64_t& serial, std::vector<uint8_t>& rgba, int& w, int& h)
+	{
+		std::lock_guard<std::mutex> l(m);
+		if (frameSerial == serial || frame.empty()) return false;
+		rgba = frame;
+		w = fw;
+		h = fh;
+		serial = frameSerial;
+		return true;
+	}
+
+	int VideoPlayer::nextFrameMs() const
+	{
+		int64_t due = nextDueMs.load();
+		if (due < 0 || !worker.joinable() || failed.load()) return -1;
+		return (int)std::max<int64_t>(0, due - monoNowMs());
+	}
+
+#ifdef BANANA_VIDEO
+	void VideoPlayer::run(std::string path, int outW, int outH, float dim)
+	{
+		AVFormatContext* fmt = nullptr;
+		AVCodecContext* dec = nullptr;
+		SwsContext* sws = nullptr;
+		AVPacket* pkt = av_packet_alloc();
+		AVFrame* fr = av_frame_alloc();
+		int vs = -1;
+		auto fail = [&]() { failed = true; };
+		do
+		{
+			if (!pkt || !fr) { fail(); break; }
+			if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) { fail(); break; }
+			if (avformat_find_stream_info(fmt, nullptr) < 0) { fail(); break; }
+			vs = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+			if (vs < 0) { fail(); break; }
+			AVStream* st = fmt->streams[vs];
+			const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+			if (!codec) { fail(); break; }
+			dec = avcodec_alloc_context3(codec);
+			if (!dec || avcodec_parameters_to_context(dec, st->codecpar) < 0) { fail(); break; }
+			dec->thread_count = 2;
+			if (avcodec_open2(dec, codec, nullptr) < 0) { fail(); break; }
+			// every other stream dropped as it is read (the sound: the background is silent)
+			for (unsigned i = 0; i < fmt->nb_streams; i++) if ((int)i != vs) fmt->streams[i]->discard = AVDISCARD_ALL;
+			const double tb = av_q2d(st->time_base);
+			int64_t start = -1;				// monotonic ms the loop's first frame was shown at
+			double firstPts = -1, lastPts = 0;
+			int sw = 0, sh = 0;					// the scaled frame (covering outW x outH), cut to its middle
+			std::vector<uint8_t> scaled, buf;
+			const unsigned mul = (unsigned)(dim * 256 + 0.5f);
+			while (!stop)
+			{
+				int r = av_read_frame(fmt, pkt);
+				if (r < 0)
+				{
+					// the end: from the start again (a short clip loops), the clock with it
+					avcodec_send_packet(dec, nullptr);
+					while (avcodec_receive_frame(dec, fr) == 0) {}
+					avcodec_flush_buffers(dec);
+					if (av_seek_frame(fmt, vs, st->start_time != AV_NOPTS_VALUE ? st->start_time : 0, AVSEEK_FLAG_BACKWARD) < 0) { fail(); break; }
+					start = -1;
+					firstPts = -1;
+					continue;
+				}
+				if (pkt->stream_index != vs) { av_packet_unref(pkt); continue; }
+				r = avcodec_send_packet(dec, pkt);
+				av_packet_unref(pkt);
+				if (r < 0 && r != AVERROR(EAGAIN)) continue;
+				while (!stop && avcodec_receive_frame(dec, fr) == 0)
+				{
+					if (fr->width <= 0 || fr->height <= 0) continue;
+					if (!sw)
+					{
+						double k = std::max((double)outW / fr->width, (double)outH / fr->height);
+						sw = std::max(outW, (int)std::ceil(fr->width * k));
+						sh = std::max(outH, (int)std::ceil(fr->height * k));
+						scaled.assign((size_t)sw * sh * 4, 0);
+						buf.assign((size_t)outW * outH * 4, 255);
+					}
+					sws = sws_getCachedContext(sws, fr->width, fr->height, (AVPixelFormat)fr->format, sw, sh, AV_PIX_FMT_RGBA,
+											   SWS_BILINEAR, nullptr, nullptr, nullptr);
+					if (!sws) { fail(); break; }
+					uint8_t* dst[4] = { scaled.data(), nullptr, nullptr, nullptr };
+					int dstStride[4] = { sw * 4, 0, 0, 0 };
+					sws_scale(sws, fr->data, fr->linesize, 0, fr->height, dst, dstStride);
+					// its middle, dimmed, opaque
+					const int x0 = (sw - outW) / 2, y0 = (sh - outH) / 2;
+					for (int y = 0; y < outH; y++)
+					{
+						const uint8_t* sp = &scaled[((size_t)(y0 + y) * sw + x0) * 4];
+						uint8_t* dp = &buf[(size_t)y * outW * 4];
+						if (mul >= 256) { memcpy(dp, sp, (size_t)outW * 4); for (int x = 0; x < outW; x++) dp[x * 4 + 3] = 255; continue; }
+						for (int x = 0; x < outW; x++, sp += 4, dp += 4)
+						{
+							dp[0] = (uint8_t)((sp[0] * mul) >> 8); dp[1] = (uint8_t)((sp[1] * mul) >> 8); dp[2] = (uint8_t)((sp[2] * mul) >> 8); dp[3] = 255;
+						}
+					}
+					// shown at its time from the loop's first frame (no timestamp: 30 a second after the last)
+					int64_t bt = fr->best_effort_timestamp;
+					double pts = bt != AV_NOPTS_VALUE ? bt * tb : lastPts + 1.0 / 30;
+					if (firstPts < 0) { firstPts = pts; start = monoNowMs(); }
+					lastPts = pts;
+					int64_t due = start + (int64_t)((pts - firstPts) * 1000);
+					nextDueMs = due;
+					for (int64_t now = monoNowMs(); !stop && now < due; now = monoNowMs())
+						std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(20, due - now)));
+					if (monoNowMs() - due > 1000) { start += monoNowMs() - due; }	// (fell behind: no rush to catch up)
+					std::lock_guard<std::mutex> l(m);
+					frame = buf;
+					fw = outW;
+					fh = outH;
+					frameSerial++;
+				}
+				if (failed) break;
+			}
+		} while (false);
+		nextDueMs = -1;
+		if (sws) sws_freeContext(sws);
+		if (dec) avcodec_free_context(&dec);
+		if (fmt) avformat_close_input(&fmt);
+		av_frame_free(&fr);
+		av_packet_free(&pkt);
+	}
+#else
+	void VideoPlayer::run(std::string, int, int, float) { failed = true; }
+#endif
+}

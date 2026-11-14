@@ -437,7 +437,8 @@
       // and whether it's a favourite, its name, what it is, its stats and achievements
       "top": [
         { "type": "rect", "fill": "#000000" },
-        { "type": "group", "opacity": "=in * (1 - leave) * (0.15 + 0.85 * xf)", "y": "=(12 * (1 - in) - 12 * leave) * v", "children": [
+        { "type": "group", "opacity": "=(tabs ? 0.3 + 0.7 * in : in) * (1 - leave) * (0.15 + 0.85 * xf)", "x": "=tabs ? dir * 40 * (1 - in) * v : 0",
+          "y": "=(tabs ? -12 * leave : 12 * (1 - in) - 12 * leave) * v", "children": [
           { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-160 * v", "y": "=-160 * v", "w": "=1400 * v", "h": "=1400 * v",
             "opacity": 0.42, "blur": "=96 * v", "saturate": 1.3, "mask": { "shape": "linear", "angle": 90, "from": 0.2, "to": 0.9 },
             "visible": "=game.art != ''" },
@@ -496,20 +497,22 @@
       ],
       "bottom": [
         { "type": "rect", "fill": "#000000" },
-        { "type": "group", "opacity": "=in * (1 - leave)", "y": "=(12 * (1 - in) - 12 * leave) * u", "children": [
-          // the tabs home (the Thor): the system tabs as the home shelf has them, L and R between them
-          { "type": "group", "visible": "=tabs", "children": [
-            { "use": "key", "x": "=64 * u", "y": "=44 * u", "onTap": "l", "with": { "k": "L", "mode": 0 } },
-            { "use": "key", "right": "=64 * u", "y": "=44 * u", "onTap": "r", "with": { "k": "R", "mode": 0 } },
-            { "type": "list", "source": "tabs", "direction": "free", "range": 3, "selectedOnTop": false,
-              "item": { "type": "group", "x": "=(144 + (rel + 3) * ((PW - 288 + 8) / 7)) * u", "y": "=49 * u", "w": "=((PW - 288 + 8) / 7 - 8) * u", "h": "=39 * u", "clip": true,
-                "children": [
-                  { "type": "rect", "radius": "=19.5 * u", "visible": "=sel",
-                    "gradient": { "angle": 180, "stops": [ "=pLit", "=pLit + ' 5.2%'", "=pTop + ' 5.2%'", "=pMid + ' ' + pAt + '%'", "=pBot" ] } },
-                  { "type": "text", "w": "100%", "h": "100%", "align": "center", "valign": "middle", "ellipsis": false, "size": "=26 * u",
-                    "text": "=either(item.short, upper(item.id))", "color": "=sel ? aInk : muted" }
-                ] } }
-          ] },
+        // (a tab changed: its games slide in from the side the press went to, the tabs over them stay where they are)
+        // the tabs home (the Thor): the system tabs as the home shelf has them, L and R between them
+        { "type": "group", "visible": "=tabs", "opacity": "=1 - leave", "children": [
+          { "use": "key", "x": "=64 * u", "y": "=44 * u", "onTap": "l", "with": { "k": "L", "mode": 0 } },
+          { "use": "key", "right": "=64 * u", "y": "=44 * u", "onTap": "r", "with": { "k": "R", "mode": 0 } },
+          { "type": "list", "source": "tabs", "direction": "free", "range": 3, "selectedOnTop": false,
+            "item": { "type": "group", "x": "=(144 + (rel + 3) * ((PW - 288 + 8) / 7)) * u", "y": "=49 * u", "w": "=((PW - 288 + 8) / 7 - 8) * u", "h": "=39 * u", "clip": true,
+              "children": [
+                { "type": "rect", "radius": "=19.5 * u", "visible": "=sel",
+                "gradient": { "angle": 180, "stops": [ "=pLit", "=pLit + ' 5.2%'", "=pTop + ' 5.2%'", "=pMid + ' ' + pAt + '%'", "=pBot" ] } },
+                { "type": "text", "w": "100%", "h": "100%", "align": "center", "valign": "middle", "ellipsis": false, "size": "=26 * u",
+                "text": "=either(item.short, upper(item.id))", "color": "=sel ? aInk : muted" }
+              ] } }
+        ] },
+        { "type": "group", "opacity": "=(tabs ? 0.2 + 0.8 * in : in) * (1 - leave)", "x": "=tabs ? dir * 56 * (1 - in) * u : 0",
+          "y": "=(tabs ? -12 * leave : 12 * (1 - in) - 12 * leave) * u", "children": [
           // L and R: the game before (the system's name on the first one) and the game after
           { "type": "group", "layout": "row", "align": "center", "gap": "=16 * u", "x": "=64 * u", "y": "=40 * u", "h": "=56 * u", "onTap": "left", "visible": "=!tabs",
             "children": [ { "use": "key", "with": { "k": "L", "mode": 0 } },

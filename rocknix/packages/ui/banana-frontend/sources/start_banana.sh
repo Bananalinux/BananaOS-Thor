@@ -94,6 +94,14 @@ if [ -n "${SECOND}" ]; then
     sleep 1.5
   fi
   swaymsg "output ${SECOND} power on" >/dev/null 2>&1
+  # (at boot the menu and sway start together, and the transform can read 90 before that exec's last step: its
+  # "power off" then came after ours and left the bottom panel dark. For the first 10 s, a panel turned off goes on again)
+  ( i=0
+    while [ $i -lt 20 ]; do
+      sleep 0.5; i=$((i + 1))
+      [ "$(swaymsg -t get_outputs 2>/dev/null | jq -r ".[] | select(.name == \"${SECOND}\") | .power" 2>/dev/null)" = false ] &&
+        swaymsg "output ${SECOND} power on" >/dev/null 2>&1
+    done ) &
   swaymsg 'input "0:0:bottom_touchscreen" events enabled' >/dev/null 2>&1
   export BANANA_BOTTOM_OUTPUT="${SECOND}"
 fi

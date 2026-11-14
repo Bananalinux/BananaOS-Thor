@@ -1,0 +1,17 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# ROCKNIX's autostart, custom scripts (/storage/.config/autostart): BananaOS's menu as UI_SERVICE (the profile.d file
+# autostart reads again before it starts the UI) when the sideload's overlay is mounted and ROCKNIX's setting
+# banana.frontend isn't 0; otherwise the file goes and EmulationStation starts as ROCKNIX ships it. Then what the
+# package's 099-banana-frontend does at boot: the board and hardware profile (/run/banana), tune's boot part.
+. /etc/profile.d/001-functions 2>/dev/null
+P=/storage/.config/profile.d/099-banana-ui_service
+if [ "$(get_setting banana.frontend 2>/dev/null)" = "0" ] || ! grep -q " /run/banana-root overlay " /proc/mounts; then
+  rm -f "${P}"
+  exit 0
+fi
+echo 'UI_SERVICE="sway.service bananasway.service"' > "${P}"
+N=/storage/.banana/bin/banana-ns
+"${N}" /usr/libexec/banana/rocknix-device >/dev/null 2>&1
+"${N}" /usr/libexec/banana/tune boot >/dev/null 2>&1
+exit 0

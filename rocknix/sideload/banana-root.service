@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# BananaOS's menu sideloaded on ROCKNIX: its files (/storage/.banana/root) over ROCKNIX's read-only root, as an overlay
+# at /run/banana-root that only banana-ns enters. Before ROCKNIX's autostart, whose custom script (099-banana) chooses
+# the menu as UI_SERVICE only when this mount is there; without it, EmulationStation starts as ROCKNIX ships it.
+[Unit]
+Description=BananaOS menu files over ROCKNIX (sideload)
+RequiresMountsFor=/storage
+ConditionPathIsDirectory=/storage/.banana/root
+Before=rocknix-autostart.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'mkdir -p /run/banana-root /storage/.banana/work && mount -t overlay overlay -o lowerdir=/,upperdir=/storage/.banana/root,workdir=/storage/.banana/work /run/banana-root'
+ExecStop=/bin/umount -l /run/banana-root
+
+[Install]
+WantedBy=rocknix.target

@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Runs a command in BananaOS's view of a running ROCKNIX (the sideload, rocknix/sideload/README.md): ROCKNIX's own
+# read-only root with the menu's files over it (banana-root.service's overlay at /run/banana-root: /usr/bin/banana-ui,
+# /usr/libexec/banana, /usr/share/banana, /etc/banana, /data), in a mount namespace of its own, so nothing outside the
+# menu and what it starts sees a change. Games that runemu.sh starts through systemd-run run in ROCKNIX's normal view.
+#   banana-ns <command> [args...]
+R=/run/banana-root
+grep -q " $R overlay " /proc/mounts || { echo "banana-ns: $R isn't mounted (banana-root.service)" >&2; exit 1; }
+exec unshare -m --propagation slave /bin/sh -c '
+R=$1; shift
+for m in dev proc sys run tmp var storage flash; do
+  mount -o rbind "/$m" "$R/$m" || { echo "banana-ns: cannot bind /$m" >&2; exit 1; }
+done
+exec chroot "$R" /bin/sh -c "cd /storage 2>/dev/null; exec \"\$@\"" banana-ns "$@"
+' banana-ns "$R" "$@"

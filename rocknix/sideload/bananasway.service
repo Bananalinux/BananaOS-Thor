@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# BananaOS's menu on both screens (the package's bananasway.service, run through banana-ns: the sideload)
+[Unit]
+Description=BananaOS menu on both screens (with Sway, sideload)
+Requires=sway.service banana-root.service
+After=sway.service banana-root.service
+Conflicts=essway.service
+
+[Service]
+Type=simple
+Environment=HOME=/storage
+EnvironmentFile=/etc/profile
+ExecStart=/storage/.banana/bin/banana-ns /usr/bin/start_banana.sh
+WorkingDirectory=/storage
+Restart=always
+RestartSec=2
+Delegate=yes

@@ -1,0 +1,26 @@
+# BananaOS's menu sideloaded onto a running ROCKNIX (AYN Thor)
+
+The quick way to get the dual-screen menu onto a Thor that already runs ROCKNIX's SM8550 image, without building a
+ROCKNIX image (the full route, with Banana's own emulators: `docs/THOR-ROCKNIX.md`). Only the menu, its helpers and
+its scripts; games run in ROCKNIX's own emulators through `runemu.sh`.
+
+```sh
+tools/rocknix-sideload.sh build                  # aarch64 build (CROSS=<Buildroot host dir>, default the make thor one)
+tools/rocknix-sideload.sh install <thor-ip>      # copies, sets up, switches the frontend now
+tools/rocknix-sideload.sh uninstall <thor-ip> [--purge]
+```
+
+How it fits on ROCKNIX's read-only root:
+
+| Piece | Where |
+|---|---|
+| The package's files (`usr/bin/banana-*`, `usr/libexec/banana`, `usr/share/banana`, `etc/banana`, `/data`, `libssh2.so.1`) | `/storage/.banana/root`, the upper directory of an overlay over `/` at `/run/banana-root` |
+| The overlay | `banana-root.service` (`/storage/.config/system.d`, wanted by `rocknix.target`, before ROCKNIX's autostart) |
+| Running in that view | `/storage/.banana/bin/banana-ns`: a mount namespace with `/dev /proc /sys /run /tmp /var /storage /flash` bound in, then `chroot` |
+| The menu | `bananasway.service` (`banana-ns /usr/bin/start_banana.sh`); essway's drop-in runs the menu too, or EmulationStation when the overlay is missing |
+| The frontend choice | `/storage/.config/autostart/099-banana` writes `profile.d/099-banana-ui_service` (UI_SERVICE) only when the overlay is mounted and `banana.frontend` isn't 0 |
+
+Fallback: no overlay (or `banana.frontend = 0`) means EmulationStation, as ROCKNIX ships it.
+Not included against the package: `usb-debug up` at boot (it reconfigures ROCKNIX's USB gadget).
+A ROCKNIX update replaces `/usr` under the overlay; the sideload stays in `/storage` and keeps working as long as the
+libraries the binaries need are still there (check with `readelf -d`).

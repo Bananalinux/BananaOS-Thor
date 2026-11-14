@@ -22,6 +22,26 @@ want 'run = /usr/libexec/banana/run-rocknix pc %ROM% --core=dosbox_pure --emulat
 want 'run = /usr/libexec/banana/run-pc %ROM%'
 want 'folder = /storage/roms/windows'
 [ "$(printf '%s\n' "$out" | grep -c '^\[pc\]$')" = 1 ] || { echo "FAIL rocknix: [pc] isn't the PC games hub alone"; fail=1; }
+# es_systems_custom.cfg beside the list: its systems join (PokeDaisy's), one of the same name replaces the image's
+T=$(mktemp -d)
+cp "$HERE/tests/es_systems.cfg" "$T/es_systems.cfg"
+cat > "$T/es_systems_custom.cfg" <<'XML'
+<?xml version="1.0"?>
+<systemList>
+  <system><name>pokedaisy-gba</name><fullname>Game Boy Advance (PokeDaisy)</fullname><path>/storage/roms/gba</path>
+    <extension>.gba .zip .bps</extension><command>/storage/pokedaisy/pokedaisy-rom.sh %ROM%</command></system>
+  <system><name>nds</name><fullname>Nintendo DS (mine)</fullname><path>/storage/roms/nds</path>
+    <extension>.nds</extension><command>/x/mine.sh %ROM%</command></system>
+</systemList>
+XML
+custom=$(python3 -I "$C" "$T/es_systems.cfg") || { echo "FAIL rocknix: the converter failed with a custom list"; fail=1; }
+rm -rf "$T"
+has() { printf '%s\n' "$custom" | grep -qxF -- "$1" || { echo "FAIL rocknix (custom): no line '$1'"; fail=1; }; }
+has '[pokedaisy-gba]'
+has 'run = /storage/pokedaisy/pokedaisy-rom.sh %ROM%'
+has 'ext = gba zip bps'
+has 'run = /x/mine.sh %ROM%'
+[ "$(printf '%s\n' "$custom" | grep -c '^\[nds\]$')" = 1 ] || { echo "FAIL rocknix (custom): [nds] twice"; fail=1; }
 bash -n "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" || { echo "FAIL rocknix: start_banana.sh"; fail=1; }
 sh -n "$HERE/../tools/rocknix-banana.sh" || { echo "FAIL rocknix: rocknix-banana.sh"; fail=1; }
 sh "$HERE/tests/services.sh" || fail=1

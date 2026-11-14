@@ -161,12 +161,25 @@ def convert(root):
 def main():
     if len(sys.argv) < 2:
         sys.exit('usage: es-systems-to-banana.py <es_systems.cfg> [systems.conf]')
-    conf = convert(ET.parse(sys.argv[1]).getroot())
+    root = ET.parse(sys.argv[1]).getroot()
+    # EmulationStation's own additions (es_systems_custom.cfg beside the list, or the user's: BananaDS, PokeDaisy...):
+    # its systems join the list, one of the same name in place of the image's, as EmulationStation reads them
+    import os
+    for custom in dict.fromkeys([os.path.join(os.path.dirname(sys.argv[1]), 'es_systems_custom.cfg'),
+                                 '/storage/.config/emulationstation/es_systems_custom.cfg']):
+        try:
+            extra = ET.parse(custom).getroot().findall('system')
+        except (OSError, ET.ParseError):
+            continue
+        for s in extra:
+            for old in [o for o in root.findall('system') if text(o, 'name') == text(s, 'name')]:
+                root.remove(old)
+            root.append(s)
+    conf = convert(root)
     if len(sys.argv) > 2:
         tmp = sys.argv[2] + '.new'
         with open(tmp, 'w') as f:
             f.write(conf)
-        import os
         os.replace(tmp, sys.argv[2])
     else:
         sys.stdout.write(conf)

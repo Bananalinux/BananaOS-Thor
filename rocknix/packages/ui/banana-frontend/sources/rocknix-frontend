@@ -6,6 +6,8 @@
 # is 0 (then EmulationStation, as ROCKNIX ships it).
 . /etc/profile.d/001-functions 2>/dev/null
 if [ "$(get_setting banana.frontend 2>/dev/null)" = "0" ]; then
+  # (EmulationStation's bottom-screen app back, which the menu turned off: start_banana.sh)
+  [ "$(get_setting rocknix.bottomscreen.type 2>/dev/null)" = banana ] && set_setting rocknix.bottomscreen.type vc >/dev/null 2>&1
   exec /usr/bin/start_es.sh "$@"
 fi
 exec /usr/bin/start_banana.sh "$@"

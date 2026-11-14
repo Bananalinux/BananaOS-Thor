@@ -3311,7 +3311,7 @@ int main(int argc, char** argv)
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
 	};
-	// the Home button while a game runs: its press and release timed (a tap: the menu; three seconds: the quick menu)
+	// the Home button while a game runs: its press and release timed (a tap: the menu; two seconds: the quick menu)
 	struct HomeTap
 	{
 		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
@@ -3323,7 +3323,7 @@ int main(int argc, char** argv)
 			if (ev.type == InputEvent::PRESS) down = nowMs();
 			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 1; }
 		}
-		void tick(double now) { if (down > 0 && now - down >= 3000) { down = 0; ask = 2; } }
+		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 2; } }	// (held 2 s: the quick menu; the owner's call, 2026-11-14)
 		int take() { int a = ask; ask = 0; return a; }
 	};
 	// a game that has both panels (through leaseBoth) and no game panel: only the Home button is the menu's

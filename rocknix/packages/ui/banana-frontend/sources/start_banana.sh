@@ -24,6 +24,11 @@ mkdir -p "${DATA}/logs" "${RUN}"
 # AYN Thor, which gives the menu the Thor's defaults (the Thor OLED theme, its name, the setup's Controls, Home server
 # and Steam slides) and hw-thor.conf's lines (the Thor button: HW_HOME, HW_HOME_KEY; the fan and lights; USB debugging)
 BOARD=$(/usr/libexec/banana/rocknix-device 2>/dev/null)
+# ROCKNIX's own bottom-screen app (lowerdeck, which vertical-check starts with a game on a two-screen handheld when
+# rocknix.bottomscreen.type is "vc", its default) covered the menu's game panel there: off while the menu is the frontend
+# (rocknix-frontend puts "vc" back for EmulationStation)
+( . /etc/profile.d/001-functions 2>/dev/null
+  [ "$(get_setting rocknix.bottomscreen.type 2>/dev/null)" = banana ] || set_setting rocknix.bottomscreen.type banana ) >/dev/null 2>&1
 # the volume keys' and Settings' volume: the server's default sink (the volume script's PipeWire branch)
 echo "pipewire @DEFAULT_AUDIO_SINK@" > "$RUN/mixer"
 LOG=${DATA}/logs/banana-ui.log

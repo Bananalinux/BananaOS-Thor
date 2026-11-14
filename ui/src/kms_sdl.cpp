@@ -110,7 +110,7 @@ namespace banana
 	}
 
 	// the views of sway's tree: each one's container id, output, whether it is fullscreen and focused, its pid
-	struct SwayView { long id; std::string output; int ox, oy; bool fs, focused; long pid; };
+	struct SwayView { long id; std::string output; int ox, oy; bool fs, focused; long pid; std::string name; };
 	static void swayViews(const JVal* n, std::string out, int ox, int oy, std::vector<SwayView>& v)
 	{
 		if (!n || !n->isObj()) return;
@@ -120,7 +120,7 @@ namespace banana
 			if (const JVal* r = n->get("rect")) { ox = (int)r->num("x"); oy = (int)r->num("y"); }
 		}
 		if (n->num("pid", 0) > 0)
-			v.push_back({ (long)n->num("id"), out, ox, oy, n->num("fullscreen_mode") == 1, n->flag("focused"), (long)n->num("pid") });
+			v.push_back({ (long)n->num("id"), out, ox, oy, n->num("fullscreen_mode") == 1, n->flag("focused"), (long)n->num("pid"), n->str("name") });
 		for (const char* k : { "nodes", "floating_nodes" })
 			if (const JVal* a = n->get(k))
 				if (a->isArr()) for (const JPtr& c : a->arr) swayViews(c.get(), out, ox, oy, v);
@@ -437,7 +437,21 @@ namespace banana
 		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
 		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
 		// back - asks for nothing, and an idle menu presents nothing: the whole of both screens again after 3 quiet s)
-		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL) { exposed = true; sdlDue = monoNs(); }
+		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL)
+		{
+			exposed = true; sdlDue = monoNs();
+			// (an output that went away and came back - a VT handed to a game and back - had sway move our window to
+			// the other output, where it stayed hidden behind the top one: each window back on its own output)
+			if (leased < 0 && !sdlSheet)
+				for (const SwayView& v : swayTree())
+					for (int sc = 0; sc < 2; sc++)
+						if (v.pid == (long)getpid() && sdlWin[sc] && v.name == (sc == 0 ? "banana-ui top" : "banana-ui bottom") &&
+							!sdlOut[sc].empty() && v.output != sdlOut[sc])
+						{
+							fprintf(stderr, "banana-ui: display (SDL): screen %d's window was on %s: back to %s\n", sc, v.output.c_str(), sdlOut[sc].c_str());
+							swayRun("[con_id=" + std::to_string(v.id) + "] move window to output " + sdlOut[sc] + ", fullscreen enable");
+						}
+		}
 		SDL_Event ev;
 		bool redraw = false;
 		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' own events matter here)

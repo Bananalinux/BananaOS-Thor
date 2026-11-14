@@ -178,6 +178,36 @@ namespace banana
 		return out;
 	}
 
+	// A gamelist picture in SVG (ROCKNIX's Tools list: /storage/.config/modules/images/*.svg), which the menu can't
+	// decode: drawn once to <data>/cache/svg/<hash of path, time>.png by ImageMagick in the background (one at a time,
+	// niced, behind a lock), "" until that is there - the next scan picks it up. Not SVG: the path as it is
+	static std::string svgBox(const std::string& dataDir, const std::string& pic)
+	{
+		if (pic.size() < 5 || lower(pic.substr(pic.size() - 4)) != ".svg") return pic;
+		struct stat ps;
+		if (stat(pic.c_str(), &ps) != 0) return "";
+		const std::string dir = dataDir + "/cache/svg";
+		char name[48];
+		snprintf(name, sizeof name, "%016llx-%lld.png", (unsigned long long)std::hash<std::string>()(pic), (long long)ps.st_mtime);
+		const std::string out = dir + "/" + name;
+		struct stat os;
+		if (stat(out.c_str(), &os) == 0) return os.st_size > 0 ? out : "";
+		static std::mutex lock;
+		static std::set<std::string> asked;	// (one conversion per picture per run of the menu)
+		{
+			std::lock_guard<std::mutex> l(lock);
+			if (!asked.insert(out).second) return "";
+		}
+		static const bool have = system("command -v magick >/dev/null 2>&1") == 0;
+		if (!have) return "";
+		if ((mkdir((dataDir + "/cache").c_str(), 0755) && errno != EEXIST) || (mkdir(dir.c_str(), 0755) && errno != EEXIST)) return "";
+		auto q = [](const std::string& v) { std::string r = "'"; for (char c : v) { if (c == '\'') r += "'\\''"; else r += c; } return r + "'"; };
+		const std::string cmd = "(flock " + q(dir + "/.lock") + " nice -n 19 magick -background none -density 300 " + q(pic) +
+			" -resize 512x512 " + q("png32:" + out + ".tmp") + " && mv -f " + q(out + ".tmp") + " " + q(out) + ") </dev/null >/dev/null 2>&1 &";
+		if (system(cmd.c_str()) != 0) {}
+		return "";
+	}
+
 	// ---- setup ------------------------------------------------------------------------------------------------------
 	// A DS game with no box art: its own icon (the banner's 32x32, as the bottom screen's cartridge shows it) drawn up
 	// with hard pixel edges to the cover's size on this panel (the cover frame is 214 CSS px wide, 1.6x on the RG DS
@@ -715,7 +745,7 @@ namespace banana
 						g.genre = trim(cut == std::string::npos ? genre : genre.substr(0, cut));
 						const std::string& d = it->second.date;
 						if (d.size() >= 4 && d.compare(0, 4, "0000") && std::all_of(d.begin(), d.begin() + 4, ::isdigit)) g.year = d.substr(0, 4);
-						g.box = gamelistBox(it->second.thumb, it->second.image);
+						g.box = svgBox(dataDir, gamelistBox(it->second.thumb, it->second.image));
 						if (exists(it->second.video)) g.video = it->second.video;
 						// the picture of the game running: whichever of the two isn't the box (a title screen only when
 						// there's no screenshot in media/ either: titleShot)

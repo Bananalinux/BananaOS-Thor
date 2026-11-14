@@ -1321,6 +1321,25 @@ PY
         grep -qF "$want" "$R" || { echo "FAIL: the recorder: no '$want' ($(tr '\n' '|' < "$R"))"; fail=1; }
     done
 fi
+# an SVG gamelist picture (ROCKNIX's Tools list draws its tiles from SVGs): the first scan has ImageMagick draw it to
+# <data>/cache/svg in the background, the next one shows it as the game's box (red with a white middle)
+if command -v magick >/dev/null 2>&1; then
+    VX=$OUT/svg-fx; rm -rf "$VX"; "$HERE/tests/fixture.sh" "$VX" >/dev/null; echo "setup 2" > "$VX/data/setup-done"
+    mkdir -p "$VX/roms/gba/images"
+    printf '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#c03"/><circle cx="100" cy="100" r="60" fill="#fff"/></svg>\n' > "$VX/roms/gba/images/t.svg"
+    printf '<?xml version="1.0"?>\n<gameList><game><path>./Orchard Tactics.gba</path><name>SVG Test</name><image>./images/t.svg</image></game></gameList>\n' > "$VX/roms/gba/gamelist.xml"
+    for pass in 1 2; do
+        "$HERE/banana-ui" --headless "$OUT/svg$pass-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+            --roms "$VX/roms" --data "$VX/data" --script "home 0; search svg; press start; wait 1; shot box" 2> "$OUT/svg$pass.log" || { echo "FAIL svg: banana-ui exited $?"; fail=1; }
+        [ $pass = 1 ] && for i in 1 2 3 4 5 6 7 8 9 10; do ls "$VX/data/cache/svg/"*.png >/dev/null 2>&1 && break; sleep 0.5; done
+    done
+    ls "$VX/data/cache/svg/"*.png >/dev/null 2>&1 || { echo "FAIL svg: no PNG drawn from the SVG in data/cache/svg"; fail=1; }
+    reds=$(convert "$OUT/svg2-box-top.png" -fuzz 12% -fill black +opaque '#cc0033' -fill white -opaque '#cc0033' -format '%[fx:int(mean*1000)]' info: 2>/dev/null)
+    [ "${reds:-0}" -gt 5 ] || { echo "FAIL svg: the SVG's picture isn't on the top screen (red share $reds/1000)"; fail=1; }
+else
+    echo "svg test skipped (no magick)"
+fi
+
 # search: a word with a genre's spelling of its own ("rpg": role playing) finds the genre and a game with the word in its name
 SX=$OUT/search-fx; "$HERE/tests/fixture.sh" "$SX" >/dev/null
 cp "$SX/roms/snes/Super Smoothie World.sfc" "$SX/roms/snes/Super Mario RPG (USA).sfc"

@@ -2,13 +2,15 @@
 # The AYN Thor button in Steam (Big Picture under gamescope, started from the BananaOS menu's Apps): ROCKNIX's
 # InputPlumber doesn't forward the button (KEY_F24 on gpio-keys), so Steam never sees it. This reads it (without
 # grabbing) and types Steam's own keyboard shortcuts on a uinput keyboard: a tap Ctrl+2 (the Quick Access menu), held
-# 0.6 s Ctrl+1 (the Steam menu). It ends by itself once Steam's gamescope has been gone for 5 s.
+# 0.6 s Ctrl+1 (the Steam menu); held 3 s Steam closes (gamescope ended: start_steam.sh then brings the BananaOS menu
+# back; the owner had to restart the Thor to leave Steam). It ends by itself once gamescope has been gone for 5 s.
 #   steam-thorbtn.py            (Steam.sh starts it beside start_steam.sh)
 import fcntl, glob, os, select, struct, subprocess, sys, time
 
 EV_SYN, EV_KEY = 0, 1
 KEY_F24, KEY_LEFTCTRL, KEY_1, KEY_2 = 194, 29, 2, 3
 HOLD = 0.6
+QUIT = 3.0
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_CREATE, UI_DEV_DESTROY = 0x40045564, 0x40045565, 0x5501, 0x5502
 EVENT = struct.Struct('llHHi')
 
@@ -76,7 +78,7 @@ def main():
         return 1
     kb = keyboard()
     time.sleep(1)
-    down, held, gone = 0.0, False, None
+    down, held, quit, gone = 0.0, False, False, None
     started = time.monotonic()
     try:
         while True:
@@ -92,7 +94,7 @@ def main():
                     if t != EV_KEY or c != KEY_F24:
                         continue
                     if v == 1:
-                        down, held = now, False
+                        down, held, quit = now, False, False
                     elif v == 0 and down:
                         if not held:
                             chord(kb, KEY_2)
@@ -100,6 +102,9 @@ def main():
             if down and not held and now - down >= HOLD:
                 held = True
                 chord(kb, KEY_1)
+            if down and not quit and now - down >= QUIT:
+                quit = True
+                subprocess.run(['killall', '-TERM', 'gamescope'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             # (Steam not up yet in its first 60 s; after that, gone for 5 s: the end)
             if now - started > 60 or steam_running():
                 if steam_running():

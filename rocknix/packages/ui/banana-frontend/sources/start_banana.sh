@@ -58,7 +58,9 @@ fi
 # InputPlumber merges the pad and the AYN key into its virtual pad, the menu reads that one only
 export BANANA_TOUCH=bottom_touchscreen
 [ "$(conf confirm_button)" = bottom ] && export BANANA_CONFIRM=south
-systemctl is-active -q inputplumber 2>/dev/null && export BANANA_INPUT_IGNORE="rsinput-gamepad,gpio-keys-ayn"
+# (not gpio-keys-ayn: on the AYN Thor, ROCKNIX 20261113, InputPlumber doesn't pass the AYN key on - its keyboard and
+# virtual pad stay silent - so the Thor button, KEY_F24 there, is read from its own device)
+systemctl is-active -q inputplumber 2>/dev/null && export BANANA_INPUT_IGNORE="rsinput-gamepad"
 # Settings' rows for a frontend whose games run through run-rocknix
 export BANANA_ROCKNIX=1
 

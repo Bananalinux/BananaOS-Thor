@@ -88,6 +88,23 @@ BANANA_BOARD=rgds BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$TR" \
     --script "home 0; wait 1200; shot home" 2> "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: banana-ui exited $?"; fail=1; }
 grep -q 'menu: tabs home off' "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: the tabs home is on (or not logged) on an RG DS board"; fail=1; }
+# a game's tile takes its box art's shape (item.artAspect from the file's header): a tall PNG cover a narrow window, a
+# wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows)
+TA=$OUT/thor-art; rm -rf "$TA"; mkdir -p "$TA/data"; cp -r "$FX/roms" "$TA/"; cp -r "$FX/data/." "$TA/data/"
+echo "setup 2" > "$TA/data/setup-done"; echo "theme = user:thor-oled" >> "$TA/data/settings.conf"
+convert -size 140x200 xc:'#c82828' "$TA/roms/nds/media/box/Banana Kart DS.png" 2>/dev/null
+convert -size 300x200 xc:'#2828c8' -quality 90 "$TA/roms/nds/media/box/Monkey Puzzle League.jpg" 2>/dev/null
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+"$HERE/banana-ui" --headless "$OUT/thor-art-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+    --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; shot tall; press right; wait 1200; shot wide" 2> "$OUT/thor-art.log" ||
+    { echo "FAIL thor-art: banana-ui exited $?"; fail=1; }
+artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
+set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
+set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 90 ] && [ "$(convert "$OUT/thor-art-tall-bot.png" -format '%[fx:int(255*p{530,540}.g)]' info:)" -gt 100 ] ||
+    { echo "FAIL thor-art: a tall cover's tile is as wide as a square one ($*)"; fail=1; }
+set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
+set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
 grep -q 'splash boot at 1390 ms' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: no boot animation at the Thor's shapes ($(grep -m1 splash "$OUT/thor-oled.log"))"; fail=1; }

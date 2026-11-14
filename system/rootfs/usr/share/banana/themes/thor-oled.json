@@ -244,8 +244,9 @@
     // one's face slides 36 px up into the accent's plate (264 x 336), black behind it, Start under it
     "tile": {
       "type": "group",
-      "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)" },
-      "x": "=(PW / 2 - 132 + clamp(pos, -4, 4) * 248 + clamp(pos, -1, 1) * 32) * u", "y": "=(404 + 6 * press * sel) * u", "w": "=264 * u", "h": "=336 * u",
+      "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)", "aw": "=(view != 'home' && item.artAspect > 0 ? 200 * clamp(item.artAspect, 0.62, 1) : 200)", "ah": "=(view != 'home' && item.artAspect > 1 ? 200 / clamp(item.artAspect, 1, 1.5) : 200)" },
+      // (a game's tile takes its box art's shape: as tall as before, narrower for a tall box; a wide one lower, standing on the same line)
+      "x": "=(PW / 2 - (aw + 64) / 2 + clamp(pos, -4, 4) * 248 + clamp(pos, -1, 1) * 32) * u", "y": "=(404 + 6 * press * sel) * u", "w": "=(aw + 64) * u", "h": "=336 * u",
       "children": [
         // a system's tile: tinted in its colour, a lit line along its top
         { "type": "rect", "x": "=32 * u", "y": "=68 * u", "w": "=200 * u", "h": "=200 * u", "radius": "=32 * u", "opacity": "=1 - d",
@@ -255,23 +256,23 @@
         // the plate
         { "use": "plate", "radius": "=48 * u", "opacity": "=d", "visible": "=d > 0.05", "with": { "hp": 336 } },
         // the selected one's face: a black window in the plate, a light line under it
-        { "type": "rect", "x": "=(32 - winRimPx) * u", "y": "=(34 + 36 * (1 - d)) * u", "w": "=(200 + 2 * winRimPx) * u", "h": "=(200 + winRimPx) * u",
+        { "type": "rect", "x": "=(32 - winRimPx) * u", "y": "=(34 + 200 - ah + 36 * (1 - d)) * u", "w": "=(aw + 2 * winRimPx) * u", "h": "=(ah + winRimPx) * u",
           "radius": "=(16 + winRimPx) * u", "fill": "=winLight", "opacity": "=d", "visible": "=d > 0.05" },
-        { "type": "rect", "x": "=(32 - winRimPx) * u", "y": "=(32 - winRimPx + 36 * (1 - d)) * u", "w": "=(200 + 2 * winRimPx) * u", "h": "=(200 + 2 * winRimPx) * u",
+        { "type": "rect", "x": "=(32 - winRimPx) * u", "y": "=(32 + 200 - ah - winRimPx + 36 * (1 - d)) * u", "w": "=(aw + 2 * winRimPx) * u", "h": "=(ah + 2 * winRimPx) * u",
           "radius": "=(16 + winRimPx) * u", "fill": "=winRim", "opacity": "=d", "visible": "=d > 0.05 && winRimPx > 0" },
-        { "type": "rect", "x": "=32 * u", "y": "=(32 + 36 * (1 - d)) * u", "w": "=200 * u", "h": "=200 * u", "radius": "=16 * u", "fill": "#000000",
+        { "type": "rect", "x": "=32 * u", "y": "=(32 + 200 - ah + 36 * (1 - d)) * u", "w": "=aw * u", "h": "=ah * u", "radius": "=16 * u", "fill": "#000000",
           "opacity": "=d", "visible": "=d > 0.05" },
         // what's on it (the item's picture)
-        { "type": "group", "x": "=32 * u", "y": "=(32 + 36 * (1 - d) - 24 * press * sel) * u", "w": "=200 * u", "h": "=200 * u",
+        { "type": "group", "x": "=32 * u", "y": "=(32 + 200 - ah + 36 * (1 - d) - 24 * press * sel) * u", "w": "=aw * u", "h": "=ah * u",
           "children": [ { "use": "sysface", "visible": "=view == 'home'" }, { "use": "gameface", "visible": "=view != 'home'" } ] },
         // Start
-        { "type": "group", "layout": "row", "align": "center", "gap": "=12 * u", "x": "=132 * u", "ax": 0.5, "y": "=263 * u", "h": "=41 * u",
+        { "type": "group", "layout": "row", "align": "center", "gap": "=12 * u", "x": "=(aw + 64) / 2 * u", "ax": 0.5, "y": "=263 * u", "h": "=41 * u",
           "opacity": "=d", "visible": "=d > 0.05",
           "children": [
             { "type": "image", "src": "thor-oled/play-28.png", "fit": "fill", "w": "=28 * u", "h": "=28 * u", "tint": "=pInk" },
             { "type": "text", "text": "Start", "size": "=34 * u", "color": "=pInk" }
           ] },
-        { "type": "image", "src": "thor-oled/heart-40.png", "fit": "fill", "x": "=(200 - 8 * d) * u", "y": "=(48 - 24 * d) * u", "w": "=40 * u", "h": "=40 * u",
+        { "type": "image", "src": "thor-oled/heart-40.png", "fit": "fill", "x": "=(aw - 8 * d) * u", "y": "=(248 - ah - 24 * d) * u", "w": "=40 * u", "h": "=40 * u",
           "tint": "=fav", "visible": "=item.fav" }
       ]
     },

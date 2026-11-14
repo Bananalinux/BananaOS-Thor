@@ -91,7 +91,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -577,6 +577,47 @@ namespace banana
 			else return false;
 			return true;
 		}
+		// a picture's width / height from its file's header (PNG's IHDR, JPEG's first SOF), remembered per path; 0 when
+		// it can't be read (the theme keeps its own shape then)
+		static double imageAspect(const std::string& path)
+		{
+			static std::unordered_map<std::string, double> known;
+			static std::mutex lock;
+			if (path.empty() || path.compare(0, 8, "romicon:") == 0) return 0;
+			std::lock_guard<std::mutex> hold(lock);
+			auto it = known.find(path);
+			if (it != known.end()) return it->second;
+			double a = 0;
+			if (FILE* f = fopen(path.c_str(), "rb")) {
+				unsigned char h[32];
+				size_t n = fread(h, 1, sizeof h, f);
+				if (n >= 24 && h[0] == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G') {
+					unsigned w = (unsigned)h[16] << 24 | h[17] << 16 | h[18] << 8 | h[19], ht = (unsigned)h[20] << 24 | h[21] << 16 | h[22] << 8 | h[23];
+					if (w && ht) a = (double)w / ht;
+				} else if (n >= 4 && h[0] == 0xFF && h[1] == 0xD8) {
+					fseek(f, 2, SEEK_SET);
+					for (int guard = 0; guard < 64; guard++) {
+						int c = fgetc(f);
+						if (c != 0xFF) break;
+						int m = fgetc(f);
+						while (m == 0xFF) m = fgetc(f);
+						unsigned char l[2];
+						if (m == EOF || fread(l, 1, 2, f) != 2) break;
+						int len = l[0] << 8 | l[1];
+						if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+							unsigned char sof[5];
+							if (fread(sof, 1, 5, f) == 5) { int ht = sof[1] << 8 | sof[2], w = sof[3] << 8 | sof[4]; if (w && ht) a = (double)w / ht; }
+							break;
+						}
+						if (len < 2 || fseek(f, len - 2, SEEK_CUR) != 0) break;
+					}
+				}
+				fclose(f);
+			}
+			if (known.size() > 4096) known.clear();
+			known[path] = a;
+			return a;
+		}
 		bool gameField(const rnds::GameInfo& g, int index, const std::string& f, EV& out) const
 		{
 			const int fId = gameFieldIndex(f);	// (the name looked up once, not compared with each)
@@ -589,6 +630,7 @@ namespace banana
 			else if (fId == GAMEF("cart")) out = EV(g.cart);
 			else if (fId == GAMEF("label")) out = EV(g.label);
 			else if (fId == GAMEF("art")) out = EV(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart);
+			else if (fId == GAMEF("artAspect")) out = EV(imageAspect(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart));
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
 			else if (fId == GAMEF("romIcon")) out = EV(g.rom.empty() ? std::string() : "romicon:" + g.rom);
 			else if (fId == GAMEF("icon")) out = EV(g.icon);

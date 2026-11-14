@@ -437,12 +437,16 @@ namespace banana
 		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
 		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
 		// back - asks for nothing, and an idle menu presents nothing: the whole of both screens again after 3 quiet s)
-		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL)
+		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL) { exposed = true; sdlDue = monoNs(); }
+		// (an output that went away and came back - a VT handed to a game and back - had sway move our window to the other
+		// output, where it stayed hidden behind the top one: each window back on its own output; or left on a workspace of
+		// its output that is no longer the one shown, not fullscreen: sway made a new one). Looked at every 3 s whether
+		// the menu draws or not: it was only done after 3 quiet seconds, and a menu that never rests (the screensaver,
+		// a game's video behind it) left the bottom screen black (2026-11-14)
+		static int64_t windowsCheckedAt = 0;
+		if (monoNs() - windowsCheckedAt > 3000000000LL)
 		{
-			exposed = true; sdlDue = monoNs();
-			// (an output that went away and came back - a VT handed to a game and back - had sway move our window to
-			// the other output, where it stayed hidden behind the top one: each window back on its own output)
-			// (or left on a workspace of its output that is no longer the one shown, not fullscreen: sway made a new one)
+			windowsCheckedAt = monoNs();
 			if (leased < 0 && !sdlSheet)
 			{
 				std::vector<SwayView> views = swayTree();

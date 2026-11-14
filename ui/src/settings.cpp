@@ -629,6 +629,13 @@ namespace banana
 		add(D, "music", "Volume", "The speakers or the headphones, whichever is playing. The volume keys change it anywhere.", "", "",
 			{ "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" }, Item::VOLUME);
 		add(D, "music", "Menu sounds", "The menu's clicks, and the cartridge sound when a game starts.", menu, "sounds", { "On", "Off" }, { "on", "off" });
+		// the screensaver (main.cpp's Saver): the AYN Thor's OLED panels only, whose themes have one (bananas raining)
+		if (board_() == "thor")
+		{
+			add(D, "picture", "Screensaver", "Falling bananas on both screens when the menu is left alone, so nothing stays lit in one place (the screens are OLED). A button or a touch brings the menu back.",
+				menu, "screensaver_seconds", { "After 30 s", "After 1 minute", "After 2 minutes", "After 5 minutes", "After 10 minutes", "Off" },
+				{ "30", "60", "120", "300", "600", "0" });
+		}
 		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
@@ -725,6 +732,14 @@ namespace banana
 			menu, "quick_resume", { "Off", "On" }, { "off", "on" });
 		items.back().hints = { "Quitting ends the game. Next time it starts from its title screen.", "Quitting keeps your place, even through a shutdown. Next time the game carries on from there." };
 		// the DS's own language (its firmware's), in both emulators at once: a game that has several picks it (#22)
+		// the AYN Thor's BananaDS (/storage/bananads, its own settings file): widescreen's wider 3D view (render.widescreen,
+		// at every render scale since 2026-11-14; the 16:9 top panel takes it whole)
+		if (board_() == "thor")
+		{
+			add(N, "nds", "Widescreen", "BananaDS shows the 3D scenes wider, filling the Thor's 16:9 top screen. The 2D parts stay 4:3 in the middle; a few games draw odd edges.",
+				"/storage/bananads/bananads.conf", "render.widescreen", { "Off", "On" }, { "off", "16:9" });
+			items.back().hints = { "The DS's own 4:3 picture.", "3D scenes as wide as the top screen." };
+		}
 		add(N, "nds", "DS language", "The language the DS itself is set to. A game with several languages starts in this one.",
 			"", "ds_language", { "English", "Japanese", "French", "German", "Italian", "Spanish" }, { "1", "0", "2", "3", "4", "5" });
 		// L2, R2, L3 and R3's jobs, the same in both emulators (the DS buttons page below; nds-buttons)
@@ -1153,9 +1168,9 @@ namespace banana
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
-			{ "Nintendo DS", { "Emulator", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
+			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
-			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
+			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing" } },
 			{ "Sleep & power", { "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },

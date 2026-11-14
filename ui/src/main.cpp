@@ -2830,7 +2830,7 @@ int main(int argc, char** argv)
 		if (const char* b = getenv("BANANA_BOARD")) board = b;
 		else { std::ifstream bf("/etc/banana/board"); std::getline(bf, board); }
 		while (!board.empty() && isspace((unsigned char)board.back())) board.pop_back();
-		const char* def = board == "thor" ? "15" : "0";
+		const char* def = board == "thor" ? "60" : "0";	// (a minute on the Thor: the owner, 2026-11-14)
 		std::string v = getConfValue(o.data + "/settings.conf", "screensaver_seconds", getConfValue("/etc/banana/settings.conf", "screensaver_seconds", def));
 		saver.seconds = std::max(0.0, atof(v.c_str()));
 		saver.last = nowMs();

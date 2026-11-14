@@ -76,6 +76,7 @@ namespace banana
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },
+			{ "screensaver_seconds", "0", INTEGER, nullptr, 0, 3600 },	// (60 on a Thor: boardDefault)
 			{ "bottom_dim_percent", "25", INTEGER, nullptr, 0, 100 },
 			{ "wifi", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bluetooth", "off", ENUM, ON_OFF, 0, 0 },
@@ -257,6 +258,8 @@ namespace banana
 		bool boardDefault(const std::string& key, std::string& value)
 		{
 			if (key == "theme" && board() == "thor") { value = "user:thor-oled"; return true; }
+			// (the screensaver after a minute on the Thor's OLED panels; the owner, 2026-11-14)
+			if (key == "screensaver_seconds" && board() == "thor") { value = "60"; return true; }
 			return false;
 		}
 

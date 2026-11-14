@@ -901,14 +901,18 @@ namespace banana
 			{
 				const Shelf& sh = shelves[s];
 				if (sh.favorites) continue;
+				// (in three groups, each by name: the owner's apps first - the menu's own launchers and the Ports scripts:
+				// PokeDaisy, Steam, Artemis -, then the menu's pages and shelves, then ROCKNIX's Tools scripts, which are
+				// many and buried the apps among them)
+				const char* group = sh.def.id == "banana-apps" || sh.def.id == "ports" ? "0" : sh.def.id == "tools" ? "2" : "1";
 				if (inApps(sh.def.id))
-					for (const Game& g : sh.games) items.push_back({ lower(g.title), { g, s } });
+					for (const Game& g : sh.games) items.push_back({ group + lower(g.title), { g, s } });
 				else if (appsShelfTile(sh.def.id) && !sh.games.empty())
 				{
 					Game t;
 					t.path = "shelf:" + sh.def.id; t.rel = sh.def.id;
 					t.title = sh.def.name.empty() ? sh.def.id : sh.def.name;
-					items.push_back({ lower(t.title), { t, s } });
+					items.push_back({ "1" + lower(t.title), { t, s } });
 				}
 			}
 			std::stable_sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

@@ -1326,6 +1326,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
+		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
 		else if (op == "section") { std::string sec; std::getline(cs >> std::ws, sec); if (!settings.isOpen()) settings.open(); settings.openSection(sec); logf("section %s open", sec.c_str()); }	// section <name>: a settings page
 		else if (op == "setupstate") { settings.update(now); logf("setupstate: %s", settings.setupState().c_str()); }
@@ -3439,6 +3440,8 @@ int main(int argc, char** argv)
 			if (poll(fds, nf, tap.down > 0 ? 50 : 1000) <= 0) continue;
 			for (int i = 0; i < ni; i++)
 				if (fds[i].revents & POLLIN) input.read(fds[i].fd, [&](const InputEvent& ev) { tap.event(ev); });
+			// (a pad that came mid-game - its Guide button is a Home key too - or went: as the menu's own loop does)
+			if (input.rescanDue()) openInput(input, disp, be, o.touch);
 		}
 		if (pidFd >= 0) ::close(pidFd);
 	};
@@ -3623,6 +3626,7 @@ int main(int argc, char** argv)
 							if (!pipeWrite(cmdFd, c, strlen(c))) logf("game panel: the command pipe is full or closed: %.*s", (int)strlen(c) - 1, c);
 						}
 					});
+			if (input.rescanDue()) openInput(input, disp, be, o.touch);	// (a pad that came or went mid-game)
 		}
 		if (pidFd >= 0) ::close(pidFd);
 		if (gbaHost)

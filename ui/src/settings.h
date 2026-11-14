@@ -63,6 +63,17 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		// (the tests) the page and its selected row: "group|grid sel=N section|label|key|file|value|kind"
+		std::string rowState() const
+		{
+			if (!mOpen) return "closed";
+			if (inGroups) return "grid sel=" + std::to_string(gsel);
+			if (sel < 0 || sel >= (int)items.size()) return "row sel=" + std::to_string(sel) + " none";
+			const Item& it = items[sel];
+			const std::string v = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
+			static const char* const K[] = { "choice", "brightness", "volume", "info", "action", "page" };
+			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind];
+		}
 		void openSection(const std::string& section);	// a list with no tile (Shown systems)
 		// the systems for Shown systems (id, name): settings.conf's shelf.<id>; a change there is SHELVES
 		void setSystems(const std::vector<std::pair<std::string, std::string>>& systems);

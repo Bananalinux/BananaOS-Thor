@@ -299,10 +299,17 @@
     "statusbar": { "type": "group", "opacity": "=1 - leave", "children": [
         { "type": "group", "layout": "row", "align": "center", "gap": "=24 * v", "x": "=64 * v", "y": 0, "h": "=96 * v",
           "children": [
-            { "type": "group", "layout": "row", "align": "center", "gap": "=12 * v",
+            // the website's logo chip (bananaos-cfw.dev's .logo-chip: its banana-32.png, BANANA in #f0b429 and OS in
+            // #f4f1e8, Pixelify Sans, on a #262219 box with 7 px corners), its 18 px type grown to the bar's 34
+            { "type": "group", "layout": "row", "align": "center", "gap": "=11 * v", "padding": "=8 * v", "fill": "#262219", "radius": "=13 * v",
               "children": [
-                { "type": "image", "src": "thor-oled/banana.png", "fit": "pixel", "w": "=40 * v", "h": "=40 * v" },
-                { "type": "text", "text": "BananaOS", "size": "=34 * v", "color": "=ink" }
+                { "type": "image", "src": "thor-oled/banana-site-32.png", "fit": "pixel", "w": "=42 * v", "h": "=42 * v" },
+                { "type": "group", "layout": "row", "align": "center", "gap": 0,
+                  "children": [
+                    { "type": "text", "text": "BANANA", "size": "=34 * v", "color": "#f0b429" },
+                    { "type": "text", "text": "OS", "size": "=34 * v", "color": "#f4f1e8" }
+                  ] },
+                { "type": "rect", "w": "=4 * v", "h": "=1 * v" }
               ] },
             { "type": "text", "text": "=brand != '' ? brand + ' for Thor' : ''", "font": "inter", "size": "=28 * v", "color": "=muted", "visible": "=paused == ''" },
             // a game stopped behind the menu (the Home button): its name, and how to go back

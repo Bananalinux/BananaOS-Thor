@@ -697,6 +697,11 @@ namespace banana
 		Result keyboardKey(int row, int col);
 		void renderNetworks();
 		void renderKeyboard();
+		// the keys' rows as last drawn (renderKeyboard; the touches use the same): their top, pitch and height in the page's
+		// units. On a bottom screen taller than 4:3 laid out the theme's way (the AYN Thor) the rows grow into the room
+		// above the dropped button hints
+		float kbY = 80, kbRow = 66, kbH = 58;
+		bool inField = false;	// (drawing the keyboard's field: not the bottom screen's header line, text()'s nudge)
 		void bars(int n, float x, float y, const rnds::Color& on, const rnds::Color& off);
 		void lock(float x, float y, const rnds::Color& c);
 		// (upper, ls: the style the text is drawn in, as text() takes them: measured otherwise, a label in capitals and

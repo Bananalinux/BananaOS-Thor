@@ -2332,7 +2332,7 @@ namespace banana
 			if (lay() && shift.screen == 0 && x == 170 && !measureOnly) return headText(t, size, c);
 			// (the bottom screen's header line: the title flush with the rows' left edge, what is at the right with their
 			// right one, both where the design has them: 7 px lower)
-			if (lay() && shift.screen == 1 && !shift.chips && !measureOnly && top > 0 && top < 60) { x += x < 300 ? -20 : 20; top += 7 * shift.u1; }
+			if (lay() && shift.screen == 1 && !shift.chips && !inField && !measureOnly && top > 0 && top < 60) { x += x < 300 ? -20 : 20; top += 7 * shift.u1; }
 			const float was = size;
 			role(medium, size, font, upper, ls);
 			if (font == IM) tag = "|im"; else if (font == IR) tag = "|ir";
@@ -3513,7 +3513,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		{ "~`'\"-_=+\\|", "[]{}<>()!?", "@#$%^&*;:/", ",.?!@#&*-_" },
 	};
 	static const struct { const char* name; int c0, span; } FKEYS[] = {
-		{ "Shift", 0, 2 }, { "#+=", 2, 2 }, { "Space", 4, 3 }, { "Del", 7, 1 }, { "Done", 8, 2 },
+		// (Del, the key used most after the letters, as wide as Shift and Done; the symbols' key fits one)
+		{ "Shift", 0, 2 }, { "#+=", 2, 1 }, { "Space", 3, 3 }, { "Del", 6, 2 }, { "Done", 8, 2 },
 	};
 	static int fkeyAt(int col)
 	{
@@ -3521,7 +3522,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		return 0;
 	}
 	// the bottom panel: the text being typed in a field at the top, the keys under it, the button chips at the bottom
-	static const float KX = 18, KPITCH = 60.4f, KY = 80, KROW = 66, KH = 58;
+	// (ten keys from the field's left edge to its right: 18..622)
+	static const float KX = 18, KPITCH = 61, KY = 80, KROW = 66, KH = 58;
 
 	Settings::Result Settings::keyboardKey(int row, int col)
 	{
@@ -3615,8 +3617,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		(void)cx; (void)cy;
 		if (downY >= 418 && downY <= 466) return pressKeyboard(chipAt(keyboardChips(), downX));
-		int row = (int)std::floor((downY - KY) / KROW);
-		if (row < 0 || row > 4 || downY - KY - row * KROW > KH) return NONE;
+		int row = (int)std::floor((downY - kbY) / kbRow);
+		if (row < 0 || row > 4 || downY - kbY - row * kbRow > kbH) return NONE;
 		int col = (int)std::floor((downX - KX) / KPITCH);
 		if (col < 0 || col > 9) return NONE;
 		krow = row;
@@ -4040,41 +4042,60 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			const float room = std::min(500.f, 600 - nw - 16 - 40);	// the text stops short of it
 			float tw = 0;
 			// (empty: the hint after the cursor, which is drawn at 40..50 and hid its first letter: "0 characters at most")
-			if (pw.empty()) text(entrySub.empty() ? "Type here" : entrySub, true, 22, 58, 28, p.muted);
+			// (a theme's layout on the screen: the field's words in the keys' face, Inter, not the header's display face, and
+			// not moved as the bottom screen's header line is: inField)
+			const bool inter = material() && lay();
+			const float hz = inter ? 21.4f : 22, tz = inter ? 21.4f : 24;
+			inField = true;
+			if (pw.empty()) text(entrySub.empty() ? "Type here" : entrySub, true, hz, 58, 28, p.muted);
 			else
 			{
 				AsNamed named(*this);	// (what was typed, as it is)
-				std::string t = fitEnd(pw, true, 24, room);
-				tw = text(t, true, 24, 0, 0, p.ink, false, 0, true);
-				text(t, true, 24, 38, 27, p.ink);
+				std::string t = fitEnd(pw, true, tz, room);
+				tw = text(t, true, tz, 0, 0, p.ink, false, 0, true);
+				text(t, true, tz, 38, 27, p.ink);
 			}
-			be->fill(std::round(X(40 + tw)), std::round(X(26)), std::round(X(10)), std::round(X(28)), p.accent);	// the cursor
+			be->fill(std::round(X(40 + tw)), std::round(X(26)), std::round(X(inter ? 4 : 10)), std::round(X(28)), p.accent);	// the cursor
 			text(n, true, 17, 600 - nw, 31, p.muted);
+			inField = false;
+		}
+		// the rows: as designed, or on a taller bottom screen (the theme's layout, the button hints dropped to its foot)
+		// grown to fill the room down to the hints, at most 1.6 times as high
+		kbY = KY; kbRow = KROW; kbH = KH;
+		if (lay() && shift.screen == 1 && shift.g > 0 && s > 0)
+		{
+			const float hintsTop = 418 + shift.drop / (shift.g * s), end = hintsTop - 18;
+			if (end > KY + 4 * KROW + KH)
+			{
+				kbRow = std::min(KROW * 1.6f, (end - KY + (KROW - KH)) / 5);
+				kbH = kbRow - (KROW - KH);
+			}
 		}
 		// the keys: the selected one in the menu's yellow, the others light on dark
 		for (int r = 0; r < 4; r++)
 			for (int c = 0; c < 10; c++)
 			{
-				float x = KX + c * KPITCH, y = KY + r * KROW;
+				float x = KX + c * KPITCH, y = kbY + r * kbRow;
 				bool on = r == krow && c == kcol;
 				std::string k(1, KEYS[layer][r][c]);
 				if (material())
 				{
 					// a key: a tile of the material, the one picked the plate; its letter in Inter
-					box(on ? "kbkeyOn" : "kbkey", on, x, y, KPITCH - 6, KH);
-					const float z = 21.4f;
-					float tw = text(k, true, z, 0, 0, p.ink, false, 0, true);
-					text(k, true, z, x + (KPITCH - 6 - tw) / 2, y + (KH - z * 1.25f) / 2, on ? mcol("plateInk") : p.ink);
+					box(on ? "kbkeyOn" : "kbkey", on, x, y, KPITCH - 6, kbH);
+					// (Inter Medium at the key's scale: keys grown taller get larger letters, up to a third larger)
+					const float z = 21.4f * 0.92f * std::min(1.35f, std::max(1.0f, kbH / KH));
+					float tw = textWith(k, IM, "|im", z, 0, 0, p.ink, false, 0, true);
+					textWith(k, IM, "|im", z, x + (KPITCH - 6 - tw) / 2, y + (kbH - z * 1.3f) / 2, on ? mcol("plateInk") : p.ink);
 					continue;
 				}
-				box(on ? "pick" : "slot", on, x, y, KPITCH - 6, KH);
+				box(on ? "pick" : "slot", on, x, y, KPITCH - 6, kbH);
 				float tw = text(k, true, 28, 0, 0, p.ink, false, 0, true);
-				text(k, true, 28, x + std::round((KPITCH - 6 - tw) / 2), y + 13, on ? p.onPick : p.ink);
+				text(k, true, 28, x + std::round((KPITCH - 6 - tw) / 2), y + 13 + (kbH - KH) / 2, on ? p.onPick : p.ink);
 			}
 		int fsel = krow == 4 ? fkeyAt(kcol) : -1;
 		for (int i = 0; i < 5; i++)
 		{
-			float x = KX + FKEYS[i].c0 * KPITCH, y = KY + 4 * KROW, kw = FKEYS[i].span * KPITCH - 6;
+			float x = KX + FKEYS[i].c0 * KPITCH, y = kbY + 4 * kbRow, kw = FKEYS[i].span * KPITCH - 6;
 			bool on = i == fsel;
 			std::string k = i == 1 && layer == 2 ? "abc" : i == 0 && layer == 1 ? "SHIFT" : FKEYS[i].name;
 			if (i == 4) k = entry == ENTRY_WIFI ? "Join" : "Done";
@@ -4082,15 +4103,15 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (material())
 			{
 				// (the wide keys a step lighter; one that is on says so in the accent)
-				box(on ? "kbkeyOn" : "raised", on, x, y, kw, KH);
-				const float z = 20;
-				float tw = text(k, true, z, 0, 0, p.ink, false, 0, true);
-				text(k, true, z, x + (kw - tw) / 2, y + (KH - z * 1.2f) / 2, on ? mcol("plateInk") : lit ? mcol("ring") : p.ink);
+				box(on ? "kbkeyOn" : "raised", on, x, y, kw, kbH);
+				const float z = 20 * 0.92f * std::min(1.25f, std::max(1.0f, kbH / KH));
+				float tw = textWith(k, IM, "|im", z, 0, 0, p.ink, false, 0, true);
+				textWith(k, IM, "|im", z, x + (kw - tw) / 2, y + (kbH - z * 1.3f) / 2, on ? mcol("plateInk") : lit ? mcol("ring") : p.ink);
 				continue;
 			}
-			box(on ? "pick" : "slot", on, x, y, kw, KH);
+			box(on ? "pick" : "slot", on, x, y, kw, kbH);
 			float tw = text(k, true, 21, 0, 0, p.ink, false, 0, true);
-			text(k, true, 21, x + std::round((kw - tw) / 2), y + 17, on ? p.onPick : lit ? p.accent : p.ink);
+			text(k, true, 21, x + std::round((kw - tw) / 2), y + 17 + (kbH - KH) / 2, on ? p.onPick : lit ? p.accent : p.ink);
 		}
 		drawChips(keyboardChips());
 		be->endScreen();

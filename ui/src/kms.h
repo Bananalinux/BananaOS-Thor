@@ -122,6 +122,10 @@ namespace banana
 		void screensFor(const int uw[2], const int uh[2]);
 		void* sdlWin[2] = { nullptr, nullptr };
 		int sdlTimer = -1;
+		// (a compositor's window has no flip event: a present is a flip pending until the next refresh's time, sdlDue, so
+		// the menu draws at the output's rate as on the panels, not as fast as it can; sdlPeriod from the top output's mode)
+		int64_t sdlDue = 0, sdlPeriod = 16666667;
+		void sdlArm(int64_t at);
 		bool openSdl(const std::string& top, std::string& err);
 		void closeSdl();
 		bool presentSdl(const uint32_t* const screens[2], const Damage dmg[2]);

@@ -23,6 +23,7 @@
 #include <sys/socket.h>
 #include <sys/timerfd.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace banana
@@ -36,6 +37,24 @@ namespace banana
 	}
 
 	static SDL_Window* W_(void* p) { return (SDL_Window*)p; }
+
+	static int64_t monoNs()
+	{
+		timespec t;
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+	}
+
+	// the loop's wake-up: at a time (a pending present's refresh), else SDL's events pumped every 50 ms
+	void Display::sdlArm(int64_t at)
+	{
+		if (sdlTimer < 0) return;
+		itimerspec its = {};
+		its.it_interval.tv_nsec = 50 * 1000000L;
+		if (at > 0) { its.it_value.tv_sec = at / 1000000000; its.it_value.tv_nsec = at % 1000000000; }
+		else { const int64_t n = monoNs() + its.it_interval.tv_nsec; its.it_value.tv_sec = n / 1000000000; its.it_value.tv_nsec = n % 1000000000; }
+		timerfd_settime(sdlTimer, TFD_TIMER_ABSTIME, &its, nullptr);
+	}
 
 	// sway's IPC (i3's protocol: "i3-ipc", the payload's length, the message type, the payload): SWAYSOCK, else the
 	// socket sway made in XDG_RUNTIME_DIR. The reply's payload, or "" when there is no sway to ask
@@ -175,11 +194,15 @@ namespace banana
 		canvasFor(pw[0], ph[0], 0, pw[1], ph[1], 0, W, H);
 		screensFor(pw, ph);
 		for (int s = 0; s < 2; s++) p[s].fit.set(screenWidth(s), screenHeight(s), pw[s], ph[s], 0);
-		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms
+		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms, and a present's
+		// refresh ends at the top output's rate
+		SDL_DisplayMode dm;
+		if (SDL_GetCurrentDisplayMode(sdlIdx[0], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
+			sdlPeriod = 1000000000LL / dm.refresh_rate;
+		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz\n", 1e9 / (double)sdlPeriod);
 		sdlTimer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
-		itimerspec its = {};
-		its.it_interval.tv_nsec = its.it_value.tv_nsec = 50 * 1000000L;
-		if (sdlTimer >= 0) timerfd_settime(sdlTimer, 0, &its, nullptr);
+		sdlDue = 0;
+		sdlArm(0);
 		fd = sdlTimer >= 0 ? sdlTimer : 0;	// (isOpen() is fd >= 0)
 		sdl = true;
 		masterAtOpen = true;
@@ -371,6 +394,7 @@ namespace banana
 
 	bool Display::presentSdl(const uint32_t* const screens[2], const Damage dmg[2])
 	{
+		if (pending) return false;	// (as on the panels: the last frame's refresh not over yet)
 		bool any = false;
 		for (int s = 0; s < 2; s++)
 		{
@@ -395,6 +419,14 @@ namespace banana
 			SDL_UpdateWindowSurfaceRects(W_(sdlWin[s]), &r, 1);
 			any = true;
 		}
+		// a flip pending until the next refresh: one after the last, or now when the menu was idle longer than that
+		if (any && sdlTimer >= 0)
+		{
+			const int64_t now = monoNs();
+			sdlDue = std::max(now + 500000, sdlDue + sdlPeriod);
+			pending = 1;
+			sdlArm(sdlDue);
+		}
 		return any;
 	}
 
@@ -402,6 +434,7 @@ namespace banana
 	{
 		uint64_t ticks;
 		if (sdlTimer >= 0 && read(sdlTimer, &ticks, sizeof ticks) < 0) {}
+		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
 		SDL_Event ev;
 		bool redraw = false;
 		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' own events matter here)

@@ -38,6 +38,9 @@
   "accentLogo": false,
   // smooth fades between the boot, the menu, a game and the shutdown, in place of the iris
   "transitions": "fade",
+  // the menu's sounds: quiet, clean sine tones (tools/make-thor-sounds.py makes them), not the stock rnds clicks
+  "sounds": { "scroll": "thor-oled/sounds/scroll.wav", "select": "thor-oled/sounds/select.wav", "back": "thor-oled/sounds/back.wav",
+              "fav": "thor-oled/sounds/fav.wav", "ready": "thor-oled/sounds/ready.wav", "insert": "thor-oled/sounds/insert.wav" },
   "background": { "dither": false },
   // the palette: the engine's names, then the material look's own (docs/THEMES.md lists them; the plate's are the
   // accent's unless given here)
@@ -225,9 +228,9 @@
     "shelf": { "type": "group", "children": [
       { "type": "image", "src": "=shelfImg", "fit": "fill", "x": "=16 * u", "y": "=660 * u", "w": "=(PW - 32) * u", "h": "=56 * u" },
       { "type": "image", "src": "thor-oled/chevL-48.png", "fit": "fill", "x": "=8 * u", "y": "=552 * u", "w": "=48 * u", "h": "=48 * u", "tint": "=muted",
-        "visible": "=view == 'home' ? count > 1 : cursor > 0", "onTap": "left" },
+        "visible": "=cursor > 0", "onTap": "left" },
       { "type": "image", "src": "thor-oled/chevR-48.png", "fit": "fill", "right": "=8 * u", "y": "=552 * u", "w": "=48 * u", "h": "=48 * u", "tint": "=muted",
-        "visible": "=view == 'home' ? count > 1 : cursor < count - 1", "onTap": "right" }
+        "visible": "=cursor < count - 1", "onTap": "right" }
     ] },
     // a tile on the shelf: where it stands by its eased distance from the selection (pos), and how selected it is (d,
     // 0..1 in tenths: the boxes for its sizes are made once). 200 px square, standing 12 px into the shelf; the selected
@@ -236,7 +239,6 @@
       "type": "group",
       "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)" },
       "x": "=(PW / 2 - 132 + clamp(pos, -4, 4) * 248 + clamp(pos, -1, 1) * 32) * u", "y": "=(404 + 6 * press * sel) * u", "w": "=264 * u", "h": "=336 * u",
-      "opacity": "=abs(pos) <= 1 ? 1 : abs(pos) <= 2 ? 1 - 0.4 * (abs(pos) - 1) : abs(pos) <= 3 ? 0.6 - 0.35 * (abs(pos) - 2) : max(0, 0.25 - 0.25 * (abs(pos) - 3))",
       "children": [
         // a system's tile: tinted in its colour, a lit line along its top
         { "type": "rect", "x": "=32 * u", "y": "=68 * u", "w": "=200 * u", "h": "=200 * u", "radius": "=32 * u", "opacity": "=1 - d",
@@ -266,16 +268,16 @@
           "tint": "=fav", "visible": "=item.fav" }
       ]
     },
-    // the system's picture on its tile: its 32 px icon four times as large, darker far from the selection
+    // the system's picture on its tile: its 32 px icon four times as large (every tile solid and at full brightness)
     "sysface": { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=128.5 * u", "h": "=128.5 * u", "anchor": "center",
-                 "tint": "=abs(rel) >= 2 ? '#b3b3b3' : '#ffffff'" },
+                 "tint": "#ffffff" },
     // a game's: its cover filling the tile (else the system's picture on the material)
     "gameface": { "type": "group", "children": [
       { "type": "image", "src": "{item.art}", "fit": "cover", "w": "100%", "h": "100%", "radius": "=(32 - 16 * d) * u", "visible": "=item.art != ''",
-        "tint": "=abs(rel) >= 2 ? '#b3b3b3' : '#ffffff'" },
+        "tint": "#ffffff" },
       { "use": "mat", "radius": "=32 * u", "opacity": "=1 - d", "visible": "=item.art == '' && d < 0.95", "with": { "hp": 200 } },
       { "type": "image", "src": "=either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=128.5 * u", "h": "=128.5 * u",
-        "anchor": "center", "visible": "=item.art == ''", "tint": "=abs(rel) >= 2 ? '#b3b3b3' : '#ffffff'" }
+        "anchor": "center", "visible": "=item.art == ''", "tint": "#ffffff" }
     ] },
     // the progress line under the shelf: a thin track, the accent's thumb as wide as one item's share, n / total
     "scrub": {
@@ -397,7 +399,7 @@
         { "type": "group", "opacity": "=in", "y": "=12 * (1 - in) * u", "children": [
           { "use": "key", "x": "=64 * u", "y": "=44 * u", "onTap": "l", "with": { "k": "L", "mode": 0 } },
           { "use": "key", "right": "=64 * u", "y": "=44 * u", "onTap": "r", "with": { "k": "R", "mode": 0 } },
-          { "type": "list", "source": "systems", "direction": "free", "range": 3, "loop": true, "selectedOnTop": false,
+          { "type": "list", "source": "systems", "direction": "free", "range": 3, "selectedOnTop": false,
             "item": { "type": "group", "x": "=(144 + (rel + 3) * ((PW - 288 + 8) / 7)) * u", "y": "=49 * u", "w": "=((PW - 288 + 8) / 7 - 8) * u", "h": "=39 * u", "clip": true,
               "children": [
                 { "type": "rect", "radius": "=19.5 * u", "visible": "=sel",
@@ -407,7 +409,7 @@
               ] } },
           { "use": "bubble", "with": { "t": "=sys.name", "s": "=either(sys.short, upper(sys.id)) + ' · ' + sys.maker + (sys.year != '' ? ' · ' + sys.year : '')" } },
           { "use": "shelf" },
-          { "type": "list", "source": "systems", "direction": "free", "range": 4, "loop": true,
+          { "type": "list", "source": "systems", "direction": "free", "range": 4,
             "item": { "use": "tile" } },
           { "use": "scrub" },
           { "use": "pill", "x": "=64 * u", "y": "=968 * u", "with": { "k": "Select", "label": "Search", "mode": 0 } },

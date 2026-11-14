@@ -79,6 +79,15 @@ BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$TO" --script "splash boot 1390 1; home 0; wait 2400; shot home; press a; wait 2400; shot lib; press b; press start; shot settings; press b; gamepanel 1 $FX/roms/nds/Peel Quest.nds; gshot panel; gdown 340 280; gshot panel-quit; section Display & sound; press down; press down; press down; press down; settle; shot split" \
     2> "$OUT/thor-oled.log" || { echo "FAIL thor-oled: banana-ui exited $?"; fail=1; }
+# the tabs home: on with the Thor OLED theme on a Thor; the same theme on any other board keeps the home view (the RG DS
+# never gets it)
+grep -q 'menu: tabs home on' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: the Thor's tabs home isn't on"; fail=1; }
+TR=$OUT/thor-rgds-data; rm -rf "$TR"; cp -r "$FX/data" "$TR"; echo "setup 2" > "$TR/setup-done"; echo "theme = user:thor-oled" >> "$TR/settings.conf"
+BANANA_BOARD=rgds BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+"$HERE/banana-ui" --headless "$OUT/thor-rgds-" --size 640x480 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" \
+    --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$TR" \
+    --script "home 0; wait 1200; shot home" 2> "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: banana-ui exited $?"; fail=1; }
+grep -q 'menu: tabs home off' "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: the tabs home is on (or not logged) on an RG DS board"; fail=1; }
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
 grep -q 'splash boot at 1390 ms' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: no boot animation at the Thor's shapes ($(grep -m1 splash "$OUT/thor-oled.log"))"; fail=1; }
@@ -87,7 +96,9 @@ if command -v identify >/dev/null; then
         [ "$(identify -format '%wx%h' "$OUT/thor-oled-$v-top.png" 2>/dev/null)" = 1920x1080 ] || { echo "FAIL thor-oled: $v's top isn't 1920x1080"; fail=1; }
         [ "$(identify -format '%wx%h' "$OUT/thor-oled-$v-bot.png" 2>/dev/null)" = 1240x1080 ] || { echo "FAIL thor-oled: $v's bottom isn't 1240x1080"; fail=1; }
     done
-    for c in "home-top 4 1075" "home-bot 4 4" "lib-top 1915 1075" "settings-bot 4 540" "panel-bot 4 540" "boot-top 4 4"; do
+    # (the Thor's home is its tabs home, a system's games: its top screen's backdrop fades out to the right, as the
+    # library's, so its black corner is the right one)
+    for c in "home-top 1915 1075" "home-bot 4 4" "lib-top 1915 1075" "settings-bot 4 540" "panel-bot 4 540" "boot-top 4 4"; do
         set -- $c
         [ "$(convert "$OUT/thor-oled-$1.png" -format "%[pixel:p{$2,$3}]" info: 2>/dev/null)" = "srgb(0,0,0)" ] ||
             { echo "FAIL thor-oled: $1 isn't true black at $2,$3"; fail=1; }
@@ -127,7 +138,7 @@ thorVariant() {	# <stem> <name> <awk test on the plate's r g b>
     grep -q 'theme' "$OUT/$1.log" && { echo "FAIL $1: $(grep -m2 theme "$OUT/$1.log")"; fail=1; }
     grep -q "\"name\": \"$2\"" "$HERE/../system/rootfs/usr/share/banana/themes/$1.json" || { echo "FAIL $1: its name isn't $2"; fail=1; }
     if command -v convert >/dev/null 2>&1; then
-        [ "$(convert "$OUT/$1-home-top.png" -format "%[pixel:p{4,1076}]" info: 2>/dev/null)" = "srgb(0,0,0)" ] || { echo "FAIL $1: the home's corner isn't true black"; fail=1; }
+        [ "$(convert "$OUT/$1-home-top.png" -format "%[pixel:p{1915,1076}]" info: 2>/dev/null)" = "srgb(0,0,0)" ] || { echo "FAIL $1: the home's corner isn't true black"; fail=1; }
         convert "$OUT/$1-home-bot.png" -format '%[fx:int(255*p{620,690}.r)] %[fx:int(255*p{620,690}.g)] %[fx:int(255*p{620,690}.b)]' info: 2>/dev/null |
             awk "{ exit !($3) }" || { echo "FAIL $1: its plate under the selected system is $(convert "$OUT/$1-home-bot.png" -format '%[pixel:p{620,690}]' info: 2>/dev/null)"; fail=1; }
     fi

@@ -41,6 +41,7 @@ namespace banana
 		bool favorites = false;		// the Favorites collection
 		bool recent = false;		// the Recently played collection (also favorites = true: copies, sysOf)
 		bool search = false;		// the Search collection (also favorites = true: a collection of copies, sysOf)
+		bool apps = false;			// the Apps collection (the Thor's tabs home; also favorites = true)
 		std::vector<Game> games;	// favourites: copies, with sysOf giving each one's own system
 		std::vector<int> sysOf;
 		int order = 0;				// its place in systems.conf
@@ -73,6 +74,14 @@ namespace banana
 		const std::string& searchQuery() const { return query; }
 		int countMatches(const std::string& q) const;	// the games a search for q would find
 		int searchShelf() const { return !shelves.empty() && shelves[0].search ? 0 : -1; }
+		// the AYN Thor's tabs home (a theme with "home": "tabs" on the Thor): an Apps collection of the app-like systems'
+		// entries (Tools' and Ports' scripts, Steam, the Store and its apps, the menu's own pages) and a tile for each of
+		// Windows, Heroic and the Media Player that holds something (its path "shelf:<id>": it opens that shelf). Off
+		// (every other handheld and theme): the shelf as before, no Apps
+		void setTabsHome(bool on) { if (on != tabsHomeOn) { tabsHomeOn = on; arrange(); } }
+		bool tabsHome() const { return tabsHomeOn; }
+		static bool inApps(const std::string& systemId);		// its entries are Apps' tiles (no tab of its own)
+		static bool appsShelfTile(const std::string& systemId);	// one tile in Apps opens it
 		int pendingLaunch() const { return launchGame; }
 		void clearLaunch() { launchGame = -1; }
 		const Shelf& shelf(int i) const { return shelves[i]; }
@@ -134,6 +143,7 @@ namespace banana
 		std::vector<SystemDef> defs;
 		std::vector<Shelf> shelves;
 		std::map<std::string, Look> looks;
+		bool tabsHomeOn = false;
 		std::set<std::string> favGames, favSystems;	// "<system>/<rel>", system ids
 		std::set<std::string> hidden;				// system ids the Store took off the menu (its built-in apps removed)
 		struct Stat { int plays = 0; long seconds = 0; time_t last = 0; int achA = -1, achB = 0; };

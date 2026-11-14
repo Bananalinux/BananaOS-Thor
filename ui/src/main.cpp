@@ -1157,6 +1157,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		: isLayoutTheme(layout) ? (Menu*)new LayoutMenu(&lib, &be, layout, o.h / 480.0f, o.assets + "/fonts", o.banana + "/fonts")
 		: new RndsMenu(&lib, &be, o.assets, o.h / 480.0f, variant));
 	Menu& ui = *uiPtr;
+	// (the Thor's tabs home: the library's Apps collection with it)
+	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); }
+	logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
 	double now = 100000;
 	std::stringstream ss(o.script);
 	std::string cmd;
@@ -2725,6 +2728,13 @@ int main(int argc, char** argv)
 			if (startSys < 0 || startSys >= lib.systemCount()) startSys = 0;
 		}
 		uiPtr.reset(makeMenu(settings["theme"], disp.height() / 480.0f));
+		// (the Thor's tabs home: the library's Apps collection with it; any other menu: none)
+		{
+			auto* lm = dynamic_cast<LayoutMenu*>(uiPtr.get());
+			lib.setTabsHome(lm && lm->tabsHome());
+			uiPtr->dataChanged();
+			logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
+		}
 		uiPtr->setHome(startSys);
 		// the menu's pictures decoded here too, while the animation plays (on the main thread at the hand-over they
 		// stopped the screens for ~200 ms)
@@ -4183,6 +4193,17 @@ int main(int argc, char** argv)
 		if (g >= 0)
 		{
 			lib.clearLaunch();
+			// an Apps tile that stands for a shelf (the Thor's tabs home: Windows, Heroic, the Media Player): that shelf's list
+			if (lib.gameAt(g).path.compare(0, 6, "shelf:") == 0)
+			{
+				const std::string id = lib.gameAt(g).path.substr(6);
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				for (int s = 0; s < lib.systemCount(); s++)
+					if (lib.shelf(s).def.id == id && !lib.shelf(s).favorites) { ui->setLibrary(s, lib.openLibrary(s)); break; }
+				rep.key = Key::NONE; dirty = true;
+				logf("launch %d: the %s shelf from Apps", g, id.c_str());
+				continue;
+			}
 			std::string page = internalPage(lib.systemOf(g));
 			if (!page.empty())
 			{

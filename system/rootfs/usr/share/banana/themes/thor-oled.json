@@ -18,6 +18,9 @@
   // plate or in an accent ring, hints as pills with keys shaped like the Thor's buttons, labels in Inter)...
   "base": "dark",
   "panels": "material",
+  // the AYN Thor's home (banana-ui on the Thor only; anywhere else the home view below as before): the system tabs over
+  // the games, L / R between the tabs, an Apps tab of the app-like systems' entries (Library::setTabsHome)
+  "home": "tabs",
   // ...laid out on each screen's own shape ("layout": "screen"): on the top screen a crumb, the title large and the
   // help under it, straight on the black, 160 px (71 units) from the left edge, no icon; on the bottom one the page
   // from edge to edge with 64 px margins, its title at the top and the hints at the foot. "glyphs": the line icons of
@@ -68,7 +71,7 @@
   // the theme's own words for the systems: the short name on the tab strip and in the bubble (else the id in
   // capitals), and the year beside the maker (sys.short, sys.year; item.short in a list)
   "systems": {
-    "favorites": { "short": "★ Fav" }, "recently-played": { "short": "Recent" },
+    "favorites": { "short": "★ Fav" }, "recently-played": { "short": "Recent" }, "apps": { "short": "Apps" },
     // ROCKNIX's sideloaded emulators' own systems (es_systems_custom.cfg): PokeDaisy's and BananaDS's
     "pokedaisy-gba": { "short": "PD GBA", "year": "2001" }, "pokedaisy-gb": { "short": "PD GB", "year": "1989" },
     "pokedaisy-gbc": { "short": "PD GBC", "year": "1998" }, "pokedaisy-nds": { "short": "PD DS", "year": "2004" },
@@ -494,14 +497,27 @@
       "bottom": [
         { "type": "rect", "fill": "#000000" },
         { "type": "group", "opacity": "=in * (1 - leave)", "y": "=(12 * (1 - in) - 12 * leave) * u", "children": [
+          // the tabs home (the Thor): the system tabs as the home shelf has them, L and R between them
+          { "type": "group", "visible": "=tabs", "children": [
+            { "use": "key", "x": "=64 * u", "y": "=44 * u", "onTap": "l", "with": { "k": "L", "mode": 0 } },
+            { "use": "key", "right": "=64 * u", "y": "=44 * u", "onTap": "r", "with": { "k": "R", "mode": 0 } },
+            { "type": "list", "source": "tabs", "direction": "free", "range": 3, "selectedOnTop": false,
+              "item": { "type": "group", "x": "=(144 + (rel + 3) * ((PW - 288 + 8) / 7)) * u", "y": "=49 * u", "w": "=((PW - 288 + 8) / 7 - 8) * u", "h": "=39 * u", "clip": true,
+                "children": [
+                  { "type": "rect", "radius": "=19.5 * u", "visible": "=sel",
+                    "gradient": { "angle": 180, "stops": [ "=pLit", "=pLit + ' 5.2%'", "=pTop + ' 5.2%'", "=pMid + ' ' + pAt + '%'", "=pBot" ] } },
+                  { "type": "text", "w": "100%", "h": "100%", "align": "center", "valign": "middle", "ellipsis": false, "size": "=26 * u",
+                    "text": "=either(item.short, upper(item.id))", "color": "=sel ? aInk : muted" }
+                ] } }
+          ] },
           // L and R: the game before (the system's name on the first one) and the game after
-          { "type": "group", "layout": "row", "align": "center", "gap": "=16 * u", "x": "=64 * u", "y": "=40 * u", "h": "=56 * u", "onTap": "left",
+          { "type": "group", "layout": "row", "align": "center", "gap": "=16 * u", "x": "=64 * u", "y": "=40 * u", "h": "=56 * u", "onTap": "left", "visible": "=!tabs",
             "children": [ { "use": "key", "with": { "k": "L", "mode": 0 } },
                           { "type": "list", "source": "games", "direction": "free", "range": 1, "w": "=392 * u", "h": "=40 * u", "visible": "=cursor > 0",
                             "item": { "type": "text", "text": "{item.title}", "font": "inter", "size": "=30 * u", "color": "=ink2", "w": "=392 * u", "h": "=40 * u",
                                       "valign": "middle", "visible": "=rel == -1" } },
                           { "type": "text", "text": "{sys.name}", "font": "inter", "size": "=30 * u", "color": "=ink2", "visible": "=cursor == 0" } ] },
-          { "type": "group", "layout": "row", "align": "center", "gap": "=16 * u", "right": "=64 * u", "y": "=40 * u", "h": "=56 * u", "onTap": "right",
+          { "type": "group", "layout": "row", "align": "center", "gap": "=16 * u", "right": "=64 * u", "y": "=40 * u", "h": "=56 * u", "onTap": "right", "visible": "=!tabs",
             "children": [ { "type": "list", "source": "games", "direction": "free", "range": 1, "w": "=392 * u", "h": "=40 * u", "visible": "=cursor < count - 1",
                             "item": { "type": "text", "text": "{item.title}", "font": "inter", "size": "=30 * u", "color": "=ink2", "w": "=392 * u", "h": "=40 * u",
                                       "align": "right", "valign": "middle", "visible": "=rel == 1" } },
@@ -512,7 +528,8 @@
             "item": { "use": "tile" } },
           { "use": "scrub", "visible": "=!empty" },
           { "type": "group", "layout": "row", "gap": "=24 * u", "x": "=64 * u", "y": "=968 * u", "children": [
-            { "use": "pill", "onTap": "b", "with": { "k": "B", "label": "Back", "mode": 0 } },
+            { "use": "pill", "onTap": "b", "visible": "=!tabs", "with": { "k": "B", "label": "Back", "mode": 0 } },
+            { "use": "pill", "onTap": "select", "visible": "=tabs", "with": { "k": "SELECT", "label": "Search", "mode": 0 } },
             { "use": "pill", "onTap": "x", "visible": "=!empty", "with": { "k": "X", "label": "Options", "mode": 0 } }
           ] },
           { "use": "pill", "right": "=64 * u", "y": "=968 * u", "onTap": "y", "visible": "=!empty",

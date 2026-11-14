@@ -53,7 +53,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -195,6 +195,11 @@ namespace banana
 
 		// data
 		std::vector<rnds::SysInfo> systems;
+		// the AYN Thor's tabs home (the theme's "home": "tabs", on a Thor only): no home view, the systems' tabs over the
+		// games (the "tabs" list source); tabSrc: the systems with a tab (games of their own, or Apps), in order
+		bool tabs = false;
+		std::vector<int> tabSrc;
+		int tabOf(int sys) const { for (size_t i = 0; i < tabSrc.size(); i++) if (tabSrc[i] == sys) return (int)i; return -1; }
 		std::vector<rnds::GameInfo> games;
 		std::string clock, date, day;
 		double now = 0, last = 0, start = -1;
@@ -454,6 +459,16 @@ namespace banana
 					for (auto& o : one) vars.emplace_back(o.first, o.second);
 				}
 			// the accent and the palette are the Settings screen's (theme.cpp): their colours are hooks here too
+			// "home": "tabs": the AYN Thor's home of system tabs over the games; only on a Thor (its board), every other
+			// handheld keeps the theme's home view whatever the theme says
+			if (doc->str("home") == "tabs")
+			{
+				std::string board;
+				if (const char* e = getenv("BANANA_BOARD")) board = e;
+				else if (FILE* bf = fopen("/etc/banana/board", "r")) { char b[32] = ""; if (fgets(b, sizeof b, bf)) board = b; fclose(bf); }
+				while (!board.empty() && (board.back() == '\n' || board.back() == ' ')) board.pop_back();
+				tabs = board == "thor";
+			}
 			if (const JVal* b = doc->get("behavior"))
 			{
 				launchMs = b->num("launchMs", launchMs);
@@ -512,6 +527,10 @@ namespace banana
 			int n = m->src->systemCount();
 			for (int i = 0; i < n; i++) systems.push_back(m->src->system(i));
 			m->mSys = std::min(std::max(0, m->mSys), std::max(0, n - 1));
+			tabSrc.clear();
+			if (tabs)
+				for (int i = 0; i < n; i++)
+					if (!systems[i].inApps && (systems[i].games > 0 || systems[i].id == "apps")) tabSrc.push_back(i);
 			if (m->mView != rnds::UI::HOME)
 			{
 				int g = m->src->gameCount();
@@ -630,6 +649,7 @@ namespace banana
 			if (nId == HOOK("accent.inkSub")) { out = EV(hex(rnds::subInkOn(rnds::accent.base))); return true; }
 			if (pre("palette.", rest)) { rnds::Color c; if (rnds::themeColor(rest.c_str(), c)) { out = EV(hex(c)); return true; } out = EV(""); return true; }
 			if (nId == HOOK("cursor")) { out = EV((double)cursor()); return true; }
+			if (nId == HOOK("tabs")) { out = EV(tabs ? 1.0 : 0.0); return true; }	// (the Thor's tabs home is on)
 			if (nId == HOOK("scroll")) { out = EV((double)scroll); return true; }
 			if (nId == HOOK("count")) { out = EV((double)count()); return true; }
 			if (nId == HOOK("moved")) { out = EV(now - movedAt); return true; }
@@ -1365,10 +1385,11 @@ namespace banana
 			int n = 0, cur = -1;
 			std::vector<std::pair<std::string, std::string>> hl;
 			if (source == "systems") { n = (int)systems.size(); cur = m->mSys; }
+			else if (source == "tabs") { n = (int)tabSrc.size(); cur = tabOf(m->mSys); }
 			else if (source == "games") { n = (int)games.size(); cur = m->mView == rnds::UI::HOME ? -1 : m->mGame; }
 			else if (source == "hints") { hl = hintsNow(); n = (int)hl.size(); }
 			else if (source == "range") n = intIn(num(c, K("count"), 0), 0, 4096);
-			else { err("list source \"" + source + "\": systems, games, hints or range"); return; }
+			else { err("list source \"" + source + "\": systems, tabs, games, hints or range"); return; }
 			std::string dirn = str(c, K("direction"), "free");
 			float itemW = (float)num(c, K("itemW"), dirn == "column" ? w : 100), itemH = (float)num(c, K("itemH"), dirn == "row" ? h : 40);
 			float gap = (float)num(c, K("gap"), 0);
@@ -1442,6 +1463,7 @@ namespace banana
 				is.set("first", EV(i == 0 ? 1.0 : 0.0));
 				is.set("last", EV(i == n - 1 ? 1.0 : 0.0));
 				if (source == "hints") { is.set("item.key", EV(hl[i].first)); is.set("item.label", EV(hl[i].second)); }
+				else if (source == "tabs") { const rnds::SysInfo* si = &systems[tabSrc[i]]; int idx = tabSrc[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
 				else if (source == "systems") { const rnds::SysInfo* si = &systems[i]; int idx = i; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
 				else if (source == "games") { const rnds::GameInfo* gi = &games[i]; int idx = i; is.resolve = [this, gi, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && gameField(*gi, idx, k.substr(5), o); }; }
 			};
@@ -1842,8 +1864,22 @@ namespace banana
 		mLog = log;
 	}
 
+	bool LayoutMenu::tabsHome() const { return d->tabs; }
+
 	void LayoutMenu::setHome(int sys)
 	{
+		// (the tabs home has no home view: the system's tab, its games; a system without a tab: the first tab's)
+		if (d->tabs)
+		{
+			mSys = sys;
+			d->rebuild();
+			if (!d->tabSrc.empty())
+			{
+				int s = d->tabOf(sys) >= 0 ? sys : d->tabSrc[0];
+				setLibrary(s, src->openLibrary(s));
+				return;
+			}
+		}
 		mView = rnds::UI::HOME;
 		mSys = sys;
 		d->rebuild();
@@ -1905,8 +1941,10 @@ namespace banana
 		std::string v = mView == rnds::UI::HOME ? "home" : "library";
 		auto& map = d->input[v];
 		auto it = map.find(buttonName(b));
-		if (it == map.end()) return false;
-		std::string act = it->second, arg;
+		// (the tabs home: L and R are the system tabs, whatever the theme's library keys say)
+		const bool tabKey = d->tabs && mView == rnds::UI::LIBRARY && (b == rnds::UI::L || b == rnds::UI::R);
+		if (it == map.end() && !tabKey) return false;
+		std::string act = tabKey ? (b == rnds::UI::R ? "nextSystem" : "prevSystem") : it->second, arg;
 		size_t colon = act.find(':');
 		if (colon != std::string::npos) { arg = act.substr(colon + 1); act = act.substr(0, colon); }
 		int n = d->count(), c = d->cursor();
@@ -1967,6 +2005,7 @@ namespace banana
 			return false;
 		}
 		if (act == "open" || act == "launch") { if (n == 0) return false; launch(c); return true; }
+		if (act == "back" && d->tabs) return false;	// (no home view to go back to)
 		if (act == "back")
 		{
 			src->backToHome();
@@ -1980,7 +2019,11 @@ namespace banana
 		if (act == "prevSystem" || act == "nextSystem")
 		{
 			int ns = (int)d->systems.size(), dd = act == "nextSystem" ? 1 : -1, to = mSys;
-			for (int i = 0; i < ns; i++) { to = (to + dd + ns) % ns; if (!d->systems[to].app) break; }
+			for (int i = 0; i < ns; i++)
+			{
+				to = (to + dd + ns) % ns;
+				if (d->tabs ? d->tabOf(to) >= 0 : !d->systems[to].app) break;
+			}
 			if (to == mSys) return false;
 			src->backToHome();
 			mSys = to;

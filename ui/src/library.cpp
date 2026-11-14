@@ -762,6 +762,21 @@ namespace banana
 		return n;
 	}
 
+	// the app-like systems whose entries are the Apps tab's tiles (the Thor's tabs home): ROCKNIX's Tools and Ports,
+	// its Steam, the Store and the apps installed from it, the menu's own pages and BananaOS's apps, the Banana app
+	// launchers (Steam's own, banana-apps)
+	bool Library::inApps(const std::string& id)
+	{
+		static const std::set<std::string> ids = { "tools", "ports", "steam", "rocknixdsstore", "storeapps", "dodakvarter",
+			"activity", "bshare", "files", "pc", "banana-apps" };
+		return ids.count(id) > 0;
+	}
+	bool Library::appsShelfTile(const std::string& id)
+	{
+		static const std::set<std::string> ids = { "windows", "heroic", "mplayer" };
+		return ids.count(id) > 0;
+	}
+
 	void Library::arrange()
 	{
 		shelves.erase(std::remove_if(shelves.begin(), shelves.end(), [](const Shelf& s) { return s.favorites; }), shelves.end());
@@ -822,6 +837,33 @@ namespace banana
 				rec.sysOf.push_back(played[k].second.first);
 			}
 			if (!rec.games.empty()) shelves.push_back(rec);
+		}
+		// Apps (the AYN Thor's tabs home): every entry of the app-like systems, then a tile for each media / PC shelf that
+		// holds something; after Recently played, before Search (which moves every collection's systems one along)
+		if (tabsHomeOn)
+		{
+			Shelf apps;
+			apps.favorites = apps.apps = true;
+			apps.order = 1 << 22;
+			apps.def.id = "apps"; apps.def.name = "Apps"; apps.def.maker = "Collection"; apps.def.always = true;
+			std::vector<std::pair<std::string, std::pair<Game, int>>> items;	// (sort key, (entry, its system))
+			for (int s = 0; s < (int)shelves.size(); s++)
+			{
+				const Shelf& sh = shelves[s];
+				if (sh.favorites) continue;
+				if (inApps(sh.def.id))
+					for (const Game& g : sh.games) items.push_back({ lower(g.title), { g, s } });
+				else if (appsShelfTile(sh.def.id) && !sh.games.empty())
+				{
+					Game t;
+					t.path = "shelf:" + sh.def.id; t.rel = sh.def.id;
+					t.title = sh.def.name.empty() ? sh.def.id : sh.def.name;
+					items.push_back({ lower(t.title), { t, s } });
+				}
+			}
+			std::stable_sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+			for (auto& it : items) { apps.games.push_back(it.second.first); apps.sysOf.push_back(it.second.second); }
+			shelves.push_back(apps);
 		}
 		// Search: first on the shelf while there is a query, the games of every system whose name (or file name) has each
 		// of its words, case aside
@@ -923,6 +965,7 @@ namespace banana
 		}
 		r.icon = themedIcon(s.def.id, look.icon);	// a user theme's own icon for the system (theme.h)
 		r.app = look.app;
+		r.inApps = tabsHomeOn && !s.favorites && (inApps(s.def.id) || appsShelfTile(s.def.id));
 		r.games = (int)s.games.size();
 		long secs = 0;
 		for (auto& g : s.games) { if (g.plays > 0) r.played++; secs += g.seconds; }

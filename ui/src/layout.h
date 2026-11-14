@@ -51,6 +51,9 @@ namespace banana
 		bool ownLocking() const override { return true; }	// (the jobs share only the queue, under jm)
 		// what was wrong with the theme (shown on the top screen with "debug": true, and logged)
 		const std::vector<std::string>& errors() const { return mErrors; }
+		// the theme's "home": "tabs" on an AYN Thor: system tabs over the games, no home view (the library's Apps collection
+		// goes with it: Library::setTabsHome)
+		bool tabsHome() const;
 
 		struct Node;
 		struct Impl;

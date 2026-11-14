@@ -1,0 +1,376 @@
+// banana-ui: ra_browse.h
+#include "ra_browse.h"
+#include "json.h"
+#include "settings_curl.h"
+#include "sync_util.h"
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <sys/stat.h>
+#include <thread>
+#include <time.h>
+#include <unistd.h>
+
+namespace banana
+{
+	namespace ra
+	{
+		namespace
+		{
+			struct Entry { RaGame g; time_t fetched = 0; bool queued = false; };
+			// (all of it made once and never destroyed: the worker is detached and may still be waiting on the lock
+			// while the program exits; destroying them under it hung the exit)
+			std::mutex& m = *new std::mutex;
+			std::condition_variable& cv = *new std::condition_variable;
+			std::string &data = *new std::string, &user = *new std::string, &key = *new std::string;
+			std::map<std::string, Entry>& games = *new std::map<std::string, Entry>;				// path -> what's known
+			std::deque<std::pair<std::string, std::string>>& queue = *new std::deque<std::pair<std::string, std::string>>;	// newest first
+			std::map<std::string, std::string>& hashes = *new std::map<std::string, std::string>;	// "path|size|mtime" -> hash ("-": none)
+			std::map<int, std::map<std::string, int>>& lists = *new std::map<int, std::map<std::string, int>>;	// console -> hash -> id
+			std::map<int, std::map<std::string, int>>& titles = *new std::map<int, std::map<std::string, int>>;	// console -> name -> id
+			std::atomic<bool> dirty{ false };
+			bool started = false;
+
+			std::string readAll(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
+			void writeAll(const std::string& p, const std::string& s)
+			{
+				std::string tmp = p + ".part";
+				FILE* f = fopen(tmp.c_str(), "wb");
+				if (!f) return;
+				bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
+				ok = fclose(f) == 0 && ok;
+				if (ok) rename(tmp.c_str(), p.c_str()); else unlink(tmp.c_str());
+			}
+			std::string conf(const std::string& path, const std::string& k)
+			{
+				std::ifstream f(path);
+				std::string ln;
+				while (std::getline(f, ln)) if (ln.compare(0, k.size() + 1, k + "=") == 0) return ln.substr(k.size() + 1);
+				return "";
+			}
+			std::string urlEnc(const std::string& s)
+			{
+				std::string o;
+				char b[4];
+				for (unsigned char c : s) { if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c; else { snprintf(b, sizeof b, "%%%02X", c); o += b; } }
+				return o;
+			}
+			// a GET; "" when it fails
+			std::string get(const std::string& url, long* status = nullptr)
+			{
+				Curl cu;
+				if (!cu.load()) return "";
+				void* h = cu.init();
+				if (!h) return "";
+				enum { WRITEDATA = 10001, URL = 10002, USERAGENT = 10018, WRITEFUNCTION = 20011, TIMEOUT = 13, NOSIGNAL = 99, RESPONSE_CODE = 0x200002 };
+				std::string body;
+				long st = 0;
+				cu.setopt(h, URL, url.c_str());
+				cu.setopt(h, USERAGENT, "BananaOS/0.5 (menu)");
+				cu.setopt(h, NOSIGNAL, 1L);
+				cu.setopt(h, TIMEOUT, 30L);
+				cu.setopt(h, WRITEFUNCTION, onBody);
+				cu.setopt(h, WRITEDATA, &body);
+				bool ok = cu.perform(h) == 0;
+				if (ok) cu.getinfo(h, RESPONSE_CODE, &st);
+				cu.cleanup(h);
+				if (status) *status = st;
+				return ok && st == 200 ? body : "";
+			}
+			std::string api(const std::string& call, const std::string& args)
+			{
+				return get("https://retroachievements.org/API/" + call + ".php?y=" + urlEnc(key) + (args.empty() ? "" : "&" + args));
+			}
+			bool fresh(const std::string& p, long maxAge)
+			{
+				struct stat st;
+				return stat(p.c_str(), &st) == 0 && st.st_size > 2 && time(nullptr) - st.st_mtime < maxAge;
+			}
+
+			// a game's name reduced to its letters and digits, lower case, without its (tags) / [tags] and the word
+			// "the": "Legend of Zelda, The - Spirit Tracks (USA)" and "The Legend of Zelda: Spirit Tracks" are one
+			std::string normNameImpl(const std::string& n)
+			{
+				std::string t;
+				int depth = 0;
+				for (char c : n) { if (c == '(' || c == '[') depth++; else if ((c == ')' || c == ']') && depth) depth--; else if (!depth) t += c; }
+				std::string o, word;
+				auto flush = [&]() { if (word != "the") o += word; word.clear(); };
+				for (size_t k = 0; k < t.size(); k++)
+				{
+					unsigned char c = (unsigned char)t[k];
+					// (an accented Latin letter in UTF-8, C3 xx: its plain letter, "Pokémon" as "Pokemon")
+					if (c == 0xC3 && k + 1 < t.size())
+					{
+						static const char fold[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+						unsigned char d = (unsigned char)t[++k];
+						if (d >= 0x80 && d <= 0xBF && isalpha((unsigned char)fold[d - 0x80])) { word += (char)tolower((unsigned char)fold[d - 0x80]); continue; }
+						flush();
+						continue;
+					}
+					if (isalnum(c)) word += (char)tolower(c); else flush();
+				}
+				flush();
+				return o;
+			}
+			// the console's hashes (a week)
+			const std::map<std::string, int>& listOf(int console)
+			{
+				auto it = lists.find(console);
+				if (it != lists.end()) return it->second;
+				std::string p = data + "/ra/list-" + std::to_string(console) + ".json";
+				std::string body = fresh(p, 7 * 86400) ? readAll(p) : "";
+				if (body.empty())
+				{
+					body = api("API_GetGameList", "i=" + std::to_string(console) + "&h=1&f=1");
+					if (!body.empty() && body[0] == '[') writeAll(p, body);
+					else body = readAll(p);	// (offline: last week's)
+				}
+				std::map<std::string, int> map;
+				std::map<std::string, int>& names = titles[console];
+				if (JPtr j = parseJson(body))
+					for (const JPtr& g : j->arr)
+					{
+						int id = (int)g->num("ID");
+						// (by name too, for a file whose dump isn't the one linked; not a subset, hack or test kit)
+						std::string title = g->str("Title");
+						if (!title.empty() && title[0] != '~' && title.find("[Subset") == std::string::npos) names.emplace(normNameImpl(title), id);
+						if (const JVal* hs = g->get("Hashes"))
+							for (const JPtr& h : hs->arr) if (h->isStr()) { std::string s = h->s; for (char& c : s) c = (char)tolower((unsigned char)c); map[s] = id; }
+					}
+				return lists[console] = std::move(map);
+			}
+			void loadHashes()
+			{
+				std::ifstream f(data + "/ra/hashes.tsv");
+				std::string ln;
+				while (std::getline(f, ln)) { size_t t = ln.rfind('\t'); if (t != std::string::npos) hashes[ln.substr(0, t)] = ln.substr(t + 1); }
+			}
+			void saveHashes()
+			{
+				std::string s;
+				for (auto& h : hashes) s += h.first + "\t" + h.second + "\n";
+				writeAll(data + "/ra/hashes.tsv", s);
+			}
+			std::string badgeFile(const std::string& name, bool earned)
+			{
+				std::string file = name + (earned ? "" : "_lock") + ".png";
+				std::string p = data + "/ra/badges/" + file;
+				if (access(p.c_str(), R_OK) == 0) return p;
+				std::string body = get("https://media.retroachievements.org/Badge/" + urlEnc(file));
+				if (body.size() < 8) return "";
+				writeAll(p, body);
+				return p;
+			}
+
+			void work(const std::string& path, const std::string& sys)
+			{
+				RaGame g;
+				g.state = RaGame::NO_SET;
+				int console = consoleOf(sys);
+				struct stat st;
+				if (console && stat(path.c_str(), &st) == 0)
+				{
+					std::string hk = path + "|" + std::to_string((long long)st.st_size) + "|" + std::to_string((long long)st.st_mtime), hash;
+					{
+						std::lock_guard<std::mutex> l(m);
+						auto it = hashes.find(hk);
+						if (it != hashes.end()) hash = it->second;
+					}
+					if (hash.empty())
+					{
+						hash = hashFile(path, console);
+						if (hash.empty()) hash = "-";
+						std::lock_guard<std::mutex> l(m);
+						hashes[hk] = hash;
+						saveHashes();
+					}
+					const auto& list = listOf(console);
+					auto id = list.find(hash);
+					if (id != list.end()) g.gameId = id->second;
+					else
+					{
+						std::string stem = path.substr(path.find_last_of('/') + 1);
+						stem = stem.substr(0, stem.find_last_of('.'));
+						auto byName = titles[console].find(normNameImpl(stem));
+						if (byName != titles[console].end()) g.gameId = byName->second;
+					}
+					if (g.gameId)
+					{
+						std::string p = data + "/ra/game-" + std::to_string(g.gameId) + ".json";
+						std::string body = fresh(p, 600) ? readAll(p) : "";
+						if (body.empty())
+						{
+							body = api("API_GetGameInfoAndUserProgress", "g=" + std::to_string(g.gameId) + "&u=" + urlEnc(user));
+							if (!body.empty() && body[0] == '{') writeAll(p, body); else body = readAll(p);
+						}
+						if (JPtr j = parseJson(body))
+						{
+							struct A { std::string badge, title, date; int order = 0, points = 0; bool earned = false; };
+							std::vector<A> all;
+							if (const JVal* as = j->get("Achievements"))
+								for (const auto& kv : as->obj)
+								{
+									const JVal& a = *kv.second;
+									A x;
+									x.badge = a.str("BadgeName");
+									x.title = a.str("Title");
+									x.order = (int)a.num("DisplayOrder");
+									x.points = (int)a.num("Points");
+									x.date = a.str("DateEarnedHardcore");
+									if (x.date.empty()) x.date = a.str("DateEarned");
+									x.earned = !x.date.empty();
+									all.push_back(x);
+								}
+							g.total = (int)all.size();
+							for (const A& a : all) { g.points += a.points; if (a.earned) { g.earned++; g.pointsEarned += a.points; } }
+							std::stable_sort(all.begin(), all.end(), [](const A& a, const A& b) {
+								if (a.earned != b.earned) return a.earned;
+								return a.earned ? a.date > b.date : a.order < b.order;
+							});
+							if (g.total > 0) g.state = RaGame::OK;
+							// the first badges shown (the rest stays on the server)
+							for (size_t i = 0; i < all.size() && i < 12; i++)
+							{
+								std::string bp = badgeFile(all[i].badge, all[i].earned);
+								if (!bp.empty()) g.badges.push_back({ bp, all[i].earned, all[i].title });
+							}
+						}
+					}
+				}
+				std::lock_guard<std::mutex> l(m);
+				Entry& e = games[path];
+				e.g = g;
+				e.fetched = time(nullptr);
+				e.queued = false;
+				dirty = true;
+			}
+			void run()
+			{
+				for (;;)
+				{
+					std::pair<std::string, std::string> job;
+					{
+						std::unique_lock<std::mutex> l(m);
+						cv.wait(l, [] { return !queue.empty(); });
+						job = queue.front();
+						queue.pop_front();
+					}
+					work(job.first, job.second);
+				}
+			}
+		}
+
+		int consoleOf(const std::string& sys)
+		{
+			static const std::map<std::string, int> ids = {
+				{ "megadrive", 1 }, { "genesis", 1 }, { "md", 1 }, { "n64", 2 }, { "snes", 3 }, { "sfc", 3 }, { "gb", 4 }, { "gba", 5 },
+				{ "gbc", 6 }, { "nes", 7 }, { "famicom", 7 }, { "pcengine", 8 }, { "tg16", 8 }, { "segacd", 9 }, { "sega32x", 10 },
+				{ "mastersystem", 11 }, { "sms", 11 }, { "psx", 12 }, { "ps1", 12 }, { "lynx", 13 }, { "ngp", 14 }, { "ngpc", 14 },
+				{ "gamegear", 15 }, { "gg", 15 }, { "nds", 18 }, { "pokemini", 24 }, { "atari2600", 25 }, { "virtualboy", 28 },
+				{ "msx", 29 }, { "coleco", 44 }, { "colecovision", 44 }, { "wonderswan", 53 }, { "wonderswancolor", 53 },
+			};
+			auto it = ids.find(sys);
+			return it == ids.end() ? 0 : it->second;
+		}
+
+		std::string hashFile(const std::string& path, int console)
+		{
+			FILE* f = fopen(path.c_str(), "rb");
+			if (!f) return "";
+			fseek(f, 0, SEEK_END);
+			long size = ftell(f);
+			fseek(f, 0, SEEK_SET);
+			bsync::Md5 md;
+			std::string out;
+			auto readAt = [&](long at, size_t n, std::vector<uint8_t>& b) { b.assign(n, 0); return fseek(f, at, SEEK_SET) == 0 && fread(b.data(), 1, n, f) == n; };
+			auto u32 = [](const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; };
+			if (size <= 0 || size > 64L * 1024 * 1024) { fclose(f); return ""; }
+			if (console == 18)
+			{
+				// the DS: its header's first 0x160 bytes, the ARM9 and ARM7 code and the icon / title (rc_hash_nintendo_ds)
+				std::vector<uint8_t> h, b;
+				long base = 0;
+				if (!readAt(0, 512, h)) { fclose(f); return ""; }
+				if (h[0] == 0x2E && h[1] == 0 && h[2] == 0 && h[3] == 0xEA && h[0xB0] == 0x44 && h[0xB1] == 0x46 && h[0xB2] == 0x96 && h[0xB3] == 0)
+				{ base = 512; if (!readAt(512, 512, h)) { fclose(f); return ""; } }	// (a SuperCard's loader in front)
+				uint32_t a9 = u32(&h[0x20]), s9 = u32(&h[0x2C]), a7 = u32(&h[0x30]), s7 = u32(&h[0x3C]), icon = u32(&h[0x68]);
+				if ((uint64_t)s9 + s7 > 16u * 1024 * 1024) { fclose(f); return ""; }
+				md.add(h.data(), 0x160);
+				if (!readAt(base + a9, s9, b)) { fclose(f); return ""; }
+				md.add(b.data(), b.size());
+				if (!readAt(base + a7, s7, b)) { fclose(f); return ""; }
+				md.add(b.data(), b.size());
+				b.assign(0xA00, 0);
+				if (icon) { fseek(f, base + icon, SEEK_SET); size_t got = fread(b.data(), 1, b.size(), f); (void)got; }
+				md.add(b.data(), b.size());
+				fclose(f);
+				return md.hex();
+			}
+			if (console == 12 || console == 9) { fclose(f); return ""; }	// (discs: not hashed here)
+			std::vector<uint8_t> all((size_t)size);
+			bool ok = fread(all.data(), 1, all.size(), f) == all.size();
+			fclose(f);
+			if (!ok) return "";
+			size_t from = 0;
+			if (console == 7 && size >= 16 && !memcmp(all.data(), "NES\x1a", 4)) from = 16;			// iNES header
+			if (console == 7 && size >= 16 && !memcmp(all.data(), "FDS\x1a", 4)) from = 16;
+			if (console == 3 && size % 8192 == 512) from = 512;										// a copier's header
+			if (console == 2 && size >= 4)
+			{
+				// N64: hashed in its big-endian (.z64) order
+				if (all[0] == 0x37 && all[1] == 0x80) for (size_t i = 0; i + 1 < all.size(); i += 2) std::swap(all[i], all[i + 1]);
+				else if (all[0] == 0x40 && all[1] == 0x12) for (size_t i = 0; i + 3 < all.size(); i += 4) { std::swap(all[i], all[i + 3]); std::swap(all[i + 1], all[i + 2]); }
+			}
+			md.add(all.data() + from, all.size() - from);
+			return md.hex();
+		}
+
+		bool enabled()
+		{
+			std::lock_guard<std::mutex> l(m);
+			return !user.empty() && !key.empty() && !data.empty();
+		}
+
+		RaGame lookup(const std::string& path, const std::string& sys)
+		{
+			std::lock_guard<std::mutex> l(m);
+			if (user.empty() || key.empty() || !started || path.empty()) return RaGame();
+			Entry& e = games[path];
+			const bool stale = e.fetched == 0 || time(nullptr) - e.fetched > 600;
+			if (stale && !e.queued)
+			{
+				e.queued = true;
+				if (e.fetched == 0) e.g.state = RaGame::WORKING;
+				queue.erase(std::remove_if(queue.begin(), queue.end(), [&](const std::pair<std::string, std::string>& q) { return q.first == path; }), queue.end());
+				queue.emplace_front(path, sys);
+				while (queue.size() > 8) { games[queue.back().first].queued = false; if (games[queue.back().first].fetched == 0) games.erase(queue.back().first); queue.pop_back(); }
+				cv.notify_one();
+			}
+			return e.g;
+		}
+
+		bool changed() { return dirty.exchange(false); }
+		std::string normName(const std::string& n) { return normNameImpl(n); }
+
+		void configure(const std::string& dataDir)
+		{
+			std::lock_guard<std::mutex> l(m);
+			data = dataDir;
+			std::string a = dataDir + "/accounts.conf";
+			user = conf(a, "ra_user");
+			key = conf(a, "ra_webkey");
+			if (user.empty() || key.empty()) return;
+			mkdir((data + "/ra").c_str(), 0755);
+			mkdir((data + "/ra/badges").c_str(), 0755);
+			if (!started) { loadHashes(); std::thread(run).detach(); started = true; }
+		}
+	}
+}

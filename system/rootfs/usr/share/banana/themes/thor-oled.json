@@ -514,8 +514,42 @@
                   { "use": "stat", "with": { "n": "=either(game.last, 'Never')", "l": "Last played", "big": 56 } },
                   { "use": "stat", "with": { "n": "=either(game.time, '0m')", "l": "Play time", "big": 56 } }
                 ] },
+              // RetroAchievements from the server while browsing (ra_browse.h: the account's web key): how many of how
+              // many and the points, the bar, then the badges (the earned ones newest first, then the locked ones)
+              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=200 * v", "visible": "=game.raState == 'ok'",
+                "children": [
+                  { "type": "group", "layout": "row", "align": "center", "gap": "=12 * v", "x": 0, "y": 0, "h": "=36 * v", "children": [
+                    { "type": "image", "src": "thor-oled/trophy-40.png", "fit": "fill", "w": "=32 * v", "h": "=32 * v", "tint": "#f0b429" },
+                    { "type": "text", "text": "Achievements", "font": "inter", "size": "=30 * v", "color": "=ink2" } ] },
+                  { "type": "group", "layout": "row", "align": "center", "right": 0, "y": 0, "h": "=36 * v", "children": [
+                    { "type": "text", "text": "{game.raEarned} of {game.raTotal}", "font": "inter-medium", "size": "=30 * v", "color": "=ink" },
+                    { "type": "text", "text": " · {game.raPointsEarned} / {game.raPoints} points", "font": "inter", "size": "=30 * v", "color": "=ink2" } ] },
+                  { "type": "rect", "x": 0, "right": 0, "y": "=52 * v", "h": "=12 * v", "radius": "=6 * v", "fill": "#0a0a09" },
+                  { "type": "rect", "x": 0, "y": "=52 * v", "w": "=max(0.013, (game.raTotal > 0 ? game.raEarned / game.raTotal : 0) * easeOut(progress((view == 'launch' ? 9999 : entered) - 120, 600))) * 100 + '%'",
+                    "h": "=12 * v", "radius": "=6 * v", "gradient": { "angle": 180, "stops": [ "=sTop", "=sMid + ' ' + sAt + '%'", "=sBot" ] } },
+                  { "type": "image", "src": "{game.raBadge1}", "fit": "cover", "x": "=0 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge1Earned ? 1 : 0.55", "visible": "=game.raBadges >= 1" },
+                  { "type": "image", "src": "{game.raBadge2}", "fit": "cover", "x": "=94 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge2Earned ? 1 : 0.55", "visible": "=game.raBadges >= 2" },
+                  { "type": "image", "src": "{game.raBadge3}", "fit": "cover", "x": "=188 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge3Earned ? 1 : 0.55", "visible": "=game.raBadges >= 3" },
+                  { "type": "image", "src": "{game.raBadge4}", "fit": "cover", "x": "=282 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge4Earned ? 1 : 0.55", "visible": "=game.raBadges >= 4" },
+                  { "type": "image", "src": "{game.raBadge5}", "fit": "cover", "x": "=376 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge5Earned ? 1 : 0.55", "visible": "=game.raBadges >= 5" },
+                  { "type": "image", "src": "{game.raBadge6}", "fit": "cover", "x": "=470 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge6Earned ? 1 : 0.55", "visible": "=game.raBadges >= 6" },
+                  { "type": "image", "src": "{game.raBadge7}", "fit": "cover", "x": "=564 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge7Earned ? 1 : 0.55", "visible": "=game.raBadges >= 7" },
+                  { "type": "image", "src": "{game.raBadge8}", "fit": "cover", "x": "=658 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge8Earned ? 1 : 0.55", "visible": "=game.raBadges >= 8" },
+                  { "type": "image", "src": "{game.raBadge9}", "fit": "cover", "x": "=752 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge9Earned ? 1 : 0.55", "visible": "=game.raBadges >= 9" },
+                  { "type": "image", "src": "{game.raBadge10}", "fit": "cover", "x": "=846 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=game.raBadge10Earned ? 1 : 0.55", "visible": "=game.raBadges >= 10" }
+                ] },
               // achievements: how many of how many, and a bar of them in the plate's colours
-              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=64 * v", "visible": "=game.achB > 0",
+              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=64 * v", "visible": "=game.achB > 0 && game.raState != 'ok'",
                 "children": [
                   { "type": "text", "x": 0, "y": 0, "h": "=36 * v", "valign": "middle", "text": "Achievements", "font": "inter", "size": "=30 * v", "color": "=ink2" },
                   { "type": "group", "layout": "row", "align": "center", "right": 0, "y": 0, "h": "=36 * v", "children": [
@@ -526,7 +560,7 @@
                     "gradient": { "angle": 180, "stops": [ "=sTop", "=sMid + ' ' + sAt + '%'", "=sBot" ] } }
                 ] },
               { "type": "text", "x": 0, "w": "100%", "y": "=538 * v", "h": "=36 * v", "valign": "middle", "text": "{game.achLabel}", "font": "inter", "size": "=30 * v", "color": "=ink2",
-                "visible": "=game.achB <= 0 && game.achLabel != ''" }
+                "visible": "=game.achB <= 0 && game.achLabel != '' && game.raState != 'ok'" }
             ] },
           // a shelf with nothing on it
           { "type": "text", "x": "=160 * v", "y": "=313 * v", "w": "=(TW - 320) * v", "text": "{empty.title}", "size": "=96 * v", "color": "=ink", "visible": "=empty" },

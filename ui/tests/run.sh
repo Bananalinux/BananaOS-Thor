@@ -115,6 +115,21 @@ BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; shot sel" 2> "$OUT/thor-shot.log" || { echo "FAIL thor-shot: banana-ui exited $?"; fail=1; }
 set -- $(convert "$OUT/thor-shot-sel-top.png" -format "%[fx:int(255*p{1800,540}.r)] %[fx:int(255*p{1800,540}.g)]" info: 2>/dev/null)
 [ "${2:-0}" -gt 40 ] && [ "${2:-0}" -gt $(( ${1:-0} + 20 )) ] || { echo "FAIL thor-shot: the screenshot isn't behind the selected game ($*)"; fail=1; }
+# (EmulationStation's scraper's own names, before its gamelist.xml is written: images/X-image.png the screenshot,
+# images/X-marquee.png the game's logo, never taken for the box)
+TE=$OUT/thor-es; rm -rf "$TE"; mkdir -p "$TE/data"; cp -r "$FX/roms" "$TE/"; cp -r "$FX/data/." "$TE/data/"
+echo "setup 2" > "$TE/data/setup-done"; echo "theme = user:thor-oled" >> "$TE/data/settings.conf"
+rm -f "$TE/roms/nds/media/box/Banana Kart DS.png"; mkdir -p "$TE/roms/nds/images"
+convert -size 256x192 xc:'#20c040' "$TE/roms/nds/images/Banana Kart DS-image.png" 2>/dev/null
+convert -size 400x150 xc:'#c82828' "$TE/roms/nds/images/Banana Kart DS-marquee.png" 2>/dev/null
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/thor-es-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TE/roms" --data "$TE/data" --script "home 0; wait 2400; shot sel" 2> "$OUT/thor-es.log" ||
+    { echo "FAIL thor-es: banana-ui exited $?"; fail=1; }
+set -- $(convert "$OUT/thor-es-sel-top.png" -format "%[fx:int(255*p{1800,540}.r)] %[fx:int(255*p{1800,540}.g)]" info: 2>/dev/null)
+[ "${2:-0}" -gt 40 ] && [ "${2:-0}" -gt $(( ${1:-0} + 20 )) ] || { echo "FAIL thor-es: EmulationStation's -image screenshot isn't behind the game ($*)"; fail=1; }
+set -- $(convert "$OUT/thor-es-sel-bot.png" -format "%[fx:int(255*p{620,480}.r)] %[fx:int(255*p{620,480}.g)]" info: 2>/dev/null)
+[ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 80 ] && { echo "FAIL thor-es: the -marquee logo was taken for the box ($*)"; fail=1; }
 set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 # the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the
@@ -135,6 +150,40 @@ done
 "$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"
 grep -q 'saver on: no saver screens' "$OUT/rgds-saver.log" || { echo "FAIL rgds-saver: the RG DS theme took a screensaver"; fail=1; }
+# RetroAchievements while browsing: the game identification (rcheevos' hashes, the names), on files made here
+RT=$OUT/ra-test; mkdir -p "$RT"
+${CXX:-g++} -O1 -I"$HERE/src" -o "$RT/ra_test" "$HERE/tests/ra_test.cpp" "$HERE/src/ra_browse.cpp" "$HERE/src/json.cpp" -ldl -lpthread 2> "$RT/build.log" &&
+    "$RT/ra_test" "$RT" > "$RT/out.log" 2>&1 && grep -q 'ra-test: all passed' "$RT/out.log" ||
+    { echo "FAIL ra-test: $(tail -2 "$RT/build.log" "$RT/out.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+# ...and on the top screen (Thor OLED), from the server's answers as the menu keeps them (made here: an account, the
+# DS's list of hashes with this game's, its progress, 14 badges; nothing asked over the network): 5 of 14, the earned
+# badges first (newest first: "4" orange), then the locked (grey)
+RU=$OUT/ra-ui; rm -rf "$RU"; mkdir -p "$RU/data/ra/badges"; cp -r "$FX/roms" "$RU/"; cp -r "$FX/data/." "$RU/data/"
+echo "setup 2" > "$RU/data/setup-done"; echo "theme = user:thor-oled" >> "$RU/data/settings.conf"; printf 'ra_user=tester\nra_webkey=fake\n' > "$RU/data/accounts.conf"
+if [ -x "$RT/ra_test" ] && HS=$("$RT/ra_test" hash "$RU/roms/nds/Banana Kart DS.nds" nds) && [ -n "$HS" ]; then
+    python3 - "$RU" "$HS" <<'PY'
+import json, sys, subprocess
+ru, hs = sys.argv[1], sys.argv[2]
+json.dump([{"ID": 777, "Title": "Banana Kart DS", "Hashes": [hs]}], open(ru + "/data/ra/list-18.json", "w"))
+cols = ["#c85a3c", "#5a8cf0", "#f27fb2", "#4cc38a", "#f0b429"]
+ach = {}
+for i in range(14):
+    name = "9%04d" % i
+    a = {"BadgeName": name, "Title": "Lap %d" % i, "DisplayOrder": i, "Points": 5 + i}
+    if i < 5: a["DateEarned"] = "2026-11-%02d 10:00:00" % (i + 1)
+    ach[str(1000 + i)] = a
+    subprocess.run(["convert", "-size", "64x64", "xc:" + cols[(4 - i) % 5] if i < 5 else "xc:#3c3c3c", ru + "/data/ra/badges/%s.png" % name], stderr=subprocess.DEVNULL)
+    subprocess.run(["convert", "-size", "64x64", "xc:#3c3c3c", ru + "/data/ra/badges/%s_lock.png" % name], stderr=subprocess.DEVNULL)
+json.dump({"ID": 777, "Title": "Banana Kart DS", "Achievements": ach}, open(ru + "/data/ra/game-777.json", "w"))
+PY
+    BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/ra-ui-" --size 1440x1080 \
+        --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+        --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$RU/roms" --data "$RU/data" \
+        --script "home 0; wait 300; shot a; sleep 500; wait 1300; shot b" 2> "$OUT/ra-ui.log" || { echo "FAIL ra-ui: banana-ui exited $?"; fail=1; }
+    px() { convert "$OUT/ra-ui-b-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
+    set -- $(px 856 850); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-ui: the newest earned badge isn't first ($*)"; fail=1; }
+    set -- $(px 1608 850); [ "${1:-0}" -lt 90 ] && [ "${1:-0}" -gt 10 ] || { echo "FAIL ra-ui: a locked badge isn't grey after the earned ones ($*)"; fail=1; }
+else echo "FAIL ra-ui: no hash for the fixture's DS game"; fail=1; fi
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
 grep -q 'splash boot at 1390 ms' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: no boot animation at the Thor's shapes ($(grep -m1 splash "$OUT/thor-oled.log"))"; fail=1; }

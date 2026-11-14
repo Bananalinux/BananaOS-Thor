@@ -41,6 +41,7 @@
 #include "menu.h"
 #include "carts.h"
 #include "layout.h"
+#include "ra_browse.h"
 #include "nas.h"
 #ifdef __ANDROID__
 #include "android_host.h"	// (the launcher app around the core: android/launcher)
@@ -1159,6 +1160,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Menu& ui = *uiPtr;
 	// (the Thor's tabs home: the library's Apps collection with it)
 	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); }
+	banana::ra::configure(o.data);	// (RetroAchievements while browsing: with the account's web key)
 	logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
 	double now = 100000;
 	std::stringstream ss(o.script);
@@ -2834,6 +2836,7 @@ int main(int argc, char** argv)
 		saver.last = nowMs();
 	};
 	saverReload();
+	ra::configure(o.data);	// (RetroAchievements while browsing: only with the account's web key)
 	auto bottomReload = [&]()
 	{
 		auto cv = [&](const char* k, const char* d) { return getConfValue(o.data + "/settings.conf", k, getConfValue("/etc/banana/settings.conf", k, d)); };
@@ -2932,6 +2935,7 @@ int main(int argc, char** argv)
 			sound.enabled = settings["sounds"] != "off";
 			bottomReload();	// the idle dim's timeout or level may have changed
 			saverReload();
+			ra::configure(o.data);
 			ui->dataChanged();
 			sound.play("select");
 			break;

@@ -3,6 +3,7 @@
 #include "pool.h"
 #include "theme.h"
 #include "video.h"
+#include "ra_browse.h"
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
@@ -92,7 +93,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -619,6 +620,13 @@ namespace banana
 			known[path] = a;
 			return a;
 		}
+		// the system a game belongs to (its own in a mixed list: Recently played, a search)
+		std::string gameSystemId(int index) const
+		{
+			Library* lib = dynamic_cast<Library*>(m->src);
+			if (lib && index >= 0 && index < m->src->gameCount()) return lib->systemOf(index).id;
+			return m->mSys < (int)systems.size() ? systems[m->mSys].id : std::string();
+		}
 		bool gameField(const rnds::GameInfo& g, int index, const std::string& f, EV& out) const
 		{
 			const int fId = gameFieldIndex(f);	// (the name looked up once, not compared with each)
@@ -632,6 +640,32 @@ namespace banana
 			else if (fId == GAMEF("label")) out = EV(g.label);
 			else if (fId == GAMEF("art")) out = EV(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart);
 			else if (fId == GAMEF("artAspect")) out = EV(imageAspect(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart));
+			else if (fId == GAMEF("raState") || fId == GAMEF("raEarned") || fId == GAMEF("raTotal") || fId == GAMEF("raPoints") ||
+					 fId == GAMEF("raPointsEarned") || fId == GAMEF("raBadges"))
+			{
+				// RetroAchievements (ra_browse.h): "" (no account / not asked), "working", "none", "ok"
+				const RaGame r = ra::lookup(g.path, gameSystemId(index));
+				if (r.state == RaGame::WORKING) raWorking = true;
+				if (fId == GAMEF("raState")) out = EV(std::string(r.state == RaGame::OK ? "ok" : r.state == RaGame::NO_SET ? "none" : r.state == RaGame::WORKING ? "working" : ""));
+				else if (fId == GAMEF("raEarned")) out = EV((double)r.earned);
+				else if (fId == GAMEF("raTotal")) out = EV((double)r.total);
+				else if (fId == GAMEF("raPoints")) out = EV((double)r.points);
+				else if (fId == GAMEF("raPointsEarned")) out = EV((double)r.pointsEarned);
+				else out = EV((double)r.badges.size());
+			}
+			else if (f.compare(0, 7, "raBadge") == 0 && f.size() > 7)
+			{
+				// raBadge1..: a badge's picture; raBadge1Earned..: 1 when it's unlocked; raBadge1Title..
+				size_t n = 7;
+				int idx = 0;
+				while (n < f.size() && isdigit((unsigned char)f[n])) idx = idx * 10 + (f[n++] - '0');
+				const RaGame r = ra::lookup(g.path, gameSystemId(index));
+				std::string rest = f.substr(n);
+				bool have = idx >= 1 && idx <= (int)r.badges.size();
+				if (rest == "Earned") out = EV(have && r.badges[idx - 1].earned ? 1.0 : 0.0);
+				else if (rest == "Title") out = EV(have ? r.badges[idx - 1].title : std::string());
+				else out = EV(have ? r.badges[idx - 1].path : std::string());
+			}
 			else if (fId == GAMEF("video")) out = EV(g.video);
 			else if (fId == GAMEF("shot")) out = EV(g.shot);
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
@@ -1255,6 +1289,7 @@ namespace banana
 		rnds::TexPtr videoTex;
 		std::string videoTexSrc;
 		bool videoDrawn = false, videoShowing = false;
+		mutable bool raWorking = false;	// a RetroAchievements answer is awaited (the menu looks again a few times a second)
 		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			std::string src = imageSrc(c, K("src"));
@@ -1644,6 +1679,7 @@ namespace banana
 		void render()
 		{
 			hits.clear();
+			raWorking = false;
 			usedTime = false;
 			smoothMoving = false;
 			Scope root;
@@ -2250,6 +2286,8 @@ namespace banana
 			if (!d->done.empty()) return 0;
 		}
 		int vw = d->videoWake();
+		if (ra::changed()) return 0;
+		if (d->raWorking) vw = vw >= 0 ? std::min(vw, 250) : 250;
 		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
 		return vw;
 	}

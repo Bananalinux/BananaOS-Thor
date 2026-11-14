@@ -518,7 +518,17 @@ namespace banana
 		std::string find(const std::string& sysDir, const char* kind, const std::string& stem,
 						 std::initializer_list<const char*> exts = { ".png", ".jpg" })
 		{
-			std::string d = sysDir + "/media/" + kind;
+			return findIn(sysDir + "/media/" + kind, stem, exts);
+		}
+		// in EmulationStation's own folders (its scraper's): <sys>/<folder>/<stem><suffix><ext>: videos/X-video.mp4,
+		// images/X-image.png (a screenshot), images/X-thumb.png (the box); never its -marquee (the game's logo)
+		std::string findEs(const std::string& sysDir, const char* folder, const std::string& stem, const char* suffix,
+						   std::initializer_list<const char*> exts)
+		{
+			return findIn(sysDir + "/" + folder, stem + suffix, exts);
+		}
+		std::string findIn(const std::string& d, const std::string& stem, std::initializer_list<const char*> exts)
+		{
 			auto it = dirs.find(d);
 			if (it == dirs.end())
 			{
@@ -729,6 +739,9 @@ namespace banana
 					if (g.label.empty()) g.label = media.find(dir, "label", stem);
 					if (g.video.empty()) g.video = media.find(dir, "videos", stem, { ".mp4", ".mkv", ".webm", ".avi" });
 					if (g.video.empty()) g.video = media.find(dir, "video", stem, { ".mp4", ".mkv", ".webm", ".avi" });
+					if (g.video.empty()) g.video = media.findEs(dir, "videos", stem, "-video", { ".mp4", ".mkv", ".webm", ".avi" });
+					if (g.box.empty()) g.box = media.findEs(dir, "images", stem, "-thumb", { ".png", ".jpg" });
+					if (g.shot.empty()) g.shot = media.findEs(dir, "images", stem, "-image", { ".png", ".jpg" });
 					for (const char* k : { "screenshot", "screenshots", "snap", "snaps" })
 						if (g.shot.empty()) g.shot = media.find(dir, k, stem);
 					if (g.shot.empty()) g.shot = !titleShot.empty() ? titleShot : media.find(dir, "label", stem);
@@ -1061,7 +1074,7 @@ namespace banana
 		r.plays = std::to_string(g.plays);
 		r.last = relDay(g.last);
 		r.time = fmtTime(g.seconds);
-		r.box = g.box; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot;
+		r.box = g.box; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));
 		// the DS ROM's own icon on the cartridge: when there is no art (from inside a .zip too), or on every one when the

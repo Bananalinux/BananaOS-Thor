@@ -4004,6 +4004,18 @@ int main(int argc, char** argv)
 			}
 			else while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 			unlink("/run/banana/game.pid");
+			// a screen a launcher darkened for the game (run-rocknix: "backlight off 1", its marker in /run/banana) and
+			// never lit again: the game was killed with its launcher (Quit game on one that ignores SIGTERM - Artemis),
+			// so the launcher's own "on" never ran and the bottom screen stayed black under the menu
+			for (int scr = 0; scr < 2; scr++)
+			{
+				struct stat ms;
+				if (stat(("/run/banana/backlight-off-" + std::to_string(scr)).c_str(), &ms) == 0)
+				{
+					logf("game end: screen %d was left dark by its launcher: lit again", scr);
+					if (system(("/usr/libexec/banana/backlight on " + std::to_string(scr) + " >/dev/null 2>&1").c_str()) != 0) {}
+				}
+			}
 		}
 		nas::pauseRunner(fetchPaths, false);
 		if (ndsPage)

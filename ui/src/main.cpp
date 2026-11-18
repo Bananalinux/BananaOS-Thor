@@ -2935,6 +2935,7 @@ int main(int argc, char** argv)
 
 	// what a change on the settings screen means for the menu (called with uiLock held)
 	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
+	double shotNoticeAt = 0;	// the quick menu's Screenshot: its banner, once the shot is taken (it would be in it)
 	auto applySettings = [&](Settings::Result r)
 	{
 		switch (r)
@@ -2943,7 +2944,7 @@ int main(int argc, char** argv)
 		case Settings::QUIT_GAME: sound.play("select"); quitGameAsked = true; logf("home: Quit game"); break;
 		case Settings::SCREENSHOT:
 			sound.play("select");
-			bsNotice.show("Screenshot saved", "Both screens, in roms/screenshots.", 1, 0x6fdc87, nowMs());
+			shotNoticeAt = nowMs() + 1000;	// (the tool waits 0.3 s, then grim each screen)
 			logf("quick menu: screenshot");
 			break;
 		case Settings::LANGUAGE:
@@ -4442,6 +4443,12 @@ int main(int argc, char** argv)
 			if (ui->setSaver(true)) { saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds); }
 			else saver.seconds = 0;	// (a theme with no saver screens: nothing to show, the timer stops)
 		}
+		if (shotNoticeAt > 0 && now >= shotNoticeAt)
+		{
+			// (over a game the menu's loop waits for the game: a banner that late would be news of nothing)
+			if (now - shotNoticeAt < 3000) { bsNotice.show("Screenshot saved", "Both screens, in roms/screenshots.", 1, 0x6fdc87, now); dirty = true; }
+			shotNoticeAt = 0;
+		}
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4498,6 +4505,7 @@ int main(int argc, char** argv)
 		}
 		int toMinute = (int)((60 - wall % 60) * 1000);
 		if (timeout < 0 || timeout > toMinute) timeout = want || drawn ? timeout : toMinute;
+		if (shotNoticeAt > 0) { int s = std::max(1, (int)(shotNoticeAt - now)); if (timeout < 0 || s < timeout) timeout = s; }
 		int r = rep.wait(now);
 		if (r >= 0 && (timeout < 0 || r < timeout)) timeout = r;
 		bool rescanCan;

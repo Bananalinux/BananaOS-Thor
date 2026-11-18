@@ -1443,6 +1443,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
+		// gameperf <system's perf, - for none> <rom file name>: the mode the game would start in (banana-perf's)
+		else if (op == "gameperf") { std::string sp, rom; cs >> sp; std::getline(cs >> std::ws, rom); logf("gameperf: %s %s", settings.playPerf(rom, sp == "-" ? "" : sp).c_str(), rom.c_str()); }
 		else if (op == "rows") { std::string sec; std::getline(cs >> std::ws, sec); logf("rows %s: %s", sec.c_str(), settings.sectionRows(sec).c_str()); }	// rows <section>: a page's rows
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
@@ -3268,7 +3270,7 @@ int main(int argc, char** argv)
 			if (ui->view() == rnds::UI::LAUNCH) return;
 			ui->touchCancel();
 			settingsView.setVariant(settings["theme"]);
-			settingsView.gameRom("");	// (no game: no Quit game, no Performance)
+			settingsView.gameRom("");	// (no game: no Quit game; the Thor's Performance tile is then the default for games)
 			openPage(settingsView, "quick");
 			rep.key = Key::NONE;
 			sound.play("select");
@@ -3622,9 +3624,9 @@ int main(int argc, char** argv)
 			return;
 		}
 		{
-			// (the mode the game ran in: its own, else its system's)
-			const std::string gp = settingsView.gamePerf(gameRomPath.substr(gameRomPath.rfind('/') + 1));
-			if (system(("banana-perf " + shellQuote(!gp.empty() ? gp : playing.perf.empty() ? "balanced" : playing.perf) + " &").c_str()) != 0) {}
+			// (the mode the game ran in: its own, else the default for games, else its system's)
+			const std::string perf = settingsView.playPerf(gameRomPath.substr(gameRomPath.rfind('/') + 1), playing.perf);
+			if (system(("banana-perf " + shellQuote(perf) + " &").c_str()) != 0) {}
 		}
 		if (held) gameFreeze(pid, false);
 		be.invalidate();
@@ -4135,9 +4137,9 @@ int main(int argc, char** argv)
 		drawn = false;	// the menu is drawn afresh when the panels come back
 		rep.key = Key::NONE;
 		{
-			// the game's own mode (its options' Performance row) over its system's
-			const std::string gp = settingsView.gamePerf(rom.substr(rom.rfind('/') + 1));
-			const std::string perf = !gp.empty() ? gp : sd.perf.empty() ? "balanced" : sd.perf;
+			// the game's own mode (its options' Performance row) over the default for games (the quick menu outside a
+			// game) over its system's
+			const std::string perf = settingsView.playPerf(rom.substr(rom.rfind('/') + 1), sd.perf);
 			if (system(("banana-perf " + shellQuote(perf)).c_str()) != 0) {}
 		}
 		// a job of Files' (a download, an unpacking) stops while the game runs (the network, the card and the CPU are the

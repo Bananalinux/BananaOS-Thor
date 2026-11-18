@@ -222,6 +222,12 @@ namespace banana
 		// TITLES when one of those was typed, with them in gameName / gameSort for gameKey ("" each: as scraped)
 		// a game's own performance mode (banana-perf's profile; its per-game options' Performance row), "" for its system's
 		std::string gamePerf(const std::string& romName) { return perGame("per-game-perf.conf", romName); }
+		// the mode every game without its own starts in (the quick menu's Performance tile outside a game, the Thor:
+		// settings.conf's default_perf), "" for each one's system's
+		std::string defaultPerf();
+		// the mode a game starts in (banana-perf's profile): its own, else the default above, else its system's
+		// (systems.conf's perf), else balanced
+		std::string playPerf(const std::string& romName, const std::string& systemPerf);
 		void openGame(const std::string& title, const std::string& romName, bool nds = true,
 			const std::string& key = "", const std::string& name = "", const std::string& sort = "", const std::string& path = "",
 			const std::string& scraped = "", const std::string& rocknixSystem = "");

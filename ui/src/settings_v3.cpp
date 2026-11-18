@@ -494,7 +494,7 @@ namespace banana
 	std::string Settings::rowGlyph(const Item& it) const
 	{
 		static const struct { const char* key; const char* glyph; } K[] = {
-			{ "theme", "palette" }, { "accent", "drop" }, { "accent_text", "text" }, { "motion", "motion" }, { "clock", "clock" }, { "clock24", "clock" },
+			{ "theme", "palette" }, { "accent", "drop" }, { "accent_text", "text" }, { "motion", "motion" }, { "launch_animation", "motion" }, { "clock", "clock" }, { "clock24", "clock" },
 			{ "timezone", "globe" }, { "language", "globe" }, { "wifi", "wifi" }, { "network", "wifi" }, { "about", "info" }, { "volume", "speaker" },
 			{ "sounds", "speaker" }, { "steam", "user" }, { "ra_account", "trophy" }, { "share_account", "user" }, { "ds_name", "text" },
 			{ "update", "load" }, { "sys_updates", "load" }, { "scrape", "cloud" }, { "sys_boxart", "cloud" }, { "hs_sync", "cloud" },

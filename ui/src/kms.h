@@ -39,6 +39,11 @@ namespace banana
 		int screenHeight(int s) const { return CH[s] ? CH[s] : H; }
 		// the screens are a compositor's windows (SDL2: Wayland under sway, on ROCKNIX; kms_sdl.cpp), not the panels
 		bool compositor() const { return sdl; }
+		// (a compositor's windows) a lease made after holdWindows() leaves the leased screens' windows up until
+		// releaseWindows(): the game launch animation's last part goes on over the game's start, its windows coming up
+		// over the menu's when it is ready. Nothing changes on the panels (KMS: a lease takes its screens at once)
+		void holdWindows() { holdWin = sdl; }
+		void releaseWindows();
 		// a window was uncovered or resized (SDL): the menu draws everything again; true once per event
 		bool takeExposed() { bool e = exposed; exposed = false; return e; }
 		// SDL rather than KMS for this run (BANANA_DISPLAY, WAYLAND_DISPLAY; false without SDL=1)
@@ -121,6 +126,8 @@ namespace banana
 		// the screens' canvases for panels (or windows) of upright size uw x uh each (screenWidth)
 		void screensFor(const int uw[2], const int uh[2]);
 		void* sdlWin[2] = { nullptr, nullptr };
+		bool holdWin = false;
+		int heldWin = 0;	// (the windows a lease left up: bit 0 the top, bit 1 the bottom)
 		int sdlTimer = -1;
 		// (a compositor's window has no flip event: a present is a flip pending until the next refresh's time, sdlDue, so
 		// the menu draws at the output's rate as on the panels, not as fast as it can; sdlPeriod from the top output's mode)

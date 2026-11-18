@@ -402,6 +402,8 @@ fi
 # Settings > System > Updates there: packages from the card, Previous version
 . "$HERE/tests/thor-updates.sh"
 . "$HERE/tests/thor-power.sh"
+# the game launch animation on the Thor (on, skipped, off)
+. "$HERE/tests/thor-launch.sh"
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,
 # kept in ROCKNIX's settings as EmulationStation keeps them

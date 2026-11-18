@@ -135,17 +135,20 @@
     // the shelf and the bubble's pointer (pictures: one set a look)
     "shelfImg": "thor-oled/shelf.png", "tailImg": "thor-oled/tail.png",
     // a view arriving (it rises 12 px and fades in over 300 ms), the top screen changing as the selection moves (a
-    // 150 ms fade), and the menu leaving for a game (after the plate's press: up 12 px and out in 150 ms)
+    // 150 ms fade), and the menu leaving for a game (after the plate's press: up 12 px and out in 150 ms; with the
+    // launch animation on (launchFx: Display & sound > Launch animation) nothing leaves here: the animation takes the
+    // case from where it stands and fades the rest itself)
     "in": "=easeOut(progress(view == 'launch' ? 9999 : entered, 300))",
     "xf": "=easeOut(progress(moved, 150))",
     "press": "=view == 'launch' ? easeOut(progress(launch.t, 120)) : 0",
-    "leave": "=view == 'launch' ? easeOut(progress(launch.t - 140, 150)) : 0"
+    "leave": "=view == 'launch' && !launchFx ? easeOut(progress(launch.t - 140, 150)) : 0"
   },
 
-  // the shelf glides in about 200 ms; A on a game presses the plate, the menu leaves and the game starts (290 ms)
+  // the shelf glides in about 200 ms; A on a game presses the plate, the menu leaves and the game starts (290 ms);
+  // with the launch animation on, the plate's press alone (130 ms), then the animation (main.cpp's LaunchFx, ~1 s)
   // (settleMs: frames go on 1.9 s after a move, for the achievements' badges popping in 1 s after it, 70 ms apart; they
   // keep their size and rise into place: a size a frame made a new picture each, and the 160 kept pushed out the cover)
-  "behavior": { "scrollMs": 60, "settleMs": 1900, "launchMs": 290, "cues": { "insert": 140 } },
+  "behavior": { "scrollMs": 60, "settleMs": 1900, "launchMs": 290, "launchFxMs": 130, "cues": { "insert": 140 } },
   "hints": { "home": [["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
 
   "components": {

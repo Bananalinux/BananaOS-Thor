@@ -271,7 +271,8 @@ namespace banana
 	int Display::leaseBothSdl()
 	{
 		if (leased >= 0 || !sdlWin[0] || !sdlWin[1]) return -1;
-		for (auto& w : sdlWin) { SDL_DestroyWindow(W_(w)); w = nullptr; }
+		if (holdWin) heldWin = 3;
+		else for (auto& w : sdlWin) { SDL_DestroyWindow(W_(w)); w = nullptr; }
 		leased = 2;
 		return ::open("/dev/null", O_RDONLY);
 	}
@@ -371,10 +372,18 @@ namespace banana
 	int Display::leaseSdl(int s)
 	{
 		if (s < 0 || s > 1 || !sdlWin[s] || !sdlWin[1 - s]) return -1;
-		SDL_DestroyWindow(W_(sdlWin[s]));
-		sdlWin[s] = nullptr;
+		if (holdWin) heldWin |= 1 << s;
+		else { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
 		leased = s;
 		return ::open("/dev/null", O_RDONLY);
+	}
+
+	void Display::releaseWindows()
+	{
+		for (int s = 0; s < 2; s++)
+			if ((heldWin & (1 << s)) && sdlWin[s]) { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
+		holdWin = false;
+		heldWin = 0;
 	}
 
 	void Display::closeSdl()

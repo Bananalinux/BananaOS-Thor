@@ -128,6 +128,10 @@ namespace rnds
 			}
 			return upload(b, false);
 		}
+		// screen's last frame drawn again as it was, with the texture `to` wherever it drew `from` (a video's next frame
+		// in place of the last one: the theme isn't laid out again) and what the host draws over every frame drawn as
+		// usual; false when the backend can't (it keeps no frame, or the screen's last frame didn't draw `from`)
+		virtual bool replay(int /*screen*/, const TexPtr& /*from*/, const TexPtr& /*to*/) { return false; }
 		// device pixels of the current screen; tint multiplies (alpha textures take its colour)
 		virtual void draw(const TexPtr& t, float x, float y, float w, float h, const Color& tint) = 0;
 		virtual void fill(float x, float y, float w, float h, const Color& c) = 0;

@@ -153,7 +153,7 @@ install:
 	touch $(DESTDIR)/usr/share/banana/apps/files/Files.app
 
 clean:
-	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/sheet-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/soft-keep-test tests/raster-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items
+	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/sheet-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/soft-layer-test tests/soft-keep-test tests/raster-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items
 
 .PHONY: host install clean
 
@@ -246,6 +246,8 @@ tests/soft-keep-test: tests/soft-keep-test.cpp src/soft.cpp src/soft.h
 
 tests/soft-base-test: tests/soft-base-test.cpp src/soft.cpp src/soft.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-base-test.cpp src/soft.cpp -lpthread
+tests/soft-layer-test: tests/soft-layer-test.cpp src/soft.cpp src/soft.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-layer-test.cpp src/soft.cpp -lpthread
 
 # the DS Pokémon companion's advice (damage, catching, team score, guide progress; tests/run.sh runs it)
 tests/nds-logic-test: tests/nds-logic-test.cpp src/nds/logic.cpp src/nds/session.cpp $(NDS_RAM_SRC) $(wildcard src/nds/*.h)

@@ -46,6 +46,9 @@ make -s -C "$HERE" tests/nds-logic-test >/dev/null && "$HERE/tests/nds-logic-tes
 make -s -C "$HERE" tests/raster-test >/dev/null && "$HERE/tests/raster-test" 2> "$OUT/raster-test.log" || { echo "FAIL rnds' picture fitting: $(grep FAIL "$OUT/raster-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/soft-keep-test >/dev/null && "$HERE/tests/soft-keep-test" 2> "$OUT/soft-keep-test.log" || { echo "FAIL the software backend's kept rows: $(grep FAIL "$OUT/soft-keep-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/soft-base-test >/dev/null && "$HERE/tests/soft-base-test" 2> "$OUT/soft-base-test.log" || { echo "FAIL the software backend's background copy: $(grep FAIL "$OUT/soft-base-test.log" | head -3)"; fail=1; }
+# the layer over a video (the draws over a playing video composed once): within rounding of drawing them each frame,
+# exact under one see-through draw, never stale when a draw over the video changes
+make -s -C "$HERE" tests/soft-layer-test >/dev/null && "$HERE/tests/soft-layer-test" 2> "$OUT/soft-layer-test.log" || { echo "FAIL the software backend's layer over a video: $(grep FAIL "$OUT/soft-layer-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/gba-live-test >/dev/null && "$HERE/tests/gba-live-test" 2> "$OUT/gba-live-test.log" || { echo "FAIL the GBA companion's state: $(grep FAIL "$OUT/gba-live-test.log" | head -3)"; fail=1; }
 # the left stick as a d-pad: its deadzone and hysteresis
 make -s -C "$HERE" tests/sheet-test >/dev/null && "$HERE/tests/sheet-test" > /dev/null 2> "$OUT/sheet-test.log" || { echo "FAIL the quick menu's sheet: $(head -3 "$OUT/sheet-test.log")"; fail=1; }

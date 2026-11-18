@@ -1995,6 +1995,52 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			settings.update(now);
 			logf("achstate: %s rows=%s", settings.achState().c_str(), settings.achRows().c_str());
 		}
+		else if (op == "videobench")
+		{
+			// videobench N: N frames of a playing video background (a theme's "video" element), as the main loop draws
+			// them once nothing else moves: woken when the video's next frame is due (real time: the decoder runs on its
+			// own thread), a frame that changed nothing followed by a refresh's wait (the loop's quiet refresh). The time
+			// per frame that drew (the engine and the backend), the composing alone, and this thread's CPU time per video
+			// frame, the wakes that drew nothing included (with BANANA_THREADS=1: all of the drawing).
+			// BANANA_VIDEOBENCH_FULL: every frame laid out in full (no LayoutMenu::renderVideoFrame). NAME: the last
+			// frame's screens saved as <headless>NAME-top.png / -bot.png, as drawn (no frame drawn for the picture)
+			int n = 60;
+			std::string keep;
+			cs >> n >> keep;
+			std::vector<double> dts;
+			double compose = 0;
+			int drawn = 0, waited = 0, full = 0, idle = 0;
+			be.composeMs = 0;
+			const uint64_t lf0 = be.layerFrames, lb0 = be.layerBuilds;
+			auto cpuMs = [] { timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; };
+			double cpu = 0, real = nowMs();
+			for (int i = 0; drawn < n && i < 20 * n; i++)
+			{
+				int w = 0;
+				while (ui.nextWake() != 0 && w < 400) { usleep(500); w++; }
+				waited += w == 400;
+				const double r = nowMs();
+				now += r - real;
+				real = r;
+				uint64_t r0 = be.redrawn;
+				double c0 = be.composeMs, t0 = nowMs(), u0 = cpuMs();
+				ui.update(now);
+				if (getenv("BANANA_VIDEOBENCH_FULL") || !ui.renderVideoFrame()) { full++; ui.render(); }	// (as the main loop does)
+				double t1 = nowMs();
+				cpu += cpuMs() - u0;
+				if (be.redrawn != r0) { drawn++; dts.push_back(t1 - t0); compose += be.composeMs - c0; }
+				else { idle++; usleep(16667); }
+			}
+			std::sort(dts.begin(), dts.end());
+			double sum = 0;
+			for (double d : dts) sum += d;
+			const size_t m = dts.size();
+			logf("videobench: %d frames drew (%d wakes drew nothing, %d waits timed out), %.2f ms average, %.2f median, %.2f p95 (composing %.2f ms average); "
+				"CPU %.2f ms a frame", drawn, idle, waited, m ? sum / m : 0, m ? dts[m / 2] : 0, m ? dts[std::min(m - 1, (size_t)(m * 0.95))] : 0, m ? compose / m : 0,
+				m ? cpu / m : 0);
+			logf("videobench: %llu frames over the video's layer, %llu layers made, %d laid out in full", (unsigned long long)(be.layerFrames - lf0), (unsigned long long)(be.layerBuilds - lb0), full);
+			if (!keep.empty() && (!save(0, o.headless + keep + "-top.png") || !save(1, o.headless + keep + "-bot.png"))) return 1;
+		}
 		else if (!op.empty()) { logf("unknown command %s", op.c_str()); return 2; }
 		if (lib.pendingAchievements() >= 0)
 		{
@@ -4787,7 +4833,9 @@ int main(int argc, char** argv)
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
 				if (settingsView.isOpen()) settingsView.render();
-				else
+				// (only a video's next frame due - nothing asked for this frame but the video's wake: drawn alone, the
+				// theme not laid out again)
+				else if (dirty || topGhost.on() || !ui->renderVideoFrame())
 				{
 					topGhost.before(be, *ui, t0);
 					ui->render();

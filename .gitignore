@@ -39,6 +39,7 @@ __pycache__/
 /ui/tests/soft-base-test
 /ui/tests/raster-test
 /ui/tests/soft-keep-test
+/ui/tests/soft-layer-test
 /ui/tests/gba-exp-test
 /ui/tests/gba-expitems-gen
 ui/tests/nds-logic-test

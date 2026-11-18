@@ -615,6 +615,11 @@ namespace banana
 			{ "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" }, Item::BRIGHTNESS);
 		add(D, "picture", "Bottom brightness", "How bright the bottom screen is. F + volume changes both screens anywhere, in games too.", "", "bottom",
 			{ "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" }, Item::BRIGHTNESS);
+		// (as ROCKNIX's frontend, rows nothing there reads are left out: the colour table, the ALSA chain's speaker EQ,
+		// the power LEDs of bananad.conf, bluealsa's codecs and the other update slot. sway's outputs have no colour
+		// table, ROCKNIX plays through PipeWire (WirePlumber's Bluetooth codecs), there is no bananad and no A/B slots)
+		const bool rxRows = getenv("BANANA_ROCKNIX") != nullptr;
+		if (!rxRows)
 		add(D, "picture", "Screen colours", "", "", "colors", {}, {}, Item::PAGE);
 		// (as ROCKNIX's frontend, where its games are started by run-rocknix: start_banana.sh says so)
 		if (getenv("BANANA_ROCKNIX"))
@@ -637,6 +642,7 @@ namespace banana
 				{ "30", "60", "120", "300", "600", "0" });
 		}
 		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
+		if (!rxRows)
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
 		add(D, "picture", "Menu look", "The top screen's motion, battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
@@ -718,9 +724,12 @@ namespace banana
 				}
 			}
 		}
+		if (!rxRows)
+		{
 		add(P, "moon", "LEDs", "The lights on the handheld: green, red when the battery is low, amber while charging.", power, "led_brightness",
 			{ "Bright", "Dim", "Off" }, { "255", "40", "0" });
 		items.back().hints = { "Full brightness.", "Softer lights.", "No lights." };
+		}
 		// Nintendo DS: what both emulators share (the emulator, quick resume, the DS's language and name, the buttons),
 		// then a page for each emulator's own settings, in that emulator's files, both whichever is chosen (to set one up
 		// before switching to it). Both draw the DS's 3D with SuperDrastic's Gengis Engine, always (run-drastic, run-bananads).
@@ -942,9 +951,12 @@ namespace banana
 				menu, "bluetooth", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "Off: the radio unpowered, saving battery.", "On. Bluetooth devices, below, pairs them." };
 			add(BT, "phone", "Bluetooth devices", "The devices paired and around. A pairs, connects or disconnects one.", "", "bt_devices", {}, {}, Item::PAGE);
+			if (!rxRows)
+			{
 			add(BT, "phone", "Bluetooth audio", "How sound plays on Bluetooth headphones.",
 				menu, "bt_audio", { "Low latency", "Best quality" }, { "latency", "quality" });
 			items.back().hints = { "The sound as close to the picture as Bluetooth gets: for games.", "The best sound the headphones have, a little later and a little more battery." };
+			}
 		}
 		// the File sharing page (Network > File sharing), SSH with it
 		{
@@ -998,6 +1010,7 @@ namespace banana
 			add(UP, "gear", "Update check", "When Banana looks for a new version. Nothing downloads without you.",
 				menu, "update_daily", { "When asked", "Daily" }, { "off", "on" });
 			items.back().hints = { "Only when you choose Check for updates.", "Also once a day, when Wi-Fi connects." };
+			if (!rxRows)
 			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update. Press A twice.", "", "switch", { "" }, { "" }, Item::ACTION);
 		}
 		// the Box art page (System > Box art)

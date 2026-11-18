@@ -14,3 +14,16 @@ tr_rows rows-thor
 ts_check rows-rx "rows Hotkeys: Thor button=Quick menu|Hold the Thor button=The menu|Volume keys=Volume|Power=Sleep|L1 + SELECT + START=Quit game|Menu: START=Settings|Menu: SELECT=Search|Menu: X=Resume, options|Menu: L / R=A page$"
 ts_check rows-rgds "rows Hotkeys: Volume keys=Volume|F + volume=Brightness|Power=Sleep|Hold power=Shut down|Menu: START=Settings|Menu: SELECT=Search|Menu: X=Resume, options|Menu: L / R=A page$"
 ts_check rows-thor "rows Hotkeys: Volume keys=Volume|F + volume=Brightness|"
+# rows left out on ROCKNIX, where nothing reads what they set: Updates > Previous version (no A/B slots), the LEDs
+# (bananad.conf, no bananad), Screen colours (no colour table under sway), Speaker EQ (the ALSA chain; ROCKNIX plays
+# through PipeWire) and Bluetooth audio (bluealsa's codecs; ROCKNIX's is WirePlumber's). The RG DS and the Buildroot
+# Thor keep them
+for r in "Updates: .*Previous version" "Sleep & power: .*LEDs=" "Display & sound: .*Screen colours" "Display & sound: .*Speaker EQ" "Bluetooth: .*Bluetooth audio="; do
+    ts_not rows-rx "rows $r"
+    ts_check rows-rgds "rows $r"
+    ts_check rows-thor "rows $r"
+done
+# (the rows around them stay)
+ts_check rows-rx "rows Updates: Update|Test versions=Included,Left out|Update check=When asked,Daily$"
+ts_check rows-rx "rows Bluetooth: Bluetooth=Off,On|Bluetooth devices$"
+ts_check rows-rx "rows Sleep & power: Power off after sleeping=Never,15 minutes,30 minutes,1 hour,2 hours|Fan, lights & speed$"

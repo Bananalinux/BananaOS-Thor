@@ -1,0 +1,128 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The sideload's version switch at boot (rocknix/sideload/README.md, "Updates from the card"): banana-root.service's
+# first ExecStartPre, before banana-libcheck and before the overlay mounts, so the menu's upper directory is never
+# swapped under a running overlay. One of, in this order:
+#   - a swap cut off before (the power went): /storage/.banana/swap names the operation and the step it got to; the
+#     steps are finished from there (each step can run again after being cut off)
+#   - Previous version (the update script's "switch" left /storage/.banana/rollback): root and prev change places
+#   - an update the menu staged (the update script's "apply": /storage/.banana/new with root/, kit/ and its manifest):
+#     new becomes root, the root until now becomes prev (the prev before that goes)
+# The candidate (new, or prev) must pass the lib check against this ROCKNIX first (banana-libcheck on its files, the
+# result kept apart from the running one's); when it doesn't, nothing is swapped: the running version stays, the reason
+# is in /storage/.banana/update.failed, and the candidate is dropped (new) or the request is (rollback), so it isn't
+# tried at every boot. After a swap the new version's kit is applied (banana-kit-apply: /storage/.banana/bin, the
+# units). Each outcome is a line in /storage/.banana/update.log. ROCKNIX's /flash and /storage/.update aren't touched.
+# Always exits 0: the lib check after it decides whether the overlay goes up.
+# BANANA_DIR (default /storage/.banana), BANANA_CONFIG and BANANADS_DIR (banana-kit-apply's) are for the tests.
+B=${BANANA_DIR:-/storage/.banana}
+LOG=$B/update.log
+cd "$B" 2>/dev/null || exit 0
+note() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
+    echo "banana-swap: $*" >&2
+    # (the last 50 outcomes)
+    [ "$(wc -l < "$LOG")" -gt 50 ] && tail -n 50 "$LOG" > "$LOG.new" && mv -f "$LOG.new" "$LOG"
+}
+ver() { v=$(cat "$1/etc/banana/version" 2>/dev/null); echo "${v:-(no version)}"; }
+mark() { echo "$1 $2" > swap.new && sync && mv -f swap.new swap && sync; }
+# fits <dir>: <dir>/root (and <dir>/kit's programs) pass the lib check against this ROCKNIX; the reason in $why if not
+fits() {
+    [ -d "$1/root/usr/bin" ] || { why="$1 has no usr/bin"; return 1; }
+    rm -rf check; mkdir -p check
+    LIBCHECK_UPPER=$B/$1/root LIBCHECK_BIN=$B/$1/kit BANANA_DIR=$B/check sh "$B/bin/banana-libcheck" > check/out 2>&1
+    rc=$?
+    why=$(cat check/out)
+    [ -n "$why" ] || why=$(cat check/libcheck.failed 2>/dev/null)
+    rm -rf check
+    return $rc
+}
+# the steps (the marker says which comes next; each finishes what a cut-off run of it left)
+update_step() {
+    case $1 in
+    1)  mkdir -p prev.tmp
+        [ -d root ] && mv root prev.tmp/root
+        [ -d kit ] && mv kit prev.tmp/kit ;;
+    2)  [ -d new/root ] && [ ! -d root ] && mv new/root root
+        [ -d new/kit ] && [ ! -d kit ] && mv new/kit kit ;;
+    3)  [ -d prev.tmp ] && { rm -rf prev; mv prev.tmp prev; } ;;
+    4)  rm -rf new work ;;
+    esac
+}
+rollback_step() {
+    case $1 in
+    1)  mkdir -p swap.tmp
+        [ -d root ] && mv root swap.tmp/root
+        [ -d kit ] && mv kit swap.tmp/kit ;;
+    2)  [ -d prev/root ] && [ ! -d root ] && mv prev/root root
+        [ -d prev/kit ] && [ ! -d kit ] && mv prev/kit kit ;;
+    3)  [ -d swap.tmp ] && { rm -rf prev; mv swap.tmp prev; } ;;
+    4)  rm -rf work ;;
+    esac
+}
+# run <update|rollback> <first step>
+run() {
+    n=$2
+    while [ "$n" -le 4 ]; do
+        mark "$1" "$n"
+        "$1_step" "$n"
+        sync
+        n=$((n + 1))
+    done
+    rm -f swap
+    sync
+}
+did=
+if [ -f swap ]; then
+    read -r op step < swap
+    case $op in update|rollback) ;; *) op=; esac
+    case $step in 1|2|3|4) ;; *) step=1 ;; esac
+    if [ -n "$op" ]; then
+        run "$op" "$step"
+        note "finished a $op cut off at step $step: running $(ver root)"
+        did=1
+    else
+        rm -f swap
+    fi
+elif [ -f rollback ]; then
+    if [ ! -d prev/root ]; then
+        note "Previous version: there is none"
+        rm -f rollback
+    elif fits prev; then
+        from=$(ver root) to=$(ver prev/root)
+        mark rollback 1; rm -f rollback
+        run rollback 1
+        note "rolled back from $from to $to"
+        rm -f update.failed
+        did=1
+    else
+        note "Previous version $(ver prev/root) doesn't fit this ROCKNIX, $(ver root) kept: $why"
+        { echo "Previous version $(ver prev/root) wasn't started: its files don't fit this ROCKNIX. $(ver root) kept."; echo "$why"; } > update.failed
+        rm -f rollback
+    fi
+elif [ -d new ] && [ -f new/manifest ]; then
+    to=$(ver new/root)
+    if fits new; then
+        from=$(ver root)
+        run update 1
+        note "updated from $from to $to"
+        rm -f update.failed
+        did=1
+    else
+        note "update to $to doesn't fit this ROCKNIX, $(ver root) kept: $why"
+        { echo "The update to $to wasn't installed: its files don't fit this ROCKNIX. $(ver root) kept."; echo "$why"; } > update.failed
+        rm -rf new
+    fi
+fi
+# no root at all (whatever cut it off): the previous version rather than no menu
+if [ ! -d root ] && [ -d prev/root ]; then
+    mv prev/root root; [ -d kit ] || { [ -d prev/kit ] && mv prev/kit kit; }
+    note "no root: the previous version $(ver root) brought back"
+    did=1
+fi
+rm -rf new.tmp
+sync
+if [ -n "$did" ] && [ -f kit/banana-kit-apply ]; then
+    sh kit/banana-kit-apply "$B/kit" >/dev/null 2>&1 || note "the kit of $(ver root) wasn't applied in full"
+fi
+exit 0

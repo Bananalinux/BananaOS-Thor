@@ -6,6 +6,14 @@
 # package's 099-banana-frontend does at boot: the board and hardware profile (/run/banana), tune's boot part.
 . /etc/profile.d/001-functions 2>/dev/null
 P=/storage/.config/profile.d/099-banana-ui_service
+# the owner's apps' Ports scripts (PokeDaisy, Artemis: the menu's Apps tiles, EmulationStation's Ports) as the sideload's
+# kit keeps them, put in roms/ports when missing or different (banana-kit-apply may run before ROCKNIX's automount has
+# put the games card on /storage/roms)
+for s in /storage/.banana/ports/*.sh; do
+  [ -f "${s}" ] || continue
+  d=/storage/roms/ports/${s##*/}
+  cmp -s "${s}" "${d}" || { mkdir -p /storage/roms/ports && cp "${s}" "${d}.new" && chmod 0755 "${d}.new" && mv -f "${d}.new" "${d}"; } 2>/dev/null
+done
 if [ "$(get_setting banana.frontend 2>/dev/null)" = "0" ] || ! grep -q " /run/banana-root overlay " /proc/mounts; then
   rm -f "${P}"
   # banana-root.service's banana-libcheck kept the overlay down (a ROCKNIX update without the menu's libraries): a toast

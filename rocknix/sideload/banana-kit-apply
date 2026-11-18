@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# A sideload version's kit (its kit/ beside its root/: rocknix/sideload/README.md) put where ROCKNIX boots it from: the
+# boot pieces in /storage/.banana/bin, the units in /storage/.config/system.d, the autostart script, the Steam helper,
+# the boot animation when it was built, BananaDS when the kit has it (bananads-install.sh keeps the owner's settings and
+# saves). Run by tools/rocknix-sideload.sh install and by banana-swap at the boot that switches versions (a unit file
+# replaced then takes effect at the next boot; the boot pieces at once). Each file goes in under a new name and is
+# renamed over the old one, so a cut-off copy never leaves half a script where the boot runs it.
+#   banana-kit-apply <kit dir>
+# The owner's apps too when the kit has them (tools/rocknix-sideload.sh stages them from their builds on the PC):
+# PokeDaisy (pokedaisy/pokedaisy-install.sh) and Artemis (artemis/artemis-install.sh), each keeping the user's data, each
+# with its Ports script (the Thor menu's Apps tile). A kit without one leaves what is installed alone.
+# BANANA_DIR (default /storage/.banana), BANANA_CONFIG (/storage/.config), BANANADS_DIR (/storage/bananads),
+# POKEDAISY_DIR (/storage/pokedaisy), ARTEMIS_DIR (/storage/artemis) and BANANA_PORTS (/storage/roms/ports) are for
+# the tests.
+K=${1:?kit dir}
+B=${BANANA_DIR:-/storage/.banana}
+C=${BANANA_CONFIG:-/storage/.config}
+[ -d "$K" ] || { echo "banana-kit-apply: no kit at $K" >&2; exit 1; }
+rc=0
+# put <file> <dest> <mode>: only when the kit has it
+put() {
+    [ -f "$K/$1" ] || return 0
+    cp "$K/$1" "$2.new" && chmod "$3" "$2.new" && mv -f "$2.new" "$2" || { echo "banana-kit-apply: can't write $2" >&2; rc=1; }
+}
+mkdir -p "$B/bin" "$B/ports" "$C/system.d/rocknix.target.wants" "$C/system.d/essway.service.d" "$C/autostart"
+for x in banana-ns banana-libcheck banana-swap banana-kit-apply; do put "$x" "$B/bin/$x" 0755; done
+put steam-thorbtn.py "$B/steam-thorbtn.py" 0755
+put banana-root.service "$C/system.d/banana-root.service" 0644
+put bananasway.service "$C/system.d/bananasway.service" 0644
+put essway-banana.conf "$C/system.d/essway.service.d/banana.conf" 0644
+put 099-banana "$C/autostart/099-banana" 0755
+ln -sfn /storage/.config/system.d/banana-root.service "$C/system.d/rocknix.target.wants/banana-root.service"
+# the boot animation (when built: make banana-bootsplash for aarch64)
+if [ -f "$K/banana-bootsplash" ]; then
+    put banana-bootsplash "$B/bin/banana-bootsplash" 0755
+    put banana-bootsplash.service "$C/system.d/banana-bootsplash.service" 0644
+    mkdir -p "$C/system.d/sysinit.target.wants"
+    ln -sfn ../banana-bootsplash.service "$C/system.d/sysinit.target.wants/banana-bootsplash.service"
+fi
+if [ -d "$K/bananads" ]; then
+    sh "$K/bananads/bananads-install.sh" "$K/bananads" "${BANANADS_DIR:-/storage/bananads}" || rc=1
+fi
+# (their Ports scripts kept in /storage/.banana/ports as well: 099-banana puts them in roms/ports at each boot, after
+# ROCKNIX's automount has put the games card there; at banana-swap's time it may not have)
+if [ -d "$K/pokedaisy" ]; then
+    put pokedaisy/PokeDaisy.sh "$B/ports/PokeDaisy.sh" 0755
+    sh "$K/pokedaisy/pokedaisy-install.sh" "$K/pokedaisy" "${POKEDAISY_DIR:-/storage/pokedaisy}" "${BANANA_PORTS:-/storage/roms/ports}" || rc=1
+fi
+if [ -d "$K/artemis" ]; then
+    put artemis/Artemis.sh "$B/ports/Artemis.sh" 0755
+    sh "$K/artemis/artemis-install.sh" "$K/artemis" "${ARTEMIS_DIR:-/storage/artemis}" "${BANANA_PORTS:-/storage/roms/ports}" || rc=1
+fi
+sync
+exit $rc

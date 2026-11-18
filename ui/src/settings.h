@@ -684,6 +684,11 @@ namespace banana
 		double dlStarted = 0, nextDl = 0;
 		int utop = 0;					// the page's first row shown
 		std::string updateTool, runDir, updatesDir;
+		// as ROCKNIX's frontend, the sideload's folder (/storage/.banana; BANANA_SIDELOAD: the tests'): its packages are
+		// banana-rocknix-<version>.sideload.tar, staged in new/ for the next boot, the version before in prev/
+		std::string sideloadDir;
+		bool rxSideload() const;		// as ROCKNIX's frontend, the sideload's (its root/ there)
+		std::string pkgRow(int i, std::string& tag) const;	// a package's row on the Update page: its name, the tag on its right
 		void readOnline();
 		void pollDownload();
 		void startCheck();

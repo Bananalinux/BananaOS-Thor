@@ -117,6 +117,7 @@ namespace banana
 		if (!ok || rename(tmp.c_str(), path.c_str()) != 0) unlink(tmp.c_str());
 	}
 
+	static bool isDir(const std::string& path) { struct stat st; return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 	static std::string readLine(const std::string& path)
 	{
 		std::ifstream f(path);
@@ -290,7 +291,9 @@ namespace banana
 				// on the page)
 				size_t l = strlen(e->d_name);
 				if (e->d_name[0] == '.') continue;
-				if ((l > 11 && !strcmp(e->d_name + l - 11, ".update.tar")) || (l > 7 && !strcmp(e->d_name + l - 7, ".update"))) n++;
+				// (and ROCKNIX's sideload's packages, banana-rocknix-<version>.sideload.tar)
+				if ((l > 11 && !strcmp(e->d_name + l - 11, ".update.tar")) || (l > 7 && !strcmp(e->d_name + l - 7, ".update")) ||
+					(l > 13 && !strcmp(e->d_name + l - 13, ".sideload.tar"))) n++;
 			}
 			closedir(d);
 		}
@@ -323,6 +326,7 @@ namespace banana
 		const char* run = getenv("BANANA_RUN");
 		runDir = run ? run : "/run/banana";
 		updatesDir = data + "/updates";
+		{ const char* sl = getenv("BANANA_SIDELOAD"); sideloadDir = sl && *sl ? sl : "/storage/.banana"; }
 		// Steam's tool where the image has it (BANANA_STEAM: the tests' stand-in; BANANA_LIBEXEC: another libexec). Not
 		// on the RG DS, which has no PC games shelf: the tool is in the files every image is made from
 		{
@@ -1181,6 +1185,12 @@ namespace banana
 		// the Updates page (System > Updates)
 		{
 			const char* UP = "Updates";
+			// (as ROCKNIX's frontend, the sideload: a package tools/rocknix-sideload.sh made, in banana/updates on the card;
+			// no slots, the version before kept beside it: rocknix/sideload/README.md)
+			const bool rxSl = rxRows && rxSideload();
+			if (rxSl)
+				add(UP, "gear", "Update", "A new version from a package on the card (banana-rocknix-<version>.sideload.tar in banana/updates). It takes over at the next restart.", "", "update", {}, {}, Item::PAGE);
+			else
 			add(UP, "gear", "Update", "A new version, from GitHub or a package on the card. It runs from the next restart.", "", "update", {}, {}, Item::PAGE);
 			add(UP, "gear", "Test versions", "Whether the update check counts test versions.",
 				menu, "update_prerelease", { "Included", "Left out" }, { "on", "off" });
@@ -1190,6 +1200,15 @@ namespace banana
 			items.back().hints = { "Only when you choose Check for updates.", "Also once a day, when Wi-Fi connects." };
 			if (!rxRows)
 			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update. Press A twice.", "", "switch", { "" }, { "" }, Item::ACTION);
+			// (the sideload's: there when the version before the last update is kept, /storage/.banana/prev; it takes over
+			// at the restart, and the one running now becomes the previous one)
+			else if (rxSl && isDir(sideloadDir + "/prev/root"))
+			{
+				std::string pv = readLine(sideloadDir + "/prev/root/etc/banana/version");
+				const std::string h = pv.empty() ? "Restarts into the version that ran before the last update. Press A twice."
+					: "Restarts into Banana " + pv + ", the version that ran before the last update. Press A twice.";
+				add(UP, "gear", "Previous version", h.c_str(), "", "switch", { "" }, { "" }, Item::ACTION);
+			}
 		}
 		// the Box art page (System > Box art)
 		{
@@ -1935,7 +1954,7 @@ namespace banana
 			{
 				// the other slot made the default, then a restart; the script says why not when it can't
 				armed = -1;
-				FILE* p = popen("/usr/libexec/banana/update switch 2>&1", "r");
+				FILE* p = popen(("'" + updateTool + "' switch 2>&1").c_str(), "r");
 				std::string out;
 				if (p) { char ln[256]; while (fgets(ln, sizeof ln, p)) out += ln; if (pclose(p) == 0) return REBOOT; }
 				message = out.empty() ? "The other slot holds no system." : out;
@@ -4466,6 +4485,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	}
 
 	// ---- updates: the packages on the card, one applied by the update script ---------------------------------------
+	static int versionCmp(const std::string& a, const std::string& b);
 	void Settings::openUpdates()
 	{
 		page = UPDATES;
@@ -4480,6 +4500,22 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		readOnline();
 		downloading = false;
 		pollDownload();		// a download started before (it goes on while the page is closed)
+		// (the ROCKNIX sideload: nothing comes over the network, so the page opens on the newest package for this
+		// handheld; why the last one staged didn't take over at the boot, when it didn't, as its message)
+		if (rxSideload())
+		{
+			int best = -1;
+			for (int i = 0; i < (int)pkgs.size(); i++)
+				if ((pkgs[i].board == board || board.empty()) && (best < 0 || versionCmp(pkgs[i].version, pkgs[best].version) > 0)) best = i;
+			if (best >= 0) { usel = 2 + best; utop = std::max(0, usel - ROWS + 1); }
+			std::string why = readLine(sideloadDir + "/update.failed");
+			if (!why.empty()) message = why;
+		}
+	}
+
+	bool Settings::rxSideload() const
+	{
+		return getenv("BANANA_ROCKNIX") && isDir(sideloadDir + "/root");
 	}
 
 	// "0.5.0-beta.3" -> its numbers then the pre-release's (a release ranks after all of its pre-releases)
@@ -4536,9 +4572,10 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (i < 0 || i >= (int)pkgs.size() || applying || downloading) return false;
 		const std::string& p = pkgs[i].path;
 		// only a package of banana/updates itself (the list comes from `update list`, but a path is checked anyway)
-		const std::string dir = updatesDir + "/", ext = ".update.tar";
-		if (p.compare(0, dir.size(), dir) != 0 || p.find('/', dir.size()) != std::string::npos || p.size() <= dir.size() + ext.size() ||
-			p.compare(p.size() - ext.size(), ext.size(), ext) != 0)
+		// (.update.tar, or the ROCKNIX sideload's .sideload.tar)
+		const std::string dir = updatesDir + "/";
+		auto ends = [&](const std::string& ext) { return p.size() > dir.size() + ext.size() && p.compare(p.size() - ext.size(), ext.size(), ext) == 0; };
+		if (p.compare(0, dir.size(), dir) != 0 || p.find('/', dir.size()) != std::string::npos || !(ends(".update.tar") || ends(".sideload.tar")))
 			return false;
 		bool ok = unlink(p.c_str()) == 0;
 		::sync();
@@ -4827,13 +4864,29 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		spawn(updateTool.c_str(), "apply", pkgs[i].path.c_str());
 	}
 
+	std::string Settings::pkgRow(int i, std::string& tag) const
+	{
+		const Pkg& k = pkgs[i];
+		const bool mine = k.board == board || board.empty() || k.board == "universal";
+		if (armed == 1000 + i) tag = "Press A again";
+		else if (armed == 4000 + i) tag = "Press Y again: delete";
+		else if (armed == 5000 && pkgOld(k)) tag = "Press X again: remove";
+		else if (!mine) tag = "not for this handheld";
+		else if (rxSideload()) { int c = versionCmp(k.version, version); tag = c == 0 ? "This version" : c < 0 ? "Older" : "Newer"; }
+		else tag = k.board == "universal" ? std::string("for both handhelds") : "for the " + k.board;
+		// (the ROCKNIX sideload's: installed from the card, at the next boot)
+		return rxSideload() ? "Install Banana " + k.version + " from the card" : "Banana " + k.version;
+	}
+
 	std::string Settings::updateState() const
 	{
 		std::string tag, act;
 		std::string row = onlineRow(tag, act);
+		std::string pick;
+		if (usel >= 2 && usel - 2 < (int)pkgs.size()) { std::string pt; std::string pn = pkgRow(usel - 2, pt); pick = " pick \"" + pn + "\" picktag \"" + pt + "\""; }
 		return "row \"" + row + "\" tag \"" + tag + "\" act \"" + act + "\" state " + (online.state.empty() ? "-" : online.state) +
 			" latest " + (online.latest.empty() ? "-" : online.latest) + " dl \"" + dlLine + "\" packages " + std::to_string(pkgs.size()) +
-			" status \"" + ustatus + "\" message \"" + message + "\" beta " + (betaOn() ? "on" : "off");
+			" status \"" + ustatus + "\" message \"" + message + "\" beta " + (betaOn() ? "on" : "off") + pick;
 	}
 
 	// ---- Screen colours (#N3) --------------------------------------------------------------------------------------
@@ -5440,7 +5493,10 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (!found.empty()) text(fit(found, false, 20, 540), false, 20, 50, 176, p.ink);
 		std::string help, notes;
 		bool failedDl = !downloading && dlLine.compare(0, 8, "failed: ") == 0;
-		if (applying) help = "The new version is being written to the other slot and checked; this one isn't touched. Don't turn the handheld off. It takes a minute or two.";
+		const bool rxSl = rxSideload();
+		if (applying && rxSl) help = "The package is being checked and put ready for the next restart; the running version isn't touched.";
+		else if (applying) help = "The new version is being written to the other slot and checked; this one isn't touched. Don't turn the handheld off. It takes a minute or two.";
+		else if (updated && rxSl) help = "The new version takes over at the next restart, when its files fit this ROCKNIX (if not, this one keeps running). A restarts now. Previous version brings this one back.";
 		else if (updated) help = "The new version is in the other slot and will run from the next restart. A restarts now. If it ever fails to start, Previous version brings this one back.";
 		else if (ustatus.compare(0, 6, "failed") == 0) help = "The update wasn't applied: " + (ustatus.size() > 8 ? ustatus.substr(8) : std::string("no reason given")) + ". This version is untouched.";
 		else if (usel == 0)
@@ -5471,6 +5527,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (betaKept()) help = "Two channels: GitHub's releases (now), or the beta testers' builds on bananaos-cfw.dev. A turns the beta channel on again with the password kept on the card; X twice forgets the password.";
 			else help = "Two channels: GitHub's releases (now), or the beta testers' builds on bananaos-cfw.dev. A asks for the beta password (once: it is checked with the site, then kept on the card for the updater only).";
 		}
+		else if (pkgs.empty() && rxSl) help = "No update packages found. Put a banana-rocknix-<version>.sideload.tar (tools/rocknix-sideload.sh package makes it) in banana/updates on the card (over the network: the config share, banana-data/banana/updates), then come back here.";
 		else if (pkgs.empty()) help = "No update packages found. Put a banana-" + (board.empty() ? std::string("<board>") : board) + "-<version>.update.tar from a release in banana/updates on the card (File sharing can copy it over Wi-Fi), then come back here.";
 		else
 		{
@@ -5479,6 +5536,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (armed >= 4000 && armed < 5000) help = "Y again deletes this package from banana/updates on the card (the installed versions aren't touched). Any other button keeps it.";
 			else if (armed == 5000) help = "X again removes " + (on == 1 ? std::string("1 package") : std::to_string(on) + " packages") + " (" + mb(ob) + " MB) not newer than the version running now from banana/updates. Any other button keeps them.";
 			else if (!message.empty()) help = message;
+			else if (rxSl) help = "A, then A again, checks the package's SHA-256 and puts it ready: it takes over at the next restart, and the running version stays as Previous version. Y deletes the package from the card" +
+				(on > 0 ? "; X removes every package not newer than this version (" + (on == 1 ? std::string("1 package, ") : std::to_string(on) + " packages, ") + mb(ob) + " MB)." : ".");
 			else help = "A on a package writes it to the other slot and checks it; the running version stays until the restart. Y deletes the package from the card" +
 				(on > 0 ? "; X removes every package not newer than this version (" + (on == 1 ? std::string("1 package, ") : std::to_string(on) + " packages, ") + mb(ob) + " MB)." : ".");
 		}
@@ -5515,9 +5574,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else
 			{
 				const Pkg& k = pkgs[i - 2];
-				name = "Banana " + k.version;
+				name = pkgRow(i - 2, tag);
 				hot = armed == 1000 + i - 2 || armed == 4000 + i - 2 || (armed == 5000 && pkgOld(k));
-				tag = armed == 1000 + i - 2 ? "Press A again" : armed == 4000 + i - 2 ? "Press Y again: delete" : armed == 5000 && pkgOld(k) ? "Press X again: remove" : (k.board == board || board.empty() || k.board == "universal" ? (k.board == "universal" ? std::string("for both handhelds") : "for the " + k.board) : "not for this handheld");
 			}
 			float tw = tag.empty() ? 0 : text(tag, true, 17, 0, 0, c, false, 0, true);
 			text(fit(name, true, 20, 560 - tw - 24), true, 20, 38, y + 16, c);
@@ -6325,10 +6383,14 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		// the update script's steps: checking (unpacked and hashed), writing N%, verifying, done <version>
 		int pct = 0;
 		std::string step;
-		if (updated) { pct = 100; step = "Written to the other slot"; }
+		const bool rxSl = rxSideload();
+		if (updated && rxSl) { pct = 100; step = "Ready for the next restart"; }
+		else if (updated) { pct = 100; step = "Written to the other slot"; }
 		else if (failed) step = "The update wasn't installed";
 		else if (ustatus.compare(0, 8, "writing ") == 0) { pct = 8 + atoi(ustatus.c_str() + 8) * 84 / 100; step = "Writing the new version"; }
 		else if (ustatus == "verifying") { pct = 94; step = "Checking what was written"; }
+		else if (ustatus == "unpacking") { pct = 50; step = "Unpacking the package"; }
+		else if (ustatus == "checking it fits this ROCKNIX") { pct = 85; step = "Checking it fits this ROCKNIX"; }
 		else { pct = 3; step = "Unpacking and checking the package"; }
 		const std::string title = updated ? "Update ready" : failed ? "Update failed" : "Installing update";
 		const std::string ver = "Banana " + (installVersion.empty() ? std::string("update") : installVersion);
@@ -6356,7 +6418,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (pct > 0) be->fill(std::round(X(x)), std::round(X(y)), std::round(X(w * pct / 100.0f)), std::round(X(h)), p.accent);
 			centred(std::to_string(pct) + "%", true, 22, 238, p.ink);
 		}
-		std::string note = applying ? "Don't turn the handheld off. Your games, saves and settings stay; the running version isn't touched until the restart. It takes a minute or two."
+		std::string note = applying && rxSl ? "Your games, saves and settings stay; the running version isn't touched. It takes a few seconds."
+			: updated && rxSl ? "A restarts: the new version takes over as the handheld starts, if its files fit this ROCKNIX (if not, this one keeps running). Settings > System > Updates > Previous version brings this one back."
+			: applying ? "Don't turn the handheld off. Your games, saves and settings stay; the running version isn't touched until the restart. It takes a minute or two."
 			: updated ? "A restarts into the new version now. If it ever fails to start, Settings > System > Updates > Previous version brings this one back."
 			: (ustatus.size() > 8 ? ustatus.substr(8) : std::string("no reason given")) + ". This version is untouched.";
 		wrapped(note, 20, 60, failed ? 200 : 300, 520, 4, failed ? p.ink : p.muted);

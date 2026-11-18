@@ -88,6 +88,23 @@ rm "$R/usr/lib/libfake.so.1"; rm -f "$B/libcheck.ok"
 run "$R" "$B" && f "a bundled library's missing dependency passed"
 grep -q 'libbundled.so.1.*libfake.so.1' "$B/libcheck.failed" 2>/dev/null || f "the reason doesn't name libbundled's libfake: $(cat "$B/libcheck.failed" 2>/dev/null)"
 
+# another version's files (banana-swap's and the update script's candidate: LIBCHECK_UPPER, LIBCHECK_BIN), the result
+# files in a folder of their own: the candidate's missing library fails it while the running version's root passes,
+# and the running version's libcheck.ok / libcheck.failed aren't touched
+R=$T/cand/root; B=$T/cand/banana; rocknix "$R"; sideload "$B"; cp "$S/v1/libfake.so.1" "$R/usr/lib/"
+rm -f "$B/root/usr/bin/banana-ui"     # (the running version: no ELF file needing FAKE_2.0)
+run "$R" "$B" || f "candidate: the running version failed: $(cat "$B/libcheck.failed" 2>/dev/null)"
+cp "$B/libcheck.ok" "$T/cand.ok"
+mkdir -p "$T/cand/new/root/usr/bin" "$T/cand/new/kit" "$T/cand/check"; cp "$S/banana-ui" "$T/cand/new/root/usr/bin/"
+LIBCHECK_ROOT=$R BANANA_DIR=$T/cand/check LIBCHECK_UPPER=$T/cand/new/root LIBCHECK_BIN=$T/cand/new/kit sh "$C" >"$T/out" 2>&1 &&
+    f "candidate: a new root needing FAKE_2.0 passed against a ROCKNIX with FAKE_1.0 only"
+grep -q 'FAKE_2.0' "$T/cand/check/libcheck.failed" 2>/dev/null || f "candidate: the reason isn't in its own folder: $(cat "$T/out")"
+cmp -s "$B/libcheck.ok" "$T/cand.ok" && [ ! -e "$B/libcheck.failed" ] || f "candidate: the running version's result files changed"
+# and its kit's programs (the boot animation) are checked too
+rm "$T/cand/new/root/usr/bin/banana-ui"; cp "$S/banana-ui" "$T/cand/new/kit/banana-bootsplash"; rm -rf "$T/cand/check"; mkdir -p "$T/cand/check"
+LIBCHECK_ROOT=$R BANANA_DIR=$T/cand/check LIBCHECK_UPPER=$T/cand/new/root LIBCHECK_BIN=$T/cand/new/kit sh "$C" >/dev/null 2>&1 &&
+    f "candidate: a kit program needing FAKE_2.0 passed"
+
 # no python3 to check with: failed too (the menu needs it for its systems list anyway)
 R=$T/ok/root; B=$T/ok/banana; rm -f "$B/libcheck.ok"; mkdir -p "$T/nopy"
 for t in sh cat stat sed rm mv printf grep head tr; do p=$(command -v $t) && ln -sf "$p" "$T/nopy/$t"; done
@@ -102,7 +119,11 @@ boot() {   # $1: ROCKNIX root, $2: sideload dir; leaves $T/mounts
     : > "$T/mounts"; install -m 0755 "$C" "$2/bin/banana-libcheck"
     mkdir -p "$T/bin"; printf '#!/bin/sh\necho "overlay /run/banana-root overlay rw 0 0" >> "%s/mounts"\n' "$T" > "$T/bin/mount"; chmod +x "$T/bin/mount"
     sed -n 's/^ExecStartPre=//p; s/^ExecStart=//p' "$U" | sed "s|/storage/.banana|$2|g; s|/run/banana-root|$T/run-banana-root|g; s|/bin/sh -c|sh -c|" > "$T/exec"
-    while IFS= read -r l; do (export PATH="$T/bin:$PATH" LIBCHECK_ROOT="$1" BANANA_DIR="$2"; eval "$l") >/dev/null 2>&1 || break; done < "$T/exec"
+    # (a line starting with "-": its failure doesn't stop the unit, as systemd runs it; banana-swap's, not installed here)
+    while IFS= read -r l; do
+        case $l in -*) (export PATH="$T/bin:$PATH" LIBCHECK_ROOT="$1" BANANA_DIR="$2"; eval "${l#-}") >/dev/null 2>&1; continue ;; esac
+        (export PATH="$T/bin:$PATH" LIBCHECK_ROOT="$1" BANANA_DIR="$2"; eval "$l") >/dev/null 2>&1 || break
+    done < "$T/exec"
 }
 # and 099-banana after it, with its paths into $T and a stand-in systemd-run (the toast)
 autostart() {

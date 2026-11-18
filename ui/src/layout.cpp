@@ -250,10 +250,11 @@ namespace banana
 		}
 		static size_t cacheBytes(const ShapeTex& t) { return t.bytes; }
 		static size_t cacheBytes(const TextTex&) { return 0; }
-		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; };	// placed in the box (device px)
+		struct ImgTex;
+		static size_t cacheBytes(const ImgTex&) { return 0; }
+		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; };	// placed in the box (device px); used: useTick when last drawn
 		std::map<std::string, ImgTex> images;	// by key (src, fit, size ...)
 		std::map<std::string, std::string> latest;	// src -> its last key made (drawn scaled while another size is made)
-		std::deque<std::string> imageOrder;
 		// what is done to a fitted picture before it is drawn (the image's blur, saturate, mask, rotate, tilt)
 		struct Fx
 		{
@@ -1251,6 +1252,7 @@ namespace banana
 			color(c, K("tint"), tc);
 			rnds::Color tint = colorFrom(tc, f.opacity);
 			auto it = images.find(key);
+			if (it != images.end()) it->second.used = ++useTick;
 			if (it == images.end())
 			{
 				// another size of the same picture meanwhile, scaled (an element growing), else the placeholder
@@ -1258,6 +1260,7 @@ namespace banana
 				const std::string made = src + "|" + fx.key();
 				auto lt = latest.find(made);
 				if (lt != latest.end()) it = images.find(lt->second);
+				if (it != images.end()) it->second.used = ++useTick;
 				std::lock_guard<std::mutex> l(m->jm);
 				if (!pending.count(key) && pendingSrc.count(made) < 4)
 				{
@@ -1986,15 +1989,14 @@ namespace banana
 				dropPending(src);
 				if (!dn.second.tex) continue;
 				images[dn.first] = dn.second;
+				images[dn.first].used = ++useTick;
 				latest[src] = dn.first;
-				imageOrder.push_back(dn.first);
 			}
 			done.clear();
-			while (images.size() > 160 && !imageOrder.empty())
-			{
-				images.erase(imageOrder.front());
-				imageOrder.pop_front();
-			}
+			// (at most 160: the least recently drawn quarter goes. It went oldest-made first, so a theme growing ten
+			// badges made 160 new sizes in a moment and the cover and the background on the screen went with them,
+			// blinking as they were made again: the Thor's top screen, 2026-11-18)
+			if (images.size() > 160) evictOldest(images, 120);
 		}
 	};
 

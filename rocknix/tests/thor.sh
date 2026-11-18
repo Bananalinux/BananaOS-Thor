@@ -100,6 +100,80 @@ ud up >/dev/null; grep -q "usbgadget" "$T/log" && bad "usb-debug came up with us
 [ -d "$T/run/usb_gadget" ] && bad "usb-debug made a gadget of its own"
 rm -f "$T/data/settings.conf"
 
+# ---- usb-debug mode: Settings > Network > USB, ROCKNIX's three usbgadget modes (file transfer, network, off) ----
+# A stand-in usbgadget as ROCKNIX's: no argument the live mode, a mode switches to it and keeps it in its own file
+# (usbgadget.conf's USB_MODE: cdc, mtp, disabled), what its autostart's --start applies at boot. FAKE_UG_FAIL: a
+# switch that fails (usbgadget's exit 3/4/5). Wi-Fi's tools as stand-ins too: a mode change never touches them
+# (the Thor is reached over Wi-Fi while its USB mode changes).
+cat > "$T/bin/usbgadget" <<EOF
+#!/bin/sh
+M=$T/usbmode; C=$T/ugconf
+case \$1 in
+"") cat "\$M" 2>/dev/null || echo disabled ;;
+network|file_transfer|disabled)
+    echo "usbgadget \$1" >> $T/log
+    [ -n "\$FAKE_UG_FAIL" ] && exit 4
+    echo \$1 > "\$M"
+    case \$1 in network) echo USB_MODE=cdc ;; file_transfer) echo USB_MODE=mtp ;; *) echo USB_MODE=disabled ;; esac > "\$C" ;;
+address) echo 169.254.170.2 ;;
+esac
+EOF
+# (systemd-run's stand-in: the command after --, its exit status back, as --pipe does)
+printf '#!/bin/sh\necho "systemd-run $*" >> %s/log\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$T" > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"
+for w in ip ifconfig nmcli connmanctl iw wpa_cli rfkill; do printf '#!/bin/sh\necho "%s $*" >> %s/log\n' "$w" "$T" > "$T/bin/$w"; chmod +x "$T/bin/$w"; done
+chmod +x "$T/bin/usbgadget"
+um() { env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET_CONF="$T/ugconf" sh "$L/usb-debug" mode "$@"; }
+rm -f "$T/ugconf"; echo network > "$T/usbmode"
+[ "$(um)" = network ] || bad "usb-debug mode: the live network mode reads '$(um)'"
+echo file_transfer > "$T/usbmode"; [ "$(um)" = file_transfer ] || bad "usb-debug mode: file transfer reads '$(um)'"
+echo disabled > "$T/usbmode"; [ "$(um)" = disabled ] || bad "usb-debug mode: off reads '$(um)'"
+# (live off but a mode kept for the next boot, the port not bound now: the kept one, what boot brings back)
+echo USB_MODE=cdc > "$T/ugconf"; [ "$(um)" = network ] || bad "usb-debug mode: usbgadget's kept cdc reads '$(um)'"
+echo USB_MODE=mtp > "$T/ugconf"; [ "$(um)" = file_transfer ] || bad "usb-debug mode: usbgadget's kept mtp reads '$(um)'"
+rm -f "$T/ugconf"
+# each mode switched through usbgadget; sshd started for the network mode alone
+: > "$T/log"; um file_transfer >/dev/null || bad "usb-debug mode file_transfer failed"
+grep -qx "usbgadget file_transfer" "$T/log" || bad "usb-debug mode file_transfer: $(tr '\n' '|' < "$T/log")"
+grep -q "sshd" "$T/log" && bad "usb-debug mode file_transfer started sshd"
+[ "$(um)" = file_transfer ] && grep -qx USB_MODE=mtp "$T/ugconf" || bad "usb-debug mode file_transfer didn't stay"
+# (usbgadget run by systemd, outside the menu's namespace and its service: umtprd's FunctionFS mount and its udhcpd in
+# ROCKNIX's own view, and still running when the menu restarts)
+grep -q "^systemd-run .*--pipe.*-p KillMode=process.* -- .*usbgadget file_transfer$" "$T/log" || bad "usbgadget not started through systemd-run: $(tr '\n' '|' < "$T/log")"
+: > "$T/log"; um network >/dev/null || bad "usb-debug mode network failed"
+grep -qx "usbgadget network" "$T/log" && grep -qx "systemctl start sshd" "$T/log" || bad "usb-debug mode network: $(tr '\n' '|' < "$T/log")"
+[ "$(um)" = network ] || bad "usb-debug mode network didn't stay"
+: > "$T/log"; um disabled >/dev/null || bad "usb-debug mode disabled failed"
+grep -qx "usbgadget disabled" "$T/log" || bad "usb-debug mode disabled: $(tr '\n' '|' < "$T/log")"
+[ "$(um)" = disabled ] && grep -qx USB_MODE=disabled "$T/ugconf" || bad "usb-debug mode disabled didn't stay"
+# Wi-Fi left alone by every switch above and below
+grep -q "^ip \|^ifconfig \|^nmcli \|^connmanctl \|^iw \|^wpa_cli \|^rfkill " "$T/log" && bad "a USB mode change touched the network tools: $(tr '\n' '|' < "$T/log")"
+# choices made faster than usbgadget switches (Settings' row, a press each): one switch at a time, to the last choice;
+# one still waiting for the lock is not switched to (here the lock held, then two choices: only the second runs)
+echo disabled > "$T/usbmode"; : > "$T/log"; mkdir -p "$T/run/usb-mode.lock"; echo $$ > "$T/run/usb-mode.lock/pid"
+um network >/dev/null 2>&1 & p1=$!
+sleep 0.3; um file_transfer >/dev/null 2>&1 & p2=$!
+sleep 0.3; rm -rf "$T/run/usb-mode.lock"; wait $p1 $p2
+[ "$(grep -c '^usbgadget ' "$T/log")" = 1 ] && grep -qx "usbgadget file_transfer" "$T/log" || bad "two quick choices: $(tr '\n' '|' < "$T/log")"
+[ "$(um)" = file_transfer ] || bad "two quick choices ended in $(um)"
+[ -d "$T/run/usb-mode.lock" ] && bad "the switch's lock was left behind"
+# (a lock whose holder is gone, killed mid-switch: taken over)
+mkdir -p "$T/run/usb-mode.lock"; echo 999999 > "$T/run/usb-mode.lock/pid"; : > "$T/log"
+um disabled >/dev/null 2>&1 && [ "$(um)" = disabled ] || bad "a stale lock blocked the switch: $(tr '\n' '|' < "$T/log")"
+# a mode it doesn't know: nothing run, exit 2
+: > "$T/log"; um adb >/dev/null 2>&1; r=$?
+[ $r = 2 ] && [ ! -s "$T/log" ] || bad "usb-debug mode adb: exit $r, $(tr '\n' '|' < "$T/log")"
+# usbgadget failing: an error, the mode as it was
+echo disabled > "$T/usbmode"; : > "$T/log"
+FAKE_UG_FAIL=1 um network >/dev/null 2>&1 && bad "usb-debug mode network said done when usbgadget failed"
+grep -q "sshd" "$T/log" && bad "sshd started though the network mode failed"
+[ "$(um)" = disabled ] || bad "a failed switch changed the mode"
+# no usbgadget (not ROCKNIX's image): nothing to show, not ok
+out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET="$T/none" sh "$L/usb-debug" mode) && bad "usb-debug mode with no usbgadget said ok"
+[ -z "$out" ] || bad "usb-debug mode with no usbgadget printed '$out'"
+# BananaOS's own image (no services mode): no ROCKNIX modes there
+out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" mode 2>/dev/null)
+[ -z "$out" ] || bad "usb-debug mode on BananaOS's image printed '$out'"
+
 # ---- tune boot with the Thor's ROCKNIX profile: MGLRU, huge pages, the card; no sysctl, no zram ----
 mkdir -p "$T/sys/kernel/mm/lru_gen" "$T/sys/kernel/mm/transparent_hugepage" "$T/sys/block/mmcblk0/queue" "$T/proc/sys/vm" "$T/sys/block/zram0"
 echo 0 > "$T/sys/kernel/mm/lru_gen/min_ttl_ms"; echo "always defer [madvise] never" > "$T/sys/kernel/mm/transparent_hugepage/defrag"

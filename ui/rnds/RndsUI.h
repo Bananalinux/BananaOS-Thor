@@ -48,6 +48,7 @@ namespace rnds
 		std::string last;
 		std::string time;
 		std::string box;		// the 2D box cover (top screen)
+		std::string box3d;		// a ready-made 3D render of the box (a transparent background), when there is one
 		std::string video;		// its scraped video (a theme's "video" background), when there is one
 		std::string path;		// the game's file (RetroAchievements' lookup while browsing: ra_browse.h)
 		std::string shot;		// a picture of the game running (screenshot, else its title screen), when there is one

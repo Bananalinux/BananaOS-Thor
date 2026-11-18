@@ -277,7 +277,7 @@
       "additionalProperties": true,
       "properties": {
         "type": {
-          "enum": ["rect", "text", "image", "group", "list"],
+          "enum": ["rect", "text", "image", "box3d", "group", "list"],
           "description": "The element's kind. Inferred from its other members when absent."
         },
         "id": { "type": "string", "description": "A name for the element (for the error messages)." },

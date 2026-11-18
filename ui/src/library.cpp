@@ -771,6 +771,10 @@ namespace banana
 					if (g.video.empty()) g.video = media.find(dir, "video", stem, { ".mp4", ".mkv", ".webm", ".avi" });
 					if (g.video.empty()) g.video = media.findEs(dir, "videos", stem, "-video", { ".mp4", ".mkv", ".webm", ".avi" });
 					if (g.box.empty()) g.box = media.findEs(dir, "images", stem, "-thumb", { ".png", ".jpg" });
+					// a ready-made 3D box (a scraper's "box-3D": PNG, transparent round the box), in media/box3d/ or beside
+					// EmulationStation's pictures as images/X-box3d.png
+					g.box3d = media.find(dir, "box3d", stem, { ".png" });
+					if (g.box3d.empty()) g.box3d = media.findEs(dir, "images", stem, "-box3d", { ".png" });
 					if (g.shot.empty()) g.shot = media.findEs(dir, "images", stem, "-image", { ".png", ".jpg" });
 					for (const char* k : { "screenshot", "screenshots", "snap", "snaps" })
 						if (g.shot.empty()) g.shot = media.find(dir, k, stem);
@@ -1108,7 +1112,7 @@ namespace banana
 		r.plays = std::to_string(g.plays);
 		r.last = relDay(g.last);
 		r.time = fmtTime(g.seconds);
-		r.box = g.box; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
+		r.box = g.box; r.box3d = g.box3d; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));
 		// the DS ROM's own icon on the cartridge: when there is no art (from inside a .zip too), or on every one when the

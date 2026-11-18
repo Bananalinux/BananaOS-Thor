@@ -490,13 +490,17 @@
           { "type": "group", "with": { "cw": "=min(600, 616 * ca)", "ch": "=min(600, 616 * ca) / ca" }, "children": [
           { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2 + 8) * v", "w": "=cw * 0.954 * v", "h": "=(ch - 16) * v", "radius": "=24 * v", "visible": "=game.art != ''",
             "shadow": { "x": "=-24 * v", "y": "=48 * v", "blur": "=96 * v", "color": "#000000bf" } },
+          // (the case in 3D, game.boxShape: the case its system's games came in, built from the cover (box3d.h), turned so its
+          // spine shows; a ready-made render, game.box3d, as it is. A system with no case known: the flat cover below)
+          { "type": "box3d", "src": "{game.art}", "ready": "{game.box3d}", "system": "{game.systemId}", "x": "=160 * v", "y": "=176 * v", "w": "=600 * v", "h": "=616 * v",
+            "align": -1, "yaw": 22, "pitch": 5, "hold": 1, "fadeIn": 150, "visible": "=game.boxShape != '' && (game.art != '' || game.box3d != '')" },
           { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=160 * v", "y": "=(484 - ch / 2) * v", "w": "=cw * v", "h": "=ch * v", "radius": "=24 * v",
-            "tilt": 9, "perspective": "=2400 * v", "pivot": [ 0, 0.5 ], "visible": "=game.art != ''" },
-          { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2) * v", "w": "=20 * v", "h": "=ch * v", "radius": [ "=24 * v", 0, 0, "=24 * v" ], "visible": "=game.art != ''",
+            "tilt": 9, "perspective": "=2400 * v", "pivot": [ 0, 0.5 ], "visible": "=game.art != '' && game.boxShape == ''" },
+          { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2) * v", "w": "=20 * v", "h": "=ch * v", "radius": [ "=24 * v", 0, 0, "=24 * v" ], "visible": "=game.art != '' && game.boxShape == ''",
             "gradient": { "angle": 90, "stops": [ "#00000073", "#ffffff14 60%", "#ffffff00" ] } }
           ] } ] },
           // (a game with no cover: its system's picture on the material)
-          { "type": "group", "x": "=160 * v", "y": "=176 * v", "w": "=534 * v", "h": "=616 * v", "visible": "=game.art == '' && !empty",
+          { "type": "group", "x": "=160 * v", "y": "=176 * v", "w": "=534 * v", "h": "=616 * v", "visible": "=game.art == '' && game.box3d == '' && !empty",
             "children": [
               { "use": "mat", "radius": "=24 * v", "with": { "hp": 616, "u": "=v" } },
               { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=256.5 * v", "h": "=256.5 * v", "anchor": "center" }

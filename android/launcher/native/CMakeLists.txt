@@ -34,7 +34,7 @@ FetchContent_MakeAvailable(freetype)
 set(CORE_SRC
 	src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/panelfit.cpp src/colors.cpp src/library.cpp src/sound.cpp
 	src/splash.cpp src/arrival.cpp src/settings.cpp src/speaker_eq.cpp src/settings_pal.cpp src/settings_defaults.cpp
-	src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/theme.cpp src/pokemon.cpp
+	src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/box3d.cpp src/theme.cpp src/pokemon.cpp
 	src/pokemap.cpp src/gamecomp.cpp src/vkbd.cpp src/json.cpp src/expr.cpp src/layout.cpp src/fileops.cpp
 	src/settings_files.cpp src/complink.cpp src/bcomp.c rnds/RndsRaster.cpp rnds/RndsUI.cpp src/settings_gamepanel.cpp
 	src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp

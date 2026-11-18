@@ -4,6 +4,7 @@
 #include "theme.h"
 #include "video.h"
 #include "ra_browse.h"
+#include "box3d.h"
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
@@ -93,7 +94,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "box3d", "boxShape" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -260,13 +261,16 @@ namespace banana
 		{
 			float blur = 0, sat = 1, rot = 0, pivX = 0.5f, pivY = 0.5f, tilt = 0, persp = 0, m0 = 0, m1 = 1, mAngle = 90;
 			int mask = 0;	// 1 radial, 2 linear
-			bool any() const { return blur > 0 || sat != 1 || rot != 0 || tilt != 0 || mask != 0; }
+			// a "box3d" element's box (box3d.h): "<shape>:<yaw>:<pitch>:<light>:<align>:<valign>", the shape "ready" for a
+			// ready-made render drawn as it is; "" a plain picture
+			std::string box;
+			bool any() const { return blur > 0 || sat != 1 || rot != 0 || tilt != 0 || mask != 0 || !box.empty(); }
 			std::string key() const
 			{
 				if (!any()) return "";
 				char b[160];
 				snprintf(b, sizeof b, "b%g,s%g,r%g,%g,%g,t%g,%g,m%d,%g,%g,%g", blur, sat, rot, pivX, pivY, tilt, persp, mask, m0, m1, mAngle);
-				return b;
+				return box.empty() ? std::string(b) : std::string(b) + ",x" + box;
 			}
 		};
 		struct Job { std::string key, src, fit, crop; int w, h; float radius; Fx fx; };
@@ -370,7 +374,7 @@ namespace banana
 			auto n = std::make_shared<Node>();
 			n->serial = ++serials;
 			n->type = v.str("type", v.get("children") ? "group" : v.get("text") ? "text" : v.get("src") ? "image" : v.get("source") ? "list" : "rect");
-			static const std::set<std::string> types = { "rect", "text", "image", "group", "list", "video" };
+			static const std::set<std::string> types = { "rect", "text", "image", "group", "list", "video", "box3d" };
 			if (!types.count(n->type)) { err(where + ": unknown type \"" + n->type + "\""); return nullptr; }
 			std::string here = where + (v.get("id") ? "#" + v.str("id") : "") + "(" + n->type + ")";
 			for (auto& e : v.obj)
@@ -666,6 +670,13 @@ namespace banana
 				if (rest == "Earned") out = EV(have && r.badges[idx - 1].earned ? 1.0 : 0.0);
 				else if (rest == "Title") out = EV(have ? r.badges[idx - 1].title : std::string());
 				else out = EV(have ? r.badges[idx - 1].path : std::string());
+			}
+			else if (fId == GAMEF("box3d")) out = EV(g.box3d);
+			else if (fId == GAMEF("boxShape"))
+			{
+				// the case a box3d element would build for it ("" none: the theme's 2D cover; "ready" a ready-made render)
+				const std::string& art = !g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart;
+				out = EV(!g.box3d.empty() ? std::string("ready") : art.empty() ? std::string() : boxShapeFor(gameSystemId(index), (float)imageAspect(art)));
 			}
 			else if (fId == GAMEF("video")) out = EV(g.video);
 			else if (fId == GAMEF("shot")) out = EV(g.shot);
@@ -1234,19 +1245,43 @@ namespace banana
 		void drawImage(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			std::string src = imageSrc(c, K("src"));
+			const bool box3d = c.n->type == "box3d";
+			const std::string ready = box3d ? imageSrc(c, K("ready")) : std::string();
+			const bool useReady = !ready.empty() && !failed.count(ready);
+			if (useReady) src = ready;
 			if ((src.empty() || failed.count(src)) && has(c, K("fallback"))) src = imageSrc(c, K("fallback"));
 			if (src.empty() || failed.count(src)) { drawPlaceholder(c, x, y, w, h, f); return; }
 			std::string fit = str(c, K("fit"), "cover"), crop = str(c, K("crop"));
+			Fx fx;
+			if (box3d)
+			{
+				// the game's box in 3D (box3d.h) from its cover, contained in the element's box: "shape" (else the one
+				// "system" came in: a game's system id), "yaw", "pitch", "light", "align" / "valign" (-1, 0, 1: where the
+				// picture sits in the element when its shape leaves room); "ready": a ready-made 3D render, drawn as it is
+				// in its place when there is one
+				std::string shape;
+				if (useReady) shape = "ready";
+				else
+				{
+					shape = str(c, K("shape"));
+					if (shape.empty()) shape = boxShapeFor(str(c, K("system")), (float)imageAspect(src));
+					if (shape.empty()) shape = "none";	// (the cover itself, contained)
+				}
+				char bb[96];
+				snprintf(bb, sizeof bb, "%s:%g:%g:%g:%d:%d", shape.c_str(), floatIn(num(c, K("yaw"), 22), -80, 80), floatIn(num(c, K("pitch"), 5), -60, 60),
+					floatIn(num(c, K("light"), 1), 0, 3), (int)floatIn(num(c, K("align"), 0), -1, 1), (int)floatIn(num(c, K("valign"), 0), -1, 1));
+				fx.box = bb;
+				fit = "contain"; crop.clear();
+			}
 			int iw = pxOf(w * s), ih = pxOf(h * s);
 			if (iw <= 0 || ih <= 0 || (size_t)iw * ih > 4096u * 4096u) return;	// (a picture bigger than that: as shape() refuses a box)
-			float radius = (float)num(c, K("radius"), 0, std::min(w, h)) * f.k * s;
-			Fx fx;
-			if (has(c, K("blur"))) fx.blur = floatIn(num(c, K("blur"), 0) * f.k * s, 0, 1024);
-			if (has(c, K("saturate"))) fx.sat = floatIn(num(c, K("saturate"), 1), 0, 8);
-			if (has(c, K("rotate"))) fx.rot = floatIn(num(c, K("rotate"), 0), -360, 360);
-			if (has(c, K("tilt"))) { fx.tilt = floatIn(num(c, K("tilt"), 0), -80, 80); fx.persp = floatIn(num(c, K("perspective"), 1000) * f.k * s, 1, 1 << 20); }
+			float radius = fx.box.empty() ? (float)num(c, K("radius"), 0, std::min(w, h)) * f.k * s : 0;
+			if (fx.box.empty() && has(c, K("blur"))) fx.blur = floatIn(num(c, K("blur"), 0) * f.k * s, 0, 1024);
+			if (fx.box.empty() && has(c, K("saturate"))) fx.sat = floatIn(num(c, K("saturate"), 1), 0, 8);
+			if (fx.box.empty() && has(c, K("rotate"))) fx.rot = floatIn(num(c, K("rotate"), 0), -360, 360);
+			if (fx.box.empty() && has(c, K("tilt"))) { fx.tilt = floatIn(num(c, K("tilt"), 0), -80, 80); fx.persp = floatIn(num(c, K("perspective"), 1000) * f.k * s, 1, 1 << 20); }
 			if (fx.rot != 0 || fx.tilt != 0) { fx.pivX = floatIn(num(c, K("pivot.0"), 0.5), -8, 8); fx.pivY = floatIn(num(c, K("pivot.1"), 0.5), -8, 8); }
-			if (has(c, K("mask")) || has(c, K("mask.shape")))
+			if (fx.box.empty() && (has(c, K("mask")) || has(c, K("mask.shape"))))
 			{
 				std::string shape = str(c, has(c, K("mask.shape")) ? K("mask.shape") : K("mask"), "radial");
 				fx.mask = shape == "linear" ? 2 : 1;
@@ -1429,8 +1464,8 @@ namespace banana
 			float x = (float)num(c, K("x"), 0, pw), y = (float)num(c, K("y"), 0, ph);
 			if (w < 0 && hasX && hasR) w = pw - x - (float)num(c, K("right"), 0, pw);
 			if (h < 0 && hasY && hasB) h = ph - y - (float)num(c, K("bottom"), 0, ph);
-			if (w < 0) w = natW >= 0 ? natW : (c.n->type == "text" || c.n->type == "image" ? 0 : pw);
-			if (h < 0) h = natH >= 0 ? natH : (c.n->type == "text" || c.n->type == "image" ? 0 : ph);
+			if (w < 0) w = natW >= 0 ? natW : (c.n->type == "text" || c.n->type == "image" || c.n->type == "box3d" ? 0 : pw);
+			if (h < 0) h = natH >= 0 ? natH : (c.n->type == "text" || c.n->type == "image" || c.n->type == "box3d" ? 0 : ph);
 			if (!hasX && hasR) x = pw - (float)num(c, K("right"), 0, pw) - w;
 			if (!hasY && hasB) y = ph - (float)num(c, K("bottom"), 0, ph) - h;
 			// the anchor: where on the element its x, y are ("center", "bottom", "top right", or ax, ay 0..1)
@@ -1539,7 +1574,7 @@ namespace banana
 				// scaled text is laid out at its scaled size (sharp, not a stretched bitmap)
 				drawText(c, ax0, ay0, has(c, K("w")) ? aw : 0, has(c, K("h")) ? ah : 0, cf, L);
 			}
-			else if (n->type == "image") drawImage(c, ax0, ay0, aw, ah, cf);
+			else if (n->type == "image" || n->type == "box3d") drawImage(c, ax0, ay0, aw, ah, cf);
 			else if (n->type == "video") drawVideo(c, ax0, ay0, aw, ah, cf);
 			else if (n->type == "group")
 			{
@@ -2006,7 +2041,32 @@ namespace banana
 				else if (j.crop == "noStrip") src = rnds::coverWithoutStrip(src);
 				rnds::Bitmap out;
 				float ox = 0, oy = 0;
-				if (j.fit == "contain" || j.fit == "pixelContain")
+				bool boxed = false;
+				if (!j.fx.box.empty())
+				{
+					// a box3d element's: the box rendered from the cover (a ready-made render, or a picture that already is a
+					// box on a transparent background: as it is), placed by its align / valign
+					char shape[32] = "";
+					float yaw = 22, pitch = 5, light = 1;
+					int al = 0, va = 0;
+					sscanf(j.fx.box.c_str(), "%31[^:]:%f:%f:%f:%d:%d", shape, &yaw, &pitch, &light, &al, &va);
+					if (strcmp(shape, "ready") && strcmp(shape, "none") && !isRenderedBox(src))
+					{
+						BoxPose pose;
+						pose.yaw = yaw; pose.pitch = pitch; pose.light = light;
+						out = renderBox(shape, src, pose, j.w, j.h);
+					}
+					if (out.empty())
+					{
+						float fw, fh;
+						rnds::containSize(src.w, src.h, j.w, j.h, fw, fh);
+						out = rnds::resize(src, std::max(1, (int)std::lround(fw)), std::max(1, (int)std::lround(fh)));
+					}
+					ox = al < 0 ? 0.0f : al > 0 ? (float)(j.w - out.w) : (j.w - out.w) / 2.0f;
+					oy = va < 0 ? 0.0f : va > 0 ? (float)(j.h - out.h) : (j.h - out.h) / 2.0f;
+					boxed = true;
+				}
+				else if (j.fit == "contain" || j.fit == "pixelContain")
 				{
 					float fw, fh;
 					rnds::containSize(src.w, src.h, j.w, j.h, fw, fh);
@@ -2027,7 +2087,7 @@ namespace banana
 				else if (j.fit == "tile") out = tiled(src, j.w, j.h);
 				else out = rnds::cover(src, j.w, j.h);
 				const int fullW = out.w, fullH = out.h;
-				const Fx& fx = j.fx;
+				const Fx& fx = boxed ? Fx() : j.fx;
 				if (fx.sat != 1) saturate(out, fx.sat);
 				if (fx.blur > 0)
 				{

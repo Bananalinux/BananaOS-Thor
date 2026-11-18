@@ -130,6 +130,28 @@ set -- $(convert "$OUT/thor-es-sel-top.png" -format "%[fx:int(255*p{1800,540}.r)
 [ "${2:-0}" -gt 40 ] && [ "${2:-0}" -gt $(( ${1:-0} + 20 )) ] || { echo "FAIL thor-es: EmulationStation's -image screenshot isn't behind the game ($*)"; fail=1; }
 set -- $(convert "$OUT/thor-es-sel-bot.png" -format "%[fx:int(255*p{620,480}.r)] %[fx:int(255*p{620,480}.g)]" info: 2>/dev/null)
 [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 80 ] && { echo "FAIL thor-es: the -marquee logo was taken for the box ($*)"; fail=1; }
+# the selected game's box in 3D (Thor OLED's box3d element, box3d.cpp): a DS game's blue cover on a DS case, its light
+# plastic frame and spine round it (a few per cent of the case's area light grey); a system with no case known
+# (Commodore 64): the flat cover, no grey; a ready-made render (images/X-box3d.png, transparent round it) drawn as it is
+TB=$OUT/thor-box; rm -rf "$TB"; mkdir -p "$TB/data" "$TB/roms/nds/media/box" "$TB/roms/c64/media/box" "$TB/roms/nds/images"
+cp -r "$FX/data/." "$TB/data/"; echo "setup 2" > "$TB/data/setup-done"; echo "theme = user:thor-oled" >> "$TB/data/settings.conf"
+head -c 4096 /dev/zero > "$TB/roms/nds/A Blue Case.nds"; head -c 4096 /dev/zero > "$TB/roms/nds/B Ready Box.nds"; head -c 1024 /dev/zero > "$TB/roms/c64/Flat Disk.d64"
+convert -size 500x566 xc:'#2828c8' "$TB/roms/nds/media/box/A Blue Case.png" 2>/dev/null
+convert -size 500x566 xc:'#2828c8' "$TB/roms/c64/media/box/Flat Disk.png" 2>/dev/null
+convert -size 400x400 xc:none -fill '#20c040' -draw 'rectangle 100,60 300,340' "$TB/roms/nds/images/B Ready Box-box3d.png" 2>/dev/null
+# (each shot twice, 400 ms apart: a box3d element holds the last game's box and fades the new one in)
+BANANA_BOARD=thor BANANA_THEMES="${THOR_BOX_THEMES:-$HERE/../system/rootfs/usr/share/banana/themes}" "$HERE/banana-ui" --headless "$OUT/thor-box-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TB/roms" --data "$TB/data" \
+    --script "home 0; wait 2400; shot case; press right; wait 1200; shot pre; wait 400; shot ready; press r; wait 1200; shot pre2; wait 400; shot flat" 2> "$OUT/thor-box.log" ||
+    { echo "FAIL thor-box: banana-ui exited $?"; fail=1; }
+boxgrey() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(r>0.45 && abs(r-b)<0.1) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
+boxblue() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(b>0.4 && b>r+0.25) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
+g=$(boxgrey case); [ "${g:-0}" -ge 15 ] && [ "${g:-0}" -le 120 ] && [ "$(boxblue case)" -ge 500 ] ||
+    { echo "FAIL thor-box: the DS game's cover isn't on a 3D DS case (grey $g/1000, blue $(boxblue case)/1000)"; fail=1; }
+[ "$(boxgrey flat)" -le 2 ] && [ "$(boxblue flat)" -ge 600 ] || { echo "FAIL thor-box: a Commodore 64 cover isn't the flat one ($(boxgrey flat) $(boxblue flat))"; fail=1; }
+set -- $(convert "$OUT/thor-box-ready-top.png" -format "%[fx:int(255*p{460,620}.r)] %[fx:int(255*p{460,620}.g)]" info: 2>/dev/null)
+[ "${2:-0}" -gt 150 ] && [ "${1:-255}" -lt 80 ] || { echo "FAIL thor-box: the ready-made images/X-box3d.png isn't drawn ($*)"; fail=1; }
 set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 # the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the

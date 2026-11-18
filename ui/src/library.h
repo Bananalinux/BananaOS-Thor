@@ -28,6 +28,7 @@ namespace banana
 		std::string scraped;	// the title before the game page's own name (gamelist.xml's, or the file's)
 		std::string sort;		// the sort title, when it isn't the title (gamelist.xml's sortname, or the game page's)
 		std::string box, cart, label;
+		std::string box3d;	// a ready-made 3D render of the box (media/box3d/, EmulationStation's images/X-box3d.png), when there is one
 		std::string video, shot;	// the scraped video and a screenshot / title screen (gamelist.xml, else media/)
 		int plays = 0;
 		long seconds = 0;

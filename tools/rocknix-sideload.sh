@@ -3,19 +3,23 @@
 # BananaOS's dual-screen menu onto a ROCKNIX that already runs (the AYN Thor), without building a ROCKNIX image:
 # what the banana-frontend package installs (rocknix/packages/ui/banana-frontend) staged into /storage/.banana/root on
 # the handheld, laid over ROCKNIX's read-only root by banana-root.service, and the menu started through banana-ns in
-# EmulationStation's place. Banana's own emulators (BananaDS, BananaFront...) are not part of it: those need the image
+# EmulationStation's place. BananaDS comes along when its aarch64 build is there (BANANADS_BIN, its shaders from
+# BANANADS_SRC: the KMS + widescreen branch); the other emulators of Banana's own (BananaFront...) need the image
 # (docs/THOR-ROCKNIX.md). See rocknix/sideload/README.md.
 #
 #   tools/rocknix-sideload.sh build                 cross-build banana-ui (SDL=1 ALSA=1) and its helpers for aarch64
 #                                                   (CROSS=<Buildroot host dir> with an aarch64 toolchain and sysroot)
 #   tools/rocknix-sideload.sh install <host>        stage and copy it, set up the units, switch the frontend now
 #   tools/rocknix-sideload.sh uninstall <host> [--purge]   back to EmulationStation (--purge: the menu's data too)
+#   tools/rocknix-sideload.sh stage <dir>           what install copies, staged into <dir> (root/, kit/), for a look
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$HERE/rocknix/packages/ui/banana-frontend
 KIT=$HERE/rocknix/sideload
 CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
+BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
+BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide/bananads}
 
 build() {
     local cxx=$CROSS/bin/aarch64-linux-g++ pc=$CROSS/bin/pkg-config
@@ -24,6 +28,7 @@ build() {
     make -C "$HERE/ui" banana-ui SDL=1 ALSA=1 "${common[@]}"
     make -C "$HERE/ui" banana-scrape banana-sync banana-bshare "${common[@]}"
     make -C "$HERE/ui" banana-fetch SMB=0 "${common[@]}"
+    make -C "$HERE/ui" banana-bootsplash "${common[@]}"
     "$cxx" -O2 -std=c++17 -o "$HERE/ui/banana-activity" "$HERE/store/apps/activity/banana-activity.cpp" -ldl
     file "$HERE/ui/banana-ui" | grep -q 'ARM aarch64' || { echo "banana-ui isn't an aarch64 build"; exit 1; }
 }
@@ -65,7 +70,22 @@ stage() {
     ln -sf /storage/.config/banana-data "$R/data"
     # the kit
     mkdir -p "$R/../kit"
-    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" "$R/../kit/"
+    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
+       "$KIT/banana-bootsplash.service" "$R/../kit/"
+    [ -x "$HERE/ui/banana-bootsplash" ] && file "$HERE/ui/banana-bootsplash" | grep -q 'ARM aarch64' && cp "$HERE/ui/banana-bootsplash" "$R/../kit/"
+    # BananaDS (its own /storage/bananads; kit/bananads/bananads-install.sh keeps the owner's settings and saves)
+    if [ -f "$BANANADS_BIN" ] && file "$BANANADS_BIN" | grep -q 'ARM aarch64' && [ -d "$BANANADS_SRC/shaders" ]; then
+        local K=$R/../kit/bananads
+        mkdir -p "$K/shaders" "$K/rnds/fonts" "$K/rnds/sounds"
+        cp "$BANANADS_BIN" "$K/bananads"
+        cp "$KIT"/bananads/bananads.sh "$KIT"/bananads/bananads-session.sh "$KIT"/bananads/vtswitch.py "$KIT"/bananads/bananads.conf \
+           "$KIT"/bananads/bananads-install.sh "$K/"
+        cp "$BANANADS_SRC"/shaders/*.frag "$K/shaders/"
+        cp -a "$HERE/ui/assets/rnds/fonts/." "$K/rnds/fonts/"
+        cp "$HERE"/ui/assets/rnds/sounds/{back,scroll,select}.wav "$K/rnds/sounds/"
+    else
+        echo "no BananaDS build ($BANANADS_BIN, aarch64) or its shaders ($BANANADS_SRC/shaders): staged without it" >&2
+    fi
 }
 
 install() {
@@ -90,6 +110,14 @@ install -m 0644 $B/new/kit/banana-root.service $B/new/kit/bananasway.service $C/
 install -m 0644 $B/new/kit/essway-banana.conf $C/system.d/essway.service.d/banana.conf
 install -m 0755 $B/new/kit/099-banana $C/autostart/099-banana
 ln -sfn /storage/.config/system.d/banana-root.service $C/system.d/rocknix.target.wants/banana-root.service
+# the boot animation (when built: make banana-bootsplash for aarch64)
+if [ -x $B/new/kit/banana-bootsplash ]; then
+    install -m 0755 $B/new/kit/banana-bootsplash $B/bin/banana-bootsplash
+    install -m 0644 $B/new/kit/banana-bootsplash.service $C/system.d/
+    mkdir -p $C/system.d/sysinit.target.wants
+    ln -sfn ../banana-bootsplash.service $C/system.d/sysinit.target.wants/banana-bootsplash.service
+fi
+[ -d $B/new/kit/bananads ] && sh $B/new/kit/bananads/bananads-install.sh $B/new/kit/bananads /storage/bananads
 rm -rf $B/new
 systemctl daemon-reload
 systemctl start banana-root.service
@@ -113,6 +141,7 @@ C=/storage/.config
 systemctl stop bananasway.service 2>/dev/null || true
 rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
       \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf
+rm -f \$C/system.d/banana-bootsplash.service \$C/system.d/sysinit.target.wants/banana-bootsplash.service
 rmdir \$C/system.d/essway.service.d 2>/dev/null || true
 grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
 rm -rf /storage/.banana
@@ -126,6 +155,7 @@ echo 'EmulationStation is back'
 case ${1:-} in
 build) build ;;
 install) install "${2:-}" ;;
+stage) [ -n "${2:-}" ] || { echo "stage <dir>"; exit 1; }; mkdir -p "$2"; stage "$2/root" ;;
 uninstall) uninstall "${2:-}" "${3:-}" ;;
 *) sed -n '2,13p' "$0"; exit 1 ;;
 esac

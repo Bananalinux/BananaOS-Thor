@@ -2,9 +2,14 @@
 # left out there, and the rows that are the Thor's own; the RG DS keeps all of its (sourced by run.sh after
 # setup-thor.sh: ts_run, ts_check and ts_not are its, BANANA_BOARD=thor by default)
 # tr_rows <name> <env...>: every page this file looks at, one "rows <page>: ..." line each
+# (Network > USB's stand-in for usr/libexec/banana/usb-debug: "mode" prints $TS/usbmode, none there is no usbgadget;
+# "mode <m>" keeps it; each call in $TS/usb-debug.log)
+printf '#!/bin/sh\necho "$*" >> "%s/usb-debug.log"\n[ "$1" = mode ] || exit 0\nif [ -z "$2" ]; then cat "%s/usbmode" 2>/dev/null || exit 1; else echo "$2" > "%s/usbmode"; fi\n' \
+    "$TS" "$TS" "$TS" > "$TS/usb-debug"; chmod +x "$TS/usb-debug"
+echo network > "$TS/usbmode"
 tr_rows() {
     n=$1; shift
-    ts_run "$n" "home 0; rows Hotkeys; rows Updates; rows Sleep & power; rows Display & sound; rows Bluetooth; rows Nintendo DS" "$@"
+    ts_run "$n" "home 0; rows Hotkeys; rows Updates; rows Sleep & power; rows Display & sound; rows Bluetooth; rows Nintendo DS; rows Network" BANANA_USB_DEBUG="$TS/usb-debug" "$@"
 }
 tr_rows rows-rx BANANA_ROCKNIX=1
 tr_rows rows-rgds BANANA_BOARD=rgds
@@ -37,3 +42,40 @@ ts_run rows-melonds "home 0; section Nintendo DS; rowstate" BANANA_ROCKNIX=1
 ts_check rows-melonds "rowstate: row sel=[0-9]* Nintendo DS|Emulator|nds_emulator|.*|DraStic|choice"
 grep -q '^nds_emulator = superdrastic$' "$TS/data/settings.conf" || { echo "FAIL thor rows: melonds kept: $(grep '^nds_emulator' "$TS/data/settings.conf")"; fail=1; }
 sed -i '/^nds_emulator *=/d' "$TS/data/settings.conf"
+# Network > USB on ROCKNIX: the port's mode as Android's USB prompt (usb-debug mode: ROCKNIX's usbgadget), after File
+# sharing; not on the RG DS or BananaOS's own Thor image (their USB debugging is hw.conf's), and not where usb-debug
+# has no mode to tell (no usbgadget)
+ts_check rows-rx "rows Network: Wi-Fi=On,Off|Network|Bluetooth|Home server|File sharing|USB=File transfer,Network + SSH,Off$"
+ts_not rows-rgds "rows Network: .*USB"
+ts_not rows-thor "rows Network: .*USB"
+rm -f "$TS/usbmode"
+ts_run rows-rx-nousb "home 0; rows Network" BANANA_ROCKNIX=1 BANANA_USB_DEBUG="$TS/usb-debug"
+ts_check rows-rx-nousb "rows Network: "
+ts_not rows-rx-nousb "rows Network: .*USB"
+# the mode read back as Settings opens (usbgadget's file transfer here), then each choice handed to usb-debug mode;
+# Off also turns settings.conf's usb_debug off (the package's boot step, usb-debug up, would turn the network on
+# again), Network + SSH turns it back on, File transfer leaves it as it is
+# usb_row <name> <presses after reaching the row>: the USB row's rowstate before and after
+usb_row() {
+    s="home 0; section Network"; i=0
+    while [ $i -lt 5 ]; do s="$s; press down"; i=$((i + 1)); done
+    ts_run "$1" "$s; rowstate; $2; sleep 300; rowstate" BANANA_ROCKNIX=1 BANANA_USB_DEBUG="$TS/usb-debug"
+}
+echo file_transfer > "$TS/usbmode"; : > "$TS/usb-debug.log"; sed -i '/^usb_debug *=/d' "$TS/data/settings.conf"
+usb_row usb-off "press right; press right"
+ts_check usb-off "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|File transfer|choice"
+ts_check usb-off "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|Off|choice"
+grep -qx "mode disabled" "$TS/usb-debug.log" || { echo "FAIL thor rows: Off wasn't handed to usb-debug: $(tr '\n' '|' < "$TS/usb-debug.log")"; fail=1; }
+[ "$(cat "$TS/usbmode")" = disabled ] || { echo "FAIL thor rows: the mode after Off: $(cat "$TS/usbmode")"; fail=1; }
+grep -q '^usb_debug = off$' "$TS/data/settings.conf" || { echo "FAIL thor rows: Off left usb_debug: $(grep usb_debug "$TS/data/settings.conf")"; fail=1; }
+echo network > "$TS/usbmode"; : > "$TS/usb-debug.log"
+usb_row usb-ft "press left"
+ts_check usb-ft "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|File transfer|choice"
+grep -qx "mode file_transfer" "$TS/usb-debug.log" || { echo "FAIL thor rows: File transfer wasn't handed to usb-debug: $(tr '\n' '|' < "$TS/usb-debug.log")"; fail=1; }
+grep -q '^usb_debug = off$' "$TS/data/settings.conf" || { echo "FAIL thor rows: File transfer changed usb_debug"; fail=1; }
+[ "$(cat "$TS/usbmode")" = file_transfer ] || { echo "FAIL thor rows: the mode after File transfer: $(cat "$TS/usbmode")"; fail=1; }
+usb_row usb-net "press right"
+ts_check usb-net "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|Network + SSH|choice"
+[ "$(cat "$TS/usbmode")" = network ] && grep -q '^usb_debug = on$' "$TS/data/settings.conf" ||
+    { echo "FAIL thor rows: Network + SSH: mode $(cat "$TS/usbmode"), $(grep usb_debug "$TS/data/settings.conf")"; fail=1; }
+sed -i '/^usb_debug *=/d' "$TS/data/settings.conf"; rm -f "$TS/usbmode"

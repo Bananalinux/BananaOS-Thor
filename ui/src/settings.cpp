@@ -193,6 +193,21 @@ namespace banana
 	// turns into RetroArch's at each game's start) in place of a file of Banana's: written through rocknix-options
 	// (set global - <key> <value>), read back from ROCKNIX's settings file, else its image's defaults while there is none
 	static const char* const RX_GLOBAL = "rocknix:global";
+	// as ROCKNIX's frontend, Network > USB: the port's mode (Android's USB prompt), ROCKNIX's usbgadget through usb-debug
+	// mode (which runs it outside the menu's namespace); read back from it, kept by usbgadget itself for the next boot
+	static const char* const RX_USB = "rocknix:usb";
+	static std::string usbDebugTool()
+	{
+		const char* u = getenv("BANANA_USB_DEBUG");	// (a stand-in for the tests)
+		return u && *u ? u : "/usr/libexec/banana/usb-debug";
+	}
+	// usb-debug mode's answer: file_transfer, network or disabled; "" where it has none (no usbgadget)
+	static std::string usbMode()
+	{
+		std::string m = capture({ usbDebugTool(), "mode" });
+		while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.pop_back();
+		return m == "file_transfer" || m == "network" || m == "disabled" ? m : "";
+	}
 	static std::string rocknixSettingsFile()
 	{
 		const char* s = getenv("ROCKNIX_SETTINGS");	// (the tests')
@@ -1024,6 +1039,14 @@ namespace banana
 		}
 		add(W, "phone", "Home server", "Your games, box art and saves from a server at home: Romhost or RomM.",
 			"", "homesync", {}, {}, Item::PAGE);
+		// the USB-C port's mode as ROCKNIX's frontend (usb-debug mode: ROCKNIX's usbgadget), where it has one to tell
+		if (getenv("BANANA_ROCKNIX") && !usbMode().empty())
+		{
+			add(W, "phone", "USB", "What a computer sees when the handheld is plugged into it with a USB cable.",
+				RX_USB, "usb_mode", { "File transfer", "Network + SSH", "Off" }, { "file_transfer", "network", "disabled" });
+			items.back().hints = { "The computer opens the roms folder as it does a phone's storage (MTP), to copy games and BIOS files.",
+				"A network over the cable: ssh root@169.254.170.2 (with SSH on in File sharing).", "Only charging." };
+		}
 		const char* S = "System";
 		{
 			// the languages there are files for, each in its own name; the help names who translated them
@@ -1270,7 +1293,7 @@ namespace banana
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
 			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
-			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing" } },
+			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
 			{ "Sleep & power", { "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
 			{ "SuperDrastic", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Threaded 3D", "Microphone", "Low latency (experimental)", "Hotkeys", "Reset buttons", "Reset DraStic" } },
@@ -1357,6 +1380,15 @@ namespace banana
 			return;
 		}
 		if (it.kind != Item::CHOICE) return;
+		if (it.file == RX_USB)
+		{
+			// the port's mode now (else the one usbgadget brings back at boot); none told: Off
+			const std::string m = usbMode();
+			it.at = 2;
+			for (size_t i = 0; i < it.values.size(); i++)
+				if (it.values[i] == m) it.at = (int)i;
+			return;
+		}
 		if (it.file == RX_GLOBAL)
 		{
 			// ROCKNIX's global value; none: what setsettings.sh does then (the first choice: off, softcore, no shader or
@@ -1577,6 +1609,15 @@ namespace banana
 		if (it.file == RX_GLOBAL)
 		{
 			capture({ rocknixOptions(), "set", "global", "-", it.key, v });
+			return;
+		}
+		if (it.file == RX_USB)
+		{
+			// Off kept from the boot's USB debugging too (the package's usb-debug up would turn the network on again),
+			// Network + SSH lets it come up; File transfer leaves it, usb-debug up leaving that mode alone. Then the switch,
+			// in the background (usbgadget takes a second or two; the row shows the choice, Settings' next open the result)
+			if (v == "disabled" || v == "network") setConfValue(data + "/settings.conf", "usb_debug", v == "disabled" ? "off" : "on");
+			spawn(usbDebugTool().c_str(), "mode", v.c_str());
 			return;
 		}
 		if (it.file.find("superdrastic.conf") != std::string::npos) setConfValue(it.file, it.key, v, "=");

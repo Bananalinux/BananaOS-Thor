@@ -12,8 +12,10 @@
 #   adb              (when adbd is in the image): adb shell, adb push and pull, adb forward, as on an Android device
 #
 #   usb-debug up | down | status
+#   usb-debug mode [file_transfer | network | disabled]     (ROCKNIX: Settings > Network > USB; see below)
 # (host tests: BANANA_CONFIGFS for /sys/kernel/config, BANANA_SYS for /sys, BANANA_RUN, BANANA_DATA, BANANA_HW_CONF;
-# BANANA_USB_DRY=1 makes the gadget's tree and starts nothing; BANANA_USBGADGET, BANANA_SYSTEMCTL for ROCKNIX's)
+# BANANA_USB_DRY=1 makes the gadget's tree and starts nothing; BANANA_USBGADGET, BANANA_USBGADGET_CONF,
+# BANANA_SYSTEMCTL for ROCKNIX's)
 CFS=${BANANA_CONFIGFS:-/sys/kernel/config}
 SYS=${BANANA_SYS:-/sys}
 RUN=${BANANA_RUN:-/run/banana}
@@ -41,10 +43,62 @@ down() {
 # usbgadget gives (169.254.170.2 unless changed; the computer gets .1) with ROCKNIX's sshd started on it (its root
 # password). Its kernel has NCM and FunctionFS but no serial function (USB_CONFIGFS_ACM) and the image no adbd, so the
 # serial console and adb are BananaOS's image only. A port the owner put in file transfer mode is left as it is.
+#
+# usb-debug mode: the port's mode as Settings > Network > USB shows and sets it, Android's USB prompt: file_transfer
+# (MTP: usbgadget's mtp gadget, FunctionFS and umtprd, the computer sees /storage/roms), network (NCM, sshd started:
+# the handheld at usbgadget's address) or disabled. No argument prints the mode: the live one, else the one usbgadget
+# keeps for the next boot (USB_MODE in its usbgadget.conf, which ROCKNIX's autostart 081-usbgadget brings back with
+# usbgadget --start; usbgadget writes it itself), nothing (and not ok) where usbgadget isn't. Only the USB gadget and
+# its own interface change: Wi-Fi is never touched.
 if [ "$HW_SERVICES" = systemd ]; then
     UG=${BANANA_USBGADGET:-usbgadget}
     mode() { $UG 2>/dev/null | head -n 1; }
     case $1 in
+    mode)
+        command -v "$UG" >/dev/null 2>&1 || { [ -z "$2" ] || say "ROCKNIX's usbgadget isn't here"; exit 1; }
+        case $2 in
+        "")
+            m=$(mode)
+            case $m in
+            network|file_transfer) echo "$m" ;;
+            *)
+                case $(sed -n 's/^USB_MODE=//p' "${BANANA_USBGADGET_CONF:-/storage/.cache/usbgadget/usbgadget.conf}" 2>/dev/null | tail -n 1) in
+                cdc) echo network ;;
+                mtp) echo file_transfer ;;
+                *) echo disabled ;;
+                esac ;;
+            esac
+            exit 0 ;;
+        network|file_transfer|disabled) ;;
+        *) echo "usb-debug mode [file_transfer | network | disabled]" >&2; exit 2 ;;
+        esac
+        # one switch at a time, to the last choice: each call says what it wants, then waits for the lock (a folder, its
+        # holder's pid in it; one whose holder is gone is taken over); a call that a later one has overtaken by then
+        # leaves the switch to it, so presses quicker than usbgadget end in the last one, never two usbgadgets at once
+        mkdir -p "$RUN" "${LOG%/*}" 2>/dev/null
+        echo "$2" > "$RUN/usb-mode.want"
+        K=$RUN/usb-mode.lock
+        until mkdir "$K" 2>/dev/null; do
+            h=$(cat "$K/pid" 2>/dev/null)
+            [ -n "$h" ] && ! kill -0 "$h" 2>/dev/null && rm -rf "$K"
+            sleep 0.2
+        done
+        echo $$ > "$K/pid"
+        trap 'rm -rf "$K"' EXIT
+        w=$(cat "$RUN/usb-mode.want" 2>/dev/null)
+        [ -z "$w" ] || [ "$w" = "$2" ] || { say "mode: $2 overtaken by $w"; exit 0; }
+        w=$2
+        # (run by systemd, waited for: usbgadget mounts umtprd's FunctionFS and starts umtprd or udhcpd, which must be in
+        # ROCKNIX's own view, not the menu's namespace (the sideload's banana-ns), and outlive the menu's service when it
+        # restarts: KillMode=process leaves them running after usbgadget exits, as ROCKNIX's autostart does. usbgadget
+        # itself does nothing for the mode it is already in, and writes the mode it ends in for the next boot)
+        ${BANANA_SYSTEMD_RUN:-systemd-run} --pipe --quiet --collect -p KillMode=process -- "$(command -v "$UG")" "$w" < /dev/null >> "$LOG" 2>&1 &&
+            [ "$(mode)" = "$w" ] || { say "ROCKNIX's usbgadget couldn't switch to $w (now $(mode))"; exit 1; }
+        if [ "$w" = network ]; then
+            ${BANANA_SYSTEMCTL:-systemctl} start sshd >/dev/null 2>&1
+            say "mode: network $($UG address 2>/dev/null), ssh"
+        else say "mode: $w"; fi
+        ;;
     up)
         [ "$HW_USB_DEBUG" = yes ] || { echo "USB debugging isn't on for this board (hw.conf: HW_USB_DEBUG)"; exit 0; }
         [ "$(setting usb_debug)" = off ] && { echo "USB debugging is off (settings.conf: usb_debug)"; exit 0; }
@@ -68,6 +122,9 @@ if [ "$HW_SERVICES" = systemd ]; then
 fi
 
 case $1 in
+mode)
+    # (ROCKNIX's usbgadget modes; BananaOS's own image has its debugging gadget alone)
+    exit 1 ;;
 up)
     [ "$HW_USB_DEBUG" = yes ] || { echo "USB debugging isn't on for this board (hw.conf: HW_USB_DEBUG)"; exit 0; }
     [ "$(setting usb_debug)" = off ] && { echo "USB debugging is off (settings.conf: usb_debug)"; exit 0; }

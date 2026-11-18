@@ -23,6 +23,8 @@ How it fits on ROCKNIX's read-only root:
 | The frontend choice | `/storage/.config/autostart/099-banana` writes `profile.d/099-banana-ui_service` (UI_SERVICE) only when the overlay is mounted and `banana.frontend` isn't 0 |
 
 Fallback: no overlay (or `banana.frontend = 0`) means EmulationStation, as ROCKNIX ships it.
-Not included against the package: `usb-debug up` at boot (it reconfigures ROCKNIX's USB gadget).
+Not included against the package: `usb-debug up` at boot (it reconfigures ROCKNIX's USB gadget). Settings > Network > USB
+(File transfer, Network + SSH, Off) sets ROCKNIX's usbgadget mode through `usb-debug mode`; usbgadget keeps it for the
+next boot itself (`/storage/.cache/usbgadget/usbgadget.conf`, restored by ROCKNIX's autostart `081-usbgadget`).
 A ROCKNIX update replaces `/usr` under the overlay; the sideload stays in `/storage` and keeps working as long as the
 libraries the binaries need are still there (check with `readelf -d`).

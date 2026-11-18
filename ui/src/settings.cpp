@@ -189,6 +189,17 @@ namespace banana
 		const char* o = getenv("BANANA_ROCKNIX_OPTIONS");	// (a stand-in for the tests)
 		return o && *o ? o : "/usr/libexec/banana/rocknix-options";
 	}
+	// as ROCKNIX's frontend, a row kept in ROCKNIX's global settings (system.cfg's global.<key>, which setsettings.sh
+	// turns into RetroArch's at each game's start) in place of a file of Banana's: written through rocknix-options
+	// (set global - <key> <value>), read back from ROCKNIX's settings file, else its image's defaults while there is none
+	static const char* const RX_GLOBAL = "rocknix:global";
+	static std::string rocknixSettingsFile()
+	{
+		const char* s = getenv("ROCKNIX_SETTINGS");	// (the tests')
+		if (s && *s) return s;
+		const char* f = "/storage/.config/system/configs/system.cfg";
+		return access(f, F_OK) == 0 ? f : "/usr/config/system/configs/system.cfg";
+	}
 
 	// bananad re-reads its settings on SIGHUP
 	static void poke(const char* comm)
@@ -856,19 +867,38 @@ namespace banana
 		// Other systems (RetroArch): what every game shares, then pages: Second screen (the game panel and its companions),
 		// Picture & sound, Emulators (each system's core, when it has a choice) and Buttons (a page for each system)
 		const char* O = "Other systems";
+		// (as ROCKNIX's frontend its games start through run-rocknix and ROCKNIX's runemu.sh, which read neither Banana's
+		// RetroArch config nor these settings.conf keys: the rows ROCKNIX has an equal of are its global settings
+		// (RX_GLOBAL), the rest are left out: RetroArch plays on the screen ROCKNIX gives it, BananaFront is a core on the
+		// game page there, as each system's emulator is, and ROCKNIX has no per-system L2/R2/L3/R3 jobs or A/B swap)
+		const bool rxRa = getenv("BANANA_ROCKNIX") != nullptr;
+		if (!rxRa)
+		{
 		add(O, "gamepad", "Screen", "Which screen other systems' games play on.",
 			"/data/retroarch/retroarch.cfg", "video_monitor_index", { "Top", "Bottom" }, { "2", "1" });
 		items.back().hints = { "Games play on the top screen.", "Games play on the bottom screen." };
+		}
+		if (rxRa)
+			add(O, "gamepad", "RetroAchievements", "How strict achievements are.",
+				RX_GLOBAL, "retroachievements.hardcore", { "Softcore", "Hardcore" }, { "0", "1" });
+		else
 		add(O, "gamepad", "RetroAchievements", "How strict achievements are.",
 			"/data/retroarch/retroarch.cfg", "cheevos_hardcore_mode_enable", { "Softcore", "Hardcore" }, { "false", "true" });
 		items.back().hints = { "Save states, rewind and cheats still work.", "Those are locked, and unlocks count as hardcore on retroachievements.org." };
+		if (rxRa)
+			add(O, "gamepad", "Quick resume", "What quitting a game does.", RX_GLOBAL, "autosave", { "Off", "On" }, { "0", "1" });
+		else
 		add(O, "gamepad", "Quick resume", "What quitting a game does.", "/data/retroarch/retroarch.cfg", "savestate_auto_save", { "Off", "On" }, { "false", "true" });
 		items.back().hints = { "Quitting ends the game. Next time it starts from its title screen.", "Quitting keeps your place. Next time the game carries on from there (not in Hardcore)." };
+		if (!rxRa)
+		{
 		add(O, "gamepad", "Frontend", "What runs the systems other than the DS, N64 and PlayStation.",
 			menu, "ra_frontend", { "Auto", "BananaFront", "RetroArch" }, { "auto", "bananafront", "retroarch" });
 		items.back().hints = { "BananaFront for the systems tested on it, RetroArch for the rest.", "BananaOS's own: lighter on the battery and quicker to start, with RetroArch's saves and settings.", "Always RetroArch, with its own menu and Core Downloader." };
+		}
 		add(O, "gamepad", "Second screen", "What the other screen shows while a game plays.", "", "ra_second", {}, {}, Item::PAGE);
-		add(O, "picture", "Picture & sound", "How RetroArch's games look and sound: a shader, a screen border, VSync and the audio latency.", "", "ra_picture", {}, {}, Item::PAGE);
+		add(O, "picture", "Picture & sound", rxRa ? "How RetroArch's games look and sound: a shader, a screen border and the audio latency."
+			: "How RetroArch's games look and sound: a shader, a screen border, VSync and the audio latency.", "", "ra_picture", {}, {}, Item::PAGE);
 		{
 			const char* SS = "Second screen";
 			add(SS, "gamepad", "Second screen", "What the other screen shows while a game plays. A Commodore 64 or ZX Spectrum game also gets a touch keyboard there: put the game on the top screen.",
@@ -892,18 +922,37 @@ namespace banana
 		}
 		{
 			const char* PS = "Picture & sound";
+			// (ROCKNIX's: its shaders in /usr/share/common-shaders as the RG DS's three looks, its bezels, RetroArch's audio
+			// latency; RetroArch's VSync is ROCKNIX's own there, with no setting of its)
+			if (rxRa)
+				add(PS, "picture", "Shader", "A look for RetroArch's games.",
+					RX_GLOBAL, "shaderset", { "Off", "LCD", "CRT", "Sharp pixels" },
+					{ "none", "zfast_lcd_standard.glslp", "zfast_crt_standard.glslp", "sharp-bilinear-simple.glslp" });
+			else
 			add(PS, "picture", "Shader", "A look for RetroArch's games.",
 				menu, "ra_shader", { "Off", "LCD", "CRT", "Sharp pixels" }, { "off", "lcd", "crt", "sharp" });
 			items.back().hints = { "The picture as it is.", "A handheld's LCD grid.", "A CRT's scanlines.", "Sharp pixels at any size." };
+			if (rxRa)
+			{
+				add(PS, "picture", "Screen border", "What fills the space around a game's picture.",
+					RX_GLOBAL, "bezel", { "Off", "On" }, { "none", "thebezelproject" });
+				items.back().hints = { "Black around the picture.", "The Bezel Project's picture for the system or the game, where one is in roms/bezels." };
+			}
+			else
+			{
 			add(PS, "picture", "Screen border", "What fills the space around a game's picture.",
 				menu, "ra_border", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "Black around the picture.", "A quiet border in the menu's colours, the picture at a sharp size." };
+			}
 			add(PS, "music", "Audio latency", "How soon the sound follows the game.",
-				menu, "ra_audio_latency", { "Low (32 ms)", "Default (64 ms)", "Safe (128 ms)" }, { "32", "64", "128" });
+				rxRa ? RX_GLOBAL : menu.c_str(), rxRa ? "audiolatency" : "ra_audio_latency", { "Low (32 ms)", "Default (64 ms)", "Safe (128 ms)" }, { "32", "64", "128" });
 			items.back().hints = { "The quickest. A busy game can crackle.", "The usual balance.", "The safest: no crackle, a little more delay." };
+			if (!rxRa)
+			{
 			add(PS, "picture", "VSync", "Whether frames wait for the screen's refresh.",
 				menu, "ra_vsync", { "On", "Off" }, { "on", "off" });
 			items.back().hints = { "Nothing tears.", "Games run as fast as they can. The screen can show a half-drawn frame." };
+			}
 		}
 		// the Emulators page (Other systems > Emulators): a row once some system has two cores to choose from
 		{
@@ -922,11 +971,12 @@ namespace banana
 					: "The emulator (RetroArch core) for this system's games: the first is BananaOS's own. Cores downloaded with RetroArch's Core Downloader (its Online Updater) are listed here too.";
 				add(EM, "gamepad", sys.label, help, menu, (std::string("core.") + sys.id).c_str(), names, values);
 			}
-			if (items.size() > before)
+			if (items.size() > before && !rxRa)
 				add(O, "gamepad", "Emulators", "Which emulator each system uses, where there is more than one.", "", "ra_cores", {}, {}, Item::PAGE);
 		}
 		// L2, R2, L3 and R3 alone in RetroArch's games (the page below; run-retroarch, bananad)
-		add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
+		if (!rxRa)
+			add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
 		add(O, "gamepad", "Reset RetroArch", "Puts RetroArch's settings back to Banana's. Saves, states and your account stay. Press A twice.",
 			"", "ra_reset", { "" }, { "" }, Item::ACTION);
 		const char* W = "Network";
@@ -1271,6 +1321,19 @@ namespace banana
 			return;
 		}
 		if (it.kind != Item::CHOICE) return;
+		if (it.file == RX_GLOBAL)
+		{
+			// ROCKNIX's global value; none: what setsettings.sh does then (the first choice: off, softcore, no shader or
+			// bezel), RetroArch's own 64 ms for the audio latency; one the row hasn't (a shader picked in EmulationStation)
+			// shown as it is and kept
+			std::string v = getConfValue(rocknixSettingsFile(), "global." + it.key, "");
+			if (v.empty()) v = it.key == "audiolatency" ? "64" : it.values[0];
+			it.at = -1;
+			for (size_t i = 0; i < it.values.size(); i++)
+				if (it.values[i] == v) it.at = (int)i;
+			if (it.at < 0) { it.names.push_back(v); it.values.push_back(v); it.at = (int)it.values.size() - 1; }
+			return;
+		}
 		// the schema's default (settings_defaults.cpp), else the row's first choice
 		std::string def = settingDefault(it.key);
 		// a system's core with no default of the schema's: the one the systems list starts it with, which is what runs
@@ -1471,6 +1534,11 @@ namespace banana
 		{
 			if (system(("/usr/libexec/banana/volume set " + std::to_string(atoi(v.c_str())) + " 2>/dev/null").c_str()) != 0) {}
 			poke("bananad");	// it keeps the level across reboots
+			return;
+		}
+		if (it.file == RX_GLOBAL)
+		{
+			capture({ rocknixOptions(), "set", "global", "-", it.key, v });
 			return;
 		}
 		if (it.file.find("superdrastic.conf") != std::string::npos) setConfValue(it.file, it.key, v, "=");

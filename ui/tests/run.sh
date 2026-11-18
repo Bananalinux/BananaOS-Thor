@@ -297,6 +297,60 @@ grep -qxF 'gba["Zelda.gba"].emulator=retroarch' "$RX/system.cfg" && grep -qxF 'g
 rxrun "lib 0 0; press x; press right; press down; press left; shot system; press a"
 grep -qxF 'gba.emulator=retroarch' "$RX/system.cfg" && grep -qxF 'gba.core=mgba' "$RX/system.cfg" \
     || { echo "FAIL rocknix game page: the system's emulator: $(tr '\n' ' ' < "$RX/system.cfg" 2>/dev/null)"; fail=1; }
+# Settings > Other systems as ROCKNIX's frontend (BANANA_ROCKNIX): the rows ROCKNIX has an equal of (RetroAchievements,
+# Quick resume, and Picture & sound's Shader, Screen border and Audio latency) show and set its global settings in
+# system.cfg (rocknix-options set global -), which setsettings.sh turns into RetroArch's at each game's start; the rows
+# only BananaOS's own launchers read (Screen, Frontend, Emulators, Buttons, VSync) are hidden there and only there
+printf 'global.autosave=1\nglobal.retroachievements.hardcore=0\nglobal.shaderset=zfast_crt_standard.glslp\nglobal.bezel=thebezelproject\nsnes.ratio=4/3\n' > "$RX/system.cfg"
+# rxo <name> <rocknix 1|0> <script>: banana-ui on the ROCKNIX fixtures, with BANANA_ROCKNIX or without; its log in $OUT/rxo-<name>.log
+rxo() {
+    if [ "$2" = 1 ]; then rxe="BANANA_ROCKNIX=1"; else rxe="-u BANANA_ROCKNIX"; fi
+    env $rxe BANANA_ROCKNIX_OPTIONS="$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" ROCKNIX_SETTINGS="$RX/system.cfg" \
+        ROCKNIX_LOCK="$RX/lock" ROCKNIX_ES_SYSTEMS="$HERE/../rocknix/tests/es_systems.cfg" ROCKNIX_ES_FEATURES="$HERE/../rocknix/tests/es_features.cfg" \
+        "$HERE/banana-ui" --headless "$OUT/rxo-$1-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$RX/systems.conf" \
+        --roms "$RX/roms" --data "$RX/data" --script "$3" 2> "$OUT/rxo-$1.log" || { echo "FAIL rocknix other systems: banana-ui exited $? ($1)"; fail=1; }
+}
+# rxorows <name> <rocknix 1|0> <section>: the section's rows, "label|key|file|value" a line, in $OUT/rxo-<name>.rows
+rxorows() {
+    s="section $3"; i=0
+    while [ $i -lt 16 ]; do s="$s; rowstate; press down"; i=$((i + 1)); done
+    rxo "$1" "$2" "$s"
+    sed -n 's/.*rowstate: row sel=[0-9]* [^|]*|//p' "$OUT/rxo-$1.log" | awk '!seen[$0]++' > "$OUT/rxo-$1.rows"
+}
+rxorows ros 1 "Other systems"; rxorows rps 1 "Picture & sound"; rxorows dos 0 "Other systems"; rxorows dps 0 "Picture & sound"
+rxohas() { grep -q "^$2|" "$OUT/rxo-$1.rows" || { echo "FAIL rocknix other systems: no $2 row in $1: $(cut -d'|' -f1 "$OUT/rxo-$1.rows" | tr '\n' ',')"; fail=1; }; }
+rxonot() { if grep -q "^$2|" "$OUT/rxo-$1.rows"; then echo "FAIL rocknix other systems: a $2 row in $1 (hidden on ROCKNIX)"; fail=1; fi; }
+for r in Screen Frontend Emulators Buttons; do rxonot ros "$r"; done
+rxonot rps VSync
+for r in Screen Frontend Buttons RetroAchievements "Quick resume"; do rxohas dos "$r"; done
+for r in Shader "Screen border" VSync "Audio latency"; do rxohas dps "$r"; done
+# (the RG DS's rows as before: Banana's own files)
+grep -q '^Shader|ra_shader|.*settings.conf|' "$OUT/rxo-dps.rows" && grep -q '^Quick resume|savestate_auto_save|/data/retroarch/retroarch.cfg|' "$OUT/rxo-dos.rows" ||
+    { echo "FAIL rocknix other systems: the RG DS's rows changed: $(tr '\n' ' ' < "$OUT/rxo-dos.rows") $(tr '\n' ' ' < "$OUT/rxo-dps.rows")"; fail=1; }
+# ROCKNIX's values read back: "label|value"
+rxoval() { v=$(grep "^$2|" "$OUT/rxo-$1.rows" | head -n 1 | cut -d'|' -f4); [ "$v" = "$3" ] || { echo "FAIL rocknix other systems: $2 shows '$v' (system.cfg: $3)"; fail=1; }; }
+rxoval ros "Quick resume" On; rxoval ros RetroAchievements Softcore
+rxoval rps Shader CRT; rxoval rps "Screen border" On; rxoval rps "Audio latency" "Default (64 ms)"
+# each one changed (right): its global key in system.cfg
+# rxoset <rows name> <section> <label> <expected line>
+rxoset() {
+    n=$(grep -n "^$3|" "$OUT/rxo-$1.rows" | head -n 1 | cut -d: -f1)
+    [ -n "$n" ] || return 0	# (reported above)
+    s="section $2"; i=1
+    while [ $i -lt "$n" ]; do s="$s; press down"; i=$((i + 1)); done
+    rxo set 1 "$s; rowstate; press right; rowstate"
+    grep -qxF "$4" "$RX/system.cfg" || { echo "FAIL rocknix other systems: $3 changed, no '$4' in system.cfg: $(tr '\n' ' ' < "$RX/system.cfg")"; fail=1; }
+}
+rxoset ros "Other systems" "Quick resume" 'global.autosave=0'
+rxoset ros "Other systems" RetroAchievements 'global.retroachievements.hardcore=1'
+rxoset rps "Picture & sound" Shader 'global.shaderset=sharp-bilinear-simple.glslp'
+rxoset rps "Picture & sound" "Screen border" 'global.bezel=none'
+rxoset rps "Picture & sound" "Audio latency" 'global.audiolatency=128'
+grep -qxF 'snes.ratio=4/3' "$RX/system.cfg" || { echo "FAIL rocknix other systems: a system's own setting was lost"; fail=1; }
+# (a shader picked in EmulationStation, not one of the row's: shown as it is, and kept while the row isn't changed)
+printf 'global.shaderset=crt-pi.glslp\n' > "$RX/system.cfg"
+rxorows rps2 1 "Picture & sound"; rxoval rps2 Shader crt-pi.glslp
+grep -qxF 'global.shaderset=crt-pi.glslp' "$RX/system.cfg" || { echo "FAIL rocknix other systems: EmulationStation's shader lost by opening the page"; fail=1; }
 # banana-ui as ROCKNIX's frontend: the systems from its es_systems.cfg, and the menu under sway on the Thor's two
 # outputs (the SDL display; skipped without sway, grim or a banana-ui built with SDL=1)
 sh "$HERE/../rocknix/tests/run.sh" || fail=1

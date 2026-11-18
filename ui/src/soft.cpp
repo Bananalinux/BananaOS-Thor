@@ -189,6 +189,7 @@ namespace banana
 			if (ident[s]) { sk[s] = 1; sx[s] = sy[s] = 0; }
 			scr[s].assign((size_t)SW[s] * SH[s], 0xff000000u);
 			cbuf[s].clear(); cdirty[s] = false;
+			drawn[s].clear();	// (laid out for the old stage: not to be drawn again)
 		}
 		W = SW[cur]; H = SH[cur];
 		invalidate();
@@ -438,9 +439,25 @@ namespace banana
 		auto t0 = std::chrono::steady_clock::now();
 		struct Timed { std::chrono::steady_clock::time_point t0; double& ms; ~Timed() { ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); } } timed{ t0, composeMs };
 		frameNo++;
+		drawn[cur] = rec[cur];
 		if (overlay) overlay(cur);
 		resolve();
 		std::vector<Item>& old = last[cur];
+		if (!replaying)
+		{
+			bool same = !full[cur] && items.size() == old.size();
+			for (size_t i = 0; same && i < items.size(); i++)
+			{
+				const Item& a = items[i];
+				const Item& b = old[i];
+				if (a == b) continue;
+				auto ta = (const SoftTex*)a.c.tex.get(), tb = (const SoftTex*)b.c.tex.get();
+				Item c = b;
+				c.c.tex = a.c.tex;
+				same = a.c.op == Cmd::DRAW && ta && tb && ta->stream && tb->stream && a == c;
+			}
+			settled[cur] = same;
+		}
 		if (!full[cur]) updateBase(old);
 		else
 		{
@@ -561,6 +578,22 @@ namespace banana
 		L.item.c = { Cmd::DRAW, lt, (float)u.x0, (float)u.y0, (float)lt->w, (float)lt->h, { 1, 1, 1, 1 } };
 		L.item.box = u;
 		L.item.opq = opaqueBox(L.item);
+	}
+
+	bool SoftBackend::replay(int screen, const rnds::TexPtr& from, const rnds::TexPtr& to)
+	{
+		if (screen < 0 || screen > 1 || !from || !to) return false;
+		std::vector<Cmd>& d = drawn[screen];
+		size_t n = 0;
+		for (const Cmd& c : d) n += c.op == Cmd::DRAW && c.tex == from;
+		if (n == 0 || !settled[screen]) return false;
+		beginScreen(screen);
+		rec[cur] = d;
+		for (Cmd& c : rec[cur]) if (c.op == Cmd::DRAW && c.tex == from) c.tex = to;
+		replaying = true;
+		endScreen();
+		replaying = false;
+		return true;
 	}
 
 	// a staged screen (setScreens): the canvas's coordinates onto the screen's. A solid fill over the whole canvas is a

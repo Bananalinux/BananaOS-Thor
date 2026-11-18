@@ -1339,6 +1339,10 @@ namespace banana
 		rnds::TexPtr videoTex;
 		std::string videoTexSrc;
 		bool videoDrawn = false, videoShowing = false;
+		// the last frame was a full one that drew the video once, on the top screen, and read nothing that moves by
+		// itself: its next frame can be drawn alone (renderVideoFrame). Anything that changes the menu clears it
+		bool videoAlone = false;
+		int videoDraws = 0, videoScreen = -1;
 		double videoShownAt = 0;	// (when its frames came up: the hook "videoAge")
 		mutable bool raWorking = false;	// a RetroAchievements answer is awaited (the menu looks again a few times a second)
 		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
@@ -1363,6 +1367,8 @@ namespace banana
 			int vw = 0, vh = 0;
 			if (video.take(videoSerial, px, vw, vh)) { videoTex = m->be->uploadXRGB(std::move(px), vw, vh); videoTexSrc = src; }
 			if (!videoTex || videoTexSrc != src || videoTex->w <= 0 || videoTex->h <= 0) return;
+			videoDraws++;
+			videoScreen = f.screen;
 			if (!videoShowing) { videoShownAt = now; fprintf(stderr, "banana-ui: video: %s with %s\n", src.substr(src.rfind('/') + 1).c_str(), video.decoderName().c_str()); }	// (the hook "videoAge": ms since its frames came up)
 			videoShowing = true;
 			uint32_t tc = 0xffffffff;
@@ -1735,6 +1741,11 @@ namespace banana
 			raWorking = false;
 			usedTime = false;
 			smoothMoving = false;
+			videoDraws = 0;
+			videoScreen = -1;
+			// (the video's hooks are read before its element draws: in the frame its first frame comes up they still say
+			// it isn't showing, and that frame's fade starts on the next. Not one to draw the next frames from)
+			const bool wasShowing = videoShowing;
 			Scope root;
 			root.resolve = [this](const std::string& n, EV& out) { return hook(n, out); };
 			for (int screen = 0; screen < 2; screen++)
@@ -1776,10 +1787,34 @@ namespace banana
 			s = s0; dk = 1;
 			lastFrame = monoMs();
 			videoAfterFrame();
+			videoAlone = videoDraws == 1 && videoScreen == 0 && wasShowing && videoShowing && !usedTime && !raWorking && !saver;
+		}
+		// the video's next frame alone: the last frame again with it (SoftBackend::replay), when nothing else can have
+		// changed since it was drawn - nothing moving by itself in it (time, an easing, a list scrolling, the launch), no
+		// pictures made since, no answer from RetroAchievements; the host asks only when it has nothing to draw itself
+		// (no input, no notice, no fade). No new frame yet: nothing drawn (as a full frame would have changed nothing)
+		bool videoFrame(bool animating)
+		{
+			if (!videoAlone || animating || usedTime || raWorking || ra::changed()) return false;
+			{
+				std::lock_guard<std::mutex> l(m->jm);
+				if (!done.empty()) return false;
+			}
+			if (!videoTex || video.path() != videoWant || videoTexSrc != videoWant) return false;
+			std::vector<uint32_t> px;
+			int vw = 0, vh = 0;
+			if (!video.take(videoSerial, px, vw, vh)) return true;
+			rnds::TexPtr next = m->be->uploadXRGB(std::move(px), vw, vh);
+			const bool ok = next && next->w == videoTex->w && next->h == videoTex->h && m->be->replay(0, videoTex, next);
+			videoTex = next;	// (not drawn alone: the full frame draws it)
+			if (!ok) { videoAlone = false; return false; }
+			lastFrame = monoMs();
+			return true;
 		}
 
 		bool renderChrome(const std::string& name, int screen)
 		{
+			videoAlone = false;	// (drawn into another view's screens: the last frame isn't the menu's)
 			auto it = screens.find(name + (screen == 0 ? ".top" : ".bottom"));
 			if (it == screens.end() || it->second.empty()) return false;
 			Scope root;
@@ -2069,6 +2104,7 @@ namespace banana
 
 	void LayoutMenu::setHome(int sys)
 	{
+		d->videoAlone = false;
 		// (the tabs home has no home view: the system's tab, its games; a system without a tab: the first tab's)
 		if (d->tabs)
 		{
@@ -2091,6 +2127,7 @@ namespace banana
 
 	void LayoutMenu::setLibrary(int sys, int game)
 	{
+		d->videoAlone = false;
 		mView = rnds::UI::LIBRARY;
 		mSys = sys;
 		mGame = game;
@@ -2102,6 +2139,7 @@ namespace banana
 
 	void LayoutMenu::trim()
 	{
+		d->videoAlone = false;
 		d->shapes.clear();
 		d->shapeBytes = 0;
 		d->shapeKeys.clear();
@@ -2111,6 +2149,7 @@ namespace banana
 
 	void LayoutMenu::quiet()
 	{
+		d->videoAlone = false;
 		trim();
 		// (the video's decoder thread went on decoding at its frame rate behind the dark screens; the next frame drawn
 		// after the wake starts it again, after its delay)
@@ -2123,6 +2162,7 @@ namespace banana
 
 	void LayoutMenu::dataChanged()
 	{
+		d->videoAlone = false;
 		d->rebuild();
 		d->texts.clear();
 	}
@@ -2150,6 +2190,7 @@ namespace banana
 
 	bool LayoutMenu::press(Button b)
 	{
+		d->videoAlone = false;
 		if (d->launchAt >= 0) return false;
 		std::string v = mView == rnds::UI::HOME ? "home" : "library";
 		auto& map = d->input[v];
@@ -2252,6 +2293,7 @@ namespace banana
 
 	bool LayoutMenu::touch(int screen, float x, float y, bool down)
 	{
+		d->videoAlone = false;
 		if (d->launchAt >= 0) return false;
 		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; return false; }
 		if (!mDown) return false;
@@ -2327,8 +2369,10 @@ namespace banana
 	}
 
 	void LayoutMenu::render() { d->render(); }
+	bool LayoutMenu::renderVideoFrame() { return d->videoFrame(animating()); }
 	bool LayoutMenu::setSaver(bool on)
 	{
+		d->videoAlone = false;
 		if (on && d->screens.find("saver.top") == d->screens.end() && d->screens.find("saver.bottom") == d->screens.end()) return false;
 		if (on && !d->saver) d->saverAt = d->now;
 		d->saver = on;

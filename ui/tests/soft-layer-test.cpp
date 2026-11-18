@@ -5,6 +5,8 @@
 //    rounds to 8 bits: a stack of see-through draws pre-blended differs by at most a step or two of 255)
 //  - where only one see-through draw (or none) is over the video, the result is exactly the long way's
 //  - a draw over the video that changes, comes or goes is never left out or shown stale (the layer goes with it)
+//  - replay (the last frame again with the video's next frame, the menu not laid out again) only once the draws have
+//    settled, only with a texture the screen drew, and drawing what the long way draws
 #include "soft.h"
 #include <cstdio>
 #include <cstdlib>
@@ -166,6 +168,31 @@ int main()
 	v = videoFrame(be, 16);
 	draw(be, t, v);
 	CHECK(compare(be, t, v) == 0);
+	// replay (a video's next frame alone, the menu not laid out again): only once the draws have settled - the
+	// frame after a change (here the invalidate above, then a moved plate) can't be drawn again from
+	{
+		rnds::TexPtr nv = videoFrame(be, 22);
+		CHECK(!be.replay(0, v, nv));		// (the frame after invalidate: drawn whole, nothing to compare with)
+		v = videoFrame(be, 23);
+		draw(be, t, v);					// the same draws but the video's frame: settled
+		t.fillX = 120;
+		v = videoFrame(be, 24);
+		draw(be, t, v);					// the plate moved: not settled
+		nv = videoFrame(be, 25);
+		CHECK(!be.replay(0, v, nv));
+		v = videoFrame(be, 26);
+		draw(be, t, v);
+		for (unsigned f = 27; f <= 30; f++)
+		{
+			nv = videoFrame(be, f);
+			CHECK(be.replay(0, v, nv));
+			v = nv;
+			CHECK(compare(be, t, v) <= 2);
+		}
+		// what the screen didn't draw last can't be swapped in it
+		CHECK(!be.replay(0, videoFrame(be, 99), videoFrame(be, 98)));
+		CHECK(!be.replay(1, v, videoFrame(be, 97)));
+	}
 	if (fails) { fprintf(stderr, "soft-layer: %d FAILED\n", fails); return 1; }
 	fprintf(stderr, "soft-layer: all passed\n");
 	return 0;

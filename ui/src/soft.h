@@ -104,6 +104,7 @@ namespace banana
 		void popClip() override;
 		void beginScreen(int screen) override;
 		void endScreen() override;
+		bool replay(int screen, const rnds::TexPtr& from, const rnds::TexPtr& to) override;
 
 		// drawn over every screen just before it ends (the menu's notices), so it is part of the screen's draw list
 		std::function<void(int screen)> overlay;
@@ -142,6 +143,11 @@ namespace banana
 			}
 		};
 		std::vector<Cmd> rec[2];
+		std::vector<Cmd> drawn[2];	// the last frame's draws before the overlay's (what replay draws again)
+		// the screen's last frame drawn by its owner (not replayed) was the one before it but for videos' frames: the
+		// draws had settled (a fade, a picture still loading, a hook that changed while the frame was laid out: not yet)
+		bool settled[2] = { false, false };
+		bool replaying = false;
 		std::vector<Item> items, last[2];
 		std::vector<uint8_t> dirty;	// the tiles to draw again (TW x TH pixels each, rows of tilesX)
 		int tilesX = 0, tilesY = 0;

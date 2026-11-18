@@ -27,6 +27,10 @@
 #                                         cycles= tte_s=<the kernel's time to empty> energy_mwh=<left in it>
 #                                         limit=<charge_control_end_threshold; 0 unset> limit_w=<1: writable>
 #                                         charger=usb|wireless|mains  controller=<percent> <name> (one a controller)
+#   handheld charge-limit off|<50-100>    (Settings > Sleep & power > Battery > Charge limit; the menu's start puts it
+#                                         back at each boot) charging stops at this percent and starts again 5 under
+#                                         it (charge_control_end/start_threshold); off: 100, charging to full. Nothing
+#                                         where the kernel has no writable threshold
 # (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
@@ -200,6 +204,24 @@ battery_info() {
         n=$(rd "$s/model_name"); echo "controller=$c ${n:-Controller}"
     done
 }
+# the charge limit: charge_control_end_threshold is "the level above which charging stops" (the kernel's power_supply
+# ABI, 0-100; it says nothing of 0, which the AYN Thor's qcom-battmgr reads until a limit is written, then clamps writes
+# to 55-100 and moves the start with the end). The start goes 5 under the end, written in the order that never puts
+# it above the end (a driver may refuse an end under the start). Off is 100: charging to full, as without a limit
+charge_limit() {
+    case $1 in off) end=100 ;; ''|*[!0-9]*) echo "handheld charge-limit off|<50-100>" >&2; return 2 ;; *) end=$1 ;; esac
+    [ "$end" -ge 50 ] && [ "$end" -le 100 ] || { echo "handheld charge-limit: $end is not 50-100" >&2; return 2; }
+    b=$(own_battery) || return 0
+    E=$b/charge_control_end_threshold; S=$b/charge_control_start_threshold
+    [ -e "$E" ] && writable "$E" || return 0
+    start=$((end - 5)); cur=$(rd "$S")
+    if [ -e "$S" ] && num "$cur" && [ "$end" -lt "$cur" ]; then
+        echo "$start" > "$S" 2>/dev/null; echo "$end" > "$E" 2>/dev/null
+    else
+        echo "$end" > "$E" 2>/dev/null; [ -e "$S" ] && writable "$S" && echo "$start" > "$S" 2>/dev/null
+    fi
+    return 0
+}
 stop_effect() { [ -f "$RUN/leds-effect.pid" ] && kill "$(cat "$RUN/leds-effect.pid")" 2>/dev/null; rm -f "$RUN/leds-effect.pid"; }
 
 case $1 in
@@ -296,6 +318,7 @@ sleep-now)
     exec ${BANANA_SYSTEMD_RUN:-systemd-run} --no-block --collect --quiet -p Environment=HOME=/storage "$TOOLS/rocknix-fake-suspend" power
     ;;
 battery) battery_info ;;
-*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery" >&2; exit 2 ;;
+charge-limit) charge_limit "$2"; exit $? ;;
+*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100>" >&2; exit 2 ;;
 esac
 exit 0

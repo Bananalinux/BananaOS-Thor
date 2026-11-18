@@ -722,6 +722,14 @@ namespace banana
 				if (br.cycles > 0)
 					add(BP, "moon", "Charge cycles", "How many times the battery has been charged in full, counted together.", "", "bat_cycles", { "" }, { "" }, Item::INFO);
 				add(BP, "gamepad", "Controllers", "The battery of each wireless controller connected.", "", "bat_ctrl", { "" }, { "" }, Item::INFO);
+				// Android's battery protection: charging stops at the limit (handheld charge-limit), where the kernel's
+				// threshold can be written. (Its effect on the AYN Thor's charger firmware is to be seen on the device)
+				if (br.limit >= 0 && br.limitWritable)
+				{
+					add(BP, "moon", "Charge limit", "Stops charging before full, which keeps the battery healthy longer when the handheld sits on the charger.",
+						menu, "charge_limit", { "Off", "80%", "90%" }, { "off", "80", "90" });
+					items.back().hints = { "Charges to full.", "Stops at 80% and charges again under 75%: the kindest to the battery.", "Stops at 90% and charges again under 85%." };
+				}
 			}
 		}
 		// the handheld's own extras where it has them (usr/libexec/banana/handheld caps: the AYN Thor's fan, stick lights and
@@ -1658,6 +1666,7 @@ namespace banana
 		}
 		if (it.key == "gpu_boost") spawn("/usr/libexec/banana/handheld", "gpu", v.c_str());
 		if (it.key == "poweroff_after_sleep_minutes" && getenv("BANANA_ROCKNIX")) spawn("/usr/libexec/banana/handheld", "poweroff-after", v.c_str());
+		if (it.key == "charge_limit") spawn(handheldTool().c_str(), "charge-limit", v.c_str());
 		if (it.key == "confirm_button") setenv("BANANA_CONFIRM", v == "bottom" ? "south" : "east", 1);	// (input.cpp reads it at every press)
 		if (it.key == "share") spawn("/usr/libexec/banana/share", v == "on" ? "up" : "down");
 		if (it.key == "share_login") spawn("/usr/libexec/banana/share", "restart");	// (nothing when it is off)

@@ -46,6 +46,22 @@ tp_fake "$TP/chg" "status=Charging;capacity=70;power_mw=12500;charger=usb"
 ts_run bat-chg "home 0; rows Sleep & power; section Battery; sleep 2000; sleep 10; rows Battery" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/chg/handheld"
 ts_check bat-chg "rows Sleep & power: Battery|Power off after sleeping="
 ts_check bat-chg "rows Battery: Status=Charging (USB)|Charge=70%|Power=12.5 W|Time left=Not on battery|Controllers=None$"
+# the charge limit (Battery's last row) where the kernel's threshold can be written: off, 80% or 90%, kept in
+# settings.conf and handed to handheld charge-limit; none where it can't (or there is none)
+tp_fake "$TP/lim" "status=Full;capacity=100;power_mw=0;limit=0;limit_w=1;charger=usb"
+ts_run bat-lim "home 0; rows Battery; section Battery; press up; rowstate; press right; sleep 300; rowstate" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/lim/handheld"
+ts_check bat-lim "rows Battery: Status|Charge|Power|Time left|Controllers|Charge limit=Off,80%,90%$"
+ts_check bat-lim "rowstate: row sel=[0-9]* Battery|Charge limit|charge_limit|.*|Off|choice"
+ts_check bat-lim "rowstate: row sel=[0-9]* Battery|Charge limit|charge_limit|.*|80%|choice"
+sleep 0.3
+grep -qx 'charge-limit 80' "$TP/lim/log" 2>/dev/null || { echo "FAIL thor battery: no handheld charge-limit 80: $(cat "$TP/lim/log" 2>/dev/null)"; fail=1; }
+grep -q '^charge_limit = 80$' "$TS/data/settings.conf" || { echo "FAIL thor battery: charge_limit not kept"; fail=1; }
+sed -i '/^charge_limit *=/d' "$TS/data/settings.conf"
+tp_fake "$TP/limro" "status=Full;capacity=100;power_mw=0;limit=0;limit_w=0"
+ts_run bat-limro "home 0; rows Battery" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/limro/handheld"
+ts_not bat-limro "Charge limit"
+ts_run bat-limnone "home 0; rows Battery" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/chg/handheld"
+ts_not bat-limnone "Charge limit"
 # the RG DS (bananad's battery) and the Thor's own image: no Battery page
 ts_run bat-rgds "home 0; rows Sleep & power" BANANA_BOARD=rgds BANANA_HANDHELD="$TP/chg/handheld"
 ts_not bat-rgds "Battery"

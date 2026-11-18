@@ -121,6 +121,27 @@ got=$(bat | tr '\n' ';')
 rm -f "$B/battery/current_now"; w battery/health Unknown; w battery/status Discharging; chmod 444 "$B/battery/charge_control_end_threshold"
 got=$(bat | tr '\n' ';')
 case $got in "status=Discharging;capacity=63;power_mw=-39029;cycles=41;limit=0;limit_w=0;charger=usb;"*) ;; *) bad "battery, power_now only: $got" ;; esac
+# the charge limit (handheld charge-limit): charge_control_end_threshold, the ABI's "level above which charging
+# stops" (0-100; it says nothing of 0, which the Thor reads while none is set: qcom-battmgr keeps 0 until a write), and
+# the start threshold 5 below it, the order chosen so the start is never above the end; off is 100 (and 95): charging
+# to full again. Read-only, missing or a bad value: nothing written
+chmod 644 "$B/battery/charge_control_end_threshold"
+E=$B/battery/charge_control_end_threshold; S=$B/battery/charge_control_start_threshold
+lim() { BANANA_SYS="$T/bat" sh "$H" charge-limit "$@"; }
+lim 80; [ "$(cat "$E") $(cat "$S")" = "80 75" ] || bad "charge-limit 80: $(cat "$E") $(cat "$S")"
+lim 90; [ "$(cat "$E") $(cat "$S")" = "90 85" ] || bad "charge-limit 90: $(cat "$E") $(cat "$S")"
+# (down from 90/85 to 80: the start first, or a driver refusing an end under the start would keep 90)
+lim 80; [ "$(cat "$E") $(cat "$S")" = "80 75" ] || bad "charge-limit 90 to 80: $(cat "$E") $(cat "$S")"
+lim off; [ "$(cat "$E") $(cat "$S")" = "100 95" ] || bad "charge-limit off: $(cat "$E") $(cat "$S")"
+lim 7 2>/dev/null && bad "charge-limit 7 taken"
+lim abc 2>/dev/null && bad "charge-limit abc taken"
+[ "$(cat "$E")" = 100 ] || bad "a bad charge limit was written: $(cat "$E")"
+chmod 444 "$E"; lim 80 2>/dev/null; [ "$(cat "$E")" = 100 ] || bad "a read-only threshold was written"
+# (no threshold at all: nothing, and no error)
+BANANA_SYS="$T/none" sh "$H" charge-limit 80 || bad "charge-limit with no battery failed"
+# the menu's start (start_banana.sh) puts the limit Settings keeps back at every boot, as the other rows of the handheld
+grep -q 'handheld charge-limit "$(conf charge_limit)"' "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" ||
+    bad "start_banana.sh doesn't put the charge limit back at boot"
 # no battery at all: nothing
 [ -z "$(BANANA_SYS="$T/none" sh "$H" battery)" ] || bad "battery on a handheld without one"
 [ $fail = 0 ] && echo "handheld: all passed"

@@ -35,6 +35,10 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     [ -x "$S/kit/bananads/bananads" ] && [ -f "$S/kit/bananads/bananads-install.sh" ] && [ -n "$(ls "$S/kit/bananads/shaders")" ] || f "stage: no BananaDS in kit/"
     [ -f "$S/kit/banana-bootsplash.service" ] || f "stage: no banana-bootsplash.service in kit/"
 fi
+# no function in the installer is named after a program it runs (an install() hid /usr/bin/install: endless staging)
+for fn in $(sed -n 's/^\([a-z_][a-z_0-9]*\)() {.*/\1/p' "$HERE/../tools/rocknix-sideload.sh"); do
+    command -v "$fn" >/dev/null 2>&1 && f "tools/rocknix-sideload.sh defines $fn(), which hides the $fn program"
+done
 rm -rf "$T"
 [ $fail = 0 ] && echo "sideload-kit: all passed"
 exit $fail

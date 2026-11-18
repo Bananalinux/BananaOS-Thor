@@ -19,9 +19,9 @@ KIT=$HERE/rocknix/sideload
 CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
 BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
-BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide/bananads}
+BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide}
 
-build() {
+cmd_build() {
     local cxx=$CROSS/bin/aarch64-linux-g++ pc=$CROSS/bin/pkg-config
     [ -x "$cxx" ] || { echo "no aarch64 g++ in $CROSS/bin (CROSS=)"; exit 1; }
     local common=(CXX="$cxx" PKG_CONFIG="$pc" CXXFLAGS=-O2 -j"$(nproc)")
@@ -88,7 +88,9 @@ stage() {
     fi
 }
 
-install() {
+# (not "install": a function of that name hides the install program stage() uses, and each install -m called
+# this again, staging into a new temporary directory each time until /tmp was full, 2026-11-18)
+cmd_install() {
     local host=${1:?host}
     T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
     stage "$T/root"
@@ -133,7 +135,7 @@ systemctl is-active bananasway.service
 '
 }
 
-uninstall() {
+cmd_uninstall() {
     local host=${1:?host} purge=${2:-}
     "${SSH[@]}" "root@$host" "
 set -e
@@ -153,9 +155,9 @@ echo 'EmulationStation is back'
 }
 
 case ${1:-} in
-build) build ;;
-install) install "${2:-}" ;;
+build) cmd_build ;;
+install) cmd_install "${2:-}" ;;
 stage) [ -n "${2:-}" ] || { echo "stage <dir>"; exit 1; }; mkdir -p "$2"; stage "$2/root" ;;
-uninstall) uninstall "${2:-}" "${3:-}" ;;
+uninstall) cmd_uninstall "${2:-}" "${3:-}" ;;
 *) sed -n '2,13p' "$0"; exit 1 ;;
 esac

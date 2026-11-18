@@ -1316,7 +1316,11 @@ namespace banana
 				{
 					usedTime = true;	// (frames go on until it is in)
 					const float p = (float)((now - hd.since) / fadeMs), e = p * p * (3 - 2 * p);
-					if (hd.prevVideo.tex) drawVideoFrame(hd.prevVideo); else drawFitted(hd.prev, x, y, iw, ih, tint);
+					// (the old out as the new comes in, both over what is under them: a background drawn see-through (the Thor
+					// OLED's at 34 %) faded in over the old one at full showed the old one through it until the fade's end,
+					// then dropped a step - the flash the owner saw, 2026-11-18)
+					if (hd.prevVideo.tex) { VideoFrame v = hd.prevVideo; v.alpha *= 1 - e; drawVideoFrame(v); }
+					else { rnds::Color t1 = tint; t1.a *= 1 - e; drawFitted(hd.prev, x, y, iw, ih, t1); }
 					rnds::Color t2 = tint; t2.a *= e;
 					drawFitted(im, x, y, iw, ih, t2);
 					return;
@@ -1350,7 +1354,9 @@ namespace banana
 			if (hd.drawn != frameNo)
 			{
 				const bool hidden = hd.drawn + 1 < frameNo;
-				if (hidden && lastVideo.tex && lastVideo.frame + 1 >= frameNo) { hd.prevVideo = lastVideo; hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); }
+				// (the video stops being drawn a frame before the picture comes back - its own src changes first: a few
+				// frames' grace)
+				if (hidden && lastVideo.tex && lastVideo.frame + 3 >= frameNo) { hd.prevVideo = lastVideo; hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); }
 				hd.drawn = frameNo;
 			}
 			return hd;

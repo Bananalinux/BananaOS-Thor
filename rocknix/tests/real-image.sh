@@ -20,7 +20,8 @@
 #    ROCKNIX's ledcontrol, analog_sticks_ledcontrol, gpu_overclock and fancontrol, backlight against ROCKNIX's
 #    brightness, run-rocknix's settings read back by ROCKNIX's get_setting, Wi-Fi (a stand-in nmcli), usb-debug over
 #    ROCKNIX's usbgadget, pc-games, update (HW_UPDATE=local), sysstat, the archive tools pc-games and steam use.
-# 3. With the build: each binary's libraries and symbol versions in the image (readelf); with 2 as well, banana-ui
+# 3. With the build: each binary's libraries and symbol versions in the image (readelf), the sideload's banana-libcheck
+#    passing them on the image; with 2 as well, banana-ui
 #    headless at the Thor's two screens from the installed package's paths, the converted systems and the Thor OLED
 #    theme ($OUT/real-*.png), and BANANA_REAL_SWAY=1 adds ROCKNIX's own sway headless (pixman) with the Thor's lines
 #    and start_banana.sh as bananasway starts it ($OUT/real-sway-*.png; a minute or more under qemu).
@@ -347,6 +348,17 @@ for b in bins:
     print('real-image: %s: %s; up to %s, %s' % (os.path.basename(b), ' '.join(sorted(libs)), g[-1] if g else '-', x[-1] if x else '-'))
 sys.exit(bad)
 EOF
+    # the sideload's boot guard (rocknix/sideload/banana-libcheck) passes these binaries on this image: laid out as
+    # /storage/.banana (the overlay's usr/bin, the bundled libssh2.so.1 from the cross sysroot, bin/banana-bootsplash)
+    LC=$T/libcheck; mkdir -p "$LC/root/usr/bin" "$LC/root/usr/lib" "$LC/bin"
+    for b in $bins; do cp "$b" "$LC/root/usr/bin/"; done
+    SSH2=${CROSS:-/data2/BananaLinux-thor/output/thor/host}/aarch64-buildroot-linux-gnu/sysroot/usr/lib/libssh2.so.1
+    if [ -f "$SSH2" ]; then cp -L "$SSH2" "$LC/root/usr/lib/"; else rm -f "$LC/root/usr/bin/banana-fetch"; echo "real-image: no libssh2.so.1 ($SSH2): banana-fetch left out of banana-libcheck"; fi
+    BS=$(dirname "$(echo $bins | cut -d' ' -f1)")/banana-bootsplash
+    [ -f "$BS" ] && cp "$BS" "$LC/bin/"
+    LIBCHECK_ROOT=$R BANANA_DIR=$LC sh "$HERE/sideload/banana-libcheck" 2>/dev/null ||
+        bad "banana-libcheck refuses this build on the image: $(sed -n '3,$p' "$LC/libcheck.failed" | tr '\n' '|')"
+    [ -s "$LC/libcheck.ok" ] && echo "real-image: banana-libcheck passes $(ls "$LC/root/usr/bin" "$LC/root/usr/lib" "$LC/bin" | grep -c '^[a-z]') files"
     if [ -n "$part2" ]; then
         # the package's files where package.mk puts them (the menu's assets, themes, the binaries), then the menu's start
         # as start_banana.sh does it, banana-ui headless at the Thor's screens

@@ -2,7 +2,7 @@
 # The sideload's kit parts beside the menu: bananads-install.sh (BananaDS into /storage/bananads) on a made-up
 # destination: the first install brings the kit's bananads.conf; a second keeps the owner's conf, saves and states,
 # keeps the replaced binary as bananads.prev; a kit without the binary is refused. And tools/rocknix-sideload.sh's
-# stage puts BananaDS (when its aarch64 build is there) and the boot animation's unit in kit/.
+# stage puts BananaDS (when its aarch64 build is there), the boot animation's unit and banana-libcheck in kit/.
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 I=$HERE/sideload/bananads/bananads-install.sh
 fail=0
@@ -34,7 +34,11 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     bash "$HERE/../tools/rocknix-sideload.sh" stage "$S" >/dev/null 2>&1 || f "stage failed"
     [ -x "$S/kit/bananads/bananads" ] && [ -f "$S/kit/bananads/bananads-install.sh" ] && [ -n "$(ls "$S/kit/bananads/shaders")" ] || f "stage: no BananaDS in kit/"
     [ -f "$S/kit/banana-bootsplash.service" ] || f "stage: no banana-bootsplash.service in kit/"
+    [ -x "$S/kit/banana-libcheck" ] || f "stage: no banana-libcheck in kit/"
 fi
+# install puts the boot guard where banana-root.service runs it
+grep -q 'install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck' "$HERE/../tools/rocknix-sideload.sh" ||
+    f "install doesn't put banana-libcheck in /storage/.banana/bin (banana-root.service's ExecStartPre)"
 # no function in the installer is named after a program it runs (an install() hid /usr/bin/install: endless staging)
 for fn in $(sed -n 's/^\([a-z_][a-z_0-9]*\)() {.*/\1/p' "$HERE/../tools/rocknix-sideload.sh"); do
     command -v "$fn" >/dev/null 2>&1 && f "tools/rocknix-sideload.sh defines $fn(), which hides the $fn program"

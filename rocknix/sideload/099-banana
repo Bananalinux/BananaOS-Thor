@@ -8,6 +8,12 @@
 P=/storage/.config/profile.d/099-banana-ui_service
 if [ "$(get_setting banana.frontend 2>/dev/null)" = "0" ] || ! grep -q " /run/banana-root overlay " /proc/mounts; then
   rm -f "${P}"
+  # banana-root.service's banana-libcheck kept the overlay down (a ROCKNIX update without the menu's libraries): a toast
+  # in EmulationStation once its sway and mako are up
+  F=/storage/.banana/libcheck.failed
+  [ -s "${F}" ] && ! grep -q " /run/banana-root overlay " /proc/mounts &&
+    systemd-run --on-active=40 --unit=banana-libcheck-note /usr/bin/mako-notify \
+      "BananaOS menu off: this ROCKNIX lacks libraries it needs. See ${F}" >/dev/null 2>&1
   exit 0
 fi
 echo 'UI_SERVICE="sway.service bananasway.service"' > "${P}"

@@ -98,11 +98,12 @@ namespace banana
 			vs = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
 			if (vs < 0) { fail(); break; }
 			AVStream* st = fmt->streams[vs];
-			// the handheld's own video decoder first, where FFmpeg has a V4L2 one for the codec and the kernel one (the AYN
-			// Thor: qcom-iris, h264_v4l2m2m): the CPU then only scales. Else FFmpeg's, without the deblocking filter (a
-			// dimmed background: the picture barely changes, the decoding costs a good part less)
+			// FFmpeg's decoder, without the deblocking filter (a dimmed background: the picture barely changes, the decoding
+			// costs a good part less); the handheld's own V4L2 one (the AYN Thor: qcom-iris, h264_v4l2m2m) only when asked
 			const AVCodec* codec = nullptr;
-			if (!getenv("BANANA_VIDEO_SW"))
+			// (opt-in, BANANA_VIDEO_HW=1: on the Thor its frames turned some games' backgrounds green at a video's start,
+			// 2026-11-18, and the decoding wasn't the cost - drawing the screen over each frame is)
+			if (getenv("BANANA_VIDEO_HW") && !strcmp(getenv("BANANA_VIDEO_HW"), "1"))
 			{
 				const char* hw = st->codecpar->codec_id == AV_CODEC_ID_H264 ? "h264_v4l2m2m" : st->codecpar->codec_id == AV_CODEC_ID_HEVC ? "hevc_v4l2m2m" :
 					st->codecpar->codec_id == AV_CODEC_ID_VP9 ? "vp9_v4l2m2m" : nullptr;

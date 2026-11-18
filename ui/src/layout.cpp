@@ -2101,6 +2101,18 @@ namespace banana
 		d->texts.clear();
 	}
 
+	void LayoutMenu::quiet()
+	{
+		trim();
+		// (the video's decoder thread went on decoding at its frame rate behind the dark screens; the next frame drawn
+		// after the wake starts it again, after its delay)
+		d->video.close();
+		d->videoTex.reset();
+		d->videoTexSrc.clear();
+		d->videoWant.clear();
+		d->videoShowing = false;
+	}
+
 	void LayoutMenu::dataChanged()
 	{
 		d->rebuild();

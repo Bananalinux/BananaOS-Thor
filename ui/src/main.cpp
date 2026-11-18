@@ -3099,6 +3099,11 @@ int main(int argc, char** argv)
 	// what a change on the settings screen means for the menu (called with uiLock held)
 	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
 	TopGhost topGhost;	// the top screen's fade as the selection moves (the Thor)
+	// ROCKNIX's sleep (its power key, the lid, Settings > Sleep: rocknix-fake-suspend's flag files while it lasts): the
+	// screens are off and games frozen, but the menu wasn't - a video background went on decoding, frames went on being
+	// drawn. While a flag is there nothing is drawn, the video stops and the caches go (Menu::quiet)
+	bool asleep = false;
+	double asleepAt = 0;
 	double shotNoticeAt = 0;	// the quick menu's Screenshot: its banner, once the shot is taken (it would be in it)
 	auto applySettings = [&](Settings::Result r)
 	{
@@ -4659,10 +4664,30 @@ int main(int argc, char** argv)
 			if (now - shotNoticeAt < 3000) { bsNotice.show("Screenshot saved", "Both screens, in roms/screenshots.", 1, 0x6fdc87, now); dirty = true; }
 			shotNoticeAt = 0;
 		}
+		if (now - asleepAt >= 1000)
+		{
+			asleepAt = now;
+			const char* fl = getenv("BANANA_SLEEP_FLAGS");	// (the tests: a folder standing in for /var/run)
+			const std::string dir = fl && *fl ? fl : "/var/run";
+			const bool s = access((dir + "/power-fake-suspend-active.flag").c_str(), F_OK) == 0 || access((dir + "/lid-closed.flag").c_str(), F_OK) == 0;
+			if (s != asleep)
+			{
+				asleep = s;
+				logf("sleep: %s", s ? "asleep: quiet" : "awake");
+				if (s) { std::lock_guard<std::mutex> l(worker.uiLock); ui->quiet(); }
+				else
+				{
+					// (waking is the hands back: the idle timers and the screensaver count from now, a dim goes)
+					dirty = true;
+					saver.last = now;
+					idleDo(menuIdle, menuIdle.activity(now), ownLevel);
+				}
+			}
+		}
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			want = dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0));
+			want = !asleep && (dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0)));
 		}
 		// the next frame is drawn while the last one's flips are still pending (present copies it out, so the canvas is
 		// free again at once), and handed over when both panels have flipped: drawing (~10 ms on the RG DS) and the wait
@@ -4726,6 +4751,7 @@ int main(int argc, char** argv)
 		int toMinute = (int)((60 - wall % 60) * 1000);
 		if (timeout < 0 || timeout > toMinute) timeout = want || drawn ? timeout : toMinute;
 		if (shotNoticeAt > 0) { int s = std::max(1, (int)(shotNoticeAt - now)); if (timeout < 0 || s < timeout) timeout = s; }
+		if (asleep) timeout = 1000;	// (asleep: only the flag's end is waited for, a look a second)
 		int r = rep.wait(now);
 		if (r >= 0 && (timeout < 0 || r < timeout)) timeout = r;
 		bool rescanCan;

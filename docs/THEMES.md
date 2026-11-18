@@ -222,7 +222,7 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |
 | `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index`, and the theme's own `systems` words (`sys.short`) |
-| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName` |
+| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName box3d boxShape` |
 | `item.*`, `i`, `n`, `sel`, `rel`, `pos`, `first`, `last`, `ix`, `iy` | inside a list item: its own system's or game's fields (as above; `key label` for hints), its index, the count, whether it is selected, its distance from the selection (`rel` whole, `pos` eased), and where the list put it |
 | your `vars`, a component's `with` | |
 
@@ -233,11 +233,13 @@ own hooks by system: `sys.<key>` and, in a list, `item.<key>` (`""` for a system
 names for its tab strip and the years beside the makers).
 
 Pictures from hooks (`sys.icon`, `game.art`...) are full paths. A theme's own files are relative to its JSON file.
-`game.romIcon` is a DS game's own icon from its ROM.
+`game.romIcon` is a DS game's own icon from its ROM. `game.boxShape` is the case a `box3d` element builds for the game
+(`"ds"`, `"ps2"`, `"psx"`, `"card-snes"`...; `"ready"` when `game.box3d`, a ready-made 3D render, is there; `""` for a
+system with no case known, where a theme keeps its flat cover).
 
 ## Elements
 
-An element is an object with a `type`: `rect`, `text`, `image`, `group` or `list`. Without a `type`, it is a group if
+An element is an object with a `type`: `rect`, `text`, `image`, `box3d`, `group` or `list`. Without a `type`, it is a group if
 it has `children`, text if it has `text`, an image if it has `src`, a list if it has `source`, and a rect otherwise.
 An array of elements is a group of them.
 
@@ -291,6 +293,18 @@ What can be done to the fitted picture (once, when it is made; an animated value
 | `tilt`, `perspective`, `pivot` | swung by degrees round the upright line through `pivot`, as a door (CSS's `rotateY`), seen from `perspective` units away (default 1000): `"tilt": 9, "pivot": [0, 0.5]` is a game's case seen a little from the side |
 
 Only the picture turns: an image's children and the boxes round it stay upright.
+
+### box3d
+
+A game's box in 3D, built from its 2D cover (`src`): the case its system's games came in (a DS case, a DVD-style keep
+case, a CD jewel case, a cardboard box of the cover's own shape...) with the cover on its front, the spine and edges
+coloured from the cover's own edges, lit and seen a little from the side; contained in the element's box. `system`
+picks the case (`"{game.systemId}"`), or `shape` names one; `yaw` (degrees, default 22: the spine shows), `pitch`
+(default 5: its top shows), `light` (the shine, 0..3, default 1), `align` / `valign` (-1, 0, 1: where it sits when its
+shape leaves room); `ready`: a ready-made 3D render (`"{game.box3d}"`: media/box3d/, or EmulationStation's
+images/X-box3d.png) drawn as it is instead. A cover that already is a 3D render (transparent in its corners) is drawn
+as it is too. Made off the main thread once a game, size and angle (tens of milliseconds) and kept with the other
+pictures; `hold` and `fadeIn` work as an image's.
 
 ### group
 

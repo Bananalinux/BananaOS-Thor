@@ -126,7 +126,7 @@ namespace banana
 		bool pcHub() const;
 		std::string pcState() const;	// (for the tests: where the page is and what it shows)
 		void openPcGames();
-		bool takePcLaunch(std::string& file) { if (pcLaunch.empty()) return false; file.swap(pcLaunch); pcLaunch.clear(); return true; }
+		bool takeShelfLaunch(std::string& file) { if (shelfLaunch.empty()) return false; file.swap(shelfLaunch); shelfLaunch.clear(); return true; }
 		std::string ownerName() { return dsName(); }
 		std::string setupState();	// (the tests) the slide, its choices and the checks' results, as a line	// the DS's name ("" none): the Welcome says it
 		// banana/setup-step: the slide a setup was on ("" none) and whether it was the boot's
@@ -965,7 +965,8 @@ namespace banana
 		std::vector<PcGame> pcGames;
 		std::vector<PcRow> pcRows;
 		std::vector<std::string> pcExes;
-		std::string pcTool, pcExe, pcDlId, pcDlState, pcLaunch;
+		std::string pcTool, pcExe, pcDlId, pcDlState;
+		std::string shelfLaunch;	// a game file for the menu to start as from its shelf (takeShelfLaunch): a PC game's Play, Calibrate sticks
 		int pcSel = 0, pcTop = 0, pcFilter = 0, pcLevel = 0, pcRow = 0, pcDlPct = 0;
 		bool pcArm = false, pcRefreshing = false;
 		double pcPollAt = 0;

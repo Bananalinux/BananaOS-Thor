@@ -8,7 +8,7 @@ mkdir -p "$TS/run" "$TS/ds"
 rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/data/wifi.conf"
 [ ! -f "$TS/data/settings.conf" ] || sed -i '/^theme *=/d' "$TS/data/settings.conf"
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
-printf '#!/bin/sh\necho "$*" >> "%s/handheld.log"\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' "$TS" > "$TS/handheld"; chmod +x "$TS/handheld"
+printf '#!/bin/sh\necho "$*" >> "%s/handheld.log"\n[ "$1" = caps ] && echo "fan leds gpuboost${HH_CAPS:+ $HH_CAPS}"\nexit 0\n' "$TS" > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log
 ts_run() {
     n=$1; scr=$2; shift 2

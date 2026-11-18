@@ -240,7 +240,7 @@ namespace banana
 			if (pcRow >= n || pcSel >= (int)pcGames.size()) return NONE;
 			const PcGame g = pcGames[pcSel];
 			const std::string id = pcRows[pcRow].id;
-			if (id == "play") { pcLaunch = g.file; close(); return CLOSED; }
+			if (id == "play") { shelfLaunch = g.file; close(); return CLOSED; }
 			if (id == "get" && !steamTool.empty())
 			{
 				pcDlId = g.appid; pcDlPct = 0; pcDlState = "downloading";

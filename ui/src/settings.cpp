@@ -215,6 +215,13 @@ namespace banana
 		while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.pop_back();
 		return m == "file_transfer" || m == "network" || m == "disabled" ? m : "";
 	}
+	// ROCKNIX's stick calibration (its Tools shelf's Calibrate Gamepad: /storage/.config/modules, es_systems.cfg's tools
+	// folder); BANANA_ROCKNIX_MODULES stands in for the folder in the tests
+	static std::string gpcalPath()
+	{
+		const char* m = getenv("BANANA_ROCKNIX_MODULES");
+		return std::string(m && *m ? m : "/storage/.config/modules") + "/GPcal.sh";
+	}
 	static std::string rocknixSettingsFile()
 	{
 		const char* s = getenv("ROCKNIX_SETTINGS");	// (the tests')
@@ -768,7 +775,8 @@ namespace banana
 				pclose(f);
 			}
 			hhCaps = caps;
-			if (!caps.empty())
+			// (faceswap is System > Controls' row, not this page's)
+			if (caps.find("fan") != std::string::npos || caps.find("leds") != std::string::npos || caps.find("gpuboost") != std::string::npos)
 			{
 				add(P, "gear", "Fan, lights & speed", "The fan, the lights round the sticks and the GPU's top speed.", "", "handheld", {}, {}, Item::PAGE);
 				const char* HH = "Fan, lights & speed";
@@ -1118,6 +1126,29 @@ namespace banana
 			add(S, "gear", "Time zone", "Your time zone, for the clock and your games. Summer time is included.",
 				menu, "timezone", names, tzs);
 		}
+		// System > Controls (as ROCKNIX's frontend): the face buttons' layout for everything (InputPlumber's profile:
+		// handheld face-buttons, where handheld caps says faceswap) and ROCKNIX's own stick calibration (its Tools
+		// shelf's Calibrate Gamepad, GPcal.sh: the rsinput driver's ranges and dead zones, written as you calibrate and
+		// kept by the tool for the next boot). Each row only where it does something; the page only with one of them. (No
+		// dead zone row of its own: the driver's dead zones are the calibration's, which the tool works out and keeps)
+		if (getenv("BANANA_ROCKNIX"))
+		{
+			const bool swap = hhCaps.find("faceswap") != std::string::npos, cal = access(gpcalPath().c_str(), F_OK) == 0;
+			if (swap || cal)
+			{
+				add(S, "gamepad", "Controls", "The face buttons' layout and the sticks' calibration.", "", "controls", {}, {}, Item::PAGE);
+				const char* CT = "Controls";
+				if (swap)
+				{
+					add(CT, "gamepad", "Face buttons", "Where A, B, X and Y are, in games and in the menu.", menu, "face_buttons",
+						{ "As labelled", "Swapped" }, { "normal", "swapped" });
+					items.back().hints = { "Each button does what its label says.", "A and B swap places, and X and Y: the Nintendo layout on Xbox labels, or the other way round." };
+				}
+				if (cal)
+					add(CT, "gamepad", "Calibrate sticks", "ROCKNIX's calibration for the sticks and triggers: their centre, reach and dead zones. Save in it keeps them for the next start. Settings closes while it runs.",
+						"", "calibrate_sticks", { "" }, { "" }, Item::ACTION);
+			}
+		}
 		add(S, "gear", "Updates", "New versions of Banana: checking, installing, and going back.", "", "sys_updates", {}, {}, Item::PAGE);
 		add(S, "picture", "Box art", "Covers, title screens, genres and years for your games: fetching them, and where they come from.", "", "sys_boxart", {}, {}, Item::PAGE);
 		// the Updates page (System > Updates)
@@ -1340,7 +1371,7 @@ namespace banana
 			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
 			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
-			{ "System", { "Updates", "Language", "Time zone", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
+			{ "System", { "Updates", "Language", "Time zone", "Controls", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
 			{ "SuperDrastic", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Threaded 3D", "Microphone", "Low latency (experimental)", "Hotkeys", "Reset buttons", "Reset DraStic" } },
 			{ "BananaDS", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Timing", "DS CPU speed", "Microphone", "Mic sensitivity", "Edge marking", "Fog", "Low latency (experimental)", "Hotkeys", "Reset BananaDS" } },
 			{ "Picture & sound", { "Shader", "Screen border", "VSync", "Audio latency" } },
@@ -1717,6 +1748,7 @@ namespace banana
 		if (it.key == "gpu_boost") spawn("/usr/libexec/banana/handheld", "gpu", v.c_str());
 		if (it.key == "poweroff_after_sleep_minutes" && getenv("BANANA_ROCKNIX")) spawn("/usr/libexec/banana/handheld", "poweroff-after", v.c_str());
 		if (it.key == "charge_limit") spawn(handheldTool().c_str(), "charge-limit", v.c_str());
+		if (it.key == "face_buttons") spawn(handheldTool().c_str(), "face-buttons", v.c_str());
 		if (it.key == "confirm_button") setenv("BANANA_CONFIRM", v == "bottom" ? "south" : "east", 1);	// (input.cpp reads it at every press)
 		if (it.key == "share") spawn("/usr/libexec/banana/share", v == "on" ? "up" : "down");
 		if (it.key == "share_login") spawn("/usr/libexec/banana/share", "restart");	// (nothing when it is off)
@@ -1747,6 +1779,7 @@ namespace banana
 				{ "sys_boxart", "Box art" },
 				{ "menu_look", "Menu look" },
 				{ "handheld", "Fan, lights & speed" },
+				{ "controls", "Controls" },
 				{ "battery_page", "Battery" },
 				{ "ds_buttons", "DS buttons" },
 				{ "ra_buttons", "Other systems buttons" },
@@ -1836,6 +1869,9 @@ namespace banana
 		if (it.kind == Item::ACTION)
 		{
 			if (dir <= 0) { armed = -1; return MOVED; }
+			// Calibrate sticks: ROCKNIX's tool started by the menu as a game of the Tools shelf (as a tap on its tile: the
+			// menu steps aside while it runs and comes back after); one press, it changes nothing until you save in it
+			if (it.key == "calibrate_sticks") { armed = -1; shelfLaunch = gpcalPath(); close(); return CLOSED; }
 			if (it.key == "dev_hide" && armed == sel)
 			{
 				armed = -1;

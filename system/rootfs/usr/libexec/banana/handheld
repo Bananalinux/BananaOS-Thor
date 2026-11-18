@@ -3,7 +3,7 @@
 # that can clock higher), for Settings > Handheld. The work is ROCKNIX's tools': fancontrol (its cooling.profile), the
 # Thor's ledcontrol and analog_sticks_ledcontrol, the SM8550's gpu_overclock; its settings are kept the same, so its own
 # menus and its boot agree.
-#   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost
+#   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost, faceswap
 #   handheld fan quiet|moderate|aggressive|custom
 #   handheld leds off|battery|system|<colour> [low|medium|high]
 #                                         the stick lights: off, the battery's colour (ROCKNIX's), the colour of the
@@ -31,7 +31,11 @@
 #                                         back at each boot) charging stops at this percent and starts again 5 under
 #                                         it (charge_control_end/start_threshold); off: 100, charging to full. Nothing
 #                                         where the kernel has no writable threshold
-# (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file)
+#   handheld face-buttons normal|swapped  (Settings > System > Controls, ROCKNIX) A/B and X/Y as labelled, or swapped:
+#                                         an InputPlumber profile (ROCKNIX's default.yaml, the swaps added) loaded into
+#                                         its composite devices; fails while InputPlumber has none (the start retries)
+# (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file,
+# BANANA_INPUTPLUMBER for /usr/share/inputplumber)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
 DATA=${BANANA_DATA:-/data/banana}
@@ -55,6 +59,38 @@ fi
 # (max_freq is only a ceiling: a boost is there to offer only if the kernel's table has the 1 GHz clock. Linux 7.2's
 # for the Adreno 740 ends at 680 MHz, so BananaOS's Thor image has none until its device tree adds one)
 has_gpu() { [ -x "$GPU_OC" ] || grep -qw 1000000000 "$GPUFREQ/available_frequencies" 2>/dev/null; }
+# InputPlumber (ROCKNIX's input daemon: the pad and its keys merged into one virtual pad, which the menu and the games
+# read): its default profile, which the composite devices load as they start, and busctl to load another over D-Bus
+IP=${BANANA_INPUTPLUMBER:-/usr/share/inputplumber}
+has_faceswap() { [ -r "$IP/profiles/default.yaml" ] && [ -x "$TOOLS/busctl" ]; }
+# face_buttons <normal|swapped>: the profile into every composite device InputPlumber has (the handheld's own pad, and
+# a controller it manages: the layout is the system's). Swapped is ROCKNIX's default.yaml with four mappings after its
+# own (its last key must be "mapping:", the list they join), written to /run/banana: InputPlumber runs outside the
+# menu's namespace, where the overlay's /usr/share/banana isn't, and reads it from there
+face_buttons() {
+    case $1 in
+    normal) prof=$IP/profiles/default.yaml ;;
+    swapped)
+        prof=$RUN/inputplumber-swapped.yaml
+        [ "$(sed -n 's/^\([A-Za-z_][A-Za-z_0-9]*\):.*/\1/p' "$IP/profiles/default.yaml" 2>/dev/null | tail -n 1)" = mapping ] ||
+            { echo "handheld face-buttons: $IP/profiles/default.yaml doesn't end with its mappings" >&2; return 1; }
+        mkdir -p "$RUN"
+        { cat "$IP/profiles/default.yaml"
+          for p in South:East East:South North:West West:North; do
+              printf '  - name: Banana %s as %s\n    source_event:\n      gamepad:\n        button: %s\n    target_events:\n      - gamepad:\n          button: %s\n' \
+                  "${p%:*}" "${p#*:}" "${p%:*}" "${p#*:}"
+          done; } > "$prof.new" && mv -f "$prof.new" "$prof" || return 1
+        ;;
+    *) echo "handheld face-buttons normal|swapped" >&2; return 2 ;;
+    esac
+    devs=$("$TOOLS/busctl" --list tree org.shadowblip.InputPlumber 2>/dev/null | grep '^/org/shadowblip/InputPlumber/CompositeDevice[0-9][0-9]*$')
+    [ -n "$devs" ] || { echo "handheld face-buttons: InputPlumber has no composite device" >&2; return 1; }
+    rc=0
+    for d in $devs; do
+        "$TOOLS/busctl" call org.shadowblip.InputPlumber "$d" org.shadowblip.Input.CompositeDevice LoadProfilePath s "$prof" >/dev/null 2>&1 || rc=1
+    done
+    return $rc
+}
 # ROCKNIX's tools where the system is ROCKNIX; on BananaOS's own image the same things done here (native: the fan's
 # curve in a loop of this script, the rings' and the GPU's sysfs files written directly)
 rocknix() { [ -x "$TOOLS/analog_sticks_ledcontrol" ] || [ -x "$GPU_OC" ]; }
@@ -229,6 +265,7 @@ caps)
     has_fan && echo fan
     has_leds && echo leds
     has_gpu && echo gpuboost
+    has_faceswap && echo faceswap
     ;;
 fan)
     case $2 in quiet|moderate|aggressive|custom) ;; *) echo "handheld fan quiet|moderate|aggressive|custom" >&2; exit 2 ;; esac
@@ -323,6 +360,7 @@ sleep-now)
     ;;
 battery) battery_info ;;
 charge-limit) charge_limit "$2"; exit $? ;;
-*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100>" >&2; exit 2 ;;
+face-buttons) has_faceswap || exit 1; face_buttons "$2"; exit $? ;;
+*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100> | face-buttons normal|swapped" >&2; exit 2 ;;
 esac
 exit 0

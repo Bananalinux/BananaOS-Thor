@@ -103,6 +103,13 @@ fi
 # InputPlumber merges the pad and the AYN key into its virtual pad, the menu reads that one only
 export BANANA_TOUCH=bottom_touchscreen
 [ "$(conf confirm_button)" = bottom ] && export BANANA_CONFIRM=south
+# Settings > System > Controls' face buttons (A/B and X/Y swapped by an InputPlumber profile: handheld face-buttons)
+# put back at every start, InputPlumber forgetting a loaded profile when it restarts; at boot its composite device can
+# come after the menu's start, so it is tried for 20 s in the background
+if [ "$(conf face_buttons)" = swapped ]; then
+  ( i=0
+    until /usr/libexec/banana/handheld face-buttons swapped >/dev/null 2>&1 || [ $i -ge 20 ]; do sleep 1; i=$((i + 1)); done ) &
+fi
 # (not gpio-keys-ayn: on the AYN Thor, ROCKNIX 20261113, InputPlumber doesn't pass the AYN key on - its keyboard and
 # virtual pad stay silent - so the Thor button, KEY_F24 there, is read from its own device)
 systemctl is-active -q inputplumber 2>/dev/null && export BANANA_INPUT_IGNORE="rsinput-gamepad"

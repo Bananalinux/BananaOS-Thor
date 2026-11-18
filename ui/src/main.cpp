@@ -1425,6 +1425,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 					logf("search \"%s\": shelf %d, %d games", settings.searchText.c_str(), sh, sh >= 0 ? (int)lib.shelf(sh).games.size() : -1);
 				}
 				logf("press %s: settings %s", b.c_str(), settings.isOpen() ? ("result " + std::to_string(r)).c_str() : "closed");
+				// (a file Settings asked the menu to start as from its shelf: named, not started here)
+				if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
 				if (settings.takeSetupFinished()) logf("setup finished: the welcome");
 				if (!settings.isOpen()) recordEvent("settings", "closed");
 				continue;
@@ -4499,15 +4501,16 @@ int main(int argc, char** argv)
 			if (settingsView.update(now)) dirty = true;	// a Wi-Fi scan came back, a network joined
 			if (settingsView.takeLibraryChanged()) roms.due = now;	// box art fetched: the library again, at home
 		}
-		// Play on the PC games hub: the game started as from its shelf
+		// Play on the PC games hub, System > Controls > Calibrate sticks (ROCKNIX's tool on its Tools shelf): the file
+		// started as from its shelf
 		{
-			std::string pcFile;
+			std::string file;
 			bool got;
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
-				got = settingsView.takePcLaunch(pcFile);
+				got = settingsView.takeShelfLaunch(file);
 			}
-			if (got && !launchPath(lib, pcFile)) logf("pc games: %s is not on the shelf", pcFile.c_str());
+			if (got) logf("launch from Settings: %s%s", file.c_str(), launchPath(lib, file) ? "" : " (not on a shelf)");
 		}
 		// for testing over SSH: a game's path written to /run/banana/launch starts it, as A on it in the library would
 		if (access("/run/banana/launch", F_OK) == 0)

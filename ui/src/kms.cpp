@@ -1,4 +1,5 @@
 #include "kms.h"
+#include "screenrec.h"
 #include "panelfit.h"
 #include <algorithm>
 #include <cerrno>
@@ -494,6 +495,7 @@ namespace banana
 
 	bool Display::present(const uint32_t* const screens[2], const Damage dmg[2])
 	{
+		if (screenrec::active()) screenrec::frame(screens[0], screenWidth(0), screenHeight(0), screens[1], screenWidth(1), screenHeight(1));
 		if (sdl) return presentSdl(screens, dmg);
 		if (fd < 0 || pending) return false;
 		bool any = false;

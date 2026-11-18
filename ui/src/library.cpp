@@ -1194,9 +1194,10 @@ namespace banana
 			r.percent = std::min(100, std::max(0, atoi(cap.c_str())));
 			std::string st = readLine(base + "/status");
 			r.charging = st == "Charging" || st == "Full";
+			r.discharging = st == "Discharging";
 		}
 		closedir(d);
-		if (charger && r.percent >= 0) r.charging = true;
+		if (charger && r.percent >= 0) { r.charging = true; r.discharging = false; }
 		return powerSeen = r;
 	}
 

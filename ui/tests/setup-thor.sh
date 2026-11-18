@@ -136,6 +136,13 @@ ts_check quick "quickstate: sel=5 .* perf=powersave fan=a"
 ts_check quick "quickstate: sel=2 "
 ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=60 "
 ts_check quick "quickstate: closed"
+# the battery the status bar shows: the handheld's, not a paired controller's (scope Device: the Thor's DualSense
+# lists as ps-controller-battery-...; five of them here, so whichever order the directory gives, one comes first)
+PS=$TS/power_supply; rm -rf "$PS"
+for i in 1 2 3 4 5; do mkdir -p "$PS/ps-controller-battery-$i"; printf 'Battery\n' > "$PS/ps-controller-battery-$i/type"; printf 'Device\n' > "$PS/ps-controller-battery-$i/scope"; printf '37\n' > "$PS/ps-controller-battery-$i/capacity"; printf 'Discharging\n' > "$PS/ps-controller-battery-$i/status"; done
+mkdir -p "$PS/battery"; printf 'Battery\n' > "$PS/battery/type"; printf '81\n' > "$PS/battery/capacity"; printf 'Discharging\n' > "$PS/battery/status"
+ts_run powerread "home 0; powerread" BANANA_POWER_SUPPLY="$PS"
+ts_check powerread "powerread: 81 discharging"
 # Power off, the last tile (the Thor's power button only sleeps it): A arms it, moving away disarms it, A twice turns it
 # off (settings result 6, POWEROFF); not on the RG DS's board. Before it: Wi-Fi, Bluetooth and Screenshot (result 14:
 # the quick menu closed, the screenshot tool run with its 0.3 s wait - a stand-in here)

@@ -1357,6 +1357,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// fetchdone: banana-fetch's runner said a job finished (fetch.finished), as the device's loop hears of it
 		else if (op == "fetchdone") { if (fetchNotice.check(o.data, now)) { logf("notice: %s: %s", fetchNotice.title.c_str(), fetchNotice.body.c_str()); settings.offerSd2Roms(); } }
 		else if (op == "online") { cs >> lib.testOnline; be.invalidate(); }	// online <0|1>: Wi-Fi connected or not, from now on
+		else if (op == "powerread") { lib.testPower.percent = -1; Library::Power p = lib.power(); logf("powerread: %d %s", p.percent, p.charging ? "charging" : p.discharging ? "discharging" : "idle"); }	// (the power supplies as read: BANANA_POWER_SUPPLY)
 		else if (op == "battery")
 		{
 			// battery <percent> [charging]: what /sys would say from now on

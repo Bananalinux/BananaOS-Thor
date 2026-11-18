@@ -1175,12 +1175,18 @@ namespace banana
 		powerAt = now;
 		Power r;
 		bool charger = false;
-		DIR* d = opendir("/sys/class/power_supply");
+		// (BANANA_POWER_SUPPLY: a made-up /sys/class/power_supply for the tests)
+		const char* ps = getenv("BANANA_POWER_SUPPLY");
+		const std::string root = ps && *ps ? ps : "/sys/class/power_supply";
+		DIR* d = opendir(root.c_str());
 		if (!d) return powerSeen = r;
 		while (dirent* e = readdir(d))
 		{
 			if (e->d_name[0] == '.') continue;
-			std::string base = std::string("/sys/class/power_supply/") + e->d_name;
+			std::string base = root + "/" + e->d_name;
+			// (a paired controller's battery, scope "Device" (the Thor's DualSense: ps-controller-battery-...), is
+			// another device's: not the handheld's, whichever the directory lists first)
+			if (readLine(base + "/type") == "Battery" && readLine(base + "/scope") == "Device") continue;
 			if (readLine(base + "/type") != "Battery")
 			{
 				// a charger plugged in (USB, Mains): the rk817's gauge says "Discharging" while it charges, so its own

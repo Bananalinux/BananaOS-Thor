@@ -1497,7 +1497,7 @@ namespace banana
 			while (dirent* e = readdir(d))
 			{
 				std::string b = std::string("/sys/class/power_supply/") + e->d_name;
-				if (readLine(b + "/type") == "Battery") { battery = atoi(readLine(b + "/capacity").c_str()); break; }
+				if (readLine(b + "/type") == "Battery" && readLine(b + "/scope") != "Device") { battery = atoi(readLine(b + "/capacity").c_str()); break; }	// (not a controller's)
 			}
 			closedir(d);
 		}

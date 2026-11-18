@@ -27,6 +27,14 @@ export BANANADS_DATA=$D BANANADS_LOGDIR=$L BANANADS_SAVE_DIR=$D/saves BANANADS_S
 export BANANADS_BIOS=/storage/roms/bios BANANADS_LOG_FILE=$L/bananads.log
 export DSFLIP_SHADER_DIR=$D/shaders MESA_SHADER_CACHE_DIR=$D/.cache
 [ -f $L/bananads.log ] && mv -f $L/bananads.log $L/bananads.1.log
+# the RetroAchievements account from the BananaOS menu's setup (banana/accounts.conf), for BananaDS's achievements, as
+# run-bananads gives it on the RG DS. Read here, inside the game's unit, so the password is never on a command line
+# (BANANA_ACCOUNTS: the tests' stand-in)
+A=${BANANA_ACCOUNTS:-/storage/.config/banana-data/banana/accounts.conf}
+if [ -f "$A" ]; then
+    u=$(sed -n '/^ra_user=/{s///p;q}' "$A"); w=$(sed -n '/^ra_password=/{s///p;q}' "$A")
+    [ -n "$u" ] && export BANANADS_RA_USER="$u" BANANADS_RA_PASSWORD="$w"
+fi
 # anything else for one run: KEY=value lines in bananads.env
 if [ -f $D/bananads.env ]; then
     while IFS= read -r line; do

@@ -62,6 +62,13 @@ ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" rows nds b.nds | grep '^emulator' | grep -
 ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" set nds "b.nds" emulator "$NDS_DEF/$NDS_CORE"
 [ "$(ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" resolve nds b.nds "$NDS_DEF" "$NDS_CORE")" = "$NDS_DEF $NDS_CORE" ] || bad "the game's choice lost to the extra default"
 [ "$(ROCKNIX_ES_EXTRA="$T/none.conf" "$O" resolve nds c.nds "$NDS_DEF" "$NDS_CORE")" = "$NDS_DEF $NDS_CORE" ] || bad "without the list: not the run line's"
+# "hide" (the Thor's standalone melonDS, which wedged its top panel): not offered, and a game set to it gets the default
+printf 'nds bananads bananads-sa\nnds melonds melonds-sa hide\n' > "$T/hide.conf"
+ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" rows nds d.nds | grep '^emulator' | grep -q 'melonds/melonds-sa' && bad "a hidden emulator is offered"
+ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" rows nds d.nds | grep '^emulator' | grep -q 'bananads/bananads-sa' || bad "hiding one took BananaDS out too"
+ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" set nds "d.nds" emulator "melonds/melonds-sa"
+[ "$(ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" resolve nds d.nds bananads bananads-sa)" = "bananads bananads-sa" ] ||
+    bad "a game set to a hidden emulator still starts it: $(ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" resolve nds d.nds bananads bananads-sa)"
 ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" rows gba - | grep '^emulator' | grep -q bogus && bad "a bad extra line was taken"
 [ $fail = 0 ] && echo "rocknix options: all passed"
 exit $fail

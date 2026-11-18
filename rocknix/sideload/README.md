@@ -19,12 +19,33 @@ How it fits on ROCKNIX's read-only root:
 | BananaDS | `/storage/bananads` (its own folder, as before): `kit/bananads/bananads-install.sh` puts in the binary (`BANANADS_BIN`, default the KMS + widescreen build `~/Projects/thor-rocknix/bananads/build-wide/bananads` from `~/sd-thor-wide`, branch `bananads/widescreen`), its launchers (`rocknix/sideload/bananads/`), shaders (`BANANADS_SRC/shaders`, default `~/sd-thor-wide`) and the in-game menu's fonts and sounds; the owner's `bananads.conf`, saves and states stay, the replaced binary is kept as `bananads.prev`. Without that build the kit has no BananaDS and the one on the Thor is left alone |
 | The boot animation | `banana-bootsplash.service` (`/storage/.config/system.d`, wanted by `sysinit.target`): `/storage/.banana/bin/banana-bootsplash` draws the OLED boot's banana on the bottom panel's framebuffer until sway starts. The boot options in `/flash/loader/entries/rocknix.conf` get `console=tty3 logo.nologo vt.global_cursor_default=0` (ROCKNIX's logo and its console text off the panel); a ROCKNIX update that writes that file anew brings them back |
 | The guard against a ROCKNIX update | `/storage/.banana/bin/banana-libcheck`, `banana-root.service`'s `ExecStartPre`: every ELF file of the sideload (`root/usr/bin`, `root/usr/lib`, `bin/`) must find each library it needs (the overlay's own, then ROCKNIX's `ld.so.conf` dirs, `/lib`, `/usr/lib`), the `GLIBC_2.x`-style symbol versions it asks for, and its program interpreter (read from the ELF files with ROCKNIX's `python3`; no `ldd`). Missing: the overlay stays down, so EmulationStation starts; the reason is in `/storage/.banana/libcheck.failed` (and the journal), and `099-banana` shows a toast (`mako-notify`, 40 s after autostart). A pass is cached in `libcheck.ok` (ROCKNIX's `OS_VERSION` + `BUILD_ID`, each sideload file's size and time): it runs again only when either changes (PC: 25 ms full, 3 ms cached). Tests: `rocknix/tests/libcheck.sh`, `real-image.sh` |
+| PokeDaisy, Artemis | `/storage/pokedaisy`, `/storage/artemis` and their Ports scripts, when the kit has them (below) |
 | The overlay | `banana-root.service` (`/storage/.config/system.d`, wanted by `rocknix.target`, before ROCKNIX's autostart) |
 | Running in that view | `/storage/.banana/bin/banana-ns`: a mount namespace with `/dev /proc /sys /run /tmp /var /storage /flash` bound in, then `chroot` |
 | The menu | `bananasway.service` (`banana-ns /usr/bin/start_banana.sh`); essway's drop-in runs the menu too, or EmulationStation when the overlay is missing |
 | The frontend choice | `/storage/.config/autostart/099-banana` writes `profile.d/099-banana-ui_service` (UI_SERVICE) only when the overlay is mounted and `banana.frontend` isn't 0 |
 
 Fallback: no overlay (or `banana.frontend = 0`) means EmulationStation, as ROCKNIX ships it.
+
+## PokeDaisy and Artemis (optional kit parts)
+
+The owner's two apps come along when their builds are on the PC that stages (each left out, with a note, when not;
+an empty value leaves one out on purpose). Both are Apps tiles in the Thor menu through their Ports scripts
+(`/storage/roms/ports/*.sh`: the `ports` system's entries are Apps tiles), as they were registered by hand; neither has
+systems in `es_systems_custom.cfg` any more (the owner took PokeDaisy's out, 2026-11-14).
+
+| App | Staged from | Installed by | Kept |
+|---|---|---|---|
+| PokeDaisy (Lidor Itzhari, GPL-3.0) | `POKEDAISY_PKG`, default `~/Projects/thor-rocknix/pokedaisy-build/out/pkg/pokedaisy-linux-aarch64` (`pokedaisy-build/build.sh`: the host + its three cores, branch `thor/two-screens`); the launchers `PokeDaisy.sh` (Ports) and `pokedaisy-rom.sh` from `rocknix/sideload/pokedaisy/` | `kit/pokedaisy/pokedaisy-install.sh` into `/storage/pokedaisy`: the package's files, each renamed into place; the replaced host as `pokedaisy-linux.prev` | `roms/`, `saves/`, `states/`, `host.ini`, `launcher.conf`, `DATA/` (never in the package) |
+| Artemis | `ARTEMIS_BUNDLE`, default `~/Projects/thor-rocknix/artemis-bundle-androidui` (`artemis-build`: the binary, its Qt and other libraries, `qml/`, `plugins/`, `artemis.sh`); the Ports script `Artemis.sh` from `rocknix/sideload/artemis/` | `kit/artemis/artemis-install.sh`: the bundle as a whole into `/storage/artemis` (a new folder, then the two renamed: its libraries belong to its binary) | `logs/` and anything else not in the bundle (moved into the new folder); the settings and pairing keys in `/storage/.config/Artemis Desktop Project` aren't touched |
+
+`banana-kit-apply` runs both (install, and banana-swap at a boot that changes versions; Previous version brings the
+apps of that version back too). Their Ports scripts are also kept in `/storage/.banana/ports`, and `099-banana`
+(autostart, after ROCKNIX's automount has put the games card on `/storage/roms`) copies them to `roms/ports` when
+missing or different. They add about 40 MB (PokeDaisy) and 110 MB (Artemis) to the kit, so to an update package and
+to `/storage/.banana/kit` and `prev/kit`. Only on the device, not reproduced here: which Artemis bundle is installed
+now (the `androidui` one is the newer, `deploy-androidui.sh`), the pairing with the PC, PokeDaisy's `launcher.conf`
+(`SHARED_SAVES`), and the apps' tile icons (the menu's own, or scraped).
 
 ## Updates from the card
 

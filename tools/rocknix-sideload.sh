@@ -4,7 +4,9 @@
 # what the banana-frontend package installs (rocknix/packages/ui/banana-frontend) staged into /storage/.banana/root on
 # the handheld, laid over ROCKNIX's read-only root by banana-root.service, and the menu started through banana-ns in
 # EmulationStation's place. BananaDS comes along when its aarch64 build is there (BANANADS_BIN, its shaders from
-# BANANADS_SRC: the KMS + widescreen branch); the other emulators of Banana's own (BananaFront...) need the image
+# BANANADS_SRC: the KMS + widescreen branch), and so do the owner's apps when their builds are on this PC: PokeDaisy
+# (POKEDAISY_PKG, the package pokedaisy-build/build.sh makes) and Artemis (ARTEMIS_BUNDLE, artemis-build's bundle);
+# an empty value leaves one out. The other emulators of Banana's own (BananaFront...) need the image
 # (docs/THOR-ROCKNIX.md). See rocknix/sideload/README.md.
 #
 #   tools/rocknix-sideload.sh build                 cross-build banana-ui (SDL=1 ALSA=1) and its helpers for aarch64
@@ -25,6 +27,8 @@ CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
 BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
 BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide}
+POKEDAISY_PKG=${POKEDAISY_PKG-$HOME/Projects/thor-rocknix/pokedaisy-build/out/pkg/pokedaisy-linux-aarch64}
+ARTEMIS_BUNDLE=${ARTEMIS_BUNDLE-$HOME/Projects/thor-rocknix/artemis-bundle-androidui}
 # the staged root's /etc/banana/version (Settings shows it; the update packages are compared by it): a build after the
 # release VERSION names, ranked by its time (the menu's version order: 0.5.3.4-sideload.202611181200 < 0.5.3.4)
 SIDELOAD_VERSION=${SIDELOAD_VERSION:-$(cat "$HERE/VERSION")-sideload.$(date -u +%Y%m%d%H%M)}
@@ -95,6 +99,27 @@ stage() {
     else
         echo "no BananaDS build ($BANANADS_BIN, aarch64) or its shaders ($BANANADS_SRC/shaders): staged without it" >&2
     fi
+    # PokeDaisy (its own /storage/pokedaisy and a Ports script; kit/pokedaisy/pokedaisy-install.sh keeps the player's
+    # games, saves, states and settings)
+    if [ -n "$POKEDAISY_PKG" ] && [ -f "$POKEDAISY_PKG/pokedaisy-linux" ] && file "$POKEDAISY_PKG/pokedaisy-linux" | grep -q 'ARM aarch64'; then
+        local P=$R/../kit/pokedaisy
+        mkdir -p "$P/pkg"
+        cp -a "$POKEDAISY_PKG/." "$P/pkg/"
+        install -m 0755 "$KIT/pokedaisy/PokeDaisy.sh" "$KIT/pokedaisy/pokedaisy-rom.sh" "$KIT/pokedaisy/pokedaisy-install.sh" "$P/"
+    else
+        echo "no PokeDaisy package (POKEDAISY_PKG=$POKEDAISY_PKG, aarch64): staged without it" >&2
+    fi
+    # Artemis (/storage/artemis as a whole and a Ports script; its settings and pairing keys in /storage/.config stay)
+    if [ -n "$ARTEMIS_BUNDLE" ] && [ -f "$ARTEMIS_BUNDLE/bin/artemis" ] && [ -f "$ARTEMIS_BUNDLE/artemis.sh" ] &&
+       file "$ARTEMIS_BUNDLE/bin/artemis" | grep -q 'ARM aarch64'; then
+        local A=$R/../kit/artemis
+        mkdir -p "$A/bundle"
+        cp -a "$ARTEMIS_BUNDLE/." "$A/bundle/"
+        rm -rf "$A/bundle/logs"
+        install -m 0755 "$KIT/artemis/Artemis.sh" "$KIT/artemis/artemis-install.sh" "$A/"
+    else
+        echo "no Artemis bundle (ARTEMIS_BUNDLE=$ARTEMIS_BUNDLE, aarch64): staged without it" >&2
+    fi
 }
 
 # package <out.tar> [<staged dir>]: the staged root/ and kit/ (stage's, or one given) as payload.tar.gz, beside a
@@ -147,7 +172,8 @@ if [ -d $B/root ]; then
     rm -rf $B/prev; mkdir -p $B/prev; mv $B/root $B/prev/root; [ -d $B/kit ] && mv $B/kit $B/prev/kit
 fi
 rm -rf $B/work $B/kit; mv $B/incoming/root $B/root; mv $B/incoming/kit $B/kit; rm -rf $B/incoming
-# the kit: /storage/.banana/bin, the units, autostart, the boot animation, BananaDS (what banana-swap does at boot)
+# the kit: /storage/.banana/bin, the units, autostart, the boot animation, BananaDS, PokeDaisy, Artemis (what
+# banana-swap does at boot)
 sh $B/kit/banana-kit-apply $B/kit
 systemctl daemon-reload
 systemctl start banana-root.service || true

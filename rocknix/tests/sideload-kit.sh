@@ -34,11 +34,20 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     bash "$HERE/../tools/rocknix-sideload.sh" stage "$S" >/dev/null 2>&1 || f "stage failed"
     [ -x "$S/kit/bananads/bananads" ] && [ -f "$S/kit/bananads/bananads-install.sh" ] && [ -n "$(ls "$S/kit/bananads/shaders")" ] || f "stage: no BananaDS in kit/"
     [ -f "$S/kit/banana-bootsplash.service" ] || f "stage: no banana-bootsplash.service in kit/"
-    [ -x "$S/kit/banana-libcheck" ] || f "stage: no banana-libcheck in kit/"
+    [ -x "$S/kit/banana-libcheck" ] && [ -f "$S/kit/banana-swap" ] && [ -f "$S/kit/banana-kit-apply" ] || f "stage: no banana-libcheck, banana-swap or banana-kit-apply in kit/"
 fi
-# install puts the boot guard where banana-root.service runs it
-grep -q 'install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck' "$HERE/../tools/rocknix-sideload.sh" ||
-    f "install doesn't put banana-libcheck in /storage/.banana/bin (banana-root.service's ExecStartPre)"
+# install (banana-kit-apply) puts the boot guard and the swap where banana-root.service runs them, the units and the
+# autostart script where ROCKNIX reads them
+A=$T/apply; mkdir -p "$A/kit"
+for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.service bananasway.service essway-banana.conf 099-banana steam-thorbtn.py; do
+    cp "$HERE/sideload/$x" "$A/kit/"
+done
+BANANA_DIR=$A/banana BANANA_CONFIG=$A/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" || f "banana-kit-apply failed"
+for x in banana-libcheck banana-swap banana-ns banana-kit-apply; do [ -x "$A/banana/bin/$x" ] || f "banana-kit-apply: no bin/$x"; done
+[ -x "$A/config/autostart/099-banana" ] && [ -f "$A/config/system.d/bananasway.service" ] && [ -L "$A/config/system.d/rocknix.target.wants/banana-root.service" ] ||
+    f "banana-kit-apply: the units or autostart missing"
+[ -e "$A/config/system.d/banana-bootsplash.service" ] && f "banana-kit-apply: the boot animation's unit without its program"
+ls "$A/banana/bin" | grep -q '\.new$' && f "banana-kit-apply left .new files"
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

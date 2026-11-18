@@ -144,6 +144,105 @@ net_error() {
 # /storage/.update (rocknix-update update); apply has nothing left to write: ROCKNIX installs it at the next boot, so it
 # says done and the menu offers the restart. The protocol (banana/updates/.check, update-status) is the menu's as above.
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+# BananaOS's menu sideloaded on a running ROCKNIX (rocknix/sideload/README.md, "Updates from the card"): its files in
+# /storage/.banana/root under an overlay, no slots. A new version is a package tools/rocknix-sideload.sh package makes
+# (banana-rocknix-<version>.sideload.tar: a manifest - kind, version, arch, the payload's sha256 - and payload.tar.gz
+# with root/ and kit/), put in banana/updates on the card; not in /storage/.update, which ROCKNIX's own boot installs
+# from. apply checks it and stages it in /storage/.banana/new; banana-swap makes it the root at the next boot, before
+# the overlay mounts, and keeps the one before as /storage/.banana/prev; switch asks banana-swap for that one instead.
+# /flash and ROCKNIX's update are never touched. (BANANA_SIDELOAD, BANANA_ARCH: the tests'.)
+SIDELOAD=${BANANA_SIDELOAD:-/storage/.banana}
+sfail() { status "failed: $*"; echo "update: $*" >&2; rm -rf "$SIDELOAD/new.tmp"; exit 1; }
+# a package's manifest value: mval <key> (from $MANIFEST)
+mval() { sed -n "s/^$1=//p" "$MANIFEST" 2>/dev/null | head -n 1 | tr -d '\r'; }
+sideload_list() {
+    for p in "$UPDATES"/*.sideload.tar; do
+        [ -f "$p" ] || continue
+        case ${p##*/} in .*) continue ;; esac     # (a Mac's "._" files beside the real ones)
+        MANIFEST=$UPDATES/.manifest.$$
+        tar -xOf "$p" manifest > "$MANIFEST" 2>/dev/null
+        if [ "$(mval kind)" = banana-rocknix-sideload ] && [ -n "$(mval version)" ]; then
+            a=$(mval arch); [ "$a" = "$ARCH" ] && a=$BOARD
+            printf '%s\t%s\t%s\n' "$p" "$(mval version)" "$a"
+        fi
+        rm -f "$MANIFEST"
+    done
+}
+sideload_apply() {
+    P=$1
+    status "checking"
+    [ -f "$P" ] || sfail "no such package: $P"
+    rm -rf "$SIDELOAD/new.tmp"; mkdir -p "$SIDELOAD/new.tmp" || sfail "/storage/.banana can't be written"
+    MANIFEST=$SIDELOAD/new.tmp/manifest
+    tar -xOf "$P" manifest > "$MANIFEST" 2>/dev/null && [ "$(mval kind)" = banana-rocknix-sideload ] ||
+        sfail "$(basename "$P") isn't a BananaOS sideload package"
+    v=$(mval version); a=$(mval arch); sum=$(mval sha256); kb=$(mval kbytes); sz=$(mval size)
+    [ -n "$v" ] && [ -n "$sum" ] || sfail "the package's manifest has no version or SHA-256"
+    [ "$a" = "$ARCH" ] || sfail "the package is for $a, this handheld is $ARCH"
+    # room for the payload and what it unpacks to, twice over (the version running now stays as it is)
+    free=${BANANA_UPDATE_FREE_KB:-$(df -Pk "$SIDELOAD" 2>/dev/null | awk 'NR == 2 { print $4 }')}
+    need=$(( ${kb:-0} + ${sz:-0} / 1024 + 65536 ))
+    [ -n "$free" ] && [ "$free" -lt "$need" ] && sfail "not enough space on the card: $((need / 1024)) MB needed, $((free / 1024)) MB free"
+    status "checking the package's SHA-256"
+    tar -xOf "$P" payload.tar.gz > "$SIDELOAD/new.tmp/payload.tar.gz" 2>/dev/null || sfail "the package couldn't be read (the card?)"
+    sync
+    [ "$(hash_of "$SIDELOAD/new.tmp/payload.tar.gz")" = "$sum" ] || sfail "the package is damaged (its SHA-256 isn't the manifest's): copy it to the card again"
+    status "unpacking"
+    tar -xzf "$SIDELOAD/new.tmp/payload.tar.gz" -C "$SIDELOAD/new.tmp" 2>/dev/null || sfail "the package couldn't be unpacked (the card full?)"
+    rm -f "$SIDELOAD/new.tmp/payload.tar.gz"
+    [ -x "$SIDELOAD/new.tmp/root/usr/bin/banana-ui" ] && [ -f "$SIDELOAD/new.tmp/kit/banana-swap" ] ||
+        sfail "the package has no menu (root/usr/bin/banana-ui) or no kit/banana-swap"
+    # its programs against this ROCKNIX's libraries now, rather than at the restart (banana-swap checks again then)
+    if [ -f "$SIDELOAD/bin/banana-libcheck" ]; then
+        status "checking it fits this ROCKNIX"
+        rm -rf "$SIDELOAD/new.tmp/check"; mkdir -p "$SIDELOAD/new.tmp/check"
+        why=$(LIBCHECK_UPPER=$SIDELOAD/new.tmp/root LIBCHECK_BIN=$SIDELOAD/new.tmp/kit BANANA_DIR=$SIDELOAD/new.tmp/check \
+            sh "$SIDELOAD/bin/banana-libcheck" 2>&1) || {
+            [ -n "$why" ] || why=$(cat "$SIDELOAD/new.tmp/check/libcheck.failed" 2>/dev/null)
+            sfail "Banana $v doesn't fit this ROCKNIX: $(echo "$why" | sed 's/^banana-libcheck: //' | head -n 3 | tr '\n' ' ')"
+        }
+        rm -rf "$SIDELOAD/new.tmp/check"
+    fi
+    # an update chosen after Previous version: the update wins (one or the other at the next boot)
+    rm -f "$SIDELOAD/rollback"
+    rm -rf "$SIDELOAD/new"
+    sync
+    mv "$SIDELOAD/new.tmp" "$SIDELOAD/new" || sfail "/storage/.banana/new can't be written"
+    sync
+    echo "$(date '+%Y-%m-%d %H:%M:%S') staged $v from $(basename "$P")" >> "$SIDELOAD/update.log"
+    status "done $v"
+}
+if [ "$HW_SERVICES" = systemd ] && [ -d "$SIDELOAD/root" ]; then
+    ARCH=${BANANA_ARCH:-$(uname -m)}
+    mkdir -p "$UPDATES" 2>/dev/null
+    case $1 in
+    list) sideload_list ;;
+    apply) sideload_apply "$2" ;;
+    switch)
+        [ -d "$SIDELOAD/prev/root" ] || sfail "there is no previous version on this handheld"
+        pv=$(cat "$SIDELOAD/prev/root/etc/banana/version" 2>/dev/null)
+        # Previous version chosen after an update was staged: that one is dropped
+        rm -rf "$SIDELOAD/new" "$SIDELOAD/new.tmp"
+        : > "$SIDELOAD/rollback" && sync || sfail "/storage/.banana can't be written"
+        status "switched ${pv:-previous}"
+        echo "the next boot runs ${pv:-the previous version}"
+        ;;
+    status)
+        echo "running: $(cat "$SIDELOAD/root/etc/banana/version" 2>/dev/null || echo '?') (ROCKNIX sideload)"
+        [ -d "$SIDELOAD/prev/root" ] && echo "previous: $(cat "$SIDELOAD/prev/root/etc/banana/version" 2>/dev/null || echo '?')"
+        [ -f "$SIDELOAD/new/manifest" ] && echo "staged for the next boot: $(sed -n 's/^version=//p' "$SIDELOAD/new/manifest")"
+        [ -f "$SIDELOAD/rollback" ] && echo "the next boot goes back to the previous version"
+        [ -s "$SIDELOAD/update.failed" ] && cat "$SIDELOAD/update.failed"
+        ;;
+    # (no update over the network for the sideload: check finds nothing, download has nothing to fetch)
+    check)
+        now=$(date +%s)
+        printf 'state=current\nchecked=%s\nfetched=%s\nboard=%s\ncurrent=%s\nchannel=github\n' "$now" "$now" "$BOARD" "$VERSION" > $CHECK.new && mv -f $CHECK.new $CHECK
+        cat $CHECK ;;
+    *) echo "update list | apply <package> | switch | status (BananaOS's sideload on ROCKNIX: packages from banana/updates)" >&2; exit 2 ;;
+    esac
+    exit 0
+fi
 if [ "$HW_SERVICES" = systemd ]; then
     RU=${BANANA_ROCKNIX_UPDATE:-rocknix-update}
     CUR=$(sed -n 's/^VERSION_ID="*\([^"]*\)"*$/\1/p' /etc/os-release 2>/dev/null | head -n 1)

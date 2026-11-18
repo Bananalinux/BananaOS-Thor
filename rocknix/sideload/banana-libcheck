@@ -11,12 +11,16 @@
 # A pass is remembered (libcheck.ok: ROCKNIX's OS_VERSION and BUILD_ID, each sideload file's size and time), so the
 # check runs again only when ROCKNIX or the sideload changes. LIBCHECK_ROOT (ROCKNIX's root, default /) and
 # BANANA_DIR (default /storage/.banana) are for the tests.
+# Another version's files (banana-swap and the update script, before they make it the running one): LIBCHECK_UPPER (its
+# root, default $BANANA_DIR/root) and LIBCHECK_BIN (its boot programs, default $BANANA_DIR/bin), with BANANA_DIR a
+# folder of its own for the result files.
 B=${BANANA_DIR:-/storage/.banana}
 R=${LIBCHECK_ROOT:-/}
-U=$B/root
+U=${LIBCHECK_UPPER:-$B/root}
+BIN=${LIBCHECK_BIN:-$B/bin}
 OK=$B/libcheck.ok
 BAD=$B/libcheck.failed
-key=$({ grep -E '^(OS_VERSION|BUILD_ID)=' "$R/etc/os-release"; stat -c '%n %s %Y' "$U"/usr/bin/* "$U"/usr/lib/* "$B"/bin/*; } 2>/dev/null)
+key=$({ grep -E '^(OS_VERSION|BUILD_ID)=' "$R/etc/os-release"; stat -c '%n %s %Y' "$U"/usr/bin/* "$U"/usr/lib/* "$BIN"/*; } 2>/dev/null)
 [ -n "$key" ] && [ "$key" = "$(cat "$OK" 2>/dev/null)" ] && exit 0
 rm -f "$OK"
 PY='
@@ -190,7 +194,7 @@ sys.exit(1 if problems else 0)
 if ! command -v python3 >/dev/null 2>&1; then
     out="no python3 to check with (the menu needs it too)"
 else
-    out=$(python3 -I -c "$PY" "$R" "$U" "$U"/usr/bin/* "$U"/usr/lib/* "$B"/bin/* 2>&1) && {
+    out=$(python3 -I -c "$PY" "$R" "$U" "$U"/usr/bin/* "$U"/usr/lib/* "$BIN"/* 2>&1) && {
         printf '%s\n' "$key" > "$OK.tmp" && mv "$OK.tmp" "$OK"
         rm -f "$BAD"
         exit 0

@@ -283,6 +283,8 @@ fi
 . "$HERE/tests/setup-thor.sh"
 # Settings rows on ROCKNIX (the Thor's sideload): the ones that do nothing there left out, the Thor's own hotkeys
 . "$HERE/tests/thor-rows.sh"
+# Settings > System > Updates there: packages from the card, Previous version
+. "$HERE/tests/thor-updates.sh"
 . "$HERE/tests/thor-power.sh"
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,

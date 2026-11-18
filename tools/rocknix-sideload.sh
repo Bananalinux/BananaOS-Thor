@@ -12,6 +12,11 @@
 #   tools/rocknix-sideload.sh install <host>        stage and copy it, set up the units, switch the frontend now
 #   tools/rocknix-sideload.sh uninstall <host> [--purge]   back to EmulationStation (--purge: the menu's data too)
 #   tools/rocknix-sideload.sh stage <dir>           what install copies, staged into <dir> (root/, kit/), for a look
+#   tools/rocknix-sideload.sh package <out.tar> [--from <staged dir>]
+#                                                   what install copies as an update package for the menu (Settings >
+#                                                   System > Updates > Update, from banana/updates on the card): a
+#                                                   manifest (version, sha256) and payload.tar.gz (root/, kit/). The
+#                                                   version: SIDELOAD_VERSION, default VERSION-sideload.<UTC time>
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$HERE/rocknix/packages/ui/banana-frontend
@@ -20,6 +25,9 @@ CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
 BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
 BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide}
+# the staged root's /etc/banana/version (Settings shows it; the update packages are compared by it): a build after the
+# release VERSION names, ranked by its time (the menu's version order: 0.5.3.4-sideload.202611181200 < 0.5.3.4)
+SIDELOAD_VERSION=${SIDELOAD_VERSION:-$(cat "$HERE/VERSION")-sideload.$(date -u +%Y%m%d%H%M)}
 
 cmd_build() {
     local cxx=$CROSS/bin/aarch64-linux-g++ pc=$CROSS/bin/pkg-config
@@ -65,12 +73,13 @@ stage() {
     cp "$PKG/sources/rocknix-device" "$PKG/sources/rocknix-frontend" "$R/usr/libexec/banana/"
     chmod 0755 "$R"/usr/libexec/banana/*
     cp "$HERE/system/rootfs/etc/banana/sleep.d/20-sound" "$R/etc/banana/sleep.d/"
+    echo "$SIDELOAD_VERSION" > "$R/etc/banana/version"
     ln -sf /run/banana/hw.conf "$R/etc/banana/hw.conf"
     ln -sf /run/banana/board "$R/etc/banana/board"
     ln -sf /storage/.config/banana-data "$R/data"
     # the kit
     mkdir -p "$R/../kit"
-    cp "$KIT/banana-ns" "$KIT/banana-libcheck" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
+    cp "$KIT/banana-ns" "$KIT/banana-libcheck" "$KIT/banana-swap" "$KIT/banana-kit-apply" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
        "$KIT/banana-bootsplash.service" "$R/../kit/"
     [ -x "$HERE/ui/banana-bootsplash" ] && file "$HERE/ui/banana-bootsplash" | grep -q 'ARM aarch64' && cp "$HERE/ui/banana-bootsplash" "$R/../kit/"
     # BananaDS (its own /storage/bananads; kit/bananads/bananads-install.sh keeps the owner's settings and saves)
@@ -88,6 +97,32 @@ stage() {
     fi
 }
 
+# package <out.tar> [<staged dir>]: the staged root/ and kit/ (stage's, or one given) as payload.tar.gz, beside a
+# manifest the update script reads (rocknix/sideload/README.md, "Updates from the card")
+cmd_package() {
+    local out=${1:?out.tar} from=${2:-} v
+    T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+    if [ -z "$from" ]; then from=$T/stage; mkdir -p "$from"; stage "$from/root"; fi
+    [ -d "$from/root" ] && [ -d "$from/kit" ] || { echo "package: no root/ and kit/ in $from"; exit 1; }
+    v=$(cat "$from/root/etc/banana/version" 2>/dev/null) && [ -n "$v" ] || { echo "package: no root/etc/banana/version in $from"; exit 1; }
+    mkdir -p "$T/pkg"
+    tar -C "$from" --owner=0 --group=0 --numeric-owner -czf "$T/pkg/payload.tar.gz" root kit
+    {
+        echo "format=1"
+        echo "kind=banana-rocknix-sideload"
+        echo "version=$v"
+        echo "arch=aarch64"
+        echo "commit=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+        echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "sha256=$(sha256sum "$T/pkg/payload.tar.gz" | cut -d' ' -f1)"
+        echo "size=$(stat -c %s "$T/pkg/payload.tar.gz")"
+        echo "kbytes=$(du -sk "$from/root" "$from/kit" | awk '{ k += $1 } END { print k }')"
+    } > "$T/pkg/manifest"
+    mkdir -p "$(dirname "$out")"
+    tar -C "$T/pkg" --owner=0 --group=0 --numeric-owner -cf "$out.new" manifest payload.tar.gz && mv -f "$out.new" "$out"
+    echo "$out: Banana $v ($(du -h "$out" | cut -f1)); put it in banana/updates on the card (Samba: config/banana-data/banana/updates)"
+}
+
 # (not "install": a function of that name hides the install program stage() uses, and each install -m called
 # this again, staging into a new temporary directory each time until /tmp was full, 2026-11-18)
 cmd_install() {
@@ -98,30 +133,22 @@ cmd_install() {
     tar -C "$T" --owner=0 --group=0 --numeric-owner -czf - root kit | "${SSH[@]}" "root@$host" '
 set -e
 B=/storage/.banana C=/storage/.config
-rm -rf $B/new; mkdir -p $B/new; tar -xzf - -C $B/new
+# (unpacked into incoming/, not new/: new/ is what the menu staged from a package on the card, for banana-swap at boot)
+rm -rf $B/incoming; mkdir -p $B/incoming; tar -xzf - -C $B/incoming
 grep -q ROCKNIX /etc/os-release || { echo "not ROCKNIX"; exit 1; }
 # the old overlay down before its upper directory is replaced (the menu first)
 systemctl stop bananasway.service 2>/dev/null || true
 systemctl stop banana-root.service 2>/dev/null || true
 grep -q " /run/banana-root overlay " /proc/mounts && umount -l /run/banana-root
-rm -rf $B/root $B/work $B/bin; mv $B/new/root $B/root
-mkdir -p $B/bin $C/system.d/rocknix.target.wants $C/system.d/essway.service.d $C/autostart
-install -m 0755 $B/new/kit/banana-ns $B/bin/banana-ns
-install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck
-install -m 0755 $B/new/kit/steam-thorbtn.py $B/steam-thorbtn.py
-install -m 0644 $B/new/kit/banana-root.service $B/new/kit/bananasway.service $C/system.d/
-install -m 0644 $B/new/kit/essway-banana.conf $C/system.d/essway.service.d/banana.conf
-install -m 0755 $B/new/kit/099-banana $C/autostart/099-banana
-ln -sfn /storage/.config/system.d/banana-root.service $C/system.d/rocknix.target.wants/banana-root.service
-# the boot animation (when built: make banana-bootsplash for aarch64)
-if [ -x $B/new/kit/banana-bootsplash ]; then
-    install -m 0755 $B/new/kit/banana-bootsplash $B/bin/banana-bootsplash
-    install -m 0644 $B/new/kit/banana-bootsplash.service $C/system.d/
-    mkdir -p $C/system.d/sysinit.target.wants
-    ln -sfn ../banana-bootsplash.service $C/system.d/sysinit.target.wants/banana-bootsplash.service
+# the version running until now kept as prev (Settings > System > Updates > Previous version); a swap the menu had
+# waiting for the next boot is dropped, this install is newer
+rm -rf $B/new $B/new.tmp $B/swap $B/rollback $B/prev.tmp $B/swap.tmp
+if [ -d $B/root ]; then
+    rm -rf $B/prev; mkdir -p $B/prev; mv $B/root $B/prev/root; [ -d $B/kit ] && mv $B/kit $B/prev/kit
 fi
-[ -d $B/new/kit/bananads ] && sh $B/new/kit/bananads/bananads-install.sh $B/new/kit/bananads /storage/bananads
-rm -rf $B/new
+rm -rf $B/work $B/kit; mv $B/incoming/root $B/root; mv $B/incoming/kit $B/kit; rm -rf $B/incoming
+# the kit: /storage/.banana/bin, the units, autostart, the boot animation, BananaDS (what banana-swap does at boot)
+sh $B/kit/banana-kit-apply $B/kit
 systemctl daemon-reload
 systemctl start banana-root.service || true
 grep -q " /run/banana-root overlay " /proc/mounts || { echo "overlay not mounted"; cat $B/libcheck.failed 2>/dev/null; systemctl start essway.service; exit 1; }
@@ -159,6 +186,9 @@ case ${1:-} in
 build) cmd_build ;;
 install) cmd_install "${2:-}" ;;
 stage) [ -n "${2:-}" ] || { echo "stage <dir>"; exit 1; }; mkdir -p "$2"; stage "$2/root" ;;
+package) [ -n "${2:-}" ] || { echo "package <out.tar> [--from <staged dir>]"; exit 1; }
+    [ "${3:-}" = --from ] && { [ -n "${4:-}" ] || { echo "package <out.tar> --from <staged dir>"; exit 1; }; }
+    cmd_package "$2" "${4:-}" ;;
 uninstall) cmd_uninstall "${2:-}" "${3:-}" ;;
-*) sed -n '2,13p' "$0"; exit 1 ;;
+*) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
 esac

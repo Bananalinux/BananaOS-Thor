@@ -121,6 +121,11 @@ trimmed=$(grep -o 'layout images [0-9]*.*texts [0-9]*' "$OUT/thor-trim.log" | se
 set -- $trimmed
 [ $# -eq 6 ] && [ "$4" -lt "$1" ] && [ "$4" -gt 0 ] && [ "$5" -eq 0 ] && [ "$6" -eq 0 ] ||
     { echo "FAIL thor-trim: images/shapes/texts before and after: $trimmed"; fail=1; }
+# (and that memory back to the system, not kept free in the allocator's arenas: the process' own memory drops - 69 to
+# 40 MB here when it's given back, 69 to 69 when it was kept)
+anon=$(grep -o 'anon [0-9]* MB' "$OUT/thor-trim.log" | sed 's/[^0-9]//g' | tr '\n' ' ')
+set -- $anon
+[ $# -eq 2 ] && [ "$2" -le $(($1 - 10)) ] || { echo "FAIL thor-trim: the memory let go of wasn't given back (anon MB before and after: $anon)"; fail=1; }
 for sc in top bot; do
     [ "$(compare -metric AE "$OUT/thor-trim-pre-$sc.png" "$OUT/thor-trim-post-$sc.png" null: 2>&1 | cut -d" " -f1)" = 0 ] ||
         { echo "FAIL thor-trim: the $sc screen changed after letting go"; fail=1; }

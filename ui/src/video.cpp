@@ -54,7 +54,7 @@ namespace banana
 		stop = true;
 		if (worker.joinable()) worker.join();
 		std::lock_guard<std::mutex> l(m);
-		frame.clear();
+		std::vector<uint32_t>().swap(frame);	// (its memory too: clear() kept it)
 		fw = fh = 0;
 		cur.clear();
 		curW = curH = 0;

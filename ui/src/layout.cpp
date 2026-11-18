@@ -1283,7 +1283,12 @@ namespace banana
 				{
 					// "hold": the element's last picture until the new one is made (a background as the selection
 					// moves: not black between games)
-					if (hold) { auto hd = held.find(c.n); if (hd != held.end() && hd->second.now.tex) { drawFitted(hd->second.now, x, y, iw, ih, tint); return; } }
+					if (hold)
+					{
+						Held& hd = holdFor(c.n);
+						if (hd.prevVideo.tex) { drawVideoFrame(hd.prevVideo); return; }
+						if (hd.now.tex) { drawFitted(hd.now, x, y, iw, ih, tint); return; }
+					}
 					drawPlaceholder(c, x, y, w, h, f);
 					return;
 				}
@@ -1295,25 +1300,29 @@ namespace banana
 			if (!im.tex) return;
 			if (hold)
 			{
-				// a new picture on this element: over the one it held, faded in ("fadeIn" ms, default 250)
-				Held& hd = held[c.n];
+				// a new picture on this element: over the one it held (or the video frame that covered it), faded in
+				// ("fadeIn" ms, default 250)
+				Held& hd = holdFor(c.n);
 				if (hd.key != key)
 				{
-					if (!hd.key.empty() && hd.now.tex) { hd.prev = hd.now; hd.since = now; } else hd.since = -1;
+					if (hd.prevVideo.tex) hd.since = now;
+					else if (!hd.key.empty() && hd.now.tex) { hd.prev = hd.now; hd.since = now; }
+					else hd.since = -1;
 					hd.key = key;
 					hd.now = im;
 				}
 				const double fadeMs = num(c, K("fadeIn"), 250);
-				if (hd.since >= 0 && hd.prev.tex && now - hd.since < fadeMs)
+				if (hd.since >= 0 && (hd.prev.tex || hd.prevVideo.tex) && now - hd.since < fadeMs)
 				{
 					usedTime = true;	// (frames go on until it is in)
 					const float p = (float)((now - hd.since) / fadeMs), e = p * p * (3 - 2 * p);
-					drawFitted(hd.prev, x, y, iw, ih, tint);
+					if (hd.prevVideo.tex) drawVideoFrame(hd.prevVideo); else drawFitted(hd.prev, x, y, iw, ih, tint);
 					rnds::Color t2 = tint; t2.a *= e;
 					drawFitted(im, x, y, iw, ih, t2);
 					return;
 				}
 				hd.prev = ImgTex();
+				hd.prevVideo = VideoFrame();
 			}
 			m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
 		}
@@ -1324,8 +1333,28 @@ namespace banana
 			m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
 		}
 		// "hold" images: what each element showed last (and, while a new one fades in, what it showed before)
-		struct Held { ImgTex now, prev; std::string key; double since = -1; };
+		// (a video's last frame as drawn: where, how strong, in which frame - a "hold" picture the video covered takes it
+		// as what it holds: the screen showed the video, not the picture under it)
+		struct VideoFrame { rnds::TexPtr tex; float x = 0, y = 0, w = 0, h = 0, alpha = 1; uint64_t frame = 0; };
+		VideoFrame lastVideo;
+		uint64_t frameNo = 0;	// (render's count)
+		void drawVideoFrame(const VideoFrame& v) { if (v.tex) m->be->draw(v.tex, v.x, v.y, v.w, v.h, colorFrom(0xffffffffu, v.alpha)); }
+		struct Held { ImgTex now, prev; VideoFrame prevVideo; std::string key; double since = -1; uint64_t drawn = 0; };
 		std::map<const Node*, Held> held;
+		// a "hold" element's state for this frame: one not drawn last frame while a video was (it was hidden under the
+		// video) holds the video's last frame, not its own old picture - the screen showed the video (a third picture,
+		// the last game's still, flashed between the video and the next game's picture, 2026-11-18)
+		Held& holdFor(const Node* n)
+		{
+			Held& hd = held[n];
+			if (hd.drawn != frameNo)
+			{
+				const bool hidden = hd.drawn + 1 < frameNo;
+				if (hidden && lastVideo.tex && lastVideo.frame + 1 >= frameNo) { hd.prevVideo = lastVideo; hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); }
+				hd.drawn = frameNo;
+			}
+			return hd;
+		}
 		// a "video" element: src (a file; "" plays nothing), shown after "delay" ms on the same src (default 700: not
 		// while the selection runs past), silent and looping, cut to cover its box, once its first frame is there (what's
 		// drawn under it shows until then; the hook "videoShowing" says when its frames are up, to leave that out). Its
@@ -1367,7 +1396,9 @@ namespace banana
 			videoShowing = true;
 			uint32_t tc = 0xffffffff;
 			color(c, K("tint"), tc);
-			m->be->draw(videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, colorFrom(tc, own > 0 ? std::min(1.0f, f.opacity / own) : 0));
+			const float va = own > 0 ? std::min(1.0f, f.opacity / own) : 0;
+			m->be->draw(videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, colorFrom(tc, va));
+			lastVideo = { videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, va, frameNo };
 		}
 		// after a frame: a video no element drew any more stops (another view, a game started)
 		void videoAfterFrame()
@@ -1731,6 +1762,7 @@ namespace banana
 		bool saver = false;		// the screensaver: only the theme's "saver.top" / "saver.bottom" screens are drawn
 		void render()
 		{
+			frameNo++;
 			hits.clear();
 			raWorking = false;
 			usedTime = false;

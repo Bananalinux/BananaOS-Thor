@@ -184,6 +184,13 @@ namespace banana
 		if (p > 0) waitpid(p, nullptr, 0);
 		return out;
 	}
+	// usr/libexec/banana/handheld (BANANA_HANDHELD: the tests' stand-in)
+	static std::string handheldTool()
+	{
+		const char* hh = getenv("BANANA_HANDHELD");
+		return hh && *hh ? hh : "/usr/libexec/banana/handheld";
+	}
+	static battery::Reading readBattery() { return battery::parse(capture({ handheldTool(), "battery" })); }
 	static std::string rocknixOptions()
 	{
 		const char* o = getenv("BANANA_ROCKNIX_OPTIONS");	// (a stand-in for the tests)
@@ -695,6 +702,27 @@ namespace banana
 		add(P, "moon", "Waking up", "How the handheld wakes from sleep.",
 			power, "fast_resume", { "Fast", "Careful" }, { "yes", "no" });
 		items.back().hints = { "Wakes up quickly.", "Wakes up a little slower, the safest way. Chosen by itself if waking ever goes wrong." };
+		}
+		// the battery's page (as ROCKNIX's frontend, where no bananad shows it: handheld battery), its values read while it
+		// is open (batteryPoll); Health and Charge cycles only where the kernel gives them (the AYN Thor's cycle count
+		// reads 0, which the tool leaves out)
+		if (rxSleep)
+		{
+			const battery::Reading br = readBattery();
+			if (br.valid())
+			{
+				add(P, "moon", "Battery", "How the battery is doing: charging or not, the power used, the time left.", "", "battery_page", {}, {}, Item::PAGE);
+				const char* BP = "Battery";
+				add(BP, "moon", "Status", "Whether the battery is charging, and from what.", "", "bat_status", { "" }, { "" }, Item::INFO);
+				add(BP, "moon", "Charge", "How full the battery is.", "", "bat_charge", { "" }, { "" }, Item::INFO);
+				add(BP, "moon", "Power", "The power going out of the battery now (into it while it charges), over the last 10 seconds.", "", "bat_power", { "" }, { "" }, Item::INFO);
+				add(BP, "moon", "Time left", "How long the battery lasts at the power used over the last minute. Lighter or heavier games change it.", "", "bat_time", { "" }, { "" }, Item::INFO);
+				if (!br.health.empty() || br.soh > 0)
+					add(BP, "moon", "Health", "The battery's health, as it reports it.", "", "bat_health", { "" }, { "" }, Item::INFO);
+				if (br.cycles > 0)
+					add(BP, "moon", "Charge cycles", "How many times the battery has been charged in full, counted together.", "", "bat_cycles", { "" }, { "" }, Item::INFO);
+				add(BP, "gamepad", "Controllers", "The battery of each wireless controller connected.", "", "bat_ctrl", { "" }, { "" }, Item::INFO);
+			}
 		}
 		// the handheld's own extras where it has them (usr/libexec/banana/handheld caps: the AYN Thor's fan, stick lights and
 		// GPU under ROCKNIX), on a page of their own
@@ -1271,7 +1299,7 @@ namespace banana
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
 			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing" } },
-			{ "Sleep & power", { "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
+			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
 			{ "SuperDrastic", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Threaded 3D", "Microphone", "Low latency (experimental)", "Hotkeys", "Reset buttons", "Reset DraStic" } },
 			{ "BananaDS", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Timing", "DS CPU speed", "Microphone", "Mic sensitivity", "Edge marking", "Fog", "Low latency (experimental)", "Hotkeys", "Reset BananaDS" } },
@@ -1660,6 +1688,7 @@ namespace banana
 				{ "sys_boxart", "Box art" },
 				{ "menu_look", "Menu look" },
 				{ "handheld", "Fan, lights & speed" },
+				{ "battery_page", "Battery" },
 				{ "ds_buttons", "DS buttons" },
 				{ "ra_buttons", "Other systems buttons" },
 				{ "homesync", "Home server" },
@@ -3007,7 +3036,7 @@ namespace banana
 		std::string help = cur.help;
 		// (a theme's own words for the row: its Theme row says what the theme is)
 		if (auto th = rnds::themeFiles.setHelp.find(cur.key); th != rnds::themeFiles.setHelp.end() && !cur.key.empty()) help = th->second;
-		if (cur.kind == Item::INFO && cur.key != "hk") help = about;	// (Hotkeys' rows have their own)
+		if (cur.kind == Item::INFO && cur.key != "hk" && cur.key.compare(0, 4, "bat_") != 0) help = about;	// (Hotkeys' rows have their own)
 		if (cur.key == "wifi") help = "Wi-Fi: " + wifiInfo + ". Network, below, joins one; networks can also be written in banana/wifi.conf on a computer (see banana/README.txt).";
 		if (cur.key == "ssh")
 			help = "For working on Banana itself: ssh root@" + (ip.empty() ? std::string("<address>") : ip) +
@@ -3280,7 +3309,7 @@ namespace banana
 			{
 				if (const Item* b = itemByKey(it.mirror); b && b->at < (int)b->names.size()) v = b->names[b->at];
 			}
-			else if (it.kind == Item::INFO) v = it.key == "hk" && !it.names.empty() ? it.names[0] : "";	// (Hotkeys: what it does)
+			else if (it.kind == Item::INFO) v = (it.key == "hk" || it.key.compare(0, 4, "bat_") == 0) && !it.names.empty() ? it.names[0] : "";	// (Hotkeys: what it does; Battery: its value)
 			// a page's row: Network the network it is on; Update the packages waiting on the card; the others nothing
 			else if (it.kind == Item::PAGE && (it.key == "nds_superdrastic" || it.key == "nds_bananads"))	// the DS emulator chosen
 			{
@@ -3381,6 +3410,43 @@ namespace banana
 		if (nsel >= ntop + ROWS) ntop = nsel - ROWS + 1;
 	}
 
+	bool Settings::batteryPage() const
+	{
+		return mOpen && page == LIST && !inGroups && sel >= 0 && sel < (int)items.size() && items[sel].section == "Battery";
+	}
+	bool Settings::batteryPoll(double t)
+	{
+		if (!batteryPage() || t - batPollAt < 2000) return false;
+		batPollAt = t;
+		const battery::Reading r = readBattery();
+		if (!r.valid()) return false;
+		batEst.add(t, r);
+		bool changed = false;
+		auto put = [&](const char* key, const std::string& v)
+		{
+			for (auto& it : items)
+				if (it.key == key && (it.names.empty() || it.names[0] != v)) { it.names = { v }; changed = true; }
+		};
+		std::string st = r.status == "Discharging" ? "On battery" : r.status == "Full" ? "Full"
+			: r.status == "Not charging" ? "Plugged in, not charging" : r.status.empty() ? "Not known" : r.status;
+		if (r.status == "Charging")
+			st = r.charger == "usb" ? "Charging (USB)" : r.charger == "wireless" ? "Charging (wireless)" : "Charging";
+		put("bat_status", st);
+		put("bat_charge", std::to_string(r.percent) + "%");
+		char w[32] = "Not known";
+		if (r.havePower && batEst.watts() >= 0) snprintf(w, sizeof w, "%.1f W", batEst.watts());
+		put("bat_power", w);
+		const long left = batEst.secondsLeft();
+		put("bat_time", left >= 0 ? battery::duration(left) : left == -1 ? "Measuring..." : r.discharging() ? "Not known" : "Not on battery");
+		put("bat_health", r.health.empty() ? (r.soh > 0 ? std::to_string(r.soh) + "%" : "Not known")
+			: r.soh > 0 ? r.health + " (" + std::to_string(r.soh) + "%)" : r.health);
+		put("bat_cycles", r.cycles > 0 ? std::to_string(r.cycles) : "Not known");
+		std::string c;
+		for (auto& x : r.controllers) c += (c.empty() ? "" : ", ") + std::to_string(x.first) + "%";
+		put("bat_ctrl", c.empty() ? "None" : c);
+		return changed;
+	}
+
 	bool Settings::update(double t)
 	{
 		now = t;
@@ -3390,6 +3456,7 @@ namespace banana
 		scrapeChanged |= pollSteam();
 		scrapeChanged |= pollPickGames();
 		scrapeChanged |= quickPoll(t);
+		scrapeChanged |= batteryPoll(t);
 		scrapeChanged |= pollPc(t);
 		bool changed0 = false;
 		if (raCheck)
@@ -3554,6 +3621,7 @@ namespace banana
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
 				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
+		if (batteryPage()) return (int)std::max(0.0, batPollAt + 2000 - t) + 1;	// (the battery's values, every 2 s)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));
 		if (page == UPDATES && downloading) return std::max(0, (int)(nextDl - t));

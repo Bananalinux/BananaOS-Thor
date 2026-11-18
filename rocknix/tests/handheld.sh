@@ -93,5 +93,35 @@ printf '#!/bin/sh\necho "systemd-run $*" >> "%s/log"\n' "$T" > "$T/tools/systemd
 printf '#!/bin/sh\necho "fake-suspend $*" >> "%s/log"\n' "$T" > "$T/tools/rocknix-fake-suspend"; chmod +x "$T/tools/rocknix-fake-suspend"
 BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now || bad "sleep-now failed"
 [ "$(cat "$T/log")" = "systemd-run --no-block --collect --quiet -p Environment=HOME=/storage $T/tools/rocknix-fake-suspend power" ] || bad "sleep-now: $(cat "$T/log")"
+# Settings > Sleep & power > Battery (handheld battery): the AYN Thor's power_supply as ROCKNIX's kernel gives it
+# (qcom-battmgr, read on the owner's Thor 2026-11-18): the battery's state, its power from current x voltage (µA x µV;
+# its power_now didn't match them), out of it negative; health and the kernel's own time to empty where it has them, a
+# cycle count of 0 and an empty charge_full left out; the charge limit (charge_control_end_threshold) and whether it
+# can be written; the charger plugged in; a paired controller's battery (scope Device: never taken for the handheld's)
+B=$T/bat/class/power_supply
+mkdir -p "$B/battery" "$B/qcom-battmgr-usb" "$B/qcom-battmgr-wls" "$B/ps-controller-battery-aa:bb"
+w() { printf '%s\n' "$2" > "$B/$1"; }
+w battery/type Battery; w battery/status Discharging; w battery/capacity 63; w battery/health Good; w battery/cycle_count 0
+w battery/charge_full ""; w battery/current_now -1250000; w battery/voltage_now 4000000; w battery/power_now 39029075
+w battery/time_to_empty_avg 7200; w battery/charge_control_end_threshold 0; w battery/charge_control_start_threshold 0
+chmod 644 "$B/battery/charge_control_end_threshold" "$B/battery/charge_control_start_threshold"; chmod 444 "$B/battery/capacity"
+w qcom-battmgr-usb/type USB; w qcom-battmgr-usb/online 0; w qcom-battmgr-wls/type Wireless; w qcom-battmgr-wls/online 0
+w ps-controller-battery-aa:bb/type Battery; w ps-controller-battery-aa:bb/scope Device; w ps-controller-battery-aa:bb/capacity 80
+w ps-controller-battery-aa:bb/status Discharging; w ps-controller-battery-aa:bb/model_name "DualSense Wireless Controller"
+bat() { BANANA_SYS="$T/bat" sh "$H" battery; }
+got=$(bat | tr '\n' ';')
+[ "$got" = "status=Discharging;capacity=63;power_mw=-5000;health=Good;tte_s=7200;limit=0;limit_w=1;controller=80 DualSense Wireless Controller;" ] ||
+    bad "battery: $got"
+# charging on USB-C: the power into it positive, whichever sign the driver gives; a real cycle count; no kernel estimate
+w battery/status Charging; w battery/current_now 2000000; w battery/cycle_count 41; w battery/time_to_empty_avg 0; w qcom-battmgr-usb/online 1
+got=$(bat | tr '\n' ';')
+[ "$got" = "status=Charging;capacity=63;power_mw=8000;health=Good;cycles=41;limit=0;limit_w=1;charger=usb;controller=80 DualSense Wireless Controller;" ] ||
+    bad "battery charging: $got"
+# a driver with power_now alone (µW, the ABI's unit); health Unknown and a read-only threshold
+rm -f "$B/battery/current_now"; w battery/health Unknown; w battery/status Discharging; chmod 444 "$B/battery/charge_control_end_threshold"
+got=$(bat | tr '\n' ';')
+case $got in "status=Discharging;capacity=63;power_mw=-39029;cycles=41;limit=0;limit_w=0;charger=usb;"*) ;; *) bad "battery, power_now only: $got" ;; esac
+# no battery at all: nothing
+[ -z "$(BANANA_SYS="$T/none" sh "$H" battery)" ] || bad "battery on a handheld without one"
 [ $fail = 0 ] && echo "handheld: all passed"
 exit $fail

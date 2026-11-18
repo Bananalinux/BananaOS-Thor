@@ -21,6 +21,12 @@
 #   handheld sleep-now                    (Settings > Power > Sleep, ROCKNIX) asleep now, as a press of the power key:
 #                                         ROCKNIX's input_sense runs rocknix-fake-suspend power for it (the game
 #                                         frozen, screens, sound and input off; the power key wakes it)
+#   handheld battery                      (Settings > Sleep & power > Battery) the battery, a line each, name=value, what
+#                                         the kernel doesn't give (or gives as empty, 0, Unknown) left out:
+#                                         status= capacity= power_mw=<into it; out of it negative> health= soh=<%>
+#                                         cycles= tte_s=<the kernel's time to empty> energy_mwh=<left in it>
+#                                         limit=<charge_control_end_threshold; 0 unset> limit_w=<1: writable>
+#                                         charger=usb|wireless|mains  controller=<percent> <name> (one a controller)
 # (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
@@ -141,6 +147,59 @@ paint() {   # paint <colour> <brightness 0-255>: both rings
         rings "$4" "$1" "$2" "$3"
     fi
 }
+# the battery: the handheld's own (type Battery, not a controller's: their scope is Device), "battery" first
+own_battery() {
+    for b in "$SYS"/class/power_supply/battery "$SYS"/class/power_supply/*; do
+        [ "$(rd "$b/type")" = Battery ] && [ "$(rd "$b/scope")" != Device ] && { echo "$b"; return 0; }
+    done
+    return 1
+}
+rd() { [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null && printf '%s' "$v"; }
+num() { case $1 in ''|-|*[!0-9-]*) return 1 ;; esac; }	# a whole number (a sysfs file can read empty or N/A)
+# writable: the owner's write bit (root may write any file, so test -w says nothing); sysfs gives read-only ones 0444
+writable() { case $(ls -ln "$1" 2>/dev/null) in ??w*) return 0 ;; esac; return 1; }
+battery_info() {
+    b=$(own_battery) || return 0
+    st=$(rd "$b/status"); [ -n "$st" ] && echo "status=$st"
+    c=$(rd "$b/capacity"); num "$c" && echo "capacity=$c"
+    # the power: current x voltage (µA, µV) where the driver gives both, else its power_now (µW). (The Thor's qcom-battmgr
+    # read power_now=39029075 with current_now=0, full on the charger: its power_now isn't taken over the two.) Out of
+    # the battery negative, whichever sign the driver uses (as sysstat)
+    cu=$(rd "$b/current_now"); vo=$(rd "$b/voltage_now"); p=$(rd "$b/power_now"); mw=
+    if num "$cu" && num "$vo"; then mw=$(( (cu / 1000) * (vo / 1000) / 1000 ))
+    elif num "$p"; then mw=$((p / 1000)); fi
+    if [ -n "$mw" ]; then
+        [ "$mw" -lt 0 ] && mw=$((0 - mw))
+        [ "$st" = Discharging ] && mw=$((0 - mw))
+        echo "power_mw=$mw"
+    fi
+    h=$(rd "$b/health"); case $h in ''|Unknown|N/A) ;; *) echo "health=$h" ;; esac
+    v=$(rd "$b/state_of_health"); num "$v" && [ "$v" -gt 0 ] && echo "soh=$v"
+    v=$(rd "$b/cycle_count"); num "$v" && [ "$v" -gt 0 ] && echo "cycles=$v"
+    v=$(rd "$b/time_to_empty_avg"); num "$v" && [ "$v" -gt 0 ] || v=$(rd "$b/time_to_empty_now")
+    num "$v" && [ "$v" -gt 0 ] && echo "tte_s=$v"
+    # what is left in it: energy_now (µWh), else the charge (µAh) at the voltage now
+    v=$(rd "$b/energy_now"); e=
+    if num "$v" && [ "$v" -gt 0 ]; then e=$((v / 1000))
+    else
+        q=$(rd "$b/charge_now"); num "$q" && [ "$q" -gt 0 ] || q=$(rd "$b/charge_counter")
+        num "$q" && [ "$q" -gt 0 ] && num "$vo" && [ "$vo" -gt 0 ] && e=$(( (q / 1000) * (vo / 1000) / 1000 ))
+    fi
+    [ -n "$e" ] && [ "$e" -gt 0 ] && echo "energy_mwh=$e"
+    if [ -e "$b/charge_control_end_threshold" ]; then
+        v=$(rd "$b/charge_control_end_threshold"); num "$v" && echo "limit=$v"
+        writable "$b/charge_control_end_threshold" && echo "limit_w=1" || echo "limit_w=0"
+    fi
+    for s in "$SYS"/class/power_supply/*; do
+        [ "$(rd "$s/online")" = 1 ] || continue
+        case $(rd "$s/type") in Wireless) echo "charger=wireless"; break ;; USB*) echo "charger=usb"; break ;; Mains) echo "charger=mains"; break ;; esac
+    done
+    for s in "$SYS"/class/power_supply/*; do
+        [ "$(rd "$s/type")" = Battery ] && [ "$(rd "$s/scope")" = Device ] || continue
+        c=$(rd "$s/capacity"); num "$c" || continue
+        n=$(rd "$s/model_name"); echo "controller=$c ${n:-Controller}"
+    done
+}
 stop_effect() { [ -f "$RUN/leds-effect.pid" ] && kill "$(cat "$RUN/leds-effect.pid")" 2>/dev/null; rm -f "$RUN/leds-effect.pid"; }
 
 case $1 in
@@ -236,6 +295,7 @@ sleep-now)
     # power key's wake (which ends it) or its timed shutdown
     exec ${BANANA_SYSTEMD_RUN:-systemd-run} --no-block --collect --quiet -p Environment=HOME=/storage "$TOOLS/rocknix-fake-suspend" power
     ;;
-*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now" >&2; exit 2 ;;
+battery) battery_info ;;
+*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery" >&2; exit 2 ;;
 esac
 exit 0

@@ -25,6 +25,7 @@
 #include "gamecomp.h"
 #include "gba/panel.h"
 #include "lang.h"
+#include "battery.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -544,6 +545,11 @@ namespace banana
 		// isn't an RG DS, Steam where its tool is, Controls where the handheld tool has a fan or stick lights
 		std::vector<Slide> setupSlides();
 		std::string hhCaps;				// usr/libexec/banana/handheld caps (build(): "" none)
+		// Sleep & power > Battery (ROCKNIX: handheld battery), its rows' values read every 2 s while it is open
+		battery::Estimator batEst;
+		double batPollAt = -1e18;
+		bool batteryPage() const;		// the Battery page's list is open
+		bool batteryPoll(double t);		// (update) read again when due; true when a row's value changed
 		std::vector<std::string> controlKeys() const;	// the Controls slide's rows (settings keys), those this handheld has
 		// Steam (usr/libexec/banana/steam: steam status / login / code / cancel / logout / library). The login runs in the
 		// background, its password on its stdin; its state is the one-line runDir/steam.state

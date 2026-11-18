@@ -1,0 +1,206 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The sideload's guard against a ROCKNIX update (rocknix/sideload/README.md): banana-root.service runs this before it
+# lays the menu's files over ROCKNIX's root. A ROCKNIX update swaps /usr under the overlay; the menu's programs
+# (the overlay's usr/bin and usr/lib, /storage/.banana/bin) must still find every library they need (the overlay's own
+# first, then ROCKNIX's: its ld.so.conf dirs, /lib, /usr/lib) with the symbol versions they ask for (GLIBC_2.x...),
+# and their program interpreter. Read from the ELF files themselves with python3 (no ldd), so the same check runs on the
+# PC against ROCKNIX's root fs (rocknix/tests/real-image.sh). Symbols without a version aren't checked here.
+# Passed: exit 0, the overlay goes up. Not: the reason in /storage/.banana/libcheck.failed and the journal, exit 1, so
+# the overlay stays down and EmulationStation starts (099-banana, essway's drop-in; 099-banana shows a toast).
+# A pass is remembered (libcheck.ok: ROCKNIX's OS_VERSION and BUILD_ID, each sideload file's size and time), so the
+# check runs again only when ROCKNIX or the sideload changes. LIBCHECK_ROOT (ROCKNIX's root, default /) and
+# BANANA_DIR (default /storage/.banana) are for the tests.
+B=${BANANA_DIR:-/storage/.banana}
+R=${LIBCHECK_ROOT:-/}
+U=$B/root
+OK=$B/libcheck.ok
+BAD=$B/libcheck.failed
+key=$({ grep -E '^(OS_VERSION|BUILD_ID)=' "$R/etc/os-release"; stat -c '%n %s %Y' "$U"/usr/bin/* "$U"/usr/lib/* "$B"/bin/*; } 2>/dev/null)
+[ -n "$key" ] && [ "$key" = "$(cat "$OK" 2>/dev/null)" ] && exit 0
+rm -f "$OK"
+PY='
+import glob, os, struct, sys
+root, upper, files = sys.argv[1] or "/", os.path.realpath(sys.argv[2]), sys.argv[3:]
+
+def view(p):
+    # an absolute path as the overlay shows it (the sideload over ROCKNIX), symlinks followed: the real file or None
+    for _ in range(40):
+        for base in (upper, root):
+            q = os.path.join(base, p.lstrip("/"))
+            if os.path.lexists(q):
+                break
+        else:
+            return None
+        if not os.path.islink(q):
+            return q if os.path.isfile(q) else None
+        t = os.readlink(q)
+        p = t if t.startswith("/") else os.path.normpath(os.path.join(os.path.dirname(p), t))
+    return None
+
+class Elf:
+    def __init__(self, path):
+        with open(path, "rb") as fh:
+            d = fh.read()
+        if d[:4] != b"\x7fELF":
+            raise ValueError("not ELF")
+        self.cls = d[4]
+        e = "<" if d[5] == 1 else ">"
+        if self.cls == 2:
+            _, self.machine, _, _, phoff, _, _, _, phsz, phnum = struct.unpack_from(e + "HHIQQQIHHH", d, 16)
+        else:
+            _, self.machine, _, _, phoff, _, _, _, phsz, phnum = struct.unpack_from(e + "HHIIIIIHHH", d, 16)
+        loads, dyn, self.interp = [], None, None
+        for i in range(phnum):
+            o = phoff + i * phsz
+            if self.cls == 2:
+                pt, _, off, va, _, fsz, _, _ = struct.unpack_from(e + "IIQQQQQQ", d, o)
+            else:
+                pt, off, va, _, fsz, _, _, _ = struct.unpack_from(e + "IIIIIIII", d, o)
+            if pt == 1:
+                loads.append((va, fsz, off))
+            elif pt == 2:
+                dyn = (off, fsz)
+            elif pt == 3:
+                self.interp = d[off:off + fsz].split(b"\0")[0].decode()
+        self.needed, self.paths, self.vneeds, self.vdefs = [], [], [], set()
+        if dyn is None:
+            return
+        def at(a):
+            for va, fsz, off in loads:
+                if va <= a < va + fsz:
+                    return a - va + off
+            raise ValueError("address 0x%x outside the file" % a)
+        tags, fmt = [], (e + "qQ") if self.cls == 2 else (e + "iI")
+        for o in range(dyn[0], dyn[0] + dyn[1], struct.calcsize(fmt)):
+            t, v = struct.unpack_from(fmt, d, o)
+            if t == 0:
+                break
+            tags.append((t, v))
+        tv = dict(tags)
+        strtab = at(tv[5])
+        def s(o):
+            return d[strtab + o:d.index(b"\0", strtab + o)].decode()
+        self.needed = [s(v) for t, v in tags if t == 1]
+        rp = [s(v) for t, v in tags if t == 29] or [s(v) for t, v in tags if t == 15]
+        here = "/" + os.path.relpath(os.path.dirname(path), upper) if path.startswith(upper + "/") else "/usr/lib"
+        for x in rp:
+            self.paths += [p.replace("$ORIGIN", here).replace("${ORIGIN}", here) for p in x.split(":") if p]
+        if 0x6ffffffe in tv:
+            o = at(tv[0x6ffffffe])
+            for _ in range(tv.get(0x6fffffff, 1 << 16)):
+                _, cnt, fil, aux, nxt = struct.unpack_from(e + "HHIII", d, o)
+                a = o + aux
+                for _ in range(cnt):
+                    _, flags, _, name, anxt = struct.unpack_from(e + "IHHII", d, a)
+                    if not flags & 2:
+                        self.vneeds.append((s(fil), s(name)))
+                    a += anxt
+                if not nxt:
+                    break
+                o += nxt
+        if 0x6ffffffc in tv:
+            o = at(tv[0x6ffffffc])
+            for _ in range(tv.get(0x6ffffffd, 1 << 16)):
+                _, flags, _, _, _, aux, nxt = struct.unpack_from(e + "HHHHIII", d, o)
+                if not flags & 1:
+                    self.vdefs.add(s(struct.unpack_from(e + "I", d, o + aux)[0]))
+                if not nxt:
+                    break
+                o += nxt
+
+def ldconf(f, seen):
+    out = []
+    p = view(f)
+    if not p or p in seen:
+        return out
+    seen.add(p)
+    for ln in open(p, errors="replace"):
+        ln = ln.split("#")[0].strip()
+        if ln.startswith("include"):
+            for g in sorted(glob.glob(os.path.join(root, ln.split(None, 1)[1].strip().lstrip("/")))):
+                out += ldconf("/" + os.path.relpath(g, root), seen)
+        elif ln.startswith("/"):
+            out.append(ln)
+    return out
+
+system = ldconf("/etc/ld.so.conf", set()) + ["/lib", "/usr/lib", "/lib64", "/usr/lib64"]
+elves, problems = {}, []
+
+def load(p):
+    if p not in elves:
+        try:
+            elves[p] = Elf(p)
+        except (ValueError, OSError, struct.error, KeyError, UnicodeDecodeError) as x:
+            elves[p] = x
+    return elves[p]
+
+def ident(p):
+    # class and machine from the header alone (the armhf libraries in /usr/lib32 are skipped without reading them)
+    try:
+        with open(p, "rb") as fh:
+            h = fh.read(20)
+        return (h[4], struct.unpack_from("<H" if h[5] == 1 else ">H", h, 18)[0]) if h[:4] == b"\x7fELF" else None
+    except (OSError, IndexError, struct.error):
+        return None
+
+def find(name, obj):
+    # the library ld.so would take: its own paths, then the system ones; same class and machine as the asker
+    for dr in obj.paths + system:
+        p = view(os.path.join(dr, name))
+        if p and ident(p) == (obj.cls, obj.machine):
+            lib = load(p)
+            if isinstance(lib, Elf) and lib.cls == obj.cls and lib.machine == obj.machine:
+                return p, lib
+    return None, None
+
+todo = [os.path.realpath(f) for f in files if os.path.isfile(f) and not os.path.islink(f)]
+done = set()
+while todo:
+    p = todo.pop(0)
+    if p in done:
+        continue
+    done.add(p)
+    with open(p, "rb") as fh:
+        if fh.read(4) != b"\x7fELF":
+            continue
+    me, n = load(p), os.path.basename(p)
+    if not isinstance(me, Elf):
+        problems.append("%s: unreadable (%s)" % (n, me))
+        continue
+    if me.interp and not view(me.interp):
+        problems.append("%s: needs %s, not found" % (n, me.interp))
+    libs = {}
+    for lib in me.needed:
+        q, obj = find(lib, me)
+        if obj is None:
+            problems.append("%s: needs %s, not found" % (n, lib))
+            continue
+        libs[lib] = obj
+        if q.startswith(upper + "/"):
+            todo.append(os.path.realpath(q))
+    for lib, ver in me.vneeds:
+        obj = libs.get(lib) or find(lib, me)[1]
+        if obj is not None and ver not in obj.vdefs:
+            problems.append("%s: needs %s from %s, which has no %s" % (n, ver, lib, ver))
+for x in problems:
+    print(x)
+sys.exit(1 if problems else 0)
+'
+if ! command -v python3 >/dev/null 2>&1; then
+    out="no python3 to check with (the menu needs it too)"
+else
+    out=$(python3 -I -c "$PY" "$R" "$U" "$U"/usr/bin/* "$U"/usr/lib/* "$B"/bin/* 2>&1) && {
+        printf '%s\n' "$key" > "$OK.tmp" && mv "$OK.tmp" "$OK"
+        rm -f "$BAD"
+        exit 0
+    }
+fi
+ver=$(sed -n 's/^OS_VERSION="*\([^"]*\)"*$/\1/p' "$R/etc/os-release" 2>/dev/null)
+{
+    echo "ROCKNIX ${ver:-(no version)}: BananaOS's menu is off, EmulationStation runs instead. Its programs don't fit this"
+    echo "ROCKNIX; install the sideload again, built for it (tools/rocknix-sideload.sh build + install)."
+    printf '%s\n' "$out"
+} > "$BAD"
+printf 'banana-libcheck: %s\n' "$out" >&2
+exit 1

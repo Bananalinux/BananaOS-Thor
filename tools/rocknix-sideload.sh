@@ -70,7 +70,7 @@ stage() {
     ln -sf /storage/.config/banana-data "$R/data"
     # the kit
     mkdir -p "$R/../kit"
-    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
+    cp "$KIT/banana-ns" "$KIT/banana-libcheck" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
        "$KIT/banana-bootsplash.service" "$R/../kit/"
     [ -x "$HERE/ui/banana-bootsplash" ] && file "$HERE/ui/banana-bootsplash" | grep -q 'ARM aarch64' && cp "$HERE/ui/banana-bootsplash" "$R/../kit/"
     # BananaDS (its own /storage/bananads; kit/bananads/bananads-install.sh keeps the owner's settings and saves)
@@ -107,6 +107,7 @@ grep -q " /run/banana-root overlay " /proc/mounts && umount -l /run/banana-root
 rm -rf $B/root $B/work $B/bin; mv $B/new/root $B/root
 mkdir -p $B/bin $C/system.d/rocknix.target.wants $C/system.d/essway.service.d $C/autostart
 install -m 0755 $B/new/kit/banana-ns $B/bin/banana-ns
+install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck
 install -m 0755 $B/new/kit/steam-thorbtn.py $B/steam-thorbtn.py
 install -m 0644 $B/new/kit/banana-root.service $B/new/kit/bananasway.service $C/system.d/
 install -m 0644 $B/new/kit/essway-banana.conf $C/system.d/essway.service.d/banana.conf
@@ -122,8 +123,8 @@ fi
 [ -d $B/new/kit/bananads ] && sh $B/new/kit/bananads/bananads-install.sh $B/new/kit/bananads /storage/bananads
 rm -rf $B/new
 systemctl daemon-reload
-systemctl start banana-root.service
-grep -q " /run/banana-root overlay " /proc/mounts || { echo "overlay not mounted"; exit 1; }
+systemctl start banana-root.service || true
+grep -q " /run/banana-root overlay " /proc/mounts || { echo "overlay not mounted"; cat $B/libcheck.failed 2>/dev/null; systemctl start essway.service; exit 1; }
 # what autostart does at boot: the UI_SERVICE choice, the board; then the menu in EmulationStation'"'"'s place
 $C/autostart/099-banana
 [ -f $C/profile.d/099-banana-ui_service ] || { echo "099-banana did not choose the menu"; exit 1; }

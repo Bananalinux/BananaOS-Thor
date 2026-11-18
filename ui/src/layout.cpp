@@ -224,15 +224,33 @@ namespace banana
 		std::vector<Hit> hits;
 
 		// textures
-		struct TextTex { rnds::TexPtr tex; int padX = 0, padY = 0; float w = 0; uint64_t used = 0; };
+		struct TextTex { rnds::TexPtr tex; int padX = 0, padY = 0; float w = 0; uint64_t used = 0; size_t bytes = 0; };
 		std::map<std::string, TextTex> texts;
 		struct ShapeTex { rnds::TexPtr tex; uint64_t used = 0; size_t bytes = 0; };
 		std::map<std::string, ShapeTex> shapes;
 		// a box's parameters as they are (bytes) -> its key in shapes (made with printf: the key is worked out once
 		// for parameters seen before)
 		std::unordered_map<std::string, std::string> shapeKeys, textKeys;	// (texts: the same for its lines)
-		size_t shapeBytes = 0;
+		size_t shapeBytes = 0, imageBytes = 0, textBytes = 0;
 		uint64_t useTick = 0;	// the caches' clock: the least recently drawn go first when one is full
+		uint64_t frameTick = 0;	// useTick when the last frame began: what was drawn since is on the screens
+		size_t made = 0;		// pictures made (the headless "mem" op: how often a scroll made them again)
+		// the canvas' area in bytes of 4-byte pixels (one screen's worth, the caches' budgets are counted in these)
+		double screenBytes() const { return (double)W * s0 * H * s0 * 4; }
+		// a cache over its budget lets go of its least recently drawn entries until it fits, never one drawn in the
+		// last frame (those are on the screens: made again at once, they'd be made every frame)
+		template <class M> void fitBudget(M& m, size_t& bytes, size_t budget)
+		{
+			if (bytes <= budget) return;
+			std::vector<std::pair<uint64_t, typename M::iterator>> v;
+			for (auto it = m.begin(); it != m.end(); ++it) if (it->second.used <= frameTick) v.push_back({ it->second.used, it });
+			std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+			for (size_t i = 0; i < v.size() && bytes > budget; i++)
+			{
+				bytes -= std::min(bytes, cacheBytes(v[i].second->second));
+				m.erase(v[i].second);
+			}
+		}
 		// a full cache dropped its least recently used quarter, not everything: a theme animating a size made new
 		// boxes and texts every frame, and when the cache filled, every one on the screens (full-screen gradients too)
 		// was made again in the same frame (~100 ms on a PC, most of a second on the handheld: Noir's stalls)
@@ -249,10 +267,10 @@ namespace banana
 			}
 		}
 		static size_t cacheBytes(const ShapeTex& t) { return t.bytes; }
-		static size_t cacheBytes(const TextTex&) { return 0; }
-		struct ImgTex;
-		static size_t cacheBytes(const ImgTex&) { return 0; }
-		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; };	// placed in the box (device px); used: useTick when last drawn
+		static size_t cacheBytes(const TextTex& t) { return t.bytes; }
+		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; size_t bytes = 0; };	// placed in the box (device px); used: useTick when last drawn
+		static size_t cacheBytes(const ImgTex& t) { return t.bytes; }
+		static size_t texBytes(const rnds::TexPtr& t) { return t ? (size_t)t->w * t->h * (t->alpha ? 1 : 4) : 0; }
 		std::map<std::string, ImgTex> images;	// by key (src, fit, size ...)
 		std::map<std::string, std::string> latest;	// src -> its last key made (drawn scaled while another size is made)
 		// what is done to a fitted picture before it is drawn (the image's blur, saturate, mask, rotate, tilt)
@@ -930,8 +948,13 @@ namespace banana
 				TextTex tt;
 				if (!tb.bmp.empty()) tt.tex = m->be->upload(tb.bmp, true);
 				tt.padX = tb.padX; tt.padY = tb.padY; tt.w = l.width;
-				if (texts.size() > 800) evictOldest(texts, 600);
+				tt.bytes = texBytes(tt.tex);
+				// at most 800 lines, and two screens' worth of bytes (eight screens of one-byte coverage: 12 MB at the AYN
+				// Thor's canvas, where the 800 of a long game list's big titles held 30 MB, 2026-11-18)
+				if (texts.size() > 800) evictOldest(texts, 600, &textBytes);
+				fitBudget(texts, textBytes, (size_t)(2 * screenBytes()));
 				it = texts.emplace(key, tt).first;
+				textBytes += tt.bytes;
 			}
 			it->second.used = ++useTick;
 			const TextTex& tt = it->second;
@@ -1723,6 +1746,7 @@ namespace banana
 		bool saver = false;		// the screensaver: only the theme's "saver.top" / "saver.bottom" screens are drawn
 		void render()
 		{
+			frameTick = useTick;
 			hits.clear();
 			raWorking = false;
 			usedTime = false;
@@ -2008,6 +2032,10 @@ namespace banana
 				done.emplace_back(j.key, it);
 				if (src.empty()) failed.insert(j.src);
 			}
+			{
+				std::lock_guard<std::mutex> l(m->jm);
+				made++;
+			}
 			if (m->mFinished) m->mFinished();
 			return true;
 		}
@@ -2026,15 +2054,23 @@ namespace banana
 				src += dn.first.substr(dn.first.rfind('|'));	// (and what was done to it: see drawImage)
 				dropPending(src);
 				if (!dn.second.tex) continue;
-				images[dn.first] = dn.second;
-				images[dn.first].used = ++useTick;
+				ImgTex& im = images[dn.first];
+				imageBytes -= std::min(imageBytes, im.bytes);
+				im = dn.second;
+				im.used = ++useTick;
+				im.bytes = texBytes(im.tex);
+				imageBytes += im.bytes;
 				latest[src] = dn.first;
 			}
 			done.clear();
 			// (at most 160: the least recently drawn quarter goes. It went oldest-made first, so a theme growing ten
 			// badges made 160 new sizes in a moment and the cover and the background on the screen went with them,
 			// blinking as they were made again: the Thor's top screen, 2026-11-18)
-			if (images.size() > 160) evictOldest(images, 120);
+			if (images.size() > 160) evictOldest(images, 120, &imageBytes);
+			// and twelve screens' worth of bytes (75 MB at the AYN Thor's canvas, 38 MB at the RG DS Plus', 15 MB at the RG
+			// DS'): the Thor's game list kept 160 pictures of up to 8 MB, a screen-sized background for each game passed,
+			// 140 MB after 200 games (2026-11-18); what is on the screens is kept whatever its size
+			fitBudget(images, imageBytes, (size_t)(12 * screenBytes()));
 		}
 	};
 
@@ -2100,13 +2136,26 @@ namespace banana
 		for (auto& e : d->shapes) sh += bytes(e.second.tex);
 		for (auto& e : d->texts) tx += bytes(e.second.tex);
 		char b[256];
-		snprintf(b, sizeof b, "images %zu %.1f MB, shapes %zu %.1f MB, texts %zu %.1f MB, held %zu, video %.1f MB", d->images.size(), im / 1048576,
-			d->shapes.size(), sh / 1048576, d->texts.size(), tx / 1048576, d->held.size(), bytes(d->videoTex) / 1048576);
+		size_t made;
+		{
+			std::lock_guard<std::mutex> l(jm);
+			made = d->made;
+		}
+		snprintf(b, sizeof b, "images %zu %.1f MB, shapes %zu %.1f MB, texts %zu %.1f MB, held %zu, video %.1f MB, pictures made %zu", d->images.size(), im / 1048576,
+			d->shapes.size(), sh / 1048576, d->texts.size(), tx / 1048576, d->held.size(), bytes(d->videoTex) / 1048576, made);
 		return b;
 	}
 
 	void LayoutMenu::trim()
 	{
+		// the pictures not on the screens too (those drawn in the last frame stay: the menu comes back as it was, its
+		// covers not popping in), and the video (no frame is drawn while the game runs: it went on decoding)
+		d->fitBudget(d->images, d->imageBytes, 0);
+		for (auto it = d->latest.begin(); it != d->latest.end();) it = d->images.count(it->second) ? std::next(it) : d->latest.erase(it);
+		d->video.close();
+		d->videoTex.reset();
+		d->videoTexSrc.clear();
+		d->videoShowing = false;
 		d->shapes.clear();
 		d->shapeBytes = 0;
 		d->shapeKeys.clear();

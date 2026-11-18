@@ -310,6 +310,9 @@ else
     for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-activity; do
         if [ -f "$BUILD/$b" ]; then bins="$bins $BUILD/$b"; elif [ -f "$BUILD/ui/$b" ]; then bins="$bins $BUILD/ui/$b"; else bad "no $b in $BUILD"; fi
     done
+    # the adbd the sideload bundles (usb-debug mode adb), from the Thor Buildroot's target
+    AD=${ADBD:-$(dirname "${CROSS:-/data2/BananaLinux-thor/output/thor/host}")/target/usr/bin/adbd}
+    if [ -f "$AD" ]; then bins="$bins $AD"; else bad "no adbd at $AD (ADBD=)"; fi
     # laid out as /storage/.banana: the overlay's usr/bin, the libraries the sideload bundles for banana-fetch (Files'
     # SFTP and SMB: libssh2.so.1, libsmb2.so.1 from the cross sysroot; no ROCKNIX package has them), bin/banana-bootsplash
     LC=$T/libcheck; mkdir -p "$LC/root/usr/bin" "$LC/root/usr/lib" "$LC/bin"

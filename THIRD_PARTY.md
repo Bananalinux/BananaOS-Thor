@@ -42,4 +42,6 @@ The AYN Thor's ROCKNIX sideload (`tools/rocknix-sideload.sh`, rocknix/sideload/R
 menu's own binaries, shared libraries copied unchanged from the BananaOS Thor Buildroot's sysroot, because ROCKNIX has
 no shared build of them: libssh2.so.1 (libssh2, BSD-3-Clause) and libsmb2.so.1 (libsmb2 6.2 by Ronnie Sahlberg,
 [sahlberg/libsmb2](https://github.com/sahlberg/libsmb2), LGPL-2.1+: dynamically linked, so it can be replaced; its
-source is that tag, built by buildroot/package/libsmb2).
+source is that tag, built by buildroot/package/libsmb2). It also carries `adbd` from Buildroot's android-tools package
+(4.2.2+git20130218 with Debian's patches, Android Open Source Project, Apache-2.0; built by banana_thor_defconfig's
+BR2_PACKAGE_ANDROID_TOOLS_ADBD), unchanged, for Settings > Network > USB > adb.

@@ -1,4 +1,5 @@
 #include "soft.h"
+#include <unordered_set>
 #include "pool.h"
 #include <algorithm>
 #include <cmath>
@@ -169,6 +170,56 @@ namespace banana
 
 	TexMem texMem;
 
+	// the textures keeping blended rows or scaled samples (SoftTex::keeps), for letGoOffScreen. A texture can be let go
+	// of on any thread (a picture worker's): its own lock
+	static std::mutex keptLock;
+	static std::unordered_set<SoftTex*> kept;
+
+	SoftTex::~SoftTex()
+	{
+		if (keeps) { std::lock_guard<std::mutex> l(keptLock); kept.erase(this); }
+		texMem.count--;
+		(sample ? texMem.samples : texMem.pixels) -= counted;
+		for (auto& r : vRows) texMem.rows -= (int64_t)r.lanes.capacity() * 8;
+	}
+
+	void SoftTex::dropKept()
+	{
+		for (auto& r : vRows) { texMem.rows -= (int64_t)r.lanes.capacity() * 8; r = Rows(); }
+		scaled.clear();
+		scaled.shrink_to_fit();
+	}
+
+	void SoftBackend::keep(SoftTex* t)
+	{
+		if (t->keeps) return;
+		std::lock_guard<std::mutex> l(keptLock);
+		t->keeps = true;
+		kept.insert(t);
+	}
+
+	void SoftBackend::letGoOffScreen()
+	{
+		// kept while they fit in eight screens' worth (25 MB at the RG DS Plus' 1024x768, 10 MB at 640x480: a shelf
+		// scrolled back over the covers it just passed draws them as fast as before); over that, those of the textures off
+		// the screens longest go. (a screen's list is seen every time it ends, unchanged or not: 2 frameNo a frame of both
+		// screens; one not seen in four frames is off them)
+		const int64_t budget = (int64_t)8 * DW * DH * 4;
+		if (texMem.rows.load() + texMem.samples.load() <= budget) return;
+		const uint64_t KEEP = 8;
+		std::lock_guard<std::mutex> l(keptLock);
+		std::vector<SoftTex*> off;
+		for (SoftTex* t : kept) if (t->seen + KEEP < frameNo) off.push_back(t);
+		std::sort(off.begin(), off.end(), [](const SoftTex* a, const SoftTex* b) { return a->seen < b->seen; });
+		for (SoftTex* t : off)
+		{
+			if (texMem.rows.load() + texMem.samples.load() <= budget) break;
+			t->dropKept();
+			t->keeps = false;
+			kept.erase(t);
+		}
+	}
+
 	SoftBackend::SoftBackend(int w, int h) : W(w), H(h), DW(w), DH(h)
 	{
 		for (int s = 0; s < 2; s++)
@@ -337,6 +388,7 @@ namespace banana
 				Clip b = bounds(c, clips.back());
 				if (b.x0 < b.x1)
 				{
+					if (c.op == Cmd::DRAW && c.tex) static_cast<SoftTex*>(c.tex.get())->seen = frameNo;
 					items.push_back({ std::move(c), b, { 0, 0, 0, 0 } });
 					items.back().opq = opaqueBox(items.back());
 				}
@@ -439,6 +491,7 @@ namespace banana
 		frameNo++;
 		if (overlay) overlay(cur);
 		resolve();
+		letGoOffScreen();
 		std::vector<Item>& old = last[cur];
 		if (!full[cur]) updateBase(old);
 		else
@@ -582,6 +635,7 @@ namespace banana
 		std::swap(t->vRows[0], t->vRows[1]);	// most recent first
 		if (same(t->vRows[0])) return t->vRows[0].lanes.data();
 		SoftTex::Rows& r = t->vRows[0];
+		keep(t);
 		r.phY = phY; r.h = h; r.rows = rows;
 		const int64_t had = (int64_t)r.lanes.capacity() * 8;
 		r.lanes.resize((size_t)rows * t->w * 2);
@@ -748,8 +802,9 @@ namespace banana
 		else
 		{
 			// the first time: remembered, drawn directly
-			const size_t keep = 8;
-			if (t->scaled.size() >= keep) t->scaled.pop_back();
+			const size_t keepN = 8;
+			keep(t);
+			if (t->scaled.size() >= keepN) t->scaled.pop_back();
 			t->scaled.insert(t->scaled.begin(), key);
 		}
 		bool plain = tr == 255 && tg == 255 && tb == 255 && ta == 255;

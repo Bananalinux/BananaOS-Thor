@@ -23,8 +23,13 @@ namespace banana
 	struct SoftTex : rnds::Tex
 	{
 		SoftTex() { texMem.count++; }
-		~SoftTex() { texMem.count--; (sample ? texMem.samples : texMem.pixels) -= counted; for (auto& r : vRows) texMem.rows -= (int64_t)r.lanes.capacity() * 8; }
+		~SoftTex();
 		bool sample = false;	// (the samples kept of another texture's scaled draw)
+		// the last frame a screen's draw list held it (SoftBackend's frameNo), and whether it keeps blended rows or scaled
+		// samples: those of a texture off the screens go after a few frames (SoftBackend::letGoOffScreen)
+		uint64_t seen = 0;
+		bool keeps = false;
+		void dropKept();
 		int64_t counted = 0;
 		// (what it holds counted in texMem, once its pixels are made)
 		void account()
@@ -174,6 +179,11 @@ namespace banana
 		Base base[2];
 		void updateBase(const std::vector<Item>& old);
 		void dropBase(int s) { base[s].n = 0; base[s].items.clear(); }
+		// the blended rows and scaled samples of the textures no screen's draw list has held for a few frames let go
+		// (kept on every texture ever scaled, they were most of the menu's memory: 108 MB of rows on the RG DS Plus' Pixel
+		// shelf after 200 games, 2026-11-18); made again when such a texture is drawn scaled again
+		void letGoOffScreen();
+		void keep(SoftTex* t);
 		uint32_t* tgt = nullptr;	// the pixels drawn on (the screen's, or its background's)
 		Clip opaqueBox(const Item& it) const;
 		uint64_t frameNo = 0;

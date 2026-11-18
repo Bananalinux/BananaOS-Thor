@@ -137,14 +137,20 @@ ts_check quick "quickstate: sel=2 "
 ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=60 "
 ts_check quick "quickstate: closed"
 # Power off, the last tile (the Thor's power button only sleeps it): A arms it, moving away disarms it, A twice turns it
-# off (settings result 6, POWEROFF); not on the RG DS's board
-ts_run quickpower "home 0; quick; quickstate; press down; press down; press down; press down; press right; quickstate; press a; quickstate; press left; quickstate; press right; press a; press a; quickstate" BANANA_SYSSTAT="$TS/sysstat"
-ts_check quickpower "quickstate: sel=0 .*leds_effect=[a-z]* power$"
-ts_check quickpower "quickstate: sel=7 .* power$"
+# off (settings result 6, POWEROFF); not on the RG DS's board. Before it: Wi-Fi, Bluetooth and Screenshot (result 14:
+# the quick menu closed, the screenshot tool run with its 0.3 s wait - a stand-in here)
+printf '#!/bin/sh\necho "shot $1" >> "%s/shot.log"\n' "$TS" > "$TS/shot"; chmod +x "$TS/shot"; rm -f "$TS/shot.log"
+ts_run quickpower "home 0; quick; quickstate; press down; press down; press down; press down; press down; press right; quickstate; press a; quickstate; press left; quickstate; press right; press a; press a; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickpower "quickstate: sel=0 .*leds_effect=[a-z]* wifi=[a-z]* bluetooth=[a-z]* shot power$"
+ts_check quickpower "quickstate: sel=10 .* power$"
 ts_check quickpower "press a: settings result 2"
-ts_check quickpower "quickstate: sel=7 .* power=armed$"
-ts_check quickpower "quickstate: sel=6 .* power$"
+ts_check quickpower "quickstate: sel=10 .* power=armed$"
+ts_check quickpower "quickstate: sel=9 .* shot power$"
 ts_check quickpower "press a: settings result 6"
+ts_run quickshot "home 0; quick; press down; press down; press down; press down; press down; press a; quickstate; sleep 300" BANANA_SYSSTAT="$TS/sysstat" BANANA_SCREENSHOT="$TS/shot"
+ts_check quickshot "press a: settings closed"
+ts_check quickshot "quickstate: closed"
+grep -qx 'shot 0.3' "$TS/shot.log" 2>/dev/null || { echo "FAIL thor quick menu: the screenshot tool wasn't run ($(cat "$TS/shot.log" 2>/dev/null))"; fail=1; }
 ts_run quickpower-rgds "home 0; quick; quickstate" BANANA_BOARD=rgds BANANA_SYSSTAT="$TS/sysstat"
 ts_not quickpower-rgds "quickstate: .* power"
 grep -q '^Peel Quest.nds = powersave$' "$TS/data/per-game-perf.conf" 2>/dev/null || { echo "FAIL thor quick menu: the game's performance mode wasn't kept"; fail=1; }

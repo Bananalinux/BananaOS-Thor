@@ -1,0 +1,12 @@
+#!/bin/sh
+# screenshot [delay s]: both screens as they are shown, after a moment (the quick menu that asked closes first), to
+# /data/screenshots/<date>-top.png and -bottom.png. Under a compositor (ROCKNIX's sway: the AYN Thor) by grim, one file
+# an output (BANANA_TOP, BANANA_BOTTOM_OUTPUT: the menu's own names for them).
+sleep "${1:-0}"
+D=${BANANA_SHOTS:-/data/screenshots}
+mkdir -p "$D" || exit 1
+t=$(date +%Y%m%d-%H%M%S)
+command -v grim >/dev/null 2>&1 || { echo "screenshot: no grim" >&2; exit 1; }
+grim -o "${BANANA_TOP:-DSI-2}" "$D/$t-top.png" || exit 1
+[ -n "${BANANA_BOTTOM_OUTPUT:-DSI-1}" ] && grim -o "${BANANA_BOTTOM_OUTPUT:-DSI-1}" "$D/$t-bottom.png"
+exit 0

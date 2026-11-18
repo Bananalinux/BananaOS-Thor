@@ -131,7 +131,7 @@ printf '  add_emu_core nds melonds melonds-sa true\n  add_es_system nds\n' > "$B
 printf '<?xml version="1.0"?>\n<features>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
 sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 > "$T/inst.out" 2>&1 || bad "the installer failed: $(tail -n 3 "$T/inst.out")"
 P=$B/packages/ui/banana-frontend
-for f in sysstat steam pc-games run-pc usb-debug tune run-rocknix backlight handheld; do
+for f in sysstat steam pc-games run-pc usb-debug tune screenshot run-rocknix backlight handheld; do
     [ -f "$P/sources/libexec/$f" ] || bad "the installer didn't copy $f"
 done
 for f in bin/banana-perf themes/thor-oled.json themes/thor-white.json themes/thor-purple.json themes/thor-rainbow.json themes/thor-oled companions \

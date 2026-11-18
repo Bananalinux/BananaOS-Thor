@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace banana
 {
@@ -20,6 +22,18 @@ namespace banana
 	// a game's performance mode (as its game page's Performance row: per-game-perf.conf, banana-perf's profiles)
 	static const char* const QUICK_PERF_VALUES[] = { "", "powersave", "balanced", "steady", "performance" };
 	static const char* const QUICK_PERF_NAMES[] = { "As the system's", "Battery saver", "Balanced", "Steady", "Performance" };
+
+	// a program in the background, not waited for (as settings.cpp's spawn)
+	static void quickSpawn(const char* path, const char* arg)
+	{
+		pid_t p = fork();
+		if (p == 0)
+		{
+			if (fork() == 0) { setsid(); execl(path, path, arg, (char*)nullptr); _exit(127); }
+			_exit(0);
+		}
+		if (p > 0) waitpid(p, nullptr, 0);
+	}
 
 	// armed (an action waiting for its second press) on the quick menu's Power off
 	static constexpr int QUICK_POWER_ARMED = 9000;
@@ -126,9 +140,16 @@ namespace banana
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
-		// Power off, last (-3): the Thor's power button only sleeps it (logind's HandlePowerKey), so the quick menu is
-		// where it is turned off; a second press does it
-		if (quickBoard() == "thor") qRows.push_back(-3);
+		// the Thor: Wi-Fi and Bluetooth (the Settings rows: the same tools), a screenshot of both screens (-4), and Power
+		// off, last (-3): its power button only sleeps it (logind's HandlePowerKey), so the quick menu is where it is
+		// turned off; a second press does it
+		if (quickBoard() == "thor")
+		{
+			for (const char* k : { "wifi", "bluetooth" })
+				for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) { qRows.push_back(i); break; }
+			qRows.push_back(-4);
+			qRows.push_back(-3);
+		}
 		qSel = 0;
 		qBoard = rnds::themeFiles.panels == "material";	// (until it is drawn: renderQuick knows)
 		qStatAt = 0;
@@ -143,6 +164,7 @@ namespace banana
 		{
 			if (q == -2) { r += " quit"; continue; }
 			if (q == -3) { r += armed == QUICK_POWER_ARMED ? " power=armed" : " power"; continue; }
+			if (q == -4) { r += " shot"; continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
 			r += " " + (it.key.empty() ? std::string("volume") : it.key) + "=" + (it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "?");
@@ -156,6 +178,15 @@ namespace banana
 		const int q = qRows[row];
 		if (q != -3) armed = -1;
 		if (q == -2) return QUIT_GAME;
+		if (q == -4)
+		{
+			// the screenshot: the quick menu closed first, the tool waits a moment so it is off the screen (both
+			// screens to /data/screenshots, as the panels show them: the game's, or the menu's)
+			const char* tool = getenv("BANANA_SCREENSHOT");
+			quickSpawn(tool && *tool ? tool : "/usr/libexec/banana/screenshot", "0.3");
+			close();
+			return SCREENSHOT;
+		}
 		if (q == -3)
 		{
 			// Power off: the first press arms it (the tile says so), the second turns the handheld off
@@ -336,6 +367,7 @@ namespace banana
 			float frac = 0;
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q == -3) { label = "Power off"; value = armed == QUICK_POWER_ARMED ? "Press again" : ""; }
+			else if (q == -4) { label = "Screenshot"; value = ""; }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
 			{
@@ -353,7 +385,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -506,6 +538,7 @@ namespace banana
 				g = hasGlyph("power", 32) ? "power" : "poweroff";
 				lit = a;
 			}
+			else if (q == -4) { label = "Screenshot"; value = "Both screens"; g = hasGlyph("camera", 32) ? "camera" : "file"; lit = false; }
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
 			{
@@ -513,7 +546,8 @@ namespace banana
 				value = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
 				const std::string v = it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "";
 				label = it.key == "leds_level" ? "Light level" : it.label;
-				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" : "sliders";
+				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" :
+					it.key == "wifi" ? "wifi" : it.key == "bluetooth" ? (hasGlyph("bluetooth", 32) ? "bluetooth" : "toggle") : "sliders";
 				lit = v != "off" && v != "none";
 				if (it.key == "fan")
 				{

@@ -2941,6 +2941,11 @@ int main(int argc, char** argv)
 		{
 		case Settings::MOVED: sound.play("scroll"); break;
 		case Settings::QUIT_GAME: sound.play("select"); quitGameAsked = true; logf("home: Quit game"); break;
+		case Settings::SCREENSHOT:
+			sound.play("select");
+			bsNotice.show("Screenshot saved", "Both screens, in roms/screenshots.", 1, 0x6fdc87, nowMs());
+			logf("quick menu: screenshot");
+			break;
 		case Settings::LANGUAGE:
 			// every text cached in the menus is in the old language: banana-ui starts again (init runs it anew)
 			logf("language changed to %s: starting again", getConfValue(o.data + "/settings.conf", "language", "en").c_str());

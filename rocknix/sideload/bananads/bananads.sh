@@ -11,9 +11,19 @@ ROM=$(realpath "$1") || exit 1
 # ignores the question and answers "active", so the menu could never start a game)
 U=/run/systemd/units/invocation:bananads-game.service
 [ -L $U ] && { echo "BananaDS is already running" >&2; exit 1; }
-[ $WAIT = 0 ] && exec systemd-run --unit=bananads-game --collect --no-block /storage/bananads/bananads-session.sh "$ROM"
+# the BananaOS menu's DS Pokémon companion: its pages (the overlay) and the game's memory link, which the menu names
+# for the game it starts. A systemd-run unit starts with systemd's environment, not this one's: passed on by name
+# (both live in /run/banana, which the menu's namespace and the unit share)
+PASS=
+for v in BANANA_COMPANION_OVERLAY BANANA_COMPANION; do
+    eval "x=\${$v:-}"
+    [ -n "$x" ] && PASS="$PASS -E $v=$x"
+done
+# shellcheck disable=SC2086 # (PASS: the -E words, no spaces in them)
+[ $WAIT = 0 ] && exec systemd-run --unit=bananads-game --collect --no-block $PASS /storage/bananads/bananads-session.sh "$ROM"
 L=/storage/bananads/logs/session.log
-systemd-run --unit=bananads-game --collect --no-block /storage/bananads/bananads-session.sh "$ROM" || exit 1
+# shellcheck disable=SC2086
+systemd-run --unit=bananads-game --collect --no-block $PASS /storage/bananads/bananads-session.sh "$ROM" || exit 1
 # the unit's file appears when it starts (up to ~10 s for the job to run) and goes when it ends
 n=0
 while [ ! -L $U ]; do

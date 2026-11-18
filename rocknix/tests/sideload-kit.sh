@@ -39,6 +39,15 @@ fi
 # install puts the boot guard where banana-root.service runs it
 grep -q 'install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck' "$HERE/../tools/rocknix-sideload.sh" ||
     f "install doesn't put banana-libcheck in /storage/.banana/bin (banana-root.service's ExecStartPre)"
+# bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
+# unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"
+got=$(PATH="$T/bin:$PATH" BANANA_COMPANION_OVERLAY=/run/banana/companion-overlay.shm BANANA_COMPANION=/run/banana/companion.shm \
+    sh "$HERE/sideload/bananads/bananads.sh" "$T/game.nds" 2>&1)
+case "$got" in *"-E BANANA_COMPANION_OVERLAY=/run/banana/companion-overlay.shm"*"-E BANANA_COMPANION=/run/banana/companion.shm"*) ;;
+    *) f "bananads.sh doesn't pass the companion to the game's unit: $got" ;; esac
+got=$(PATH="$T/bin:$PATH" env -u BANANA_COMPANION_OVERLAY -u BANANA_COMPANION sh "$HERE/sideload/bananads/bananads.sh" "$T/game.nds" 2>&1)
+case "$got" in *BANANA_COMPANION*) f "bananads.sh passes a companion it wasn't given: $got" ;; esac
 # no function in the installer is named after a program it runs (an install() hid /usr/bin/install: endless staging)
 for fn in $(sed -n 's/^\([a-z_][a-z_0-9]*\)() {.*/\1/p' "$HERE/../tools/rocknix-sideload.sh"); do
     command -v "$fn" >/dev/null 2>&1 && f "tools/rocknix-sideload.sh defines $fn(), which hides the $fn program"

@@ -153,7 +153,9 @@ namespace banana
 		std::vector<Clip> tiles;	// the tiles to draw this frame
 		std::mutex scaledLock;		// (a scaled draw keeps its samples on its texture, and uses colA ... below)
 		// (clear: what a pixel starts from when no draw covers it: black on a screen, nothing in a layer)
-		void composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear = 0xff000000u);
+		// (layerTop: the list's last draw is a video's layer, see Layer)
+		void composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear = 0xff000000u, bool layerTop = false);
+		void layerOver(const SoftTex* l, int lx, int ly, const SoftTex* v, int vx, int vy, const Clip& t);
 		// a screen's first n draws composed (the background under what moves), kept while its list starts with them
 		struct Base { std::vector<uint32_t> px; std::vector<Item> items; size_t n = 0; uint64_t built = 0; size_t hist[8] = {}; unsigned histAt = 0; };
 		Base base[2];

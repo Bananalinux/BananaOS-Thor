@@ -361,7 +361,7 @@ namespace banana
 
 	// the first n draws over a tile of the pixels px (rows of W), from black, or from the background kept if those
 	// draws start with its draws (from = their count)
-	void SoftBackend::composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear)
+	void SoftBackend::composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear, bool layerTop)
 	{
 		size_t from = n;
 		while (from > 0)
@@ -369,6 +369,21 @@ namespace banana
 			const Clip& o = list[from - 1].opq;
 			if (o.x0 <= t.x0 && o.y0 <= t.y0 && o.x1 >= t.x1 && o.y1 >= t.y1) break;
 			from--;
+		}
+		// a video's frame over all of the tile with its layer straight over it, both at their own size and untinted: in
+		// one pass (what drawing the one and then the other gives, word for word)
+		if (layerTop && n >= 2 && from == n - 1)
+		{
+			const Cmd& v = list[n - 2].c;
+			const Cmd& l = list[n - 1].c;
+			auto vt = (const SoftTex*)v.tex.get();
+			auto q = [](float c) { return std::lround(std::min(1.0f, std::max(0.0f, c)) * 255) == 255; };
+			if (v.op == Cmd::DRAW && vt && !vt->alpha && vt->opaque && std::fabs(v.w - vt->w) < 0.01f && std::fabs(v.h - vt->h) < 0.01f &&
+				q(v.c[0]) && q(v.c[1]) && q(v.c[2]) && q(v.c[3]))
+			{
+				layerOver((const SoftTex*)l.tex.get(), edge(l.x), edge(l.y), vt, edge(v.x), edge(v.y), t);
+				return;
+			}
 		}
 		if (from > 0) from--;
 		else if (!fromBase)
@@ -476,9 +491,10 @@ namespace banana
 					tiles.push_back(t);
 				}
 		size_t fromBase = base[cur].n;
-		const std::vector<Item>& list = overVideo(old, fromBase) ? comp : items;
+		const bool lay = overVideo(old, fromBase);
+		const std::vector<Item>& list = lay ? comp : items;
 		tgt = scr[cur].data();
-		Pool::get().run((int)tiles.size(), [&](int i) { composeTile(tiles[i], scr[cur].data(), list, list.size(), fromBase); });
+		Pool::get().run((int)tiles.size(), [&](int i) { composeTile(tiles[i], scr[cur].data(), list, list.size(), fromBase, 0xff000000u, lay); });
 		std::swap(items, old);
 	}
 
@@ -707,6 +723,53 @@ namespace banana
 				const uint32_t* r1 = &t->px[(size_t)syB * t->w];
 				for (int i = 0; i < n; i++) px[o + i] = bilinear(r0, r1, colA[i], colB[i], colF[i], fy);
 			}
+		}
+	}
+
+	// a row of premultiplied words over another row, into a third (overRow's arithmetic)
+	static void overRowFrom(uint32_t* d, const uint32_t* s, const uint32_t* u, int n)
+	{
+		int i = 0;
+		for (; i + 4 <= n; i += 4) store4(d + i, over4(load4(s + i), load4(u + i)));
+		for (; i < n; i++) d[i] = s[i] + mul255(u[i], 255 - (s[i] >> 24));
+	}
+
+	// the tile t of the layer's picture l (its top-left at lx, ly) over a video's frame v (at vx, vy; all of the tile):
+	// where the picture is clear the frame's words, where solid its own, else the one blended over the other - the frame
+	// is read once and nothing is written twice
+	void SoftBackend::layerOver(const SoftTex* l, int lx, int ly, const SoftTex* v, int vx, int vy, const Clip& t)
+	{
+		const int a0 = std::max(t.x0, lx), e0 = std::min(t.x1, lx + l->w);
+		const uint32_t* runs = l->runs.data();
+		for (int yy = t.y0; yy < t.y1; yy++)
+		{
+			uint32_t* d = &tgt[(size_t)yy * W];
+			// (the frame's column i at vr[i]: screen x is vr[x - vx])
+			const uint32_t* vr = &v->px[(size_t)(yy - vy) * v->w];
+			auto frame = [&](int a, int e) { if (a < e) memcpy(d + a, vr + (a - vx), (size_t)(e - a) * 4); };
+			const int sy = yy - ly;
+			if (sy < 0 || sy >= l->h || a0 >= e0) { frame(t.x0, t.x1); continue; }
+			frame(t.x0, a0);
+			const uint32_t* lr = &l->px[(size_t)sy * l->w];
+			const int cx0 = a0 - lx, cx1 = e0 - lx;
+			int x = 0;
+			uint32_t r = l->rowAt[sy], rEnd = l->rowAt[sy + 1];
+			for (; r < rEnd; r++)
+			{
+				int len = (int)(runs[r] & 0x3fffffffu);
+				if (x + len > cx0) break;
+				x += len;
+			}
+			for (; r < rEnd && x < cx1; r++)
+			{
+				int len = (int)(runs[r] & 0x3fffffffu), kind = (int)(runs[r] >> 30);
+				int a = std::max(x, cx0), e = std::min(x + len, cx1);
+				x += len;
+				if (kind == SoftTex::CLEAR) frame(lx + a, lx + e);
+				else if (kind == SoftTex::SOLID) memcpy(d + (lx + a), lr + a, (size_t)(e - a) * 4);
+				else overRowFrom(d + (lx + a), lr + a, vr + (lx + a - vx), e - a);
+			}
+			frame(e0, t.x1);
 		}
 	}
 

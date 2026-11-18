@@ -736,11 +736,13 @@ namespace banana
 		const char* N = "Nintendo DS";
 		if (board_() == "thor")
 		{
-			// (the AYN Thor: ROCKNIX's DS emulators and BananaDS; run-rocknix starts the one chosen here)
+			// (the AYN Thor: BananaDS and ROCKNIX's DraStic; run-rocknix starts the one chosen here. Not ROCKNIX's
+			// standalone melonDS: starting it wedged the top panel, a kernel bug (QA 2026-11-14 #11). settings.conf's
+			// list hasn't got melonds, so a card that kept it is put back to the default, DraStic, at start)
 			add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
-				menu, "nds_emulator", { "BananaDS", "melonDS", "DraStic" }, { "bananads", "melonds", "superdrastic" });
+				menu, "nds_emulator", { "BananaDS", "DraStic" }, { "bananads", "superdrastic" });
 			items.back().hints = { "Banana's own, built on melonDS: two screens, widescreen, the most accurate. Its own settings are on its page below.",
-				"ROCKNIX's melonDS.", "ROCKNIX's DraStic: the fastest." };
+				"ROCKNIX's DraStic: the fastest." };
 		}
 		else
 		{

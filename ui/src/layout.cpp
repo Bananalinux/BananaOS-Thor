@@ -55,7 +55,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "videoAge" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -697,6 +697,7 @@ namespace banana
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
+			if (nId == HOOK("videoAge")) { usedTime = true; out = EV(videoShowing ? now - videoShownAt : 0.0); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
 			if (nId == HOOK("screenX")) { out = EV((double)scrArea[0]); return true; }
@@ -1289,6 +1290,7 @@ namespace banana
 		rnds::TexPtr videoTex;
 		std::string videoTexSrc;
 		bool videoDrawn = false, videoShowing = false;
+		double videoShownAt = 0;	// (when its frames came up: the hook "videoAge")
 		mutable bool raWorking = false;	// a RetroAchievements answer is awaited (the menu looks again a few times a second)
 		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
@@ -1312,6 +1314,7 @@ namespace banana
 			int vw = 0, vh = 0;
 			if (video.take(videoSerial, px, vw, vh)) { videoTex = m->be->uploadXRGB(std::move(px), vw, vh); videoTexSrc = src; }
 			if (!videoTex || videoTexSrc != src || videoTex->w <= 0 || videoTex->h <= 0) return;
+			if (!videoShowing) videoShownAt = now;	// (the hook "videoAge": ms since its frames came up)
 			videoShowing = true;
 			uint32_t tc = 0xffffffff;
 			color(c, K("tint"), tc);

@@ -17,6 +17,7 @@
 #include <linux/input.h>
 #include "sheet.h"
 #include "kms.h"
+#include "pool.h"
 #include "library.h"
 #include "soft.h"
 #include "splash.h"
@@ -2077,6 +2078,47 @@ static void menuFrame(SoftBackend& be, Menu& ui, std::vector<uint32_t>* pic)
 	for (int sc = 0; sc < 2; sc++) std::copy(was[sc].begin(), was[sc].end(), be.screenPixels(sc));
 }
 
+// The AYN Thor's top screen as the selection moves (its staged 16:9 screen: the RG DS's never): the frame that was up
+// stays over the new one and fades out (260 ms, eased), so a new game's picture, cover and words come in under the
+// old instead of in place of them. Moving again mid-fade starts from what is on the screen then.
+struct TopGhost
+{
+	static constexpr double MS = 260;
+	std::vector<uint32_t> px;
+	double at = -1;
+	int view = -1, sys = -1, game = -1;
+	bool on() const { return at >= 0; }
+	// before the menu draws: a new selection keeps what is on the screen now
+	void before(SoftBackend& be, Menu& ui, double now)
+	{
+		const int v = (int)ui.view(), s = ui.systemIndex(), g = ui.gameIndex();
+		const bool moved = v == view && (s != sys || g != game) && (ui.view() == rnds::UI::HOME || ui.view() == rnds::UI::LIBRARY);
+		view = v; sys = s; game = g;
+		if (!moved || !be.staged(0)) return;
+		const size_t n = (size_t)be.screenWidth(0) * be.screenHeight(0);
+		px.assign(be.pixels(0), be.pixels(0) + n);
+		at = now;
+	}
+	// after: the kept frame over the new one, less of it each frame
+	void after(SoftBackend& be, double now)
+	{
+		if (at < 0) return;
+		const double p = (now - at) / MS;
+		const size_t n = (size_t)be.screenWidth(0) * be.screenHeight(0);
+		if (p >= 1 || px.size() != n) { at = -1; px.clear(); px.shrink_to_fit(); return; }
+		const float e = 1 - (1 - (float)p) * (1 - (float)p) * (1 - (float)p);	// (ease out)
+		const uint32_t k = (uint32_t)std::lround((1 - e) * 256);	// of the old
+		uint32_t* d = be.screenPixels(0);
+		const uint32_t* o = px.data();
+		const int w = be.screenWidth(0), h = be.screenHeight(0), band = 32;
+		banana::Pool::get().run((h + band - 1) / band, [&](int i)
+		{
+			for (int y = i * band; y < std::min(h, (i + 1) * band); y++)
+				for (int x = 0; x < w; x++) { size_t j = (size_t)y * w + x; d[j] = lerpPx(d[j], o[j], k); }
+		});
+	}
+};
+
 // the splash hands over to the menu through the iris: closing over the splash's last frame to black, holding, then
 // opening on the menu
 static void irisToMenu(Display& disp, SoftBackend& be, Menu& ui)
@@ -2959,6 +3001,7 @@ int main(int argc, char** argv)
 
 	// what a change on the settings screen means for the menu (called with uiLock held)
 	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
+	TopGhost topGhost;	// the top screen's fade as the selection moves (the Thor)
 	double shotNoticeAt = 0;	// the quick menu's Screenshot: its banner, once the shot is taken (it would be in it)
 	auto applySettings = [&](Settings::Result r)
 	{
@@ -4495,7 +4538,15 @@ int main(int argc, char** argv)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (ui->setSaver(true)) { saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds); }
+			// (a theme with fades, the Thor's: the menu crossfades into the saver's first frame, never a cut)
+			std::vector<uint32_t> was[2];
+			const bool fade = fadeTransitions(be) && disp.isOpen();
+			if (fade) grabScreens(be, was);
+			if (ui->setSaver(true))
+			{
+				saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds);
+				if (fade) { std::vector<uint32_t> pic[2]; menuFrame(be, *ui, pic); crossFade(disp, be, was, pic, 900); }
+			}
 			else saver.seconds = 0;	// (a theme with no saver screens: nothing to show, the timer stops)
 		}
 		if (shotNoticeAt > 0 && now >= shotNoticeAt)
@@ -4507,7 +4558,7 @@ int main(int argc, char** argv)
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			want = dirty || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0));
+			want = dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0));
 		}
 		// the next frame is drawn while the last one's flips are still pending (present copies it out, so the canvas is
 		// free again at once), and handed over when both panels have flipped: drawing (~10 ms on the RG DS) and the wait
@@ -4518,7 +4569,12 @@ int main(int argc, char** argv)
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
 				if (settingsView.isOpen()) settingsView.render();
-				else ui->render();
+				else
+				{
+					topGhost.before(be, *ui, t0);
+					ui->render();
+					topGhost.after(be, t0);
+				}
 			}
 			fstat.draw(t0, nowMs() - t0);
 			drawn = true;

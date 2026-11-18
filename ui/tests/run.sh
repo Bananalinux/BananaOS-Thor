@@ -179,10 +179,13 @@ PY
     BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/ra-ui-" --size 1440x1080 \
         --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$RU/roms" --data "$RU/data" \
-        --script "home 0; wait 300; shot a; sleep 500; wait 1300; shot b" 2> "$OUT/ra-ui.log" || { echo "FAIL ra-ui: banana-ui exited $?"; fail=1; }
+        --script "home 0; wait 300; shot a; sleep 500; wait 3000; shot b" 2> "$OUT/ra-ui.log" || { echo "FAIL ra-ui: banana-ui exited $?"; fail=1; }
     px() { convert "$OUT/ra-ui-b-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
     set -- $(px 856 850); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-ui: the newest earned badge isn't first ($*)"; fail=1; }
     set -- $(px 1608 850); [ "${1:-0}" -lt 90 ] && [ "${1:-0}" -gt 10 ] || { echo "FAIL ra-ui: a locked badge isn't grey after the earned ones ($*)"; fail=1; }
+    # (the badges pop in 2 s after the selection rests, left to right: none yet at 0.3 s)
+    pxa() { convert "$OUT/ra-ui-a-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
+    set -- $(pxa 856 850); [ "${1:-255}" -lt 100 ] || { echo "FAIL ra-ui: the badges are up at once, not 2 s in ($*)"; fail=1; }
 else echo "FAIL ra-ui: no hash for the fixture's DS game"; fail=1; fi
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }

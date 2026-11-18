@@ -84,5 +84,14 @@ nat boot; sleep 0.6
 for l in fan leds-effect leds-battery; do [ -f "$N/run/$l.pid" ] && kill "$(cat "$N/run/$l.pid")" 2>/dev/null; done
 # on ROCKNIX its own sleep hooks do it: nothing here
 n=$(wc -l < "$T/log"); sh "$H" sleep; [ "$(wc -l < "$T/log")" = "$n" ] || bad "sleep under ROCKNIX called its tools"
+# Settings > Power > Sleep on ROCKNIX: what its power key does (input_sense: rocknix-fake-suspend power), started as a
+# unit of its own through systemd-run (the menu's chroot can't run it in ROCKNIX's view), with input.service's HOME;
+# not waited for (asleep, the script stays until the wake or its timed shutdown)
+printf '#!/bin/sh\necho "systemd-run $*" >> "%s/log"\n' "$T" > "$T/tools/systemd-run"; chmod +x "$T/tools/systemd-run"
+: > "$T/log"; BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now 2>/dev/null && bad "sleep-now ran with no rocknix-fake-suspend"
+[ -s "$T/log" ] && bad "sleep-now with no rocknix-fake-suspend: $(cat "$T/log")"
+printf '#!/bin/sh\necho "fake-suspend $*" >> "%s/log"\n' "$T" > "$T/tools/rocknix-fake-suspend"; chmod +x "$T/tools/rocknix-fake-suspend"
+BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now || bad "sleep-now failed"
+[ "$(cat "$T/log")" = "systemd-run --no-block --collect --quiet -p Environment=HOME=/storage $T/tools/rocknix-fake-suspend power" ] || bad "sleep-now: $(cat "$T/log")"
 [ $fail = 0 ] && echo "handheld: all passed"
 exit $fail

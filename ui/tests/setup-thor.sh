@@ -8,7 +8,7 @@ mkdir -p "$TS/run" "$TS/ds"
 rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/data/wifi.conf"
 [ ! -f "$TS/data/settings.conf" ] || sed -i '/^theme *=/d' "$TS/data/settings.conf"
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
-printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' > "$TS/handheld"; chmod +x "$TS/handheld"
+printf '#!/bin/sh\necho "$*" >> "%s/handheld.log"\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' "$TS" > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log
 ts_run() {
     n=$1; scr=$2; shift 2
@@ -148,6 +148,13 @@ ts_check quickpower "press a: settings result 6"
 ts_run quickpower-rgds "home 0; quick; quickstate" BANANA_BOARD=rgds BANANA_SYSSTAT="$TS/sysstat"
 ts_not quickpower-rgds "quickstate: .* power"
 grep -q '^Peel Quest.nds = powersave$' "$TS/data/per-game-perf.conf" 2>/dev/null || { echo "FAIL thor quick menu: the game's performance mode wasn't kept"; fail=1; }
+# Settings > Power > Sleep under ROCKNIX (no bananad there): A twice asks the handheld tool for ROCKNIX's sleep
+# (handheld sleep-now: the power key's rocknix-fake-suspend) and closes the settings; bananad's file isn't written
+rm -f "$TS/handheld.log" "$TS/sleep-now"
+ts_run rxsleep "home 0; section Power; press a; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_SLEEP_REQUEST="$TS/sleep-now"
+ts_check rxsleep "press a: settings closed"
+grep -qx 'sleep-now' "$TS/handheld.log" 2>/dev/null || { echo "FAIL thor sleep: the Sleep row didn't run handheld sleep-now: $(cat "$TS/handheld.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+[ ! -e "$TS/sleep-now" ] || { echo "FAIL thor sleep: the Sleep row asked bananad under ROCKNIX"; fail=1; }
 # the theme's fades (no iris at these shapes): a game ending (black to the menu), the boot into the menu, the arrival,
 # the menu to the shutdown; each frame drawn at the screens' sizes, the first and last as they should be
 ts_run fades "home 0; wait 2400; trans game fade-game-0 0; trans game fade-game-110 110; trans game fade-game-220 220; trans boot fade-boot-130 130; \

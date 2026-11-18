@@ -1658,6 +1658,14 @@ namespace banana
 				if (armed != sel) { armed = sel; return MOVED; }
 				// bananad's sleep (the power button's): asked for with a file and SIGHUP, the settings closed first
 				armed = -1;
+				if (getenv("BANANA_ROCKNIX"))
+				{
+					// ROCKNIX (no bananad): its own sleep, what its power key starts (handheld sleep-now)
+					const char* hh = getenv("BANANA_HANDHELD");	// (a stand-in for the tests)
+					spawn(hh && *hh ? hh : "/usr/libexec/banana/handheld", "sleep-now");
+					mOpen = false;
+					return CLOSED;
+				}
 				const char* req = getenv("BANANA_SLEEP_REQUEST");	// (the test's stand-in for /run/banana/sleep-now)
 				std::ofstream(req ? req : "/run/banana/sleep-now") << "menu\n";
 				poke("bananad");

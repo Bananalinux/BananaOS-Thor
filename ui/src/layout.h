@@ -55,6 +55,8 @@ namespace banana
 		// the theme's "home": "tabs" on an AYN Thor: system tabs over the games, no home view (the library's Apps collection
 		// goes with it: Library::setTabsHome)
 		bool tabsHome() const;
+		// the pictures it keeps, for the headless "mem" op: the fitted pictures, boxes, texts and held ones (count, MB)
+		std::string memReport() const;
 
 		struct Node;
 		struct Impl;

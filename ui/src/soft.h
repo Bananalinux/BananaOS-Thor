@@ -8,14 +8,31 @@
 #include "kms.h"
 #include <cstdint>
 #include <cstring>
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include <vector>
 
 namespace banana
 {
+	// what the software textures hold now (bytes), for the headless "mem" op: pictures, the samples kept of scaled
+	// draws, and the blended rows of smooth ones
+	struct TexMem { std::atomic<int64_t> pixels{ 0 }, samples{ 0 }, rows{ 0 }; std::atomic<int> count{ 0 }; };
+	extern TexMem texMem;
+
 	struct SoftTex : rnds::Tex
 	{
+		SoftTex() { texMem.count++; }
+		~SoftTex() { texMem.count--; (sample ? texMem.samples : texMem.pixels) -= counted; for (auto& r : vRows) texMem.rows -= (int64_t)r.lanes.capacity() * 8; }
+		bool sample = false;	// (the samples kept of another texture's scaled draw)
+		int64_t counted = 0;
+		// (what it holds counted in texMem, once its pixels are made)
+		void account()
+		{
+			int64_t now = (int64_t)px.capacity() * 4 + (int64_t)a8.capacity() + (int64_t)(runs.capacity() + rowAt.capacity()) * 4;
+			(sample ? texMem.samples : texMem.pixels) += now - counted;
+			counted = now;
+		}
 		std::vector<uint32_t> px;	// premultiplied 0xAARRGGBB (RGBA textures)
 		std::vector<uint8_t> a8;	// coverage (alpha textures)
 		bool opaque = false;		// every pixel has alpha 255: plain copies
@@ -109,6 +126,8 @@ namespace banana
 
 		// screens drawn this frame whose draw list matched the previous frame's (left as they were)
 		int skipped = 0;
+		// what the backend's own buffers hold (bytes): the screens, the canvas copies, the backgrounds' copies
+		size_t bufferBytes() const;
 		// pixels redrawn (the changed rectangles' area), for the benchmark
 		uint64_t redrawn = 0;
 		// time spent composing the screens (endScreen), ms, for the benchmark

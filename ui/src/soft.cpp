@@ -167,6 +167,8 @@ namespace banana
 	static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the alpha byte is read from the words' memory");
 	static void encodeRuns(SoftTex& t) { encodeRuns(t, (const uint8_t*)t.px.data() + 3, 4, (size_t)t.w * 4); }
 
+	TexMem texMem;
+
 	SoftBackend::SoftBackend(int w, int h) : W(w), H(h), DW(w), DH(h)
 	{
 		for (int s = 0; s < 2; s++)
@@ -192,6 +194,15 @@ namespace banana
 		}
 		W = SW[cur]; H = SH[cur];
 		invalidate();
+	}
+
+	size_t SoftBackend::bufferBytes() const
+	{
+		size_t n = (dirty.capacity() + tiles.capacity() * sizeof(Clip));
+		for (int s = 0; s < 2; s++)
+			n += (scr[s].capacity() + cbuf[s].capacity() + base[s].px.capacity()) * 4 + (last[s].capacity() + base[s].items.capacity()) * sizeof(Item) +
+				rec[s].capacity() * sizeof(Cmd);
+		return n + items.capacity() * sizeof(Item);
 	}
 
 	bool SoftBackend::stageArea(float& x, float& y, float& w, float& h) const
@@ -233,6 +244,7 @@ namespace banana
 		{
 			t->a8.assign(b.px.begin(), b.px.begin() + n);
 			encodeRuns(*t, t->a8.data(), 1, (size_t)b.w);
+			t->account();
 			return t;
 		}
 		t->px.resize(n);
@@ -247,6 +259,7 @@ namespace banana
 		}
 		t->opaque = opaque;
 		encodeRuns(*t);
+		t->account();
 		return t;
 	}
 
@@ -262,6 +275,7 @@ namespace banana
 		t->rowAt.resize((size_t)h + 1);
 		for (int y = 0; y <= h; y++) t->rowAt[y] = (uint32_t)y;
 		findInterior(*t);	// (from the runs alone: a row each)
+		t->account();
 		return t;
 	}
 
@@ -569,7 +583,9 @@ namespace banana
 		if (same(t->vRows[0])) return t->vRows[0].lanes.data();
 		SoftTex::Rows& r = t->vRows[0];
 		r.phY = phY; r.h = h; r.rows = rows;
+		const int64_t had = (int64_t)r.lanes.capacity() * 8;
 		r.lanes.resize((size_t)rows * t->w * 2);
+		texMem.rows += (int64_t)r.lanes.capacity() * 8 - had;
 		for (int j = 0; j < rows; j++)
 		{
 			int64_t sv = (int64_t)(((by0 + j + 0.5) - y) * stepY) - 32768;
@@ -723,6 +739,8 @@ namespace banana
 				sample(t, x, y, w, h, bx0, by0, bx1, by1, st->px.data(), st->a8.data(), st->w);
 				if (t->alpha) encodeRuns(*st, st->a8.data(), 1, (size_t)st->w);
 				else encodeRuns(*st);
+				st->sample = true;
+				st->account();
 				e.tex = st;
 			}
 			if (e.tex) { blitRuns(e.tex.get(), bx0, by0, x0, y0, x1, y1, tr, tg, tb, ta, tintWord); return; }

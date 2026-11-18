@@ -2092,6 +2092,19 @@ namespace banana
 		d->launchAt = -1;
 	}
 
+	std::string LayoutMenu::memReport() const
+	{
+		auto bytes = [](const rnds::TexPtr& t) { return t ? (double)t->w * t->h * (t->alpha ? 1 : 4) : 0.0; };
+		double im = 0, sh = 0, tx = 0;
+		for (auto& e : d->images) im += bytes(e.second.tex);
+		for (auto& e : d->shapes) sh += bytes(e.second.tex);
+		for (auto& e : d->texts) tx += bytes(e.second.tex);
+		char b[256];
+		snprintf(b, sizeof b, "images %zu %.1f MB, shapes %zu %.1f MB, texts %zu %.1f MB, held %zu, video %.1f MB", d->images.size(), im / 1048576,
+			d->shapes.size(), sh / 1048576, d->texts.size(), tx / 1048576, d->held.size(), bytes(d->videoTex) / 1048576);
+		return b;
+	}
+
 	void LayoutMenu::trim()
 	{
 		d->shapes.clear();

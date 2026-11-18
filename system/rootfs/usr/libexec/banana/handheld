@@ -3,7 +3,7 @@
 # that can clock higher), for Settings > Handheld. The work is ROCKNIX's tools': fancontrol (its cooling.profile), the
 # Thor's ledcontrol and analog_sticks_ledcontrol, the SM8550's gpu_overclock; its settings are kept the same, so its own
 # menus and its boot agree.
-#   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost, faceswap
+#   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost, faceswap, refresh
 #   handheld fan quiet|moderate|aggressive|custom
 #   handheld leds off|battery|system|<colour> [low|medium|high]
 #                                         the stick lights: off, the battery's colour (ROCKNIX's), the colour of the
@@ -34,6 +34,9 @@
 #   handheld face-buttons normal|swapped  (Settings > System > Controls, ROCKNIX) A/B and X/Y as labelled, or swapped:
 #                                         an InputPlumber profile (ROCKNIX's default.yaml, the swaps added) loaded into
 #                                         its composite devices; fails while InputPlumber has none (the start retries)
+#   handheld refresh 60|120               (Settings > Display & sound > Top screen refresh, ROCKNIX) sway's mode for the
+#                                         top output (BANANA_TOP, else DSI-2) at that refresh, its size as it is; nothing
+#                                         when it is in that mode already, a failure where sway lists none
 # (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file,
 # BANANA_INPUTPLUMBER for /usr/share/inputplumber)
 SYS=${BANANA_SYS:-/sys}
@@ -91,6 +94,23 @@ face_buttons() {
     done
     return $rc
 }
+# the top screen's refresh under sway: refresh_mode <output> <Hz> prints the mode sway lists for the output at the size
+# it has now (sway's modes are the panel's own, before its rotation: the AYN Thor's top is 1080x1920) whose refresh is
+# nearest <Hz>, within 1 Hz, as swaymsg's mode argument (WxH@R.RRRHz), and fails where there is none. refresh_now
+# <output> prints the refresh it runs at (sway's mHz)
+OUTPUTS=
+outputs() { [ -n "$OUTPUTS" ] || OUTPUTS=$("$TOOLS/swaymsg" -t get_outputs 2>/dev/null); [ -n "$OUTPUTS" ]; }
+refresh_mode() {
+    [ -x "$TOOLS/swaymsg" ] && outputs || return 1
+    printf '%s\n' "$OUTPUTS" | jq -r --arg o "$1" --argjson hz "$2" '
+        def off: (.refresh - $hz * 1000) | if . < 0 then -. else . end;
+        .[] | select(.name == $o) | .current_mode as $c
+        | [.modes[] | select(.width == $c.width and .height == $c.height and off < 1000)] | sort_by(off) | first // empty
+        | "\(.width)x\(.height)@\(.refresh / 1000)Hz"' 2>/dev/null | grep .
+}
+refresh_now() { printf '%s\n' "$OUTPUTS" | jq -r --arg o "$1" '.[] | select(.name == $o) | .current_mode.refresh' 2>/dev/null; }
+TOP=${BANANA_TOP:-DSI-2}
+has_refresh() { refresh_mode "$TOP" 60 >/dev/null && refresh_mode "$TOP" 120 >/dev/null; }
 # ROCKNIX's tools where the system is ROCKNIX; on BananaOS's own image the same things done here (native: the fan's
 # curve in a loop of this script, the rings' and the GPU's sysfs files written directly)
 rocknix() { [ -x "$TOOLS/analog_sticks_ledcontrol" ] || [ -x "$GPU_OC" ]; }
@@ -266,6 +286,7 @@ caps)
     has_leds && echo leds
     has_gpu && echo gpuboost
     has_faceswap && echo faceswap
+    has_refresh && echo refresh
     ;;
 fan)
     case $2 in quiet|moderate|aggressive|custom) ;; *) echo "handheld fan quiet|moderate|aggressive|custom" >&2; exit 2 ;; esac
@@ -361,6 +382,14 @@ sleep-now)
 battery) battery_info ;;
 charge-limit) charge_limit "$2"; exit $? ;;
 face-buttons) has_faceswap || exit 1; face_buttons "$2"; exit $? ;;
-*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100> | face-buttons normal|swapped" >&2; exit 2 ;;
+refresh)
+    case $2 in 60|120) ;; *) echo "handheld refresh 60|120" >&2; exit 2 ;; esac
+    [ -x "$TOOLS/swaymsg" ] && outputs || { echo "handheld refresh: no sway" >&2; exit 1; }
+    m=$(refresh_mode "$TOP" "$2") || { echo "handheld refresh: $TOP has no $2 Hz mode" >&2; exit 1; }
+    # (the refresh it has already: no mode set, which could blank the panel for a modeset)
+    [ "$(refresh_now "$TOP")" = "$(printf '%s\n' "$m" | sed 's/.*@\([0-9.]*\)Hz$/\1/' | awk '{ printf "%d", $1 * 1000 + 0.5 }')" ] && exit 0
+    "$TOOLS/swaymsg" output "$TOP" mode "$m" >/dev/null 2>&1; exit $?
+    ;;
+*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100> | face-buttons normal|swapped | refresh 60|120" >&2; exit 2 ;;
 esac
 exit 0

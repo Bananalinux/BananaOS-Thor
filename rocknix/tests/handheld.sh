@@ -209,5 +209,50 @@ grep -q LoadProfilePath "$T/log" && bad "a profile loaded from a default it coul
 # the menu's start puts the layout back (InputPlumber forgets a loaded profile when it restarts: at every boot)
 grep -q 'handheld face-buttons' "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" ||
     bad "start_banana.sh doesn't put the face buttons back at the menu's start"
+# the top screen's refresh (Settings > Display & sound > Top screen refresh, ROCKNIX): sway's mode for the top output
+# (BANANA_TOP, the menu's: DSI-2 on the AYN Thor) at 60 or 120 Hz, the size it has now (the panel's native 1080x1920:
+# sway's modes are before its rotation) and the refresh sway lists nearest the one asked for. Offered (caps: refresh)
+# only where that output lists both
+cat > "$T/tools/swaymsg" <<SWAY
+#!/bin/sh
+echo "swaymsg \$*" >> "$T/log"
+[ "\$*" = "-t get_outputs" ] && cat "$T/outputs.json"
+exit 0
+SWAY
+chmod +x "$T/tools/swaymsg"
+cat > "$T/outputs.json" <<'JSON'
+[ { "name": "DSI-1", "current_mode": { "width": 1080, "height": 1240, "refresh": 60000 },
+    "modes": [ { "width": 1080, "height": 1240, "refresh": 60000 } ] },
+  { "name": "DSI-2", "current_mode": { "width": 1080, "height": 1920, "refresh": 119998 },
+    "modes": [ { "width": 1080, "height": 1920, "refresh": 119998 }, { "width": 1080, "height": 1920, "refresh": 60001 },
+               { "width": 720, "height": 1280, "refresh": 60000 } ] } ]
+JSON
+case $(BANANA_TOP=DSI-2 sh "$H" caps) in *refresh*) ;; *) bad "caps: no refresh where the top output has 60 and 120 Hz" ;; esac
+: > "$T/log"
+BANANA_TOP=DSI-2 sh "$H" refresh 60 || bad "refresh 60 failed"
+ok log "swaymsg output DSI-2 mode 1080x1920@60.001Hz"
+: > "$T/log"
+# (the mode it is in already: nothing set, no modeset at a game's end)
+BANANA_TOP=DSI-2 sh "$H" refresh 120 || bad "refresh 120 (as it is) failed"
+grep -q " mode " "$T/log" && bad "refresh 120 set the mode the output is in: $(cat "$T/log")"
+sed -i 's/"refresh": 119998 },$/"refresh": 60001 },/' "$T/outputs.json"
+: > "$T/log"
+BANANA_TOP=DSI-2 sh "$H" refresh 120 || bad "refresh 120 failed"
+ok log "swaymsg output DSI-2 mode 1080x1920@119.998Hz"
+# (no BANANA_TOP: the Thor's top output, DSI-2)
+: > "$T/log"; sh "$H" refresh 120; ok log "swaymsg output DSI-2 mode 1080x1920@119.998Hz"
+# an output with no such mode (the bottom panel: 60 Hz only): nothing set, a failure, and not offered
+: > "$T/log"
+BANANA_TOP=DSI-1 sh "$H" refresh 120 2>/dev/null && bad "refresh 120 on an output without it said it worked"
+grep -q "mode" "$T/log" && bad "a mode set on an output without it: $(cat "$T/log")"
+case $(BANANA_TOP=DSI-1 sh "$H" caps) in *refresh*) bad "refresh offered for a 60 Hz-only output" ;; esac
+sh "$H" refresh 90 2>/dev/null && bad "an unknown refresh was taken"
+# no sway (BananaOS's own image): not offered
+rm -f "$T/tools/swaymsg"
+case $(sh "$H" caps) in *refresh*) bad "refresh offered with no swaymsg" ;; esac
+# the menu's start puts the refresh back (sway starts in the panel's own mode), and run-rocknix after a game (ROCKNIX's
+# runemu.sh puts system.display_mode or the preferred mode back after a game that has its own)
+grep -q 'handheld refresh "$(conf top_refresh)"' "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" ||
+    bad "start_banana.sh doesn't put the top screen's refresh back at the menu's start"
 [ $fail = 0 ] && echo "handheld: all passed"
 exit $fail

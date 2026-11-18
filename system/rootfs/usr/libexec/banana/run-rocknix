@@ -7,6 +7,7 @@
 #   for every system but the two-screen ones; on; off), and lit again after
 # - the game panel's commands to RetroArch over its network command port (ra-netcmd), when the menu kept its
 #   bottom window for the panel
+# - the top screen's refresh the menu keeps (settings.conf's top_refresh) put back after the game
 # - the emulator and core the game page chose (rocknix-options: the game's own, else its system's, both kept in
 #   ROCKNIX's settings as EmulationStation keeps them) in place of es_systems.cfg's default the run line names
 #   run-rocknix <system> <rom> [runemu.sh's options: --core=... --emulator=... --controllers=...]
@@ -100,4 +101,7 @@ rc=$?
 [ -n "$bridge" ] && kill "$bridge" 2>/dev/null
 
 [ -n "$dark" ] && "$LIB/backlight" on 1 >/dev/null 2>&1
+# the top screen's refresh Settings keeps for the menu (Display & sound > Top screen refresh): runemu.sh puts ROCKNIX's
+# system.display_mode, or the panel's preferred mode, back after a game with a display mode of its own
+r=$(conf top_refresh); [ -n "$r" ] && "$LIB/handheld" refresh "$r" >/dev/null 2>&1
 exit $rc

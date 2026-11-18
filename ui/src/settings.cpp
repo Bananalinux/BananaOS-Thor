@@ -637,6 +637,18 @@ namespace banana
 				if (kind == Item::INFO) items.back().mirror = key;
 			}
 		};
+		// what the handheld has (usr/libexec/banana/handheld caps, a word a line: fan, leds, gpuboost, faceswap, refresh)
+		{
+			std::string caps;
+			const char* hh = getenv("BANANA_HANDHELD");	// (a stand-in for the tests)
+			if (FILE* f = popen((std::string(hh && *hh ? hh : "/usr/libexec/banana/handheld") + " caps 2>/dev/null").c_str(), "r"))
+			{
+				char buf[64];
+				while (fgets(buf, sizeof buf, f)) caps += buf;
+				pclose(f);
+			}
+			hhCaps = caps;
+		}
 		const char* D = "Display & sound";
 		{
 			// Banana's three, then the themes in banana/themes on the card and the image's examples (theme.h)
@@ -670,6 +682,14 @@ namespace banana
 			add(D, "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games",
 				{ "Auto", "On", "Off" }, { "auto", "on", "off" });
 			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch), dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
+			// the top panel's refresh under sway (handheld refresh: the menu's start and run-rocknix after a game set it
+			// again), where sway lists both modes for it (caps: refresh). Games are paced by their own emulators
+			if (hhCaps.find("refresh") != std::string::npos)
+			{
+				add(D, "picture", "Top screen refresh", "How often the top screen redraws. Games keep their own pace either way.", menu, "top_refresh",
+					{ "120 Hz", "60 Hz" }, { "120", "60" });
+				items.back().hints = { "The smoothest scrolling and motion in the menu.", "Half as often: a little less work for the handheld." };
+			}
 		}
 		add(D, "music", "Volume", "The speakers or the headphones, whichever is playing. The volume keys change it anywhere.", "", "",
 			{ "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" }, Item::VOLUME);
@@ -763,18 +783,10 @@ namespace banana
 				}
 			}
 		}
-		// the handheld's own extras where it has them (usr/libexec/banana/handheld caps: the AYN Thor's fan, stick lights and
-		// GPU under ROCKNIX), on a page of their own
+		// the handheld's own extras where it has them (usr/libexec/banana/handheld caps, read as build() starts: the AYN
+		// Thor's fan, stick lights and GPU under ROCKNIX), on a page of their own
 		{
-			std::string caps;
-			const char* hh = getenv("BANANA_HANDHELD");	// (a stand-in for the tests)
-			if (FILE* f = popen((std::string(hh && *hh ? hh : "/usr/libexec/banana/handheld") + " caps 2>/dev/null").c_str(), "r"))
-			{
-				char buf[64];
-				while (fgets(buf, sizeof buf, f)) caps += buf;
-				pclose(f);
-			}
-			hhCaps = caps;
+			const std::string& caps = hhCaps;
 			// (faceswap is System > Controls' row, not this page's)
 			if (caps.find("fan") != std::string::npos || caps.find("leds") != std::string::npos || caps.find("gpuboost") != std::string::npos)
 			{
@@ -1368,7 +1380,7 @@ namespace banana
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
-			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
+			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
 			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Controls", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
@@ -1748,6 +1760,7 @@ namespace banana
 		if (it.key == "gpu_boost") spawn("/usr/libexec/banana/handheld", "gpu", v.c_str());
 		if (it.key == "poweroff_after_sleep_minutes" && getenv("BANANA_ROCKNIX")) spawn("/usr/libexec/banana/handheld", "poweroff-after", v.c_str());
 		if (it.key == "charge_limit") spawn(handheldTool().c_str(), "charge-limit", v.c_str());
+		if (it.key == "top_refresh") spawn(handheldTool().c_str(), "refresh", v.c_str());
 		if (it.key == "face_buttons") spawn(handheldTool().c_str(), "face-buttons", v.c_str());
 		if (it.key == "confirm_button") setenv("BANANA_CONFIRM", v == "bottom" ? "south" : "east", 1);	// (input.cpp reads it at every press)
 		if (it.key == "share") spawn("/usr/libexec/banana/share", v == "on" ? "up" : "down");

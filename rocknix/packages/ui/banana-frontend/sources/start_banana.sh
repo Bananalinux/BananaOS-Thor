@@ -173,6 +173,9 @@ fi
 # the other on the second
 export BANANA_DISPLAY=sdl SDL_VIDEODRIVER=wayland
 export BANANA_TOP="${WLR_CON:-DSI-2}"
+# Settings > Display & sound > Top screen refresh (60 or 120 Hz; sway starts the panel in its own mode), for the menu:
+# a game is paced by its own emulator
+[ -n "$(conf top_refresh)" ] && /usr/libexec/banana/handheld refresh "$(conf top_refresh)" >/dev/null 2>&1
 
 # the volume and brightness keys' level card (ROCKNIX's input_sense changes them; no bananad to say so): osd-watch
 # follows both and tells the menu, this process after the exec below; it ends with it

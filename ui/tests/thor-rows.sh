@@ -112,3 +112,23 @@ sed -i '/^face_buttons *=/d' "$TS/data/settings.conf"
 ts_run ctl-cal "home 0; section Controls; press down; rowstate; press a; sleep 300; quickstate" BANANA_ROCKNIX=1 HH_CAPS=faceswap BANANA_ROCKNIX_MODULES="$TS/modules"
 ts_check ctl-cal "rowstate: row sel=[0-9]* Controls|Calibrate sticks|calibrate_sticks|"
 ts_check ctl-cal "launch from Settings: $TS/modules/GPcal.sh"
+# Display & sound > Top screen refresh (ROCKNIX): 120 or 60 Hz for the top output through sway (handheld refresh),
+# offered where handheld caps says refresh (sway lists both modes for it); not on the RG DS or BananaOS's own Thor image
+ts_run hz-rx "home 0; rows Display & sound" BANANA_ROCKNIX=1 HH_CAPS=refresh
+ts_check hz-rx "rows Display & sound: Volume=[^|]*|Top brightness=[^|]*|Bottom brightness=[^|]*|Top screen refresh=120 Hz,60 Hz|"
+ts_run hz-nocap "home 0; rows Display & sound" BANANA_ROCKNIX=1
+ts_check hz-nocap "rows Display & sound: "
+ts_not hz-nocap "rows Display & sound: .*Top screen refresh"
+for b in rgds thor; do
+    ts_run "hz-$b" "home 0; rows Display & sound" BANANA_BOARD=$b HH_CAPS=refresh
+    ts_check "hz-$b" "rows Display & sound: "
+    ts_not "hz-$b" "rows Display & sound: .*Top screen refresh"
+done
+# the choice to handheld refresh and into settings.conf (the menu's start and run-rocknix after a game set it again)
+: > "$TS/handheld.log"; sed -i '/^top_refresh *=/d' "$TS/data/settings.conf"
+ts_run hz-60 "home 0; section Display & sound; press down; press down; press down; rowstate; press right; sleep 300; rowstate" BANANA_ROCKNIX=1 HH_CAPS=refresh
+ts_check hz-60 "rowstate: row sel=[0-9]* Display & sound|Top screen refresh|top_refresh|.*|120 Hz|choice"
+ts_check hz-60 "rowstate: row sel=[0-9]* Display & sound|Top screen refresh|top_refresh|.*|60 Hz|choice"
+grep -qx "refresh 60" "$TS/handheld.log" || { echo "FAIL thor rows: 60 Hz wasn't handed to the handheld tool: $(tr '\n' '|' < "$TS/handheld.log")"; fail=1; }
+grep -q '^top_refresh = 60$' "$TS/data/settings.conf" || { echo "FAIL thor rows: top_refresh wasn't kept"; fail=1; }
+sed -i '/^top_refresh *=/d' "$TS/data/settings.conf"

@@ -72,5 +72,16 @@ env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" por
 grep -q "backlight" "$T/log" && { echo "FAIL rocknix services: PokeDaisy's bottom screen was darkened"; fail=1; }
 env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" ports "$T/ports/Other.sh"
 grep -q "backlight off 1" "$T/log" || { echo "FAIL rocknix services: a one-screen port's bottom screen wasn't darkened"; fail=1; }
+# the top screen's refresh Settings keeps, put back after a game (ROCKNIX's runemu.sh puts system.display_mode or the
+# panel's preferred mode back after a game with a display mode of its own); nothing when none was chosen
+printf '#!/bin/sh\necho "handheld $*" >> "%s/log"\n' "$T" > "$T/handheld"; chmod +x "$T/handheld"
+: > "$T/log"; printf 'top_refresh = 60\n' > "$T/data/settings.conf"
+env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" gba "/roms/gba/a.gba"
+grep -qx "handheld refresh 60" "$T/log" || { echo "FAIL rocknix services: the refresh wasn't put back after the game: $(tr '\n' '|' < "$T/log")"; fail=1; }
+[ "$(grep -n 'handheld refresh' "$T/log" | cut -d: -f1)" -gt "$(grep -n '^runemu' "$T/log" | cut -d: -f1)" ] 2>/dev/null ||
+    { echo "FAIL rocknix services: the refresh was set before the game, not after"; fail=1; }
+: > "$T/log"; rm -f "$T/data/settings.conf"
+env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" gba "/roms/gba/a.gba"
+grep -q "handheld refresh" "$T/log" && { echo "FAIL rocknix services: a refresh set with none chosen"; fail=1; }
 [ $fail = 0 ] && echo "rocknix services: all passed"
 exit $fail

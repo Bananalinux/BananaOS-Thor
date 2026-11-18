@@ -44,6 +44,7 @@
 #include "menu.h"
 #include "carts.h"
 #include "layout.h"
+#include "launchfx.h"
 #include "ra_browse.h"
 #include "nas.h"
 #ifdef __ANDROID__
@@ -1095,6 +1096,56 @@ static void grabScreens(SoftBackend& be, std::vector<uint32_t>* pic)
 	for (int sc = 0; sc < 2; sc++) pic[sc].assign(be.pixels(sc), be.pixels(sc) + (size_t)be.screenWidth(sc) * be.screenHeight(sc));
 }
 
+// The game launch animation (launchfx.h): what the case the layout drew last frame was made from. false: nothing to
+// play it with (the setting off, a theme without it, no case drawn: a game with no art, a box still being made)
+static bool launchSource(Menu& ui, SoftBackend& be, LaunchSource& src, LayoutMenu::DrawnBox* box = nullptr)
+{
+	auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+	LayoutMenu::DrawnBox db;
+	if (!lm || !lm->launchFx() || !lm->drawnBox(db)) return false;
+	src.src = db.src; src.shape = db.shape; src.system = db.system;
+	src.yaw = db.yaw; src.pitch = db.pitch; src.light = db.light;
+	src.boxW = db.boxW; src.boxH = db.boxH;
+	src.screenW = be.screenWidth(db.screen); src.screenH = be.screenHeight(db.screen);
+	if (box) *box = db;
+	return true;
+}
+
+// the animation's start, once the theme's launch (the plate's press) is over: the case taken from where it stands,
+// the frame under it drawn again without it, and the pictures made ahead (waited for up to waitMs, < 0 until they
+// are; not ready: the case's own picture comes forward and falls in). false (why): none to play
+static bool launchBegin(Menu& ui, SoftBackend& be, LaunchPrep& prep, LaunchFx& fx, double now, double waitMs, std::string& why)
+{
+	auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+	if (!lm) { why = "not a layout theme"; return false; }
+	// (the frame on the panels: the launch's last, the plate pressed; drawn again for where its case is)
+	ui.update(now);
+	be.invalidate();
+	lm->renderLaunchEnd(true);
+	LaunchSource src;
+	LayoutMenu::DrawnBox db;
+	if (!launchSource(ui, be, src, &db)) { why = "no case on the screens"; return false; }
+	auto* st = dynamic_cast<SoftTex*>(db.tex.get());
+	if (!st || st->px.size() != (size_t)st->w * st->h || db.screen < 0 || db.screen > 1) { why = "the case's picture isn't one"; return false; }
+	const double t0 = nowMs();
+	std::shared_ptr<LaunchArt> art = prep.take(src, waitMs);
+	const double waited = nowMs() - t0;
+	// the same frame without the case: what the rest fades out from
+	be.invalidate();
+	lm->renderLaunchEnd(false);
+	std::vector<uint32_t> under[2];
+	grabScreens(be, under);
+	FxSprite start;
+	start.w = st->w; start.h = st->h; start.px = st->px;
+	float x = db.x, y = db.y, w = db.w, h = db.h;
+	be.toScreen(db.screen, x, y, w, h);
+	const int sw[2] = { be.screenWidth(0), be.screenWidth(1) }, sh[2] = { be.screenHeight(0), be.screenHeight(1) };
+	fx.begin(db.screen, under, sw, sh, std::move(start), x, y, w, art, rnds::accent.base & 0xffffff);
+	logf("launchfx: start: %s (%s, %s), its pictures %s (made in %.0f ms, waited %.0f ms, %.1f MB), %.0f ms", fx.kindName(), src.shape.c_str(),
+		src.system.c_str(), art ? "ready" : "not ready: the flat way", art ? art->ms : 0.0, waited, art ? art->bytes() / 1048576.0 : 0.0, fx.end());
+	return true;
+}
+
 static inline uint32_t lerpPx(uint32_t a, uint32_t b, uint32_t k)	// k 0..256 of b
 {
 	uint32_t rb = ((a & 0xff00ffu) * (256 - k) + (b & 0xff00ffu) * k) >> 8;
@@ -1297,6 +1348,15 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Menu& ui = *uiPtr;
 	// (the Thor's tabs home: the library's Apps collection with it)
 	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); }
+	// the game launch animation (Display & sound > Launch animation): played as on the panels, its frames drawn by "shot"
+	// at the script's clock ("wait" moves it); A or B skips it; the game's launch is logged at its end
+	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->setLaunchFx(readSettings(o.data)["launch_animation"] == "on");
+	LaunchPrep fxPrep;
+	LaunchFx fx;
+	double fxAt = 0;
+	int fxGame = -1;
+	bool fxDone = false;	// (it ended: the game's launch next)
+	double fxWait = -1;		// (how long a launch waits for the animation's pictures: until they are; "fxwait <ms>")
 	banana::ra::configure(o.data);	// (RetroAchievements while browsing: with the account's web key)
 	logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
 	double now = 100000;
@@ -1416,6 +1476,18 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			rnds::UI::Button btn;
 			auto it = keys.find(b);
 			if (it == keys.end()) { logf("unknown button %s", b.c_str()); return 2; }
+			if (fx.active())
+			{
+				// (the launch animation's: A or B ends it and the game starts; the rest do nothing)
+				if (it->second == Key::A || it->second == Key::B)
+				{
+					logf("launchfx: skipped at %.0f ms", now - fxAt);
+					fx.stop();
+					fxDone = true;
+				}
+				else logf("press %s: the launch animation plays", b.c_str());
+				continue;
+			}
 			if (low.hide(now)) logf("press %s: notice hidden", b.c_str());
 			if (!settings.isOpen() && it->second == Key::SELECT) { settings.openSearch(lib.searchQuery()); logf("press select: search open"); continue; }
 			if (!settings.isOpen() && it->second == Key::X && ui.view() == rnds::UI::LIBRARY && ui.gameIndex() >= 0)
@@ -1878,6 +1950,40 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			settings.touch(x1 * k, y1 * k, true);
 			logf("swipe %.0f %.0f -> %.0f %.0f: settings result %d", x1, y1, x2, y2, (int)settings.touch(x2 * k, y2 * k, false));
 		}
+		else if (op == "shot" && fx.active())
+		{
+			// the launch animation's frame at the script's clock
+			std::string name; cs >> name;
+			uint32_t* const scr[2] = { be.screenPixels(0), be.screenPixels(1) };
+			const double t0 = nowMs();
+			fx.frame(now - fxAt, scr);
+			const double t1 = nowMs();
+			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
+			logf("shot %s (launchfx at %.0f ms, frame %.2f ms)", name.c_str(), now - fxAt, t1 - t0);
+		}
+		else if (op == "fxwait") { cs >> fxWait; logf("fxwait %.0f ms", fxWait); }	// fxwait <ms>: a launch waits that long for its pictures (0: as a press before they are made)
+		else if (op == "fxbench" && !fx.active()) logf("fxbench: no launch animation playing");
+		else if (op == "fxbench")
+		{
+			// fxbench: every frame of the launch animation as a 120 Hz panel would show them, timed (the screens left as
+			// they were: the script's clock doesn't move)
+			std::vector<uint32_t> keep[2];
+			grabScreens(be, keep);
+			uint32_t* const scr[2] = { be.screenPixels(0), be.screenPixels(1) };
+			double sum = 0, worst = 0, worstAt = 0;
+			int n = 0;
+			for (double t = 0; t < fx.end(); t += 1000.0 / 120, n++)
+			{
+				const double t0 = nowMs();
+				fx.frame(t, scr);
+				const double d = nowMs() - t0;
+				sum += d;
+				if (d > worst) { worst = d; worstAt = t; }
+			}
+			for (int sc = 0; sc < 2; sc++) std::copy(keep[sc].begin(), keep[sc].end(), be.screenPixels(sc));
+			fx.redrawAll();
+			logf("fxbench: %d frames, %.2f ms on average, %.2f at worst (at %.0f ms), %d threads", n, n ? sum / n : 0.0, worst, worstAt, Pool::get().threads());
+		}
 		else if (op == "shot")
 		{
 			std::string name; cs >> name;
@@ -2051,16 +2157,38 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			logf("achievements %d: %s", g, settings.achState().c_str());
 		}
 		if (settings.isOpen()) { settings.update(now); settings.update(now); }
-		if (lib.pendingLaunch() >= 0)
+		auto launched = [&](int g)
 		{
-			int g = lib.pendingLaunch();
 			recordEvent("game", "start: %s (%s)", lib.gameAt(g).title.c_str(), lib.systemOf(g).id.c_str());
-			lib.clearLaunch();
 			// (an internal page's entry first: in a test there is no .app file for it, so no game at g)
 			if (openPage(settings, internalPage(lib.systemOf(g)))) { ui.setHome(lib.currentShelf()); logf("launch %d: %s open", g, lib.systemOf(g).run.c_str()); }
 			else logf("launch %d: %s (system %s)", g, lib.gameAt(g).path.c_str(), lib.systemOf(g).id.c_str());
+		};
+		if (fx.active() && now - fxAt >= fx.end()) { logf("launchfx: played (%.0f ms)", fx.end()); fx.stop(); fxDone = true; }
+		if (fxDone) { fxDone = false; fxPrep.drop(); launched(fxGame); fxGame = -1; }
+		// the launch animation, as the theme's launch (the press) ends: at once, at the script's clock
+		auto fxLaunch = [&]
+		{
+			const int g = lib.pendingLaunch();
+			auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+			if (g < 0 || fx.active() || !lm || !lm->launchFx() || !internalPage(lib.systemOf(g)).empty()) return false;
+			lib.clearLaunch();
+			// (the frame the panels would show now drawn first, its pictures made: a test's frames are the same every
+			// run; and the animation's pictures waited for)
+			settle();
+			std::string why;
+			if (launchBegin(ui, be, fxPrep, fx, now, fxWait, why)) { fxGame = g; fxAt = now; }
+			else { logf("launchfx: none (%s): the menu fades", why.c_str()); launched(g); }
+			return true;
+		};
+		if (!fxLaunch() && lib.pendingLaunch() >= 0)
+		{
+			int g = lib.pendingLaunch();
+			lib.clearLaunch();
+			launched(g);
 		}
 		ui.update(now);
+		fxLaunch();
 		if (rearrange(lib, ui)) logf("shelf: %d systems, cursor on %s", lib.systemCount(), lib.shelf(ui.systemIndex()).def.id.c_str());
 	}
 	return 0;
@@ -2134,6 +2262,57 @@ static void showFrame(Display& disp, SoftBackend& be, int sig)
 	if (disp.flipPending()) gUnsent++;
 	if (!disp.present(scr, dmg)) return;
 	waitFlips(disp, sig);
+}
+
+// the launch animation on the panels from `from` to `to` ms after t0, a frame each refresh; A or B ends it (true: skipped,
+// the screens black). The signals that came meanwhile are handed back to the loop
+static bool playLaunchFx(Display& disp, SoftBackend& be, Input& input, LaunchFx& fx, double t0, double from, double to, int sig,
+	const std::function<void()>& frameTick)
+{
+	bool skip = false;
+	std::string held;
+	int frames = 0;
+	double drawSum = 0, drawWorst = 0;
+	const double start = nowMs();
+	fx.redrawAll();	// (the screens may hold another frame now: the menu's, a game's start)
+	for (;;)
+	{
+		const double t = std::max(from, nowMs() - t0);
+		if (t >= to) break;
+		pollfd fds[40];
+		int in[32], ni = input.fds(in, 32), nf = 0;
+		fds[nf++] = { sig, POLLIN, 0 };
+		for (int i = 0; i < ni; i++) fds[nf++] = { in[i], POLLIN, 0 };
+		if (poll(fds, nf, 0) > 0)
+		{
+			char c;
+			if (fds[0].revents & POLLIN) while (read(sig, &c, 1) == 1) held.push_back(c);
+			for (int i = 1; i < nf; i++)
+				if (fds[i].revents & POLLIN)
+					input.read(fds[i].fd, [&](const InputEvent& ev) { if (ev.type == InputEvent::PRESS && (ev.key == Key::A || ev.key == Key::B)) skip = true; });
+		}
+		if (skip) break;
+		frameTick();
+		const double d0 = nowMs();
+		uint32_t* const scr[2] = { be.screenPixelsRaw(0), be.screenPixelsRaw(1) };
+		Damage changed[2];
+		fx.frame(t, scr, changed);
+		for (int sc = 0; sc < 2; sc++) be.damage(sc, changed[sc]);
+		const double d = nowMs() - d0;
+		drawSum += d; drawWorst = std::max(drawWorst, d); frames++;
+		showFrame(disp, be, -1);
+	}
+	if (!held.empty() && write(sigPipe[1], held.data(), held.size()) < 0) {}
+	// (its end, or a press: black)
+	if (skip || to >= fx.end())
+	{
+		for (int sc = 0; sc < 2; sc++) std::fill(be.screenPixels(sc), be.screenPixels(sc) + (size_t)be.screenWidth(sc) * be.screenHeight(sc), 0xff000000u);
+		showFrame(disp, be, -1);
+	}
+	logf("launchfx: %.0f-%.0f ms %s in %.0f ms: %d frames, drawn in %.1f ms on average, %.1f at worst", from, to, skip ? "skipped" : "played",
+		nowMs() - start, frames, frames ? drawSum / frames : 0.0, drawWorst);
+	be.invalidate();
+	return skip;
 }
 
 static Splash gSplash;
@@ -3010,12 +3189,30 @@ int main(int argc, char** argv)
 
 	// the library and the menu are made on another thread while the boot animation plays
 	std::shared_ptr<Menu> uiPtr;
+	// the game launch animation (Display & sound > Launch animation, launchfx.h): its pictures made while the selection
+	// rests, and the animation itself. (Android: the game is another app's start: none)
+	LaunchPrep launchPrep;
+	LaunchFx launchFx;
+	auto launchFxWanted = [&]
+	{
+#ifdef __ANDROID__
+		return false;
+#else
+		return settings["launch_animation"] == "on";
+#endif
+	};
 	// the theme's menu: Carts (Banana's own), else ROCKNIXDS Pixel's engine in the dark or light palette
 	auto makeMenu = [&](const std::string& theme, float sc) -> Menu*
 	{
 		if (theme == "carts") return new CartMenu(&lib, &be, o.banana + "/fonts", sc);
 		std::string layout = themePath(theme);
-		if (isLayoutTheme(layout)) { applyTheme(theme, settings["accent"]); return new LayoutMenu(&lib, &be, layout, sc, o.assets + "/fonts", o.banana + "/fonts"); }
+		if (isLayoutTheme(layout))
+		{
+			applyTheme(theme, settings["accent"]);
+			auto* lm = new LayoutMenu(&lib, &be, layout, sc, o.assets + "/fonts", o.banana + "/fonts");
+			lm->setLaunchFx(launchFxWanted());
+			return lm;
+		}
 		return new RndsMenu(&lib, &be, o.assets, sc, applyTheme(theme, settings["accent"]) == "light" ? "light" : "dark");
 	};
 	std::atomic<bool> ready{ false };
@@ -3252,6 +3449,8 @@ int main(int argc, char** argv)
 			lib.twelveHour = settings["clock"] == "12h";
 			lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
 			sound.enabled = settings["sounds"] != "off";
+			if (auto* lm = dynamic_cast<LayoutMenu*>(ui)) lm->setLaunchFx(launchFxWanted());
+			if (!launchFxWanted()) launchPrep.drop();
 			bottomReload();	// the idle dim's timeout or level may have changed
 			saverReload();
 			idleConfigure(menuIdle, o.data, nowMs());
@@ -4012,7 +4211,9 @@ int main(int argc, char** argv)
 		}
 	};
 
-	auto runGame = [&](int game)
+	// tail: the launch animation's last part (launchfx.h), played once the game's process has started when the panels
+	// allow it (a compositor's windows: held up over the game's start), else before they are handed over
+	auto runGame = [&](int game, std::function<void()> tail = nullptr)
 	{
 		// (a copy: the Home menu over the game can read the card again, and the library's own is gone then)
 		const SystemDef sd = lib.systemOf(game);
@@ -4082,6 +4283,7 @@ int main(int argc, char** argv)
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			letGoForGame(*ui);
 		}
+		if (tail) disp.holdWindows();
 		const char* FIFO = "/run/banana/retroarch.cmd";
 		// run-ps1 and run-pico8's fake-08 fallback end up in run-retroarch just the same, so they get the game panel
 		// (settings.conf retroarch_panel) and its touch tiles too; the official PICO-8, when it is on the card, takes
@@ -4250,6 +4452,8 @@ int main(int argc, char** argv)
 		}
 		if (!panel && !homeLease)
 		{
+			// (the panels go now: the launch animation's end first)
+			if (tail) { tail(); tail = nullptr; }
 			input.close();
 			disp.close();
 		}
@@ -4281,6 +4485,13 @@ int main(int argc, char** argv)
 		if (pid != 0 && leaseFd >= 0) { ::close(leaseFd); leaseFd = -1; }
 		if (pid < 0) logf("fork failed: %s", strerror(errno));
 		if (pid > 0) logf("game start: the menu let go in %.0f ms (the sound device %.0f ms)", start - letGo, soundMs);
+		if (pid != 0)
+		{
+			// the launch animation's end over the game's start (its windows come up over the menu's when it is ready),
+			// then the windows a lease left up go
+			if (tail) { tail(); tail = nullptr; }
+			disp.releaseWindows();
+		}
 		if (pid == 0)
 		{
 			setsid();
@@ -4672,6 +4883,17 @@ int main(int argc, char** argv)
 				dirty = true;
 			}
 		}
+		// the launch animation's pictures for the case on the screen, made while the selection rests on it (launchfx.h)
+		if (!settingsView.isOpen() && !saver.on && !home.on)
+		{
+			LaunchSource ls;
+			bool have;
+			{
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				have = launchSource(*ui, be, ls);
+			}
+			if (have) launchPrep.see(ls, now);
+		}
 		int g = lib.pendingLaunch();
 		if (g >= 0)
 		{
@@ -4699,7 +4921,47 @@ int main(int argc, char** argv)
 				else logf("launch: no page %s", page.c_str());
 				continue;
 			}
-			runGame(g);
+			// the launch animation (Display & sound > Launch animation; a theme that has it): played here up to the
+			// game's start, its last part over the start when a compositor's windows allow it (runGame's tail)
+			std::function<void()> tail;
+			auto* lfm = dynamic_cast<LayoutMenu*>(ui);
+			if (!home.on && disp.isOpen() && lfm && lfm->launchFx())
+			{
+				std::string why;
+				bool begun;
+				{
+					std::lock_guard<std::mutex> l(worker.uiLock);
+					// (its pictures waited for 120 ms at most: not made yet, the case's own picture comes forward)
+					begun = launchBegin(*ui, be, launchPrep, launchFx, nowMs(), 120, why);
+				}
+				if (begun)
+				{
+					const double t0 = nowMs();
+					const bool overlap = disp.compositor();
+					const bool skipped = playLaunchFx(disp, be, input, launchFx, t0, 0, overlap ? launchFx.gameAt() : launchFx.end(), sigPipe[0],
+						[&] { boost.frame(nowMs()); });
+					if (overlap && !skipped)
+						tail = [&]
+						{
+							// (from where it stopped: the menu let go of the sound and the panels meanwhile; the CPU's clock
+							// is the game's now, not raised again)
+							playLaunchFx(disp, be, input, launchFx, nowMs() - launchFx.gameAt(), launchFx.gameAt(), launchFx.end(), sigPipe[0], [] {});
+							logf("launchfx: the game started %.0f ms before its end", launchFx.end() - launchFx.gameAt());
+							launchFx.stop();
+						};
+					else launchFx.stop();
+				}
+				else
+				{
+					// (the theme left its leaving to the animation: without one the menu fades to black itself)
+					logf("launchfx: none (%s): the menu fades", why.c_str());
+					std::vector<uint32_t> was[2];
+					grabScreens(be, was);
+					crossFade(disp, be, was, nullptr, 220);
+				}
+				launchPrep.drop();
+			}
+			runGame(g, std::move(tail));
 			continue;
 		}
 		if (rep.due(now))

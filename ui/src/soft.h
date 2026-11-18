@@ -88,6 +88,12 @@ namespace banana
 		bool staged(int s) const { return !ident[s]; }
 		bool stageArea(float& x, float& y, float& w, float& h) const override;
 		float stageScale() const override { return ident[cur] ? 1.0f : sk[cur]; }
+		// a rectangle in the backend's units (the canvas's) on screen s, in its px (the stage's fit)
+		void toScreen(int s, float& x, float& y, float& w, float& h) const
+		{
+			if (ident[s]) return;
+			x = sx[s] + x * sk[s]; y = sy[s] + y * sk[s]; w *= sk[s]; h *= sk[s];
+		}
 		// a point of screen s (its px) in the canvas; false outside the stage
 		bool screenToCanvas(int s, float px, float py, float& x, float& y) const;
 		// the composed screen, 0xXXRRGGBB rows of screenWidth(screen) words
@@ -117,6 +123,15 @@ namespace banana
 			dmg[screen] = { 0, 0, SW[screen], SH[screen] }; last[screen].clear(); full[screen] = true; dropBase(screen);
 			return scr[screen].data();
 		}
+
+		// screenPixels, but nothing counted as changed until damage() says what was (an animation drawing a part)
+		uint32_t* screenPixelsRaw(int screen)
+		{
+			flushCanvas(screen);
+			last[screen].clear(); full[screen] = true; dropBase(screen);
+			return scr[screen].data();
+		}
+		void damage(int screen, const Damage& d) { dmg[screen].add(d); }
 
 		// (touches nothing of the backend's but the new texture: callable from the picture workers)
 		rnds::TexPtr upload(const rnds::Bitmap& b, bool smooth) override;

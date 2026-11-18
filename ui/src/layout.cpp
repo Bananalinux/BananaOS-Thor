@@ -56,7 +56,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "videoAge" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "videoAge" , "launchFx" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -187,6 +187,11 @@ namespace banana
 		std::map<std::string, std::vector<std::pair<std::string, std::string>>> hintSets;
 		bool extraHints = true;
 		double launchMs = 900, settleMs = 600, scrollMs = 70, fps = 30;
+		double launchFxMs = -1;			// (the theme's launch with the launch animation after it: -1 the theme has none)
+		bool launchFx = false, hideBox = false;
+		bool fxOn() const { return launchFx && launchFxMs >= 0; }
+		double launchLen() const { return fxOn() ? launchFxMs : launchMs; }
+		LayoutMenu::DrawnBox drawn, drawing;	// (the last frame's box3d, and the one being drawn)
 		std::vector<std::pair<std::string, double>> cues;
 		bool wrap = false, debug = false;
 		int serials = 0;
@@ -497,6 +502,7 @@ namespace banana
 			if (const JVal* b = doc->get("behavior"))
 			{
 				launchMs = b->num("launchMs", launchMs);
+				launchFxMs = b->num("launchFxMs", launchFxMs);
 				settleMs = b->num("settleMs", settleMs);
 				scrollMs = b->num("scrollMs", scrollMs);
 				fps = std::max(1.0, std::min(60.0, b->num("fps", fps)));
@@ -778,7 +784,8 @@ namespace banana
 			if (nId == HOOK("systems.count") || nId == HOOK("systemCount")) { out = EV((double)systems.size()); return true; }
 			if (nId == HOOK("games.count") || nId == HOOK("gameCount")) { out = EV((double)games.size()); return true; }
 			if (nId == HOOK("launch.t")) { out = EV(launchAt < 0 ? 0.0 : now - launchAt); return true; }
-			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchMs))); return true; }
+			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchLen()))); return true; }
+			if (nId == HOOK("launchFx")) { out = EV(fxOn() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("empty")) { out = EV(m->mView != rnds::UI::HOME && games.empty() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("empty.title")) { out = EV(m->src->emptyTitle()); return true; }
 			if (nId == HOOK("empty.hint")) { out = EV(m->src->emptyHint()); return true; }
@@ -1269,6 +1276,7 @@ namespace banana
 		{
 			std::string src = imageSrc(c, K("src"));
 			const bool box3d = c.n->type == "box3d";
+			if (box3d && hideBox) return;
 			const std::string ready = box3d ? imageSrc(c, K("ready")) : std::string();
 			const bool useReady = !ready.empty() && !failed.count(ready);
 			if (useReady) src = ready;
@@ -1387,6 +1395,20 @@ namespace banana
 				hd.prevVideo = VideoFrame();
 			}
 			m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+			if (box3d)
+			{
+				// (the launch animation's starting point: this box as drawn, whole - not while it fades in or out)
+				LayoutMenu::DrawnBox& b = drawing;
+				b.screen = f.screen;
+				b.x = (std::round(x * s) + im.ox) / dk; b.y = (std::round(y * s) + im.oy) / dk; b.w = im.w / dk; b.h = im.h / dk;
+				b.tex = tint.a >= 0.999f ? im.tex : nullptr;
+				b.src = src;
+				char shape[32] = "";
+				sscanf(fx.box.c_str(), "%31[^:]:%f:%f:%f", shape, &b.yaw, &b.pitch, &b.light);
+				b.shape = shape;
+				b.system = str(c, K("system"));
+				b.boxW = iw; b.boxH = ih;
+			}
 		}
 		// a fitted picture into a box of iw x ih device px at x, y (scaled when it was made for another size)
 		void drawFitted(const ImgTex& im, float x, float y, int iw, int ih, const rnds::Color& tint)
@@ -1845,6 +1867,7 @@ namespace banana
 			const bool wasShowing = videoShowing;
 			Scope root;
 			root.resolve = [this](const std::string& n, EV& out) { return hook(n, out); };
+			drawing = LayoutMenu::DrawnBox();
 			for (int screen = 0; screen < 2; screen++)
 			{
 				const char* side = screen == 0 ? "top" : "bottom";
@@ -1882,6 +1905,7 @@ namespace banana
 				m->be->endScreen();
 			}
 			s = s0; dk = 1;
+			if (!saver) drawn = drawing;
 			lastFrame = monoMs();
 			videoAfterFrame();
 			videoAlone = videoDraws == 1 && videoScreen == 0 && wasShowing && videoShowing && !usedTime && !raWorking && !saver;
@@ -2526,8 +2550,10 @@ namespace banana
 		if (d->launchAt >= 0)
 		{
 			while (d->cuesDone < d->cues.size() && t - d->launchAt >= d->cues[d->cuesDone].second) src->cue(d->cues[d->cuesDone++].first);
-			if (t - d->launchAt >= d->launchMs)
+			if (t - d->launchAt >= d->launchLen())
 			{
+				// (the launch animation after a shortened launch: the theme's cues still to come played now, as it starts)
+				while (d->cuesDone < d->cues.size()) src->cue(d->cues[d->cuesDone++].first);
 				d->launchAt = -1;
 				mView = rnds::UI::LIBRARY;
 				src->launch(d->launchGame);	// the main loop starts it (the library's pending launch)
@@ -2537,6 +2563,26 @@ namespace banana
 
 	void LayoutMenu::render() { d->render(); }
 	bool LayoutMenu::renderVideoFrame() { return d->videoFrame(animating()); }
+	bool LayoutMenu::drawnBox(DrawnBox& out) const
+	{
+		if (d->drawn.screen < 0 || !d->drawn.tex) return false;
+		out = d->drawn;
+		return true;
+	}
+	void LayoutMenu::setLaunchFx(bool on) { d->launchFx = on; }
+	bool LayoutMenu::launchFx() const { return d->fxOn(); }
+	void LayoutMenu::renderLaunchEnd(bool withBox)
+	{
+		const View v = mView;
+		const double at = d->launchAt;
+		mView = rnds::UI::LAUNCH;
+		d->launchAt = d->now - d->launchLen();
+		d->hideBox = !withBox;
+		d->render();
+		d->hideBox = false;
+		d->launchAt = at;
+		mView = v;
+	}
 	bool LayoutMenu::setSaver(bool on)
 	{
 		d->videoAlone = false;

@@ -308,6 +308,7 @@ namespace banana
 	// no leases on Android: a game is another app, in front of the launcher (android_jni.cpp)
 	int Display::lease(int) { return -1; }
 	int Display::leaseBoth() { return -1; }
+	void Display::releaseWindows() { holdWin = false; heldWin = 0; }
 	bool Display::borrow(int) { return false; }
 	void Display::giveBack() {}
 	long Display::stormCheck() { return -1; }

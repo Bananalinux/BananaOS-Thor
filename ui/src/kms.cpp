@@ -124,6 +124,7 @@ namespace banana
 	bool Display::openSdl(const std::string&, std::string& err) { err = "built without SDL"; return false; }
 	void Display::closeSdl() {}
 	int Display::leaseSdl(int) { return -1; }
+	void Display::releaseWindows() { holdWin = false; heldWin = 0; }
 	bool Display::presentSdl(const uint32_t* const*, const Damage*) { return false; }
 	void Display::handleSdl() {}
 	void Display::blankSdl() {}

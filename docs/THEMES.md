@@ -219,6 +219,7 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `cursor`, `count`, `scroll` | the selection's index and the count in the current list (systems at home, games in a library); `scroll` is the selection's eased position, a fraction while it moves |
 | `moved`, `entered`, `dir` | ms since the selection last moved, ms since the view changed, the last move's direction (1 / -1) |
 | `launch.progress`, `launch.t` | 0..1 and ms through the launch view |
+| `launchFx` | 1 when the game launch animation follows the launch (the theme's `launchFxMs`, the setting on) |
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |
 | `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index`, and the theme's own `systems` words (`sys.short`) |
@@ -341,6 +342,14 @@ resumes, Y stars; library left/right move, up/down move 10, L/R change system, A
 
 A starts the `launch` view, which lasts `behavior.launchMs`. Its `cues` play the theme's sounds at those ms (`insert`).
 Then the game starts.
+
+The game launch animation (Settings > Display & sound > Launch animation; on by default on the AYN Thor): a theme with
+a `box3d` element and `behavior.launchFxMs` gets it. With it on, the `launch` view lasts `launchFxMs` instead (the
+press alone: Thor OLED's 130 ms; the cues still to come play at its end) and the `launchFx` hook is 1, for the theme to
+leave everything where it is (Thor OLED: `"leave": "=view == 'launch' && !launchFx ? ... : 0"`). The animation then
+takes the selected game's case from where the box3d element drew it: it turns to face you and comes forward while the
+rest goes black, opens, its cartridge or disc lifts out and falls into the screen in a flash of the accent, ~1 s
+(banana-ui's `src/launchfx.h`). With no case drawn (no art) the menu fades to black instead (220 ms).
 
 ## Speed
 

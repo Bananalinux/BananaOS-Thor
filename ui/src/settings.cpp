@@ -711,14 +711,18 @@ namespace banana
 		add(D, "music", "Volume", "The speakers or the headphones, whichever is playing. The volume keys change it anywhere.", "", "",
 			{ "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" }, Item::VOLUME);
 		add(D, "music", "Menu sounds", "The menu's clicks, and the cartridge sound when a game starts.", menu, "sounds", { "On", "Off" }, { "on", "off" });
+		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
 		// the screensaver (main.cpp's Saver): the AYN Thor's OLED panels only, whose themes have one (bananas raining)
 		if (board_() == "thor")
 		{
 			add(D, "picture", "Screensaver", "Falling bananas on both screens when the menu is left alone, so nothing stays lit in one place (the screens are OLED). A button or a touch brings the menu back.",
 				menu, "screensaver_seconds", { "After 30 s", "After 1 minute", "After 2 minutes", "After 5 minutes", "After 10 minutes", "Off" },
 				{ "30", "60", "120", "300", "600", "0" });
+			// the game launch animation (main.cpp's LaunchFx): the Thor's themes play it
+			add(D, "picture", "Launch animation", "When a game starts, its case opens and the cartridge or disc flies into the screen.",
+				menu, "launch_animation", { "On", "Off" }, { "on", "off" });
+			items.back().hints = { "The case opens and the game flies in.", "The menu fades straight to the game: a moment sooner." };
 		}
-		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
 		if (!rxRows)
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
@@ -1419,7 +1423,7 @@ namespace banana
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
-			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
+			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Launch animation", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
 			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Controls", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },

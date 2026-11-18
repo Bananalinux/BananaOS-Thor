@@ -57,6 +57,28 @@ namespace banana
 		// the theme's "home": "tabs" on an AYN Thor: system tabs over the games, no home view (the library's Apps collection
 		// goes with it: Library::setTabsHome)
 		bool tabsHome() const;
+		// The game launch animation's hand-over (main.cpp's LaunchFx): a "box3d" element's box as the last frame drew it
+		// (the selected game's case on the Thor OLED's top screen): the screen, where (the backend's units, before its
+		// stage), its picture, and what it was made from (the cover, the case's shape, the pose, the element's size in
+		// px). false: no box drawn last frame (a game with no art, a theme with no box3d element, a box still being made)
+		struct DrawnBox
+		{
+			int screen = -1;
+			float x = 0, y = 0, w = 0, h = 0;
+			rnds::TexPtr tex;
+			std::string src, shape, system;
+			float yaw = 22, pitch = 5, light = 1;
+			int boxW = 0, boxH = 0;
+		};
+		bool drawnBox(DrawnBox& out) const;
+		// the launch animation on (main.cpp plays it after the theme's own launch): the theme's "launchFx" hook 1, and
+		// its launch shortened to "launchFxMs" (the press alone; the theme leaves the case in place for the animation),
+		// every cue of it played at its end
+		void setLaunchFx(bool on);
+		bool launchFx() const;
+		// the launch's last frame drawn again (its view, the press done; after the launch the library's own frame is
+		// another: its arrival plays from the press), with the box3d elements (drawnBox then has them) or without them
+		void renderLaunchEnd(bool withBox);
 		// the pictures it keeps, for the headless "mem" op: the fitted pictures, boxes, texts and held ones (count, MB)
 		std::string memReport() const;
 

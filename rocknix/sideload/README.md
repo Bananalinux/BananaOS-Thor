@@ -15,6 +15,7 @@ How it fits on ROCKNIX's read-only root:
 | Piece | Where |
 |---|---|
 | The package's files (`usr/bin/banana-*`, `usr/libexec/banana`, `usr/share/banana`, `etc/banana`, `/data`, `libssh2.so.1`) | `/storage/.banana/root`, the upper directory of an overlay over `/` at `/run/banana-root` |
+| The boot animation | `banana-bootsplash.service` (`/storage/.config/system.d`, wanted by `sysinit.target`): `/storage/.banana/bin/banana-bootsplash` draws the OLED boot's banana on the bottom panel's framebuffer until sway starts. The boot options in `/flash/loader/entries/rocknix.conf` get `console=tty3 logo.nologo vt.global_cursor_default=0` (ROCKNIX's logo and its console text off the panel); a ROCKNIX update that writes that file anew brings them back |
 | The overlay | `banana-root.service` (`/storage/.config/system.d`, wanted by `rocknix.target`, before ROCKNIX's autostart) |
 | Running in that view | `/storage/.banana/bin/banana-ns`: a mount namespace with `/dev /proc /sys /run /tmp /var /storage /flash` bound in, then `chroot` |
 | The menu | `bananasway.service` (`banana-ns /usr/bin/start_banana.sh`); essway's drop-in runs the menu too, or EmulationStation when the overlay is missing |

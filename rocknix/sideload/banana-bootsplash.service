@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# BananaOS's boot animation while ROCKNIX starts (the sideload): the OLED boot's banana on the bottom panel, drawn on
+# the kernel's framebuffer (no mode set, no DRM master), from early in the boot until sway starts (systemd stops it
+# then: Conflicts=sway.service), at most 40 s. With the boot options' console=tty3 logo.nologo
+# vt.global_cursor_default=0 nothing else is drawn there before it.
+[Unit]
+Description=BananaOS boot animation (sideload)
+DefaultDependencies=no
+RequiresMountsFor=/storage
+ConditionPathExists=/storage/.banana/bin/banana-bootsplash
+Conflicts=sway.service shutdown.target
+Before=sway.service shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/storage/.banana/bin/banana-bootsplash
+TimeoutStopSec=2
+
+[Install]
+WantedBy=sysinit.target

@@ -206,6 +206,11 @@ GBA_PAGES_SRC = tests/gba-pages-test.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp s
 tests/gba-pages-test: $(GBA_PAGES_SRC) src/nds/pages.h src/nds/model.h src/gba/gen3rom.h src/gba/gen3live.h
 	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ $(GBA_PAGES_SRC) $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
 
+# the boot animation while ROCKNIX starts on the AYN Thor (the sideload: before the menu, on the kernel's framebuffer)
+BOOTSPLASH_SRC = src/bootsplash.cpp src/splash.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp
+banana-bootsplash: $(BOOTSPLASH_SRC) src/splash.h
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) $(LDFLAGS) -o $@ $(BOOTSPLASH_SRC) $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
 # the video background's frames and their hand-over to the software backend (tests/run.sh runs it where FFmpeg's
 # libraries and program are)
 VIDEO_TEST_SRC = tests/video-test.cpp src/video.cpp src/soft.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp

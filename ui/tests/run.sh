@@ -303,6 +303,21 @@ sh "$HERE/../rocknix/tests/run.sh" || fail=1
 sh "$HERE/tests/sway-test.sh" || fail=1
 # the Thor button under sway: the menu over the frozen game and back, the quick menu over the bottom while it plays
 sh "$HERE/../rocknix/tests/home-sway.sh" || fail=1
+# the Thor's boot animation while ROCKNIX starts (banana-bootsplash): a frame as the bottom panel's memory holds it,
+# turned clockwise as the kernel console is (fbcon rotate=1): the bunch (seen at 620, 454 of 1240x1080) lands at
+# 625, 620 of the 1080x1240 memory, the corners true black
+if make -s -C "$HERE" banana-bootsplash >/dev/null 2>&1 && "$HERE/banana-bootsplash" --root "$HERE/assets" --test "$OUT/bootsplash.raw" 2000; then
+    python3 - "$OUT/bootsplash.raw" <<'PY' || { echo "FAIL banana-bootsplash: the frame isn't the banana, turned as the console"; fail=1; }
+import sys
+b = open(sys.argv[1], 'rb').read()
+W, H = 1080, 1240
+assert len(b) == W * H * 4
+px = lambda x, y: b[(y * W + x) * 4:(y * W + x) * 4 + 3]   # B, G, R
+lit = sum(1 for y in range(580, 660) for x in range(585, 665) if px(x, y)[2] > 150 and px(x, y)[0] < 120)
+assert lit > 200, lit
+assert all(px(x, y) == b'\0\0\0' for x, y in ((0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)))
+PY
+else echo "FAIL banana-bootsplash: not built or no frame"; fail=1; fi
 # the video background: its frames opaque 0xffRRGGBB words, dimmed, handed to the software backend as upload() would
 # make them (where FFmpeg's libraries and program are; 77: skipped)
 if pkg-config --exists libavformat libavcodec libswscale libavutil 2>/dev/null && make -s -C "$HERE" tests/video-test >/dev/null 2>&1; then

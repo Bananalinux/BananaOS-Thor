@@ -20,6 +20,10 @@ CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
 BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
 BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide}
+# adb over USB (Settings > Network > USB > adb: usb-debug mode adb): Buildroot's android-tools adbd (4.2.2, Apache-2.0),
+# from the BananaOS Thor build's target (banana_thor_defconfig: BR2_PACKAGE_ANDROID_TOOLS_ADBD; make -C output/thor
+# android-tools-rebuild)
+ADBD=${ADBD:-$(dirname "$CROSS")/target/usr/bin/adbd}
 
 cmd_build() {
     local cxx=$CROSS/bin/aarch64-linux-g++ pc=$CROSS/bin/pkg-config
@@ -27,7 +31,10 @@ cmd_build() {
     local common=(CXX="$cxx" PKG_CONFIG="$pc" CXXFLAGS=-O2 -j"$(nproc)")
     make -C "$HERE/ui" banana-ui SDL=1 ALSA=1 "${common[@]}"
     make -C "$HERE/ui" banana-scrape banana-sync banana-bshare "${common[@]}"
-    make -C "$HERE/ui" banana-fetch SMB=0 "${common[@]}"
+    # (Files' SMB: libsmb2 from the Buildroot sysroot, bundled by stage; rebuilt each time: a host or SMB=0 build of the
+    # same sources would otherwise count as up to date)
+    rm -f "$HERE/ui/banana-fetch"
+    make -C "$HERE/ui" banana-fetch SMB=1 "${common[@]}"
     make -C "$HERE/ui" banana-bootsplash "${common[@]}"
     "$cxx" -O2 -std=c++17 -o "$HERE/ui/banana-activity" "$HERE/store/apps/activity/banana-activity.cpp" -ldl
     file "$HERE/ui/banana-ui" | grep -q 'ARM aarch64' || { echo "banana-ui isn't an aarch64 build"; exit 1; }
@@ -43,8 +50,13 @@ stage() {
     for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-activity; do cp "$HERE/ui/$b" "$R/usr/bin/"; done
     cp "$PKG/sources/start_banana.sh" "$HERE/system/rootfs/usr/bin/banana-perf" "$R/usr/bin/"
     chmod 0755 "$R"/usr/bin/*
-    # ROCKNIX builds libssh2 as a static library only; banana-fetch (Files' SFTP) links the shared one
-    cp -L "$CROSS/aarch64-buildroot-linux-gnu/sysroot/usr/lib/libssh2.so.1" "$R/usr/lib/"
+    # banana-fetch's libraries no ROCKNIX package has as a shared library: libssh2 (Files' SFTP; ROCKNIX builds it
+    # static only) and libsmb2 (Files' SMB; not a ROCKNIX package), each needing only what ROCKNIX's root has
+    # (banana-libcheck checks that at boot)
+    for f in libssh2.so.1 libsmb2.so.1; do cp -L "$CROSS/aarch64-buildroot-linux-gnu/sysroot/usr/lib/$f" "$R/usr/lib/"; done
+    # adbd: needs ROCKNIX's libc, libz, libcrypto and libcrypt only (banana-libcheck checks it with the rest)
+    file "$ADBD" 2>/dev/null | grep -q 'ARM aarch64' || { echo "no aarch64 adbd at $ADBD (ADBD=; the Thor Buildroot's android-tools)"; exit 1; }
+    install -m 0755 "$ADBD" "$R/usr/bin/adbd"
     for d in rnds splash banana lang speaker-eq; do
         mkdir -p "$R/usr/share/banana/$d"; cp -a "$HERE/ui/assets/$d/." "$R/usr/share/banana/$d/"
     done
@@ -141,6 +153,9 @@ cmd_uninstall() {
     "${SSH[@]}" "root@$host" "
 set -e
 C=/storage/.config
+# adb's gadget and adbd down first (they run from the overlay's files, outside the menu)
+[ -d /sys/kernel/config/usb_gadget/banana-adb ] && BANANA_HW_CONF=/run/banana/hw.conf BANANA_DATA=\$C/banana-data/banana \
+    sh /storage/.banana/root/usr/libexec/banana/usb-debug mode disabled || true
 systemctl stop bananasway.service 2>/dev/null || true
 rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
       \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf

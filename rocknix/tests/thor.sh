@@ -160,8 +160,8 @@ sleep 0.3; rm -rf "$T/run/usb-mode.lock"; wait $p1 $p2
 mkdir -p "$T/run/usb-mode.lock"; echo 999999 > "$T/run/usb-mode.lock/pid"; : > "$T/log"
 um disabled >/dev/null 2>&1 && [ "$(um)" = disabled ] || bad "a stale lock blocked the switch: $(tr '\n' '|' < "$T/log")"
 # a mode it doesn't know: nothing run, exit 2
-: > "$T/log"; um adb >/dev/null 2>&1; r=$?
-[ $r = 2 ] && [ ! -s "$T/log" ] || bad "usb-debug mode adb: exit $r, $(tr '\n' '|' < "$T/log")"
+: > "$T/log"; um serial >/dev/null 2>&1; r=$?
+[ $r = 2 ] && [ ! -s "$T/log" ] || bad "usb-debug mode serial: exit $r, $(tr '\n' '|' < "$T/log")"
 # usbgadget failing: an error, the mode as it was
 echo disabled > "$T/usbmode"; : > "$T/log"
 FAKE_UG_FAIL=1 um network >/dev/null 2>&1 && bad "usb-debug mode network said done when usbgadget failed"
@@ -173,6 +173,71 @@ out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" 
 # BananaOS's own image (no services mode): no ROCKNIX modes there
 out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" mode 2>/dev/null)
 [ -z "$out" ] || bad "usb-debug mode on BananaOS's image printed '$out'"
+
+# ---- usb-debug mode adb: adbd (Buildroot's android-tools, bundled by the sideload) on FunctionFS, in a gadget of its
+# own beside usbgadget's (ROCKNIX's kernel has FunctionFS, its image no adbd). All on stand-ins: a made-up configfs and
+# UDC under $T, BANANA_FFS for /dev/usb-ffs/adb, a stand-in mount and adbd; nothing of this PC's USB is touched.
+# systemd-run's stand-in: the banana-adbd unit's command run in the background as systemd would (its pid kept for
+# systemctl stop's stand-in); the others (usbgadget, the umount) waited for, as --pipe does
+A=$T/adb; mkdir -p "$A/bin" "$A/cfs/usb_gadget" "$A/sys/class/udc/a600000.usb"
+cat > "$A/bin/systemd-run" <<EOF
+#!/bin/sh
+echo "systemd-run \$*" >> $T/log
+unit=; while [ \$# -gt 0 ] && [ "\$1" != -- ]; do case \$1 in --unit=*) unit=\${1#--unit=} ;; esac; shift; done; shift
+case "\$1" in
+*usbgadget) exec "\$@" ;;
+esac
+if [ "\$unit" = banana-adbd ]; then "\$@" > $A/unit.out 2>&1 & echo \$! > $A/unit.pid; exit 0; fi
+exec "\$@"
+EOF
+cat > "$A/bin/systemctl" <<EOF
+#!/bin/sh
+echo "systemctl \$*" >> $T/log
+[ "\$1 \$2" = "stop banana-adbd" ] && [ -f $A/unit.pid ] && { pkill -P "\$(cat $A/unit.pid)" 2>/dev/null; kill "\$(cat $A/unit.pid)" 2>/dev/null; rm -f $A/unit.pid; }
+exit 0
+EOF
+# (mount: logged; mountpoint: nothing mounted. adbd's stand-in writes its descriptors: ep1 appears, as with FunctionFS)
+printf '#!/bin/sh\necho "mount $*" >> %s/log\n' "$T" > "$A/bin/mount"
+printf '#!/bin/sh\nexit 1\n' > "$A/bin/mountpoint"
+# (umount: logged, FunctionFS's endpoints gone with it)
+printf '#!/bin/sh\necho "umount $*" >> %s/log\nrm -f "$1"/ep*\n' "$T" > "$A/bin/umount"
+printf '#!/bin/sh\n[ -n "$FAKE_ADBD_DEAD" ] && exit 1\n: > "$BANANA_FFS/ep0"; : > "$BANANA_FFS/ep1"; : > "$BANANA_FFS/ep2"\nexec sleep 30\n' > "$A/adbd"
+chmod +x "$A/bin/"* "$A/adbd"
+ua() { env PATH="$A/bin:$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET_CONF="$T/ugconf" \
+    BANANA_CONFIGFS="$A/cfs" BANANA_SYS="$A/sys" BANANA_FFS="$A/ffs" BANANA_ADBD="${UA_ADBD:-$A/adbd}" BANANA_USB_DRY=1 sh "$L/usb-debug" "$@"; }
+G=$A/cfs/usb_gadget/banana-adb
+# modes: adb offered only where adbd is
+[ "$(ua modes)" = "file_transfer network adb disabled" ] || bad "usb-debug modes with adbd: '$(ua modes)'"
+[ "$(UA_ADBD=$A/none ua modes)" = "file_transfer network disabled" ] || bad "usb-debug modes without adbd: '$(UA_ADBD=$A/none ua modes)'"
+# network now; adb asked: usbgadget's mode off first, the gadget made (FunctionFS's adb instance, high speed: adbd's
+# descriptors are full and high speed only), the unit started outside the menu's namespace, bound to the UDC
+echo network > "$T/usbmode"; : > "$T/log"
+ua mode adb > "$A/out" 2>&1 || bad "usb-debug mode adb failed: $(cat "$A/out")"
+grep -qx "usbgadget disabled" "$T/log" || bad "mode adb: usbgadget's mode not turned off first: $(tr '\n' '|' < "$T/log")"
+[ "$(cat "$G/UDC" 2>/dev/null)" = a600000.usb ] || bad "mode adb: the gadget isn't bound: '$(cat "$G/UDC" 2>/dev/null)' $(cat "$A/unit.out" 2>/dev/null)"
+[ -d "$G/functions/ffs.adb" ] && [ -e "$G/configs/c.1/ffs.adb" ] || bad "mode adb: no ffs.adb function in the gadget's config"
+[ "$(cat "$G/max_speed" 2>/dev/null)" = high-speed ] || bad "mode adb: max_speed isn't high-speed"
+grep -q "^systemd-run .*--unit=banana-adbd.* -- /bin/sh -c " "$T/log" || bad "mode adb: adbd not started as its own unit: $(tr '\n' '|' < "$T/log")"
+grep -q "^mount -t functionfs adb $A/ffs$" "$T/log" || bad "mode adb: FunctionFS not mounted at the instance: $(tr '\n' '|' < "$T/log")"
+[ "$(ua mode)" = adb ] || bad "usb-debug mode reads '$(ua mode)' with adb up"
+: > "$T/log"; ua mode adb >/dev/null 2>&1 || bad "mode adb a second time failed"
+grep -q "banana-adbd\|usbgadget" "$T/log" && bad "mode adb again restarted it: $(tr '\n' '|' < "$T/log")"
+grep -q "^ip \|^ifconfig \|^nmcli \|^connmanctl \|^iw \|^wpa_cli \|^rfkill " "$T/log" && bad "mode adb touched the network tools"
+# adb to network: adbd's unit stopped, the gadget gone, then usbgadget's network
+: > "$T/log"; ua mode network >/dev/null 2>&1 || bad "adb to network failed"
+grep -qx "systemctl stop banana-adbd" "$T/log" || bad "adb to network: adbd not stopped: $(tr '\n' '|' < "$T/log")"
+[ -d "$G" ] && bad "adb to network: the adb gadget is still there"
+grep -qx "usbgadget network" "$T/log" && [ "$(ua mode)" = network ] || bad "adb to network: $(tr '\n' '|' < "$T/log")"
+[ -f "$A/unit.pid" ] && bad "adb to network: the unit still runs"
+grep -qx "umount $A/ffs" "$T/log" && [ ! -e "$A/ffs" ] || bad "adb to network: FunctionFS not unmounted: $(tr '\n' '|' < "$T/log")"
+# adbd that dies before its endpoints: an error, nothing left bound or made
+: > "$T/log"; FAKE_ADBD_DEAD=1 ua mode adb > "$A/out" 2>&1 && bad "mode adb said done with adbd dead"
+[ -d "$G" ] && bad "a failed mode adb left its gadget"
+# no adbd: refused, nothing switched
+echo network > "$T/usbmode"; : > "$T/log"
+UA_ADBD=$A/none ua mode adb >/dev/null 2>&1 && bad "mode adb without adbd said ok"
+grep -q "usbgadget" "$T/log" && bad "mode adb without adbd switched usbgadget: $(tr '\n' '|' < "$T/log")"
+ua mode disabled >/dev/null 2>&1
 
 # ---- tune boot with the Thor's ROCKNIX profile: MGLRU, huge pages, the card; no sysctl, no zram ----
 mkdir -p "$T/sys/kernel/mm/lru_gen" "$T/sys/kernel/mm/transparent_hugepage" "$T/sys/block/mmcblk0/queue" "$T/proc/sys/vm" "$T/sys/block/zram0"

@@ -132,3 +132,21 @@ ts_check hz-60 "rowstate: row sel=[0-9]* Display & sound|Top screen refresh|top_
 grep -qx "refresh 60" "$TS/handheld.log" || { echo "FAIL thor rows: 60 Hz wasn't handed to the handheld tool: $(tr '\n' '|' < "$TS/handheld.log")"; fail=1; }
 grep -q '^top_refresh = 60$' "$TS/data/settings.conf" || { echo "FAIL thor rows: top_refresh wasn't kept"; fail=1; }
 sed -i '/^top_refresh *=/d' "$TS/data/settings.conf"
+# adb (usb-debug modes lists it where adbd is: the sideload's bundled one): a fourth choice before Off; read back and
+# handed to usb-debug mode like the others, usb_debug left as it is
+printf '#!/bin/sh\necho "$*" >> "%s/usb-debug.log"\n[ "$1" = modes ] && { echo "file_transfer network adb disabled"; exit 0; }\n[ "$1" = mode ] || exit 0\nif [ -z "$2" ]; then cat "%s/usbmode" 2>/dev/null || exit 1; else echo "$2" > "%s/usbmode"; fi\n' \
+    "$TS" "$TS" "$TS" > "$TS/usb-debug-adb"; chmod +x "$TS/usb-debug-adb"
+echo adb > "$TS/usbmode"; : > "$TS/usb-debug.log"
+ts_run usb-adb "home 0; rows Network; section Network; press down; press down; press down; press down; press down; rowstate; press right; sleep 300; rowstate" \
+    BANANA_ROCKNIX=1 BANANA_USB_DEBUG="$TS/usb-debug-adb"
+ts_check usb-adb "rows Network: .*|USB=File transfer,Network + SSH,adb,Off$"
+ts_check usb-adb "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|adb|choice"
+ts_check usb-adb "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|Off|choice"
+grep -qx "mode disabled" "$TS/usb-debug.log" || { echo "FAIL thor rows: Off after adb wasn't handed to usb-debug: $(tr '\n' '|' < "$TS/usb-debug.log")"; fail=1; }
+echo disabled > "$TS/usbmode"; : > "$TS/usb-debug.log"; sed -i '/^usb_debug *=/d' "$TS/data/settings.conf"
+ts_run usb-adb2 "home 0; section Network; press down; press down; press down; press down; press down; rowstate; press left; sleep 300; rowstate" \
+    BANANA_ROCKNIX=1 BANANA_USB_DEBUG="$TS/usb-debug-adb"
+ts_check usb-adb2 "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|adb|choice"
+[ "$(cat "$TS/usbmode")" = adb ] && grep -qx "mode adb" "$TS/usb-debug.log" || { echo "FAIL thor rows: adb wasn't handed to usb-debug: $(tr '\n' '|' < "$TS/usb-debug.log")"; fail=1; }
+grep -q '^usb_debug' "$TS/data/settings.conf" && { echo "FAIL thor rows: adb changed usb_debug"; fail=1; }
+rm -f "$TS/usbmode"

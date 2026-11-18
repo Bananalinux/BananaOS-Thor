@@ -35,7 +35,17 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     [ -x "$S/kit/bananads/bananads" ] && [ -f "$S/kit/bananads/bananads-install.sh" ] && [ -n "$(ls "$S/kit/bananads/shaders")" ] || f "stage: no BananaDS in kit/"
     [ -f "$S/kit/banana-bootsplash.service" ] || f "stage: no banana-bootsplash.service in kit/"
     [ -x "$S/kit/banana-libcheck" ] || f "stage: no banana-libcheck in kit/"
+    # Files' SMB (A4): banana-fetch built with libsmb2 (SMB=1), and libsmb2.so.1 bundled beside libssh2.so.1 (it is no
+    # ROCKNIX package)
+    RE=$(command -v aarch64-linux-gnu-readelf || command -v readelf)
+    "$RE" -d "$S/root/usr/bin/banana-fetch" 2>/dev/null | grep -q 'NEEDED.*\[libsmb2\.so\.1\]' || f "stage: banana-fetch built without SMB (no libsmb2.so.1 needed)"
+    [ -f "$S/root/usr/lib/libsmb2.so.1" ] && [ ! -L "$S/root/usr/lib/libsmb2.so.1" ] || f "stage: no libsmb2.so.1 (a file, not a link) in the overlay's usr/lib"
+    # adb (A6): Buildroot's android-tools adbd in the overlay's usr/bin (usb-debug mode adb runs it from
+    # /storage/.banana/root/usr/bin, in ROCKNIX's own view), an aarch64 program
+    file "$S/root/usr/bin/adbd" 2>/dev/null | grep -q 'ARM aarch64' && [ -x "$S/root/usr/bin/adbd" ] || f "stage: no aarch64 adbd in the overlay's usr/bin"
 fi
+# uninstall takes adb down first (its gadget and adbd would outlive the overlay)
+grep -q 'usb-debug mode disabled' "$HERE/../tools/rocknix-sideload.sh" || f "uninstall doesn't take the adb mode down"
 # install puts the boot guard where banana-root.service runs it
 grep -q 'install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck' "$HERE/../tools/rocknix-sideload.sh" ||
     f "install doesn't put banana-libcheck in /storage/.banana/bin (banana-root.service's ExecStartPre)"

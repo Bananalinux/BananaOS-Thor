@@ -37,3 +37,11 @@ BananaNES (the NES core: a fork of libretro-fceumm by CaH4e3 and the FCEUmm / li
 Downloaded at build time, not kept here: RetroArch (GPL-3.0) and its cores (gpSP, Gambatte, FCEUmm, PCSX ReARMed and
 Mupen64Plus-Next: GPL-2.0; mGBA: MPL-2.0; libretro's GLSL shaders: per shader, mostly GPL/public domain; RGUI's bitmap fonts from libretro/retroarch-assets rgui/font (CC BY 4.0; the Chinese/Japanese ones from PixelMPlus, free licence; the Korean one Galmuri, SIL OFL 1.1); Snes9x and PicoDrive: non-commercial licences), MAME 0.289 built with only its Game & Watch driver (mame-gnw: GPL-2.0+; Banana's patches to it in buildroot/patches/mame-gnw under the same licence), libudev-zero (ISC), for Files' servers libsmb2 (LGPL-2.1+), libssh2 (BSD-3-Clause), libcurl (curl) and 7-Zip's 7zz (LGPL-2.1+ with the unRAR restriction for its RAR codecs; BSD for its LZFSE, Zstandard and xxHash parts, see its DOC/License.txt), Linux, U-Boot, Buildroot and its packages, SuperDrastic (MIT) and DraStic
 (proprietary freeware by Exophase, the build ROCKNIX packages; not redistributed by this repository).
+
+The AYN Thor's ROCKNIX sideload (`tools/rocknix-sideload.sh`, rocknix/sideload/README.md) carries, besides the
+menu's own binaries, shared libraries copied unchanged from the BananaOS Thor Buildroot's sysroot, because ROCKNIX has
+no shared build of them: libssh2.so.1 (libssh2, BSD-3-Clause) and libsmb2.so.1 (libsmb2 6.2 by Ronnie Sahlberg,
+[sahlberg/libsmb2](https://github.com/sahlberg/libsmb2), LGPL-2.1+: dynamically linked, so it can be replaced; its
+source is that tag, built by buildroot/package/libsmb2). It also carries `adbd` from Buildroot's android-tools package
+(4.2.2+git20130218 with Debian's patches, Android Open Source Project, Apache-2.0; built by banana_thor_defconfig's
+BR2_PACKAGE_ANDROID_TOOLS_ADBD), unchanged, for Settings > Network > USB > adb.

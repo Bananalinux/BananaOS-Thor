@@ -208,12 +208,20 @@ namespace banana
 		const char* u = getenv("BANANA_USB_DEBUG");	// (a stand-in for the tests)
 		return u && *u ? u : "/usr/libexec/banana/usb-debug";
 	}
-	// usb-debug mode's answer: file_transfer, network or disabled; "" where it has none (no usbgadget)
+	// usb-debug mode's answer: file_transfer, network, adb or disabled; "" where it has none (no usbgadget)
 	static std::string usbMode()
 	{
 		std::string m = capture({ usbDebugTool(), "mode" });
 		while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.pop_back();
-		return m == "file_transfer" || m == "network" || m == "disabled" ? m : "";
+		return m == "file_transfer" || m == "network" || m == "adb" || m == "disabled" ? m : "";
+	}
+	// adb among usb-debug modes' answer (the modes this handheld has: adb where adbd is, the sideload's)
+	static bool usbHasAdb()
+	{
+		std::istringstream in(capture({ usbDebugTool(), "modes" }));
+		for (std::string w; in >> w;)
+			if (w == "adb") return true;
+		return false;
 	}
 	// ROCKNIX's stick calibration (its Tools shelf's Calibrate Gamepad: /storage/.config/modules, es_systems.cfg's tools
 	// folder); BANANA_ROCKNIX_MODULES stands in for the folder in the tests
@@ -1107,10 +1115,17 @@ namespace banana
 		// the USB-C port's mode as ROCKNIX's frontend (usb-debug mode: ROCKNIX's usbgadget), where it has one to tell
 		if (getenv("BANANA_ROCKNIX") && !usbMode().empty())
 		{
-			add(W, "phone", "USB", "What a computer sees when the handheld is plugged into it with a USB cable.",
-				RX_USB, "usb_mode", { "File transfer", "Network + SSH", "Off" }, { "file_transfer", "network", "disabled" });
-			items.back().hints = { "The computer opens the roms folder as it does a phone's storage (MTP), to copy games and BIOS files.",
-				"A network over the cable: ssh root@169.254.170.2 (with SSH on in File sharing).", "Only charging." };
+			std::vector<std::string> names = { "File transfer", "Network + SSH" }, values = { "file_transfer", "network" };
+			std::vector<std::string> hints = { "The computer opens the roms folder as it does a phone's storage (MTP), to copy games and BIOS files.",
+				"A network over the cable: ssh root@169.254.170.2 (with SSH on in File sharing)." };
+			if (usbHasAdb())
+			{
+				names.push_back("adb"); values.push_back("adb");
+				hints.push_back("Android's adb from the computer: adb shell, push, pull. A root shell with no prompt; Off again after a restart.");
+			}
+			names.push_back("Off"); values.push_back("disabled"); hints.push_back("Only charging.");
+			add(W, "phone", "USB", "What a computer sees when the handheld is plugged into it with a USB cable.", RX_USB, "usb_mode", names, values);
+			items.back().hints = hints;
 		}
 		const char* S = "System";
 		{
@@ -1470,9 +1485,9 @@ namespace banana
 		if (it.kind != Item::CHOICE) return;
 		if (it.file == RX_USB)
 		{
-			// the port's mode now (else the one usbgadget brings back at boot); none told: Off
+			// the port's mode now (else the one usbgadget brings back at boot); none told: Off (the last choice)
 			const std::string m = usbMode();
-			it.at = 2;
+			it.at = (int)it.values.size() - 1;
 			for (size_t i = 0; i < it.values.size(); i++)
 				if (it.values[i] == m) it.at = (int)i;
 			return;

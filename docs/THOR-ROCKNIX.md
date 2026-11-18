@@ -108,13 +108,13 @@ profile are per handheld. So they are written at boot and at the menu's start by
 | Wi-Fi, Bluetooth | ROCKNIX's | NetworkManager and BlueZ through the scripts' services mode |
 | Web browser (WPE WebKit, Cog, wvkbd) | not on ROCKNIX | ROCKNIX's SM8550 image has no browser (only LibreELEC add-ons for other devices); WPE WebKit and Cog would have to become ROCKNIX packages (BananaOS's Buildroot recipes are the reference), the largest piece of work left |
 | RomM, home server | added before | `banana-sync` |
-| Files' servers (SMB, SFTP, FTP); sharing; SSH | partly | Files without SMB (`banana-fetch SMB=0`: libsmb2 isn't a ROCKNIX package; one would be needed); sharing is ROCKNIX's Samba, SSH its sshd |
+| Files' servers (SMB, SFTP, FTP); sharing; SSH | partly | The sideload: all three (`banana-fetch SMB=1`; `libsmb2.so.1` and `libssh2.so.1` bundled from the BananaOS Thor Buildroot's sysroot into the overlay's `usr/lib`, each needing only ROCKNIX's libc, libssl, libcrypto and zlib, which `banana-libcheck` checks at boot). The image route's package still builds `SMB=0` (libsmb2 isn't a ROCKNIX package; one would be needed). Sharing is ROCKNIX's Samba, SSH its sshd |
 | Store, Activity, Bshare, PortMaster | added before / ROCKNIX's | `banana-apps`, Activity, Bshare; PortMaster is ROCKNIX's |
 | Updates: A/B slots from GitHub releases | changed | ROCKNIX's updater installs ROCKNIX's own releases, which would replace this image with EmulationStation. So `hw.conf`'s `HW_UPDATE=local` makes Settings > Update offer none; a new build goes in by its update tar in `/storage/.update` (ROCKNIX installs it at the next boot) |
 | Fan, stick lights | ROCKNIX's | `handheld` over ROCKNIX's `fancontrol` and `ledcontrol` |
 | Performance modes per system and game | added | `banana-perf` is now in the package (it wasn't: the modes never reached `run-rocknix`); its per-cluster caps, and the mode told to `runemu.sh` as ROCKNIX's per-game governor |
 | The companions (GBA, DS) | added | their game data (`usr/share/banana/companions`) is now in the package; the DS companion still needs BananaDS's overlay in its SDL frontend |
-| USB debugging (network, serial console, adb) | partly | `usb-debug` drives ROCKNIX's own gadget (`usbgadget`): its NCM network (the Thor on 169.254.170.2, the computer .1) with ROCKNIX's sshd and root password, at boot unless the port is in ROCKNIX's file transfer mode or `usb_debug = off`. ROCKNIX's SM8550 kernel has NCM, ECM, RNDIS, mass storage and FunctionFS but not `USB_CONFIGFS_ACM`, and the image has no adbd, so the serial console and adb are BananaOS's image only |
+| USB debugging (network, serial console, adb) | partly | `usb-debug` drives ROCKNIX's own gadget (`usbgadget`): its NCM network (the Thor on 169.254.170.2, the computer .1) with ROCKNIX's sshd and root password, at boot unless the port is in ROCKNIX's file transfer mode or `usb_debug = off`. ROCKNIX's SM8550 kernel has NCM, ECM, RNDIS, mass storage and FunctionFS but not `USB_CONFIGFS_ACM`, so the serial console is BananaOS's image only. adb: ROCKNIX's image has no adbd; the sideload bundles Buildroot's android-tools adbd and Settings > Network > USB offers adb (`usb-debug mode adb`: a gadget of its own on FunctionFS, adbd as the `banana-adbd` unit in ROCKNIX's view; a root shell with no key prompt, not kept across a restart). The image route's package has no adbd |
 | `data-link`, `ra-standalone` | ROCKNIX's | they serve BananaOS's own launchers of the standalone emulators; on ROCKNIX its start scripts keep their folders on ext4 and its `cheevos_*.sh` log the standalone emulators in from its settings, which `run-rocknix` fills from the menu's account |
 
 ## Building it
@@ -231,6 +231,7 @@ Only the Thor can tell:
 - Box64 + Wine + DXVK under ROCKNIX's sway and Mesa (a first game from "Set up PC games"); DepotDownloader's start on
   ROCKNIX's glibc and OpenSSL (`/usr/libexec/banana/steam status`, then a QR sign-in);
 - USB debugging: the port in device mode with the menu's profile, `ssh root@169.254.170.2` from a computer;
+- adb (the sideload): Settings > Network > USB > adb, then `adb devices` and `adb shell` from a computer;
 - the package's build against ROCKNIX's toolchain end to end.
 
 ### Hand-off: a prompt for building it on your PC

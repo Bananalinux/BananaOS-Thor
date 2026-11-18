@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <cstdint>
 #include <vector>
 
 namespace rnds
@@ -112,6 +113,19 @@ namespace rnds
 	public:
 		virtual ~Backend() {}
 		virtual TexPtr upload(const Bitmap& b, bool smooth) = 0;
+		// an opaque picture as 0xffRRGGBB words, w x h, handed over (a video's frame, made so on its own thread): a
+		// backend that keeps such words takes them as they are, with no pass over the pixels. Else made an RGBA bitmap
+		virtual TexPtr uploadXRGB(std::vector<uint32_t>&& px, int w, int h)
+		{
+			Bitmap b;
+			b.w = w; b.h = h;
+			b.px.resize((size_t)w * h * 4);
+			for (size_t i = 0; i < px.size() && i < (size_t)w * h; i++)
+			{
+				b.px[i * 4] = (uint8_t)(px[i] >> 16); b.px[i * 4 + 1] = (uint8_t)(px[i] >> 8); b.px[i * 4 + 2] = (uint8_t)px[i]; b.px[i * 4 + 3] = 255;
+			}
+			return upload(b, false);
+		}
 		// device pixels of the current screen; tint multiplies (alpha textures take its colour)
 		virtual void draw(const TexPtr& t, float x, float y, float w, float h, const Color& tint) = 0;
 		virtual void fill(float x, float y, float w, float h, const Color& c) = 0;

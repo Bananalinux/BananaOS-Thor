@@ -303,6 +303,12 @@ sh "$HERE/../rocknix/tests/run.sh" || fail=1
 sh "$HERE/tests/sway-test.sh" || fail=1
 # the Thor button under sway: the menu over the frozen game and back, the quick menu over the bottom while it plays
 sh "$HERE/../rocknix/tests/home-sway.sh" || fail=1
+# the video background: its frames opaque 0xffRRGGBB words, dimmed, handed to the software backend as upload() would
+# make them (where FFmpeg's libraries and program are; 77: skipped)
+if pkg-config --exists libavformat libavcodec libswscale libavutil 2>/dev/null && make -s -C "$HERE" tests/video-test >/dev/null 2>&1; then
+    "$HERE/tests/video-test" "$OUT" 2> "$OUT/video-test.log"; r=$?
+    [ $r = 0 ] || [ $r = 77 ] || { echo "FAIL the video background: $(grep FAIL "$OUT/video-test.log" | head -3)"; fail=1; }
+fi
 # the translations: a line's %d takes a number only, not a game's or a file's name
 make -s -C "$HERE" tests/lang-raw-test >/dev/null && "$HERE/tests/lang-raw-test" "$OUT" 2> "$OUT/lang-raw-test.log" || { echo "FAIL the translations: $(grep FAIL "$OUT/lang-raw-test.log" | head -3)"; fail=1; }
 # the speaker EQ: profiles parsed as Equalizer APO's, the curves against reference values, headroom, no clipping, stability

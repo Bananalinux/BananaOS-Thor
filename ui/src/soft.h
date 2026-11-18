@@ -52,6 +52,7 @@ namespace banana
 	{
 	public:
 		SoftBackend(int w, int h);
+		rnds::TexPtr uploadXRGB(std::vector<uint32_t>&& px, int w, int h) override;
 		// the canvas the menu draws in (device px; 4:3), the same for both screens
 		int width() const { return DW; }
 		int height() const { return DH; }

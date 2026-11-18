@@ -12,6 +12,7 @@
 /ui/tests/lang-test
 /ui/tests/input-test
 /ui/tests/sheet-test
+/ui/tests/video-test
 /ui/tests/panelfit-test
 /ui/tests/lang-raw-test
 /ui/tests/wav-test

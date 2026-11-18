@@ -250,6 +250,21 @@ namespace banana
 		return t;
 	}
 
+	// already this backend's words and all opaque: each row one solid run
+	rnds::TexPtr SoftBackend::uploadXRGB(std::vector<uint32_t>&& px, int w, int h)
+	{
+		auto t = std::make_shared<SoftTex>();
+		if (w <= 0 || h <= 0 || px.size() < (size_t)w * h) return t;
+		t->w = w; t->h = h; t->alpha = false; t->smooth = false; t->opaque = true;
+		t->px = std::move(px);
+		t->px.resize((size_t)w * h);
+		t->runs.assign((size_t)h, ((uint32_t)SoftTex::SOLID << 30) | (uint32_t)w);
+		t->rowAt.resize((size_t)h + 1);
+		for (int y = 0; y <= h; y++) t->rowAt[y] = (uint32_t)y;
+		findInterior(*t);	// (from the runs alone: a row each)
+		return t;
+	}
+
 	void SoftBackend::beginScreen(int screen)
 	{
 		cur = screen;

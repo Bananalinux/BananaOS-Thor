@@ -1308,8 +1308,9 @@ namespace banana
 				videoTexSrc.clear();
 			}
 			video.open(src, pw, ph, own);	// (the same file at the same size: nothing done)
-			rnds::Bitmap b;
-			if (video.take(videoSerial, b.px, b.w, b.h)) { videoTex = m->be->upload(b, false); videoTexSrc = src; }
+			std::vector<uint32_t> px;
+			int vw = 0, vh = 0;
+			if (video.take(videoSerial, px, vw, vh)) { videoTex = m->be->uploadXRGB(std::move(px), vw, vh); videoTexSrc = src; }
 			if (!videoTex || videoTexSrc != src || videoTex->w <= 0 || videoTex->h <= 0) return;
 			videoShowing = true;
 			uint32_t tc = 0xffffffff;

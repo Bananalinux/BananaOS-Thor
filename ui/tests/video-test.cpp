@@ -1,0 +1,84 @@
+// banana-ui: the video background's frames (src/video.cpp) and their hand-over to the software backend
+// (SoftBackend::uploadXRGB). tests/video-test <dir>: makes a solid-colour clip there with the ffmpeg program, plays it
+// through VideoPlayer at half brightness and checks the frame it gives: its size, opaque, the colour dimmed and in the
+// right channels (0xffRRGGBB). Then: a picture handed over as words is the same texture upload() makes of it as RGBA.
+// Built with FFmpeg (BANANA_VIDEO); exit 0 when all hold, 77 when there is no ffmpeg program (skipped)
+#include "video.h"
+#include "soft.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace banana;
+
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { fprintf(stderr, "FAIL " __VA_ARGS__); fputc('\n', stderr); fails++; } } while (0)
+
+int main(int argc, char** argv)
+{
+	const std::string dir = argc > 1 ? argv[1] : "/tmp";
+	const std::string clip = dir + "/video-test.mp4";
+	// R 0xc0, G 0x80, B 0x40: three different channels, so a swap shows
+	const std::string mk = "ffmpeg -loglevel error -y -f lavfi -i color=c=0xc08040:s=64x48:r=30 -t 1 -pix_fmt yuv444p -c:v libx264 -qp 0 '" + clip + "'";
+	if (system("command -v ffmpeg >/dev/null 2>&1") != 0) { fprintf(stderr, "video-test: no ffmpeg program, skipped\n"); return 77; }
+	if (system(mk.c_str()) != 0) { fprintf(stderr, "FAIL the test clip couldn't be made\n"); return 1; }
+
+	VideoPlayer v;
+	CHECK(v.open(clip, 32, 24, 0.5f), "open");
+	std::vector<uint32_t> px;
+	int w = 0, h = 0;
+	uint64_t serial = 0;
+	bool got = false;
+	for (int i = 0; i < 300 && !got; i++)
+	{
+		got = v.take(serial, px, w, h);
+		if (!got) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	CHECK(got, "no frame in 3 s");
+	if (got)
+	{
+		CHECK(w == 32 && h == 24 && px.size() == (size_t)w * h, "frame %dx%d, %zu words", w, h, px.size());
+		const uint32_t p = px.empty() ? 0 : px[px.size() / 2];
+		const int a = p >> 24, r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+		// (half of 0xc0, 0x80, 0x40, give or take the YUV round trip)
+		CHECK(a == 255 && std::abs(r - 0x60) <= 3 && std::abs(g - 0x40) <= 3 && std::abs(b - 0x20) <= 3, "pixel 0x%08x, wanted ~0xff604020", p);
+		bool opaque = true;
+		for (uint32_t q : px) opaque &= (q >> 24) == 255;
+		CHECK(opaque, "a pixel isn't opaque");
+		// handed over: the next take has nothing new until the next frame, and doesn't hand the same one again
+		std::vector<uint32_t> again;
+		int w2, h2;
+		uint64_t s2 = serial;
+		CHECK(!v.take(s2, again, w2, h2) || s2 != serial, "the same frame handed over twice");
+	}
+	v.close();
+
+	// uploadXRGB = upload of the same picture as RGBA: pixels, runs, opaque, the solid interior
+	SoftBackend be(64, 48);
+	const int W = 7, H = 5;
+	std::vector<uint32_t> words(W * H);
+	rnds::Bitmap bm;
+	bm.w = W; bm.h = H; bm.px.resize(W * H * 4);
+	for (int i = 0; i < W * H; i++)
+	{
+		words[i] = 0xff000000u | (uint32_t)(i * 7 % 256) << 16 | (uint32_t)(i * 13 % 256) << 8 | (uint32_t)(i * 29 % 256);
+		bm.px[i * 4] = (uint8_t)(i * 7 % 256); bm.px[i * 4 + 1] = (uint8_t)(i * 13 % 256); bm.px[i * 4 + 2] = (uint8_t)(i * 29 % 256); bm.px[i * 4 + 3] = 255;
+	}
+	auto a = std::static_pointer_cast<SoftTex>(be.upload(bm, false));
+	auto b = std::static_pointer_cast<SoftTex>(be.uploadXRGB(std::move(words), W, H));
+	CHECK(a->w == b->w && a->h == b->h && a->alpha == b->alpha && a->opaque == b->opaque, "size/kind differ");
+	CHECK(a->px == b->px, "pixels differ");
+	CHECK(a->runs == b->runs && a->rowAt == b->rowAt, "runs differ");
+	CHECK(a->ix0 == b->ix0 && a->iy0 == b->iy0 && a->ix1 == b->ix1 && a->iy1 == b->iy1,
+		"interior (%d,%d)-(%d,%d) vs (%d,%d)-(%d,%d)", a->ix0, a->iy0, a->ix1, a->iy1, b->ix0, b->iy0, b->ix1, b->iy1);
+	// too few words: an empty texture, not a read past the end
+	auto c = be.uploadXRGB(std::vector<uint32_t>(3), W, H);
+	CHECK(c && c->w == 0, "short buffer accepted");
+
+	if (fails) return 1;
+	fprintf(stderr, "video-test: all checks passed\n");
+	return 0;
+}

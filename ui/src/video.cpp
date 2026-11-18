@@ -109,8 +109,10 @@ namespace banana
 			const double tb = av_q2d(st->time_base);
 			int64_t start = -1;				// monotonic ms the loop's first frame was shown at
 			double firstPts = -1, lastPts = 0;
-			int sw = 0, sh = 0;					// the scaled frame (covering outW x outH), cut to its middle
-			std::vector<uint8_t> scaled;
+			// the part of the frame that covers outW x outH (its middle, the rest cut), scaled straight into the menu's
+			// words: no frame-sized copy of the whole scaled picture (11 MB at the AYN Thor's top screen) and no pass to
+			// cut it out
+			int cropW = 0, cropH = 0, srcW = 0, srcH = 0;
 			std::vector<uint32_t> buf;
 			const unsigned mul = (unsigned)(dim * 256 + 0.5f);
 			while (!stop)
@@ -134,36 +136,35 @@ namespace banana
 				while (!stop && avcodec_receive_frame(dec, fr) == 0)
 				{
 					if (fr->width <= 0 || fr->height <= 0) continue;
-					if (!sw)
+					if (fr->width != srcW || fr->height != srcH)
 					{
-						double k = std::max((double)outW / fr->width, (double)outH / fr->height);
-						sw = std::max(outW, (int)std::ceil(fr->width * k));
-						sh = std::max(outH, (int)std::ceil(fr->height * k));
-						scaled.assign((size_t)sw * sh * 4, 0);
+						srcW = fr->width; srcH = fr->height;
+						const double k = std::max((double)outW / srcW, (double)outH / srcH);
+						cropW = std::min(srcW, std::max(1, (int)std::lround(outW / k)));
+						cropH = std::min(srcH, std::max(1, (int)std::lround(outH / k)));
 						buf.assign((size_t)outW * outH, 0xff000000u);
 					}
-					sws = sws_getCachedContext(sws, fr->width, fr->height, (AVPixelFormat)fr->format, sw, sh, AV_PIX_FMT_BGRA,
+					fr->crop_left = (size_t)(srcW - cropW) / 2; fr->crop_right = (size_t)(srcW - cropW) - fr->crop_left;
+					fr->crop_top = (size_t)(srcH - cropH) / 2; fr->crop_bottom = (size_t)(srcH - cropH) - fr->crop_top;
+					if (av_frame_apply_cropping(fr, AV_FRAME_CROP_UNALIGNED) < 0) continue;
+					sws = sws_getCachedContext(sws, fr->width, fr->height, (AVPixelFormat)fr->format, outW, outH, AV_PIX_FMT_BGRA,
 											   SWS_BILINEAR, nullptr, nullptr, nullptr);
 					if (!sws) { fail(); break; }
-					uint8_t* dst[4] = { scaled.data(), nullptr, nullptr, nullptr };
-					int dstStride[4] = { sw * 4, 0, 0, 0 };
-					sws_scale(sws, fr->data, fr->linesize, 0, fr->height, dst, dstStride);
-					// its middle, dimmed, opaque, as 0xffRRGGBB words (BGRA's bytes, B G R A, on a little-endian CPU; the
-					// buffer the menu took last time came back empty: made again)
-					const int x0 = (sw - outW) / 2, y0 = (sh - outH) / 2;
+					// (the buffer the menu took last time came back empty: made again)
 					buf.resize((size_t)outW * outH);
-					for (int y = 0; y < outH; y++)
-					{
-						const uint8_t* sp = &scaled[((size_t)(y0 + y) * sw + x0) * 4];
-						uint32_t* dp = &buf[(size_t)y * outW];
-						if (mul >= 256)
+					uint8_t* dst[4] = { (uint8_t*)buf.data(), nullptr, nullptr, nullptr };
+					int dstStride[4] = { outW * 4, 0, 0, 0 };
+					sws_scale(sws, fr->data, fr->linesize, 0, fr->height, dst, dstStride);
+					// dimmed, opaque, as 0xffRRGGBB words (BGRA's bytes, B G R A, are those words on a little-endian CPU)
+					uint32_t* dp = buf.data();
+					const size_t n = (size_t)outW * outH;
+					if (mul >= 256) for (size_t i = 0; i < n; i++) dp[i] |= 0xff000000u;
+					else
+						for (size_t i = 0; i < n; i++)
 						{
-							for (int x = 0; x < outW; x++, sp += 4) dp[x] = 0xff000000u | ((uint32_t)sp[2] << 16) | ((uint32_t)sp[1] << 8) | sp[0];
-							continue;
+							const uint32_t v = dp[i];
+							dp[i] = 0xff000000u | ((((v >> 16) & 255) * mul >> 8) << 16) | ((((v >> 8) & 255) * mul >> 8) << 8) | ((v & 255) * mul >> 8);
 						}
-						for (int x = 0; x < outW; x++, sp += 4)
-							dp[x] = 0xff000000u | (((sp[2] * mul) >> 8) << 16) | (((sp[1] * mul) >> 8) << 8) | ((sp[0] * mul) >> 8);
-					}
 					// shown at its time from the loop's first frame (no timestamp: 30 a second after the last)
 					int64_t bt = fr->best_effort_timestamp;
 					double pts = bt != AV_NOPTS_VALUE ? bt * tb : lastPts + 1.0 / 30;

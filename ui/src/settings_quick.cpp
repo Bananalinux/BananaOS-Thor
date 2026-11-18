@@ -21,6 +21,24 @@ namespace banana
 	static const char* const QUICK_PERF_VALUES[] = { "", "powersave", "balanced", "steady", "performance" };
 	static const char* const QUICK_PERF_NAMES[] = { "As the system's", "Battery saver", "Balanced", "Steady", "Performance" };
 
+	// armed (an action waiting for its second press) on the quick menu's Power off
+	static constexpr int QUICK_POWER_ARMED = 9000;
+
+	// the handheld (/etc/banana/board; BANANA_BOARD in the host tests)
+	static std::string quickBoard()
+	{
+		if (const char* b = getenv("BANANA_BOARD")) return b;
+		std::string s;
+		if (FILE* f = fopen("/etc/banana/board", "r"))
+		{
+			char buf[64];
+			if (fgets(buf, sizeof buf, f)) s = buf;
+			fclose(f);
+		}
+		while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+		return s;
+	}
+
 	// the rows' place on the bottom panel (CSS px of the 640x480 canvas): big enough for a thumb
 	static constexpr float Q_SLIDER_X = 300, Q_SLIDER_W = 236;
 
@@ -108,6 +126,9 @@ namespace banana
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
+		// Power off, last (-3): the Thor's power button only sleeps it (logind's HandlePowerKey), so the quick menu is
+		// where it is turned off; a second press does it
+		if (quickBoard() == "thor") qRows.push_back(-3);
 		qSel = 0;
 		qBoard = rnds::themeFiles.panels == "material";	// (until it is drawn: renderQuick knows)
 		qStatAt = 0;
@@ -121,6 +142,7 @@ namespace banana
 		for (int q : qRows)
 		{
 			if (q == -2) { r += " quit"; continue; }
+			if (q == -3) { r += armed == QUICK_POWER_ARMED ? " power=armed" : " power"; continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
 			r += " " + (it.key.empty() ? std::string("volume") : it.key) + "=" + (it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "?");
@@ -132,7 +154,15 @@ namespace banana
 	{
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
+		if (q != -3) armed = -1;
 		if (q == -2) return QUIT_GAME;
+		if (q == -3)
+		{
+			// Power off: the first press arms it (the tile says so), the second turns the handheld off
+			if (armed == QUICK_POWER_ARMED) { armed = -1; return POWEROFF; }
+			armed = QUICK_POWER_ARMED;
+			return CHANGED;
+		}
 		if (q < 0)
 		{
 			// the game's performance mode: saved for it (main.cpp applies it again as the game goes on)
@@ -176,6 +206,7 @@ namespace banana
 			}
 			if (to == qSel) return NONE;
 			qSel = to;
+			armed = -1;
 			return MOVED;
 		}
 		switch (k)
@@ -183,6 +214,7 @@ namespace banana
 		case Key::UP: case Key::DOWN:
 			if (n < 2) return NONE;
 			qSel = (qSel + (k == Key::UP ? -1 : 1) + n) % n;
+			armed = -1;
 			return MOVED;
 		case Key::LEFT: case Key::L: return quickStep(qSel, -1);
 		case Key::RIGHT: case Key::R: case Key::A: return quickStep(qSel, 1);
@@ -303,6 +335,7 @@ namespace banana
 			bool slider = false;
 			float frac = 0;
 			if (q == -2) { label = "Quit game"; value = ""; }
+			else if (q == -3) { label = "Power off"; value = armed == QUICK_POWER_ARMED ? "Press again" : ""; }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
 			{
@@ -320,7 +353,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = q == -2 ? "quit" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -465,6 +498,14 @@ namespace banana
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
+			else if (q == -3)
+			{
+				label = "Power off";
+				const bool a = armed == QUICK_POWER_ARMED;
+				value = a ? "Press again" : "Turns it off";
+				g = hasGlyph("power", 32) ? "power" : "poweroff";
+				lit = a;
+			}
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
 			{

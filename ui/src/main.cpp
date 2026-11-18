@@ -2315,6 +2315,25 @@ static void welcomeToMenu(Display& disp, SoftBackend& be, Menu& ui, Settings& sv
 	iris.openOn(ui, Iris::HOLD);
 }
 
+// The signal that makes PID 1 restart or power off the handheld. BananaOS's busybox init: SIGTERM reboots, SIGUSR2
+// powers off. ROCKNIX's (the Thor) is systemd, which takes those as "re-execute" and "dump state": its own are
+// SIGRTMIN+5 (reboot.target) and SIGRTMIN+4 (poweroff.target). The menu runs chrooted there, where systemctl refuses,
+// but a signal to PID 1 still gets through. (BANANA_INIT=systemd|busybox stands in for /proc/1/exe in the tests)
+static int initSignal(bool reboot)
+{
+	bool systemd = false;
+	if (const char* e = getenv("BANANA_INIT")) systemd = strcmp(e, "systemd") == 0;
+	else
+	{
+		char exe[256];
+		const ssize_t n = readlink("/proc/1/exe", exe, sizeof exe - 1);
+		if (n > 0) { exe[n] = 0; systemd = strstr(exe, "systemd") != nullptr; }
+	}
+	const int sig = systemd ? (reboot ? SIGRTMIN + 5 : SIGRTMIN + 4) : (reboot ? SIGTERM : SIGUSR2);
+	logf("init: %s, %s by signal %d", systemd ? "systemd" : "busybox", reboot ? "restart" : "power off", sig);
+	return sig;
+}
+
 // The shutdown: the menu (whatever is on the panels) closes through the iris, opens on the boot animation's last
 // frame, and the animation plays backwards to black (Splash::drawOutro). ~1.9 s: rcK gives the menu 3 s to go.
 static void playOutro(Display& disp, SoftBackend& be, const Options& o, const std::string& variant, Sound& sound)
@@ -2993,8 +3012,8 @@ int main(int argc, char** argv)
 			sound.play("select");
 			break;
 		}
-		case Settings::REBOOT: logf("restarting"); recordEvent("menu", "restart (Settings)"); kill(1, SIGTERM); break;		// busybox init: SIGTERM reboots
-		case Settings::POWEROFF: logf("shutting down"); recordEvent("menu", "shut down (Settings)"); kill(1, SIGUSR2); break;	// and SIGUSR2 powers off
+		case Settings::REBOOT: logf("restarting"); recordEvent("menu", "restart (Settings)"); if (o.headless.empty()) kill(1, initSignal(true)); break;
+		case Settings::POWEROFF: logf("shutting down"); recordEvent("menu", "shut down (Settings)"); if (o.headless.empty()) kill(1, initSignal(false)); break;	// (never a test's PC)
 		default: break;
 		}
 		dirty = true;
@@ -3008,6 +3027,15 @@ int main(int argc, char** argv)
 	// as its virtual pad's button while it runs, the AYN key's own KEY_F24 (194) without it)
 	const std::vector<int> homeCodes = homeKeyCodes();
 	auto isHome = [&](int code) { return std::find(homeCodes.begin(), homeCodes.end(), code) != homeCodes.end(); };
+	// the Thor: its button in the menu (no game) opens the quick menu too, for its Power off (the power button only
+	// sleeps it), and closes it again
+	const bool homeQuick = []
+	{
+		const char* b = getenv("BANANA_BOARD");
+		std::string s = b ? b : "";
+		if (!b) { std::ifstream f("/etc/banana/board"); std::getline(f, s); }
+		return s == "thor";
+	}();
 	struct { bool on = false, quick = false, resume = false, end = false; pid_t pid = 0; std::string rom, next; double told = 0; } home;
 	std::function<void(const bool&)> mainLoop;	// (the menu's own loop, below: run here until the game is gone back to)
 	auto saverOff = [&](const char* why)
@@ -3053,6 +3081,26 @@ int main(int argc, char** argv)
 		{
 			home.told = nowMs();
 			utimensat(AT_FDCWD, "/run/banana/game.held", nullptr, 0);
+		}
+		if (homeQuick && !home.on && isHome(ev.code))
+		{
+			if (ev.type != InputEvent::PRESS) return;
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.isOpen())
+			{
+				if (settingsView.quickState() != "closed") { settingsView.close(); sound.play("back"); dirty = true; logf("home: quick menu closed"); }
+				return;
+			}
+			if (ui->view() == rnds::UI::LAUNCH) return;
+			ui->touchCancel();
+			settingsView.setVariant(settings["theme"]);
+			settingsView.gameRom("");	// (no game: no Quit game, no Performance)
+			openPage(settingsView, "quick");
+			rep.key = Key::NONE;
+			sound.play("select");
+			dirty = true;
+			logf("home: quick menu (in the menu)");
+			return;
 		}
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast

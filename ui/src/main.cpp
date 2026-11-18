@@ -1426,6 +1426,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 					logf("search \"%s\": shelf %d, %d games", settings.searchText.c_str(), sh, sh >= 0 ? (int)lib.shelf(sh).games.size() : -1);
 				}
 				logf("press %s: settings %s", b.c_str(), settings.isOpen() ? ("result " + std::to_string(r)).c_str() : "closed");
+				// (a file Settings asked the menu to start as from its shelf: named, not started here)
+				if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
 				if (settings.takeSetupFinished()) logf("setup finished: the welcome");
 				if (!settings.isOpen()) recordEvent("settings", "closed");
 				continue;
@@ -1442,6 +1444,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
+		// gameperf <system's perf, - for none> <rom file name>: the mode the game would start in (banana-perf's)
+		else if (op == "gameperf") { std::string sp, rom; cs >> sp; std::getline(cs >> std::ws, rom); logf("gameperf: %s %s", settings.playPerf(rom, sp == "-" ? "" : sp).c_str(), rom.c_str()); }
 		else if (op == "rows") { std::string sec; std::getline(cs >> std::ws, sec); logf("rows %s: %s", sec.c_str(), settings.sectionRows(sec).c_str()); }	// rows <section>: a page's rows
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
@@ -3272,7 +3276,7 @@ int main(int argc, char** argv)
 			if (ui->view() == rnds::UI::LAUNCH) return;
 			ui->touchCancel();
 			settingsView.setVariant(settings["theme"]);
-			settingsView.gameRom("");	// (no game: no Quit game, no Performance)
+			settingsView.gameRom("");	// (no game: no Quit game; the Thor's Performance tile is then the default for games)
 			openPage(settingsView, "quick");
 			rep.key = Key::NONE;
 			sound.play("select");
@@ -3626,9 +3630,9 @@ int main(int argc, char** argv)
 			return;
 		}
 		{
-			// (the mode the game ran in: its own, else its system's)
-			const std::string gp = settingsView.gamePerf(gameRomPath.substr(gameRomPath.rfind('/') + 1));
-			if (system(("banana-perf " + shellQuote(!gp.empty() ? gp : playing.perf.empty() ? "balanced" : playing.perf) + " &").c_str()) != 0) {}
+			// (the mode the game ran in: its own, else the default for games, else its system's)
+			const std::string perf = settingsView.playPerf(gameRomPath.substr(gameRomPath.rfind('/') + 1), playing.perf);
+			if (system(("banana-perf " + shellQuote(perf) + " &").c_str()) != 0) {}
 		}
 		if (held) gameFreeze(pid, false);
 		be.invalidate();
@@ -4139,9 +4143,9 @@ int main(int argc, char** argv)
 		drawn = false;	// the menu is drawn afresh when the panels come back
 		rep.key = Key::NONE;
 		{
-			// the game's own mode (its options' Performance row) over its system's
-			const std::string gp = settingsView.gamePerf(rom.substr(rom.rfind('/') + 1));
-			const std::string perf = !gp.empty() ? gp : sd.perf.empty() ? "balanced" : sd.perf;
+			// the game's own mode (its options' Performance row) over the default for games (the quick menu outside a
+			// game) over its system's
+			const std::string perf = settingsView.playPerf(rom.substr(rom.rfind('/') + 1), sd.perf);
 			if (system(("banana-perf " + shellQuote(perf)).c_str()) != 0) {}
 		}
 		// a job of Files' (a download, an unpacking) stops while the game runs (the network, the card and the CPU are the
@@ -4505,15 +4509,16 @@ int main(int argc, char** argv)
 			if (settingsView.update(now)) dirty = true;	// a Wi-Fi scan came back, a network joined
 			if (settingsView.takeLibraryChanged()) roms.due = now;	// box art fetched: the library again, at home
 		}
-		// Play on the PC games hub: the game started as from its shelf
+		// Play on the PC games hub, System > Controls > Calibrate sticks (ROCKNIX's tool on its Tools shelf): the file
+		// started as from its shelf
 		{
-			std::string pcFile;
+			std::string file;
 			bool got;
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
-				got = settingsView.takePcLaunch(pcFile);
+				got = settingsView.takeShelfLaunch(file);
 			}
-			if (got && !launchPath(lib, pcFile)) logf("pc games: %s is not on the shelf", pcFile.c_str());
+			if (got) logf("launch from Settings: %s%s", file.c_str(), launchPath(lib, file) ? "" : " (not on a shelf)");
 		}
 		// for testing over SSH: a game's path written to /run/banana/launch starts it, as A on it in the library would
 		if (access("/run/banana/launch", F_OK) == 0)

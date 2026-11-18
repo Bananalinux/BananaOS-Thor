@@ -15,7 +15,7 @@ for t in analog_sticks_ledcontrol ledcontrol gpu_overclock systemctl; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$t" "$T" > "$T/tools/$t"; chmod +x "$T/tools/$t"
 done
 export BANANA_SYS="$T/sys" BANANA_TOOLS="$T/tools" BANANA_DATA="$T/data" BANANA_RUN="$T/run" ROCKNIX_SETTINGS="$T/system.cfg" \
-    BANANA_SYSTEMCTL="$T/tools/systemctl" BANANA_LIBEXEC="$(dirname "$H")"
+    BANANA_SYSTEMCTL="$T/tools/systemctl" BANANA_LIBEXEC="$(dirname "$H")" BANANA_INPUTPLUMBER="$T/none"
 ok() { grep -qF -- "$2" "$T/$1" || bad "no '$2' in $1"; }
 [ "$(sh "$H" caps | tr '\n' ' ')" = "fan leds gpuboost " ] || bad "caps: $(sh "$H" caps | tr '\n' ' ')"
 sh "$H" fan aggressive; ok system.cfg "cooling.profile=aggressive"; ok log "systemctl restart fancontrol"
@@ -152,5 +152,107 @@ grep -q 'handheld charge-limit "$(conf charge_limit)"' "$HERE/packages/ui/banana
     bad "start_banana.sh doesn't put the charge limit back at boot"
 # no battery at all: nothing
 [ -z "$(BANANA_SYS="$T/none" sh "$H" battery)" ] || bad "battery on a handheld without one"
+# the face buttons (Settings > System > Controls, ROCKNIX): A/B and X/Y swapped by an InputPlumber profile, loaded into
+# each composite device over D-Bus (its CompositeDevice.LoadProfilePath, through busctl as ROCKNIX's own
+# inputplumber-suspend.service calls it). The profile is ROCKNIX's default.yaml with the four swaps after its mappings,
+# written to /run/banana (InputPlumber, outside the menu's namespace, can read it there); "normal" loads default.yaml
+# again. Offered (caps: faceswap) only where InputPlumber's default profile and busctl are both there
+IP=$T/ip; mkdir -p "$IP/profiles"
+cat > "$IP/profiles/default.yaml" <<'YAML'
+version: 1
+kind: DeviceProfile
+name: Default
+mapping:
+  - name: LeftTop
+    source_event:
+      gamepad:
+        button: LeftTop
+    target_events:
+      - gamepad:
+          button: LeftPaddle1
+YAML
+cat > "$T/tools/busctl" <<BUS
+#!/bin/sh
+echo "busctl \$*" >> "$T/log"
+case "\$*" in
+"--list tree org.shadowblip.InputPlumber") [ -f "$T/ip-down" ] && exit 1
+    printf '/\n/org\n/org/shadowblip\n/org/shadowblip/InputPlumber\n/org/shadowblip/InputPlumber/CompositeDevice0\n/org/shadowblip/InputPlumber/CompositeDevice1\n/org/shadowblip/InputPlumber/Manager\n/org/shadowblip/InputPlumber/devices/source/event5\n' ;;
+esac
+exit 0
+BUS
+chmod +x "$T/tools/busctl"
+[ "$(BANANA_INPUTPLUMBER="$IP" sh "$H" caps | tr '\n' ' ')" = "fan leds gpuboost faceswap " ] || bad "caps with InputPlumber: $(BANANA_INPUTPLUMBER="$IP" sh "$H" caps | tr '\n' ' ')"
+case $(sh "$H" caps) in *faceswap*) bad "faceswap offered with no InputPlumber profile" ;; esac
+: > "$T/log"
+BANANA_INPUTPLUMBER="$IP" sh "$H" face-buttons swapped || bad "face-buttons swapped failed"
+S=$T/run/inputplumber-swapped.yaml
+for d in 0 1; do
+    ok log "busctl call org.shadowblip.InputPlumber /org/shadowblip/InputPlumber/CompositeDevice$d org.shadowblip.Input.CompositeDevice LoadProfilePath s $S"
+done
+grep -q "Manager org.shadowblip.Input.CompositeDevice\|event5 org.shadowblip.Input.CompositeDevice" "$T/log" && bad "a profile loaded into something not a composite device"
+head -n "$(wc -l < "$IP/profiles/default.yaml")" "$S" | cmp -s - "$IP/profiles/default.yaml" || bad "the swapped profile doesn't start with ROCKNIX's default"
+for p in South:East East:South North:West West:North; do
+    awk -v a="${p%:*}" -v b="${p#*:}" '/^  - name:/{s=""} /button:/{ if (s=="") s=$2; else if (s==a && $2==b) f=1 } END{exit !f}' "$S" ||
+        bad "no ${p%:*} -> ${p#*:} in the swapped profile"
+done
+[ "$(grep -c '^  - name:' "$S")" = 5 ] || bad "the swapped profile's mappings: $(grep -c '^  - name:' "$S")"
+: > "$T/log"
+BANANA_INPUTPLUMBER="$IP" sh "$H" face-buttons normal || bad "face-buttons normal failed"
+ok log "busctl call org.shadowblip.InputPlumber /org/shadowblip/InputPlumber/CompositeDevice0 org.shadowblip.Input.CompositeDevice LoadProfilePath s $IP/profiles/default.yaml"
+# InputPlumber not up yet (the menu's start can come before it at boot): a failure, for the start's retry
+: > "$T/ip-down"; BANANA_INPUTPLUMBER="$IP" sh "$H" face-buttons swapped 2>/dev/null && bad "face-buttons with no InputPlumber said it worked"; rm -f "$T/ip-down"
+BANANA_INPUTPLUMBER="$IP" sh "$H" face-buttons sideways 2>/dev/null && bad "an unknown layout was taken"
+# a default profile whose mappings aren't last: nothing appended to it, nothing loaded
+printf 'version: 1\nmapping:\n  - name: X\nname: Default\n' > "$IP/profiles/default.yaml"; : > "$T/log"
+BANANA_INPUTPLUMBER="$IP" sh "$H" face-buttons swapped 2>/dev/null && bad "face-buttons swapped on a profile it can't extend"
+grep -q LoadProfilePath "$T/log" && bad "a profile loaded from a default it couldn't extend"
+# the menu's start puts the layout back (InputPlumber forgets a loaded profile when it restarts: at every boot)
+grep -q 'handheld face-buttons' "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" ||
+    bad "start_banana.sh doesn't put the face buttons back at the menu's start"
+# the top screen's refresh (Settings > Display & sound > Top screen refresh, ROCKNIX): sway's mode for the top output
+# (BANANA_TOP, the menu's: DSI-2 on the AYN Thor) at 60 or 120 Hz, the size it has now (the panel's native 1080x1920:
+# sway's modes are before its rotation) and the refresh sway lists nearest the one asked for. Offered (caps: refresh)
+# only where that output lists both
+cat > "$T/tools/swaymsg" <<SWAY
+#!/bin/sh
+echo "swaymsg \$*" >> "$T/log"
+[ "\$*" = "-t get_outputs" ] && cat "$T/outputs.json"
+exit 0
+SWAY
+chmod +x "$T/tools/swaymsg"
+cat > "$T/outputs.json" <<'JSON'
+[ { "name": "DSI-1", "current_mode": { "width": 1080, "height": 1240, "refresh": 60000 },
+    "modes": [ { "width": 1080, "height": 1240, "refresh": 60000 } ] },
+  { "name": "DSI-2", "current_mode": { "width": 1080, "height": 1920, "refresh": 119998 },
+    "modes": [ { "width": 1080, "height": 1920, "refresh": 119998 }, { "width": 1080, "height": 1920, "refresh": 60001 },
+               { "width": 720, "height": 1280, "refresh": 60000 } ] } ]
+JSON
+case $(BANANA_TOP=DSI-2 sh "$H" caps) in *refresh*) ;; *) bad "caps: no refresh where the top output has 60 and 120 Hz" ;; esac
+: > "$T/log"
+BANANA_TOP=DSI-2 sh "$H" refresh 60 || bad "refresh 60 failed"
+ok log "swaymsg output DSI-2 mode 1080x1920@60.001Hz"
+: > "$T/log"
+# (the mode it is in already: nothing set, no modeset at a game's end)
+BANANA_TOP=DSI-2 sh "$H" refresh 120 || bad "refresh 120 (as it is) failed"
+grep -q " mode " "$T/log" && bad "refresh 120 set the mode the output is in: $(cat "$T/log")"
+sed -i 's/"refresh": 119998 },$/"refresh": 60001 },/' "$T/outputs.json"
+: > "$T/log"
+BANANA_TOP=DSI-2 sh "$H" refresh 120 || bad "refresh 120 failed"
+ok log "swaymsg output DSI-2 mode 1080x1920@119.998Hz"
+# (no BANANA_TOP: the Thor's top output, DSI-2)
+: > "$T/log"; sh "$H" refresh 120; ok log "swaymsg output DSI-2 mode 1080x1920@119.998Hz"
+# an output with no such mode (the bottom panel: 60 Hz only): nothing set, a failure, and not offered
+: > "$T/log"
+BANANA_TOP=DSI-1 sh "$H" refresh 120 2>/dev/null && bad "refresh 120 on an output without it said it worked"
+grep -q "mode" "$T/log" && bad "a mode set on an output without it: $(cat "$T/log")"
+case $(BANANA_TOP=DSI-1 sh "$H" caps) in *refresh*) bad "refresh offered for a 60 Hz-only output" ;; esac
+sh "$H" refresh 90 2>/dev/null && bad "an unknown refresh was taken"
+# no sway (BananaOS's own image): not offered
+rm -f "$T/tools/swaymsg"
+case $(sh "$H" caps) in *refresh*) bad "refresh offered with no swaymsg" ;; esac
+# the menu's start puts the refresh back (sway starts in the panel's own mode), and run-rocknix after a game (ROCKNIX's
+# runemu.sh puts system.display_mode or the preferred mode back after a game that has its own)
+grep -q 'handheld refresh "$(conf top_refresh)"' "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" ||
+    bad "start_banana.sh doesn't put the top screen's refresh back at the menu's start"
 [ $fail = 0 ] && echo "handheld: all passed"
 exit $fail

@@ -1,6 +1,7 @@
 // banana-ui: the quick menu (the AYN Thor's Home button held for 3 s in a game: main.cpp brings it up over the bottom
 // screen as a sheet, the game going on above it). One page on the bottom screen: the two screens' brightness and the
-// volume as sliders, the running game's performance mode, and the handheld's fan and stick lights where it has them.
+// volume as sliders, the running game's performance mode (outside a game on the Thor: the default for every game
+// without its own), and the handheld's fan and stick lights where it has them.
 // Left and right (or a tap) change one and it takes effect at once, through the same rows and tools as Settings; B
 // closes it (and Home, main.cpp's). In a theme's material look (the Thor's) it is a board of tiles: the time and the
 // date, the sliders as wide bars, the choices as tiles, and under them what the handheld is doing right now (the
@@ -22,6 +23,21 @@ namespace banana
 	// a game's performance mode (as its game page's Performance row: per-game-perf.conf, banana-perf's profiles)
 	static const char* const QUICK_PERF_VALUES[] = { "", "powersave", "balanced", "steady", "performance" };
 	static const char* const QUICK_PERF_NAMES[] = { "As the system's", "Battery saver", "Balanced", "Steady", "Performance" };
+
+	std::string Settings::defaultPerf()
+	{
+		const std::string v = getConfValue(data + "/settings.conf", "default_perf", "");
+		for (int i = 1; i < 5; i++) if (v == QUICK_PERF_VALUES[i]) return v;
+		return "";
+	}
+
+	std::string Settings::playPerf(const std::string& romName, const std::string& systemPerf)
+	{
+		std::string p = gamePerf(romName);
+		if (p.empty()) p = defaultPerf();
+		if (p.empty()) p = systemPerf;
+		return p.empty() ? "balanced" : p;
+	}
 
 	// a program in the background, not waited for (as settings.cpp's spawn)
 	static void quickSpawn(const char* path, const char* arg)
@@ -137,6 +153,15 @@ namespace banana
 			const std::string pf = gamePerf(gRomFile);
 			for (int i = 1; i < 5; i++) if (pf == QUICK_PERF_VALUES[i]) qPerf = i;
 		}
+		else if (quickBoard() == "thor")
+		{
+			// outside a game (the Thor, whose system-wide performance mode Android has here): the mode every game without
+			// its own starts in (-1 too; settings.conf's default_perf, ahead of each system's), where the game's would be
+			qRows.push_back(-1);
+			qPerf = 0;
+			const std::string pf = defaultPerf();
+			for (int i = 1; i < 5; i++) if (pf == QUICK_PERF_VALUES[i]) qPerf = i;
+		}
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
@@ -196,11 +221,13 @@ namespace banana
 		}
 		if (q < 0)
 		{
-			// the game's performance mode: saved for it (main.cpp applies it again as the game goes on)
+			// the game's performance mode: saved for it (main.cpp applies it again as the game goes on); outside a game
+			// the default for the games (banana-perf at each one's start, as for a game's own)
 			int at = to >= 0 ? std::min(4, to) : (qPerf + dir + 5) % 5;
 			if (at == qPerf) return NONE;
 			qPerf = at;
-			setPerGame("per-game-perf.conf", gRomFile, QUICK_PERF_VALUES[qPerf]);
+			if (gRomFile.empty()) setConfValue(data + "/settings.conf", "default_perf", QUICK_PERF_VALUES[qPerf]);
+			else setPerGame("per-game-perf.conf", gRomFile, QUICK_PERF_VALUES[qPerf]);
 			return CHANGED;
 		}
 		Item& it = items[q];

@@ -126,7 +126,7 @@ namespace banana
 		bool pcHub() const;
 		std::string pcState() const;	// (for the tests: where the page is and what it shows)
 		void openPcGames();
-		bool takePcLaunch(std::string& file) { if (pcLaunch.empty()) return false; file.swap(pcLaunch); pcLaunch.clear(); return true; }
+		bool takeShelfLaunch(std::string& file) { if (shelfLaunch.empty()) return false; file.swap(shelfLaunch); shelfLaunch.clear(); return true; }
 		std::string ownerName() { return dsName(); }
 		std::string setupState();	// (the tests) the slide, its choices and the checks' results, as a line	// the DS's name ("" none): the Welcome says it
 		// banana/setup-step: the slide a setup was on ("" none) and whether it was the boot's
@@ -222,6 +222,12 @@ namespace banana
 		// TITLES when one of those was typed, with them in gameName / gameSort for gameKey ("" each: as scraped)
 		// a game's own performance mode (banana-perf's profile; its per-game options' Performance row), "" for its system's
 		std::string gamePerf(const std::string& romName) { return perGame("per-game-perf.conf", romName); }
+		// the mode every game without its own starts in (the quick menu's Performance tile outside a game, the Thor:
+		// settings.conf's default_perf), "" for each one's system's
+		std::string defaultPerf();
+		// the mode a game starts in (banana-perf's profile): its own, else the default above, else its system's
+		// (systems.conf's perf), else balanced
+		std::string playPerf(const std::string& romName, const std::string& systemPerf);
 		void openGame(const std::string& title, const std::string& romName, bool nds = true,
 			const std::string& key = "", const std::string& name = "", const std::string& sort = "", const std::string& path = "",
 			const std::string& scraped = "", const std::string& rocknixSystem = "");
@@ -965,7 +971,8 @@ namespace banana
 		std::vector<PcGame> pcGames;
 		std::vector<PcRow> pcRows;
 		std::vector<std::string> pcExes;
-		std::string pcTool, pcExe, pcDlId, pcDlState, pcLaunch;
+		std::string pcTool, pcExe, pcDlId, pcDlState;
+		std::string shelfLaunch;	// a game file for the menu to start as from its shelf (takeShelfLaunch): a PC game's Play, Calibrate sticks
 		int pcSel = 0, pcTop = 0, pcFilter = 0, pcLevel = 0, pcRow = 0, pcDlPct = 0;
 		bool pcArm = false, pcRefreshing = false;
 		double pcPollAt = 0;

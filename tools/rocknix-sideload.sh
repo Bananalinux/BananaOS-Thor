@@ -27,7 +27,10 @@ cmd_build() {
     local common=(CXX="$cxx" PKG_CONFIG="$pc" CXXFLAGS=-O2 -j"$(nproc)")
     make -C "$HERE/ui" banana-ui SDL=1 ALSA=1 "${common[@]}"
     make -C "$HERE/ui" banana-scrape banana-sync banana-bshare "${common[@]}"
-    make -C "$HERE/ui" banana-fetch SMB=0 "${common[@]}"
+    # (Files' SMB: libsmb2 from the Buildroot sysroot, bundled by stage; rebuilt each time: a host or SMB=0 build of the
+    # same sources would otherwise count as up to date)
+    rm -f "$HERE/ui/banana-fetch"
+    make -C "$HERE/ui" banana-fetch SMB=1 "${common[@]}"
     make -C "$HERE/ui" banana-bootsplash "${common[@]}"
     "$cxx" -O2 -std=c++17 -o "$HERE/ui/banana-activity" "$HERE/store/apps/activity/banana-activity.cpp" -ldl
     file "$HERE/ui/banana-ui" | grep -q 'ARM aarch64' || { echo "banana-ui isn't an aarch64 build"; exit 1; }
@@ -43,8 +46,10 @@ stage() {
     for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-activity; do cp "$HERE/ui/$b" "$R/usr/bin/"; done
     cp "$PKG/sources/start_banana.sh" "$HERE/system/rootfs/usr/bin/banana-perf" "$R/usr/bin/"
     chmod 0755 "$R"/usr/bin/*
-    # ROCKNIX builds libssh2 as a static library only; banana-fetch (Files' SFTP) links the shared one
-    cp -L "$CROSS/aarch64-buildroot-linux-gnu/sysroot/usr/lib/libssh2.so.1" "$R/usr/lib/"
+    # banana-fetch's libraries no ROCKNIX package has as a shared library: libssh2 (Files' SFTP; ROCKNIX builds it
+    # static only) and libsmb2 (Files' SMB; not a ROCKNIX package), each needing only what ROCKNIX's root has
+    # (banana-libcheck checks that at boot)
+    for f in libssh2.so.1 libsmb2.so.1; do cp -L "$CROSS/aarch64-buildroot-linux-gnu/sysroot/usr/lib/$f" "$R/usr/lib/"; done
     for d in rnds splash banana lang speaker-eq; do
         mkdir -p "$R/usr/share/banana/$d"; cp -a "$HERE/ui/assets/$d/." "$R/usr/share/banana/$d/"
     done

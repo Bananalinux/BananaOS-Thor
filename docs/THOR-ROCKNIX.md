@@ -108,7 +108,7 @@ profile are per handheld. So they are written at boot and at the menu's start by
 | Wi-Fi, Bluetooth | ROCKNIX's | NetworkManager and BlueZ through the scripts' services mode |
 | Web browser (WPE WebKit, Cog, wvkbd) | not on ROCKNIX | ROCKNIX's SM8550 image has no browser (only LibreELEC add-ons for other devices); WPE WebKit and Cog would have to become ROCKNIX packages (BananaOS's Buildroot recipes are the reference), the largest piece of work left |
 | RomM, home server | added before | `banana-sync` |
-| Files' servers (SMB, SFTP, FTP); sharing; SSH | partly | Files without SMB (`banana-fetch SMB=0`: libsmb2 isn't a ROCKNIX package; one would be needed); sharing is ROCKNIX's Samba, SSH its sshd |
+| Files' servers (SMB, SFTP, FTP); sharing; SSH | partly | The sideload: all three (`banana-fetch SMB=1`; `libsmb2.so.1` and `libssh2.so.1` bundled from the BananaOS Thor Buildroot's sysroot into the overlay's `usr/lib`, each needing only ROCKNIX's libc, libssl, libcrypto and zlib, which `banana-libcheck` checks at boot). The image route's package still builds `SMB=0` (libsmb2 isn't a ROCKNIX package; one would be needed). Sharing is ROCKNIX's Samba, SSH its sshd |
 | Store, Activity, Bshare, PortMaster | added before / ROCKNIX's | `banana-apps`, Activity, Bshare; PortMaster is ROCKNIX's |
 | Updates: A/B slots from GitHub releases | changed | ROCKNIX's updater installs ROCKNIX's own releases, which would replace this image with EmulationStation. So `hw.conf`'s `HW_UPDATE=local` makes Settings > Update offer none; a new build goes in by its update tar in `/storage/.update` (ROCKNIX installs it at the next boot) |
 | Fan, stick lights | ROCKNIX's | `handheld` over ROCKNIX's `fancontrol` and `ledcontrol` |

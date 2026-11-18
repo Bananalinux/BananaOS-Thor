@@ -310,9 +310,18 @@ else
     for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-activity; do
         if [ -f "$BUILD/$b" ]; then bins="$bins $BUILD/$b"; elif [ -f "$BUILD/ui/$b" ]; then bins="$bins $BUILD/ui/$b"; else bad "no $b in $BUILD"; fi
     done
-    READELF=$RE python3 -I - "$R" $bins <<'EOF' || fail=1
+    # laid out as /storage/.banana: the overlay's usr/bin, the libraries the sideload bundles for banana-fetch (Files'
+    # SFTP and SMB: libssh2.so.1, libsmb2.so.1 from the cross sysroot; no ROCKNIX package has them), bin/banana-bootsplash
+    LC=$T/libcheck; mkdir -p "$LC/root/usr/bin" "$LC/root/usr/lib" "$LC/bin"
+    for b in $bins; do cp "$b" "$LC/root/usr/bin/"; done
+    for l in libssh2.so.1 libsmb2.so.1; do
+        f=${CROSS:-/data2/BananaLinux-thor/output/thor/host}/aarch64-buildroot-linux-gnu/sysroot/usr/lib/$l
+        if [ -f "$f" ]; then cp -L "$f" "$LC/root/usr/lib/"; else bad "no $l in the cross sysroot ($f) to bundle"; fi
+    done
+    # each binary's libraries from the image, else the bundled ones (whose own needs are checked against the image too)
+    READELF=$RE python3 -I - "$R" "$LC/root/usr/lib" $bins "$LC"/root/usr/lib/*.so.* <<'EOF' || fail=1
 import os, re, subprocess, sys
-root, bins = sys.argv[1], sys.argv[2:]
+root, bundled, bins = sys.argv[1], sys.argv[2], sys.argv[3:]
 RE = os.environ['READELF']
 def resolve(p):
     for _ in range(16):
@@ -336,7 +345,8 @@ for b in bins:
     libs = {}
     for n in re.findall(r'\(NEEDED\).*\[(.*)\]', rd('-d', '-W', b)):
         p = resolve(os.path.join(root, 'usr/lib', n))
-        if not os.path.exists(p): print('FAIL real-image: %s needs %s, not in the image' % (os.path.basename(b), n)); bad = 1
+        if not os.path.exists(p): p = os.path.join(bundled, n)
+        if not os.path.exists(p): print('FAIL real-image: %s needs %s, not in the image or bundled' % (os.path.basename(b), n)); bad = 1
         else: libs[n] = p
     und, _ = syms(b)
     have = set()
@@ -348,12 +358,7 @@ for b in bins:
     print('real-image: %s: %s; up to %s, %s' % (os.path.basename(b), ' '.join(sorted(libs)), g[-1] if g else '-', x[-1] if x else '-'))
 sys.exit(bad)
 EOF
-    # the sideload's boot guard (rocknix/sideload/banana-libcheck) passes these binaries on this image: laid out as
-    # /storage/.banana (the overlay's usr/bin, the bundled libssh2.so.1 from the cross sysroot, bin/banana-bootsplash)
-    LC=$T/libcheck; mkdir -p "$LC/root/usr/bin" "$LC/root/usr/lib" "$LC/bin"
-    for b in $bins; do cp "$b" "$LC/root/usr/bin/"; done
-    SSH2=${CROSS:-/data2/BananaLinux-thor/output/thor/host}/aarch64-buildroot-linux-gnu/sysroot/usr/lib/libssh2.so.1
-    if [ -f "$SSH2" ]; then cp -L "$SSH2" "$LC/root/usr/lib/"; else rm -f "$LC/root/usr/bin/banana-fetch"; echo "real-image: no libssh2.so.1 ($SSH2): banana-fetch left out of banana-libcheck"; fi
+    # the sideload's boot guard (rocknix/sideload/banana-libcheck) passes these binaries on this image (laid out above)
     BS=$(dirname "$(echo $bins | cut -d' ' -f1)")/banana-bootsplash
     [ -f "$BS" ] && cp "$BS" "$LC/bin/"
     LIBCHECK_ROOT=$R BANANA_DIR=$LC sh "$HERE/sideload/banana-libcheck" 2>/dev/null ||

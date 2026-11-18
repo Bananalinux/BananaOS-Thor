@@ -35,6 +35,11 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     [ -x "$S/kit/bananads/bananads" ] && [ -f "$S/kit/bananads/bananads-install.sh" ] && [ -n "$(ls "$S/kit/bananads/shaders")" ] || f "stage: no BananaDS in kit/"
     [ -f "$S/kit/banana-bootsplash.service" ] || f "stage: no banana-bootsplash.service in kit/"
     [ -x "$S/kit/banana-libcheck" ] || f "stage: no banana-libcheck in kit/"
+    # Files' SMB (A4): banana-fetch built with libsmb2 (SMB=1), and libsmb2.so.1 bundled beside libssh2.so.1 (it is no
+    # ROCKNIX package)
+    RE=$(command -v aarch64-linux-gnu-readelf || command -v readelf)
+    "$RE" -d "$S/root/usr/bin/banana-fetch" 2>/dev/null | grep -q 'NEEDED.*\[libsmb2\.so\.1\]' || f "stage: banana-fetch built without SMB (no libsmb2.so.1 needed)"
+    [ -f "$S/root/usr/lib/libsmb2.so.1" ] && [ ! -L "$S/root/usr/lib/libsmb2.so.1" ] || f "stage: no libsmb2.so.1 (a file, not a link) in the overlay's usr/lib"
 fi
 # install puts the boot guard where banana-root.service runs it
 grep -q 'install -m 0755 $B/new/kit/banana-libcheck $B/bin/banana-libcheck' "$HERE/../tools/rocknix-sideload.sh" ||

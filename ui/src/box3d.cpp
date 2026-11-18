@@ -206,40 +206,92 @@ namespace banana
 		return al(0, 0) < 16 && al(a.w - 1, 0) < 16 && al(0, a.h - 1) < 16 && al(a.w - 1, a.h - 1) < 16;
 	}
 
-	rnds::Bitmap renderBox(const std::string& shapeId, const rnds::Bitmap& art, const BoxPose& pose, int boxW, int boxH)
+	namespace
+	{
+		// a box's model and where the camera sees it: its measures, its shape, the pose's turn and the picture's frame
+		struct View
+		{
+			float W = 0, H = 0, D = 0;
+			Shape sh{};
+			float cy = 1, sy = 0, cp = 1, sp = 0;
+			float CD = 0, minx = 0, miny = 0, scale = 0;
+			int OW = 0, OH = 0;
+			V3 rot(V3 v) const { V3 a = { v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy }; return { a.x, a.y * cp - a.z * sp, a.y * sp + a.z * cp }; }
+			V3 unrot(V3 v) const { V3 a = { v.x, v.y * cp + v.z * sp, -v.y * sp + v.z * cp }; return { a.x * cy - a.z * sy, a.y, a.x * sy + a.z * cy }; }
+		};
+		View viewOf(const Spec& s, int artW, int artH, const BoxPose& pose, int boxW, int boxH)
+		{
+			View v;
+			// the box's measures (a cardboard one: its front the cover's shape)
+			v.W = s.W; v.H = s.H; v.D = s.D;
+			if (s.kind == CARD) { v.W = v.H * artW / (float)artH; v.D = s.D * std::sqrt(v.W * v.H) / 140; }
+			Shape& sh = v.sh;
+			sh.hx = v.W / 2; sh.hy = v.H / 2; sh.hz = v.D / 2;
+			if (s.kind == CASE) { sh.rs = v.D * 0.45f; sh.ro = 1.6f; sh.re = 1.2f; }
+			else if (s.kind == JEWEL) { sh.rs = sh.ro = 0.9f; sh.re = 0.7f; }
+			else { sh.rs = sh.ro = 0.6f; sh.re = 0.6f; }
+			// the pose: object to camera (yaw about y, then pitch about x) and back; the camera 4 box-heights away
+			float yaw = pose.yaw * (float)M_PI / 180, pitch = pose.pitch * (float)M_PI / 180;
+			v.cy = std::cos(yaw); v.sy = std::sin(yaw); v.cp = std::cos(pitch); v.sp = std::sin(pitch);
+			v.CD = 4.0f * std::max(v.W, v.H);
+			float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+			for (int i = 0; i < 8; i++)
+			{
+				V3 c = v.rot({ (i & 1) ? sh.hx : -sh.hx, (i & 2) ? sh.hy : -sh.hy, (i & 4) ? sh.hz : -sh.hz });
+				float k = v.CD / (v.CD - c.z), px = c.x * k, py = -c.y * k;
+				minx = std::min(minx, px); maxx = std::max(maxx, px); miny = std::min(miny, py); maxy = std::max(maxy, py);
+			}
+			float m = 0.01f * (maxy - miny);
+			minx -= m; maxx += m; miny -= m; maxy += m;
+			v.minx = minx; v.miny = miny;
+			if (pose.scale > 0)
+			{
+				// (a scale asked for: the picture as big as the box is at it, up to 4096 px a side)
+				v.scale = pose.scale;
+				v.OW = std::max(1, std::min(4096, (int)std::ceil((maxx - minx) * v.scale)));
+				v.OH = std::max(1, std::min(4096, (int)std::ceil((maxy - miny) * v.scale)));
+			}
+			else
+			{
+				v.scale = std::min(boxW / (maxx - minx), boxH / (maxy - miny));
+				v.OW = std::max(1, std::min(boxW, (int)std::ceil((maxx - minx) * v.scale)));
+				v.OH = std::max(1, std::min(boxH, (int)std::ceil((maxy - miny) * v.scale)));
+			}
+			return v;
+		}
+		void placeOf(const Spec& s, const View& v, BoxPlace& p)
+		{
+			p.scale = v.scale;
+			p.cx = -v.minx * v.scale; p.cy = -v.miny * v.scale;
+			p.W = v.W; p.H = v.H; p.D = v.D;
+			p.kind = s.kind == CASE ? 0 : s.kind == JEWEL ? 1 : 2;
+			p.plastic = s.plastic;
+		}
+	}
+
+	bool placeBox(const std::string& shapeId, int artW, int artH, const BoxPose& pose, int boxW, int boxH, BoxPlace& place)
+	{
+		const Spec* sp = specOf(shapeId);
+		if (!sp || artW <= 0 || artH <= 0 || boxW < 8 || boxH < 8) return false;
+		placeOf(*sp, viewOf(*sp, artW, artH, pose, boxW, boxH), place);
+		return true;
+	}
+
+	rnds::Bitmap renderBox(const std::string& shapeId, const rnds::Bitmap& art, const BoxPose& pose, int boxW, int boxH, BoxPlace* place)
 	{
 		const Spec* sp = specOf(shapeId);
 		if (!sp || art.empty() || art.alpha || boxW < 8 || boxH < 8) return rnds::Bitmap();
 		const Spec& s = *sp;
-		// the box's measures (a cardboard one: its front the cover's shape)
-		float W = s.W, H = s.H, D = s.D;
-		if (s.kind == CARD) { W = H * art.w / (float)art.h; D = s.D * std::sqrt(W * H) / 140; }
-		Shape sh;
-		sh.hx = W / 2; sh.hy = H / 2; sh.hz = D / 2;
-		if (s.kind == CASE) { sh.rs = D * 0.45f; sh.ro = 1.6f; sh.re = 1.2f; }
-		else if (s.kind == JEWEL) { sh.rs = sh.ro = 0.9f; sh.re = 0.7f; }
-		else { sh.rs = sh.ro = 0.6f; sh.re = 0.6f; }
+		const View vw = viewOf(s, art.w, art.h, pose, boxW, boxH);
+		if (place) placeOf(s, vw, *place);
+		const Shape& sh = vw.sh;
 		float inL, inR, inT, inB;
 		insets(s, inL, inR, inT, inB, sh.rs);
 		const float ax0 = -sh.hx + inL, ax1 = sh.hx - inR, ay0 = sh.hy - inT, ay1 = -sh.hy + inB;	// the cover's window
-
-		// the pose: object to camera (yaw about y, then pitch about x) and back; the camera 4 box-heights away
-		float yaw = pose.yaw * (float)M_PI / 180, pitch = pose.pitch * (float)M_PI / 180;
-		float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp2 = std::sin(pitch);
-		auto rot = [&](V3 v) -> V3 { V3 a = { v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy }; return { a.x, a.y * cp - a.z * sp2, a.y * sp2 + a.z * cp }; };
-		auto unrot = [&](V3 v) -> V3 { V3 a = { v.x, v.y * cp + v.z * sp2, -v.y * sp2 + v.z * cp }; return { a.x * cy - a.z * sy, a.y, a.x * sy + a.z * cy }; };
-		const float CD = 4.0f * std::max(W, H);
-		float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
-		for (int i = 0; i < 8; i++)
-		{
-			V3 c = rot({ (i & 1) ? sh.hx : -sh.hx, (i & 2) ? sh.hy : -sh.hy, (i & 4) ? sh.hz : -sh.hz });
-			float k = CD / (CD - c.z), px = c.x * k, py = -c.y * k;
-			minx = std::min(minx, px); maxx = std::max(maxx, px); miny = std::min(miny, py); maxy = std::max(maxy, py);
-		}
-		float m = 0.01f * (maxy - miny);
-		minx -= m; maxx += m; miny -= m; maxy += m;
-		const float scale = std::min(boxW / (maxx - minx), boxH / (maxy - miny));
-		const int OW = std::max(1, std::min(boxW, (int)std::ceil((maxx - minx) * scale))), OH = std::max(1, std::min(boxH, (int)std::ceil((maxy - miny) * scale)));
+		auto rot = [&](V3 v) { return vw.rot(v); };
+		auto unrot = [&](V3 v) { return vw.unrot(v); };
+		const float CD = vw.CD, minx = vw.minx, miny = vw.miny, scale = vw.scale;
+		const int OW = vw.OW, OH = vw.OH;
 
 		// the cover at about the size it is drawn (sampled bilinear from there: no shimmer from a big scan), and its edges
 		const float frontPx = (ax1 - ax0) * scale * 1.1f, frontPy = (ay0 - ay1) * scale * 1.1f;

@@ -15,6 +15,16 @@ namespace banana
 		float yaw = 22;		// degrees, turned to the right: its spine (left side) shows
 		float pitch = 5;	// degrees, tipped back: its top edge shows
 		float light = 1;	// the shine's strength (0: matte, 1: the studio's, 2: twice)
+		float scale = 0;	// px a millimetre (0: as large as fits the picture's box): poses of one box at one size
+	};
+	// where a box landed in its picture: its px a millimetre, the picture's px of its centre (the model's origin), and
+	// what it is (its measures in millimetres; kind 0 a keep case, 1 a CD jewel case, 2 a cardboard box; its plastic)
+	struct BoxPlace
+	{
+		float scale = 0, cx = 0, cy = 0;
+		float W = 0, H = 0, D = 0;
+		int kind = 0;
+		uint32_t plastic = 0;
 	};
 	// the case a system's games came in ("ds", "keep", "jewel", "card"... see box3d.cpp), or "" (no box: the theme's 2D
 	// cover instead). artAspect (width / height of the cover, 0 not known): a cover far from the case's shape (a US SNES
@@ -22,7 +32,10 @@ namespace banana
 	std::string boxShapeFor(const std::string& system, float artAspect);
 	// the box with the cover on its front, fitted into w x h (its size: contained, the picture as small as the box allows),
 	// straight alpha; empty for an unknown shape or no art
-	rnds::Bitmap renderBox(const std::string& shape, const rnds::Bitmap& art, const BoxPose& pose, int w, int h);
+	// (place: where the box landed in it, when not null)
+	rnds::Bitmap renderBox(const std::string& shape, const rnds::Bitmap& art, const BoxPose& pose, int w, int h, BoxPlace* place = nullptr);
+	// the same place worked out without the picture (artW x artH: the cover's size); false for an unknown shape
+	bool placeBox(const std::string& shape, int artW, int artH, const BoxPose& pose, int w, int h, BoxPlace& place);
 	// a picture that already is a 3D box: transparent in all four corners
 	bool isRenderedBox(const rnds::Bitmap& art);
 }

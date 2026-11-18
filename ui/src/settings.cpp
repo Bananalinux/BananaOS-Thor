@@ -1057,6 +1057,27 @@ namespace banana
 			{
 				for (auto& r : rs) add(section, icon, r.keys, r.help, "", "hk", { r.what }, { "" }, Item::INFO);
 			};
+			// (as ROCKNIX's frontend the keys outside the menu are ROCKNIX's, its input_sense: the volume, the power key's
+			// sleep (rocknix-fake-suspend) and its quit keys, L1 + SELECT + START; the Thor button is the menu's own, a tap
+			// the quick menu and held 2 s in a game the whole menu. No F key, and the held power key isn't a shut-down)
+			if (getenv("BANANA_ROCKNIX"))
+			{
+				if (board_() == "thor")
+					rows("Hotkeys", "gear", {
+						{ "Thor button", "Quick menu", "In the menu and in games: the quick menu (brightness, volume, the fan; in a game, Quit game). A press again closes it." },
+						{ "Hold the Thor button", "The menu", "In a game: held for 2 seconds, the whole menu over the paused game." },
+					});
+				rows("Hotkeys", "gear", {
+					{ "Volume keys", "Volume", "Everywhere, in games too: the speakers, or the headphones while they are in." },
+					{ "Power", "Sleep", "Everywhere: a press turns the screens and the sound off and pauses the game, a press again wakes it. Closing the lid does the same." },
+					{ "L1 + SELECT + START", "Quit game", "In a game, the three pressed together: the game ends and the menu comes back." },
+					{ "Menu: START", "Settings", "In the menu: Settings. Y there: Sleep, Restart and Shut down." },
+					{ "Menu: SELECT", "Search", "In the menu: search every system's games by name." },
+					{ "Menu: X", "Resume, options", "On the home row: the system's last game. On a game: its page (name, box art, emulator, delete)." },
+					{ "Menu: L / R", "A page", "In a game list or a settings list: five at a time. Up and down too." },
+				});
+			}
+			else
 			rows("Hotkeys", "gear", {
 				{ "Volume keys", "Volume", "Everywhere, in games too: the speakers, or the headphones while they are in." },
 				{ "F + volume", "Brightness", "Everywhere, in games too: both screens' backlights together. Each screen's own: Settings > Display & sound." },

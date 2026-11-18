@@ -665,7 +665,12 @@ namespace banana
 		{
 			// Banana's three, then the themes in banana/themes on the card and the image's examples (theme.h)
 			std::vector<std::string> names = { "Dark", "Light", "Carts" }, values = { "dark", "light", "carts" };
-			for (auto& t : userThemes()) { names.push_back(t.name); values.push_back(t.value); }
+			// (the AYN Thor: only the themes made for it, thor-*: the others are laid out for the RG DS's 4:3 screens.
+			// Owner, 2026-11-18)
+			const bool thorOnly = board_() == "thor";
+			if (thorOnly) { names.clear(); values.clear(); }
+			for (auto& t : userThemes())
+				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0) { names.push_back(t.name); values.push_back(t.value); }
 			add(D, "picture", "Theme", "How the menu looks. Your own themes go in banana/themes on the card.",
 				menu, "theme", names, values);
 		}

@@ -2878,6 +2878,16 @@ int main(int argc, char** argv)
 	// the palette (a user theme's colours and accent set on the way) and the accent, before anything is drawn: the
 	// splash and the menu in it
 	rnds::accentTextMode = rnds::accentTextModeOf(settings["accent_text"]);	// the text on the accent: auto, dark or light
+	// (the AYN Thor offers only its own themes, thor-*: one chosen before that, or set in the file, goes back to Thor OLED)
+	{
+		std::string bd;
+		if (const char* e = getenv("BANANA_BOARD")) bd = e; else { std::ifstream f("/etc/banana/board"); std::getline(f, bd); }
+		if (bd == "thor" && settings["theme"].compare(0, 10, "user:thor-") != 0)
+		{
+			logf("theme: %s isn't one of the Thor's: Thor OLED", settings["theme"].c_str());
+			settings["theme"] = "user:thor-oled";
+		}
+	}
 	std::string themeWhy, variant = applyTheme(settings["theme"], settings["accent"], &themeWhy);
 	if (!themeWhy.empty()) logf("theme: %s (dark instead)", themeWhy.c_str());
 	if (variant == "carts") variant = "dark";

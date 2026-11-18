@@ -1251,6 +1251,7 @@ namespace banana
 			uint32_t tc = 0xffffffff;
 			color(c, K("tint"), tc);
 			rnds::Color tint = colorFrom(tc, f.opacity);
+			const bool hold = num(c, K("hold"), 0) != 0;
 			auto it = images.find(key);
 			if (it != images.end()) it->second.used = ++useTick;
 			if (it == images.end())
@@ -1270,16 +1271,53 @@ namespace banana
 					while (jobs.size() > 32) { pending.erase(jobs.front().key); dropPending(jobs.front().src + "|" + jobs.front().fx.key()); jobs.pop_front(); }
 					if (m->mQueued) m->mQueued();
 				}
-				if (it == images.end()) { drawPlaceholder(c, x, y, w, h, f); return; }
-				const ImgTex& im = it->second;
-				if (!im.tex) return;
-				float kx = iw / std::max(1.0f, im.w + 2 * im.ox), ky = ih / std::max(1.0f, im.h + 2 * im.oy);
-				m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
+				if (it == images.end())
+				{
+					// "hold": the element's last picture until the new one is made (a background as the selection
+					// moves: not black between games)
+					if (hold) { auto hd = held.find(c.n); if (hd != held.end() && hd->second.now.tex) { drawFitted(hd->second.now, x, y, iw, ih, tint); return; } }
+					drawPlaceholder(c, x, y, w, h, f);
+					return;
+				}
+				if (!it->second.tex) return;
+				drawFitted(it->second, x, y, iw, ih, tint);
 				return;
 			}
 			const ImgTex& im = it->second;
-			if (im.tex) m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+			if (!im.tex) return;
+			if (hold)
+			{
+				// a new picture on this element: over the one it held, faded in ("fadeIn" ms, default 250)
+				Held& hd = held[c.n];
+				if (hd.key != key)
+				{
+					if (!hd.key.empty() && hd.now.tex) { hd.prev = hd.now; hd.since = now; } else hd.since = -1;
+					hd.key = key;
+					hd.now = im;
+				}
+				const double fadeMs = num(c, K("fadeIn"), 250);
+				if (hd.since >= 0 && hd.prev.tex && now - hd.since < fadeMs)
+				{
+					usedTime = true;	// (frames go on until it is in)
+					const float p = (float)((now - hd.since) / fadeMs), e = p * p * (3 - 2 * p);
+					drawFitted(hd.prev, x, y, iw, ih, tint);
+					rnds::Color t2 = tint; t2.a *= e;
+					drawFitted(im, x, y, iw, ih, t2);
+					return;
+				}
+				hd.prev = ImgTex();
+			}
+			m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
 		}
+		// a fitted picture into a box of iw x ih device px at x, y (scaled when it was made for another size)
+		void drawFitted(const ImgTex& im, float x, float y, int iw, int ih, const rnds::Color& tint)
+		{
+			float kx = iw / std::max(1.0f, im.w + 2 * im.ox), ky = ih / std::max(1.0f, im.h + 2 * im.oy);
+			m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
+		}
+		// "hold" images: what each element showed last (and, while a new one fades in, what it showed before)
+		struct Held { ImgTex now, prev; std::string key; double since = -1; };
+		std::map<const Node*, Held> held;
 		// a "video" element: src (a file; "" plays nothing), shown after "delay" ms on the same src (default 700: not
 		// while the selection runs past), silent and looping, cut to cover its box, once its first frame is there (what's
 		// drawn under it shows until then; the hook "videoShowing" says when its frames are up, to leave that out). Its

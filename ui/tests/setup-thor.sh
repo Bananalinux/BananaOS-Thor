@@ -8,7 +8,7 @@ mkdir -p "$TS/run" "$TS/ds"
 rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/data/wifi.conf"
 [ ! -f "$TS/data/settings.conf" ] || sed -i '/^theme *=/d' "$TS/data/settings.conf"
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
-printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' > "$TS/handheld"; chmod +x "$TS/handheld"
+printf '#!/bin/sh\necho "$*" >> "%s/handheld.log"\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' "$TS" > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log
 ts_run() {
     n=$1; scr=$2; shift 2
@@ -154,6 +154,28 @@ grep -qx 'shot 0.3' "$TS/shot.log" 2>/dev/null || { echo "FAIL thor quick menu: 
 ts_run quickpower-rgds "home 0; quick; quickstate" BANANA_BOARD=rgds BANANA_SYSSTAT="$TS/sysstat"
 ts_not quickpower-rgds "quickstate: .* power"
 grep -q '^Peel Quest.nds = powersave$' "$TS/data/per-game-perf.conf" 2>/dev/null || { echo "FAIL thor quick menu: the game's performance mode wasn't kept"; fail=1; }
+# Settings > Power > Sleep under ROCKNIX (no bananad there): A twice asks the handheld tool for ROCKNIX's sleep
+# (handheld sleep-now: the power key's rocknix-fake-suspend) and closes the settings; bananad's file isn't written
+rm -f "$TS/handheld.log" "$TS/sleep-now"
+ts_run rxsleep "home 0; section Power; press a; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_SLEEP_REQUEST="$TS/sleep-now"
+ts_check rxsleep "press a: settings closed"
+grep -qx 'sleep-now' "$TS/handheld.log" 2>/dev/null || { echo "FAIL thor sleep: the Sleep row didn't run handheld sleep-now: $(cat "$TS/handheld.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+[ ! -e "$TS/sleep-now" ] || { echo "FAIL thor sleep: the Sleep row asked bananad under ROCKNIX"; fail=1; }
+# the level card (ROCKNIX's osd-watch: every change of a level, the menu's own too): the menu's own slider just moved
+# is no news, a level changed elsewhere is (osdown: the menu changed one itself in the last moment)
+ts_run osdown "home 0; osdown; quick; press left; osdown" BANANA_SYSSTAT="$TS/sysstat"
+ts_check osdown "osdown: no"
+ts_check osdown "osdown: yes"
+# the battery empty under ROCKNIX (no bananad, and ROCKNIX powers off at no level): two readings in a row at or under
+# battery_shutdown_percent (3) while discharging shut it down (the game quit first, so it saves); one low reading, one
+# on the charger or plugged in and full, or one above it in between, don't; the RG DS's menu leaves it to bananad
+ts_run lowbat "home 0; battery 3; battery 50; battery 3; battery 2 charging; battery 2 charging; battery 2 idle; battery 2 idle; battery 4; battery 4" BANANA_ROCKNIX=1
+ts_not lowbat "battery empty"
+ts_run lowbat-off "home 0; battery 3; battery 2" BANANA_ROCKNIX=1
+ts_check lowbat-off "battery empty: 2% twice in a row, shutting down"
+[ "$(grep -c 'battery empty' "$OUT/thor-st-lowbat-off.log")" = 1 ] || { echo "FAIL thor battery: not one shutdown"; fail=1; }
+ts_run lowbat-bananad "home 0; battery 3; battery 2"
+ts_not lowbat-bananad "battery empty"
 # the theme's fades (no iris at these shapes): a game ending (black to the menu), the boot into the menu, the arrival,
 # the menu to the shutdown; each frame drawn at the screens' sizes, the first and last as they should be
 ts_run fades "home 0; wait 2400; trans game fade-game-0 0; trans game fade-game-110 110; trans game fade-game-220 220; trans boot fade-boot-130 130; \

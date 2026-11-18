@@ -541,6 +541,23 @@ struct LowBattery
 	}
 };
 
+// the battery empty where the menu itself shuts the handheld down (ROCKNIX, BANANA_ROCKNIX: no bananad there, and its
+// own powerstate only warns): as bananad does, two readings in a row at or under battery_shutdown_percent while
+// discharging (one is a load spike), a minute apart on the device; never on the charger, nor plugged in and full
+struct BatteryEmpty
+{
+	int low = 0;
+	bool fired = false;
+	double next = 0;	// (the device's loops: the next reading)
+	// one reading: true once, when it is time to shut down
+	bool reading(const Library::Power& p, int shutdownAt)
+	{
+		if (fired) return false;
+		low = p.discharging && p.percent >= 0 && p.percent <= shutdownAt ? low + 1 : 0;
+		return fired = low >= 2;
+	}
+};
+
 // Bshare's news (its helper's files, settings_bshare.cpp): a device asking to send, a transfer done or declined;
 // shown as the battery's notice is (the banner at the top, 4 s, any press hides it), looked at once a second
 struct BshareNotice
@@ -1189,6 +1206,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	settings.searchCount = [&](const std::string& q) { return lib.countMatches(q); };
 	settings.artCount = [&] { return artCount(lib); };
 	LowBattery low;
+	BatteryEmpty empty;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, now);	// (the jobs finished before: not news)
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
@@ -1256,7 +1274,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			std::string ch;
 			cs >> lib.testPower.percent >> ch;
 			lib.testPower.charging = ch == "charging";
+			lib.testPower.discharging = ch.empty() || ch == "discharging";	// ("idle": plugged in and full, neither)
 			if (low.check(lib.power(), shutdownPercent(o.data), now)) logf("battery %d%%: notice %s", lib.testPower.percent, low.showing(now) ? low.title.c_str() : "hidden");
+			if (getenv("BANANA_ROCKNIX") && empty.reading(lib.power(), shutdownPercent(o.data)))
+				logf("battery empty: %d%% twice in a row, shutting down", lib.testPower.percent);	// (the device's: batteryEmptyTick)
 		}
 		else if (op == "looking") { cs >> looking; ui.update(now); ui.render(); logf("looking %d", looking); }
 		else if (op == "press")
@@ -1329,6 +1350,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "rows") { std::string sec; std::getline(cs >> std::ws, sec); logf("rows %s: %s", sec.c_str(), settings.sectionRows(sec).c_str()); }	// rows <section>: a page's rows
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
+		else if (op == "osdown") logf("osdown: %s", settings.ownLevelChange() ? "yes" : "no");	// osdown: the menu changed a level itself just now
 		else if (op == "section") { std::string sec; std::getline(cs >> std::ws, sec); if (!settings.isOpen()) settings.open(); settings.openSection(sec); logf("section %s open", sec.c_str()); }	// section <name>: a settings page
 		else if (op == "setupstate") { settings.update(now); logf("setupstate: %s", settings.setupState().c_str()); }
 		else if (op == "setupagain") { settings.setup(false); logf("setup open (again)"); }
@@ -2888,6 +2910,7 @@ int main(int argc, char** argv)
 	gcomp::Engine gameComp;		// or its game companion (gamecomp.h), for another GBA game with a definition
 	if (settingsView.bshareReceiving()) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start)
 	LowBattery low;
+	BatteryEmpty empty;
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
@@ -3289,6 +3312,34 @@ int main(int argc, char** argv)
 		// (no group of the menu's own: the launcher's process group stopped as well, the system's group or not)
 		kill(-pid, on ? SIGSTOP : SIGCONT);
 	};
+	// the battery empty under ROCKNIX (BatteryEmpty): a reading a minute, in the menu and while a game runs (game: its
+	// launcher). Then as bananad's shutdown_now: the game ends first and writes its saves (let go if the Home menu holds
+	// it), 5 s at most, then the power off Settings > Shut down asks for
+	const bool menuPowersOff = getenv("BANANA_ROCKNIX") != nullptr;
+	auto batteryEmptyTick = [&](pid_t game)
+	{
+		if (!menuPowersOff) return;
+		const double t = nowMs();
+		if (t < empty.next) return;
+		empty.next = t + 60000;
+		const Library::Power p = lib.power();
+		if (!empty.reading(p, shutdownPercent(o.data))) return;
+		logf("battery empty: %d%% twice in a row, shutting down", p.percent);
+		recordEvent("power", "battery empty: shutting down");
+		if (game > 0)
+		{
+			kill(-game, SIGTERM);
+			if (home.on && home.pid == game) gameFreeze(game, false);
+			for (int i = 0; i < 50; i++)
+			{
+				const pid_t w = waitpid(game, nullptr, WNOHANG);
+				if (w == game || (w < 0 && errno == ECHILD)) break;
+				usleep(100000);
+			}
+		}
+		sync();
+		if (o.headless.empty()) kill(1, initSignal(false));	// (never a test's PC)
+	};
 	auto homeMenu = [&](pid_t pid, bool quick)
 	{
 		const double t0 = nowMs();
@@ -3472,6 +3523,7 @@ int main(int argc, char** argv)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
+			batteryEmptyTick(pid);
 			tap.tick(nowMs());
 			if (int a = tap.take())
 			{
@@ -3535,6 +3587,7 @@ int main(int argc, char** argv)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
+			batteryEmptyTick(pid);
 			double t = nowMs();
 			homeTap.tick(t);
 			if (int a = homeKey ? homeTap.take() : 0)
@@ -4376,6 +4429,7 @@ int main(int argc, char** argv)
 		time_t wall = time(nullptr);
 		int minute = (int)(wall / 60);
 		if (minute != lastMinute) { lastMinute = minute; dirty = true; batteryDue = true; }
+		batteryEmptyTick(home.on ? home.pid : 0);	// (over a game: the Home menu's game)
 		if (roms.due > 0 && now >= roms.due && !settingsView.isOpen())
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4585,7 +4639,8 @@ int main(int argc, char** argv)
 						struct stat st;
 						std::ifstream f("/run/banana/osd");
 						std::string what; int pct = -1;
-						if (stat("/run/banana/osd", &st) == 0 && time(nullptr) - st.st_mtime <= 2 && (f >> what >> pct) && pct >= 0)
+						// (and not one the menu's own slider made: osd-watch, ROCKNIX's, sees those too)
+						if (stat("/run/banana/osd", &st) == 0 && time(nullptr) - st.st_mtime <= 2 && (f >> what >> pct) && pct >= 0 && !settingsView.ownLevelChange())
 						{
 							osdLabel = what == "brightness" ? "Brightness" : "Volume";
 							osdPercent = pct;

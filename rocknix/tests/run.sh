@@ -48,6 +48,7 @@ sh "$HERE/tests/services.sh" || fail=1
 sh "$HERE/tests/backlight.sh" || fail=1
 sh "$HERE/tests/perf.sh" || fail=1
 sh "$HERE/tests/handheld.sh" || fail=1
+sh "$HERE/tests/osd.sh" || fail=1
 sh "$HERE/tests/options.sh" || fail=1
 sh "$HERE/tests/register.sh" || fail=1
 sh "$HERE/tests/thor.sh" || fail=1

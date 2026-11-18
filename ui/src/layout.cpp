@@ -2268,6 +2268,13 @@ namespace banana
 			{
 				std::string a = act;
 				for (auto& ch : a) ch = (char)tolower((unsigned char)ch);
+				// the selected game's whole achievements list (the host opens it: Source::openAchievements)
+				if (a == "achievements")
+				{
+					if (mView != rnds::UI::LIBRARY || mGame < 0 || mGame >= src->gameCount()) continue;
+					src->openAchievements(mGame);
+					return true;
+				}
 				static const std::map<std::string, Button> btn = { { "a", rnds::UI::A }, { "b", rnds::UI::B }, { "x", rnds::UI::X }, { "y", rnds::UI::Y },
 					{ "l", rnds::UI::L }, { "r", rnds::UI::R }, { "left", rnds::UI::LEFT }, { "right", rnds::UI::RIGHT }, { "up", rnds::UI::UP }, { "down", rnds::UI::DOWN } };
 				auto b = btn.find(a);

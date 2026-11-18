@@ -169,8 +169,10 @@ cols = ["#c85a3c", "#5a8cf0", "#f27fb2", "#4cc38a", "#f0b429"]
 ach = {}
 for i in range(14):
     name = "9%04d" % i
-    a = {"BadgeName": name, "Title": "Lap %d" % i, "DisplayOrder": i, "Points": 5 + i}
+    a = {"BadgeName": name, "Title": "Lap %d" % i, "DisplayOrder": i, "Points": 5 + i,
+         "Description": "Finish lap %d of the Peel Cup without touching a wall, in first place, before the banana timer runs out." % i}
     if i < 5: a["DateEarned"] = "2026-11-%02d 10:00:00" % (i + 1)
+    if i == 4: a["DateEarnedHardcore"] = a["DateEarned"]
     ach[str(1000 + i)] = a
     subprocess.run(["convert", "-size", "64x64", "xc:" + cols[(4 - i) % 5] if i < 5 else "xc:#3c3c3c", ru + "/data/ra/badges/%s.png" % name], stderr=subprocess.DEVNULL)
     subprocess.run(["convert", "-size", "64x64", "xc:#3c3c3c", ru + "/data/ra/badges/%s_lock.png" % name], stderr=subprocess.DEVNULL)
@@ -186,6 +188,75 @@ PY
     # (the badges pop in 1 s after the selection rests, left to right: none yet at 0.3 s)
     pxa() { convert "$OUT/ra-ui-a-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
     set -- $(pxa 856 850); [ "${1:-255}" -lt 100 ] || { echo "FAIL ra-ui: the badges are up at once, not 2 s in ($*)"; fail=1; }
+    # the whole list (the Achievements page, from the same answers): X on the game, its first row Achievements, A opens
+    # it: 5 of 14, the unlocked newest first, then the locked in the set's order, five rows a page; DOWN, L / R a page
+    # (the last page ends on the last row), a tap on a row picks it; B back to the game page, B again closed; and from
+    # the home screen, a tap on the trophy button under the shelf opens it straight away (shots: $OUT/ra-page-*.png)
+    ra_run() {
+        n=$1; scr=$2; shift 2
+        env BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_RA_MEDIA=http://127.0.0.1:9 "$@" "$HERE/banana-ui" --headless "$OUT/ra-$n-" --size 1440x1080 \
+            --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+            --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$RD/roms" --data "$RD/data" --script "$scr" 2> "$OUT/ra-$n.log" ||
+            { echo "FAIL ra-$n: banana-ui exited $?"; fail=1; }
+    }
+    ra_check() { grep -qF -- "$2" "$OUT/ra-$1.log" || { echo "FAIL ra-$1: no '$2' ($(grep -E 'achstate|achievements' "$OUT/ra-$1.log" | tr '\n' ' ' | cut -c1-400))"; fail=1; }; }
+    RD=$RU; touch "$RD"/data/ra/*.json	# (the answers kept just now: no asking again)
+    ra_run page "home 0; wait 300; sleep 500; wait 2000; press x; shot game; press a; achstate 3000; shot list; press down; press r; achstate; shot locked; \
+        press r; achstate; press r; achstate; press l; achstate; shot back; touch 1 320 190; achstate; press b; achstate; press b; achstate; \
+        shot home2; touch 1 322 478; achstate 3000; shot touch"
+    ra_check page "achstate: ok 14 5 0 0 rows=Lap 4*|Lap 3*|Lap 2*|Lap 1*|Lap 0*"
+    ra_check page "achstate: ok 14 5 6 5 rows=Lap 5|Lap 6|Lap 7|Lap 8|Lap 9"
+    ra_check page "achstate: ok 14 5 11 9 rows=Lap 9|Lap 10|Lap 11|Lap 12|Lap 13"
+    ra_check page "achstate: ok 14 5 13 9 rows="
+    ra_check page "achstate: ok 14 5 8 4 rows=Lap 0*|Lap 5|Lap 6|Lap 7|Lap 8"
+    ra_check page "achstate: ok 14 5 6 4 rows="
+    [ "$(grep -c 'achstate: closed' "$OUT/ra-page.log")" = 2 ] || { echo "FAIL ra-page: B didn't go back to the game page, then out"; fail=1; }
+    ra_check page "achievements 0: ok 14 5 0 0"
+    pxp() { convert "$OUT/ra-$1.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.g)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
+    # (the newest one's badge, orange, on the first row and in full on the top screen; a locked row's grey _lock badge)
+    set -- $(pxp page-list-bot 122 188); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-page: the first row isn't the newest unlocked ($*)"; fail=1; }
+    set -- $(pxp page-list-top 232 527); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-page: the picked one's badge isn't on the top screen ($*)"; fail=1; }
+    set -- $(pxp page-locked-bot 122 306); [ "${1:-0}" -gt 20 ] && [ "${1:-0}" -lt 90 ] && [ "${1:-0}" = "${3:-x}" ] || { echo "FAIL ra-page: a locked row's badge isn't grey ($*)"; fail=1; }
+    # a game RetroAchievements doesn't know (no hash or name in the console's list): the page says so
+    RN=$OUT/ra-noset; rm -rf "$RN"; cp -r "$RU" "$RN"; rm -f "$RN"/data/ra/game-*.json "$RN"/data/ra/hashes.tsv
+    echo '[{"ID": 778, "Title": "Another Game", "Hashes": ["00000000000000000000000000000000"]}]' > "$RN/data/ra/list-18.json"
+    RD=$RN; ra_run noset "home 0; wait 300; press x; press a; achstate 3000; shot none"
+    ra_check noset "achstate: noset 0 0 0 0"
+    # the badges load as their rows show, never the whole list's: 30 achievements, none of their badges on the card, a
+    # stand-in for the badge server (BANANA_RA_MEDIA; a cyan picture for every one). The top screen's 12 come with the
+    # game's answer; on the page's third page (rows 10-14) 12, 13 and 14 are fetched and drawn, 15-29 never asked for
+    RL=$OUT/ra-lazy; rm -rf "$RL"; cp -r "$RU" "$RL"; rm -f "$RL"/data/ra/badges/*
+    python3 - "$RL" <<'PY'
+import json, sys
+ach = {}
+for i in range(30):
+    a = {"BadgeName": "8%04d" % i, "Title": "Peel %d" % i, "DisplayOrder": i, "Points": 5, "Description": "Peel number %d." % i}
+    if i < 3: a["DateEarned"] = "2026-11-%02d 10:00:00" % (i + 1)
+    ach[str(2000 + i)] = a
+json.dump({"ID": 777, "Title": "Banana Kart DS", "Achievements": ach}, open(sys.argv[1] + "/data/ra/game-777.json", "w"))
+PY
+    convert -size 64x64 xc:'#00c8c8' "$RL/badge.png" 2>/dev/null
+    python3 -I -c '
+import http.server, sys
+png = open(sys.argv[1], "rb").read()
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        open(sys.argv[2], "a").write(self.path + "\n")
+        self.send_response(200 if self.path.startswith("/Badge/") else 404); self.end_headers()
+        if self.path.startswith("/Badge/"): self.wfile.write(png)
+    def log_message(self, *a): pass
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[3], "w").write(str(s.server_address[1]))
+s.serve_forever()' "$RL/badge.png" "$RL/asked.log" "$RL/port" & RLPID=$!
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$RL/port" ] && break; sleep 0.2; done
+    RD=$RL; ra_run lazy "home 0; wait 300; sleep 500; wait 2000; sleep 1500; press x; press a; achstate 3000; press r; press r; achstate; sleep 1500; achstate; shot page3" \
+        BANANA_RA_MEDIA="http://127.0.0.1:$(cat "$RL/port" 2>/dev/null)"
+    kill $RLPID 2>/dev/null; wait $RLPID 2>/dev/null || true	# (killed: 143, not a failure under set -e)
+    ra_check lazy "achstate: ok 30 3 10 10 rows=Peel 10|Peel 11|Peel 12|Peel 13|Peel 14"
+    for i in 12 13 14; do [ -s "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] || { echo "FAIL ra-lazy: row $i's badge wasn't fetched as it showed"; fail=1; }; done
+    for i in 15 16 20 29; do [ -e "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] && { echo "FAIL ra-lazy: badge $i was fetched without its row showing"; fail=1; }; done
+    grep -qv '^/Badge/8[0-9]*\(_lock\)\?\.png$' "$RL/asked.log" && { echo "FAIL ra-lazy: asked the stand-in for $(grep -v '^/Badge/' "$RL/asked.log" | head -2)"; fail=1; }
+    set -- $(pxp lazy-page3-bot 122 424); [ "${1:-255}" -lt 60 ] && [ "${2:-0}" -gt 150 ] || { echo "FAIL ra-lazy: a fetched badge isn't drawn on its row ($*)"; fail=1; }
 else echo "FAIL ra-ui: no hash for the fixture's DS game"; fail=1; fi
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }

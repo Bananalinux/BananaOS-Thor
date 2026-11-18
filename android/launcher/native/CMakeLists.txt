@@ -42,7 +42,7 @@ set(CORE_SRC
 	src/nds/townmap.cpp src/nds/guide.cpp src/nds/ram.cpp src/nds/logic.cpp src/nds/session.cpp src/nds/romfile.cpp
 	src/gba/gen3live.cpp src/gba/host.cpp src/gba/panel.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp src/gba/gen3map.cpp
 	src/gba/expansion.cpp
-	src/settings_bshare.cpp
+	src/settings_bshare.cpp src/ra_browse.cpp src/settings_achievements.cpp
 	src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp

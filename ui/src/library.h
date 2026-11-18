@@ -85,6 +85,10 @@ namespace banana
 		static bool appsShelfTile(const std::string& systemId);	// one tile in Apps opens it
 		int pendingLaunch() const { return launchGame; }
 		void clearLaunch() { launchGame = -1; }
+		// a game's Achievements page asked for from the menu (a tap on the Thor OLED theme's achievements): its index, -1
+		// none; the host opens it (Settings' game page, then its Achievements page) and clears it
+		int pendingAchievements() const { return achGame; }
+		void clearAchievements() { achGame = -1; }
 		const Shelf& shelf(int i) const { return shelves[i]; }
 		int currentShelf() const { return lib; }
 		// the game's own system and entry, for a game of the current shelf (favourites point into their system)
@@ -122,6 +126,7 @@ namespace banana
 		int openLibrary(int sys) override;
 		void backToHome() override {}
 		void launch(int game) override { launchGame = game; }
+		void openAchievements(int game) override { achGame = game; }
 		void toggleSystemFav(int sys) override;
 		void toggleGameFav(int game) override;
 		int resumeGame(int sys) override;
@@ -152,7 +157,7 @@ namespace banana
 		std::map<std::string, Stat> stats;			// "<system>/<rel>"
 		std::map<std::string, Titles> titles;
 		std::set<std::string> matched;				// "<system>/<file name without .ext>": a cover picked by name (#28)		// "<system>/<rel>": the game page's name and sort title
-		int lib = 0, home = 0, launchGame = -1;
+		int lib = 0, home = 0, launchGame = -1, achGame = -1;
 		bool changed = false;
 		std::string query;
 

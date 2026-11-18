@@ -69,6 +69,27 @@ int main(int argc, char** argv)
 		assert(id("Dawn of Shovel") == 0);			// (hacks never)
 		assert(id("Mario Party DS (Europe)") == 4);
 	}
+	// a game's whole list from the server's answer (the Achievements page): every achievement, the unlocked first,
+	// newest first (a hardcore unlock's date over the softcore one), then the locked in the set's DisplayOrder; the
+	// totals; the description kept; nothing for an answer that isn't one
+	{
+		const char* js = R"({"ID": 5, "Title": "Peel Quest", "Achievements": {
+			"11": {"ID": 11, "BadgeName": "b11", "Title": "Third", "Description": "Locked, order 3", "Points": 10, "DisplayOrder": 3},
+			"12": {"ID": 12, "BadgeName": "b12", "Title": "Old", "Description": "Earned first", "Points": 5, "DisplayOrder": 9, "DateEarned": "2026-01-02 10:00:00"},
+			"13": {"ID": 13, "BadgeName": "b13", "Title": "New", "Description": "Earned last, hardcore", "Points": 25, "DisplayOrder": 8,
+			       "DateEarned": "2026-03-01 10:00:00", "DateEarnedHardcore": "2026-03-01 10:00:00"},
+			"14": {"ID": 14, "BadgeName": "b14", "Title": "First", "Description": "Locked, order 1", "Points": 50, "DisplayOrder": 1},
+			"15": {"ID": 15, "BadgeName": "b15", "Title": "Second", "Description": "", "Points": 0, "DisplayOrder": 1}}})";
+		RaList l = ra::parseList(js);
+		assert(l.title == "Peel Quest" && l.items.size() == 5);
+		const char* order[] = { "New", "Old", "First", "Second", "Third" };
+		for (int i = 0; i < 5; i++) assert(l.items[i].title == order[i]);
+		assert(l.items[0].earned && l.items[0].hardcore && l.items[0].date == "2026-03-01 10:00:00");
+		assert(l.items[1].earned && !l.items[1].hardcore && l.items[1].desc == "Earned first");
+		assert(!l.items[2].earned && l.items[2].badge == "b14" && l.items[2].points == 50);
+		assert(l.earned == 2 && l.points == 90 && l.pointsEarned == 30);
+		assert(ra::parseList("").items.empty() && ra::parseList("[1,2]").items.empty() && ra::parseList("{\"Achievements\": []}").items.empty());
+	}
 	assert(ra::consoleOf("nds") == 18 && ra::consoleOf("gba") == 5 && ra::consoleOf("pico8") == 0);
 	printf("ra-test: all passed\n");
 	return 0;

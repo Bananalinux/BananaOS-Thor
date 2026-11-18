@@ -228,6 +228,17 @@ static std::string replaceAll(std::string s, const std::string& from, const std:
 }
 
 // ---- the Source with a few host settings on top -------------------------------------------------------------------
+// a game's own page (X on a game in the library; Settings' game page) for game g of the current shelf
+static void openGamePage(banana::Settings& st, Library& lib, int g)
+{
+	const std::string& path = lib.gameAt(g).path;
+	const std::string key = lib.gameKey(g);
+	const auto t = lib.gameTitles(key);
+	const std::string rx = rocknixSystem(lib.systemOf(g));
+	st.openGame(lib.gameAt(g).title, path.substr(path.rfind('/') + 1), lib.systemOf(g).id == "nds" && rx.empty(), key, t.name, t.sort, path,
+		lib.gameAt(g).scraped, rx, lib.systemOf(g).id);
+}
+
 struct Host : Library
 {
 	using Library::Library;
@@ -1387,12 +1398,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!settings.isOpen() && it->second == Key::SELECT) { settings.openSearch(lib.searchQuery()); logf("press select: search open"); continue; }
 			if (!settings.isOpen() && it->second == Key::X && ui.view() == rnds::UI::LIBRARY && ui.gameIndex() >= 0)
 			{
-				const std::string& path = lib.gameAt(ui.gameIndex()).path;
-				std::string key = lib.gameKey(ui.gameIndex());
-				auto t = lib.gameTitles(key);
-				const std::string rx = rocknixSystem(lib.systemOf(ui.gameIndex()));
-				settings.openGame(lib.gameAt(ui.gameIndex()).title, path.substr(path.rfind('/') + 1), lib.systemOf(ui.gameIndex()).id == "nds" && rx.empty(), key, t.name, t.sort, path, lib.gameAt(ui.gameIndex()).scraped, rx);
-				logf("press x: game page for %s", path.c_str());
+				openGamePage(settings, lib, ui.gameIndex());
+				logf("press x: game page for %s", lib.gameAt(ui.gameIndex()).path.c_str());
 				continue;
 			}
 			if (!settings.isOpen() && (it->second == Key::A || it->second == Key::X) && ui.view() == rnds::UI::HOME && ui.systemIndex() >= 0 &&
@@ -1942,7 +1949,23 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			logf("bench: %d frames, %.2f ms average, %.2f ms worst (drawing %.2f / %.2f; the worker %.2f / %.2f), %d of %d screens unchanged, %.1f%% of pixels drawn again", n, total / n, worst,
 				draw / n, drawWorst, work / n, workWorst, be.skipped, 2 * n, 100.0 * be.redrawn / (2.0 * n * be.width() * be.height()));
 		}
+		else if (op == "achstate")
+		{
+			// achstate [ms]: the Achievements page's state (real time until the list is there, up to ms; default 0)
+			int ms = 0; cs >> ms;
+			for (int i = 0; i < ms / 10 && settings.achState().compare(0, 7, "working") == 0; i++) usleep(10000);
+			settings.update(now);
+			logf("achstate: %s rows=%s", settings.achState().c_str(), settings.achRows().c_str());
+		}
 		else if (!op.empty()) { logf("unknown command %s", op.c_str()); return 2; }
+		if (lib.pendingAchievements() >= 0)
+		{
+			const int g = lib.pendingAchievements();
+			lib.clearAchievements();
+			openGamePage(settings, lib, g);
+			settings.openAchievements();
+			logf("achievements %d: %s", g, settings.achState().c_str());
+		}
 		if (settings.isOpen()) { settings.update(now); settings.update(now); }
 		if (lib.pendingLaunch() >= 0)
 		{
@@ -3320,13 +3343,9 @@ int main(int argc, char** argv)
 			int g = ui->gameIndex();
 			if (ui->view() == rnds::UI::LIBRARY && g >= 0 && g < lib.gameCount())
 			{
-				const std::string& path = lib.gameAt(g).path;
-				std::string key = lib.gameKey(g);
-				auto t = lib.gameTitles(key);
 				ui->touchCancel();
 				settingsView.setVariant(settings["theme"]);
-				const std::string rx = rocknixSystem(lib.systemOf(g));
-				settingsView.openGame(lib.gameAt(g).title, path.substr(path.rfind('/') + 1), lib.systemOf(g).id == "nds" && rx.empty(), key, t.name, t.sort, path, lib.gameAt(g).scraped, rx);
+				openGamePage(settingsView, lib, g);
 				rep.key = Key::NONE;
 				sound.play("select");
 				dirty = true;
@@ -4541,6 +4560,23 @@ int main(int argc, char** argv)
 		{
 			if (launchPath(lib, launchLater)) { logf("launch file: %s started after the rescan", launchLater.c_str()); launchLater.clear(); }
 			else if (now > launchLaterUntil) { logf("launch file: no game at %s (20 s)", launchLater.c_str()); launchLater.clear(); }
+		}
+		if (lib.pendingAchievements() >= 0)
+		{
+			// a tap on a game's achievements (the Thor OLED theme): its game page, then its Achievements page over it
+			const int a = lib.pendingAchievements();
+			lib.clearAchievements();
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (!settingsView.isOpen() && a < lib.gameCount())
+			{
+				ui->touchCancel();
+				settingsView.setVariant(settings["theme"]);
+				openGamePage(settingsView, lib, a);
+				settingsView.openAchievements();
+				rep.key = Key::NONE;
+				sound.play("select");
+				dirty = true;
+			}
 		}
 		int g = lib.pendingLaunch();
 		if (g >= 0)

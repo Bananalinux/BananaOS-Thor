@@ -56,6 +56,27 @@ int main(int argc, char** argv)
 	}
 	v.close();
 
+	// a 60 fps clip comes at most 30 a second (a dimmed background: half the frames to draw)
+	{
+		const std::string clip60 = dir + "/video-test-60.mp4";
+		const std::string mk60 = "ffmpeg -loglevel error -y -f lavfi -i testsrc=s=64x48:r=60 -t 3 -pix_fmt yuv420p -c:v libx264 '" + clip60 + "'";
+		CHECK(system(mk60.c_str()) == 0, "the 60 fps clip couldn't be made");
+		VideoPlayer v60;
+		CHECK(v60.open(clip60, 32, 24, 1.0f), "open 60");
+		std::vector<uint32_t> p2;
+		int w2, h2, frames = 0;
+		uint64_t sr = 0;
+		// (the first frame, then 1.5 s counted)
+		for (int i = 0; i < 300 && !v60.take(sr, p2, w2, h2); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		auto t0 = std::chrono::steady_clock::now();
+		while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(1500))
+		{
+			if (v60.take(sr, p2, w2, h2)) frames++;
+			std::this_thread::sleep_for(std::chrono::milliseconds(3));
+		}
+		CHECK(frames >= 30 && frames <= 50, "a 60 fps clip gave %d frames in 1.5 s (wanted ~45: 30 a second)", frames);
+		v60.close();
+	}
 	// uploadXRGB = upload of the same picture as RGBA: pixels, runs, opaque, the solid interior
 	SoftBackend be(64, 48);
 	const int W = 7, H = 5;

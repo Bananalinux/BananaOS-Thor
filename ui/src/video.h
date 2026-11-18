@@ -34,6 +34,8 @@ namespace banana
 		// ms until the next frame is due (for the menu's wake), -1 when nothing plays
 		int nextFrameMs() const;
 		static bool supported();
+		// the decoder the last video opened with (h264_v4l2m2m: the handheld's own; else FFmpeg's)
+		std::string decoderName() const { std::lock_guard<std::mutex> l(m); return hwName; }
 
 	private:
 		void run(std::string path, int outW, int outH, float dim);
@@ -44,6 +46,7 @@ namespace banana
 		std::atomic<bool> stop{ false }, failed{ false };
 		mutable std::mutex m;
 		std::vector<uint32_t> frame;
+		std::string hwName;
 		int fw = 0, fh = 0;
 		uint64_t frameSerial = 0;
 		std::atomic<int64_t> nextDueMs{ -1 };	// monotonic ms the worker shows its next frame at

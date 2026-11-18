@@ -86,6 +86,7 @@ namespace banana
 		AVFormatContext* fmt = nullptr;
 		AVCodecContext* dec = nullptr;
 		SwsContext* sws = nullptr;
+		AVFrame* dstf = nullptr;	// (the scaled picture's frame: scaled's memory)
 		AVPacket* pkt = av_packet_alloc();
 		AVFrame* fr = av_frame_alloc();
 		int vs = -1;
@@ -98,17 +99,40 @@ namespace banana
 			vs = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
 			if (vs < 0) { fail(); break; }
 			AVStream* st = fmt->streams[vs];
-			const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
-			if (!codec) { fail(); break; }
-			dec = avcodec_alloc_context3(codec);
-			if (!dec || avcodec_parameters_to_context(dec, st->codecpar) < 0) { fail(); break; }
-			dec->thread_count = 2;
-			if (avcodec_open2(dec, codec, nullptr) < 0) { fail(); break; }
+			// the handheld's own video decoder first, where FFmpeg has a V4L2 one for the codec and the kernel one (the AYN
+			// Thor: qcom-iris, h264_v4l2m2m): the CPU then only scales. Else FFmpeg's, without the deblocking filter (a
+			// dimmed background: the picture barely changes, the decoding costs a good part less)
+			const AVCodec* codec = nullptr;
+			if (!getenv("BANANA_VIDEO_SW"))
+			{
+				const char* hw = st->codecpar->codec_id == AV_CODEC_ID_H264 ? "h264_v4l2m2m" : st->codecpar->codec_id == AV_CODEC_ID_HEVC ? "hevc_v4l2m2m" :
+					st->codecpar->codec_id == AV_CODEC_ID_VP9 ? "vp9_v4l2m2m" : nullptr;
+				if (hw && (codec = avcodec_find_decoder_by_name(hw)))
+				{
+					dec = avcodec_alloc_context3(codec);
+					if (!dec || avcodec_parameters_to_context(dec, st->codecpar) < 0 || avcodec_open2(dec, codec, nullptr) < 0)
+					{
+						if (dec) avcodec_free_context(&dec);
+						codec = nullptr;
+					}
+				}
+			}
+			if (!codec)
+			{
+				codec = avcodec_find_decoder(st->codecpar->codec_id);
+				if (!codec) { fail(); break; }
+				dec = avcodec_alloc_context3(codec);
+				if (!dec || avcodec_parameters_to_context(dec, st->codecpar) < 0) { fail(); break; }
+				dec->thread_count = 2;
+				dec->skip_loop_filter = AVDISCARD_ALL;
+				if (avcodec_open2(dec, codec, nullptr) < 0) { fail(); break; }
+			}
+			{ std::lock_guard<std::mutex> l(m); hwName = codec->name; }
 			// every other stream dropped as it is read (the sound: the background is silent)
 			for (unsigned i = 0; i < fmt->nb_streams; i++) if ((int)i != vs) fmt->streams[i]->discard = AVDISCARD_ALL;
 			const double tb = av_q2d(st->time_base);
 			int64_t start = -1;				// monotonic ms the loop's first frame was shown at
-			double firstPts = -1, lastPts = 0;
+			double firstPts = -1, lastPts = 0, shownPts = -1;	// (shownPts: the last frame let through, the 30 a second cap)
 			int sw = 0, sh = 0;					// the scaled frame (covering outW x outH), cut to its middle
 			std::vector<uint8_t> scaled;
 			std::vector<uint32_t> buf;
@@ -125,6 +149,7 @@ namespace banana
 					if (av_seek_frame(fmt, vs, st->start_time != AV_NOPTS_VALUE ? st->start_time : 0, AVSEEK_FLAG_BACKWARD) < 0) { fail(); break; }
 					start = -1;
 					firstPts = -1;
+					shownPts = -1;
 					continue;
 				}
 				if (pkt->stream_index != vs) { av_packet_unref(pkt); continue; }
@@ -133,6 +158,20 @@ namespace banana
 				if (r < 0 && r != AVERROR(EAGAIN)) continue;
 				while (!stop && avcodec_receive_frame(dec, fr) == 0)
 				{
+					// at most 30 a second (a dimmed background: a 60 fps clip drew the whole top screen 60 times a second,
+					// ~60% of a core on the Thor): a frame sooner than 1/30 s after the last one shown is left out before
+					// it is scaled
+					{
+						int64_t ft = fr->best_effort_timestamp;
+						if (ft != AV_NOPTS_VALUE && shownPts >= 0 && ft * tb - shownPts < 1.0 / 30 - 0.002 && ft * tb >= shownPts)
+						{
+							// (the menu waits for nextDueMs: left at the shown frame's time, already past, it woke and drew
+							// again at once, all the time; the next frame shown is 1/30 s after the last)
+							if (firstPts >= 0) nextDueMs = start + (int64_t)((shownPts + 1.0 / 30 - firstPts) * 1000);
+							continue;
+						}
+						if (ft != AV_NOPTS_VALUE) shownPts = ft * tb;
+					}
 					if (fr->width <= 0 || fr->height <= 0) continue;
 					if (!sw)
 					{
@@ -142,12 +181,22 @@ namespace banana
 						scaled.assign((size_t)sw * sh * 4, 0);
 						buf.assign((size_t)outW * outH, 0xff000000u);
 					}
-					sws = sws_getCachedContext(sws, fr->width, fr->height, (AVPixelFormat)fr->format, sw, sh, AV_PIX_FMT_BGRA,
-											   SWS_BILINEAR, nullptr, nullptr, nullptr);
-					if (!sws) { fail(); break; }
-					uint8_t* dst[4] = { scaled.data(), nullptr, nullptr, nullptr };
-					int dstStride[4] = { sw * 4, 0, 0, 0 };
-					sws_scale(sws, fr->data, fr->linesize, 0, fr->height, dst, dstStride);
+					// (scaled on 4 threads, fast bilinear: a dimmed background; one thread at full quality took ~60% of a
+					// core on the Thor at 30 frames a second)
+					if (!sws)
+					{
+						sws = sws_alloc_context();
+						if (!sws) { fail(); break; }
+						sws->threads = 1;
+						sws->flags = SWS_FAST_BILINEAR;
+					}
+					if (!dstf && !(dstf = av_frame_alloc())) { fail(); break; }
+					dstf->format = AV_PIX_FMT_BGRA;
+					dstf->width = sw;
+					dstf->height = sh;
+					dstf->data[0] = scaled.data();
+					dstf->linesize[0] = sw * 4;
+					if (sws_scale_frame(sws, dstf, fr) < 0) { fail(); break; }
 					// its middle, dimmed, opaque, as 0xffRRGGBB words (BGRA's bytes, B G R A, on a little-endian CPU; the
 					// buffer the menu took last time came back empty: made again)
 					const int x0 = (sw - outW) / 2, y0 = (sh - outH) / 2;
@@ -174,6 +223,9 @@ namespace banana
 					for (int64_t now = monoNowMs(); !stop && now < due; now = monoNowMs())
 						std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(20, due - now)));
 					if (monoNowMs() - due > 1000) { start += monoNowMs() - due; }	// (fell behind: no rush to catch up)
+					// (until the next frame is decoded and its time known, the menu's wake is a frame on from this one: left at
+					// this one's time, already past, the menu woke and drew again and again while the decoder worked)
+					nextDueMs = due + 1000 / 30;
 					std::lock_guard<std::mutex> l(m);
 					frame.swap(buf);
 					fw = outW;
@@ -184,7 +236,8 @@ namespace banana
 			}
 		} while (false);
 		nextDueMs = -1;
-		if (sws) sws_freeContext(sws);
+		if (sws) sws_free_context(&sws);
+		if (dstf) { dstf->data[0] = nullptr; av_frame_free(&dstf); }
 		if (dec) avcodec_free_context(&dec);
 		if (fmt) avformat_close_input(&fmt);
 		av_frame_free(&fr);

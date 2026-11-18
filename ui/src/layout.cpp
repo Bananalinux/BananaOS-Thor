@@ -698,7 +698,15 @@ namespace banana
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
-			if (nId == HOOK("videoAge")) { usedTime = true; out = EV(videoShowing ? now - videoShownAt : 0.0); return true; }
+			if (nId == HOOK("videoAge"))
+			{
+				// (time-driven only while a theme can still be fading on it: after 1.5 s the frames are the video's own,
+				// 30 a second. Always on, the menu drew 60 a second for as long as a video played: a whole core)
+				const double age = videoShowing ? now - videoShownAt : 0.0;
+				if (videoShowing && age < 1500) usedTime = true;	// (not showing: the video's own wake starts it)
+				out = EV(std::min(age, 1500.0));
+				return true;
+			}
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
 			if (nId == HOOK("screenX")) { out = EV((double)scrArea[0]); return true; }
@@ -1355,7 +1363,7 @@ namespace banana
 			int vw = 0, vh = 0;
 			if (video.take(videoSerial, px, vw, vh)) { videoTex = m->be->uploadXRGB(std::move(px), vw, vh); videoTexSrc = src; }
 			if (!videoTex || videoTexSrc != src || videoTex->w <= 0 || videoTex->h <= 0) return;
-			if (!videoShowing) videoShownAt = now;	// (the hook "videoAge": ms since its frames came up)
+			if (!videoShowing) { videoShownAt = now; fprintf(stderr, "banana-ui: video: %s with %s\n", src.substr(src.rfind('/') + 1).c_str(), video.decoderName().c_str()); }	// (the hook "videoAge": ms since its frames came up)
 			videoShowing = true;
 			uint32_t tc = 0xffffffff;
 			color(c, K("tint"), tc);

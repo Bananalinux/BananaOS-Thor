@@ -1444,6 +1444,8 @@ namespace banana
 			setConfValue("/data/bananads/bananads.conf", "firmware.language", v);
 			return;
 		}
+		if (it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME)
+			levelSetAt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 		if (it.kind == Item::BRIGHTNESS)
 		{
 			int pm = atoi(v.c_str()), i = it.key == "bottom" ? 1 : 0;
@@ -2749,6 +2751,8 @@ namespace banana
 	{
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
+
+	bool Settings::ownLevelChange() const { return steadyMs() - levelSetAt < 1500; }
 
 	// a label too long for its box: "..." at its end, or, while its row is the one picked, a marquee (rnds::marqueeOffset)
 	// that runs from when it was first drawn picked. Returns the width drawn (the box's or less)

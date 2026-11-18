@@ -155,6 +155,11 @@ ts_run rxsleep "home 0; section Power; press a; press a; sleep 300" BANANA_ROCKN
 ts_check rxsleep "press a: settings closed"
 grep -qx 'sleep-now' "$TS/handheld.log" 2>/dev/null || { echo "FAIL thor sleep: the Sleep row didn't run handheld sleep-now: $(cat "$TS/handheld.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
 [ ! -e "$TS/sleep-now" ] || { echo "FAIL thor sleep: the Sleep row asked bananad under ROCKNIX"; fail=1; }
+# the level card (ROCKNIX's osd-watch: every change of a level, the menu's own too): the menu's own slider just moved
+# is no news, a level changed elsewhere is (osdown: the menu changed one itself in the last moment)
+ts_run osdown "home 0; osdown; quick; press left; osdown" BANANA_SYSSTAT="$TS/sysstat"
+ts_check osdown "osdown: no"
+ts_check osdown "osdown: yes"
 # the theme's fades (no iris at these shapes): a game ending (black to the menu), the boot into the menu, the arrival,
 # the menu to the shutdown; each frame drawn at the screens' sizes, the first and last as they should be
 ts_run fades "home 0; wait 2400; trans game fade-game-0 0; trans game fade-game-110 110; trans game fade-game-220 220; trans boot fade-boot-130 130; \

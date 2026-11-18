@@ -165,4 +165,8 @@ fi
 export BANANA_DISPLAY=sdl SDL_VIDEODRIVER=wayland
 export BANANA_TOP="${WLR_CON:-DSI-2}"
 
+# the volume and brightness keys' level card (ROCKNIX's input_sense changes them; no bananad to say so): osd-watch
+# follows both and tells the menu, this process after the exec below; it ends with it
+/usr/libexec/banana/osd-watch $$ </dev/null >/dev/null 2>&1 &
+
 exec /usr/bin/banana-ui --systems "${RUN}/systems.conf" --roms /data/roms --data "${DATA}" >>"${LOG}" 2>&1

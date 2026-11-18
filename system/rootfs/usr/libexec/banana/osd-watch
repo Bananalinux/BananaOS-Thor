@@ -1,0 +1,79 @@
+#!/bin/sh
+# The menu's level card for the volume and the brightness where no bananad says so (ROCKNIX, the AYN Thor: its own
+# input_sense changes them, by its volume and brightness scripts). Follows the sound server's default sink (pactl
+# subscribe: an event when a sink changes, its level then read as the menu's volume script reads it) and the two
+# screens' backlights (BANANA_BACKLIGHT_TOP / _BOTTOM, start_banana.sh's; sysfs has no event for a brightness, so they
+# are read 4 times a second, with the shell's own read). A new level is written as bananad's osd() writes it,
+# "volume 85" / "brightness 40" in /run/banana/osd, and banana-ui gets SIGUSR2. Nothing at the start, for a panel
+# switched off or back on (a game's unused screen, backlight off/on), or for an unchanged level.
+#   osd-watch <banana-ui's pid>          until that process is gone (start_banana.sh: its own pid, before its exec)
+# (host tests: BANANA_SYS, BANANA_RUN, BANANA_PACTL, BANANA_VOLUME, BANANA_OSD_INTERVAL)
+UI=$1
+case $UI in ''|*[!0-9]*) echo "osd-watch <banana-ui's pid>" >&2; exit 2 ;; esac
+SYS=${BANANA_SYS:-/sys}
+RUN=${BANANA_RUN:-/run/banana}
+PACTL=${BANANA_PACTL:-pactl}
+VOLUME=${BANANA_VOLUME:-/usr/libexec/banana/volume}
+EVERY=${BANANA_OSD_INTERVAL:-0.25}
+B=$SYS/class/backlight
+# (pactl's socket: ROCKNIX's sound server's, under its runtime dir)
+[ -z "$XDG_RUNTIME_DIR" ] && [ -d /var/run/0-runtime-dir ] && export XDG_RUNTIME_DIR=/var/run/0-runtime-dir
+mkdir -p "$RUN"
+
+osd() {
+    printf '%s %s\n' "$1" "$2" > "$RUN/osd.new" && mv -f "$RUN/osd.new" "$RUN/osd" && kill -USR2 "$UI" 2>/dev/null
+}
+# a panel's level in percent of its maximum; "" when it has none
+pct() {
+    [ -n "$1" ] || return 0
+    read -r m < "$B/$1/max_brightness" 2>/dev/null && read -r c < "$B/$1/brightness" 2>/dev/null || return 0
+    [ "$m" -gt 0 ] 2>/dev/null && echo $(( (c * 100 + m / 2) / m ))
+}
+raw() { [ -n "$1" ] && read -r c < "$B/$1/brightness" 2>/dev/null && echo "$c"; }
+
+# the volume: pactl subscribe into a fifo, read by a child of this one; both started again if the server goes away
+FIFO=$RUN/osd-watch.fifo.$$
+PA=; RD=
+volume_start() {
+    rm -f "$FIFO"; mkfifo "$FIFO" 2>/dev/null || return 0
+    "$PACTL" subscribe > "$FIFO" 2>/dev/null &
+    PA=$!
+    (
+        last=$("$VOLUME" get 2>/dev/null)
+        while IFS= read -r l; do
+            case $l in
+            *"'change' on sink #"*)
+                v=$("$VOLUME" get 2>/dev/null)
+                [ -n "$v" ] && [ "$v" != "$last" ] && { last=$v; osd volume "$v"; }
+                ;;
+            esac
+        done
+    ) < "$FIFO" &
+    RD=$!
+}
+volume_stop() {
+    [ -n "$PA" ] && kill "$PA" 2>/dev/null
+    [ -n "$RD" ] && kill "$RD" 2>/dev/null
+    PA=; RD=
+    rm -f "$FIFO"
+}
+trap 'volume_stop; exit 0' TERM INT HUP
+
+TOP=${BANANA_BACKLIGHT_TOP}; BOT=${BANANA_BACKLIGHT_BOTTOM}
+t=$(raw "$TOP"); b=$(raw "$BOT")
+volume_start
+k=0
+while kill -0 "$UI" 2>/dev/null; do
+    sleep "$EVERY"
+    nt=$(raw "$TOP"); nb=$(raw "$BOT")
+    # (a change to or from 0 is a screen switched off or on, not a level picked)
+    if [ "$nt" != "$t" ] && [ "${nt:-0}" != 0 ] && [ "${t:-0}" != 0 ]; then osd brightness "$(pct "$TOP")"
+    elif [ "$nb" != "$b" ] && [ "${nb:-0}" != 0 ] && [ "${b:-0}" != 0 ]; then osd brightness "$(pct "$BOT")"
+    fi
+    t=$nt; b=$nb
+    # pactl gone (the server restarted): again, every 2 s or so
+    k=$((k + 1))
+    if [ $((k % 8)) = 0 ] && { [ -z "$PA" ] || ! kill -0 "$PA" 2>/dev/null; }; then volume_stop; volume_start; fi
+done
+volume_stop
+exit 0

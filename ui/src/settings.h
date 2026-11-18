@@ -63,6 +63,9 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		// a screen's brightness or the volume changed by the menu's own rows in the last 1.5 s: a level card from outside
+		// (ROCKNIX's osd-watch sees every change) would only repeat the slider
+		bool ownLevelChange() const;
 		// (the tests) the page and its selected row: "group|grid sel=N section|label|key|file|value|kind"
 		std::string rowState() const
 		{
@@ -246,6 +249,7 @@ namespace banana
 		void popup(const std::string& l1, const std::string& l2);
 
 	private:
+		double levelSetAt = -1e18;	// (ownLevelChange) when a brightness or volume row last changed a level, steady ms
 		struct Item
 		{
 			std::string section, icon, label, help;

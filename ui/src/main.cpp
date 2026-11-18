@@ -1328,6 +1328,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
+		else if (op == "osdown") logf("osdown: %s", settings.ownLevelChange() ? "yes" : "no");	// osdown: the menu changed a level itself just now
 		else if (op == "section") { std::string sec; std::getline(cs >> std::ws, sec); if (!settings.isOpen()) settings.open(); settings.openSection(sec); logf("section %s open", sec.c_str()); }	// section <name>: a settings page
 		else if (op == "setupstate") { settings.update(now); logf("setupstate: %s", settings.setupState().c_str()); }
 		else if (op == "setupagain") { settings.setup(false); logf("setup open (again)"); }
@@ -4571,7 +4572,8 @@ int main(int argc, char** argv)
 						struct stat st;
 						std::ifstream f("/run/banana/osd");
 						std::string what; int pct = -1;
-						if (stat("/run/banana/osd", &st) == 0 && time(nullptr) - st.st_mtime <= 2 && (f >> what >> pct) && pct >= 0)
+						// (and not one the menu's own slider made: osd-watch, ROCKNIX's, sees those too)
+						if (stat("/run/banana/osd", &st) == 0 && time(nullptr) - st.st_mtime <= 2 && (f >> what >> pct) && pct >= 0 && !settingsView.ownLevelChange())
 						{
 							osdLabel = what == "brightness" ? "Brightness" : "Volume";
 							osdPercent = pct;

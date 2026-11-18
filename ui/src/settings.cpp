@@ -626,6 +626,11 @@ namespace banana
 			{ "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" }, Item::BRIGHTNESS);
 		add(D, "picture", "Bottom brightness", "How bright the bottom screen is. F + volume changes both screens anywhere, in games too.", "", "bottom",
 			{ "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" }, Item::BRIGHTNESS);
+		// (as ROCKNIX's frontend, rows nothing there reads are left out: the colour table, the ALSA chain's speaker EQ,
+		// the power LEDs of bananad.conf, bluealsa's codecs and the other update slot. sway's outputs have no colour
+		// table, ROCKNIX plays through PipeWire (WirePlumber's Bluetooth codecs), there is no bananad and no A/B slots)
+		const bool rxRows = getenv("BANANA_ROCKNIX") != nullptr;
+		if (!rxRows)
 		add(D, "picture", "Screen colours", "", "", "colors", {}, {}, Item::PAGE);
 		// (as ROCKNIX's frontend, where its games are started by run-rocknix: start_banana.sh says so)
 		if (getenv("BANANA_ROCKNIX"))
@@ -648,6 +653,7 @@ namespace banana
 				{ "30", "60", "120", "300", "600", "0" });
 		}
 		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
+		if (!rxRows)
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
 		add(D, "picture", "Menu look", "The top screen's motion, battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
@@ -729,20 +735,25 @@ namespace banana
 				}
 			}
 		}
+		if (!rxRows)
+		{
 		add(P, "moon", "LEDs", "The lights on the handheld: green, red when the battery is low, amber while charging.", power, "led_brightness",
 			{ "Bright", "Dim", "Off" }, { "255", "40", "0" });
 		items.back().hints = { "Full brightness.", "Softer lights.", "No lights." };
+		}
 		// Nintendo DS: what both emulators share (the emulator, quick resume, the DS's language and name, the buttons),
 		// then a page for each emulator's own settings, in that emulator's files, both whichever is chosen (to set one up
 		// before switching to it). Both draw the DS's 3D with SuperDrastic's Gengis Engine, always (run-drastic, run-bananads).
 		const char* N = "Nintendo DS";
 		if (board_() == "thor")
 		{
-			// (the AYN Thor: ROCKNIX's DS emulators and BananaDS; run-rocknix starts the one chosen here)
+			// (the AYN Thor: BananaDS and ROCKNIX's DraStic; run-rocknix starts the one chosen here. Not ROCKNIX's
+			// standalone melonDS: starting it wedged the top panel, a kernel bug (QA 2026-11-14 #11). settings.conf's
+			// list hasn't got melonds, so a card that kept it is put back to the default, DraStic, at start)
 			add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
-				menu, "nds_emulator", { "BananaDS", "melonDS", "DraStic" }, { "bananads", "melonds", "superdrastic" });
+				menu, "nds_emulator", { "BananaDS", "DraStic" }, { "bananads", "superdrastic" });
 			items.back().hints = { "Banana's own, built on melonDS: two screens, widescreen, the most accurate. Its own settings are on its page below.",
-				"ROCKNIX's melonDS.", "ROCKNIX's DraStic: the fastest." };
+				"ROCKNIX's DraStic: the fastest." };
 		}
 		else
 		{
@@ -992,9 +1003,12 @@ namespace banana
 				menu, "bluetooth", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "Off: the radio unpowered, saving battery.", "On. Bluetooth devices, below, pairs them." };
 			add(BT, "phone", "Bluetooth devices", "The devices paired and around. A pairs, connects or disconnects one.", "", "bt_devices", {}, {}, Item::PAGE);
+			if (!rxRows)
+			{
 			add(BT, "phone", "Bluetooth audio", "How sound plays on Bluetooth headphones.",
 				menu, "bt_audio", { "Low latency", "Best quality" }, { "latency", "quality" });
 			items.back().hints = { "The sound as close to the picture as Bluetooth gets: for games.", "The best sound the headphones have, a little later and a little more battery." };
+			}
 		}
 		// the File sharing page (Network > File sharing), SSH with it
 		{
@@ -1048,6 +1062,7 @@ namespace banana
 			add(UP, "gear", "Update check", "When Banana looks for a new version. Nothing downloads without you.",
 				menu, "update_daily", { "When asked", "Daily" }, { "off", "on" });
 			items.back().hints = { "Only when you choose Check for updates.", "Also once a day, when Wi-Fi connects." };
+			if (!rxRows)
 			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update. Press A twice.", "", "switch", { "" }, { "" }, Item::ACTION);
 		}
 		// the Box art page (System > Box art)
@@ -1107,6 +1122,27 @@ namespace banana
 			{
 				for (auto& r : rs) add(section, icon, r.keys, r.help, "", "hk", { r.what }, { "" }, Item::INFO);
 			};
+			// (as ROCKNIX's frontend the keys outside the menu are ROCKNIX's, its input_sense: the volume, the power key's
+			// sleep (rocknix-fake-suspend) and its quit keys, L1 + SELECT + START; the Thor button is the menu's own, a tap
+			// the quick menu and held 2 s in a game the whole menu. No F key, and the held power key isn't a shut-down)
+			if (getenv("BANANA_ROCKNIX"))
+			{
+				if (board_() == "thor")
+					rows("Hotkeys", "gear", {
+						{ "Thor button", "Quick menu", "In the menu and in games: the quick menu (brightness, volume, the fan; in a game, Quit game). A press again closes it." },
+						{ "Hold the Thor button", "The menu", "In a game: held for 2 seconds, the whole menu over the paused game." },
+					});
+				rows("Hotkeys", "gear", {
+					{ "Volume keys", "Volume", "Everywhere, in games too: the speakers, or the headphones while they are in." },
+					{ "Power", "Sleep", "Everywhere: a press turns the screens and the sound off and pauses the game, a press again wakes it. Closing the lid does the same." },
+					{ "L1 + SELECT + START", "Quit game", "In a game, the three pressed together: the game ends and the menu comes back." },
+					{ "Menu: START", "Settings", "In the menu: Settings. Y there: Sleep, Restart and Shut down." },
+					{ "Menu: SELECT", "Search", "In the menu: search every system's games by name." },
+					{ "Menu: X", "Resume, options", "On the home row: the system's last game. On a game: its page (name, box art, emulator, delete)." },
+					{ "Menu: L / R", "A page", "In a game list or a settings list: five at a time. Up and down too." },
+				});
+			}
+			else
 			rows("Hotkeys", "gear", {
 				{ "Volume keys", "Volume", "Everywhere, in games too: the speakers, or the headphones while they are in." },
 				{ "F + volume", "Brightness", "Everywhere, in games too: both screens' backlights together. Each screen's own: Settings > Display & sound." },

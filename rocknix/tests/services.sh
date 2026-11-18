@@ -51,6 +51,15 @@ ok log "backlight off 1"; ok log "backlight on 1"
 : > "$T/log"
 env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" nds "/roms/nds/a.nds"
 grep -q "backlight" "$T/log" && { echo "FAIL rocknix services: the DS's bottom screen was darkened"; fail=1; }
+# the DS: Settings > Nintendo DS > Emulator over es_systems.cfg's default (standalone melonDS); never melonDS, which
+# wedges the Thor's top panel: melonds (a card from before) or no choice is DraStic, and BananaDS where its start
+# script isn't installed is DraStic too (/usr/bin/start_bananads.sh: not on this PC)
+for v in melonds "" bananads superdrastic; do
+    : > "$T/log"; printf 'nds_emulator = %s\n' "$v" > "$T/data/settings.conf"
+    env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" nds "/roms/nds/a.nds" --core=melonds-sa --emulator=melonds --controllers=""
+    ok log 'runemu /roms/nds/a.nds -Pnds --core=drastic-sa --emulator=drastic'
+done
+rm -f "$T/data/settings.conf"
 # a Ports script that uses both screens (PokeDaisy's launcher: POCKET_SCREENS) keeps the bottom one lit; another doesn't
 : > "$T/log"; mkdir -p "$T/ports"
 printf '#!/bin/bash

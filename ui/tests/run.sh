@@ -278,6 +278,8 @@ fi
 # the AYN Thor's own setup slides (Controls, Home server, Steam), Settings > System > Accounts, the quick menu and the
 # Thor OLED theme's fades
 . "$HERE/tests/setup-thor.sh"
+# Settings rows on ROCKNIX (the Thor's sideload): the ones that do nothing there left out, the Thor's own hotkeys
+. "$HERE/tests/thor-rows.sh"
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,
 # kept in ROCKNIX's settings as EmulationStation keeps them

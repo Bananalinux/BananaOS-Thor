@@ -74,6 +74,21 @@ namespace banana
 			static const char* const K[] = { "choice", "brightness", "volume", "info", "action", "page" };
 			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind];
 		}
+		// (the tests) a page's rows, "|" between them: each label, and its choices (an info row's text) after "="
+		std::string sectionRows(const std::string& section) const
+		{
+			std::string r;
+			for (const Item& it : items)
+			{
+				if (it.section != section) continue;
+				if (!r.empty()) r += "|";
+				r += it.label;
+				std::string ns;
+				for (auto& n : it.names) if (!n.empty()) ns += (ns.empty() ? "" : ",") + n;
+				if (!ns.empty()) r += "=" + ns;
+			}
+			return r;
+		}
 		void openSection(const std::string& section);	// a list with no tile (Shown systems)
 		// the systems for Shown systems (id, name): settings.conf's shelf.<id>; a change there is SHELVES
 		void setSystems(const std::vector<std::pair<std::string, std::string>>& systems);

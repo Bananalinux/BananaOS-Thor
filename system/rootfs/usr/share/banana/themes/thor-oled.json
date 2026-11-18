@@ -143,9 +143,9 @@
   },
 
   // the shelf glides in about 200 ms; A on a game presses the plate, the menu leaves and the game starts (290 ms)
-  // (settleMs: frames go on 2.9 s after a move, for the achievements' badges popping in 2 s after it, 70 ms apart; they
+  // (settleMs: frames go on 1.9 s after a move, for the achievements' badges popping in 1 s after it, 70 ms apart; they
   // keep their size and rise into place: a size a frame made a new picture each, and the 160 kept pushed out the cover)
-  "behavior": { "scrollMs": 60, "settleMs": 2900, "launchMs": 290, "cues": { "insert": 140 } },
+  "behavior": { "scrollMs": 60, "settleMs": 1900, "launchMs": 290, "cues": { "insert": 140 } },
   "hints": { "home": [["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
 
   "components": {
@@ -534,26 +534,26 @@
                   { "type": "rect", "x": 0, "right": 0, "y": "=52 * v", "h": "=12 * v", "radius": "=6 * v", "fill": "#0a0a09" },
                   { "type": "rect", "x": 0, "y": "=52 * v", "w": "=max(0.013, (game.raTotal > 0 ? game.raEarned / game.raTotal : 0) * easeOut(progress((view == 'launch' ? 9999 : entered) - 120, 600))) * 100 + '%'",
                     "h": "=12 * v", "radius": "=6 * v", "gradient": { "angle": 180, "stops": [ "=sTop", "=sMid + ' ' + sAt + '%'", "=sBot" ] } },
-                  { "type": "image", "src": "{game.raBadge1}", "fit": "cover", "x": "=0 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 0, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge1Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 0, 180))", "visible": "=game.raBadges >= 1 && min(moved, entered) - 2000 - 0 > 0" },
-                  { "type": "image", "src": "{game.raBadge2}", "fit": "cover", "x": "=94 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 70, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge2Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 70, 180))", "visible": "=game.raBadges >= 2 && min(moved, entered) - 2000 - 70 > 0" },
-                  { "type": "image", "src": "{game.raBadge3}", "fit": "cover", "x": "=188 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 140, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge3Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 140, 180))", "visible": "=game.raBadges >= 3 && min(moved, entered) - 2000 - 140 > 0" },
-                  { "type": "image", "src": "{game.raBadge4}", "fit": "cover", "x": "=282 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 210, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge4Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 210, 180))", "visible": "=game.raBadges >= 4 && min(moved, entered) - 2000 - 210 > 0" },
-                  { "type": "image", "src": "{game.raBadge5}", "fit": "cover", "x": "=376 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 280, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge5Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 280, 180))", "visible": "=game.raBadges >= 5 && min(moved, entered) - 2000 - 280 > 0" },
-                  { "type": "image", "src": "{game.raBadge6}", "fit": "cover", "x": "=470 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 350, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge6Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 350, 180))", "visible": "=game.raBadges >= 6 && min(moved, entered) - 2000 - 350 > 0" },
-                  { "type": "image", "src": "{game.raBadge7}", "fit": "cover", "x": "=564 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 420, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge7Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 420, 180))", "visible": "=game.raBadges >= 7 && min(moved, entered) - 2000 - 420 > 0" },
-                  { "type": "image", "src": "{game.raBadge8}", "fit": "cover", "x": "=658 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 490, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge8Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 490, 180))", "visible": "=game.raBadges >= 8 && min(moved, entered) - 2000 - 490 > 0" },
-                  { "type": "image", "src": "{game.raBadge9}", "fit": "cover", "x": "=752 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 560, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge9Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 560, 180))", "visible": "=game.raBadges >= 9 && min(moved, entered) - 2000 - 560 > 0" },
-                  { "type": "image", "src": "{game.raBadge10}", "fit": "cover", "x": "=846 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 2000 - 630, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=(game.raBadge10Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 2000 - 630, 180))", "visible": "=game.raBadges >= 10 && min(moved, entered) - 2000 - 630 > 0" }
+                  { "type": "image", "src": "{game.raBadge1}", "fit": "cover", "x": "=0 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 0, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge1Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 0, 180))", "visible": "=game.raBadges >= 1 && min(moved, entered) - 1000 - 0 > 0" },
+                  { "type": "image", "src": "{game.raBadge2}", "fit": "cover", "x": "=94 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 70, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge2Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 70, 180))", "visible": "=game.raBadges >= 2 && min(moved, entered) - 1000 - 70 > 0" },
+                  { "type": "image", "src": "{game.raBadge3}", "fit": "cover", "x": "=188 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 140, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge3Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 140, 180))", "visible": "=game.raBadges >= 3 && min(moved, entered) - 1000 - 140 > 0" },
+                  { "type": "image", "src": "{game.raBadge4}", "fit": "cover", "x": "=282 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 210, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge4Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 210, 180))", "visible": "=game.raBadges >= 4 && min(moved, entered) - 1000 - 210 > 0" },
+                  { "type": "image", "src": "{game.raBadge5}", "fit": "cover", "x": "=376 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 280, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge5Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 280, 180))", "visible": "=game.raBadges >= 5 && min(moved, entered) - 1000 - 280 > 0" },
+                  { "type": "image", "src": "{game.raBadge6}", "fit": "cover", "x": "=470 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 350, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge6Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 350, 180))", "visible": "=game.raBadges >= 6 && min(moved, entered) - 1000 - 350 > 0" },
+                  { "type": "image", "src": "{game.raBadge7}", "fit": "cover", "x": "=564 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 420, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge7Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 420, 180))", "visible": "=game.raBadges >= 7 && min(moved, entered) - 1000 - 420 > 0" },
+                  { "type": "image", "src": "{game.raBadge8}", "fit": "cover", "x": "=658 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 490, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge8Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 490, 180))", "visible": "=game.raBadges >= 8 && min(moved, entered) - 1000 - 490 > 0" },
+                  { "type": "image", "src": "{game.raBadge9}", "fit": "cover", "x": "=752 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 560, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge9Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 560, 180))", "visible": "=game.raBadges >= 9 && min(moved, entered) - 1000 - 560 > 0" },
+                  { "type": "image", "src": "{game.raBadge10}", "fit": "cover", "x": "=846 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 630, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge10Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 630, 180))", "visible": "=game.raBadges >= 10 && min(moved, entered) - 1000 - 630 > 0" }
                 ] },
               // achievements: how many of how many, and a bar of them in the plate's colours
               { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=64 * v", "visible": "=game.achB > 0 && game.raState != 'ok'",

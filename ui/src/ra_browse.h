@@ -7,6 +7,8 @@
 // answers and the badges kept under <data>/ra/. Without a web key, nothing is asked and nothing shown.
 #pragma once
 #include <string>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace banana
@@ -36,5 +38,10 @@ namespace banana
 		std::string hashFile(const std::string& path, int console);
 		// a game's name as names are matched when a file's hash isn't known (letters and digits, no tags, no "the")
 		std::string normName(const std::string& name);
+		// a console's game titles (id, title) as names a file is matched by, normName'd: the whole title; each of a
+		// shared set's "A | B"; and, when no other title gives the same, the main title before a ':' and the part after
+		// it ("Flower, Sun, and Rain: Murder and Mystery in Paradise", "999: Nine Hours, ..."). Hacks (~Hack~ ...),
+		// homebrew and subsets left out
+		std::map<std::string, int> nameIndex(const std::vector<std::pair<int, std::string>>& titles);
 	}
 }

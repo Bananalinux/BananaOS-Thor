@@ -41,7 +41,7 @@ namespace banana
 			std::string readAll(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
 			void writeAll(const std::string& p, const std::string& s)
 			{
-				std::string tmp = p + ".part";
+				std::string tmp = p + ".part" + std::to_string((unsigned long)gettid());	// (badges are fetched on four threads)
 				FILE* f = fopen(tmp.c_str(), "wb");
 				if (!f) return;
 				bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
@@ -134,17 +134,16 @@ namespace banana
 					else body = readAll(p);	// (offline: last week's)
 				}
 				std::map<std::string, int> map;
-				std::map<std::string, int>& names = titles[console];
+				std::vector<std::pair<int, std::string>> named;
 				if (JPtr j = parseJson(body))
 					for (const JPtr& g : j->arr)
 					{
 						int id = (int)g->num("ID");
-						// (by name too, for a file whose dump isn't the one linked; not a subset, hack or test kit)
-						std::string title = g->str("Title");
-						if (!title.empty() && title[0] != '~' && title.find("[Subset") == std::string::npos) names.emplace(normNameImpl(title), id);
+						named.emplace_back(id, g->str("Title"));	// (by name too, for a file whose dump isn't the one linked)
 						if (const JVal* hs = g->get("Hashes"))
 							for (const JPtr& h : hs->arr) if (h->isStr()) { std::string s = h->s; for (char& c : s) c = (char)tolower((unsigned char)c); map[s] = id; }
 					}
+				titles[console] = nameIndex(named);
 				return lists[console] = std::move(map);
 			}
 			void loadHashes()
@@ -168,6 +167,16 @@ namespace banana
 				if (body.size() < 8) return "";
 				writeAll(p, body);
 				return p;
+			}
+
+			// what is known of a game, for lookup (and the menu to draw again); done: its fetch is over
+			void publish(const std::string& path, const RaGame& g, bool done)
+			{
+				std::lock_guard<std::mutex> l(m);
+				Entry& e = games[path];
+				e.g = g;
+				if (done) { e.fetched = time(nullptr); e.queued = false; }
+				dirty = true;
 			}
 
 			void work(const std::string& path, const std::string& sys)
@@ -236,21 +245,40 @@ namespace banana
 								return a.earned ? a.date > b.date : a.order < b.order;
 							});
 							if (g.total > 0) g.state = RaGame::OK;
-							// the first badges shown (the rest stays on the server)
-							for (size_t i = 0; i < all.size() && i < 12; i++)
+							// the first badges shown (the rest stays on the server). The counts and the badges already
+							// kept are shown at once; the missing ones are fetched four at a time and shown after
+							// (one after another, a game seen for the first time stayed blank for seconds)
+							const size_t n = std::min<size_t>(all.size(), 12);
+							std::vector<std::string> paths(n);
+							bool missing = false;
+							for (size_t i = 0; i < n; i++)
 							{
-								std::string bp = badgeFile(all[i].badge, all[i].earned);
-								if (!bp.empty()) g.badges.push_back({ bp, all[i].earned, all[i].title });
+								std::string p = data + "/ra/badges/" + all[i].badge + (all[i].earned ? "" : "_lock") + ".png";
+								if (access(p.c_str(), R_OK) == 0) paths[i] = p; else missing = true;
 							}
+							auto shown = [&]()
+							{
+								g.badges.clear();
+								for (size_t i = 0; i < n; i++) if (!paths[i].empty()) g.badges.push_back({ paths[i], all[i].earned, all[i].title });
+							};
+							if (missing)
+							{
+								shown();
+								publish(path, g, false);
+								// (libcurl's global set-up by its first easy handle isn't safe on two threads at once: done here)
+								{ Curl cu; if (cu.load()) if (void* h = cu.init()) cu.cleanup(h); }
+								std::atomic<size_t> next{ 0 };
+								auto fetch = [&]() { for (size_t i; (i = next.fetch_add(1)) < n;) if (paths[i].empty()) paths[i] = badgeFile(all[i].badge, all[i].earned); };
+								std::vector<std::thread> th;
+								for (int k = 0; k < 3; k++) th.emplace_back(fetch);
+								fetch();
+								for (auto& t : th) t.join();
+							}
+							shown();
 						}
 					}
 				}
-				std::lock_guard<std::mutex> l(m);
-				Entry& e = games[path];
-				e.g = g;
-				e.fetched = time(nullptr);
-				e.queued = false;
-				dirty = true;
+				publish(path, g, true);
 			}
 			void run()
 			{
@@ -359,6 +387,42 @@ namespace banana
 
 		bool changed() { return dirty.exchange(false); }
 		std::string normName(const std::string& n) { return normNameImpl(n); }
+
+		std::map<std::string, int> nameIndex(const std::vector<std::pair<int, std::string>>& titles)
+		{
+			std::map<std::string, int> names;
+			std::map<std::string, std::vector<int>> parts;	// a title's part before or after its ':' -> the sets that have it
+			for (const auto& t : titles)
+			{
+				// (not a subset, hack, homebrew or test kit)
+				const std::string& title = t.second;
+				if (title.empty() || title[0] == '~' || title.find("[Subset") != std::string::npos) continue;
+				names.emplace(normNameImpl(title), t.first);
+				// a shared set: "Pokémon HeartGold Version | Pokémon SoulSilver Version", each name its own
+				std::vector<std::string> each;
+				for (size_t at = 0;;)
+				{
+					size_t bar = title.find(" | ", at);
+					each.push_back(title.substr(at, bar == std::string::npos ? std::string::npos : bar - at));
+					if (bar == std::string::npos) break;
+					at = bar + 3;
+				}
+				for (const std::string& e : each)
+				{
+					if (each.size() > 1) names.emplace(normNameImpl(e), t.first);
+					size_t colon = e.find(':');
+					if (colon == std::string::npos) continue;
+					for (const std::string& p : { e.substr(0, colon), e.substr(colon + 1) })
+					{
+						std::string n = normNameImpl(p);
+						if (n.size() >= 4) { auto& v = parts[n]; if (std::find(v.begin(), v.end(), t.first) == v.end()) v.push_back(t.first); }
+					}
+				}
+			}
+			// (only a part no other set has: "Castlevania" alone names none of its games; a whole title always wins)
+			for (const auto& p : parts) if (p.second.size() == 1) names.emplace(p.first, p.second[0]);
+			return names;
+		}
 
 		void configure(const std::string& dataDir)
 		{

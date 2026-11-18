@@ -48,6 +48,27 @@ int main(int argc, char** argv)
 	assert(ra::normName("Pokemon - Black Version 2 (USA, Europe) (NDSi Enhanced)") == ra::normName("Pok\xc3\xa9mon Black Version 2"));
 	assert(ra::normName("Mario Hoops 3 on 3 (USA)") == ra::normName("Mario Hoops 3-on-3"));
 	assert(ra::normName("Mario Party DS") != ra::normName("Mario Party Advance"));
+	// names to sets: a shared set's "A | B" by either; the title before or after its ':' when no other has it
+	{
+		std::vector<std::pair<int, std::string>> t = {
+			{ 7212, "Pok\xc3\xa9mon HeartGold Version | Pok\xc3\xa9mon SoulSilver Version" },
+			{ 22862, "Pok\xc3\xa9mon HeartGold Version [Subset - Professor Oak Challenge (HeartGold)]" },
+			{ 9496, "Flower, Sun, and Rain: Murder and Mystery in Paradise" },
+			{ 999, "999: Nine Hours, Nine Persons, Nine Doors" },
+			{ 1, "Castlevania: Dawn of Sorrow" }, { 2, "Castlevania: Portrait of Ruin" },
+			{ 3, "~Hack~ Castlevania: Dawn of Shovel" }, { 4, "Mario Party DS" },
+		};
+		auto ix = ra::nameIndex(t);
+		auto id = [&](const char* rom) { auto it = ix.find(ra::normName(rom)); return it == ix.end() ? 0 : it->second; };
+		assert(id("Pokemon HeartGold Version") == 7212);
+		assert(id("Pokemon SoulSilver Version (USA)") == 7212);
+		assert(id("Flower, Sun, and Rain") == 9496);
+		assert(id("Nine Hours, Nine Persons, Nine Doors") == 999);
+		assert(id("Castlevania - Dawn of Sorrow (USA)") == 1);
+		assert(id("Castlevania") == 0);				// (two have it before their ':')
+		assert(id("Dawn of Shovel") == 0);			// (hacks never)
+		assert(id("Mario Party DS (Europe)") == 4);
+	}
 	assert(ra::consoleOf("nds") == 18 && ra::consoleOf("gba") == 5 && ra::consoleOf("pico8") == 0);
 	printf("ra-test: all passed\n");
 	return 0;

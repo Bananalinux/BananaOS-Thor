@@ -18,6 +18,7 @@
 #include "sheet.h"
 #include "kms.h"
 #include "pool.h"
+#include "themesync.h"
 #include "library.h"
 #include "soft.h"
 #include "splash.h"
@@ -2711,9 +2712,9 @@ int main(int argc, char** argv)
 		if (f) rnds::setFallbackFont(f, 12, scale);
 		else logf("language: no CJK font in %s/fonts", o.assets.c_str());
 	};
-	// banana/themes on the card, for themes of one's own: the image's README and examples to start from (once)
-	if (access((o.data + "/themes").c_str(), F_OK) != 0 && access("/usr/share/banana/themes", F_OK) == 0)
-		if (system(("mkdir -p '" + o.data + "/themes' && cp -r /usr/share/banana/themes/. '" + o.data + "/themes/' 2>/dev/null").c_str()) != 0) {}	// (-r: a theme's folder of pictures too)
+	// banana/themes on the card, for themes of one's own: the image's README and themes to start from; a copy still as
+	// the image gave it follows the image's newer one, one changed on the card stays (themesync.h)
+	if (int n = syncThemes(o.data + "/themes", "/usr/share/banana/themes")) logf("themes: %d file%s from the image", n, n == 1 ? "" : "s");
 	// the time zone, for the clock and every game started from here (a POSIX rule, see settings.cpp)
 	if (!settings["timezone"].empty()) { setenv("TZ", settings["timezone"].c_str(), 1); tzset(); }
 	// the palette (a user theme's colours and accent set on the way) and the accent, before anything is drawn: the

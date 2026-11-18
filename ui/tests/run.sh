@@ -383,6 +383,8 @@ if pkg-config --exists libavformat libavcodec libswscale libavutil 2>/dev/null &
     "$HERE/tests/video-test" "$OUT" 2> "$OUT/video-test.log"; r=$?
     [ $r = 0 ] || [ $r = 77 ] || { echo "FAIL the video background: $(grep FAIL "$OUT/video-test.log" | head -3)"; fail=1; }
 fi
+# the card's banana/themes following the image's themes (a copy as given follows, the owner's own stays)
+make -s -C "$HERE" tests/themesync-test >/dev/null && "$HERE/tests/themesync-test" "$OUT" 2> "$OUT/themesync-test.log" || { echo "FAIL themesync: $(grep FAIL "$OUT/themesync-test.log" | head -3)"; fail=1; }
 # the translations: a line's %d takes a number only, not a game's or a file's name
 make -s -C "$HERE" tests/lang-raw-test >/dev/null && "$HERE/tests/lang-raw-test" "$OUT" 2> "$OUT/lang-raw-test.log" || { echo "FAIL the translations: $(grep FAIL "$OUT/lang-raw-test.log" | head -3)"; fail=1; }
 # the speaker EQ: profiles parsed as Equalizer APO's, the curves against reference values, headroom, no clipping, stability

@@ -13,6 +13,7 @@
 /ui/tests/input-test
 /ui/tests/sheet-test
 /ui/tests/video-test
+/ui/tests/themesync-test
 /ui/banana-bootsplash
 /ui/tests/panelfit-test
 /ui/tests/lang-raw-test

@@ -96,6 +96,8 @@ if [ -z "$(conf poweroff_after_sleep_minutes)" ]; then
 else
   /usr/libexec/banana/handheld poweroff-after "$(conf poweroff_after_sleep_minutes)" >/dev/null 2>&1
 fi
+# Battery > Charge limit (the kernel's threshold may not outlive a reboot): put back when one was chosen
+[ -n "$(conf charge_limit)" ] && /usr/libexec/banana/handheld charge-limit "$(conf charge_limit)" >/dev/null 2>&1
 # the buttons and touch: the bottom touchscreen by its name (the Thor's device tree labels); the face buttons as
 # Settings > System > Confirm button says (the right one, as on the RG DS, or the bottom one); while ROCKNIX's
 # InputPlumber merges the pad and the AYN key into its virtual pad, the menu reads that one only

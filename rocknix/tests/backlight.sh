@@ -42,6 +42,19 @@ run off 1; run off 1; run on 1; [ "$(cat "$T/thor/class/backlight/ae94000.dsi.0/
 mv "$T/data/backlight.kept" "$T/data/backlight"
 echo 1 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; run restore
 [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 3276 ] || bad "restore"
+# the menu's idle dim (ROCKNIX: no bananad): both screens to 30% of their level now, back as they were at undim; the
+# levels before kept in its marker, not in banana/backlight (the user's brightness untouched); a second dim doesn't
+# take the dimmed level for the user's. A screen off (a game's unused one) stays off
+TOPF=$T/thor/class/backlight/ae96000.dsi.0/brightness; BOTF=$T/thor/class/backlight/ae94000.dsi.0/brightness
+kept=$(cat "$T/data/backlight"); echo 3000 > "$TOPF"; echo 1000 > "$BOTF"
+run dim 30; [ "$(cat "$TOPF") $(cat "$BOTF")" = "900 300" ] || bad "dim 30: $(cat "$TOPF") $(cat "$BOTF")"
+run dim 30; [ "$(cat "$TOPF") $(cat "$BOTF")" = "900 300" ] || bad "dim twice: $(cat "$TOPF") $(cat "$BOTF")"
+[ "$(cat "$T/data/backlight")" = "$kept" ] || bad "dim changed banana/backlight: $(cat "$T/data/backlight")"
+run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim: $(cat "$TOPF") $(cat "$BOTF")"
+[ -e "$T/run/backlight-dim" ] && bad "undim left its marker"
+run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim with nothing dimmed"
+echo 0 > "$BOTF"; run dim 30; run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 0" ] || bad "a screen off was lit: $(cat "$TOPF") $(cat "$BOTF")"
+run dim x 2>/dev/null && bad "dim x taken"
 # the RG DS: backlight0 and backlight1 under no DSI host, backlight1 the top
 mk "$T/rgds" backlight0 platform/backlight0 255
 mk "$T/rgds" backlight1 platform/backlight1 255

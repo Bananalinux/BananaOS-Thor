@@ -9,6 +9,9 @@
 #   backlight set <0|1> <0-1000>    one screen's level (kept in banana/backlight)
 #   backlight restore               both as banana/backlight keeps them (the menu's start)
 #   backlight off <0|1> / on <0|1>  a screen dark for a game that doesn't use it, and back as it was
+#   backlight dim <percent> / undim the menu's idle dim (ROCKNIX: no bananad): the lit screens down to that percent of
+#                                   their level now, and back; the levels before in $RUN/backlight-dim, not in
+#                                   banana/backlight (the user's brightness untouched); a second dim keeps the first's
 #   backlight sync                  on a system whose services own the screens' levels (HW_SERVICES=systemd: ROCKNIX),
 #                                   its per-screen settings (display.brightness, display.brightness2...) made the same,
 #                                   so its brightness hotkeys step each screen from where it is
@@ -108,6 +111,27 @@ on)
     was=$(cat "$RUN/backlight-off-$2" 2>/dev/null); rm -f "$RUN/backlight-off-$2"
     v=$(kept "$2"); [ -n "$v" ] && [ "$v" -gt 0 ] || v=$was
     [ -n "$v" ] && [ "$v" -gt 0 ] && write "$2" $v ;;
+dim)
+    case "$2" in ''|*[!0-9]*) echo "backlight: not a percent: $2" >&2; exit 2 ;; esac
+    [ -e "$RUN/backlight-dim" ] && exit 0
+    # (the levels kept first, then lowered: a dim cut short can't lose them)
+    mkdir -p "$RUN"; : > "$RUN/backlight-dim.new"
+    for s in 0 1; do
+        n=$(name $s); [ "$n" != - ] || continue
+        c=$(cat "$B/$n/brightness" 2>/dev/null); [ -n "$c" ] && [ "$c" -gt 0 ] 2>/dev/null || continue
+        echo "$n $c" >> "$RUN/backlight-dim.new"
+    done
+    mv -f "$RUN/backlight-dim.new" "$RUN/backlight-dim"
+    while read -r n c; do
+        v=$((c * $2 / 100)); [ $v -lt 1 ] && v=1
+        echo $v > "$B/$n/brightness"
+    done < "$RUN/backlight-dim"
+    ;;
+undim)
+    [ -f "$RUN/backlight-dim" ] || exit 0
+    while read -r n c; do [ -n "$n" ] && echo "$c" > "$B/$n/brightness"; done < "$RUN/backlight-dim"
+    rm -f "$RUN/backlight-dim"
+    ;;
 sync) sync ;;
-*) echo "backlight names | get <0|1> | set <0|1> <0-1000> | restore | off <0|1> | on <0|1> | sync" >&2; exit 2 ;;
+*) echo "backlight names | get <0|1> | set <0|1> <0-1000> | restore | off <0|1> | on <0|1> | dim <percent> | undim | sync" >&2; exit 2 ;;
 esac

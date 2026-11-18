@@ -18,9 +18,19 @@
 #                                         for a sleep; "boot" puts them back after it
 #   handheld poweroff-after <minutes>     asleep this long, the handheld turns off (ROCKNIX's sleep: its timed shutdown,
 #                                         in a game or not); 0 never
-#   handheld sleep-now                    (Settings > Power > Sleep, ROCKNIX) asleep now, as a press of the power key:
+#   handheld sleep-now                    (Settings > Power > Sleep and the idle sleep, ROCKNIX) asleep now, as a press of the power key:
 #                                         ROCKNIX's input_sense runs rocknix-fake-suspend power for it (the game
 #                                         frozen, screens, sound and input off; the power key wakes it)
+#   handheld battery                      (Settings > Sleep & power > Battery) the battery, a line each, name=value, what
+#                                         the kernel doesn't give (or gives as empty, 0, Unknown) left out:
+#                                         status= capacity= power_mw=<into it; out of it negative> health= soh=<%>
+#                                         cycles= tte_s=<the kernel's time to empty> energy_mwh=<left in it>
+#                                         limit=<charge_control_end_threshold; 0 unset> limit_w=<1: writable>
+#                                         charger=usb|wireless|mains  controller=<percent> <name> (one a controller)
+#   handheld charge-limit off|<50-100>    (Settings > Sleep & power > Battery > Charge limit; the menu's start puts it
+#                                         back at each boot) charging stops at this percent and starts again 5 under
+#                                         it (charge_control_end/start_threshold); off: 100, charging to full. Nothing
+#                                         where the kernel has no writable threshold
 # (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
@@ -141,6 +151,77 @@ paint() {   # paint <colour> <brightness 0-255>: both rings
         rings "$4" "$1" "$2" "$3"
     fi
 }
+# the battery: the handheld's own (type Battery, not a controller's: their scope is Device), "battery" first
+own_battery() {
+    for b in "$SYS"/class/power_supply/battery "$SYS"/class/power_supply/*; do
+        [ "$(rd "$b/type")" = Battery ] && [ "$(rd "$b/scope")" != Device ] && { echo "$b"; return 0; }
+    done
+    return 1
+}
+rd() { [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null && printf '%s' "$v"; }
+num() { case $1 in ''|-|*[!0-9-]*) return 1 ;; esac; }	# a whole number (a sysfs file can read empty or N/A)
+# writable: the owner's write bit (root may write any file, so test -w says nothing); sysfs gives read-only ones 0444
+writable() { case $(ls -ln "$1" 2>/dev/null) in ??w*) return 0 ;; esac; return 1; }
+battery_info() {
+    b=$(own_battery) || return 0
+    st=$(rd "$b/status"); [ -n "$st" ] && echo "status=$st"
+    c=$(rd "$b/capacity"); num "$c" && echo "capacity=$c"
+    # the power: current x voltage (µA, µV) where the driver gives both, else its power_now (µW). (The Thor's qcom-battmgr
+    # read power_now=39029075 with current_now=0, full on the charger: its power_now isn't taken over the two.) Out of
+    # the battery negative, whichever sign the driver uses (as sysstat)
+    cu=$(rd "$b/current_now"); vo=$(rd "$b/voltage_now"); p=$(rd "$b/power_now"); mw=
+    if num "$cu" && num "$vo"; then mw=$(( (cu / 1000) * (vo / 1000) / 1000 ))
+    elif num "$p"; then mw=$((p / 1000)); fi
+    if [ -n "$mw" ]; then
+        [ "$mw" -lt 0 ] && mw=$((0 - mw))
+        [ "$st" = Discharging ] && mw=$((0 - mw))
+        echo "power_mw=$mw"
+    fi
+    h=$(rd "$b/health"); case $h in ''|Unknown|N/A) ;; *) echo "health=$h" ;; esac
+    v=$(rd "$b/state_of_health"); num "$v" && [ "$v" -gt 0 ] && echo "soh=$v"
+    v=$(rd "$b/cycle_count"); num "$v" && [ "$v" -gt 0 ] && echo "cycles=$v"
+    v=$(rd "$b/time_to_empty_avg"); num "$v" && [ "$v" -gt 0 ] || v=$(rd "$b/time_to_empty_now")
+    num "$v" && [ "$v" -gt 0 ] && echo "tte_s=$v"
+    # what is left in it: energy_now (µWh), else the charge (µAh) at the voltage now
+    v=$(rd "$b/energy_now"); e=
+    if num "$v" && [ "$v" -gt 0 ]; then e=$((v / 1000))
+    else
+        q=$(rd "$b/charge_now"); num "$q" && [ "$q" -gt 0 ] || q=$(rd "$b/charge_counter")
+        num "$q" && [ "$q" -gt 0 ] && num "$vo" && [ "$vo" -gt 0 ] && e=$(( (q / 1000) * (vo / 1000) / 1000 ))
+    fi
+    [ -n "$e" ] && [ "$e" -gt 0 ] && echo "energy_mwh=$e"
+    if [ -e "$b/charge_control_end_threshold" ]; then
+        v=$(rd "$b/charge_control_end_threshold"); num "$v" && echo "limit=$v"
+        writable "$b/charge_control_end_threshold" && echo "limit_w=1" || echo "limit_w=0"
+    fi
+    for s in "$SYS"/class/power_supply/*; do
+        [ "$(rd "$s/online")" = 1 ] || continue
+        case $(rd "$s/type") in Wireless) echo "charger=wireless"; break ;; USB*) echo "charger=usb"; break ;; Mains) echo "charger=mains"; break ;; esac
+    done
+    for s in "$SYS"/class/power_supply/*; do
+        [ "$(rd "$s/type")" = Battery ] && [ "$(rd "$s/scope")" = Device ] || continue
+        c=$(rd "$s/capacity"); num "$c" || continue
+        n=$(rd "$s/model_name"); echo "controller=$c ${n:-Controller}"
+    done
+}
+# the charge limit: charge_control_end_threshold is "the level above which charging stops" (the kernel's power_supply
+# ABI, 0-100; it says nothing of 0, which the AYN Thor's qcom-battmgr reads until a limit is written, then clamps writes
+# to 55-100 and moves the start with the end). The start goes 5 under the end, written in the order that never puts
+# it above the end (a driver may refuse an end under the start). Off is 100: charging to full, as without a limit
+charge_limit() {
+    case $1 in off) end=100 ;; ''|*[!0-9]*) echo "handheld charge-limit off|<50-100>" >&2; return 2 ;; *) end=$1 ;; esac
+    [ "$end" -ge 50 ] && [ "$end" -le 100 ] || { echo "handheld charge-limit: $end is not 50-100" >&2; return 2; }
+    b=$(own_battery) || return 0
+    E=$b/charge_control_end_threshold; S=$b/charge_control_start_threshold
+    [ -e "$E" ] && writable "$E" || return 0
+    start=$((end - 5)); cur=$(rd "$S")
+    if [ -e "$S" ] && num "$cur" && [ "$end" -lt "$cur" ]; then
+        echo "$start" > "$S" 2>/dev/null; echo "$end" > "$E" 2>/dev/null
+    else
+        echo "$end" > "$E" 2>/dev/null; [ -e "$S" ] && writable "$S" && echo "$start" > "$S" 2>/dev/null
+    fi
+    return 0
+}
 stop_effect() { [ -f "$RUN/leds-effect.pid" ] && kill "$(cat "$RUN/leds-effect.pid")" 2>/dev/null; rm -f "$RUN/leds-effect.pid"; }
 
 case $1 in
@@ -231,11 +312,17 @@ poweroff-after)
 sleep-now)
     # (BananaOS's own image sleeps through bananad, not this)
     [ -x "$TOOLS/rocknix-fake-suspend" ] || { echo "handheld sleep-now: no rocknix-fake-suspend" >&2; exit 1; }
+    # asleep already (the power key's sleep, or the lid closed: rocknix-fake-suspend's flags): another "power" would wake
+    # it, so nothing (the menu's idle sleep coming due while the handheld sleeps)
+    VR=${BANANA_VAR_RUN:-/var/run}
+    [ -e "$VR/power-fake-suspend-active.flag" ] || [ -e "$VR/lid-closed.flag" ] && exit 0
     # the menu's chroot (banana-ns) isn't ROCKNIX's view, and systemctl refuses in it: the script runs as a unit of its
     # own in ROCKNIX's, as input.service runs it (its HOME too). Not waited for: asleep, the script stays until the
     # power key's wake (which ends it) or its timed shutdown
     exec ${BANANA_SYSTEMD_RUN:-systemd-run} --no-block --collect --quiet -p Environment=HOME=/storage "$TOOLS/rocknix-fake-suspend" power
     ;;
-*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now" >&2; exit 2 ;;
+battery) battery_info ;;
+charge-limit) charge_limit "$2"; exit $? ;;
+*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100>" >&2; exit 2 ;;
 esac
 exit 0

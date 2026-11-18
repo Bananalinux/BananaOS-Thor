@@ -93,5 +93,64 @@ printf '#!/bin/sh\necho "systemd-run $*" >> "%s/log"\n' "$T" > "$T/tools/systemd
 printf '#!/bin/sh\necho "fake-suspend $*" >> "%s/log"\n' "$T" > "$T/tools/rocknix-fake-suspend"; chmod +x "$T/tools/rocknix-fake-suspend"
 BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now || bad "sleep-now failed"
 [ "$(cat "$T/log")" = "systemd-run --no-block --collect --quiet -p Environment=HOME=/storage $T/tools/rocknix-fake-suspend power" ] || bad "sleep-now: $(cat "$T/log")"
+# asleep already (ROCKNIX's flag for the power key's sleep, or the lid closed): sleep-now does nothing, as another
+# rocknix-fake-suspend power would wake it (the menu's idle sleep coming due while it sleeps)
+mkdir -p "$T/varrun"; : > "$T/varrun/power-fake-suspend-active.flag"; : > "$T/log"
+BANANA_VAR_RUN="$T/varrun" BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now || bad "sleep-now asleep failed"
+[ -s "$T/log" ] && bad "sleep-now while asleep: $(cat "$T/log")"
+rm -f "$T/varrun/power-fake-suspend-active.flag"; : > "$T/varrun/lid-closed.flag"
+BANANA_VAR_RUN="$T/varrun" BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now
+[ -s "$T/log" ] && bad "sleep-now with the lid closed: $(cat "$T/log")"
+# Settings > Sleep & power > Battery (handheld battery): the AYN Thor's power_supply as ROCKNIX's kernel gives it
+# (qcom-battmgr, read on the owner's Thor 2026-11-18): the battery's state, its power from current x voltage (µA x µV;
+# its power_now didn't match them), out of it negative; health and the kernel's own time to empty where it has them, a
+# cycle count of 0 and an empty charge_full left out; the charge limit (charge_control_end_threshold) and whether it
+# can be written; the charger plugged in; a paired controller's battery (scope Device: never taken for the handheld's)
+B=$T/bat/class/power_supply
+mkdir -p "$B/battery" "$B/qcom-battmgr-usb" "$B/qcom-battmgr-wls" "$B/ps-controller-battery-aa:bb"
+w() { printf '%s\n' "$2" > "$B/$1"; }
+w battery/type Battery; w battery/status Discharging; w battery/capacity 63; w battery/health Good; w battery/cycle_count 0
+w battery/charge_full ""; w battery/current_now -1250000; w battery/voltage_now 4000000; w battery/power_now 39029075
+w battery/time_to_empty_avg 7200; w battery/charge_control_end_threshold 0; w battery/charge_control_start_threshold 0
+chmod 644 "$B/battery/charge_control_end_threshold" "$B/battery/charge_control_start_threshold"; chmod 444 "$B/battery/capacity"
+w qcom-battmgr-usb/type USB; w qcom-battmgr-usb/online 0; w qcom-battmgr-wls/type Wireless; w qcom-battmgr-wls/online 0
+w ps-controller-battery-aa:bb/type Battery; w ps-controller-battery-aa:bb/scope Device; w ps-controller-battery-aa:bb/capacity 80
+w ps-controller-battery-aa:bb/status Discharging; w ps-controller-battery-aa:bb/model_name "DualSense Wireless Controller"
+bat() { BANANA_SYS="$T/bat" sh "$H" battery; }
+got=$(bat | tr '\n' ';')
+[ "$got" = "status=Discharging;capacity=63;power_mw=-5000;health=Good;tte_s=7200;limit=0;limit_w=1;controller=80 DualSense Wireless Controller;" ] ||
+    bad "battery: $got"
+# charging on USB-C: the power into it positive, whichever sign the driver gives; a real cycle count; no kernel estimate
+w battery/status Charging; w battery/current_now 2000000; w battery/cycle_count 41; w battery/time_to_empty_avg 0; w qcom-battmgr-usb/online 1
+got=$(bat | tr '\n' ';')
+[ "$got" = "status=Charging;capacity=63;power_mw=8000;health=Good;cycles=41;limit=0;limit_w=1;charger=usb;controller=80 DualSense Wireless Controller;" ] ||
+    bad "battery charging: $got"
+# a driver with power_now alone (µW, the ABI's unit); health Unknown and a read-only threshold
+rm -f "$B/battery/current_now"; w battery/health Unknown; w battery/status Discharging; chmod 444 "$B/battery/charge_control_end_threshold"
+got=$(bat | tr '\n' ';')
+case $got in "status=Discharging;capacity=63;power_mw=-39029;cycles=41;limit=0;limit_w=0;charger=usb;"*) ;; *) bad "battery, power_now only: $got" ;; esac
+# the charge limit (handheld charge-limit): charge_control_end_threshold, the ABI's "level above which charging
+# stops" (0-100; it says nothing of 0, which the Thor reads while none is set: qcom-battmgr keeps 0 until a write), and
+# the start threshold 5 below it, the order chosen so the start is never above the end; off is 100 (and 95): charging
+# to full again. Read-only, missing or a bad value: nothing written
+chmod 644 "$B/battery/charge_control_end_threshold"
+E=$B/battery/charge_control_end_threshold; S=$B/battery/charge_control_start_threshold
+lim() { BANANA_SYS="$T/bat" sh "$H" charge-limit "$@"; }
+lim 80; [ "$(cat "$E") $(cat "$S")" = "80 75" ] || bad "charge-limit 80: $(cat "$E") $(cat "$S")"
+lim 90; [ "$(cat "$E") $(cat "$S")" = "90 85" ] || bad "charge-limit 90: $(cat "$E") $(cat "$S")"
+# (down from 90/85 to 80: the start first, or a driver refusing an end under the start would keep 90)
+lim 80; [ "$(cat "$E") $(cat "$S")" = "80 75" ] || bad "charge-limit 90 to 80: $(cat "$E") $(cat "$S")"
+lim off; [ "$(cat "$E") $(cat "$S")" = "100 95" ] || bad "charge-limit off: $(cat "$E") $(cat "$S")"
+lim 7 2>/dev/null && bad "charge-limit 7 taken"
+lim abc 2>/dev/null && bad "charge-limit abc taken"
+[ "$(cat "$E")" = 100 ] || bad "a bad charge limit was written: $(cat "$E")"
+chmod 444 "$E"; lim 80 2>/dev/null; [ "$(cat "$E")" = 100 ] || bad "a read-only threshold was written"
+# (no threshold at all: nothing, and no error)
+BANANA_SYS="$T/none" sh "$H" charge-limit 80 || bad "charge-limit with no battery failed"
+# the menu's start (start_banana.sh) puts the limit Settings keeps back at every boot, as the other rows of the handheld
+grep -q 'handheld charge-limit "$(conf charge_limit)"' "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" ||
+    bad "start_banana.sh doesn't put the charge limit back at boot"
+# no battery at all: nothing
+[ -z "$(BANANA_SYS="$T/none" sh "$H" battery)" ] || bad "battery on a handheld without one"
 [ $fail = 0 ] && echo "handheld: all passed"
 exit $fail

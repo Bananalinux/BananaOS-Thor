@@ -558,6 +558,91 @@ struct BatteryEmpty
 	}
 };
 
+// The menu's idle dim and sleep as ROCKNIX's frontend (no bananad: Settings > Sleep & power's Dim when idle and Sleep
+// when idle, settings.conf idle_dim_minutes / idle_sleep_minutes, 0 or unset off). Counted while the menu itself is up
+// with no press or touch; not in a game (its own loop) nor over a paused one (Home): ROCKNIX's wake thaws every frozen
+// process, the paused game's too. The dim is the backlight tool's (dim 30 / undim: the user's level untouched), the
+// sleep handheld sleep-now (ROCKNIX's power-key sleep), the screens back up before it. Once asleep it doesn't ask
+// again until a press (another sleep-now would be ROCKNIX's power toggle: a wake)
+struct MenuIdle
+{
+	enum Act { NONE, DIM, UNDIM, SLEEP };
+	double dimMs = 0, sleepMs = 0, last = 0;
+	bool dimmed = false, slept = false;
+	void configure(double dimMin, double sleepMin, double now)
+	{
+		dimMs = std::max(0.0, dimMin) * 60000; sleepMs = std::max(0.0, sleepMin) * 60000; last = now; slept = false;
+	}
+	bool dimFirst() const { return dimMs > 0 && (sleepMs <= 0 || dimMs < sleepMs); }
+	Act activity(double now)
+	{
+		last = now; slept = false;
+		if (dimmed) { dimmed = false; return UNDIM; }
+		return NONE;
+	}
+	Act tick(double now)
+	{
+		if (slept) return NONE;
+		if (sleepMs > 0 && now - last >= sleepMs) { slept = true; return SLEEP; }
+		if (dimFirst() && !dimmed && now - last >= dimMs) { dimmed = true; return DIM; }
+		return NONE;
+	}
+	// ms until tick() has work; -1 none
+	int wake(double now) const
+	{
+		if (slept) return -1;
+		double due = sleepMs > 0 ? last + sleepMs : -1;
+		if (dimFirst() && !dimmed) due = due < 0 ? last + dimMs : std::min(due, last + dimMs);
+		return due < 0 ? -1 : std::max(1, (int)(due - now + 1));
+	}
+};
+// a program with its arguments, no shell; waited for, or left in the background (setsid, not a child of the menu's)
+static void runArgv(const std::vector<std::string>& argv, bool wait)
+{
+	pid_t p = fork();
+	if (p == 0)
+	{
+		if (!wait && fork() != 0) _exit(0);
+		if (!wait) setsid();
+		int nul = open("/dev/null", O_RDWR);
+		if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+		std::vector<char*> a;
+		for (auto& s : argv) a.push_back(const_cast<char*>(s.c_str()));
+		a.push_back(nullptr);
+		execv(a[0], a.data());
+		_exit(127);
+	}
+	if (p > 0) while (waitpid(p, nullptr, 0) < 0 && errno == EINTR) {}
+}
+static std::string toolPath(const char* env, const char* def)
+{
+	const char* e = getenv(env);	// (the tests' stand-ins)
+	return e && *e ? e : def;
+}
+static void idleConfigure(MenuIdle& m, const std::string& data, double now)
+{
+	auto minutes = [&](const char* k) { return atof(getConfValue(data + "/settings.conf", k, getConfValue("/etc/banana/settings.conf", k, "0")).c_str()); };
+	if (getenv("BANANA_ROCKNIX")) m.configure(minutes("idle_dim_minutes"), minutes("idle_sleep_minutes"), now);
+	else m.configure(0, 0, now);	// (the RG DS and BananaOS's own Thor image: bananad's timers)
+}
+// what tick() or activity() asked for, done; own(): the menu changed the brightness itself (no level card for it)
+static void idleDo(MenuIdle& m, MenuIdle::Act a, const std::function<void()>& own)
+{
+	if (a == MenuIdle::NONE) return;
+	const std::string bl = toolPath("BANANA_BACKLIGHT_TOOL", "/usr/libexec/banana/backlight");
+	if (a == MenuIdle::DIM) { own(); runArgv({ bl, "dim", "30" }, true); logf("idle: dim (%.0f s untouched)", m.dimMs / 1000); return; }
+	if (a == MenuIdle::UNDIM || (a == MenuIdle::SLEEP && m.dimmed))
+	{
+		m.dimmed = false;
+		own(); runArgv({ bl, "undim" }, true); logf("idle: undim");
+	}
+	if (a == MenuIdle::SLEEP)
+	{
+		runArgv({ toolPath("BANANA_HANDHELD", "/usr/libexec/banana/handheld"), "sleep-now" }, false);
+		logf("idle: sleep (%.0f s untouched)", m.sleepMs / 1000);
+	}
+}
+
 // Bshare's news (its helper's files, settings_bshare.cpp): a device asking to send, a transfer done or declined;
 // shown as the battery's notice is (the banner at the top, 4 s, any press hides it), looked at once a second
 struct BshareNotice
@@ -1207,6 +1292,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	settings.artCount = [&] { return artCount(lib); };
 	LowBattery low;
 	BatteryEmpty empty;
+	MenuIdle idle;
+	const std::function<void()> ownLevel = [&] { settings.ownLevelChanged(); };
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, now);	// (the jobs finished before: not news)
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
@@ -1279,6 +1366,11 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (getenv("BANANA_ROCKNIX") && empty.reading(lib.power(), shutdownPercent(o.data)))
 				logf("battery empty: %d%% twice in a row, shutting down", lib.testPower.percent);	// (the device's: batteryEmptyTick)
 		}
+		// the idle timers (MenuIdle, as the device's loop runs them): idleconf reads Settings' rows, idle <ms> lets that
+		// much time pass untouched, idleinput is a press
+		else if (op == "idleconf") { idleConfigure(idle, o.data, now); logf("idleconf: dim %.0f s, sleep %.0f s", idle.dimMs / 1000, idle.sleepMs / 1000); }
+		else if (op == "idle") { double ms = 0; cs >> ms; now += ms; idleDo(idle, idle.tick(now), ownLevel); }
+		else if (op == "idleinput") idleDo(idle, idle.activity(now), ownLevel);
 		else if (op == "looking") { cs >> looking; ui.update(now); ui.render(); logf("looking %d", looking); }
 		else if (op == "press")
 		{
@@ -2879,6 +2971,9 @@ int main(int argc, char** argv)
 		saver.last = nowMs();
 	};
 	saverReload();
+	MenuIdle menuIdle;	// (ROCKNIX: Dim when idle, Sleep when idle)
+	const std::function<void()> ownLevel = [&] { settingsView.ownLevelChanged(); };
+	idleConfigure(menuIdle, o.data, nowMs());
 	ra::configure(o.data);	// (RetroAchievements while browsing: only with the account's web key)
 	auto bottomReload = [&]()
 	{
@@ -2987,6 +3082,7 @@ int main(int argc, char** argv)
 			sound.enabled = settings["sounds"] != "off";
 			bottomReload();	// the idle dim's timeout or level may have changed
 			saverReload();
+			idleConfigure(menuIdle, o.data, nowMs());
 			ra::configure(o.data);
 			ui->dataChanged();
 			sound.play("select");
@@ -3080,6 +3176,8 @@ int main(int argc, char** argv)
 	};
 	auto handle = [&](const InputEvent& ev)
 	{
+		// (a press or touch: the idle timers start again, dimmed screens come back up, before anything else sees it)
+		if (ev.type != InputEvent::RELEASE && ev.type != InputEvent::TOUCH_UP) idleDo(menuIdle, menuIdle.activity(nowMs()), ownLevel);
 		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
 		if (!home.on)
 		{
@@ -4243,6 +4341,7 @@ int main(int argc, char** argv)
 			opened - ended, openTries);
 		dirty = true;
 		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
+		menuIdle.activity(nowMs());	// (and the idle timers')
 		batteryDue = true;	// a step passed during the game shows now
 	};
 
@@ -4492,6 +4591,9 @@ int main(int argc, char** argv)
 		}
 
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
+		// the idle dim and sleep (ROCKNIX): the menu's own time only, not over a paused game (Home)
+		if (rep.key != Key::NONE || home.on) menuIdle.last = nowMs();
+		else idleDo(menuIdle, menuIdle.tick(nowMs()), ownLevel);
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4552,6 +4654,11 @@ int main(int argc, char** argv)
 		{
 			int b = boost.wake(nowMs());
 			if (b >= 0 && (timeout < 0 || b < timeout)) timeout = b;
+		}
+		if (!home.on && !want && !drawn)
+		{
+			int s = menuIdle.wake(nowMs());
+			if (s >= 0 && (timeout < 0 || s < timeout)) timeout = s;
 		}
 		if (!saver.on && saver.seconds > 0 && !want && !drawn)
 		{

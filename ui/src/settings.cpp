@@ -691,6 +691,15 @@ namespace banana
 		add(P, "moon", "Closing the lid", "What happens when you close the lid.", power, "lid_sleep", { "Sleeps", "Does nothing" }, { "yes", "no" });
 		items.back().hints = { "It sleeps. Open the lid to carry on where you were.", "The screens go dark, but the game keeps running." };
 		}
+		else
+		{
+			// (as ROCKNIX's frontend the menu's own timers, main.cpp's MenuIdle: in the menu only, not in a game or over a
+			// paused one; off as it ships, ROCKNIX having none)
+			add(P, "moon", "Sleep when idle", "Puts the handheld to sleep when the menu is left alone. The power button wakes it.", menu, "idle_sleep_minutes",
+				{ "Never", "5 minutes", "10 minutes", "15 minutes", "30 minutes" }, { "0", "5", "10", "15", "30" });
+			add(P, "moon", "Dim when idle", "Lowers the screens when the menu is left alone. A press brings them back.", menu, "idle_dim_minutes",
+				{ "Never", "1 minute", "2 minutes", "5 minutes" }, { "0", "1", "2", "5" });
+		}
 		if (rxSleep)
 			add(P, "moon", "Power off after sleeping", "Asleep this long (not while charging), the handheld turns itself off, so the battery keeps for weeks. The power button and the lid put it to sleep.",
 				power, "poweroff_after_sleep_minutes", { "Never", "15 minutes", "30 minutes", "1 hour", "2 hours" }, { "0", "15", "30", "60", "120" });
@@ -2895,6 +2904,7 @@ namespace banana
 	}
 
 	bool Settings::ownLevelChange() const { return steadyMs() - levelSetAt < 1500; }
+	void Settings::ownLevelChanged() { levelSetAt = steadyMs(); }
 
 	// a label too long for its box: "..." at its end, or, while its row is the one picked, a marquee (rnds::marqueeOffset)
 	// that runs from when it was first drawn picked. Returns the width drawn (the box's or less)

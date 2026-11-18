@@ -26,7 +26,7 @@ done
 # (the rows around them stay)
 ts_check rows-rx "rows Updates: Update|Test versions=Included,Left out|Update check=When asked,Daily$"
 ts_check rows-rx "rows Bluetooth: Bluetooth=Off,On|Bluetooth devices$"
-ts_check rows-rx "rows Sleep & power: Power off after sleeping=Never,15 minutes,30 minutes,1 hour,2 hours|Fan, lights & speed$"
+ts_check rows-rx "rows Sleep & power: Sleep when idle=Never,5 minutes,10 minutes,15 minutes,30 minutes|Dim when idle=Never,1 minute,2 minutes,5 minutes|Power off after sleeping=Never,15 minutes,30 minutes,1 hour,2 hours|Fan, lights & speed$"
 # the Thor's Nintendo DS > Emulator: no standalone melonDS (starting it wedged the top panel, QA 2026-11-14 #11); the
 # RG DS's list is its own. A card that kept melonds from before is put back to the default (DraStic) at start
 ts_check rows-thor "rows Nintendo DS: Emulator=BananaDS,DraStic|"

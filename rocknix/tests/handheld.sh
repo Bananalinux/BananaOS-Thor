@@ -93,6 +93,14 @@ printf '#!/bin/sh\necho "systemd-run $*" >> "%s/log"\n' "$T" > "$T/tools/systemd
 printf '#!/bin/sh\necho "fake-suspend $*" >> "%s/log"\n' "$T" > "$T/tools/rocknix-fake-suspend"; chmod +x "$T/tools/rocknix-fake-suspend"
 BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now || bad "sleep-now failed"
 [ "$(cat "$T/log")" = "systemd-run --no-block --collect --quiet -p Environment=HOME=/storage $T/tools/rocknix-fake-suspend power" ] || bad "sleep-now: $(cat "$T/log")"
+# asleep already (ROCKNIX's flag for the power key's sleep, or the lid closed): sleep-now does nothing, as another
+# rocknix-fake-suspend power would wake it (the menu's idle sleep coming due while it sleeps)
+mkdir -p "$T/varrun"; : > "$T/varrun/power-fake-suspend-active.flag"; : > "$T/log"
+BANANA_VAR_RUN="$T/varrun" BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now || bad "sleep-now asleep failed"
+[ -s "$T/log" ] && bad "sleep-now while asleep: $(cat "$T/log")"
+rm -f "$T/varrun/power-fake-suspend-active.flag"; : > "$T/varrun/lid-closed.flag"
+BANANA_VAR_RUN="$T/varrun" BANANA_SYSTEMD_RUN="$T/tools/systemd-run" sh "$H" sleep-now
+[ -s "$T/log" ] && bad "sleep-now with the lid closed: $(cat "$T/log")"
 # Settings > Sleep & power > Battery (handheld battery): the AYN Thor's power_supply as ROCKNIX's kernel gives it
 # (qcom-battmgr, read on the owner's Thor 2026-11-18): the battery's state, its power from current x voltage (µA x µV;
 # its power_now didn't match them), out of it negative; health and the kernel's own time to empty where it has them, a

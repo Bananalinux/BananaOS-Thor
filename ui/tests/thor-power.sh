@@ -44,7 +44,7 @@ ts_not bat-energy "Health"
 # on the charger: the charger named, no time left (it isn't emptying), the power going in
 tp_fake "$TP/chg" "status=Charging;capacity=70;power_mw=12500;charger=usb"
 ts_run bat-chg "home 0; rows Sleep & power; section Battery; sleep 2000; sleep 10; rows Battery" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/chg/handheld"
-ts_check bat-chg "rows Sleep & power: Battery|Power off after sleeping="
+ts_check bat-chg "rows Sleep & power: Battery|Sleep when idle=.*|Dim when idle=.*|Power off after sleeping="
 ts_check bat-chg "rows Battery: Status=Charging (USB)|Charge=70%|Power=12.5 W|Time left=Not on battery|Controllers=None$"
 # the charge limit (Battery's last row) where the kernel's threshold can be written: off, 80% or 90%, kept in
 # settings.conf and handed to handheld charge-limit; none where it can't (or there is none)
@@ -62,6 +62,29 @@ ts_run bat-limro "home 0; rows Battery" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/li
 ts_not bat-limro "Charge limit"
 ts_run bat-limnone "home 0; rows Battery" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/chg/handheld"
 ts_not bat-limnone "Charge limit"
+# the menu's idle dim and sleep on ROCKNIX (no bananad): Dim when idle (idle_dim_minutes) through the backlight tool's
+# dim 30 / undim, Sleep when idle (idle_sleep_minutes) through handheld sleep-now, the screens back up first; a press
+# undims and starts both timers again; asleep, no second sleep-now (ROCKNIX's power toggle would wake it) until a press
+printf '#!/bin/sh\necho "$*" >> "%s/bl.log"\n' "$TP" > "$TP/backlight"; chmod +x "$TP/backlight"; : > "$TP/bl.log"
+tp_fake "$TP/idle" ""
+sed -i '/^idle_\(dim\|sleep\)_minutes *=/d' "$TS/data/settings.conf"; printf 'idle_dim_minutes = 1\nidle_sleep_minutes = 5\n' >> "$TS/data/settings.conf"
+ts_run idle "home 0; idleconf; idle 59000; idle 2000; idle 1000; idleinput; idle 61000; idle 240000; idle 1000; idle 600000; idleinput; idle 30000" \
+    BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/idle/handheld" BANANA_BACKLIGHT_TOOL="$TP/backlight"
+sleep 0.3
+[ "$(grep -c 'idle: ' "$OUT/thor-st-idle.log")" = 5 ] || { echo "FAIL thor idle: $(grep 'idle: ' "$OUT/thor-st-idle.log" | tr '\n' ' ')"; fail=1; }
+[ "$(grep 'idle: ' "$OUT/thor-st-idle.log" | sed 's/.*idle: //' | cut -d' ' -f1 | tr '\n' ' ')" = "dim undim dim undim sleep " ] ||
+    { echo "FAIL thor idle: the order: $(grep 'idle: ' "$OUT/thor-st-idle.log" | tr '\n' ' ')"; fail=1; }
+[ "$(tr '\n' ' ' < "$TP/bl.log")" = "dim 30 undim dim 30 undim " ] || { echo "FAIL thor idle: backlight $(tr '\n' ' ' < "$TP/bl.log")"; fail=1; }
+[ "$(grep -c '^sleep-now$' "$TP/idle/log" 2>/dev/null)" = 1 ] || { echo "FAIL thor idle: sleep-now: $(cat "$TP/idle/log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+# off (as it ships), and on the RG DS (bananad's own timers): nothing however long
+sed -i '/^idle_\(dim\|sleep\)_minutes *=/d' "$TS/data/settings.conf"; : > "$TP/bl.log"
+ts_run idle-off "home 0; idleconf; idle 4000000" BANANA_ROCKNIX=1 BANANA_HANDHELD="$TP/idle/handheld" BANANA_BACKLIGHT_TOOL="$TP/backlight"
+ts_not idle-off "idle: "
+printf 'idle_dim_minutes = 1\nidle_sleep_minutes = 5\n' >> "$TS/data/settings.conf"
+ts_run idle-rgds "home 0; idleconf; idle 4000000" BANANA_BOARD=rgds BANANA_HANDHELD="$TP/idle/handheld" BANANA_BACKLIGHT_TOOL="$TP/backlight"
+ts_not idle-rgds "idle: "
+sed -i '/^idle_\(dim\|sleep\)_minutes *=/d' "$TS/data/settings.conf"
+[ -s "$TP/bl.log" ] && { echo "FAIL thor idle: the backlight touched with idle off: $(cat "$TP/bl.log")"; fail=1; }
 # the RG DS (bananad's battery) and the Thor's own image: no Battery page
 ts_run bat-rgds "home 0; rows Sleep & power" BANANA_BOARD=rgds BANANA_HANDHELD="$TP/chg/handheld"
 ts_not bat-rgds "Battery"

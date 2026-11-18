@@ -18,7 +18,7 @@
 #                                         for a sleep; "boot" puts them back after it
 #   handheld poweroff-after <minutes>     asleep this long, the handheld turns off (ROCKNIX's sleep: its timed shutdown,
 #                                         in a game or not); 0 never
-#   handheld sleep-now                    (Settings > Power > Sleep, ROCKNIX) asleep now, as a press of the power key:
+#   handheld sleep-now                    (Settings > Power > Sleep and the idle sleep, ROCKNIX) asleep now, as a press of the power key:
 #                                         ROCKNIX's input_sense runs rocknix-fake-suspend power for it (the game
 #                                         frozen, screens, sound and input off; the power key wakes it)
 #   handheld battery                      (Settings > Sleep & power > Battery) the battery, a line each, name=value, what
@@ -312,6 +312,10 @@ poweroff-after)
 sleep-now)
     # (BananaOS's own image sleeps through bananad, not this)
     [ -x "$TOOLS/rocknix-fake-suspend" ] || { echo "handheld sleep-now: no rocknix-fake-suspend" >&2; exit 1; }
+    # asleep already (the power key's sleep, or the lid closed: rocknix-fake-suspend's flags): another "power" would wake
+    # it, so nothing (the menu's idle sleep coming due while the handheld sleeps)
+    VR=${BANANA_VAR_RUN:-/var/run}
+    [ -e "$VR/power-fake-suspend-active.flag" ] || [ -e "$VR/lid-closed.flag" ] && exit 0
     # the menu's chroot (banana-ns) isn't ROCKNIX's view, and systemctl refuses in it: the script runs as a unit of its
     # own in ROCKNIX's, as input.service runs it (its HOME too). Not waited for: asleep, the script stays until the
     # power key's wake (which ends it) or its timed shutdown

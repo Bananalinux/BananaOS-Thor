@@ -67,6 +67,7 @@ namespace banana
 		// a screen's brightness or the volume changed by the menu's own rows in the last 1.5 s: a level card from outside
 		// (ROCKNIX's osd-watch sees every change) would only repeat the slider
 		bool ownLevelChange() const;
+		void ownLevelChanged();	// the menu changed a level itself outside its rows (the idle dim): no card for it either
 		// (the tests) the page and its selected row: "group|grid sel=N section|label|key|file|value|kind"
 		std::string rowState() const
 		{

@@ -90,6 +90,7 @@ namespace rnds
 		virtual void toggleGameFav(int game) = 0;
 		virtual int resumeGame(int sys) = 0;	// library index of the system's resume game, opening that list; -1 none
 		virtual void cue(const std::string& /*name*/) {}	// a theme sound for a moment of an animation ("insert")
+		virtual void openAchievements(int /*game*/) {}	// a game's achievements list asked for (a theme's "achievements" tap)
 		// the library with no games: what the bubble says ("No games yet") and the hint under it ("Copy .nds files to
 		// roms/nds"); the host knows where the games go
 		virtual std::string emptyTitle() { return "No games yet"; }

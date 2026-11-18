@@ -523,7 +523,8 @@
                 ] },
               // RetroAchievements from the server while browsing (ra_browse.h: the account's web key): how many of how
               // many and the points, the bar, then the badges (the earned ones newest first, then the locked ones)
-              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=200 * v", "visible": "=game.raState == 'ok'",
+              // (a tap on them: the whole list, as the bottom screen's trophy button)
+              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=200 * v", "visible": "=game.raState == 'ok'", "onTap": "achievements",
                 "children": [
                   { "type": "group", "layout": "row", "align": "center", "gap": "=12 * v", "x": 0, "y": 0, "h": "=36 * v", "children": [
                     { "type": "image", "src": "thor-oled/trophy-40.png", "fit": "fill", "w": "=32 * v", "h": "=32 * v", "tint": "#f0b429" },
@@ -613,7 +614,16 @@
           { "type": "group", "layout": "row", "gap": "=24 * u", "x": "=64 * u", "y": "=968 * u", "children": [
             { "use": "pill", "onTap": "b", "visible": "=!tabs", "with": { "k": "B", "label": "Back", "mode": 0 } },
             { "use": "pill", "onTap": "select", "visible": "=tabs", "with": { "k": "SELECT", "label": "Search", "mode": 0 } },
-            { "use": "pill", "onTap": "x", "visible": "=!empty", "with": { "k": "X", "label": "Options", "mode": 0 } }
+            { "use": "pill", "onTap": "x", "visible": "=!empty", "with": { "k": "X", "label": "Options", "mode": 0 } },
+            // the selected game's RetroAchievements (ra_browse.h): a tap opens its whole list, unlocked and locked (no
+            // key of its own: X Options > Achievements is the buttons' way). A round button in the pills' material with
+            // the top screen's trophy; no words or count: with "Remove from favourites" and SELECT Search the row is full
+            { "type": "group", "w": "=72 * u", "h": "=72 * u", "radius": "=36 * u", "onTap": "achievements",
+              "visible": "=!empty && game.raState == 'ok'", "border": "=2 * u", "borderColor": "=hair",
+              "gradient": { "angle": 180, "stops": [ "=matLit", "=matLit + ' ' + (litPx * 100 / 72) + '%'", "=mat0 + ' ' + (litPx * 100 / 72) + '%'", "=mat1 + ' 70%'", "=mat2" ] },
+              "children": [
+                { "type": "image", "src": "thor-oled/trophy-40.png", "fit": "fill", "x": "=17 * u", "y": "=17 * u", "w": "=38 * u", "h": "=38 * u", "tint": "#f0b429" }
+              ] }
           ] },
           { "use": "pill", "right": "=64 * u", "y": "=968 * u", "onTap": "y", "visible": "=!empty",
             "with": { "k": "Y", "label": "=game.fav ? 'Remove from favourites' : 'Add to favourites'", "mode": "=game.fav ? 2 : 0" } }

@@ -26,6 +26,7 @@
 #include "gba/panel.h"
 #include "lang.h"
 #include "battery.h"
+#include "ra_browse.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -230,7 +231,12 @@ namespace banana
 		std::string playPerf(const std::string& romName, const std::string& systemPerf);
 		void openGame(const std::string& title, const std::string& romName, bool nds = true,
 			const std::string& key = "", const std::string& name = "", const std::string& sort = "", const std::string& path = "",
-			const std::string& scraped = "", const std::string& rocknixSystem = "");
+			const std::string& scraped = "", const std::string& rocknixSystem = "", const std::string& system = "");
+		// a game's Achievements page straight away (its game page under it: B goes back there), for a game of the
+		// library (the Thor's home: a tap on the achievements)
+		void openAchievements();
+		std::string achState() const;	// (tests) "closed", or "<none|working|noset|offline|ok> <items> <unlocked> <selected> <top>"
+		std::string achRows() const;	// (tests) the rows on screen: "title[*]|..." (* unlocked)
 		std::string gameKey, gameName, gameSort;
 		// the display's colour table (main: Display::setColors), for Screen colours: off while its page is up, the saved
 		// values when it closes
@@ -413,7 +419,7 @@ namespace banana
 		std::string about, wifiInfo, ip;
 
 		// the Wi-Fi pages: the networks around, and the keyboard for a password (settings-wifi.cpp)
-		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES } page = LIST;
+		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES, ACHIEVEMENTS } page = LIST;
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;
@@ -461,7 +467,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
@@ -474,6 +480,19 @@ namespace banana
 		void setRx(const RxRow& r);
 		bool pgDelAll = false, pgDelArmed = false;	// Delete game: its saves, states and art too; A pressed once
 		std::string pgPath;	// the game's file (Box art: banana-scrape --match)
+		std::string pgSystem;	// the game's system id (systems.conf's: the Achievements row's console)
+		// ---- the Achievements page (settings_achievements.cpp): a game's whole RetroAchievements list, from what
+		// ra_browse keeps (it identifies the game and asks the server on its worker; the badges fetched as rows show)
+		int achSel = 0, achTop = 0;
+		unsigned achGen = 0;			// ra::generation() as last drawn
+		bool achWaiting = false;		// the list or a badge on screen still to come (the page wakes for it)
+		std::map<std::string, rnds::TexPtr> achTex;	// badge textures by file
+		Result pressAch(Key k);
+		Result touchAch(float cx, float cy);
+		void renderAch();
+		rnds::TexPtr achBadge(const std::string& name, bool earned);
+		void achRow(const SPal& p, const RaItem& it, float y, bool on);
+		void achPlaceholder(const SPal& p, bool earned, float x, float y, float size);
 		std::string pgScraped;	// the game's title without its own name (the page's name compares with it)
 		bool pgArtDone = false;	// a cover fetched on the page: the library read again when it closes
 		std::vector<PgRow> pgRows;
@@ -1093,6 +1112,7 @@ namespace banana
 		// a page's buttons along the bottom panel: B and the page's others from the left, its main one (right) at the
 		// right. Drawn and tapped from the same list, so a tap presses the chip it is on (or the nearest one).
 		struct Chip { Key key; std::string face, label; bool right = false; };
+		std::vector<Chip> achChips(int n);	// the Achievements page's: Back, and L / R Page for a list longer than a page
 		void drawChips(const std::vector<Chip>& cs);
 		Key chipAt(const std::vector<Chip>& cs, float x);	// Key::NONE with no chips
 		std::vector<float> chipXs(const std::vector<Chip>& cs, std::vector<float>& ws);

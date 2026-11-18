@@ -36,7 +36,14 @@ namespace banana
 			std::map<int, std::map<std::string, int>>& lists = *new std::map<int, std::map<std::string, int>>;	// console -> hash -> id
 			std::map<int, std::map<std::string, int>>& titles = *new std::map<int, std::map<std::string, int>>;	// console -> name -> id
 			std::atomic<bool> dirty{ false };
+			std::atomic<unsigned> gen{ 0 };
 			bool started = false;
+			bool netFailed = false;	// (the worker's: an API call this game's lookup made got no answer)
+			// the badges the Achievements page asked for (badge()): newest first, on their own thread
+			std::deque<std::string>& wanted = *new std::deque<std::string>;
+			std::map<std::string, time_t>& asked = *new std::map<std::string, time_t>;	// file -> when (queued, fetching, or failed then)
+			bool badgeThread = false;
+			std::condition_variable& badgeCv = *new std::condition_variable;
 
 			std::string readAll(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
 			void writeAll(const std::string& p, const std::string& s)
@@ -86,7 +93,15 @@ namespace banana
 			}
 			std::string api(const std::string& call, const std::string& args)
 			{
-				return get("https://retroachievements.org/API/" + call + ".php?y=" + urlEnc(key) + (args.empty() ? "" : "&" + args));
+				std::string b = get("https://retroachievements.org/API/" + call + ".php?y=" + urlEnc(key) + (args.empty() ? "" : "&" + args));
+				if (b.empty()) netFailed = true;
+				return b;
+			}
+			// where badges come from (tests: BANANA_RA_MEDIA, a server of their own)
+			std::string mediaUrl()
+			{
+				const char* e = getenv("BANANA_RA_MEDIA");
+				return e && *e ? e : "https://media.retroachievements.org";
 			}
 			bool fresh(const std::string& p, long maxAge)
 			{
@@ -163,10 +178,35 @@ namespace banana
 				std::string file = name + (earned ? "" : "_lock") + ".png";
 				std::string p = data + "/ra/badges/" + file;
 				if (access(p.c_str(), R_OK) == 0) return p;
-				std::string body = get("https://media.retroachievements.org/Badge/" + urlEnc(file));
+				std::string body = get(mediaUrl() + "/Badge/" + urlEnc(file));
 				if (body.size() < 8) return "";
 				writeAll(p, body);
 				return p;
+			}
+			// a badge's name as the server gives them (digits; letters, '_' and '-' allowed): never a path
+			bool badgeName(const std::string& n)
+			{
+				if (n.empty() || n.size() > 64) return false;
+				for (unsigned char c : n) if (!isalnum(c) && c != '_' && c != '-') return false;
+				return true;
+			}
+			void runBadges()
+			{
+				for (;;)
+				{
+					std::string file;
+					{
+						std::unique_lock<std::mutex> l(m);
+						badgeCv.wait(l, [] { return !wanted.empty(); });
+						file = wanted.front();
+						wanted.pop_front();
+					}
+					const bool earned = file.size() < 5 || file.compare(file.size() - 5, 5, "_lock") != 0;
+					const std::string got = badgeFile(earned ? file : file.substr(0, file.size() - 5), earned);
+					std::lock_guard<std::mutex> l(m);
+					if (got.empty()) asked[file] = time(nullptr);	// (failed: not asked again for a minute)
+					else { asked.erase(file); gen++; dirty = true; }
+				}
 			}
 
 			// what is known of a game, for lookup (and the menu to draw again); done: its fetch is over
@@ -177,12 +217,14 @@ namespace banana
 				e.g = g;
 				if (done) { e.fetched = time(nullptr); e.queued = false; }
 				dirty = true;
+				gen++;
 			}
 
 			void work(const std::string& path, const std::string& sys)
 			{
 				RaGame g;
 				g.state = RaGame::NO_SET;
+				netFailed = false;
 				int console = consoleOf(sys);
 				struct stat st;
 				if (console && stat(path.c_str(), &st) == 0)
@@ -220,30 +262,10 @@ namespace banana
 							body = api("API_GetGameInfoAndUserProgress", "g=" + std::to_string(g.gameId) + "&u=" + urlEnc(user));
 							if (!body.empty() && body[0] == '{') writeAll(p, body); else body = readAll(p);
 						}
-						if (JPtr j = parseJson(body))
 						{
-							struct A { std::string badge, title, date; int order = 0, points = 0; bool earned = false; };
-							std::vector<A> all;
-							if (const JVal* as = j->get("Achievements"))
-								for (const auto& kv : as->obj)
-								{
-									const JVal& a = *kv.second;
-									A x;
-									x.badge = a.str("BadgeName");
-									x.title = a.str("Title");
-									x.order = (int)a.num("DisplayOrder");
-									x.points = (int)a.num("Points");
-									x.date = a.str("DateEarnedHardcore");
-									if (x.date.empty()) x.date = a.str("DateEarned");
-									x.earned = !x.date.empty();
-									all.push_back(x);
-								}
+							const std::vector<RaItem> all = parseList(body).items;
 							g.total = (int)all.size();
-							for (const A& a : all) { g.points += a.points; if (a.earned) { g.earned++; g.pointsEarned += a.points; } }
-							std::stable_sort(all.begin(), all.end(), [](const A& a, const A& b) {
-								if (a.earned != b.earned) return a.earned;
-								return a.earned ? a.date > b.date : a.order < b.order;
-							});
+							for (const RaItem& a : all) { g.points += a.points; if (a.earned) { g.earned++; g.pointsEarned += a.points; } }
 							if (g.total > 0) g.state = RaGame::OK;
 							// the first badges shown (the rest stays on the server). The counts and the badges already
 							// kept are shown at once; the missing ones are fetched four at a time and shown after
@@ -253,6 +275,7 @@ namespace banana
 							bool missing = false;
 							for (size_t i = 0; i < n; i++)
 							{
+								if (!badgeName(all[i].badge)) continue;
 								std::string p = data + "/ra/badges/" + all[i].badge + (all[i].earned ? "" : "_lock") + ".png";
 								if (access(p.c_str(), R_OK) == 0) paths[i] = p; else missing = true;
 							}
@@ -268,7 +291,7 @@ namespace banana
 								// (libcurl's global set-up by its first easy handle isn't safe on two threads at once: done here)
 								{ Curl cu; if (cu.load()) if (void* h = cu.init()) cu.cleanup(h); }
 								std::atomic<size_t> next{ 0 };
-								auto fetch = [&]() { for (size_t i; (i = next.fetch_add(1)) < n;) if (paths[i].empty()) paths[i] = badgeFile(all[i].badge, all[i].earned); };
+								auto fetch = [&]() { for (size_t i; (i = next.fetch_add(1)) < n;) if (paths[i].empty() && badgeName(all[i].badge)) paths[i] = badgeFile(all[i].badge, all[i].earned); };
 								std::vector<std::thread> th;
 								for (int k = 0; k < 3; k++) th.emplace_back(fetch);
 								fetch();
@@ -278,6 +301,7 @@ namespace banana
 						}
 					}
 				}
+				if (g.state == RaGame::NO_SET && netFailed) g.offline = true;
 				publish(path, g, true);
 			}
 			void run()
@@ -386,6 +410,96 @@ namespace banana
 		}
 
 		bool changed() { return dirty.exchange(false); }
+		unsigned generation() { return gen.load(); }
+
+		RaList parseList(const std::string& body)
+		{
+			RaList l;
+			JPtr j = parseJson(body);
+			if (!j || !j->get("Achievements")) return l;
+			l.title = j->str("Title");
+			l.gameId = (int)j->num("ID");
+			for (const auto& kv : j->get("Achievements")->obj)
+			{
+				const JVal& a = *kv.second;
+				RaItem x;
+				x.badge = a.str("BadgeName");
+				x.title = a.str("Title");
+				x.desc = a.str("Description");
+				x.order = (int)a.num("DisplayOrder");
+				x.points = (int)a.num("Points");
+				x.date = a.str("DateEarnedHardcore");
+				x.hardcore = !x.date.empty();
+				if (x.date.empty()) x.date = a.str("DateEarned");
+				x.earned = !x.date.empty();
+				l.points += x.points;
+				if (x.earned) { l.earned++; l.pointsEarned += x.points; }
+				l.items.push_back(x);
+			}
+			// (the top screen's badges in the same order: what was just unlocked first, then what is next in the set)
+			std::stable_sort(l.items.begin(), l.items.end(), [](const RaItem& a, const RaItem& b) {
+				if (a.earned != b.earned) return a.earned;
+				return a.earned ? a.date > b.date : a.order < b.order;
+			});
+			return l;
+		}
+
+		RaList list(const std::string& path, const std::string& sys)
+		{
+			const RaGame g = lookup(path, sys);
+			RaList l;
+			l.state = g.state;
+			l.offline = g.offline;
+			l.gameId = g.gameId;
+			if (!g.gameId) return l;
+			std::string dir;
+			{ std::lock_guard<std::mutex> lk(m); dir = data; }
+			const std::string p = dir + "/ra/game-" + std::to_string(g.gameId) + ".json";
+			// (the last one read kept while its file stays the same: the page asks on every key and frame)
+			static std::mutex& cm = *new std::mutex;
+			static std::string& cPath = *new std::string;
+			static long long cTime = 0, cSize = -1;
+			static RaList& cList = *new RaList;
+			struct stat st;
+			const bool have = stat(p.c_str(), &st) == 0;
+			RaList r;
+			{
+				std::lock_guard<std::mutex> lk(cm);
+				const long long t = have ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
+				if (have && cPath == p && cTime == t && cSize == (long long)st.st_size) r = cList;
+				else
+				{
+					r = parseList(readAll(p));
+					if (have) r.savedAt = (long long)st.st_mtime;
+					cPath = p; cTime = t; cSize = have ? (long long)st.st_size : -1; cList = r;
+				}
+			}
+			r.state = r.items.empty() ? g.state : RaGame::OK;
+			r.offline = g.offline;
+			r.gameId = g.gameId;
+			return r;
+		}
+
+		std::string badge(const std::string& name, bool earned, bool* coming)
+		{
+			if (coming) *coming = false;
+			if (!badgeName(name)) return "";
+			const std::string file = name + (earned ? "" : "_lock");
+			std::lock_guard<std::mutex> l(m);
+			if (data.empty() || key.empty()) return "";
+			const std::string p = data + "/ra/badges/" + file + ".png";
+			if (access(p.c_str(), R_OK) == 0) return p;
+			auto at = asked.find(file);
+			if (at != asked.end() && at->second == 0) { if (coming) *coming = true; return ""; }
+			if (at != asked.end() && time(nullptr) - at->second < 60) return "";
+			if (coming) *coming = true;
+			asked[file] = 0;	// (queued)
+			wanted.push_front(file);
+			while (wanted.size() > 24) { asked.erase(wanted.back()); wanted.pop_back(); }	// (scrolled past long ago)
+			if (!badgeThread) { std::thread(runBadges).detach(); badgeThread = true; }
+			badgeCv.notify_one();
+			return "";
+		}
 		std::string normName(const std::string& n) { return normNameImpl(n); }
 
 		std::map<std::string, int> nameIndex(const std::vector<std::pair<int, std::string>>& titles)

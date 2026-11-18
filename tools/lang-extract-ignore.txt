@@ -77,3 +77,4 @@ running: {slot}, default: {value}
 # handheld names put into other lines
 RG DS Plus
 RG DS
+Game page > Achievements

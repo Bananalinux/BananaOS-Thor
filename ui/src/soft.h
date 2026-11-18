@@ -20,6 +20,7 @@ namespace banana
 		std::vector<uint8_t> a8;	// coverage (alpha textures)
 		bool opaque = false;		// every pixel has alpha 255: plain copies
 		bool smooth = false;
+		bool stream = false;	// a video's frame (uploadXRGB): the next one replaces it in the same place (see Layer)
 		// each row as runs of one kind: clear (skipped), solid (copied, or filled for alpha textures), mixed (blended).
 		// A run is (kind << 30) | length; row y's runs are runs[rowAt[y] .. rowAt[y + 1])
 		enum { CLEAR = 0, SOLID = 1, MIXED = 2 };
@@ -113,6 +114,8 @@ namespace banana
 		uint64_t redrawn = 0;
 		// time spent composing the screens (endScreen), ms, for the benchmark
 		double composeMs = 0;
+		// frames composed with a video's layer, and the layers made (videobench)
+		uint64_t layerFrames = 0, layerBuilds = 0;
 
 	private:
 		// a screen's draws are recorded and only run at endScreen. The list is compared with the last frame's, draw by
@@ -149,12 +152,25 @@ namespace banana
 		void addDirty(const Clip& r);
 		std::vector<Clip> tiles;	// the tiles to draw this frame
 		std::mutex scaledLock;		// (a scaled draw keeps its samples on its texture, and uses colA ... below)
-		void composeTile(const Clip& t, uint32_t* px, size_t n, size_t fromBase);
+		// (clear: what a pixel starts from when no draw covers it: black on a screen, nothing in a layer)
+		void composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear = 0xff000000u);
 		// a screen's first n draws composed (the background under what moves), kept while its list starts with them
 		struct Base { std::vector<uint32_t> px; std::vector<Item> items; size_t n = 0; uint64_t built = 0; size_t hist[8] = {}; unsigned histAt = 0; };
 		Base base[2];
 		void updateBase(const std::vector<Item>& old);
-		void dropBase(int s) { base[s].n = 0; base[s].items.clear(); }
+		// the layer over a video: everything drawn after a video's frame (the draws that stay the same while its frames
+		// come), composed once over nothing into one premultiplied picture. While the list ends with those draws and only
+		// the frame under them changed, a tile is drawn as the draws up to the frame, then that picture: one blend a
+		// pixel instead of one a draw (the Thor's top screen: a full-screen video under a gradient, the cover and its
+		// shadow, the texts; every frame of the video composed the whole screen through all of them). Made once the
+		// same draws have stayed over the frames for two frames; dropped when they change
+		struct Layer { std::shared_ptr<SoftTex> tex; std::vector<Item> items; Item item; int streak = 0; };
+		Layer layer[2];
+		std::vector<Item> comp;	// the draws composed this frame when the layer stands in for its draws
+		bool overVideo(const std::vector<Item>& old, size_t fromBase);
+		void buildLayer(size_t from);
+		void dropLayer(int s) { layer[s].tex.reset(); layer[s].items.clear(); layer[s].item.c.tex.reset(); }
+		void dropBase(int s) { base[s].n = 0; base[s].items.clear(); dropLayer(s); }
 		uint32_t* tgt = nullptr;	// the pixels drawn on (the screen's, or its background's)
 		Clip opaqueBox(const Item& it) const;
 		uint64_t frameNo = 0;

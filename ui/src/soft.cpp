@@ -255,7 +255,7 @@ namespace banana
 	{
 		auto t = std::make_shared<SoftTex>();
 		if (w <= 0 || h <= 0 || px.size() < (size_t)w * h) return t;
-		t->w = w; t->h = h; t->alpha = false; t->smooth = false; t->opaque = true;
+		t->w = w; t->h = h; t->alpha = false; t->smooth = false; t->opaque = true; t->stream = true;
 		t->px = std::move(px);
 		t->px.resize((size_t)w * h);
 		t->runs.assign((size_t)h, ((uint32_t)SoftTex::SOLID << 30) | (uint32_t)w);
@@ -361,18 +361,18 @@ namespace banana
 
 	// the first n draws over a tile of the pixels px (rows of W), from black, or from the background kept if those
 	// draws start with its draws (from = their count)
-	void SoftBackend::composeTile(const Clip& t, uint32_t* px, size_t n, size_t fromBase)
+	void SoftBackend::composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear)
 	{
 		size_t from = n;
 		while (from > 0)
 		{
-			const Clip& o = items[from - 1].opq;
+			const Clip& o = list[from - 1].opq;
 			if (o.x0 <= t.x0 && o.y0 <= t.y0 && o.x1 >= t.x1 && o.y1 >= t.y1) break;
 			from--;
 		}
 		if (from > 0) from--;
 		else if (!fromBase)
-			for (int y = t.y0; y < t.y1; y++) std::fill(px + (size_t)y * W + t.x0, px + (size_t)y * W + t.x1, 0xff000000u);
+			for (int y = t.y0; y < t.y1; y++) std::fill(px + (size_t)y * W + t.x0, px + (size_t)y * W + t.x1, clear);
 		if (fromBase && from < fromBase)
 		{
 			const uint32_t* b = base[cur].px.data();
@@ -381,7 +381,7 @@ namespace banana
 		}
 		for (size_t i = from; i < n; i++)
 		{
-			const Item& it = items[i];
+			const Item& it = list[i];
 			const Clip& b = it.box;
 			if (!overlaps(b.x0, b.y0, b.x1, b.y1, t.x0, t.y0, t.x1, t.y1)) continue;
 			Clip cl = { std::max(b.x0, t.x0), std::max(b.y0, t.y0), std::min(b.x1, t.x1), std::min(b.y1, t.y1) };
@@ -412,7 +412,7 @@ namespace banana
 		b.n = 0;
 		tgt = b.px.data();
 		int tx = (W + TW - 1) / TW, ty = (H + TH - 1) / TH;
-		Pool::get().run(tx * ty, [&](int i) { int x = i % tx * TW, y = i / tx * TH; composeTile({ x, y, std::min(W, x + TW), std::min(H, y + TH) }, b.px.data(), stable, 0); });
+		Pool::get().run(tx * ty, [&](int i) { int x = i % tx * TW, y = i / tx * TH; composeTile({ x, y, std::min(W, x + TW), std::min(H, y + TH) }, b.px.data(), items, stable, 0); });
 		b.items.assign(items.begin(), items.begin() + stable);
 		b.n = stable;
 		b.built = frameNo;
@@ -475,10 +475,76 @@ namespace banana
 					redrawn += (uint64_t)(t.x1 - t.x0) * (t.y1 - t.y0);
 					tiles.push_back(t);
 				}
-		tgt = scr[cur].data();
 		size_t fromBase = base[cur].n;
-		Pool::get().run((int)tiles.size(), [&](int i) { composeTile(tiles[i], scr[cur].data(), items.size(), fromBase); });
+		const std::vector<Item>& list = overVideo(old, fromBase) ? comp : items;
+		tgt = scr[cur].data();
+		Pool::get().run((int)tiles.size(), [&](int i) { composeTile(tiles[i], scr[cur].data(), list, list.size(), fromBase); });
 		std::swap(items, old);
+	}
+
+	// whether this frame is a video's next frame under draws that stayed the same (the list ends with the same draws as
+	// the last one, and the last draw that changed is a video's frame), and the layer of those draws is there to stand
+	// in for them (made here the second frame in a row it could): then comp is the list to compose
+	bool SoftBackend::overVideo(const std::vector<Item>& old, size_t fromBase)
+	{
+		Layer& L = layer[cur];
+		const size_t n = items.size(), m = old.size();
+		size_t q = 0;
+		while (q < n && q < m && items[n - 1 - q] == old[m - 1 - q]) q++;
+		const size_t k = n - 1 - q;	// (q < n: the draw that changed last)
+		const bool video = q > 0 && q < n && items[k].c.op == Cmd::DRAW && ((const SoftTex*)items[k].c.tex.get())->stream &&
+			fromBase <= k + 1;	// (the background copy can't hold the frame: it changes each time)
+		if (!video) { L.streak = 0; if (L.tex) dropLayer(cur); return false; }
+		if (!L.tex || L.items.size() != q || !std::equal(L.items.begin(), L.items.end(), items.begin() + (k + 1)))
+		{
+			if (L.tex) dropLayer(cur);
+			if (++L.streak < 2) return false;
+			buildLayer(k + 1);
+		}
+		layerFrames++;
+		comp.assign(items.begin(), items.begin() + (k + 1));
+		comp.push_back(L.item);
+		return true;
+	}
+
+	// the draws from `from` on, composed over nothing (premultiplied, transparent where none draws) in the box they can
+	// touch: the layer's picture, and the draw of it that stands in for them
+	void SoftBackend::buildLayer(size_t from)
+	{
+		Layer& L = layer[cur];
+		layerBuilds++;
+		L.items.assign(items.begin() + from, items.end());
+		Clip u = L.items[0].box;
+		for (const Item& it : L.items)
+		{
+			u.x0 = std::min(u.x0, it.box.x0); u.y0 = std::min(u.y0, it.box.y0);
+			u.x1 = std::max(u.x1, it.box.x1); u.y1 = std::max(u.y1, it.box.y1);
+		}
+		std::vector<uint32_t> px((size_t)W * H);
+		tgt = px.data();
+		const int tx0 = u.x0 / TW, ty0 = u.y0 / TH, tx = (u.x1 - 1) / TW - tx0 + 1, ty = (u.y1 - 1) / TH - ty0 + 1;
+		Pool::get().run(tx * ty, [&](int i)
+		{
+			int x = (tx0 + i % tx) * TW, y = (ty0 + i / tx) * TH;
+			Clip t = { std::max(u.x0, x), std::max(u.y0, y), std::min(u.x1, x + TW), std::min(u.y1, y + TH) };
+			composeTile(t, px.data(), L.items, L.items.size(), 0, 0);
+		});
+		auto lt = std::make_shared<SoftTex>();
+		lt->w = u.x1 - u.x0; lt->h = u.y1 - u.y0;
+		lt->px.resize((size_t)lt->w * lt->h);
+		bool opaque = true;
+		for (int y = 0; y < lt->h; y++)
+		{
+			const uint32_t* r = &px[(size_t)(u.y0 + y) * W + u.x0];
+			std::copy(r, r + lt->w, &lt->px[(size_t)y * lt->w]);
+			for (int x = 0; x < lt->w && opaque; x++) opaque = (r[x] >> 24) == 255;
+		}
+		lt->opaque = opaque;
+		encodeRuns(*lt);
+		L.tex = lt;
+		L.item.c = { Cmd::DRAW, lt, (float)u.x0, (float)u.y0, (float)lt->w, (float)lt->h, { 1, 1, 1, 1 } };
+		L.item.box = u;
+		L.item.opq = opaqueBox(L.item);
 	}
 
 	// a staged screen (setScreens): the canvas's coordinates onto the screen's. A solid fill over the whole canvas is a

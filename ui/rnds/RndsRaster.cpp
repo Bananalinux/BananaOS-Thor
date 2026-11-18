@@ -1013,7 +1013,8 @@ namespace rnds
 		else { dw = (float)w; dh = w / ia; }
 		// crop the source to the visible part, then resample to w x h
 		float cw = src.w * (w / dw), chh = src.h * (h / dh);
-		int cx = (int)std::floor((src.w - cw) / 2), cy = (int)std::floor((src.h - chh) / 2);
+		// (Banana: never before the picture - the float sums can come out a hair over its size, -1 here, 2026-11-18)
+		int cx = std::max(0, (int)std::floor((src.w - cw) / 2)), cy = std::max(0, (int)std::floor((src.h - chh) / 2));
 		int icw = std::max(1, (int)std::ceil(cw)), ich = std::max(1, (int)std::ceil(chh));
 		icw = std::min(icw, src.w - cx); ich = std::min(ich, src.h - cy);
 		Bitmap crop;

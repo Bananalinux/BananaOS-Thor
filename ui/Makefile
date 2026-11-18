@@ -153,7 +153,7 @@ install:
 	touch $(DESTDIR)/usr/share/banana/apps/files/Files.app
 
 clean:
-	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/sheet-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items
+	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/sheet-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/soft-keep-test tests/raster-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items
 
 .PHONY: host install clean
 
@@ -236,6 +236,14 @@ tests/gba-live-test: tests/gba-live-test.cpp src/gba/gen3live.cpp src/gba/gen3li
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/gba-live-test.cpp src/gba/gen3live.cpp src/pokemon.cpp src/pokemap.cpp src/zip.cpp src/zipdir.cpp -lz -lpthread
 
 # the software backend's background copy after invalidate (tests/run.sh runs it)
+# rnds' picture fitting (tests/run.sh runs it; under AddressSanitizer: a read outside a picture fails it)
+tests/raster-test: tests/raster-test.cpp rnds/RndsRaster.cpp rnds/RndsRaster.h
+	$(CXX) $(CXXFLAGS) -g -fsanitize=address $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/raster-test.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib)
+
+# the software backend lets go of the rows and samples kept on textures off the screens (tests/run.sh runs it)
+tests/soft-keep-test: tests/soft-keep-test.cpp src/soft.cpp src/soft.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-keep-test.cpp src/soft.cpp -lpthread
+
 tests/soft-base-test: tests/soft-base-test.cpp src/soft.cpp src/soft.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-base-test.cpp src/soft.cpp -lpthread
 

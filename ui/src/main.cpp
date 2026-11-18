@@ -21,6 +21,7 @@
 #include "themesync.h"
 #include "library.h"
 #include "soft.h"
+#include <malloc.h>
 #include "splash.h"
 #include "arrival.h"
 #include "lang.h"
@@ -134,6 +135,27 @@ static void forgetDecoded()
 	std::lock_guard<std::mutex> l(decodedLock);
 	decoded.clear();
 	decodedBytes = 0;
+}
+
+// a game is starting: what the menu can make again goes (the decoded pictures, the menu's drawn ones; the memory is the
+// game's). The headless "trim" op runs the same
+// The memory the allocator holds free given back to the system (malloc_trim): glibc keeps what is freed in its arenas
+// for later, and the menu's pictures come and go - 40-140 MB of the menu's on the AYN Thor were free memory held so
+// (2026-11-18). Returns how long it took (ms). (A fixed mmap threshold gave them back as they were freed, but cost
+// 5-10% more time making pictures and drawing: every picture's buffers mapped and faulted in anew)
+static double heapTrim()
+{
+	const double t0 = nowMs();
+	malloc_trim(0);
+	return nowMs() - t0;
+}
+
+static void letGoForGame(Menu& ui)
+{
+	forgetDecoded();
+	ui.trim();
+	const double ms = heapTrim();
+	logf("let go for the game (the heap trimmed in %.1f ms)", ms);
 }
 
 static rnds::Bitmap stbDecode(const std::string& path)
@@ -1540,12 +1562,28 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (settings.isOpen()) { settings.update(now); settings.update(now); settings.render(); }
 			else { settle(); ui.render(); }
 		}
+		else if (op == "trim") { letGoForGame(ui); logf("trim"); }	// trim: what a game's start lets go of
+		else if (op == "heaptrim") logf("heaptrim: %.1f ms", heapTrim());	// heaptrim: the menu at rest gives the heap's free memory back
 		else if (op == "mem")
 		{
 			// mem: what the process holds now (RSS) and the texture caches' shares of it (the menu's, the settings')
 			std::ifstream st("/proc/self/status");
 			std::string ln, rss;
-			while (std::getline(st, ln)) if (ln.compare(0, 6, "VmRSS:") == 0) rss = ln.substr(6);
+			auto kb = [](const std::string& l) { return std::to_string(atol(l.c_str() + l.find(':') + 1) / 1024) + " MB"; };
+			std::string hwm, anon;
+			while (std::getline(st, ln))
+			{
+				if (ln.compare(0, 6, "VmRSS:") == 0) rss = ln.substr(6);
+				else if (ln.compare(0, 6, "VmHWM:") == 0) hwm = kb(ln);
+				else if (ln.compare(0, 8, "RssAnon:") == 0) anon = kb(ln);
+			}
+			// (the heap: in use, free in its arenas - kept by the allocator, counted in RSS once touched - and mapped on its own)
+			struct mallinfo2 mi = mallinfo2();
+			auto mb = [](double b) { return b / 1048576; };
+			logf("mem: HWM %s, anon %s; heap %.1f MB used, %.1f MB free in arenas, %.1f MB mapped; textures %d, %.1f MB pictures, %.1f MB scaled samples, %.1f MB rows; backend buffers %.1f MB%s%s",
+				hwm.c_str(), anon.c_str(), mb((double)mi.uordblks), mb((double)mi.fordblks), mb((double)mi.hblkhd), texMem.count.load(), mb((double)texMem.pixels.load()),
+				mb((double)texMem.samples.load()), mb((double)texMem.rows.load()), mb((double)be.bufferBytes()),
+				dynamic_cast<LayoutMenu*>(&ui) ? "; layout " : "", dynamic_cast<LayoutMenu*>(&ui) ? dynamic_cast<LayoutMenu*>(&ui)->memReport().c_str() : "");
 			Settings::CacheStats ss = settings.cacheStats();
 			char sc[96];
 			snprintf(sc, sizeof sc, "; settings cache %zu entries, %.1f MB of a %.1f MB budget", ss.entries, ss.bytes / 1048576.0, ss.budget / 1048576.0);
@@ -3007,6 +3045,7 @@ int main(int argc, char** argv)
 	// Settings closed, the menu draws its theme's saver screens (LayoutMenu::setSaver); the first press or touch only
 	// wakes it (swallowed, with its release), what's pressed after acts as usual
 	struct { double seconds = 0, last = 0; bool on = false; Key swallow = Key::NONE; bool swallowTouch = false; } saver;
+	double heapLooked = 0;	// (when the loop at rest last looked at the heap's free memory: heapTrim)
 	auto saverReload = [&]()
 	{
 		std::string board;
@@ -3964,10 +4003,9 @@ int main(int argc, char** argv)
 		sound.release();
 		const double soundMs = nowMs() - letGo;
 		boost.release();
-		forgetDecoded();
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			ui->trim();
+			letGoForGame(*ui);
 		}
 		const char* FIFO = "/run/banana/retroarch.cmd";
 		// run-ps1 and run-pico8's fake-08 fallback end up in run-retroarch just the same, so they get the game panel
@@ -4730,6 +4768,18 @@ int main(int argc, char** argv)
 			continue;	// see whether the next frame is due before sleeping
 		}
 
+		// at rest (nothing to draw now, untouched for 3 s): the heap's free memory back to the system when it holds 16 MB or
+		// more (looked at every 10 s at most). After a scroll through a long list that is 20-30 MB at the AYN Thor's sizes
+		if (!want && !drawn && nowMs() - saver.last >= 3000 && nowMs() - heapLooked >= 10000)
+		{
+			heapLooked = nowMs();
+			struct mallinfo2 mi = mallinfo2();
+			if (mi.fordblks >= (16u << 20))
+			{
+				const double ms = heapTrim();
+				logf("at rest: %.0f MB free in the heap given back in %.1f ms", mi.fordblks / 1048576.0, ms);
+			}
+		}
 		int timeout;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);

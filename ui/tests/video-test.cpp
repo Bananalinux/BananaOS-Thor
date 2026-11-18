@@ -77,6 +77,32 @@ int main(int argc, char** argv)
 		CHECK(frames >= 30 && frames <= 50, "a 60 fps clip gave %d frames in 1.5 s (wanted ~45: 30 a second)", frames);
 		v60.close();
 	}
+	// a clip wider than the box: its middle covers it, the sides cut (not squeezed in). Red, green, blue thirds of 120:
+	// the box shows source columns 30..90 - red at its left edge, green over its middle half, blue at its right edge
+	{
+		const std::string wide = dir + "/video-test-wide.mp4";
+		const std::string mk2 = "ffmpeg -loglevel error -y -f lavfi -i color=c=red:s=40x48:r=30 -f lavfi -i color=c=lime:s=40x48:r=30 "
+			"-f lavfi -i color=c=blue:s=40x48:r=30 -filter_complex hstack=inputs=3 -t 1 -pix_fmt yuv444p -c:v libx264 -qp 0 '" + wide + "'";
+		CHECK(system(mk2.c_str()) == 0, "the wide test clip couldn't be made");
+		VideoPlayer vw;
+		CHECK(vw.open(wide, 32, 24, 1.0f), "open the wide clip");
+		std::vector<uint32_t> f;
+		int fw = 0, fh = 0;
+		uint64_t sr = 0;
+		bool ok = false;
+		for (int i = 0; i < 300 && !ok; i++) { ok = vw.take(sr, f, fw, fh); if (!ok) std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+		CHECK(ok && fw == 32 && fh == 24, "no 32x24 frame of the wide clip");
+		if (ok && fw == 32 && fh == 24)
+		{
+			auto at = [&](int x) { const uint32_t p = f[12 * 32 + x]; return std::to_string((p >> 16) & 255) + "," + std::to_string((p >> 8) & 255) + "," + std::to_string(p & 255); };
+			auto is = [&](int x, int ch) { const uint32_t p = f[12 * 32 + x]; int c[3] = { (int)(p >> 16) & 255, (int)(p >> 8) & 255, (int)p & 255 }; return c[ch] > 200 && c[(ch + 1) % 3] < 60 && c[(ch + 2) % 3] < 60; };
+			CHECK(is(0, 0), "the wide clip's left edge %s, wanted red", at(0).c_str());
+			CHECK(is(8, 1) && is(16, 1) && is(23, 1), "the wide clip's middle %s %s %s, wanted green", at(8).c_str(), at(16).c_str(), at(23).c_str());
+			CHECK(is(31, 2), "the wide clip's right edge %s, wanted blue", at(31).c_str());
+		}
+		vw.close();
+	}
+
 	// uploadXRGB = upload of the same picture as RGBA: pixels, runs, opaque, the solid interior
 	SoftBackend be(64, 48);
 	const int W = 7, H = 5;

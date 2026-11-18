@@ -43,6 +43,8 @@ make -s -C "$HERE" tests/gba-rom-test >/dev/null && BANANA_GBA_GUIDE="$HERE/../s
 make -s -C "$HERE" tests/gba-exp-test >/dev/null && "$HERE/tests/gba-exp-test" 2> "$OUT/gba-exp-test.log" || { echo "FAIL the GBA companion's expansion hacks: $(grep FAIL "$OUT/gba-exp-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/nds-romfile-test >/dev/null && "$HERE/tests/nds-romfile-test" 2> "$OUT/nds-romfile-test.log" || { echo "FAIL the DS companion's zipped games: $(grep FAIL "$OUT/nds-romfile-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/nds-logic-test >/dev/null && "$HERE/tests/nds-logic-test" 2> "$OUT/nds-logic-test.log" || { echo "FAIL the DS companion's advice: $(grep FAIL "$OUT/nds-logic-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/raster-test >/dev/null && "$HERE/tests/raster-test" 2> "$OUT/raster-test.log" || { echo "FAIL rnds' picture fitting: $(grep FAIL "$OUT/raster-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/soft-keep-test >/dev/null && "$HERE/tests/soft-keep-test" 2> "$OUT/soft-keep-test.log" || { echo "FAIL the software backend's kept rows: $(grep FAIL "$OUT/soft-keep-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/soft-base-test >/dev/null && "$HERE/tests/soft-base-test" 2> "$OUT/soft-base-test.log" || { echo "FAIL the software backend's background copy: $(grep FAIL "$OUT/soft-base-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/gba-live-test >/dev/null && "$HERE/tests/gba-live-test" 2> "$OUT/gba-live-test.log" || { echo "FAIL the GBA companion's state: $(grep FAIL "$OUT/gba-live-test.log" | head -3)"; fail=1; }
 # the left stick as a d-pad: its deadzone and hysteresis
@@ -107,6 +109,27 @@ artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] 
 set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
 set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 90 ] && [ "$(convert "$OUT/thor-art-tall-bot.png" -format '%[fx:int(255*p{530,540}.g)]' info:)" -gt 100 ] ||
     { echo "FAIL thor-art: a tall cover's tile is as wide as a square one ($*)"; fail=1; }
+# a game's start lets go of what the menu can make again (letGoForGame, the "trim" op): the boxes and texts, and the
+# pictures not on the screens (those on them stay: the menu comes back as it was, not with its covers popping in) - so
+# the screens drawn after it are the same pixels as before it
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+"$HERE/banana-ui" --headless "$OUT/thor-trim-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+    --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; frame; press right; wait 1200; frame; press right; wait 1200; shot pre; mem; trim; mem; shot post" \
+    2> "$OUT/thor-trim.log" || { echo "FAIL thor-trim: banana-ui exited $?"; fail=1; }
+trimmed=$(grep -o 'layout images [0-9]*.*texts [0-9]*' "$OUT/thor-trim.log" | sed -E 's/layout images ([0-9]+).*shapes ([0-9]+).*texts ([0-9]+)/\1 \2 \3/' | tr '\n' ' ')
+set -- $trimmed
+[ $# -eq 6 ] && [ "$4" -lt "$1" ] && [ "$4" -gt 0 ] && [ "$5" -eq 0 ] && [ "$6" -eq 0 ] ||
+    { echo "FAIL thor-trim: images/shapes/texts before and after: $trimmed"; fail=1; }
+# (and that memory back to the system, not kept free in the allocator's arenas: the process' own memory drops - 69 to
+# 40 MB here when it's given back, 69 to 69 when it was kept)
+anon=$(grep -o 'anon [0-9]* MB' "$OUT/thor-trim.log" | sed 's/[^0-9]//g' | tr '\n' ' ')
+set -- $anon
+[ $# -eq 2 ] && [ "$2" -le $(($1 - 10)) ] || { echo "FAIL thor-trim: the memory let go of wasn't given back (anon MB before and after: $anon)"; fail=1; }
+for sc in top bot; do
+    [ "$(compare -metric AE "$OUT/thor-trim-pre-$sc.png" "$OUT/thor-trim-post-$sc.png" null: 2>&1 | cut -d" " -f1)" = 0 ] ||
+        { echo "FAIL thor-trim: the $sc screen changed after letting go"; fail=1; }
+done
 # the top screen behind the selected game (the tabs home): its screenshot, dimmed, over the whole screen (Banana Kart DS
 # has one: green in media/screenshot), where a game without one has black
 mkdir -p "$TA/roms/nds/media/screenshot"; convert -size 256x192 xc:'#20c040' "$TA/roms/nds/media/screenshot/Banana Kart DS.png" 2>/dev/null

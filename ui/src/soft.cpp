@@ -1,4 +1,5 @@
 #include "soft.h"
+#include <unordered_set>
 #include "pool.h"
 #include <algorithm>
 #include <cmath>
@@ -167,6 +168,58 @@ namespace banana
 	static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the alpha byte is read from the words' memory");
 	static void encodeRuns(SoftTex& t) { encodeRuns(t, (const uint8_t*)t.px.data() + 3, 4, (size_t)t.w * 4); }
 
+	TexMem texMem;
+
+	// the textures keeping blended rows or scaled samples (SoftTex::keeps), for letGoOffScreen. A texture can be let go
+	// of on any thread (a picture worker's): its own lock
+	static std::mutex keptLock;
+	static std::unordered_set<SoftTex*> kept;
+
+	SoftTex::~SoftTex()
+	{
+		if (keeps) { std::lock_guard<std::mutex> l(keptLock); kept.erase(this); }
+		texMem.count--;
+		(sample ? texMem.samples : texMem.pixels) -= counted;
+		for (auto& r : vRows) texMem.rows -= (int64_t)r.lanes.capacity() * 8;
+	}
+
+	void SoftTex::dropKept()
+	{
+		for (auto& r : vRows) { texMem.rows -= (int64_t)r.lanes.capacity() * 8; r = Rows(); }
+		scaled.clear();
+		scaled.shrink_to_fit();
+	}
+
+	void SoftBackend::keep(SoftTex* t)
+	{
+		if (t->keeps) return;
+		std::lock_guard<std::mutex> l(keptLock);
+		t->keeps = true;
+		kept.insert(t);
+	}
+
+	void SoftBackend::letGoOffScreen()
+	{
+		// kept while they fit in eight screens' worth (25 MB at the RG DS Plus' 1024x768, 10 MB at 640x480: a shelf
+		// scrolled back over the covers it just passed draws them as fast as before); over that, those of the textures off
+		// the screens longest go. (a screen's list is seen every time it ends, unchanged or not: 2 frameNo a frame of both
+		// screens; one not seen in four frames is off them)
+		const int64_t budget = (int64_t)8 * DW * DH * 4;
+		if (texMem.rows.load() + texMem.samples.load() <= budget) return;
+		const uint64_t KEEP = 8;
+		std::lock_guard<std::mutex> l(keptLock);
+		std::vector<SoftTex*> off;
+		for (SoftTex* t : kept) if (t->seen + KEEP < frameNo) off.push_back(t);
+		std::sort(off.begin(), off.end(), [](const SoftTex* a, const SoftTex* b) { return a->seen < b->seen; });
+		for (SoftTex* t : off)
+		{
+			if (texMem.rows.load() + texMem.samples.load() <= budget) break;
+			t->dropKept();
+			t->keeps = false;
+			kept.erase(t);
+		}
+	}
+
 	SoftBackend::SoftBackend(int w, int h) : W(w), H(h), DW(w), DH(h)
 	{
 		for (int s = 0; s < 2; s++)
@@ -192,6 +245,15 @@ namespace banana
 		}
 		W = SW[cur]; H = SH[cur];
 		invalidate();
+	}
+
+	size_t SoftBackend::bufferBytes() const
+	{
+		size_t n = (dirty.capacity() + tiles.capacity() * sizeof(Clip));
+		for (int s = 0; s < 2; s++)
+			n += (scr[s].capacity() + cbuf[s].capacity() + base[s].px.capacity()) * 4 + (last[s].capacity() + base[s].items.capacity()) * sizeof(Item) +
+				rec[s].capacity() * sizeof(Cmd);
+		return n + items.capacity() * sizeof(Item);
 	}
 
 	bool SoftBackend::stageArea(float& x, float& y, float& w, float& h) const
@@ -233,6 +295,7 @@ namespace banana
 		{
 			t->a8.assign(b.px.begin(), b.px.begin() + n);
 			encodeRuns(*t, t->a8.data(), 1, (size_t)b.w);
+			t->account();
 			return t;
 		}
 		t->px.resize(n);
@@ -247,6 +310,7 @@ namespace banana
 		}
 		t->opaque = opaque;
 		encodeRuns(*t);
+		t->account();
 		return t;
 	}
 
@@ -262,6 +326,7 @@ namespace banana
 		t->rowAt.resize((size_t)h + 1);
 		for (int y = 0; y <= h; y++) t->rowAt[y] = (uint32_t)y;
 		findInterior(*t);	// (from the runs alone: a row each)
+		t->account();
 		return t;
 	}
 
@@ -323,6 +388,7 @@ namespace banana
 				Clip b = bounds(c, clips.back());
 				if (b.x0 < b.x1)
 				{
+					if (c.op == Cmd::DRAW && c.tex) static_cast<SoftTex*>(c.tex.get())->seen = frameNo;
 					items.push_back({ std::move(c), b, { 0, 0, 0, 0 } });
 					items.back().opq = opaqueBox(items.back());
 				}
@@ -425,6 +491,7 @@ namespace banana
 		frameNo++;
 		if (overlay) overlay(cur);
 		resolve();
+		letGoOffScreen();
 		std::vector<Item>& old = last[cur];
 		if (!full[cur]) updateBase(old);
 		else
@@ -568,8 +635,11 @@ namespace banana
 		std::swap(t->vRows[0], t->vRows[1]);	// most recent first
 		if (same(t->vRows[0])) return t->vRows[0].lanes.data();
 		SoftTex::Rows& r = t->vRows[0];
+		keep(t);
 		r.phY = phY; r.h = h; r.rows = rows;
+		const int64_t had = (int64_t)r.lanes.capacity() * 8;
 		r.lanes.resize((size_t)rows * t->w * 2);
+		texMem.rows += (int64_t)r.lanes.capacity() * 8 - had;
 		for (int j = 0; j < rows; j++)
 		{
 			int64_t sv = (int64_t)(((by0 + j + 0.5) - y) * stepY) - 32768;
@@ -723,6 +793,8 @@ namespace banana
 				sample(t, x, y, w, h, bx0, by0, bx1, by1, st->px.data(), st->a8.data(), st->w);
 				if (t->alpha) encodeRuns(*st, st->a8.data(), 1, (size_t)st->w);
 				else encodeRuns(*st);
+				st->sample = true;
+				st->account();
 				e.tex = st;
 			}
 			if (e.tex) { blitRuns(e.tex.get(), bx0, by0, x0, y0, x1, y1, tr, tg, tb, ta, tintWord); return; }
@@ -730,8 +802,9 @@ namespace banana
 		else
 		{
 			// the first time: remembered, drawn directly
-			const size_t keep = 8;
-			if (t->scaled.size() >= keep) t->scaled.pop_back();
+			const size_t keepN = 8;
+			keep(t);
+			if (t->scaled.size() >= keepN) t->scaled.pop_back();
 			t->scaled.insert(t->scaled.begin(), key);
 		}
 		bool plain = tr == 255 && tg == 255 && tb == 255 && ta == 255;

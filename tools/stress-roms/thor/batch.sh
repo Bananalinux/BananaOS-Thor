@@ -15,5 +15,7 @@ while read -r name sys emu rom sec mango; do
     echo "busy, waiting 30 s"; sleep 30
   done
   grep -q "top panel has DSI errors\|dsi_after=[1-9]" "/tmp/batch-$name.log" && { echo "DSI ERRORS: stopping the batch"; exit 1; }
+  # a run that didn't end with its DSI check (ssh cut, device rebooted, gate refused) stops the batch too
+  grep -q "dsi_after=0" "/tmp/batch-$name.log" || { echo "RUN DID NOT FINISH CLEANLY (no dsi_after=0): stopping the batch"; exit 1; }
   echo "=== done $name"
 done < "$1"

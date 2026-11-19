@@ -111,11 +111,12 @@ EOF
 cmp -s "$T/sway.log" "$T/want" || bad "show top: $(tr '\n' '|' < "$T/sway.log")"
 [ "$(cat "$T/run/discord/restore.DSI-2" 2>/dev/null)" = 7 ] && [ ! -f "$T/run/discord/restore.DSI-1" ] || bad "show top: what to put back"
 [ "$(cat "$T/run/discord/screen")" = top ] || bad "show top: the screen kept: $(cat "$T/run/discord/screen")"
-# hide: into the scratchpad, the menu's top window full screen and focused again
+# hide: the menu's top window full screen and focused again FIRST, then the app into the scratchpad (the other
+# order left the app's surface drawn over the menu on the Thor)
 tree "7 100 DSI-2 1 0" "8 100 DSI-1 2 1" "20 $D DSI-2 1 1"
 : > "$T/sway.log"
 apps hide discord
-printf '[con_id=20] fullscreen disable, move scratchpad\n[con_id=7] fullscreen enable, focus\n' > "$T/want"
+printf '[con_id=7] fullscreen enable, focus\n[con_id=20] move scratchpad\n' > "$T/want"
 cmp -s "$T/sway.log" "$T/want" || bad "hide: $(tr '\n' '|' < "$T/sway.log")"
 # show from the scratchpad on the bottom screen (a game on top: the menu's bottom window is the game's here, 30)
 tree "30 200 DSI-1 2 1" "31 200 DSI-2 1 1" "20 $D __i3 __i3_scratch 0"

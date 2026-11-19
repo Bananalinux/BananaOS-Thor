@@ -121,10 +121,13 @@ show() {
 
 hide() {
     id=$1
-    app_views "$id" | while read -r con pid out ws fs vis; do
-        [ "$ws" = "__i3_scratch" ] || swaymsg "[con_id=$con] fullscreen disable, move scratchpad" >/dev/null 2>&1
-    done
+    # (what was fullscreen before it first, then the app into the scratchpad: the other way round - the app's
+    # fullscreen off and moved, then the menu's window fullscreen - sway (the Thor, 2026-11-19) went on drawing the
+    # app's surface, shrunk to its floating size, at the output's top-left over the menu until the app quit)
     restore "$id"
+    app_views "$id" | while read -r con pid out ws fs vis; do
+        [ "$ws" = "__i3_scratch" ] || swaymsg "[con_id=$con] move scratchpad" >/dev/null 2>&1
+    done
     echo hidden > "$M/$id/screen" 2>/dev/null
     say "$id hidden"
 }

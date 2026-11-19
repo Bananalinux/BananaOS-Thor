@@ -18,11 +18,11 @@
 #                                                          (BANANA_APPS_WAIT s, 30); already running: shown instead
 #   apps list                                              one a line: id TAB name TAB icon TAB where TAB processes;
 #                                                          where: top, bottom (full screen there), behind (on an
-#                                                          output, under another), hidden (in sway's scratchpad),
+#                                                          output, under another), hidden (on banana-hidden),
 #                                                          starting (no window yet) or none (running, no window)
 #   apps show <id> <top|bottom>                            its window full screen on that screen, focused (out of the
-#                                                          scratchpad when hidden there)
-#   apps hide <id>                                         its windows into sway's scratchpad (it keeps running); what
+#                                                          hidden workspace when hidden there)
+#   apps hide <id>                                         its windows onto banana-hidden (it keeps running); what
 #                                                          was full screen there before it is again
 #   apps close <id>                                        SIGTERM to its processes, SIGKILL (cgroup.kill) after
 #                                                          BANANA_APPS_GRACE seconds (5); its windows hidden first
@@ -47,6 +47,10 @@ LOG=${BANANA_DATA:-/data/banana}/logs/apps.log
 TOP=${BANANA_TOP:-DSI-2}
 BOT=${BANANA_BOTTOM_OUTPUT:-DSI-1}
 GRACE=${BANANA_APPS_GRACE:-5}
+# where a hidden app's windows go: a workspace no output ever shows (never "workspace banana-hidden": nothing switches an
+# output to it). Not sway's scratchpad: on the Thor (2026-11-19) sway went on drawing a scratchpad app's surface, shrunk to
+# its floating size, at the output's top-left over the menu until the app quit; a workspace that isn't shown draws nothing
+HID=banana-hidden
 WAIT=${BANANA_APPS_WAIT:-30}
 TAB=$(printf '\t')
 
@@ -82,7 +86,7 @@ app_views() {
 remember() {
     id=$1; out=$2
     mine=" $(app_views "$id" | cut -d' ' -f1 | tr '\n' ' ') "
-    v=$(views | awk -v o="$out" '$3 == o && $5 != 0 { print $1 }' | while read -r c; do case $mine in *" $c "*) ;; *) echo "$c" ;; esac; done | head -n 1)
+    v=$(views | awk -v o="$out" -v h="$HID" '$3 == o && $5 != 0 && $6 == 1 && $4 != h { print $1 }' | while read -r c; do case $mine in *" $c "*) ;; *) echo "$c" ;; esac; done | head -n 1)
     [ -n "$v" ] && echo "$v" > "$M/$id/restore.$out"
 }
 # what remember kept, full screen and focused again (where the app's windows have left)
@@ -107,10 +111,17 @@ show() {
         [ -n "$c" ] && swaymsg "[con_id=$c] fullscreen enable" >/dev/null 2>&1
     done
     [ -f "$M/$id/restore.$out" ] || remember "$id" "$out"
+    # (the workspace the output shows now: the menu's, or the game's)
+    tws=$(swaymsg -t get_outputs 2>/dev/null | jq -r --arg o "$out" '.[] | select(.name == $o) | .current_workspace // empty' 2>/dev/null)
     first=1
     echo "$vs" | while read -r con pid vout ws fs vis; do
-        [ "$ws" = "__i3_scratch" ] && swaymsg "[con_id=$con] scratchpad show" >/dev/null 2>&1 && swaymsg "[con_id=$con] floating disable" >/dev/null 2>&1
-        [ "$vout" != "$out" ] && swaymsg "[con_id=$con] move window to output $out" >/dev/null 2>&1
+        if [ "$ws" = "$HID" ] && [ -n "$tws" ]; then
+            swaymsg "[con_id=$con] move container to workspace \"$tws\"" >/dev/null 2>&1
+        else
+            # (an older hide's: sway's scratchpad)
+            [ "$ws" = "__i3_scratch" ] && swaymsg "[con_id=$con] scratchpad show" >/dev/null 2>&1 && swaymsg "[con_id=$con] floating disable" >/dev/null 2>&1
+            { [ "$vout" != "$out" ] || [ "$ws" = "$HID" ]; } && swaymsg "[con_id=$con] move window to output $out" >/dev/null 2>&1
+        fi
         # (its main window, the first it opened, full screen and focused; any other just moved with it)
         [ $first = 1 ] && swaymsg "[con_id=$con] fullscreen enable, focus" >/dev/null 2>&1
         first=0
@@ -121,12 +132,11 @@ show() {
 
 hide() {
     id=$1
-    # (what was fullscreen before it first, then the app into the scratchpad: the other way round - the app's
-    # fullscreen off and moved, then the menu's window fullscreen - sway (the Thor, 2026-11-19) went on drawing the
-    # app's surface, shrunk to its floating size, at the output's top-left over the menu until the app quit)
+    # (what was fullscreen before it first, then the app onto the hidden workspace, its fullscreen kept there (shown
+    # again it is made so anyway): the scratchpad, in either order, left the app's surface drawn over the menu)
     restore "$id"
     app_views "$id" | while read -r con pid out ws fs vis; do
-        [ "$ws" = "__i3_scratch" ] || swaymsg "[con_id=$con] move scratchpad" >/dev/null 2>&1
+        [ "$ws" = "$HID" ] || [ "$ws" = "__i3_scratch" ] || swaymsg "[con_id=$con] move container to workspace $HID" >/dev/null 2>&1
     done
     echo hidden > "$M/$id/screen" 2>/dev/null
     say "$id hidden"
@@ -177,14 +187,14 @@ list)
             continue
         fi
         p=" $(procs "$id" | tr '\n' ' ') "
-        # (its first window: in the scratchpad, full screen and seen on an output, or there behind another - the menu's
+        # (its first window: hidden, full screen and seen on an output, or there behind another - the menu's
         # windows come back full screen over it when a game ends)
         where=$(echo "$vs" | while read -r con pid out ws fs vis; do case $p in *" $pid "*) echo "$out $ws $fs $vis"; break ;; esac; done)
         if [ -z "$where" ]; then
             st=$(meta "$id" started); st=${st:-0}; [ $((now - st)) -lt 30 ] && where=starting || where=none
         else
             set -- $where
-            if [ "$2" = __i3_scratch ]; then where=hidden
+            if [ "$2" = "$HID" ] || [ "$2" = __i3_scratch ]; then where=hidden
             elif [ "$3" = 0 ] || [ "$4" = 0 ]; then where=behind
             else where=$(screen_of "$1"); fi
         fi

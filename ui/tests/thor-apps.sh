@@ -7,7 +7,11 @@ TA=$TS/apps
 rm -rf "$TA"; mkdir -p "$TA/bin" "$TA/cg/system.slice" "$TA/run" "$TA/data/logs" "$TA/roms/discord"
 cat > "$TA/bin/swaymsg" <<EOF
 #!/bin/sh
-if [ "\$1" = -t ]; then [ "\$2" = get_tree ] && cat "$TA/tree.json" 2>/dev/null; exit 0; fi
+if [ "\$1" = -t ]; then
+    [ "\$2" = get_tree ] && cat "$TA/tree.json" 2>/dev/null
+    [ "\$2" = get_outputs ] && echo '[{"name": "DSI-2", "current_workspace": "1"}, {"name": "DSI-1", "current_workspace": "2"}]'
+    exit 0
+fi
 echo "\$*" >> "$TA/sway.log"
 EOF
 cat > "$TA/bin/systemd-run" <<EOF
@@ -28,7 +32,8 @@ export BANANA_APPS_BIN="$TA/bin" BANANA_CGROUP_ROOT="$TA/cg" BANANA_APPS_RUN="$T
 exec sh "$HERE/../system/rootfs/usr/libexec/banana/apps" "\$@"
 EOF
 chmod +x "$TA/bin/swaymsg" "$TA/bin/systemd-run" "$TA/apps"
-# tree "<con> <pid> <output> <workspace> <fullscreen>" ...: sway's tree with those views (all visible but the scratchpad's)
+# tree "<con> <pid> <output> <workspace> <fullscreen>" ...: sway's tree with those views (all visible but those on
+# banana-hidden, the apps tool's hidden workspace, and in the scratchpad)
 ta_tree() {
     python3 -I - "$@" > "$TA/tree.json" <<'PY'
 import json, sys
@@ -36,7 +41,7 @@ outs = {}
 for v in sys.argv[1:]:
     con, pid, out, ws, fs = v.split()
     outs.setdefault(out, {}).setdefault(ws, []).append({"type": "con", "id": int(con), "pid": int(pid), "fullscreen_mode": int(fs),
-        "visible": ws != "__i3_scratch", "nodes": [], "floating_nodes": []})
+        "visible": ws not in ("__i3_scratch", "banana-hidden"), "nodes": [], "floating_nodes": []})
 print(json.dumps({"type": "root", "nodes": [{"type": "output", "name": o, "nodes": [{"type": "workspace", "name": w,
     "nodes": vs if w != "__i3_scratch" else [], "floating_nodes": vs if w == "__i3_scratch" else []} for w, vs in ws.items()]} for o, ws in outs.items()]}))
 PY
@@ -82,7 +87,7 @@ grep -q '^app_screen.discord = bottom$' "$TS/data/settings.conf" || { echo "FAIL
 "$TA/apps" start radio "Radio app" "" top "exec sleep 300"
 "$TA/apps" start notes Notes "" top "exec sleep 300"
 ta_wait radio; ta_wait notes; R=$(ta_pid radio); N=$(ta_pid notes)
-ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 0" "20 $D DSI-1 2 1" "21 $R __i3 __i3_scratch 0"
+ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 0" "20 $D DSI-1 2 1" "21 $R DSI-2 banana-hidden 1"
 : > "$TA/sway.log"
 ta_run apps3 "appmask; $TA_OPEN; running; shot apps3; press right; press right; quickstate; press a; quickstate"
 ts_check apps3 "quickstate: sel=4 .* running=3 "
@@ -92,10 +97,9 @@ ts_check apps3 "appmask: shown 2 active 3$"
 ts_check apps3 "running: open sel=0 act=0 | discord:Discord:bottom | notes:Notes:starting | radio:Radio app:hidden$"
 ts_check apps3 "drop=0:2$"
 ts_check apps3 "app command: .* hide 'discord'"
-# (the menu's window full screen first, then the app moved: apps hide's order)
-[ "$(tr '\n' '|' < "$TA/sway.log")" = "[con_id=8] fullscreen enable, focus|[con_id=20] move scratchpad|" ] || { echo "FAIL thor apps: Hide: $(tr '\n' '|' < "$TA/sway.log")"; fail=1; }
+grep -qx "\[con_id=20\] move container to workspace banana-hidden" "$TA/sway.log" || { echo "FAIL thor apps: Hide: $(tr '\n' '|' < "$TA/sway.log")"; fail=1; }
 # the list read again by a menu started again: the same three (the registry is the tool's, not the menu's)
-ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0" "21 $R __i3 __i3_scratch 0"
+ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D DSI-2 banana-hidden 1" "21 $R DSI-2 banana-hidden 1"
 ta_run apps-restart "home 0; running; appmask"
 ts_check apps-restart "running: closed sel=0 act=0 | discord:Discord:hidden | notes:Notes:starting | radio:Radio app:hidden$"
 ts_check apps-restart "appmask: shown 0 active 3$"
@@ -166,7 +170,7 @@ ts_check cover "cover: on (quiet)"
 [ "$(grep -c 'cover: ' "$OUT/thor-st-cover.log")" = 3 ] && [ "$(grep 'cover: ' "$OUT/thor-st-cover.log" | sed 's/.*cover: //' | tr '\n' ' ')" = "on (quiet) off on (quiet) " ] ||
     { echo "FAIL thor apps: covered, the quick menu over it, covered again: $(grep 'cover: ' "$OUT/thor-st-cover.log" | tr '\n' ' ')"; fail=1; }
 ts_not cover "idle: "
-ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0"
+ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D DSI-2 banana-hidden 1"
 ta_run uncover "home 0; appmask; idleconf; idle 1000; idle 400000" BANANA_ROCKNIX=1 BANANA_BACKLIGHT_TOOL=/bin/true
 ts_not uncover "cover: "
 ts_check uncover "appmask: shown 0 active 0$"
@@ -179,7 +183,7 @@ ts_check uncover "idle: sleep"
 # awake again (Discord hidden while the menu is covered: the list changes under it): the next frame is drawn whole and
 # handed over whole on both screens - a window's surface made again under the app held Discord's pixels on the device
 ta_tree "7 100 DSI-2 1 0" "8 100 DSI-1 2 1" "20 $D DSI-2 1 1"
-( sleep 1; ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0" ) &
+( sleep 1; ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D DSI-2 banana-hidden 1" ) &
 ta_run wake "home 0; wait 1000; shot w0; damage; damage; sleep 1800; running; damage; shot w1"
 wait
 ts_check wake "cover: on (quiet)"

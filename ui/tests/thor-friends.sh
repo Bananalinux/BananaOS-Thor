@@ -92,8 +92,8 @@ tf_check bar "friends tap: user=scanned friends=5 online=3"
 # (the button's pixels: the bottom-left corner of the top screen isn't black, the top-right one is)
 set -- $(tf_px bar-home-top 150 982); [ $(( ${1:-0} + ${2:-0} + ${3:-0} )) -gt 40 ] || { echo "FAIL thor friends (bar): no button in the top screen's bottom-left corner ($*)"; fail=1; }
 # R3 opens it and closes it; B closes it; a tap outside the panel, and one on the bottom screen, close it; the fade:
-# part way at 120 ms (the menu half dimmed), done at 300 ms; closing, then closed once the fade is over
-tf_run keys "home 0; wait 1200; shot before; press r3; wait 120; shot fading; wait 200; friendsstate 3000; shot open; press r3; friendsstate; wait 300; friendsstate; \
+# part way at 50 ms (the ease about half done: at 120 ms it is 86 % and can round to the open frame), done at 320 ms; closing, then closed once the fade is over
+tf_run keys "home 0; wait 1200; shot before; press r3; wait 50; shot fading; wait 270; friendsstate 3000; shot open; press r3; friendsstate; wait 300; friendsstate; \
     press r3; wait 300; press b; wait 300; friendsstate; press r3; wait 300; touch 0 5 20; wait 300; friendsstate; press r3; wait 300; touch 1 300 300; wait 300; friendsstate" FAKE_STEAM_FRIENDS="$TF/mixed.tsv"
 tf_check keys "press r3: friends window open"
 tf_check keys "friendsstate: closing user=scanned"
@@ -102,7 +102,7 @@ tf_check keys "friends window closed (the bottom screen)"
 m0=$(convert "$OUT/thor-fr-keys-before-top.png" -colorspace gray -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
 m1=$(convert "$OUT/thor-fr-keys-fading-top.png" -colorspace gray -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
 m2=$(convert "$OUT/thor-fr-keys-open-top.png" -colorspace gray -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
-[ "${m1:-0}" -ne "${m0:-0}" ] && [ "${m1:-0}" -ne "${m2:-0}" ] || { echo "FAIL thor friends (keys): no fade (mean grey before $m0, at 120 ms $m1, open $m2)"; fail=1; }
+[ "${m1:-0}" -ne "${m0:-0}" ] && [ "${m1:-0}" -ne "${m2:-0}" ] || { echo "FAIL thor friends (keys): no fade (mean grey before $m0, at 50 ms $m1, open $m2)"; fail=1; }
 # a drag scrolls the list (200 friends: up by about five rows), a tap picks a row, a tap on the picked one opens it
 cp "$TF/many.tsv" "$TF/pc/steam/friends.tsv"
 tf_run drag "home 0; friends; wait 300; friendsstate 3000; drag 0 300 400 130; friendsstate; touch 0 300 226; friendsstate; shot dragged" FAKE_STEAM_FRIENDS="$TF/many.tsv"

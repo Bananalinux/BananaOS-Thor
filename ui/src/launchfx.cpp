@@ -433,7 +433,7 @@ namespace banana
 			const float lum = (0.3f * pc[0] + 0.59f * pc[1] + 0.11f * pc[2]) / 255;
 			float in[3];
 			for (int i = 0; i < 3; i++) in[i] = lum > 0.5f ? pc[i] * 0.80f : std::min(255.0f, pc[i] + 10);
-			const float rl = (caseKind ? D * 0.45f : 0.9f) * S, rr = (caseKind ? 1.6f : 0.9f) * S, lip = 2.6f * S;
+			const float rl = (caseKind ? D * BOX_SPINE_R : 0.9f) * S, rr = (caseKind ? 1.6f : 0.9f) * S, lip = 2.6f * S;
 			const float icx = t.ax + a.itemX * S, icy = t.ay + a.itemY * S;	// (where the item sits)
 			const float ih = a.itemMm * S, iw = a.disc ? ih : ih * cartAspect("nds");
 			rows(y0, y1 + 1, [&](int y)
@@ -494,9 +494,19 @@ namespace banana
 
 	std::string launchKey(const LaunchSource& s)
 	{
-		char b[96];
+		char b[128];
 		snprintf(b, sizeof b, "|%g|%g|%g|%d|%d|%d|%d", s.yaw, s.pitch, s.light, s.boxW, s.boxH, s.screenW, s.screenH);
-		return s.src + "|" + s.shape + "|" + s.system + b;
+		return s.src + "|" + s.shape + "|" + s.system + b + "|" + s.title + "|" + s.font;
+	}
+
+	void launchStart(LaunchArt& a, const LaunchSource& s)
+	{
+		if (a.kind == LaunchArt::FLAT) return;
+		BoxPose p;
+		p.yaw = s.yaw + s.turn; p.pitch = s.pitch; p.light = s.light; p.scale = s.scale;
+		BoxPlace pl;
+		if (!placeBox(s.shape, a.artW, a.artH, p, s.boxW, s.boxH, pl)) return;
+		a.startScale = pl.scale; a.startAx = pl.cx; a.startAy = pl.cy; a.startYaw = p.yaw;
 	}
 
 	std::shared_ptr<LaunchArt> prepareLaunch(const LaunchSource& s, const std::atomic<bool>* cancel)
@@ -509,6 +519,7 @@ namespace banana
 		a->key = launchKey(s);
 		BoxPose lp;
 		lp.yaw = s.yaw; lp.pitch = s.pitch; lp.light = s.light;
+		const BoxPrint print{ s.title, s.font };
 		BoxPlace pl;
 		// (a ready-made render, or a system with no case: the picture itself comes forward)
 		if (s.shape == "ready" || s.shape == "none" || isRenderedBox(art) || !placeBox(s.shape, art.w, art.h, lp, s.boxW, s.boxH, pl))
@@ -520,6 +531,7 @@ namespace banana
 		a->startScale = pl.scale; a->startAx = pl.cx; a->startAy = pl.cy;
 		a->kind = (LaunchArt::Kind)pl.kind;
 		a->boxH = pl.H; a->boxWmm = pl.W; a->boxDmm = pl.D; a->startYaw = s.yaw;
+		a->artW = art.w; a->artH = art.h;
 		// in front: as big as fits 74 % of the screen's height and 56 % of its width, the front's perspective counted
 		const float SF = std::min(0.74f * s.screenH / (pl.H * 1.03f), 0.56f * s.screenW / (pl.W * 1.03f));
 		static const float YAW[3] = { 14, 6, 0 }, PITCH[3] = { 0.6f, 0.25f, 0 };
@@ -530,7 +542,7 @@ namespace banana
 			p.yaw = YAW[i]; p.pitch = s.pitch * PITCH[i]; p.scale = SF;
 			BoxPlace at;
 			FxSprite& sp = a->poses[i];
-			sp = fxSprite(renderBox(s.shape, art, p, 4096, 4096, &at));
+			sp = fxSprite(renderBox(s.shape, art, p, 4096, 4096, &at, &print));
 			if (sp.empty()) return nullptr;
 			sp.ax = at.cx; sp.ay = at.cy; sp.scale = SF;
 		}

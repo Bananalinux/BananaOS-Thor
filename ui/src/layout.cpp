@@ -274,7 +274,7 @@ namespace banana
 		}
 		static size_t cacheBytes(const ShapeTex& t) { return t.bytes; }
 		static size_t cacheBytes(const TextTex& t) { return t.bytes; }
-		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; size_t bytes = 0; };	// placed in the box (device px); used: useTick when last drawn
+		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; size_t bytes = 0; float boxScale = 0; };	// placed in the box (device px); used: useTick when last drawn; boxScale: a sway pose's px a mm
 		static size_t cacheBytes(const ImgTex& t) { return t.bytes; }
 		static size_t texBytes(const rnds::TexPtr& t) { return t ? (size_t)t->w * t->h * (t->alpha ? 1 : 4) : 0; }
 		std::map<std::string, ImgTex> images;	// by key (src, fit, size ...)
@@ -287,13 +287,22 @@ namespace banana
 			// a "box3d" element's box (box3d.h): "<shape>:<yaw>:<pitch>:<light>:<align>:<valign>", the shape "ready" for a
 			// ready-made render drawn as it is; "" a plain picture
 			std::string box;
+			// (a box's spine: the title printed along it, in this font file)
+			std::string boxTitle, boxFont;
+			// a "sway" pose of a box (poseYaw: its turn): the box's picture turned another way, at the scale and with the
+			// centre of the one box gives (the frames of its slow sway, drawn over each other)
+			bool pose = false;
+			float poseYaw = 0;
 			bool any() const { return blur > 0 || sat != 1 || rot != 0 || tilt != 0 || mask != 0 || !box.empty(); }
 			std::string key() const
 			{
 				if (!any()) return "";
 				char b[160];
 				snprintf(b, sizeof b, "b%g,s%g,r%g,%g,%g,t%g,%g,m%d,%g,%g,%g", blur, sat, rot, pivX, pivY, tilt, persp, mask, m0, m1, mAngle);
-				return box.empty() ? std::string(b) : std::string(b) + ",x" + box;
+				if (box.empty()) return b;
+				std::string k = std::string(b) + ",x" + box + ",T" + boxTitle + ",F" + boxFont;
+				if (pose) { snprintf(b, sizeof b, ",p%g", poseYaw); k += b; }
+				return k;
 			}
 		};
 		struct Job { std::string key, src, fit, crop; int w, h; float radius; Fx fx; };
@@ -1302,6 +1311,15 @@ namespace banana
 				snprintf(bb, sizeof bb, "%s:%g:%g:%g:%d:%d", shape.c_str(), floatIn(num(c, K("yaw"), 22), -80, 80), floatIn(num(c, K("pitch"), 5), -60, 60),
 					floatIn(num(c, K("light"), 1), 0, 3), (int)floatIn(num(c, K("align"), 0), -1, 1), (int)floatIn(num(c, K("valign"), 0), -1, 1));
 				fx.box = bb;
+				if (shape != "ready" && shape != "none")
+				{
+					// what is printed along its spine: "title" (the game's), in "font" (one of the theme's; Inter
+					// SemiBold when not said)
+					fx.boxTitle = str(c, K("title"));
+					auto ff = fontFiles.find(str(c, K("font"), "inter-semibold"));
+					if (!fx.boxTitle.empty() && ff != fontFiles.end()) fx.boxFont = ff->second;
+					else fx.boxTitle.clear();
+				}
 				fit = "contain"; crop.clear();
 			}
 			int iw = pxOf(w * s), ih = pxOf(h * s);
@@ -1326,6 +1344,34 @@ namespace banana
 			color(c, K("tint"), tc);
 			rnds::Color tint = colorFrom(tc, f.opacity);
 			const bool hold = num(c, K("hold"), 0) != 0;
+			// a box's sway ("sway": degrees each way, over "swayPeriod" ms; "bob": px up and down, over "bobPeriod" ms;
+			// starting "swayDelay" ms after the selection came to rest on it): see Sway
+			Sway* sw = nullptr;
+			float swayDeg = 0, bobPx = 0;
+			if (box3d && fx.box.compare(0, 6, "ready:") && fx.box.compare(0, 5, "none:"))
+			{
+				swayDeg = floatIn(num(c, K("sway"), 0), 0, 20);
+				bobPx = floatIn(num(c, K("bob"), 0) * s, 0, 200);
+				if (swayDeg > 0.05f || bobPx >= 0.5f) sw = &sways[c.n];
+			}
+			if (sw) sw->drawn = frameNo;
+			if (sw && sw->base != key)
+			{
+				// another game's box: the pose the last one was drawn in is what it held (it fades out from there)
+				if (hold && sw->shown.tex)
+				{
+					Held& hd = holdFor(c.n);
+					if (hd.key == sw->base) { hd.now = sw->shown; hd.nowDy = sw->shownDy; }
+				}
+				dropPoses(*sw);
+				sw->base = key;
+				sw->t = 0; sw->last = -1;
+				sw->shown = ImgTex(); sw->shownDy = 0;
+				// (poses about 1.4 degrees apart: neighbours differ by a px or two at the box's edges, so the crossfade
+				// between them reads as a turn, not a double image)
+				sw->n = swayDeg > 0.05f ? std::max(1, std::min(6, (int)std::ceil(swayDeg / 1.4f))) : 0;
+				sw->step = sw->n ? swayDeg / sw->n : 0;
+			}
 			auto it = images.find(key);
 			if (it != images.end()) it->second.used = ++useTick;
 			if (it == images.end())
@@ -1353,7 +1399,7 @@ namespace banana
 					{
 						Held& hd = holdFor(c.n);
 						if (hd.prevVideo.tex) { drawVideoFrame(hd.prevVideo); return; }
-						if (hd.now.tex) { drawFitted(hd.now, x, y, iw, ih, tint); return; }
+						if (hd.now.tex) { drawFitted(hd.now, x, y + hd.nowDy / s, iw, ih, tint); return; }
 					}
 					drawPlaceholder(c, x, y, w, h, f);
 					return;
@@ -1372,10 +1418,11 @@ namespace banana
 				if (hd.key != key)
 				{
 					if (hd.prevVideo.tex) hd.since = now;
-					else if (!hd.key.empty() && hd.now.tex) { hd.prev = hd.now; hd.since = now; }
+					else if (!hd.key.empty() && hd.now.tex) { hd.prev = hd.now; hd.prevDy = hd.nowDy; hd.since = now; }
 					else hd.since = -1;
 					hd.key = key;
 					hd.now = im;
+					hd.nowDy = 0;
 				}
 				const double fadeMs = num(c, K("fadeIn"), 250);
 				if (hd.since >= 0 && (hd.prev.tex || hd.prevVideo.tex) && now - hd.since < fadeMs)
@@ -1386,7 +1433,7 @@ namespace banana
 					// OLED's at 34 %) faded in over the old one at full showed the old one through it until the fade's end,
 					// then dropped a step - the flash the owner saw, 2026-11-18)
 					if (hd.prevVideo.tex) { VideoFrame v = hd.prevVideo; v.alpha *= 1 - e; drawVideoFrame(v); }
-					else { rnds::Color t1 = tint; t1.a *= 1 - e; drawFitted(hd.prev, x, y, iw, ih, t1); }
+					else { rnds::Color t1 = tint; t1.a *= 1 - e; drawFitted(hd.prev, x, y + hd.prevDy / s, iw, ih, t1); }
 					rnds::Color t2 = tint; t2.a *= e;
 					drawFitted(im, x, y, iw, ih, t2);
 					return;
@@ -1394,20 +1441,28 @@ namespace banana
 				hd.prev = ImgTex();
 				hd.prevVideo = VideoFrame();
 			}
-			m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+			// (the picture drawn: the box itself, or the sway's pose nearest the turn; dy device px lower)
+			const ImgTex* shown = &im;
+			float dy = 0, yawOff = 0;
+			if (sw) shown = drawSway(c, *sw, im, src, fit, crop, iw, ih, radius, fx, x, y, tint, swayDeg, bobPx, dy, yawOff);
+			else m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
 			if (box3d)
 			{
 				// (the launch animation's starting point: this box as drawn, whole - not while it fades in or out)
 				LayoutMenu::DrawnBox& b = drawing;
 				b.screen = f.screen;
-				b.x = (std::round(x * s) + im.ox) / dk; b.y = (std::round(y * s) + im.oy) / dk; b.w = im.w / dk; b.h = im.h / dk;
-				b.tex = tint.a >= 0.999f ? im.tex : nullptr;
+				b.x = (std::round(x * s) + shown->ox) / dk; b.y = (std::round(y * s) + shown->oy + dy) / dk; b.w = shown->w / dk; b.h = shown->h / dk;
+				b.tex = tint.a >= 0.999f ? shown->tex : nullptr;
 				b.src = src;
 				char shape[32] = "";
 				sscanf(fx.box.c_str(), "%31[^:]:%f:%f:%f", shape, &b.yaw, &b.pitch, &b.light);
 				b.shape = shape;
 				b.system = str(c, K("system"));
 				b.boxW = iw; b.boxH = ih;
+				b.title = fx.boxTitle; b.font = fx.boxFont;
+				// (a pose: turned from the box's own pose, at the box's scale, not one fitted to the element at its turn)
+				b.turn = 0; b.scale = 0;
+				if (shown != &im) { b.turn = yawOff; b.scale = shown->boxScale; }
 			}
 		}
 		// a fitted picture into a box of iw x ih device px at x, y (scaled when it was made for another size)
@@ -1423,8 +1478,148 @@ namespace banana
 		VideoFrame lastVideo;
 		uint64_t frameNo = 0;	// (render's count)
 		void drawVideoFrame(const VideoFrame& v) { if (v.tex) m->be->draw(v.tex, v.x, v.y, v.w, v.h, colorFrom(0xffffffffu, v.alpha)); }
-		struct Held { ImgTex now, prev; VideoFrame prevVideo; std::string key; double since = -1; uint64_t drawn = 0; };
+		// (nowDy, prevDy: device px a swaying box's picture was drawn lower than its place - see Sway)
+		struct Held { ImgTex now, prev; VideoFrame prevVideo; std::string key; double since = -1; uint64_t drawn = 0; float nowDy = 0, prevDy = 0; };
 		std::map<const Node*, Held> held;
+		// A box3d element's "sway" (the Thor OLED's box): the box turning a few degrees to and fro and bobbing a few px,
+		// slowly, while the selection rests on its game. The box is ray-marched in software (tens of ms): never each frame.
+		// Its poses are made once on the picture workers (2n + 1 turns, "step" degrees apart, the middle one the box
+		// itself), and each frame draws the two the turn is between, the further one over the nearer by how far it is
+		// (crossfaded), whole device px lower or higher. A frame is asked for only when that changes (boxWakeIn); the video
+		// behind goes on being drawn alone between them. Only the swaying boxes' poses are kept: a game's go when the
+		// selection leaves it.
+		struct Sway
+		{
+			std::string base;					// the box's picture's key it sways
+			int n = 0;							// poses each side
+			float step = 0;						// degrees between them
+			std::vector<std::string> keys;		// the poses' keys, turned -n..n steps (keys[n]: the box itself, base)
+			double askedAt = -1;				// when its poses were asked for (missing ones asked again after a while)
+			double t = 0, last = -1;			// its clock (ms; runs only while the selection rests) and the time it last drew
+			ImgTex shown;						// the pose drawn last and how much lower (what a new game's box comes in over)
+			float shownDy = 0;
+			uint64_t drawn = 0;					// (the frame it was last drawn in: one not drawn lets go of its poses)
+		};
+		std::map<const Node*, Sway> sways;
+		std::map<std::string, ImgTex> poseImgs;	// the poses made, by key (only the swaying boxes')
+		std::set<std::string> poseWant;			// (their keys: kept apart from images when they're made)
+		double boxWakeIn = -1;					// ms after this frame when a sway next draws something else (-1: none)
+		double boxWakeAt = -1;					// (the same on monoMs' clock: the video's frames drawn alone don't move it)
+		// a box's poses not wanted any more: let go of, and those not made yet taken off the queue
+		void dropPoses(Sway& sw)
+		{
+			std::set<std::string> gone(sw.keys.begin(), sw.keys.end());
+			for (const std::string& k : sw.keys) { poseImgs.erase(k); poseWant.erase(k); }
+			{
+				std::lock_guard<std::mutex> l(m->jm);
+				for (auto it = jobs.begin(); it != jobs.end();)
+				{
+					if (!it->fx.pose || !gone.count(it->key)) { ++it; continue; }
+					pending.erase(it->key);
+					dropPending(it->src + "|" + it->fx.key());
+					it = jobs.erase(it);
+				}
+			}
+			sw.keys.clear();
+			sw.askedAt = -1;
+		}
+		// a swaying box (Sway) drawn: its picture (im) or the two poses its turn is between now, dy device px lower; its
+		// poses asked for once the selection rests on it. Returns the picture that shows most (dy and yawOff: where, and
+		// how much more it is turned than the box itself)
+		const ImgTex* drawSway(const Ctx& c, Sway& sw, const ImgTex& im, const std::string& src, const std::string& fit, const std::string& crop,
+			int iw, int ih, float radius, const Fx& fx, float x, float y, const rnds::Color& tint, float swayDeg, float bobPx, float& dy, float& yawOff)
+		{
+			const double period = floatIn(num(c, K("swayPeriod"), 7000), 1000, 120000), bobPeriod = floatIn(num(c, K("bobPeriod"), 3600), 1000, 120000);
+			const double delay = floatIn(num(c, K("swayDelay"), 600), 0, 60000);
+			// at rest: the selection on it for delay ms, not running past and not launching (its fade-in is over: a box
+			// fading in isn't drawn here)
+			const double rest = now - std::max(movedAt, enteredAt);
+			const bool resting = rest >= delay && launchAt < 0 && std::fabs(scroll - (float)cursor()) <= 0.002f;
+			float baseYaw = 22;
+			sscanf(fx.box.c_str(), "%*[^:]:%f", &baseYaw);
+			auto poseFx = [&](int i) { Fx pf = fx; pf.pose = true; pf.poseYaw = baseYaw + i * sw.step; return pf; };
+			char kb[64];
+			snprintf(kb, sizeof kb, "|%d|%d|%g|", iw, ih, radius);
+			if (sw.n > 0 && sw.keys.empty())
+				for (int i = -sw.n; i <= sw.n; i++) sw.keys.push_back(i ? src + "|" + fit + "|" + crop + kb + poseFx(i).key() : sw.base);
+			bool ready = true;
+			for (int i = 0; i < (int)sw.keys.size(); i++) if (i != sw.n && !poseImgs.count(sw.keys[(size_t)i])) ready = false;
+			if (resting && !ready && (sw.askedAt < 0 || now - sw.askedAt > 3000))
+			{
+				// the poses not made yet, the furthest first (the queue makes the newest first: the nearest are ready first)
+				sw.askedAt = now;
+				std::lock_guard<std::mutex> l(m->jm);
+				for (int k = sw.n; k >= 1; k--)
+					for (int i : { -k, k })
+					{
+						const std::string& key = sw.keys[(size_t)(i + sw.n)];
+						if (poseImgs.count(key) || pending.count(key)) continue;
+						const Fx pf = poseFx(i);
+						poseWant.insert(key);
+						pending.insert(key);
+						pendingSrc.insert(src + "|" + pf.key());
+						jobs.push_back(Job{ key, src, fit, crop, iw, ih, radius, pf });
+					}
+				while (jobs.size() > 32) { pending.erase(jobs.front().key); dropPending(jobs.front().src + "|" + jobs.front().fx.key()); jobs.pop_front(); }
+				if (m->mQueued) m->mQueued();
+			}
+			// its clock: on while it rests with its poses made (a frame late after a sleep or the screensaver: 100 ms at most)
+			if (sw.last >= 0 && resting && ready) sw.t += std::min(100.0, std::max(0.0, now - sw.last));
+			sw.last = now;
+			// where it is at t: the pose below its turn and how far on to the next (eighths), and px lower. Sine
+			// waves, coming in over their first 1.5 s
+			auto at = [&](double t, int& i0, int& w8, int& d)
+			{
+				const double e = std::min(1.0, t / 1500), env = e * e * (3 - 2 * e);
+				double fp = sw.n ? swayDeg * env * std::sin(2 * M_PI * t / period) / sw.step + sw.n : 0;
+				fp = std::min((double)(2 * sw.n), std::max(0.0, fp));
+				i0 = (int)std::floor(fp);
+				w8 = (int)std::lround((fp - i0) * 8);
+				if (w8 >= 8 || i0 >= 2 * sw.n) { i0 = std::min(i0 + (w8 >= 8), 2 * sw.n); w8 = 0; }
+				d = (int)std::lround(bobPx * env * std::sin(2 * M_PI * t / bobPeriod));
+			};
+			int i0 = sw.n, w8 = 0, d = 0;
+			if (ready) at(sw.t, i0, w8, d);
+			auto pose = [&](int i) -> const ImgTex*
+			{
+				if (i == sw.n || i < 0 || i >= (int)sw.keys.size()) return &im;
+				auto p = poseImgs.find(sw.keys[(size_t)i]);
+				return p != poseImgs.end() && p->second.tex ? &p->second : &im;
+			};
+			const ImgTex* a = pose(i0);
+			m->be->draw(a->tex, (std::round(x * s) + a->ox) / dk, (std::round(y * s) + a->oy + d) / dk, a->w / dk, a->h / dk, tint);
+			if (w8 > 0)
+			{
+				// (the next pose over it, as strong as the turn is near it: where both cover, a blend of the two)
+				const ImgTex* b = pose(i0 + 1);
+				rnds::Color t2 = tint;
+				t2.a *= w8 / 8.0f;
+				m->be->draw(b->tex, (std::round(x * s) + b->ox) / dk, (std::round(y * s) + b->oy + d) / dk, b->w / dk, b->h / dk, t2);
+			}
+			const int most = w8 >= 4 ? i0 + 1 : i0;
+			const ImgTex* shown = pose(most);
+			dy = (float)d;
+			yawOff = shown == &im ? 0.0f : (most - sw.n) * sw.step;
+			sw.shown = *shown;
+			sw.shownDy = dy;
+			// the next frame: when what it draws next changes (looked ahead 8 ms at a time, a quarter second at most), 100
+			// ms on at least (10 a second: the motion is slow, a third of a degree or a px at most between them; each
+			// is a whole frame of the menu); not at rest yet, when it will be
+			double wake = -1;
+			if (resting && ready)
+			{
+				wake = 250;
+				for (double dt = 8; dt <= 250; dt += 8)
+				{
+					int a2, b2, d2;
+					at(sw.t + dt, a2, b2, d2);
+					if (a2 != i0 || b2 != w8 || d2 != d) { wake = std::max(dt, 100.0); break; }
+				}
+			}
+			else if (rest < delay && launchAt < 0) wake = delay - rest + 1;
+			if (wake >= 0) boxWakeIn = boxWakeIn < 0 ? wake : std::min(boxWakeIn, wake);
+			return shown;
+		}
 		// a "hold" element's state for this frame: one not drawn last frame while a video was (it was hidden under the
 		// video) holds the video's last frame, not its own old picture - the screen showed the video (a third picture,
 		// the last game's still, flashed between the video and the next game's picture, 2026-11-18)
@@ -1859,6 +2054,7 @@ namespace banana
 			hits.clear();
 			raWorking = false;
 			usedTime = false;
+			boxWakeIn = -1;
 			smoothMoving = false;
 			videoDraws = 0;
 			videoScreen = -1;
@@ -1906,7 +2102,12 @@ namespace banana
 			}
 			s = s0; dk = 1;
 			if (!saver) drawn = drawing;
+			// (a swaying box not drawn in this frame - a game with no box, one that doesn't sway, the screensaver - lets go
+			// of its poses: they are made again when it sways next)
+			for (auto& e : sways)
+				if (e.second.drawn != frameNo && !e.second.base.empty()) { dropPoses(e.second); e.second.base.clear(); e.second.shown = ImgTex(); }
 			lastFrame = monoMs();
+			boxWakeAt = boxWakeIn >= 0 ? lastFrame + boxWakeIn : -1;
 			videoAfterFrame();
 			videoAlone = videoDraws == 1 && videoScreen == 0 && wasShowing && videoShowing && !usedTime && !raWorking && !saver;
 		}
@@ -1917,6 +2118,7 @@ namespace banana
 		bool videoFrame(bool animating)
 		{
 			if (!videoAlone || animating || usedTime || raWorking || ra::changed()) return false;
+			if (boxWakeAt >= 0 && monoMs() >= boxWakeAt) return false;	// (a box's sway moves on: the whole frame)
 			{
 				std::lock_guard<std::mutex> l(m->jm);
 				if (!done.empty()) return false;
@@ -2139,20 +2341,41 @@ namespace banana
 					float yaw = 22, pitch = 5, light = 1;
 					int al = 0, va = 0;
 					sscanf(j.fx.box.c_str(), "%31[^:]:%f:%f:%f:%d:%d", shape, &yaw, &pitch, &light, &al, &va);
+					BoxPrint print{ j.fx.boxTitle, j.fx.boxFont };
+					BoxPlace base;
+					bool posed = false;
 					if (strcmp(shape, "ready") && strcmp(shape, "none") && !isRenderedBox(src))
 					{
 						BoxPose pose;
 						pose.yaw = yaw; pose.pitch = pitch; pose.light = light;
-						out = renderBox(shape, src, pose, j.w, j.h);
+						if (j.fx.pose && placeBox(shape, src.w, src.h, pose, j.w, j.h, base))
+						{
+							// a sway pose: turned poseYaw, at the scale the box itself has, its centre where the box's is
+							BoxPose pp = pose;
+							pp.yaw = j.fx.poseYaw; pp.scale = base.scale;
+							BoxPlace at;
+							out = renderBox(shape, src, pp, 4096, 4096, &at, &print);
+							if (!out.empty())
+							{
+								ox = (al < 0 ? 0.0f : al > 0 ? (float)(j.w - base.w) : (j.w - base.w) / 2.0f) + base.cx - at.cx;
+								oy = (va < 0 ? 0.0f : va > 0 ? (float)(j.h - base.h) : (j.h - base.h) / 2.0f) + base.cy - at.cy;
+								posed = true;
+								it.boxScale = base.scale;
+							}
+						}
+						else if (!j.fx.pose) out = renderBox(shape, src, pose, j.w, j.h, nullptr, &print);
 					}
-					if (out.empty())
+					if (out.empty() && !j.fx.pose)
 					{
 						float fw, fh;
 						rnds::containSize(src.w, src.h, j.w, j.h, fw, fh);
 						out = rnds::resize(src, std::max(1, (int)std::lround(fw)), std::max(1, (int)std::lround(fh)));
 					}
-					ox = al < 0 ? 0.0f : al > 0 ? (float)(j.w - out.w) : (j.w - out.w) / 2.0f;
-					oy = va < 0 ? 0.0f : va > 0 ? (float)(j.h - out.h) : (j.h - out.h) / 2.0f;
+					if (!posed)
+					{
+						ox = al < 0 ? 0.0f : al > 0 ? (float)(j.w - out.w) : (j.w - out.w) / 2.0f;
+						oy = va < 0 ? 0.0f : va > 0 ? (float)(j.h - out.h) : (j.h - out.h) / 2.0f;
+					}
 					boxed = true;
 				}
 				else if (j.fit == "contain" || j.fit == "pixelContain")
@@ -2189,8 +2412,11 @@ namespace banana
 				out = roundCorners(out, j.radius * out.w / std::max(1, fullW));
 				float drawW = (float)fullW, drawH = (float)fullH;
 				if (fx.blur <= 0 && (fx.rot != 0 || fx.tilt != 0)) { float wx = 0, wy = 0; out = warped(out, fx, wx, wy); ox += wx; oy += wy; drawW = (float)out.w; drawH = (float)out.h; }
-				it.tex = m->be->upload(out, fx.blur > 0 && (out.w < fullW || out.h < fullH));
-				it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH;
+				if (!out.empty())	// (a sway pose not made: no picture)
+				{
+					it.tex = m->be->upload(out, fx.blur > 0 && (out.w < fullW || out.h < fullH));
+					it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH;
+				}
 			}
 			{
 				std::lock_guard<std::mutex> l(m->jm);
@@ -2218,6 +2444,12 @@ namespace banana
 				if (cut != std::string::npos) src = dn.first.substr(0, cut);
 				src += dn.first.substr(dn.first.rfind('|'));	// (and what was done to it: see drawImage)
 				dropPending(src);
+				if (poseWant.count(dn.first))
+				{
+					// (a sway pose: kept with the others of its box, not in the pictures' cache)
+					if (dn.second.tex) { ImgTex& pi = poseImgs[dn.first]; pi = dn.second; pi.bytes = texBytes(pi.tex); }
+					continue;
+				}
 				if (!dn.second.tex) continue;
 				ImgTex& im = images[dn.first];
 				imageBytes -= std::min(imageBytes, im.bytes);
@@ -2302,14 +2534,17 @@ namespace banana
 		for (auto& e : d->images) im += bytes(e.second.tex);
 		for (auto& e : d->shapes) sh += bytes(e.second.tex);
 		for (auto& e : d->texts) tx += bytes(e.second.tex);
-		char b[256];
+		double po = 0;
+		for (auto& e : d->poseImgs) po += bytes(e.second.tex);
+		char b[320];
 		size_t made;
 		{
 			std::lock_guard<std::mutex> l(jm);
 			made = d->made;
 		}
-		snprintf(b, sizeof b, "images %zu %.1f MB, shapes %zu %.1f MB, texts %zu %.1f MB, held %zu, video %.1f MB, pictures made %zu", d->images.size(), im / 1048576,
-			d->shapes.size(), sh / 1048576, d->texts.size(), tx / 1048576, d->held.size(), bytes(d->videoTex) / 1048576, made);
+		snprintf(b, sizeof b, "images %zu %.1f MB, shapes %zu %.1f MB, texts %zu %.1f MB, held %zu, video %.1f MB, pictures made %zu, sway poses %zu %.1f MB",
+			d->images.size(), im / 1048576, d->shapes.size(), sh / 1048576, d->texts.size(), tx / 1048576, d->held.size(), bytes(d->videoTex) / 1048576, made,
+			d->poseImgs.size(), po / 1048576);
 		return b;
 	}
 
@@ -2318,6 +2553,8 @@ namespace banana
 		// the pictures not on the screens too (those drawn in the last frame stay: the menu comes back as it was, its
 		// covers not popping in), and the video (no frame is drawn while the game runs: it went on decoding)
 		d->fitBudget(d->images, d->imageBytes, 0);
+		// (the boxes' sway poses: made again when the menu rests on a game next)
+		for (auto& e : d->sways) { d->dropPoses(e.second); e.second.base.clear(); e.second.shown = Impl::ImgTex(); }
 		for (auto it = d->latest.begin(); it != d->latest.end();) it = d->images.count(it->second) ? std::next(it) : d->latest.erase(it);
 		d->video.close();
 		d->videoTex.reset();
@@ -2609,6 +2846,9 @@ namespace banana
 		int vw = d->videoWake();
 		if (ra::changed()) return 0;
 		if (d->raWorking) vw = vw >= 0 ? std::min(vw, 250) : 250;
+		// (a box's sway: its own frame, or with a video playing, the video's next one - drawn whole when the sway is due -
+		// so the two don't each cost a frame)
+		if (d->boxWakeAt >= 0 && !(d->videoShowing && vw >= 0)) { int t = std::max(0, (int)std::ceil(d->boxWakeAt - monoMs())); vw = vw >= 0 ? std::min(t, vw) : t; }
 		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
 		return vw;
 	}

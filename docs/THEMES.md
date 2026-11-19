@@ -298,14 +298,23 @@ Only the picture turns: an image's children and the boxes round it stay upright.
 ### box3d
 
 A game's box in 3D, built from its 2D cover (`src`): the case its system's games came in (a DS case, a DVD-style keep
-case, a CD jewel case, a cardboard box of the cover's own shape...) with the cover on its front, the spine and edges
-coloured from the cover's own edges, lit and seen a little from the side; contained in the element's box. `system`
+case, a CD jewel case, a cardboard box of the cover's own shape...) with the cover on its front, its spine printed
+as a real one is (the colour of the cover's spine-side edge, the system's name at its top, `title` along it in `font`,
+default `inter-semibold`), the other sides plain plastic or printed card, lit and seen a little from the side;
+contained in the element's box. `system`
 picks the case (`"{game.systemId}"`), or `shape` names one; `yaw` (degrees, default 22: the spine shows), `pitch`
 (default 5: its top shows), `light` (the shine, 0..3, default 1), `align` / `valign` (-1, 0, 1: where it sits when its
 shape leaves room); `ready`: a ready-made 3D render (`"{game.box3d}"`: media/box3d/, or EmulationStation's
 images/X-box3d.png) drawn as it is instead. A cover that already is a 3D render (transparent in its corners) is drawn
 as it is too. Made off the main thread once a game, size and angle (tens of milliseconds) and kept with the other
 pictures; `hold` and `fadeIn` work as an image's.
+
+`sway` (degrees) turns the box slowly to and fro by that much each way over `swayPeriod` ms (default 7000), and `bob`
+(px) moves it up and down by that much over `bobPeriod` ms (default 3600), both sine waves easing in over their first
+1.5 s, once the selection has rested on the game `swayDelay` ms (default 600); still while the list moves or a game
+launches. The turned poses are made once a game on the picture workers (one every 1.4 degrees each way) and the two
+the turn is between are crossfaded, so it costs a frame only when what is drawn changes; only the selected game's poses
+are kept. Off (0) by default.
 
 ### group
 

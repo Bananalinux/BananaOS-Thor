@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -17,37 +20,42 @@ namespace banana
 			Kind kind;
 			float W, H, D;			// a cardboard box's W / H come from its cover (H 140, W by its aspect); D is then D * H / 140
 			uint32_t plastic;		// the case's plastic (a card: unused)
-			float band;				// the spine's top band (share of its height; 0 none) and its colour
+			float band;				// the spine's top band (share of its height; 0 none) and its colour (0: the spine's own)
 			uint32_t bandCol;
+			const char* mark;		// the system's name printed in the band (plain words)
 		};
+		// (a flat spine with round edges, as the sleeve's plastic is moulded)
+		const float SPINE_R = BOX_SPINE_R;
 		const Spec SPECS[] = {
-			// keep cases: a clear sleeve over the printed insert, which wraps round the rounded spine; a plastic frame round
-			// the cover on the front
-			{ "ds", CASE, 125, 137, 14, 0xe8e9eb, 0.12f, 0xf2f2f0 },
-			{ "3ds", CASE, 125, 137, 11, 0xeeeeec, 0.12f, 0xf4f4f2 },
-			{ "ps2", CASE, 135, 190, 14, 0x161618, 0.13f, 0x111113 },
-			{ "gc", CASE, 135, 190, 14, 0x151517, 0, 0 },
-			{ "wii", CASE, 135, 190, 14, 0xf1f2f2, 0.12f, 0xf4f5f5 },
-			{ "wiiu", CASE, 135, 190, 11, 0x1f62b4, 0.12f, 0x1e5fae },
-			{ "switch", CASE, 105, 170, 11, 0xd5241c, 0.12f, 0xe1261d },
-			{ "psp", CASE, 104, 177, 14, 0x1b1c1f, 0.12f, 0x141416 },
-			{ "vita", CASE, 105, 135, 12, 0x2457a5, 0.12f, 0x1f4f98 },
-			{ "xbox", CASE, 135, 190, 14, 0x17181a, 0, 0 },
-			{ "x360", CASE, 135, 190, 14, 0x2f7d3b, 0.1f, 0x5cb02a },
-			{ "ps3", CASE, 135, 171, 12, 0x2c5c9e, 0.12f, 0x101012 },
-			{ "dvd", CASE, 135, 190, 14, 0x161618, 0, 0 },
+			// keep cases: a clear sleeve over the printed insert, which wraps round the spine; a plastic frame round the
+			// cover on the front. The spine's printing: the system's mark in a band at its top (plain words, no logos)
+			// (a DS case is wider than it is tall, 135 x 122 x 15: black in North America and Japan, clear in Europe; a 3DS
+			// case the same front, slimmer, white)
+			{ "ds", CASE, 135, 122, 15, 0x1b1b1d, 0.12f, 0, "NINTENDO DS" },
+			{ "3ds", CASE, 135, 122, 11, 0xeeeeec, 0.12f, 0, "NINTENDO 3DS" },
+			{ "ps2", CASE, 135, 190, 14, 0x161618, 0.13f, 0x111113, "PlayStation 2" },
+			{ "gc", CASE, 135, 190, 14, 0x151517, 0, 0, "NINTENDO GAMECUBE" },
+			{ "wii", CASE, 135, 190, 14, 0xf1f2f2, 0.12f, 0xf4f5f5, "Wii" },
+			{ "wiiu", CASE, 135, 190, 11, 0x1f62b4, 0.12f, 0x1e5fae, "Wii U" },
+			{ "switch", CASE, 105, 170, 11, 0xd5241c, 0.12f, 0xe1261d, "NINTENDO SWITCH" },
+			{ "psp", CASE, 104, 177, 14, 0x1b1c1f, 0.12f, 0x141416, "PSP" },
+			{ "vita", CASE, 105, 135, 12, 0x2457a5, 0.12f, 0x1f4f98, "PS Vita" },
+			{ "xbox", CASE, 135, 190, 14, 0x17181a, 0, 0, "XBOX" },
+			{ "x360", CASE, 135, 190, 14, 0x2f7d3b, 0.1f, 0x5cb02a, "XBOX 360" },
+			{ "ps3", CASE, 135, 171, 12, 0x2c5c9e, 0.12f, 0x101012, "PS3" },
+			{ "dvd", CASE, 135, 190, 14, 0x161618, 0, 0, "" },
 			// the Mega Drive's and the Master System's black plastic clamshells (a case with a deeper body)
-			{ "md", CASE, 130, 185, 22, 0x141416, 0, 0 },
-			{ "sms", CASE, 130, 185, 18, 0x141416, 0, 0 },
+			{ "md", CASE, 130, 185, 22, 0x141416, 0, 0, "SEGA" },
+			{ "sms", CASE, 130, 185, 18, 0x141416, 0, 0, "SEGA" },
 			// CD jewel cases: the front's left strip is the hinge (the tray's plastic shows), the booklet 120 x 120 under the lid
-			{ "psx", JEWEL, 142, 125, 10.4f, 0x111113, 0, 0 },
-			{ "cd", JEWEL, 142, 125, 10.4f, 0x111113, 0, 0 },
+			{ "psx", JEWEL, 142, 125, 10.4f, 0x111113, 0, 0, "PlayStation" },
+			{ "cd", JEWEL, 142, 125, 10.4f, 0x111113, 0, 0, "" },
 			// cardboard boxes: the cover is the whole front; depth for a 140 mm tall box
-			{ "card-gb", CARD, 0, 140, 26, 0, 0, 0 },
-			{ "card-nes", CARD, 0, 140, 34, 0, 0, 0 },
-			{ "card-snes", CARD, 0, 140, 36, 0, 0, 0 },
-			{ "card-n64", CARD, 0, 140, 38, 0, 0, 0 },
-			{ "card", CARD, 0, 140, 22, 0, 0, 0 },
+			{ "card-gb", CARD, 0, 140, 26, 0, 0, 0, "" },
+			{ "card-nes", CARD, 0, 140, 34, 0, 0, 0, "" },
+			{ "card-snes", CARD, 0, 140, 36, 0, 0, 0, "" },
+			{ "card-n64", CARD, 0, 140, 38, 0, 0, 0, "" },
+			{ "card", CARD, 0, 140, 22, 0, 0, 0, "" },
 		};
 		const Spec* specOf(const std::string& id)
 		{
@@ -115,45 +123,135 @@ namespace banana
 				return { o[0], o[1], o[2] };
 			}
 		};
-		// a strip of colours along one edge of the cover (its outer few per cent averaged, then softened along the edge):
-		// what the box's spine, top and other side show, as the printed wrap continues the front's edge
-		std::vector<Rgb> edgeStrip(const rnds::Bitmap& a, int side)	// 0 left, 1 right, 2 top, 3 bottom
+		inline float lumOf(Rgb c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
+		// the colour most of a part of the cover is (x0..x1, y0..y1 px): its pixels counted in bins of 4 bits a channel,
+		// the fullest bin's own average - a spine-side strip's ground, not the letters printed on it
+		Rgb dominant(const rnds::Bitmap& a, int x0, int y0, int x1, int y1)
 		{
-			bool vert = side < 2;
-			int n = vert ? a.h : a.w, depth = std::max(1, (int)std::lround((vert ? a.w : a.h) * 0.03f));
-			std::vector<Rgb> s((size_t)n);
-			for (int i = 0; i < n; i++)
-			{
-				float acc[3] = { 0, 0, 0 };
-				for (int j = 0; j < depth; j++)
+			x0 = std::max(0, x0); y0 = std::max(0, y0); x1 = std::min(a.w, std::max(x0 + 1, x1)); y1 = std::min(a.h, std::max(y0 + 1, y1));
+			std::vector<uint32_t> n(4096, 0);
+			std::vector<float> sum(4096 * 3, 0);
+			for (int y = y0; y < y1; y++)
+				for (int x = x0; x < x1; x++)
 				{
-					int x = vert ? (side == 0 ? j : a.w - 1 - j) : i, y = vert ? i : (side == 2 ? j : a.h - 1 - j);
 					const uint8_t* p = &a.px[((size_t)y * a.w + x) * 4];
-					for (int k = 0; k < 3; k++) acc[k] += p[k];
+					int bin = (p[0] >> 4) << 8 | (p[1] >> 4) << 4 | (p[2] >> 4);
+					n[(size_t)bin]++;
+					sum[(size_t)bin * 3] += p[0]; sum[(size_t)bin * 3 + 1] += p[1]; sum[(size_t)bin * 3 + 2] += p[2];
 				}
-				s[(size_t)i] = { acc[0] / depth / 255, acc[1] / depth / 255, acc[2] / depth / 255 };
-			}
-			// softened: a box 2% of the edge's length, twice
-			int rad = std::max(1, n / 50);
-			for (int pass = 0; pass < 2; pass++)
-			{
-				std::vector<Rgb> t(s.size());
-				for (int i = 0; i < n; i++)
-				{
-					Rgb sum{ 0, 0, 0 };
-					int c = 0;
-					for (int j = std::max(0, i - rad); j <= std::min(n - 1, i + rad); j++) { sum.r += s[(size_t)j].r; sum.g += s[(size_t)j].g; sum.b += s[(size_t)j].b; c++; }
-					t[(size_t)i] = { sum.r / c, sum.g / c, sum.b / c };
-				}
-				s.swap(t);
-			}
-			return s;
+			size_t best = (size_t)(std::max_element(n.begin(), n.end()) - n.begin());
+			if (!n[best]) return { 0.5f, 0.5f, 0.5f };
+			return { sum[best * 3] / n[best] / 255, sum[best * 3 + 1] / n[best] / 255, sum[best * 3 + 2] / n[best] / 255 };
 		}
-		inline Rgb stripAt(const std::vector<Rgb>& s, float t)
+
+		// the fonts the spines are printed in, loaded once each (the picture workers share them)
+		std::shared_ptr<rnds::Font> fontAt(const std::string& path)
 		{
-			if (s.empty()) return { 0.5f, 0.5f, 0.5f };
-			int i = std::min((int)s.size() - 1, std::max(0, (int)(t * s.size())));
-			return s[(size_t)i];
+			static std::mutex m;
+			static std::map<std::string, std::shared_ptr<rnds::Font>> fonts;
+			std::lock_guard<std::mutex> l(m);
+			auto it = fonts.find(path);
+			if (it != fonts.end()) return it->second;
+			std::shared_ptr<rnds::Font> f = rnds::Font::load(path);
+			fonts[path] = f;
+			return f;
+		}
+
+		// what is printed on a spine: rows along it (top to bottom), columns across it (front to back), at ppm px a mm
+		struct Print
+		{
+			int L = 0, A = 0;
+			float ppm = 1;
+			std::vector<Rgb> px;
+			Rgb at(float fy, float fz) const
+			{
+				float fx = std::min(std::max(fz * A - 0.5f, 0.0f), (float)(A - 1)), fr = std::min(std::max(fy * L - 0.5f, 0.0f), (float)(L - 1));
+				int c0 = (int)fx, r0 = (int)fr, c1 = std::min(c0 + 1, A - 1), r1 = std::min(r0 + 1, L - 1);
+				float dx = fx - c0, dy = fr - r0;
+				auto p = [&](int r, int c) { return px[(size_t)r * A + c]; };
+				return mixc(mixc(p(r0, c0), p(r0, c1), dx), mixc(p(r1, c0), p(r1, c1), dx), dy);
+			}
+			// a fill along [a0, a1) mm of its length
+			void band(float a0, float a1, Rgb c)
+			{
+				for (int r = std::max(0, (int)(a0 * ppm)); r < std::min(L, (int)std::ceil(a1 * ppm)); r++)
+					for (int k = 0; k < A; k++) px[(size_t)r * A + k] = c;
+			}
+			// one line of text reading down the spine (its letters' tops to the front: an American spine), centred in
+			// [a0, a1) mm along it and across it, size mm tall letters (smaller down to minSize to fit, then cut short
+			// with an ellipsis); its length in mm, 0 when nothing was printed
+			float text(const std::string& s, const std::shared_ptr<rnds::Font>& font, float size, float minSize, float a0, float a1, Rgb col, bool draw = true)
+			{
+				if (s.empty() || !font || a1 - a0 < 1) return 0;
+				rnds::Verbatim named;	// (a game's title is printed as it is, never translated)
+				rnds::TextStyle st;
+				st.font = font;
+				const float room = (a1 - a0) * ppm;
+				st.size = std::max(4.0f, size * ppm);
+				std::u32string t = rnds::utf8to32(s);
+				rnds::TextLine line = rnds::layoutLine(t, st);
+				if (line.width > room)
+				{
+					st.size = std::max(4.0f, std::max(minSize, size * 0.97f * room / line.width) * ppm);	// (a little under: whole-px advances)
+					line = rnds::layoutEllipsis(t, st, (int)room);
+				}
+				if (line.text.empty() || line.width <= 0) return 0;
+				if (!draw) return line.width / ppm;
+				const float asc = font->ascent(st.size);
+				rnds::TextBitmap tb = rnds::renderLine(line, st, 1, asc);
+				const rnds::Bitmap& b = tb.bmp;
+				if (b.empty()) return 0;
+				// (the bitmap's x runs along the spine, its y across it; its letters' middle (caps' and lower case's) on the
+				// spine's middle)
+				const int r0 = (int)std::lround((a0 + a1) / 2 * ppm - line.width / 2) - tb.padX;
+				const int c0 = (int)std::lround(A / 2.0f - (asc - 0.36f * st.size)) - tb.padY;
+				for (int y = 0; y < b.h; y++)
+				{
+					const int c = c0 + y;
+					if (c < 0 || c >= A) continue;
+					for (int x = 0; x < b.w; x++)
+					{
+						const int r = r0 + x;
+						const uint8_t cov = b.px[(size_t)y * b.w + x];
+						if (!cov || r < 0 || r >= L) continue;
+						Rgb& d = px[(size_t)r * A + c];
+						d = mixc(d, col, cov / 255.0f);
+					}
+				}
+				return line.width / ppm;
+			}
+		};
+		// a dark or a light ink, whichever reads on the ground
+		inline Rgb inkOn(Rgb ground) { return lumOf(ground) > 0.55f ? Rgb{ 0.08f, 0.08f, 0.09f } : Rgb{ 0.96f, 0.96f, 0.95f }; }
+		// a spine H x D mm printed at ppm px a mm: the ground colour, the system's band and name at its top, the title
+		Print spinePrint(const Spec& s, float H, float D, float ppm, Rgb ground, const BoxPrint* pr)
+		{
+			Print p;
+			p.ppm = std::max(1.0f, std::min(ppm, 4096 / std::max(H, 1.0f)));
+			p.L = std::max(2, (int)std::ceil(H * p.ppm)); p.A = std::max(2, (int)std::ceil(D * p.ppm));
+			p.px.assign((size_t)p.L * p.A, ground);
+			std::shared_ptr<rnds::Font> font = pr && !pr->font.empty() ? fontAt(pr->font) : nullptr;
+			const float edge = std::max(2.0f, 0.04f * H);	// (the print's margin at either end)
+			float top = edge;
+			const char* mark = s.mark ? s.mark : "";
+			if (s.kind != CARD && (*mark || s.band > 0))
+			{
+				// the band: as long as the system's name needs (its letters 36 % of the depth tall) or the case's own
+				Rgb bandCol = s.bandCol ? rgbOf(s.bandCol) : ground;
+				float mk = 0.36f * D, len = font && *mark ? p.text(mark, font, mk, 0.22f * D, 0, 0.3f * H, bandCol, false) : 0;
+				float bandLen = std::min(0.3f * H, std::max(s.band * H, len + 2 * edge));
+				p.band(0, bandLen, bandCol);
+				if (s.bandCol && (lumOf(bandCol) > 0.3f) != (lumOf(ground) > 0.3f)) p.band(bandLen - 0.25f, bandLen + 0.25f, mixc(bandCol, { 0, 0, 0 }, 0.35f));
+				if (font && *mark) p.text(mark, font, mk, 0.22f * D, edge / 2, bandLen, inkOn(bandCol));
+				top = bandLen + edge;
+			}
+			// the title: its letters half the depth tall (9 mm at most: a cardboard box's wide side), smaller to fit
+			if (font && pr && !pr->title.empty())
+			{
+				const float size = std::min(0.5f * D, 9.0f);
+				p.text(pr->title, font, size, size * 0.62f, top, H - edge, inkOn(ground));
+			}
+			return p;
 		}
 	}
 
@@ -192,7 +290,7 @@ namespace banana
 		if (sp->kind != CARD && artAspect > 0)
 		{
 			float l, r, t, b;
-			insets(*sp, l, r, t, b, sp->D * 0.45f);
+			insets(*sp, l, r, t, b, sp->D * SPINE_R);
 			float want = (sp->W - l - r) / (sp->H - t - b);
 			if (artAspect > want * 1.22f || artAspect < want / 1.22f) return "card";
 		}
@@ -227,7 +325,7 @@ namespace banana
 			if (s.kind == CARD) { v.W = v.H * artW / (float)artH; v.D = s.D * std::sqrt(v.W * v.H) / 140; }
 			Shape& sh = v.sh;
 			sh.hx = v.W / 2; sh.hy = v.H / 2; sh.hz = v.D / 2;
-			if (s.kind == CASE) { sh.rs = v.D * 0.45f; sh.ro = 1.6f; sh.re = 1.2f; }
+			if (s.kind == CASE) { sh.rs = v.D * SPINE_R; sh.ro = 1.6f; sh.re = 1.2f; }
 			else if (s.kind == JEWEL) { sh.rs = sh.ro = 0.9f; sh.re = 0.7f; }
 			else { sh.rs = sh.ro = 0.6f; sh.re = 0.6f; }
 			// the pose: object to camera (yaw about y, then pitch about x) and back; the camera 4 box-heights away
@@ -271,6 +369,7 @@ namespace banana
 		{
 			p.scale = v.scale;
 			p.cx = -v.minx * v.scale; p.cy = -v.miny * v.scale;
+			p.w = v.OW; p.h = v.OH;
 			p.W = v.W; p.H = v.H; p.D = v.D;
 			p.kind = s.kind == CASE ? 0 : s.kind == JEWEL ? 1 : 2;
 			p.plastic = s.plastic;
@@ -285,7 +384,8 @@ namespace banana
 		return true;
 	}
 
-	rnds::Bitmap renderBox(const std::string& shapeId, const rnds::Bitmap& art, const BoxPose& pose, int boxW, int boxH, BoxPlace* place)
+	rnds::Bitmap renderBox(const std::string& shapeId, const rnds::Bitmap& art, const BoxPose& pose, int boxW, int boxH, BoxPlace* place,
+		const BoxPrint* print)
 	{
 		const Spec* sp = specOf(shapeId);
 		if (!sp || art.empty() || art.alpha || boxW < 8 || boxH < 8) return rnds::Bitmap();
@@ -301,13 +401,18 @@ namespace banana
 		const float CD = vw.CD, minx = vw.minx, miny = vw.miny, scale = vw.scale;
 		const int OW = vw.OW, OH = vw.OH;
 
-		// the cover at about the size it is drawn (sampled bilinear from there: no shimmer from a big scan), and its edges
+		// the cover at about the size it is drawn (sampled bilinear from there: no shimmer from a big scan)
 		const float frontPx = (ax1 - ax0) * scale * 1.1f, frontPy = (ay0 - ay1) * scale * 1.1f;
 		rnds::Bitmap cov = rnds::cover(art, std::max(8, std::min(art.w, (int)std::lround(frontPx))), std::max(8, std::min(art.h, (int)std::lround(frontPy))));
 		if (cov.empty()) return rnds::Bitmap();
 		Tex tex{ &cov };
-		const std::vector<Rgb> eL = edgeStrip(cov, 0), eR = edgeStrip(cov, 1), eT = edgeStrip(cov, 2), eB = edgeStrip(cov, 3);
-		const Rgb plastic = rgbOf(s.plastic), band = rgbOf(s.bandCol);
+		// the sides' print: each one flat colour, the one most of the cover's edge next to it is (a spine is printed in one
+		// ground colour, not the front's picture smeared round it); the spine with the system's name and the title
+		const int ew = std::max(2, cov.w / 25), eh = std::max(2, cov.h / 25);
+		const Rgb gL = dominant(cov, 0, 0, ew, cov.h), gR = dominant(cov, cov.w - ew, 0, cov.w, cov.h);
+		const Rgb gT = dominant(cov, 0, 0, cov.w, eh), gB = dominant(cov, 0, cov.h - eh, cov.w, cov.h);
+		const Print spine = spinePrint(s, vw.H, vw.D, std::max(1.0f, scale * 1.5f), gL, print);
+		const Rgb plastic = rgbOf(s.plastic);
 		const float lightK = std::min(3.0f, std::max(0.0f, pose.light));
 
 		const V3 eye = unrot({ 0, 0, CD });
@@ -355,34 +460,44 @@ namespace banana
 			}
 			else if (s.kind == CARD)
 			{
-				// the print runs round every side: each continues the front's nearest edge
-				float fy = (sh.hy - p.y) / (2 * sh.hy), fx = (p.x + sh.hx) / (2 * sh.hx);
-				if (back) col = mixc(stripAt(eT, fx), stripAt(eB, fx), fy);
-				else if (std::fabs(n.x) >= std::fabs(n.y)) col = p.x < 0 ? stripAt(eL, fy) : stripAt(eR, fy);
-				else col = p.y > 0 ? stripAt(eT, fx) : stripAt(eB, fx);
-				col = mixc(col, { 0.92f, 0.91f, 0.88f }, front ? 0 : 0.08f);	// (the board's cut edges a touch paler)
-				id = front ? 2 : back ? 3 : std::fabs(n.x) >= std::fabs(n.y) ? (p.x < 0 ? 4 : 5) : (p.y > 0 ? 6 : 7);
+				// printed card: the spine (left side) with the title, the other sides each their flat colour; the board's
+				// folded edges a paler line where the print wears off them
+				float fy = (sh.hy - p.y) / (2 * sh.hy), fz = (sh.hz - p.z) / (2 * sh.hz);
+				const bool side = std::fabs(n.x) >= std::fabs(n.y);
+				if (back) col = mixc(gT, gB, 0.5f);
+				else if (side) col = p.x < 0 ? spine.at(fy, fz) : gR;
+				else col = p.y > 0 ? gT : gB;
+				const float axis = std::max(std::fabs(n.x), std::max(std::fabs(n.y), std::fabs(n.z)));
+				if (axis < 0.985f) col = mixc(col, { 0.93f, 0.92f, 0.89f }, std::min(1.0f, (0.985f - axis) * 3.5f) * 0.55f);
+				id = front ? 2 : back ? 3 : side ? (p.x < 0 ? 4 : 5) : (p.y > 0 ? 6 : 7);
 				glossy = false;
 			}
 			else if (s.kind == CASE && p.x < ax0 + 0.01f && std::fabs(n.y) < 0.7f && p.y <= ay0 + 1.5f && p.y >= ay1 - 1.5f)
 			{
-				// the insert's spine under the sleeve: the front's left edge carried round, the system's band at its top
-				float fy = (sh.hy - p.y) / (2 * sh.hy);
-				col = s.band > 0 && fy < s.band ? band : stripAt(eL, fy);
-				col = mixc(col, { 0, 0, 0 }, 0.06f);
-				id = s.band > 0 && fy < s.band ? 8 : 9;
+				// the insert's spine under the sleeve: printed in the cover's spine-side colour, the system's band and
+				// name at its top, the title along it
+				float fy = (sh.hy - p.y) / (2 * sh.hy), fz = (sh.hz - p.z) / (2 * sh.hz);
+				col = mixc(spine.at(fy, fz), { 0, 0, 0 }, 0.04f);
+				id = 9;
 				glossy = true;
 			}
 			else if (s.kind == JEWEL && n.x < -0.7f && p.z < sh.hz - 2.2f)
 			{
-				// the jewel case's spine: the back insert's folded edge seen through the tray
-				float fy = (sh.hy - p.y) / (2 * sh.hy);
-				col = mixc(stripAt(eL, fy), plastic, 0.25f); id = 10; glossy = true;
+				// the jewel case's spine: the back insert's folded edge, printed, seen through the tray's clear plastic
+				float fy = (sh.hy - p.y) / (2 * sh.hy), fz = (sh.hz - 2.2f - p.z) / (2 * sh.hz - 2.2f);
+				col = mixc(spine.at(fy, fz), plastic, 0.15f); id = 10; glossy = true;
 			}
 			else
 			{
 				col = plastic; id = 11 + (front ? 0 : back ? 1 : n.x < -0.5f ? 2 : n.x > 0.5f ? 3 : n.y > 0 ? 4 : 5);
 				glossy = s.kind == JEWEL;
+				if (s.kind == CASE && front)
+				{
+					// the frame's lip round the cover window: a moulded step, darker in its shadow
+					const float ox = std::max(0.0f, std::max(ax0 - p.x, p.x - ax1)), oy = std::max(0.0f, std::max(p.y - ay0, ay1 - p.y));
+					const float dx = len2(ox, oy);
+					if (p.x > ax0 && dx < 0.45f) col = mixc(col, { 0, 0, 0 }, 0.3f * (1 - dx / 0.45f));
+				}
 				if (s.kind == JEWEL && front)
 				{
 					// the hinge strip: two moulded lines down the lid's left part

@@ -54,6 +54,10 @@ endef
 $(foreach b,$(BOARDS),$(eval $(call board,$(b))))
 
 ui:
+	@# (a cross build left in ui/ (tools/rocknix-sideload.sh build: aarch64) counts as up to date for make: moved
+	@# aside to ui/cross/ first, else the headless tests run a program this machine can't, exit 126)
+	@host=$$(readelf -h /bin/sh | grep Machine); for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-bootsplash; do \
+	  [ -f ui/$$b ] && [ "$$(readelf -h ui/$$b 2>/dev/null | grep Machine)" != "$$host" ] && { mkdir -p ui/cross; mv -f ui/$$b ui/cross/$$b; echo "ui/$$b: another machine's build, moved to ui/cross/"; }; true; done
 	$(MAKE) -C ui host
 	@if pkg-config --exists libcurl libcrypto; then $(MAKE) -C ui banana-bshare; \
 	else echo "banana-bshare not built (libcurl's and OpenSSL's dev packages): Bshare's tests are skipped"; fi

@@ -40,6 +40,10 @@ namespace banana
 		std::string src, shape, system;
 		float yaw = 22, pitch = 5, light = 1;
 		int boxW = 0, boxH = 0;			// the element's box (px): the layout's picture was made to fit it
+		std::string title, font;		// the spine's print (box3d.h's BoxPrint)
+		// the picture on the screen: a box3d sway's pose, turned turn degrees more than yaw and made at scale px a mm
+		// (0, 0: the box itself). Not in launchKey: the pictures made ahead are the same for every pose
+		float turn = 0, scale = 0;
 		int screenW = 1920, screenH = 1080;
 	};
 	// the pictures it plays with, made ahead
@@ -58,12 +62,16 @@ namespace banana
 		float itemMm = 0;		// its height (a disc: its diameter) in mm
 		float boxH = 0, boxWmm = 0, boxDmm = 0;	// the box's height, width and depth in mm
 		float startYaw = 22;	// the layout's picture's turn (degrees)
+		int artW = 0, artH = 0;	// (the cover's size)
 		double ms = 0;			// how long the making took
 		size_t bytes() const;
 	};
 	std::string launchKey(const LaunchSource& s);
 	// the pictures for a case (null: its cover can't be read). cancel: given up between pictures when set
 	std::shared_ptr<LaunchArt> prepareLaunch(const LaunchSource& s, const std::atomic<bool>* cancel = nullptr);
+	// its start (startScale, startAx, startAy, startYaw) set for the picture on the screen now (a sway's pose: s.turn,
+	// s.scale), as the launch begins
+	void launchStart(LaunchArt& a, const LaunchSource& s);
 
 	// the pictures for the case on the screen, made on a thread of their own once the selection has rested there, so
 	// a press finds them ready (the press is never held up for long: take() waits only so much)

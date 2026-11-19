@@ -69,6 +69,8 @@ namespace banana
 			std::string src, shape, system;
 			float yaw = 22, pitch = 5, light = 1;
 			int boxW = 0, boxH = 0;
+			std::string title, font;	// (its spine's print: box3d.h's BoxPrint)
+			float turn = 0, scale = 0;	// a sway's pose: turned turn degrees more than yaw, made at scale px a mm (0, 0: the box itself)
 		};
 		bool drawnBox(DrawnBox& out) const;
 		// the launch animation on (main.cpp plays it after the theme's own launch): the theme's "launchFx" hook 1, and

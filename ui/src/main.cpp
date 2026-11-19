@@ -1106,6 +1106,7 @@ static bool launchSource(Menu& ui, SoftBackend& be, LaunchSource& src, LayoutMen
 	src.src = db.src; src.shape = db.shape; src.system = db.system;
 	src.yaw = db.yaw; src.pitch = db.pitch; src.light = db.light;
 	src.boxW = db.boxW; src.boxH = db.boxH;
+	src.turn = db.turn; src.scale = db.scale; src.title = db.title; src.font = db.font;
 	src.screenW = be.screenWidth(db.screen); src.screenH = be.screenHeight(db.screen);
 	if (box) *box = db;
 	return true;
@@ -1130,6 +1131,7 @@ static bool launchBegin(Menu& ui, SoftBackend& be, LaunchPrep& prep, LaunchFx& f
 	const double t0 = nowMs();
 	std::shared_ptr<LaunchArt> art = prep.take(src, waitMs);
 	const double waited = nowMs() - t0;
+	if (art) launchStart(*art, src);	// (from the pose the box is drawn in: its sway's)
 	// the same frame without the case: what the rest fades out from
 	be.invalidate();
 	lm->renderLaunchEnd(false);

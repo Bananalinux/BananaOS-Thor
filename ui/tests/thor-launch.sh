@@ -9,7 +9,8 @@ cp -r "$FX/data/." "$TL/data/"; echo "setup 2" > "$TL/data/setup-done"; echo "th
 # board's default)
 [ ! -f "$TL/data/settings.conf" ] || sed -i '/^launch_animation *=/d' "$TL/data/settings.conf"
 head -c 4096 /dev/zero > "$TL/roms/nds/A Case.nds"
-convert -size 500x566 gradient:'#ff7a3d'-'#5b1d8f' "$TL/roms/nds/media/box/A Case.png" 2>/dev/null
+# (a DS cover: its case's front is wider than tall)
+convert -size 566x500 gradient:'#ff7a3d'-'#5b1d8f' "$TL/roms/nds/media/box/A Case.png" 2>/dev/null
 # tl_run <name> <script> [env...]: the log in $OUT/thor-launch-<name>.log
 tl_run() {
     n=$1; scr=$2; shift 2

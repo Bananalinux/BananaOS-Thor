@@ -1940,6 +1940,17 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
 			logf("gshot %s", name.c_str());
 		}
+		else if (op == "tdown" || op == "tmove" || op == "tup")
+		{
+			// tdown|tmove|tup <x> <y>: a finger down, moving, lifted on the settings' bottom panel (px of a 640x480 one)
+			float x = 0, y = 0;
+			cs >> x >> y;
+			const float k = o.h / 480.0f;
+			if (!settings.isOpen()) { logf("%s: the settings aren't open", op.c_str()); return 2; }
+			if (op == "tdown") logf("tdown %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, true));
+			else if (op == "tmove") logf("tmove %.0f %.0f: %s", x, y, settings.touchMove(x * k, y * k) ? "moved" : "nothing");
+			else logf("tup %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
+		}
 		else if (op == "swipe")
 		{
 			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel
@@ -3619,7 +3630,9 @@ int main(int argc, char** argv)
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			// (what a tap or a press changed drawn at once: a page that doesn't animate (the quick menu) was drawn again
 			// only at its next wake otherwise, the quick menu's a second away)
-			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) settingsView.touch(ev.x, ev.y, true);
+			// (a finger down on the quick menu's slider, and moving on it: the slider follows it)
+			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) { if (settingsView.touch(ev.x, ev.y, true) != Settings::NONE) dirty = true; }
+			else if (ev.type == InputEvent::TOUCH_MOVE && ev.screen == 1) { if (settingsView.touchMove(ev.x, ev.y)) dirty = true; }
 			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) { applySettings(settingsView.touch(ev.x, ev.y, false)); dirty = true; }
 			else if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; }
 			else if (ev.type == InputEvent::PRESS)

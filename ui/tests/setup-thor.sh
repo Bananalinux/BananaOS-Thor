@@ -169,6 +169,22 @@ ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=900 "
 ts_check quicktouch "quickstate: sel=5 .* leds=yellow .* wifi=on "
 ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe wifi=on "
 ts_not quicktouch "wifi=off"
+# a slider follows the finger (the owner: "brightness sliders for screens are not smooth when dragging your finger"):
+# down at nine tenths of Bottom screen, moved to a half, then to three tenths, lifted there. The level is live as the
+# finger goes (drag=), kept at the lift; the plate drawn under the finger mid-drag ($OUT/thor-st-quickdrag-bot.png)
+ts_run quickdrag "home 0; quick; shot quickdrag0; tdown 550 97; quickstate; tmove 400 97; tmove 320 97; quickstate; shot quickdrag; tmove 205 97; quickstate; tup 205 97; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickdrag "tdown 550 97: settings result 1"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=900$"
+ts_check quickdrag "tmove 320 97: moved"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=500$"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=300$"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=300 .* power$"
+ts_not quickdrag "bottom=300 .* drag="	# (kept only at the lift)
+# closed (B) under a dragging finger: the level kept stays (the live one put back), and the slider is let go
+ts_run quickdrag-close "home 0; quick; shot qdc; tdown 549 97; tmove 100 97; quickstate; press b; quickstate; quick; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickdrag-close "quickstate: sel=1 top=[0-9]* bottom=300 .* drag=100$"
+ts_check quickdrag-close "quickstate: closed"
+ts_check quickdrag-close "quickstate: sel=0 top=[0-9]* bottom=300 .* power$"
 ts_run quickpower-rgds "home 0; quick; quickstate" BANANA_BOARD=rgds BANANA_SYSSTAT="$TS/sysstat"
 ts_not quickpower-rgds "quickstate: .* power"
 ts_check quickpower-rgds "quickstate: sel=0 "

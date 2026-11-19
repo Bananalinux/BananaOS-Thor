@@ -3779,7 +3779,7 @@ namespace banana
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 		if ((page == ACHIEVEMENTS || page == GAME) && achWaiting) return 250;	// (the list, the badges as they come; the game page's count)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
-				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
+				if (page == QUICK && qBoard) return qStatJob.running() ? 50 : std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
 		if (batteryPage()) return (int)std::max(0.0, batPollAt + 2000 - t) + 1;	// (the battery's values, every 2 s)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));

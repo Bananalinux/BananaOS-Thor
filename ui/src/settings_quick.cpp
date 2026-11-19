@@ -103,37 +103,46 @@ namespace banana
 		return n;
 	}
 
-	// what the handheld is doing (the sysstat tool's lines, name=value): asked again a second after the last answer
+	// what the handheld is doing (the sysstat tool's lines, name=value): asked again a second after the last time, in the
+	// background (the tool takes ~100 ms on the Thor: waited for here, the menu stood still once a second, presses and
+	// all); the headless test's settings run it at once
 	bool Settings::quickPoll(double t)
 	{
 		if (page != QUICK || !mOpen || !qBoard) return false;
-		if (qStatAt > 0 && t - qStatAt < 1000) return false;
-		qStatAt = t;
-		const char* e = getenv("BANANA_SYSSTAT");
-		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
-		std::map<std::string, std::string> got;
-		if (FILE* f = popen(("'" + tool + "' 2>/dev/null").c_str(), "r"))
+		bool changed = false;
+		auto took = [&]
 		{
-			char ln[160];
-			while (fgets(ln, sizeof ln, f))
+			std::string out;
+			if (!qStatJob.take(out)) return;
+			std::map<std::string, std::string> got;
+			size_t at = 0;
+			while (at < out.size())
 			{
-				std::string l = ln;
-				while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+				size_t nl = out.find('\n', at);
+				if (nl == std::string::npos) nl = out.size();
+				std::string l = out.substr(at, nl - at);
+				at = nl + 1;
+				while (!l.empty() && l.back() == '\r') l.pop_back();
 				const size_t eq = l.find('=');
 				if (eq != std::string::npos && eq > 0) got[l.substr(0, eq)] = l.substr(eq + 1);
 			}
-			pclose(f);
-		}
-		// (the first answer has no processor load yet: the last one kept until there is one)
-		if (!got.count("cpu") && qStats.count("cpu")) got["cpu"] = qStats["cpu"];
-		const bool changed = got != qStats;
-		qStats.swap(got);
+			// (the first answer has no processor load yet: the last one kept until there is one)
+			if (!got.count("cpu") && qStats.count("cpu")) got["cpu"] = qStats["cpu"];
+			changed |= got != qStats;
+			qStats.swap(got);
+		};
+		took();
+		if (qStatJob.running() || (qStatAt > 0 && t - qStatAt < 1000)) return changed;
+		qStatAt = t;
+		const char* e = getenv("BANANA_SYSSTAT");
+		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
+		qStatJob.start("'" + tool + "' 2>/dev/null", sync);
+		took();	// (sync: done already)
 		return changed;
 	}
 
 	void Settings::openQuick()
 	{
-		for (auto& it : items) load(it);
 		mOpen = true;
 		wizard = false;
 		inGroups = false;
@@ -175,6 +184,10 @@ namespace banana
 			qRows.push_back(-4);
 			qRows.push_back(-3);
 		}
+		// only its own rows read (and the clock's, for the header): every row of Settings, as Settings' open reads them, took
+		// ~100 ms on the Thor before the sheet showed; Settings reads them all again when it opens
+		for (int q : qRows) if (q >= 0) load(items[q]);
+		for (auto& it : items) if (it.key == "clock") load(it);
 		qSel = 0;
 		qBoard = rnds::themeFiles.panels == "material";	// (until it is drawn: renderQuick knows)
 		qStatAt = 0;
@@ -291,8 +304,8 @@ namespace banana
 			// the board: a slider's level where the finger lifted, a choice one on
 			const int ns = quickSliders(), nt = (int)qRows.size() - ns;
 			const QBoard bd(ns, nt);
-			const float u = shift.u1;
-			auto in = [&](const QRect& r, float x, float y) { return x >= 18 + px(r.x - QB_X) && x < 18 + px(r.x - QB_X + r.w) && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u; };
+			const float u = shift.u1, k = qPx > 0 ? qPx : px(1);	// (the scale the board was drawn at)
+			auto in = [&](const QRect& r, float x, float y) { return x >= 18 + (r.x - QB_X) * k && x < 18 + (r.x - QB_X + r.w) * k && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u; };
 			for (int i = 0; i < ns; i++)
 			{
 				const QRect r = bd.slider(i);
@@ -300,7 +313,7 @@ namespace banana
 				qSel = i;
 				const Item& it = items[qRows[i]];
 				const int n = (int)it.values.size();
-				const float f = std::min(1.0f, std::max(0.0f, (cx - 18) / px(r.w)));
+				const float f = std::min(1.0f, std::max(0.0f, (cx - 18) / (r.w * k)));
 				const int to = it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
 				const Result res = quickStep(i, 0, to);
 				return res == NONE ? MOVED : res;
@@ -480,6 +493,7 @@ namespace banana
 	void Settings::renderQuickBoard(float chipY)
 	{
 		SPal p = pal(light);
+		qPx = px(1);	// (for the touches: px() is only this scale while the screen is begun)
 		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
 		const QBoard bd(ns, nt);
 		const float u = shift.u1;

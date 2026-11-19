@@ -1013,6 +1013,8 @@ namespace banana
 		void renderQuickBoard(float chipY);
 		std::map<std::string, std::string> qStats;
 		double qStatAt = 0;
+		wifi::Job qStatJob;	// the sysstat tool, run off the menu's thread (~100 ms on the Thor: a stall a second)
+		float qPx = 0;	// px(1) as the board was last drawn: a touch is hit-tested with no screen begun, where px() is another scale
 		bool qBoard = false;
 		int qSel = 0, qPerf = 0;
 		float qY = 76, qPitch = 49, qChipY = 422;	// where renderQuick put the rows and the chips (the whole screen's height)

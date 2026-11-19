@@ -3594,11 +3594,12 @@ int main(int argc, char** argv)
 			ui->touchCancel();
 			settingsView.setVariant(settings["theme"]);
 			settingsView.gameRom("");	// (no game: no Quit game; the Thor's Performance tile is then the default for games)
+			const double q0 = nowMs();
 			openPage(settingsView, "quick");
 			rep.key = Key::NONE;
 			sound.play("select");
 			dirty = true;
-			logf("home: quick menu (in the menu)");
+			logf("home: quick menu (in the menu), opened in %.0f ms", nowMs() - q0);
 			return;
 		}
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
@@ -3616,12 +3617,15 @@ int main(int argc, char** argv)
 		if (settingsView.isOpen())
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
+			// (what a tap or a press changed drawn at once: a page that doesn't animate (the quick menu) was drawn again
+			// only at its next wake otherwise, the quick menu's a second away)
 			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) settingsView.touch(ev.x, ev.y, true);
-			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) applySettings(settingsView.touch(ev.x, ev.y, false));
+			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) { applySettings(settingsView.touch(ev.x, ev.y, false)); dirty = true; }
 			else if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; }
 			else if (ev.type == InputEvent::PRESS)
 			{
 				applySettings(settingsView.press(ev.key));
+				dirty = true;
 				if (ev.key == Key::UP || ev.key == Key::DOWN || ev.key == Key::LEFT || ev.key == Key::RIGHT)
 				{
 					rep.key = ev.key; rep.since = rep.last = nowMs();
@@ -4968,7 +4972,7 @@ int main(int argc, char** argv)
 		{
 			rnds::UI::Button b;
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (settingsView.isOpen()) applySettings(settingsView.press(rep.key));
+			if (settingsView.isOpen()) { applySettings(settingsView.press(rep.key)); dirty = true; }
 			else if (uiButton(rep.key, b) && ui->press(b)) { dirty = true; sound.play("scroll"); }
 		}
 		// the clock on the top screen

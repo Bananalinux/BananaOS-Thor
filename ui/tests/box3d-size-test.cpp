@@ -16,13 +16,17 @@ static float heightPx(const char* shape, int aw, int ah, int W, int H, BoxPlace&
 int main()
 {
 	const int W = 600, H = 616;
-	for (const char* shape : { "card-gb", "card-snes", "card-nes", "card-n64" })
+	// (each box's usual cover: a US GBA cover is square, a US NES one portrait, a US SNES / N64 one landscape)
+	struct Usual { const char* shape; float aspect; };
+	for (const Usual& u : { Usual{ "card-gb", 1.0f }, Usual{ "card-gba", 1.0f }, Usual{ "card-snes", 1.43f }, Usual{ "card-nes", 0.7f }, Usual{ "card-n64", 1.43f },
+		Usual{ "card-snes@jp", 0.56f } })
 	{
+		const char* shape = u.shape;
 		BoxPlace a, b, c;
-		float sq = heightPx(shape, 1000, 1000, W, H, a);		// a US GBA cover
-		float tall = heightPx(shape, 720, 1000, W, H, b);	// a Japanese one
-		float wide = heightPx(shape, 1080, 1000, W, H, c);	// a little wider
-		CHECK(std::fabs(sq - tall) <= 2 && std::fabs(sq - wide) <= 2, "%s heights differ: square %.1f tall %.1f wide %.1f", shape, sq, tall, wide);
+		float sq = heightPx(shape, (int)(1000 * u.aspect), 1000, W, H, a);		// the usual cover
+		float tall = heightPx(shape, (int)(720 * u.aspect), 1000, W, H, b);		// a Japanese one, taller
+		float wide = heightPx(shape, (int)(1080 * u.aspect), 1000, W, H, c);	// a little wider
+		CHECK(std::fabs(sq - tall) <= 2 && std::fabs(sq - wide) <= 2, "%s heights differ: usual %.1f tall %.1f wide %.1f", shape, sq, tall, wide);
 		// a very wide cover still fits the frame
 		rnds::Bitmap art;
 		art.w = 400; art.h = 200; art.px.assign((size_t)400 * 200 * 4, 200);

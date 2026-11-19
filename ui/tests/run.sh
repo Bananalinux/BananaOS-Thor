@@ -562,6 +562,7 @@ fi
 make -s -C "$HERE" tests/themesync-test >/dev/null && "$HERE/tests/themesync-test" "$OUT" 2> "$OUT/themesync-test.log" || { echo "FAIL themesync: $(grep FAIL "$OUT/themesync-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/box3d-size-test >/dev/null && "$HERE/tests/box3d-size-test" 2> "$OUT/box3d-size-test.log" || { echo "FAIL box3d-size: $(grep FAIL "$OUT/box3d-size-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/box3d-print-test >/dev/null && "$HERE/tests/box3d-print-test" "$HERE/assets/banana/fonts/Inter-SemiBold.ttf" 2> "$OUT/box3d-print-test.log" || { echo "FAIL box3d-print: $(grep FAIL "$OUT/box3d-print-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/box3d-shape-test >/dev/null && "$HERE/tests/box3d-shape-test" "$HERE/assets/banana/fonts/Inter-SemiBold.ttf" 2> "$OUT/box3d-shape-test.log" || { echo "FAIL box3d-shape: $(grep FAIL "$OUT/box3d-shape-test.log" | head -5)"; fail=1; }
 # the translations: a line's %d takes a number only, not a game's or a file's name
 make -s -C "$HERE" tests/lang-raw-test >/dev/null && "$HERE/tests/lang-raw-test" "$OUT" 2> "$OUT/lang-raw-test.log" || { echo "FAIL the translations: $(grep FAIL "$OUT/lang-raw-test.log" | head -3)"; fail=1; }
 # the speaker EQ: profiles parsed as Equalizer APO's, the curves against reference values, headroom, no clipping, stability

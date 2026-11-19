@@ -18,6 +18,7 @@
 /ui/tests/themesync-test
 /ui/tests/box3d-size-test
 /ui/tests/box3d-print-test
+/ui/tests/box3d-shape-test
 /ui/banana-bootsplash
 /ui/tests/panelfit-test
 /ui/tests/lang-raw-test

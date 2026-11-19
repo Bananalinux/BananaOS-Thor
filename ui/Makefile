@@ -210,6 +210,10 @@ tests/gba-pages-test: $(GBA_PAGES_SRC) src/nds/pages.h src/nds/model.h src/gba/g
 tests/themesync-test: tests/themesync-test.cpp src/themesync.cpp src/themesync.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/themesync-test.cpp src/themesync.cpp
 
+# one system's 3D boxes the same height whatever their covers' shapes (tests/run.sh runs it)
+tests/box3d-size-test: tests/box3d-size-test.cpp src/box3d.cpp src/box3d.h rnds/RndsRaster.cpp
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/box3d-size-test.cpp src/box3d.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
 # the boot animation while ROCKNIX starts on the AYN Thor (the sideload: before the menu, on the kernel's framebuffer)
 BOOTSPLASH_SRC = src/bootsplash.cpp src/splash.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp
 banana-bootsplash: $(BOOTSPLASH_SRC) src/splash.h

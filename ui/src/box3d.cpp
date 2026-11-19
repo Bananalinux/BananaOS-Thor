@@ -254,6 +254,14 @@ namespace banana
 			else
 			{
 				v.scale = std::min(boxW / (maxx - minx), boxH / (maxy - miny));
+				if (s.kind == CARD && artW * 100 != artH * 112)
+				{
+					// a cardboard box: the scale a cover a little wider than square (112:100) gets, so one system's boxes
+					// stand the same height whatever their covers' shapes (a tall Japanese cover next to a square US
+					// one); a box too wide for the frame at it is made smaller
+					View sq = viewOf(s, 112, 100, pose, boxW, boxH);
+					v.scale = std::min(sq.scale, boxW / (maxx - minx));
+				}
 				v.OW = std::max(1, std::min(boxW, (int)std::ceil((maxx - minx) * v.scale)));
 				v.OH = std::max(1, std::min(boxH, (int)std::ceil((maxy - miny) * v.scale)));
 			}

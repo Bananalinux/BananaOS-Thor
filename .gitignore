@@ -13,6 +13,7 @@
 /ui/tests/friends-test
 /ui/tests/input-test
 /ui/tests/sheet-test
+/ui/tests/presentfull-test
 /ui/tests/video-test
 /ui/tests/themesync-test
 /ui/tests/box3d-size-test

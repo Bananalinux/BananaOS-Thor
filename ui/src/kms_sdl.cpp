@@ -415,9 +415,12 @@ namespace banana
 			Damage d = dmg[s];
 			d.x0 = std::max(d.x0, 0); d.y0 = std::max(d.y0, 0);
 			d.x1 = std::min(d.x1, screenWidth(s)); d.y1 = std::min(d.y1, screenHeight(s));
-			if (d.empty() || !sdlWin[s]) continue;
+			if (!sdlWin[s] || (d.empty() && sdlWhole[s].force <= 0)) continue;
 			SDL_Surface* sf = SDL_GetWindowSurface(W_(sdlWin[s]));
 			if (!sf) continue;
+			// (a new surface, or whole presents owed: all of it, never what a new one holds - presentfull.h)
+			const bool whole = sdlWhole[s].take(sf);
+			if (whole) { d.x0 = d.y0 = 0; d.x1 = screenWidth(s); d.y1 = screenHeight(s); SDL_FillRect(sf, nullptr, 0); }
 			if (sf->w != p[s].fit.panelW() || sf->h != p[s].fit.panelH())
 			{
 				// the compositor gave the window another size (an output's mode changed): fitted again, all of it drawn
@@ -428,6 +431,13 @@ namespace banana
 			if (SDL_MUSTLOCK(sf)) SDL_LockSurface(sf);
 			p[s].fit.blit(screens[s], (uint8_t*)sf->pixels, (uint32_t)sf->pitch, d);
 			if (SDL_MUSTLOCK(sf)) SDL_UnlockSurface(sf);
+			if (whole)
+			{
+				// (the borders of a fitted canvas too: the whole surface black under the picture, all of it handed over)
+				SDL_UpdateWindowSurface(W_(sdlWin[s]));
+				any = true;
+				continue;
+			}
 			Damage pd = p[s].fit.toPanel(d);
 			SDL_Rect r = { pd.x0, pd.y0, pd.x1 - pd.x0, pd.y1 - pd.y0 };
 			SDL_UpdateWindowSurfaceRects(W_(sdlWin[s]), &r, 1);
@@ -489,7 +499,10 @@ namespace banana
 		bool redraw = false;
 		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' own events matter here)
 			if (ev.type == SDL_WINDOWEVENT && (ev.window.event == SDL_WINDOWEVENT_EXPOSED || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED))
+			{
 				redraw = true;
+				for (auto& f : sdlWhole) f.soon();	// (its surface may be made again: whole presents)
+			}
 		if (redraw) exposed = true;
 	}
 

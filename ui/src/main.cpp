@@ -1473,12 +1473,18 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		switch (cover.step(menuCovered(appsOn, false, settings.isOpen(), appPoll.list())))
 		{
 		case 1: ui.setSaver(false); ui.quiet(); logf("cover: on (quiet)"); break;
-		case -1: idleDo(idle, idle.activity(now), ownLevel); logf("cover: off"); break;
+		case -1: be.invalidate(); idleDo(idle, idle.activity(now), ownLevel); logf("cover: off"); break;
 		}
 		if (op == "home") { int s = 0; cs >> s; ui.setHome(s); }
 		// running: the Running list as the quick menu has it (the apps tool asked again first)
 		// appmask: the screens an app is shown on (the menu covered, its input the app's) and the screens the menu leaves
 		// to the apps (Display::appOver: its windows there not made full screen again - an app behind it or on its way too)
+		// damage: what the next frame hands each screen (x0 y0 x1 y1, the canvas's damage taken: nothing after it)
+		else if (op == "damage")
+		{
+			const Damage d0 = be.takeDamage(0), d1 = be.takeDamage(1);
+			logf("damage: top %d %d %d %d bottom %d %d %d %d", d0.x0, d0.y0, d0.x1, d0.y1, d1.x0, d1.y0, d1.x1, d1.y1);
+		}
 		else if (op == "appmask") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } logf("appmask: shown %d active %d", banana::apps::shownMask(appPoll.list()), banana::apps::activeMask(appPoll.list())); }
 		else if (op == "running") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } settings.update(now); logf("running: %s", settings.runningState().c_str()); }
 		else if (op == "homeid")
@@ -5385,8 +5391,10 @@ int main(int argc, char** argv)
 			break;
 		}
 		case -1:
-			// (back as after a sleep: drawn whole, the idle timers and the screensaver counting from now)
+			// (back as after a sleep: drawn whole and handed to the windows whole - their surfaces may be new, holding
+			// another program's pixels: presentfull.h -, the idle timers and the screensaver counting from now)
 			be.invalidate();
+			disp.presentWhole();
 			dirty = true; drawn = false;
 			saver.last = nowMs();
 			idleDo(menuIdle, menuIdle.activity(nowMs()), ownLevel);

@@ -50,6 +50,8 @@ make -s -C "$HERE" tests/soft-base-test >/dev/null && "$HERE/tests/soft-base-tes
 # exact under one see-through draw, never stale when a draw over the video changes
 make -s -C "$HERE" tests/soft-layer-test >/dev/null && "$HERE/tests/soft-layer-test" 2> "$OUT/soft-layer-test.log" || { echo "FAIL the software backend's layer over a video: $(grep FAIL "$OUT/soft-layer-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/gba-live-test >/dev/null && "$HERE/tests/gba-live-test" 2> "$OUT/gba-live-test.log" || { echo "FAIL the GBA companion's state: $(grep FAIL "$OUT/gba-live-test.log" | head -3)"; fail=1; }
+# a compositor window's present whole on a new surface and after an expose or the wake from under an app (presentfull.h)
+make -s -C "$HERE" tests/presentfull-test >/dev/null && "$HERE/tests/presentfull-test" 2> "$OUT/presentfull-test.log" || { echo "FAIL the windows' whole presents: $(grep FAIL "$OUT/presentfull-test.log" | head -3)"; fail=1; }
 # the left stick as a d-pad: its deadzone and hysteresis
 make -s -C "$HERE" tests/sheet-test >/dev/null && "$HERE/tests/sheet-test" > /dev/null 2> "$OUT/sheet-test.log" || { echo "FAIL the quick menu's sheet: $(head -3 "$OUT/sheet-test.log")"; fail=1; }
 make -s -C "$HERE" tests/input-test >/dev/null && "$HERE/tests/input-test" 2> "$OUT/input-test.log" || { echo "FAIL the stick: $(grep FAIL "$OUT/input-test.log" | head -3)"; fail=1; }

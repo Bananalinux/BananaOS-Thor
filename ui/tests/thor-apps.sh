@@ -175,6 +175,28 @@ ta_run behind "home 0; appmask"
 ts_check behind "appmask: shown 0 active 3$"
 ts_not behind "cover: "
 ts_check uncover "idle: sleep"
+# awake again (Discord hidden while the menu is covered: the list changes under it): the next frame is drawn whole and
+# handed over whole on both screens - a window's surface made again under the app held Discord's pixels on the device
+ta_tree "7 100 DSI-2 1 0" "8 100 DSI-1 2 1" "20 $D DSI-2 1 1"
+( sleep 1; ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0" ) &
+ta_run wake "home 0; wait 1000; shot w0; damage; damage; sleep 1800; running; damage; shot w1"
+wait
+ts_check wake "cover: on (quiet)"
+ts_check wake "cover: off"
+# (taken once while covered, nothing is left: the second look is empty; the look after the wake is all of both)
+[ "$(grep 'damage: ' "$OUT/thor-st-wake.log" | sed 's/.*damage: //' | sed -n 2p)" = "top 0 0 0 0 bottom 0 0 0 0" ] &&
+[ "$(grep 'damage: ' "$OUT/thor-st-wake.log" | sed 's/.*damage: //' | sed -n 3p)" = "top 0 0 1920 1080 bottom 0 0 1240 1080" ] ||
+    { echo "FAIL thor apps: the first frame after the wake isn't whole: $(grep 'damage: ' "$OUT/thor-st-wake.log" | tr '\n' ' ')"; fail=1; }
+if command -v compare >/dev/null 2>&1; then
+    # (and what it draws is the menu: the frame after the wake the same as a menu never covered - below the status bar,
+    # whose clock may have turned a minute between the two runs)
+    ta_run never "home 0; wait 1000; shot n1" BANANA_APPS=
+    for sc in top bot; do
+        for f in w1 n1; do convert "$OUT/thor-st-$f-$sc.png" -crop +0+120 +repage "$OUT/thor-st-$f-$sc-body.png" 2>/dev/null; done
+        [ "$(compare -metric AE "$OUT/thor-st-w1-$sc-body.png" "$OUT/thor-st-n1-$sc-body.png" null: 2>&1 | cut -d' ' -f1)" = 0 ] ||
+            { echo "FAIL thor apps: the $sc screen after the wake isn't the menu's own picture"; fail=1; }
+    done
+fi
 sed -i '/^idle_\(dim\|sleep\)_minutes *=/d' "$TS/data/settings.conf"
 "$TA/apps" close discord
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "presentfull.h"
 #include <vector>
 // banana-ui: both panels through KMS, with no compositor and no GPU. Each panel gets two dumb scanout buffers;
 // present() copies the part that changed into the hidden one and flips to it on the next vblank.
@@ -97,6 +98,8 @@ namespace banana
 		// the menu's own window on screen s raised over a background app's (full screen and focused): the quick menu's sheet
 		// on the bottom screen while Discord is shown there. A compositor's windows only; the app comes back with its tool
 		void raiseOver(int s);
+		// the next presents to the compositor's windows whole (presentfull.h): the menu awake again from under an app
+		void presentWhole() { for (auto& f : sdlWhole) f.soon(); }
 		// the display controller's interrupt storm (VOP2 POST_BUF_EMPTY, a panel's scanout underflowing ~100k times a
 		// second, seen after RetroArch's leased panel was given back): measured over 200 ms, and when it storms both
 		// CRTCs are switched off and on again, the one thing that ends it. The rate after, or -1 when it was calm.
@@ -133,6 +136,7 @@ namespace banana
 		// the screens' canvases for panels (or windows) of upright size uw x uh each (screenWidth)
 		void screensFor(const int uw[2], const int uh[2]);
 		void* sdlWin[2] = { nullptr, nullptr };
+		PresentFull sdlWhole[2];	// (a new surface, or one owed whole presents: the whole screen handed over)
 		bool holdWin = false;
 		int heldWin = 0;	// (the windows a lease left up: bit 0 the top, bit 1 the bottom)
 		int sdlTimer = -1;

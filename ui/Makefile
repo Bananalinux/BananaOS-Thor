@@ -106,6 +106,9 @@ tests/lang-raw-test: tests/lang-raw-test.cpp src/lang.cpp src/lang.h
 tests/sheet-test: tests/sheet-test.cpp src/sheet.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/sheet-test.cpp
 
+tests/presentfull-test: tests/presentfull-test.cpp src/presentfull.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/presentfull-test.cpp
+
 tests/input-test: tests/input-test.cpp src/input.cpp src/input.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/input-test.cpp src/input.cpp
 

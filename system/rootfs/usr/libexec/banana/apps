@@ -27,12 +27,20 @@
 #   apps close <id>                                        SIGTERM to its processes, SIGKILL (cgroup.kill) after
 #                                                          BANANA_APPS_GRACE seconds (5); its windows hidden first
 #   apps running <id>                                      exit 0 when it runs
+#   apps debug                                             the registry, each app's processes and windows, sway's views
+# Over ssh (the registry is in the menu's view of /run): /storage/.banana/bin/banana-ns /usr/libexec/banana/apps list
 #
 # Screens: top is BANANA_TOP's output (DSI-2), bottom BANANA_BOTTOM_OUTPUT's (DSI-1). sway through swaymsg (SWAYSOCK).
 # Programs started here get BANANA_APP=<id> (a launcher that would move itself into games.slice must not: run-discord).
 # (host tests: BANANA_APPS_BIN, a folder of stand-ins for swaymsg and systemd-run put first in PATH; BANANA_CGROUP_ROOT
 # for /sys/fs/cgroup; BANANA_APPS_RUN for $RUN/apps)
 [ -n "$BANANA_APPS_BIN" ] && PATH="$BANANA_APPS_BIN:$PATH"
+# sway's socket when the caller has none (a root shell over ssh, for a look: banana-ns /usr/libexec/banana/apps list)
+if [ -z "$SWAYSOCK" ] && [ -z "$BANANA_APPS_BIN" ]; then
+    for s in /run/*-runtime-dir/sway-ipc.*.sock /run/user/*/sway-ipc.*.sock /run/sway-ipc.*.sock; do
+        [ -S "$s" ] && { export SWAYSOCK=$s; break; }
+    done
+fi
 CG=${BANANA_CGROUP_ROOT:-/sys/fs/cgroup}/system.slice
 M=${BANANA_APPS_RUN:-${BANANA_RUN:-/run/banana}/apps}
 LOG=${BANANA_DATA:-/data/banana}/logs/apps.log
@@ -53,9 +61,11 @@ output() { case $1 in bottom) echo "$BOT" ;; *) echo "$TOP" ;; esac; }
 screen_of() { case $1 in "$TOP") echo top ;; "$BOT") echo bottom ;; *) echo "$1" ;; esac; }
 meta() { cat "$M/$1/$2" 2>/dev/null; }
 
-# sway's views, one a line: con_id pid output workspace fullscreen visible (the scratchpad's output is __i3)
+# sway's views, one a line: con_id pid output workspace fullscreen visible (the scratchpad's output is __i3); nothing,
+# and "sway didn't answer" in the log, when swaymsg fails
 views() {
-    swaymsg -t get_tree 2>/dev/null | jq -r '
+    t=$(swaymsg -t get_tree 2>&1) || { say "sway didn't answer (SWAYSOCK=$SWAYSOCK): $t"; return 0; }
+    printf '%s\n' "$t" | jq -r '
         .. | objects | select(.type? == "output") as $o | $o | .. | objects | select(.type? == "workspace") as $w | $w
         | .. | objects | select(.pid? != null and (.type? == "con" or .type? == "floating_con"))
         | "\(.id) \(.pid) \($o.name) \($w.name) \(.fullscreen_mode // 0) \(if .visible == false then 0 else 1 end)"' 2>/dev/null | sort -n -u
@@ -208,7 +218,19 @@ close)
 running)
     running "$(clean "$2")"
     exit $? ;;
+debug)
+    # (for a look over ssh: each app's processes, its windows as matched, and sway's views)
+    echo "SWAYSOCK=$SWAYSOCK registry=$M cgroups=$CG"
+    for d in "$M"/*/; do
+        [ -d "$d" ] || continue
+        id=$(basename "$d")
+        echo "$id: procs $(procs "$id" | tr '\n' ' ')| screen $(meta "$id" screen) | restore $(cat "$M/$id"/restore.* 2>/dev/null | tr '\n' ' ')"
+        app_views "$id" | sed 's/^/  window /'
+    done
+    echo "views (con pid output workspace fullscreen visible):"
+    views | sed 's/^/  /'
+    exit 0 ;;
 *)
-    echo "usage: apps start|list|show|hide|close|running ..." >&2
+    echo "usage: apps start|list|show|hide|close|running|debug ..." >&2
     exit 2 ;;
 esac

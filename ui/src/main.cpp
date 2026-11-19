@@ -231,6 +231,20 @@ static std::string backgroundStart(const banana::SystemDef& sd, const banana::Ga
 	return banana::apps::startCmd(id, g.title.empty() ? sd.name : g.title, g.box, scr, run);
 }
 
+// the menu covered by a background app (apps.h: Discord shown on a screen over it, no page of the menu's up - the quick
+// menu draws): it goes quiet as when the handheld sleeps (no video, no screensaver, nothing drawn, the idle timers not
+// counting: the owner saw the screensaver and the game's video run behind Discord's keyboard) and wakes as after a
+// sleep when the app is hidden or closed. step: +1 it just became covered, -1 uncovered, 0 the same
+struct MenuCover
+{
+	bool on = false;
+	int step(bool covered) { if (covered == on) return 0; on = covered; return on ? 1 : -1; }
+};
+static bool menuCovered(bool appsOn, bool homeOn, bool pageOpen, const std::vector<banana::apps::App>& l)
+{
+	return appsOn && !homeOn && !pageOpen && banana::apps::shownMask(l) != 0;
+}
+
 // a system whose games ROCKNIX runs (as its frontend: its run line through run-rocknix), by its id, for the game page's
 // emulator and options rows; "" for the rest
 static std::string rocknixSystem(const banana::SystemDef& sys)
@@ -1431,6 +1445,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	banana::apps::Poller appPoll;
 	const bool appsOn = getenv("BANANA_APPS") && [] { const char* b = getenv("BANANA_BOARD"); return b && std::string(b) == "thor"; }();
 	if (appsOn) settings.appPoll = &appPoll;
+	MenuCover cover;
 	LowBattery low;
 	BatteryEmpty empty;
 	MenuIdle idle;
@@ -1454,8 +1469,17 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		friendsCount(settings, now, true);
 		ui.update(now);
 		if (appsOn) appPoll.tick(now, true);
+		// (a background app shown over the menu: quiet, as the device's loop makes it - MenuCover)
+		switch (cover.step(menuCovered(appsOn, false, settings.isOpen(), appPoll.list())))
+		{
+		case 1: ui.setSaver(false); ui.quiet(); logf("cover: on (quiet)"); break;
+		case -1: idleDo(idle, idle.activity(now), ownLevel); logf("cover: off"); break;
+		}
 		if (op == "home") { int s = 0; cs >> s; ui.setHome(s); }
 		// running: the Running list as the quick menu has it (the apps tool asked again first)
+		// appmask: the screens an app is shown on (the menu covered, its input the app's) and the screens the menu leaves
+		// to the apps (Display::appOver: its windows there not made full screen again - an app behind it or on its way too)
+		else if (op == "appmask") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } logf("appmask: shown %d active %d", banana::apps::shownMask(appPoll.list()), banana::apps::activeMask(appPoll.list())); }
 		else if (op == "running") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } settings.update(now); logf("running: %s", settings.runningState().c_str()); }
 		else if (op == "homeid")
 		{
@@ -1516,7 +1540,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// the idle timers (MenuIdle, as the device's loop runs them): idleconf reads Settings' rows, idle <ms> lets that
 		// much time pass untouched, idleinput is a press
 		else if (op == "idleconf") { idleConfigure(idle, o.data, now); logf("idleconf: dim %.0f s, sleep %.0f s", idle.dimMs / 1000, idle.sleepMs / 1000); }
-		else if (op == "idle") { double ms = 0; cs >> ms; now += ms; idleDo(idle, idle.tick(now), ownLevel); }
+		else if (op == "idle") { double ms = 0; cs >> ms; now += ms; if (cover.on) idle.last = now; else idleDo(idle, idle.tick(now), ownLevel); }
 		else if (op == "idleinput") idleDo(idle, idle.activity(now), ownLevel);
 		else if (op == "looking") { cs >> looking; ui.update(now); ui.render(); logf("looking %d", looking); }
 		else if (op == "press")
@@ -2306,6 +2330,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			const int g = lib.pendingLaunch();
 			auto* lm = dynamic_cast<LayoutMenu*>(&ui);
 			if (g < 0 || fx.active() || !lm || !lm->launchFx() || !internalPage(lib.systemOf(g)).empty()) return false;
+			if (appsOn && lib.systemOf(g).background) return false;	// (a background app: no game launch animation)
 			lib.clearLaunch();
 			// (the frame the panels would show now drawn first, its pictures made: a test's frames are the same every
 			// run; and the animation's pictures waited for)
@@ -3581,6 +3606,7 @@ int main(int argc, char** argv)
 	banana::apps::Poller appPoll;
 	if (appsOn) settingsView.appPoll = &appPoll;
 	std::string appCmdAfter;
+	MenuCover cover;
 	auto appAfter = [&]
 	{
 		if (appCmdAfter.empty()) return;
@@ -3594,7 +3620,7 @@ int main(int argc, char** argv)
 	auto appsTick = [&]
 	{
 		if (!appsOn || !appPoll.tick(nowMs())) return false;
-		disp.appOver(banana::apps::shownMask(appPoll.list()));
+		disp.appOver(banana::apps::activeMask(appPoll.list()));
 		return true;
 	};
 	// the quick menu on the menu's own bottom window (in the menu, or over a game with the game panel) while an app is
@@ -5231,7 +5257,8 @@ int main(int argc, char** argv)
 			// game's start, its last part over the start when a compositor's windows allow it (runGame's tail)
 			std::function<void()> tail;
 			auto* lfm = dynamic_cast<LayoutMenu*>(ui);
-			if (!home.on && disp.isOpen() && lfm && lfm->launchFx())
+			// (not for a background app, Discord: it isn't a game, and the menu stays up behind it)
+			if (!home.on && disp.isOpen() && lfm && lfm->launchFx() && !(appsOn && lib.systemOf(g).background))
 			{
 				std::string why;
 				bool begun;
@@ -5343,6 +5370,30 @@ int main(int argc, char** argv)
 			if (fetchNotice.check(o.data, now)) { logf("notice: %s", fetchNotice.title.c_str()); settingsView.offerSd2Roms(); dirty = true; }
 		}
 
+		switch (cover.step(menuCovered(appsOn, home.on, settingsView.isOpen() || menuSheet.move != 0, appPoll.list())))
+		{
+		case 1:
+		{
+			// (the screensaver off without the wake's swallowed press, the video stopped and the caches let go, both
+			// windows black: what shows around the app - above Discord's keyboard - is nothing, not the menu)
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (saver.on) { ui->setSaver(false); saver.on = false; }
+			saver.swallow = Key::NONE; saver.swallowTouch = false;
+			ui->quiet();
+			if (disp.isOpen()) disp.blank();
+			logf("apps: the menu is covered (%s): quiet", appPoll.list().empty() ? "?" : appPoll.list()[0].id.c_str());
+			break;
+		}
+		case -1:
+			// (back as after a sleep: drawn whole, the idle timers and the screensaver counting from now)
+			be.invalidate();
+			dirty = true; drawn = false;
+			saver.last = nowMs();
+			idleDo(menuIdle, menuIdle.activity(nowMs()), ownLevel);
+			logf("apps: the menu is uncovered: awake");
+			break;
+		}
+		if (cover.on) { saver.last = nowMs(); menuIdle.last = nowMs(); }	// (an app in use: not untouched)
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
 		// the idle dim and sleep (ROCKNIX): the menu's own time only, not over a paused game (Home)
 		if (rep.key != Key::NONE || home.on) menuIdle.last = nowMs();
@@ -5441,7 +5492,7 @@ int main(int argc, char** argv)
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			want = !asleep && (dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0)));
+			want = !asleep && !cover.on && (dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0)));
 		}
 		// the next frame is drawn while the last one's flips are still pending (present copies it out, so the canvas is
 		// free again at once), and handed over when both panels have flipped: drawing (~10 ms on the RG DS) and the wait
@@ -5522,6 +5573,7 @@ int main(int argc, char** argv)
 		if (timeout < 0 || timeout > toMinute) timeout = want || drawn ? timeout : toMinute;
 		if (shotNoticeAt > 0) { int s = std::max(1, (int)(shotNoticeAt - now)); if (timeout < 0 || s < timeout) timeout = s; }
 		if (asleep) timeout = 1000;	// (asleep: only the flag's end is waited for, a look a second)
+		if (cover.on && (timeout < 0 || timeout > 1000 || !want)) timeout = 1000;	// (covered: the apps' list and the buttons only)
 		int r = rep.wait(now);
 		if (r >= 0 && (timeout < 0 || r < timeout)) timeout = r;
 		bool rescanCan;

@@ -77,6 +77,8 @@ tree "7 100 DSI-2 1 0" "8 100 DSI-1 2 1" "20 $D DSI-2 1 1"
 tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D DSI-2 1 0"
 [ "$(apps list | cut -f4)" = behind ] || bad "under the menu's window: $(apps list)"
 tree "7 100 DSI-2 1 0" "8 100 DSI-1 2 1" "20 $D DSI-2 1 1"
+# debug: the app's processes and its window as matched
+apps debug | grep -q "^  window 20 $D DSI-2 1 1 1$" || bad "debug: $(apps debug | tr '\n' '|')"
 # started again: not a second one, shown instead
 : > "$T/sway.log"
 apps start discord Discord "" bottom "exec sleep 300"

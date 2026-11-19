@@ -59,6 +59,12 @@ namespace banana::apps
 		return m;
 	}
 
+	int activeMask(const std::vector<App>& list)
+	{
+		for (const App& a : list) if (a.where != "hidden" && a.where != "closing") return 3;
+		return 0;
+	}
+
 	std::string idOf(const std::string& system)
 	{
 		std::string r;
@@ -106,6 +112,8 @@ namespace banana::apps
 			seen = true;
 			// (every 2 s while something runs: it can end or close its window by itself; else when asked)
 			if (!apps.empty() && (next < 0 || next > now + 2000)) next = now + 2000;
+			// (a window on its way: looked for every half second, the menu goes quiet as soon as it is up)
+			for (const App& a : apps) if (a.where == "starting" && (next < 0 || next > now + 500)) next = now + 500;
 		}
 		if (job.running() || next < 0 || now < next) return changed;
 		next = -1;

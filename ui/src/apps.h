@@ -23,6 +23,9 @@ namespace banana::apps
 	std::vector<App> parse(const std::string& out);
 	// the screens an app is shown on in a list: 1 the top, 2 the bottom
 	int shownMask(const std::vector<App>& list);
+	// the screens the menu must leave to the apps (Display::appOver: its window there not made full screen again): both
+	// while any app runs and isn't hidden - shown, behind the menu, or with its window still on its way - else none
+	int activeMask(const std::vector<App>& list);
 	// a system's background id (the unit's name takes it: lower case letters, digits, dashes)
 	std::string idOf(const std::string& system);
 	// the tool's command lines (shell-quoted)

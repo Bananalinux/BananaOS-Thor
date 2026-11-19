@@ -41,7 +41,8 @@ print(json.dumps({"type": "root", "nodes": [{"type": "output", "name": o, "nodes
     "nodes": vs if w != "__i3_scratch" else [], "floating_nodes": vs if w == "__i3_scratch" else []} for w, vs in ws.items()]} for o, ws in outs.items()]}))
 PY
 }
-ta_pid() { head -n 1 "$TA/cg/system.slice/banana-app-$1.scope/cgroup.procs" 2>/dev/null; }
+# (a live one: the stand-in makes the group anew at each start, a dead one's file may still be there a moment)
+ta_pid() { p=$(head -n 1 "$TA/cg/system.slice/banana-app-$1.scope/cgroup.procs" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo "$p"; }
 ta_wait() { i=0; while [ -z "$(ta_pid "$1")" ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done; }
 ta_run() { n=$1; s=$2; shift 2; ts_run "$n" "$s" BANANA_SYSSTAT="$TS/sysstat" BANANA_APPS="$TA/apps" "$@"; }
 # the quick menu in the menu: the sliders (3), then Game mode and Running (4); down from the last slider is Game mode,
@@ -83,16 +84,20 @@ grep -q '^app_screen.discord = bottom$' "$TS/data/settings.conf" || { echo "FAIL
 ta_wait radio; ta_wait notes; R=$(ta_pid radio); N=$(ta_pid notes)
 ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 0" "20 $D DSI-1 2 1" "21 $R __i3 __i3_scratch 0"
 : > "$TA/sway.log"
-ta_run apps3 "$TA_OPEN; running; shot apps3; press right; press right; quickstate; press a; quickstate"
+ta_run apps3 "appmask; $TA_OPEN; running; shot apps3; press right; press right; quickstate; press a; quickstate"
 ts_check apps3 "quickstate: sel=4 .* running=3 "
+# (Discord shown on the bottom: covered there; an app not hidden: both screens left to the apps, the menu's windows
+# not made full screen over them - the device's "Legcord behind the menu's top window, No window" of 2026-11-19)
+ts_check apps3 "appmask: shown 2 active 3$"
 ts_check apps3 "running: open sel=0 act=0 | discord:Discord:bottom | notes:Notes:starting | radio:Radio app:hidden$"
 ts_check apps3 "drop=0:2$"
 ts_check apps3 "app command: .* hide 'discord'"
 grep -qx "\[con_id=20\] fullscreen disable, move scratchpad" "$TA/sway.log" || { echo "FAIL thor apps: Hide: $(tr '\n' '|' < "$TA/sway.log")"; fail=1; }
 # the list read again by a menu started again: the same three (the registry is the tool's, not the menu's)
 ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0" "21 $R __i3 __i3_scratch 0"
-ta_run apps-restart "home 0; running"
+ta_run apps-restart "home 0; running; appmask"
 ts_check apps-restart "running: closed sel=0 act=0 | discord:Discord:hidden | notes:Notes:starting | radio:Radio app:hidden$"
+ts_check apps-restart "appmask: shown 0 active 3$"
 # Close on notes: down twice to it, right to Close (act 3: the first press arms it, the second closes; the list keeps
 # it as Closing until the tool has ended it); a touch outside the dropdown takes it back up
 ta_run apps-close "$TA_OPEN; press down; press right; press right; press right; quickstate; press a; quickstate; shot apps-armed; press a; running; sleep 1500; running; touch 1 320 470; wait 400; quickstate"
@@ -147,3 +152,40 @@ if command -v compare >/dev/null 2>&1; then
     [ "$(compare -metric AE "$OUT/thor-st-anim0-bot.png" "$OUT/thor-st-anim5-bot.png" null: 2>&1 | cut -d' ' -f1)" = 0 ] ||
         { echo "FAIL thor apps: the board after the dropdown went back up isn't the board before it"; fail=1; }
 fi
+
+# the menu under an app (the owner: "the screensaver is running behind the keyboard"): Discord shown on the top screen
+# covers the menu, which goes quiet (cover: on: no video, no screensaver) and whose idle timers don't count (no dim, no
+# sleep however long); the quick menu uncovers it while it is up and it is covered again after; hidden, the timers count
+"$TA/apps" start discord Discord "" top "exec sleep 300"
+ta_wait discord; D=$(ta_pid discord)
+sed -i '/^idle_\(dim\|sleep\)_minutes *=/d' "$TS/data/settings.conf"; printf 'idle_dim_minutes = 1\nidle_sleep_minutes = 5\n' >> "$TS/data/settings.conf"
+ta_tree "7 100 DSI-2 1 0" "8 100 DSI-1 2 1" "20 $D DSI-2 1 1"
+ta_run cover "home 0; idleconf; idle 1000; idle 400000; quick; quickstate; press b; idle 1000; idle 400000" BANANA_ROCKNIX=1 BANANA_BACKLIGHT_TOOL=/bin/true
+ts_check cover "cover: on (quiet)"
+[ "$(grep -c 'cover: ' "$OUT/thor-st-cover.log")" = 3 ] && [ "$(grep 'cover: ' "$OUT/thor-st-cover.log" | sed 's/.*cover: //' | tr '\n' ' ')" = "on (quiet) off on (quiet) " ] ||
+    { echo "FAIL thor apps: covered, the quick menu over it, covered again: $(grep 'cover: ' "$OUT/thor-st-cover.log" | tr '\n' ' ')"; fail=1; }
+ts_not cover "idle: "
+ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0"
+ta_run uncover "home 0; appmask; idleconf; idle 1000; idle 400000" BANANA_ROCKNIX=1 BANANA_BACKLIGHT_TOOL=/bin/true
+ts_not uncover "cover: "
+ts_check uncover "appmask: shown 0 active 0$"
+# behind the menu's window (a game's end brought it back full screen over Discord): not covering it, but left alone
+ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D DSI-2 1 0"
+ta_run behind "home 0; appmask"
+ts_check behind "appmask: shown 0 active 3$"
+ts_not behind "cover: "
+ts_check uncover "idle: sleep"
+sed -i '/^idle_\(dim\|sleep\)_minutes *=/d' "$TS/data/settings.conf"
+"$TA/apps" close discord
+
+# no game launch animation for a background app (Thor OLED, the launch animation on by default): through the tool at
+# once, no "launchfx:" (neither the animation nor the fade a theme without the case gets)
+TA2=$TA/fx; rm -rf "$TA2"; mkdir -p "$TA2"; cp -r "$TA/data" "$TA2/data"; sed -i '/^theme *=\|^launch_animation *=/d' "$TA2/data/settings.conf"
+echo "theme = user:thor-oled" >> "$TA2/data/settings.conf"
+env BANANA_BOARD=thor BANANA_APPS="$TA/apps" BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_RUN="$TS/run" BANANA_SCRAPE=/bin/true BANANA_RA_CHECK=0 \
+    "$HERE/banana-ui" --headless "$OUT/thor-apps-fx-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" \
+    --banana "$HERE/assets/banana" --systems "$TA/systems.conf" --roms "$TA/roms" --data "$TA2/data" \
+    --script "lib 0 0; wait 1200; press a; wait 300; press a; wait 1500; running" 2> "$OUT/thor-apps-fx.log" || { echo "FAIL thor apps: banana-ui exited $? (launch animation)"; fail=1; }
+grep -q "launch 0: background app: " "$OUT/thor-apps-fx.log" || { echo "FAIL thor apps: Thor OLED: not started in the background: $(grep -m3 'launch' "$OUT/thor-apps-fx.log" | tr '\n' ' ')"; fail=1; }
+grep -q "launchfx:" "$OUT/thor-apps-fx.log" && { echo "FAIL thor apps: the game launch animation (or its fade) for a background app: $(grep -m1 launchfx: "$OUT/thor-apps-fx.log")"; fail=1; }
+"$TA/apps" close discord

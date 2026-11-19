@@ -381,12 +381,16 @@ namespace banana
 			}
 			// a touch on the bottom screen (device px of the canvas, as the host hands it) where the page drew it: the
 			// hints' band (the screen's last 120 px of the design's 1080) back up at the canvas's chips
+			// (freeY: that touch's y above the hints' band before it was kept above the chips, for a page whose rows go
+			// on under canvas y 414 there - the Achievements page; -1 in the band or with no layout)
+			mutable float freeY = -1;
 			void untouch(float& x, float& y) const
 			{
+				freeY = -1;
 				if (!lay) return;
 				const float yChips = (1080 - 120) * q / sk + ay;
 				if (y >= yChips) y = (y - ty - drop) / g;
-				else y = std::min((y - ty) / g, 414 * k);
+				else { freeY = (y - ty) / g; y = std::min(freeY, 414 * k); }
 				x = (x - tx) / g;
 			}
 		};
@@ -416,6 +420,7 @@ namespace banana
 		void renderGroups();
 		bool downOnRow = false;
 		float downX = 0, downY = 0;
+		float downFree = -1;	// the press's shift.freeY in canvas px (-1: none)
 		std::string about, wifiInfo, ip;
 
 		// the Wi-Fi pages: the networks around, and the keyboard for a password (settings-wifi.cpp)
@@ -490,6 +495,9 @@ namespace banana
 		Result pressAch(Key k);
 		Result touchAch(float cx, float cy);
 		void renderAch();
+		// the rows a page shows: five, or on a taller bottom screen laid out on its shape (Thor OLED) as many as fit
+		// down to the button hints, which sit at its foot (the owner, 2026-11-19: the list left a third of it empty)
+		int achVisible() const;
 		rnds::TexPtr achBadge(const std::string& name, bool earned);
 		void achRow(const SPal& p, const RaItem& it, float y, bool on);
 		void achPlaceholder(const SPal& p, bool earned, float x, float y, float size);

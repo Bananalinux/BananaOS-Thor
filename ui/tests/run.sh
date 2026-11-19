@@ -237,9 +237,11 @@ PY
     pxa() { convert "$OUT/ra-ui-a-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
     set -- $(pxa 856 850); [ "${1:-255}" -lt 100 ] || { echo "FAIL ra-ui: the badges are up at once, not 2 s in ($*)"; fail=1; }
     # the whole list (the Achievements page, from the same answers): X on the game, its first row Achievements, A opens
-    # it: 5 of 14, the unlocked newest first, then the locked in the set's order, five rows a page; DOWN, L / R a page
-    # (the last page ends on the last row), a tap on a row picks it; B back to the game page, B again closed; and from
-    # the home screen, a tap on the trophy button under the shelf opens it straight away (shots: $OUT/ra-page-*.png)
+    # it: 5 of 14, the unlocked newest first, then the locked in the set's order, as many rows a page as fit down to the
+    # button hints on the Thor's bottom screen (7: the owner, 2026-11-19 - it showed five over a third of it empty);
+    # DOWN, L / R a page (the last page ends on the last row), a tap on a row picks it, the seventh's too (under where
+    # a touch is kept above the hints); B back to the game page, B again closed; and from the home screen, a tap on the
+    # trophy button under the shelf opens it straight away (shots: $OUT/ra-page-*.png)
     ra_run() {
         n=$1; scr=$2; shift 2
         env BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_RA_MEDIA=http://127.0.0.1:9 "$@" "$HERE/banana-ui" --headless "$OUT/ra-$n-" --size 1440x1080 \
@@ -250,14 +252,15 @@ PY
     ra_check() { grep -qF -- "$2" "$OUT/ra-$1.log" || { echo "FAIL ra-$1: no '$2' ($(grep -E 'achstate|achievements' "$OUT/ra-$1.log" | tr '\n' ' ' | cut -c1-400))"; fail=1; }; }
     RD=$RU; touch "$RD"/data/ra/*.json	# (the answers kept just now: no asking again)
     ra_run page "home 0; wait 300; sleep 500; wait 2000; press x; shot game; press a; achstate 3000; shot list; press down; press r; achstate; shot locked; \
-        press r; achstate; press r; achstate; press l; achstate; shot back; touch 1 320 190; achstate; press b; achstate; press b; achstate; \
+        press r; achstate; press r; achstate; press l; achstate; shot back; touch 1 320 190; achstate; shot tap; touch 1 320 400; achstate; \
+        press b; achstate; press b; achstate; \
         shot home2; touch 1 322 478; achstate 3000; shot touch"
-    ra_check page "achstate: ok 14 5 0 0 rows=Lap 4*|Lap 3*|Lap 2*|Lap 1*|Lap 0*"
-    ra_check page "achstate: ok 14 5 6 5 rows=Lap 5|Lap 6|Lap 7|Lap 8|Lap 9"
-    ra_check page "achstate: ok 14 5 11 9 rows=Lap 9|Lap 10|Lap 11|Lap 12|Lap 13"
-    ra_check page "achstate: ok 14 5 13 9 rows="
-    ra_check page "achstate: ok 14 5 8 4 rows=Lap 0*|Lap 5|Lap 6|Lap 7|Lap 8"
-    ra_check page "achstate: ok 14 5 6 4 rows="
+    ra_check page "achstate: ok 14 5 0 0 rows=Lap 4*|Lap 3*|Lap 2*|Lap 1*|Lap 0*|Lap 5|Lap 6"
+    ra_check page "achstate: ok 14 5 8 7 rows=Lap 7|Lap 8|Lap 9|Lap 10|Lap 11|Lap 12|Lap 13"
+    ra_check page "achstate: ok 14 5 13 7 rows="
+    ra_check page "achstate: ok 14 5 6 0 rows=Lap 4*|Lap 3*|Lap 2*|Lap 1*|Lap 0*|Lap 5|Lap 6"
+    ra_check page "achstate: ok 14 5 2 0 rows="
+    [ "$(grep -c 'achstate: ok 14 5 6 0 ' "$OUT/ra-page.log")" = 2 ] || { echo "FAIL ra-page: a tap on the seventh row didn't pick it"; fail=1; }
     [ "$(grep -c 'achstate: closed' "$OUT/ra-page.log")" = 2 ] || { echo "FAIL ra-page: B didn't go back to the game page, then out"; fail=1; }
     ra_check page "achievements 0: ok 14 5 0 0"
     pxp() { convert "$OUT/ra-$1.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.g)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
@@ -265,6 +268,20 @@ PY
     set -- $(pxp page-list-bot 122 188); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-page: the first row isn't the newest unlocked ($*)"; fail=1; }
     set -- $(pxp page-list-top 232 527); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-page: the picked one's badge isn't on the top screen ($*)"; fail=1; }
     set -- $(pxp page-locked-bot 122 306); [ "${1:-0}" -gt 20 ] && [ "${1:-0}" -lt 90 ] && [ "${1:-0}" = "${3:-x}" ] || { echo "FAIL ra-page: a locked row's badge isn't grey ($*)"; fail=1; }
+    # the list down to the button hints: under its last row (x 620, the rows' middle) no room for another (a row and
+    # its gap: 118 px of the 1080) before the hints' top (x 150, the Back chip), and a gap between them
+    python3 - "$OUT/ra-page-list-bot.png" <<'PY' || { echo "FAIL ra-page: the list doesn't reach down to the button hints"; fail=1; }
+import subprocess, sys
+w, h = 1240, 1080
+raw = subprocess.run(["convert", sys.argv[1], "-depth", "8", "rgb:-"], capture_output=True).stdout
+assert len(raw) == w * h * 3, len(raw)
+lit = lambda x, y: max(raw[(y * w + x) * 3:(y * w + x) * 3 + 3]) > 8
+bottom = next(y for y in range(h - 1, 0, -1) if lit(150, y))
+chips = next(y for y in range(bottom, 0, -1) if not lit(150, y)) + 1
+last = max(y for y in range(140, chips) if lit(620, y))
+print("list ends", last, "hints at", chips, file=sys.stderr)
+assert 8 <= chips - last < 118, (last, chips)
+PY
     # a game RetroAchievements doesn't know (no hash or name in the console's list): the page says so
     RN=$OUT/ra-noset; rm -rf "$RN"; cp -r "$RU" "$RN"; rm -f "$RN"/data/ra/game-*.json "$RN"/data/ra/hashes.tsv
     echo '[{"ID": 778, "Title": "Another Game", "Hashes": ["00000000000000000000000000000000"]}]' > "$RN/data/ra/list-18.json"
@@ -272,7 +289,8 @@ PY
     ra_check noset "achstate: noset 0 0 0 0"
     # the badges load as their rows show, never the whole list's: 30 achievements, none of their badges on the card, a
     # stand-in for the badge server (BANANA_RA_MEDIA; a cyan picture for every one). The top screen's 12 come with the
-    # game's answer; on the page's third page (rows 10-14) 12, 13 and 14 are fetched and drawn, 15-29 never asked for
+    # game's answer; on the page's third page (the Thor's 7 rows a page: rows 14-20) 14 to 20 are fetched and drawn,
+    # 21-29 never asked for (the pages drawn before a key, as on the handheld: the rows a page as the screen has them)
     RL=$OUT/ra-lazy; rm -rf "$RL"; cp -r "$RU" "$RL"; rm -f "$RL"/data/ra/badges/*
     python3 - "$RL" <<'PY'
 import json, sys
@@ -297,14 +315,14 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[3], "w").write(str(s.server_address[1]))
 s.serve_forever()' "$RL/badge.png" "$RL/asked.log" "$RL/port" & RLPID=$!
     for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$RL/port" ] && break; sleep 0.2; done
-    RD=$RL; ra_run lazy "home 0; wait 300; sleep 500; wait 2000; sleep 1500; press x; press a; achstate 3000; press r; press r; achstate; sleep 1500; achstate; shot page3" \
+    RD=$RL; ra_run lazy "home 0; wait 300; sleep 500; wait 2000; sleep 1500; press x; shot game; press a; achstate 3000; shot page1; press r; shot page2; press r; achstate; sleep 1500; achstate; shot page3" \
         BANANA_RA_MEDIA="http://127.0.0.1:$(cat "$RL/port" 2>/dev/null)"
     kill $RLPID 2>/dev/null; wait $RLPID 2>/dev/null || true	# (killed: 143, not a failure under set -e)
-    ra_check lazy "achstate: ok 30 3 10 10 rows=Peel 10|Peel 11|Peel 12|Peel 13|Peel 14"
-    for i in 12 13 14; do [ -s "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] || { echo "FAIL ra-lazy: row $i's badge wasn't fetched as it showed"; fail=1; }; done
-    for i in 15 16 20 29; do [ -e "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] && { echo "FAIL ra-lazy: badge $i was fetched without its row showing"; fail=1; }; done
+    ra_check lazy "achstate: ok 30 3 14 14 rows=Peel 14|Peel 15|Peel 16|Peel 17|Peel 18|Peel 19|Peel 20"
+    for i in 14 17 20; do [ -s "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] || { echo "FAIL ra-lazy: row $i's badge wasn't fetched as it showed"; fail=1; }; done
+    for i in 21 22 25 29; do [ -e "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] && { echo "FAIL ra-lazy: badge $i was fetched without its row showing"; fail=1; }; done
     grep -qv '^/Badge/8[0-9]*\(_lock\)\?\.png$' "$RL/asked.log" && { echo "FAIL ra-lazy: asked the stand-in for $(grep -v '^/Badge/' "$RL/asked.log" | head -2)"; fail=1; }
-    set -- $(pxp lazy-page3-bot 122 424); [ "${1:-255}" -lt 60 ] && [ "${2:-0}" -gt 150 ] || { echo "FAIL ra-lazy: a fetched badge isn't drawn on its row ($*)"; fail=1; }
+    set -- $(pxp lazy-page3-bot 122 306); [ "${1:-255}" -lt 60 ] && [ "${2:-0}" -gt 150 ] || { echo "FAIL ra-lazy: a fetched badge isn't drawn on its row ($*)"; fail=1; }
 else echo "FAIL ra-ui: no hash for the fixture's DS game"; fail=1; fi
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
 grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
@@ -501,6 +519,16 @@ assert lit > 200, lit
 assert all(px(x, y) == b'\0\0\0' for x, y in ((0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)))
 PY
 else echo "FAIL banana-bootsplash: not built or no frame"; fail=1; fi
+# the Thor's top panel dark while the banana is on the bottom (it shows the same framebuffer; the owner, 2026-11-19):
+# a level given its backlight (the kernel's full one, ROCKNIX's autostart's) kept in the mark in thousandths and the
+# backlight put back to 0; a dark panel leaves the mark as it is
+D=$OUT/bootsplash-dark; rm -rf "$D"; mkdir -p "$D/bl"; echo 3413 > "$D/bl/max_brightness"; echo 3413 > "$D/bl/brightness"
+if "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once 2>/dev/null &&
+   [ "$(cat "$D/bl/brightness")" = 0 ] && [ "$(cat "$D/run/boot-dark-0" 2>/dev/null)" = 1000 ] &&
+   echo 1706 > "$D/bl/brightness" && "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once &&
+   [ "$(cat "$D/bl/brightness")" = 0 ] && [ "$(cat "$D/run/boot-dark-0")" = 500 ] &&
+   "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once && [ "$(cat "$D/run/boot-dark-0")" = 500 ]; then :
+else echo "FAIL banana-bootsplash: the top panel not kept dark (backlight $(cat "$D/bl/brightness"), mark $(cat "$D/run/boot-dark-0" 2>/dev/null))"; fail=1; fi
 # the video background: its frames opaque 0xffRRGGBB words, dimmed, handed to the software backend as upload() would
 # make them (where FFmpeg's libraries and program are; 77: skipped)
 if pkg-config --exists libavformat libavcodec libswscale libavutil 2>/dev/null && make -s -C "$HERE" tests/video-test >/dev/null 2>&1; then

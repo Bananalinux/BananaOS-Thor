@@ -7,7 +7,8 @@
 #   backlight names                 "<top> <bottom>" (sysfs names; "-" for one there isn't)
 #   backlight get <0|1>             screen 0 (top) or 1 (bottom)'s level now, in thousandths
 #   backlight set <0|1> <0-1000>    one screen's level (kept in banana/backlight)
-#   backlight restore               both as banana/backlight keeps them (the menu's start)
+#   backlight restore               both as banana/backlight keeps them (the menu's start); a screen the boot
+#                                   animation kept dark ($RUN/boot-dark-<n>) lit again first
 #   backlight off <0|1> / on <0|1>  a screen dark for a game that doesn't use it, and back as it was
 #   backlight dim <percent> / undim the menu's idle dim (ROCKNIX: no bananad): the lit screens down to that percent of
 #                                   their level now, and back; the levels before in $RUN/backlight-dim, not in
@@ -97,6 +98,15 @@ set)
     keep "$2" $v; sync
     ;;
 restore)
+    # (a screen the boot animation kept dark - banana-bootsplash --dark, the Thor's top: its level in boot-dark-<n> -
+    # lit again at that level, if it is still dark; a level kept below wins)
+    for s in 0 1; do
+        [ -e "$RUN/boot-dark-$s" ] || continue
+        v=$(cat "$RUN/boot-dark-$s" 2>/dev/null); rm -f "$RUN/boot-dark-$s"
+        # (once more after a moment if the panel refuses it: the Thor's top answered its first level after the boot
+        # with EINVAL once, 2026-11-19)
+        [ "$(get $s)" = 0 ] && [ -n "$v" ] && [ "$v" -gt 0 ] 2>/dev/null && { write $s $v 2>/dev/null || { sleep 0.2; write $s $v; }; }
+    done
     for s in 0 1; do v=$(kept $s); [ -n "$v" ] && [ "$v" -gt 0 ] && write $s $v; done
     sync
     ;;

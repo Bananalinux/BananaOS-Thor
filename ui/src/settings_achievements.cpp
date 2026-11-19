@@ -93,7 +93,7 @@ namespace banana
 		if (!mOpen || page != ACHIEVEMENTS) return "";
 		const RaList l = ra::list(pgPath, pgSystem);
 		std::string o;
-		for (int r = achTop; r < (int)l.items.size() && r < achTop + ROWS; r++) o += (o.empty() ? "" : "|") + l.items[r].title + (l.items[r].earned ? "*" : "");
+		for (int r = achTop; r < (int)l.items.size() && r < achTop + achVisible(); r++) o += (o.empty() ? "" : "|") + l.items[r].title + (l.items[r].earned ? "*" : "");
 		return o;
 	}
 
@@ -153,13 +153,22 @@ namespace banana
 	std::vector<Settings::Chip> Settings::achChips(int n)
 	{
 		std::vector<Chip> cs = { { Key::B, "B", "Back" } };
-		if (n > ROWS) cs.push_back({ Key::R, "L / R", "Page", true });
+		if (n > achVisible()) cs.push_back({ Key::R, "L / R", "Page", true });
 		return cs;
+	}
+
+	int Settings::achVisible() const
+	{
+		if (!material() || !shift.lay || shift.u1 <= 0) return ROWS;
+		// (the room: from the first row down to where the quick menu's rows end too, 16 design px over the hints)
+		const float bottom = (968 + 14 - 16) * shift.u1;
+		return std::max(ROWS, (int)std::floor((bottom - ACH_Y + (ACH_PITCH - ACH_H)) / ACH_PITCH + 1e-3f));
 	}
 
 	Settings::Result Settings::pressAch(Key k)
 	{
 		const int n = (int)ra::list(pgPath, pgSystem).items.size();
+		const int ROWS = achVisible();
 		auto keep = [&] { if (achSel < achTop) achTop = achSel; if (achSel >= achTop + ROWS) achTop = achSel - ROWS + 1; };
 		switch (k)
 		{
@@ -191,17 +200,23 @@ namespace banana
 	Settings::Result Settings::touchAch(float cx, float cy)
 	{
 		const int n = (int)ra::list(pgPath, pgSystem).items.size();
+		const int ROWS = achVisible();
 		if (downY >= 418 && downY <= 466)
 		{
-			// the chips: Back, and Page (the next five; from the last page, back to the first)
+			// the chips: Back, and Page (the next page of rows; from the last page, back to the first)
 			if (chipAt(achChips(n), downX) != Key::R) return pressAch(Key::B);
 			if (achSel >= n - 1) { achSel = achTop = 0; return MOVED; }
 			return pressAch(Key::R);
 		}
-		if (downY < ACH_Y || downY >= ACH_Y + ROWS * ACH_PITCH || !n) return NONE;
+		// (on a screen laid out on its shape the rows go on under canvas y 414, where a touch is otherwise kept: the
+		// touch's own y there)
+		const float upFree = shift.freeY >= 0 ? shift.freeY / s : -1;
+		const float py = downFree >= 0 ? downFree : downY;	// (where the press was)
+		if (upFree >= 0) cy = upFree;
+		if (py < ACH_Y || py >= ACH_Y + ROWS * ACH_PITCH || !n) return NONE;
 		(void)cx;
 		// a drag scrolls (a row each 64 px); a tap picks the row
-		const float dy = downY - cy;
+		const float dy = py - cy;
 		if (std::fabs(dy) > 32)
 		{
 			const int rows = (int)std::lround(dy / ACH_PITCH);
@@ -209,8 +224,8 @@ namespace banana
 			achSel = std::max(achTop, std::min(achTop + ROWS - 1, std::min(n - 1, achSel)));
 			return MOVED;
 		}
-		const int r = achTop + (int)((downY - ACH_Y) / ACH_PITCH);
-		if (r >= n || downY - ACH_Y - (r - achTop) * ACH_PITCH > ACH_H || r == achSel) return NONE;
+		const int r = achTop + (int)((py - ACH_Y) / ACH_PITCH);
+		if (r >= n || py - ACH_Y - (r - achTop) * ACH_PITCH > ACH_H || r == achSel) return NONE;
 		achSel = r;
 		return MOVED;
 	}
@@ -222,6 +237,7 @@ namespace banana
 		const RaList l = ra::list(pgPath, pgSystem);
 		const int n = (int)l.items.size();
 		const bool ready = l.state == RaGame::OK && n;
+		const int ROWS = achVisible();
 		achWaiting = l.state == RaGame::WORKING;	// (and a badge still to come: achBadge)
 		if (achSel >= n) achSel = std::max(0, n - 1);
 		achTop = std::max(0, std::min(achTop, std::max(0, n - ROWS)));

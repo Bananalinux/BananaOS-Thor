@@ -25,8 +25,8 @@ PKG=$HERE/rocknix/packages/ui/banana-frontend
 KIT=$HERE/rocknix/sideload
 CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
-BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
-BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide}
+BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-quick/bananads}
+BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-quick}
 # the video backgrounds' FFmpeg (headers + the Thor image's .so files: its sonames, not the Buildroot sysroot's)
 FFMPEG_DIR=${FFMPEG_DIR:-$HOME/Projects/thor-rocknix/ffmpeg-thor}
 # adb over USB (Settings > Network > USB > adb: usb-debug mode adb): Buildroot's android-tools adbd (4.2.2, Apache-2.0),

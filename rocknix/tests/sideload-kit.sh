@@ -29,7 +29,7 @@ rm "$K/bananads"
 sh "$I" "$K" "$D" >/dev/null 2>&1 && f "a kit without bananads was installed"
 # stage: BananaDS and the boot animation's unit in kit/ (a stand-in aarch64 file: any ELF the file tool calls aarch64)
 S=$T/stage
-if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}" ] && \
+if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-quick/bananads}" ] && \
    ls "$HERE/../ui/banana-ui" >/dev/null 2>&1 && file "$HERE/../ui/banana-ui" | grep -q 'ARM aarch64'; then
     bash "$HERE/../tools/rocknix-sideload.sh" stage "$S" >/dev/null 2>&1 || f "stage failed"
     [ -x "$S/kit/bananads/bananads" ] && [ -f "$S/kit/bananads/bananads-install.sh" ] && [ -n "$(ls "$S/kit/bananads/shaders")" ] || f "stage: no BananaDS in kit/"

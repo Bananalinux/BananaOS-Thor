@@ -195,6 +195,8 @@ namespace banana
 		quickPoll(now);
 	}
 
+	bool Settings::quickOpen() const { return mOpen && page == QUICK; }
+
 	std::string Settings::quickState()
 	{
 		if (page != QUICK || !mOpen) return "closed";

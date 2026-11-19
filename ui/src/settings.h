@@ -65,6 +65,7 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		bool quickOpen() const;	// the quick menu is the page up
 		// a screen's brightness or the volume changed by the menu's own rows in the last 1.5 s: a level card from outside
 		// (ROCKNIX's osd-watch sees every change) would only repeat the slider
 		bool ownLevelChange() const;

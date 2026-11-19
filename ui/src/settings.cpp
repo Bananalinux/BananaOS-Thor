@@ -2293,7 +2293,7 @@ namespace banana
 	{
 		shift.untouch(x, y);
 		float cx = x / s, cy = y / s;
-		if (down) { downX = cx; downY = cy; downOnRow = true; return NONE; }
+		if (down) { downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true; return NONE; }
 		if (!downOnRow) return NONE;
 		downOnRow = false;
 		if (hotAsk)

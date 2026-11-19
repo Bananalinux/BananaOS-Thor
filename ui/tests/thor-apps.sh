@@ -92,7 +92,8 @@ ts_check apps3 "appmask: shown 2 active 3$"
 ts_check apps3 "running: open sel=0 act=0 | discord:Discord:bottom | notes:Notes:starting | radio:Radio app:hidden$"
 ts_check apps3 "drop=0:2$"
 ts_check apps3 "app command: .* hide 'discord'"
-grep -qx "\[con_id=20\] fullscreen disable, move scratchpad" "$TA/sway.log" || { echo "FAIL thor apps: Hide: $(tr '\n' '|' < "$TA/sway.log")"; fail=1; }
+# (the menu's window full screen first, then the app moved: apps hide's order)
+[ "$(tr '\n' '|' < "$TA/sway.log")" = "[con_id=8] fullscreen enable, focus|[con_id=20] move scratchpad|" ] || { echo "FAIL thor apps: Hide: $(tr '\n' '|' < "$TA/sway.log")"; fail=1; }
 # the list read again by a menu started again: the same three (the registry is the tool's, not the menu's)
 ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 1" "20 $D __i3 __i3_scratch 0" "21 $R __i3 __i3_scratch 0"
 ta_run apps-restart "home 0; running; appmask"

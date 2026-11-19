@@ -12,7 +12,7 @@ namespace banana::apps
 	struct App
 	{
 		std::string id, name, icon;
-		std::string where;	// top, bottom (shown there), hidden (sway's scratchpad), starting (no window yet), none
+		std::string where;	// top, bottom (shown there), hidden (on the banana-hidden workspace), starting (no window yet), none
 		int procs = 0;
 		bool operator==(const App& o) const { return id == o.id && name == o.name && icon == o.icon && where == o.where && procs == o.procs; }
 	};

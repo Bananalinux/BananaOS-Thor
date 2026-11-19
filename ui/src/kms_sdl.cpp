@@ -240,6 +240,9 @@ namespace banana
 		{
 			if (v.pid == me) continue;
 			if (v.focused) theirFocus = v.id;
+			// (a view on a workspace no output shows - a background app hidden on banana-hidden, the apps tool's - isn't
+			// the game's: made full screen again after the sheet, it would take the game's place)
+			if (!v.visible) continue;
 			// (the output by its name, else by its place: SDL's name for a display is the output's on sway)
 			const bool here = (!sdlOut[s].empty() && v.output == sdlOut[s]) || (v.ox == sdlRect[s][0] && v.oy == sdlRect[s][1]);
 			if (here && (!theirCon[s] || (v.fs && !theirFs[s]))) { theirCon[s] = v.id; theirFs[s] = v.fs; }

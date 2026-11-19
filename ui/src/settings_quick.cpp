@@ -809,7 +809,7 @@ namespace banana
 	// ---- the Running tile's dropdown ----------------------------------------------------------------------------------
 	// the programs in the background (apps.h; the apps tool's list): each one's icon, name and where it is, and four
 	// actions: Top and Bottom bring it to that screen full screen (the quick menu closes first: main runs the tool after
-	// the sheet is gone), Hide puts it in sway's scratchpad (it goes on running: Discord's voice too), Close ends it
+	// the sheet is gone), Hide puts it on a workspace no screen shows (it goes on running: Discord's voice too), Close ends it
 	// (a second press, as Power off). It drops down from the tile with the sheet's spring and goes back up with its hop.
 
 	std::vector<apps::App> Settings::dropApps() const

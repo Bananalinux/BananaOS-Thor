@@ -440,6 +440,28 @@ static bool openPage(Settings& st, const std::string& page)
 	return false;
 }
 
+// the theme's "friends": the Steam friends online in the steam tool's list, -1 with no list (not signed in), -2 with no
+// Friends page on this handheld. The list's file looked at once in a while (its time; read only when that changed)
+static bool friendsCount(const Settings& st, double now, bool force = false)
+{
+	static double next = 0;
+	static long long seen = -1;
+	if (!force && now < next) return false;
+	next = now + 5000;
+	const int was = rnds::friendsOnline;
+	if (!st.friendsAvailable()) rnds::friendsOnline = -2;
+	else
+	{
+		struct stat sb;
+		const std::string f = Settings::friendsFile();
+		const long long mt = stat(f.c_str(), &sb) == 0 ? (long long)sb.st_mtime : 0;
+		if (mt == seen && !force) return false;
+		seen = mt;
+		rnds::friendsOnline = mt ? banana::friends::onlineCount(banana::friends::load(f)) : -1;
+	}
+	return rnds::friendsOnline != was;
+}
+
 // a favourite starred or unstarred: once the shelf shows, the Favorites collection and the favourite systems are put
 // right, and the cursor stays on the system it was on
 template <class U> static bool rearrange(Host& lib, U& ui)
@@ -1394,6 +1416,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
 	be.overlay = [&](int screen)
 	{
+		if (screen == 0) settings.drawFriendsWindow(now);
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
@@ -1404,6 +1427,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		std::stringstream cs(cmd);
 		std::string op;
 		cs >> op;
+		friendsCount(settings, now, true);
 		ui.update(now);
 		if (op == "home") { int s = 0; cs >> s; ui.setHome(s); }
 		else if (op == "homeid")
@@ -1471,6 +1495,26 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "press")
 		{
 			std::string b; cs >> b;
+			// R3 (the right stick pressed): the Friends window on the main menu, closed again with it; the window's
+			// buttons while it is open
+			if (b == "r3" || settings.friendsWindowOpen())
+			{
+				static const std::map<std::string, Key> wk = { { "left", Key::LEFT }, { "right", Key::RIGHT }, { "up", Key::UP }, { "down", Key::DOWN },
+					{ "a", Key::A }, { "b", Key::B }, { "x", Key::X }, { "y", Key::Y }, { "l", Key::L }, { "r", Key::R }, { "start", Key::START }, { "select", Key::SELECT }, { "r3", Key::OTHER } };
+				if (settings.friendsWindowOpen())
+				{
+					auto k = wk.find(b);
+					logf("press %s: friends window result %d", b.c_str(), k == wk.end() ? -1 : (int)settings.pressFriendsWindow(k->second, now));
+					if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
+				}
+				else if (!settings.isOpen() && settings.friendsAvailable() && (ui.view() == rnds::UI::HOME || ui.view() == rnds::UI::LIBRARY))
+				{
+					{ settings.setVariant(theme); settings.openFriendsWindow(now); }
+					logf("press r3: friends window open");
+				}
+				else logf("press r3: nothing");
+				continue;
+			}
 			static const std::map<std::string, Key> keys = { { "left", Key::LEFT }, { "right", Key::RIGHT }, { "up", Key::UP }, { "down", Key::DOWN },
 				{ "a", Key::A }, { "b", Key::B }, { "x", Key::X }, { "y", Key::Y }, { "l", Key::L }, { "r", Key::R }, { "start", Key::START }, { "select", Key::SELECT } };
 			rnds::UI::Button btn;
@@ -1544,6 +1588,29 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
+		// the Friends window (as the friends icon's tap or R3 opens it)
+		else if (op == "friends") { const bool ok = !settings.isOpen() && settings.friendsAvailable(); if (ok) { settings.setVariant(theme); settings.openFriendsWindow(now); } logf("friends %s", ok ? "open" : "no window"); }
+		// friendsstate [ms]: the Friends window's state (real time until the steam tool has answered, up to ms; default 0)
+		else if (op == "friendsstate")
+		{
+			int ms = 0; cs >> ms;
+			for (int i = 0; i < ms / 10 && settings.friendsState().find(" line=") == std::string::npos; i++) { usleep(10000); settings.friendsWindowTick(now); }
+			settings.friendsWindowTick(now);
+			logf("friendsstate: %s", settings.friendsState().c_str());
+		}
+		// drag <screen> <x> <y0> <y1>: a finger down at y0, moved to y1 in four steps, up (px of a 640x480 panel)
+		else if (op == "drag")
+		{
+			int scr = 0; float x = 0, y0 = 0, y1 = 0;
+			cs >> scr >> x >> y0 >> y1;
+			const float k = o.h / 480.0f;
+			if (scr == 0 && settings.friendsWindowOpen())
+			{
+				settings.touchFriendsWindow(0, x * k, y0 * k, now);
+				for (int i = 1; i <= 4; i++) settings.touchFriendsWindow(1, x * k, (y0 + (y1 - y0) * i / 4) * k, now);
+				logf("drag: friends window result %d", (int)settings.touchFriendsWindow(2, x * k, y1 * k, now));
+			}
+		}
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
 		// gameperf <system's perf, - for none> <rom file name>: the mode the game would start in (banana-perf's)
 		else if (op == "gameperf") { std::string sp, rom; cs >> sp; std::getline(cs >> std::ws, rom); logf("gameperf: %s %s", settings.playPerf(rom, sp == "-" ? "" : sp).c_str(), rom.c_str()); }
@@ -1679,7 +1746,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			int scr = 1; float x = 0, y = 0;
 			cs >> scr >> x >> y;
 			float k = o.h / 480.0f;
-			if (settings.isOpen() && scr == 1)
+			if (settings.friendsWindowOpen())
+			{
+				if (scr == 0) { settings.touchFriendsWindow(0, x * k, y * k, now); logf("touch %.0f %.0f: friends window result %d", x, y, (int)settings.touchFriendsWindow(2, x * k, y * k, now)); }
+				else { settings.closeFriendsWindow(now); logf("touch %.0f %.0f: friends window closed (the bottom screen)", x, y); }
+				if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
+			}
+			else if (settings.isOpen() && scr == 1)
 			{
 				settings.touch(x * k, y * k, true);
 				logf("touch %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
@@ -2156,6 +2229,14 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			settings.openAchievements();
 			logf("achievements %d: %s", g, settings.achState().c_str());
 		}
+		if (lib.pendingFriends())
+		{
+			lib.clearFriends();
+			const bool ok = !settings.isOpen() && !settings.friendsWindowOpen() && settings.friendsAvailable();
+			if (ok) { settings.setVariant(theme); settings.openFriendsWindow(now); }
+			logf("friends tap: %s", ok ? settings.friendsState().c_str() : "not opened");
+		}
+		if (settings.friendsWindowOpen()) settings.friendsWindowTick(now);
 		if (settings.isOpen()) { settings.update(now); settings.update(now); }
 		auto launched = [&](int g)
 		{
@@ -3404,6 +3485,7 @@ int main(int argc, char** argv)
 		// the flight recorder recording (bananad's /run/banana/recording): a small red dot in the top corner
 		if (access("/run/banana/recording", F_OK) == 0)
 			be.fill(std::round(disp.width() - 16 * scale), std::round(6 * scale), std::round(6 * scale), std::round(6 * scale), rnds::Color::hex(0xff3b30));
+		settingsView.drawFriendsWindow(t);	// (the Friends window over the menu, the notices over it)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
@@ -3594,12 +3676,48 @@ int main(int argc, char** argv)
 			ui->touchCancel();
 			settingsView.setVariant(settings["theme"]);
 			settingsView.gameRom("");	// (no game: no Quit game; the Thor's Performance tile is then the default for games)
+			settingsView.closeFriendsWindow(nowMs());	// (the quick menu instead of the Friends window)
 			openPage(settingsView, "quick");
 			rep.key = Key::NONE;
 			sound.play("select");
 			dirty = true;
 			logf("home: quick menu (in the menu)");
 			return;
+		}
+		// the Friends window over the menu (settings_friends.cpp): the buttons and the top screen's touches are its own
+		// while it is open; the bottom screen's tap outside it closes it
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.friendsWindowOpen())
+			{
+				const double t = nowMs();
+				Settings::Result r = Settings::NONE;
+				if (ev.type == InputEvent::PRESS)
+				{
+					r = settingsView.pressFriendsWindow(ev.key, t);
+					if (ev.key == Key::UP || ev.key == Key::DOWN) { rep.key = ev.key; rep.since = rep.last = t; }
+				}
+				else if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; }
+				else if (ev.screen == 0)
+					r = settingsView.touchFriendsWindow(ev.type == InputEvent::TOUCH_DOWN ? 0 : ev.type == InputEvent::TOUCH_MOVE ? 1 : 2, ev.x, ev.y, t);
+				else if (ev.type == InputEvent::TOUCH_UP) r = (settingsView.closeFriendsWindow(t), Settings::CLOSED);
+				if (r == Settings::CLOSED) sound.play("back");
+				else if (r != Settings::NONE) sound.play(ev.key == Key::A ? "select" : "scroll");
+				dirty = true;
+				return;
+			}
+			// R3 (the right stick pressed) on the main menu: the Friends window
+			if (ev.type == InputEvent::PRESS && ev.code == BTN_THUMBR && !settingsView.isOpen() && settingsView.friendsAvailable() &&
+				(ui->view() == rnds::UI::HOME || ui->view() == rnds::UI::LIBRARY))
+			{
+				ui->touchCancel();
+				settingsView.setVariant(settings["theme"]);
+				settingsView.openFriendsWindow(nowMs());
+				rep.key = Key::NONE;
+				sound.play("select");
+				dirty = true;
+				return;
+			}
 		}
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
@@ -3861,6 +3979,8 @@ int main(int argc, char** argv)
 		};
 		home.on = true; home.quick = quick; home.resume = home.end = false; home.pid = pid; home.rom = gameRomPath; home.next.clear();
 		home.told = nowMs();
+		// (the menu over a running program, for that program's helpers: run-discord hides its on-screen keyboard)
+		if (FILE* mf = fopen("/run/banana/menu-over-game", "w")) fclose(mf);
 		// (a layout theme's "paused": the Thor's status bar says which game waits behind the menu)
 		rnds::pausedGame = quick ? "" : playing.title;
 		{
@@ -3926,6 +4046,7 @@ int main(int argc, char** argv)
 			if (settingsView.isOpen()) settingsView.close();
 		}
 		home.on = false;
+		unlink("/run/banana/menu-over-game");
 		rnds::pausedGame.clear();
 		input.grab(false);
 		if (held && !wasBorrowed) disp.giveBack();
@@ -4866,6 +4987,25 @@ int main(int argc, char** argv)
 			if (launchPath(lib, launchLater)) { logf("launch file: %s started after the rescan", launchLater.c_str()); launchLater.clear(); }
 			else if (now > launchLaterUntil) { logf("launch file: no game at %s (20 s)", launchLater.c_str()); launchLater.clear(); }
 		}
+		if (friendsCount(settingsView, now)) dirty = true;	// (the status bar's count)
+		if (lib.pendingFriends())
+		{
+			// a tap on the Thor theme's friends icon: the Friends window
+			lib.clearFriends();
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (!settingsView.isOpen() && settingsView.friendsAvailable())
+			{
+				ui->touchCancel();
+				settingsView.setVariant(settings["theme"]);
+				settingsView.openFriendsWindow(nowMs());
+				rep.key = Key::NONE; sound.play("select"); dirty = true;
+			}
+		}
+		if (settingsView.friendsWindowOpen())
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.friendsWindowTick(nowMs())) dirty = true;	// (its fade, its list, the sign-in's code)
+		}
 		if (lib.pendingAchievements() >= 0)
 		{
 			// a tap on a game's achievements (the Thor OLED theme): its game page, then its Achievements page over it
@@ -5140,6 +5280,8 @@ int main(int argc, char** argv)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			timeout = want || drawn ? -1 : (settingsView.isOpen() ? settingsView.nextWake(now) : ui->nextWake());	// a frame is wanted: the flip event wakes us
+			const int fw = want || drawn ? -1 : settingsView.friendsWindowWake(nowMs());
+			if (fw >= 0 && (timeout < 0 || fw < timeout)) timeout = fw;
 		}
 		if (want && !drawn && !disp.flipPending())	// ...unless no flip is pending: then the end of the quiet refresh
 			timeout = std::max(1, (int)(quietUntil - nowMs() + 0.999));

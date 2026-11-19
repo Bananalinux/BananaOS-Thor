@@ -452,7 +452,8 @@ try:
 except Exception: fail("the login token is not readable (log in again)")
 access = call("GenerateAccessTokenForApp", "/IAuthenticationService/GenerateAccessTokenForApp/v1/",
               {"refresh_token": tok, "steamid": sid}).get("access_token")
-if not access: fail("Steam gave no access token (log in again)")
+if not access:
+    sys.stderr.write("steam friends: GenerateAccessTokenForApp: no access_token in the answer\n"); fail("Steam gave no access token (log in again)")
 fl = call("GetFriendsList", "/IFriendsListService/GetFriendsList/v1/", access_token=access).get("friendslist", {})
 ids = [str(f["ulfriendid"]) for f in fl.get("friends", []) if f.get("efriendrelationship") == 3 and f.get("ulfriendid")]
 acc = {}

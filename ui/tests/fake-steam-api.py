@@ -3,7 +3,7 @@
 # Serves on 127.0.0.1 (a free port, written to <port-file>) the three calls `steam friends` makes, with made-up
 # friends, and only for the access token GenerateAccessTokenForApp hands out (the refresh token alone is refused as
 # Steam refuses it). Each request is a line in <port-file>.log: the path and parameter names, never a token's value.
-# $FAKE_STEAM_API=down: every call answers 503.
+# $FAKE_STEAM_API=down: every call answers 503; notoken: GenerateAccessTokenForApp answers with no token.
 import http.server, json, os, sys, urllib.parse
 
 ACCESS = 'access.fake.token'
@@ -48,6 +48,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == '/IAuthenticationService/GenerateAccessTokenForApp/v1/':
             if q.get('steamid') != [ME] or not q.get('refresh_token', [''])[0].startswith('ey'):
                 return self.reply(401, body=b'Unauthorized', ctype='text/html')
+            if os.environ.get('FAKE_STEAM_API') == 'notoken':     # (a sign-in Steam no longer takes)
+                return self.reply(200, {'response': {}})
             return self.reply(200, {'response': {'access_token': ACCESS}})
         if q.get('access_token') != [ACCESS]:
             return self.reply(401, body=b'<html>Unauthorized</html>', ctype='text/html')

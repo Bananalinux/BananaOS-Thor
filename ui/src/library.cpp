@@ -852,7 +852,7 @@ namespace banana
 	bool Library::inApps(const std::string& id)
 	{
 		static const std::set<std::string> ids = { "tools", "ports", "steam", "rocknixdsstore", "storeapps", "dodakvarter",
-			"activity", "bshare", "files", "pc", "banana-apps" };
+			"activity", "bshare", "files", "pc", "banana-apps", "discord" };
 		return ids.count(id) > 0;
 	}
 	bool Library::appsShelfTile(const std::string& id)

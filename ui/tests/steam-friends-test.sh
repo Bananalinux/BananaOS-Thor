@@ -6,7 +6,7 @@
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 TOOL=$HERE/../system/rootfs/usr/libexec/banana/steam
 T=$(mktemp -d)
-trap 'kill $P1 $P2 2>/dev/null; rm -rf "$T"' EXIT
+trap 'kill $P1 $P2 $P3 2>/dev/null; rm -rf "$T"' EXIT
 fail=0
 no() { echo "FAIL steam friends: $*"; fail=1; }
 
@@ -31,7 +31,8 @@ EOF
 
 python3 -I "$HERE/tests/fake-steam-api.py" "$T/port" & P1=$!
 FAKE_STEAM_API=down python3 -I "$HERE/tests/fake-steam-api.py" "$T/port-down" & P2=$!
-for i in $(seq 50); do [ -s "$T/port" ] && [ -s "$T/port-down" ] && break; sleep 0.1; done
+FAKE_STEAM_API=notoken python3 -I "$HERE/tests/fake-steam-api.py" "$T/port-nt" & P3=$!
+for i in $(seq 50); do [ -s "$T/port" ] && [ -s "$T/port-down" ] && [ -s "$T/port-nt" ] && break; sleep 0.1; done
 [ -s "$T/port" ] || { echo "FAIL steam friends: the made-up Steam didn't start"; exit 1; }
 base="http://127.0.0.1:$(cat "$T/port")"
 st() { BANANA_PC=$T/pc BANANA_PC_ROMS=$T/roms BANANA_RUN=$T/run BANANA_DATA=$T/data/banana BANANA_STEAM_DD=/bin/true \
@@ -71,6 +72,12 @@ out=$(st "http://127.0.0.1:$(cat "$T/port-down")" friends); rc=$?
 [ $rc = 1 ] || no "Steam down: exited $rc"
 case $out in failed*) ;; *) no "Steam down: said '$out'" ;; esac
 cmp -s "$F" "$T/before.tsv" || no "Steam down: the last list wasn't kept"
+
+# a sign-in Steam no longer takes: said so (the menu offers the sign-in again), the last list kept
+out=$(st "http://127.0.0.1:$(cat "$T/port-nt")" friends); rc=$?
+[ $rc = 1 ] && [ "$out" = "failed Steam gave no access token (log in again)" ] || no "no token: exited $rc, said '$out'"
+grep -q 'GenerateAccessTokenForApp: no access_token' "$T/data/banana/logs/steam.log" || no "no token: not in the log"
+cmp -s "$F" "$T/before.tsv" || no "no token: the last list wasn't kept"
 
 # logout forgets the list and the avatars; not logged in: nothing
 st "$base" logout >/dev/null

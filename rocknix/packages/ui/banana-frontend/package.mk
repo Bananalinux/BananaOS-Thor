@@ -51,9 +51,10 @@ makeinstall_target() {
     cp -a ${PKG_DIR}/sources/themes/. ${INSTALL}/usr/share/banana/themes/
     cp -a ${PKG_DIR}/sources/companions/. ${INSTALL}/usr/share/banana/companions/
   # the home row's own tiles: Files and Bshare (the menu's own pages), Activity
-  mkdir -p ${INSTALL}/usr/share/banana/apps/files ${INSTALL}/usr/share/banana/apps/bshare ${INSTALL}/usr/share/banana/apps/activity
+  mkdir -p ${INSTALL}/usr/share/banana/apps/files ${INSTALL}/usr/share/banana/apps/bshare ${INSTALL}/usr/share/banana/apps/activity \
+    ${INSTALL}/usr/share/banana/apps/discord
     touch ${INSTALL}/usr/share/banana/apps/files/Files.app ${INSTALL}/usr/share/banana/apps/bshare/Bshare.app \
-      ${INSTALL}/usr/share/banana/apps/activity/Activity.app
+      ${INSTALL}/usr/share/banana/apps/activity/Activity.app ${INSTALL}/usr/share/banana/apps/discord/Discord.app
   mkdir -p ${INSTALL}/usr/share/banana/rocknix
     cp ${PKG_DIR}/sources/es-systems-to-banana.py ${PKG_DIR}/sources/hw.conf ${PKG_DIR}/sources/hw-*.conf ${INSTALL}/usr/share/banana/rocknix/
   # BananaOS's system scripts the menu runs (Wi-Fi, Bluetooth, volume, updates, SSH, sharing, the DS's saves...), in

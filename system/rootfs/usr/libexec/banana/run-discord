@@ -137,7 +137,11 @@ SVC=$(sed -n 's/^[[:space:]]*HW_SERVICES[[:space:]]*=[[:space:]]*//p' "${BANANA_
 wl() {
     if [ "$SVC" = systemd ]; then
         [ -n "$BANANA_TOP" ] && swaymsg focus output "$BANANA_TOP" >/dev/null 2>&1
-        if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+        # (started by the apps tool, BANANA_APP: in a scope of its own already, banana-app-discord.scope in system.slice,
+        # not games.slice - the Thor button freezes that one with the game, and Discord's voice would stop)
+        if [ -n "$BANANA_APP" ]; then
+            "$@"
+        elif [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
             systemd-run --scope --quiet --slice=games.slice --unit="discord-$$" -p TasksMax=infinity -p OOMPolicy=continue -- "$@"
         else
             "$@"
@@ -170,7 +174,8 @@ if [ "$SVC" = systemd ] && command -v wvkbd-mobintl >/dev/null 2>&1; then
         # hidden while the menu is over Discord (the Home button: the quick menu on the bottom screen), shown after
         ( shown=1
           while kill -0 "$KB" 2>/dev/null; do
-              if [ -e "$RUN/menu-over-game" ]; then [ $shown = 1 ] && kill -USR1 "$KB" 2>/dev/null && shown=0
+              # (and while Discord is hidden in the background: the apps tool's screen for it)
+              if [ -e "$RUN/menu-over-game" ] || [ "$(cat "$RUN/apps/${BANANA_APP:-discord}/screen" 2>/dev/null)" = hidden ]; then [ $shown = 1 ] && kill -USR1 "$KB" 2>/dev/null && shown=0
               else [ $shown = 0 ] && kill -USR2 "$KB" 2>/dev/null && shown=1; fi
               sleep 0.3
           done ) &

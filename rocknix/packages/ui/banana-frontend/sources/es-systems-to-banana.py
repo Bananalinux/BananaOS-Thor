@@ -98,6 +98,7 @@ ext = app
 run = /usr/libexec/banana/run-discord %ROM%
 perf = balanced
 always = yes
+background = yes
 
 [files]
 name = Files

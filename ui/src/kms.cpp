@@ -133,6 +133,7 @@ namespace banana
 	void Display::giveBackSdl() {}
 	bool Display::sheetOpenSdl() { return false; }
 	void Display::sheetCloseSdl() {}
+	void Display::raiseOver(int) {}
 	bool Display::sheetUnder(std::vector<uint32_t>&) { return false; }
 #endif
 

@@ -329,6 +329,7 @@ namespace banana
 			else if (k == "perf") cur->perf = v;
 			else if (k == "always") cur->always = v == "yes" || v == "1" || v == "true";
 			else if (k == "flat") cur->flat = v == "yes" || v == "1" || v == "true";
+			else if (k == "background") cur->background = v == "yes" || v == "1" || v == "true";
 			else if (k == "changed") cur->changed = v;
 			else if (k == "ext")
 			{

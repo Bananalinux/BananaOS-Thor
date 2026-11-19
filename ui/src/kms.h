@@ -91,6 +91,12 @@ namespace banana
 		bool sheetUnder(std::vector<uint32_t>& under);
 		void giveBack();
 		int borrowed() const { return borrowMask; }
+		// the screens a background app (apps.h: Discord) is shown on over the menu (1 the top, 2 the bottom): under a
+		// compositor the menu's window there is left behind the app's, not made fullscreen again by the windows' check
+		void appOver(int mask) { appMask = mask; }
+		// the menu's own window on screen s raised over a background app's (full screen and focused): the quick menu's sheet
+		// on the bottom screen while Discord is shown there. A compositor's windows only; the app comes back with its tool
+		void raiseOver(int s);
 		// the display controller's interrupt storm (VOP2 POST_BUF_EMPTY, a panel's scanout underflowing ~100k times a
 		// second, seen after RetroArch's leased panel was given back): measured over 200 ms, and when it storms both
 		// CRTCs are switched off and on again, the one thing that ends it. The rate after, or -1 when it was calm.
@@ -106,6 +112,7 @@ namespace banana
 		struct Panel { uint32_t conn = 0, crtc = 0; uint8_t mode[68]; Buf buf[2]; int front = 0; Damage missed[2]; PanelFit fit; };
 		int fd = -1, W = 0, H = 0, pending = 0, leased = -1;	// (leased: 0 or 1 that screen, 2 both)
 		int borrowMask = 0;			// the leased screens the menu draws on for now (borrow)
+		int appMask = 0;			// (appOver)
 		uint32_t theirFb[2] = { 0, 0 };	// what the lease's program showed there
 		bool theirOff[2] = { false, false };	// (it had the panel off: a PC game's bottom screen)
 		// (and the planes it had lit over its picture, an overlay or a cursor: off while the menu is over it, back after)

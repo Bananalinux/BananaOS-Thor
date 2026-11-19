@@ -19,6 +19,7 @@ namespace banana
 		std::vector<std::string> exts;	// lower case, no dot
 		bool always = false;			// on the shelf with no games (the DS: a fresh card shows where games go)
 		bool flat = false;				// games only in the folder itself (ports: their own folders hold scripts too)
+		bool background = false;		// its entries are apps that run beside the menu and games (Discord): apps.h, not waited for
 		std::string changed;			// a command run when its folder changes (Game & Watch: names and covers)
 	};
 

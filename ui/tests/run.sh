@@ -434,6 +434,9 @@ fi
 # the AYN Thor's own setup slides (Controls, Home server, Steam), Settings > System > Accounts, the quick menu and the
 # Thor OLED theme's fades
 . "$HERE/tests/setup-thor.sh"
+# the background apps (Discord while a game is played): the apps tool on its own, then the quick menu's Running tile
+sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
+. "$HERE/tests/thor-apps.sh"
 # Settings rows on ROCKNIX (the Thor's sideload): the ones that do nothing there left out, the Thor's own hotkeys
 . "$HERE/tests/thor-rows.sh"
 # Settings > System > Updates there: packages from the card, Previous version

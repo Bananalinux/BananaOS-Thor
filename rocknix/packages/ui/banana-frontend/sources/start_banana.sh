@@ -118,6 +118,15 @@ export BANANA_ROCKNIX=1
 
 # Banana's emulators' and apps' windows full screen, each on its screen (their bottom windows' titles end in "Bottom":
 # ROCKNIX's own rule moves those to the second output)
+# no pointer, ever: ROCKNIX's sway hides it only after 1 s still (seat * hide_cursor 1000), and between a game's window
+# closing and the menu's coming back sway drew its arrow on the empty output. A theme whose every cursor is a
+# transparent pixel (sway, outside the menu's root, finds it in its HOME's .icons: /storage/.icons)
+if [ -d /usr/share/banana/cursors/banana-none ]; then
+  mkdir -p /storage/.icons
+  cmp -s /usr/share/banana/cursors/banana-none/cursors/default /storage/.icons/banana-none/cursors/default 2>/dev/null ||
+    { rm -rf /storage/.icons/banana-none; cp -a /usr/share/banana/cursors/banana-none /storage/.icons/; }
+  swaymsg "seat * xcursor_theme banana-none 24" >/dev/null 2>&1
+fi
 swaymsg 'for_window [title="^(BananaDS|BananaFront|Activity|Store|Döda Kvarter)( Bottom)?$"] fullscreen enable' >/dev/null 2>&1
 # a RetroArch game on the top screen, while the menu keeps the bottom one for its game panel
 swaymsg "for_window [app_id=\"(?i)retroarch\"] move window to output ${WLR_CON:-DSI-2}" >/dev/null 2>&1

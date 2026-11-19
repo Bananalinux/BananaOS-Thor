@@ -95,7 +95,7 @@ stage() {
     for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
              ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
              run-store run-store-app run-dodakvarter run-activity run-bank \
-             sysstat steam pc-games run-pc usb-debug tune screenshot osd-watch; do
+             sysstat steam pc-games run-pc usb-debug tune screenshot osd-watch apps; do
         cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$R/usr/libexec/banana/"
     done
     cp "$PKG/sources/rocknix-device" "$PKG/sources/rocknix-frontend" "$R/usr/libexec/banana/"

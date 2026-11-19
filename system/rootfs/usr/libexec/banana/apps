@@ -1,0 +1,214 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Programs that run in the background beside the menu and its games (the AYN Thor under ROCKNIX's sway: Discord through
+# Legcord first). The owner, 2026-11-19: "add a button in the thor menu that allows programs to run in the background...
+# so that you can easily switch between running applications. Reason is that most people use discord in the background
+# while playing." The quick menu's Running tile lists them and switches between them (settings_quick.cpp).
+#
+# Each one runs in a systemd scope of its own, banana-app-<id>.scope in system.slice: not the menu's unit (a menu that
+# restarts doesn't end it) and not games.slice (the Thor button freezes that one with the game: Discord's voice would
+# stop). The registry is the kernel's: the scope's control group (its cgroup.procs: the program's processes, no pgrep);
+# what the menu shows of it (its name, its icon, the screen it was put on) is in $RUN/apps/<id>/, which outlives the
+# menu but not the program: an entry whose group is gone is dropped by the next list. systemctl isn't used to stop one
+# (the menu runs in banana-ns's chroot, where systemctl ignores start/stop/kill): its processes are signalled through
+# the group, and cgroup.kill ends what is left.
+#
+#   apps start <id> <name> <icon> <top|bottom> <command>   the command (sh -c) in banana-app-<id>.scope, not waited
+#                                                          for, its first window shown on that screen when it comes
+#                                                          (BANANA_APPS_WAIT s, 30); already running: shown instead
+#   apps list                                              one a line: id TAB name TAB icon TAB where TAB processes;
+#                                                          where: top, bottom (full screen there), behind (on an
+#                                                          output, under another), hidden (in sway's scratchpad),
+#                                                          starting (no window yet) or none (running, no window)
+#   apps show <id> <top|bottom>                            its window full screen on that screen, focused (out of the
+#                                                          scratchpad when hidden there)
+#   apps hide <id>                                         its windows into sway's scratchpad (it keeps running); what
+#                                                          was full screen there before it is again
+#   apps close <id>                                        SIGTERM to its processes, SIGKILL (cgroup.kill) after
+#                                                          BANANA_APPS_GRACE seconds (5); its windows hidden first
+#   apps running <id>                                      exit 0 when it runs
+#
+# Screens: top is BANANA_TOP's output (DSI-2), bottom BANANA_BOTTOM_OUTPUT's (DSI-1). sway through swaymsg (SWAYSOCK).
+# Programs started here get BANANA_APP=<id> (a launcher that would move itself into games.slice must not: run-discord).
+# (host tests: BANANA_APPS_BIN, a folder of stand-ins for swaymsg and systemd-run put first in PATH; BANANA_CGROUP_ROOT
+# for /sys/fs/cgroup; BANANA_APPS_RUN for $RUN/apps)
+[ -n "$BANANA_APPS_BIN" ] && PATH="$BANANA_APPS_BIN:$PATH"
+CG=${BANANA_CGROUP_ROOT:-/sys/fs/cgroup}/system.slice
+M=${BANANA_APPS_RUN:-${BANANA_RUN:-/run/banana}/apps}
+LOG=${BANANA_DATA:-/data/banana}/logs/apps.log
+TOP=${BANANA_TOP:-DSI-2}
+BOT=${BANANA_BOTTOM_OUTPUT:-DSI-1}
+GRACE=${BANANA_APPS_GRACE:-5}
+WAIT=${BANANA_APPS_WAIT:-30}
+TAB=$(printf '\t')
+
+say() { echo "$(date '+%H:%M:%S') apps: $*" >> "$LOG" 2>/dev/null; }
+# an id as a unit name takes it: lower case letters, digits and dashes
+clean() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-' '-'; }
+group() { echo "$CG/banana-app-$1.scope"; }
+# (the group's processes that are still there: the kernel's file lists only those, a test's stand-in may not)
+procs() { for p in $(cat "$(group "$1")/cgroup.procs" 2>/dev/null); do [ -d "/proc/$p" ] && echo "$p"; done; }
+running() { [ -n "$(procs "$1")" ]; }
+output() { case $1 in bottom) echo "$BOT" ;; *) echo "$TOP" ;; esac; }
+screen_of() { case $1 in "$TOP") echo top ;; "$BOT") echo bottom ;; *) echo "$1" ;; esac; }
+meta() { cat "$M/$1/$2" 2>/dev/null; }
+
+# sway's views, one a line: con_id pid output workspace fullscreen visible (the scratchpad's output is __i3)
+views() {
+    swaymsg -t get_tree 2>/dev/null | jq -r '
+        .. | objects | select(.type? == "output") as $o | $o | .. | objects | select(.type? == "workspace") as $w | $w
+        | .. | objects | select(.pid? != null and (.type? == "con" or .type? == "floating_con"))
+        | "\(.id) \(.pid) \($o.name) \($w.name) \(.fullscreen_mode // 0) \(if .visible == false then 0 else 1 end)"' 2>/dev/null | sort -n -u
+}
+# the app's views (of views' lines): those whose process is in its group
+app_views() {
+    p=" $(procs "$1" | tr '\n' ' ') "
+    views | while read -r con pid out ws fs vis; do
+        case $p in *" $pid "*) echo "$con $pid $out $ws $fs $vis" ;; esac
+    done
+}
+# the view full screen on an output now that isn't the app's: put back when the app leaves it (sway keeps one view
+# full screen a workspace: the app's fullscreen took it from the menu's window or the game's)
+remember() {
+    id=$1; out=$2
+    mine=" $(app_views "$id" | cut -d' ' -f1 | tr '\n' ' ') "
+    v=$(views | awk -v o="$out" '$3 == o && $5 != 0 { print $1 }' | while read -r c; do case $mine in *" $c "*) ;; *) echo "$c" ;; esac; done | head -n 1)
+    [ -n "$v" ] && echo "$v" > "$M/$id/restore.$out"
+}
+# what remember kept, full screen and focused again (where the app's windows have left)
+restore() {
+    id=$1
+    for f in "$M/$id"/restore.*; do
+        [ -f "$f" ] || continue
+        c=$(cat "$f"); rm -f "$f"
+        [ -n "$c" ] && swaymsg "[con_id=$c] fullscreen enable, focus" >/dev/null 2>&1
+    done
+}
+
+show() {
+    id=$1; scr=$2; out=$(output "$scr")
+    running "$id" || { echo "apps: $id isn't running" >&2; return 1; }
+    vs=$(app_views "$id")
+    [ -n "$vs" ] || { echo "apps: $id has no window yet" >&2; return 1; }
+    # (shown on the other screen before: what was full screen there is again, as the app leaves it)
+    for f in "$M/$id"/restore.*; do
+        [ -f "$f" ] && [ "${f##*/restore.}" != "$out" ] || continue
+        c=$(cat "$f"); rm -f "$f"
+        [ -n "$c" ] && swaymsg "[con_id=$c] fullscreen enable" >/dev/null 2>&1
+    done
+    [ -f "$M/$id/restore.$out" ] || remember "$id" "$out"
+    first=1
+    echo "$vs" | while read -r con pid vout ws fs vis; do
+        [ "$ws" = "__i3_scratch" ] && swaymsg "[con_id=$con] scratchpad show" >/dev/null 2>&1 && swaymsg "[con_id=$con] floating disable" >/dev/null 2>&1
+        [ "$vout" != "$out" ] && swaymsg "[con_id=$con] move window to output $out" >/dev/null 2>&1
+        # (its main window, the first it opened, full screen and focused; any other just moved with it)
+        [ $first = 1 ] && swaymsg "[con_id=$con] fullscreen enable, focus" >/dev/null 2>&1
+        first=0
+    done
+    echo "$scr" > "$M/$id/screen"
+    say "$id shown on the $scr screen ($out)"
+}
+
+hide() {
+    id=$1
+    app_views "$id" | while read -r con pid out ws fs vis; do
+        [ "$ws" = "__i3_scratch" ] || swaymsg "[con_id=$con] fullscreen disable, move scratchpad" >/dev/null 2>&1
+    done
+    restore "$id"
+    echo hidden > "$M/$id/screen" 2>/dev/null
+    say "$id hidden"
+}
+
+case $1 in
+start)
+    [ $# -ge 6 ] || { echo "usage: apps start <id> <name> <icon> <top|bottom> <command>" >&2; exit 2; }
+    id=$(clean "$2"); name=$3; icon=$4; scr=$5; cmd=$6
+    case $scr in top|bottom) ;; *) scr=top ;; esac
+    if running "$id"; then
+        # (picked again: the one that runs comes forward; a second Discord would only fight the first for its login)
+        show "$id" "$scr" || say "$id runs, no window to show yet"
+        exit 0
+    fi
+    rm -rf "${M:?}/$id"; mkdir -p "$M/$id" "${LOG%/*}" 2>/dev/null
+    printf '%s\n' "$name" > "$M/$id/name"; printf '%s\n' "$icon" > "$M/$id/icon"
+    echo "$scr" > "$M/$id/screen"; date +%s > "$M/$id/started"
+    remember "$id" "$(output "$scr")"
+    say "start $id ($name) on the $scr screen: $cmd"
+    # (the scope is this process's: started in the background and not waited for; the menu double-forks this tool)
+    BANANA_APP=$id setsid systemd-run --scope --quiet --collect --unit="banana-app-$id" --slice=system.slice \
+        -p TasksMax=infinity -p OOMPolicy=continue -- /bin/sh -c "$cmd" </dev/null >>"$LOG" 2>&1 &
+    # its first window, once there (WAIT seconds at most), put on the screen asked for, full screen and focused: an app's
+    # own for_window rule (run-discord's: the top output) or sway's placing may have put it elsewhere
+    if [ "$WAIT" -gt 0 ] 2>/dev/null; then
+        ( i=0
+          while [ $i -lt $((WAIT * 2)) ]; do
+              sleep 0.5; i=$((i + 1))
+              running "$id" || [ $i -lt 30 ] || exit 0
+              [ -n "$(app_views "$id")" ] && { show "$id" "$scr"; exit 0; }
+          done ) </dev/null >/dev/null 2>&1 &
+    fi
+    exit 0 ;;
+list)
+    [ -d "$M" ] || exit 0
+    now=$(date +%s)
+    vs=$(views)
+    for d in "$M"/*/; do
+        [ -d "$d" ] || continue
+        id=$(basename "$d")
+        n=$(procs "$id" | wc -l | tr -d ' ')
+        if [ "$n" = 0 ]; then
+            # (not started yet - systemd-run makes the scope a moment after - or gone: dropped after 15 s)
+            st=$(meta "$id" started); st=${st:-0}
+            [ $((now - st)) -lt 15 ] && { printf '%s\t%s\t%s\tstarting\t0\n' "$id" "$(meta "$id" name)" "$(meta "$id" icon)"; continue; }
+            rm -rf "${M:?}/$id"
+            continue
+        fi
+        p=" $(procs "$id" | tr '\n' ' ') "
+        # (its first window: in the scratchpad, full screen and seen on an output, or there behind another - the menu's
+        # windows come back full screen over it when a game ends)
+        where=$(echo "$vs" | while read -r con pid out ws fs vis; do case $p in *" $pid "*) echo "$out $ws $fs $vis"; break ;; esac; done)
+        if [ -z "$where" ]; then
+            st=$(meta "$id" started); st=${st:-0}; [ $((now - st)) -lt 30 ] && where=starting || where=none
+        else
+            set -- $where
+            if [ "$2" = __i3_scratch ]; then where=hidden
+            elif [ "$3" = 0 ] || [ "$4" = 0 ]; then where=behind
+            else where=$(screen_of "$1"); fi
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$(meta "$id" name)" "$(meta "$id" icon)" "$where" "$n"
+    done
+    exit 0 ;;
+show)
+    [ $# -ge 2 ] || { echo "usage: apps show <id> [top|bottom]" >&2; exit 2; }
+    id=$(clean "$2"); scr=${3:-$(meta "$id" screen)}
+    case $scr in top|bottom) ;; *) scr=top ;; esac
+    show "$id" "$scr"
+    exit $? ;;
+hide)
+    id=$(clean "$2")
+    running "$id" || exit 1
+    hide "$id"
+    exit 0 ;;
+close)
+    id=$(clean "$2")
+    running "$id" || { rm -rf "${M:?}/$id"; exit 0; }
+    # (off the screens at once, its processes asked to end; what is still there after the grace killed)
+    hide "$id"
+    say "close $id: SIGTERM to $(procs "$id" | tr '\n' ' ')"
+    for p in $(procs "$id"); do kill -TERM "$p" 2>/dev/null; done
+    i=0
+    while running "$id" && [ $i -lt $((GRACE * 4)) ]; do sleep 0.25; i=$((i + 1)); done
+    if running "$id"; then
+        say "close $id: still running after ${GRACE}s, killed"
+        if [ -e "$(group "$id")/cgroup.kill" ]; then echo 1 > "$(group "$id")/cgroup.kill"
+        else for p in $(procs "$id"); do kill -KILL "$p" 2>/dev/null; done; fi
+    fi
+    rm -rf "${M:?}/$id"
+    exit 0 ;;
+running)
+    running "$(clean "$2")"
+    exit $? ;;
+*)
+    echo "usage: apps start|list|show|hide|close|running ..." >&2
+    exit 2 ;;
+esac

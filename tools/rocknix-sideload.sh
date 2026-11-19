@@ -27,6 +27,8 @@ CROSS=${CROSS:-/data2/BananaLinux-thor/output/thor/host}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=8)
 BANANADS_BIN=${BANANADS_BIN:-$HOME/Projects/thor-rocknix/bananads/build-wide/bananads}
 BANANADS_SRC=${BANANADS_SRC:-$HOME/sd-thor-wide}
+# the video backgrounds' FFmpeg (headers + the Thor image's .so files: its sonames, not the Buildroot sysroot's)
+FFMPEG_DIR=${FFMPEG_DIR:-$HOME/Projects/thor-rocknix/ffmpeg-thor}
 # adb over USB (Settings > Network > USB > adb: usb-debug mode adb): Buildroot's android-tools adbd (4.2.2, Apache-2.0),
 # from the BananaOS Thor build's target (banana_thor_defconfig: BR2_PACKAGE_ANDROID_TOOLS_ADBD; make -C output/thor
 # android-tools-rebuild)
@@ -41,7 +43,11 @@ cmd_build() {
     local cxx=$CROSS/bin/aarch64-linux-g++ pc=$CROSS/bin/pkg-config
     [ -x "$cxx" ] || { echo "no aarch64 g++ in $CROSS/bin (CROSS=)"; exit 1; }
     local common=(CXX="$cxx" PKG_CONFIG="$pc" CXXFLAGS=-O2 -j"$(nproc)")
-    make -C "$HERE/ui" banana-ui SDL=1 ALSA=1 "${common[@]}"
+    [ -f "$FFMPEG_DIR/include/libavcodec/avcodec.h" ] || { echo "no FFmpeg headers in $FFMPEG_DIR (FFMPEG_DIR=): the menu's video backgrounds need them"; exit 1; }
+    # (all rebuilt each time: a PC build of the same sources (make test, theme-studio) or one without VIDEO=1 would
+    # otherwise count as up to date and be staged)
+    rm -f "$HERE/ui/banana-ui" "$HERE/ui/banana-scrape" "$HERE/ui/banana-sync" "$HERE/ui/banana-bshare" "$HERE/ui/banana-bootsplash"
+    make -C "$HERE/ui" banana-ui SDL=1 ALSA=1 VIDEO=1 FFMPEG_DIR="$FFMPEG_DIR" "${common[@]}"
     make -C "$HERE/ui" banana-scrape banana-sync banana-bshare "${common[@]}"
     # (Files' SMB: libsmb2 from the Buildroot sysroot, bundled by stage; rebuilt each time: a host or SMB=0 build of the
     # same sources would otherwise count as up to date)
@@ -50,7 +56,11 @@ cmd_build() {
     make -C "$HERE/ui" banana-bootsplash "${common[@]}"
     "$cxx" -O2 -std=c++17 -o "$HERE/ui/banana-activity" "$HERE/store/apps/activity/banana-activity.cpp" -ldl
     file "$HERE/ui/banana-ui" | grep -q 'ARM aarch64' || { echo "banana-ui isn't an aarch64 build"; exit 1; }
+    has_video "$HERE/ui/banana-ui" || { echo "banana-ui was built without video (no libavcodec): the backgrounds wouldn't play"; exit 1; }
 }
+
+# a banana-ui that plays the themes' videos: linked to FFmpeg
+has_video() { readelf -d "$1" 2>/dev/null | grep -q 'NEEDED.*libavcodec'; }
 
 # the package's makeinstall_target, into $1 (the overlay's upper directory: paths as on the root)
 stage() {
@@ -58,6 +68,8 @@ stage() {
     for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-activity; do
         file "$HERE/ui/$b" | grep -q 'ARM aarch64' || { echo "ui/$b missing or not aarch64: run build first"; exit 1; }
     done
+    has_video "$HERE/ui/banana-ui" || { echo "ui/banana-ui has no video (built without VIDEO=1): run build first"; exit 1; }
+    file "$HERE/ui/banana-bootsplash" | grep -q 'ARM aarch64' || { echo "ui/banana-bootsplash missing or not aarch64: run build first"; exit 1; }
     mkdir -p "$R/usr/bin" "$R/usr/lib" "$R/usr/share/banana" "$R/usr/libexec/banana" "$R/etc/banana/sleep.d"
     for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-activity; do cp "$HERE/ui/$b" "$R/usr/bin/"; done
     cp "$PKG/sources/start_banana.sh" "$HERE/system/rootfs/usr/bin/banana-perf" "$R/usr/bin/"

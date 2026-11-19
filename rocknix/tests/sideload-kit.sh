@@ -38,6 +38,8 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     # Files' SMB (A4): banana-fetch built with libsmb2 (SMB=1), and libsmb2.so.1 bundled beside libssh2.so.1 (it is no
     # ROCKNIX package)
     RE=$(command -v aarch64-linux-gnu-readelf || command -v readelf)
+    # the video backgrounds: the menu linked to FFmpeg (an install without it once left every background still)
+    "$RE" -d "$S/root/usr/bin/banana-ui" 2>/dev/null | grep -q 'NEEDED.*libavcodec' || f "stage: banana-ui built without video (no libavcodec needed)"
     "$RE" -d "$S/root/usr/bin/banana-fetch" 2>/dev/null | grep -q 'NEEDED.*\[libsmb2\.so\.1\]' || f "stage: banana-fetch built without SMB (no libsmb2.so.1 needed)"
     [ -f "$S/root/usr/lib/libsmb2.so.1" ] && [ ! -L "$S/root/usr/lib/libsmb2.so.1" ] || f "stage: no libsmb2.so.1 (a file, not a link) in the overlay's usr/lib"
     # adb (A6): Buildroot's android-tools adbd in the overlay's usr/bin (usb-debug mode adb runs it from

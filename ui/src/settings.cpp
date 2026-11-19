@@ -1,5 +1,6 @@
 #include <ctime>
 #include "settings.h"
+#include "sheet.h"
 #include "settings_draw.h"
 #include "settings_curl.h"
 #include "recorder.h"
@@ -2334,7 +2335,7 @@ namespace banana
 		{
 			downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true;
 			// the quick menu's board: a finger down on a slider takes it, and it follows the finger to the lift
-			if (page == QUICK && qBoard && mOpen && !hotAsk && langPick < 0)
+			if (page == QUICK && qBoard && mOpen && !hotAsk && langPick < 0 && !qDrop)
 			{
 				qDrag = quickSliderAt(cx, cy);
 				if (qDrag >= 0)
@@ -3840,6 +3841,7 @@ namespace banana
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 		if ((page == ACHIEVEMENTS || page == GAME) && achWaiting) return 250;	// (the list, the badges as they come; the game page's count)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
+				if (page == QUICK && qDrop && (qShutting || qDropAt < 0 || t - qDropAt < SHEET_UP_MS + 40)) return 16;	// (the Running list's way down or up)
 				if (page == QUICK && qBoard) return qStatJob.running() || qVolJob.running() || qVolWant >= 0 ? 30 : std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second; a dragged volume's tool)
 		if (batteryPage()) return (int)std::max(0.0, batPollAt + 2000 - t) + 1;	// (the battery's values, every 2 s)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)

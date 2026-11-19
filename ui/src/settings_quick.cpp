@@ -8,6 +8,7 @@
 // processor, the graphics, the memory, the power: the sysstat tool, asked once a second). The top screen isn't drawn.
 #include "settings.h"
 #include "settings_draw.h"
+#include "sheet.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -108,8 +109,20 @@ namespace banana
 	// all); the headless test's settings run it at once
 	bool Settings::quickPoll(double t)
 	{
-		if (page != QUICK || !mOpen || !qBoard) return false;
+		if (page != QUICK || !mOpen) return false;
 		bool changed = false;
+		if (qDrop && !qShutting && qDropAt < 0) qDropAt = t;
+		if (qDrop && qShutting && qDropShut < 0) qDropShut = t;
+		if (qDrop && qShutting && t - qDropShut >= SHEET_DOWN_MS) { qDrop = qShutting = false; qDropHits.clear(); changed = true; }
+		if (qDrop && (qShutting || t - qDropAt < SHEET_UP_MS + 40)) changed = true;	// (its way down or up drawn a frame at a time)
+		if (!qClosing.empty() && appPoll)
+			for (auto it = qClosing.begin(); it != qClosing.end();)
+			{
+				bool listed = false;
+				for (const apps::App& a : appPoll->list()) listed |= a.id == *it;
+				if (listed) ++it; else { it = qClosing.erase(it); changed = true; }
+			}
+		if (!qBoard) return changed;
 		auto took = [&]
 		{
 			std::string out;
@@ -171,6 +184,13 @@ namespace banana
 			const std::string pf = defaultPerf();
 			for (int i = 1; i < 5; i++) if (pf == QUICK_PERF_VALUES[i]) qPerf = i;
 		}
+		// the Thor: what runs in the background (Discord while a game is played), its list dropping down from the tile (-5)
+		if (appPoll && quickBoard() == "thor")
+		{
+			qRows.push_back(-5);
+			appPoll->soon(now);
+		}
+		qDrop = qShutting = false; qDropSel = 0; qDropAct = 0; qDropArm = -1; qDropHits.clear();
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
@@ -206,6 +226,7 @@ namespace banana
 			if (q == -2) { r += " quit"; continue; }
 			if (q == -3) { r += armed == QUICK_POWER_ARMED ? " power=armed" : " power"; continue; }
 			if (q == -4) { r += " shot"; continue; }
+			if (q == -5) { r += " running=" + std::to_string(dropApps().size()); continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
 			r += " " + (it.key.empty() ? std::string("volume") : it.key) + "=" + (it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "?");
@@ -216,6 +237,7 @@ namespace banana
 			const Item& it = items[qRows[qDrag]];
 			r += " drag=" + (qDragAt >= 0 && qDragAt < (int)it.values.size() ? it.values[qDragAt] : std::string("?"));
 		}
+		if (qDrop) r += qShutting ? " drop=closing" : " drop=" + std::to_string(qDropSel) + ":" + std::to_string(qDropAct) + (qDropArm >= 0 ? ":armed" : "");
 		return r;
 	}
 
@@ -225,6 +247,7 @@ namespace banana
 		const int q = qRows[row];
 		if (q != -3) armed = -1;
 		if (q == -2) return QUIT_GAME;
+		if (q == -5) { dropOpen(); return MOVED; }
 		if (q == -4)
 		{
 			// the screenshot: the quick menu closed first, the tool waits a moment so it is off the screen (both
@@ -267,6 +290,7 @@ namespace banana
 
 	Settings::Result Settings::pressQuick(Key k)
 	{
+		if (qDrop) return pressDrop(k);
 		const int n = (int)qRows.size();
 		if (qBoard && n > 0)
 		{
@@ -367,6 +391,11 @@ namespace banana
 		(void)cy;
 		const int drag = qDrag;
 		qDrag = -1;
+		if (qDrop)
+		{
+			if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { dropShut(); return MOVED; }
+			return touchDrop(downX, downY);
+		}
 		// B's chip closes it
 		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { levelLiveDone(); close(); return CLOSED; }
 		if (qBoard)
@@ -479,6 +508,7 @@ namespace banana
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q == -3) { label = "Power off"; value = armed == QUICK_POWER_ARMED ? "Press again" : ""; }
 			else if (q == -4) { label = "Screenshot"; value = ""; }
+			else if (q == -5) { label = "Running"; value = runningValue(); }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
 			{
@@ -496,7 +526,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : q == -5 ? "running" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -530,10 +560,16 @@ namespace banana
 				arrow(false, 568 - vw - 2 - std::round(13 / 2.0f + 1), ty0 + 3, sub);
 			}
 		}
-		float bw = faceWidth("B", "Close");
-		face("B", "Close", 18, bw, chipY);
-		float cw = faceWidth("A", "Change");
-		face("A", "Change", 622 - cw, cw, chipY);
+		if (qDrop)
+		{
+			int at = 0;
+			for (int r = 0; r < (int)qRows.size(); r++) if (qRows[r] == -5) at = r;
+			renderDrop(18, qY + at * qPitch, 604, rh, 18, qY, 604, chipY - 10 - qY);
+		}
+		float bw = faceWidth("B", qDrop ? "Back" : "Close");
+		face("B", qDrop ? "Back" : "Close", 18, bw, chipY);
+		float cw = faceWidth("A", qDrop ? "Choose" : "Change");
+		face("A", qDrop ? "Choose" : "Change", 622 - cw, cw, chipY);
 		be->endScreen();
 	}
 
@@ -571,6 +607,7 @@ namespace banana
 		auto bx = [&](float v) { return 18 + px(v - QB_X); };
 		auto by = [&](float v) { return (v + 14) * u; };
 		const Color ink2 = mcol("ink2"), dim = mcol("dim");
+		float runTile[4] = { 0, 0, 0, 0 };	// (the Running tile, where its dropdown comes from)
 		auto stat = [&](const char* k) { auto it = qStats.find(k); return it == qStats.end() ? std::string() : it->second; };
 		auto num = [&](const char* k, double& v) { const std::string s = stat(k); if (s.empty()) return false; v = atof(s.c_str()); return true; };
 
@@ -654,6 +691,11 @@ namespace banana
 				lit = a;
 			}
 			else if (q == -4) { label = "Screenshot"; value = "Both screens"; g = hasGlyph("camera", 32) ? "camera" : "file"; lit = false; }
+			else if (q == -5)
+			{
+				label = "Running"; value = runningValue(); g = hasGlyph("list", 32) ? "list" : "open"; lit = !dropApps().empty();
+				runTile[0] = x; runTile[1] = y; runTile[2] = w; runTile[3] = h;
+			}
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
 			{
@@ -751,9 +793,265 @@ namespace banana
 			textWith(m.value, IM, "|im", px(40), lx, y + px(40), p.ink);
 			textWith(m.detail, IR, "|ir", px(22), lx, y + h - px(16) - px(22) * 1.2f, dim);
 		}
-		float bw = faceWidth("B", "Close");
-		face("B", "Close", 18, bw, chipY);
-		float cw = faceWidth("A", "Change");
-		face("A", "Change", 622 - cw, cw, chipY);
+		// the Running tile's dropdown over the board: from the sliders' top down to the meters' end at most
+		if (qDrop)
+		{
+			const size_t n = std::max<size_t>(1, dropApps().size());
+			const float hd = std::min(968.0f - 24 - QB_SL_Y, 96 + n * 136.0f + 16);
+			renderDrop(runTile[0], runTile[1], runTile[2], runTile[3], bx(QB_X), by(QB_SL_Y), px(QB_W), hd * u);
+		}
+		float bw = faceWidth("B", qDrop ? "Back" : "Close");
+		face("B", qDrop ? "Back" : "Close", 18, bw, chipY);
+		float cw = faceWidth("A", qDrop ? "Choose" : "Change");
+		face("A", qDrop ? "Choose" : "Change", 622 - cw, cw, chipY);
+	}
+
+	// ---- the Running tile's dropdown ----------------------------------------------------------------------------------
+	// the programs in the background (apps.h; the apps tool's list): each one's icon, name and where it is, and four
+	// actions: Top and Bottom bring it to that screen full screen (the quick menu closes first: main runs the tool after
+	// the sheet is gone), Hide puts it in sway's scratchpad (it goes on running: Discord's voice too), Close ends it
+	// (a second press, as Power off). It drops down from the tile with the sheet's spring and goes back up with its hop.
+
+	std::vector<apps::App> Settings::dropApps() const
+	{
+		std::vector<apps::App> l;
+		if (!appPoll) return l;
+		l = appPoll->list();
+		for (apps::App& a : l) if (qClosing.count(a.id)) a.where = "closing";
+		return l;
+	}
+
+	std::string Settings::runningValue() const
+	{
+		const std::vector<apps::App> l = dropApps();
+		if (l.empty()) return lang::tr("Nothing");
+		if (l.size() == 1) return l[0].name;
+		std::string t = lang::tr("{n} apps");
+		const size_t at = t.find("{n}");
+		if (at != std::string::npos) t.replace(at, 3, std::to_string(l.size()));
+		return t;
+	}
+
+	float Settings::dropShown() const
+	{
+		if (!qDrop) return 0;
+		if (qShutting) return qDropShut < 0 ? 1 : sheetDownAt(std::min(1.0, (now - qDropShut) / SHEET_DOWN_MS));
+		return qDropAt < 0 ? 0 : sheetUpAt(std::min(1.0, (now - qDropAt) / SHEET_UP_MS));
+	}
+
+	void Settings::dropOpen()
+	{
+		qDrop = true;
+		qDropAt = -1;
+		qShutting = false;
+		qDropArm = -1;
+		qDropHits.clear();
+		const std::vector<apps::App> l = dropApps();
+		// (on the one shown now, else the first; its action the other screen: the one switch a player wants most)
+		qDropSel = 0;
+		for (int i = 0; i < (int)l.size(); i++) if (l[i].where == "top" || l[i].where == "bottom") { qDropSel = i; break; }
+		qDropAct = !l.empty() && l[qDropSel].where == "top" ? 1 : 0;
+		if (appPoll) appPoll->soon(now);
+		if (log) log("quick menu: the Running list (" + std::to_string(l.size()) + ")");
+	}
+
+	void Settings::dropShut()
+	{
+		if (!qDrop || qShutting) return;
+		qShutting = true;
+		qDropShut = -1;
+		qDropArm = -1;
+	}
+
+	Settings::Result Settings::pressDrop(Key k)
+	{
+		if (qShutting) return NONE;	// (on its way up: nothing more)
+		const int n = (int)dropApps().size();
+		switch (k)
+		{
+		case Key::B: dropShut(); return MOVED;
+		case Key::UP: case Key::DOWN:
+			if (n < 2) return NONE;
+			qDropSel = (qDropSel + (k == Key::UP ? n - 1 : 1)) % n;
+			qDropArm = -1;
+			return MOVED;
+		case Key::LEFT: case Key::RIGHT:
+		{
+			const int to = std::max(0, std::min(3, qDropAct + (k == Key::LEFT ? -1 : 1)));
+			if (to == qDropAct) return NONE;
+			qDropAct = to;
+			qDropArm = -1;
+			return MOVED;
+		}
+		case Key::A: return dropAct(qDropSel, qDropAct);
+		default: return NONE;
+		}
+	}
+
+	Settings::Result Settings::touchDrop(float x, float y)
+	{
+		if (qShutting) return NONE;
+		for (const QHit& h : qDropHits)
+			if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h)
+			{
+				if (h.act < 0) { if (qDropSel == h.row) return NONE; qDropSel = h.row; qDropArm = -1; return MOVED; }
+				qDropSel = h.row;
+				qDropAct = h.act;
+				const Result r = dropAct(h.row, h.act);
+				return r == NONE ? MOVED : r;
+			}
+		// (a tap outside it: back to the board)
+		if (x >= qDropRect[0] && x < qDropRect[0] + qDropRect[2] && y >= qDropRect[1] && y < qDropRect[1] + qDropRect[3]) return NONE;
+		dropShut();
+		return MOVED;
+	}
+
+	Settings::Result Settings::dropAct(int row, int act)
+	{
+		const std::vector<apps::App> l = dropApps();
+		if (row < 0 || row >= (int)l.size() || act < 0 || act > 3) return NONE;
+		const apps::App& a = l[row];
+		if (a.where == "closing") return NONE;
+		if (act == 3)
+		{
+			// Close: the first press arms it, the second ends the program (its windows off the screens at once, SIGTERM,
+			// SIGKILL after 5 s: the tool, in the background); the list says Closing until it has gone
+			if (qDropArm != row) { qDropArm = row; return CHANGED; }
+			qDropArm = -1;
+			apps::spawn(apps::closeCmd(a.id));
+			qClosing.insert(a.id);
+			if (appPoll) appPoll->soon(now, 300);
+			if (log) log("quick menu: close " + a.id);
+			return CHANGED;
+		}
+		qDropArm = -1;
+		if (act == 2)
+		{
+			if (a.where != "top" && a.where != "bottom") return NONE;	// (hidden already, or no window)
+			appCmd = apps::hideCmd(a.id);
+		}
+		else
+		{
+			if (a.where == "starting") return NONE;	// (no window to show yet)
+			const char* scr = act == 0 ? "top" : "bottom";
+			appCmd = apps::showCmd(a.id, scr);
+			// (the screen it starts on next time: the last one picked)
+			setConfValue(data + "/settings.conf", "app_screen." + a.id, scr);
+		}
+		if (log) log("quick menu: " + std::string(act == 2 ? "hide " : act == 0 ? "top screen " : "bottom screen ") + a.id);
+		qDrop = false;
+		close();
+		return APP_SWITCH;
+	}
+
+	std::string Settings::runningState() const
+	{
+		std::string r = qDrop ? (qShutting ? "closing" : "open") : "closed";
+		r += " sel=" + std::to_string(qDropSel) + " act=" + std::to_string(qDropAct) + (qDropArm >= 0 ? " armed=" + std::to_string(qDropArm) : "");
+		for (const apps::App& a : dropApps()) r += " | " + a.id + ":" + a.name + ":" + a.where;
+		return r;
+	}
+
+	// fx..fh: the tile it comes from, x..h: where it is open (page units). It is drawn whole at its place, the part of it
+	// that has come out of the tile shown (a clip from the tile's box to its own); past its place in the spring it dips
+	// a little lower and comes back
+	void Settings::renderDrop(float fx, float fy, float fw, float fh, float x, float y, float w, float h)
+	{
+		SPal p = pal(light);
+		const bool mat = material();
+		const float f = dropShown(), fc = std::min(1.0f, f), dip = f > 1 ? (f - 1) * h * 0.25f : 0;
+		const float cx = fx + (x - fx) * fc, cy = fy + (y - fy) * fc, cw = fw + (w - fw) * fc, ch = fh + (h - fh) * fc;
+		qDropRect[0] = x; qDropRect[1] = y; qDropRect[2] = w; qDropRect[3] = h;
+		qDropHits.clear();
+		if (ch <= 0 || cw <= 0) return;
+		y += dip;
+		be->pushClip(X(cx), X(cy + dip), X(cw), X(ch));
+		const std::vector<apps::App> l = dropApps();
+		const float u = mat ? shift.u1 : 1;
+		auto W = [&](float v) { return mat ? px(v) : v * 604 / 1112; };	// (the board's design px across)
+		auto H = [&](float v) { return mat ? v * u : v * 0.42f; };			// (and down)
+		auto say = [&](const std::string& t, bool medium, float design, float tx, float ty, const Color& c, bool measure = false)
+		{
+			if (mat) return textWith(t, medium ? IM : IR, medium ? "|im" : "|ir", px(design), tx, ty, c, false, 0, measure);
+			return text(t, medium, design * 0.6f, tx, ty, c, false, 0, measure);
+		};
+		auto cut = [&](std::string t, bool medium, float design, float room)
+		{
+			if (say(t, medium, design, 0, 0, p.ink, true) <= room) return t;
+			while (t.size() > 3 && say(t + "...", medium, design, 0, 0, p.ink, true) > room) { t.pop_back(); while (!t.empty() && ((unsigned char)t.back() & 0xc0) == 0x80) t.pop_back(); }
+			return t + "...";
+		};
+		const Color ink2 = mat ? mcol("ink2") : p.muted;
+		if (mat) mpaint("card", x, y, w, h); else box("bubble", false, x, y, w, h);
+		// the header: the list's name, and what the actions do
+		say("Running", true, 32, x + W(32), y + H(26), p.ink);
+		{
+			const std::string sub = l.empty() ? "" : lang::tr("Keeps running while you play");
+			const float sw = say(sub, false, 24, 0, 0, ink2, true);
+			say(sub, false, 24, x + w - W(32) - sw, y + H(32), ink2);
+		}
+		const float top = y + H(96), rh = H(136), room = h - H(96) - H(16);
+		if (l.empty())
+		{
+			say(cut(lang::tr("Nothing runs in the background"), true, 28, w - W(64)), true, 28, x + W(32), top + H(8), p.ink);
+			say(cut(lang::tr("Apps such as Discord stay open here while you play"), false, 24, w - W(64)), false, 24, x + W(32), top + H(56), ink2);
+			be->popClip();
+			return;
+		}
+		const int vis = std::max(1, (int)(room / rh)), n = (int)l.size();
+		const int first = std::max(0, std::min(qDropSel - vis + 1, n - vis));
+		static const char* const ACTS[] = { "Top", "Bottom", "Hide", "Close" };
+		const float chipW = W(150), gap = W(12), chipH = H(64);
+		for (int i = first; i < n && i < first + vis; i++)
+		{
+			const apps::App& a = l[i];
+			const bool on = i == qDropSel;
+			const float ry = top + (i - first) * rh, rx = x + W(16), rw = w - W(32), rhh = rh - H(12);
+			if (mat) mpaint(on ? "rowsel" : "row", rx, ry, rw, rhh); else box(on ? "pick" : "slot", on, rx, ry, rw, rhh);
+			qDropHits.push_back({ rx, ry, rw, rhh, i, -1 });
+			// the icon: the app's picture, else a tile with the open glyph
+			const float is = W(64), ix = rx + W(20), iy = ry + (rhh - is) / 2;
+			bool pic = false;
+			if (!a.icon.empty())
+			{
+				auto it = cache.find("appicon:" + a.icon);
+				if (it == cache.end())
+				{
+					rnds::Bitmap b = rnds::decodeFile(a.icon);
+					Cached c;
+					if (!b.empty() && !b.alpha) { c.tex = be->upload(b, true); c.w = (float)b.w / std::max(1, b.h); }
+					it = put("appicon:" + a.icon, c, b);
+				}
+				Cached& c = keep(it);
+				if (c.tex) { be->draw(c.tex, X(ix), X(iy), X(is), X(is), Color(1, 1, 1)); pic = true; }
+			}
+			if (!pic)
+			{
+				const bool shown = a.where == "top" || a.where == "bottom";
+				if (mat) mpaint(shown ? "iconOn" : "icon", ix, iy, is, is); else box("slot", false, ix, iy, is, is);
+				glyph("open", 32, ix + (is - W(32)) / 2, iy + (is - W(32)) / 2, mat ? (shown ? mcol("plateSub") : mcol("iconInk")) : p.ink);
+			}
+			const std::string where = a.where == "top" ? "On the top screen" : a.where == "bottom" ? "On the bottom screen" :
+				a.where == "hidden" ? "In the background" : a.where == "starting" ? "Starting..." : a.where == "closing" ? "Closing..." : "No window";
+			const float lx = ix + is + W(20), cx0 = rx + rw - W(16) - 4 * chipW - 3 * gap, nroom = cx0 - W(16) - lx;
+			say(cut(a.name, true, 28, nroom), true, 28, lx, ry + rhh / 2 - H(40), !mat && on ? p.onPick : p.ink);
+			say(cut(lang::tr(where), false, 22, nroom), false, 22, lx, ry + rhh / 2 + H(4), !mat && on ? p.onPick : ink2);	// (on the list look's pick: its ink)
+			// the actions: the one selected on the plate (Close armed: the danger plate, "Press again"), the screen it is
+			// on now lit as chosen
+			for (int k = 0; k < 4; k++)
+			{
+				const float kx = cx0 + k * (chipW + gap), ky = ry + (rhh - chipH) / 2;
+				const bool sel = on && qDropAct == k, armedHere = k == 3 && qDropArm == i;
+				const bool here = (k == 0 && a.where == "top") || (k == 1 && a.where == "bottom") || (k == 2 && a.where == "hidden");
+				if (mat) mpaint(armedHere ? "danger" : sel ? "kbkeyOn" : here ? "raised" : "kbkey", kx, ky, chipW, chipH);
+				else box(sel || armedHere ? "pick" : "slot", sel || armedHere, kx, ky, chipW, chipH);
+				const std::string t = cut(lang::tr(armedHere ? "Press again" : ACTS[k]), true, 22, chipW - W(12));
+				const Color c = armedHere ? (mat ? mcol("dangerInk") : p.onPick) : sel ? (mat ? mcol("stateInk") : p.onPick) : here ? p.ink : ink2;
+				const float tw = say(t, true, 22, 0, 0, c, true);
+				say(t, true, 22, kx + (chipW - tw) / 2, ky + (chipH - H(22) * 1.2f) / 2, c);
+				qDropHits.push_back({ kx, ky, chipW, chipH, i, k });
+			}
+		}
+		be->popClip();
 	}
 }

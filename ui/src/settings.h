@@ -18,6 +18,7 @@
 #include "../rnds/RndsUI.h"
 #include "input.h"
 #include "wifi.h"
+#include "apps.h"
 #include "bluetooth.h"
 #include "colors.h"
 #include "speaker_eq.h"
@@ -65,6 +66,13 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		// the quick menu's Running tile (the AYN Thor): the programs running in the background (main's poller, apps.h) and a
+		// list of them that drops down from the tile: each one shown on the top or the bottom screen, hidden, or closed
+		apps::Poller* appPoll = nullptr;
+		// what Show / Hide picked (an apps tool command line), for main to run once the quick menu is gone (APP_SWITCH):
+		// the sheet's window and the app's would fight over the bottom screen's fullscreen otherwise
+		std::string takeAppCommand() { std::string c; c.swap(appCmd); return c; }
+		std::string runningState() const;	// (the tests) the list as the dropdown has it, and what is selected
 		bool quickOpen() const;	// the quick menu is the page up
 		// a screen's brightness or the volume changed by the menu's own rows in the last 1.5 s: a level card from outside
 		// (ROCKNIX's osd-watch sees every change) would only repeat the slider
@@ -213,7 +221,8 @@ namespace banana
 
 		// what the host has to do after an input (ACTED: a page did something that changes no setting, as Files' copy or
 		// rename: the select sound alone, not CHANGED's settings.conf read again and the menu's texts made again)
-		enum Result { NONE, MOVED, CHANGED, CLOSED, THEME, REBOOT, POWEROFF, SEARCH, TITLES, LANGUAGE, DELETED, SHELVES, ACTED, QUIT_GAME, SCREENSHOT };
+		enum Result { NONE, MOVED, CHANGED, CLOSED, THEME, REBOOT, POWEROFF, SEARCH, TITLES, LANGUAGE, DELETED, SHELVES, ACTED, QUIT_GAME, SCREENSHOT, APP_SWITCH };
+		// APP_SWITCH: the quick menu's Running list switched to an app or hid one (takeAppCommand; the quick menu closed)
 		// QUIT_GAME: the quick menu's Quit game over a running game (main.cpp ends it, as another game picked does)
 		// DELETED: the game page's Delete game removed the ROM (deletedFiles says what went): the library read again
 		// SELECT in the menu: the keyboard alone, for a search of the games; SEARCH when it is done, with the text in
@@ -1044,6 +1053,29 @@ namespace banana
 		Result touchQuick(float cx, float cy);
 		Result quickStep(int row, int dir, int to = -1);	// a row one step either way, or a slider to step to
 		void renderQuick();
+		// the Running tile's dropdown (settings_quick.cpp): open or not, when it began to open or to close (now's ms), the
+		// app and the action selected in it (0 top, 1 bottom, 2 hide, 3 close), Close armed for one app (-1 none), the apps
+		// asked to close (shown as closing until the list drops them), and where its rows and actions were drawn (page
+		// units, for a tap)
+		// (the times are taken at the next update after the press, -1 until then: the menu may have slept a second in poll()
+		// since the last one, and the way down would have been over before it was drawn)
+		bool qDrop = false, qShutting = false;
+		double qDropAt = -1, qDropShut = -1;
+		int qDropSel = 0, qDropAct = 0, qDropArm = -1;
+		std::set<std::string> qClosing;
+		std::string appCmd;
+		struct QHit { float x, y, w, h; int row, act; };
+		std::vector<QHit> qDropHits;
+		float qDropRect[4] = { 0, 0, 0, 0 };
+		std::vector<apps::App> dropApps() const;
+		float dropShown() const;	// how far open it is (0..1, past 1 in the bounce)
+		void dropOpen();
+		void dropShut();
+		Result pressDrop(Key k);
+		Result touchDrop(float x, float y);
+		Result dropAct(int row, int act);
+		std::string runningValue() const;	// the tile's value: nothing, the app's name, or how many
+		void renderDrop(float fx, float fy, float fw, float fh, float x, float y, float w, float h);	// (from the tile's box to its own)
 		struct StateFile { long long mtime = 0; rnds::TexPtr tex; };
 		StateFile gStateFiles[10];
 		double gStatesScan = 0;

@@ -255,6 +255,11 @@ namespace banana
 		swayRun(c);
 	}
 
+	void Display::raiseOver(int s)
+	{
+		if (sdl && s >= 0 && s < 2 && sdlWin[s]) sdlRaise(s);
+	}
+
 	// the game's views as they were (sdlRemember) on the screens in mask: fullscreen again, and the focus back
 	void Display::sdlRestore(int mask)
 	{
@@ -462,6 +467,8 @@ namespace banana
 				for (const SwayView& v : views)
 					for (int sc = 0; sc < 2; sc++)
 					{
+						// (a background app shown over the menu there: the app's, until it is hidden or closed)
+						if (appMask & (1 << sc)) continue;
 						if (v.pid != (long)getpid() || !sdlWin[sc] || v.name != (sc == 0 ? "banana-ui top" : "banana-ui bottom") ||
 							sdlOut[sc].empty() || (v.output == sdlOut[sc] && v.visible && v.fs))
 							continue;

@@ -47,6 +47,7 @@
 #include "launchfx.h"
 #include "ra_browse.h"
 #include "nas.h"
+#include "apps.h"
 #ifdef __ANDROID__
 #include "android_host.h"	// (the launcher app around the core: android/launcher)
 #endif
@@ -211,6 +212,23 @@ static std::string shellQuote(const std::string& s)
 	std::string r = "'";
 	for (char c : s) { if (c == '\'') r += "'\\''"; else r += c; }
 	return r + "'";
+}
+
+static std::string replaceAll(std::string s, const std::string& from, const std::string& to);
+
+// a background system's entry (systems.conf background = yes: Discord) started through the apps tool (apps.h) instead
+// of as a game: its run line in banana-app-<id>.scope, not waited for, the menu staying up; the screen it comes up on
+// the last one picked for it in the quick menu's Running list (settings.conf app_screen.<id>, the top by default).
+// "" for a game
+static std::string backgroundStart(const banana::SystemDef& sd, const banana::Game& g, const std::string& data)
+{
+	if (!sd.background) return "";
+	const std::string id = banana::apps::idOf(sd.id);
+	std::string scr = getConfValue(data + "/settings.conf", "app_screen." + id, "top");
+	if (scr != "bottom") scr = "top";
+	const std::string run = "export BANANA_ROM=" + shellQuote(g.path) + " BANANA_SYSTEM=" + shellQuote(sd.id) + "; " +
+		replaceAll(replaceAll(sd.run, "%ROM%", shellQuote(g.path)), "%SYSTEM%", shellQuote(sd.id));
+	return banana::apps::startCmd(id, g.title.empty() ? sd.name : g.title, g.box, scr, run);
 }
 
 // a system whose games ROCKNIX runs (as its frontend: its run line through run-rocknix), by its id, for the game page's
@@ -1387,6 +1405,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	settings.log = [](const std::string& m) { logf("%s", m.c_str()); };
 	settings.searchCount = [&](const std::string& q) { return lib.countMatches(q); };
 	settings.artCount = [&] { return artCount(lib); };
+	// (the quick menu's Running tile: the Thor under sway, a stand-in tool here: BANANA_APPS)
+	banana::apps::Poller appPoll;
+	const bool appsOn = getenv("BANANA_APPS") && [] { const char* b = getenv("BANANA_BOARD"); return b && std::string(b) == "thor"; }();
+	if (appsOn) settings.appPoll = &appPoll;
 	LowBattery low;
 	BatteryEmpty empty;
 	MenuIdle idle;
@@ -1407,7 +1429,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		std::string op;
 		cs >> op;
 		ui.update(now);
+		if (appsOn) appPoll.tick(now, true);
 		if (op == "home") { int s = 0; cs >> s; ui.setHome(s); }
+		// running: the Running list as the quick menu has it (the apps tool asked again first)
+		else if (op == "running") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } settings.update(now); logf("running: %s", settings.runningState().c_str()); }
 		else if (op == "homeid")
 		{
 			// homeid <system id>: the shelf on that system's tile (one whose place depends on the card's games)
@@ -2170,9 +2195,24 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			logf("achievements %d: %s", g, settings.achState().c_str());
 		}
 		if (settings.isOpen()) { settings.update(now); settings.update(now); }
+		// (Show / Hide in the Running list: the tool's command, run at once here; the device runs it once the sheet is gone)
+		if (std::string ac = settings.takeAppCommand(); !ac.empty())
+		{
+			logf("app command: %s", ac.c_str());
+			if (system(ac.c_str()) != 0) logf("app command failed");
+		}
 		auto launched = [&](int g)
 		{
 			recordEvent("game", "start: %s (%s)", lib.gameAt(g).title.c_str(), lib.systemOf(g).id.c_str());
+			// (a background app: through the apps tool, the menu staying up)
+			if (appsOn && lib.gameCount() > g && g >= 0)
+				if (std::string bg = backgroundStart(lib.systemOf(g), lib.gameAt(g), o.data); !bg.empty())
+				{
+					logf("launch %d: background app: %s", g, bg.c_str());
+					if (system(bg.c_str()) != 0) logf("launch %d: the apps tool failed", g);
+					appPoll.soon(now);
+					return;
+				}
 			// (an internal page's entry first: in a test there is no .app file for it, so no game at g)
 			if (openPage(settings, internalPage(lib.systemOf(g)))) { ui.setHome(lib.currentShelf()); logf("launch %d: %s open", g, lib.systemOf(g).run.c_str()); }
 			else logf("launch %d: %s (system %s)", g, lib.gameAt(g).path.c_str(), lib.systemOf(g).id.c_str());
@@ -3450,6 +3490,49 @@ int main(int argc, char** argv)
 
 	// what a change on the settings screen means for the menu (called with uiLock held)
 	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
+	// programs in the background (apps.h: Discord while a game is played; the quick menu's Running tile): the Thor under
+	// sway only (its windows are sway's to move). appCmdAfter: what the Running list picked (Show, Hide), run once the
+	// quick menu's sheet is gone (the sheet's window and the app's would fight over the bottom output's fullscreen)
+	const bool appsOn = [] { const char* b = getenv("BANANA_BOARD"); std::string s = b ? b : "";
+		if (!b) { std::ifstream f("/etc/banana/board"); std::getline(f, s); }
+		return s == "thor" && (getenv("SWAYSOCK") || getenv("BANANA_APPS")); }();
+	banana::apps::Poller appPoll;
+	if (appsOn) settingsView.appPoll = &appPoll;
+	std::string appCmdAfter;
+	auto appAfter = [&]
+	{
+		if (appCmdAfter.empty()) return;
+		logf("apps: %s", appCmdAfter.c_str());
+		banana::apps::spawn(appCmdAfter);
+		appCmdAfter.clear();
+		appPoll.soon(nowMs(), 400);
+	};
+	// the list read again (in the background); the screens an app is shown on over the menu are the app's (Display:
+	// its window there isn't put back over it)
+	auto appsTick = [&]
+	{
+		if (!appsOn || !appPoll.tick(nowMs())) return false;
+		disp.appOver(banana::apps::shownMask(appPoll.list()));
+		return true;
+	};
+	// the quick menu on the menu's own bottom window (in the menu, or over a game with the game panel) while an app is
+	// shown there: the window raised over the app for the sheet to be seen, and the app shown there again when the quick
+	// menu closes without another pick (appBack)
+	std::string appBottom;
+	auto raiseOverApp = [&]
+	{
+		if (!appsOn || !disp.compositor()) return;
+		for (const banana::apps::App& a : appPoll.list()) if (a.where == "bottom") { appBottom = a.id; break; }
+		if (appBottom.empty()) return;
+		disp.raiseOver(1);
+		logf("apps: the menu's bottom window over %s", appBottom.c_str());
+	};
+	auto appBack = [&]
+	{
+		if (appBottom.empty()) return;
+		if (appCmdAfter.empty()) appCmdAfter = banana::apps::showCmd(appBottom, "bottom");
+		appBottom.clear();
+	};
 	TopGhost topGhost;	// the top screen's fade as the selection moves (the Thor)
 	// ROCKNIX's sleep (its power key, the lid, Settings > Sleep: rocknix-fake-suspend's flag files while it lasts): the
 	// screens are off and games frozen, but the menu wasn't - a video background went on decoding, frames went on being
@@ -3463,6 +3546,7 @@ int main(int argc, char** argv)
 		{
 		case Settings::MOVED: sound.play("scroll"); break;
 		case Settings::QUIT_GAME: sound.play("select"); quitGameAsked = true; logf("home: Quit game"); break;
+		case Settings::APP_SWITCH: sound.play("select"); appCmdAfter = settingsView.takeAppCommand(); break;	// (the quick menu closed)
 		case Settings::SCREENSHOT:
 			sound.play("select");
 			shotNoticeAt = nowMs() + 1000;	// (the tool waits 0.3 s, then grim each screen)
@@ -3648,6 +3732,10 @@ int main(int argc, char** argv)
 			logf("home: quick menu (in the menu), opened in %.0f ms", nowMs() - q0);
 			return;
 		}
+		// a background app shown over the menu (Discord on the top screen): the buttons and the touches are the app's (its
+		// on-screen keyboard on the bottom one), not the menu's hidden behind it; the Thor button stays the menu's, above:
+		// its quick menu's Running list switches back
+		if (appsOn && !home.on && !settingsView.isOpen() && banana::apps::shownMask(appPoll.list()) != 0) return;
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
@@ -3681,7 +3769,7 @@ int main(int argc, char** argv)
 					rep.key = ev.key; rep.since = rep.last = nowMs();
 				}
 			}
-			if (quickUp && r == Settings::CLOSED) sheetFrom(-1);
+			if (quickUp && (r == Settings::CLOSED || r == Settings::APP_SWITCH)) sheetFrom(-1);
 			return;
 		}
 		if (ev.type == InputEvent::PRESS && ev.key == Key::X)
@@ -3884,6 +3972,8 @@ int main(int argc, char** argv)
 			else if (sheet == 3 || !underShot) under.assign((size_t)sw * sh, 0xff000000);
 		}
 		if (held) gameFreeze(pid, true);
+		// (the menu's own bottom window - the game panel's - under an app shown there: raised for the sheet)
+		if (disp.leasedScreen() == 0) raiseOverApp();
 		// (what is pressed and touched in the menu is not the game's: it would read it all when it goes on)
 		input.grab(true);
 		// (bananad: a sleep's end leaves this game stopped)
@@ -3983,6 +4073,8 @@ int main(int argc, char** argv)
 		input.grab(false);
 		if (held && !wasBorrowed) disp.giveBack();
 		if (held) unlink("/run/banana/game.held");
+		if (!home.end && !quit) { appBack(); appAfter(); }	// (the Running list's Show / Hide: the game's views are back where they were)
+		else { appCmdAfter.clear(); appBottom.clear(); }
 		rep.key = Key::NONE;
 		if (home.end || quit)
 		{
@@ -4108,6 +4200,11 @@ int main(int argc, char** argv)
 			batteryEmptyTick(pid);
 			double t = nowMs();
 			homeTap.tick(t);
+			// (a background app shown over the panel - Discord on the bottom screen -: its touches are the app's, and the
+			// panel's idle dim doesn't darken it)
+			appsTick();
+			const bool appOnPanel = appsOn && (banana::apps::shownMask(appPoll.list()) & (1 << panelScreen));
+			if (appOnPanel) bottomIdle.activity(t);
 			if (int a = homeKey ? homeTap.take() : 0)
 			{
 				// (the quick menu wants the bottom screen: the menu's own already when the panel is there)
@@ -4223,6 +4320,7 @@ int main(int argc, char** argv)
 						}
 						if (ev.type == InputEvent::RELEASE) return;
 						if (ev.screen != panelScreen) return;	// touch only on the panel
+						if (appOnPanel) return;	// (an app over it: its own)
 						if (ev.type == InputEvent::TOUCH_MOVE)	// (the GBA companion's pages scroll by drag)
 						{
 							std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4271,6 +4369,21 @@ int main(int argc, char** argv)
 		// (a copy: the Home menu over the game can read the card again, and the library's own is gone then)
 		const SystemDef sd = lib.systemOf(game);
 		std::string rom = lib.gameAt(game).path;
+		if (appsOn)
+			if (std::string bg = backgroundStart(sd, lib.gameAt(game), o.data); !bg.empty())
+			{
+				// a background app (Discord): started beside the menu (or brought forward when it runs), not waited for;
+				// picked from the menu over a stopped game, that game goes on with it
+				logf("starting %s in the background: %s", sd.id.c_str(), bg.c_str());
+				recordEvent("game", "app: %s (%s, in the background)", lib.gameAt(game).title.c_str(), sd.id.c_str());
+				banana::apps::spawn(bg);
+				if (tail) { tail(); tail = nullptr; }
+				appPoll.soon(nowMs(), 500);
+				if (home.on) home.resume = true;
+				be.invalidate();
+				dirty = true; drawn = false;
+				return;
+			}
 		if (home.on)
 		{
 			// picked from the menu over a stopped game: that game itself is gone back to; another ends it and starts
@@ -5134,6 +5247,15 @@ int main(int argc, char** argv)
 				}
 			}
 		}
+		{
+			// the quick menu opened or closed in the menu: over an app shown on the bottom screen, the menu's window raised
+			// for it (before its sheet slides up there) and the app back after
+			static bool quickWas = false;
+			const bool q = !home.on && settingsView.quickOpen();
+			if (q && !quickWas) raiseOverApp();
+			if (!q && quickWas) appBack();
+			quickWas = q;
+		}
 		// the quick menu's sheet up over the menu's bottom screen, or down off it (menuSheet)
 		if (menuSheet.move != 0)
 		{
@@ -5161,6 +5283,20 @@ int main(int argc, char** argv)
 				dirty = true; drawn = false;
 			}
 			std::vector<uint32_t>().swap(menuSheet.px);
+		}
+		if (appsTick()) dirty = true;
+		if (!appCmdAfter.empty() && !home.on && !settingsView.isOpen() && menuSheet.move == 0) appAfter();
+		{
+			// the quick menu up in the menu while an app runs: /run/banana/menu-over-game says so, as over a game (run-discord
+			// hides Discord's on-screen keyboard on the bottom screen meanwhile: it would cover the sheet)
+			static bool overApp = false;
+			const bool over = appsOn && !home.on && settingsView.quickOpen() && !appPoll.list().empty();
+			if (over != overApp)
+			{
+				overApp = over;
+				if (!over) unlink("/run/banana/menu-over-game");
+				else if (FILE* mf = fopen("/run/banana/menu-over-game", "w")) fclose(mf);
+			}
 		}
 		bool want;
 		{

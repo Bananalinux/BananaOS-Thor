@@ -27,6 +27,7 @@
 #include "lang.h"
 #include "battery.h"
 #include "ra_browse.h"
+#include "friends.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -238,6 +239,19 @@ namespace banana
 		void openAchievements();
 		std::string achState() const;	// (tests) "closed", or "<none|working|noset|offline|ok> <items> <unlocked> <selected> <top>"
 		std::string achRows() const;	// (tests) the rows on screen: "title[*]|..." (* unlocked)
+		// the Friends window (settings_friends.cpp): a panel over the main menu's top screen (the host draws it in its
+		// overlay and gives it the input while it is open): the Steam friends, online first, the Steam sign-in, Discord's row
+		void openFriendsWindow(double t);
+		void closeFriendsWindow(double t);	// (it fades out; open until then)
+		bool friendsWindowOpen() const { return frWin; }
+		bool friendsAvailable() const;		// a Steam tool on this handheld (the window has something to show)
+		static std::string friendsFile();	// the steam tool's list (BANANA_PC, else /data/pc: pc/steam/friends.tsv)
+		std::string friendsState() const;	// (tests) "closed", or "[closing ]user=... friends=n online=n sel= top= rows= shown=a|b|..."
+		bool friendsWindowTick(double t);	// its sign-in, its list, its fade: true when it is to be drawn again
+		int friendsWindowWake(double t) const;	// ms until it wants to look again (-1: not open)
+		Result pressFriendsWindow(Key k, double t);
+		Result touchFriendsWindow(int phase, float x, float y, double t);	// top screen, canvas px; phase 0 down, 1 move, 2 up
+		void drawFriendsWindow(double t);	// (the host's overlay on the top screen)
 		std::string gameKey, gameName, gameSort;
 		// the display's colour table (main: Display::setColors), for Screen colours: off while its page is up, the saved
 		// values when it closes
@@ -503,6 +517,37 @@ namespace banana
 		rnds::TexPtr achBadge(const std::string& name, bool earned);
 		void achRow(const SPal& p, const RaItem& it, float y, bool on);
 		void achPlaceholder(const SPal& p, bool earned, float x, float y, float size);
+		// ---- the Friends window (settings_friends.cpp)
+		bool frWin = false;
+		double frWinAt = 0, frWinCloseAt = -1;	// when it opened, when it began to close (-1: it isn't closing)
+		int frVis = 6;					// the rows the window has room for (as last drawn)
+		bool frDown = false, frDragged = false;
+		float frDownX = 0, frDownY = 0;
+		int frDownTop = 0;
+		std::vector<friends::Friend> frList;
+		std::vector<friends::Row> frRows;
+		int frSel = 0, frTop = 0;
+		long long frMtime = 0;			// friends.tsv's time as last read (0: none)
+		bool frLoaded = false;			// the list read, or asked for and answered, once
+		double frAskAt = 0;				// when the list is asked for again (every 60 s while the page is open)
+		std::string frLine;				// the steam tool's last answer ("friends <n> online <m>", "failed <why>")
+		std::string frUserWas;			// the Steam account when the rows were made (a sign-in on the page changes them)
+		wifi::Job frJob;
+		std::map<std::string, rnds::TexPtr> frTex;	// avatar textures by file
+		bool discordInstalled() const;
+		std::string discordApp() const;	// the Discord app's shelf entry ("" none)
+		void frBuild();
+		void frKeep();
+		void frRefresh();
+		bool pollFriends(double t);
+		rnds::TexPtr frAvatar(const std::string& file);
+		Result frActivate(double t);
+		float frWinShown(double t) const;	// 0..1: how far in it is (the fade)
+		void frWinRect(float& x, float& y, float& w, float& h) const;
+		void frBadge(const std::string& letter, uint32_t rgb, float x, float y, float size, float a);
+		void frPicture(const friends::Friend& f, float x, float y, float size, float a);
+		void frWinRow(const SPal& p, const friends::Row& r, float x, float y, float w, bool on, float a);
+		void frWinQr(const SPal& p, float x, float y, float w, float h, float a);
 		std::string pgScraped;	// the game's title without its own name (the page's name compares with it)
 		bool pgArtDone = false;	// a cover fetched on the page: the library read again when it closes
 		std::vector<PgRow> pgRows;

@@ -90,6 +90,9 @@ namespace banana
 		// none; the host opens it (Settings' game page, then its Achievements page) and clears it
 		int pendingAchievements() const { return achGame; }
 		void clearAchievements() { achGame = -1; }
+		// the Friends page asked for (a tap on the Thor theme's friends icon); the host opens it and clears it
+		bool pendingFriends() const { return friendsAsked; }
+		void clearFriends() { friendsAsked = false; }
 		const Shelf& shelf(int i) const { return shelves[i]; }
 		int currentShelf() const { return lib; }
 		// the game's own system and entry, for a game of the current shelf (favourites point into their system)
@@ -128,6 +131,7 @@ namespace banana
 		void backToHome() override {}
 		void launch(int game) override { launchGame = game; }
 		void openAchievements(int game) override { achGame = game; }
+		void openFriends() override { friendsAsked = true; }
 		void toggleSystemFav(int sys) override;
 		void toggleGameFav(int game) override;
 		int resumeGame(int sys) override;
@@ -159,6 +163,7 @@ namespace banana
 		std::map<std::string, Titles> titles;
 		std::set<std::string> matched;				// "<system>/<file name without .ext>": a cover picked by name (#28)		// "<system>/<rel>": the game page's name and sort title
 		int lib = 0, home = 0, launchGame = -1, achGame = -1;
+		bool friendsAsked = false;
 		bool changed = false;
 		std::string query;
 

@@ -441,6 +441,8 @@ fi
 . "$HERE/tests/thor-power.sh"
 # the game launch animation on the Thor (on, skipped, off)
 . "$HERE/tests/thor-launch.sh"
+# the Friends page (Steam friends, the sign-in from it, Discord's row) and the status bar's friends icon
+. "$HERE/tests/thor-friends.sh"
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,
 # kept in ROCKNIX's settings as EmulationStation keeps them
@@ -561,6 +563,8 @@ make -s -C "$HERE" tests/lang-raw-test >/dev/null && "$HERE/tests/lang-raw-test"
 make -s -C "$HERE" tests/eq-test >/dev/null && "$HERE/tests/eq-test" > "$OUT/eq-test.log" || { echo "FAIL the speaker EQ: $(grep FAIL "$OUT/eq-test.log" | head -3)"; fail=1; }
 # the menu's WAV reader: a theme's broken sample rate is refused, not divided by
 make -s -C "$HERE" tests/wav-test >/dev/null && "$HERE/tests/wav-test" "$OUT" 2> "$OUT/wav-test.log" || { echo "FAIL the menu's WAV reader: $(grep FAIL "$OUT/wav-test.log" | head -3)"; fail=1; }
+# the Friends page's data: friends.tsv read, the Online / Offline rows, the words for each state
+make -s -C "$HERE" tests/friends-test >/dev/null && "$HERE/tests/friends-test" 2> "$OUT/friends-test.log" || { echo "FAIL the Friends page's data: $(grep FAIL "$OUT/friends-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/lang-test >/dev/null && "$HERE/tests/lang-test" "$HERE/assets/lang" 2> "$OUT/lang-test.log" || { echo "FAIL the menu's languages: $(grep FAIL "$OUT/lang-test.log" | head -3)"; fail=1; }
 # every icon the theme's systems.cfg names is there (Poketool's tile pointed at the old Bank & Trade logo)
 awk '!/^#/ && NF >= 3 && $2 != "-" { print $2 }' "$HERE/assets/rnds/systems.cfg" | while read -r ic; do

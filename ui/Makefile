@@ -13,7 +13,7 @@ SRC = src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/kms.cpp src/pa
 # (the DS Pokémon companion: the overlay BananaDS shows, its pages, the ROM reader, the guide data)
 SRC += src/bovl.c src/nds/overlay.cpp src/nds/pages.cpp src/nds/model.cpp src/nds/nitro.cpp src/nds/rom.cpp src/nds/townmap.cpp src/nds/guide.cpp src/nds/ram.cpp src/nds/logic.cpp src/nds/session.cpp src/nds/romfile.cpp src/gba/gen3live.cpp src/gba/host.cpp src/gba/panel.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp src/gba/gen3map.cpp src/gba/expansion.cpp
 # (Bshare's pages: its helper, banana-bshare, does the network)
-SRC += src/settings_bshare.cpp src/ra_browse.cpp src/settings_achievements.cpp
+SRC += src/settings_bshare.cpp src/ra_browse.cpp src/settings_achievements.cpp src/friends.cpp src/settings_friends.cpp
 # (Files' servers: their pages, and the bits of banana-fetch they share with it; no network in banana-ui itself)
 SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 PKGS = freetype2 libdrm zlib
@@ -120,6 +120,10 @@ tests/eq-test: tests/eq-test.c src/eq/eq.h
 # the menu's WAV reader on theme sounds (tests/run.sh runs it)
 tests/wav-test: tests/wav-test.cpp src/sound.cpp src/sound.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/wav-test.cpp -lpthread
+
+# the Friends page's data (tests/run.sh runs it)
+tests/friends-test: tests/friends-test.cpp src/friends.cpp src/friends.h src/lang.cpp src/lang.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/friends-test.cpp src/friends.cpp src/lang.cpp -lpthread
 
 # the menu's language lookup on the shipped translations (tests/run.sh runs it)
 tests/lang-test: tests/lang-test.cpp src/lang.cpp src/lang.h

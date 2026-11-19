@@ -1668,6 +1668,7 @@ namespace banana
 		closeBshare();
 		closeServers();	// (banana-fetch's session: its answers wake the loop through the worker's eventfd)
 		achTex.clear();	// (the Achievements page's badges)
+		frTex.clear();	// (the Friends page's avatars)
 	}
 
 	// the sd2 script again, under bananad's lock (Files: a roms folder made on the second card, offered to the library).

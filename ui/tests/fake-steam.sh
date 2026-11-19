@@ -82,6 +82,17 @@ login-qr)
     ;;
 code) printf '%s\n' "$2" > "$RUN/fake-steam.code" ;;
 cancel) : > "$RUN/fake-steam.cancel" ;;
-logout) rm -f "$RUN/fake-steam.user" "$RUN/fake-steam.games" ;;
+logout) rm -f "$RUN/fake-steam.user" "$RUN/fake-steam.games"; [ -n "$BANANA_PC" ] && rm -f "$BANANA_PC/steam/friends.tsv" ;;
 library) sleep 0.2; echo 3 > "$RUN/fake-steam.games"; echo "games 3" ;;
+friends)
+    # the friends list: $FAKE_STEAM_FRIENDS (a friends.tsv) into $BANANA_PC/steam as the real tool writes it, after
+    # $FAKE_STEAM_FRIENDS_WAIT seconds (default 0.1); "fail": Steam not answering (the last list kept)
+    sleep "${FAKE_STEAM_FRIENDS_WAIT:-0.1}"
+    [ -s "$RUN/fake-steam.user" ] || { echo "failed not logged in"; exit 1; }
+    [ "$FAKE_STEAM_FRIENDS" = fail ] && { echo "failed Steam could not be reached"; exit 1; }
+    [ "$FAKE_STEAM_FRIENDS" = relogin ] && { echo "failed Steam gave no access token (log in again)"; exit 1; }
+    mkdir -p "${BANANA_PC:?}/steam"
+    cp "$FAKE_STEAM_FRIENDS" "$BANANA_PC/steam/friends.tsv.new" && mv "$BANANA_PC/steam/friends.tsv.new" "$BANANA_PC/steam/friends.tsv"
+    echo "friends $(grep -c . "$BANANA_PC/steam/friends.tsv") online $(cut -f2 "$BANANA_PC/steam/friends.tsv" | grep -vc offline)"
+    ;;
 esac

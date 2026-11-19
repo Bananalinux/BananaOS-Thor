@@ -26,12 +26,21 @@
 #                             | stopped. A download that didn't end well leaves the entry as it was: picking the
 #                             game again goes on from what is on the card
 #   steam stop <app id>       stop that download (what is on the card stays; install goes on from it)
+#   steam friends             the account's Steam friends in pc/steam/friends.tsv (only the owner can read it), online
+#                             ones first: <steamid> TAB <state> TAB <name> TAB <avatar file> TAB <app id> TAB <game> TAB
+#                             <last seen>; state online|busy|away|snooze|trade|play|offline; the game only when the
+#                             friend lets friends see it (Steam leaves it out otherwise). Says "friends <n> online <m>";
+#                             Steam not answering: "failed <why>", exit 1, the last list kept. Asked with the login's
+#                             token (no Web API key): IFriendsListService/GetFriendsList, then
+#                             IPlayerService/GetPlayerLinkDetails 100 friends a call; the avatars (64 px) fetched once
+#                             each into pc/steam/avatars
 #   steam art                 box art for the shelf's games that have none: Steam's by app id; a game copied by hand
 #                             by its name from Steam's store search, then SteamGridDB when the owner has a key
 #                             (accounts.conf: sgdb_key)
 #
 # (host tests: BANANA_PC, BANANA_PC_ROMS, BANANA_RUN, BANANA_DATA as pc-games; BANANA_STEAM_DD for the downloader,
-# BANANA_STEAM_API / BANANA_STEAM_STORE / BANANA_STEAM_CDN / BANANA_SGDB for the four sites)
+# BANANA_STEAM_API / BANANA_STEAM_STORE / BANANA_STEAM_CDN / BANANA_SGDB for the four sites, BANANA_STEAM_AVATARS for
+# the friends' avatars)
 PC=${BANANA_PC:-/data/pc}
 ROMS=${BANANA_PC_ROMS:-/data/roms/pc}
 RUN=${BANANA_RUN:-/run/banana}
@@ -47,6 +56,7 @@ API=${BANANA_STEAM_API:-https://api.steampowered.com}
 STORE=${BANANA_STEAM_STORE:-https://store.steampowered.com}
 CDN=${BANANA_STEAM_CDN:-https://shared.steamstatic.com/store_item_assets/steam/apps}
 SGDB=${BANANA_SGDB:-https://www.steamgriddb.com/api/v2}
+AVATARS=${BANANA_STEAM_AVATARS:-https://avatars.steamstatic.com}
 STATE=$RUN/steam.state
 IN=$RUN/steam.in
 OUT=$RUN/steam.out
@@ -275,7 +285,8 @@ cancel)
     ;;
 logout)
     rm -rf "${ST:?}/home"
-    rm -f "$ST/library.tsv" "$STATE"
+    rm -f "$ST/library.tsv" "$ST/friends.tsv" "$STATE"
+    rm -rf "${ST:?}/avatars"
     acc_set steam_user
     echo "logged out"
     ;;
@@ -414,6 +425,83 @@ art)
         # (none found: not asked again at every start; delete media/box/<Game>.jpg.none to try again)
         : > "$box.none"
     done
+    ;;
+friends)
+    U=$(acc steam_user)
+    [ -n "$U" ] || die "failed not logged in"
+    T=$(token)
+    [ -n "$T" ] || die "failed no login token (log in again)"
+    mkdir -p "$ST/avatars"
+    # (the token on stdin, never on a command line or in the log; Steam's errors logged as their HTTP status only)
+    printf '%s' "$T" | BANANA_ST="$ST" BANANA_AVATARS="$AVATARS" python3 -I -c '
+import sys, os, json, base64, urllib.request, urllib.parse, urllib.error
+api, st, av = os.environ["BANANA_STEAM_API"], os.environ["BANANA_ST"], os.environ["BANANA_AVATARS"]
+os.umask(0o077)
+tok = sys.stdin.read().strip()
+def fail(why):
+    print("failed " + why); sys.exit(1)
+def call(name, path, data=None, **q):
+    url = api + path + ("?" + urllib.parse.urlencode(q) if q else "")
+    body = urllib.parse.urlencode(data).encode() if data else None
+    try: return json.load(urllib.request.urlopen(urllib.request.Request(url, body), timeout=30)).get("response", {})
+    except urllib.error.HTTPError as e: sys.stderr.write("steam friends: %s: HTTP %d\n" % (name, e.code)); fail("Steam answered %d" % e.code)
+    except Exception as e: sys.stderr.write("steam friends: %s: %s\n" % (name, type(e).__name__)); fail("Steam could not be reached")
+try:
+    p = tok.split(".")[1]
+    sid = str(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["sub"])
+except Exception: fail("the login token is not readable (log in again)")
+access = call("GenerateAccessTokenForApp", "/IAuthenticationService/GenerateAccessTokenForApp/v1/",
+              {"refresh_token": tok, "steamid": sid}).get("access_token")
+if not access:
+    sys.stderr.write("steam friends: GenerateAccessTokenForApp: no access_token in the answer\n"); fail("Steam gave no access token (log in again)")
+fl = call("GetFriendsList", "/IFriendsListService/GetFriendsList/v1/", access_token=access).get("friendslist", {})
+ids = [str(f["ulfriendid"]) for f in fl.get("friends", []) if f.get("efriendrelationship") == 3 and f.get("ulfriendid")]
+acc = {}
+for i in range(0, len(ids), 100):
+    q = {"access_token": access}
+    q.update({"steamids[%d]" % j: s for j, s in enumerate(ids[i:i + 100])})
+    for a in call("GetPlayerLinkDetails", "/IPlayerService/GetPlayerLinkDetails/v1/", **q).get("accounts", []):
+        pub = a.get("public_data", {})
+        if pub.get("steamid"): acc[str(pub["steamid"])] = a
+games = {}
+try:
+    for l in open(os.path.join(st, "library.tsv"), encoding="utf-8"):
+        k, _, v = l.rstrip("\n").partition("\t"); games[k] = v
+except OSError: pass
+STATES = {0: "offline", 1: "online", 2: "busy", 3: "away", 4: "snooze", 5: "trade", 6: "play"}
+clean = lambda t: " ".join(str(t).split())
+rows = []
+for s in ids:
+    a = acc.get(s, {}); pub = a.get("public_data", {}); prv = a.get("private_data", {})
+    state = STATES.get(prv.get("persona_state", 0), "online")
+    sha = pub.get("sha_digest_avatar") or ""
+    try: sha = sha if len(sha) == 40 and all(c in "0123456789abcdef" for c in sha) else base64.b64decode(sha).hex()
+    except Exception: sha = ""
+    pic = ""
+    if len(sha) == 40 and sha.strip("0"):
+        pic = os.path.join(st, "avatars", sha + ".jpg")
+        if not os.path.isfile(pic):
+            try:
+                d = urllib.request.urlopen(av + "/" + sha + "_medium.jpg", timeout=20).read()
+                with open(pic + ".part", "wb") as f: f.write(d)
+                os.replace(pic + ".part", pic)
+            except Exception: pic = ""
+    app = game = ""
+    if state != "offline" and not prv.get("game_is_private"):
+        gid = int(prv.get("game_id") or 0)
+        if gid:
+            app = str(gid & 0xffffff) if gid & 0xffffff else ""
+            game = clean(prv.get("game_extra_info") or games.get(app, ""))
+    rows.append((state == "offline", clean(pub.get("persona_name") or s).casefold(),
+                 [s, state, clean(pub.get("persona_name") or s), pic, app, game, str(prv.get("last_seen_online") or "")]))
+rows.sort(key=lambda r: r[:2])
+out = os.path.join(st, "friends.tsv")
+with open(out + ".new", "w", encoding="utf-8") as f:
+    for r in rows: f.write("\t".join(r[2]) + "\n")
+os.chmod(out + ".new", 0o600)
+os.replace(out + ".new", out)
+print("friends %d online %d" % (len(rows), sum(1 for r in rows if not r[0])))
+' 2>> "$LOG"
     ;;
 *)
     sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-

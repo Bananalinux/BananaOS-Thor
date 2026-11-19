@@ -372,13 +372,33 @@
               ] }
           ] }
     ] }
+    ,
+    // the Friends window's button (the owner, 2026-11-19: the main menu's top screen, its bottom-left corner): the icon,
+    // "Friends" and how many Steam friends are online, its key (R3, the right stick pressed); tapped or R3: the window
+    // over the menu (settings_friends.cpp). Only where there is one (friends: -2 none, -1 not signed in to Steam, else
+    // how many are online)
+    "friendsbtn": { "type": "group", "x": "=64 * v", "y": "=944 * v", "h": "=72 * v", "layout": "row", "align": "center", "gap": "=14 * v",
+      "radius": "=36 * v", "border": "=2 * v", "borderColor": "=hair",
+      "gradient": { "angle": 180, "stops": [ "=matLit", "=matLit + ' ' + (litPx * 100 / 72) + '%'", "=mat0 + ' ' + (litPx * 100 / 72) + '%'", "=mat1 + ' 70%'", "=mat2" ] },
+      "visible": "=friends > -2 && (view == 'home' || view == 'library')", "opacity": "=1 - leave", "onTap": "friends",
+      "children": [
+        { "type": "rect", "w": "=10 * v", "h": 1 },
+        { "type": "image", "src": "thor-oled/friends-40.png", "fit": "fill", "w": "=40 * v", "h": "=40 * v", "tint": "=friends > 0 ? ink : ink2" },
+        { "type": "text", "text": "Friends", "font": "inter-medium", "size": "=30 * v", "color": "=ink" },
+        { "type": "group", "layout": "row", "align": "center", "gap": "=8 * v", "visible": "=friends > 0", "children": [
+          { "type": "rect", "w": "=12 * v", "h": "=12 * v", "radius": "=6 * v", "fill": "#8bc34a" },
+          { "type": "text", "text": "{friends}", "font": "inter-medium", "size": "=30 * v", "color": "=ink2" }
+        ] },
+        { "use": "key", "with": { "k": "R3", "mode": 0, "u": "=v" } },
+        { "type": "rect", "w": "=14 * v", "h": 1 }
+      ] }
   },
 
   "screens": {
     // the screensaver: both screens raining logos (setSaver; nothing else drawn meanwhile)
     "saver": { "top": [ { "use": "logorain", "with": { "n": 40, "seed": 0 } } ], "bottom": [ { "use": "logorain", "with": { "n": 20, "seed": 100 } } ] },
-    // the status bar over every view
-    "all": { "top": [ { "use": "statusbar" } ] },
+    // the status bar over every view; the Friends button on the main menu (its own "visible")
+    "all": { "top": [ { "use": "statusbar" }, { "use": "friendsbtn" } ] },
 
     // under Settings, the setup, the keyboard and the lists (the engine's own pages): the status bar
     "settings": { "top": [ { "use": "statusbar" } ] },

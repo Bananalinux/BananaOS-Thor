@@ -7,7 +7,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "..", "make-thor-readme-art.py")
-NAMES = ["home", "gba", "ps1", "game-page", "achievements", "quick", "settings"]
+NAMES = ["home", "gba", "ps1", "friends", "game-page", "achievements", "quick", "settings"]
 fails = 0
 
 
@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as d:
         check(r.returncode == 0, f"run {run} exits 0 ({r.stderr.strip()[-200:]})")
         sums.append({f: hashlib.sha256(open(os.path.join(out, f), "rb").read()).hexdigest() for f in sorted(os.listdir(out))})
     want = {"hero.webp", "social-preview.png"} | {f"shot-{n}.webp" for n in NAMES} | \
-           {f"card-{n}.webp" for n in ("box3d", "achievements", "tabs", "quick", "settings", "themes")} | \
+           {f"card-{n}.webp" for n in ("box3d", "achievements", "tabs", "quick", "settings", "friends", "ds", "themes")} | \
            {f"nav-{n}.webp" for n in ("highlights", "screenshots", "install", "what-works", "faq", "credits")}
     check(set(sums[0]) == want, f"every picture made ({len(sums[0])} of {len(want)})")
     check(sums[0] == sums[1], "the same bytes twice")

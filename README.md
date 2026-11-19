@@ -41,12 +41,16 @@ Anbernic RG DS and RG DS Plus. The menu, its tools and its themes are shared. Th
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/thor/card-box3d.webp" width="100%" alt="Box art in 3D: the selected game's box turns in 3D over a video of the game"></td>
+    <td width="50%"><img src="docs/thor/card-box3d.webp" width="100%" alt="Box art in 3D: realistic cases with printed spines, swaying slowly over the game's video"></td>
     <td width="50%"><img src="docs/thor/card-achievements.webp" width="100%" alt="RetroAchievements: progress and badges while you browse, every achievement a tap away"></td>
   </tr>
   <tr>
     <td><img src="docs/thor/card-tabs.webp" width="100%" alt="Made for two screens: system tabs and the game shelf below, the game itself on top"></td>
     <td><img src="docs/thor/card-quick.webp" width="100%" alt="Thor button quick menu: both screens' brightness, volume, fan, Wi-Fi and Power off, in a game too"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/thor/card-friends.webp" width="100%" alt="Friends on the top screen: Steam friends online and what they play; Discord opens as an app"></td>
+    <td><img src="docs/thor/card-ds.webp" width="100%" alt="Nintendo DS your way: BananaDS or DraStic for the whole tab or one game, set on its page"></td>
   </tr>
   <tr>
     <td><img src="docs/thor/card-settings.webp" width="100%" alt="Settings for ROCKNIX: emulators, sleep, battery, USB mode and hotkeys on ROCKNIX's own keys"></td>
@@ -65,15 +69,15 @@ Captured on an AYN Thor and drawn in the Thor, the top screen above the bottom o
   </tr>
   <tr>
     <td align="center"><img src="docs/thor/shot-ps1.webp" width="100%" alt="The PlayStation tab"><br><sub>PlayStation, through ROCKNIX's emulators.</sub></td>
+    <td align="center"><img src="docs/thor/shot-friends.webp" width="100%" alt="The Friends window over the top screen: Discord's row and the Steam sign-in row"><br><sub>The Friends window (R3 or a tap): Steam friends and Discord.</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/thor/shot-game-page.webp" width="100%" alt="A game's page with its achievements row and ROCKNIX's options for the game"><br><sub>A game's page (X): achievements and ROCKNIX's options for it.</sub></td>
+    <td align="center"><img src="docs/thor/shot-achievements.webp" width="100%" alt="A game's achievements page: the selected achievement on the top screen, seven of the list on the bottom screen"><br><sub>Every unlocked and locked achievement.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/thor/shot-achievements.webp" width="100%" alt="A game's achievements page: the selected achievement on the top screen, the list on the bottom screen"><br><sub>Every unlocked and locked achievement.</sub></td>
     <td align="center"><img src="docs/thor/shot-quick.webp" width="100%" alt="The quick menu on the bottom screen: brightness and volume sliders, tiles, CPU and GPU"><br><sub>The quick menu (Thor button).</sub></td>
-  </tr>
-  <tr>
     <td align="center"><img src="docs/thor/shot-settings.webp" width="100%" alt="Settings: the groups as tiles on the bottom screen, the selected group's description on the top screen"><br><sub>Settings.</sub></td>
-    <td></td>
   </tr>
 </table>
 
@@ -134,8 +138,9 @@ that ROCKNIX, or go back to the ROCKNIX you had.
 **The menu**
 
 - A home screen of system tabs over the games, and an Apps tab (Steam, ROCKNIX's tools and ports, and other apps).
-- Top screen: the selected game's box art as a 3D box, its video (or a screenshot) behind it, play count, last played
-  and play time. The pictures crossfade as you move.
+- Top screen: the selected game's box as a realistic 3D case, its video (or a screenshot) behind it, play count, last
+  played and play time. The case's spine is printed with the system's name and the game's title, DS games come in a DS
+  case, and the case sways slowly while you rest on a game. The pictures crossfade as you move.
 - RetroAchievements while browsing, with your RetroAchievements account set: the game's progress and badges on the top
   screen, and an Achievements page with every unlocked and locked achievement (X on a game > Achievements, or tap the
   trophy). The list fills the bottom screen, seven to a page.
@@ -146,10 +151,21 @@ that ROCKNIX, or go back to the ROCKNIX you had.
 - The BananaOS boot animation on the bottom screen while ROCKNIX starts, with the top screen dark until the menu is up.
 - The menu's translations: English, Simplified Chinese, Russian, Italian, Finnish and Spanish.
 
+**Friends**
+
+- A Friends button in the top screen's bottom-left corner (tap it, or press R3) opens the Friends window over the menu.
+- Steam: your friends online and offline, what they are playing (when they let friends see it) and when they were
+  last online, read with the Steam app's sign-in on the Thor. Signed out, the window offers "Sign in to Steam" and shows the Steam
+  app's QR code.
+- Discord: an app in the Apps tab, through [Legcord](https://github.com/Legcord/Legcord), downloaded the first time you
+  open it (its checksum is pinned). You sign in to Discord itself. Discord lets no other app list your Discord friends,
+  so the window's Discord row opens Discord.
+
 **The Thor button and the quick menu**
 
 - A tap opens the quick menu in the menu and in games: brightness for each screen, volume, performance mode, fan and
   stick lights, Wi-Fi, Bluetooth, a screenshot of both screens, Power off and, in a game, Quit game.
+- In the menu it bounces up as it opens. A tap anywhere on a tile works, and the brightness and volume sliders follow your finger.
 - In a game, holding it for 2 seconds brings the whole menu up over the paused game.
 
 **Nintendo DS**
@@ -171,6 +187,11 @@ that ROCKNIX, or go back to the ROCKNIX you had.
 - An on-screen card for volume and brightness changes.
 - Files: browse the card, SFTP and SMB shares.
 
+**Testing**
+
+- Stress-test ROMs for several emulators and the Thor's sweep kit are in [tools/stress-roms](tools/stress-roms). In
+  the first sweep the GBA, NES, SNES, Game Boy, Mega Drive, PICO-8 and DS stress ROMs ran at full speed.
+
 ### Known limits
 
 - Alpha, tested on one Thor.
@@ -180,6 +201,7 @@ that ROCKNIX, or go back to the ROCKNIX you had.
   suspend (ROCKNIX keeps that off on SM8550), so it uses more battery than a suspended handheld would.
 - At power-on the top screen shows the ROCKNIX logo. OpenABL draws it before Linux starts, and the BananaOS animation
   only appears on the bottom screen.
+- The Steam friends list is tested on the PC so far. On the Thor only the signed-out window has been checked.
 - No web browser.
 - Not every ROCKNIX emulator has been started from this menu yet.
 - A ROCKNIX update can break the sideload until it is rebuilt (see [ROCKNIX updates](#rocknix-updates)).
@@ -201,6 +223,10 @@ EmulationStation and says why (see [ROCKNIX updates](#rocknix-updates)).
 **Why is there no download?**
 It is an alpha, built against one ROCKNIX build. For now you build it on a PC and install it over SSH (see
 [Install](#install)).
+
+**Do I need a Steam or Discord account?**
+No. Without one the Friends window just offers to sign in. The menu never asks for a Discord password or token:
+Discord runs as its own app.
 
 **Which emulator runs my DS games?**
 BananaDS or DraStic, set for the whole DS tab or for one game on its page (X). ROCKNIX's standalone melonDS isn't

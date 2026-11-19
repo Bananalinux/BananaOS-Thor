@@ -39,6 +39,7 @@ SHOTS = [  # (name, caption): the README's screenshot table, in its order
     ("home", "The DS tab: the game's box and its achievements on top, the shelf below"),
     ("gba", "Game Boy Advance: the box in 3D over the game's video"),
     ("ps1", "PlayStation, through ROCKNIX's emulators"),
+    ("friends", "The Friends window (R3 or tap): Steam friends and Discord"),
     ("game-page", "A game's page (X): achievements and ROCKNIX's options for it"),
     ("achievements", "Every unlocked and locked achievement"),
     ("quick", "The quick menu (Thor button)"),
@@ -48,7 +49,7 @@ SHOTS = [  # (name, caption): the README's screenshot table, in its order
 # the highlight cards: (name, icon, title, text, (shot, screen, crop box in the grab's pixels) or None); screen "both":
 # the two screens side by side, whole
 CARDS = [
-    ("box3d", "states", "Box art in 3D", "The selected game's box turns in 3D over a video of the game.",
+    ("box3d", "states", "Box art in 3D", "Realistic cases with printed spines, swaying slowly over the game's video.",
      ("gba", "top", (0, 190, 1920, 920))),
     ("achievements", "trophy", "RetroAchievements", "Progress and badges while you browse, every achievement a tap away.",
      ("home", "top", (790, 700, 1790, 1080))),
@@ -58,12 +59,16 @@ CARDS = [
      ("quick", "bot", (0, 302, 1240, 773))),
     ("settings", "chip", "Settings for ROCKNIX", "Emulators, sleep, battery, USB mode and hotkeys on ROCKNIX's own keys.",
      ("settings", "bot", (0, 0, 1240, 471))),
+    ("friends", "user", "Friends on the top screen", "Steam friends online and what they play; Discord opens as an app.",
+     ("friends", "top", (290, 90, 1630, 600))),
+    ("ds", "play", "Nintendo DS your way", "BananaDS or DraStic for the whole tab or one game, set on its page.",
+     ("game-page", "bot", (0, 128, 1240, 599))),
     ("themes", "palette", "Four OLED themes", "True black, so the pixels around each card stay off.", None),
 ]
 
 NAV = [  # (name, icon, label): the pills under the hero, each a link to a section of the README
     ("highlights", "list", "Highlights"), ("screenshots", "camera", "Screenshots"), ("install", "load", "Install"),
-    ("what-works", "check", "What works"), ("faq", "info", "FAQ"), ("credits", "user", "Credits"),
+    ("what-works", "check", "What works"), ("faq", "info", "FAQ"), ("credits", "text", "Credits"),
 ]
 
 

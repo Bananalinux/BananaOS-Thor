@@ -127,14 +127,15 @@ grep -q '^sgdb_key=KEY123$' "$TS/data/accounts.conf" || { echo "FAIL thor accoun
 # game's mode is kept for the game; a tap on a slider sets its level; the meters show what the sysstat tool says; B closes
 printf '#!/bin/sh\nprintf "cpu=20\\ncpu_mhz=2710\\ncpu_c=50\\ngpu=4\\ngpu_mhz=680\\ngpu_c=44\\nmem_used_mb=2048\\nmem_total_mb=7300\\nmem_pct=28\\npower_mw=3300\\npower_state=Charging\\nbattery=100\\nfan_pct=16\\n"\n' > "$TS/sysstat"; chmod +x "$TS/sysstat"
 # (over a game, Quit game is the first tile: A on it asks the Home menu to end the game, main.cpp's homeMenu)
-ts_run quick "home 0; quick $TS/roms/nds/Peel Quest.nds; quickstate; shot quick; press down; press down; press down; quickstate; press a; press right; press a; quickstate; press right; press a; quickstate; press up; quickstate; touch 1 320 130; quickstate; press b; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_run quick "home 0; quick $TS/roms/nds/Peel Quest.nds; quickstate; shot quick; press down; press down; press down; quickstate; press a; press right; press a; quickstate; press right; press a; quickstate; press up; quickstate; touch 1 435 130; quickstate; press b; quickstate" BANANA_SYSSTAT="$TS/sysstat"
 ts_check quick "quickstate: sel=0 top=[0-9]* bottom=[0-9]* volume=[0-9]* quit perf= fan=[a-z]* leds=[a-z]* leds_level=[a-z]* leds_effect=[a-z]*"
 ts_check quick "quickstate: sel=3 .* quit perf= "
 ts_check quick "press a: settings result 13"
 ts_check quick "quickstate: sel=4 .* perf=powersave fan=moderate"
 ts_check quick "quickstate: sel=5 .* perf=powersave fan=a"
 ts_check quick "quickstate: sel=2 "
-ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=60 "
+# (the tap at seven tenths of the Volume slider: 70; the old hit test, drawn and tested at two scales, made it 60 at a half)
+ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=70 "
 ts_check quick "quickstate: closed"
 # the battery the status bar shows: the handheld's, not a paired controller's (scope Device: the Thor's DualSense
 # lists as ps-controller-battery-...; five of them here, so whichever order the directory gives, one comes first)
@@ -158,6 +159,32 @@ ts_run quickshot "home 0; quick; press down; press down; press down; press down;
 ts_check quickshot "press a: settings closed"
 ts_check quickshot "quickstate: closed"
 grep -qx 'shot 0.3' "$TS/shot.log" 2>/dev/null || { echo "FAIL thor quick menu: the screenshot tool wasn't run ($(cat "$TS/shot.log" 2>/dev/null))"; fail=1; }
+# a tap anywhere on a tile or a slider is its own (the owner, 2026-11-19: only the icon took a tap): the board is hit-tested
+# at the scale it was drawn at. Taps (640x480 px of the bottom screen's canvas): the Bottom screen slider at a half and at
+# nine tenths of its width, the Stick lights tile (right column) by its text, the Light effect tile (middle) near its
+# right edge, where the old hit test found the Wi-Fi tile
+ts_run quicktouch "home 0; quick; shot quicktouch; quickstate; touch 1 320 97; quickstate; touch 1 549 97; quickstate; touch 1 541 207; quickstate; touch 1 402 269; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=500 "
+ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=900 "
+ts_check quicktouch "quickstate: sel=5 .* leds=yellow .* wifi=on "
+ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe wifi=on "
+ts_not quicktouch "wifi=off"
+# a slider follows the finger (the owner: "brightness sliders for screens are not smooth when dragging your finger"):
+# down at nine tenths of Bottom screen, moved to a half, then to three tenths, lifted there. The level is live as the
+# finger goes (drag=), kept at the lift; the plate drawn under the finger mid-drag ($OUT/thor-st-quickdrag-bot.png)
+ts_run quickdrag "home 0; quick; shot quickdrag0; tdown 550 97; quickstate; tmove 400 97; tmove 320 97; quickstate; shot quickdrag; tmove 205 97; quickstate; tup 205 97; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickdrag "tdown 550 97: settings result 1"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=900$"
+ts_check quickdrag "tmove 320 97: moved"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=500$"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=300$"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=300 .* power$"
+ts_not quickdrag "bottom=300 .* drag="	# (kept only at the lift)
+# closed (B) under a dragging finger: the level kept stays (the live one put back), and the slider is let go
+ts_run quickdrag-close "home 0; quick; shot qdc; tdown 549 97; tmove 100 97; quickstate; press b; quickstate; quick; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickdrag-close "quickstate: sel=1 top=[0-9]* bottom=300 .* drag=100$"
+ts_check quickdrag-close "quickstate: closed"
+ts_check quickdrag-close "quickstate: sel=0 top=[0-9]* bottom=300 .* power$"
 ts_run quickpower-rgds "home 0; quick; quickstate" BANANA_BOARD=rgds BANANA_SYSSTAT="$TS/sysstat"
 ts_not quickpower-rgds "quickstate: .* power"
 ts_check quickpower-rgds "quickstate: sel=0 "

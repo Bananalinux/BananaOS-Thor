@@ -103,37 +103,46 @@ namespace banana
 		return n;
 	}
 
-	// what the handheld is doing (the sysstat tool's lines, name=value): asked again a second after the last answer
+	// what the handheld is doing (the sysstat tool's lines, name=value): asked again a second after the last time, in the
+	// background (the tool takes ~100 ms on the Thor: waited for here, the menu stood still once a second, presses and
+	// all); the headless test's settings run it at once
 	bool Settings::quickPoll(double t)
 	{
 		if (page != QUICK || !mOpen || !qBoard) return false;
-		if (qStatAt > 0 && t - qStatAt < 1000) return false;
-		qStatAt = t;
-		const char* e = getenv("BANANA_SYSSTAT");
-		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
-		std::map<std::string, std::string> got;
-		if (FILE* f = popen(("'" + tool + "' 2>/dev/null").c_str(), "r"))
+		bool changed = false;
+		auto took = [&]
 		{
-			char ln[160];
-			while (fgets(ln, sizeof ln, f))
+			std::string out;
+			if (!qStatJob.take(out)) return;
+			std::map<std::string, std::string> got;
+			size_t at = 0;
+			while (at < out.size())
 			{
-				std::string l = ln;
-				while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+				size_t nl = out.find('\n', at);
+				if (nl == std::string::npos) nl = out.size();
+				std::string l = out.substr(at, nl - at);
+				at = nl + 1;
+				while (!l.empty() && l.back() == '\r') l.pop_back();
 				const size_t eq = l.find('=');
 				if (eq != std::string::npos && eq > 0) got[l.substr(0, eq)] = l.substr(eq + 1);
 			}
-			pclose(f);
-		}
-		// (the first answer has no processor load yet: the last one kept until there is one)
-		if (!got.count("cpu") && qStats.count("cpu")) got["cpu"] = qStats["cpu"];
-		const bool changed = got != qStats;
-		qStats.swap(got);
+			// (the first answer has no processor load yet: the last one kept until there is one)
+			if (!got.count("cpu") && qStats.count("cpu")) got["cpu"] = qStats["cpu"];
+			changed |= got != qStats;
+			qStats.swap(got);
+		};
+		took();
+		if (qStatJob.running() || (qStatAt > 0 && t - qStatAt < 1000)) return changed;
+		qStatAt = t;
+		const char* e = getenv("BANANA_SYSSTAT");
+		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
+		qStatJob.start("'" + tool + "' 2>/dev/null", sync);
+		took();	// (sync: done already)
 		return changed;
 	}
 
 	void Settings::openQuick()
 	{
-		for (auto& it : items) load(it);
 		mOpen = true;
 		wizard = false;
 		inGroups = false;
@@ -175,11 +184,18 @@ namespace banana
 			qRows.push_back(-4);
 			qRows.push_back(-3);
 		}
+		// only its own rows read (and the clock's, for the header): every row of Settings, as Settings' open reads them, took
+		// ~100 ms on the Thor before the sheet showed; Settings reads them all again when it opens
+		for (int q : qRows) if (q >= 0) load(items[q]);
+		for (auto& it : items) if (it.key == "clock") load(it);
 		qSel = 0;
+		qDrag = -1;
 		qBoard = rnds::themeFiles.panels == "material";	// (until it is drawn: renderQuick knows)
 		qStatAt = 0;
 		quickPoll(now);
 	}
+
+	bool Settings::quickOpen() const { return mOpen && page == QUICK; }
 
 	std::string Settings::quickState()
 	{
@@ -193,6 +209,12 @@ namespace banana
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
 			r += " " + (it.key.empty() ? std::string("volume") : it.key) + "=" + (it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "?");
+		}
+		// (a slider under a finger: the level live now, not kept until the lift)
+		if (qDrag >= 0 && qDrag < (int)qRows.size() && qRows[qDrag] >= 0)
+		{
+			const Item& it = items[qRows[qDrag]];
+			r += " drag=" + (qDragAt >= 0 && qDragAt < (int)it.values.size() ? it.values[qDragAt] : std::string("?"));
 		}
 		return r;
 	}
@@ -281,37 +303,99 @@ namespace banana
 		}
 	}
 
+	int Settings::quickSliderAt(float x, float y) const
+	{
+		const int ns = quickSliders();
+		const QBoard bd(ns, (int)qRows.size() - ns);
+		const float u = shift.u1, k = qPx > 0 ? qPx : px(1);	// (the scale the board was drawn at)
+		for (int i = 0; i < ns; i++)
+		{
+			const QRect r = bd.slider(i);
+			if (x >= 18 + (r.x - QB_X) * k && x < 18 + (r.x - QB_X + r.w) * k && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u) return i;
+		}
+		return -1;
+	}
+
+	int Settings::quickTileAt(float x, float y) const
+	{
+		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
+		const QBoard bd(ns, nt);
+		const float u = shift.u1, k = qPx > 0 ? qPx : px(1);
+		for (int i = 0; i < nt; i++)
+		{
+			const QRect r = bd.tile(i);
+			if (x >= 18 + (r.x - QB_X) * k && x < 18 + (r.x - QB_X + r.w) * k && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u) return i;
+		}
+		return -1;
+	}
+
+	float Settings::quickFrac(int slider, float x) const
+	{
+		const QRect r = QBoard(quickSliders(), 0).slider(slider);
+		const float k = qPx > 0 ? qPx : px(1);
+		return std::min(1.0f, std::max(0.0f, (x - 18) / (r.w * k)));
+	}
+
+	int Settings::quickLevel(int slider, float f) const
+	{
+		const Item& it = items[qRows[slider]];
+		const int n = (int)it.values.size();
+		return it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+	}
+
+	// the finger on a dragged slider at x (page units): the plate follows it, and the level where it is now is live
+	bool Settings::quickDragTo(float x)
+	{
+		if (qDrag < 0 || qDrag >= quickSliders()) return false;
+		const float f = quickFrac(qDrag, x);
+		const int to = quickLevel(qDrag, f);
+		const bool moved = f != qDragFrac;
+		qDragFrac = f;
+		if (to != qDragAt) { qDragAt = to; levelLive(items[qRows[qDrag]], to); }
+		return moved;
+	}
+
+	bool Settings::touchMove(float x, float y)
+	{
+		if (!mOpen || page != QUICK || !qBoard || qDrag < 0) return false;
+		shift.untouch(x, y);
+		return quickDragTo(x / s);
+	}
+
 	Settings::Result Settings::touchQuick(float cx, float cy)
 	{
 		(void)cy;
+		const int drag = qDrag;
+		qDrag = -1;
 		// B's chip closes it
-		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { close(); return CLOSED; }
+		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { levelLiveDone(); close(); return CLOSED; }
 		if (qBoard)
 		{
-			// the board: a slider's level where the finger lifted, a choice one on
-			const int ns = quickSliders(), nt = (int)qRows.size() - ns;
-			const QBoard bd(ns, nt);
-			const float u = shift.u1;
-			auto in = [&](const QRect& r, float x, float y) { return x >= 18 + px(r.x - QB_X) && x < 18 + px(r.x - QB_X + r.w) && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u; };
-			for (int i = 0; i < ns; i++)
+			// the board: a slider's level where the finger lifted (dragged there, it has been live on the way), a choice
+			// one on
+			const int i = drag >= 0 ? drag : quickSliderAt(downX, downY);
+			if (i >= 0)
 			{
-				const QRect r = bd.slider(i);
-				if (!in(r, downX, downY)) continue;
 				qSel = i;
-				const Item& it = items[qRows[i]];
-				const int n = (int)it.values.size();
-				const float f = std::min(1.0f, std::max(0.0f, (cx - 18) / px(r.w)));
-				const int to = it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+				levelLiveDone();
+				Item& it = items[qRows[i]];
+				const int to = quickLevel(i, quickFrac(i, cx));
+				if (to == it.at && drag >= 0 && qDragAt != it.at)
+				{
+					// (back where it started: the level the drag left live put back)
+					save(it);
+					return CHANGED;
+				}
 				const Result res = quickStep(i, 0, to);
 				return res == NONE ? MOVED : res;
 			}
-			for (int i = 0; i < nt; i++)
-				if (in(bd.tile(i), downX, downY))
-				{
-					qSel = ns + i;
-					const Result res = quickStep(qSel, 1);
-					return res == NONE ? MOVED : res;
-				}
+			const int t = quickTileAt(downX, downY);
+			if (t >= 0)
+			{
+				qSel = quickSliders() + t;
+				const Result res = quickStep(qSel, 1);
+				return res == NONE ? MOVED : res;
+			}
 			return NONE;
 		}
 		const int r = (int)std::floor((downY - qY) / qPitch);
@@ -480,6 +564,7 @@ namespace banana
 	void Settings::renderQuickBoard(float chipY)
 	{
 		SPal p = pal(light);
+		qPx = px(1);	// (for the touches: px() is only this scale while the screen is begun)
 		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
 		const QBoard bd(ns, nt);
 		const float u = shift.u1;
@@ -524,12 +609,15 @@ namespace banana
 			const int n = (int)it.values.size();
 			float frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
 			if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+			const bool dragged = qDrag == i && qDragAt >= 0 && qDragAt < n;
+			if (dragged) frac = qDragFrac;	// (under the finger, not in steps)
+			const int at = dragged ? qDragAt : it.at;
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u, in = px(8);
 			mpaint(on ? "rowsel" : "row", x, y, w, h);
 			const float fw = std::max(frac > 0 ? px(56) : 0.0f, (w - 2 * in) * frac);
 			if (fw > 0) mpaint("qfill", x + in, y + in, fw, h - 2 * in);
 			const std::string label = it.key == "top" ? "Top screen" : it.key == "bottom" ? "Bottom screen" : it.label;
-			const std::string value = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
+			const std::string value = at >= 0 && at < (int)it.names.size() ? it.names[at] : "";
 			const float z = px(32), ty = y + (h - z * 1.2f) / 2, lx = x + in + px(24);
 			// (the name in the slot's ink, and over the plate in the plate's)
 			textWith(label, IM, "|im", z, lx, ty, p.ink);

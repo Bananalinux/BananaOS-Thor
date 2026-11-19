@@ -1940,6 +1940,17 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
 			logf("gshot %s", name.c_str());
 		}
+		else if (op == "tdown" || op == "tmove" || op == "tup")
+		{
+			// tdown|tmove|tup <x> <y>: a finger down, moving, lifted on the settings' bottom panel (px of a 640x480 one)
+			float x = 0, y = 0;
+			cs >> x >> y;
+			const float k = o.h / 480.0f;
+			if (!settings.isOpen()) { logf("%s: the settings aren't open", op.c_str()); return 2; }
+			if (op == "tdown") logf("tdown %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, true));
+			else if (op == "tmove") logf("tmove %.0f %.0f: %s", x, y, settings.touchMove(x * k, y * k) ? "moved" : "nothing");
+			else logf("tup %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
+		}
 		else if (op == "swipe")
 		{
 			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel
@@ -3009,6 +3020,26 @@ struct FrameStats
 	}
 };
 
+// the quick menu's sheet sliding up over what is under it on the bottom screen, or down off it, composed here a frame at
+// a time (sheet.h's curves: up with a spring past its place, down after a little hop) and handed to the panels; the top
+// screen untouched. Both pictures the bottom screen's size
+static void slideComposed(Display& disp, const SoftBackend& be, const uint32_t* under, const uint32_t* sheet, int sw, int sh, bool up)
+{
+	std::vector<uint32_t> frame((size_t)sw * sh);
+	const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
+	for (;;)
+	{
+		const double t = std::min(1.0, (nowMs() - s0) / dur);
+		const float shown = up ? sheetUpAt(t) : sheetDownAt(t);
+		for (int i = 0; i < 20 && disp.flipPending(); i++) { pollfd pf = { disp.pollFd(), POLLIN, 0 }; if (poll(&pf, 1, 10) > 0) disp.handleEvents(); }
+		sheetFrame(under, sheet, sw, sh, shown, frame.data());
+		const uint32_t* scr[2] = { be.pixels(0), frame.data() };
+		Damage dmg[2] = { Damage(), Damage{ 0, 0, sw, sh } };
+		if (!disp.present(scr, dmg)) usleep(4000);
+		if (t >= 1) break;
+	}
+}
+
 // the buttons and touchscreens; on panels the canvas is fitted to (the AYN Thor, panelfit.h) a touch goes through the
 // panel's fit to the canvas
 static void openInput(Input& input, const Display& disp, const SoftBackend& be, const std::string& touch)
@@ -3534,6 +3565,18 @@ int main(int argc, char** argv)
 		return s == "thor";
 	}();
 	struct { bool on = false, quick = false, resume = false, end = false; pid_t pid = 0; std::string rom, next; double told = 0; } home;
+	// the quick menu opened or closed in the menu (the Thor button; B): its sheet slides up over the menu's bottom screen
+	// with the in-game sheet's bounce, or drops off it, at the loop's next turn (what the bottom screen showed kept here
+	// until then). Not over a game (homeMenu's own slide); as that one, whatever Settings' Motion says (the owner asked for
+	// this bounce on a Thor whose Motion is off)
+	struct { int move = 0; std::vector<uint32_t> px; } menuSheet;
+	auto sheetFrom = [&](int move)
+	{
+		if (!disp.isOpen()) return;
+		if (move < 0 && menuSheet.move > 0) { menuSheet.move = 0; menuSheet.px.clear(); return; }	// (closed before it came up)
+		menuSheet.px.assign(be.pixels(1), be.pixels(1) + (size_t)disp.screenWidth(1) * disp.screenHeight(1));
+		menuSheet.move = move;
+	};
 	std::function<void(const bool&)> mainLoop;	// (the menu's own loop, below: run here until the game is gone back to)
 	auto saverOff = [&](const char* why)
 	{
@@ -3587,18 +3630,20 @@ int main(int argc, char** argv)
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			if (settingsView.isOpen())
 			{
-				if (settingsView.quickState() != "closed") { settingsView.close(); sound.play("back"); dirty = true; logf("home: quick menu closed"); }
+				if (settingsView.quickState() != "closed") { settingsView.close(); sheetFrom(-1); sound.play("back"); dirty = true; logf("home: quick menu closed"); }
 				return;
 			}
 			if (ui->view() == rnds::UI::LAUNCH) return;
 			ui->touchCancel();
 			settingsView.setVariant(settings["theme"]);
 			settingsView.gameRom("");	// (no game: no Quit game; the Thor's Performance tile is then the default for games)
+			const double q0 = nowMs();
+			sheetFrom(1);	// (the menu's bottom screen as it is: what the sheet comes up over)
 			openPage(settingsView, "quick");
 			rep.key = Key::NONE;
 			sound.play("select");
 			dirty = true;
-			logf("home: quick menu (in the menu)");
+			logf("home: quick menu (in the menu), opened in %.0f ms", nowMs() - q0);
 			return;
 		}
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
@@ -3616,17 +3661,25 @@ int main(int argc, char** argv)
 		if (settingsView.isOpen())
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) settingsView.touch(ev.x, ev.y, true);
-			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) applySettings(settingsView.touch(ev.x, ev.y, false));
+			const bool quickUp = !home.on && settingsView.quickOpen();	// (closed by B in the menu: its sheet drops)
+			Settings::Result r = Settings::NONE;
+			// (what a tap or a press changed drawn at once: a page that doesn't animate (the quick menu) was drawn again
+			// only at its next wake otherwise, the quick menu's a second away)
+			// (a finger down on the quick menu's slider, and moving on it: the slider follows it)
+			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) { if (settingsView.touch(ev.x, ev.y, true) != Settings::NONE) dirty = true; }
+			else if (ev.type == InputEvent::TOUCH_MOVE && ev.screen == 1) { if (settingsView.touchMove(ev.x, ev.y)) dirty = true; }
+			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) { applySettings(r = settingsView.touch(ev.x, ev.y, false)); dirty = true; }
 			else if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; }
 			else if (ev.type == InputEvent::PRESS)
 			{
-				applySettings(settingsView.press(ev.key));
+				applySettings(r = settingsView.press(ev.key));
+				dirty = true;
 				if (ev.key == Key::UP || ev.key == Key::DOWN || ev.key == Key::LEFT || ev.key == Key::RIGHT)
 				{
 					rep.key = ev.key; rep.since = rep.last = nowMs();
 				}
 			}
+			if (quickUp && r == Settings::CLOSED) sheetFrom(-1);
 			return;
 		}
 		if (ev.type == InputEvent::PRESS && ev.key == Key::X)
@@ -3839,23 +3892,21 @@ int main(int argc, char** argv)
 		auto slide = [&](bool up)
 		{
 			if (!sheet || !disp.isOpen()) return;
-			std::vector<uint32_t> menu, frame;
-			if (sheet >= 2) { menu.assign(be.pixels(1), be.pixels(1) + (size_t)sw * sh); frame.resize((size_t)sw * sh); }
-			const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
-			for (;;)
+			if (sheet >= 2)
 			{
-				const double t = std::min(1.0, (nowMs() - s0) / dur);
-				const float shown = up ? sheetUpAt(t) : sheetDownAt(t);
-				if (sheet == 1) { disp.sheetAt(shown); usleep(6000); }
-				else
+				const std::vector<uint32_t> menu(be.pixels(1), be.pixels(1) + (size_t)sw * sh);
+				slideComposed(disp, be, under.data(), menu.data(), sw, sh, up);
+			}
+			else
+			{
+				const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
+				for (;;)
 				{
-					for (int i = 0; i < 20 && disp.flipPending(); i++) { pollfd pf = { disp.pollFd(), POLLIN, 0 }; if (poll(&pf, 1, 10) > 0) disp.handleEvents(); }
-					sheetFrame(under.data(), menu.data(), sw, sh, shown, frame.data());
-					const uint32_t* scr[2] = { be.pixels(0), frame.data() };
-					Damage dmg[2] = { Damage(), Damage{ 0, 0, sw, sh } };
-					if (!disp.present(scr, dmg)) usleep(4000);
+					const double t = std::min(1.0, (nowMs() - s0) / dur);
+					disp.sheetAt(up ? sheetUpAt(t) : sheetDownAt(t));
+					usleep(6000);
+					if (t >= 1) break;
 				}
-				if (t >= 1) break;
 			}
 			be.invalidate();
 		};
@@ -4968,7 +5019,7 @@ int main(int argc, char** argv)
 		{
 			rnds::UI::Button b;
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (settingsView.isOpen()) applySettings(settingsView.press(rep.key));
+			if (settingsView.isOpen()) { applySettings(settingsView.press(rep.key)); dirty = true; }
 			else if (uiButton(rep.key, b) && ui->press(b)) { dirty = true; sound.play("scroll"); }
 		}
 		// the clock on the top screen
@@ -5080,6 +5131,34 @@ int main(int argc, char** argv)
 					idleDo(menuIdle, menuIdle.activity(now), ownLevel);
 				}
 			}
+		}
+		// the quick menu's sheet up over the menu's bottom screen, or down off it (menuSheet)
+		if (menuSheet.move != 0)
+		{
+			const bool up = menuSheet.move > 0;
+			menuSheet.move = 0;
+			const int sw = disp.screenWidth(1), sh = disp.screenHeight(1);
+			std::vector<uint32_t> other;
+			if (disp.isOpen() && menuSheet.px.size() == (size_t)sw * sh)
+			{
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				// (the sheet drawn for the way up; the menu, for the way down)
+				if (up ? settingsView.quickOpen() : !settingsView.isOpen())
+				{
+					if (up) settingsView.render(); else ui->render();
+					other.assign(be.pixels(1), be.pixels(1) + (size_t)sw * sh);
+				}
+			}
+			if (!other.empty())
+			{
+				const double t0 = nowMs();
+				if (up) slideComposed(disp, be, menuSheet.px.data(), other.data(), sw, sh, true);
+				else slideComposed(disp, be, other.data(), menuSheet.px.data(), sw, sh, false);
+				logf("home: the quick menu's sheet %s in %.0f ms", up ? "up" : "down", nowMs() - t0);
+				be.invalidate();
+				dirty = true; drawn = false;
+			}
+			std::vector<uint32_t>().swap(menuSheet.px);
 		}
 		bool want;
 		{

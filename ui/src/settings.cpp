@@ -1654,6 +1654,14 @@ namespace banana
 
 	void Settings::close()
 	{
+		// (closed under a finger dragging a quick menu slider: the level kept goes back on, the live one let go)
+		if (page == QUICK && qDrag >= 0 && qDrag < (int)qRows.size() && qRows[qDrag] >= 0)
+		{
+			levelLiveDone();
+			const Item& it = items[qRows[qDrag]];
+			if (qDragAt != it.at && it.at >= 0 && it.at < (int)it.values.size()) save(it);
+		}
+		qDrag = -1;
 		mOpen = false;
 		page = LIST;
 		wizard = false;
@@ -1690,6 +1698,35 @@ namespace banana
 		btEnabled = btOn();
 		if (btEnabled && !btListJob.running()) btListJob.start(btTool + " devices", sync);	// what is connected, on its row
 		mOpen = true;
+	}
+
+	// a level as a finger drags a slider (the quick menu): the panel's backlight file alone (the rest at the lift, by save),
+	// the volume by its tool in the background, a level asked for while one is on its way sent after it
+	void Settings::levelLive(const Item& it, int at)
+	{
+		if (at < 0 || at >= (int)it.values.size()) return;
+		levelSetAt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		const int v = atoi(it.values[at].c_str());
+		if (it.kind == Item::BRIGHTNESS)
+		{
+			const std::string b = std::string("/sys/class/backlight/") + BACKLIGHT[it.key == "bottom" ? 1 : 0];
+			const int max = atoi(readLine(b + "/max_brightness").c_str());
+			if (max > 0) std::ofstream(b + "/brightness") << std::max(1, (max * v + 500) / 1000) << "\n";
+			return;
+		}
+		if (it.kind != Item::VOLUME) return;
+		if (qVolJob.running()) { qVolWant = v; return; }
+		qVolWant = -1;
+		qVolJob.start("/usr/libexec/banana/volume set " + std::to_string(v) + " 2>/dev/null", sync);
+	}
+
+	void Settings::levelLiveDone()
+	{
+		// (the tool's last level waited for, a moment at most: the level kept next mustn't be overtaken by a late one)
+		for (int i = 0; i < 100 && qVolJob.running(); i++) usleep(3000);
+		std::string out;
+		qVolJob.take(out);
+		qVolWant = -1;
 	}
 
 	void Settings::save(const Item& it)
@@ -2293,7 +2330,24 @@ namespace banana
 	{
 		shift.untouch(x, y);
 		float cx = x / s, cy = y / s;
-		if (down) { downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true; return NONE; }
+		if (down)
+		{
+			downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true;
+			// the quick menu's board: a finger down on a slider takes it, and it follows the finger to the lift
+			if (page == QUICK && qBoard && mOpen && !hotAsk && langPick < 0)
+			{
+				qDrag = quickSliderAt(cx, cy);
+				if (qDrag >= 0)
+				{
+					qSel = qDrag;
+					qDragAt = items[qRows[qDrag]].at;
+					qDragFrac = -1;
+					quickDragTo(cx);
+					return MOVED;
+				}
+			}
+			return NONE;
+		}
 		if (!downOnRow) return NONE;
 		downOnRow = false;
 		if (hotAsk)
@@ -3613,6 +3667,13 @@ namespace banana
 		scrapeChanged |= pollSteam();
 		scrapeChanged |= pollPickGames();
 		scrapeChanged |= quickPoll(t);
+		if (qVolWant >= 0 && !qVolJob.running())
+		{
+			// (the volume the finger asked for while the tool was busy: sent now)
+			const int v = qVolWant;
+			qVolWant = -1;
+			qVolJob.start("/usr/libexec/banana/volume set " + std::to_string(v) + " 2>/dev/null", sync);
+		}
 		scrapeChanged |= batteryPoll(t);
 		scrapeChanged |= pollPc(t);
 		bool changed0 = false;
@@ -3779,7 +3840,7 @@ namespace banana
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 		if ((page == ACHIEVEMENTS || page == GAME) && achWaiting) return 250;	// (the list, the badges as they come; the game page's count)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
-				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
+				if (page == QUICK && qBoard) return qStatJob.running() || qVolJob.running() || qVolWant >= 0 ? 30 : std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second; a dragged volume's tool)
 		if (batteryPage()) return (int)std::max(0.0, batPollAt + 2000 - t) + 1;	// (the battery's values, every 2 s)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));

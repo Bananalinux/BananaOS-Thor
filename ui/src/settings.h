@@ -65,6 +65,7 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		bool quickOpen() const;	// the quick menu is the page up
 		// a screen's brightness or the volume changed by the menu's own rows in the last 1.5 s: a level card from outside
 		// (ROCKNIX's osd-watch sees every change) would only repeat the slider
 		bool ownLevelChange() const;
@@ -249,6 +250,7 @@ namespace banana
 		std::function<void()> wakeHost;
 		Result press(Key k);
 		Result touch(float x, float y, bool down);	// bottom panel, device px
+		bool touchMove(float x, float y);	// a finger moving on the bottom panel: true when that changed what is drawn (a slider dragged)
 		void render();
 		// the textures the pages keep (the headless test's mem): their entries, the bytes they hold, the byte budget
 		struct CacheStats { size_t entries = 0, bytes = 0, budget = 0; };
@@ -1021,6 +1023,20 @@ namespace banana
 		void renderQuickBoard(float chipY);
 		std::map<std::string, std::string> qStats;
 		double qStatAt = 0;
+		wifi::Job qStatJob;	// the sysstat tool, run off the menu's thread (~100 ms on the Thor: a stall a second)
+		float qPx = 0;	// px(1) as the board was last drawn: a touch is hit-tested with no screen begun, where px() is another scale
+		// a slider dragged on the board: its row (-1 none), where the finger is along it (0..1, drawn as it goes), the
+		// level that is live now (written as the finger goes: the backlight's file, the volume tool in the background)
+		int qDrag = -1, qDragAt = -1, qVolWant = -1;
+		float qDragFrac = 0;
+		wifi::Job qVolJob;
+		int quickSliderAt(float x, float y) const;	// the board's slider under a point (page units), -1 none
+		int quickTileAt(float x, float y) const;	// the board's choice under it (its index among the choices), -1 none
+		float quickFrac(int slider, float x) const;	// where x is along a slider, 0..1
+		int quickLevel(int slider, float frac) const;	// the slider's step there (as drawn: a brightness 10%..100%)
+		bool quickDragTo(float x);
+		void levelLive(const Item& it, int at);	// a level as the finger drags it: the panel's backlight or the volume, nothing kept
+		void levelLiveDone();	// the volume tool's last level out (at the finger's lift, before the level is kept)
 		bool qBoard = false;
 		int qSel = 0, qPerf = 0;
 		float qY = 76, qPitch = 49, qChipY = 422;	// where renderQuick put the rows and the chips (the whole screen's height)

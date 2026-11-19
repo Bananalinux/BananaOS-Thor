@@ -577,7 +577,8 @@ grep -q '^rocknixdsbank .* poketool\.png ' "$HERE/assets/rnds/systems.cfg" || { 
 # privileged container will do): an exFAT image mounted as rcS mounts the data card and a FAT32 one as the sd2 script
 # mounts the second, with those scripts' own options, for what tmpfs can't show (fileops-test's card())
 FT=$OUT/fileops-test FTLOG=$OUT/fileops-test.log
-O2=$OUT; [ -w /dev/shm ] && [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$OUT")" ] && O2=/dev/shm
+# (a folder of its own in /dev/shm: two worktrees' tests at once shared /dev/shm/fo and emptied each other's)
+O2=$OUT O2OWN=""; [ -w /dev/shm ] && [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$OUT")" ] && O2OWN=$(mktemp -d /dev/shm/banana-fileops.XXXXXX) && O2=$O2OWN
 CD="" LF="" LE=""
 cards_up()
 {
@@ -609,6 +610,7 @@ echo 'int main() { return 0; }' | ${CXX:-g++} -x c++ $TSAN -o "$OUT/tsan-probe" 
 if ${CXX:-g++} -std=c++17 -O1 -g $TSAN -o "$FT" "$HERE/tests/fileops-test.cpp" "$HERE/src/fileops.cpp" -lpthread; then
     "$FT" "$OUT" "$O2" ${CD:+"$CD/fat" "$CD/ex"} > "$FTLOG" 2>&1 || { echo "FAIL: fileops-test (see $FTLOG)"; fail=1; }
     grep -q "WARNING: ThreadSanitizer" "$FTLOG" && { echo "FAIL: fileops-test: a data race (see $FTLOG)"; fail=1; }
+    [ -n "$O2OWN" ] && rm -rf -- "$O2OWN"
 else echo "FAIL: fileops-test doesn't build"; fail=1; fi
 cards_down; trap - EXIT INT TERM
 for size in 640x480 1024x768; do

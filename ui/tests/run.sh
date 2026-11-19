@@ -501,6 +501,16 @@ assert lit > 200, lit
 assert all(px(x, y) == b'\0\0\0' for x, y in ((0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)))
 PY
 else echo "FAIL banana-bootsplash: not built or no frame"; fail=1; fi
+# the Thor's top panel dark while the banana is on the bottom (it shows the same framebuffer; the owner, 2026-11-19):
+# a level given its backlight (the kernel's full one, ROCKNIX's autostart's) kept in the mark in thousandths and the
+# backlight put back to 0; a dark panel leaves the mark as it is
+D=$OUT/bootsplash-dark; rm -rf "$D"; mkdir -p "$D/bl"; echo 3413 > "$D/bl/max_brightness"; echo 3413 > "$D/bl/brightness"
+if "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once 2>/dev/null &&
+   [ "$(cat "$D/bl/brightness")" = 0 ] && [ "$(cat "$D/run/boot-dark-0" 2>/dev/null)" = 1000 ] &&
+   echo 1706 > "$D/bl/brightness" && "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once &&
+   [ "$(cat "$D/bl/brightness")" = 0 ] && [ "$(cat "$D/run/boot-dark-0")" = 500 ] &&
+   "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once && [ "$(cat "$D/run/boot-dark-0")" = 500 ]; then :
+else echo "FAIL banana-bootsplash: the top panel not kept dark (backlight $(cat "$D/bl/brightness"), mark $(cat "$D/run/boot-dark-0" 2>/dev/null))"; fail=1; fi
 # the video background: its frames opaque 0xffRRGGBB words, dimmed, handed to the software backend as upload() would
 # make them (where FFmpeg's libraries and program are; 77: skipped)
 if pkg-config --exists libavformat libavcodec libswscale libavutil 2>/dev/null && make -s -C "$HERE" tests/video-test >/dev/null 2>&1; then

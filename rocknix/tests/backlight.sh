@@ -61,5 +61,15 @@ mk "$T/rgds" backlight1 platform/backlight1 255
 [ "$(env BANANA_SYS="$T/rgds" sh "$BL" names)" = "backlight1 backlight0" ] || bad "the RG DS's names"
 # the profile's names win
 [ "$(env BANANA_SYS="$T/rgds" BANANA_BACKLIGHT_TOP=a BANANA_BACKLIGHT_BOTTOM=b sh "$BL" names)" = "a b" ] || bad "the profile's names"
+# the boot animation left the top panel dark (banana-bootsplash --dark: its level in $RUN/boot-dark-0): restore lights
+# it again at that level when nothing is kept, the kept level wins when there is one, the mark goes; a top panel lit
+# since keeps its level
+rm -f "$T/data/backlight"; echo 0 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; mkdir -p "$T/run"; echo 500 > "$T/run/boot-dark-0"
+run restore; [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 2048 ] || bad "restore after the boot, nothing kept: $(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")"
+[ -e "$T/run/boot-dark-0" ] && bad "the boot's mark left after restore"
+echo "800 300" > "$T/data/backlight"; echo 0 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; echo 500 > "$T/run/boot-dark-0"
+run restore; [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 3276 ] || bad "restore after the boot, a level kept"
+rm -f "$T/data/backlight"; echo 1000 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; echo 500 > "$T/run/boot-dark-0"
+run restore; [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 1000 ] || bad "restore after the boot changed a lit panel"
 [ $fail = 0 ] && echo "backlight: all passed"
 exit $fail

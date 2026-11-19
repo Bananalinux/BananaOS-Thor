@@ -1,0 +1,82 @@
+#!/bin/sh
+# `steam friends` (usr/libexec/banana/steam) against a made-up Steam (fake-steam-api.py): the signed-in account's
+# friends with their state and public game in pc/steam/friends.tsv, online first; requests and blocked people left
+# out; a friend's hidden game left out; the avatars fetched once; the token never in a log; the last list kept when
+# Steam can't be reached; nothing without a login; logout forgets the list. No real account, no internet.
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+TOOL=$HERE/../system/rootfs/usr/libexec/banana/steam
+T=$(mktemp -d)
+trap 'kill $P1 $P2 2>/dev/null; rm -rf "$T"' EXIT
+fail=0
+no() { echo "FAIL steam friends: $*"; fail=1; }
+
+# a made-up DepotDownloader token store: account.config, raw-deflated protobuf, field 4 = { 1: account, 2: token }
+mkdir -p "$T/data/banana" "$T/pc/steam/home/.local/share/DepotDownloader" "$T/run" "$T/roms"
+echo "steam_user=Owner" > "$T/data/banana/accounts.conf"
+python3 -I - "$T/pc/steam/home/.local/share/DepotDownloader/account.config" <<'EOF'
+import base64, json, sys, zlib
+b64 = lambda d: base64.urlsafe_b64encode(d).rstrip(b'=')
+jwt = b64(b'{"alg":"EdDSA","typ":"JWT"}') + b'.' + b64(json.dumps({"sub": "76561198000000001", "aud": ["client"]}).encode()) + b'.' + b64(b's' * 40)
+def field(f, b):
+    n, out = len(b), b''
+    while True:
+        c = n & 0x7f; n >>= 7
+        out += bytes([c | (0x80 if n else 0)])
+        if not n: break
+    return bytes([f << 3 | 2]) + out + b
+entry = field(1, b'owner') + field(2, jwt)
+c = zlib.compressobj(9, zlib.DEFLATED, -15)
+open(sys.argv[1], 'wb').write(c.compress(field(4, entry)) + c.flush())
+EOF
+
+python3 -I "$HERE/tests/fake-steam-api.py" "$T/port" & P1=$!
+FAKE_STEAM_API=down python3 -I "$HERE/tests/fake-steam-api.py" "$T/port-down" & P2=$!
+for i in $(seq 50); do [ -s "$T/port" ] && [ -s "$T/port-down" ] && break; sleep 0.1; done
+[ -s "$T/port" ] || { echo "FAIL steam friends: the made-up Steam didn't start"; exit 1; }
+base="http://127.0.0.1:$(cat "$T/port")"
+st() { BANANA_PC=$T/pc BANANA_PC_ROMS=$T/roms BANANA_RUN=$T/run BANANA_DATA=$T/data/banana BANANA_STEAM_DD=/bin/true \
+    BANANA_STEAM_API=$1 BANANA_STEAM_AVATARS=$1/avatar sh "$TOOL" "$2"; }
+F=$T/pc/steam/friends.tsv
+
+out=$(st "$base" friends); rc=$?
+[ $rc = 0 ] || no "exited $rc ($out)"
+[ "$out" = "friends 156 online 4" ] || no "said '$out', not 'friends 156 online 4'"
+[ "$(cut -f3 "$F" | head -5 | tr '\n' '|')" = "amy in game|Away Al|Private Pete|Zed Online|bob offline|" ] ||
+    no "the order isn't online first by name: $(cut -f3 "$F" | head -5 | tr '\n' '|')"
+[ "$(grep -c . "$F")" = 156 ] || no "$(grep -c . "$F") lines, not 156"
+grep -q 'Request Rita\|Blocked Bea' "$F" && no "a request or a blocked account is in the list"
+line() { grep "	$1	" "$F"; }
+[ "$(line 'amy in game' | cut -f1,2,5,6)" = "$(printf '76561198000000011\tonline\t1145360\tHades')" ] ||
+    no "a friend in a game: '$(line 'amy in game' | cut -f1,2,5,6)'"
+[ "$(line 'Private Pete' | cut -f2,5,6)" = "$(printf 'online\t\t')" ] || no "a friend's private game shown: '$(line 'Private Pete' | cut -f2,5,6)'"
+[ "$(line 'Away Al' | cut -f2)" = away ] || no "away isn't away: '$(line 'Away Al' | cut -f2)'"
+[ "$(line 'bob offline' | cut -f2,4,7)" = "$(printf 'offline\t\t1763500000')" ] || no "offline friend: '$(line 'bob offline' | cut -f2,4,7)'"
+[ "$(line 'Hidden Hal' | cut -f2)" = offline ] || no "a friend with no private data isn't offline"
+a=$(line 'Zed Online' | cut -f4)
+[ "$a" = "$T/pc/steam/avatars/$(printf 'aa%.0s' $(seq 20)).jpg" ] && [ -s "$a" ] || no "the avatar file: '$a'"
+[ -s "$(line 'amy in game' | cut -f4)" ] || no "the second avatar isn't there"
+[ "$(stat -c %a "$F")" = 600 ] || no "friends.tsv is mode $(stat -c %a "$F"), not 600"
+[ "$(grep -c 'GetPlayerLinkDetails' "$T/port.log")" = 2 ] || no "the details took $(grep -c GetPlayerLinkDetails "$T/port.log") calls, not 2"
+
+# again: same list, no avatar fetched twice
+st "$base" friends >/dev/null || no "the second run failed"
+[ "$(grep -c '/avatar/aaaa' "$T/port.log")" = 1 ] || no "an avatar fetched $(grep -c '/avatar/aaaa' "$T/port.log") times"
+
+# no token in any log
+grep -rqa 'access.fake.token\|eyJhbGci' "$T/data/banana/logs" "$T/port.log" "$T/run" 2>/dev/null && no "a token is in a log"
+
+# Steam down: exit 1, the reason, the last list kept
+cp "$F" "$T/before.tsv"
+out=$(st "http://127.0.0.1:$(cat "$T/port-down")" friends); rc=$?
+[ $rc = 1 ] || no "Steam down: exited $rc"
+case $out in failed*) ;; *) no "Steam down: said '$out'" ;; esac
+cmp -s "$F" "$T/before.tsv" || no "Steam down: the last list wasn't kept"
+
+# logout forgets the list and the avatars; not logged in: nothing
+st "$base" logout >/dev/null
+[ -e "$F" ] || [ -e "$T/pc/steam/avatars" ] && no "logout left the friends list or avatars"
+out=$(st "$base" friends); rc=$?
+[ $rc = 1 ] && [ ! -e "$F" ] || no "not logged in: exited $rc, said '$out'"
+
+[ $fail = 0 ] && echo "steam friends: all checks passed"
+exit $fail

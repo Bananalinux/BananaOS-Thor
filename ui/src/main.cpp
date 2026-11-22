@@ -23,6 +23,7 @@
 #include "arrival.h"
 #include "lang.h"
 #include "settings.h"
+#include "notices.h"
 #include "complink.h"
 #include "nds/overlay.h"
 #include "nds/pages_page.h"
@@ -417,6 +418,7 @@ static bool openPage(Settings& st, const std::string& page)
 	// (stream B: its pages opened by name)
 	// (stream C: its pages opened by name)
 	// (stream D: its pages opened by name)
+	if (page == "notices") { st.openNotices(); return true; }
 	return false;
 }
 
@@ -1207,11 +1209,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	LowBattery low;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, now);	// (the jobs finished before: not news)
+	notices::Center noticeCenter;	// (the "notices" verb looks, as the device's loop does once a second)
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
 	be.overlay = [&](int screen)
 	{
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (screen == 0 && noticeCenter.showing(now)) settings.banner(noticeCenter.cur.title, noticeCenter.cur.text, 3, 0x4a9bff);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
 	};
@@ -1343,6 +1347,16 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "notices")	// notices: a look at the posted ones, as the device's loop's (the time moved on a second)
+		{
+			std::vector<notices::Notice> came;
+			noticeCenter.lookedAt = -1e9;
+			bool shown = noticeCenter.check(o.data, now, &came);
+			for (auto& n : came) logf("notice came: %s: %s", n.title.c_str(), n.text.c_str());
+			logf("notices: %s, %d waiting", shown ? ("showing " + noticeCenter.cur.title).c_str() : noticeCenter.showing(now) ? "still showing" : "none showing", noticeCenter.pending());
+		}
+		else if (op == "noticeshide") { noticeCenter.hide(now); logf("notices hidden"); }
+		else if (op == "noticespage") { openPage(settings, "notices"); }
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
@@ -2891,6 +2905,7 @@ int main(int argc, char** argv)
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
+	notices::Center noticeCenter;	// what tools posted with notify (notices.h): one at a time on the top screen
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
 	// it would hold the sleep (bananad) and the queue until a reboot
@@ -2926,6 +2941,7 @@ int main(int argc, char** argv)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (noticeCenter.showing(t)) settingsView.banner(noticeCenter.cur.title, noticeCenter.cur.text, 3, 0x4a9bff);
 		else if (osdUntil > t) settingsView.level(osdLabel, osdPercent);
 		else if (int k = looking())
 			settingsView.popup(k == 2 ? "Reading the second SD card" : "Looking for games",
@@ -3079,7 +3095,8 @@ int main(int argc, char** argv)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
 		{
 			bool lowWas = low.hide(nowMs()), bsWas = bsNotice.hide(nowMs()), fetchWas = fetchNotice.hide(nowMs());	// (all hidden, whichever showed)
-			if (lowWas || bsWas || fetchWas) dirty = true;
+			bool noticeWas = noticeCenter.hide(nowMs());	// (and the notices waiting their turn: they are in the list)
+			if (lowWas || bsWas || fetchWas || noticeWas) dirty = true;
 		}
 		if ((ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) && resumeLater.until > 0)
 		{
@@ -4399,6 +4416,7 @@ int main(int argc, char** argv)
 			}
 		}
 		if (bsNotice.check(now)) { logf("notice: %s", bsNotice.title.c_str()); dirty = true; }
+		if (noticeCenter.check(o.data, now)) { logf("notice: %s", noticeCenter.cur.title.c_str()); recordEvent("notice", "%s", noticeCenter.cur.title.c_str()); dirty = true; }
 		if (fetchDone)
 		{
 			fetchDone = false;
@@ -4495,6 +4513,11 @@ int main(int argc, char** argv)
 		if (fetchNotice.showing(now))
 		{
 			int left = (int)(fetchNotice.until - now) + 1;
+			if (timeout < 0 || left < timeout) timeout = left;
+		}
+		if (noticeCenter.showing(now) || noticeCenter.pending())
+		{
+			int left = noticeCenter.showing(now) ? (int)(noticeCenter.until - now) + 1 : 1;	// (the next one's turn)
 			if (timeout < 0 || left < timeout) timeout = left;
 		}
 		{

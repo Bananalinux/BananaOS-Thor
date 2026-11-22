@@ -22,3 +22,38 @@ td_check() { grep -q -- "$2" "$OUT/thor-d-$1.log" || { echo "FAIL thor-d ($1): n
 td_not() { if grep -q -- "$2" "$OUT/thor-d-$1.log"; then echo "FAIL thor-d ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# ---- D1 notices: notify's files taken by the menu, shown one at a time, kept on the card; Do not disturb; the page ----
+N=$HERE/../system/rootfs/usr/libexec/banana/notify
+rm -rf "$Td/run/notices"; rm -f "$Td/data/notices.log"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225000 sh "$N" --icon save "Saved" "In banana/saves" || { echo "FAIL thor-d: notify failed"; fail=1; }
+BANANA_RUN="$Td/run" BANANA_NOW=1767225060 sh "$N" --game "Bluetooth	pad" "connected
+now" || { echo "FAIL thor-d: notify (--game) failed"; fail=1; }
+BANANA_RUN="$Td/run" sh "$N" 2>/dev/null && { echo "FAIL thor-d: notify with no title said yes"; fail=1; }
+[ "$(ls "$Td/run/notices" | grep -c '\.n$')" = 2 ] || { echo "FAIL thor-d: notify didn't post two notices: $(ls "$Td/run/notices")"; fail=1; }
+grep -qx 'title=Bluetooth pad' "$Td/run/notices/"*.n && grep -qx 'text=connected now' "$Td/run/notices/"*.n && grep -qx 'game=1' "$Td/run/notices/"*.n ||
+    { echo "FAIL thor-d: notify's file: $(cat "$Td/run/notices/"*.n | tr '\n' '|')"; fail=1; }
+td_run notices "notices; shot nt; noticeshide; notices"
+td_check notices "notice came: Saved: In banana/saves"
+td_check notices "notice came: Bluetooth pad: connected now"
+td_check notices "notices: showing Saved, 1 waiting"
+td_check notices "notices: none showing, 0 waiting"
+[ -z "$(ls "$Td/run/notices")" ] || { echo "FAIL thor-d: the menu left the posted files: $(ls "$Td/run/notices")"; fail=1; }
+[ "$(wc -l < "$Td/data/notices.log")" = 2 ] && grep -q "^1767225000	save	0	Saved	In banana/saves$" "$Td/data/notices.log" ||
+    { echo "FAIL thor-d: notices.log: $(tr '\n' '|' < "$Td/data/notices.log")"; fail=1; }
+# (the banner drawn: the top screen with it isn't the top screen after it went)
+td_run notices-none "shot nn"
+cmp -s "$OUT/thor-d-nt-top.png" "$OUT/thor-d-nn-top.png" && { echo "FAIL thor-d: no notice drawn on the top screen"; fail=1; }
+# Do not disturb: into the list, nothing shown
+echo "notices_dnd = on" >> "$Td/data/settings.conf"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225300 sh "$N" "Quiet one"
+td_run notices-dnd "notices"
+td_check notices-dnd "notice came: Quiet one"
+td_check notices-dnd "notices: none showing, 0 waiting"
+sed -i '/^notices_dnd/d' "$Td/data/settings.conf"
+grep -q "	Quiet one	" "$Td/data/notices.log" || { echo "FAIL thor-d: a notice under Do not disturb isn't in the list"; fail=1; }
+# the page: newest first, X twice clears
+td_run notices-page "noticespage; shot np; press x; press x"
+td_check notices-page "notices open: 3"
+td_check notices-page "notices cleared"
+[ -e "$Td/data/notices.log" ] && { echo "FAIL thor-d: Clear all left notices.log"; fail=1; }

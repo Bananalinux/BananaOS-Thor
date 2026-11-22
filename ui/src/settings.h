@@ -391,11 +391,22 @@ namespace banana
 			// (stream B: its pages, each "NAME,")
 			// (stream C: its pages, each "NAME,")
 			// (stream D: its pages, each "NAME,")
+			NOTICES,
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// System > Notices (settings_notices.cpp, notices.h): the list on the card, newest first; X clears it
+		struct NtRow { long long time = 0; std::string icon, title, text; };
+		std::vector<NtRow> ntRows;
+		int ntSel = 0, ntTop = 0;
+		bool ntAsk = false;
+	public:
+		void openNotices();
+	private:
+		Result pressNotices(Key k);
+		void renderNotices();
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;

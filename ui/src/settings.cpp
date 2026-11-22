@@ -1187,6 +1187,8 @@ namespace banana
 		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd" }); }
 		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
 		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" }); }
+		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
 		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
 		// (stream D: its rows; they come last on their page unless ORDER names them)
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps

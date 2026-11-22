@@ -9,6 +9,11 @@
  *   banana-pad gain <0-65535> the vibration's strength on every device that takes one (EV_FF FF_GAIN: the AYN Thor's
  *                             PMIC haptics, "qcom-hv-haptics", which the pad's rumble plays through)
  *   banana-pad buzz <ms>      a vibration that long on the first device that vibrates (Settings' test)
+ *   banana-pad mouse          the stick as a mouse while it runs (the browser and PC games: game.d/41-mouse starts and
+ *                             stops it): the right stick moves a pointer of its own (uinput), R2 clicks, L2 right-clicks,
+ *                             the left stick's up and down scroll. The pad isn't taken: the game still sees it.
+ *                             (BANANA_PAD_IN / BANANA_PAD_OUT: a file of the pad's events read instead of the pad, and
+ *                             the pointer's events written to a file instead of uinput, for BANANA_PAD_TICKS ticks)
  *
  * controls.conf (BANANA_PAD_CONF, else /data/banana/controls.conf), written by the menu's calibration:
  *   device = AYN Odin2 Gamepad
@@ -26,6 +31,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <linux/uinput.h>
+#include <poll.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -185,6 +192,153 @@ static int buzz(int fd, const char *node, long ms)
 	return ok;
 }
 
+/* ---- the stick as a mouse ---- */
+struct mouse
+{
+	int v[ABS_RZ + 1], lo[ABS_RZ + 1], hi[ABS_RZ + 1];	/* the pad's axes now and their ranges */
+	double fx, fy, fw;	/* what is left of a pixel (or a wheel step) between ticks */
+	int left, right;	/* the clicks held */
+};
+
+/* an axis as -1..1 from its middle, nothing inside a dead zone of a sixth, the rest squared (fine moves near the
+ * middle, fast at the edge) */
+static double mouse_axis(const struct mouse *m, int a)
+{
+	if (m->hi[a] <= m->lo[a]) return 0;
+	double f = (2.0 * (m->v[a] - m->lo[a]) / (m->hi[a] - m->lo[a])) - 1;
+	const double dz = 1.0 / 6;
+	if (f > -dz && f < dz) return 0;
+	f = f > 0 ? (f - dz) / (1 - dz) : (f + dz) / (1 - dz);
+	return f * (f < 0 ? -f : f);
+}
+
+/* a trigger pulled over half way */
+static int mouse_trigger(const struct mouse *m, int a)
+{
+	return m->hi[a] > m->lo[a] && 2 * (m->v[a] - m->lo[a]) > m->hi[a] - m->lo[a];
+}
+
+/* one tick of 10 ms: the pointer's move (at most 15 px), the wheel's steps (at most 10 a second), the clicks that changed;
+ * the events into out (at most 8), their count */
+static int mouse_tick(struct mouse *m, struct input_event *out)
+{
+	int n = 0;
+	m->fx += 15 * mouse_axis(m, ABS_RX);
+	m->fy += 15 * mouse_axis(m, ABS_RY);
+	m->fw -= 0.1 * mouse_axis(m, ABS_Y);	/* (the stick up scrolls up: the wheel's positive) */
+	const int dx = (int)m->fx, dy = (int)m->fy, dw = (int)m->fw;
+	m->fx -= dx; m->fy -= dy; m->fw -= dw;
+#define EMIT(t, c, val) do { memset(&out[n], 0, sizeof out[n]); out[n].type = (t); out[n].code = (c); out[n].value = (val); n++; } while (0)
+	if (dx) EMIT(EV_REL, REL_X, dx);
+	if (dy) EMIT(EV_REL, REL_Y, dy);
+	if (dw) EMIT(EV_REL, REL_WHEEL, dw);
+	const int l = mouse_trigger(m, ABS_RZ), r = mouse_trigger(m, ABS_Z);
+	if (l != m->left) { EMIT(EV_KEY, BTN_LEFT, l); m->left = l; }
+	if (r != m->right) { EMIT(EV_KEY, BTN_RIGHT, r); m->right = r; }
+	if (n) EMIT(EV_SYN, SYN_REPORT, 0);
+#undef EMIT
+	return n;
+}
+
+/* the pad: the first event device with a right stick (BANANA_PAD_DEV's directory) */
+static int mouse_pad(struct mouse *m)
+{
+	const char *dir = getenv("BANANA_PAD_DEV");
+	if (!dir || !*dir) dir = "/dev/input";
+	DIR *d = opendir(dir);
+	if (!d) return -1;
+	int found = -1;
+	struct dirent *e;
+	while (found < 0 && (e = readdir(d)))
+	{
+		if (strncmp(e->d_name, "event", 5)) continue;
+		char node[512];
+		snprintf(node, sizeof node, "%s/%s", dir, e->d_name);
+		int fd = open(node, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) continue;
+		struct input_absinfo ai;
+		if (ioctl(fd, EVIOCGABS(ABS_RX), &ai) == 0 && ai.maximum > ai.minimum)
+		{
+			for (int a = 0; a <= ABS_RZ; a++)
+				if (ioctl(fd, EVIOCGABS(a), &ai) == 0) { m->v[a] = ai.value; m->lo[a] = ai.minimum; m->hi[a] = ai.maximum; }
+			found = fd;
+		}
+		else close(fd);
+	}
+	closedir(d);
+	return found;
+}
+
+static int mouse_uinput(void)
+{
+	int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) return -1;
+	ioctl(fd, UI_SET_EVBIT, EV_KEY); ioctl(fd, UI_SET_KEYBIT, BTN_LEFT); ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
+	ioctl(fd, UI_SET_EVBIT, EV_REL); ioctl(fd, UI_SET_RELBIT, REL_X); ioctl(fd, UI_SET_RELBIT, REL_Y); ioctl(fd, UI_SET_RELBIT, REL_WHEEL);
+	struct uinput_setup us;
+	memset(&us, 0, sizeof us);
+	us.id.bustype = BUS_VIRTUAL;
+	snprintf(us.name, sizeof us.name, "banana-pad mouse");
+	if (ioctl(fd, UI_DEV_SETUP, &us) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) { close(fd); return -1; }
+	return fd;
+}
+
+static int mouse(void)
+{
+	struct mouse m;
+	memset(&m, 0, sizeof m);
+	const char *in = getenv("BANANA_PAD_IN"), *outp = getenv("BANANA_PAD_OUT");
+	int pad, out, ticks = -1;
+	if (in && *in)
+	{
+		/* (the tests': the pad's ranges as the Thor's driver gives them, centred sticks, triggers let go) */
+		pad = open(in, O_RDONLY | O_CLOEXEC);
+		for (int a = 0; a <= ABS_RZ; a++) { m.lo[a] = a == ABS_Z || a == ABS_RZ ? 0 : -1800; m.hi[a] = a == ABS_Z || a == ABS_RZ ? 1023 : 1800; }
+		const char *t = getenv("BANANA_PAD_TICKS");
+		ticks = t ? atoi(t) : 10;
+	}
+	else pad = mouse_pad(&m);
+	if (pad < 0) { fprintf(stderr, "banana-pad: no pad with a right stick\n"); return 1; }
+	out = outp && *outp ? open(outp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : mouse_uinput();
+	if (out < 0) { fprintf(stderr, "banana-pad: no uinput\n"); close(pad); return 1; }
+	/* a tick every 10 ms whatever the pad sends (a stick held still sends nothing; one that jitters sends a lot) */
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	double next = now.tv_sec * 1000.0 + now.tv_nsec / 1e6;
+	for (int tick = 0; ticks < 0 || tick < ticks; )
+	{
+		if (ticks < 0)
+		{
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			const double t = now.tv_sec * 1000.0 + now.tv_nsec / 1e6;
+			struct pollfd p = { pad, POLLIN, 0 };
+			if (t < next && poll(&p, 1, (int)(next - t) + 1) > 0 && (p.revents & (POLLERR | POLLHUP))) break;	/* (the pad went) */
+		}
+		struct input_event ev[64];
+		ssize_t r;
+		while ((r = read(pad, ev, sizeof ev)) > 0)
+		{
+			for (int i = 0; i < (int)(r / sizeof ev[0]); i++)
+				if (ev[i].type == EV_ABS && ev[i].code <= ABS_RZ) m.v[ev[i].code] = ev[i].value;
+			if (ticks >= 0) break;	/* (the tests: a read of up to 64 events a tick) */
+		}
+		if (ticks < 0)
+		{
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			if (now.tv_sec * 1000.0 + now.tv_nsec / 1e6 < next) continue;
+			next += 10;
+		}
+		struct input_event o[8];
+		const int n = mouse_tick(&m, o);
+		if (n && write(out, o, n * sizeof o[0]) < 0) break;
+		tick++;
+	}
+	if (!(outp && *outp)) ioctl(out, UI_DEV_DESTROY);
+	close(out);
+	close(pad);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *conf = getenv("BANANA_PAD_CONF");
@@ -203,6 +357,7 @@ int main(int argc, char **argv)
 		each_ff(FF_GAIN, set_gain, g);
 		return 0;
 	}
+	if (argc == 2 && !strcmp(argv[1], "mouse")) return mouse();
 	if (argc == 3 && !strcmp(argv[1], "buzz"))
 	{
 		long ms = atol(argv[2]);
@@ -224,6 +379,6 @@ int main(int argc, char **argv)
 		if (!device[0]) { fprintf(stderr, "banana-pad: %s names no device\n", conf); return 1; }
 		return apply(device, cal);
 	}
-	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms>\n");
+	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms> | mouse\n");
 	return 2;
 }

@@ -92,13 +92,13 @@ tc_not shortcuts-rgds 'home_'
 # "vibration set <level>"
 printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\necho "$@" >> "%s/vib.calls"\n' "$Tc" > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
 rm -f "$Tc/vib.calls"; sed -i '/^vibration *=/d' "$Tc/data/settings.conf"
-tc_run vibration "home 0; section System; press up; press up; rowstate; press right; rowstate"
+tc_run vibration "home 0; section System; press up; press up; press up; rowstate; press right; rowstate"
 tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|Medium|choice'
 tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|High|choice'
 i=0; while [ ! -s "$Tc/vib.calls" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 grep -qx 'set high' "$Tc/vib.calls" 2>/dev/null || { echo "FAIL thor-c (vibration): no 'vibration set high' ($(cat "$Tc/vib.calls" 2>/dev/null))"; fail=1; }
 printf '#!/bin/sh\necho no\n' > "$Tc/libexec/vibration"
-tc_run vibration-none "home 0; section System; press up; press up; rowstate"
+tc_run vibration-none "home 0; section System; press up; press up; press up; rowstate"
 tc_not vibration-none '|Vibration|'
 rm -f "$Tc/libexec/vibration"
 
@@ -111,3 +111,11 @@ tc_run layout-rgds "home 0; section Other systems buttons; press up; rowstate" B
 tc_not layout-rgds 'ra_layout'
 tc_run layout-rocknix "home 0; section Other systems buttons; press up; rowstate" BANANA_ROCKNIX=1
 tc_not layout-rocknix 'ra_layout'
+
+# C3: Stick as a mouse, on the Thor's own image (System, beside Controls); off by default, a change written
+tc_run stickmouse "home 0; section System; press up; press up; rowstate; press right; rowstate"
+tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mouse|[^|]*|Off|choice'
+tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mouse|[^|]*|On|choice'
+grep -qx 'stick_mouse = on' "$Tc/data/settings.conf" || { echo "FAIL thor-c (stickmouse): settings.conf has no 'stick_mouse = on'"; fail=1; }
+tc_run stickmouse-rocknix "home 0; section System; press up; press up; rowstate" BANANA_ROCKNIX=1
+tc_not stickmouse-rocknix 'stick_mouse'

@@ -55,5 +55,61 @@ check "$(grep -c 'ATTRS{name}=="qcom-hv-haptics", RUN+="/usr/libexec/banana/vibr
 check "$(grep -c 'install .*/usr/libexec/banana/banana-pad' system/pad/Makefile)" 1 "the tool is installed where the rule and the hook look"
 [ -x system/rootfs/usr/libexec/banana/vibration ]; check $? 0 "vibration is in the image"
 
+echo "the stick as a mouse: the pad's events from a file, the pointer's to one (no /dev/input or /dev/uinput here)"
+# ev <file> <code=value>...: EV_ABS events as the pad sends them, then a SYN_REPORT
+ev() { f=$1; shift; python3 -I -c '
+import struct, sys
+with open(sys.argv[1], "wb") as f:
+    for a in sys.argv[2:]:
+        c, v = a.split("=")
+        f.write(struct.pack("llHHi", 0, 0, 3, int(c), int(v)))
+    f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+' "$f" "$@"; }
+# sum <file>: "x y wheel left right" - the moves added up, the clicks as last sent (- for none)
+sum() { python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read(); x = y = w = 0; l = r = "-"
+for i in range(0, len(d), 24):
+    _, _, t, c, v = struct.unpack("llHHi", d[i:i + 24])
+    if t == 2: x, y, w = x + v * (c == 0), y + v * (c == 1), w + v * (c == 8)
+    if t == 1 and c == 0x110: l = v
+    if t == 1 and c == 0x111: r = v
+print(x, y, w, l, r)
+' "$1"; }
+mouse() { BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out BANANA_PAD_TICKS=$1 "$P" mouse; }
+ev "$T/in" 3=1800 5=1023; mouse 3
+check "$(sum "$T/out")" "45 0 0 1 -" "right stick full right: 15 px a tick; R2 pulled: a left click held"
+ev "$T/in" 3=-1800 4=900 2=1023; mouse 4
+check "$(sum "$T/out")" "-60 9 0 - 1" "left and half way down (slower: squared); L2: a right click"
+ev "$T/in" 3=250 4=-250; mouse 20
+check "$(sum "$T/out")" "0 0 0 - -" "inside the dead zone: still"
+ev "$T/in" 1=-1800; mouse 25
+check "$(sum "$T/out")" "0 0 2 - -" "the left stick up: the wheel up, 10 steps a second"
+check "$(BANANA_PAD_DEV=$T/dev "$P" mouse 2>&1; echo $?)" "banana-pad: no pad with a right stick
+1" "no pad: says so and ends"
+
+echo "game.d/41-mouse: started for the browser and PC games while stick_mouse is on, stopped at the end and under the menu"
+M=system/rootfs/usr/libexec/banana/game.d/41-mouse
+mkdir -p "$T/mx" "$T/md" "$T/mr"
+printf '#!/bin/sh
+echo "$@" >> "%s/mouse.calls"
+exec sleep 30
+' "$T" > "$T/mx/banana-pad"; chmod +x "$T/mx/banana-pad"
+hook() { BANANA_LIBEXEC=$T/mx BANANA_DATA=$T/md BANANA_RUN=$T/mr sh "$M" "$@"; }
+alive() { [ -n "$1" ] && [ -r "/proc/$1/stat" ] && [ "$(cut -d" " -f3 "/proc/$1/stat")" != Z ] && echo alive || echo gone; }
+running() { [ -f "$T/mr/pad-mouse.pid" ] && kill -0 "$(cat "$T/mr/pad-mouse.pid")" 2>/dev/null && echo yes || echo no; }
+echo "stick_mouse = off" > "$T/md/settings.conf"
+hook start pc /roms/pc/a.pc; check "$(running)" no "off: not started"
+echo "stick_mouse = on" > "$T/md/settings.conf"
+hook start gba /roms/gba/a.gba; check "$(running)" no "on, a GBA game: not started"
+hook start pc /roms/pc/a.pc; check "$(running)" yes "on, a PC game: started"
+p1=$(cat "$T/mr/pad-mouse.pid")
+hook held pc /roms/pc/a.pc; sleep 0.2; check "$(running) $(alive "$p1")" "no gone" "held under the menu: stopped"
+hook resumed browser x; check "$(running)" yes "resumed: again"
+p2=$(cat "$T/mr/pad-mouse.pid")
+hook end browser x; sleep 0.2; check "$(running) $(alive "$p2")" "no gone" "the end: stopped, its pid file gone"
+BANANA_ROCKNIX=1 hook start pc x; check "$(running)" no "never on ROCKNIX"
+check "$(sort -u "$T/mouse.calls")" "mouse" "run as banana-pad mouse"
+
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

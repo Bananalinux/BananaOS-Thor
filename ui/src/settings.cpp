@@ -1190,6 +1190,7 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
 		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1534,6 +1535,7 @@ namespace banana
 		// (stream C: what its rows do when changed)
 		// (stream D: what its rows do when changed)
 		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "sound_mono") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "mono", v.c_str()); }
 		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{

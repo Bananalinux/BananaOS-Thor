@@ -107,3 +107,12 @@ td_run backup "section System; press up; rowstate; press a; wait 300"
 td_check backup "System|Back up now|backup|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/backup.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/backup.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Back up now didn't run backup make: $(cat "$Td/backup.log" 2>/dev/null)"; fail=1; }
+
+# ---- D7 mono sound: the row (last on Display & sound) runs sound-server mono with the choice (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/sound.log"\n' "$Td" > "$Td/libexec/sound-server"; chmod +x "$Td/libexec/sound-server"
+rm -f "$Td/sound.log"
+td_run mono "section Display & sound; press up; rowstate; press right; wait 300; rowstate"
+td_check mono "Display & sound|Mono sound|sound_mono|.*|On|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/sound.log" 2>/dev/null)" = "mono on" ] || { echo "FAIL thor-d: Mono sound didn't run sound-server mono on: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
+sed -i '/^sound_mono/d' "$Td/data/settings.conf"

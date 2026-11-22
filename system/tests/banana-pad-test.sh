@@ -48,5 +48,12 @@ BANANA_LIBEXEC=$T/lx BANANA_ROCKNIX=1 sh "$H" start gba /roms/gba/a.gba
 check "$(cat "$T/calls" 2>/dev/null | tr '\n' '|')" "apply|" "one apply, at the start"
 BANANA_LIBEXEC=$T/none sh "$H" start gba x; check $? 0 "no banana-pad: the start goes on"
 
+echo "the udev rule: each input device that comes gets the calibration, the haptics device the vibration's strength"
+R=system/rootfs/etc/udev/rules.d/61-banana-pad.rules
+check "$(grep -c '^ACTION=="add", SUBSYSTEM=="input", KERNEL=="event\[0-9\]\*", RUN+="/usr/libexec/banana/banana-pad apply"$' "$R")" 1 "banana-pad apply on every event device's add"
+check "$(grep -c 'ATTRS{name}=="qcom-hv-haptics", RUN+="/usr/libexec/banana/vibration boot"$' "$R")" 1 "vibration boot on the haptics device's add"
+check "$(grep -c 'install .*/usr/libexec/banana/banana-pad' system/pad/Makefile)" 1 "the tool is installed where the rule and the hook look"
+[ -x system/rootfs/usr/libexec/banana/vibration ]; check $? 0 "vibration is in the image"
+
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

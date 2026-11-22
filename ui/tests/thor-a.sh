@@ -22,3 +22,14 @@ ta_check() { grep -q -- "$2" "$OUT/thor-a-$1.log" || { echo "FAIL thor-a ($1): n
 ta_not() { if grep -q -- "$2" "$OUT/thor-a-$1.log"; then echo "FAIL thor-a ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# F7: what the menu's helpers say the handheld is. Bshare answers LocalSend's phones with the AYN Thor's own name
+# (it said "RG DS Plus" on any board but the RG DS)
+if [ -x "$HERE/banana-bshare" ]; then
+    mkdir -p "$Ta/bshare/run" "$Ta/bshare/data/banana"
+    BANANA_BOARD=thor BSHARE_RUN="$Ta/bshare/run" BSHARE_DATA="$Ta/bshare/data" BSHARE_PORT=53397 "$HERE/banana-bshare" serve 2> "$OUT/thor-a-bshare.log" & tap=$!
+    for i in $(seq 50); do [ -f "$Ta/bshare/run/bshare.pid" ] && break; sleep 0.1; done
+    curl -s --max-time 5 --noproxy '*' http://127.0.0.1:53397/api/localsend/v2/info > "$OUT/thor-a-bshare.json" 2>/dev/null
+    kill $tap 2>/dev/null; wait $tap 2>/dev/null
+    grep -q '"deviceModel":"AYN Thor"' "$OUT/thor-a-bshare.json" || { echo "FAIL thor-a (bshare): the Thor's model isn't \"AYN Thor\" ($(head -c 160 "$OUT/thor-a-bshare.json"))"; fail=1; }
+else echo "thor-a: banana-bshare not built: its model check skipped"; fi

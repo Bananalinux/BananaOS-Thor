@@ -57,6 +57,10 @@ namespace banana
 		// tinted so far (the tests: none while it is off)
 		void setTint(int s, NightTint t) { if (s == 0 || s == 1) tint[s] = t; }
 		NightTint tintOf(int s) const { return tint[s & 1]; }
+		// OLED care: both screens' pictures moved by (dx, dy) pixels (0 or 1) as they go out; a change needs the whole
+		// screens presented again, as a tint's
+		void setShift(int dx, int dy) { shiftX = dx; shiftY = dy; }
+		bool shiftIs(int dx, int dy) const { return shiftX == dx && shiftY == dy; }
 		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again
@@ -110,6 +114,7 @@ namespace banana
 
 	private:
 		NightTint tint[2];
+		int shiftX = 0, shiftY = 0;
 		std::vector<uint32_t> tinted[2];	// (the tinted copies present() hands on: their damaged parts are current)
 		bool presentRaw(const uint32_t* const screens[2], const Damage dmg[2]);
 		struct Buf { uint32_t handle = 0, fb = 0, pitch = 0; uint64_t size = 0; uint8_t* map = nullptr; };

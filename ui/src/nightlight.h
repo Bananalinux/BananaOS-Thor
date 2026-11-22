@@ -34,6 +34,10 @@ namespace banana
 		// and the colour filter of Display & sound > Colour filter (color_filter: off, grey, protan, deutan, tritan,
 		// vivid), on both screens whatever the time
 		std::string filter = "off";
+		// OLED care (oled_shift: on, off): the whole picture a pixel off its place, moving round four places, one every
+		// three minutes, so the status bar's still edges don't stay on the same pixels
+		std::string shift = "off";
+		void shiftAt(time_t t, int& dx, int& dy) const;
 		// read again when the file changed (its time); true when it did
 		bool load(const std::string& conf);
 		// how far on at local time t: 0 off, 1 fully, between while it fades (whole minutes: one step a minute)
@@ -48,6 +52,12 @@ namespace banana
 
 	// the rectangle [x0, x1) x [y0, y1) of src (rows of stride words, 0xXXRRGGBB) tinted into the same place of dst
 	void applyTint(const uint32_t* src, uint32_t* dst, int stride, int x0, int y0, int x1, int y1, NightTint t);
+
+	// the same, the picture moved by (dx, dy) (0 or 1) as it is copied: the rectangle d of src lands at d + (dx, dy)
+	// in dst, clipped, and that is what returns (the place that changed); a whole-screen d also blacks the strips
+	// the move uncovers
+	void shiftTint(const uint32_t* src, uint32_t* dst, int w, int h, int x0, int y0, int x1, int y1, int dx, int dy, NightTint t,
+		int& ox0, int& oy0, int& ox1, int& oy1);
 
 	// the time Night light goes by: BANANA_NOW's (the tests' fixed clock), else now
 	time_t nightNow();

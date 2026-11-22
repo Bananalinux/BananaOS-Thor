@@ -584,21 +584,28 @@ namespace banana
 
 	bool Display::present(const uint32_t* const screens[2], const Damage dmg[2])
 	{
-		if (tint[0].none() && tint[1].none()) return presentRaw(screens, dmg);
+		const bool moved = shiftX || shiftY;
+		if (tint[0].none() && tint[1].none() && !moved) return presentRaw(screens, dmg);
 		// Night light: the damaged part of a tinted screen into its copy, which is what goes on (the parts present
-		// copies again later, a buffer's missed damage, were tinted when they were damaged)
+		// copies again later, a buffer's missed damage, were tinted when they were damaged); OLED care's move the same
+		// way, the damage moved with it
 		const uint32_t* t[2] = { screens[0], screens[1] };
+		Damage out[2] = { dmg[0], dmg[1] };
 		for (int s = 0; s < 2; s++)
 		{
-			if (tint[s].none() || dmg[s].empty()) { if (!tint[s].none() && !tinted[s].empty()) t[s] = tinted[s].data(); continue; }
+			const bool mine = !tint[s].none() || moved;
+			if (!mine || dmg[s].empty()) { if (mine && !tinted[s].empty()) t[s] = tinted[s].data(); continue; }
 			const int w = screenWidth(s), h = screenHeight(s);
 			tinted[s].resize((size_t)w * h);
 			const Damage& d = dmg[s];
-			applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), tint[s]);
+			if (moved)
+				shiftTint(screens[s], tinted[s].data(), w, h, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), shiftX, shiftY, tint[s],
+					out[s].x0, out[s].y0, out[s].x1, out[s].y1);
+			else applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), tint[s]);
 			t[s] = tinted[s].data();
 			tintPasses++;
 		}
-		return presentRaw(t, dmg);
+		return presentRaw(t, out);
 	}
 
 	bool Display::presentRaw(const uint32_t* const screens[2], const Damage dmg[2])

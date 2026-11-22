@@ -41,9 +41,10 @@ namespace banana
 			else if (k == "night_warmth") n.warmth = v;
 			else if (k == "night_screens") n.screens = v;
 			else if (k == "color_filter") n.filter = v;
+			else if (k == "oled_shift") n.shift = v;
 		}
-		const bool changed = n.mode != mode || n.from != from || n.to != to || n.warmth != warmth || n.screens != screens || n.filter != filter;
-		mode = n.mode; from = n.from; to = n.to; warmth = n.warmth; screens = n.screens; filter = n.filter;
+		const bool changed = n.mode != mode || n.from != from || n.to != to || n.warmth != warmth || n.screens != screens || n.filter != filter || n.shift != shift;
+		mode = n.mode; from = n.from; to = n.to; warmth = n.warmth; screens = n.screens; filter = n.filter; shift = n.shift;
 		return changed;
 	}
 
@@ -146,6 +147,39 @@ namespace banana
 				d[x] = (v & 0xff000000u) | (((v >> 16 & 255) * t.r >> 8) << 16) | (((v >> 8 & 255) * t.g >> 8) << 8) | ((v & 255) * t.b >> 8);
 			}
 		}
+	}
+
+	void NightLight::shiftAt(time_t t, int& dx, int& dy) const
+	{
+		dx = dy = 0;
+		if (shift != "on") return;
+		static const int X[4] = { 0, 1, 1, 0 }, Y[4] = { 0, 0, 1, 1 };
+		const int k = (int)((t / 180) % 4);
+		dx = X[k]; dy = Y[k];
+	}
+
+	void shiftTint(const uint32_t* src, uint32_t* dst, int w, int h, int x0, int y0, int x1, int y1, int dx, int dy, NightTint t,
+		int& ox0, int& oy0, int& ox1, int& oy1)
+	{
+		ox0 = std::max(0, x0 + dx); oy0 = std::max(0, y0 + dy);
+		ox1 = std::min(w, x1 + dx); oy1 = std::min(h, y1 + dy);
+		if (x0 <= 0 && y0 <= 0 && x1 >= w && y1 >= h)
+		{
+			// the whole screen: the uncovered strips black, and they count as changed
+			for (int y = 0; y < dy && y < h; y++) std::fill(dst + (size_t)y * w, dst + (size_t)(y + 1) * w, 0xff000000u);
+			for (int y = 0; y < h; y++) for (int x = 0; x < dx && x < w; x++) dst[(size_t)y * w + x] = 0xff000000u;
+			ox0 = 0; oy0 = 0; ox1 = w; oy1 = h;
+		}
+		if (ox0 >= ox1 || oy0 >= oy1) return;
+		if (t.none())
+		{
+			for (int y = std::max(oy0, dy); y < oy1; y++)
+				std::copy(src + (size_t)(y - dy) * w + std::max(ox0, dx) - dx, src + (size_t)(y - dy) * w + ox1 - dx, dst + (size_t)y * w + std::max(ox0, dx));
+			return;
+		}
+		// (tinted row by row at its new place: applyTint on a one-row window with the source offset)
+		for (int y = std::max(oy0, dy); y < oy1; y++)
+			applyTint(src + (size_t)(y - dy) * w - dx, dst + (size_t)y * w, 0, std::max(ox0, dx), 0, ox1, 1, t);
 	}
 
 	time_t nightNow()

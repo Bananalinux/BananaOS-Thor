@@ -109,6 +109,7 @@ namespace banana
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
 		// (stream A: its rows and tiles of the quick menu)
+		for (int i = 0; i < (int)items.size(); i++) if (items[i].key == "night_light" && !items[i].values.empty()) qRows.push_back(i);	// (Night light: Off, On, By the clock)
 		if (screenshot && !gRomFile.empty()) qRows.push_back(-3);	// (Screenshot: both screens as one picture, the game's where it can be read)
 		// (stream B: its rows and tiles of the quick menu)
 		// (stream C: its rows and tiles of the quick menu)
@@ -483,6 +484,7 @@ namespace banana
 				const std::string v = it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "";
 				label = it.key == "leds_level" ? "Light level" : it.label;
 				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" : "sliders";
+				if (it.key == "night_light") g = "sun";	// (stream A: Night light's tile)
 				lit = v != "off" && v != "none";
 				if (it.key == "fan")
 				{

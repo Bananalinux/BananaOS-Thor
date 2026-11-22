@@ -56,3 +56,42 @@ else
     [ "$(convert "$p" -crop 1920x54+0+1080 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (shot): the gap between the screens isn't black"; fail=1; }
     [ "$(convert "$p" -crop 340x1080+0+1134 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (shot): the bottom screen's sides aren't black"; fail=1; }
 fi
+
+# A1: Night light. The menu's picture warmed as it goes out (Display::present's copy; the headless pictures the
+# same way): off, nothing (pixel for pixel the picture with no night keys at all, and no tint pass logged); on, the
+# blue and green down and the red as it was; by the clock at 00:00 (BANANA_NOW, TZ=UTC) on from 21:00, fading at
+# 23:55 (five minutes in: half way), off from 01:00; one screen alone leaves the other as it was
+ta_nl() { sed -i '/^night_/d' "$Ta/data/settings.conf"; for kv in "$@"; do echo "$kv" >> "$Ta/data/settings.conf"; done; }
+ta_mean() { convert "$OUT/thor-a-$1.png" -format "%[fx:int(1000*mean.r)] %[fx:int(1000*mean.b)]" info: 2>/dev/null; }
+ta_nl; ta_run nl0 "home 0; wait 600; shot nl0" TZ=UTC
+ta_nl "night_light = off"; ta_run nloff "home 0; wait 600; shot nloff" TZ=UTC
+ta_not nloff 'night light'
+[ "$(compare -metric AE "$OUT/thor-a-nl0-top.png" "$OUT/thor-a-nloff-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (night light): off isn't the picture without it"; fail=1; }
+ta_nl "night_light = on"; ta_run nlon "home 0; wait 600; shot nlon" TZ=UTC
+ta_nl "night_light = clock" "night_from = 21:00" "night_to = 07:00"; ta_run nlclock "home 0; wait 600; shot nlclock" TZ=UTC
+ta_nl "night_light = clock" "night_from = 23:55" "night_to = 07:00"; ta_run nlfade "home 0; wait 600; shot nlfade" TZ=UTC
+ta_nl "night_light = clock" "night_from = 01:00" "night_to = 07:00"; ta_run nlday "home 0; wait 600; shot nlday" TZ=UTC
+ta_nl "night_light = on" "night_screens = top"; ta_run nltop "home 0; wait 600; shot nltop" TZ=UTC
+ta_nl
+ta_m="$(ta_mean nloff-top) $(ta_mean nlon-top) $(ta_mean nlfade-top)"
+read -r r0 b0 r1 b1 r2 b2 <<EOM
+$ta_m
+EOM
+[ -n "$b2" ] && [ "$r1" = "$r0" ] && [ "$b1" -lt $(( b0 * 70 / 100 )) ] && [ "$b2" -lt "$b0" ] && [ "$b2" -gt "$b1" ] ||
+    { echo "FAIL thor-a (night light): on isn't warmer, or the fade isn't between (r b off / on / fading: $ta_m)"; fail=1; }
+ta_check nlclock 'night light: screen 0 tinted (256 215 154)'
+ta_not nlday 'night light'
+ta_check nltop 'night light: screen 0 tinted'
+ta_not nltop 'night light: screen 1'
+[ "$(compare -metric AE "$OUT/thor-a-nltop-bot.png" "$OUT/thor-a-nloff-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (night light): the bottom screen was tinted with Top only"; fail=1; }
+# (its page: Display & sound > Night light, the first row stepped from Off to On and kept in settings.conf; none on the RG DS)
+ta_run nlrows "section Night light; rowstate; press right; rowstate" TZ=UTC
+ta_check nlrows 'rowstate: .*|Night light|night_light|.*|Off|choice'
+ta_check nlrows 'rowstate: .*|Night light|night_light|.*|On|choice'
+grep -q '^night_light *= *on' "$Ta/data/settings.conf" || { echo "FAIL thor-a (night light): the row didn't keep night_light = on"; fail=1; }
+ta_nl
+ta_run nlrgds "section Night light; rowstate" BANANA_BOARD=rgds
+ta_not nlrgds 'rowstate: .*|night_light|'
+# (and its tile in the quick menu over a game, before Screenshot)
+ta_check shot 'quickstate: .* night_light=off screenshot'
+

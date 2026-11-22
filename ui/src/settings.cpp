@@ -1178,6 +1178,15 @@ namespace banana
 		// the sections in the order they first come, those with a tile first (the grid is the first groups) and each
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
 		// (stream A: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")	// (Night light: the menu's picture warmed as it goes out, nightlight.h; the RG DS's pages as they were)
+		{
+			add("Display & sound", "picture", "Night light", "Warmer colours in the evening, easier on the eyes in the dark.", "", "nightlight", {}, {}, Item::PAGE);
+			add("Night light", "picture", "Night light", "Warmer colours always, or by the clock between the two times below. It fades in and out over ten minutes.", menu, "night_light", { "Off", "On", "By the clock" }, { "off", "on", "clock" });
+			add("Night light", "picture", "From", "When it comes on, by the clock.", menu, "night_from", { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" }, { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" });
+			add("Night light", "picture", "To", "When it goes off, by the clock.", menu, "night_to", { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" }, { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" });
+			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
+			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
+		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (stream D: its rows; they come last on their page unless ORDER names them)
@@ -1569,6 +1578,7 @@ namespace banana
 				{ "hs_systems", "Home server systems" },
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
 				// (stream A: its sub-pages)
+				{ "nightlight", "Night light" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
 				// (stream D: its sub-pages)

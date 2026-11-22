@@ -570,6 +570,25 @@ namespace banana
 
 	bool Display::present(const uint32_t* const screens[2], const Damage dmg[2])
 	{
+		if (tint[0].none() && tint[1].none()) return presentRaw(screens, dmg);
+		// Night light: the damaged part of a tinted screen into its copy, which is what goes on (the parts present
+		// copies again later, a buffer's missed damage, were tinted when they were damaged)
+		const uint32_t* t[2] = { screens[0], screens[1] };
+		for (int s = 0; s < 2; s++)
+		{
+			if (tint[s].none() || dmg[s].empty()) { if (!tint[s].none() && !tinted[s].empty()) t[s] = tinted[s].data(); continue; }
+			const int w = screenWidth(s), h = screenHeight(s);
+			tinted[s].resize((size_t)w * h);
+			const Damage& d = dmg[s];
+			applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), tint[s]);
+			t[s] = tinted[s].data();
+			tintPasses++;
+		}
+		return presentRaw(t, dmg);
+	}
+
+	bool Display::presentRaw(const uint32_t* const screens[2], const Damage dmg[2])
+	{
 		if (sdl) return presentSdl(screens, dmg);
 		if (fd < 0 || pending) return false;
 		bool any = false;

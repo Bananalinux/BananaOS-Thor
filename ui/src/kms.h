@@ -7,6 +7,7 @@
 #include "colors.h"
 #include "damage.h"
 #include "panelfit.h"
+#include "nightlight.h"
 
 namespace banana
 {
@@ -51,6 +52,12 @@ namespace banana
 		int failedFlips = 0, failedSets = 0;	// page flips refused, and of those not put up by a modeset either (no master)
 		// the composed screens (rows of width() words) and what changed on each since the last present
 		bool present(const uint32_t* const screens[2], const Damage dmg[2]);
+		// Night light (nightlight.h): screen s's picture tinted as present() copies it out (none: no pass at all). A
+		// change needs the whole screen presented again (the caller invalidates its canvas). tintPasses: the screens
+		// tinted so far (the tests: none while it is off)
+		void setTint(int s, NightTint t) { if (s == 0 || s == 1) tint[s] = t; }
+		NightTint tintOf(int s) const { return tint[s & 1]; }
+		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again
 		void restore();
@@ -102,6 +109,9 @@ namespace banana
 		bool grabScreen(int s, std::vector<uint32_t>& out, int& w, int& h, int& rot, std::string& why);
 
 	private:
+		NightTint tint[2];
+		std::vector<uint32_t> tinted[2];	// (the tinted copies present() hands on: their damaged parts are current)
+		bool presentRaw(const uint32_t* const screens[2], const Damage dmg[2]);
 		struct Buf { uint32_t handle = 0, fb = 0, pitch = 0; uint64_t size = 0; uint8_t* map = nullptr; };
 		struct Panel { uint32_t conn = 0, crtc = 0; uint8_t mode[68]; Buf buf[2]; int front = 0; Damage missed[2]; PanelFit fit; };
 		int fd = -1, W = 0, H = 0, pending = 0, leased = -1;	// (leased: 0 or 1 that screen, 2 both)

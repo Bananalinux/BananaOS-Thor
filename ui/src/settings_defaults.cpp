@@ -74,6 +74,11 @@ namespace banana
 			{ "battery", "icon", TEXT, nullptr, 0, 0 },
 			{ "clock", "24h", TEXT, nullptr, 0, 0 },
 			// (stream A: its keys)
+			{ "night_light", "off", TEXT, nullptr, 0, 0 },
+			{ "night_from", "21:00", TEXT, nullptr, 0, 0 },
+			{ "night_to", "07:00", TEXT, nullptr, 0, 0 },
+			{ "night_warmth", "medium", TEXT, nullptr, 0, 0 },
+			{ "night_screens", "both", TEXT, nullptr, 0, 0 },
 			// (stream B: its keys)
 			// (stream C: its keys)
 			// (stream D: its keys)

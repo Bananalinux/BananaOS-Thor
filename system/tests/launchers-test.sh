@@ -284,5 +284,23 @@ check "$(ls "$A/share" | tr '\n' ' ')" "compat.ini flash0 " "...the image's fold
 check "$(grep -c '^core_assets "\$c"' "$L/run-retroarch")" "0" "the call doesn't pass the button block's variable"
 check "$(CORE=/usr/lib/libretro/ppsspp_libretro.so; eval "$(grep -B1 '^core_assets "' "$L/run-retroarch" | grep '^CN=')"; echo "${CN%_libretro.so}")" "ppsspp" "...but the core's name, from its path"
 
+echo "panel-size and the launchers that read it: the top panel's size as a game sees it (the AYN Thor's are portrait)"
+TS=$T/thor-sys; sh "$R/system/tests/thor-sys.sh" "$TS"
+ps() { env -u BANANA_TOP BANANA_SYS="$1" BANANA_HW_CONF=/nonexistent sh "$L/panel-size" $2; }
+check "$(ps "$TS")" "1920x1080" "the Thor's top panel, turned"
+check "$(ps "$TS" bottom)" "1240x1080" "the Thor's bottom panel, turned"
+check "$(env BANANA_TOP=DSI-1 BANANA_SYS="$TS" sh "$L/panel-size")" "1240x1080" "BANANA_TOP names the top panel"
+check "$(env -u BANANA_TOP BANANA_SYS="$TS" BANANA_HW_CONF="$R/system/rootfs/etc/banana/hw/thor.conf" sh "$L/panel-size")" "1920x1080" "thor.conf's HW_TOP"
+RS=$T/rgds-sys; mkdir -p "$RS/class/drm/card0-DSI-1" "$RS/class/drm/card0-DSI-2"
+echo 1024x768 > "$RS/class/drm/card0-DSI-1/modes"; echo 1024x768 > "$RS/class/drm/card0-DSI-2/modes"
+check "$(ps "$RS")" "1024x768" "the RG DS Plus: as before"
+check "[$(ps "$T/none")]" "[]" "no panel: nothing (the launchers' fallback)"
+for f in run-ps1 run-gw run-bank run-retroarch; do
+    check "$(grep -c 'card0-' "$L/$f")" "0" "$f reads no card0 connector itself"
+    check "$(grep -c '/panel-size"' "$L/$f")" "$( [ $f = run-retroarch ] && echo 2 || echo 1)" "$f asks panel-size"
+done
+fn "$L/run-retroarch" font_size
+check "$(font_size 480) $(font_size 768) $(font_size 1080) $(font_size '')" "24 36 48 24" "RetroArch's message font: 24 at 480 lines, 36 at 768, 48 on the Thor"
+
 echo "launchers-test: $passed passed, $failed failed"
 [ $failed = 0 ]

@@ -82,46 +82,63 @@ td_check storage "storage open: 4 kinds, counting"
 td_check storage "storage cleared menu"
 grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
 
-# ---- D4/F10 USB connection: the row (third from the end of System, before Make a report and Back up now) runs usb-mode apply with the choice written (a stand-in here) ----
+# ---- D4/F10 USB connection: the row runs usb-mode apply with the choice written (a stand-in here) ----
 printf '#!/bin/sh\necho "$* $(grep "^usb_mode" "%s/data/settings.conf")" >> "%s/usb-mode.log"\n' "$Td" "$Td" > "$Td/libexec/usb-mode"; chmod +x "$Td/libexec/usb-mode"
 rm -f "$Td/usb-mode.log"
-td_run usb "section System; press up; press up; press up; rowstate; press right; wait 300; rowstate"
+td_run usb "section System; rowkey usb_mode; rowstate; press right; wait 300; rowstate"
 td_check usb "System|USB connection|usb_mode|.*|As the image says|choice"
 td_check usb "System|USB connection|usb_mode|.*|Charge only|choice"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/usb-mode.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/usb-mode.log" 2>/dev/null)" = "apply usb_mode = charge" ] || { echo "FAIL thor-d: USB connection didn't apply its choice: $(cat "$Td/usb-mode.log" 2>/dev/null)"; fail=1; }
 sed -i '/^usb_mode/d' "$Td/data/settings.conf"
 
-# ---- D9 report: the row (second last on System) runs report make (a stand-in here) ----
+# ---- D9 report: the row runs report make (a stand-in here) ----
 printf '#!/bin/sh\necho "$*" >> "%s/report.log"\n' "$Td" > "$Td/libexec/report"; chmod +x "$Td/libexec/report"
 rm -f "$Td/report.log"
-td_run report "section System; press up; press up; rowstate; press a; wait 300"
+td_run report "section System; rowkey report; rowstate; press a; wait 300"
 td_check report "System|Make a report|report|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/report.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/report.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Make a report didn't run report make: $(cat "$Td/report.log" 2>/dev/null)"; fail=1; }
 
-# ---- D6 backup: the row (last on System) runs backup make (a stand-in here) ----
+# ---- D6 backup: the row runs backup make (a stand-in here) ----
 printf '#!/bin/sh\necho "$*" >> "%s/backup.log"\n' "$Td" > "$Td/libexec/backup"; chmod +x "$Td/libexec/backup"
 rm -f "$Td/backup.log"
-td_run backup "section System; press up; rowstate; press a; wait 300"
+td_run backup "section System; rowkey backup; rowstate; press a; wait 300"
 td_check backup "System|Back up now|backup|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/backup.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/backup.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Back up now didn't run backup make: $(cat "$Td/backup.log" 2>/dev/null)"; fail=1; }
 
-# ---- D7 mono sound: the row (last on Display & sound) runs sound-server mono with the choice (a stand-in here) ----
+# ---- D7 mono sound: the row runs sound-server mono with the choice (a stand-in here) ----
 printf '#!/bin/sh\necho "$*" >> "%s/sound.log"\n' "$Td" > "$Td/libexec/sound-server"; chmod +x "$Td/libexec/sound-server"
 rm -f "$Td/sound.log"
-td_run mono "section Display & sound; press up; rowstate; press right; wait 300; rowstate"
+td_run mono "section Display & sound; rowkey sound_mono; rowstate; press right; wait 300; rowstate"
 td_check mono "Display & sound|Mono sound|sound_mono|.*|On|choice"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/sound.log" 2>/dev/null)" = "mono on" ] || { echo "FAIL thor-d: Mono sound didn't run sound-server mono on: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
 sed -i '/^sound_mono/d' "$Td/data/settings.conf"
 
-# ---- D5 flight mode: the row (last on Network) runs flight with the choice (a stand-in here) ----
+# ---- D5 flight mode: the row runs flight with the choice (a stand-in here) ----
 printf '#!/bin/sh\necho "$*" >> "%s/flight.log"\n' "$Td" > "$Td/libexec/flight"; chmod +x "$Td/libexec/flight"
 rm -f "$Td/flight.log"
-td_run flight "section Network; press up; rowstate; press right; wait 300; rowstate"
+td_run flight "section Network; rowkey flight; rowstate; press right; wait 300; rowstate"
 td_check flight "Network|Flight mode|flight|.*|On|choice"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/flight.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/flight.log" 2>/dev/null)" = "on" ] || { echo "FAIL thor-d: Flight mode didn't run flight on: $(cat "$Td/flight.log" 2>/dev/null)"; fail=1; }
 sed -i '/^flight/d' "$Td/data/settings.conf"
+
+# ---- D8 lock: set from the page (a sequence twice), asked at the start, a wrong one refused, the right one lets in ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"; rm -f "$Td/data/lock.conf"
+td_run lock-set "lockpage; press up; press up; press a; press b; press start; press up; press up; press a; press b; press start"
+td_check lock-set "lock open: new"
+td_check lock-set "lock set"
+grep -q '^hash=' "$Td/data/lock.conf" 2>/dev/null || { echo "FAIL thor-d: no lock.conf with a hash"; fail=1; }
+grep -q 'up' "$Td/data/lock.conf" && { echo "FAIL thor-d: the sequence itself is in lock.conf"; fail=1; }
+td_run lock-start "lockstart; shot lk; press up; press start; rowstate; press up; press up; press a; press b; press start; wait 300"
+td_check lock-start "lock at start: asked"
+td_check lock-start "lock: wrong"
+td_check lock-start "lock: right"
+# removed from the page: the current one, then Start alone
+td_run lock-off "lockpage; press up; press up; press a; press b; press start; press start"
+td_check lock-off "lock open: current"
+td_check lock-off "lock removed"
+[ -e "$Td/data/lock.conf" ] && { echo "FAIL thor-d: the lock wasn't removed"; fail=1; }

@@ -114,4 +114,17 @@ namespace banana
 		}
 		be->endScreen();
 	}
+
+	// (the tests' rowkey verb, main.cpp: a row of the page open selected by its key, as the pad would reach it)
+	bool Settings::selectKey(const std::string& key)
+	{
+		for (size_t i = 0; i < items.size(); i++)
+			if (items[i].key == key && groupOf((int)i) == groupOf(sel))
+			{
+				sel = (int)i;
+				top = std::max(groupStart(groupOf(sel)), sel - listRows() + 1);
+				return true;
+			}
+		return false;
+	}
 }

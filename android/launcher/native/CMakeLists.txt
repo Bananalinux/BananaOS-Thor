@@ -51,6 +51,7 @@ set(CORE_SRC
 	src/notices.cpp src/settings_notices.cpp
 	src/settings_datetime.cpp
 	src/settings_storage.cpp
+	src/settings_lock.cpp
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp
 	src/android_tools.cpp)

@@ -1361,6 +1361,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "noticespage") { openPage(settings, "notices"); }
 		else if (op == "datetimepage") { openPage(settings, "datetime"); logf("datetime open"); }
 		else if (op == "storagepage") { openPage(settings, "storage"); }
+		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
+		else if (op == "lockpage") { settings.openLock(false); }
+		else if (op == "rowkey") { std::string k; cs >> k; logf("rowkey %s: %s", k.c_str(), settings.selectKey(k) ? "selected" : "no such row"); }
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
@@ -2851,6 +2854,8 @@ int main(int argc, char** argv)
 		logf("first-time setup (%s%s)", firstSetup ? "first boot" : "again", setupAt.empty() ? "" : (", back on " + setupAt).c_str());
 	}
 	else irisToMenu(disp, be, *ui);
+	// the lock (Settings > System > Lock, the AYN Thor): asked for over the menu before anything else (stream D)
+	if (!settingsView.isOpen() && settingsView.lockSet()) { settingsView.openLock(true); logf("lock: asked at the start"); }
 	bootMark("banana-ui: the menu");
 	recordEvent("menu", "up");
 

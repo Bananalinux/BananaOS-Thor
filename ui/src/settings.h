@@ -394,6 +394,7 @@ namespace banana
 			NOTICES,
 			DATETIME,
 			STORAGE,
+			LOCK,
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
@@ -424,6 +425,17 @@ namespace banana
 		void readStorage();
 		Result pressStorage(Key k);
 		void renderStorage();
+		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
+		int lkMode = 0;
+		std::vector<std::string> lkSeq;
+		std::string lkFirst, lkMsg;
+		Result pressLock(Key k);
+		void renderLock();
+	public:
+		void openLock(bool atStart);
+		bool lockSet();
+		bool selectKey(const std::string& key);	// (the tests' rowkey verb: the open page's row with that key selected)
+	private:
 	public:
 		void openStorage();
 	private:

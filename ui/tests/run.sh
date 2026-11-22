@@ -1301,6 +1301,8 @@ OUT="$OUT" bash "$HERE/tests/update-apply.sh" || fail=1
 OUT="$OUT" "$HERE/tests/sync.sh" || fail=1
 # the flight recorder's part in banana-ui: with /run/banana/recording there, its events go to the recorder's socket
 # (a stand-in for bananad here): Settings opened, a group, a setting changed (old -> new), closed, a library
+# (Settings is a grid of tiles now: R and A open Other systems, Right its Buttons page; three B's close it, two left it
+# open on the grid, so the recorder had nothing more to send: it lost no lines)
 if [ -w /run ] || [ -w /run/banana ]; then
     mkdir -p /run/banana; rm -f /run/banana/recorder.sock; : > /run/banana/recording
     python3 -I - "$OUT/recorder.txt" <<'PY' &
@@ -1314,7 +1316,7 @@ PY
     L=$!; sleep 0.5
     "$HERE/banana-ui" --headless "$OUT/rec-" --size 640x480 --assets "$HERE/assets/rnds" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" \
-        --script "home 0; press start; press r; press a; press right; press left; press b; press b; press a; wait 300" 2> "$OUT/rec.log" ||
+        --script "home 0; press start; press r; press a; press right; press left; press b; press b; press b; press a; wait 300" 2> "$OUT/rec.log" ||
         { echo "FAIL: banana-ui (recorder) exited $?"; fail=1; }
     sleep 0.5; kill $L 2>/dev/null; rm -f /run/banana/recording /run/banana/recorder.sock
     R=$OUT/recorder.txt

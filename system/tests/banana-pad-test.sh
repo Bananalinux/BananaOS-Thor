@@ -62,7 +62,8 @@ import struct, sys
 with open(sys.argv[1], "wb") as f:
     for a in sys.argv[2:]:
         c, v = a.split("=")
-        f.write(struct.pack("llHHi", 0, 0, 3, int(c), int(v)))
+        t = 1 if c.startswith("k") else 3
+        f.write(struct.pack("llHHi", 0, 0, t, int(c.lstrip("k")), int(v)))
     f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
 ' "$f" "$@"; }
 # sum <file>: "x y wheel left right" - the moves added up, the clicks as last sent (- for none)
@@ -85,6 +86,17 @@ ev "$T/in" 3=250 4=-250; mouse 20
 check "$(sum "$T/out")" "0 0 0 - -" "inside the dead zone: still"
 ev "$T/in" 1=-1800; mouse 25
 check "$(sum "$T/out")" "0 0 2 - -" "the left stick up: the wheel up, 10 steps a second"
+# keys <file>: the key events, "code=value" in order
+keys() { python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+print(" ".join("%d=%d" % (c, v) for _, _, t, c, v in (struct.unpack("llHHi", d[i:i + 24]) for i in range(0, len(d), 24)) if t == 1))
+' "$1"; }
+ev "$T/in" k304=1 0=-1800 k304=0; BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out BANANA_PAD_TICKS=2 "$P" mouse wasd
+check "$(keys "$T/out")" "57=1 57=0 30=1" "wasd: A (South) is Space, pressed and let go; the left stick left holds A, no wheel"
+ev "$T/in" k545=1 1=1800; BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out BANANA_PAD_TICKS=2 "$P" mouse arrows
+check "$(keys "$T/out")" "108=1 108=1" "arrows: the d-pad's down and the stick's down are Down"
+"$P" mouse qwerty 2>/dev/null; check $? 2 "an unknown template: refused"
 check "$(BANANA_PAD_DEV=$T/dev "$P" mouse 2>&1; echo $?)" "banana-pad: no pad with a right stick
 1" "no pad: says so and ends"
 
@@ -110,6 +122,12 @@ p2=$(cat "$T/mr/pad-mouse.pid")
 hook end browser x; sleep 0.2; check "$(running) $(alive "$p2")" "no gone" "the end: stopped, its pid file gone"
 BANANA_ROCKNIX=1 hook start pc x; check "$(running)" no "never on ROCKNIX"
 check "$(sort -u "$T/mouse.calls")" "mouse" "run as banana-pad mouse"
+echo "stick_mouse = off" > "$T/md/settings.conf"
+printf 'exe = Game/game.exe\nkeys = wasd\n' > "$T/game.pc"
+hook start pc "$T/game.pc"; check "$(running) $(tail -n 1 "$T/mouse.calls")" "yes mouse wasd" "a PC game with keys = wasd: its template, the setting off or not"
+hook end pc "$T/game.pc"
+printf 'keys = bogus\n' > "$T/game.pc"
+hook start pc "$T/game.pc"; check "$(running)" no "an unknown template, the setting off: not started"
 
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

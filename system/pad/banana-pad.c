@@ -9,9 +9,13 @@
  *   banana-pad gain <0-65535> the vibration's strength on every device that takes one (EV_FF FF_GAIN: the AYN Thor's
  *                             PMIC haptics, "qcom-hv-haptics", which the pad's rumble plays through)
  *   banana-pad buzz <ms>      a vibration that long on the first device that vibrates (Settings' test)
- *   banana-pad mouse          the stick as a mouse while it runs (the browser and PC games: game.d/41-mouse starts and
+ *   banana-pad mouse [wasd|arrows]  the stick as a mouse while it runs (the browser and PC games: game.d/41-mouse starts and
  *                             stops it): the right stick moves a pointer of its own (uinput), R2 clicks, L2 right-clicks,
  *                             the left stick's up and down scroll. The pad isn't taken: the game still sees it.
+ *                             With a template (a PC game's "keys" line), the pad's buttons are keys as well: wasd (the
+ *                             left stick W A S D, A Space, B E, X R, Y F, L Q, R Tab, L3 Shift, R3 Ctrl, Select Esc,
+ *                             Start Enter, the d-pad 1 to 4) or arrows (the left stick and the d-pad the arrows, A Enter,
+ *                             B Esc, X Space, Y Tab, L Page Up, R Page Down, Select Esc, Start Enter).
  *                             (BANANA_PAD_IN / BANANA_PAD_OUT: a file of the pad's events read instead of the pad, and
  *                             the pointer's events written to a file instead of uinput, for BANANA_PAD_TICKS ticks)
  *
@@ -193,8 +197,22 @@ static int buzz(int fd, const char *node, long ms)
 }
 
 /* ---- the stick as a mouse ---- */
+/* the pad's buttons as keys: a template's table, button code -> key code */
+struct keymap { int button, key; };
+static const struct keymap KEYS_WASD[] = {
+	{ BTN_SOUTH, KEY_SPACE }, { BTN_EAST, KEY_E }, { BTN_WEST, KEY_R }, { BTN_NORTH, KEY_F }, { BTN_TL, KEY_Q }, { BTN_TR, KEY_TAB },
+	{ BTN_THUMBL, KEY_LEFTSHIFT }, { BTN_THUMBR, KEY_LEFTCTRL }, { BTN_SELECT, KEY_ESC }, { BTN_START, KEY_ENTER },
+	{ BTN_DPAD_UP, KEY_1 }, { BTN_DPAD_RIGHT, KEY_2 }, { BTN_DPAD_DOWN, KEY_3 }, { BTN_DPAD_LEFT, KEY_4 }, { 0, 0 } };
+static const struct keymap KEYS_ARROWS[] = {
+	{ BTN_SOUTH, KEY_ENTER }, { BTN_EAST, KEY_ESC }, { BTN_WEST, KEY_SPACE }, { BTN_NORTH, KEY_TAB }, { BTN_TL, KEY_PAGEUP },
+	{ BTN_TR, KEY_PAGEDOWN }, { BTN_SELECT, KEY_ESC }, { BTN_START, KEY_ENTER },
+	{ BTN_DPAD_UP, KEY_UP }, { BTN_DPAD_RIGHT, KEY_RIGHT }, { BTN_DPAD_DOWN, KEY_DOWN }, { BTN_DPAD_LEFT, KEY_LEFT }, { 0, 0 } };
+
 struct mouse
 {
+	const struct keymap *keys;	/* a template's, or none */
+	int stickKeys[4];	/* the left stick's keys: up, down, left, right (a template's) */
+	int stickDown[4];
 	int v[ABS_RZ + 1], lo[ABS_RZ + 1], hi[ABS_RZ + 1];	/* the pad's axes now and their ranges */
 	double fx, fy, fw;	/* what is left of a pixel (or a wheel step) between ticks */
 	int left, right;	/* the clicks held */
@@ -218,20 +236,28 @@ static int mouse_trigger(const struct mouse *m, int a)
 	return m->hi[a] > m->lo[a] && 2 * (m->v[a] - m->lo[a]) > m->hi[a] - m->lo[a];
 }
 
-/* one tick of 10 ms: the pointer's move (at most 15 px), the wheel's steps (at most 10 a second), the clicks that changed;
- * the events into out (at most 8), their count */
+/* one tick of 10 ms: the pointer's move (at most 15 px), the wheel's steps (at most 10 a second), the clicks and a template's stick keys that changed;
+ * the events into out (at most 10), their count */
 static int mouse_tick(struct mouse *m, struct input_event *out)
 {
 	int n = 0;
 	m->fx += 15 * mouse_axis(m, ABS_RX);
 	m->fy += 15 * mouse_axis(m, ABS_RY);
-	m->fw -= 0.1 * mouse_axis(m, ABS_Y);	/* (the stick up scrolls up: the wheel's positive) */
+	if (!m->keys) m->fw -= 0.1 * mouse_axis(m, ABS_Y);	/* (the stick up scrolls up: the wheel's positive; a template's keys instead) */
 	const int dx = (int)m->fx, dy = (int)m->fy, dw = (int)m->fw;
 	m->fx -= dx; m->fy -= dy; m->fw -= dw;
 #define EMIT(t, c, val) do { memset(&out[n], 0, sizeof out[n]); out[n].type = (t); out[n].code = (c); out[n].value = (val); n++; } while (0)
 	if (dx) EMIT(EV_REL, REL_X, dx);
 	if (dy) EMIT(EV_REL, REL_Y, dy);
 	if (dw) EMIT(EV_REL, REL_WHEEL, dw);
+	if (m->keys)
+		for (int i = 0; i < 4; i++)
+		{
+			/* (pushed over half way: held; back under a third: let go) */
+			const double f = mouse_axis(m, i < 2 ? ABS_Y : ABS_X) * (i == 0 || i == 2 ? -1 : 1);
+			const int down = m->stickDown[i] ? f > 0.1 : f > 0.25;
+			if (down != m->stickDown[i]) { EMIT(EV_KEY, m->stickKeys[i], down); m->stickDown[i] = down; }
+		}
 	const int l = mouse_trigger(m, ABS_RZ), r = mouse_trigger(m, ABS_Z);
 	if (l != m->left) { EMIT(EV_KEY, BTN_LEFT, l); m->left = l; }
 	if (r != m->right) { EMIT(EV_KEY, BTN_RIGHT, r); m->right = r; }
@@ -269,11 +295,13 @@ static int mouse_pad(struct mouse *m)
 	return found;
 }
 
-static int mouse_uinput(void)
+static int mouse_uinput(const struct keymap *keys, const int *stickKeys)
 {
 	int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0) return -1;
 	ioctl(fd, UI_SET_EVBIT, EV_KEY); ioctl(fd, UI_SET_KEYBIT, BTN_LEFT); ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
+	for (int i = 0; keys && keys[i].button; i++) ioctl(fd, UI_SET_KEYBIT, keys[i].key);
+	for (int i = 0; keys && i < 4; i++) ioctl(fd, UI_SET_KEYBIT, stickKeys[i]);
 	ioctl(fd, UI_SET_EVBIT, EV_REL); ioctl(fd, UI_SET_RELBIT, REL_X); ioctl(fd, UI_SET_RELBIT, REL_Y); ioctl(fd, UI_SET_RELBIT, REL_WHEEL);
 	struct uinput_setup us;
 	memset(&us, 0, sizeof us);
@@ -283,10 +311,13 @@ static int mouse_uinput(void)
 	return fd;
 }
 
-static int mouse(void)
+static int mouse(const char *tpl)
 {
 	struct mouse m;
 	memset(&m, 0, sizeof m);
+	if (tpl && !strcmp(tpl, "wasd")) { m.keys = KEYS_WASD; int k[4] = { KEY_W, KEY_S, KEY_A, KEY_D }; memcpy(m.stickKeys, k, sizeof k); }
+	else if (tpl && !strcmp(tpl, "arrows")) { m.keys = KEYS_ARROWS; int k[4] = { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT }; memcpy(m.stickKeys, k, sizeof k); }
+	else if (tpl && *tpl) { fprintf(stderr, "banana-pad: no template %s (wasd, arrows)\n", tpl); return 2; }
 	const char *in = getenv("BANANA_PAD_IN"), *outp = getenv("BANANA_PAD_OUT");
 	int pad, out, ticks = -1;
 	if (in && *in)
@@ -299,7 +330,7 @@ static int mouse(void)
 	}
 	else pad = mouse_pad(&m);
 	if (pad < 0) { fprintf(stderr, "banana-pad: no pad with a right stick\n"); return 1; }
-	out = outp && *outp ? open(outp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : mouse_uinput();
+	out = outp && *outp ? open(outp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : mouse_uinput(m.keys, m.stickKeys);
 	if (out < 0) { fprintf(stderr, "banana-pad: no uinput\n"); close(pad); return 1; }
 	/* a tick every 10 ms whatever the pad sends (a stick held still sends nothing; one that jitters sends a lot) */
 	struct timespec now;
@@ -319,7 +350,19 @@ static int mouse(void)
 		while ((r = read(pad, ev, sizeof ev)) > 0)
 		{
 			for (int i = 0; i < (int)(r / sizeof ev[0]); i++)
+			{
 				if (ev[i].type == EV_ABS && ev[i].code <= ABS_RZ) m.v[ev[i].code] = ev[i].value;
+				/* (a button of the template's: its key at once, as the button goes) */
+				for (int k = 0; m.keys && ev[i].type == EV_KEY && ev[i].value != 2 && m.keys[k].button; k++)
+					if (m.keys[k].button == ev[i].code)
+					{
+						struct input_event o[2];
+						memset(o, 0, sizeof o);
+						o[0].type = EV_KEY; o[0].code = (unsigned short)m.keys[k].key; o[0].value = ev[i].value;
+						o[1].type = EV_SYN; o[1].code = SYN_REPORT;
+						if (write(out, o, sizeof o) < 0) {}
+					}
+			}
 			if (ticks >= 0) break;	/* (the tests: a read of up to 64 events a tick) */
 		}
 		if (ticks < 0)
@@ -328,7 +371,7 @@ static int mouse(void)
 			if (now.tv_sec * 1000.0 + now.tv_nsec / 1e6 < next) continue;
 			next += 10;
 		}
-		struct input_event o[8];
+		struct input_event o[12];
 		const int n = mouse_tick(&m, o);
 		if (n && write(out, o, n * sizeof o[0]) < 0) break;
 		tick++;
@@ -357,7 +400,7 @@ int main(int argc, char **argv)
 		each_ff(FF_GAIN, set_gain, g);
 		return 0;
 	}
-	if (argc == 2 && !strcmp(argv[1], "mouse")) return mouse();
+	if ((argc == 2 || argc == 3) && !strcmp(argv[1], "mouse")) return mouse(argc == 3 ? argv[2] : NULL);
 	if (argc == 3 && !strcmp(argv[1], "buzz"))
 	{
 		long ms = atol(argv[2]);
@@ -379,6 +422,6 @@ int main(int argc, char **argv)
 		if (!device[0]) { fprintf(stderr, "banana-pad: %s names no device\n", conf); return 1; }
 		return apply(device, cal);
 	}
-	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms> | mouse\n");
+	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms> | mouse [wasd|arrows]\n");
 	return 2;
 }

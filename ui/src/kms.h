@@ -61,6 +61,10 @@ namespace banana
 		// screens presented again, as a tint's
 		void setShift(int dx, int dy) { shiftX = dx; shiftY = dy; }
 		bool shiftIs(int dx, int dy) const { return shiftX == dx && shiftY == dy; }
+		// (Night light and the colour filter in a game on a lease of this device: the tint as the CRTC's colour matrix,
+		// set as the panel is leased or given back and taken off when the menu draws there again; unverified on the
+		// Thor's DPU, and nothing where the CRTC has no CTM. A game under sway or given the device has none of it)
+		void gameTint(int s, bool on);
 		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again

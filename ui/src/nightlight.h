@@ -59,6 +59,10 @@ namespace banana
 	void shiftTint(const uint32_t* src, uint32_t* dst, int w, int h, int x0, int y0, int x1, int y1, int dx, int dy, NightTint t,
 		int& ox0, int& oy0, int& ox1, int& oy1);
 
+	// the tint as a display's colour matrix (DRM's CTM: S31.32 sign-magnitude, rows red, green, blue out): the
+	// warmth times the filter's matrix
+	void ctmOf(const NightTint& t, uint64_t out[9]);
+
 	// the time Night light goes by: BANANA_NOW's (the tests' fixed clock), else now
 	time_t nightNow();
 }

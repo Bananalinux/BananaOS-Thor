@@ -150,3 +150,9 @@ ta_check shiftrow "rowstate: .*|Pixel shift|oled_shift|.*|choice"
 ta_run help "home 0; helpcheck"
 grep -q 'helpcheck: [0-9]* texts' "$OUT/thor-a-help.log" || { echo "FAIL thor-a (help): helpcheck didn't run"; fail=1; }
 grep 'helpcheck .*OVERFLOW' "$OUT/thor-a-help.log" | grep -i 'night\|colour filter\|refresh\|pixel shift\|bottom screen in games\|brightness' | sed 's/^banana-ui: helpcheck /FAIL thor-a (help): too long: /' | grep . && fail=1
+
+# A1/A9 in games: the tint as the CRTC's colour matrix (CTM) on a lease of the menu's device; its conversion
+# unit-tested (the display's side can't be tried here)
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/nightlight-test" "$HERE/tests/nightlight-test.cpp" "$HERE/src/nightlight.cpp" 2> "$OUT/thor-a-nlt-build.log" &&
+    "$Ta/rft/nightlight-test" > "$OUT/thor-a-nlt.log" 2>&1 && grep -q 'nightlight-test: all passed' "$OUT/thor-a-nlt.log" ||
+    { echo "FAIL thor-a (nightlight-test): $(tail -3 "$OUT/thor-a-nlt-build.log" "$OUT/thor-a-nlt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }

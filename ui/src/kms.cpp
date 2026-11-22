@@ -415,6 +415,7 @@ namespace banana
 	{
 		if (sdl) { blankSdl(); return; }
 		if (fd < 0) return;
+		for (int s = 0; s < 2; s++) if (!theirs(s)) gameTint(s, false);	// (the menu's own picture is tinted as it is drawn)
 		for (int s = 0; s < 2; s++)
 		{
 			if (theirs(s)) continue;
@@ -715,10 +716,33 @@ namespace banana
 		return after;
 	}
 
+	void Display::gameTint(int s, bool on)
+	{
+		if (sdl || fd < 0 || s < 0 || s > 1) return;
+		uint64_t cur = 0;
+		const uint32_t id = crtcProp(fd, p[s].crtc, "CTM", &cur);
+		if (!id) return;
+		if (!on || tint[s].none())
+		{
+			if (cur) drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, 0);
+			return;
+		}
+		drm_color_ctm m;
+		uint64_t v[9];
+		ctmOf(tint[s], v);
+		for (int i = 0; i < 9; i++) m.matrix[i] = v[i];
+		uint32_t blob = 0;
+		if (drmModeCreatePropertyBlob(fd, &m, sizeof m, &blob) != 0) return;
+		if (drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, blob) != 0)
+			fprintf(stderr, "banana-ui: display: screen %d's colour matrix: %s\n", s, strerror(errno));
+		drmModeDestroyPropertyBlob(fd, blob);	// (the CRTC keeps its own reference)
+	}
+
 	int Display::lease(int s)
 	{
 		if (sdl) return leaseSdl(s);	// (a compositor's windows: the game's screen's window closed, the game its own client there)
 		if (fd < 0 || s < 0 || s > 1) return -1;
+		gameTint(s, true);
 		uint32_t plane = primaryPlane(fd, p[s].crtc);
 		if (!plane) return -1;
 		// (and an overlay plane when there is a free one: BananaFront's pop-ups over the game; RetroArch ignores it)
@@ -727,6 +751,7 @@ namespace banana
 		int l = drmModeCreateLease(fd, objs, over ? 4 : 3, 0, &lessee);	// (no CLOEXEC: the game's process inherits it)
 		if (l < 0 && over) l = drmModeCreateLease(fd, objs, 3, 0, &lessee);
 		if (l >= 0) leased = s;
+		else gameTint(s, false);
 		return l;
 	}
 
@@ -734,6 +759,7 @@ namespace banana
 	{
 		if (sdl) return leaseBothSdl();	// (a compositor's windows: both closed, the game a client on both outputs)
 		if (fd < 0 || leased >= 0) return -1;
+		gameTint(0, true); gameTint(1, true);
 		uint32_t objs[8], lessee = 0;
 		int n = 0;
 		for (int s = 0; s < 2; s++)
@@ -765,7 +791,7 @@ namespace banana
 		int l = drmModeCreateLease(fd, all.data(), (int)all.size(), 0, &lessee);	// (no CLOEXEC: the game's process inherits it)
 		if (l < 0 && (int)all.size() > n) l = drmModeCreateLease(fd, objs, n, 0, &lessee);
 		if (l >= 0) leased = 2;
-		else sheetPlane = 0;
+		else { sheetPlane = 0; gameTint(0, false); gameTint(1, false); }
 		return l;
 	}
 
@@ -878,6 +904,7 @@ namespace banana
 			theirOff[s] = c && !c->mode_valid;
 			if (c) drmModeFreeCrtc(c);
 			borrowMask |= 1 << s;
+			gameTint(s, false);	// (the menu's picture there is tinted as it is drawn)
 			Panel& pn = p[s];
 			// (black first: the menu's buffers there are from before the game)
 			for (int b = 0; b < 2; b++)
@@ -919,6 +946,7 @@ namespace banana
 		for (int s = 0; s < 2; s++)
 		{
 			if (!(borrowMask & (1 << s))) continue;
+			gameTint(s, true);
 			if (theirFb[s]) drmModeSetCrtc(fd, p[s].crtc, theirFb[s], 0, 0, &p[s].conn, 1, (drmModeModeInfo*)p[s].mode);
 			// a panel the program had switched off (run-wayland's "power off" for a PC game's bottom screen) goes off
 			// again: its compositor draws nothing there, and the menu's last picture would stay lit for the whole game

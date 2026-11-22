@@ -182,6 +182,17 @@ namespace banana
 			applyTint(src + (size_t)(y - dy) * w - dx, dst + (size_t)y * w, 0, std::max(ox0, dx), 0, ox1, 1, t);
 	}
 
+	void ctmOf(const NightTint& t, uint64_t out[9])
+	{
+		const int k[3] = { t.r, t.g, t.b };
+		for (int i = 0; i < 9; i++)
+		{
+			const double v = (double)k[i / 3] / 256.0 * (double)t.m[i] / 256.0;
+			const uint64_t mag = (uint64_t)std::llround(std::fabs(v) * 4294967296.0);
+			out[i] = mag | (v < 0 ? 1ULL << 63 : 0);
+		}
+	}
+
 	time_t nightNow()
 	{
 		if (const char* n = getenv("BANANA_NOW")) if (*n) return (time_t)atoll(n);

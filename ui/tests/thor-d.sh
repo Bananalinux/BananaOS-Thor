@@ -57,3 +57,14 @@ td_run notices-page "noticespage; shot np; press x; press x"
 td_check notices-page "notices open: 3"
 td_check notices-page "notices cleared"
 [ -e "$Td/data/notices.log" ] && { echo "FAIL thor-d: Clear all left notices.log"; fail=1; }
+
+# ---- D2 date & time: the page sets the clock through datetime (a stand-in here) and turns the automatic time off ----
+printf '#!/bin/sh\necho "$*" >> "%s/datetime.log"\n' "$Td" > "$Td/libexec/datetime"; chmod +x "$Td/libexec/datetime"
+rm -f "$Td/datetime.log"; sed -i '/^time_auto/d' "$Td/data/settings.conf"
+# (2026-01-01 00:00 UTC: the year up, then the minute (four to the right) down, wrapping to 59; A sets it)
+td_run datetime "datetimepage; press up; press right; press right; press right; press right; press down; shot dt; press a; wait 300" TZ=UTC
+td_check datetime "datetime open"
+td_check datetime "datetime set 2027-01-01 00:59"
+[ "$(cat "$Td/datetime.log" 2>/dev/null)" = "set 2027-01-01 00:59" ] || { echo "FAIL thor-d: datetime wasn't run with the date set: $(cat "$Td/datetime.log" 2>/dev/null)"; fail=1; }
+grep -q '^time_auto = off' "$Td/data/settings.conf" || { echo "FAIL thor-d: setting the time by hand left the automatic time on"; fail=1; }
+sed -i '/^time_auto/d' "$Td/data/settings.conf"

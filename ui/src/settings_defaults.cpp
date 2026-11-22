@@ -79,6 +79,7 @@ namespace banana
 			// (stream D: its keys)
 			{ "notices_dnd", "off", ENUM, ON_OFF, 0, 0 },
 			{ "notices_game", "off", ENUM, ON_OFF, 0, 0 },
+			{ "time_auto", "on", ENUM, ON_OFF, 0, 0 },
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },

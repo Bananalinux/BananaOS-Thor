@@ -419,6 +419,7 @@ static bool openPage(Settings& st, const std::string& page)
 	// (stream C: its pages opened by name)
 	// (stream D: its pages opened by name)
 	if (page == "notices") { st.openNotices(); return true; }
+	if (page == "datetime") { st.openDateTime(); return true; }
 	return false;
 }
 
@@ -1357,6 +1358,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		}
 		else if (op == "noticeshide") { noticeCenter.hide(now); logf("notices hidden"); }
 		else if (op == "noticespage") { openPage(settings, "notices"); }
+		else if (op == "datetimepage") { openPage(settings, "datetime"); logf("datetime open"); }
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());

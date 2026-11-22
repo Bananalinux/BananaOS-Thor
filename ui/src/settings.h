@@ -392,6 +392,7 @@ namespace banana
 			// (stream C: its pages, each "NAME,")
 			// (stream D: its pages, each "NAME,")
 			NOTICES,
+			DATETIME,
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
@@ -407,6 +408,15 @@ namespace banana
 	private:
 		Result pressNotices(Key k);
 		void renderNotices();
+		// System > Date & time (settings_datetime.cpp): year, month, day, hour, minute; the field picked; what A did
+		int dtF[5] = { 2026, 1, 1, 0, 0 }, dtSel = 0;
+		std::string dtDone;
+		std::string dateTimeValue() const;
+		Result pressDateTime(Key k);
+		void renderDateTime();
+	public:
+		void openDateTime();
+	private:
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;

@@ -1184,6 +1184,8 @@ namespace banana
 		if (board_() == "thor") add("System", "phone", "Notices", "What the handheld and its tools said lately, newest first. A opens the list.", "", "notices", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "moon", "Do not disturb", "On: notices go into the list only, nothing shows on the screen.", menu, "notices_dnd", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor") add("System", "gamepad", "Notices in games", "On: notices that ask for it may show while a game plays. Off: they wait for the menu.", menu, "notices_game", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Automatic time", "On: the date and time come from the network whenever Wi-Fi connects. Off: the clock keeps the time you set.", menu, "time_auto", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Date & time", "Sets the date and the time with the pad, for when there is no network. A opens it.", "", "datetime", {}, {}, Item::PAGE);
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1527,6 +1529,7 @@ namespace banana
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
 		// (stream D: what its rows do when changed)
+		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
 			const std::string leds = getConfValue(data + "/settings.conf", "leds", "system");
@@ -1620,6 +1623,7 @@ namespace banana
 			// (stream C: its PAGE rows that open a page of their own)
 			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "notices") { openNotices(); return MOVED; }
+			if (it.key == "datetime") { openDateTime(); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
 			if (it.key == "ds_name") { startEntry(ENTRY_DS_NAME, "The " + deviceName() + "'s name", "10 characters at most", LIST, dsName()); return MOVED; }
@@ -1863,6 +1867,7 @@ namespace banana
 		// (stream C: its pages' buttons)
 		// (stream D: its pages' buttons)
 		if (page == NOTICES) return pressNotices(k);
+		if (page == DATETIME) return pressDateTime(k);
 		if (page == THEMES) return pressThemes(k);
 		if (page == CREDITS) return pressCredits(k);
 		if (page == PICKGAMES) return pressPickGames(k);
@@ -3069,6 +3074,7 @@ namespace banana
 		// (stream C: its pages drawn)
 		// (stream D: its pages drawn)
 		if (page == NOTICES) { renderNotices(); return; }
+		if (page == DATETIME) { renderDateTime(); return; }
 		if (page == THEMES) { renderThemes(); return; }
 		if (page == CREDITS) { renderCredits(); return; }
 		if (page == PICKGAMES) { renderPickGames(); return; }

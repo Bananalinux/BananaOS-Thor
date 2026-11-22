@@ -23,6 +23,7 @@ SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.c
 # (stream D: its sources)
 SRC += src/notices.cpp src/settings_notices.cpp
 SRC += src/settings_datetime.cpp
+SRC += src/settings_storage.cpp
 PKGS = freetype2 libdrm zlib
 UI_FLAGS = -Isrc
 ifeq ($(ALSA),1)

@@ -68,3 +68,16 @@ td_check datetime "datetime set 2027-01-01 00:59"
 [ "$(cat "$Td/datetime.log" 2>/dev/null)" = "set 2027-01-01 00:59" ] || { echo "FAIL thor-d: datetime wasn't run with the date set: $(cat "$Td/datetime.log" 2>/dev/null)"; fail=1; }
 grep -q '^time_auto = off' "$Td/data/settings.conf" || { echo "FAIL thor-d: setting the time by hand left the automatic time on"; fail=1; }
 sed -i '/^time_auto/d' "$Td/data/settings.conf"
+
+# ---- D3 storage: the page reads the tool's count (a stand-in here), largest games first; X twice clears a cache ----
+cat > "$Td/libexec/storage" <<SH
+#!/bin/sh
+echo "\$*" >> "$Td/storage.log"
+[ "\$1" = usage ] && printf 'roms.gba=1000\nroms.nds=2048000\nsaves=500\ncache.menu=300\ntotal=62000000\nfree=31000000\nstate=counting\n'
+exit 0
+SH
+chmod +x "$Td/libexec/storage"; rm -f "$Td/storage.log"
+td_run storage "storagepage; shot st; press down; press down; press down; press x; press x"
+td_check storage "storage open: 4 kinds, counting"
+td_check storage "storage cleared menu"
+grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }

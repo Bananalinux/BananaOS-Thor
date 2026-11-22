@@ -393,6 +393,7 @@ namespace banana
 			// (stream D: its pages, each "NAME,")
 			NOTICES,
 			DATETIME,
+			STORAGE,
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
@@ -414,6 +415,18 @@ namespace banana
 		std::string dateTimeValue() const;
 		Result pressDateTime(Key k);
 		void renderDateTime();
+		// System > Storage (settings_storage.cpp): the kinds the storage tool counted, largest games first
+		struct StRow { std::string label, cache; long long kb = 0; };
+		std::vector<StRow> stRows;
+		long long stTotal = 0, stFree = 0;
+		int stSel = 0, stTop = 0;
+		bool stAsk = false, stCounting = false;
+		void readStorage();
+		Result pressStorage(Key k);
+		void renderStorage();
+	public:
+		void openStorage();
+	private:
 	public:
 		void openDateTime();
 	private:

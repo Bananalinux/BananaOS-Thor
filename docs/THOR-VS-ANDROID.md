@@ -37,7 +37,7 @@ against a stand-in `/sys`), and says so. States, as in `docs/THOR-LINEAGE-PARITY
 | # | What | Where | Stream |
 |---|---|---|---|
 | F1 | `bluetooth` loads the RTL8821CS's modules on uart1; the Thor's WCN7850 is QCA on its own UART and is bound by the device tree | `usr/libexec/banana/bluetooth` | D |
-| F2 | CI's "Shell scripts parse" runs `sh -n` on `tools/rocknix-sideload.sh`, a bash script: the step fails | `.github/workflows/ci.yml` | D |
+| F2 | CI's "Shell scripts parse" runs `sh -n` on `tools/rocknix-sideload.sh`, a bash script: the step fails. **Fixed**: `tools/shell-parse.sh` parses each script with the shell its `#!` line names (bash or sh; Python skipped); test `system/tests/shell-parse-test.sh` | `.github/workflows/ci.yml` | D |
 | F3 | `rocknix/tests/thor.sh`'s usb-debug checks fail or flake ("status: down", "a second up") | `rocknix/tests` | D |
 | F4 | `hwd-test.sh` fails under a long `TMPDIR` (the socket's path) | `android/system/hwd/tests` | D |
 | F5 | The sleep tests fake only the RG DS's `/sys`: no Thor fixture (two backlights by DSI name, clusters, the fan, the rings) | `system/bananad/tests` | B |

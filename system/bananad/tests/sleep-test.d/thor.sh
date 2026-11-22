@@ -1,7 +1,7 @@
 # sleep-test.sh scenario: the AYN Thor (BananaOS's own image). Its /sys from system/tests/thor-sys.sh mounted over the
 # RG DS's for the length of this file: the panels' backlights named after their DSI hosts (thor.conf, given to bananad
 # as rcS does, BANANA_BACKLIGHT_TOP/_BOTTOM), the fan, the rings, cpu0's idle state kept off. The real sleep.d hooks
-# for it (30-handheld, 80-cpuidle) run with the real tools (usr/libexec/banana mounted at its place).
+# for it (30-handheld, 40-standby, 80-cpuidle) run with the real tools (usr/libexec/banana mounted at its place).
 # (sourced by sleep-test.sh, after its own: its helpers start, stop, ev, wake, asleep, ok and bad; ROOTFS, HERE)
 
 mount -t tmpfs none /sys/class
@@ -9,7 +9,7 @@ mount -t tmpfs none /sys/devices
 sh "$HERE/../tests/thor-sys.sh" /sys
 mkdir -p /run/test/thor-hooks /usr/libexec
 mount -t tmpfs none /usr/libexec; mkdir -p /usr/libexec/banana; mount --bind "$ROOTFS/usr/libexec/banana" /usr/libexec/banana
-for h in /etc/banana/sleep.d/*; do case $h in */30-handheld|*/80-cpuidle) ;; *) mv "$h" /run/test/thor-hooks/ ;; esac; done
+for h in /etc/banana/sleep.d/*; do case $h in */30-handheld|*/40-standby|*/80-cpuidle) ;; *) mv "$h" /run/test/thor-hooks/ ;; esac; done
 cp /etc/banana/hw.conf /run/test/hw.conf.rgds 2>/dev/null || :
 cp "$ROOTFS/etc/banana/hw/thor.conf" /etc/banana/hw.conf
 printf 'fan = moderate\nleds = blue\nleds_level = high\n' > /data/banana/settings.conf
@@ -44,6 +44,53 @@ asleep 2>/dev/null && bad "it suspended" || ok "no suspend"
 echo 0 > /run/test/lid; ev $EV_SW $SW_LID 0; sleep 0.3
 [ "$(tbl)" = 00 ] && ok "both lit again" || bad "bl_power $(tbl)"
 stop
+
+P7=/sys/devices/system/cpu/cpufreq/policy7 GPU=/sys/class/devfreq/3d00000.gpu
+echo "thor 3. stand-by (thor.conf's HW_STANDBY, BANANA_STANDBY from hw-env): the lid shut makes it dark and awake, no suspend"
+export BANANA_STANDBY=1
+setsid sleep 600 & GAME=$!; sleep 0.1; echo $GAME > /run/banana/game.pid
+start
+echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1; sleep 1
+asleep 2>/dev/null && bad "it suspended" || ok "no kernel suspend"
+[ "$(tbl)" = 44 ] && ok "both panels dark" || bad "bl_power $(tbl)"
+[ "$(gstate)" = T ] && ok "the game stopped" || bad "game $(gstate)"
+[ "$(cat $RING/brightness)" = 0 ] && [ "$(cat $PWM)" = 0 ] && ok "rings off, fan stopped" || bad "rings $(cat $RING/brightness), fan $(cat $PWM)"
+[ "$(cat $P7/scaling_max_freq)" = 595200 ] && [ "$(cat $GPU/governor)" = powersave ] && ok "the clocks at their lowest, the GPU on powersave" || bad "clocks: $(cat $P7/scaling_max_freq), GPU $(cat $GPU/governor)"
+ev $EV_KEY 304 1; ev $EV_KEY 304 0; sleep 0.8
+[ "$(tbl)" = 44 ] && ok "a button doesn't wake it" || bad "woken by a button: bl_power $(tbl)"
+echo 0 > /run/test/lid; sleep 1.5
+[ "$(tbl)" = 00 ] && ok "the lid opened: both panels lit" || bad "bl_power $(tbl) after the lid opened"
+[ "$(gstate)" != T ] && ok "the game goes on" || bad "game still stopped"
+sleep 0.5
+[ "$(cat $P7/scaling_max_freq)" = 3187200 ] && [ "$(cat $GPU/governor)" = simple_ondemand ] && [ ! -f /run/banana/standby-clocks ] && ok "the clocks as they were" || bad "clocks after: $(cat $P7/scaling_max_freq), GPU $(cat $GPU/governor)"
+grep -q 'stand-by (lid closed): dark and awake' /data/banana/logs/sleep.log && grep -q 'stand-by for' /data/banana/logs/sleep.log && ok "sleep.log says stand-by" || bad "sleep.log: $(tail -n 2 /data/banana/logs/sleep.log | tr '\n' '|')"
+echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1; sleep 1
+ev $EV_KEY $KEY_POWER 1; ev $EV_KEY $KEY_POWER 0; sleep 1
+[ "$(tbl)" = 44 ] && ok "the power key with the lid shut doesn't wake it" || bad "woken in a bag: bl_power $(tbl)"
+echo 0 > /run/test/lid; sleep 1.5
+stop
+
+echo "thor 4. stand-by: Power off after sleeping by the clock (no RTC wake needed)"
+start "poweroff_after_sleep_minutes = 0.02"
+echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1
+for i in $(seq 60); do [ $POWEROFF = 1 ] && break; sleep 0.1; done
+[ $POWEROFF = 1 ] && ok "shut down after its time" || bad "no shutdown in stand-by"
+kill -0 $GAME 2>/dev/null && bad "the game wasn't told to quit" || ok "the game told to quit first"
+stop; POWEROFF=0; echo 0 > /run/test/lid
+setsid sleep 600 & GAME=$!; sleep 0.1; echo $GAME > /run/banana/game.pid
+
+echo "thor 5. stand-by: the battery looked at while dark, a clean shutdown when it is nearly empty"
+echo 3 > /sys/class/power_supply/qcom-battmgr-bat/capacity
+start "sleep_poweroff_percent = 5"
+echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1
+for i in $(seq 40); do [ $POWEROFF = 1 ] && break; sleep 0.1; done
+[ $POWEROFF = 1 ] && ok "shut down at 3%" || bad "no shutdown at 3% in stand-by"
+grep -q 'dark in stand-by, but the battery is down to 3%' /data/banana/logs/sleep.log && ok "logged" || bad "not logged"
+stop; POWEROFF=0; echo 0 > /run/test/lid
+echo 72 > /sys/class/power_supply/qcom-battmgr-bat/capacity
+kill $GAME 2>/dev/null || :
+setsid sleep 600 & GAME=$!; sleep 0.1; rm -f /run/banana/game.pid      # (as before this file: a game, none named)
+unset BANANA_STANDBY
 
 # the RG DS's world back for the scenarios after this one
 [ -f /run/banana/fan.pid ] && kill "$(cat /run/banana/fan.pid)" 2>/dev/null || :; rm -f /run/banana/fan.pid

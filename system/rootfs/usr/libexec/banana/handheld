@@ -5,6 +5,12 @@
 # menus and its boot agree.
 #   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost
 #   handheld fan quiet|moderate|aggressive|custom
+#                                         custom on BananaOS's own image: the owner's curve from settings.conf,
+#                                         fan_curve = <degrees>:<percent>,... (five points; below the first the fan
+#                                         is off: "silent below"), fan_ref = mean|cpu|gpu|hottest (the temperature it
+#                                         follows). Whatever the curve says, the fan is at full speed from FAN_CEILING
+#                                         degrees (85) on, and the last point is always 100 %
+#   handheld fan-at <degrees>             the custom curve's speed (0-255) at that temperature, as the loop would set it
 #   handheld leds off|battery|system|<colour> [low|medium|high]
 #                                         the stick lights: off, the battery's colour (ROCKNIX's), the colour of the
 #                                         system playing (run-rocknix, at a game's start), or one colour: yellow, red,
@@ -72,18 +78,45 @@ battery_loop() {
 # the fan by the SoC's temperature (the mean of the CPU and GPU thermal zones, cpu* and gpuss*, as ROCKNIX's
 # fancontrol takes it), ROCKNIX's SM8550 curves: a speed (0-255) for each step of temperature, the profile moving the
 # steps. Nothing else drives the fan: the device tree maps no thermal zone to it
+# the owner's curve, safe: "t:p t:p ..." sorted by temperature, percentages 0-100, the last point 100 % at or under the
+# ceiling (a curve that would keep the fan slow above it is brought down to it); the default curve when none is kept
+FAN_CEILING=${BANANA_FAN_CEILING:-85}
+curve() {
+    c=$(conf fan_curve); [ -n "$c" ] || c="45:0,55:25,65:45,75:70,85:100"
+    echo "$c" | tr ',' '\n' | awk -F: -v ceil="$FAN_CEILING" 'BEGIN { n = 0 }
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { t[n] = $1 + 0; p[n] = ($2 > 100 ? 100 : $2 + 0); n++ }
+        END {
+            for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) if (t[j] < t[i]) { x = t[i]; t[i] = t[j]; t[j] = x; x = p[i]; p[i] = p[j]; p[j] = x }
+            if (n == 0) { t[0] = ceil; p[0] = 100; n = 1 }
+            if (t[n - 1] > ceil) t[n - 1] = ceil
+            p[n - 1] = 100
+            for (i = 0; i < n; i++) if (i == 0 || t[i] > t[i - 1]) printf "%d:%d ", t[i], p[i]
+        }'
+}
+# speed() <degrees> <curve>: 0-255, off below the first point, along the lines between points, full from the last
+speed() {
+    echo "$2" | awk -v T="$1" '{ T += 0; n = split($0, a, " "); for (i = 1; i <= n; i++) { split(a[i], q, ":"); t[i] = q[1] + 0; p[i] = q[2] + 0 }
+        if (T < t[1]) v = 0; else if (T >= t[n]) v = 100
+        else for (i = 1; i < n; i++) if (T >= t[i] && T < t[i + 1]) v = p[i] + (p[i + 1] - p[i]) * (T - t[i]) / (t[i + 1] - t[i])
+        printf "%d\n", v * 255 / 100 + 0.5 }'
+}
 fan_loop() {
     stop_loop fan
     pwm=$(ls "$SYS"/class/hwmon/hwmon*/pwm1 2>/dev/null | head -n 1)
     [ -n "$pwm" ] || return 0
     case $1 in aggressive) base=50 ;; quiet) base=60 ;; *) base=55 ;; esac
+    cv=; [ "$1" = custom ] && cv=$(curve)
+    ref=$(conf fan_ref)
     # the zones' temperature files, found once; each look reads them with the shell's own read and sums them in its
     # arithmetic (it used to take a pipeline and three programs per zone every 3 s, some sixty processes on the SM8550's
     # zones: now none, only the sleep)
     zones=
     for z in "$SYS"/class/thermal/thermal_zone*; do
         read -r ty < "$z/type" 2>/dev/null || continue
-        case $ty in [Cc][Pp][Uu]*|gpuss*) zones="$zones $z/temp" ;; esac
+        case $ty in
+        [Cc][Pp][Uu]*) [ "$ref" = gpu ] || zones="$zones $z/temp" ;;
+        gpuss*) [ "$ref" = cpu ] || zones="$zones $z/temp" ;;
+        esac
     done
     (
         echo 1 > "${pwm}_enable" 2>/dev/null
@@ -92,6 +125,14 @@ fan_loop() {
             s=0; n=0
             for f in $zones; do read -r c < "$f" 2>/dev/null && [ -n "$c" ] && { s=$((s + c)); n=$((n + 1)); }; done
             t=0; [ "$n" -gt 0 ] && t=$((s / n / 1000))
+            # (hottest: the highest zone instead of the mean)
+            if [ "$ref" = hottest ]; then t=0; for f in $zones; do read -r c < "$f" 2>/dev/null && [ -n "$c" ] && [ $((c / 1000)) -gt "$t" ] && t=$((c / 1000)); done; fi
+            if [ -n "$cv" ]; then
+                v=$(speed "$t" "$cv")
+                [ "$t" -ge "$FAN_CEILING" ] && v=255
+                [ "$v" = "$last" ] || { echo "$v" > "$pwm" 2>/dev/null; last=$v; }
+                sleep "${BANANA_FAN_INTERVAL:-3}"; continue
+            fi
             # (quiet's top step is later still, as ROCKNIX's: 95 degrees)
             top=$((base + 30)); [ "$base" = 60 ] && top=95
             if [ "$t" -gt "$top" ]; then v=255
@@ -154,6 +195,11 @@ fan)
     else
         has_fan && fan_loop "$2"
     fi
+    ;;
+fan-at)
+    case $2 in ''|*[!0-9]*) exit 2 ;; esac
+    v=$(speed "$2" "$(curve)"); [ "$2" -ge "$FAN_CEILING" ] && v=255
+    echo "$v"
     ;;
 leds)
     has_leds || exit 0

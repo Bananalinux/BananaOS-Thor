@@ -143,6 +143,9 @@ mark "rcS: bananad ready"
     fi
     # Bluetooth when it was switched on in the settings (off at first: the chip's Bluetooth stays unpowered)
     grep -q '^ *bluetooth *= *on' /data/banana/settings.conf 2>/dev/null && /usr/libexec/banana/bluetooth up >/dev/null 2>&1 &
+    # (switched off on a board whose udev loads the chip's driver at boot - hw.conf's HW_BT_RFKILL=yes, the AYN Thor's
+    # WCN7850 - the driver unloaded again once udev has done, and the radio blocked: off means unpowered there too)
+    [ "$HW_BT_RFKILL" = yes ] && ! grep -q '^ *bluetooth *= *on' /data/banana/settings.conf 2>/dev/null && { udevadm settle -t 20 2>/dev/null; /usr/libexec/banana/bluetooth off >/dev/null 2>&1; } &
     # a wired network when there is one (a USB Ethernet adapter; QEMU's virtio): an address by DHCP
     for e in /sys/class/net/eth*; do
         [ -d "$e" ] || continue

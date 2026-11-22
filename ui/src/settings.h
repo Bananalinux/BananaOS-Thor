@@ -386,7 +386,16 @@ namespace banana
 		std::string about, wifiInfo, ip;
 
 		// the Wi-Fi pages: the networks around, and the keyboard for a password (settings-wifi.cpp)
-		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES } page = LIST;
+		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES,
+			// (stream A: its pages, each "NAME,")
+			// (stream B: its pages, each "NAME,")
+			// (stream C: its pages, each "NAME,")
+			// (stream D: its pages, each "NAME,")
+		} page = LIST;
+		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;

@@ -73,6 +73,10 @@ namespace banana
 			{ "speaker_eq_bands", "0,0,0,0,0,0,0", TEXT, nullptr, 0, 0 },
 			{ "battery", "icon", TEXT, nullptr, 0, 0 },
 			{ "clock", "24h", TEXT, nullptr, 0, 0 },
+			// (stream A: its keys)
+			// (stream B: its keys)
+			// (stream C: its keys)
+			// (stream D: its keys)
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },

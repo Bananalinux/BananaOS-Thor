@@ -1,0 +1,3 @@
+Files run by game-hook (usr/libexec/banana/game-hook) when the menu starts a game, ends it, holds it under the menu
+(the Home button) and lets it go on: game.d/NN-name <start|end|held|resumed> <system id> <rom path>. Executable files
+only, in the order of their names: 20-29 the display's, 30-39 power's, 40-49 the controls', 50-59 the system's.

@@ -188,6 +188,18 @@ static std::string shellQuote(const std::string& s)
 	return r + "'";
 }
 
+// The game hooks (usr/libexec/banana/game-hook, which runs each file of game.d): told when a game starts and ends, and
+// when the Home button holds it under the menu and lets it go on, so a feature that follows a game (its profile put
+// back, a remapper stopped, notices kept for later) is a file of its own there and not a line here. Waited for: the
+// hooks are quick by their rule. (BANANA_LIBEXEC: another libexec, the tests' stand-in.)
+static void gameHook(const char* what, const std::string& system_, const std::string& rom)
+{
+	const char* lx = getenv("BANANA_LIBEXEC");
+	const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/game-hook";
+	if (access(tool.c_str(), X_OK) != 0) return;
+	if (system((shellQuote(tool) + " " + what + " " + shellQuote(system_) + " " + shellQuote(rom) + " >/dev/null 2>&1").c_str()) != 0) {}
+}
+
 // a system whose games ROCKNIX runs (as its frontend: its run line through run-rocknix), by its id, for the game page's
 // emulator and options rows; "" for the rest
 static std::string rocknixSystem(const banana::SystemDef& sys)
@@ -401,6 +413,10 @@ static bool openPage(Settings& st, const std::string& page)
 	// performance mode, the fan and the stick lights (settings_quick.cpp), on the bottom screen
 	if (page == "quick") { st.openQuick(); return true; }
 	if (page == "pcgames") { if (!st.pcHub()) return false; st.openPcGames(); return true; }
+	// (stream A: its pages opened by name)
+	// (stream B: its pages opened by name)
+	// (stream C: its pages opened by name)
+	// (stream D: its pages opened by name)
 	return false;
 }
 
@@ -1323,6 +1339,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// setupagain: the setup as from Settings > System; setupat <slide>: the boot's, back on a slide (setup-step)
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
+		// (stream A: its script verbs, each "else if (op == ...) { ... }")
+		// (stream B: its script verbs, each "else if (op == ...) { ... }")
+		// (stream C: its script verbs, each "else if (op == ...) { ... }")
+		// (stream D: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
@@ -3312,6 +3332,7 @@ int main(int argc, char** argv)
 		be.invalidate();
 		dirty = true; drawn = false;
 		if (held && system("banana-perf ui &") != 0) {}	// (not waited for: the menu is up first)
+		if (held) gameHook("held", playing.shelf, gameRomPath);
 		if (sheet)
 		{
 			// (the sheet's picture first, then its way up)
@@ -3376,6 +3397,7 @@ int main(int argc, char** argv)
 			const std::string gp = settingsView.gamePerf(gameRomPath.substr(gameRomPath.rfind('/') + 1));
 			if (system(("banana-perf " + shellQuote(!gp.empty() ? gp : playing.perf.empty() ? "balanced" : playing.perf) + " &").c_str()) != 0) {}
 		}
+		if (held) gameHook("resumed", playing.shelf, gameRomPath);
 		if (held) gameFreeze(pid, false);
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
@@ -3888,6 +3910,7 @@ int main(int argc, char** argv)
 			const std::string perf = !gp.empty() ? gp : sd.perf.empty() ? "balanced" : sd.perf;
 			if (system(("banana-perf " + shellQuote(perf)).c_str()) != 0) {}
 		}
+		gameHook("start", playing.shelf, rom);
 		// a job of Files' (a download, an unpacking) stops while the game runs (the network, the card and the CPU are the
 		// game's), and goes on after it: banana-fetch's runner and its 7zz, stopped as a group
 		const fetch::Paths fetchPaths = fetch::Paths::fromEnv(o.data);
@@ -4128,6 +4151,7 @@ int main(int argc, char** argv)
 				logf("game end: home server sync started");
 			}
 		}
+		gameHook("end", playing.shelf, rom);
 		// the menu's clocks only now: the panels opened again and the iris ran at the game's (~1.4 GHz at most on schedutil
 		// otherwise, from the game's end)
 		if (system("banana-perf ui") != 0) {}

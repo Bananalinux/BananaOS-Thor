@@ -108,6 +108,10 @@ namespace banana
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
+		// (stream A: its rows and tiles of the quick menu)
+		// (stream B: its rows and tiles of the quick menu)
+		// (stream C: its rows and tiles of the quick menu)
+		// (stream D: its rows and tiles of the quick menu)
 		qSel = 0;
 		qBoard = rnds::themeFiles.panels == "material";	// (until it is drawn: renderQuick knows)
 		qStatAt = 0;

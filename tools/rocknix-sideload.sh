@@ -57,6 +57,11 @@ stage() {
              sysstat steam pc-games run-pc usb-debug tune; do
         cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$R/usr/libexec/banana/"
     done
+    # the tools the Thor-against-Android streams added (rocknix/extra-tools.list), and the game hooks
+    for f in game-hook $(grep -v '^#' "$HERE/rocknix/extra-tools.list" 2>/dev/null); do
+        cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$R/usr/libexec/banana/"
+    done
+    mkdir -p "$R/usr/libexec/banana/game.d"; cp "$HERE"/system/rootfs/usr/libexec/banana/game.d/[0-9]* "$R/usr/libexec/banana/game.d/" 2>/dev/null || true
     cp "$PKG/sources/rocknix-device" "$PKG/sources/rocknix-frontend" "$R/usr/libexec/banana/"
     chmod 0755 "$R"/usr/libexec/banana/*
     cp "$HERE/system/rootfs/etc/banana/sleep.d/20-sound" "$R/etc/banana/sleep.d/"

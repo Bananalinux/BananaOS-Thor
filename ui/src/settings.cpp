@@ -1177,6 +1177,10 @@ namespace banana
 		addShelfRows();
 		// the sections in the order they first come, those with a tile first (the grid is the first groups) and each
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
+		// (stream A: its rows; they come last on their page unless ORDER names them)
+		// (stream B: its rows; they come last on their page unless ORDER names them)
+		// (stream C: its rows; they come last on their page unless ORDER names them)
+		// (stream D: its rows; they come last on their page unless ORDER names them)
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1516,6 +1520,10 @@ namespace banana
 		if (it.key == "bt_audio") spawn(btTool.c_str(), "audio");	// (nothing while Bluetooth is off: read at its next up)
 		if (it.key == "ssh") spawn("/usr/libexec/banana/ssh", v == "on" ? "up" : "down");
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
+		// (stream A: what its rows do when changed)
+		// (stream B: what its rows do when changed)
+		// (stream C: what its rows do when changed)
+		// (stream D: what its rows do when changed)
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
 			const std::string leds = getConfValue(data + "/settings.conf", "leds", "system");
@@ -1560,6 +1568,10 @@ namespace banana
 				{ "accounts", "Accounts" },
 				{ "hs_systems", "Home server systems" },
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
+				// (stream A: its sub-pages)
+				// (stream B: its sub-pages)
+				// (stream C: its sub-pages)
+				// (stream D: its sub-pages)
 			};
 			for (const auto& sys : RA_SYSTEMS) v.push_back({ raButtonsKey(sys), raButtonsSection(sys) });
 			return v;
@@ -1600,6 +1612,10 @@ namespace banana
 			if (it.key == "developer") { recordEvent("settings", "Developer options"); openSection("Developer options"); return MOVED; }
 			if (it.key == "scrape") { startScrape(); return MOVED; }
 			if (it.key == "colors") { openColors(); return MOVED; }
+			// (stream A: its PAGE rows that open a page of their own)
+			// (stream B: its PAGE rows that open a page of their own)
+			// (stream C: its PAGE rows that open a page of their own)
+			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
 			if (it.key == "ds_name") { startEntry(ENTRY_DS_NAME, "The " + deviceName() + "'s name", "10 characters at most", LIST, dsName()); return MOVED; }
@@ -1838,6 +1854,10 @@ namespace banana
 		if (page == SETUP) return pressSetup(k);
 		if (page == QUICK) return pressQuick(k);
 		if (page == PCGAMES) return pressPc(k);
+		// (stream A: its pages' buttons)
+		// (stream B: its pages' buttons)
+		// (stream C: its pages' buttons)
+		// (stream D: its pages' buttons)
 		if (page == THEMES) return pressThemes(k);
 		if (page == CREDITS) return pressCredits(k);
 		if (page == PICKGAMES) return pressPickGames(k);
@@ -3039,6 +3059,10 @@ namespace banana
 		if (page == SETUP) { renderSetup(); return; }
 		if (page == QUICK) { renderQuick(); return; }
 		if (page == PCGAMES) { renderPc(); return; }
+		// (stream A: its pages drawn)
+		// (stream B: its pages drawn)
+		// (stream C: its pages drawn)
+		// (stream D: its pages drawn)
 		if (page == THEMES) { renderThemes(); return; }
 		if (page == CREDITS) { renderCredits(); return; }
 		if (page == PICKGAMES) { renderPickGames(); return; }

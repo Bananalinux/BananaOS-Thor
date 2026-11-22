@@ -44,6 +44,10 @@ set(CORE_SRC
 	src/gba/expansion.cpp
 	src/settings_bshare.cpp
 	src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
+	# (stream A: its sources)
+	# (stream B: its sources)
+	# (stream C: its sources)
+	# (stream D: its sources)
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp
 	src/android_tools.cpp)

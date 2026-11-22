@@ -1,0 +1,6 @@
+# More of usr/libexec/banana for the ROCKNIX route, one name a line (tools/rocknix-banana.sh and
+# tools/rocknix-sideload.sh copy each, beside their own list; game-hook and game.d/ are always copied)
+# (stream A: its tools)
+# (stream B: its tools)
+# (stream C: its tools)
+# (stream D: its tools)

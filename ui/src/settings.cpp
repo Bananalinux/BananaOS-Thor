@@ -1189,6 +1189,7 @@ namespace banana
 		if (board_() == "thor") add("System", "gear", "Storage", "What fills the card: each system's games, saves, box art, caches. A opens it.", "", "storage", {}, {}, Item::PAGE);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
 		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1630,6 +1631,7 @@ namespace banana
 			if (it.key == "datetime") { openDateTime(); return MOVED; }
 			if (it.key == "storage") { openStorage(); return MOVED; }
 			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
+			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
 			if (it.key == "ds_name") { startEntry(ENTRY_DS_NAME, "The " + deviceName() + "'s name", "10 characters at most", LIST, dsName()); return MOVED; }

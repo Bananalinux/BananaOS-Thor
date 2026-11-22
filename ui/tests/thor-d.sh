@@ -82,20 +82,28 @@ td_check storage "storage open: 4 kinds, counting"
 td_check storage "storage cleared menu"
 grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
 
-# ---- D4/F10 USB connection: the row (second last on System, before Make a report) runs usb-mode apply with the choice written (a stand-in here) ----
+# ---- D4/F10 USB connection: the row (third from the end of System, before Make a report and Back up now) runs usb-mode apply with the choice written (a stand-in here) ----
 printf '#!/bin/sh\necho "$* $(grep "^usb_mode" "%s/data/settings.conf")" >> "%s/usb-mode.log"\n' "$Td" "$Td" > "$Td/libexec/usb-mode"; chmod +x "$Td/libexec/usb-mode"
 rm -f "$Td/usb-mode.log"
-td_run usb "section System; press up; press up; rowstate; press right; wait 300; rowstate"
+td_run usb "section System; press up; press up; press up; rowstate; press right; wait 300; rowstate"
 td_check usb "System|USB connection|usb_mode|.*|As the image says|choice"
 td_check usb "System|USB connection|usb_mode|.*|Charge only|choice"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/usb-mode.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/usb-mode.log" 2>/dev/null)" = "apply usb_mode = charge" ] || { echo "FAIL thor-d: USB connection didn't apply its choice: $(cat "$Td/usb-mode.log" 2>/dev/null)"; fail=1; }
 sed -i '/^usb_mode/d' "$Td/data/settings.conf"
 
-# ---- D9 report: the row (last on System) runs report make (a stand-in here) ----
+# ---- D9 report: the row (second last on System) runs report make (a stand-in here) ----
 printf '#!/bin/sh\necho "$*" >> "%s/report.log"\n' "$Td" > "$Td/libexec/report"; chmod +x "$Td/libexec/report"
 rm -f "$Td/report.log"
-td_run report "section System; press up; rowstate; press a; wait 300"
+td_run report "section System; press up; press up; rowstate; press a; wait 300"
 td_check report "System|Make a report|report|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/report.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/report.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Make a report didn't run report make: $(cat "$Td/report.log" 2>/dev/null)"; fail=1; }
+
+# ---- D6 backup: the row (last on System) runs backup make (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/backup.log"\n' "$Td" > "$Td/libexec/backup"; chmod +x "$Td/libexec/backup"
+rm -f "$Td/backup.log"
+td_run backup "section System; press up; rowstate; press a; wait 300"
+td_check backup "System|Back up now|backup|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/backup.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/backup.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Back up now didn't run backup make: $(cat "$Td/backup.log" 2>/dev/null)"; fail=1; }

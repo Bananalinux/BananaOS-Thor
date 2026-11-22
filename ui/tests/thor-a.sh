@@ -117,3 +117,17 @@ for f in cfdeut cfviv; do
     [ "$(compare -metric AE "$OUT/thor-a-$f-top.png" "$OUT/thor-a-nl0-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (colour filter): $f didn't change the picture"; fail=1; }
 done
 [ "$(compare -metric AE "$OUT/thor-a-cfoff-top.png" "$OUT/thor-a-nl0-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (colour filter): Off isn't the picture without it"; fail=1; }
+
+# A3: the top screen's refresh. The mode choice (refresh.cpp) unit-tested on the Thor's panels' modes; the row on
+# the Thor's own image (not on ROCKNIX, whose compositor sets the mode)
+mkdir -p "$Ta/rft"
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/refresh-test" "$HERE/tests/refresh-test.cpp" "$HERE/src/refresh.cpp" 2> "$OUT/thor-a-rft-build.log" &&
+    "$Ta/rft/refresh-test" "$Ta/rft" > "$OUT/thor-a-rft.log" 2>&1 && grep -q 'refresh-test: all passed' "$OUT/thor-a-rft.log" ||
+    { echo "FAIL thor-a (refresh-test): $(tail -3 "$OUT/thor-a-rft-build.log" "$OUT/thor-a-rft.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+ta_run refresh "section Display & sound; press up; press up; rowstate; press right; rowstate"
+ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|The panel's|choice"
+ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|60 Hz|choice"
+grep -q '^refresh_top *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh): refresh_top = 60 wasn't kept"; fail=1; }
+sed -i '/^refresh_top/d' "$Ta/data/settings.conf"
+ta_run refreshrx "section Display & sound; press up; rowstate; press up; rowstate; press up; rowstate" BANANA_ROCKNIX=1
+ta_not refreshrx 'refresh_top'

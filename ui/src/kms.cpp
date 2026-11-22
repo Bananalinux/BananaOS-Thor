@@ -1,5 +1,6 @@
 #include "kms.h"
 #include "panelfit.h"
+#include "refresh.h"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -220,6 +221,19 @@ namespace banana
 						if (c->modes[m].type & DRM_MODE_TYPE_PREFERRED) { mode = c->modes[m]; break; }
 					for (int m = 0; m < c->count_modes; m++)
 						if (c->modes[m].type & DRM_MODE_TYPE_USERDEF) { mode = c->modes[m]; break; }
+					// (the top screen: the refresh Settings asks for, of the same size: refresh.h)
+					{
+						char nm[32];
+						snprintf(nm, sizeof nm, "%s-%u", tn, c->connector_type_id);
+						std::vector<ModeRate> rates;
+						for (int m = 0; m < c->count_modes; m++) rates.push_back({ c->modes[m].hdisplay, c->modes[m].vdisplay, (int)c->modes[m].vrefresh });
+						const int at = top == nm ? pickRefresh(rates, mode.hdisplay, mode.vdisplay, refreshWanted()) : -1;
+						if (at >= 0 && c->modes[at].vrefresh != mode.vrefresh)
+						{
+							fprintf(stderr, "banana-ui: display: %s at %u Hz (Settings), not %u\n", nm, c->modes[at].vrefresh, mode.vrefresh);
+							mode = c->modes[at];
+						}
+					}
 					std::vector<drmModeModeInfo> modes(c->modes, c->modes + c->count_modes);
 					// a CRTC this connector's encoders can drive and the other panel doesn't have
 					uint32_t crtc = 0;

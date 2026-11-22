@@ -20,6 +20,7 @@ SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.c
 # (stream A: its sources)
 SRC += src/screenshot.cpp
 SRC += src/nightlight.cpp
+SRC += src/refresh.cpp
 # (stream B: its sources)
 # (stream C: its sources)
 # (stream D: its sources)

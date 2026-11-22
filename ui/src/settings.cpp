@@ -1194,6 +1194,9 @@ namespace banana
 			items.back().hints = { "The colours as they are.", "Shades of grey: less distracting, easier to look at for long.", "Reds moved where a red-weak eye (protan) tells them apart.",
 				"Greens moved where a green-weak eye (deutan) tells them apart.", "Blues moved where a blue-weak eye (tritan) tells them apart.", "Richer colours for the OLED panels." };
 		}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Top screen refresh: the menu's own mode on KMS, refresh.h; under sway the compositor sets it)
+			add("Display & sound", "picture", "Top screen refresh", "How often the top screen redraws: 120 Hz is smoother, 60 Hz saves battery. From the menu's next start.", menu, "refresh_top",
+				{ "The panel's", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)

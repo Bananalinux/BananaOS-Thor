@@ -1,0 +1,5 @@
+config BR2_PACKAGE_BANANA_PAD
+	bool "banana-pad"
+	help
+	  The sticks' calibration from Settings > System > Controls written onto the pad (EVIOCSABS), for every program.
+	  Runs once when asked (the menu, a game's start); nothing resident.

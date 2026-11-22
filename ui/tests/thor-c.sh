@@ -52,3 +52,20 @@ for px in "+427+78" "+1130+100" "+780+520"; do
 done
 tc_run controls-rgds "home 0; section System; press up; rowstate" BANANA_BOARD=rgds
 tc_not controls-rgds 'controls_page'
+
+# C1: the sticks' calibration: Start three times, let go (A), rolled (A); controls.conf has what was measured and the
+# stand-in banana-pad was run on it; a stick not rolled is left out; Start x3 does nothing under ROCKNIX
+printf '#!/bin/sh\necho "$@" >> "%s/pad.calls"\nexit 0\n' "$Tc" > "$Tc/libexec/banana-pad"; chmod +x "$Tc/libexec/banana-pad"
+rm -f "$Tc/pad.calls" "$Tc/data/controls.conf"
+tc_run calibrate "home 0; controls; padaxis 0 10 -1800 1800; padaxis 1 -5 -1800 1800; padaxis 3 0 -1800 1800; padaxis 4 0 -1800 1800; settle; \
+press start; press start; press start; controlsstate; padaxis 0 30; settle; padaxis 0 -10; settle; shot calrest; press a; controlsstate; \
+padaxis 0 -1790; settle; padaxis 0 1760; settle; padaxis 1 -1800; settle; padaxis 1 1800; settle; padaxis 3 100; settle; press a; controlsstate; shot caldone"
+tc_check calibrate 'controlsstate: open .* cal=1'
+tc_check calibrate 'controlsstate: open .* cal=2'
+tc_check calibrate 'controlsstate: open .* cal=0 note=2 axes. Calibrated'
+grep -qx 'lx = -10 30 -1790 1760' "$Tc/data/controls.conf" && grep -qx 'ly = -5 -5 -1800 1800' "$Tc/data/controls.conf" &&
+    ! grep -q '^r[xy]' "$Tc/data/controls.conf" && grep -q '^device = ' "$Tc/data/controls.conf" ||
+    { echo "FAIL thor-c (calibrate): controls.conf: $(tr '\n' '|' < "$Tc/data/controls.conf" 2>/dev/null)"; fail=1; }
+grep -qx "apply $Tc/data/controls.conf" "$Tc/pad.calls" 2>/dev/null || { echo "FAIL thor-c (calibrate): banana-pad not applied ($(cat "$Tc/pad.calls" 2>/dev/null))"; fail=1; }
+tc_run calibrate-rocknix "home 0; controls; padaxis 0 10 -1800 1800; settle; press start; press start; press start; controlsstate" BANANA_ROCKNIX=1
+tc_check calibrate-rocknix 'controlsstate: open .* cal=0'

@@ -2,13 +2,20 @@
 // their circles, the triggers' travel as bars, every button lit while it is held, and a finger on either touchscreen
 // as a dot on that screen. All of it raw, as the kernel sends it (input.h's PadView): what a game sees, not what the
 // menu makes of it. Every button is being tested, so none of them leaves the page by itself: B three times in a row
-// does. The calibration that would follow this page (centre, range and dead zone written to the device) isn't here yet.
+// does. Start three times calibrates the sticks: let go (their rest and its wobble), rolled round their edges (their
+// reach), written to banana/controls.conf and onto the pad by banana-pad (system/pad: the axes' range and dead zone,
+// EVIOCSABS), for every program; again at each game's start (game.d/40-pad). Not on ROCKNIX, where games read
+// InputPlumber's virtual pad and not this one.
 #include "settings.h"
 #include "settings_draw.h"
 #include "input.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <linux/input-event-codes.h>
 
 namespace banana
@@ -32,7 +39,8 @@ namespace banana
 		armed = -1;
 		message.clear();
 		page = CONTROLS;
-		ctlBack = 0;
+		ctlBack = ctlStart = ctlCal = 0;
+		ctlNote.clear();
 		ctlSerial = inputPad().serial - 1;
 		inputRawAxes(true);	// (the right stick and the triggers reach the page only while it is up)
 	}
@@ -47,7 +55,26 @@ namespace banana
 
 	Settings::Result Settings::pressControls(Key k)
 	{
-		// (every button lights; only B three times running leaves)
+		// the calibration's steps: A goes on, B stops it
+		if (ctlCal)
+		{
+			if (k == Key::B) { ctlCal = 0; ctlNote = "Calibration stopped: nothing changed."; return MOVED; }
+			if (k != Key::A) return NONE;
+			if (ctlCal == 1) { ctlCal = 2; for (auto& e : ctlEdge) { e[0] = INT32_MAX; e[1] = INT32_MIN; } ctlSample(); return MOVED; }
+			ctlCalibrate();
+			return MOVED;
+		}
+		// (every button lights; only B three times running leaves, Start three times calibrates)
+		if (k == Key::START && !getenv("BANANA_ROCKNIX") && inputPad().has[PadView::LX] && ++ctlStart >= 3)
+		{
+			ctlStart = ctlBack = 0;
+			ctlCal = 1;
+			ctlNote.clear();
+			for (auto& r : ctlRest) { r[0] = INT32_MAX; r[1] = INT32_MIN; }
+			ctlSample();
+			return MOVED;
+		}
+		if (k != Key::START) ctlStart = 0;
 		if (k != Key::B) { ctlBack = 0; return MOVED; }
 		if (++ctlBack < 3) return MOVED;
 		closeControls();
@@ -58,7 +85,65 @@ namespace banana
 	{
 		if (page != CONTROLS || inputPad().serial == ctlSerial) return false;
 		ctlSerial = inputPad().serial;
+		ctlSample();
 		return true;
+	}
+
+	// the sticks' four axes, in the order banana-pad's controls.conf names them
+	static const int CTL_CAL[4] = { PadView::LX, PadView::LY, PadView::RX, PadView::RY };
+	static const char* const CTL_CAL_NAME[4] = { "lx", "ly", "rx", "ry" };
+
+	// (each step keeps the lowest and highest value each axis had: at rest, then rolled)
+	void Settings::ctlSample()
+	{
+		const PadView& v = inputPad();
+		for (int i = 0; i < 4 && ctlCal; i++)
+		{
+			int* m = ctlCal == 1 ? ctlRest[i] : ctlEdge[i];
+			const int x = v.axis[CTL_CAL[i]];
+			m[0] = std::min(m[0], x); m[1] = std::max(m[1], x);
+		}
+	}
+
+	// the measurements into controls.conf, and onto the pad
+	void Settings::ctlCalibrate()
+	{
+		const PadView& v = inputPad();
+		const std::string head = "# the sticks' calibration (Settings > System > Controls): each axis let go (its lowest and highest), then\n"
+			"# rolled round its edge (its lowest and highest). banana-pad apply puts it onto the pad.\n";
+		std::string out;
+		int n = 0;
+		char b[96];
+		for (int i = 0; i < 4; i++)
+		{
+			const int* r = ctlRest[i];
+			const int* e = ctlEdge[i];
+			// (a stick that wasn't rolled out both ways, or wobbled at rest more than a quarter of its reach: left out)
+			if (!v.has[CTL_CAL[i]] || r[0] > r[1] || e[0] >= r[0] - 8 || e[1] <= r[1] + 8 || (r[1] - r[0]) * 4 > e[1] - e[0]) continue;
+			snprintf(b, sizeof b, "%s = %d %d %d %d\n", CTL_CAL_NAME[i], r[0], r[1], e[0], e[1]);
+			out += b;
+			n++;
+		}
+		ctlCal = 0;
+		if (!n) { ctlNote = "Not calibrated: roll each stick all the way round its edge, then press A."; return; }
+		std::string dev = "AYN Odin2 Gamepad";
+		{ std::ifstream f("/sys/class/input/js0/device/name"); std::string l; if (std::getline(f, l) && !l.empty()) dev = l; }
+		const std::string conf = data + "/controls.conf";
+		{ std::ofstream f(conf + ".new"); f << head << "device = " << dev << "\n" << out; }
+		rename((conf + ".new").c_str(), conf.c_str());
+		const char* lx = getenv("BANANA_LIBEXEC");
+		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/banana-pad";
+		int rc = -1;
+		if (access(tool.c_str(), X_OK) == 0)
+		{
+			const pid_t p = fork();
+			if (p == 0) { execl(tool.c_str(), tool.c_str(), "apply", conf.c_str(), (char*)nullptr); _exit(127); }
+			int st = 0;
+			if (p > 0 && waitpid(p, &st, 0) == p && WIFEXITED(st)) rc = WEXITSTATUS(st);
+		}
+		ctlNote = rc == 0 ? "Calibrated: every game gets the sticks' new centre and dead zone." :
+			"Kept for the next game: the pad didn't take it now.";
+		ctlNote = std::to_string(n) + (n == 1 ? " axis. " : " axes. ") + ctlNote;
 	}
 
 	std::string Settings::controlsState() const
@@ -69,7 +154,7 @@ namespace banana
 		for (int a = 0; a < PadView::AXES; a++) if (v.has[a]) { snprintf(b, sizeof b, " a%d=%d", a, v.axis[a]); r += b; }
 		for (auto& c : CTL_KEYS) if (v.key[c.code] || (c.alt && v.key[c.alt])) r += std::string(" ") + c.name;
 		for (int s = 0; s < 2; s++) if (v.touch[s].down) { snprintf(b, sizeof b, " touch%d", s); r += b; }
-		return r + " back=" + std::to_string(ctlBack);
+		return r + " back=" + std::to_string(ctlBack) + " cal=" + std::to_string(ctlCal) + (ctlNote.empty() ? "" : " note=" + ctlNote);
 	}
 
 	// an axis as -1..1 round its range's middle (a stick), or 0..1 from its lowest (a trigger)
@@ -125,10 +210,15 @@ namespace banana
 		icon("gamepad", 50, 56, 3);
 		text("Controls", true, 17, 170, 62, p.muted, true, 1.4f);
 		text("Controller test", true, 30, 170, 88, p.ink);
-		wrapped("Move the sticks, pull the triggers and press every button: each lights up as the pad reports it, the "
-			"numbers are what games get. Touch either screen to see the finger. Press B three times in a row to go back.",
-			20, 50, 196, 540, 7, p.muted);
+		const bool canCal = !getenv("BANANA_ROCKNIX") && v.has[PadView::LX];
+		if (ctlCal == 1) wrapped("Calibrating, 1 of 2: let go of both sticks, then press A.", 20, 50, 196, 540, 7, p.ink);
+		else if (ctlCal == 2) wrapped("Calibrating, 2 of 2: roll both sticks slowly all the way round their edges, two or three times, then press A. B stops.", 20, 50, 196, 540, 7, p.ink);
+		else wrapped(std::string("Move the sticks, pull the triggers and press every button: each lights up as the pad reports it, the "
+			"numbers are what games get. Touch either screen to see the finger. Press B three times in a row to go back.") +
+			(canCal ? " Start three times calibrates the sticks." : ""), 20, 50, 196, 540, 7, p.muted);
+		if (!ctlNote.empty() && !ctlCal) wrapped(ctlNote, 20, 50, 340, 540, 2, p.ink);
 		if (ctlBack > 0) text(ctlBack == 1 ? "B twice more to go back" : "B once more to go back", true, 20, 50, 400, p.accent);
+		else if (ctlStart > 0) text(ctlStart == 1 ? "Start twice more to calibrate" : "Start once more to calibrate", true, 20, 50, 400, p.accent);
 		touchDot(0);
 		be->endScreen();
 

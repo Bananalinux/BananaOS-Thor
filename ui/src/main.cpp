@@ -415,6 +415,7 @@ static bool openPage(Settings& st, const std::string& page)
 	if (page == "pcgames") { if (!st.pcHub()) return false; st.openPcGames(); return true; }
 	// (stream A: its pages opened by name)
 	// (stream B: its pages opened by name)
+	if (page == "battery") { if (!Settings::batteryPage()) return false; st.openBattery(); return true; }
 	// (stream C: its pages opened by name)
 	// (stream D: its pages opened by name)
 	return false;
@@ -1341,6 +1342,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "batterypage") { const bool ok = openPage(settings, "battery"); logf("batterypage %s: %s", ok ? "open" : "none", settings.batteryState().c_str()); }	// Sleep & power > Battery
+		else if (op == "batterystate") logf("batterystate: %s", settings.batteryState().c_str());
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
@@ -4392,6 +4395,7 @@ int main(int argc, char** argv)
 		if (batteryDue)
 		{
 			batteryDue = false;
+			Settings::batterySample();	// (stream B: the battery's history, a line a minute; the Thor only)
 			if (low.check(lib.power(), shutdownPercent(o.data), now))
 			{
 				dirty = true;

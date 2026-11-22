@@ -22,3 +22,33 @@ tb_check() { grep -q -- "$2" "$OUT/thor-b-$1.log" || { echo "FAIL thor-b ($1): n
 tb_not() { if grep -q -- "$2" "$OUT/thor-b-$1.log"; then echo "FAIL thor-b ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# B2: Sleep & power > Battery, from a stand-in battery tool (the tool itself: system/tests/battery-test.sh). The page's
+# numbers, a day's history drawn, the games' list; the RG DS has no such page
+cat > "$Tb/libexec/battery" <<'SH'
+#!/bin/sh
+case $1 in
+info) printf 'percent=72\nstate=Discharging\nhealth=95\ncycles=41\ntemp_c=31.2\nwatts=-3.2\nminutes=214\n' ;;
+history) [ -n "$TB_NOHIST" ] && exit 0; i=96; while [ $i -gt 0 ]; do echo "$((1767225600 - i * 900)) $((20 + i * 3 / 4)) -3000 Discharging"; i=$((i - 1)); done ;;
+games) [ -n "$TB_NOHIST" ] && exit 0; printf '/roms/psx/Peel Quest.chd\tpsx\t3600\t3900\t7.6\n/roms/gba/Zelda.gba\tgba\t1800\t900\t16.5\n' ;;
+sample) echo sample >> "${0%/*}/../battery-samples" ;;
+esac
+SH
+chmod +x "$Tb/libexec/battery"
+tb_run battery "batterypage; shot battery; press down; batterystate; press b; batterystate; rowstate"
+tb_check battery "batterypage open: .*health=95 .*percent=72 .*history=96 games=2 sel=0"
+tb_check battery "batterystate: .*sel=1"
+tb_check battery "batterystate: closed"
+tb_run battery-empty "batterypage; shot battery-empty" TB_NOHIST=1
+tb_check battery-empty "history=0 games=0"
+for s in top bot; do
+    [ -f "$OUT/thor-b-battery-$s.png" ] || { echo "FAIL thor-b: no battery-$s.png"; fail=1; }
+done
+# the graph is drawn: the bottom screen's graph band differs from the one without history
+if [ -f "$OUT/thor-b-battery-bot.png" ] && [ -f "$OUT/thor-b-battery-empty-bot.png" ]; then
+    # (the graph's band alone, 86-236 of the page's 480 lines: the bars, not the games' rows below)
+    d=$(compare -metric AE "$OUT/thor-b-battery-bot.png[1100x320+90+200]" "$OUT/thor-b-battery-empty-bot.png[1100x320+90+200]" null: 2>&1 | cut -d' ' -f1)
+    [ "${d%.*}" -gt 20000 ] 2>/dev/null || { echo "FAIL thor-b: the battery page's graph not drawn ($d pixels differ)"; fail=1; }
+fi
+tb_run battery-rgds "batterypage" BANANA_BOARD=rgds
+tb_check battery-rgds "batterypage none"

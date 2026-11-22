@@ -389,11 +389,27 @@ namespace banana
 		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES,
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
+			BATTERY,
 			// (stream C: its pages, each "NAME,")
 			// (stream D: its pages, each "NAME,")
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		// Sleep & power > Battery (settings_battery.cpp): the AYN Thor's battery page, and the history's sample each minute
+		static bool batteryPage();
+		static void batterySample();
+		void openBattery();
+		std::string batteryState() const;
+	private:
+		Result pressBattery(Key k);
+		void renderBattery();
+		std::map<std::string, std::string> batInfo;
+		struct BatPoint { long t = 0; int pct = 0; bool chg = false; };
+		std::vector<BatPoint> batHist;	// (the day's history: time, percent, charging)
+		struct BatGame { std::string rom, sys, name; long secs = 0, mwh = 0; double hours = 0; };
+		std::vector<BatGame> batGames;
+		int batSel = 0;
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync

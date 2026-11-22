@@ -46,6 +46,7 @@ set(CORE_SRC
 	src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 	# (stream A: its sources)
 	# (stream B: its sources)
+	src/settings_battery.cpp
 	# (stream C: its sources)
 	# (stream D: its sources)
 	# (Android's backends and the bridge)

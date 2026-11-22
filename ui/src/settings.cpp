@@ -1179,6 +1179,7 @@ namespace banana
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
 		// (stream A: its rows; they come last on their page unless ORDER names them)
 		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (batteryPage()) add("Sleep & power", "moon", "Battery", "The charge, the battery's health, the last day and what each game draws.", "", "battery_page", {}, {}, Item::PAGE);
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (stream D: its rows; they come last on their page unless ORDER names them)
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
@@ -1614,6 +1615,7 @@ namespace banana
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
 			// (stream B: its PAGE rows that open a page of their own)
+			if (it.key == "battery_page") { openBattery(); return MOVED; }
 			// (stream C: its PAGE rows that open a page of their own)
 			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
@@ -1856,6 +1858,7 @@ namespace banana
 		if (page == PCGAMES) return pressPc(k);
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
+		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
 		// (stream D: its pages' buttons)
 		if (page == THEMES) return pressThemes(k);
@@ -3061,6 +3064,7 @@ namespace banana
 		if (page == PCGAMES) { renderPc(); return; }
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
+		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
 		// (stream D: its pages drawn)
 		if (page == THEMES) { renderThemes(); return; }

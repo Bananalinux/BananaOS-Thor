@@ -19,6 +19,7 @@ SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.c
 # (the Thor against Android, docs/THOR-VS-ANDROID.md: each stream's sources on a line of its own, "SRC += ...")
 # (stream A: its sources)
 # (stream B: its sources)
+SRC += src/settings_battery.cpp
 # (stream C: its sources)
 # (stream D: its sources)
 PKGS = freetype2 libdrm zlib

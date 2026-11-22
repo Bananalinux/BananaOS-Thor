@@ -390,11 +390,13 @@ namespace banana
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
 			// (stream C: its pages, each "NAME,")
+			CONTROLS,
 			// (stream D: its pages, each "NAME,")
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0; unsigned ctlSerial = 0; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };

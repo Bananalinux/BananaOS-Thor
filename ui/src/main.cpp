@@ -416,6 +416,7 @@ static bool openPage(Settings& st, const std::string& page)
 	// (stream A: its pages opened by name)
 	// (stream B: its pages opened by name)
 	// (stream C: its pages opened by name)
+	if (page == "controls") { st.openControls(); return true; }
 	// (stream D: its pages opened by name)
 	return false;
 }
@@ -1331,6 +1332,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "controls") { openPage(settings, "controls"); logf("controls open"); }	// the controller test (settings_controls.cpp)
+		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
+		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
+		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());

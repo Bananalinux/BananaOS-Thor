@@ -81,6 +81,30 @@ namespace banana
 
 	Key inputKey(int code) { return mapKey(code); }
 
+	PadView& inputPad() { static PadView v; return v; }
+	static Input* live = nullptr;	// (the one open now: inputRawAxes reaches its devices)
+	static bool rawOn = false;
+	void inputRawAxes(bool on) { rawOn = on; if (live) live->rawAxes(on); }
+
+	// what the kernel sends a pad's descriptor: buttons, the d-pad hat and the left stick, and the right stick and the
+	// triggers too while rawOn (EVIOCSMASK; an old kernel without it sends everything, as before)
+	static void maskAxes(int fd, bool stick)
+	{
+		unsigned long want[ABS_MAX / (8 * sizeof(long)) + 1] = {};
+		auto set = [&](int c) { want[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long))); };
+		set(ABS_HAT0X); set(ABS_HAT0Y);
+		if (stick) { set(ABS_X); set(ABS_Y); }
+		if (stick && rawOn) { set(ABS_Z); set(ABS_RX); set(ABS_RY); set(ABS_RZ); }
+		input_mask am = { EV_ABS, sizeof want, (uint64_t)(uintptr_t)want };
+		ioctl(fd, EVIOCSMASK, &am);
+	}
+
+	void Input::rawAxes(bool on)
+	{
+		rawOn = on;
+		for (auto& d : devs) if (!d.touch && d.node.compare(0, 11, "/dev/input/") == 0) maskAxes(d.fd, d.stick);
+	}
+
 	// the device's path in sysfs (to tell the bottom panel's touchscreen from the top one)
 	static std::string sysPath(const char* node)
 	{
@@ -190,17 +214,22 @@ namespace banana
 				unsigned long types = (1ul << EV_SYN) | (1ul << EV_KEY) | (1ul << EV_ABS);
 				input_mask tm = { 0, sizeof types, (uint64_t)(uintptr_t)&types };
 				ioctl(fd, EVIOCSMASK, &tm);
-				unsigned long want[ABS_MAX / (8 * sizeof(long)) + 1] = {};
-				auto set = [&](int c) { want[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long))); };
-				set(ABS_HAT0X); set(ABS_HAT0Y);
-				if (dv.stick) { set(ABS_X); set(ABS_Y); }
-				input_mask am = { EV_ABS, sizeof want, (uint64_t)(uintptr_t)want };
-				ioctl(fd, EVIOCSMASK, &am);
+				maskAxes(fd, dv.stick);
+				// (the first pad with sticks: its axes' ranges for the test page)
+				PadView& pv = inputPad();
+				if (dv.stick && !pv.has[PadView::LX])
+					for (int a = 0; a < PadView::AXES; a++)
+					{
+						input_absinfo ai = {};
+						pv.has[a] = testBit(abs, a) && ioctl(fd, EVIOCGABS(a), &ai) == 0 && ai.maximum > ai.minimum;
+						if (pv.has[a]) { pv.lo[a] = ai.minimum; pv.hi[a] = ai.maximum; pv.axis[a] = ai.value; }
+					}
 			}
 			devs.push_back(dv);
 		}
 		closedir(d);
 		if (grabbed) grab(true);
+		live = this;
 	}
 
 	bool absPushed(int axis, bool rightStick, int lo, int hi, int value)
@@ -256,6 +285,7 @@ namespace banana
 	{
 		for (auto& d : devs) ::close(d.fd);
 		devs.clear();
+		if (live == this) live = nullptr;
 		if (watch >= 0) ::close(watch);
 		watch = -1;
 	}
@@ -308,6 +338,14 @@ namespace banana
 					else if (e.type == EV_KEY && (e.code == BTN_TOUCH || (dv->pointer && e.code == BTN_LEFT))) dv->down = e.value != 0;
 					else if (e.type == EV_SYN && e.code == SYN_REPORT)
 					{
+						if (dv->screen >= 0 && dv->screen < 2)	// (the test page's dot: where the finger is on its panel)
+						{
+							PadView& pv = inputPad();
+							pv.touch[dv->screen].down = dv->down;
+							pv.touch[dv->screen].x = dv->maxX > dv->minX ? (float)(dv->x - dv->minX) / (dv->maxX - dv->minX) : 0;
+							pv.touch[dv->screen].y = dv->maxY > dv->minY ? (float)(dv->y - dv->minY) / (dv->maxY - dv->minY) : 0;
+							pv.serial++;
+						}
 						InputEvent o;
 						o.screen = dv->screen;
 						float sx = dv->maxX > dv->minX ? (float)pw / (dv->maxX - dv->minX + 1) : 1;
@@ -343,6 +381,8 @@ namespace banana
 					}
 					continue;
 				}
+				if (e.type == EV_KEY && e.code < 0x300 && e.value != 2) { inputPad().key[e.code] = e.value != 0; inputPad().serial++; }
+				if (e.type == EV_ABS && dv->stick && PadView::slot(e.code) >= 0) { inputPad().axis[PadView::slot(e.code)] = e.value; inputPad().serial++; }
 				if (e.type == EV_KEY && e.value != 2)
 				{
 					Key k = mapKey(e.code);

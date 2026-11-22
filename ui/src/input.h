@@ -53,6 +53,25 @@ namespace banana
 		return v;
 	}
 
+	// what the pads and touchscreens are doing now, raw (Settings > System > Controls' test page, settings_controls.cpp):
+	// the first pad's six axes with their ranges (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ: the AYN Thor's sticks and
+	// analog triggers), every key's state by code, and a finger on each screen as a fraction of its touchscreen
+	struct PadView
+	{
+		enum { LX, LY, L2, RX, RY, R2, AXES };
+		int axis[AXES] = {}, lo[AXES] = {}, hi[AXES] = {};
+		bool has[AXES] = {};
+		bool key[0x300] = {};	// (KEY_CNT)
+		struct { bool down = false; float x = 0, y = 0; } touch[2];
+		unsigned serial = 0;	// changes with anything above: the page redraws
+		// an evdev axis code's slot, -1 for one not shown
+		static int slot(int code) { switch (code) { case 0: return LX; case 1: return LY; case 2: return L2; case 3: return RX; case 4: return RY; case 5: return R2; default: return -1; } }
+	};
+	PadView& inputPad();
+	// the right stick and the triggers read too while a page shows them (they are masked off otherwise: a stick that
+	// jitters at rest woke the idle menu ~110 times a second, the RG DS Plus's)
+	void inputRawAxes(bool on);
+
 	// the Home button's timing over a game (main.cpp): a tap, pressed and let go with nothing else pressed meanwhile, asks
 	// for the quick menu (2); held two seconds alone, the whole menu (1). Another button (or the stick, the d-pad) pressed
 	// while Home is down makes it a combination - an emulator's hotkey (Home + Start quits RetroArch on the AYN Thor,
@@ -102,6 +121,7 @@ namespace banana
 		// something held (the Home button itself, a stick pushed) is taken once it is let go: the game must get that
 		// release, or the button stays down in it. Kept over a rescan (open() again)
 		void grab(bool on);
+		void rawAxes(bool on);	// (inputRawAxes, on the devices open now and later)
 
 	private:
 		struct Dev

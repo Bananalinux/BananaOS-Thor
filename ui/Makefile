@@ -20,6 +20,7 @@ SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.c
 # (stream A: its sources)
 # (stream B: its sources)
 # (stream C: its sources)
+SRC += src/settings_controls.cpp
 # (stream D: its sources)
 PKGS = freetype2 libdrm zlib
 UI_FLAGS = -Isrc

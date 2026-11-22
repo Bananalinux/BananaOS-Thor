@@ -62,6 +62,12 @@ int main()
 		v = banana::parseHomeKeys("316, 194 ,99999");
 		expect((int)v.size(), 2, "spaces read, an out-of-range code left out");
 	}
+	// the AYN Thor's AYN key (KEY_F24, alone on gpio-keys-ayn): no button of the menu's, read only once hw.conf names it
+	// as a Home key, so its device is opened
+	expect((int)inputKey(KEY_F24), (int)Key::NONE, "KEY_F24 before it is a Home key");
+	banana::inputHomeCode(KEY_F24);
+	expect((int)inputKey(KEY_F24), (int)Key::OTHER, "KEY_F24 as a Home key");
+	expect((int)inputKey(BTN_MODE), (int)Key::MENU, "BTN_MODE as before");
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

@@ -22,3 +22,15 @@ tc_check() { grep -q -- "$2" "$OUT/thor-c-$1.log" || { echo "FAIL thor-c ($1): n
 tc_not() { if grep -q -- "$2" "$OUT/thor-c-$1.log"; then echo "FAIL thor-c ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# F6: the own image's profile names both Home buttons: the pad's BTN_MODE (316) and the AYN key, KEY_F24 (194), which
+# the device tree puts alone on gpio-keys-ayn (the menu reads them through input.cpp's parseHomeKeys/inputHomeCode)
+tc_conf=$HERE/../system/rootfs/etc/banana/hw/thor.conf
+tc_hk=$(sed -n 's/^HW_HOME_KEY=//p' "$tc_conf" | tr -d '"' | tr ',' ' ')
+for c in 316 194; do
+    case " $tc_hk " in *" $c "*) ;; *) echo "FAIL thor-c (F6): thor.conf's HW_HOME_KEY ($tc_hk) doesn't name $c"; fail=1;; esac
+done
+grep -q '^HW_HOME=yes' "$tc_conf" || { echo "FAIL thor-c (F6): thor.conf without HW_HOME=yes"; fail=1; }
+tc_dts=$HERE/../buildroot/board/thor/dts/qcs8550-ayn-thor.dts
+sed -n '/gpio-keys-ayn {/,/^	};/p' "$tc_dts" | grep -q 'linux,code = <KEY_F24>' ||
+    { echo "FAIL thor-c (F6): the device tree's gpio-keys-ayn isn't KEY_F24 any more (thor.conf's 194)"; fail=1; }

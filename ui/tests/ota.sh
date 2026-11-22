@@ -76,8 +76,9 @@ u offline check; has offline state=newer
 FEED=http://127.0.0.1:9/feed.json u offline check && bad "offline: exit 0"
 has offline state=error; has offline last_state=newer; has offline latest=0.4.3
 grep -q "^error=couldn't connect to GitHub: is Wi-Fi connected?" "$OUT/offline.out" || bad "offline: $(grep error= "$OUT/offline.out")"
-# no DNS (a name that never resolves)
-FEED=https://nothing.invalid/releases u nodns check && bad "nodns: exit 0"
+# no DNS (a name that never resolves). Without a proxy, as on the handheld: behind one (HTTPS_PROXY, a CI runner or a
+# sandbox) the proxy looks the name up, curl never does, and what comes back is the proxy's refusal, not a DNS error
+( unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy; FEED=https://nothing.invalid/releases u nodns check ) && bad "nodns: exit 0"
 grep -q "^error=GitHub's address couldn't be looked up" "$OUT/nodns.out" || bad "nodns: $(grep error= "$OUT/nodns.out")"
 # GitHub's hourly limit reached
 FEED=$WEB/limited u limited check && bad "limited: exit 0"

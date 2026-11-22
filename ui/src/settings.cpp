@@ -1187,6 +1187,11 @@ namespace banana
 			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
 			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
 		}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Screens: game.d/20-screens on BananaOS's own image, run-rocknix on ROCKNIX, whose row is above)
+		{
+			add("Display & sound", "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games", { "Auto", "On", "Off" }, { "auto", "on", "off" });
+			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
+		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (stream D: its rows; they come last on their page unless ORDER names them)

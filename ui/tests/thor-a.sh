@@ -145,3 +145,8 @@ convert "$OUT/thor-a-noshift-top.png" -crop 1919x1080+0+0 +repage "$Ta/rft/unshi
 [ "$(convert "$OUT/thor-a-shift-top.png" -crop 1x1080+0+0 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (pixel shift): the uncovered column isn't black"; fail=1; }
 ta_run shiftrow "section Display & sound; press up; press up; rowstate"
 ta_check shiftrow "rowstate: .*|Pixel shift|oled_shift|.*|choice"
+
+# (the stream's rows' help and hints fit their boxes at the Thor's screens, as ux.sh's helpcheck does for the RG DS)
+ta_run help "home 0; helpcheck"
+grep -q 'helpcheck: [0-9]* texts' "$OUT/thor-a-help.log" || { echo "FAIL thor-a (help): helpcheck didn't run"; fail=1; }
+grep 'helpcheck .*OVERFLOW' "$OUT/thor-a-help.log" | grep -i 'night\|colour filter\|refresh\|pixel shift\|bottom screen in games\|brightness' | sed 's/^banana-ui: helpcheck /FAIL thor-a (help): too long: /' | grep . && fail=1

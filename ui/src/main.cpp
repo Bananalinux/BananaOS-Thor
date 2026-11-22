@@ -1335,6 +1335,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "controls") { openPage(settings, "controls"); logf("controls open"); }	// the controller test (settings_controls.cpp)
 		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
 		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
+		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); logf("homecombo %d: %s", c, a.empty() ? "-" : a.c_str()); if (!a.empty() && a != "off") { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
 		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
@@ -3399,6 +3400,23 @@ int main(int argc, char** argv)
 	// the Home button while a game runs: its press and release timed (input.h's HomeTap: a tap, the quick menu with
 	// Quit game first among its tiles; held 2 s, the whole menu over the stopped game; with another button, neither)
 	struct HomeTap : banana::HomeTap { void event(const InputEvent& ev) { banana::HomeTap::event(ev, nowMs()); } };
+	// Home with another button in a game: the owner's shortcut for that button (Settings > System > Hotkeys), RetroArch's
+	// save, load and fast-forward down its command pipe (cmdFd, -1 without one), the rest by home-shortcut, not waited for
+	auto homeShortcut = [&](int code, int cmdFd)
+	{
+		std::string a;
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			a = settingsView.homeShortcut(code);
+		}
+		if (a.empty() || a == "off") return;
+		logf("home + %d: %s", code, a.c_str());
+		const char* c = a == "save" ? "SAVE_STATE\n" : a == "load" ? "LOAD_STATE\n" : a == "ffwd" ? "FAST_FORWARD\n" : nullptr;
+		if (c) { if (cmdFd < 0 || !pipeWrite(cmdFd, c, strlen(c))) logf("home + %d: no command pipe to the emulator", code); return; }
+		const char* lx = getenv("BANANA_LIBEXEC");
+		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut";
+		if (system((shellQuote(tool) + " " + shellQuote(a) + " >/dev/null 2>&1 &").c_str()) != 0) {}
+	};
 	// a game that has both panels (through leaseBoth) and no game panel: only the Home button is the menu's
 	auto homeWait = [&](pid_t pid, int& status)
 	{
@@ -3420,6 +3438,7 @@ int main(int argc, char** argv)
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			tap.tick(nowMs());
+			if (int c = tap.takeCombo()) homeShortcut(c, -1);
 			if (int a = tap.take())
 			{
 				if (!menuVt.empty() && activeVt() != menuVt)
@@ -3484,6 +3503,7 @@ int main(int argc, char** argv)
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			double t = nowMs();
 			homeTap.tick(t);
+			if (int c = homeKey ? homeTap.takeCombo() : 0) homeShortcut(c, cmdFd);
 			if (int a = homeKey ? homeTap.take() : 0)
 			{
 				// (the quick menu wants the bottom screen: the menu's own already when the panel is there)

@@ -85,12 +85,17 @@ int main()
 		h.event(ev(InputEvent::PRESS, BTN_MODE), 9000); h.event(ev(InputEvent::PRESS, BTN_START), 9100);
 		h.event(ev(InputEvent::RELEASE, BTN_START), 9200); h.event(ev(InputEvent::RELEASE, BTN_MODE), 9300);
 		expect(h.take(), 0, "Home + Start (RetroArch's quit): no quick menu");
+		expect(h.takeCombo(), BTN_START, "... a combination with Start");
+		expect(h.takeCombo(), 0, "taken once");
 		h.event(ev(InputEvent::PRESS, BTN_MODE), 10000); h.event(ev(InputEvent::PRESS, BTN_TR), 10100); h.tick(13000);
 		h.event(ev(InputEvent::RELEASE, BTN_MODE), 13100);
 		expect(h.take(), 0, "Home held with R (a hotkey held): no menu");
 		h.event(ev(InputEvent::RELEASE, BTN_START), 14000); h.event(ev(InputEvent::PRESS, BTN_MODE), 14100);
 		h.event(ev(InputEvent::TOUCH_DOWN, 0), 14150); h.event(ev(InputEvent::RELEASE, BTN_MODE), 14200);
 		expect(h.take(), 2, "another button's release or a touch before: still a tap");
+		expect(h.takeCombo(), BTN_TR, "(R's combination from before, kept until taken)");
+		h.event(ev(InputEvent::PRESS, BTN_DPAD_UP), 15000);
+		expect(h.takeCombo(), 0, "a button alone: no combination");
 	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;

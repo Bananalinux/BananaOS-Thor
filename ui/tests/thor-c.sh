@@ -69,3 +69,21 @@ grep -qx 'lx = -10 30 -1790 1760' "$Tc/data/controls.conf" && grep -qx 'ly = -5 
 grep -qx "apply $Tc/data/controls.conf" "$Tc/pad.calls" 2>/dev/null || { echo "FAIL thor-c (calibrate): banana-pad not applied ($(cat "$Tc/pad.calls" 2>/dev/null))"; fail=1; }
 tc_run calibrate-rocknix "home 0; controls; padaxis 0 10 -1800 1800; settle; press start; press start; press start; controlsstate" BANANA_ROCKNIX=1
 tc_check calibrate-rocknix 'controlsstate: open .* cal=0'
+
+# C6: Home + a button: the Thor's rows on System > Hotkeys, and the pair's shortcut run (a stand-in home-shortcut);
+# a button with no row (South, RetroArch's own with Home) does nothing; a changed row counts at once
+printf '#!/bin/sh\necho "$@" >> "%s/shortcut.calls"\n' "$Tc" > "$Tc/libexec/home-shortcut"; chmod +x "$Tc/libexec/home-shortcut"
+rm -f "$Tc/shortcut.calls"; sed -i '/^home_/d' "$Tc/data/settings.conf"
+tc_run shortcuts "home 0; section Hotkeys; press up; rowstate; homecombo 544; homecombo 545; homecombo 314; homecombo 304; homecombo 546"
+tc_check shortcuts 'rowstate: row sel=[0-9]* Hotkeys|Home + R3|home_r3|'
+tc_check shortcuts 'homecombo 544: brighter'
+tc_check shortcuts 'homecombo 314: screenshot'
+tc_check shortcuts 'homecombo 304: -'
+tc_check shortcuts 'homecombo 546: off'
+[ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|screenshot|" ] ||
+    { echo "FAIL thor-c (shortcuts): home-shortcut got '$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)'"; fail=1; }
+echo "home_left = save" >> "$Tc/data/settings.conf"
+tc_run shortcuts2 "home 0; homecombo 546"
+tc_check shortcuts2 'homecombo 546: save'
+tc_run shortcuts-rgds "home 0; section Hotkeys; press up; rowstate" BANANA_BOARD=rgds
+tc_not shortcuts-rgds 'home_'

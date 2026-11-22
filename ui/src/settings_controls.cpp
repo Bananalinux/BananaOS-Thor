@@ -31,6 +31,21 @@ namespace banana
 		{ BTN_MODE, 0, "Home" }, { BTN_BACK, BTN_Z, "Back" }, { KEY_F24, KEY_HOME, "AYN" },
 	};
 
+	// Home + a button in a game (Settings > System > Hotkeys, the Thor's rows; main.cpp's HomeTap finds the pair): the
+	// buttons RetroArch's profile for the pad leaves free with its hotkey (Home), so no game does two things at once
+	const Settings::HomeShortcut Settings::HOME_SHORTCUTS[7] = {
+		{ BTN_DPAD_UP, "up", "Home + Up", "brighter" }, { BTN_DPAD_DOWN, "down", "Home + Down", "dimmer" },
+		{ BTN_DPAD_LEFT, "left", "Home + Left", "off" }, { BTN_DPAD_RIGHT, "right", "Home + Right", "off" },
+		{ BTN_SELECT, "select", "Home + Select", "screenshot" }, { BTN_THUMBL, "l3", "Home + L3", "off" }, { BTN_THUMBR, "r3", "Home + R3", "off" },
+	};
+
+	std::string Settings::homeShortcut(int code) const
+	{
+		for (auto& h : HOME_SHORTCUTS)
+			if (h.code == code) return getConfValue(data + "/settings.conf", std::string("home_") + h.key, h.def);
+		return "";
+	}
+
 	void Settings::openControls()
 	{
 		mOpen = true;

@@ -81,12 +81,13 @@ namespace banana
 		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
 		double down = 0;	// when Home went down, 0 while it isn't (or since another button joined it)
 		int ask = 0;	// 1 the menu (held), 2 the quick menu (a tap)
+		int combo = 0;	// the button pressed with Home, by code (an owner's shortcut: Settings > System > Hotkeys)
 		void event(const InputEvent& ev, double now)
 		{
 			if (!codes) return;
 			if (std::find(codes->begin(), codes->end(), ev.code) == codes->end())
 			{
-				if (down > 0 && ev.type == InputEvent::PRESS) down = 0;
+				if (down > 0 && ev.type == InputEvent::PRESS) { down = 0; combo = ev.code; }
 				return;
 			}
 			if (ev.type == InputEvent::PRESS) down = now;
@@ -95,6 +96,7 @@ namespace banana
 		// (held 2 s: the owner's call, 2026-11-14: the Thor menu on one press, and an easy way out of a game)
 		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 1; } }
 		int take() { int a = ask; ask = 0; return a; }
+		int takeCombo() { int c = combo; combo = 0; return c; }
 	};
 
 	class Input

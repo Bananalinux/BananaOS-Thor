@@ -81,3 +81,13 @@ td_run storage "storagepage; shot st; press down; press down; press down; press 
 td_check storage "storage open: 4 kinds, counting"
 td_check storage "storage cleared menu"
 grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
+
+# ---- D4/F10 USB connection: the row (last on System) runs usb-mode apply with the choice written (a stand-in here) ----
+printf '#!/bin/sh\necho "$* $(grep "^usb_mode" "%s/data/settings.conf")" >> "%s/usb-mode.log"\n' "$Td" "$Td" > "$Td/libexec/usb-mode"; chmod +x "$Td/libexec/usb-mode"
+rm -f "$Td/usb-mode.log"
+td_run usb "section System; press up; rowstate; press right; wait 300; rowstate"
+td_check usb "System|USB connection|usb_mode|.*|As the image says|choice"
+td_check usb "System|USB connection|usb_mode|.*|Charge only|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/usb-mode.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/usb-mode.log" 2>/dev/null)" = "apply usb_mode = charge" ] || { echo "FAIL thor-d: USB connection didn't apply its choice: $(cat "$Td/usb-mode.log" 2>/dev/null)"; fail=1; }
+sed -i '/^usb_mode/d' "$Td/data/settings.conf"

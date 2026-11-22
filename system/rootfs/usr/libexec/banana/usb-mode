@@ -1,0 +1,109 @@
+#!/bin/sh
+# USB connection (Settings > System > USB connection, the AYN Thor's own image): what a computer on the cable gets.
+#   charge   nothing: the port only charges (no gadget at all)
+#   files    the card's games, saves and screenshots as a media device (MTP: umtprd over FunctionFS), which Windows,
+#            macOS (with Android File Transfer or OpenMTP) and Linux open without drivers. MTP, not mass storage: the
+#            card's data partition is mounted here, and a computer writing to it as a disk at the same time would
+#            corrupt it; MTP goes through this system's own file access
+#   debug    usb-debug's gadget: a network card, a serial console and adb, root with no password (bring-up only)
+#   auto     (settings.conf's default) the board's profile says: hw.conf's HW_USB_MODE (the Thor's bring-up image:
+#            debug; a release image sets charge), else charge
+#   usb-mode apply | boot | status
+# settings.conf's usb_mode holds the choice; apply sets the port to it (Settings runs it on a change), boot is rcS's.
+# Host tests: BANANA_CONFIGFS, BANANA_SYS, BANANA_RUN, BANANA_DATA, BANANA_HW_CONF, BANANA_LIBEXEC (usb-debug's
+# folder); BANANA_USB_DRY=1 makes the files gadget's tree and starts nothing (umtprd itself is never run in tests).
+CFS=${BANANA_CONFIGFS:-/sys/kernel/config}
+SYS=${BANANA_SYS:-/sys}
+RUN=${BANANA_RUN:-/run/banana}
+DATA=${BANANA_DATA:-/data/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+CARD=${BANANA_CARD:-/data}
+LOG=$DATA/logs/usb-debug.log
+[ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+G=$CFS/usb_gadget/banana-mtp
+FFS=/dev/ffs-mtp
+say() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%H:%M:%S') usb-mode: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+udc() { ls "$SYS/class/udc" 2>/dev/null | head -n 1; }
+
+mode() {
+    m=$(setting usb_mode)
+    case $m in charge|files|debug) echo "$m" ;; *) case $HW_USB_MODE in files|debug) echo "$HW_USB_MODE" ;; *) echo charge ;; esac ;; esac
+}
+
+files_down() {
+    [ -d "$G" ] || return 0
+    echo "" > "$G/UDC" 2>/dev/null
+    [ -f "$RUN/usb-mode.umtprd.pid" ] && kill "$(cat "$RUN/usb-mode.umtprd.pid")" 2>/dev/null
+    rm -f "$RUN/usb-mode.umtprd.pid"
+    [ -z "$BANANA_USB_DRY" ] && umount "$FFS" 2>/dev/null
+    rm -f "$G"/configs/c.1/*.* 2>/dev/null
+    rmdir "$G"/configs/c.1/strings/0x409 "$G"/configs/c.1 "$G"/functions/* "$G"/strings/0x409 "$G" 2>/dev/null
+    # (a test's plain folders: what the kernel takes away by itself with the gadget)
+    if [ -n "$BANANA_USB_DRY" ]; then rm -f "$G/UDC" "$G/UDC.asked"; rm -rf "$G"; fi
+    return 0
+}
+
+# umtprd's configuration: the card's folders a computer sees, each its own "storage"
+mtp_conf() {
+    SER=$(cat /etc/machine-id 2>/dev/null | cut -c1-16); [ -n "$SER" ] || SER=banana0001
+    printf 'loop_on_disconnect 1\n'
+    for f in roms saves states screenshots bios; do
+        [ -d "$CARD/$f" ] && printf 'storage "%s/%s" "%s" "rw"\n' "$CARD" "$f" "$f"
+    done
+    printf 'manufacturer "BananaOS"\nproduct "%s"\nserial "%s"\nfirmware_version "%s"\n' "${HW_NAME:-BananaOS handheld}" "$SER" "$(cat /etc/banana/version 2>/dev/null || echo dev)"
+    printf 'mtp_extensions "microsoft.com: 1.0; android.com: 1.0;"\ninterface "MTP"\n'
+    # (the Linux Foundation's ids for a gadget; the device class is the interface's, which umtprd describes)
+    printf 'usb_vendor_id 0x1D6B\nusb_product_id 0x0100\nusb_class 0x6\nusb_subclass 0x1\nusb_protocol 0x1\nusb_dev_version 0x3008\n'
+    printf 'usb_functionfs_mode 0x1\nusb_dev_path "%s/ep0"\nusb_epin_path "%s/ep1"\nusb_epout_path "%s/ep2"\nusb_epint_path "%s/ep3"\nusb_max_packet_size 0x200\n' "$FFS" "$FFS" "$FFS" "$FFS"
+}
+
+files_up() {
+    [ -d "$G" ] && return 0
+    [ -z "$BANANA_USB_DRY" ] && { mount -t configfs none "$CFS" 2>/dev/null; modprobe -q libcomposite 2>/dev/null; }
+    [ -d "$CFS/usb_gadget" ] || { say "the kernel has no USB gadget support (configfs)"; return 1; }
+    U=$(udc)
+    [ -n "$U" ] || [ -n "$BANANA_USB_DRY" ] || { say "no USB device controller"; return 1; }
+    [ -n "$BANANA_USB_DRY" ] || command -v umtprd >/dev/null || { say "no MTP responder (umtprd) in this image"; return 1; }
+    mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" || { say "the gadget can't be made"; return 1; }
+    [ -n "$BANANA_USB_DRY" ] && mkdir -p "$G/functions"
+    echo 0x1d6b > "$G/idVendor"; echo 0x0100 > "$G/idProduct"; echo 0x0100 > "$G/bcdDevice"; echo 0x0200 > "$G/bcdUSB"
+    echo BananaOS > "$G/strings/0x409/manufacturer"; echo "${HW_NAME:-BananaOS handheld}" > "$G/strings/0x409/product"
+    echo "files" > "$G/configs/c.1/strings/0x409/configuration"; echo 500 > "$G/configs/c.1/MaxPower"
+    mkdir "$G/functions/ffs.mtp" 2>/dev/null || { say "no FunctionFS in the kernel (USB_CONFIGFS_F_FS)"; files_down; return 1; }
+    ln -s "$G/functions/ffs.mtp" "$G/configs/c.1/"
+    mkdir -p "$RUN"; mtp_conf > "$RUN/umtprd.conf"
+    if [ -n "$BANANA_USB_DRY" ]; then echo "${U:-dry}" > "$G/UDC.asked"; say "files (dry)"; return 0; fi
+    # umtprd first: FunctionFS's endpoints must be there before the gadget is bound to the controller
+    mkdir -p "$FFS" && mount -t functionfs mtp "$FFS" 2>/dev/null
+    umtprd -conf "$RUN/umtprd.conf" >> "$LOG" 2>&1 &
+    echo $! > "$RUN/usb-mode.umtprd.pid"
+    i=0; while [ ! -e "$FFS/ep1" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    for r in "$SYS"/class/usb_role/*/role; do [ -w "$r" ] && echo device > "$r" 2>/dev/null; done
+    echo "$U" > "$G/UDC" || { say "the gadget didn't bind to $U"; files_down; return 1; }
+    say "files on $U (MTP)"
+}
+
+apply() {
+    m=$(mode)
+    # one gadget at a time: the port has one controller
+    [ "$m" = files ] || files_down
+    [ "$m" = debug ] || sh "$LIB/usb-debug" down >/dev/null 2>&1
+    case $m in
+    files) files_up ;;
+    debug) sh "$LIB/usb-debug" up ;;
+    charge) say "charge only" ;;
+    esac
+}
+
+case $1 in
+apply|boot) apply ;;
+status)
+    m=$(mode)
+    echo "mode=$m"
+    if [ -d "$G" ]; then echo "files=up"; else echo "files=down"; fi
+    echo "debug=$(sh "$LIB/usb-debug" status 2>/dev/null | head -n 1)"
+    ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

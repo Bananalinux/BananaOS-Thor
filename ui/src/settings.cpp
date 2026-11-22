@@ -1187,6 +1187,7 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Automatic time", "On: the date and time come from the network whenever Wi-Fi connects. Off: the clock keeps the time you set.", menu, "time_auto", { "On", "Off" }, { "on", "off" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Date & time", "Sets the date and the time with the pad, for when there is no network. A opens it.", "", "datetime", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "gear", "Storage", "What fills the card: each system's games, saves, box art, caches. A opens it.", "", "storage", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1531,6 +1532,7 @@ namespace banana
 		// (stream C: what its rows do when changed)
 		// (stream D: what its rows do when changed)
 		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
 			const std::string leds = getConfValue(data + "/settings.conf", "leds", "system");

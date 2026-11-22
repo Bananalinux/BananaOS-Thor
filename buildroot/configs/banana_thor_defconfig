@@ -206,3 +206,6 @@ BR2_PACKAGE_XZ=y
 BR2_PACKAGE_ZSTD=y
 BR2_PACKAGE_E2FSPROGS=y
 BR2_PACKAGE_E2FSPROGS_FSCK=y
+# Settings > System > USB connection's "files": the card's folders to a computer as a media device (MTP), safe while
+# the card is mounted here, unlike mass storage (usr/libexec/banana/usb-mode)
+BR2_PACKAGE_UMTPRD=y

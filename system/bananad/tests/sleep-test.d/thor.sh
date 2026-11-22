@@ -1,15 +1,18 @@
 # sleep-test.sh scenario: the AYN Thor (BananaOS's own image). Its /sys from system/tests/thor-sys.sh mounted over the
 # RG DS's for the length of this file: the panels' backlights named after their DSI hosts (thor.conf, given to bananad
 # as rcS does, BANANA_BACKLIGHT_TOP/_BOTTOM), the fan, the rings, cpu0's idle state kept off. The real sleep.d hooks
-# for it (30-handheld, 40-standby, 80-cpuidle) run with the real tools (usr/libexec/banana mounted at its place).
+# for it (10-wifi, 30-handheld, 40-standby, 80-cpuidle) run with the real tools (usr/libexec/banana mounted at its place).
 # (sourced by sleep-test.sh, after its own: its helpers start, stop, ev, wake, asleep, ok and bad; ROOTFS, HERE)
 
 mount -t tmpfs none /sys/class
 mount -t tmpfs none /sys/devices
 sh "$HERE/../tests/thor-sys.sh" /sys
 mkdir -p /run/test/thor-hooks /usr/libexec
-mount -t tmpfs none /usr/libexec; mkdir -p /usr/libexec/banana; mount --bind "$ROOTFS/usr/libexec/banana" /usr/libexec/banana
-for h in /etc/banana/sleep.d/*; do case $h in */30-handheld|*/40-standby|*/80-cpuidle) ;; *) mv "$h" /run/test/thor-hooks/ ;; esac; done
+mount -t tmpfs none /usr/libexec; mkdir -p /usr/libexec/banana; cp -a "$ROOTFS/usr/libexec/banana/." /usr/libexec/banana/
+# (Wi-Fi: a stand-in that says what it was asked)
+printf '#!/bin/sh\necho "wifi $*" >> /run/test/wifi.log\n[ "$1" = down ] && rm -f /run/banana/wpa.pid\n[ "$1" = up ] && : > /run/banana/wpa.pid\nexit 0\n' > /usr/libexec/banana/wifi
+chmod +x /usr/libexec/banana/wifi
+for h in /etc/banana/sleep.d/*; do case $h in */10-wifi|*/30-handheld|*/40-standby|*/80-cpuidle) ;; *) mv "$h" /run/test/thor-hooks/ ;; esac; done
 cp /etc/banana/hw.conf /run/test/hw.conf.rgds 2>/dev/null || :
 cp "$ROOTFS/etc/banana/hw/thor.conf" /etc/banana/hw.conf
 printf 'fan = moderate\nleds = blue\nleds_level = high\n' > /data/banana/settings.conf
@@ -49,9 +52,11 @@ P7=/sys/devices/system/cpu/cpufreq/policy7 GPU=/sys/class/devfreq/3d00000.gpu
 echo "thor 3. stand-by (thor.conf's HW_STANDBY, BANANA_STANDBY from hw-env): the lid shut makes it dark and awake, no suspend"
 export BANANA_STANDBY=1
 setsid sleep 600 & GAME=$!; sleep 0.1; echo $GAME > /run/banana/game.pid
+: > /run/banana/wpa.pid; : > /run/test/wifi.log      # (Wi-Fi up)
 start
 echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1; sleep 1
 asleep 2>/dev/null && bad "it suspended" || ok "no kernel suspend"
+[ "$(cat /run/test/wifi.log)" = "wifi down" ] && ok "Wi-Fi down for the stand-by" || bad "wifi: $(tr '\n' '|' < /run/test/wifi.log)"
 [ "$(tbl)" = 44 ] && ok "both panels dark" || bad "bl_power $(tbl)"
 [ "$(gstate)" = T ] && ok "the game stopped" || bad "game $(gstate)"
 [ "$(cat $RING/brightness)" = 0 ] && [ "$(cat $PWM)" = 0 ] && ok "rings off, fan stopped" || bad "rings $(cat $RING/brightness), fan $(cat $PWM)"
@@ -62,6 +67,7 @@ echo 0 > /run/test/lid; sleep 1.5
 [ "$(tbl)" = 00 ] && ok "the lid opened: both panels lit" || bad "bl_power $(tbl) after the lid opened"
 [ "$(gstate)" != T ] && ok "the game goes on" || bad "game still stopped"
 sleep 0.5
+[ "$(tr '\n' '|' < /run/test/wifi.log)" = "wifi down|wifi up|" ] && ok "Wi-Fi up again" || bad "wifi: $(tr '\n' '|' < /run/test/wifi.log)"
 [ "$(cat $P7/scaling_max_freq)" = 3187200 ] && [ "$(cat $GPU/governor)" = simple_ondemand ] && [ ! -f /run/banana/standby-clocks ] && ok "the clocks as they were" || bad "clocks after: $(cat $P7/scaling_max_freq), GPU $(cat $GPU/governor)"
 grep -q 'stand-by (lid closed): dark and awake' /data/banana/logs/sleep.log && grep -q 'stand-by for' /data/banana/logs/sleep.log && ok "sleep.log says stand-by" || bad "sleep.log: $(tail -n 2 /data/banana/logs/sleep.log | tr '\n' '|')"
 echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1; sleep 1
@@ -98,4 +104,4 @@ unset BANANA_BACKLIGHT_TOP BANANA_BACKLIGHT_BOTTOM
 mv /run/test/thor-hooks/* /etc/banana/sleep.d/ 2>/dev/null || :
 if [ -f /run/test/hw.conf.rgds ]; then cp /run/test/hw.conf.rgds /etc/banana/hw.conf; else rm -f /etc/banana/hw.conf; fi
 rm -f /data/banana/settings.conf
-umount /usr/libexec/banana; umount /usr/libexec; umount /sys/devices; umount /sys/class
+rm -f /run/banana/wpa.pid /run/banana/wifi-was-up; umount /usr/libexec; umount /sys/devices; umount /sys/class

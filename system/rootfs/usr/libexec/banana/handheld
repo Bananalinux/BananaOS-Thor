@@ -163,8 +163,10 @@ leds)
         if rocknix; then "$TOOLS/ledcontrol" off >/dev/null 2>&1; setting led.color off; else rings 0 0 0 0; fi ;;
     battery) stop_effect
         if rocknix; then "$TOOLS/ledcontrol" battery >/dev/null 2>&1; setting led.color battery; else battery_loop "$lvl"; fi ;;
-    system) stop_loop leds-battery; paint "$(system_colour "$(cat "$RUN/leds-system" 2>/dev/null)")" "$lvl"; setting led.color rgb ;;
-    *) stop_loop leds-battery; paint "$2" "$lvl"; setting led.color rgb ;;
+    # (a breathing loop is stopped first and started again below when Settings keeps it: left running, its next step
+    # overwrote the new level, and Steady chosen in Settings, which runs "leds-effect none" beside this, could lose)
+    system) stop_effect; stop_loop leds-battery; paint "$(system_colour "$(cat "$RUN/leds-system" 2>/dev/null)")" "$lvl"; setting led.color rgb ;;
+    *) stop_effect; stop_loop leds-battery; paint "$2" "$lvl"; setting led.color rgb ;;
     esac
     [ "$2" != off ] && [ "$2" != battery ] && [ "$(conf leds_effect)" = breathe ] && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds-effect breathe
     ;;

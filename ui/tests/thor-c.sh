@@ -101,3 +101,13 @@ printf '#!/bin/sh\necho no\n' > "$Tc/libexec/vibration"
 tc_run vibration-none "home 0; section System; press up; press up; rowstate"
 tc_not vibration-none '|Vibration|'
 rm -f "$Tc/libexec/vibration"
+
+# C2: Other systems > Buttons > Layout (RetroArch's A on the right or the bottom button), on the Thor only
+tc_run layout "home 0; section Other systems buttons; press up; rowstate; press right; rowstate"
+tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Nintendo|choice'
+tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Xbox|choice'
+grep -qx 'ra_layout = xbox' "$Tc/data/settings.conf" || { echo "FAIL thor-c (layout): settings.conf has no 'ra_layout = xbox'"; fail=1; }
+tc_run layout-rgds "home 0; section Other systems buttons; press up; rowstate" BANANA_BOARD=rgds
+tc_not layout-rgds 'ra_layout'
+tc_run layout-rocknix "home 0; section Other systems buttons; press up; rowstate" BANANA_ROCKNIX=1
+tc_not layout-rocknix 'ra_layout'

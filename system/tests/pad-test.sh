@@ -58,5 +58,10 @@ check "$(sdl a) $(sdl b) $(sdl y) $(sdl x)" "$(idx BTN_SOUTH) $(idx BTN_EAST) $(
 check "$(sdl guide) $(sdl misc1)" "$(idx BTN_MODE) $(idx BTN_BACK)" "guide is BTN_MODE, misc1 BTN_BACK"
 check "$(echo "$L" | tr ',' '\n' | sed -n 's/^lefttrigger://p') $(echo "$L" | tr ',' '\n' | sed -n 's/^righttrigger://p')" "a$(aidx ABS_Z) a$(aidx ABS_RZ)" "SDL's triggers are the same axes"
 
+echo "the layout: run-retroarch's swap_ab, Xbox swapping every system and a system's own Swap turning it round"
+eval "$(sed -n '/^swap_ab() {/,/^}/p' system/rootfs/usr/libexec/banana/run-retroarch)"
+check "$(swap_ab nintendo off) $(swap_ab nintendo on) $(swap_ab xbox off) $(swap_ab xbox on) $(swap_ab '' '')" "off on on off off" "Nintendo as the profile, Xbox swapped, each turned round by the system's Swap"
+grep -q 'swap_ab "$(setting ra_layout)" "$(setting "ra_swap_ab.$BANANA_SYSTEM")"' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch asks it with both settings"
+
 echo "pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

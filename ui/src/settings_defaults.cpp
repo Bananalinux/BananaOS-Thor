@@ -76,6 +76,7 @@ namespace banana
 			// (stream A: its keys)
 			// (stream B: its keys)
 			// (stream C: its keys)
+			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },
 			{ "vibration", "medium", TEXT, nullptr, 0, 0 },
 			{ "home_up", "brighter", TEXT, nullptr, 0, 0 },
 			{ "home_down", "dimmer", TEXT, nullptr, 0, 0 },

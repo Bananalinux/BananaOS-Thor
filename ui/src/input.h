@@ -2,6 +2,7 @@
 // banana-ui: buttons and touch from evdev. Every input device that has buttons or a touchscreen is opened; the
 // buttons are mapped to the UI's (Nintendo layout, as the RG DS's joypad driver reports them), and the touchscreen
 // on the bottom panel's I2C bus becomes taps and drags on screen 1.
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
@@ -33,6 +34,23 @@ namespace banana
 	// a key code that is the Home button (hw.conf HW_HOME_KEY): read as Key::OTHER when it is no button of the menu's,
 	// so its device is opened and its presses reach the Home button's timing (the AYN key's KEY_F24, gpio-keys)
 	void inputHomeCode(int code);
+	// hw.conf's HW_HOME_KEY ("316,194": kernel key codes, comma-separated) as codes; the pad's BTN_MODE (316) when it
+	// names none. (Inline: Android's build has no input.cpp. None readable was 1 before, KEY_ESC: a keyboard's Esc took
+	// the menu over a game)
+	inline std::vector<int> parseHomeKeys(const std::string& hk)
+	{
+		std::vector<int> v;
+		for (size_t a = 0; a <= hk.size(); )
+		{
+			size_t b = hk.find(',', a);
+			if (b == std::string::npos) b = hk.size();
+			const int c = atoi(hk.substr(a, b - a).c_str());
+			if (c > 0 && c < 0x300) v.push_back(c);	// (0x300: KEY_CNT)
+			a = b + 1;
+		}
+		if (v.empty()) v.push_back(316);
+		return v;
+	}
 
 	class Input
 	{

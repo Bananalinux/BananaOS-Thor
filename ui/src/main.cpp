@@ -953,18 +953,7 @@ static std::string gameCgroup()
 // the Home button's key codes (hw.conf HW_HOME_KEY, comma-separated; the pad's BTN_MODE when it names none)
 static std::vector<int> homeKeyCodes()
 {
-	std::vector<int> v;
-	const std::string hk = getConfValue("/etc/banana/hw.conf", "HW_HOME_KEY", "316");
-	for (size_t a = 0; a <= hk.size(); )
-	{
-		size_t b = hk.find(',', a);
-		if (b == std::string::npos) b = hk.size();
-		const int c = atoi(hk.substr(a, b - a).c_str());
-		if (c > 0) v.push_back(c);
-		a = b + 1;
-	}
-	if (v.empty()) v.push_back(1);
-	return v;
+	return parseHomeKeys(getConfValue("/etc/banana/hw.conf", "HW_HOME_KEY", "316"));
 }
 
 static bool fadeTransitions(SoftBackend& be) { return be.staged(0) || be.staged(1) || rnds::themeFiles.transitions == "fade"; }

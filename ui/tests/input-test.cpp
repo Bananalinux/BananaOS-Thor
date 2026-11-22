@@ -50,6 +50,18 @@ int main()
 	expect((int)inputKey(BTN_NORTH), (int)Key::Y, "south confirm: north is Y");
 	expect((int)inputKey(BTN_START), (int)Key::START, "south confirm: Start as it was");
 	unsetenv("BANANA_CONFIRM");
+	// hw.conf's HW_HOME_KEY: the codes in order; nothing readable is the pad's BTN_MODE (not 1, a keyboard's Esc)
+	{
+		auto v = banana::parseHomeKeys("316,102,194");
+		expect((int)v.size(), 3, "three Home codes");
+		if (v.size() == 3) { expect(v[0], BTN_MODE, "first BTN_MODE"); expect(v[1], KEY_HOME, "then KEY_HOME"); expect(v[2], KEY_F24, "then KEY_F24"); }
+		v = banana::parseHomeKeys("");
+		expect(v.size() == 1 ? v[0] : -1, BTN_MODE, "an empty HW_HOME_KEY: BTN_MODE");
+		v = banana::parseHomeKeys("BTN_MODE");
+		expect(v.size() == 1 ? v[0] : -1, BTN_MODE, "a name, not a code: BTN_MODE");
+		v = banana::parseHomeKeys("316, 194 ,99999");
+		expect((int)v.size(), 2, "spaces read, an out-of-range code left out");
+	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Flight mode (Settings > Network > Flight mode, the AYN Thor's own image): every radio off with one switch, and back
+# as it was. Wi-Fi's and Bluetooth's own settings are left as they are, so switching it off brings back what was on.
+#   flight on     Wi-Fi and Bluetooth down, then every radio blocked (rfkill, soft)
+#   flight off    the radios unblocked, then Wi-Fi up when it is on and has a network, Bluetooth up when it is on
+#   flight status on or off (settings.conf flight)
+# rcS starts neither Wi-Fi nor Bluetooth while flight = on. Host tests: BANANA_DATA, BANANA_SYS, BANANA_LIBEXEC.
+DATA=${BANANA_DATA:-/data/banana}
+SYS=${BANANA_SYS:-/sys}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+block() { for r in "$SYS"/class/rfkill/*; do [ -e "$r/soft" ] && echo "$1" > "$r/soft" 2>/dev/null; done; return 0; }
+case $1 in
+on)
+    "$LIB/wifi" down >/dev/null 2>&1
+    "$LIB/bluetooth" down >/dev/null 2>&1
+    block 1
+    echo "flight on"
+    ;;
+off)
+    block 0
+    [ -f "$DATA/wifi.conf" ] && [ "$(setting wifi)" != off ] && "$LIB/wifi" up >/dev/null 2>&1
+    [ "$(setting bluetooth)" = on ] && "$LIB/bluetooth" up >/dev/null 2>&1
+    echo "flight off"
+    ;;
+status)
+    [ "$(setting flight)" = on ] && echo on || echo off ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac
+exit 0

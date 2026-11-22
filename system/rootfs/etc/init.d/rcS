@@ -142,14 +142,18 @@ mark "rcS: bananad ready"
     fi
     # Wi-Fi when there is a network to join and the settings screen didn't switch it off (Settings > Network
     # starts it to search when there is none yet)
-    if [ -f /data/banana/wifi.conf ] && ! grep -q '^ *wifi *= *off' /data/banana/settings.conf 2>/dev/null; then
+    # (neither it nor Bluetooth in flight mode: settings.conf flight = on, usr/libexec/banana/flight)
+    FLIGHT=; grep -q '^ *flight *= *on' /data/banana/settings.conf 2>/dev/null && FLIGHT=1
+    # (and its radios blocked, once udev has loaded their drivers)
+    [ -n "$FLIGHT" ] && { command -v udevadm >/dev/null && udevadm settle -t 20 2>/dev/null; /usr/libexec/banana/flight on >/dev/null 2>&1; } &
+    if [ -z "$FLIGHT" ] && [ -f /data/banana/wifi.conf ] && ! grep -q '^ *wifi *= *off' /data/banana/settings.conf 2>/dev/null; then
         /usr/libexec/banana/wifi up &     # (its wait for wlan0 doesn't hold up sharing and SSH)
     fi
     # Bluetooth when it was switched on in the settings (off at first: the chip's Bluetooth stays unpowered)
-    grep -q '^ *bluetooth *= *on' /data/banana/settings.conf 2>/dev/null && /usr/libexec/banana/bluetooth up >/dev/null 2>&1 &
+    [ -z "$FLIGHT" ] && grep -q '^ *bluetooth *= *on' /data/banana/settings.conf 2>/dev/null && /usr/libexec/banana/bluetooth up >/dev/null 2>&1 &
     # (switched off on a board whose udev loads the chip's driver at boot - hw.conf's HW_BT_RFKILL=yes, the AYN Thor's
     # WCN7850 - the driver unloaded again once udev has done, and the radio blocked: off means unpowered there too)
-    [ "$HW_BT_RFKILL" = yes ] && ! grep -q '^ *bluetooth *= *on' /data/banana/settings.conf 2>/dev/null && { udevadm settle -t 20 2>/dev/null; /usr/libexec/banana/bluetooth off >/dev/null 2>&1; } &
+    [ "$HW_BT_RFKILL" = yes ] && { [ -n "$FLIGHT" ] || ! grep -q '^ *bluetooth *= *on' /data/banana/settings.conf 2>/dev/null; } && { udevadm settle -t 20 2>/dev/null; /usr/libexec/banana/bluetooth off >/dev/null 2>&1; } &
     # a wired network when there is one (a USB Ethernet adapter; QEMU's virtio): an address by DHCP
     for e in /sys/class/net/eth*; do
         [ -d "$e" ] || continue

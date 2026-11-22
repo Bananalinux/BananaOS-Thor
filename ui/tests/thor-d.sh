@@ -116,3 +116,12 @@ td_check mono "Display & sound|Mono sound|sound_mono|.*|On|choice"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/sound.log" 2>/dev/null)" = "mono on" ] || { echo "FAIL thor-d: Mono sound didn't run sound-server mono on: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
 sed -i '/^sound_mono/d' "$Td/data/settings.conf"
+
+# ---- D5 flight mode: the row (last on Network) runs flight with the choice (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/flight.log"\n' "$Td" > "$Td/libexec/flight"; chmod +x "$Td/libexec/flight"
+rm -f "$Td/flight.log"
+td_run flight "section Network; press up; rowstate; press right; wait 300; rowstate"
+td_check flight "Network|Flight mode|flight|.*|On|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/flight.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/flight.log" 2>/dev/null)" = "on" ] || { echo "FAIL thor-d: Flight mode didn't run flight on: $(cat "$Td/flight.log" 2>/dev/null)"; fail=1; }
+sed -i '/^flight/d' "$Td/data/settings.conf"

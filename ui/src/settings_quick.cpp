@@ -15,6 +15,16 @@
 
 namespace banana
 {
+	// a brightness slider's step nearest the fraction f of the way along (its values are thousandths: the RG DS's ten
+	// tens, the Thor's 1% to 9% under them; stream A's A2)
+	template <class Row> static int brightnessAt(const Row& it, float f)
+	{
+		int best = 0;
+		for (int k = 0; k < (int)it.values.size(); k++)
+			if (std::abs(atoi(it.values[k].c_str()) - f * 1000) < std::abs(atoi(it.values[best].c_str()) - f * 1000)) best = k;
+		return best;
+	}
+
 	using rnds::Color;
 
 	// a game's performance mode (as its game page's Performance row: per-game-perf.conf, banana-perf's profiles)
@@ -219,7 +229,7 @@ namespace banana
 				const Item& it = items[qRows[i]];
 				const int n = (int)it.values.size();
 				const float f = std::min(1.0f, std::max(0.0f, (cx - 18) / px(r.w)));
-				const int to = it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+				const int to = it.kind == Item::BRIGHTNESS ? brightnessAt(it, f) : (int)std::lround(f * (n - 1));
 				const Result res = quickStep(i, 0, to);
 				return res == NONE ? MOVED : res;
 			}
@@ -244,7 +254,7 @@ namespace banana
 			const int n = (int)items[q].values.size();
 			float f = std::min(1.0f, std::max(0.0f, (cx - Q_SLIDER_X) / Q_SLIDER_W));
 			// (as drawn: a brightness's ten steps 10% to 100%, a volume's 0% to 100%)
-			int to = items[q].kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+			int to = items[q].kind == Item::BRIGHTNESS ? brightnessAt(items[q], f) : (int)std::lround(f * (n - 1));
 			Result res = quickStep(r, 0, to);
 			return res == NONE ? MOVED : res;
 		}
@@ -321,7 +331,7 @@ namespace banana
 				slider = it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME;
 				const int n = (int)it.values.size();
 				frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-				if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+				if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			}
 			if (mat)
 			{
@@ -441,7 +451,7 @@ namespace banana
 			const QRect r = bd.slider(i);
 			const int n = (int)it.values.size();
 			float frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-			if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+			if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u, in = px(8);
 			mpaint(on ? "rowsel" : "row", x, y, w, h);
 			const float fw = std::max(frac > 0 ? px(56) : 0.0f, (w - 2 * in) * frac);

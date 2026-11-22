@@ -95,3 +95,10 @@ ta_not nlrgds 'rowstate: .*|night_light|'
 # (and its tile in the quick menu over a game, before Screenshot)
 ta_check shot 'quickstate: .* night_light=off screenshot'
 
+# A2: the Thor's brightness in ones under 10%: from 100% ten steps down is 9% (90 thousandths), the quick menu's
+# slider drawn at its level (the RG DS's ten tens as they were)
+ta_run bright "quick Banana Kart DS.nds; quickstate; press left; press left; press left; press left; press left; press left; press left; press left; press left; quickstate; press left; quickstate; press left; press left; press left; press left; press left; press left; press left; press left; press left; quickstate"
+ta_check bright 'quickstate: sel=0 top=100 '
+ta_check bright 'quickstate: sel=0 top=90 '
+ta_check bright 'quickstate: sel=0 top=10 '
+grep -q '^10 ' "$Ta/data/backlight" 2>/dev/null || { echo "FAIL thor-a (bright): banana/backlight doesn't keep 1% ($(cat "$Ta/data/backlight" 2>/dev/null))"; fail=1; }

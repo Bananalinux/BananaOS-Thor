@@ -1187,6 +1187,13 @@ namespace banana
 			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
 			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
 		}
+		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
+			for (auto& it : items)
+				if (it.kind == Item::BRIGHTNESS)
+				{
+					it.names = { "1%", "2%", "3%", "4%", "5%", "6%", "7%", "8%", "9%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+					it.values = { "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" };
+				}
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Screens: game.d/20-screens on BananaOS's own image, run-rocknix on ROCKNIX, whose row is above)
 		{
 			add("Display & sound", "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games", { "Auto", "On", "Off" }, { "auto", "on", "off" });
@@ -1277,7 +1284,10 @@ namespace banana
 				int max = atoi(readLine(b + "/max_brightness").c_str()), cur = atoi(readLine(b + "/brightness").c_str());
 				if (max > 0) pm = cur * 1000 / max;
 			}
-			it.at = pm <= 0 ? 9 : std::min(9, std::max(0, (pm + 50) / 100 - 1));
+			// (the nearest step: the Thor's rows have 1% to 9% under the tens, stream A's A2)
+			int best = (int)it.values.size() - 1;
+			if (pm > 0) for (int k = 0; k < (int)it.values.size(); k++) if (std::abs(atoi(it.values[k].c_str()) - pm) < std::abs(atoi(it.values[best].c_str()) - pm)) best = k;
+			it.at = best;
 			return;
 		}
 		if (it.kind == Item::VOLUME)

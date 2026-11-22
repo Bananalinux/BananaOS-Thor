@@ -19,7 +19,8 @@
 #   handheld leds-system <system>         (run-rocknix) the lights in the system's colour, when "system" is chosen
 #   handheld gpu on|off                   the GPU's top clock raised (1 GHz) or as shipped (680 MHz), where the kernel
 #                                         has the higher clock
-#   handheld boot                         (rcS, BananaOS's own image) the fan, the lights and the GPU as Settings keeps them
+#   handheld boot                         (rcS, BananaOS's own image) the fan, the lights, the GPU and the charge limit
+#                                         as Settings keeps them
 #   handheld sleep                        (sleep.d/30-handheld, BananaOS's own image) the lights off and the fan stopped
 #                                         for a sleep; "boot" puts them back after it
 #   handheld poweroff-after <minutes>     asleep this long, the handheld turns off (ROCKNIX's sleep: its timed shutdown,
@@ -251,6 +252,8 @@ boot)
     f=$(conf fan); has_fan && fan_loop "${f:-quiet}"
     l=$(conf leds); has_leds && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds "${l:-system}"
     [ "$(conf gpu_boost)" = on ] && has_gpu && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" gpu on
+    # the charge limit (Sleep & power > Charge limit, where the kernel has one), at the start and after each sleep
+    [ -x "${BANANA_LIBEXEC:-/usr/libexec/banana}/battery" ] && "${BANANA_LIBEXEC:-/usr/libexec/banana}/battery" limit
     ;;
 sleep)
     # ROCKNIX turns the SM8550's stick lights off before a sleep (quirks/platforms/SM8550/sleep.d/pre/001-led: lit, they

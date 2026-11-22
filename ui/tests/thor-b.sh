@@ -32,6 +32,8 @@ info) printf 'percent=72\nstate=Discharging\nhealth=95\ncycles=41\ntemp_c=31.2\n
 history) [ -n "$TB_NOHIST" ] && exit 0; i=96; while [ $i -gt 0 ]; do echo "$((1767225600 - i * 900)) $((20 + i * 3 / 4)) -3000 Discharging"; i=$((i - 1)); done ;;
 games) [ -n "$TB_NOHIST" ] && exit 0; printf '/roms/psx/Peel Quest.chd\tpsx\t3600\t3900\t7.6\n/roms/gba/Zelda.gba\tgba\t1800\t900\t16.5\n' ;;
 sample) echo sample >> "${0%/*}/../battery-samples" ;;
+limit-caps) echo limit ;;
+limit) echo "limit $2" >> "${0%/*}/../battery-calls" ;;
 esac
 SH
 chmod +x "$Tb/libexec/battery"
@@ -52,3 +54,13 @@ if [ -f "$OUT/thor-b-battery-bot.png" ] && [ -f "$OUT/thor-b-battery-empty-bot.p
 fi
 tb_run battery-rgds "batterypage" BANANA_BOARD=rgds
 tb_check battery-rgds "batterypage none"
+# B1: Charge limit, where the battery tool says the kernel has one (limit-caps): the row, a change calls "battery limit";
+# Battery's row opens the page
+D="press down; press down; press down; press down; press down; press down; press down"
+tb_run limit "section Sleep & power; $D; rowstate; press left; wait 300; rowstate; press down; press a; batterystate"
+tb_check limit "rowstate: row .*|Charge limit|charge_limit|.*|Full|choice"
+tb_check limit "rowstate: row .*|Charge limit|charge_limit|.*|90%|choice"
+tb_check limit "batterystate: .*percent=72"
+sleep 0.3
+grep -qx "limit 90" "$Tb/battery-calls" 2>/dev/null || { echo "FAIL thor-b: no 'battery limit 90' ($(cat "$Tb/battery-calls" 2>/dev/null))"; fail=1; }
+grep -q "^charge_limit *= *90" "$Tb/data/settings.conf" || { echo "FAIL thor-b: charge_limit not kept"; fail=1; }

@@ -40,6 +40,14 @@ namespace banana
 		return out;
 	}
 
+	std::string Settings::batteryToolPath() { return batteryTool(); }
+	bool Settings::batteryLimit()
+	{
+		static int has = -1;
+		if (has < 0) { const std::string t = batThor() ? batteryTool() : ""; has = !t.empty() && batOut(t, "limit-caps").find("limit") != std::string::npos; }
+		return has == 1;
+	}
+
 	bool Settings::batteryPage() { return batThor() && !batteryTool().empty(); }
 
 	// a line on the history each minute the menu is up (main.cpp's minute tick): in the background, never waited for

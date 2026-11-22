@@ -59,6 +59,19 @@ BANANA_LIBEXEC="$T/lx" sh "$L/game.d/30-battery" start nds /roms/nds/a.nds
 BANANA_LIBEXEC="$T/lx" sh "$L/game.d/30-battery" held nds /roms/nds/a.nds
 BANANA_LIBEXEC="$T/lx" sh "$L/game.d/30-battery" end nds /roms/nds/a.nds; sleep 0.3
 [ "$(tr '\n' '|' < "$T/calls")" = "game-start nds /roms/nds/a.nds|game-end|" ] || bad "hook calls: $(tr '\n' '|' < "$T/calls")"
+# the charge limit: nothing offered without the kernel's node; with it, the end and start written (start 5 under)
+[ -z "$(bt limit-caps)" ] || bad "limit offered without charge_control_end_threshold"
+bt limit 80; [ ! -e "$B/charge_control_end_threshold" ] || bad "a limit node made up"
+echo 100 > "$B/charge_control_end_threshold"; echo 95 > "$B/charge_control_start_threshold"
+[ "$(bt limit-caps)" = limit ] || bad "limit-caps with the node: $(bt limit-caps)"
+bt limit 80; [ "$(cat "$B/charge_control_end_threshold") $(cat "$B/charge_control_start_threshold")" = "80 75" ] || bad "limit 80: $(cat "$B/charge_control_end_threshold") $(cat "$B/charge_control_start_threshold")"
+bt limit 77 2>/dev/null && bad "limit 77 taken"
+mkdir -p "$T/data"; echo "charge_limit = 90" > "$T/data/settings.conf"
+# handheld boot (rcS, and after each sleep) puts settings.conf's limit in force
+BANANA_LIBEXEC=$L BANANA_TOOLS="$T/none" ROCKNIX_SETTINGS= sh "$L/handheld" boot
+for p in "$T"/run/*.pid; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; done
+[ "$(cat "$B/charge_control_end_threshold")" = 90 ] || bad "handheld boot: limit $(cat "$B/charge_control_end_threshold")"
+bt limit 100; [ "$(cat "$B/charge_control_end_threshold") $(cat "$B/charge_control_start_threshold")" = "100 95" ] || bad "limit 100"
 # no battery (a handheld on mains, or a kernel without the driver): nothing printed, nothing written
 rm -rf "$T/data"; mkdir -p "$T/none"
 [ -z "$(BANANA_SYS="$T/none" bt info)" ] || bad "info without a battery"

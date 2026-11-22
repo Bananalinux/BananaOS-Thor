@@ -399,6 +399,8 @@ namespace banana
 		// Sleep & power > Battery (settings_battery.cpp): the AYN Thor's battery page, and the history's sample each minute
 		static bool batteryPage();
 		static void batterySample();
+		static std::string batteryToolPath();	// ("" where there is none)
+		static bool batteryLimit();	// the kernel can stop charging at a level
 		void openBattery();
 		std::string batteryState() const;
 	private:

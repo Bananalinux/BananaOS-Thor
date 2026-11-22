@@ -1179,6 +1179,11 @@ namespace banana
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
 		// (stream A: its rows; they come last on their page unless ORDER names them)
 		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (batteryLimit())
+		{
+			add("Sleep & power", "moon", "Charge limit", "Charging stops at this level: a battery kept below full lasts more years.", menu, "charge_limit", { "80%", "85%", "90%", "Full" }, { "80", "85", "90", "100" });
+			items.back().hints = { "Best for a handheld that lives on the charger.", "Charging stops at 85%.", "Charging stops at 90%.", "No limit: charged to full." };
+		}
 		if (batteryPage()) add("Sleep & power", "moon", "Battery", "The charge, the battery's health, the last day and what each game draws.", "", "battery_page", {}, {}, Item::PAGE);
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (stream D: its rows; they come last on their page unless ORDER names them)
@@ -1523,6 +1528,7 @@ namespace banana
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
 		// (stream B: what its rows do when changed)
+		if (it.key == "charge_limit" && !batteryToolPath().empty()) spawn(batteryToolPath().c_str(), "limit", v.c_str());
 		// (stream C: what its rows do when changed)
 		// (stream D: what its rows do when changed)
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")

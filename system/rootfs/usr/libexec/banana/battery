@@ -11,6 +11,9 @@
 #   battery game-start <system> <rom>   (game.d/30-battery) the battery's charge as a game starts
 #   battery game-end        what the game drew, added to its line in battery-games: "<rom>\t<system>\t<seconds>\t<mWh>"
 #                           (not counted when a charger was in at either end)
+#   battery limit-caps      "limit" where the kernel can stop charging at a level (charge_control_end_threshold)
+#   battery limit [percent] charging stops at 80, 85, 90 or 100 (no limit) %; without one, settings.conf's charge_limit
+#                           (handheld boot: at the start and after each sleep)
 #   battery games           those lines, the most recent first, with hours a full charge lasts at that draw appended
 # (host tests: BANANA_SYS for /sys, BANANA_DATA, BANANA_RUN, BANANA_NOW for the clock)
 SYS=${BANANA_SYS:-/sys}
@@ -118,6 +121,24 @@ game-end)
     os=${old%	*}; om=${old#*	}; num "$os" || os=0; num "$om" || om=0
     { awk -F'\t' -v r="$rom" '$1 != r' "$G" 2>/dev/null; printf '%s\t%s\t%s\t%s\n' "$rom" "$sys" $((os + secs)) $((om + mwh)); } > "$G.new" && mv -f "$G.new" "$G"
     ;;
+limit-caps)
+    [ -n "$B" ] && [ -e "$B/charge_control_end_threshold" ] && echo limit
+    ;;
+limit)
+    [ -n "$B" ] && [ -e "$B/charge_control_end_threshold" ] || exit 0
+    n=$2; [ -n "$n" ] || n=$(sed -n 's/^[[:space:]]*charge_limit[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    case $n in 80|85|90|100) ;; '') exit 0 ;; *) echo "battery limit 80|85|90|100" >&2; exit 2 ;; esac
+    # charging starts again 5 points under the limit (the driver wants the start under the end: the start is written
+    # first when the limit goes down, the end first when it goes up; whichever failed is written again)
+    s=$((n - 5)); [ "$n" = 100 ] && s=95
+    if [ -e "$B/charge_control_start_threshold" ]; then
+        echo "$s" > "$B/charge_control_start_threshold" 2>/dev/null
+        echo "$n" > "$B/charge_control_end_threshold" 2>/dev/null
+        echo "$s" > "$B/charge_control_start_threshold" 2>/dev/null
+    else
+        echo "$n" > "$B/charge_control_end_threshold" 2>/dev/null
+    fi
+    ;;
 games)
     [ -r "$G" ] || exit 0
     # hours per charge: the battery's full energy (charge_full x the nominal 3.87 V) over the game's average draw
@@ -125,6 +146,6 @@ games)
     awk -F'\t' -v full="$full" '{ l[NR] = $0; s[NR] = $3; m[NR] = $4 }
         END { for (i = NR; i >= 1; i--) { h = (m[i] > 0 && full > 0) ? (full / 1000 * 3.87) / (m[i] * 3600 / s[i]) : 0; printf "%s\t%.1f\n", l[i], h } }' "$G"
     ;;
-*) echo "battery info | sample | history [hours] | game-start <system> <rom> | game-end | games" >&2; exit 2 ;;
+*) echo "battery info | sample | history [hours] | game-start <system> <rom> | game-end | games | limit-caps | limit [percent]" >&2; exit 2 ;;
 esac
 exit 0

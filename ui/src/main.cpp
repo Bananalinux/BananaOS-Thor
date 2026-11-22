@@ -3391,23 +3391,9 @@ int main(int argc, char** argv)
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
 	};
-	// the Home button while a game runs: its press and release timed (a tap: the quick menu; two seconds: the menu)
-	struct HomeTap
-	{
-		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
-		double down = 0;
-		int ask = 0;	// 1 the menu (held), 2 the quick menu (a tap)
-		void event(const InputEvent& ev)
-		{
-			if (!codes || std::find(codes->begin(), codes->end(), ev.code) == codes->end()) return;
-			if (ev.type == InputEvent::PRESS) down = nowMs();
-			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 2; }
-		}
-		// (a tap: the quick menu, Quit game first among its tiles; held 2 s: the whole menu over the stopped game. The
-		// owner's call, 2026-11-14: the Thor menu on one press, and an easy way out of a game)
-		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 1; } }
-		int take() { int a = ask; ask = 0; return a; }
-	};
+	// the Home button while a game runs: its press and release timed (input.h's HomeTap: a tap, the quick menu with
+	// Quit game first among its tiles; held 2 s, the whole menu over the stopped game; with another button, neither)
+	struct HomeTap : banana::HomeTap { void event(const InputEvent& ev) { banana::HomeTap::event(ev, nowMs()); } };
 	// a game that has both panels (through leaseBoth) and no game panel: only the Home button is the menu's
 	auto homeWait = [&](pid_t pid, int& status)
 	{
@@ -3600,6 +3586,7 @@ int main(int argc, char** argv)
 						// the buttons are the game's; F and a Companion button (the back button's job by default) also
 						// switch the panel between its menu and the companion
 						if (homeKey && isHome(ev.code)) { homeTap.event(ev); return; }	// (the Home button: the menu's)
+						if (homeKey) homeTap.event(ev);	// (another button with Home down: a combination, the game's)
 						if (ev.type == InputEvent::PRESS)
 						{
 							std::lock_guard<std::mutex> l(worker.uiLock);

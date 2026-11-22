@@ -2,6 +2,7 @@
 // banana-ui: buttons and touch from evdev. Every input device that has buttons or a touchscreen is opened; the
 // buttons are mapped to the UI's (Nintendo layout, as the RG DS's joypad driver reports them), and the touchscreen
 // on the bottom panel's I2C bus becomes taps and drags on screen 1.
+#include <algorithm>
 #include <cstdlib>
 #include <functional>
 #include <string>
@@ -51,6 +52,31 @@ namespace banana
 		if (v.empty()) v.push_back(316);
 		return v;
 	}
+
+	// the Home button's timing over a game (main.cpp): a tap, pressed and let go with nothing else pressed meanwhile, asks
+	// for the quick menu (2); held two seconds alone, the whole menu (1). Another button (or the stick, the d-pad) pressed
+	// while Home is down makes it a combination - an emulator's hotkey (Home + Start quits RetroArch on the AYN Thor,
+	// Guide + Start Dolphin) - and neither: the game had the presses, the menu keeps out of it
+	struct HomeTap
+	{
+		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
+		double down = 0;	// when Home went down, 0 while it isn't (or since another button joined it)
+		int ask = 0;	// 1 the menu (held), 2 the quick menu (a tap)
+		void event(const InputEvent& ev, double now)
+		{
+			if (!codes) return;
+			if (std::find(codes->begin(), codes->end(), ev.code) == codes->end())
+			{
+				if (down > 0 && ev.type == InputEvent::PRESS) down = 0;
+				return;
+			}
+			if (ev.type == InputEvent::PRESS) down = now;
+			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 2; }
+		}
+		// (held 2 s: the owner's call, 2026-11-14: the Thor menu on one press, and an easy way out of a game)
+		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 1; } }
+		int take() { int a = ask; ask = 0; return a; }
+	};
 
 	class Input
 	{

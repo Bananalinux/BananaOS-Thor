@@ -2,11 +2,13 @@
 #include "input.h"
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 #include <linux/input-event-codes.h>
 using banana::stickStep;
 using banana::inputKey;
 using banana::absPushed;
 using banana::Key;
+using banana::InputEvent;
 static int fails;
 static void expect(int got, int want, const char* what) { if (got != want) { fprintf(stderr, "FAIL %s: %d, not %d\n", what, got, want); fails++; } }
 int main()
@@ -68,6 +70,28 @@ int main()
 	banana::inputHomeCode(KEY_F24);
 	expect((int)inputKey(KEY_F24), (int)Key::OTHER, "KEY_F24 as a Home key");
 	expect((int)inputKey(BTN_MODE), (int)Key::MENU, "BTN_MODE as before");
+	// the Home button over a game (HomeTap): a tap the quick menu, held 2 s the menu, with another button neither
+	{
+		std::vector<int> hk = { BTN_MODE, KEY_F24 };
+		auto ev = [](InputEvent::Type t, int code) { InputEvent e; e.type = t; e.code = code; return e; };
+		banana::HomeTap h; h.codes = &hk;
+		h.event(ev(InputEvent::PRESS, KEY_F24), 1000); h.tick(1200); h.event(ev(InputEvent::RELEASE, KEY_F24), 1300); h.tick(1300);
+		expect(h.take(), 2, "a tap: the quick menu");
+		expect(h.take(), 0, "asked once");
+		h.event(ev(InputEvent::PRESS, BTN_MODE), 5000); h.tick(6999);
+		expect(h.take(), 0, "held under 2 s: nothing yet");
+		h.tick(7000); h.event(ev(InputEvent::RELEASE, BTN_MODE), 7100);
+		expect(h.take(), 1, "held 2 s: the menu, and its release no tap");
+		h.event(ev(InputEvent::PRESS, BTN_MODE), 9000); h.event(ev(InputEvent::PRESS, BTN_START), 9100);
+		h.event(ev(InputEvent::RELEASE, BTN_START), 9200); h.event(ev(InputEvent::RELEASE, BTN_MODE), 9300);
+		expect(h.take(), 0, "Home + Start (RetroArch's quit): no quick menu");
+		h.event(ev(InputEvent::PRESS, BTN_MODE), 10000); h.event(ev(InputEvent::PRESS, BTN_TR), 10100); h.tick(13000);
+		h.event(ev(InputEvent::RELEASE, BTN_MODE), 13100);
+		expect(h.take(), 0, "Home held with R (a hotkey held): no menu");
+		h.event(ev(InputEvent::RELEASE, BTN_START), 14000); h.event(ev(InputEvent::PRESS, BTN_MODE), 14100);
+		h.event(ev(InputEvent::TOUCH_DOWN, 0), 14150); h.event(ev(InputEvent::RELEASE, BTN_MODE), 14200);
+		expect(h.take(), 2, "another button's release or a touch before: still a tap");
+	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

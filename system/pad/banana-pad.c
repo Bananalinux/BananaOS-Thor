@@ -6,6 +6,9 @@
  *                             the axis's minimum, maximum and flat (EVIOCSABS). Nothing stays running.
  *   banana-pad plan [conf]    what apply would set, one "<code> <min> <max> <flat>" line per axis (the tests')
  *   banana-pad calc <rest_lo> <rest_hi> <lo> <hi>   one axis's "<min> <max> <flat>"
+ *   banana-pad gain <0-65535> the vibration's strength on every device that takes one (EV_FF FF_GAIN: the AYN Thor's
+ *                             PMIC haptics, "qcom-hv-haptics", which the pad's rumble plays through)
+ *   banana-pad buzz <ms>      a vibration that long on the first device that vibrates (Settings' test)
  *
  * controls.conf (BANANA_PAD_CONF, else /data/banana/controls.conf), written by the menu's calibration:
  *   device = AYN Odin2 Gamepad
@@ -23,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #define AXES 4
@@ -115,6 +119,72 @@ static int apply(const char *device, const struct cal *cal)
 	return done ? 0 : 1;
 }
 
+static int has_ff(int fd, int what)
+{
+	unsigned long bits[FF_MAX / (8 * sizeof(long)) + 1] = { 0 };
+	if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof bits), bits) < 0) return 0;
+	return (bits[what / (8 * sizeof(long))] >> (what % (8 * sizeof(long)))) & 1;
+}
+
+/* each event device that has the force-feedback feature asked for, opened for writing; fn on it until it says stop */
+static int each_ff(int what, int (*fn)(int fd, const char *node, long arg), long arg)
+{
+	const char *dir = getenv("BANANA_PAD_DEV");
+	if (!dir || !*dir) dir = "/dev/input";
+	DIR *d = opendir(dir);
+	if (!d) return 1;
+	int done = 0;
+	struct dirent *e;
+	while (!done && (e = readdir(d)))
+	{
+		if (strncmp(e->d_name, "event", 5)) continue;
+		char node[512];
+		snprintf(node, sizeof node, "%s/%s", dir, e->d_name);
+		int fd = open(node, O_RDWR | O_CLOEXEC);
+		if (fd < 0) continue;
+		if (has_ff(fd, what)) done = fn(fd, node, arg);
+		close(fd);
+	}
+	closedir(d);
+	return done ? 0 : 1;
+}
+
+static int set_gain(int fd, const char *node, long gain)
+{
+	struct input_event ev;
+	memset(&ev, 0, sizeof ev);
+	ev.type = EV_FF;
+	ev.code = FF_GAIN;
+	ev.value = (int)gain;
+	if (write(fd, &ev, sizeof ev) != (ssize_t)sizeof ev) return 0;
+	printf("banana-pad: %s: gain %ld\n", node, gain);
+	return 0;	/* (every device that takes one) */
+}
+
+static int buzz(int fd, const char *node, long ms)
+{
+	struct ff_effect fx;
+	memset(&fx, 0, sizeof fx);
+	fx.type = FF_PERIODIC;	/* (what the Thor's pad offers; its haptics take it as a constant level) */
+	fx.id = -1;
+	fx.u.periodic.waveform = FF_SINE;
+	fx.u.periodic.period = 10;
+	fx.u.periodic.magnitude = 0x7fff;
+	fx.replay.length = (unsigned short)ms;
+	if (ioctl(fd, EVIOCSFF, &fx) < 0) return 0;
+	struct input_event ev;
+	memset(&ev, 0, sizeof ev);
+	ev.type = EV_FF;
+	ev.code = (unsigned short)fx.id;
+	ev.value = 1;
+	int ok = write(fd, &ev, sizeof ev) == (ssize_t)sizeof ev;
+	struct timespec t = { ms / 1000, (ms % 1000) * 1000000L };
+	nanosleep(&t, NULL);
+	ioctl(fd, EVIOCRMFF, fx.id);
+	if (ok) printf("banana-pad: %s: %ld ms\n", node, ms);
+	return ok;
+}
+
 int main(int argc, char **argv)
 {
 	const char *conf = getenv("BANANA_PAD_CONF");
@@ -125,6 +195,19 @@ int main(int argc, char **argv)
 		if (!pad_calc(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), atoi(argv[5]), &c)) { fprintf(stderr, "banana-pad: not a stick's numbers\n"); return 1; }
 		printf("%d %d %d\n", c.min, c.max, c.flat);
 		return 0;
+	}
+	if (argc == 3 && !strcmp(argv[1], "gain"))
+	{
+		long g = atol(argv[2]);
+		if (g < 0 || g > 65535) { fprintf(stderr, "banana-pad: a gain is 0-65535\n"); return 2; }
+		each_ff(FF_GAIN, set_gain, g);
+		return 0;
+	}
+	if (argc == 3 && !strcmp(argv[1], "buzz"))
+	{
+		long ms = atol(argv[2]);
+		if (ms <= 0 || ms > 2000) { fprintf(stderr, "banana-pad: a buzz is 1-2000 ms\n"); return 2; }
+		return each_ff(FF_PERIODIC, buzz, ms);
 	}
 	if (argc >= 2 && (!strcmp(argv[1], "apply") || !strcmp(argv[1], "plan")))
 	{
@@ -141,6 +224,6 @@ int main(int argc, char **argv)
 		if (!device[0]) { fprintf(stderr, "banana-pad: %s names no device\n", conf); return 1; }
 		return apply(device, cal);
 	}
-	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi>\n");
+	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms>\n");
 	return 2;
 }

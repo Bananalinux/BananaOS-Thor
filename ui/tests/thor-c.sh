@@ -87,3 +87,17 @@ tc_run shortcuts2 "home 0; homecombo 546"
 tc_check shortcuts2 'homecombo 546: save'
 tc_run shortcuts-rgds "home 0; section Hotkeys; press up; rowstate" BANANA_BOARD=rgds
 tc_not shortcuts-rgds 'home_'
+
+# C5: Vibration, on the Thor where the vibration tool finds a motor (a stand-in says so, or not); a change runs
+# "vibration set <level>"
+printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\necho "$@" >> "%s/vib.calls"\n' "$Tc" > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
+rm -f "$Tc/vib.calls"; sed -i '/^vibration *=/d' "$Tc/data/settings.conf"
+tc_run vibration "home 0; section System; press up; press up; rowstate; press right; rowstate"
+tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|Medium|choice'
+tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|High|choice'
+i=0; while [ ! -s "$Tc/vib.calls" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+grep -qx 'set high' "$Tc/vib.calls" 2>/dev/null || { echo "FAIL thor-c (vibration): no 'vibration set high' ($(cat "$Tc/vib.calls" 2>/dev/null))"; fail=1; }
+printf '#!/bin/sh\necho no\n' > "$Tc/libexec/vibration"
+tc_run vibration-none "home 0; section System; press up; press up; rowstate"
+tc_not vibration-none '|Vibration|'
+rm -f "$Tc/libexec/vibration"

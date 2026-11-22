@@ -39,6 +39,13 @@ namespace banana
 		{ BTN_SELECT, "select", "Home + Select", "screenshot" }, { BTN_THUMBL, "l3", "Home + L3", "off" }, { BTN_THUMBR, "r3", "Home + R3", "off" },
 	};
 
+	// a tool of usr/libexec/banana (BANANA_LIBEXEC: the tests' stand-in directory)
+	std::string Settings::libexecTool(const char* name)
+	{
+		const char* lx = getenv("BANANA_LIBEXEC");
+		return std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/" + name;
+	}
+
 	std::string Settings::homeShortcut(int code) const
 	{
 		for (auto& h : HOME_SHORTCUTS)

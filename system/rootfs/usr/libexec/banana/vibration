@@ -1,0 +1,40 @@
+#!/bin/sh
+# The pad's vibration (Settings > System > Vibration): the AYN Thor's rumble is the PMIC's haptics motor, which the pad
+# driver (rsinput) plays a game's effects through, and which the driver lets be switched off (its rumble_enable
+# parameter). The strength is the haptics device's gain (banana-pad gain; the driver keeps it between 0x4000 and
+# 0x7fff, so Low is its lowest). Unverified on a Thor: whether a game's own effect strength overrides the gain.
+#   vibration caps                  "yes" where there is a motor to drive (the row shows)
+#   vibration set off|low|medium|high   and a short buzz at the new strength (the row's change is its test)
+#   vibration test                  a short buzz, as it is set now
+#   vibration boot                  settings.conf's vibration, as at the last change
+# (BANANA_SYS: another /sys; BANANA_DATA: another /data/banana; BANANA_LIBEXEC: another libexec - the tests')
+S=${BANANA_SYS:-/sys}
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+D=${BANANA_DATA:-/data/banana}
+P=$S/module/rsinput/parameters/rumble_enable
+haptics() {
+    for n in "$S"/class/input/input*/name; do
+        [ "$(cat "$n" 2>/dev/null)" = qcom-hv-haptics ] && return 0
+    done
+    return 1
+}
+set_level() {
+    case $1 in
+    off) [ -w "$P" ] && echo 0 > "$P"; return 0 ;;
+    low) g=16384 ;; medium) g=24576 ;; high) g=32767 ;;
+    *) echo "vibration: off, low, medium or high" >&2; return 2 ;;
+    esac
+    [ -w "$P" ] && echo 1 > "$P"
+    "$L/banana-pad" gain $g >/dev/null 2>&1
+    return 0
+}
+case "$1" in
+caps) if [ -e "$P" ] || haptics; then echo yes; else echo no; fi ;;
+set) set_level "$2" || exit $?; [ "$2" = off ] || "$L/banana-pad" buzz 300 >/dev/null 2>&1; exit 0 ;;
+test) [ "$(cat "$P" 2>/dev/null)" = 0 ] || [ "$(cat "$P" 2>/dev/null)" = N ] || "$L/banana-pad" buzz 300 >/dev/null 2>&1 ;;
+boot)
+    v=$(sed -n 's/^vibration *= *//p' "$D/settings.conf" 2>/dev/null | tail -n 1)
+    [ -n "$v" ] && set_level "$v"
+    ;;
+*) echo "usage: vibration caps | set off|low|medium|high | test | boot" >&2; exit 2 ;;
+esac

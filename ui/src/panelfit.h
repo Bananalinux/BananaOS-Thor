@@ -19,6 +19,7 @@ namespace banana
 		bool identity() const { return ident; }
 		int panelW() const { return pw; }
 		int panelH() const { return ph; }
+		int rotation() const { return rot; }	// (the screenshots: a panel's buffer turned upright)
 		// the panel's pixels a canvas rectangle lands on (empty if none)
 		Damage toPanel(const Damage& d) const;
 		// a point on the panel (px, py) to the canvas; false outside the picture (the black bars)

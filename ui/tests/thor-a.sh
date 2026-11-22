@@ -33,3 +33,26 @@ if [ -x "$HERE/banana-bshare" ]; then
     kill $tap 2>/dev/null; wait $tap 2>/dev/null
     grep -q '"deviceModel":"AYN Thor"' "$OUT/thor-a-bshare.json" || { echo "FAIL thor-a (bshare): the Thor's model isn't \"AYN Thor\" ($(head -c 160 "$OUT/thor-a-bshare.json"))"; fail=1; }
 else echo "thor-a: banana-bshare not built: its model check skipped"; fi
+
+# A6: screenshots. The composer (two portrait buffers in every rotation -> one upright picture), the file's name
+# and folder, unit-tested; then the menu's own: both screens in one PNG under <card>/screenshots (the card: the roms
+# folder's parent), top above bottom, centred, black between, from the script verb and from the quick menu's tile
+mkdir -p "$Ta/sst"
+${CXX:-g++} -std=c++17 -O1 -DSCREENSHOT_PURE -I"$HERE/src" -o "$Ta/sst/screenshot-test" "$HERE/tests/screenshot-test.cpp" "$HERE/src/screenshot.cpp" 2> "$OUT/thor-a-sst-build.log" &&
+    "$Ta/sst/screenshot-test" "$Ta/sst" > "$OUT/thor-a-sst.log" 2>&1 && grep -q 'screenshot-test: all passed' "$OUT/thor-a-sst.log" ||
+    { echo "FAIL thor-a (screenshot-test): $(tail -3 "$OUT/thor-a-sst-build.log" "$OUT/thor-a-sst.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+ta_run shot "home 0; wait 600; shot pic; screenshot nds Banana Kart DS.nds; quick Banana Kart DS.nds; quickstate; press up; press a; quickstate"
+ta_check shot 'screenshot: Screenshot saved: .*/screenshots/nds/Banana Kart DS-'
+ta_check shot 'quickstate: .* screenshot'
+ta_check shot 'screenshot: Screenshot saved: .*/screenshots/menu-'
+p=$(ls "$Ta/screenshots/nds/"*.png 2>/dev/null | head -n 1)
+if [ -z "$p" ]; then echo "FAIL thor-a (shot): no picture in screenshots/nds"; fail=1
+else
+    [ "$(identify -format '%wx%h' "$p" 2>/dev/null)" = 1920x2214 ] || { echo "FAIL thor-a (shot): $(identify -format '%wx%h' "$p") is not 1920x2214 (both screens, 54 rows between)"; fail=1; }
+    convert "$p" -crop 1920x1080+0+0 +repage "$Ta/sst/top.png" 2>/dev/null
+    convert "$p" -crop 1240x1080+340+1134 +repage "$Ta/sst/bot.png" 2>/dev/null
+    [ "$(compare -metric AE "$Ta/sst/top.png" "$OUT/thor-a-pic-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (shot): its top isn't the top screen"; fail=1; }
+    [ "$(compare -metric AE "$Ta/sst/bot.png" "$OUT/thor-a-pic-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (shot): its bottom isn't the bottom screen, centred"; fail=1; }
+    [ "$(convert "$p" -crop 1920x54+0+1080 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (shot): the gap between the screens isn't black"; fail=1; }
+    [ "$(convert "$p" -crop 340x1080+0+1134 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (shot): the bottom screen's sides aren't black"; fail=1; }
+fi

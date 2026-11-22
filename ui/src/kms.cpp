@@ -14,6 +14,7 @@
 #include <vector>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <drm_fourcc.h>
 
 namespace banana
 {
@@ -475,6 +476,81 @@ namespace banana
 		int e = errno;
 		drmModeDestroyPropertyBlob(fd, blob);	// (the CRTC keeps its own reference)
 		return r == 0 ? "" : std::string("setting the table: ") + strerror(e);
+	}
+
+	// (unverified on a Thor: the msm driver's scanout buffers of a GLES game are likely UBWC-compressed, which is
+	// refused here by its modifier; a linear XRGB/ARGB/XBGR/ABGR8888 buffer is read through a PRIME mmap)
+	bool Display::grabScreen(int s, std::vector<uint32_t>& out, int& w, int& h, int& rot, std::string& why)
+	{
+		why.clear();
+		if (s < 0 || s > 1 || fd < 0 || !(leased == 2 || leased == s)) return false;
+		if (sdl)
+		{
+			// under sway: the output as the compositor shows it (grim, through its screencopy)
+			rot = 0;
+			if (sdlOut[s].empty() || sdlOut[s].find('\'') != std::string::npos) { why = "no output name"; return false; }
+			FILE* f = popen(("grim -t ppm -o '" + sdlOut[s] + "' - 2>/dev/null").c_str(), "r");
+			if (!f) { why = "no grim"; return false; }
+			int mx = 0;
+			bool ok = fscanf(f, "P6 %d %d %d", &w, &h, &mx) == 3 && fgetc(f) != EOF && w > 0 && h > 0 && w <= 8192 && h <= 8192 && mx == 255;
+			std::vector<uint8_t> rgb;
+			if (ok) { rgb.resize((size_t)w * h * 3); ok = fread(rgb.data(), 1, rgb.size(), f) == rgb.size(); }
+			pclose(f);
+			if (!ok) { why = "grim gave no picture"; return false; }
+			out.resize((size_t)w * h);
+			for (size_t i = 0; i < out.size(); i++) out[i] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+			return true;
+		}
+		rot = p[s].fit.rotation();
+		uint32_t fbId = theirFb[s];
+		if (!(borrowMask & (1 << s)))
+		{
+			drmModeCrtc* c = drmModeGetCrtc(fd, p[s].crtc);
+			fbId = c ? c->buffer_id : 0;
+			drmModeFreeCrtc(c);
+		}
+		if (!fbId) { why = "the panel shows nothing"; return false; }
+		drmModeFB2* fb = drmModeGetFB2(fd, fbId);
+		if (!fb) { why = std::string("its buffer: ") + strerror(errno); return false; }
+		const uint32_t fmt = fb->pixel_format;
+		const bool bgr = fmt == DRM_FORMAT_XBGR8888 || fmt == DRM_FORMAT_ABGR8888;
+		bool ok = true;
+		if (fmt != DRM_FORMAT_XRGB8888 && fmt != DRM_FORMAT_ARGB8888 && !bgr) { why = "its pixel format"; ok = false; }
+		else if ((fb->flags & DRM_MODE_FB_MODIFIERS) && fb->modifier != DRM_FORMAT_MOD_LINEAR) { why = "a tiled or compressed buffer"; ok = false; }
+		else if (!fb->handles[0]) { why = "no access to its buffer"; ok = false; }
+		int prime = -1;
+		if (ok && drmPrimeHandleToFD(fd, fb->handles[0], DRM_CLOEXEC, &prime) != 0) { why = std::string("sharing its buffer: ") + strerror(errno); ok = false; }
+		if (ok)
+		{
+			w = (int)fb->width; h = (int)fb->height;
+			const size_t len = (size_t)fb->offsets[0] + (size_t)fb->pitches[0] * h;
+			void* m = mmap(nullptr, len, PROT_READ, MAP_SHARED, prime, 0);
+			if (m == MAP_FAILED) { why = std::string("mapping its buffer: ") + strerror(errno); ok = false; }
+			else
+			{
+				out.resize((size_t)w * h);
+				const uint8_t* base = (const uint8_t*)m + fb->offsets[0];
+				for (int y = 0; y < h; y++)
+				{
+					const uint32_t* row = (const uint32_t*)(base + (size_t)fb->pitches[0] * y);
+					uint32_t* d = &out[(size_t)y * w];
+					if (!bgr) memcpy(d, row, (size_t)w * 4);
+					else for (int x = 0; x < w; x++) { const uint32_t v = row[x]; d[x] = (v & 0xff00u) | (v & 0xff) << 16 | (v >> 16 & 0xff); }
+				}
+				munmap(m, len);
+			}
+		}
+		if (prime >= 0) ::close(prime);
+		// (GETFB2 made new handles for this process: closed, each once)
+		for (int i = 0; i < 4; i++)
+		{
+			if (!fb->handles[i]) continue;
+			bool seen = false;
+			for (int j = 0; j < i; j++) seen = seen || fb->handles[j] == fb->handles[i];
+			if (!seen) { drm_gem_close gc = {}; gc.handle = fb->handles[i]; drmIoctl(fd, DRM_IOCTL_GEM_CLOSE, &gc); }
+		}
+		drmModeFreeFB2(fb);
+		return ok;
 	}
 
 	void Display::close()

@@ -75,8 +75,9 @@ against a stand-in `/sys`), and says so. States, as in `docs/THOR-LINEAGE-PARITY
 | B4 | Three performance modes; no per-game profiles (OdinTools adds them) | performance mode per system and per game | **A game's profile**: performance, fan, lights, brightness and refresh rate together, put back when the game ends | open |
 | B5 | Battery Saver with a schedule | none | **Battery saver** at a chosen level: lower clocks, dimmer, lights off, 60 Hz, said in a notice, undone on the charger | open |
 | B6 | Live monitor (FPS, temperatures, fan, clocks, watts, RAM) floating over a game | the quick menu's meters | **Monitor strip**: the meters as a strip on the bottom screen while a one-screen game plays (nothing over the game's picture), and a log to a file for comparing settings | open |
-| B7 | Lid fixes: power button off when closed, no wake on a charger when closed | lid sleeps | The same guarantees, tested: closed means asleep whatever is plugged or pressed; too warm in a bag turns it off | open |
+| B7 | Lid fixes: power button off when closed, no wake on a charger when closed | lid sleeps | The same guarantees, tested, on BananaOS's own image (bananad): closed means asleep whatever is plugged or pressed. (Turning off when warm in a bag would need the clock chip's wake, which the Thor doesn't have) | open |
 | B8 | Scheduled power off and on (some OEMs) | power off after sleeping | Kept. Waking by the clock is not possible: this kernel has no RTC wake alarm on the chip (`docs/THOR-PORT.md`) | had |
+| B10 | Sleep that works (with complaints: woke in a pocket, uneven wake) | bananad's suspend, unproven on this chip; ROCKNIX's own sleep on its route | **Stand-by** that needs no kernel suspend: screens off, the game frozen, radios down, the lowest clocks, fan and lights off, power off after the chosen time; the power key or the lid brings everything back | open |
 | B9 | "Clean memory", virtual RAM | zram, nothing resident | A memory row in About (used, compressed, the largest programs); nothing to clean by design | open |
 
 ## Stream C: controls
@@ -84,7 +85,7 @@ against a stand-in `/sys`), and says so. States, as in `docs/THOR-LINEAGE-PARITY
 | # | Android / AYN | BananaOS before | What is built, and how it is better | State |
 |---|---|---|---|---|
 | C1 | Gamepad test, stick calibration | none | **Controller test** on both screens (sticks, triggers' travel, every button, both touchscreens' points) and **calibration** (centre, range, dead zone) that holds in every game, not only in the menu | open |
-| C2 | Controller style Xbox/Standard; L2/R2 analog, digital or both; back-key remap | Swap A/B and X/Y for the DS; confirm button on ROCKNIX | **Button layout** for everything (Nintendo or Xbox positions), triggers analog or digital, any button to any other, per system and per game | open |
+| C2 | Controller style Xbox/Standard; L2/R2 analog, digital or both; back-key remap | Swap A/B and X/Y for the DS; confirm button on ROCKNIX | **Button layout** for everything (Nintendo or Xbox positions) and triggers analog or digital, set where each emulator takes it; then any button to any other per system and per game (a remapper that runs only while a mapping is on; not on ROCKNIX, whose InputPlumber owns the pad) | open |
 | C3 | Virtual mouse (a stick as the pointer) | touch only in the browser and Wine | **Stick as a mouse** in the browser and PC games: pointer on a stick, clicks on the triggers, the wheel on the other stick | open |
 | C4 | Touch-to-button "screen mapping" | none | **Keys for PC games**: the pad as keyboard and mouse per game from templates (WASD and mouse, arrows, point and click), edited in the game's sheet | open |
 | C5 | Vibration strength, four levels | none | Vibration strength and a test, where the kernel has the motor | open |
@@ -108,32 +109,38 @@ against a stand-in `/sys`), and says so. States, as in `docs/THOR-LINEAGE-PARITY
 | D9 | Developer options; bug report; safe mode | flight recorder | **Report**: one file with the logs, `hw-probe` and the settings, made from the menu onto the card; a safe start (a button held at boot: default theme, no extras) | open |
 | D10 | "Thor OTA"; changelog on Discord | A/B update from GitHub | What is new shown before installing; kept | open |
 | D11 | Per-app language | menu language | Kept | had |
+| D12 | Game streaming apps (Moonlight, Steam Link): for many the main use of the handheld | none | **Moonlight** in the image: a PC's games streamed, started from the Apps tab under the compositor, paired from the menu. A package recipe and launcher that can't be built or tried here | open |
 
 ## Left out of this plan, and why
 
 | Android has | Why it isn't here |
 |---|---|
 | Android apps (streaming video, the Play Store) | A different system: BananaOS has the web browser, the Store and PortMaster. An Android container (Waydroid) needs kernel options and a 1 GB image; not planned |
-| Game streaming clients (Moonlight, Steam Link, GeForce Now) | Worth having: a Moonlight package for the image is the next thing after this plan. It can't be built or tried here |
+| Steam Link, GeForce Now | Closed programs with no ARM Linux build to ship; Moonlight (D12) is the open route |
 | A video and music player | The image has FFmpeg; a player page in Files is after this plan |
 | Miracast, Quick Share | Bshare (LocalSend) covers files; casting is not planned |
 | Alarms, timers, widgets | Not a handheld's job; themes cover the home screen |
 | Find My Device, Play Protect, Family Link's cloud side | Need an account service BananaOS doesn't have and doesn't want |
 | Gyro | Not reachable on this kernel (C9) |
+| The internal storage | It holds Android, encrypted. BananaOS runs from the card and leaves it alone; Storage says so |
+| Charging while switched off | The bootloader's business (OpenABL starts the system when power comes); to look at on a Thor |
+| Waking by the clock, turning off when too warm in a bag | No RTC wake alarm on this kernel |
 
 ## The order of work
 
 Each stream starts with its fixes, then takes its items in this order (what an owner would miss first, and what
 can be proven on a PC, first):
 
-- **A**: F7, A6 screenshots, A1 night light, A4 screens, A3 refresh rate, A8 OLED care, A9 colour filters, A2
-  brightness steps, A10 text size, A11 a picture of your own, A5 external display, A7 recording.
-- **B**: F5, F8, B2 battery page, B1 charge limit, B3 fan curve, B4 a game's profile, B5 battery saver, B6 monitor
-  strip, B7 lid, B9 memory row.
-- **C**: F6, F9, C1 controller test and calibration, C2 button layout, C5 vibration, C6 shortcuts, C3 stick as a
-  mouse, C4 keys for PC games, C8 pads and keyboards.
-- **D**: F1, F2, F3, F4, F10 (with D4), F11, D1 notices, D2 date and time, D3 storage, D4 USB connection, D9 report
-  and safe start, D6 backup, D8 lock, D7 mono and balance, D5 flight mode and the rest, D10 what is new.
+- **A**: F12 (the screensaver's check), F7, A6 screenshots, A1 night light, A4 screens, brightness's one interface
+  with A2, A8 OLED care, A9 colour filters, A11 a picture of your own, A3 refresh rate; last A5 external display,
+  A10 text size, A7 recording.
+- **B**: F12 (the recorder's check), F5, F8, B2 battery page, B10 stand-by, B3 fan curve, B4 a game's profile, B5
+  battery saver, B1 charge limit, B6 monitor strip; last B7 lid, B9 memory row.
+- **C**: F6, F9, C1 controller test and calibration, C6 shortcuts, C5 vibration, C2 button layout; last C3 stick as
+  a mouse, C4 keys for PC games, C8 pads and keyboards.
+- **D**: F2, F3, F4, F12 (the network checks), F1, D1 notices, D2 date and time, D3 storage, D4 USB connection with
+  F10, D9 report and safe start, D6 backup, D7 mono and balance, flight mode; last D8 lock, D12 Moonlight, D10, F11, the
+  hotspot and WireGuard.
 
 Rounds of about ninety minutes; between them the lead merges the four branches, runs `make test` and the system
 tests, and reviews each stream's diff before the next round starts from the merged branch. The last round is review
@@ -145,5 +152,8 @@ part).
 Four streams work at once, each in its own git worktree, on files it owns: new pages go in new files
 (`ui/src/settings_<name>.cpp`), new tools in new files, new tests in the stream's own script
 (`ui/tests/thor-<stream>.sh`, `system/tests/<name>-test.sh`). Shared files (`settings.cpp`, `settings.h`, `main.cpp`)
-get only the few lines that hook a new file in. Each item is one commit with its test, and the stream's rows above
+get only the few lines that hook a new file in, each under its stream's marker comment. What a feature does around
+a game (a profile applied and put back, the battery's count per game) is a file in `usr/libexec/banana/game.d/`,
+run by the menu through `game-hook` when a game starts, ends, is held under the menu and goes on. The menu does
+what must also work on the ROCKNIX route, where `bananad` doesn't run. Each item is one commit with its test, and the stream's rows above
 updated. The streams are merged into the branch between rounds, after `make test` and the system tests pass.

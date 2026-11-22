@@ -82,11 +82,13 @@ env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_LIBEXEC="$T/lib" 
 grep -q "^run-wayland --keep-bottom -- $T/lib/pc-games run $T/Game.pc$" "$T/log" || bad "run-pc on BananaOS's image: $(cat "$T/log")"
 
 # ---- usb-debug over ROCKNIX's usbgadget ----
-printf '#!/bin/sh\nM=%s/usbmode\ncase $1 in "") cat "$M" 2>/dev/null || echo disabled ;; network) echo network > "$M"; echo "usbgadget network" >> %s/log ;; disabled) echo disabled > "$M"; echo "usbgadget disabled" >> %s/log ;; address) echo 169.254.170.2 ;; esac\n' "$T" "$T" "$T" > "$T/bin/usbgadget"
-printf '#!/bin/sh\necho "systemctl $*" >> %s/log\n' "$T" > "$T/bin/systemctl"
+# (the stand-ins' paths quoted and named to usb-debug by its own variables, not found on PATH: a folder with a space in
+# its name, or a BANANA_USBGADGET/BANANA_SYSTEMCTL left in the caller's environment, made the checks fail before)
+printf '#!/bin/sh\nM="%s/usbmode"\ncase $1 in "") cat "$M" 2>/dev/null || echo disabled ;; network) echo network > "$M"; echo "usbgadget network" >> "%s/log" ;; disabled) echo disabled > "$M"; echo "usbgadget disabled" >> "%s/log" ;; address) echo 169.254.170.2 ;; esac\n' "$T" "$T" "$T" > "$T/bin/usbgadget"
+printf '#!/bin/sh\necho "systemctl $*" >> "%s/log"\n' "$T" > "$T/bin/systemctl"
 chmod +x "$T/bin/usbgadget" "$T/bin/systemctl"
 mkdir -p "$T/data"
-ud() { env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" "$@"; }
+ud() { env BANANA_USBGADGET="$T/bin/usbgadget" BANANA_SYSTEMCTL="$T/bin/systemctl" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" "$@"; }
 : > "$T/log"
 ud up >/dev/null
 grep -q "^usbgadget network$" "$T/log" && grep -q "^systemctl start sshd$" "$T/log" || bad "usb-debug up: $(cat "$T/log")"

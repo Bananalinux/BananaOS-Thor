@@ -79,6 +79,7 @@ namespace banana
 			{ "night_to", "07:00", TEXT, nullptr, 0, 0 },
 			{ "night_warmth", "medium", TEXT, nullptr, 0, 0 },
 			{ "night_screens", "both", TEXT, nullptr, 0, 0 },
+			{ "color_filter", "off", TEXT, nullptr, 0, 0 },
 			// (stream B: its keys)
 			// (stream C: its keys)
 			// (stream D: its keys)

@@ -1,5 +1,6 @@
 #include "nightlight.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -39,9 +40,10 @@ namespace banana
 			else if (k == "night_to") n.to = v;
 			else if (k == "night_warmth") n.warmth = v;
 			else if (k == "night_screens") n.screens = v;
+			else if (k == "color_filter") n.filter = v;
 		}
-		const bool changed = n.mode != mode || n.from != from || n.to != to || n.warmth != warmth || n.screens != screens;
-		mode = n.mode; from = n.from; to = n.to; warmth = n.warmth; screens = n.screens;
+		const bool changed = n.mode != mode || n.from != from || n.to != to || n.warmth != warmth || n.screens != screens || n.filter != filter;
+		mode = n.mode; from = n.from; to = n.to; warmth = n.warmth; screens = n.screens; filter = n.filter;
 		return changed;
 	}
 
@@ -61,9 +63,42 @@ namespace banana
 		return std::min(1.0f, (float)edge / FADE);
 	}
 
-	NightTint NightLight::tint(int screen, time_t t) const
+	NightTint NightLight::filterOf(const std::string& name)
 	{
 		NightTint r;
+		// (in the picture's own sRGB values, not linear light: an approximation, cheap enough for every frame)
+		static const float L[3] = { 0.299f, 0.587f, 0.114f };	// (luma)
+		float m[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+		if (name == "grey") for (int i = 0; i < 9; i++) m[i] = L[i % 3];
+		else if (name == "vivid") { const float s = 1.3f; for (int i = 0; i < 9; i++) m[i] = (1 - s) * L[i % 3] + (i % 4 == 0 ? s : 0); }
+		else if (name == "protan" || name == "deutan" || name == "tritan")
+		{
+			// daltonising: what the eye misses (the picture less its simulation, Machado, Oliveira & Fernandes 2009 at
+			// full severity) moved into the channels it still tells apart (Fidaner et al.'s shift): M = I + D (I - S)
+			static const float P[9] = { 0.152286f, 1.052583f, -0.204868f, 0.114503f, 0.786281f, 0.099216f, -0.003882f, -0.048116f, 1.051998f };
+			static const float De[9] = { 0.367322f, 0.860646f, -0.227968f, 0.280085f, 0.672501f, 0.047413f, -0.011820f, 0.042940f, 0.968881f };
+			static const float T[9] = { 1.255528f, -0.076749f, -0.178779f, -0.078411f, 0.930809f, 0.147602f, 0.004733f, 0.691367f, 0.303900f };
+			static const float D[9] = { 0, 0, 0, 0.7f, 1, 0, 0.7f, 0, 1 };
+			const float* S = name == "protan" ? P : name == "deutan" ? De : T;
+			float e[9];
+			for (int i = 0; i < 9; i++) e[i] = (i % 4 == 0 ? 1.0f : 0.0f) - S[i];
+			for (int i = 0; i < 3; i++)
+				for (int j = 0; j < 3; j++)
+				{
+					float v = 0;
+					for (int k = 0; k < 3; k++) v += D[i * 3 + k] * e[k * 3 + j];
+					m[i * 3 + j] = (i == j ? 1.0f : 0.0f) + v;
+				}
+		}
+		else return r;
+		r.mat = true;
+		for (int i = 0; i < 9; i++) r.m[i] = (int16_t)std::lround(m[i] * 256);
+		return r;
+	}
+
+	NightTint NightLight::tint(int screen, time_t t) const
+	{
+		NightTint r = filterOf(filter);
 		if ((screens == "top" && screen != 0) || (screens == "bottom" && screen != 1)) return r;
 		const float k = strength(t);
 		if (k <= 0) return r;
@@ -77,6 +112,30 @@ namespace banana
 
 	void applyTint(const uint32_t* src, uint32_t* dst, int stride, int x0, int y0, int x1, int y1, NightTint t)
 	{
+		if (t.mat)
+		{
+			// the filter's matrix, then the warmth, each channel kept in 0..255
+			const int k[3] = { t.r, t.g, t.b };
+			for (int y = y0; y < y1; y++)
+			{
+				const uint32_t* s = src + (size_t)y * stride;
+				uint32_t* d = dst + (size_t)y * stride;
+				for (int x = x0; x < x1; x++)
+				{
+					const uint32_t v = s[x];
+					const int c[3] = { (int)(v >> 16 & 255), (int)(v >> 8 & 255), (int)(v & 255) };
+					uint32_t o = v & 0xff000000u;
+					for (int i = 0; i < 3; i++)
+					{
+						int w = (t.m[i * 3] * c[0] + t.m[i * 3 + 1] * c[1] + t.m[i * 3 + 2] * c[2]) >> 8;
+						w = w < 0 ? 0 : w > 255 ? 255 : w;
+						o |= (uint32_t)(w * k[i] >> 8) << (16 - 8 * i);
+					}
+					d[x] = o;
+				}
+			}
+			return;
+		}
 		for (int y = y0; y < y1; y++)
 		{
 			const uint32_t* s = src + (size_t)y * stride;

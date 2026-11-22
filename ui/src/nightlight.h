@@ -9,12 +9,20 @@
 
 namespace banana
 {
-	// a screen's tint: each channel's multiplier in 256ths (256 256 256: none)
+	// a screen's tint: each channel's multiplier in 256ths (256 256 256: none), after a colour filter's 3x3 matrix
+	// (mat: one is set; m in 256ths, rows red, green, blue out)
 	struct NightTint
 	{
 		uint16_t r = 256, g = 256, b = 256;
-		bool none() const { return r == 256 && g == 256 && b == 256; }
-		bool operator==(const NightTint& o) const { return r == o.r && g == o.g && b == o.b; }
+		bool mat = false;
+		int16_t m[9] = { 256, 0, 0, 0, 256, 0, 0, 0, 256 };
+		bool none() const { return r == 256 && g == 256 && b == 256 && !mat; }
+		bool operator==(const NightTint& o) const
+		{
+			if (r != o.r || g != o.g || b != o.b || mat != o.mat) return false;
+			for (int i = 0; i < 9; i++) if (m[i] != o.m[i]) return false;
+			return true;
+		}
 		bool operator!=(const NightTint& o) const { return !(*this == o); }
 	};
 
@@ -23,12 +31,17 @@ namespace banana
 		// settings.conf's night_light (off, on, clock), night_from / night_to ("HH:MM"), night_warmth (low, medium,
 		// high), night_screens (both, top, bottom)
 		std::string mode = "off", from = "21:00", to = "07:00", warmth = "medium", screens = "both";
+		// and the colour filter of Display & sound > Colour filter (color_filter: off, grey, protan, deutan, tritan,
+		// vivid), on both screens whatever the time
+		std::string filter = "off";
 		// read again when the file changed (its time); true when it did
 		bool load(const std::string& conf);
 		// how far on at local time t: 0 off, 1 fully, between while it fades (whole minutes: one step a minute)
 		float strength(time_t t) const;
-		// screen s's tint at t
+		// screen s's tint at t (with the colour filter)
 		NightTint tint(int screen, time_t t) const;
+		// a colour filter's matrix (none for off or one this doesn't know)
+		static NightTint filterOf(const std::string& name);
 	private:
 		long long seen = -1;
 	};

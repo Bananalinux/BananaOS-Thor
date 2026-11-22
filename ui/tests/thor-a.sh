@@ -102,3 +102,18 @@ ta_check bright 'quickstate: sel=0 top=100 '
 ta_check bright 'quickstate: sel=0 top=90 '
 ta_check bright 'quickstate: sel=0 top=10 '
 grep -q '^10 ' "$Ta/data/backlight" 2>/dev/null || { echo "FAIL thor-a (bright): banana/backlight doesn't keep 1% ($(cat "$Ta/data/backlight" 2>/dev/null))"; fail=1; }
+
+# A9: colour filters through the same pass. Greyscale: every pixel's red, green and blue equal (the game's green
+# screenshot behind the selection grey too); a colour-blindness correction and Vivid change the picture, Off is
+# pixel for pixel the picture without the key
+ta_nl "color_filter = grey"; ta_run cfgrey "home 0; wait 600; shot cfgrey" TZ=UTC
+ta_nl "color_filter = deutan"; ta_run cfdeut "home 0; wait 600; shot cfdeut" TZ=UTC
+ta_nl "color_filter = vivid"; ta_run cfviv "home 0; wait 600; shot cfviv" TZ=UTC
+ta_nl "color_filter = off"; ta_run cfoff "home 0; wait 600; shot cfoff" TZ=UTC
+ta_nl; sed -i '/^color_filter/d' "$Ta/data/settings.conf"
+[ "$(convert "$OUT/thor-a-cfgrey-top.png" -fx 'abs(r-g)+abs(g-b)' -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (colour filter): greyscale has colour left"; fail=1; }
+[ "$(convert "$OUT/thor-a-nl0-top.png" -fx 'abs(r-g)+abs(g-b)' -format '%[fx:int(1000*maxima)]' info: 2>/dev/null)" -gt 50 ] 2>/dev/null || { echo "FAIL thor-a (colour filter): the unfiltered picture has no colour to take away"; fail=1; }
+for f in cfdeut cfviv; do
+    [ "$(compare -metric AE "$OUT/thor-a-$f-top.png" "$OUT/thor-a-nl0-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (colour filter): $f didn't change the picture"; fail=1; }
+done
+[ "$(compare -metric AE "$OUT/thor-a-cfoff-top.png" "$OUT/thor-a-nl0-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (colour filter): Off isn't the picture without it"; fail=1; }

@@ -1187,6 +1187,13 @@ namespace banana
 			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
 			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
 		}
+		if (board_() == "thor")	// (Colour filter: the same software pass as Night light, nightlight.h)
+		{
+			add("Display & sound", "picture", "Colour filter", "The menu's colours changed for your eyes, on both screens.", menu, "color_filter",
+				{ "Off", "Greyscale", "Red-weak", "Green-weak", "Blue-weak", "Vivid" }, { "off", "grey", "protan", "deutan", "tritan", "vivid" });
+			items.back().hints = { "The colours as they are.", "Shades of grey: less distracting, easier to look at for long.", "Reds moved where a red-weak eye (protan) tells them apart.",
+				"Greens moved where a green-weak eye (deutan) tells them apart.", "Blues moved where a blue-weak eye (tritan) tells them apart.", "Richer colours for the OLED panels." };
+		}
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)

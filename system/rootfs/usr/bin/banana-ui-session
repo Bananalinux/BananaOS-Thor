@@ -5,19 +5,70 @@
 # banana.touch=<device> the bottom panel's touchscreen (part of its sysfs path), for a display other than the RG DS's.
 # The hardware profile first: init starts this beside rcS, so nothing of rcS's environment is here, and the menu and
 # every game it starts need it (the panels, the bottom touchscreen, the backlights, the sound server's socket).
-. /usr/libexec/banana/hw-env
-LOG=/data/banana/logs/banana-ui.log
-mkdir -p /data/banana/logs 2>/dev/null && touch $LOG.w 2>/dev/null && rm -f $LOG.w || LOG=/run/banana/banana-ui.log
-for a in $(cat /proc/cmdline); do
+#
+# The safe start: a menu that stops by itself (a crash, any exit but a clean one) within SAFE_SECONDS of starting is
+# counted in banana/crashes on the card; after 3 in a row the next start is a safe one, and so is the one after
+# Settings > System > Restart in safe mode (banana/safe-next, one-shot). Safe: BANANA_SAFE=1 for the menu (the
+# default theme, no theme from the card, nothing it would start by itself), the flight recorder on (bananad.conf), and a
+# notice saying so. A clean run, or one that lasted, sets the count back to 0. init starts this again when it ends.
+# (host tests: BANANA_HW_ENV, BANANA_DATA, BANANA_RUN, BANANA_LIBEXEC, BANANA_UI, BANANA_CMDLINE, BANANA_SAFE_SECONDS)
+. "${BANANA_HW_ENV:-/usr/libexec/banana/hw-env}"
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+UI=${BANANA_UI:-/usr/bin/banana-ui}
+SAFE_SECONDS=${BANANA_SAFE_SECONDS:-60}
+LOG=$DATA/logs/banana-ui.log
+mkdir -p "$DATA/logs" 2>/dev/null && touch "$LOG.w" 2>/dev/null && rm -f "$LOG.w" || LOG=$RUN/banana-ui.log
+for a in $(cat "${BANANA_CMDLINE:-/proc/cmdline}" 2>/dev/null); do
     case $a in
     banana.console=1) LOG=/dev/console ;;
     banana.top=*) export BANANA_TOP=${a#*=} ;;
     banana.touch=*) export BANANA_TOUCH=${a#*=} ;;
     esac
 done
-[ "$LOG" != /dev/console ] && [ -f $LOG ] && mv -f $LOG $LOG.1
+[ "$LOG" != /dev/console ] && [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
 # the systems list: the built-in one with the card's banana/systems.conf merged over it per system (systems-merge;
 # a card file it can't read is left out, and said so in this log)
-/usr/libexec/banana/systems-merge 2>> $LOG
-[ -s /run/banana/systems.conf ] && export BANANA_SYSTEMS=/run/banana/systems.conf
-exec /usr/bin/banana-ui >> $LOG 2>&1
+"$LIB/systems-merge" 2>> "$LOG"
+[ -s "$RUN/systems.conf" ] && export BANANA_SYSTEMS=$RUN/systems.conf
+
+crashes=$(cat "$DATA/crashes" 2>/dev/null); case $crashes in ''|*[!0-9]*) crashes=0 ;; esac
+why=
+if [ -f "$DATA/safe-next" ]; then why=asked; rm -f "$DATA/safe-next"
+elif [ "$crashes" -ge 3 ]; then why=crashes
+fi
+if [ -n "$why" ]; then
+    export BANANA_SAFE=1
+    echo 0 > "$DATA/crashes"
+    # the flight recorder on, for what happens next (bananad reads its file again on SIGHUP)
+    C=$DATA/bananad.conf
+    if ! grep -q '^[[:space:]]*recorder[[:space:]]*=[[:space:]]*on' "$C" 2>/dev/null; then
+        { grep -v '^[[:space:]]*recorder[[:space:]]*=' "$C" 2>/dev/null; echo "recorder = on"; } > "$C.new" && mv -f "$C.new" "$C"
+        killall -HUP bananad 2>/dev/null
+    fi
+    if [ "$why" = crashes ]; then
+        "$LIB/notify" --icon info "Safe start" "The menu stopped 3 times as it started: the default theme, nothing extra. The flight recorder is on. Restart to leave it." 2>/dev/null
+    else
+        "$LIB/notify" --icon info "Safe start" "The default theme, nothing extra. The flight recorder is on. Restart to leave it." 2>/dev/null
+    fi
+    echo "banana-ui-session: safe start ($why)" >> "$LOG"
+fi
+
+# the menu as a child (not exec'd), so how it ended can be counted; a stop asked of the session goes on to it
+stopping=
+trap 'stopping=1; kill -TERM $pid 2>/dev/null' TERM INT HUP
+t0=$(date +%s)
+"$UI" >> "$LOG" 2>&1 &
+pid=$!
+wait $pid; st=$?
+# (a signal for the session interrupts wait: the menu's own end is waited for again)
+[ -n "$stopping" ] && { wait $pid; exit 0; }
+dt=$(( $(date +%s) - t0 ))
+if [ $st -ne 0 ] && [ $dt -lt "$SAFE_SECONDS" ]; then
+    echo $((crashes + 1)) > "$DATA/crashes"
+    echo "banana-ui-session: the menu stopped after ${dt} s (status $st): $((crashes + 1)) in a row" >> "$LOG"
+else
+    echo 0 > "$DATA/crashes"
+fi
+exit 0

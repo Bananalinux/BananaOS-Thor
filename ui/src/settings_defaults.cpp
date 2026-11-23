@@ -356,6 +356,9 @@ namespace banana
 		readConf("/etc/banana/settings.conf", r);
 		for (auto& kv : r) boardDefault(kv.first, kv.second);
 		readConf(dataDir + "/settings.conf", r);
+		// (stream D) a safe start (banana-ui-session's BANANA_SAFE: the menu stopped as it started): the built-in
+		// theme and accent, whatever the card says, so a theme of one's own that breaks the menu can't do it again
+		if (getenv("BANANA_SAFE")) { r["theme"] = "dark"; r["accent"] = "yellow"; }
 		return r;
 	}
 

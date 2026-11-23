@@ -2909,7 +2909,7 @@ int main(int argc, char** argv)
 	CompLink compLink;	// the emulator's memory export (complink.h), when the emulator attaches to it (BananaFront, BananaDS)
 	nds::Overlay ndsOverlay;	// the DS companion's picture for BananaDS's bottom screen (nds/overlay.h)
 	gcomp::Engine gameComp;		// or its game companion (gamecomp.h), for another GBA game with a definition
-	if (settingsView.bshareReceiving()) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start)
+	if (settingsView.bshareReceiving() && !getenv("BANANA_SAFE")) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start; not in a safe start)
 	LowBattery low;
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;

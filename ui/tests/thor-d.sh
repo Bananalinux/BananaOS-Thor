@@ -154,3 +154,15 @@ td_check vpn "Network|VPN|vpn|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/vpn.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/vpn.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: VPN on didn't run vpn up: $(cat "$Td/vpn.log" 2>/dev/null)"; fail=1; }
 rm -f "$Td/data/wireguard.conf"; sed -i '/^vpn/d' "$Td/data/settings.conf"
+
+# ---- D9 safe start: Restart in safe mode writes the session's one-shot flag (A twice); a safe start draws the built-in
+# theme, not the Thor's (banana-ui-session itself: system/tests/safe-start-test.sh) ----
+rm -f "$Td/data/safe-next"
+td_run safe-row "section System; rowkey safe_restart; rowstate; press a; press a" BANANA_SAFE_NORESTART=1
+td_check safe-row "System|Restart in safe mode|safe_restart|"
+td_check safe-row "safe-next written"
+[ -f "$Td/data/safe-next" ] || { echo "FAIL thor-d: Restart in safe mode left no flag"; fail=1; }
+rm -f "$Td/data/safe-next"
+td_run safe-normal "home 0; wait 300; shot sfn"
+td_run safe-on "home 0; wait 300; shot sfs" BANANA_SAFE=1
+cmp -s "$OUT/thor-d-sfn-top.png" "$OUT/thor-d-sfs-top.png" && { echo "FAIL thor-d: a safe start drew the Thor's own theme"; fail=1; }

@@ -1,0 +1,12 @@
+[Unit]
+Description=BananaOS panel guard: OLED burn-in protection for the Thor's two panels (rocknix/sideload/panel-guard.py)
+After=bananasway.service
+
+[Service]
+Environment=PANEL_GUARD_STILL=120 PANEL_GUARD_APP_IDLE=300
+ExecStart=/usr/bin/python3 /storage/.banana/panel-guard.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

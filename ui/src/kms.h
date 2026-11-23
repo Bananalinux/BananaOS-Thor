@@ -83,6 +83,7 @@ namespace banana
 		// the top panel's refresh asked for now (refresh_top, or the battery saver's refresh-ask: refresh.h) put up while
 		// the menu runs, not only at open; true when the mode changed (the caller draws the top screen in full again)
 		bool refreshCheck();
+		bool ctmOff(uint32_t crtc);	// (a CRTC's colour matrix taken off, where it has one set)
 		uint8_t topAuto[68];	// (the top panel's mode before the refresh's choice)
 		bool topAutoSet = false;	// (the top screen's game is on the monitor: lease)
 		long long tintPasses = 0;

@@ -613,6 +613,9 @@ namespace banana
 		}
 		drmModeFreeResources(res);
 		if (!x.crtc) return;
+		// (no colour matrix left on its CRTC from a game that had the monitor before: a review found the monitor tinted
+		// for the rest of the day)
+		ctmOff(x.crtc);
 		if (!makeBuf(x.buf, x.mode.hdisplay, x.mode.vdisplay)) { freeBuf(x.buf); return; }
 		memset(x.buf.map, 0, x.buf.size);
 		x.fit.set(screenWidth(0), screenHeight(0), x.mode.hdisplay, x.mode.vdisplay, 0);
@@ -636,6 +639,14 @@ namespace banana
 			else mine = true;
 		}
 		return mine;
+	}
+
+	bool Display::ctmOff(uint32_t crtc)
+	{
+		if (fd < 0 || !crtc) return false;
+		uint64_t cur = 0;
+		const uint32_t id = crtcProp(fd, crtc, "CTM", &cur);
+		return id && cur && drmModeObjectSetProperty(fd, crtc, DRM_MODE_OBJECT_CRTC, id, 0) == 0;
 	}
 
 	bool Display::refreshCheck()
@@ -682,7 +693,7 @@ namespace banana
 	void Display::closeExternal()
 	{
 		if (!ext) return;
-		if (fd >= 0) { drmModeSetCrtc(fd, ext->crtc, 0, 0, 0, nullptr, 0, nullptr); freeBuf(ext->buf); }
+		if (fd >= 0) { ctmOff(ext->crtc); drmModeSetCrtc(fd, ext->crtc, 0, 0, 0, nullptr, 0, nullptr); freeBuf(ext->buf); }	// (a game's night light off the monitor too)
 		delete ext;
 		ext = nullptr;
 	}

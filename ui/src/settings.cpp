@@ -700,8 +700,8 @@ namespace banana
 				if (caps.find("fan") != std::string::npos)
 				{
 					add(HH, "gear", "Fan", "How soon and how hard the fan spins as the handheld warms up.", menu, "fan",
-						{ "Quiet", "Balanced", "Strong" }, { "quiet", "moderate", "aggressive" });
-					items.back().hints = { "Spins up late: the quietest, the handheld runs warmer.", "In between.", "Spins up early and fast: the coolest, and the loudest." };
+						{ "Quiet", "Balanced", "Strong", "Custom" }, { "quiet", "moderate", "aggressive", "custom" });
+					items.back().hints = { "Spins up late: the quietest, the handheld runs warmer.", "In between.", "Spins up early and fast: the coolest, and the loudest." , "Your own curve: Fan curve, below."};
 				}
 				if (caps.find("leds") != std::string::npos)
 				{
@@ -1262,6 +1262,12 @@ namespace banana
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		if (board_() == "thor")
 		{
+			add("Sleep & power", "moon", "Monitor strip in games", "The processor, graphics, fan, watts and battery along the top of the bottom screen while a game plays on the other.", menu, "monitor_strip", { "Off", "On" }, { "off", "on" });
+			add("Sleep & power", "moon", "Performance log", "The same meters every 2 seconds into banana/logs on the card, for comparing settings. Press A twice to start or stop it.", "", "perf_log", { perfLogOn() ? "Recording" : "Off" }, { "" }, Item::ACTION);
+		}
+		if (itemByKey("fan")) add("Fan, lights & speed", "gear", "Fan curve", "Your own fan curve: five points, and the temperature it follows.", "", "fan_curve_page", {}, {}, Item::PAGE);
+		if (board_() == "thor")
+		{
 			std::string most;
 			const std::string m = memoryLine(&most);
 			if (!m.empty()) add("System", "gear", "Memory", most.c_str(), "", "memory", { m }, { "" }, Item::INFO);
@@ -1791,6 +1797,7 @@ namespace banana
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
 			// (stream B: its PAGE rows that open a page of their own)
+			if (it.key == "fan_curve_page") { openFanCurve(); return MOVED; }
 			if (it.key == "battery_page") { openBattery(); return MOVED; }
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
@@ -1925,6 +1932,7 @@ namespace banana
 				for (auto& x : items) if (x.file.find("retroarch.cfg") != std::string::npos) load(x);
 				return MOVED;
 			}
+			if (it.key == "perf_log") { armed = -1; perfLogToggle(); for (auto& x : items) if (x.key == "perf_log") x.names = { perfLogOn() ? "Recording" : "Off" }; return MOVED; }	// (stream B)
 			if (it.key == "hs_forget")
 			{
 				armed = -1;
@@ -2065,6 +2073,8 @@ namespace banana
 		if (page == PCGAMES) return pressPc(k);
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
+		if (page == FANCURVE) return pressFanCurve(k);
+		if (page == GAMEPROFILE) return pressGameProfile(k);
 		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
 		if (page == REMAP) return pressRemap(k);
@@ -2258,6 +2268,8 @@ namespace banana
 			return NONE;
 		}
 		if (page == QUICK) return touchQuick(cx, cy);
+		if (page == FANCURVE) return touchFanCurve(cx, cy);	// (stream B: the fan curve's graph and chips)
+		if (page == GAMEPROFILE) return touchGameProfile(cx, cy);	// (stream B: a game's profile)
 		if (page == NETWORKS) return touchNetworks(cx, cy);
 		if (page == BLUETOOTH) return touchBluetooth(cx, cy);
 		if (page == KEYBOARD) return touchKeyboard(cx, cy);
@@ -3282,6 +3294,8 @@ namespace banana
 		if (page == PCGAMES) { renderPc(); return; }
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
+		if (page == FANCURVE) { renderFanCurve(); return; }
+		if (page == GAMEPROFILE) { renderGameProfile(); return; }
 		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
 		if (page == REMAP) { renderRemap(); return; }
@@ -3528,6 +3542,7 @@ namespace banana
 		scrapeChanged |= quickPoll(t);
 		scrapeChanged |= pollPc(t);
 		scrapeChanged |= controlsPoll();	// (stream C: the controller test's sticks, triggers and touches)
+		scrapeChanged |= fanPoll(t);	// (stream B: the fan curve's temperature and fan, once a second)
 		bool changed0 = false;
 		if (raCheck)
 		{
@@ -3691,6 +3706,7 @@ namespace banana
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
 		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
+		if (page == FANCURVE) return fanWake(t);	// (stream B: the fan curve's meters, once a second)
 				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));
@@ -6516,6 +6532,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		// every game: its performance mode
 		pgRows.push_back(PG_PERF);
+		if (gameProfiles()) pgRows.push_back(PG_PROFILE);	// (stream B: Game profile, its own page)
 		pgPerf = 0;
 		{
 			const std::string pf = perGame("per-game-perf.conf", romName);
@@ -6603,6 +6620,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		int n = (int)pgRows.size();
 		if (!n) { if (k == Key::B || k == Key::A) { close(); return CLOSED; } return NONE; }
 		PgRow row = pgRows[std::min(pgRow, n - 1)];
+		if (row == PG_PROFILE && (k == Key::A || k == Key::LEFT || k == Key::RIGHT)) { openGameProfile(pgPath, pgTitle); return MOVED; }	// (stream B)
 		switch (k)
 		{
 		case Key::UP: case Key::DOWN:
@@ -6715,6 +6733,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	std::string Settings::gameHelpOf(int row)
 	{
 		const bool plus = board_() == "rgds-plus";
+		if (row == PG_PROFILE) return "The fan, the stick lights, the screens' brightness and the top screen's refresh for this game alone, in force while it plays (stream B: settings_gameprofile.cpp).";
 		if (row == PG_SCOPE)
 			return "Whether the rows below are this game's own, or every game's of its system (a game's own wins over its "
 				   "system's). Kept in ROCKNIX's settings, as EmulationStation keeps them.";
@@ -6790,9 +6809,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		const int n = (int)pgRows.size();
 		const PgRow row = n ? pgRows[std::min(pgRow, n - 1)] : PG_NAME;
 		const std::string nameValue = gameName.empty() ? "As scraped" : gameName, sortValue = gameSort.empty() ? "By its name" : gameSort;
-		auto label = [&](PgRow r) { return r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
+		auto label = [&](PgRow r) { return r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
 			: r == PG_PERF ? "Performance" : r == PG_NAME ? "Name" : r == PG_SORT ? "Sort title" : r == PG_DELETE ? "Delete game..." : "Box art"; };
-		auto value = [&](PgRow r) { return r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
+		auto value = [&](PgRow r) { return r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
 			: r >= PG_RX ? pgRx[r - PG_RX].names[pgRx[r - PG_RX].at] : r == PG_EMU ? emuValue : r == PG_SHADER ? shValue : r == PG_3D ? v3d : r == PG_RES ? vres : r == PG_MIC ? vmic : r == PG_TIMING ? vtiming : r == PG_CPU ? vcpu
 			: r == PG_PERF ? vperf : r == PG_NAME ? nameValue : r == PG_SORT ? sortValue
 			: r == PG_DELETE ? std::string(pgDelArmed ? (pgDelAll ? "A again: the game, saves and art" : "A again: the game (saves kept)") : pgDelAll ? "With its saves, states and art" : "Keep its saves and art")
@@ -6809,7 +6828,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (auto& ch : rxHead) ch = (char)tolower((unsigned char)ch);
 			rxHead = (pgRxWhole ? "Its system's " : "This game's ") + rxHead;
 		}
-		text(row >= PG_RX ? rxHead.c_str() : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
+		text(row >= PG_RX ? rxHead.c_str() : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
 			true, 17, 170, HEAD_SECTION_Y, p.muted, true, 1.4f);
 		{ AsNamed named(*this); textFit(pgTitle, true, 30, 170, HEAD_LABEL_Y, 420, p.ink, true); }
 		textFit(value(row), true, 22, 170, HEAD_VALUE_Y, 420, row == PG_DELETE && pgDelArmed ? Color::hex(0xff8a96) : p.accent, true);

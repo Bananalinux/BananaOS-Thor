@@ -77,10 +77,15 @@ s=$(sed -n '/^ *DSFLIP_SHADER *= */{s///;h};${x;p}' /data/banana/superdrastic.co
 # hitch when the picture scrolls; BananaDS's kms.pace=display): SuperDrastic takes its sound as 44100 * refresh /
 # 59.83 Hz (DSFLIP_AUDIO_LOCK), 0.3% fast. The refresh from the panels' real pixel clock and timing (59.999 Hz on the
 # RG DS Plus after banana-panel-tune). And SuperDrastic resamples to 48 kHz itself, the RG DS Plus amplifiers' rate.
+# The mode is the top screen's: the CRTC its connector (DSFLIP_TOP, DSI-2) is on, from the atomic state's
+# "connector[..]: DSI-2" block's crtc= line; the first mode in the file when that can't be read (the RG DS's two
+# panels share a rate). On the AYN Thor the top can run at 120 Hz while the bottom stays at 60.
 refresh() {
-    local D=/sys/kernel/debug
+    local D=${BANANA_DEBUGFS:-/sys/kernel/debug}
     [ -f $D/dri/0/state ] || mount -t debugfs none $D 2>/dev/null
-    set -- $(sed -n '/.*mode: "[^"]*": [0-9]* \([0-9]*\) [0-9]* [0-9]* [0-9]* \([0-9]*\) [0-9]* [0-9]* [0-9]* \([0-9]*\).*/{s//\1 \2 \3/p;q}' $D/dri/0/state 2>/dev/null)
+    local c=$(awk -v n="${DSFLIP_TOP:-DSI-2}" '/^[a-z]/ { on = $1 ~ /^connector\[/ && $2 == n } on && /crtc=/ { sub(/.*crtc=/, ""); print; exit }' $D/dri/0/state 2>/dev/null)
+    set -- $(awk -v c="$c" '/^[a-z]/ { on = c == "" || ($1 ~ /^crtc\[/ && $2 == c) } on && /mode: "/ { print; exit }' $D/dri/0/state 2>/dev/null |
+        sed -n 's/.*mode: "[^"]*": [0-9]* \([0-9]*\) [0-9]* [0-9]* [0-9]* \([0-9]*\) [0-9]* [0-9]* [0-9]* \([0-9]*\).*/\1 \2 \3/p')
     [ -n "$3" ] || { echo 60; return; }
     local clk=$(awk '$1 == "dclk_vop1" || $1 == "dclk_vop0" { print $5; exit }' $D/clk/clk_summary 2>/dev/null)
     awk -v k=$1 -v h=$2 -v v=$3 -v c=${clk:-0} 'BEGIN { if (c < 1000000) c = k * 1000; printf "%.4f\n", c / (h * v) }'

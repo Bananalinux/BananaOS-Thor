@@ -50,7 +50,7 @@ set(CORE_SRC
 	src/refresh.cpp
 	src/screens.cpp
 	# (stream B: its sources)
-	src/settings_battery.cpp src/settings_memory.cpp
+	src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp
 	# (stream C: its sources)
 	src/settings_controls.cpp
 	# (stream D: its sources)

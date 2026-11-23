@@ -30,6 +30,7 @@ namespace banana
 			while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
 			if (k == "refresh_top") hz = atoi(l.c_str() + eq + 1);	// (auto: 0; the last line wins)
 		}
+		{ const char* r = getenv("BANANA_RUN"); std::ifstream a(std::string(r && *r ? r : "/run/banana") + "/refresh-ask"); int ask = 0; if (a >> ask && ask > 0) hz = ask; }	// (stream B: the battery saver's 60 Hz while it is on, over refresh_top)
 		return hz;
 	}
 

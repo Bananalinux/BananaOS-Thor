@@ -37,7 +37,7 @@ namespace banana
 		const char* const NDS[] = { "superdrastic", "bananads", nullptr };
 		const char* const PANEL[] = { "panel", "off", nullptr };
 		// the handheld's extras (Sleep & power > Fan, lights & speed: usr/libexec/banana/handheld)
-		const char* const FAN[] = { "quiet", "moderate", "aggressive", nullptr };
+		const char* const FAN[] = { "quiet", "moderate", "aggressive", "custom", nullptr };
 		const char* const LEDS[] = { "off", "battery", "system", "yellow", "red", "green", "blue", "purple", "pink", "cyan", "white", nullptr };
 		const char* const LEDS_LEVEL[] = { "low", "medium", "high", nullptr };
 		const char* const LEDS_EFFECT[] = { "none", "breathe", nullptr };
@@ -92,6 +92,7 @@ namespace banana
 			// (stream B: its keys)
 			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
 			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },
+			{ "monitor_strip", "off", ENUM, ON_OFF, 0, 0 },
 			// (stream C: its keys)
 			{ "pad_first", "builtin", TEXT, nullptr, 0, 0 },
 			{ "vibration_ticks", "off", ENUM, ON_OFF, 0, 0 },

@@ -1,0 +1,4 @@
+# Locally computed: Buildroot's own archive of the git download at the pinned commit, with its submodules (git4)
+sha256  1ae4b6b49458c854dcdf152de257bf4d6492b2e65d674cd347ccd1c3912931ea  moonlight-embedded-775444287305849ebdf4736c75298ad0713e2d5d-git4.tar.gz
+# Locally computed
+sha256  8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  LICENSE

@@ -1,8 +1,9 @@
 config BR2_PACKAGE_MOONLIGHT_EMBEDDED
 	bool "moonlight-embedded"
 	depends on BR2_PACKAGE_HAS_UDEV
-	depends on BR2_PACKAGE_SDL2
+	select BR2_PACKAGE_SDL2
 	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_FFMPEG_ARCH_SUPPORTS # ffmpeg
 	select BR2_PACKAGE_OPUS
 	select BR2_PACKAGE_LIBEVDEV
 	select BR2_PACKAGE_LIBCURL

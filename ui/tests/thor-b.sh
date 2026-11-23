@@ -135,3 +135,19 @@ tb_check perflog "rowstate: row .*|Performance log|perf_log||Off|action"
 tb_check perflog "rowstate: row .*|Performance log|perf_log||Recording|action"
 grep -q "^sysstat --log .*/logs/meters-.*\.log$" "$Tb/sysstat-calls" 2>/dev/null && grep -qx "sysstat --log stop" "$Tb/sysstat-calls" ||
     { echo "FAIL thor-b: the log's calls: $(tr '\n' '|' < "$Tb/sysstat-calls" 2>/dev/null)"; fail=1; }
+
+# for stream D: a notice posted with notify --game shows in the game panel's header (Notices in games on, Do not
+# disturb off); one without --game waits for the menu; the files stay for the menu to take
+N=../system/rootfs/usr/libexec/banana/notify
+rm -rf "$Tb/run/notices"; sed -i '/^notices_\(game\|dnd\) *=/d;/^monitor_strip *=/d' "$Tb/data/settings.conf"
+BANANA_RUN="$Tb/run" BANANA_NOW=1767225601 sh "$HERE/$N" --game "Battery low" "15% left"
+BANANA_RUN="$Tb/run" BANANA_NOW=1767225602 sh "$HERE/$N" "Update ready" "Version 2"
+tb_run note-off "gamepanel 1 /roms/gba/none.gba; gamenotice"
+tb_check note-off "gamenotice: none"
+echo "notices_game = on" >> "$Tb/data/settings.conf"
+tb_run note "gamepanel 1 /roms/gba/none.gba; gamenotice; gshot note"
+tb_check note "gamenotice: Battery low | 15% left"
+[ "$(ls "$Tb/run/notices" | grep -c '\.n$')" = 2 ] || { echo "FAIL thor-b: the notices' files were taken"; fail=1; }
+echo "notices_dnd = on" >> "$Tb/data/settings.conf"
+tb_run note-dnd "gamepanel 1 /roms/gba/none.gba; gamenotice"
+tb_check note-dnd "gamenotice: none"

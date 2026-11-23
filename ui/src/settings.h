@@ -428,6 +428,10 @@ namespace banana
 		long gStripSeen = -1;
 		std::map<std::string, std::string> gStripStats;
 		void gameStripEnd(const SPal& p);
+		bool gameNoticePoll(double t);
+		std::string gNoteSeen, gNoteTitle, gNoteText;
+		double gNoteAt = 0, gNoteUntil = 0;
+		std::string gameNoticeState() const { return gNoteUntil > now ? gNoteTitle + " | " + gNoteText : "none"; }
 		// a game's profile (settings_gameprofile.cpp): from the game page and the quick menu
 		void openGameProfile(const std::string& rom, const std::string& title);
 		std::string gameProfileState() const;

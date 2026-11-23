@@ -87,8 +87,9 @@ namespace banana
 
 	// where a Home + button shortcut (Settings > System > Hotkeys) is done: the emulator's command pipe (RetroArch's
 	// save, load, fast-forward: its command in *cmd), the menu itself (a screenshot of both screens: stream A's
-	// takeScreenshot, as the quick menu's tile), or the home-shortcut tool (the brightness); none for off or nothing
-	enum class HomeRoute { NONE, PIPE, MENU, TOOL };
+	// takeScreenshot, as the quick menu's tile; the monitor strip on the game panel: stream B's toggleMonitorStrip),
+	// or the home-shortcut tool (the brightness); none for off or nothing
+	enum class HomeRoute { NONE, PIPE, MENU, STRIP, TOOL };
 	inline HomeRoute homeRoute(const std::string& a, const char** cmd = nullptr)
 	{
 		const char* c = a == "save" ? "SAVE_STATE\n" : a == "load" ? "LOAD_STATE\n" : a == "ffwd" ? "FAST_FORWARD\n" : nullptr;
@@ -96,6 +97,7 @@ namespace banana
 		if (a.empty() || a == "off") return HomeRoute::NONE;
 		if (c) return HomeRoute::PIPE;
 		if (a == "screenshot") return HomeRoute::MENU;
+		if (a == "strip") return HomeRoute::STRIP;
 		return HomeRoute::TOOL;
 	}
 

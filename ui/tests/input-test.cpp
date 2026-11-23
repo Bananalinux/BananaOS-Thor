@@ -133,6 +133,7 @@ int main()
 		expect(c && std::string(c) == "SAVE_STATE\n", true, "save: SAVE_STATE");
 		expect((int)banana::homeRoute("brighter"), (int)banana::HomeRoute::TOOL, "brighter: home-shortcut");
 		expect((int)banana::homeRoute("off"), (int)banana::HomeRoute::NONE, "off: nothing");
+		expect((int)banana::homeRoute("strip"), (int)banana::HomeRoute::STRIP, "strip: the menu's monitor strip");
 	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;

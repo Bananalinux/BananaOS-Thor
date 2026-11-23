@@ -105,7 +105,7 @@ namespace banana
 			{ "home_left", "off", TEXT, nullptr, 0, 0 },
 			{ "home_right", "off", TEXT, nullptr, 0, 0 },
 			{ "home_select", "screenshot", TEXT, nullptr, 0, 0 },
-			{ "home_l3", "off", TEXT, nullptr, 0, 0 },
+			{ "home_l3", "strip", TEXT, nullptr, 0, 0 },
 			{ "home_r3", "off", TEXT, nullptr, 0, 0 },
 			// (stream D: its keys)
 			{ "notices_dnd", "off", ENUM, ON_OFF, 0, 0 },

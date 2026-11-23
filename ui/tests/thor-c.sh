@@ -81,6 +81,11 @@ tc_check shortcuts 'homecombo 314: screenshot'
 tc_check shortcuts 'homecombo 304: -'
 tc_check shortcuts 'homecombo 546: off'
 tc_check shortcuts "homecombo 314: screenshot (the menu's)"
+# (Home + L3 by default: stream B's monitor strip on the game panel, on and off again)
+tc_run shortcutstrip "home 0; homecombo 317; homecombo 317"
+tc_check shortcutstrip "homecombo 317: strip (the menu's)"
+tc_check shortcutstrip "homecombo: the monitor strip on"
+tc_check shortcutstrip "homecombo: the monitor strip off"
 [ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|" ] ||
     { echo "FAIL thor-c (shortcuts): home-shortcut got '$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)'"; fail=1; }
 echo "home_left = save" >> "$Tc/data/settings.conf"

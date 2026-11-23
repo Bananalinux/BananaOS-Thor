@@ -37,7 +37,7 @@ namespace banana
 	const Settings::HomeShortcut Settings::HOME_SHORTCUTS[7] = {
 		{ BTN_DPAD_UP, "up", "Home + Up", "brighter" }, { BTN_DPAD_DOWN, "down", "Home + Down", "dimmer" },
 		{ BTN_DPAD_LEFT, "left", "Home + Left", "off" }, { BTN_DPAD_RIGHT, "right", "Home + Right", "off" },
-		{ BTN_SELECT, "select", "Home + Select", "screenshot" }, { BTN_THUMBL, "l3", "Home + L3", "off" }, { BTN_THUMBR, "r3", "Home + R3", "off" },
+		{ BTN_SELECT, "select", "Home + Select", "screenshot" }, { BTN_THUMBL, "l3", "Home + L3", "strip" }, { BTN_THUMBR, "r3", "Home + R3", "off" },
 	};
 
 	// a tool of usr/libexec/banana (BANANA_LIBEXEC: the tests' stand-in directory)

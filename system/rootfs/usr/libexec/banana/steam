@@ -26,6 +26,14 @@
 #                             | stopped. A download that didn't end well leaves the entry as it was: picking the
 #                             game again goes on from what is on the card
 #   steam stop <app id>       stop that download (what is on the card stays; install goes on from it)
+#   steam web-login-qr        the sign-in the friends list and the library's list need (Friends > Sign in to Steam): a
+#                             second one, of Steam's "web" kind, by the same scan of a code. Steam gives the web API's
+#                             access token only to a web sign-in and refuses the downloader's (its answer to
+#                             GenerateAccessTokenForApp is empty, x-eresult 15: seen on the owner's Thor 2026-11-23, the
+#                             friends list was empty ever since it was made). Asked from Steam's own sign-in service
+#                             over HTTPS (IAuthenticationService BeginAuthSessionViaQR / PollAuthSessionStatus), the
+#                             code drawn by banana-qr; the same state and code files as login-qr. Its token is kept in
+#                             pc/steam/web-token (only the owner can read it), never the password
 #   steam friends             the account's Steam friends in pc/steam/friends.tsv (only the owner can read it), online
 #                             ones first: <steamid> TAB <state> TAB <name> TAB <avatar file> TAB <app id> TAB <game> TAB
 #                             <last seen>; state online|busy|away|snooze|trade|play|offline; the game only when the
@@ -132,6 +140,8 @@ if out:
 elif best: print('\t' + best.decode())
 EOF
 }
+# the web sign-in's token (web-login-qr), which the web API takes; "" without one
+webtoken() { [ -s "$ST/web-token" ] && tr -d '\r\n' < "$ST/web-token"; }
 # the token for the web API: the logged-in account's (names compared as Steam does, without case)
 token() {
     tokens | awk -F '\t' -v u="$(acc steam_user)" 'tolower($1) == tolower(u) { t = $2 } { last = $2 } END { print t != "" ? t : last }'
@@ -268,6 +278,73 @@ login-qr)
     rm -rf "${RUN:?}/steam-480"
     exit $rc
     ;;
+web-login-qr)
+    mkdir -p "$RUN" "$ST"
+    state starting
+    rm -f "$RUN/steam.qr"
+    echo $$ > "$RUN/steam.pid"
+    [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+    # (Steam's errors logged as their status only; the token to its file, never to a log or a command line)
+    BANANA_ST="$ST" BANANA_RUN_DIR="$RUN" BANANA_QR="$L/banana-qr" BANANA_DEVICE="BananaOS (${HW_NAME:-handheld})" python3 -I -c '
+import sys, os, json, time, subprocess, urllib.request, urllib.parse, urllib.error
+api, st, run = os.environ["BANANA_STEAM_API"], os.environ["BANANA_ST"], os.environ["BANANA_RUN_DIR"]
+os.umask(0o077)
+def state(s):
+    with open(run + "/steam.state.new", "w") as f: f.write(s + "\n")
+    os.replace(run + "/steam.state.new", run + "/steam.state")
+def fail(why):
+    state("failed " + why); sys.exit(1)
+def call(name, data):
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(api + "/IAuthenticationService/" + name + "/v1/", urllib.parse.urlencode(data).encode()), timeout=30)
+        return r.headers.get("x-eresult", "1"), json.load(r).get("response", {})
+    except urllib.error.HTTPError as e: sys.stderr.write("steam web-login-qr: %s: HTTP %d\n" % (name, e.code)); fail("Steam answered %d" % e.code)
+    except Exception as e: sys.stderr.write("steam web-login-qr: %s: %s\n" % (name, type(e).__name__)); fail("no connection to Steam")
+def show(url, n):
+    try: rows = subprocess.run([sys.executable, "-I", os.environ["BANANA_QR"], url], capture_output=True, text=True, timeout=20).stdout
+    except Exception: rows = ""
+    if not rows.strip(): fail("the code could not be drawn")
+    with open(run + "/steam.qr.new", "w") as f: f.write(rows)
+    os.replace(run + "/steam.qr.new", run + "/steam.qr")
+    state("qr %d" % n)
+e, b = call("BeginAuthSessionViaQR", {"device_friendly_name": os.environ["BANANA_DEVICE"], "platform_type": "2", "website_id": "Community"})
+if e != "1" or not b.get("challenge_url") or not b.get("client_id"): sys.stderr.write("steam web-login-qr: BeginAuthSessionViaQR: eresult %s\n" % e); fail("Steam gave no code")
+cid, rid, n = b["client_id"], b.get("request_id", ""), 1
+wait = max(0.1, min(10.0, float(b.get("interval", 5))))
+show(b["challenge_url"], n)
+end = time.time() + 300
+while time.time() < end:
+    time.sleep(wait)
+    e, p = call("PollAuthSessionStatus", {"client_id": cid, "request_id": rid})
+    if e != "1": sys.stderr.write("steam web-login-qr: PollAuthSessionStatus: eresult %s\n" % e); fail("the code ran out: try again")
+    if p.get("new_client_id"): cid = p["new_client_id"]
+    if p.get("new_challenge_url"): n += 1; show(p["new_challenge_url"], n)
+    if p.get("refresh_token"):
+        with open(st + "/web-token.new", "w") as f: f.write(p["refresh_token"] + "\n")
+        os.replace(st + "/web-token.new", st + "/web-token")
+        print(p.get("account_name", ""))
+        sys.exit(0)
+fail("no scan in five minutes")
+' > "$RUN/steam.web-name" 2>> "$LOG" &
+    py=$!
+    # (cancel kills this shell: the sign-in itself goes with it, or it would wait five minutes for a scan nobody sees)
+    trap 'kill $py 2>/dev/null; rm -f "$RUN/steam.qr" "$RUN/steam.qr.new" "$RUN/steam.web-name"; exit 1' TERM INT
+    wait $py
+    rc=$?
+    trap - TERM INT
+    rm -f "$RUN/steam.pid" "$RUN/steam.qr" "$RUN/steam.qr.new"
+    if [ $rc = 0 ]; then
+        W=$(tr -d '\r\n' < "$RUN/steam.web-name")
+        # (the account the shelf is signed in as stays; with none, this one's name is it)
+        U=$(acc steam_user); [ -n "$U" ] || { U=$W; [ -n "$U" ] && acc_set steam_user "$U"; }
+        [ -n "$U" ] || U=Steam
+        chmod 600 "$ST/web-token" 2>/dev/null
+        say "signed in for the friends list${W:+ as $W}" >/dev/null
+        state "ok $U"
+    fi
+    rm -f "$RUN/steam.web-name"
+    exit $rc
+    ;;
 code)
     [ -p "$IN" ] || die "no login is waiting for a code"
     # (how many "incorrect" lines there were before this code: one more of them is this code's own)
@@ -285,7 +362,7 @@ cancel)
     ;;
 logout)
     rm -rf "${ST:?}/home"
-    rm -f "$ST/library.tsv" "$ST/friends.tsv" "$STATE"
+    rm -f "$ST/library.tsv" "$ST/friends.tsv" "$ST/web-token" "$STATE"
     rm -rf "${ST:?}/avatars"
     acc_set steam_user
     echo "logged out"
@@ -294,7 +371,7 @@ library)
     U=$(acc steam_user)
     [ -n "$U" ] || die "not logged in"
     mkdir -p "$ST" "$ROMS"
-    T=$(token)
+    T=$(webtoken); [ -n "$T" ] || T=$(token)
     if [ -n "$T" ]; then
         printf '%s' "$T" | python3 -c '
 import sys, os, json, base64, urllib.request, urllib.parse
@@ -429,7 +506,7 @@ art)
 friends)
     U=$(acc steam_user)
     [ -n "$U" ] || die "failed not logged in"
-    T=$(token)
+    T=$(webtoken); [ -n "$T" ] || T=$(token)
     [ -n "$T" ] || die "failed no login token (log in again)"
     mkdir -p "$ST/avatars"
     # (the token on stdin, never on a command line or in the log; Steam's errors logged as their HTTP status only)

@@ -8607,7 +8607,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (p > 0) waitpid(p, nullptr, 0);
 	}
 
-	void Settings::startSteamQr()
+	void Settings::startSteamQr(bool web)
 	{
 		if (steamTool.empty() || steamPid > 0) return;
 		unlink((runDir + "/steam.state").c_str());
@@ -8615,7 +8615,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		steamCodeOpen = false; steamCancelled = false;
 		steamQr = true; steamQrN = -1; steamQrRows.clear();
 		steamKind = 0; steamLine.clear();
-		std::string cmd = shellQuote(steamTool) + " login-qr";
+		// (the Friends window's: Steam gives its friends list only to a web sign-in, not to the downloader's)
+		std::string cmd = shellQuote(steamTool) + (web ? " web-login-qr" : " login-qr");
 		pid_t p = fork();
 		if (p == 0) { quietFds(true); setsid(); execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr); _exit(127); }
 		if (p < 0) { steamKind = 2; steamLine = "The sign-in couldn't be started"; return; }

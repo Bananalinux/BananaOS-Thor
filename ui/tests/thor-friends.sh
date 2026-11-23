@@ -44,6 +44,8 @@ tf_check signin "friends: steam sign-in"
 tf_check signin "friendsstate: user= .*sel=1 .* qr"
 tf_check signin "friendsstate: user=scanned friends=5 online=3 sel=2 .*shown=\[Discord\]|(Online (3))|amy in game|Away Al|Zed with"
 tf_check signin "line=friends 5 online 3"
+# (the Friends window's sign-in is the web one: Steam gives the friends list to no other - the owner's Thor, 2026-11-23)
+grep -q '^web-login-qr' "$TF/run/fake-steam.log" 2>/dev/null || { echo "FAIL thor friends: the sign-in from Friends wasn't steam web-login-qr: $(cut -d' ' -f1 "$TF/run/fake-steam.log" 2>/dev/null | sort -u | tr '\n' ' ')"; fail=1; }
 
 # an empty list
 echo scanned > "$TF/run/fake-steam.user"; rm -f "$TF/pc/steam/friends.tsv"

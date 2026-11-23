@@ -828,7 +828,7 @@ namespace banana
 		int steamQrN = -1;
 		std::vector<std::string> steamQrRows;
 		int steamQrK = 0;				// device px a module, as last drawn (the tests' setupstate)
-		void startSteamQr();
+		void startSteamQr(bool web = false);	// (web: the sign-in Steam's web API takes, for the friends list - steam web-login-qr)
 		void steamCancel();				// steam cancel: the login stops, back to the choices (no failure shown)
 		bool steamQrShown() const { return steamPid > 0 && steamQr; }
 		// the code on the top screen in the room the page leaves (x, y, w, h: CSS px of the canvas), the steps beside or

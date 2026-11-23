@@ -36,8 +36,32 @@ for i in $(seq 50); do [ -s "$T/port" ] && [ -s "$T/port-down" ] && [ -s "$T/por
 [ -s "$T/port" ] || { echo "FAIL steam friends: the made-up Steam didn't start"; exit 1; }
 base="http://127.0.0.1:$(cat "$T/port")"
 st() { BANANA_PC=$T/pc BANANA_PC_ROMS=$T/roms BANANA_RUN=$T/run BANANA_DATA=$T/data/banana BANANA_STEAM_DD=/bin/true \
+    BANANA_LIBEXEC=$HERE/../system/rootfs/usr/libexec/banana BANANA_HW_CONF=$T/none \
     BANANA_STEAM_API=$1 BANANA_STEAM_AVATARS=$1/avatar sh "$TOOL" "$2"; }
 F=$T/pc/steam/friends.tsv
+
+# the downloader's sign-in alone: Steam gives it no web access token (the owner's Thor, 2026-11-23: its answer empty,
+# x-eresult 15, so the Friends window never showed anyone). The tool says what to do, and writes no list
+out=$(st "$base" friends); rc=$?
+[ $rc = 1 ] && [ "$out" = "failed Steam gave no access token (log in again)" ] || no "with the downloader's sign-in alone: exit $rc, '$out'"
+[ -e "$F" ] && no "a list was written without a web sign-in"
+# the web sign-in by a code: the code drawn (a square of 0 and 1), drawn again when Steam changes it, then the token
+# kept where only the owner reads it, and the state the menu waits for
+( while [ ! -s "$T/run/steam.qr" ]; do sleep 0.02; done; cp "$T/run/steam.qr" "$T/qr.seen" ) & W=$!
+st "$base" web-login-qr; rc=$?
+kill $W 2>/dev/null
+[ $rc = 0 ] || no "web-login-qr exited $rc ($(cat "$T/run/steam.state" 2>/dev/null))"
+[ "$(cat "$T/run/steam.state" 2>/dev/null)" = "ok Owner" ] || no "the sign-in's state: '$(cat "$T/run/steam.state" 2>/dev/null)'"
+[ -s "$T/qr.seen" ] && ! grep -q '[^01]' "$T/qr.seen" && [ "$(wc -l < "$T/qr.seen")" = "$(head -n 1 "$T/qr.seen" | tr -d '\n' | wc -c)" ] || no "no square code was drawn in steam.qr"
+[ -e "$T/run/steam.qr" ] && no "the code was left behind after the sign-in"
+W=$T/pc/steam/web-token
+[ -s "$W" ] && [ "$(stat -c %a "$W")" = 600 ] || no "the web token's file: mode $(stat -c %a "$W" 2>/dev/null)"
+grep -c 'PollAuthSessionStatus' "$T/port.log" | grep -qx 3 || no "the sign-in polled $(grep -c PollAuthSessionStatus "$T/port.log") times, not 3 (waiting, a new code, signed in)"
+grep -rqF "$(cut -d. -f3 "$W")" "$T/data" "$T/run" 2>/dev/null && no "the web token is in a log or the run folder"
+# (Steam not answering: said, no token kept)
+mv "$W" "$W.kept"; st "http://127.0.0.1:$(cat "$T/port-down")" web-login-qr; rc=$?
+[ $rc = 1 ] && [ "$(cat "$T/run/steam.state")" = "failed Steam answered 503" ] && [ ! -e "$W" ] || no "web-login-qr with Steam down: exit $rc, '$(cat "$T/run/steam.state")'"
+mv "$W.kept" "$W"
 
 out=$(st "$base" friends); rc=$?
 [ $rc = 0 ] || no "exited $rc ($out)"

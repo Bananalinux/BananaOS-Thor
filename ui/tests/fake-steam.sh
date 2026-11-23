@@ -45,7 +45,7 @@ login)
     echo "ok $2" > "$ST"
     exit 0
     ;;
-login-qr)
+login-qr|web-login-qr)
     # the sign-in with the Steam app: a code (a fixed 25 x 25 matrix), a new one ($FAKE_STEAM_QR_ROUNDS of them, 2 by
     # default, 1 s apart), then ok as the account the app approved ($FAKE_STEAM_QR=fail: failed)
     echo starting > "$ST"

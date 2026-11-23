@@ -286,7 +286,7 @@ namespace banana
 		{
 			if (steamQrShown() || steamPid > 0) return NONE;	// (a sign-in under way)
 			steamKind = 0; steamLine.clear();
-			startSteamQr();
+			startSteamQr(true);
 			if (log) log("friends: steam sign-in");
 			return MOVED;
 		}

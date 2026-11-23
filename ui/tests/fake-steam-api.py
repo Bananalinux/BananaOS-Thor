@@ -26,10 +26,14 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def reply(self, code, obj=None, body=None, ctype='application/json'):
+    polls = 0
+
+    def reply(self, code, obj=None, body=None, ctype='application/json', headers=None):
         if body is None:
             body = json.dumps(obj).encode()
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
@@ -50,7 +54,34 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.reply(401, body=b'Unauthorized', ctype='text/html')
             if os.environ.get('FAKE_STEAM_API') == 'notoken':     # (a sign-in Steam no longer takes)
                 return self.reply(200, {'response': {}})
+            # (as Steam: a token of the downloader's kind - "client" - gets no web access token, an empty answer with
+            # x-eresult 15; a web sign-in's does. Seen on the owner's Thor, 2026-11-23)
+            import base64
+            p = q['refresh_token'][0].split('.')[1]
+            aud = json.loads(base64.urlsafe_b64decode(p + '=' * (-len(p) % 4))).get('aud', [])
+            if 'client' in aud:
+                return self.reply(200, {'response': {}}, headers={'x-eresult': '15'})
             return self.reply(200, {'response': {'access_token': ACCESS}})
+        if u.path == '/IAuthenticationService/BeginAuthSessionViaQR/v1/':
+            if q.get('platform_type') != ['2']:
+                return self.reply(200, {'response': {}}, headers={'x-eresult': '8'})
+            H.polls = 0
+            return self.reply(200, {'response': {'client_id': '111', 'request_id': 'cmVxdWVzdA==', 'challenge_url': 'https://s.team/q/1/111', 'interval': 0.1,
+                                                 'allowed_confirmations': [{'confirmation_type': 2}], 'version': 1}})
+        if u.path == '/IAuthenticationService/PollAuthSessionStatus/v1/':
+            if q.get('request_id') != ['cmVxdWVzdA=='] or os.environ.get('FAKE_STEAM_API') == 'qrexpire':
+                return self.reply(200, {'response': {}}, headers={'x-eresult': '9'})
+            H.polls += 1
+            if H.polls == 1:      # (not scanned yet)
+                return self.reply(200, {'response': {'had_remote_interaction': False}}) if q.get('client_id') == ['111'] else self.reply(200, {'response': {}}, headers={'x-eresult': '9'})
+            if H.polls == 2:      # (Steam changes the code: a new link and a new client id)
+                return self.reply(200, {'response': {'new_client_id': '222', 'new_challenge_url': 'https://s.team/q/1/222', 'had_remote_interaction': False}})
+            if q.get('client_id') != ['222']:
+                return self.reply(200, {'response': {}}, headers={'x-eresult': '9'})
+            import base64
+            b64 = lambda d: base64.urlsafe_b64encode(d).rstrip(b'=').decode()
+            web = b64(b'{"alg":"EdDSA","typ":"JWT"}') + '.' + b64(json.dumps({'sub': ME, 'aud': ['web', 'renew', 'derive']}).encode()) + '.' + b64(b'w' * 40)
+            return self.reply(200, {'response': {'refresh_token': web, 'access_token': ACCESS, 'account_name': 'owner', 'had_remote_interaction': True}})
         if q.get('access_token') != [ACCESS]:
             return self.reply(401, body=b'<html>Unauthorized</html>', ctype='text/html')
         if u.path == '/IFriendsListService/GetFriendsList/v1/':

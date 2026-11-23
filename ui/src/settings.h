@@ -484,7 +484,9 @@ namespace banana
 		double gnUntil = 0, gnLooked = -1e9;
 		bool gameNoticeCheck(double t);
 		void gameNoticeDraw();	// (settings_lock.cpp) a child's handheld: the list behind the lock	// the lock asked at the start or a wake and not answered yet
-		bool lockAfterWake(bool woke);	// the lock asked when the system slept (or woke says so) and one is set: true when it was
+		bool lockAfterWake(bool woke);
+		bool gameLockDue();	// a game runs and the system slept with a lock set: the lock asked (the caller holds the game under the menu)
+		bool lkSkipWoke = false;	// (bananad's wake signal was for a sleep already answered during a game)	// the lock asked when the system slept (or woke says so) and one is set: true when it was
 		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)
 		bool lockSet();
 		bool selectKey(const std::string& key);	// (the tests' rowkey verb: the open page's row with that key selected)

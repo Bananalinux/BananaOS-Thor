@@ -121,7 +121,7 @@ namespace banana
 		fd = p[1];
 		signal(SIGPIPE, SIG_IGN);	// (FFmpeg gone: a write fails, the menu goes on)
 		latest.assign((size_t)W * H, 0xff000000u);
-		fresh = false; have = false; quit = false; written = 0; lastTaken = -1e18;
+		fresh = false; have = false; quit = false; written = 0; lastTaken = -1e18; writeFailed = false; okLast = false; workerDone = false;
 		{ const char* r = getenv("BANANA_RUN"); gamePid = std::string(r && *r ? r : "/run/banana") + "/game.pid"; }
 		worker = std::thread([this] { run(); });
 		return true;
@@ -160,13 +160,14 @@ namespace banana
 			{
 				const ssize_t n = write(fd, yuv.data() + off, yuv.size() - off);
 				if (n < 0 && errno == EINTR) continue;
-				if (n <= 0) { std::lock_guard<std::mutex> l(mu); quit = true; break; }
+				if (n <= 0) { std::lock_guard<std::mutex> l(mu); quit = true; writeFailed = true; break; }
 				off += (size_t)n;
 			}
 			if (off == yuv.size()) written++;
 			{ std::lock_guard<std::mutex> l(mu); if (quit) break; }
 			next += std::chrono::milliseconds(100);
 		}
+		workerDone = true;
 	}
 
 	long ScreenRec::stop()
@@ -181,7 +182,10 @@ namespace banana
 		::close(fd);
 		fd = -1;
 		int st = 0;
-		while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+		pid_t w;
+		while ((w = waitpid(pid, &st, 0)) < 0 && errno == EINTR) {}
+		// (whole only when every frame went to FFmpeg and it ended well: a full card or an encoder's error is a failure)
+		okLast = !writeFailed && w == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0;
 		pid = -1;
 		return written;
 	}

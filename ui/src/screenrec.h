@@ -6,6 +6,7 @@
 // turns the latest into YUV and writes it to FFmpeg's stdin ten times a second (the same frame again while the menu
 // is still), so the menu's own frames wait for nothing and the video keeps time. A game is never recorded: its
 // picture is in buffers the menu only lends (and on the Thor's GPU likely compressed, UBWC).
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -25,7 +26,12 @@ namespace banana
 		bool start(const std::string& roms, int tw, int th, int bw, int bh, std::string& path, std::string& why);
 		// the end: the file finished (FFmpeg waited for); the frames written
 		long stop();
-		bool on() const { return pid > 0; }
+		// recording: started and not stopped, its writer still going (FFmpeg gone - a full card, an error - ends it)
+		bool on() const { return pid > 0 && !workerDone; }
+		// FFmpeg went away while recording: stop() it and say so
+		bool dead() const { return pid > 0 && workerDone; }
+		// after stop(): whether the file is whole (every frame written, FFmpeg ended with 0)
+		bool ok() const { return okLast; }
 		// a frame the menu drew (both screens' composed pixels), taken when the last was taken 100 ms ago or more
 		void offer(const uint32_t* top, const uint32_t* bottom, double nowMs);
 		// the picture's size (even), for the tests
@@ -43,7 +49,8 @@ namespace banana
 		int fd = -1, W = 0, H = 0, tw = 0, th = 0, bw = 0, bh = 0, gap = 0;
 		double lastTaken = -1e18;
 		std::vector<uint32_t> latest;	// (the half-size frame the menu last handed over)
-		bool fresh = false, quit = false, have = false;
+		bool fresh = false, quit = false, have = false, writeFailed = false, okLast = false;
+		std::atomic<bool> workerDone{ false };
 		long written = 0;
 		std::string gamePid;	// (the menu's mark of a running game: no frames while it is there)
 		std::mutex mu;

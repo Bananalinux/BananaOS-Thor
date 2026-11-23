@@ -243,3 +243,11 @@ wr0=$(convert "$OUT/thor-a-nl0-top.png" -format '%[fx:int(1000*mean.r)]' info: 2
 wr1=$(convert "$OUT/thor-a-wall-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
 [ "${wr1:-0}" -gt $(( ${wr0:-0} + 40 )) ] 2>/dev/null || { echo "FAIL thor-a (wallpaper): the top screen isn't redder with the picture behind it ($wr0 -> $wr1)"; fail=1; }
 [ "$(compare -metric AE "$OUT/thor-a-wall-bot.png" "$OUT/thor-a-nl0-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (wallpaper): the bottom screen changed with the top's picture"; fail=1; }
+
+# A3: the per-system rate in games, Display & sound > Refresh rate in games: a system's row steps Its own -> 60 Hz and
+# keeps refresh.<system> for refresh-for (whose own reading of it is system/tests/refresh-for-test.sh)
+ta_run refreshsys "section Refresh rate in games; rowkey refresh.gba; rowstate; press right; rowstate"
+ta_check refreshsys 'rowstate: .*|Game Boy Advance|refresh.gba|.*|Its own|choice'
+ta_check refreshsys 'rowstate: .*|Game Boy Advance|refresh.gba|.*|60 Hz|choice'
+grep -q '^refresh.gba *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh per system): refresh.gba = 60 wasn't kept"; fail=1; }
+sed -i '/^refresh\./d' "$Ta/data/settings.conf"

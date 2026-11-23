@@ -1227,6 +1227,17 @@ namespace banana
 			add("Display & sound", "picture", "Top wallpaper", "A picture of your own behind the top screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_top", names, values);
 			add("Display & sound", "picture", "Bottom wallpaper", "A picture of your own behind the bottom screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_bottom", names, values);
 		}
+		if (board_() == "thor")	// (A3: the top screen's rate per system in games, refresh.<system>: refresh-for in the launchers)
+		{
+			add("Display & sound", "picture", "Refresh rate in games", "The top screen's refresh rate for each system's games. A game's own, from the quick menu, comes first.", "", "refreshgames", {}, {}, Item::PAGE);
+			const char* RG = "Refresh rate in games";
+			struct { const char* id; const char* name; } sy[] = { { "nds", "Nintendo DS" }, { "3ds", "Nintendo 3DS" }, { "gba", "Game Boy Advance" }, { "gbc", "Game Boy Color" },
+				{ "gb", "Game Boy" }, { "nes", "NES" }, { "snes", "Super Nintendo" }, { "megadrive", "Mega Drive" }, { "n64", "Nintendo 64" }, { "psx", "PlayStation" },
+				{ "psp", "PSP" }, { "gameandwatch", "Game & Watch" } };
+			for (auto& s : sy)
+				add(RG, "picture", s.name, "Its own: the rate its emulator picks. 120 Hz is smoother where the emulator runs at it; 60 Hz saves battery.", menu,
+					(std::string("refresh.") + s.id).c_str(), { "Its own", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
+		}
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1669,6 +1680,7 @@ namespace banana
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
 				// (stream A: its sub-pages)
 				{ "nightlight", "Night light" },
+				{ "refreshgames", "Refresh rate in games" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
 				// (stream D: its sub-pages)

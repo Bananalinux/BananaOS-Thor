@@ -118,6 +118,9 @@ build() {
     # the decode benchmark (bench/decode-bench.c: per-frame decode latency, V4L2 against software)
     clang --target=aarch64-unknown-linux-gnu --sysroot="$SYSROOT" -fuse-ld=lld -O2 $CPUFLAGS -Wall \
         -o "$OUT/decode-bench" "$HERE/bench/decode-bench.c" -lavcodec -lavutil
+    # the OLED panel refresh (tools/artemis-refresh.c: both screens' colour noise; run-artemis runs it)
+    clang --target=aarch64-unknown-linux-gnu --sysroot="$SYSROOT" -fuse-ld=lld -O2 $CPUFLAGS -Wall \
+        -I"$SYSROOT/usr/include/SDL2" -D_REENTRANT -o "$OUT/artemis-refresh" "$HERE/tools/artemis-refresh.c" -lSDL2
     file "$OUT/app/artemis" | grep -q 'ARM aarch64' || die "no aarch64 artemis in $OUT/app"
     echo "build: $OUT/app/artemis"
 }
@@ -128,7 +131,8 @@ bundle() {
     find "$BUNDLE" -type f \( -name '*.so*' -o -name artemis \) -exec llvm-strip --strip-unneeded {} +
     install -m 0755 "$HERE/artemis.sh" "$BUNDLE/artemis.sh"
     install -m 0755 "$OUT/decode-bench" "$BUNDLE/bin/decode-bench"
-    llvm-strip --strip-unneeded "$BUNDLE/bin/decode-bench"
+    install -m 0755 "$OUT/artemis-refresh" "$BUNDLE/bin/artemis-refresh"
+    llvm-strip --strip-unneeded "$BUNDLE/bin/decode-bench" "$BUNDLE/bin/artemis-refresh"
     mkdir -p "$BUNDLE/share"
     install -m 0644 "$SRC/LICENSE" "$BUNDLE/share/LICENSE"
     {

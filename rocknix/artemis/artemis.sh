@@ -6,9 +6,10 @@
 # (none: the app; "stream <host> <app>", "list <host> [--csv]", "pair <host>", "quit <host>").
 # Its settings and pairing keys: $HOME/.config/Artemis Desktop Project (HOME=/storage). The log: logs/artemis.log
 # (the one before as artemis.1.log); "list" prints to stdout and doesn't touch the logs.
-# The first start of this build on a handheld sets the Thor's defaults once (Artemis' own settings afterwards):
-# frame pacing and V-sync on, and the top screen's 1920x1080 at 30 Mbps where the settings still had upstream's
-# 1280x720 at 10 Mbps.
+# The first start of this build on a handheld sets the Thor's defaults once (Artemis' own settings afterwards): V-sync
+# on and frame pacing off ("balanced": measured on real streams, frame pacing added queue delay and twice the late
+# frames), and the top screen's 1920x1080 at 30 Mbps where the settings still had upstream's 1280x720 at 10 Mbps.
+# Defaults version 2 (the marker file holds it) turns off the frame pacing version 1 turned on, once.
 A=$(cd "$(dirname "$0")" && pwd)
 [ -f /etc/profile ] && . /etc/profile >/dev/null 2>&1
 export LD_LIBRARY_PATH=$A/lib
@@ -31,14 +32,19 @@ set_key() {  # set_key <key> <value>: in [General] (Artemis' keys there are uniq
         sed -i "s|^\[General\]\$|[General]\n$1=$2|" "$CONF"
     fi
 }
+if [ "$1" != list ] && [ -e "$MARK" ] && [ "$(cat "$MARK" 2>/dev/null)" != 2 ] && [ -f "$CONF" ]; then
+    # (version 1 of the defaults turned frame pacing on: off now, once)
+    set_key framepacing false
+    echo 2 > "$MARK"
+fi
 if [ "$1" != list ] && [ ! -e "$MARK" ]; then
     mkdir -p "${CONF%/*}"
     if [ ! -f "$CONF" ]; then
         # (full-screen UI: sway shows it on the top screen without a window frame)
-        printf '[General]\nuidisplaymode=2\nframepacing=true\nvsync=true\nwidth=1920\nheight=1080\nfps=60\nbitrate=30000\n' > "$CONF"
+        printf '[General]\nuidisplaymode=2\nframepacing=false\nvsync=true\nwidth=1920\nheight=1080\nfps=60\nbitrate=30000\n' > "$CONF"
     else
         grep -q '^\[General\]$' "$CONF" || sed -i '1i [General]' "$CONF"
-        set_key framepacing true
+        set_key framepacing false
         set_key vsync true
         if grep -qx 'width=1280' "$CONF" && grep -qx 'height=720' "$CONF" && grep -qx 'bitrate=10000' "$CONF"; then
             set_key width 1920
@@ -46,7 +52,7 @@ if [ "$1" != list ] && [ ! -e "$MARK" ]; then
             set_key bitrate 30000
         fi
     fi
-    : > "$MARK"
+    echo 2 > "$MARK"
 fi
 
 cd "$A" || exit 1

@@ -290,6 +290,17 @@ def write_if_changed(path, text):
     return True
 
 
+MARK = '(made by artemis-tool scan)'
+
+
+def made_by_scan(path):
+    """a tile this scan wrote (a tile of the owner's own - another app's settings, a test - is left alone)"""
+    try:
+        return MARK in open(path, encoding='utf-8').read()
+    except OSError:
+        return False
+
+
 def scan(d):
     os.makedirs(d, exist_ok=True)
     changed = 0
@@ -303,7 +314,7 @@ def scan(d):
         keep.add(TEST_TILE)
         changed += write_if_changed(os.path.join(d, TEST_TILE),
                                     '# Artemis\' test stream: a synthetic clip through the decoder, both screens and the menu, '
-                                    'no PC needed (run-artemis)\ntest = yes\n')
+                                    'no PC needed (run-artemis) ' + MARK + '\ntest = yes\n')
     for name, addr, _ in hosts:
         apps = artemis_list(name)
         if apps is None:
@@ -319,11 +330,13 @@ def scan(d):
         for app in apps:
             f = tile_name('%s (%s)' % (app, name) if several else app) + TILE_EXT
             keep.add(f)
+            if os.path.exists(os.path.join(d, f)) and not made_by_scan(os.path.join(d, f)):
+                continue   # (the owner's own tile for this app: his settings in it stay)
             changed += write_if_changed(os.path.join(d, f),
-                                        '# %s on %s, streamed by run-artemis (made by artemis-tool scan)\n'
-                                        'host = %s\naddress = %s\napp = %s\n' % (app, name, name, addr, app))
+                                        ('# %s on %s, streamed by run-artemis %s\n'
+                                         'host = %s\naddress = %s\napp = %s\n') % (app, name, MARK, name, addr, app))
     for f in os.listdir(d):
-        if f.endswith(TILE_EXT) and f not in keep:
+        if f.endswith(TILE_EXT) and f not in keep and made_by_scan(os.path.join(d, f)):
             os.remove(os.path.join(d, f))
             changed += 1
     print('scan: %d PC(s), %d tile(s), %d change(s)' % (len(hosts), len(keep), changed))

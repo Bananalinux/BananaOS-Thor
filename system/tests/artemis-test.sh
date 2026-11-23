@@ -38,6 +38,8 @@ echo \$\$ > "$T/child.pid"
 if [ -s "$T/rcs" ]; then rc=\$(head -n 1 "$T/rcs"); sed -i 1d "$T/rcs"; fi
 # (a switch to another app: the stand-in writes the next app's name as the bottom screen's menu does)
 [ -f "$T/next" ] && [ -n "\$ARTEMIS_NEXT_APP_FILE" ] && { cat "$T/next" > "\$ARTEMIS_NEXT_APP_FILE"; rm -f "$T/next"; }
+# (the bottom screen's menu asking for the panel refresh: the stand-in writes the file as Artemis does)
+[ -f "$T/askrefresh" ] && [ -n "\$ARTEMIS_REFRESH_FILE" ] && { echo asked > "\$ARTEMIS_REFRESH_FILE"; rm -f "$T/askrefresh"; }
 # (Artemis writes the file itself while the stream runs: the stand-in does too)
 [ -n "\$ARTEMIS_HOME_OWN_FILE" ] && echo "\$\$ artemis" > "\$ARTEMIS_HOME_OWN_FILE"
 exit \$rc
@@ -177,6 +179,12 @@ printf 'host = gamepc\napp = Desktop\nbitrate = 50000\nfps = 120\nresolution = 1
 printf 'host = gamepc\napp = Desktop\nbitrate = 5;reboot\nfps = -1\nresolution = 1x1;x\ncodec = H.265\npacing = fast\n' > "$T/o3.artemis"
 : > "$T/log"; ra "$T/o3.artemis"
 [ "$(head -n 1 "$T/log")" = "artemis stream gamepc Desktop" ] || bad "a tile's bad settings were taken: $(head -n 1 "$T/log")"
+# the test keys: seconds, lowlatency, panel_page reach Artemis' environment; bad values don't
+sed -i 's|^echo "title=|echo "secs=\$ARTEMIS_STREAM_SECONDS boost=\$ARTEMIS_IRIS_BOOST page=\$ARTEMIS_PANEL_PAGE" >> "'"$T"'/log"\necho "title=|' "$T/artemis/artemis.sh"
+printf 'host = gamepc\napp = Desktop\nseconds = 90\nlowlatency = off\npanel_page = stats\n' > "$T/o4.artemis"; : > "$T/log"; ra "$T/o4.artemis"
+grep -qx 'secs=90 boost=0 page=stats' "$T/log" || bad "the test keys: $(sed -n 2p "$T/log")"
+printf 'host = gamepc\napp = Desktop\nseconds = 9x\npanel_page = ../x\n' > "$T/o5.artemis"; : > "$T/log"; ra "$T/o5.artemis"
+grep -qx 'secs= boost= page=' "$T/log" || bad "bad test keys taken: $(sed -n 2p "$T/log")"
 # another app picked in the stream: the next stream is that app's, the tile's settings kept
 echo "Hades" > "$T/next"; printf '75\n0\n' > "$T/rcs"; : > "$T/log"
 ra "$T/o2.artemis"
@@ -214,6 +222,7 @@ line=$(tool summary "$T/artemis/logs/artemis.log")
 tail -n 1 "$T/artemis/logs/perf.csv" | grep -q ',1920x1080,60.00,H.264,h264_v4l2m2m (hardware; Iris at top clock),4.12,3,0.10,1190,16.66,0.40,99.2$' || bad "perf.csv: $(tail -n 1 "$T/artemis/logs/perf.csv")"
 rm -rf "$T/run/notices"; : > "$T/log"; ra stream gamepc Desktop
 notices | grep -q "decode 4.12 ms" || bad "no notice with the stream's numbers: $(notices)"
+notices | grep -q "title=Stream from gamepc|" || bad "the notice's title: $(notices)"
 printf 'summary = no\n' > "$T/data/settings.conf"; rm -rf "$T/run/notices"; ra stream gamepc Desktop
 notices | grep -q "decode" && bad "summary = no still gave a notice"
 rm -f "$T/data/settings.conf" "$T/artemis/logs/artemis.log"
@@ -274,10 +283,18 @@ grep -qx 'open = yes' "$T/data/Artemis.artemis" 2>/dev/null || bad "the app's ti
 [ "$(sed -n 's/^app = //p' "$T/data/Half Life.artemis" 2>/dev/null)" = "Half/Life" ] || bad "a name with a slash: $(ls "$T/data")"
 grep -q "3 change\|4 change" "$T/scan.out" || bad "the first scan: $(cat "$T/scan.out")"
 ra scan > "$T/scan.out"; grep -q " 0 change" "$T/scan.out" || bad "a second scan changed files: $(cat "$T/scan.out")"
+# the owner's own tiles: kept, and not overwritten when the PC has an app of that name
+printf 'host = gamepc\napp = Steam Big Picture\nfps = 120\n' > "$T/data/Steam Big Picture.artemis"
+printf 'host = gamepc\napp = Desktop\nseconds = 60\n' > "$T/data/My bench.artemis"
+ra scan > "$T/scan.out"
+grep -qx 'fps = 120' "$T/data/Steam Big Picture.artemis" || bad "scan overwrote the owner's own tile"
+[ -f "$T/data/My bench.artemis" ] || bad "scan removed a tile of the owner's own"
+rm -f "$T/data/Steam Big Picture.artemis"; ra scan > /dev/null
 rm -f "$T/apps.gamepc"; ra scan > "$T/scan.out" 2>/dev/null
 [ -f "$T/data/Desktop.artemis" ] || bad "a PC that didn't answer lost its tiles"
 printf 'Desktop\n' > "$T/apps.gamepc"; ra scan > "$T/scan.out"
 [ -f "$T/data/Steam Big Picture.artemis" ] && bad "an app the PC no longer has kept its tile"
+[ -f "$T/data/My bench.artemis" ] || bad "the owner's own tile went with the PC's app list"
 [ -f "$T/data/Desktop.artemis" ] || bad "Desktop's tile went"
 ra "$T/nothing.artemis" 2>/dev/null; [ $? = 2 ] || bad "a missing tile wasn't refused"
 
@@ -291,6 +308,32 @@ printf '#!/bin/sh\necho "local=$ARTEMIS_LOCAL_STREAM seconds=$ARTEMIS_LOCAL_SECO
 cat "$T/artemis/artemis.sh.real" > "$T/artemis/artemis.sh"
 rm -f "$T/artemis/share/test-1080p60.264"; ra scan >/dev/null
 [ -f "$T/data/Test stream.artemis" ] && bad "a Test stream tile without its clip"
+
+# the OLED panel refresh: on its own, and after a stream whose menu asked for it; not after one that didn't
+mkdir -p "$T/artemis/bin"
+printf '#!/bin/sh\necho "refresh $*" >> "%s/refresh.log"\n' "$T" > "$T/artemis/bin/artemis-refresh"; chmod +x "$T/artemis/bin/artemis-refresh"
+: > "$T/refresh.log"; ra refresh 7
+[ "$(cat "$T/refresh.log")" = "refresh 7" ] || bad "run-artemis refresh: $(cat "$T/refresh.log")"
+: > "$T/refresh.log"; ra stream gamepc Desktop
+[ -s "$T/refresh.log" ] && bad "a short stream nobody asked a refresh for got one"
+touch "$T/askrefresh"; : > "$T/refresh.log"; ra stream gamepc Desktop
+[ "$(cat "$T/refresh.log")" = "refresh 10" ] || bad "the menu's refresh after the stream: $(cat "$T/refresh.log")"
+[ -e "$T/run/artemis-refresh" ] && bad "the refresh request was left behind"
+
+# the bundle's artemis.sh: the Thor's defaults once (balanced pacing), version 1's frame pacing turned off once
+AS=$HERE/../rocknix/artemis/artemis.sh
+mkdir -p "$T/ab/bin" "$T/ah/.config/Artemis Desktop Project"; cp "$AS" "$T/ab/artemis.sh"
+printf '#!/bin/sh\necho "args:$*"\n' > "$T/ab/bin/artemis"; chmod +x "$T/ab/bin/artemis" "$T/ab/artemis.sh"
+AC="$T/ah/.config/Artemis Desktop Project/Artemis.conf"
+ARTEMIS_HOME="$T/ah" bash "$T/ab/artemis.sh" >/dev/null 2>&1
+grep -qx 'framepacing=false' "$AC" && grep -qx 'vsync=true' "$AC" && grep -qx 'width=1920' "$AC" || bad "artemis.sh's first defaults: $(tr '\n' ' ' < "$AC")"
+printf '[General]\nframepacing=true\nvsync=true\nbitrate=50000\n' > "$AC"; : > "$T/ah/.config/Artemis Desktop Project/.bananaos-thor-defaults"
+ARTEMIS_HOME="$T/ah" bash "$T/ab/artemis.sh" >/dev/null 2>&1
+grep -qx 'framepacing=false' "$AC" || bad "version 1's frame pacing wasn't turned off"
+grep -qx 'bitrate=50000' "$AC" || bad "the owner's bitrate changed"
+sed -i 's/framepacing=false/framepacing=true/' "$AC"; ARTEMIS_HOME="$T/ah" bash "$T/ab/artemis.sh" >/dev/null 2>&1
+grep -qx 'framepacing=true' "$AC" || bad "the owner's own frame pacing was turned off again"
+[ "$(ARTEMIS_HOME="$T/ah" bash "$T/ab/artemis.sh" list pc --csv)" = "args:list pc --csv" ] || bad "artemis.sh list doesn't print to stdout"
 
 # the tab: the Thor image's systems list, the ROCKNIX menu's (es-systems-to-banana.py), the theme's short name
 S=$HERE/../buildroot/board/thor/systems.conf

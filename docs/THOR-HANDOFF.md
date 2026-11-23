@@ -82,6 +82,8 @@ These conventions keep parallel work mergeable; keep using them.
 - **Tools find each other through `BANANA_LIBEXEC`**, and the run directory through `BANANA_RUN`, so tests can pass
   stand-ins. bananad does not run on the ROCKNIX route: what must work there is done by the menu or a hook.
 - **A new tool for the ROCKNIX route** goes in `rocknix/extra-tools.list`.
+- **A new tile in `buildroot/board/thor/systems.conf`** needs an entry in `android/system/launch.conf` too, even if
+  only `package = none` (hidden on the Android route): CI's Android launcher test fails on a tile without one.
 - **Temporary screen levels** go through `backlight push <who> <top> <bottom>` / `backlight pop <who>`; only the
   owner's own change uses `backlight set`.
 - **Notices**: `usr/libexec/banana/notify [--icon <glyph>] [--game] <title> [text]`.

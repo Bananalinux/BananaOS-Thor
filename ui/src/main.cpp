@@ -1365,6 +1365,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
 		else if (op == "lockpage") { settings.openLock(false); }
 		else if (op == "panelupdate") logf("panelupdate: %d", settings.gameUpdate(now) ? 1 : 0);	// a pass of the game panel's loop
+		else if (op == "backupoffer") logf("backupoffer: %s", settings.backupOffer() ? "said" : "none");
 		else if (op == "backupdue") logf("backupdue: %s", settings.backupDue() ? "started" : "not due");
 		else if (op == "lookwake") logf("lookwake: %s", settings.lockAfterWake(false) ? "locked" : "no lock asked");	// (BANANA_SLEPT fakes the sleep)
 		else if (op == "lockstate") logf("lockstate: held=%d open=%d", settings.locked() ? 1 : 0, settings.isOpen() ? 1 : 0);
@@ -2861,7 +2862,8 @@ int main(int argc, char** argv)
 	else irisToMenu(disp, be, *ui);
 	// the lock (Settings > System > Lock, the AYN Thor): asked for over the menu before anything else (stream D)
 	if (!settingsView.isOpen() && settingsView.lockSet()) { settingsView.openLock(true); logf("lock: asked at the start"); }
-	if (settingsView.backupDue()) logf("backup: weekly, started");	// (stream D: Back up every week, looked at once a start)
+	if (settingsView.backupDue()) logf("backup: weekly, started");
+	if (firstSetup) settingsView.backupOffer();	// (stream D: a backup found at the first boot is said)	// (stream D: Back up every week, looked at once a start)
 	Settings::slept();	// (the sleep watch's first look: a later one that finds a jump asks for the lock again)
 	bool lockWoke = false;	// (stream D) bananad's SIGUSR1 after a wake: the lock asked, as a clock jump does
 	bootMark("banana-ui: the menu");

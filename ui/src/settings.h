@@ -445,6 +445,7 @@ namespace banana
 		bool backupDue();	// (settings_backup.cpp) the weekly backup started when one is due: true when it was
 		std::string newestBackup(long long* when) const;
 		bool restoreBackup();
+		bool backupOffer();	// a first-time setup with a backup on the card: a notice saying where to restore it
 		bool mlEntry = false;	// (stream D) the keyboard is typing Moonlight's PC address (finishEntry hands it to moonlightPair)
 		Result moonlightPair();
 		void childGate();

@@ -271,3 +271,13 @@ td_check game-notice "game notice: Play time is up"
 grep -q "^title=Backup saved" "$Td/run/notices/"*.n 2>/dev/null || { echo "FAIL thor-d: the panel took a notice that wasn't for over a game"; fail=1; }
 cmp -s "$OUT/thor-d-gn0-bot.png" "$OUT/thor-d-gn1-bot.png" && { echo "FAIL thor-d: no notice drawn on the game panel"; fail=1; }
 sed -i '/^notices_game/d' "$Td/data/settings.conf"; rm -rf "$Td/run/notices"
+# a backup on the card at the first boot: a notice says where to restore it (none without one)
+cp "$HERE/../system/rootfs/usr/libexec/banana/notify" "$Td/libexec/notify"; rm -rf "$Td/run/notices"
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
+td_run offer "backupoffer"
+td_check offer "backupoffer: said"
+grep -qx "title=A backup is on the card" "$Td/run/notices/"*.n 2>/dev/null || { echo "FAIL thor-d: no notice about the backup found"; fail=1; }
+: > "$Td/backups.list"; rm -rf "$Td/run/notices"
+td_run offer-none "backupoffer"
+td_check offer-none "backupoffer: none"
+rm -f "$Td/libexec/notify"

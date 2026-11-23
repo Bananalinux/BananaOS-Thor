@@ -116,4 +116,17 @@ namespace banana
 		toast("Pairing with " + a, "A notice shows the PIN to type in Sunshine.", 0x6ad07a, 1, 4000);
 		return MOVED;
 	}
+
+	// the first boot of a card that has a backup (a card set up again, or its files copied back): a notice saying
+	// Settings can put it back, so a reset doesn't lose saves the owner kept
+	bool Settings::backupOffer()
+	{
+		const std::string f = newestBackup(nullptr);
+		if (f.empty()) return false;
+		const char* lx = getenv("BANANA_LIBEXEC");
+		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/notify";
+		if (system(("'" + tool + "' --icon save 'A backup is on the card' 'Settings > System > Restore the last backup puts your settings and saves back (" + f + ").' >/dev/null 2>&1").c_str()) != 0) {}
+		if (log) log("backup: offered " + f);
+		return true;
+	}
 }

@@ -388,6 +388,7 @@ namespace banana
 		gStateName = b;
 		gStateBase = stateDir + "/" + b;
 		gRomFile = rom.substr(rom.find_last_of('/') + 1);
+		gRomPath = rom;
 	}
 
 	void Settings::gameStatesScan()

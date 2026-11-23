@@ -122,6 +122,7 @@ namespace banana
 		for (int i = 0; i < (int)items.size(); i++) if (items[i].key == "night_light" && !items[i].values.empty()) qRows.push_back(i);	// (Night light: Off, On, By the clock)
 		if (screenshot && !gRomFile.empty()) qRows.push_back(-3);	// (Screenshot: both screens as one picture, the game's where it can be read)
 		// (stream B: its rows and tiles of the quick menu)
+		if (!gRomPath.empty() && gameProfiles()) qRows.push_back(-4);	// (Game profile: its own page, this game's fan, lights, screens)
 		// (stream C: its rows and tiles of the quick menu)
 		// (stream D: its rows and tiles of the quick menu)
 		qSel = 0;
@@ -137,6 +138,7 @@ namespace banana
 		for (int q : qRows)
 		{
 			if (q == -3) { r += " screenshot"; continue; }
+			if (q == -4) { r += " profile"; continue; }	// (stream B)
 			if (q == -2) { r += " quit"; continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
@@ -150,6 +152,7 @@ namespace banana
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
 		if (q == -3) { close(); if (screenshot) screenshot(); return CLOSED; }
+		if (q == -4) { openGameProfile(gRomPath, gStateName); return MOVED; }	// (stream B: the game's profile)
 		if (q == -2) return QUIT_GAME;
 		if (q < 0)
 		{
@@ -321,6 +324,7 @@ namespace banana
 			bool slider = false;
 			float frac = 0;
 			if (q == -3) { label = "Screenshot"; value = ""; } else
+			if (q == -4) { label = "Game profile"; value = "Fan, lights, screens"; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
@@ -341,6 +345,7 @@ namespace banana
 				const Item& it = q < 0 ? tmp : items[q];
 				if (q < 0) { tmp.key = q == -2 ? "quit" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				if (q == -3) tmp.key = "screenshot";
+				if (q == -4) tmp.key = "sliders";	// (stream B)
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -485,6 +490,7 @@ namespace banana
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
 			if (q == -3) { label = "Screenshot"; value = "Both screens"; g = "save"; lit = false; } else
+			if (q == -4) { label = "Game profile"; value = "This game's"; g = "sliders"; lit = false; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else

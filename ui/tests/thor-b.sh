@@ -98,3 +98,15 @@ grep -q "^fan_curve = 46:5,55:25,60:30,75:70,85:100" "$Tb/data/settings.conf" &&
     { echo "FAIL thor-b: the fan curve not kept: $(grep '^fan' "$Tb/data/settings.conf" | tr '\n' ' ')"; fail=1; }
 sleep 0.3; grep -qx "handheld fan custom" "$Tb/handheld-calls" 2>/dev/null || { echo "FAIL thor-b: no 'handheld fan custom' ($(cat "$Tb/handheld-calls" 2>/dev/null))"; fail=1; }
 for s in top bot; do [ -f "$OUT/thor-b-fancurve-$s.png" ] || { echo "FAIL thor-b: no fancurve-$s.png"; fail=1; }; done
+
+# B4: a game's profile page (the game page's Game profile row and the quick menu's tile open it): each row from "As in
+# Settings"; Back keeps the choices through game-profile set (a stand-in here)
+printf '#!/bin/sh\n[ "$1" = get ] && { echo leds=red; exit 0; }\necho "game-profile $*" >> "%s/profile-calls"\n' "$Tb" > "$Tb/libexec/game-profile"; chmod +x "$Tb/libexec/game-profile"
+rm -f "$Tb/profile-calls"
+tb_run profile "gameprofile /roms/psx/Peel Quest.chd; shot profile; press right; press right; press down; press down; press down; press left; profilestate; press b; profilestate; quick /roms/psx/Peel Quest.chd; quickstate"
+tb_check profile "gameprofile: sel=0 fan=- leds=red leds_level=- brightness=- refresh=-"
+tb_check profile "profilestate: sel=3 fan=moderate leds=red leds_level=- brightness=100 refresh=-"
+tb_check profile "quickstate: .* profile"
+grep -qx "game-profile set /roms/psx/Peel Quest.chd fan=moderate leds=red leds_level= brightness=100 refresh=" "$Tb/profile-calls" 2>/dev/null ||
+    { echo "FAIL thor-b: profile not kept ($(cat "$Tb/profile-calls" 2>/dev/null))"; fail=1; }
+for s in top bot; do [ -f "$OUT/thor-b-profile-$s.png" ] || { echo "FAIL thor-b: no profile-$s.png"; fail=1; }; done

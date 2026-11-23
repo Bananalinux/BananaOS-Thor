@@ -219,3 +219,11 @@ td_check weekly-none "backupdue: started"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(grep -c '^make$' "$Td/backup.log" 2>/dev/null)" = 2 ] && break; sleep 0.2; done
 [ "$(grep -c '^make$' "$Td/backup.log")" = 2 ] || { echo "FAIL thor-d: the weekly backups made: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
 sed -i '/^backup_weekly/d' "$Td/data/settings.conf"
+
+# ---- D7 balance: the row runs sound-server balance with the step chosen (a stand-in here) ----
+rm -f "$Td/sound.log"
+td_run balance "section Display & sound; rowkey sound_balance; rowstate; press right; wait 300; rowstate"
+td_check balance "Display & sound|Balance|sound_balance|.*|Right 25%|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/sound.log" 2>/dev/null)" = "balance 25" ] || { echo "FAIL thor-d: Balance didn't run sound-server balance 25: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
+sed -i '/^sound_balance/d' "$Td/data/settings.conf"

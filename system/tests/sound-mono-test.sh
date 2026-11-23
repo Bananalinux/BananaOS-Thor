@@ -15,5 +15,19 @@ ss() { env PATH="$T/bin:$PATH" BANANA_DATA="$T/data" PIPEWIRE_RUNTIME_DIR="$T/pw
 echo "sound_mono = on" > "$T/data/settings.conf"; : > "$T/log"; ss mono >/dev/null
 grep -q "mono true$" "$T/log" || bad "the card's sound_mono = on not applied: $(cat "$T/log")"
 touch "$T/refuse"; ss mono on 2>/dev/null && bad "WirePlumber refusing wasn't an error"
+# balance: the default output's channel volumes from its level (0.50, cubic: 0.125) and the side made quieter
+rm -f "$T/refuse"
+cat > "$T/bin/wpctl" <<SH
+#!/bin/sh
+echo "wpctl \$*" >> "$T/log"
+case \$1 in inspect) echo "id 45, type PipeWire:Interface:Node" ;; get-volume) echo "Volume: 0.50" ;; esac
+SH
+printf '#!/bin/sh\necho "pw-cli $*" >> "%s/log"\n' "$T" > "$T/bin/pw-cli"; chmod +x "$T/bin/"*
+: > "$T/log"; ss balance 50 >/dev/null || bad "balance 50 failed"
+grep -qx "pw-cli set-param 45 Props { channelVolumes: \[ 0.0625, 0.1250 \] }" "$T/log" || bad "balance 50: $(grep pw-cli "$T/log")"
+: > "$T/log"; ss balance -100 >/dev/null
+grep -qx "pw-cli set-param 45 Props { channelVolumes: \[ 0.1250, 0.0000 \] }" "$T/log" || bad "balance -100: $(grep pw-cli "$T/log")"
+echo "sound_balance = 0" > "$T/data/settings.conf"; : > "$T/log"; ss balance >/dev/null
+grep -qx "pw-cli set-param 45 Props { channelVolumes: \[ 0.1250, 0.1250 \] }" "$T/log" || bad "the card's centre: $(grep pw-cli "$T/log")"
 [ $fail = 0 ] && echo "sound-mono: all checks passed"
 exit $fail

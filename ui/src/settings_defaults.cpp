@@ -103,6 +103,7 @@ namespace banana
 			{ "flight", "off", ENUM, ON_OFF, 0, 0 },
 			{ "vpn", "off", ENUM, ON_OFF, 0, 0 },
 			{ "backup_weekly", "off", ENUM, ON_OFF, 0, 0 },
+			{ "sound_balance", "0", INTEGER, nullptr, -100, 100 },
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },

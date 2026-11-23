@@ -101,7 +101,9 @@ start "poweroff_after_sleep_minutes = 0.02"
 echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1
 for i in $(seq 60); do [ $POWEROFF = 1 ] && break; sleep 0.1; done
 [ $POWEROFF = 1 ] && ok "shut down after its time" || bad "no shutdown in stand-by"
-kill -0 $GAME 2>/dev/null && bad "the game wasn't told to quit" || ok "the game told to quit first"
+# (gone, or ended and not yet reaped by this shell: a zombie still answers kill -0; up to 5 s under load)
+ended() { for i in $(seq 50); do st=$(awk '{print $3}' /proc/$1/stat 2>/dev/null); [ -z "$st" ] || [ "$st" = Z ] && return 0; sleep 0.1; done; return 1; }
+ended $GAME && ok "the game told to quit first" || bad "the game wasn't told to quit"
 stop; POWEROFF=0; echo 0 > /run/test/lid
 setsid sleep 600 & GAME=$!; sleep 0.1; echo $GAME > /run/banana/game.pid
 

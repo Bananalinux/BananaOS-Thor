@@ -1212,6 +1212,11 @@ namespace banana
 			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
 		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")
+		{
+			add("Sleep & power", "moon", "Monitor strip in games", "The processor, graphics, fan, watts and battery along the top of the bottom screen while a game plays on the other.", menu, "monitor_strip", { "Off", "On" }, { "off", "on" });
+			add("Sleep & power", "moon", "Performance log", "The same meters every 2 seconds into banana/logs on the card, for comparing settings. Press A twice to start or stop it.", "", "perf_log", { perfLogOn() ? "Recording" : "Off" }, { "" }, Item::ACTION);
+		}
 		if (itemByKey("fan")) add("Fan, lights & speed", "gear", "Fan curve", "Your own fan curve: five points, and the temperature it follows.", "", "fan_curve_page", {}, {}, Item::PAGE);
 		if (board_() == "thor")
 		{
@@ -1815,6 +1820,7 @@ namespace banana
 				for (auto& x : items) if (x.file.find("retroarch.cfg") != std::string::npos) load(x);
 				return MOVED;
 			}
+			if (it.key == "perf_log") { armed = -1; perfLogToggle(); for (auto& x : items) if (x.key == "perf_log") x.names = { perfLogOn() ? "Recording" : "Off" }; return MOVED; }	// (stream B)
 			if (it.key == "hs_forget")
 			{
 				armed = -1;

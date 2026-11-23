@@ -1346,6 +1346,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "batterypage") { const bool ok = openPage(settings, "battery"); logf("batterypage %s: %s", ok ? "open" : "none", settings.batteryState().c_str()); }	// Sleep & power > Battery
 		else if (op == "gameprofile") { std::string rom; std::getline(cs >> std::ws, rom); settings.openGameProfile(rom, rom.substr(rom.rfind('/') + 1)); logf("gameprofile: %s", settings.gameProfileState().c_str()); }	// a game's profile page
+		else if (op == "togglestrip") { toggleMonitorStrip(); settings.gameUpdate(now); logf("togglestrip: %s", settings.stripOn() ? "on" : "off"); }	// the Home combination's function
+		else if (op == "stripstate") { settings.gameUpdate(now); logf("stripstate: %s %s", settings.stripOn() ? "on" : "off", settings.stripText().c_str()); }
 		else if (op == "profilestate") logf("profilestate: %s", settings.gameProfileState().c_str());
 		else if (op == "fanstate") logf("fanstate: %s", settings.fanCurveState().c_str());	// the fan curve's page
 		else if (op == "batterystate") logf("batterystate: %s", settings.batteryState().c_str());

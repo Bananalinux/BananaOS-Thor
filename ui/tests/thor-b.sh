@@ -110,3 +110,28 @@ tb_check profile "quickstate: .* profile"
 grep -qx "game-profile set /roms/psx/Peel Quest.chd fan=moderate leds=red leds_level= brightness=100 refresh=" "$Tb/profile-calls" 2>/dev/null ||
     { echo "FAIL thor-b: profile not kept ($(cat "$Tb/profile-calls" 2>/dev/null))"; fail=1; }
 for s in top bot; do [ -f "$OUT/thor-b-profile-$s.png" ] || { echo "FAIL thor-b: no profile-$s.png"; fail=1; }; done
+
+# B6: the monitor strip on the game panel (toggleMonitorStrip(), the verb togglestrip; Settings' row keeps the same
+# key), the meters from a stand-in sysstat in the header's place; and the Performance log row (sysstat --log)
+cat > "$Tb/libexec/sysstat" <<SH
+#!/bin/sh
+if [ "\$1" = --log ]; then echo "sysstat \$*" >> "$Tb/sysstat-calls"; if [ "\$2" = stop ]; then rm -f "$Tb/run/sysstat-log.pid"; else echo 1 > "$Tb/run/sysstat-log.pid"; fi; exit 0; fi
+printf 'cpu=34\ncpu_c=61\ngpu_c=57\nfan_pct=35\nfan_rpm=4200\npower_mw=-6100\nbattery=72\nmem_pct=41\n'
+SH
+chmod +x "$Tb/libexec/sysstat"; rm -f "$Tb/sysstat-calls" "$Tb/run/sysstat-log.pid"
+sed -i '/^monitor_strip *=/d' "$Tb/data/settings.conf"
+tb_run strip "gamepanel 1 /roms/gba/none.gba; stripstate; gshot strip-off; togglestrip; wait 50; stripstate; gshot strip-on; togglestrip; stripstate" BANANA_SYSSTAT="$Tb/libexec/sysstat"
+tb_check strip "stripstate: off"
+tb_check strip "togglestrip: on"
+tb_check strip "stripstate: on CPU 34% 61° *GPU 57° *Fan 35% *6.1 W *72% *RAM 41%"
+tb_check strip "togglestrip: off"
+if [ -f "$OUT/thor-b-strip-on-bot.png" ] && [ -f "$OUT/thor-b-strip-off-bot.png" ]; then
+    d=$(compare -metric AE "$OUT/thor-b-strip-on-bot.png" "$OUT/thor-b-strip-off-bot.png" null: 2>&1 | cut -d' ' -f1)
+    [ "${d%.*}" -gt 2000 ] 2>/dev/null || { echo "FAIL thor-b: the strip not drawn ($d pixels differ)"; fail=1; }
+else echo "FAIL thor-b: no strip shots"; fail=1; fi
+tb_run perflog "section Sleep & power; rowkey monitor_strip; rowstate; rowkey perf_log; rowstate; press a; press a; rowstate; press a; press a; rowstate" BANANA_SYSSTAT="$Tb/libexec/sysstat"
+tb_check perflog "rowstate: row .*|Monitor strip in games|monitor_strip|.*|Off|choice"
+tb_check perflog "rowstate: row .*|Performance log|perf_log||Off|action"
+tb_check perflog "rowstate: row .*|Performance log|perf_log||Recording|action"
+grep -q "^sysstat --log .*/logs/meters-.*\.log$" "$Tb/sysstat-calls" 2>/dev/null && grep -qx "sysstat --log stop" "$Tb/sysstat-calls" ||
+    { echo "FAIL thor-b: the log's calls: $(tr '\n' '|' < "$Tb/sysstat-calls" 2>/dev/null)"; fail=1; }

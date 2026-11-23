@@ -39,6 +39,9 @@ namespace banana
 {
 	struct SPal;	// (settings_draw.h: the palette)
 	class VirtualKeyboard;	// (vkbd.h: the panel's keyboard, on /dev/uinput)
+	// the monitor strip on the game panel on or off (settings.conf's monitor_strip; stream B, settings_gamepanel.cpp):
+	// for a Home combination (stream C)
+	void toggleMonitorStrip();
 	class Settings
 	{
 	public:
@@ -414,6 +417,17 @@ namespace banana
 		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
 		void openBattery();
 		std::string batteryState() const;
+		// the monitor strip on the game panel (settings_gamepanel.cpp: toggleMonitorStrip() flips it)
+		std::string stripText() const;
+		bool perfLogOn() const;
+		void perfLogToggle();
+		bool stripOn() const { return gStrip; }
+		bool stripPoll(double t);
+		bool gStrip = false;
+		double gStripAt = 0;
+		long gStripSeen = -1;
+		std::map<std::string, std::string> gStripStats;
+		void gameStripEnd(const SPal& p);
 		// a game's profile (settings_gameprofile.cpp): from the game page and the quick menu
 		void openGameProfile(const std::string& rom, const std::string& title);
 		std::string gameProfileState() const;

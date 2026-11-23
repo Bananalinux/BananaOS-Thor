@@ -292,3 +292,39 @@ echo "saver 300 300" > "$Ta/run/backlight-push"
 ta_run rgdsbright2 "section Display & sound; rowkey top; press left" BANANA_BOARD=rgds
 grep -q '^set 0 ' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (rgds brightness): a pushed level present, the tool wasn't asked"; fail=1; }
 rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/backlight-push"
+
+# Text size Large in Files (its rows on the bottom screen, its page's explanation on the top) and in the first-time
+# setup (a slide's explanation, where it fits above the slide's own rows): each differs from Normal
+echo "text_size = large" >> "$Ta/data/settings.conf"
+ta_run fmlarge "filesat $Ta/screenshots; wait 200; shot fmlarge; setup; wait 200; shot sularge"
+sed -i '/^text_size/d' "$Ta/data/settings.conf"
+ta_run fmnormal "filesat $Ta/screenshots; wait 200; shot fmnormal; setup; wait 200; shot sunormal"
+ta_bigger() { [ "$(compare -metric AE "$OUT/thor-a-$1.png" "$OUT/thor-a-$2.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 500 ] 2>/dev/null || { echo "FAIL thor-a (text size): $3 not larger at Large"; fail=1; }; }
+ta_bigger fmlarge-bot fmnormal-bot "Files' rows"
+ta_bigger fmlarge-top fmnormal-top "Files' explanation"
+ta_bigger sularge-top sunormal-top "the setup's explanation"
+
+# A7: recording the menu's screens. The composition and YUV unit-tested; then the menu's own picture through the
+# host's FFmpeg (the image's is the same program, every native encoder, no libswscale: the frames go as YUV): an
+# MPEG-4 file in recordings on the card at half size (960 x 1106 here) with the menu's top screen in it; no frames
+# while a game runs (run/game.pid); a missing FFmpeg is said, not crashed on
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/screenrec-test" "$HERE/tests/screenrec-test.cpp" "$HERE/src/screenrec.cpp" -lpthread 2> "$OUT/thor-a-srt-build.log" &&
+    "$Ta/rft/screenrec-test" > "$OUT/thor-a-srt.log" 2>&1 && grep -q 'screenrec-test: all passed' "$OUT/thor-a-srt.log" ||
+    { echo "FAIL thor-a (screenrec-test): $(tail -3 "$OUT/thor-a-srt-build.log" "$OUT/thor-a-srt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
+    rm -rf "$Ta/recordings"
+    ta_run rec "home 0; wait 600; record start; shot recshot; record frame; wait 500; record frame; record stop"
+    ta_check rec 'record: stopped, [1-9][0-9]* frames, 960x1106'
+    rf=$(ls "$Ta/recordings/"*.mp4 2>/dev/null | head -n 1)
+    [ "$(ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$rf" 2>/dev/null)" = "mpeg4,960,1106" ] || { echo "FAIL thor-a (recording): '$rf' isn't a 960x1106 MPEG-4 video"; fail=1; }
+    ffmpeg -v error -i "$rf" -frames:v 1 -y "$Ta/rft/recframe.png" 2>/dev/null
+    rm1=$(convert "$Ta/rft/recframe.png" -crop 960x540+0+0 -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+    rm0=$(convert "$OUT/thor-a-recshot-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+    [ -n "$rm1" ] && [ "$rm1" -gt 3 ] && [ $(( rm1 - rm0 )) -lt 15 ] && [ $(( rm0 - rm1 )) -lt 15 ] || { echo "FAIL thor-a (recording): its first frame isn't the menu's top screen (red $rm1, the screen's $rm0)"; fail=1; }
+    rm -rf "$Ta/recordings"; : > "$Ta/run/game.pid"
+    ta_run recgame "home 0; record start; record frame; wait 500; record stop"
+    rm -f "$Ta/run/game.pid"
+    ta_check recgame 'record: stopped, 0 frames'
+else echo "thor-a: no ffmpeg/ffprobe here: the recording's file checks skipped"; fi
+ta_run recnone "home 0; record start" BANANA_FFMPEG=/nonexistent/ffmpeg
+ta_check recnone 'record: /nonexistent/ffmpeg: No such file'

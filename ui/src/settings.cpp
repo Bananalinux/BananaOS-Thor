@@ -1247,6 +1247,8 @@ namespace banana
 				{ "Normal", "Large" }, { "normal", "large" });
 			textLarge = getConfValue(menu, "text_size", "normal") == "large";
 		}
+		if (board_() == "thor")	// (A7: recording the menu's screens to the card, screenrec.h)
+			add("Display & sound", "picture", "Record the screens", "Starts or stops recording the menu on both screens to a video in recordings on the card. Games aren't recorded.", "", "screenrec", {}, {}, Item::PAGE);
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1796,6 +1798,7 @@ namespace banana
 			if (it.key == "scrape") { startScrape(); return MOVED; }
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
+			if (it.key == "screenrec") { if (screenRecToggle) message = screenRecToggle(); return MOVED; }
 			// (stream B: its PAGE rows that open a page of their own)
 			if (it.key == "fan_curve_page") { openFanCurve(); return MOVED; }
 			if (it.key == "battery_page") { openBattery(); return MOVED; }
@@ -7851,7 +7854,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			// (Home server paired: the pairing's own words are done with)
 			const bool msg = !message.empty() && !(sl == SL_HOME && !homeServer().empty());
 			if (sl == SL_STEAM && steamQrShown() && !steamQrRows.empty()) drawSteamQr(50, y);	// (the app's code and the steps instead)
-			else wrapped(msg ? message : help, 20, 50, y, 540, 4, p.muted);
+			else { const std::string& w = msg ? message : help; const float z = sizeFor(w, 20, 540, 312 - y - 6); wrapped(w, z, 50, y, 540, 4, p.muted); }	// (Text size Large where it fits: stream A)
 			y = 312;
 			if (sl == SL_WIFI && (testing || tLink >= 0))
 			{

@@ -150,4 +150,17 @@ namespace banana
 		be->draw(picTex, std::round(X(x + (w - dw) / 2)), std::round(X(y + (h - dh) / 2)), std::round(X(dw)), std::round(X(dh)), rnds::Color(1, 1, 1, 1));
 		return true;
 	}
+
+	float Settings::sizeFor(const std::string& t, float normal, float width, float height) const
+	{
+		if (!textLarge || t.empty()) return normal;
+		const float big = std::round(normal * 7 / 6);
+		rnds::TextStyle st;
+		st.font = B ? B : R;
+		st.size = big;
+		if (!st.font) return normal;
+		const int lines = (int)rnds::layoutWrap(rnds::utf8to32(t), st, (int)width, 0).size();
+		// (lines one and a half high, the material look's, the larger of the two looks')
+		return (lines - 1) * big * 1.5f + big * 1.3f <= height ? big : normal;
+	}
 }

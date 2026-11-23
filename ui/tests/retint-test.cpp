@@ -25,6 +25,13 @@ int main()
 	check(Display::softTint(w, true).none(), "the CRTC's matrix on: no tint in software");
 	check(Display::softTint(w, false) == w, "no matrix: the tint in software");
 	check(!d.ctmOn[0] && !d.ctmOn[1], "no display: no matrix set");
+	// a game lent the monitor (Games on the monitor when docked): its screenshot and its colour matrix follow it to the
+	// monitor's CRTC; the bottom screen's, and the top's when not lent, stay the panels'
+	check(Display::crtcFor(0, true, 77, 11) == 77, "the top's game on the monitor: the monitor's CRTC");
+	check(Display::crtcFor(0, false, 77, 11) == 11, "not lent: the top panel's");
+	check(Display::crtcFor(1, true, 77, 22) == 22, "the bottom screen: always its panel's");
+	check(Display::crtcFor(0, true, 0, 11) == 11, "no monitor: the panel's");
+	check(!d.extGame, "no display: no game on the monitor");
 	if (!failed) printf("retint-test: all passed\n");
 	return failed ? 1 : 0;
 }

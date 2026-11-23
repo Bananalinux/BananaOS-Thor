@@ -308,6 +308,9 @@ look at there.
   top screen the monitor instead of the top panel. The menu keeps `/run/banana/docked` while docked. Never tried.
 - **Wallpapers**: a picture of your own from `banana/wallpapers` behind each screen of the Thor's themes, at 40%.
   **Text size** Large: Settings' rows and explanations larger where they fit.
+- **Record the screens** (Display & sound): the menu on both screens to `recordings/` on the card as an MPEG-4 video,
+  half size, 10 frames a second, through the image's FFmpeg; games are never recorded. To look at: whether the
+  encoder keeps up on the Thor's CPU.
 
 ## Building it
 

@@ -15,7 +15,8 @@ case "\$1" in get) cat "$T/level\$2" ;; set) echo "\$3" > "$T/level\$2" ;; esac
 B
 chmod +x "$T/backlight"
 levels() { echo "$(cat "$T/level0") $(cat "$T/level1")"; }
-run() { BANANA_LIBEXEC=$T sh "$H" "$@"; }
+run() { BANANA_LIBEXEC=$T BANANA_RUN=$T/run sh "$H" "$@"; }
+mkdir -p "$T/run"
 
 echo 500 > "$T/level0"; echo 300 > "$T/level1"
 run brighter; check "$(levels)" "600 400" "brighter: both screens a tenth up"
@@ -25,6 +26,12 @@ run brighter; check "$(cat "$T/level0")" "1000" "never over the top"
 echo 40 > "$T/level1"; run dimmer; check "$(cat "$T/level1")" "10" "never dark"
 echo x > "$T/level1"; echo 500 > "$T/level0"
 run brighter; check "$(levels)" "600 x" "a screen whose level isn't a number is left"
+# (review finding: a screen a game darkened isn't lit, nor its level kept as the owner's)
+echo 500 > "$T/level0"; echo 0 > "$T/level1"
+run brighter; check "$(levels)" "600 0" "a screen at 0 (dark for the game) left dark"
+echo 400 > "$T/level1"; : > "$T/run/backlight-off-1"
+run dimmer; check "$(levels)" "500 400" "a screen backlight marks dark left as it is"
+rm -f "$T/run/backlight-off-1"
 run screenshot 2>/dev/null; check $? 2 "a screenshot is the menu's own (main.cpp), not this tool's"
 run nonsense 2>/dev/null; check $? 2 "anything else: usage"
 

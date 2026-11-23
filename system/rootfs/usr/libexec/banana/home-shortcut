@@ -6,11 +6,15 @@
 #   home-shortcut brighter|dimmer   both screens a tenth of the way up or down (backlight: the level each screen keeps)
 # (BANANA_LIBEXEC: another libexec, the tests')
 L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+RUN=${BANANA_RUN:-/run/banana}
 case "$1" in
 brighter|dimmer)
     for s in 0 1; do
+        # (a screen a game darkened is left dark: backlight's own mark of it, or a level of 0; lighting it would also
+        # keep the tenth as the owner's level)
+        [ -e "$RUN/backlight-off-$s" ] && continue
         v=$("$L/backlight" get $s 2>/dev/null) || continue
-        case $v in ''|*[!0-9]*) continue ;; esac
+        case $v in ''|*[!0-9]*|0) continue ;; esac
         if [ "$1" = brighter ]; then v=$((v + 100)); else v=$((v - 100)); fi
         # (never dark: the dimmest is a hundredth, as the Settings rows' lowest step)
         [ $v -gt 1000 ] && v=1000

@@ -50,7 +50,7 @@ namespace banana
 		if (log) log(std::string("backup restore ") + f + (ok ? ": done" : ": failed"));
 		if (!ok) { toast("The backup couldn't be restored", f, 0xffb340, 2, 4000); return false; }
 		// (the settings and saves on the card are the backup's now: the menu starts again to read them; init brings it back)
-		if (!getenv("BANANA_SAFE_NORESTART")) kill(getpid(), SIGTERM);
+		if (!getenv("BANANA_SAFE_NORESTART")) kill(getpid(), SIGINT);
 		return true;
 	}
 

@@ -1769,7 +1769,7 @@ namespace banana
 				armed = -1;
 				std::ofstream(data + "/safe-next") << "menu\n";
 				if (log) log("safe-next written");
-				if (!getenv("BANANA_SAFE_NORESTART")) kill(getpid(), SIGTERM);
+				if (!getenv("BANANA_SAFE_NORESTART")) kill(getpid(), SIGINT);	// (not SIGTERM: that is a shutdown's, with its animation)
 				return MOVED;
 			}
 			if (it.key == "sleep")

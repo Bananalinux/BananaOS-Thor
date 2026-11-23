@@ -1903,14 +1903,14 @@ static int quiet_scan(void)
 
 /* L2 and R2 as analog triggers (the AYN Thor's pad: ABS_Z and ABS_RZ, no BTN_TL2/BTN_TR2): pulled past 60 % of their
  * travel they are pressed, let back under 40 % released, and a press does what BTN_TL2/BTN_TR2 would (ra_button).
- * Only on a board whose hardware profile says its pad has them (HW_ANALOG_TRIGGERS=yes, BANANA_ANALOG_TRIGGERS=1 through
- * hw-env: the Thor), and only an axis that rests at its low end when it is opened (within a tenth of its travel): a
- * generic pad's right stick on Z/Rz (DragonRise, DInput pads: 0-255 centred at 128) is never taken for a trigger, so
- * the RG DS and any pad plugged in keep their sticks. trig_lo/trig_hi: the thresholds per device and axis, hi 0 for
- * none. (BANANAD_TEST_TRIGGERS="<min> <max> <value>[,<min> <max> <value>]": the sleep test's FIFO pad's Z and Rz, the
- * absinfo a FIFO can't report) */
+ * Only the built-in pad the board's hardware profile names (HW_ANALOG_TRIGGERS="<its input name>", BANANA_ANALOG_TRIGGERS
+ * through hw-env: the Thor's "AYN Odin2 Gamepad"), and only an axis that rests at its low end when it is opened
+ * (within a tenth of its travel): a generic pad plugged in is never taken for one (its right stick on Z/Rz,
+ * DragonRise or DInput, 0-255, reads 0 before its first report), and the RG DS has none. trig_lo/trig_hi: the thresholds per device and axis, hi 0 for
+ * none. (BANANAD_TEST_TRIGGERS="<min> <max> <value>[,<min> <max> <value>]" and BANANAD_TEST_PADNAME: the sleep test's
+ * FIFO pad's Z and Rz and its name, which a FIFO can't report) */
 static int trig_lo[MAXDEV][2], trig_hi[MAXDEV][2], trig_on[MAXDEV][2];
-static int trig_board(void) { const char *e = getenv("BANANA_ANALOG_TRIGGERS"); return e && (!strcmp(e, "1") || !strcmp(e, "yes")); }
+static const char *trig_pad(void) { const char *e = getenv("BANANA_ANALOG_TRIGGERS"); return e && *e ? e : NULL; }
 /* an axis taken as a trigger: from 0 up, and at rest at its low end now */
 static int trig_axis(int i, int a, int mn, int mx, int value)
 {
@@ -1922,9 +1922,12 @@ static int trig_axis(int i, int a, int mn, int mx, int value)
 static void trig_probe(int i, int fd)
 {
 	trig_hi[i][0] = trig_hi[i][1] = trig_on[i][0] = trig_on[i][1] = 0;
-	if (!trig_board()) return;
+	const char *pad = trig_pad();
+	if (!pad) return;
 	const char *t = getenv("BANANAD_TEST_TRIGGERS");
 	if (t && i == 0) {
+		const char *nm = getenv("BANANAD_TEST_PADNAME");
+		if (!nm || strcmp(nm, pad)) return;
 		int mn, mx, v;
 		for (int a = 0; a < 2 && t; a++) {
 			if (sscanf(t, "%d %d %d", &mn, &mx, &v) == 3) trig_axis(i, a, mn, mx, v);
@@ -1932,6 +1935,8 @@ static void trig_probe(int i, int fd)
 		}
 		return;
 	}
+	char name[128] = "";
+	if (ioctl(fd, EVIOCGNAME(sizeof name - 1), name) < 0 || strcmp(name, pad)) return;	/* (the built-in pad only) */
 	unsigned long keys[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 }, abs[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 };
 	if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) return;
 	ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);

@@ -96,14 +96,24 @@ echo 0 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Discharging >
 # ROCKNIX's route: the menu's start script puts the kept limit in force at each boot too
 grep -q '^/usr/libexec/banana/battery limit' rocknix/packages/ui/banana-frontend/sources/start_banana.sh || bad "start_banana.sh doesn't apply the charge limit"
 # the owner's level, not what a screen shows: one a game darkened (0 now) still gets half its own; none kept: left alone
-rm -f "$T/run/saver"; : > "$S/calls"; echo "800 0" > "$T/data/backlight"; echo 20 > "$B/capacity"
-sv saver-check; grep -qx "backlight push saver 400 -" "$S/calls" || bad "saver from the kept levels: $(tr '\n' '|' < "$S/calls")"
+# (read as bananad's read_pair: a 0 is the other screen's level, one number is both's, no file the levels shown now)
+for kv in "800 0:400 400" "1000:500 500" "0 600:300 300" ":300 300"; do
+    rm -f "$T/run/saver"; : > "$S/calls"; echo 20 > "$B/capacity"
+    if [ -n "${kv%%:*}" ]; then echo "${kv%%:*}" > "$T/data/backlight"; else rm -f "$T/data/backlight"; fi
+    sv saver-check; grep -qx "backlight push saver ${kv#*:}" "$S/calls" || bad "saver from the kept '${kv%%:*}': $(tr '\n' '|' < "$S/calls")"
+done
 # two checks at once (the menu's sample and bananad's): one push, one notice
 rm -f "$T/run/saver"; : > "$S/calls"
 printf '#!/bin/sh\necho "backlight $*" >> "%s/calls"\nsleep 0.5\nexit 0\n' "$S" > "$S/backlight"
 sv saver-check & sv saver-check; wait
 [ "$(grep -c '^backlight push' "$S/calls")" = 1 ] && [ "$(grep -c '^notify' "$S/calls")" = 1 ] || bad "two checks at once: $(tr '\n' '|' < "$S/calls")"
 rm -f "$T/run/saver"; echo 72 > "$B/capacity"
+# the lock isn't left held by a child that runs on (handheld leds' breathing or battery loop, in the background)
+rm -f "$T/run/saver"; echo 20 > "$B/capacity"
+printf '#!/bin/sh\necho "handheld $*" >> "%s/calls"\n( sleep 30 ) >/dev/null 2>&1 &\necho $! >> "%s/loops"\nexit 0\n' "$S" "$S" > "$S/handheld"
+sv saver-check
+if command -v flock >/dev/null 2>&1; then flock -n "$T/run/saver.lock" true || bad "the saver's lock stays held by a background child"; fi
+for p in $(cat "$S/loops" 2>/dev/null); do kill "$p" 2>/dev/null; done; rm -f "$T/run/saver"; echo 72 > "$B/capacity"
 # ROCKNIX's route: the saver's lights-off goes through ROCKNIX's ledcontrol and its own led.color setting, which its
 # sleep hooks turn off before a sleep (quirks/platforms/SM8550/sleep.d/pre/001-led) and, as far as can be told from
 # here (ROCKNIX's hooks aren't in this repo: unverified), put back from that setting after: so "off" it stays

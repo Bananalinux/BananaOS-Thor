@@ -9,7 +9,7 @@ EV_ABS=3 ABS_Z=2 ABS_RZ=5
 cmd() { head -n 1 /run/banana/retroarch.cmd 2>/dev/null; }
 printf 'l2 SAVE_STATE\nr2 LOAD_STATE\n' > /run/banana/ra-buttons
 echo "triggers 1. the Thor: L2 and R2 from the triggers' axes, once a pull"
-export BANANA_ANALOG_TRIGGERS=1 BANANAD_TEST_TRIGGERS="0 255 0,0 255 3"
+export BANANA_ANALOG_TRIGGERS="AYN Odin2 Gamepad" BANANAD_TEST_PADNAME="AYN Odin2 Gamepad" BANANAD_TEST_TRIGGERS="0 255 0,0 255 3"
 start; sleep 0.3; : > /run/banana/retroarch.cmd     # (bananad's own AUDIO_REINIT at its start, away)
 ev $EV_ABS $ABS_Z 120; sleep 0.3
 [ -z "$(cmd)" ] && ok "a light pull (47 %): nothing" || bad "fired at 47 %: $(cmd)"
@@ -28,11 +28,18 @@ start; sleep 0.3; : > /run/banana/retroarch.cmd
 ev $EV_ABS $ABS_Z 255; ev $EV_ABS $ABS_RZ 255; ev $EV_ABS $ABS_Z 0; ev $EV_ABS $ABS_Z 255; sleep 0.3
 [ -z "$(cmd)" ] && ok "a centred stick: no job" || bad "a stick fired a job: $(cmd)"
 stop
+echo "triggers 2b. the Thor with a generic pad plugged in (its right stick on Z/Rz reads 0 before its first report)"
+export BANANAD_TEST_PADNAME="USB Gamepad" BANANAD_TEST_TRIGGERS="0 255 0,0 255 0"
+start; sleep 0.3; : > /run/banana/retroarch.cmd
+ev $EV_ABS $ABS_Z 255; ev $EV_ABS $ABS_RZ 255; sleep 0.3
+[ -z "$(cmd)" ] && ok "another pad's axes: no job" || bad "a plugged-in pad fired a job: $(cmd)"
+stop
+export BANANAD_TEST_PADNAME="AYN Odin2 Gamepad"
 echo "triggers 3. a board without analog triggers in its profile (the RG DS): nothing from Z/Rz, even resting at 0"
 unset BANANA_ANALOG_TRIGGERS; export BANANAD_TEST_TRIGGERS="0 255 0,0 255 0"
 start; sleep 0.3; : > /run/banana/retroarch.cmd
 ev $EV_ABS $ABS_Z 255; ev $EV_ABS $ABS_RZ 255; sleep 0.3
 [ -z "$(cmd)" ] && ok "no job from an axis" || bad "fired without the profile: $(cmd)"
 stop
-unset BANANAD_TEST_TRIGGERS
+unset BANANAD_TEST_TRIGGERS BANANAD_TEST_PADNAME
 rm -f /run/banana/ra-buttons /run/banana/retroarch.cmd

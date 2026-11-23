@@ -135,29 +135,37 @@ saver-check)
     exec 9>"$RUN/saver.lock" && { command -v flock >/dev/null 2>&1 && flock -w 10 9; }
     lv=$(sed -n 's/^[[:space:]]*battery_saver[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
     p=$(rd "$B/capacity"); st=$(rd "$B/status")
-    note() { [ -x "$LX/notify" ] && "$LX/notify" --icon battery "$1" "$2" >/dev/null 2>&1; :; }
+    note() { [ -x "$LX/notify" ] && "$LX/notify" --icon battery "$1" "$2" >/dev/null 2>&1 9>&-; :; }
     if [ -f "$RUN/saver" ]; then
         # off: on the charger, or the setting turned off
         case $lv in 15|20|30) on_charger || [ "$st" = Full ] || exit 0 ;; esac
         rm -f "$RUN/saver"
         l=$(sed -n 's/^[[:space:]]*leds[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
-        [ -x "$LX/handheld" ] && "$LX/handheld" leds "${l:-system}"
-        [ -x "$LX/backlight" ] && "$LX/backlight" pop saver
+        [ -x "$LX/handheld" ] && "$LX/handheld" leds "${l:-system}" 9>&-
+        [ -x "$LX/backlight" ] && "$LX/backlight" pop saver 9>&-
         rm -f "$RUN/refresh-ask"
         note "Battery saver off" "The lights, the screens and the games' speed are back."
     else
         case $lv in 15|20|30) ;; *) exit 0 ;; esac
         num "$p" && [ "$p" -le "$lv" ] && [ "$st" = Discharging ] && ! on_charger || exit 0
         mkdir -p "$RUN"; echo "$lv" > "$RUN/saver"
-        [ -x "$LX/handheld" ] && "$LX/handheld" leds off
-        # the screens at half the owner's own level (banana/backlight's "<top> <bottom>", what Settings keeps; at least
-        # 5 %), over it, through stream A's backlight push/pop. Not the level shown now: a screen a game left dark
-        # read 0 (then lit at 5 % later), a game profile's pushed level would have stayed after its pop. A screen
-        # without a kept level: left as it is ("-")
+        [ -x "$LX/handheld" ] && "$LX/handheld" leds off 9>&-
+        # the screens at half the owner's own level (banana/backlight, what Settings keeps; at least 5 %), over it,
+        # through stream A's backlight push/pop. Not the level shown now: a screen a game left dark read 0 (then lit at
+        # 5 % later), a game profile's pushed level would have stayed after its pop. The file read as bananad's
+        # read_pair does: one number is both screens' (Settings' reset writes "1000"), a level that isn't 1-1000 is
+        # the other one's; no usable file: the levels shown now, a dark one left as it is ("-")
         if [ -x "$LX/backlight" ]; then
-            set -- $(sed -n '1p' "$DATA/backlight" 2>/dev/null)
-            half() { if num "$1" && [ "$1" -gt 0 ]; then v=$(($1 / 2)); [ "$v" -lt 50 ] && v=50; echo "$v"; else echo -; fi; }
-            "$LX/backlight" push saver "$(half "$1")" "$(half "$2")"
+            ok() { num "$1" && [ "$1" -gt 0 ] && [ "$1" -le 1000 ]; }
+            set -- $(sed -n '1p' "$DATA/backlight" 2>/dev/null) x x
+            kt=$1; kb=$2; [ "$kb" = x ] && kb=$kt
+            if ok "$kt" || ok "$kb"; then
+                ok "$kt" || kt=$kb; ok "$kb" || kb=$kt
+            else
+                kt=$("$LX/backlight" get 0 2>/dev/null 9>&-); kb=$("$LX/backlight" get 1 2>/dev/null 9>&-)
+            fi
+            half() { if ok "$1"; then v=$(($1 / 2)); [ "$v" -lt 50 ] && v=50; echo "$v"; else echo -; fi; }
+            "$LX/backlight" push saver "$(half "$kt")" "$(half "$kb")" 9>&-
         fi
         # the top screen at 60 Hz: asked of the menu, which takes refresh-ask over refresh_top when it sets its mode
         echo 60 > "$RUN/refresh-ask"

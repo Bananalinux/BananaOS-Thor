@@ -236,3 +236,16 @@ td_check moonlight "Network|Moonlight|moonlight|"
 td_check moonlight "moonlight pair 192.168.1.9"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/moonlight.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/moonlight.log" 2>/dev/null)" = "pair 192.168.1.9" ] || { echo "FAIL thor-d: Moonlight didn't pair with the address typed: $(cat "$Td/moonlight.log" 2>/dev/null)"; fail=1; }
+
+# ---- D8 a child's handheld: Settings ask for the lock first; Select goes back, the right sequence opens them ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+echo "child = on" >> "$Td/data/settings.conf"
+td_run child "section System; lockstate; press select; lockstate; section System; press up; press down; press a; press b; press start; rowkey child; rowstate"
+td_check child "lock: Settings asked for on a child's handheld"
+td_check child "lockstate: held=0 open=0"
+td_check child "lock: right"
+td_check child "System|A child's handheld|child|"
+sed -i '/^child/d' "$Td/data/settings.conf"; rm -f "$Td/data/lock.conf"
+td_run child-off "section System; rowkey child; rowstate"
+td_not child-off "Settings asked for"

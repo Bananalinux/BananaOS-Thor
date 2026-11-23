@@ -1242,6 +1242,8 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Moonlight", "Game streaming from a PC with Sunshine: A types its address, then a PIN shows to type in Sunshine.", "", "moonlight", {}, {}, Item::PAGE);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "A child's handheld", "On, with a lock set: Settings ask for the lock, and the play time below holds. Hide systems with Shown systems.", menu, "child", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Play time a day", "On a child's handheld: when it is used up, a notice, and the game ends a minute later.", menu, "child_minutes", { "No limit", "30 minutes", "1 hour", "1 hour 30", "2 hours", "3 hours" }, { "0", "30", "60", "90", "120", "180" });
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1493,6 +1495,7 @@ namespace banana
 		page = LIST;
 		message.clear();
 		if (wifiOn() && !statusJob.running()) statusJob.start(wifiTool + " status", sync);	// the network's name on its row
+		childGate();	// (stream D: a child's handheld asks for the lock first)
 		btEnabled = btOn();
 		if (btEnabled && !btListJob.running()) btListJob.start(btTool + " devices", sync);	// what is connected, on its row
 		mOpen = true;
@@ -1939,6 +1942,7 @@ namespace banana
 	Settings::Result Settings::press(Key k)
 	{
 		if (lkHeld) { page = LOCK; mOpen = true; return pressLock(k); }	// (stream D: the lock asked, whatever page was opened over it)
+		if (lkChild && mOpen) { page = LOCK; return pressLock(k); }	// (stream D: a child's handheld: Settings behind the lock)
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
@@ -2120,7 +2124,7 @@ namespace banana
 
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
-		if (lkHeld) return NONE;	// (stream D: the lock asked takes no touch)
+		if (lkHeld || lkChild) return NONE;	// (stream D: the lock asked takes no touch)
 		shift.untouch(x, y);
 		if (page == CONTROLS) return MOVED;	// (stream C: the controller test shows a touch, it does nothing with it)
 		float cx = x / s, cy = y / s;
@@ -3153,7 +3157,7 @@ namespace banana
 	void Settings::renderPage()
 	{
 		marqueeFrame();
-		if (lkHeld) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
+		if (lkHeld || lkChild) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
 		if (hotAsk) { renderHotAsk(); return; }
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }

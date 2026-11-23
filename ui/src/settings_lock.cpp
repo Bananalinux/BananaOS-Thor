@@ -59,6 +59,7 @@ namespace banana
 		if (k == Key::SELECT)
 		{
 			// (Select: start again; at the start of the menu it is the only way out of a wrong sequence, so it never leaves)
+			if (lkSeq.empty() && lkMode == 4) { lkChild = false; page = LIST; mOpen = false; return CLOSED; }	// (Settings asked for: back to the menu)
 			if (lkSeq.empty() && lkMode != 0) { page = LIST; return MOVED; }
 			lkSeq.clear(); lkMsg.clear();
 			return MOVED;
@@ -68,12 +69,13 @@ namespace banana
 			std::string s;
 			for (auto& x : lkSeq) s += (s.empty() ? "" : " ") + x;
 			lkSeq.clear();
-			if (lkMode == 0 || lkMode == 1)
+			if (lkMode == 0 || lkMode == 1 || lkMode == 4)
 			{
 				if (lockRun(data, "check", s) == 0)
 				{
 					if (log) log("lock: right");
 					if (lkMode == 0) { lkHeld = false; page = LIST; mOpen = false; return CLOSED; }
+					if (lkMode == 4) { lkChild = false; page = LIST; lkMsg.clear(); return MOVED; }	// (a child's handheld: Settings, now)
 					lkMode = 2; lkMsg.clear();
 					return MOVED;
 				}
@@ -115,12 +117,13 @@ namespace banana
 	void Settings::renderLock()
 	{
 		SPal p = pal(light);
-		static const char* TITLE[] = { "Locked", "The current lock", "A new lock", "The new lock again" };
+		static const char* TITLE[] = { "Locked", "The current lock", "A new lock", "The new lock again", "Settings are locked" };
 		static const char* HELP[] = {
 			"Press the lock's buttons, then Start.",
 			"Press the lock's buttons, then Start, to change it.",
 			"Press 4 to 8 buttons or directions, then Start. Start alone removes the lock.",
-			"Press the same buttons again, then Start." };
+			"Press the same buttons again, then Start.",
+			"A child's handheld: Settings ask for the lock. Press its buttons, then Start; Select goes back to the games." };
 		be->beginScreen(0);
 		box("screen", false, 0, 0, 640, 480);
 		box("hero", false, 18, 20, 604, 436);
@@ -171,5 +174,18 @@ namespace banana
 		openLock(true);
 		if (log) log("lock: asked after a sleep");
 		return true;
+	}
+
+	// a child's handheld (settings.conf child = on, with a lock set): Settings' list asks for the lock first; Select
+	// goes back to the games. Called at the end of open()
+	void Settings::childGate()
+	{
+		lkChild = false;
+		if (getConfValue(data + "/settings.conf", "child", "off") != "on" || !lockSet()) return;
+		lkSeq.clear(); lkFirst.clear(); lkMsg.clear();
+		lkMode = 4;
+		lkChild = true;
+		page = LOCK;
+		if (log) log("lock: Settings asked for on a child's handheld");
 	}
 }

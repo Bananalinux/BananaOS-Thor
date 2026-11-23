@@ -154,14 +154,16 @@ if ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Tb/rft/t" "$Tb/rft/t.cpp" "$HER
 else echo "FAIL thor-b: the refresh check didn't build: $(tail -2 "$OUT/thor-b-rft.log")"; fail=1; fi
 
 # the menu pokes (SIGHUP) only a bananad of its own PID namespace: the sleep test's bananad, in a namespace of its own
-# on the same machine, was signalled by every headless test's settings change (root and unshare only: else skipped)
-if [ "$(id -u)" = 0 ] && command -v unshare >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
+# on the same machine, was signalled by every headless test's settings change. The other namespace is a user and PID
+# namespace of the tester's own (unshare -r -p -f: no root needed, so CI's make test runs it); skipped where the kernel
+# doesn't allow one
+if command -v unshare >/dev/null 2>&1 && command -v cc >/dev/null 2>&1 && unshare -r -p -f true 2>/dev/null; then
     PK=$Tb/poke; mkdir -p "$PK"
     printf '#include <signal.h>\n#include <stdio.h>\n#include <unistd.h>\nstatic const char *o;\nstatic void h(int s) { FILE *f = fopen(o, "a"); if (f) { fputs("HUP\\n", f); fclose(f); } (void)s; }\nint main(int c, char **v) { o = v[1]; signal(SIGHUP, h); for (int i = 0; i < 300; i++) sleep(1); return 0; }\n' > "$PK/b.c"
     if cc -o "$PK/bananad" "$PK/b.c" 2>/dev/null; then
         rm -f "$PK/same" "$PK/other"
         "$PK/bananad" "$PK/same" & PS=$!
-        unshare -p -f "$PK/bananad" "$PK/other" & PO=$!
+        unshare -r -p -f "$PK/bananad" "$PK/other" & PO=$!
         sleep 1
         # (other menus on this machine, older ones, poke every bananad too: only judged when none did meanwhile)
         quiet=1; [ -s "$PK/other" ] && quiet=0

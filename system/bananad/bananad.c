@@ -1019,8 +1019,12 @@ static void suspend_now(const char *why)
 		clock_gettime(CLOCK_BOOTTIME, &b0);	/* BOOTTIME counts the time asleep, MONOTONIC doesn't */
 		if (cycles == 0) sleep_log("sleep (%s): %.0f ms to suspend%s", why, (t_in - t0) * 1000, game ? ", game paused" : "");
 		rec_flush();	/* (the recording on the card before the sleep) */
-		int r = write_file("/sys/power/state", "mem");
-		int err = errno;
+		/* a signal while the write waits (banana-ui's SIGHUP after any settings change: its reload comes after the wake)
+		 * is not a suspend that failed: written again. Taken as a failure it fell back to s2idle, and with Power off
+		 * after sleeping due, shut the handheld down without sleeping (the sleep test's 9b/10 hung on it under load,
+		 * other tests' menus poking every bananad on the machine). SIGTERM (rcK) still ends it */
+		int r, err;
+		do { r = write_file("/sys/power/state", "mem"); err = errno; } while (r && err == EINTR && !stopping);
 		clock_gettime(CLOCK_BOOTTIME, &b1);
 		/* the RTC clears wakealarm when the alarm fires: set before, empty now, is the battery check's wake */
 		char pending[32];

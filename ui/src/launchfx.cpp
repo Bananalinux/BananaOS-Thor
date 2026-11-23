@@ -465,7 +465,7 @@ namespace banana
 
 		bool isDiscShape(const std::string& s)
 		{
-			static const char* const D[] = { "ps2", "gc", "wii", "wiiu", "ps3", "xbox", "x360", "dvd", "psp", "psx", "cd" };
+			static const char* const D[] = { "ps2", "gc", "wii", "wiiu", "ps3", "xbox", "x360", "dvd", "psp", "psx", "cd", "dc", "saturn", "segacd" };
 			for (const char* d : D) if (s == d) return true;
 			return false;
 		}
@@ -556,10 +556,11 @@ namespace banana
 		}
 		if (stop()) return nullptr;
 		// the cartridge or the disc, and where it sits
-		a->disc = isDiscShape(s.shape);
+		const std::string base = boxBaseShape(s.shape);	// ("ds@eu": "ds")
+		a->disc = isDiscShape(base);
 		if (!a->disc)
 		{
-			a->itemMm = s.shape == "md" || s.shape == "sms" ? 0.5f * pl.H : a->kind == LaunchArt::CARD ? 0.42f * pl.H : 33;
+			a->itemMm = base == "md" || base == "sms" ? 0.5f * pl.H : a->kind == LaunchArt::CARD ? 0.42f * pl.H : 33;
 			a->itemX = a->kind == LaunchArt::CARD ? 0 : 0.12f * pl.W;
 			a->itemY = a->kind == LaunchArt::CARD ? 0 : -0.04f * pl.H;
 			// (one height for every game: the card's buffer of shapes is kept per pose and size, cart3d.cpp)

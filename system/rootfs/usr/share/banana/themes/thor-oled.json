@@ -520,9 +520,10 @@
           { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2 + 8) * v", "w": "=cw * 0.954 * v", "h": "=(ch - 16) * v", "radius": "=24 * v", "visible": "=game.art != ''",
             "shadow": { "x": "=-24 * v", "y": "=48 * v", "blur": "=96 * v", "color": "#000000bf" } },
           // (the case in 3D, game.boxShape: the case its system's games came in, built from the cover (box3d.h), turned so its
-          // spine shows, the game's title printed along it; a ready-made render, game.box3d, as it is. A system with no case
-          // known: the flat cover below. Resting on a game it sways 4 degrees each way over 7 s and bobs 4 px over 3.6 s)
-          { "type": "box3d", "src": "{game.art}", "ready": "{game.box3d}", "system": "{game.systemId}", "title": "{game.title}", "font": "inter-semibold",
+          // spine shows, the game's title printed along it, in its region's edition (game.region: a European DS game's case is
+          // clear); a ready-made render, game.box3d, as it is. A system with no case known: the flat cover below. Resting on a
+          // game it sways 4 degrees each way over 7 s and bobs 4 px over 3.6 s)
+          { "type": "box3d", "src": "{game.art}", "ready": "{game.box3d}", "system": "{game.systemId}", "region": "{game.region}", "title": "{game.title}", "font": "inter-semibold",
             "x": "=160 * v", "y": "=176 * v", "w": "=600 * v", "h": "=616 * v",
             "align": -1, "yaw": 22, "pitch": 5, "sway": 4, "swayPeriod": 7000, "bob": "=4 * v", "bobPeriod": 3600,
             "hold": 1, "fadeIn": 150, "visible": "=game.boxShape != '' && (game.art != '' || game.box3d != '')" },

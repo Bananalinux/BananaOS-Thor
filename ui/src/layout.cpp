@@ -95,7 +95,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "box3d", "boxShape" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "box3d", "boxShape", "region" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -710,8 +710,9 @@ namespace banana
 			{
 				// the case a box3d element would build for it ("" none: the theme's 2D cover; "ready" a ready-made render)
 				const std::string& art = !g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart;
-				out = EV(!g.box3d.empty() ? std::string("ready") : art.empty() ? std::string() : boxShapeFor(gameSystemId(index), (float)imageAspect(art)));
+				out = EV(!g.box3d.empty() ? std::string("ready") : art.empty() ? std::string() : boxShapeFor(gameSystemId(index), (float)imageAspect(art), boxRegionOf(g.path)));
 			}
+			else if (fId == GAMEF("region")) out = EV(boxRegionOf(g.path));	// (its file name's: "na", "eu", "jp" or "")
 			else if (fId == GAMEF("video")) out = EV(g.video);
 			else if (fId == GAMEF("shot")) out = EV(g.shot);
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
@@ -1300,15 +1301,15 @@ namespace banana
 			if (box3d)
 			{
 				// the game's box in 3D (box3d.h) from its cover, contained in the element's box: "shape" (else the one
-				// "system" came in: a game's system id), "yaw", "pitch", "light", "align" / "valign" (-1, 0, 1: where the
-				// picture sits in the element when its shape leaves room); "ready": a ready-made 3D render, drawn as it is
-				// in its place when there is one
+				// "system" came in: a game's system id, in "region"'s edition: "na", "eu", "jp", game.region), "yaw", "pitch",
+				// "light", "align" / "valign" (-1, 0, 1: where the picture sits in the element when its shape leaves room);
+				// "ready": a ready-made 3D render, drawn as it is in its place when there is one
 				std::string shape;
 				if (useReady) shape = "ready";
 				else
 				{
 					shape = str(c, K("shape"));
-					if (shape.empty()) shape = boxShapeFor(str(c, K("system")), (float)imageAspect(src));
+					if (shape.empty()) shape = boxShapeFor(str(c, K("system")), (float)imageAspect(src), str(c, K("region")));
 					if (shape.empty()) shape = "none";	// (the cover itself, contained)
 				}
 				char bb[96];

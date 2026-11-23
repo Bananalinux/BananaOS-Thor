@@ -1,9 +1,11 @@
 #pragma once
-// A game's box in 3D, made from its 2D front cover: a model of the case its system's games came in (a DS case, a DVD-style
-// keep case, a CD jewel case, a cardboard box...), the cover laid on its front, its spine printed as a real one is (one
-// flat colour taken from the cover's spine-side edge, the system's name in a band at its top, the game's title along
-// it), its other sides plain plastic or plain printed card, lit and seen a little from the side. Ray-marched in software once per game, size and angle (the
-// layout keeps the picture with its other pictures); no model files, only the shapes' measures below.
+// A game's box in 3D, made from its 2D front cover: a model of the retail case its system's games came in, in its region's
+// edition (a black American DS case, a clear deeper European one; a DVD-size keep case in its plastic's colour; a CD jewel
+// case with its ribbed hinge strip; a cardboard box of the edition's shape), the cover laid on its front, its spine printed
+// as that system's are (the system's band and name where real ones have them, the ground the cover's colour or the
+// system's own, the game's title along it), lit as a product shot (the clear sleeve's sheen, satin plastic, laminated
+// card) and seen a little from the side. Ray-marched in software once per game, size and angle (the layout keeps the
+// picture with its other pictures); no model files, only the measures in box3d.cpp's SPECS (with their sources).
 // A ready-made 3D render (ScreenScraper's "box-3D", LaunchBox's "Box - 3D": a box on a transparent background) is drawn
 // as it is instead (isRenderedBox).
 #include "../rnds/RndsRaster.h"
@@ -36,10 +38,14 @@ namespace banana
 	{
 		std::string title, font;
 	};
-	// the case a system's games came in ("ds", "keep", "jewel", "card"... see box3d.cpp), or "" (no box: the theme's 2D
+	// the case a system's games came in ("ds", "ps2", "psx", "card-snes"... see box3d.cpp), or "" (no box: the theme's 2D
 	// cover instead). artAspect (width / height of the cover, 0 not known): a cover far from the case's shape (a US SNES
-	// cover on a portrait case) gets a cardboard box of its own shape instead of being cut
-	std::string boxShapeFor(const std::string& system, float artAspect);
+	// cover on a portrait case) gets a cardboard box of its own shape instead of being cut. region ("na", "eu", "jp":
+	// boxRegionOf; "" the system's own, else the cover's shape for a cardboard box): that edition's case where it differs,
+	// as "<shape>@<region>" ("ds@eu": the clear European DS case)
+	std::string boxShapeFor(const std::string& system, float artAspect, const std::string& region = "");
+	// a shape without its region ("ds@eu": "ds")
+	std::string boxBaseShape(const std::string& shape);
 	// the box with the cover on its front, fitted into w x h (its size: contained, the picture as small as the box allows),
 	// straight alpha; empty for an unknown shape or no art
 	// (place: where the box landed in it, when not null; print: the spine's title)
@@ -49,4 +55,7 @@ namespace banana
 	bool placeBox(const std::string& shape, int artW, int artH, const BoxPose& pose, int w, int h, BoxPlace& place);
 	// a picture that already is a 3D box: transparent in all four corners
 	bool isRenderedBox(const rnds::Bitmap& art);
+	// the region a game's file name names (its last part's No-Intro / Redump tags, "(USA, Europe)": the first one; or
+	// GoodTools' "(U)"): "na" (North America, Brazil), "eu" (Europe, Australia), "jp" (Japan), "" none or another
+	std::string boxRegionOf(const std::string& fileName);
 }

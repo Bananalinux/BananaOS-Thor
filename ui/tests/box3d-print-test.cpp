@@ -45,7 +45,8 @@ int main(int argc, char** argv)
 	const std::string font = argc > 1 ? argv[1] : "";
 	BoxPose turned;
 	turned.yaw = 60;	// (the spine wide in the picture)
-	for (const char* shape : { "ds", "card-snes" })
+	// (a PS2 spine's ground is the cover's spine-side colour, under its black band at the top; a SNES box's end the same)
+	for (const char* shape : { "ps2", "card-snes" })
 	{
 		// the spine one colour top to bottom: the strip's red, also where its lowest part was blue
 		rnds::Bitmap out = renderBox(shape, cover(400, 450, false), turned, 600, 616);
@@ -61,12 +62,12 @@ int main(int argc, char** argv)
 				shape, at * 100, p[0], p[1], p[2]);
 		}
 	}
-	// the title printed along a white spine: dark letters on it (none without a title)
+	// the title printed along a white spine (a Wii case's): dark letters on it (none without a title)
 	if (!font.empty())
 	{
 		auto dark = [&](const BoxPrint* pr)
 		{
-			rnds::Bitmap out = renderBox("ds", cover(400, 450, true), turned, 600, 616, nullptr, pr);
+			rnds::Bitmap out = renderBox("wii", cover(400, 450, true), turned, 600, 616, nullptr, pr);
 			int n = 0;
 			for (int y = out.h / 4; y < out.h * 9 / 10; y++)
 			{

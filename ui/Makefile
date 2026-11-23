@@ -242,6 +242,10 @@ tests/box3d-size-test: tests/box3d-size-test.cpp src/box3d.cpp src/box3d.h rnds/
 tests/box3d-print-test: tests/box3d-print-test.cpp src/box3d.cpp src/box3d.h rnds/RndsRaster.cpp
 	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/box3d-print-test.cpp src/box3d.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
 
+# each case's shape and features against the retail packaging's measures, and the region a file name names
+tests/box3d-shape-test: tests/box3d-shape-test.cpp src/box3d.cpp src/box3d.h rnds/RndsRaster.cpp
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/box3d-shape-test.cpp src/box3d.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
 # the boot animation while ROCKNIX starts on the AYN Thor (the sideload: before the menu, on the kernel's framebuffer)
 BOOTSPLASH_SRC = src/bootsplash.cpp src/splash.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp
 banana-bootsplash: $(BOOTSPLASH_SRC) src/splash.h

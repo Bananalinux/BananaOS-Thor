@@ -21,11 +21,12 @@ done
 # samples: one a minute at most
 bt sample; NOW=$((NOW + 20)); bt sample
 [ "$(wc -l < "$T/data/battery-history")" = 1 ] || bad "two samples within a minute"
-# ten minutes at 6 W: the time left from that, not the driver's (5508 mAh x 3.9 V = 21481 mWh, / 6000 mW = 214 min)
-echo 6000000 > "$B/power_now"
+# ten minutes at 6 W (1.5 A at 4.0 V: the power is current x voltage where the driver gives both): the time left from
+# that, not the driver's (5508 mAh x 4.0 V = 22032 mWh, / 6000 mW = 220 min)
+echo 1500000 > "$B/current_now"; echo 4000000 > "$B/voltage_now"; echo 6000000 > "$B/power_now"
 for i in 1 2 3 4 5 6 7 8 9 10; do NOW=$((NOW + 60)); bt sample; done
 [ "$(tail -n 1 "$T/data/battery-history")" = "$NOW 72 -6000 Discharging" ] || bad "sample line: $(tail -n 1 "$T/data/battery-history")"
-bt info | grep -qx minutes=214 || bad "minutes from the last draw: $(bt info | grep minutes)"
+bt info | grep -qx minutes=220 || bad "minutes from the last draw: $(bt info | grep minutes)"
 [ "$(bt history 1 | wc -l)" = 11 ] || bad "history 1: $(bt history 1 | wc -l) lines"
 NOW=$((NOW + 7200)); [ "$(bt history 1 | wc -l)" = 0 ] || bad "history of the last hour two hours later"
 # charging: minutes to full from the driver, the watts in
@@ -37,7 +38,7 @@ awk -v n=$NOW 'BEGIN { for (i = 3700; i > 0; i--) print n - i * 60, 50, -3000, "
 bt sample; [ "$(wc -l < "$T/data/battery-history")" = 2880 ] || bad "history not cut back: $(wc -l < "$T/data/battery-history")"
 
 # a game: an hour that took 1000 mAh at 3.9 V (3900 mWh): 7650 mAh x 3.87 V / 3900 mW = 7.6 h a charge
-echo 5000000 > "$B/charge_now"
+echo 5000000 > "$B/charge_now"; echo 3900000 > "$B/voltage_now"
 bt game-start psx /roms/psx/Peel.chd
 NOW=$((NOW + 3600)); echo 4000000 > "$B/charge_now"; bt game-end
 [ -f "$T/run/battery-game" ] && bad "the game's start left behind"
@@ -132,5 +133,31 @@ echo 0 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Discharging >
 rm -rf "$T/data"; mkdir -p "$T/none"
 [ -z "$(BANANA_SYS="$T/none" bt info)" ] || bad "info without a battery"
 BANANA_SYS="$T/none" bt sample; [ ! -e "$T/data/battery-history" ] || bad "a sample without a battery"
+# the battery as the AYN Thor's kernel really gives it (read on the handheld, 2026-11-23, ROCKNIX 7.2's qcom-battmgr):
+# no charge_now, charge_full or charge_full_design but a charge_counter and state_of_health; a power_now that stays at
+# a stale 41 W whatever flows (current_now x voltage_now is the power); a cycle_count of 0; and a paired pad's battery
+# (scope Device) beside the handheld's own, listed first here
+R=$T/real; RB=$R/class/power_supply/battery; RP=$R/class/power_supply/a-controller-battery
+mkdir -p "$RB" "$RP" "$T/rdata" "$T/rrun"
+echo Battery > "$RP/type"; echo Device > "$RP/scope"; echo 37 > "$RP/capacity"; echo Discharging > "$RP/status"
+echo Battery > "$RB/type"; echo 80 > "$RB/capacity"; echo Discharging > "$RB/status"; echo 0 > "$RB/cycle_count"
+echo 100 > "$RB/state_of_health"; echo 270 > "$RB/temp"; echo 41079590 > "$RB/power_now"
+echo 500000 > "$RB/current_now"; echo 4000000 > "$RB/voltage_now"; echo 4800000 > "$RB/charge_counter"; echo -1 > "$RB/time_to_empty_avg"
+rt() { BANANA_SYS="$R" BANANA_DATA="$T/rdata" BANANA_RUN="$T/rrun" BANANA_NOW=$NOW sh "$L/battery" "$@"; }
+o=$(rt info)
+for want in percent=80 state=Discharging health=100 temp_c=27.0 watts=-2.0; do
+    echo "$o" | grep -qx "$want" || bad "the real Thor's info: no $want in: $(echo "$o" | tr '\n' ' ')"
+done
+echo "$o" | grep -q '^cycles=' && bad "the real Thor's info: a cycle count of 0 shown"
+# a game there: an hour that took 1000 mAh of the counter at 4.0 V (4000 mWh); a full charge is the counter over the
+# percentage (4800 mAh at 80 %: 6000 mAh x 3.87 V = 23220 mWh, / 4000 mW = 5.8 h)
+rt game-start psx /roms/psx/Peel.chd
+NOW=$((NOW + 3600)); echo 3800000 > "$RB/charge_counter"; echo 63 > "$RB/capacity"; rt game-end
+[ "$(rt games | cut -f1-4)" = "$(printf '/roms/psx/Peel.chd\tpsx\t3600\t4000')" ] || bad "the real Thor's game: $(rt games)"
+h=$(rt games | cut -f5); case $h in 5.[6-9]|6.[0-2]) ;; *) bad "the real Thor's hours a charge: '$h'" ;; esac
+# the time left from the history's draw and the counter (3800 mAh x 4.0 V = 15200 mWh at 2000 mW: 456 min)
+rm -f "$T/rdata/battery-history"; for i in 1 2 3 4; do NOW=$((NOW + 60)); rt sample; done
+[ "$(tail -n 1 "$T/rdata/battery-history")" = "$NOW 63 -2000 Discharging" ] || bad "the real Thor's sample: $(tail -n 1 "$T/rdata/battery-history")"
+rt info | grep -qx minutes=456 || bad "the real Thor's minutes: $(rt info | tr '\n' ' ')"
 [ $fail = 0 ] && echo "battery: all checks passed"
 exit $fail

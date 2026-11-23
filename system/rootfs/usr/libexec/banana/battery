@@ -29,22 +29,33 @@ G=$DATA/battery-games
 now() { if [ -n "$BANANA_NOW" ]; then echo "$BANANA_NOW"; else date +%s; fi; }
 rd() { v=; [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null; printf '%s' "$v"; }
 B=
-for d in "$SYS"/class/power_supply/*; do [ "$(rd "$d/type")" = Battery ] && { B=$d; break; }; done
+# (the handheld's own: a paired pad's battery is a Battery too, its scope Device - the Thor's DualSense lists one)
+for d in "$SYS"/class/power_supply/*; do [ "$(rd "$d/type")" = Battery ] && [ "$(rd "$d/scope")" != Device ] && { B=$d; break; }; done
 num() { case $1 in ''|*[!0-9-]*|-) return 1 ;; esac; }
 # the power now in milliwatts, out of the battery negative (the drivers' signs differ: the status decides)
 mw() {
     p=$(rd "$B/power_now"); c=$(rd "$B/current_now"); u=$(rd "$B/voltage_now")
-    if num "$p"; then m=$((p / 1000))
-    elif num "$c" && num "$u"; then m=$(( (c / 1000) * (u / 1000) / 1000 ))
+    # (current x voltage where the driver gives both, its power_now only without them: the AYN Thor's qcom-battmgr
+    # keeps a stale power_now - 41 W read on a full battery taking 0.4 A, 2026-11-23 - as usr/libexec/banana/handheld
+    # found before)
+    if num "$c" && num "$u"; then m=$(( (c / 1000) * (u / 1000) / 1000 ))
+    elif num "$p"; then m=$((p / 1000))
     else return 1; fi
     [ "$m" -lt 0 ] && m=$((0 - m))
     [ "$(rd "$B/status")" = Discharging ] && m=$((0 - m))
     echo "$m"
 }
-# the charge now in microamp-hours (charge_now, else the share of charge_full the percentage says)
+# the charge now in microamp-hours (charge_now; the AYN Thor's driver has charge_counter instead; else the share of
+# charge_full the percentage says)
 charge() {
     c=$(rd "$B/charge_now"); num "$c" && { echo "$c"; return; }
+    c=$(rd "$B/charge_counter"); num "$c" && [ "$c" -gt 0 ] && { echo "$c"; return; }
     f=$(rd "$B/charge_full"); p=$(rd "$B/capacity"); num "$f" && num "$p" && echo $((f / 100 * p))
+}
+# a full charge in microamp-hours (charge_full; without it the charge now over the percentage, at 20 % or more)
+full() {
+    f=$(rd "$B/charge_full"); num "$f" && [ "$f" -gt 0 ] && { echo "$f"; return; }
+    c=$(charge); p=$(rd "$B/capacity"); num "$c" && num "$p" && [ "$p" -ge 20 ] && echo $((c / p * 100))
 }
 on_charger() {
     [ "$(rd "$B/status")" = Charging ] && return 0
@@ -60,8 +71,10 @@ info)
     p=$(rd "$B/capacity"); num "$p" && echo "percent=$p"
     st=$(rd "$B/status"); [ -n "$st" ] && echo "state=$st"
     f=$(rd "$B/charge_full"); fd=$(rd "$B/charge_full_design")
-    num "$f" && num "$fd" && [ "$fd" -gt 0 ] && echo "health=$((f * 100 / fd))"
-    cy=$(rd "$B/cycle_count"); num "$cy" && echo "cycles=$cy"
+    if num "$f" && num "$fd" && [ "$fd" -gt 0 ]; then echo "health=$((f * 100 / fd))"
+    else soh=$(rd "$B/state_of_health"); num "$soh" && [ "$soh" -gt 0 ] && echo "health=$soh"; fi   # (the Thor's driver: the gauge's own figure)
+    # (a count of 0 is a driver that doesn't count - the Thor's -, not a new battery: left out)
+    cy=$(rd "$B/cycle_count"); num "$cy" && [ "$cy" -gt 0 ] && echo "cycles=$cy"
     t=$(rd "$B/temp"); num "$t" && echo "temp_c=$(dec "$t" 10)"
     m=$(mw) && echo "watts=$(dec "$m" 1000)"
     if [ "$st" = Charging ]; then
@@ -132,7 +145,11 @@ saver-check)
     # one at a time: the menu's sample and bananad's can come in the same minute, and two checks seeing the saver off
     # pushed the screens' level twice and said it twice (flock; without one, as before)
     mkdir -p "$RUN" 2>/dev/null
-    exec 9>"$RUN/saver.lock" && { command -v flock >/dev/null 2>&1 && flock -w 10 9; }
+    # (ten seconds at most, by tries: ROCKNIX's busybox flock has no -w and printed its usage into the menu's log
+    # every minute on the AYN Thor, 2026-11-23)
+    if exec 9>"$RUN/saver.lock" && command -v flock >/dev/null 2>&1; then
+        i=0; while ! flock -n 9 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+    fi
     lv=$(sed -n 's/^[[:space:]]*battery_saver[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
     p=$(rd "$B/capacity"); st=$(rd "$B/status")
     note() { [ -x "$LX/notify" ] && "$LX/notify" --icon battery "$1" "$2" >/dev/null 2>&1 9>&-; :; }
@@ -193,7 +210,7 @@ limit)
 games)
     [ -r "$G" ] || exit 0
     # hours per charge: the battery's full energy (charge_full x the nominal 3.87 V) over the game's average draw
-    full=$(rd "$B/charge_full"); num "$full" || full=0
+    full=$(full); num "$full" || full=0
     awk -F'\t' -v full="$full" '{ l[NR] = $0; s[NR] = $3; m[NR] = $4 }
         END { for (i = NR; i >= 1; i--) { h = (m[i] > 0 && full > 0) ? (full / 1000 * 3.87) / (m[i] * 3600 / s[i]) : 0; printf "%s\t%.1f\n", l[i], h } }' "$G"
     ;;

@@ -1,0 +1,46 @@
+#!/bin/sh
+# Screens (stream A): the bottom screen dark while a game that doesn't use it plays, on BananaOS's own image, as
+# run-rocknix does it on ROCKNIX (there this hook leaves it to run-rocknix). settings.conf's bottom_in_games:
+#   auto  dark for a system with one screen, unless the game panel may be on it (RetroArch's systems with
+#         retroarch_panel on: the menu keeps the bottom screen for it), lit for the two-screen ones
+#   on    always lit;  off  always dark
+# game.d/20-screens <start|end|held|resumed> <system> <rom>: start darkens it (backlight off 1, which remembers the
+# level), held lights it for the menu over the game, resumed darkens it again, end lights it.
+# Its mark: $RUN/screens-dark while this hook keeps it dark.
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+SYSTEMS=${BANANA_SYSTEMS:-/etc/banana/systems.conf}
+[ -z "$BANANA_SYSTEMS" ] && [ -r "$DATA/systems.conf" ] && SYSTEMS=$DATA/systems.conf
+[ -n "$BANANA_ROCKNIX" ] && exit 0
+[ "$HW_SERVICES" = systemd ] && exit 0
+conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+mark=$RUN/screens-dark
+
+case $1 in
+start)
+    rm -f "$mark"
+    bottom=$(conf bottom_in_games); [ -n "$bottom" ] || bottom=auto
+    case $2 in nds|ndsiware|3ds|n3ds|gameandwatch|wiiu|dsi) two=1 ;; *) two= ;; esac
+    [ "$2" = ports ] && grep -qs 'POCKET_SCREENS' "$3" && two=1
+    dark=
+    case $bottom in
+    off) dark=1 ;;
+    auto)
+        if [ -z "$two" ]; then
+            # (the game panel: the system's run line goes through RetroArch or BananaFront and the panel isn't off)
+            run=$(awk -v s="[$2]" '$0 == s { in_ = 1; next } /^\[/ { in_ = 0 } in_ && /^run *=/ { print; exit }' "$SYSTEMS" 2>/dev/null)
+            ra=; case $run in *run-retroarch*|*run-ps1*|*run-bananafront*) ra=1 ;; esac
+            [ -n "$ra" ] && [ "$(conf retroarch_panel)" != off ] || dark=1
+        fi ;;
+    esac
+    if [ -n "$dark" ]; then
+        mkdir -p "$RUN" && : > "$mark"
+        "$LIB/backlight" off 1 >/dev/null 2>&1
+    fi
+    ;;
+held) [ -f "$mark" ] && "$LIB/backlight" on 1 >/dev/null 2>&1 ;;
+resumed) [ -f "$mark" ] && "$LIB/backlight" off 1 >/dev/null 2>&1 ;;
+end) [ -f "$mark" ] && { rm -f "$mark"; "$LIB/backlight" on 1 >/dev/null 2>&1; } ;;
+esac
+exit 0

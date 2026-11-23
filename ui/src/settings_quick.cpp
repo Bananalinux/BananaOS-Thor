@@ -15,6 +15,16 @@
 
 namespace banana
 {
+	// a brightness slider's step nearest the fraction f of the way along (its values are thousandths: the RG DS's ten
+	// tens, the Thor's 1% to 9% under them; stream A's A2)
+	template <class Row> static int brightnessAt(const Row& it, float f)
+	{
+		int best = 0;
+		for (int k = 0; k < (int)it.values.size(); k++)
+			if (std::abs(atoi(it.values[k].c_str()) - f * 1000) < std::abs(atoi(it.values[best].c_str()) - f * 1000)) best = k;
+		return best;
+	}
+
 	using rnds::Color;
 
 	// a game's performance mode (as its game page's Performance row: per-game-perf.conf, banana-perf's profiles)
@@ -109,6 +119,8 @@ namespace banana
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
 		// (stream A: its rows and tiles of the quick menu)
+		for (int i = 0; i < (int)items.size(); i++) if (items[i].key == "night_light" && !items[i].values.empty()) qRows.push_back(i);	// (Night light: Off, On, By the clock)
+		if (screenshot && !gRomFile.empty()) qRows.push_back(-3);	// (Screenshot: both screens as one picture, the game's where it can be read)
 		// (stream B: its rows and tiles of the quick menu)
 		// (stream C: its rows and tiles of the quick menu)
 		// (stream D: its rows and tiles of the quick menu)
@@ -124,6 +136,7 @@ namespace banana
 		std::string r = "sel=" + std::to_string(qSel);
 		for (int q : qRows)
 		{
+			if (q == -3) { r += " screenshot"; continue; }
 			if (q == -2) { r += " quit"; continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
@@ -136,6 +149,7 @@ namespace banana
 	{
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
+		if (q == -3) { close(); if (screenshot) screenshot(); return CLOSED; }
 		if (q == -2) return QUIT_GAME;
 		if (q < 0)
 		{
@@ -215,7 +229,7 @@ namespace banana
 				const Item& it = items[qRows[i]];
 				const int n = (int)it.values.size();
 				const float f = std::min(1.0f, std::max(0.0f, (cx - 18) / px(r.w)));
-				const int to = it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+				const int to = it.kind == Item::BRIGHTNESS ? brightnessAt(it, f) : (int)std::lround(f * (n - 1));
 				const Result res = quickStep(i, 0, to);
 				return res == NONE ? MOVED : res;
 			}
@@ -240,7 +254,7 @@ namespace banana
 			const int n = (int)items[q].values.size();
 			float f = std::min(1.0f, std::max(0.0f, (cx - Q_SLIDER_X) / Q_SLIDER_W));
 			// (as drawn: a brightness's ten steps 10% to 100%, a volume's 0% to 100%)
-			int to = items[q].kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+			int to = items[q].kind == Item::BRIGHTNESS ? brightnessAt(items[q], f) : (int)std::lround(f * (n - 1));
 			Result res = quickStep(r, 0, to);
 			return res == NONE ? MOVED : res;
 		}
@@ -306,6 +320,7 @@ namespace banana
 			std::string label, value;
 			bool slider = false;
 			float frac = 0;
+			if (q == -3) { label = "Screenshot"; value = ""; } else
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
@@ -316,7 +331,7 @@ namespace banana
 				slider = it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME;
 				const int n = (int)it.values.size();
 				frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-				if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+				if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			}
 			if (mat)
 			{
@@ -325,6 +340,7 @@ namespace banana
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
 				if (q < 0) { tmp.key = q == -2 ? "quit" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q == -3) tmp.key = "screenshot";
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -435,7 +451,7 @@ namespace banana
 			const QRect r = bd.slider(i);
 			const int n = (int)it.values.size();
 			float frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-			if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+			if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u, in = px(8);
 			mpaint(on ? "rowsel" : "row", x, y, w, h);
 			const float fw = std::max(frac > 0 ? px(56) : 0.0f, (w - 2 * in) * frac);
@@ -468,6 +484,7 @@ namespace banana
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u;
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
+			if (q == -3) { label = "Screenshot"; value = "Both screens"; g = "save"; lit = false; } else
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
@@ -477,6 +494,7 @@ namespace banana
 				const std::string v = it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "";
 				label = it.key == "leds_level" ? "Light level" : it.label;
 				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" : "sliders";
+				if (it.key == "night_light") g = "sun";	// (stream A: Night light's tile)
 				lit = v != "off" && v != "none";
 				if (it.key == "fan")
 				{

@@ -12,6 +12,8 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../third_party/stb_image_write.h"
 
+#include "screenshot.h"
+#include "nightlight.h"
 #include "../rnds/RndsUI.h"
 #include "input.h"
 #include <linux/input.h>
@@ -417,6 +419,7 @@ static bool openPage(Settings& st, const std::string& page)
 	// (stream A: its pages opened by name)
 	// (stream B: its pages opened by name)
 	// (stream C: its pages opened by name)
+	if (page == "controls") { st.openControls(); return true; }
 	// (stream D: its pages opened by name)
 	if (page == "notices") { st.openNotices(); return true; }
 	if (page == "datetime") { st.openDateTime(); return true; }
@@ -957,18 +960,7 @@ static std::string gameCgroup()
 // the Home button's key codes (hw.conf HW_HOME_KEY, comma-separated; the pad's BTN_MODE when it names none)
 static std::vector<int> homeKeyCodes()
 {
-	std::vector<int> v;
-	const std::string hk = getConfValue("/etc/banana/hw.conf", "HW_HOME_KEY", "316");
-	for (size_t a = 0; a <= hk.size(); )
-	{
-		size_t b = hk.find(',', a);
-		if (b == std::string::npos) b = hk.size();
-		const int c = atoi(hk.substr(a, b - a).c_str());
-		if (c > 0) v.push_back(c);
-		a = b + 1;
-	}
-	if (v.empty()) v.push_back(1);
-	return v;
+	return parseHomeKeys(getConfValue("/etc/banana/hw.conf", "HW_HOME_KEY", "316"));
 }
 
 static bool fadeTransitions(SoftBackend& be) { return be.staged(0) || be.staged(1) || rnds::themeFiles.transitions == "fade"; }
@@ -1192,6 +1184,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		const int w = be.screenWidth(s), h = be.screenHeight(s);
 		std::vector<uint8_t> rgb((size_t)w * h * 3);
 		const uint32_t* p = be.pixels(s);
+		std::vector<uint32_t> nlt; { NightLight nl; nl.load(o.data + "/settings.conf"); const NightTint nt = nl.tint(s, nightNow()); if (!nt.none()) { nlt.resize((size_t)w * h); applyTint(p, nlt.data(), w, 0, 0, w, h, nt); p = nlt.data(); logf("night light: screen %d tinted (%d %d %d)", s, nt.r, nt.g, nt.b); } int sx, sy, a, b2, c, d; nl.shiftAt(nightNow(), sx, sy); if (sx || sy) { std::vector<uint32_t> mv((size_t)w * h); shiftTint(p, mv.data(), w, h, 0, 0, w, h, sx, sy, NightTint(), a, b2, c, d); nlt.swap(mv); p = nlt.data(); logf("oled care: screen %d moved %d %d", s, sx, sy); } }	// (stream A: Night light, as Display::present tints)
 		for (size_t i = 0; i < (size_t)w * h; i++) { rgb[i * 3] = (p[i] >> 16) & 255; rgb[i * 3 + 1] = (p[i] >> 8) & 255; rgb[i * 3 + 2] = p[i] & 255; }
 		return stbi_write_png(path.c_str(), w, h, 3, rgb.data(), w * 3) != 0;
 	};
@@ -1199,6 +1192,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings::useSystemsList(o.systems);
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
+	settings.screenshot = [&] { std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, "", "", pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); };	// (stream A: the quick menu's tile)
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
 	settings.setSystems(shelfSystems(lib));
@@ -1346,8 +1340,15 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "screenshot") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); if (settings.isOpen()) settings.render(); else { settle(); ui.render(); } std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, sy == "-" ? "" : sy, rm, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); }	// screenshot [system [rom]]: both screens in one picture (screenshot.h)
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "controls") { openPage(settings, "controls"); logf("controls open"); }	// the controller test (settings_controls.cpp)
+		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
+		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
+		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); logf("homecombo %d: %s", c, a.empty() ? "-" : a.c_str()); if (!a.empty() && a != "off") { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
+		else if (op == "typeback") settings.typeBack();	// typeback: a keyboard's Backspace in a text field
+		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "notices")	// notices: a look at the posted ones, as the device's loop's (the time moved on a second)
 		{
@@ -2918,6 +2919,10 @@ int main(int argc, char** argv)
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
+	// (stream A: both screens as one picture on the card, with a notice; the quick menu's tile calls it, and a button
+	// combination may: screenshot.h)
+	auto takeScreenshotNow = [&]() { std::string pth; const std::string m = takeScreenshot(&disp, be, !gameRomPath.empty(), o.roms, gameRomPath.empty() ? "" : playing.shelf, gameRomPath, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); bsNotice.show(m, pth.empty() ? "" : "In " + pth.substr(0, pth.find_last_of('/')) + ".", pth.empty() ? 2 : 1, pth.empty() ? 0xffb340 : 0x6fdc87, nowMs()); dirty = true; };
+	settingsView.screenshot = takeScreenshotNow;
 	notices::Center noticeCenter;	// what tools posted with notify (notices.h): one at a time on the top screen
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
@@ -3103,6 +3108,17 @@ int main(int argc, char** argv)
 			home.told = nowMs();
 			utimensat(AT_FDCWD, "/run/banana/game.held", nullptr, 0);
 		}
+		// (stream C: a USB or Bluetooth keyboard typing in a text field: its characters, Backspace, Enter as Start does)
+		if (settingsView.typing() && ev.type == InputEvent::PRESS && (ev.ch || ev.code == KEY_BACKSPACE || ev.code == KEY_ENTER))
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (ev.ch) settingsView.typeText(std::string(1, ev.ch));
+			else if (ev.code == KEY_BACKSPACE) settingsView.typeBack();
+			else applySettings(settingsView.press(Key::START));
+			dirty = true;
+			return;
+		}
+		if (ev.key == Key::NONE && (ev.type == InputEvent::PRESS || ev.type == InputEvent::RELEASE)) return;	// (a key that only types)
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
@@ -3432,22 +3448,25 @@ int main(int argc, char** argv)
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
 	};
-	// the Home button while a game runs: its press and release timed (a tap: the quick menu; two seconds: the menu)
-	struct HomeTap
+	// the Home button while a game runs: its press and release timed (input.h's HomeTap: a tap, the quick menu with
+	// Quit game first among its tiles; held 2 s, the whole menu over the stopped game; with another button, neither)
+	struct HomeTap : banana::HomeTap { void event(const InputEvent& ev) { banana::HomeTap::event(ev, nowMs()); } };
+	// Home with another button in a game: the owner's shortcut for that button (Settings > System > Hotkeys), RetroArch's
+	// save, load and fast-forward down its command pipe (cmdFd, -1 without one), the rest by home-shortcut, not waited for
+	auto homeShortcut = [&](int code, int cmdFd)
 	{
-		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
-		double down = 0;
-		int ask = 0;	// 1 the menu (held), 2 the quick menu (a tap)
-		void event(const InputEvent& ev)
+		std::string a;
 		{
-			if (!codes || std::find(codes->begin(), codes->end(), ev.code) == codes->end()) return;
-			if (ev.type == InputEvent::PRESS) down = nowMs();
-			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 2; }
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			a = settingsView.homeShortcut(code);
 		}
-		// (a tap: the quick menu, Quit game first among its tiles; held 2 s: the whole menu over the stopped game. The
-		// owner's call, 2026-11-14: the Thor menu on one press, and an easy way out of a game)
-		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 1; } }
-		int take() { int a = ask; ask = 0; return a; }
+		if (a.empty() || a == "off") return;
+		logf("home + %d: %s", code, a.c_str());
+		const char* c = a == "save" ? "SAVE_STATE\n" : a == "load" ? "LOAD_STATE\n" : a == "ffwd" ? "FAST_FORWARD\n" : nullptr;
+		if (c) { if (cmdFd < 0 || !pipeWrite(cmdFd, c, strlen(c))) logf("home + %d: no command pipe to the emulator", code); return; }
+		const char* lx = getenv("BANANA_LIBEXEC");
+		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut";
+		if (system((shellQuote(tool) + " " + shellQuote(a) + " >/dev/null 2>&1 &").c_str()) != 0) {}
 	};
 	// a game that has both panels (through leaseBoth) and no game panel: only the Home button is the menu's
 	auto homeWait = [&](pid_t pid, int& status)
@@ -3470,6 +3489,7 @@ int main(int argc, char** argv)
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			tap.tick(nowMs());
+			if (int c = tap.takeCombo()) homeShortcut(c, -1);
 			if (int a = tap.take())
 			{
 				if (!menuVt.empty() && activeVt() != menuVt)
@@ -3534,6 +3554,7 @@ int main(int argc, char** argv)
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			double t = nowMs();
 			homeTap.tick(t);
+			if (int c = homeKey ? homeTap.takeCombo() : 0) homeShortcut(c, cmdFd);
 			if (int a = homeKey ? homeTap.take() : 0)
 			{
 				// (the quick menu wants the bottom screen: the menu's own already when the panel is there)
@@ -3641,6 +3662,7 @@ int main(int argc, char** argv)
 						// the buttons are the game's; F and a Companion button (the back button's job by default) also
 						// switch the panel between its menu and the companion
 						if (homeKey && isHome(ev.code)) { homeTap.event(ev); return; }	// (the Home button: the menu's)
+						if (homeKey) homeTap.event(ev);	// (another button with Home down: a combination, the game's)
 						if (ev.type == InputEvent::PRESS)
 						{
 							std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4438,6 +4460,7 @@ int main(int argc, char** argv)
 			if (fetchNotice.check(o.data, now)) { logf("notice: %s", fetchNotice.title.c_str()); settingsView.offerSd2Roms(); dirty = true; }
 		}
 
+		{ static NightLight night; static double nightAt = -1e9; if (nowMs() - nightAt >= 1000) { nightAt = nowMs(); night.load(o.data + "/settings.conf"); bool ch = false; for (int s = 0; s < 2; s++) { const NightTint nt = night.tint(s, nightNow()); if (nt != disp.tintOf(s)) { disp.setTint(s, nt); ch = true; } } int sx, sy; night.shiftAt(nightNow(), sx, sy); if (!disp.shiftIs(sx, sy)) { disp.setShift(sx, sy); ch = true; } if (ch) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } dirty = true; logf("night light: %d %d %d / %d %d %d", disp.tintOf(0).r, disp.tintOf(0).g, disp.tintOf(0).b, disp.tintOf(1).r, disp.tintOf(1).g, disp.tintOf(1).b); } } }	// (stream A: Night light, checked once a second; a change draws both screens again)
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{

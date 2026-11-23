@@ -331,8 +331,10 @@ namespace
 		if (s == statusLine) return;
 		statusLine = s;
 		if (getenv("BANANA_SCRAPE_VERBOSE")) fprintf(stderr, "%s\n", s.c_str());
-		std::string tmp = "/run/banana/scrape.status.new";
-		if (FILE* f = fopen(tmp.c_str(), "w")) { fprintf(f, "%s\n", s.c_str()); fclose(f); rename(tmp.c_str(), "/run/banana/scrape.status"); }
+		// (BANANA_RUN: another run directory, as the menu's; tests running side by side don't share one)
+		const char* rd = getenv("BANANA_RUN");
+		const std::string path = std::string(rd && *rd ? rd : "/run/banana") + "/scrape.status", tmp = path + ".new";
+		if (FILE* f = fopen(tmp.c_str(), "w")) { fprintf(f, "%s\n", s.c_str()); fclose(f); rename(tmp.c_str(), path.c_str()); }
 	}
 	// ---- TwilightBoxart (KirovAir/TwilightBoxart, an open API for thin clients: a DS on Wi-Fi among them) ---------
 	// GET <base>/v2/art.png?name=<file name>&header=<base64 of its first 512 bytes>: PNG bytes, or an empty 404 when it

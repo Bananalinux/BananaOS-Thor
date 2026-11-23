@@ -63,6 +63,9 @@ define RETROARCH_INSTALL_TARGET_CMDS
 	mkdir -p $(TARGET_DIR)/usr/share/libretro/autoconfig/udev
 	$(INSTALL) -D -m 0644 $(RETROARCH_PKGDIR)/retrogame_joypad.cfg \
 		$(TARGET_DIR)/usr/share/libretro/autoconfig/udev/retrogame_joypad.cfg
+	# (the AYN Thor's pad, rsinput: matched by its name and ids, so it costs the RG DS nothing)
+	$(INSTALL) -D -m 0644 $(RETROARCH_PKGDIR)/ayn_odin2_gamepad.cfg \
+		$(TARGET_DIR)/usr/share/libretro/autoconfig/udev/ayn_odin2_gamepad.cfg
 	if [ -d $(@D)/joypads/udev ]; then \
 		find $(@D)/joypads/udev -maxdepth 1 -type f \
 			\( -name '8BitDo*' -o -name '*X-Box*' -o -name '*Xbox*' -o -name '*XBOX*' \

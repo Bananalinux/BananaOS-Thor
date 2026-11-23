@@ -1,0 +1,133 @@
+#!/bin/sh
+# banana-pad (system/pad): the sticks' calibration from what the menu measured, without a pad: one axis's range and
+# dead zone (calc), controls.conf read into what apply would set (plan), and apply with no matching device. Writing it
+# onto a real pad (EVIOCSABS) needs /dev/input: not provable here.
+#   sh system/tests/banana-pad-test.sh
+cd "$(dirname "$0")/../.." || exit 1
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+passed=0 failed=0
+check() { if [ "$1" = "$2" ]; then passed=$((passed + 1)); echo "  ok: $3"; else failed=$((failed + 1)); echo "  FAIL: $3 (got '$1', want '$2')"; fi; }
+${CC:-cc} -O2 -Wall -Wextra -o "$T/banana-pad" system/pad/banana-pad.c || { echo "banana-pad didn't build"; exit 1; }
+P=$T/banana-pad
+
+echo "one axis: centred on its rest, as far out as its shorter side, the rest's wobble and a twentieth as dead zone"
+check "$("$P" calc -30 40 -1800 1750)" "-1740 1750 122" "rest -30..40, reach -1800..1750"
+check "$("$P" calc 0 0 -1800 1800)" "-1800 1800 90" "a perfect stick: its own range"
+check "$("$P" calc 500 520 -1000 1900)" "-880 1900 79" "off centre: the range moves with it, its shorter side kept"
+"$P" calc 0 0 0 100 2>/dev/null; check $? 1 "rolled one way only: refused"
+"$P" calc 10 0 -100 100 2>/dev/null; check $? 1 "rest the wrong way round: refused"
+"$P" calc -5 5 -1 1 2>/dev/null; check $? 1 "a reach inside the rest: refused"
+
+echo "controls.conf into what apply would set"
+cat > "$T/controls.conf" <<'C'
+# the sticks' calibration
+device = AYN Odin2 Gamepad
+lx = -30 40 -1800 1750
+ly = 0 0 -1800 1800
+rx = 0 0 0 100
+ry = 5 5 -900 900
+C
+check "$("$P" plan "$T/controls.conf" 2>/dev/null | tr '\n' '|')" "device AYN Odin2 Gamepad|0 -1740 1750 122|1 -1800 1800 90|4 -890 900 44|" \
+    "lx, ly and ry by their codes; rx (not rolled both ways) left out"
+check "$(BANANA_PAD_CONF="$T/controls.conf" "$P" plan 2>/dev/null | head -n 1)" "device AYN Odin2 Gamepad" "BANANA_PAD_CONF names it"
+
+echo "apply"
+mkdir "$T/dev"; : > "$T/dev/event0"
+BANANA_PAD_DEV=$T/dev "$P" apply "$T/controls.conf" >/dev/null 2>&1; check $? 1 "no device of that name: fails (the menu says so)"
+"$P" apply "$T/none.conf"; check $? 0 "no calibration: nothing to do"
+printf 'lx = 0 0 -10 10\n' > "$T/nodev.conf"
+"$P" apply "$T/nodev.conf" 2>/dev/null; check $? 1 "no device line: fails"
+
+echo "a game's start applies it (game.d/40-pad), never on ROCKNIX, never on the other moments"
+H=system/rootfs/usr/libexec/banana/game.d/40-pad
+mkdir "$T/lx"; printf '#!/bin/sh\necho "$@" >> "%s/calls"\n' "$T" > "$T/lx/banana-pad"; chmod +x "$T/lx/banana-pad"
+BANANA_LIBEXEC=$T/lx sh "$H" start gba /roms/gba/a.gba
+BANANA_LIBEXEC=$T/lx sh "$H" end gba /roms/gba/a.gba
+BANANA_LIBEXEC=$T/lx BANANA_ROCKNIX=1 sh "$H" start gba /roms/gba/a.gba
+check "$(cat "$T/calls" 2>/dev/null | tr '\n' '|')" "apply|" "one apply, at the start"
+BANANA_LIBEXEC=$T/none sh "$H" start gba x; check $? 0 "no banana-pad: the start goes on"
+
+echo "the udev rule: each input device that comes gets the calibration, the haptics device the vibration's strength"
+R=system/rootfs/etc/udev/rules.d/61-banana-pad.rules
+check "$(grep -c '^ACTION=="add", SUBSYSTEM=="input", KERNEL=="event\[0-9\]\*", RUN+="/usr/libexec/banana/banana-pad apply"$' "$R")" 1 "banana-pad apply on every event device's add"
+check "$(grep -c 'ATTRS{name}=="qcom-hv-haptics", RUN+="/usr/libexec/banana/vibration boot"$' "$R")" 1 "vibration boot on the haptics device's add"
+check "$(grep -c 'install .*/usr/libexec/banana/banana-pad' system/pad/Makefile)" 1 "the tool is installed where the rule and the hook look"
+[ -x system/rootfs/usr/libexec/banana/vibration ]; check $? 0 "vibration is in the image"
+
+echo "the stick as a mouse: the pad's events from a file, the pointer's to one (no /dev/input or /dev/uinput here)"
+# ev <file> <code=value>...: EV_ABS events as the pad sends them, then a SYN_REPORT
+ev() { f=$1; shift; python3 -I -c '
+import struct, sys
+with open(sys.argv[1], "wb") as f:
+    for a in sys.argv[2:]:
+        c, v = a.split("=")
+        t = 1 if c.startswith("k") else 3
+        f.write(struct.pack("llHHi", 0, 0, t, int(c.lstrip("k")), int(v)))
+    f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+' "$f" "$@"; }
+# sum <file>: "x y wheel left right" - the moves added up, the clicks as last sent (- for none)
+sum() { python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read(); x = y = w = 0; l = r = "-"
+for i in range(0, len(d), 24):
+    _, _, t, c, v = struct.unpack("llHHi", d[i:i + 24])
+    if t == 2: x, y, w = x + v * (c == 0), y + v * (c == 1), w + v * (c == 8)
+    if t == 1 and c == 0x110: l = v
+    if t == 1 and c == 0x111: r = v
+print(x, y, w, l, r)
+' "$1"; }
+mouse() { BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out BANANA_PAD_TICKS=$1 "$P" mouse; }
+ev "$T/in" 3=1800 5=1023; mouse 3
+check "$(sum "$T/out")" "45 0 0 1 -" "right stick full right: 15 px a tick; R2 pulled: a left click held"
+ev "$T/in" 3=-1800 4=900 2=1023; mouse 4
+check "$(sum "$T/out")" "-60 9 0 - 1" "left and half way down (slower: squared); L2: a right click"
+ev "$T/in" 3=250 4=-250; mouse 20
+check "$(sum "$T/out")" "0 0 0 - -" "inside the dead zone: still"
+ev "$T/in" 1=-1800; mouse 25
+check "$(sum "$T/out")" "0 0 2 - -" "the left stick up: the wheel up, 10 steps a second"
+# keys <file>: the key events, "code=value" in order
+keys() { python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+print(" ".join("%d=%d" % (c, v) for _, _, t, c, v in (struct.unpack("llHHi", d[i:i + 24]) for i in range(0, len(d), 24)) if t == 1))
+' "$1"; }
+ev "$T/in" k304=1 0=-1800 k304=0; BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out BANANA_PAD_TICKS=2 "$P" mouse wasd
+check "$(keys "$T/out")" "57=1 57=0 30=1" "wasd: A (South) is Space, pressed and let go; the left stick left holds A, no wheel"
+ev "$T/in" k545=1 1=1800; BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out BANANA_PAD_TICKS=2 "$P" mouse arrows
+check "$(keys "$T/out")" "108=1 108=1" "arrows: the d-pad's down and the stick's down are Down"
+"$P" mouse qwerty 2>/dev/null; check $? 2 "an unknown template: refused"
+check "$(BANANA_PAD_DEV=$T/dev "$P" mouse 2>&1; echo $?)" "banana-pad: no pad with a right stick
+1" "no pad: says so and ends"
+
+echo "game.d/41-mouse: started for the browser and PC games while stick_mouse is on, stopped at the end and under the menu"
+M=system/rootfs/usr/libexec/banana/game.d/41-mouse
+mkdir -p "$T/mx" "$T/md" "$T/mr"
+printf '#!/bin/sh
+echo "$@" >> "%s/mouse.calls"
+exec sleep 30
+' "$T" > "$T/mx/banana-pad"; chmod +x "$T/mx/banana-pad"
+hook() { BANANA_LIBEXEC=$T/mx BANANA_DATA=$T/md BANANA_RUN=$T/mr sh "$M" "$@"; }
+alive() { [ -n "$1" ] && [ -r "/proc/$1/stat" ] && [ "$(cut -d" " -f3 "/proc/$1/stat")" != Z ] && echo alive || echo gone; }
+running() { [ -f "$T/mr/pad-mouse.pid" ] && kill -0 "$(cat "$T/mr/pad-mouse.pid")" 2>/dev/null && echo yes || echo no; }
+echo "stick_mouse = off" > "$T/md/settings.conf"
+hook start pc /roms/pc/a.pc; check "$(running)" no "off: not started"
+echo "stick_mouse = on" > "$T/md/settings.conf"
+hook start gba /roms/gba/a.gba; check "$(running)" no "on, a GBA game: not started"
+hook start pc /roms/pc/a.pc; check "$(running)" yes "on, a PC game: started"
+p1=$(cat "$T/mr/pad-mouse.pid")
+hook held pc /roms/pc/a.pc; sleep 0.2; check "$(running) $(alive "$p1")" "no gone" "held under the menu: stopped"
+hook resumed browser x; check "$(running)" yes "resumed: again"
+p2=$(cat "$T/mr/pad-mouse.pid")
+hook end browser x; sleep 0.2; check "$(running) $(alive "$p2")" "no gone" "the end: stopped, its pid file gone"
+BANANA_ROCKNIX=1 hook start pc x; check "$(running)" no "never on ROCKNIX"
+check "$(sort -u "$T/mouse.calls")" "mouse" "run as banana-pad mouse"
+echo "stick_mouse = off" > "$T/md/settings.conf"
+printf 'exe = Game/game.exe\nkeys = wasd\n' > "$T/game.pc"
+hook start pc "$T/game.pc"; check "$(running) $(tail -n 1 "$T/mouse.calls")" "yes mouse wasd" "a PC game with keys = wasd: its template, the setting off or not"
+hook end pc "$T/game.pc"
+printf 'keys = bogus\n' > "$T/game.pc"
+hook start pc "$T/game.pc"; check "$(running)" no "an unknown template, the setting off: not started"
+
+echo "banana-pad test: $passed passed, $failed failed"
+[ $failed = 0 ]

@@ -119,5 +119,14 @@ PC=buildroot/package/ppsspp/config/PSP/SYSTEM/controls.ini
 pp() { sed -n "s/^$1 = 10-\([0-9]*\)$/\1/p" "$PC"; }
 check "$(pp Cross) $(pp Circle) $(pp Square) $(pp Triangle)" "189 190 191 188" "Cross bottom, Circle right, Square left, Triangle top: the PlayStation's places, as RetroArch's PlayStation, whatever the Layout"
 
+echo "a trigger's job (Other systems > Buttons: L2/R2): moved off the game as a button and as an axis (review finding)"
+eval "$(sed -n '/^button_off() {/,/^}/p' system/rootfs/usr/libexec/banana/run-retroarch)"
+check "$(button_off l2 30 | tr '\n' ' ')" 'input_player1_l2_btn = "30" input_player1_l2_axis = "+30" ' "L2: its button and its axis (the profile's +2) on 30, which no pad has"
+check "$(button_off r2 31 | tr '\n' ' ')" 'input_player1_r2_btn = "31" input_player1_r2_axis = "+31" ' "R2 likewise on 31 (the profile's +5)"
+check "$(button_off l3 32 | tr '\n' ' ')" 'input_player1_l3_btn = "32" ' "L3: a button only"
+grep -q 'button_off "$b" "$n" >> $RBCFG' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch moves a button with a job that way"
+grep -q "(l2|r2)_axis" system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "and keeps the axis lines out of retroarch.cfg (RBKEYS)"
+check "$(sed -n 's/^input_l2_axis = //p; s/^input_r2_axis = //p' buildroot/package/retroarch/ayn_odin2_gamepad.cfg | tr '\n' ' ')" '"+2" "+5" ' "(the profile's trigger axes this covers)"
+
 echo "pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

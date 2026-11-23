@@ -9,6 +9,13 @@ CORE=/usr/lib/libretro/$1_libretro.so
 swap_ab() {
     if [ "$1" = xbox ]; then [ "$2" = on ] && echo off || echo on; else [ "$2" = on ] && echo on || echo off; fi
 }
+# button_off <button> <n>: a button with a job of RetroArch's moved off the game: its RetroPad bind on joystick button
+# n (30-33, which no pad has) and, for L2 and R2, on axis n too: the AYN Thor's pad has them as axes only
+# (ayn_odin2_gamepad.cfg: input_l2_axis = "+2"), and "nul" would fall back to that profile's axis
+button_off() {
+    printf 'input_player1_%s_btn = "%s"\n' "$1" "$2"
+    case $1 in l2|r2) printf 'input_player1_%s_axis = "+%s"\n' "$1" "$2" ;; esac
+}
 # pad_order <pad_first> <pads>: RetroArch's player 1 and 2 joypads, when a plugged-in pad is to be player 1 and there are
 # two or more (the Thor's own pad is there from the boot: RetroArch's first; unverified on a Thor)
 pad_order() {
@@ -260,7 +267,7 @@ grep -q '^joypad_autoconfig_dir = "/run/' $CFG && set_cfg joypad_autoconfig_dir 
 RBF=/run/banana/ra-buttons
 RBCFG=/run/banana/retroarch-buttons.cfg
 RBKEEP=/data/retroarch/.banana-buttons.keep
-RBKEYS='^input_player1_((l2|r2|l3|r3|a|b|x|y)_btn|analog_dpad_mode|joypad_index) = |^input_player2_joypad_index = '
+RBKEYS='^input_player1_((l2|r2|l3|r3|a|b|x|y)_btn|(l2|r2)_axis|analog_dpad_mode|joypad_index) = |^input_player2_joypad_index = '
 if [ -f $RBKEEP ]; then
     sed -i -E "/$RBKEYS/d" $CFG && cat $RBKEEP >> $CFG && rm -f $RBKEEP && sync
     echo "run-retroarch: the button lines of a run cut short put back" >&2
@@ -281,7 +288,7 @@ case $BANANA_SYSTEM in
         esac
         if [ -n "$c" ]; then
             echo "$b $c" >> $RBF
-            echo "input_player1_${b}_btn = \"$n\"" >> $RBCFG
+            button_off "$b" "$n" >> $RBCFG
         fi
         n=$((n + 1))
     done

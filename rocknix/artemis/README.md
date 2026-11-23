@@ -73,7 +73,8 @@ start it. `bin/decode-bench` comes along for measuring.
 
 ## Measured on the Thor (2026-11-23)
 
-Measured with `bench/decode-bench.c`. The clips were 10 s of 3D game footage encoded the way the host does it: NVENC
+Measured with `bench/decode-bench.c`. The clips were 10 s of 3D game footage (`bench/make-clips.sh` now makes
+synthetic ones, testsrc2 with noise, for later runs), encoded the way the host does it: NVENC
 P1, ultra-low-latency tuning, CBR, no B-frames, an infinite GOP. 1080p60 was at 30 Mbps and 720p60 at 15 Mbps. Each
 frame was handed in at stream rate, one in flight. The table is the latency from a frame going in to it coming out,
 in ms:

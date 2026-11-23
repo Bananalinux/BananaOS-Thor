@@ -76,6 +76,8 @@
     "pokedaisy-gba": { "short": "PD GBA", "year": "2001" }, "pokedaisy-gb": { "short": "PD GB", "year": "1989" },
     "pokedaisy-gbc": { "short": "PD GBC", "year": "1998" }, "pokedaisy-nds": { "short": "PD DS", "year": "2004" },
     "bananads": { "short": "BDS", "year": "2004" },
+    // the Artemis tab (BananaOS' Artemis for the Thor: the paired PCs' apps, streamed)
+    "artemis": { "short": "Artemis" },
     "nds": { "short": "DS", "year": "2004" }, "3ds": { "short": "3DS", "year": "2011" },
     "gb": { "short": "GB", "year": "1989" }, "gbc": { "short": "GBC", "year": "1998" }, "gba": { "short": "GBA", "year": "2001" },
     "nes": { "short": "NES", "year": "1985" }, "snes": { "short": "SNES", "year": "1990" }, "n64": { "short": "N64", "year": "1996" },

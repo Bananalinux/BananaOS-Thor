@@ -5,8 +5,9 @@
 # the handheld, laid over ROCKNIX's read-only root by banana-root.service, and the menu started through banana-ns in
 # EmulationStation's place. BananaDS comes along when its aarch64 build is there (BANANADS_BIN, its shaders from
 # BANANADS_SRC: the KMS + widescreen branch), and so do the owner's apps when their builds are on this PC: PokeDaisy
-# (POKEDAISY_PKG, the package pokedaisy-build/build.sh makes) and Artemis (ARTEMIS_BUNDLE, artemis-build's bundle);
-# an empty value leaves one out. The other emulators of Banana's own (BananaFront...) need the image
+# (POKEDAISY_PKG, the package pokedaisy-build/build.sh makes) and Artemis (BananaOS' own fork for the Thor, built by
+# rocknix/artemis/build.sh into ARTEMIS_FORK_BUNDLE; ARTEMIS_BUNDLE=<a bundle> stages another one, such as the ported
+# ~/Projects/thor-rocknix/artemis-bundle-androidui of before); an empty value leaves one out. The other emulators of Banana's own (BananaFront...) need the image
 # (docs/THOR-ROCKNIX.md). See rocknix/sideload/README.md.
 #
 #   tools/rocknix-sideload.sh build                 cross-build banana-ui (SDL=1 ALSA=1) and its helpers for aarch64
@@ -34,7 +35,12 @@ FFMPEG_DIR=${FFMPEG_DIR:-$HOME/Projects/thor-rocknix/ffmpeg-thor}
 # android-tools-rebuild)
 ADBD=${ADBD:-$(dirname "$CROSS")/target/usr/bin/adbd}
 POKEDAISY_PKG=${POKEDAISY_PKG-$HOME/Projects/thor-rocknix/pokedaisy-build/out/pkg/pokedaisy-linux-aarch64}
-ARTEMIS_BUNDLE=${ARTEMIS_BUNDLE-$HOME/Projects/thor-rocknix/artemis-bundle-androidui}
+# Artemis: BananaOS' fork (rocknix/artemis/build.sh's bundle) when it is built, else the ported one of before
+ARTEMIS_FORK_BUNDLE=${ARTEMIS_FORK_BUNDLE:-$HOME/Projects/thor-rocknix/artemis-bananaos/bundle}
+if [ -z "${ARTEMIS_BUNDLE+set}" ]; then
+    if [ -f "$ARTEMIS_FORK_BUNDLE/share/SOURCE" ]; then ARTEMIS_BUNDLE=$ARTEMIS_FORK_BUNDLE
+    else ARTEMIS_BUNDLE=$HOME/Projects/thor-rocknix/artemis-bundle-androidui; fi
+fi
 # the staged root's /etc/banana/version (Settings shows it; the update packages are compared by it): a build after the
 # release VERSION names, ranked by its time (the menu's version order: 0.5.3.4-sideload.202611181200 < 0.5.3.4)
 SIDELOAD_VERSION=${SIDELOAD_VERSION:-$(cat "$HERE/VERSION")-sideload.$(date -u +%Y%m%d%H%M)}
@@ -57,6 +63,16 @@ cmd_build() {
     "$cxx" -O2 -std=c++17 -o "$HERE/ui/banana-activity" "$HERE/store/apps/activity/banana-activity.cpp" -ldl
     file "$HERE/ui/banana-ui" | grep -q 'ARM aarch64' || { echo "banana-ui isn't an aarch64 build"; exit 1; }
     has_video "$HERE/ui/banana-ui" || { echo "banana-ui was built without video (no libavcodec): the backgrounds wouldn't play"; exit 1; }
+    # BananaOS' Artemis (rocknix/artemis: its own sysroot and clang, not Buildroot's): built when its Arch Linux ARM
+    # sysroot is on this PC (ARTEMIS_BUILD=0 leaves it as it is)
+    if [ "${ARTEMIS_BUILD:-1}" != 0 ] && [ -d "${ALARM_SYSROOT:-$HOME/Projects/thor-rocknix/alarm-sysroot}/usr/lib/qt6" ]; then
+        ARTEMIS_BUNDLE_OUT=$ARTEMIS_FORK_BUNDLE "$HERE/rocknix/artemis/build.sh" fetch &&
+        { ARTEMIS_BUNDLE_OUT=$ARTEMIS_FORK_BUNDLE "$HERE/rocknix/artemis/build.sh" check || echo "(building Artemis from a source that isn't patches/ as they are)" >&2; } &&
+        ARTEMIS_BUNDLE_OUT=$ARTEMIS_FORK_BUNDLE "$HERE/rocknix/artemis/build.sh" build &&
+        ARTEMIS_BUNDLE_OUT=$ARTEMIS_FORK_BUNDLE "$HERE/rocknix/artemis/build.sh" bundle || { echo "Artemis didn't build"; exit 1; }
+    else
+        echo "Artemis not built (no Arch Linux ARM sysroot, or ARTEMIS_BUILD=0): staged from ARTEMIS_BUNDLE=$ARTEMIS_BUNDLE" >&2
+    fi
 }
 
 # a banana-ui that plays the themes' videos: linked to FFmpeg
@@ -145,6 +161,8 @@ stage() {
         mkdir -p "$A/bundle"
         cp -a "$ARTEMIS_BUNDLE/." "$A/bundle/"
         rm -rf "$A/bundle/logs"
+        if [ -f "$ARTEMIS_BUNDLE/share/SOURCE" ]; then echo "Artemis: BananaOS' fork, $(cat "$ARTEMIS_BUNDLE/share/VERSION" 2>/dev/null)" >&2
+        else echo "Artemis: the ported bundle $ARTEMIS_BUNDLE (not BananaOS' fork)" >&2; fi
         install -m 0755 "$KIT/artemis/Artemis.sh" "$KIT/artemis/artemis-install.sh" "$A/"
     else
         echo "no Artemis bundle (ARTEMIS_BUNDLE=$ARTEMIS_BUNDLE, aarch64): staged without it" >&2

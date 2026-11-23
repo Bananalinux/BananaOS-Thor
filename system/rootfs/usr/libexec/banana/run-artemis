@@ -1,0 +1,148 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Artemis on the AYN Thor: BananaOS' own fork of the Moonlight client for Apollo / Vibepollo / Sunshine PCs
+# (rocknix/artemis: hardware decoding through the Snapdragon's V4L2 decoder, the stream full screen on the top screen
+# paced to its refresh, the bottom screen's stats, touchpad and keyboard, the Home button's menu). The program and its
+# libraries are in /storage/artemis (artemis.sh starts it); its settings and pairing keys in
+# /storage/.config/Artemis Desktop Project, BananaOS' own (settings.conf: the PC for Steam games, the host's API
+# token) and the Artemis tab's tiles in /storage/.config/banana-data/artemis (/data/artemis).
+#
+#   run-artemis [open]                   the app: its PCs and their apps, pairing (a PIN typed on the PC), settings
+#   run-artemis <tile.artemis>           a tile of the Artemis tab: its "app" streamed from its "host" ("open = yes":
+#                                        the app itself)
+#   run-artemis stream <host> <app>      an app of a paired PC streamed (host: its name or address)
+#   run-artemis steam <appid> [<name>]   a Steam game started on the paired PC and streamed (the Steam page's
+#                                        "Stream from PC"): artemis-tool steam finds or makes the host's app for it
+#                                        (with an API token), else streams the PC's app of that name or Steam Big Picture
+#   run-artemis scan                     the tab's tiles made again from the paired PCs' apps (the shelf's "changed")
+#   run-artemis status                   the paired PCs, the settings, and what Steam games still need
+#
+# Around a stream: the stream's and the bottom screen's windows full screen on their screens (sway rules, once per
+# sway), the Wi-Fi's power saving off (it delays packets by tens of ms) and put back after, the menu told that the Home
+# button is Artemis' own ($BANANA_RUN/home-own, while the stream runs), and a stream ended to change its bitrate
+# (exit 75, the bottom screen's menu) started again.
+# Exit: Artemis' own; 1 when there was nothing to stream (a notice says why); 2 on a wrong call.
+# (tests: ARTEMIS_SH the program, ARTEMIS_TOOL artemis-tool, ARTEMIS_DATA, BANANA_LIBEXEC, BANANA_RUN, BANANA_TOP,
+# ARTEMIS_WIFI the interface)
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+RUN=${BANANA_RUN:-/run/banana}
+A=${ARTEMIS_SH:-/storage/artemis/artemis.sh}
+TOOL=${ARTEMIS_TOOL:-$L/artemis-tool}
+DATA=${ARTEMIS_DATA:-/storage/.config/banana-data/artemis}
+TOP=${BANANA_TOP:-DSI-2}
+WIFI=${ARTEMIS_WIFI:-wlan0}
+export ARTEMIS_DATA="$DATA"
+mkdir -p "$RUN" "$DATA" 2>/dev/null
+
+note() { [ -x "$L/notify" ] && "$L/notify" --icon cloud "$1" "$2"; echo "run-artemis: $1${2:+: $2}" >&2; }
+
+if [ ! -x "$A" ] && [ "$1" != status ] && [ "$1" != scan ]; then
+    note "Artemis isn't installed" "It comes with the BananaOS update for the Thor (/storage/artemis)."
+    exit 1
+fi
+
+# the windows' rules: added to sway once per sway (they last as long as it runs)
+sway_rules() {
+    command -v swaymsg >/dev/null 2>&1 || return 0
+    p=$(pidof sway 2>/dev/null | cut -d' ' -f1)
+    m="$RUN/artemis-sway.${p:-none}"
+    if [ ! -e "$m" ]; then
+        swaymsg "for_window [title=\"^Artemis\$\"] move window to output $TOP, fullscreen enable" >/dev/null 2>&1
+        swaymsg 'for_window [title="^Artemis Bottom$"] fullscreen enable' >/dev/null 2>&1
+        rm -f "$RUN"/artemis-sway.* 2>/dev/null
+        : > "$m"
+    fi
+    # (new windows open on the focused output)
+    swaymsg focus output "$TOP" >/dev/null 2>&1
+}
+
+# the Wi-Fi's power saving off while streaming (iw: "Power save: on"); wifi_back puts it back as it was
+ps_was=
+wifi_fast() {
+    command -v iw >/dev/null 2>&1 || return 0
+    ps_was=$(iw dev "$WIFI" get power_save 2>/dev/null | sed -n 's/.*[Pp]ower save: *//p')
+    [ "$ps_was" = on ] && iw dev "$WIFI" set power_save off >/dev/null 2>&1
+}
+wifi_back() { [ "$ps_was" = on ] && iw dev "$WIFI" set power_save on >/dev/null 2>&1; ps_was=; }
+
+# run <artemis arguments...>: Artemis with the windows' rules, the Wi-Fi fast and the Home button its own
+run() {
+    sway_rules
+    wifi_fast
+    export ARTEMIS_WINDOW_TITLE=Artemis ARTEMIS_HOME_OWN_FILE="$RUN/home-own"
+    # (ended from outside - the menu's Quit game, a shutdown: the Wi-Fi and the Home button put back all the same)
+    trap 'rm -f "$RUN/home-own"; wifi_back; exit 143' TERM INT HUP
+    n=0
+    while :; do
+        "$A" "$@"
+        rc=$?
+        # (75: the bottom screen's menu changed the bitrate; the stream starts again with it, a few times at most)
+        [ $rc = 75 ] && [ "$1" = stream ] && [ $n -lt 8 ] || break
+        n=$((n + 1))
+    done
+    trap - TERM INT HUP
+    rm -f "$RUN/home-own"
+    wifi_back
+    [ $rc = 75 ] && rc=0
+    return $rc
+}
+
+# a name or an app that would read as an option, or has no letters at all: not taken
+ok_arg() { case $1 in ''|-*) return 1 ;; esac; return 0; }
+
+case $1 in
+''|open)
+    run
+    exit $? ;;
+stream)
+    ok_arg "$2" && ok_arg "$3" || { echo "usage: run-artemis stream <host> <app>" >&2; exit 2; }
+    run stream "$2" "$3"
+    exit $? ;;
+steam)
+    case $2 in ''|*[!0-9]*) echo "usage: run-artemis steam <appid> [<name>]" >&2; exit 2 ;; esac
+    id=$2; shift 2
+    name="$*"
+    line=$("$TOOL" host 2>/dev/null | head -n 1)
+    host=$(printf '%s' "$line" | cut -f1)
+    if [ -z "$host" ]; then
+        note "Stream from PC: no PC paired" "Open Artemis on the Thor, add the PC and pair it (a PIN typed on the PC)."
+        exit 1
+    fi
+    why=$("$TOOL" steam "$id" "$name" 2>&1 >"$RUN/artemis-steam.app")
+    app=$(head -n 1 "$RUN/artemis-steam.app" 2>/dev/null)
+    rm -f "$RUN/artemis-steam.app"
+    if [ -z "$app" ]; then
+        note "Stream from PC: ${name:-the game} can't start" "$(printf '%s' "$why" | tail -n 1 | sed 's/^artemis-tool: //')"
+        exit 1
+    fi
+    [ -n "$why" ] && echo "$why" >&2
+    case $app in "Steam Big Picture") note "Stream from PC: Steam Big Picture" "Pick ${name:-the game} there. An API token in artemis/settings.conf starts games directly." ;; esac
+    run stream "$host" "$app"
+    exit $? ;;
+scan)
+    exec "$TOOL" scan "$DATA" ;;
+status)
+    echo "program: $A $( [ -x "$A" ] && cat "${A%/*}/share/VERSION" 2>/dev/null || echo '(not installed)')"
+    echo "paired PCs:"; "$TOOL" hosts | sed 's/^/  /'
+    echo "PC for Steam games: $("$TOOL" host | cut -f1)"
+    echo "settings ($DATA/settings.conf):"; "$TOOL" settings | sed 's/^/  /'
+    exit 0 ;;
+-*)
+    echo "run-artemis: unknown option $1" >&2
+    exit 2 ;;
+*)
+    # a tile of the tab
+    [ -f "$1" ] || { echo "run-artemis: no tile $1" >&2; exit 2; }
+    val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" | head -n 1 | tr -d '\r'; }
+    if [ "$(val open "$1")" = yes ]; then
+        run
+        exit $?
+    fi
+    host=$(val host "$1"); app=$(val app "$1")
+    if ! ok_arg "$host" || ! ok_arg "$app"; then
+        note "Artemis: the tile has no PC or app" "${1##*/}"
+        exit 1
+    fi
+    run stream "$host" "$app"
+    exit $? ;;
+esac

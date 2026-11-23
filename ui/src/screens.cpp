@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "kms.h"
 #include "nightlight.h"
+#include "../rnds/RndsRaster.h"
 #include <cstdlib>
 #include <ctime>
 #include <dirent.h>
@@ -120,5 +121,28 @@ namespace banana
 		const time_t t = nightNow();
 		const NightTint want[2] = { night.tint(0, t), night.tint(1, t) };
 		return disp.retintGame(want);
+	}
+
+	bool Settings::isPicture(const std::string& name)
+	{
+		std::string x = name.size() > 5 ? name.substr(name.size() - 5) : name;
+		for (auto& c : x) c = (char)tolower(c);
+		return x.size() >= 4 && (x.compare(x.size() - 4, 4, ".png") == 0 || x.compare(x.size() - 4, 4, ".jpg") == 0 || x == ".jpeg");
+	}
+
+	bool Settings::drawPicture(const std::string& path, float x, float y, float w, float h)
+	{
+		if (path != picPath)
+		{
+			// (one picture kept: the one under the cursor; read again when the cursor comes to another)
+			picPath = path; picTex.reset(); picW = picH = 0;
+			rnds::Bitmap b = rnds::decodeFile(path);
+			if (!b.empty() && (size_t)b.w * b.h <= 8192u * 8192u) { picW = b.w; picH = b.h; picTex = be->upload(b, true); }
+		}
+		if (!picTex || picW <= 0 || picH <= 0) return false;
+		const float k = std::min(w / picW, h / picH);
+		const float dw = picW * k, dh = picH * k;
+		be->draw(picTex, std::round(X(x + (w - dw) / 2)), std::round(X(y + (h - dh) / 2)), std::round(X(dw)), std::round(X(dh)), rnds::Color(1, 1, 1, 1));
+		return true;
 	}
 }

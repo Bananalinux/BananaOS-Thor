@@ -269,3 +269,10 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" $(pkg-config --cflags libdrm) -o "$Ta/r
     "$HERE/src/panelfit.cpp" "$HERE/src/refresh.cpp" "$HERE/src/colors.cpp" $(pkg-config --libs libdrm) 2> "$OUT/thor-a-rtt-build.log" &&
     "$Ta/rft/retint-test" > "$OUT/thor-a-rtt.log" 2>&1 && grep -q 'retint-test: all passed' "$OUT/thor-a-rtt.log" ||
     { echo "FAIL thor-a (retint-test): $(tail -3 "$OUT/thor-a-rtt-build.log" "$OUT/thor-a-rtt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# Files' preview: a picture under the cursor (the screenshot taken above, in screenshots/nds) shown on the top screen
+# with its name; up in screenshots (a folder under the cursor) the top screen is Files' own again
+ta_run fmpic "filesat $Ta/screenshots/nds; wait 300; shot fmpic; press b; wait 100; shot fmdir"
+fp1=$(convert "$OUT/thor-a-fmpic-top.png" -crop 720x820+600+80 -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
+fp2=$(convert "$OUT/thor-a-fmdir-top.png" -crop 720x820+600+80 -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
+[ "${fp1:-0}" -gt 25 ] && [ "${fp2:-99}" -lt 15 ] || { echo "FAIL thor-a (files preview): the picture isn't on the top screen ($fp1), or stays on a folder ($fp2)"; fail=1; }

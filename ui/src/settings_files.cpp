@@ -1066,6 +1066,17 @@ namespace banana
 			be->beginScreen(0);
 			ui->box("screen", false, 0, 0, 640, 480);
 			ui->box("hero", false, 18, 20, 604, 436);
+			// (a picture under the cursor, a screenshot say: shown on the top screen, its name under it; stream A)
+			{
+				const Row* pc = sub == FOLDER && sel[FOLDER] < (int)r.size() ? &r[sel[FOLDER]] : nullptr;
+				if (pc && pc->kind == R_ENTRY && pc->index >= 0 && pc->index < (int)entries.size() && !entries[pc->index].dir && Settings::isPicture(entries[pc->index].name) &&
+					ui->drawPicture(dir + "/" + entries[pc->index].name, 30, 30, 580, 384))
+				{
+					ui->text(ui->fit(entries[pc->index].name, true, 18, 580), true, 18, 30, 426, p.muted);
+					be->endScreen();
+					goto bottom;
+				}
+			}
 			ui->icon("files", 50, 56, 3);
 			ui->text(headerPath(t.label, 17, 420, true, 1.4f), true, 17, 170, 62, p.muted, true, 1.4f);
 			ui->text(ui->fit(t.title.empty() ? " " : t.title, true, 30, 420), true, 30, 170, 88, p.ink);
@@ -1077,7 +1088,7 @@ namespace banana
 				if (!t.meterLine.empty()) ui->text(ui->fit(t.meterLine, false, 18, 540), false, 18, 50, 354, p.muted);
 			}
 			be->endScreen();
-
+		bottom:
 			be->beginScreen(1);
 			ui->box("screen", false, 0, 0, 640, 480);
 			ui->box("bubble", false, 18, 14, 604, 54);
@@ -1177,6 +1188,9 @@ namespace banana
 		page = FILES;
 		fm->open();
 	}
+
+	// Files open on a folder (the tests' script; a screenshot's folder; stream A)
+	void Settings::openFilesAt(const std::string& d) { openFiles(); if (fm) fm->openDir(d); }
 
 	// (the keyboard up for a name: its folder stays as it is till the keyboard is down, then the cards are looked at: out
 	// of it there, a name typed for the second card went into This card's root)

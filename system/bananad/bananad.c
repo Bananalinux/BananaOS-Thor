@@ -2357,6 +2357,12 @@ int main(int argc, char **argv)
 			next_battery = now + 60;
 			leds_update();	/* a capacity change has no uevent on every gauge */
 			rec_minute();
+			/* the battery page's history (usr/libexec/banana/battery: the AYN Thor) while a game holds the display: the
+			 * menu samples each minute it is up, and isn't while a game plays */
+			if (game && access("/usr/libexec/banana/battery", X_OK) == 0) {
+				char *a[] = { "/usr/libexec/banana/battery", "sample", NULL };
+				spawn_bg(a);
+			}
 			int pct = battery_discharging_pct();
 			low_count = pct >= 0 && pct <= cfg.battery_off_pct ? low_count + 1 : 0;
 			if (low_count >= 2) shutdown_now("battery empty");	/* two readings in a row: not a load spike */

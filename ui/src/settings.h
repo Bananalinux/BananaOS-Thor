@@ -390,6 +390,7 @@ namespace banana
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
 			BATTERY,
+			FANCURVE,
 			// (stream C: its pages, each "NAME,")
 			CONTROLS,
 			// (stream D: its pages, each "NAME,")
@@ -412,7 +413,22 @@ namespace banana
 		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
 		void openBattery();
 		std::string batteryState() const;
+		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
+		void openFanCurve();
+		std::string fanCurveState() const;
 	private:
+		Result pressFanCurve(Key k);
+		Result touchFanCurve(float x, float y);
+		void renderFanCurve();
+		bool fanPoll(double t);
+		int fanWake(double t) const;
+		void fanSafe();
+		void fanCurveDone();
+		std::string fanCurveText() const;
+		int fanT[5] = { 45, 55, 65, 75, 85 }, fanP[5] = { 0, 25, 45, 70, 100 }, fanSel = 0, fanRef = 0;
+		bool fanChanged = false;
+		double fanStatAt = 0;
+		std::map<std::string, std::string> fanStats;
 		Result pressBattery(Key k);
 		void renderBattery();
 		std::map<std::string, std::string> batInfo;

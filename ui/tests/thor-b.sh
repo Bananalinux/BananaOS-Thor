@@ -6,7 +6,7 @@ rm -rf "$Tb"; "$HERE/tests/fixture.sh" "$Tb" >/dev/null
 mkdir -p "$Tb/run" "$Tb/ds" "$Tb/libexec"
 [ ! -f "$Tb/data/settings.conf" ] || sed -i '/^theme *=/d' "$Tb/data/settings.conf"
 touch "$Tb/data/setup-done"
-printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds"\nexit 0\n' > "$Tb/handheld"; chmod +x "$Tb/handheld"
+printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds" || echo "handheld $*" >> "%s/handheld-calls"\nexit 0\n' "$Tb" > "$Tb/handheld"; chmod +x "$Tb/handheld"
 # tb_run <name> <script> [VAR=value ...]: the log in $OUT/thor-b-<name>.log (stand-in tools go in $Tb/libexec,
 # which BANANA_LIBEXEC names)
 tb_run() {
@@ -56,8 +56,7 @@ tb_run battery-rgds "batterypage" BANANA_BOARD=rgds
 tb_check battery-rgds "batterypage none"
 # B1: Charge limit, where the battery tool says the kernel has one (limit-caps): the row, a change calls "battery limit";
 # Battery's row opens the page
-D="press down; press down; press down; press down; press down; press down; press down"
-tb_run limit "section Sleep & power; $D; rowstate; press left; wait 300; rowstate; press down; rowstate; press right; rowstate; press down; press a; batterystate"
+tb_run limit "section Sleep & power; rowkey charge_limit; rowstate; press left; wait 300; rowstate; rowkey battery_saver; rowstate; press right; rowstate; rowkey battery_page; press a; batterystate"
 tb_check limit "rowstate: row .*|Charge limit|charge_limit|.*|Full|choice"
 tb_check limit "rowstate: row .*|Charge limit|charge_limit|.*|90%|choice"
 tb_check limit "batterystate: .*percent=72"
@@ -73,8 +72,29 @@ MP=$Tb/proc; mkdir -p "$MP/101" "$MP/202" "$Tb/sys/block/zram0"
 printf 'MemTotal:        8388608 kB\nMemFree:          100 kB\nMemAvailable:    5242880 kB\n' > "$MP/meminfo"
 printf 'Name:\tretroarch\nVmRSS:\t  900000 kB\n' > "$MP/101/status"; printf 'Name:\tbanana-ui\nVmRSS:\t  120000 kB\n' > "$MP/202/status"
 echo "2147483648 536870912 600000000 0 600000000 0 0 0 0" > "$Tb/sys/block/zram0/mm_stat"
-M10="press down; press down; press down; press down; press down; press down; press down; press down; press down; press down"
-tb_run memory "section System; $M10; rowstate" BANANA_PROC="$MP" BANANA_SYS="$Tb/sys"
+tb_run memory "section System; rowkey memory; rowstate" BANANA_PROC="$MP" BANANA_SYS="$Tb/sys"
 tb_check memory "rowstate: row .*|Memory|memory||3.0 of 8.0 GB used, 2.0 GB compressed into 0.5|info"
-tb_run memory-rgds "section System; $M10; rowstate" BANANA_BOARD=rgds BANANA_PROC="$MP" BANANA_SYS="$Tb/sys"
-tb_not memory-rgds "|Memory|memory|"
+tb_run memory-rgds "section System; rowkey memory" BANANA_BOARD=rgds BANANA_PROC="$MP" BANANA_SYS="$Tb/sys"
+tb_check memory-rgds "rowkey memory: no such row"
+
+# B3: the fan curve page (Fan, lights & speed > Fan curve): the pad moves the picked point (up: 5 %, R: a degree), the
+# last point stays 100 %, X the reference; a tap on a point picks it, elsewhere moves it; Done keeps the curve and
+# turns the fan to it (handheld fan custom); the meters from a stand-in sysstat. (The taps: the material look draws
+# the 640x480 page scaled and centred on the 1240x1080 screen, so the third point, (377,239) on the page, is (374,181))
+printf '#!/bin/sh\necho cpu_c=61\necho gpu_c=57\necho fan_pct=35\necho fan_rpm=4200\n' > "$Tb/libexec/sysstat"; chmod +x "$Tb/libexec/sysstat"
+rm -f "$Tb/handheld-calls"; sed -i '/^fan\(_curve\|_ref\)\? *=/d' "$Tb/data/settings.conf"
+tb_run fancurve "section Fan, lights & speed; rowkey fan_curve_page; rowstate; press a; fanstate; wait 100; shot fancurve; press up; press r; fanstate; \
+    press right; press right; press right; press right; press up; press down; fanstate; press x; fanstate; touch 1 374 181; fanstate; touch 1 331 224; fanstate; press b; fanstate" \
+    BANANA_SYSSTAT="$Tb/libexec/sysstat"
+tb_check fancurve "rowstate: row .*|Fan curve|fan_curve_page|||page"
+tb_check fancurve "fanstate: curve=45:0,55:25,65:45,75:70,85:100 sel=0 ref=mean"
+tb_check fancurve "fanstate: curve=46:5,55:25,65:45,75:70,85:100 sel=0 ref=mean"
+tb_check fancurve "fanstate: curve=46:5,55:25,65:45,75:70,85:100 sel=4 ref=mean"
+tb_check fancurve "fanstate: curve=46:5,55:25,65:45,75:70,85:100 sel=4 ref=cpu"
+tb_check fancurve "fanstate: curve=46:5,55:25,65:45,75:70,85:100 sel=2 ref=cpu"
+tb_check fancurve "fanstate: curve=46:5,55:25,60:30,75:70,85:100 sel=2 ref=cpu"
+tb_check fancurve "fanstate: closed"
+grep -q "^fan_curve = 46:5,55:25,60:30,75:70,85:100" "$Tb/data/settings.conf" && grep -q "^fan_ref = cpu" "$Tb/data/settings.conf" && grep -q "^fan = custom" "$Tb/data/settings.conf" ||
+    { echo "FAIL thor-b: the fan curve not kept: $(grep '^fan' "$Tb/data/settings.conf" | tr '\n' ' ')"; fail=1; }
+sleep 0.3; grep -qx "handheld fan custom" "$Tb/handheld-calls" 2>/dev/null || { echo "FAIL thor-b: no 'handheld fan custom' ($(cat "$Tb/handheld-calls" 2>/dev/null))"; fail=1; }
+for s in top bot; do [ -f "$OUT/thor-b-fancurve-$s.png" ] || { echo "FAIL thor-b: no fancurve-$s.png"; fail=1; }; done

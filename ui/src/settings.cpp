@@ -698,8 +698,8 @@ namespace banana
 				if (caps.find("fan") != std::string::npos)
 				{
 					add(HH, "gear", "Fan", "How soon and how hard the fan spins as the handheld warms up.", menu, "fan",
-						{ "Quiet", "Balanced", "Strong" }, { "quiet", "moderate", "aggressive" });
-					items.back().hints = { "Spins up late: the quietest, the handheld runs warmer.", "In between.", "Spins up early and fast: the coolest, and the loudest." };
+						{ "Quiet", "Balanced", "Strong", "Custom" }, { "quiet", "moderate", "aggressive", "custom" });
+					items.back().hints = { "Spins up late: the quietest, the handheld runs warmer.", "In between.", "Spins up early and fast: the coolest, and the loudest." , "Your own curve: Fan curve, below."};
 				}
 				if (caps.find("leds") != std::string::npos)
 				{
@@ -1212,6 +1212,7 @@ namespace banana
 			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
 		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (itemByKey("fan")) add("Fan, lights & speed", "gear", "Fan curve", "Your own fan curve: five points, and the temperature it follows.", "", "fan_curve_page", {}, {}, Item::PAGE);
 		if (board_() == "thor")
 		{
 			std::string most;
@@ -1700,6 +1701,7 @@ namespace banana
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
 			// (stream B: its PAGE rows that open a page of their own)
+			if (it.key == "fan_curve_page") { openFanCurve(); return MOVED; }
 			if (it.key == "battery_page") { openBattery(); return MOVED; }
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
@@ -1950,6 +1952,7 @@ namespace banana
 		if (page == PCGAMES) return pressPc(k);
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
+		if (page == FANCURVE) return pressFanCurve(k);
 		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
 		if (page == CONTROLS) return pressControls(k);
@@ -2141,6 +2144,7 @@ namespace banana
 			return NONE;
 		}
 		if (page == QUICK) return touchQuick(cx, cy);
+		if (page == FANCURVE) return touchFanCurve(cx, cy);	// (stream B: the fan curve's graph and chips)
 		if (page == NETWORKS) return touchNetworks(cx, cy);
 		if (page == BLUETOOTH) return touchBluetooth(cx, cy);
 		if (page == KEYBOARD) return touchKeyboard(cx, cy);
@@ -3162,6 +3166,7 @@ namespace banana
 		if (page == PCGAMES) { renderPc(); return; }
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
+		if (page == FANCURVE) { renderFanCurve(); return; }
 		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
 		if (page == CONTROLS) { renderControls(); return; }
@@ -3407,6 +3412,7 @@ namespace banana
 		scrapeChanged |= quickPoll(t);
 		scrapeChanged |= pollPc(t);
 		scrapeChanged |= controlsPoll();	// (stream C: the controller test's sticks, triggers and touches)
+		scrapeChanged |= fanPoll(t);	// (stream B: the fan curve's temperature and fan, once a second)
 		bool changed0 = false;
 		if (raCheck)
 		{
@@ -3570,6 +3576,7 @@ namespace banana
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
 		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
+		if (page == FANCURVE) return fanWake(t);	// (stream B: the fan curve's meters, once a second)
 				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));

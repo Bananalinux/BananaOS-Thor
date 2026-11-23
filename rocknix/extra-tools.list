@@ -15,3 +15,6 @@ lock
 backup
 rocknix-scrape
 banana-qr
+# (the Artemis tab: BananaOS' own Artemis fork, rocknix/artemis)
+run-artemis
+artemis-tool

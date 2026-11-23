@@ -110,5 +110,19 @@ cmp -s "$S/.banana/ports/PokeDaisy.sh" "$P/PokeDaisy.sh" && cmp -s "$S/.banana/p
 # ARTEMIS_BUNDLE), left out when not ----
 grep -q 'POKEDAISY_PKG=' "$HERE/../tools/rocknix-sideload.sh" && grep -q 'ARTEMIS_BUNDLE=' "$HERE/../tools/rocknix-sideload.sh" ||
     f "the installer has no POKEDAISY_PKG / ARTEMIS_BUNDLE"
+# ---- every launcher the Thor's systems name (run = /usr/libexec/banana/<tool>) is in the staged root: the Artemis tab
+# named run-artemis, which no list staged, and its A did nothing (sh: run-artemis: No such file: 2026-11-23) ----
+# (staged from this PC's aarch64 build: skipped when there is none)
+if [ -x "$HERE/../ui/banana-ui" ] && file "$HERE/../ui/banana-ui" | grep -q 'ARM aarch64'; then
+    G=$T/staged; BANANADS_BIN= POKEDAISY_PKG= ARTEMIS_BUNDLE= ARTEMIS_FORK_BUNDLE= sh "$HERE/../tools/rocknix-sideload.sh" stage "$G" >/dev/null 2>&1
+    if [ -d "$G/root/usr/libexec/banana" ]; then
+        # (the sideload's own list: ROCKNIX's systems converted as start_banana.sh does, the test's es_systems.cfg)
+        python3 "$HERE/packages/ui/banana-frontend/sources/es-systems-to-banana.py" "$HERE/tests/es_systems.cfg" "$T/systems.conf" 2>/dev/null ||
+            f "es-systems-to-banana failed on the test's es_systems.cfg"
+        for t in $(sed -n 's|^run *= */usr/libexec/banana/\([^ ]*\).*|\1|p' "$T/systems.conf" | sort -u); do
+            [ -x "$G/root/usr/libexec/banana/$t" ] || f "the Thor's systems run $t, which the stage leaves out"
+        done
+    else f "stage made no root/usr/libexec/banana"; fi
+else echo "sideload-apps: the staged launchers' check skipped (no aarch64 banana-ui: tools/rocknix-sideload.sh build)"; fi
 [ $fail = 0 ] && echo "sideload-apps: all passed"
 exit $fail

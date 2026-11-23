@@ -104,6 +104,20 @@ printf '#!/bin/sh\necho "backlight $*" >> "%s/calls"\nsleep 0.5\nexit 0\n' "$S" 
 sv saver-check & sv saver-check; wait
 [ "$(grep -c '^backlight push' "$S/calls")" = 1 ] && [ "$(grep -c '^notify' "$S/calls")" = 1 ] || bad "two checks at once: $(tr '\n' '|' < "$S/calls")"
 rm -f "$T/run/saver"; echo 72 > "$B/capacity"
+# ROCKNIX's route: the saver's lights-off goes through ROCKNIX's ledcontrol and its own led.color setting, which its
+# sleep hooks turn off before a sleep (quirks/platforms/SM8550/sleep.d/pre/001-led) and, as far as can be told from
+# here (ROCKNIX's hooks aren't in this repo: unverified), put back from that setting after: so "off" it stays
+# through ROCKNIX's sleep; the saver's end writes the owner's colour back the same way
+RX=$T/rx; mkdir -p "$RX/tools" "$RX/run"
+for t in ledcontrol analog_sticks_ledcontrol; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$t" "$RX" > "$RX/tools/$t"; chmod +x "$RX/tools/$t"; done
+printf 'battery_saver = 20\nleds = blue\n' > "$T/data/settings.conf"; echo 18 > "$B/capacity"; echo Discharging > "$B/status"
+rx() { env BANANA_TOOLS="$RX/tools" ROCKNIX_SETTINGS="$RX/system.cfg" BANANA_RUN="$RX/run" BANANA_LIBEXEC="$L" BANANA_NOW=$NOW sh "$L/battery" "$@"; }
+rx saver-check
+grep -qx "led.color=off" "$RX/system.cfg" 2>/dev/null && grep -q "ledcontrol off" "$RX/log" || bad "ROCKNIX: the saver's lights-off not in ROCKNIX's setting ($(cat "$RX/system.cfg" 2>/dev/null))"
+echo 1 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Charging > "$B/status"
+rx saver-check
+grep -qx "led.color=rgb" "$RX/system.cfg" 2>/dev/null || bad "ROCKNIX: the owner's colour not back in ROCKNIX's setting ($(cat "$RX/system.cfg" 2>/dev/null))"
+echo 0 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Discharging > "$B/status"; echo 72 > "$B/capacity"
 # no battery (a handheld on mains, or a kernel without the driver): nothing printed, nothing written
 rm -rf "$T/data"; mkdir -p "$T/none"
 [ -z "$(BANANA_SYS="$T/none" bt info)" ] || bad "info without a battery"

@@ -124,7 +124,7 @@ namespace banana
 		// Bshare's helper serving (seen by LocalSend's apps, receiving): from the start while Receive is on
 		static void bshareServe(bool want);
 		bool bshareReceiving() const;
-		bool isOpen() const { return mOpen; }
+		bool isOpen() const { if (!mOpen && !lkHeld) lkSeen = false; return mOpen || lkHeld; }	// (stream D: a lock being asked keeps Settings up whatever closed it; a closing seen, for the child's gate)
 		void settle() { aPick = (float)sel; aTop = (float)top; aCol = (float)(gsel % 3); aRow = (float)(gsel / 3); }	// (a still picture: the glides at rest)
 		std::vector<std::string> deletedFiles;	// what the last Delete game removed (DELETED)
 		int gridCount() const;	// the groups with a tile (Power has none)
@@ -402,6 +402,9 @@ namespace banana
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 	public:
+		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
+		std::string qBottomSys;
+		bool textLarge = false;	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
@@ -453,12 +456,36 @@ namespace banana
 		void renderStorage();
 		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
 		int lkMode = 0;
+		int lkWrong = 0; double lkWaitUntil = 0;	// (wrong sequences in a row; no try before this time: guessing slowed)
+		bool lkChild = false;
+		bool lkPassed = false;	// (a child's handheld: the lock answered since Settings opened)
+		Page lkBack = LIST;	// (and the page that was asked for)
+		mutable bool lkSeen = false;	// (Settings seen open since the last closing: isOpen)
+		double lkChildLooked = -1e9; bool lkChildOn = false;
+		void childCheck();	// a child's handheld: any page but the quick menu opened, by any way, asks for the lock	// (a child's handheld: Settings opened, the lock not answered yet)
+		bool lkHeld = false;	// (asked over everything: press, touch and the pages drawn are the lock's until it is answered)
 		std::vector<std::string> lkSeq;
 		std::string lkFirst, lkMsg;
 		Result pressLock(Key k);
 		void renderLock();
 	public:
 		void openLock(bool atStart);
+		void noticeBanner(const std::string& title, const std::string& body, const std::string& glyphName);	// a notice: banner()'s look, its glyph in the square
+		bool locked() const { return lkHeld; }
+		bool backupDue();	// (settings_backup.cpp) the weekly backup started when one is due: true when it was
+		std::string newestBackup(long long* when) const;
+		bool restoreBackup();
+		bool backupOffer();	// a first-time setup with a backup on the card: a notice saying where to restore it
+		bool mlEntry = false;	// (stream D) the keyboard is typing Moonlight's PC address (finishEntry hands it to moonlightPair)
+		Result moonlightPair();
+		void childGate();
+		// (settings_notices.cpp) a --game notice on the game panel while a game plays, when Notices in games allows it
+		std::string gnTitle, gnText, gnIcon;
+		double gnUntil = 0, gnLooked = -1e9;
+		bool gameNoticeCheck(double t);
+		void gameNoticeDraw();	// (settings_lock.cpp) a child's handheld: the list behind the lock	// the lock asked at the start or a wake and not answered yet
+		bool lockAfterWake(bool woke);	// the lock asked when the system slept (or woke says so) and one is set: true when it was
+		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)
 		bool lockSet();
 		bool selectKey(const std::string& key);	// (the tests' rowkey verb: the open page's row with that key selected)
 	private:

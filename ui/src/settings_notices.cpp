@@ -4,6 +4,7 @@
 #include "settings_draw.h"
 #include "notices.h"
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 
 namespace banana
@@ -126,5 +127,48 @@ namespace banana
 				return true;
 			}
 		return false;
+	}
+
+	// a notice on the top screen: banner()'s pill in the notices' blue, the glyph notify was given (the theme's
+	// ui/<glyph>-32.png) in its square, dark on the blue; the "!" sign when there is none or the theme hasn't it
+	void Settings::noticeBanner(const std::string& title, const std::string& body, const std::string& glyphName)
+	{
+		const bool has = !glyphName.empty() && hasGlyph(glyphName, 32);
+		banner(title, body, has ? 0 : 3, 0x4a9bff);
+		if (has) glyphAt(glyphName, 32, 24, 20, 32, Color::hex(0x12181f));
+	}
+
+	// the game panel's look for notices (its loop, settings_gamepanel.cpp, calls these): once a second the notices
+	// posted with --game are taken when settings.conf notices_game = on (and Do not disturb is off), kept in the list,
+	// and the newest shown 4 s at the top of the panel; the others wait for the menu. True when the panel must redraw
+	bool Settings::gameNoticeCheck(double t)
+	{
+		bool redraw = gnUntil > 0 && t >= gnUntil;
+		if (redraw) gnUntil = 0;
+		if (t - gnLooked < 1000) return redraw;
+		gnLooked = t;
+		if (getConfValue(data + "/settings.conf", "notices_game", "off") != "on") return redraw;
+		std::vector<notices::Notice> n = notices::take(true);
+		if (n.empty()) return redraw;
+		notices::append(data, n);
+		if (getConfValue(data + "/settings.conf", "notices_dnd", "off") == "on") return redraw;
+		gnTitle = n.back().title; gnText = n.back().text; gnIcon = n.back().icon;
+		gnUntil = t + 4000;
+		if (log) log("game notice: " + gnTitle);
+		return true;
+	}
+
+	void Settings::gameNoticeDraw()
+	{
+		if (!(gnUntil > 0 && now < gnUntil)) return;
+		// the panel's own band at its foot (over the hint line, under the tiles): the material panel moves text near
+		// a screen's top, so not banner()'s place; the same look, the glyph in the square
+		const Color lightText = Color::hex(0xf1ede2), acc = Color::hex(0x4a9bff);
+		const float y0 = 436;
+		box("osd", false, 8, y0, 624, 64);
+		be->fill(std::round(X(16)), std::round(X(y0 + 8)), std::round(X(48)), std::round(X(48)), acc);
+		if (!gnIcon.empty() && hasGlyph(gnIcon, 32)) glyphAt(gnIcon, 32, 24, y0 + 16, 32, Color::hex(0x12181f));
+		text(fit(gnTitle, true, 17, 540), true, 17, 78, y0 + 10, acc);
+		if (!gnText.empty()) text(fit(gnText, false, 18, 540), false, 18, 78, y0 + 34, lightText);
 	}
 }

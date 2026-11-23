@@ -9,6 +9,9 @@
 #   auto     (settings.conf's default) the board's profile says: hw.conf's HW_USB_MODE (the Thor's bring-up image:
 #            debug; a release image sets charge), else charge
 #   usb-mode apply | boot | status
+#   usb-mode plugged | unplugged     (udev: 70-banana-usb.rules) a cable in or out. A computer's port (the USB supply's
+#                                    usb_type SDP or CDP, not a charger's) gets a notice saying what it has now and
+#                                    where to change it, once per plug
 # settings.conf's usb_mode holds the choice; apply sets the port to it (Settings runs it on a change), boot is rcS's.
 # Host tests: BANANA_CONFIGFS, BANANA_SYS, BANANA_RUN, BANANA_DATA, BANANA_HW_CONF, BANANA_LIBEXEC (usb-debug's
 # folder); BANANA_USB_DRY=1 makes the files gadget's tree and starts nothing (umtprd itself is never run in tests).
@@ -96,7 +99,30 @@ apply() {
     esac
 }
 
+# the USB supply's type as the kernel names it ("[SDP]" chosen among those usb_type lists); empty where none says
+usb_type() {
+    for p in "$SYS"/class/power_supply/*; do
+        [ -r "$p/usb_type" ] || continue
+        t=$(sed -n 's/.*\[\([A-Za-z_]*\)\].*/\1/p' "$p/usb_type"); [ -n "$t" ] && { echo "$t"; return; }
+    done
+}
+
+plugged() {
+    [ -f "$RUN/usb-plugged" ] && return 0
+    mkdir -p "$RUN" 2>/dev/null; : > "$RUN/usb-plugged"
+    case $(usb_type) in SDP|CDP) ;; *) return 0 ;; esac
+    case $(mode) in
+    charge) t="Charging only"; b="The computer gets nothing. Files or debugging: Settings > System > USB connection." ;;
+    files) t="The card's files are on the computer"; b="Games, saves and screenshots, as a media device. Settings > System > USB connection changes it." ;;
+    debug) t="USB debugging is on"; b="The computer has complete access, with no password. Settings > System > USB connection turns it off." ;;
+    esac
+    [ -x "$LIB/notify" ] && "$LIB/notify" --icon bolt "$t" "$b" >/dev/null 2>&1
+    return 0
+}
+
 case $1 in
+plugged) plugged ;;
+unplugged) rm -f "$RUN/usb-plugged" ;;
 apply|boot) apply ;;
 status)
     m=$(mode)

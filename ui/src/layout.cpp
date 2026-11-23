@@ -1,4 +1,5 @@
 #include "layout.h"
+#include "screens.h"
 #include "library.h"
 #include "pool.h"
 #include "theme.h"
@@ -55,7 +56,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "wall.top" , "wall.bottom" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -697,6 +698,8 @@ namespace banana
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
+			if (nId == HOOK("wall.top")) { out = EV(wallpaperPath[0]); return true; }	// (your own picture behind the top screen, screens.h)
+			if (nId == HOOK("wall.bottom")) { out = EV(wallpaperPath[1]); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
 			if (nId == HOOK("screenX")) { out = EV((double)scrArea[0]); return true; }

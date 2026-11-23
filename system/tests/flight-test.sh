@@ -7,11 +7,12 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0; bad() { echo "FAIL flight: $*"; fail=1; }
 mkdir -p "$T/lib" "$T/data" "$T/sys/class/rfkill/rfkill0" "$T/sys/class/rfkill/rfkill1"
 for r in 0 1; do echo 0 > "$T/sys/class/rfkill/rfkill$r/soft"; done
-for t in wifi bluetooth; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$t" "$T" > "$T/lib/$t"; done
+for t in wifi bluetooth hotspot vpn; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$t" "$T" > "$T/lib/$t"; done
 chmod +x "$T/lib/"*
 fl() { env BANANA_DATA="$T/data" BANANA_SYS="$T/sys" BANANA_LIBEXEC="$T/lib" sh "$X" "$@"; }
 : > "$T/log"; fl on >/dev/null
 grep -qx "wifi down" "$T/log" && grep -qx "bluetooth down" "$T/log" || bad "on: $(tr '\n' '|' < "$T/log")"
+grep -qx "hotspot down" "$T/log" && grep -qx "vpn down" "$T/log" || bad "on left the hotspot or the VPN: $(tr '\n' '|' < "$T/log")"
 [ "$(cat "$T/sys/class/rfkill/rfkill0/soft")$(cat "$T/sys/class/rfkill/rfkill1/soft")" = 11 ] || bad "on didn't block every radio"
 # off with Wi-Fi on and a network, Bluetooth off: Wi-Fi back only
 printf 'wifi = on\nbluetooth = off\nflight = on\n' > "$T/data/settings.conf"; : > "$T/data/wifi.conf"; : > "$T/log"

@@ -73,12 +73,12 @@ sed -i '/^time_auto/d' "$Td/data/settings.conf"
 cat > "$Td/libexec/storage" <<SH
 #!/bin/sh
 echo "\$*" >> "$Td/storage.log"
-[ "\$1" = usage ] && printf 'roms.gba=1000\nroms.nds=2048000\nsaves=500\ncache.menu=300\ntotal=62000000\nfree=31000000\nstate=counting\n'
+[ "\$1" = usage ] && printf 'roms.gba=1000\nroms.nds=2048000\nsaves=500\ncache.menu=300\nbig=1900000 nds/Banana Kart.nds\nbig=900 gba/a.gba\ntotal=62000000\nfree=31000000\nstate=counting\n'
 exit 0
 SH
 chmod +x "$Td/libexec/storage"; rm -f "$Td/storage.log"
 td_run storage "storagepage; shot st; press down; press down; press down; press x; press x"
-td_check storage "storage open: 4 kinds, counting"
+td_check storage "storage open: 7 kinds, counting"
 td_check storage "storage cleared menu"
 grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
 
@@ -137,6 +137,18 @@ td_run lock-start "lockstart; shot lk; press up; press start; rowstate; press up
 td_check lock-start "lock at start: asked"
 td_check lock-start "lock: wrong"
 td_check lock-start "lock: right"
+# no way past it: the quick menu, a settings page and touches opened over it still give the keys to the lock
+td_run lock-paths "lockstart; quick; press start; lockstate; section System; press start; press b; touch 0 300 300; lockstate; shot lkp; press select; press up; press up; press a; press b; press start; lockstate"
+[ "$(grep -c 'lock: wrong' "$OUT/thor-d-lock-paths.log")" = 2 ] || { echo "FAIL thor-d: a page opened over the lock took a key: $(grep 'lock' "$OUT/thor-d-lock-paths.log" | tr '\n' '|')"; fail=1; }
+td_check lock-paths "lockstate: held=1 open=1"
+td_check lock-paths "lockstate: held=0"
+# asked again after a sleep (a jump of the boot clock over the monotonic one; BANANA_SLEPT fakes it)
+td_run lock-wake "lookwake; lookwake; lockstate" BANANA_SLEPT=60
+td_check lock-wake "lookwake: no lock asked"
+td_check lock-wake "lookwake: locked"
+td_check lock-wake "lockstate: held=1"
+td_run lock-nowake "lookwake; lookwake; lockstate"
+td_not lock-nowake "lookwake: locked"
 # removed from the page: the current one, then Start alone
 td_run lock-off "lockpage; press up; press up; press a; press b; press start; press start"
 td_check lock-off "lock open: current"
@@ -154,3 +166,143 @@ td_check vpn "Network|VPN|vpn|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/vpn.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/vpn.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: VPN on didn't run vpn up: $(cat "$Td/vpn.log" 2>/dev/null)"; fail=1; }
 rm -f "$Td/data/wireguard.conf"; sed -i '/^vpn/d' "$Td/data/settings.conf"
+
+# ---- D9 safe start: Restart in safe mode writes the session's one-shot flag (A twice); a safe start draws the built-in
+# theme, not the Thor's (banana-ui-session itself: system/tests/safe-start-test.sh) ----
+rm -f "$Td/data/safe-next"
+td_run safe-row "section System; rowkey safe_restart; rowstate; press a; press a" BANANA_SAFE_NORESTART=1
+td_check safe-row "System|Restart in safe mode|safe_restart|"
+td_check safe-row "safe-next written"
+[ -f "$Td/data/safe-next" ] || { echo "FAIL thor-d: Restart in safe mode left no flag"; fail=1; }
+rm -f "$Td/data/safe-next"
+td_run safe-normal "home 0; wait 300; shot sfn"
+td_run safe-on "home 0; wait 300; shot sfs" BANANA_SAFE=1
+cmp -s "$OUT/thor-d-sfn-top.png" "$OUT/thor-d-sfs-top.png" && { echo "FAIL thor-d: a safe start drew the Thor's own theme"; fail=1; }
+
+# ---- D1 the notice's glyph in the banner's square (--icon save), the "!" without one ----
+rm -rf "$Td/run/notices"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225000 sh "$N" --icon save "Saved" "In banana/saves"
+td_run notice-icon "notices; shot ni"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225000 sh "$N" "Saved" "In banana/saves"
+td_run notice-plain "notices; shot np0"
+convert "$OUT/thor-d-ni-top.png" -crop 140x140+270+20 "$OUT/thor-d-ni-sq.png" 2>/dev/null
+convert "$OUT/thor-d-np0-top.png" -crop 140x140+270+20 "$OUT/thor-d-np0-sq.png" 2>/dev/null
+cmp -s "$OUT/thor-d-ni-sq.png" "$OUT/thor-d-np0-sq.png" && { echo "FAIL thor-d: the notice's glyph isn't in its square"; fail=1; }
+rm -f "$Td/data/notices.log"
+
+# ---- D6 restore from Settings (A twice) and the weekly backup at the start (a stand-in backup tool) ----
+cat > "$Td/libexec/backup" <<SH
+#!/bin/sh
+echo "\$*" >> "$Td/backup.log"
+[ "\$1" = list ] && cat "$Td/backups.list" 2>/dev/null
+exit 0
+SH
+chmod +x "$Td/libexec/backup"; rm -f "$Td/backup.log"; : > "$Td/backups.list"
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
+td_run restore "section System; rowkey backup_restore; rowstate; press a; press a" BANANA_SAFE_NORESTART=1
+td_check restore "System|Restore the last backup|backup_restore|"
+td_check restore "backup restore backup-20251231-120000.tar: done"
+grep -qx "restore backup-20251231-120000.tar" "$Td/backup.log" || { echo "FAIL thor-d: the newest backup wasn't restored: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+# a backup's name is the card's to choose: one with a quote in it reaches the tool as one word, never the shell
+rm -f "$Td/backup.log" "$Td/pwned"
+printf "backup-x'; touch %s/pwned; '.tar\t1\n" "$Td" > "$Td/backups.list"
+td_run restore-quote "section System; rowkey backup_restore; press a; press a; backupoffer" BANANA_SAFE_NORESTART=1
+[ -e "$Td/pwned" ] && { echo "FAIL thor-d: a backup's name ran as a command"; fail=1; }
+grep -qxF "restore backup-x'; touch $Td/pwned; '.tar" "$Td/backup.log" || { echo "FAIL thor-d: the quoted name: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
+# weekly: off, nothing; on with one a day old, nothing; on with one 12 days old, or none, a new one
+rm -f "$Td/backup.log"
+td_run weekly-off "backupdue" TZ=UTC
+td_check weekly-off "backupdue: not due"
+echo "backup_weekly = on" >> "$Td/data/settings.conf"
+td_run weekly-fresh "backupdue" TZ=UTC
+td_check weekly-fresh "backupdue: not due"
+printf 'backup-20251220-120000.tar\t1200\n' > "$Td/backups.list"
+td_run weekly-old "backupdue" TZ=UTC
+td_check weekly-old "backupdue: started"
+: > "$Td/backups.list"
+td_run weekly-none "backupdue" TZ=UTC
+td_check weekly-none "backupdue: started"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(grep -c '^make$' "$Td/backup.log" 2>/dev/null)" = 2 ] && break; sleep 0.2; done
+[ "$(grep -c '^make$' "$Td/backup.log")" = 2 ] || { echo "FAIL thor-d: the weekly backups made: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+sed -i '/^backup_weekly/d' "$Td/data/settings.conf"
+
+# ---- D7 balance: the row runs sound-server balance with the step chosen (a stand-in here) ----
+rm -f "$Td/sound.log"
+td_run balance "section Display & sound; rowkey sound_balance; rowstate; press right; wait 300; rowstate"
+td_check balance "Display & sound|Balance|sound_balance|.*|Right 25%|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/sound.log" 2>/dev/null)" = "balance 25" ] || { echo "FAIL thor-d: Balance didn't run sound-server balance 25: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
+sed -i '/^sound_balance/d' "$Td/data/settings.conf"
+
+# ---- D12 Moonlight's PC from Settings: the address typed, run-moonlight pair run with it (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/moonlight.log"\n' "$Td" > "$Td/libexec/run-moonlight"; chmod +x "$Td/libexec/run-moonlight"
+rm -f "$Td/moonlight.log"
+td_run moonlight "section Network; rowkey moonlight; rowstate; press a; type 192.168.1.9; shot ml; press start; wait 300" BANANA_MOONLIGHT="$Td/ml"
+td_check moonlight "Network|Moonlight|moonlight|"
+td_check moonlight "moonlight pair 192.168.1.9"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/moonlight.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/moonlight.log" 2>/dev/null)" = "pair 192.168.1.9" ] || { echo "FAIL thor-d: Moonlight didn't pair with the address typed: $(cat "$Td/moonlight.log" 2>/dev/null)"; fail=1; }
+
+# ---- D8 a child's handheld: Settings ask for the lock first; Select goes back, the right sequence opens them ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+echo "child = on" >> "$Td/data/settings.conf"
+td_run child "section System; lockstate; press select; lockstate; section System; press up; press down; press a; press b; press start; rowkey child; rowstate"
+td_check child "lock: Settings asked for on a child's handheld"
+td_check child "lockstate: held=0 open=0"
+td_check child "lock: right"
+td_check child "System|A child's handheld|child|"
+# a page opened another way than Settings' list (here Notices, by name, as a tile or the launch file opens Files)
+# asks too, once per opening, then shows that page; the quick menu doesn't ask
+td_run child-files "noticespage; lockstate; press select; lockstate; noticespage; press up; press down; press a; press b; press start; lockstate; shot chf"
+[ "$(grep -c "lock: Settings asked for on a child's handheld" "$OUT/thor-d-child-files.log")" = 2 ] || { echo "FAIL thor-d: a page opened on a child's handheld without the lock"; fail=1; }
+td_check child-files "lockstate: held=0 open=0"
+td_check child-files "lock: right"
+td_run child-quick "quick; lockstate"
+td_not child-quick "Settings asked for"
+sed -i '/^child/d' "$Td/data/settings.conf"; rm -f "$Td/data/lock.conf"
+td_run child-off "section System; rowkey child; rowstate"
+td_not child-off "Settings asked for"
+
+# ---- D5 hotspot: the row runs hotspot up (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/hotspot.log"\n' "$Td" > "$Td/libexec/hotspot"; chmod +x "$Td/libexec/hotspot"
+rm -f "$Td/hotspot.log"
+td_run hotspot "section Network; rowkey hotspot; rowstate; press right; wait 300"
+td_check hotspot "Network|Hotspot|hotspot|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/hotspot.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/hotspot.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: Hotspot on didn't run hotspot up: $(cat "$Td/hotspot.log" 2>/dev/null)"; fail=1; }
+sed -i '/^hotspot/d' "$Td/data/settings.conf"
+
+# ---- D1 a --game notice on the game panel while a game plays (Notices in games on); the others wait for the menu ----
+rm -rf "$Td/run/notices"; rm -f "$Td/data/notices.log"
+BANANA_RUN="$Td/run" sh "$N" --game --icon clock "Play time is up" "The game ends in a minute."
+BANANA_RUN="$Td/run" sh "$N" "Backup saved" "Not for over a game"
+td_run game-notice-off "gamepanel 1 $Td/roms/gba/x.gba; wait 1200; panelupdate; gshot gn0"
+td_not game-notice-off "game notice:"
+echo "notices_game = on" >> "$Td/data/settings.conf"
+td_run game-notice "gamepanel 1 $Td/roms/gba/x.gba; wait 1200; panelupdate; gshot gn1"
+td_check game-notice "game notice: Play time is up"
+grep -q "^title=Backup saved" "$Td/run/notices/"*.n 2>/dev/null || { echo "FAIL thor-d: the panel took a notice that wasn't for over a game"; fail=1; }
+cmp -s "$OUT/thor-d-gn0-bot.png" "$OUT/thor-d-gn1-bot.png" && { echo "FAIL thor-d: no notice drawn on the game panel"; fail=1; }
+sed -i '/^notices_game/d' "$Td/data/settings.conf"; rm -rf "$Td/run/notices"
+# a backup on the card at the first boot: a notice says where to restore it (none without one)
+cp "$HERE/../system/rootfs/usr/libexec/banana/notify" "$Td/libexec/notify"; rm -rf "$Td/run/notices"
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
+td_run offer "backupoffer"
+td_check offer "backupoffer: said"
+grep -qx "title=A backup is on the card" "$Td/run/notices/"*.n 2>/dev/null || { echo "FAIL thor-d: no notice about the backup found"; fail=1; }
+: > "$Td/backups.list"; rm -rf "$Td/run/notices"
+td_run offer-none "backupoffer"
+td_check offer-none "backupoffer: none"
+rm -f "$Td/libexec/notify"
+
+# ---- the lock slows guessing: after three wrong sequences the right one is refused until the wait is over ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+td_run lock-slow "lockstart; press a; press start; press a; press start; press a; press start; press up; press down; press a; press b; press start; lockstate"
+[ "$(grep -c 'lock: wrong' "$OUT/thor-d-lock-slow.log")" = 3 ] || { echo "FAIL thor-d: three wrong sequences: $(grep -c 'lock: wrong' "$OUT/thor-d-lock-slow.log")"; fail=1; }
+td_check lock-slow "lock: too soon"
+td_check lock-slow "lockstate: held=1"
+td_not lock-slow "lock: right"
+rm -f "$Td/data/lock.conf"

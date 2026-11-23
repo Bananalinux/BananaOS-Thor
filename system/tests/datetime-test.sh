@@ -36,5 +36,13 @@ echo "time_auto = off" > "$T/data/settings.conf"
 : > "$T/log"
 CONF=$T/rocknix.conf dt set "2026-03-04 05:06" >/dev/null; CONF=$T/rocknix.conf dt sync >/dev/null
 [ -s "$T/log" ] && bad "ROCKNIX's clock touched: $(tr '\n' '|' < "$T/log")"
+# net (wifi's, at a connect): nothing while the time is set by hand, a sync otherwise; and wifi asks through it only
+echo "time_auto = off" > "$T/data/settings.conf"; rm -f "$T/run/time-synced"; : > "$T/log"
+dt net >/dev/null; [ -s "$T/log" ] && bad "net with time_auto off ran: $(tr '\n' '|' < "$T/log")"
+echo "time_auto = on" > "$T/data/settings.conf"; : > "$T/log"
+dt net >/dev/null; grep -q "^ntpd" "$T/log" && [ -f "$T/run/time-synced" ] || bad "net with time_auto on: $(tr '\n' '|' < "$T/log")"
+W=$HERE/rootfs/usr/libexec/banana/wifi
+[ "$(grep -c 'banana/datetime net' "$W")" = 2 ] || bad "wifi doesn't take the clock through datetime net at both places"
+grep -v '^ *#' "$W" | grep -q 'ntpd -q' && bad "wifi still runs ntpd itself"
 [ $fail = 0 ] && echo "datetime: all checks passed"
 exit $fail

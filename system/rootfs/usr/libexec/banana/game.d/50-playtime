@@ -1,0 +1,47 @@
+#!/bin/sh
+# A child's handheld (Settings > System, settings.conf child = on and child_minutes = N): N minutes of games a day.
+# The time played today is kept in banana/playtime on the card ("<YYYYmmdd> <seconds>", today's only); a game held
+# under the menu doesn't count. When the day's minutes are used up while a game plays, a notice says so and the game
+# is ended a minute later (bananad's /run/banana/game.pid, SIGTERM: the emulators save their settings on it; a game's
+# own save is the child's business). A game started with no time left gets the same minute. Nothing runs when it is
+# off: the timer is a background sleep only while a game plays.
+#   50-playtime start|end|held|resumed <system> <rom>      (game-hook)
+# Host tests: BANANA_DATA, BANANA_RUN, BANANA_LIBEXEC, BANANA_NOW, BANANA_PLAYTIME_GRACE (the minute, in seconds).
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+GRACE=${BANANA_PLAYTIME_GRACE:-60}
+F=$DATA/playtime
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+now=${BANANA_NOW:-$(date +%s)}
+day=$(date -d "@$now" +%Y%m%d 2>/dev/null || date +%Y%m%d)
+used() { u=$(sed -n "s/^$day //p" "$F" 2>/dev/null); echo "${u:-0}"; }
+stop_timer() { [ -f "$RUN/playtime.timer" ] && kill "$(cat "$RUN/playtime.timer")" 2>/dev/null; rm -f "$RUN/playtime.timer"; }
+
+case $1 in
+start|resumed)
+    stop_timer
+    [ "$(setting child)" = on ] || exit 0
+    m=$(setting child_minutes); case $m in ''|*[!0-9]*|0) exit 0 ;; esac
+    mkdir -p "$RUN"; echo "$now" > "$RUN/playtime.since"
+    left=$((m * 60 - $(used)))
+    [ $left -lt 0 ] && left=0
+    (
+        sleep "$left"
+        [ -x "$LIB/notify" ] && "$LIB/notify" --game --icon clock "Play time is up" "Today's $m minutes are used. The game ends in a minute."
+        sleep "$GRACE"
+        p=$(cat "$RUN/game.pid" 2>/dev/null | head -n 1)
+        [ -n "$p" ] && kill -TERM "$p" 2>/dev/null
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! > "$RUN/playtime.timer"
+    ;;
+end|held)
+    stop_timer
+    [ -f "$RUN/playtime.since" ] || exit 0
+    since=$(cat "$RUN/playtime.since"); rm -f "$RUN/playtime.since"
+    d=$((now - since)); [ $d -lt 0 ] && d=0
+    mkdir -p "$DATA" 2>/dev/null
+    echo "$day $(( $(used) + d ))" > "$F.new" && mv -f "$F.new" "$F"
+    ;;
+esac
+exit 0

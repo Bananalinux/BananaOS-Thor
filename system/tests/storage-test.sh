@@ -23,6 +23,9 @@ near "$(val art)" 512 || bad "art: $(val art)"
 near "$(val saves)" 64 || bad "saves: $(val saves)"
 near "$(val cache.menu)" 128 || bad "cache.menu: $(val cache.menu)"
 near "$(val cache.browser)" 32 || bad "cache.browser: $(val cache.browser)"
+grep -q "^big=[0-9]* nds/game.nds$" "$T/run/storage.usage" && grep -q "^big=[0-9]* gba/a.gba$" "$T/run/storage.usage" || bad "the largest games: $(grep ^big= "$T/run/storage.usage" | tr '\n' '|')"
+[ "$(grep ^big= "$T/run/storage.usage" | head -n 1 | cut -d' ' -f2)" = nds/game.nds ] || bad "the largest game isn't first"
+grep -q "^big=.* nds/media$" "$T/run/storage.usage" && bad "a media folder counted as a game"
 [ "$(val states)" = 0 ] || bad "states with no folder: $(val states)"
 [ -n "$(val free)" ] && [ -n "$(val total)" ] || bad "no free or total"
 # a fresh count is shown, not started again
@@ -36,5 +39,9 @@ NOW=1767225700 st usage | grep -q '^roms.nds=' || bad "usage didn't show the cou
 [ "$(val cache.menu)" = 0 ] || bad "the count still shows the cleared cache: $(val cache.menu)"
 st clear-cache ../banana 2>/dev/null; [ $? = 2 ] || bad "clear-cache took a name it doesn't know"
 [ -f "$C/banana/settings.keep" ] || bad "a bad name removed something"
+# a cache folder that is a link (ext4 allows one): not followed, nothing behind it removed
+mkdir -p "$T/precious"; echo keep > "$T/precious/f"; rm -rf "$C/browser/cache"; ln -s "$T/precious" "$C/browser/cache"
+st clear-cache browser 2>/dev/null && bad "clear-cache through a link said yes"
+[ -f "$T/precious/f" ] || bad "clear-cache removed what a link pointed at"
 [ $fail = 0 ] && echo "storage: all checks passed"
 exit $fail

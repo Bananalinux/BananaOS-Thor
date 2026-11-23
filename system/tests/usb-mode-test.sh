@@ -43,5 +43,17 @@ echo "usb_mode = charge" > "$T/data/settings.conf"; attrs_gone; sh "$X" apply >/
 rm -f "$T/data/settings.conf"; printf 'HW_NAME="RG DS"\n' > "$T/hw.conf"
 sh "$X" boot >/dev/null; [ -n "$(ls "$T/cfs/usb_gadget")" ] && bad "a gadget on a board with no HW_USB_MODE"
 sh "$X" status | grep -qx "mode=charge" || bad "auto without HW_USB_MODE: $(sh "$X" status | head -n 1)"
+# a cable in: a computer's port says what it gets, once per plug; a charger says nothing
+mkdir -p "$T/lib" "$T/sys/class/power_supply/usb"; cp "$HERE/rootfs/usr/libexec/banana/notify" "$T/lib/notify"; chmod +x "$T/lib/notify"
+printf 'HW_NAME="AYN Thor"\nHW_USB_DEBUG=yes\nHW_USB_MODE=debug\n' > "$T/hw.conf"; echo "usb_mode = files" > "$T/data/settings.conf"
+pl() { BANANA_LIBEXEC="$T/lib" sh "$X" "$@"; }
+notes() { ls "$T/run/notices" 2>/dev/null | grep -c '\.n$'; }
+echo "Unknown SDP CDP [DCP] C PD" > "$T/sys/class/power_supply/usb/usb_type"
+pl plugged; [ "$(notes)" = 0 ] || bad "a charger got a notice"
+pl unplugged; [ -e "$T/run/usb-plugged" ] && bad "unplugged left its mark"
+echo "Unknown [SDP] CDP DCP" > "$T/sys/class/power_supply/usb/usb_type"
+pl plugged; pl plugged
+[ "$(notes)" = 1 ] || bad "a computer's port: $(notes) notices (one wanted)"
+grep -qx "title=The card's files are on the computer" "$T/run/notices/"*.n 2>/dev/null || bad "the notice doesn't say files: $(grep title= "$T/run/notices/"*.n)"
 [ $fail = 0 ] && echo "usb-mode: all checks passed"
 exit $fail

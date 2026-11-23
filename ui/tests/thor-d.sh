@@ -73,12 +73,12 @@ sed -i '/^time_auto/d' "$Td/data/settings.conf"
 cat > "$Td/libexec/storage" <<SH
 #!/bin/sh
 echo "\$*" >> "$Td/storage.log"
-[ "\$1" = usage ] && printf 'roms.gba=1000\nroms.nds=2048000\nsaves=500\ncache.menu=300\ntotal=62000000\nfree=31000000\nstate=counting\n'
+[ "\$1" = usage ] && printf 'roms.gba=1000\nroms.nds=2048000\nsaves=500\ncache.menu=300\nbig=1900000 nds/Banana Kart.nds\nbig=900 gba/a.gba\ntotal=62000000\nfree=31000000\nstate=counting\n'
 exit 0
 SH
 chmod +x "$Td/libexec/storage"; rm -f "$Td/storage.log"
 td_run storage "storagepage; shot st; press down; press down; press down; press x; press x"
-td_check storage "storage open: 4 kinds, counting"
+td_check storage "storage open: 7 kinds, counting"
 td_check storage "storage cleared menu"
 grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
 

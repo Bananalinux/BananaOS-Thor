@@ -92,6 +92,8 @@ echo 1 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Charging > "$
 sv saver-check; [ ! -f "$T/run/saver" ] && grep -qx "handheld leds blue" "$S/calls" && grep -qx "backlight pop saver" "$S/calls" && [ ! -f "$T/run/refresh-ask" ] || bad "saver off on the charger: $(tr '\n' '|' < "$S/calls")"
 : > "$S/calls"; BANANA_PERF="$T/g/perf" sh "$L/game.d/32-saver" start psx /roms/a.chd; [ -s "$S/calls" ] && bad "powersave with the saver off"
 echo 0 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Discharging > "$B/status"; echo 72 > "$B/capacity"
+# ROCKNIX's route: the menu's start script puts the kept limit in force at each boot too
+grep -q '^/usr/libexec/banana/battery limit' rocknix/packages/ui/banana-frontend/sources/start_banana.sh || bad "start_banana.sh doesn't apply the charge limit"
 # no battery (a handheld on mains, or a kernel without the driver): nothing printed, nothing written
 rm -rf "$T/data"; mkdir -p "$T/none"
 [ -z "$(BANANA_SYS="$T/none" bt info)" ] || bad "info without a battery"

@@ -1,4 +1,5 @@
 #include "library.h"
+#include <vector>
 #include "theme.h"
 #include <algorithm>
 #include <cerrno>
@@ -854,7 +855,9 @@ namespace banana
 	{
 		// (not "pc": a Steam library is hundreds of games, and they buried the apps - the PC games shelf is a tab of its own,
 		// the theme's "Steam". The owner, 2026-11-23)
-		static const std::set<std::string> ids = { "tools", "ports", "steam", "rocknixdsstore", "storeapps", "dodakvarter",
+		// (not "steam" either: ROCKNIX's Steam shelf - the Steam app and the games it installed - is the Steam tab:
+		// the owner, 2026-11-23, "We should just use the steam app to install games on the device instead")
+		static const std::set<std::string> ids = { "tools", "ports", "rocknixdsstore", "storeapps", "dodakvarter",
 			"activity", "bshare", "files", "banana-apps", "discord" };
 		return ids.count(id) > 0;
 	}
@@ -1148,6 +1151,93 @@ namespace banana
 		return m == mins.end() ? -1 : m->second;
 	}
 
+	// the Steam app's own play time of a game it installed (ROCKNIX's Steam shelf: a .desktop whose Exec is
+	// "steam steam://rungameid/<id>"), minutes, -1 when not known. From the Steam app's files on the handheld, no
+	// network: userdata/<account>/config/localconfig.vdf, "Software" > "Valve" > "Steam" > "apps" > "<id>" >
+	// "Playtime" (the largest when several accounts signed in). Read again when a file changes. (BANANA_STEAM_HOME:
+	// the Steam app's folder, ROCKNIX's /storage/.local/share/Steam)
+	static long steamAppMinutes(const std::string& desktopFile)
+	{
+		static std::map<std::string, std::string> idOf;
+		static std::map<std::string, long> mins;
+		static std::string seenKey = "-";
+		const char* sh = getenv("BANANA_STEAM_HOME");
+		const std::string home = sh && *sh ? sh : "/storage/.local/share/Steam";
+		// (the accounts' files and their times: read again when any changed)
+		std::vector<std::string> files;
+		std::string key;
+		if (DIR* d = opendir((home + "/userdata").c_str()))
+		{
+			while (dirent* e = readdir(d))
+			{
+				if (e->d_name[0] == '.') continue;
+				const std::string f = home + "/userdata/" + e->d_name + "/config/localconfig.vdf";
+				struct stat st{};
+				if (stat(f.c_str(), &st) == 0) { files.push_back(f); key += f + ":" + std::to_string((long long)st.st_mtime) + ";"; }
+			}
+			closedir(d);
+		}
+		if (key != seenKey)
+		{
+			seenKey = key; mins.clear();
+			for (const std::string& f : files)
+			{
+				// (a VDF walk: quoted tokens, braces open and close a key's block)
+				std::ifstream in(f);
+				std::stringstream ss; ss << in.rdbuf();
+				const std::string t = ss.str();
+				std::vector<std::string> path;
+				std::string pending;
+				bool havePending = false;
+				for (size_t i = 0; i < t.size(); i++)
+				{
+					const char c = t[i];
+					if (c == '"')
+					{
+						std::string tok;
+						for (i++; i < t.size() && t[i] != '"'; i++) { if (t[i] == '\\' && i + 1 < t.size()) i++; tok += t[i]; }
+						if (!havePending) { pending = tok; havePending = true; }
+						else
+						{
+							// key "value": Playtime under .../apps/<id>
+							const size_t n = path.size();
+							if (pending == "Playtime" && n >= 2 && lower(path[n - 2]) == "apps")
+							{
+								long v = atol(tok.c_str());
+								long& m = mins[path[n - 1]];
+								if (v > m) m = v;
+							}
+							havePending = false;
+						}
+					}
+					else if (c == '{') { path.push_back(havePending ? pending : ""); havePending = false; }
+					else if (c == '}') { if (!path.empty()) path.pop_back(); havePending = false; }
+				}
+			}
+		}
+		auto it = idOf.find(desktopFile);
+		if (it == idOf.end())
+		{
+			std::string id;
+			std::ifstream f(desktopFile);
+			for (std::string l; std::getline(f, l);)
+				if (l.compare(0, 5, "Exec=") == 0)
+				{
+					const size_t k = l.find("steam://rungameid/");
+					if (k != std::string::npos)
+					{
+						id = l.substr(k + 18);
+						id.erase(id.find_first_not_of("0123456789") == std::string::npos ? id.size() : id.find_first_not_of("0123456789"));
+					}
+					break;
+				}
+			it = idOf.emplace(desktopFile, id).first;
+		}
+		if (it->second.empty()) return -1;
+		auto m = mins.find(it->second);
+		return m == mins.end() ? -1 : m->second;
+	}
+
 	rnds::GameInfo Library::game(int i)
 	{
 		rnds::GameInfo r;
@@ -1161,6 +1251,8 @@ namespace banana
 		// (a Steam game: its play time on Steam, the owner's real one, not the handheld's - the owner, 2026-11-23)
 		if (g.path.size() > 3 && lower(g.path.substr(g.path.size() - 3)) == ".pc")
 			if (long m = steamMinutes(g.path); m >= 0) r.time = fmtTime(m * 60);
+		if (systemOf(i).id == "steam" && g.path.size() > 8 && lower(g.path.substr(g.path.size() - 8)) == ".desktop")
+			if (long m = steamAppMinutes(g.path); m >= 0) r.time = fmtTime(m * 60);
 		r.box = g.box; r.box3d = g.box3d; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));

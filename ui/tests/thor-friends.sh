@@ -154,3 +154,61 @@ tf_run pcdl "home 4; press right; press a; wait 2400; wait 100; wait 100" BANANA
 tf_check pcdl "launch 1: .* open"
 grep -q "launch [0-9]*: .*/Beta.pc (system pc)" "$OUT/thor-fr-pcdl.log" && { echo "FAIL thor friends (pcdl): a Steam game not on the card was started instead of its download page"; fail=1; }
 rm -rf "$TF/roms/pc"
+# the Steam tab is the Steam app (ROCKNIX's Steam shelf: Steam.desktop, then the games it installed, each a .desktop
+# with "steam steam://rungameid/<id>"), not entries in Apps; a game's play time is the Steam app's own
+# (userdata/<account>/config/localconfig.vdf, minutes). The owner, 2026-11-23: "We should just use the steam app to
+# install games on the device instead"
+SA=$TF/steam-apps; SH=$TF/steam-home
+mkdir -p "$SA" "$SH/userdata/12345/config"
+printf '[Desktop Entry]\nName=Steam\nExec=steam\nType=Application\n' > "$SA/Steam.desktop"
+printf '[Desktop Entry]\nName=DUSK\nExec=steam steam://rungameid/519860\nType=Application\n' > "$SA/DUSK.desktop"
+printf '[Desktop Entry]\nName=Celeste\nExec=steam steam://rungameid/504230\nType=Application\n' > "$SA/Celeste.desktop"
+cat > "$SH/userdata/12345/config/localconfig.vdf" <<'VDF'
+"UserLocalConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"519860"
+					{
+						"LastPlayed"		"1763600000"
+						"Playtime"		"754"
+						"cloud"
+						{
+							"last_sync_state"		"synchronized"
+						}
+					}
+					"504230"
+					{
+						"Playtime2wks"		"5"
+					}
+				}
+			}
+		}
+	}
+}
+VDF
+sed "s|^folder = /storage/.local/share/applications|folder = $SA|" "$HERE/../buildroot/board/thor/systems.conf" > "$TF/systems-steam.conf"
+grep -q "^\[steam\]" "$TF/systems-steam.conf" || printf '\n[steam]\nname = Steam\nmaker = Valve\nfolder = %s\next = desktop\nrun = /bin/true %%ROM%%\n' "$SA" >> "$TF/systems-steam.conf"
+tf_steam() {
+    n=$1; scr=$2
+    env BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_RA_CHECK=0 BANANA_SCRAPE=/bin/true \
+        BANANA_RUN="$TF/run" BANANA_PC="$TF/pc" BANANA_STEAM_HOME="$SH" BANANA_NOW=1763600000 \
+        "$HERE/banana-ui" --headless "$OUT/thor-fr-$n-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+        --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$TF/systems-steam.conf" \
+        --roms "$TF/roms" --data "$TF/data" --script "$scr" 2> "$OUT/thor-fr-$n.log" || { echo "FAIL thor friends: banana-ui ($n) exited $?"; fail=1; }
+}
+tf_steam steamapp "home 0; shelves"
+tf_check steamapp "shelves:.* steam(3)"
+# (Apps holds none of them: Apps here has only the empty app shelves' entries)
+tf_check steamapp "shelves:.* apps(0)"
+s=$(grep -a "shelves:" "$OUT/thor-fr-steamapp.log" | tr ' ' '\n' | grep -n "^steam(" | cut -d: -f1)
+[ -n "$s" ] && tf_steam steamtime2 "home 0; lib $((s - 3)) 0; gameinfo; press right; gameinfo; press right; gameinfo"
+tf_check steamtime2 "gameinfo: DUSK | .* | time 12h 34m"
+tf_check steamtime2 "gameinfo: Celeste | .* | time 0m"
+grep -q "gameinfo: Steam | " "$OUT/thor-fr-steamtime2.log" || { echo "FAIL thor friends (steamtime2): no Steam app entry on its tab"; fail=1; }

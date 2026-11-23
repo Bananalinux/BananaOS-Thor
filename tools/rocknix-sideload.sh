@@ -107,11 +107,12 @@ stage() {
     mkdir -p "$R/usr/share/banana/rocknix"
     cp "$PKG/sources/es-systems-to-banana.py" "$PKG"/sources/hw*.conf "$KIT/emulators-extra.conf" "$R/usr/share/banana/rocknix/"
     install -m 0755 "$KIT/start_bananads.sh" "$R/usr/bin/start_bananads.sh"
-    # the same scripts tools/rocknix-banana.sh gives the package
+    # the same scripts tools/rocknix-banana.sh gives the package (not "steam": its own Steam sign-in, downloader and
+    # friends list are gone from the Thor - the Steam app is the way, the Steam tab; the owner, 2026-11-23)
     for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
              ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
              run-store run-store-app run-dodakvarter run-activity run-bank \
-             sysstat steam pc-games run-pc run-discord usb-debug tune screenshot osd-watch apps; do
+             sysstat pc-games run-pc run-discord usb-debug tune screenshot osd-watch apps; do
         cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$R/usr/libexec/banana/"
     done
     # the tools the Thor-against-Android streams added (rocknix/extra-tools.list), and the game hooks

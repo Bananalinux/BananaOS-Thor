@@ -477,15 +477,24 @@ install)
     prog 0 downloading
     { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 2>&1
       echo $? > "$END.rc"; } |
+        # (one bar for the whole download: the downloader's per cent is its depot's, from 0 again for each - DUSK's
+        # game, then its SDK: the owner's, 2026-11-23. Each depot an equal share; deps: depots in all, dn: this one)
+        { deps=0; dn=0
         while IFS= read -r line; do
             printf '%s\n' "$line" >> "$LOG"
             case $line in
-            *[0-9].[0-9][0-9]%\ *) p=${line%%.*}; p=${p##* }; prog "${p:-0}" downloading ;;	# (" 42.17% <file>")
+            Processing\ depot\ *) deps=$((deps + 1)) ;;
+            Downloading\ depot\ *manifest*) ;;
+            Downloading\ depot\ *) dn=$((dn + 1)) ;;
+            *[0-9].[0-9][0-9]%\ *)	# (" 42.17% <file>")
+                p=${line%%.*}; p=${p##* }; p=$(expr "${p:-0}" + 0 2>/dev/null) || p=0
+                [ "$deps" -gt 1 ] && [ "$dn" -ge 1 ] && [ "$dn" -le "$deps" ] && p=$(( ((dn - 1) * 100 + p) / deps ))
+                prog "$p" downloading ;;
             Total\ downloaded:*) : > "$END.all" ;;
             *"Access token was rejected"*|*"LogOn requires a username"*|*"Enter account password"*|*InvalidPassword*) : > "$END.auth" ;;
             esac
             case $line in Got\ *|Using\ *|Pre-allocating\ *|Validating\ *) ;; *) printf '%s\n' "$line" ;; esac
-        done
+        done; }
     rc=$(cat "$END.rc" 2>/dev/null); [ -f "$END.all" ] && all=1 || all=0; [ -f "$END.auth" ] && auth=1 || auth=0
     p=$(cut -d' ' -f2 "$PROG" 2>/dev/null)
     rm -f "$END.rc" "$END.all" "$END.auth"

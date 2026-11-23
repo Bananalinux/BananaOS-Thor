@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:31:04 +0100
+Subject: [PATCH] Thor: no tearing flips and no full-screen toggle on the top
+ panel (wedge mitigation, not yet verified)
+
+The top panel (command-mode DSI, msm DPU) wedged twice on 2026-11-23, both
+during or at the end of streams: once 16 s after a brightness write, once
+right after a stream in "lowest latency" (Immediate present mode) ended.
+Two changes that take load off the panel's kickoff path at no measured cost:
+- with V-sync off, Mailbox instead of Immediate: sway does no async (tearing)
+  page flips on DSI-2; Mailbox measured the same latency (render 1.13 vs 1.09 ms
+  at 120 fps). ARTEMIS_TEARING=1 keeps Immediate.
+- after the renderer makes the window anew, full screen is asked for only when
+  the window isn't full screen (no off/on toggle: two configure-and-commit
+  rounds fewer at each stream start).
+Not yet run on the device (device runs held after the second wedge).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK1rsqyYh4beDSkfy9g
+---
+ app/streaming/session.cpp                     | 6 ++++--
+ app/streaming/video/ffmpeg-renderers/plvk.cpp | 8 ++++++++
+ 2 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index dad1b56b..2196cbcf 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -2588,8 +2588,10 @@ void Session::execInternal()
+                 // (Thor: the renderer may have made the window anew - Vulkan does - and a compositor such as sway then
+                 // shows it windowed under another app's full-screen window, where its presents never return. Full
+                 // screen is asked for again once the decoder is there)
+-                if (m_IsFullScreen && m_FullScreenFlag != 0 && !qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE")) {
+-                    SDL_SetWindowFullscreen(m_Window, 0);
++                // (only when it isn't full screen: an off/on toggle is two more configure-and-commit rounds on the
++                // top panel, whose command-mode driver wedges now and then around such changes)
++                if (m_IsFullScreen && m_FullScreenFlag != 0 && !qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE") &&
++                        !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag)) {
+                     SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
+                 }
+             }
+diff --git a/app/streaming/video/ffmpeg-renderers/plvk.cpp b/app/streaming/video/ffmpeg-renderers/plvk.cpp
+index 2b6d238f..41f7c0c6 100644
+--- a/app/streaming/video/ffmpeg-renderers/plvk.cpp
++++ b/app/streaming/video/ffmpeg-renderers/plvk.cpp
+@@ -495,6 +495,14 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
+             presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+         }
+     }
++    else if (!qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE") && qgetenv("ARTEMIS_TEARING") != "1" &&
++             isPresentModeSupportedByPhysicalDevice(m_Vulkan->phys_device, VK_PRESENT_MODE_MAILBOX_KHR)) {
++        // (Thor: no tearing presents - Immediate makes sway do async page flips on the command-mode top panel, and
++        // both of its wedges on 2026-11-23 came with Immediate or around it. Mailbox measured the same latency there:
++        // render 1.13 vs 1.09 ms at 120 fps. ARTEMIS_TEARING=1 for Immediate)
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: Mailbox present mode with V-Sync disabled (no tearing flips)");
++        presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
++    }
+     else {
+         // We want immediate mode for V-Sync disabled if possible
+         if (isPresentModeSupportedByPhysicalDevice(m_Vulkan->phys_device, VK_PRESENT_MODE_IMMEDIATE_KHR)) {

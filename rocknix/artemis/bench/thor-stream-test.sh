@@ -4,8 +4,8 @@
 # Artemis tab's folder (Bench.artemis: the menu must have it in its library - restart the menu once after it is first
 # made) and its path written to /run/banana/launch. While it runs, the system is sampled every 2 s (CPU load and big-core
 # clock, GPU clock, decoder clock, temperatures, battery power, Wi-Fi rate / signal / power save); the bottom screen is
-# grabbed half way (never the top one: the stream is full screen on it); after it, both screens are grabbed (the menu
-# back) and the display errors counted. Results in $OUT/<tag>.*: the Artemis log, the samples, the shots, a summary.
+# grabbed half way and after it (never the top one: its panel's driver has wedged around such grabs and stream ends);
+# the display errors are counted. Results in $OUT/<tag>.*: the Artemis log, the samples, the shots, a summary.
 #   thor-stream-test.sh <tag> <seconds> [tile key=value ...]      (keys: app, bitrate, fps, resolution, codec, pacing,
 #                                                                   lowlatency, panel_page, test=yes for the Test stream)
 # Run it under the device lock: flock /run/thor-panels.lock sh thor-stream-test.sh ... 9>&-
@@ -69,7 +69,6 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 sleep 4
 grim -o DSI-1 "$OUT/$tag-after-bottom.png" 2>/dev/null
-grim -o DSI-2 "$OUT/$tag-after-top.png" 2>/dev/null
 d1=$(dmesg | grep -cE "frame done timeout|tx failed")
 cp /storage/artemis/logs/artemis.log "$OUT/$tag.log"
 

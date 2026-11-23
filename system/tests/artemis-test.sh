@@ -320,6 +320,11 @@ touch "$T/askrefresh"; : > "$T/refresh.log"; ra stream gamepc Desktop
 [ "$(cat "$T/refresh.log")" = "refresh 10" ] || bad "the menu's refresh after the stream: $(cat "$T/refresh.log")"
 [ -e "$T/run/artemis-refresh" ] && bad "the refresh request was left behind"
 
+# wifi_powersave = keep: the Wi-Fi's power saving left as it is (A/B runs)
+printf 'wifi_powersave = keep\n' > "$T/data/settings.conf"; echo on > "$T/ps"; : > "$T/log"; ra stream gamepc Desktop
+grep -q "ps=on" "$T/log" || bad "wifi_powersave = keep still turned power saving off: $(sed -n 2p "$T/log")"
+rm -f "$T/data/settings.conf"
+
 # the bundle's artemis.sh: the Thor's defaults once (balanced pacing), version 1's frame pacing turned off once
 AS=$HERE/../rocknix/artemis/artemis.sh
 mkdir -p "$T/ab/bin" "$T/ah/.config/Artemis Desktop Project"; cp "$AS" "$T/ab/artemis.sh"

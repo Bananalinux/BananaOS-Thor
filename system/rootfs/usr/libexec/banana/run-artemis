@@ -74,6 +74,8 @@ sway_rules() {
 ps_was=
 wifi_fast() {
     command -v iw >/dev/null 2>&1 || return 0
+    # (settings.conf wifi_powersave = keep: left as it is - for A/B measurements)
+    [ "$(setting wifi_powersave)" = keep ] && return 0
     ps_was=$(iw dev "$WIFI" get power_save 2>/dev/null | sed -n 's/.*[Pp]ower save: *//p')
     [ "$ps_was" = on ] && iw dev "$WIFI" set power_save off >/dev/null 2>&1
 }

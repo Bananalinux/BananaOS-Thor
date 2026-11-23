@@ -436,6 +436,20 @@ static void remap_signal(int sig) { if (sig == SIGUSR1) remap_pause = 1; else if
 
 /* the pad's node hidden (/dev/null bound over it) and held, or let go and shown; a touch of the node either way, so a
  * program watching /dev/input (the menu) looks at the pads again */
+/* a bind over a pad's node left by a banana-pad that was killed outright (it can't undo it then): undone before a
+ * new one looks for the pad, which would otherwise find /dev/null there */
+static void remap_unbind_stale(const char *dir)
+{
+	FILE *f = fopen("/proc/mounts", "r");
+	if (!f) return;
+	char line[1024], dev[512], at[512];
+	const size_t n = strlen(dir);
+	while (fgets(line, sizeof line, f))
+		if (sscanf(line, "%511s %511s", dev, at) == 2 && !strncmp(at, dir, n) && !strncmp(at + n, "/event", 6))
+			umount2(at, MNT_DETACH);
+	fclose(f);
+}
+
 static int remap_hold(int fd, const char *node, int on)
 {
 	int grabbed = 0;
@@ -492,6 +506,7 @@ static int remap(const char *spec)
 	/* the pad: the event device with a south button that came first (the handheld's own, there from the boot) */
 	const char *dir = getenv("BANANA_PAD_DEV");
 	if (!dir || !*dir) dir = "/dev/input";
+	remap_unbind_stale(dir);
 	DIR *d = opendir(dir);
 	if (!d) return 1;
 	int pad = -1, first = -1;

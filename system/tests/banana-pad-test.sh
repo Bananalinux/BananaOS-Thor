@@ -169,7 +169,10 @@ trap 'echo term >> "$T/remap.calls"; exit 0' TERM
 while :; do sleep 0.05; done
 B
 chmod +x "$T/rx/banana-pad"
-rhook() { BANANA_LIBEXEC=$T/rx BANANA_DATA=$T/rd BANANA_RUN=$T/rr sh "$H" "$@"; sleep 0.3; }
+# (umount a stand-in that says what it was asked; /proc/mounts a file: the pad's node bound over, and other mounts)
+mkdir -p "$T/rbin"; printf '#!/bin/sh\necho "$*" >> "%s/umount.calls"\n' "$T" > "$T/rbin/umount"; chmod +x "$T/rbin/umount"
+printf '/dev/mmcblk0p2 /data exfat rw 0 0\ndevtmpfs /dev/input/event3 devtmpfs rw 0 0\ndevtmpfs /dev devtmpfs rw 0 0\n' > "$T/mounts"
+rhook() { PATH=$T/rbin:$PATH BANANA_MOUNTS=$T/mounts BANANA_LIBEXEC=$T/rx BANANA_DATA=$T/rd BANANA_RUN=$T/rr sh "$H" "$@"; sleep 0.3; }
 rcalls() { tr '\n' '|' 2>/dev/null < "$T/remap.calls"; rm -f "$T/remap.calls"; }
 # (the old one's TERM and the new one's start come in either order: compared sorted)
 rsorted() { sort 2>/dev/null < "$T/remap.calls" | tr '\n' '|'; rm -f "$T/remap.calls"; }
@@ -187,6 +190,14 @@ printf 'snes 304=304\n' > "$T/rd/remap.conf"; rhook held snes /roms/snes/Zelda.s
 check "$(rcalls) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "usr1|term| " "back to the identity while held: no remapper after"
 rhook end snes x; rcalls >/dev/null
 BANANA_ROCKNIX=1 rhook start snes /roms/snes/Zelda.sfc; check "[$(rcalls)]" "[]" "never on ROCKNIX"
+# (stream D's finding: a banana-pad killed outright leaves /dev/null bound over the pad's node; the hook undoes it)
+printf 'snes 304=305\n' > "$T/rd/remap.conf"; rm -f "$T/umount.calls"
+rhook start snes /roms/snes/Zelda.sfc; rcalls >/dev/null
+check "$(cat "$T/umount.calls" 2>/dev/null)" "-l /dev/input/event3" "a start undoes a bind left over the pad's node (only that one)"
+rm -f "$T/umount.calls"; kill -9 "$(cat "$T/rr/pad-remap.pid")"; sleep 0.2
+rhook end snes /roms/snes/Zelda.sfc
+check "$(cat "$T/umount.calls" 2>/dev/null) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "-l /dev/input/event3 " "banana-pad killed with -9: the end still undoes the bind"
+grep -q 'remap_unbind_stale(dir);' system/pad/banana-pad.c; check $? 0 "banana-pad remap undoes a left-over bind before it looks for the pad"
 
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

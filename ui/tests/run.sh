@@ -84,7 +84,7 @@ TO=$OUT/thor-oled-data; rm -rf "$TO"; cp -r "$FX/data" "$TO"; echo "setup 2" > "
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-oled-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-    --roms "$FX/roms" --data "$TO" --script "splash boot 1390 1; home 0; wait 2400; shot home; press a; wait 2400; shot lib; press b; press start; shot settings; press b; gamepanel 1 $FX/roms/nds/Peel Quest.nds; gshot panel; gdown 340 280; gshot panel-quit; section Display & sound; press down; press down; press down; press down; settle; shot split" \
+    --roms "$FX/roms" --data "$TO" --script "splash boot 1390 1; home 0; wait 2400; shot home; press a; wait 2400; shot lib; press b; press start; shot settings; press b; gamepanel 1 $FX/roms/nds/Peel Quest.nds; gshot panel; gdown 340 280; gshot panel-quit; section Display & sound; rowkey theme; settle; shot split" \
     2> "$OUT/thor-oled.log" || { echo "FAIL thor-oled: banana-ui exited $?"; fail=1; }
 # the tabs home: on with the Thor OLED theme on a Thor; the same theme on any other board keeps the home view (the RG DS
 # never gets it)
@@ -200,18 +200,19 @@ set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: 
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 # the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the
 # RG DS's own theme has none (the main loop then never starts it)
+# (compare prints a count of a million or more as "2.0736e+06": awk reads it whole, where cutting at the dot left "2")
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/thor-saver-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TA/roms" --data "$TA/data" \
     --script "home 0; wait 300; saver on; wait 16; shot a; wait 1500; shot b; saver off; wait 16; shot c" 2> "$OUT/thor-saver.log" || { echo "FAIL thor-saver: banana-ui exited $?"; fail=1; }
 grep -q 'saver on: shown' "$OUT/thor-saver.log" || { echo "FAIL thor-saver: Thor OLED's saver screens weren't shown"; fail=1; }
 for sc in top bot; do
-    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 5000 ] 2>/dev/null ||
         { echo "FAIL thor-saver: the $sc screen's logos don't move"; fail=1; }
     awk "BEGIN { exit !($(convert "$OUT/thor-saver-a-$sc.png" -fill white +opaque black -format '%[fx:mean]' info: 2>/dev/null || echo 0) > 0.01) }" ||
         { echo "FAIL thor-saver: the $sc screen has no logos"; fail=1; }
 done
-[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 5000 ] 2>/dev/null ||
     { echo "FAIL thor-saver: the menu didn't come back after it"; fail=1; }
 "$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"
@@ -343,7 +344,7 @@ s.serve_forever()' "$RL/badge.png" "$RL/asked.log" "$RL/port" & RLPID=$!
     set -- $(pxp lazy-page3-bot 122 306); [ "${1:-255}" -lt 60 ] && [ "${2:-0}" -gt 150 ] || { echo "FAIL ra-lazy: a fetched badge isn't drawn on its row ($*)"; fail=1; }
 else echo "FAIL ra-ui: no hash for the fixture's DS game"; fail=1; fi
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
-grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
+grep -v 'rowkey theme: selected' "$OUT/thor-oled.log" | grep -q 'theme' && { echo "FAIL thor-oled: $(grep -v 'rowkey theme: selected' "$OUT/thor-oled.log" | grep -m2 theme)"; fail=1; }
 grep -q 'splash boot at 1390 ms' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: no boot animation at the Thor's shapes ($(grep -m1 splash "$OUT/thor-oled.log"))"; fail=1; }
 if command -v identify >/dev/null; then
     for v in home lib settings panel boot; do
@@ -403,11 +404,11 @@ thorVariant thor-rainbow "Thor Rainbow" '$1 > 195 && $2 > 185 && $3 > 150 && $3 
 TV=$OUT/thor-accent-data; rm -rf "$TV"; cp -r "$FX/data" "$TV"; echo "setup 2" > "$TV/setup-done"
 [ ! -f "$TV/settings.conf" ] || sed -i '/^theme *=/d; /^accent *=/d' "$TV/settings.conf"
 printf 'theme = user:thor-rainbow\naccent = blue\n' >> "$TV/settings.conf"
-thorAccent() {	# <script>: the Theme row (Display & sound's fifth) moved
+thorAccent() {	# <script>: the Theme row (found by its key: the rows above it differ by board) moved
     BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
     "$HERE/banana-ui" --headless "$OUT/thor-accent-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
         --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-        --roms "$FX/roms" --data "$TV" --script "home 0; section Display & sound; press down; press down; press down; press down; $1" 2>> "$OUT/thor-accent.log" || { echo "FAIL thor accent: banana-ui exited $?"; fail=1; }
+        --roms "$FX/roms" --data "$TV" --script "home 0; section Display & sound; rowkey theme; $1" 2>> "$OUT/thor-accent.log" || { echo "FAIL thor accent: banana-ui exited $?"; fail=1; }
 }
 : > "$OUT/thor-accent.log"
 thorAccent "press right"
@@ -448,6 +449,8 @@ sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
 . "$HERE/tests/thor-launch.sh"
 # the Friends page (Steam friends, the sign-in from it, Discord's row) and the status bar's friends icon
 . "$HERE/tests/thor-friends.sh"
+# the Thor against Android (docs/THOR-VS-ANDROID.md): each stream's checks in a script of its own
+for thorx in a b c d smoke; do . "$HERE/tests/thor-$thorx.sh"; done
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,
 # kept in ROCKNIX's settings as EmulationStation keeps them
@@ -1562,6 +1565,8 @@ OUT="$OUT" bash "$HERE/tests/update-apply.sh" || fail=1
 OUT="$OUT" "$HERE/tests/sync.sh" || fail=1
 # the flight recorder's part in banana-ui: with /run/banana/recording there, its events go to the recorder's socket
 # (a stand-in for bananad here): Settings opened, a group, a setting changed (old -> new), closed, a library
+# (Settings is a grid of tiles now: R and A open Other systems, Right its Buttons page; three B's close it, two left it
+# open on the grid, so the recorder had nothing more to send: it lost no lines)
 if [ -w /run ] || [ -w /run/banana ]; then
     mkdir -p /run/banana; rm -f /run/banana/recorder.sock; : > /run/banana/recording
     python3 -I - "$OUT/recorder.txt" <<'PY' &
@@ -1575,7 +1580,7 @@ PY
     L=$!; sleep 0.5
     "$HERE/banana-ui" --headless "$OUT/rec-" --size 640x480 --assets "$HERE/assets/rnds" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" \
-        --script "home 0; press start; press r; press a; press right; press left; press b; press b; press a; wait 300" 2> "$OUT/rec.log" ||
+        --script "home 0; press start; press r; press a; press right; press left; press b; press b; press b; press a; wait 300" 2> "$OUT/rec.log" ||
         { echo "FAIL: banana-ui (recorder) exited $?"; fail=1; }
     sleep 0.5; kill $L 2>/dev/null; rm -f /run/banana/recording /run/banana/recorder.sock
     R=$OUT/recorder.txt

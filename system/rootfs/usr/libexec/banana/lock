@@ -1,0 +1,32 @@
+#!/bin/sh
+# The lock (Settings > System > Lock, the AYN Thor): a sequence of buttons asked for when the menu starts. Only a
+# salted SHA-256 of it is kept, in banana/lock.conf on the card. What it protects: the handheld in someone's hands,
+# through its menu. What it doesn't: the card itself, which any computer reads (the games, the saves, and this file;
+# removing the file removes the lock).
+#   lock set       the sequence on stdin (button names, space-separated); an empty one removes the lock
+#   lock check     the sequence on stdin: exit 0 when it is the lock's (or there is no lock), 1 when not
+#   lock status    on or off
+# (stdin, not arguments: the sequence never shows in the list of processes)
+F=${BANANA_DATA:-/data/banana}/lock.conf
+hash() { printf '%s:%s' "$1" "$2" | sha256sum | cut -d' ' -f1; }
+read_seq() { IFS= read -r s || [ -n "$s" ]; printf '%s' "$s" | tr -s ' \t' '  ' | sed 's/^ //; s/ $//'; }
+case $1 in
+set)
+    s=$(read_seq)
+    if [ -z "$s" ]; then rm -f "$F"; echo off; exit 0; fi
+    salt=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    [ -n "$salt" ] || exit 1
+    printf 'salt=%s\nhash=%s\n' "$salt" "$(hash "$salt" "$s")" > "$F.tmp" && mv -f "$F.tmp" "$F" || exit 1
+    echo on
+    ;;
+check)
+    [ -f "$F" ] || exit 0
+    s=$(read_seq)
+    salt=$(sed -n 's/^salt=//p' "$F"); want=$(sed -n 's/^hash=//p' "$F")
+    [ -n "$want" ] && [ "$(hash "$salt" "$s")" = "$want" ]
+    ;;
+status)
+    [ -f "$F" ] && echo on || echo off ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

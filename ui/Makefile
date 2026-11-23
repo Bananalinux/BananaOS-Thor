@@ -9,13 +9,30 @@ CXXFLAGS ?= -O2
 override CXXFLAGS += -std=c++17 -Wall -Wno-unused-function
 override LDLIBS += -lpthread
 
-SRC = src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/kms.cpp src/panelfit.cpp src/colors.cpp src/input.cpp src/library.cpp src/sound.cpp src/splash.cpp src/arrival.cpp src/settings.cpp src/speaker_eq.cpp src/settings_pal.cpp src/settings_defaults.cpp src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/box3d.cpp src/theme.cpp src/pokemon.cpp src/pokemap.cpp src/gamecomp.cpp src/vkbd.cpp src/json.cpp src/expr.cpp src/layout.cpp src/fileops.cpp src/settings_files.cpp src/complink.cpp src/bcomp.c rnds/RndsRaster.cpp rnds/RndsUI.cpp src/settings_gamepanel.cpp src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp src/themesync.cpp src/screenrec.cpp src/launchfx.cpp src/apps.cpp
+SRC = src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/kms.cpp src/panelfit.cpp src/colors.cpp src/input.cpp src/library.cpp src/sound.cpp src/splash.cpp src/arrival.cpp src/settings.cpp src/speaker_eq.cpp src/settings_pal.cpp src/settings_defaults.cpp src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/box3d.cpp src/theme.cpp src/pokemon.cpp src/pokemap.cpp src/gamecomp.cpp src/vkbd.cpp src/json.cpp src/expr.cpp src/layout.cpp src/fileops.cpp src/settings_files.cpp src/complink.cpp src/bcomp.c rnds/RndsRaster.cpp rnds/RndsUI.cpp src/settings_gamepanel.cpp src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp src/themesync.cpp src/demorec.cpp src/launchfx.cpp src/apps.cpp
 # (the DS Pokémon companion: the overlay BananaDS shows, its pages, the ROM reader, the guide data)
 SRC += src/bovl.c src/nds/overlay.cpp src/nds/pages.cpp src/nds/model.cpp src/nds/nitro.cpp src/nds/rom.cpp src/nds/townmap.cpp src/nds/guide.cpp src/nds/ram.cpp src/nds/logic.cpp src/nds/session.cpp src/nds/romfile.cpp src/gba/gen3live.cpp src/gba/host.cpp src/gba/panel.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp src/gba/gen3map.cpp src/gba/expansion.cpp
 # (Bshare's pages: its helper, banana-bshare, does the network)
 SRC += src/settings_bshare.cpp src/ra_browse.cpp src/settings_achievements.cpp src/friends.cpp src/settings_friends.cpp
 # (Files' servers: their pages, and the bits of banana-fetch they share with it; no network in banana-ui itself)
 SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
+# (the Thor against Android, docs/THOR-VS-ANDROID.md: each stream's sources on a line of its own, "SRC += ...")
+# (stream A: its sources)
+SRC += src/screenshot.cpp
+SRC += src/nightlight.cpp
+SRC += src/refresh.cpp
+SRC += src/screens.cpp
+SRC += src/screenrec.cpp
+# (stream B: its sources)
+SRC += src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp
+# (stream C: its sources)
+SRC += src/settings_controls.cpp
+# (stream D: its sources)
+SRC += src/notices.cpp src/settings_notices.cpp
+SRC += src/settings_datetime.cpp
+SRC += src/settings_storage.cpp
+SRC += src/settings_lock.cpp
+SRC += src/settings_backup.cpp
 PKGS = freetype2 libdrm zlib
 UI_FLAGS = -Isrc
 ifeq ($(ALSA),1)

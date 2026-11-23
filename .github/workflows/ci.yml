@@ -54,24 +54,33 @@ jobs:
           make -C system/bananad CC=aarch64-linux-gnu-gcc CFLAGS="-O2 -Werror"
       - name: Sleep (bananad against a made-up /sys in its own namespaces)
         run: sudo system/bananad/tests/sleep-test.sh
-      - name: DS launchers (run-drastic's drastic.cfg changes, nds-saves, against a made-up card)
-        run: sh system/tests/launchers-test.sh
-      - name: Kernel tunables (tune against a made-up /sys and /proc; the RG DS's profile touches nothing)
-        run: sh system/tests/tune-test.sh
-      - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)
-        run: sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/sysstat-test.sh
+      - name: Every system tool's own test (system/tests, each tool against stand-ins; each skips what this machine lacks)
+        run: |
+          fail=0
+          for t in system/tests/*-test.sh; do echo "== $t"; sh "$t" || { echo "FAILED $t"; fail=1; }; done
+          exit $fail
+      - name: The Android route's launcher and hardware daemon (their host tests)
+        run: |
+          sh android/launcher/tests/run.sh
+          sh android/system/hwd/tests/hwd-test.sh
       - name: Shell scripts parse
-        run: for f in system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env; do case "$(head -n 1 "$f")" in '#!'*python*) continue;; esac; sh -n "$f" || exit 1; done
+        run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env && sh system/tests/shell-parse-test.sh
       - name: Buildroot defconfigs keep every option
         run: |
           git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot /tmp/br
           make BUILDROOT_DIR=/tmp/br buildroot-patched   # (Turnip, Mesa 26.2.6, libxkbcommon's xkbregistry: buildroot/buildroot-patches)
+          # (a drop or a Kconfig error, such as a recursive dependency, fails the step: the loop's own exit was in a
+          # pipe's subshell before, and Kconfig's errors don't change make's status)
+          bad=0
           for d in banana_rgds_defconfig banana_rgds_plus_defconfig banana_universal_defconfig banana_thor_defconfig; do
-            make -s -C /tmp/br BR2_EXTERNAL=$PWD/buildroot O=/tmp/out-$d $d
-            grep -E '^BR2_|^# BR2_.* is not set' buildroot/configs/$d | while IFS= read -r l; do
-              grep -qxF "$l" /tmp/out-$d/.config || { echo "$d drops: $l"; exit 1; }
-            done
+            make -s -C /tmp/br BR2_EXTERNAL=$PWD/buildroot O=/tmp/out-$d $d > /tmp/$d.log 2>&1 || bad=1
+            grep -i 'error' /tmp/$d.log && { echo "$d: Kconfig errors"; bad=1; }
+            grep -E '^BR2_|^# BR2_.* is not set' buildroot/configs/$d > /tmp/$d.want
+            while IFS= read -r l; do
+              grep -qxF "$l" /tmp/out-$d/.config || { echo "$d drops: $l"; bad=1; }
+            done < /tmp/$d.want
           done
+          exit $bad
 
   image:
     if: github.event_name == 'workflow_dispatch' && inputs.image

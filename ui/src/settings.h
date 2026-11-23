@@ -43,6 +43,9 @@ namespace banana
 {
 	struct SPal;	// (settings_draw.h: the palette)
 	class VirtualKeyboard;	// (vkbd.h: the panel's keyboard, on /dev/uinput)
+	// the monitor strip on the game panel on or off (settings.conf's monitor_strip; stream B, settings_gamepanel.cpp):
+	// for a Home combination (stream C)
+	void toggleMonitorStrip();
 	class Settings
 	{
 	public:
@@ -60,6 +63,7 @@ namespace banana
 		// the systems list, said before a Settings is made (its Emulators rows are made with it: which systems there are,
 		// and the core each one starts with)
 		static void useSystemsList(const std::string& path);
+		static std::string systemsListPath();	// (what useSystemsList was given)
 		void open();
 		void openPower();	// the Power list (Sleep, Restart, Shut down): Y on the groups
 		// the quick menu (the AYN Thor's Home held in a game; settings_quick.cpp): the screens' brightness, the volume, the
@@ -154,7 +158,7 @@ namespace banana
 		// Bshare's helper serving (seen by LocalSend's apps, receiving): from the start while Receive is on
 		static void bshareServe(bool want);
 		bool bshareReceiving() const;
-		bool isOpen() const { return mOpen; }
+		bool isOpen() const { if (!mOpen && !lkHeld) lkSeen = false; return mOpen || lkHeld; }	// (stream D: a lock being asked keeps Settings up whatever closed it; a closing seen, for the child's gate)
 		void settle() { aPick = (float)sel; aTop = (float)top; aCol = (float)(gsel % 3); aRow = (float)(gsel / 3); }	// (a still picture: the glides at rest)
 		std::vector<std::string> deletedFiles;	// what the last Delete game removed (DELETED)
 		int gridCount() const;	// the groups with a tile (Power has none)
@@ -449,7 +453,171 @@ namespace banana
 		std::string about, wifiInfo, ip;
 
 		// the Wi-Fi pages: the networks around, and the keyboard for a password (settings-wifi.cpp)
-		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES, ACHIEVEMENTS } page = LIST;
+		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES, ACHIEVEMENTS,
+			// (stream A: its pages, each "NAME,")
+			// (stream B: its pages, each "NAME,")
+			BATTERY,
+			FANCURVE,
+			GAMEPROFILE,
+			// (stream C: its pages, each "NAME,")
+			REMAP,
+			CONTROLS,
+			// (stream D: its pages, each "NAME,")
+			NOTICES,
+			DATETIME,
+			STORAGE,
+			LOCK,
+		} page = LIST;
+		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
+		std::string qBottomSys;
+		bool textLarge = false;
+		std::function<std::string()> screenRecToggle;	// (Record the screens: main.cpp's ScreenRec started or stopped; what to say)
+		// Text size Large for a wrapped text of the layout's size normal in width x height: a sixth larger when it fits
+		// there, else normal (screens.cpp; normal whenever Large is off)
+		float sizeFor(const std::string& t, float normal, float width, float height) const;
+		// a picture fitted into the box x, y, w, h (the 640 x 480 layout's units) on the screen being drawn: Files' preview
+		// of a screenshot or any PNG/JPEG (screens.cpp); false when it can't be read
+		bool drawPicture(const std::string& path, float x, float y, float w, float h);
+		static bool isPicture(const std::string& name);
+		static bool previewable(const std::string& path);	// (its header says a size a preview may decode)
+		std::string picPath; rnds::TexPtr picTex; int picW = 0, picH = 0;
+		void openFilesAt(const std::string& dir);	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
+		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
+	private:
+		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		// Sleep & power > Battery (settings_battery.cpp): the AYN Thor's battery page, and the history's sample each minute
+		static bool batteryPage();
+		static void batterySample();
+		static std::string batteryToolPath();	// ("" where there is none)
+		static bool batteryLimit();	// the kernel can stop charging at a level
+		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
+		void openBattery();
+		std::string batteryState() const;
+		// the monitor strip on the game panel (settings_gamepanel.cpp: toggleMonitorStrip() flips it)
+		std::string stripText() const;
+		bool perfLogOn() const;
+		void perfLogToggle();
+		bool stripOn() const { return gStrip; }
+		bool stripPoll(double t);
+		bool gStrip = false;
+		double gStripAt = 0;
+		long gStripSeen = -1;
+		std::map<std::string, std::string> gStripStats;
+		void gameStripEnd(const SPal& p);
+		// a game's profile (settings_gameprofile.cpp): from the game page and the quick menu
+		void openGameProfile(const std::string& rom, const std::string& title);
+		std::string gameProfileState() const;
+		bool gameProfiles() const;
+		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
+		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
+		void openFanCurve();
+		std::string fanCurveState() const;
+	private:
+		Result pressFanCurve(Key k);
+		Result pressGameProfile(Key k);
+		Result touchGameProfile(float x, float y);
+		void renderGameProfile();
+		void gameProfileSave();
+		static std::string gpQuote(const std::string& x);
+		Page gpBack = LIST;
+		std::string gpRom, gpTitle;
+		int gpSel = 0;
+		bool gpChanged = false;
+		std::vector<int> gpAt, gpRows;
+		Result touchFanCurve(float x, float y);
+		void renderFanCurve();
+		bool fanPoll(double t);
+		int fanWake(double t) const;
+		void fanSafe();
+		void fanCurveDone();
+		std::string fanCurveText() const;
+		int fanT[5] = { 45, 55, 65, 75, 85 }, fanP[5] = { 0, 25, 45, 70, 100 }, fanSel = 0, fanRef = 0;
+		bool fanChanged = false;
+		double fanStatAt = 0;
+		std::map<std::string, std::string> fanStats;
+		Result pressBattery(Key k);
+		void renderBattery();
+		std::map<std::string, std::string> batInfo;
+		struct BatPoint { long t = 0; int pct = 0; bool chg = false; };
+		std::vector<BatPoint> batHist;	// (the day's history: time, percent, charging)
+		struct BatGame { std::string rom, sys, name; long secs = 0, mwh = 0; double hours = 0; };
+		std::vector<BatGame> batGames;
+		int batSel = 0;
+		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void padsRefresh(); void remapGame(const std::string& sys, const std::string& rom) { remapSys = sys; remapRom = rom; } void openRemap(); std::string remapState() const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); std::string remapSys, remapRom; std::vector<std::pair<std::string, std::string>> remapScopes; int remapScope = 0, remapRow = 0; std::vector<int> remapTo; void remapLoad(); void remapSave(); Result pressRemap(Key k); void renderRemap(); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
+		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// System > Notices (settings_notices.cpp, notices.h): the list on the card, newest first; X clears it
+		struct NtRow { long long time = 0; std::string icon, title, text; };
+		std::vector<NtRow> ntRows;
+		int ntSel = 0, ntTop = 0;
+		bool ntAsk = false;
+	public:
+		void openNotices();
+	private:
+		Result pressNotices(Key k);
+		void renderNotices();
+		// System > Date & time (settings_datetime.cpp): year, month, day, hour, minute; the field picked; what A did
+		int dtF[5] = { 2026, 1, 1, 0, 0 }, dtSel = 0;
+		std::string dtDone;
+		std::string dateTimeValue() const;
+		Result pressDateTime(Key k);
+		void renderDateTime();
+		// System > Storage (settings_storage.cpp): the kinds the storage tool counted, largest games first
+		struct StRow { std::string label, cache; long long kb = 0; };
+		std::vector<StRow> stRows;
+		long long stTotal = 0, stFree = 0;
+		int stSel = 0, stTop = 0;
+		bool stAsk = false, stCounting = false;
+		void readStorage();
+		Result pressStorage(Key k);
+		void renderStorage();
+		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
+		int lkMode = 0;
+		int lkWrong = 0; double lkWaitUntil = 0;	// (wrong sequences in a row; no try before this time: guessing slowed)
+		bool lkChild = false;
+		bool lkPassed = false;	// (a child's handheld: the lock answered since Settings opened)
+		Page lkBack = LIST;	// (and the page that was asked for)
+		mutable bool lkSeen = false;	// (Settings seen open since the last closing: isOpen)
+		double lkChildLooked = -1e9; bool lkChildOn = false;
+		void childCheck();	// a child's handheld: any page but the quick menu opened, by any way, asks for the lock	// (a child's handheld: Settings opened, the lock not answered yet)
+		bool lkHeld = false;	// (asked over everything: press, touch and the pages drawn are the lock's until it is answered)
+		std::vector<std::string> lkSeq;
+		std::string lkFirst, lkMsg;
+		Result pressLock(Key k);
+		void renderLock();
+	public:
+		void openLock(bool atStart);
+		void noticeBanner(const std::string& title, const std::string& body, const std::string& glyphName);	// a notice: banner()'s look, its glyph in the square
+		bool locked() const { return lkHeld; }
+		bool backupDue();	// (settings_backup.cpp) the weekly backup started when one is due: true when it was
+		std::string newestBackup(long long* when) const;
+		bool restoreBackup();
+		bool backupOffer();	// a first-time setup with a backup on the card: a notice saying where to restore it
+		bool mlEntry = false;	// (stream D) the keyboard is typing Moonlight's PC address (finishEntry hands it to moonlightPair)
+		Result moonlightPair();
+		void childGate();
+		// (settings_notices.cpp) a --game notice on the game panel while a game plays, when Notices in games allows it
+		std::string gnTitle, gnText, gnIcon;
+		double gnUntil = 0, gnLooked = -1e9;
+		bool gameNoticeCheck(double t);
+		void gameNoticeDraw();	// (settings_lock.cpp) a child's handheld: the list behind the lock	// the lock asked at the start or a wake and not answered yet
+		bool lockAfterWake(bool woke);
+		bool gameLockDue();
+		int gameSleepAction(bool otherVt);	// (settings_lock.cpp) 0 nothing, 1 hold the game, 2 end it (a game on its own VT)	// a game runs and the system slept with a lock set: the lock asked (the caller holds the game under the menu)
+		bool lkSkipWoke = false;	// (bananad's wake signal was for a sleep already answered during a game)	// the lock asked when the system slept (or woke says so) and one is set: true when it was
+		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)
+		bool lockSet();
+		bool selectKey(const std::string& key);	// (the tests' rowkey verb: the open page's row with that key selected)
+	private:
+	public:
+		void openStorage();
+	private:
+	public:
+		void openDateTime();
+	private:
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;
@@ -497,7 +665,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
@@ -638,7 +806,7 @@ namespace banana
 		// Sleep & power > Battery (ROCKNIX: handheld battery), its rows' values read every 2 s while it is open
 		battery::Estimator batEst;
 		double batPollAt = -1e18;
-		bool batteryPage() const;		// the Battery page's list is open
+		bool batteryListOpen() const;		// the Battery list (ROCKNIX: its live rows) is open
 		bool batteryPoll(double t);		// (update) read again when due; true when a row's value changed
 		std::vector<std::string> controlKeys() const;	// the Controls slide's rows (settings keys), those this handheld has
 		// Steam (usr/libexec/banana/steam: steam status / login / code / cancel / logout / library). The login runs in the

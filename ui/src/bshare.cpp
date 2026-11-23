@@ -191,9 +191,12 @@ namespace
 			X509_gmtime_adj(X509_getm_notBefore(x), 0);
 			X509_gmtime_adj(X509_getm_notAfter(x), 3650L * 24 * 3600);
 			X509_set_pubkey(x, key);
-			X509_NAME* nm = X509_get_subject_name(x);
+			// (a name of its own, set as both: OpenSSL 4 gives the certificate's subject name back const)
+			X509_NAME* nm = X509_NAME_new();
 			X509_NAME_add_entry_by_txt(nm, "CN", MBSTRING_ASC, (const unsigned char*)"Bshare", -1, -1, 0);
+			X509_set_subject_name(x, nm);
 			X509_set_issuer_name(x, nm);
+			X509_NAME_free(nm);
 			ok = X509_sign(x, key, EVP_sha256()) > 0;
 		}
 		if (ok)
@@ -213,9 +216,12 @@ namespace
 	Me me()
 	{
 		Me m;
-		std::string board = readFile("/etc/banana/board");
+		// (BANANA_BOARD stands in for /etc/banana/board in the tests; a board this doesn't know keeps the RG DS Plus's
+		// name, as before: the AYN Thor answered as an "RG DS Plus" to the phones until 2026-11)
+		const char* tb = getenv("BANANA_BOARD");
+		std::string board = tb ? tb : readFile("/etc/banana/board");
 		while (!board.empty() && (board.back() == '\n' || board.back() == ' ')) board.pop_back();
-		m.model = board == "rgds" ? "RG DS" : "RG DS Plus";
+		m.model = board == "rgds" ? "RG DS" : board == "thor" ? "AYN Thor" : "RG DS Plus";
 		m.alias = m.model;	// (the DS's name instead, read each time: dsName)
 		// the same fingerprint from one start to the next (LocalSend's apps know a device by it): the certificate's
 		m.fingerprint = ensureCert();

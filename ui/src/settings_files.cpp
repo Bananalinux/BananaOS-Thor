@@ -1066,18 +1066,29 @@ namespace banana
 			be->beginScreen(0);
 			ui->box("screen", false, 0, 0, 640, 480);
 			ui->box("hero", false, 18, 20, 604, 436);
+			// (a picture under the cursor, a screenshot say: shown on the top screen, its name under it; stream A)
+			{
+				const Row* pc = sub == FOLDER && sel[FOLDER] < (int)r.size() ? &r[sel[FOLDER]] : nullptr;
+				if (pc && pc->kind == R_ENTRY && pc->index >= 0 && pc->index < (int)entries.size() && !entries[pc->index].dir && Settings::isPicture(entries[pc->index].name) &&
+					ui->drawPicture(dir + "/" + entries[pc->index].name, 30, 30, 580, 384))
+				{
+					ui->text(ui->fit(entries[pc->index].name, true, 18, 580), true, 18, 30, 426, p.muted);
+					be->endScreen();
+					goto bottom;
+				}
+			}
 			ui->icon("files", 50, 56, 3);
 			ui->text(headerPath(t.label, 17, 420, true, 1.4f), true, 17, 170, 62, p.muted, true, 1.4f);
 			ui->text(ui->fit(t.title.empty() ? " " : t.title, true, 30, 420), true, 30, 170, 88, p.ink);
 			if (!t.accent.empty()) ui->text(ui->fit(t.accent, true, 22, 420), true, 22, 170, 130, p.accent);
-			ui->wrapped(t.help, 20, 50, 196, 540, t.meter ? 4 : 10, p.muted);
+			ui->wrapped(t.help, ui->sizeFor(t.help, 20, 540, t.meter ? 120 : 250), 50, 196, 540, t.meter ? 4 : 10, p.muted);	// (Text size Large where it fits)
 			if (t.meter)
 			{
 				ui->meter(50, 330, 540, t.fraction);
 				if (!t.meterLine.empty()) ui->text(ui->fit(t.meterLine, false, 18, 540), false, 18, 50, 354, p.muted);
 			}
 			be->endScreen();
-
+		bottom:
 			be->beginScreen(1);
 			ui->box("screen", false, 0, 0, 640, 480);
 			ui->box("bubble", false, 18, 14, 604, 54);
@@ -1104,10 +1115,11 @@ namespace banana
 				float lx = 38;
 				if (sub == FOLDER) { if (row.mark) ui->tick(38, y + 21, on ? p.onPick : p.accent); lx = 62; }
 				if (row.glyph >= 0) { glyph(row.glyph, lx, y + 19, c); lx += 30; }
-				std::string v = row.value.empty() ? "" : ui->fit(row.value, true, 19, 300);
-				float vw = v.empty() ? 0 : ui->text(v, true, 19, 0, 0, vc, false, 0, true);
-				{ Settings::AsNamed named(*ui, row.kind == R_ENTRY || row.kind == R_SERVER); ui->text(ui->fit(row.label, true, 20, 586 - vw - 16 - lx), true, 20, lx, y + 16, c); }	// (names as they are)
-				if (!v.empty()) ui->text(v, true, 19, 586 - vw, y + 17, vc);
+				const float lz = ui->textLarge ? 23 : 20, vz = ui->textLarge ? 22 : 19;	// (Text size Large: the rows' letters, in the same 56 px rows)
+				std::string v = row.value.empty() ? "" : ui->fit(row.value, true, vz, 300);
+				float vw = v.empty() ? 0 : ui->text(v, true, vz, 0, 0, vc, false, 0, true);
+				{ Settings::AsNamed named(*ui, row.kind == R_ENTRY || row.kind == R_SERVER); ui->text(ui->fit(row.label, true, lz, 586 - vw - 16 - lx), true, lz, lx, y + 16 - (lz - 20) / 2, c); }	// (names as they are)
+				if (!v.empty()) ui->text(v, true, vz, 586 - vw, y + 17 - (vz - 19) / 2, vc);
 			}
 			if (r.empty() && sub == FOLDER) ui->text(dir.empty() ? "Nothing to show." : "An empty folder.", true, 20, 38, 98, p.muted);
 			ui->drawChips(chips(r));
@@ -1177,6 +1189,9 @@ namespace banana
 		page = FILES;
 		fm->open();
 	}
+
+	// Files open on a folder (the tests' script; a screenshot's folder; stream A)
+	void Settings::openFilesAt(const std::string& d) { openFiles(); if (fm) fm->openDir(d); }
 
 	// (the keyboard up for a name: its folder stays as it is till the keyboard is down, then the cards are looked at: out
 	// of it there, a name typed for the second card went into This card's root)

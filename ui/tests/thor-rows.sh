@@ -16,7 +16,7 @@ tr_rows rows-rgds BANANA_BOARD=rgds
 tr_rows rows-thor
 # System > Hotkeys on ROCKNIX: the Thor button (the menu's own), ROCKNIX's keys (input_sense: volume, the power key's
 # fake sleep, L1 + SELECT + START's quit) and the menu's; none of the RG DS's F key or its held power key
-ts_check rows-rx "rows Hotkeys: Thor button=Quick menu|Hold the Thor button=The menu|Volume keys=Volume|Power=Sleep|L1 + SELECT + START=Quit game|Menu: START=Settings|Menu: SELECT=Search|Menu: X=Resume, options|Menu: L / R=A page$"
+ts_check rows-rx "rows Hotkeys: Thor button=Quick menu|Hold the Thor button=The menu|Volume keys=Volume|Power=Sleep|L1 + SELECT + START=Quit game|Menu: START=Settings|Menu: SELECT=Search|Menu: X=Resume, options|Menu: L / R=A page|Home + Up=Nothing,Brighter,"
 ts_check rows-rgds "rows Hotkeys: Volume keys=Volume|F + volume=Brightness|Power=Sleep|Hold power=Shut down|Menu: START=Settings|Menu: SELECT=Search|Menu: X=Resume, options|Menu: L / R=A page$"
 ts_check rows-thor "rows Hotkeys: Volume keys=Volume|F + volume=Brightness|"
 # rows left out on ROCKNIX, where nothing reads what they set: Updates > Previous version (no A/B slots), the LEDs
@@ -31,7 +31,7 @@ done
 # (the rows around them stay)
 ts_check rows-rx "rows Updates: Update|Test versions=Included,Left out|Update check=When asked,Daily$"
 ts_check rows-rx "rows Bluetooth: Bluetooth=Off,On|Bluetooth devices$"
-ts_check rows-rx "rows Sleep & power: Sleep when idle=Never,5 minutes,10 minutes,15 minutes,30 minutes|Dim when idle=Never,1 minute,2 minutes,5 minutes|Power off after sleeping=Never,15 minutes,30 minutes,1 hour,2 hours|Fan, lights & speed$"
+ts_check rows-rx "rows Sleep & power: Sleep when idle=Never,5 minutes,10 minutes,15 minutes,30 minutes|Dim when idle=Never,1 minute,2 minutes,5 minutes|Power off after sleeping=Never,15 minutes,30 minutes,1 hour,2 hours|Fan, lights & speed|Monitor strip in games=Off,On|"
 # the Thor's Nintendo DS > Emulator: no standalone melonDS (starting it wedged the top panel, QA 2026-11-14 #11); the
 # RG DS's list is its own. A card that kept melonds from before is put back to the default (DraStic) at start
 ts_check rows-thor "rows Nintendo DS: Emulator=BananaDS,DraStic|"
@@ -86,19 +86,23 @@ sed -i '/^usb_debug *=/d' "$TS/data/settings.conf"; rm -f "$TS/usbmode"
 mkdir -p "$TS/modules"; printf '#!/bin/bash\n' > "$TS/modules/GPcal.sh"
 ts_run ctl-rx "home 0; rows System; rows Controls" BANANA_ROCKNIX=1 HH_CAPS=faceswap BANANA_ROCKNIX_MODULES="$TS/modules"
 ts_check ctl-rx "rows System: .*|Controls|"
-ts_check ctl-rx "rows Controls: Face buttons=As labelled,Swapped|Calibrate sticks$"
+ts_check ctl-rx "rows Controls: Face buttons=As labelled,Swapped|Calibrate sticks|Test the pad$"
 ts_run ctl-nocal "home 0; rows Controls" BANANA_ROCKNIX=1 HH_CAPS=faceswap BANANA_ROCKNIX_MODULES="$TS/none"
-ts_check ctl-nocal "rows Controls: Face buttons=As labelled,Swapped$"
+ts_check ctl-nocal "rows Controls: Face buttons=As labelled,Swapped|Test the pad$"
 ts_run ctl-noip "home 0; rows Controls" BANANA_ROCKNIX=1 BANANA_ROCKNIX_MODULES="$TS/modules"
-ts_check ctl-noip "rows Controls: Calibrate sticks$"
+ts_check ctl-noip "rows Controls: Calibrate sticks|Test the pad$"
 ts_run ctl-none "home 0; rows System" BANANA_ROCKNIX=1 BANANA_ROCKNIX_MODULES="$TS/none"
-ts_check ctl-none "rows System: "
-ts_not ctl-none "rows System: .*Controls"
+# (neither of ROCKNIX's two there: the Thor's Controls row is the pad test alone, settings_controls.cpp, as on its own
+# image; the RG DS has no Controls row)
+ts_check ctl-none "rows System: .*|Controls|"
+ts_run ctl-none-page "home 0; rows Controls" BANANA_ROCKNIX=1 BANANA_ROCKNIX_MODULES="$TS/none"
+ts_not ctl-none-page "rows Controls: .*Face buttons"
 for b in rgds thor; do
     ts_run "ctl-$b" "home 0; rows System" BANANA_BOARD=$b HH_CAPS=faceswap BANANA_ROCKNIX_MODULES="$TS/modules"
     ts_check "ctl-$b" "rows System: "
-    ts_not "ctl-$b" "rows System: .*Controls"
 done
+ts_not ctl-rgds "rows System: .*Controls"
+ts_check ctl-thor "rows System: .*|Controls|"
 # Face buttons: the choice to handheld face-buttons and into settings.conf (the menu's start loads it again)
 : > "$TS/handheld.log"; sed -i '/^face_buttons *=/d' "$TS/data/settings.conf"
 ts_run ctl-swap "home 0; section Controls; rowstate; press right; sleep 300; rowstate" BANANA_ROCKNIX=1 HH_CAPS=faceswap BANANA_ROCKNIX_MODULES="$TS/modules"
@@ -122,8 +126,11 @@ ts_not hz-nocap "rows Display & sound: .*Top screen refresh"
 for b in rgds thor; do
     ts_run "hz-$b" "home 0; rows Display & sound" BANANA_BOARD=$b HH_CAPS=refresh
     ts_check "hz-$b" "rows Display & sound: "
-    ts_not "hz-$b" "rows Display & sound: .*Top screen refresh"
 done
+# (the RG DS has none; the Thor's own image has its own row, the menu's mode on KMS - refresh.h -, not sway's)
+ts_not hz-rgds "rows Display & sound: .*Top screen refresh"
+ts_check hz-thor "rows Display & sound: .*|Top screen refresh=The panel's,60 Hz,120 Hz|"
+ts_not hz-thor "Top screen refresh=120 Hz,60 Hz"
 # the choice to handheld refresh and into settings.conf (the menu's start and run-rocknix after a game set it again)
 : > "$TS/handheld.log"; sed -i '/^top_refresh *=/d' "$TS/data/settings.conf"
 ts_run hz-60 "home 0; section Display & sound; press down; press down; press down; rowstate; press right; sleep 300; rowstate" BANANA_ROCKNIX=1 HH_CAPS=refresh

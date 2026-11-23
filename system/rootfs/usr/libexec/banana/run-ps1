@@ -14,8 +14,9 @@ M=$R/.banana-psx-1
 if [ ! -f "$M" ]; then
     # Scaling: a 320x240 PS1 frame is exactly 2x on the RG DS (640x480) and 3.2x on the RG DS Plus (1024x768), where
     # nearest-neighbour would shimmer. Integer keeps the pixels square (3x on the Plus, with small borders). The mode's
-    # height decides; a card that reports nothing is treated as the RG DS.
-    H=$(cat /sys/class/drm/card0-*/modes 2>/dev/null | sed -n '1s/^[0-9]*x\([0-9]*\).*/\1/p')
+    # height decides (the top panel's, as the game sees it: panel-size); a card that reports nothing is treated as the
+    # RG DS. (The AYN Thor's 1080 lines: integer, 4x with borders, not 4.5x)
+    H=$("${BANANA_LIBEXEC:-/usr/libexec/banana}/panel-size" 2>/dev/null); H=${H#*x}
     case ${H:-480} in
     7[0-9][0-9]) INT=false ;;   # 768p: fill the panel (3.2x)
     *)           INT=true  ;;   # 480p: a clean 2x

@@ -3,6 +3,7 @@
 /ui/banana-ui
 /ui/banana-bshare
 /ui/banana-fetch
+/ui/banana-scrape
 /ui/tests/servers/share/
 /ui/tests/servers/tls/
 /ui/tests/out/
@@ -27,6 +28,7 @@
 /ui/fuzz/out/
 /system/bananad/bananad
 /system/bananad/banana-panel-tune
+/system/pad/banana-pad
 *.o
 /banana-*.bundle
 

@@ -54,7 +54,7 @@ down() {
 # its own interface change: Wi-Fi is never touched.
 if [ "$HW_SERVICES" = systemd ]; then
     UG=${BANANA_USBGADGET:-usbgadget}
-    mode() { $UG 2>/dev/null | head -n 1; }
+    mode() { "$UG" 2>/dev/null | head -n 1; }
     # adb (usb-debug mode adb, where adbd is: the sideload bundles Buildroot's android-tools adbd): a gadget of its own,
     # banana-adb, beside usbgadget's cdc and mtp (usbgadget turned off first; it reads "disabled" while adb is up, and
     # its next switch unbinds it). adbd on FunctionFS's adb instance at /dev/usb-ffs/adb, its descriptors written before
@@ -67,7 +67,9 @@ if [ "$HW_SERVICES" = systemd ]; then
     AG=$CFS/usb_gadget/banana-adb
     FFS=${BANANA_FFS:-/dev/usb-ffs/adb}
     adbd_path() {
-        for a in ${BANANA_ADBD:-/storage/.banana/root/usr/bin/adbd /usr/bin/adbd}; do [ -x "$a" ] && { echo "$a"; return 0; }; done
+        # (BANANA_ADBD: that one alone, whole - a test's folder may have a space in its name)
+        if [ -n "$BANANA_ADBD" ]; then [ -x "$BANANA_ADBD" ] && { echo "$BANANA_ADBD"; return 0; }; return 1; fi
+        for a in /storage/.banana/root/usr/bin/adbd /usr/bin/adbd; do [ -x "$a" ] && { echo "$a"; return 0; }; done
         return 1
     }
     adb_live() { [ -n "$(cat "$AG/UDC" 2>/dev/null)" ]; }
@@ -175,8 +177,8 @@ wait $p' banana-adbd "$A" "$AG" "$U" "$FFS" < /dev/null >> "$LOG" 2>&1
         ${BANANA_SYSTEMD_RUN:-systemd-run} --pipe --quiet --collect -p KillMode=process -- "$(command -v "$UG")" "$w" < /dev/null >> "$LOG" 2>&1 &&
             [ "$(mode)" = "$w" ] || { say "ROCKNIX's usbgadget couldn't switch to $w (now $(mode))"; exit 1; }
         if [ "$w" = network ]; then
-            ${BANANA_SYSTEMCTL:-systemctl} start sshd >/dev/null 2>&1
-            say "mode: network $($UG address 2>/dev/null), ssh"
+            "${BANANA_SYSTEMCTL:-systemctl}" start sshd >/dev/null 2>&1
+            say "mode: network $("$UG" address 2>/dev/null), ssh"
         else say "mode: $w"; fi
         ;;
     up)
@@ -186,15 +188,15 @@ wait $p' banana-adbd "$A" "$AG" "$U" "$FFS" < /dev/null >> "$LOG" 2>&1
         network) echo "already up"; exit 0 ;;
         file_transfer) echo "the port is in ROCKNIX's file transfer mode: left as it is"; exit 0 ;;
         esac
-        $UG network >> "$LOG" 2>&1 || { say "ROCKNIX's usbgadget couldn't start its network mode"; exit 1; }
-        ${BANANA_SYSTEMCTL:-systemctl} start sshd >/dev/null 2>&1
-        say "up: network $($UG address 2>/dev/null) (ROCKNIX's usbgadget), ssh"
+        "$UG" network >> "$LOG" 2>&1 || { say "ROCKNIX's usbgadget couldn't start its network mode"; exit 1; }
+        "${BANANA_SYSTEMCTL:-systemctl}" start sshd >/dev/null 2>&1
+        say "up: network $("$UG" address 2>/dev/null) (ROCKNIX's usbgadget), ssh"
         ;;
     down)
-        [ "$(mode)" = network ] && $UG disabled >> "$LOG" 2>&1
+        [ "$(mode)" = network ] && "$UG" disabled >> "$LOG" 2>&1
         echo "down" ;;
     status)
-        if [ "$(mode)" = network ]; then echo "up: network $($UG address 2>/dev/null)"; else echo "down"; fi ;;
+        if [ "$(mode)" = network ]; then echo "up: network $("$UG" address 2>/dev/null)"; else echo "down"; fi ;;
     *)
         sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
     esac

@@ -69,7 +69,7 @@ printf '#!/bin/sh\necho "run-wayland $*" >> "%s/log"\n' "$T" > "$T/lib/run-wayla
 printf '#!/bin/sh\necho "swaymsg $*" >> "%s/log"\n' "$T" > "$T/bin/swaymsg"
 chmod +x "$T/lib/pc-games" "$T/lib/run-wayland" "$T/bin/swaymsg"
 echo "exe = Game/game.exe" > "$T/Game.pc"
-env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_LIBEXEC="$T/lib" BANANA_TOP=DSI-2 BANANA_NO_SCOPE=1 sh "$L/run-pc" "$T/Game.pc"
+env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_LIBEXEC="$T/lib" BANANA_TOP=DSI-2 BANANA_NO_SCOPE=1 sh "$L/run-pc" "$T/Game.pc"
 rc=$?
 [ $rc = 7 ] || bad "run-pc: the game's exit status was $rc"
 grep -q "^pc-games run $T/Game.pc$" "$T/log" || bad "run-pc didn't run the game: $(cat "$T/log")"
@@ -78,15 +78,17 @@ grep -q "^swaymsg focus output DSI-2$" "$T/log" || bad "run-pc didn't put the ga
 grep -q "^pc-games umount$" "$T/log" || bad "run-pc didn't let go after the game"
 # (BananaOS's own image: run-wayland as before)
 : > "$T/log"; printf 'HW_SERVICES=\n' > "$T/hw-own.conf"
-env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_LIBEXEC="$T/lib" sh "$L/run-pc" "$T/Game.pc"
+env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_LIBEXEC="$T/lib" sh "$L/run-pc" "$T/Game.pc"
 grep -q "^run-wayland --keep-bottom -- $T/lib/pc-games run $T/Game.pc$" "$T/log" || bad "run-pc on BananaOS's image: $(cat "$T/log")"
 
 # ---- usb-debug over ROCKNIX's usbgadget ----
-printf '#!/bin/sh\nM=%s/usbmode\ncase $1 in "") cat "$M" 2>/dev/null || echo disabled ;; network) echo network > "$M"; echo "usbgadget network" >> %s/log ;; disabled) echo disabled > "$M"; echo "usbgadget disabled" >> %s/log ;; address) echo 169.254.170.2 ;; esac\n' "$T" "$T" "$T" > "$T/bin/usbgadget"
-printf '#!/bin/sh\necho "systemctl $*" >> %s/log\n' "$T" > "$T/bin/systemctl"
+# (the stand-ins' paths quoted and named to usb-debug by its own variables, not found on PATH: a folder with a space in
+# its name, or a BANANA_USBGADGET/BANANA_SYSTEMCTL left in the caller's environment, made the checks fail before)
+printf '#!/bin/sh\nM="%s/usbmode"\ncase $1 in "") cat "$M" 2>/dev/null || echo disabled ;; network) echo network > "$M"; echo "usbgadget network" >> "%s/log" ;; disabled) echo disabled > "$M"; echo "usbgadget disabled" >> "%s/log" ;; address) echo 169.254.170.2 ;; esac\n' "$T" "$T" "$T" > "$T/bin/usbgadget"
+printf '#!/bin/sh\necho "systemctl $*" >> "%s/log"\n' "$T" > "$T/bin/systemctl"
 chmod +x "$T/bin/usbgadget" "$T/bin/systemctl"
 mkdir -p "$T/data"
-ud() { env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" "$@"; }
+ud() { env BANANA_USBGADGET="$T/bin/usbgadget" BANANA_SYSTEMCTL="$T/bin/systemctl" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" "$@"; }
 : > "$T/log"
 ud up >/dev/null
 grep -q "^usbgadget network$" "$T/log" && grep -q "^systemctl start sshd$" "$T/log" || bad "usb-debug up: $(cat "$T/log")"
@@ -107,11 +109,11 @@ rm -f "$T/data/settings.conf"
 # (the Thor is reached over Wi-Fi while its USB mode changes).
 cat > "$T/bin/usbgadget" <<EOF
 #!/bin/sh
-M=$T/usbmode; C=$T/ugconf
+M="$T/usbmode"; C="$T/ugconf"
 case \$1 in
 "") cat "\$M" 2>/dev/null || echo disabled ;;
 network|file_transfer|disabled)
-    echo "usbgadget \$1" >> $T/log
+    echo "usbgadget \$1" >> "$T/log"
     [ -n "\$FAKE_UG_FAIL" ] && exit 4
     echo \$1 > "\$M"
     case \$1 in network) echo USB_MODE=cdc ;; file_transfer) echo USB_MODE=mtp ;; *) echo USB_MODE=disabled ;; esac > "\$C" ;;
@@ -119,10 +121,10 @@ address) echo 169.254.170.2 ;;
 esac
 EOF
 # (systemd-run's stand-in: the command after --, its exit status back, as --pipe does)
-printf '#!/bin/sh\necho "systemd-run $*" >> %s/log\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$T" > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"
-for w in ip ifconfig nmcli connmanctl iw wpa_cli rfkill; do printf '#!/bin/sh\necho "%s $*" >> %s/log\n' "$w" "$T" > "$T/bin/$w"; chmod +x "$T/bin/$w"; done
+printf '#!/bin/sh\necho "systemd-run $*" >> "%s/log"\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$T" > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"
+for w in ip ifconfig nmcli connmanctl iw wpa_cli rfkill; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$w" "$T" > "$T/bin/$w"; chmod +x "$T/bin/$w"; done
 chmod +x "$T/bin/usbgadget"
-um() { env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET_CONF="$T/ugconf" sh "$L/usb-debug" mode "$@"; }
+um() { env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET_CONF="$T/ugconf" sh "$L/usb-debug" mode "$@"; }
 rm -f "$T/ugconf"; echo network > "$T/usbmode"
 [ "$(um)" = network ] || bad "usb-debug mode: the live network mode reads '$(um)'"
 echo file_transfer > "$T/usbmode"; [ "$(um)" = file_transfer ] || bad "usb-debug mode: file transfer reads '$(um)'"
@@ -168,10 +170,10 @@ FAKE_UG_FAIL=1 um network >/dev/null 2>&1 && bad "usb-debug mode network said do
 grep -q "sshd" "$T/log" && bad "sshd started though the network mode failed"
 [ "$(um)" = disabled ] || bad "a failed switch changed the mode"
 # no usbgadget (not ROCKNIX's image): nothing to show, not ok
-out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET="$T/none" sh "$L/usb-debug" mode) && bad "usb-debug mode with no usbgadget said ok"
+out=$(env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET="$T/none" sh "$L/usb-debug" mode) && bad "usb-debug mode with no usbgadget said ok"
 [ -z "$out" ] || bad "usb-debug mode with no usbgadget printed '$out'"
 # BananaOS's own image (no services mode): no ROCKNIX modes there
-out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" mode 2>/dev/null)
+out=$(env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" mode 2>/dev/null)
 [ -z "$out" ] || bad "usb-debug mode on BananaOS's image printed '$out'"
 
 # ---- usb-debug mode adb: adbd (Buildroot's android-tools, bundled by the sideload) on FunctionFS, in a gadget of its
@@ -182,28 +184,28 @@ out=$(env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-own.conf" BANANA_DATA="$T/da
 A=$T/adb; mkdir -p "$A/bin" "$A/cfs/usb_gadget" "$A/sys/class/udc/a600000.usb"
 cat > "$A/bin/systemd-run" <<EOF
 #!/bin/sh
-echo "systemd-run \$*" >> $T/log
+echo "systemd-run \$*" >> "$T/log"
 unit=; while [ \$# -gt 0 ] && [ "\$1" != -- ]; do case \$1 in --unit=*) unit=\${1#--unit=} ;; esac; shift; done; shift
 case "\$1" in
 *usbgadget) exec "\$@" ;;
 esac
-if [ "\$unit" = banana-adbd ]; then "\$@" > $A/unit.out 2>&1 & echo \$! > $A/unit.pid; exit 0; fi
+if [ "\$unit" = banana-adbd ]; then "\$@" > "$A/unit.out" 2>&1 & echo \$! > "$A/unit.pid"; exit 0; fi
 exec "\$@"
 EOF
 cat > "$A/bin/systemctl" <<EOF
 #!/bin/sh
-echo "systemctl \$*" >> $T/log
-[ "\$1 \$2" = "stop banana-adbd" ] && [ -f $A/unit.pid ] && { pkill -P "\$(cat $A/unit.pid)" 2>/dev/null; kill "\$(cat $A/unit.pid)" 2>/dev/null; rm -f $A/unit.pid; }
+echo "systemctl \$*" >> "$T/log"
+[ "\$1 \$2" = "stop banana-adbd" ] && [ -f "$A/unit.pid" ] && { pkill -P "\$(cat "$A/unit.pid")" 2>/dev/null; kill "\$(cat "$A/unit.pid")" 2>/dev/null; rm -f "$A/unit.pid"; }
 exit 0
 EOF
 # (mount: logged; mountpoint: nothing mounted. adbd's stand-in writes its descriptors: ep1 appears, as with FunctionFS)
-printf '#!/bin/sh\necho "mount $*" >> %s/log\n' "$T" > "$A/bin/mount"
+printf '#!/bin/sh\necho "mount $*" >> "%s/log"\n' "$T" > "$A/bin/mount"
 printf '#!/bin/sh\nexit 1\n' > "$A/bin/mountpoint"
 # (umount: logged, FunctionFS's endpoints gone with it)
-printf '#!/bin/sh\necho "umount $*" >> %s/log\nrm -f "$1"/ep*\n' "$T" > "$A/bin/umount"
+printf '#!/bin/sh\necho "umount $*" >> "%s/log"\nrm -f "$1"/ep*\n' "$T" > "$A/bin/umount"
 printf '#!/bin/sh\n[ -n "$FAKE_ADBD_DEAD" ] && exit 1\n: > "$BANANA_FFS/ep0"; : > "$BANANA_FFS/ep1"; : > "$BANANA_FFS/ep2"\nexec sleep 30\n' > "$A/adbd"
 chmod +x "$A/bin/"* "$A/adbd"
-ua() { env PATH="$A/bin:$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET_CONF="$T/ugconf" \
+ua() { env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$A/bin:$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" BANANA_USBGADGET_CONF="$T/ugconf" \
     BANANA_CONFIGFS="$A/cfs" BANANA_SYS="$A/sys" BANANA_FFS="$A/ffs" BANANA_ADBD="${UA_ADBD:-$A/adbd}" BANANA_USB_DRY=1 sh "$L/usb-debug" "$@"; }
 G=$A/cfs/usb_gadget/banana-adb
 # modes: adb offered only where adbd is
@@ -254,10 +256,10 @@ env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_HW_CONF="$T/hw.conf" BANANA
 # ---- update: ROCKNIX's releases not offered on this image (they'd take the menu away) ----
 printf '#!/bin/sh\necho "rocknix-update $*" >> %s/log\n[ "$1" = check ] && echo 20270101\n' "$T" > "$T/bin/rocknix-update"; chmod +x "$T/bin/rocknix-update"
 mkdir -p "$T/upd"
-env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/upd" BANANA_RUN="$T/run" sh "$L/update" check > "$T/check" 2>&1
+env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/upd" BANANA_RUN="$T/run" sh "$L/update" check > "$T/check" 2>&1
 grep -q '^state=current' "$T/check" || bad "update offered ROCKNIX's release: $(tr '\n' ' ' < "$T/check")"
 grep -v '^HW_UPDATE' "$T/hw.conf" > "$T/hw-upd.conf"
-env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-upd.conf" BANANA_DATA="$T/upd" BANANA_RUN="$T/run" sh "$L/update" check > "$T/check" 2>&1
+env -u BANANA_USBGADGET -u BANANA_SYSTEMCTL PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw-upd.conf" BANANA_DATA="$T/upd" BANANA_RUN="$T/run" sh "$L/update" check > "$T/check" 2>&1
 grep -q '^state=newer' "$T/check" || bad "update without HW_UPDATE=local: $(tr '\n' ' ' < "$T/check")"
 
 # ---- the installer on a made-up ROCKNIX checkout ----

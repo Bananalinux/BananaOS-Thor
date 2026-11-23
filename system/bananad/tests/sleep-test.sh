@@ -107,7 +107,9 @@ EV_SW=5 SW_LID=0 EV_KEY=1 KEY_POWER=116
 # is bananad blocked writing "mem" (asleep)? wait up to 3 s
 # (blocked opening the FIFO: its wait channel is wait_for_partner)
 asleep() { for i in $(seq 30); do [ "$(cat /proc/$BD/wchan 2>/dev/null)" = wait_for_partner ] && return 0; sleep 0.1; done; return 1; }
-wake() { head -c 3 /sys/power/state > /dev/null; sleep 0.3; }       # read "mem": the write returns, it is awake
+# read "mem": the write returns, it is awake. At most 20 s: a bananad that isn't writing (it shut down instead of
+# sleeping) is a failure said here, not a test that hangs until CI's timeout
+wake() { timeout 20 head -c 3 /sys/power/state > /dev/null || bad "woken, but bananad wasn't suspending (the wake timed out)"; sleep 0.3; }
 gstate() { awk '{print $3}' /proc/$GAME/stat; }
 start() {   # start [bananad.conf lines]
     echo "s2idle [deep]" > /sys/power/mem_sleep     # the kernel's file always lists both

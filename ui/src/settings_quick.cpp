@@ -10,6 +10,8 @@
 #include "settings_draw.h"
 #include "sheet.h"
 #include <algorithm>
+#include <fstream>
+#include <unistd.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +21,16 @@
 
 namespace banana
 {
+	// a brightness slider's step nearest the fraction f of the way along (its values are thousandths: the RG DS's ten
+	// tens, the Thor's 1% to 9% under them; stream A's A2)
+	template <class Row> static int brightnessAt(const Row& it, float f)
+	{
+		int best = 0;
+		for (int k = 0; k < (int)it.values.size(); k++)
+			if (std::abs(atoi(it.values[k].c_str()) - f * 1000) < std::abs(atoi(it.values[best].c_str()) - f * 1000)) best = k;
+		return best;
+	}
+
 	using rnds::Color;
 
 	// a game's performance mode (as its game page's Performance row: per-game-perf.conf, banana-perf's profiles)
@@ -194,6 +206,19 @@ namespace banana
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
+		// (stream A: its rows and tiles of the quick menu)
+		for (int i = 0; i < (int)items.size(); i++) if (items[i].key == "night_light" && !items[i].values.empty()) qRows.push_back(i);	// (Night light: Off, On, By the clock)
+		// (Bottom screen: this system's own choice of the bottom screen in its games, bottom_in_games.<system>; the
+		// running game's system as game.d/20-screens keeps it, the AYN Thor's)
+		qBottomSys.clear();
+		if (!gRomFile.empty()) { std::ifstream(runDir + "/screens-game") >> qBottomSys; if (!qBottomSys.empty()) qRows.push_back(-7); }
+		// (Refresh: the top screen's rate for this game, per-game-refresh.conf, read by refresh-for in the launchers;
+		// where the tool is, the AYN Thor's 60/120 Hz top panel)
+		if (!gRomFile.empty() && access(((getenv("BANANA_LIBEXEC") && *getenv("BANANA_LIBEXEC") ? std::string(getenv("BANANA_LIBEXEC")) : std::string("/usr/libexec/banana")) + "/refresh-for").c_str(), X_OK) == 0) qRows.push_back(-8);
+		// (stream B: its rows and tiles of the quick menu)
+		if (!gRomPath.empty() && gameProfiles()) qRows.push_back(-6);	// (Game profile: its own page, this game's fan, lights, screens)
+		// (stream C: its rows and tiles of the quick menu)
+		// (stream D: its rows and tiles of the quick menu)
 		// the Thor: Wi-Fi and Bluetooth (the Settings rows: the same tools), a screenshot of both screens (-4), and Power
 		// off, last (-3): its power button only sleeps it (logind's HandlePowerKey), so the quick menu is where it is
 		// turned off; a second press does it
@@ -204,6 +229,9 @@ namespace banana
 			qRows.push_back(-4);
 			qRows.push_back(-3);
 		}
+		// (Screenshot, -9: both screens as one picture, the game's where it can be read - the menu's own, screenshot.h;
+		// not beside the Thor's own tile, -4, which is this one on its own image and grim under ROCKNIX's sway)
+		if (screenshot && !gRomFile.empty() && std::find(qRows.begin(), qRows.end(), -4) == qRows.end()) qRows.push_back(-9);
 		// only its own rows read (and the clock's, for the header): every row of Settings, as Settings' open reads them, took
 		// ~100 ms on the Thor before the sheet showed; Settings reads them all again when it opens
 		for (int q : qRows) if (q >= 0) load(items[q]);
@@ -223,6 +251,10 @@ namespace banana
 		std::string r = "sel=" + std::to_string(qSel);
 		for (int q : qRows)
 		{
+			if (q == -9) { r += " screenshot"; continue; }
+			if (q == -6) { r += " profile"; continue; }	// (stream B)
+			if (q == -8) { const std::string v = perGame("per-game-refresh.conf", gRomFile); r += " refresh=" + (v.empty() ? std::string("system") : v); continue; }
+			if (q == -7) { r += " bottom_screen=" + getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); continue; }
 			if (q == -2) { r += " quit"; continue; }
 			if (q == -3) { r += armed == QUICK_POWER_ARMED ? " power=armed" : " power"; continue; }
 			if (q == -4) { r += " shot"; continue; }
@@ -246,6 +278,28 @@ namespace banana
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
 		if (q != -3) armed = -1;
+		if (q == -9) { close(); if (screenshot) screenshot(); return CLOSED; }
+		if (q == -6) { openGameProfile(gRomPath, gStateName); return MOVED; }	// (stream B: the game's profile)
+		if (q == -8)
+		{
+			// the system's (nothing kept), 60, 120 in turn, for this game: from its next start
+			static const char* const V[3] = { "", "60", "120" };
+			const std::string cur = perGame("per-game-refresh.conf", gRomFile);
+			int at = cur == "60" ? 1 : cur == "120" ? 2 : 0;
+			at = to >= 0 ? std::min(2, to) : (at + (dir < 0 ? 2 : 1)) % 3;
+			setPerGame("per-game-refresh.conf", gRomFile, V[at]);
+			return CHANGED;
+		}
+		if (q == -7)
+		{
+			// auto, on, off in turn, for this system; the game's hook applies it as the game goes on (resumed)
+			static const char* const V[3] = { "auto", "on", "off" };
+			const std::string cur = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto");
+			int at = cur == "on" ? 1 : cur == "off" ? 2 : 0;
+			at = to >= 0 ? std::min(2, to) : (at + (dir < 0 ? 2 : 1)) % 3;
+			setConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, V[at]);
+			return CHANGED;
+		}
 		if (q == -2) return QUIT_GAME;
 		if (q == -5) { dropOpen(); return MOVED; }
 		if (q == -4)
@@ -253,6 +307,9 @@ namespace banana
 			// the screenshot: the quick menu closed first, the tool waits a moment so it is off the screen (both
 			// screens to /data/screenshots, as the panels show them: the game's, or the menu's)
 			const char* tool = getenv("BANANA_SCREENSHOT");
+			// (BananaOS's own image, the menu on the panels itself: the menu's own picture of both screens, screenshot.h -
+			// grim has no compositor to ask there. ROCKNIX's sway, BANANA_ROCKNIX: the tool, which sees a game's too)
+			if (!(tool && *tool) && !getenv("BANANA_ROCKNIX") && screenshot) { close(); screenshot(); return CLOSED; }
 			quickSpawn(tool && *tool ? tool : "/usr/libexec/banana/screenshot", "0.3");
 			close();
 			return SCREENSHOT;
@@ -364,7 +421,7 @@ namespace banana
 	{
 		const Item& it = items[qRows[slider]];
 		const int n = (int)it.values.size();
-		return it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+		return it.kind == Item::BRIGHTNESS ? brightnessAt(it, f) : (int)std::lround(f * (n - 1));	// (a brightness: the step nearest, the Thor's 1% to 9% too)
 	}
 
 	// the finger on a dragged slider at x (page units): the plate follows it, and the level where it is now is live
@@ -439,7 +496,7 @@ namespace banana
 			const int n = (int)items[q].values.size();
 			float f = std::min(1.0f, std::max(0.0f, (cx - Q_SLIDER_X) / Q_SLIDER_W));
 			// (as drawn: a brightness's ten steps 10% to 100%, a volume's 0% to 100%)
-			int to = items[q].kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+			int to = items[q].kind == Item::BRIGHTNESS ? brightnessAt(items[q], f) : (int)std::lround(f * (n - 1));
 			Result res = quickStep(r, 0, to);
 			return res == NONE ? MOVED : res;
 		}
@@ -505,6 +562,10 @@ namespace banana
 			std::string label, value;
 			bool slider = false;
 			float frac = 0;
+			if (q == -8) { label = "Refresh rate"; const std::string v = perGame("per-game-refresh.conf", gRomFile); value = v.empty() ? "System's" : v + " Hz"; } else
+			if (q == -7) { label = "Bottom screen"; const std::string v = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); value = v == "on" ? "Lit" : v == "off" ? "Dark" : "Auto"; } else
+			if (q == -9) { label = "Screenshot"; value = ""; } else
+			if (q == -6) { label = "Game profile"; value = "Fan, lights, screens"; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q == -3) { label = "Power off"; value = armed == QUICK_POWER_ARMED ? "Press again" : ""; }
 			else if (q == -4) { label = "Screenshot"; value = ""; }
@@ -518,7 +579,7 @@ namespace banana
 				slider = it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME;
 				const int n = (int)it.values.size();
 				frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-				if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+				if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			}
 			if (mat)
 			{
@@ -526,7 +587,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : q == -5 ? "running" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : q == -5 ? "running" : q == -9 ? "screenshot" : q == -6 ? "sliders" : q == -7 ? "bottom_screen" : q == -8 ? "refresh" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -645,7 +706,7 @@ namespace banana
 			const QRect r = bd.slider(i);
 			const int n = (int)it.values.size();
 			float frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-			if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+			if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			const bool dragged = qDrag == i && qDragAt >= 0 && qDragAt < n;
 			if (dragged) frac = qDragFrac;	// (under the finger, not in steps)
 			const int at = dragged ? qDragAt : it.at;
@@ -681,6 +742,10 @@ namespace banana
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u;
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
+			if (q == -8) { label = "Refresh rate"; const std::string v = perGame("per-game-refresh.conf", gRomFile); value = v.empty() ? "System's" : v + " Hz"; g = "fast"; lit = !v.empty(); } else
+			if (q == -7) { label = "Bottom screen"; const std::string v = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); value = (v == "on" ? "Lit" : v == "off" ? "Dark" : "Auto"); g = "toggle"; lit = v != "auto"; } else
+			if (q == -9) { label = "Screenshot"; value = "Both screens"; g = "save"; lit = false; } else
+			if (q == -6) { label = "Game profile"; value = "This game's"; g = "sliders"; lit = false; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
 			else if (q == -3)
 			{
@@ -705,6 +770,7 @@ namespace banana
 				label = it.key == "leds_level" ? "Light level" : it.label;
 				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" :
 					it.key == "wifi" ? "wifi" : it.key == "bluetooth" ? (hasGlyph("bluetooth", 32) ? "bluetooth" : "toggle") : "sliders";
+				if (it.key == "night_light") g = "sun";	// (stream A: Night light's tile)
 				lit = v != "off" && v != "none";
 				if (it.key == "fan")
 				{

@@ -68,6 +68,9 @@ rot() {
 RT=$(rot "${HW_WL_ROTATE%%,*}")
 case $HW_WL_ROTATE in *,*) RB=$(rot "${HW_WL_ROTATE#*,}") ;; *) RB=$RT ;; esac
 
+RF=${BANANA_LIBEXEC:-/usr/libexec/banana}/refresh-for
+HZM=
+[ -x "$RF" ] && [ -n "$BANANA_SYSTEM" ] && HZM=$("$RF" mode "$TOP" "$("$RF" "$BANANA_SYSTEM" "$BANANA_ROM")")
 CFG=$RUN/wl/sway.conf
 {
     echo "# written by run-wayland for: $1"
@@ -78,6 +81,8 @@ CFG=$RUN/wl/sway.conf
     echo "seat * hide_cursor 2000"
     echo "output * bg #000000 solid_color"
     [ -n "$RT" ] && echo "output $TOP transform $RT"
+    # (the top screen's refresh for this game or system, refresh-for: the AYN Thor's 60/120 Hz top panel; stream A)
+    [ -n "$HZM" ] && echo "output $TOP mode $HZM"
     echo "workspace 1 output $TOP"
     if [ -n "$BOT" ]; then
         if [ -n "$keepbottom" ]; then

@@ -284,5 +284,44 @@ check "$(ls "$A/share" | tr '\n' ' ')" "compat.ini flash0 " "...the image's fold
 check "$(grep -c '^core_assets "\$c"' "$L/run-retroarch")" "0" "the call doesn't pass the button block's variable"
 check "$(CORE=/usr/lib/libretro/ppsspp_libretro.so; eval "$(grep -B1 '^core_assets "' "$L/run-retroarch" | grep '^CN=')"; echo "${CN%_libretro.so}")" "ppsspp" "...but the core's name, from its path"
 
+echo "panel-size and the launchers that read it: the top panel's size as a game sees it (the AYN Thor's are portrait)"
+TS=$T/thor-sys; sh "$R/system/tests/thor-sys.sh" "$TS"
+ps() { env -u BANANA_TOP BANANA_SYS="$1" BANANA_HW_CONF=/nonexistent sh "$L/panel-size" $2; }
+check "$(ps "$TS")" "1920x1080" "the Thor's top panel, turned"
+check "$(ps "$TS" bottom)" "1240x1080" "the Thor's bottom panel, turned"
+check "$(env BANANA_TOP=DSI-1 BANANA_SYS="$TS" sh "$L/panel-size")" "1240x1080" "BANANA_TOP names the top panel"
+check "$(env -u BANANA_TOP BANANA_SYS="$TS" BANANA_HW_CONF="$R/system/rootfs/etc/banana/hw/thor.conf" sh "$L/panel-size")" "1920x1080" "thor.conf's HW_TOP"
+RS=$T/rgds-sys; mkdir -p "$RS/class/drm/card0-DSI-1" "$RS/class/drm/card0-DSI-2"
+echo 1024x768 > "$RS/class/drm/card0-DSI-1/modes"; echo 1024x768 > "$RS/class/drm/card0-DSI-2/modes"
+check "$(ps "$RS")" "1024x768" "the RG DS Plus: as before"
+check "[$(ps "$T/none")]" "[]" "no panel: nothing (the launchers' fallback)"
+for f in run-ps1 run-gw run-bank run-retroarch; do
+    check "$(grep -c 'card0-' "$L/$f")" "0" "$f reads no card0 connector itself"
+    check "$(grep -c '/panel-size"' "$L/$f")" "$( [ $f = run-retroarch ] && echo 2 || echo 1)" "$f asks panel-size"
+done
+fn "$L/run-retroarch" font_size
+check "$(font_size 480) $(font_size 768) $(font_size 1080) $(font_size '')" "24 36 48 24" "RetroArch's message font: 24 at 480 lines, 36 at 768, 48 on the Thor"
+
+echo "run-drastic: the panels' refresh from the top screen's CRTC (the Thor's top at 120 Hz, its bottom at 60)"
+fn "$L/run-drastic" refresh
+DF=$T/debugfs; mkdir -p "$DF/dri/0"
+cat > "$DF/dri/0/state" <<'ST'
+crtc[83]: crtc-0
+	enable=1
+	mode: "1080x1240": 60 89400 1080 1100 1110 1130 1240 1260 1262 1318 0x48 0x0
+crtc[84]: crtc-1
+	enable=1
+	mode: "1080x1920": 120 270000 1080 1100 1110 1130 1920 1940 1942 1991 0x48 0x0
+connector[33]: DSI-1
+	crtc=crtc-0
+connector[35]: DSI-2
+	crtc=crtc-1
+ST
+check "$(BANANA_DEBUGFS=$DF DSFLIP_TOP=DSI-2 refresh)" "120.0091" "the top's CRTC (crtc-1): 120 Hz"
+check "$(BANANA_DEBUGFS=$DF DSFLIP_TOP=DSI-1 refresh)" "60.0266" "the other connector: its own 60"
+sed -i '/^connector/,$d' "$DF/dri/0/state"
+check "$(BANANA_DEBUGFS=$DF DSFLIP_TOP=DSI-2 refresh)" "60.0266" "no connector lines: the first mode, as before"
+check "$(BANANA_DEBUGFS=$T/none refresh)" "60" "no state: 60"
+
 echo "launchers-test: $passed passed, $failed failed"
 [ $failed = 0 ]

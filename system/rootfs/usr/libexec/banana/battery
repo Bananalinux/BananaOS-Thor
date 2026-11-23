@@ -1,0 +1,202 @@
+#!/bin/sh
+# The battery, for Settings > Sleep & power > Battery (ui/src/settings_battery.cpp) and the game hook. Every value is
+# what the kernel's battery driver gives (qcom_battmgr on the AYN Thor); one it doesn't give is left out.
+#   battery info            key=value lines: percent, state (Charging, Discharging, Full...), health (capacity left
+#                           against the design, %), cycles, temp_c, watts (now, out of the battery or into it), minutes
+#                           (left on the battery, from the last ten minutes' average draw in the history, else the
+#                           driver's own average; to full while charging)
+#   battery sample          one line onto the history on the card: "<time> <percent> <milliwatts, out negative> <state>",
+#                           at most one a minute (the menu calls it each minute it is up; bananad may too), two days kept
+#   battery history [hours] the history's lines of the last hours (24)
+#   battery game-start <system> <rom>   (game.d/30-battery) the battery's charge as a game starts
+#   battery game-end        what the game drew, added to its line in battery-games: "<rom>\t<system>\t<seconds>\t<mWh>"
+#                           (not counted when a charger was in at either end)
+#   battery limit-caps      "limit" where the kernel can stop charging at a level (charge_control_end_threshold)
+#   battery limit [percent] charging stops at 80, 85, 90 or 100 (no limit) %; without one, settings.conf's charge_limit
+#                           (handheld boot: at the start and after each sleep)
+#   battery saver-check     (after each sample) the battery saver: on at settings.conf's battery_saver level (15, 20
+#                           or 30 %) on the battery: the stick lights off, the screens at half their level (backlight
+#                           push saver), the top screen asked for 60 Hz (<run>/refresh-ask), the games on lower clocks
+#                           (game.d/32-saver), said in a notice; off again on the charger or when the setting is off
+#   battery games           those lines, the most recent first, with hours a full charge lasts at that draw appended
+# (host tests: BANANA_SYS for /sys, BANANA_DATA, BANANA_RUN, BANANA_NOW for the clock)
+SYS=${BANANA_SYS:-/sys}
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LX=${BANANA_LIBEXEC:-/usr/libexec/banana}
+H=$DATA/battery-history
+G=$DATA/battery-games
+now() { if [ -n "$BANANA_NOW" ]; then echo "$BANANA_NOW"; else date +%s; fi; }
+rd() { v=; [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null; printf '%s' "$v"; }
+B=
+for d in "$SYS"/class/power_supply/*; do [ "$(rd "$d/type")" = Battery ] && { B=$d; break; }; done
+num() { case $1 in ''|*[!0-9-]*|-) return 1 ;; esac; }
+# the power now in milliwatts, out of the battery negative (the drivers' signs differ: the status decides)
+mw() {
+    p=$(rd "$B/power_now"); c=$(rd "$B/current_now"); u=$(rd "$B/voltage_now")
+    if num "$p"; then m=$((p / 1000))
+    elif num "$c" && num "$u"; then m=$(( (c / 1000) * (u / 1000) / 1000 ))
+    else return 1; fi
+    [ "$m" -lt 0 ] && m=$((0 - m))
+    [ "$(rd "$B/status")" = Discharging ] && m=$((0 - m))
+    echo "$m"
+}
+# the charge now in microamp-hours (charge_now, else the share of charge_full the percentage says)
+charge() {
+    c=$(rd "$B/charge_now"); num "$c" && { echo "$c"; return; }
+    f=$(rd "$B/charge_full"); p=$(rd "$B/capacity"); num "$f" && num "$p" && echo $((f / 100 * p))
+}
+on_charger() {
+    [ "$(rd "$B/status")" = Charging ] && return 0
+    for d in "$SYS"/class/power_supply/*; do [ "$(rd "$d/online")" = 1 ] && [ "$(rd "$d/type")" != Battery ] && return 0; done
+    return 1
+}
+# one decimal of a/b
+dec() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", a / b }'; }
+
+case $1 in
+info)
+    [ -n "$B" ] || exit 0
+    p=$(rd "$B/capacity"); num "$p" && echo "percent=$p"
+    st=$(rd "$B/status"); [ -n "$st" ] && echo "state=$st"
+    f=$(rd "$B/charge_full"); fd=$(rd "$B/charge_full_design")
+    num "$f" && num "$fd" && [ "$fd" -gt 0 ] && echo "health=$((f * 100 / fd))"
+    cy=$(rd "$B/cycle_count"); num "$cy" && echo "cycles=$cy"
+    t=$(rd "$B/temp"); num "$t" && echo "temp_c=$(dec "$t" 10)"
+    m=$(mw) && echo "watts=$(dec "$m" 1000)"
+    if [ "$st" = Charging ]; then
+        s=$(rd "$B/time_to_full_avg"); num "$s" && [ "$s" -gt 0 ] && echo "minutes_full=$((s / 60))"
+    elif [ "$st" = Discharging ]; then
+        # the last ten minutes' draw from the history, when it has three samples or more of them on the battery
+        n=$(now); left=
+        a=$(awk -v since=$((n - 600)) '$1 >= since && $4 == "Discharging" && $3 < 0 { s -= $3; k++ } END { if (k >= 3) printf "%d", s / k }' "$H" 2>/dev/null)
+        ch=$(charge); u=$(rd "$B/voltage_now")
+        if num "$a" && [ "$a" -gt 0 ] && num "$ch" && num "$u"; then
+            left=$(( (ch / 1000) * (u / 1000) / 1000 * 60 / a ))     # (mAh x V = mWh, over mW, in minutes)
+        else
+            s=$(rd "$B/time_to_empty_avg"); num "$s" && [ "$s" -gt 0 ] && left=$((s / 60))
+        fi
+        [ -n "$left" ] && echo "minutes=$left"
+    fi
+    ;;
+sample)
+    [ -n "$B" ] || exit 0
+    n=$(now)
+    # (at most one a minute: the menu and bananad may both call)
+    if [ -s "$H" ]; then last=$(tail -n 1 "$H" | cut -d' ' -f1); num "$last" && [ $((n - last)) -lt 50 ] && exit 0; fi
+    p=$(rd "$B/capacity"); num "$p" || exit 0
+    m=$(mw) || m=0
+    st=$(rd "$B/status"); [ -n "$st" ] || st=Unknown
+    mkdir -p "$DATA" 2>/dev/null
+    echo "$n $p $m $st" >> "$H" || exit 0
+    # two days kept (about 2880 lines): cut back to that once it is a quarter over
+    if [ "$(wc -l < "$H")" -gt 3600 ]; then tail -n 2880 "$H" > "$H.new" && mv -f "$H.new" "$H"; fi
+    "$0" saver-check
+    ;;
+history)
+    h=${2:-24}; case $h in ''|*[!0-9]*) h=24 ;; esac
+    [ -r "$H" ] && awk -v since=$(( $(now) - h * 3600 )) '$1 >= since' "$H"
+    ;;
+game-start)
+    [ -n "$B" ] || exit 0
+    ch=$(charge); u=$(rd "$B/voltage_now")
+    num "$ch" || exit 0
+    c=0; on_charger && c=1
+    mkdir -p "$RUN" 2>/dev/null
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$ch" "${u:-0}" "$c" "$2" "$3" > "$RUN/battery-game"
+    ;;
+game-end)
+    [ -r "$RUN/battery-game" ] || exit 0
+    IFS='	' read -r t0 c0 u0 chg0 sys rom < "$RUN/battery-game"
+    rm -f "$RUN/battery-game"
+    [ -n "$B" ] && [ -n "$rom" ] || exit 0
+    [ "$chg0" = 1 ] && exit 0
+    on_charger && exit 0
+    c1=$(charge); u1=$(rd "$B/voltage_now"); n=$(now)
+    num "$c1" && num "$c0" && num "$t0" || exit 0
+    secs=$((n - t0)); used=$((c0 - c1))
+    # (a minute at least, and a charge that went down: the counter's own steps are coarse)
+    [ "$secs" -ge 60 ] && [ "$used" -gt 0 ] || exit 0
+    num "$u1" || u1=$u0; num "$u0" || u0=$u1
+    v=$(( (u0 + u1) / 2 )); [ "$v" -gt 0 ] 2>/dev/null || v=3870000
+    mwh=$(( (used / 1000) * (v / 1000) / 1000 ))
+    [ "$mwh" -gt 0 ] || mwh=1
+    mkdir -p "$DATA" 2>/dev/null
+    # the game's line added to (its time and energy summed), moved to the end: the most recent last
+    old=$(awk -F'\t' -v r="$rom" '$1 == r { print $3 "\t" $4 }' "$G" 2>/dev/null | tail -n 1)
+    os=${old%	*}; om=${old#*	}; num "$os" || os=0; num "$om" || om=0
+    { awk -F'\t' -v r="$rom" '$1 != r' "$G" 2>/dev/null; printf '%s\t%s\t%s\t%s\n' "$rom" "$sys" $((os + secs)) $((om + mwh)); } > "$G.new" && mv -f "$G.new" "$G"
+    ;;
+saver-check)
+    [ -n "$B" ] || exit 0
+    # one at a time: the menu's sample and bananad's can come in the same minute, and two checks seeing the saver off
+    # pushed the screens' level twice and said it twice (flock; without one, as before)
+    mkdir -p "$RUN" 2>/dev/null
+    exec 9>"$RUN/saver.lock" && { command -v flock >/dev/null 2>&1 && flock -w 10 9; }
+    lv=$(sed -n 's/^[[:space:]]*battery_saver[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    p=$(rd "$B/capacity"); st=$(rd "$B/status")
+    note() { [ -x "$LX/notify" ] && "$LX/notify" --icon battery "$1" "$2" >/dev/null 2>&1 9>&-; :; }
+    if [ -f "$RUN/saver" ]; then
+        # off: on the charger, or the setting turned off
+        case $lv in 15|20|30) on_charger || [ "$st" = Full ] || exit 0 ;; esac
+        rm -f "$RUN/saver"
+        l=$(sed -n 's/^[[:space:]]*leds[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+        [ -x "$LX/handheld" ] && "$LX/handheld" leds "${l:-system}" 9>&-
+        [ -x "$LX/backlight" ] && "$LX/backlight" pop saver 9>&-
+        rm -f "$RUN/refresh-ask"
+        note "Battery saver off" "The lights, the screens and the games' speed are back."
+    else
+        case $lv in 15|20|30) ;; *) exit 0 ;; esac
+        num "$p" && [ "$p" -le "$lv" ] && [ "$st" = Discharging ] && ! on_charger || exit 0
+        mkdir -p "$RUN"; echo "$lv" > "$RUN/saver"
+        [ -x "$LX/handheld" ] && "$LX/handheld" leds off 9>&-
+        # the screens at half the owner's own level (banana/backlight, what Settings keeps; at least 5 %), over it,
+        # through stream A's backlight push/pop. Not the level shown now: a screen a game left dark read 0 (then lit at
+        # 5 % later), a game profile's pushed level would have stayed after its pop. The file read as bananad's
+        # read_pair does: one number is both screens' (Settings' reset writes "1000"), a level that isn't 1-1000 is
+        # the other one's; no usable file: the levels shown now, a dark one left as it is ("-")
+        if [ -x "$LX/backlight" ]; then
+            ok() { num "$1" && [ "$1" -gt 0 ] && [ "$1" -le 1000 ]; }
+            set -- $(sed -n '1p' "$DATA/backlight" 2>/dev/null) x x
+            kt=$1; kb=$2; [ "$kb" = x ] && kb=$kt
+            if ok "$kt" || ok "$kb"; then
+                ok "$kt" || kt=$kb; ok "$kb" || kb=$kt
+            else
+                kt=$("$LX/backlight" get 0 2>/dev/null 9>&-); kb=$("$LX/backlight" get 1 2>/dev/null 9>&-)
+            fi
+            half() { if ok "$1"; then v=$(($1 / 2)); [ "$v" -lt 50 ] && v=50; echo "$v"; else echo -; fi; }
+            "$LX/backlight" push saver "$(half "$kt")" "$(half "$kb")" 9>&-
+        fi
+        # the top screen at 60 Hz: asked of the menu, which takes refresh-ask over refresh_top when it sets its mode
+        echo 60 > "$RUN/refresh-ask"
+        note "Battery saver on" "At $p %: dimmer screens, 60 Hz, the stick lights off and games on lower clocks until the charger is in."
+    fi
+    ;;
+limit-caps)
+    [ -n "$B" ] && [ -e "$B/charge_control_end_threshold" ] && echo limit
+    ;;
+limit)
+    [ -n "$B" ] && [ -e "$B/charge_control_end_threshold" ] || exit 0
+    n=$2; [ -n "$n" ] || n=$(sed -n 's/^[[:space:]]*charge_limit[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    case $n in 80|85|90|100) ;; '') exit 0 ;; *) echo "battery limit 80|85|90|100" >&2; exit 2 ;; esac
+    # charging starts again 5 points under the limit (the driver wants the start under the end: the start is written
+    # first when the limit goes down, the end first when it goes up; whichever failed is written again)
+    s=$((n - 5)); [ "$n" = 100 ] && s=95
+    if [ -e "$B/charge_control_start_threshold" ]; then
+        echo "$s" > "$B/charge_control_start_threshold" 2>/dev/null
+        echo "$n" > "$B/charge_control_end_threshold" 2>/dev/null
+        echo "$s" > "$B/charge_control_start_threshold" 2>/dev/null
+    else
+        echo "$n" > "$B/charge_control_end_threshold" 2>/dev/null
+    fi
+    ;;
+games)
+    [ -r "$G" ] || exit 0
+    # hours per charge: the battery's full energy (charge_full x the nominal 3.87 V) over the game's average draw
+    full=$(rd "$B/charge_full"); num "$full" || full=0
+    awk -F'\t' -v full="$full" '{ l[NR] = $0; s[NR] = $3; m[NR] = $4 }
+        END { for (i = NR; i >= 1; i--) { h = (m[i] > 0 && full > 0) ? (full / 1000 * 3.87) / (m[i] * 3600 / s[i]) : 0; printf "%s\t%.1f\n", l[i], h } }' "$G"
+    ;;
+*) echo "battery info | sample | history [hours] | game-start <system> <rom> | game-end | games | saver-check | limit-caps | limit [percent]" >&2; exit 2 ;;
+esac
+exit 0

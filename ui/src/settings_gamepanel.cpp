@@ -14,6 +14,7 @@
 #include "nds/pages.h"
 #include "nds/overlay.h"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -388,6 +389,7 @@ namespace banana
 		gStateName = b;
 		gStateBase = stateDir + "/" + b;
 		gRomFile = rom.substr(rom.find_last_of('/') + 1);
+		gRomPath = rom;
 	}
 
 	void Settings::gameStatesScan()
@@ -581,6 +583,7 @@ namespace banana
 	{
 		now = t;
 		bool changed = false;
+		if (gameNoticeCheck(t)) changed = true;	// (stream D: a --game notice on the panel, settings_notices.cpp)
 		if (raw)
 		{
 			if (raw->since == 0) raw->since = t;
@@ -617,6 +620,7 @@ namespace banana
 			}
 		}
 		if (gFlash >= 0 && t >= gFlashUntil && gDown < 0) { gFlash = -1; changed = true; }
+		if (stripPoll(t)) changed = true;	// (the monitor strip's meters, once a second while it is on)
 		return changed;
 	}
 
@@ -872,12 +876,12 @@ namespace banana
 		}
 		be->beginScreen(gScreen);
 		box("screen", false, 0, 0, 640, 480);
-		if (gKeysOpen) { gameKeysFrame(p); be->endScreen(); return; }	// (the panel is the keyboard while it is open)
+		if (gKeysOpen) { gameKeysFrame(p); gameStripEnd(p); return; }	// (the panel is the keyboard while it is open)
 		bool pk = companion && companion->active();
 		if (gbaPanel.pagesShown())
 		{
 			gbaPanel.draw();
-			be->endScreen();
+			gameStripEnd(p);
 			return;
 		}
 		bool gc = !pk && gameComp && gameComp->active();
@@ -885,7 +889,7 @@ namespace banana
 		{
 			gcRender(p);
 			gcTabs(p);
-			be->endScreen();
+			gameStripEnd(p);
 			return;
 		}
 		// ---- the header: the game, the system
@@ -1083,7 +1087,7 @@ namespace banana
 				text(hint, false, z, 320 - hw / 2, (990 + 14) * shift.u1, mcol("dim"));
 			}
 			if (compOn()) compIcon();
-			be->endScreen();
+			gameStripEnd(p);
 			return;
 		}
 		for (int i = 0; i < ntiles && !material(); i++)
@@ -1112,6 +1116,148 @@ namespace banana
 		if (material() && lay()) hintY = (1024 + 14) * shift.u1;	// (under the grid, at the screen's foot)
 		text(hint, false, 15, 320 - hw / 2, hintY, material() ? mcol("dim") : p.muted);
 		if (compOn()) compIcon();
+		gameStripEnd(p);
+	}
+
+	// ---- the monitor strip (the AYN Thor): what the handheld is doing, in the header's place on the game panel while
+	// a one-screen game plays on the other screen (nothing over the game's picture). On while settings.conf's
+	// monitor_strip is on: Settings > Sleep & power > Monitor strip in games, or toggleMonitorStrip() (stream C wires a
+	// Home combination to it). The meters are sysstat's (BANANA_SYSSTAT: the tests' stand-in), asked once a second.
+	// (the menu's own settings.conf, as its Settings last looked at it; else BANANA_DATA's, else the card's)
+	static std::string& stripKnown() { static std::string f; return f; }
+	static std::string stripConf()
+	{
+		if (!stripKnown().empty()) return stripKnown();
+		const char* d = getenv("BANANA_DATA");
+		return std::string(d && *d ? d : "/data/banana") + "/settings.conf";
+	}
+
+	// (the file read whole first: one that can't be read, an I/O error on the card, is left as it is instead of being
+	// replaced by the one line; the new one written, flushed and synced before it takes the old one's place)
+	void toggleMonitorStrip()
+	{
+		const std::string f = stripConf();
+		std::vector<std::string> lines;
+		bool on = false;
+		if (FILE* in = fopen(f.c_str(), "r"))
+		{
+			char buf[1024];
+			while (fgets(buf, sizeof buf, in))
+			{
+				std::string l = buf;
+				while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+				std::string k = l.substr(0, l.find('='));
+				while (!k.empty() && isspace((unsigned char)k.back())) k.pop_back();
+				if (k == "monitor_strip") { on = l.find("on", l.find('=')) != std::string::npos; continue; }
+				lines.push_back(l);
+			}
+			const bool bad = ferror(in);
+			fclose(in);
+			if (bad) return;
+		}
+		else if (errno != ENOENT) return;
+		lines.push_back(std::string("monitor_strip = ") + (on ? "off" : "on"));
+		const std::string tmp = f + ".strip";
+		FILE* out = fopen(tmp.c_str(), "w");
+		if (!out) return;
+		bool ok = true;
+		for (auto& l : lines) ok = ok && fputs(l.c_str(), out) >= 0 && fputc('\n', out) != EOF;
+		ok = ok && fflush(out) == 0 && fsync(fileno(out)) == 0;
+		ok = fclose(out) == 0 && ok;
+		if (!ok || rename(tmp.c_str(), f.c_str()) != 0) unlink(tmp.c_str());
+	}
+
+	// on or off as the file says, looked at again when it changes
+	bool Settings::stripPoll(double t)
+	{
+		struct stat st;
+		const std::string f = data + "/settings.conf";
+		stripKnown() = f;
+		const long m = stat(f.c_str(), &st) == 0 ? (long)st.st_mtime * 1000 + st.st_mtim.tv_nsec / 1000000 : 0;
+		bool changed = false;
+		if (m != gStripSeen)
+		{
+			gStripSeen = m;
+			const bool on = getConfValue(f, "monitor_strip", "off") == "on";
+			if (on != gStrip) { gStrip = on; gStripAt = 0; changed = true; }
+		}
+		if (!gStrip || (gStripAt > 0 && t - gStripAt < 1000)) return changed;
+		gStripAt = t;
+		const char* e = getenv("BANANA_SYSSTAT");
+		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
+		std::map<std::string, std::string> got;
+		if (FILE* p = popen(("'" + tool + "' 2>/dev/null").c_str(), "r"))
+		{
+			char ln[160];
+			while (fgets(ln, sizeof ln, p))
+			{
+				std::string l = ln;
+				while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+				const size_t eq = l.find('=');
+				if (eq != std::string::npos && eq > 0) got[l.substr(0, eq)] = l.substr(eq + 1);
+			}
+			pclose(p);
+		}
+		if (!got.count("cpu") && gStripStats.count("cpu")) got["cpu"] = gStripStats["cpu"];
+		if (got != gStripStats) { gStripStats.swap(got); changed = true; }
+		return changed;
+	}
+
+	std::string Settings::stripText() const
+	{
+		auto v = [&](const char* k) { auto it = gStripStats.find(k); return it == gStripStats.end() ? std::string() : it->second; };
+		std::string r;
+		auto add = [&](const std::string& t) { if (!t.empty()) r += (r.empty() ? "" : "   ") + t; };
+		std::string cpu;
+		if (!v("cpu").empty()) cpu = v("cpu") + "%";
+		if (!v("cpu_c").empty()) cpu += (cpu.empty() ? "" : " ") + v("cpu_c") + "\xc2\xb0";
+		if (!cpu.empty()) add("CPU " + cpu);
+		std::string gpu;
+		if (!v("gpu").empty()) gpu = v("gpu") + "%";
+		if (!v("gpu_c").empty()) gpu += (gpu.empty() ? "" : " ") + v("gpu_c") + "\xc2\xb0";
+		if (!gpu.empty()) add("GPU " + gpu);
+		if (!v("fan_pct").empty()) add("Fan " + v("fan_pct") + "%");
+		if (!v("power_mw").empty())
+		{
+			char w[32]; snprintf(w, sizeof w, "%.1f W", std::abs(atoi(v("power_mw").c_str())) / 1000.0);
+			add(w);
+		}
+		if (!v("battery").empty()) add(v("battery") + "%");
+		if (!v("mem_pct").empty()) add("RAM " + v("mem_pct") + "%");
+		return r;
+	}
+
+	// Sleep & power > Performance log: sysstat --log into banana/logs (its pid in the run directory while it runs)
+	static std::string perfRun() { const char* r = getenv("BANANA_RUN"); return std::string(r && *r ? r : "/run/banana"); }
+	bool Settings::perfLogOn() const { return access((perfRun() + "/sysstat-log.pid").c_str(), F_OK) == 0; }
+	void Settings::perfLogToggle()
+	{
+		const char* e = getenv("BANANA_SYSSTAT");
+		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
+		std::string a2;
+		if (perfLogOn()) a2 = "stop";
+		else
+		{
+			char t[32]; time_t n = time(nullptr); strftime(t, sizeof t, "%Y%m%d-%H%M%S", localtime(&n));
+			a2 = data + "/logs/meters-" + t + ".log";
+		}
+		pid_t p = fork();
+		if (p == 0) { execl(tool.c_str(), tool.c_str(), "--log", a2.c_str(), (char*)nullptr); _exit(127); }
+		if (p > 0) waitpid(p, nullptr, 0);	// (it returns at once: the loop is its own background child)
+	}
+
+	// the panel's screen ended, the strip over its header first when it is on
+	void Settings::gameStripEnd(const SPal& p)
+	{
+		if (gStrip && !gKeysOpen)
+		{
+			// (over the header: what was drawn there covered first; the material look's bubble is see-through)
+			be->fill(X(0), X(0), X(640), X(74), p.screenBg);
+			box("bubble", true, 18, 14, 604, 54);
+			const std::string t = stripText();
+			text(fit(t.empty() ? std::string("Reading the meters...") : t, true, 19, 570), true, 19, 36, 30, p.ink);
+		}
+		if (!gKeysOpen) gameNoticeDraw();	// (stream D: a --game notice at the panel's foot, settings_notices.cpp)
 		be->endScreen();
 	}
 

@@ -1,0 +1,63 @@
+#!/bin/sh
+# Any button to any other in a game (Settings > System > Pads > Remap buttons; banana/remap.conf): banana-pad remap
+# runs from the game's start to its end, only when the game's system (or the game itself) has a mapping other than
+# the identity. It holds the real pad and lets it go while the Home button's menu is over the frozen game (held: the
+# menu takes the pad itself), and takes it again when the game goes on (resumed). It runs in its own session, outside
+# the game's control group, which the menu freezes. Not on ROCKNIX: InputPlumber owns the pad there.
+# remap.conf, one line each, a tab after the scope (a game's file name has spaces):
+#   <system>\t<from>=<to> ...                every game of the system (evdev key codes: 304 South, 305 East, ...)
+#   <system>/<ROM file name>\t<from>=<to> ...  one game, which wins over its system's line
+# (a line without a tab, "<system> <pairs>", is read too)
+# (BANANA_LIBEXEC, BANANA_DATA, BANANA_RUN: the tests' stand-ins)
+[ -n "$BANANA_ROCKNIX" ] && exit 0
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+PID=${BANANA_RUN:-/run/banana}/pad-remap.pid
+C=${BANANA_DATA:-/data/banana}/remap.conf
+signal() { [ -f "$PID" ] && kill "-$1" "$(cat "$PID")" 2>/dev/null; }
+# stop: banana-pad told to put everything back, waited for (a second at most), then any pad node still hidden undone:
+# a banana-pad killed outright (or crashed) can't unbind /dev/null from the pad's node itself, and the bind would
+# stay until a restart, the pad dead for the menu too. Nothing else binds over /dev/input/event* (BANANA_MOUNTS: the
+# tests' /proc/mounts)
+stop() {
+    if [ -f "$PID" ]; then
+        p=$(cat "$PID")
+        kill -TERM "$p" 2>/dev/null
+        i=0; while kill -0 "$p" 2>/dev/null && [ $i -lt 10 ]; do sleep 0.1; i=$((i + 1)); done
+    fi
+    rm -f "$PID" "$MAP"
+    awk '$2 ~ /^\/dev\/input\/event[0-9]+$/ { print $2 }' "${BANANA_MOUNTS:-/proc/mounts}" 2>/dev/null | while read -r m; do umount -l "$m"; done
+}
+MAP=${BANANA_RUN:-/run/banana}/pad-remap.map
+# mapping <system> <rom>: the pairs that change something, the game's line first, else its system's ("" for none)
+mapping() {
+    [ -f "$C" ] || return 0
+    game=$1/$(basename "$2")
+    m='' s=''
+    tab=$(printf '\t')
+    while IFS= read -r line; do
+        case $line in *"$tab"*) k=${line%%"$tab"*} rest=${line#*"$tab"} ;; *) k=${line%% *} rest=${line#"$k"} ;; esac
+        [ "$k" = "$game" ] && m=$rest
+        [ "$k" = "$1" ] && s=$rest
+    done < "$C"
+    [ -n "$m" ] || m=$s
+    m=$(for p in $m; do [ "${p%%=*}" = "${p#*=}" ] || printf '%s ' "$p"; done)
+    printf '%s' "${m% }"
+}
+run() {
+    stop
+    [ -n "$1" ] && [ -x "$L/banana-pad" ] || return 0
+    setsid "$L/banana-pad" remap "$1" </dev/null >/dev/null 2>&1 &
+    echo $! > "$PID"
+    printf '%s\n' "$1" > "$MAP"
+}
+case "$1" in
+start) run "$(mapping "$2" "$3")" ;;
+held) signal USR1 ;;
+resumed)
+    # (changed in the menu over the game, Remap buttons: the new mapping now; else the same one takes the pad again)
+    m=$(mapping "$2" "$3")
+    if [ "$m" = "$(cat "$MAP" 2>/dev/null)" ]; then signal USR2; else run "$m"; fi
+    ;;
+end) stop ;;
+esac
+exit 0

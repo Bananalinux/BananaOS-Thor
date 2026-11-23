@@ -79,7 +79,8 @@ static struct {
 	int mic_gain;			/* the rk817's microphone preamp, 0..15 (-1: left as it is) */
 	double poweroff_after_min;	/* asleep this long on the battery: the game saved, then a clean shutdown (0: never) */
 	int recorder;			/* the flight recorder (Developer options): everything bananad sees, written to banana/logs/sessions */
-} cfg = { "auto", 5, 8, 10, 1, 2000, 3, "deep", 128, 20, 5, 1, 4, 5, 2, 30, 12, 0, 0 };
+	int standby;			/* sleep without the kernel's suspend: dark and awake (see standby_mode); -1: the board's */
+} cfg = { "auto", 5, 8, 10, 1, 2000, 3, "deep", 128, 20, 5, 1, 4, 5, 2, 30, 12, 0, 0, -1 };
 
 static int devfd[MAXDEV], ndev;
 static void leds_update(void);
@@ -158,6 +159,7 @@ static void load_conf(const char *path)
 		else if (!strcmp(k, "dim_minutes")) cfg.dim_min = atof(v);
 		else if (!strcmp(k, "dim_percent")) cfg.dim_pct = atoi(v);
 		else if (!strcmp(k, "poweroff_after_sleep_minutes")) cfg.poweroff_after_min = atof(v);
+		else if (!strcmp(k, "standby")) cfg.standby = !strcmp(v, "yes") || !strcmp(v, "1");
 		else if (!strcmp(k, "recorder")) cfg.recorder = !strcmp(v, "on") || !strcmp(v, "yes") || !strcmp(v, "1");
 	}
 	fclose(f);
@@ -901,6 +903,19 @@ static void sleep_poweroff(pid_t game, pid_t pg, double asleep)
 	for (;;) pause();	/* init is shutting down: nothing more to do (not a sleep again with the lid shut) */
 }
 
+/* Stand-by: a handheld whose kernel suspend isn't dependable (the AYN Thor: suspend on SM8550 is unproven, ROCKNIX
+ * fakes it; hw.conf's HW_STANDBY=yes, BANANA_STANDBY=1 through hw-env, or "standby = yes" in bananad.conf) sleeps
+ * dark and awake, as on the charger: the panels off, the game stopped, the pre-sleep hooks (radios and sound down, the
+ * fan and the rings off, the clocks at their lowest: sleep.d/40-standby), the buttons and touchscreens held, and woken
+ * by the power button or the lid. With no RTC wake needed, the battery is looked at every 10 s and Power off after
+ * sleeping keeps its time by the clock */
+static int standby_mode(void)
+{
+	if (cfg.standby >= 0) return cfg.standby;
+	const char *e = getenv("BANANA_STANDBY");
+	return e && (!strcmp(e, "1") || !strcmp(e, "yes"));
+}
+
 static void suspend_now(const char *why)
 {
 	if (powering_off()) { static int told; if (!told++) say("no sleep (%s): shutting down", why); return; }
@@ -919,6 +934,7 @@ static void suspend_now(const char *why)
 	sleep_mode();
 	int cycles = 0, rtc_wakes = 0, failures = 0, dark = 0, dark_lid = 0;
 	double asleep = 0, dark_from = 0, led_at = 0;
+	int dark_standby = 0;	/* the dark state began as a stand-by, not on the charger */
 	int dark_cap = -1;	/* the battery when the dark state began (a charger that can't keep up: it falls from there) */
 	const char *woke = "?";
 	/* the lid's sleeps ("lid closed", "lid still closed", "lid closed, the download done"): the lid looked at again
@@ -934,15 +950,24 @@ static void suspend_now(const char *why)
 		 * Dark and awake instead, the game still paused, until the lid opens or the power button is pressed (back as
 		 * from a sleep), or the charger is pulled out (then a real sleep). Since 0.4.2 a power-button sleep too, not
 		 * only the lid's (#8: the light went out when the handheld was put to sleep on the charger). */
-		if (charger_online()) {
+		int chg = charger_online(), standby = standby_mode();
+		if (chg || standby) {
 			/* (no Power off after sleeping here: nothing drains, the charging light would go out, and the handheld is
-			 * picked up charged; unplugged, the deadline starts at the real sleep) */
-			off_at = 0;
+			 * picked up charged; unplugged, the deadline starts at the real sleep, or now in stand-by) */
+			if (chg) off_at = 0;
+			else if (cfg.poweroff_after_min > 0 && !off_at) off_at = time(NULL) + (time_t)(cfg.poweroff_after_min * 60 + 0.5);
 			if (!dark) {
-				dark = 1; dark_from = mono(); dark_lid = lid_closed; dark_cap = battery_capacity();
+				dark = 1; dark_from = mono(); dark_lid = lid_closed; dark_cap = battery_capacity(); dark_standby = !chg;
 				backlights_power(0);
 				inputs_grab(1);
-				sleep_log("%s while charging: dark and awake, so the charging light stays on%s", why, game ? ", game paused" : "");
+				if (chg) sleep_log("%s while charging: dark and awake, so the charging light stays on%s", why, game ? ", game paused" : "");
+				else sleep_log("stand-by (%s): dark and awake, no kernel suspend%s", why, game ? ", game paused" : "");
+			}
+			if (off_at && time(NULL) >= off_at) {
+				inputs_grab(0);
+				asleep = mono() - dark_from;
+				sleep_poweroff(game, pg, asleep);
+				return;
 			}
 			if (mono() >= led_at) {
 				leds_update(); led_at = mono() + 10;	/* (it goes out when the battery is full) */
@@ -950,8 +975,8 @@ static void suspend_now(const char *why)
 				 * level has fallen since the dark state began: a low battery on a good charger (plugged in at 4%, the
 				 * lid shut) charges, and shutting down then cut the game and the charging light for nothing */
 				int cap = battery_capacity();
-				if (cap >= 0 && cap <= cfg.sleep_poweroff_pct && dark_cap >= 0 && cap < dark_cap) {
-					sleep_log("dark on the charger, but the battery is down to %d%%: shutting down", cap);
+				if (cap >= 0 && cap <= cfg.sleep_poweroff_pct && ((!chg && standby) || (dark_cap >= 0 && cap < dark_cap))) {
+					sleep_log("dark %s, but the battery is down to %d%%: shutting down", chg ? "on the charger" : "in stand-by", cap);
 					inputs_grab(0);
 					if (pg > 0) kill(-pg, SIGCONT);	/* the game gets SIGTERM next, to write its saves */
 					shutdown_now("battery empty while charging");
@@ -994,8 +1019,12 @@ static void suspend_now(const char *why)
 		clock_gettime(CLOCK_BOOTTIME, &b0);	/* BOOTTIME counts the time asleep, MONOTONIC doesn't */
 		if (cycles == 0) sleep_log("sleep (%s): %.0f ms to suspend%s", why, (t_in - t0) * 1000, game ? ", game paused" : "");
 		rec_flush();	/* (the recording on the card before the sleep) */
-		int r = write_file("/sys/power/state", "mem");
-		int err = errno;
+		/* a signal while the write waits (banana-ui's SIGHUP after any settings change: its reload comes after the wake)
+		 * is not a suspend that failed: written again. Taken as a failure it fell back to s2idle, and with Power off
+		 * after sleeping due, shut the handheld down without sleeping (the sleep test's 9b/10 hung on it under load,
+		 * other tests' menus poking every bananad on the machine). SIGTERM (rcK) still ends it */
+		int r, err;
+		do { r = write_file("/sys/power/state", "mem"); err = errno; } while (r && err == EINTR && !stopping);
 		clock_gettime(CLOCK_BOOTTIME, &b1);
 		/* the RTC clears wakealarm when the alarm fires: set before, empty now, is the battery check's wake */
 		char pending[32];
@@ -1059,7 +1088,7 @@ static void suspend_now(const char *why)
 	ignore_power_until = mono() + 1.0;
 	power_down = 0;
 	last_input = mono();
-	if (dark) sleep_log("dark while charging for %.0f s", t_wake - dark_from);
+	if (dark) sleep_log(dark_standby ? "stand-by for %.0f s" : "dark while charging for %.0f s", t_wake - dark_from);
 	sleep_log("awake (%s) after %.0f s asleep%s%s, game and menu back %.1f ms after the kernel", woke, asleep,
 		rtc_wakes ? ", battery checked" : "", cycles - rtc_wakes > 1 ? ", slept again with the lid shut" : "",
 		(t_back - t_wake) * 1000);
@@ -1872,6 +1901,80 @@ static int quiet_scan(void)
 	return 1;
 }
 
+/* L2 and R2 as analog triggers (the AYN Thor's pad: ABS_Z and ABS_RZ, no BTN_TL2/BTN_TR2): pulled past 60 % of their
+ * travel they are pressed, let back under 40 % released, and a press does what BTN_TL2/BTN_TR2 would (ra_button).
+ * Only the built-in pad the board's hardware profile names (HW_ANALOG_TRIGGERS="<its input name>", BANANA_ANALOG_TRIGGERS
+ * through hw-env: the Thor's "AYN Odin2 Gamepad"), and only an axis that rests at its low end when it is opened
+ * (within a tenth of its travel): a generic pad plugged in is never taken for one (its right stick on Z/Rz,
+ * DragonRise or DInput, 0-255, reads 0 before its first report), and the RG DS has none. trig_lo/trig_hi: the thresholds per device and axis, hi 0 for
+ * none. (BANANAD_TEST_TRIGGERS="<min> <max> <value>[,<min> <max> <value>]" and BANANAD_TEST_PADNAME: the sleep test's
+ * FIFO pad's Z and Rz and its name, which a FIFO can't report) */
+static int trig_lo[MAXDEV][2], trig_hi[MAXDEV][2], trig_on[MAXDEV][2];
+static const char *trig_pad(void) { const char *e = getenv("BANANA_ANALOG_TRIGGERS"); return e && *e ? e : NULL; }
+/* an axis taken as a trigger: from 0 up, and at rest at its low end now */
+static int trig_axis(int i, int a, int mn, int mx, int value)
+{
+	if (mn < 0 || mx <= mn || value > mn + (mx - mn) / 10) return 0;
+	trig_lo[i][a] = mn + (mx - mn) * 4 / 10;
+	trig_hi[i][a] = mn + (mx - mn) * 6 / 10;
+	return 1;
+}
+static void trig_probe(int i, int fd)
+{
+	trig_hi[i][0] = trig_hi[i][1] = trig_on[i][0] = trig_on[i][1] = 0;
+	const char *pad = trig_pad();
+	if (!pad) return;
+	const char *t = getenv("BANANAD_TEST_TRIGGERS");
+	if (t && i == 0) {
+		const char *nm = getenv("BANANAD_TEST_PADNAME");
+		if (!nm || strcmp(nm, pad)) return;
+		int mn, mx, v;
+		for (int a = 0; a < 2 && t; a++) {
+			if (sscanf(t, "%d %d %d", &mn, &mx, &v) == 3) trig_axis(i, a, mn, mx, v);
+			t = strchr(t, ','); if (t) t++;
+		}
+		return;
+	}
+	char name[128] = "";
+	if (ioctl(fd, EVIOCGNAME(sizeof name - 1), name) < 0 || strcmp(name, pad)) return;	/* (the built-in pad only) */
+	unsigned long keys[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 }, abs[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 };
+	if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) return;
+	ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
+	const int codes[2] = { ABS_Z, ABS_RZ }, btns[2] = { BTN_TL2, BTN_TR2 };
+	for (int a = 0; a < 2; a++) {
+		if (!(abs[codes[a] / (8 * sizeof(long))] >> (codes[a] % (8 * sizeof(long))) & 1)) continue;
+		if (keys[btns[a] / (8 * sizeof(long))] >> (btns[a] % (8 * sizeof(long))) & 1) continue;	/* (a digital one too: that one counts) */
+		struct input_absinfo ai;
+		if (ioctl(fd, EVIOCGABS(codes[a]), &ai) == 0) trig_axis(i, a, ai.minimum, ai.maximum, ai.value);
+	}
+}
+static void trig_event(int i, const struct input_event *e)
+{
+	const int a = e->code == ABS_Z ? 0 : e->code == ABS_RZ ? 1 : -1;
+	if (a < 0 || !trig_hi[i][a]) return;
+	if (!trig_on[i][a] && e->value >= trig_hi[i][a]) {
+		trig_on[i][a] = 1;
+		rec("button", "%s down (trigger)", a ? "r2" : "l2");
+		last_input = mono(); undim();
+		if (!fn_held) ra_button(a ? "r2" : "l2");
+	} else if (trig_on[i][a] && e->value <= trig_lo[i][a]) {
+		trig_on[i][a] = 0;
+		rec("button", "%s up (trigger)", a ? "r2" : "l2");
+	}
+}
+
+/* the AYN Thor (/etc/banana/board): the battery page's history is the Thor's, as the menu's own sampler */
+static int thor_board(void)
+{
+	char b[32] = "";
+	read_str("/etc/banana/board", b, sizeof b);
+	return !strncmp(b, "thor", 4);
+}
+
+/* on a monitor or TV (stream A's External display: the menu keeps /run/banana/docked while one is in use): no idle
+ * sleep, as Android's "no auto sleep" docked. The lid and the power button still sleep */
+static int docked(void) { return access("/run/banana/docked", F_OK) == 0; }
+
 static void open_inputs(void)
 {
 	for (int i = 0; i < ndev; i++) close(devfd[i]);
@@ -1894,6 +1997,16 @@ static void open_inputs(void)
 		 * a game woke bananad 60-200 times a second for nothing. The kernel drops a report left empty, so no wake;
 		 * EV_SYN stays, its report is what wakes us for the rest (no EVIOCSMASK, an old kernel: everything, as before) */
 		unsigned long types = (1ul << EV_SYN) | (1ul << EV_KEY) | (1ul << EV_SW);
+		trig_probe(ndev, fd);
+		if (trig_hi[ndev][0] || trig_hi[ndev][1]) {
+			/* analog triggers: their two axes reach us too, nothing else of EV_ABS (the sticks still don't wake us) */
+			types |= 1ul << EV_ABS;
+			unsigned long ac[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 };
+			ac[ABS_Z / (8 * sizeof(long))] |= 1ul << (ABS_Z % (8 * sizeof(long)));
+			ac[ABS_RZ / (8 * sizeof(long))] |= 1ul << (ABS_RZ % (8 * sizeof(long)));
+			struct input_mask am = { .type = EV_ABS, .codes_size = sizeof ac, .codes_ptr = (uint64_t)(uintptr_t)ac };
+			ioctl(fd, EVIOCSMASK, &am);
+		}
 		struct input_mask m = { .type = 0, .codes_size = sizeof types, .codes_ptr = (uint64_t)(uintptr_t)&types };
 		ioctl(fd, EVIOCSMASK, &m);
 		devfd[ndev++] = fd;
@@ -2172,7 +2285,7 @@ int main(int argc, char **argv)
 		/* a job that must not be slept through (banana-scrape's downloads: its pid in /run/banana/awake.pid; a Files
 		 * job's: banana-ui's in /run/banana/files.pid; a download of Files': transfer_hold); looked at again every 5 s,
 		 * so the idle sleep, or the lid's, comes once it is over */
-		int awake = pid_of("/run/banana/awake.pid") != 0 || pid_of("/run/banana/files.pid") != 0 || transfer_hold();
+		int awake = pid_of("/run/banana/awake.pid") != 0 || pid_of("/run/banana/files.pid") != 0 || transfer_hold() || docked();
 		if (awake && wait > 5) wait = 5;
 		/* (only deadlines still ahead: one already passed was acted on after the last poll, or is held back by what
 		 * the action checks (the charger, the lid, no backlight) and a uevent or an input event brings it back; counted
@@ -2225,7 +2338,10 @@ int main(int argc, char **argv)
 			struct input_event ev[64];
 			ssize_t r;
 			while ((r = read(devfd[i], ev, sizeof ev)) > 0)
-				for (int k = 0; k < r / (ssize_t)sizeof ev[0]; k++) handle(&ev[k]);
+				for (int k = 0; k < r / (ssize_t)sizeof ev[0]; k++) {
+					if (ev[k].type == EV_ABS) { trig_event(i, &ev[k]); continue; }	/* (L2/R2 as analog triggers) */
+					handle(&ev[k]);
+				}
 		}
 		if (uev_at >= 0 && (pf[uev_at].revents & POLLIN) && uevent_read(uev)) { leds_update(); rec_charger(); }
 		if (rs_at >= 0 && (pf[rs_at].revents & POLLIN)) rec_sock_read(recsock);
@@ -2260,7 +2376,7 @@ int main(int argc, char **argv)
 		if (cfg.dim_min > 0 && !dimmed && !game && !lid_closed && now - last_input >= cfg.dim_min * 60.0) dim();
 		/* (not while charging: a sleep would put the charging light out; the menu stays dimmed instead) */
 		if (cfg.autosleep_min > 0 && !game && now - last_input >= cfg.autosleep_min * 60.0 && !charger_online() &&
-		    !pid_of("/run/banana/awake.pid") && !pid_of("/run/banana/files.pid") && !transfer_hold())
+		    !pid_of("/run/banana/awake.pid") && !pid_of("/run/banana/files.pid") && !transfer_hold() && !docked())
 			suspend_now("idle");
 		if (lid_sleep_at > 0 && now >= lid_sleep_at) { lid_sleep_at = 0; if (lid_closed) suspend_now("lid closed"); }
 		if (menu_sleep_at > 0 && now >= menu_sleep_at) { menu_sleep_at = 0; suspend_now("the menu's Sleep"); }
@@ -2272,6 +2388,12 @@ int main(int argc, char **argv)
 			next_battery = now + 60;
 			leds_update();	/* a capacity change has no uevent on every gauge */
 			rec_minute();
+			/* the battery page's history (usr/libexec/banana/battery: the AYN Thor) while a game holds the display: the
+			 * menu samples each minute it is up, and isn't while a game plays */
+			if (game && thor_board() && access("/usr/libexec/banana/battery", X_OK) == 0) {
+				char *a[] = { "/usr/libexec/banana/battery", "sample", NULL };
+				spawn_bg(a);
+			}
 			int pct = battery_discharging_pct();
 			low_count = pct >= 0 && pct <= cfg.battery_off_pct ? low_count + 1 : 0;
 			if (low_count >= 2) shutdown_now("battery empty");	/* two readings in a row: not a load spike */

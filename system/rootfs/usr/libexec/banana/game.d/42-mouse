@@ -1,0 +1,28 @@
+#!/bin/sh
+# The stick as a mouse (Settings > System > Stick as a mouse, settings.conf's stick_mouse) in the programs that want a
+# pointer: the web browser and PC games; and a PC game's keys (its .pc file's "keys = wasd|arrows", the PC hub's sheet:
+# the pad's buttons as a keyboard's, the stick as a mouse with them whatever stick_mouse says). banana-pad mouse runs from the game's start to its end, and not while the menu
+# is over it (held: the menu has the pad; resumed: back). Not on ROCKNIX: InputPlumber owns the pad there.
+# (BANANA_LIBEXEC, BANANA_DATA, BANANA_RUN: the tests' stand-ins)
+[ -n "$BANANA_ROCKNIX" ] && exit 0
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+R=${BANANA_RUN:-/run/banana}
+PID=$R/pad-mouse.pid
+stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; }
+case "$1" in
+start|resumed)
+    case "$2" in pc|browser) ;; *) exit 0 ;; esac
+    k=
+    [ "$2" = pc ] && k=$(sed -n 's/^[[:space:]]*keys[[:space:]]*=[[:space:]]*//p' "$3" 2>/dev/null | tail -n 1)
+    case $k in wasd|arrows) ;; *) k= ;; esac
+    [ -n "$k" ] || [ "$(sed -n 's/^stick_mouse *= *//p' "${BANANA_DATA:-/data/banana}/settings.conf" 2>/dev/null | tail -n 1)" = on ] || exit 0
+    [ -x "$L/banana-pad" ] || exit 0
+    stop
+    # (its own session: outside the game's control group the menu freezes, and not waited for)
+    # shellcheck disable=SC2086 # (no template: no word at all)
+    setsid "$L/banana-pad" mouse $k </dev/null >/dev/null 2>&1 &
+    echo $! > "$PID"
+    ;;
+end|held) stop ;;
+esac
+exit 0

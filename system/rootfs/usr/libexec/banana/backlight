@@ -6,10 +6,17 @@
 # the maximum; banana/backlight keeps "<top> <bottom>" (Settings writes it, as on BananaOS).
 #   backlight names                 "<top> <bottom>" (sysfs names; "-" for one there isn't)
 #   backlight get <0|1>             screen 0 (top) or 1 (bottom)'s level now, in thousandths
-#   backlight set <0|1> <0-1000>    one screen's level (kept in banana/backlight)
+#   backlight set <0|1> <0-1000>    the owner's level for one screen (kept in banana/backlight; the screen taken back
+#                                   from pushes; a screen a game darkened isn't lit, its level shown at "on")
 #   backlight restore               both as banana/backlight keeps them (the menu's start); a screen the boot
 #                                   animation kept dark ($RUN/boot-dark-<n>) lit again first
 #   backlight off <0|1> / on <0|1>  a screen dark for a game that doesn't use it, and back as it was
+#   backlight push <who> <top> <bottom>
+#                                   a level for a while over the owner's (a game's profile, the battery saver: who names
+#                                   it; thousandths, "-" leaves that screen as it is), not kept in banana/backlight; the
+#                                   last one pushed is shown
+#   backlight pop <who>             that one gone: the one pushed before it shown, or with none left the owner's own
+#                                   levels exactly as they were (banana/backlight's, else what the screens had)
 #   backlight dim <percent> / undim the menu's idle dim (ROCKNIX: no bananad): the lit screens down to that percent of
 #                                   their level now, and back; the levels before in $RUN/backlight-dim, not in
 #                                   banana/backlight (the user's brightness untouched); a second dim keeps the first's
@@ -71,6 +78,25 @@ keep() {    # keep <screen> <thousandths>: banana/backlight, the other screen as
     mkdir -p "$DATA"
     if [ "$1" = 1 ]; then echo "$3 $2"; else echo "$2 $4"; fi > "$DATA/backlight.new" && mv -f "$DATA/backlight.new" "$DATA/backlight"
 }
+# the pushed levels, oldest first ("<who> <top> <bottom>" lines), and the screens' levels before the first push
+STACK=$RUN/backlight-push
+BASE=$RUN/backlight-base
+dark() { [ -e "$RUN/backlight-off-$1" ]; }	# (a screen a game left dark: a push doesn't light it)
+pushed() {  # pushed <screen>: the newest pushed level for it, "" for none
+    [ -s "$STACK" ] || return 0
+    awk -v c=$(( $1 + 2 )) '$c != "-" { v = $c } END { print v }' "$STACK"
+}
+shown() {   # put up for both screens what the pushes say, else the owner's own
+    for s in 0 1; do
+        dark $s && continue
+        v=$(pushed $s)
+        if [ -z "$v" ]; then
+            v=$(kept $s)
+            [ -n "$v" ] && [ "$v" -gt 0 ] || { set -- $(cat "$BASE" 2>/dev/null); [ $s = 1 ] && v=$2 || v=$1; }
+        fi
+        [ -n "$v" ] && [ "$v" -gt 0 ] 2>/dev/null && write $s "$v"
+    done
+}
 sync() {
     [ "$HW_SERVICES" = systemd ] || return 0
     [ -r /etc/profile.d/001-functions ] || [ -n "$ROCKNIX_SETTINGS" ] || return 0
@@ -94,7 +120,16 @@ get) get "${2:-0}" ;;
 set)
     case "$3" in ''|*[!0-9]*) echo "backlight: not a level: $3" >&2; exit 2 ;; esac
     v=$3; [ $v -gt 1000 ] && v=1000
-    write "$2" $v || exit 1
+    # (the owner's own choice takes the screen back from every level pushed over it: a later pop doesn't jump back
+    # to a pushed level, and the two never fight)
+    if [ -s "$STACK" ]; then
+        awk -v c=$(( $2 + 2 )) '{ $c = "-"; print }' "$STACK" > "$STACK.new" && mv -f "$STACK.new" "$STACK"
+    fi
+    # (a screen a game darkened, its backlight-off mark there, stays dark: the level is kept as the owner's, which
+    # "on" brings back after the game, but the panel isn't lit now. A 2026-11 review: a GBA game's dark bottom screen
+    # came on at a dimmer's raw 3 and that was saved as the owner's level for good. Only the owner, Settings, calls
+    # set; a level for a while is "push")
+    if ! dark "$2"; then write "$2" $v || exit 1; fi
     keep "$2" $v; sync
     ;;
 restore)
@@ -119,7 +154,7 @@ off)
     write "$2" 0 ;;
 on)
     was=$(cat "$RUN/backlight-off-$2" 2>/dev/null); rm -f "$RUN/backlight-off-$2"
-    v=$(kept "$2"); [ -n "$v" ] && [ "$v" -gt 0 ] || v=$was
+    v=$(pushed "$2"); [ -n "$v" ] && [ "$v" -gt 0 ] || v=$(kept "$2"); [ -n "$v" ] && [ "$v" -gt 0 ] || v=$was
     [ -n "$v" ] && [ "$v" -gt 0 ] && write "$2" $v ;;
 dim)
     case "$2" in ''|*[!0-9]*) echo "backlight: not a percent: $2" >&2; exit 2 ;; esac
@@ -142,6 +177,19 @@ undim)
     while read -r n c; do [ -n "$n" ] && echo "$c" > "$B/$n/brightness"; done < "$RUN/backlight-dim"
     rm -f "$RUN/backlight-dim"
     ;;
+push)
+    case "$2" in ''|*[!A-Za-z0-9_.-]*) echo "backlight: not a name: $2" >&2; exit 2 ;; esac
+    for v in "$3" "$4"; do case "$v" in -) ;; ''|*[!0-9]*) echo "backlight: not a level: $v" >&2; exit 2 ;; esac; done
+    t=$3; b=$4; [ "$t" != - ] && [ "$t" -gt 1000 ] && t=1000; [ "$b" != - ] && [ "$b" -gt 1000 ] && b=1000
+    mkdir -p "$RUN"
+    [ -s "$STACK" ] || { echo "$(get 0 || echo 0) $(get 1 || echo 0)" > "$BASE"; }
+    { grep -v "^$2 " "$STACK" 2>/dev/null; echo "$2 $t $b"; } > "$STACK.new" && mv -f "$STACK.new" "$STACK"
+    shown ;;
+pop)
+    [ -s "$STACK" ] && grep -q "^$2 " "$STACK" || exit 0
+    grep -v "^$2 " "$STACK" > "$STACK.new"; mv -f "$STACK.new" "$STACK"
+    shown
+    [ -s "$STACK" ] || rm -f "$STACK" "$BASE" ;;
 sync) sync ;;
-*) echo "backlight names | get <0|1> | set <0|1> <0-1000> | restore | off <0|1> | on <0|1> | dim <percent> | undim | sync" >&2; exit 2 ;;
+*) echo "backlight names | get <0|1> | set <0|1> <0-1000> | restore | off <0|1> | on <0|1> | push <who> <top> <bottom> | pop <who> | dim <percent> | undim | sync" >&2; exit 2 ;;
 esac

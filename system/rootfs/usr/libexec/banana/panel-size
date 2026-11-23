@@ -1,0 +1,24 @@
+#!/bin/sh
+# panel-size [top|bottom]: a panel's size as a game sees it, "<width>x<height>" with the longer side first (the AYN
+# Thor's panels are portrait in the kernel, 1080x1920 and 1080x1240, and turned for play; the RG DS's are landscape
+# already), from the kernel's first mode of that panel's connector. Nothing printed when the kernel has no such panel
+# (the launchers keep their own fallback then).
+# The top panel is the hardware profile's HW_TOP (BANANA_TOP from hw-env: DSI-2 on all the boards so far), the bottom
+# the other DSI connector. The launchers used to read card0-*'s first mode, which is the bottom panel's (DSI-1 sorts
+# first) and, on the Thor, the wrong panel turned the wrong way.
+# (host tests: BANANA_SYS for /sys, BANANA_HW_CONF)
+SYS=${BANANA_SYS:-/sys}
+if [ -z "$BANANA_TOP" ] && [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ]; then . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"; fi
+TOP=${BANANA_TOP:-${HW_TOP:-DSI-2}}
+c=
+for d in "$SYS"/class/drm/card*-"$TOP"; do [ -e "$d/modes" ] && { c=$d; break; }; done
+if [ "$1" = bottom ]; then
+    t=$c; c=
+    for d in "$SYS"/class/drm/card*-DSI-*; do [ -e "$d/modes" ] && [ "$d" != "$t" ] && { c=$d; break; }; done
+fi
+[ -n "$c" ] || exit 0
+IFS= read -r m < "$c/modes" 2>/dev/null || exit 0
+w=${m%%x*}; h=${m#*x}; h=${h%%[!0-9]*}
+case $w$h in ''|*[!0-9]*) exit 0 ;; esac
+if [ "$w" -ge "$h" ]; then echo "${w}x$h"; else echo "${h}x$w"; fi
+exit 0

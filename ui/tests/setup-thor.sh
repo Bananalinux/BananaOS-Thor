@@ -10,9 +10,11 @@ rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
 printf '#!/bin/sh\necho "$*" >> "%s/handheld.log"\n[ "$1" = caps ] && echo "fan leds gpuboost${HH_CAPS:+ $HH_CAPS}"\nexit 0\n' "$TS" > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log
+# (BANANA_NOW=0: the OLED pixel shift, on for the Thor, at its first place for the whole run - it moves every three
+# minutes of the clock, and a run across one made two pictures of the same screen differ)
 ts_run() {
     n=$1; scr=$2; shift 2
-    env BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_WIFI="$HERE/tests/fake-wifi.sh" \
+    env BANANA_NOW=0 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_WIFI="$HERE/tests/fake-wifi.sh" \
         FAKE_WIFI_CONF="$TS/data/wifi.conf" BANANA_RUN="$TS/run" BANANA_DS_ROOT="$TS/ds" BANANA_SCRAPE=/bin/true BANANA_RA_CHECK=0 \
         BANANA_HANDHELD="$TS/handheld" BANANA_STEAM="$HERE/tests/fake-steam.sh" BANANA_SYNC="$HERE/tests/fake-sync.sh" FAKE_SYNC_LOG="$TS/sync.log" "$@" \
         "$HERE/banana-ui" --headless "$OUT/thor-st-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
@@ -27,7 +29,7 @@ ts_not() { if grep -q -- "$2" "$OUT/thor-st-$1.log"; then echo "FAIL thor setup 
 ts_run slides "home 0; setup; setupstate; shot lang; setupat controls; setupstate; shot controls; press down; press right; setupat homeserver; setupstate; shot home; \
     press a; sleep 50; type 1; press start; sleep 300; wait 2500; setupstate; shot home-paired"
 ts_check slides "setupstate: slide=language .* steps=10"
-ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness "
+ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness|Confirm button "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Pair|Skip for now "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Next|Pair with another server "
 grep -q '^fan = ' "$TS/data/settings.conf" || { echo "FAIL thor setup: the Controls slide's fan wasn't saved"; fail=1; }
@@ -148,14 +150,14 @@ ts_check powerread "powerread: 81 discharging"
 # off (settings result 6, POWEROFF); not on the RG DS's board. Before it: Wi-Fi, Bluetooth and Screenshot (result 14:
 # the quick menu closed, the screenshot tool run with its 0.3 s wait - a stand-in here)
 printf '#!/bin/sh\necho "shot $1" >> "%s/shot.log"\n' "$TS" > "$TS/shot"; chmod +x "$TS/shot"; rm -f "$TS/shot.log"
-ts_run quickpower "home 0; quick; quickstate; press down; press down; press down; press down; press down; press right; press right; quickstate; press a; quickstate; press left; quickstate; press right; press a; press a; quickstate" BANANA_SYSSTAT="$TS/sysstat"
-ts_check quickpower "quickstate: sel=0 .*leds_effect=[a-z]* wifi=[a-z]* bluetooth=[a-z]* shot power$"
-ts_check quickpower "quickstate: sel=11 .* power$"
+ts_run quickpower "home 0; quick; quickstate; quicktile power; quickstate; press a; quickstate; press up; quickstate; quicktile power; press a; press a; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickpower "quickstate: sel=0 .*leds_effect=[a-z]* night_light=[a-z]* wifi=[a-z]* bluetooth=[a-z]* shot power$"
+ts_check quickpower "quickstate: sel=12 .* power$"
 ts_check quickpower "press a: settings result 2"
-ts_check quickpower "quickstate: sel=11 .* power=armed$"
-ts_check quickpower "quickstate: sel=10 .* shot power$"
+ts_check quickpower "quickstate: sel=12 .* power=armed$"
+ts_check quickpower "quickstate: sel=9 .* shot power$"
 ts_check quickpower "press a: settings result 6"
-ts_run quickshot "home 0; quick; press down; press down; press down; press down; press down; press right; press a; quickstate; sleep 300" BANANA_SYSSTAT="$TS/sysstat" BANANA_SCREENSHOT="$TS/shot"
+ts_run quickshot "home 0; quick; quicktile screenshot; press a; quickstate; sleep 300" BANANA_SYSSTAT="$TS/sysstat" BANANA_SCREENSHOT="$TS/shot"
 ts_check quickshot "press a: settings closed"
 ts_check quickshot "quickstate: closed"
 grep -qx 'shot 0.3' "$TS/shot.log" 2>/dev/null || { echo "FAIL thor quick menu: the screenshot tool wasn't run ($(cat "$TS/shot.log" 2>/dev/null))"; fail=1; }
@@ -167,7 +169,7 @@ ts_run quicktouch "home 0; quick; shot quicktouch; quickstate; touch 1 320 97; q
 ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=500 "
 ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=900 "
 ts_check quicktouch "quickstate: sel=5 .* leds=yellow .* wifi=on "
-ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe wifi=on "
+ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe night_light=off wifi=on "
 ts_not quicktouch "wifi=off"
 # a slider follows the finger (the owner: "brightness sliders for screens are not smooth when dragging your finger"):
 # down at nine tenths of Bottom screen, moved to a half, then to three tenths, lifted there. The level is live as the
@@ -269,9 +271,9 @@ ts_run pc "home 0; pcgames; pcstate; shot pc; press a; pcstate; press down; pres
     BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$PCF" BANANA_STEAM="$TS/pcsteam"
 ts_check pc "pcgames open"
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=installed"
-ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|exe:alpha.exe|remove|"
+ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|keys:The pad|exe:alpha.exe|remove|"
 ts_check pc "pcstate: level=1 .* row=1 rows=play|preset:Careful|"
-ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=5 "
+ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=6 "
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=cloud\|pcstate: level=0 filter=0 shown=2 "
 ts_check pc "pcstate: level=0 filter=2 shown=[12] game=Cloudy state=cloud"
 ts_check pc "dl=4242:40:downloading"

@@ -1,0 +1,63 @@
+#!/bin/sh
+# Screens (stream A): the bottom screen dark while a game that doesn't use it plays, on BananaOS's own image, as
+# run-rocknix does it on ROCKNIX (there this hook leaves the game's start to run-rocknix). settings.conf's
+# bottom_in_games, or bottom_in_games.<system> for one system (the quick menu's Bottom screen tile):
+#   auto  dark for a system with one screen, unless the game panel may be on it (RetroArch's systems with
+#         retroarch_panel on: the menu keeps the bottom screen for it), lit for the two-screen ones
+#   on    always lit;  off  always dark
+# game.d/20-screens <start|end|held|resumed> <system> <rom>: start darkens it (backlight off 1, which remembers the
+# level), held lights it for the menu over the game, resumed decides again (the tile may have changed it) and end
+# lights it, or leaves it dark when Screens in the menu is Top only (settings.conf screens = top); with Bottom only the
+# top screen is lit for the game and dark again after it.
+# Its marks: $RUN/screens-dark while this hook keeps it dark, $RUN/screens-game the game's system (the tile's).
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+SYSTEMS=${BANANA_SYSTEMS:-/etc/banana/systems.conf}
+[ -z "$BANANA_SYSTEMS" ] && [ -r "$DATA/systems.conf" ] && SYSTEMS=$DATA/systems.conf
+# (the AYN Thor's only: the RG DS's launchers keep its panels their own way, one-panel)
+board=${BANANA_BOARD:-$(cat /etc/banana/board 2>/dev/null)}
+[ "$board" = thor ] || exit 0
+conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+mark=$RUN/screens-dark
+rocknix=
+{ [ -n "$BANANA_ROCKNIX" ] || [ "$HW_SERVICES" = systemd ]; } && rocknix=1
+
+# dark <system> <rom>: whether the bottom screen goes dark for this game
+dark() {
+    bottom=$(conf "bottom_in_games.$1"); [ -n "$bottom" ] || bottom=$(conf bottom_in_games); [ -n "$bottom" ] || bottom=auto
+    case $1 in nds|ndsiware|3ds|n3ds|gameandwatch|wiiu|dsi) two=1 ;; *) two= ;; esac
+    [ "$1" = ports ] && grep -qs 'POCKET_SCREENS' "$2" && two=1
+    case $bottom in
+    off) return 0 ;;
+    auto)
+        [ -n "$two" ] && return 1
+        # (the game panel: the system's run line goes through RetroArch or BananaFront and the panel isn't off)
+        run=$(awk -v s="[$1]" '$0 == s { in_ = 1; next } /^\[/ { in_ = 0 } in_ && /^run *=/ { print; exit }' "$SYSTEMS" 2>/dev/null)
+        case $run in *run-retroarch*|*run-ps1*|*run-bananafront*) [ "$(conf retroarch_panel)" = off ] && return 0; return 1 ;; esac
+        return 0 ;;
+    esac
+    return 1
+}
+
+case $1 in
+start)
+    mkdir -p "$RUN"; echo "$2" > "$RUN/screens-game"
+    # (Screens in the menu, Bottom only: the top screen, dark in the menu, lit for the game; dark again at its end)
+    [ "$(conf screens)" = bottom ] && "$LIB/backlight" on 0 >/dev/null 2>&1
+    rm -f "$mark"
+    [ -n "$rocknix" ] && exit 0
+    if dark "$2" "$3"; then : > "$mark"; "$LIB/backlight" off 1 >/dev/null 2>&1; fi
+    ;;
+held) [ -z "$rocknix" ] && [ -f "$mark" ] && "$LIB/backlight" on 1 >/dev/null 2>&1 ;;
+resumed)
+    [ -n "$rocknix" ] && exit 0
+    if dark "$2" "$3"; then : > "$mark"; "$LIB/backlight" off 1 >/dev/null 2>&1
+    elif [ -f "$mark" ]; then rm -f "$mark"; "$LIB/backlight" on 1 >/dev/null 2>&1; fi ;;
+end)
+    rm -f "$RUN/screens-game"
+    [ "$(conf screens)" = bottom ] && "$LIB/backlight" off 0 >/dev/null 2>&1
+    if [ "$(conf screens)" = top ]; then rm -f "$mark"; "$LIB/backlight" off 1 >/dev/null 2>&1
+    elif [ -z "$rocknix" ] && [ -f "$mark" ]; then rm -f "$mark"; "$LIB/backlight" on 1 >/dev/null 2>&1; fi ;;
+esac
+exit 0

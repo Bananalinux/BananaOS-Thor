@@ -1,0 +1,11 @@
+#!/bin/sh
+# A game's own profile (usr/libexec/banana/game-profile: its fan and stick lights) in force while it plays, the owner's
+# settings back when it ends; held under the menu and going on again change nothing. In the background: ROCKNIX's
+# fan service restarts, and the start mustn't wait for it. (BANANA_LIBEXEC: another libexec, for the tests)
+P=${BANANA_LIBEXEC:-/usr/libexec/banana}/game-profile
+[ -x "$P" ] || exit 0
+case $1 in
+start) "$P" apply "$3" </dev/null >/dev/null 2>&1 & ;;
+end) "$P" restore </dev/null >/dev/null 2>&1 & ;;
+esac
+exit 0

@@ -1,0 +1,83 @@
+#!/bin/sh
+# Storage (Settings > System > Storage, the AYN Thor): what fills the card, by kind, and the caches that can go.
+#   storage usage           the last count (key=value lines, sizes in KB), and a new count started in the background
+#                           when there is none or it is over 10 minutes old; "state=counting" while one runs
+#   storage scan            the count itself (du over the card: slow on a big one, so the menu never waits for it)
+#   storage clear-cache <menu|browser>    the menu's cache (box art misses, achievement badges) or the browser's
+# The count's lines: roms.<system>= (each system's games, its box art left out), art= (the systems' media folders),
+# saves=, states=, screenshots=, pc= (PC games' runtime and prefixes), bios=, cache.menu=, cache.browser=, free=,
+# total= (the card's partition), time= (when it was counted), and the 10 largest games: big=<KB> <system>/<name>
+# (a game is a file or a folder directly in a system's folder; its media folder isn't one).
+# The handheld's own storage (UFS) holds Android, encrypted: BananaOS runs from the card and never touches it.
+# Host tests: BANANA_CARD (the card's /data), BANANA_RUN, BANANA_NOW.
+CARD=${BANANA_CARD:-/data}
+RUN=${BANANA_RUN:-/run/banana}
+OUT=$RUN/storage.usage
+PID=$RUN/storage.pid
+now() { echo "${BANANA_NOW:-$(date +%s)}"; }
+# (the folder with a slash: a link to one, as on ROCKNIX where /data is a link into /storage, counted for what it holds)
+kb() { [ -d "$1" ] || { echo 0; return; }; du -sk "${1%/}/" 2>/dev/null | tail -n 1 | cut -f1; }
+counting() { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+
+scan() {
+    mkdir -p "$RUN" 2>/dev/null
+    t=$OUT.$$
+    {
+        art=0
+        for d in "$CARD"/roms/*/; do
+            [ -d "$d" ] || continue
+            s=${d%/}; s=${s##*/}
+            all=$(kb "$d"); m=$(kb "$d/media")
+            art=$((art + m))
+            echo "roms.$s=$((all - m))"
+        done
+        echo "art=$art"
+        # the largest games: each entry of each system's folder but its media folder, by size
+        for d in "$CARD"/roms/*/; do
+            [ -d "$d" ] || continue
+            s=${d%/}; s=${s##*/}
+            for g in "$d"*; do
+                [ -e "$g" ] || continue
+                case ${g##*/} in media|images|videos|manuals|downloaded_images) continue ;; esac
+                printf '%s\t%s/%s\n' "$(du -sk "$g" 2>/dev/null | cut -f1)" "$s" "${g##*/}"
+            done
+        done | sort -rn | head -n 10 | awk -F '\t' '{ print "big=" $1 " " $2 }'
+        for k in saves states screenshots pc bios; do echo "$k=$(kb "$CARD/$k")"; done
+        echo "cache.menu=$(kb "$CARD/banana/cache")"
+        echo "cache.browser=$(kb "$CARD/browser/cache")"
+        df -k "$CARD" 2>/dev/null | awk 'NR == 2 { print "total=" $2; print "free=" $4 }'
+        echo "time=$(now)"
+    } > "$t" && mv -f "$t" "$OUT"
+    rm -f "$t"
+}
+
+case $1 in
+usage)
+    age=999999
+    [ -f "$OUT" ] && age=$(( $(now) - $(sed -n 's/^time=//p' "$OUT") ))
+    if ! counting && [ "$age" -gt 600 ]; then
+        # (in the background, at the lowest priority: the menu asked and draws on)
+        ( nice -n 19 sh "$0" scan; rm -f "$PID" ) </dev/null >/dev/null 2>&1 &
+        echo $! > "$PID"
+    fi
+    [ -f "$OUT" ] && cat "$OUT"
+    counting && echo "state=counting"
+    exit 0
+    ;;
+scan) scan ;;
+clear-cache)
+    case $2 in
+    menu) d=$CARD/banana/cache ;;
+    browser) d=$CARD/browser/cache ;;
+    *) echo "storage: no cache called '$2' (menu, browser)" >&2; exit 2 ;;
+    esac
+    # (never through a link: on ROCKNIX's ext4 the folder could be one to anywhere, and rm runs as root)
+    [ -L "$d" ] && { echo "storage: $d is a link: left alone" >&2; exit 1; }
+    [ -d "$d" ] && rm -rf "${d:?}"/* "$d"/.[!.]* 2>/dev/null
+    # (the count shows it gone at once: that line set to 0, the rest as counted)
+    [ -f "$OUT" ] && sed -i "s/^cache\.$2=.*/cache.$2=0/" "$OUT"
+    echo "cleared $2"
+    ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

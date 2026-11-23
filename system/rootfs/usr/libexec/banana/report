@@ -1,0 +1,44 @@
+#!/bin/sh
+# A report for a bug (Settings > System > Make a report, the AYN Thor): one file on the card with what someone helping
+# needs, made from the menu in a few seconds, and a notice saying where it is.
+#   report make      banana/reports/report-<date>-<time>.tar.gz: the logs (banana/logs, the last 1 MB of each), hw-probe's
+#                    report, the kernel's messages, the settings, the hardware profile, the version, the processes and
+#                    the disks; prints its path
+# Left out on purpose: Wi-Fi passwords (wifi.conf), accounts and keys (accounts.conf), and every settings line whose
+# name says key, token, password or secret. The report is a plain archive: look at it before sharing it.
+# Host tests: BANANA_DATA (the card's banana folder), BANANA_RUN, BANANA_LIBEXEC, BANANA_HW_CONF, BANANA_NOW.
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+HWC=${BANANA_HW_CONF:-/etc/banana/hw.conf}
+case $1 in
+make)
+    now=${BANANA_NOW:-$(date +%s)}
+    name=report-$(date -d "@$now" +%Y%m%d-%H%M%S 2>/dev/null || echo "$now")
+    S=$RUN/$name
+    rm -rf "$S"; mkdir -p "$S/logs" "$DATA/reports" || { echo "report: no room for it" >&2; exit 1; }
+    # (plain files only: a link in the card's logs folder, where the card's file system allows one, would put any file
+    # of the system's into a report on the card)
+    for f in "$DATA"/logs/*; do [ -f "$f" ] && [ ! -L "$f" ] && tail -c 1048576 "$f" > "$S/logs/${f##*/}"; done
+    [ -x "$LIB/hw-probe" ] && sh "$LIB/hw-probe" "$S/hw-probe.txt" >/dev/null 2>&1
+    dmesg > "$S/dmesg.txt" 2>/dev/null
+    grep -Eiv '^[[:space:]]*[a-z0-9_.]*(key|token|password|passwd|secret)[a-z0-9_.]*[[:space:]]*=' "$DATA/settings.conf" > "$S/settings.conf" 2>/dev/null
+    cp "$HWC" "$S/hw.conf" 2>/dev/null
+    { cat /etc/banana/version 2>/dev/null; uname -a; cat /proc/cmdline 2>/dev/null; } > "$S/version.txt"
+    # (the processes by name only: a command line can carry a login token or a password)
+    { for p in "${BANANA_PROC:-/proc}"/[0-9]*; do [ -r "$p/comm" ] && printf '%s\t%s\n' "${p##*/}" "$(cat "$p/comm" 2>/dev/null)"; done
+      echo; df -h 2>/dev/null; echo; cat /proc/meminfo 2>/dev/null; } > "$S/system.txt"
+    out=$DATA/reports/$name.tar.gz
+    if tar -C "$RUN" -czf "$out.tmp" "$name" 2>/dev/null && mv -f "$out.tmp" "$out"; then
+        rm -rf "$S"
+        [ -x "$LIB/notify" ] && sh "$LIB/notify" --icon file "Report saved" "banana/reports/$name.tar.gz on the card" >/dev/null 2>&1
+        echo "$out"
+    else
+        rm -rf "$S" "$out.tmp"
+        [ -x "$LIB/notify" ] && sh "$LIB/notify" "The report couldn't be saved" "Is the card full?" >/dev/null 2>&1
+        echo "report: the archive couldn't be written" >&2; exit 1
+    fi
+    ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

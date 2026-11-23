@@ -41,6 +41,11 @@ for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-prob
     [ -f "$HERE/system/rootfs/usr/libexec/banana/$f" ] || { echo "no usr/libexec/banana/$f in $HERE"; exit 1; }
     cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$P/sources/libexec/"
 done
+# the tools the Thor-against-Android streams added (rocknix/extra-tools.list), and the game hooks
+for f in game-hook $(grep -v '^#' "$HERE/rocknix/extra-tools.list" 2>/dev/null); do
+    cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$P/sources/libexec/"
+done
+mkdir -p "$P/sources/libexec/game.d"; cp "$HERE"/system/rootfs/usr/libexec/banana/game.d/[0-9]* "$P/sources/libexec/game.d/" 2>/dev/null || true
 cp "$HERE/system/rootfs/etc/banana/sleep.d/20-sound" "$P/sources/sleep.d/"
 # the performance modes (banana-perf: the clusters' caps, and the mode told to run-rocknix for runemu.sh)
 rm -rf "$P/sources/bin"; mkdir -p "$P/sources/bin"

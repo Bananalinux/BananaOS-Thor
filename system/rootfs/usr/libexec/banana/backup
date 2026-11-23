@@ -1,0 +1,62 @@
+#!/bin/sh
+# Backup (Settings > System > Back up now, the AYN Thor): the settings, saves and save states in one file on the card,
+# to copy to a computer or keep for a reset. The games themselves aren't in it (they are the big part, and can be
+# copied again).
+#   backup make             banana/backups/backup-<date>-<time>.tar: saves/, states/, and banana/'s settings files
+#                           (logs, caches, reports and earlier backups left out); the three newest are kept
+#   backup list             the backups, newest first: <file> <tab> <KB>
+#   backup restore <file>   its files back in their places (over what is there); the menu should restart after it
+# Host tests: BANANA_CARD (the card's /data), BANANA_RUN, BANANA_LIBEXEC, BANANA_NOW.
+CARD=${BANANA_CARD:-/data}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+B=$CARD/banana/backups
+KEEP=3
+note() { [ -x "$LIB/notify" ] && sh "$LIB/notify" --icon save "$@" >/dev/null 2>&1; }
+case $1 in
+make)
+    now=${BANANA_NOW:-$(date +%s)}
+    name=backup-$(date -d "@$now" +%Y%m%d-%H%M%S 2>/dev/null || echo "$now").tar
+    mkdir -p "$B" || exit 1
+    # what goes in, as paths under the card: the folders there are, banana/'s files (not its folders of logs and
+    # caches), and its folders of settings (companions, shaders, themes the owner added)
+    L=$B/.list.$$
+    : > "$L"
+    for d in saves states; do [ -d "$CARD/$d" ] && echo "$d" >> "$L"; done
+    for f in "$CARD"/banana/*; do
+        n=${f##*/}
+        case $n in logs|cache|reports|backups|received|updates) continue ;; esac
+        [ -e "$f" ] && echo "banana/$n" >> "$L"
+    done
+    if tar -C "$CARD" -cf "$B/$name.tmp" -T "$L" 2>/dev/null && mv -f "$B/$name.tmp" "$B/$name"; then
+        rm -f "$L"
+        # (the newest three kept: names sort by their date)
+        ls "$B" | grep '^backup-.*\.tar$' | sort -r | tail -n +$((KEEP + 1)) | while read -r o; do rm -f "$B/$o"; done
+        note "Backup saved" "banana/backups/$name on the card"
+        echo "$B/$name"
+    else
+        rm -f "$L" "$B/$name.tmp"
+        note "The backup couldn't be saved" "Is the card full?"
+        echo "backup: the archive couldn't be written" >&2; exit 1
+    fi
+    ;;
+list)
+    ls "$B" 2>/dev/null | grep '^backup-.*\.tar$' | sort -r | while read -r o; do
+        printf '%s\t%s\n' "$o" "$(du -k "$B/$o" | cut -f1)"
+    done
+    ;;
+restore)
+    f=$2; case $f in */*) ;; *) f=$B/$f ;; esac
+    [ -f "$f" ] || { echo "backup: no backup $2" >&2; exit 2; }
+    # (only what a backup holds: a file of another kind, or one reaching outside the card, isn't unpacked)
+    tar -tf "$f" 2>/dev/null | grep -Ev '^(saves|states|banana)(/|$)' | grep -q . && { echo "backup: $2 isn't one of these backups" >&2; exit 2; }
+    tar -tf "$f" 2>/dev/null | grep -q '\.\./' && { echo "backup: $2 isn't one of these backups" >&2; exit 2; }
+    # (no links: one pointing out of the card, then a file written through it, would land anywhere as root; on
+    # ROCKNIX /data is on ext4, where they can be made)
+    tar -tvf "$f" 2>/dev/null | grep -Eq '^[lh]| -> | link to ' && { echo "backup: $2 holds links: not restored" >&2; exit 2; }
+    tar -C "$CARD" -xf "$f" || { echo "backup: $2 couldn't be restored" >&2; exit 1; }
+    note "Backup restored" "${f##*/}"
+    echo "restored ${f##*/}"
+    ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

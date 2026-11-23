@@ -78,3 +78,9 @@ running: {slot}, default: {value}
 RG DS Plus
 RG DS
 Game page > Achievements
+# the AYN Thor's pages: their log lines (Settings::log), never on screen
+lock open: {lkMode}
+backup restore {f}{ok}
+: done
+: failed
+, counting

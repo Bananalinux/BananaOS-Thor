@@ -231,12 +231,20 @@ namespace banana
 	// a sleep while a game ran (the game-wait loops look every pass): with a lock set, it is asked at once, and the
 	// caller holds the game under the menu (homeMenu) until it is answered; bananad's wake signal, still waiting in
 	// the menu's pipe, isn't taken for another sleep afterwards
-	bool Settings::gameLockDue()
+	bool Settings::gameLockDue() { return gameSleepAction(false) != 0; }
+
+	// what a game-wait loop does after a sleep with a lock set: 1 hold the game under the menu (homeMenu), which shows
+	// the lock; 2 end the game, when it has the screens on a virtual terminal of its own (BananaDS's): the menu can't
+	// draw there, and Home leaves such a game to itself (main.cpp's homeWait), so the lock can't be shown over it; a
+	// game left running, or only frozen with nothing on the screens, would be played by whoever woke the handheld, or
+	// hang it. Ended (SIGTERM, its saves written) it gives the screens back, and the lock asked here is the first thing
+	// the menu shows. 0: nothing (no sleep, no lock, or the lock already asked)
+	int Settings::gameSleepAction(bool otherVt)
 	{
-		if (!slept() || lkHeld || !lockSet()) return false;
+		if (!slept() || lkHeld || !lockSet()) return 0;
 		openLock(true);
 		lkSkipWoke = true;
-		if (log) log("lock: asked after a sleep during a game");
-		return true;
+		if (log) log(otherVt ? "lock: asked after a sleep during a game on its own VT: the game ends" : "lock: asked after a sleep during a game");
+		return otherVt ? 2 : 1;
 	}
 }

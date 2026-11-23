@@ -1387,7 +1387,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "storagepage") { openPage(settings, "storage"); }
 		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
 		else if (op == "lockpage") { settings.openLock(false); }
-		else if (op == "gamelockdue") logf("gamelockdue: %s", settings.gameLockDue() ? "held" : "no");	// (a game-wait loop's look; BANANA_SLEPT fakes the sleep)
+		else if (op == "gamelockdue") logf("gamelockdue: %s", settings.gameLockDue() ? "held" : "no");
+		else if (op == "gamesleep") { int vt = 0; cs >> vt; const int a = settings.gameSleepAction(vt != 0); logf("gamesleep: %s", a == 1 ? "hold" : a == 2 ? "end" : "nothing"); }	// gamesleep <1: the game on its own VT>	// (a game-wait loop's look; BANANA_SLEPT fakes the sleep)
 		else if (op == "panelupdate") logf("panelupdate: %d", settings.gameUpdate(now) ? 1 : 0);	// a pass of the game panel's loop
 		else if (op == "backupoffer") logf("backupoffer: %s", settings.backupOffer() ? "said" : "none");
 		else if (op == "backupdue") logf("backupdue: %s", settings.backupDue() ? "started" : "not due");
@@ -3529,6 +3530,7 @@ int main(int argc, char** argv)
 		// there, and stopping the game behind a menu nobody sees would hang it, so Home is left to the game meanwhile
 		auto activeVt = []() { std::ifstream f("/sys/class/tty/tty0/active"); std::string v; std::getline(f, v); return v; };
 		const std::string menuVt = activeVt();
+		double lockKillAt = 0;	// (stream D: a game ended for the lock that is still there then is killed)
 		for (;;)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
@@ -3536,10 +3538,13 @@ int main(int argc, char** argv)
 			gameNightTick(disp, o.data);	// (stream A: Night light follows the clock on the leased panels' colour matrix)
 			tap.tick(nowMs());
 			if (int c = tap.takeCombo()) homeShortcut(c, -1);
-			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock)
-			bool lockDue = false;
-			{ std::lock_guard<std::mutex> l(worker.uiLock); lockDue = settingsView.gameLockDue(); }
-			if (lockDue && (menuVt.empty() || activeVt() == menuVt)) { homeMenu(pid, false); tap = HomeTap(); tap.codes = &homeCodes; continue; }
+			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock; a game
+			// on a VT of its own, where the menu can't draw, is stopped at once and ended, and the lock is the menu's first page)
+			int lockAct = 0;
+			if (lockKillAt > 0 && nowMs() > lockKillAt) { kill(-pid, SIGKILL); lockKillAt = 0; logf("lock: the game didn't end on SIGTERM: killed"); }
+			{ std::lock_guard<std::mutex> l(worker.uiLock); lockAct = settingsView.gameSleepAction(!menuVt.empty() && activeVt() != menuVt); }
+			if (lockAct == 1) { homeMenu(pid, false); tap = HomeTap(); tap.codes = &homeCodes; continue; }
+			if (lockAct == 2) { gameFreeze(pid, true); kill(-pid, SIGTERM); gameFreeze(pid, false); lockKillAt = nowMs() + 3000; logf("lock: the game on %s ended", activeVt().c_str()); continue; }
 			if (int a = tap.take())
 			{
 				if (!menuVt.empty() && activeVt() != menuVt)

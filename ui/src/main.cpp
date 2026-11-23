@@ -15,6 +15,7 @@
 #include "screenshot.h"
 #include "nightlight.h"
 #include "screens.h"
+#include "saver.h"
 #include "../rnds/RndsUI.h"
 #include "input.h"
 #include <linux/input.h>
@@ -3075,19 +3076,20 @@ int main(int argc, char** argv)
 	};
 	auto handle = [&](const InputEvent& ev)
 	{
-		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
-		if (!home.on)
+		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release); over a held game
+		// too (saver.h: the Home button there wakes it and brings the game back)
 		{
 			const bool down = ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN;
 			if (saver.on)
 			{
-				if (down)
+				const SaverInput si = saverInput(true, down, isHome(ev.code), home.on);
+				if (si.wake)
 				{
 					saverOff(ev.type == InputEvent::PRESS ? "a button" : "a touch");
-					saver.swallow = ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
+					saver.swallow = si.swallow && ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
 					saver.swallowTouch = ev.type == InputEvent::TOUCH_DOWN;
 				}
-				return;
+				if (si.swallow) return;
 			}
 			if (ev.type == InputEvent::RELEASE && saver.swallow != Key::NONE && ev.key == saver.swallow) { saver.swallow = Key::NONE; return; }
 			if (saver.swallowTouch && (ev.type == InputEvent::TOUCH_MOVE || ev.type == InputEvent::TOUCH_UP))
@@ -3354,6 +3356,7 @@ int main(int argc, char** argv)
 			be.invalidate();
 		};
 		home.on = true; home.quick = quick; home.resume = home.end = false; home.pid = pid; home.rom = gameRomPath; home.next.clear();
+		saver.last = nowMs();	// (stream A: the screensaver's time over the held game starts now, not at the game's start)
 		home.told = nowMs();
 		// (a layout theme's "paused": the Thor's status bar says which game waits behind the menu)
 		rnds::pausedGame = quick ? "" : playing.title;
@@ -3421,6 +3424,7 @@ int main(int argc, char** argv)
 			if (settingsView.isOpen()) settingsView.close();
 		}
 		home.on = false;
+		saverOff("the game goes on");	// (stream A: the screensaver over a held game, gone with the menu)
 		rnds::pausedGame.clear();
 		input.grab(false);
 		if (held && !wasBorrowed) disp.giveBack();

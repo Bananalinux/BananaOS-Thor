@@ -201,3 +201,9 @@ ta_check refreshtile 'quickstate: .* refresh=60 screenshot'
 ta_check refreshtile 'quickstate: .* refresh=120 screenshot'
 grep -qx 'Banana Kart DS.nds = 120' "$Ta/data/per-game-refresh.conf" 2>/dev/null || { echo "FAIL thor-a (refresh tile): per-game-refresh.conf has '$(cat "$Ta/data/per-game-refresh.conf" 2>/dev/null)'"; fail=1; }
 rm -f "$Ta/data/per-game-refresh.conf"
+
+# A8's rest: the screensaver over a game held under the Home menu: its input rule unit-tested (the Home menu
+# itself runs only with a game, not headless); the menu's own saver checks are run.sh's thor-saver
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/saver-test" "$HERE/tests/saver-test.cpp" 2> "$OUT/thor-a-svt-build.log" &&
+    "$Ta/rft/saver-test" > "$OUT/thor-a-svt.log" 2>&1 && grep -q 'saver-test: all passed' "$OUT/thor-a-svt.log" ||
+    { echo "FAIL thor-a (saver-test): $(tail -3 "$OUT/thor-a-svt-build.log" "$OUT/thor-a-svt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }

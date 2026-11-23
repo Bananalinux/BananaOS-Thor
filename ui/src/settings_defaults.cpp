@@ -86,6 +86,9 @@ namespace banana
 			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
 			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },
 			// (stream C: its keys)
+			{ "pad_first", "builtin", TEXT, nullptr, 0, 0 },
+			{ "vibration_ticks", "off", ENUM, ON_OFF, 0, 0 },
+			{ "pad_triggers", "digital", TEXT, nullptr, 0, 0 },
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },
 			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },
 			{ "vibration", "medium", TEXT, nullptr, 0, 0 },

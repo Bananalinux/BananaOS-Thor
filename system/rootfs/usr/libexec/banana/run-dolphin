@@ -7,6 +7,28 @@
 # Wii: the remote held upright) with the first pad's name. Quit: Dolphin's hotkey (Guide + Start, ROCKNIX's Hotkeys.ini)
 # or the menu's quit (SIGTERM, passed on; Dolphin writes its saves as it stops).
 #   run-dolphin <game>       (.iso .gcm .gcz .rvz .ciso .wbfs .wia .wad .dol .elf .m3u)
+# gc_pad <GCPadNew.ini> <layout> <triggers>: Other systems > Buttons' Layout and Triggers (settings.conf's ra_layout and
+# pad_triggers) in the GameCube pad's binds, every run (the rest of the file stays the card's). Layout: nintendo puts
+# the GameCube's A on the right face button, xbox on the bottom one (ROCKNIX's profile). Triggers: analog puts the
+# GameCube's L and R on the pad's analog L2 and R2, their travel and their click, and Z on R1; digital (ROCKNIX's
+# profile) has L and R on L1 and R1, pressed or not, and Z on R2
+gc_pad() {
+    case $2 in
+    xbox) a=S b=W x=E y=N ;;
+    *) a=E b=S x=N y=W ;;
+    esac
+    if [ "$3" = analog ]; then l='Trigger L' r='Trigger R' z='Shoulder R' svc='Shoulder L'; else l='Shoulder L' r='Shoulder R' z='Trigger R' svc='Trigger L'; fi
+    sed -i -e "s|^Buttons/A = .*|Buttons/A = \`Button $a\`|" -e "s|^Buttons/B = .*|Buttons/B = \`Button $b\`|" \
+        -e "s|^Buttons/X = .*|Buttons/X = \`Button $x\`|" -e "s|^Buttons/Y = .*|Buttons/Y = \`Button $y\`|" \
+        -e "s|^Buttons/Z = .*|Buttons/Z = \`$z\`|" -e "s|^Triggers/L = .*|Triggers/L = \`$l\`|" -e "s|^Triggers/R = .*|Triggers/R = \`$r\`|" \
+        -e "s|^Triggers/L-Analog = .*|Triggers/L-Analog = \`$l\`|" -e "s|^Triggers/R-Analog = .*|Triggers/R-Analog = \`$r\`|" \
+        -e "s|^Triforce/Service = .*|Triforce/Service = \`$svc\`|" "$1"
+}
+setting() {
+    v=$(sed -n "/^ *$1 *= */{s///;h};\${x;p}" /data/banana/settings.conf 2>/dev/null)
+    [ -n "$v" ] || v=$(sed -n "/^ *$1 *= */{s///;h};\${x;p}" /etc/banana/settings.conf 2>/dev/null)
+    printf '%s' "$v"
+}
 ROM="$1"
 D=/data/dolphin-emu
 T=/usr/share/dolphin
@@ -28,6 +50,7 @@ for f in Dolphin.ini GFX.ini Hotkeys.ini; do
 done
 [ -f "$D/Config/GCPadNew.ini" ] || cp "$T/GamecubeControllerProfiles/GCPadNew.ini.south.inline" "$D/Config/GCPadNew.ini"
 [ -f "$D/Config/WiimoteNew.ini" ] || cp "$T/WiiControllerProfiles/vremote.ini" "$D/Config/WiimoteNew.ini"
+gc_pad "$D/Config/GCPadNew.ini" "$(setting ra_layout)" "$(setting pad_triggers)"
 # BananaOS's folders on the card, every time (a folder Dolphin made before is moved there once)
 # (the card's exFAT has no symbolic links: data-link's link_dir binds the folder where a link can't be made)
 . "${BANANA_LIBEXEC:-/usr/libexec/banana}/data-link"

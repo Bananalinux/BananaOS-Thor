@@ -111,6 +111,15 @@ int main()
 		expect(banana::keyText(KEY_LEFTSHIFT, true), 0, "Shift types nothing");
 		expect(banana::keyText(BTN_SOUTH, false), 0, "a pad's button types nothing");
 	}
+	// Menu ticks: none while off, counted while on (no motor here: BANANA_PAD_DEV an empty folder)
+	setenv("BANANA_PAD_DEV", "/nonexistent", 1);
+	banana::inputTick();
+	expect((int)banana::inputTicks(), 0, "ticks off: none");
+	banana::inputTicksOn(true); banana::inputTick(); banana::inputTick();
+	expect((int)banana::inputTicks(), 2, "ticks on: each press");
+	banana::inputTicksOn(false); banana::inputTick();
+	expect((int)banana::inputTicks(), 2, "off again");
+	unsetenv("BANANA_PAD_DEV");
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

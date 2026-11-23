@@ -501,6 +501,7 @@ namespace banana
 	// system: what runs while Settings' own choice (core.<system>) isn't made
 	static std::string g_systemsList;
 	void Settings::useSystemsList(const std::string& path) { g_systemsList = path; }
+	std::string Settings::systemsListPath() { return g_systemsList; }	// (stream C: the Remap page's systems)
 	static std::string systemsCore(const std::string& systemsConf, const std::string& id)
 	{
 		std::string out;
@@ -1230,15 +1231,36 @@ namespace banana
 		}
 		if (batteryPage()) add("Sleep & power", "moon", "Battery", "The charge, the battery's health, the last day and what each game draws.", "", "battery_page", {}, {}, Item::PAGE);
 		// (stream C: its rows; they come last on their page unless ORDER names them)
+		// (the menu's confirm button on the Thor's own image, as ROCKNIX's frontend has it in Display & sound: here beside
+		// Controls; the first-time setup's Controls slide shows it too, controlKeys)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Confirm button", "Which face button confirms in the menu, the other going back.", menu, "confirm_button", { "Right", "Bottom" }, { "right", "bottom" }); items.back().hints = { "The right button confirms, as on a Nintendo pad (and the RG DS).", "The bottom button confirms, as on an Xbox or PlayStation pad." }; }
 		// (Other systems > Buttons > Layout: which face button is RetroArch's A in every system's games; run-retroarch, so
 		// not as ROCKNIX's frontend, whose games run-rocknix starts)
-		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Layout", "Which face button is A in every system's games. A system's own Swap A/B turns it round.", menu, "ra_layout", { "Nintendo", "Xbox" }, { "nintendo", "xbox" }); items.back().hints = { "A is the right button, B the bottom one, as on a Nintendo pad.", "A is the bottom button, B the right one, as on an Xbox pad." }; }
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Layout", "Which face button is A in RetroArch's and Dolphin's games. A system's own Swap A/B turns it round.", menu, "ra_layout", { "Nintendo", "Xbox" }, { "nintendo", "xbox" }); items.back().hints = { "A is the right button, B the bottom one, as on a Nintendo pad.", "A is the bottom button, B the right one, as on an Xbox pad." }; }
+		// (the GameCube's L and R on the analog triggers or the shoulder buttons: run-dolphin's gc_pad; the other emulators
+		// read the triggers' axes as they are, docs/THOR-VS-ANDROID.md C2)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Triggers", "GameCube games: L and R on the analog L2 and R2, or on L1 and R1.", menu, "pad_triggers", { "Digital", "Analog" }, { "digital", "analog" }); items.back().hints = { "L and R on L1 and R1, pressed or not; Z on R2.", "L and R on L2 and R2, as far as they are pulled; Z on R1." }; }
 		// (Home + a button, the owner's shortcuts in games: the buttons RetroArch's profile leaves free, home-shortcut)
 		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd" }); }
 		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
-		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" }); }
+		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" });
+			add(S, "gamepad", "Menu ticks", "A short tick of the motor at each press in the menu.", menu, "vibration_ticks", { "Off", "On" }, { "off", "on" }); }
 		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
+		// (Pads: the pads there now and which one is the first player in RetroArch's games: run-retroarch's pad_order)
+		if (board_() == "thor")
+		{
+			add(S, "gamepad", "Pads", "The pads there now, and which one plays first.", "", "pads", {}, {}, Item::PAGE);
+			for (int i = 0; i < 4; i++) add("Pads", "gamepad", ("Pad " + std::to_string(i + 1)).c_str(), "The pads in the order they came: the Thor's own first, then each plugged in or paired.", "", ("pad_" + std::to_string(i + 1)).c_str(), { "None" }, { "" }, Item::INFO);
+			// (both BananaOS's own launchers' and hooks': ROCKNIX's InputPlumber owns the pad there)
+			if (!getenv("BANANA_ROCKNIX"))
+			{
+				add("Pads", "gamepad", "Remap buttons", "Any button as any other, for a system's games or one game.", "", "remap_page", {}, {}, Item::PAGE);
+				add("Pads", "gamepad", "First player", "Who is player 1 in RetroArch's games when a second pad is there.", menu, "pad_first", { "The Thor's own", "A plugged-in pad" }, { "builtin", "plugged" });
+				items.back().hints = { "The Thor's own pad is player 1, a plugged-in one player 2.", "A plugged-in pad is player 1, the Thor's own player 2 (the Thor on a stand, a pad in the hand)." };
+			}
+			padsRefresh();
+		}
 		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
 		// (stream D: its rows; they come last on their page unless ORDER names them)
 		if (board_() == "thor") add("System", "phone", "Notices", "What the handheld and its tools said lately, newest first. A opens the list.", "", "notices", {}, {}, Item::PAGE);
@@ -1603,6 +1625,7 @@ namespace banana
 		if (it.key == "charge_limit" && !batteryToolPath().empty()) spawn(batteryToolPath().c_str(), "limit", v.c_str());
 		// (stream C: what its rows do when changed)
 		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
+		if (it.key == "vibration_ticks") inputTicksOn(v == "on");
 		// (stream D: what its rows do when changed)
 		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
 		if (it.key == "vpn") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/vpn").c_str(), v == "on" ? "up" : "down"); }
@@ -1657,6 +1680,7 @@ namespace banana
 				{ "nightlight", "Night light" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
+				{ "pads", "Pads" },
 				// (stream D: its sub-pages)
 			};
 			for (const auto& sys : RA_SYSTEMS) v.push_back({ raButtonsKey(sys), raButtonsSection(sys) });
@@ -1703,6 +1727,8 @@ namespace banana
 			if (it.key == "battery_page") { openBattery(); return MOVED; }
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
+			if (it.key == "pads") padsRefresh();	// (the pads there now; the page opens as any sub-page)
+			if (it.key == "remap_page") { openRemap(); return MOVED; }
 			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "notices") { openNotices(); return MOVED; }
 			if (it.key == "datetime") { openDateTime(); return MOVED; }
@@ -1952,6 +1978,7 @@ namespace banana
 		// (stream B: its pages' buttons)
 		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
+		if (page == REMAP) return pressRemap(k);
 		if (page == CONTROLS) return pressControls(k);
 		// (stream D: its pages' buttons)
 		if (page == NOTICES) return pressNotices(k);
@@ -3164,6 +3191,7 @@ namespace banana
 		// (stream B: its pages drawn)
 		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
+		if (page == REMAP) { renderRemap(); return; }
 		if (page == CONTROLS) { renderControls(); return; }
 		// (stream D: its pages drawn)
 		if (page == NOTICES) { renderNotices(); return; }

@@ -27,7 +27,7 @@ ts_not() { if grep -q -- "$2" "$OUT/thor-st-$1.log"; then echo "FAIL thor setup 
 ts_run slides "home 0; setup; setupstate; shot lang; setupat controls; setupstate; shot controls; press down; press right; setupat homeserver; setupstate; shot home; \
     press a; sleep 50; type 1; press start; sleep 300; wait 2500; setupstate; shot home-paired"
 ts_check slides "setupstate: slide=language .* steps=10"
-ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness "
+ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness|Confirm button "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Pair|Skip for now "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Next|Pair with another server "
 grep -q '^fan = ' "$TS/data/settings.conf" || { echo "FAIL thor setup: the Controls slide's fan wasn't saved"; fail=1; }
@@ -172,9 +172,9 @@ ts_run pc "home 0; pcgames; pcstate; shot pc; press a; pcstate; press down; pres
     BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$PCF" BANANA_STEAM="$TS/pcsteam"
 ts_check pc "pcgames open"
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=installed"
-ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|exe:alpha.exe|remove|"
+ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|keys:The pad|exe:alpha.exe|remove|"
 ts_check pc "pcstate: level=1 .* row=1 rows=play|preset:Careful|"
-ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=5 "
+ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=6 "
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=cloud\|pcstate: level=0 filter=0 shown=2 "
 ts_check pc "pcstate: level=0 filter=2 shown=[12] game=Cloudy state=cloud"
 ts_check pc "dl=4242:40:downloading"

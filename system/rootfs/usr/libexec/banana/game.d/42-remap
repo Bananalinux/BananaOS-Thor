@@ -1,0 +1,47 @@
+#!/bin/sh
+# Any button to any other in a game (Settings > System > Pads > Remap buttons; banana/remap.conf): banana-pad remap
+# runs from the game's start to its end, only when the game's system (or the game itself) has a mapping other than
+# the identity. It holds the real pad and lets it go while the Home button's menu is over the frozen game (held: the
+# menu takes the pad itself), and takes it again when the game goes on (resumed). It runs in its own session, outside
+# the game's control group, which the menu freezes. Not on ROCKNIX: InputPlumber owns the pad there.
+# remap.conf, one line each:
+#   <system> <from>=<to> ...                every game of the system (evdev key codes: 304 South, 305 East, ...)
+#   <system>/<ROM file name> <from>=<to> ...  one game, which wins over its system's line
+# (BANANA_LIBEXEC, BANANA_DATA, BANANA_RUN: the tests' stand-ins)
+[ -n "$BANANA_ROCKNIX" ] && exit 0
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+PID=${BANANA_RUN:-/run/banana}/pad-remap.pid
+C=${BANANA_DATA:-/data/banana}/remap.conf
+signal() { [ -f "$PID" ] && kill "-$1" "$(cat "$PID")" 2>/dev/null; }
+MAP=${BANANA_RUN:-/run/banana}/pad-remap.map
+# mapping <system> <rom>: the pairs that change something, the game's line first, else its system's ("" for none)
+mapping() {
+    [ -f "$C" ] || return 0
+    game=$1/$(basename "$2")
+    m='' s=''
+    while read -r k rest; do
+        [ "$k" = "$game" ] && m=$rest
+        [ "$k" = "$1" ] && s=$rest
+    done < "$C"
+    [ -n "$m" ] || m=$s
+    m=$(for p in $m; do [ "${p%%=*}" = "${p#*=}" ] || printf '%s ' "$p"; done)
+    printf '%s' "${m% }"
+}
+run() {
+    signal TERM; rm -f "$PID" "$MAP"
+    [ -n "$1" ] && [ -x "$L/banana-pad" ] || return 0
+    setsid "$L/banana-pad" remap "$1" </dev/null >/dev/null 2>&1 &
+    echo $! > "$PID"
+    printf '%s\n' "$1" > "$MAP"
+}
+case "$1" in
+start) run "$(mapping "$2" "$3")" ;;
+held) signal USR1 ;;
+resumed)
+    # (changed in the menu over the game, Remap buttons: the new mapping now; else the same one takes the pad again)
+    m=$(mapping "$2" "$3")
+    if [ "$m" = "$(cat "$MAP" 2>/dev/null)" ]; then signal USR2; else run "$m"; fi
+    ;;
+end) signal TERM; rm -f "$PID" "$MAP" ;;
+esac
+exit 0

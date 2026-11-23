@@ -56,6 +56,7 @@ namespace banana
 		// the systems list, said before a Settings is made (its Emulators rows are made with it: which systems there are,
 		// and the core each one starts with)
 		static void useSystemsList(const std::string& path);
+		static std::string systemsListPath();	// (what useSystemsList was given)
 		void open();
 		void openPower();	// the Power list (Sleep, Restart, Shut down): Y on the groups
 		// the quick menu (the AYN Thor's Home held in a game; settings_quick.cpp): the screens' brightness, the volume, the
@@ -391,6 +392,7 @@ namespace banana
 			// (stream B: its pages, each "NAME,")
 			BATTERY,
 			// (stream C: its pages, each "NAME,")
+			REMAP,
 			CONTROLS,
 			// (stream D: its pages, each "NAME,")
 			NOTICES,
@@ -422,7 +424,7 @@ namespace banana
 		std::vector<BatGame> batGames;
 		int batSel = 0;
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
-		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
+		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void padsRefresh(); void remapGame(const std::string& sys, const std::string& rom) { remapSys = sys; remapRom = rom; } void openRemap(); std::string remapState() const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); std::string remapSys, remapRom; std::vector<std::pair<std::string, std::string>> remapScopes; int remapScope = 0, remapRow = 0; std::vector<int> remapTo; void remapLoad(); void remapSave(); Result pressRemap(Key k); void renderRemap(); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// System > Notices (settings_notices.cpp, notices.h): the list on the card, newest first; X clears it
 		struct NtRow { long long time = 0; std::string icon, title, text; };

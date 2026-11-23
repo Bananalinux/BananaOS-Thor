@@ -1284,6 +1284,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			rnds::UI::Button btn;
 			auto it = keys.find(b);
 			if (it == keys.end()) { logf("unknown button %s", b.c_str()); return 2; }
+			inputTick();	// (stream C: as the menu's own loop does, Menu ticks when on)
 			if (low.hide(now)) logf("press %s: notice hidden", b.c_str());
 			if (!settings.isOpen() && it->second == Key::SELECT) { settings.openSearch(lib.searchQuery()); logf("press select: search open"); continue; }
 			if (!settings.isOpen() && it->second == Key::X && ui.view() == rnds::UI::LIBRARY && ui.gameIndex() >= 0)
@@ -1350,6 +1351,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
 		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
 		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); logf("homecombo %d: %s", c, a.empty() ? "-" : a.c_str()); if (!a.empty() && a != "off") { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
+		else if (op == "confirmstate") logf("confirmstate: %s south=%s", getenv("BANANA_CONFIRM") ? getenv("BANANA_CONFIRM") : "-", inputKey(BTN_SOUTH) == Key::A ? "A" : "B");	// the menu's confirm button now
+		else if (op == "tickstate") logf("tickstate: %u", inputTicks());	// Menu ticks played (or tried, with no motor)
+		else if (op == "remap") { std::string sy, rom; cs >> sy; std::getline(cs >> std::ws, rom); settings.remapGame(sy, rom); if (!settings.isOpen()) settings.open(); settings.openRemap(); logf("remap open"); }	// remap [<system> [rom]]: the Remap page, over that game
+		else if (op == "remapstate") logf("remapstate: %s", settings.remapState().c_str());
 		else if (op == "typeback") settings.typeBack();	// typeback: a keyboard's Backspace in a text field
 		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
@@ -2692,6 +2697,10 @@ int main(int argc, char** argv)
 		std::ifstream sf("/etc/banana/stage"); std::string st; if (std::getline(sf, st) && !st.empty()) stage = st;
 		if (!v.empty()) rnds::brandNote = stage + " " + v.substr(0, v.find('-'));
 	}
+	// (stream C: the menu's confirm button, settings.conf's confirm_button, on BananaOS's own image too; ROCKNIX's start
+	// script exports it already)
+	if (!getenv("BANANA_CONFIRM") && settings["confirm_button"] == "bottom") setenv("BANANA_CONFIRM", "south", 1);
+	inputTicksOn(settings["vibration_ticks"] == "on");	// (stream C: Settings > System > Menu ticks)
 	Host lib(o.systems, o.roms, o.data, o.assets);
 	lib.motion = settings["motion"] != "off";
 	lib.dsCartIcons = settings["ds_cart_art"] == "icon";
@@ -3118,6 +3127,7 @@ int main(int argc, char** argv)
 			return;
 		}
 		if (ev.key == Key::NONE && (ev.type == InputEvent::PRESS || ev.type == InputEvent::RELEASE)) return;	// (a key that only types)
+		if (ev.type == InputEvent::PRESS && ev.key != Key::OTHER) inputTick();	// (stream C: Menu ticks, when on)
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
@@ -3302,6 +3312,7 @@ int main(int argc, char** argv)
 	auto homeMenu = [&](pid_t pid, bool quick)
 	{
 		const double t0 = nowMs();
+		{ std::lock_guard<std::mutex> l(worker.uiLock); settingsView.remapGame(playing.shelf, gameRomPath); }	// (stream C: Remap buttons' "this game")
 		// the quick menu is a sheet on the bottom screen and nothing else: the game goes on, and its top screen is
 		// never touched. On a plane of its own over a game that draws on both panels (1); on the menu's own bottom
 		// screen, over the game panel (2); and only where neither is to be had, the old way: the game stopped and its

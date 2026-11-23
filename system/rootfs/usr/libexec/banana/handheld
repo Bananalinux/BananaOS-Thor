@@ -254,6 +254,17 @@ boot)
     [ "$(conf gpu_boost)" = on ] && has_gpu && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" gpu on
     # the charge limit (Sleep & power > Charge limit, where the kernel has one), at the start and after each sleep
     [ -x "${BANANA_LIBEXEC:-/usr/libexec/banana}/battery" ] && "${BANANA_LIBEXEC:-/usr/libexec/banana}/battery" limit
+    # after a sleep (sleep.d/30-handheld's post) in a game: what is in force over Settings' own goes back over it, or
+    # the wake undid it for the rest of the game. A game's profile (game-profile apply keeps its line in
+    # <run>/game-profile until the game ends), then the battery saver's lights off (<run>/saver: it wins)
+    if [ -f "$RUN/game-profile" ]; then
+        pf=; pl=; pv=
+        for w in $(cat "$RUN/game-profile"); do case ${w%%=*} in fan) pf=${w#*=} ;; leds) pl=${w#*=} ;; leds_level) pv=${w#*=} ;; esac; done
+        [ -n "$pf" ] && has_fan && fan_loop "$pf"
+        if { [ -n "$pl" ] || [ -n "$pv" ]; } && has_leds; then "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds "${pl:-${l:-system}}" $pv; fi
+    fi
+    [ -f "$RUN/saver" ] && has_leds && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds off
+    :
     ;;
 sleep)
     # ROCKNIX turns the SM8550's stick lights off before a sleep (quirks/platforms/SM8550/sleep.d/pre/001-led: lit, they

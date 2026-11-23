@@ -37,5 +37,24 @@ sh "$L/game.d/31-profile" end psx "$R"; sleep 0.3
 : > "$T/calls"; sh "$L/game.d/31-profile" start nds /roms/nds/a.nds; sleep 0.3; sh "$L/game.d/31-profile" end nds /roms/nds/a.nds; sleep 0.3
 [ -s "$T/calls" ] && bad "a game without a profile: $(cat "$T/calls")"
 gp clear "$R"; [ -z "$(gp get "$R")" ] || bad "clear"
+# a sleep in the game (sleep.d/30-handheld's post runs handheld boot): the profile in force and the battery saver's
+# lights off come back over Settings' own, not Settings' fan and lights for the rest of the game (the real handheld,
+# BananaOS's own image, on the Thor's stand-in /sys)
+Y=$T/y; sh system/tests/thor-sys.sh "$Y/sys"; mkdir -p "$Y/data" "$Y/run"
+for z in "$Y"/sys/class/thermal/thermal_zone*; do echo 60000 > "$z/temp"; done
+printf 'fan = quiet\nleds = blue\nleds_level = high\n' > "$Y/data/settings.conf"
+hb() { env BANANA_SYS="$Y/sys" BANANA_DATA="$Y/data" BANANA_RUN="$Y/run" BANANA_TOOLS="$Y/none" BANANA_LIBEXEC="$L" BANANA_FAN_INTERVAL=0.2 ROCKNIX_SETTINGS= sh "$L/handheld" "$@"; }
+R4=$Y/sys/devices/platform/multi-ledr4/leds/rgb:r4
+echo "fan=aggressive leds=red" > "$Y/run/game-profile"
+hb boot; sleep 0.6
+[ "$(cat "$R4/multi_intensity")" = "0 0 255" ] || bad "after a wake: the profile's red lights not back ($(cat "$R4/multi_intensity"))"
+[ "$(cat "$Y/sys/class/hwmon/hwmon0/pwm1")" = 77 ] || bad "after a wake: the profile's fan (aggressive at 60: 77) not back ($(cat "$Y/sys/class/hwmon/hwmon0/pwm1"))"
+echo 20 > "$Y/run/saver"
+hb boot; sleep 0.4
+[ "$(cat "$R4/brightness")" = 0 ] || bad "after a wake: the saver's lights off undone ($(cat "$R4/brightness"))"
+rm -f "$Y/run/saver" "$Y/run/game-profile"
+hb boot; sleep 0.6
+[ "$(cat "$R4/multi_intensity")" = "255 0 0" ] && [ "$(cat "$Y/sys/class/hwmon/hwmon0/pwm1")" = 0 ] || bad "no game: Settings' own (blue, quiet) ($(cat "$R4/multi_intensity"), $(cat "$Y/sys/class/hwmon/hwmon0/pwm1"))"
+for f in fan leds-effect leds-battery; do [ -f "$Y/run/$f.pid" ] && kill "$(cat "$Y/run/$f.pid")" 2>/dev/null; done
 [ $fail = 0 ] && echo "game-profile: all checks passed"
 exit $fail

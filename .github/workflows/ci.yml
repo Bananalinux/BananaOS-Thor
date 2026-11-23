@@ -61,7 +61,7 @@ jobs:
       - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)
         run: sh system/tests/game-hook-test.sh && sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/sysstat-test.sh
       - name: Shell scripts parse
-        run: for f in system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env; do [ -f "$f" ] || continue; case "$(head -n 1 "$f")" in '#!'*python*) continue;; esac; sh -n "$f" || exit 1; done
+        run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env && sh system/tests/shell-parse-test.sh
       - name: Buildroot defconfigs keep every option
         run: |
           git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot /tmp/br

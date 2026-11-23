@@ -51,7 +51,8 @@ rm -f "$B"/linux-patches/*i915* "$B"/linux-patches/*imon* "$B"/linux-patches/*ru
 for f in $DTS; do cp "$R/$D/linux/dts/qcom/$f" "$B/dts/"; done
 cp "$R/$D/linux/linux.aarch64.conf" "$B/linux-rocknix.config"
 
-printf 'commit=%s\nlinux=%s\nlinux_sha256=%s\n' "$COMMIT" "$KVER" "$KSHA" > "$PIN"
+# (the file's comment lines kept: why this pin differs from rocknix/ROCKNIX)
+{ grep '^#' "$PIN" 2>/dev/null; printf 'commit=%s\nlinux=%s\nlinux_sha256=%s\n' "$COMMIT" "$KVER" "$KSHA"; } > "$PIN.new" && mv -f "$PIN.new" "$PIN"
 # the defconfig's kernel tarball follows ROCKNIX's version
 sed -i "s|^BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=.*|BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=\"https://cdn.kernel.org/pub/linux/kernel/v${KVER%%.*}.x/linux-$KVER.tar.xz\"|" \
     "$HERE/buildroot/configs/banana_thor_defconfig"

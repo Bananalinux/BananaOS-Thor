@@ -25,6 +25,10 @@ SRC += src/refresh.cpp
 # (stream C: its sources)
 SRC += src/settings_controls.cpp
 # (stream D: its sources)
+SRC += src/notices.cpp src/settings_notices.cpp
+SRC += src/settings_datetime.cpp
+SRC += src/settings_storage.cpp
+SRC += src/settings_lock.cpp
 PKGS = freetype2 libdrm zlib
 UI_FLAGS = -Isrc
 ifeq ($(ALSA),1)

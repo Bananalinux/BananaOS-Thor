@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:16:24 +0100
+Subject: [PATCH 2/3] Build against OpenSSL 4 (const X509 subject names, opaque
+ ASN1_STRING)
+
+OpenSSL 4 returns a const name from X509_get_subject_name() and hides ASN1_STRING's
+fields: build the certificate's name separately and read signatures through
+ASN1_STRING_get0_data()/ASN1_STRING_length() (both work on 1.1 and 3.x too).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/backend/identitymanager.cpp  | 6 +++++-
+ app/backend/nvpairingmanager.cpp | 4 ++--
+ 2 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/app/backend/identitymanager.cpp b/app/backend/identitymanager.cpp
+index 08bfcc17..16b3b49b 100644
+--- a/app/backend/identitymanager.cpp
++++ b/app/backend/identitymanager.cpp
+@@ -67,11 +67,15 @@ void IdentityManager::createCredentials(QSettings& settings)
+ 
+     X509_set_pubkey(cert, pk);
+ 
+-    X509_NAME* name = X509_get_subject_name(cert);
++    // OpenSSL 4 returns a const subject name: build the name separately (works on 1.1/3.x too)
++    X509_NAME* name = X509_NAME_new();
++    THROW_BAD_ALLOC_IF_NULL(name);
+     X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+                                reinterpret_cast<unsigned char *>(const_cast<char*>("NVIDIA GameStream Client")),
+                                -1, -1, 0);
++    X509_set_subject_name(cert, name);
+     X509_set_issuer_name(cert, name);
++    X509_NAME_free(name);
+ 
+     X509_sign(cert, pk, EVP_sha256());
+ 
+diff --git a/app/backend/nvpairingmanager.cpp b/app/backend/nvpairingmanager.cpp
+index e15f9780..b5e3b1cf 100644
+--- a/app/backend/nvpairingmanager.cpp
++++ b/app/backend/nvpairingmanager.cpp
+@@ -124,7 +124,7 @@ NvPairingManager::getSignatureFromPemCert(const QByteArray& certificate)
+     X509_get0_signature(&asnSignature, NULL, cert);
+ #endif
+ 
+-    QByteArray signature(reinterpret_cast<char*>(asnSignature->data), asnSignature->length);
++    QByteArray signature(reinterpret_cast<const char*>(ASN1_STRING_get0_data(asnSignature)), ASN1_STRING_length(asnSignature));
+ 
+     X509_free(cert);
+ 
+@@ -278,7 +278,7 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
+ #endif
+ 
+     challengeResponse.append(challengeResponseData.data() + hashLength, 16);
+-    challengeResponse.append(reinterpret_cast<char*>(asnSignature->data), asnSignature->length);
++    challengeResponse.append(reinterpret_cast<const char*>(ASN1_STRING_get0_data(asnSignature)), ASN1_STRING_length(asnSignature));
+     challengeResponse.append(clientSecretData);
+ 
+     QByteArray paddedHash = QCryptographicHash::hash(challengeResponse, hashAlgo);

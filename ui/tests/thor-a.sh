@@ -41,7 +41,7 @@ mkdir -p "$Ta/sst"
 ${CXX:-g++} -std=c++17 -O1 -DSCREENSHOT_PURE -I"$HERE/src" -o "$Ta/sst/screenshot-test" "$HERE/tests/screenshot-test.cpp" "$HERE/src/screenshot.cpp" 2> "$OUT/thor-a-sst-build.log" &&
     "$Ta/sst/screenshot-test" "$Ta/sst" > "$OUT/thor-a-sst.log" 2>&1 && grep -q 'screenshot-test: all passed' "$OUT/thor-a-sst.log" ||
     { echo "FAIL thor-a (screenshot-test): $(tail -3 "$OUT/thor-a-sst-build.log" "$OUT/thor-a-sst.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
-ta_run shot "home 0; wait 600; shot pic; screenshot nds Banana Kart DS.nds; quick Banana Kart DS.nds; quickstate; press up; press a; quickstate"
+ta_run shot "home 0; wait 600; shot pic; screenshot nds Banana Kart DS.nds; quick Banana Kart DS.nds; quickstate; quicktile screenshot; press a; quickstate"
 ta_check shot 'screenshot: Screenshot saved: .*/screenshots/nds/Banana Kart DS-'
 ta_check shot 'quickstate: .* screenshot'
 ta_check shot 'screenshot: Screenshot saved: .*/screenshots/menu-'
@@ -93,7 +93,7 @@ ta_nl
 ta_run nlrgds "section Night light; rowstate" BANANA_BOARD=rgds
 ta_not nlrgds 'rowstate: .*|night_light|'
 # (and its tile in the quick menu over a game, before Screenshot)
-ta_check shot 'quickstate: .* night_light=off screenshot'
+ta_check shot 'quickstate: .* night_light=off .*screenshot'
 
 # A2: the Thor's brightness in ones under 10%: from 100% ten steps down is 9% (90 thousandths), the quick menu's
 # slider drawn at its level (the RG DS's ten tens as they were)
@@ -176,11 +176,11 @@ ta_run screens2 "home 0; wait 100"
 sed -i '/^screens *=/d' "$Ta/data/settings.conf"
 grep -qx 'off 1' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (screens): top only didn't darken the bottom screen at the menu's start"; fail=1; }
 echo gba > "$Ta/run/screens-game"
-ta_run bottomtile "quick Banana Kart DS.nds; quickstate; press up; press left; quickstate; press a; quickstate; press a; quickstate; press a; quickstate"
+ta_run bottomtile "quick Banana Kart DS.nds; quickstate; quicktile bottom_screen; quickstate; press a; quickstate; press a; quickstate; press a; quickstate"
 rm -f "$Ta/run/screens-game" "$Ta/run/backlight-off-1"
-ta_check bottomtile 'quickstate: .* bottom_screen=auto screenshot'
-ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=on screenshot'
-ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=off screenshot'
+ta_check bottomtile 'quickstate: .* bottom_screen=auto'
+ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=on'
+ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=off'
 grep -q '^bottom_in_games.gba *= *auto' "$Ta/data/settings.conf" || { echo "FAIL thor-a (bottom tile): bottom_in_games.gba isn't back at auto"; fail=1; }
 sed -i '/^bottom_in_games/d' "$Ta/data/settings.conf"
 # A2's rest: Settings' brightness through the tool (backlight set <screen> <level>), not /sys itself
@@ -194,11 +194,11 @@ rm -f "$Ta/libexec/backlight" "$Ta/backlight.log"
 # system/tests/refresh-for-test.sh)
 printf '#!/bin/sh\nexit 0\n' > "$Ta/libexec/refresh-for"; chmod +x "$Ta/libexec/refresh-for"
 rm -f "$Ta/data/per-game-refresh.conf"
-ta_run refreshtile "quick Banana Kart DS.nds; quickstate; press up; press left; press a; quickstate; press a; quickstate"
+ta_run refreshtile "quick Banana Kart DS.nds; quickstate; quicktile refresh; press a; quickstate; press a; quickstate"
 rm -f "$Ta/libexec/refresh-for"
-ta_check refreshtile 'quickstate: sel=0 .* refresh=system screenshot'
-ta_check refreshtile 'quickstate: .* refresh=60 screenshot'
-ta_check refreshtile 'quickstate: .* refresh=120 screenshot'
+ta_check refreshtile 'quickstate: sel=0 .* refresh=system'
+ta_check refreshtile 'quickstate: .* refresh=60'
+ta_check refreshtile 'quickstate: .* refresh=120'
 grep -qx 'Banana Kart DS.nds = 120' "$Ta/data/per-game-refresh.conf" 2>/dev/null || { echo "FAIL thor-a (refresh tile): per-game-refresh.conf has '$(cat "$Ta/data/per-game-refresh.conf" 2>/dev/null)'"; fail=1; }
 rm -f "$Ta/data/per-game-refresh.conf"
 

@@ -399,6 +399,7 @@ namespace banana
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 	public:
+		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
 		std::string qBottomSys;	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
 	private:

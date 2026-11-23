@@ -89,4 +89,18 @@ namespace banana
 			wallpaperPath[i] = v.empty() || v == "none" || v.find('/') != std::string::npos || access(p.c_str(), R_OK) != 0 ? "" : p;
 		}
 	}
+
+	// the quick menu's row or tile named as quickState names it (screenshot, bottom_screen, refresh, quit, perf, volume,
+	// a row's key): selected, for the tests' script (main.cpp's quicktile), whatever other tiles are around it
+	bool Settings::quickSelect(const std::string& name)
+	{
+		for (int r = 0; r < (int)qRows.size(); r++)
+		{
+			const int q = qRows[r];
+			const std::string n = q == -3 ? "screenshot" : q == -4 ? "bottom_screen" : q == -5 ? "refresh" : q == -2 ? "quit" : q < 0 ? "perf"
+				: items[q].key.empty() ? "volume" : items[q].key;
+			if (n == name) { qSel = r; return true; }
+		}
+		return false;
+	}
 }

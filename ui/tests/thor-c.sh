@@ -37,7 +37,7 @@ sed -n '/gpio-keys-ayn {/,/^	};/p' "$tc_dts" | grep -q 'linux,code = <KEY_F24>' 
 
 # C1: Settings > System > Controls, the controller test: the row on the Thor only; raw axes and keys (padaxis/padkey
 # stand in for the pad's events) shown and reported; B three times in a row leaves, another button in between doesn't
-tc_run controls "home 0; section System; press up; rowstate; controls; padaxis 0 900 -1800 1800; padaxis 1 -1800 -1800 1800; \
+tc_run controls "home 0; section System; rowkey controls_page; rowstate; controls; padaxis 0 900 -1800 1800; padaxis 1 -1800 -1800 1800; \
 padaxis 3 0 -1800 1800; padaxis 4 1800 -1800 1800; padaxis 2 600 0 1023; padaxis 5 1023 0 1023; padkey 305 1; padkey 194 1; settle; \
 controlsstate; shot controls; press b; press b; press a; press b; press b; controlsstate; press b; controlsstate"
 tc_check controls 'rowstate: row sel=[0-9]* System|Controls|controls_page'
@@ -50,8 +50,8 @@ for px in "+427+78" "+1130+100" "+780+520"; do
     c=$(convert "$OUT/thor-c-controls-bot.png" -crop "1x1$px" -format '%[fx:int(255*r)] %[fx:int(255*g)]' info: 2>/dev/null)
     case $c in 2[0-9][0-9]\ 1[5-9][0-9]|2[0-9][0-9]\ 2[0-9][0-9]) ;; *) echo "FAIL thor-c (controls): not the accent at $px ($c)"; fail=1;; esac
 done
-tc_run controls-rgds "home 0; section System; press up; rowstate" BANANA_BOARD=rgds
-tc_not controls-rgds 'controls_page'
+tc_run controls-rgds "home 0; section System; rowkey controls_page; rowstate" BANANA_BOARD=rgds
+tc_check controls-rgds 'rowkey controls_page: no such row'
 
 # C1: the sticks' calibration: Start three times, let go (A), rolled (A); controls.conf has what was measured and the
 # stand-in banana-pad was run on it; a stick not rolled is left out; Start x3 does nothing under ROCKNIX
@@ -74,7 +74,7 @@ tc_check calibrate-rocknix 'controlsstate: open .* cal=0'
 # a button with no row (South, RetroArch's own with Home) does nothing; a changed row counts at once
 printf '#!/bin/sh\necho "$@" >> "%s/shortcut.calls"\n' "$Tc" > "$Tc/libexec/home-shortcut"; chmod +x "$Tc/libexec/home-shortcut"
 rm -f "$Tc/shortcut.calls"; sed -i '/^home_/d' "$Tc/data/settings.conf"
-tc_run shortcuts "home 0; section Hotkeys; press up; rowstate; homecombo 544; homecombo 545; homecombo 314; homecombo 304; homecombo 546"
+tc_run shortcuts "home 0; section Hotkeys; rowkey home_r3; rowstate; homecombo 544; homecombo 545; homecombo 314; homecombo 304; homecombo 546"
 tc_check shortcuts 'rowstate: row sel=[0-9]* Hotkeys|Home + R3|home_r3|'
 tc_check shortcuts 'homecombo 544: brighter'
 tc_check shortcuts 'homecombo 314: screenshot'
@@ -85,25 +85,25 @@ tc_check shortcuts 'homecombo 546: off'
 echo "home_left = save" >> "$Tc/data/settings.conf"
 tc_run shortcuts2 "home 0; homecombo 546"
 tc_check shortcuts2 'homecombo 546: save'
-tc_run shortcuts-rgds "home 0; section Hotkeys; press up; rowstate" BANANA_BOARD=rgds
-tc_not shortcuts-rgds 'home_'
+tc_run shortcuts-rgds "home 0; section Hotkeys; rowkey home_r3; rowstate" BANANA_BOARD=rgds
+tc_check shortcuts-rgds 'rowkey home_r3: no such row'
 
 # C5: Vibration, on the Thor where the vibration tool finds a motor (a stand-in says so, or not); a change runs
 # "vibration set <level>"
 printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\necho "$@" >> "%s/vib.calls"\n' "$Tc" > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
 rm -f "$Tc/vib.calls"; sed -i '/^vibration *=/d' "$Tc/data/settings.conf"
-tc_run vibration "home 0; section System; press up; press up; press up; press up; rowstate; press right; rowstate"
+tc_run vibration "home 0; section System; rowkey vibration; rowstate; press right; rowstate"
 tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|Medium|choice'
 tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|High|choice'
 i=0; while [ ! -s "$Tc/vib.calls" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 grep -qx 'set high' "$Tc/vib.calls" 2>/dev/null || { echo "FAIL thor-c (vibration): no 'vibration set high' ($(cat "$Tc/vib.calls" 2>/dev/null))"; fail=1; }
 printf '#!/bin/sh\necho no\n' > "$Tc/libexec/vibration"
-tc_run vibration-none "home 0; section System; press up; press up; press up; rowstate"
-tc_not vibration-none '|Vibration|'
+tc_run vibration-none "home 0; section System; rowkey vibration; rowstate"
+tc_check vibration-none 'rowkey vibration: no such row'
 rm -f "$Tc/libexec/vibration"
 
 # C2: Other systems > Buttons > Layout (RetroArch's A on the right or the bottom button), on the Thor only
-tc_run layout "home 0; section Other systems buttons; press up; press up; rowstate; press right; rowstate; press down; rowstate; press right; rowstate"
+tc_run layout "home 0; section Other systems buttons; rowkey ra_layout; rowstate; press right; rowstate; rowkey pad_triggers; rowstate; press right; rowstate"
 tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Nintendo|choice'
 tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Xbox|choice'
 grep -qx 'ra_layout = xbox' "$Tc/data/settings.conf" || { echo "FAIL thor-c (layout): settings.conf has no 'ra_layout = xbox'"; fail=1; }
@@ -111,19 +111,20 @@ grep -qx 'ra_layout = xbox' "$Tc/data/settings.conf" || { echo "FAIL thor-c (lay
 tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Triggers|pad_triggers|[^|]*|Digital|choice'
 tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Triggers|pad_triggers|[^|]*|Analog|choice'
 grep -qx 'pad_triggers = analog' "$Tc/data/settings.conf" || { echo "FAIL thor-c (layout): settings.conf has no 'pad_triggers = analog'"; fail=1; }
-tc_run layout-rgds "home 0; section Other systems buttons; press up; rowstate" BANANA_BOARD=rgds
-tc_not layout-rgds 'ra_layout'
-tc_run layout-rocknix "home 0; section Other systems buttons; press up; rowstate" BANANA_ROCKNIX=1
-tc_not layout-rocknix 'ra_layout'
-tc_not layout-rocknix 'pad_triggers'
+tc_run layout-rgds "home 0; section Other systems buttons; rowkey ra_layout; rowkey pad_triggers" BANANA_BOARD=rgds
+tc_check layout-rgds 'rowkey ra_layout: no such row'
+tc_check layout-rgds 'rowkey pad_triggers: no such row'
+tc_run layout-rocknix "home 0; section Other systems buttons; rowkey ra_layout; rowkey pad_triggers" BANANA_ROCKNIX=1
+tc_check layout-rocknix 'rowkey ra_layout: no such row'
+tc_check layout-rocknix 'rowkey pad_triggers: no such row'
 
 # C3: Stick as a mouse, on the Thor's own image (System, beside Controls); off by default, a change written
-tc_run stickmouse "home 0; section System; press up; press up; rowstate; press right; rowstate"
+tc_run stickmouse "home 0; section System; rowkey stick_mouse; rowstate; press right; rowstate"
 tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mouse|[^|]*|Off|choice'
 tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mouse|[^|]*|On|choice'
 grep -qx 'stick_mouse = on' "$Tc/data/settings.conf" || { echo "FAIL thor-c (stickmouse): settings.conf has no 'stick_mouse = on'"; fail=1; }
-tc_run stickmouse-rocknix "home 0; section System; press up; press up; rowstate" BANANA_ROCKNIX=1
-tc_not stickmouse-rocknix 'stick_mouse'
+tc_run stickmouse-rocknix "home 0; section System; rowkey stick_mouse" BANANA_ROCKNIX=1
+tc_check stickmouse-rocknix 'rowkey stick_mouse: no such row'
 
 # C8: a keyboard's Backspace in a text field (typeback stands in for the key; the characters themselves are input.cpp's
 # keyText, input-test): the setup's name typed, two taken back, one more, kept as the DS name
@@ -136,7 +137,7 @@ touch "$Tc/data/setup-done"
 # The menu's confirm button on the Thor's own image (System, beside Controls; ROCKNIX's frontend has its own row in
 # Display & sound): a change counts at once, and the next start reads it from settings.conf
 sed -i '/^confirm_button *=/d' "$Tc/data/settings.conf"
-tc_run confirm "home 0; section System; press up; press up; press up; rowstate; confirmstate; press right; rowstate; confirmstate"
+tc_run confirm "home 0; section System; rowkey confirm_button; rowstate; confirmstate; press right; rowstate; confirmstate"
 tc_check confirm 'rowstate: row sel=[0-9]* System|Confirm button|confirm_button|[^|]*|Right|choice'
 tc_check confirm 'confirmstate: - south=B'
 tc_check confirm 'rowstate: row sel=[0-9]* System|Confirm button|confirm_button|[^|]*|Bottom|choice'
@@ -144,8 +145,8 @@ tc_check confirm 'confirmstate: south south=A'
 tc_run confirm2 "home 0; confirmstate"
 tc_check confirm2 'confirmstate: south south=A'
 sed -i '/^confirm_button *=/d' "$Tc/data/settings.conf"
-tc_run confirm-rocknix "home 0; section System; press up; press up; press up; rowstate" BANANA_ROCKNIX=1
-tc_not confirm-rocknix 'System|Confirm button'
+tc_run confirm-rocknix "home 0; section System; rowkey confirm_button; rowstate" BANANA_ROCKNIX=1
+tc_check confirm-rocknix 'rowkey confirm_button: no such row'
 
 # C4: the PC hub's sheet has Keys (the real pc-games tool on a made-up shelf): a change written to the game's .pc,
 # which game.d/41-mouse reads (banana-pad-test.sh)
@@ -161,7 +162,7 @@ grep -qx 'keys = arrows' "$tc_pc/Alpha.pc" || { echo "FAIL thor-c (pckeys): Alph
 # C5: Menu ticks (beside Vibration, where there is a motor): off by default, no tick; on, each press ticks
 printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\n' > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
 sed -i '/^vibration_ticks *=/d' "$Tc/data/settings.conf"
-tc_run ticks "home 0; section System; press up; press up; press up; tickstate; rowstate; press right; rowstate; press down; press up; tickstate"
+tc_run ticks "home 0; section System; rowkey vibration_ticks; tickstate; rowstate; press right; rowstate; press down; press up; tickstate"
 tc_check ticks 'tickstate: 0'
 tc_check ticks 'rowstate: row sel=[0-9]* System|Menu ticks|vibration_ticks|[^|]*|Off|choice'
 tc_check ticks 'rowstate: row sel=[0-9]* System|Menu ticks|vibration_ticks|[^|]*|On|choice'

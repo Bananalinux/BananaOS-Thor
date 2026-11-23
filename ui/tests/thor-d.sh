@@ -258,3 +258,16 @@ td_check hotspot "Network|Hotspot|hotspot|"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/hotspot.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/hotspot.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: Hotspot on didn't run hotspot up: $(cat "$Td/hotspot.log" 2>/dev/null)"; fail=1; }
 sed -i '/^hotspot/d' "$Td/data/settings.conf"
+
+# ---- D1 a --game notice on the game panel while a game plays (Notices in games on); the others wait for the menu ----
+rm -rf "$Td/run/notices"; rm -f "$Td/data/notices.log"
+BANANA_RUN="$Td/run" sh "$N" --game --icon clock "Play time is up" "The game ends in a minute."
+BANANA_RUN="$Td/run" sh "$N" "Backup saved" "Not for over a game"
+td_run game-notice-off "gamepanel 1 $Td/roms/gba/x.gba; wait 1200; panelupdate; gshot gn0"
+td_not game-notice-off "game notice:"
+echo "notices_game = on" >> "$Td/data/settings.conf"
+td_run game-notice "gamepanel 1 $Td/roms/gba/x.gba; wait 1200; panelupdate; gshot gn1"
+td_check game-notice "game notice: Play time is up"
+grep -q "^title=Backup saved" "$Td/run/notices/"*.n 2>/dev/null || { echo "FAIL thor-d: the panel took a notice that wasn't for over a game"; fail=1; }
+cmp -s "$OUT/thor-d-gn0-bot.png" "$OUT/thor-d-gn1-bot.png" && { echo "FAIL thor-d: no notice drawn on the game panel"; fail=1; }
+sed -i '/^notices_game/d' "$Td/data/settings.conf"; rm -rf "$Td/run/notices"

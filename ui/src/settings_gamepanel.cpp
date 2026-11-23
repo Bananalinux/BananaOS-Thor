@@ -581,6 +581,7 @@ namespace banana
 	{
 		now = t;
 		bool changed = false;
+		if (gameNoticeCheck(t)) changed = true;	// (stream D: a --game notice on the panel, settings_notices.cpp)
 		if (raw)
 		{
 			if (raw->since == 0) raw->since = t;
@@ -1083,6 +1084,7 @@ namespace banana
 				text(hint, false, z, 320 - hw / 2, (990 + 14) * shift.u1, mcol("dim"));
 			}
 			if (compOn()) compIcon();
+			gameNoticeDraw();	// (stream D: a --game notice over the tiles, settings_notices.cpp)
 			be->endScreen();
 			return;
 		}
@@ -1112,6 +1114,7 @@ namespace banana
 		if (material() && lay()) hintY = (1024 + 14) * shift.u1;	// (under the grid, at the screen's foot)
 		text(hint, false, 15, 320 - hw / 2, hintY, material() ? mcol("dim") : p.muted);
 		if (compOn()) compIcon();
+		gameNoticeDraw();	// (stream D: a --game notice over the tiles, settings_notices.cpp)
 		be->endScreen();
 	}
 

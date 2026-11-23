@@ -1364,6 +1364,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "storagepage") { openPage(settings, "storage"); }
 		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
 		else if (op == "lockpage") { settings.openLock(false); }
+		else if (op == "panelupdate") logf("panelupdate: %d", settings.gameUpdate(now) ? 1 : 0);	// a pass of the game panel's loop
 		else if (op == "backupdue") logf("backupdue: %s", settings.backupDue() ? "started" : "not due");
 		else if (op == "lookwake") logf("lookwake: %s", settings.lockAfterWake(false) ? "locked" : "no lock asked");	// (BANANA_SLEPT fakes the sleep)
 		else if (op == "lockstate") logf("lockstate: held=%d open=%d", settings.locked() ? 1 : 0, settings.isOpen() ? 1 : 0);

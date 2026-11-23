@@ -447,7 +447,12 @@ namespace banana
 		bool restoreBackup();
 		bool mlEntry = false;	// (stream D) the keyboard is typing Moonlight's PC address (finishEntry hands it to moonlightPair)
 		Result moonlightPair();
-		void childGate();	// (settings_lock.cpp) a child's handheld: the list behind the lock	// the lock asked at the start or a wake and not answered yet
+		void childGate();
+		// (settings_notices.cpp) a --game notice on the game panel while a game plays, when Notices in games allows it
+		std::string gnTitle, gnText, gnIcon;
+		double gnUntil = 0, gnLooked = -1e9;
+		bool gameNoticeCheck(double t);
+		void gameNoticeDraw();	// (settings_lock.cpp) a child's handheld: the list behind the lock	// the lock asked at the start or a wake and not answered yet
 		bool lockAfterWake(bool woke);	// the lock asked when the system slept (or woke says so) and one is set: true when it was
 		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)
 		bool lockSet();

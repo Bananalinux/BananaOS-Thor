@@ -852,8 +852,10 @@ namespace banana
 	// launchers (Steam's own, banana-apps)
 	bool Library::inApps(const std::string& id)
 	{
+		// (not "pc": a Steam library is hundreds of games, and they buried the apps - the PC games shelf is a tab of its own,
+		// the theme's "Steam". The owner, 2026-11-23)
 		static const std::set<std::string> ids = { "tools", "ports", "steam", "rocknixdsstore", "storeapps", "dodakvarter",
-			"activity", "bshare", "files", "pc", "banana-apps", "discord" };
+			"activity", "bshare", "files", "banana-apps", "discord" };
 		return ids.count(id) > 0;
 	}
 	bool Library::appsShelfTile(const std::string& id)
@@ -1103,6 +1105,49 @@ namespace banana
 		return lib >= 0 && lib < (int)shelves.size() ? (int)shelves[lib].games.size() : 0;
 	}
 
+	// a Steam game's play time on Steam (minutes, pc/steam/library.tsv's third column: steam library), -1 when not
+	// known; the entry's app id from its .pc file ("steam = <id>"), both read again when the file changes
+	static long steamMinutes(const std::string& pcFile)
+	{
+		static std::map<std::string, std::string> idOf;
+		static std::map<std::string, long> mins;
+		static time_t seen = -1;
+		const char* pcd = getenv("BANANA_PC");
+		const std::string tsv = std::string(pcd && *pcd ? pcd : "/data/pc") + "/steam/library.tsv";
+		struct stat st{};
+		const time_t mt = stat(tsv.c_str(), &st) == 0 ? st.st_mtime : 0;
+		if (mt != seen)
+		{
+			seen = mt; mins.clear();
+			std::ifstream f(tsv);
+			for (std::string l; std::getline(f, l);)
+			{
+				const size_t a = l.find('\t'), b = l.rfind('\t');
+				if (a == std::string::npos || b == a) continue;
+				mins[l.substr(0, a)] = atol(l.c_str() + b + 1);
+			}
+		}
+		auto it = idOf.find(pcFile);
+		if (it == idOf.end())
+		{
+			std::string id;
+			std::ifstream f(pcFile);
+			for (std::string l; std::getline(f, l);)
+			{
+				const size_t k = l.find_first_not_of(" \t");
+				if (k != std::string::npos && l.compare(k, 5, "steam") == 0 && l.find('=') != std::string::npos)
+				{
+					id = l.substr(l.find('=') + 1);
+					id.erase(0, id.find_first_not_of(" \t"));
+					id.erase(id.find_last_not_of(" \t\r") + 1);
+				}
+			}
+			it = idOf.emplace(pcFile, id).first;
+		}
+		auto m = it->second.empty() ? mins.end() : mins.find(it->second);
+		return m == mins.end() ? -1 : m->second;
+	}
+
 	rnds::GameInfo Library::game(int i)
 	{
 		rnds::GameInfo r;
@@ -1113,6 +1158,9 @@ namespace banana
 		r.plays = std::to_string(g.plays);
 		r.last = relDay(g.last);
 		r.time = fmtTime(g.seconds);
+		// (a Steam game: its play time on Steam, the owner's real one, not the handheld's - the owner, 2026-11-23)
+		if (g.path.size() > 3 && lower(g.path.substr(g.path.size() - 3)) == ".pc")
+			if (long m = steamMinutes(g.path); m >= 0) r.time = fmtTime(m * 60);
 		r.box = g.box; r.box3d = g.box3d; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));

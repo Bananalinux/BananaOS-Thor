@@ -1897,6 +1897,19 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				logf("touch %.0f %.0f: %s", x, y, ui.touch(scr, x * k, y * k, false) ? "used" : "unused");
 			}
 		}
+		else if (op == "shelves")
+		{
+			// shelves: the shelves in order, "id(games)", and which go into the Apps tab ("+apps")
+			std::string r;
+			for (int i = 0; i < lib.systemCount(); i++) r += " " + lib.shelf(i).def.id + "(" + std::to_string(lib.shelf(i).games.size()) + ")";
+			logf("shelves:%s", r.c_str());
+		}
+		else if (op == "gameinfo")
+		{
+			// gameinfo: the selected game's info as the theme gets it (title, plays, last played, play time)
+			const rnds::GameInfo gi = lib.game(ui.gameIndex());
+			logf("gameinfo: %s | plays %s | last %s | time %s", gi.title.c_str(), gi.plays.c_str(), gi.last.c_str(), gi.time.c_str());
+		}
 		else if (op == "where") logf("where: view %d sys %d game %d", (int)ui.view(), ui.systemIndex(), ui.gameIndex());	// where the menu's selection is
 		else if (op == "hswipe")
 		{

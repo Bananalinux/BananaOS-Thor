@@ -99,7 +99,7 @@
     "zx": { "short": "ZX", "year": "1982" }, "zxspectrum": { "short": "ZX", "year": "1982" }, "cpc": { "short": "CPC", "year": "1984" },
     "x68k": { "short": "X68K", "year": "1987" }, "dos": { "short": "DOS", "year": "1981" },
     "pico8": { "short": "PICO-8", "year": "2015" }, "pico-8": { "short": "PICO-8", "year": "2015" },
-    "scummvm": { "short": "SCUMM", "year": "2001" }, "pc": { "short": "PC" }, "ports": { "short": "PORTS" },
+    "scummvm": { "short": "SCUMM", "year": "2001" }, "pc": { "short": "Steam" }, "ports": { "short": "PORTS" },
     "files": { "short": "FILES" }, "bshare": { "short": "BSHARE" }, "activity": { "short": "STATS" }, "storeapps": { "short": "APPS" },
     "dodakvarter": { "short": "DODA" }, "rocknixdsstore": { "short": "STORE" }
   },

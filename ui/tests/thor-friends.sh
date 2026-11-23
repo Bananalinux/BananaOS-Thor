@@ -122,3 +122,23 @@ rm -f "$TF/run/fake-steam.user" "$TF/pc/steam/friends.tsv"
 tf_run nobar "home 0; wait 1200; shot home" FAKE_STEAM_FRIENDS="$TF/mixed.tsv"
 tf_run nosteam "home 0; wait 1200; shot home; press r3" BANANA_STEAM=/nonexistent
 tf_check nosteam "press r3: nothing"
+# the PC games shelf (a Steam library: hundreds of games) is a tab of its own - Thor OLED's "Steam" - and its games
+# aren't entries of the Apps tab (the owner, 2026-11-23: "steam should have its own tab ... it lists all my games in
+# the app section")
+mkdir -p "$TF/roms/pc"; for g in Alpha Beta Gamma; do echo "steam = 1" > "$TF/roms/pc/$g.pc"; done
+tf_run pctab "home 0; shelves"
+tf_check pctab "shelves:.* pc(3)"
+appsWith=$(grep -a "shelves:" "$OUT/thor-fr-pctab.log" | sed -n 's/.* apps(\([0-9]*\)).*/\1/p')
+mv "$TF/roms/pc" "$TF/roms/pc.away"
+tf_run pctab-none "home 0; shelves"
+mv "$TF/roms/pc.away" "$TF/roms/pc"
+appsWithout=$(grep -a "shelves:" "$OUT/thor-fr-pctab-none.log" | sed -n 's/.* apps(\([0-9]*\)).*/\1/p')
+[ -n "$appsWith" ] && [ "$appsWith" = "$appsWithout" ] || { echo "FAIL thor friends (pctab): the PC games went into Apps too (Apps: $appsWith with three PC games, $appsWithout without)"; fail=1; }
+# a Steam game's play time is Steam's (pc/steam/library.tsv's third column, minutes), not the handheld's: the owner,
+# 2026-11-23. Alpha: 754 minutes on Steam; Beta not in the list: the handheld's own (none here, 0m)
+mkdir -p "$TF/pc/steam"; printf '1\tAlpha\t754\n' > "$TF/pc/steam/library.tsv"
+printf 'steam = 1\n' > "$TF/roms/pc/Alpha.pc"; printf 'steam = 2\n' > "$TF/roms/pc/Beta.pc"
+tf_run steamtime "home 0; shelves; lib 4 0; gameinfo; press right; gameinfo"
+tf_check steamtime "gameinfo: Alpha | .* | time 12h 34m"
+tf_check steamtime "gameinfo: Beta | .* | time 0m"
+rm -rf "$TF/roms/pc" "$TF/pc/steam/library.tsv"

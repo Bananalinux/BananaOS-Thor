@@ -77,6 +77,9 @@ elif [ "$app" = 480 ]; then
     echo " Done!"; echo "Got 3 licenses for account!"
     sleep 30
 else
+    # (a sign-in Steam no longer takes, as on the owner's Thor 2026-11-23: rejected; then, its token gone from the
+    # store, it asks for a password - with nothing to read it crashes)
+    if [ -e "$T/dl-rejected" ]; then echo "Logging 'u' into Steam3..."; echo "Access token was rejected (AccessDenied)."; echo "Unable to get steam3 credentials."; echo "Error: InitializeSteam failed"; exit 1; fi
     # (as DepotDownloader: every file made at its full size first, then filled)
     mkdir -p "$dir/bin"
     echo "Downloading depot 621"
@@ -170,6 +173,14 @@ sh "$S" install "$T/roms/Portal 2.pc" > "$T/inst.out" 2>&1 && bad "a download th
 [ "$(cat "$T/roms/Portal 2.pc")" = "steam = 620" ] || bad "a download that broke off wrote the entry: $(tr '\n' '|' < "$T/roms/Portal 2.pc")"
 [ "$(cat "$T/run/steam.progress")" = "620 42 failed the download did not finish" ] || bad "the progress of a download that broke off: $(cat "$T/run/steam.progress")"
 rm -f "$T/dl-fail"
+# a download sign-in Steam rejects: said in words the owner can act on (sign in again), not "no Windows build", the
+# entry as it was
+: > "$T/dl-rejected"
+sh "$S" install "$T/roms/Portal 2.pc" > "$T/inst.out" 2>&1 && bad "a rejected sign-in's download said it worked"
+[ "$(cat "$T/run/steam.progress")" = "620 0 failed Steam no longer takes the sign-in for downloads: sign in again in Settings > System > Accounts" ] ||
+    bad "the progress of a rejected sign-in: $(cat "$T/run/steam.progress")"
+[ "$(cat "$T/roms/Portal 2.pc")" = "steam = 620" ] || bad "a rejected sign-in wrote the entry"
+rm -f "$T/dl-rejected"
 # one stopped: said so (whatever line of the downloader's was still to be read), the entry as it was
 : > "$T/dl-hang"
 sh "$S" install "$T/roms/Portal 2.pc" > "$T/inst.out" 2>&1 & IP=$!

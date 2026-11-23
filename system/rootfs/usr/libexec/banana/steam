@@ -20,7 +20,9 @@
 #   steam code <code>         the Steam Guard code the login waits for
 #   steam cancel              stop a login, and tidy up what one that was killed left behind
 #   steam logout              forget the token
-#   steam library             the account's games as <Game>.pc entries on the shelf, then their box art
+#   steam library             the account's games as <Game>.pc entries on the shelf, then their box art; Steam's
+#                             own play time of each in pc/steam/library.tsv's third column (minutes), which the menu
+#                             shows for a Steam game instead of the handheld's
 #   steam install <file.pc>   download that game (its "steam = <app id>" line), then guess its program; how far it
 #                             is in /run/banana/steam.progress: <app id> <percent> downloading | done | failed <why>
 #                             | stopped. A download that didn't end well leaves the entry as it was: picking the
@@ -423,7 +425,7 @@ def call(path, data=None, **q):
 access = access.strip() or tok
 r = call("/IPlayerService/GetOwnedGames/v1/", access_token=access, steamid=sid, include_appinfo=1, include_played_free_games=1)
 for g in sorted(r.get("games", []), key=lambda g: g.get("name", "").lower()):
-    if g.get("name"): print("%d\t%s" % (g["appid"], g["name"].replace("\t", " ")))
+    if g.get("name"): print("%d\t%s\t%d" % (g["appid"], g["name"].replace("\t", " "), int(g.get("playtime_forever", 0) or 0)))
 ' > "$ST/library.new" 2>> "$LOG"
     fi
     if [ -s "$ST/library.new" ]; then mv "$ST/library.new" "$ST/library.tsv"
@@ -436,7 +438,7 @@ for g in sorted(r.get("games", []), key=lambda g: g.get("name", "").lower()):
     # an entry for each game that has none (by its app id: a renamed entry is still that game's)
     have=" $(cat "$ROMS"/*.pc 2>/dev/null | sed -n 's/^[[:space:]]*steam[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' | tr '\n' ' ')"
     n=0
-    while IFS="$(printf '\t')" read -r id name; do
+    while IFS="$(printf '\t')" read -r id name mins; do
         n=$((n + 1))
         case $have in *" $id "*) continue ;; esac
         f=$(fname "$name"); [ -n "$f" ] || f="Steam $id"
@@ -465,7 +467,13 @@ install)
     # knows neither afterwards), and "stop"'s flag (not the progress file: a line still in the pipe writes over it)
     END=$RUN/steam.end.$id
     STOP=$RUN/steam.stop.$id
-    rm -f "$END.rc" "$END.all" "$STOP"
+    rm -f "$END.rc" "$END.all" "$END.auth" "$STOP"
+    # (the downloader's own sign-in gone from its store: it would ask for a password nobody can type here, and crash -
+    # the owner's Thor, 2026-11-23. Said at once instead)
+    if [ -z "$(tokens | cut -f1 | grep -ix "$U")" ] && [ -z "$(tokens | cut -f2 | grep .)" ]; then
+        prog 0 failed Steam no longer takes the sign-in for downloads: sign in again in Settings \> System \> Accounts
+        die "no Steam sign-in for downloads: sign in again in Settings > System > Accounts"
+    fi
     prog 0 downloading
     { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 2>&1
       echo $? > "$END.rc"; } |
@@ -474,15 +482,21 @@ install)
             case $line in
             *[0-9].[0-9][0-9]%\ *) p=${line%%.*}; p=${p##* }; prog "${p:-0}" downloading ;;	# (" 42.17% <file>")
             Total\ downloaded:*) : > "$END.all" ;;
+            *"Access token was rejected"*|*"LogOn requires a username"*|*"Enter account password"*|*InvalidPassword*) : > "$END.auth" ;;
             esac
             case $line in Got\ *|Using\ *|Pre-allocating\ *|Validating\ *) ;; *) printf '%s\n' "$line" ;; esac
         done
-    rc=$(cat "$END.rc" 2>/dev/null); [ -f "$END.all" ] && all=1 || all=0
+    rc=$(cat "$END.rc" 2>/dev/null); [ -f "$END.all" ] && all=1 || all=0; [ -f "$END.auth" ] && auth=1 || auth=0
     p=$(cut -d' ' -f2 "$PROG" 2>/dev/null)
-    rm -f "$END.rc" "$END.all"
+    rm -f "$END.rc" "$END.all" "$END.auth"
     if [ -e "$STOP" ]; then
         rm -f "$STOP"; prog 0 stopped
         die "the download of $stem was stopped (what is on the card stays: picking it again goes on from there)"
+    fi
+    # (Steam no longer takes the downloader's sign-in: revoked, or run out - the owner's, 2026-11-23)
+    if [ $auth = 1 ]; then
+        prog 0 failed Steam no longer takes the sign-in for downloads: sign in again in Settings \> System \> Accounts
+        die "Steam rejected the sign-in for downloads: sign in again in Settings > System > Accounts"
     fi
     if [ -z "$(find "$dir" -type f -iname '*.exe' 2>/dev/null | head -n 1)" ]; then
         prog 0 failed nothing was downloaded

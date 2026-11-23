@@ -405,6 +405,9 @@ namespace banana
 		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
 		std::string qBottomSys;
 		bool textLarge = false;
+		// Text size Large for a wrapped text of the layout's size normal in width x height: a sixth larger when it fits
+		// there, else normal (screens.cpp; normal whenever Large is off)
+		float sizeFor(const std::string& t, float normal, float width, float height) const;
 		// a picture fitted into the box x, y, w, h (the 640 x 480 layout's units) on the screen being drawn: Files' preview
 		// of a screenshot or any PNG/JPEG (screens.cpp); false when it can't be read
 		bool drawPicture(const std::string& path, float x, float y, float w, float h);

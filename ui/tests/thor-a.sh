@@ -292,3 +292,14 @@ echo "saver 300 300" > "$Ta/run/backlight-push"
 ta_run rgdsbright2 "section Display & sound; rowkey top; press left" BANANA_BOARD=rgds
 grep -q '^set 0 ' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (rgds brightness): a pushed level present, the tool wasn't asked"; fail=1; }
 rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/backlight-push"
+
+# Text size Large in Files (its rows on the bottom screen, its page's explanation on the top) and in the first-time
+# setup (a slide's explanation, where it fits above the slide's own rows): each differs from Normal
+echo "text_size = large" >> "$Ta/data/settings.conf"
+ta_run fmlarge "filesat $Ta/screenshots; wait 200; shot fmlarge; setup; wait 200; shot sularge"
+sed -i '/^text_size/d' "$Ta/data/settings.conf"
+ta_run fmnormal "filesat $Ta/screenshots; wait 200; shot fmnormal; setup; wait 200; shot sunormal"
+ta_bigger() { [ "$(compare -metric AE "$OUT/thor-a-$1.png" "$OUT/thor-a-$2.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 500 ] 2>/dev/null || { echo "FAIL thor-a (text size): $3 not larger at Large"; fail=1; }; }
+ta_bigger fmlarge-bot fmnormal-bot "Files' rows"
+ta_bigger fmlarge-top fmnormal-top "Files' explanation"
+ta_bigger sularge-top sunormal-top "the setup's explanation"

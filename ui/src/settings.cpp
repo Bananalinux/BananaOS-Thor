@@ -7832,7 +7832,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			// (Home server paired: the pairing's own words are done with)
 			const bool msg = !message.empty() && !(sl == SL_HOME && !homeServer().empty());
 			if (sl == SL_STEAM && steamQrShown() && !steamQrRows.empty()) drawSteamQr(50, y);	// (the app's code and the steps instead)
-			else wrapped(msg ? message : help, 20, 50, y, 540, 4, p.muted);
+			else { const std::string& w = msg ? message : help; const float z = sizeFor(w, 20, 540, 312 - y - 6); wrapped(w, z, 50, y, 540, 4, p.muted); }	// (Text size Large where it fits: stream A)
 			y = 312;
 			if (sl == SL_WIFI && (testing || tLink >= 0))
 			{

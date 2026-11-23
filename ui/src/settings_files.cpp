@@ -1081,7 +1081,7 @@ namespace banana
 			ui->text(headerPath(t.label, 17, 420, true, 1.4f), true, 17, 170, 62, p.muted, true, 1.4f);
 			ui->text(ui->fit(t.title.empty() ? " " : t.title, true, 30, 420), true, 30, 170, 88, p.ink);
 			if (!t.accent.empty()) ui->text(ui->fit(t.accent, true, 22, 420), true, 22, 170, 130, p.accent);
-			ui->wrapped(t.help, 20, 50, 196, 540, t.meter ? 4 : 10, p.muted);
+			ui->wrapped(t.help, ui->sizeFor(t.help, 20, 540, t.meter ? 120 : 250), 50, 196, 540, t.meter ? 4 : 10, p.muted);	// (Text size Large where it fits)
 			if (t.meter)
 			{
 				ui->meter(50, 330, 540, t.fraction);
@@ -1115,10 +1115,11 @@ namespace banana
 				float lx = 38;
 				if (sub == FOLDER) { if (row.mark) ui->tick(38, y + 21, on ? p.onPick : p.accent); lx = 62; }
 				if (row.glyph >= 0) { glyph(row.glyph, lx, y + 19, c); lx += 30; }
-				std::string v = row.value.empty() ? "" : ui->fit(row.value, true, 19, 300);
-				float vw = v.empty() ? 0 : ui->text(v, true, 19, 0, 0, vc, false, 0, true);
-				{ Settings::AsNamed named(*ui, row.kind == R_ENTRY || row.kind == R_SERVER); ui->text(ui->fit(row.label, true, 20, 586 - vw - 16 - lx), true, 20, lx, y + 16, c); }	// (names as they are)
-				if (!v.empty()) ui->text(v, true, 19, 586 - vw, y + 17, vc);
+				const float lz = ui->textLarge ? 23 : 20, vz = ui->textLarge ? 22 : 19;	// (Text size Large: the rows' letters, in the same 56 px rows)
+				std::string v = row.value.empty() ? "" : ui->fit(row.value, true, vz, 300);
+				float vw = v.empty() ? 0 : ui->text(v, true, vz, 0, 0, vc, false, 0, true);
+				{ Settings::AsNamed named(*ui, row.kind == R_ENTRY || row.kind == R_SERVER); ui->text(ui->fit(row.label, true, lz, 586 - vw - 16 - lx), true, lz, lx, y + 16 - (lz - 20) / 2, c); }	// (names as they are)
+				if (!v.empty()) ui->text(v, true, vz, 586 - vw, y + 17 - (vz - 19) / 2, vc);
 			}
 			if (r.empty() && sub == FOLDER) ui->text(dir.empty() ? "Nothing to show." : "An empty folder.", true, 20, 38, 98, p.muted);
 			ui->drawChips(chips(r));

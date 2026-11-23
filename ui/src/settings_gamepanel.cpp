@@ -14,6 +14,7 @@
 #include "nds/pages.h"
 #include "nds/overlay.h"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1131,29 +1132,39 @@ namespace banana
 		return std::string(d && *d ? d : "/data/banana") + "/settings.conf";
 	}
 
+	// (the file read whole first: one that can't be read, an I/O error on the card, is left as it is instead of being
+	// replaced by the one line; the new one written, flushed and synced before it takes the old one's place)
 	void toggleMonitorStrip()
 	{
 		const std::string f = stripConf();
 		std::vector<std::string> lines;
 		bool on = false;
+		if (FILE* in = fopen(f.c_str(), "r"))
 		{
-			std::ifstream in(f);
-			for (std::string l; std::getline(in, l);)
+			char buf[1024];
+			while (fgets(buf, sizeof buf, in))
 			{
+				std::string l = buf;
+				while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
 				std::string k = l.substr(0, l.find('='));
 				while (!k.empty() && isspace((unsigned char)k.back())) k.pop_back();
 				if (k == "monitor_strip") { on = l.find("on", l.find('=')) != std::string::npos; continue; }
 				lines.push_back(l);
 			}
+			const bool bad = ferror(in);
+			fclose(in);
+			if (bad) return;
 		}
+		else if (errno != ENOENT) return;
 		lines.push_back(std::string("monitor_strip = ") + (on ? "off" : "on"));
 		const std::string tmp = f + ".strip";
-		{
-			std::ofstream out(tmp);
-			for (auto& l : lines) out << l << "\n";
-			if (!out) return;
-		}
-		rename(tmp.c_str(), f.c_str());
+		FILE* out = fopen(tmp.c_str(), "w");
+		if (!out) return;
+		bool ok = true;
+		for (auto& l : lines) ok = ok && fputs(l.c_str(), out) >= 0 && fputc('\n', out) != EOF;
+		ok = ok && fflush(out) == 0 && fsync(fileno(out)) == 0;
+		ok = fclose(out) == 0 && ok;
+		if (!ok || rename(tmp.c_str(), f.c_str()) != 0) unlink(tmp.c_str());
 	}
 
 	// on or off as the file says, looked at again when it changes

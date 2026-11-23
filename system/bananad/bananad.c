@@ -1019,8 +1019,12 @@ static void suspend_now(const char *why)
 		clock_gettime(CLOCK_BOOTTIME, &b0);	/* BOOTTIME counts the time asleep, MONOTONIC doesn't */
 		if (cycles == 0) sleep_log("sleep (%s): %.0f ms to suspend%s", why, (t_in - t0) * 1000, game ? ", game paused" : "");
 		rec_flush();	/* (the recording on the card before the sleep) */
-		int r = write_file("/sys/power/state", "mem");
-		int err = errno;
+		/* a signal while the write waits (banana-ui's SIGHUP after any settings change: its reload comes after the wake)
+		 * is not a suspend that failed: written again. Taken as a failure it fell back to s2idle, and with Power off
+		 * after sleeping due, shut the handheld down without sleeping (the sleep test's 9b/10 hung on it under load,
+		 * other tests' menus poking every bananad on the machine). SIGTERM (rcK) still ends it */
+		int r, err;
+		do { r = write_file("/sys/power/state", "mem"); err = errno; } while (r && err == EINTR && !stopping);
 		clock_gettime(CLOCK_BOOTTIME, &b1);
 		/* the RTC clears wakealarm when the alarm fires: set before, empty now, is the battery check's wake */
 		char pending[32];
@@ -1899,17 +1903,33 @@ static int quiet_scan(void)
 
 /* L2 and R2 as analog triggers (the AYN Thor's pad: ABS_Z and ABS_RZ, no BTN_TL2/BTN_TR2): pulled past 60 % of their
  * travel they are pressed, let back under 40 % released, and a press does what BTN_TL2/BTN_TR2 would (ra_button).
- * Only an axis that starts at its rest (min >= 0): a pad whose right stick is ABS_Z/ABS_RZ centres at 0 and is left
- * alone. trig_lo/trig_hi: the thresholds per device and axis, hi 0 for none. (BANANAD_TEST_TRIGGERS="<min> <max>": the
- * sleep test's FIFO pad has them, without the ioctls a FIFO can't answer) */
+ * Only on a board whose hardware profile says its pad has them (HW_ANALOG_TRIGGERS=yes, BANANA_ANALOG_TRIGGERS=1 through
+ * hw-env: the Thor), and only an axis that rests at its low end when it is opened (within a tenth of its travel): a
+ * generic pad's right stick on Z/Rz (DragonRise, DInput pads: 0-255 centred at 128) is never taken for a trigger, so
+ * the RG DS and any pad plugged in keep their sticks. trig_lo/trig_hi: the thresholds per device and axis, hi 0 for
+ * none. (BANANAD_TEST_TRIGGERS="<min> <max> <value>[,<min> <max> <value>]": the sleep test's FIFO pad's Z and Rz, the
+ * absinfo a FIFO can't report) */
 static int trig_lo[MAXDEV][2], trig_hi[MAXDEV][2], trig_on[MAXDEV][2];
+static int trig_board(void) { const char *e = getenv("BANANA_ANALOG_TRIGGERS"); return e && (!strcmp(e, "1") || !strcmp(e, "yes")); }
+/* an axis taken as a trigger: from 0 up, and at rest at its low end now */
+static int trig_axis(int i, int a, int mn, int mx, int value)
+{
+	if (mn < 0 || mx <= mn || value > mn + (mx - mn) / 10) return 0;
+	trig_lo[i][a] = mn + (mx - mn) * 4 / 10;
+	trig_hi[i][a] = mn + (mx - mn) * 6 / 10;
+	return 1;
+}
 static void trig_probe(int i, int fd)
 {
 	trig_hi[i][0] = trig_hi[i][1] = trig_on[i][0] = trig_on[i][1] = 0;
+	if (!trig_board()) return;
 	const char *t = getenv("BANANAD_TEST_TRIGGERS");
-	int mn, mx;
-	if (t && sscanf(t, "%d %d", &mn, &mx) == 2 && i == 0) {
-		for (int a = 0; a < 2; a++) { trig_lo[i][a] = mn + (mx - mn) * 4 / 10; trig_hi[i][a] = mn + (mx - mn) * 6 / 10; }
+	if (t && i == 0) {
+		int mn, mx, v;
+		for (int a = 0; a < 2 && t; a++) {
+			if (sscanf(t, "%d %d %d", &mn, &mx, &v) == 3) trig_axis(i, a, mn, mx, v);
+			t = strchr(t, ','); if (t) t++;
+		}
 		return;
 	}
 	unsigned long keys[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 }, abs[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 };
@@ -1920,9 +1940,7 @@ static void trig_probe(int i, int fd)
 		if (!(abs[codes[a] / (8 * sizeof(long))] >> (codes[a] % (8 * sizeof(long))) & 1)) continue;
 		if (keys[btns[a] / (8 * sizeof(long))] >> (btns[a] % (8 * sizeof(long))) & 1) continue;	/* (a digital one too: that one counts) */
 		struct input_absinfo ai;
-		if (ioctl(fd, EVIOCGABS(codes[a]), &ai) < 0 || ai.minimum < 0 || ai.maximum <= ai.minimum) continue;
-		trig_lo[i][a] = ai.minimum + (ai.maximum - ai.minimum) * 4 / 10;
-		trig_hi[i][a] = ai.minimum + (ai.maximum - ai.minimum) * 6 / 10;
+		if (ioctl(fd, EVIOCGABS(codes[a]), &ai) == 0) trig_axis(i, a, ai.minimum, ai.maximum, ai.value);
 	}
 }
 static void trig_event(int i, const struct input_event *e)
@@ -1938,6 +1956,14 @@ static void trig_event(int i, const struct input_event *e)
 		trig_on[i][a] = 0;
 		rec("button", "%s up (trigger)", a ? "r2" : "l2");
 	}
+}
+
+/* the AYN Thor (/etc/banana/board): the battery page's history is the Thor's, as the menu's own sampler */
+static int thor_board(void)
+{
+	char b[32] = "";
+	read_str("/etc/banana/board", b, sizeof b);
+	return !strncmp(b, "thor", 4);
 }
 
 /* on a monitor or TV (stream A's External display: the menu keeps /run/banana/docked while one is in use): no idle
@@ -2359,7 +2385,7 @@ int main(int argc, char **argv)
 			rec_minute();
 			/* the battery page's history (usr/libexec/banana/battery: the AYN Thor) while a game holds the display: the
 			 * menu samples each minute it is up, and isn't while a game plays */
-			if (game && access("/usr/libexec/banana/battery", X_OK) == 0) {
+			if (game && thor_board() && access("/usr/libexec/banana/battery", X_OK) == 0) {
 				char *a[] = { "/usr/libexec/banana/battery", "sample", NULL };
 				spawn_bg(a);
 			}

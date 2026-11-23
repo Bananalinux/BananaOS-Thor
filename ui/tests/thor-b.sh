@@ -152,3 +152,29 @@ if ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Tb/rft/t" "$Tb/rft/t.cpp" "$HER
     echo 60 > "$Tb/rft-run/refresh-ask"
     [ "$(BANANA_RUN="$Tb/rft-run" "$Tb/rft/t" "$Tb/rft")" = 60 ] || { echo "FAIL thor-b: the saver's 60 Hz not taken"; fail=1; }
 else echo "FAIL thor-b: the refresh check didn't build: $(tail -2 "$OUT/thor-b-rft.log")"; fail=1; fi
+
+# the menu pokes (SIGHUP) only a bananad of its own PID namespace: the sleep test's bananad, in a namespace of its own
+# on the same machine, was signalled by every headless test's settings change (root and unshare only: else skipped)
+if [ "$(id -u)" = 0 ] && command -v unshare >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
+    PK=$Tb/poke; mkdir -p "$PK"
+    printf '#include <signal.h>\n#include <stdio.h>\n#include <unistd.h>\nstatic const char *o;\nstatic void h(int s) { FILE *f = fopen(o, "a"); if (f) { fputs("HUP\\n", f); fclose(f); } (void)s; }\nint main(int c, char **v) { o = v[1]; signal(SIGHUP, h); for (int i = 0; i < 300; i++) sleep(1); return 0; }\n' > "$PK/b.c"
+    if cc -o "$PK/bananad" "$PK/b.c" 2>/dev/null; then
+        rm -f "$PK/same" "$PK/other"
+        "$PK/bananad" "$PK/same" & PS=$!
+        unshare -p -f "$PK/bananad" "$PK/other" & PO=$!
+        sleep 1
+        # (other menus on this machine, older ones, poke every bananad too: only judged when none did meanwhile)
+        quiet=1; [ -s "$PK/other" ] && quiet=0
+        tb_run poke "section Sleep & power; rowkey autosleep_minutes; press right; wait 200"
+        sleep 0.3
+        [ -s "$PK/same" ] || { echo "FAIL thor-b: the menu's own bananad wasn't poked"; fail=1; }
+        if [ $quiet = 1 ] && [ -s "$PK/other" ] && [ "$(wc -l < "$PK/other")" -ge "$(wc -l < "$PK/same")" ]; then echo "FAIL thor-b: a bananad in another PID namespace was poked"; fail=1; fi
+        kill $PS $PO 2>/dev/null; pkill -f "$PK/bananad" 2>/dev/null
+    fi
+fi
+
+# toggleMonitorStrip: a settings.conf that can't be read (an I/O error: here a link to /proc/self/mem, which reads EIO)
+# is left alone, not replaced by the strip's one line (the function before the game panel has looked: BANANA_DATA's)
+mkdir -p "$Tb/eio"; rm -f "$Tb/eio/settings.conf"; ln -s /proc/self/mem "$Tb/eio/settings.conf"
+tb_run strip-eio "togglestrip" BANANA_DATA="$Tb/eio"
+[ -L "$Tb/eio/settings.conf" ] || { echo "FAIL thor-b: an unreadable settings.conf was replaced by togglestrip"; fail=1; }

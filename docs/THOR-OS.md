@@ -274,6 +274,40 @@ touch; the keyboard's own layers have the arrows and Alt
 (Alt+Left goes back). The start page has an address and search box and bookmarks. It is the largest thing in the
 image (WebKit is about 60 MB on disk), and it uses no memory unless opened.
 
+## Battery, heat and sleep
+
+The battery, the fan, the speed and sleep (stream B of docs/THOR-VS-ANDROID.md). Each is on a Thor only, absent on an
+RG DS, and none of it has been tried on a Thor: each line says what to look at there.
+
+- **Battery page** (Sleep & power > Battery): the charge, the time left from the last ten minutes' draw (the driver's own
+  estimate until there is enough history), health (capacity left against the design), cycles, temperature, the power
+  now, a bar graph of the last 24 hours and each game's draw as watts and hours a full charge lasts at that pace.
+  `usr/libexec/banana/battery` reads qcom_battmgr's battery; the menu adds a line to `banana/battery-history` each
+  minute it is up, bananad while a game holds the display, `game.d/30-battery` counts each game on the battery. To look
+  at on a Thor: the driver's properties and the sign of its power.
+- **Stand-by instead of suspend** (thor.conf's `HW_STANDBY`): suspend on this chip is unproven, so asleep the handheld
+  stays awake and dark: panels off, the game stopped, Wi-Fi, Bluetooth and sound down, fan and stick lights off, each
+  CPU cluster at its lowest clock (`sleep.d/40-standby`); the power key or the lid brings everything back, Power off
+  after sleeping counts by the clock and a nearly empty battery shuts down cleanly. With the lid shut nothing else
+  wakes it. To look at on a Thor: what it draws in stand-by.
+- **Fan curve** (Fan, lights & speed > Fan curve): five points moved with the pad or a tap, the temperature it follows
+  (processor, graphics, the hottest), the temperature, fan % and rpm now. The last point is always 100 % and from
+  85 degrees the fan runs full whatever the curve says. `handheld fan custom` runs it on this image; ROCKNIX's own
+  custom curve doesn't read it. To look at on a Thor: the fan's rpm (`fan1_input`) and the zones' names.
+- **A game's profile** (the game page's Game profile row, the quick menu's tile): the fan, the stick lights, the
+  screens' brightness and the top screen's refresh for one game, put in force as it starts and Settings' own back when
+  it ends (`game.d/31-profile`, `backlight push/pop profile`); a wake in the game keeps it.
+- **Battery saver** (at 15, 20 or 30 %): stick lights off, the screens at half the owner's level, 60 Hz asked of the top
+  screen, games on lower clocks (`game.d/32-saver`), said in a notice; off on the charger. A wake keeps it.
+- **Charge limit** (80, 85, 90 % or full): only where the battery has `charge_control_end_threshold` (looked for when
+  Settings opens; this kernel's patches don't add it), put back at each start and wake. Charging past the battery
+  ("play from the charger") isn't offered: the kernel has no node for it.
+- **Monitor strip** (Monitor strip in games, or a Home combination): the processor, graphics, fan, watts, battery and
+  memory in the game panel's header while a one-screen game plays; **Performance log** writes the same every 2 s to
+  `banana/logs`.
+- **Memory** (System > Memory): the RAM in use, what zram holds and into how much, and the three largest programs.
+  Nothing to clean: nothing runs that isn't asked for.
+
 ## The two screens
 
 What the menu does with the panels beyond drawing on them (stream A of docs/THOR-VS-ANDROID.md). All of it is in

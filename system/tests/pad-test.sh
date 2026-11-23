@@ -113,5 +113,11 @@ check "$(sed -n '/^\[analog\]/,/^\[/p' "$F")" "$(sed -n '/^\[analog\]/,/^\[/p' "
 check "$(sed -n 's/^mapping_name = //p' "$F")" "$(sed -n 's/^[[:space:]]*gamepad-name = "\(.*\)";/\1/p' buildroot/board/thor/dts/qcs8550-ayn-common.dtsi)" "named as the pad (the file Flycast looks for: SDL_ and that name)"
 grep -q 'for f in "$T"/mappings/\*' system/rootfs/usr/libexec/banana/run-flycast; check $? 0 "run-flycast copies the image's mappings onto the card"
 
+echo "PPSSPP: ROCKNIX's controls.ini by place (PPSSPP's SDL front end: SDLJoystick.cpp gives SDL's A, the bottom button,"
+echo "NKCODE_BUTTON_2 = 189; B, the right one, 190; X, the left one, 191; Y, the top one, 188: KeyCodes.h)"
+PC=buildroot/package/ppsspp/config/PSP/SYSTEM/controls.ini
+pp() { sed -n "s/^$1 = 10-\([0-9]*\)$/\1/p" "$PC"; }
+check "$(pp Cross) $(pp Circle) $(pp Square) $(pp Triangle)" "189 190 191 188" "Cross bottom, Circle right, Square left, Triangle top: the PlayStation's places, as RetroArch's PlayStation, whatever the Layout"
+
 echo "pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

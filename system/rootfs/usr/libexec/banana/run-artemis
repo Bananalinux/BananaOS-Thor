@@ -13,7 +13,8 @@
 #                                        (kbps), "fps", "resolution" (1920x1080), "codec" (auto, H.264, HEVC, AV1),
 #                                        "pacing" (latency, balanced, smoothest), "lowlatency" (off: the Snapdragon
 #                                        low-latency clock off for it); for timed test runs "seconds" (the stream
-#                                        ends after that long, the app left running) and "panel_page" (the bottom
+#                                        ends after that long, the app left running), "top_idle" (seconds of a still
+#                                        picture and no input before the top screen goes black) and "panel_page" (the bottom
 #                                        screen's page to open on); "test = yes": the Test stream (a
 #                                        synthetic clip from Artemis' bundle through its decoder, screens and menu,
 #                                        no PC needed; its numbers in a notice after)
@@ -29,7 +30,7 @@
 # screen on their screens (sway rules, once per sway), the Wi-Fi's power saving off (it delays packets by tens of ms)
 # and put back after, the menu told that the Home button is Artemis' own ($BANANA_RUN/home-own, while the stream runs),
 # a stream ended by the bottom screen's menu (exit 75: a new bitrate, frame rate or pacing, or another app named in
-# $BANANA_RUN/artemis-next) started again, and the stream's numbers in a notice after it (artemis-tool summary;
+# $BANANA_RUN/artemis-next) started again, a stream whose connection was lost (exit 76) connected again (3 times), and the stream's numbers in a notice after it (artemis-tool summary;
 # summary = no in settings.conf for none), and the OLED panel refresh on both screens after a stream of 30 minutes or
 # more, or when the bottom screen's menu asked for one ($BANANA_RUN/artemis-refresh; refresh_after = <minutes> in
 # settings.conf, 0 for never).
@@ -105,17 +106,25 @@ run() {
     sway_rules
     wifi_fast
     export ARTEMIS_WINDOW_TITLE=Artemis ARTEMIS_HOME_OWN_FILE="$RUN/home-own" ARTEMIS_NEXT_APP_FILE="$RUN/artemis-next"
-    export ARTEMIS_REFRESH_FILE="$RUN/artemis-refresh"
+    export ARTEMIS_REFRESH_FILE="$RUN/artemis-refresh" ARTEMIS_RECONNECT=1
     rm -f "$RUN/artemis-next" "$RUN/artemis-refresh"
     t0=$(date +%s)
     # (ended from outside - the menu's Quit game, a shutdown: the Wi-Fi and the Home button put back all the same)
     trap 'rm -f "$RUN/home-own"; wifi_back; exit 143' TERM INT HUP
-    n=0
+    n=0; lost=0
     while :; do
         [ -n "$fs_pid" ] && kill "$fs_pid" 2>/dev/null
         full_screen
         "$A" "$@"
         rc=$?
+        # (76: the connection was lost mid-stream - a Wi-Fi blip: connected again, three times at most, a notice each)
+        if [ $rc = 76 ] && [ "$1" = stream ] && [ $lost -lt 3 ]; then
+            lost=$((lost + 1))
+            note "Artemis: connection lost" "Connecting to $2 again ($lost of 3)..."
+            sleep 2
+            awake "$2"
+            continue
+        fi
         # (75: the bottom screen's menu changed the bitrate, frame rate or pacing, or picked another app; the stream
         # starts again, a few times at most)
         [ $rc = 75 ] && [ "$1" = stream ] && [ $n -lt 8 ] || break
@@ -147,6 +156,7 @@ run() {
     rm -f "$RUN/home-own"
     wifi_back
     [ $rc = 75 ] && rc=0
+    [ $rc = 76 ] && { note "Artemis: the connection to $2 was lost" "It didn't come back after three tries."; rc=1; }
     return $rc
 }
 
@@ -233,6 +243,12 @@ status)
         clip=${A%/*}/share/test-1080p60.264
         [ -f "$clip" ] || { note "Artemis: no test stream" "This Artemis has no share/test-1080p60.264."; exit 1; }
         export ARTEMIS_LOCAL_STREAM="$clip" ARTEMIS_LOCAL_SECONDS=${ARTEMIS_LOCAL_SECONDS:-20}
+        # (the test tile's keys: fps - the clip fed at that rate -, seconds, lowlatency, panel_page, pacing)
+        v=$(val fps "$1"); case $v in ''|*[!0-9]*) ;; *) export ARTEMIS_LOCAL_FPS=$v ;; esac
+        v=$(val seconds "$1"); case $v in ''|*[!0-9]*) ;; *) export ARTEMIS_LOCAL_SECONDS=$v ;; esac
+        [ "$(val lowlatency "$1")" = off ] && export ARTEMIS_IRIS_BOOST=0
+        v=$(val panel_page "$1"); case $v in stats|touchpad|keyboard|menu|bitrate|fps|pacing|apps) export ARTEMIS_PANEL_PAGE=$v ;; esac
+        case $(val pacing "$1") in latency|balanced|smoothest) export ARTEMIS_LOCAL_PACING=$(val pacing "$1") ;; esac
         run
         exit $?
     fi
@@ -249,6 +265,7 @@ status)
     v=$(val codec "$tile"); case $v in auto|H.264|HEVC|AV1) set -- "$@" --video-codec "$v" ;; esac
     v=$(val seconds "$tile"); case $v in ''|*[!0-9]*) ;; *) export ARTEMIS_STREAM_SECONDS=$v ARTEMIS_LOCAL_SECONDS=$v ;; esac
     [ "$(val lowlatency "$tile")" = off ] && export ARTEMIS_IRIS_BOOST=0
+    v=$(val top_idle "$tile"); case $v in ''|*[!0-9]*) ;; *) export ARTEMIS_TOP_IDLE_S=$v ;; esac
     v=$(val panel_page "$tile"); case $v in stats|touchpad|keyboard|menu|bitrate|fps|pacing|apps) export ARTEMIS_PANEL_PAGE=$v ;; esac
     case $(val pacing "$tile") in
     latency) set -- "$@" --no-vsync --no-frame-pacing ;;

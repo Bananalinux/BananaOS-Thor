@@ -107,7 +107,7 @@ printf '#!/bin/sh
 echo "$@" >> "%s/mouse.calls"
 exec sleep 30
 ' "$T" > "$T/mx/banana-pad"; chmod +x "$T/mx/banana-pad"
-hook() { BANANA_LIBEXEC=$T/mx BANANA_DATA=$T/md BANANA_RUN=$T/mr sh "$M" "$@"; }
+hook() { BANANA_LIBEXEC=$T/mx BANANA_DATA=$T/md BANANA_RUN=$T/mr sh "$M" "$@"; sleep 0.2; }	# (the stand-in started in the background writes its line)
 alive() { [ -n "$1" ] && [ -r "/proc/$1/stat" ] && [ "$(cut -d" " -f3 "/proc/$1/stat")" != Z ] && echo alive || echo gone; }
 running() { [ -f "$T/mr/pad-mouse.pid" ] && kill -0 "$(cat "$T/mr/pad-mouse.pid")" 2>/dev/null && echo yes || echo no; }
 echo "stick_mouse = off" > "$T/md/settings.conf"
@@ -141,6 +141,21 @@ print(sum(1 for i in range(0, len(d), 24) if struct.unpack("llHHi", d[i:i + 24])
 "$P" remap "x" 2>/dev/null; check $? 2 "not a mapping: refused"
 check "$(BANANA_PAD_DEV=$T/dev "$P" remap "304=305" 2>&1; echo $?)" "banana-pad: no pad
 1" "no pad: says so and ends"
+
+echo "the remapper's rumble: a game's plays and stops on the uinput pad as the real pad's effect numbers"
+# (EV_FF events as a game writes them: effect 0 played, effect 1 never uploaded, the gain, effect 0 stopped)
+python3 -I -c '
+import struct, sys
+with open(sys.argv[1], "wb") as f:
+    for c, v in ((0, 1), (1, 1), (0x60, 0x7000), (0x61, 0), (0, 0)):
+        f.write(struct.pack("llHHi", 0, 0, 0x15, c, v))
+' "$T/ffin"
+BANANA_PAD_FFIN=$T/ffin BANANA_PAD_FFOUT=$T/ffout BANANA_PAD_FFMAP="0=3 2=5" "$P" remap "304=305"
+check "$(python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+print(" ".join("%d:%d=%d" % (t, c, v) for _, _, t, c, v in (struct.unpack("llHHi", d[i:i + 24]) for i in range(0, len(d), 24))))' "$T/ffout")" \
+    "21:3=1 21:96=28672 21:97=0 21:3=0" "effect 0 is the pad's 3, played and stopped; one never uploaded dropped; gain and autocentre as they are"
 
 echo "game.d/42-remap: only for a mapping that changes something, let go under the menu and taken again, never on ROCKNIX"
 H=system/rootfs/usr/libexec/banana/game.d/42-remap

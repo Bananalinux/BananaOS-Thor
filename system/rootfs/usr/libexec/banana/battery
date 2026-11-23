@@ -14,11 +14,15 @@
 #   battery limit-caps      "limit" where the kernel can stop charging at a level (charge_control_end_threshold)
 #   battery limit [percent] charging stops at 80, 85, 90 or 100 (no limit) %; without one, settings.conf's charge_limit
 #                           (handheld boot: at the start and after each sleep)
+#   battery saver-check     (after each sample) the battery saver: on at settings.conf's battery_saver level (15, 20
+#                           or 30 %) on the battery, the stick lights off and the games on lower clocks
+#                           (game.d/32-saver), said in a notice; off again on the charger or when the setting is off
 #   battery games           those lines, the most recent first, with hours a full charge lasts at that draw appended
 # (host tests: BANANA_SYS for /sys, BANANA_DATA, BANANA_RUN, BANANA_NOW for the clock)
 SYS=${BANANA_SYS:-/sys}
 DATA=${BANANA_DATA:-/data/banana}
 RUN=${BANANA_RUN:-/run/banana}
+LX=${BANANA_LIBEXEC:-/usr/libexec/banana}
 H=$DATA/battery-history
 G=$DATA/battery-games
 now() { if [ -n "$BANANA_NOW" ]; then echo "$BANANA_NOW"; else date +%s; fi; }
@@ -86,6 +90,7 @@ sample)
     echo "$n $p $m $st" >> "$H" || exit 0
     # two days kept (about 2880 lines): cut back to that once it is a quarter over
     if [ "$(wc -l < "$H")" -gt 3600 ]; then tail -n 2880 "$H" > "$H.new" && mv -f "$H.new" "$H"; fi
+    "$0" saver-check
     ;;
 history)
     h=${2:-24}; case $h in ''|*[!0-9]*) h=24 ;; esac
@@ -121,6 +126,26 @@ game-end)
     os=${old%	*}; om=${old#*	}; num "$os" || os=0; num "$om" || om=0
     { awk -F'\t' -v r="$rom" '$1 != r' "$G" 2>/dev/null; printf '%s\t%s\t%s\t%s\n' "$rom" "$sys" $((os + secs)) $((om + mwh)); } > "$G.new" && mv -f "$G.new" "$G"
     ;;
+saver-check)
+    [ -n "$B" ] || exit 0
+    lv=$(sed -n 's/^[[:space:]]*battery_saver[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    p=$(rd "$B/capacity"); st=$(rd "$B/status")
+    note() { [ -x "$LX/notify" ] && "$LX/notify" --icon battery "$1" "$2" >/dev/null 2>&1; :; }
+    if [ -f "$RUN/saver" ]; then
+        # off: on the charger, or the setting turned off
+        case $lv in 15|20|30) on_charger || [ "$st" = Full ] || exit 0 ;; esac
+        rm -f "$RUN/saver"
+        l=$(sed -n 's/^[[:space:]]*leds[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+        [ -x "$LX/handheld" ] && "$LX/handheld" leds "${l:-system}"
+        note "Battery saver off" "The lights and the games' speed are back."
+    else
+        case $lv in 15|20|30) ;; *) exit 0 ;; esac
+        num "$p" && [ "$p" -le "$lv" ] && [ "$st" = Discharging ] && ! on_charger || exit 0
+        mkdir -p "$RUN"; echo "$lv" > "$RUN/saver"
+        [ -x "$LX/handheld" ] && "$LX/handheld" leds off
+        note "Battery saver on" "At $p %: the stick lights off and games on lower clocks until the charger is in."
+    fi
+    ;;
 limit-caps)
     [ -n "$B" ] && [ -e "$B/charge_control_end_threshold" ] && echo limit
     ;;
@@ -146,6 +171,6 @@ games)
     awk -F'\t' -v full="$full" '{ l[NR] = $0; s[NR] = $3; m[NR] = $4 }
         END { for (i = NR; i >= 1; i--) { h = (m[i] > 0 && full > 0) ? (full / 1000 * 3.87) / (m[i] * 3600 / s[i]) : 0; printf "%s\t%.1f\n", l[i], h } }' "$G"
     ;;
-*) echo "battery info | sample | history [hours] | game-start <system> <rom> | game-end | games | limit-caps | limit [percent]" >&2; exit 2 ;;
+*) echo "battery info | sample | history [hours] | game-start <system> <rom> | game-end | games | saver-check | limit-caps | limit [percent]" >&2; exit 2 ;;
 esac
 exit 0

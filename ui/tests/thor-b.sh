@@ -57,10 +57,14 @@ tb_check battery-rgds "batterypage none"
 # B1: Charge limit, where the battery tool says the kernel has one (limit-caps): the row, a change calls "battery limit";
 # Battery's row opens the page
 D="press down; press down; press down; press down; press down; press down; press down"
-tb_run limit "section Sleep & power; $D; rowstate; press left; wait 300; rowstate; press down; press a; batterystate"
+tb_run limit "section Sleep & power; $D; rowstate; press left; wait 300; rowstate; press down; rowstate; press right; rowstate; press down; press a; batterystate"
 tb_check limit "rowstate: row .*|Charge limit|charge_limit|.*|Full|choice"
 tb_check limit "rowstate: row .*|Charge limit|charge_limit|.*|90%|choice"
 tb_check limit "batterystate: .*percent=72"
 sleep 0.3
 grep -qx "limit 90" "$Tb/battery-calls" 2>/dev/null || { echo "FAIL thor-b: no 'battery limit 90' ($(cat "$Tb/battery-calls" 2>/dev/null))"; fail=1; }
 grep -q "^charge_limit *= *90" "$Tb/data/settings.conf" || { echo "FAIL thor-b: charge_limit not kept"; fail=1; }
+# B5: Battery saver's row (the work is battery saver-check's: system/tests/battery-test.sh)
+tb_check limit "rowstate: row .*|Battery saver|battery_saver|.*|Off|choice"
+tb_check limit "rowstate: row .*|Battery saver|battery_saver|.*|At 15%|choice"
+grep -q "^battery_saver *= *15" "$Tb/data/settings.conf" || { echo "FAIL thor-b: battery_saver not kept"; fail=1; }

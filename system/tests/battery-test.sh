@@ -72,6 +72,25 @@ BANANA_LIBEXEC=$L BANANA_TOOLS="$T/none" ROCKNIX_SETTINGS= sh "$L/handheld" boot
 for p in "$T"/run/*.pid; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; done
 [ "$(cat "$B/charge_control_end_threshold")" = 90 ] || bad "handheld boot: limit $(cat "$B/charge_control_end_threshold")"
 bt limit 100; [ "$(cat "$B/charge_control_end_threshold") $(cat "$B/charge_control_start_threshold")" = "100 95" ] || bad "limit 100"
+# the battery saver: on at its level on the battery (lights off, a notice), games on powersave meanwhile, off on the
+# charger (the owner's lights back); nothing with the setting off
+S=$T/saver; mkdir -p "$S"
+for t in handheld notify; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$t" "$S" > "$S/$t"; chmod +x "$S/$t"; done
+sv() { BANANA_LIBEXEC="$S" BANANA_NOW=$NOW sh "$L/battery" "$@"; }
+printf 'battery_saver = off\nleds = blue\n' > "$T/data/settings.conf"; echo 12 > "$B/capacity"; echo Discharging > "$B/status"
+sv saver-check; [ -f "$T/run/saver" ] && bad "saver on with the setting off"
+printf 'battery_saver = 20\nleds = blue\n' > "$T/data/settings.conf"; echo 25 > "$B/capacity"
+sv saver-check; [ -f "$T/run/saver" ] && bad "saver on at 25 % for a 20 % level"
+echo 20 > "$B/capacity"; NOW=$((NOW + 120)); sv sample
+[ -f "$T/run/saver" ] || bad "saver not on at 20 % (from sample)"
+grep -qx "handheld leds off" "$S/calls" && grep -q "^notify --icon battery Battery saver on" "$S/calls" || bad "saver on: $(tr '\n' '|' < "$S/calls")"
+mkdir -p "$T/g"; printf '#!/bin/sh\necho "perf $*" >> "%s/calls"\n' "$S" > "$T/g/perf"; chmod +x "$T/g/perf"
+BANANA_PERF="$T/g/perf" sh "$L/game.d/32-saver" start psx /roms/a.chd; grep -qx "perf powersave" "$S/calls" || bad "a game's start in saver: no powersave"
+: > "$S/calls"; sv saver-check; [ -s "$S/calls" ] && bad "saver-check again did something: $(cat "$S/calls")"
+echo 1 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Charging > "$B/status"
+sv saver-check; [ ! -f "$T/run/saver" ] && grep -qx "handheld leds blue" "$S/calls" || bad "saver off on the charger: $(tr '\n' '|' < "$S/calls")"
+: > "$S/calls"; BANANA_PERF="$T/g/perf" sh "$L/game.d/32-saver" start psx /roms/a.chd; [ -s "$S/calls" ] && bad "powersave with the saver off"
+echo 0 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Discharging > "$B/status"; echo 72 > "$B/capacity"
 # no battery (a handheld on mains, or a kernel without the driver): nothing printed, nothing written
 rm -rf "$T/data"; mkdir -p "$T/none"
 [ -z "$(BANANA_SYS="$T/none" bt info)" ] || bad "info without a battery"

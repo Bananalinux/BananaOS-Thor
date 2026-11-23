@@ -1184,6 +1184,11 @@ namespace banana
 			add("Sleep & power", "moon", "Charge limit", "Charging stops at this level: a battery kept below full lasts more years.", menu, "charge_limit", { "80%", "85%", "90%", "Full" }, { "80", "85", "90", "100" });
 			items.back().hints = { "Best for a handheld that lives on the charger.", "Charging stops at 85%.", "Charging stops at 90%.", "No limit: charged to full." };
 		}
+		if (batteryPage())
+		{
+			add("Sleep & power", "moon", "Battery saver", "Low on battery: the stick lights off and games on lower clocks, until the charger is in.", menu, "battery_saver", { "Off", "At 15%", "At 20%", "At 30%" }, { "off", "15", "20", "30" });
+			items.back().hints = { "Never on by itself.", "On at 15% on the battery.", "On at 20% on the battery.", "On at 30% on the battery." };
+		}
 		if (batteryPage()) add("Sleep & power", "moon", "Battery", "The charge, the battery's health, the last day and what each game draws.", "", "battery_page", {}, {}, Item::PAGE);
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (stream D: its rows; they come last on their page unless ORDER names them)

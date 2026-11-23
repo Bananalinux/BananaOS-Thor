@@ -6,7 +6,7 @@
 #   gpu=<percent busy, where the driver says>   gpu_mhz=<its clock>   gpu_c=<the hottest GPU zone>
 #   mem_used_mb=  mem_total_mb=  mem_pct=
 #   power_mw=<into the battery, negative out of it>   power_state=<Charging | Discharging | Full ...>   battery=<percent>
-#   fan_pct=<the fan's drive, 0-100>
+#   fan_pct=<the fan's drive, 0-100>   fan_rpm=<its speed, where it has a tach>
 #   sysstat --log <file> [seconds]   the same every few seconds (2), a line each onto the file: "<time> name=value...",
 #                                    for comparing settings over a game; until it is stopped (its pid in
 #                                    <run>/sysstat-log.pid; "sysstat --log stop" stops it)
@@ -79,5 +79,5 @@ for b in "$SYS"/class/power_supply/*; do
     case $st in Discharging) [ "$mw" -gt 0 ] && mw=$((0 - mw)) ;; Charging|Full) [ "$mw" -lt 0 ] && mw=$((0 - mw)) ;; esac
     echo "power_mw=$mw"; break
 done
-for f in "$SYS"/class/hwmon/hwmon*/pwm1; do v=$(rd "$f"); [ -n "$v" ] && { echo "fan_pct=$((v * 100 / 255))"; break; }; done
+for f in "$SYS"/class/hwmon/hwmon*/pwm1; do v=$(rd "$f"); [ -n "$v" ] && { echo "fan_pct=$((v * 100 / 255))"; r=$(rd "${f%/*}/fan1_input"); [ -n "$r" ] && echo "fan_rpm=$r"; break; }; done
 exit 0

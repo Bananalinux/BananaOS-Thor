@@ -13,4 +13,6 @@ namespace banana
 	int pickRefresh(const std::vector<ModeRate>& modes, int w, int h, int want);
 	// the refresh settings.conf asks of the top screen (dataDir's, else BANANA_DATA's, else /data/banana's): 0 for auto
 	int refreshWanted(const std::string& dataDir = "");
+	// Display & sound > Games on the monitor when docked (settings.conf games_on_monitor: on, off; the same file)
+	bool gamesOnMonitor(const std::string& dataDir = "");
 }

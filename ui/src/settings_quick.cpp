@@ -131,6 +131,7 @@ namespace banana
 		if (!gRomFile.empty() && access(((getenv("BANANA_LIBEXEC") && *getenv("BANANA_LIBEXEC") ? std::string(getenv("BANANA_LIBEXEC")) : std::string("/usr/libexec/banana")) + "/refresh-for").c_str(), X_OK) == 0) qRows.push_back(-5);
 		if (screenshot && !gRomFile.empty()) qRows.push_back(-3);	// (Screenshot: both screens as one picture, the game's where it can be read)
 		// (stream B: its rows and tiles of the quick menu)
+		if (!gRomPath.empty() && gameProfiles()) qRows.push_back(-6);	// (Game profile: its own page, this game's fan, lights, screens)
 		// (stream C: its rows and tiles of the quick menu)
 		// (stream D: its rows and tiles of the quick menu)
 		qSel = 0;
@@ -146,6 +147,7 @@ namespace banana
 		for (int q : qRows)
 		{
 			if (q == -3) { r += " screenshot"; continue; }
+			if (q == -6) { r += " profile"; continue; }	// (stream B)
 			if (q == -5) { const std::string v = perGame("per-game-refresh.conf", gRomFile); r += " refresh=" + (v.empty() ? std::string("system") : v); continue; }
 			if (q == -4) { r += " bottom_screen=" + getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); continue; }
 			if (q == -2) { r += " quit"; continue; }
@@ -161,6 +163,7 @@ namespace banana
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
 		if (q == -3) { close(); if (screenshot) screenshot(); return CLOSED; }
+		if (q == -6) { openGameProfile(gRomPath, gStateName); return MOVED; }	// (stream B: the game's profile)
 		if (q == -5)
 		{
 			// the system's (nothing kept), 60, 120 in turn, for this game: from its next start
@@ -354,6 +357,7 @@ namespace banana
 			if (q == -5) { label = "Refresh rate"; const std::string v = perGame("per-game-refresh.conf", gRomFile); value = v.empty() ? "System's" : v + " Hz"; } else
 			if (q == -4) { label = "Bottom screen"; const std::string v = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); value = v == "on" ? "Lit" : v == "off" ? "Dark" : "Auto"; } else
 			if (q == -3) { label = "Screenshot"; value = ""; } else
+			if (q == -6) { label = "Game profile"; value = "Fan, lights, screens"; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
@@ -374,6 +378,7 @@ namespace banana
 				const Item& it = q < 0 ? tmp : items[q];
 				if (q < 0) { tmp.key = q == -2 ? "quit" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				if (q == -3) tmp.key = "screenshot";
+				if (q == -6) tmp.key = "sliders";	// (stream B)
 				if (q == -4) tmp.key = "bottom_screen";
 				if (q == -5) tmp.key = "refresh";
 				tmp.label = label;
@@ -522,6 +527,7 @@ namespace banana
 			if (q == -5) { label = "Refresh rate"; const std::string v = perGame("per-game-refresh.conf", gRomFile); value = v.empty() ? "System's" : v + " Hz"; g = "fast"; lit = !v.empty(); } else
 			if (q == -4) { label = "Bottom screen"; const std::string v = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); value = (v == "on" ? "Lit" : v == "off" ? "Dark" : "Auto"); g = "toggle"; lit = v != "auto"; } else
 			if (q == -3) { label = "Screenshot"; value = "Both screens"; g = "save"; lit = false; } else
+			if (q == -6) { label = "Game profile"; value = "This game's"; g = "sliders"; lit = false; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else

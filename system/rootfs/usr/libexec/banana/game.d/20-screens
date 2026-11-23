@@ -7,7 +7,8 @@
 #   on    always lit;  off  always dark
 # game.d/20-screens <start|end|held|resumed> <system> <rom>: start darkens it (backlight off 1, which remembers the
 # level), held lights it for the menu over the game, resumed decides again (the tile may have changed it) and end
-# lights it, or leaves it dark when Screens in the menu is Top only (settings.conf screens = top).
+# lights it, or leaves it dark when Screens in the menu is Top only (settings.conf screens = top); with Bottom only the
+# top screen is lit for the game and dark again after it.
 # Its marks: $RUN/screens-dark while this hook keeps it dark, $RUN/screens-game the game's system (the tile's).
 DATA=${BANANA_DATA:-/data/banana}
 RUN=${BANANA_RUN:-/run/banana}
@@ -42,6 +43,8 @@ dark() {
 case $1 in
 start)
     mkdir -p "$RUN"; echo "$2" > "$RUN/screens-game"
+    # (Screens in the menu, Bottom only: the top screen, dark in the menu, lit for the game; dark again at its end)
+    [ "$(conf screens)" = bottom ] && "$LIB/backlight" on 0 >/dev/null 2>&1
     rm -f "$mark"
     [ -n "$rocknix" ] && exit 0
     if dark "$2" "$3"; then : > "$mark"; "$LIB/backlight" off 1 >/dev/null 2>&1; fi
@@ -53,6 +56,7 @@ resumed)
     elif [ -f "$mark" ]; then rm -f "$mark"; "$LIB/backlight" on 1 >/dev/null 2>&1; fi ;;
 end)
     rm -f "$RUN/screens-game"
+    [ "$(conf screens)" = bottom ] && "$LIB/backlight" off 0 >/dev/null 2>&1
     if [ "$(conf screens)" = top ]; then rm -f "$mark"; "$LIB/backlight" off 1 >/dev/null 2>&1
     elif [ -z "$rocknix" ] && [ -f "$mark" ]; then rm -f "$mark"; "$LIB/backlight" on 1 >/dev/null 2>&1; fi ;;
 esac

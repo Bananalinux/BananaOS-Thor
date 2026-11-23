@@ -45,5 +45,11 @@ run set 0 700; run set 1 400
 run push saver 300 200; run set 0 800; check "$(lv)" "800 200" "the owner's top shown at once, the bottom still pushed"
 run pop saver; check "$(lv)" "800 400" "popped: the owner's levels, no jump back"
 check "$(cat "$T/data/backlight")" "800 400" "banana/backlight: the owner's"
+# set on a screen a game darkened (backlight off): the panel stays dark, the level is kept as the owner's and "on"
+# after the game brings it (a 2026-11 review: it lit the dark screen)
+run set 1 400; run off 1
+run set 1 600; check "$(lv | cut -d' ' -f2)" 0 "set on a darkened screen: still dark"
+check "$(cut -d' ' -f2 "$T/data/backlight")" 600 "...its level kept as the owner's"
+run on 1; check "$(lv | cut -d' ' -f2)" 600 "on: the owner's new level"
 echo "backlight-push-test: $passed passed, $failed failed"
 [ $failed = 0 ]

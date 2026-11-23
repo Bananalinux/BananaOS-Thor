@@ -302,5 +302,26 @@ done
 fn "$L/run-retroarch" font_size
 check "$(font_size 480) $(font_size 768) $(font_size 1080) $(font_size '')" "24 36 48 24" "RetroArch's message font: 24 at 480 lines, 36 at 768, 48 on the Thor"
 
+echo "run-drastic: the panels' refresh from the top screen's CRTC (the Thor's top at 120 Hz, its bottom at 60)"
+fn "$L/run-drastic" refresh
+DF=$T/debugfs; mkdir -p "$DF/dri/0"
+cat > "$DF/dri/0/state" <<'ST'
+crtc[83]: crtc-0
+	enable=1
+	mode: "1080x1240": 60 89400 1080 1100 1110 1130 1240 1260 1262 1318 0x48 0x0
+crtc[84]: crtc-1
+	enable=1
+	mode: "1080x1920": 120 270000 1080 1100 1110 1130 1920 1940 1942 1991 0x48 0x0
+connector[33]: DSI-1
+	crtc=crtc-0
+connector[35]: DSI-2
+	crtc=crtc-1
+ST
+check "$(BANANA_DEBUGFS=$DF DSFLIP_TOP=DSI-2 refresh)" "120.0091" "the top's CRTC (crtc-1): 120 Hz"
+check "$(BANANA_DEBUGFS=$DF DSFLIP_TOP=DSI-1 refresh)" "60.0266" "the other connector: its own 60"
+sed -i '/^connector/,$d' "$DF/dri/0/state"
+check "$(BANANA_DEBUGFS=$DF DSFLIP_TOP=DSI-2 refresh)" "60.0266" "no connector lines: the first mode, as before"
+check "$(BANANA_DEBUGFS=$T/none refresh)" "60" "no state: 60"
+
 echo "launchers-test: $passed passed, $failed failed"
 [ $failed = 0 ]

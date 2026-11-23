@@ -24,5 +24,8 @@ namespace banana
 	// settings.conf wallpaper_top / wallpaper_bottom: a file of banana/wallpapers on the card, the data folder's
 	// wallpapers). The layout's hooks wall.top and wall.bottom read these paths ("" none); loadWallpapers sets them
 	extern std::string wallpaperPath[2];
+	// Night light during a game (the menu's game loops, every second at most): the tints at this moment to the display
+	// (Display::retintGame); true when the menu's own screen must be drawn again
+	bool gameNightTick(class Display& disp, const std::string& dataDir);
 	void loadWallpapers(const std::string& dataDir);
 }

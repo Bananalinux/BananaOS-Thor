@@ -6,7 +6,8 @@
 # the maximum; banana/backlight keeps "<top> <bottom>" (Settings writes it, as on BananaOS).
 #   backlight names                 "<top> <bottom>" (sysfs names; "-" for one there isn't)
 #   backlight get <0|1>             screen 0 (top) or 1 (bottom)'s level now, in thousandths
-#   backlight set <0|1> <0-1000>    one screen's level (kept in banana/backlight; the screen taken back from pushes)
+#   backlight set <0|1> <0-1000>    the owner's level for one screen (kept in banana/backlight; the screen taken back
+#                                   from pushes; a screen a game darkened isn't lit, its level shown at "on")
 #   backlight restore               both as banana/backlight keeps them (the menu's start)
 #   backlight off <0|1> / on <0|1>  a screen dark for a game that doesn't use it, and back as it was
 #   backlight push <who> <top> <bottom>
@@ -120,7 +121,11 @@ set)
     if [ -s "$STACK" ]; then
         awk -v c=$(( $2 + 2 )) '{ $c = "-"; print }' "$STACK" > "$STACK.new" && mv -f "$STACK.new" "$STACK"
     fi
-    write "$2" $v || exit 1
+    # (a screen a game darkened, its backlight-off mark there, stays dark: the level is kept as the owner's, which
+    # "on" brings back after the game, but the panel isn't lit now. A 2026-11 review: a GBA game's dark bottom screen
+    # came on at a dimmer's raw 3 and that was saved as the owner's level for good. Only the owner, Settings, calls
+    # set; a level for a while is "push")
+    if ! dark "$2"; then write "$2" $v || exit 1; fi
     keep "$2" $v; sync
     ;;
 restore)

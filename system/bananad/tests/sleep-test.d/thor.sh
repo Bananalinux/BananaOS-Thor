@@ -12,6 +12,8 @@ mount -t tmpfs none /usr/libexec; mkdir -p /usr/libexec/banana; cp -a "$ROOTFS/u
 # (Wi-Fi: a stand-in that says what it was asked)
 printf '#!/bin/sh\necho "wifi $*" >> /run/test/wifi.log\n[ "$1" = down ] && rm -f /run/banana/wpa.pid\n[ "$1" = up ] && : > /run/banana/wpa.pid\nexit 0\n' > /usr/libexec/banana/wifi
 chmod +x /usr/libexec/banana/wifi
+# (the battery tool: a stand-in that says it was asked for a sample)
+printf '#!/bin/sh\necho "battery $*" >> /run/test/battery.log\nexit 0\n' > /usr/libexec/banana/battery; chmod +x /usr/libexec/banana/battery
 for h in /etc/banana/sleep.d/*; do case $h in */10-wifi|*/30-handheld|*/40-standby|*/80-cpuidle) ;; *) mv "$h" /run/test/thor-hooks/ ;; esac; done
 cp /etc/banana/hw.conf /run/test/hw.conf.rgds 2>/dev/null || :
 cp "$ROOTFS/etc/banana/hw/thor.conf" /etc/banana/hw.conf
@@ -56,6 +58,7 @@ setsid sleep 600 & GAME=$!; sleep 0.1; echo $GAME > /run/banana/game.pid
 start
 echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1; sleep 1
 asleep 2>/dev/null && bad "it suspended" || ok "no kernel suspend"
+grep -qx "battery sample" /run/test/battery.log 2>/dev/null && ok "a game running: bananad took the battery's sample" || bad "no battery sample with a game running"
 [ "$(cat /run/test/wifi.log)" = "wifi down" ] && ok "Wi-Fi down for the stand-by" || bad "wifi: $(tr '\n' '|' < /run/test/wifi.log)"
 [ "$(tbl)" = 44 ] && ok "both panels dark" || bad "bl_power $(tbl)"
 [ "$(gstate)" = T ] && ok "the game stopped" || bad "game $(gstate)"

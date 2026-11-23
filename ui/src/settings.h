@@ -39,6 +39,9 @@ namespace banana
 {
 	struct SPal;	// (settings_draw.h: the palette)
 	class VirtualKeyboard;	// (vkbd.h: the panel's keyboard, on /dev/uinput)
+	// the monitor strip on the game panel on or off (settings.conf's monitor_strip; stream B, settings_gamepanel.cpp):
+	// for a Home combination (stream C)
+	void toggleMonitorStrip();
 	class Settings
 	{
 	public:
@@ -391,6 +394,8 @@ namespace banana
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
 			BATTERY,
+			FANCURVE,
+			GAMEPROFILE,
 			// (stream C: its pages, each "NAME,")
 			REMAP,
 			CONTROLS,
@@ -404,7 +409,13 @@ namespace banana
 	public:
 		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
 		std::string qBottomSys;
-		bool textLarge = false;	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
+		bool textLarge = false;
+		// a picture fitted into the box x, y, w, h (the 640 x 480 layout's units) on the screen being drawn: Files' preview
+		// of a screenshot or any PNG/JPEG (screens.cpp); false when it can't be read
+		bool drawPicture(const std::string& path, float x, float y, float w, float h);
+		static bool isPicture(const std::string& name);
+		std::string picPath; rnds::TexPtr picTex; int picW = 0, picH = 0;
+		void openFilesAt(const std::string& dir);	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
@@ -417,7 +428,48 @@ namespace banana
 		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
 		void openBattery();
 		std::string batteryState() const;
+		// the monitor strip on the game panel (settings_gamepanel.cpp: toggleMonitorStrip() flips it)
+		std::string stripText() const;
+		bool perfLogOn() const;
+		void perfLogToggle();
+		bool stripOn() const { return gStrip; }
+		bool stripPoll(double t);
+		bool gStrip = false;
+		double gStripAt = 0;
+		long gStripSeen = -1;
+		std::map<std::string, std::string> gStripStats;
+		void gameStripEnd(const SPal& p);
+		// a game's profile (settings_gameprofile.cpp): from the game page and the quick menu
+		void openGameProfile(const std::string& rom, const std::string& title);
+		std::string gameProfileState() const;
+		bool gameProfiles() const;
+		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
+		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
+		void openFanCurve();
+		std::string fanCurveState() const;
 	private:
+		Result pressFanCurve(Key k);
+		Result pressGameProfile(Key k);
+		Result touchGameProfile(float x, float y);
+		void renderGameProfile();
+		void gameProfileSave();
+		static std::string gpQuote(const std::string& x);
+		Page gpBack = LIST;
+		std::string gpRom, gpTitle;
+		int gpSel = 0;
+		bool gpChanged = false;
+		std::vector<int> gpAt, gpRows;
+		Result touchFanCurve(float x, float y);
+		void renderFanCurve();
+		bool fanPoll(double t);
+		int fanWake(double t) const;
+		void fanSafe();
+		void fanCurveDone();
+		std::string fanCurveText() const;
+		int fanT[5] = { 45, 55, 65, 75, 85 }, fanP[5] = { 0, 25, 45, 70, 100 }, fanSel = 0, fanRef = 0;
+		bool fanChanged = false;
+		double fanStatAt = 0;
+		std::map<std::string, std::string> fanStats;
 		Result pressBattery(Key k);
 		void renderBattery();
 		std::map<std::string, std::string> batInfo;
@@ -544,7 +596,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_PROFILE,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game

@@ -143,7 +143,24 @@ namespace banana
 			{ "watts", "Power now", " W" }, { "health", "Health (capacity left)", " %" }, { "cycles", "Charge cycles", "" }, { "temp_c", "Temperature", " \xc2\xb0" "C" },
 		};
 		float y = 190;
-		for (auto& r : rows)
+		const bool mat = material() && lay();
+		if (mat)
+		{
+			// the material look: the numbers as tiles, two a row, each its value large over its name
+			int k = 0;
+			for (auto& r : rows)
+			{
+				std::string v = get(r.key);
+				if (v.empty()) continue;
+				if (std::string(r.key) == "watts" && v[0] == '-') v = v.substr(1);
+				const float tx = 50 + (k % 2) * 276, ty = 186 + (k / 2) * 104;
+				box("slot", false, tx, ty, 264, 92);
+				text(v + r.unit, true, 30, tx + 18, ty + 12, p.ink);
+				text(r.label, false, 17, tx + 18, ty + 58, p.muted);
+				k++;
+			}
+		}
+		else for (auto& r : rows)
 		{
 			std::string v = get(r.key);
 			if (v.empty()) continue;
@@ -192,16 +209,26 @@ namespace banana
 		text("Games on the battery", true, 18, 38, ry, p.ink);
 		ry += 30;
 		if (batGames.empty()) wrapped("Play a game on the battery for a while and it shows here, with how long a full charge lasts at its pace.", 18, 38, ry, 564, 3, p.muted);
-		const int VIS = 4;
+		const int VIS = mat ? 3 : 4;
 		const int first = std::max(0, std::min(batSel - VIS + 1, (int)batGames.size() - VIS));
 		for (int i = first; i < (int)batGames.size() && i < first + VIS; i++)
 		{
 			const BatGame& g = batGames[i];
 			const bool on = i == batSel;
-			box(on ? "pick" : "slot", on, 18, ry - 4, 604, 36);
 			char v[64];
 			const double w = g.secs > 0 ? g.mwh * 3.6 / g.secs : 0;	// (mWh over seconds, in watts)
 			snprintf(v, sizeof v, "%.1f W \xc2\xb7 about %.1f h a charge", w, g.hours);
+			if (mat)
+			{
+				// (the material look's list rows: a glyph tile, the name, the value at the right)
+				box(on ? "pick" : "slot", on, 18, ry - 6, 604, 50);
+				Item it;
+				it.label = g.name; it.kind = Item::INFO; it.key = "battery";
+				listRow(it, ry - 6, 50, on, v, false, false);
+				ry += 56;
+				continue;
+			}
+			box(on ? "pick" : "slot", on, 18, ry - 4, 604, 36);
 			const float vw = text(v, false, 17, 0, 0, p.ink, false, 0, true);
 			text(fit(g.name, true, 18, 560 - vw - 20), true, 18, 34, ry + 2, on ? p.onPick : p.ink);
 			text(v, false, 17, 606 - vw, ry + 3, on ? p.onPick : p.muted);

@@ -27,6 +27,13 @@ int main(int argc, char** argv)
 	check(refreshWanted(dir) == 0, "auto: 0");
 	{ std::ofstream(dir + "/settings.conf") << "# refresh_top = 60\n"; }
 	check(refreshWanted(dir) == 0, "a comment: 0");
+	// Games on the monitor when docked: the lease of the top screen's game goes to the monitor only when it is on
+	{ std::ofstream(dir + "/settings.conf") << "games_on_monitor = on\n"; }
+	check(gamesOnMonitor(dir), "games_on_monitor = on read");
+	{ std::ofstream(dir + "/settings.conf") << "games_on_monitor = off\n"; }
+	check(!gamesOnMonitor(dir), "off");
+	{ std::ofstream(dir + "/settings.conf") << "theme = x\n"; }
+	check(!gamesOnMonitor(dir), "none: off");
 	if (!failed) printf("refresh-test: all passed\n");
 	return failed ? 1 : 0;
 }

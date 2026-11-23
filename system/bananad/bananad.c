@@ -1897,6 +1897,53 @@ static int quiet_scan(void)
 	return 1;
 }
 
+/* L2 and R2 as analog triggers (the AYN Thor's pad: ABS_Z and ABS_RZ, no BTN_TL2/BTN_TR2): pulled past 60 % of their
+ * travel they are pressed, let back under 40 % released, and a press does what BTN_TL2/BTN_TR2 would (ra_button).
+ * Only an axis that starts at its rest (min >= 0): a pad whose right stick is ABS_Z/ABS_RZ centres at 0 and is left
+ * alone. trig_lo/trig_hi: the thresholds per device and axis, hi 0 for none. (BANANAD_TEST_TRIGGERS="<min> <max>": the
+ * sleep test's FIFO pad has them, without the ioctls a FIFO can't answer) */
+static int trig_lo[MAXDEV][2], trig_hi[MAXDEV][2], trig_on[MAXDEV][2];
+static void trig_probe(int i, int fd)
+{
+	trig_hi[i][0] = trig_hi[i][1] = trig_on[i][0] = trig_on[i][1] = 0;
+	const char *t = getenv("BANANAD_TEST_TRIGGERS");
+	int mn, mx;
+	if (t && sscanf(t, "%d %d", &mn, &mx) == 2 && i == 0) {
+		for (int a = 0; a < 2; a++) { trig_lo[i][a] = mn + (mx - mn) * 4 / 10; trig_hi[i][a] = mn + (mx - mn) * 6 / 10; }
+		return;
+	}
+	unsigned long keys[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 }, abs[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 };
+	if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) return;
+	ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
+	const int codes[2] = { ABS_Z, ABS_RZ }, btns[2] = { BTN_TL2, BTN_TR2 };
+	for (int a = 0; a < 2; a++) {
+		if (!(abs[codes[a] / (8 * sizeof(long))] >> (codes[a] % (8 * sizeof(long))) & 1)) continue;
+		if (keys[btns[a] / (8 * sizeof(long))] >> (btns[a] % (8 * sizeof(long))) & 1) continue;	/* (a digital one too: that one counts) */
+		struct input_absinfo ai;
+		if (ioctl(fd, EVIOCGABS(codes[a]), &ai) < 0 || ai.minimum < 0 || ai.maximum <= ai.minimum) continue;
+		trig_lo[i][a] = ai.minimum + (ai.maximum - ai.minimum) * 4 / 10;
+		trig_hi[i][a] = ai.minimum + (ai.maximum - ai.minimum) * 6 / 10;
+	}
+}
+static void trig_event(int i, const struct input_event *e)
+{
+	const int a = e->code == ABS_Z ? 0 : e->code == ABS_RZ ? 1 : -1;
+	if (a < 0 || !trig_hi[i][a]) return;
+	if (!trig_on[i][a] && e->value >= trig_hi[i][a]) {
+		trig_on[i][a] = 1;
+		rec("button", "%s down (trigger)", a ? "r2" : "l2");
+		last_input = mono(); undim();
+		if (!fn_held) ra_button(a ? "r2" : "l2");
+	} else if (trig_on[i][a] && e->value <= trig_lo[i][a]) {
+		trig_on[i][a] = 0;
+		rec("button", "%s up (trigger)", a ? "r2" : "l2");
+	}
+}
+
+/* on a monitor or TV (stream A's External display: the menu keeps /run/banana/docked while one is in use): no idle
+ * sleep, as Android's "no auto sleep" docked. The lid and the power button still sleep */
+static int docked(void) { return access("/run/banana/docked", F_OK) == 0; }
+
 static void open_inputs(void)
 {
 	for (int i = 0; i < ndev; i++) close(devfd[i]);
@@ -1919,6 +1966,16 @@ static void open_inputs(void)
 		 * a game woke bananad 60-200 times a second for nothing. The kernel drops a report left empty, so no wake;
 		 * EV_SYN stays, its report is what wakes us for the rest (no EVIOCSMASK, an old kernel: everything, as before) */
 		unsigned long types = (1ul << EV_SYN) | (1ul << EV_KEY) | (1ul << EV_SW);
+		trig_probe(ndev, fd);
+		if (trig_hi[ndev][0] || trig_hi[ndev][1]) {
+			/* analog triggers: their two axes reach us too, nothing else of EV_ABS (the sticks still don't wake us) */
+			types |= 1ul << EV_ABS;
+			unsigned long ac[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = { 0 };
+			ac[ABS_Z / (8 * sizeof(long))] |= 1ul << (ABS_Z % (8 * sizeof(long)));
+			ac[ABS_RZ / (8 * sizeof(long))] |= 1ul << (ABS_RZ % (8 * sizeof(long)));
+			struct input_mask am = { .type = EV_ABS, .codes_size = sizeof ac, .codes_ptr = (uint64_t)(uintptr_t)ac };
+			ioctl(fd, EVIOCSMASK, &am);
+		}
 		struct input_mask m = { .type = 0, .codes_size = sizeof types, .codes_ptr = (uint64_t)(uintptr_t)&types };
 		ioctl(fd, EVIOCSMASK, &m);
 		devfd[ndev++] = fd;
@@ -2197,7 +2254,7 @@ int main(int argc, char **argv)
 		/* a job that must not be slept through (banana-scrape's downloads: its pid in /run/banana/awake.pid; a Files
 		 * job's: banana-ui's in /run/banana/files.pid; a download of Files': transfer_hold); looked at again every 5 s,
 		 * so the idle sleep, or the lid's, comes once it is over */
-		int awake = pid_of("/run/banana/awake.pid") != 0 || pid_of("/run/banana/files.pid") != 0 || transfer_hold();
+		int awake = pid_of("/run/banana/awake.pid") != 0 || pid_of("/run/banana/files.pid") != 0 || transfer_hold() || docked();
 		if (awake && wait > 5) wait = 5;
 		/* (only deadlines still ahead: one already passed was acted on after the last poll, or is held back by what
 		 * the action checks (the charger, the lid, no backlight) and a uevent or an input event brings it back; counted
@@ -2250,7 +2307,10 @@ int main(int argc, char **argv)
 			struct input_event ev[64];
 			ssize_t r;
 			while ((r = read(devfd[i], ev, sizeof ev)) > 0)
-				for (int k = 0; k < r / (ssize_t)sizeof ev[0]; k++) handle(&ev[k]);
+				for (int k = 0; k < r / (ssize_t)sizeof ev[0]; k++) {
+					if (ev[k].type == EV_ABS) { trig_event(i, &ev[k]); continue; }	/* (L2/R2 as analog triggers) */
+					handle(&ev[k]);
+				}
 		}
 		if (uev_at >= 0 && (pf[uev_at].revents & POLLIN) && uevent_read(uev)) { leds_update(); rec_charger(); }
 		if (rs_at >= 0 && (pf[rs_at].revents & POLLIN)) rec_sock_read(recsock);
@@ -2285,7 +2345,7 @@ int main(int argc, char **argv)
 		if (cfg.dim_min > 0 && !dimmed && !game && !lid_closed && now - last_input >= cfg.dim_min * 60.0) dim();
 		/* (not while charging: a sleep would put the charging light out; the menu stays dimmed instead) */
 		if (cfg.autosleep_min > 0 && !game && now - last_input >= cfg.autosleep_min * 60.0 && !charger_online() &&
-		    !pid_of("/run/banana/awake.pid") && !pid_of("/run/banana/files.pid") && !transfer_hold())
+		    !pid_of("/run/banana/awake.pid") && !pid_of("/run/banana/files.pid") && !transfer_hold() && !docked())
 			suspend_now("idle");
 		if (lid_sleep_at > 0 && now >= lid_sleep_at) { lid_sleep_at = 0; if (lid_closed) suspend_now("lid closed"); }
 		if (menu_sleep_at > 0 && now >= menu_sleep_at) { menu_sleep_at = 0; suspend_now("the menu's Sleep"); }
@@ -2297,6 +2357,12 @@ int main(int argc, char **argv)
 			next_battery = now + 60;
 			leds_update();	/* a capacity change has no uevent on every gauge */
 			rec_minute();
+			/* the battery page's history (usr/libexec/banana/battery: the AYN Thor) while a game holds the display: the
+			 * menu samples each minute it is up, and isn't while a game plays */
+			if (game && access("/usr/libexec/banana/battery", X_OK) == 0) {
+				char *a[] = { "/usr/libexec/banana/battery", "sample", NULL };
+				spawn_bg(a);
+			}
 			int pct = battery_discharging_pct();
 			low_count = pct >= 0 && pct <= cfg.battery_off_pct ? low_count + 1 : 0;
 			if (low_count >= 2) shutdown_now("battery empty");	/* two readings in a row: not a load spike */

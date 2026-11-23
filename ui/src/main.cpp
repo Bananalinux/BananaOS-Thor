@@ -420,6 +420,7 @@ static bool openPage(Settings& st, const std::string& page)
 	if (page == "pcgames") { if (!st.pcHub()) return false; st.openPcGames(); return true; }
 	// (stream A: its pages opened by name)
 	// (stream B: its pages opened by name)
+	if (page == "fancurve") { st.openFanCurve(); return true; }
 	if (page == "battery") { if (!Settings::batteryPage()) return false; st.openBattery(); return true; }
 	// (stream C: its pages opened by name)
 	if (page == "controls") { st.openControls(); return true; }
@@ -1346,11 +1347,17 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "filesat") { std::string d; std::getline(cs >> std::ws, d); settings.openFilesAt(d); logf("filesat %s", d.c_str()); }	// filesat <folder>: Files open there
 		else if (op == "quicktile") { std::string k; cs >> k; logf("quicktile %s: %s", k.c_str(), settings.quickSelect(k) ? "selected" : "no such tile"); }	// quicktile <name>: the quick menu's tile as quickstate names it
 		else if (op == "docked") { int v = 0; cs >> v; const char* rd = getenv("BANANA_RUN"); const char* sy = getenv("BANANA_SYS"); applyDocked(v != 0, o.data, rd && *rd ? rd : "/run/banana"); logf("docked %d (a monitor %s)", v, dpConnected(sy && *sy ? sy : "/sys") ? "connected" : "not connected"); }	// docked 0|1: as the main loop does when a monitor comes or goes
 		else if (op == "screenshot") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); if (settings.isOpen()) settings.render(); else { settle(); ui.render(); } std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, sy == "-" ? "" : sy, rm, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); }	// screenshot [system [rom]]: both screens in one picture (screenshot.h)
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "batterypage") { const bool ok = openPage(settings, "battery"); logf("batterypage %s: %s", ok ? "open" : "none", settings.batteryState().c_str()); }	// Sleep & power > Battery
+		else if (op == "gameprofile") { std::string rom; std::getline(cs >> std::ws, rom); settings.openGameProfile(rom, rom.substr(rom.rfind('/') + 1)); logf("gameprofile: %s", settings.gameProfileState().c_str()); }	// a game's profile page
+		else if (op == "togglestrip") { toggleMonitorStrip(); settings.gameUpdate(now); logf("togglestrip: %s", settings.stripOn() ? "on" : "off"); }	// the Home combination's function
+		else if (op == "stripstate") { settings.gameUpdate(now); logf("stripstate: %s %s", settings.stripOn() ? "on" : "off", settings.stripText().c_str()); }
+		else if (op == "profilestate") logf("profilestate: %s", settings.gameProfileState().c_str());
+		else if (op == "fanstate") logf("fanstate: %s", settings.fanCurveState().c_str());	// the fan curve's page
 		else if (op == "batterystate") logf("batterystate: %s", settings.batteryState().c_str());
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "controls") { openPage(settings, "controls"); logf("controls open"); }	// the controller test (settings_controls.cpp)
@@ -3521,6 +3528,7 @@ int main(int argc, char** argv)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
+			gameNightTick(disp, o.data);	// (stream A: Night light follows the clock on the leased panels' colour matrix)
 			tap.tick(nowMs());
 			if (int c = tap.takeCombo()) homeShortcut(c, -1);
 			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock)
@@ -3590,6 +3598,7 @@ int main(int argc, char** argv)
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			double t = nowMs();
+			if (gameNightTick(disp, o.data)) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } want = true; }	// (stream A: Night light on the game and its panel)
 			homeTap.tick(t);
 			if (int c = homeKey ? homeTap.takeCombo() : 0) homeShortcut(c, cmdFd);
 			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock)

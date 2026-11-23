@@ -393,6 +393,9 @@ namespace banana
 			// (stream D: its pages, each "NAME,")
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
+	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)

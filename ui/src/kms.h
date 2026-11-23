@@ -7,6 +7,7 @@
 #include "colors.h"
 #include "damage.h"
 #include "panelfit.h"
+#include "nightlight.h"
 
 namespace banana
 {
@@ -39,6 +40,8 @@ namespace banana
 		int screenHeight(int s) const { return CH[s] ? CH[s] : H; }
 		// the screens are a compositor's windows (SDL2: Wayland under sway, on ROCKNIX; kms_sdl.cpp), not the panels
 		bool compositor() const { return sdl; }
+		// a monitor on the USB-C port showing the top screen (BananaOS's own image, KMS; BANANA_EXTERNAL=off: never)
+		bool external() const { return ext != nullptr; }
 		// a window was uncovered or resized (SDL): the menu draws everything again; true once per event
 		bool takeExposed() { bool e = exposed; exposed = false; return e; }
 		// SDL rather than KMS for this run (BANANA_DISPLAY, WAYLAND_DISPLAY; false without SDL=1)
@@ -51,6 +54,20 @@ namespace banana
 		int failedFlips = 0, failedSets = 0;	// page flips refused, and of those not put up by a modeset either (no master)
 		// the composed screens (rows of width() words) and what changed on each since the last present
 		bool present(const uint32_t* const screens[2], const Damage dmg[2]);
+		// Night light (nightlight.h): screen s's picture tinted as present() copies it out (none: no pass at all). A
+		// change needs the whole screen presented again (the caller invalidates its canvas). tintPasses: the screens
+		// tinted so far (the tests: none while it is off)
+		void setTint(int s, NightTint t) { if (s == 0 || s == 1) tint[s] = t; }
+		NightTint tintOf(int s) const { return tint[s & 1]; }
+		// OLED care: both screens' pictures moved by (dx, dy) pixels (0 or 1) as they go out; a change needs the whole
+		// screens presented again, as a tint's
+		void setShift(int dx, int dy) { shiftX = dx; shiftY = dy; }
+		bool shiftIs(int dx, int dy) const { return shiftX == dx && shiftY == dy; }
+		// (Night light and the colour filter in a game on a lease of this device: the tint as the CRTC's colour matrix,
+		// set as the panel is leased or given back and taken off when the menu draws there again; unverified on the
+		// Thor's DPU, and nothing where the CRTC has no CTM. A game under sway or given the device has none of it)
+		void gameTint(int s, bool on);
+		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again
 		void restore();
@@ -95,8 +112,23 @@ namespace banana
 		// the screen colours' table (colors.h): on c.screen's CRTC (GAMMA_LUT), and none on the other (the display
 		// controller has one table); neutral values: none on either. "" when it took, else what the kernel said
 		std::string setColors(const ScreenColors& c);
+		// a screenshot of what a program on a lease shows on screen s (its CRTC's scanout buffer; under a compositor,
+		// grim's picture of the output): rows of 0xXXRRGGBB in out, w x h as the buffer is, rot the panel's mounting
+		// (PanelFit's). False with why empty when the screen is the menu's own (its canvas is the picture); false with why
+		// when the game's buffer can't be read (tiled or compressed, a format other than 32-bit RGB, no access)
+		bool grabScreen(int s, std::vector<uint32_t>& out, int& w, int& h, int& rot, std::string& why);
 
 	private:
+		NightTint tint[2];
+		int shiftX = 0, shiftY = 0;
+		// (an external display: a monitor or TV on the USB-C port's DisplayPort, found at open(), shows the top screen's
+		// picture fitted; one buffer, no flips: openExternal, kms.cpp)
+		struct Ext;
+		Ext* ext = nullptr;
+		void openExternal(const std::string& panelType);
+		void closeExternal();
+		std::vector<uint32_t> tinted[2];	// (the tinted copies present() hands on: their damaged parts are current)
+		bool presentRaw(const uint32_t* const screens[2], const Damage dmg[2]);
 		struct Buf { uint32_t handle = 0, fb = 0, pitch = 0; uint64_t size = 0; uint8_t* map = nullptr; };
 		struct Panel { uint32_t conn = 0, crtc = 0; uint8_t mode[68]; Buf buf[2]; int front = 0; Damage missed[2]; PanelFit fit; };
 		int fd = -1, W = 0, H = 0, pending = 0, leased = -1;	// (leased: 0 or 1 that screen, 2 both)

@@ -12,6 +12,8 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../third_party/stb_image_write.h"
 
+#include "screenshot.h"
+#include "nightlight.h"
 #include "../rnds/RndsUI.h"
 #include "input.h"
 #include <linux/input.h>
@@ -1188,6 +1190,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		const int w = be.screenWidth(s), h = be.screenHeight(s);
 		std::vector<uint8_t> rgb((size_t)w * h * 3);
 		const uint32_t* p = be.pixels(s);
+		std::vector<uint32_t> nlt; { NightLight nl; nl.load(o.data + "/settings.conf"); const NightTint nt = nl.tint(s, nightNow()); if (!nt.none()) { nlt.resize((size_t)w * h); applyTint(p, nlt.data(), w, 0, 0, w, h, nt); p = nlt.data(); logf("night light: screen %d tinted (%d %d %d)", s, nt.r, nt.g, nt.b); } int sx, sy, a, b2, c, d; nl.shiftAt(nightNow(), sx, sy); if (sx || sy) { std::vector<uint32_t> mv((size_t)w * h); shiftTint(p, mv.data(), w, h, 0, 0, w, h, sx, sy, NightTint(), a, b2, c, d); nlt.swap(mv); p = nlt.data(); logf("oled care: screen %d moved %d %d", s, sx, sy); } }	// (stream A: Night light, as Display::present tints)
 		for (size_t i = 0; i < (size_t)w * h; i++) { rgb[i * 3] = (p[i] >> 16) & 255; rgb[i * 3 + 1] = (p[i] >> 8) & 255; rgb[i * 3 + 2] = p[i] & 255; }
 		return stbi_write_png(path.c_str(), w, h, 3, rgb.data(), w * 3) != 0;
 	};
@@ -1195,6 +1198,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings::useSystemsList(o.systems);
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
+	settings.screenshot = [&] { std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, "", "", pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); };	// (stream A: the quick menu's tile)
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
 	settings.setSystems(shelfSystems(lib));
@@ -1340,6 +1344,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "screenshot") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); if (settings.isOpen()) settings.render(); else { settle(); ui.render(); } std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, sy == "-" ? "" : sy, rm, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); }	// screenshot [system [rom]]: both screens in one picture (screenshot.h)
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
@@ -2891,6 +2896,10 @@ int main(int argc, char** argv)
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
+	// (stream A: both screens as one picture on the card, with a notice; the quick menu's tile calls it, and a button
+	// combination may: screenshot.h)
+	auto takeScreenshotNow = [&]() { std::string pth; const std::string m = takeScreenshot(&disp, be, !gameRomPath.empty(), o.roms, gameRomPath.empty() ? "" : playing.shelf, gameRomPath, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); bsNotice.show(m, pth.empty() ? "" : "In " + pth.substr(0, pth.find_last_of('/')) + ".", pth.empty() ? 2 : 1, pth.empty() ? 0xffb340 : 0x6fdc87, nowMs()); dirty = true; };
+	settingsView.screenshot = takeScreenshotNow;
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
 	// it would hold the sleep (bananad) and the queue until a reboot
@@ -4406,6 +4415,7 @@ int main(int argc, char** argv)
 			if (fetchNotice.check(o.data, now)) { logf("notice: %s", fetchNotice.title.c_str()); settingsView.offerSd2Roms(); dirty = true; }
 		}
 
+		{ static NightLight night; static double nightAt = -1e9; if (nowMs() - nightAt >= 1000) { nightAt = nowMs(); night.load(o.data + "/settings.conf"); bool ch = false; for (int s = 0; s < 2; s++) { const NightTint nt = night.tint(s, nightNow()); if (nt != disp.tintOf(s)) { disp.setTint(s, nt); ch = true; } } int sx, sy; night.shiftAt(nightNow(), sx, sy); if (!disp.shiftIs(sx, sy)) { disp.setShift(sx, sy); ch = true; } if (ch) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } dirty = true; logf("night light: %d %d %d / %d %d %d", disp.tintOf(0).r, disp.tintOf(0).g, disp.tintOf(0).b, disp.tintOf(1).r, disp.tintOf(1).g, disp.tintOf(1).b); } } }	// (stream A: Night light, checked once a second; a change draws both screens again)
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{

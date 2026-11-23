@@ -1,5 +1,6 @@
 #include "kms.h"
 #include "panelfit.h"
+#include "refresh.h"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include <vector>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <drm_fourcc.h>
 
 namespace banana
 {
@@ -219,6 +221,19 @@ namespace banana
 						if (c->modes[m].type & DRM_MODE_TYPE_PREFERRED) { mode = c->modes[m]; break; }
 					for (int m = 0; m < c->count_modes; m++)
 						if (c->modes[m].type & DRM_MODE_TYPE_USERDEF) { mode = c->modes[m]; break; }
+					// (the top screen: the refresh Settings asks for, of the same size: refresh.h)
+					{
+						char nm[32];
+						snprintf(nm, sizeof nm, "%s-%u", tn, c->connector_type_id);
+						std::vector<ModeRate> rates;
+						for (int m = 0; m < c->count_modes; m++) rates.push_back({ c->modes[m].hdisplay, c->modes[m].vdisplay, (int)c->modes[m].vrefresh });
+						const int at = top == nm ? pickRefresh(rates, mode.hdisplay, mode.vdisplay, refreshWanted()) : -1;
+						if (at >= 0 && c->modes[at].vrefresh != mode.vrefresh)
+						{
+							fprintf(stderr, "banana-ui: display: %s at %u Hz (Settings), not %u\n", nm, c->modes[at].vrefresh, mode.vrefresh);
+							mode = c->modes[at];
+						}
+					}
 					std::vector<drmModeModeInfo> modes(c->modes, c->modes + c->count_modes);
 					// a CRTC this connector's encoders can drive and the other panel doesn't have
 					uint32_t crtc = 0;
@@ -288,6 +303,7 @@ namespace banana
 			}
 			// panels still dark (the boot): both lit at once; else (lit, or the driver won't) as always
 			if (!lightBoth() && !handOver) restore();
+			if (!handOver) openExternal(type);
 			return true;
 		}
 		return false;
@@ -400,6 +416,7 @@ namespace banana
 	{
 		if (sdl) { blankSdl(); return; }
 		if (fd < 0) return;
+		for (int s = 0; s < 2; s++) if (!theirs(s)) gameTint(s, false);	// (the menu's own picture is tinted as it is drawn)
 		for (int s = 0; s < 2; s++)
 		{
 			if (theirs(s)) continue;
@@ -477,10 +494,144 @@ namespace banana
 		return r == 0 ? "" : std::string("setting the table: ") + strerror(e);
 	}
 
+	// (unverified on a Thor: the msm driver's scanout buffers of a GLES game are likely UBWC-compressed, which is
+	// refused here by its modifier; a linear XRGB/ARGB/XBGR/ABGR8888 buffer is read through a PRIME mmap)
+	bool Display::grabScreen(int s, std::vector<uint32_t>& out, int& w, int& h, int& rot, std::string& why)
+	{
+		why.clear();
+		if (s < 0 || s > 1 || fd < 0 || !(leased == 2 || leased == s)) return false;
+		if (sdl)
+		{
+			// under sway: the output as the compositor shows it (grim, through its screencopy)
+			rot = 0;
+			if (sdlOut[s].empty() || sdlOut[s].find('\'') != std::string::npos) { why = "no output name"; return false; }
+			FILE* f = popen(("grim -t ppm -o '" + sdlOut[s] + "' - 2>/dev/null").c_str(), "r");
+			if (!f) { why = "no grim"; return false; }
+			int mx = 0;
+			bool ok = fscanf(f, "P6 %d %d %d", &w, &h, &mx) == 3 && fgetc(f) != EOF && w > 0 && h > 0 && w <= 8192 && h <= 8192 && mx == 255;
+			std::vector<uint8_t> rgb;
+			if (ok) { rgb.resize((size_t)w * h * 3); ok = fread(rgb.data(), 1, rgb.size(), f) == rgb.size(); }
+			pclose(f);
+			if (!ok) { why = "grim gave no picture"; return false; }
+			out.resize((size_t)w * h);
+			for (size_t i = 0; i < out.size(); i++) out[i] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+			return true;
+		}
+		rot = p[s].fit.rotation();
+		uint32_t fbId = theirFb[s];
+		if (!(borrowMask & (1 << s)))
+		{
+			drmModeCrtc* c = drmModeGetCrtc(fd, p[s].crtc);
+			fbId = c ? c->buffer_id : 0;
+			drmModeFreeCrtc(c);
+		}
+		if (!fbId) { why = "the panel shows nothing"; return false; }
+		drmModeFB2* fb = drmModeGetFB2(fd, fbId);
+		if (!fb) { why = std::string("its buffer: ") + strerror(errno); return false; }
+		const uint32_t fmt = fb->pixel_format;
+		const bool bgr = fmt == DRM_FORMAT_XBGR8888 || fmt == DRM_FORMAT_ABGR8888;
+		bool ok = true;
+		if (fmt != DRM_FORMAT_XRGB8888 && fmt != DRM_FORMAT_ARGB8888 && !bgr) { why = "its pixel format"; ok = false; }
+		else if ((fb->flags & DRM_MODE_FB_MODIFIERS) && fb->modifier != DRM_FORMAT_MOD_LINEAR) { why = "a tiled or compressed buffer"; ok = false; }
+		else if (!fb->handles[0]) { why = "no access to its buffer"; ok = false; }
+		int prime = -1;
+		if (ok && drmPrimeHandleToFD(fd, fb->handles[0], DRM_CLOEXEC, &prime) != 0) { why = std::string("sharing its buffer: ") + strerror(errno); ok = false; }
+		if (ok)
+		{
+			w = (int)fb->width; h = (int)fb->height;
+			const size_t len = (size_t)fb->offsets[0] + (size_t)fb->pitches[0] * h;
+			void* m = mmap(nullptr, len, PROT_READ, MAP_SHARED, prime, 0);
+			if (m == MAP_FAILED) { why = std::string("mapping its buffer: ") + strerror(errno); ok = false; }
+			else
+			{
+				out.resize((size_t)w * h);
+				const uint8_t* base = (const uint8_t*)m + fb->offsets[0];
+				for (int y = 0; y < h; y++)
+				{
+					const uint32_t* row = (const uint32_t*)(base + (size_t)fb->pitches[0] * y);
+					uint32_t* d = &out[(size_t)y * w];
+					if (!bgr) memcpy(d, row, (size_t)w * 4);
+					else for (int x = 0; x < w; x++) { const uint32_t v = row[x]; d[x] = (v & 0xff00u) | (v & 0xff) << 16 | (v >> 16 & 0xff); }
+				}
+				munmap(m, len);
+			}
+		}
+		if (prime >= 0) ::close(prime);
+		// (GETFB2 made new handles for this process: closed, each once)
+		for (int i = 0; i < 4; i++)
+		{
+			if (!fb->handles[i]) continue;
+			bool seen = false;
+			for (int j = 0; j < i; j++) seen = seen || fb->handles[j] == fb->handles[i];
+			if (!seen) { drm_gem_close gc = {}; gc.handle = fb->handles[i]; drmIoctl(fd, DRM_IOCTL_GEM_CLOSE, &gc); }
+		}
+		drmModeFreeFB2(fb);
+		return ok;
+	}
+
+	struct Display::Ext { uint32_t conn = 0, crtc = 0; drmModeModeInfo mode; Buf buf; PanelFit fit; };
+
+	// A monitor or TV on the USB-C port (the Thor's DisplayPort alt mode: mdss_dp0): the first connected connector that
+	// isn't one of the panels' type, on a CRTC the panels don't use, at its preferred mode, showing the top screen's
+	// picture fitted (black bars round it). Looked for when the display is opened (the menu's start, a game's end): a
+	// monitor plugged in later shows from then. Anything that fails leaves the panels as they are. Unverified on a Thor.
+	void Display::openExternal(const std::string& panelType)
+	{
+		closeExternal();
+		const char* e = getenv("BANANA_EXTERNAL");
+		if ((e && !strcmp(e, "off")) || fd < 0) return;
+		drmModeRes* res = drmModeGetResources(fd);
+		if (!res) return;
+		Ext x;
+		for (int i = 0; i < res->count_connectors && !x.crtc; i++)
+		{
+			drmModeConnector* c = drmModeGetConnector(fd, res->connectors[i]);
+			if (!c) continue;
+			const char* tn = drmModeGetConnectorTypeName(c->connector_type);
+			// (DisplayPort only, the Thor's USB-C; BANANA_EXTERNAL=on takes any other type too, HDMI say)
+			const bool kind = tn && panelType != tn && (!strcmp(tn, "DisplayPort") || (e && !strcmp(e, "on")));
+			if (c->connection == DRM_MODE_CONNECTED && c->count_modes > 0 && kind && c->connector_id != p[0].conn && c->connector_id != p[1].conn)
+			{
+				x.mode = c->modes[0];
+				for (int m = 0; m < c->count_modes; m++) if (c->modes[m].type & DRM_MODE_TYPE_PREFERRED) { x.mode = c->modes[m]; break; }
+				for (int k = 0; k < c->count_encoders && !x.crtc; k++)
+					if (drmModeEncoder* enc = drmModeGetEncoder(fd, c->encoders[k]))
+					{
+						for (int j = 0; j < res->count_crtcs && !x.crtc; j++)
+							if ((enc->possible_crtcs & (1u << j)) && res->crtcs[j] != p[0].crtc && res->crtcs[j] != p[1].crtc) x.crtc = res->crtcs[j];
+						drmModeFreeEncoder(enc);
+					}
+				if (x.crtc) { x.conn = c->connector_id; fprintf(stderr, "banana-ui: display: %s-%u connected, %dx%d: the top screen on it\n", tn, c->connector_type_id, x.mode.hdisplay, x.mode.vdisplay); }
+			}
+			drmModeFreeConnector(c);
+		}
+		drmModeFreeResources(res);
+		if (!x.crtc) return;
+		if (!makeBuf(x.buf, x.mode.hdisplay, x.mode.vdisplay)) { freeBuf(x.buf); return; }
+		memset(x.buf.map, 0, x.buf.size);
+		x.fit.set(screenWidth(0), screenHeight(0), x.mode.hdisplay, x.mode.vdisplay, 0);
+		if (drmModeSetCrtc(fd, x.crtc, x.buf.fb, 0, 0, &x.conn, 1, &x.mode) != 0)
+		{
+			fprintf(stderr, "banana-ui: display: the external display's mode: %s\n", strerror(errno));
+			freeBuf(x.buf);
+			return;
+		}
+		ext = new Ext(x);
+	}
+
+	void Display::closeExternal()
+	{
+		if (!ext) return;
+		if (fd >= 0) { drmModeSetCrtc(fd, ext->crtc, 0, 0, 0, nullptr, 0, nullptr); freeBuf(ext->buf); }
+		delete ext;
+		ext = nullptr;
+	}
+
 	void Display::close()
 	{
 		if (sdl) { closeSdl(); return; }
 		if (fd < 0) return;
+		closeExternal();
 		for (auto& pn : p) { freeBuf(pn.buf[0]); freeBuf(pn.buf[1]); }
 		freeBuf(sheetBuf[0]); freeBuf(sheetBuf[1]);
 		sheetPlane = 0; sheetOn = sheetDrawn = false;
@@ -494,7 +645,35 @@ namespace banana
 
 	bool Display::present(const uint32_t* const screens[2], const Damage dmg[2])
 	{
+		const bool moved = shiftX || shiftY;
+		if (tint[0].none() && tint[1].none() && !moved) return presentRaw(screens, dmg);
+		// Night light: the damaged part of a tinted screen into its copy, which is what goes on (the parts present
+		// copies again later, a buffer's missed damage, were tinted when they were damaged); OLED care's move the same
+		// way, the damage moved with it
+		const uint32_t* t[2] = { screens[0], screens[1] };
+		Damage out[2] = { dmg[0], dmg[1] };
+		for (int s = 0; s < 2; s++)
+		{
+			const bool mine = !tint[s].none() || moved;
+			if (!mine || dmg[s].empty()) { if (mine && !tinted[s].empty()) t[s] = tinted[s].data(); continue; }
+			const int w = screenWidth(s), h = screenHeight(s);
+			tinted[s].resize((size_t)w * h);
+			const Damage& d = dmg[s];
+			if (moved)
+				shiftTint(screens[s], tinted[s].data(), w, h, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), shiftX, shiftY, tint[s],
+					out[s].x0, out[s].y0, out[s].x1, out[s].y1);
+			else applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), tint[s]);
+			t[s] = tinted[s].data();
+			tintPasses++;
+		}
+		return presentRaw(t, out);
+	}
+
+	bool Display::presentRaw(const uint32_t* const screens[2], const Damage dmg[2])
+	{
 		if (sdl) return presentSdl(screens, dmg);
+		// (the external display: the top screen's changed part, straight into its one buffer)
+		if (ext && fd >= 0 && !theirs(0) && !dmg[0].empty()) ext->fit.blit(screens[0], ext->buf.map, ext->buf.pitch, dmg[0]);
 		if (fd < 0 || pending) return false;
 		bool any = false;
 		for (int s = 0; s < 2; s++)
@@ -599,10 +778,33 @@ namespace banana
 		return after;
 	}
 
+	void Display::gameTint(int s, bool on)
+	{
+		if (sdl || fd < 0 || s < 0 || s > 1) return;
+		uint64_t cur = 0;
+		const uint32_t id = crtcProp(fd, p[s].crtc, "CTM", &cur);
+		if (!id) return;
+		if (!on || tint[s].none())
+		{
+			if (cur) drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, 0);
+			return;
+		}
+		drm_color_ctm m;
+		uint64_t v[9];
+		ctmOf(tint[s], v);
+		for (int i = 0; i < 9; i++) m.matrix[i] = v[i];
+		uint32_t blob = 0;
+		if (drmModeCreatePropertyBlob(fd, &m, sizeof m, &blob) != 0) return;
+		if (drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, blob) != 0)
+			fprintf(stderr, "banana-ui: display: screen %d's colour matrix: %s\n", s, strerror(errno));
+		drmModeDestroyPropertyBlob(fd, blob);	// (the CRTC keeps its own reference)
+	}
+
 	int Display::lease(int s)
 	{
 		if (sdl) return leaseSdl(s);	// (a compositor's windows: the game's screen's window closed, the game its own client there)
 		if (fd < 0 || s < 0 || s > 1) return -1;
+		gameTint(s, true);
 		uint32_t plane = primaryPlane(fd, p[s].crtc);
 		if (!plane) return -1;
 		// (and an overlay plane when there is a free one: BananaFront's pop-ups over the game; RetroArch ignores it)
@@ -611,6 +813,7 @@ namespace banana
 		int l = drmModeCreateLease(fd, objs, over ? 4 : 3, 0, &lessee);	// (no CLOEXEC: the game's process inherits it)
 		if (l < 0 && over) l = drmModeCreateLease(fd, objs, 3, 0, &lessee);
 		if (l >= 0) leased = s;
+		else gameTint(s, false);
 		return l;
 	}
 
@@ -618,6 +821,7 @@ namespace banana
 	{
 		if (sdl) return leaseBothSdl();	// (a compositor's windows: both closed, the game a client on both outputs)
 		if (fd < 0 || leased >= 0) return -1;
+		gameTint(0, true); gameTint(1, true);
 		uint32_t objs[8], lessee = 0;
 		int n = 0;
 		for (int s = 0; s < 2; s++)
@@ -649,7 +853,7 @@ namespace banana
 		int l = drmModeCreateLease(fd, all.data(), (int)all.size(), 0, &lessee);	// (no CLOEXEC: the game's process inherits it)
 		if (l < 0 && (int)all.size() > n) l = drmModeCreateLease(fd, objs, n, 0, &lessee);
 		if (l >= 0) leased = 2;
-		else sheetPlane = 0;
+		else { sheetPlane = 0; gameTint(0, false); gameTint(1, false); }
 		return l;
 	}
 
@@ -762,6 +966,7 @@ namespace banana
 			theirOff[s] = c && !c->mode_valid;
 			if (c) drmModeFreeCrtc(c);
 			borrowMask |= 1 << s;
+			gameTint(s, false);	// (the menu's picture there is tinted as it is drawn)
 			Panel& pn = p[s];
 			// (black first: the menu's buffers there are from before the game)
 			for (int b = 0; b < 2; b++)
@@ -803,6 +1008,7 @@ namespace banana
 		for (int s = 0; s < 2; s++)
 		{
 			if (!(borrowMask & (1 << s))) continue;
+			gameTint(s, true);
 			if (theirFb[s]) drmModeSetCrtc(fd, p[s].crtc, theirFb[s], 0, 0, &p[s].conn, 1, (drmModeModeInfo*)p[s].mode);
 			// a panel the program had switched off (run-wayland's "power off" for a PC game's bottom screen) goes off
 			// again: its compositor draws nothing there, and the menu's last picture would stay lit for the whole game

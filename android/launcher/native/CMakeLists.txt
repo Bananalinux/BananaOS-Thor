@@ -45,6 +45,9 @@ set(CORE_SRC
 	src/settings_bshare.cpp
 	src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 	# (stream A: its sources)
+	src/screenshot.cpp
+	src/nightlight.cpp
+	src/refresh.cpp
 	# (stream B: its sources)
 	# (stream C: its sources)
 	# (stream D: its sources)

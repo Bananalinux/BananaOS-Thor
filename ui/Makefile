@@ -18,6 +18,9 @@ SRC += src/settings_bshare.cpp src/ra_browse.cpp
 SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 # (the Thor against Android, docs/THOR-VS-ANDROID.md: each stream's sources on a line of its own, "SRC += ...")
 # (stream A: its sources)
+SRC += src/screenshot.cpp
+SRC += src/nightlight.cpp
+SRC += src/refresh.cpp
 # (stream B: its sources)
 # (stream C: its sources)
 # (stream D: its sources)

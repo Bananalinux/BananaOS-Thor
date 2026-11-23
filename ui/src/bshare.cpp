@@ -213,9 +213,12 @@ namespace
 	Me me()
 	{
 		Me m;
-		std::string board = readFile("/etc/banana/board");
+		// (BANANA_BOARD stands in for /etc/banana/board in the tests; a board this doesn't know keeps the RG DS Plus's
+		// name, as before: the AYN Thor answered as an "RG DS Plus" to the phones until 2026-11)
+		const char* tb = getenv("BANANA_BOARD");
+		std::string board = tb ? tb : readFile("/etc/banana/board");
 		while (!board.empty() && (board.back() == '\n' || board.back() == ' ')) board.pop_back();
-		m.model = board == "rgds" ? "RG DS" : "RG DS Plus";
+		m.model = board == "rgds" ? "RG DS" : board == "thor" ? "AYN Thor" : "RG DS Plus";
 		m.alias = m.model;	// (the DS's name instead, read each time: dsName)
 		// the same fingerprint from one start to the next (LocalSend's apps know a device by it): the certificate's
 		m.fingerprint = ensureCert();

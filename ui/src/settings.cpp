@@ -1178,6 +1178,39 @@ namespace banana
 		// the sections in the order they first come, those with a tile first (the grid is the first groups) and each
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
 		// (stream A: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")	// (Night light: the menu's picture warmed as it goes out, nightlight.h; the RG DS's pages as they were)
+		{
+			add("Display & sound", "picture", "Night light", "Warmer colours in the evening, easier on the eyes in the dark.", "", "nightlight", {}, {}, Item::PAGE);
+			add("Night light", "picture", "Night light", "Warmer colours always, or by the clock between the two times below. It fades in and out over ten minutes.", menu, "night_light", { "Off", "On", "By the clock" }, { "off", "on", "clock" });
+			add("Night light", "picture", "From", "When it comes on, by the clock.", menu, "night_from", { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" }, { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" });
+			add("Night light", "picture", "To", "When it goes off, by the clock.", menu, "night_to", { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" }, { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" });
+			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
+			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
+		}
+		if (board_() == "thor")	// (Colour filter: the same software pass as Night light, nightlight.h)
+		{
+			add("Display & sound", "picture", "Colour filter", "The menu's colours changed for your eyes, on both screens.", menu, "color_filter",
+				{ "Off", "Greyscale", "Red-weak", "Green-weak", "Blue-weak", "Vivid" }, { "off", "grey", "protan", "deutan", "tritan", "vivid" });
+			items.back().hints = { "The colours as they are.", "Shades of grey: less distracting, easier to look at for long.", "Reds moved where a red-weak eye (protan) tells them apart.",
+				"Greens moved where a green-weak eye (deutan) tells them apart.", "Blues moved where a blue-weak eye (tritan) tells them apart.", "Richer colours for the OLED panels." };
+		}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Top screen refresh: the menu's own mode on KMS, refresh.h; under sway the compositor sets it)
+			add("Display & sound", "picture", "Top screen refresh", "How often the top screen redraws: 120 Hz is smoother, 60 Hz saves battery. From the menu's next start.", menu, "refresh_top",
+				{ "The panel's", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
+		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
+			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
+			for (auto& it : items)
+				if (it.kind == Item::BRIGHTNESS)
+				{
+					it.names = { "1%", "2%", "3%", "4%", "5%", "6%", "7%", "8%", "9%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+					it.values = { "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" };
+				}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Screens: game.d/20-screens on BananaOS's own image, run-rocknix on ROCKNIX, whose row is above)
+		{
+			add("Display & sound", "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games", { "Auto", "On", "Off" }, { "auto", "on", "off" });
+			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
+		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (stream D: its rows; they come last on their page unless ORDER names them)
@@ -1263,7 +1296,10 @@ namespace banana
 				int max = atoi(readLine(b + "/max_brightness").c_str()), cur = atoi(readLine(b + "/brightness").c_str());
 				if (max > 0) pm = cur * 1000 / max;
 			}
-			it.at = pm <= 0 ? 9 : std::min(9, std::max(0, (pm + 50) / 100 - 1));
+			// (the nearest step: the Thor's rows have 1% to 9% under the tens, stream A's A2)
+			int best = (int)it.values.size() - 1;
+			if (pm > 0) for (int k = 0; k < (int)it.values.size(); k++) if (std::abs(atoi(it.values[k].c_str()) - pm) < std::abs(atoi(it.values[best].c_str()) - pm)) best = k;
+			it.at = best;
 			return;
 		}
 		if (it.kind == Item::VOLUME)
@@ -1569,6 +1605,7 @@ namespace banana
 				{ "hs_systems", "Home server systems" },
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
 				// (stream A: its sub-pages)
+				{ "nightlight", "Night light" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
 				// (stream D: its sub-pages)

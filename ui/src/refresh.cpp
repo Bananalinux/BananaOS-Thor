@@ -1,0 +1,35 @@
+#include "refresh.h"
+#include <cstdlib>
+#include <fstream>
+
+namespace banana
+{
+	int pickRefresh(const std::vector<ModeRate>& modes, int w, int h, int want)
+	{
+		if (want <= 0) return -1;
+		int best = -1;
+		for (int i = 0; i < (int)modes.size(); i++)
+		{
+			if (modes[i].w != w || modes[i].h != h) continue;
+			if (best < 0 || std::abs(modes[i].hz - want) < std::abs(modes[best].hz - want)) best = i;
+		}
+		return best;
+	}
+
+	int refreshWanted(const std::string& dataDir)
+	{
+		const char* d = getenv("BANANA_DATA");
+		std::ifstream f((dataDir.empty() ? std::string(d && *d ? d : "/data/banana") : dataDir) + "/settings.conf");
+		std::string l;
+		int hz = 0;
+		while (std::getline(f, l))
+		{
+			const size_t eq = l.find('=');
+			if (eq == std::string::npos || l[0] == '#') continue;
+			std::string k = l.substr(0, eq);
+			while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+			if (k == "refresh_top") hz = atoi(l.c_str() + eq + 1);	// (auto: 0; the last line wins)
+		}
+		return hz;
+	}
+}

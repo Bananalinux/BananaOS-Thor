@@ -215,9 +215,11 @@ namespace banana::nds
 		// (4 mm) past the plate's edge. The picture already holds the badge's room (9 px of the look) on the plate's inner
 		// sides; the slop is what is still missing to 4 mm (BananaDS takes it only while closed: open, around the icon is
 		// the page)
-		// (the panels' width, from the board's device trees: RG DS 81 mm at 640 px, RG DS Plus 87 mm at 1024 px)
+		// (the panels' width, from the board's device trees: RG DS 81 mm at 640 px, RG DS Plus 87 mm at 1024 px; the AYN
+		// Thor's bottom screen, 3.92" at 1240x1080, is 75 mm across its 1240 px: its panel driver's 68x121 mm doesn't
+		// match the panel's shape, so the width comes from the diagonal)
 		const float k = scale();
-		const int fromPlate = (int)std::lround(ICON_SLOP_MM * W / (W >= 1024 ? 87.0 : 81.0));
+		const int fromPlate = (int)std::lround(ICON_SLOP_MM * W / (W >= 1240 ? 75.0 : W >= 1024 ? 87.0 : 81.0));
 		return std::max((int)std::lround(6 * k), fromPlate - (int)std::lround(9 * k));
 	}
 

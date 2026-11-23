@@ -22,3 +22,135 @@ td_check() { grep -q -- "$2" "$OUT/thor-d-$1.log" || { echo "FAIL thor-d ($1): n
 td_not() { if grep -q -- "$2" "$OUT/thor-d-$1.log"; then echo "FAIL thor-d ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# ---- D1 notices: notify's files taken by the menu, shown one at a time, kept on the card; Do not disturb; the page ----
+N=$HERE/../system/rootfs/usr/libexec/banana/notify
+rm -rf "$Td/run/notices"; rm -f "$Td/data/notices.log"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225000 sh "$N" --icon save "Saved" "In banana/saves" || { echo "FAIL thor-d: notify failed"; fail=1; }
+BANANA_RUN="$Td/run" BANANA_NOW=1767225060 sh "$N" --game "Bluetooth	pad" "connected
+now" || { echo "FAIL thor-d: notify (--game) failed"; fail=1; }
+BANANA_RUN="$Td/run" sh "$N" 2>/dev/null && { echo "FAIL thor-d: notify with no title said yes"; fail=1; }
+[ "$(ls "$Td/run/notices" | grep -c '\.n$')" = 2 ] || { echo "FAIL thor-d: notify didn't post two notices: $(ls "$Td/run/notices")"; fail=1; }
+grep -qx 'title=Bluetooth pad' "$Td/run/notices/"*.n && grep -qx 'text=connected now' "$Td/run/notices/"*.n && grep -qx 'game=1' "$Td/run/notices/"*.n ||
+    { echo "FAIL thor-d: notify's file: $(cat "$Td/run/notices/"*.n | tr '\n' '|')"; fail=1; }
+td_run notices "notices; shot nt; noticeshide; notices"
+td_check notices "notice came: Saved: In banana/saves"
+td_check notices "notice came: Bluetooth pad: connected now"
+td_check notices "notices: showing Saved, 1 waiting"
+td_check notices "notices: none showing, 0 waiting"
+[ -z "$(ls "$Td/run/notices")" ] || { echo "FAIL thor-d: the menu left the posted files: $(ls "$Td/run/notices")"; fail=1; }
+[ "$(wc -l < "$Td/data/notices.log")" = 2 ] && grep -q "^1767225000	save	0	Saved	In banana/saves$" "$Td/data/notices.log" ||
+    { echo "FAIL thor-d: notices.log: $(tr '\n' '|' < "$Td/data/notices.log")"; fail=1; }
+# (the banner drawn: the top screen with it isn't the top screen after it went)
+td_run notices-none "shot nn"
+cmp -s "$OUT/thor-d-nt-top.png" "$OUT/thor-d-nn-top.png" && { echo "FAIL thor-d: no notice drawn on the top screen"; fail=1; }
+# Do not disturb: into the list, nothing shown
+echo "notices_dnd = on" >> "$Td/data/settings.conf"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225300 sh "$N" "Quiet one"
+td_run notices-dnd "notices"
+td_check notices-dnd "notice came: Quiet one"
+td_check notices-dnd "notices: none showing, 0 waiting"
+sed -i '/^notices_dnd/d' "$Td/data/settings.conf"
+grep -q "	Quiet one	" "$Td/data/notices.log" || { echo "FAIL thor-d: a notice under Do not disturb isn't in the list"; fail=1; }
+# the page: newest first, X twice clears
+td_run notices-page "noticespage; shot np; press x; press x"
+td_check notices-page "notices open: 3"
+td_check notices-page "notices cleared"
+[ -e "$Td/data/notices.log" ] && { echo "FAIL thor-d: Clear all left notices.log"; fail=1; }
+
+# ---- D2 date & time: the page sets the clock through datetime (a stand-in here) and turns the automatic time off ----
+printf '#!/bin/sh\necho "$*" >> "%s/datetime.log"\n' "$Td" > "$Td/libexec/datetime"; chmod +x "$Td/libexec/datetime"
+rm -f "$Td/datetime.log"; sed -i '/^time_auto/d' "$Td/data/settings.conf"
+# (2026-01-01 00:00 UTC: the year up, then the minute (four to the right) down, wrapping to 59; A sets it)
+td_run datetime "datetimepage; press up; press right; press right; press right; press right; press down; shot dt; press a; wait 300" TZ=UTC
+td_check datetime "datetime open"
+td_check datetime "datetime set 2027-01-01 00:59"
+[ "$(cat "$Td/datetime.log" 2>/dev/null)" = "set 2027-01-01 00:59" ] || { echo "FAIL thor-d: datetime wasn't run with the date set: $(cat "$Td/datetime.log" 2>/dev/null)"; fail=1; }
+grep -q '^time_auto = off' "$Td/data/settings.conf" || { echo "FAIL thor-d: setting the time by hand left the automatic time on"; fail=1; }
+sed -i '/^time_auto/d' "$Td/data/settings.conf"
+
+# ---- D3 storage: the page reads the tool's count (a stand-in here), largest games first; X twice clears a cache ----
+cat > "$Td/libexec/storage" <<SH
+#!/bin/sh
+echo "\$*" >> "$Td/storage.log"
+[ "\$1" = usage ] && printf 'roms.gba=1000\nroms.nds=2048000\nsaves=500\ncache.menu=300\ntotal=62000000\nfree=31000000\nstate=counting\n'
+exit 0
+SH
+chmod +x "$Td/libexec/storage"; rm -f "$Td/storage.log"
+td_run storage "storagepage; shot st; press down; press down; press down; press x; press x"
+td_check storage "storage open: 4 kinds, counting"
+td_check storage "storage cleared menu"
+grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
+
+# ---- D4/F10 USB connection: the row runs usb-mode apply with the choice written (a stand-in here) ----
+printf '#!/bin/sh\necho "$* $(grep "^usb_mode" "%s/data/settings.conf")" >> "%s/usb-mode.log"\n' "$Td" "$Td" > "$Td/libexec/usb-mode"; chmod +x "$Td/libexec/usb-mode"
+rm -f "$Td/usb-mode.log"
+td_run usb "section System; rowkey usb_mode; rowstate; press right; wait 300; rowstate"
+td_check usb "System|USB connection|usb_mode|.*|As the image says|choice"
+td_check usb "System|USB connection|usb_mode|.*|Charge only|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/usb-mode.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/usb-mode.log" 2>/dev/null)" = "apply usb_mode = charge" ] || { echo "FAIL thor-d: USB connection didn't apply its choice: $(cat "$Td/usb-mode.log" 2>/dev/null)"; fail=1; }
+sed -i '/^usb_mode/d' "$Td/data/settings.conf"
+
+# ---- D9 report: the row runs report make (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/report.log"\n' "$Td" > "$Td/libexec/report"; chmod +x "$Td/libexec/report"
+rm -f "$Td/report.log"
+td_run report "section System; rowkey report; rowstate; press a; wait 300"
+td_check report "System|Make a report|report|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/report.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/report.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Make a report didn't run report make: $(cat "$Td/report.log" 2>/dev/null)"; fail=1; }
+
+# ---- D6 backup: the row runs backup make (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/backup.log"\n' "$Td" > "$Td/libexec/backup"; chmod +x "$Td/libexec/backup"
+rm -f "$Td/backup.log"
+td_run backup "section System; rowkey backup; rowstate; press a; wait 300"
+td_check backup "System|Back up now|backup|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/backup.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/backup.log" 2>/dev/null)" = make ] || { echo "FAIL thor-d: Back up now didn't run backup make: $(cat "$Td/backup.log" 2>/dev/null)"; fail=1; }
+
+# ---- D7 mono sound: the row runs sound-server mono with the choice (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/sound.log"\n' "$Td" > "$Td/libexec/sound-server"; chmod +x "$Td/libexec/sound-server"
+rm -f "$Td/sound.log"
+td_run mono "section Display & sound; rowkey sound_mono; rowstate; press right; wait 300; rowstate"
+td_check mono "Display & sound|Mono sound|sound_mono|.*|On|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/sound.log" 2>/dev/null)" = "mono on" ] || { echo "FAIL thor-d: Mono sound didn't run sound-server mono on: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
+sed -i '/^sound_mono/d' "$Td/data/settings.conf"
+
+# ---- D5 flight mode: the row runs flight with the choice (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/flight.log"\n' "$Td" > "$Td/libexec/flight"; chmod +x "$Td/libexec/flight"
+rm -f "$Td/flight.log"
+td_run flight "section Network; rowkey flight; rowstate; press right; wait 300; rowstate"
+td_check flight "Network|Flight mode|flight|.*|On|choice"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/flight.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/flight.log" 2>/dev/null)" = "on" ] || { echo "FAIL thor-d: Flight mode didn't run flight on: $(cat "$Td/flight.log" 2>/dev/null)"; fail=1; }
+sed -i '/^flight/d' "$Td/data/settings.conf"
+
+# ---- D8 lock: set from the page (a sequence twice), asked at the start, a wrong one refused, the right one lets in ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"; rm -f "$Td/data/lock.conf"
+td_run lock-set "lockpage; press up; press up; press a; press b; press start; press up; press up; press a; press b; press start"
+td_check lock-set "lock open: new"
+td_check lock-set "lock set"
+grep -q '^hash=' "$Td/data/lock.conf" 2>/dev/null || { echo "FAIL thor-d: no lock.conf with a hash"; fail=1; }
+grep -q 'up' "$Td/data/lock.conf" && { echo "FAIL thor-d: the sequence itself is in lock.conf"; fail=1; }
+td_run lock-start "lockstart; shot lk; press up; press start; rowstate; press up; press up; press a; press b; press start; wait 300"
+td_check lock-start "lock at start: asked"
+td_check lock-start "lock: wrong"
+td_check lock-start "lock: right"
+# removed from the page: the current one, then Start alone
+td_run lock-off "lockpage; press up; press up; press a; press b; press start; press start"
+td_check lock-off "lock open: current"
+td_check lock-off "lock removed"
+[ -e "$Td/data/lock.conf" ] && { echo "FAIL thor-d: the lock wasn't removed"; fail=1; }
+
+# ---- D5 VPN: the row only with banana/wireguard.conf on the card; it runs vpn up (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/vpn.log"\n' "$Td" > "$Td/libexec/vpn"; chmod +x "$Td/libexec/vpn"
+rm -f "$Td/vpn.log" "$Td/data/wireguard.conf"
+td_run vpn-none "section Network; rowkey vpn"
+td_check vpn-none "rowkey vpn: no such row"
+printf '[Interface]\nPrivateKey = x\n' > "$Td/data/wireguard.conf"
+td_run vpn "section Network; rowkey vpn; rowstate; press right; wait 300"
+td_check vpn "Network|VPN|vpn|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/vpn.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/vpn.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: VPN on didn't run vpn up: $(cat "$Td/vpn.log" 2>/dev/null)"; fail=1; }
+rm -f "$Td/data/wireguard.conf"; sed -i '/^vpn/d' "$Td/data/settings.conf"

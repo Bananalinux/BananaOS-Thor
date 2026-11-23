@@ -74,6 +74,14 @@ namespace banana
 			{ "battery", "icon", TEXT, nullptr, 0, 0 },
 			{ "clock", "24h", TEXT, nullptr, 0, 0 },
 			// (stream A: its keys)
+			{ "night_light", "off", TEXT, nullptr, 0, 0 },
+			{ "night_from", "21:00", TEXT, nullptr, 0, 0 },
+			{ "night_to", "07:00", TEXT, nullptr, 0, 0 },
+			{ "night_warmth", "medium", TEXT, nullptr, 0, 0 },
+			{ "night_screens", "both", TEXT, nullptr, 0, 0 },
+			{ "color_filter", "off", TEXT, nullptr, 0, 0 },
+			{ "refresh_top", "auto", TEXT, nullptr, 0, 0 },
+			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
 			// (stream B: its keys)
 			// (stream C: its keys)
 			{ "vibration_ticks", "off", ENUM, ON_OFF, 0, 0 },
@@ -89,6 +97,13 @@ namespace banana
 			{ "home_l3", "off", TEXT, nullptr, 0, 0 },
 			{ "home_r3", "off", TEXT, nullptr, 0, 0 },
 			// (stream D: its keys)
+			{ "notices_dnd", "off", ENUM, ON_OFF, 0, 0 },
+			{ "notices_game", "off", ENUM, ON_OFF, 0, 0 },
+			{ "time_auto", "on", ENUM, ON_OFF, 0, 0 },
+			{ "usb_mode", "auto", TEXT, nullptr, 0, 0 },
+			{ "sound_mono", "off", ENUM, ON_OFF, 0, 0 },
+			{ "flight", "off", ENUM, ON_OFF, 0, 0 },
+			{ "vpn", "off", ENUM, ON_OFF, 0, 0 },
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },
@@ -276,6 +291,7 @@ namespace banana
 			if (key == "theme" && board() == "thor") { value = "user:thor-oled"; return true; }
 			// (the screensaver after a minute on the Thor's OLED panels; the owner, 2026-11-14)
 			if (key == "screensaver_seconds" && board() == "thor") { value = "60"; return true; }
+			if (key == "oled_shift" && board() == "thor") { value = "on"; return true; }	// (stream A: OLED care, on for the Thor's OLEDs)
 			return false;
 		}
 

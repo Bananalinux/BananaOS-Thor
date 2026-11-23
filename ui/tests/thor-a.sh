@@ -22,3 +22,143 @@ ta_check() { grep -q -- "$2" "$OUT/thor-a-$1.log" || { echo "FAIL thor-a ($1): n
 ta_not() { if grep -q -- "$2" "$OUT/thor-a-$1.log"; then echo "FAIL thor-a ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# F7: what the menu's helpers say the handheld is. Bshare answers LocalSend's phones with the AYN Thor's own name
+# (it said "RG DS Plus" on any board but the RG DS)
+if [ -x "$HERE/banana-bshare" ]; then
+    mkdir -p "$Ta/bshare/run" "$Ta/bshare/data/banana"
+    BANANA_BOARD=thor BSHARE_RUN="$Ta/bshare/run" BSHARE_DATA="$Ta/bshare/data" BSHARE_PORT=53397 "$HERE/banana-bshare" serve 2> "$OUT/thor-a-bshare.log" & tap=$!
+    for i in $(seq 50); do [ -f "$Ta/bshare/run/bshare.pid" ] && break; sleep 0.1; done
+    curl -s --max-time 5 --noproxy '*' http://127.0.0.1:53397/api/localsend/v2/info > "$OUT/thor-a-bshare.json" 2>/dev/null
+    kill $tap 2>/dev/null; wait $tap 2>/dev/null
+    grep -q '"deviceModel":"AYN Thor"' "$OUT/thor-a-bshare.json" || { echo "FAIL thor-a (bshare): the Thor's model isn't \"AYN Thor\" ($(head -c 160 "$OUT/thor-a-bshare.json"))"; fail=1; }
+else echo "thor-a: banana-bshare not built: its model check skipped"; fi
+
+# A6: screenshots. The composer (two portrait buffers in every rotation -> one upright picture), the file's name
+# and folder, unit-tested; then the menu's own: both screens in one PNG under <card>/screenshots (the card: the roms
+# folder's parent), top above bottom, centred, black between, from the script verb and from the quick menu's tile
+mkdir -p "$Ta/sst"
+${CXX:-g++} -std=c++17 -O1 -DSCREENSHOT_PURE -I"$HERE/src" -o "$Ta/sst/screenshot-test" "$HERE/tests/screenshot-test.cpp" "$HERE/src/screenshot.cpp" 2> "$OUT/thor-a-sst-build.log" &&
+    "$Ta/sst/screenshot-test" "$Ta/sst" > "$OUT/thor-a-sst.log" 2>&1 && grep -q 'screenshot-test: all passed' "$OUT/thor-a-sst.log" ||
+    { echo "FAIL thor-a (screenshot-test): $(tail -3 "$OUT/thor-a-sst-build.log" "$OUT/thor-a-sst.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+ta_run shot "home 0; wait 600; shot pic; screenshot nds Banana Kart DS.nds; quick Banana Kart DS.nds; quickstate; press up; press a; quickstate"
+ta_check shot 'screenshot: Screenshot saved: .*/screenshots/nds/Banana Kart DS-'
+ta_check shot 'quickstate: .* screenshot'
+ta_check shot 'screenshot: Screenshot saved: .*/screenshots/menu-'
+p=$(ls "$Ta/screenshots/nds/"*.png 2>/dev/null | head -n 1)
+if [ -z "$p" ]; then echo "FAIL thor-a (shot): no picture in screenshots/nds"; fail=1
+else
+    [ "$(identify -format '%wx%h' "$p" 2>/dev/null)" = 1920x2214 ] || { echo "FAIL thor-a (shot): $(identify -format '%wx%h' "$p") is not 1920x2214 (both screens, 54 rows between)"; fail=1; }
+    convert "$p" -crop 1920x1080+0+0 +repage "$Ta/sst/top.png" 2>/dev/null
+    convert "$p" -crop 1240x1080+340+1134 +repage "$Ta/sst/bot.png" 2>/dev/null
+    [ "$(compare -metric AE "$Ta/sst/top.png" "$OUT/thor-a-pic-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (shot): its top isn't the top screen"; fail=1; }
+    [ "$(compare -metric AE "$Ta/sst/bot.png" "$OUT/thor-a-pic-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (shot): its bottom isn't the bottom screen, centred"; fail=1; }
+    [ "$(convert "$p" -crop 1920x54+0+1080 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (shot): the gap between the screens isn't black"; fail=1; }
+    [ "$(convert "$p" -crop 340x1080+0+1134 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (shot): the bottom screen's sides aren't black"; fail=1; }
+fi
+
+# A1: Night light. The menu's picture warmed as it goes out (Display::present's copy; the headless pictures the
+# same way): off, nothing (pixel for pixel the picture with no night keys at all, and no tint pass logged); on, the
+# blue and green down and the red as it was; by the clock at 00:00 (BANANA_NOW, TZ=UTC) on from 21:00, fading at
+# 23:55 (five minutes in: half way), off from 01:00; one screen alone leaves the other as it was
+ta_nl() { sed -i '/^night_/d' "$Ta/data/settings.conf"; for kv in "$@"; do echo "$kv" >> "$Ta/data/settings.conf"; done; }
+ta_mean() { convert "$OUT/thor-a-$1.png" -format "%[fx:int(1000*mean.r)] %[fx:int(1000*mean.b)]" info: 2>/dev/null; }
+ta_nl; ta_run nl0 "home 0; wait 600; shot nl0" TZ=UTC
+ta_nl "night_light = off"; ta_run nloff "home 0; wait 600; shot nloff" TZ=UTC
+ta_not nloff 'night light'
+[ "$(compare -metric AE "$OUT/thor-a-nl0-top.png" "$OUT/thor-a-nloff-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (night light): off isn't the picture without it"; fail=1; }
+ta_nl "night_light = on"; ta_run nlon "home 0; wait 600; shot nlon" TZ=UTC
+ta_nl "night_light = clock" "night_from = 21:00" "night_to = 07:00"; ta_run nlclock "home 0; wait 600; shot nlclock" TZ=UTC
+ta_nl "night_light = clock" "night_from = 23:55" "night_to = 07:00"; ta_run nlfade "home 0; wait 600; shot nlfade" TZ=UTC
+ta_nl "night_light = clock" "night_from = 01:00" "night_to = 07:00"; ta_run nlday "home 0; wait 600; shot nlday" TZ=UTC
+ta_nl "night_light = on" "night_screens = top"; ta_run nltop "home 0; wait 600; shot nltop" TZ=UTC
+ta_nl
+ta_m="$(ta_mean nloff-top) $(ta_mean nlon-top) $(ta_mean nlfade-top)"
+read -r r0 b0 r1 b1 r2 b2 <<EOM
+$ta_m
+EOM
+[ -n "$b2" ] && [ "$r1" = "$r0" ] && [ "$b1" -lt $(( b0 * 70 / 100 )) ] && [ "$b2" -lt "$b0" ] && [ "$b2" -gt "$b1" ] ||
+    { echo "FAIL thor-a (night light): on isn't warmer, or the fade isn't between (r b off / on / fading: $ta_m)"; fail=1; }
+ta_check nlclock 'night light: screen 0 tinted (256 215 154)'
+ta_not nlday 'night light'
+ta_check nltop 'night light: screen 0 tinted'
+ta_not nltop 'night light: screen 1'
+[ "$(compare -metric AE "$OUT/thor-a-nltop-bot.png" "$OUT/thor-a-nloff-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (night light): the bottom screen was tinted with Top only"; fail=1; }
+# (its page: Display & sound > Night light, the first row stepped from Off to On and kept in settings.conf; none on the RG DS)
+ta_run nlrows "section Night light; rowstate; press right; rowstate" TZ=UTC
+ta_check nlrows 'rowstate: .*|Night light|night_light|.*|Off|choice'
+ta_check nlrows 'rowstate: .*|Night light|night_light|.*|On|choice'
+grep -q '^night_light *= *on' "$Ta/data/settings.conf" || { echo "FAIL thor-a (night light): the row didn't keep night_light = on"; fail=1; }
+ta_nl
+ta_run nlrgds "section Night light; rowstate" BANANA_BOARD=rgds
+ta_not nlrgds 'rowstate: .*|night_light|'
+# (and its tile in the quick menu over a game, before Screenshot)
+ta_check shot 'quickstate: .* night_light=off screenshot'
+
+# A2: the Thor's brightness in ones under 10%: from 100% ten steps down is 9% (90 thousandths), the quick menu's
+# slider drawn at its level (the RG DS's ten tens as they were)
+ta_run bright "quick Banana Kart DS.nds; quickstate; press left; press left; press left; press left; press left; press left; press left; press left; press left; quickstate; press left; quickstate; press left; press left; press left; press left; press left; press left; press left; press left; press left; quickstate"
+ta_check bright 'quickstate: sel=0 top=100 '
+ta_check bright 'quickstate: sel=0 top=90 '
+ta_check bright 'quickstate: sel=0 top=10 '
+grep -q '^10 ' "$Ta/data/backlight" 2>/dev/null || { echo "FAIL thor-a (bright): banana/backlight doesn't keep 1% ($(cat "$Ta/data/backlight" 2>/dev/null))"; fail=1; }
+
+# A9: colour filters through the same pass. Greyscale: every pixel's red, green and blue equal (the game's green
+# screenshot behind the selection grey too); a colour-blindness correction and Vivid change the picture, Off is
+# pixel for pixel the picture without the key
+ta_nl "color_filter = grey"; ta_run cfgrey "home 0; wait 600; shot cfgrey" TZ=UTC
+ta_nl "color_filter = deutan"; ta_run cfdeut "home 0; wait 600; shot cfdeut" TZ=UTC
+ta_nl "color_filter = vivid"; ta_run cfviv "home 0; wait 600; shot cfviv" TZ=UTC
+ta_nl "color_filter = off"; ta_run cfoff "home 0; wait 600; shot cfoff" TZ=UTC
+ta_nl; sed -i '/^color_filter/d' "$Ta/data/settings.conf"
+[ "$(convert "$OUT/thor-a-cfgrey-top.png" -fx 'abs(r-g)+abs(g-b)' -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (colour filter): greyscale has colour left"; fail=1; }
+[ "$(convert "$OUT/thor-a-nl0-top.png" -fx 'abs(r-g)+abs(g-b)' -format '%[fx:int(1000*maxima)]' info: 2>/dev/null)" -gt 50 ] 2>/dev/null || { echo "FAIL thor-a (colour filter): the unfiltered picture has no colour to take away"; fail=1; }
+for f in cfdeut cfviv; do
+    [ "$(compare -metric AE "$OUT/thor-a-$f-top.png" "$OUT/thor-a-nl0-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (colour filter): $f didn't change the picture"; fail=1; }
+done
+[ "$(compare -metric AE "$OUT/thor-a-cfoff-top.png" "$OUT/thor-a-nl0-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (colour filter): Off isn't the picture without it"; fail=1; }
+
+# A3: the top screen's refresh. The mode choice (refresh.cpp) unit-tested on the Thor's panels' modes; the row on
+# the Thor's own image (not on ROCKNIX, whose compositor sets the mode)
+mkdir -p "$Ta/rft"
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/refresh-test" "$HERE/tests/refresh-test.cpp" "$HERE/src/refresh.cpp" 2> "$OUT/thor-a-rft-build.log" &&
+    "$Ta/rft/refresh-test" "$Ta/rft" > "$OUT/thor-a-rft.log" 2>&1 && grep -q 'refresh-test: all passed' "$OUT/thor-a-rft.log" ||
+    { echo "FAIL thor-a (refresh-test): $(tail -3 "$OUT/thor-a-rft-build.log" "$OUT/thor-a-rft.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+ta_run refresh "section Display & sound; press up; press up; press up; rowstate; press right; rowstate"
+ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|The panel's|choice"
+ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|60 Hz|choice"
+grep -q '^refresh_top *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh): refresh_top = 60 wasn't kept"; fail=1; }
+sed -i '/^refresh_top/d' "$Ta/data/settings.conf"
+ta_run refreshrx "section Display & sound; press up; rowstate; press up; rowstate; press up; rowstate" BANANA_ROCKNIX=1
+ta_not refreshrx 'refresh_top'
+
+# A8: OLED care's pixel shift. At 00:03 (BANANA_NOW + 180 s) the picture is one pixel to the right of its place:
+# the shot's column 0 black, the rest the unshifted picture's columns moved by one; off, at the same time, as it is
+ta_nl "oled_shift = on"; ta_run shift "home 0; wait 600; shot shift" TZ=UTC BANANA_NOW=1767225780
+ta_nl "oled_shift = off"; ta_run noshift "home 0; wait 600; shot noshift" TZ=UTC BANANA_NOW=1767225780
+ta_nl; sed -i '/^oled_shift/d' "$Ta/data/settings.conf"
+ta_check shift 'oled care: screen 0 moved 1 0'
+ta_not noshift 'oled care'
+convert "$OUT/thor-a-shift-top.png" -crop 1919x1080+1+0 +repage "$Ta/rft/shifted.png" 2>/dev/null
+convert "$OUT/thor-a-noshift-top.png" -crop 1919x1080+0+0 +repage "$Ta/rft/unshifted.png" 2>/dev/null
+[ "$(compare -metric AE "$Ta/rft/shifted.png" "$Ta/rft/unshifted.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (pixel shift): the picture isn't the same one pixel to the right"; fail=1; }
+[ "$(convert "$OUT/thor-a-shift-top.png" -crop 1x1080+0+0 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (pixel shift): the uncovered column isn't black"; fail=1; }
+ta_run shiftrow "section Display & sound; press up; press up; rowstate"
+ta_check shiftrow "rowstate: .*|Pixel shift|oled_shift|.*|choice"
+
+# (the stream's rows' help and hints fit their boxes at the Thor's screens, as ux.sh's helpcheck does for the RG DS)
+ta_run help "home 0; helpcheck"
+grep -q 'helpcheck: [0-9]* texts' "$OUT/thor-a-help.log" || { echo "FAIL thor-a (help): helpcheck didn't run"; fail=1; }
+grep 'helpcheck .*OVERFLOW' "$OUT/thor-a-help.log" | grep -i 'night\|colour filter\|refresh\|pixel shift\|bottom screen in games\|brightness' | sed 's/^banana-ui: helpcheck /FAIL thor-a (help): too long: /' | grep . && fail=1
+
+# A1/A9 in games: the tint as the CRTC's colour matrix (CTM) on a lease of the menu's device; its conversion
+# unit-tested (the display's side can't be tried here)
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/nightlight-test" "$HERE/tests/nightlight-test.cpp" "$HERE/src/nightlight.cpp" 2> "$OUT/thor-a-nlt-build.log" &&
+    "$Ta/rft/nightlight-test" > "$OUT/thor-a-nlt.log" 2>&1 && grep -q 'nightlight-test: all passed' "$OUT/thor-a-nlt.log" ||
+    { echo "FAIL thor-a (nightlight-test): $(tail -3 "$OUT/thor-a-nlt-build.log" "$OUT/thor-a-nlt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# A5: the external display's picture: the top screen's canvas fitted into a monitor's mode (the DRM side can't be
+# tried here)
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests/external-test.cpp" "$HERE/src/panelfit.cpp" 2> "$OUT/thor-a-ext-build.log" &&
+    "$Ta/rft/external-test" > "$OUT/thor-a-ext.log" 2>&1 && grep -q 'external-test: all passed' "$OUT/thor-a-ext.log" ||
+    { echo "FAIL thor-a (external-test): $(tail -3 "$OUT/thor-a-ext-build.log" "$OUT/thor-a-ext.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }

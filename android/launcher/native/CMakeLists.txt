@@ -45,10 +45,17 @@ set(CORE_SRC
 	src/settings_bshare.cpp
 	src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 	# (stream A: its sources)
+	src/screenshot.cpp
+	src/nightlight.cpp
+	src/refresh.cpp
 	# (stream B: its sources)
 	# (stream C: its sources)
 	src/settings_controls.cpp
 	# (stream D: its sources)
+	src/notices.cpp src/settings_notices.cpp
+	src/settings_datetime.cpp
+	src/settings_storage.cpp
+	src/settings_lock.cpp
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp
 	src/android_tools.cpp)

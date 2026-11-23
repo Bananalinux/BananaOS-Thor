@@ -1178,6 +1178,39 @@ namespace banana
 		// the sections in the order they first come, those with a tile first (the grid is the first groups) and each
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
 		// (stream A: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")	// (Night light: the menu's picture warmed as it goes out, nightlight.h; the RG DS's pages as they were)
+		{
+			add("Display & sound", "picture", "Night light", "Warmer colours in the evening, easier on the eyes in the dark.", "", "nightlight", {}, {}, Item::PAGE);
+			add("Night light", "picture", "Night light", "Warmer colours always, or by the clock between the two times below. It fades in and out over ten minutes.", menu, "night_light", { "Off", "On", "By the clock" }, { "off", "on", "clock" });
+			add("Night light", "picture", "From", "When it comes on, by the clock.", menu, "night_from", { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" }, { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" });
+			add("Night light", "picture", "To", "When it goes off, by the clock.", menu, "night_to", { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" }, { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" });
+			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
+			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
+		}
+		if (board_() == "thor")	// (Colour filter: the same software pass as Night light, nightlight.h)
+		{
+			add("Display & sound", "picture", "Colour filter", "The menu's colours changed for your eyes, on both screens.", menu, "color_filter",
+				{ "Off", "Greyscale", "Red-weak", "Green-weak", "Blue-weak", "Vivid" }, { "off", "grey", "protan", "deutan", "tritan", "vivid" });
+			items.back().hints = { "The colours as they are.", "Shades of grey: less distracting, easier to look at for long.", "Reds moved where a red-weak eye (protan) tells them apart.",
+				"Greens moved where a green-weak eye (deutan) tells them apart.", "Blues moved where a blue-weak eye (tritan) tells them apart.", "Richer colours for the OLED panels." };
+		}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Top screen refresh: the menu's own mode on KMS, refresh.h; under sway the compositor sets it)
+			add("Display & sound", "picture", "Top screen refresh", "How often the top screen redraws: 120 Hz is smoother, 60 Hz saves battery. From the menu's next start.", menu, "refresh_top",
+				{ "The panel's", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
+		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
+			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
+			for (auto& it : items)
+				if (it.kind == Item::BRIGHTNESS)
+				{
+					it.names = { "1%", "2%", "3%", "4%", "5%", "6%", "7%", "8%", "9%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+					it.values = { "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" };
+				}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Screens: game.d/20-screens on BananaOS's own image, run-rocknix on ROCKNIX, whose row is above)
+		{
+			add("Display & sound", "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games", { "Auto", "On", "Off" }, { "auto", "on", "off" });
+			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
+		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (the menu's confirm button on the Thor's own image, as ROCKNIX's frontend has it in Display & sound: here beside
@@ -1198,6 +1231,19 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
 		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
 		// (stream D: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor") add("System", "phone", "Notices", "What the handheld and its tools said lately, newest first. A opens the list.", "", "notices", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "moon", "Do not disturb", "On: notices go into the list only, nothing shows on the screen.", menu, "notices_dnd", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gamepad", "Notices in games", "On: notices that ask for it may show while a game plays. Off: they wait for the menu.", menu, "notices_game", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Automatic time", "On: the date and time come from the network whenever Wi-Fi connects. Off: the clock keeps the time you set.", menu, "time_auto", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Date & time", "Sets the date and the time with the pad, for when there is no network. A opens it.", "", "datetime", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Storage", "What fills the card: each system's games, saves, box art, caches. A opens it.", "", "storage", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
+		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1280,7 +1326,10 @@ namespace banana
 				int max = atoi(readLine(b + "/max_brightness").c_str()), cur = atoi(readLine(b + "/brightness").c_str());
 				if (max > 0) pm = cur * 1000 / max;
 			}
-			it.at = pm <= 0 ? 9 : std::min(9, std::max(0, (pm + 50) / 100 - 1));
+			// (the nearest step: the Thor's rows have 1% to 9% under the tens, stream A's A2)
+			int best = (int)it.values.size() - 1;
+			if (pm > 0) for (int k = 0; k < (int)it.values.size(); k++) if (std::abs(atoi(it.values[k].c_str()) - pm) < std::abs(atoi(it.values[best].c_str()) - pm)) best = k;
+			it.at = best;
 			return;
 		}
 		if (it.kind == Item::VOLUME)
@@ -1544,6 +1593,11 @@ namespace banana
 		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
 		if (it.key == "vibration_ticks") inputTicksOn(v == "on");
 		// (stream D: what its rows do when changed)
+		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "vpn") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/vpn").c_str(), v == "on" ? "up" : "down"); }
+		if (it.key == "flight") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/flight").c_str(), v.c_str()); }
+		if (it.key == "sound_mono") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "mono", v.c_str()); }
+		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
 			const std::string leds = getConfValue(data + "/settings.conf", "leds", "system");
@@ -1589,6 +1643,7 @@ namespace banana
 				{ "hs_systems", "Home server systems" },
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
 				// (stream A: its sub-pages)
+				{ "nightlight", "Night light" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
 				// (stream D: its sub-pages)
@@ -1637,6 +1692,12 @@ namespace banana
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
 			// (stream D: its PAGE rows that open a page of their own)
+			if (it.key == "notices") { openNotices(); return MOVED; }
+			if (it.key == "datetime") { openDateTime(); return MOVED; }
+			if (it.key == "storage") { openStorage(); return MOVED; }
+			if (it.key == "lock") { openLock(false); return MOVED; }
+			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
+			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
 			if (it.key == "ds_name") { startEntry(ENTRY_DS_NAME, "The " + deviceName() + "'s name", "10 characters at most", LIST, dsName()); return MOVED; }
@@ -1880,6 +1941,10 @@ namespace banana
 		// (stream C: its pages' buttons)
 		if (page == CONTROLS) return pressControls(k);
 		// (stream D: its pages' buttons)
+		if (page == NOTICES) return pressNotices(k);
+		if (page == DATETIME) return pressDateTime(k);
+		if (page == STORAGE) return pressStorage(k);
+		if (page == LOCK) return pressLock(k);
 		if (page == THEMES) return pressThemes(k);
 		if (page == CREDITS) return pressCredits(k);
 		if (page == PICKGAMES) return pressPickGames(k);
@@ -3087,6 +3152,10 @@ namespace banana
 		// (stream C: its pages drawn)
 		if (page == CONTROLS) { renderControls(); return; }
 		// (stream D: its pages drawn)
+		if (page == NOTICES) { renderNotices(); return; }
+		if (page == DATETIME) { renderDateTime(); return; }
+		if (page == STORAGE) { renderStorage(); return; }
+		if (page == LOCK) { renderLock(); return; }
 		if (page == THEMES) { renderThemes(); return; }
 		if (page == CREDITS) { renderCredits(); return; }
 		if (page == PICKGAMES) { renderPickGames(); return; }
@@ -7768,19 +7837,19 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (t < scrapeNext) return false;
 		scrapeNext = t + 500;
-		std::string ln = readLine("/run/banana/scrape.status");
+		std::string ln = readLine(runDir + "/scrape.status");
 		// a run that is gone (banana-scrape crashed, was killed, or never started): "running" with no word for 90 s
 		// and no scraper alive (its pid in awake.pid) is over, so the row can be started again (it said Running until
 		// a restart)
 		struct stat st;
-		if (ln.compare(0, 8, "running ") == 0 && stat("/run/banana/scrape.status", &st) == 0 && time(nullptr) - st.st_mtime > 90)
+		if (ln.compare(0, 8, "running ") == 0 && stat((runDir + "/scrape.status").c_str(), &st) == 0 && time(nullptr) - st.st_mtime > 90)
 		{
 			int pid = 0;
 			std::ifstream("/run/banana/awake.pid") >> pid;
 			if (pid <= 0 || kill(pid, 0) != 0)
 			{
 				ln = "error stopped";
-				std::ofstream("/run/banana/scrape.status") << ln << "\n";
+				std::ofstream((runDir + "/scrape.status").c_str()) << ln << "\n";
 			}
 		}
 		if (ln == scrapeLine) return false;
@@ -7794,7 +7863,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (scraping()) return;
 		if (!wifiOn()) { message = "Wi-Fi is off: switch it on in Network first."; return; }
-		std::ofstream("/run/banana/scrape.status") << "running 0 0 |starting\n";
+		std::ofstream((runDir + "/scrape.status").c_str()) << "running 0 0 |starting\n";
 		scrapeLine.clear();
 		scrapeNext = 0;
 		const char* prog = getenv("BANANA_SCRAPE");	// (another build of it, for testing)

@@ -319,5 +319,6 @@ namespace banana
 	{
 		return c.neutral() ? "" : "screen colours aren't applied on Android yet";
 	}
+	bool Display::grabScreen(int, std::vector<uint32_t>&, int&, int&, int&, std::string& why) { why.clear(); return false; }	// (a game is another app: the launcher's own picture only)
 }
 #endif

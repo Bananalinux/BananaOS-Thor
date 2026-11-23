@@ -23,4 +23,5 @@ source "$BR2_EXTERNAL_BANANA_PATH/package/wvkbd/Config.in"
 source "$BR2_EXTERNAL_BANANA_PATH/package/box64/Config.in"
 source "$BR2_EXTERNAL_BANANA_PATH/package/thor-gpu-firmware/Config.in"
 source "$BR2_EXTERNAL_BANANA_PATH/package/thor-emulators/Config.in"
+source "$BR2_EXTERNAL_BANANA_PATH/package/moonlight-embedded/Config.in"
 endmenu

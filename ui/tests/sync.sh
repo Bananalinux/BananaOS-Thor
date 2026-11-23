@@ -264,8 +264,14 @@ if openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=romm.lan -days 2 -keyout 
     # namespace (root in there, nobody's port 443 out here)
     if unshare -rn true 2>/dev/null; then
         export BIN OUT HERE TLS L
+        # (the namespace's loopback brought up by ip, or where there is no ip - a container, a CI image without
+        # iproute2 - by the same SIOCSIFFLAGS call through Python; "lo-up" says it worked, else the case is skipped)
+        rm -f "$OUT/lo-up"
         unshare -rn sh -c '
-            ip link set lo up
+            { ip link set lo up 2>/dev/null || python3 -I -c "import socket, fcntl, struct
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+f = struct.unpack(\"16sh\", fcntl.ioctl(s, 0x8913, struct.pack(\"16sh\", b\"lo\", 0)))[1]
+fcntl.ioctl(s, 0x8914, struct.pack(\"16sh\", b\"lo\", f | 1))"; } && : > "$OUT/lo-up" || exit 0
             BANANA_SYNC_NAME=t "$BIN" --root "$OUT/ta" --run "$OUT/ta/run" --status "$OUT/ta/run/sync.status" probe 127.0.0.1 > "$OUT/tls-none.txt"
             FAKE_ROMM_TLS="$TLS/cert.pem:$TLS/key.pem" python3 "$HERE/tests/fake-romm.py" 443 "$L" 2>> "$OUT/romm-tls.log" & A=$!
             for i in $(seq 50); do curl -sk https://127.0.0.1/api/heartbeat >/dev/null && break; sleep 0.1; done
@@ -274,9 +280,11 @@ if openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=romm.lan -days 2 -keyout 
             for i in $(seq 50); do curl -s http://127.0.0.1:8092/api/heartbeat >/dev/null && break; sleep 0.1; done
             BANANA_SYNC_NAME=t "$BIN" --root "$OUT/ta" --run "$OUT/ta/run" --status "$OUT/ta/run/sync.status" probe 127.0.0.1 > "$OUT/tls-8092.txt"
             kill $A $B'
+        if [ ! -e "$OUT/lo-up" ]; then echo "SKIP sync: a bare address on 443 (no way to bring up the namespace's loopback)"; else
         [ "$(cat "$OUT/tls-none.txt")" = "none  " ] || bad "a bare address with nothing there: $(cat "$OUT/tls-none.txt")"
         [ "$(cat "$OUT/tls-443.txt")" = "romm https://127.0.0.1 RomM 5.4.1" ] || bad "a bare address didn't find https on 443: $(cat "$OUT/tls-443.txt")"
         [ "$(cat "$OUT/tls-8092.txt")" = "romm http://127.0.0.1:8092 RomM 5.4.1" ] || bad "a bare address didn't try 8092 first: $(cat "$OUT/tls-8092.txt")"
+        fi
     else
         echo "SKIP sync: a bare address on 443 (no unshare -rn here)"
     fi

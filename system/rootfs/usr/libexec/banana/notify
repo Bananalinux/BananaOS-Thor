@@ -1,0 +1,37 @@
+#!/bin/sh
+# Notices: a short message from any tool, which the menu shows small on the top screen and keeps in Settings > System >
+# Notices (the newest first, on the card: banana/notices.log). Held back while a game plays and shown when the menu is
+# back; with "Do not disturb" on it goes into the list only.
+#   notify [--icon <glyph>] [--game] <title> [text]
+#     --icon   a glyph of the Thor's theme (themes/thor-oled/ui/<glyph>-<size>.png: battery, wifi, bolt, ...)
+#     --game   may be shown over a game when Settings > Notices in games allows it (until that is possible on the
+#              screen, it is shown when the menu is back, as the others)
+# Each notice is one file in $BANANA_RUN/notices (/run/banana/notices), written whole and then renamed, which the menu
+# reads once a second and removes. Lines: time=, icon=, game=0|1, title=, text= (no tabs or newlines in them).
+# Exits 0 when the notice is posted, 2 on a wrong call; never waits for the menu.
+RUN=${BANANA_RUN:-/run/banana}
+D=$RUN/notices
+icon=; game=0
+while [ $# -gt 0 ]; do
+    case $1 in
+    --icon) [ $# -ge 2 ] || { echo "notify: --icon needs a glyph" >&2; exit 2; }; icon=$2; shift 2 ;;
+    --game) game=1; shift ;;
+    --) shift; break ;;
+    -*) echo "notify: unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+    esac
+done
+[ -n "$1" ] || { echo "usage: notify [--icon <glyph>] [--game] <title> [text]" >&2; exit 2; }
+# one line each, no tabs (the list on the card is tab-separated)
+clean() { printf '%s' "$1" | tr '\t\r\n' '   ' | cut -c1-300; }
+title=$(clean "$1"); text=$(clean "$2")
+icon=$(printf '%s' "$icon" | tr -cd 'a-z0-9_-')
+mkdir -p "$D" 2>/dev/null || exit 1
+now=${BANANA_NOW:-$(date +%s)}
+# (many unread while the menu is away, a tool in a loop: the oldest go, 50 kept)
+# shellcheck disable=SC2010 # (the names are notify's own: digits and dots)
+n=$(ls "$D" 2>/dev/null | grep -c '\.n$')
+if [ "$n" -ge 50 ]; then ls "$D" | grep '\.n$' | sort | head -n $((n - 49)) | while read -r f; do rm -f "$D/$f"; done; fi
+f=$D/$(printf '%010d' "$now").$$.n
+printf 'time=%s\nicon=%s\ngame=%s\ntitle=%s\ntext=%s\n' "$now" "$icon" "$game" "$title" "$text" > "$f.tmp" && mv -f "$f.tmp" "$f" || { rm -f "$f.tmp"; exit 1; }
+exit 0

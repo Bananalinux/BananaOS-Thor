@@ -1,0 +1,61 @@
+#!/bin/sh
+# VPN (Settings > Network > VPN, the AYN Thor's own image): a WireGuard connection from a file on the card,
+# banana/wireguard.conf, in the usual format a WireGuard server or provider hands out ([Interface] PrivateKey, Address,
+# DNS; [Peer] PublicKey, Endpoint, AllowedIPs...). wg-quick is a bash script and the image has no bash, so this does
+# its part for one tunnel: the keys and peers to the kernel (wg setconf, the lines wg knows), the addresses and the
+# routes (ip), the DNS servers (resolv.conf, put back at down). A peer allowing 0.0.0.0/0 takes all the traffic: its
+# endpoint keeps the route it had, the rest goes through the tunnel.
+#   vpn up | down | status
+# Host tests: BANANA_DATA, BANANA_RUN, BANANA_RESOLV; ip, wg and modprobe are found on PATH.
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+CONF=$DATA/wireguard.conf
+RESOLV=${BANANA_RESOLV:-/etc/resolv.conf}
+IF=wg0
+# the [Interface] section's value of a key (Address and DNS may be comma-separated lists, or repeated)
+iface() { sed -n '/^\[Interface\]/,/^\[/p' "$CONF" | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//Ip" | tr -d '\r' | tr ',' '\n' | tr -d ' '; }
+case $1 in
+up)
+    [ -f "$CONF" ] || { echo "vpn: no banana/wireguard.conf on the card" >&2; exit 1; }
+    ip link show "$IF" >/dev/null 2>&1 && { echo "already up"; exit 0; }
+    modprobe -q wireguard 2>/dev/null
+    ip link add "$IF" type wireguard || { echo "vpn: the kernel has no WireGuard" >&2; exit 1; }
+    mkdir -p "$RUN"
+    # (only the lines wg setconf knows: wg-quick's own ones out; the file stays private in /run)
+    ( umask 077; grep -Eiv '^[[:space:]]*(Address|DNS|MTU|Table|PreUp|PostUp|PreDown|PostDown|SaveConfig)[[:space:]]*=' "$CONF" | tr -d '\r' > "$RUN/wg0.conf" )
+    wg setconf "$IF" "$RUN/wg0.conf" || { rm -f "$RUN/wg0.conf"; ip link del "$IF"; echo "vpn: WireGuard didn't take the file" >&2; exit 1; }
+    rm -f "$RUN/wg0.conf"
+    for a in $(iface Address); do ip address add "$a" dev "$IF"; done
+    ip link set "$IF" up
+    allowed=$(sed -n 's/^[[:space:]]*AllowedIPs[[:space:]]*=[[:space:]]*//Ip' "$CONF" | tr -d '\r' | tr ',' '\n' | tr -d ' ')
+    for n in $allowed; do
+        case $n in
+        0.0.0.0/0)
+            # all of it: the endpoint by the route it has now, everything else in two halves through the tunnel (more
+            # specific than the default route, which stays for when the tunnel goes)
+            ep=$(sed -n 's/^[[:space:]]*Endpoint[[:space:]]*=[[:space:]]*\([^:]*\):.*/\1/Ip' "$CONF" | head -n 1)
+            gw=$(ip route show default | sed -n 's/.* via \([^ ]*\).*/\1/p' | head -n 1)
+            [ -n "$ep" ] && [ -n "$gw" ] && ip route add "$ep/32" via "$gw" && echo "$ep" > "$RUN/vpn.endpoint"
+            ip route add 0.0.0.0/1 dev "$IF"; ip route add 128.0.0.0/1 dev "$IF" ;;
+        *:*) ;;    # (IPv6 routes: left to a later version)
+        *) ip route add "$n" dev "$IF" 2>/dev/null ;;
+        esac
+    done
+    dns=$(iface DNS)
+    if [ -n "$dns" ]; then
+        [ -f "$RUN/vpn.resolv" ] || cp "$RESOLV" "$RUN/vpn.resolv" 2>/dev/null
+        for d in $dns; do echo "nameserver $d"; done > "$RESOLV"
+    fi
+    echo "up"
+    ;;
+down)
+    ip link show "$IF" >/dev/null 2>&1 && ip link del "$IF"
+    [ -f "$RUN/vpn.endpoint" ] && { ip route del "$(cat "$RUN/vpn.endpoint")/32" 2>/dev/null; rm -f "$RUN/vpn.endpoint"; }
+    [ -f "$RUN/vpn.resolv" ] && { cat "$RUN/vpn.resolv" > "$RESOLV"; rm -f "$RUN/vpn.resolv"; }
+    echo "down"
+    ;;
+status)
+    if ip link show "$IF" >/dev/null 2>&1; then echo up; else echo down; fi ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

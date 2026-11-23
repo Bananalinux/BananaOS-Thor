@@ -134,18 +134,19 @@ set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: 
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 # the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the
 # RG DS's own theme has none (the main loop then never starts it)
+# (compare prints a count of a million or more as "2.0736e+06": awk reads it whole, where cutting at the dot left "2")
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/thor-saver-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TA/roms" --data "$TA/data" \
     --script "home 0; wait 300; saver on; wait 16; shot a; wait 1500; shot b; saver off; wait 16; shot c" 2> "$OUT/thor-saver.log" || { echo "FAIL thor-saver: banana-ui exited $?"; fail=1; }
 grep -q 'saver on: shown' "$OUT/thor-saver.log" || { echo "FAIL thor-saver: Thor OLED's saver screens weren't shown"; fail=1; }
 for sc in top bot; do
-    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 5000 ] 2>/dev/null ||
         { echo "FAIL thor-saver: the $sc screen's logos don't move"; fail=1; }
     awk "BEGIN { exit !($(convert "$OUT/thor-saver-a-$sc.png" -fill white +opaque black -format '%[fx:mean]' info: 2>/dev/null || echo 0) > 0.01) }" ||
         { echo "FAIL thor-saver: the $sc screen has no logos"; fail=1; }
 done
-[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 5000 ] 2>/dev/null ||
     { echo "FAIL thor-saver: the menu didn't come back after it"; fail=1; }
 "$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"

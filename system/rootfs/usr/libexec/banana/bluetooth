@@ -13,6 +13,8 @@
 #                                    kind audio, gamepad, keyboard, mouse or other (BlueZ's icon), nameless ones left out
 #   bluetooth pair | connect | disconnect | forget <MAC>     "OK" or "ERROR <why>" on the last line
 #   bluetooth status                 on or off
+#   bluetooth off                    (rcS, Bluetooth switched off, on a board whose udev loads the chip's driver at boot:
+#                                    the AYN Thor's WCN7850) the driver unloaded and its radio blocked, no daemon touched
 # The pairings: BlueZ keeps them in /var/lib/bluetooth = /run/banana/bluetooth; the card's exFAT can't hold its
 # AA:BB:CC:... names, so they are one tar there, banana/bluetooth.tar, unpacked at up and written after each change.
 # Sound: bluealsa-cli monitor's events run "bluetooth route", which writes the headphones playing now (an A2DP sink
@@ -29,6 +31,21 @@ PW=; [ "$HW_SOUND" = pipewire ] && PW=1
 # its agent and D-Bus are its units, its own setting says whether Bluetooth is on, and the pairings stay where BlueZ keeps
 # them; the devices, pairing and connecting below are the same
 SD=; [ "$HW_SERVICES" = systemd ] && SD=1
+# the chip's driver (hw.conf's HW_BT_MODULES; the RG DS's RTL8821CS and the Thor's WCN7850 are both hci_uart's, Realtek's
+# H5 and Qualcomm's QCA protocol, bound from the device tree), and whether its radio is switched by rfkill too
+# (HW_BT_RFKILL=yes: the Thor, where the chip's power is shared with the Wi-Fi through the power sequencer, so the radio
+# is blocked as well as the driver unloaded; and an rfkill block left from before would keep bluetoothd from powering it)
+BT_MODULES=${HW_BT_MODULES:-hci_uart hidp}
+SYS=${BANANA_SYS:-/sys}
+BTD=${BANANA_BLUETOOTHD:-/usr/libexec/bluetooth/bluetoothd}
+# bt_rfkill <0|1>: Bluetooth's radios unblocked or blocked (soft), where the profile asks for it
+bt_rfkill() {
+    [ "$HW_BT_RFKILL" = yes ] || return 0
+    for r in "$SYS"/class/rfkill/*; do
+        [ "$(cat "$r/type" 2>/dev/null)" = bluetooth ] && echo "$1" > "$r/soft" 2>/dev/null
+    done
+    return 0
+}
 setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
 STORE=${BANANA_DATA:-/data/banana}/bluetooth.tar
 LAST=${BANANA_DATA:-/data/banana}/bluetooth-audio	# the headphones played last: called back after a wake or a boot
@@ -131,28 +148,30 @@ up() {
         callback
         return 0
     fi
-    modprobe -a hci_uart hidp 2>/dev/null
+    modprobe -a $BT_MODULES 2>/dev/null
     # hci0 once hci_uart has bound the serdev device (the firmware is loaded when bluetoothd powers it)
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -d /sys/class/bluetooth/hci0 ] && break; sleep 0.25; done
-    [ -d /sys/class/bluetooth/hci0 ] || {
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -d "$SYS/class/bluetooth/hci0" ] && break; sleep 0.25; done
+    [ -d "$SYS/class/bluetooth/hci0" ] || {
         echo "no Bluetooth controller (hci0)" >&2
         modprobe -r hci_uart 2>/dev/null
         rm -f $RUN/bt/audio $HOLD	# (held through a sleep: the speakers again)
         return 1
     }
+    bt_rfkill 0
     if [ ! -d $RUN/bluetooth ]; then
         mkdir -p $RUN/bluetooth $RUN/bluealsa
         [ -f $STORE ] && tar -C $RUN -xf $STORE 2>/dev/null
         chmod 700 $RUN/bluetooth
     fi
     # D-Bus's system bus: BlueZ and bluez-alsa talk over it, nothing else on Banana does, so it comes with Bluetooth
-    if ! { [ -S /run/dbus/system_bus_socket ] && [ -f /run/dbus-daemon.pid ] && kill -0 $(cat /run/dbus-daemon.pid) 2>/dev/null; }; then
+    # (a sound-server board's is rcS's, which PipeWire uses too, and down leaves it: not started here either)
+    if [ -z "$PW" ] && ! { [ -S /run/dbus/system_bus_socket ] && [ -f /run/dbus-daemon.pid ] && kill -0 $(cat /run/dbus-daemon.pid) 2>/dev/null; }; then
         mkdir -p /run/dbus /tmp/dbus
         rm -f /run/dbus-daemon.pid /run/dbus/system_bus_socket
         dbus-uuidgen --ensure 2>/dev/null
         dbus-daemon --system 9>&- || return 1
     fi
-    /usr/libexec/bluetooth/bluetoothd -n 9>&- </dev/null >/dev/null 2>&1 &
+    "$BTD" -n 9>&- </dev/null >/dev/null 2>&1 &
     echo $! > $RUN/bluetoothd.pid
     # the adapter on the bus (AutoEnable powers it; the firmware download takes a second or two)
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do timeout 2 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && break; sleep 0.25; done
@@ -198,10 +217,16 @@ down() {
     for i in 1 2 3 4 5 6 7 8 9 10; do pidof bluetoothd bluealsa >/dev/null || break; sleep 0.1; done
     killall -9 bluetoothd bluealsa 2>/dev/null
     [ -z "$PW" ] && { stop /run/dbus-daemon.pid; rm -f /run/dbus/system_bus_socket; }
-    # the chip's Bluetooth off (hci_uart's remove drops its enable GPIO), and the stack out of memory
+    off
+    return 0
+}
+
+# the chip's Bluetooth off (hci_uart's remove drops its enable GPIO, or the QCA chip's power through the sequencer),
+# and the stack out of memory
+off() {
+    bt_rfkill 1
     modprobe -r hci_uart hidp 2>/dev/null
     modprobe -r btrtl btqca bluetooth 2>/dev/null
-    return 0
 }
 
 route() {
@@ -253,6 +278,7 @@ why() { sed -n 's/.*\(Failed to [a-z]*\|Device [0-9A-F:]* not available\)\(.*\)/
 case $1 in
 up) up || { rm -f $RUN/bt/audio $HOLD $WOKE $WOKE_KEPT; exit 1; } ;;
 down) down "$2" ;;
+off) [ -n "$SD" ] || running || off ;;
 restart) down; up || exit 1 ;;
 scan)
     running || { echo "ERROR Bluetooth is off"; exit 1; }

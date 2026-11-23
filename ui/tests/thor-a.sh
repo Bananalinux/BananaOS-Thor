@@ -124,7 +124,7 @@ mkdir -p "$Ta/rft"
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/refresh-test" "$HERE/tests/refresh-test.cpp" "$HERE/src/refresh.cpp" 2> "$OUT/thor-a-rft-build.log" &&
     "$Ta/rft/refresh-test" "$Ta/rft" > "$OUT/thor-a-rft.log" 2>&1 && grep -q 'refresh-test: all passed' "$OUT/thor-a-rft.log" ||
     { echo "FAIL thor-a (refresh-test): $(tail -3 "$OUT/thor-a-rft-build.log" "$OUT/thor-a-rft.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
-ta_run refresh "section Display & sound; press up; press up; press up; rowstate; press right; rowstate"
+ta_run refresh "section Display & sound; findrow refresh_top; rowstate; press right; rowstate"
 ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|The panel's|choice"
 ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|60 Hz|choice"
 grep -q '^refresh_top *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh): refresh_top = 60 wasn't kept"; fail=1; }
@@ -143,7 +143,7 @@ convert "$OUT/thor-a-shift-top.png" -crop 1919x1080+1+0 +repage "$Ta/rft/shifted
 convert "$OUT/thor-a-noshift-top.png" -crop 1919x1080+0+0 +repage "$Ta/rft/unshifted.png" 2>/dev/null
 [ "$(compare -metric AE "$Ta/rft/shifted.png" "$Ta/rft/unshifted.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (pixel shift): the picture isn't the same one pixel to the right"; fail=1; }
 [ "$(convert "$OUT/thor-a-shift-top.png" -crop 1x1080+0+0 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (pixel shift): the uncovered column isn't black"; fail=1; }
-ta_run shiftrow "section Display & sound; press up; press up; rowstate"
+ta_run shiftrow "section Display & sound; findrow oled_shift; rowstate"
 ta_check shiftrow "rowstate: .*|Pixel shift|oled_shift|.*|choice"
 
 # (the stream's rows' help and hints fit their boxes at the Thor's screens, as ux.sh's helpcheck does for the RG DS)
@@ -162,3 +162,25 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/nightlight-test" "$HERE/tes
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests/external-test.cpp" "$HERE/src/panelfit.cpp" 2> "$OUT/thor-a-ext-build.log" &&
     "$Ta/rft/external-test" > "$OUT/thor-a-ext.log" 2>&1 && grep -q 'external-test: all passed' "$OUT/thor-a-ext.log" ||
     { echo "FAIL thor-a (external-test): $(tail -3 "$OUT/thor-a-ext-build.log" "$OUT/thor-a-ext.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# A4: Screens in the menu. Top only darkens the bottom screen now and at the menu's start (backlight off 1, through
+# the tool: a stand-in that logs here), Both lights it again where it was darkened; and the quick menu's Bottom screen
+# tile over a game whose system game.d/20-screens kept (gba): Auto, Lit, Dark in turn, kept as bottom_in_games.gba
+printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\n[ "$1" = off ] && touch "%s/run/backlight-off-$2"\n[ "$1" = on ] && rm -f "%s/run/backlight-off-$2"\nexit 0\n' "$Ta" "$Ta" "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
+rm -f "$Ta/backlight.log"
+ta_run screens "section Display & sound; findrow screens; rowstate; press right; rowstate; press right; rowstate"
+ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Top only|choice'
+[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,on 1," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,on 1,'"; fail=1; }
+echo "screens = top" >> "$Ta/data/settings.conf"; rm -f "$Ta/backlight.log"
+ta_run screens2 "home 0; wait 100"
+sed -i '/^screens *=/d' "$Ta/data/settings.conf"
+grep -qx 'off 1' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (screens): top only didn't darken the bottom screen at the menu's start"; fail=1; }
+echo gba > "$Ta/run/screens-game"
+ta_run bottomtile "quick Banana Kart DS.nds; quickstate; press up; press left; quickstate; press a; quickstate; press a; quickstate; press a; quickstate"
+rm -f "$Ta/run/screens-game" "$Ta/run/backlight-off-1"
+ta_check bottomtile 'quickstate: .* bottom_screen=auto screenshot'
+ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=on screenshot'
+ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=off screenshot'
+grep -q '^bottom_in_games.gba *= *auto' "$Ta/data/settings.conf" || { echo "FAIL thor-a (bottom tile): bottom_in_games.gba isn't back at auto"; fail=1; }
+sed -i '/^bottom_in_games/d' "$Ta/data/settings.conf"
+rm -f "$Ta/libexec/backlight" "$Ta/backlight.log"

@@ -394,6 +394,7 @@ namespace banana
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 	public:
+		std::string qBottomSys;	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)

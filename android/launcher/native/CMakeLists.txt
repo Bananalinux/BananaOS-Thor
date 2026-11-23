@@ -48,6 +48,7 @@ set(CORE_SRC
 	src/screenshot.cpp
 	src/nightlight.cpp
 	src/refresh.cpp
+	src/screens.cpp
 	# (stream B: its sources)
 	# (stream C: its sources)
 	# (stream D: its sources)

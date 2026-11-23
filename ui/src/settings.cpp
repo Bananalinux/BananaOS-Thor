@@ -1,5 +1,6 @@
 #include <ctime>
 #include "settings.h"
+#include "screens.h"
 #include "settings_draw.h"
 #include "settings_curl.h"
 #include "recorder.h"
@@ -1199,6 +1200,9 @@ namespace banana
 				{ "The panel's", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
 		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
 			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor")	// (Screens in the menu: both, or the top one alone with the bottom dark; games go by Bottom screen in games)
+			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or the top one alone with the bottom dark: saves battery. Games have their own row.", menu, "screens",
+				{ "Both", "Top only" }, { "both", "top" });
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1557,6 +1561,7 @@ namespace banana
 		if (it.key == "ssh") spawn("/usr/libexec/banana/ssh", v == "on" ? "up" : "down");
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
+		if (it.key == "screens") applyMenuScreens(data);	// (Screens in the menu: the bottom one dark or lit now, screens.h)
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
 		// (stream D: what its rows do when changed)

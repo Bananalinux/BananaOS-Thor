@@ -1247,6 +1247,8 @@ namespace banana
 				{ "Normal", "Large" }, { "normal", "large" });
 			textLarge = getConfValue(menu, "text_size", "normal") == "large";
 		}
+		if (board_() == "thor")	// (A7: recording the menu's screens to the card, screenrec.h)
+			add("Display & sound", "picture", "Record the screens", "Starts or stops recording the menu on both screens to a video in recordings on the card. Games aren't recorded.", "", "screenrec", {}, {}, Item::PAGE);
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1790,6 +1792,7 @@ namespace banana
 			if (it.key == "scrape") { startScrape(); return MOVED; }
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
+			if (it.key == "screenrec") { if (screenRecToggle) message = screenRecToggle(); return MOVED; }
 			// (stream B: its PAGE rows that open a page of their own)
 			if (it.key == "battery_page") { openBattery(); return MOVED; }
 			// (stream C: its PAGE rows that open a page of their own)

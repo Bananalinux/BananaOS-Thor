@@ -22,6 +22,7 @@ SRC += src/screenshot.cpp
 SRC += src/nightlight.cpp
 SRC += src/refresh.cpp
 SRC += src/screens.cpp
+SRC += src/screenrec.cpp
 # (stream B: its sources)
 SRC += src/settings_battery.cpp src/settings_memory.cpp
 # (stream C: its sources)

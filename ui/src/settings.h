@@ -405,6 +405,7 @@ namespace banana
 		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
 		std::string qBottomSys;
 		bool textLarge = false;
+		std::function<std::string()> screenRecToggle;	// (Record the screens: main.cpp's ScreenRec started or stopped; what to say)
 		// Text size Large for a wrapped text of the layout's size normal in width x height: a sixth larger when it fits
 		// there, else normal (screens.cpp; normal whenever Large is off)
 		float sizeFor(const std::string& t, float normal, float width, float height) const;

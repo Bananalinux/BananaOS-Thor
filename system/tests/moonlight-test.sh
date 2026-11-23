@@ -40,6 +40,11 @@ grep -qx "moonlight pair -pin $pin 192.168.1.9" "$T/log" || bad "moonlight pair:
 rm -f "$T/pair-ok"; env PATH="$T/pbin:$PATH" BANANA_LIBEXEC="$T/lib" BANANA_MOONLIGHT="$T/ml" BANANA_RUN="$T/run" sh "$X" pair 192.168.1.9
 grep -q "^failed Failed to pair" "$T/run/moonlight-pair" || bad "a failed pairing: $(cat "$T/run/moonlight-pair")"
 env BANANA_LIBEXEC="$T/lib" BANANA_MOONLIGHT="$T/ml2" BANANA_RUN="$T/run" sh "$X" pair '1.2.3.4; reboot' 2>/dev/null && bad "a bad address was taken"
+# a host file whose line would read as an option: no stream
+echo "-keydir" > "$T/ml/host"; : > "$T/log"
+ml "$APP" 2>/dev/null && bad "a host starting with - was streamed from"
+[ -s "$T/log" ] && bad "a stream started with an option for a host"
+echo "192.168.1.5" > "$T/ml/host"
 S=$HERE/../buildroot/board/thor/systems.conf
 sed -n '/^\[moonlight\]/,/^$/p' "$S" | grep -qx 'run = /usr/libexec/banana/run-moonlight %ROM%' || bad "the Thor's systems list has no Moonlight tile"
 sed -n '/^\[moonlight\]/,/^$/p' "$S" | grep -qx 'folder = /usr/share/banana/apps/moonlight' || bad "the tile's folder"

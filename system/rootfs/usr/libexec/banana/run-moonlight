@@ -13,7 +13,7 @@ D=${BANANA_MOONLIGHT:-/data/moonlight}
 mkdir -p "$D"
 if [ "$1" = pair ]; then
     host=$(printf '%s' "$2" | tr -d ' \r\n')
-    case $host in ''|*[!A-Za-z0-9.:_-]*) echo "run-moonlight: not an address: $2" >&2; exit 2 ;; esac
+    case $host in ''|-*|*[!A-Za-z0-9.:_-]*) echo "run-moonlight: not an address: $2" >&2; exit 2 ;; esac
     echo "$host" > "$D/host"
     S=${BANANA_RUN:-/run/banana}/moonlight-pair
     pin=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ' | awk '{ printf "%04d", $1 % 10000 }')
@@ -29,6 +29,8 @@ if [ "$1" = pair ]; then
     exit 0
 fi
 host=$(head -n 1 "$D/host" 2>/dev/null | tr -d '\r ')
+# (the file is the card's: only an address, never one that moonlight would read as an option)
+case $host in -*|*[!A-Za-z0-9.:_-]*) host= ;; esac
 if [ -z "$host" ]; then
     [ -x "$L/notify" ] && "$L/notify" --icon cloud "Moonlight: no PC yet" "Put its address in moonlight/host on the card, then pair it once."
     echo "run-moonlight: no PC in $D/host" >&2

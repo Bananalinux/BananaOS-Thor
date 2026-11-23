@@ -17,7 +17,9 @@ make)
     name=report-$(date -d "@$now" +%Y%m%d-%H%M%S 2>/dev/null || echo "$now")
     S=$RUN/$name
     rm -rf "$S"; mkdir -p "$S/logs" "$DATA/reports" || { echo "report: no room for it" >&2; exit 1; }
-    for f in "$DATA"/logs/*; do [ -f "$f" ] && tail -c 1048576 "$f" > "$S/logs/${f##*/}"; done
+    # (plain files only: a link in the card's logs folder, where the card's file system allows one, would put any file
+    # of the system's into a report on the card)
+    for f in "$DATA"/logs/*; do [ -f "$f" ] && [ ! -L "$f" ] && tail -c 1048576 "$f" > "$S/logs/${f##*/}"; done
     [ -x "$LIB/hw-probe" ] && sh "$LIB/hw-probe" "$S/hw-probe.txt" >/dev/null 2>&1
     dmesg > "$S/dmesg.txt" 2>/dev/null
     grep -Eiv '^[[:space:]]*[a-z0-9_.]*(key|token|password|passwd|secret)[a-z0-9_.]*[[:space:]]*=' "$DATA/settings.conf" > "$S/settings.conf" 2>/dev/null

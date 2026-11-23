@@ -24,5 +24,10 @@ grep -rq "s3cr3t-key\|tok123\|wifipass\|rapass" "$T/x" && bad "a secret went int
 grep -q 'AYN Thor' "$R/hw.conf" || bad "the hardware profile isn't in it"
 grep -qx "title=Report saved" "$T/run/notices/"*.n 2>/dev/null || bad "no notice posted"
 [ -z "$(ls "$T/run" | grep report)" ] || bad "left in /run: $(ls "$T/run")"
+# a log that is a link to a file outside: left out of the report
+echo "secret-outside" > "$T/outside"; ln -s "$T/outside" "$D/logs/evil.log"
+out2=$(env BANANA_DATA="$D" BANANA_RUN="$T/run" BANANA_LIBEXEC="$T/lib" BANANA_HW_CONF="$T/hw.conf" BANANA_NOW=1767225700 sh "$X" make)
+mkdir "$T/x2"; tar -C "$T/x2" -xzf "$out2" 2>/dev/null
+grep -rq "secret-outside" "$T/x2" && bad "a linked log took a file from outside into the report"
 [ $fail = 0 ] && echo "report: all checks passed"
 exit $fail

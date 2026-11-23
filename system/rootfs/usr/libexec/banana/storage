@@ -71,6 +71,8 @@ clear-cache)
     browser) d=$CARD/browser/cache ;;
     *) echo "storage: no cache called '$2' (menu, browser)" >&2; exit 2 ;;
     esac
+    # (never through a link: on ROCKNIX's ext4 the folder could be one to anywhere, and rm runs as root)
+    [ -L "$d" ] && { echo "storage: $d is a link: left alone" >&2; exit 1; }
     [ -d "$d" ] && rm -rf "${d:?}"/* "$d"/.[!.]* 2>/dev/null
     # (the count shows it gone at once: that line set to 0, the rest as counted)
     [ -f "$OUT" ] && sed -i "s/^cache\.$2=.*/cache.$2=0/" "$OUT"

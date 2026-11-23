@@ -22,3 +22,108 @@ tc_check() { grep -q -- "$2" "$OUT/thor-c-$1.log" || { echo "FAIL thor-c ($1): n
 tc_not() { if grep -q -- "$2" "$OUT/thor-c-$1.log"; then echo "FAIL thor-c ($1): '$2'"; fail=1; fi; }
 
 # (the stream's checks go below)
+
+# F6: the own image's profile names both Home buttons: the pad's BTN_MODE (316) and the AYN key, KEY_F24 (194), which
+# the device tree puts alone on gpio-keys-ayn (the menu reads them through input.cpp's parseHomeKeys/inputHomeCode)
+tc_conf=$HERE/../system/rootfs/etc/banana/hw/thor.conf
+tc_hk=$(sed -n 's/^HW_HOME_KEY=//p' "$tc_conf" | tr -d '"' | tr ',' ' ')
+for c in 316 194; do
+    case " $tc_hk " in *" $c "*) ;; *) echo "FAIL thor-c (F6): thor.conf's HW_HOME_KEY ($tc_hk) doesn't name $c"; fail=1;; esac
+done
+grep -q '^HW_HOME=yes' "$tc_conf" || { echo "FAIL thor-c (F6): thor.conf without HW_HOME=yes"; fail=1; }
+tc_dts=$HERE/../buildroot/board/thor/dts/qcs8550-ayn-thor.dts
+sed -n '/gpio-keys-ayn {/,/^	};/p' "$tc_dts" | grep -q 'linux,code = <KEY_F24>' ||
+    { echo "FAIL thor-c (F6): the device tree's gpio-keys-ayn isn't KEY_F24 any more (thor.conf's 194)"; fail=1; }
+
+# C1: Settings > System > Controls, the controller test: the row on the Thor only; raw axes and keys (padaxis/padkey
+# stand in for the pad's events) shown and reported; B three times in a row leaves, another button in between doesn't
+tc_run controls "home 0; section System; press up; rowstate; controls; padaxis 0 900 -1800 1800; padaxis 1 -1800 -1800 1800; \
+padaxis 3 0 -1800 1800; padaxis 4 1800 -1800 1800; padaxis 2 600 0 1023; padaxis 5 1023 0 1023; padkey 305 1; padkey 194 1; settle; \
+controlsstate; shot controls; press b; press b; press a; press b; press b; controlsstate; press b; controlsstate"
+tc_check controls 'rowstate: row sel=[0-9]* System|Controls|controls_page'
+tc_check controls 'controlsstate: open a0=900 a1=-1800 a2=600 a3=0 a4=1800 a5=1023 East AYN back=0'
+tc_check controls 'controlsstate: open .* back=2'
+tc_check controls 'controlsstate: closed .* back=3'
+tc_not controls 'controlsstate: closed .* back=2'
+# (the pad's picture: the left stick's dot up and right of its centre, R2's bar full, East lit; 1240x1080 bottom)
+for px in "+427+78" "+1130+100" "+780+520"; do
+    c=$(convert "$OUT/thor-c-controls-bot.png" -crop "1x1$px" -format '%[fx:int(255*r)] %[fx:int(255*g)]' info: 2>/dev/null)
+    case $c in 2[0-9][0-9]\ 1[5-9][0-9]|2[0-9][0-9]\ 2[0-9][0-9]) ;; *) echo "FAIL thor-c (controls): not the accent at $px ($c)"; fail=1;; esac
+done
+tc_run controls-rgds "home 0; section System; press up; rowstate" BANANA_BOARD=rgds
+tc_not controls-rgds 'controls_page'
+
+# C1: the sticks' calibration: Start three times, let go (A), rolled (A); controls.conf has what was measured and the
+# stand-in banana-pad was run on it; a stick not rolled is left out; Start x3 does nothing under ROCKNIX
+printf '#!/bin/sh\necho "$@" >> "%s/pad.calls"\nexit 0\n' "$Tc" > "$Tc/libexec/banana-pad"; chmod +x "$Tc/libexec/banana-pad"
+rm -f "$Tc/pad.calls" "$Tc/data/controls.conf"
+tc_run calibrate "home 0; controls; padaxis 0 10 -1800 1800; padaxis 1 -5 -1800 1800; padaxis 3 0 -1800 1800; padaxis 4 0 -1800 1800; settle; \
+press start; press start; press start; controlsstate; padaxis 0 30; settle; padaxis 0 -10; settle; shot calrest; press a; controlsstate; \
+padaxis 0 -1790; settle; padaxis 0 1760; settle; padaxis 1 -1800; settle; padaxis 1 1800; settle; padaxis 3 100; settle; press a; controlsstate; shot caldone"
+tc_check calibrate 'controlsstate: open .* cal=1'
+tc_check calibrate 'controlsstate: open .* cal=2'
+tc_check calibrate 'controlsstate: open .* cal=0 note=2 axes. Calibrated'
+grep -qx 'lx = -10 30 -1790 1760' "$Tc/data/controls.conf" && grep -qx 'ly = -5 -5 -1800 1800' "$Tc/data/controls.conf" &&
+    ! grep -q '^r[xy]' "$Tc/data/controls.conf" && grep -q '^device = ' "$Tc/data/controls.conf" ||
+    { echo "FAIL thor-c (calibrate): controls.conf: $(tr '\n' '|' < "$Tc/data/controls.conf" 2>/dev/null)"; fail=1; }
+grep -qx "apply $Tc/data/controls.conf" "$Tc/pad.calls" 2>/dev/null || { echo "FAIL thor-c (calibrate): banana-pad not applied ($(cat "$Tc/pad.calls" 2>/dev/null))"; fail=1; }
+tc_run calibrate-rocknix "home 0; controls; padaxis 0 10 -1800 1800; settle; press start; press start; press start; controlsstate" BANANA_ROCKNIX=1
+tc_check calibrate-rocknix 'controlsstate: open .* cal=0'
+
+# C6: Home + a button: the Thor's rows on System > Hotkeys, and the pair's shortcut run (a stand-in home-shortcut);
+# a button with no row (South, RetroArch's own with Home) does nothing; a changed row counts at once
+printf '#!/bin/sh\necho "$@" >> "%s/shortcut.calls"\n' "$Tc" > "$Tc/libexec/home-shortcut"; chmod +x "$Tc/libexec/home-shortcut"
+rm -f "$Tc/shortcut.calls"; sed -i '/^home_/d' "$Tc/data/settings.conf"
+tc_run shortcuts "home 0; section Hotkeys; press up; rowstate; homecombo 544; homecombo 545; homecombo 314; homecombo 304; homecombo 546"
+tc_check shortcuts 'rowstate: row sel=[0-9]* Hotkeys|Home + R3|home_r3|'
+tc_check shortcuts 'homecombo 544: brighter'
+tc_check shortcuts 'homecombo 314: screenshot'
+tc_check shortcuts 'homecombo 304: -'
+tc_check shortcuts 'homecombo 546: off'
+[ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|screenshot|" ] ||
+    { echo "FAIL thor-c (shortcuts): home-shortcut got '$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)'"; fail=1; }
+echo "home_left = save" >> "$Tc/data/settings.conf"
+tc_run shortcuts2 "home 0; homecombo 546"
+tc_check shortcuts2 'homecombo 546: save'
+tc_run shortcuts-rgds "home 0; section Hotkeys; press up; rowstate" BANANA_BOARD=rgds
+tc_not shortcuts-rgds 'home_'
+
+# C5: Vibration, on the Thor where the vibration tool finds a motor (a stand-in says so, or not); a change runs
+# "vibration set <level>"
+printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\necho "$@" >> "%s/vib.calls"\n' "$Tc" > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
+rm -f "$Tc/vib.calls"; sed -i '/^vibration *=/d' "$Tc/data/settings.conf"
+tc_run vibration "home 0; section System; press up; press up; press up; rowstate; press right; rowstate"
+tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|Medium|choice'
+tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|High|choice'
+i=0; while [ ! -s "$Tc/vib.calls" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+grep -qx 'set high' "$Tc/vib.calls" 2>/dev/null || { echo "FAIL thor-c (vibration): no 'vibration set high' ($(cat "$Tc/vib.calls" 2>/dev/null))"; fail=1; }
+printf '#!/bin/sh\necho no\n' > "$Tc/libexec/vibration"
+tc_run vibration-none "home 0; section System; press up; press up; press up; rowstate"
+tc_not vibration-none '|Vibration|'
+rm -f "$Tc/libexec/vibration"
+
+# C2: Other systems > Buttons > Layout (RetroArch's A on the right or the bottom button), on the Thor only
+tc_run layout "home 0; section Other systems buttons; press up; rowstate; press right; rowstate"
+tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Nintendo|choice'
+tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Xbox|choice'
+grep -qx 'ra_layout = xbox' "$Tc/data/settings.conf" || { echo "FAIL thor-c (layout): settings.conf has no 'ra_layout = xbox'"; fail=1; }
+tc_run layout-rgds "home 0; section Other systems buttons; press up; rowstate" BANANA_BOARD=rgds
+tc_not layout-rgds 'ra_layout'
+tc_run layout-rocknix "home 0; section Other systems buttons; press up; rowstate" BANANA_ROCKNIX=1
+tc_not layout-rocknix 'ra_layout'
+
+# C3: Stick as a mouse, on the Thor's own image (System, beside Controls); off by default, a change written
+tc_run stickmouse "home 0; section System; press up; press up; rowstate; press right; rowstate"
+tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mouse|[^|]*|Off|choice'
+tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mouse|[^|]*|On|choice'
+grep -qx 'stick_mouse = on' "$Tc/data/settings.conf" || { echo "FAIL thor-c (stickmouse): settings.conf has no 'stick_mouse = on'"; fail=1; }
+tc_run stickmouse-rocknix "home 0; section System; press up; press up; rowstate" BANANA_ROCKNIX=1
+tc_not stickmouse-rocknix 'stick_mouse'
+
+# C8: a keyboard's Backspace in a text field (typeback stands in for the key; the characters themselves are input.cpp's
+# keyText, input-test): the setup's name typed, two taken back, one more, kept as the DS name
+rm -f "$Tc/data/setup-done"
+tc_run keyboard "home 0; setup; setupat name; press a; type Joar; typeback; typeback; type e; press start"
+grep -q '^firmware.nickname = Joe$' "$Tc/ds/bananads/bananads.conf" 2>/dev/null ||
+    { echo "FAIL thor-c (keyboard): the name: $(grep nickname "$Tc/ds/bananads/bananads.conf" 2>/dev/null)"; fail=1; }
+touch "$Tc/data/setup-done"

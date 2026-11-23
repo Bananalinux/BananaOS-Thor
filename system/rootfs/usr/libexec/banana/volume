@@ -10,7 +10,8 @@
 # speakers are two aw88166 amplifiers whose control is an attenuation instead: 0 the loudest, 1023 mute, 64 a 6 dB
 # step, and this kernel names them "Left PCM" and "Right PCM" (amixer's "PCM" isn't there, so the keys changed
 # nothing); amixer -M can't map it (no dB scale), so the same curve is a table here, 0% mute.
-read -r CARD CONTROL < /run/banana/mixer 2>/dev/null || exit 1
+# (BANANA_RUN: a test's stand-in for /run/banana)
+read -r CARD CONTROL < "${BANANA_RUN:-/run/banana}/mixer" 2>/dev/null || exit 1
 # Bluetooth headphones playing (bananad writes "bluealsa <PCM path>"): their own volume, 0-127 over AVRCP (or
 # bluez-alsa's software volume when they have none), in straight steps: the headphones apply their own curve
 if [ "$CARD" = bluealsa ]; then
@@ -21,7 +22,8 @@ if [ "$CARD" = bluealsa ]; then
     get) bpct ;;
     set) bset "${2:-0}" ;;
     up|down)
-        p=$(bpct); n=${2:-5}; [ $1 = down ] && n=-$n
+        # (a level that couldn't be read stops here: an empty one was taken as 0, and a key press set 5%)
+        p=$(bpct) || exit 1; n=${2:-5}; [ $1 = down ] && n=-$n
         bset $((p + n)); bpct
         ;;
     *) echo "volume get | set <0-100> | up <n> | down <n>" >&2; exit 2 ;;
@@ -47,7 +49,7 @@ if [ "$CARD" = pipewire ]; then
     get) pget ;;
     set) pset "${2:-0}" ;;
     up|down)
-        p=$(pget); n=${2:-5}; [ $1 = down ] && n=-$n
+        p=$(pget) || exit 1; n=${2:-5}; [ $1 = down ] && n=-$n
         pset $((p + n)); pget
         ;;
     *) echo "volume get | set <0-100> | up <n> | down <n>" >&2; exit 2 ;;

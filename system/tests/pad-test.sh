@@ -1,0 +1,67 @@
+#!/bin/sh
+# The AYN Thor's pad in games, checked against the sources that decide it, no device: RetroArch's autoconfig for the
+# pad (buildroot/package/retroarch/ayn_odin2_gamepad.cfg) binds each RetroPad button to the number RetroArch's udev
+# driver gives the key the kernel driver (rsinput, its keymap in the Thor's kernel patch) reports for that place, and
+# the triggers to their axes; its name and ids are the device tree's; the image installs it; SDL's line for the
+# standalone emulators (usr/share/banana/gamecontrollerdb.txt) numbers the same buttons the same way.
+#   sh system/tests/pad-test.sh
+cd "$(dirname "$0")/../.." || exit 1
+CFG=buildroot/package/retroarch/ayn_odin2_gamepad.cfg
+PATCH=buildroot/board/thor/linux-patches/2-linux-0031_input--Add-driver-for-RSInput-Gamepad.patch
+DTS=buildroot/board/thor/dts/qcs8550-ayn-common.dtsi
+DB=system/rootfs/usr/share/banana/gamecontrollerdb.txt
+H=/usr/include/linux/input-event-codes.h
+passed=0 failed=0
+check() { if [ "$1" = "$2" ]; then passed=$((passed + 1)); echo "  ok: $3"; else failed=$((failed + 1)); echo "  FAIL: $3 (got '$1', want '$2')"; fi; }
+[ -f "$H" ] || { echo "pad test skipped (no $H)"; exit 0; }
+# a key or axis name's value (a name defined as another name followed)
+code() { v=$(awk -v n="$1" '$1 == "#define" && $2 == n { print $3; exit }' "$H"); case $v in BTN_*|KEY_*) code "$v" ;; *) echo $((v)) ;; esac; }
+
+echo "the driver's keys as RetroArch's udev driver (and SDL) numbers them"
+KEYS=$(sed -n '/^+static const unsigned int keymap\[\] = {/,/^+};/p' "$PATCH" | grep -o 'BTN_[A-Z_]*')
+check "$(echo $KEYS | wc -w)" 16 "the keymap has 16 keys"
+# BTN_JOYSTICK (0x120) and up first, in code order, then the codes under it (udev_joypad.c, SDL's linux joystick)
+ORDER=$(for k in $KEYS; do c=$(code "$k"); if [ "$c" -ge 288 ]; then echo "0 $c $k"; else echo "1 $c $k"; fi; done | sort -k1,1n -k2,2n | awk '{ print $3 }')
+idx() { echo "$ORDER" | awk -v k="$1" '$1 == k { print NR - 1; exit }'; }
+bind() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" "$CFG"; }
+for p in "b BTN_SOUTH" "a BTN_EAST" "x BTN_NORTH" "y BTN_WEST" "l BTN_TL" "r BTN_TR" "select BTN_SELECT" "start BTN_START" \
+    "l3 BTN_THUMBL" "r3 BTN_THUMBR" "up BTN_DPAD_UP" "down BTN_DPAD_DOWN" "left BTN_DPAD_LEFT" "right BTN_DPAD_RIGHT"; do
+    set -- $p
+    check "$(bind "input_$1_btn")" "$(idx "$2")" "RetroPad $1 on $2"
+done
+check "$(bind input_enable_hotkey_btn)" "$(idx BTN_MODE)" "the hotkey on the pad's Home (BTN_MODE)"
+check "$(bind input_exit_emulator_btn)" "$(idx BTN_START)" "hotkey + Start quits"
+
+echo "the axes: the driver's in code order (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ)"
+AXES=$(sed -n '/rsinput_probe\|static int rsinput/,$p' "$PATCH" | grep -o 'input_set_abs_params(drv->input, ABS_[A-Z]*' | grep -o 'ABS_[A-Z]*' | sort -u)
+AORDER=$(for a in $AXES; do echo "$(code "$a") $a"; done | sort -n | awk '{ print $2 }')
+aidx() { echo "$AORDER" | awk -v k="$1" '$1 == k { print NR - 1; exit }'; }
+check "$(echo $AXES | wc -w)" 6 "six axes"
+check "$(bind input_l2_axis)" "+$(aidx ABS_Z)" "L2 is ABS_Z's travel (an analog trigger, no BTN_TL2)"
+check "$(bind input_r2_axis)" "+$(aidx ABS_RZ)" "R2 is ABS_RZ's travel"
+check "$(bind input_l_x_plus_axis) $(bind input_l_y_plus_axis)" "+$(aidx ABS_X) +$(aidx ABS_Y)" "the left stick"
+check "$(bind input_r_x_plus_axis) $(bind input_r_y_plus_axis)" "+$(aidx ABS_RX) +$(aidx ABS_RY)" "the right stick"
+grep -q 'BTN_TL2\|BTN_TR2' "$PATCH"; check $? 1 "the driver has no digital L2/R2 (so no _btn binds for them)"
+check "$(grep -c '^input_\(l2\|r2\)_btn' "$CFG")" 0 "none bound"
+
+echo "matched to the device: the device tree's name and ids"
+dt() { sed -n "/gamepad: gamepad {/,/};/s/^[[:space:]]*$1 = <\(0x[0-9a-f]*\)>;/\1/p" "$DTS"; }
+check "$(bind input_device)" "$(sed -n '/gamepad: gamepad {/,/};/s/^[[:space:]]*gamepad-name = "\(.*\)";/\1/p' "$DTS")" "input_device is gamepad-name"
+check "$(bind input_vendor_id)" "$(($(dt gamepad-vid)))" "vendor id"
+check "$(bind input_product_id)" "$(($(dt gamepad-pid)))" "product id"
+grep -q 'ayn_odin2_gamepad.cfg' buildroot/package/retroarch/retroarch.mk; check $? 0 "retroarch.mk installs it"
+
+echo "SDL's line (the standalone emulators) numbers the same buttons the same way"
+L=$(grep '^03000000202000000130000001000000,AYN Odin2 Gamepad,' "$DB")
+sdl() { echo "$L" | tr ',' '\n' | sed -n "s/^$1:b//p"; }
+check "$(sdl a) $(sdl b) $(sdl y) $(sdl x)" "$(idx BTN_SOUTH) $(idx BTN_EAST) $(idx BTN_NORTH) $(idx BTN_WEST)" "SDL's a b y x (by place) are South East North West"
+check "$(sdl guide) $(sdl misc1)" "$(idx BTN_MODE) $(idx BTN_BACK)" "guide is BTN_MODE, misc1 BTN_BACK"
+check "$(echo "$L" | tr ',' '\n' | sed -n 's/^lefttrigger://p') $(echo "$L" | tr ',' '\n' | sed -n 's/^righttrigger://p')" "a$(aidx ABS_Z) a$(aidx ABS_RZ)" "SDL's triggers are the same axes"
+
+echo "the layout: run-retroarch's swap_ab, Xbox swapping every system and a system's own Swap turning it round"
+eval "$(sed -n '/^swap_ab() {/,/^}/p' system/rootfs/usr/libexec/banana/run-retroarch)"
+check "$(swap_ab nintendo off) $(swap_ab nintendo on) $(swap_ab xbox off) $(swap_ab xbox on) $(swap_ab '' '')" "off on on off off" "Nintendo as the profile, Xbox swapped, each turned round by the system's Swap"
+grep -q 'swap_ab "$(setting ra_layout)" "$(setting "ra_swap_ab.$BANANA_SYSTEM")"' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch asks it with both settings"
+
+echo "pad test: $passed passed, $failed failed"
+[ $failed = 0 ]

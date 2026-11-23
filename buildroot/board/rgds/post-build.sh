@@ -42,7 +42,7 @@ fi
 # shows Steam only where its tool is), and their programs aren't there: out of those images
 if [ "${2:-rgds}" != thor ]; then
     for f in run-wayland run-armsx2 run-azahar run-dolphin run-flycast run-ppsspp run-scummvm run-vita3k run-xemu \
-            ra-standalone run-browser run-pc pc-games steam usb-debug; do
+            ra-standalone run-browser run-pc pc-games steam usb-debug run-moonlight; do
         rm -f "$T/usr/libexec/banana/$f"
     done
 fi

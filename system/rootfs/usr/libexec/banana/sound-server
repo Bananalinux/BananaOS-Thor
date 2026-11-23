@@ -13,6 +13,9 @@
 #   sound-server down     stop both (the sleep hook: the DSP graph off for the sleep)
 #   sound-server wait [s] wait until there is a sink to play to (up to s seconds, default 10)
 #   sound-server status   what runs and what the server sees
+#   sound-server mono [on|off]   Settings > Mono sound (settings.conf sound_mono): both ears hear the whole of the sound
+#                         (WirePlumber's node.features.audio.mono, which downmixes every output); without a value, the
+#                         setting's; up applies it once WirePlumber answers
 RUNDIR=${PIPEWIRE_RUNTIME_DIR:-/run/banana/pipewire}
 # WirePlumber's state (the levels and the default sink, per device) on the card, kept across boots
 STATE=/data/banana/sound-state
@@ -39,6 +42,16 @@ up)
     # never the OOM killer's choice (ROCKNIX gives both -500 in their units): a game short of memory is ended, the
     # sound goes on
     for p in $(pidof pipewire wireplumber); do echo -900 > /proc/$p/oom_score_adj; done 2>/dev/null
+    # mono sound when it is on: set once WirePlumber answers (in the background, 10 s at most; nothing when it is off)
+    [ "$(sed -n 's/^[[:space:]]*sound_mono[[:space:]]*=[[:space:]]*//p' "${BANANA_DATA:-/data/banana}/settings.conf" 2>/dev/null | tail -n 1)" = on ] &&
+        ( i=0; until wpctl settings node.features.audio.mono >/dev/null 2>&1 || [ $i -ge 20 ]; do sleep 0.5; i=$((i + 1)); done; sh "$0" mono ) </dev/null >/dev/null 2>&1 &
+    ;;
+mono)
+    v=$2
+    [ -n "$v" ] || v=$(sed -n 's/^[[:space:]]*sound_mono[[:space:]]*=[[:space:]]*//p' "${BANANA_DATA:-/data/banana}/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    case $v in on) b=true ;; *) b=false ;; esac
+    wpctl settings node.features.audio.mono $b >/dev/null 2>&1 || { echo "sound-server: WirePlumber didn't take the mono setting" >&2; exit 1; }
+    echo "mono $b"
     ;;
 down)
     pkill -x wireplumber 2>/dev/null
@@ -58,6 +71,6 @@ status)
     echo "wireplumber: $(pidof wireplumber 2>/dev/null || echo not running)"
     wpctl status 2>/dev/null | sed -n '/^Audio/,/^Video/p'
     ;;
-*) echo "usage: sound-server up|down|wait [s]|status" >&2; exit 2 ;;
+*) echo "usage: sound-server up|down|wait [s]|status|mono [on|off]" >&2; exit 2 ;;
 esac
 exit 0

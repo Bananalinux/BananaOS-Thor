@@ -1217,7 +1217,30 @@ namespace banana
 		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
+		// (Other systems > Buttons > Layout: which face button is RetroArch's A in every system's games; run-retroarch, so
+		// not as ROCKNIX's frontend, whose games run-rocknix starts)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Layout", "Which face button is A in every system's games. A system's own Swap A/B turns it round.", menu, "ra_layout", { "Nintendo", "Xbox" }, { "nintendo", "xbox" }); items.back().hints = { "A is the right button, B the bottom one, as on a Nintendo pad.", "A is the bottom button, B the right one, as on an Xbox pad." }; }
+		// (Home + a button, the owner's shortcuts in games: the buttons RetroArch's profile leaves free, home-shortcut)
+		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd" }); }
+		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
+		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" }); }
+		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
+		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
 		// (stream D: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor") add("System", "phone", "Notices", "What the handheld and its tools said lately, newest first. A opens the list.", "", "notices", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "moon", "Do not disturb", "On: notices go into the list only, nothing shows on the screen.", menu, "notices_dnd", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gamepad", "Notices in games", "On: notices that ask for it may show while a game plays. Off: they wait for the menu.", menu, "notices_game", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Automatic time", "On: the date and time come from the network whenever Wi-Fi connects. Off: the clock keeps the time you set.", menu, "time_auto", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Date & time", "Sets the date and the time with the pad, for when there is no network. A opens it.", "", "datetime", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Storage", "What fills the card: each system's games, saves, box art, caches. A opens it.", "", "storage", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
+		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1437,6 +1460,7 @@ namespace banana
 	void Settings::close()
 	{
 		mOpen = false;
+		closeControls();	// (stream C: the right stick and the triggers masked off again)
 		page = LIST;
 		wizard = false;
 		closeBshare();
@@ -1567,7 +1591,13 @@ namespace banana
 		if (it.key == "screens") applyMenuScreens(data);	// (Screens in the menu: the bottom one dark or lit now, screens.h)
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
+		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
 		// (stream D: what its rows do when changed)
+		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "vpn") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/vpn").c_str(), v == "on" ? "up" : "down"); }
+		if (it.key == "flight") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/flight").c_str(), v.c_str()); }
+		if (it.key == "sound_mono") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "mono", v.c_str()); }
+		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
 			const std::string leds = getConfValue(data + "/settings.conf", "leds", "system");
@@ -1660,7 +1690,14 @@ namespace banana
 			// (stream A: its PAGE rows that open a page of their own)
 			// (stream B: its PAGE rows that open a page of their own)
 			// (stream C: its PAGE rows that open a page of their own)
+			if (it.key == "controls_page") { openControls(); return MOVED; }
 			// (stream D: its PAGE rows that open a page of their own)
+			if (it.key == "notices") { openNotices(); return MOVED; }
+			if (it.key == "datetime") { openDateTime(); return MOVED; }
+			if (it.key == "storage") { openStorage(); return MOVED; }
+			if (it.key == "lock") { openLock(false); return MOVED; }
+			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
+			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
 			if (it.key == "ds_name") { startEntry(ENTRY_DS_NAME, "The " + deviceName() + "'s name", "10 characters at most", LIST, dsName()); return MOVED; }
@@ -1902,7 +1939,12 @@ namespace banana
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
 		// (stream C: its pages' buttons)
+		if (page == CONTROLS) return pressControls(k);
 		// (stream D: its pages' buttons)
+		if (page == NOTICES) return pressNotices(k);
+		if (page == DATETIME) return pressDateTime(k);
+		if (page == STORAGE) return pressStorage(k);
+		if (page == LOCK) return pressLock(k);
 		if (page == THEMES) return pressThemes(k);
 		if (page == CREDITS) return pressCredits(k);
 		if (page == PICKGAMES) return pressPickGames(k);
@@ -2061,6 +2103,7 @@ namespace banana
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
 		shift.untouch(x, y);
+		if (page == CONTROLS) return MOVED;	// (stream C: the controller test shows a touch, it does nothing with it)
 		float cx = x / s, cy = y / s;
 		if (down) { downX = cx; downY = cy; downOnRow = true; return NONE; }
 		if (!downOnRow) return NONE;
@@ -3107,7 +3150,12 @@ namespace banana
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
 		// (stream C: its pages drawn)
+		if (page == CONTROLS) { renderControls(); return; }
 		// (stream D: its pages drawn)
+		if (page == NOTICES) { renderNotices(); return; }
+		if (page == DATETIME) { renderDateTime(); return; }
+		if (page == STORAGE) { renderStorage(); return; }
+		if (page == LOCK) { renderLock(); return; }
 		if (page == THEMES) { renderThemes(); return; }
 		if (page == CREDITS) { renderCredits(); return; }
 		if (page == PICKGAMES) { renderPickGames(); return; }
@@ -3344,6 +3392,7 @@ namespace banana
 		scrapeChanged |= pollPickGames();
 		scrapeChanged |= quickPoll(t);
 		scrapeChanged |= pollPc(t);
+		scrapeChanged |= controlsPoll();	// (stream C: the controller test's sticks, triggers and touches)
 		bool changed0 = false;
 		if (raCheck)
 		{
@@ -3506,6 +3555,7 @@ namespace banana
 		if (btListJob.running() || btScanJob.running() || btActJob.running()) return 100;
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
+		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
 				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));
@@ -7787,19 +7837,19 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (t < scrapeNext) return false;
 		scrapeNext = t + 500;
-		std::string ln = readLine("/run/banana/scrape.status");
+		std::string ln = readLine(runDir + "/scrape.status");
 		// a run that is gone (banana-scrape crashed, was killed, or never started): "running" with no word for 90 s
 		// and no scraper alive (its pid in awake.pid) is over, so the row can be started again (it said Running until
 		// a restart)
 		struct stat st;
-		if (ln.compare(0, 8, "running ") == 0 && stat("/run/banana/scrape.status", &st) == 0 && time(nullptr) - st.st_mtime > 90)
+		if (ln.compare(0, 8, "running ") == 0 && stat((runDir + "/scrape.status").c_str(), &st) == 0 && time(nullptr) - st.st_mtime > 90)
 		{
 			int pid = 0;
 			std::ifstream("/run/banana/awake.pid") >> pid;
 			if (pid <= 0 || kill(pid, 0) != 0)
 			{
 				ln = "error stopped";
-				std::ofstream("/run/banana/scrape.status") << ln << "\n";
+				std::ofstream((runDir + "/scrape.status").c_str()) << ln << "\n";
 			}
 		}
 		if (ln == scrapeLine) return false;
@@ -7813,7 +7863,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (scraping()) return;
 		if (!wifiOn()) { message = "Wi-Fi is off: switch it on in Network first."; return; }
-		std::ofstream("/run/banana/scrape.status") << "running 0 0 |starting\n";
+		std::ofstream((runDir + "/scrape.status").c_str()) << "running 0 0 |starting\n";
 		scrapeLine.clear();
 		scrapeNext = 0;
 		const char* prog = getenv("BANANA_SCRAPE");	// (another build of it, for testing)

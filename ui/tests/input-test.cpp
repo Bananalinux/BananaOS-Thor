@@ -2,11 +2,14 @@
 #include "input.h"
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <vector>
 #include <linux/input-event-codes.h>
 using banana::stickStep;
 using banana::inputKey;
 using banana::absPushed;
 using banana::Key;
+using banana::InputEvent;
 static int fails;
 static void expect(int got, int want, const char* what) { if (got != want) { fprintf(stderr, "FAIL %s: %d, not %d\n", what, got, want); fails++; } }
 int main()
@@ -50,6 +53,64 @@ int main()
 	expect((int)inputKey(BTN_NORTH), (int)Key::Y, "south confirm: north is Y");
 	expect((int)inputKey(BTN_START), (int)Key::START, "south confirm: Start as it was");
 	unsetenv("BANANA_CONFIRM");
+	// hw.conf's HW_HOME_KEY: the codes in order; nothing readable is the pad's BTN_MODE (not 1, a keyboard's Esc)
+	{
+		auto v = banana::parseHomeKeys("316,102,194");
+		expect((int)v.size(), 3, "three Home codes");
+		if (v.size() == 3) { expect(v[0], BTN_MODE, "first BTN_MODE"); expect(v[1], KEY_HOME, "then KEY_HOME"); expect(v[2], KEY_F24, "then KEY_F24"); }
+		v = banana::parseHomeKeys("");
+		expect(v.size() == 1 ? v[0] : -1, BTN_MODE, "an empty HW_HOME_KEY: BTN_MODE");
+		v = banana::parseHomeKeys("BTN_MODE");
+		expect(v.size() == 1 ? v[0] : -1, BTN_MODE, "a name, not a code: BTN_MODE");
+		v = banana::parseHomeKeys("316, 194 ,99999");
+		expect((int)v.size(), 2, "spaces read, an out-of-range code left out");
+	}
+	// the AYN Thor's AYN key (KEY_F24, alone on gpio-keys-ayn): no button of the menu's, read only once hw.conf names it
+	// as a Home key, so its device is opened
+	expect((int)inputKey(KEY_F24), (int)Key::NONE, "KEY_F24 before it is a Home key");
+	banana::inputHomeCode(KEY_F24);
+	expect((int)inputKey(KEY_F24), (int)Key::OTHER, "KEY_F24 as a Home key");
+	expect((int)inputKey(BTN_MODE), (int)Key::MENU, "BTN_MODE as before");
+	// the Home button over a game (HomeTap): a tap the quick menu, held 2 s the menu, with another button neither
+	{
+		std::vector<int> hk = { BTN_MODE, KEY_F24 };
+		auto ev = [](InputEvent::Type t, int code) { InputEvent e; e.type = t; e.code = code; return e; };
+		banana::HomeTap h; h.codes = &hk;
+		h.event(ev(InputEvent::PRESS, KEY_F24), 1000); h.tick(1200); h.event(ev(InputEvent::RELEASE, KEY_F24), 1300); h.tick(1300);
+		expect(h.take(), 2, "a tap: the quick menu");
+		expect(h.take(), 0, "asked once");
+		h.event(ev(InputEvent::PRESS, BTN_MODE), 5000); h.tick(6999);
+		expect(h.take(), 0, "held under 2 s: nothing yet");
+		h.tick(7000); h.event(ev(InputEvent::RELEASE, BTN_MODE), 7100);
+		expect(h.take(), 1, "held 2 s: the menu, and its release no tap");
+		h.event(ev(InputEvent::PRESS, BTN_MODE), 9000); h.event(ev(InputEvent::PRESS, BTN_START), 9100);
+		h.event(ev(InputEvent::RELEASE, BTN_START), 9200); h.event(ev(InputEvent::RELEASE, BTN_MODE), 9300);
+		expect(h.take(), 0, "Home + Start (RetroArch's quit): no quick menu");
+		expect(h.takeCombo(), BTN_START, "... a combination with Start");
+		expect(h.takeCombo(), 0, "taken once");
+		h.event(ev(InputEvent::PRESS, BTN_MODE), 10000); h.event(ev(InputEvent::PRESS, BTN_TR), 10100); h.tick(13000);
+		h.event(ev(InputEvent::RELEASE, BTN_MODE), 13100);
+		expect(h.take(), 0, "Home held with R (a hotkey held): no menu");
+		h.event(ev(InputEvent::RELEASE, BTN_START), 14000); h.event(ev(InputEvent::PRESS, BTN_MODE), 14100);
+		h.event(ev(InputEvent::TOUCH_DOWN, 0), 14150); h.event(ev(InputEvent::RELEASE, BTN_MODE), 14200);
+		expect(h.take(), 2, "another button's release or a touch before: still a tap");
+		expect(h.takeCombo(), BTN_TR, "(R's combination from before, kept until taken)");
+		h.event(ev(InputEvent::PRESS, BTN_DPAD_UP), 15000);
+		expect(h.takeCombo(), 0, "a button alone: no combination");
+	}
+	// a keyboard's keys as text (the US layout): letters, Shift, digits and their symbols, punctuation, space; nothing
+	// for a key that types nothing
+	{
+		std::string t;
+		for (int c : { KEY_H, KEY_E, KEY_L, KEY_L, KEY_O, KEY_SPACE, KEY_1, KEY_MINUS, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_GRAVE, KEY_BACKSLASH, KEY_COMMA, KEY_DOT, KEY_SLASH, KEY_RIGHTBRACE }) t += banana::keyText(c, false);
+		expect(t == "hello 1-;'`\\,./]", true, "keyText: unshifted");
+		t.clear();
+		for (int c : { KEY_A, KEY_Z, KEY_2, KEY_0, KEY_EQUAL, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_BACKSLASH, KEY_SLASH, KEY_LEFTBRACE }) t += banana::keyText(c, true);
+		expect(t == "AZ@)+:\"|?{", true, "keyText: with Shift");
+		expect(banana::keyText(KEY_ENTER, false), 0, "Enter types nothing");
+		expect(banana::keyText(KEY_LEFTSHIFT, true), 0, "Shift types nothing");
+		expect(banana::keyText(BTN_SOUTH, false), 0, "a pad's button types nothing");
+	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

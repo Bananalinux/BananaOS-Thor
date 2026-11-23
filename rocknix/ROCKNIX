@@ -1,1 +1,4 @@
+# The ROCKNIX route's pin: the ROCKNIX commit the frontend package is made and checked against (tools/rocknix-banana.sh).
+# It differs from buildroot/board/thor/ROCKNIX on purpose: that one is the Buildroot image's kernel pin, moved only with
+# its kernel patches. docs/THOR-ROCKNIX.md says what differs between the two.
 commit=4fc79d7c6fec6629f1d49a844aaba63f57a7c797

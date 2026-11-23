@@ -222,5 +222,9 @@ namespace banana
 			}
 		}
 	}
+
+	// (Settings > System > Controls' test page reads these; Android's keys and touches don't fill them)
+	PadView& inputPad() { static PadView v; return v; }
+	void inputRawAxes(bool) {}
 }
 #endif

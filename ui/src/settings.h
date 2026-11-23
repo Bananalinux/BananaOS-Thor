@@ -390,7 +390,12 @@ namespace banana
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
 			// (stream C: its pages, each "NAME,")
+			CONTROLS,
 			// (stream D: its pages, each "NAME,")
+			NOTICES,
+			DATETIME,
+			STORAGE,
+			LOCK,
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 	public:
@@ -399,7 +404,50 @@ namespace banana
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// System > Notices (settings_notices.cpp, notices.h): the list on the card, newest first; X clears it
+		struct NtRow { long long time = 0; std::string icon, title, text; };
+		std::vector<NtRow> ntRows;
+		int ntSel = 0, ntTop = 0;
+		bool ntAsk = false;
+	public:
+		void openNotices();
+	private:
+		Result pressNotices(Key k);
+		void renderNotices();
+		// System > Date & time (settings_datetime.cpp): year, month, day, hour, minute; the field picked; what A did
+		int dtF[5] = { 2026, 1, 1, 0, 0 }, dtSel = 0;
+		std::string dtDone;
+		std::string dateTimeValue() const;
+		Result pressDateTime(Key k);
+		void renderDateTime();
+		// System > Storage (settings_storage.cpp): the kinds the storage tool counted, largest games first
+		struct StRow { std::string label, cache; long long kb = 0; };
+		std::vector<StRow> stRows;
+		long long stTotal = 0, stFree = 0;
+		int stSel = 0, stTop = 0;
+		bool stAsk = false, stCounting = false;
+		void readStorage();
+		Result pressStorage(Key k);
+		void renderStorage();
+		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
+		int lkMode = 0;
+		std::vector<std::string> lkSeq;
+		std::string lkFirst, lkMsg;
+		Result pressLock(Key k);
+		void renderLock();
+	public:
+		void openLock(bool atStart);
+		bool lockSet();
+		bool selectKey(const std::string& key);	// (the tests' rowkey verb: the open page's row with that key selected)
+	private:
+	public:
+		void openStorage();
+	private:
+	public:
+		void openDateTime();
+	private:
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;

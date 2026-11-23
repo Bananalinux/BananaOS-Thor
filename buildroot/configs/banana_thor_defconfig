@@ -211,3 +211,5 @@ BR2_PACKAGE_E2FSPROGS_FSCK=y
 BR2_PACKAGE_UMTPRD=y
 # Moonlight (game streaming from a PC: usr/libexec/banana/run-moonlight, the Apps tab's tile); written, never built
 BR2_PACKAGE_MOONLIGHT_EMBEDDED=y
+# WireGuard's wg for Settings > Network > VPN (usr/libexec/banana/vpn does wg-quick's part: the image has no bash)
+BR2_PACKAGE_WIREGUARD_TOOLS=y

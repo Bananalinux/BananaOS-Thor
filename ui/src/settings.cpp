@@ -1192,6 +1192,7 @@ namespace banana
 		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
@@ -1537,6 +1538,7 @@ namespace banana
 		// (stream C: what its rows do when changed)
 		// (stream D: what its rows do when changed)
 		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "vpn") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/vpn").c_str(), v == "on" ? "up" : "down"); }
 		if (it.key == "flight") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/flight").c_str(), v.c_str()); }
 		if (it.key == "sound_mono") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "mono", v.c_str()); }
 		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }

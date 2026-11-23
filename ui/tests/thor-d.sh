@@ -142,3 +142,15 @@ td_run lock-off "lockpage; press up; press up; press a; press b; press start; pr
 td_check lock-off "lock open: current"
 td_check lock-off "lock removed"
 [ -e "$Td/data/lock.conf" ] && { echo "FAIL thor-d: the lock wasn't removed"; fail=1; }
+
+# ---- D5 VPN: the row only with banana/wireguard.conf on the card; it runs vpn up (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/vpn.log"\n' "$Td" > "$Td/libexec/vpn"; chmod +x "$Td/libexec/vpn"
+rm -f "$Td/vpn.log" "$Td/data/wireguard.conf"
+td_run vpn-none "section Network; rowkey vpn"
+td_check vpn-none "rowkey vpn: no such row"
+printf '[Interface]\nPrivateKey = x\n' > "$Td/data/wireguard.conf"
+td_run vpn "section Network; rowkey vpn; rowstate; press right; wait 300"
+td_check vpn "Network|VPN|vpn|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/vpn.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/vpn.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: VPN on didn't run vpn up: $(cat "$Td/vpn.log" 2>/dev/null)"; fail=1; }
+rm -f "$Td/data/wireguard.conf"; sed -i '/^vpn/d' "$Td/data/settings.conf"

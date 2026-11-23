@@ -95,7 +95,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "box3d", "boxShape", "region" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "boxAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "box3d", "boxShape", "region" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -679,6 +679,8 @@ namespace banana
 			else if (fId == GAMEF("label")) out = EV(g.label);
 			else if (fId == GAMEF("art")) out = EV(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart);
 			else if (fId == GAMEF("artAspect")) out = EV(imageAspect(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart));
+			// (its system's box's front, width / height: the same for every game of a system; 0 no box known)
+			else if (fId == GAMEF("boxAspect")) out = EV((double)boxFrontAspect(gameSystemId(index)));
 			else if (fId == GAMEF("raState") || fId == GAMEF("raEarned") || fId == GAMEF("raTotal") || fId == GAMEF("raPoints") ||
 					 fId == GAMEF("raPointsEarned") || fId == GAMEF("raBadges"))
 			{

@@ -44,6 +44,10 @@ namespace banana
 	// boxRegionOf; "" the system's own, else the cover's shape for a cardboard box): that edition's case where it differs,
 	// as "<shape>@<region>" ("ds@eu": the clear European DS case)
 	std::string boxShapeFor(const std::string& system, float artAspect, const std::string& region = "");
+	// the front of the box a system's games came in, width / height (its own edition, no region: one figure for a whole
+	// list of that system's games); 0 for a system with no box known. A theme sizes a list's tiles by it, so they are
+	// one size whatever each cover's shape
+	float boxFrontAspect(const std::string& system);
 	// a shape without its region ("ds@eu": "ds")
 	std::string boxBaseShape(const std::string& shape);
 	// the box with the cover on its front, fitted into w x h (its size: contained, the picture as small as the box allows),

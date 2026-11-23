@@ -171,6 +171,20 @@ ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=900 "
 ts_check quicktouch "quickstate: sel=5 .* leds=yellow .* wifi=on "
 ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe night_light=off wifi=on "
 ts_not quicktouch "wifi=off"
+# the shelf's tiles in a game list: one size for the whole system, its box's own shape, whatever each cover's shape
+# (the owner's Thor, 2026-11-23: a tile took its own cover's shape, so the picture and its black window changed size at
+# every step through a GBA list). Two GBA games here, a square cover in one colour and a wide one in another: each
+# selected in turn, its picture on the plate measured (the colour's own rows and columns)
+if command -v convert >/dev/null 2>&1; then
+    mkdir -p "$TS/roms/gba/media/box"
+    convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
+    convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
+    ts_run tilesize "lib 1 0; wait 1500; shot tile0; press right; wait 1500; shot tile1"
+    tsz() { convert "$OUT/thor-st-$1-bot.png" -crop 400x460+420+380 +repage -fill black +opaque "$2" -trim -format '%wx%h' info: 2>/dev/null; }
+    t0=$(tsz tile0 '#ff00ff'); t1=$(tsz tile1 '#00ffff')
+    [ -n "$t0" ] && [ "$t0" = "$t1" ] || { echo "FAIL thor shelf: the selected tile's picture is $t0 for a square cover and $t1 for a wide one"; fail=1; }
+    rm -rf "$TS/roms/gba/media"
+fi
 # over a game with every tile there is (15 on the owner's Thor, 2026-11-23: the Thor's own and the Thor-against-Android
 # ones together made five rows, the fifth drawn over the Close and Change chips): the rows fit above the chips, whose
 # strip is the one the board without a game has

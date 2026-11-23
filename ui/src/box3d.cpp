@@ -539,6 +539,17 @@ namespace banana
 		return shape;
 	}
 
+	float boxFrontAspect(const std::string& system)
+	{
+		const std::string shape = boxShapeFor(system, 0, "");
+		const Spec* sp = shape.empty() ? nullptr : specOf(shape);
+		if (!sp) return 0;
+		if (sp->kind == CARD) return sp->W / sp->H;
+		float l, r, t, b;
+		insets(*sp, l, r, t, b, sp->D * SPINE_R);
+		return (sp->W - l - r) / (sp->H - t - b);
+	}
+
 	std::string boxBaseShape(const std::string& shape)
 	{
 		const size_t at = shape.find('@');

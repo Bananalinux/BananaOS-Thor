@@ -273,8 +273,10 @@
     // one's face slides 36 px up into the accent's plate (264 x 336), black behind it, Start under it
     "tile": {
       "type": "group",
-      "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)", "aw": "=(view != 'home' && item.artAspect > 0 ? 200 * clamp(item.artAspect, 0.62, 1) : 200)", "ah": "=(view != 'home' && item.artAspect > 1 ? 200 / clamp(item.artAspect, 1, 1.5) : 200)" },
-      // (a game's tile takes its box art's shape: as tall as before, narrower for a tall box; a wide one lower, standing on the same line)
+      "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)", "aw": "=200 * clamp(view != 'home' && item.boxAspect > 0 ? item.boxAspect : 1, 0.62, 1)", "ah": "=200 / clamp(view != 'home' && item.boxAspect > 0 ? item.boxAspect : 1, 1, 1.5)" },
+      // (a game's tile takes the shape of its system's box - item.boxAspect, the same for every game of the system: narrower
+      // for a tall box, lower for a wide one, standing on the same line - and the cover is fitted to it. It took each
+      // cover's own shape until 2026-11-23: the tiles changed size at every step through a list)
       "x": "=(PW / 2 - (aw + 64) / 2 + clamp(pos, -4, 4) * 248 + clamp(pos, -1, 1) * 32) * u", "y": "=(404 + 6 * press * sel) * u", "w": "=(aw + 64) * u", "h": "=336 * u",
       "children": [
         // a system's tile: tinted in its colour, a lit line along its top
@@ -515,7 +517,7 @@
             "visible": "=game.art != '' && !(tabs && (game.video != '' || game.shot != ''))" },
           // the case: its shadow, the cover swung 9 degrees about its left edge, the spine along that edge (in the cover's own
           // shape, game.artAspect: as tall as 616 or as wide as 600, whichever it reaches first, centred on the same middle)
-          { "type": "group", "with": { "ca": "=game.artAspect > 0 ? game.artAspect : 560 / 616" }, "children": [
+          { "type": "group", "with": { "ca": "=game.boxAspect > 0 ? game.boxAspect : game.artAspect > 0 ? game.artAspect : 560 / 616" }, "children": [
           { "type": "group", "with": { "cw": "=min(600, 616 * ca)", "ch": "=min(600, 616 * ca) / ca" }, "children": [
           { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2 + 8) * v", "w": "=cw * 0.954 * v", "h": "=(ch - 16) * v", "radius": "=24 * v", "visible": "=game.art != ''",
             "shadow": { "x": "=-24 * v", "y": "=48 * v", "blur": "=96 * v", "color": "#000000bf" } },

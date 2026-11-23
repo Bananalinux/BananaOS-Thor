@@ -20,4 +20,9 @@ namespace banana
 	// reads it), and the handheld's screens as Display & sound > Handheld screens when docked says (docked_screens:
 	// on, dim (10% for as long, backlight push/pop "docked"), off (both dark, backlight off/on))
 	void applyDocked(bool docked, const std::string& dataDir, const std::string& runDir);
+	// A11: a picture of your own behind each screen of the Thor's themes (Display & sound > Top / Bottom wallpaper,
+	// settings.conf wallpaper_top / wallpaper_bottom: a file of banana/wallpapers on the card, the data folder's
+	// wallpapers). The layout's hooks wall.top and wall.bottom read these paths ("" none); loadWallpapers sets them
+	extern std::string wallpaperPath[2];
+	void loadWallpapers(const std::string& dataDir);
 }

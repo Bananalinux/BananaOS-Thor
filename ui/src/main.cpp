@@ -1195,6 +1195,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
 	applyMenuScreens(o.data);	// (stream A: Screens in the menu, as the menu's start does it)
+	loadWallpapers(o.data);	// (stream A: your own pictures behind the Thor's screens)
 	settings.screenshot = [&] { std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, "", "", pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); };	// (stream A: the quick menu's tile)
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
@@ -2924,6 +2925,7 @@ int main(int argc, char** argv)
 	auto takeScreenshotNow = [&]() { std::string pth; const std::string m = takeScreenshot(&disp, be, !gameRomPath.empty(), o.roms, gameRomPath.empty() ? "" : playing.shelf, gameRomPath, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); bsNotice.show(m, pth.empty() ? "" : "In " + pth.substr(0, pth.find_last_of('/')) + ".", pth.empty() ? 2 : 1, pth.empty() ? 0xffb340 : 0x6fdc87, nowMs()); dirty = true; };
 	settingsView.screenshot = takeScreenshotNow;
 	applyMenuScreens(o.data);	// (stream A: Screens in the menu, top only: the bottom one dark from the start)
+	loadWallpapers(o.data);	// (stream A: your own pictures behind the Thor's screens)
 	notices::Center noticeCenter;	// what tools posted with notify (notices.h): one at a time on the top screen
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or

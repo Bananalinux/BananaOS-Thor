@@ -383,6 +383,8 @@
       // covers fanned out on the right, the last one's colours as a soft light behind them
       "top": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Top wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.top}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.top != ''" },
         { "type": "group", "opacity": "=in * (0.15 + 0.85 * xf)", "y": "=12 * (1 - in) * v", "children": [
           { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=760 * v", "y": "=-120 * v", "w": "=1300 * v", "h": "=1300 * v",
             "opacity": 0.34, "blur": "=110 * v", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.3, "to": 1 },
@@ -437,6 +439,8 @@
       // L and R's systems as a strip of seven, the bubble, the shelf, the progress line, the hints
       "bottom": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Bottom wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.bottom}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.bottom != ''" },
         { "type": "group", "opacity": "=in", "y": "=12 * (1 - in) * u", "children": [
           { "use": "key", "x": "=64 * u", "y": "=44 * u", "onTap": "l", "with": { "k": "L", "mode": 0 } },
           { "use": "key", "right": "=64 * u", "y": "=44 * u", "onTap": "r", "with": { "k": "R", "mode": 0 } },
@@ -464,6 +468,8 @@
       // and whether it's a favourite, its name, what it is, its stats and achievements
       "top": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Top wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.top}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.top != ''" },
         // the selected game behind everything (the tabs home): its scraped video, silent, dimmed, filling the screen,
         // once the selection has rested a moment; until then, and for a game with no video, its screenshot (or title
         // screen) the same way; a game with neither: its cover, blurred (below)
@@ -570,6 +576,8 @@
       ],
       "bottom": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Bottom wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.bottom}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.bottom != ''" },
         // (a tab changed: its games slide in from the side the press went to, the tabs over them stay where they are)
         // the tabs home (the Thor): the system tabs as the home shelf has them, L and R between them
         { "type": "group", "visible": "=tabs", "opacity": "=1 - leave", "children": [

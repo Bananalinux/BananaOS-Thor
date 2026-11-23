@@ -1208,6 +1208,25 @@ namespace banana
 			add("Display & sound", "picture", "Handheld screens when docked", "With a monitor or TV on the USB-C port: the handheld's own screens lit, dimmed or dark.", menu, "docked_screens",
 				{ "Lit", "Dim", "Dark" }, { "on", "dim", "off" });
 		}
+		if (board_() == "thor")	// (A11: your own pictures behind the screens, from banana/wallpapers on the card; screens.h)
+		{
+			std::vector<std::string> pics;
+			if (DIR* d = opendir((data + "/wallpapers").c_str()))
+			{
+				while (dirent* e = readdir(d))
+				{
+					std::string n = e->d_name, x = n.size() > 4 ? n.substr(n.size() - 4) : "";
+					for (auto& ch : x) ch = (char)tolower(ch);
+					if (n[0] != '.' && (x == ".png" || x == ".jpg" || x == "jpeg")) pics.push_back(n);
+				}
+				closedir(d);
+			}
+			std::sort(pics.begin(), pics.end());
+			std::vector<std::string> names = { "None" }, values = { "none" };
+			for (auto& p : pics) { names.push_back(p.substr(0, p.find_last_of('.'))); values.push_back(p); }
+			add("Display & sound", "picture", "Top wallpaper", "A picture of your own behind the top screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_top", names, values);
+			add("Display & sound", "picture", "Bottom wallpaper", "A picture of your own behind the bottom screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_bottom", names, values);
+		}
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1593,7 +1612,8 @@ namespace banana
 		if (it.key == "ssh") spawn("/usr/libexec/banana/ssh", v == "on" ? "up" : "down");
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
-		if (it.key == "screens") applyMenuScreens(data);	// (Screens in the menu: the bottom one dark or lit now, screens.h)
+		if (it.key == "screens") applyMenuScreens(data);
+		if (it.key == "wallpaper_top" || it.key == "wallpaper_bottom") loadWallpapers(data);	// (the layout's wall.top / wall.bottom)	// (Screens in the menu: the bottom one dark or lit now, screens.h)
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
 		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());

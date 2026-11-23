@@ -84,6 +84,8 @@ namespace banana
 			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
 			{ "screens", "both", TEXT, nullptr, 0, 0 },
 			{ "docked_screens", "on", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_top", "none", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_bottom", "none", TEXT, nullptr, 0, 0 },
 			// (stream B: its keys)
 			// (stream C: its keys)
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },

@@ -230,3 +230,16 @@ ta_check dock2 'docked 1 (a monitor not connected)'
 sed -i '/^docked_screens/d' "$Ta/data/settings.conf"; rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/docked"
 ta_run dockrow "section Display & sound; rowkey docked_screens; rowstate"
 ta_check dockrow 'rowstate: .*|Handheld screens when docked|docked_screens|.*|Lit|choice'
+
+# A11: a picture of your own behind each screen (banana/wallpapers on the card, the data folder's): the top's set,
+# the top screen redder than without it (the picture dimmed behind the theme), the bottom one untouched; the row
+# lists the picture by its name
+mkdir -p "$Ta/data/wallpapers"; convert -size 400x300 xc:'#ff2020' "$Ta/data/wallpapers/sky.png" 2>/dev/null
+ta_nl; echo "wallpaper_top = sky.png" >> "$Ta/data/settings.conf"
+ta_run wall "home 0; wait 600; shot wall; section Display & sound; rowkey wallpaper_top; rowstate" TZ=UTC
+sed -i '/^wallpaper_/d' "$Ta/data/settings.conf"; rm -rf "$Ta/data/wallpapers"
+ta_check wall 'rowstate: .*|Top wallpaper|wallpaper_top|.*|sky|choice'
+wr0=$(convert "$OUT/thor-a-nl0-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+wr1=$(convert "$OUT/thor-a-wall-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+[ "${wr1:-0}" -gt $(( ${wr0:-0} + 40 )) ] 2>/dev/null || { echo "FAIL thor-a (wallpaper): the top screen isn't redder with the picture behind it ($wr0 -> $wr1)"; fail=1; }
+[ "$(compare -metric AE "$OUT/thor-a-wall-bot.png" "$OUT/thor-a-nl0-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (wallpaper): the bottom screen changed with the top's picture"; fail=1; }

@@ -75,4 +75,18 @@ namespace banana
 		if (did == "dim") backlightRun("pop", "docked");
 		else if (did == "off") { backlightRun("on", "0"); backlightRun("on", "1"); }
 	}
+
+	std::string wallpaperPath[2];
+
+	void loadWallpapers(const std::string& dataDir)
+	{
+		const char* const K[2] = { "wallpaper_top", "wallpaper_bottom" };
+		for (int i = 0; i < 2; i++)
+		{
+			const std::string v = getConfValue(dataDir + "/settings.conf", K[i], "none");
+			const std::string p = dataDir + "/wallpapers/" + v;
+			// (a name only: no way out of the folder; a file that went away: none)
+			wallpaperPath[i] = v.empty() || v == "none" || v.find('/') != std::string::npos || access(p.c_str(), R_OK) != 0 ? "" : p;
+		}
+	}
 }

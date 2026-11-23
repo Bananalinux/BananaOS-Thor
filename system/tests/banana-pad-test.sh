@@ -190,6 +190,10 @@ printf 'snes 304=304\n' > "$T/rd/remap.conf"; rhook held snes /roms/snes/Zelda.s
 check "$(rcalls) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "usr1|term| " "back to the identity while held: no remapper after"
 rhook end snes x; rcalls >/dev/null
 BANANA_ROCKNIX=1 rhook start snes /roms/snes/Zelda.sfc; check "[$(rcalls)]" "[]" "never on ROCKNIX"
+printf 'snes/Super Mario World (USA).sfc\t310=311\nsnes\t304=305\n' > "$T/rd/remap.conf"
+rhook start snes "/roms/snes/Super Mario World (USA).sfc"; check "$(rcalls)" "remap 310=311|" "a game whose name has spaces: its own line (a tab after the name)"
+rhook start snes /roms/snes/Zelda.sfc; check "$(rsorted)" "remap 304=305|term|" "and another game of the system: the system's"
+rhook end snes x; rcalls >/dev/null
 # (stream D's finding: a banana-pad killed outright leaves /dev/null bound over the pad's node; the hook undoes it)
 printf 'snes 304=305\n' > "$T/rd/remap.conf"; rm -f "$T/umount.calls"
 rhook start snes /roms/snes/Zelda.sfc; rcalls >/dev/null

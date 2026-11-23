@@ -199,8 +199,16 @@ tc_check remap 'remapstate: scope=snes/Mario.sfc row=1 A (right)>B (bottom);B (b
 tc_check remap 'remapstate: scope=nds row=1 B (bottom)>X (top);'
 tc_check remap 'remapstate: scope=snes/Mario.sfc row=1 $'
 tc_check remap 'remapstate: closed'
-grep -qx 'nds 304=307' "$Tc/data/remap.conf" && ! grep -q '^snes/Mario.sfc' "$Tc/data/remap.conf" ||
+grep -qx "$(printf 'nds\t304=307')" "$Tc/data/remap.conf" && ! grep -q '^snes/Mario.sfc' "$Tc/data/remap.conf" ||
     { echo "FAIL thor-c (remap): remap.conf: $(tr '\n' '|' < "$Tc/data/remap.conf")"; fail=1; }
+# a game whose file name has spaces (No-Intro's): its line written whole (a tab after it), read back on the page, and
+# a second change replaces it rather than adding another
+rm -f "$Tc/data/remap.conf"
+tc_run remapspace "home 0; remap snes /roms/snes/Super Mario World (USA).sfc; press right; press b; remap snes /roms/snes/Super Mario World (USA).sfc; remapstate; press down; press right; remapstate"
+tc_check remapspace 'remapstate: scope=snes/Super Mario World (USA).sfc row=0 A (right)>B (bottom);$'
+tc_check remapspace 'remapstate: scope=snes/Super Mario World (USA).sfc row=1 A (right)>B (bottom);B (bottom)>X (top);'
+[ "$(grep -c 'Super Mario' "$Tc/data/remap.conf")" = 1 ] && grep -qx "$(printf 'snes/Super Mario World (USA).sfc\t305=304 304=307')" "$Tc/data/remap.conf" ||
+    { echo "FAIL thor-c (remapspace): remap.conf: $(tr '\n' '|' < "$Tc/data/remap.conf")"; fail=1; }
 tc_run remap-rocknix "home 0; section Pads; rowkey remap_page; rowkey pad_first; rowkey pad_1" BANANA_ROCKNIX=1
 tc_check remap-rocknix 'rowkey remap_page: no such row'
 tc_check remap-rocknix 'rowkey pad_first: no such row'

@@ -1,5 +1,9 @@
 # Carrying on the Thor-against-Android work
 
+**The next plan is `docs/THOR-VS-ANDROID-2.md`** (round 2: prove on the handheld, carry over to ROCKNIX, go past
+Android, measure). Since 2026-11-23 this work is merged with the build the owner's Thor runs and installed there; the
+rows below that say "nothing has run on a Thor" are from before that.
+
 The work in `docs/THOR-VS-ANDROID.md` was done by four parallel streams (A display, B power, C controls, D system),
 merged on `claude/intelligent-pasteur-1876yo` (PR #1). This page is for whoever continues it, person or AI: where it
 stands, how the code is laid out for it, and what to do first on a real Thor.

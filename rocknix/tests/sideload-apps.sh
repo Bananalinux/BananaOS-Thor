@@ -61,12 +61,15 @@ arkit() {
 A=$S/artemis; CONF="$S/.config/Artemis Desktop Project"
 mkdir -p "$CONF"; echo 'paired-key' > "$CONF/Artemis.conf"
 arkit "$T/ar1" v1
-sh "$AI" "$T/ar1" "$A" "$P" >"$T/out" 2>&1 || f "artemis: first install failed: $(cat "$T/out")"
+sh "$AI" "$T/ar1" "$A" "$P" "$S/tab" >"$T/out" 2>&1 || f "artemis: first install failed: $(cat "$T/out")"
+grep -qx 'open = yes' "$S/tab/Artemis.artemis" 2>/dev/null || f "artemis: the tab's first tile (the app) wasn't made"
 [ "$("$A/bin/artemis")" = v1 ] && [ -x "$A/artemis.sh" ] && [ -x "$P/Artemis.sh" ] || f "artemis: the bundle or its Ports script isn't in place"
 mkdir -p "$A/logs"; echo log > "$A/logs/artemis.log"; echo mine > "$A/notes.txt"
 echo old > "$A/lib/libgone.so.1"     # (a library the old bundle had and the new one doesn't: goes with it)
 arkit "$T/ar2" v2
-sh "$AI" "$T/ar2" "$A" "$P" >/dev/null 2>&1 || f "artemis: second install failed"
+rm "$S/tab/Artemis.artemis"; echo 'app = Desktop' > "$S/tab/Desktop.artemis"
+sh "$AI" "$T/ar2" "$A" "$P" "$S/tab" >/dev/null 2>&1 || f "artemis: second install failed"
+[ -e "$S/tab/Artemis.artemis" ] && f "artemis: a tab with tiles got the first tile again"
 [ "$("$A/bin/artemis")" = v2 ] && [ "$(cat "$A/lib/libQt6Core.so.6")" = v2 ] || f "artemis: not updated to v2"
 [ -e "$A/lib/libgone.so.1" ] && f "artemis: the old bundle's library stayed (a mixed bundle)"
 [ -f "$A/logs/artemis.log" ] && [ -f "$A/notes.txt" ] || f "artemis: the logs or the user's file lost"
@@ -82,7 +85,7 @@ for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.serv
     cp "$K/$x" "$KK/"
 done
 pdkit "$KK/pokedaisy" v3; arkit "$KK/artemis" v3
-run() { BANANA_DIR=$S/.banana BANANA_CONFIG=$S/.config BANANA_PORTS=$P POKEDAISY_DIR=$D ARTEMIS_DIR=$A sh "$K/banana-kit-apply" "$1"; }
+run() { BANANA_DIR=$S/.banana BANANA_CONFIG=$S/.config BANANA_PORTS=$P POKEDAISY_DIR=$D ARTEMIS_DIR=$A ARTEMIS_TAB=$S/tab sh "$K/banana-kit-apply" "$1"; }
 run "$KK" >"$T/out" 2>&1 || f "kit-apply with the apps failed: $(cat "$T/out")"
 [ "$("$D/pokedaisy-linux")" = v3 ] && [ "$("$A/bin/artemis")" = v3 ] || f "kit-apply didn't install PokeDaisy and Artemis"
 rm -rf "$KK/pokedaisy" "$KK/artemis"

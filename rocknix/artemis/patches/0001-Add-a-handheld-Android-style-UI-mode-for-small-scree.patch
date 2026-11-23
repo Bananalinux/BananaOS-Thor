@@ -1,0 +1,3314 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 00:47:37 +0100
+Subject: [PATCH 1/3] Add a handheld (Android-style) UI mode for small screens
+ like the AYN Thor
+
+ARTEMIS_UI=android switches to an interface modelled on the Android Artemis app,
+scaled by ARTEMIS_UI_SCALE (default 2) through QT_SCALE_FACTOR so its dp sizes read
+well on a 6" 1080p panel. Without the variable the desktop UI is unchanged.
+
+- PC list: no title bar, settings + help top-left, add top-right, big monitor tiles
+  with lock/offline overlays; PC menu (pair, OTP, wake, rename, delete, details,
+  test network, all apps) as an Android item dialog.
+- App grid: 150x200 dp box-art cards with rounded corners, running badge, app menu.
+- Settings: one scrolling list with teal category headers, title + summary rows,
+  checkboxes on the right, radio-list dialogs for choices, slider dialogs for
+  bitrate / scale / clipboard size, on-screen keyboard for custom values. Every
+  option of the desktop SettingsView is kept.
+- On-screen keyboard (D-pad + touch, numeric pads for numbers) for add PC, rename,
+  OTP pairing, custom resolution and refresh rate.
+- Gamepad: D-pad moves a visible focus everywhere, A selects, B backs out,
+  X opens menus / deletes a character, Start/Y opens settings or confirms text.
+- Shared dialogs (stream errors etc.) get the Android dialog colours in this mode.
+- Session display matching accounts for QT_SCALE_FACTOR.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK4SL3ziE5f8KppwERp
+---
+ app/gui/AndroidAppTile.qml       | 128 +++++
+ app/gui/AndroidAppView.qml       | 267 +++++++++
+ app/gui/AndroidChoiceDialog.qml  | 127 +++++
+ app/gui/AndroidDialog.qml        | 185 +++++++
+ app/gui/AndroidIconButton.qml    |  35 ++
+ app/gui/AndroidInputDialog.qml   | 215 ++++++++
+ app/gui/AndroidKeyboard.qml      | 219 ++++++++
+ app/gui/AndroidMessageDialog.qml |  80 +++
+ app/gui/AndroidPcView.qml        | 516 ++++++++++++++++++
+ app/gui/AndroidSettingsView.qml  | 905 +++++++++++++++++++++++++++++++
+ app/gui/AndroidSliderDialog.qml  | 131 +++++
+ app/gui/AndroidTextButton.qml    |  32 ++
+ app/gui/NavigableDialog.qml      |  35 +-
+ app/gui/main.qml                 |  57 +-
+ app/main.cpp                     |  24 +-
+ app/qml.qrc                      |  12 +
+ app/res/android_add.svg          |   1 +
+ app/res/android_backspace.svg    |   1 +
+ app/res/android_help.svg         |   1 +
+ app/res/android_play.svg         |   1 +
+ app/res/android_settings.svg     |   1 +
+ app/res/android_shift.svg        |   1 +
+ app/resources.qrc                |   6 +
+ app/streaming/session.cpp        |   8 +
+ 24 files changed, 2977 insertions(+), 11 deletions(-)
+ create mode 100644 app/gui/AndroidAppTile.qml
+ create mode 100644 app/gui/AndroidAppView.qml
+ create mode 100644 app/gui/AndroidChoiceDialog.qml
+ create mode 100644 app/gui/AndroidDialog.qml
+ create mode 100644 app/gui/AndroidIconButton.qml
+ create mode 100644 app/gui/AndroidInputDialog.qml
+ create mode 100644 app/gui/AndroidKeyboard.qml
+ create mode 100644 app/gui/AndroidMessageDialog.qml
+ create mode 100644 app/gui/AndroidPcView.qml
+ create mode 100644 app/gui/AndroidSettingsView.qml
+ create mode 100644 app/gui/AndroidSliderDialog.qml
+ create mode 100644 app/gui/AndroidTextButton.qml
+ create mode 100644 app/res/android_add.svg
+ create mode 100644 app/res/android_backspace.svg
+ create mode 100644 app/res/android_help.svg
+ create mode 100644 app/res/android_play.svg
+ create mode 100644 app/res/android_settings.svg
+ create mode 100644 app/res/android_shift.svg
+
+diff --git a/app/gui/AndroidAppTile.qml b/app/gui/AndroidAppTile.qml
+new file mode 100644
+index 00000000..faf16cfa
+--- /dev/null
++++ b/app/gui/AndroidAppTile.qml
+@@ -0,0 +1,128 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++import QtQuick.Effects
++
++// One box-art card of the handheld app grid (Android app_grid_item: 150x200 dp card, 12 dp corners,
++// centre-cropped art, the name on placeholder art, a play badge on the running game).
++// Kept free of Artemis C++ types so it can be previewed with plain `qml`.
++ItemDelegate {
++    id: tile
++
++    property string name
++    property url boxart
++    property bool running
++    property bool hidden
++    property bool appCollectorGame
++    property bool selected
++
++    width: 170
++    height: 220
++    focusPolicy: Qt.NoFocus
++    hoverEnabled: false
++    padding: 0
++    leftPadding: 0
++    rightPadding: 0
++    topPadding: 0
++    bottomPadding: 0
++
++    background: Item { }
++
++    contentItem: Item {
++        opacity: tile.hidden ? 0.4 : 1.0
++
++        Rectangle {
++            id: card
++            x: 10
++            y: 10
++            width: parent.width - 20
++            height: parent.height - 20
++            radius: 12
++            color: "#424242"
++            scale: tile.down ? 0.97 : (tile.selected ? 1.04 : 1.0)
++            Behavior on scale { NumberAnimation { duration: 80 } }
++
++            Image {
++                id: art
++                property bool isPlaceholder: false
++                anchors.fill: parent
++                source: tile.boxart
++                fillMode: Image.PreserveAspectCrop
++                asynchronous: true
++                visible: false
++
++                onStatusChanged: {
++                    if (status !== Image.Ready) {
++                        return
++                    }
++                    // Same placeholder detection as the desktop AppView: show the name on generic art
++                    var w = implicitWidth, h = implicitHeight
++                    isPlaceholder = !tile.appCollectorGame &&
++                            ((w === 130 && h === 180) ||   // GFE 2.0 placeholder image
++                             (w === 628 && h === 888) ||   // GFE 3.0 placeholder image
++                             (w === 200 && h === 266))     // Our no_app_image.png
++                }
++            }
++
++            Rectangle {
++                id: mask
++                anchors.fill: parent
++                radius: 12
++                visible: false
++                layer.enabled: true
++            }
++
++            MultiEffect {
++                anchors.fill: art
++                source: art
++                maskEnabled: true
++                maskSource: mask
++                visible: art.status === Image.Ready
++            }
++
++            Label {
++                anchors.fill: parent
++                anchors.margins: 8
++                visible: art.isPlaceholder || art.status !== Image.Ready
++                text: tile.name
++                font.pixelSize: 18
++                color: "#FFFFFF"
++                wrapMode: Text.Wrap
++                elide: Text.ElideRight
++                horizontalAlignment: Text.AlignHCenter
++                verticalAlignment: Text.AlignVCenter
++                style: Text.Outline
++                styleColor: "#80000000"
++            }
++
++            // Running game: dim the art and show the play badge
++            Rectangle {
++                anchors.fill: parent
++                radius: 12
++                color: "#80000000"
++                visible: tile.running
++            }
++
++            Image {
++                anchors.horizontalCenter: parent.horizontalCenter
++                y: 50
++                width: 50
++                height: 50
++                visible: tile.running
++                source: "qrc:/res/android_play.svg"
++                sourceSize.width: 50
++                sourceSize.height: 50
++            }
++
++            // Focus ring around the card (inside the card so it scales with it)
++            Rectangle {
++                anchors.fill: parent
++                anchors.margins: -7
++                radius: 18
++                color: "transparent"
++                border.width: 4
++                border.color: "#80CBC4"
++                visible: tile.selected
++            }
++        }
++    }
++}
+diff --git a/app/gui/AndroidAppView.qml b/app/gui/AndroidAppView.qml
+new file mode 100644
+index 00000000..9556ca01
+--- /dev/null
++++ b/app/gui/AndroidAppView.qml
+@@ -0,0 +1,267 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++import AppModel 1.0
++import ComputerManager 1.0
++import SdlGamepadKeyNavigation 1.0
++
++// Handheld (Android-style) app grid: the PC name on top, box-art cards below.
++// Gamepad: D-pad moves, A launches (or opens the menu of the running game), X (or long-press) opens the
++// app menu (resume / quit / direct launch / hide), B goes back.
++FocusScope {
++    id: appView
++
++    property int computerIndex
++    property AppModel appModel: createModel()
++    property bool activated
++    property bool showHiddenGames
++    property bool showGames
++
++    // AppModel roles (Qt::UserRole + n; the enum isn't exported to QML)
++    readonly property int nameRole: 256
++    readonly property int runningRole: 257
++    readonly property int hiddenRole: 259
++    readonly property int appIdRole: 260
++    readonly property int directLaunchRole: 261
++
++    function computerLost() {
++        // Go back to the PC view on PC loss
++        stackView.pop()
++    }
++
++    function createModel() {
++        var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', appView, '')
++        model.initialize(ComputerManager, computerIndex, showHiddenGames)
++        return model
++    }
++
++    StackView.onActivated: {
++        appModel.computerLost.connect(computerLost)
++        activated = true
++        appGrid.forceActiveFocus()
++
++        if (appGrid.currentIndex === -1 && appGrid.count > 0) {
++            appGrid.currentIndex = 0
++        }
++
++        if (!showGames && !showHiddenGames) {
++            // Check if there's a direct launch app
++            var directLaunchAppIndex = appModel.getDirectLaunchAppIndex()
++            if (directLaunchAppIndex >= 0) {
++                // Start the direct launch app if nothing else is running
++                appGrid.currentIndex = directLaunchAppIndex
++                launchOrResume(directLaunchAppIndex, false)
++
++                // Set showGames so we will not loop when the stream ends
++                showGames = true
++            }
++        }
++    }
++
++    StackView.onDeactivating: {
++        appModel.computerLost.disconnect(computerLost)
++        activated = false
++    }
++
++    function appData(i, role) {
++        return appModel.data(appModel.index(i, 0), role)
++    }
++
++    function launchOrResume(i, quitExistingApp) {
++        var appId = appData(i, appIdRole)
++        var appName = appData(i, nameRole)
++        var runningId = appModel.getRunningAppId()
++        if (runningId !== 0 && runningId !== appId) {
++            if (quitExistingApp) {
++                quitAppDialog.appName = appModel.getRunningAppName()
++                quitAppDialog.segueToStream = true
++                quitAppDialog.nextAppName = appName
++                quitAppDialog.nextAppIndex = i
++                quitAppDialog.open()
++            }
++            return
++        }
++
++        var component = Qt.createComponent("StreamSegue.qml")
++        var segue = component.createObject(stackView, {
++                                               "appName": appName,
++                                               "session": appModel.createSessionForApp(i),
++                                               "isResume": runningId === appId
++                                           })
++        stackView.push(segue)
++    }
++
++    function doQuitGame() {
++        quitAppDialog.appName = appModel.getRunningAppName()
++        quitAppDialog.segueToStream = false
++        quitAppDialog.open()
++    }
++
++    function activateApp(i) {
++        if (appData(i, runningRole)) {
++            // A running game: ask what to do (resume or quit), like the Android app
++            openAppMenu(i)
++        }
++        else {
++            launchOrResume(i, true)
++        }
++    }
++
++    property var menuActions: []
++    property int menuIndex: -1
++
++    function openAppMenu(i) {
++        var running = appData(i, runningRole)
++        var hidden = appData(i, hiddenRole)
++        var directLaunch = appData(i, directLaunchRole)
++        var items = [], actions = []
++        items.push(running ? qsTr("Resume Game") : qsTr("Launch Game")); actions.push("launch")
++        if (running) { items.push(qsTr("Quit Game")); actions.push("quit") }
++        items.push({ text: (directLaunch ? "☑  " : "☐  ") + qsTr("Direct Launch"), enabled: !hidden }); actions.push("direct")
++        items.push({ text: (hidden ? "☑  " : "☐  ") + qsTr("Hide Game"), enabled: hidden || (!running && !directLaunch) }); actions.push("hide")
++        menuIndex = i
++        menuActions = actions
++        appMenu.title = appData(i, nameRole)
++        appMenu.items = items
++        appMenu.open()
++    }
++
++    function runMenuAction(action, i) {
++        switch (action) {
++        case "launch": launchOrResume(i, true); break
++        case "quit": doQuitGame(); break
++        case "direct": appModel.setAppDirectLaunch(i, !appData(i, directLaunchRole)); break
++        case "hide": appModel.setAppHidden(i, !appData(i, hiddenRole)); break
++        }
++    }
++
++    // ---- Title row: back button + PC name (Android app_view: 28sp name on top) ----
++    AndroidIconButton {
++        id: backButton
++        x: 8
++        y: 4
++        width: 60
++        height: 56
++        iconSize: 32
++        iconSource: "qrc:/res/arrow_left.svg"
++        onClicked: window.goBack()
++        Keys.onDownPressed: appGrid.forceActiveFocus()
++        Keys.onRightPressed: appGrid.forceActiveFocus()
++    }
++
++    Label {
++        id: titleLabel
++        anchors.horizontalCenter: parent.horizontalCenter
++        y: 8
++        height: 48
++        width: Math.min(implicitWidth, parent.width - 2 * 80)
++        text: appView.objectName
++        font.pixelSize: 28
++        color: "#FFFFFF"
++        elide: Text.ElideRight
++        verticalAlignment: Text.AlignVCenter
++    }
++
++    GridView {
++        id: appGrid
++        // Centre the columns
++        property int columns: Math.max(1, Math.floor((appView.width - 32) / cellWidth))
++        anchors.top: parent.top
++        anchors.bottom: parent.bottom
++        anchors.topMargin: 64
++        anchors.horizontalCenter: parent.horizontalCenter
++        width: columns * cellWidth
++        cellWidth: 170
++        cellHeight: 220
++        focus: true
++        clip: true
++        model: appModel
++        currentIndex: -1
++        highlightMoveDuration: 0
++        boundsBehavior: Flickable.StopAtBounds
++        ScrollBar.vertical: ScrollBar { }
++
++        onCountChanged: {
++            if (currentIndex === -1 && count > 0) {
++                currentIndex = 0
++            }
++        }
++
++        Keys.onUpPressed: {
++            if (currentIndex < columns) {
++                backButton.forceActiveFocus(Qt.TabFocusReason)
++            } else {
++                moveCurrentIndexUp()
++            }
++        }
++        Keys.onDownPressed: moveCurrentIndexDown()
++        Keys.onLeftPressed: moveCurrentIndexLeft()
++        Keys.onRightPressed: moveCurrentIndexRight()
++        Keys.onReturnPressed: if (currentIndex >= 0) appView.activateApp(currentIndex)
++        Keys.onEnterPressed: if (currentIndex >= 0) appView.activateApp(currentIndex)
++        Keys.onMenuPressed: if (currentIndex >= 0) appView.openAppMenu(currentIndex)
++
++        delegate: AndroidAppTile {
++            name: model.name
++            boxart: model.boxart
++            running: model.running
++            hidden: model.hidden
++            appCollectorGame: model.appCollectorGame
++            selected: appGrid.activeFocus && GridView.isCurrentItem
++
++            onClicked: {
++                appGrid.currentIndex = index
++                appView.activateApp(index)
++            }
++            onPressAndHold: {
++                appGrid.currentIndex = index
++                appView.openAppMenu(index)
++            }
++        }
++    }
++
++    Label {
++        anchors.centerIn: parent
++        width: parent.width - 64
++        visible: appGrid.count === 0
++        text: qsTr("This computer doesn't seem to have any applications or some applications are hidden")
++        font.pixelSize: 20
++        color: "#DDDDDD"
++        horizontalAlignment: Text.AlignHCenter
++        wrapMode: Text.Wrap
++    }
++
++    AndroidChoiceDialog {
++        id: appMenu
++        radio: false
++        onChosen: function(i) { appView.runMenuAction(appView.menuActions[i], appView.menuIndex) }
++    }
++
++    AndroidMessageDialog {
++        id: quitAppDialog
++        property string appName: ""
++        property bool segueToStream: false
++        property string nextAppName: ""
++        property int nextAppIndex: 0
++        title: qsTr("Quit Game")
++        text: qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
++        imageSrc: "qrc:/res/baseline-help_outline-24px.svg"
++        buttonTexts: [qsTr("No"), qsTr("Yes")]
++
++        onAccepted: {
++            var component = Qt.createComponent("QuitSegue.qml")
++            var params = {"appName": appName, "quitRunningAppFn": function() { appModel.quitRunningApp() }}
++            if (segueToStream) {
++                // Store the session and app name if we're going to stream after
++                // successfully quitting the old app.
++                params.nextAppName = nextAppName
++                params.nextSession = appModel.createSessionForApp(nextAppIndex)
++            }
++            else {
++                params.nextAppName = null
++                params.nextSession = null
++            }
++            stackView.push(component.createObject(stackView, params))
++        }
++    }
++}
+diff --git a/app/gui/AndroidChoiceDialog.qml b/app/gui/AndroidChoiceDialog.qml
+new file mode 100644
+index 00000000..c2e7679e
+--- /dev/null
++++ b/app/gui/AndroidChoiceDialog.qml
+@@ -0,0 +1,127 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++// A list dialog like Android's ListPreference (radio: true) or an AlertDialog item menu (radio: false).
++// items: array of strings, or of objects {text, enabled}. Picking an item emits chosen(index) and closes.
++AndroidDialog {
++    id: dialog
++
++    property var items: []
++    property int selectedIndex: -1
++    property bool radio: true
++
++    signal chosen(int index)
++
++    buttonTexts: [qsTr("Cancel")]
++    defaultButton: 0
++    positiveButton: -1
++    initialFocusItem: list
++    maxWidth: 520
++
++    function itemText(i) {
++        var it = items[i]
++        return (typeof it === "string") ? it : it.text
++    }
++    function itemEnabled(i) {
++        var it = items[i]
++        return (typeof it === "string") ? true : (it.enabled === undefined || it.enabled)
++    }
++
++
++    onAboutToShow: {
++        list.currentIndex = selectedIndex >= 0 ? selectedIndex : 0
++        list.positionViewAtIndex(list.currentIndex, ListView.Center)
++    }
++
++    ListView {
++        id: list
++        width: parent.width
++        height: Math.min(contentHeight, (dialog.parent ? dialog.parent.height : 540) - 150)
++        clip: true
++        model: dialog.items.length
++        boundsBehavior: Flickable.StopAtBounds
++        highlightMoveDuration: 0
++        keyNavigationEnabled: false
++        ScrollBar.vertical: ScrollBar { }
++
++        function pick(i) {
++            if (!dialog.itemEnabled(i)) {
++                return
++            }
++            dialog._decided = true
++            dialog.close()
++            dialog.chosen(i)
++        }
++
++        Keys.onUpPressed: {
++            for (var i = currentIndex - 1; i >= 0; i--) {
++                if (dialog.itemEnabled(i)) { currentIndex = i; break }
++            }
++        }
++        Keys.onDownPressed: {
++            for (var i = currentIndex + 1; i < count; i++) {
++                if (dialog.itemEnabled(i)) { currentIndex = i; return }
++            }
++            dialog.focusButtons()
++        }
++        Keys.onReturnPressed: pick(currentIndex)
++        Keys.onEnterPressed: pick(currentIndex)
++        Keys.onSpacePressed: pick(currentIndex)
++
++        delegate: ItemDelegate {
++            id: row
++            width: list.width
++            height: 56
++            enabled: dialog.itemEnabled(index)
++            focusPolicy: Qt.NoFocus
++            onClicked: {
++                list.currentIndex = index
++                list.pick(index)
++            }
++
++            background: Rectangle {
++                color: row.down ? "#30FFFFFF" : (list.activeFocus && list.currentIndex === index ? "#24FFFFFF" : "transparent")
++                Rectangle {
++                    visible: list.activeFocus && list.currentIndex === index
++                    width: 4
++                    height: parent.height
++                    color: "#80CBC4"
++                }
++            }
++
++            contentItem: Row {
++                leftPadding: 12
++                spacing: 20
++
++                Item {
++                    visible: dialog.radio
++                    width: 24
++                    height: 56
++                    Rectangle {
++                        anchors.centerIn: parent
++                        width: 20; height: 20; radius: 10
++                        color: "transparent"
++                        border.width: 2
++                        border.color: index === dialog.selectedIndex ? "#80CBC4" : "#B3B3B3"
++                        Rectangle {
++                            anchors.centerIn: parent
++                            width: 10; height: 10; radius: 5
++                            color: "#80CBC4"
++                            visible: index === dialog.selectedIndex
++                        }
++                    }
++                }
++
++                Label {
++                    width: list.width - (dialog.radio ? 80 : 36)
++                    height: 56
++                    text: dialog.itemText(index)
++                    font.pixelSize: 17
++                    color: row.enabled ? "#FFFFFF" : "#80FFFFFF"
++                    verticalAlignment: Text.AlignVCenter
++                    elide: Text.ElideRight
++                }
++            }
++        }
++    }
++}
+diff --git a/app/gui/AndroidDialog.qml b/app/gui/AndroidDialog.qml
+new file mode 100644
+index 00000000..c82fdbae
+--- /dev/null
++++ b/app/gui/AndroidDialog.qml
+@@ -0,0 +1,185 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++import QtQuick.Layouts 1.15
++
++// Android AlertDialog look for the handheld UI: dark card, title, body, flat teal buttons on the right.
++// Gamepad: D-pad moves between the body and the buttons, A presses, B (Escape/Back/Backspace) cancels.
++// Buttons are given as texts; the last one is the positive ("OK") button. A positive press emits
++// accepted(), any other button or B emits rejected(). buttonClicked(index) is emitted for every press.
++Popup {
++    id: dialog
++
++    default property alias content: body.data
++    property string title: ""
++    property var buttonTexts: [qsTr("Cancel"), qsTr("OK")]
++    // Index of the button that gets focus when the dialog opens (if nothing else asks for it)
++    property int defaultButton: buttonTexts.length - 1
++    // Index of the positive button (accepted()); -1 when every button cancels
++    property int positiveButton: buttonTexts.length - 1
++    // Item in the body that should get focus first (null: the default button)
++    property Item initialFocusItem: null
++    // When false, a positive button press doesn't close the dialog (the handler closes it)
++    property bool closeOnAccept: true
++    property real maxWidth: 560
++    property bool cancelOnBack: true
++    readonly property alias buttonRow: buttonRow
++
++    signal accepted()
++    signal rejected()
++    signal buttonClicked(int index)
++
++    parent: Overlay.overlay
++    modal: true
++    focus: true
++    closePolicy: Popup.CloseOnPressOutside
++    padding: 0
++
++    width: Math.min(parent ? parent.width - 32 : maxWidth, maxWidth)
++    height: Math.min(implicitHeight, parent ? parent.height - 24 : implicitHeight)
++    x: Math.round(((parent ? parent.width : 0) - width) / 2)
++    y: Math.round(((parent ? parent.height : 0) - height) / 2)
++
++    property bool _decided: false
++
++    function focusButtons() {
++        var b = buttonRepeater.itemAt(Math.max(0, Math.min(defaultButton, buttonRepeater.count - 1)))
++        if (b) {
++            b.forceActiveFocus(Qt.TabFocusReason)
++            return true
++        }
++        return false
++    }
++
++    function focusBody() {
++        if (initialFocusItem && initialFocusItem.visible) {
++            initialFocusItem.forceActiveFocus(Qt.TabFocusReason)
++            return true
++        }
++        return false
++    }
++
++    function press(index) {
++        _decided = true
++        buttonClicked(index)
++        if (index === positiveButton) {
++            accepted()
++            if (closeOnAccept) {
++                close()
++            }
++        }
++        else {
++            rejected()
++            close()
++        }
++    }
++
++    function cancel() {
++        _decided = true
++        rejected()
++        close()
++    }
++
++    onAboutToShow: _decided = false
++    onOpened: {
++        if (!focusBody()) {
++            if (!focusButtons()) {
++                contentScope.forceActiveFocus()
++            }
++        }
++    }
++    onClosed: {
++        if (!_decided) {
++            // Closed by a tap outside the dialog
++            _decided = true
++            rejected()
++        }
++    }
++    onAboutToHide: {
++        // Give focus back to the page (needed for gamepad navigation after a dialog)
++        if (typeof stackView !== "undefined" && stackView.currentItem) {
++            stackView.currentItem.forceActiveFocus()
++        }
++    }
++
++    background: Rectangle {
++        color: "#424242"
++        radius: 4
++    }
++
++    Overlay.modal: Rectangle {
++        color: "#99000000"
++    }
++
++    contentItem: FocusScope {
++        id: contentScope
++        implicitWidth: dialog.maxWidth
++        implicitHeight: column.implicitHeight
++
++        Keys.onPressed: function(event) {
++            if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back ||
++                    (event.key === Qt.Key_Backspace && dialog.cancelOnBack)) {
++                event.accepted = true
++                dialog.cancel()
++            }
++        }
++
++        ColumnLayout {
++            id: column
++            anchors.fill: parent
++            spacing: 0
++
++            Label {
++                text: dialog.title
++                visible: text !== ""
++                font.pixelSize: 20
++                font.weight: Font.Medium
++                color: "#FFFFFF"
++                elide: Text.ElideRight
++                Layout.fillWidth: true
++                Layout.leftMargin: 24
++                Layout.rightMargin: 24
++                Layout.topMargin: 20
++                Layout.bottomMargin: 4
++            }
++
++            Item {
++                id: body
++                Layout.fillWidth: true
++                Layout.fillHeight: true
++                Layout.topMargin: dialog.title !== "" ? 8 : 20
++                implicitHeight: childrenRect.height
++            }
++
++            Row {
++                id: buttonRow
++                visible: dialog.buttonTexts.length > 0
++                Layout.alignment: Qt.AlignRight
++                Layout.rightMargin: 8
++                Layout.topMargin: 8
++                Layout.bottomMargin: 8
++                spacing: 8
++                layoutDirection: Qt.LeftToRight
++
++                Repeater {
++                    id: buttonRepeater
++                    model: dialog.buttonTexts
++
++                    AndroidTextButton {
++                        text: modelData
++                        onClicked: dialog.press(index)
++
++                        Keys.onLeftPressed: {
++                            var b = buttonRepeater.itemAt(index - 1)
++                            if (b) b.forceActiveFocus(Qt.TabFocusReason)
++                        }
++                        Keys.onRightPressed: {
++                            var b = buttonRepeater.itemAt(index + 1)
++                            if (b) b.forceActiveFocus(Qt.TabFocusReason)
++                        }
++                        Keys.onUpPressed: dialog.focusBody()
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/app/gui/AndroidIconButton.qml b/app/gui/AndroidIconButton.qml
+new file mode 100644
+index 00000000..5c469185
+--- /dev/null
++++ b/app/gui/AndroidIconButton.qml
+@@ -0,0 +1,35 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++// Borderless image button like the Android app's top-bar buttons (70x65 dp, icon fills most of it).
++AbstractButton {
++    id: button
++    property string iconSource
++    property real iconSize: 40
++    focusPolicy: Qt.StrongFocus
++    implicitWidth: 70
++    implicitHeight: 65
++
++    Keys.onReturnPressed: clicked()
++    Keys.onEnterPressed: clicked()
++    Keys.onSpacePressed: clicked()
++
++    background: Rectangle {
++        radius: 10
++        color: button.down ? "#40FFFFFF" : (button.activeFocus ? "#30FFFFFF" : "transparent")
++        border.width: button.activeFocus ? 3 : 0
++        border.color: "#80CBC4"
++    }
++
++    contentItem: Item {
++        Image {
++            anchors.centerIn: parent
++            source: button.iconSource
++            sourceSize.width: button.iconSize
++            sourceSize.height: button.iconSize
++            width: button.iconSize
++            height: button.iconSize
++            opacity: button.enabled ? 1.0 : 0.4
++        }
++    }
++}
+diff --git a/app/gui/AndroidInputDialog.qml b/app/gui/AndroidInputDialog.qml
+new file mode 100644
+index 00000000..27b348de
+--- /dev/null
++++ b/app/gui/AndroidInputDialog.qml
+@@ -0,0 +1,215 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++// Text entry for the handheld UI: one or more fields plus the on-screen keyboard.
++// fields: [{label, placeholder, text, mode ("text"|"int"|"decimal"), maxLength}]
++// validate(texts) may return an error string to keep the dialog open; accepted with the texts emits submitted(texts).
++AndroidDialog {
++    id: dialog
++
++    property string message: ""
++    property var fields: []
++    property var validate: null
++    property int currentField: 0
++    property string errorText: ""
++    property var texts: []
++
++    signal submitted(var texts)
++
++    maxWidth: 680
++    closeOnAccept: false
++    cancelOnBack: false
++    initialFocusItem: keyboard
++
++    function fieldMode(i) {
++        return (fields[i] && fields[i].mode) ? fields[i].mode : "text"
++    }
++
++    function setText(i, t) {
++        var copy = texts.slice()
++        copy[i] = t
++        texts = copy
++        errorText = ""
++    }
++
++    function submit() {
++        var result = []
++        for (var i = 0; i < fields.length; i++) {
++            result.push((texts[i] || "").trim())
++        }
++        if (validate) {
++            var err = validate(result)
++            if (err) {
++                errorText = err
++                _decided = false
++                return
++            }
++        }
++        _decided = true
++        close()
++        submitted(result)
++    }
++
++    onAboutToShow: {
++        var t = []
++        for (var i = 0; i < fields.length; i++) {
++            t.push(fields[i].text || "")
++        }
++        texts = t
++        currentField = 0
++        errorText = ""
++        keyboard.row = 0
++        keyboard.col = 0
++        keyboard.shifted = false
++    }
++
++    onAccepted: submit()
++
++    Column {
++        width: parent.width
++        spacing: 12
++
++        Label {
++            x: 24
++            width: parent.width - 48
++            visible: dialog.message !== ""
++            text: dialog.message
++            wrapMode: Text.Wrap
++            font.pixelSize: 15
++            color: "#CCFFFFFF"
++        }
++
++        FocusScope {
++            id: fieldRow
++            x: 24
++            width: parent.width - 48
++            height: 60
++
++            Keys.onLeftPressed: dialog.currentField = Math.max(0, dialog.currentField - 1)
++            Keys.onRightPressed: dialog.currentField = Math.min(dialog.fields.length - 1, dialog.currentField + 1)
++            Keys.onDownPressed: keyboard.forceActiveFocus()
++            Keys.onReturnPressed: keyboard.forceActiveFocus()
++
++            Row {
++                anchors.fill: parent
++                spacing: 16
++
++                Repeater {
++                    model: dialog.fields.length
++
++                    Item {
++                        id: field
++                        property bool current: index === dialog.currentField
++                        property string value: dialog.texts[index] || ""
++                        width: (fieldRow.width - (dialog.fields.length - 1) * 16) / dialog.fields.length
++                        height: fieldRow.height
++
++                        Label {
++                            text: dialog.fields[index].label || ""
++                            font.pixelSize: 12
++                            color: field.current ? "#80CBC4" : "#B3B3B3"
++                        }
++
++                        Rectangle {
++                            anchors.fill: valueText
++                            anchors.margins: -4
++                            color: fieldRow.activeFocus && field.current ? "#2880CBC4" : "transparent"
++                            radius: 4
++                        }
++
++                        Label {
++                            id: valueText
++                            y: 18
++                            width: parent.width
++                            height: 34
++                            text: field.value !== "" ? field.value : (dialog.fields[index].placeholder || "")
++                            color: field.value !== "" ? "#FFFFFF" : "#80FFFFFF"
++                            font.pixelSize: 20
++                            verticalAlignment: Text.AlignVCenter
++                            // Typed text keeps its end (where the cursor is) in view; placeholders keep their start
++                            elide: field.value !== "" ? Text.ElideLeft : Text.ElideRight
++                        }
++
++                        // Cursor at the end of the text
++                        Rectangle {
++                            visible: field.current
++                            x: Math.min(field.value !== "" ? valueTextMetrics.advanceWidth + 1 : 0, field.width - 2)
++                            y: valueText.y + 5
++                            width: 2
++                            height: 24
++                            color: "#80CBC4"
++                            SequentialAnimation on opacity {
++                                running: field.current && dialog.visible
++                                loops: Animation.Infinite
++                                NumberAnimation { to: 0; duration: 500 }
++                                NumberAnimation { to: 1; duration: 500 }
++                            }
++                        }
++
++                        TextMetrics {
++                            id: valueTextMetrics
++                            font: valueText.font
++                            text: field.value
++                        }
++
++                        Rectangle {
++                            anchors.bottom: parent.bottom
++                            width: parent.width
++                            height: field.current ? 2 : 1
++                            color: field.current ? "#80CBC4" : "#8A8A8A"
++                        }
++
++                        MouseArea {
++                            anchors.fill: parent
++                            onClicked: {
++                                dialog.currentField = index
++                                keyboard.forceActiveFocus()
++                            }
++                        }
++                    }
++                }
++            }
++        }
++
++        Label {
++            x: 24
++            width: parent.width - 48
++            visible: dialog.errorText !== ""
++            text: dialog.errorText
++            wrapMode: Text.Wrap
++            font.pixelSize: 14
++            color: "#FF8A80"
++        }
++
++        AndroidKeyboard {
++            id: keyboard
++            x: 16
++            width: parent.width - 32
++            mode: dialog.fieldMode(dialog.currentField)
++
++            onTyped: function(ch) {
++                var i = dialog.currentField
++                var t = dialog.texts[i] || ""
++                var max = dialog.fields[i].maxLength || 64
++                if (t.length < max) {
++                    dialog.setText(i, t + ch)
++                }
++            }
++            onBackspace: {
++                var i = dialog.currentField
++                var t = dialog.texts[i] || ""
++                dialog.setText(i, t.substring(0, t.length - 1))
++            }
++            onDone: {
++                // With several fields, OK moves on to the next one first
++                if (dialog.currentField < dialog.fields.length - 1) {
++                    dialog.currentField++
++                } else {
++                    dialog.submit()
++                }
++            }
++            onExitTop: fieldRow.forceActiveFocus()
++            onExitBottom: dialog.focusButtons()
++        }
++    }
++}
+diff --git a/app/gui/AndroidKeyboard.qml b/app/gui/AndroidKeyboard.qml
+new file mode 100644
+index 00000000..c26073fc
+--- /dev/null
++++ b/app/gui/AndroidKeyboard.qml
+@@ -0,0 +1,219 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++// On-screen keyboard for the handheld UI (no physical keyboard on the AYN Thor).
++// D-pad moves the highlighted key, A types it, X deletes, Start/Y confirms, B cancels (handled by the dialog).
++// Touch: tap the keys. A physical keyboard also works while the keyboard has focus.
++FocusScope {
++    id: keyboard
++
++    // "text": everything, "int": digits only, "decimal": digits and '.'
++    property string mode: "text"
++    property bool shifted: false
++    property int row: 0
++    property int col: 0
++    property real keySpacing: 6
++    property real keyHeight: 44
++
++    signal typed(string ch)
++    signal backspace()
++    signal done()
++    // D-pad up from the top row / down from the bottom row
++    signal exitTop()
++    signal exitBottom()
++
++    // Each key: [label, value, width units]; values starting with '#' are actions
++    readonly property var textRows: [
++        [["1","1",1],["2","2",1],["3","3",1],["4","4",1],["5","5",1],["6","6",1],["7","7",1],["8","8",1],["9","9",1],["0","0",1]],
++        [["q","q",1],["w","w",1],["e","e",1],["r","r",1],["t","t",1],["y","y",1],["u","u",1],["i","i",1],["o","o",1],["p","p",1]],
++        [["a","a",1],["s","s",1],["d","d",1],["f","f",1],["g","g",1],["h","h",1],["j","j",1],["k","k",1],["l","l",1],["-","-",1]],
++        [["#shift","#shift",1],["z","z",1],["x","x",1],["c","c",1],["v","v",1],["b","b",1],["n","n",1],["m","m",1],[".",".",1],["#bksp","#bksp",1]],
++        [[":",":",1],["/","/",1],["_","_",1],[qsTr("space")," ",4],["@","@",1],["#done","#done",2]]
++    ]
++    // Number entry: a short pad so the D-pad only visits keys that do something
++    readonly property var numberRows: [
++        [["1","1",1],["2","2",1],["3","3",1],["4","4",1],["5","5",1],["6","6",1],["7","7",1],["8","8",1],["9","9",1],["0","0",1]],
++        [[".",".",2],["#bksp","#bksp",3],["#done","#done",5]]
++    ]
++    readonly property var intRows: [
++        [["1","1",1],["2","2",1],["3","3",1],["4","4",1],["5","5",1],["6","6",1],["7","7",1],["8","8",1],["9","9",1],["0","0",1]],
++        [["#bksp","#bksp",4],["#done","#done",6]]
++    ]
++    readonly property var rows: mode === "int" ? intRows : (mode === "decimal" ? numberRows : textRows)
++
++    onModeChanged: {
++        row = Math.min(row, rows.length - 1)
++        col = Math.min(col, rows[row].length - 1)
++    }
++
++    implicitHeight: rows.length * keyHeight + (rows.length - 1) * keySpacing
++
++    function unitsOf(r) {
++        var u = 0
++        for (var i = 0; i < rows[r].length; i++) u += rows[r][i][2]
++        return u
++    }
++    function keyAllowed(value) {
++        if (value.charAt(0) === "#" && value.length > 1) return true
++        if (mode === "int") return value >= "0" && value <= "9" && value.length === 1
++        if (mode === "decimal") return (value >= "0" && value <= "9" && value.length === 1) || value === "."
++        return true
++    }
++    function display(label) {
++        if (label.length === 1 && shifted) return label.toUpperCase()
++        return label
++    }
++    // Center x (in width units) of key c in row r
++    function centerOf(r, c) {
++        var u = 0
++        for (var i = 0; i < c; i++) u += rows[r][i][2]
++        return u + rows[r][c][2] / 2
++    }
++    function keyAt(r, x) {
++        var u = 0
++        for (var i = 0; i < rows[r].length; i++) {
++            u += rows[r][i][2]
++            if (x < u) return i
++        }
++        return rows[r].length - 1
++    }
++    function activate(value) {
++        if (!keyAllowed(value)) return
++        if (value === "#shift") shifted = !shifted
++        else if (value === "#bksp") backspace()
++        else if (value === "#done") done()
++        else {
++            typed(shifted ? value.toUpperCase() : value)
++            shifted = false
++        }
++    }
++    function moveRow(delta) {
++        var nr = row + delta
++        if (nr < 0) { exitTop(); return }
++        if (nr >= rows.length) { exitBottom(); return }
++        col = keyAt(nr, centerOf(row, col))
++        row = nr
++    }
++
++    Keys.onPressed: function(event) {
++        switch (event.key) {
++        case Qt.Key_Left:
++            col = col > 0 ? col - 1 : rows[row].length - 1
++            break
++        case Qt.Key_Right:
++            col = col < rows[row].length - 1 ? col + 1 : 0
++            break
++        case Qt.Key_Up:
++            moveRow(-1)
++            break
++        case Qt.Key_Down:
++            moveRow(1)
++            break
++        case Qt.Key_Return:
++        case Qt.Key_Enter:
++        case Qt.Key_Select:
++            activate(rows[row][col][1])
++            break
++        case Qt.Key_Menu:       // gamepad X
++        case Qt.Key_Backspace:
++        case Qt.Key_Delete:
++            backspace()
++            break
++        case Qt.Key_Hangup:     // gamepad Y / Start
++            done()
++            break
++        default:
++            // Physical keyboard typing
++            if (event.text.length === 1 && event.text >= " " && event.text !== "\x7f" &&
++                    !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
++                if (keyAllowed(event.text.toLowerCase()) || mode === "text") {
++                    typed(event.text)
++                }
++            }
++            else {
++                return
++            }
++        }
++        event.accepted = true
++    }
++
++    Column {
++        id: keyColumn
++        width: parent.width
++        spacing: keyboard.keySpacing
++
++        Repeater {
++            model: keyboard.rows.length
++
++            Item {
++                id: rowItem
++                property int r: index
++                property real unit: (keyColumn.width - (keyboard.unitsOf(r) - 1) * keyboard.keySpacing) / keyboard.unitsOf(r)
++                width: keyColumn.width
++                height: keyboard.keyHeight
++
++                Row {
++                    spacing: keyboard.keySpacing
++
++                    Repeater {
++                        model: keyboard.rows[rowItem.r].length
++
++                        AbstractButton {
++                            id: key
++                            property var spec: keyboard.rows[rowItem.r][index]
++                            property bool current: keyboard.activeFocus && keyboard.row === rowItem.r && keyboard.col === index
++                            property bool allowed: keyboard.keyAllowed(spec[1])
++                            width: rowItem.unit * spec[2] + (spec[2] - 1) * keyboard.keySpacing
++                            height: keyboard.keyHeight
++                            focusPolicy: Qt.NoFocus
++                            enabled: allowed
++                            opacity: allowed ? 1.0 : 0.35
++
++                            onClicked: {
++                                keyboard.row = rowItem.r
++                                keyboard.col = index
++                                keyboard.activate(spec[1])
++                            }
++
++                            background: Rectangle {
++                                radius: 6
++                                color: key.down ? "#80CBC4"
++                                     : key.current ? "#5E7E7B"
++                                     : (key.spec[1] === "#done" ? "#3E6F6A"
++                                     : (key.spec[1].charAt(0) === "#" && key.spec[1].length > 1 ? "#4A4A4A" : "#5A5A5A"))
++                                border.width: key.current ? 3 : 0
++                                border.color: "#B2DFDB"
++                            }
++
++                            contentItem: Item {
++                                Label {
++                                    anchors.centerIn: parent
++                                    visible: key.spec[1].charAt(0) !== "#" || key.spec[1].length === 1
++                                    text: key.spec[1] === " " ? key.spec[0] : keyboard.display(key.spec[0])
++                                    font.pixelSize: key.spec[1] === " " ? 14 : 20
++                                    color: "#FFFFFF"
++                                }
++                                Label {
++                                    anchors.centerIn: parent
++                                    visible: key.spec[1] === "#done"
++                                    text: qsTr("OK")
++                                    font.pixelSize: 16
++                                    font.weight: Font.Medium
++                                    color: "#FFFFFF"
++                                }
++                                Image {
++                                    anchors.centerIn: parent
++                                    visible: key.spec[1] === "#shift" || key.spec[1] === "#bksp"
++                                    source: key.spec[1] === "#shift" ? "qrc:/res/android_shift.svg" : "qrc:/res/android_backspace.svg"
++                                    sourceSize.width: 24
++                                    sourceSize.height: 24
++                                    opacity: key.spec[1] === "#shift" && !keyboard.shifted ? 0.7 : 1.0
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/app/gui/AndroidMessageDialog.qml b/app/gui/AndroidMessageDialog.qml
+new file mode 100644
+index 00000000..6e114b22
+--- /dev/null
++++ b/app/gui/AndroidMessageDialog.qml
+@@ -0,0 +1,80 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++import SystemProperties 1.0
++
++// Android-style message box: optional spinner or icon, wrapped text, flat buttons.
++// With helpUrl set and a browser available, a HELP button is added on the left.
++AndroidDialog {
++    id: dialog
++
++    property string text: ""
++    property string helpText: ""
++    property string helpUrl: ""
++    property bool showSpinner: false
++    property string imageSrc: ""
++
++    readonly property bool hasHelp: helpUrl !== "" && SystemProperties.hasBrowser
++
++    buttonTexts: hasHelp ? [qsTr("Help"), qsTr("OK")] : [qsTr("OK")]
++    // Long texts start focused on the text so the D-pad can scroll it
++    initialFocusItem: (buttonTexts.length === 0 || textFlick.contentHeight > textFlick.height + 1) ? textFlick : null
++
++    onButtonClicked: function(index) {
++        if (hasHelp && index === 0) {
++            Qt.openUrlExternally(helpUrl)
++        }
++    }
++
++    Flickable {
++        id: textFlick
++        width: parent.width
++        height: Math.min(contentHeight, (dialog.parent ? dialog.parent.height : 540) - 170)
++        contentHeight: contentRow.height
++        clip: true
++        boundsBehavior: Flickable.StopAtBounds
++        focus: true
++        ScrollBar.vertical: ScrollBar { }
++
++        Keys.onUpPressed: contentY = Math.max(0, contentY - 40)
++        Keys.onDownPressed: {
++            if (contentY + height >= contentHeight - 1) {
++                dialog.focusButtons()
++            } else {
++                contentY = Math.min(contentHeight - height, contentY + 40)
++            }
++        }
++
++        Row {
++            id: contentRow
++            x: 24
++            width: textFlick.width - 48
++            spacing: 16
++            bottomPadding: 8
++
++            BusyIndicator {
++                id: spinner
++                visible: dialog.showSpinner
++                width: 48
++                height: 48
++            }
++
++            Image {
++                id: icon
++                visible: !dialog.showSpinner && dialog.imageSrc !== ""
++                source: dialog.imageSrc
++                sourceSize.width: 40
++                sourceSize.height: 40
++            }
++
++            Label {
++                width: contentRow.width - ((spinner.visible || icon.visible) ? 64 : 0)
++                text: dialog.text + (dialog.hasHelp && dialog.helpText ? ("\n\n" + dialog.helpText) : "")
++                wrapMode: Text.Wrap
++                font.pixelSize: 16
++                lineHeight: 1.15
++                color: "#E6FFFFFF"
++            }
++        }
++    }
++}
+diff --git a/app/gui/AndroidPcView.qml b/app/gui/AndroidPcView.qml
+new file mode 100644
+index 00000000..3bc2285b
+--- /dev/null
++++ b/app/gui/AndroidPcView.qml
+@@ -0,0 +1,516 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++import ComputerModel 1.0
++
++import ComputerManager 1.0
++import StreamingPreferences 1.0
++import SystemProperties 1.0
++import SdlGamepadKeyNavigation 1.0
++
++// Handheld (Android-style) PC list: settings + help top-left, add PC top-right, big monitor tiles.
++// Gamepad: D-pad moves, A opens/pairs, X (or long-press) opens the PC menu, Start/Y opens settings, B quits.
++FocusScope {
++    id: pcView
++    objectName: qsTr("Computers")
++
++    property ComputerModel computerModel: createModel()
++    property int pairingIndex: -1
++
++    // ComputerModel roles (Qt::UserRole + n; the enum isn't exported to QML)
++    readonly property int nameRole: 256
++    readonly property int onlineRole: 257
++    readonly property int pairedRole: 258
++    readonly property int wakeableRole: 260
++    readonly property int detailsRole: 263
++
++    // Note: Any initialization done here that is critical for streaming must
++    // also be done in CliStartStreamSegue.qml, since this code does not run
++    // for command-line initiated streams.
++    StackView.onActivated: {
++        ComputerManager.computerAddCompleted.connect(addComplete)
++        pcGrid.forceActiveFocus()
++        if (pcGrid.currentIndex === -1 && pcGrid.count > 0) {
++            pcGrid.currentIndex = 0
++        }
++    }
++
++    StackView.onDeactivating: {
++        ComputerManager.computerAddCompleted.disconnect(addComplete)
++    }
++
++    function createModel() {
++        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', pcView, '')
++        model.initialize(ComputerManager)
++        model.pairingCompleted.connect(pairingComplete)
++        model.connectionTestCompleted.connect(testConnectionDialog.connectionTestComplete)
++        return model
++    }
++
++    function pcName(i) {
++        return computerModel.data(computerModel.index(i, 0), nameRole) || ""
++    }
++
++    function showError(text, helpText) {
++        errorDialog.text = text
++        errorDialog.helpText = helpText || ""
++        errorDialog.open()
++    }
++
++    function openAppView(i, showHidden) {
++        var component = Qt.createComponent("AndroidAppView.qml")
++        var appView = component.createObject(stackView, {
++                                                 "computerIndex": i,
++                                                 "objectName": pcName(i),
++                                                 "showHiddenGames": showHidden
++                                             })
++        stackView.push(appView)
++    }
++
++    function startPinPairing(i) {
++        var pin = computerModel.generatePinString()
++        pairingIndex = i
++        computerModel.pairComputer(i, pin)
++        pairDialog.pin = pin
++        pairDialog.open()
++    }
++
++    function startOtpPairing(i) {
++        pairingIndex = i
++        otpDialog.title = qsTr("Pairing with Apollo Server: %1").arg(pcName(i))
++        otpDialog.open()
++    }
++
++    function pairingComplete(error) {
++        pairDialog.close()
++        otpProgressDialog.close()
++
++        if (error !== undefined) {
++            showError(error)
++        }
++        else if (pairingIndex >= 0) {
++            // Like the Android app: go straight to the app list of the newly paired PC
++            openAppView(pairingIndex, false)
++        }
++    }
++
++    function addComplete(success, detectedPortBlocking) {
++        addingDialog.close()
++        if (!success) {
++            if (detectedPortBlocking) {
++                showError(qsTr("Unable to connect to the specified PC.") + "\n\n" +
++                          qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network."))
++            }
++            else {
++                showError(qsTr("Unable to connect to the specified PC."), qsTr("Click the Help button for possible solutions."))
++            }
++        }
++    }
++
++    function activatePc(i, online, paired, serverSupported, apolloVersion) {
++        if (online) {
++            if (!serverSupported) {
++                showError(qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(pcName(i)))
++            }
++            else if (paired) {
++                openAppView(i, false)
++            }
++            else if (apolloVersion) {
++                startOtpPairing(i)
++            }
++            else {
++                startPinPairing(i)
++            }
++        }
++        else {
++            openPcMenu(i)
++        }
++    }
++
++    // The PC context menu as an Android item dialog
++    property var menuActions: []
++    property int menuIndex: -1
++
++    function openPcMenu(i) {
++        var idx = computerModel.index(i, 0)
++        var online = computerModel.data(idx, onlineRole)
++        var paired = computerModel.data(idx, pairedRole)
++        var wakeable = computerModel.data(idx, wakeableRole)
++        var items = []
++        var actions = []
++        if (online && paired) { items.push(qsTr("View All Apps")); actions.push("allapps") }
++        if (!online && wakeable) { items.push(qsTr("Wake PC")); actions.push("wake") }
++        if (online && !paired) {
++            items.push(qsTr("Pair")); actions.push("pair")
++            items.push(qsTr("Pair using OTP")); actions.push("otp")
++        }
++        items.push(qsTr("Test Network")); actions.push("test")
++        items.push(qsTr("Rename PC")); actions.push("rename")
++        items.push(qsTr("Delete PC")); actions.push("delete")
++        items.push(qsTr("View Details")); actions.push("details")
++
++        menuIndex = i
++        menuActions = actions
++        pcMenu.title = pcName(i) + "  ·  " + qsTr("PC Status: %1").arg(online ? qsTr("Online") : qsTr("Offline"))
++        pcMenu.items = items
++        pcMenu.selectedIndex = -1
++        pcMenu.open()
++    }
++
++    function runMenuAction(action, i) {
++        switch (action) {
++        case "allapps": openAppView(i, true); break
++        case "wake": computerModel.wakeComputer(i); break
++        case "pair": startPinPairing(i); break
++        case "otp": startOtpPairing(i); break
++        case "test":
++            computerModel.testConnectionForComputer(i)
++            testConnectionDialog.open()
++            break
++        case "rename":
++            renameDialog.pcIndex = i
++            renameDialog.fields = [{ label: qsTr("Enter the new name for this PC:"), placeholder: pcName(i), text: "", maxLength: 64 }]
++            renameDialog.open()
++            break
++        case "delete":
++            deleteDialog.pcIndex = i
++            deleteDialog.text = qsTr("Are you sure you want to remove '%1'?").arg(pcName(i))
++            deleteDialog.open()
++            break
++        case "details":
++            detailsDialog.text = computerModel.data(computerModel.index(i, 0), detailsRole) || ""
++            detailsDialog.open()
++            break
++        }
++    }
++
++    function openAddPc() {
++        addPcDialog.open()
++    }
++
++    // ---- Top bar (no title bar, like the Android app) ----
++    AndroidIconButton {
++        id: settingsButton
++        x: 8
++        y: 4
++        iconSource: "qrc:/res/android_settings.svg"
++        onClicked: window.openSettings()
++        KeyNavigation.right: helpButton
++        Keys.onDownPressed: pcGrid.forceActiveFocus()
++    }
++
++    AndroidIconButton {
++        id: helpButton
++        anchors.left: settingsButton.right
++        anchors.leftMargin: 4
++        y: 4
++        iconSource: "qrc:/res/android_help.svg"
++        onClicked: {
++            if (SystemProperties.hasBrowser) {
++                Qt.openUrlExternally("https://github.com/wjbeckett/artemis/wiki/Setup-Guide")
++            }
++            else {
++                helpDialog.open()
++            }
++        }
++        KeyNavigation.left: settingsButton
++        KeyNavigation.right: addButton
++        Keys.onDownPressed: pcGrid.forceActiveFocus()
++    }
++
++    AndroidIconButton {
++        id: addButton
++        anchors.right: parent.right
++        anchors.rightMargin: 8
++        y: 4
++        iconSource: "qrc:/res/android_add.svg"
++        onClicked: openAddPc()
++        KeyNavigation.left: helpButton
++        Keys.onDownPressed: pcGrid.forceActiveFocus()
++    }
++
++    // ---- PC grid ----
++    GridView {
++        id: pcGrid
++        anchors.fill: parent
++        anchors.topMargin: 80
++        anchors.leftMargin: 24
++        anchors.rightMargin: 24
++        cellWidth: 175
++        cellHeight: 200
++        focus: true
++        clip: true
++        model: computerModel
++        currentIndex: -1
++        highlightMoveDuration: 0
++        boundsBehavior: Flickable.StopAtBounds
++        ScrollBar.vertical: ScrollBar { }
++
++        property int columns: Math.max(1, Math.floor(width / cellWidth))
++
++        onCountChanged: {
++            if (currentIndex === -1 && count > 0) {
++                currentIndex = 0
++            }
++        }
++
++        Keys.onUpPressed: {
++            if (currentIndex < columns) {
++                settingsButton.forceActiveFocus(Qt.TabFocusReason)
++            } else {
++                moveCurrentIndexUp()
++            }
++        }
++        Keys.onDownPressed: moveCurrentIndexDown()
++        Keys.onLeftPressed: moveCurrentIndexLeft()
++        Keys.onRightPressed: {
++            if (count === 0 || currentIndex === count - 1) {
++                addButton.forceActiveFocus(Qt.TabFocusReason)
++            } else {
++                moveCurrentIndexRight()
++            }
++        }
++        Keys.onReturnPressed: if (currentItem) currentItem.activate()
++        Keys.onEnterPressed: if (currentItem) currentItem.activate()
++        Keys.onMenuPressed: if (currentItem) openPcMenu(currentIndex)
++        Keys.onDeletePressed: if (currentItem) runMenuAction("delete", currentIndex)
++
++        delegate: ItemDelegate {
++            id: tile
++            width: 165
++            height: 190
++            focusPolicy: Qt.NoFocus
++            hoverEnabled: false
++            padding: 0
++            leftPadding: 0
++            rightPadding: 0
++            topPadding: 0
++            bottomPadding: 0
++
++            property bool selected: pcGrid.activeFocus && GridView.isCurrentItem
++
++            function activate() {
++                pcView.activatePc(index, model.online, model.paired, model.serverSupported, model.apolloVersion)
++            }
++
++            onClicked: {
++                pcGrid.currentIndex = index
++                activate()
++            }
++            onPressAndHold: {
++                pcGrid.currentIndex = index
++                pcView.openPcMenu(index)
++            }
++
++            background: Rectangle {
++                radius: 12
++                color: tile.down ? "#40FFFFFF" : (tile.selected ? "#2EFFFFFF" : "transparent")
++                border.width: tile.selected ? 3 : 0
++                border.color: "#80CBC4"
++            }
++
++            contentItem: Item {
++                Image {
++                    id: pcIcon
++                    anchors.horizontalCenter: parent.horizontalCenter
++                    y: 4
++                    width: 125
++                    height: 125
++                    source: "qrc:/res/desktop_windows-48px.svg"
++                    sourceSize.width: 125
++                    sourceSize.height: 125
++                    opacity: model.online || model.statusUnknown ? 1.0 : 0.5
++                }
++
++                Image {
++                    anchors.horizontalCenter: pcIcon.horizontalCenter
++                    y: pcIcon.y + 30
++                    width: 46
++                    height: 46
++                    visible: !model.statusUnknown && (!model.online || !model.paired)
++                    source: !model.online ? "qrc:/res/warning_FILL1_wght300_GRAD200_opsz24.svg" : "qrc:/res/baseline-lock-24px.svg"
++                    sourceSize.width: 46
++                    sourceSize.height: 46
++                }
++
++                BusyIndicator {
++                    anchors.horizontalCenter: pcIcon.horizontalCenter
++                    y: pcIcon.y + 24
++                    width: 56
++                    height: 56
++                    visible: model.statusUnknown
++                    running: visible
++                }
++
++                Label {
++                    anchors.top: pcIcon.bottom
++                    anchors.topMargin: 6
++                    width: parent.width
++                    text: model.name
++                    font.pixelSize: 18
++                    color: "#DDDDDD"
++                    horizontalAlignment: Text.AlignHCenter
++                    elide: Text.ElideRight
++                    maximumLineCount: 2
++                    wrapMode: Text.Wrap
++                }
++            }
++        }
++    }
++
++    // Shown while no PC is known yet
++    Row {
++        anchors.centerIn: parent
++        spacing: 16
++        visible: pcGrid.count === 0
++
++        BusyIndicator {
++            id: searchSpinner
++            width: 64
++            height: 64
++            visible: StreamingPreferences.enableMdns
++            running: visible
++        }
++
++        Label {
++            height: 64
++            width: Math.min(implicitWidth, pcView.width - 160)
++            text: StreamingPreferences.enableMdns ? qsTr("Searching for compatible hosts on your local network...")
++                                                  : qsTr("Automatic PC discovery is disabled. Add your PC manually.")
++            font.pixelSize: 20
++            color: "#DDDDDD"
++            verticalAlignment: Text.AlignVCenter
++            wrapMode: Text.Wrap
++        }
++    }
++
++    // ---- Dialogs ----
++    AndroidChoiceDialog {
++        id: pcMenu
++        radio: false
++        onChosen: function(i) { pcView.runMenuAction(pcView.menuActions[i], pcView.menuIndex) }
++    }
++
++    AndroidInputDialog {
++        id: addPcDialog
++        title: qsTr("Add PC Manually")
++        fields: [{ label: qsTr("Enter the IP address of your host PC:"), placeholder: qsTr("IP address of host PC"), text: "", maxLength: 255 }]
++        validate: function(t) { return t[0] === "" ? qsTr("You must enter an IP address") : "" }
++        onSubmitted: function(t) {
++            ComputerManager.addNewHostManually(t[0])
++            addingDialog.open()
++        }
++    }
++
++    AndroidMessageDialog {
++        id: addingDialog
++        title: qsTr("Add PC Manually")
++        text: qsTr("Connecting to the PC...")
++        showSpinner: true
++        buttonTexts: []
++    }
++
++    AndroidInputDialog {
++        id: renameDialog
++        property int pcIndex: -1
++        title: qsTr("Rename PC")
++        onSubmitted: function(t) {
++            if (t[0] !== "") {
++                computerModel.renameComputer(pcIndex, t[0])
++            }
++        }
++    }
++
++    AndroidInputDialog {
++        id: otpDialog
++        message: qsTr("Enter the PIN from your Apollo server's web interface. Apollo generates this PIN for you.")
++        fields: [{ label: qsTr("PIN (4 digits):"), placeholder: "0000", text: "", mode: "int", maxLength: 4 },
++                 { label: qsTr("Passphrase (optional):"), placeholder: qsTr("Enter passphrase (leave blank for default)"), text: "", maxLength: 64 }]
++        validate: function(t) { return /^[0-9]{4}$/.test(t[0]) ? "" : qsTr("PIN must be exactly 4 digits") }
++        onSubmitted: function(t) {
++            computerModel.pairComputerWithOTP(pcView.pairingIndex, t[0], t[1])
++            otpProgressDialog.open()
++        }
++    }
++
++    AndroidMessageDialog {
++        id: otpProgressDialog
++        title: qsTr("OTP Pairing in Progress")
++        text: qsTr("Pairing with Apollo server...\n\nThis may take a few seconds.")
++        showSpinner: true
++        buttonTexts: []
++        closePolicy: Popup.NoAutoClose
++        cancelOnBack: false
++    }
++
++    AndroidMessageDialog {
++        id: pairDialog
++        property string pin: "0000"
++        title: qsTr("Pairing")
++        // The PIN in big digits so it can be read from across the room
++        text: qsTr("Please enter %1 on your host PC. This dialog will close when pairing is completed.").arg("<b><font size=\"6\">" + pin + "</font></b>") + "<br><br>" +
++              qsTr("If your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.")
++        buttonTexts: [qsTr("Cancel")]
++        positiveButton: -1
++        closePolicy: Popup.NoAutoClose
++        showSpinner: true
++    }
++
++    AndroidMessageDialog {
++        id: deleteDialog
++        property int pcIndex: -1
++        title: qsTr("Delete PC")
++        buttonTexts: [qsTr("No"), qsTr("Yes")]
++        imageSrc: "qrc:/res/baseline-help_outline-24px.svg"
++        onAccepted: computerModel.deleteComputer(pcIndex)
++    }
++
++    AndroidMessageDialog {
++        id: detailsDialog
++        title: qsTr("Computer Details")
++        maxWidth: 720
++    }
++
++    AndroidMessageDialog {
++        id: helpDialog
++        title: qsTr("Help")
++        text: qsTr("Artemis streams games from a PC running Apollo, Sunshine or GeForce Experience.") + "\n\n" +
++              qsTr("Setup guide: %1").arg("https://github.com/wjbeckett/artemis/wiki/Setup-Guide") + "\n\n" +
++              qsTr("Version %1").arg(SystemProperties.versionString)
++    }
++
++    AndroidMessageDialog {
++        id: errorDialog
++        title: qsTr("Error")
++        imageSrc: "qrc:/res/baseline-error_outline-24px.svg"
++        // Using Setup-Guide here instead of Troubleshooting because it's likely that users
++        // will arrive here by forgetting to enable GameStream or not forwarding ports.
++        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide"
++    }
++
++    AndroidMessageDialog {
++        id: testConnectionDialog
++        title: qsTr("Test Network")
++
++        onAboutToShow: {
++            text = qsTr("Moonlight is testing your network connection to determine if any required ports are blocked.") + "\n\n" + qsTr("This may take a few seconds…")
++            showSpinner = true
++        }
++
++        function connectionTestComplete(result, blockedPorts) {
++            if (result === -1) {
++                text = qsTr("The network test could not be performed because none of Moonlight's connection testing servers were reachable from this PC. Check your Internet connection or try again later.")
++                imageSrc = "qrc:/res/baseline-warning-24px.svg"
++            }
++            else if (result === 0) {
++                text = qsTr("This network does not appear to be blocking Moonlight. If you still have trouble connecting, check your PC's firewall settings.") + "\n\n" + qsTr("If you are trying to stream over the Internet, install the Moonlight Internet Hosting Tool on your gaming PC and run the included Internet Streaming Tester to check your gaming PC's Internet connection.")
++                imageSrc = "qrc:/res/baseline-check_circle_outline-24px.svg"
++            }
++            else {
++                text = qsTr("Your PC's current network connection seems to be blocking Moonlight. Streaming over the Internet may not work while connected to this network.") + "\n\n" + qsTr("The following network ports were blocked:") + "\n" + blockedPorts
++                imageSrc = "qrc:/res/baseline-error_outline-24px.svg"
++            }
++            showSpinner = false
++        }
++    }
++}
+diff --git a/app/gui/AndroidSettingsView.qml b/app/gui/AndroidSettingsView.qml
+new file mode 100644
+index 00000000..e6e2acb8
+--- /dev/null
++++ b/app/gui/AndroidSettingsView.qml
+@@ -0,0 +1,905 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++import StreamingPreferences 1.0
++import ComputerManager 1.0
++import SdlGamepadKeyNavigation 1.0
++import SystemProperties 1.0
++import ClipboardManager 1.0
++
++// Handheld (Android-style) settings: ONE scrolling list with teal category headers; every row is a
++// title + grey summary. Toggles have a checkbox on the right; multiple-choice rows open a radio list
++// dialog; numbers (bitrate, scale) open a slider dialog; custom values open the on-screen keyboard.
++// Holds every option of the desktop SettingsView.qml (same preferences, same side effects).
++FocusScope {
++    id: settingsPage
++    objectName: qsTr("Settings")
++
++    // Bumped after a language change so all texts are rebuilt
++    property int rev: 0
++    property var rows: buildRows(rev)
++
++    property var resolutionChoices: []
++    property var fpsChoices: []
++
++    StackView.onActivated: {
++        list.forceActiveFocus()
++        if (list.currentIndex < 0) {
++            list.currentIndex = nextFocusable(-1, 1)
++        }
++    }
++
++    StackView.onDeactivating: {
++        // Save the prefs so the Session can observe the changes
++        StreamingPreferences.save()
++    }
++
++    Component.onDestruction: {
++        // Also save preferences on destruction, since we won't get a
++        // deactivating callback if the user just closes Moonlight
++        StreamingPreferences.save()
++    }
++
++    Component.onCompleted: {
++        buildResolutionChoices()
++        buildFpsChoices()
++    }
++
++    // ------------------------------------------------------------------ rows
++    function buildRows(r) {
++        var rows = []
++        function H(title) { rows.push({ type: "header", key: "", title: title, summary: "" }) }
++        function C(key, title, summary) { rows.push({ type: "check", key: key, title: title, summary: summary || "" }) }
++        function L(key, title, summary) { rows.push({ type: "choice", key: key, title: title, summary: summary || "" }) }
++        function S(key, title, summary) { rows.push({ type: "slider", key: key, title: title, summary: summary || "" }) }
++        function N(title, summary) { rows.push({ type: "note", key: "", title: title, summary: summary || "" }) }
++
++        H(qsTr("Basic Settings"))
++        L("resolution", qsTr("Video resolution"))
++        L("fps", qsTr("Video frame rate"))
++        S("bitrate", qsTr("Video bitrate"))
++        C("vsync", qsTr("V-Sync"), qsTr("Disabling V-Sync allows sub-frame rendering latency, but it can display visible tearing"))
++        C("framePacing", qsTr("Frame pacing"), qsTr("Frame pacing reduces micro-stutter by delaying frames that come in too early"))
++        if (SystemProperties.hasDesktopEnvironment) {
++            L("windowMode", qsTr("Display mode"), qsTr("Fullscreen generally provides the best performance, but borderless windowed may work better with features like macOS Spaces, Alt+Tab, screenshot tools, on-screen overlays, etc."))
++        }
++
++        H(qsTr("Artemis Streaming Enhancements"))
++        C("virtualDisplay", qsTr("Use Virtual Display"), qsTr("Creates a virtual display on the Apollo server for streaming. Requires Apollo server - not available with Sunshine/GeForce Experience."))
++        C("resolutionScaling", qsTr("Enable Resolution Scaling"), qsTr("Scales the stream resolution. Useful for improving performance on lower-end devices or increasing quality on high-DPI displays."))
++        S("resolutionScale", qsTr("Scale Factor:").replace(/:$/, ""))
++
++        H(qsTr("Audio Settings"))
++        L("audio", qsTr("Audio configuration"))
++        C("muteHost", qsTr("Mute host PC speakers while streaming"), qsTr("You must restart any game currently in progress for this setting to take effect"))
++        if (SystemProperties.hasDesktopEnvironment) {
++            C("muteOnFocusLoss", qsTr("Mute audio stream when Artemis is not the active window"), qsTr("Mutes Artemis's audio when you Alt+Tab out of the stream or click on a different window."))
++        }
++
++        H(qsTr("Gamepad Settings"))
++        C("swapFaceButtons", qsTr("Swap A/B and X/Y gamepad buttons"), qsTr("This switches gamepads into a Nintendo-style button layout"))
++        C("singleController", qsTr("Force gamepad #1 always connected"), qsTr("Forces a single gamepad to always stay connected to the host, even if no gamepads are actually connected to this PC.") + " " +
++          qsTr("Only enable this option when streaming a game that doesn't support gamepads being connected after startup."))
++        C("gamepadMouse", qsTr("Enable mouse control with gamepads by holding the 'Start' button"))
++        if (SystemProperties.hasDesktopEnvironment) {
++            C("backgroundGamepad", qsTr("Process gamepad input when Artemis is in the background"), qsTr("Allows Artemis to capture gamepad inputs even if it's not the current window in focus"))
++        }
++
++        H(qsTr("Input Settings"))
++        C("absoluteMouse", qsTr("Optimize mouse for remote desktop instead of games"), qsTr("This enables seamless mouse control without capturing the client's mouse cursor. It is ideal for remote desktop usage but will not work in most games.") + " " +
++          qsTr("You can toggle this while streaming using Ctrl+Alt+Shift+M."))
++        L("captureSysKeys", qsTr("Capture system keyboard shortcuts"), qsTr("This enables the capture of system-wide keyboard shortcuts like Alt+Tab that would normally be handled by the client OS while streaming."))
++        C("touchTrackpad", qsTr("Use touchscreen as a virtual trackpad"), qsTr("When checked, the touchscreen acts like a trackpad. When unchecked, the touchscreen will directly control the mouse pointer."))
++        C("swapMouseButtons", qsTr("Swap left and right mouse buttons"))
++        C("reverseScroll", qsTr("Reverse mouse scrolling direction"))
++
++        H(qsTr("Host Settings"))
++        C("gameOptimizations", qsTr("Optimize game settings for streaming"))
++        C("quitAppAfter", qsTr("Quit app on host PC after ending stream"), qsTr("This will close the app or game you are streaming when you end your stream. You will lose any unsaved progress!"))
++
++        H(qsTr("UI Settings"))
++        L("language", qsTr("Language"))
++        if (SystemProperties.hasDesktopEnvironment) {
++            L("uiDisplayMode", qsTr("GUI display mode"))
++        }
++        C("connectionWarnings", qsTr("Show connection quality warnings"))
++        C("configurationWarnings", qsTr("Show configuration warnings"))
++        if (SystemProperties.hasDiscordIntegration) {
++            C("richPresence", qsTr("Discord Rich Presence integration"), qsTr("Updates your Discord status to display the name of the game you're streaming."))
++        }
++        C("keepAwake", qsTr("Keep the display awake while streaming"), qsTr("Prevents the screensaver from starting or the display from going to sleep while streaming."))
++
++        H(qsTr("Advanced Settings"))
++        L("decoder", qsTr("Video decoder"))
++        L("codec", qsTr("Video codec"))
++        L("renderer", qsTr("Preferred renderer"))
++        C("hdr", qsTr("Enable HDR (Experimental)"))
++        C("yuv444", qsTr("Enable YUV 4:4:4 (Experimental)"), qsTr("Good for streaming desktop and text-heavy games, but not recommended for fast-paced games."))
++        C("unlockBitrate", qsTr("Unlock bitrate limit (Experimental)"), qsTr("This unlocks extremely high video bitrates for use with Sunshine hosts. It should only be used when streaming over an Ethernet LAN connection."))
++        C("mdns", qsTr("Automatically find PCs on the local network (Recommended)"))
++        C("detectNetworkBlocking", qsTr("Automatically detect blocked connections (Recommended)"))
++        C("perfOverlay", qsTr("Show performance stats while streaming"), qsTr("Display real-time stream performance information while streaming.") + " " +
++          qsTr("You can toggle it at any time while streaming using Ctrl+Alt+Shift+S or Select+L1+R1+X."))
++
++        H(qsTr("Clipboard Sync"))
++        C("clipboard", qsTr("Enable clipboard synchronization"), qsTr("Synchronize clipboard content between your device and the streaming server. Requires Apollo server."))
++        C("clipboardTextOnly", qsTr("Text content only"), qsTr("Only sync text content, ignore images and files"))
++        S("clipboardMaxSize", qsTr("Max content size:").replace(/:$/, ""))
++        C("clipboardNotifications", qsTr("Show sync notifications"), qsTr("Display toast notifications when clipboard content is synchronized"))
++        N(qsTr("Artemis Features"), qsTr("Server Commands are available during streaming sessions via the game menu when connected to Apollo servers."))
++        N(qsTr("Version %1").arg(SystemProperties.versionString), "")
++        return rows
++    }
++
++    // ------------------------------------------------------------------ checkboxes
++    function isChecked(key) {
++        switch (key) {
++        case "vsync": return StreamingPreferences.enableVsync
++        case "framePacing": return StreamingPreferences.enableVsync && StreamingPreferences.framePacing
++        case "virtualDisplay": return StreamingPreferences.useVirtualDisplay
++        case "resolutionScaling": return StreamingPreferences.enableResolutionScaling
++        case "muteHost": return !StreamingPreferences.playAudioOnHost
++        case "muteOnFocusLoss": return StreamingPreferences.muteOnFocusLoss
++        case "swapFaceButtons": return StreamingPreferences.swapFaceButtons
++        case "singleController": return !StreamingPreferences.multiController
++        case "gamepadMouse": return StreamingPreferences.gamepadMouse
++        case "backgroundGamepad": return StreamingPreferences.backgroundGamepad
++        case "absoluteMouse": return StreamingPreferences.absoluteMouseMode
++        case "touchTrackpad": return !StreamingPreferences.absoluteTouchMode
++        case "swapMouseButtons": return StreamingPreferences.swapMouseButtons
++        case "reverseScroll": return StreamingPreferences.reverseScrollDirection
++        case "gameOptimizations": return StreamingPreferences.gameOptimizations
++        case "quitAppAfter": return StreamingPreferences.quitAppAfter
++        case "connectionWarnings": return StreamingPreferences.connectionWarnings
++        case "configurationWarnings": return StreamingPreferences.configurationWarnings
++        case "richPresence": return StreamingPreferences.richPresence
++        case "keepAwake": return StreamingPreferences.keepAwake
++        case "hdr": return SystemProperties.supportsHdr && StreamingPreferences.enableHdr
++        case "yuv444": return StreamingPreferences.enableYUV444
++        case "unlockBitrate": return StreamingPreferences.unlockBitrate
++        case "mdns": return StreamingPreferences.enableMdns
++        case "detectNetworkBlocking": return StreamingPreferences.detectNetworkBlocking
++        case "perfOverlay": return StreamingPreferences.showPerformanceOverlay
++        case "clipboard": return ClipboardManager.isEnabled
++        case "clipboardTextOnly": return ClipboardManager.textOnlyMode
++        case "clipboardNotifications": return ClipboardManager.showNotifications
++        }
++        return false
++    }
++
++    function setChecked(key, v) {
++        switch (key) {
++        case "vsync": StreamingPreferences.enableVsync = v; break
++        case "framePacing": StreamingPreferences.framePacing = v; break
++        case "virtualDisplay": StreamingPreferences.useVirtualDisplay = v; break
++        case "resolutionScaling": StreamingPreferences.enableResolutionScaling = v; break
++        case "muteHost": StreamingPreferences.playAudioOnHost = !v; break
++        case "muteOnFocusLoss": StreamingPreferences.muteOnFocusLoss = v; break
++        case "swapFaceButtons": StreamingPreferences.swapFaceButtons = v; break
++        case "singleController": StreamingPreferences.multiController = !v; break
++        case "gamepadMouse": StreamingPreferences.gamepadMouse = v; break
++        case "backgroundGamepad": StreamingPreferences.backgroundGamepad = v; break
++        case "absoluteMouse": StreamingPreferences.absoluteMouseMode = v; break
++        case "touchTrackpad": StreamingPreferences.absoluteTouchMode = !v; break
++        case "swapMouseButtons": StreamingPreferences.swapMouseButtons = v; break
++        case "reverseScroll": StreamingPreferences.reverseScrollDirection = v; break
++        case "gameOptimizations": StreamingPreferences.gameOptimizations = v; break
++        case "quitAppAfter": StreamingPreferences.quitAppAfter = v; break
++        case "connectionWarnings": StreamingPreferences.connectionWarnings = v; break
++        case "configurationWarnings": StreamingPreferences.configurationWarnings = v; break
++        case "richPresence": StreamingPreferences.richPresence = v; break
++        case "keepAwake": StreamingPreferences.keepAwake = v; break
++        case "hdr": StreamingPreferences.enableHdr = v; break
++        case "yuv444":
++            if (StreamingPreferences.enableYUV444 !== v) {
++                StreamingPreferences.enableYUV444 = v
++                if (StreamingPreferences.autoAdjustBitrate) {
++                    StreamingPreferences.bitrateKbps = defaultBitrate()
++                }
++            }
++            break
++        case "unlockBitrate":
++            StreamingPreferences.unlockBitrate = v
++            StreamingPreferences.bitrateKbps = Math.min(StreamingPreferences.bitrateKbps, maxBitrate())
++            break
++        case "mdns":
++            if (StreamingPreferences.enableMdns !== v) {
++                StreamingPreferences.enableMdns = v
++                // Restart polling so the mDNS change takes effect
++                if (window.pollingActive) {
++                    ComputerManager.stopPollingAsync()
++                    ComputerManager.startPolling()
++                }
++            }
++            break
++        case "detectNetworkBlocking": StreamingPreferences.detectNetworkBlocking = v; break
++        case "perfOverlay": StreamingPreferences.showPerformanceOverlay = v; break
++        case "clipboard": ClipboardManager.isEnabled = v; break
++        case "clipboardTextOnly": ClipboardManager.textOnlyMode = v; break
++        case "clipboardNotifications": ClipboardManager.showNotifications = v; break
++        }
++    }
++
++    function isEnabled(key) {
++        switch (key) {
++        case "framePacing": return StreamingPreferences.enableVsync
++        case "windowMode": return !SystemProperties.rendererAlwaysFullScreen
++        case "resolutionScale": return StreamingPreferences.enableResolutionScaling
++        case "captureSysKeys": return SystemProperties.hasDesktopEnvironment
++        case "hdr": return SystemProperties.supportsHdr
++        case "clipboardTextOnly":
++        case "clipboardMaxSize":
++        case "clipboardNotifications":
++            return ClipboardManager.isEnabled
++        }
++        return true
++    }
++
++    // Summary line: the fixed description for toggles, the current value for lists and numbers
++    function summaryFor(row) {
++        switch (row.key) {
++        case "hdr":
++            return SystemProperties.supportsHdr ?
++                        qsTr("The stream will be HDR-capable, but some games may require an HDR monitor on your host PC to enable HDR mode.") :
++                        qsTr("HDR streaming is not supported on this PC.")
++        case "bitrate":
++            return qsTr("%1 Mbps").arg(StreamingPreferences.bitrateKbps / 1000.0) +
++                    (StreamingPreferences.bitrateKbps === defaultBitrate() ? "  ·  " + qsTr("Default") : "") +
++                    "\n" + qsTr("Lower the bitrate on slower connections. Raise the bitrate to increase image quality.")
++        case "resolutionScale":
++            return StreamingPreferences.resolutionScaleFactor + "%"
++        case "clipboardMaxSize":
++            return ClipboardManager.maxContentSizeMB + " MB"
++        case "resolution":
++            return choiceItems("resolution")[choiceIndex("resolution")] + "\n" +
++                    qsTr("Setting values too high for your PC or network connection may cause lag, stuttering, or errors.")
++        }
++        if (row.type === "choice") {
++            var items = choiceItems(row.key)
++            var i = choiceIndex(row.key)
++            var t = (i >= 0 && i < items.length) ? itemText(items[i]) : ""
++            return row.summary ? t + "\n" + row.summary : t
++        }
++        return row.summary
++    }
++
++    // ------------------------------------------------------------------ bitrate helpers
++    function defaultBitrate() {
++        return StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height,
++                                                      StreamingPreferences.fps, StreamingPreferences.enableYUV444)
++    }
++    function maxBitrate() {
++        return StreamingPreferences.unlockBitrate ? 500000 : 150000
++    }
++    function setStreamMode(w, h, fps) {
++        if (StreamingPreferences.width !== w || StreamingPreferences.height !== h || StreamingPreferences.fps !== fps) {
++            StreamingPreferences.width = w
++            StreamingPreferences.height = h
++            StreamingPreferences.fps = fps
++            if (StreamingPreferences.autoAdjustBitrate) {
++                StreamingPreferences.bitrateKbps = defaultBitrate()
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------ resolution / fps lists
++    function buildResolutionChoices() {
++        var list = [
++            { text: qsTr("720p"), w: 1280, h: 720 },
++            { text: qsTr("1080p"), w: 1920, h: 1080 },
++            { text: qsTr("1440p"), w: 2560, h: 1440 },
++            { text: qsTr("4K"), w: 3840, h: 2160 }
++        ]
++        function addDetected(prefix, rect) {
++            var at = 0
++            for (var j = 0; j < list.length; j++) {
++                if (rect.width === list[j].w && rect.height === list[j].h) {
++                    return
++                }
++                if (rect.width * rect.height > list[j].w * list[j].h) {
++                    at = j + 1
++                }
++            }
++            list.splice(at, 0, { text: prefix + " (" + rect.width + "x" + rect.height + ")", w: rect.width, h: rect.height })
++        }
++
++        // Add native and safe area resolutions for all attached displays
++        SystemProperties.refreshDisplays()
++        for (var d = 0; ; d++) {
++            var screenRect = SystemProperties.getNativeResolution(d)
++            if (screenRect.width === 0) {
++                break
++            }
++            addDetected(qsTr("Native"), screenRect)
++            addDetected(qsTr("Native (Excluding Notch)"), SystemProperties.getSafeAreaResolution(d))
++        }
++
++        // Prune resolutions that are over the decoder's maximum
++        var maxPixels = SystemProperties.maximumResolution.width * SystemProperties.maximumResolution.height
++        if (maxPixels > 0) {
++            list = list.filter(function(e) { return e.w * e.h <= maxPixels })
++        }
++        resolutionChoices = list
++    }
++
++    function buildFpsChoices() {
++        var list = [{ text: qsTr("30 FPS"), fps: 30 }, { text: qsTr("60 FPS"), fps: 60 }]
++        for (var d = 0; ; d++) {
++            var rate = SystemProperties.getRefreshRate(d)
++            if (rate === 0) {
++                break
++            }
++            var dup = false, at = 0
++            for (var j = 0; j < list.length; j++) {
++                if (list[j].fps === rate) { dup = true; break }
++                if (rate > list[j].fps) at = j + 1
++            }
++            if (!dup) {
++                list.splice(at, 0, { text: qsTr("%1 FPS").arg(rate), fps: rate })
++            }
++        }
++        fpsChoices = list
++    }
++
++    function itemText(it) {
++        return (typeof it === "string") ? it : it.text
++    }
++
++    // Values for the plain enum lists: [text, value]
++    function enumChoices(key) {
++        switch (key) {
++        case "windowMode":
++            var wm = [[qsTr("Fullscreen"), StreamingPreferences.WM_FULLSCREEN],
++                      [qsTr("Borderless windowed"), StreamingPreferences.WM_FULLSCREEN_DESKTOP],
++                      [qsTr("Windowed"), StreamingPreferences.WM_WINDOWED]]
++            // Recommended mode first, like the desktop list
++            for (var i = 0; i < wm.length; i++) {
++                if (wm[i][1] === StreamingPreferences.recommendedFullScreenMode) {
++                    var rec = wm.splice(i, 1)[0]
++                    rec[0] += " " + qsTr("(Recommended)")
++                    wm.unshift(rec)
++                    break
++                }
++            }
++            return wm
++        case "audio":
++            return [[qsTr("Stereo"), StreamingPreferences.AC_STEREO],
++                    [qsTr("5.1 surround sound"), StreamingPreferences.AC_51_SURROUND],
++                    [qsTr("7.1 surround sound"), StreamingPreferences.AC_71_SURROUND]]
++        case "captureSysKeys":
++            return [[qsTr("Off"), StreamingPreferences.CSK_OFF],
++                    [qsTr("in fullscreen"), StreamingPreferences.CSK_FULLSCREEN],
++                    [qsTr("always"), StreamingPreferences.CSK_ALWAYS]]
++        case "uiDisplayMode":
++            return [[qsTr("Windowed"), StreamingPreferences.UI_WINDOWED],
++                    [qsTr("Maximized"), StreamingPreferences.UI_MAXIMIZED],
++                    [qsTr("Fullscreen"), StreamingPreferences.UI_FULLSCREEN]]
++        case "decoder":
++            return [[qsTr("Automatic (Recommended)"), StreamingPreferences.VDS_AUTO],
++                    [qsTr("Force software decoding"), StreamingPreferences.VDS_FORCE_SOFTWARE],
++                    [qsTr("Force hardware decoding"), StreamingPreferences.VDS_FORCE_HARDWARE]]
++        case "codec":
++            return [[qsTr("Automatic (Recommended)"), StreamingPreferences.VCC_AUTO],
++                    [qsTr("H.264"), StreamingPreferences.VCC_FORCE_H264],
++                    [qsTr("HEVC (H.265)"), StreamingPreferences.VCC_FORCE_HEVC],
++                    [qsTr("AV1 (Experimental)"), StreamingPreferences.VCC_FORCE_AV1]]
++        case "renderer":
++            return [[qsTr("Auto (Vulkan, fallback to OpenGL)"), StreamingPreferences.RB_AUTO],
++                    [qsTr("Vulkan"), StreamingPreferences.RB_VULKAN],
++                    [qsTr("OpenGL"), StreamingPreferences.RB_OPENGL]]
++        case "language":
++            return [[qsTr("Automatic"), StreamingPreferences.LANG_AUTO],
++                    ["Deutsch", StreamingPreferences.LANG_DE],
++                    ["English", StreamingPreferences.LANG_EN],
++                    ["Français", StreamingPreferences.LANG_FR],
++                    ["简体中文", StreamingPreferences.LANG_ZH_CN],
++                    ["Norwegian Bokmål", StreamingPreferences.LANG_NB_NO],
++                    ["русский", StreamingPreferences.LANG_RU],
++                    ["Español", StreamingPreferences.LANG_ES],
++                    ["日本語", StreamingPreferences.LANG_JA],
++                    ["Tiếng Việt", StreamingPreferences.LANG_VI],
++                    ["ภาษาไทย", StreamingPreferences.LANG_TH],
++                    ["한국어", StreamingPreferences.LANG_KO],
++                    ["Magyar", StreamingPreferences.LANG_HU],
++                    ["Nederlands", StreamingPreferences.LANG_NL],
++                    ["Svenska", StreamingPreferences.LANG_SV],
++                    ["Türkçe", StreamingPreferences.LANG_TR],
++                    ["繁體中文", StreamingPreferences.LANG_ZH_TW],
++                    ["Português", StreamingPreferences.LANG_PT],
++                    ["Ελληνικά", StreamingPreferences.LANG_EL],
++                    ["Italiano", StreamingPreferences.LANG_IT],
++                    ["Język polski", StreamingPreferences.LANG_PL],
++                    ["Čeština", StreamingPreferences.LANG_CS],
++                    ["Български", StreamingPreferences.LANG_BG],
++                    ["தமிழ்", StreamingPreferences.LANG_TA]]
++        }
++        return []
++    }
++
++    function enumCurrent(key) {
++        switch (key) {
++        case "windowMode": return StreamingPreferences.windowMode
++        case "audio": return StreamingPreferences.audioConfig
++        case "captureSysKeys": return SystemProperties.hasDesktopEnvironment ? StreamingPreferences.captureSysKeysMode : StreamingPreferences.CSK_ALWAYS
++        case "uiDisplayMode": return StreamingPreferences.uiDisplayMode
++        case "decoder": return StreamingPreferences.videoDecoderSelection
++        case "codec": return StreamingPreferences.videoCodecConfig
++        case "renderer": return StreamingPreferences.rendererBackend
++        case "language": return StreamingPreferences.language
++        }
++        return -1
++    }
++
++    function choiceItems(key) {
++        var items = []
++        if (key === "resolution") {
++            for (var i = 0; i < resolutionChoices.length; i++) items.push(resolutionChoices[i].text)
++            items.push(choiceIndex("resolution") === resolutionChoices.length ?
++                           qsTr("Custom") + " (" + StreamingPreferences.width + "x" + StreamingPreferences.height + ")" : qsTr("Custom"))
++            return items
++        }
++        if (key === "fps") {
++            for (var j = 0; j < fpsChoices.length; j++) items.push(fpsChoices[j].text)
++            var custom = qsTr("Custom")
++            if (StreamingPreferences.enableFractionalRefreshRate && StreamingPreferences.customRefreshRate > 0) {
++                custom = qsTr("Custom (%1 Hz)").arg(StreamingPreferences.customRefreshRate.toFixed(2))
++            }
++            else if (choiceIndex("fps") === fpsChoices.length) {
++                custom = qsTr("Custom (%1 FPS)").arg(StreamingPreferences.fps)
++            }
++            items.push(custom)
++            return items
++        }
++        var e = enumChoices(key)
++        for (var k = 0; k < e.length; k++) items.push(e[k][0])
++        return items
++    }
++
++    function choiceIndex(key) {
++        if (key === "resolution") {
++            for (var i = 0; i < resolutionChoices.length; i++) {
++                if (resolutionChoices[i].w === StreamingPreferences.width && resolutionChoices[i].h === StreamingPreferences.height) return i
++            }
++            return resolutionChoices.length
++        }
++        if (key === "fps") {
++            if (StreamingPreferences.enableFractionalRefreshRate && StreamingPreferences.customRefreshRate > 0) return fpsChoices.length
++            for (var j = 0; j < fpsChoices.length; j++) {
++                if (fpsChoices[j].fps === StreamingPreferences.fps) return j
++            }
++            return fpsChoices.length
++        }
++        var e = enumChoices(key), cur = enumCurrent(key)
++        for (var k = 0; k < e.length; k++) {
++            if (e[k][1] === cur) return k
++        }
++        return 0
++    }
++
++    function choose(key, i) {
++        if (key === "resolution") {
++            if (i < resolutionChoices.length) {
++                setStreamMode(resolutionChoices[i].w, resolutionChoices[i].h, StreamingPreferences.fps)
++            } else {
++                customResolutionDialog.open()
++            }
++            return
++        }
++        if (key === "fps") {
++            if (i < fpsChoices.length) {
++                StreamingPreferences.enableFractionalRefreshRate = false
++                setStreamMode(StreamingPreferences.width, StreamingPreferences.height, fpsChoices[i].fps)
++            } else {
++                customFpsDialog.open()
++            }
++            return
++        }
++        var v = enumChoices(key)[i][1]
++        switch (key) {
++        case "windowMode": StreamingPreferences.windowMode = v; break
++        case "audio": StreamingPreferences.audioConfig = v; break
++        case "captureSysKeys": StreamingPreferences.captureSysKeysMode = v; break
++        case "uiDisplayMode": StreamingPreferences.uiDisplayMode = v; break
++        case "decoder": StreamingPreferences.videoDecoderSelection = v; break
++        case "codec": StreamingPreferences.videoCodecConfig = v; break
++        case "renderer": StreamingPreferences.rendererBackend = v; break
++        case "language":
++            // Retranslating is expensive, so only do it if the language actually changed
++            if (StreamingPreferences.language !== v) {
++                StreamingPreferences.language = v
++                if (!StreamingPreferences.retranslate()) {
++                    toast.show(qsTr("You must restart Artemis for this change to take effect"))
++                }
++                else {
++                    // Force the back operation to pop any AppView pages that exist.
++                    // The AppView stops working after retranslate() for some reason.
++                    window.clearOnBack = true
++                    rev++
++                    buildResolutionChoices()
++                    buildFpsChoices()
++                }
++            }
++            break
++        }
++    }
++
++    // ------------------------------------------------------------------ row activation
++    function activate(i) {
++        var row = rows[i]
++        if (!row || !isEnabled(row.key)) {
++            return
++        }
++        list.currentIndex = i
++        if (row.type === "check") {
++            setChecked(row.key, !isChecked(row.key))
++        }
++        else if (row.type === "choice") {
++            choiceDialog.key = row.key
++            choiceDialog.title = row.title
++            choiceDialog.items = choiceItems(row.key)
++            choiceDialog.selectedIndex = choiceIndex(row.key)
++            choiceDialog.open()
++        }
++        else if (row.type === "slider") {
++            openSlider(row)
++        }
++    }
++
++    function openSlider(row) {
++        sliderDialog.key = row.key
++        sliderDialog.title = row.title
++        if (row.key === "bitrate") {
++            sliderDialog.message = qsTr("Lower the bitrate on slower connections. Raise the bitrate to increase image quality.")
++            sliderDialog.from = 500
++            sliderDialog.to = maxBitrate()
++            sliderDialog.value = StreamingPreferences.bitrateKbps
++            sliderDialog.defaultValue = defaultBitrate()
++            sliderDialog.defaultText = qsTr("Use Default (%1 Mbps)").arg(defaultBitrate() / 1000.0)
++            // 0.5 Mbps steps at low rates, bigger ones higher up so the whole range is reachable by D-pad
++            sliderDialog.stepFor = function(v, dir) {
++                var probe = dir > 0 ? v : v - 1
++                return probe < 10000 ? 500 : (probe < 50000 ? 1000 : (probe < 150000 ? 5000 : 10000))
++            }
++            sliderDialog.format = function(v) { return qsTr("%1 Mbps").arg(v / 1000.0) }
++        }
++        else if (row.key === "resolutionScale") {
++            sliderDialog.message = qsTr("Scales the stream resolution. Useful for improving performance on lower-end devices or increasing quality on high-DPI displays.")
++            sliderDialog.from = 50
++            sliderDialog.to = 200
++            sliderDialog.value = StreamingPreferences.resolutionScaleFactor
++            sliderDialog.defaultValue = 100
++            sliderDialog.defaultText = qsTr("Use Default (%1)").arg("100%")
++            sliderDialog.stepFor = function(v, dir) { return 5 }
++            sliderDialog.format = function(v) { return v + "%" }
++        }
++        else if (row.key === "clipboardMaxSize") {
++            sliderDialog.message = ""
++            sliderDialog.from = 1
++            sliderDialog.to = 100
++            sliderDialog.value = ClipboardManager.maxContentSizeMB
++            sliderDialog.defaultValue = NaN
++            sliderDialog.stepFor = function(v, dir) { return 1 }
++            sliderDialog.format = function(v) { return v + " MB" }
++        }
++        sliderDialog.open()
++    }
++
++    function sliderPicked(key, value, usedDefault) {
++        if (key === "bitrate") {
++            // Snap to the slider's 500 kbps grid like the desktop slider
++            value = Math.round(value / 500) * 500
++            StreamingPreferences.bitrateKbps = value
++            StreamingPreferences.autoAdjustBitrate = usedDefault
++        }
++        else if (key === "resolutionScale") {
++            StreamingPreferences.resolutionScaleFactor = Math.round(value / 5) * 5
++        }
++        else if (key === "clipboardMaxSize") {
++            ClipboardManager.maxContentSizeMB = Math.round(value)
++        }
++    }
++
++    // Next row that can take focus, going in direction dir (+1/-1) from index i
++    function nextFocusable(i, dir) {
++        for (var j = i + dir; j >= 0 && j < rows.length; j += dir) {
++            var r = rows[j]
++            if ((r.type === "check" || r.type === "choice" || r.type === "slider") && isEnabled(r.key)) {
++                return j
++            }
++        }
++        return -1
++    }
++
++    // ------------------------------------------------------------------ layout
++    Rectangle {
++        anchors.fill: parent
++        color: "#303030"
++    }
++
++    AndroidIconButton {
++        id: backButton
++        x: 8
++        y: 4
++        width: 60
++        height: 56
++        iconSize: 32
++        iconSource: "qrc:/res/arrow_left.svg"
++        onClicked: window.goBack()
++        Keys.onDownPressed: list.forceActiveFocus()
++    }
++
++    Label {
++        anchors.left: backButton.right
++        anchors.leftMargin: 12
++        anchors.verticalCenter: backButton.verticalCenter
++        text: settingsPage.objectName
++        font.pixelSize: 22
++        font.weight: Font.Medium
++        color: "#FFFFFF"
++    }
++
++    Label {
++        anchors.right: parent.right
++        anchors.rightMargin: 24
++        anchors.verticalCenter: backButton.verticalCenter
++        text: qsTr("Version %1").arg(SystemProperties.versionString)
++        font.pixelSize: 13
++        color: "#B3B3B3"
++    }
++
++    ListView {
++        id: list
++        anchors.fill: parent
++        anchors.topMargin: 64
++        focus: true
++        clip: true
++        model: settingsPage.rows
++        currentIndex: -1
++        keyNavigationEnabled: false
++        highlightMoveDuration: 0
++        boundsBehavior: Flickable.StopAtBounds
++        bottomMargin: 24
++        ScrollBar.vertical: ScrollBar { }
++
++        function moveTo(j) {
++            if (j < 0) {
++                return false
++            }
++            currentIndex = j
++            // Keep the category header above the first row of a category in view
++            if (j > 0 && settingsPage.rows[j - 1].type === "header") {
++                positionViewAtIndex(j - 1, ListView.Contain)
++            }
++            positionViewAtIndex(j, ListView.Contain)
++            return true
++        }
++
++        Keys.onUpPressed: {
++            if (!moveTo(settingsPage.nextFocusable(currentIndex, -1))) {
++                positionViewAtBeginning()
++                backButton.forceActiveFocus(Qt.TabFocusReason)
++            }
++        }
++        Keys.onDownPressed: {
++            // Past the last row that takes focus, still show the greyed rows and notes below it
++            if (!moveTo(settingsPage.nextFocusable(currentIndex, 1))) {
++                positionViewAtEnd()
++            }
++        }
++        Keys.onReturnPressed: settingsPage.activate(currentIndex)
++        Keys.onEnterPressed: settingsPage.activate(currentIndex)
++        Keys.onSpacePressed: settingsPage.activate(currentIndex)
++        // Left/right as a quick toggle for checkboxes
++        Keys.onLeftPressed: {
++            var r = settingsPage.rows[currentIndex]
++            if (r && r.type === "check" && settingsPage.isEnabled(r.key)) settingsPage.setChecked(r.key, false)
++        }
++        Keys.onRightPressed: {
++            var r = settingsPage.rows[currentIndex]
++            if (r && r.type === "check" && settingsPage.isEnabled(r.key)) settingsPage.setChecked(r.key, true)
++        }
++
++        delegate: Item {
++            id: rowItem
++            property var row: modelData
++            property bool isHeader: row.type === "header"
++            property bool isNote: row.type === "note"
++            property bool rowEnabled: settingsPage.isEnabled(row.key)
++            property bool selected: list.activeFocus && list.currentIndex === index
++            property bool nextIsHeader: index + 1 < settingsPage.rows.length && settingsPage.rows[index + 1].type === "header"
++
++            width: list.width
++            height: isHeader ? headerLabel.implicitHeight + (index === 0 ? 16 : 32) : textColumn.implicitHeight + 28
++
++            // Category header (teal, like the Android app)
++            Label {
++                id: headerLabel
++                visible: rowItem.isHeader
++                x: 48
++                anchors.bottom: parent.bottom
++                anchors.bottomMargin: 6
++                text: rowItem.row.title
++                font.pixelSize: 15
++                font.weight: Font.Medium
++                color: "#80CBC4"
++            }
++
++            Rectangle {
++                visible: !rowItem.isHeader
++                anchors.fill: parent
++                anchors.leftMargin: 16
++                anchors.rightMargin: 16
++                radius: 6
++                color: rowArea.pressed ? "#40FFFFFF" : (rowItem.selected ? "#26FFFFFF" : "transparent")
++                border.width: rowItem.selected ? 2 : 0
++                border.color: "#80CBC4"
++            }
++
++            Column {
++                id: textColumn
++                visible: !rowItem.isHeader
++                x: 48
++                anchors.verticalCenter: parent.verticalCenter
++                width: parent.width - x - (rowItem.row.type === "check" ? 112 : 48)
++                spacing: 3
++                opacity: rowItem.rowEnabled ? 1.0 : 0.45
++
++                Label {
++                    width: parent.width
++                    text: rowItem.row.title
++                    font.pixelSize: rowItem.isNote ? 14 : 18
++                    color: rowItem.isNote ? "#B3B3B3" : "#FFFFFF"
++                    wrapMode: Text.Wrap
++                }
++
++                Label {
++                    width: parent.width
++                    visible: text !== ""
++                    text: rowItem.isHeader ? "" : settingsPage.summaryFor(rowItem.row)
++                    font.pixelSize: 14
++                    color: "#B3B3B3"
++                    wrapMode: Text.Wrap
++                    maximumLineCount: 4
++                    elide: Text.ElideRight
++                    lineHeight: 1.1
++                }
++            }
++
++            CheckBox {
++                visible: rowItem.row.type === "check"
++                anchors.right: parent.right
++                anchors.rightMargin: 40
++                anchors.verticalCenter: parent.verticalCenter
++                focusPolicy: Qt.NoFocus
++                enabled: rowItem.rowEnabled
++                checked: settingsPage.isChecked(rowItem.row.key)
++                // The row handles the click so state always comes from the preference
++                onClicked: {
++                    checked = Qt.binding(function() { return settingsPage.isChecked(rowItem.row.key) })
++                    settingsPage.activate(index)
++                }
++            }
++
++            // Divider between rows of the same category
++            Rectangle {
++                visible: !rowItem.isHeader && !rowItem.isNote && !rowItem.nextIsHeader
++                anchors.bottom: parent.bottom
++                x: 32
++                width: parent.width - 64
++                height: 1
++                color: "#474747"
++            }
++
++            MouseArea {
++                id: rowArea
++                anchors.fill: parent
++                anchors.rightMargin: rowItem.row.type === "check" ? 100 : 0
++                enabled: !rowItem.isHeader && !rowItem.isNote
++                onClicked: {
++                    list.forceActiveFocus()
++                    settingsPage.activate(index)
++                }
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------ dialogs
++    AndroidChoiceDialog {
++        id: choiceDialog
++        property string key
++        onChosen: function(i) { settingsPage.choose(key, i) }
++    }
++
++    AndroidSliderDialog {
++        id: sliderDialog
++        property string key
++        onPicked: function(value, usedDefault) { settingsPage.sliderPicked(key, value, usedDefault) }
++    }
++
++    AndroidInputDialog {
++        id: customResolutionDialog
++        title: qsTr("Custom")
++        message: qsTr("Custom resolutions are not officially supported by GeForce Experience, so it will not set your host display resolution. You will need to set it manually while in game.") + " " +
++                 qsTr("Resolutions that are not supported by your client or host PC may cause streaming errors.")
++        onAboutToShow: {
++            fields = [{ label: qsTr("Enter a custom resolution:"), placeholder: "" + StreamingPreferences.width, text: "", mode: "int", maxLength: 5 },
++                      { label: "x", placeholder: "" + StreamingPreferences.height, text: "", mode: "int", maxLength: 5 }]
++        }
++        validate: function(t) {
++            for (var i = 0; i < 2; i++) {
++                if (t[i] !== "") {
++                    var n = parseInt(t[i])
++                    if (isNaN(n) || n < 256 || n > 8192) {
++                        return "256 – 8192"
++                    }
++                }
++            }
++            return ""
++        }
++        onSubmitted: function(t) {
++            var w = t[0] !== "" ? parseInt(t[0]) : StreamingPreferences.width
++            var h = t[1] !== "" ? parseInt(t[1]) : StreamingPreferences.height
++            settingsPage.setStreamMode(w, h, StreamingPreferences.fps)
++        }
++    }
++
++    AndroidInputDialog {
++        id: customFpsDialog
++        title: qsTr("Custom Display Refresh Rate")
++        onAboutToShow: {
++            fields = [{ label: qsTr("Enter a custom display refresh rate (Hz):"), placeholder: "" + StreamingPreferences.fps,
++                        text: StreamingPreferences.enableFractionalRefreshRate && StreamingPreferences.customRefreshRate > 0 ?
++                                  "" + StreamingPreferences.customRefreshRate : "",
++                        mode: "decimal", maxLength: 6 }]
++        }
++        validate: function(t) {
++            if (t[0] === "") return ""
++            var v = parseFloat(t[0])
++            return (isNaN(v) || v < 10 || v > 500 || !/^[0-9]+(\.[0-9]{1,2})?$/.test(t[0])) ? "10 – 500" : ""
++        }
++        onSubmitted: function(t) {
++            if (t[0] === "") {
++                // No value: back to a whole frame rate, no fractional refresh rate
++                StreamingPreferences.enableFractionalRefreshRate = false
++                return
++            }
++            var rate = parseFloat(t[0])
++            StreamingPreferences.customRefreshRate = rate
++            StreamingPreferences.enableFractionalRefreshRate = true
++            settingsPage.setStreamMode(StreamingPreferences.width, StreamingPreferences.height, Math.round(rate))
++        }
++    }
++
++    // Small toast at the bottom (language change needing a restart)
++    Rectangle {
++        id: toast
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.bottom: parent.bottom
++        anchors.bottomMargin: 24
++        width: toastLabel.implicitWidth + 40
++        height: 44
++        radius: 22
++        color: "#E0202020"
++        opacity: 0
++        visible: opacity > 0
++
++        function show(t) {
++            toastLabel.text = t
++            toastAnim.restart()
++        }
++
++        Label {
++            id: toastLabel
++            anchors.centerIn: parent
++            font.pixelSize: 15
++            color: "#FFFFFF"
++        }
++
++        SequentialAnimation {
++            id: toastAnim
++            NumberAnimation { target: toast; property: "opacity"; to: 1; duration: 150 }
++            PauseAnimation { duration: 4000 }
++            NumberAnimation { target: toast; property: "opacity"; to: 0; duration: 300 }
++        }
++    }
++}
+diff --git a/app/gui/AndroidSliderDialog.qml b/app/gui/AndroidSliderDialog.qml
+new file mode 100644
+index 00000000..a82dc472
+--- /dev/null
++++ b/app/gui/AndroidSliderDialog.qml
+@@ -0,0 +1,131 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++// A number picker dialog (bitrate, scale factor, sizes): big value, a slider for touch, D-pad left/right
++// steps (stepFor(value, direction) can make the steps bigger at high values), optional "Use Default" button.
++AndroidDialog {
++    id: dialog
++
++    property real from: 0
++    property real to: 100
++    property real value: 0
++    property real defaultValue: NaN
++    property string defaultText: ""
++    property bool defaultPicked: false
++    property var stepFor: function(v, dir) { return 1 }
++    property var format: function(v) { return "" + v }
++    property string message: ""
++
++    signal picked(real value, bool usedDefault)
++
++    initialFocusItem: slider
++    maxWidth: 600
++
++    function clamp(v) {
++        return Math.max(from, Math.min(to, v))
++    }
++    function step(dir) {
++        value = clamp(value + dir * stepFor(value, dir))
++        defaultPicked = false
++    }
++
++    onAboutToShow: {
++        defaultPicked = false
++        slider.value = value
++    }
++    // The slider's own value binding breaks once it is dragged, so push changes explicitly
++    onValueChanged: slider.value = value
++    onAccepted: picked(value, defaultPicked)
++
++    Column {
++        width: parent.width
++        spacing: 8
++
++        Label {
++            x: 24
++            width: parent.width - 48
++            visible: dialog.message !== ""
++            text: dialog.message
++            wrapMode: Text.Wrap
++            font.pixelSize: 15
++            color: "#CCFFFFFF"
++        }
++
++        Label {
++            anchors.horizontalCenter: parent.horizontalCenter
++            text: dialog.format(dialog.value)
++            font.pixelSize: 30
++            font.weight: Font.Medium
++            color: "#FFFFFF"
++        }
++
++        Slider {
++            id: slider
++            x: 16
++            width: parent.width - 32
++            from: dialog.from
++            to: dialog.to
++            focusPolicy: Qt.StrongFocus
++            onMoved: {
++                dialog.value = Math.round(value)
++                dialog.defaultPicked = false
++            }
++
++            Keys.onLeftPressed: dialog.step(-1)
++            Keys.onRightPressed: dialog.step(1)
++            Keys.onDownPressed: {
++                if (defaultButton.visible) {
++                    defaultButton.forceActiveFocus(Qt.TabFocusReason)
++                } else {
++                    dialog.focusButtons()
++                }
++            }
++            Keys.onReturnPressed: dialog.press(dialog.positiveButton)
++            Keys.onEnterPressed: dialog.press(dialog.positiveButton)
++
++            background: Rectangle {
++                x: slider.leftPadding
++                y: slider.topPadding + slider.availableHeight / 2 - height / 2
++                width: slider.availableWidth
++                height: 4
++                radius: 2
++                color: "#5A5A5A"
++                Rectangle {
++                    width: slider.visualPosition * parent.width
++                    height: parent.height
++                    radius: 2
++                    color: "#80CBC4"
++                }
++                Rectangle {
++                    anchors.fill: parent
++                    anchors.margins: -14
++                    radius: 8
++                    color: "transparent"
++                    border.width: slider.activeFocus ? 2 : 0
++                    border.color: "#80CBC4"
++                }
++            }
++        }
++
++        Row {
++            anchors.horizontalCenter: parent.horizontalCenter
++            spacing: 24
++            Label { text: dialog.format(dialog.from); font.pixelSize: 13; color: "#B3B3B3" }
++            Label { text: qsTr("D-pad left/right to change"); font.pixelSize: 13; color: "#B3B3B3" }
++            Label { text: dialog.format(dialog.to); font.pixelSize: 13; color: "#B3B3B3" }
++        }
++
++        AndroidTextButton {
++            id: defaultButton
++            anchors.horizontalCenter: parent.horizontalCenter
++            visible: !isNaN(dialog.defaultValue)
++            text: dialog.defaultText
++            onClicked: {
++                dialog.value = dialog.defaultValue
++                dialog.defaultPicked = true
++            }
++            Keys.onUpPressed: slider.forceActiveFocus(Qt.TabFocusReason)
++            Keys.onDownPressed: dialog.focusButtons()
++        }
++    }
++}
+diff --git a/app/gui/AndroidTextButton.qml b/app/gui/AndroidTextButton.qml
+new file mode 100644
+index 00000000..0c146484
+--- /dev/null
++++ b/app/gui/AndroidTextButton.qml
+@@ -0,0 +1,32 @@
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++
++// Flat teal dialog button (Android AlertDialog style) with a visible gamepad focus.
++AbstractButton {
++    id: button
++    focusPolicy: Qt.StrongFocus
++    implicitWidth: Math.max(72, label.implicitWidth + 32)
++    implicitHeight: 48
++
++    Keys.onReturnPressed: clicked()
++    Keys.onEnterPressed: clicked()
++    Keys.onSpacePressed: clicked()
++
++    background: Rectangle {
++        radius: 4
++        color: button.down ? "#4080CBC4" : (button.activeFocus ? "#3380CBC4" : "transparent")
++        border.width: button.activeFocus ? 2 : 0
++        border.color: "#80CBC4"
++    }
++
++    contentItem: Label {
++        id: label
++        text: button.text.toUpperCase()
++        font.pixelSize: 15
++        font.weight: Font.Medium
++        font.letterSpacing: 0.8
++        color: button.enabled ? "#80CBC4" : "#6080CBC4"
++        horizontalAlignment: Text.AlignHCenter
++        verticalAlignment: Text.AlignVCenter
++    }
++}
+diff --git a/app/gui/NavigableDialog.qml b/app/gui/NavigableDialog.qml
+index a41c011c..e27f0679 100644
+--- a/app/gui/NavigableDialog.qml
++++ b/app/gui/NavigableDialog.qml
+@@ -1,13 +1,44 @@
+-import QtQuick 2.0
+-import QtQuick.Controls 2.2
++import QtQuick 2.15
++import QtQuick.Controls 2.15
++import QtQuick.Controls.Material 2.15
+ 
+ Dialog {
++    id: navigableDialog
++
+     // We should use Overlay.overlay here but that's not available in Qt 5.9 :(
+     parent: ApplicationWindow.contentItem
+ 
+     x: Math.round((parent.width - width) / 2)
+     y: Math.round((parent.height - height) / 2)
+ 
++    // Handheld UI: give the shared dialogs (errors, stream start/quit problems...) the Android look
++    readonly property bool androidStyle: typeof window !== "undefined" && window.androidUi === true
++
++    Component {
++        id: androidDim
++        Rectangle { color: "#99000000" }
++    }
++
++    // Same as the Material style's own dimmer
++    Component {
++        id: materialDim
++        Rectangle {
++            color: navigableDialog.Material.backgroundDimColor
++            Behavior on opacity { NumberAnimation { duration: 150 } }
++        }
++    }
++
++    Overlay.modal: androidStyle ? androidDim : materialDim
++    Overlay.modeless: androidStyle ? androidDim : materialDim
++
++    Component.onCompleted: {
++        if (androidStyle) {
++            Material.background = "#424242"
++            Material.roundedScale = Material.ExtraSmallScale
++            font.pixelSize = 16
++        }
++    }
++
+     onAboutToHide: {
+         // We must force focus back to the last item for platforms without
+         // support for more than one active window like Steam Link. If
+diff --git a/app/gui/main.qml b/app/gui/main.qml
+index c6d6f01b..4a1228f0 100644
+--- a/app/gui/main.qml
++++ b/app/gui/main.qml
+@@ -18,6 +18,9 @@ ApplicationWindow {
+     // a retranslate() because AppView breaks for some reason.
+     property bool clearOnBack: false
+ 
++    // Handheld (Android-style) interface, chosen with ARTEMIS_UI=android (see main.cpp)
++    readonly property bool androidUi: typeof AndroidUi !== "undefined" && AndroidUi
++
+     id: window
+     width: 1280
+     height: 600
+@@ -27,7 +30,7 @@ ApplicationWindow {
+         // Override the background color to Material 2 colors for Qt 6.5+
+         // in order to improve contrast between GFE's placeholder box art
+         // and the background of the app grid.
+-        if (SystemProperties.usesMaterial3Theme) {
++        if (SystemProperties.usesMaterial3Theme || androidUi) {
+             Material.background = "#303030"
+         }
+ 
+@@ -122,7 +125,7 @@ ApplicationWindow {
+                 goBack()
+             }
+             else {
+-                quitConfirmationDialog.open()
++                askQuit()
+             }
+         }
+ 
+@@ -131,19 +134,32 @@ ApplicationWindow {
+                 goBack()
+             }
+             else {
+-                quitConfirmationDialog.open()
++                askQuit()
+             }
+         }
+ 
+         Keys.onMenuPressed: {
+-            settingsButton.clicked()
++            openSettings()
++        }
++
++        // The handheld UI also treats Backspace as Back (keyboard-style button mappings on handhelds)
++        Keys.onPressed: function(event) {
++            if (androidUi && event.key === Qt.Key_Backspace) {
++                event.accepted = true
++                if (depth > 1) {
++                    goBack()
++                }
++                else {
++                    askQuit()
++                }
++            }
+         }
+ 
+         // This is a keypress we've reserved for letting the
+         // SdlGamepadKeyNavigation object tell us to show settings
+         // when Menu is consumed by a focused control.
+         Keys.onHangupPressed: {
+-            settingsButton.clicked()
++            openSettings()
+         }
+     }
+ 
+@@ -219,6 +235,24 @@ ApplicationWindow {
+         return str.startsWith(className + "(") || str.startsWith(className + "_QML");
+     }
+ 
++    function askQuit() {
++        if (androidUi) {
++            androidQuitDialog.open()
++        }
++        else {
++            quitConfirmationDialog.open()
++        }
++    }
++
++    function openSettings() {
++        if (androidUi) {
++            navigateTo("qrc:/gui/AndroidSettingsView.qml", "AndroidSettingsView")
++        }
++        else {
++            navigateTo("qrc:/gui/SettingsView.qml", "SettingsView")
++        }
++    }
++
+     function navigateTo(url, objectType)
+     {
+         var existingItem = stackView.find(function(item, index) {
+@@ -237,6 +271,8 @@ ApplicationWindow {
+ 
+     header: ToolBar {
+         id: toolBar
++        // The handheld UI has no title bar; its pages carry their own buttons like the Android app
++        visible: !androidUi
+         height: 60
+         anchors.topMargin: 5
+         anchors.bottomMargin: 5
+@@ -427,7 +463,7 @@ ApplicationWindow {
+ 
+                 iconSource:  "qrc:/res/settings.svg"
+ 
+-                onClicked: navigateTo("qrc:/gui/SettingsView.qml", "SettingsView")
++                onClicked: openSettings()
+ 
+                 Keys.onDownPressed: {
+                     stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+@@ -490,6 +526,15 @@ ApplicationWindow {
+         onAccepted: Qt.quit()
+     }
+ 
++    AndroidMessageDialog {
++        id: androidQuitDialog
++        text: qsTr("Are you sure you want to quit?")
++        imageSrc: "qrc:/res/baseline-help_outline-24px.svg"
++        buttonTexts: [qsTr("No"), qsTr("Yes")]
++        maxWidth: 480
++        onAccepted: Qt.quit()
++    }
++
+     // HACK: This belongs in StreamSegue but keeping a dialog around after the parent
+     // dies can trigger bugs in Qt 5.12 that cause the app to crash. For now, we will
+     // host this dialog in a QML component that is never destroyed.
+diff --git a/app/main.cpp b/app/main.cpp
+index e2378f06..8776d0a5 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -588,6 +588,21 @@ int main(int argc, char *argv[])
+     SDL_SetHint(SDL_HINT_WINDOWS_DISABLE_THREAD_NAMING, "0");
+ #endif
+ 
++    // Handheld (Android-style) UI: ARTEMIS_UI=android picks the touch/gamepad interface modelled on the
++    // Android app and scales the whole UI by ARTEMIS_UI_SCALE (default 2) so its dp-sized layout reads well
++    // on small dense screens like the AYN Thor's 6" 1080p panel. ARTEMIS_UI=desktop (or unset) keeps the
++    // desktop interface. The scale must be set before QGuiApplication is created.
++    QByteArray uiMode = qgetenv("ARTEMIS_UI").trimmed().toLower();
++    bool androidUi = uiMode == "android" || uiMode == "handheld";
++    if (androidUi && !qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) {
++        bool ok = false;
++        double scale = qEnvironmentVariable("ARTEMIS_UI_SCALE").toDouble(&ok);
++        if (!ok || scale < 0.5 || scale > 6) {
++            scale = 2.0;
++        }
++        qputenv("QT_SCALE_FACTOR", QByteArray::number(scale));
++    }
++
+     QGuiApplication app(argc, argv);
+ 
+ #ifndef STEAM_LINK
+@@ -755,19 +770,22 @@ int main(int argc, char *argv[])
+ 
+     // These are defaults that we allow the user to override
+     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_MATERIAL_ACCENT")) {
+-        qputenv("QT_QUICK_CONTROLS_MATERIAL_ACCENT", "Purple");
++        // The handheld UI follows the Android app's teal accent
++        qputenv("QT_QUICK_CONTROLS_MATERIAL_ACCENT", androidUi ? "Teal" : "Purple");
+     }
+     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_MATERIAL_VARIANT")) {
+-        qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
++        // The handheld UI uses Material's normal (touch) control sizes like the Android app
++        qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", androidUi ? "Normal" : "Dense");
+     }
+ 
+     QQmlApplicationEngine engine;
++    engine.rootContext()->setContextProperty("AndroidUi", androidUi);
+     QString initialView;
+     bool hasGUI = true;
+ 
+     switch (commandLineParserResult) {
+     case GlobalCommandLineParser::NormalStartRequested:
+-        initialView = "qrc:/gui/PcView.qml";
++        initialView = androidUi ? "qrc:/gui/AndroidPcView.qml" : "qrc:/gui/PcView.qml";
+         break;
+     case GlobalCommandLineParser::StreamRequested:
+         {
+diff --git a/app/qml.qrc b/app/qml.qrc
+index a4620062..96c14bf3 100644
+--- a/app/qml.qrc
++++ b/app/qml.qrc
+@@ -23,5 +23,17 @@
+         <file>gui/ServerCommands.qml</file>
+         <file>gui/QuickMenu.qml</file>
+         <file>gui/Toast.qml</file>
++        <file>gui/AndroidDialog.qml</file>
++        <file>gui/AndroidTextButton.qml</file>
++        <file>gui/AndroidIconButton.qml</file>
++        <file>gui/AndroidChoiceDialog.qml</file>
++        <file>gui/AndroidMessageDialog.qml</file>
++        <file>gui/AndroidKeyboard.qml</file>
++        <file>gui/AndroidInputDialog.qml</file>
++        <file>gui/AndroidSliderDialog.qml</file>
++        <file>gui/AndroidPcView.qml</file>
++        <file>gui/AndroidAppTile.qml</file>
++        <file>gui/AndroidAppView.qml</file>
++        <file>gui/AndroidSettingsView.qml</file>
+     </qresource>
+ </RCC>
+diff --git a/app/res/android_add.svg b/app/res/android_add.svg
+new file mode 100644
+index 00000000..d2396fe6
+--- /dev/null
++++ b/app/res/android_add.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM17,13h-4v4h-2v-4L7,13v-2h4L11,7h2v4h4v2z"/></svg>
+diff --git a/app/res/android_backspace.svg b/app/res/android_backspace.svg
+new file mode 100644
+index 00000000..4583eb1d
+--- /dev/null
++++ b/app/res/android_backspace.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z"/></svg>
+diff --git a/app/res/android_help.svg b/app/res/android_help.svg
+new file mode 100644
+index 00000000..0980dca0
+--- /dev/null
++++ b/app/res/android_help.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,19h-2v-2h2v2zM15.07,11.25l-0.9,0.92C13.45,12.9 13,13.5 13,15h-2v-0.5c0,-1.1 0.45,-2.1 1.17,-2.83l1.24,-1.26c0.37,-0.36 0.59,-0.86 0.59,-1.41 0,-1.1 -0.9,-2 -2,-2s-2,0.9 -2,2L8,9c0,-2.21 1.79,-4 4,-4s4,1.79 4,4c0,0.88 -0.36,1.68 -0.93,2.25z"/></svg>
+diff --git a/app/res/android_play.svg b/app/res/android_play.svg
+new file mode 100644
+index 00000000..687f2c4c
+--- /dev/null
++++ b/app/res/android_play.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM9.5,16.5v-9l7,4.5L9.5,16.5z"/></svg>
+diff --git a/app/res/android_settings.svg b/app/res/android_settings.svg
+new file mode 100644
+index 00000000..74180b82
+--- /dev/null
++++ b/app/res/android_settings.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"/></svg>
+diff --git a/app/res/android_shift.svg b/app/res/android_shift.svg
+new file mode 100644
+index 00000000..fc4441fb
+--- /dev/null
++++ b/app/res/android_shift.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M12 8.41L16.59 13 18 11.59l-6-6-6 6L7.41 13 12 8.41zM6 18h12v-2H6v2z"/></svg>
+diff --git a/app/resources.qrc b/app/resources.qrc
+index f78979e4..3bcb9fbd 100644
+--- a/app/resources.qrc
++++ b/app/resources.qrc
+@@ -18,6 +18,12 @@
+         <file>res/baseline-error_outline-24px.svg</file>
+         <file>res/baseline-check_circle_outline-24px.svg</file>
+         <file>res/discord.svg</file>
++        <file>res/android_help.svg</file>
++        <file>res/android_add.svg</file>
++        <file>res/android_settings.svg</file>
++        <file>res/android_play.svg</file>
++        <file>res/android_backspace.svg</file>
++        <file>res/android_shift.svg</file>
+         <file>languages/qml_de.ts</file>
+         <file>languages/qml_de.qm</file>
+         <file>languages/qml_fr.ts</file>
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index a4f3e206..b9953228 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -1427,6 +1427,14 @@ void Session::getWindowDimensions(int& x, int& y,
+             if (screen != nullptr) {
+                 QRect displayRect = screen->geometry();
+ 
++                // Qt divides screen positions by a global QT_SCALE_FACTOR (set by the handheld UI),
++                // while SDL reports native ones
++                bool scaleOk = false;
++                double qtScale = qEnvironmentVariable("QT_SCALE_FACTOR").toDouble(&scaleOk);
++                if (scaleOk && qtScale > 0) {
++                    displayRect.moveTo(qRound(displayRect.x() * qtScale), qRound(displayRect.y() * qtScale));
++                }
++
+                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                             "Qt UI screen is at (%d,%d)",
+                             displayRect.x(), displayRect.y());

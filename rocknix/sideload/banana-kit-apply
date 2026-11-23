@@ -49,7 +49,8 @@ if [ -d "$K/pokedaisy" ]; then
 fi
 if [ -d "$K/artemis" ]; then
     put artemis/Artemis.sh "$B/ports/Artemis.sh" 0755
-    sh "$K/artemis/artemis-install.sh" "$K/artemis" "${ARTEMIS_DIR:-/storage/artemis}" "${BANANA_PORTS:-/storage/roms/ports}" || rc=1
+    sh "$K/artemis/artemis-install.sh" "$K/artemis" "${ARTEMIS_DIR:-/storage/artemis}" "${BANANA_PORTS:-/storage/roms/ports}" \
+        "${ARTEMIS_TAB:-/storage/.config/banana-data/artemis}" || rc=1
 fi
 sync
 exit $rc

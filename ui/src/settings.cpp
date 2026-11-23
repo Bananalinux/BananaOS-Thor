@@ -1239,6 +1239,7 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Balance", "Left or right: the other side quieter, on the speakers, the jack and Bluetooth.", menu, "sound_balance", { "Left 100%", "Left 75%", "Left 50%", "Left 25%", "Centre", "Right 25%", "Right 50%", "Right 75%", "Right 100%" }, { "-100", "-75", "-50", "-25", "0", "25", "50", "75", "100" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Moonlight", "Game streaming from a PC with Sunshine: A types its address, then a PIN shows to type in Sunshine.", "", "moonlight", {}, {}, Item::PAGE);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
@@ -1693,6 +1694,7 @@ namespace banana
 			if (it.key == "datetime") { openDateTime(); return MOVED; }
 			if (it.key == "storage") { openStorage(); return MOVED; }
 			if (it.key == "lock") { openLock(false); return MOVED; }
+			if (it.key == "moonlight") { startEntry(ENTRY_HS_ADDR, "Moonlight: the PC", "Its address (name or IP)", LIST, readLine(std::string(getenv("BANANA_MOONLIGHT") ? getenv("BANANA_MOONLIGHT") : "/data/moonlight") + "/host")); mlEntry = true; entryHelp = "The PC running Sunshine: its name or IP address. A types the key, B deletes, L symbols, START pairs: a PIN shows, to type in Sunshine's web page."; return MOVED; }
 			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
@@ -6732,6 +6734,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		entry = e; entryTitle = title; entrySub = sub; entryBack = back;
 		entryHelp.clear();
+		mlEntry = false;	// (stream D: any other typing isn't Moonlight's address)
 		// (a name on the card: 255 characters on exFAT and FAT32, up to 3 bytes each; files::nameProblem says what it takes)
 		// (a server's address, a start folder, a password: up to 255)
 		entryMax = e == ENTRY_FOLDER || e == ENTRY_RENAME ? 765 : e == ENTRY_SERVER ? 255 : 63;
@@ -6806,6 +6809,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	Settings::Result Settings::finishEntry()
 	{
+		if (mlEntry) return moonlightPair();	// (stream D: Moonlight's PC address)
 		switch (entry)
 		{
 		case ENTRY_WIFI:

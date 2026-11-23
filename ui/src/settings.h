@@ -443,7 +443,9 @@ namespace banana
 		bool locked() const { return lkHeld; }
 		bool backupDue();	// (settings_backup.cpp) the weekly backup started when one is due: true when it was
 		std::string newestBackup(long long* when) const;
-		bool restoreBackup();	// the lock asked at the start or a wake and not answered yet
+		bool restoreBackup();
+		bool mlEntry = false;	// (stream D) the keyboard is typing Moonlight's PC address (finishEntry hands it to moonlightPair)
+		Result moonlightPair();	// the lock asked at the start or a wake and not answered yet
 		bool lockAfterWake(bool woke);	// the lock asked when the system slept (or woke says so) and one is set: true when it was
 		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)
 		bool lockSet();

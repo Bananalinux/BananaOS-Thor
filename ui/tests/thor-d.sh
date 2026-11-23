@@ -227,3 +227,12 @@ td_check balance "Display & sound|Balance|sound_balance|.*|Right 25%|choice"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/sound.log" ] && break; sleep 0.2; done
 [ "$(cat "$Td/sound.log" 2>/dev/null)" = "balance 25" ] || { echo "FAIL thor-d: Balance didn't run sound-server balance 25: $(cat "$Td/sound.log" 2>/dev/null)"; fail=1; }
 sed -i '/^sound_balance/d' "$Td/data/settings.conf"
+
+# ---- D12 Moonlight's PC from Settings: the address typed, run-moonlight pair run with it (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/moonlight.log"\n' "$Td" > "$Td/libexec/run-moonlight"; chmod +x "$Td/libexec/run-moonlight"
+rm -f "$Td/moonlight.log"
+td_run moonlight "section Network; rowkey moonlight; rowstate; press a; type 192.168.1.9; shot ml; press start; wait 300" BANANA_MOONLIGHT="$Td/ml"
+td_check moonlight "Network|Moonlight|moonlight|"
+td_check moonlight "moonlight pair 192.168.1.9"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/moonlight.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/moonlight.log" 2>/dev/null)" = "pair 192.168.1.9" ] || { echo "FAIL thor-d: Moonlight didn't pair with the address typed: $(cat "$Td/moonlight.log" 2>/dev/null)"; fail=1; }

@@ -90,4 +90,30 @@ namespace banana
 		if (log) log("backup: the weekly one started");
 		return true;
 	}
+
+	// Moonlight's PC: the address typed, then run-moonlight pair in the background (it keeps the address, shows the PIN
+	// and the result in notices)
+	Settings::Result Settings::moonlightPair()
+	{
+		mlEntry = false;
+		entryHelp.clear();
+		std::string a = pw;
+		a.erase(0, a.find_first_not_of(" "));
+		while (!a.empty() && a.back() == ' ') a.pop_back();
+		pw.clear();
+		page = entryBack;
+		if (a.empty()) return MOVED;
+		const char* lx = getenv("BANANA_LIBEXEC");
+		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/run-moonlight";
+		pid_t p = fork();
+		if (p == 0)
+		{
+			if (fork() == 0) { setsid(); execl(tool.c_str(), tool.c_str(), "pair", a.c_str(), (char*)nullptr); _exit(127); }
+			_exit(0);
+		}
+		if (p > 0) waitpid(p, nullptr, 0);
+		if (log) log("moonlight pair " + a);
+		toast("Pairing with " + a, "A notice shows the PIN to type in Sunshine.", 0x6ad07a, 1, 4000);
+		return MOVED;
+	}
 }

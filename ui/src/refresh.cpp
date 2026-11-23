@@ -16,6 +16,12 @@ namespace banana
 		return best;
 	}
 
+	int chooseRefresh(const std::vector<ModeRate>& modes, int autoAt, int w, int h, int want)
+	{
+		if (want > 0) return pickRefresh(modes, w, h, want);
+		return autoAt >= 0 && autoAt < (int)modes.size() && modes[autoAt].w == w && modes[autoAt].h == h ? autoAt : -1;
+	}
+
 	int refreshWanted(const std::string& dataDir)
 	{
 		const char* d = getenv("BANANA_DATA");

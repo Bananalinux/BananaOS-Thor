@@ -230,6 +230,7 @@ namespace banana
 						snprintf(nm, sizeof nm, "%s-%u", tn, c->connector_type_id);
 						std::vector<ModeRate> rates;
 						for (int m = 0; m < c->count_modes; m++) rates.push_back({ c->modes[m].hdisplay, c->modes[m].vdisplay, (int)c->modes[m].vrefresh });
+						if (top == nm) { memcpy(topAuto, &mode, sizeof topAuto); topAutoSet = true; }	// (the panel's own: refreshCheck's "auto")
 						const int at = top == nm ? pickRefresh(rates, mode.hdisplay, mode.vdisplay, refreshWanted()) : -1;
 						if (at >= 0 && c->modes[at].vrefresh != mode.vrefresh)
 						{
@@ -612,6 +613,9 @@ namespace banana
 		}
 		drmModeFreeResources(res);
 		if (!x.crtc) return;
+		// (no colour matrix left on its CRTC from a game that had the monitor before: a review found the monitor tinted
+		// for the rest of the day)
+		ctmOff(x.crtc);
 		if (!makeBuf(x.buf, x.mode.hdisplay, x.mode.vdisplay)) { freeBuf(x.buf); return; }
 		memset(x.buf.map, 0, x.buf.size);
 		x.fit.set(screenWidth(0), screenHeight(0), x.mode.hdisplay, x.mode.vdisplay, 0);
@@ -637,6 +641,47 @@ namespace banana
 		return mine;
 	}
 
+	bool Display::ctmOff(uint32_t crtc)
+	{
+		if (fd < 0 || !crtc) return false;
+		uint64_t cur = 0;
+		const uint32_t id = crtcProp(fd, crtc, "CTM", &cur);
+		return id && cur && drmModeObjectSetProperty(fd, crtc, DRM_MODE_OBJECT_CRTC, id, 0) == 0;
+	}
+
+	bool Display::refreshCheck()
+	{
+		if (sdl || fd < 0 || !topAutoSet || leased == 0 || leased == 2 || (borrowMask & 1)) return false;
+		drmModeConnector* c = drmModeGetConnector(fd, p[0].conn);
+		if (!c) return false;
+		drmModeModeInfo cur, aut;
+		memcpy(&cur, p[0].mode, sizeof cur);
+		memcpy(&aut, topAuto, sizeof aut);
+		std::vector<ModeRate> rates;
+		int autoAt = -1;
+		for (int m = 0; m < c->count_modes; m++)
+		{
+			rates.push_back({ c->modes[m].hdisplay, c->modes[m].vdisplay, (int)c->modes[m].vrefresh });
+			if (autoAt < 0 && !memcmp(&c->modes[m], &aut, sizeof aut)) autoAt = m;
+		}
+		const int at = chooseRefresh(rates, autoAt, cur.hdisplay, cur.vdisplay, refreshWanted());
+		bool changed = false;
+		if (at >= 0 && (c->modes[at].vrefresh != cur.vrefresh || c->modes[at].hdisplay != cur.hdisplay || c->modes[at].vdisplay != cur.vdisplay))
+		{
+			drmModeModeInfo m = c->modes[at];
+			// (the same size: the scanout buffers stay as they are)
+			if (m.hdisplay == cur.hdisplay && m.vdisplay == cur.vdisplay &&
+				drmModeSetCrtc(fd, p[0].crtc, p[0].buf[p[0].front].fb, 0, 0, &p[0].conn, 1, &m) == 0)
+			{
+				memcpy(p[0].mode, &m, sizeof m);
+				fprintf(stderr, "banana-ui: display: the top screen at %u Hz now (was %u)\n", m.vrefresh, cur.vrefresh);
+				changed = true;
+			}
+		}
+		drmModeFreeConnector(c);
+		return changed;
+	}
+
 	bool Display::checkExternal(bool connected)
 	{
 		if (sdl || fd < 0 || handOver) return false;
@@ -648,7 +693,7 @@ namespace banana
 	void Display::closeExternal()
 	{
 		if (!ext) return;
-		if (fd >= 0) { drmModeSetCrtc(fd, ext->crtc, 0, 0, 0, nullptr, 0, nullptr); freeBuf(ext->buf); }
+		if (fd >= 0) { ctmOff(ext->crtc); drmModeSetCrtc(fd, ext->crtc, 0, 0, 0, nullptr, 0, nullptr); freeBuf(ext->buf); }	// (a game's night light off the monitor too)
 		delete ext;
 		ext = nullptr;
 	}

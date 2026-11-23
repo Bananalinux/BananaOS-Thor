@@ -79,7 +79,13 @@ namespace banana
 		bool ctmOn[2] = { false, false };
 		// the CRTC a game on screen s draws on: the monitor's when the top screen's game was lent it, else the panel's
 		static uint32_t crtcFor(int s, bool extGame, uint32_t extCrtc, uint32_t panelCrtc) { return s == 0 && extGame && extCrtc ? extCrtc : panelCrtc; }
-		bool extGame = false;	// (the top screen's game is on the monitor: lease)
+		bool extGame = false;
+		// the top panel's refresh asked for now (refresh_top, or the battery saver's refresh-ask: refresh.h) put up while
+		// the menu runs, not only at open; true when the mode changed (the caller draws the top screen in full again)
+		bool refreshCheck();
+		bool ctmOff(uint32_t crtc);	// (a CRTC's colour matrix taken off, where it has one set)
+		uint8_t topAuto[68];	// (the top panel's mode before the refresh's choice)
+		bool topAutoSet = false;	// (the top screen's game is on the monitor: lease)
 		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again

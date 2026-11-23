@@ -320,6 +320,7 @@ namespace banana
 		return c.neutral() ? "" : "screen colours aren't applied on Android yet";
 	}
 	bool Display::checkExternal(bool) { return false; }
+	bool Display::refreshCheck() { return false; }
 	bool Display::retintGame(const NightTint[2]) { return false; }	// (the launcher on Android: the system's own displays)
 	bool Display::grabScreen(int, std::vector<uint32_t>&, int&, int&, int&, std::string& why) { why.clear(); return false; }	// (a game is another app: the launcher's own picture only)
 }

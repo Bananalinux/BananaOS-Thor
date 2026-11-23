@@ -314,7 +314,7 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/screenrec-test" "$HERE/test
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
     rm -rf "$Ta/recordings"
     ta_run rec "home 0; wait 600; record start; shot recshot; record frame; wait 500; record frame; record stop"
-    ta_check rec 'record: stopped, [1-9][0-9]* frames, 960x1106'
+    ta_check rec 'record: stopped, [1-9][0-9]* frames, 960x1106, saved'
     rf=$(ls "$Ta/recordings/"*.mp4 2>/dev/null | head -n 1)
     [ "$(ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$rf" 2>/dev/null)" = "mpeg4,960,1106" ] || { echo "FAIL thor-a (recording): '$rf' isn't a 960x1106 MPEG-4 video"; fail=1; }
     ffmpeg -v error -i "$rf" -frames:v 1 -y "$Ta/rft/recframe.png" 2>/dev/null
@@ -326,5 +326,16 @@ if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
     rm -f "$Ta/run/game.pid"
     ta_check recgame 'record: stopped, 0 frames'
 else echo "thor-a: no ffmpeg/ffprobe here: the recording's file checks skipped"; fi
+# (an FFmpeg that goes away - a full card, an encoder's error: a stand-in that ends at once with 1 - is a failure, not
+# "saved")
+printf '#!/bin/sh\nexit 1\n' > "$Ta/rft/ffmpeg-dies"; chmod +x "$Ta/rft/ffmpeg-dies"
+ta_run recdies "home 0; record start; record frame; record stop" BANANA_FFMPEG="$Ta/rft/ffmpeg-dies"
+ta_check recdies 'record: stopped, 0 frames, 960x1106, failed'
 ta_run recnone "home 0; record start" BANANA_FFMPEG=/nonexistent/ffmpeg
 ta_check recnone 'record: /nonexistent/ffmpeg: No such file'
+
+# (Files' preview reads a picture's size from its header first: one too large, 12000 x 9000 here, is never decoded)
+mkdir -p "$Ta/bigpic"; convert -size 12000x9000 xc:'#203040' "$Ta/bigpic/huge.png" 2>/dev/null
+ta_run fmhuge "filesat $Ta/bigpic; wait 200; shot fmhuge"
+ta_check fmhuge 'huge.png is 12000x9000: too large for a preview, not decoded'
+rm -rf "$Ta/bigpic"

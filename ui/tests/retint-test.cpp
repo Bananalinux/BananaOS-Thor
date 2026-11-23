@@ -32,6 +32,8 @@ int main()
 	check(Display::crtcFor(1, true, 77, 22) == 22, "the bottom screen: always its panel's");
 	check(Display::crtcFor(0, true, 0, 11) == 11, "no monitor: the panel's");
 	check(!d.extGame, "no display: no game on the monitor");
+	// (the monitor's colour matrix taken off at open and close: without a display nothing to take off, and no crash)
+	check(!d.ctmOff(77), "no display: no matrix taken off");
 	if (!failed) printf("retint-test: all passed\n");
 	return failed ? 1 : 0;
 }

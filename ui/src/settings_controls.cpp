@@ -46,6 +46,19 @@ namespace banana
 		return std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/" + name;
 	}
 
+	// Settings > System > Pads: its four rows' pads, as input.cpp has them open now
+	void Settings::padsRefresh()
+	{
+		const std::vector<std::string> pads = inputPads();
+		for (auto& it : items)
+			if (it.key.compare(0, 4, "pad_") == 0 && it.kind == Item::INFO)
+			{
+				const int n = atoi(it.key.c_str() + 4);
+				if (n < 1) continue;
+				it.names = { n <= (int)pads.size() ? pads[n - 1] : std::string("None") };
+			}
+	}
+
 	std::string Settings::homeShortcut(int code) const
 	{
 		for (auto& h : HOME_SHORTCUTS)

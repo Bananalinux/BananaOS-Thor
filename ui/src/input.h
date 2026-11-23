@@ -78,6 +78,9 @@ namespace banana
 	// Settings > System > Menu ticks (off by default): a press in the menu felt as a short tick of the pad's motor (the
 	// first device that vibrates, FF_PERIODIC; BANANA_PAD_DEV: another /dev/input). inputTick() plays one while on and
 	// counts it (inputTicks() reads the count: the tests', where there is no motor)
+	// the pads open now, by name, in the order the kernel registered them (eventN), the handheld's own first as it is
+	// there from the boot (Settings > System > Pads; BANANA_PADS: a comma-separated stand-in, the tests')
+	std::vector<std::string> inputPads();
 	void inputTicksOn(bool on);
 	void inputTick();
 	unsigned inputTicks();

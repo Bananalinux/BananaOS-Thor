@@ -1229,6 +1229,15 @@ namespace banana
 			add(S, "gamepad", "Menu ticks", "A short tick of the motor at each press in the menu.", menu, "vibration_ticks", { "Off", "On" }, { "off", "on" }); }
 		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
+		// (Pads: the pads there now and which one is the first player in RetroArch's games: run-retroarch's pad_order)
+		if (board_() == "thor")
+		{
+			add(S, "gamepad", "Pads", "The pads there now, and which one plays first.", "", "pads", {}, {}, Item::PAGE);
+			for (int i = 0; i < 4; i++) add("Pads", "gamepad", ("Pad " + std::to_string(i + 1)).c_str(), "The pads in the order they came: the Thor's own first, then each plugged in or paired.", "", ("pad_" + std::to_string(i + 1)).c_str(), { "None" }, { "" }, Item::INFO);
+			add("Pads", "gamepad", "First player", "Who is player 1 in RetroArch's games when a second pad is there.", menu, "pad_first", { "The Thor's own", "A plugged-in pad" }, { "builtin", "plugged" });
+			items.back().hints = { "The Thor's own pad is player 1, a plugged-in one player 2.", "A plugged-in pad is player 1, the Thor's own player 2 (the Thor on a stand, a pad in the hand)." };
+			padsRefresh();
+		}
 		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
 		// (stream D: its rows; they come last on their page unless ORDER names them)
 		if (board_() == "thor") add("System", "phone", "Notices", "What the handheld and its tools said lately, newest first. A opens the list.", "", "notices", {}, {}, Item::PAGE);
@@ -1646,6 +1655,7 @@ namespace banana
 				{ "nightlight", "Night light" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
+				{ "pads", "Pads" },
 				// (stream D: its sub-pages)
 			};
 			for (const auto& sys : RA_SYSTEMS) v.push_back({ raButtonsKey(sys), raButtonsSection(sys) });
@@ -1691,6 +1701,7 @@ namespace banana
 			// (stream B: its PAGE rows that open a page of their own)
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
+			if (it.key == "pads") padsRefresh();	// (the pads there now; the page opens as any sub-page)
 			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "notices") { openNotices(); return MOVED; }
 			if (it.key == "datetime") { openDateTime(); return MOVED; }

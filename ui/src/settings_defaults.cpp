@@ -84,6 +84,7 @@ namespace banana
 			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
 			// (stream B: its keys)
 			// (stream C: its keys)
+			{ "pad_first", "builtin", TEXT, nullptr, 0, 0 },
 			{ "vibration_ticks", "off", ENUM, ON_OFF, 0, 0 },
 			{ "pad_triggers", "digital", TEXT, nullptr, 0, 0 },
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },

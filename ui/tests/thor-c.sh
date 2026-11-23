@@ -170,3 +170,18 @@ tc_check ticks 'tickstate: 2'
 tc_run ticks2 "home 0; press right; tickstate"
 tc_check ticks2 'tickstate: 1'
 sed -i '/^vibration_ticks *=/d' "$Tc/data/settings.conf"; rm -f "$Tc/libexec/vibration"
+
+# C8: System > Pads: the pads there (BANANA_PADS stands in for input.cpp's), four rows, and First player written
+sed -i '/^pad_first *=/d' "$Tc/data/settings.conf"
+tc_run pads "home 0; section System; rowkey pads; rowstate; section Pads; rowkey pad_1; rowstate; rowkey pad_2; rowstate; rowkey pad_3; rowstate; rowkey pad_first; rowstate; press right; rowstate" \
+    BANANA_PADS="AYN Odin2 Gamepad,8BitDo Pro 2"
+tc_check pads 'rowstate: row sel=[0-9]* System|Pads|pads|||page'
+tc_check pads 'rowstate: row sel=[0-9]* Pads|Pad 1|pad_1||AYN Odin2 Gamepad|info'
+tc_check pads 'rowstate: row sel=[0-9]* Pads|Pad 2|pad_2||8BitDo Pro 2|info'
+tc_check pads 'rowstate: row sel=[0-9]* Pads|Pad 3|pad_3||None|info'
+tc_check pads "rowstate: row sel=[0-9]* Pads|First player|pad_first|[^|]*|The Thor's own|choice"
+tc_check pads 'rowstate: row sel=[0-9]* Pads|First player|pad_first|[^|]*|A plugged-in pad|choice'
+grep -qx 'pad_first = plugged' "$Tc/data/settings.conf" || { echo "FAIL thor-c (pads): no 'pad_first = plugged'"; fail=1; }
+sed -i '/^pad_first *=/d' "$Tc/data/settings.conf"
+tc_run pads-rgds "home 0; section System; rowkey pads" BANANA_BOARD=rgds
+tc_check pads-rgds 'rowkey pads: no such row'

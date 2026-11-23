@@ -92,5 +92,12 @@ check "$(diff buildroot/package/azahar/config/qt-config.ini "$C" | grep -c '^>')
 rm -f "$C"
 grep -q '^az_layout "$(sed' system/rootfs/usr/libexec/banana/run-azahar; check $? 0 "run-azahar applies it each run"
 
+echo "player order: run-retroarch's pad_order (System > Pads > First player)"
+eval "$(sed -n '/^pad_order() {/,/^}/p' system/rootfs/usr/libexec/banana/run-retroarch)"
+check "$(pad_order builtin 2)|$(pad_order plugged 1)|$(pad_order plugged '')" "||" "the Thor's own first, or one pad only: nothing written"
+check "$(pad_order plugged 2 | tr '\n' ' ')" 'input_player1_joypad_index = "1" input_player2_joypad_index = "0" ' "a plugged-in pad first with two: players 1 and 2 swapped"
+grep -q "RBKEYS=.*joypad_index.*input_player2_joypad_index" system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "kept out of retroarch.cfg as the other per-game binds (RBKEYS)"
+grep -q 'po=$(pad_order "$(setting pad_first)"' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch asks it"
+
 echo "pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

@@ -96,6 +96,21 @@ namespace banana
 		return 0;
 	}
 
+	static std::vector<std::pair<int, std::string>> padList;	// (eventN's number, the pad's name)
+	std::vector<std::string> inputPads()
+	{
+		std::vector<std::string> r;
+		if (const char* e = getenv("BANANA_PADS"))
+		{
+			std::string l = e;
+			for (size_t a = 0; a < l.size(); ) { size_t b = l.find(',', a); if (b == std::string::npos) b = l.size(); if (b > a) r.push_back(l.substr(a, b - a)); a = b + 1; }
+			return r;
+		}
+		auto v = padList;
+		std::sort(v.begin(), v.end());
+		for (auto& p : v) r.push_back(p.second);
+		return r;
+	}
 	static bool ticksOn = false;
 	static unsigned tickCount = 0;
 	static int tickFd = -2, tickId = -1;	// (-2: not looked for yet)
@@ -172,6 +187,7 @@ namespace banana
 	void Input::open(const std::string& bottomTouch, int panelW, int panelH)
 	{
 		close();
+		padList.clear();
 		pw = panelW; ph = panelH;
 		watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 		if (watch >= 0) inotify_add_watch(watch, "/dev/input", IN_CREATE | IN_DELETE | IN_ATTRIB);
@@ -254,6 +270,12 @@ namespace banana
 				for (int k = KEY_ESC; k < KEY_MAX && !any; k++)
 					if (testBit(keys, k) && mapKey(k) != Key::NONE) any = true;	// (OTHER too: the back button, BTN_Z, is alone on its own adc-keys device; the menu ignores OTHER)
 				if (!any) { ::close(fd); continue; }
+				if (testBit(keys, BTN_SOUTH))	// (a pad: Settings > System > Pads lists it)
+				{
+					char pn[256] = "";
+					ioctl(fd, EVIOCGNAME(sizeof pn - 1), pn);
+					padList.push_back({ atoi(e->d_name + 5), pn });
+				}
 				// a pad's left stick: moves the cursor as the d-pad does (its range from the driver)
 				if (testBit(abs, ABS_X) && testBit(abs, ABS_Y))
 					for (int a = 0; a < 2; a++)

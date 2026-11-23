@@ -58,6 +58,23 @@ W=$T/pc/steam/web-token
 [ -s "$W" ] && [ "$(stat -c %a "$W")" = 600 ] || no "the web token's file: mode $(stat -c %a "$W" 2>/dev/null)"
 grep -c 'PollAuthSessionStatus' "$T/port.log" | grep -qx 3 || no "the sign-in polled $(grep -c PollAuthSessionStatus "$T/port.log") times, not 3 (waiting, a new code, signed in)"
 grep -rqF "$(cut -d. -f3 "$W")" "$T/data" "$T/run" 2>/dev/null && no "the web token is in a log or the run folder"
+# the list now: with the access token the sign-in gave (Steam renews no token of the downloader's or a web sign-in's)
+[ -s "$T/pc/steam/web-access" ] && [ "$(stat -c %a "$T/pc/steam/web-access")" = 600 ] || no "the sign-in's access token wasn't kept"
+: > "$T/port.log"
+out=$(st "$base" friends); rc=$?
+[ $rc = 0 ] && [ "$out" = "friends 156 online 4" ] || no "friends after the web sign-in: exit $rc, '$out'"
+grep -q GenerateAccessTokenForApp "$T/port.log" && no "a renewal was asked for with a good access token kept"
+# its access token run out: renewed with the sign-in's own token (the mobile kind Steam renews), kept for next time
+printf 'x.%s.y\n' "$(printf '{"sub":"76561198000000001","exp":1}' | base64 | tr '+/' '-_' | tr -d '=\n')" > "$T/pc/steam/web-access"
+python3 -I - "$T/pc/steam/web-token" <<'PY'
+import base64, json, sys
+b64 = lambda d: base64.urlsafe_b64encode(d).rstrip(b'=').decode()
+open(sys.argv[1], 'w').write(b64(b'{"alg":"EdDSA"}') + '.' + b64(json.dumps({"sub": "76561198000000001", "aud": ["mobile", "renew"]}).encode()) + '.' + b64(b'm' * 40) + '\n')
+PY
+out=$(st "$base" friends); rc=$?
+[ $rc = 0 ] && [ "$out" = "friends 156 online 4" ] && grep -q GenerateAccessTokenForApp "$T/port.log" || no "friends with the access token run out: exit $rc, '$out'"
+[ "$(cat "$T/pc/steam/web-access")" = access.fake.token ] || no "the renewed access token wasn't kept"
+: > "$T/port.log"; rm -rf "$T/pc/steam/avatars" "$F"	# (the checks below count from a first list, as before the sign-in)
 # (Steam not answering: said, no token kept)
 mv "$W" "$W.kept"; st "http://127.0.0.1:$(cat "$T/port-down")" web-login-qr; rc=$?
 [ $rc = 1 ] && [ "$(cat "$T/run/steam.state")" = "failed Steam answered 503" ] && [ ! -e "$W" ] || no "web-login-qr with Steam down: exit $rc, '$(cat "$T/run/steam.state")'"

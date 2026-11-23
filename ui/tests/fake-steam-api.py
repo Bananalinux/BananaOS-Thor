@@ -59,11 +59,11 @@ class H(http.server.BaseHTTPRequestHandler):
             import base64
             p = q['refresh_token'][0].split('.')[1]
             aud = json.loads(base64.urlsafe_b64decode(p + '=' * (-len(p) % 4))).get('aud', [])
-            if 'client' in aud:
+            if 'client' in aud or 'web' in aud:     # (a web sign-in's isn't renewed either: the owner's Thor again)
                 return self.reply(200, {'response': {}}, headers={'x-eresult': '15'})
             return self.reply(200, {'response': {'access_token': ACCESS}})
         if u.path == '/IAuthenticationService/BeginAuthSessionViaQR/v1/':
-            if q.get('platform_type') != ['2']:
+            if q.get('platform_type') != ['3']:
                 return self.reply(200, {'response': {}}, headers={'x-eresult': '8'})
             H.polls = 0
             return self.reply(200, {'response': {'client_id': '111', 'request_id': 'cmVxdWVzdA==', 'challenge_url': 'https://s.team/q/1/111', 'interval': 0.1,
@@ -80,9 +80,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.reply(200, {'response': {}}, headers={'x-eresult': '9'})
             import base64
             b64 = lambda d: base64.urlsafe_b64encode(d).rstrip(b'=').decode()
-            web = b64(b'{"alg":"EdDSA","typ":"JWT"}') + '.' + b64(json.dumps({'sub': ME, 'aud': ['web', 'renew', 'derive']}).encode()) + '.' + b64(b'w' * 40)
-            return self.reply(200, {'response': {'refresh_token': web, 'access_token': ACCESS, 'account_name': 'owner', 'had_remote_interaction': True}})
-        if q.get('access_token') != [ACCESS]:
+            web = b64(b'{"alg":"EdDSA","typ":"JWT"}') + '.' + b64(json.dumps({'sub': ME, 'aud': ['mobile', 'renew', 'derive']}).encode()) + '.' + b64(b'w' * 40)
+            # (the access token the sign-in hands out, good for a day: used before any renewal)
+            acc = b64(b'{"alg":"EdDSA","typ":"JWT"}') + '.' + b64(json.dumps({'sub': ME, 'aud': ['web:community'], 'exp': 4102444800}).encode()) + '.' + b64(b'a' * 40)
+            H.signin_access = acc
+            return self.reply(200, {'response': {'refresh_token': web, 'access_token': acc, 'account_name': 'owner', 'had_remote_interaction': True}})
+        if q.get('access_token') not in ([ACCESS], [getattr(H, 'signin_access', ACCESS)]):
             return self.reply(401, body=b'<html>Unauthorized</html>', ctype='text/html')
         if u.path == '/IFriendsListService/GetFriendsList/v1/':
             fl = [{'ulfriendid': s, 'efriendrelationship': r} for s, r, *_ in FRIENDS]

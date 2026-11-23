@@ -15,7 +15,8 @@
 #   battery limit [percent] charging stops at 80, 85, 90 or 100 (no limit) %; without one, settings.conf's charge_limit
 #                           (handheld boot: at the start and after each sleep)
 #   battery saver-check     (after each sample) the battery saver: on at settings.conf's battery_saver level (15, 20
-#                           or 30 %) on the battery, the stick lights off and the games on lower clocks
+#                           or 30 %) on the battery: the stick lights off, the screens at half their level (backlight
+#                           push saver), the top screen asked for 60 Hz (<run>/refresh-ask), the games on lower clocks
 #                           (game.d/32-saver), said in a notice; off again on the charger or when the setting is off
 #   battery games           those lines, the most recent first, with hours a full charge lasts at that draw appended
 # (host tests: BANANA_SYS for /sys, BANANA_DATA, BANANA_RUN, BANANA_NOW for the clock)
@@ -137,13 +138,23 @@ saver-check)
         rm -f "$RUN/saver"
         l=$(sed -n 's/^[[:space:]]*leds[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
         [ -x "$LX/handheld" ] && "$LX/handheld" leds "${l:-system}"
-        note "Battery saver off" "The lights and the games' speed are back."
+        [ -x "$LX/backlight" ] && "$LX/backlight" pop saver
+        rm -f "$RUN/refresh-ask"
+        note "Battery saver off" "The lights, the screens and the games' speed are back."
     else
         case $lv in 15|20|30) ;; *) exit 0 ;; esac
         num "$p" && [ "$p" -le "$lv" ] && [ "$st" = Discharging ] && ! on_charger || exit 0
         mkdir -p "$RUN"; echo "$lv" > "$RUN/saver"
         [ -x "$LX/handheld" ] && "$LX/handheld" leds off
-        note "Battery saver on" "At $p %: the stick lights off and games on lower clocks until the charger is in."
+        # the screens at half their level (at least 5 %), over the owner's, through stream A's backlight push/pop
+        if [ -x "$LX/backlight" ]; then
+            t=$("$LX/backlight" get 0 2>/dev/null); b=$("$LX/backlight" get 1 2>/dev/null)
+            half() { if num "$1"; then v=$(($1 / 2)); [ "$v" -lt 50 ] && v=50; echo "$v"; else echo -; fi; }
+            "$LX/backlight" push saver "$(half "$t")" "$(half "$b")"
+        fi
+        # the top screen at 60 Hz: asked of the menu, which takes refresh-ask over refresh_top when it sets its mode
+        echo 60 > "$RUN/refresh-ask"
+        note "Battery saver on" "At $p %: dimmer screens, 60 Hz, the stick lights off and games on lower clocks until the charger is in."
     fi
     ;;
 limit-caps)

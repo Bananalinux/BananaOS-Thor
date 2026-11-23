@@ -151,3 +151,17 @@ tb_check note "gamenotice: Battery low | 15% left"
 echo "notices_dnd = on" >> "$Tb/data/settings.conf"
 tb_run note-dnd "gamepanel 1 /roms/gba/none.gba; gamenotice"
 tb_check note-dnd "gamenotice: none"
+
+# B5: the battery saver asks the top screen for 60 Hz through <run>/refresh-ask, which refreshWanted takes over
+# refresh_top while it is there (stream A's refresh.cpp, one line)
+mkdir -p "$Tb/rft" "$Tb/rft-run"; echo "refresh_top = 120" > "$Tb/rft/settings.conf"
+cat > "$Tb/rft/t.cpp" <<'CPP'
+#include "refresh.h"
+#include <cstdio>
+int main(int, char** v) { printf("%d\n", banana::refreshWanted(v[1])); return 0; }
+CPP
+if ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Tb/rft/t" "$Tb/rft/t.cpp" "$HERE/src/refresh.cpp" 2> "$OUT/thor-b-rft.log"; then
+    [ "$(BANANA_RUN="$Tb/rft-run" "$Tb/rft/t" "$Tb/rft")" = 120 ] || { echo "FAIL thor-b: refresh_top without the saver"; fail=1; }
+    echo 60 > "$Tb/rft-run/refresh-ask"
+    [ "$(BANANA_RUN="$Tb/rft-run" "$Tb/rft/t" "$Tb/rft")" = 60 ] || { echo "FAIL thor-b: the saver's 60 Hz not taken"; fail=1; }
+else echo "FAIL thor-b: the refresh check didn't build: $(tail -2 "$OUT/thor-b-rft.log")"; fail=1; fi

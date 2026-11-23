@@ -1233,6 +1233,8 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
 		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up every week", "On: when the menu starts and the newest backup is a week old, a new one is made.", menu, "backup_weekly", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Restore the last backup", "Your settings, saves and states as the newest backup has them, over what is on the card now. Press A twice.", "", "backup_restore", { "" }, { "" }, Item::ACTION);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Restart in safe mode", "The menu again with the default theme and nothing extra, the flight recorder on: for a menu that misbehaves. Press A twice.", "", "safe_restart", { "" }, { "" }, Item::ACTION);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
@@ -1745,6 +1747,13 @@ namespace banana
 			}
 			// (stream D) Restart in safe mode: banana-ui-session's one-shot flag, then the menu ends cleanly (init starts it
 			// again, safe); two presses, as Restart's
+			if (it.key == "backup_restore")	// (stream D: the newest backup back, A twice)
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				restoreBackup();
+				return MOVED;
+			}
 			if (it.key == "safe_restart")
 			{
 				if (armed != sel) { armed = sel; return MOVED; }

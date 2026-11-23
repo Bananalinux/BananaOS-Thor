@@ -189,3 +189,33 @@ convert "$OUT/thor-d-ni-top.png" -crop 140x140+270+20 "$OUT/thor-d-ni-sq.png" 2>
 convert "$OUT/thor-d-np0-top.png" -crop 140x140+270+20 "$OUT/thor-d-np0-sq.png" 2>/dev/null
 cmp -s "$OUT/thor-d-ni-sq.png" "$OUT/thor-d-np0-sq.png" && { echo "FAIL thor-d: the notice's glyph isn't in its square"; fail=1; }
 rm -f "$Td/data/notices.log"
+
+# ---- D6 restore from Settings (A twice) and the weekly backup at the start (a stand-in backup tool) ----
+cat > "$Td/libexec/backup" <<SH
+#!/bin/sh
+echo "\$*" >> "$Td/backup.log"
+[ "\$1" = list ] && cat "$Td/backups.list" 2>/dev/null
+exit 0
+SH
+chmod +x "$Td/libexec/backup"; rm -f "$Td/backup.log"; : > "$Td/backups.list"
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
+td_run restore "section System; rowkey backup_restore; rowstate; press a; press a" BANANA_SAFE_NORESTART=1
+td_check restore "System|Restore the last backup|backup_restore|"
+td_check restore "backup restore backup-20251231-120000.tar: done"
+grep -qx "restore backup-20251231-120000.tar" "$Td/backup.log" || { echo "FAIL thor-d: the newest backup wasn't restored: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+# weekly: off, nothing; on with one a day old, nothing; on with one 12 days old, or none, a new one
+rm -f "$Td/backup.log"
+td_run weekly-off "backupdue" TZ=UTC
+td_check weekly-off "backupdue: not due"
+echo "backup_weekly = on" >> "$Td/data/settings.conf"
+td_run weekly-fresh "backupdue" TZ=UTC
+td_check weekly-fresh "backupdue: not due"
+printf 'backup-20251220-120000.tar\t1200\n' > "$Td/backups.list"
+td_run weekly-old "backupdue" TZ=UTC
+td_check weekly-old "backupdue: started"
+: > "$Td/backups.list"
+td_run weekly-none "backupdue" TZ=UTC
+td_check weekly-none "backupdue: started"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(grep -c '^make$' "$Td/backup.log" 2>/dev/null)" = 2 ] && break; sleep 0.2; done
+[ "$(grep -c '^make$' "$Td/backup.log")" = 2 ] || { echo "FAIL thor-d: the weekly backups made: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+sed -i '/^backup_weekly/d' "$Td/data/settings.conf"

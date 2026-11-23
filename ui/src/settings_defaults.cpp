@@ -76,6 +76,7 @@ namespace banana
 			// (stream A: its keys)
 			// (stream B: its keys)
 			// (stream C: its keys)
+			{ "pad_triggers", "digital", TEXT, nullptr, 0, 0 },
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },
 			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },
 			{ "vibration", "medium", TEXT, nullptr, 0, 0 },

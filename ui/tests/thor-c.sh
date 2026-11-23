@@ -103,14 +103,19 @@ tc_not vibration-none '|Vibration|'
 rm -f "$Tc/libexec/vibration"
 
 # C2: Other systems > Buttons > Layout (RetroArch's A on the right or the bottom button), on the Thor only
-tc_run layout "home 0; section Other systems buttons; press up; rowstate; press right; rowstate"
+tc_run layout "home 0; section Other systems buttons; press up; press up; rowstate; press right; rowstate; press down; rowstate; press right; rowstate"
 tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Nintendo|choice'
 tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Layout|ra_layout|[^|]*|Xbox|choice'
 grep -qx 'ra_layout = xbox' "$Tc/data/settings.conf" || { echo "FAIL thor-c (layout): settings.conf has no 'ra_layout = xbox'"; fail=1; }
+# (and Triggers, the GameCube's L and R in Dolphin: run-dolphin's gc_pad, pad-test.sh)
+tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Triggers|pad_triggers|[^|]*|Digital|choice'
+tc_check layout 'rowstate: row sel=[0-9]* Other systems buttons|Triggers|pad_triggers|[^|]*|Analog|choice'
+grep -qx 'pad_triggers = analog' "$Tc/data/settings.conf" || { echo "FAIL thor-c (layout): settings.conf has no 'pad_triggers = analog'"; fail=1; }
 tc_run layout-rgds "home 0; section Other systems buttons; press up; rowstate" BANANA_BOARD=rgds
 tc_not layout-rgds 'ra_layout'
 tc_run layout-rocknix "home 0; section Other systems buttons; press up; rowstate" BANANA_ROCKNIX=1
 tc_not layout-rocknix 'ra_layout'
+tc_not layout-rocknix 'pad_triggers'
 
 # C3: Stick as a mouse, on the Thor's own image (System, beside Controls); off by default, a change written
 tc_run stickmouse "home 0; section System; press up; press up; rowstate; press right; rowstate"

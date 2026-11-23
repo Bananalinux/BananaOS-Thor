@@ -5,6 +5,9 @@ the floating side bar). This page lists what that gives its owner, what BananaOS
 for each, and what is being built to match it and go past it. It is the working plan of four parallel streams; each
 keeps its own section below up to date as its items land.
 
+To carry the work on (where it stands, the code's conventions, what to check first on a Thor):
+`docs/THOR-HANDOFF.md`.
+
 **Nothing here has run on a Thor.** Every item is written and checked on a PC (headless renders of the menu, tools
 against a stand-in `/sys`), and says so. States, as in `docs/THOR-LINEAGE-PARITY.md`:
 

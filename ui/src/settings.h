@@ -124,7 +124,7 @@ namespace banana
 		// Bshare's helper serving (seen by LocalSend's apps, receiving): from the start while Receive is on
 		static void bshareServe(bool want);
 		bool bshareReceiving() const;
-		bool isOpen() const { return mOpen || lkHeld; }	// (stream D: a lock being asked keeps Settings up whatever closed it)
+		bool isOpen() const { if (!mOpen && !lkHeld) lkSeen = false; return mOpen || lkHeld; }	// (stream D: a lock being asked keeps Settings up whatever closed it; a closing seen, for the child's gate)
 		void settle() { aPick = (float)sel; aTop = (float)top; aCol = (float)(gsel % 3); aRow = (float)(gsel / 3); }	// (a still picture: the glides at rest)
 		std::vector<std::string> deletedFiles;	// what the last Delete game removed (DELETED)
 		int gridCount() const;	// the groups with a tile (Power has none)
@@ -456,7 +456,13 @@ namespace banana
 		void renderStorage();
 		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
 		int lkMode = 0;
-		bool lkChild = false;	// (a child's handheld: Settings opened, the lock not answered yet)
+		int lkWrong = 0; double lkWaitUntil = 0;	// (wrong sequences in a row; no try before this time: guessing slowed)
+		bool lkChild = false;
+		bool lkPassed = false;	// (a child's handheld: the lock answered since Settings opened)
+		Page lkBack = LIST;	// (and the page that was asked for)
+		mutable bool lkSeen = false;	// (Settings seen open since the last closing: isOpen)
+		double lkChildLooked = -1e9; bool lkChildOn = false;
+		void childCheck();	// a child's handheld: any page but the quick menu opened, by any way, asks for the lock	// (a child's handheld: Settings opened, the lock not answered yet)
 		bool lkHeld = false;	// (asked over everything: press, touch and the pages drawn are the lock's until it is answered)
 		std::vector<std::string> lkSeq;
 		std::string lkFirst, lkMsg;

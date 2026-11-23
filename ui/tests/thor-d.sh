@@ -203,6 +203,13 @@ td_run restore "section System; rowkey backup_restore; rowstate; press a; press 
 td_check restore "System|Restore the last backup|backup_restore|"
 td_check restore "backup restore backup-20251231-120000.tar: done"
 grep -qx "restore backup-20251231-120000.tar" "$Td/backup.log" || { echo "FAIL thor-d: the newest backup wasn't restored: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+# a backup's name is the card's to choose: one with a quote in it reaches the tool as one word, never the shell
+rm -f "$Td/backup.log" "$Td/pwned"
+printf "backup-x'; touch %s/pwned; '.tar\t1\n" "$Td" > "$Td/backups.list"
+td_run restore-quote "section System; rowkey backup_restore; press a; press a; backupoffer" BANANA_SAFE_NORESTART=1
+[ -e "$Td/pwned" ] && { echo "FAIL thor-d: a backup's name ran as a command"; fail=1; }
+grep -qxF "restore backup-x'; touch $Td/pwned; '.tar" "$Td/backup.log" || { echo "FAIL thor-d: the quoted name: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
 # weekly: off, nothing; on with one a day old, nothing; on with one 12 days old, or none, a new one
 rm -f "$Td/backup.log"
 td_run weekly-off "backupdue" TZ=UTC
@@ -246,6 +253,14 @@ td_check child "lock: Settings asked for on a child's handheld"
 td_check child "lockstate: held=0 open=0"
 td_check child "lock: right"
 td_check child "System|A child's handheld|child|"
+# a page opened another way than Settings' list (here Notices, by name, as a tile or the launch file opens Files)
+# asks too, once per opening, then shows that page; the quick menu doesn't ask
+td_run child-files "noticespage; lockstate; press select; lockstate; noticespage; press up; press down; press a; press b; press start; lockstate; shot chf"
+[ "$(grep -c "lock: Settings asked for on a child's handheld" "$OUT/thor-d-child-files.log")" = 2 ] || { echo "FAIL thor-d: a page opened on a child's handheld without the lock"; fail=1; }
+td_check child-files "lockstate: held=0 open=0"
+td_check child-files "lock: right"
+td_run child-quick "quick; lockstate"
+td_not child-quick "Settings asked for"
 sed -i '/^child/d' "$Td/data/settings.conf"; rm -f "$Td/data/lock.conf"
 td_run child-off "section System; rowkey child; rowstate"
 td_not child-off "Settings asked for"
@@ -281,3 +296,13 @@ grep -qx "title=A backup is on the card" "$Td/run/notices/"*.n 2>/dev/null || { 
 td_run offer-none "backupoffer"
 td_check offer-none "backupoffer: none"
 rm -f "$Td/libexec/notify"
+
+# ---- the lock slows guessing: after three wrong sequences the right one is refused until the wait is over ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+td_run lock-slow "lockstart; press a; press start; press a; press start; press a; press start; press up; press down; press a; press b; press start; lockstate"
+[ "$(grep -c 'lock: wrong' "$OUT/thor-d-lock-slow.log")" = 3 ] || { echo "FAIL thor-d: three wrong sequences: $(grep -c 'lock: wrong' "$OUT/thor-d-lock-slow.log")"; fail=1; }
+td_check lock-slow "lock: too soon"
+td_check lock-slow "lockstate: held=1"
+td_not lock-slow "lock: right"
+rm -f "$Td/data/lock.conf"

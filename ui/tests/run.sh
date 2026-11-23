@@ -345,9 +345,9 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[3], "w").write(str(s.server_address[1]))
 s.serve_forever()' "$RL/badge.png" "$RL/asked.log" "$RL/port" & RLPID=$!
     for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$RL/port" ] && break; sleep 0.2; done
-    # (page 3's badges are fetched from the stand-in in the background as the page shows: 4 real seconds before its
-    # picture, not 1.5, which a busy CI runner missed once: the row still showed its placeholder)
-    RD=$RL; ra_run lazy "home 0; wait 300; sleep 500; wait 2000; sleep 1500; press x; shot game; press a; achstate 3000; shot page1; press r; shot page2; press r; achstate; sleep 4000; achstate; shot page3" \
+    # (page 3 drawn once as it opens - page3a - so its badges are asked for then: a headless sleep doesn't draw, and the
+    # badges were only asked for after it, at the picture, the last one racing it)
+    RD=$RL; ra_run lazy "home 0; wait 300; sleep 500; wait 2000; sleep 1500; press x; shot game; press a; achstate 3000; shot page1; press r; shot page2; press r; achstate; shot page3a; sleep 1500; achstate; shot page3" \
         BANANA_RA_MEDIA="http://127.0.0.1:$(cat "$RL/port" 2>/dev/null)"
     kill $RLPID 2>/dev/null; wait $RLPID 2>/dev/null || true	# (killed: 143, not a failure under set -e)
     ra_check lazy "achstate: ok 30 3 14 14 rows=Peel 14|Peel 15|Peel 16|Peel 17|Peel 18|Peel 19|Peel 20"

@@ -320,3 +320,15 @@ td_not game-nolock "gamelockdue: held"
 rm -f "$Td/data/lock.conf"
 td_run game-lock-none "gamelockdue; gamelockdue" BANANA_SLEPT=60
 td_not game-lock-none "gamelockdue: held"
+
+# ---- a sleep during a game on a VT of its own (BananaDS): the game is ended, not left playable; the lock is asked ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+td_run sleep-vt "gamesleep 1; gamesleep 1; lockstate" BANANA_SLEPT=60
+td_check sleep-vt "gamesleep: end"
+td_check sleep-vt "lockstate: held=1"
+td_run sleep-samevt "gamesleep 0; gamesleep 0" BANANA_SLEPT=60
+td_check sleep-samevt "gamesleep: hold"
+td_run sleep-none "gamesleep 1; gamesleep 1"
+td_not sleep-none "gamesleep: end"
+rm -f "$Td/data/lock.conf"

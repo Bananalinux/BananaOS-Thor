@@ -253,7 +253,7 @@ Bluetooth is the WCN7850's, powered only while it is on (its driver unloaded and
 **Lock** (System) is 4 to 8 presses of the pad's buttons and directions, asked for when the menu starts and after a
 sleep; nothing (the quick menu, a page, the Home button) gets past it, and guessing waits after three wrong tries. Only
 a salted hash is kept, in `banana/lock.conf`. It guards the handheld in someone's hands, not the card: any computer
-reads the card, and removing that file removes the lock. A sleep during a game holds the game under the menu, which asks for it before the game goes on.
+reads the card, and removing that file removes the lock. A sleep during a game holds the game under the menu, which asks for it before the game goes on (a game with the screens on a terminal of its own, BananaDS, is ended instead).
 
 **A child's handheld** (with a lock set): every page of Settings asks for the lock (the quick menu doesn't), and **Play
 time a day** ends the game a minute after the day's minutes are used up, with a notice. Systems are hidden with Shown

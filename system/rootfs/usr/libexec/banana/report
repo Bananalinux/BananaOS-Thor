@@ -25,7 +25,9 @@ make)
     grep -Eiv '^[[:space:]]*[a-z0-9_.]*(key|token|password|passwd|secret)[a-z0-9_.]*[[:space:]]*=' "$DATA/settings.conf" > "$S/settings.conf" 2>/dev/null
     cp "$HWC" "$S/hw.conf" 2>/dev/null
     { cat /etc/banana/version 2>/dev/null; uname -a; cat /proc/cmdline 2>/dev/null; } > "$S/version.txt"
-    { ps 2>/dev/null; echo; df -h 2>/dev/null; echo; cat /proc/meminfo 2>/dev/null; } > "$S/system.txt"
+    # (the processes by name only: a command line can carry a login token or a password)
+    { for p in "${BANANA_PROC:-/proc}"/[0-9]*; do [ -r "$p/comm" ] && printf '%s\t%s\n' "${p##*/}" "$(cat "$p/comm" 2>/dev/null)"; done
+      echo; df -h 2>/dev/null; echo; cat /proc/meminfo 2>/dev/null; } > "$S/system.txt"
     out=$DATA/reports/$name.tar.gz
     if tar -C "$RUN" -czf "$out.tmp" "$name" 2>/dev/null && mv -f "$out.tmp" "$out"; then
         rm -rf "$S"

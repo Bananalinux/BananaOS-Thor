@@ -29,5 +29,11 @@ echo "secret-outside" > "$T/outside"; ln -s "$T/outside" "$D/logs/evil.log"
 out2=$(env BANANA_DATA="$D" BANANA_RUN="$T/run" BANANA_LIBEXEC="$T/lib" BANANA_HW_CONF="$T/hw.conf" BANANA_NOW=1767225700 sh "$X" make)
 mkdir "$T/x2"; tar -C "$T/x2" -xzf "$out2" 2>/dev/null
 grep -rq "secret-outside" "$T/x2" && bad "a linked log took a file from outside into the report"
+# the processes by name, never their command lines (a token or a password can be in one)
+mkdir -p "$T/proc/42"; echo "ra-standalone" > "$T/proc/42/comm"; printf 'ra-standalone\0--token\0tok-secret\0' > "$T/proc/42/cmdline"
+out3=$(env BANANA_DATA="$D" BANANA_RUN="$T/run" BANANA_LIBEXEC="$T/lib" BANANA_HW_CONF="$T/hw.conf" BANANA_PROC="$T/proc" BANANA_NOW=1767225800 sh "$X" make)
+mkdir "$T/x3"; tar -C "$T/x3" -xzf "$out3" 2>/dev/null
+grep -rq "tok-secret" "$T/x3" && bad "a command line's token went into the report"
+grep -rq "^42	ra-standalone$" "$T/x3" || bad "the processes aren't listed by name"
 [ $fail = 0 ] && echo "report: all checks passed"
 exit $fail

@@ -328,3 +328,9 @@ if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
 else echo "thor-a: no ffmpeg/ffprobe here: the recording's file checks skipped"; fi
 ta_run recnone "home 0; record start" BANANA_FFMPEG=/nonexistent/ffmpeg
 ta_check recnone 'record: /nonexistent/ffmpeg: No such file'
+
+# (Files' preview reads a picture's size from its header first: one too large, 12000 x 9000 here, is never decoded)
+mkdir -p "$Ta/bigpic"; convert -size 12000x9000 xc:'#203040' "$Ta/bigpic/huge.png" 2>/dev/null
+ta_run fmhuge "filesat $Ta/bigpic; wait 200; shot fmhuge"
+ta_check fmhuge 'huge.png is 12000x9000: too large for a preview, not decoded'
+rm -rf "$Ta/bigpic"

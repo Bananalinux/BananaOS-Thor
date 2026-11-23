@@ -3,6 +3,7 @@
 #include "kms.h"
 #include "nightlight.h"
 #include "../rnds/RndsRaster.h"
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <dirent.h>
@@ -135,14 +136,25 @@ namespace banana
 		return x.size() >= 4 && (x.compare(x.size() - 4, 4, ".png") == 0 || x.compare(x.size() - 4, 4, ".jpg") == 0 || x == ".jpeg");
 	}
 
+	bool Settings::previewable(const std::string& path)
+	{
+		int w = 0, h = 0;
+		// (the screenshots are 1920 x 2214; 4096 x 4096 at most, 64 MB decoded)
+		if (!rnds::imageSize(path, w, h) || w <= 0 || h <= 0) return false;
+		if (w <= 4096 && h <= 4096) return true;
+		fprintf(stderr, "banana-ui: files: %s is %dx%d: too large for a preview, not decoded\n", path.c_str(), w, h);
+		return false;
+	}
+
 	bool Settings::drawPicture(const std::string& path, float x, float y, float w, float h)
 	{
 		if (path != picPath)
 		{
 			// (one picture kept: the one under the cursor; read again when the cursor comes to another)
 			picPath = path; picTex.reset(); picW = picH = 0;
-			rnds::Bitmap b = rnds::decodeFile(path);
-			if (!b.empty() && (size_t)b.w * b.h <= 8192u * 8192u) { picW = b.w; picH = b.h; picTex = be->upload(b, true); }
+			// (its size read from the header first: a picture too large for a preview, a crafted one say, is never decoded
+			// on the menu's thread; a review found a 12000x9000 PNG would take ~860 MB)
+			if (previewable(path)) { rnds::Bitmap b = rnds::decodeFile(path); if (!b.empty()) { picW = b.w; picH = b.h; picTex = be->upload(b, true); } }
 		}
 		if (!picTex || picW <= 0 || picH <= 0) return false;
 		const float k = std::min(w / picW, h / picH);

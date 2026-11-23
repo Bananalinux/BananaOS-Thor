@@ -418,6 +418,7 @@ namespace banana
 		// of a screenshot or any PNG/JPEG (screens.cpp); false when it can't be read
 		bool drawPicture(const std::string& path, float x, float y, float w, float h);
 		static bool isPicture(const std::string& name);
+		static bool previewable(const std::string& path);	// (its header says a size a preview may decode)
 		std::string picPath; rnds::TexPtr picTex; int picW = 0, picH = 0;
 		void openFilesAt(const std::string& dir);	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes

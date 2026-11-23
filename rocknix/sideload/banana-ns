@@ -7,6 +7,10 @@
 #   banana-ns <command> [args...]
 R=/run/banana-root
 grep -q " $R overlay " /proc/mounts || { echo "banana-ns: $R isn't mounted (banana-root.service)" >&2; exit 1; }
+# (SYSTEMD_IGNORE_CHROOT: systemctl does nothing in a chroot - "Running in chroot, ignoring command" - and says it
+# worked; the menu's tools restart ROCKNIX's services from here: the fan's profile, Bluetooth, sshd, Samba. On the
+# owner's Thor the Fan row changed nothing until a reboot, 2026-11-23. /run is ROCKNIX's own here: its systemd answers)
+export SYSTEMD_IGNORE_CHROOT=1
 exec unshare -m --propagation slave /bin/sh -c '
 R=$1; shift
 for m in dev proc sys run tmp var storage flash; do

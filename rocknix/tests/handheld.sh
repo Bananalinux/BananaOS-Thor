@@ -20,6 +20,28 @@ ok() { grep -qF -- "$2" "$T/$1" || bad "no '$2' in $1"; }
 [ "$(sh "$H" caps | tr '\n' ' ')" = "fan leds gpuboost " ] || bad "caps: $(sh "$H" caps | tr '\n' ' ')"
 sh "$H" fan aggressive; ok system.cfg "cooling.profile=aggressive"; ok log "systemctl restart fancontrol"
 sh "$H" fan loud 2>/dev/null && bad "an unknown fan profile was taken"
+# the owner's own curve (Settings > Fan curve) on ROCKNIX: its fancontrol reads a custom profile from
+# /storage/.config/fancontrol.conf (eight steps, highest first; without the file it goes back to moderate, as the owner's
+# Thor did on 2026-11-23), so the curve is written there as steps, never slower than the curve at any temperature
+FC=$T/fancontrol.conf; export BANANA_FANCONTROL_CONF="$FC"
+echo "# the owner's own" > "$FC"
+printf 'fan_curve = 45:0,55:25,65:45,75:70,85:100\n' > "$T/data/settings.conf"
+: > "$T/log"; sh "$H" fan custom; ok system.cfg "cooling.profile=custom"; ok log "systemctl restart fancontrol"
+[ "$(cat "$FC.before-banana" 2>/dev/null)" = "# the owner's own" ] || bad "fan custom: the owner's fancontrol.conf wasn't kept beside it"
+if bash -c "source '$FC' && [ \${#SPEEDS[@]} = 8 ] && [ \${#TEMPS[@]} = 8 ] && [ \${SPEEDS[0]} = 255 ] && [ \${SPEEDS[7]} = 0 ] && [ \${TEMPS[7]} = 0 ] && [ \${TEMPS[0]} -le 85000 ]" 2>/dev/null; then
+    # ROCKNIX's own loop over it (the first step the temperature is above), against the curve at each degree
+    for t in 30 44 45 46 50 55 56 60 65 70 75 80 84 85 86 95; do
+        got=$(bash -c "source '$FC'; i=0; for x in \"\${TEMPS[@]}\"; do (( $t * 1000 > x )) && break; i=\$((i + 1)); done; echo \${SPEEDS[\$i]}")
+        want=$(sh "$H" fan-at $t)
+        [ -n "$got" ] && [ "$got" -ge "$want" ] || bad "fan custom at $t degrees: ROCKNIX's steps give '$got', the curve $want"
+    done
+    [ "$(bash -c "source '$FC'; echo \${SPEEDS[*]}" | tr ' ' '\n' | sort -rn | tr '\n' ' ')" = "$(bash -c "source '$FC'; echo \${SPEEDS[*]}" | tr ' ' '\n' | tr '\n' ' ')" ] || bad "fan custom: the steps' speeds don't fall: $(cat "$FC")"
+    [ "$(bash -c "source '$FC'; i=0; for x in \"\${TEMPS[@]}\"; do (( 40000 > x )) && break; i=\$((i + 1)); done; echo \${SPEEDS[\$i]}")" = 0 ] || bad "fan custom: the fan isn't off at 40 degrees, under the curve's first point"
+else bad "fan custom: no eight steps in fancontrol.conf: $(cat "$FC" 2>/dev/null | tr '\n' '|')"; fi
+# a second time: its own file written again, the owner's kept one not overwritten by it
+sh "$H" fan custom; [ "$(cat "$FC.before-banana" 2>/dev/null)" = "# the owner's own" ] || bad "fan custom twice lost the owner's fancontrol.conf"
+sh "$H" fan quiet; ok system.cfg "cooling.profile=quiet"; [ -s "$FC" ] || bad "fan quiet took the custom file away"
+: > "$T/data/settings.conf"
 sh "$H" leds blue high; ok log "analog_sticks_ledcontrol 255 0 0 255 0 0 255"; ok system.cfg "led.color=rgb"
 printf 'leds = system\nleds_level = low\n' > "$T/data/settings.conf"
 sh "$H" leds-system psx; ok log "analog_sticks_ledcontrol 64 0 220 255 0 220 255"

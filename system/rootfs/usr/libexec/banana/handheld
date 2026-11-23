@@ -170,6 +170,30 @@ speed() {
         else for (i = 1; i < n; i++) if (T >= t[i] && T < t[i + 1]) v = p[i] + (p[i + 1] - p[i]) * (T - t[i]) / (t[i + 1] - t[i])
         printf "%d\n", v * 255 / 100 + 0.5 }'
 }
+# the owner's curve for ROCKNIX's fancontrol, whose custom profile is /storage/.config/fancontrol.conf: eight steps,
+# the highest first, the fan at SPEEDS[i] for the first TEMPS[i] the temperature is above (without the file it goes
+# back to moderate and says nothing: the owner's Thor, 2026-11-23). Seven thresholds evenly from the curve's first
+# point to its last; each band runs at the curve's speed at the band's upper end, so the steps are never slower than
+# the curve; off under the first point, full above the last threshold. A file that isn't this tool's is kept beside
+# it once (.before-banana). ROCKNIX takes the mean of its own sensors: the page's "Follows" has no say there
+rocknix_curve() {
+    f=${BANANA_FANCONTROL_CONF:-/storage/.config/fancontrol.conf}
+    cv=$(curve)
+    lo=$(echo "$cv" | awk '{ split($1, q, ":"); print q[1] }'); hi=$(echo "$cv" | awk '{ split($NF, q, ":"); print q[1] }')
+    [ -n "$lo" ] && [ -n "$hi" ] || return 1
+    [ "$hi" -gt "$lo" ] || lo=$((hi - 7))
+    if [ -e "$f" ] && ! grep -q '^# banana: ' "$f" 2>/dev/null && [ ! -e "$f.before-banana" ]; then cp "$f" "$f.before-banana"; fi
+    sp=; tp=
+    k=7; while [ $k -ge 1 ]; do
+        a=$(( (lo * 1000) + (hi - lo) * 1000 * (k - 1) / 7 ))          # (this threshold, millidegrees)
+        up=$(( (lo * 1000) + (hi - lo) * 1000 * k / 7 + 999 ))          # (the band's upper end, rounded up to a degree)
+        v=$(speed $((up / 1000)) "$cv"); [ $k = 7 ] && v=255
+        sp="$sp$v "; tp="$tp$a "
+        k=$((k - 1))
+    done
+    { echo "# banana: written by BananaOS from Settings > Fan curve ($(conf fan_curve)); changed there, not here"
+      echo "DEBUG=false"; echo "SPEEDS=(${sp}0)"; echo "TEMPS=(${tp}0)"; } > "$f.new" && mv -f "$f.new" "$f"
+}
 fan_loop() {
     stop_loop fan
     pwm=$(ls "$SYS"/class/hwmon/hwmon*/pwm1 2>/dev/null | head -n 1)
@@ -333,6 +357,7 @@ caps)
 fan)
     case $2 in quiet|moderate|aggressive|custom) ;; *) echo "handheld fan quiet|moderate|aggressive|custom" >&2; exit 2 ;; esac
     if rocknix; then
+        [ "$2" = custom ] && rocknix_curve
         setting cooling.profile "$2"
         ${BANANA_SYSTEMCTL:-systemctl} restart fancontrol >/dev/null 2>&1
     else

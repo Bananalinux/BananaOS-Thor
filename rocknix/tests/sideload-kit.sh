@@ -60,6 +60,10 @@ for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.serv
 done
 BANANA_DIR=$A/banana BANANA_CONFIG=$A/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" || f "banana-kit-apply failed"
 for x in banana-libcheck banana-swap banana-ns banana-kit-apply; do [ -x "$A/banana/bin/$x" ] || f "banana-kit-apply: no bin/$x"; done
+# banana-ns: what it starts can reach ROCKNIX's systemd (systemctl ignores every command in a chroot without this, and
+# exits 0: the fan's profile, Bluetooth, sshd and Samba were never restarted from the menu)
+sh -n "$A/banana/bin/banana-ns" 2>/dev/null || f "banana-ns doesn't parse"
+grep -q '^export SYSTEMD_IGNORE_CHROOT=1' "$A/banana/bin/banana-ns" || f "banana-ns doesn't set SYSTEMD_IGNORE_CHROOT: systemctl does nothing from the menu"
 [ -x "$A/config/autostart/099-banana" ] && [ -f "$A/config/system.d/bananasway.service" ] && [ -L "$A/config/system.d/rocknix.target.wants/banana-root.service" ] ||
     f "banana-kit-apply: the units or autostart missing"
 [ -e "$A/config/system.d/banana-bootsplash.service" ] && f "banana-kit-apply: the boot animation's unit without its program"

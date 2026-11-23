@@ -95,8 +95,12 @@ if [ -n "$BANANA_RA_CMD" ] && [ "$e" = retroarch ]; then
     bridge=$!
 fi
 
+# the top screen's refresh for this game or system (refresh-for: sway's output mode, put back after; stream A)
+hzwas=
+[ -x "$LIB/refresh-for" ] && [ -n "$BANANA_TOP" ] && hzwas=$("$LIB/refresh-for" sway "$SYSTEM" "$ROM" "$BANANA_TOP")
 "$RUNEMU" "$ROM" -P"$SYSTEM" "$@"
 rc=$?
+[ -n "$hzwas" ] && "$LIB/refresh-for" sway-back "$BANANA_TOP" "$hzwas"
 [ -n "$bridge" ] && kill "$bridge" 2>/dev/null
 
 [ -n "$dark" ] && "$LIB/backlight" on 1 >/dev/null 2>&1

@@ -393,6 +393,10 @@ core_assets "${CN%_libretro.so}" /usr/share/ppsspp/assets "$(sed -n '/^system_di
 # retroarch folder, not ~/.config on the read-only root
 export HOME=/data/retroarch XDG_CONFIG_HOME=/data/retroarch
 MON=$(sed -n '/^video_monitor_index = "\([0-9]\)"/{s//\1/;h};${x;p}' $CFG)
+# the top screen's refresh for this game or system (refresh-for: the quick menu's Refresh tile, refresh.<system>), when
+# the game is on the top screen: RetroArch's KMS driver asked for that rate (unverified on a Thor; stream A, A3)
+HZ=
+[ "${MON:-2}" = 2 ] && [ -x /usr/libexec/banana/refresh-for ] && HZ=$(/usr/libexec/banana/refresh-for "$BANANA_SYSTEM" "$2" 2>/dev/null)
 if [ -n "$BANANA_DRM_LEASE_FD" ]; then
     # the game panel (banana-ui keeps the other panel): RetroArch draws on the panel it was lent (a DRM lease, its
     # only connector, so monitor 1, through banana-leaseshim.so), takes banana-ui's tiles as commands on its stdin,
@@ -400,6 +404,7 @@ if [ -n "$BANANA_DRM_LEASE_FD" ]; then
     # put back below.
     L=/run/banana/retroarch-panel.cfg
     printf 'video_monitor_index = "1"\nstdin_cmd_enable = "true"\n' > $L
+    [ -n "$HZ" ] && echo "video_refresh_rate = \"$HZ.000000\"" >> $L
     [ $ONCE = 1 ] && echo 'savestate_auto_load = "true"' >> $L
     [ -n "$GBASAVE" ] && printf 'savefile_directory = "%s"\nsort_savefiles_enable = "false"\n' $GBASAVE >> $L
     rm -f /run/banana/retroarch.log
@@ -420,6 +425,7 @@ else
     rm -f $FIFO; mkfifo -m 600 $FIFO && exec 3<>$FIFO
     L=/run/banana/retroarch-stdin.cfg
     printf 'stdin_cmd_enable = "true"\n' > $L
+    [ -n "$HZ" ] && echo "video_refresh_rate = \"$HZ.000000\"" >> $L
     [ $ONCE = 1 ] && echo 'savestate_auto_load = "true"' >> $L
     [ -n "$GBASAVE" ] && printf 'savefile_directory = "%s"\nsort_savefiles_enable = "false"\n' $GBASAVE >> $L
     retroarch --config $CFG --appendconfig "$L|$RA$BA$RBA" -L "$CORE" "$2" < $FIFO &

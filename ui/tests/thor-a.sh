@@ -188,3 +188,16 @@ rm -f "$Ta/backlight.log"; echo "500 500" > "$Ta/data/backlight"
 ta_run brighttool "quick Banana Kart DS.nds; press left"
 grep -qx 'set 0 400' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (brightness): the backlight tool wasn't asked 'set 0 400' ($(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null))"; fail=1; }
 rm -f "$Ta/libexec/backlight" "$Ta/backlight.log"
+
+# A3's rest: the quick menu's Refresh rate tile over a game (where refresh-for is: a stand-in here) steps the
+# system's -> 60 -> 120 for this game, kept in per-game-refresh.conf for the launchers (refresh-for's own checks:
+# system/tests/refresh-for-test.sh)
+printf '#!/bin/sh\nexit 0\n' > "$Ta/libexec/refresh-for"; chmod +x "$Ta/libexec/refresh-for"
+rm -f "$Ta/data/per-game-refresh.conf"
+ta_run refreshtile "quick Banana Kart DS.nds; quickstate; press up; press left; press a; quickstate; press a; quickstate"
+rm -f "$Ta/libexec/refresh-for"
+ta_check refreshtile 'quickstate: sel=0 .* refresh=system screenshot'
+ta_check refreshtile 'quickstate: .* refresh=60 screenshot'
+ta_check refreshtile 'quickstate: .* refresh=120 screenshot'
+grep -qx 'Banana Kart DS.nds = 120' "$Ta/data/per-game-refresh.conf" 2>/dev/null || { echo "FAIL thor-a (refresh tile): per-game-refresh.conf has '$(cat "$Ta/data/per-game-refresh.conf" 2>/dev/null)'"; fail=1; }
+rm -f "$Ta/data/per-game-refresh.conf"

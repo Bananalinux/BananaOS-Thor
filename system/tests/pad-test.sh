@@ -99,5 +99,19 @@ check "$(pad_order plugged 2 | tr '\n' ' ')" 'input_player1_joypad_index = "1" i
 grep -q "RBKEYS=.*joypad_index.*input_player2_joypad_index" system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "kept out of retroarch.cfg as the other per-game binds (RBKEYS)"
 grep -q 'po=$(pad_order "$(setting pad_first)"' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch asks it"
 
+echo "Flycast: the Thor's pad's mapping (Flycast's SDL_<name>.cfg; joystick numbers as SDL's line has them)"
+F="buildroot/package/flycast/config/mappings/SDL_AYN Odin2 Gamepad.cfg"
+D="buildroot/package/flycast/config/mappings/SDL_Sony Interactive Entertainment DualSense Wireless Controller.cfg"
+fb() { sed -n "/^\[$2\]/,/^\[/s/^bind[0-9]* = \(.*\):$3\(:0\)\{0,1\}$/\1/p" "$1"; }
+for p in "a btn_a" "b btn_b" "x btn_x" "y btn_y" "leftshoulder btn_z" "rightshoulder btn_c" "start btn_start" "dpup btn_dpad1_up" "dpdown btn_dpad1_down" "dpleft btn_dpad1_left" "dpright btn_dpad1_right"; do
+    set -- $p
+    check "$(fb "$F" digital "$2")" "$(sdl "$1")" "Dreamcast $2 on SDL's $1"
+done
+G=$(sdl guide)
+check "$(fb "$F" combo btn_menu) $(fb "$F" combo btn_escape) $(fb "$F" combo btn_fforward)" "$G,$(sdl y) $G,$(sdl start) $G,5+" "Home + Y its menu, + Start quits, + R2 fast-forward (as ROCKNIX's DualSense file with Guide)"
+check "$(sed -n '/^\[analog\]/,/^\[/p' "$F")" "$(sed -n '/^\[analog\]/,/^\[/p' "$D")" "the sticks and triggers: the same axes as ROCKNIX's file (both pads' kernel order)"
+check "$(sed -n 's/^mapping_name = //p' "$F")" "$(sed -n 's/^[[:space:]]*gamepad-name = "\(.*\)";/\1/p' buildroot/board/thor/dts/qcs8550-ayn-common.dtsi)" "named as the pad (the file Flycast looks for: SDL_ and that name)"
+grep -q 'for f in "$T"/mappings/\*' system/rootfs/usr/libexec/banana/run-flycast; check $? 0 "run-flycast copies the image's mappings onto the card"
+
 echo "pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

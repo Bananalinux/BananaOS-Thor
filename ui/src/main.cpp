@@ -3126,7 +3126,7 @@ int main(int argc, char** argv)
 		}
 		// (the bottom screen's idle dim is a game-panel thing only, so its touch handling is in gamePanel's own sink)
 		// the Home button over a stopped game: back into it
-		if (home.on && isHome(ev.code) && !settingsView.locked()) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }	// (stream D: not past the lock)
+		if (homeResumes(home.on, isHome(ev.code), settingsView.locked())) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }	// (stream D: not past the lock)
 		// (and bananad's idle timers: it doesn't see the buttons the menu holds for itself over the game, Input::grab,
 		// so game.held's time is the last press or touch, at most once a second)
 		if (home.on && ev.type != InputEvent::RELEASE && ev.type != InputEvent::TOUCH_UP && nowMs() - home.told >= 1000)

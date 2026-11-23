@@ -19,6 +19,8 @@ printf '#!/bin/sh\n[ "$1" = caps ] && echo yes\nexit 0\n' > "$Tsm/libexec/vibrat
 printf '#!/bin/sh\ncase $1 in\ninfo) printf "percent=72\\nstate=Discharging\\nhealth=95\\n" ;;\nlimit-caps) echo limit ;;\nesac\nexit 0\n' > "$Tsm/libexec/battery"
 chmod +x "$Tsm/libexec/battery"
 printf '[Interface]\n' > "$Tsm/data/wireguard.conf"
+# (a picture of one's own for stream A's wallpaper rows: with none they have only None to choose)
+mkdir -p "$Tsm/data/wallpapers"; convert -size 64x64 xc:'#336699' "$Tsm/data/wallpapers/sky.png" 2>/dev/null
 # tsm_run <name> <script> [VAR=value ...]: the log in $OUT/thor-smoke-<name>.log
 tsm_run() {
     n=$1; scr=$2; shift 2

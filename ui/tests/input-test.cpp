@@ -120,6 +120,11 @@ int main()
 	banana::inputTicksOn(false); banana::inputTick();
 	expect((int)banana::inputTicks(), 2, "off again");
 	unsetenv("BANANA_PAD_DEV");
+	// Home over a held game puts it back, but never past the lock (stream D's finding)
+	expect(banana::homeResumes(true, true, false), true, "held, Home: back into the game");
+	expect(banana::homeResumes(true, true, true), false, "held and locked: Home doesn't go round the lock");
+	expect(banana::homeResumes(false, true, false), false, "not held: nothing to go back to");
+	expect(banana::homeResumes(true, false, false), false, "another button: not Home");
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

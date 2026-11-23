@@ -85,6 +85,10 @@ namespace banana
 	void inputTick();
 	unsigned inputTicks();
 
+	// the Home button with the menu over a frozen game (held): it puts the game back, unless the menu is locked (stream
+	// D's Lock: the sequence is asked for first, and Home mustn't be a way round it)
+	inline bool homeResumes(bool held, bool homeButton, bool locked) { return held && homeButton && !locked; }
+
 	// the Home button's timing over a game (main.cpp): a tap, pressed and let go with nothing else pressed meanwhile, asks
 	// for the quick menu (2); held two seconds alone, the whole menu (1). Another button (or the stick, the d-pad) pressed
 	// while Home is down makes it a combination - an emulator's hotkey (Home + Start quits RetroArch on the AYN Thor,

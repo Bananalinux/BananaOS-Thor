@@ -85,7 +85,7 @@ grep -q '^app_screen.discord = bottom$' "$TS/data/settings.conf" || { echo "FAIL
 
 # 3 running: discord on the bottom, radio hidden, notes with no window yet; Hide on discord (left, left: act 2 is Hide)
 "$TA/apps" start radio "Radio app" "" top "exec sleep 300"
-"$TA/apps" start notes Notes "" top "exec sleep 300"
+"$TA/apps" start notes Notes "" top "trap 'sleep 1; exit 0' TERM; sleep 300 & wait"
 ta_wait radio; ta_wait notes; R=$(ta_pid radio); N=$(ta_pid notes)
 ta_tree "7 100 DSI-2 1 1" "8 100 DSI-1 2 0" "20 $D DSI-1 2 1" "21 $R DSI-2 banana-hidden 1"
 : > "$TA/sway.log"
@@ -105,7 +105,7 @@ ts_check apps-restart "running: closed sel=0 act=0 | discord:Discord:hidden | no
 ts_check apps-restart "appmask: shown 0 active 3$"
 # Close on notes: down twice to it, right to Close (act 3: the first press arms it, the second closes; the list keeps
 # it as Closing until the tool has ended it); a touch outside the dropdown takes it back up
-ta_run apps-close "$TA_OPEN; press down; press right; press right; press right; quickstate; press a; quickstate; shot apps-armed; press a; running; sleep 1500; running; touch 1 320 470; wait 400; quickstate"
+ta_run apps-close "$TA_OPEN; press down; press right; press right; press right; quickstate; press a; quickstate; shot apps-armed; press a; running; sleep 3000; running; touch 1 320 470; wait 400; quickstate"
 ts_check apps-close "drop=1:3$"
 ts_check apps-close "drop=1:3:armed$"
 ts_check apps-close "quick menu: close notes"

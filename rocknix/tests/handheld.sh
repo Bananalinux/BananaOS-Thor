@@ -69,6 +69,12 @@ nat leds battery; sleep 0.3
 nat leds off; [ "$(cat "$L1/brightness")" = 0 ] || bad "native leds off"
 [ -f "$N/run/leds-battery.pid" ] && bad "the battery's loop outlived leds off"
 nat gpu on; [ "$(cat "$N/sys/class/devfreq/3d00000.gpu/max_freq")" = 1000000000 ] || bad "native gpu boost"
+# a colour chosen with the effect Steady stops a breathing loop still running (it overwrote the level each 0.1 s)
+printf 'leds = red\nleds_effect = breathe\n' > "$N/data/settings.conf"; nat leds red; sleep 0.3
+[ -f "$N/run/leds-effect.pid" ] || bad "native: no breathing to stop"
+printf 'leds = red\nleds_effect = none\n' > "$N/data/settings.conf"; nat leds green low; sleep 0.3
+[ -f "$N/run/leds-effect.pid" ] && { bad "native: the breathing outlived a steady colour"; kill "$(cat "$N/run/leds-effect.pid")"; }
+[ "$(cat "$L1/brightness")" = 64 ] || bad "native steady green low: brightness $(cat "$L1/brightness")"
 # a sleep: the rings dark and every loop gone (the fan's, the battery colour's, the breathing), the fan stopped; then
 # boot's restore brings the fan's loop and the rings back as Settings keeps them
 printf 'fan = moderate\nleds = blue\nleds_effect = breathe\n' > "$N/data/settings.conf"

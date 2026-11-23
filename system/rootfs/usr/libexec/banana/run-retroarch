@@ -149,12 +149,17 @@ fi
 # of 12 px: 24 on the RG DS's 480 lines, 36 on the Plus's 768). Only over the default font or the one Banana set;
 # English: back to the default.
 F=/data/retroarch/.banana-font
+font_lines() { p=$("${BANANA_LIBEXEC:-/usr/libexec/banana}/panel-size" 2>/dev/null); echo "${p#*x}"; }
+font_size() {   # font_size <panel lines>: whole multiples of the font's 12 px (an unknown panel: the RG DS's 24)
+    case $1 in ''|*[!0-9]*) echo 24 ;; 7[0-9][0-9]) echo 36 ;; *) s=$(( $1 / 240 * 12 )); [ "$s" -ge 24 ] && echo "$s" || echo 24 ;; esac
+}
 CJK=/usr/share/banana/rnds/fonts/fusion-pixel-12px-proportional-zh_hans.ttf
 font=$(sed -n 's/^video_font_path = "\(.*\)"/\1/p' $CFG | tail -n 1)
 if [ -z "$font" ] || [ "$font" = "$(cat $F 2>/dev/null)" ]; then
     if [ $want != 0 ] && [ -f $CJK ]; then
-        size=24; grep -qi plus /proc/device-tree/model 2>/dev/null && size=36
-        set_cfg video_font_path $CJK; set_cfg video_font_size $size; echo $CJK > $F
+        # (by the top panel's lines, not the model's name: 24 at 480, 36 at 768, 48 on the AYN Thor's 1080)
+        ph=$(font_lines)
+        set_cfg video_font_path $CJK; set_cfg video_font_size "$(font_size "$ph")"; echo $CJK > $F
     elif [ -n "$font" ]; then
         set_cfg video_font_path ""; set_cfg video_font_size 32; rm -f $F
     fi
@@ -307,7 +312,7 @@ rm -f $BCFG
 BA=
 if [ "$(setting ra_border)" = on ] && [ -n "$BANANA_SYSTEM" ]; then
     BD=/usr/share/banana/borders
-    MODE=$(cat /sys/class/drm/card0-*/modes 2>/dev/null | head -n 1)
+    MODE=$("${BANANA_LIBEXEC:-/usr/libexec/banana}/panel-size" 2>/dev/null)   # (the top panel's, as borders.conf names it)
     read BX BY BW BH <<EOF
 $(awk -v m="$MODE" -v s="$BANANA_SYSTEM" '$1 == m && $2 == s { print $3, $4, $5, $6; exit }' $BD/borders.conf 2>/dev/null)
 EOF

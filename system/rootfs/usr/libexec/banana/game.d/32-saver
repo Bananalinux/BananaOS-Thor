@@ -1,0 +1,9 @@
+#!/bin/sh
+# The battery saver (usr/libexec/banana/battery saver-check: on at the level Settings keeps, off on the charger): while
+# it is on, a game starts on banana-perf's powersave clocks (each cluster capped under its top) instead of its own
+# profile, which banana-perf set just before this hook. (BANANA_RUN, BANANA_PERF: the tests' stand-ins)
+[ -f "${BANANA_RUN:-/run/banana}/saver" ] || exit 0
+case $1 in
+start|resumed) "${BANANA_PERF:-/usr/bin/banana-perf}" powersave >/dev/null 2>&1 ;;
+esac
+exit 0

@@ -2,6 +2,8 @@
 # tools/rocknix-sideload.sh copy each, beside their own list; game-hook and game.d/ are always copied)
 # (stream A: its tools)
 # (stream B: its tools)
+battery
+game-profile
 # (stream C: its tools)
 home-shortcut
 # (stream D: its tools)

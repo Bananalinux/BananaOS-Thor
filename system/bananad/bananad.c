@@ -79,7 +79,8 @@ static struct {
 	int mic_gain;			/* the rk817's microphone preamp, 0..15 (-1: left as it is) */
 	double poweroff_after_min;	/* asleep this long on the battery: the game saved, then a clean shutdown (0: never) */
 	int recorder;			/* the flight recorder (Developer options): everything bananad sees, written to banana/logs/sessions */
-} cfg = { "auto", 5, 8, 10, 1, 2000, 3, "deep", 128, 20, 5, 1, 4, 5, 2, 30, 12, 0, 0 };
+	int standby;			/* sleep without the kernel's suspend: dark and awake (see standby_mode); -1: the board's */
+} cfg = { "auto", 5, 8, 10, 1, 2000, 3, "deep", 128, 20, 5, 1, 4, 5, 2, 30, 12, 0, 0, -1 };
 
 static int devfd[MAXDEV], ndev;
 static void leds_update(void);
@@ -158,6 +159,7 @@ static void load_conf(const char *path)
 		else if (!strcmp(k, "dim_minutes")) cfg.dim_min = atof(v);
 		else if (!strcmp(k, "dim_percent")) cfg.dim_pct = atoi(v);
 		else if (!strcmp(k, "poweroff_after_sleep_minutes")) cfg.poweroff_after_min = atof(v);
+		else if (!strcmp(k, "standby")) cfg.standby = !strcmp(v, "yes") || !strcmp(v, "1");
 		else if (!strcmp(k, "recorder")) cfg.recorder = !strcmp(v, "on") || !strcmp(v, "yes") || !strcmp(v, "1");
 	}
 	fclose(f);
@@ -901,6 +903,19 @@ static void sleep_poweroff(pid_t game, pid_t pg, double asleep)
 	for (;;) pause();	/* init is shutting down: nothing more to do (not a sleep again with the lid shut) */
 }
 
+/* Stand-by: a handheld whose kernel suspend isn't dependable (the AYN Thor: suspend on SM8550 is unproven, ROCKNIX
+ * fakes it; hw.conf's HW_STANDBY=yes, BANANA_STANDBY=1 through hw-env, or "standby = yes" in bananad.conf) sleeps
+ * dark and awake, as on the charger: the panels off, the game stopped, the pre-sleep hooks (radios and sound down, the
+ * fan and the rings off, the clocks at their lowest: sleep.d/40-standby), the buttons and touchscreens held, and woken
+ * by the power button or the lid. With no RTC wake needed, the battery is looked at every 10 s and Power off after
+ * sleeping keeps its time by the clock */
+static int standby_mode(void)
+{
+	if (cfg.standby >= 0) return cfg.standby;
+	const char *e = getenv("BANANA_STANDBY");
+	return e && (!strcmp(e, "1") || !strcmp(e, "yes"));
+}
+
 static void suspend_now(const char *why)
 {
 	if (powering_off()) { static int told; if (!told++) say("no sleep (%s): shutting down", why); return; }
@@ -919,6 +934,7 @@ static void suspend_now(const char *why)
 	sleep_mode();
 	int cycles = 0, rtc_wakes = 0, failures = 0, dark = 0, dark_lid = 0;
 	double asleep = 0, dark_from = 0, led_at = 0;
+	int dark_standby = 0;	/* the dark state began as a stand-by, not on the charger */
 	int dark_cap = -1;	/* the battery when the dark state began (a charger that can't keep up: it falls from there) */
 	const char *woke = "?";
 	/* the lid's sleeps ("lid closed", "lid still closed", "lid closed, the download done"): the lid looked at again
@@ -934,15 +950,24 @@ static void suspend_now(const char *why)
 		 * Dark and awake instead, the game still paused, until the lid opens or the power button is pressed (back as
 		 * from a sleep), or the charger is pulled out (then a real sleep). Since 0.4.2 a power-button sleep too, not
 		 * only the lid's (#8: the light went out when the handheld was put to sleep on the charger). */
-		if (charger_online()) {
+		int chg = charger_online(), standby = standby_mode();
+		if (chg || standby) {
 			/* (no Power off after sleeping here: nothing drains, the charging light would go out, and the handheld is
-			 * picked up charged; unplugged, the deadline starts at the real sleep) */
-			off_at = 0;
+			 * picked up charged; unplugged, the deadline starts at the real sleep, or now in stand-by) */
+			if (chg) off_at = 0;
+			else if (cfg.poweroff_after_min > 0 && !off_at) off_at = time(NULL) + (time_t)(cfg.poweroff_after_min * 60 + 0.5);
 			if (!dark) {
-				dark = 1; dark_from = mono(); dark_lid = lid_closed; dark_cap = battery_capacity();
+				dark = 1; dark_from = mono(); dark_lid = lid_closed; dark_cap = battery_capacity(); dark_standby = !chg;
 				backlights_power(0);
 				inputs_grab(1);
-				sleep_log("%s while charging: dark and awake, so the charging light stays on%s", why, game ? ", game paused" : "");
+				if (chg) sleep_log("%s while charging: dark and awake, so the charging light stays on%s", why, game ? ", game paused" : "");
+				else sleep_log("stand-by (%s): dark and awake, no kernel suspend%s", why, game ? ", game paused" : "");
+			}
+			if (off_at && time(NULL) >= off_at) {
+				inputs_grab(0);
+				asleep = mono() - dark_from;
+				sleep_poweroff(game, pg, asleep);
+				return;
 			}
 			if (mono() >= led_at) {
 				leds_update(); led_at = mono() + 10;	/* (it goes out when the battery is full) */
@@ -950,8 +975,8 @@ static void suspend_now(const char *why)
 				 * level has fallen since the dark state began: a low battery on a good charger (plugged in at 4%, the
 				 * lid shut) charges, and shutting down then cut the game and the charging light for nothing */
 				int cap = battery_capacity();
-				if (cap >= 0 && cap <= cfg.sleep_poweroff_pct && dark_cap >= 0 && cap < dark_cap) {
-					sleep_log("dark on the charger, but the battery is down to %d%%: shutting down", cap);
+				if (cap >= 0 && cap <= cfg.sleep_poweroff_pct && ((!chg && standby) || (dark_cap >= 0 && cap < dark_cap))) {
+					sleep_log("dark %s, but the battery is down to %d%%: shutting down", chg ? "on the charger" : "in stand-by", cap);
 					inputs_grab(0);
 					if (pg > 0) kill(-pg, SIGCONT);	/* the game gets SIGTERM next, to write its saves */
 					shutdown_now("battery empty while charging");
@@ -1059,7 +1084,7 @@ static void suspend_now(const char *why)
 	ignore_power_until = mono() + 1.0;
 	power_down = 0;
 	last_input = mono();
-	if (dark) sleep_log("dark while charging for %.0f s", t_wake - dark_from);
+	if (dark) sleep_log(dark_standby ? "stand-by for %.0f s" : "dark while charging for %.0f s", t_wake - dark_from);
 	sleep_log("awake (%s) after %.0f s asleep%s%s, game and menu back %.1f ms after the kernel", woke, asleep,
 		rtc_wakes ? ", battery checked" : "", cycles - rtc_wakes > 1 ? ", slept again with the lid shut" : "",
 		(t_back - t_wake) * 1000);

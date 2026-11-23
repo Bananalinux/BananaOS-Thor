@@ -7,11 +7,32 @@
 #   mem_used_mb=  mem_total_mb=  mem_pct=
 #   power_mw=<into the battery, negative out of it>   power_state=<Charging | Discharging | Full ...>   battery=<percent>
 #   fan_pct=<the fan's drive, 0-100>
-# (host tests: BANANA_SYS for /sys, BANANA_PROC for /proc, BANANA_RUN)
+#   sysstat --log <file> [seconds]   the same every few seconds (2), a line each onto the file: "<time> name=value...",
+#                                    for comparing settings over a game; until it is stopped (its pid in
+#                                    <run>/sysstat-log.pid; "sysstat --log stop" stops it)
+# (host tests: BANANA_SYS for /sys, BANANA_PROC for /proc, BANANA_RUN; BANANA_LOG_COUNT: that many lines, then done)
 SYS=${BANANA_SYS:-/sys}
 PROC=${BANANA_PROC:-/proc}
 RUN=${BANANA_RUN:-/run/banana}
 rd() { [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null && printf '%s' "$v"; }
+if [ "$1" = --log ]; then
+    [ -f "$RUN/sysstat-log.pid" ] && kill "$(cat "$RUN/sysstat-log.pid")" 2>/dev/null; rm -f "$RUN/sysstat-log.pid"
+    [ "$2" = stop ] && exit 0
+    f=${2:?usage: sysstat --log <file> [seconds] | --log stop}; s=${3:-2}
+    case $s in ''|*[!0-9.]*) s=2 ;; esac
+    mkdir -p "$RUN" "$(dirname "$f")" 2>/dev/null
+    (
+        n=0
+        while :; do
+            echo "$(date +%H:%M:%S) $("$0" | tr '\n' ' ')" >> "$f"
+            n=$((n + 1)); [ -n "$BANANA_LOG_COUNT" ] && [ "$n" -ge "$BANANA_LOG_COUNT" ] && break
+            sleep "$s"
+        done
+        rm -f "$RUN/sysstat-log.pid"
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! > "$RUN/sysstat-log.pid"
+    exit 0
+fi
 
 # the CPU: busy time since the last call (the first call has nothing to compare with and says nothing)
 if [ -r "$PROC/stat" ] && IFS=' ' read -r _ u n s i w q sq st _ < "$PROC/stat"; then

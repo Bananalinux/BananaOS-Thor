@@ -389,6 +389,7 @@ namespace banana
 		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES,
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
+			BATTERY,
 			// (stream C: its pages, each "NAME,")
 			CONTROLS,
 			// (stream D: its pages, each "NAME,")
@@ -402,6 +403,24 @@ namespace banana
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		// Sleep & power > Battery (settings_battery.cpp): the AYN Thor's battery page, and the history's sample each minute
+		static bool batteryPage();
+		static void batterySample();
+		static std::string batteryToolPath();	// ("" where there is none)
+		static bool batteryLimit();	// the kernel can stop charging at a level
+		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
+		void openBattery();
+		std::string batteryState() const;
+	private:
+		Result pressBattery(Key k);
+		void renderBattery();
+		std::map<std::string, std::string> batInfo;
+		struct BatPoint { long t = 0; int pct = 0; bool chg = false; };
+		std::vector<BatPoint> batHist;	// (the day's history: time, percent, charging)
+		struct BatGame { std::string rom, sys, name; long secs = 0, mwh = 0; double hours = 0; };
+		std::vector<BatGame> batGames;
+		int batSel = 0;
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)

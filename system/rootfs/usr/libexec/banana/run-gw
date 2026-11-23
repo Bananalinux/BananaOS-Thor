@@ -32,7 +32,8 @@ SIDE=0
 if echo "$DISPLAYS" | grep -q 'tag="screen_left"'; then
     SIDE=1
 fi
-MODE=$(cat /sys/class/drm/card0-DSI-*/modes 2>/dev/null | head -n 1)
+# (the top panel as the game sees it: panel-size, the longer side first; the AYN Thor's are portrait in the kernel)
+MODE=$("${BANANA_LIBEXEC:-/usr/libexec/banana}/panel-size" 2>/dev/null)
 PW=${MODE%x*}
 PH=${MODE#*x}
 if [ -z "$PW" ] || [ -z "$PH" ]; then

@@ -1212,6 +1212,23 @@ namespace banana
 			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
 		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")
+		{
+			std::string most;
+			const std::string m = memoryLine(&most);
+			if (!m.empty()) add("System", "gear", "Memory", most.c_str(), "", "memory", { m }, { "" }, Item::INFO);
+		}
+		if (batteryLimit())
+		{
+			add("Sleep & power", "moon", "Charge limit", "Charging stops at this level: a battery kept below full lasts more years.", menu, "charge_limit", { "80%", "85%", "90%", "Full" }, { "80", "85", "90", "100" });
+			items.back().hints = { "Best for a handheld that lives on the charger.", "Charging stops at 85%.", "Charging stops at 90%.", "No limit: charged to full." };
+		}
+		if (batteryPage())
+		{
+			add("Sleep & power", "moon", "Battery saver", "Low on battery: the stick lights off and games on lower clocks, until the charger is in.", menu, "battery_saver", { "Off", "At 15%", "At 20%", "At 30%" }, { "off", "15", "20", "30" });
+			items.back().hints = { "Never on by itself.", "On at 15% on the battery.", "On at 20% on the battery.", "On at 30% on the battery." };
+		}
+		if (batteryPage()) add("Sleep & power", "moon", "Battery", "The charge, the battery's health, the last day and what each game draws.", "", "battery_page", {}, {}, Item::PAGE);
 		// (stream C: its rows; they come last on their page unless ORDER names them)
 		// (Other systems > Buttons > Layout: which face button is RetroArch's A in every system's games; run-retroarch, so
 		// not as ROCKNIX's frontend, whose games run-rocknix starts)
@@ -1371,6 +1388,7 @@ namespace banana
 	void Settings::refreshInfo()
 	{
 		{ const char* tv = getenv("BANANA_VERSION"); version = tv ? tv : readLine("/etc/banana/version"); }	// (the tests: as the update script)
+		for (Item& it : items) if (it.key == "memory" && it.kind == Item::INFO && !it.names.empty()) it.names[0] = memoryLine(&it.help);	// (stream B: System > Memory, now)
 		slot = readLine("/run/banana/slot");
 		{ const char* tb = getenv("BANANA_BOARD"); board = tb ? tb : readLine("/etc/banana/board"); }
 		std::string model;
@@ -1582,6 +1600,7 @@ namespace banana
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
 		// (stream B: what its rows do when changed)
+		if (it.key == "charge_limit" && !batteryToolPath().empty()) spawn(batteryToolPath().c_str(), "limit", v.c_str());
 		// (stream C: what its rows do when changed)
 		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
 		// (stream D: what its rows do when changed)
@@ -1681,6 +1700,7 @@ namespace banana
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
 			// (stream B: its PAGE rows that open a page of their own)
+			if (it.key == "battery_page") { openBattery(); return MOVED; }
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
 			// (stream D: its PAGE rows that open a page of their own)
@@ -1930,6 +1950,7 @@ namespace banana
 		if (page == PCGAMES) return pressPc(k);
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
+		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
 		if (page == CONTROLS) return pressControls(k);
 		// (stream D: its pages' buttons)
@@ -3141,6 +3162,7 @@ namespace banana
 		if (page == PCGAMES) { renderPc(); return; }
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
+		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
 		if (page == CONTROLS) { renderControls(); return; }
 		// (stream D: its pages drawn)

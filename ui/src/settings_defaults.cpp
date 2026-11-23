@@ -83,6 +83,8 @@ namespace banana
 			{ "refresh_top", "auto", TEXT, nullptr, 0, 0 },
 			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
 			// (stream B: its keys)
+			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
+			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },
 			// (stream C: its keys)
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },
 			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },

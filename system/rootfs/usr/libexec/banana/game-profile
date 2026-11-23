@@ -1,0 +1,67 @@
+#!/bin/sh
+# A game's own profile: the fan, the stick lights (and, once stream A's pieces are in, the top screen's refresh rate
+# and the brightness) kept for one game and put in force while it plays (game.d/31-profile), the owner's own settings
+# back when it ends. Its performance mode stays where it was (per-game-perf.conf, banana-perf).
+#   game-profile set <rom> <key>=<value>...   keep these for the game (keys: fan, leds, leds_level, refresh,
+#                                             brightness; an empty value drops the key)
+#   game-profile get <rom>                    its keys, a "key=value" a line (nothing: no profile)
+#   game-profile clear <rom>                  no profile any more
+#   game-profile apply <rom>                  (the hook, a game's start) the profile in force, if it has one
+#   game-profile restore                      (the hook, its end) the owner's settings back, if a profile was applied
+# refresh is kept for stream A's refresh rate (A3: "refresh" per game) and brightness for its backlight push/pop: both
+# are stored and listed, not applied yet.
+# The profiles: <data>/game-profiles.conf, "<rom>\tkey=value key=value". (host tests: BANANA_DATA, BANANA_RUN,
+# BANANA_LIBEXEC for handheld)
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LX=${BANANA_LIBEXEC:-/usr/libexec/banana}
+F=$DATA/game-profiles.conf
+conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+line() { awk -F'\t' -v r="$1" '$1 == r { l = $2 } END { print l }' "$F" 2>/dev/null; }
+valid() {   # valid <key> <value>
+    case $1 in
+    fan) case $2 in quiet|moderate|aggressive|custom) ;; *) return 1 ;; esac ;;
+    leds) case $2 in off|battery|system|yellow|red|green|blue|purple|pink|cyan|white) ;; *) return 1 ;; esac ;;
+    leds_level) case $2 in low|medium|high) ;; *) return 1 ;; esac ;;
+    refresh) case $2 in 60|120) ;; *) return 1 ;; esac ;;
+    brightness) case $2 in [0-9]|[1-9][0-9]|100) ;; *) return 1 ;; esac ;;
+    *) return 1 ;;
+    esac
+}
+case $1 in
+set)
+    rom=$2; [ -n "$rom" ] || exit 2; shift 2
+    cur=$(line "$rom")
+    for kv; do
+        k=${kv%%=*}; v=${kv#*=}
+        [ -z "$v" ] || valid "$k" "$v" || { echo "game-profile: $kv?" >&2; exit 2; }
+        cur=$(for w in $cur; do [ "${w%%=*}" = "$k" ] || printf '%s ' "$w"; done; [ -n "$v" ] && printf '%s' "$k=$v")
+        cur=$(echo $cur)
+    done
+    mkdir -p "$DATA"
+    { awk -F'\t' -v r="$rom" '$1 != r' "$F" 2>/dev/null; [ -n "$cur" ] && printf '%s\t%s\n' "$rom" "$cur"; } > "$F.new" && mv -f "$F.new" "$F"
+    ;;
+get)
+    for w in $(line "$2"); do echo "$w"; done
+    ;;
+clear)
+    [ -f "$F" ] && { awk -F'\t' -v r="$2" '$1 != r' "$F" > "$F.new" && mv -f "$F.new" "$F"; }
+    ;;
+apply)
+    rm -f "$RUN/game-profile"
+    p=$(line "$2"); [ -n "$p" ] || exit 0
+    mkdir -p "$RUN"; echo "$p" > "$RUN/game-profile"
+    fan=; leds=; lvl=
+    for w in $p; do case ${w%%=*} in fan) fan=${w#*=} ;; leds) leds=${w#*=} ;; leds_level) lvl=${w#*=} ;; esac; done
+    [ -n "$fan" ] && "$LX/handheld" fan "$fan"
+    if [ -n "$leds" ] || [ -n "$lvl" ]; then "$LX/handheld" leds "${leds:-$(conf leds)}" $lvl; fi
+    ;;
+restore)
+    [ -f "$RUN/game-profile" ] || exit 0
+    p=$(cat "$RUN/game-profile"); rm -f "$RUN/game-profile"
+    case " $p" in *" fan="*) f=$(conf fan); "$LX/handheld" fan "${f:-quiet}" ;; esac
+    case " $p" in *" leds="*|*" leds_level="*) l=$(conf leds); "$LX/handheld" leds "${l:-system}" ;; esac
+    ;;
+*) echo "game-profile set <rom> key=value... | get <rom> | clear <rom> | apply <rom> | restore" >&2; exit 2 ;;
+esac
+exit 0

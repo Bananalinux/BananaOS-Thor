@@ -453,6 +453,7 @@ namespace banana
 		void renderStorage();
 		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
 		int lkMode = 0;
+		int lkWrong = 0; double lkWaitUntil = 0;	// (wrong sequences in a row; no try before this time: guessing slowed)
 		bool lkChild = false;
 		bool lkPassed = false;	// (a child's handheld: the lock answered since Settings opened)
 		Page lkBack = LIST;	// (and the page that was asked for)

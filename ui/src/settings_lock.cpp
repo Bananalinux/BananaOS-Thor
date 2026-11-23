@@ -71,8 +71,20 @@ namespace banana
 			lkSeq.clear();
 			if (lkMode == 0 || lkMode == 1 || lkMode == 4)
 			{
+				// (after the third wrong one in a row, each try waits: 5 s, then twice as long, a minute at most; 4 presses
+				// of 10 buttons are 10 000 sequences, which a child would otherwise go through in an afternoon)
+				timespec ts;
+				clock_gettime(CLOCK_MONOTONIC, &ts);
+				const double t = ts.tv_sec + ts.tv_nsec / 1e9;
+				if (t < lkWaitUntil)
+				{
+					if (log) log("lock: too soon");
+					lkMsg = "Wait " + std::to_string((int)(lkWaitUntil - t) + 1) + " s, then try again.";
+					return MOVED;
+				}
 				if (lockRun(data, "check", s) == 0)
 				{
+					lkWrong = 0; lkWaitUntil = 0;
 					if (log) log("lock: right");
 					if (lkMode == 0) { lkHeld = false; page = LIST; mOpen = false; return CLOSED; }
 					if (lkMode == 4) { lkChild = false; lkPassed = true; page = lkBack; lkMsg.clear(); return MOVED; }	// (a child's handheld: Settings, now)
@@ -81,6 +93,12 @@ namespace banana
 				}
 				if (log) log("lock: wrong");
 				lkMsg = "That isn't it. Try again.";
+				if (++lkWrong >= 3)
+				{
+					const int wait = std::min(60, 5 << std::min(4, lkWrong - 3));
+					lkWaitUntil = t + wait;
+					lkMsg = "That isn't it. Try again in " + std::to_string(wait) + " s.";
+				}
 				return MOVED;
 			}
 			if (lkMode == 2)

@@ -296,3 +296,13 @@ grep -qx "title=A backup is on the card" "$Td/run/notices/"*.n 2>/dev/null || { 
 td_run offer-none "backupoffer"
 td_check offer-none "backupoffer: none"
 rm -f "$Td/libexec/notify"
+
+# ---- the lock slows guessing: after three wrong sequences the right one is refused until the wait is over ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+td_run lock-slow "lockstart; press a; press start; press a; press start; press a; press start; press up; press down; press a; press b; press start; lockstate"
+[ "$(grep -c 'lock: wrong' "$OUT/thor-d-lock-slow.log")" = 3 ] || { echo "FAIL thor-d: three wrong sequences: $(grep -c 'lock: wrong' "$OUT/thor-d-lock-slow.log")"; fail=1; }
+td_check lock-slow "lock: too soon"
+td_check lock-slow "lockstate: held=1"
+td_not lock-slow "lock: right"
+rm -f "$Td/data/lock.conf"

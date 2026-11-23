@@ -191,6 +191,12 @@ namespace banana
 		return o && *o ? o : "/usr/libexec/banana/rocknix-options";
 	}
 
+	static bool sameNs(const char* pid)
+	{
+		char a[64] = "", b[64] = "";
+		const ssize_t n = readlink("/proc/self/ns/pid", a, sizeof a - 1), m = readlink((std::string("/proc/") + pid + "/ns/pid").c_str(), b, sizeof b - 1);
+		return n < 0 || m < 0 || (n == m && !memcmp(a, b, (size_t)n));	// (unreadable: as before)
+	}
 	// bananad re-reads its settings on SIGHUP
 	static void poke(const char* comm)
 	{
@@ -199,7 +205,9 @@ namespace banana
 		while (dirent* e = readdir(d))
 		{
 			if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-			if (readLine(std::string("/proc/") + e->d_name + "/comm") == comm) kill(atoi(e->d_name), SIGHUP);
+			// (only one of this system's: the same PID namespace as the menu. The host tests' menus signalled the sleep
+			// test's bananad in its namespace too, which turned its sleeps into failed suspends)
+			if (readLine(std::string("/proc/") + e->d_name + "/comm") == comm && sameNs(e->d_name)) kill(atoi(e->d_name), SIGHUP);
 		}
 		closedir(d);
 	}

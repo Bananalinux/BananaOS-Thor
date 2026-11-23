@@ -75,6 +75,12 @@ namespace banana
 	// the right stick and the triggers read too while a page shows them (they are masked off otherwise: a stick that
 	// jitters at rest woke the idle menu ~110 times a second, the RG DS Plus's)
 	void inputRawAxes(bool on);
+	// Settings > System > Menu ticks (off by default): a press in the menu felt as a short tick of the pad's motor (the
+	// first device that vibrates, FF_PERIODIC; BANANA_PAD_DEV: another /dev/input). inputTick() plays one while on and
+	// counts it (inputTicks() reads the count: the tests', where there is no motor)
+	void inputTicksOn(bool on);
+	void inputTick();
+	unsigned inputTicks();
 
 	// the Home button's timing over a game (main.cpp): a tap, pressed and let go with nothing else pressed meanwhile, asks
 	// for the quick menu (2); held two seconds alone, the whole menu (1). Another button (or the stick, the d-pad) pressed

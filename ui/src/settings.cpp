@@ -1192,7 +1192,8 @@ namespace banana
 		// (Home + a button, the owner's shortcuts in games: the buttons RetroArch's profile leaves free, home-shortcut)
 		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd" }); }
 		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
-		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" }); }
+		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" });
+			add(S, "gamepad", "Menu ticks", "A short tick of the motor at each press in the menu.", menu, "vibration_ticks", { "Off", "On" }, { "off", "on" }); }
 		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
 		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
@@ -1541,6 +1542,7 @@ namespace banana
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
 		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
+		if (it.key == "vibration_ticks") inputTicksOn(v == "on");
 		// (stream D: what its rows do when changed)
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{

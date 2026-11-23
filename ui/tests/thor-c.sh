@@ -92,7 +92,7 @@ tc_not shortcuts-rgds 'home_'
 # "vibration set <level>"
 printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\necho "$@" >> "%s/vib.calls"\n' "$Tc" > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
 rm -f "$Tc/vib.calls"; sed -i '/^vibration *=/d' "$Tc/data/settings.conf"
-tc_run vibration "home 0; section System; press up; press up; press up; rowstate; press right; rowstate"
+tc_run vibration "home 0; section System; press up; press up; press up; press up; rowstate; press right; rowstate"
 tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|Medium|choice'
 tc_check vibration 'rowstate: row sel=[0-9]* System|Vibration|vibration|[^|]*|High|choice'
 i=0; while [ ! -s "$Tc/vib.calls" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
@@ -157,3 +157,15 @@ tc_check pckeys 'pcstate: level=1 .* row=4 rows=play|preset:Balanced|hud:Off|d3d
 tc_check pckeys 'pcstate: level=1 .* row=4 .*keys:WASD and mouse|'
 tc_check pckeys 'pcstate: level=1 .* row=4 .*keys:Arrows and mouse|'
 grep -qx 'keys = arrows' "$tc_pc/Alpha.pc" || { echo "FAIL thor-c (pckeys): Alpha.pc: $(tr '\n' '|' < "$tc_pc/Alpha.pc")"; fail=1; }
+
+# C5: Menu ticks (beside Vibration, where there is a motor): off by default, no tick; on, each press ticks
+printf '#!/bin/sh\n[ "$1" = caps ] && { echo yes; exit 0; }\n' > "$Tc/libexec/vibration"; chmod +x "$Tc/libexec/vibration"
+sed -i '/^vibration_ticks *=/d' "$Tc/data/settings.conf"
+tc_run ticks "home 0; section System; press up; press up; press up; tickstate; rowstate; press right; rowstate; press down; press up; tickstate"
+tc_check ticks 'tickstate: 0'
+tc_check ticks 'rowstate: row sel=[0-9]* System|Menu ticks|vibration_ticks|[^|]*|Off|choice'
+tc_check ticks 'rowstate: row sel=[0-9]* System|Menu ticks|vibration_ticks|[^|]*|On|choice'
+tc_check ticks 'tickstate: 2'
+tc_run ticks2 "home 0; press right; tickstate"
+tc_check ticks2 'tickstate: 1'
+sed -i '/^vibration_ticks *=/d' "$Tc/data/settings.conf"; rm -f "$Tc/libexec/vibration"

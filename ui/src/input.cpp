@@ -96,6 +96,46 @@ namespace banana
 		return 0;
 	}
 
+	static bool ticksOn = false;
+	static unsigned tickCount = 0;
+	static int tickFd = -2, tickId = -1;	// (-2: not looked for yet)
+	void inputTicksOn(bool on) { ticksOn = on; }
+	unsigned inputTicks() { return tickCount; }
+	void inputTick()
+	{
+		if (!ticksOn) return;
+		tickCount++;
+		if (tickFd == -2)
+		{
+			// the motor: the first event device with a periodic effect, its 12 ms tick uploaded once
+			tickFd = -1;
+			const char* dir = getenv("BANANA_PAD_DEV");
+			std::string base = dir && *dir ? dir : "/dev/input";
+			if (DIR* d = opendir(base.c_str()))
+			{
+				while (dirent* e = readdir(d))
+				{
+					if (strncmp(e->d_name, "event", 5)) continue;
+					int fd = ::open((base + "/" + e->d_name).c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+					if (fd < 0) continue;
+					unsigned long ff[FF_MAX / (8 * sizeof(long)) + 1] = {};
+					ff_effect fx = {};
+					fx.type = FF_PERIODIC; fx.id = -1;
+					fx.u.periodic.waveform = FF_SINE; fx.u.periodic.period = 10; fx.u.periodic.magnitude = 0x5000;
+					fx.replay.length = 12;
+					if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof ff), ff) >= 0 && testBit(ff, FF_PERIODIC) && ioctl(fd, EVIOCSFF, &fx) == 0)
+					{ tickFd = fd; tickId = fx.id; break; }
+					::close(fd);
+				}
+				closedir(d);
+			}
+		}
+		if (tickFd < 0) return;
+		input_event ev = {};
+		ev.type = EV_FF; ev.code = (unsigned short)tickId; ev.value = 1;
+		if (::write(tickFd, &ev, sizeof ev) < 0) { ::close(tickFd); tickFd = -2; }	// (the pad went: looked for again next time)
+	}
+
 	PadView& inputPad() { static PadView v; return v; }
 	static Input* live = nullptr;	// (the one open now: inputRawAxes reaches its devices)
 	static bool rawOn = false;

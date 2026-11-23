@@ -280,7 +280,7 @@ fi
 # Thor OLED theme's fades
 . "$HERE/tests/setup-thor.sh"
 # the Thor against Android (docs/THOR-VS-ANDROID.md): each stream's checks in a script of its own
-for thorx in a b c d; do . "$HERE/tests/thor-$thorx.sh"; done
+for thorx in a b c d smoke; do . "$HERE/tests/thor-$thorx.sh"; done
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,
 # kept in ROCKNIX's settings as EmulationStation keeps them

@@ -37,7 +37,7 @@ namespace banana
 	const Settings::HomeShortcut Settings::HOME_SHORTCUTS[7] = {
 		{ BTN_DPAD_UP, "up", "Home + Up", "brighter" }, { BTN_DPAD_DOWN, "down", "Home + Down", "dimmer" },
 		{ BTN_DPAD_LEFT, "left", "Home + Left", "off" }, { BTN_DPAD_RIGHT, "right", "Home + Right", "off" },
-		{ BTN_SELECT, "select", "Home + Select", "screenshot" }, { BTN_THUMBL, "l3", "Home + L3", "off" }, { BTN_THUMBR, "r3", "Home + R3", "off" },
+		{ BTN_SELECT, "select", "Home + Select", "screenshot" }, { BTN_THUMBL, "l3", "Home + L3", "strip" }, { BTN_THUMBR, "r3", "Home + R3", "off" },
 	};
 
 	// a tool of usr/libexec/banana (BANANA_LIBEXEC: the tests' stand-in directory)
@@ -282,7 +282,7 @@ namespace banana
 {
 	// ---- Settings > System > Pads > Remap buttons: any button as any other, for a system's games or one game ----
 	// banana/remap.conf, a line a system or a game ("<system> <from>=<to> ...", "<system>/<ROM file> ..."), which
-	// game.d/42-remap hands to banana-pad remap as the game starts. The buttons by evdev code, as the pad sends them
+	// game.d/41-remap hands to banana-pad remap as the game starts. The buttons by evdev code, as the pad sends them
 	static const struct { int code; const char* name; } REMAP_KEYS[] = {
 		{ BTN_EAST, "A (right)" }, { BTN_SOUTH, "B (bottom)" }, { BTN_NORTH, "X (top)" }, { BTN_WEST, "Y (left)" },
 		{ BTN_TL, "L" }, { BTN_TR, "R" }, { BTN_THUMBL, "L3" }, { BTN_THUMBR, "R3" }, { BTN_SELECT, "Select" }, { BTN_START, "Start" },
@@ -325,16 +325,27 @@ namespace banana
 	}
 
 	// the scope's line in remap.conf as each button's target
+	// a remap.conf line as its scope and its pairs: "<scope>\t<pairs>" (a game's file name has spaces: No-Intro's
+	// "Super Mario World (USA).sfc"); a line without a tab (none were written so) is "<scope> <pairs>"
+	static void remapLine(const std::string& ln, std::string& key, std::string& pairs)
+	{
+		size_t t = ln.find('\t');
+		if (t == std::string::npos) t = ln.find(' ');
+		key = ln.substr(0, t);
+		pairs = t == std::string::npos ? std::string() : ln.substr(t + 1);
+	}
+
 	void Settings::remapLoad()
 	{
 		remapTo.assign(REMAP_N, -1);
 		if (remapScope < 0 || remapScope >= (int)remapScopes.size()) return;
 		std::ifstream in(data + "/remap.conf");
-		std::string k, ln;
+		std::string k, pairs, ln;
 		while (std::getline(in, ln))
 		{
-			std::istringstream is(ln);
-			if (!(is >> k) || k != remapScopes[remapScope].first) continue;
+			remapLine(ln, k, pairs);
+			if (k != remapScopes[remapScope].first) continue;
+			std::istringstream is(pairs);
 			for (std::string p; is >> p; )
 			{
 				const int from = atoi(p.c_str()), to = atoi(p.c_str() + p.find('=') + 1);
@@ -351,18 +362,18 @@ namespace banana
 		const std::string key = remapScopes[remapScope].first, path = data + "/remap.conf";
 		std::string out, ln, line;
 		for (int i = 0; i < REMAP_N; i++)
-			if (remapTo[i] >= 0 && remapTo[i] != i) line += " " + std::to_string(REMAP_KEYS[i].code) + "=" + std::to_string(REMAP_KEYS[remapTo[i]].code);
+			if (remapTo[i] >= 0 && remapTo[i] != i) line += (line.empty() ? "" : " ") + std::to_string(REMAP_KEYS[i].code) + "=" + std::to_string(REMAP_KEYS[remapTo[i]].code);
 		{
 			std::ifstream in(path);
 			while (std::getline(in, ln))
 			{
-				std::istringstream is(ln);
-				std::string k;
-				if ((is >> k) && k == key) continue;
+				std::string k, pairs;
+				remapLine(ln, k, pairs);
+				if (k == key) continue;
 				out += ln + "\n";
 			}
 		}
-		if (!line.empty()) out += key + line + "\n";
+		if (!line.empty()) out += key + "\t" + line + "\n";
 		{ std::ofstream f(path + ".new"); f << out; }
 		rename((path + ".new").c_str(), path.c_str());
 	}

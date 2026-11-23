@@ -100,14 +100,14 @@ check "$(keys "$T/out")" "108=1 108=1" "arrows: the d-pad's down and the stick's
 check "$(BANANA_PAD_DEV=$T/dev "$P" mouse 2>&1; echo $?)" "banana-pad: no pad with a right stick
 1" "no pad: says so and ends"
 
-echo "game.d/41-mouse: started for the browser and PC games while stick_mouse is on, stopped at the end and under the menu"
-M=system/rootfs/usr/libexec/banana/game.d/41-mouse
+echo "game.d/42-mouse: started for the browser and PC games while stick_mouse is on, stopped at the end and under the menu"
+M=system/rootfs/usr/libexec/banana/game.d/42-mouse
 mkdir -p "$T/mx" "$T/md" "$T/mr"
 printf '#!/bin/sh
 echo "$@" >> "%s/mouse.calls"
 exec sleep 30
 ' "$T" > "$T/mx/banana-pad"; chmod +x "$T/mx/banana-pad"
-hook() { BANANA_LIBEXEC=$T/mx BANANA_DATA=$T/md BANANA_RUN=$T/mr sh "$M" "$@"; }
+hook() { BANANA_LIBEXEC=$T/mx BANANA_DATA=$T/md BANANA_RUN=$T/mr sh "$M" "$@"; sleep 0.2; }	# (the stand-in started in the background writes its line)
 alive() { [ -n "$1" ] && [ -r "/proc/$1/stat" ] && [ "$(cut -d" " -f3 "/proc/$1/stat")" != Z ] && echo alive || echo gone; }
 running() { [ -f "$T/mr/pad-mouse.pid" ] && kill -0 "$(cat "$T/mr/pad-mouse.pid")" 2>/dev/null && echo yes || echo no; }
 echo "stick_mouse = off" > "$T/md/settings.conf"
@@ -142,8 +142,23 @@ print(sum(1 for i in range(0, len(d), 24) if struct.unpack("llHHi", d[i:i + 24])
 check "$(BANANA_PAD_DEV=$T/dev "$P" remap "304=305" 2>&1; echo $?)" "banana-pad: no pad
 1" "no pad: says so and ends"
 
-echo "game.d/42-remap: only for a mapping that changes something, let go under the menu and taken again, never on ROCKNIX"
-H=system/rootfs/usr/libexec/banana/game.d/42-remap
+echo "the remapper's rumble: a game's plays and stops on the uinput pad as the real pad's effect numbers"
+# (EV_FF events as a game writes them: effect 0 played, effect 1 never uploaded, the gain, effect 0 stopped)
+python3 -I -c '
+import struct, sys
+with open(sys.argv[1], "wb") as f:
+    for c, v in ((0, 1), (1, 1), (0x60, 0x7000), (0x61, 0), (0, 0)):
+        f.write(struct.pack("llHHi", 0, 0, 0x15, c, v))
+' "$T/ffin"
+BANANA_PAD_FFIN=$T/ffin BANANA_PAD_FFOUT=$T/ffout BANANA_PAD_FFMAP="0=3 2=5" "$P" remap "304=305"
+check "$(python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+print(" ".join("%d:%d=%d" % (t, c, v) for _, _, t, c, v in (struct.unpack("llHHi", d[i:i + 24]) for i in range(0, len(d), 24))))' "$T/ffout")" \
+    "21:3=1 21:96=28672 21:97=0 21:3=0" "effect 0 is the pad's 3, played and stopped; one never uploaded dropped; gain and autocentre as they are"
+
+echo "game.d/41-remap: only for a mapping that changes something, let go under the menu and taken again, never on ROCKNIX"
+H=system/rootfs/usr/libexec/banana/game.d/41-remap
 mkdir -p "$T/rx" "$T/rd" "$T/rr"
 cat > "$T/rx/banana-pad" <<B
 #!/bin/sh
@@ -154,7 +169,10 @@ trap 'echo term >> "$T/remap.calls"; exit 0' TERM
 while :; do sleep 0.05; done
 B
 chmod +x "$T/rx/banana-pad"
-rhook() { BANANA_LIBEXEC=$T/rx BANANA_DATA=$T/rd BANANA_RUN=$T/rr sh "$H" "$@"; sleep 0.3; }
+# (umount a stand-in that says what it was asked; /proc/mounts a file: the pad's node bound over, and other mounts)
+mkdir -p "$T/rbin"; printf '#!/bin/sh\necho "$*" >> "%s/umount.calls"\n' "$T" > "$T/rbin/umount"; chmod +x "$T/rbin/umount"
+printf '/dev/mmcblk0p2 /data exfat rw 0 0\ndevtmpfs /dev/input/event3 devtmpfs rw 0 0\ndevtmpfs /dev devtmpfs rw 0 0\n' > "$T/mounts"
+rhook() { PATH=$T/rbin:$PATH BANANA_MOUNTS=$T/mounts BANANA_LIBEXEC=$T/rx BANANA_DATA=$T/rd BANANA_RUN=$T/rr sh "$H" "$@"; sleep 0.3; }
 rcalls() { tr '\n' '|' 2>/dev/null < "$T/remap.calls"; rm -f "$T/remap.calls"; }
 # (the old one's TERM and the new one's start come in either order: compared sorted)
 rsorted() { sort 2>/dev/null < "$T/remap.calls" | tr '\n' '|'; rm -f "$T/remap.calls"; }
@@ -172,6 +190,37 @@ printf 'snes 304=304\n' > "$T/rd/remap.conf"; rhook held snes /roms/snes/Zelda.s
 check "$(rcalls) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "usr1|term| " "back to the identity while held: no remapper after"
 rhook end snes x; rcalls >/dev/null
 BANANA_ROCKNIX=1 rhook start snes /roms/snes/Zelda.sfc; check "[$(rcalls)]" "[]" "never on ROCKNIX"
+printf 'snes/Super Mario World (USA).sfc\t310=311\nsnes\t304=305\n' > "$T/rd/remap.conf"
+rhook start snes "/roms/snes/Super Mario World (USA).sfc"; check "$(rcalls)" "remap 310=311|" "a game whose name has spaces: its own line (a tab after the name)"
+rhook start snes /roms/snes/Zelda.sfc; check "$(rsorted)" "remap 304=305|term|" "and another game of the system: the system's"
+rhook end snes x; rcalls >/dev/null
+# (stream D's finding: a banana-pad killed outright leaves /dev/null bound over the pad's node; the hook undoes it)
+printf 'snes 304=305\n' > "$T/rd/remap.conf"; rm -f "$T/umount.calls"
+rhook start snes /roms/snes/Zelda.sfc; rcalls >/dev/null
+check "$(cat "$T/umount.calls" 2>/dev/null)" "-l /dev/input/event3" "a start undoes a bind left over the pad's node (only that one)"
+rm -f "$T/umount.calls"; kill -9 "$(cat "$T/rr/pad-remap.pid")"; sleep 0.2
+rhook end snes /roms/snes/Zelda.sfc
+check "$(cat "$T/umount.calls" 2>/dev/null) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "-l /dev/input/event3 " "banana-pad killed with -9: the end still undoes the bind"
+grep -q 'remap_unbind_stale(dir);' system/pad/banana-pad.c; check $? 0 "banana-pad remap undoes a left-over bind before it looks for the pad"
+
+echo "the stick-as-a-mouse beside a remap (review finding): the remapper first, its clone the mouse's pad"
+check "$(ls system/rootfs/usr/libexec/banana/game.d | grep -E 'remap|mouse' | tr '\n' ' ')" "41-remap 42-mouse " "the remapper's hook runs before the mouse's (game-hook: by name)"
+check "$("$P" pick "s sb sc")" "2" "the remapper's clone wins over the real pad"
+check "$("$P" pick "sb s")" "1" "a pad another holds (the remapper's grab) is passed over"
+check "$("$P" pick "b sb")" "-1" "only held ones: none"
+check "$("$P" pick "s s")" "0" "no remap: the first with a right stick, as before"
+grep -q 'UI_SET_PHYS, REMAP_PHYS' system/pad/banana-pad.c; check $? 0 "the clone says it is one (its phys)"
+
+echo "the menu gone mid-game (a crash): banana-ui-session ends a remap it left (its hook's end: the node put back)"
+S=$T/sess; mkdir -p "$S/data" "$S/run" "$S/lib/game.d"; : > "$S/hw-env"; : > "$S/cmdline"
+printf '#!/bin/sh\n:\n' > "$S/lib/systems-merge"; printf '#!/bin/sh\nexit 1\n' > "$S/ui"
+printf '#!/bin/sh\necho "$*" >> "%s/remap-end.calls"\n' "$S" > "$S/lib/game.d/41-remap"; chmod +x "$S/lib/systems-merge" "$S/ui" "$S/lib/game.d/41-remap"
+sess() { env BANANA_HW_ENV="$S/hw-env" BANANA_DATA="$S/data" BANANA_RUN="$S/run" BANANA_LIBEXEC="$S/lib" BANANA_UI="$S/ui" \
+    BANANA_CMDLINE="$S/cmdline" sh system/rootfs/usr/bin/banana-ui-session 2>/dev/null; }
+sess; check "[$(cat "$S/remap-end.calls" 2>/dev/null)]" "[]" "no remap running: nothing"
+echo 99999 > "$S/run/pad-remap.pid"; sess
+check "$(cat "$S/remap-end.calls" 2>/dev/null)" "end - -" "a remap's pid file left: its hook's end"
+grep -q 'oom_score_adj' system/pad/banana-pad.c; check $? 0 "banana-pad remap asks to be the last killed when memory runs out"
 
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

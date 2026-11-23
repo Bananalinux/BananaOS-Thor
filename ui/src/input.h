@@ -85,6 +85,26 @@ namespace banana
 	void inputTick();
 	unsigned inputTicks();
 
+	// where a Home + button shortcut (Settings > System > Hotkeys) is done: the emulator's command pipe (RetroArch's
+	// save, load, fast-forward: its command in *cmd), the menu itself (a screenshot of both screens: stream A's
+	// takeScreenshot, as the quick menu's tile; the monitor strip on the game panel: stream B's toggleMonitorStrip),
+	// or the home-shortcut tool (the brightness); none for off or nothing
+	enum class HomeRoute { NONE, PIPE, MENU, STRIP, TOOL };
+	inline HomeRoute homeRoute(const std::string& a, const char** cmd = nullptr)
+	{
+		const char* c = a == "save" ? "SAVE_STATE\n" : a == "load" ? "LOAD_STATE\n" : a == "ffwd" ? "FAST_FORWARD\n" : nullptr;
+		if (cmd) *cmd = c;
+		if (a.empty() || a == "off") return HomeRoute::NONE;
+		if (c) return HomeRoute::PIPE;
+		if (a == "screenshot") return HomeRoute::MENU;
+		if (a == "strip") return HomeRoute::STRIP;
+		return HomeRoute::TOOL;
+	}
+
+	// the Home button with the menu over a frozen game (held): it puts the game back, unless the menu is locked (stream
+	// D's Lock: the sequence is asked for first, and Home mustn't be a way round it)
+	inline bool homeResumes(bool held, bool homeButton, bool locked) { return held && homeButton && !locked; }
+
 	// the Home button's timing over a game (main.cpp): a tap, pressed and let go with nothing else pressed meanwhile, asks
 	// for the quick menu (2); held two seconds alone, the whole menu (1). Another button (or the stick, the d-pad) pressed
 	// while Home is down makes it a combination - an emulator's hotkey (Home + Start quits RetroArch on the AYN Thor,

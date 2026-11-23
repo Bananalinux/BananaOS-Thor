@@ -120,6 +120,21 @@ int main()
 	banana::inputTicksOn(false); banana::inputTick();
 	expect((int)banana::inputTicks(), 2, "off again");
 	unsetenv("BANANA_PAD_DEV");
+	// Home over a held game puts it back, but never past the lock (stream D's finding)
+	expect(banana::homeResumes(true, true, false), true, "held, Home: back into the game");
+	expect(banana::homeResumes(true, true, true), false, "held and locked: Home doesn't go round the lock");
+	expect(banana::homeResumes(false, true, false), false, "not held: nothing to go back to");
+	expect(banana::homeResumes(true, false, false), false, "another button: not Home");
+	// Home + a button's shortcut: where each is done (the screenshot is the menu's own, not a tool's)
+	{
+		const char* c = nullptr;
+		expect((int)banana::homeRoute("screenshot"), (int)banana::HomeRoute::MENU, "screenshot: the menu takes it");
+		expect((int)banana::homeRoute("save", &c), (int)banana::HomeRoute::PIPE, "save: RetroArch's pipe");
+		expect(c && std::string(c) == "SAVE_STATE\n", true, "save: SAVE_STATE");
+		expect((int)banana::homeRoute("brighter"), (int)banana::HomeRoute::TOOL, "brighter: home-shortcut");
+		expect((int)banana::homeRoute("off"), (int)banana::HomeRoute::NONE, "off: nothing");
+		expect((int)banana::homeRoute("strip"), (int)banana::HomeRoute::STRIP, "strip: the menu's monitor strip");
+	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;
 }

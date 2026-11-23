@@ -80,7 +80,13 @@ tc_check shortcuts 'homecombo 544: brighter'
 tc_check shortcuts 'homecombo 314: screenshot'
 tc_check shortcuts 'homecombo 304: -'
 tc_check shortcuts 'homecombo 546: off'
-[ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|screenshot|" ] ||
+tc_check shortcuts "homecombo 314: screenshot (the menu's)"
+# (Home + L3 by default: stream B's monitor strip on the game panel, on and off again)
+tc_run shortcutstrip "home 0; homecombo 317; homecombo 317"
+tc_check shortcutstrip "homecombo 317: strip (the menu's)"
+tc_check shortcutstrip "homecombo: the monitor strip on"
+tc_check shortcutstrip "homecombo: the monitor strip off"
+[ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|" ] ||
     { echo "FAIL thor-c (shortcuts): home-shortcut got '$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)'"; fail=1; }
 echo "home_left = save" >> "$Tc/data/settings.conf"
 tc_run shortcuts2 "home 0; homecombo 546"
@@ -149,7 +155,7 @@ tc_run confirm-rocknix "home 0; section System; rowkey confirm_button; rowstate"
 tc_check confirm-rocknix 'rowkey confirm_button: no such row'
 
 # C4: the PC hub's sheet has Keys (the real pc-games tool on a made-up shelf): a change written to the game's .pc,
-# which game.d/41-mouse reads (banana-pad-test.sh)
+# which game.d/42-mouse reads (banana-pad-test.sh)
 tc_pc=$Tc/pcroms; rm -rf "$tc_pc"; mkdir -p "$tc_pc/Alpha"; head -c 3000 /dev/zero > "$tc_pc/Alpha/alpha.exe"
 printf 'exe = Alpha/alpha.exe\n' > "$tc_pc/Alpha.pc"
 tc_run pckeys "home 0; pcgames; press a; press down; press down; press down; press down; pcstate; press right; pcstate; press right; pcstate" \
@@ -187,7 +193,7 @@ tc_run pads-rgds "home 0; section System; rowkey pads" BANANA_BOARD=rgds
 tc_check pads-rgds 'rowkey pads: no such row'
 
 # C2's remapper: Pads > Remap buttons, over a held game (remap <system> <rom> stands in for the Home button's menu):
-# the game's own scope first, then the systems; a change written to remap.conf as game.d/42-remap reads it; Y puts a
+# the game's own scope first, then the systems; a change written to remap.conf as game.d/41-remap reads it; Y puts a
 # scope back (its line gone); B back to the list
 rm -f "$Tc/data/remap.conf"
 tc_run remap "home 0; section Pads; rowkey remap_page; rowstate; remap snes /roms/snes/Mario.sfc; remapstate; press right; remapstate; press down; press left; remapstate; shot remap; \
@@ -199,8 +205,16 @@ tc_check remap 'remapstate: scope=snes/Mario.sfc row=1 A (right)>B (bottom);B (b
 tc_check remap 'remapstate: scope=nds row=1 B (bottom)>X (top);'
 tc_check remap 'remapstate: scope=snes/Mario.sfc row=1 $'
 tc_check remap 'remapstate: closed'
-grep -qx 'nds 304=307' "$Tc/data/remap.conf" && ! grep -q '^snes/Mario.sfc' "$Tc/data/remap.conf" ||
+grep -qx "$(printf 'nds\t304=307')" "$Tc/data/remap.conf" && ! grep -q '^snes/Mario.sfc' "$Tc/data/remap.conf" ||
     { echo "FAIL thor-c (remap): remap.conf: $(tr '\n' '|' < "$Tc/data/remap.conf")"; fail=1; }
+# a game whose file name has spaces (No-Intro's): its line written whole (a tab after it), read back on the page, and
+# a second change replaces it rather than adding another
+rm -f "$Tc/data/remap.conf"
+tc_run remapspace "home 0; remap snes /roms/snes/Super Mario World (USA).sfc; press right; press b; remap snes /roms/snes/Super Mario World (USA).sfc; remapstate; press down; press right; remapstate"
+tc_check remapspace 'remapstate: scope=snes/Super Mario World (USA).sfc row=0 A (right)>B (bottom);$'
+tc_check remapspace 'remapstate: scope=snes/Super Mario World (USA).sfc row=1 A (right)>B (bottom);B (bottom)>X (top);'
+[ "$(grep -c 'Super Mario' "$Tc/data/remap.conf")" = 1 ] && grep -qx "$(printf 'snes/Super Mario World (USA).sfc\t305=304 304=307')" "$Tc/data/remap.conf" ||
+    { echo "FAIL thor-c (remapspace): remap.conf: $(tr '\n' '|' < "$Tc/data/remap.conf")"; fail=1; }
 tc_run remap-rocknix "home 0; section Pads; rowkey remap_page; rowkey pad_first; rowkey pad_1" BANANA_ROCKNIX=1
 tc_check remap-rocknix 'rowkey remap_page: no such row'
 tc_check remap-rocknix 'rowkey pad_first: no such row'

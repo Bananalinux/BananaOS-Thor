@@ -1296,11 +1296,11 @@ namespace banana
 		// read the triggers' axes as they are, docs/THOR-VS-ANDROID.md C2)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Triggers", "GameCube games: L and R on the analog L2 and R2, or on L1 and R1.", menu, "pad_triggers", { "Digital", "Analog" }, { "digital", "analog" }); items.back().hints = { "L and R on L1 and R1, pressed or not; Z on R2.", "L and R on L2 and R2, as far as they are pulled; Z on R1." }; }
 		// (Home + a button, the owner's shortcuts in games: the buttons RetroArch's profile leaves free, home-shortcut)
-		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd" }); }
+		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward", "Monitor strip" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd", "strip" }); }
 		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
 		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" });
 			add(S, "gamepad", "Menu ticks", "A short tick of the motor at each press in the menu.", menu, "vibration_ticks", { "Off", "On" }, { "off", "on" }); }
-		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
+		// (the right stick as a pointer in the browser and PC games: game.d/42-mouse runs banana-pad mouse; not on ROCKNIX)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
 		// (Pads: the pads there now and which one is the first player in RetroArch's games: run-retroarch's pad_order)
 		if (board_() == "thor")

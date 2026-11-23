@@ -68,6 +68,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 #include <fcntl.h>
 #include <fstream>
 #include <functional>
@@ -481,6 +482,30 @@ static const char* soundOf(Key k, rnds::UI::View before, rnds::UI::View after)
 // layout themes' own start of an app) does the same. The page's name, or "" for a program
 // (the PC games shelf opens its hub where the image has one: openPage says no where it hasn't, and the shelf opens)
 static std::string internalPage(const SystemDef& sd) { return sd.run.compare(0, 7, "banana:") == 0 ? sd.run.substr(7) : sd.id == "pc" ? "pcgames" : ""; }
+
+// a PC game's entry that can start (its "exe =" line: on the card, its program known): it starts as any game does,
+// not through the PC games page - on the Thor's Steam tab every A on a game opened that page, and its Play opened it
+// again (the owner's DUSK, 2026-11-23). One without (a Steam game not downloaded yet) still opens the page, its download
+static bool pcPlayable(const std::string& path)
+{
+	if (path.size() < 3 || strcasecmp(path.c_str() + path.size() - 3, ".pc") != 0) return false;
+	std::ifstream f(path);
+	for (std::string l; std::getline(f, l);)
+	{
+		const size_t k = l.find_first_not_of(" \t");
+		if (k == std::string::npos || l.compare(k, 3, "exe") != 0) continue;
+		const size_t eq = l.find('=', k + 3);
+		if (eq != std::string::npos && l.find_first_not_of(" \t\r", eq + 1) != std::string::npos && l.find_first_not_of(" \t", k + 3) == eq) return true;
+	}
+	return false;
+}
+// the page a launch of game g opens ("" to start it)
+static std::string launchPage(Host& lib, int g)
+{
+	std::string page = internalPage(lib.systemOf(g));
+	if (page == "pcgames" && pcPlayable(lib.gameAt(g).path)) page.clear();
+	return page;
+}
 
 // opens that page on the settings screen; false for a name no page has
 static bool openPage(Settings& st, const std::string& page)
@@ -2441,7 +2466,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 					return;
 				}
 			// (an internal page's entry first: in a test there is no .app file for it, so no game at g)
-			if (openPage(settings, internalPage(lib.systemOf(g)))) { ui.setHome(lib.currentShelf()); logf("launch %d: %s open", g, lib.systemOf(g).run.c_str()); }
+			if (openPage(settings, launchPage(lib, g))) { ui.setHome(lib.currentShelf()); logf("launch %d: %s open", g, lib.systemOf(g).run.c_str()); }
 			else logf("launch %d: %s (system %s)", g, lib.gameAt(g).path.c_str(), lib.systemOf(g).id.c_str());
 		};
 		if (fx.active() && now - fxAt >= fx.end()) { logf("launchfx: played (%.0f ms)", fx.end()); fx.stop(); fxDone = true; }
@@ -2451,7 +2476,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		{
 			const int g = lib.pendingLaunch();
 			auto* lm = dynamic_cast<LayoutMenu*>(&ui);
-			if (g < 0 || fx.active() || !lm || !lm->launchFx() || !internalPage(lib.systemOf(g)).empty()) return false;
+			if (g < 0 || fx.active() || !lm || !lm->launchFx() || !launchPage(lib, g).empty()) return false;
 			if (appsOn && lib.systemOf(g).background) return false;	// (a background app: no game launch animation)
 			lib.clearLaunch();
 			// (the frame the panels would show now drawn first, its pictures made: a test's frames are the same every
@@ -5441,7 +5466,7 @@ int main(int argc, char** argv)
 				logf("launch %d: the %s shelf from Apps", g, id.c_str());
 				continue;
 			}
-			std::string page = internalPage(lib.systemOf(g));
+			std::string page = launchPage(lib, g);
 			if (!page.empty())
 			{
 				// an internal page's entry launched (a touch, the Carts and layout themes): its page, the shelf behind it

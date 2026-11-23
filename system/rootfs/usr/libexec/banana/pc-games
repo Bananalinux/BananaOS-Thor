@@ -123,9 +123,18 @@ w() { "$BOX64" "$WINE/bin/wine" "$@"; }
 
 # a game folder's main program, from the roms folder: the biggest .exe that isn't an installer, an uninstaller, a crash
 # reporter or a redistributable
+# (in this order: a program named as the game's folder - DUSK/Dusk.exe -, then the shallowest, then the biggest. The
+# biggest alone took the bonus game in DUSK's Goodies, bigger than the Unity game's small program: the owner's,
+# 2026-11-23)
 guess() {
+    name=$(basename "$1" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')
     find "$1" -type f -iname '*.exe' 2>/dev/null | grep -viE '(unins|setup|install|redist|vcredist|dxsetup|dotnet|crash|report|launcher_helper|ue4prereq|uninst|touchup|cleanup|activation|easyanticheat|battleye|/_commonredist/|/redist/|/support/)' |
-            while IFS= read -r f; do printf '%s\t%s\n' "$(wc -c < "$f")" "$f"; done | sort -rn | head -n 1 | cut -f2- | sed "s|^$ROMS/||"
+            while IFS= read -r f; do
+                b=$(basename "$f" .exe); b=$(basename "$b" .EXE); b=$(printf '%s' "$b" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')
+                [ -n "$name" ] && [ "$b" = "$name" ] && m=0 || m=1
+                d=$(printf '%s' "${f#"$1"}" | tr -cd / | wc -c)
+                printf '%s\t%s\t%s\t%s\n' "$m" "$d" "$(wc -c < "$f")" "$f"
+            done | sort -t "$(printf '\t')" -k1,1n -k2,2n -k3,3rn | head -n 1 | cut -f4- | sed "s|^$ROMS/||"
 }
 
 fetch() {	# fetch <url> <file> <sha256>

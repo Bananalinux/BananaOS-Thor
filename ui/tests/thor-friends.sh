@@ -142,3 +142,15 @@ tf_run steamtime "home 0; shelves; lib 4 0; gameinfo; press right; gameinfo"
 tf_check steamtime "gameinfo: Alpha | .* | time 12h 34m"
 tf_check steamtime "gameinfo: Beta | .* | time 0m"
 rm -rf "$TF/roms/pc" "$TF/pc/steam/library.tsv"
+# A on a Steam game on its tab: a game on the card (its entry has "exe =") starts; one not yet downloaded opens the PC
+# games page (its download). The page's Play starts it too: it opened the page again before, and nothing started (the
+# owner's DUSK, 2026-11-23: "nothing happens when i click on play", "it brings the user to another menu with the same
+# list of games")
+mkdir -p "$TF/roms/pc"; printf 'steam = 1\nexe = Alpha/a.exe\n' > "$TF/roms/pc/Alpha.pc"; printf 'steam = 2\n' > "$TF/roms/pc/Beta.pc"
+tf_run pcplay "home 4; press a; wait 2400; wait 100; wait 100" BANANA_PCGAMES=/bin/true
+tf_check pcplay "launch [0-9]*: .*/Alpha.pc (system pc)"
+grep -q "pcgames open\|press a: banana:pcgames" "$OUT/thor-fr-pcplay.log" && { echo "FAIL thor friends (pcplay): A on a downloaded Steam game opened the PC games page"; fail=1; }
+tf_run pcdl "home 4; press right; press a; wait 2400; wait 100; wait 100" BANANA_PCGAMES=/bin/true
+tf_check pcdl "launch 1: .* open"
+grep -q "launch [0-9]*: .*/Beta.pc (system pc)" "$OUT/thor-fr-pcdl.log" && { echo "FAIL thor friends (pcdl): a Steam game not on the card was started instead of its download page"; fail=1; }
+rm -rf "$TF/roms/pc"

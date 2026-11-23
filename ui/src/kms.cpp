@@ -19,6 +19,9 @@
 
 namespace banana
 {
+	// (an external display on the USB-C port: openExternal below)
+	struct Display::Ext { uint32_t conn = 0, crtc = 0; drmModeModeInfo mode; Buf buf; PanelFit fit; };
+
 	static_assert(sizeof(drmModeModeInfo) == 68, "mode size");
 
 	static void flipDone(int, unsigned, unsigned, unsigned, void* data)
@@ -518,11 +521,13 @@ namespace banana
 			for (size_t i = 0; i < out.size(); i++) out[i] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
 			return true;
 		}
-		rot = p[s].fit.rotation();
-		uint32_t fbId = theirFb[s];
-		if (!(borrowMask & (1 << s)))
+		// (a game lent the monitor instead of the top panel: its picture is on the monitor's CRTC, upright)
+		const uint32_t crtc = crtcFor(s, extGame, ext ? ext->crtc : 0, p[s].crtc);
+		rot = crtc == p[s].crtc ? p[s].fit.rotation() : 0;
+		uint32_t fbId = crtc == p[s].crtc ? theirFb[s] : 0;
+		if (!(borrowMask & (1 << s)) || crtc != p[s].crtc)
 		{
-			drmModeCrtc* c = drmModeGetCrtc(fd, p[s].crtc);
+			drmModeCrtc* c = drmModeGetCrtc(fd, crtc);
 			fbId = c ? c->buffer_id : 0;
 			drmModeFreeCrtc(c);
 		}
@@ -570,7 +575,6 @@ namespace banana
 		return ok;
 	}
 
-	struct Display::Ext { uint32_t conn = 0, crtc = 0; drmModeModeInfo mode; Buf buf; PanelFit fit; };
 
 	// A monitor or TV on the USB-C port (the Thor's DisplayPort alt mode: mdss_dp0): the first connected connector that
 	// isn't one of the panels' type, on a CRTC the panels don't use, at its preferred mode, showing the top screen's
@@ -655,6 +659,7 @@ namespace banana
 		if (fd < 0) return;
 		closeExternal();
 		ctmOn[0] = ctmOn[1] = false;
+		extGame = false;
 		for (auto& pn : p) { freeBuf(pn.buf[0]); freeBuf(pn.buf[1]); }
 		freeBuf(sheetBuf[0]); freeBuf(sheetBuf[1]);
 		sheetPlane = 0; sheetOn = sheetDrawn = false;
@@ -807,13 +812,14 @@ namespace banana
 	void Display::gameTint(int s, bool on)
 	{
 		if (sdl || fd < 0 || s < 0 || s > 1) return;
+		const uint32_t crtc = crtcFor(s, extGame, ext ? ext->crtc : 0, p[s].crtc);	// (the monitor's, for a game lent it)
 		uint64_t cur = 0;
-		const uint32_t id = crtcProp(fd, p[s].crtc, "CTM", &cur);
+		const uint32_t id = crtcProp(fd, crtc, "CTM", &cur);
 		if (!id) return;
 		ctmOn[s] = false;
 		if (!on || tint[s].none())
 		{
-			if (cur) drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, 0);
+			if (cur) drmModeObjectSetProperty(fd, crtc, DRM_MODE_OBJECT_CRTC, id, 0);
 			return;
 		}
 		drm_color_ctm m;
@@ -822,7 +828,7 @@ namespace banana
 		for (int i = 0; i < 9; i++) m.matrix[i] = v[i];
 		uint32_t blob = 0;
 		if (drmModeCreatePropertyBlob(fd, &m, sizeof m, &blob) != 0) return;
-		if (drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, blob) != 0)
+		if (drmModeObjectSetProperty(fd, crtc, DRM_MODE_OBJECT_CRTC, id, blob) != 0)
 			fprintf(stderr, "banana-ui: display: screen %d's colour matrix: %s\n", s, strerror(errno));
 		else ctmOn[s] = true;
 		drmModeDestroyPropertyBlob(fd, blob);	// (the CRTC keeps its own reference)
@@ -843,6 +849,8 @@ namespace banana
 			{
 				drmModeSetCrtc(fd, p[0].crtc, 0, 0, 0, nullptr, 0, nullptr);
 				leased = 0;
+				extGame = true;
+				gameTint(0, true);	// (Night light on the monitor's CRTC)
 				fprintf(stderr, "banana-ui: display: the game on the external display, the top panel dark\n");
 				return l;
 			}

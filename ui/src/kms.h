@@ -77,6 +77,9 @@ namespace banana
 		// the tint the software pass gives a screen: none where its CRTC has it as its colour matrix already (ctmOn)
 		static NightTint softTint(const NightTint& t, bool ctmOn) { return ctmOn ? NightTint() : t; }
 		bool ctmOn[2] = { false, false };
+		// the CRTC a game on screen s draws on: the monitor's when the top screen's game was lent it, else the panel's
+		static uint32_t crtcFor(int s, bool extGame, uint32_t extCrtc, uint32_t panelCrtc) { return s == 0 && extGame && extCrtc ? extCrtc : panelCrtc; }
+		bool extGame = false;	// (the top screen's game is on the monitor: lease)
 		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again

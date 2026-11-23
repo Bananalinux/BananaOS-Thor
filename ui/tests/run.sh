@@ -112,8 +112,11 @@ BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     { echo "FAIL thor-art: banana-ui exited $?"; fail=1; }
 artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
 set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
-set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 90 ] && [ "$(convert "$OUT/thor-art-tall-bot.png" -format '%[fx:int(255*p{530,540}.g)]' info:)" -gt 100 ] ||
-    { echo "FAIL thor-art: a tall cover's tile is as wide as a square one ($*)"; fail=1; }
+# (a tile is its system's box's shape, the same for every game of the list, the cover fitted to it - not the cover's own
+# shape, which made the tiles change size at every step, the owner's Thor 2026-11-23: the tall cover fills the tile's
+# whole width, and the wide one's window below is as tall as the tall one's)
+set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: a tall cover doesn't fill its tile's width, the system's box's ($*)"; fail=1; }
+set -- $(artpx tall 620 470); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover's window doesn't start where the system's box's does ($*)"; fail=1; }
 # a game's start lets go of what the menu can make again (letGoForGame, the "trim" op): the boxes and texts, and the
 # pictures not on the screens (those on them stay: the menu comes back as it was, not with its covers popping in) - so
 # the screens drawn after it are the same pixels as before it
@@ -196,7 +199,8 @@ moved=$(compare -metric AE -fuzz 6% "$OUT/thor-sway-s1-top.png[600x616+160+176]"
 swblue() { convert "$OUT/thor-sway-$1-top.png" -crop 600x616+160+176 +repage -fx "(b>0.4 && b>r+0.25) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
 [ "${moved%.*}" -gt 2000 ] 2>/dev/null && [ "$(swblue s2)" -ge 450 ] && [ "$(swblue s1)" -ge 450 ] ||
     { echo "FAIL thor-sway: the box doesn't sway, or isn't the case any more ($moved px moved, blue $(swblue s1) $(swblue s2)/1000)"; fail=1; }
-set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
+set -- $(artpx wide 620 470); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: a wide cover's window is lower than the tall cover's: one list, two tile sizes ($*)"; fail=1; }
+set -- $(artpx wide 620 440); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: the window reaches above the system's box's shape ($*)"; fail=1; }
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 # the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the
 # RG DS's own theme has none (the main loop then never starts it)

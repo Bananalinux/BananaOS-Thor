@@ -4715,6 +4715,13 @@ int main(int argc, char** argv)
 		playing.perf = sd.perf;
 		std::string cmd = replaceAll(replaceAll(sd.run, "%ROM%", shellQuote(rom)), "%SYSTEM%", shellQuote(sd.id));
 		const double letGo = nowMs();
+		// (the Friends window shut when a game starts however it was started - a launch file, a launch from Settings, the
+		// resume after a power-off: left open it took the buttons from the quick menu over the game, and its Sign in ran
+		// from a press meant for the quick menu. The owner's Thor, 2026-11-23)
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.friendsWindowOpen()) { settingsView.closeFriendsWindow(nowMs()); logf("friends: closed for the game"); }
+		}
 		logf("starting %s: %s", sd.id.c_str(), cmd.c_str());
 		{
 			// the recorder: the game, its system, how it's run (the launcher's name: run-retroarch, run-nds...)

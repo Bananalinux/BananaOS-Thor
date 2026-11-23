@@ -517,25 +517,11 @@ namespace banana
 		// tall, a Super NES one wide; Japan's Saturn games came in jewel cases, America's in long cases) the one whose
 		// front the cover fits, the region's when it fits about as well
 		const std::string reg = !region.empty() ? region : al->region, pre = shape + "@", mine = pre + reg;
-		auto window = [](const Spec& e)
-		{
-			if (e.kind == CARD) return e.W / e.H;
-			float l, r, t, b;
-			insets(e, l, r, t, b, e.D * SPINE_R);
-			return (e.W - l - r) / (e.H - t - b);
-		};
-		auto score = [&](const Spec& e) { return (artAspect > 0 ? aspectGap(artAspect, window(e)) : 0) - (!reg.empty() && mine == e.id ? 0.15f : 0); };
-		if (sp->kind == CARD)
-		{
-			// a cardboard box: the region's edition when there is one, else the system's own; never by the cover's shape
-			// (one list's boxes are then one size, and a scraped cover of another shape is fitted onto the front)
-			for (const Spec& e : SPECS) if (mine == e.id) { shape = e.id; sp = &e; }
-			return shape;
-		}
-		for (const Spec& e : SPECS)
-			if (std::strncmp(e.id, pre.c_str(), pre.size()) == 0 && score(e) < score(*sp)) { shape = e.id; sp = &e; }
-		// a cover far from the case's window (a 4:3 picture on a tall case): a cardboard box of the cover's own shape
-		if (sp->kind != CARD && artAspect > 0 && aspectGap(artAspect, window(*sp)) > std::log(1.22f)) return "card";
+		// the edition: the region's (the file name's, else the system's own) when it has one, never by the cover's shape -
+		// one list's boxes are then one size and one kind, and a scraped cover of another shape is fitted onto the front
+		for (const Spec& e : SPECS) if (mine == e.id) { shape = e.id; sp = &e; }
+		// (a cover far from the case's window - a 4:3 picture on a tall case - is fitted to the window too: it got a
+		// cardboard box of its own shape until 2026-11-23, another size than every other game of its list)
 		return shape;
 	}
 

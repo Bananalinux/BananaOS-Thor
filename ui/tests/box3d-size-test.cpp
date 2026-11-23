@@ -53,6 +53,13 @@ int main()
 		CHECK(boxShapeFor("gba", asp, "jp") == "card-gba@jp", "gba (jp) with a %.1f cover is %s", asp, boxShapeFor("gba", asp, "jp").c_str());
 		CHECK(boxShapeFor("snes", asp, "") == "card-snes", "snes with a %.1f cover is %s", asp, boxShapeFor("snes", asp, "").c_str());
 	}
+	// a system with a case keeps it whatever the cover's shape (a 4:3 screenshot scraped as a DS game's cover)
+	for (float asp : { 0.5f, 0.9f, 1.33f, 2.0f })
+		for (const char* sys : { "nds", "psx", "ps2", "gamecube", "3ds", "psp" })
+		{
+			const std::string want = boxShapeFor(sys, 1.0f, ""), got = boxShapeFor(sys, asp, "");
+			CHECK(got == want && got != "card", "%s with a %.2f cover is %s, with a square one %s", sys, asp, got.c_str(), want.c_str());
+		}
 	// a case (a DS keep case) the same size whatever its cover
 	BoxPlace e, f;
 	float ds1 = heightPx("ds", 1000, 900, W, H, e), ds2 = heightPx("ds", 1000, 1000, W, H, f);

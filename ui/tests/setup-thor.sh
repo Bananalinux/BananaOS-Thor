@@ -171,6 +171,19 @@ ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=900 "
 ts_check quicktouch "quickstate: sel=5 .* leds=yellow .* wifi=on "
 ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe night_light=off wifi=on "
 ts_not quicktouch "wifi=off"
+# over a game with every tile there is (15 on the owner's Thor, 2026-11-23: the Thor's own and the Thor-against-Android
+# ones together made five rows, the fifth drawn over the Close and Change chips): the rows fit above the chips, whose
+# strip is the one the board without a game has
+mkdir -p "$TS/lx"; for t in refresh-for game-profile; do printf '#!/bin/sh\n' > "$TS/lx/$t"; chmod +x "$TS/lx/$t"; done
+echo gba > "$TS/run/screens-game"
+ts_run quickfull "home 0; quick /roms/gba/x.gba; quickstate; shot quickfull" BANANA_SYSSTAT="$TS/sysstat" BANANA_LIBEXEC="$TS/lx"
+rm -f "$TS/run/screens-game"
+ts_check quickfull "quickstate: sel=0 .* quit perf=.* night_light=[a-z]* bottom_screen=auto refresh=system profile wifi=[a-z]* bluetooth=[a-z]* shot power$"
+if command -v compare >/dev/null 2>&1; then
+    for f in quicktouch quickfull; do convert "$OUT/thor-st-$f-bot.png" -crop 420x96+40+952 +repage "$OUT/thor-st-$f-chip.png"; done
+    [ "$(compare -metric AE "$OUT/thor-st-quicktouch-chip.png" "$OUT/thor-st-quickfull-chip.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] ||
+        { echo "FAIL thor quick menu: with every tile over a game, the last row is drawn over the Close chip"; fail=1; }
+fi
 # a slider follows the finger (the owner: "brightness sliders for screens are not smooth when dragging your finger"):
 # down at nine tenths of Bottom screen, moved to a half, then to three tenths, lifted there. The level is live as the
 # finger goes (drag=), kept at the lift; the plate drawn under the finger mid-drag ($OUT/thor-st-quickdrag-bot.png)

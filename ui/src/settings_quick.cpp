@@ -92,19 +92,26 @@ namespace banana
 		constexpr float QB_X = 64, QB_W = 1112, QB_GAP = 24;
 		constexpr float QB_SL_Y = 128, QB_SL_H = 80, QB_SL_PITCH = 96;
 		constexpr float QB_T_H = 104, QB_T_PITCH = 120, QB_M_H = 128, QB_M_PITCH = 144;
+		constexpr float QB_CHIPS_Y = 968;	// (where the B and A chips' strip starts)
 		struct QRect { float x, y, w, h; };
 		// how many of the rows are sliders (they come first), and where everything is
 		struct QBoard
 		{
 			int sliders = 0, tiles = 0;
-			float tilesY = 0, metersY = 0;
+			float tilesY = 0, metersY = 0, tH = QB_T_H, tPitch = QB_T_PITCH;
 			QRect slider(int i) const { return { QB_X, QB_SL_Y + i * QB_SL_PITCH, QB_W, QB_SL_H }; }
-			QRect tile(int i) const { const float w = (QB_W - 2 * QB_GAP) / 3; return { QB_X + (i % 3) * (w + QB_GAP), tilesY + (i / 3) * QB_T_PITCH, w, QB_T_H }; }
+			QRect tile(int i) const { const float w = (QB_W - 2 * QB_GAP) / 3; return { QB_X + (i % 3) * (w + QB_GAP), tilesY + (i / 3) * tPitch, w, tH }; }
 			QRect meter(int i) const { const float w = (QB_W - QB_GAP) / 2; return { QB_X + (i % 2) * (w + QB_GAP), metersY + (i / 2) * QB_M_PITCH, w, QB_M_H }; }
 			QBoard(int s, int t) : sliders(s), tiles(t)
 			{
 				tilesY = QB_SL_Y + s * QB_SL_PITCH + 8;
-				metersY = tilesY + ((t + 2) / 3) * QB_T_PITCH + 8;
+				// (more rows of tiles than fit above the chips - the B and A chips' strip starts at 968 -: the rows closer
+				// and a little lower, all of them above it. Over a game the Thor has 15 tiles, five rows: the fifth was
+				// drawn over the chips, 2026-11-23)
+				const int rows = (t + 2) / 3;
+				const float room = QB_CHIPS_Y - 16 - tilesY;
+				if (rows > 0 && (rows - 1) * QB_T_PITCH + QB_T_H > room) { tPitch = std::floor(room / rows); tH = tPitch - (QB_T_PITCH - QB_T_H) * 0.75f; }
+				metersY = tilesY + rows * tPitch + 8;
 			}
 		};
 	}

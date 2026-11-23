@@ -1203,6 +1203,11 @@ namespace banana
 		if (board_() == "thor")	// (Screens in the menu: both, or the top one alone with the bottom dark; games go by Bottom screen in games)
 			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or the top one alone with the bottom dark: saves battery. Games have their own row.", menu, "screens",
 				{ "Both", "Top only" }, { "both", "top" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (an external display on the USB-C port: kms.cpp's openExternal, screens.h's applyDocked)
+		{
+			add("Display & sound", "picture", "Handheld screens when docked", "With a monitor or TV on the USB-C port: the handheld's own screens lit, dimmed or dark.", menu, "docked_screens",
+				{ "Lit", "Dim", "Dark" }, { "on", "dim", "off" });
+		}
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)

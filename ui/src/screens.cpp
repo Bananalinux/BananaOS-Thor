@@ -1,6 +1,8 @@
 #include "screens.h"
 #include "settings.h"
 #include <cstdlib>
+#include <dirent.h>
+#include <fstream>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,14 +15,14 @@ namespace banana
 		return access(t.c_str(), X_OK) == 0 ? t : "";
 	}
 
-	bool backlightRun(const std::string& a1, const std::string& a2, const std::string& a3)
+	bool backlightRun(const std::string& a1, const std::string& a2, const std::string& a3, const std::string& a4)
 	{
 		const std::string t = backlightTool();
 		if (t.empty()) return false;
 		pid_t p = fork();
 		if (p == 0)
 		{
-			execl(t.c_str(), t.c_str(), a1.c_str(), a2.empty() ? nullptr : a2.c_str(), a3.empty() ? nullptr : a3.c_str(), (char*)nullptr);
+			execl(t.c_str(), t.c_str(), a1.c_str(), a2.empty() ? nullptr : a2.c_str(), a3.empty() ? nullptr : a3.c_str(), a4.empty() ? nullptr : a4.c_str(), (char*)nullptr);
 			_exit(127);
 		}
 		int st = 0;
@@ -34,5 +36,43 @@ namespace banana
 		const char* r = getenv("BANANA_RUN");
 		const std::string mark = std::string(r && *r ? r : "/run/banana") + "/backlight-off-1";
 		if (access(mark.c_str(), F_OK) == 0) backlightRun("on", "1");
+	}
+
+	bool dpConnected(const std::string& sysRoot)
+	{
+		const std::string dir = sysRoot + "/class/drm";
+		DIR* d = opendir(dir.c_str());
+		if (!d) return false;
+		bool on = false;
+		while (dirent* e = readdir(d))
+		{
+			const std::string n = e->d_name;
+			if (n.compare(0, 4, "card") != 0 || n.find("-DP-") == std::string::npos) continue;
+			std::string st;
+			std::ifstream(dir + "/" + n + "/status") >> st;
+			if (st == "connected") on = true;
+		}
+		closedir(d);
+		return on;
+	}
+
+	void applyDocked(bool docked, const std::string& dataDir, const std::string& runDir)
+	{
+		const std::string mark = runDir + "/docked";
+		const bool was = access(mark.c_str(), F_OK) == 0;
+		if (docked == was) return;
+		const std::string how = getConfValue(dataDir + "/settings.conf", "docked_screens", "on");
+		if (docked)
+		{
+			std::ofstream(mark) << how << "\n";	// (what was done, for its undoing)
+			if (how == "dim") backlightRun("push", "docked", "100", "100");
+			else if (how == "off") { backlightRun("off", "0"); backlightRun("off", "1"); }
+			return;
+		}
+		std::string did;
+		std::ifstream(mark) >> did;
+		unlink(mark.c_str());
+		if (did == "dim") backlightRun("pop", "docked");
+		else if (did == "off") { backlightRun("on", "0"); backlightRun("on", "1"); }
 	}
 }

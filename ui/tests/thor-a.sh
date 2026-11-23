@@ -207,3 +207,26 @@ rm -f "$Ta/data/per-game-refresh.conf"
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/saver-test" "$HERE/tests/saver-test.cpp" 2> "$OUT/thor-a-svt-build.log" &&
     "$Ta/rft/saver-test" > "$OUT/thor-a-svt.log" 2>&1 && grep -q 'saver-test: all passed' "$OUT/thor-a-svt.log" ||
     { echo "FAIL thor-a (saver-test): $(tail -3 "$OUT/thor-a-svt-build.log" "$OUT/thor-a-svt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# A5's rest: docked. A monitor on a DisplayPort connector as sysfs says (a made-up /sys), and what docking does: the
+# menu keeps run/docked (bananad's "no idle sleep while docked" reads it), and the handheld's screens as Handheld
+# screens when docked says (dim: backlight push/pop "docked"; off: both off and on again), through a stand-in tool
+mkdir -p "$Ta/dsys/class/drm/card0-DP-1" "$Ta/dsys/class/drm/card0-DSI-1"
+echo connected > "$Ta/dsys/class/drm/card0-DP-1/status"; echo connected > "$Ta/dsys/class/drm/card0-DSI-1/status"
+printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\nexit 0\n' "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
+rm -f "$Ta/backlight.log" "$Ta/run/docked"
+echo "docked_screens = dim" >> "$Ta/data/settings.conf"
+ta_run dock "docked 1; docked 1" BANANA_SYS="$Ta/dsys"
+ta_check dock 'docked 1 (a monitor connected)'
+[ "$(cat "$Ta/run/docked" 2>/dev/null)" = dim ] || { echo "FAIL thor-a (docked): run/docked isn't kept ($(cat "$Ta/run/docked" 2>/dev/null))"; fail=1; }
+ta_run undock "docked 0" BANANA_SYS="$Ta/dsys"
+[ -e "$Ta/run/docked" ] && { echo "FAIL thor-a (docked): run/docked left after undocking"; fail=1; }
+sed -i '/^docked_screens/d' "$Ta/data/settings.conf"; echo "docked_screens = off" >> "$Ta/data/settings.conf"
+echo disconnected > "$Ta/dsys/class/drm/card0-DP-1/status"
+ta_run dock2 "docked 1; docked 0" BANANA_SYS="$Ta/dsys"
+ta_check dock2 'docked 1 (a monitor not connected)'
+[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "push docked 100 100,pop docked,off 0,off 1,on 0,on 1," ] ||
+    { echo "FAIL thor-a (docked): the tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)'"; fail=1; }
+sed -i '/^docked_screens/d' "$Ta/data/settings.conf"; rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/docked"
+ta_run dockrow "section Display & sound; rowkey docked_screens; rowstate"
+ta_check dockrow 'rowstate: .*|Handheld screens when docked|docked_screens|.*|Lit|choice'

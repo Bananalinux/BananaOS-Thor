@@ -215,3 +215,5 @@ BR2_PACKAGE_UMTPRD=y
 BR2_PACKAGE_MOONLIGHT_EMBEDDED=y
 # WireGuard's wg for Settings > Network > VPN (usr/libexec/banana/vpn does wg-quick's part: the image has no bash)
 BR2_PACKAGE_WIREGUARD_TOOLS=y
+# Settings > Network > Hotspot: the handheld as an access point (usr/libexec/banana/hotspot; nl80211, WPA2); never built
+BR2_PACKAGE_HOSTAPD=y

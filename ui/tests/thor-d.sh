@@ -249,3 +249,12 @@ td_check child "System|A child's handheld|child|"
 sed -i '/^child/d' "$Td/data/settings.conf"; rm -f "$Td/data/lock.conf"
 td_run child-off "section System; rowkey child; rowstate"
 td_not child-off "Settings asked for"
+
+# ---- D5 hotspot: the row runs hotspot up (a stand-in here) ----
+printf '#!/bin/sh\necho "$*" >> "%s/hotspot.log"\n' "$Td" > "$Td/libexec/hotspot"; chmod +x "$Td/libexec/hotspot"
+rm -f "$Td/hotspot.log"
+td_run hotspot "section Network; rowkey hotspot; rowstate; press right; wait 300"
+td_check hotspot "Network|Hotspot|hotspot|"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$Td/hotspot.log" ] && break; sleep 0.2; done
+[ "$(cat "$Td/hotspot.log" 2>/dev/null)" = up ] || { echo "FAIL thor-d: Hotspot on didn't run hotspot up: $(cat "$Td/hotspot.log" 2>/dev/null)"; fail=1; }
+sed -i '/^hotspot/d' "$Td/data/settings.conf"

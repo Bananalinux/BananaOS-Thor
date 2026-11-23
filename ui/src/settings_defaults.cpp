@@ -106,6 +106,7 @@ namespace banana
 			{ "sound_balance", "0", INTEGER, nullptr, -100, 100 },
 			{ "child", "off", ENUM, ON_OFF, 0, 0 },
 			{ "child_minutes", "0", INTEGER, nullptr, 0, 1440 },
+			{ "hotspot", "off", ENUM, ON_OFF, 0, 0 },
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },

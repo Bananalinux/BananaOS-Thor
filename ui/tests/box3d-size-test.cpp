@@ -4,6 +4,7 @@
 #include "box3d.h"
 #include <cmath>
 #include <cstdio>
+#include <string>
 using namespace banana;
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { fprintf(stderr, "FAIL box3d-size: " __VA_ARGS__); fprintf(stderr, "\n"); fails++; } } while (0)
@@ -32,6 +33,25 @@ int main()
 		art.w = 400; art.h = 200; art.px.assign((size_t)400 * 200 * 4, 200);
 		rnds::Bitmap out = renderBox(shape, art, BoxPose{}, W, H);
 		CHECK(!out.empty() && out.w <= W && out.h <= H, "%s a 2:1 cover does not fit: %dx%d", shape, out.w, out.h);
+	}
+	// one system's cardboard boxes are one box: the same width and height on screen whatever the cover's shape, the cover
+	// fitted onto its front (the owner's Thor, 2026-11-23: a GBA list's boxes changed width with each cover, and a wide
+	// cover got the Japanese edition's low box: the box changed size at every step through the list)
+	for (const char* shape : { "card-gba", "card-gb", "card-snes", "card-nes", "card-n64", "card-gg" })
+	{
+		BoxPlace a, b, c;
+		heightPx(shape, 1000, 1000, W, H, a); heightPx(shape, 720, 1000, W, H, b); heightPx(shape, 1500, 1000, W, H, c);
+		CHECK(std::fabs(a.W * a.scale - b.W * b.scale) <= 1 && std::fabs(a.W * a.scale - c.W * c.scale) <= 1 &&
+			std::fabs(a.H * a.scale - b.H * b.scale) <= 1 && std::fabs(a.H * a.scale - c.H * c.scale) <= 1,
+			"%s changes size with its cover: %.0fx%.0f, %.0fx%.0f, %.0fx%.0f", shape, a.W * a.scale, a.H * a.scale, b.W * b.scale, b.H * b.scale, c.W * c.scale, c.H * c.scale);
+	}
+	// and the cover's shape doesn't pick the edition: the game's region does (its file name's), else the system's
+	for (float asp : { 0.6f, 1.0f, 1.5f, 2.0f })
+	{
+		CHECK(boxShapeFor("gba", asp, "") == "card-gba", "gba with a %.1f cover is %s", asp, boxShapeFor("gba", asp, "").c_str());
+		CHECK(boxShapeFor("gba", asp, "na") == "card-gba", "gba (na) with a %.1f cover is %s", asp, boxShapeFor("gba", asp, "na").c_str());
+		CHECK(boxShapeFor("gba", asp, "jp") == "card-gba@jp", "gba (jp) with a %.1f cover is %s", asp, boxShapeFor("gba", asp, "jp").c_str());
+		CHECK(boxShapeFor("snes", asp, "") == "card-snes", "snes with a %.1f cover is %s", asp, boxShapeFor("snes", asp, "").c_str());
 	}
 	// a case (a DS keep case) the same size whatever its cover
 	BoxPlace e, f;

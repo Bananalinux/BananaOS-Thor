@@ -525,6 +525,13 @@ namespace banana
 			return (e.W - l - r) / (e.H - t - b);
 		};
 		auto score = [&](const Spec& e) { return (artAspect > 0 ? aspectGap(artAspect, window(e)) : 0) - (!reg.empty() && mine == e.id ? 0.15f : 0); };
+		if (sp->kind == CARD)
+		{
+			// a cardboard box: the region's edition when there is one, else the system's own; never by the cover's shape
+			// (one list's boxes are then one size, and a scraped cover of another shape is fitted onto the front)
+			for (const Spec& e : SPECS) if (mine == e.id) { shape = e.id; sp = &e; }
+			return shape;
+		}
 		for (const Spec& e : SPECS)
 			if (std::strncmp(e.id, pre.c_str(), pre.size()) == 0 && score(e) < score(*sp)) { shape = e.id; sp = &e; }
 		// a cover far from the case's window (a 4:3 picture on a tall case): a cardboard box of the cover's own shape
@@ -595,9 +602,12 @@ namespace banana
 		View viewOf(const Spec& s, int artW, int artH, const BoxPose& pose, int boxW, int boxH)
 		{
 			View v;
-			// the box's measures (a cardboard one: its front the cover's shape, as tall as the system's box)
+			// the box's measures: its system's own, whatever the cover's shape (the cover is fitted onto its front). Only the
+			// box of no system in particular ("card") takes its cover's shape. (A system's cardboard boxes took each
+			// cover's shape until 2026-11-23: a GBA list's boxes changed size at every step, the owner's Thor)
 			v.W = s.W; v.H = s.H; v.D = s.D;
-			if (s.kind == CARD) v.W = v.H * artW / (float)artH;
+			const bool anyBox = s.kind == CARD && std::strcmp(s.id, "card") == 0;
+			if (anyBox) v.W = v.H * artW / (float)artH;
 			Shape& sh = v.sh;
 			sh.hx = v.W / 2; sh.hy = v.H / 2; sh.hz = v.D / 2;
 			sh.rc = s.corner;
@@ -630,7 +640,7 @@ namespace banana
 				v.scale = std::min(boxW / (maxx - minx), boxH / (maxy - miny));
 				// (a cover 12 % wider than the box's usual shape: the widest of its system's usual ones)
 				const int stdW = (int)std::lround(s.W * 11.2f), stdH = (int)std::lround(s.H * 10);
-				if (s.kind == CARD && (long)artW * stdH != (long)artH * stdW)
+				if (anyBox && (long)artW * stdH != (long)artH * stdW)
 				{
 					// a cardboard box: the scale the widest usual cover gets, so one system's boxes stand the same height
 					// whatever their covers' shapes (a tall Japanese cover next to a square US one); a box too wide for

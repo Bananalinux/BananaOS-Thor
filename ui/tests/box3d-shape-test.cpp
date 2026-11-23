@@ -106,15 +106,18 @@ int main(int argc, char** argv)
 	shapeFor("nds", 1.11f, "jp", "ds@jp");
 	shapeFor("gamecube", 0.72f, "eu", "gc@eu");	// (its band at the spine's top, not its foot)
 	shapeFor("sfc", 0.56f, "", "card-snes@jp");	// (a Super Famicom: a Japanese box)
-	shapeFor("snes", 0.56f, "", "card-snes@jp");	// (a tall cover with no region named: the Japanese box)
+	shapeFor("snes", 0.56f, "", "card-snes");	// (a tall cover with no region named: still the system's box, the cover fitted)
 	shapeFor("snes", 1.43f, "", "card-snes");
 	shapeFor("snes", 1.43f, "eu", "card-snes");	// (Europe's box is America's shape)
-	shapeFor("n64", 0.7f, "", "card-n64@jp");
+	shapeFor("n64", 0.7f, "", "card-n64");
+	shapeFor("n64", 0.7f, "jp", "card-n64@jp");
 	shapeFor("gba", 1.0f, "", "card-gba");
-	shapeFor("gba", 1.53f, "", "card-gba@jp");		// (a Japanese GBA box is landscape)
-	shapeFor("gb", 0.8f, "", "card-gb@jp");			// (a Japanese Game Boy box portrait)
+	shapeFor("gba", 1.53f, "", "card-gba");		// (a wide cover with no region: the system's box)
+	shapeFor("gba", 1.53f, "jp", "card-gba@jp");		// (a Japanese GBA box is landscape)
+	shapeFor("gb", 0.8f, "", "card-gb");
+	shapeFor("gb", 0.8f, "jp", "card-gb@jp");			// (a Japanese Game Boy box portrait)
 	shapeFor("famicom", 1.58f, "", "card-nes@jp");
-	shapeFor("gba", 1.12f, "jp", "card-gba");			// (a Japanese game with a square cover: the box the cover's shape)
+	shapeFor("gba", 1.12f, "jp", "card-gba@jp");		// (a Japanese game: its edition's box whatever the cover's shape)
 	shapeFor("snes", 0.62f, "jp", "card-snes@jp");
 	shapeFor("nds", 1.11f, "", "ds");
 	shapeFor("psx", 1.0f, "", "psx");

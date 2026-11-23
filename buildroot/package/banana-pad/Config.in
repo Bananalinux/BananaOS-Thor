@@ -1,0 +1,5 @@
+config BR2_PACKAGE_BANANA_PAD
+	bool "banana-pad"
+	help
+	  The sticks' calibration from Settings > System > Controls written onto the pad (EVIOCSABS), for every program.
+	  The stick as a mouse and a PC game's keys (uinput) while such a game runs. Nothing resident otherwise.

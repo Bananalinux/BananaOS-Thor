@@ -84,6 +84,16 @@ namespace banana
 			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
 			// (stream B: its keys)
 			// (stream C: its keys)
+			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },
+			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },
+			{ "vibration", "medium", TEXT, nullptr, 0, 0 },
+			{ "home_up", "brighter", TEXT, nullptr, 0, 0 },
+			{ "home_down", "dimmer", TEXT, nullptr, 0, 0 },
+			{ "home_left", "off", TEXT, nullptr, 0, 0 },
+			{ "home_right", "off", TEXT, nullptr, 0, 0 },
+			{ "home_select", "screenshot", TEXT, nullptr, 0, 0 },
+			{ "home_l3", "off", TEXT, nullptr, 0, 0 },
+			{ "home_r3", "off", TEXT, nullptr, 0, 0 },
 			// (stream D: its keys)
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },

@@ -21,6 +21,7 @@
 /ui/fuzz/out/
 /system/bananad/bananad
 /system/bananad/banana-panel-tune
+/system/pad/banana-pad
 *.o
 /banana-*.bundle
 

@@ -50,6 +50,7 @@ set(CORE_SRC
 	src/refresh.cpp
 	# (stream B: its sources)
 	# (stream C: its sources)
+	src/settings_controls.cpp
 	# (stream D: its sources)
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp

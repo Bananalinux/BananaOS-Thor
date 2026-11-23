@@ -1213,6 +1213,16 @@ namespace banana
 		}
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
+		// (Other systems > Buttons > Layout: which face button is RetroArch's A in every system's games; run-retroarch, so
+		// not as ROCKNIX's frontend, whose games run-rocknix starts)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Layout", "Which face button is A in every system's games. A system's own Swap A/B turns it round.", menu, "ra_layout", { "Nintendo", "Xbox" }, { "nintendo", "xbox" }); items.back().hints = { "A is the right button, B the bottom one, as on a Nintendo pad.", "A is the bottom button, B the right one, as on an Xbox pad." }; }
+		// (Home + a button, the owner's shortcuts in games: the buttons RetroArch's profile leaves free, home-shortcut)
+		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd" }); }
+		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
+		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" }); }
+		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
+		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
 		// (stream D: its rows; they come last on their page unless ORDER names them)
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
@@ -1433,6 +1443,7 @@ namespace banana
 	void Settings::close()
 	{
 		mOpen = false;
+		closeControls();	// (stream C: the right stick and the triggers masked off again)
 		page = LIST;
 		wizard = false;
 		closeBshare();
@@ -1559,6 +1570,7 @@ namespace banana
 		// (stream A: what its rows do when changed)
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
+		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
 		// (stream D: what its rows do when changed)
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
@@ -1652,6 +1664,7 @@ namespace banana
 			// (stream A: its PAGE rows that open a page of their own)
 			// (stream B: its PAGE rows that open a page of their own)
 			// (stream C: its PAGE rows that open a page of their own)
+			if (it.key == "controls_page") { openControls(); return MOVED; }
 			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
@@ -1894,6 +1907,7 @@ namespace banana
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
 		// (stream C: its pages' buttons)
+		if (page == CONTROLS) return pressControls(k);
 		// (stream D: its pages' buttons)
 		if (page == THEMES) return pressThemes(k);
 		if (page == CREDITS) return pressCredits(k);
@@ -2053,6 +2067,7 @@ namespace banana
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
 		shift.untouch(x, y);
+		if (page == CONTROLS) return MOVED;	// (stream C: the controller test shows a touch, it does nothing with it)
 		float cx = x / s, cy = y / s;
 		if (down) { downX = cx; downY = cy; downOnRow = true; return NONE; }
 		if (!downOnRow) return NONE;
@@ -3099,6 +3114,7 @@ namespace banana
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
 		// (stream C: its pages drawn)
+		if (page == CONTROLS) { renderControls(); return; }
 		// (stream D: its pages drawn)
 		if (page == THEMES) { renderThemes(); return; }
 		if (page == CREDITS) { renderCredits(); return; }
@@ -3336,6 +3352,7 @@ namespace banana
 		scrapeChanged |= pollPickGames();
 		scrapeChanged |= quickPoll(t);
 		scrapeChanged |= pollPc(t);
+		scrapeChanged |= controlsPoll();	// (stream C: the controller test's sticks, triggers and touches)
 		bool changed0 = false;
 		if (raCheck)
 		{
@@ -3498,6 +3515,7 @@ namespace banana
 		if (btListJob.running() || btScanJob.running() || btActJob.running()) return 100;
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
+		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
 				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));

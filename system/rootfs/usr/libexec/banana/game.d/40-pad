@@ -1,0 +1,9 @@
+#!/bin/sh
+# The sticks' calibration (Settings > System > Controls, banana/controls.conf) onto the pad again as a game starts: a
+# pad that came back since (a wake, unplugged and plugged) has the driver's own ranges. banana-pad sets them and
+# exits; without a calibration it does nothing. Not on ROCKNIX: InputPlumber's virtual pad is what games read there.
+[ "$1" = start ] || exit 0
+[ -n "$BANANA_ROCKNIX" ] && exit 0
+P=${BANANA_LIBEXEC:-/usr/libexec/banana}/banana-pad
+[ -x "$P" ] && "$P" apply >/dev/null 2>&1
+exit 0

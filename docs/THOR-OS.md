@@ -71,7 +71,7 @@ What keeps it there:
 | Theme | Thor OLED, from the owner's mockup | the other BananaOS themes stay selectable |
 | Emulators | RetroArch with 49 cores, and Dolphin, ARMSX2, Azahar, PPSSPP, Vita3K, Flycast and ScummVM under `run-wayland` | 54 systems, and PC games; `docs/THOR-EMULATORS.md` has the list and what is left out (Wii U, PS3, Switch, Xbox, Xbox 360) |
 | PC games | Box64 + Wine + DXVK + VKD3D-Proton, and your Steam library | below |
-| Home button | the menu over a frozen game and back; held, the quick menu | below |
+| Home button | a tap: the quick menu with Quit game; held: the menu over a frozen game and back | below |
 | First-time setup | language, Wi-Fi, time zone, name, RetroAchievements, home server, Steam, the fan and lights, box art | Settings > System > First-time setup runs it again. The Steam step (and Accounts' Steam rows) is on every board but the RG DS family's (`rgds`, `rgds-plus`, `universal`); the home server step is left off there too |
 | Tuning | `docs/THOR-TUNING.md` | what ROCKNIX does for this chip and what this image does |
 | Sound | PipeWire + WirePlumber over AudioReach (UCM) | speakers, jack, Bluetooth (SBC, Opus; LDAC and aptX where built) |
@@ -131,19 +131,20 @@ don't. Anti-cheat games won't start.
 
 ## The Home button
 
-The button under the bottom screen is the menu's while a game runs:
+Two buttons are Home, and both are the menu's while a game runs: the AYN key under the bottom screen and the pad's
+own home key.
 
-- **A press** stops the game where it is and shows BananaOS's menu on both screens. Nothing is saved and nothing
-  ends: the game's process is frozen. **A press again**, or picking the same game, goes back into it at the same
-  frame. Picking another game ends the frozen one first (it gets the signal to write its saves).
-- **Held for three seconds**, it brings the quick menu up onto the bottom screen with a bounce (brightness,
-  performance mode, the fan, the stick lights). The game is not stopped and the top screen is never touched: a 3DS
-  game goes on playing there while the sheet covers the bottom one. The Home button or B drops it back down. Over
-  a game that draws on both panels the sheet is an overlay plane of the bottom panel that the menu keeps out of the
-  game's lease (`Display::sheetOpen`); over the game panel it is drawn on the menu's own screen. Only on a display
-  with no free plane is the game stopped and its bottom panel borrowed instead. While the sheet is up the buttons
-  and the touchscreen are the menu's. Unproven on a Thor: that the plane sits above the game's (its `zpos` is
-  raised where the driver allows).
+- **A tap** brings the quick menu up onto the bottom screen with a bounce, Quit game first among its tiles
+  (brightness, performance mode, the fan, the stick lights). The game is not stopped and the top screen is never
+  touched: a 3DS game goes on playing there while the sheet covers the bottom one. The Home button or B drops it back
+  down. Over a game that draws on both panels the sheet is an overlay plane of the bottom panel that the menu keeps
+  out of the game's lease (`Display::sheetOpen`); over the game panel it is drawn on the menu's own screen. Only on a
+  display with no free plane is the game stopped and its bottom panel borrowed instead. While the sheet is up the
+  buttons and the touchscreen are the menu's. Unproven on a Thor: that the plane sits above the game's (its `zpos`
+  is raised where the driver allows).
+- **Held for two seconds**, it stops the game where it is and shows BananaOS's menu on both screens. Nothing is saved
+  and nothing ends: the game's process is frozen. **A press again**, or picking the same game, goes back into it at
+  the same frame. Picking another game ends the frozen one first (it gets the signal to write its saves).
 
 The freeze is the kernel's: the game runs in a control group of its own and every process in it stops at once, an
 emulator inside the compositor included (a signal to the launcher alone would have left it playing).
@@ -169,9 +170,13 @@ While the menu is over a game:
 - **A panel the game had switched off** (a PC game's bottom screen) is switched off again when the menu gives the
   screens back.
 
-Which button it is comes from the hardware profile (`HW_HOME_KEY` in `etc/banana/hw/thor.conf`, a kernel key code).
-It is set to the pad driver's "mode" key; the driver has one other spare key, and if that one turns out to be the
-button under the screen the line says what to change it to.
+Which buttons they are comes from the hardware profile (`HW_HOME_KEY` in `etc/banana/hw/thor.conf`, kernel key
+codes, comma-separated): `316,194`. 316 is `BTN_MODE`, the pad driver's home key (rsinput, "AYN Odin2 Gamepad"); 194
+is `KEY_F24`, the AYN key, which the device tree puts alone on a gpio-keys device of its own (`gpio-keys-ayn`) and the
+LineageOS route measured as `KEY_F24`. The menu opens that device only because the line names its key. On ROCKNIX the
+profile (`hw-thor.conf`) adds 102, the `KEY_HOME` InputPlumber's keyboard sends for the same key. Unverified on this
+image: that the pad's home key and the AYN key are two buttons (`evtest` on both devices says so); a code that no
+device sends costs nothing.
 
 ## USB debugging
 

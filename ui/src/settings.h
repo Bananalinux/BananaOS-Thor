@@ -390,6 +390,7 @@ namespace banana
 			// (stream A: its pages, each "NAME,")
 			// (stream B: its pages, each "NAME,")
 			// (stream C: its pages, each "NAME,")
+			CONTROLS,
 			// (stream D: its pages, each "NAME,")
 		} page = LIST;
 		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
@@ -398,6 +399,7 @@ namespace banana
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
 		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };

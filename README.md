@@ -364,6 +364,13 @@ The first build fetches Buildroot and everything it builds, and takes an hour or
 
 There is an image for the AYN Thor (Snapdragon 8 Gen 2) in this tree: `make thor`. It has not been built end to end or booted on a Thor yet, so it is for people who want to bring it up, not to play on. It adds the Thor's emulators (54 systems), Windows games through Box64 and Wine with your Steam library, a web browser, a Home button that brings the menu up over a running game, and its own theme. Start at [docs/THOR-OS.md](docs/THOR-OS.md); building and the first boot are in [docs/BUILD-THOR-IMAGE.md](docs/BUILD-THOR-IMAGE.md).
 
+What the Thor build has beside Android's own (the plan and each item's state: [docs/THOR-VS-ANDROID.md](docs/THOR-VS-ANDROID.md); how to use them: [docs/THOR-OS.md](docs/THOR-OS.md)). **None of it has run on a Thor**: it is written and checked on a PC, against a stand-in `/sys` and the menu drawn headless.
+
+- **The screens**: night light by the clock, colour filters, pixel shift for the OLEDs, finer low brightness, 60 or 120 Hz per game, the bottom screen dark in the menu or per system, a monitor on the USB-C port, screenshots of both screens, a wallpaper per screen.
+- **Power**: a battery page (health, cycles, what each game draws), a charge limit, a fan curve, a profile per game, a battery saver, a monitor strip, stand-by.
+- **Controls**: a pad test and stick calibration, Nintendo or Xbox layout, any button to any other per game, the stick as a mouse and keys for PC games, vibration strength, Home + button shortcuts, a keyboard that types.
+- **The system**: notices with Do not disturb, date and time by hand, storage by kind, a USB connection choice (charge, files over MTP, debugging), a bug report, a safe start, backups, mono sound and balance, flight mode, a WireGuard VPN, a hotspot, a lock and a child's handheld, and Moonlight for streaming a PC's games.
+
 Three routes to the Thor are in this tree, none of them booted on a Thor yet. Each guide ends with a prompt to paste
 into an AI agent on your own PC that builds it:
 

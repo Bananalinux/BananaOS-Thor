@@ -187,6 +187,8 @@ namespace banana
 
 	bool Settings::lockAfterWake(bool woke)
 	{
+		if (woke && lkSkipWoke) woke = false;	// (that sleep's lock was asked over the game already)
+		lkSkipWoke = false;
 		const bool s = slept();
 		if (!(woke || s) || lkHeld || !lockSet()) return false;
 		openLock(true);
@@ -224,5 +226,17 @@ namespace banana
 			lkChildOn = getConfValue(data + "/settings.conf", "child", "off") == "on" && lockSet();
 		}
 		if (lkChildOn) childGate();
+	}
+
+	// a sleep while a game ran (the game-wait loops look every pass): with a lock set, it is asked at once, and the
+	// caller holds the game under the menu (homeMenu) until it is answered; bananad's wake signal, still waiting in
+	// the menu's pipe, isn't taken for another sleep afterwards
+	bool Settings::gameLockDue()
+	{
+		if (!slept() || lkHeld || !lockSet()) return false;
+		openLock(true);
+		lkSkipWoke = true;
+		if (log) log("lock: asked after a sleep during a game");
+		return true;
 	}
 }

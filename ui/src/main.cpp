@@ -1378,6 +1378,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "storagepage") { openPage(settings, "storage"); }
 		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
 		else if (op == "lockpage") { settings.openLock(false); }
+		else if (op == "gamelockdue") logf("gamelockdue: %s", settings.gameLockDue() ? "held" : "no");	// (a game-wait loop's look; BANANA_SLEPT fakes the sleep)
 		else if (op == "panelupdate") logf("panelupdate: %d", settings.gameUpdate(now) ? 1 : 0);	// a pass of the game panel's loop
 		else if (op == "backupoffer") logf("backupoffer: %s", settings.backupOffer() ? "said" : "none");
 		else if (op == "backupdue") logf("backupdue: %s", settings.backupDue() ? "started" : "not due");
@@ -3522,6 +3523,10 @@ int main(int argc, char** argv)
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			tap.tick(nowMs());
 			if (int c = tap.takeCombo()) homeShortcut(c, -1);
+			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock)
+			bool lockDue = false;
+			{ std::lock_guard<std::mutex> l(worker.uiLock); lockDue = settingsView.gameLockDue(); }
+			if (lockDue && (menuVt.empty() || activeVt() == menuVt)) { homeMenu(pid, false); tap = HomeTap(); tap.codes = &homeCodes; continue; }
 			if (int a = tap.take())
 			{
 				if (!menuVt.empty() && activeVt() != menuVt)
@@ -3587,6 +3592,10 @@ int main(int argc, char** argv)
 			double t = nowMs();
 			homeTap.tick(t);
 			if (int c = homeKey ? homeTap.takeCombo() : 0) homeShortcut(c, cmdFd);
+			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock)
+			bool lockDue = false;
+			{ std::lock_guard<std::mutex> l(worker.uiLock); lockDue = settingsView.gameLockDue(); }
+			if (lockDue) { homeMenu(pid, false); homeTap = HomeTap(); homeTap.codes = &homeCodes; bottomIdle.activity(nowMs()); want = true; continue; }
 			if (int a = homeKey ? homeTap.take() : 0)
 			{
 				// (the quick menu wants the bottom screen: the menu's own already when the panel is there)

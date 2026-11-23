@@ -65,6 +65,14 @@ namespace banana
 			if ((k == "fan" && !itemByKey("fan")) || ((k == "leds" || k == "leds_level") && !itemByKey("leds"))) continue;
 			gpRows.push_back(i);
 		}
+		// (the refresh row is stream A's per-game refresh rate, per-game-refresh.conf by the game's file name, as the
+		// quick menu's Refresh rate tile keeps it; the launchers apply it)
+		{
+			const std::string v = perGame("per-game-refresh.conf", rom.substr(rom.find_last_of('/') + 1));
+			for (int i = 0; i < (int)gpChoices().size(); i++)
+				if (std::string(gpChoices()[i].key) == "refresh")
+					for (int j = 1; j < (int)gpChoices()[i].values.size(); j++) if (v == gpChoices()[i].values[j]) gpAt[i] = j;
+		}
 		const std::string tool = gpTool();
 		if (tool.empty() || rom.empty()) return;
 		std::string out;
@@ -106,7 +114,16 @@ namespace banana
 		const std::string tool = gpTool();
 		if (tool.empty()) return;
 		std::vector<std::string> a = { tool, "set", gpRom };
-		for (int i : gpRows) a.push_back(std::string(gpChoices()[i].key) + "=" + gpChoices()[i].values[gpAt[i]]);
+		for (int i : gpRows)
+		{
+			if (std::string(gpChoices()[i].key) == "refresh")
+			{
+				const std::string f = gpRom.substr(gpRom.find_last_of('/') + 1), v = gpChoices()[i].values[gpAt[i]];
+				if (perGame("per-game-refresh.conf", f) != v) setPerGame("per-game-refresh.conf", f, v);
+				continue;
+			}
+			a.push_back(std::string(gpChoices()[i].key) + "=" + gpChoices()[i].values[gpAt[i]]);
+		}
 		pid_t p = fork();
 		if (p == 0)
 		{

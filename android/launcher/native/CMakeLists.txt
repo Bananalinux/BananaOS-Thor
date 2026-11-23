@@ -48,6 +48,7 @@ set(CORE_SRC
 	src/screenshot.cpp
 	src/nightlight.cpp
 	src/refresh.cpp
+	src/screens.cpp
 	# (stream B: its sources)
 	src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp
 	# (stream C: its sources)
@@ -57,6 +58,7 @@ set(CORE_SRC
 	src/settings_datetime.cpp
 	src/settings_storage.cpp
 	src/settings_lock.cpp
+	src/settings_backup.cpp
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp
 	src/android_tools.cpp)

@@ -13,7 +13,7 @@ namespace notices
 	struct Notice { long long time = 0; std::string icon, title, text; bool game = false; };
 
 	std::string spoolDir();									// $BANANA_RUN/notices
-	std::vector<Notice> take();								// the posted ones, oldest first, removed from the folder
+	std::vector<Notice> take(bool onlyGame = false);		// the posted ones, oldest first, removed from the folder (onlyGame: --game's alone, the rest left)
 	void append(const std::string& data, const std::vector<Notice>& n);	// into banana/notices.log, 100 kept
 	std::vector<Notice> list(const std::string& data);		// the list, newest first
 	void clear(const std::string& data);

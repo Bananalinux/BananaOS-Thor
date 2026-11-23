@@ -129,5 +129,49 @@ hook end pc "$T/game.pc"
 printf 'keys = bogus\n' > "$T/game.pc"
 hook start pc "$T/game.pc"; check "$(running)" no "an unknown template, the setting off: not started"
 
+echo "the remapper: any button to any other (the pad's events from a file, the changed ones to a file)"
+ev "$T/in" k304=1 k304=0 0=-1800 k305=1 k316=1
+BANANA_PAD_IN=$T/in BANANA_PAD_OUT=$T/out "$P" remap "304=305 305=304"
+check "$(keys "$T/out")" "305=1 305=0 304=1 316=1" "South and East swapped, Home as it was"
+check "$(python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+print(sum(1 for i in range(0, len(d), 24) if struct.unpack("llHHi", d[i:i + 24])[2] == 3))' "$T/out")" "1" "the stick's event passed on as it is"
+"$P" remap "304=" 2>/dev/null; check $? 2 "a broken mapping: refused"
+"$P" remap "x" 2>/dev/null; check $? 2 "not a mapping: refused"
+check "$(BANANA_PAD_DEV=$T/dev "$P" remap "304=305" 2>&1; echo $?)" "banana-pad: no pad
+1" "no pad: says so and ends"
+
+echo "game.d/42-remap: only for a mapping that changes something, let go under the menu and taken again, never on ROCKNIX"
+H=system/rootfs/usr/libexec/banana/game.d/42-remap
+mkdir -p "$T/rx" "$T/rd" "$T/rr"
+cat > "$T/rx/banana-pad" <<B
+#!/bin/sh
+echo "\$1 \$2" >> "$T/remap.calls"
+trap 'echo usr1 >> "$T/remap.calls"' USR1
+trap 'echo usr2 >> "$T/remap.calls"' USR2
+trap 'echo term >> "$T/remap.calls"; exit 0' TERM
+while :; do sleep 0.05; done
+B
+chmod +x "$T/rx/banana-pad"
+rhook() { BANANA_LIBEXEC=$T/rx BANANA_DATA=$T/rd BANANA_RUN=$T/rr sh "$H" "$@"; sleep 0.3; }
+rcalls() { tr '\n' '|' 2>/dev/null < "$T/remap.calls"; rm -f "$T/remap.calls"; }
+# (the old one's TERM and the new one's start come in either order: compared sorted)
+rsorted() { sort 2>/dev/null < "$T/remap.calls" | tr '\n' '|'; rm -f "$T/remap.calls"; }
+printf 'snes 304=305 305=304\nsnes/Mario.sfc 307=308\ngba 304=304\n' > "$T/rd/remap.conf"
+rhook start gba /roms/gba/x.gba; check "[$(rcalls)] $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "[] " "the identity: no remapper"
+rhook start nes /roms/nes/x.nes; check "[$(rcalls)]" "[]" "no line for the system: no remapper"
+rhook start snes /roms/snes/Zelda.sfc; check "$(rcalls)" "remap 304=305 305=304|" "the system's line"
+rhook held snes /roms/snes/Zelda.sfc; rhook resumed snes /roms/snes/Zelda.sfc; rhook end snes /roms/snes/Zelda.sfc
+check "$(rcalls) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "usr1|usr2|term| " "held: let go; resumed: taken again; the end: stopped"
+rhook start snes /roms/snes/Mario.sfc; check "$(rcalls)" "remap 307=308|" "a game's own line wins"
+rhook start snes /roms/snes/Zelda.sfc; check "$(rsorted)" "remap 304=305 305=304|term|" "a start stops one left running"
+rhook held snes /roms/snes/Zelda.sfc; printf 'snes 304=307\n' > "$T/rd/remap.conf"; rhook resumed snes /roms/snes/Zelda.sfc
+check "$(rsorted)" "remap 304=307|term|usr1|" "changed while held (Remap buttons over the game): the new mapping as it goes on"
+printf 'snes 304=304\n' > "$T/rd/remap.conf"; rhook held snes /roms/snes/Zelda.sfc; rhook resumed snes /roms/snes/Zelda.sfc
+check "$(rcalls) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "usr1|term| " "back to the identity while held: no remapper after"
+rhook end snes x; rcalls >/dev/null
+BANANA_ROCKNIX=1 rhook start snes /roms/snes/Zelda.sfc; check "[$(rcalls)]" "[]" "never on ROCKNIX"
+
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

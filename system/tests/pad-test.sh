@@ -63,5 +63,41 @@ eval "$(sed -n '/^swap_ab() {/,/^}/p' system/rootfs/usr/libexec/banana/run-retro
 check "$(swap_ab nintendo off) $(swap_ab nintendo on) $(swap_ab xbox off) $(swap_ab xbox on) $(swap_ab '' '')" "off on on off off" "Nintendo as the profile, Xbox swapped, each turned round by the system's Swap"
 grep -q 'swap_ab "$(setting ra_layout)" "$(setting "ra_swap_ab.$BANANA_SYSTEM")"' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch asks it with both settings"
 
+echo "Dolphin's GameCube pad: run-dolphin's gc_pad on ROCKNIX's profile (Layout and Triggers)"
+eval "$(sed -n '/^gc_pad() {/,/^}/p' system/rootfs/usr/libexec/banana/run-dolphin)"
+G=$(mktemp); PROF=buildroot/package/dolphin/config/GamecubeControllerProfiles
+gcv() { sed -n "s|^$1 = ||p" "$G" | tr -d '`'; }
+cp "$PROF/GCPadNew.ini.south.inline" "$G"; gc_pad "$G" nintendo digital
+check "$(diff "$PROF/GCPadNew.ini.east.inline" "$G" && echo same)" "same" "Nintendo, digital: exactly ROCKNIX's east profile"
+cp "$PROF/GCPadNew.ini.east.inline" "$G"; gc_pad "$G" xbox digital
+check "$(diff "$PROF/GCPadNew.ini.south.inline" "$G" && echo same)" "same" "Xbox, digital: exactly ROCKNIX's south profile"
+gc_pad "$G" xbox analog
+check "$(gcv Triggers/L)|$(gcv Triggers/R)|$(gcv Triggers/L-Analog)|$(gcv Triggers/R-Analog)|$(gcv Buttons/Z)|$(gcv Triforce/Service)" \
+    "Trigger L|Trigger R|Trigger L|Trigger R|Shoulder R|Shoulder L" "analog: L and R on L2 and R2 (their travel), Z on R1"
+check "$(grep -c . "$G") $(gcv Device)" "$(grep -c . "$PROF/GCPadNew.ini.south.inline") SDL/0/@SDL_DEVICE@" "nothing else changed"
+gc_pad "$G" xbox digital
+check "$(diff "$PROF/GCPadNew.ini.south.inline" "$G" && echo same)" "same" "and back to digital"
+rm -f "$G"
+grep -q 'gc_pad "$D/Config/GCPadNew.ini" "$(setting ra_layout)" "$(setting pad_triggers)"' system/rootfs/usr/libexec/banana/run-dolphin; check $? 0 "run-dolphin applies both settings each run"
+
+echo "Azahar's 3DS buttons: run-azahar's az_layout on ROCKNIX's qt-config.ini"
+C=$(mktemp)
+eval "$(sed -n '/^ini() {/,/^}/p; /^az_layout() {/,/^}/p' system/rootfs/usr/libexec/banana/run-azahar)"
+azb() { sed -n "s/^profiles.1.button_$1=\"api:controller,button:\([0-9]*\),.*/\1/p" "$C"; }
+cp buildroot/package/azahar/config/qt-config.ini "$C"; az_layout nintendo
+check "$(diff buildroot/package/azahar/config/qt-config.ini "$C" && echo same)" "same" "Nintendo: ROCKNIX's profile as it is"
+az_layout xbox
+check "$(azb a)$(azb b)$(azb x)$(azb y) $(grep -c '^profiles.1.button_[abxy].default=false$' "$C")" "0123 4" "Xbox: A bottom, B right, X left, Y top, kept as not Azahar's defaults"
+check "$(diff buildroot/package/azahar/config/qt-config.ini "$C" | grep -c '^>')" "4" "four lines changed, nothing else"
+rm -f "$C"
+grep -q '^az_layout "$(sed' system/rootfs/usr/libexec/banana/run-azahar; check $? 0 "run-azahar applies it each run"
+
+echo "player order: run-retroarch's pad_order (System > Pads > First player)"
+eval "$(sed -n '/^pad_order() {/,/^}/p' system/rootfs/usr/libexec/banana/run-retroarch)"
+check "$(pad_order builtin 2)|$(pad_order plugged 1)|$(pad_order plugged '')" "||" "the Thor's own first, or one pad only: nothing written"
+check "$(pad_order plugged 2 | tr '\n' ' ')" 'input_player1_joypad_index = "1" input_player2_joypad_index = "0" ' "a plugged-in pad first with two: players 1 and 2 swapped"
+grep -q "RBKEYS=.*joypad_index.*input_player2_joypad_index" system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "kept out of retroarch.cfg as the other per-game binds (RBKEYS)"
+grep -q 'po=$(pad_order "$(setting pad_first)"' system/rootfs/usr/libexec/banana/run-retroarch; check $? 0 "run-retroarch asks it"
+
 echo "pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

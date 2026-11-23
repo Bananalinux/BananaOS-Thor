@@ -39,5 +39,11 @@ rm -f "$T/data/backlight"; echo 650 > "$T/sys/class/backlight/ae96000.dsi.0/brig
 run push saver 100 100; run pop saver; check "$(lv)" "650 450" "with nothing kept: the screens' own levels back"
 run push 'a b' 1 1 2>/dev/null; check "$?" 2 "a name with a space refused"
 run push x 5x 1 2>/dev/null; check "$?" 2 "a level that isn't one refused"
+# the owner's own change while a level is pushed (Settings' slider during the battery saver): shown at once and
+# the screen taken back from the push, so its pop doesn't jump; the other screen still the pushed one's
+run set 0 700; run set 1 400
+run push saver 300 200; run set 0 800; check "$(lv)" "800 200" "the owner's top shown at once, the bottom still pushed"
+run pop saver; check "$(lv)" "800 400" "popped: the owner's levels, no jump back"
+check "$(cat "$T/data/backlight")" "800 400" "banana/backlight: the owner's"
 echo "backlight-push-test: $passed passed, $failed failed"
 [ $failed = 0 ]

@@ -9,6 +9,12 @@ CORE=/usr/lib/libretro/$1_libretro.so
 swap_ab() {
     if [ "$1" = xbox ]; then [ "$2" = on ] && echo off || echo on; else [ "$2" = on ] && echo on || echo off; fi
 }
+# pad_order <pad_first> <pads>: RetroArch's player 1 and 2 joypads, when a plugged-in pad is to be player 1 and there are
+# two or more (the Thor's own pad is there from the boot: RetroArch's first; unverified on a Thor)
+pad_order() {
+    [ "$1" = plugged ] && [ "${2:-0}" -ge 2 ] && printf 'input_player1_joypad_index = "1"\ninput_player2_joypad_index = "0"\n'
+    return 0
+}
 setting() {
     v=$(sed -n "/^ *$1 *= */{s///;h};\${x;p}" /data/banana/settings.conf 2>/dev/null)
     [ -n "$v" ] || v=$(sed -n "/^ *$1 *= */{s///;h};\${x;p}" /etc/banana/settings.conf 2>/dev/null)
@@ -254,7 +260,7 @@ grep -q '^joypad_autoconfig_dir = "/run/' $CFG && set_cfg joypad_autoconfig_dir 
 RBF=/run/banana/ra-buttons
 RBCFG=/run/banana/retroarch-buttons.cfg
 RBKEEP=/data/retroarch/.banana-buttons.keep
-RBKEYS='^input_player1_((l2|r2|l3|r3|a|b|x|y)_btn|analog_dpad_mode) = '
+RBKEYS='^input_player1_((l2|r2|l3|r3|a|b|x|y)_btn|analog_dpad_mode|joypad_index) = |^input_player2_joypad_index = '
 if [ -f $RBKEEP ]; then
     sed -i -E "/$RBKEYS/d" $CFG && cat $RBKEEP >> $CFG && rm -f $RBKEEP && sync
     echo "run-retroarch: the button lines of a run cut short put back" >&2
@@ -283,6 +289,10 @@ case $BANANA_SYSTEM in
     # so on (the profile's A 1, B 0, X 2, Y 3), in the game and in RetroArch's menu; Other systems > Buttons > Layout
     # (ra_layout, the AYN Thor's) Xbox swaps every system, and a system's own Swap turns that back (swap_ab)
     [ "$(swap_ab "$(setting ra_layout)" "$(setting "ra_swap_ab.$BANANA_SYSTEM")")" = on ] && printf 'input_player1_a_btn = "0"\ninput_player1_b_btn = "1"\ninput_player1_x_btn = "3"\ninput_player1_y_btn = "2"\n' >> $RBCFG
+    # Settings > System > Pads > First player (pad_first, the AYN Thor's): a plugged-in pad as player 1 and the Thor's
+    # own as player 2, while there are two (pad_order)
+    po=$(pad_order "$(setting pad_first)" "$(find /sys/class/input -maxdepth 1 -name 'js*' 2>/dev/null | wc -l)")
+    [ -n "$po" ] && echo "$po" >> $RBCFG
     # the left stick as the d-pad (#142) on every system whose pad had no stick: all but N64. RetroArch's "Left Analog"
     # (1), not the forced one: it only applies while the core's pad is digital, so a PlayStation game with the core's
     # DualShock keeps its analog stick
@@ -398,6 +408,10 @@ core_assets "${CN%_libretro.so}" /usr/share/ppsspp/assets "$(sed -n '/^system_di
 # retroarch folder, not ~/.config on the read-only root
 export HOME=/data/retroarch XDG_CONFIG_HOME=/data/retroarch
 MON=$(sed -n '/^video_monitor_index = "\([0-9]\)"/{s//\1/;h};${x;p}' $CFG)
+# the top screen's refresh for this game or system (refresh-for: the quick menu's Refresh tile, refresh.<system>), when
+# the game is on the top screen: RetroArch's KMS driver asked for that rate (unverified on a Thor; stream A, A3)
+HZ=
+[ "${MON:-2}" = 2 ] && [ -x /usr/libexec/banana/refresh-for ] && HZ=$(/usr/libexec/banana/refresh-for "$BANANA_SYSTEM" "$2" 2>/dev/null)
 if [ -n "$BANANA_DRM_LEASE_FD" ]; then
     # the game panel (banana-ui keeps the other panel): RetroArch draws on the panel it was lent (a DRM lease, its
     # only connector, so monitor 1, through banana-leaseshim.so), takes banana-ui's tiles as commands on its stdin,
@@ -405,6 +419,7 @@ if [ -n "$BANANA_DRM_LEASE_FD" ]; then
     # put back below.
     L=/run/banana/retroarch-panel.cfg
     printf 'video_monitor_index = "1"\nstdin_cmd_enable = "true"\n' > $L
+    [ -n "$HZ" ] && echo "video_refresh_rate = \"$HZ.000000\"" >> $L
     [ $ONCE = 1 ] && echo 'savestate_auto_load = "true"' >> $L
     [ -n "$GBASAVE" ] && printf 'savefile_directory = "%s"\nsort_savefiles_enable = "false"\n' $GBASAVE >> $L
     rm -f /run/banana/retroarch.log
@@ -425,6 +440,7 @@ else
     rm -f $FIFO; mkfifo -m 600 $FIFO && exec 3<>$FIFO
     L=/run/banana/retroarch-stdin.cfg
     printf 'stdin_cmd_enable = "true"\n' > $L
+    [ -n "$HZ" ] && echo "video_refresh_rate = \"$HZ.000000\"" >> $L
     [ $ONCE = 1 ] && echo 'savestate_auto_load = "true"' >> $L
     [ -n "$GBASAVE" ] && printf 'savefile_directory = "%s"\nsort_savefiles_enable = "false"\n' $GBASAVE >> $L
     retroarch --config $CFG --appendconfig "$L|$RA$BA$RBA" -L "$CORE" "$2" < $FIFO &

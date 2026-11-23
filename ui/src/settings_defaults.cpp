@@ -82,11 +82,20 @@ namespace banana
 			{ "color_filter", "off", TEXT, nullptr, 0, 0 },
 			{ "refresh_top", "auto", TEXT, nullptr, 0, 0 },
 			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
+			{ "screens", "both", TEXT, nullptr, 0, 0 },
+			{ "docked_screens", "on", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_top", "none", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_bottom", "none", TEXT, nullptr, 0, 0 },
+			{ "refresh", "auto", TEXT, nullptr, 0, 0, false, true },
+			{ "text_size", "normal", TEXT, nullptr, 0, 0 },	// (refresh.<system>: the top screen's rate in its games, refresh-for)
 			// (stream B: its keys)
 			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
 			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },
 			{ "monitor_strip", "off", ENUM, ON_OFF, 0, 0 },
 			// (stream C: its keys)
+			{ "pad_first", "builtin", TEXT, nullptr, 0, 0 },
+			{ "vibration_ticks", "off", ENUM, ON_OFF, 0, 0 },
+			{ "pad_triggers", "digital", TEXT, nullptr, 0, 0 },
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },
 			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },
 			{ "vibration", "medium", TEXT, nullptr, 0, 0 },
@@ -105,6 +114,11 @@ namespace banana
 			{ "sound_mono", "off", ENUM, ON_OFF, 0, 0 },
 			{ "flight", "off", ENUM, ON_OFF, 0, 0 },
 			{ "vpn", "off", ENUM, ON_OFF, 0, 0 },
+			{ "backup_weekly", "off", ENUM, ON_OFF, 0, 0 },
+			{ "sound_balance", "0", INTEGER, nullptr, -100, 100 },
+			{ "child", "off", ENUM, ON_OFF, 0, 0 },
+			{ "child_minutes", "0", INTEGER, nullptr, 0, 1440 },
+			{ "hotspot", "off", ENUM, ON_OFF, 0, 0 },
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },
@@ -378,6 +392,9 @@ namespace banana
 		readConf("/etc/banana/settings.conf", r);
 		for (auto& kv : r) boardDefault(kv.first, kv.second);
 		readConf(dataDir + "/settings.conf", r);
+		// (stream D) a safe start (banana-ui-session's BANANA_SAFE: the menu stopped as it started): the built-in
+		// theme and accent, whatever the card says, so a theme of one's own that breaks the menu can't do it again
+		if (getenv("BANANA_SAFE")) { r["theme"] = "dark"; r["accent"] = "yellow"; }
 		return r;
 	}
 

@@ -74,7 +74,8 @@ fi
 "$LIB/handheld" leds-system "$SYSTEM" >/dev/null 2>&1
 
 # the bottom screen
-bottom=$(conf bottom_in_games); [ -n "$bottom" ] || bottom=auto
+# (one system's own choice first: the quick menu's Bottom screen tile, bottom_in_games.<system>; stream A)
+bottom=$(conf "bottom_in_games.$SYSTEM"); [ -n "$bottom" ] || bottom=$(conf bottom_in_games); [ -n "$bottom" ] || bottom=auto
 case $SYSTEM in nds|ndsiware|3ds|n3ds|gameandwatch|wiiu|dsi) two=1 ;; *) two= ;; esac
 # (a Ports script that puts something on both screens: PokeDaisy's launcher, POCKET_SCREENS; its companion and a DS
 # game's touch screen are on the bottom one, which was dark)
@@ -94,8 +95,12 @@ if [ -n "$BANANA_RA_CMD" ] && [ "$e" = retroarch ]; then
     bridge=$!
 fi
 
+# the top screen's refresh for this game or system (refresh-for: sway's output mode, put back after; stream A)
+hzwas=
+[ -x "$LIB/refresh-for" ] && [ -n "$BANANA_TOP" ] && hzwas=$("$LIB/refresh-for" sway "$SYSTEM" "$ROM" "$BANANA_TOP")
 "$RUNEMU" "$ROM" -P"$SYSTEM" "$@"
 rc=$?
+[ -n "$hzwas" ] && "$LIB/refresh-for" sway-back "$BANANA_TOP" "$hzwas"
 [ -n "$bridge" ] && kill "$bridge" 2>/dev/null
 
 [ -n "$dark" ] && "$LIB/backlight" on 1 >/dev/null 2>&1

@@ -21,6 +21,7 @@ SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.c
 SRC += src/screenshot.cpp
 SRC += src/nightlight.cpp
 SRC += src/refresh.cpp
+SRC += src/screens.cpp
 # (stream B: its sources)
 SRC += src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp
 # (stream C: its sources)
@@ -30,6 +31,7 @@ SRC += src/notices.cpp src/settings_notices.cpp
 SRC += src/settings_datetime.cpp
 SRC += src/settings_storage.cpp
 SRC += src/settings_lock.cpp
+SRC += src/settings_backup.cpp
 PKGS = freetype2 libdrm zlib
 UI_FLAGS = -Isrc
 ifeq ($(ALSA),1)

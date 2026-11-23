@@ -3,6 +3,7 @@
 # none, written to the clock chip either way so it holds through a power-off.
 #   datetime set "YYYY-MM-DD HH:MM"   the system clock set (local time, the menu's time zone in TZ), then the chip
 #   datetime sync                     the clock from the network now (busybox ntpd, as the wifi script does at connect)
+#   datetime net                      (wifi, at a connect) sync, unless settings.conf time_auto = off: then nothing
 #   datetime status                   auto=on|off (settings.conf time_auto) and synced=0|1 (from the network this boot)
 # On ROCKNIX (hw.conf's HW_SERVICES=systemd) its own services keep the time: set and sync say so and do nothing.
 # Host tests: BANANA_DATA, BANANA_RUN, BANANA_HW_CONF; date, hwclock and ntpd are found on PATH.
@@ -20,6 +21,10 @@ set)
     hwclock -w 2>/dev/null
     rm -f "$RUN/time-synced"
     echo "set $2"
+    ;;
+net)
+    [ "$(setting time_auto)" = off ] && { echo "set by hand: left as it is"; exit 0; }
+    exec sh "$0" sync
     ;;
 sync)
     [ "$HW_SERVICES" = systemd ] && { echo "the system keeps its own time here"; exit 0; }

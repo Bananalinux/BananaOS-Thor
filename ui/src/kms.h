@@ -42,6 +42,9 @@ namespace banana
 		bool compositor() const { return sdl; }
 		// a monitor on the USB-C port showing the top screen (BananaOS's own image, KMS; BANANA_EXTERNAL=off: never)
 		bool external() const { return ext != nullptr; }
+		// a monitor plugged in or out while the menu runs (connected: screens.h's dpConnected, looked at every few
+		// seconds): opened or closed; true when that changed (the caller draws the top screen in full again)
+		bool checkExternal(bool connected);
 		// a window was uncovered or resized (SDL): the menu draws everything again; true once per event
 		bool takeExposed() { bool e = exposed; exposed = false; return e; }
 		// SDL rather than KMS for this run (BANANA_DISPLAY, WAYLAND_DISPLAY; false without SDL=1)
@@ -127,6 +130,7 @@ namespace banana
 		Ext* ext = nullptr;
 		void openExternal(const std::string& panelType);
 		void closeExternal();
+		std::string panelType;	// (the panels' connector type, "DSI": what an external display isn't)
 		std::vector<uint32_t> tinted[2];	// (the tinted copies present() hands on: their damaged parts are current)
 		bool presentRaw(const uint32_t* const screens[2], const Damage dmg[2]);
 		struct Buf { uint32_t handle = 0, fb = 0, pitch = 0; uint64_t size = 0; uint8_t* map = nullptr; };

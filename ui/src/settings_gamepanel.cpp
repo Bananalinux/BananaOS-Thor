@@ -13,7 +13,6 @@
 #include "gba/host.h"
 #include "nds/pages.h"
 #include "nds/overlay.h"
-#include "notices.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -583,6 +582,7 @@ namespace banana
 	{
 		now = t;
 		bool changed = false;
+		if (gameNoticeCheck(t)) changed = true;	// (stream D: a --game notice on the panel, settings_notices.cpp)
 		if (raw)
 		{
 			if (raw->since == 0) raw->since = t;
@@ -620,7 +620,6 @@ namespace banana
 		}
 		if (gFlash >= 0 && t >= gFlashUntil && gDown < 0) { gFlash = -1; changed = true; }
 		if (stripPoll(t)) changed = true;	// (the monitor strip's meters, once a second while it is on)
-		if (gameNoticePoll(t)) changed = true;	// (a notice posted with --game, shown over the panel's header)
 		return changed;
 	}
 
@@ -1236,57 +1235,10 @@ namespace banana
 		if (p > 0) waitpid(p, nullptr, 0);	// (it returns at once: the loop is its own background child)
 	}
 
-	// stream D's notices over a game (notify --game, with Settings > System > Notices in games on and Do not disturb off):
-	// the newest such one in $BANANA_RUN/notices shown 4 s in the panel's header, the game's picture untouched. The files
-	// stay where they are: the menu takes them, keeps them in its list and shows them when it is back, as D's
-	// notices.cpp does (time=, icon=, game=, title=, text= lines, one file each, "<time>.<pid>.n")
-	bool Settings::gameNoticePoll(double t)
-	{
-		bool changed = false;
-		if (gNoteUntil > 0 && t >= gNoteUntil) { gNoteUntil = 0; changed = true; }
-		if (gNoteAt > 0 && t - gNoteAt < 1000) return changed;
-		gNoteAt = t;
-		const std::string conf = data + "/settings.conf";
-		if (getConfValue(conf, "notices_game", "off") != "on" || getConfValue(conf, "notices_dnd", "off") == "on") return changed;
-		const std::string dir = notices::spoolDir();
-		std::string best;
-		if (DIR* d = opendir(dir.c_str()))
-		{
-			while (dirent* e = readdir(d))
-			{
-				const std::string n = e->d_name;
-				if (n.size() < 3 || n.compare(n.size() - 2, 2, ".n") != 0 || n <= gNoteSeen || n <= best) continue;
-				std::ifstream f(dir + "/" + n);
-				bool game = false;
-				for (std::string l; std::getline(f, l);) if (l == "game=1") game = true;
-				if (game) best = n;
-			}
-			closedir(d);
-		}
-		if (best.empty()) return changed;
-		gNoteSeen = best;
-		gNoteTitle.clear(); gNoteText.clear();
-		std::ifstream f(dir + "/" + best);
-		for (std::string l; std::getline(f, l);)
-		{
-			if (l.compare(0, 6, "title=") == 0) gNoteTitle = l.substr(6);
-			else if (l.compare(0, 5, "text=") == 0) gNoteText = l.substr(5);
-		}
-		gNoteUntil = t + 4000;
-		return true;
-	}
-
 	// the panel's screen ended, the strip over its header first when it is on
 	void Settings::gameStripEnd(const SPal& p)
 	{
-		if (gNoteUntil > now && !gKeysOpen)
-		{
-			be->fill(X(0), X(0), X(640), X(74), p.screenBg);
-			box("bubble", true, 18, 14, 604, 54);
-			const float tw = text(fit(gNoteTitle, true, 19, 300), true, 19, 36, 30, p.accent);
-			if (!gNoteText.empty()) text(fit(gNoteText, false, 18, 560 - tw), false, 18, 36 + tw + 14, 31, p.ink);
-		}
-		else if (gStrip && !gKeysOpen)
+		if (gStrip && !gKeysOpen)
 		{
 			// (over the header: what was drawn there covered first; the material look's bubble is see-through)
 			be->fill(X(0), X(0), X(640), X(74), p.screenBg);
@@ -1294,6 +1246,7 @@ namespace banana
 			const std::string t = stripText();
 			text(fit(t.empty() ? std::string("Reading the meters...") : t, true, 19, 570), true, 19, 36, 30, p.ink);
 		}
+		if (!gKeysOpen) gameNoticeDraw();	// (stream D: a --game notice at the panel's foot, settings_notices.cpp)
 		be->endScreen();
 	}
 

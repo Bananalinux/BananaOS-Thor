@@ -36,6 +36,9 @@ namespace banana
 		{ "preset", "Compatibility", { "", "compatible", "fast", nullptr }, { "Balanced", "Careful", "Fast", nullptr } },
 		{ "hud", "Overlay", { "", "fps", "full", nullptr }, { "Off", "Frame rate", "Everything", nullptr } },
 		{ "d3d", "Direct3D", { "", "wined3d", nullptr, nullptr }, { "DXVK (Vulkan)", "Wine's own", nullptr, nullptr } },
+		// (for a game that doesn't take a pad: the pad as keys and the right stick as a mouse, game.d/41-mouse's
+		// banana-pad mouse <template>)
+		{ "keys", "Keys", { "", "wasd", "arrows", nullptr }, { "The pad", "WASD and mouse", "Arrows and mouse", nullptr } },
 	};
 
 	bool Settings::pcHub() const { return !pcTool.empty(); }

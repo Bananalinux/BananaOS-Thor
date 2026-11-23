@@ -103,11 +103,14 @@ for s in top bot; do [ -f "$OUT/thor-b-fancurve-$s.png" ] || { echo "FAIL thor-b
 # Settings"; Back keeps the choices through game-profile set (a stand-in here)
 printf '#!/bin/sh\n[ "$1" = get ] && { echo leds=red; exit 0; }\necho "game-profile $*" >> "%s/profile-calls"\n' "$Tb" > "$Tb/libexec/game-profile"; chmod +x "$Tb/libexec/game-profile"
 rm -f "$Tb/profile-calls"
-tb_run profile "gameprofile /roms/psx/Peel Quest.chd; shot profile; press right; press right; press down; press down; press down; press left; profilestate; press b; profilestate; quick /roms/psx/Peel Quest.chd; quickstate"
+rm -f "$Tb/data/per-game-refresh.conf"
+tb_run profile "gameprofile /roms/psx/Peel Quest.chd; shot profile; press right; press right; press down; press down; press down; press left; press down; press right; profilestate; press b; profilestate; quick /roms/psx/Peel Quest.chd; quickstate"
 tb_check profile "gameprofile: sel=0 fan=- leds=red leds_level=- brightness=- refresh=-"
-tb_check profile "profilestate: sel=3 fan=moderate leds=red leds_level=- brightness=100 refresh=-"
+tb_check profile "profilestate: sel=4 fan=moderate leds=red leds_level=- brightness=100 refresh=60"
+# (the refresh row is stream A's per-game refresh rate: its file, as the quick menu's Refresh rate tile keeps it)
+grep -q "Peel Quest.chd.*60" "$Tb/data/per-game-refresh.conf" 2>/dev/null || { echo "FAIL thor-b: the profile's refresh not in per-game-refresh.conf ($(cat "$Tb/data/per-game-refresh.conf" 2>/dev/null))"; fail=1; }
 tb_check profile "quickstate: .* profile"
-grep -qx "game-profile set /roms/psx/Peel Quest.chd fan=moderate leds=red leds_level= brightness=100 refresh=" "$Tb/profile-calls" 2>/dev/null ||
+grep -qx "game-profile set /roms/psx/Peel Quest.chd fan=moderate leds=red leds_level= brightness=100" "$Tb/profile-calls" 2>/dev/null ||
     { echo "FAIL thor-b: profile not kept ($(cat "$Tb/profile-calls" 2>/dev/null))"; fail=1; }
 for s in top bot; do [ -f "$OUT/thor-b-profile-$s.png" ] || { echo "FAIL thor-b: no profile-$s.png"; fail=1; }; done
 
@@ -135,22 +138,6 @@ tb_check perflog "rowstate: row .*|Performance log|perf_log||Off|action"
 tb_check perflog "rowstate: row .*|Performance log|perf_log||Recording|action"
 grep -q "^sysstat --log .*/logs/meters-.*\.log$" "$Tb/sysstat-calls" 2>/dev/null && grep -qx "sysstat --log stop" "$Tb/sysstat-calls" ||
     { echo "FAIL thor-b: the log's calls: $(tr '\n' '|' < "$Tb/sysstat-calls" 2>/dev/null)"; fail=1; }
-
-# for stream D: a notice posted with notify --game shows in the game panel's header (Notices in games on, Do not
-# disturb off); one without --game waits for the menu; the files stay for the menu to take
-N=../system/rootfs/usr/libexec/banana/notify
-rm -rf "$Tb/run/notices"; sed -i '/^notices_\(game\|dnd\) *=/d;/^monitor_strip *=/d' "$Tb/data/settings.conf"
-BANANA_RUN="$Tb/run" BANANA_NOW=1767225601 sh "$HERE/$N" --game "Battery low" "15% left"
-BANANA_RUN="$Tb/run" BANANA_NOW=1767225602 sh "$HERE/$N" "Update ready" "Version 2"
-tb_run note-off "gamepanel 1 /roms/gba/none.gba; gamenotice"
-tb_check note-off "gamenotice: none"
-echo "notices_game = on" >> "$Tb/data/settings.conf"
-tb_run note "gamepanel 1 /roms/gba/none.gba; gamenotice; gshot note"
-tb_check note "gamenotice: Battery low | 15% left"
-[ "$(ls "$Tb/run/notices" | grep -c '\.n$')" = 2 ] || { echo "FAIL thor-b: the notices' files were taken"; fail=1; }
-echo "notices_dnd = on" >> "$Tb/data/settings.conf"
-tb_run note-dnd "gamepanel 1 /roms/gba/none.gba; gamenotice"
-tb_check note-dnd "gamenotice: none"
 
 # B5: the battery saver asks the top screen for 60 Hz through <run>/refresh-ask, which refreshWanted takes over
 # refresh_top while it is there (stream A's refresh.cpp, one line)

@@ -83,6 +83,22 @@ sed -i '/^usb_debug *=/d' "$TS/data/settings.conf"; rm -f "$TS/usbmode"
 # handheld caps says faceswap) and Calibrate sticks (ROCKNIX's own GPcal tool in /storage/.config/modules, started as
 # its Tools tile starts it: through the shelf). Each row only where it does something, the page only with one of them;
 # none of it on the RG DS or BananaOS's own Thor image
+# System > Box art > ScreenScraper: on ROCKNIX's route where its EmulationStation is (the scrape is ROCKNIX's own,
+# usr/libexec/banana/rocknix-scrape: BananaOS has no ScreenScraper developer id); A twice hands over. Not on the RG DS
+# or the Thor's own image
+mkdir -p "$TS/sslx"; printf '#!/bin/sh\necho "$*" >> "%s/scrape.log"\n' "$TS" > "$TS/sslx/rocknix-scrape"; printf '#!/bin/sh\n' > "$TS/sslx/start_es.sh"; chmod +x "$TS/sslx/"*; rm -f "$TS/scrape.log"
+ts_run ss-rx "home 0; rows Box art; section Box art; rowkey es_scrape; rowstate; press a; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_LIBEXEC="$TS/sslx" BANANA_START_ES="$TS/sslx/start_es.sh"
+ts_check ss-rx "rows Box art: Box art|Box art from=libretro,libretro + Twilight,Twilight first|ScreenScraper$"
+ts_check ss-rx "rowstate: row sel=[0-9]* Box art|ScreenScraper|es_scrape|"
+ts_check ss-rx "es scrape: handing over to EmulationStation"
+grep -qx start "$TS/scrape.log" 2>/dev/null || { echo "FAIL thor rows: ScreenScraper's A twice didn't run rocknix-scrape start: $(cat "$TS/scrape.log" 2>/dev/null)"; fail=1; }
+rm -f "$TS/scrape.log"
+ts_run ss-rx-once "home 0; section Box art; rowkey es_scrape; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_LIBEXEC="$TS/sslx" BANANA_START_ES="$TS/sslx/start_es.sh"
+[ ! -s "$TS/scrape.log" ] || { echo "FAIL thor rows: one press of ScreenScraper already handed over"; fail=1; }
+ts_run ss-noes "home 0; rows Box art" BANANA_ROCKNIX=1 BANANA_LIBEXEC="$TS/sslx" BANANA_START_ES="$TS/none"
+ts_not ss-noes "ScreenScraper"
+ts_run ss-own "home 0; rows Box art" BANANA_LIBEXEC="$TS/sslx" BANANA_START_ES="$TS/sslx/start_es.sh"
+ts_not ss-own "ScreenScraper"
 mkdir -p "$TS/modules"; printf '#!/bin/bash\n' > "$TS/modules/GPcal.sh"
 ts_run ctl-rx "home 0; rows System; rows Controls" BANANA_ROCKNIX=1 HH_CAPS=faceswap BANANA_ROCKNIX_MODULES="$TS/modules"
 ts_check ctl-rx "rows System: .*|Controls|"

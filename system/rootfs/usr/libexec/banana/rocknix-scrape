@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# ScreenScraper on the ROCKNIX route (Settings > System > Box art > ScreenScraper, the AYN Thor's sideload).
+# ScreenScraper's API takes a registered developer's id with every call, which BananaOS doesn't have; ROCKNIX's
+# EmulationStation has its own, and the owner's ScreenScraper login in its settings. So the scrape is ROCKNIX's:
+# the menu steps aside, EmulationStation runs (its menu: START > Scraper), and when it is left (START > Quit >
+# Restart EmulationStation) the menu comes back and reads what it fetched (ROCKNIX's gamelist.xml and media, which the
+# menu's library reads there already).
+#   rocknix-scrape caps     "es" where ROCKNIX's EmulationStation can be started this way
+#   rocknix-scrape start    hand over: one unit of ROCKNIX's own (banana-es-scrape) stops the menu and runs
+#                           EmulationStation; when the unit ends, whatever way, its ExecStopPost starts the menu again
+# In ROCKNIX's view, not the menu's (banana-ns): the unit must outlive the menu it stops.
+# (host tests: BANANA_START_ES for start_es.sh, BANANA_SYSTEMD_RUN for systemd-run)
+[ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+ES=${BANANA_START_ES:-/usr/bin/start_es.sh}
+MENU=${BANANA_MENU_UNIT:-bananasway.service}
+case $1 in
+caps)
+    [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] && echo es
+    exit 0 ;;
+start)
+    [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] || { echo "rocknix-scrape: no EmulationStation here" >&2; exit 1; }
+    # (the menu started again however EmulationStation ends - quit, crashed, killed, the unit stopped -: ExecStopPost
+    # runs in every case, so the handheld is never left without a menu)
+    exec "${BANANA_SYSTEMD_RUN:-systemd-run}" --unit=banana-es-scrape --collect --quiet \
+        -p EnvironmentFile=/etc/profile -E HOME=/storage -p WorkingDirectory=/storage \
+        -p "ExecStopPost=/usr/bin/systemctl --no-block start $MENU" -- \
+        /bin/sh -c 'systemctl stop "$2"; exec "$1"' banana-es-scrape "$ES" "$MENU"
+    ;;
+*) sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

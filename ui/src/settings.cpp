@@ -1241,6 +1241,16 @@ namespace banana
 			add(BA, "picture", "Box art from", "Where covers come from.",
 				menu, "boxart_source", { "libretro", "libretro + Twilight", "Twilight first" }, { "libretro", "both", "twilight" });
 			items.back().hints = { "libretro's collections.", "libretro, then TwilightBoxart for the covers it lacks.", "TwilightBoxart first, where it has them." };
+			// ScreenScraper, on ROCKNIX's route: its API wants a registered developer's id, which ROCKNIX's EmulationStation
+			// has and BananaOS doesn't, so the scrape is ROCKNIX's own (usr/libexec/banana/rocknix-scrape): the menu steps
+			// aside for EmulationStation and comes back when it is left. What it fetches (covers, videos, descriptions in
+			// ROCKNIX's gamelist.xml) the library reads there already
+			{
+				const char* es = getenv("BANANA_START_ES");
+				if (getenv("BANANA_ROCKNIX") && access(es && *es ? es : "/usr/bin/start_es.sh", X_OK) == 0 && access(libexecTool("rocknix-scrape").c_str(), X_OK) == 0)
+					add(BA, "picture", "ScreenScraper", "Covers, videos and descriptions from screenscraper.fr, fetched by ROCKNIX's own scraper with your ScreenScraper account. The menu closes and EmulationStation opens: START, Scraper, Scrape now. Leave it with START, Quit, Restart EmulationStation, and the menu comes back. Press A twice.",
+						"", "es_scrape", { "" }, { "" }, Item::ACTION);
+			}
 		}
 		if (access("/run/banana/sd2/slot", F_OK) == 0)	// a second card slot (bananad's sd2 script): the RG DS Plus
 		add(S, "gear", "Second SD card", "Games on the card in the second slot.", menu, "sd2_roms", { "Show its games", "Off" }, { "on", "off" });
@@ -2207,6 +2217,14 @@ namespace banana
 			}
 			// (stream D) Restart in safe mode: banana-ui-session's one-shot flag, then the menu ends cleanly (init starts it
 			// again, safe); two presses, as Restart's
+			if (it.key == "es_scrape")	// (ScreenScraper through ROCKNIX's EmulationStation: A twice; the tool's unit stops the menu)
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				if (log) log("es scrape: handing over to EmulationStation");
+				spawn(libexecTool("rocknix-scrape").c_str(), "start");
+				return MOVED;
+			}
 			if (it.key == "backup_restore")	// (stream D: the newest backup back, A twice)
 			{
 				if (armed != sel) { armed = sel; return MOVED; }

@@ -1491,6 +1491,9 @@ namespace banana
 		if (it.kind == Item::BRIGHTNESS)
 		{
 			int pm = atoi(v.c_str()), i = it.key == "bottom" ? 1 : 0;
+			// (through the backlight tool where the image has it: it keeps banana/backlight and ROCKNIX's levels, and a
+			// level pushed for a while is put back over the owner's new one at its pop; stream A, screens.h)
+			if (backlightRun("set", i ? "1" : "0", std::to_string(pm))) return;
 			std::string b = std::string("/sys/class/backlight/") + BACKLIGHT[i];
 			int max = atoi(readLine(b + "/max_brightness").c_str());
 			if (max > 0) std::ofstream(b + "/brightness") << std::max(1, (max * pm + 500) / 1000) << "\n";

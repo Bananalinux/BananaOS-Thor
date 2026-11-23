@@ -183,4 +183,8 @@ ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=on screenshot'
 ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=off screenshot'
 grep -q '^bottom_in_games.gba *= *auto' "$Ta/data/settings.conf" || { echo "FAIL thor-a (bottom tile): bottom_in_games.gba isn't back at auto"; fail=1; }
 sed -i '/^bottom_in_games/d' "$Ta/data/settings.conf"
+# A2's rest: Settings' brightness through the tool (backlight set <screen> <level>), not /sys itself
+rm -f "$Ta/backlight.log"; echo "500 500" > "$Ta/data/backlight"
+ta_run brighttool "quick Banana Kart DS.nds; press left"
+grep -qx 'set 0 400' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (brightness): the backlight tool wasn't asked 'set 0 400' ($(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null))"; fail=1; }
 rm -f "$Ta/libexec/backlight" "$Ta/backlight.log"

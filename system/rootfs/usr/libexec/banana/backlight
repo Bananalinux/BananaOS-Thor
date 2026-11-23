@@ -6,7 +6,7 @@
 # the maximum; banana/backlight keeps "<top> <bottom>" (Settings writes it, as on BananaOS).
 #   backlight names                 "<top> <bottom>" (sysfs names; "-" for one there isn't)
 #   backlight get <0|1>             screen 0 (top) or 1 (bottom)'s level now, in thousandths
-#   backlight set <0|1> <0-1000>    one screen's level (kept in banana/backlight)
+#   backlight set <0|1> <0-1000>    one screen's level (kept in banana/backlight; the screen taken back from pushes)
 #   backlight restore               both as banana/backlight keeps them (the menu's start)
 #   backlight off <0|1> / on <0|1>  a screen dark for a game that doesn't use it, and back as it was
 #   backlight push <who> <top> <bottom>
@@ -115,6 +115,11 @@ get) get "${2:-0}" ;;
 set)
     case "$3" in ''|*[!0-9]*) echo "backlight: not a level: $3" >&2; exit 2 ;; esac
     v=$3; [ $v -gt 1000 ] && v=1000
+    # (the owner's own choice takes the screen back from every level pushed over it: a later pop doesn't jump back
+    # to a pushed level, and the two never fight)
+    if [ -s "$STACK" ]; then
+        awk -v c=$(( $2 + 2 )) '{ $c = "-"; print }' "$STACK" > "$STACK.new" && mv -f "$STACK.new" "$STACK"
+    fi
     write "$2" $v || exit 1
     keep "$2" $v; sync
     ;;

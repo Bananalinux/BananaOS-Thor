@@ -1272,10 +1272,18 @@ namespace banana
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
 		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up every week", "On: when the menu starts and the newest backup is a week old, a new one is made.", menu, "backup_weekly", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Restore the last backup", "Your settings, saves and states as the newest backup has them, over what is on the card now. Press A twice.", "", "backup_restore", { "" }, { "" }, Item::ACTION);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Restart in safe mode", "The menu again with the default theme and nothing extra, the flight recorder on: for a menu that misbehaves. Press A twice.", "", "safe_restart", { "" }, { "" }, Item::ACTION);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Balance", "Left or right: the other side quieter, on the speakers, the jack and Bluetooth.", menu, "sound_balance", { "Left 100%", "Left 75%", "Left 50%", "Left 25%", "Centre", "Right 25%", "Right 50%", "Right 75%", "Right 100%" }, { "-100", "-75", "-50", "-25", "0", "25", "50", "75", "100" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Hotspot", "The handheld as a Wi-Fi network for devices near it (Bshare, netplay): no internet through it, and Wi-Fi is off meanwhile. A notice gives its password.", menu, "hotspot", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Moonlight", "Game streaming from a PC with Sunshine: A types its address, then a PIN shows to type in Sunshine.", "", "moonlight", {}, {}, Item::PAGE);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "A child's handheld", "On, with a lock set: Settings ask for the lock, and the play time below holds. Hide systems with Shown systems.", menu, "child", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Play time a day", "On a child's handheld: when it is used up, a notice, and the game ends a minute later.", menu, "child_minutes", { "No limit", "30 minutes", "1 hour", "1 hour 30", "2 hours", "3 hours" }, { "0", "30", "60", "90", "120", "180" });
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
@@ -1528,6 +1536,7 @@ namespace banana
 		page = LIST;
 		message.clear();
 		if (wifiOn() && !statusJob.running()) statusJob.start(wifiTool + " status", sync);	// the network's name on its row
+		childGate();	// (stream D: a child's handheld asks for the lock first)
 		btEnabled = btOn();
 		if (btEnabled && !btListJob.running()) btListJob.start(btTool + " devices", sync);	// what is connected, on its row
 		mOpen = true;
@@ -1628,8 +1637,10 @@ namespace banana
 		if (it.key == "vibration_ticks") inputTicksOn(v == "on");
 		// (stream D: what its rows do when changed)
 		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "hotspot") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/hotspot").c_str(), v == "on" ? "up" : "down"); }
 		if (it.key == "vpn") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/vpn").c_str(), v == "on" ? "up" : "down"); }
 		if (it.key == "flight") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/flight").c_str(), v.c_str()); }
+		if (it.key == "sound_balance") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "balance", v.c_str()); }
 		if (it.key == "sound_mono") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "mono", v.c_str()); }
 		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
@@ -1734,6 +1745,7 @@ namespace banana
 			if (it.key == "datetime") { openDateTime(); return MOVED; }
 			if (it.key == "storage") { openStorage(); return MOVED; }
 			if (it.key == "lock") { openLock(false); return MOVED; }
+			if (it.key == "moonlight") { startEntry(ENTRY_HS_ADDR, "Moonlight: the PC", "Its address (name or IP)", LIST, readLine(std::string(getenv("BANANA_MOONLIGHT") ? getenv("BANANA_MOONLIGHT") : "/data/moonlight") + "/host")); mlEntry = true; entryHelp = "The PC running Sunshine: its name or IP address. A types the key, B deletes, L symbols, START pairs: a PIN shows, to type in Sunshine's web page."; return MOVED; }
 			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
@@ -1786,6 +1798,24 @@ namespace banana
 				for (size_t i = 0; i < items.size(); i++) if (items[i].key == "about") sel = (int)i;
 				top = std::max(groupStart(groupOf(sel)), sel - listRows() + 1);
 				toast("Developer options hidden", "A seven times on System > About brings them back.", 0x6ad07a, 1, 4000);
+				return MOVED;
+			}
+			// (stream D) Restart in safe mode: banana-ui-session's one-shot flag, then the menu ends cleanly (init starts it
+			// again, safe); two presses, as Restart's
+			if (it.key == "backup_restore")	// (stream D: the newest backup back, A twice)
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				restoreBackup();
+				return MOVED;
+			}
+			if (it.key == "safe_restart")
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				std::ofstream(data + "/safe-next") << "menu\n";
+				if (log) log("safe-next written");
+				if (!getenv("BANANA_SAFE_NORESTART")) kill(getpid(), SIGINT);	// (not SIGTERM: that is a shutdown's, with its animation)
 				return MOVED;
 			}
 			if (it.key == "sleep")
@@ -1959,6 +1989,8 @@ namespace banana
 
 	Settings::Result Settings::press(Key k)
 	{
+		if (lkHeld) { page = LOCK; mOpen = true; return pressLock(k); }	// (stream D: the lock asked, whatever page was opened over it)
+		if (lkChild && mOpen) { page = LOCK; return pressLock(k); }	// (stream D: a child's handheld: Settings behind the lock)
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
@@ -2142,6 +2174,7 @@ namespace banana
 
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
+		if (lkHeld || lkChild) return NONE;	// (stream D: the lock asked takes no touch)
 		shift.untouch(x, y);
 		if (page == CONTROLS) return MOVED;	// (stream C: the controller test shows a touch, it does nothing with it)
 		float cx = x / s, cy = y / s;
@@ -3174,6 +3207,7 @@ namespace banana
 	void Settings::renderPage()
 	{
 		marqueeFrame();
+		if (lkHeld || lkChild) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
 		if (hotAsk) { renderHotAsk(); return; }
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }
@@ -6756,6 +6790,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		entry = e; entryTitle = title; entrySub = sub; entryBack = back;
 		entryHelp.clear();
+		mlEntry = false;	// (stream D: any other typing isn't Moonlight's address)
 		// (a name on the card: 255 characters on exFAT and FAT32, up to 3 bytes each; files::nameProblem says what it takes)
 		// (a server's address, a start folder, a password: up to 255)
 		entryMax = e == ENTRY_FOLDER || e == ENTRY_RENAME ? 765 : e == ENTRY_SERVER ? 255 : 63;
@@ -6830,6 +6865,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	Settings::Result Settings::finishEntry()
 	{
+		if (mlEntry) return moonlightPair();	// (stream D: Moonlight's PC address)
 		switch (entry)
 		{
 		case ENTRY_WIFI:

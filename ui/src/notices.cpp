@@ -20,7 +20,7 @@ namespace notices
 
 	static std::string logPath(const std::string& data) { return data + "/notices.log"; }
 
-	std::vector<Notice> take()
+	std::vector<Notice> take(bool onlyGame)
 	{
 		std::vector<std::string> names;
 		const std::string d = spoolDir();
@@ -51,6 +51,7 @@ namespace notices
 				else if (k == "title") x.title = v;
 				else if (k == "text") x.text = v;
 			}
+			if (onlyGame && !x.game) continue;	// (left for the menu's own look, when it is back)
 			unlink((d + "/" + n).c_str());
 			if (!x.title.empty()) out.push_back(x);
 		}

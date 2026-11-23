@@ -16,6 +16,9 @@
 #   sound-server mono [on|off]   Settings > Mono sound (settings.conf sound_mono): both ears hear the whole of the sound
 #                         (WirePlumber's node.features.audio.mono, which downmixes every output); without a value, the
 #                         setting's; up applies it once WirePlumber answers
+#   sound-server balance [-100..100]   Settings > Balance (settings.conf sound_balance): left (-) or right (+), the other
+#                         side quieter by that share; the default output's channel volumes set by pw-cli from wpctl's
+#                         level (the volume script runs it again after each change of level, which sets both sides)
 RUNDIR=${PIPEWIRE_RUNTIME_DIR:-/run/banana/pipewire}
 # WirePlumber's state (the levels and the default sink, per device) on the card, kept across boots
 STATE=/data/banana/sound-state
@@ -46,6 +49,19 @@ up)
     [ "$(sed -n 's/^[[:space:]]*sound_mono[[:space:]]*=[[:space:]]*//p' "${BANANA_DATA:-/data/banana}/settings.conf" 2>/dev/null | tail -n 1)" = on ] &&
         ( i=0; until wpctl settings node.features.audio.mono >/dev/null 2>&1 || [ $i -ge 20 ]; do sleep 0.5; i=$((i + 1)); done; sh "$0" mono ) </dev/null >/dev/null 2>&1 &
     ;;
+balance)
+    b=$2
+    [ -n "$b" ] || b=$(sed -n 's/^[[:space:]]*sound_balance[[:space:]]*=[[:space:]]*//p' "${BANANA_DATA:-/data/banana}/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    case $b in ''|*[!0-9-]*) b=0 ;; esac
+    [ "$b" -gt 100 ] && b=100; [ "$b" -lt -100 ] && b=-100
+    # the sink's node and its level (wpctl's 0-1, cubic: the amplitude is its cube)
+    id=$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/^id \([0-9]*\),.*/\1/p' | head -n 1)
+    v=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p')
+    [ -n "$id" ] && [ -n "$v" ] || { echo "sound-server: no output to balance" >&2; exit 1; }
+    lr=$(awk -v v="$v" -v b="$b" 'BEGIN { a = v * v * v; l = a * (b > 0 ? 1 - b / 100 : 1); r = a * (b < 0 ? 1 + b / 100 : 1); printf "%.4f, %.4f", l, r }')
+    pw-cli set-param "$id" Props "{ channelVolumes: [ $lr ] }" >/dev/null 2>&1 || { echo "sound-server: the output took no balance" >&2; exit 1; }
+    echo "balance $b: $lr"
+    ;;
 mono)
     v=$2
     [ -n "$v" ] || v=$(sed -n 's/^[[:space:]]*sound_mono[[:space:]]*=[[:space:]]*//p' "${BANANA_DATA:-/data/banana}/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
@@ -71,6 +87,6 @@ status)
     echo "wireplumber: $(pidof wireplumber 2>/dev/null || echo not running)"
     wpctl status 2>/dev/null | sed -n '/^Audio/,/^Video/p'
     ;;
-*) echo "usage: sound-server up|down|wait [s]|status|mono [on|off]" >&2; exit 2 ;;
+*) echo "usage: sound-server up|down|wait [s]|status|mono [on|off]|balance [-100..100]" >&2; exit 2 ;;
 esac
 exit 0

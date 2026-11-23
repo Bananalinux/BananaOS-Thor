@@ -40,7 +40,7 @@ namespace banana
 			while (fgets(buf, sizeof buf, p)) out += buf;
 			pclose(p);
 		}
-		std::vector<StRow> games, other;
+		std::vector<StRow> games, other, big;
 		std::stringstream in(out);
 		std::string l;
 		auto name = [&](const std::string& id) {
@@ -57,6 +57,15 @@ namespace banana
 			if (k == "total") { stTotal = v; continue; }
 			if (k == "free") { stFree = v; continue; }
 			if (k == "time") continue;
+			if (k == "big")
+			{
+				// "<KB> <system>/<name>": the game's name, its system's after it
+				std::string rest = l.substr(eq + 1);
+				size_t sp = rest.find(' '), sl = rest.find('/', sp == std::string::npos ? 0 : sp);
+				if (sp != std::string::npos && sl != std::string::npos)
+					big.push_back({ rest.substr(sl + 1) + " (" + name(rest.substr(sp + 1, sl - sp - 1)) + ")", "", v });
+				continue;
+			}
 			if (k.compare(0, 5, "roms.") == 0) { if (v > 0) games.push_back({ name(k.substr(5)), "", v }); continue; }
 			static const struct { const char* key; const char* label; const char* cache; } K[] = {
 				{ "art", "Box art", "" }, { "saves", "Saves", "" }, { "states", "Save states", "" }, { "screenshots", "Screenshots", "" },
@@ -66,6 +75,8 @@ namespace banana
 		std::sort(games.begin(), games.end(), [](const StRow& a, const StRow& b) { return a.kb > b.kb; });
 		stRows = games;
 		stRows.insert(stRows.end(), other.begin(), other.end());
+		// then the largest games, under a heading row (kb -1: no size, no bar)
+		if (!big.empty()) { stRows.push_back({ "Largest games", "", -1 }); stRows.insert(stRows.end(), big.begin(), big.end()); }
 	}
 
 	void Settings::openStorage()
@@ -136,6 +147,13 @@ namespace banana
 			int v = stTop + i;
 			float y = 80 + i * 41;
 			bool on = v == stSel;
+			if (stRows[v].kb < 0)
+			{
+				// (a heading: the accent's colour, nothing to measure)
+				if (on) box("pick", true, 18, y, 604, 37);
+				text(fit(stRows[v].label, true, 17, 560), true, 17, 30, y + 12, on ? p.onPick : p.accent, true, 1.2f);
+				continue;
+			}
 			box(on ? "pick" : "slot", on, 18, y, 604, 37);
 			Color c = on ? p.onPick : p.ink;
 			std::string sz = sizeText(stRows[v].kb);

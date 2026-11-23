@@ -23,6 +23,23 @@ grep -qx "XDG_CACHE_DIR=$T/ml" "$T/log" || bad "its keys aren't in the card's fo
 printf 'app = Steam Big Picture\n' > "$T/steam.app"; : > "$T/log"
 ml "$T/steam.app"
 grep -q -- "-app Steam Big Picture 192.168.1.5$" "$T/log" || bad "the tile's app: $(head -n 1 "$T/log")"
+# pair: the address kept, a PIN chosen and shown in a notice, moonlight pair given it, the result said
+cat > "$T/bin-moonlight" <<SH
+#!/bin/sh
+echo "moonlight \$*" >> "$T/log"
+[ -f "$T/pair-ok" ] && echo "Succesfully paired" || echo "Failed to pair to server: the PIN wasn't typed" >&2
+SH
+mkdir -p "$T/pbin"; mv "$T/bin-moonlight" "$T/pbin/moonlight"; chmod +x "$T/pbin/moonlight"
+rm -rf "$T/run/notices"; : > "$T/log"; touch "$T/pair-ok"
+env PATH="$T/pbin:$PATH" BANANA_LIBEXEC="$T/lib" BANANA_MOONLIGHT="$T/ml" BANANA_RUN="$T/run" sh "$X" pair 192.168.1.9
+[ "$(cat "$T/ml/host")" = 192.168.1.9 ] || bad "pair didn't keep the address"
+pin=$(sed -n 's/^title=Moonlight PIN: //p' "$T/run/notices/"*.n | head -n 1)
+echo "$pin" | grep -Eqx '[0-9]{4}' || bad "no PIN in a notice: $(cat "$T/run/notices/"*.n | tr '\n' '|')"
+grep -qx "moonlight pair -pin $pin 192.168.1.9" "$T/log" || bad "moonlight pair: $(cat "$T/log")"
+[ "$(cat "$T/run/moonlight-pair")" = paired ] || bad "the result: $(cat "$T/run/moonlight-pair")"
+rm -f "$T/pair-ok"; env PATH="$T/pbin:$PATH" BANANA_LIBEXEC="$T/lib" BANANA_MOONLIGHT="$T/ml" BANANA_RUN="$T/run" sh "$X" pair 192.168.1.9
+grep -q "^failed Failed to pair" "$T/run/moonlight-pair" || bad "a failed pairing: $(cat "$T/run/moonlight-pair")"
+env BANANA_LIBEXEC="$T/lib" BANANA_MOONLIGHT="$T/ml2" BANANA_RUN="$T/run" sh "$X" pair '1.2.3.4; reboot' 2>/dev/null && bad "a bad address was taken"
 S=$HERE/../buildroot/board/thor/systems.conf
 sed -n '/^\[moonlight\]/,/^$/p' "$S" | grep -qx 'run = /usr/libexec/banana/run-moonlight %ROM%' || bad "the Thor's systems list has no Moonlight tile"
 sed -n '/^\[moonlight\]/,/^$/p' "$S" | grep -qx 'folder = /usr/share/banana/apps/moonlight' || bad "the tile's folder"

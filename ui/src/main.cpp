@@ -1212,7 +1212,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	{
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
-		else if (screen == 0 && noticeCenter.showing(now)) settings.banner(noticeCenter.cur.title, noticeCenter.cur.text, 3, 0x4a9bff);
+		else if (screen == 0 && noticeCenter.showing(now)) settings.noticeBanner(noticeCenter.cur.title, noticeCenter.cur.text, noticeCenter.cur.icon);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
 	};
@@ -1372,6 +1372,11 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "storagepage") { openPage(settings, "storage"); }
 		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
 		else if (op == "lockpage") { settings.openLock(false); }
+		else if (op == "panelupdate") logf("panelupdate: %d", settings.gameUpdate(now) ? 1 : 0);	// a pass of the game panel's loop
+		else if (op == "backupoffer") logf("backupoffer: %s", settings.backupOffer() ? "said" : "none");
+		else if (op == "backupdue") logf("backupdue: %s", settings.backupDue() ? "started" : "not due");
+		else if (op == "lookwake") logf("lookwake: %s", settings.lockAfterWake(false) ? "locked" : "no lock asked");	// (BANANA_SLEPT fakes the sleep)
+		else if (op == "lockstate") logf("lockstate: held=%d open=%d", settings.locked() ? 1 : 0, settings.isOpen() ? 1 : 0);
 		else if (op == "rowkey") { std::string k; cs >> k; logf("rowkey %s: %s", k.c_str(), settings.selectKey(k) ? "selected" : "no such row"); }
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
@@ -2869,6 +2874,10 @@ int main(int argc, char** argv)
 	else irisToMenu(disp, be, *ui);
 	// the lock (Settings > System > Lock, the AYN Thor): asked for over the menu before anything else (stream D)
 	if (!settingsView.isOpen() && settingsView.lockSet()) { settingsView.openLock(true); logf("lock: asked at the start"); }
+	if (settingsView.backupDue()) logf("backup: weekly, started");
+	if (firstSetup) settingsView.backupOffer();	// (stream D: a backup found at the first boot is said)	// (stream D: Back up every week, looked at once a start)
+	Settings::slept();	// (the sleep watch's first look: a later one that finds a jump asks for the lock again)
+	bool lockWoke = false;	// (stream D) bananad's SIGUSR1 after a wake: the lock asked, as a clock jump does
 	bootMark("banana-ui: the menu");
 	recordEvent("menu", "up");
 
@@ -2922,7 +2931,7 @@ int main(int argc, char** argv)
 	CompLink compLink;	// the emulator's memory export (complink.h), when the emulator attaches to it (BananaFront, BananaDS)
 	nds::Overlay ndsOverlay;	// the DS companion's picture for BananaDS's bottom screen (nds/overlay.h)
 	gcomp::Engine gameComp;		// or its game companion (gamecomp.h), for another GBA game with a definition
-	if (settingsView.bshareReceiving()) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start)
+	if (settingsView.bshareReceiving() && !getenv("BANANA_SAFE")) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start; not in a safe start)
 	LowBattery low;
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
@@ -2967,7 +2976,7 @@ int main(int argc, char** argv)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
-		else if (noticeCenter.showing(t)) settingsView.banner(noticeCenter.cur.title, noticeCenter.cur.text, 3, 0x4a9bff);
+		else if (noticeCenter.showing(t)) settingsView.noticeBanner(noticeCenter.cur.title, noticeCenter.cur.text, noticeCenter.cur.icon);
 		else if (osdUntil > t) settingsView.level(osdLabel, osdPercent);
 		else if (int k = looking())
 			settingsView.popup(k == 2 ? "Reading the second SD card" : "Looking for games",
@@ -3108,7 +3117,7 @@ int main(int argc, char** argv)
 		}
 		// (the bottom screen's idle dim is a game-panel thing only, so its touch handling is in gamePanel's own sink)
 		// the Home button over a stopped game: back into it
-		if (home.on && isHome(ev.code)) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }
+		if (home.on && isHome(ev.code) && !settingsView.locked()) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }	// (stream D: not past the lock)
 		// (and bananad's idle timers: it doesn't see the buttons the menu holds for itself over the game, Input::grab,
 		// so game.held's time is the last press or touch, at most once a second)
 		if (home.on && ev.type != InputEvent::RELEASE && ev.type != InputEvent::TOUCH_UP && nowMs() - home.told >= 1000)
@@ -4462,6 +4471,7 @@ int main(int argc, char** argv)
 			}
 		}
 		if (bsNotice.check(now)) { logf("notice: %s", bsNotice.title.c_str()); dirty = true; }
+		{ std::lock_guard<std::mutex> l(worker.uiLock); if (settingsView.lockAfterWake(lockWoke)) dirty = true; lockWoke = false; }	// (stream D: the lock after a sleep)
 		if (noticeCenter.check(o.data, now)) { logf("notice: %s", noticeCenter.cur.title.c_str()); recordEvent("notice", "%s", noticeCenter.cur.title.c_str()); dirty = true; }
 		if (fetchDone)
 		{
@@ -4610,6 +4620,7 @@ int main(int argc, char** argv)
 					if (c == SIGTERM) shuttingDown = true;
 					// after a wake: the kernel has the panels showing our buffers again; a redraw brings the clock and
 					// the battery up to date (no modeset: that would run the panels' power-on sequence once more)
+					if (c == SIGUSR1) lockWoke = true;	// (stream D: the lock, below)
 					if (c == SIGUSR1) { bottomIdle.activity(nowMs()); std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); ui->dataChanged(); dirty = true; batteryDue = true; }
 					if (c == SIGUSR2)
 					{

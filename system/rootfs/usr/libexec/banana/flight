@@ -1,7 +1,7 @@
 #!/bin/sh
 # Flight mode (Settings > Network > Flight mode, the AYN Thor's own image): every radio off with one switch, and back
 # as it was. Wi-Fi's and Bluetooth's own settings are left as they are, so switching it off brings back what was on.
-#   flight on     Wi-Fi and Bluetooth down, then every radio blocked (rfkill, soft)
+#   flight on     Wi-Fi, Bluetooth, the hotspot and the VPN down, then every radio blocked (rfkill, soft)
 #   flight off    the radios unblocked, then Wi-Fi up when it is on and has a network, Bluetooth up when it is on
 #   flight status on or off (settings.conf flight)
 # rcS starts neither Wi-Fi nor Bluetooth while flight = on. Host tests: BANANA_DATA, BANANA_SYS, BANANA_LIBEXEC.
@@ -14,6 +14,9 @@ case $1 in
 on)
     "$LIB/wifi" down >/dev/null 2>&1
     "$LIB/bluetooth" down >/dev/null 2>&1
+    # (the hotspot and the VPN too, where they run: their rows' settings stay, they aren't brought back)
+    [ -x "$LIB/hotspot" ] && "$LIB/hotspot" down >/dev/null 2>&1
+    [ -x "$LIB/vpn" ] && "$LIB/vpn" down >/dev/null 2>&1
     block 1
     echo "flight on"
     ;;

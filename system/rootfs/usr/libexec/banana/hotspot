@@ -1,0 +1,55 @@
+#!/bin/sh
+# Hotspot (Settings > Network > Hotspot, the AYN Thor's own image): the handheld as a Wi-Fi network of its own, for
+# other devices near it with no router around: Bshare between two handhelds, a phone sending files, netplay. It shares
+# no internet: the one radio is the access point instead of joining a network (Wi-Fi goes down meanwhile and comes back
+# after), and the image has no NAT (netfilter is off in the kernel). hostapd (nl80211, WPA2) on wlan0, the handheld at
+# 10.56.0.1, busybox udhcpd handing out 10.56.0.2-20. Its name and password are made once and kept in banana/hotspot.conf
+# (name = BananaOS-<four letters>, password = 12 letters and digits), and said in a notice when it comes up.
+#   hotspot up | down | status
+# Whether the WCN7850's driver (ath12k) runs an access point on this kernel is unverified.
+# Host tests: BANANA_DATA, BANANA_RUN, BANANA_LIBEXEC; hostapd, udhcpd and ip are found on PATH.
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+C=$DATA/hotspot.conf
+IP=10.56.0.1
+val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$C" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+rnd() { tr -dc 'A-Za-z0-9' < /dev/urandom 2>/dev/null | head -c "$1"; }
+running() { [ -f "$RUN/hostapd.pid" ] && kill -0 "$(cat "$RUN/hostapd.pid")" 2>/dev/null; }
+case $1 in
+up)
+    running && { echo "already up"; exit 0; }
+    name=$(val name); pass=$(val password)
+    if [ -z "$name" ] || [ ${#pass} -lt 8 ]; then
+        name=BananaOS-$(rnd 4); pass=$(rnd 12)
+        mkdir -p "$DATA"; printf 'name = %s\npassword = %s\n' "$name" "$pass" > "$C"
+    fi
+    mkdir -p "$RUN"
+    # the radio is ours: Wi-Fi's client down (it comes back at down when it was on)
+    if [ -f "$RUN/wpa.pid" ]; then : > "$RUN/hotspot.wifi-was"; "$LIB/wifi" down >/dev/null 2>&1; fi
+    ( umask 077; printf 'interface=wlan0\ndriver=nl80211\nssid=%s\nhw_mode=g\nchannel=6\nieee80211n=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\nctrl_interface=%s/hostapd\n' \
+        "$name" "$pass" "$RUN" > "$RUN/hostapd.conf" )
+    ip link set wlan0 up 2>/dev/null
+    ip address flush dev wlan0 2>/dev/null
+    ip address add $IP/24 dev wlan0
+    hostapd -B -P "$RUN/hostapd.pid" "$RUN/hostapd.conf" >/dev/null 2>&1 || {
+        echo "hotspot: the Wi-Fi didn't become an access point" >&2
+        [ -f "$RUN/hotspot.wifi-was" ] && { rm -f "$RUN/hotspot.wifi-was"; "$LIB/wifi" up >/dev/null 2>&1 & }
+        exit 1; }
+    printf 'interface wlan0\nstart 10.56.0.2\nend 10.56.0.20\nmax_leases 19\nopt subnet 255.255.255.0\nopt lease 3600\nlease_file %s/hotspot.leases\npidfile %s/hotspot.udhcpd.pid\n' "$RUN" "$RUN" > "$RUN/hotspot.udhcpd.conf"
+    : > "$RUN/hotspot.leases"; udhcpd "$RUN/hotspot.udhcpd.conf" 2>/dev/null
+    [ -x "$LIB/notify" ] && "$LIB/notify" --icon wifi "Hotspot $name" "Password $pass. The handheld is $IP; no internet through it." >/dev/null 2>&1
+    echo "up $name"
+    ;;
+down)
+    for p in hostapd hotspot.udhcpd; do [ -f "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null; rm -f "$RUN/$p.pid"; done
+    rm -f "$RUN/hostapd.conf"
+    ip address flush dev wlan0 2>/dev/null
+    if [ -f "$RUN/hotspot.wifi-was" ]; then rm -f "$RUN/hotspot.wifi-was"; "$LIB/wifi" up >/dev/null 2>&1 & fi
+    echo "down"
+    ;;
+status)
+    if running; then echo "up $(val name)"; else echo down; fi ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

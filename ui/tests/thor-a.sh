@@ -279,3 +279,13 @@ fp2=$(convert "$OUT/thor-a-fmdir-top.png" -crop 720x820+600+80 -format '%[fx:int
 # (Games on the monitor when docked: its row; the lease itself, Display::lease, needs a display)
 ta_run gamesmon "section Display & sound; rowkey games_on_monitor; rowstate"
 ta_check gamesmon 'rowstate: .*|Games on the monitor when docked|games_on_monitor|.*|Off|choice'
+
+# (the RG DS's brightness steps write the panel themselves, no tool forked on every step, unless a level is pushed)
+printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\nexit 0\n' "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
+rm -f "$Ta/backlight.log" "$Ta/run/backlight-push"; echo "500 500" > "$Ta/data/backlight"
+ta_run rgdsbright "section Display & sound; rowkey top; press left" BANANA_BOARD=rgds
+[ -s "$Ta/backlight.log" ] && { echo "FAIL thor-a (rgds brightness): the tool was run on an RG DS ($(tr '\n' ',' < "$Ta/backlight.log"))"; fail=1; }
+echo "saver 300 300" > "$Ta/run/backlight-push"
+ta_run rgdsbright2 "section Display & sound; rowkey top; press left" BANANA_BOARD=rgds
+grep -q '^set 0 ' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (rgds brightness): a pushed level present, the tool wasn't asked"; fail=1; }
+rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/backlight-push"

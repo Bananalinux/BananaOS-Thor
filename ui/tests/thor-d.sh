@@ -203,6 +203,13 @@ td_run restore "section System; rowkey backup_restore; rowstate; press a; press 
 td_check restore "System|Restore the last backup|backup_restore|"
 td_check restore "backup restore backup-20251231-120000.tar: done"
 grep -qx "restore backup-20251231-120000.tar" "$Td/backup.log" || { echo "FAIL thor-d: the newest backup wasn't restored: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+# a backup's name is the card's to choose: one with a quote in it reaches the tool as one word, never the shell
+rm -f "$Td/backup.log" "$Td/pwned"
+printf "backup-x'; touch %s/pwned; '.tar\t1\n" "$Td" > "$Td/backups.list"
+td_run restore-quote "section System; rowkey backup_restore; press a; press a; backupoffer" BANANA_SAFE_NORESTART=1
+[ -e "$Td/pwned" ] && { echo "FAIL thor-d: a backup's name ran as a command"; fail=1; }
+grep -qxF "restore backup-x'; touch $Td/pwned; '.tar" "$Td/backup.log" || { echo "FAIL thor-d: the quoted name: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
+printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
 # weekly: off, nothing; on with one a day old, nothing; on with one 12 days old, or none, a new one
 rm -f "$Td/backup.log"
 td_run weekly-off "backupdue" TZ=UTC

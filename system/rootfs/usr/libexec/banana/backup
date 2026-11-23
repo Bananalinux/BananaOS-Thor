@@ -50,6 +50,9 @@ restore)
     # (only what a backup holds: a file of another kind, or one reaching outside the card, isn't unpacked)
     tar -tf "$f" 2>/dev/null | grep -Ev '^(saves|states|banana)(/|$)' | grep -q . && { echo "backup: $2 isn't one of these backups" >&2; exit 2; }
     tar -tf "$f" 2>/dev/null | grep -q '\.\./' && { echo "backup: $2 isn't one of these backups" >&2; exit 2; }
+    # (no links: one pointing out of the card, then a file written through it, would land anywhere as root; on
+    # ROCKNIX /data is on ext4, where they can be made)
+    tar -tvf "$f" 2>/dev/null | grep -Eq '^[lh]| -> | link to ' && { echo "backup: $2 holds links: not restored" >&2; exit 2; }
     tar -C "$CARD" -xf "$f" || { echo "backup: $2 couldn't be restored" >&2; exit 1; }
     note "Backup restored" "${f##*/}"
     echo "restored ${f##*/}"

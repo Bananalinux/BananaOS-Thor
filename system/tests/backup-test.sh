@@ -33,5 +33,12 @@ bk restore "$newest" >/dev/null || bad "restore failed"
 mkdir -p "$T/evil/etc"; echo x > "$T/evil/etc/passwd"; tar -C "$T/evil" -cf "$C/banana/backups/backup-evil.tar" etc
 bk restore backup-evil.tar 2>/dev/null; [ $? = 2 ] || bad "an archive with other files was restored"
 [ -e "$C/etc/passwd" ] && bad "the other archive was unpacked"
+# an archive with a link out of the card, then a file through it: refused, nothing written outside
+mkdir -p "$T/out" "$T/evil2/banana"; ln -s "$T/out" "$T/evil2/banana/x"
+tar -C "$T/evil2" -cf "$C/banana/backups/backup-link.tar" banana/x
+rm "$T/evil2/banana/x"; mkdir -p "$T/evil2/banana/x"; echo pwned > "$T/evil2/banana/x/f"
+tar -C "$T/evil2" -rf "$C/banana/backups/backup-link.tar" banana/x/f
+bk restore backup-link.tar 2>/dev/null; [ $? = 2 ] || bad "an archive with a link was restored"
+[ -e "$T/out/f" ] && bad "a file was written through a link out of the card"
 [ $fail = 0 ] && echo "backup: all checks passed"
 exit $fail

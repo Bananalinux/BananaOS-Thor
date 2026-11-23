@@ -11,6 +11,14 @@
 
 namespace banana
 {
+	// a word for sh -c: the backup's name comes from a file name on the card, which anyone with the card can choose
+	static std::string q(const std::string& x)
+	{
+		std::string r = "'";
+		for (char c : x) { if (c == '\'') r += "'\\''"; else r += c; }
+		return r + "'";
+	}
+
 	static std::string backupTool()
 	{
 		const char* lx = getenv("BANANA_LIBEXEC");
@@ -21,7 +29,7 @@ namespace banana
 	std::string Settings::newestBackup(long long* when) const
 	{
 		std::string out;
-		if (FILE* p = popen((backupTool() + " list 2>/dev/null").c_str(), "r"))
+		if (FILE* p = popen((q(backupTool()) + " list 2>/dev/null").c_str(), "r"))
 		{
 			char b[512];
 			if (fgets(b, sizeof b, p)) out = b;
@@ -46,7 +54,7 @@ namespace banana
 	{
 		const std::string f = newestBackup(nullptr);
 		if (f.empty()) { toast("No backup on the card", "Back up now makes one.", 0xffb340, 2, 3000); return false; }
-		const bool ok = system((backupTool() + " restore '" + f + "' >/dev/null 2>&1").c_str()) == 0;
+		const bool ok = system((q(backupTool()) + " restore " + q(f) + " >/dev/null 2>&1").c_str()) == 0;
 		if (log) log(std::string("backup restore ") + f + (ok ? ": done" : ": failed"));
 		if (!ok) { toast("The backup couldn't be restored", f, 0xffb340, 2, 4000); return false; }
 		// (the settings and saves on the card are the backup's now: the menu starts again to read them; init brings it back)
@@ -125,7 +133,7 @@ namespace banana
 		if (f.empty()) return false;
 		const char* lx = getenv("BANANA_LIBEXEC");
 		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/notify";
-		if (system(("'" + tool + "' --icon save 'A backup is on the card' 'Settings > System > Restore the last backup puts your settings and saves back (" + f + ").' >/dev/null 2>&1").c_str()) != 0) {}
+		if (system((q(tool) + " --icon save 'A backup is on the card' " + q("Settings > System > Restore the last backup puts your settings and saves back (" + f + ").") + " >/dev/null 2>&1").c_str()) != 0) {}
 		if (log) log("backup: offered " + f);
 		return true;
 	}

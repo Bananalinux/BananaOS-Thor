@@ -168,9 +168,10 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests
 # tile over a game whose system game.d/20-screens kept (gba): Auto, Lit, Dark in turn, kept as bottom_in_games.gba
 printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\n[ "$1" = off ] && touch "%s/run/backlight-off-$2"\n[ "$1" = on ] && rm -f "%s/run/backlight-off-$2"\nexit 0\n' "$Ta" "$Ta" "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
 rm -f "$Ta/backlight.log"
-ta_run screens "section Display & sound; rowkey screens; rowstate; press right; rowstate; press right; rowstate"
+ta_run screens "section Display & sound; rowkey screens; rowstate; press right; rowstate; press right; rowstate; press right; rowstate"
 ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Top only|choice'
-[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,on 1," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,on 1,'"; fail=1; }
+ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Bottom only|choice'
+[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,off 0,on 1,on 0," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,off 0,on 1,on 0,'"; fail=1; }
 echo "screens = top" >> "$Ta/data/settings.conf"; rm -f "$Ta/backlight.log"
 ta_run screens2 "home 0; wait 100"
 sed -i '/^screens *=/d' "$Ta/data/settings.conf"

@@ -36,10 +36,15 @@ namespace banana
 	void applyMenuScreens(const std::string& dataDir)
 	{
 		const std::string v = getConfValue(dataDir + "/settings.conf", "screens", "both");
-		if (v == "top") { backlightRun("off", "1"); return; }
 		const char* r = getenv("BANANA_RUN");
-		const std::string mark = std::string(r && *r ? r : "/run/banana") + "/backlight-off-1";
-		if (access(mark.c_str(), F_OK) == 0) backlightRun("on", "1");
+		const std::string run = r && *r ? r : "/run/banana";
+		// (each screen dark when the choice leaves it out, lit again where it was darkened and the choice has it)
+		for (int s = 0; s < 2; s++)
+		{
+			const bool dark = (v == "top" && s == 1) || (v == "bottom" && s == 0);
+			if (dark) backlightRun("off", std::to_string(s));
+			else if (access((run + "/backlight-off-" + std::to_string(s)).c_str(), F_OK) == 0) backlightRun("on", std::to_string(s));
+		}
 	}
 
 	bool dpConnected(const std::string& sysRoot)

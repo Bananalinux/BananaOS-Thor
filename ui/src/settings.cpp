@@ -1202,8 +1202,8 @@ namespace banana
 		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
 			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
 		if (board_() == "thor")	// (Screens in the menu: both, or the top one alone with the bottom dark; games go by Bottom screen in games)
-			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or the top one alone with the bottom dark: saves battery. Games have their own row.", menu, "screens",
-				{ "Both", "Top only" }, { "both", "top" });
+			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or one alone with the other dark: saves battery. Games have their own row.", menu, "screens",
+				{ "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (an external display on the USB-C port: kms.cpp's openExternal, screens.h's applyDocked)
 		{
 			add("Display & sound", "picture", "Games on the monitor when docked", "With a monitor on the USB-C port: a game that runs on the top screen goes to the monitor, the top screen dark.", menu, "games_on_monitor",

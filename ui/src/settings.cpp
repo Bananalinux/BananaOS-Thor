@@ -1179,6 +1179,12 @@ namespace banana
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
 		// (stream A: its rows; they come last on their page unless ORDER names them)
 		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")
+		{
+			std::string most;
+			const std::string m = memoryLine(&most);
+			if (!m.empty()) add("System", "gear", "Memory", most.c_str(), "", "memory", { m }, { "" }, Item::INFO);
+		}
 		if (batteryLimit())
 		{
 			add("Sleep & power", "moon", "Charge limit", "Charging stops at this level: a battery kept below full lasts more years.", menu, "charge_limit", { "80%", "85%", "90%", "Full" }, { "80", "85", "90", "100" });
@@ -1323,6 +1329,7 @@ namespace banana
 	void Settings::refreshInfo()
 	{
 		{ const char* tv = getenv("BANANA_VERSION"); version = tv ? tv : readLine("/etc/banana/version"); }	// (the tests: as the update script)
+		for (Item& it : items) if (it.key == "memory" && it.kind == Item::INFO && !it.names.empty()) it.names[0] = memoryLine(&it.help);	// (stream B: System > Memory, now)
 		slot = readLine("/run/banana/slot");
 		{ const char* tb = getenv("BANANA_BOARD"); board = tb ? tb : readLine("/etc/banana/board"); }
 		std::string model;

@@ -68,3 +68,13 @@ grep -q "^charge_limit *= *90" "$Tb/data/settings.conf" || { echo "FAIL thor-b: 
 tb_check limit "rowstate: row .*|Battery saver|battery_saver|.*|Off|choice"
 tb_check limit "rowstate: row .*|Battery saver|battery_saver|.*|At 15%|choice"
 grep -q "^battery_saver *= *15" "$Tb/data/settings.conf" || { echo "FAIL thor-b: battery_saver not kept"; fail=1; }
+# B9: System > Memory from a stand-in /proc and zram (BANANA_PROC, BANANA_SYS): the RAM used, what zram holds
+MP=$Tb/proc; mkdir -p "$MP/101" "$MP/202" "$Tb/sys/block/zram0"
+printf 'MemTotal:        8388608 kB\nMemFree:          100 kB\nMemAvailable:    5242880 kB\n' > "$MP/meminfo"
+printf 'Name:\tretroarch\nVmRSS:\t  900000 kB\n' > "$MP/101/status"; printf 'Name:\tbanana-ui\nVmRSS:\t  120000 kB\n' > "$MP/202/status"
+echo "2147483648 536870912 600000000 0 600000000 0 0 0 0" > "$Tb/sys/block/zram0/mm_stat"
+M10="press down; press down; press down; press down; press down; press down; press down; press down; press down; press down"
+tb_run memory "section System; $M10; rowstate" BANANA_PROC="$MP" BANANA_SYS="$Tb/sys"
+tb_check memory "rowstate: row .*|Memory|memory||3.0 of 8.0 GB used, 2.0 GB compressed into 0.5|info"
+tb_run memory-rgds "section System; $M10; rowstate" BANANA_BOARD=rgds BANANA_PROC="$MP" BANANA_SYS="$Tb/sys"
+tb_not memory-rgds "|Memory|memory|"

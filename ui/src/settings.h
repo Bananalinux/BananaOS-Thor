@@ -401,6 +401,7 @@ namespace banana
 		static void batterySample();
 		static std::string batteryToolPath();	// ("" where there is none)
 		static bool batteryLimit();	// the kernel can stop charging at a level
+		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
 		void openBattery();
 		std::string batteryState() const;
 	private:

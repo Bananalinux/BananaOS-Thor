@@ -32,7 +32,7 @@ namespace banana
 	// the tool's answer (it returns at once: the count itself runs in the background)
 	void Settings::readStorage()
 	{
-		stRows.clear(); stTotal = stFree = 0; stCounting = false;
+		stRows.clear(); stTotal = stFree = stSysTotal = stSysFree = 0; stCounting = false;
 		std::string out;
 		if (FILE* p = popen((storageTool() + " usage 2>/dev/null").c_str(), "r"))
 		{
@@ -56,6 +56,8 @@ namespace banana
 			if (k == "state") { stCounting = true; continue; }
 			if (k == "total") { stTotal = v; continue; }
 			if (k == "free") { stFree = v; continue; }
+			if (k == "sys.total") { stSysTotal = v; continue; }
+			if (k == "sys.free") { stSysFree = v; continue; }
 			if (k == "time") continue;
 			if (k == "big")
 			{
@@ -85,7 +87,8 @@ namespace banana
 		stSel = 0; stTop = 0; stAsk = false;
 		mOpen = true; wizard = false; inGroups = false; armed = -1;
 		page = STORAGE;
-		if (log) log("storage open: " + std::to_string(stRows.size()) + " kinds" + (stCounting ? ", counting" : ""));
+		if (log) log("storage open: " + std::to_string(stRows.size()) + " kinds" + (stCounting ? ", counting" : "") +
+			(stSysTotal > 0 ? ", the system's storage " + sizeText(stSysFree) + " free of " + sizeText(stSysTotal) : ""));
 	}
 
 	Settings::Result Settings::pressStorage(Key k)
@@ -134,8 +137,12 @@ namespace banana
 			meter(50, 200, 540, (double)(stTotal - stFree) / stTotal);
 		}
 		else text(stCounting ? "Counting..." : "Not counted yet", true, 26, 170, 88, p.ink);
-		wrapped(stCounting ? "The card is being counted: A shows the new count when it is done." : "The card holds the games and everything else. A counts again.", 20, 50, 240, 540, 3, p.muted);
-		wrapped("The handheld's own storage holds Android, encrypted. BananaOS runs from the card and never touches it.", 20, 50, 340, 540, 3, p.muted);
+		wrapped(stCounting ? "The card is being counted: A shows the new count when it is done." : (stSysTotal > 0 ? "The card holds the games. A counts again." : "The card holds the games and everything else. A counts again."), 20, 50, 240, 540, 3, p.muted);
+		// (the games on a card of their own and the rest on the handheld - ROCKNIX's sideload on the Thor -: that one's room
+		// said; else BananaOS's own card, which holds everything)
+		if (stSysTotal > 0)
+			wrapped("The settings, saves' copies and the menu itself are on the handheld's own storage: " + sizeText(stSysFree) + " free of " + sizeText(stSysTotal) + ".", 20, 50, 340, 540, 3, p.muted);
+		else wrapped("The handheld's own storage holds Android, encrypted. BananaOS runs from the card and never touches it.", 20, 50, 340, 540, 3, p.muted);
 		be->endScreen();
 
 		be->beginScreen(1);

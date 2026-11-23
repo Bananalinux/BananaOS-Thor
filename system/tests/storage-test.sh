@@ -43,5 +43,19 @@ st clear-cache ../banana 2>/dev/null; [ $? = 2 ] || bad "clear-cache took a name
 mkdir -p "$T/precious"; echo keep > "$T/precious/f"; rm -rf "$C/browser/cache"; ln -s "$T/precious" "$C/browser/cache"
 st clear-cache browser 2>/dev/null && bad "clear-cache through a link said yes"
 [ -f "$T/precious/f" ] || bad "clear-cache removed what a link pointed at"
+# the games on a file system of their own (ROCKNIX's sideload on the AYN Thor: /data is on the handheld's own storage,
+# /data/roms the SD card mounted there - the page said 64.7 GB free of 79.7 with 65 GB of games listed, 2026-11-23):
+# total= and free= are the games', the other one's as sys.total= and sys.free=. (/dev/shm here: another file system
+# than the temporary folder's, when it is one)
+if SH=$(mktemp -d /dev/shm/storage-test.XXXXXX 2>/dev/null) && [ "$(stat -c %d "$SH")" != "$(stat -c %d "$T")" ]; then
+    C2=$T/card2; mkdir -p "$C2/banana" "$SH/nds"; ln -s "$SH" "$C2/roms"; head -c 4096 /dev/zero > "$SH/nds/a.nds"
+    o=$(BANANA_CARD="$C2" BANANA_RUN="$T/run2" sh "$X" scan; cat "$T/run2/storage.usage")
+    [ "$(echo "$o" | sed -n 's/^total=//p')" = "$(df -kP "$SH/" | awk 'NR == 2 { print $2 }')" ] || bad "games on their own file system: total isn't theirs: $(echo "$o" | grep -E '^(total|sys)' | tr '\n' ' ')"
+    [ "$(echo "$o" | sed -n 's/^sys.total=//p')" = "$(df -kP "$C2/" | awk 'NR == 2 { print $2 }')" ] || bad "games on their own file system: no sys.total of the other: $(echo "$o" | grep -E '^(total|sys)' | tr '\n' ' ')"
+    echo "$o" | grep -q '^sys.free=[0-9]' || bad "games on their own file system: no sys.free"
+fi
+rm -rf "$SH"
+# (one file system for both, BananaOS's own card: no sys. lines)
+val sys.total | grep -q . && bad "one file system: a sys.total line"
 [ $fail = 0 ] && echo "storage: all checks passed"
 exit $fail

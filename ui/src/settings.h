@@ -568,7 +568,7 @@ namespace banana
 		// System > Storage (settings_storage.cpp): the kinds the storage tool counted, largest games first
 		struct StRow { std::string label, cache; long long kb = 0; };
 		std::vector<StRow> stRows;
-		long long stTotal = 0, stFree = 0;
+		long long stTotal = 0, stFree = 0, stSysTotal = 0, stSysFree = 0;	// (sys: the storage the menu is on, when the games are on another)
 		int stSel = 0, stTop = 0;
 		bool stAsk = false, stCounting = false;
 		void readStorage();

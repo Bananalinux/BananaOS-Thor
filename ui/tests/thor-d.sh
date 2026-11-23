@@ -80,6 +80,11 @@ chmod +x "$Td/libexec/storage"; rm -f "$Td/storage.log"
 td_run storage "storagepage; shot st; press down; press down; press down; press x; press x"
 td_check storage "storage open: 7 kinds, counting"
 td_check storage "storage cleared menu"
+# (the games on a file system of their own, ROCKNIX's sideload: the tool's sys. lines, said on the top screen)
+sed -i 's/total=62000000\\n/total=62000000\\nsys.total=80000000\\nsys.free=64000000\\n/' "$Td/libexec/storage"
+td_run storage-sys "storagepage"
+td_check storage-sys "storage open: 7 kinds, counting, the system's storage 61.0 GB free of 76.3 GB"
+sed -i 's/sys.total=80000000\\nsys.free=64000000\\n//' "$Td/libexec/storage"
 grep -qx "clear-cache menu" "$Td/storage.log" || { echo "FAIL thor-d: Storage's X twice didn't clear the menu's cache: $(tr '\n' '|' < "$Td/storage.log")"; fail=1; }
 
 # ---- D4/F10 USB connection: the row runs usb-mode apply with the choice written (a stand-in here) ----

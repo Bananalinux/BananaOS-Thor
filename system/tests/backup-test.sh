@@ -29,6 +29,26 @@ echo save2 > "$C/saves/gba/a.sav"; echo "theme = light" > "$C/banana/settings.co
 newest=$(bk list | head -n 1 | cut -f1)
 bk restore "$newest" >/dev/null || bad "restore failed"
 [ "$(cat "$C/saves/gba/a.sav")" = save1 ] && [ "$(cat "$C/banana/settings.conf")" = "theme = dark" ] || bad "restore didn't put them back"
+# the saves where ROCKNIX keeps them (the AYN Thor's sideload, read on the owner's 2026-11-23: no /data/saves or
+# /data/states there; each save is beside its game, roms/<system>/<game>.sav, and the save states in roms/savestates):
+# both in the backup, the games themselves not, and back after a restore
+R=$T/rx; mkdir -p "$R/banana" "$R/roms/nds" "$R/roms/gba" "$R/roms/savestates/gba"
+echo "theme = dark" > "$R/banana/settings.conf"
+echo s1 > "$R/roms/nds/Banana Kart [b] (USA).sav"; echo s2 > "$R/roms/gba/a.srm"; echo st > "$R/roms/savestates/gba/a.state1"
+echo rom > "$R/roms/nds/Banana Kart [b] (USA).nds"; echo rom > "$R/roms/gba/a.gba"
+rb() { env BANANA_CARD="$R" BANANA_RUN="$T/run" BANANA_LIBEXEC="$T/lib" BANANA_NOW=1767229200 sh "$X" "$@"; }
+rf=$(rb make) || bad "ROCKNIX's layout: make failed"
+rl=$(tar -tf "$rf" 2>/dev/null)
+for want in "roms/nds/Banana Kart [b] (USA).sav" roms/gba/a.srm roms/savestates/gba/a.state1 banana/settings.conf; do
+	echo "$rl" | grep -qxF "$want" || bad "ROCKNIX's layout: $want isn't in the backup: $(echo "$rl" | tr '\n' '|')"
+done
+echo "$rl" | grep -q '\.nds$\|\.gba$' && bad "ROCKNIX's layout: a game went into the backup"
+echo changed > "$R/roms/nds/Banana Kart [b] (USA).sav"; rm -f "$R/roms/savestates/gba/a.state1"
+rb restore "${rf##*/}" >/dev/null 2>&1 || bad "ROCKNIX's layout: restore failed"
+[ "$(cat "$R/roms/nds/Banana Kart [b] (USA).sav")" = s1 ] && [ -f "$R/roms/savestates/gba/a.state1" ] || bad "ROCKNIX's layout: the save or the state isn't back"
+# (an archive with a game in it - anything under roms/ that isn't a save - is still refused)
+mkdir -p "$T/evil3/roms/gba"; echo x > "$T/evil3/roms/gba/z.gba"; tar -C "$T/evil3" -cf "$R/banana/backups/backup-rom.tar" roms
+rb restore backup-rom.tar 2>/dev/null; [ $? = 2 ] || bad "an archive with a game under roms/ was restored"
 # another archive refused
 mkdir -p "$T/evil/etc"; echo x > "$T/evil/etc/passwd"; tar -C "$T/evil" -cf "$C/banana/backups/backup-evil.tar" etc
 bk restore backup-evil.tar 2>/dev/null; [ $? = 2 ] || bad "an archive with other files was restored"

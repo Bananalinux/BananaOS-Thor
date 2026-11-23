@@ -1356,7 +1356,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "controls") { openPage(settings, "controls"); logf("controls open"); }	// the controller test (settings_controls.cpp)
 		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
 		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
-		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); logf("homecombo %d: %s", c, a.empty() ? "-" : a.c_str()); if (!a.empty() && a != "off") { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
+		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); const HomeRoute r = homeRoute(a); logf("homecombo %d: %s%s", c, a.empty() ? "-" : a.c_str(), r == HomeRoute::MENU ? " (the menu's)" : r == HomeRoute::PIPE ? " (the emulator's)" : ""); if (r == HomeRoute::TOOL) { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
 		else if (op == "confirmstate") logf("confirmstate: %s south=%s", getenv("BANANA_CONFIRM") ? getenv("BANANA_CONFIRM") : "-", inputKey(BTN_SOUTH) == Key::A ? "A" : "B");	// the menu's confirm button now
 		else if (op == "tickstate") logf("tickstate: %u", inputTicks());	// Menu ticks played (or tried, with no motor)
 		else if (op == "remap") { std::string sy, rom; cs >> sy; std::getline(cs >> std::ws, rom); settings.remapGame(sy, rom); if (!settings.isOpen()) settings.open(); settings.openRemap(); logf("remap open"); }	// remap [<system> [rom]]: the Remap page, over that game
@@ -3490,10 +3490,12 @@ int main(int argc, char** argv)
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			a = settingsView.homeShortcut(code);
 		}
-		if (a.empty() || a == "off") return;
+		const char* c = nullptr;
+		const HomeRoute r = homeRoute(a, &c);
+		if (r == HomeRoute::NONE) return;
 		logf("home + %d: %s", code, a.c_str());
-		const char* c = a == "save" ? "SAVE_STATE\n" : a == "load" ? "LOAD_STATE\n" : a == "ffwd" ? "FAST_FORWARD\n" : nullptr;
-		if (c) { if (cmdFd < 0 || !pipeWrite(cmdFd, c, strlen(c))) logf("home + %d: no command pipe to the emulator", code); return; }
+		if (r == HomeRoute::PIPE) { if (cmdFd < 0 || !pipeWrite(cmdFd, c, strlen(c))) logf("home + %d: no command pipe to the emulator", code); return; }
+		if (r == HomeRoute::MENU) { takeScreenshotNow(); return; }	// (both screens, as the quick menu's Screenshot tile)
 		const char* lx = getenv("BANANA_LIBEXEC");
 		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut";
 		if (system((shellQuote(tool) + " " + shellQuote(a) + " >/dev/null 2>&1 &").c_str()) != 0) {}

@@ -80,7 +80,8 @@ tc_check shortcuts 'homecombo 544: brighter'
 tc_check shortcuts 'homecombo 314: screenshot'
 tc_check shortcuts 'homecombo 304: -'
 tc_check shortcuts 'homecombo 546: off'
-[ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|screenshot|" ] ||
+tc_check shortcuts "homecombo 314: screenshot (the menu's)"
+[ "$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)" = "brighter|dimmer|" ] ||
     { echo "FAIL thor-c (shortcuts): home-shortcut got '$(tr '\n' '|' < "$Tc/shortcut.calls" 2>/dev/null)'"; fail=1; }
 echo "home_left = save" >> "$Tc/data/settings.conf"
 tc_run shortcuts2 "home 0; homecombo 546"

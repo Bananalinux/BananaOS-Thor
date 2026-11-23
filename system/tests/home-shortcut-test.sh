@@ -1,6 +1,6 @@
 #!/bin/sh
 # home-shortcut (Home + a button in a game): both screens a tenth brighter or dimmer through a stand-in backlight,
-# never dark and never over the top; a screenshot through the screenshot tool where there is one, a failure where not.
+# never dark and never over the top; a screenshot isn't its (the menu takes it itself).
 #   sh system/tests/home-shortcut-test.sh
 cd "$(dirname "$0")/../.." || exit 1
 T=$(mktemp -d)
@@ -25,9 +25,7 @@ run brighter; check "$(cat "$T/level0")" "1000" "never over the top"
 echo 40 > "$T/level1"; run dimmer; check "$(cat "$T/level1")" "10" "never dark"
 echo x > "$T/level1"; echo 500 > "$T/level0"
 run brighter; check "$(levels)" "600 x" "a screen whose level isn't a number is left"
-run screenshot 2>/dev/null; check $? 1 "no screenshot tool: fails"
-printf '#!/bin/sh\n: > "%s/shot"\n' "$T" > "$T/screenshot"; chmod +x "$T/screenshot"
-run screenshot; check "$? $([ -f "$T/shot" ] && echo taken)" "0 taken" "the screenshot tool where there is one"
+run screenshot 2>/dev/null; check $? 2 "a screenshot is the menu's own (main.cpp), not this tool's"
 run nonsense 2>/dev/null; check $? 2 "anything else: usage"
 
 echo "home-shortcut test: $passed passed, $failed failed"

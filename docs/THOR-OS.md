@@ -202,6 +202,41 @@ touch; the keyboard's own layers have the arrows and Alt
 (Alt+Left goes back). The start page has an address and search box and bookmarks. It is the largest thing in the
 image (WebKit is about 60 MB on disk), and it uses no memory unless opened.
 
+## The two screens
+
+What the menu does with the panels beyond drawing on them (stream A of docs/THOR-VS-ANDROID.md). All of it is in
+Settings > Display & sound on a Thor and absent on an RG DS. None of it has been tried on a Thor: each line says what to
+look at there.
+
+- **Night light and Colour filter.** Warmer colours always or between two times (fading over ten minutes), on both
+  screens or one; Greyscale, three colour-blindness corrections or Vivid. The menu's picture is changed as it goes to
+  the panels (`Display::present`, `nightlight.cpp`), so it works on this image and under sway alike and costs nothing
+  when off. A game on a lease of the menu's display gets the same as the CRTC's colour matrix (CTM), following the
+  clock while it plays; a game given the display itself, or one under sway, gets nothing. To look at on a Thor:
+  whether the DPU takes a CTM.
+- **Pixel shift** (on by default): the whole picture a pixel off its place, round four places, one every three
+  minutes, so the status bar doesn't wear into the OLEDs. **The screensaver** also comes up over a game held under
+  the Home menu; Home there wakes it and goes back into the game.
+- **Brightness** goes down to 1% in ones on the Thor. Other features dim for a while through `backlight push <who>
+  <top> <bottom>` and `backlight pop <who>`, which put the owner's level back exactly; the owner's own change (Settings)
+  wins over them, and a screen a game darkened stays dark until the game ends.
+- **Screens in the menu**: both, top only or bottom only, the other panel's backlight off. **Bottom screen in games**
+  (auto, on, off), and per system from the quick menu's Bottom screen tile, is done by `game.d/20-screens` here and by
+  `run-rocknix` on ROCKNIX.
+- **Refresh rate.** The menu's top screen at the panel's own, 60 or 120 Hz (`refresh_top`, from the menu's next start).
+  In games: a game's own rate from the quick menu's Refresh rate tile, else the system's (Refresh rate in games), handed
+  to RetroArch (`video_refresh_rate`), to sway in `run-wayland`, and to ROCKNIX's sway by `run-rocknix`
+  (`refresh-for`). To look at: whether RetroArch's KMS driver picks its mode by that rate.
+- **Screenshots**: the quick menu's Screenshot tile over a game saves both screens as one picture, top above bottom,
+  in `screenshots/<system>/` on the card; Files shows a picture under the cursor on its top screen. Over a game the
+  picture is read from the leased panels' buffers (linear 32-bit RGB only; a compressed one is refused with a
+  notice) or with grim under sway. To look at: which buffers a Thor's games use.
+- **A monitor on the USB-C port** (DisplayPort) shows the top screen's picture, fitted, when it is plugged in while
+  the menu runs. Handheld screens when docked: lit, dimmed or dark; Games on the monitor when docked lends a game on the
+  top screen the monitor instead of the top panel. The menu keeps `/run/banana/docked` while docked. Never tried.
+- **Wallpapers**: a picture of your own from `banana/wallpapers` behind each screen of the Thor's themes, at 40%.
+  **Text size** Large: Settings' rows and explanations larger where they fit.
+
 ## Building it
 
 ```sh

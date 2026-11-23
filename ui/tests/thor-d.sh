@@ -306,3 +306,17 @@ td_check lock-slow "lock: too soon"
 td_check lock-slow "lockstate: held=1"
 td_not lock-slow "lock: right"
 rm -f "$Td/data/lock.conf"
+
+# ---- the lock after a sleep during a game: the game-wait loops' look (gameLockDue) asks, and they hold the game ----
+cp "$HERE/../system/rootfs/usr/libexec/banana/lock" "$Td/libexec/lock"
+echo "up down a b" | BANANA_DATA="$Td/data" sh "$Td/libexec/lock" set >/dev/null
+td_run game-lock "gamelockdue; gamelockdue; lockstate" BANANA_SLEPT=60
+td_check game-lock "gamelockdue: no"
+td_check game-lock "gamelockdue: held"
+td_check game-lock "lock: asked after a sleep during a game"
+td_check game-lock "lockstate: held=1"
+td_run game-nolock "gamelockdue; gamelockdue; lockstate"
+td_not game-nolock "gamelockdue: held"
+rm -f "$Td/data/lock.conf"
+td_run game-lock-none "gamelockdue; gamelockdue" BANANA_SLEPT=60
+td_not game-lock-none "gamelockdue: held"

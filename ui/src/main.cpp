@@ -1342,7 +1342,6 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
-		else if (op == "findrow") { std::string k; cs >> k; int n = 0; while (n++ < 80 && settings.rowState().find("|" + k + "|") == std::string::npos) settings.press(Key::UP); logf("findrow %s: %s", k.c_str(), n <= 80 ? "found" : "not found"); }	// findrow <key>: up the open page to the row with that key
 		else if (op == "screenshot") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); if (settings.isOpen()) settings.render(); else { settle(); ui.render(); } std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, sy == "-" ? "" : sy, rm, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); }	// screenshot [system [rom]]: both screens in one picture (screenshot.h)
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		// (stream C: its script verbs, each "else if (op == ...) { ... }")

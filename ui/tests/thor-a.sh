@@ -124,13 +124,13 @@ mkdir -p "$Ta/rft"
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/refresh-test" "$HERE/tests/refresh-test.cpp" "$HERE/src/refresh.cpp" 2> "$OUT/thor-a-rft-build.log" &&
     "$Ta/rft/refresh-test" "$Ta/rft" > "$OUT/thor-a-rft.log" 2>&1 && grep -q 'refresh-test: all passed' "$OUT/thor-a-rft.log" ||
     { echo "FAIL thor-a (refresh-test): $(tail -3 "$OUT/thor-a-rft-build.log" "$OUT/thor-a-rft.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
-ta_run refresh "section Display & sound; findrow refresh_top; rowstate; press right; rowstate"
+ta_run refresh "section Display & sound; rowkey refresh_top; rowstate; press right; rowstate"
 ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|The panel's|choice"
 ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|60 Hz|choice"
 grep -q '^refresh_top *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh): refresh_top = 60 wasn't kept"; fail=1; }
 sed -i '/^refresh_top/d' "$Ta/data/settings.conf"
-ta_run refreshrx "section Display & sound; press up; rowstate; press up; rowstate; press up; rowstate" BANANA_ROCKNIX=1
-ta_not refreshrx 'refresh_top'
+ta_run refreshrx "section Display & sound; rowkey refresh_top; rowstate" BANANA_ROCKNIX=1
+ta_check refreshrx 'rowkey refresh_top: no such row'
 
 # A8: OLED care's pixel shift. At 00:03 (BANANA_NOW + 180 s) the picture is one pixel to the right of its place:
 # the shot's column 0 black, the rest the unshifted picture's columns moved by one; off, at the same time, as it is
@@ -143,7 +143,7 @@ convert "$OUT/thor-a-shift-top.png" -crop 1919x1080+1+0 +repage "$Ta/rft/shifted
 convert "$OUT/thor-a-noshift-top.png" -crop 1919x1080+0+0 +repage "$Ta/rft/unshifted.png" 2>/dev/null
 [ "$(compare -metric AE "$Ta/rft/shifted.png" "$Ta/rft/unshifted.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (pixel shift): the picture isn't the same one pixel to the right"; fail=1; }
 [ "$(convert "$OUT/thor-a-shift-top.png" -crop 1x1080+0+0 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (pixel shift): the uncovered column isn't black"; fail=1; }
-ta_run shiftrow "section Display & sound; findrow oled_shift; rowstate"
+ta_run shiftrow "section Display & sound; rowkey oled_shift; rowstate"
 ta_check shiftrow "rowstate: .*|Pixel shift|oled_shift|.*|choice"
 
 # (the stream's rows' help and hints fit their boxes at the Thor's screens, as ux.sh's helpcheck does for the RG DS)
@@ -168,7 +168,7 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests
 # tile over a game whose system game.d/20-screens kept (gba): Auto, Lit, Dark in turn, kept as bottom_in_games.gba
 printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\n[ "$1" = off ] && touch "%s/run/backlight-off-$2"\n[ "$1" = on ] && rm -f "%s/run/backlight-off-$2"\nexit 0\n' "$Ta" "$Ta" "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
 rm -f "$Ta/backlight.log"
-ta_run screens "section Display & sound; findrow screens; rowstate; press right; rowstate; press right; rowstate"
+ta_run screens "section Display & sound; rowkey screens; rowstate; press right; rowstate; press right; rowstate"
 ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Top only|choice'
 [ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,on 1," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,on 1,'"; fail=1; }
 echo "screens = top" >> "$Ta/data/settings.conf"; rm -f "$Ta/backlight.log"

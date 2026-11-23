@@ -32,5 +32,12 @@ echo "$o" | grep -q '^gpu=' && bad "a GPU load with no file for one"
 # out of the battery: negative whichever sign the driver gives
 echo Discharging > $s/class/power_supply/battery/status
 sh "$X" | grep -qx 'power_mw=-3300' || bad "discharging: $(sh "$X" | grep power)"
+# the log: a line each time, stopped by --log stop
+BANANA_LOG_COUNT=3 sh "$X" --log "$T/logs/s.log" 0.1; sleep 1
+[ "$(wc -l < "$T/logs/s.log")" = 3 ] || bad "log lines: $(wc -l < "$T/logs/s.log" 2>/dev/null)"
+grep -q '^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] .*power_mw=-3300 .*fan_pct=16' "$T/logs/s.log" || bad "log line: $(head -n 1 "$T/logs/s.log")"
+[ -f "$T/run/sysstat-log.pid" ] && bad "the log's pid left after it ended"
+sh "$X" --log "$T/logs/t.log" 0.2; sleep 0.5; sh "$X" --log stop; sleep 0.4; n=$(wc -l < "$T/logs/t.log"); sleep 0.5
+[ "$(wc -l < "$T/logs/t.log")" = "$n" ] && [ ! -f "$T/run/sysstat-log.pid" ] || bad "--log stop didn't stop it"
 [ $fail = 0 ] && echo "sysstat: all checks passed"
 exit $fail

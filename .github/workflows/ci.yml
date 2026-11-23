@@ -59,6 +59,10 @@ jobs:
           fail=0
           for t in system/tests/*-test.sh; do echo "== $t"; sh "$t" || { echo "FAILED $t"; fail=1; }; done
           exit $fail
+      - name: The Android route's launcher and hardware daemon (their host tests)
+        run: |
+          sh android/launcher/tests/run.sh
+          sh android/system/hwd/tests/hwd-test.sh
       - name: Shell scripts parse
         run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env && sh system/tests/shell-parse-test.sh
       - name: Buildroot defconfigs keep every option

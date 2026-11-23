@@ -137,6 +137,18 @@ td_run lock-start "lockstart; shot lk; press up; press start; rowstate; press up
 td_check lock-start "lock at start: asked"
 td_check lock-start "lock: wrong"
 td_check lock-start "lock: right"
+# no way past it: the quick menu, a settings page and touches opened over it still give the keys to the lock
+td_run lock-paths "lockstart; quick; press start; lockstate; section System; press start; press b; touch 0 300 300; lockstate; shot lkp; press select; press up; press up; press a; press b; press start; lockstate"
+[ "$(grep -c 'lock: wrong' "$OUT/thor-d-lock-paths.log")" = 2 ] || { echo "FAIL thor-d: a page opened over the lock took a key: $(grep 'lock' "$OUT/thor-d-lock-paths.log" | tr '\n' '|')"; fail=1; }
+td_check lock-paths "lockstate: held=1 open=1"
+td_check lock-paths "lockstate: held=0"
+# asked again after a sleep (a jump of the boot clock over the monotonic one; BANANA_SLEPT fakes it)
+td_run lock-wake "lookwake; lookwake; lockstate" BANANA_SLEPT=60
+td_check lock-wake "lookwake: no lock asked"
+td_check lock-wake "lookwake: locked"
+td_check lock-wake "lockstate: held=1"
+td_run lock-nowake "lookwake; lookwake; lockstate"
+td_not lock-nowake "lookwake: locked"
 # removed from the page: the current one, then Start alone
 td_run lock-off "lockpage; press up; press up; press a; press b; press start; press start"
 td_check lock-off "lock open: current"

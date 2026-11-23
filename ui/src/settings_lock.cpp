@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <sys/wait.h>
 
 namespace banana
@@ -45,6 +46,7 @@ namespace banana
 	{
 		lkSeq.clear(); lkFirst.clear(); lkMsg.clear();
 		lkMode = atStart ? 0 : lockSet() ? 1 : 2;
+		lkHeld = atStart;
 		mOpen = true; wizard = false; inGroups = false; armed = -1;
 		page = LOCK;
 		if (log) log(std::string("lock open: ") + (lkMode == 0 ? "unlock" : lkMode == 1 ? "current" : "new"));
@@ -71,7 +73,7 @@ namespace banana
 				if (lockRun(data, "check", s) == 0)
 				{
 					if (log) log("lock: right");
-					if (lkMode == 0) { page = LIST; mOpen = false; return CLOSED; }
+					if (lkMode == 0) { lkHeld = false; page = LIST; mOpen = false; return CLOSED; }
 					lkMode = 2; lkMsg.clear();
 					return MOVED;
 				}
@@ -141,5 +143,33 @@ namespace banana
 		float aw = faceWidth("START", "Enter");
 		face("START", "Enter", 622 - aw, aw);
 		be->endScreen();
+	}
+
+	// a sleep since the last look: CLOCK_BOOTTIME goes on through a suspend, CLOCK_MONOTONIC doesn't, so their gap grows
+	// by the time asleep (both routes: bananad's suspend on BananaOS's image, ROCKNIX's own). 20 s or more counts.
+	// BANANA_SLEPT (a test): its value is added to the gap once
+	bool Settings::slept()
+	{
+		static double gap0 = 0;
+		static bool looked = false;	// (not gap0's sign: the two clocks can read a hair apart, the gap a little below 0)
+		timespec b, m;
+		clock_gettime(CLOCK_BOOTTIME, &b);
+		clock_gettime(CLOCK_MONOTONIC, &m);
+		double gap = (b.tv_sec - m.tv_sec) + (b.tv_nsec - m.tv_nsec) / 1e9;
+		static bool faked = false;
+		if (const char* f = getenv("BANANA_SLEPT")) if (!faked && looked) { faked = true; gap += atof(f); }
+		if (!looked) { looked = true; gap0 = gap; return false; }
+		const bool was = gap - gap0 >= 20;
+		gap0 = gap;
+		return was;
+	}
+
+	bool Settings::lockAfterWake(bool woke)
+	{
+		const bool s = slept();
+		if (!(woke || s) || lkHeld || !lockSet()) return false;
+		openLock(true);
+		if (log) log("lock: asked after a sleep");
+		return true;
 	}
 }

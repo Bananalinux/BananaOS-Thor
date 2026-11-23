@@ -1875,6 +1875,7 @@ namespace banana
 
 	Settings::Result Settings::press(Key k)
 	{
+		if (lkHeld) { page = LOCK; mOpen = true; return pressLock(k); }	// (stream D: the lock asked, whatever page was opened over it)
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
@@ -2055,6 +2056,7 @@ namespace banana
 
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
+		if (lkHeld) return NONE;	// (stream D: the lock asked takes no touch)
 		shift.untouch(x, y);
 		float cx = x / s, cy = y / s;
 		if (down) { downX = cx; downY = cy; downOnRow = true; return NONE; }
@@ -3086,6 +3088,7 @@ namespace banana
 	void Settings::renderPage()
 	{
 		marqueeFrame();
+		if (lkHeld) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
 		if (hotAsk) { renderHotAsk(); return; }
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }

@@ -149,7 +149,7 @@ tc_run confirm-rocknix "home 0; section System; rowkey confirm_button; rowstate"
 tc_check confirm-rocknix 'rowkey confirm_button: no such row'
 
 # C4: the PC hub's sheet has Keys (the real pc-games tool on a made-up shelf): a change written to the game's .pc,
-# which game.d/41-mouse reads (banana-pad-test.sh)
+# which game.d/42-mouse reads (banana-pad-test.sh)
 tc_pc=$Tc/pcroms; rm -rf "$tc_pc"; mkdir -p "$tc_pc/Alpha"; head -c 3000 /dev/zero > "$tc_pc/Alpha/alpha.exe"
 printf 'exe = Alpha/alpha.exe\n' > "$tc_pc/Alpha.pc"
 tc_run pckeys "home 0; pcgames; press a; press down; press down; press down; press down; pcstate; press right; pcstate; press right; pcstate" \
@@ -187,7 +187,7 @@ tc_run pads-rgds "home 0; section System; rowkey pads" BANANA_BOARD=rgds
 tc_check pads-rgds 'rowkey pads: no such row'
 
 # C2's remapper: Pads > Remap buttons, over a held game (remap <system> <rom> stands in for the Home button's menu):
-# the game's own scope first, then the systems; a change written to remap.conf as game.d/42-remap reads it; Y puts a
+# the game's own scope first, then the systems; a change written to remap.conf as game.d/41-remap reads it; Y puts a
 # scope back (its line gone); B back to the list
 rm -f "$Tc/data/remap.conf"
 tc_run remap "home 0; section Pads; rowkey remap_page; rowstate; remap snes /roms/snes/Mario.sfc; remapstate; press right; remapstate; press down; press left; remapstate; shot remap; \

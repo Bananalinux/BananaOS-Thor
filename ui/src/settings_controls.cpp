@@ -282,7 +282,7 @@ namespace banana
 {
 	// ---- Settings > System > Pads > Remap buttons: any button as any other, for a system's games or one game ----
 	// banana/remap.conf, a line a system or a game ("<system> <from>=<to> ...", "<system>/<ROM file> ..."), which
-	// game.d/42-remap hands to banana-pad remap as the game starts. The buttons by evdev code, as the pad sends them
+	// game.d/41-remap hands to banana-pad remap as the game starts. The buttons by evdev code, as the pad sends them
 	static const struct { int code; const char* name; } REMAP_KEYS[] = {
 		{ BTN_EAST, "A (right)" }, { BTN_SOUTH, "B (bottom)" }, { BTN_NORTH, "X (top)" }, { BTN_WEST, "Y (left)" },
 		{ BTN_TL, "L" }, { BTN_TR, "R" }, { BTN_THUMBL, "L3" }, { BTN_THUMBR, "R3" }, { BTN_SELECT, "Select" }, { BTN_START, "Start" },

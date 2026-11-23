@@ -100,8 +100,8 @@ check "$(keys "$T/out")" "108=1 108=1" "arrows: the d-pad's down and the stick's
 check "$(BANANA_PAD_DEV=$T/dev "$P" mouse 2>&1; echo $?)" "banana-pad: no pad with a right stick
 1" "no pad: says so and ends"
 
-echo "game.d/41-mouse: started for the browser and PC games while stick_mouse is on, stopped at the end and under the menu"
-M=system/rootfs/usr/libexec/banana/game.d/41-mouse
+echo "game.d/42-mouse: started for the browser and PC games while stick_mouse is on, stopped at the end and under the menu"
+M=system/rootfs/usr/libexec/banana/game.d/42-mouse
 mkdir -p "$T/mx" "$T/md" "$T/mr"
 printf '#!/bin/sh
 echo "$@" >> "%s/mouse.calls"
@@ -157,8 +157,8 @@ d = open(sys.argv[1], "rb").read()
 print(" ".join("%d:%d=%d" % (t, c, v) for _, _, t, c, v in (struct.unpack("llHHi", d[i:i + 24]) for i in range(0, len(d), 24))))' "$T/ffout")" \
     "21:3=1 21:96=28672 21:97=0 21:3=0" "effect 0 is the pad's 3, played and stopped; one never uploaded dropped; gain and autocentre as they are"
 
-echo "game.d/42-remap: only for a mapping that changes something, let go under the menu and taken again, never on ROCKNIX"
-H=system/rootfs/usr/libexec/banana/game.d/42-remap
+echo "game.d/41-remap: only for a mapping that changes something, let go under the menu and taken again, never on ROCKNIX"
+H=system/rootfs/usr/libexec/banana/game.d/41-remap
 mkdir -p "$T/rx" "$T/rd" "$T/rr"
 cat > "$T/rx/banana-pad" <<B
 #!/bin/sh
@@ -202,6 +202,14 @@ rm -f "$T/umount.calls"; kill -9 "$(cat "$T/rr/pad-remap.pid")"; sleep 0.2
 rhook end snes /roms/snes/Zelda.sfc
 check "$(cat "$T/umount.calls" 2>/dev/null) $([ -f "$T/rr/pad-remap.pid" ] && echo pid)" "-l /dev/input/event3 " "banana-pad killed with -9: the end still undoes the bind"
 grep -q 'remap_unbind_stale(dir);' system/pad/banana-pad.c; check $? 0 "banana-pad remap undoes a left-over bind before it looks for the pad"
+
+echo "the stick-as-a-mouse beside a remap (review finding): the remapper first, its clone the mouse's pad"
+check "$(ls system/rootfs/usr/libexec/banana/game.d | grep -E 'remap|mouse' | tr '\n' ' ')" "41-remap 42-mouse " "the remapper's hook runs before the mouse's (game-hook: by name)"
+check "$("$P" pick "s sb sc")" "2" "the remapper's clone wins over the real pad"
+check "$("$P" pick "sb s")" "1" "a pad another holds (the remapper's grab) is passed over"
+check "$("$P" pick "b sb")" "-1" "only held ones: none"
+check "$("$P" pick "s s")" "0" "no remap: the first with a right stick, as before"
+grep -q 'UI_SET_PHYS, REMAP_PHYS' system/pad/banana-pad.c; check $? 0 "the clone says it is one (its phys)"
 
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

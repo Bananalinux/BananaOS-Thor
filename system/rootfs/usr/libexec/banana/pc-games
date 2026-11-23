@@ -36,7 +36,7 @@
 #   preset = compatible | balanced | fast   (optional: how careful Box64's recompiler is; default balanced)
 #   hud  = fps | full                   (optional: DXVK's overlay)
 #   d3d  = dxvk | wined3d               (optional: wined3d for a game DXVK draws wrong; default dxvk)
-#   keys = wasd | arrows                (optional: the pad as a keyboard and the stick as a mouse, game.d/41-mouse)
+#   keys = wasd | arrows                (optional: the pad as a keyboard and the stick as a mouse, game.d/42-mouse)
 #
 # (host tests: BANANA_HW_CONF, BANANA_PC for /data/pc, BANANA_PC_MNT for the mount point, BANANA_PC_ROMS, BANANA_PC_NOMOUNT=1 to use
 # the mount point as a plain folder, BANANA_PC_NOBINFMT=1 to leave the kernel's binfmt alone, BANANA_PC_FETCH for the downloader, BANANA_PC_SUMS for three stand-in archives'

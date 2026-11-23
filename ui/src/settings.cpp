@@ -1290,7 +1290,7 @@ namespace banana
 		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
 		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" });
 			add(S, "gamepad", "Menu ticks", "A short tick of the motor at each press in the menu.", menu, "vibration_ticks", { "Off", "On" }, { "off", "on" }); }
-		// (the right stick as a pointer in the browser and PC games: game.d/41-mouse runs banana-pad mouse; not on ROCKNIX)
+		// (the right stick as a pointer in the browser and PC games: game.d/42-mouse runs banana-pad mouse; not on ROCKNIX)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
 		// (Pads: the pads there now and which one is the first player in RetroArch's games: run-retroarch's pad_order)
 		if (board_() == "thor")

@@ -9,7 +9,7 @@
  *   banana-pad gain <0-65535> the vibration's strength on every device that takes one (EV_FF FF_GAIN: the AYN Thor's
  *                             PMIC haptics, "qcom-hv-haptics", which the pad's rumble plays through)
  *   banana-pad buzz <ms>      a vibration that long on the first device that vibrates (Settings' test)
- *   banana-pad mouse [wasd|arrows]  the stick as a mouse while it runs (the browser and PC games: game.d/41-mouse starts and
+ *   banana-pad mouse [wasd|arrows]  the stick as a mouse while it runs (the browser and PC games: game.d/42-mouse starts and
  *                             stops it): the right stick moves a pointer of its own (uinput), R2 clicks, L2 right-clicks,
  *                             the left stick's up and down scroll. The pad isn't taken: the game still sees it.
  *                             With a template (a PC game's "keys" line), the pad's buttons are keys as well: wasd (the
@@ -18,7 +18,7 @@
  *                             B Esc, X Space, Y Tab, L Page Up, R Page Down, Select Esc, Start Enter).
  *                             (BANANA_PAD_IN / BANANA_PAD_OUT: a file of the pad's events read instead of the pad, and
  *                             the pointer's events written to a file instead of uinput, for BANANA_PAD_TICKS ticks)
- *   banana-pad remap "<from>=<to> ..."  any button to any other (key codes) while a game runs (game.d/42-remap):
+ *   banana-pad remap "<from>=<to> ..."  any button to any other (key codes) while a game runs (game.d/41-remap):
  *                             the pad is held (EVIOCGRAB) and hidden (/dev/null bound over its node, so a game that
  *                             looks for pads finds one), and a pad of the same name and ids (uinput) sends what it sends
  *                             with the buttons changed, so the emulators' profiles still match it. SIGUSR1 lets it go
@@ -281,32 +281,77 @@ static int mouse_tick(struct mouse *m, struct input_event *out)
 }
 
 /* the pad: the first event device with a right stick (BANANA_PAD_DEV's directory) */
+/* which pad the stick-as-a-mouse reads, of the devices with a right stick: the remapper's clone when there is one
+ * (phys "banana-pad/remap": while a remap runs, the real pad is held by it and sends nothing to anyone else), else the
+ * first that nobody holds; -1 for none */
+#define REMAP_PHYS "banana-pad/remap"
+static int pick_pad(int n, const int *stick, const int *clone, const int *busy)
+{
+	for (int i = 0; i < n; i++) if (stick[i] && clone[i]) return i;
+	for (int i = 0; i < n; i++) if (stick[i] && !busy[i]) return i;
+	return -1;
+}
+
+/* a remapper running now (game.d/41-remap's pid file, BANANA_RUN: the tests'): its clone is waited for */
+static int remap_running(void)
+{
+	const char *run = getenv("BANANA_RUN");
+	char path[512];
+	snprintf(path, sizeof path, "%s/pad-remap.pid", run && *run ? run : "/run/banana");
+	FILE *f = fopen(path, "r");
+	if (!f) return 0;
+	int pid = 0;
+	if (fscanf(f, "%d", &pid) != 1) pid = 0;
+	fclose(f);
+	return pid > 0 && kill(pid, 0) == 0;
+}
+
 static int mouse_pad(struct mouse *m)
 {
 	const char *dir = getenv("BANANA_PAD_DEV");
 	if (!dir || !*dir) dir = "/dev/input";
-	DIR *d = opendir(dir);
-	if (!d) return -1;
-	int found = -1;
-	struct dirent *e;
-	while (found < 0 && (e = readdir(d)))
+	/* (a remapper just started makes its clone in a few milliseconds: up to two seconds for it) */
+	for (int tries = 0; tries < 20; tries++)
 	{
-		if (strncmp(e->d_name, "event", 5)) continue;
-		char node[512];
-		snprintf(node, sizeof node, "%s/%s", dir, e->d_name);
-		int fd = open(node, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (fd < 0) continue;
-		struct input_absinfo ai;
-		if (ioctl(fd, EVIOCGABS(ABS_RX), &ai) == 0 && ai.maximum > ai.minimum)
+		DIR *d = opendir(dir);
+		if (!d) return -1;
+		int fds[32], stick[32], clone[32], busy[32], n = 0;
+		struct dirent *e;
+		while (n < 32 && (e = readdir(d)))
+		{
+			if (strncmp(e->d_name, "event", 5)) continue;
+			char node[512], phys[64] = "";
+			snprintf(node, sizeof node, "%s/%s", dir, e->d_name);
+			int fd = open(node, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+			if (fd < 0) continue;
+			struct input_absinfo ai;
+			/* (a node /dev/null is bound over, the remapper's hidden pad, answers no ioctl: no stick) */
+			stick[n] = ioctl(fd, EVIOCGABS(ABS_RX), &ai) == 0 && ai.maximum > ai.minimum;
+			ioctl(fd, EVIOCGPHYS(sizeof phys - 1), phys);
+			clone[n] = !strcmp(phys, REMAP_PHYS);
+			/* (held by another: a grab of ours fails with EBUSY; one that works is let go at once) */
+			busy[n] = 0;
+			if (stick[n] && !clone[n]) { if (ioctl(fd, EVIOCGRAB, 1) == 0) ioctl(fd, EVIOCGRAB, 0); else busy[n] = errno == EBUSY; }
+			fds[n++] = fd;
+		}
+		closedir(d);
+		const int i = pick_pad(n, stick, clone, busy);
+		for (int k = 0; k < n; k++) if (k != i) close(fds[k]);
+		if (i >= 0 && (clone[i] || !remap_running() || tries == 19))
 		{
 			for (int a = 0; a <= ABS_RZ; a++)
-				if (ioctl(fd, EVIOCGABS(a), &ai) == 0) { m->v[a] = ai.value; m->lo[a] = ai.minimum; m->hi[a] = ai.maximum; }
-			found = fd;
+			{
+				struct input_absinfo ai;
+				if (ioctl(fds[i], EVIOCGABS(a), &ai) == 0) { m->v[a] = ai.value; m->lo[a] = ai.minimum; m->hi[a] = ai.maximum; }
+			}
+			return fds[i];
 		}
-		else close(fd);
+		if (i >= 0) close(fds[i]);
+		if (!remap_running()) return -1;
+		struct timespec t = { 0, 100000000L };
+		nanosleep(&t, NULL);
 	}
-	closedir(d);
-	return found;
+	return -1;
 }
 
 static int mouse_uinput(const struct keymap *keys, const int *stickKeys)
@@ -570,6 +615,7 @@ static int remap(const char *spec)
 	else effects = 0;
 	int idmap[REMAP_FX];
 	for (int k = 0; k < REMAP_FX; k++) idmap[k] = -1;
+	ioctl(u, UI_SET_PHYS, REMAP_PHYS);	/* (the stick-as-a-mouse knows it by this: mouse_pad) */
 	struct uinput_setup us;
 	memset(&us, 0, sizeof us);
 	us.id = id;
@@ -660,6 +706,16 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[1], "remap")) return remap(argv[2]);
+	if (argc == 3 && !strcmp(argv[1], "pick"))
+	{
+		/* (the tests: "<flags> ..." a device each, flags s (a right stick), c (the remapper's clone), b (held by
+		 * another): the index mouse_pad would read) */
+		int st[32], cl[32], bu[32], n = 0;
+		for (char *p = strtok(argv[2], " "); p && n < 32; p = strtok(NULL, " "), n++)
+		{ st[n] = !!strchr(p, 's'); cl[n] = !!strchr(p, 'c'); bu[n] = !!strchr(p, 'b'); }
+		printf("%d\n", pick_pad(n, st, cl, bu));
+		return 0;
+	}
 	if ((argc == 2 || argc == 3) && !strcmp(argv[1], "mouse")) return mouse(argc == 3 ? argv[2] : NULL);
 	if (argc == 3 && !strcmp(argv[1], "buzz"))
 	{

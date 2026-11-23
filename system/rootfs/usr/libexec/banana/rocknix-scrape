@@ -10,7 +10,8 @@
 #   rocknix-scrape start    hand over: one unit of ROCKNIX's own (banana-es-scrape) stops the menu and runs
 #                           EmulationStation; when the unit ends, whatever way, its ExecStopPost starts the menu again
 # In ROCKNIX's view, not the menu's (banana-ns): the unit must outlive the menu it stops.
-# (host tests: BANANA_START_ES for start_es.sh, BANANA_SYSTEMD_RUN for systemd-run)
+# (host tests: BANANA_START_ES for start_es.sh, BANANA_SYSTEMD_RUN for systemd-run, BANANA_ES_CONFIG for
+# /storage/.config/emulationstation)
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 ES=${BANANA_START_ES:-/usr/bin/start_es.sh}
 MENU=${BANANA_MENU_UNIT:-bananasway.service}
@@ -20,6 +21,10 @@ caps)
     exit 0 ;;
 start)
     [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] || { echo "rocknix-scrape: no EmulationStation here" >&2; exit 1; }
+    # (a list of the owner's own systems with none in it: EmulationStation then finds "no system" at all and offers only
+    # Quit - the owner's Thor, 2026-11-23, an emptied es_systems_custom.cfg. Put aside; ROCKNIX's own list is the one read)
+    C=${BANANA_ES_CONFIG:-/storage/.config/emulationstation}/es_systems_custom.cfg
+    if [ -f "$C" ] && ! grep -q '<system>' "$C" 2>/dev/null; then mv -f "$C" "$C.empty"; fi
     # (the menu started again however EmulationStation ends - quit, crashed, killed, the unit stopped -: ExecStopPost
     # runs in every case, so the handheld is never left without a menu)
     exec "${BANANA_SYSTEMD_RUN:-systemd-run}" --unit=banana-es-scrape --collect --quiet \

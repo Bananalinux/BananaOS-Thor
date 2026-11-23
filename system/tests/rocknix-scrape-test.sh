@@ -23,7 +23,8 @@ PATH="$T/bin:\$PATH" "\$@"
 exit 0
 SH
 chmod +x "$T/bin/"*
-rs() { env BANANA_HW_CONF="${HWC:-$T/hw.conf}" BANANA_START_ES="${ESX:-$T/start_es.sh}" BANANA_SYSTEMD_RUN="$T/bin/systemd-run" sh "$X" "$@"; }
+mkdir -p "$T/escfg"
+rs() { env BANANA_ES_CONFIG="$T/escfg" BANANA_HW_CONF="${HWC:-$T/hw.conf}" BANANA_START_ES="${ESX:-$T/start_es.sh}" BANANA_SYSTEMD_RUN="$T/bin/systemd-run" sh "$X" "$@"; }
 [ "$(rs caps)" = es ] || bad "caps on ROCKNIX: '$(rs caps)'"
 [ -z "$(HWC=$T/hw-own.conf rs caps)" ] || bad "caps on BananaOS's own image"
 [ -z "$(ESX=$T/none rs caps)" ] || bad "caps without EmulationStation"
@@ -35,5 +36,11 @@ grep -q '^systemd-run --unit=banana-es-scrape .* -- /bin/sh -c ' "$T/log" || bad
 grep -qx "systemctl --no-block start bananasway.service" "$T/log" || bad "the menu isn't started again after EmulationStation failed: $(tr '\n' '|' < "$T/log")"
 : > "$T/log"; HWC=$T/hw-own.conf rs start 2>/dev/null && bad "start on BananaOS's own image said yes"
 [ -s "$T/log" ] && bad "start on BananaOS's own image ran something"
+# an emptied list of the owner's own systems is put aside (EmulationStation finds no system at all with it); one with
+# a system in it is left
+printf '<systemList>\n\t</systemList>\n' > "$T/escfg/es_systems_custom.cfg"; rs start
+[ ! -e "$T/escfg/es_systems_custom.cfg" ] && [ -f "$T/escfg/es_systems_custom.cfg.empty" ] || bad "an empty es_systems_custom.cfg wasn't put aside"
+printf '<systemList><system><name>x</name></system></systemList>\n' > "$T/escfg/es_systems_custom.cfg"; rs start
+[ -f "$T/escfg/es_systems_custom.cfg" ] || bad "the owner's own systems list was taken away"
 [ $fail = 0 ] && echo "rocknix-scrape: all checks passed"
 exit $fail

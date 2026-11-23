@@ -76,6 +76,22 @@ ev $EV_KEY $KEY_POWER 1; ev $EV_KEY $KEY_POWER 0; sleep 1
 echo 0 > /run/test/lid; sleep 1.5
 stop
 
+echo "thor 3b. the lid's guarantees in stand-by: shut means dark whatever is plugged in or pressed"
+start
+echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1; sleep 1
+U=/sys/class/power_supply/qcom-battmgr-usb
+echo 1 > $U/online; echo Charging > /sys/class/power_supply/qcom-battmgr-bat/status; sleep 1.5
+[ "$(tbl)" = 44 ] && [ "$(gstate)" = T ] && ok "a charger plugged in with the lid shut: still dark, the game still stopped" || bad "charger in: bl_power $(tbl), game $(gstate)"
+ev $EV_KEY $KEY_POWER 1; ev $EV_KEY $KEY_POWER 0; sleep 1
+[ "$(tbl)" = 44 ] && ok "the power key on the charger, lid shut: dark" || bad "woken on the charger: bl_power $(tbl)"
+echo 0 > $U/online; echo Discharging > /sys/class/power_supply/qcom-battmgr-bat/status; sleep 1.5
+[ "$(tbl)" = 44 ] && [ "$(gstate)" = T ] && ok "the charger pulled out: still dark" || bad "charger out: bl_power $(tbl), game $(gstate)"
+ev $EV_KEY 304 1; ev $EV_KEY 304 0; sleep 0.8
+[ "$(tbl)" = 44 ] && ok "a button: dark" || bad "a button woke it: bl_power $(tbl)"
+echo 0 > /run/test/lid; sleep 1.5
+[ "$(tbl)" = 00 ] && [ "$(gstate)" != T ] && ok "only the lid opening brings it back" || bad "after the lid opened: bl_power $(tbl), game $(gstate)"
+stop
+
 echo "thor 4. stand-by: Power off after sleeping by the clock (no RTC wake needed)"
 start "poweroff_after_sleep_minutes = 0.02"
 echo 1 > /run/test/lid; ev $EV_SW $SW_LID 1

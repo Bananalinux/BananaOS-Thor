@@ -262,6 +262,8 @@ ta_run textnormal "section Display & sound; rowkey text_size; shot tnormal"
 [ "$(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log")" -gt 100 ] || { echo "FAIL thor-a (text size): few explanations at 26 px ($(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log"))"; fail=1; }
 [ "$(grep -c 'OVERFLOW' "$OUT/thor-a-helplarge.log")" = "$(grep -c 'OVERFLOW' "$OUT/thor-a-help.log")" ] || { echo "FAIL thor-a (text size): Large overflows where Normal doesn't"; fail=1; }
 [ "$(compare -metric AE "$OUT/thor-a-tlarge-top.png" "$OUT/thor-a-tnormal-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the top screen's explanation"; fail=1; }
+# (and the rows on the bottom screen: Large letters, the row in the same place: the label's lines taller)
+[ "$(compare -metric AE "$OUT/thor-a-tlarge-bot.png" "$OUT/thor-a-tnormal-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the rows"; fail=1; }
 
 # Night light during a game: Display::retintGame (the tints the clock asks for while a game holds a lease) unit-tested
 # without a display; the CRTC side is a Thor's

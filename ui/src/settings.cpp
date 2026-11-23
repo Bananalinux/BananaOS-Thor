@@ -1243,7 +1243,7 @@ namespace banana
 		}
 		if (board_() == "thor")	// (A10, partly: Text size; the explanations on the top screen, helpFit's sizes)
 		{
-			add("Display & sound", "picture", "Text size", "How large the explanations on the top screen are. Large ones step down where a long one wouldn't fit.", menu, "text_size",
+			add("Display & sound", "picture", "Text size", "How large the rows and the explanations on the top screen are. Large explanations step down where a long one wouldn't fit.", menu, "text_size",
 				{ "Normal", "Large" }, { "normal", "large" });
 			textLarge = getConfValue(menu, "text_size", "normal") == "large";
 		}

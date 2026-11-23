@@ -91,7 +91,7 @@ patches() {
     [ -d "$SRC/.git" ] || die "no source in $SRC"
     rm -f "$HERE"/patches/*.patch
     mkdir -p "$HERE/patches"
-    git -C "$SRC" format-patch -q --zero-commit --no-signature -o "$HERE/patches" "$ARTEMIS_BASE..HEAD"
+    git -C "$SRC" format-patch -q -N --zero-commit --no-signature -o "$HERE/patches" "$ARTEMIS_BASE..HEAD"
     ls "$HERE/patches"
 }
 
@@ -139,6 +139,9 @@ bundle() {
         git -C "$SRC" log --reverse --format='  %h %s' "$ARTEMIS_BASE..HEAD"
     } > "$BUNDLE/share/SOURCE"
     git -C "$SRC" rev-parse --short HEAD > "$BUNDLE/share/VERSION"
+    # the Artemis tab's "Test stream": a synthetic clip played without a PC (ARTEMIS_LOCAL_STREAM)
+    [ -f "$OUT/test-1080p60.264" ] || "$HERE/bench/make-clips.sh" --test "$OUT/test-1080p60.264"
+    install -m 0644 "$OUT/test-1080p60.264" "$BUNDLE/share/test-1080p60.264"
     du -sh "$BUNDLE"
 }
 

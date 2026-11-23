@@ -17,6 +17,11 @@ differ. Moving to a newer upstream means rebasing that branch and running `patch
 | 0001 | Handheld (Android-style) UI for small screens: big tiles, the pad and touch, an on-screen keyboard |
 | 0002 | Builds against OpenSSL 4 (Arch Linux ARM's) |
 | 0003 | The Thor: decoding, the bottom screen, the Home button, measuring (below) |
+| 0004 | Snapdragon low latency: the Iris decoder held at its top clock (`thor/irisboost`, see FEATURES.md) |
+| 0005 | Full screen asked for again once the renderer has made the window anew |
+| 0006 | The bottom screen's menu: switch app, PC commands, frame rate, pacing, the shortcuts row |
+
+`FEATURES.md` lists what desktop and Android Artemis offer, and what of it this fork has.
 
 Licence: GPL-3.0-or-later, as upstream. The bundle carries `share/LICENSE` and `share/SOURCE`, which records the
 upstream commit and the patches it was built from. The scripts in this folder are MIT, as the rest of the repo.
@@ -101,3 +106,26 @@ The first on-panel runs, in local-stream mode, launched over ssh beside the runn
 - The stream window stayed under the menu's full-screen window. run-artemis's sway rules now ask for it to be full
   screen on the top screen.
 - A window that is never shown blocks Vulkan's present at exit.
+
+## Local-stream measurements (2026-11-23, patches 0004-0006)
+
+The local stream (`ARTEMIS_LOCAL_STREAM`) plays a synthetic 1080p60 H.264 clip at 30 Mbps through Artemis' own
+decoder, renderer (libplacebo on Vulkan) and pacer, with the bottom screen open. It was started over ssh beside the
+running menu, which kept taking full screen back now and then. Those gaps (0.1-0.5 s, in the V-sync modes) are why
+some windows show fewer than 600 presents; the menu releases its windows for a real launch. Numbers are each run's
+second 10-s window, from Moonlight's own statistics and the Thor pacing log:
+
+| Run | Decoding time | Frame queue | Rendering | Presents (of 600) | Interval stdev | Late |
+|---|---|---|---|---|---|---|
+| Balanced, Snapdragon low latency off | 7.5 ms | 0.38 ms | 2.65 ms | 554 | 12.8 ms | 2 |
+| Balanced, low latency on | 4.0 ms | 0.07 ms | 1.37 ms | 525 | 23.4 ms | 2 |
+| Lowest latency (no V-sync), on | 5.2 ms* | 0.06 ms | 1.35 ms | 600 | 1.0 ms | 0 |
+| Smoothest (V-sync + pacing), on | 5.1 ms* | 1.74 ms | 4.47 ms | 513 | 16.4 ms | 5 |
+| HEVC, balanced, on / off | 5.8 / 9.9 ms* | 0.4 / 0.3 ms | | | | |
+| 120 fps stream, balanced, on | 4.9 ms* | 6.1 ms | 9.7 ms | 897 (of 1200) | 8.8 ms | 24 |
+
+\* whole-session averages; the 10-s window values aren't in the log for these runs.
+
+Snapdragon low latency halves the decoding time through the whole program, as in the decode benchmark. *Lowest
+latency* pacing presents every frame as it is decoded (0 late, 1.0 ms stdev). At a 120 fps stream on the 120 Hz
+panel, V-sync misses refreshes (24-33 late per 10 s), so *Lowest latency* is the mode to use with 120 fps.

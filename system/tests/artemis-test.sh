@@ -36,6 +36,8 @@ rc=0
 echo \$\$ > "$T/child.pid"
 [ -f "$T/hold" ] && sleep 5
 if [ -s "$T/rcs" ]; then rc=\$(head -n 1 "$T/rcs"); sed -i 1d "$T/rcs"; fi
+# (a switch to another app: the stand-in writes the next app's name as the bottom screen's menu does)
+[ -f "$T/next" ] && [ -n "\$ARTEMIS_NEXT_APP_FILE" ] && { cat "$T/next" > "\$ARTEMIS_NEXT_APP_FILE"; rm -f "$T/next"; }
 # (Artemis writes the file itself while the stream runs: the stand-in does too)
 [ -n "\$ARTEMIS_HOME_OWN_FILE" ] && echo "\$\$ artemis" > "\$ARTEMIS_HOME_OWN_FILE"
 exit \$rc
@@ -121,10 +123,10 @@ start_api "$T/cert.pem" "$T/key.pem"
 [ -n "$PORT" ] || { bad "the stand-in API didn't start"; exit 1; }
 
 ra() {
-    env PATH="$T/bin:$PATH" BANANA_LIBEXEC="$T/lib" BANANA_RUN="$T/run" ARTEMIS_SH="$T/artemis/artemis.sh" \
+    env ARTEMIS_WAKE_PORT="${WPORT:-$PORT}" PATH="$T/bin:$PATH" BANANA_LIBEXEC="$T/lib" BANANA_RUN="$T/run" ARTEMIS_SH="$T/artemis/artemis.sh" \
         ARTEMIS_TOOL="$TOOL" ARTEMIS_DATA="$T/data" ARTEMIS_CONF="$T/conf/Artemis.conf" sh "$X" "$@"
 }
-tool() { env ARTEMIS_SH="$T/artemis/artemis.sh" ARTEMIS_DATA="$T/data" ARTEMIS_CONF="$T/conf/Artemis.conf" python3 -I "$TOOL" "$@"; }
+tool() { env ARTEMIS_WAKE_PORT="${WPORT:-$PORT}" ARTEMIS_SH="$T/artemis/artemis.sh" ARTEMIS_DATA="$T/data" ARTEMIS_CONF="$T/conf/Artemis.conf" python3 -I "$TOOL" "$@"; }
 notices() { cat "$T/run/notices/"*.n 2>/dev/null | tr '\n' '|'; }
 
 # the app itself
@@ -166,6 +168,55 @@ ra stream -bad Desktop 2>/dev/null; [ $? = 2 ] || bad "an option for a host wasn
 ra stream gamepc 2>/dev/null; [ $? = 2 ] || bad "a stream with no app wasn't refused"
 ra steam 12a 2>/dev/null; [ $? = 2 ] || bad "a Steam id that isn't a number wasn't refused"
 ra --nope 2>/dev/null; [ $? = 2 ] || bad "an unknown option wasn't refused"
+
+# a tile's own settings for its app
+printf 'host = gamepc\napp = Desktop\nbitrate = 50000\nfps = 120\nresolution = 1280x720\ncodec = HEVC\npacing = latency\n' > "$T/o2.artemis"
+: > "$T/log"; ra "$T/o2.artemis"
+[ "$(head -n 1 "$T/log")" = "artemis stream gamepc Desktop --bitrate 50000 --fps 120 --resolution 1280x720 --video-codec HEVC --no-vsync --no-frame-pacing" ] ||
+    bad "a tile's settings: $(head -n 1 "$T/log")"
+printf 'host = gamepc\napp = Desktop\nbitrate = 5;reboot\nfps = -1\nresolution = 1x1;x\ncodec = H.265\npacing = fast\n' > "$T/o3.artemis"
+: > "$T/log"; ra "$T/o3.artemis"
+[ "$(head -n 1 "$T/log")" = "artemis stream gamepc Desktop" ] || bad "a tile's bad settings were taken: $(head -n 1 "$T/log")"
+# another app picked in the stream: the next stream is that app's, the tile's settings kept
+echo "Hades" > "$T/next"; printf '75\n0\n' > "$T/rcs"; : > "$T/log"
+ra "$T/o2.artemis"
+[ "$(grep '^artemis' "$T/log" | sed -n 2p)" = "artemis stream gamepc Hades --bitrate 50000 --fps 120 --resolution 1280x720 --video-codec HEVC --no-vsync --no-frame-pacing" ] ||
+    bad "the app switch: $(grep '^artemis' "$T/log" | tr '\n' '|')"
+[ -e "$T/run/artemis-next" ] && bad "the next-app file was left behind"
+: > "$T/rcs"
+# Wake-on-LAN: a PC that answers isn't woken; one that doesn't, with its MAC known, gets the magic packet
+WPORT=$PORT tool wake gamepc 2>"$T/wake.err" || bad "wake: a PC that answers: $(cat "$T/wake.err")"
+python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 47009)); s.settimeout(8)
+d, _ = s.recvfrom(200); open(sys.argv[1], "wb").write(d)' "$T/wol.bin" & wl=$!
+sleep 0.3
+printf 'mac = 0a:1b:2c:3d:4e:5f\n' > "$T/data/settings.conf"
+env ARTEMIS_WAKE_PORT=1 ARTEMIS_WAKE_BROADCAST=127.0.0.1 ARTEMIS_WAKE_WAIT=1 ARTEMIS_DATA="$T/data" ARTEMIS_CONF="$T/conf/Artemis.conf" \
+    python3 -I "$TOOL" wake gamepc 2>"$T/wake.err" && bad "wake: a PC that never answered said yes"
+wait $wl 2>/dev/null
+[ "$(od -An -tx1 -N12 "$T/wol.bin" 2>/dev/null | tr -d ' \n')" = ffffffffffff0a1b2c3d4e5f ] || bad "no magic packet for 0a:1b:2c:3d:4e:5f: $(cat "$T/wake.err")"
+rm -f "$T/data/settings.conf"
+env ARTEMIS_WAKE_PORT=1 ARTEMIS_DATA="$T/data" ARTEMIS_CONF="$T/conf/Artemis.conf" python3 -I "$TOOL" wake gamepc 2>"$T/wake.err" && bad "wake with no MAC said yes"
+grep -q "MAC isn't known" "$T/wake.err" || bad "no MAC: $(cat "$T/wake.err")"
+# the stream's numbers after it: a notice, a line in perf.csv
+mkdir -p "$T/artemis/logs"
+cat > "$T/artemis/logs/artemis.log" <<'LOG'
+00:00:01 - SDL Info (0): Thor: decoder h264_v4l2m2m (hardware, Iris at top clock)
+00:00:20 - SDL Info (0): Video stream: 1920x1080 60.00 FPS (Codec: H.264)
+Average network latency: 3 ms (variance: 1 ms)
+Frames dropped by your network connection: 0.10%
+Average decoding time: 4.12 ms
+00:00:21 - SDL Info (0): Thor pacing (whole session, 60 fps stream): 1190 presents, interval mean 16.66 ms, stdev 0.40, p99 17.10, max 18.00, 99.2% within 2 ms of 16.67, 0 late (> 1.5 intervals)
+LOG
+line=$(tool summary "$T/artemis/logs/artemis.log")
+[ "$line" = "1920x1080 at 60 fps, H.264, decode 4.12 ms, network 3 ms, 0.10% lost, 99.2% of frames on time" ] || bad "summary: $line"
+tail -n 1 "$T/artemis/logs/perf.csv" | grep -q ',1920x1080,60.00,H.264,h264_v4l2m2m (hardware; Iris at top clock),4.12,3,0.10,1190,16.66,0.40,99.2$' || bad "perf.csv: $(tail -n 1 "$T/artemis/logs/perf.csv")"
+rm -rf "$T/run/notices"; : > "$T/log"; ra stream gamepc Desktop
+notices | grep -q "decode 4.12 ms" || bad "no notice with the stream's numbers: $(notices)"
+printf 'summary = no\n' > "$T/data/settings.conf"; rm -rf "$T/run/notices"; ra stream gamepc Desktop
+notices | grep -q "decode" && bad "summary = no still gave a notice"
+rm -f "$T/data/settings.conf" "$T/artemis/logs/artemis.log"
 
 # artemis-tool: the paired PCs (the unpaired one isn't)
 [ "$(tool hosts)" = "$(printf 'gamepc\t127.0.0.1')" ] || bad "hosts: $(tool hosts)"
@@ -229,6 +280,17 @@ printf 'Desktop\n' > "$T/apps.gamepc"; ra scan > "$T/scan.out"
 [ -f "$T/data/Steam Big Picture.artemis" ] && bad "an app the PC no longer has kept its tile"
 [ -f "$T/data/Desktop.artemis" ] || bad "Desktop's tile went"
 ra "$T/nothing.artemis" 2>/dev/null; [ $? = 2 ] || bad "a missing tile wasn't refused"
+
+# the Test stream: a tile when the bundle has the clip, played with no PC through the local-stream mode
+: > "$T/artemis/share/test-1080p60.264"
+ra scan >/dev/null; grep -qx 'test = yes' "$T/data/Test stream.artemis" 2>/dev/null || bad "no Test stream tile"
+cat > "$T/artemis/artemis.sh.real" < "$T/artemis/artemis.sh"
+printf '#!/bin/sh\necho "local=$ARTEMIS_LOCAL_STREAM seconds=$ARTEMIS_LOCAL_SECONDS args=$*" >> "%s/log"\n' "$T" > "$T/artemis/artemis.sh"
+: > "$T/log"; ra "$T/data/Test stream.artemis"
+[ "$(head -n 1 "$T/log")" = "local=$T/artemis/share/test-1080p60.264 seconds=20 args=" ] || bad "the test stream: $(head -n 1 "$T/log")"
+cat "$T/artemis/artemis.sh.real" > "$T/artemis/artemis.sh"
+rm -f "$T/artemis/share/test-1080p60.264"; ra scan >/dev/null
+[ -f "$T/data/Test stream.artemis" ] && bad "a Test stream tile without its clip"
 
 # the tab: the Thor image's systems list, the ROCKNIX menu's (es-systems-to-banana.py), the theme's short name
 S=$HERE/../buildroot/board/thor/systems.conf

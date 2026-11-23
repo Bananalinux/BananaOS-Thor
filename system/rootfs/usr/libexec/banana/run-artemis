@@ -9,7 +9,11 @@
 #
 #   run-artemis [open]                   the app: its PCs and their apps, pairing (a PIN typed on the PC), settings
 #   run-artemis <tile.artemis>           a tile of the Artemis tab: its "app" streamed from its "host" ("open = yes":
-#                                        the app itself)
+#                                        the app itself); its own settings for that app, when it has them: "bitrate"
+#                                        (kbps), "fps", "resolution" (1920x1080), "codec" (auto, H.264, HEVC, AV1),
+#                                        "pacing" (latency, balanced, smoothest); "test = yes": the Test stream (a
+#                                        synthetic clip from Artemis' bundle through its decoder, screens and menu,
+#                                        no PC needed; its numbers in a notice after)
 #   run-artemis stream <host> <app>      an app of a paired PC streamed (host: its name or address)
 #   run-artemis steam <appid> [<name>]   a Steam game started on the paired PC and streamed (the Steam page's
 #                                        "Stream from PC"): artemis-tool steam finds or makes the host's app for it
@@ -17,10 +21,12 @@
 #   run-artemis scan                     the tab's tiles made again from the paired PCs' apps (the shelf's "changed")
 #   run-artemis status                   the paired PCs, the settings, and what Steam games still need
 #
-# Around a stream: the stream's and the bottom screen's windows full screen on their screens (sway rules, once per
-# sway), the Wi-Fi's power saving off (it delays packets by tens of ms) and put back after, the menu told that the Home
-# button is Artemis' own ($BANANA_RUN/home-own, while the stream runs), and a stream ended to change its bitrate
-# (exit 75, the bottom screen's menu) started again.
+# Around a stream: the PC woken when it doesn't answer (Wake-on-LAN), the stream's and the bottom screen's windows full
+# screen on their screens (sway rules, once per sway), the Wi-Fi's power saving off (it delays packets by tens of ms)
+# and put back after, the menu told that the Home button is Artemis' own ($BANANA_RUN/home-own, while the stream runs),
+# a stream ended by the bottom screen's menu (exit 75: a new bitrate, frame rate or pacing, or another app named in
+# $BANANA_RUN/artemis-next) started again, and the stream's numbers in a notice after it (artemis-tool summary;
+# summary = no in settings.conf for none).
 # Exit: Artemis' own; 1 when there was nothing to stream (a notice says why); 2 on a wrong call.
 # (tests: ARTEMIS_SH the program, ARTEMIS_TOOL artemis-tool, ARTEMIS_DATA, BANANA_LIBEXEC, BANANA_RUN, BANANA_TOP,
 # ARTEMIS_WIFI the interface)
@@ -65,22 +71,60 @@ wifi_fast() {
 }
 wifi_back() { [ "$ps_was" = on ] && iw dev "$WIFI" set power_save on >/dev/null 2>&1; ps_was=; }
 
+# full_screen: for its first 20 s, each of Artemis' windows that sway shows windowed is made full screen (the rules
+# above act when a window opens; a window the renderer makes anew, or one opened while another app's window is full
+# screen on that output, would otherwise stay under it - and a window never shown stalls Vulkan's presents)
+full_screen() {
+    command -v swaymsg >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    (
+        i=0
+        while [ $i -lt 40 ]; do
+            for t in "Artemis" "Artemis Bottom"; do
+                swaymsg -t get_tree 2>/dev/null | jq -e --arg t "$t" '[.. | objects | select(.name? == $t and .fullscreen_mode? == 0)] | length > 0' >/dev/null 2>&1 &&
+                    swaymsg "[title=\"^$t\$\"] fullscreen enable" >/dev/null 2>&1
+            done
+            sleep 0.5
+            i=$((i + 1))
+        done
+    ) 9>&- &
+    fs_pid=$!
+}
+
 # run <artemis arguments...>: Artemis with the windows' rules, the Wi-Fi fast and the Home button its own
 run() {
     sway_rules
     wifi_fast
-    export ARTEMIS_WINDOW_TITLE=Artemis ARTEMIS_HOME_OWN_FILE="$RUN/home-own"
+    export ARTEMIS_WINDOW_TITLE=Artemis ARTEMIS_HOME_OWN_FILE="$RUN/home-own" ARTEMIS_NEXT_APP_FILE="$RUN/artemis-next"
+    rm -f "$RUN/artemis-next"
     # (ended from outside - the menu's Quit game, a shutdown: the Wi-Fi and the Home button put back all the same)
     trap 'rm -f "$RUN/home-own"; wifi_back; exit 143' TERM INT HUP
     n=0
     while :; do
+        [ -n "$fs_pid" ] && kill "$fs_pid" 2>/dev/null
+        full_screen
         "$A" "$@"
         rc=$?
-        # (75: the bottom screen's menu changed the bitrate; the stream starts again with it, a few times at most)
+        # (75: the bottom screen's menu changed the bitrate, frame rate or pacing, or picked another app; the stream
+        # starts again, a few times at most)
         [ $rc = 75 ] && [ "$1" = stream ] && [ $n -lt 8 ] || break
         n=$((n + 1))
+        if [ -s "$RUN/artemis-next" ]; then
+            next=$(head -n 1 "$RUN/artemis-next" | tr -d '\r')
+            rm -f "$RUN/artemis-next"
+            # (stream <host> <app> [options]: the app replaced)
+            if ok_arg "$next"; then
+                h=$2; shift 3
+                set -- stream "$h" "$next" "$@"
+            fi
+        fi
     done
+    rm -f "$RUN/artemis-next"
+    if { [ "$1" = stream ] || [ -n "$ARTEMIS_LOCAL_STREAM" ]; } && [ "$(setting summary)" != no ]; then
+        line=$("$TOOL" summary "${A%/*}/logs/artemis.log" 2>/dev/null)
+        [ -n "$line" ] && [ -x "$L/notify" ] && "$L/notify" --icon cloud "${2:+Stream from $2}${2:-Artemis test stream}" "$line"
+    fi
     trap - TERM INT HUP
+    [ -n "$fs_pid" ] && kill "$fs_pid" 2>/dev/null
     rm -f "$RUN/home-own"
     wifi_back
     [ $rc = 75 ] && rc=0
@@ -89,6 +133,15 @@ run() {
 
 # a name or an app that would read as an option, or has no letters at all: not taken
 ok_arg() { case $1 in ''|-*) return 1 ;; esac; return 0; }
+# setting <key>: settings.conf's value
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+# awake <host>: the PC answers, woken first when it doesn't (a notice while it wakes)
+awake() {
+    "$TOOL" wake "$1" 2>"$RUN/artemis-wake.err" && { rm -f "$RUN/artemis-wake.err"; return 0; }
+    note "Artemis: $1 doesn't answer" "$(tail -n 1 "$RUN/artemis-wake.err" | sed 's/^artemis-tool: //')"
+    rm -f "$RUN/artemis-wake.err"
+    return 0   # (Artemis says itself what went wrong when it can't reach the PC)
+}
 
 case $1 in
 ''|open)
@@ -96,6 +149,7 @@ case $1 in
     exit $? ;;
 stream)
     ok_arg "$2" && ok_arg "$3" || { echo "usage: run-artemis stream <host> <app>" >&2; exit 2; }
+    awake "$2"
     run stream "$2" "$3"
     exit $? ;;
 steam)
@@ -108,6 +162,7 @@ steam)
         note "Stream from PC: no PC paired" "Open Artemis on the Thor, add the PC and pair it (a PIN typed on the PC)."
         exit 1
     fi
+    awake "$host"
     why=$("$TOOL" steam "$id" "$name" 2>&1 >"$RUN/artemis-steam.app")
     app=$(head -n 1 "$RUN/artemis-steam.app" 2>/dev/null)
     rm -f "$RUN/artemis-steam.app"
@@ -133,8 +188,16 @@ status)
 *)
     # a tile of the tab
     [ -f "$1" ] || { echo "run-artemis: no tile $1" >&2; exit 2; }
+    tile=$1
     val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" | head -n 1 | tr -d '\r'; }
     if [ "$(val open "$1")" = yes ]; then
+        run
+        exit $?
+    fi
+    if [ "$(val test "$1")" = yes ]; then
+        clip=${A%/*}/share/test-1080p60.264
+        [ -f "$clip" ] || { note "Artemis: no test stream" "This Artemis has no share/test-1080p60.264."; exit 1; }
+        export ARTEMIS_LOCAL_STREAM="$clip" ARTEMIS_LOCAL_SECONDS=${ARTEMIS_LOCAL_SECONDS:-20}
         run
         exit $?
     fi
@@ -143,6 +206,18 @@ status)
         note "Artemis: the tile has no PC or app" "${1##*/}"
         exit 1
     fi
-    run stream "$host" "$app"
+    # the tile's own settings for its app (only well-formed values; Artemis' own settings otherwise)
+    set -- stream "$host" "$app"
+    v=$(val bitrate "$tile"); case $v in ''|*[!0-9]*) ;; *) set -- "$@" --bitrate "$v" ;; esac
+    v=$(val fps "$tile"); case $v in ''|*[!0-9]*) ;; *) set -- "$@" --fps "$v" ;; esac
+    v=$(val resolution "$tile"); case $v in [0-9]*x[0-9]*) case $v in *[!0-9x]*) ;; *) set -- "$@" --resolution "$v" ;; esac ;; esac
+    v=$(val codec "$tile"); case $v in auto|H.264|HEVC|AV1) set -- "$@" --video-codec "$v" ;; esac
+    case $(val pacing "$tile") in
+    latency) set -- "$@" --no-vsync --no-frame-pacing ;;
+    balanced) set -- "$@" --vsync --no-frame-pacing ;;
+    smoothest) set -- "$@" --vsync --frame-pacing ;;
+    esac
+    awake "$host"
+    run "$@"
     exit $? ;;
 esac

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 17:50:01 +0100
+Subject: [PATCH] Thor: full screen again once the renderer has made the window
+ anew
+
+The Vulkan renderer makes the stream's window anew, and sway then shows it
+windowed under another app's full-screen window, where its presents never
+return (the stream stalls, and the program hangs on quit). With
+ARTEMIS_WINDOW_TITLE (BananaOS), full screen is asked for again after the
+decoder is created; the bottom screen's window asks for it once shown.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/streaming/session.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index f17e80cb..57fcd0fb 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -2517,6 +2517,14 @@ void Session::execInternal()
+                     m_InputHandler->setCaptureActive(true);
+                     needsPostDecoderCreationCapture = false;
+                 }
++
++                // (Thor: the renderer may have made the window anew - Vulkan does - and a compositor such as sway then
++                // shows it windowed under another app's full-screen window, where its presents never return. Full
++                // screen is asked for again once the decoder is there)
++                if (m_IsFullScreen && m_FullScreenFlag != 0 && !qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE")) {
++                    SDL_SetWindowFullscreen(m_Window, 0);
++                    SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
++                }
+             }
+ 
+             // Request an IDR frame to complete the reset

@@ -70,6 +70,10 @@ namespace banana
 		// set as the panel is leased or given back and taken off when the menu draws there again; unverified on the
 		// Thor's DPU, and nothing where the CRTC has no CTM. A game under sway or given the device has none of it)
 		void gameTint(int s, bool on);
+		// while a game holds a lease (the menu's game loops): the tints the clock asks for now; a leased screen's goes
+		// to its CRTC's matrix at once, the menu's own screen (the game panel) is tinted as it is drawn. true when the
+		// menu's own screen's tint changed (the caller draws it in full again)
+		bool retintGame(const NightTint t[2]);
 		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again

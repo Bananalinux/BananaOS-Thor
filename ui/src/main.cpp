@@ -3518,6 +3518,7 @@ int main(int argc, char** argv)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
+			gameNightTick(disp, o.data);	// (stream A: Night light follows the clock on the leased panels' colour matrix)
 			tap.tick(nowMs());
 			if (int c = tap.takeCombo()) homeShortcut(c, -1);
 			if (int a = tap.take())
@@ -3583,6 +3584,7 @@ int main(int argc, char** argv)
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
 			double t = nowMs();
+			if (gameNightTick(disp, o.data)) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } want = true; }	// (stream A: Night light on the game and its panel)
 			homeTap.tick(t);
 			if (int c = homeKey ? homeTap.takeCombo() : 0) homeShortcut(c, cmdFd);
 			if (int a = homeKey ? homeTap.take() : 0)

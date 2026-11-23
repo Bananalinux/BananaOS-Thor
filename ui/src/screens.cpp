@@ -1,6 +1,9 @@
 #include "screens.h"
 #include "settings.h"
+#include "kms.h"
+#include "nightlight.h"
 #include <cstdlib>
+#include <ctime>
 #include <dirent.h>
 #include <fstream>
 #include <sys/wait.h>
@@ -102,5 +105,20 @@ namespace banana
 			if (n == name) { qSel = r; return true; }
 		}
 		return false;
+	}
+
+	bool gameNightTick(Display& disp, const std::string& dataDir)
+	{
+		static NightLight night;
+		static double at = -1e9;
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		const double now = ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+		if (now - at < 1000) return false;
+		at = now;
+		night.load(dataDir + "/settings.conf");
+		const time_t t = nightNow();
+		const NightTint want[2] = { night.tint(0, t), night.tint(1, t) };
+		return disp.retintGame(want);
 	}
 }

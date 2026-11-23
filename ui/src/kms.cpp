@@ -620,6 +620,19 @@ namespace banana
 		ext = new Ext(x);
 	}
 
+	bool Display::retintGame(const NightTint t[2])
+	{
+		bool mine = false;
+		for (int s = 0; s < 2; s++)
+		{
+			if (t[s] == tint[s]) continue;
+			tint[s] = t[s];
+			if (!sdl && fd >= 0 && (leased == 2 || leased == s) && !(borrowMask & (1 << s))) gameTint(s, true);
+			else mine = true;
+		}
+		return mine;
+	}
+
 	bool Display::checkExternal(bool connected)
 	{
 		if (sdl || fd < 0 || handOver) return false;

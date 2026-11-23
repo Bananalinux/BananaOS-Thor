@@ -262,3 +262,10 @@ ta_run textnormal "section Display & sound; rowkey text_size; shot tnormal"
 [ "$(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log")" -gt 100 ] || { echo "FAIL thor-a (text size): few explanations at 26 px ($(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log"))"; fail=1; }
 [ "$(grep -c 'OVERFLOW' "$OUT/thor-a-helplarge.log")" = "$(grep -c 'OVERFLOW' "$OUT/thor-a-help.log")" ] || { echo "FAIL thor-a (text size): Large overflows where Normal doesn't"; fail=1; }
 [ "$(compare -metric AE "$OUT/thor-a-tlarge-top.png" "$OUT/thor-a-tnormal-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the top screen's explanation"; fail=1; }
+
+# Night light during a game: Display::retintGame (the tints the clock asks for while a game holds a lease) unit-tested
+# without a display; the CRTC side is a Thor's
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" $(pkg-config --cflags libdrm) -o "$Ta/rft/retint-test" "$HERE/tests/retint-test.cpp" "$HERE/src/kms.cpp" "$HERE/src/nightlight.cpp" \
+    "$HERE/src/panelfit.cpp" "$HERE/src/refresh.cpp" "$HERE/src/colors.cpp" $(pkg-config --libs libdrm) 2> "$OUT/thor-a-rtt-build.log" &&
+    "$Ta/rft/retint-test" > "$OUT/thor-a-rtt.log" 2>&1 && grep -q 'retint-test: all passed' "$OUT/thor-a-rtt.log" ||
+    { echo "FAIL thor-a (retint-test): $(tail -3 "$OUT/thor-a-rtt-build.log" "$OUT/thor-a-rtt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }

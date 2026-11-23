@@ -19,6 +19,7 @@
 #include "screenrec.h"
 #include "../rnds/RndsUI.h"
 #include "input.h"
+#include "home_own.h"
 #include <linux/input.h>
 #include "sheet.h"
 #include "kms.h"
@@ -4468,6 +4469,14 @@ int main(int argc, char** argv)
 			if (lockAct == 2) { gameFreeze(pid, true); kill(-pid, SIGTERM); gameFreeze(pid, false); lockKillAt = nowMs() + 3000; logf("lock: the game on %s ended", activeVt().c_str()); continue; }
 			if (int a = tap.take())
 			{
+				std::string owner;
+				if (banana::homeOwnedByApp(&owner))	// (an app with its own Home menu: Artemis' stream, home_own.h)
+				{
+					logf("home: %s handles the Home button itself", owner.c_str());
+					tap = HomeTap();
+					tap.codes = &homeCodes;
+					continue;
+				}
 				if (!menuVt.empty() && activeVt() != menuVt)
 				{
 					logf("home: the game has the screens on %s (the menu's: %s), its own Home button handling", activeVt().c_str(), menuVt.c_str());

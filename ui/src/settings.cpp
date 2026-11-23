@@ -7742,19 +7742,19 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (t < scrapeNext) return false;
 		scrapeNext = t + 500;
-		std::string ln = readLine("/run/banana/scrape.status");
+		std::string ln = readLine(runDir + "/scrape.status");
 		// a run that is gone (banana-scrape crashed, was killed, or never started): "running" with no word for 90 s
 		// and no scraper alive (its pid in awake.pid) is over, so the row can be started again (it said Running until
 		// a restart)
 		struct stat st;
-		if (ln.compare(0, 8, "running ") == 0 && stat("/run/banana/scrape.status", &st) == 0 && time(nullptr) - st.st_mtime > 90)
+		if (ln.compare(0, 8, "running ") == 0 && stat((runDir + "/scrape.status").c_str(), &st) == 0 && time(nullptr) - st.st_mtime > 90)
 		{
 			int pid = 0;
 			std::ifstream("/run/banana/awake.pid") >> pid;
 			if (pid <= 0 || kill(pid, 0) != 0)
 			{
 				ln = "error stopped";
-				std::ofstream("/run/banana/scrape.status") << ln << "\n";
+				std::ofstream((runDir + "/scrape.status").c_str()) << ln << "\n";
 			}
 		}
 		if (ln == scrapeLine) return false;
@@ -7768,7 +7768,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (scraping()) return;
 		if (!wifiOn()) { message = "Wi-Fi is off: switch it on in Network first."; return; }
-		std::ofstream("/run/banana/scrape.status") << "running 0 0 |starting\n";
+		std::ofstream((runDir + "/scrape.status").c_str()) << "running 0 0 |starting\n";
 		scrapeLine.clear();
 		scrapeNext = 0;
 		const char* prog = getenv("BANANA_SCRAPE");	// (another build of it, for testing)

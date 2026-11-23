@@ -1336,6 +1336,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
 		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
 		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); logf("homecombo %d: %s", c, a.empty() ? "-" : a.c_str()); if (!a.empty() && a != "off") { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
+		else if (op == "confirmstate") logf("confirmstate: %s south=%s", getenv("BANANA_CONFIRM") ? getenv("BANANA_CONFIRM") : "-", inputKey(BTN_SOUTH) == Key::A ? "A" : "B");	// the menu's confirm button now
 		else if (op == "typeback") settings.typeBack();	// typeback: a keyboard's Backspace in a text field
 		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
@@ -2663,6 +2664,9 @@ int main(int argc, char** argv)
 		std::ifstream sf("/etc/banana/stage"); std::string st; if (std::getline(sf, st) && !st.empty()) stage = st;
 		if (!v.empty()) rnds::brandNote = stage + " " + v.substr(0, v.find('-'));
 	}
+	// (stream C: the menu's confirm button, settings.conf's confirm_button, on BananaOS's own image too; ROCKNIX's start
+	// script exports it already)
+	if (!getenv("BANANA_CONFIRM") && settings["confirm_button"] == "bottom") setenv("BANANA_CONFIRM", "south", 1);
 	Host lib(o.systems, o.roms, o.data, o.assets);
 	lib.motion = settings["motion"] != "off";
 	lib.dsCartIcons = settings["ds_cart_art"] == "icon";

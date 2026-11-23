@@ -1180,6 +1180,9 @@ namespace banana
 		// (stream A: its rows; they come last on their page unless ORDER names them)
 		// (stream B: its rows; they come last on their page unless ORDER names them)
 		// (stream C: its rows; they come last on their page unless ORDER names them)
+		// (the menu's confirm button on the Thor's own image, as ROCKNIX's frontend has it in Display & sound: here beside
+		// Controls; the first-time setup's Controls slide shows it too, controlKeys)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Confirm button", "Which face button confirms in the menu, the other going back.", menu, "confirm_button", { "Right", "Bottom" }, { "right", "bottom" }); items.back().hints = { "The right button confirms, as on a Nintendo pad (and the RG DS).", "The bottom button confirms, as on an Xbox or PlayStation pad." }; }
 		// (Other systems > Buttons > Layout: which face button is RetroArch's A in every system's games; run-retroarch, so
 		// not as ROCKNIX's frontend, whose games run-rocknix starts)
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Layout", "Which face button is A in every system's games. A system's own Swap A/B turns it round.", menu, "ra_layout", { "Nintendo", "Xbox" }, { "nintendo", "xbox" }); items.back().hints = { "A is the right button, B the bottom one, as on a Nintendo pad.", "A is the bottom button, B the right one, as on an Xbox pad." }; }

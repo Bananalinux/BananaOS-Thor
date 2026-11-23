@@ -127,3 +127,17 @@ tc_run keyboard "home 0; setup; setupat name; press a; type Joar; typeback; type
 grep -q '^firmware.nickname = Joe$' "$Tc/ds/bananads/bananads.conf" 2>/dev/null ||
     { echo "FAIL thor-c (keyboard): the name: $(grep nickname "$Tc/ds/bananads/bananads.conf" 2>/dev/null)"; fail=1; }
 touch "$Tc/data/setup-done"
+
+# The menu's confirm button on the Thor's own image (System, beside Controls; ROCKNIX's frontend has its own row in
+# Display & sound): a change counts at once, and the next start reads it from settings.conf
+sed -i '/^confirm_button *=/d' "$Tc/data/settings.conf"
+tc_run confirm "home 0; section System; press up; press up; press up; rowstate; confirmstate; press right; rowstate; confirmstate"
+tc_check confirm 'rowstate: row sel=[0-9]* System|Confirm button|confirm_button|[^|]*|Right|choice'
+tc_check confirm 'confirmstate: - south=B'
+tc_check confirm 'rowstate: row sel=[0-9]* System|Confirm button|confirm_button|[^|]*|Bottom|choice'
+tc_check confirm 'confirmstate: south south=A'
+tc_run confirm2 "home 0; confirmstate"
+tc_check confirm2 'confirmstate: south south=A'
+sed -i '/^confirm_button *=/d' "$Tc/data/settings.conf"
+tc_run confirm-rocknix "home 0; section System; press up; press up; press up; rowstate" BANANA_ROCKNIX=1
+tc_not confirm-rocknix 'System|Confirm button'

@@ -27,7 +27,7 @@ ts_not() { if grep -q -- "$2" "$OUT/thor-st-$1.log"; then echo "FAIL thor setup 
 ts_run slides "home 0; setup; setupstate; shot lang; setupat controls; setupstate; shot controls; press down; press right; setupat homeserver; setupstate; shot home; \
     press a; sleep 50; type 1; press start; sleep 300; wait 2500; setupstate; shot home-paired"
 ts_check slides "setupstate: slide=language .* steps=10"
-ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness "
+ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness|Confirm button "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Pair|Skip for now "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Next|Pair with another server "
 grep -q '^fan = ' "$TS/data/settings.conf" || { echo "FAIL thor setup: the Controls slide's fan wasn't saved"; fail=1; }

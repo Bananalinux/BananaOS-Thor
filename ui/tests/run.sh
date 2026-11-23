@@ -189,8 +189,13 @@ set -- $(convert "$OUT/thor-box-ready-top.png" -format "%[fx:int(255*p{460,620}.
 # the box's sway (Thor OLED's box3d "sway" / "bob"): resting on the DS game its 6 poses are made (4 degrees each way, 1.4
 # apart) and the box moves (two moments a second and a half apart differ in its area, a little: it is still the blue
 # case); a ready-made render doesn't sway, and the last game's poses are let go of when the selection leaves it
+# (Thor OLED's own box no longer sways - a turned box is another width, the owner's GBA list seemed to change size,
+# 2026-11-23 -: the sway is checked on a copy of the theme with it on, 4 degrees over 7 s, so a theme can still have it)
+SWT=$OUT/sway-themes; rm -rf "$SWT"; cp -r "${THOR_BOX_THEMES:-$HERE/../system/rootfs/usr/share/banana/themes}" "$SWT"
+sed -i 's/"sway": 0, "bob"/"sway": 4, "swayPeriod": 7000, "bob"/' "$SWT/thor-oled.json"
+grep -q '"sway": 4' "$SWT/thor-oled.json" || echo "FAIL thor-sway: the theme copy has no sway to check (Thor OLED's box3d line changed?)"
 S=""; for i in $(seq 15); do S="$S wait 100; frame;"; done
-BANANA_BOARD=thor BANANA_THEMES="${THOR_BOX_THEMES:-$HERE/../system/rootfs/usr/share/banana/themes}" "$HERE/banana-ui" --headless "$OUT/thor-sway-" --size 1440x1080 \
+BANANA_BOARD=thor BANANA_THEMES="$SWT" "$HERE/banana-ui" --headless "$OUT/thor-sway-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TB/roms" --data "$TB/data" \
     --script "home 0; wait 2400; frame; $S mem; shot s1; $S shot s2; press right; wait 1200; frame; wait 1200; frame; $S mem" 2> "$OUT/thor-sway.log" ||

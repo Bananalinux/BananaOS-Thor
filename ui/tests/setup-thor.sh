@@ -183,6 +183,24 @@ if command -v convert >/dev/null 2>&1; then
     tsz() { convert "$OUT/thor-st-$1-bot.png" -crop 400x460+420+380 +repage -fill black +opaque "$2" -trim -format '%wx%h' info: 2>/dev/null; }
     t0=$(tsz tile0 '#ff00ff'); t1=$(tsz tile1 '#00ffff')
     [ -n "$t0" ] && [ "$t0" = "$t1" ] || { echo "FAIL thor shelf: the selected tile's picture is $t0 for a square cover and $t1 for a wide one"; fail=1; }
+    # a game's box after a game with no cover (the owner's GBA list starts on a homebrew ROM with none): the box drawn
+    # before it - another list's, a DS case - must not stand in for the new game's while that one is being made. It did,
+    # in the other system's case and size, for five frames on the owner's Thor, 2026-11-23. A DS game's cover in
+    # yellow, a GBA list starting on a game with none, then a step to one with a cover: no yellow in those frames
+    # ("rawframe": as the device draws while the box is still being made; "shot" finishes it first. sbm: a frame on the
+    # game with no cover, as the device draws dozens of)
+    mkdir -p "$TS/roms/nds/media/box"; for b in "$TS/roms/nds/media/box/"*.png; do [ -f "$b" ] && cp "$b" "$b.kept"; done
+    for r in "$TS/roms/nds/"*.nds; do n=${r##*/}; convert -size 560x500 xc:'#ffff00' "$TS/roms/nds/media/box/${n%.*}.png"; done
+    : > "$TS/roms/gba/Aaa Plain.gba"
+    ts_run stalebox "lib 0 0; wait 3000; shot sb0; lib 1 0; wait 3000; rawframe sbm; press right; wait 16; rawframe sb1; wait 16; rawframe sb2; wait 33; rawframe sb3"
+    for f in sb1 sb2 sb3; do
+        n=$(convert "$OUT/thor-st-$f-top.png" -fuzz 15% -fill black +opaque '#ffff00' -fill white -opaque '#ffff00' -format '%[fx:int(mean*w*h)]' info: 2>/dev/null)
+        [ "${n:-1}" -lt 50 ] || { echo "FAIL thor shelf: $f, a GBA game after one with no cover, shows the DS game's box from before ($n px)"; fail=1; }
+    done
+    n=$(convert "$OUT/thor-st-sb0-top.png" -fuzz 15% -fill black +opaque '#ffff00' -fill white -opaque '#ffff00' -format '%[fx:int(mean*w*h)]' info: 2>/dev/null)
+    [ "${n:-0}" -gt 1000 ] || echo "FAIL thor shelf: the stale-box check's DS box isn't yellow ($n px): the check proves nothing"
+    rm -f "$TS/roms/gba/Aaa Plain.gba" "$TS/roms/nds/media/box/"*.png
+    for b in "$TS/roms/nds/media/box/"*.kept; do [ -f "$b" ] && mv "$b" "${b%.kept}"; done
     rm -rf "$TS/roms/gba/media"
 fi
 # over a game with every tile there is (15 on the owner's Thor, 2026-11-23: the Thor's own and the Thor-against-Android

@@ -1361,11 +1361,12 @@ namespace banana
 				bobPx = floatIn(num(c, K("bob"), 0) * s, 0, 200);
 				if (swayDeg > 0.05f || bobPx >= 0.5f) sw = &sways[c.n];
 			}
+			const bool swShown = sw && sw->drawn + 1 >= frameNo;	// (drawn last frame: its pose was on the screen)
 			if (sw) sw->drawn = frameNo;
 			if (sw && sw->base != key)
 			{
 				// another game's box: the pose the last one was drawn in is what it held (it fades out from there)
-				if (hold && sw->shown.tex)
+				if (hold && sw->shown.tex && swShown)
 				{
 					Held& hd = holdFor(c.n);
 					if (hd.key == sw->base) { hd.now = sw->shown; hd.nowDy = sw->shownDy; }
@@ -1639,6 +1640,10 @@ namespace banana
 				// (the video stops being drawn a frame before the picture comes back - its own src changes first: a few
 				// frames' grace)
 				if (hidden && lastVideo.tex && lastVideo.frame + 3 >= frameNo) { hd.prevVideo = lastVideo; hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); }
+				// (hidden with no video over it - a game with no cover: the element wasn't on the screen, so it holds
+				// nothing. It held the picture it drew before, another game's - another list's, a DS case on a GBA game -,
+				// shown while the next game's was being made: the owner's Thor, 2026-11-23)
+				else if (hidden) { hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); hd.prevVideo = VideoFrame(); hd.since = -1; hd.nowDy = hd.prevDy = 0; }
 				hd.drawn = frameNo;
 			}
 			return hd;

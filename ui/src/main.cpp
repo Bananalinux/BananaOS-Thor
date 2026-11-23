@@ -2218,6 +2218,18 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
 			logf("shot %s (frame %.2f ms, wake %d)", name.c_str(), t1 - t0, ui.nextWake());
 		}
+		else if (op == "rawframe")
+		{
+			// rawframe <name> [jobs]: one frame as the device draws it, the picture workers having done only <jobs> of the
+			// waiting pictures (default 0): what shows while a new game's box is still being made (shot finishes them all)
+			std::string name; int jobs = 0; cs >> name >> jobs;
+			ui.update(now);
+			for (int i = 0; i < jobs && ui.workOnce(); i++) {}
+			ui.update(now);
+			ui.render();
+			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
+			logf("rawframe %s", name.c_str());
+		}
 		else if (op == "splash")
 		{
 			// splash <name> <ms> [ready]: the boot animation at that time

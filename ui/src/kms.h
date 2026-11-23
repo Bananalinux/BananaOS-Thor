@@ -74,6 +74,9 @@ namespace banana
 		// to its CRTC's matrix at once, the menu's own screen (the game panel) is tinted as it is drawn. true when the
 		// menu's own screen's tint changed (the caller draws it in full again)
 		bool retintGame(const NightTint t[2]);
+		// the tint the software pass gives a screen: none where its CRTC has it as its colour matrix already (ctmOn)
+		static NightTint softTint(const NightTint& t, bool ctmOn) { return ctmOn ? NightTint() : t; }
+		bool ctmOn[2] = { false, false };
 		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again

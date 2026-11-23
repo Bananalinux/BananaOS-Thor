@@ -19,6 +19,12 @@ int main()
 	check(!d.retintGame(t), "the same again: nothing");
 	t[0] = NightTint();
 	check(d.retintGame(t) && d.tintOf(0).none(), "the clock past the end: the tint gone");
+	// the quick sheet over a game whose CRTC has the tint as its colour matrix: the software pass leaves it untinted
+	// (it was tinted twice), and tints it where the CRTC hasn't
+	NightTint w; w.g = 215; w.b = 154;
+	check(Display::softTint(w, true).none(), "the CRTC's matrix on: no tint in software");
+	check(Display::softTint(w, false) == w, "no matrix: the tint in software");
+	check(!d.ctmOn[0] && !d.ctmOn[1], "no display: no matrix set");
 	if (!failed) printf("retint-test: all passed\n");
 	return failed ? 1 : 0;
 }

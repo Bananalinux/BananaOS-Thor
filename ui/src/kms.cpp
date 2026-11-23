@@ -654,6 +654,7 @@ namespace banana
 		if (sdl) { closeSdl(); return; }
 		if (fd < 0) return;
 		closeExternal();
+		ctmOn[0] = ctmOn[1] = false;
 		for (auto& pn : p) { freeBuf(pn.buf[0]); freeBuf(pn.buf[1]); }
 		freeBuf(sheetBuf[0]); freeBuf(sheetBuf[1]);
 		sheetPlane = 0; sheetOn = sheetDrawn = false;
@@ -676,15 +677,18 @@ namespace banana
 		Damage out[2] = { dmg[0], dmg[1] };
 		for (int s = 0; s < 2; s++)
 		{
-			const bool mine = !tint[s].none() || moved;
+			// (a screen whose CRTC has the tint as its colour matrix already, a game's on a lease with the quick sheet
+			// over it: not tinted again in software, a review found it twice; the pixel shift still moved here)
+			const NightTint soft = softTint(tint[s], ctmOn[s]);
+			const bool mine = !soft.none() || moved;
 			if (!mine || dmg[s].empty()) { if (mine && !tinted[s].empty()) t[s] = tinted[s].data(); continue; }
 			const int w = screenWidth(s), h = screenHeight(s);
 			tinted[s].resize((size_t)w * h);
 			const Damage& d = dmg[s];
 			if (moved)
-				shiftTint(screens[s], tinted[s].data(), w, h, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), shiftX, shiftY, tint[s],
+				shiftTint(screens[s], tinted[s].data(), w, h, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), shiftX, shiftY, soft,
 					out[s].x0, out[s].y0, out[s].x1, out[s].y1);
-			else applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), tint[s]);
+			else applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), soft);
 			t[s] = tinted[s].data();
 			tintPasses++;
 		}
@@ -806,6 +810,7 @@ namespace banana
 		uint64_t cur = 0;
 		const uint32_t id = crtcProp(fd, p[s].crtc, "CTM", &cur);
 		if (!id) return;
+		ctmOn[s] = false;
 		if (!on || tint[s].none())
 		{
 			if (cur) drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, 0);
@@ -819,6 +824,7 @@ namespace banana
 		if (drmModeCreatePropertyBlob(fd, &m, sizeof m, &blob) != 0) return;
 		if (drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, blob) != 0)
 			fprintf(stderr, "banana-ui: display: screen %d's colour matrix: %s\n", s, strerror(errno));
+		else ctmOn[s] = true;
 		drmModeDestroyPropertyBlob(fd, blob);	// (the CRTC keeps its own reference)
 	}
 

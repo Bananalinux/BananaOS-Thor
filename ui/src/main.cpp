@@ -1217,7 +1217,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	{
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
-		else if (screen == 0 && noticeCenter.showing(now)) settings.banner(noticeCenter.cur.title, noticeCenter.cur.text, 3, 0x4a9bff);
+		else if (screen == 0 && noticeCenter.showing(now)) settings.noticeBanner(noticeCenter.cur.title, noticeCenter.cur.text, noticeCenter.cur.icon);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
 	};
@@ -2954,7 +2954,7 @@ int main(int argc, char** argv)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
-		else if (noticeCenter.showing(t)) settingsView.banner(noticeCenter.cur.title, noticeCenter.cur.text, 3, 0x4a9bff);
+		else if (noticeCenter.showing(t)) settingsView.noticeBanner(noticeCenter.cur.title, noticeCenter.cur.text, noticeCenter.cur.icon);
 		else if (osdUntil > t) settingsView.level(osdLabel, osdPercent);
 		else if (int k = looking())
 			settingsView.popup(k == 2 ? "Reading the second SD card" : "Looking for games",

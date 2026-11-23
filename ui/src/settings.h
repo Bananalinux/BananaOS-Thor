@@ -434,6 +434,7 @@ namespace banana
 		void renderLock();
 	public:
 		void openLock(bool atStart);
+		void noticeBanner(const std::string& title, const std::string& body, const std::string& glyphName);	// a notice: banner()'s look, its glyph in the square
 		bool locked() const { return lkHeld; }	// the lock asked at the start or a wake and not answered yet
 		bool lockAfterWake(bool woke);	// the lock asked when the system slept (or woke says so) and one is set: true when it was
 		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)

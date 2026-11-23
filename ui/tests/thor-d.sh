@@ -178,3 +178,14 @@ rm -f "$Td/data/safe-next"
 td_run safe-normal "home 0; wait 300; shot sfn"
 td_run safe-on "home 0; wait 300; shot sfs" BANANA_SAFE=1
 cmp -s "$OUT/thor-d-sfn-top.png" "$OUT/thor-d-sfs-top.png" && { echo "FAIL thor-d: a safe start drew the Thor's own theme"; fail=1; }
+
+# ---- D1 the notice's glyph in the banner's square (--icon save), the "!" without one ----
+rm -rf "$Td/run/notices"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225000 sh "$N" --icon save "Saved" "In banana/saves"
+td_run notice-icon "notices; shot ni"
+BANANA_RUN="$Td/run" BANANA_NOW=1767225000 sh "$N" "Saved" "In banana/saves"
+td_run notice-plain "notices; shot np0"
+convert "$OUT/thor-d-ni-top.png" -crop 140x140+270+20 "$OUT/thor-d-ni-sq.png" 2>/dev/null
+convert "$OUT/thor-d-np0-top.png" -crop 140x140+270+20 "$OUT/thor-d-np0-sq.png" 2>/dev/null
+cmp -s "$OUT/thor-d-ni-sq.png" "$OUT/thor-d-np0-sq.png" && { echo "FAIL thor-d: the notice's glyph isn't in its square"; fail=1; }
+rm -f "$Td/data/notices.log"

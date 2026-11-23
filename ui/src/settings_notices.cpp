@@ -127,4 +127,13 @@ namespace banana
 			}
 		return false;
 	}
+
+	// a notice on the top screen: banner()'s pill in the notices' blue, the glyph notify was given (the theme's
+	// ui/<glyph>-32.png) in its square, dark on the blue; the "!" sign when there is none or the theme hasn't it
+	void Settings::noticeBanner(const std::string& title, const std::string& body, const std::string& glyphName)
+	{
+		const bool has = !glyphName.empty() && hasGlyph(glyphName, 32);
+		banner(title, body, has ? 0 : 3, 0x4a9bff);
+		if (has) glyphAt(glyphName, 32, 24, 20, 32, Color::hex(0x12181f));
+	}
 }

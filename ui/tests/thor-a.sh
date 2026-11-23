@@ -251,3 +251,14 @@ ta_check refreshsys 'rowstate: .*|Game Boy Advance|refresh.gba|.*|Its own|choice
 ta_check refreshsys 'rowstate: .*|Game Boy Advance|refresh.gba|.*|60 Hz|choice'
 grep -q '^refresh.gba *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh per system): refresh.gba = 60 wasn't kept"; fail=1; }
 sed -i '/^refresh\./d' "$Ta/data/settings.conf"
+
+# A10, partly: Text size Large: the top screen's explanations at 26 px where they fit, stepping down to the usual
+# sizes where a long one wouldn't (so nothing overflows that didn't at Normal); a page's top screen differs
+echo "text_size = large" >> "$Ta/data/settings.conf"
+ta_run helplarge "home 0; helpcheck"
+ta_run textlarge "section Display & sound; rowkey text_size; shot tlarge"
+sed -i '/^text_size/d' "$Ta/data/settings.conf"
+ta_run textnormal "section Display & sound; rowkey text_size; shot tnormal"
+[ "$(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log")" -gt 100 ] || { echo "FAIL thor-a (text size): few explanations at 26 px ($(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log"))"; fail=1; }
+[ "$(grep -c 'OVERFLOW' "$OUT/thor-a-helplarge.log")" = "$(grep -c 'OVERFLOW' "$OUT/thor-a-help.log")" ] || { echo "FAIL thor-a (text size): Large overflows where Normal doesn't"; fail=1; }
+[ "$(compare -metric AE "$OUT/thor-a-tlarge-top.png" "$OUT/thor-a-tnormal-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the top screen's explanation"; fail=1; }

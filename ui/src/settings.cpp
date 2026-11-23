@@ -1238,6 +1238,12 @@ namespace banana
 				add(RG, "picture", s.name, "Its own: the rate its emulator picks. 120 Hz is smoother where the emulator runs at it; 60 Hz saves battery.", menu,
 					(std::string("refresh.") + s.id).c_str(), { "Its own", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
 		}
+		if (board_() == "thor")	// (A10, partly: Text size; the explanations on the top screen, helpFit's sizes)
+		{
+			add("Display & sound", "picture", "Text size", "How large the explanations on the top screen are. Large ones step down where a long one wouldn't fit.", menu, "text_size",
+				{ "Normal", "Large" }, { "normal", "large" });
+			textLarge = getConfValue(menu, "text_size", "normal") == "large";
+		}
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1624,6 +1630,7 @@ namespace banana
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
 		if (it.key == "screens") applyMenuScreens(data);
+		if (it.key == "text_size") textLarge = v == "large";
 		if (it.key == "wallpaper_top" || it.key == "wallpaper_bottom") loadWallpapers(data);	// (the layout's wall.top / wall.bottom)	// (Screens in the menu: the bottom one dark or lit now, screens.h)
 		// (stream B: what its rows do when changed)
 		// (stream C: what its rows do when changed)
@@ -3097,7 +3104,8 @@ namespace banana
 	// never cut. Returns false when it doesn't fit even at 16 (then cut with an ellipsis: ui/tests checks every row)
 	bool Settings::helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const
 	{
-		static const float SIZES[] = { 20, 18, 16 };
+		static const float NORMAL[] = { 20, 18, 16 }, LARGE[] = { 26, 23, 20, 18, 16 };	// (Large: stream A's Text size)
+		const std::vector<float> SIZES = textLarge ? std::vector<float>(LARGE, LARGE + 5) : std::vector<float>(NORMAL, NORMAL + 3);
 		rnds::TextStyle st;
 		st.font = B ? B : R;	// (as wrapped() draws it)
 		lines = 0;

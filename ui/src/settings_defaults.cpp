@@ -86,7 +86,8 @@ namespace banana
 			{ "docked_screens", "on", TEXT, nullptr, 0, 0 },
 			{ "wallpaper_top", "none", TEXT, nullptr, 0, 0 },
 			{ "wallpaper_bottom", "none", TEXT, nullptr, 0, 0 },
-			{ "refresh", "auto", TEXT, nullptr, 0, 0, false, true },	// (refresh.<system>: the top screen's rate in its games, refresh-for)
+			{ "refresh", "auto", TEXT, nullptr, 0, 0, false, true },
+			{ "text_size", "normal", TEXT, nullptr, 0, 0 },	// (refresh.<system>: the top screen's rate in its games, refresh-for)
 			// (stream B: its keys)
 			// (stream C: its keys)
 			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },

@@ -1336,6 +1336,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
 		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
 		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); logf("homecombo %d: %s", c, a.empty() ? "-" : a.c_str()); if (!a.empty() && a != "off") { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
+		else if (op == "typeback") settings.typeBack();	// typeback: a keyboard's Backspace in a text field
 		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
 		// (stream D: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
@@ -3069,6 +3070,17 @@ int main(int argc, char** argv)
 			home.told = nowMs();
 			utimensat(AT_FDCWD, "/run/banana/game.held", nullptr, 0);
 		}
+		// (stream C: a USB or Bluetooth keyboard typing in a text field: its characters, Backspace, Enter as Start does)
+		if (settingsView.typing() && ev.type == InputEvent::PRESS && (ev.ch || ev.code == KEY_BACKSPACE || ev.code == KEY_ENTER))
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (ev.ch) settingsView.typeText(std::string(1, ev.ch));
+			else if (ev.code == KEY_BACKSPACE) settingsView.typeBack();
+			else applySettings(settingsView.press(Key::START));
+			dirty = true;
+			return;
+		}
+		if (ev.key == Key::NONE && (ev.type == InputEvent::PRESS || ev.type == InputEvent::RELEASE)) return;	// (a key that only types)
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)

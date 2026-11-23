@@ -17,6 +17,7 @@ namespace banana
 		enum Type { PRESS, RELEASE, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP } type;
 		Key key = Key::NONE;
 		int code = 0;			// the evdev code of a button (L2 and L, back: the game panel's Companion button)
+		char ch = 0;			// a keyboard's key: the character it types (US layout, Shift held or not), else 0
 		int screen = 1;
 		float x = 0, y = 0;		// panel px
 		double t = 0;			// when the kernel had it: CLOCK_MONOTONIC ms (BANANA_FRAME_STATS's press-to-panel delay)
@@ -32,6 +33,9 @@ namespace banana
 	bool absPushed(int axis, bool rightStick, int lo, int hi, int value);
 	// a button's evdev code as the menu's key (the face buttons by BANANA_CONFIRM, as a press is read)
 	Key inputKey(int code);
+	// a keyboard key's character (a USB or Bluetooth keyboard typing in the menu's text fields): the US layout, with
+	// Shift or not; 0 for a key that types nothing
+	char keyText(int code, bool shift);
 	// a key code that is the Home button (hw.conf HW_HOME_KEY): read as Key::OTHER when it is no button of the menu's,
 	// so its device is opened and its presses reach the Home button's timing (the AYN key's KEY_F24, gpio-keys)
 	void inputHomeCode(int code);
@@ -130,6 +134,7 @@ namespace banana
 		{
 			int fd = -1;
 			std::string node;		// its /dev/input path (grab's look at what is held opens it again)
+			bool keyboard = false, shift = false;	// a keyboard (it has KEY_A): its keys type, Shift held now
 			bool shared = false;	// (bananad's too: never grabbed)
 			bool ours = false;		// grabbed now
 			bool touch = false, pointer = false;	// pointer: an absolute pointer whose button is BTN_LEFT

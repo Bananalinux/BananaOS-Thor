@@ -119,3 +119,11 @@ tc_check stickmouse 'rowstate: row sel=[0-9]* System|Stick as a mouse|stick_mous
 grep -qx 'stick_mouse = on' "$Tc/data/settings.conf" || { echo "FAIL thor-c (stickmouse): settings.conf has no 'stick_mouse = on'"; fail=1; }
 tc_run stickmouse-rocknix "home 0; section System; press up; press up; rowstate" BANANA_ROCKNIX=1
 tc_not stickmouse-rocknix 'stick_mouse'
+
+# C8: a keyboard's Backspace in a text field (typeback stands in for the key; the characters themselves are input.cpp's
+# keyText, input-test): the setup's name typed, two taken back, one more, kept as the DS name
+rm -f "$Tc/data/setup-done"
+tc_run keyboard "home 0; setup; setupat name; press a; type Joar; typeback; typeback; type e; press start"
+grep -q '^firmware.nickname = Joe$' "$Tc/ds/bananads/bananads.conf" 2>/dev/null ||
+    { echo "FAIL thor-c (keyboard): the name: $(grep nickname "$Tc/ds/bananads/bananads.conf" 2>/dev/null)"; fail=1; }
+touch "$Tc/data/setup-done"

@@ -81,6 +81,21 @@ namespace banana
 
 	Key inputKey(int code) { return mapKey(code); }
 
+	char keyText(int code, bool shift)
+	{
+		// (the rows of a US keyboard by key code, unshifted and shifted)
+		static const char* const ROW1 = "1234567890-=", *ROW1S = "!@#$%^&*()_+";
+		static const char* const ROW2 = "qwertyuiop[]", *ROW2S = "QWERTYUIOP{}";
+		static const char* const ROW3 = "asdfghjkl;'`", *ROW3S = "ASDFGHJKL:\"~";
+		static const char* const ROW4 = "\\zxcvbnm,./", *ROW4S = "|ZXCVBNM<>?";
+		if (code >= KEY_1 && code <= KEY_EQUAL) return (shift ? ROW1S : ROW1)[code - KEY_1];
+		if (code >= KEY_Q && code <= KEY_RIGHTBRACE) return (shift ? ROW2S : ROW2)[code - KEY_Q];
+		if (code >= KEY_A && code <= KEY_GRAVE) return (shift ? ROW3S : ROW3)[code - KEY_A];
+		if (code >= KEY_BACKSLASH && code <= KEY_SLASH) return (shift ? ROW4S : ROW4)[code - KEY_BACKSLASH];
+		if (code == KEY_SPACE) return ' ';
+		return 0;
+	}
+
 	PadView& inputPad() { static PadView v; return v; }
 	static Input* live = nullptr;	// (the one open now: inputRawAxes reaches its devices)
 	static bool rawOn = false;
@@ -161,6 +176,7 @@ namespace banana
 			Dev dv;
 			dv.fd = fd;
 			dv.node = path;
+			dv.keyboard = testBit(keys, KEY_A) && testBit(keys, KEY_Z);
 			{
 				unsigned long sw[SW_MAX / (8 * sizeof(long)) + 1] = {};
 				ioctl(fd, EVIOCGBIT(EV_SW, sizeof sw), sw);
@@ -383,14 +399,18 @@ namespace banana
 				}
 				if (e.type == EV_KEY && e.code < 0x300 && e.value != 2) { inputPad().key[e.code] = e.value != 0; inputPad().serial++; }
 				if (e.type == EV_ABS && dv->stick && PadView::slot(e.code) >= 0) { inputPad().axis[PadView::slot(e.code)] = e.value; inputPad().serial++; }
-				if (e.type == EV_KEY && e.value != 2)
+				if (e.type == EV_KEY && dv->keyboard && (e.code == KEY_LEFTSHIFT || e.code == KEY_RIGHTSHIFT)) dv->shift = e.value != 0;
+				if (e.type == EV_KEY && (e.value != 2 || (dv->keyboard && e.code == KEY_BACKSPACE)))
 				{
+					// (a keyboard's key also says what it types: the menu's text fields take it; a held Backspace repeats)
+					const char ch = dv->keyboard && e.value ? keyText(e.code, dv->shift) : 0;
 					Key k = mapKey(e.code);
-					if (k == Key::NONE) continue;
+					if (k == Key::NONE && !ch && !(dv->keyboard && e.code == KEY_BACKSPACE)) continue;
 					InputEvent o;
 					o.type = e.value ? InputEvent::PRESS : InputEvent::RELEASE;
-					o.key = k;
+					o.key = e.value == 2 ? Key::NONE : k;	// (a repeat is the text field's only)
 					o.code = e.code;
+					o.ch = ch;
 					sink1(o, e);
 				}
 				else if (e.type == EV_ABS && dv->stick && (e.code == ABS_X || e.code == ABS_Y))

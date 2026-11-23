@@ -2,6 +2,7 @@
 #include "input.h"
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 #include <linux/input-event-codes.h>
 using banana::stickStep;
@@ -96,6 +97,19 @@ int main()
 		expect(h.takeCombo(), BTN_TR, "(R's combination from before, kept until taken)");
 		h.event(ev(InputEvent::PRESS, BTN_DPAD_UP), 15000);
 		expect(h.takeCombo(), 0, "a button alone: no combination");
+	}
+	// a keyboard's keys as text (the US layout): letters, Shift, digits and their symbols, punctuation, space; nothing
+	// for a key that types nothing
+	{
+		std::string t;
+		for (int c : { KEY_H, KEY_E, KEY_L, KEY_L, KEY_O, KEY_SPACE, KEY_1, KEY_MINUS, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_GRAVE, KEY_BACKSLASH, KEY_COMMA, KEY_DOT, KEY_SLASH, KEY_RIGHTBRACE }) t += banana::keyText(c, false);
+		expect(t == "hello 1-;'`\\,./]", true, "keyText: unshifted");
+		t.clear();
+		for (int c : { KEY_A, KEY_Z, KEY_2, KEY_0, KEY_EQUAL, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_BACKSLASH, KEY_SLASH, KEY_LEFTBRACE }) t += banana::keyText(c, true);
+		expect(t == "AZ@)+:\"|?{", true, "keyText: with Shift");
+		expect(banana::keyText(KEY_ENTER, false), 0, "Enter types nothing");
+		expect(banana::keyText(KEY_LEFTSHIFT, true), 0, "Shift types nothing");
+		expect(banana::keyText(BTN_SOUTH, false), 0, "a pad's button types nothing");
 	}
 	if (!fails) fprintf(stderr, "input-test: all passed\n");
 	return fails ? 1 : 0;

@@ -312,7 +312,9 @@
                  "tint": "#ffffff" },
     // a game's: its cover filling the tile (else the system's picture on the material)
     "gameface": { "type": "group", "children": [
-      { "type": "image", "src": "{item.art}", "fit": "cover", "w": "100%", "h": "100%", "radius": "=(32 - 16 * d) * u", "visible": "=item.art != ''",
+      // (two corner sizes, the selected tile's and the rest's: each size is another picture to make, and eleven steps
+      // of it as a tile passed the middle made the covers come late while scrolling fast - the owner's Thor, 2026-11-23)
+      { "type": "image", "src": "{item.art}", "fit": "cover", "w": "100%", "h": "100%", "radius": "=(d > 0.5 ? 16 : 32) * u", "visible": "=item.art != ''",
         "tint": "#ffffff" },
       { "use": "mat", "radius": "=32 * u", "opacity": "=1 - d", "visible": "=item.art == '' && d < 0.95", "with": { "hp": 200 } },
       { "type": "image", "src": "=either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=128.5 * u", "h": "=128.5 * u",

@@ -214,12 +214,14 @@ namespace banana
 		{
 			if (!sdlWin[s] || (!sdlVsync && s != 0)) continue;	// (no vsync: the top output's rate, as before)
 			if (SDL_GetCurrentDisplayMode(sdlIdx[s], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
-				slowest = slowest ? std::min(slowest, dm.refresh_rate) : dm.refresh_rate;
+				if (!slowest || dm.refresh_rate < slowest) { slowest = dm.refresh_rate; sdlPaced = s; }
 		}
 		if (slowest) sdlPeriod = 1000000000LL / slowest;
-		if (sdlVsync) sdlPeriod = sdlPeriod * 3 / 4;
-		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz%s\n", sdlVsync ? 1e9 / (double)(sdlPeriod * 4 / 3) : 1e9 / (double)sdlPeriod,
-			sdlVsync ? " (vsync: each present waits for the slowest output's refresh)" : "");
+		// (vsync: the paced output's wait sets the pace; the timer, a little under its refresh, only keeps frames that
+		// change the other screen alone from coming faster than that)
+		if (sdlVsync) sdlPeriod = sdlPeriod * 24 / 25;
+		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz%s%d\n", sdlVsync ? 1e9 / (double)(sdlPeriod * 25 / 24) : 1e9 / (double)sdlPeriod,
+			sdlVsync ? " (vsync on screen " : " (no vsync, screen ", sdlPaced);
 		sdlTimer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
 		sdlDue = 0;
 		sdlArm(0);
@@ -451,6 +453,10 @@ namespace banana
 				SDL_FillRect(sf, nullptr, 0);
 				d.x0 = d.y0 = 0; d.x1 = screenWidth(s); d.y1 = screenHeight(s);
 			}
+			// (only the paced output's present waits for its refresh - SDL keeps one swap interval for all windows, set
+			// here before each: both waiting, the menu was paced by the top panel's 120 Hz and the bottom's 60 Hz in turn,
+			// frames 2 and 19 ms apart. The owner's Thor, 2026-11-23)
+			if (sdlVsync && SDL_GL_GetCurrentContext()) SDL_GL_SetSwapInterval(s == sdlPaced ? 1 : 0);
 			if (SDL_MUSTLOCK(sf)) SDL_LockSurface(sf);
 			p[s].fit.blit(screens[s], (uint8_t*)sf->pixels, (uint32_t)sf->pitch, d);
 			if (SDL_MUSTLOCK(sf)) SDL_UnlockSurface(sf);

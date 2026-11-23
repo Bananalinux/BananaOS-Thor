@@ -1,4 +1,6 @@
 #include "layout.h"
+#include "cores.h"
+#include <sched.h>
 #include "screens.h"
 #include "library.h"
 #include "pool.h"
@@ -1390,20 +1392,23 @@ namespace banana
 				auto lt = latest.find(made);
 				if (lt != latest.end()) it = images.find(lt->second);
 				if (it != images.end()) it->second.used = ++useTick;
-				// (a game's 3D box - tens of ms on a picture worker - only once the selection rests on it, 150 ms: scrolling
+				// (a game's 3D box - tens of ms on a picture worker - only once the selection rests on it, 110 ms: scrolling
 				// fast it was made for every game passed, and the shelf's covers waited behind those - covers came late on
 				// the owner's Thor, 2026-11-23. The box held meanwhile is the last one shown, or none)
 				const bool boxWait = box3d && fx.box.compare(0, 6, "ready:") != 0 && fx.box.compare(0, 5, "none:") != 0 &&
-					(now - movedAt < 150 || std::fabs(scroll - (float)cursor()) > 0.002f);	// (a move, not a list just entered)
+					now - movedAt < 110;	// (a move, not a list just entered; under a held pad's repeat, so a held scroll skips them. Not
+											// waiting for the shelf to settle too: the box came 520 ms after a step, on the Thor)
 				if (boxWait)
 				{
 					// (a frame again when it may start: 150 ms after the move, or soon while the shelf still eases)
-					const double wake = std::max(16.0, 150 - (now - movedAt));
+					const double wake = std::max(8.0, 110 - (now - movedAt));
 					boxWakeIn = boxWakeIn < 0 ? wake : std::min(boxWakeIn, wake);
 				}
 				std::lock_guard<std::mutex> l(m->jm);
 				if (!boxWait && !pending.count(key) && pendingSrc.count(made) < 4)
 				{
+					static const bool boxTraceQ = getenv("BANANA_BOX_TRACE") != nullptr;
+					if (boxTraceQ && box3d) fprintf(stderr, "banana-ui: box: queued %s at %.0f (moved %.0f ms ago)\n", src.substr(src.rfind('/') + 1).c_str(), monoMs(), now - movedAt);
 					pending.insert(key);
 					pendingSrc.insert(made);
 					jobs.push_back(Job{ key, src, fit, crop, iw, ih, radius, fx });
@@ -2355,6 +2360,9 @@ namespace banana
 				j = jobs.back();	// the newest first: what the cursor is on now
 				jobs.pop_back();
 			}
+			// (BANANA_BOX_TRACE: each 3D box's picture: queued how long ago, made in how long, on which core - stderr)
+			static const bool boxTrace = getenv("BANANA_BOX_TRACE") != nullptr;
+			const double tJob = boxTrace && !j.fx.box.empty() ? monoMs() : 0;
 			rnds::Bitmap src = j.src.compare(0, 8, "romicon:") == 0 ? rnds::romIcon(j.src.substr(8)) : rnds::decodeFile(j.src);
 			ImgTex it;
 			if (!src.empty())
@@ -2449,6 +2457,8 @@ namespace banana
 					it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH; it.bw = j.w; it.bh = j.h;
 				}
 			}
+			if (tJob > 0)
+				fprintf(stderr, "banana-ui: box: made %s in %.0f ms on cpu %d, at %.0f\n", j.src.substr(j.src.rfind('/') + 1).c_str(), monoMs() - tJob, sched_getcpu(), monoMs());
 			{
 				std::lock_guard<std::mutex> l(m->jm);
 				done.emplace_back(j.key, it);
@@ -2666,7 +2676,7 @@ namespace banana
 			else { mGame = to; src->selectGame(to); }
 			// (a wrap's jump: the eased scroll goes the short way, as if it came from beside)
 			if (d->wrap && std::abs(to - c) > n / 2) d->scroll += to > c ? n : -n;
-			d->movedAt = d->now;
+			d->movedAt = d->now; cores::moved();
 			return true;
 		};
 		auto launch = [&](int game)
@@ -2795,7 +2805,7 @@ namespace banana
 			if (homeList) { mSys = h.index; src->selectSystem(h.index); }
 			else { mGame = h.index; src->selectGame(h.index); }
 			d->moveDir = h.index > c ? 1 : -1;
-			d->movedAt = d->now;
+			d->movedAt = d->now; cores::moved();
 			return true;
 		}
 		return false;

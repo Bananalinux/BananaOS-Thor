@@ -379,6 +379,7 @@ struct Worker
 					// a menu that guards its own state (both do: their jobs only share the queue) works without the
 					// lock the frames need; one that didn't would work with it
 					if (u->ownLocking()) l.unlock();
+					banana::cores::workerThread();	// (its cores for this picture: cores.h)
 					more = u->workOnce();
 				}
 				if (!more) break;

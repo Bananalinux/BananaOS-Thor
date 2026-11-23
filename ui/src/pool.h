@@ -3,6 +3,7 @@
 // thread that draws, so a frame takes the cores the handhelds have (four slow ones; the Thor's eight) instead of one. Each piece is
 // worked out exactly as it would be on one thread: the frame looks the same, only sooner. BANANA_THREADS=1 draws on
 // one thread (tests, comparisons)
+#include "cores.h"
 #include <atomic>
 #include <condition_variable>
 #include <cstdlib>
@@ -68,9 +69,11 @@ namespace banana
 			// threads (the pictures' worker, a video background) keep. At most 8
 			int n = (int)std::thread::hardware_concurrency();
 			if (n > 4) n--;
+			// (fast and slow cores: as many as the fast ones, all on them - cores.h)
+			if (cores::frameThreads() > 0) n = cores::frameThreads();
 			if (const char* e = getenv("BANANA_THREADS")) n = atoi(e);
 			n = std::max(1, std::min(8, n));
-			for (int i = 1; i < n; i++) th.emplace_back([this] { loop(); });
+			for (int i = 1; i < n; i++) th.emplace_back([this] { cores::frameThread(); loop(); });
 		}
 		~Pool()
 		{

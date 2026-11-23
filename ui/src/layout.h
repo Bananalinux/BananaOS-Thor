@@ -37,7 +37,7 @@ namespace banana
 		bool press(Button b) override;
 		bool touch(int screen, float x, float y, bool down) override;
 		bool touchMove(int screen, float x, float y) override;
-		void touchCancel() override { mDown = false; }
+		void touchCancel() override { mDown = false; swiped = 0; }
 		void update(double nowMs) override;
 		void render() override;
 		bool renderVideoFrame() override;
@@ -95,6 +95,11 @@ namespace banana
 		bool mDown = false;
 		float downX = 0, downY = 0;
 		int downScreen = 0;
+		// a swipe along the bottom screen's shelf: where the finger was when the selection last moved, how many games it
+		// moved, and when the finger went down (a quick flick moves one)
+		float swipeX = 0;
+		int swiped = 0;
+		double downAt = 0;
 		std::function<void()> mQueued, mFinished;
 		std::function<void(const std::string&)> mLog;
 		std::vector<std::string> mErrors;

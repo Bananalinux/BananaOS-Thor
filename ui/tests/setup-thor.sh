@@ -183,6 +183,32 @@ if command -v convert >/dev/null 2>&1; then
     tsz() { convert "$OUT/thor-st-$1-bot.png" -crop 400x460+420+380 +repage -fill black +opaque "$2" -trim -format '%wx%h' info: 2>/dev/null; }
     t0=$(tsz tile0 '#ff00ff'); t1=$(tsz tile1 '#00ffff')
     [ -n "$t0" ] && [ "$t0" = "$t1" ] || { echo "FAIL thor shelf: the selected tile's picture is $t0 for a square cover and $t1 for a wide one"; fail=1; }
+    # swiping on the bottom screen's shelf (the owner, 2026-11-23): the selection follows the finger, one game for each
+    # shelf step it moves (left: on to the next), back the other way; a quick flick one game; a mostly up-and-down move
+    # nothing; nothing launched by any of them. Five GBA games
+    for g in "Swipe A" "Swipe B" "Swipe C" "Swipe D" "Swipe E"; do : > "$TS/roms/gba/$g.gba"; done
+    ts_run swipe "lib 1 0; wait 1500; where; hswipe 1 520 120 300 600; wait 800; where; hswipe 1 120 340 300 400; wait 800; where; hswipe 1 400 300 300 120; wait 800; where; hswipe 1 320 330 100 400; wait 800; where"
+    grep -a "where\|hswipe" "$OUT/thor-st-swipe.log" > "$OUT/thor-st-swipe.trace"
+    ts_check swipe "where: view 1 sys 1 game 0"
+    ts_check swipe "hswipe 520 to 120: 3 moves, used, view 1 game 3"
+    ts_check swipe "hswipe 120 to 340: 1 moves, used, view 1 game 2"
+    ts_check swipe "hswipe 400 to 300: 0 moves, used, view 1 game 3"	# (a flick: no step during it, one on release)
+    ts_check swipe "hswipe 320 to 330: 0 moves, unused, view 1 game 3"
+    ts_not swipe "starting\|launch"
+    rm -f "$TS/roms/gba/Swipe "*.gba
+    # the box's width while it fades from one game to the next: the same as at rest (the owner, 2026-11-23: "it gets wider
+    # temporarily during the transition"). The fade drew both pictures stretched to the element's width - right for a
+    # picture centred in it, not for the Thor's box, set against the element's left edge. Two GBA covers in magenta and
+    # cyan; the box's columns (saturated, bright) at rest and in the fade's frames, the background's glow left out
+    convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
+    convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
+    ts_run fadewidth "lib 1 0; wait 3000; shot fw0; press right; wait 16; rawframe fw1 99; wait 33; rawframe fw2 99; wait 33; rawframe fw3 99; wait 400; shot fw4"
+    boxw() { convert "$OUT/thor-st-$1-top.png" -crop 760x760+100+120 +repage -colorspace HSL -channel B -separate +channel -threshold 55% -morphology Open Disk:4 -trim -format '%w' info: 2>/dev/null; }
+    w0=$(boxw fw0); w4=$(boxw fw4)
+    for f in fw1 fw2 fw3; do
+        w=$(boxw $f)
+        [ -n "$w" ] && [ "$w" -le $((w0 + 4)) ] && [ "$w" -le $((w4 + 4)) ] || { echo "FAIL thor shelf: the box is $w px wide in $f of the fade, $w0 at rest before and $w4 after"; fail=1; }
+    done
     # a game's box after a game with no cover (the owner's GBA list starts on a homebrew ROM with none): the box drawn
     # before it - another list's, a DS case - must not stand in for the new game's while that one is being made. It did,
     # in the other system's case and size, for five frames on the owner's Thor, 2026-11-23. A DS game's cover in

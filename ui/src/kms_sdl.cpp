@@ -135,6 +135,16 @@ namespace banana
 
 	bool Display::openSdl(const std::string& top, std::string& err)
 	{
+		// (the windows' pictures handed over in step with the outputs' refreshes - vsync on the renderer SDL puts behind
+		// each window surface -: each present waits for the frame before it to be on the screen, so the menu runs at the
+		// panel's own rate. Without it a timer at the top output's 120 Hz set the pace and the 60 Hz bottom panel, on a
+		// clock of its own, took those frames unevenly: scrolling the bottom shelf wasn't a steady 60, the owner's Thor,
+		// 2026-11-23. BANANA_SDL_VSYNC=0: as before)
+		{
+			const char* v = getenv("BANANA_SDL_VSYNC");
+			sdlVsync = !(v && *v == '0');
+			SDL_SetHint(SDL_HINT_RENDER_VSYNC, sdlVsync ? "1" : "0");
+		}
 		if (!SDL_WasInit(SDL_INIT_VIDEO) && SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) { err = std::string("SDL: ") + SDL_GetError(); return false; }
 		int n = SDL_GetNumVideoDisplays();
 		if (n < 1) { err = "SDL: no display"; return false; }
@@ -196,10 +206,20 @@ namespace banana
 		for (int s = 0; s < 2; s++) p[s].fit.set(screenWidth(s), screenHeight(s), pw[s], ph[s], 0);
 		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms, and a present's
 		// refresh ends at the top output's rate
+		// (with vsync the slowest output paces the presents - the bottom panel's 60 Hz on the Thor: the timer only keeps
+		// them from coming faster than that, three quarters of its refresh apart, never later than its next refresh)
 		SDL_DisplayMode dm;
-		if (SDL_GetCurrentDisplayMode(sdlIdx[0], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
-			sdlPeriod = 1000000000LL / dm.refresh_rate;
-		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz\n", 1e9 / (double)sdlPeriod);
+		int slowest = 0;
+		for (int s = 0; s < 2; s++)
+		{
+			if (!sdlWin[s] || (!sdlVsync && s != 0)) continue;	// (no vsync: the top output's rate, as before)
+			if (SDL_GetCurrentDisplayMode(sdlIdx[s], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
+				slowest = slowest ? std::min(slowest, dm.refresh_rate) : dm.refresh_rate;
+		}
+		if (slowest) sdlPeriod = 1000000000LL / slowest;
+		if (sdlVsync) sdlPeriod = sdlPeriod * 3 / 4;
+		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz%s\n", sdlVsync ? 1e9 / (double)(sdlPeriod * 4 / 3) : 1e9 / (double)sdlPeriod,
+			sdlVsync ? " (vsync: each present waits for the slowest output's refresh)" : "");
 		sdlTimer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
 		sdlDue = 0;
 		sdlArm(0);

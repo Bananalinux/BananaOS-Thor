@@ -22,6 +22,7 @@
 #include <linux/input.h>
 #include "sheet.h"
 #include "kms.h"
+#include "cores.h"
 #include "pool.h"
 #include "themesync.h"
 #include "library.h"
@@ -355,7 +356,9 @@ struct Worker
 	}
 	void run()
 	{
-		setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
+		// (on the slow cores where the chip has them, out of the frames' way: cores.h)
+		banana::cores::workerThread();
+		setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), banana::cores::split().slow.empty() ? 5 : 10);
 		uint64_t seen = 0;
 		for (;;)
 		{
@@ -1893,6 +1896,21 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				logf("touch %.0f %.0f: %s", x, y, ui.touch(scr, x * k, y * k, false) ? "used" : "unused");
 			}
 		}
+		else if (op == "where") logf("where: view %d sys %d game %d", (int)ui.view(), ui.systemIndex(), ui.gameIndex());	// where the menu's selection is
+		else if (op == "hswipe")
+		{
+			// hswipe <screen> <x0> <x1> <y> <ms>: a finger down at x0, moved to x1 in steps of 16 ms over ms, then up (px of
+			// a 640x480 panel)
+			int scr = 1; float x0 = 0, x1 = 0, y = 0, ms = 200;
+			cs >> scr >> x0 >> x1 >> y >> ms;
+			const float k = o.h / 480.0f;
+			ui.touch(scr, x0 * k, y * k, true);
+			const int n = std::max(1, (int)(ms / 16));
+			int moves = 0;
+			for (int i = 1; i <= n; i++) { now += 16; ui.update(now); moves += ui.touchMove(scr, (x0 + (x1 - x0) * i / n) * k, y * k) ? 1 : 0; }
+			const bool used = ui.touch(scr, x1 * k, y * k, false);
+			logf("hswipe %.0f to %.0f: %d moves, %s, view %d game %d", x0, x1, moves, used ? "used" : "unused", (int)ui.view(), ui.gameIndex());
+		}
 		else if (op == "gamepanel")
 		{
 			// gamepanel <screen> <rom>: the game panel for a RetroArch game on the other screen, with the Pokémon
@@ -3215,7 +3233,7 @@ struct BottomIdle
 struct FrameStats
 {
 	bool on = getenv("BANANA_FRAME_STATS") != nullptr;
-	double start = 0, last = 0, drawSum = 0, drawMax = 0, copySum = 0, copyMax = 0;
+	double start = 0, last = 0, drawSum = 0, drawMax = 0, copySum = 0, copyMax = 0, lastDraw = 0;
 	int frames = 0, draws = 0, gap[4] = {};
 	// a press's way to the panels: the kernel's event, the frame it changed drawn (from, to), handed to the panels, and
 	// both panels' flips done (the vblank that shows it), one log line a press
@@ -3230,7 +3248,7 @@ struct FrameStats
 	void draw(double t0, double ms)
 	{
 		if (!on) return;
-		draws++; drawSum += ms; drawMax = std::max(drawMax, ms);
+		draws++; drawSum += ms; drawMax = std::max(drawMax, ms); lastDraw = ms;
 		if (pressAt > 0 && drawFrom == 0) { drawFrom = t0; drawTo = t0 + ms; }
 	}
 	void flipped(double t)
@@ -3244,6 +3262,10 @@ struct FrameStats
 		if (!on) return;
 		if (drawFrom > 0 && presentAt == 0) { if (flipped) presentAt = t; else pressAt = drawFrom = drawTo = 0; }
 		if (last > 0 && t - last < 500) { int g = (int)((t - last) / 16.667 + 0.5); gap[std::min(3, std::max(0, g - 1))]++; }
+		// (BANANA_FRAME_TRACE=<file>: each present's time, the gap since the last one and this frame's drawing, a line
+		// each - which frame of a scroll came late, not only how many a second)
+		static FILE* trace = [] { const char* f = getenv("BANANA_FRAME_TRACE"); return f && *f ? fopen(f, "a") : nullptr; }();
+		if (trace) { fprintf(trace, "%.1f %.1f %.1f %.1f\n", t, last > 0 ? t - last : 0.0, drawTo > drawFrom ? drawTo - drawFrom : lastDraw, copyMs); fflush(trace); }
 		if (start == 0) start = t;
 		last = t;
 		frames++; copySum += copyMs; copyMax = std::max(copyMax, copyMs);
@@ -3303,6 +3325,9 @@ static void openInput(Input& input, const Display& disp, const SoftBackend& be, 
 
 int main(int argc, char** argv)
 {
+	// (the frame's thread on the fast cores where the chip has two kinds - cores.h; what it starts inherits that, the
+	// picture workers move to the slow ones)
+	banana::cores::frameThread();
 	Options o;
 	o.assets = envOr("BANANA_ASSETS", o.assets);
 	o.systems = envOr("BANANA_SYSTEMS", o.systems);

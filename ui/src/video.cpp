@@ -136,7 +136,7 @@ namespace banana
 			// the part of the frame that covers outW x outH (its middle, the rest cut), scaled straight into the menu's
 			// words: no frame-sized copy of the whole scaled picture (11 MB at the AYN Thor's top screen) and no pass to
 			// cut it out
-			int cropW = 0, cropH = 0, srcW = 0, srcH = 0;
+			int cropW = 0, cropH = 0, srcW = 0, srcH = 0, useH = 0;
 			std::vector<uint32_t> buf;
 			const unsigned mul = (unsigned)(dim * 256 + 0.5f);
 			while (!stop)
@@ -178,13 +178,17 @@ namespace banana
 					if (fr->width != srcW || fr->height != srcH)
 					{
 						srcW = fr->width; srcH = fr->height;
-						const double k = std::max((double)outW / srcW, (double)outH / srcH);
+						// (a clip taller than it is wide is two screens stacked - a DS game's 256x384 or 320x480, a 3DS
+						// game's 400x480 -: its top screen alone, the upper half, is the picture. Its middle took half of
+						// each screen: the owner's Thor, 2026-11-23)
+						useH = srcH > srcW ? srcH / 2 : srcH;
+						const double k = std::max((double)outW / srcW, (double)outH / useH);
 						cropW = std::min(srcW, std::max(1, (int)std::lround(outW / k)));
-						cropH = std::min(srcH, std::max(1, (int)std::lround(outH / k)));
+						cropH = std::min(useH, std::max(1, (int)std::lround(outH / k)));
 						buf.assign((size_t)outW * outH, 0xff000000u);
 					}
 					fr->crop_left = (size_t)(srcW - cropW) / 2; fr->crop_right = (size_t)(srcW - cropW) - fr->crop_left;
-					fr->crop_top = (size_t)(srcH - cropH) / 2; fr->crop_bottom = (size_t)(srcH - cropH) - fr->crop_top;
+					fr->crop_top = (size_t)(useH - cropH) / 2; fr->crop_bottom = (size_t)(srcH - cropH) - fr->crop_top;
 					if (av_frame_apply_cropping(fr, AV_FRAME_CROP_UNALIGNED) < 0) continue;
 					sws = sws_getCachedContext(sws, fr->width, fr->height, (AVPixelFormat)fr->format, outW, outH, AV_PIX_FMT_BGRA,
 											   SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);

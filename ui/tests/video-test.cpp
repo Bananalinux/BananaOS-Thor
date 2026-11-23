@@ -103,6 +103,31 @@ int main(int argc, char** argv)
 		vw.close();
 	}
 
+	// a clip of two screens stacked (a DS game's video: 320x480, its top screen above its bottom one): the top screen
+	// alone covers the box, not the middle of the two - half of each was the top screen's background on the owner's
+	// Thor, 2026-11-23. The top half red, the bottom half blue: a 4:3 box shows red only
+	{
+		const std::string clip2 = dir + "/video-test-ds.mp4";
+		const std::string mk2 = "ffmpeg -loglevel error -y -f lavfi -i color=c=red:s=64x48:r=30 -f lavfi -i color=c=blue:s=64x48:r=30 "
+			"-filter_complex vstack -t 1 -pix_fmt yuv444p -c:v libx264 -qp 0 '" + clip2 + "'";
+		CHECK(system(mk2.c_str()) == 0, "the two-screen clip couldn't be made");
+		VideoPlayer vd;
+		CHECK(vd.open(clip2, 64, 48, 1.0f), "open two-screen");
+		std::vector<uint32_t> p3;
+		int w3 = 0, h3 = 0;
+		uint64_t sr3 = 0;
+		bool g3 = false;
+		for (int i = 0; i < 300 && !(g3 = vd.take(sr3, p3, w3, h3)); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		CHECK(g3 && w3 == 64 && h3 == 48, "two-screen frame %dx%d", w3, h3);
+		if (g3)
+		{
+			int blue = 0;
+			for (uint32_t q : p3) if ((q & 255) > 128 && ((q >> 16) & 255) < 128) blue++;
+			CHECK(blue == 0, "a two-screen clip shows its bottom screen: %d of %zu pixels blue", blue, p3.size());
+		}
+		vd.close();
+	}
+
 	// uploadXRGB = upload of the same picture as RGBA: pixels, runs, opaque, the solid interior
 	SoftBackend be(64, 48);
 	const int W = 7, H = 5;

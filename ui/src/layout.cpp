@@ -275,7 +275,7 @@ namespace banana
 		}
 		static size_t cacheBytes(const ShapeTex& t) { return t.bytes; }
 		static size_t cacheBytes(const TextTex& t) { return t.bytes; }
-		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; size_t bytes = 0; float boxScale = 0; };	// placed in the box (device px); used: useTick when last drawn; boxScale: a sway pose's px a mm
+		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; size_t bytes = 0; float boxScale = 0; int bw = 0, bh = 0; };	// (bw, bh: the element's size it was made for, device px)	// placed in the box (device px); used: useTick when last drawn; boxScale: a sway pose's px a mm
 		static size_t cacheBytes(const ImgTex& t) { return t.bytes; }
 		static size_t texBytes(const rnds::TexPtr& t) { return t ? (size_t)t->w * t->h * (t->alpha ? 1 : 4) : 0; }
 		std::map<std::string, ImgTex> images;	// by key (src, fit, size ...)
@@ -1390,8 +1390,19 @@ namespace banana
 				auto lt = latest.find(made);
 				if (lt != latest.end()) it = images.find(lt->second);
 				if (it != images.end()) it->second.used = ++useTick;
+				// (a game's 3D box - tens of ms on a picture worker - only once the selection rests on it, 150 ms: scrolling
+				// fast it was made for every game passed, and the shelf's covers waited behind those - covers came late on
+				// the owner's Thor, 2026-11-23. The box held meanwhile is the last one shown, or none)
+				const bool boxWait = box3d && fx.box.compare(0, 6, "ready:") != 0 && fx.box.compare(0, 5, "none:") != 0 &&
+					(now - movedAt < 150 || std::fabs(scroll - (float)cursor()) > 0.002f);	// (a move, not a list just entered)
+				if (boxWait)
+				{
+					// (a frame again when it may start: 150 ms after the move, or soon while the shelf still eases)
+					const double wake = std::max(16.0, 150 - (now - movedAt));
+					boxWakeIn = boxWakeIn < 0 ? wake : std::min(boxWakeIn, wake);
+				}
 				std::lock_guard<std::mutex> l(m->jm);
-				if (!pending.count(key) && pendingSrc.count(made) < 4)
+				if (!boxWait && !pending.count(key) && pendingSrc.count(made) < 4)
 				{
 					pending.insert(key);
 					pendingSrc.insert(made);
@@ -1476,6 +1487,14 @@ namespace banana
 		// a fitted picture into a box of iw x ih device px at x, y (scaled when it was made for another size)
 		void drawFitted(const ImgTex& im, float x, float y, int iw, int ih, const rnds::Color& tint)
 		{
+			// (made for this element's size: where it sat, at its own size - as drawn at rest. Taking it as centred stretched the Thor's box, set against its element's left edge, a fifth
+			// wider for as long as it faded from one game to the next: the owner's Thor, 2026-11-23)
+			if (im.bw == iw && im.bh == ih)
+			{
+				m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+				return;
+			}
+			// (made for another size - an element growing, the same picture meanwhile -: stretched to it, as before)
 			float kx = iw / std::max(1.0f, im.w + 2 * im.ox), ky = ih / std::max(1.0f, im.h + 2 * im.oy);
 			m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
 		}
@@ -2427,7 +2446,7 @@ namespace banana
 				if (!out.empty())	// (a sway pose not made: no picture)
 				{
 					it.tex = m->be->upload(out, fx.blur > 0 && (out.w < fullW || out.h < fullH));
-					it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH;
+					it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH; it.bw = j.w; it.bh = j.h;
 				}
 			}
 			{
@@ -2728,9 +2747,15 @@ namespace banana
 	{
 		d->videoAlone = false;
 		if (d->launchAt >= 0) return false;
-		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; return false; }
+		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; swipeX = x; swiped = 0; downAt = d->now; return false; }
 		if (!mDown) return false;
 		mDown = false;
+		// (a swipe: the selection moved with the finger, nothing tapped. A quick flick that didn't reach a game's width:
+		// one game on, the way it went)
+		if (swiped) { swiped = 0; return true; }
+		if (screen == downScreen && screen == 1 && (mView == rnds::UI::LIBRARY || mView == rnds::UI::HOME) && d->now - downAt < 300 &&
+			std::fabs(x - downX) > 40 * d->s && std::fabs(x - downX) > 2 * std::fabs(y - downY))
+			return press(x < downX ? rnds::UI::RIGHT : rnds::UI::LEFT);
 		if (screen != downScreen || std::fabs(x - downX) > 24 * d->s || std::fabs(y - downY) > 24 * d->s) return false;
 		// the topmost thing under the finger: the last drawn
 		for (auto it = d->hits.rbegin(); it != d->hits.rend(); ++it)
@@ -2776,7 +2801,20 @@ namespace banana
 		return false;
 	}
 
-	bool LayoutMenu::touchMove(int, float, float) { return false; }
+	// a finger moving on the bottom screen in a list (the games, the systems): the selection follows it, one entry for
+	// each shelf step it moves (left: the next one, as the shelf slides that way), as long as it moves more across than
+	// up and down. The owner's Thor, 2026-11-23: "you should be able to swipe between games on the bottom screen"
+	bool LayoutMenu::touchMove(int screen, float x, float y)
+	{
+		if (!mDown || screen != downScreen || screen != 1 || d->launchAt >= 0) return false;
+		if (mView != rnds::UI::LIBRARY && mView != rnds::UI::HOME) return false;
+		if (!swiped && std::fabs(x - downX) < 2 * std::fabs(y - downY)) return false;
+		const float step = 128 * d->s;	// (the Thor OLED shelf's tile pitch, 248 of its 1240 px, on a 640 px panel: the games move with the finger)
+		bool moved = false;
+		while (x - swipeX <= -step) { swipeX -= step; moved |= press(rnds::UI::RIGHT); swiped++; }
+		while (x - swipeX >= step) { swipeX += step; moved |= press(rnds::UI::LEFT); swiped++; }
+		return moved;
+	}
 
 	void LayoutMenu::update(double t)
 	{

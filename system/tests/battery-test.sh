@@ -78,12 +78,13 @@ S=$T/saver; mkdir -p "$S"
 for t in handheld notify backlight; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1" = get ] && echo 600\nexit 0\n' "$t" "$S" > "$S/$t"; chmod +x "$S/$t"; done
 sv() { BANANA_LIBEXEC="$S" BANANA_NOW=$NOW sh "$L/battery" "$@"; }
 printf 'battery_saver = off\nleds = blue\n' > "$T/data/settings.conf"; echo 12 > "$B/capacity"; echo Discharging > "$B/status"
+echo "600 400" > "$T/data/backlight"     # (the owner's own levels; the stand-in's "get" says 600, as a profile's push would)
 sv saver-check; [ -f "$T/run/saver" ] && bad "saver on with the setting off"
 printf 'battery_saver = 20\nleds = blue\n' > "$T/data/settings.conf"; echo 25 > "$B/capacity"
 sv saver-check; [ -f "$T/run/saver" ] && bad "saver on at 25 % for a 20 % level"
 echo 20 > "$B/capacity"; NOW=$((NOW + 120)); sv sample
 [ -f "$T/run/saver" ] || bad "saver not on at 20 % (from sample)"
-grep -qx "handheld leds off" "$S/calls" && grep -q "^notify --icon battery Battery saver on" "$S/calls" && grep -qx "backlight push saver 300 300" "$S/calls" || bad "saver on: $(tr '\n' '|' < "$S/calls")"
+grep -qx "handheld leds off" "$S/calls" && grep -q "^notify --icon battery Battery saver on" "$S/calls" && grep -qx "backlight push saver 300 200" "$S/calls" || bad "saver on: $(tr '\n' '|' < "$S/calls")"
 [ "$(cat "$T/run/refresh-ask" 2>/dev/null)" = 60 ] || bad "saver on: no 60 Hz asked"
 mkdir -p "$T/g"; printf '#!/bin/sh\necho "perf $*" >> "%s/calls"\n' "$S" > "$T/g/perf"; chmod +x "$T/g/perf"
 BANANA_PERF="$T/g/perf" sh "$L/game.d/32-saver" start psx /roms/a.chd; grep -qx "perf powersave" "$S/calls" || bad "a game's start in saver: no powersave"
@@ -94,6 +95,15 @@ sv saver-check; [ ! -f "$T/run/saver" ] && grep -qx "handheld leds blue" "$S/cal
 echo 0 > "$T/sys/class/power_supply/qcom-battmgr-usb/online"; echo Discharging > "$B/status"; echo 72 > "$B/capacity"
 # ROCKNIX's route: the menu's start script puts the kept limit in force at each boot too
 grep -q '^/usr/libexec/banana/battery limit' rocknix/packages/ui/banana-frontend/sources/start_banana.sh || bad "start_banana.sh doesn't apply the charge limit"
+# the owner's level, not what a screen shows: one a game darkened (0 now) still gets half its own; none kept: left alone
+rm -f "$T/run/saver"; : > "$S/calls"; echo "800 0" > "$T/data/backlight"; echo 20 > "$B/capacity"
+sv saver-check; grep -qx "backlight push saver 400 -" "$S/calls" || bad "saver from the kept levels: $(tr '\n' '|' < "$S/calls")"
+# two checks at once (the menu's sample and bananad's): one push, one notice
+rm -f "$T/run/saver"; : > "$S/calls"
+printf '#!/bin/sh\necho "backlight $*" >> "%s/calls"\nsleep 0.5\nexit 0\n' "$S" > "$S/backlight"
+sv saver-check & sv saver-check; wait
+[ "$(grep -c '^backlight push' "$S/calls")" = 1 ] && [ "$(grep -c '^notify' "$S/calls")" = 1 ] || bad "two checks at once: $(tr '\n' '|' < "$S/calls")"
+rm -f "$T/run/saver"; echo 72 > "$B/capacity"
 # no battery (a handheld on mains, or a kernel without the driver): nothing printed, nothing written
 rm -rf "$T/data"; mkdir -p "$T/none"
 [ -z "$(BANANA_SYS="$T/none" bt info)" ] || bad "info without a battery"

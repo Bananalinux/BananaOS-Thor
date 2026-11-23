@@ -117,10 +117,12 @@ set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 90 ] && [
 # a game's start lets go of what the menu can make again (letGoForGame, the "trim" op): the boxes and texts, and the
 # pictures not on the screens (those on them stay: the menu comes back as it was, not with its covers popping in) - so
 # the screens drawn after it are the same pixels as before it
+# (the resting game's box sways from poses a worker draws: three real seconds and a frame first, so every pose is made
+# before the first picture; otherwise one finished between the two pictures and the top screen changed, about one run in six)
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-trim-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; frame; press right; wait 1200; frame; press right; wait 1200; shot pre; mem; trim; mem; shot post" \
+    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; frame; press right; wait 1200; frame; press right; wait 1200; sleep 3000; frame; shot pre; mem; trim; mem; shot post" \
     2> "$OUT/thor-trim.log" || { echo "FAIL thor-trim: banana-ui exited $?"; fail=1; }
 trimmed=$(grep -o 'layout images [0-9]*.*texts [0-9]*' "$OUT/thor-trim.log" | sed -E 's/layout images ([0-9]+).*shapes ([0-9]+).*texts ([0-9]+)/\1 \2 \3/' | tr '\n' ' ')
 set -- $trimmed

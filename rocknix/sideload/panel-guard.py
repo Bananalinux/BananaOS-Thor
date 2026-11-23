@@ -7,9 +7,13 @@
 # Every SAMPLE seconds it takes a tiny grab of each panel (grim at 1/16 scale) and compares it with the last one:
 #   - a panel whose picture hasn't changed for STILL seconds, with no input meanwhile, has its backlight turned to 0;
 #   - it comes back (the brightness it had) on any input from any device, or when its picture changes.
-# The top panel (DSI-2) isn't grabbed while a full-screen app runs on it (Artemis, RetroArch, BananaDS, DraStic,
-# Legcord): a grab then has wedged the panel. Its stand-in then is input: none for APP_IDLE seconds and its backlight
-# goes to 0 too, back on the next input.
+# The top panel (DSI-2) gets NO backlight writes at all: on 2026-11-23 the guard turned it off during a 120 fps
+# Artemis stream and 16 s later the panel wedged ("enc38 frame done timeout"; every brightness command after it
+# failed; only a reboot cleared it). Its brightness is a DSI command (0x51) to a command-mode panel that is busy
+# taking frames. The top panel's guards are drawn black instead: the menu's screensaver (60 s on a Thor) and Artemis'
+# own idle dimming. This guard only watches it: still under the menu, or idle under a full-screen app for APP_IDLE,
+# is logged (a missing guard to fix), never acted on. It isn't grabbed while a full-screen app runs on it either (a
+# grab then has wedged it too).
 # Logs to /run/panel-guard.log. Stopping it (SIGTERM) gives every panel its brightness back.
 import glob, hashlib, os, select, signal, subprocess, sys, time
 
@@ -58,6 +62,10 @@ class Panel:
         self.name, self.bl = name, backlight_of(name)
         self.hash, self.since, self.saved = None, time.monotonic(), None  # saved: the brightness while dimmed
     def dim(self, why):
+        if self.name == "DSI-2":
+            # (watched only: see the top of this file)
+            if self.saved is None: log("%s: would be dark (%s); left to the menu's screensaver / the app" % (self.name, why)); self.saved = -1
+            return
         if self.saved is not None or not self.bl: return
         cur = rd(self.bl + "/brightness")
         if cur is None or cur == 0: return
@@ -66,6 +74,7 @@ class Panel:
             log("%s: backlight off (%s; was %d)" % (self.name, why, cur))
     def wake(self, why):
         if self.saved is None: return
+        if self.saved == -1: self.saved = None; return
         # (the brightness someone set meanwhile wins: only ours, 0, is undone)
         if rd(self.bl + "/brightness") == 0: wr(self.bl + "/brightness", self.saved)
         log("%s: backlight back (%s; %d)" % (self.name, why, self.saved))

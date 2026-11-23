@@ -1990,6 +1990,7 @@ namespace banana
 	Settings::Result Settings::press(Key k)
 	{
 		if (lkHeld) { page = LOCK; mOpen = true; return pressLock(k); }	// (stream D: the lock asked, whatever page was opened over it)
+		childCheck();
 		if (lkChild && mOpen) { page = LOCK; return pressLock(k); }	// (stream D: a child's handheld: Settings behind the lock)
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
@@ -3207,6 +3208,7 @@ namespace banana
 	void Settings::renderPage()
 	{
 		marqueeFrame();
+		childCheck();
 		if (lkHeld || lkChild) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
 		if (hotAsk) { renderHotAsk(); return; }
 		if (langPick >= 0) { renderLangPick(); return; }

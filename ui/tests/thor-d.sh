@@ -246,6 +246,14 @@ td_check child "lock: Settings asked for on a child's handheld"
 td_check child "lockstate: held=0 open=0"
 td_check child "lock: right"
 td_check child "System|A child's handheld|child|"
+# a page opened another way than Settings' list (here Notices, by name, as a tile or the launch file opens Files)
+# asks too, once per opening, then shows that page; the quick menu doesn't ask
+td_run child-files "noticespage; lockstate; press select; lockstate; noticespage; press up; press down; press a; press b; press start; lockstate; shot chf"
+[ "$(grep -c "lock: Settings asked for on a child's handheld" "$OUT/thor-d-child-files.log")" = 2 ] || { echo "FAIL thor-d: a page opened on a child's handheld without the lock"; fail=1; }
+td_check child-files "lockstate: held=0 open=0"
+td_check child-files "lock: right"
+td_run child-quick "quick; lockstate"
+td_not child-quick "Settings asked for"
 sed -i '/^child/d' "$Td/data/settings.conf"; rm -f "$Td/data/lock.conf"
 td_run child-off "section System; rowkey child; rowstate"
 td_not child-off "Settings asked for"

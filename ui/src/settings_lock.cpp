@@ -75,7 +75,7 @@ namespace banana
 				{
 					if (log) log("lock: right");
 					if (lkMode == 0) { lkHeld = false; page = LIST; mOpen = false; return CLOSED; }
-					if (lkMode == 4) { lkChild = false; page = LIST; lkMsg.clear(); return MOVED; }	// (a child's handheld: Settings, now)
+					if (lkMode == 4) { lkChild = false; lkPassed = true; page = lkBack; lkMsg.clear(); return MOVED; }	// (a child's handheld: Settings, now)
 					lkMode = 2; lkMsg.clear();
 					return MOVED;
 				}
@@ -185,7 +185,26 @@ namespace banana
 		lkSeq.clear(); lkFirst.clear(); lkMsg.clear();
 		lkMode = 4;
 		lkChild = true;
+		lkBack = page == LOCK ? LIST : page;	// (the page asked for, opened after the lock)
 		page = LOCK;
 		if (log) log("lock: Settings asked for on a child's handheld");
+	}
+
+	// any way Settings opens (the list, Files' and Bshare's tiles, a page named by the launch file) on a child's
+	// handheld asks for the lock once per opening; the quick menu is the child's (brightness, volume, the game's
+	// options). The setting is looked at once every 2 s at most
+	void Settings::childCheck()
+	{
+		if (!lkSeen) { lkSeen = true; lkPassed = false; }
+		if (lkChild || lkPassed || lkHeld || page == QUICK || page == LOCK) return;
+		timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		const double t = ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+		if (t - lkChildLooked >= 2000)
+		{
+			lkChildLooked = t;
+			lkChildOn = getConfValue(data + "/settings.conf", "child", "off") == "on" && lockSet();
+		}
+		if (lkChildOn) childGate();
 	}
 }

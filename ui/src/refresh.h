@@ -11,6 +11,8 @@ namespace banana
 	// the index in modes of the one of size w x h nearest to want Hz (the first of equals), -1 when none has that size
 	// or want is 0
 	int pickRefresh(const std::vector<ModeRate>& modes, int w, int h, int want);
+	// the mode for want Hz now (0: the panel's own, autoAt), of the size w x h: the menu's check while it runs
+	int chooseRefresh(const std::vector<ModeRate>& modes, int autoAt, int w, int h, int want);
 	// the refresh settings.conf asks of the top screen (dataDir's, else BANANA_DATA's, else /data/banana's): 0 for auto
 	int refreshWanted(const std::string& dataDir = "");
 	// Display & sound > Games on the monitor when docked (settings.conf games_on_monitor: on, off; the same file)

@@ -82,6 +82,12 @@ namespace banana
 			{ "color_filter", "off", TEXT, nullptr, 0, 0 },
 			{ "refresh_top", "auto", TEXT, nullptr, 0, 0 },
 			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
+			{ "screens", "both", TEXT, nullptr, 0, 0 },
+			{ "docked_screens", "on", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_top", "none", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_bottom", "none", TEXT, nullptr, 0, 0 },
+			{ "refresh", "auto", TEXT, nullptr, 0, 0, false, true },
+			{ "text_size", "normal", TEXT, nullptr, 0, 0 },	// (refresh.<system>: the top screen's rate in its games, refresh-for)
 			// (stream B: its keys)
 			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
 			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },

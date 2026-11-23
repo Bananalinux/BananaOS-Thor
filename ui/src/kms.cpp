@@ -303,6 +303,7 @@ namespace banana
 			}
 			// panels still dark (the boot): both lit at once; else (lit, or the driver won't) as always
 			if (!lightBoth() && !handOver) restore();
+			panelType = type;
 			if (!handOver) openExternal(type);
 			return true;
 		}
@@ -617,6 +618,14 @@ namespace banana
 			return;
 		}
 		ext = new Ext(x);
+	}
+
+	bool Display::checkExternal(bool connected)
+	{
+		if (sdl || fd < 0 || handOver) return false;
+		if (connected && !ext) { openExternal(panelType); return ext != nullptr; }
+		if (!connected && ext) { closeExternal(); return true; }
+		return false;
 	}
 
 	void Display::closeExternal()

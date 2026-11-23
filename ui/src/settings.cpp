@@ -1,5 +1,6 @@
 #include <ctime>
 #include "settings.h"
+#include "screens.h"
 #include "settings_draw.h"
 #include "settings_curl.h"
 #include "recorder.h"
@@ -1200,6 +1201,50 @@ namespace banana
 				{ "The panel's", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
 		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
 			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor")	// (Screens in the menu: both, or the top one alone with the bottom dark; games go by Bottom screen in games)
+			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or the top one alone with the bottom dark: saves battery. Games have their own row.", menu, "screens",
+				{ "Both", "Top only" }, { "both", "top" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (an external display on the USB-C port: kms.cpp's openExternal, screens.h's applyDocked)
+		{
+			add("Display & sound", "picture", "Handheld screens when docked", "With a monitor or TV on the USB-C port: the handheld's own screens lit, dimmed or dark.", menu, "docked_screens",
+				{ "Lit", "Dim", "Dark" }, { "on", "dim", "off" });
+		}
+		if (board_() == "thor")	// (A11: your own pictures behind the screens, from banana/wallpapers on the card; screens.h)
+		{
+			std::vector<std::string> pics;
+			if (DIR* d = opendir((data + "/wallpapers").c_str()))
+			{
+				while (dirent* e = readdir(d))
+				{
+					std::string n = e->d_name, x = n.size() > 4 ? n.substr(n.size() - 4) : "";
+					for (auto& ch : x) ch = (char)tolower(ch);
+					if (n[0] != '.' && (x == ".png" || x == ".jpg" || x == "jpeg")) pics.push_back(n);
+				}
+				closedir(d);
+			}
+			std::sort(pics.begin(), pics.end());
+			std::vector<std::string> names = { "None" }, values = { "none" };
+			for (auto& p : pics) { names.push_back(p.substr(0, p.find_last_of('.'))); values.push_back(p); }
+			add("Display & sound", "picture", "Top wallpaper", "A picture of your own behind the top screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_top", names, values);
+			add("Display & sound", "picture", "Bottom wallpaper", "A picture of your own behind the bottom screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_bottom", names, values);
+		}
+		if (board_() == "thor")	// (A3: the top screen's rate per system in games, refresh.<system>: refresh-for in the launchers)
+		{
+			add("Display & sound", "picture", "Refresh rate in games", "The top screen's refresh rate for each system's games. A game's own, from the quick menu, comes first.", "", "refreshgames", {}, {}, Item::PAGE);
+			const char* RG = "Refresh rate in games";
+			struct { const char* id; const char* name; } sy[] = { { "nds", "Nintendo DS" }, { "3ds", "Nintendo 3DS" }, { "gba", "Game Boy Advance" }, { "gbc", "Game Boy Color" },
+				{ "gb", "Game Boy" }, { "nes", "NES" }, { "snes", "Super Nintendo" }, { "megadrive", "Mega Drive" }, { "n64", "Nintendo 64" }, { "psx", "PlayStation" },
+				{ "psp", "PSP" }, { "gameandwatch", "Game & Watch" } };
+			for (auto& s : sy)
+				add(RG, "picture", s.name, "Its own: the rate its emulator picks. 120 Hz is smoother where the emulator runs at it; 60 Hz saves battery.", menu,
+					(std::string("refresh.") + s.id).c_str(), { "Its own", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
+		}
+		if (board_() == "thor")	// (A10, partly: Text size; the explanations on the top screen, helpFit's sizes)
+		{
+			add("Display & sound", "picture", "Text size", "How large the explanations on the top screen are. Large ones step down where a long one wouldn't fit.", menu, "text_size",
+				{ "Normal", "Large" }, { "normal", "large" });
+			textLarge = getConfValue(menu, "text_size", "normal") == "large";
+		}
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
 			for (auto& it : items)
 				if (it.kind == Item::BRIGHTNESS)
@@ -1560,6 +1605,9 @@ namespace banana
 		if (it.kind == Item::BRIGHTNESS)
 		{
 			int pm = atoi(v.c_str()), i = it.key == "bottom" ? 1 : 0;
+			// (through the backlight tool where the image has it: it keeps banana/backlight and ROCKNIX's levels, and a
+			// level pushed for a while is put back over the owner's new one at its pop; stream A, screens.h)
+			if (backlightRun("set", i ? "1" : "0", std::to_string(pm))) return;
 			std::string b = std::string("/sys/class/backlight/") + BACKLIGHT[i];
 			int max = atoi(readLine(b + "/max_brightness").c_str());
 			if (max > 0) std::ofstream(b + "/brightness") << std::max(1, (max * pm + 500) / 1000) << "\n";
@@ -1630,6 +1678,9 @@ namespace banana
 		if (it.key == "ssh") spawn("/usr/libexec/banana/ssh", v == "on" ? "up" : "down");
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
+		if (it.key == "screens") applyMenuScreens(data);
+		if (it.key == "text_size") textLarge = v == "large";
+		if (it.key == "wallpaper_top" || it.key == "wallpaper_bottom") loadWallpapers(data);	// (the layout's wall.top / wall.bottom)	// (Screens in the menu: the bottom one dark or lit now, screens.h)
 		// (stream B: what its rows do when changed)
 		if (it.key == "charge_limit" && !batteryToolPath().empty()) spawn(batteryToolPath().c_str(), "limit", v.c_str());
 		// (stream C: what its rows do when changed)
@@ -1689,6 +1740,7 @@ namespace banana
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
 				// (stream A: its sub-pages)
 				{ "nightlight", "Night light" },
+				{ "refreshgames", "Refresh rate in games" },
 				// (stream B: its sub-pages)
 				// (stream C: its sub-pages)
 				{ "pads", "Pads" },
@@ -3133,7 +3185,8 @@ namespace banana
 	// never cut. Returns false when it doesn't fit even at 16 (then cut with an ellipsis: ui/tests checks every row)
 	bool Settings::helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const
 	{
-		static const float SIZES[] = { 20, 18, 16 };
+		static const float NORMAL[] = { 20, 18, 16 }, LARGE[] = { 26, 23, 20, 18, 16 };	// (Large: stream A's Text size)
+		const std::vector<float> SIZES = textLarge ? std::vector<float>(LARGE, LARGE + 5) : std::vector<float>(NORMAL, NORMAL + 3);
 		rnds::TextStyle st;
 		st.font = B ? B : R;	// (as wrapped() draws it)
 		lines = 0;

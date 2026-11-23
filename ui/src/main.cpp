@@ -14,6 +14,8 @@
 
 #include "screenshot.h"
 #include "nightlight.h"
+#include "screens.h"
+#include "saver.h"
 #include "../rnds/RndsUI.h"
 #include "input.h"
 #include <linux/input.h>
@@ -1193,6 +1195,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings::useSystemsList(o.systems);
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
+	applyMenuScreens(o.data);	// (stream A: Screens in the menu, as the menu's start does it)
+	loadWallpapers(o.data);	// (stream A: your own pictures behind the Thor's screens)
 	settings.screenshot = [&] { std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, "", "", pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); };	// (stream A: the quick menu's tile)
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
@@ -1342,6 +1346,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
 		// (stream A: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "quicktile") { std::string k; cs >> k; logf("quicktile %s: %s", k.c_str(), settings.quickSelect(k) ? "selected" : "no such tile"); }	// quicktile <name>: the quick menu's tile as quickstate names it
+		else if (op == "docked") { int v = 0; cs >> v; const char* rd = getenv("BANANA_RUN"); const char* sy = getenv("BANANA_SYS"); applyDocked(v != 0, o.data, rd && *rd ? rd : "/run/banana"); logf("docked %d (a monitor %s)", v, dpConnected(sy && *sy ? sy : "/sys") ? "connected" : "not connected"); }	// docked 0|1: as the main loop does when a monitor comes or goes
 		else if (op == "screenshot") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); if (settings.isOpen()) settings.render(); else { settle(); ui.render(); } std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, sy == "-" ? "" : sy, rm, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); }	// screenshot [system [rom]]: both screens in one picture (screenshot.h)
 		// (stream B: its script verbs, each "else if (op == ...) { ... }")
 		else if (op == "batterypage") { const bool ok = openPage(settings, "battery"); logf("batterypage %s: %s", ok ? "open" : "none", settings.batteryState().c_str()); }	// Sleep & power > Battery
@@ -2940,6 +2946,8 @@ int main(int argc, char** argv)
 	// combination may: screenshot.h)
 	auto takeScreenshotNow = [&]() { std::string pth; const std::string m = takeScreenshot(&disp, be, !gameRomPath.empty(), o.roms, gameRomPath.empty() ? "" : playing.shelf, gameRomPath, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); bsNotice.show(m, pth.empty() ? "" : "In " + pth.substr(0, pth.find_last_of('/')) + ".", pth.empty() ? 2 : 1, pth.empty() ? 0xffb340 : 0x6fdc87, nowMs()); dirty = true; };
 	settingsView.screenshot = takeScreenshotNow;
+	applyMenuScreens(o.data);	// (stream A: Screens in the menu, top only: the bottom one dark from the start)
+	loadWallpapers(o.data);	// (stream A: your own pictures behind the Thor's screens)
 	notices::Center noticeCenter;	// what tools posted with notify (notices.h): one at a time on the top screen
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
@@ -3093,19 +3101,20 @@ int main(int argc, char** argv)
 	};
 	auto handle = [&](const InputEvent& ev)
 	{
-		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
-		if (!home.on)
+		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release); over a held game
+		// too (saver.h: the Home button there wakes it and brings the game back)
 		{
 			const bool down = ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN;
 			if (saver.on)
 			{
-				if (down)
+				const SaverInput si = saverInput(true, down, isHome(ev.code), home.on);
+				if (si.wake)
 				{
 					saverOff(ev.type == InputEvent::PRESS ? "a button" : "a touch");
-					saver.swallow = ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
+					saver.swallow = si.swallow && ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
 					saver.swallowTouch = ev.type == InputEvent::TOUCH_DOWN;
 				}
-				return;
+				if (si.swallow) return;
 			}
 			if (ev.type == InputEvent::RELEASE && saver.swallow != Key::NONE && ev.key == saver.swallow) { saver.swallow = Key::NONE; return; }
 			if (saver.swallowTouch && (ev.type == InputEvent::TOUCH_MOVE || ev.type == InputEvent::TOUCH_UP))
@@ -3374,6 +3383,7 @@ int main(int argc, char** argv)
 			be.invalidate();
 		};
 		home.on = true; home.quick = quick; home.resume = home.end = false; home.pid = pid; home.rom = gameRomPath; home.next.clear();
+		saver.last = nowMs();	// (stream A: the screensaver's time over the held game starts now, not at the game's start)
 		home.told = nowMs();
 		// (a layout theme's "paused": the Thor's status bar says which game waits behind the menu)
 		rnds::pausedGame = quick ? "" : playing.title;
@@ -3441,6 +3451,7 @@ int main(int argc, char** argv)
 			if (settingsView.isOpen()) settingsView.close();
 		}
 		home.on = false;
+		saverOff("the game goes on");	// (stream A: the screensaver over a held game, gone with the menu)
 		rnds::pausedGame.clear();
 		input.grab(false);
 		if (held && !wasBorrowed) disp.giveBack();
@@ -4481,6 +4492,7 @@ int main(int argc, char** argv)
 		}
 
 		{ static NightLight night; static double nightAt = -1e9; if (nowMs() - nightAt >= 1000) { nightAt = nowMs(); night.load(o.data + "/settings.conf"); bool ch = false; for (int s = 0; s < 2; s++) { const NightTint nt = night.tint(s, nightNow()); if (nt != disp.tintOf(s)) { disp.setTint(s, nt); ch = true; } } int sx, sy; night.shiftAt(nightNow(), sx, sy); if (!disp.shiftIs(sx, sy)) { disp.setShift(sx, sy); ch = true; } if (ch) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } dirty = true; logf("night light: %d %d %d / %d %d %d", disp.tintOf(0).r, disp.tintOf(0).g, disp.tintOf(0).b, disp.tintOf(1).r, disp.tintOf(1).g, disp.tintOf(1).b); } } }	// (stream A: Night light, checked once a second; a change draws both screens again)
+		{ static double dockAt = -1e9; if (nowMs() - dockAt >= 2000) { dockAt = nowMs(); const char* sy = getenv("BANANA_SYS"); const char* rd = getenv("BANANA_RUN"); if (disp.checkExternal(dpConnected(sy && *sy ? sy : "/sys"))) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } dirty = true; logf("external display: %s", disp.external() ? "on" : "off"); } applyDocked(disp.external(), o.data, rd && *rd ? rd : "/run/banana"); } }	// (stream A: a monitor plugged in or out, every 2 s; docked: runDir/docked and the handheld's screens)
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{

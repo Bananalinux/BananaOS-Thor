@@ -41,7 +41,7 @@ mkdir -p "$Ta/sst"
 ${CXX:-g++} -std=c++17 -O1 -DSCREENSHOT_PURE -I"$HERE/src" -o "$Ta/sst/screenshot-test" "$HERE/tests/screenshot-test.cpp" "$HERE/src/screenshot.cpp" 2> "$OUT/thor-a-sst-build.log" &&
     "$Ta/sst/screenshot-test" "$Ta/sst" > "$OUT/thor-a-sst.log" 2>&1 && grep -q 'screenshot-test: all passed' "$OUT/thor-a-sst.log" ||
     { echo "FAIL thor-a (screenshot-test): $(tail -3 "$OUT/thor-a-sst-build.log" "$OUT/thor-a-sst.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
-ta_run shot "home 0; wait 600; shot pic; screenshot nds Banana Kart DS.nds; quick Banana Kart DS.nds; quickstate; press up; press a; quickstate"
+ta_run shot "home 0; wait 600; shot pic; screenshot nds Banana Kart DS.nds; quick Banana Kart DS.nds; quickstate; quicktile screenshot; press a; quickstate"
 ta_check shot 'screenshot: Screenshot saved: .*/screenshots/nds/Banana Kart DS-'
 ta_check shot 'quickstate: .* screenshot'
 ta_check shot 'screenshot: Screenshot saved: .*/screenshots/menu-'
@@ -93,7 +93,7 @@ ta_nl
 ta_run nlrgds "section Night light; rowstate" BANANA_BOARD=rgds
 ta_not nlrgds 'rowstate: .*|night_light|'
 # (and its tile in the quick menu over a game, before Screenshot)
-ta_check shot 'quickstate: .* night_light=off screenshot'
+ta_check shot 'quickstate: .* night_light=off .*screenshot'
 
 # A2: the Thor's brightness in ones under 10%: from 100% ten steps down is 9% (90 thousandths), the quick menu's
 # slider drawn at its level (the RG DS's ten tens as they were)
@@ -124,13 +124,13 @@ mkdir -p "$Ta/rft"
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/refresh-test" "$HERE/tests/refresh-test.cpp" "$HERE/src/refresh.cpp" 2> "$OUT/thor-a-rft-build.log" &&
     "$Ta/rft/refresh-test" "$Ta/rft" > "$OUT/thor-a-rft.log" 2>&1 && grep -q 'refresh-test: all passed' "$OUT/thor-a-rft.log" ||
     { echo "FAIL thor-a (refresh-test): $(tail -3 "$OUT/thor-a-rft-build.log" "$OUT/thor-a-rft.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
-ta_run refresh "section Display & sound; press up; press up; press up; rowstate; press right; rowstate"
+ta_run refresh "section Display & sound; rowkey refresh_top; rowstate; press right; rowstate"
 ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|The panel's|choice"
 ta_check refresh "rowstate: .*|Top screen refresh|refresh_top|.*|60 Hz|choice"
 grep -q '^refresh_top *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh): refresh_top = 60 wasn't kept"; fail=1; }
 sed -i '/^refresh_top/d' "$Ta/data/settings.conf"
-ta_run refreshrx "section Display & sound; press up; rowstate; press up; rowstate; press up; rowstate" BANANA_ROCKNIX=1
-ta_not refreshrx 'refresh_top'
+ta_run refreshrx "section Display & sound; rowkey refresh_top; rowstate" BANANA_ROCKNIX=1
+ta_check refreshrx 'rowkey refresh_top: no such row'
 
 # A8: OLED care's pixel shift. At 00:03 (BANANA_NOW + 180 s) the picture is one pixel to the right of its place:
 # the shot's column 0 black, the rest the unshifted picture's columns moved by one; off, at the same time, as it is
@@ -143,7 +143,7 @@ convert "$OUT/thor-a-shift-top.png" -crop 1919x1080+1+0 +repage "$Ta/rft/shifted
 convert "$OUT/thor-a-noshift-top.png" -crop 1919x1080+0+0 +repage "$Ta/rft/unshifted.png" 2>/dev/null
 [ "$(compare -metric AE "$Ta/rft/shifted.png" "$Ta/rft/unshifted.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (pixel shift): the picture isn't the same one pixel to the right"; fail=1; }
 [ "$(convert "$OUT/thor-a-shift-top.png" -crop 1x1080+0+0 -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ] || { echo "FAIL thor-a (pixel shift): the uncovered column isn't black"; fail=1; }
-ta_run shiftrow "section Display & sound; press up; press up; rowstate"
+ta_run shiftrow "section Display & sound; rowkey oled_shift; rowstate"
 ta_check shiftrow "rowstate: .*|Pixel shift|oled_shift|.*|choice"
 
 # (the stream's rows' help and hints fit their boxes at the Thor's screens, as ux.sh's helpcheck does for the RG DS)
@@ -162,3 +162,103 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/nightlight-test" "$HERE/tes
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests/external-test.cpp" "$HERE/src/panelfit.cpp" 2> "$OUT/thor-a-ext-build.log" &&
     "$Ta/rft/external-test" > "$OUT/thor-a-ext.log" 2>&1 && grep -q 'external-test: all passed' "$OUT/thor-a-ext.log" ||
     { echo "FAIL thor-a (external-test): $(tail -3 "$OUT/thor-a-ext-build.log" "$OUT/thor-a-ext.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# A4: Screens in the menu. Top only darkens the bottom screen now and at the menu's start (backlight off 1, through
+# the tool: a stand-in that logs here), Both lights it again where it was darkened; and the quick menu's Bottom screen
+# tile over a game whose system game.d/20-screens kept (gba): Auto, Lit, Dark in turn, kept as bottom_in_games.gba
+printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\n[ "$1" = off ] && touch "%s/run/backlight-off-$2"\n[ "$1" = on ] && rm -f "%s/run/backlight-off-$2"\nexit 0\n' "$Ta" "$Ta" "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
+rm -f "$Ta/backlight.log"
+ta_run screens "section Display & sound; rowkey screens; rowstate; press right; rowstate; press right; rowstate"
+ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Top only|choice'
+[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,on 1," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,on 1,'"; fail=1; }
+echo "screens = top" >> "$Ta/data/settings.conf"; rm -f "$Ta/backlight.log"
+ta_run screens2 "home 0; wait 100"
+sed -i '/^screens *=/d' "$Ta/data/settings.conf"
+grep -qx 'off 1' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (screens): top only didn't darken the bottom screen at the menu's start"; fail=1; }
+echo gba > "$Ta/run/screens-game"
+ta_run bottomtile "quick Banana Kart DS.nds; quickstate; quicktile bottom_screen; quickstate; press a; quickstate; press a; quickstate; press a; quickstate"
+rm -f "$Ta/run/screens-game" "$Ta/run/backlight-off-1"
+ta_check bottomtile 'quickstate: .* bottom_screen=auto'
+ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=on'
+ta_check bottomtile 'quickstate: sel=[0-9]* .* bottom_screen=off'
+grep -q '^bottom_in_games.gba *= *auto' "$Ta/data/settings.conf" || { echo "FAIL thor-a (bottom tile): bottom_in_games.gba isn't back at auto"; fail=1; }
+sed -i '/^bottom_in_games/d' "$Ta/data/settings.conf"
+# A2's rest: Settings' brightness through the tool (backlight set <screen> <level>), not /sys itself
+rm -f "$Ta/backlight.log"; echo "500 500" > "$Ta/data/backlight"
+ta_run brighttool "quick Banana Kart DS.nds; press left"
+grep -qx 'set 0 400' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (brightness): the backlight tool wasn't asked 'set 0 400' ($(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null))"; fail=1; }
+rm -f "$Ta/libexec/backlight" "$Ta/backlight.log"
+
+# A3's rest: the quick menu's Refresh rate tile over a game (where refresh-for is: a stand-in here) steps the
+# system's -> 60 -> 120 for this game, kept in per-game-refresh.conf for the launchers (refresh-for's own checks:
+# system/tests/refresh-for-test.sh)
+printf '#!/bin/sh\nexit 0\n' > "$Ta/libexec/refresh-for"; chmod +x "$Ta/libexec/refresh-for"
+rm -f "$Ta/data/per-game-refresh.conf"
+ta_run refreshtile "quick Banana Kart DS.nds; quickstate; quicktile refresh; press a; quickstate; press a; quickstate"
+rm -f "$Ta/libexec/refresh-for"
+ta_check refreshtile 'quickstate: sel=0 .* refresh=system'
+ta_check refreshtile 'quickstate: .* refresh=60'
+ta_check refreshtile 'quickstate: .* refresh=120'
+grep -qx 'Banana Kart DS.nds = 120' "$Ta/data/per-game-refresh.conf" 2>/dev/null || { echo "FAIL thor-a (refresh tile): per-game-refresh.conf has '$(cat "$Ta/data/per-game-refresh.conf" 2>/dev/null)'"; fail=1; }
+rm -f "$Ta/data/per-game-refresh.conf"
+
+# A8's rest: the screensaver over a game held under the Home menu: its input rule unit-tested (the Home menu
+# itself runs only with a game, not headless); the menu's own saver checks are run.sh's thor-saver
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/saver-test" "$HERE/tests/saver-test.cpp" 2> "$OUT/thor-a-svt-build.log" &&
+    "$Ta/rft/saver-test" > "$OUT/thor-a-svt.log" 2>&1 && grep -q 'saver-test: all passed' "$OUT/thor-a-svt.log" ||
+    { echo "FAIL thor-a (saver-test): $(tail -3 "$OUT/thor-a-svt-build.log" "$OUT/thor-a-svt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# A5's rest: docked. A monitor on a DisplayPort connector as sysfs says (a made-up /sys), and what docking does: the
+# menu keeps run/docked (bananad's "no idle sleep while docked" reads it), and the handheld's screens as Handheld
+# screens when docked says (dim: backlight push/pop "docked"; off: both off and on again), through a stand-in tool
+mkdir -p "$Ta/dsys/class/drm/card0-DP-1" "$Ta/dsys/class/drm/card0-DSI-1"
+echo connected > "$Ta/dsys/class/drm/card0-DP-1/status"; echo connected > "$Ta/dsys/class/drm/card0-DSI-1/status"
+printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\nexit 0\n' "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
+rm -f "$Ta/backlight.log" "$Ta/run/docked"
+echo "docked_screens = dim" >> "$Ta/data/settings.conf"
+ta_run dock "docked 1; docked 1" BANANA_SYS="$Ta/dsys"
+ta_check dock 'docked 1 (a monitor connected)'
+[ "$(cat "$Ta/run/docked" 2>/dev/null)" = dim ] || { echo "FAIL thor-a (docked): run/docked isn't kept ($(cat "$Ta/run/docked" 2>/dev/null))"; fail=1; }
+ta_run undock "docked 0" BANANA_SYS="$Ta/dsys"
+[ -e "$Ta/run/docked" ] && { echo "FAIL thor-a (docked): run/docked left after undocking"; fail=1; }
+sed -i '/^docked_screens/d' "$Ta/data/settings.conf"; echo "docked_screens = off" >> "$Ta/data/settings.conf"
+echo disconnected > "$Ta/dsys/class/drm/card0-DP-1/status"
+ta_run dock2 "docked 1; docked 0" BANANA_SYS="$Ta/dsys"
+ta_check dock2 'docked 1 (a monitor not connected)'
+[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "push docked 100 100,pop docked,off 0,off 1,on 0,on 1," ] ||
+    { echo "FAIL thor-a (docked): the tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)'"; fail=1; }
+sed -i '/^docked_screens/d' "$Ta/data/settings.conf"; rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/docked"
+ta_run dockrow "section Display & sound; rowkey docked_screens; rowstate"
+ta_check dockrow 'rowstate: .*|Handheld screens when docked|docked_screens|.*|Lit|choice'
+
+# A11: a picture of your own behind each screen (banana/wallpapers on the card, the data folder's): the top's set,
+# the top screen redder than without it (the picture dimmed behind the theme), the bottom one untouched; the row
+# lists the picture by its name
+mkdir -p "$Ta/data/wallpapers"; convert -size 400x300 xc:'#ff2020' "$Ta/data/wallpapers/sky.png" 2>/dev/null
+ta_nl; echo "wallpaper_top = sky.png" >> "$Ta/data/settings.conf"
+ta_run wall "home 0; wait 600; shot wall; section Display & sound; rowkey wallpaper_top; rowstate" TZ=UTC
+sed -i '/^wallpaper_/d' "$Ta/data/settings.conf"; rm -rf "$Ta/data/wallpapers"
+ta_check wall 'rowstate: .*|Top wallpaper|wallpaper_top|.*|sky|choice'
+wr0=$(convert "$OUT/thor-a-nl0-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+wr1=$(convert "$OUT/thor-a-wall-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+[ "${wr1:-0}" -gt $(( ${wr0:-0} + 40 )) ] 2>/dev/null || { echo "FAIL thor-a (wallpaper): the top screen isn't redder with the picture behind it ($wr0 -> $wr1)"; fail=1; }
+[ "$(compare -metric AE "$OUT/thor-a-wall-bot.png" "$OUT/thor-a-nl0-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (wallpaper): the bottom screen changed with the top's picture"; fail=1; }
+
+# A3: the per-system rate in games, Display & sound > Refresh rate in games: a system's row steps Its own -> 60 Hz and
+# keeps refresh.<system> for refresh-for (whose own reading of it is system/tests/refresh-for-test.sh)
+ta_run refreshsys "section Refresh rate in games; rowkey refresh.gba; rowstate; press right; rowstate"
+ta_check refreshsys 'rowstate: .*|Game Boy Advance|refresh.gba|.*|Its own|choice'
+ta_check refreshsys 'rowstate: .*|Game Boy Advance|refresh.gba|.*|60 Hz|choice'
+grep -q '^refresh.gba *= *60' "$Ta/data/settings.conf" || { echo "FAIL thor-a (refresh per system): refresh.gba = 60 wasn't kept"; fail=1; }
+sed -i '/^refresh\./d' "$Ta/data/settings.conf"
+
+# A10, partly: Text size Large: the top screen's explanations at 26 px where they fit, stepping down to the usual
+# sizes where a long one wouldn't (so nothing overflows that didn't at Normal); a page's top screen differs
+echo "text_size = large" >> "$Ta/data/settings.conf"
+ta_run helplarge "home 0; helpcheck"
+ta_run textlarge "section Display & sound; rowkey text_size; shot tlarge"
+sed -i '/^text_size/d' "$Ta/data/settings.conf"
+ta_run textnormal "section Display & sound; rowkey text_size; shot tnormal"
+[ "$(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log")" -gt 100 ] || { echo "FAIL thor-a (text size): few explanations at 26 px ($(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log"))"; fail=1; }
+[ "$(grep -c 'OVERFLOW' "$OUT/thor-a-helplarge.log")" = "$(grep -c 'OVERFLOW' "$OUT/thor-a-help.log")" ] || { echo "FAIL thor-a (text size): Large overflows where Normal doesn't"; fail=1; }
+[ "$(compare -metric AE "$OUT/thor-a-tlarge-top.png" "$OUT/thor-a-tnormal-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the top screen's explanation"; fail=1; }

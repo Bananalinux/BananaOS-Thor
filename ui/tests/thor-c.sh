@@ -185,3 +185,23 @@ grep -qx 'pad_first = plugged' "$Tc/data/settings.conf" || { echo "FAIL thor-c (
 sed -i '/^pad_first *=/d' "$Tc/data/settings.conf"
 tc_run pads-rgds "home 0; section System; rowkey pads" BANANA_BOARD=rgds
 tc_check pads-rgds 'rowkey pads: no such row'
+
+# C2's remapper: Pads > Remap buttons, over a held game (remap <system> <rom> stands in for the Home button's menu):
+# the game's own scope first, then the systems; a change written to remap.conf as game.d/42-remap reads it; Y puts a
+# scope back (its line gone); B back to the list
+rm -f "$Tc/data/remap.conf"
+tc_run remap "home 0; section Pads; rowkey remap_page; rowstate; remap snes /roms/snes/Mario.sfc; remapstate; press right; remapstate; press down; press left; remapstate; shot remap; \
+press r; remapstate; press right; remapstate; press l; remapstate; press y; remapstate; press b; remapstate"
+tc_check remap 'rowstate: row sel=[0-9]* Pads|Remap buttons|remap_page|||page'
+tc_check remap 'remapstate: scope=snes/Mario.sfc row=0 $'
+tc_check remap 'remapstate: scope=snes/Mario.sfc row=0 A (right)>B (bottom);'
+tc_check remap 'remapstate: scope=snes/Mario.sfc row=1 A (right)>B (bottom);B (bottom)>A (right);'
+tc_check remap 'remapstate: scope=nds row=1 B (bottom)>X (top);'
+tc_check remap 'remapstate: scope=snes/Mario.sfc row=1 $'
+tc_check remap 'remapstate: closed'
+grep -qx 'nds 304=307' "$Tc/data/remap.conf" && ! grep -q '^snes/Mario.sfc' "$Tc/data/remap.conf" ||
+    { echo "FAIL thor-c (remap): remap.conf: $(tr '\n' '|' < "$Tc/data/remap.conf")"; fail=1; }
+tc_run remap-rocknix "home 0; section Pads; rowkey remap_page; rowkey pad_first; rowkey pad_1" BANANA_ROCKNIX=1
+tc_check remap-rocknix 'rowkey remap_page: no such row'
+tc_check remap-rocknix 'rowkey pad_first: no such row'
+tc_check remap-rocknix 'rowkey pad_1: selected'

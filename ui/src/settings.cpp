@@ -501,6 +501,7 @@ namespace banana
 	// system: what runs while Settings' own choice (core.<system>) isn't made
 	static std::string g_systemsList;
 	void Settings::useSystemsList(const std::string& path) { g_systemsList = path; }
+	std::string Settings::systemsListPath() { return g_systemsList; }	// (stream C: the Remap page's systems)
 	static std::string systemsCore(const std::string& systemsConf, const std::string& id)
 	{
 		std::string out;
@@ -1234,8 +1235,13 @@ namespace banana
 		{
 			add(S, "gamepad", "Pads", "The pads there now, and which one plays first.", "", "pads", {}, {}, Item::PAGE);
 			for (int i = 0; i < 4; i++) add("Pads", "gamepad", ("Pad " + std::to_string(i + 1)).c_str(), "The pads in the order they came: the Thor's own first, then each plugged in or paired.", "", ("pad_" + std::to_string(i + 1)).c_str(), { "None" }, { "" }, Item::INFO);
-			add("Pads", "gamepad", "First player", "Who is player 1 in RetroArch's games when a second pad is there.", menu, "pad_first", { "The Thor's own", "A plugged-in pad" }, { "builtin", "plugged" });
-			items.back().hints = { "The Thor's own pad is player 1, a plugged-in one player 2.", "A plugged-in pad is player 1, the Thor's own player 2 (the Thor on a stand, a pad in the hand)." };
+			// (both BananaOS's own launchers' and hooks': ROCKNIX's InputPlumber owns the pad there)
+			if (!getenv("BANANA_ROCKNIX"))
+			{
+				add("Pads", "gamepad", "Remap buttons", "Any button as any other, for a system's games or one game.", "", "remap_page", {}, {}, Item::PAGE);
+				add("Pads", "gamepad", "First player", "Who is player 1 in RetroArch's games when a second pad is there.", menu, "pad_first", { "The Thor's own", "A plugged-in pad" }, { "builtin", "plugged" });
+				items.back().hints = { "The Thor's own pad is player 1, a plugged-in one player 2.", "A plugged-in pad is player 1, the Thor's own player 2 (the Thor on a stand, a pad in the hand)." };
+			}
 			padsRefresh();
 		}
 		if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
@@ -1702,6 +1708,7 @@ namespace banana
 			// (stream C: its PAGE rows that open a page of their own)
 			if (it.key == "controls_page") { openControls(); return MOVED; }
 			if (it.key == "pads") padsRefresh();	// (the pads there now; the page opens as any sub-page)
+			if (it.key == "remap_page") { openRemap(); return MOVED; }
 			// (stream D: its PAGE rows that open a page of their own)
 			if (it.key == "notices") { openNotices(); return MOVED; }
 			if (it.key == "datetime") { openDateTime(); return MOVED; }
@@ -1950,6 +1957,7 @@ namespace banana
 		// (stream A: its pages' buttons)
 		// (stream B: its pages' buttons)
 		// (stream C: its pages' buttons)
+		if (page == REMAP) return pressRemap(k);
 		if (page == CONTROLS) return pressControls(k);
 		// (stream D: its pages' buttons)
 		if (page == NOTICES) return pressNotices(k);
@@ -3161,6 +3169,7 @@ namespace banana
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
 		// (stream C: its pages drawn)
+		if (page == REMAP) { renderRemap(); return; }
 		if (page == CONTROLS) { renderControls(); return; }
 		// (stream D: its pages drawn)
 		if (page == NOTICES) { renderNotices(); return; }

@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <linux/input-event-codes.h>
@@ -273,6 +274,165 @@ namespace banana
 			text(fit(CTL_KEYS[i].name, true, 16, w - 10), true, 16, x + 6, y + 7, on ? p.blackish : p.ink);
 		}
 		touchDot(1);
+		be->endScreen();
+	}
+}
+
+namespace banana
+{
+	// ---- Settings > System > Pads > Remap buttons: any button as any other, for a system's games or one game ----
+	// banana/remap.conf, a line a system or a game ("<system> <from>=<to> ...", "<system>/<ROM file> ..."), which
+	// game.d/42-remap hands to banana-pad remap as the game starts. The buttons by evdev code, as the pad sends them
+	static const struct { int code; const char* name; } REMAP_KEYS[] = {
+		{ BTN_EAST, "A (right)" }, { BTN_SOUTH, "B (bottom)" }, { BTN_NORTH, "X (top)" }, { BTN_WEST, "Y (left)" },
+		{ BTN_TL, "L" }, { BTN_TR, "R" }, { BTN_THUMBL, "L3" }, { BTN_THUMBR, "R3" }, { BTN_SELECT, "Select" }, { BTN_START, "Start" },
+	};
+	static const int REMAP_N = (int)(sizeof REMAP_KEYS / sizeof REMAP_KEYS[0]);
+
+	void Settings::openRemap()
+	{
+		mOpen = true;
+		wizard = false;
+		inGroups = false;
+		armed = -1;
+		message.clear();
+		page = REMAP;
+		remapRow = 0;
+		// the scopes: the game over which the menu is (or was last), then each system of the systems list
+		remapScopes.clear();
+		if (!remapSys.empty() && !remapRom.empty())
+		{
+			const std::string f = remapRom.substr(remapRom.rfind('/') + 1);
+			remapScopes.push_back({ remapSys + "/" + f, f });
+		}
+		std::ifstream in(systemsListPath().empty() ? std::string("/etc/banana/systems.conf") : systemsListPath());
+		std::string ln, id;
+		while (std::getline(in, ln))
+		{
+			const size_t a = ln.find_first_not_of(" \t");
+			if (a == std::string::npos || ln[a] == '#') continue;
+			if (ln[a] == '[') { id = ln.substr(a + 1, ln.find(']', a) - a - 1); continue; }
+			if (!id.empty() && ln.compare(a, 4, "name") == 0 && ln.find('=') != std::string::npos)
+			{
+				std::string n = ln.substr(ln.find('=') + 1);
+				n.erase(0, n.find_first_not_of(" \t"));
+				remapScopes.push_back({ id, n });
+				id.clear();
+			}
+		}
+		remapScope = 0;
+		remapLoad();
+	}
+
+	// the scope's line in remap.conf as each button's target
+	void Settings::remapLoad()
+	{
+		remapTo.assign(REMAP_N, -1);
+		if (remapScope < 0 || remapScope >= (int)remapScopes.size()) return;
+		std::ifstream in(data + "/remap.conf");
+		std::string k, ln;
+		while (std::getline(in, ln))
+		{
+			std::istringstream is(ln);
+			if (!(is >> k) || k != remapScopes[remapScope].first) continue;
+			for (std::string p; is >> p; )
+			{
+				const int from = atoi(p.c_str()), to = atoi(p.c_str() + p.find('=') + 1);
+				for (int i = 0; i < REMAP_N; i++) if (REMAP_KEYS[i].code == from)
+					for (int j = 0; j < REMAP_N; j++) if (REMAP_KEYS[j].code == to) remapTo[i] = j;
+			}
+		}
+	}
+
+	// the scope's line written (none for the buttons as they are), the others kept
+	void Settings::remapSave()
+	{
+		if (remapScope < 0 || remapScope >= (int)remapScopes.size()) return;
+		const std::string key = remapScopes[remapScope].first, path = data + "/remap.conf";
+		std::string out, ln, line;
+		for (int i = 0; i < REMAP_N; i++)
+			if (remapTo[i] >= 0 && remapTo[i] != i) line += " " + std::to_string(REMAP_KEYS[i].code) + "=" + std::to_string(REMAP_KEYS[remapTo[i]].code);
+		{
+			std::ifstream in(path);
+			while (std::getline(in, ln))
+			{
+				std::istringstream is(ln);
+				std::string k;
+				if ((is >> k) && k == key) continue;
+				out += ln + "\n";
+			}
+		}
+		if (!line.empty()) out += key + line + "\n";
+		{ std::ofstream f(path + ".new"); f << out; }
+		rename((path + ".new").c_str(), path.c_str());
+	}
+
+	Settings::Result Settings::pressRemap(Key k)
+	{
+		const int n = (int)remapScopes.size();
+		switch (k)
+		{
+		case Key::UP: remapRow = (remapRow + REMAP_N - 1) % REMAP_N; return MOVED;
+		case Key::DOWN: remapRow = (remapRow + 1) % REMAP_N; return MOVED;
+		case Key::LEFT: case Key::RIGHT:
+		{
+			if (!n) return NONE;
+			// (itself, then every other button in turn)
+			int t = remapTo[remapRow] < 0 ? remapRow : remapTo[remapRow];
+			t = (t + (k == Key::RIGHT ? 1 : REMAP_N - 1)) % REMAP_N;
+			remapTo[remapRow] = t == remapRow ? -1 : t;
+			remapSave();
+			return CHANGED;
+		}
+		case Key::L: case Key::R:
+			if (n < 2) return NONE;
+			remapScope = (remapScope + (k == Key::R ? 1 : n - 1)) % n;
+			remapLoad();
+			return MOVED;
+		case Key::Y:
+			// (all of this scope's buttons back as they are)
+			remapTo.assign(REMAP_N, -1);
+			remapSave();
+			return CHANGED;
+		case Key::B: page = LIST; message.clear(); return MOVED;
+		default: return NONE;
+		}
+	}
+
+	std::string Settings::remapState() const
+	{
+		if (page != REMAP) return "closed";
+		std::string r = "scope=" + (remapScope < (int)remapScopes.size() ? remapScopes[remapScope].first : std::string("-")) + " row=" + std::to_string(remapRow) + " ";
+		for (int i = 0; i < REMAP_N; i++)
+			if (remapTo[i] >= 0) r += std::string(REMAP_KEYS[i].name) + ">" + REMAP_KEYS[remapTo[i]].name + ";";
+		return r;
+	}
+
+	void Settings::renderRemap()
+	{
+		SPal p = pal(light);
+		const std::string scope = remapScope < (int)remapScopes.size() ? remapScopes[remapScope].second : std::string("No systems");
+		const bool game = remapScope < (int)remapScopes.size() && remapScopes[remapScope].first.find('/') != std::string::npos;
+		be->beginScreen(0);
+		box("screen", false, 0, 0, 640, 480);
+		box("hero", false, 18, 20, 604, 436);
+		text("Remap buttons", true, 17, 50, 62, p.muted, true, 1.4f);
+		text(fit(scope, true, 30, 540), true, 30, 50, 88, p.ink);
+		wrapped(std::string(game ? "This game only: its own line wins over its system's. " : "Every game of this system. ") +
+			"Left and right choose what the button does, L and R another system" + (remapScopes.size() && !remapScopes[0].first.empty() && remapScopes[0].first.find('/') != std::string::npos ? " or the game" : "") +
+			", Y puts them all back. It counts as a game starts or goes on again; not in the menu, and not on ROCKNIX.", 20, 50, 196, 540, 7, p.muted);
+		be->endScreen();
+		be->beginScreen(1);
+		box("screen", false, 0, 0, 640, 480);
+		for (int i = 0; i < REMAP_N; i++)
+		{
+			const float y = 66 + i * 40;
+			const bool on = i == remapRow;
+			be->fill(X(30), X(y), X(580), X(36), on ? p.accent : p.line);
+			text(REMAP_KEYS[i].name, true, 18, 46, y + 8, on ? p.blackish : p.ink);
+			const std::string v = remapTo[i] < 0 ? std::string("Itself") : REMAP_KEYS[remapTo[i]].name;
+			text(v, true, 18, 360, y + 8, on ? p.blackish : remapTo[i] < 0 ? p.muted : p.accent);
+		}
 		be->endScreen();
 	}
 }

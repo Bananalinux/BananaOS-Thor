@@ -18,6 +18,13 @@
  *                             B Esc, X Space, Y Tab, L Page Up, R Page Down, Select Esc, Start Enter).
  *                             (BANANA_PAD_IN / BANANA_PAD_OUT: a file of the pad's events read instead of the pad, and
  *                             the pointer's events written to a file instead of uinput, for BANANA_PAD_TICKS ticks)
+ *   banana-pad remap "<from>=<to> ..."  any button to any other (key codes) while a game runs (game.d/42-remap):
+ *                             the pad is held (EVIOCGRAB) and hidden (/dev/null bound over its node, so a game that
+ *                             looks for pads finds one), and a pad of the same name and ids (uinput) sends what it sends
+ *                             with the buttons changed, so the emulators' profiles still match it. SIGUSR1 lets it go
+ *                             (the Home button's menu over the frozen game takes the real pad), SIGUSR2 takes it again,
+ *                             SIGTERM puts everything back. (BANANA_PAD_IN / BANANA_PAD_OUT: the pad's events from a
+ *                             file, the changed ones to a file, for the tests.) Its rumble isn't passed on.
  *
  * controls.conf (BANANA_PAD_CONF, else /data/banana/controls.conf), written by the menu's calibration:
  *   device = AYN Odin2 Gamepad
@@ -29,6 +36,7 @@
  * The devices: /dev/input/event* (BANANA_PAD_DEV: another directory).
  */
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <stdio.h>
@@ -37,6 +45,9 @@
 #include <sys/ioctl.h>
 #include <linux/uinput.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -382,6 +393,150 @@ static int mouse(const char *tpl)
 	return 0;
 }
 
+/* ---- any button to any other ---- */
+/* "<from>=<to> ..." into a table, the identity elsewhere; the pairs read, -1 for a word that isn't one */
+static int remap_parse(const char *spec, unsigned short *map)
+{
+	for (int i = 0; i < KEY_CNT; i++) map[i] = (unsigned short)i;
+	int n = 0;
+	const char *p = spec;
+	while (p && *p)
+	{
+		while (*p == ' ' || *p == ',') p++;
+		if (!*p) break;
+		char *e;
+		long a = strtol(p, &e, 10);
+		if (e == p || *e != '=') return -1;
+		long b = strtol(e + 1, &e, 10);
+		if (a <= 0 || a >= KEY_CNT || b <= 0 || b >= KEY_CNT || (*e && *e != ' ' && *e != ',')) return -1;
+		map[a] = (unsigned short)b;
+		n++;
+		p = e;
+	}
+	return n;
+}
+
+static volatile sig_atomic_t remap_pause, remap_resume, remap_stop;
+static void remap_signal(int sig) { if (sig == SIGUSR1) remap_pause = 1; else if (sig == SIGUSR2) remap_resume = 1; else remap_stop = 1; }
+
+/* the pad's node hidden (/dev/null bound over it) and held, or let go and shown; a touch of the node either way, so a
+ * program watching /dev/input (the menu) looks at the pads again */
+static int remap_hold(int fd, const char *node, int on)
+{
+	int grabbed = 0;
+	if (on) { if (mount("/dev/null", node, NULL, MS_BIND, NULL) != 0) perror("banana-pad: hiding the pad"); grabbed = ioctl(fd, EVIOCGRAB, 1) == 0; }
+	else { ioctl(fd, EVIOCGRAB, 0); umount2(node, MNT_DETACH); }
+	utimensat(AT_FDCWD, node, NULL, 0);
+	return grabbed;
+}
+
+static int remap(const char *spec)
+{
+	static unsigned short map[KEY_CNT];
+	if (remap_parse(spec, map) < 0) { fprintf(stderr, "banana-pad: a mapping is \"<from>=<to> ...\" key codes\n"); return 2; }
+	const char *in = getenv("BANANA_PAD_IN"), *outp = getenv("BANANA_PAD_OUT");
+	if (in && *in && outp && *outp)
+	{
+		/* (the tests: every event of the file, the buttons changed) */
+		int i = open(in, O_RDONLY | O_CLOEXEC), o = open(outp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (i < 0 || o < 0) return 1;
+		struct input_event ev;
+		while (read(i, &ev, sizeof ev) == (ssize_t)sizeof ev)
+		{
+			if (ev.type == EV_KEY && ev.code < KEY_CNT) ev.code = map[ev.code];
+			if (write(o, &ev, sizeof ev) < 0) break;
+		}
+		close(i); close(o);
+		return 0;
+	}
+	/* the pad: the event device with a south button that came first (the handheld's own, there from the boot) */
+	const char *dir = getenv("BANANA_PAD_DEV");
+	if (!dir || !*dir) dir = "/dev/input";
+	DIR *d = opendir(dir);
+	if (!d) return 1;
+	int pad = -1, first = -1;
+	char node[512] = "";
+	struct dirent *e;
+	unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1], abs[ABS_MAX / (8 * sizeof(long)) + 1];
+	while ((e = readdir(d)))
+	{
+		if (strncmp(e->d_name, "event", 5)) continue;
+		const int num = atoi(e->d_name + 5);
+		if (first >= 0 && num >= first) continue;
+		char path[512];
+		snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) continue;
+		memset(keys, 0, sizeof keys);
+		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && (keys[BTN_SOUTH / (8 * sizeof(long))] >> (BTN_SOUTH % (8 * sizeof(long))) & 1))
+		{
+			if (pad >= 0) close(pad);
+			pad = fd; first = num;
+			snprintf(node, sizeof node, "%s", path);
+		}
+		else close(fd);
+	}
+	closedir(d);
+	if (pad < 0) { fprintf(stderr, "banana-pad: no pad\n"); return 1; }
+	memset(keys, 0, sizeof keys);
+	ioctl(pad, EVIOCGBIT(EV_KEY, sizeof keys), keys);
+	/* the same pad again through uinput: its name, ids, buttons (the mapping's targets too) and axes */
+	struct input_id id;
+	char name[UINPUT_MAX_NAME_SIZE] = "";
+	ioctl(pad, EVIOCGID, &id);
+	ioctl(pad, EVIOCGNAME(sizeof name - 1), name);
+	memset(abs, 0, sizeof abs);
+	ioctl(pad, EVIOCGBIT(EV_ABS, sizeof abs), abs);
+	int u = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+	if (u < 0) { fprintf(stderr, "banana-pad: no uinput\n"); close(pad); return 1; }
+	ioctl(u, UI_SET_EVBIT, EV_KEY);
+	ioctl(u, UI_SET_EVBIT, EV_ABS);
+	for (int k = 0; k < KEY_CNT; k++)
+		if (keys[k / (8 * sizeof(long))] >> (k % (8 * sizeof(long))) & 1) { ioctl(u, UI_SET_KEYBIT, k); ioctl(u, UI_SET_KEYBIT, map[k]); }
+	for (int a = 0; a < ABS_CNT; a++)
+	{
+		if (!(abs[a / (8 * sizeof(long))] >> (a % (8 * sizeof(long))) & 1)) continue;
+		struct uinput_abs_setup as;
+		memset(&as, 0, sizeof as);
+		as.code = (unsigned short)a;
+		if (ioctl(pad, EVIOCGABS(a), &as.absinfo) == 0) { ioctl(u, UI_SET_ABSBIT, a); ioctl(u, UI_ABS_SETUP, &as); }
+	}
+	struct uinput_setup us;
+	memset(&us, 0, sizeof us);
+	us.id = id;
+	snprintf(us.name, sizeof us.name, "%s", name);
+	if (ioctl(u, UI_DEV_SETUP, &us) < 0 || ioctl(u, UI_DEV_CREATE) < 0) { fprintf(stderr, "banana-pad: uinput refused the pad\n"); close(u); close(pad); return 1; }
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = remap_signal;
+	sigaction(SIGUSR1, &sa, NULL); sigaction(SIGUSR2, &sa, NULL); sigaction(SIGTERM, &sa, NULL); sigaction(SIGINT, &sa, NULL);
+	int held = 1, grabbed = remap_hold(pad, node, 1);
+	printf("banana-pad: %s (%s) remapped\n", node, name);
+	fflush(stdout);
+	while (!remap_stop)
+	{
+		if (remap_pause) { remap_pause = 0; if (held) { remap_hold(pad, node, 0); held = 0; grabbed = 0; } }
+		if (remap_resume) { remap_resume = 0; if (!held) { grabbed = remap_hold(pad, node, 1); held = 1; } }
+		/* (the menu may still hold the pad as the game goes on: taken as soon as it lets go) */
+		if (held && !grabbed) grabbed = ioctl(pad, EVIOCGRAB, 1) == 0 || errno != EBUSY;	/* (EBUSY: another holds it) */
+		struct pollfd p = { pad, POLLIN, 0 };
+		int r = poll(&p, 1, 200);
+		if (r < 0) continue;	/* (a signal) */
+		if (r > 0 && (p.revents & (POLLERR | POLLHUP))) break;	/* (the pad went) */
+		struct input_event ev[64];
+		ssize_t n = read(pad, ev, sizeof ev);
+		if (n <= 0 || !held) continue;	/* (let go: the menu has the real pad) */
+		for (int i = 0; i < (int)(n / sizeof ev[0]); i++)
+			if (ev[i].type == EV_KEY && ev[i].code < KEY_CNT) ev[i].code = map[ev[i].code];
+		if (write(u, ev, (size_t)n) < 0) {}
+	}
+	if (held) remap_hold(pad, node, 0);
+	ioctl(u, UI_DEV_DESTROY);
+	close(u);
+	close(pad);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *conf = getenv("BANANA_PAD_CONF");
@@ -400,6 +555,7 @@ int main(int argc, char **argv)
 		each_ff(FF_GAIN, set_gain, g);
 		return 0;
 	}
+	if (argc == 3 && !strcmp(argv[1], "remap")) return remap(argv[2]);
 	if ((argc == 2 || argc == 3) && !strcmp(argv[1], "mouse")) return mouse(argc == 3 ? argv[2] : NULL);
 	if (argc == 3 && !strcmp(argv[1], "buzz"))
 	{
@@ -422,6 +578,6 @@ int main(int argc, char **argv)
 		if (!device[0]) { fprintf(stderr, "banana-pad: %s names no device\n", conf); return 1; }
 		return apply(device, cal);
 	}
-	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms> | mouse [wasd|arrows]\n");
+	fprintf(stderr, "usage: banana-pad apply|plan [conf] | calc <rest_lo> <rest_hi> <lo> <hi> | gain <0-65535> | buzz <ms> | mouse [wasd|arrows] | remap \"<from>=<to> ...\"\n");
 	return 2;
 }

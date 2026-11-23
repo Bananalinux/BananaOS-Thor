@@ -1206,6 +1206,8 @@ namespace banana
 				{ "Both", "Top only" }, { "both", "top" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (an external display on the USB-C port: kms.cpp's openExternal, screens.h's applyDocked)
 		{
+			add("Display & sound", "picture", "Games on the monitor when docked", "With a monitor on the USB-C port: a game that runs on the top screen goes to the monitor, the top screen dark.", menu, "games_on_monitor",
+				{ "On", "Off" }, { "on", "off" });
 			add("Display & sound", "picture", "Handheld screens when docked", "With a monitor or TV on the USB-C port: the handheld's own screens lit, dimmed or dark.", menu, "docked_screens",
 				{ "Lit", "Dim", "Dark" }, { "on", "dim", "off" });
 		}

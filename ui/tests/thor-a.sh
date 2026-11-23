@@ -276,3 +276,6 @@ ta_run fmpic "filesat $Ta/screenshots/nds; wait 300; shot fmpic; press b; wait 1
 fp1=$(convert "$OUT/thor-a-fmpic-top.png" -crop 720x820+600+80 -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
 fp2=$(convert "$OUT/thor-a-fmdir-top.png" -crop 720x820+600+80 -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
 [ "${fp1:-0}" -gt 25 ] && [ "${fp2:-99}" -lt 15 ] || { echo "FAIL thor-a (files preview): the picture isn't on the top screen ($fp1), or stays on a folder ($fp2)"; fail=1; }
+# (Games on the monitor when docked: its row; the lease itself, Display::lease, needs a display)
+ta_run gamesmon "section Display & sound; rowkey games_on_monitor; rowstate"
+ta_check gamesmon 'rowstate: .*|Games on the monitor when docked|games_on_monitor|.*|Off|choice'

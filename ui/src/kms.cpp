@@ -826,6 +826,22 @@ namespace banana
 	{
 		if (sdl) return leaseSdl(s);	// (a compositor's windows: the game's screen's window closed, the game its own client there)
 		if (fd < 0 || s < 0 || s > 1) return -1;
+		// (docked, Games on the monitor when docked: the top screen's game is lent the monitor's connector and CRTC
+		// instead of the top panel, which goes dark meanwhile; refresh.h's gamesOnMonitor. Unverified on a Thor)
+		if (s == 0 && ext && gamesOnMonitor())
+		{
+			const uint32_t plane = primaryPlane(fd, ext->crtc);
+			uint32_t objs[3] = { ext->conn, ext->crtc, plane }, lessee = 0;
+			const int l = plane ? drmModeCreateLease(fd, objs, 3, 0, &lessee) : -1;
+			if (l >= 0)
+			{
+				drmModeSetCrtc(fd, p[0].crtc, 0, 0, 0, nullptr, 0, nullptr);
+				leased = 0;
+				fprintf(stderr, "banana-ui: display: the game on the external display, the top panel dark\n");
+				return l;
+			}
+			fprintf(stderr, "banana-ui: display: the external display couldn't be lent (%s): the game on the top panel\n", strerror(errno));
+		}
 		gameTint(s, true);
 		uint32_t plane = primaryPlane(fd, p[s].crtc);
 		if (!plane) return -1;

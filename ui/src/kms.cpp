@@ -303,6 +303,7 @@ namespace banana
 			}
 			// panels still dark (the boot): both lit at once; else (lit, or the driver won't) as always
 			if (!lightBoth() && !handOver) restore();
+			if (!handOver) openExternal(type);
 			return true;
 		}
 		return false;
@@ -568,10 +569,69 @@ namespace banana
 		return ok;
 	}
 
+	struct Display::Ext { uint32_t conn = 0, crtc = 0; drmModeModeInfo mode; Buf buf; PanelFit fit; };
+
+	// A monitor or TV on the USB-C port (the Thor's DisplayPort alt mode: mdss_dp0): the first connected connector that
+	// isn't one of the panels' type, on a CRTC the panels don't use, at its preferred mode, showing the top screen's
+	// picture fitted (black bars round it). Looked for when the display is opened (the menu's start, a game's end): a
+	// monitor plugged in later shows from then. Anything that fails leaves the panels as they are. Unverified on a Thor.
+	void Display::openExternal(const std::string& panelType)
+	{
+		closeExternal();
+		const char* e = getenv("BANANA_EXTERNAL");
+		if ((e && !strcmp(e, "off")) || fd < 0) return;
+		drmModeRes* res = drmModeGetResources(fd);
+		if (!res) return;
+		Ext x;
+		for (int i = 0; i < res->count_connectors && !x.crtc; i++)
+		{
+			drmModeConnector* c = drmModeGetConnector(fd, res->connectors[i]);
+			if (!c) continue;
+			const char* tn = drmModeGetConnectorTypeName(c->connector_type);
+			// (DisplayPort only, the Thor's USB-C; BANANA_EXTERNAL=on takes any other type too, HDMI say)
+			const bool kind = tn && panelType != tn && (!strcmp(tn, "DisplayPort") || (e && !strcmp(e, "on")));
+			if (c->connection == DRM_MODE_CONNECTED && c->count_modes > 0 && kind && c->connector_id != p[0].conn && c->connector_id != p[1].conn)
+			{
+				x.mode = c->modes[0];
+				for (int m = 0; m < c->count_modes; m++) if (c->modes[m].type & DRM_MODE_TYPE_PREFERRED) { x.mode = c->modes[m]; break; }
+				for (int k = 0; k < c->count_encoders && !x.crtc; k++)
+					if (drmModeEncoder* enc = drmModeGetEncoder(fd, c->encoders[k]))
+					{
+						for (int j = 0; j < res->count_crtcs && !x.crtc; j++)
+							if ((enc->possible_crtcs & (1u << j)) && res->crtcs[j] != p[0].crtc && res->crtcs[j] != p[1].crtc) x.crtc = res->crtcs[j];
+						drmModeFreeEncoder(enc);
+					}
+				if (x.crtc) { x.conn = c->connector_id; fprintf(stderr, "banana-ui: display: %s-%u connected, %dx%d: the top screen on it\n", tn, c->connector_type_id, x.mode.hdisplay, x.mode.vdisplay); }
+			}
+			drmModeFreeConnector(c);
+		}
+		drmModeFreeResources(res);
+		if (!x.crtc) return;
+		if (!makeBuf(x.buf, x.mode.hdisplay, x.mode.vdisplay)) { freeBuf(x.buf); return; }
+		memset(x.buf.map, 0, x.buf.size);
+		x.fit.set(screenWidth(0), screenHeight(0), x.mode.hdisplay, x.mode.vdisplay, 0);
+		if (drmModeSetCrtc(fd, x.crtc, x.buf.fb, 0, 0, &x.conn, 1, &x.mode) != 0)
+		{
+			fprintf(stderr, "banana-ui: display: the external display's mode: %s\n", strerror(errno));
+			freeBuf(x.buf);
+			return;
+		}
+		ext = new Ext(x);
+	}
+
+	void Display::closeExternal()
+	{
+		if (!ext) return;
+		if (fd >= 0) { drmModeSetCrtc(fd, ext->crtc, 0, 0, 0, nullptr, 0, nullptr); freeBuf(ext->buf); }
+		delete ext;
+		ext = nullptr;
+	}
+
 	void Display::close()
 	{
 		if (sdl) { closeSdl(); return; }
 		if (fd < 0) return;
+		closeExternal();
 		for (auto& pn : p) { freeBuf(pn.buf[0]); freeBuf(pn.buf[1]); }
 		freeBuf(sheetBuf[0]); freeBuf(sheetBuf[1]);
 		sheetPlane = 0; sheetOn = sheetDrawn = false;
@@ -612,6 +672,8 @@ namespace banana
 	bool Display::presentRaw(const uint32_t* const screens[2], const Damage dmg[2])
 	{
 		if (sdl) return presentSdl(screens, dmg);
+		// (the external display: the top screen's changed part, straight into its one buffer)
+		if (ext && fd >= 0 && !theirs(0) && !dmg[0].empty()) ext->fit.blit(screens[0], ext->buf.map, ext->buf.pitch, dmg[0]);
 		if (fd < 0 || pending) return false;
 		bool any = false;
 		for (int s = 0; s < 2; s++)

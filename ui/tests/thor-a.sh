@@ -156,3 +156,9 @@ grep 'helpcheck .*OVERFLOW' "$OUT/thor-a-help.log" | grep -i 'night\|colour filt
 ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/nightlight-test" "$HERE/tests/nightlight-test.cpp" "$HERE/src/nightlight.cpp" 2> "$OUT/thor-a-nlt-build.log" &&
     "$Ta/rft/nightlight-test" > "$OUT/thor-a-nlt.log" 2>&1 && grep -q 'nightlight-test: all passed' "$OUT/thor-a-nlt.log" ||
     { echo "FAIL thor-a (nightlight-test): $(tail -3 "$OUT/thor-a-nlt-build.log" "$OUT/thor-a-nlt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# A5: the external display's picture: the top screen's canvas fitted into a monitor's mode (the DRM side can't be
+# tried here)
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests/external-test.cpp" "$HERE/src/panelfit.cpp" 2> "$OUT/thor-a-ext-build.log" &&
+    "$Ta/rft/external-test" > "$OUT/thor-a-ext.log" 2>&1 && grep -q 'external-test: all passed' "$OUT/thor-a-ext.log" ||
+    { echo "FAIL thor-a (external-test): $(tail -3 "$OUT/thor-a-ext-build.log" "$OUT/thor-a-ext.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }

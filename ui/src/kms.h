@@ -40,6 +40,8 @@ namespace banana
 		int screenHeight(int s) const { return CH[s] ? CH[s] : H; }
 		// the screens are a compositor's windows (SDL2: Wayland under sway, on ROCKNIX; kms_sdl.cpp), not the panels
 		bool compositor() const { return sdl; }
+		// a monitor on the USB-C port showing the top screen (BananaOS's own image, KMS; BANANA_EXTERNAL=off: never)
+		bool external() const { return ext != nullptr; }
 		// a window was uncovered or resized (SDL): the menu draws everything again; true once per event
 		bool takeExposed() { bool e = exposed; exposed = false; return e; }
 		// SDL rather than KMS for this run (BANANA_DISPLAY, WAYLAND_DISPLAY; false without SDL=1)
@@ -119,6 +121,12 @@ namespace banana
 	private:
 		NightTint tint[2];
 		int shiftX = 0, shiftY = 0;
+		// (an external display: a monitor or TV on the USB-C port's DisplayPort, found at open(), shows the top screen's
+		// picture fitted; one buffer, no flips: openExternal, kms.cpp)
+		struct Ext;
+		Ext* ext = nullptr;
+		void openExternal(const std::string& panelType);
+		void closeExternal();
 		std::vector<uint32_t> tinted[2];	// (the tinted copies present() hands on: their damaged parts are current)
 		bool presentRaw(const uint32_t* const screens[2], const Damage dmg[2]);
 		struct Buf { uint32_t handle = 0, fb = 0, pitch = 0; uint64_t size = 0; uint8_t* map = nullptr; };

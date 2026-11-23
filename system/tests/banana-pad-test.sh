@@ -211,5 +211,16 @@ check "$("$P" pick "b sb")" "-1" "only held ones: none"
 check "$("$P" pick "s s")" "0" "no remap: the first with a right stick, as before"
 grep -q 'UI_SET_PHYS, REMAP_PHYS' system/pad/banana-pad.c; check $? 0 "the clone says it is one (its phys)"
 
+echo "the menu gone mid-game (a crash): banana-ui-session ends a remap it left (its hook's end: the node put back)"
+S=$T/sess; mkdir -p "$S/data" "$S/run" "$S/lib/game.d"; : > "$S/hw-env"; : > "$S/cmdline"
+printf '#!/bin/sh\n:\n' > "$S/lib/systems-merge"; printf '#!/bin/sh\nexit 1\n' > "$S/ui"
+printf '#!/bin/sh\necho "$*" >> "%s/remap-end.calls"\n' "$S" > "$S/lib/game.d/41-remap"; chmod +x "$S/lib/systems-merge" "$S/ui" "$S/lib/game.d/41-remap"
+sess() { env BANANA_HW_ENV="$S/hw-env" BANANA_DATA="$S/data" BANANA_RUN="$S/run" BANANA_LIBEXEC="$S/lib" BANANA_UI="$S/ui" \
+    BANANA_CMDLINE="$S/cmdline" sh system/rootfs/usr/bin/banana-ui-session 2>/dev/null; }
+sess; check "[$(cat "$S/remap-end.calls" 2>/dev/null)]" "[]" "no remap running: nothing"
+echo 99999 > "$S/run/pad-remap.pid"; sess
+check "$(cat "$S/remap-end.calls" 2>/dev/null)" "end - -" "a remap's pid file left: its hook's end"
+grep -q 'oom_score_adj' system/pad/banana-pad.c; check $? 0 "banana-pad remap asks to be the last killed when memory runs out"
+
 echo "banana-pad test: $passed passed, $failed failed"
 [ $failed = 0 ]

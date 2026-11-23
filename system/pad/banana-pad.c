@@ -552,6 +552,9 @@ static int remap(const char *spec)
 	const char *dir = getenv("BANANA_PAD_DEV");
 	if (!dir || !*dir) dir = "/dev/input";
 	remap_unbind_stale(dir);
+	/* (last to go when memory runs out: killed outright it can't put the pad's node back; the hook and the session
+	 * undo that, but a game with its pad hidden until then is worse than another program gone) */
+	{ FILE *o = fopen("/proc/self/oom_score_adj", "w"); if (o) { fputs("-900\n", o); fclose(o); } }
 	DIR *d = opendir(dir);
 	if (!d) return 1;
 	int pad = -1, first = -1;

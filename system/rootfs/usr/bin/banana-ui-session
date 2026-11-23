@@ -71,6 +71,7 @@ t0=$(date +%s)
 "$UI" >> "$LOG" 2>&1 &
 pid=$!
 wait $pid; st=$?
+[ -f "${BANANA_RUN:-/run/banana}/pad-remap.pid" ] && "$LIB/game.d/41-remap" end - - >/dev/null 2>&1	# (stream C: a remap the menu left, and the pad's node it hid, put back)
 # (a signal for the session interrupts wait: the menu's own end is waited for again)
 [ -n "$stopping" ] && { wait $pid; exit 0; }
 dt=$(( $(date +%s) - t0 ))

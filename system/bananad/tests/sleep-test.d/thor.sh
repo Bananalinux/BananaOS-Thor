@@ -17,6 +17,7 @@ printf '#!/bin/sh\necho "battery $*" >> /run/test/battery.log\nexit 0\n' > /usr/
 for h in /etc/banana/sleep.d/*; do case $h in */10-wifi|*/30-handheld|*/40-standby|*/80-cpuidle) ;; *) mv "$h" /run/test/thor-hooks/ ;; esac; done
 cp /etc/banana/hw.conf /run/test/hw.conf.rgds 2>/dev/null || :
 cp "$ROOTFS/etc/banana/hw/thor.conf" /etc/banana/hw.conf
+echo thor > /etc/banana/board
 printf 'fan = moderate\nleds = blue\nleds_level = high\n' > /data/banana/settings.conf
 export BANANA_BACKLIGHT_TOP=ae96000.dsi.0 BANANA_BACKLIGHT_BOTTOM=ae94000.dsi.0
 TB=/sys/class/backlight/ae96000.dsi.0 BB=/sys/class/backlight/ae94000.dsi.0
@@ -117,10 +118,19 @@ kill $GAME 2>/dev/null || :
 setsid sleep 600 & GAME=$!; sleep 0.1; rm -f /run/banana/game.pid      # (as before this file: a game, none named)
 unset BANANA_STANDBY
 
+echo "thor 6. another board (the RG DS): no battery samples from bananad during a game (the page is the Thor's)"
+echo rgds > /etc/banana/board; : > /run/test/battery.log
+setsid sleep 600 & GAME=$!; sleep 0.1; echo $GAME > /run/banana/game.pid
+start; sleep 1
+[ ! -s /run/test/battery.log ] && ok "no sample on the RG DS" || bad "a battery sample on the RG DS: $(cat /run/test/battery.log)"
+stop; kill $GAME 2>/dev/null || :; rm -f /run/banana/game.pid
+setsid sleep 600 & GAME=$!; sleep 0.1
+
 # the RG DS's world back for the scenarios after this one
 [ -f /run/banana/fan.pid ] && kill "$(cat /run/banana/fan.pid)" 2>/dev/null || :; rm -f /run/banana/fan.pid
 unset BANANA_BACKLIGHT_TOP BANANA_BACKLIGHT_BOTTOM
 mv /run/test/thor-hooks/* /etc/banana/sleep.d/ 2>/dev/null || :
+rm -f /etc/banana/board
 if [ -f /run/test/hw.conf.rgds ]; then cp /run/test/hw.conf.rgds /etc/banana/hw.conf; else rm -f /etc/banana/hw.conf; fi
 rm -f /data/banana/settings.conf
 rm -f /run/banana/wpa.pid /run/banana/wifi-was-up; umount /usr/libexec; umount /sys/devices; umount /sys/class

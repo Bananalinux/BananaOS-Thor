@@ -168,9 +168,10 @@ ${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" -o "$Ta/rft/external-test" "$HERE/tests
 # tile over a game whose system game.d/20-screens kept (gba): Auto, Lit, Dark in turn, kept as bottom_in_games.gba
 printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\n[ "$1" = off ] && touch "%s/run/backlight-off-$2"\n[ "$1" = on ] && rm -f "%s/run/backlight-off-$2"\nexit 0\n' "$Ta" "$Ta" "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
 rm -f "$Ta/backlight.log"
-ta_run screens "section Display & sound; rowkey screens; rowstate; press right; rowstate; press right; rowstate"
+ta_run screens "section Display & sound; rowkey screens; rowstate; press right; rowstate; press right; rowstate; press right; rowstate"
 ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Top only|choice'
-[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,on 1," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,on 1,'"; fail=1; }
+ta_check screens 'rowstate: .*|Screens in the menu|screens|.*|Bottom only|choice'
+[ "$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)" = "off 1,off 0,on 1,on 0," ] || { echo "FAIL thor-a (screens): the backlight tool got '$(tr '\n' ',' < "$Ta/backlight.log" 2>/dev/null)', not 'off 1,off 0,on 1,on 0,'"; fail=1; }
 echo "screens = top" >> "$Ta/data/settings.conf"; rm -f "$Ta/backlight.log"
 ta_run screens2 "home 0; wait 100"
 sed -i '/^screens *=/d' "$Ta/data/settings.conf"
@@ -262,3 +263,32 @@ ta_run textnormal "section Display & sound; rowkey text_size; shot tnormal"
 [ "$(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log")" -gt 100 ] || { echo "FAIL thor-a (text size): few explanations at 26 px ($(grep -c 'fits at 26 px' "$OUT/thor-a-helplarge.log"))"; fail=1; }
 [ "$(grep -c 'OVERFLOW' "$OUT/thor-a-helplarge.log")" = "$(grep -c 'OVERFLOW' "$OUT/thor-a-help.log")" ] || { echo "FAIL thor-a (text size): Large overflows where Normal doesn't"; fail=1; }
 [ "$(compare -metric AE "$OUT/thor-a-tlarge-top.png" "$OUT/thor-a-tnormal-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the top screen's explanation"; fail=1; }
+# (and the rows on the bottom screen: Large letters, the row in the same place: the label's lines taller)
+[ "$(compare -metric AE "$OUT/thor-a-tlarge-bot.png" "$OUT/thor-a-tnormal-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 1000 ] 2>/dev/null || { echo "FAIL thor-a (text size): Large didn't change the rows"; fail=1; }
+
+# Night light during a game: Display::retintGame (the tints the clock asks for while a game holds a lease) unit-tested
+# without a display; the CRTC side is a Thor's
+${CXX:-g++} -std=c++17 -O1 -I"$HERE/src" $(pkg-config --cflags libdrm) -o "$Ta/rft/retint-test" "$HERE/tests/retint-test.cpp" "$HERE/src/kms.cpp" "$HERE/src/nightlight.cpp" \
+    "$HERE/src/panelfit.cpp" "$HERE/src/refresh.cpp" "$HERE/src/colors.cpp" $(pkg-config --libs libdrm) 2> "$OUT/thor-a-rtt-build.log" &&
+    "$Ta/rft/retint-test" > "$OUT/thor-a-rtt.log" 2>&1 && grep -q 'retint-test: all passed' "$OUT/thor-a-rtt.log" ||
+    { echo "FAIL thor-a (retint-test): $(tail -3 "$OUT/thor-a-rtt-build.log" "$OUT/thor-a-rtt.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+
+# Files' preview: a picture under the cursor (the screenshot taken above, in screenshots/nds) shown on the top screen
+# with its name; up in screenshots (a folder under the cursor) the top screen is Files' own again
+ta_run fmpic "filesat $Ta/screenshots/nds; wait 300; shot fmpic; press b; wait 100; shot fmdir"
+fp1=$(convert "$OUT/thor-a-fmpic-top.png" -crop 720x820+600+80 -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
+fp2=$(convert "$OUT/thor-a-fmdir-top.png" -crop 720x820+600+80 -format '%[fx:int(1000*mean)]' info: 2>/dev/null)
+[ "${fp1:-0}" -gt 25 ] && [ "${fp2:-99}" -lt 15 ] || { echo "FAIL thor-a (files preview): the picture isn't on the top screen ($fp1), or stays on a folder ($fp2)"; fail=1; }
+# (Games on the monitor when docked: its row; the lease itself, Display::lease, needs a display)
+ta_run gamesmon "section Display & sound; rowkey games_on_monitor; rowstate"
+ta_check gamesmon 'rowstate: .*|Games on the monitor when docked|games_on_monitor|.*|Off|choice'
+
+# (the RG DS's brightness steps write the panel themselves, no tool forked on every step, unless a level is pushed)
+printf '#!/bin/sh\necho "$*" >> "%s/backlight.log"\nexit 0\n' "$Ta" > "$Ta/libexec/backlight"; chmod +x "$Ta/libexec/backlight"
+rm -f "$Ta/backlight.log" "$Ta/run/backlight-push"; echo "500 500" > "$Ta/data/backlight"
+ta_run rgdsbright "section Display & sound; rowkey top; press left" BANANA_BOARD=rgds
+[ -s "$Ta/backlight.log" ] && { echo "FAIL thor-a (rgds brightness): the tool was run on an RG DS ($(tr '\n' ',' < "$Ta/backlight.log"))"; fail=1; }
+echo "saver 300 300" > "$Ta/run/backlight-push"
+ta_run rgdsbright2 "section Display & sound; rowkey top; press left" BANANA_BOARD=rgds
+grep -q '^set 0 ' "$Ta/backlight.log" 2>/dev/null || { echo "FAIL thor-a (rgds brightness): a pushed level present, the tool wasn't asked"; fail=1; }
+rm -f "$Ta/libexec/backlight" "$Ta/backlight.log" "$Ta/run/backlight-push"

@@ -1202,10 +1202,12 @@ namespace banana
 		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
 			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
 		if (board_() == "thor")	// (Screens in the menu: both, or the top one alone with the bottom dark; games go by Bottom screen in games)
-			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or the top one alone with the bottom dark: saves battery. Games have their own row.", menu, "screens",
-				{ "Both", "Top only" }, { "both", "top" });
+			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or one alone with the other dark: saves battery. Games have their own row.", menu, "screens",
+				{ "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (an external display on the USB-C port: kms.cpp's openExternal, screens.h's applyDocked)
 		{
+			add("Display & sound", "picture", "Games on the monitor when docked", "With a monitor on the USB-C port: a game that runs on the top screen goes to the monitor, the top screen dark.", menu, "games_on_monitor",
+				{ "On", "Off" }, { "on", "off" });
 			add("Display & sound", "picture", "Handheld screens when docked", "With a monitor or TV on the USB-C port: the handheld's own screens lit, dimmed or dark.", menu, "docked_screens",
 				{ "Lit", "Dim", "Dark" }, { "on", "dim", "off" });
 		}
@@ -1241,7 +1243,7 @@ namespace banana
 		}
 		if (board_() == "thor")	// (A10, partly: Text size; the explanations on the top screen, helpFit's sizes)
 		{
-			add("Display & sound", "picture", "Text size", "How large the explanations on the top screen are. Large ones step down where a long one wouldn't fit.", menu, "text_size",
+			add("Display & sound", "picture", "Text size", "How large the rows and the explanations on the top screen are. Large explanations step down where a long one wouldn't fit.", menu, "text_size",
 				{ "Normal", "Large" }, { "normal", "large" });
 			textLarge = getConfValue(menu, "text_size", "normal") == "large";
 		}
@@ -1607,7 +1609,9 @@ namespace banana
 			int pm = atoi(v.c_str()), i = it.key == "bottom" ? 1 : 0;
 			// (through the backlight tool where the image has it: it keeps banana/backlight and ROCKNIX's levels, and a
 			// level pushed for a while is put back over the owner's new one at its pop; stream A, screens.h)
-			if (backlightRun("set", i ? "1" : "0", std::to_string(pm))) return;
+			// (the Thor's, or wherever a level is pushed now; the RG DS otherwise keeps the direct write below: a fork and a
+			// wait on every step of a held key stuttered on its A55s, a review found)
+			if ((board_() == "thor" || access((runDir + "/backlight-push").c_str(), F_OK) == 0) && backlightRun("set", i ? "1" : "0", std::to_string(pm))) return;
 			std::string b = std::string("/sys/class/backlight/") + BACKLIGHT[i];
 			int max = atoi(readLine(b + "/max_brightness").c_str());
 			if (max > 0) std::ofstream(b + "/brightness") << std::max(1, (max * pm + 500) / 1000) << "\n";

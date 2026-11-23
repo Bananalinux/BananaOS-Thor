@@ -517,7 +517,7 @@ namespace banana
 		const float tile = px(64), tx = left + px(16), ty = y + (h - tile) / 2;
 		mpaint(on ? "iconOn" : "icon", tx, ty, tile, tile);
 		glyph(rowGlyph(it), 32, tx + px(16), ty + px(16), on ? mcol("plateSub") : mcol("iconInk"));
-		const float lx = tx + tile + px(24), z = px(34), tyText = y + (h - z * 1.2f) / 2;
+		const float lx = tx + tile + px(24), z = px(textLarge ? 40 : 34), tyText = y + (h - z * 1.2f) / 2;	// (Text size Large: stream A)
 		const Color ink2 = mcol("ink2");
 		float vright = right - px(24);
 		float vleft = vright;

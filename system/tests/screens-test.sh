@@ -59,5 +59,11 @@ BANANA_ROCKNIX=1 hook end gba /roms/gba/a.gba; check "$(calls)" "off 1," "top on
 # the RG DS: nothing at all (its launchers' own way)
 conf "bottom_in_games = off"
 HB=rgds hook start gba /roms/gba/a.gba; check "$(calls)" "" "an RG DS: left alone"
+# Screens in the menu, Bottom only: the top screen lit for the game and dark again at its end (on ROCKNIX too)
+conf "screens = bottom" "bottom_in_games = on"
+hook start gba /roms/gba/a.gba; check "$(calls)" "on 0," "bottom only: the top lit for the game"
+hook end gba /roms/gba/a.gba; check "$(calls)" "off 0," "bottom only: the top dark again after it"
+BANANA_ROCKNIX=1 hook start gba /roms/gba/a.gba; check "$(calls)" "on 0," "bottom only on ROCKNIX: the top lit for the game"
+BANANA_ROCKNIX=1 hook end gba /roms/gba/a.gba; check "$(calls)" "off 0," "...and dark after it"
 echo "screens-test: $passed passed, $failed failed"
 [ $failed = 0 ]

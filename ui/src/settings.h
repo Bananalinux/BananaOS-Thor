@@ -404,7 +404,13 @@ namespace banana
 	public:
 		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
 		std::string qBottomSys;
-		bool textLarge = false;	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
+		bool textLarge = false;
+		// a picture fitted into the box x, y, w, h (the 640 x 480 layout's units) on the screen being drawn: Files' preview
+		// of a screenshot or any PNG/JPEG (screens.cpp); false when it can't be read
+		bool drawPicture(const std::string& path, float x, float y, float w, float h);
+		static bool isPicture(const std::string& name);
+		std::string picPath; rnds::TexPtr picTex; int picW = 0, picH = 0;
+		void openFilesAt(const std::string& dir);	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
 		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
 	private:
 		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)

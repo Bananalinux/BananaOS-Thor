@@ -620,6 +620,19 @@ namespace banana
 		ext = new Ext(x);
 	}
 
+	bool Display::retintGame(const NightTint t[2])
+	{
+		bool mine = false;
+		for (int s = 0; s < 2; s++)
+		{
+			if (t[s] == tint[s]) continue;
+			tint[s] = t[s];
+			if (!sdl && fd >= 0 && (leased == 2 || leased == s) && !(borrowMask & (1 << s))) gameTint(s, true);
+			else mine = true;
+		}
+		return mine;
+	}
+
 	bool Display::checkExternal(bool connected)
 	{
 		if (sdl || fd < 0 || handOver) return false;
@@ -641,6 +654,7 @@ namespace banana
 		if (sdl) { closeSdl(); return; }
 		if (fd < 0) return;
 		closeExternal();
+		ctmOn[0] = ctmOn[1] = false;
 		for (auto& pn : p) { freeBuf(pn.buf[0]); freeBuf(pn.buf[1]); }
 		freeBuf(sheetBuf[0]); freeBuf(sheetBuf[1]);
 		sheetPlane = 0; sheetOn = sheetDrawn = false;
@@ -663,15 +677,18 @@ namespace banana
 		Damage out[2] = { dmg[0], dmg[1] };
 		for (int s = 0; s < 2; s++)
 		{
-			const bool mine = !tint[s].none() || moved;
+			// (a screen whose CRTC has the tint as its colour matrix already, a game's on a lease with the quick sheet
+			// over it: not tinted again in software, a review found it twice; the pixel shift still moved here)
+			const NightTint soft = softTint(tint[s], ctmOn[s]);
+			const bool mine = !soft.none() || moved;
 			if (!mine || dmg[s].empty()) { if (mine && !tinted[s].empty()) t[s] = tinted[s].data(); continue; }
 			const int w = screenWidth(s), h = screenHeight(s);
 			tinted[s].resize((size_t)w * h);
 			const Damage& d = dmg[s];
 			if (moved)
-				shiftTint(screens[s], tinted[s].data(), w, h, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), shiftX, shiftY, tint[s],
+				shiftTint(screens[s], tinted[s].data(), w, h, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), shiftX, shiftY, soft,
 					out[s].x0, out[s].y0, out[s].x1, out[s].y1);
-			else applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), tint[s]);
+			else applyTint(screens[s], tinted[s].data(), w, std::max(0, d.x0), std::max(0, d.y0), std::min(w, d.x1), std::min(h, d.y1), soft);
 			t[s] = tinted[s].data();
 			tintPasses++;
 		}
@@ -793,6 +810,7 @@ namespace banana
 		uint64_t cur = 0;
 		const uint32_t id = crtcProp(fd, p[s].crtc, "CTM", &cur);
 		if (!id) return;
+		ctmOn[s] = false;
 		if (!on || tint[s].none())
 		{
 			if (cur) drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, 0);
@@ -806,6 +824,7 @@ namespace banana
 		if (drmModeCreatePropertyBlob(fd, &m, sizeof m, &blob) != 0) return;
 		if (drmModeObjectSetProperty(fd, p[s].crtc, DRM_MODE_OBJECT_CRTC, id, blob) != 0)
 			fprintf(stderr, "banana-ui: display: screen %d's colour matrix: %s\n", s, strerror(errno));
+		else ctmOn[s] = true;
 		drmModeDestroyPropertyBlob(fd, blob);	// (the CRTC keeps its own reference)
 	}
 
@@ -813,6 +832,22 @@ namespace banana
 	{
 		if (sdl) return leaseSdl(s);	// (a compositor's windows: the game's screen's window closed, the game its own client there)
 		if (fd < 0 || s < 0 || s > 1) return -1;
+		// (docked, Games on the monitor when docked: the top screen's game is lent the monitor's connector and CRTC
+		// instead of the top panel, which goes dark meanwhile; refresh.h's gamesOnMonitor. Unverified on a Thor)
+		if (s == 0 && ext && gamesOnMonitor())
+		{
+			const uint32_t plane = primaryPlane(fd, ext->crtc);
+			uint32_t objs[3] = { ext->conn, ext->crtc, plane }, lessee = 0;
+			const int l = plane ? drmModeCreateLease(fd, objs, 3, 0, &lessee) : -1;
+			if (l >= 0)
+			{
+				drmModeSetCrtc(fd, p[0].crtc, 0, 0, 0, nullptr, 0, nullptr);
+				leased = 0;
+				fprintf(stderr, "banana-ui: display: the game on the external display, the top panel dark\n");
+				return l;
+			}
+			fprintf(stderr, "banana-ui: display: the external display couldn't be lent (%s): the game on the top panel\n", strerror(errno));
+		}
 		gameTint(s, true);
 		uint32_t plane = primaryPlane(fd, p[s].crtc);
 		if (!plane) return -1;

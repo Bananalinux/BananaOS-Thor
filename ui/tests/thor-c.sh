@@ -141,3 +141,14 @@ tc_check confirm2 'confirmstate: south south=A'
 sed -i '/^confirm_button *=/d' "$Tc/data/settings.conf"
 tc_run confirm-rocknix "home 0; section System; press up; press up; press up; rowstate" BANANA_ROCKNIX=1
 tc_not confirm-rocknix 'System|Confirm button'
+
+# C4: the PC hub's sheet has Keys (the real pc-games tool on a made-up shelf): a change written to the game's .pc,
+# which game.d/41-mouse reads (banana-pad-test.sh)
+tc_pc=$Tc/pcroms; rm -rf "$tc_pc"; mkdir -p "$tc_pc/Alpha"; head -c 3000 /dev/zero > "$tc_pc/Alpha/alpha.exe"
+printf 'exe = Alpha/alpha.exe\n' > "$tc_pc/Alpha.pc"
+tc_run pckeys "home 0; pcgames; press a; press down; press down; press down; press down; pcstate; press right; pcstate; press right; pcstate" \
+    BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$tc_pc" BANANA_STEAM=
+tc_check pckeys 'pcstate: level=1 .* row=4 rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|keys:The pad|'
+tc_check pckeys 'pcstate: level=1 .* row=4 .*keys:WASD and mouse|'
+tc_check pckeys 'pcstate: level=1 .* row=4 .*keys:Arrows and mouse|'
+grep -qx 'keys = arrows' "$tc_pc/Alpha.pc" || { echo "FAIL thor-c (pckeys): Alpha.pc: $(tr '\n' '|' < "$tc_pc/Alpha.pc")"; fail=1; }

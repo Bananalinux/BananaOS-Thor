@@ -41,5 +41,11 @@ echo ok > "$T/mode"; : > "$T/data/safe-next"; run
 [ "$(last)" = safe=1 ] || bad "the safe-next flag didn't make a safe start"
 [ -e "$T/data/safe-next" ] && bad "the flag stayed"
 run; [ "$(last)" = safe=0 ] || bad "the flag made more than one safe start"
+# a menu that ended during a game: the game hooks told "end" before the next menu starts
+printf '#!/bin/sh\necho "game-hook $*" >> "%s/hooks"\n' "$T" > "$T/lib/game-hook"; chmod +x "$T/lib/game-hook"
+echo 1234 > "$T/run/game.pid"; echo ok > "$T/mode"; run
+grep -qx "game-hook end  " "$T/hooks" 2>/dev/null || bad "the hooks weren't told the game ended: $(cat "$T/hooks" 2>/dev/null)"
+[ -e "$T/run/game.pid" ] && bad "game.pid stayed"
+: > "$T/hooks"; run; [ -s "$T/hooks" ] && bad "the hooks told again with no game"
 [ $fail = 0 ] && echo "safe-start: all checks passed"
 exit $fail

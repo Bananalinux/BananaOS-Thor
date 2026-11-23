@@ -33,6 +33,15 @@ done
 "$LIB/systems-merge" 2>> "$LOG"
 [ -s "$RUN/systems.conf" ] && export BANANA_SYSTEMS=$RUN/systems.conf
 
+# a menu that ended while a game ran (its game.pid still there) never told the game hooks the game ended: told now,
+# so what they started for it (the pad's remapper holding the pad, the stick mouse, a child's play-time timer, a
+# game's fan and lights) is stopped and put back before the menu takes the pad again
+if [ -f "$RUN/game.pid" ]; then
+    "$LIB/game-hook" end "" "" >/dev/null 2>&1
+    rm -f "$RUN/game.pid"
+    echo "banana-ui-session: the last menu ended during a game: its hooks told it ended" >> "$LOG"
+fi
+
 crashes=$(cat "$DATA/crashes" 2>/dev/null); case $crashes in ''|*[!0-9]*) crashes=0 ;; esac
 why=
 if [ -f "$DATA/safe-next" ]; then why=asked; rm -f "$DATA/safe-next"

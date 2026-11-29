@@ -59,7 +59,15 @@ for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.serv
          panel-guard.py panel-guard.service start_steam_nested.sh banana-steam-nested.service; do
     cp "$HERE/sideload/$x" "$A/kit/"
 done
+# (an older version's menu Steam sign-in tool, in the version now and the one kept as Previous version)
+mkdir -p "$A/banana/root/usr/libexec/banana" "$A/banana/prev/root/usr/libexec/banana"
+: > "$A/banana/root/usr/libexec/banana/steam"; : > "$A/banana/prev/root/usr/libexec/banana/steam"; : > "$A/banana/prev/root/usr/libexec/banana/pc-games"
 BANANA_DIR=$A/banana BANANA_CONFIG=$A/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" || f "banana-kit-apply failed"
+# the menu's own Steam sign-in is gone from the Thor (the owner, 2026-11-23: its sign-ins got the account flagged):
+# taken out of a version that still has it, and out of Previous version, so a rollback can't bring it back
+[ -e "$A/banana/root/usr/libexec/banana/steam" ] || [ -e "$A/banana/prev/root/usr/libexec/banana/steam" ] &&
+    f "banana-kit-apply left the steam sign-in tool in a version"
+[ -e "$A/banana/prev/root/usr/libexec/banana/pc-games" ] || f "banana-kit-apply took more than the steam tool from prev"
 for x in banana-libcheck banana-swap banana-ns banana-kit-apply; do [ -x "$A/banana/bin/$x" ] || f "banana-kit-apply: no bin/$x"; done
 # banana-ns: what it starts can reach ROCKNIX's systemd (systemctl ignores every command in a chroot without this, and
 # exits 0: the fan's profile, Bluetooth, sshd and Samba were never restarted from the menu)

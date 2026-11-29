@@ -23,7 +23,7 @@
 #   pc-games guess <folder>        that game folder's main program, as scan guesses it
 #   pc-games install <setup.exe>   run an installer (it installs into the prefix's C: drive; "scan" then finds nothing
 #                                  to add: make a .pc for it, or use the Start menu entry it prints)
-#   pc-games steam                 Steam's Windows client in the prefix (installed on the first run): your own library,
+#   pc-games steam                 (only with BANANA_PC_STEAM=1) Steam's Windows client in the prefix (installed on the first run): your own library,
 #                                  downloaded and started by Steam itself
 #   pc-games shell [command]       a shell (or one command) with Wine's environment set, for trying things over SSH
 #   pc-games umount                let go of the image (after the last game)
@@ -227,7 +227,13 @@ scan)
     # the shelf's own two entries: the setup until it has run, Steam after (run-pc knows them by their "exe")
     if mount_img 2>/dev/null && ready; then
         rm -f "$ROMS/Set up PC games.pc"
-        [ -f "$ROMS/Steam.pc" ] || echo "exe = banana:steam" > "$ROMS/Steam.pc"
+        # (Windows Steam under Wine, a Steam sign-in of its own: only with BANANA_PC_STEAM=1 - the owner, 2026-11-29:
+        # the Steam app is the way; the entry an earlier scan made goes, one the user wrote is left)
+        if [ "$BANANA_PC_STEAM" = 1 ]; then
+            [ -f "$ROMS/Steam.pc" ] || echo "exe = banana:steam" > "$ROMS/Steam.pc"
+        elif [ "$(cat "$ROMS/Steam.pc" 2>/dev/null)" = "exe = banana:steam" ]; then
+            rm -f "$ROMS/Steam.pc"
+        fi
     else
         [ -f "$ROMS/Set up PC games.pc" ] || echo "exe = banana:setup" > "$ROMS/Set up PC games.pc"
     fi
@@ -331,6 +337,7 @@ install)
     find "$WINEPREFIX/drive_c/users" -iname '*.lnk' -newer "$WINEPREFIX/system.reg" 2>/dev/null | sed 's/^/installed: /'
     ;;
 steam)
+    [ "$BANANA_PC_STEAM" = 1 ] || die "Windows Steam is off (the Steam app is the way: BANANA_PC_STEAM=1 turns it on)"
     mount_img && ready || die "PC games aren't set up yet"
     binfmt; wine_env
     S="$WINEPREFIX/drive_c/Program Files (x86)/Steam/steam.exe"

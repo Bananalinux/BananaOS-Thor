@@ -54,7 +54,14 @@ BOX
         [ -x "$T/pc/runtime/wine-11.0/bin/wine" ] && [ -f "$T/pc/runtime/prefix/system.reg" ] || bad "the runtime isn't in pc/runtime: $(ls "$T/pc" "$T/pc/runtime" 2>&1 | tr '\n' ' ')"
         [ -e "$T/pc/pc.ext4" ] && bad "an ext4 image was made on ROCKNIX"
         [ "$(sh "$L/pc-games" status | head -n 1)" = ready ] || bad "pc-games status: $(sh "$L/pc-games" status | head -n 1)"
-        sh "$L/pc-games" scan; [ -f "$T/roms/windows/Steam.pc" ] || bad "no Steam entry after the setup"
+        # (Windows Steam under Wine is a second Steam sign-in: off unless BANANA_PC_STEAM=1, the owner 2026-11-29; an
+        # entry an earlier scan made goes, one the user wrote stays)
+        echo "exe = banana:steam" > "$T/roms/windows/Steam.pc"
+        sh "$L/pc-games" scan; [ -f "$T/roms/windows/Steam.pc" ] && bad "a Steam entry with Windows Steam off"
+        echo "exe = banana:steam" > "$T/roms/windows/Steam.pc"; echo "# mine" >> "$T/roms/windows/Steam.pc"
+        sh "$L/pc-games" scan; [ -f "$T/roms/windows/Steam.pc" ] || bad "the user's own Steam.pc removed"; rm -f "$T/roms/windows/Steam.pc"
+        sh "$L/pc-games" steam > /dev/null 2>&1 && bad "pc-games steam ran with Windows Steam off"
+        BANANA_PC_STEAM=1 sh "$L/pc-games" scan; [ -f "$T/roms/windows/Steam.pc" ] || bad "no Steam entry with BANANA_PC_STEAM=1"
         sh "$L/pc-games" umount || bad "umount failed in the folder mode"
         [ -x "$T/pc/runtime/wine-11.0/bin/wine" ] || bad "umount took the folder away"
     )
@@ -272,9 +279,12 @@ printf '  add_emu_core nds melonds melonds-sa true\n  add_es_system nds\n' > "$B
 printf '<?xml version="1.0"?>\n<features>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
 sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 > "$T/inst.out" 2>&1 || bad "the installer failed: $(tail -n 3 "$T/inst.out")"
 P=$B/packages/ui/banana-frontend
-for f in sysstat steam pc-games run-pc usb-debug tune screenshot run-rocknix backlight handheld; do
+for f in sysstat pc-games run-pc usb-debug tune screenshot run-rocknix backlight handheld; do
     [ -f "$P/sources/libexec/$f" ] || bad "the installer didn't copy $f"
 done
+# (not the menu's own Steam sign-in, downloader and friends list: gone from the Thor, the owner 2026-11-23; its
+# sign-ins got the owner's account flagged)
+[ -e "$P/sources/libexec/steam" ] && bad "the installer copied the steam tool"
 for f in bin/banana-perf themes/thor-oled.json themes/thor-white.json themes/thor-purple.json themes/thor-rainbow.json themes/thor-oled companions \
          rocknix-device rocknix-frontend hw.conf hw-thor.conf; do
     [ -e "$P/sources/$f" ] || bad "no sources/$f in the package"

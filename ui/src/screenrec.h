@@ -27,9 +27,9 @@ namespace banana
 		// the end: the file finished (FFmpeg waited for); the frames written
 		long stop();
 		// recording: started and not stopped, its writer still going (FFmpeg gone - a full card, an error - ends it)
-		bool on() const { return pid > 0 && !workerDone; }
+		bool on() const { return active() && !workerDone; }
 		// FFmpeg went away while recording: stop() it and say so
-		bool dead() const { return pid > 0 && workerDone; }
+		bool dead() const { return active() && workerDone; }
 		// after stop(): whether the file is whole (every frame written, FFmpeg ended with 0)
 		bool ok() const { return okLast; }
 		// a frame the menu drew (both screens' composed pixels), taken when the last was taken 100 ms ago or more
@@ -45,6 +45,15 @@ namespace banana
 		static void toYuv420(const uint32_t* rgb, int W, int H, uint8_t* yuv);
 
 	private:
+		bool active() const { return pid > 0 || lib != nullptr; }
+		// (the in-process encoder, libavcodec's mpeg4 into an MP4: a build with BANANA_VIDEO and no ffmpeg program to run -
+		// ROCKNIX on the Thor has FFmpeg's libraries, which the menu already uses for its videos, but no ffmpeg program;
+		// BANANA_SCREENREC_LIBAV=1 takes it always, for the tests)
+		struct Lib;
+		Lib* lib = nullptr;
+		bool libOpen(const std::string& path, std::string& why);
+		bool libWrite(const uint8_t* yuv);
+		bool libClose();
 		pid_t pid = -1;
 		int fd = -1, W = 0, H = 0, tw = 0, th = 0, bw = 0, bh = 0, gap = 0;
 		double lastTaken = -1e18;

@@ -341,6 +341,22 @@ ta_run recdies "home 0; record start; record frame; record stop" BANANA_FFMPEG="
 ta_check recdies 'record: stopped, 0 frames, 960x1106, failed'
 ta_run recnone "home 0; record start" BANANA_FFMPEG=/nonexistent/ffmpeg
 ta_check recnone 'record: /nonexistent/ffmpeg: No such file'
+# the Thor's sideload has no ffmpeg program, only FFmpeg's libraries (ROCKNIX's, which the menu's videos use): there the
+# recording is encoded in-process (BANANA_VIDEO builds). Before 2026-11-29 the row did nothing on the Thor but log
+# "ffmpeg: No such file or directory". A red top screen recorded: an MPEG-4 MP4 of the half-size picture, red on top
+if pkg-config --exists libavcodec libavformat libavutil 2>/dev/null && command -v ffprobe >/dev/null; then
+    rm -rf "$Ta/rft/lav"; mkdir -p "$Ta/rft/lav/roms"
+    ${CXX:-g++} -std=c++17 -O1 -DBANANA_VIDEO -I"$HERE/src" $(pkg-config --cflags libavcodec libavformat libavutil) -o "$Ta/rft/screenrec-libav-test" \
+        "$HERE/tests/screenrec-libav-test.cpp" "$HERE/src/screenrec.cpp" $(pkg-config --libs libavcodec libavformat libavutil) -lpthread 2> "$OUT/thor-a-srl-build.log" &&
+        "$Ta/rft/screenrec-libav-test" "$Ta/rft/lav/roms" > "$OUT/thor-a-srl.log" 2>&1 ||
+        { echo "FAIL thor-a (in-process recording): $(tail -3 "$OUT/thor-a-srl-build.log" "$OUT/thor-a-srl.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+    lf=$(sed -n 's/^screenrec-libav-test: .* \(\/.*\.mp4\)$/\1/p' "$OUT/thor-a-srl.log")
+    [ "$(ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$lf" 2>/dev/null)" = "mpeg4,320,368" ] ||
+        { echo "FAIL thor-a (in-process recording): '$lf' isn't a 320x368 MPEG-4 video: $(ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$lf" 2>&1 | head -2)"; fail=1; }
+    ffmpeg -v error -i "$lf" -frames:v 1 -y "$Ta/rft/lav/f.png" 2>/dev/null
+    lr=$(convert "$Ta/rft/lav/f.png" -crop 320x170+0+0 -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
+    [ -n "$lr" ] && [ "$lr" -gt 800 ] || { echo "FAIL thor-a (in-process recording): its top isn't red (red $lr)"; fail=1; }
+else echo "thor-a: no FFmpeg development files or ffprobe here: the in-process recording's check skipped"; fi
 
 # (Files' preview reads a picture's size from its header first: one too large, 12000 x 9000 here, is never decoded)
 mkdir -p "$Ta/bigpic"; convert -size 12000x9000 xc:'#203040' "$Ta/bigpic/huge.png" 2>/dev/null

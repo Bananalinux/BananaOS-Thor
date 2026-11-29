@@ -1,5 +1,8 @@
 # BananaOS on the AYN Thor against Android: the gaps, and the plan to close them
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 The Thor ships with Android 13 and AYN's own layer over it ("Thor Settings", the control centre on the bottom screen,
 the floating side bar). This page lists what that gives its owner, what BananaOS's own image (`docs/THOR-OS.md`) has
 for each, and what is being built to match it and go past it. It is the working plan of four parallel streams; each

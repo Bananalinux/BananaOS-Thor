@@ -1,5 +1,8 @@
 # BananaOS on the AYN Thor against Android, round 2: from "written" to "better on the handheld"
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 Round 1 (`docs/THOR-VS-ANDROID.md`) wrote Android's features for BananaOS on a PC. On 2026-11-23 that work was merged
 with the build the owner's Thor runs and installed there (`docs/THOR-HANDOFF.md`, PR #1). This page is the plan for
 what comes next: what to check, what to add, what to improve, and how to tell that the Thor is better with BananaOS

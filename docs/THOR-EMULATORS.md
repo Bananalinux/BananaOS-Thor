@@ -1,5 +1,8 @@
 # The AYN Thor's emulators
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 What each system on the AYN Thor's shelf runs, where its files go, and how far each piece has got. The list itself is
 `buildroot/board/thor/systems.conf`; the packages are under `buildroot/package/` and are all turned on by
 `BR2_PACKAGE_BANANA_THOR_EMULATORS` (`buildroot/package/thor-emulators/Config.in`).

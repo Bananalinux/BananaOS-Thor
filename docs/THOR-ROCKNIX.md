@@ -1,5 +1,8 @@
 # BananaOS's menu on ROCKNIX: the AYN Thor
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 One of the two routes to the AYN Thor in this repository: ROCKNIX's SM8550 image with BananaOS's dual-screen menu as
 its frontend. It is not BananaOS's own system on the Thor. The other route is BananaOS's own Buildroot image
 (`make thor`: `docs/THOR-OS.md`, `docs/BUILD-THOR-IMAGE.md`, `docs/THOR-PORT.md`), which is the one being brought up

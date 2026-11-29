@@ -1,5 +1,8 @@
 # Carrying on the Thor-against-Android work
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 **The next plan is `docs/THOR-VS-ANDROID-2.md`** (round 2: prove on the handheld, carry over to ROCKNIX, go past
 Android, measure). Since 2026-11-23 this work is merged with the build the owner's Thor runs and installed there; the
 rows below that say "nothing has run on a Thor" are from before that.

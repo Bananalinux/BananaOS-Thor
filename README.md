@@ -135,6 +135,9 @@ that ROCKNIX, or go back to the ROCKNIX you had.
 
 ## What works
 
+Which of these have been seen working on a Thor, and which only in tests on a PC, is in
+[docs/THOR-STATUS.md](docs/THOR-STATUS.md).
+
 **The menu**
 
 - A home screen of system tabs over the games, and an Apps tab (Steam, ROCKNIX's tools and ports, and other apps).

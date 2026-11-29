@@ -1,5 +1,8 @@
 # BananaOS on the AYN Thor
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 > **There are two routes to the Thor in this repository.** BananaOS's own Buildroot image (`make thor`) is the one
 > being brought up: [`docs/THOR-OS.md`](THOR-OS.md) says what it is and
 > [`docs/BUILD-THOR-IMAGE.md`](BUILD-THOR-IMAGE.md) how to build it. ROCKNIX's image with BananaOS's menu as its

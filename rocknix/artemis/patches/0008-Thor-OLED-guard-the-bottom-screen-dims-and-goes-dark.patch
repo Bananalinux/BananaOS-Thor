@@ -1,0 +1,495 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 18:59:10 +0100
+Subject: [PATCH] Thor: OLED guard - the bottom screen dims and goes dark,
+ pixel shift, panel refresh, the UI's idle cover
+
+Both of the Thor's screens are OLED (the owner: "make sure to run burn in
+fixes for the oled screens on a regular basis").
+- The bottom screen dims after ARTEMIS_PANEL_DIM_S (30) without a touch, the
+  Home button or the menu, and goes black after ARTEMIS_PANEL_OFF_S (60); a
+  touch wakes it and does nothing else. The pad's play doesn't keep it on.
+- Pixel shift: everything on it moves a few pixels each minute (8 places).
+- The page shown is an outlined tab, not a bright yellow block.
+- Panel refresh in the menu: 10 s of moving colour noise on the bottom
+  screen; ARTEMIS_REFRESH_FILE tells run-artemis to run the two-screen one
+  (artemis-refresh) when the stream ends.
+- Artemis' own UI: after ARTEMIS_UI_IDLE_S (180) without input the window goes
+  black but for a dim drifting mark (gui/thoridle, main.qml); the next input
+  wakes it and does nothing else.
+Each change is logged ("Thor panel: dim / off / awake / pixel shift / panel
+refresh", "Thor UI idle: ...").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK1rsqyYh4beDSkfy9g
+---
+ app/app.pro                      |   2 +
+ app/gui/main.qml                 |  23 ++++++
+ app/gui/thoridle.cpp             |  66 +++++++++++++++
+ app/gui/thoridle.h               |  35 ++++++++
+ app/main.cpp                     |   3 +
+ app/streaming/thor/thorpanel.cpp | 133 ++++++++++++++++++++++++++++++-
+ app/streaming/thor/thorpanel.h   |  15 +++-
+ 7 files changed, 272 insertions(+), 5 deletions(-)
+ create mode 100644 app/gui/thoridle.cpp
+ create mode 100644 app/gui/thoridle.h
+
+diff --git a/app/app.pro b/app/app.pro
+index 24f8fe49..d1512998 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -200,6 +200,7 @@ SOURCES += \
+     streaming/input/mouse.cpp \
+     streaming/input/reltouch.cpp \
+     streaming/session.cpp \
++    gui/thoridle.cpp \
+     streaming/thor/irisboost.cpp \
+     streaming/thor/localstream.cpp \
+     streaming/thor/thorcpu.cpp \
+@@ -247,6 +248,7 @@ HEADERS += \
+     settings/streamingpreferences.h \
+     streaming/input/input.h \
+     streaming/session.h \
++    gui/thoridle.h \
+     streaming/thor/irisboost.h \
+     streaming/thor/localstream.h \
+     streaming/thor/thorcpu.h \
+diff --git a/app/gui/main.qml b/app/gui/main.qml
+index 4a1228f0..c866baa7 100644
+--- a/app/gui/main.qml
++++ b/app/gui/main.qml
+@@ -600,4 +600,27 @@ ApplicationWindow {
+             }
+         }
+     }
++
++    // the OLED screens' guard (BananaOS, AYN Thor: gui/thoridle): after a few minutes without input the window goes
++    // black but for a dim mark drifting slowly across it; the next input wakes it
++    Rectangle {
++        id: thorIdleCover
++        anchors.fill: parent
++        z: 1000000
++        color: "black"
++        visible: typeof ThorIdle !== "undefined" && ThorIdle.idle
++        Text {
++            id: thorIdleMark
++            text: "Artemis"
++            color: "#303030"
++            font.pointSize: 18
++            property real phase: 0
++            x: (parent.width - width) * (0.5 + 0.45 * Math.sin(phase))
++            y: (parent.height - height) * (0.5 + 0.45 * Math.sin(phase * 0.71 + 1.3))
++            NumberAnimation on phase {
++                running: thorIdleCover.visible
++                from: 0; to: 2 * Math.PI * 7; duration: 7 * 60000; loops: Animation.Infinite
++            }
++        }
++    }
+ }
+diff --git a/app/gui/thoridle.cpp b/app/gui/thoridle.cpp
+new file mode 100644
+index 00000000..0c24d138
+--- /dev/null
++++ b/app/gui/thoridle.cpp
+@@ -0,0 +1,66 @@
++#include "thoridle.h"
++
++#include <QCoreApplication>
++#include <QEvent>
++#include <QtDebug>
++
++ThorIdle::ThorIdle(QObject* parent)
++    : QObject(parent)
++{
++    bool ok;
++    int s = qEnvironmentVariableIntValue("ARTEMIS_UI_IDLE_S", &ok);
++    if (ok) {
++        m_TimeoutS = s;
++    }
++    m_Last.start();
++    if (m_TimeoutS > 0) {
++        QCoreApplication::instance()->installEventFilter(this);
++        connect(&m_Timer, &QTimer::timeout, this, &ThorIdle::check);
++        m_Timer.start(1000);
++    }
++}
++
++bool ThorIdle::eventFilter(QObject* obj, QEvent* event)
++{
++    switch (event->type()) {
++    case QEvent::KeyPress:
++    case QEvent::KeyRelease:
++    case QEvent::MouseButtonPress:
++    case QEvent::MouseButtonRelease:
++    case QEvent::MouseMove:
++    case QEvent::Wheel:
++    case QEvent::TouchBegin:
++    case QEvent::TouchUpdate:
++    case QEvent::TouchEnd:
++        m_Last.restart();
++        if (m_Idle) {
++            // (the input that wakes the screen does nothing else)
++            if (event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonPress ||
++                    event->type() == QEvent::TouchBegin) {
++                setIdle(false);
++            }
++            return true;
++        }
++        break;
++    default:
++        break;
++    }
++    return QObject::eventFilter(obj, event);
++}
++
++void ThorIdle::check()
++{
++    if (!m_Idle && m_Last.elapsed() >= (qint64)m_TimeoutS * 1000) {
++        setIdle(true);
++    }
++}
++
++void ThorIdle::setIdle(bool idle)
++{
++    if (idle == m_Idle) {
++        return;
++    }
++    m_Idle = idle;
++    qInfo() << "Thor UI idle:" << (idle ? "the window covered (no input for" : "woken (input after") << m_TimeoutS << "s)";
++    emit idleChanged();
++}
+diff --git a/app/gui/thoridle.h b/app/gui/thoridle.h
+new file mode 100644
+index 00000000..12b01dd4
+--- /dev/null
++++ b/app/gui/thoridle.h
+@@ -0,0 +1,35 @@
++#pragma once
++
++#include <QElapsedTimer>
++#include <QObject>
++#include <QTimer>
++
++// The OLED screens' guard for Artemis' own UI (BananaOS, AYN Thor): after a few minutes without input
++// (ARTEMIS_UI_IDLE_S, default 180; 0 turns it off) the window goes black but for a small slowly moving mark
++// (main.qml's idle cover), so the PC list never sits still on the panel. The next key, button, touch or click wakes it
++// and is used for nothing else. Each change is logged ("Thor UI idle: ...").
++class ThorIdle : public QObject
++{
++    Q_OBJECT
++    Q_PROPERTY(bool idle READ idle NOTIFY idleChanged)
++
++public:
++    explicit ThorIdle(QObject* parent = nullptr);
++    bool idle() const { return m_Idle; }
++    int timeoutSeconds() const { return m_TimeoutS; }
++
++signals:
++    void idleChanged();
++
++protected:
++    bool eventFilter(QObject* obj, QEvent* event) override;
++
++private:
++    void check();
++    void setIdle(bool idle);
++
++    bool m_Idle = false;
++    int m_TimeoutS = 180;
++    QElapsedTimer m_Last;
++    QTimer m_Timer;
++};
+diff --git a/app/main.cpp b/app/main.cpp
+index faf809f3..c1757601 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -52,6 +52,7 @@
+ #include "backend/quickmenumanager.h"
+ #include "streaming/thor/localstream.h"
+ #include "streaming/thor/thorpanel.h"
++#include "gui/thoridle.h"
+ 
+ #include <QFileInfo>
+ #include <QTimer>
+@@ -785,6 +786,8 @@ int main(int argc, char *argv[])
+ 
+     QQmlApplicationEngine engine;
+     engine.rootContext()->setContextProperty("AndroidUi", androidUi);
++    // (the OLED guard: Artemis' own UI covered after a few minutes without input, main.qml)
++    engine.rootContext()->setContextProperty("ThorIdle", new ThorIdle(&app));
+     QString initialView;
+     bool hasGUI = true;
+ 
+diff --git a/app/streaming/thor/thorpanel.cpp b/app/streaming/thor/thorpanel.cpp
+index 2e4946de..c8bae0fe 100644
+--- a/app/streaming/thor/thorpanel.cpp
++++ b/app/streaming/thor/thorpanel.cpp
+@@ -43,7 +43,8 @@ const int kRateCount = sizeof(kRates) / sizeof(kRates[0]);
+ 
+ const char* const kMenuNames[] = {"Back to the game", "Home button to the PC", "Switch to another app...", "PC commands...",
+                                   "Bitrate", "Frame rate", "Pacing", "Snapdragon low latency", "Stats on the top screen",
+-                                  "Rumble test", "Disconnect (the game keeps running)", "Quit the game on the PC"};
++                                  "Rumble test", "Panel refresh (OLED, 10 s; both screens after the stream)",
++                                  "Disconnect (the game keeps running)", "Quit the game on the PC"};
+ const int kFps[] = {60, 90, 120};
+ const char* const kFpsNames[] = {"60 fps", "90 fps", "120 fps - the top screen's own rate, the lowest latency"};
+ // pacing: (V-sync, frame pacing)
+@@ -148,6 +149,8 @@ ThorPanel::ThorPanel(Session* session)
+ {
+     const char* c = getenv("BANANA_CONFIRM");
+     m_ConfirmSouth = c && strcmp(c, "south") == 0;
++    if (const char* d = getenv("ARTEMIS_PANEL_DIM_S")) m_DimS = atoi(d);
++    if (const char* o = getenv("ARTEMIS_PANEL_OFF_S")) m_OffS = atoi(o);
+     const char* h = getenv("ARTEMIS_HOME_OWN_FILE");
+     if (h && *h) {
+         m_HomeOwnFile = h;
+@@ -207,6 +210,7 @@ bool ThorPanel::open()
+     m_FontSmall = openFont(regular, 30, s_FallbackFont);
+     ThorStats::setWanted(true);
+     writeHomeOwnFile(true);
++    m_LastInput = m_LastShift = SDL_GetTicks();
+     // (tests and screenshots: the page to open on - stats, touchpad, keyboard, menu, or a menu list: bitrate, fps,
+     // pacing, apps, commands)
+     if (const char* pg = getenv("ARTEMIS_PANEL_PAGE")) {
+@@ -335,6 +339,7 @@ bool ThorPanel::handleEvent(const SDL_Event& e)
+ 
+ void ThorPanel::homePressed()
+ {
++    noteInput();
+     if (m_MenuOpen) {
+         closeMenu();
+     }
+@@ -622,6 +627,9 @@ void ThorPanel::menuActivate(int item)
+     case MI_RUMBLE:
+         rumbleTest();
+         break;
++    case MI_REFRESH:
++        startRefresh();
++        break;
+     case MI_DISCONNECT:
+         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: disconnect");
+         SDL_PushEvent(&quit);
+@@ -646,6 +654,7 @@ void ThorPanel::menuMove(int delta)
+ 
+ bool ThorPanel::handlePad(const SDL_Event& e)
+ {
++    noteInput();
+     if (e.type == SDL_CONTROLLERAXISMOTION) {
+         // (a stick or trigger going back to the middle still reaches the input handler, so its state there lets go)
+         int v = e.caxis.value;
+@@ -688,7 +697,7 @@ bool ThorPanel::handlePad(const SDL_Event& e)
+ 
+ int ThorPanel::hit(float nx, float ny) const
+ {
+-    int x = (int)(nx * m_W), y = (int)(ny * m_H);
++    int x = (int)(nx * m_W) - m_ShiftX, y = (int)(ny * m_H) - m_ShiftY;
+     for (auto it = m_Buttons.rbegin(); it != m_Buttons.rend(); ++it) {
+         if (x >= it->r.x && x < it->r.x + it->r.w && y >= it->r.y && y < it->r.y + it->r.h) {
+             return it->id;
+@@ -697,9 +706,29 @@ int ThorPanel::hit(float nx, float ny) const
+     return -1;
+ }
+ 
++void ThorPanel::noteInput()
++{
++    m_LastInput = SDL_GetTicks();
++    if (m_Glow != 0) {
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: awake (was %s)", m_Glow == 1 ? "dim" : "off");
++        m_Glow = 0;
++        m_Dirty = true;
++    }
++}
++
+ bool ThorPanel::handleFinger(const SDL_TouchFingerEvent& e)
+ {
+     bool down = e.type == SDL_FINGERDOWN, up = e.type == SDL_FINGERUP;
++    // (a touch on the dark screen wakes it and does nothing else)
++    if (down && m_Glow == 2) {
++        noteInput();
++        m_Fingers.erase(e.fingerId);
++        return true;
++    }
++    if (m_Glow == 2 && m_Fingers.find(e.fingerId) == m_Fingers.end()) {
++        return true;
++    }
++    noteInput();
+     if (down) {
+         Finger f = {e.x, e.y, e.x, e.y, SDL_GetTicks(), false, -1, -1};
+         m_Fingers[e.fingerId] = f;
+@@ -887,6 +916,42 @@ void ThorPanel::keyboardKey(int k, bool down)
+     m_Dirty = true;
+ }
+ 
++void ThorPanel::startRefresh()
++{
++    closeMenu();
++    m_RefreshUntil = SDL_GetTicks() + 10000;
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: panel refresh (10 s on this screen; both screens after the stream)");
++    // (run-artemis runs the two-screen refresh when the stream ends)
++    if (const char* f = getenv("ARTEMIS_REFRESH_FILE")) {
++        if (FILE* fp = fopen(f, "w")) {
++            fputs("asked from the menu\n", fp);
++            fclose(fp);
++        }
++    }
++}
++
++void ThorPanel::drawRefresh(Uint32 now)
++{
++    // colour noise in 40 px cells over a hue that turns slowly: every subpixel lit and dark in turn, nothing still
++    SDL_RenderSetViewport(m_Renderer, nullptr);
++    static Uint32 seed = 12345;
++    float hue = (now % 4000) / 4000.0f * 6.0f;
++    int cell = 40;
++    for (int y = 0; y < m_H; y += cell) {
++        for (int x = 0; x < m_W; x += cell) {
++            seed = seed * 1664525u + 1013904223u;
++            float h = hue + ((seed >> 24) & 0xff) / 255.0f * 2.0f;
++            float f = h - (int)h;
++            int k = ((int)h) % 6;
++            Uint8 v = (Uint8)(80 + ((seed >> 8) & 0x7f)), a = (Uint8)(v * (1 - f)), b = (Uint8)(v * f);
++            SDL_Color c = k == 0 ? SDL_Color{v, b, 0, 255} : k == 1 ? SDL_Color{a, v, 0, 255} : k == 2 ? SDL_Color{0, v, b, 255}
++                        : k == 3 ? SDL_Color{0, a, v, 255} : k == 4 ? SDL_Color{b, 0, v, 255} : SDL_Color{v, 0, a, 255};
++            fill({x, y, cell, cell}, c);
++        }
++    }
++    SDL_RenderPresent(m_Renderer);
++}
++
+ void ThorPanel::comboKey(int c, bool down)
+ {
+     if (c < 0 || c >= kComboCount) {
+@@ -918,6 +983,50 @@ void ThorPanel::tick()
+         return;
+     }
+     Uint32 now = SDL_GetTicks();
++    // the panel refresh: moving colour noise, 30 frames a second
++    if (m_RefreshUntil) {
++        if ((Sint32)(now - m_RefreshUntil) < 0) {
++            if (now - m_LastDraw >= 33) {
++                drawRefresh(now);
++                m_LastDraw = now;
++            }
++            return;
++        }
++        m_RefreshUntil = 0;
++        m_LastInput = now;
++        m_Dirty = true;
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: panel refresh done");
++    }
++    // the OLED guard: dim, then off, without input; the picture moves a little each minute
++    int glow = (m_OffS > 0 && now - m_LastInput >= (Uint32)m_OffS * 1000) ? 2
++             : (m_DimS > 0 && now - m_LastInput >= (Uint32)m_DimS * 1000) ? 1 : 0;
++    if (glow > m_Glow) {
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: %s after %u s without input", glow == 2 ? "off" : "dim",
++                    (now - m_LastInput) / 1000);
++        m_Glow = glow;
++        m_Dirty = true;
++    }
++    if (now - m_LastShift >= 60000) {
++        static const int dx[] = {0, 6, 3, -5, -7, 2, 7, -3}, dy[] = {0, 3, -6, -2, 5, 7, -4, -7};
++        m_ShiftStep = (m_ShiftStep + 1) % 8;
++        m_ShiftX = dx[m_ShiftStep];
++        m_ShiftY = dy[m_ShiftStep];
++        m_LastShift = now;
++        m_Dirty = true;
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: pixel shift %+d,%+d", m_ShiftX, m_ShiftY);
++    }
++    if (m_Glow == 2) {
++        // (off: one black frame, then nothing until woken)
++        if (m_Dirty) {
++            SDL_RenderSetViewport(m_Renderer, nullptr);
++            SDL_SetRenderDrawColor(m_Renderer, 0, 0, 0, 255);
++            SDL_RenderClear(m_Renderer);
++            SDL_RenderPresent(m_Renderer);
++            m_Dirty = false;
++            m_LastDraw = now;
++        }
++        return;
++    }
+     // (the stats page and the menu's numbers: once a second)
+     if (!m_Dirty && (m_Page != PAGE_STATS || now - m_LastDraw < 1000) && !(m_MenuOpen && now - m_LastDraw >= 1000)) {
+         return;
+@@ -980,8 +1089,12 @@ void ThorPanel::draw()
+ {
+     SDL_GetWindowSize(m_Window, &m_W, &m_H);
+     m_Buttons.clear();
++    SDL_RenderSetViewport(m_Renderer, nullptr);
+     SDL_SetRenderDrawColor(m_Renderer, kBg.r, kBg.g, kBg.b, 255);
+     SDL_RenderClear(m_Renderer);
++    // (the pixel shift: everything drawn a few pixels off, a new place each minute)
++    SDL_Rect vp = {m_ShiftX, m_ShiftY, m_W, m_H};
++    SDL_RenderSetViewport(m_Renderer, &vp);
+ 
+     const int pad = 36, top = 120, tabH = 130;
+     // the header: what is streamed from where
+@@ -1004,6 +1117,14 @@ void ThorPanel::draw()
+         drawStats(area);
+     }
+     drawTabs(m_H - tabH, tabH);
++    if (m_Glow == 1) {
++        // (dim: the whole picture at a quarter)
++        SDL_RenderSetViewport(m_Renderer, nullptr);
++        SDL_SetRenderDrawBlendMode(m_Renderer, SDL_BLENDMODE_BLEND);
++        SDL_SetRenderDrawColor(m_Renderer, 0, 0, 0, 190);
++        SDL_RenderFillRect(m_Renderer, nullptr);
++        SDL_SetRenderDrawBlendMode(m_Renderer, SDL_BLENDMODE_NONE);
++    }
+     SDL_RenderPresent(m_Renderer);
+ }
+ 
+@@ -1014,8 +1135,12 @@ void ThorPanel::drawTabs(int y, int h)
+     for (int i = 0; i < n; i++) {
+         SDL_Rect r = {x + i * (w + gap), y + 10, w, h - 28};
+         bool on = i < PAGE_COUNT ? (!m_MenuOpen && m_Page == i) : m_MenuOpen;
+-        fill(r, on ? kTileOn : kTile);
+-        drawText(m_Font, names[i], r.x + r.w / 2, r.y + (r.h - 48) / 2, on ? kOnText : kText, r.w - 16, true);
++        // (the page shown: an outline, not a bright block that stays on the screen)
++        fill(r, kTile);
++        if (on) {
++            frame(r, kAccent, 4);
++        }
++        drawText(m_Font, names[i], r.x + r.w / 2, r.y + (r.h - 48) / 2, on ? kAccent : kText, r.w - 16, true);
+         m_Buttons.push_back({r, ID_TAB + i});
+     }
+ }
+diff --git a/app/streaming/thor/thorpanel.h b/app/streaming/thor/thorpanel.h
+index 93aaa33c..5718b4ad 100644
+--- a/app/streaming/thor/thorpanel.h
++++ b/app/streaming/thor/thorpanel.h
+@@ -45,7 +45,7 @@ public:
+ private:
+     enum Page { PAGE_STATS, PAGE_TOUCHPAD, PAGE_KEYBOARD, PAGE_COUNT };
+     enum MenuItem { MI_RESUME, MI_GUIDE, MI_APPS, MI_COMMANDS, MI_BITRATE, MI_FPS, MI_PACING, MI_BOOST, MI_OVERLAY,
+-                    MI_RUMBLE, MI_DISCONNECT, MI_QUIT, MI_COUNT };
++                    MI_RUMBLE, MI_REFRESH, MI_DISCONNECT, MI_QUIT, MI_COUNT };
+     // the menu's second level: a list in place of its rows
+     enum List { LIST_NONE, LIST_BITRATE, LIST_FPS, LIST_PACING, LIST_APPS, LIST_COMMANDS };
+ 
+@@ -62,6 +62,13 @@ private:
+     };
+ 
+     void homePressed();
++    // the OLED guard: dim after ARTEMIS_PANEL_DIM_S (30) without touch / Home / menu use, off (black) after
++    // ARTEMIS_PANEL_OFF_S (60); woken by a touch (which does nothing else) or the Home button. Everything drawn moves
++    // a few pixels each minute (pixel shift). The panel refresh draws moving colour noise for 10 s.
++    void noteInput();
++    bool asleep() const { return m_Glow == 2; }
++    void startRefresh();
++    void drawRefresh(Uint32 now);
+     void openMenu();
+     void closeMenu();
+     void menuActivate(int item);
+@@ -102,6 +109,12 @@ private:
+     TTF_Font* m_FontSmall = nullptr;
+     int m_W = 1240, m_H = 1080;
+     bool m_Dirty = true;
++    Uint32 m_LastInput = 0;
++    int m_Glow = 0;            // 0 bright, 1 dim, 2 off
++    int m_DimS = 30, m_OffS = 60;
++    int m_ShiftX = 0, m_ShiftY = 0, m_ShiftStep = 0;
++    Uint32 m_LastShift = 0;
++    Uint32 m_RefreshUntil = 0;
+     Uint32 m_LastDraw = 0;
+ 
+     Page m_Page = PAGE_STATS;

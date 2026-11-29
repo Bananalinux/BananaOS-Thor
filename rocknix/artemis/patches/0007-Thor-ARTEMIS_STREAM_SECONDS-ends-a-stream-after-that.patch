@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 18:01:54 +0100
+Subject: [PATCH] Thor: ARTEMIS_STREAM_SECONDS ends a stream after that long
+ (tests)
+
+As Disconnect: the app keeps running on the PC. For timed on-device runs of a
+real stream (latency and pacing measurements).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/streaming/session.cpp | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 57fcd0fb..658a70ec 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -1744,6 +1744,18 @@ bool Session::startConnectionAsync()
+     // have time to read any messages present on the segue
+     SDL_Delay(1500);
+ 
++    // (tests: ARTEMIS_STREAM_SECONDS ends the stream after that long, as Disconnect would: the app keeps running)
++    if (qEnvironmentVariableIntValue("ARTEMIS_STREAM_SECONDS") > 0) {
++        SDL_AddTimer(qEnvironmentVariableIntValue("ARTEMIS_STREAM_SECONDS") * 1000, [](Uint32, void*) -> Uint32 {
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Stream: ARTEMIS_STREAM_SECONDS is up");
++            SDL_Event quit;
++            quit.type = SDL_QUIT;
++            quit.quit.timestamp = SDL_GetTicks();
++            SDL_PushEvent(&quit);
++            return 0;
++        }, nullptr);
++    }
++
+     // The UI should have ensured the old game was already quit
+     // if we decide to stream a different game.
+     Q_ASSERT(m_Computer->currentGameId == 0 ||

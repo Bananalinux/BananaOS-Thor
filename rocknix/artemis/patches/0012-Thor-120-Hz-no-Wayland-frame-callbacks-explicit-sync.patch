@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:21:57 +0100
+Subject: [PATCH] Thor: 120 Hz - no Wayland frame callbacks (explicit sync
+ crash), Mailbox for V-sync without pacing
+
+Found on the Thor with 120 fps streams on the 120 Hz top screen:
+- "Smoothest" (V-sync + frame pacing) died at once: WaylandVsyncSource commits
+  the window's surface for its frame callbacks beside the Vulkan renderer's
+  commits, and with explicit sync (Mesa's WSI on sway) that is a protocol error
+  ("wp_linux_drm_syncobj_surface_v1: Acquire point set but no buffer
+  attached"); the Wayland connection died and the program hung until killed.
+  On BananaOS the renderer's own V-sync paces: no vsync source. 120 fps
+  smoothest: 19 presents then a hang -> 99.1% of frames on time over 60 s.
+- "Balanced" (V-sync, no frame pacing) presents in Mailbox mode: never torn,
+  but no wait for the refresh in the renderer. 120 fps: queue 2.45 -> 0.07 ms,
+  render 7.53 -> 1.13 ms, late frames 16 -> 11 per minute (local stream,
+  A/B on the same setup). ARTEMIS_MAILBOX=0 keeps FIFO.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK1rsqyYh4beDSkfy9g
+---
+ app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp |  9 +++++++++
+ app/streaming/video/ffmpeg-renderers/plvk.cpp        | 10 ++++++++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp b/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
+index e80ef3cc..08bf443e 100644
+--- a/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
++++ b/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
+@@ -290,6 +290,15 @@ bool Pacer::initialize(SDL_Window* window, int maxVideoFps, bool enablePacing)
+ 
+     #if defined(SDL_VIDEO_DRIVER_WAYLAND) && defined(HAS_WAYLAND)
+         case SDL_SYSWM_WAYLAND:
++            // (Thor: WaylandVsyncSource commits the window's surface for its frame callbacks alongside the Vulkan
++            // renderer's own commits; with explicit sync (Mesa's WSI on sway) a commit without a buffer while an
++            // acquire point is set is a protocol error - "wp_linux_drm_syncobj_surface_v1: Acquire point set but no
++            // buffer attached" - that killed the Wayland connection at once at 120 fps and left the program hung.
++            // On BananaOS the renderer's own V-sync paces the frames: no frame callbacks of ours)
++            if (!qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE")) {
++                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: frame pacing by the renderer's V-sync (no Wayland frame callbacks)");
++                break;
++            }
+             m_VsyncSource = new WaylandVsyncSource(this);
+             break;
+     #endif
+diff --git a/app/streaming/video/ffmpeg-renderers/plvk.cpp b/app/streaming/video/ffmpeg-renderers/plvk.cpp
+index 51cbc3d8..2b6d238f 100644
+--- a/app/streaming/video/ffmpeg-renderers/plvk.cpp
++++ b/app/streaming/video/ffmpeg-renderers/plvk.cpp
+@@ -484,6 +484,16 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
+         // FIFO mode improves frame pacing compared with Mailbox, especially for
+         // platforms like X11 that lack a VSyncSource implementation for Pacer.
+         presentMode = VK_PRESENT_MODE_FIFO_KHR;
++
++        // (Thor: V-sync without frame pacing - "balanced" - presents in Mailbox mode: each frame shown at the next
++        // refresh, never torn, but the renderer doesn't wait for that refresh. At 120 Hz FIFO's wait was 6 ms of
++        // queue and render time on every frame. ARTEMIS_MAILBOX=0 keeps FIFO)
++        if (!params->enableFramePacing && !qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE") &&
++                qgetenv("ARTEMIS_MAILBOX") != "0" &&
++                isPresentModeSupportedByPhysicalDevice(m_Vulkan->phys_device, VK_PRESENT_MODE_MAILBOX_KHR)) {
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: Mailbox present mode with V-Sync enabled (no frame pacing)");
++            presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
++        }
+     }
+     else {
+         // We want immediate mode for V-Sync disabled if possible

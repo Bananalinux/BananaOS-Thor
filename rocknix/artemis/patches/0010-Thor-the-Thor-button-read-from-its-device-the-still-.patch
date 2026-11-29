@@ -1,0 +1,387 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 19:51:19 +0100
+Subject: [PATCH] Thor: the Thor button read from its device; the still-picture
+ check compares the picture
+
+Found on the device with real streams:
+- The Thor button (KEY_F24 on gpio-keys-ayn, also on InputPlumber's keyboard)
+  never reached Artemis: sway's keymap has no symbol for it, so no Wayland
+  client gets it (a plain key such as A arrives). The panel now reads every
+  input device that has KEY_F24, without a grab, as the menu does, and hands
+  presses to its event loop; presses older than the device's opening don't
+  count, one press seen twice within 300 ms counts once.
+- SDL_RegisterEvents' first type is SDL_USEREVENT itself, which Moonlight
+  pushes unregistered (frame ready, the window-event barrier, rumble): an
+  event type of our own is taken past it, with a code checked too.
+- Vibepollo sends frames at the stream's rate even when its picture is still,
+  so "no new frame" never happened: the decoder now compares 48x27 luma samples
+  of each decoded frame; more than 1% of them differing is a change (a blinking
+  cursor isn't). While the top screen is black, still frames aren't drawn over
+  it. The Thor button and the menu count as input for it. The changes per 10 s
+  are logged ("Thor top: N of M frames changed").
+- The menu's open/close and the button's devices are logged.
+
+On the Thor: real Desktop stream with a still desktop, top_idle 20 s: "black
+after 20 s", "picture back (input)" at the Thor button; the button opens and
+closes the menu (bottom screen shots home6-open/closed.png).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK1rsqyYh4beDSkfy9g
+---
+ app/streaming/thor/thorpanel.cpp | 121 ++++++++++++++++++++++++++++++-
+ app/streaming/thor/thorpanel.h   |  11 +++
+ app/streaming/thor/topguard.cpp  |   2 +-
+ app/streaming/thor/topguard.h    |   8 +-
+ app/streaming/video/ffmpeg.cpp   |  48 +++++++++++-
+ app/streaming/video/ffmpeg.h     |   1 +
+ 6 files changed, 183 insertions(+), 8 deletions(-)
+
+diff --git a/app/streaming/thor/thorpanel.cpp b/app/streaming/thor/thorpanel.cpp
+index c8bae0fe..e8c4416b 100644
+--- a/app/streaming/thor/thorpanel.cpp
++++ b/app/streaming/thor/thorpanel.cpp
+@@ -1,6 +1,7 @@
+ #include "thorpanel.h"
+ #include "irisboost.h"
+ #include "thorstats.h"
++#include "topguard.h"
+ 
+ #include "backend/servercommandmanager.h"
+ 
+@@ -18,9 +19,18 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <set>
+ #include <unistd.h>
++#ifdef __linux__
++#include <dirent.h>
++#include <fcntl.h>
++#include <linux/input.h>
++#include <poll.h>
++#include <sys/ioctl.h>
++#endif
+ 
+ bool ThorPanel::s_Restart = false;
++static const Sint32 kHomeCode = 0x54684f72;   // (the Thor button's SDL event)
+ 
+ namespace {
+ 
+@@ -211,6 +221,16 @@ bool ThorPanel::open()
+     ThorStats::setWanted(true);
+     writeHomeOwnFile(true);
+     m_LastInput = m_LastShift = SDL_GetTicks();
++    // (an event type of our own: Moonlight pushes SDL_USEREVENT itself without registering it, and SDL's first
++    // registered type is that same SDL_USEREVENT - so a second one is taken then, and the code is checked too)
++    m_HomeEvent = SDL_RegisterEvents(1);
++    if (m_HomeEvent == SDL_USEREVENT) {
++        m_HomeEvent = SDL_RegisterEvents(1);
++    }
++    if (m_HomeEvent != (Uint32)-1) {
++        m_HomeStop = false;
++        m_HomeThread = std::thread(&ThorPanel::homeReader, this);
++    }
+     // (tests and screenshots: the page to open on - stats, touchpad, keyboard, menu, or a menu list: bitrate, fps,
+     // pacing, apps, commands)
+     if (const char* pg = getenv("ARTEMIS_PANEL_PAGE")) {
+@@ -232,6 +252,10 @@ void ThorPanel::close()
+     if (!m_Window) {
+         return;
+     }
++    if (m_HomeThread.joinable()) {
++        m_HomeStop = true;
++        m_HomeThread.join();
++    }
+     if (m_HeldButtons & 1) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+     if (m_HeldButtons & 2) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+     m_HeldButtons = 0;
+@@ -270,9 +294,89 @@ void ThorPanel::writeHomeOwnFile(bool on)
+ 
+ // ---------------------------------------------------------------------------------------------------------- events
+ 
++void ThorPanel::homeReader()
++{
++#ifdef __linux__
++    // every input device that has KEY_F24, opened as it appears (checked every 2 s), read without a grab
++    std::map<std::string, int> fds;
++    std::map<std::string, double> opened;   // (when each was opened: events from before then aren't presses now)
++    std::set<std::string> skip;
++    Uint32 lastScan = 0;
++    while (!m_HomeStop) {
++        if (SDL_GetTicks() - lastScan >= 2000 || lastScan == 0) {
++            lastScan = SDL_GetTicks();
++            DIR* d = opendir("/dev/input");
++            struct dirent* e;
++            while (d && (e = readdir(d)) != nullptr) {
++                if (strncmp(e->d_name, "event", 5) != 0) continue;
++                std::string path = std::string("/dev/input/") + e->d_name;
++                if (fds.count(path) || skip.count(path)) continue;
++                int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++                if (fd < 0) { skip.insert(path); continue; }
++                unsigned long bits[KEY_MAX / (8 * sizeof(long)) + 1] = {0};
++                char name[128] = "";
++                ioctl(fd, EVIOCGNAME(sizeof(name)), name);
++                if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) >= 0 &&
++                        (bits[KEY_F24 / (8 * sizeof(long))] >> (KEY_F24 % (8 * sizeof(long)))) & 1) {
++                    fds[path] = fd;
++                    struct timespec ts;
++                    clock_gettime(CLOCK_REALTIME, &ts);
++                    opened[path] = ts.tv_sec + ts.tv_nsec / 1e9;
++                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: the Thor button read from %s (%s)", path.c_str(), name);
++                }
++                else {
++                    ::close(fd);
++                    skip.insert(path);
++                }
++            }
++            if (d) closedir(d);
++        }
++        std::vector<pollfd> p;
++        std::vector<std::string> paths;
++        for (auto& kv : fds) { p.push_back({kv.second, POLLIN, 0}); paths.push_back(kv.first); }
++        if (p.empty()) { SDL_Delay(500); continue; }
++        if (poll(p.data(), p.size(), 500) <= 0) continue;
++        for (size_t i = 0; i < p.size(); i++) {
++            if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
++                // (a device gone - a test keyboard, a pad unplugged)
++                ::close(p[i].fd);
++                fds.erase(paths[i]);
++                continue;
++            }
++            if (!(p[i].revents & POLLIN)) continue;
++            struct input_event ev[16];
++            ssize_t n;
++            while ((n = read(p[i].fd, ev, sizeof(ev))) > 0) {
++                for (size_t k = 0; k < (size_t)n / sizeof(ev[0]); k++) {
++                    double t = ev[k].input_event_sec + ev[k].input_event_usec / 1e6;
++                    if (ev[k].type == EV_KEY && ev[k].code == KEY_F24 && ev[k].value == 1 && t >= opened[paths[i]]) {
++                        SDL_Event u;
++                        SDL_zero(u);
++                        u.type = m_HomeEvent;
++                        u.user.code = kHomeCode;
++                        SDL_PushEvent(&u);
++                    }
++                }
++            }
++        }
++    }
++    for (auto& kv : fds) ::close(kv.second);
++#endif
++}
++
+ bool ThorPanel::handleEvent(const SDL_Event& e)
+ {
+     Uint32 id = m_Window ? SDL_GetWindowID(m_Window) : 0;
++    if (m_HomeEvent != 0 && m_HomeEvent != (Uint32)-1 && e.type == m_HomeEvent && e.user.code == kHomeCode) {
++        // (the Thor button read from its device; one press within 300 ms of another - the same press seen as an SDL
++        // key too - counts once)
++        if (SDL_GetTicks() - m_LastHome > 300) {
++            m_LastHome = SDL_GetTicks();
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: the Thor button");
++            homePressed();
++        }
++        return true;
++    }
+     switch (e.type) {
+     case SDL_WINDOWEVENT:
+         if (e.window.windowID != id || id == 0) {
+@@ -306,9 +410,19 @@ bool ThorPanel::handleEvent(const SDL_Event& e)
+         return handleFinger(e.tfinger);
+     case SDL_KEYDOWN:
+     case SDL_KEYUP:
++        {
++            // (the first keys of a stream are logged: which code the Thor button arrives as)
++            static int logged = 0;
++            if (e.type == SDL_KEYDOWN && logged < 8) {
++                logged++;
++                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: key scancode %d sym 0x%x", e.key.keysym.scancode,
++                            e.key.keysym.sym);
++            }
++        }
+         // the Thor's AYN key (KEY_F24 on its gpio-keys device)
+         if (e.key.keysym.scancode == SDL_SCANCODE_F24) {
+-            if (e.type == SDL_KEYDOWN && !e.key.repeat) {
++            if (e.type == SDL_KEYDOWN && !e.key.repeat && SDL_GetTicks() - m_LastHome > 300) {
++                m_LastHome = SDL_GetTicks();
+                 homePressed();
+             }
+             return true;
+@@ -340,6 +454,7 @@ bool ThorPanel::handleEvent(const SDL_Event& e)
+ void ThorPanel::homePressed()
+ {
+     noteInput();
++    TopGuard::noteInput();
+     if (m_MenuOpen) {
+         closeMenu();
+     }
+@@ -350,6 +465,7 @@ void ThorPanel::homePressed()
+ 
+ void ThorPanel::openMenu()
+ {
++    noteInput();
+     m_MenuOpen = true;
+     m_List = LIST_NONE;
+     m_MenuSel = MI_RESUME;
+@@ -360,6 +476,9 @@ void ThorPanel::openMenu()
+ 
+ void ThorPanel::closeMenu()
+ {
++    if (m_MenuOpen) {
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: menu closed");
++    }
+     m_MenuOpen = false;
+     m_List = LIST_NONE;
+     m_Dirty = true;
+diff --git a/app/streaming/thor/thorpanel.h b/app/streaming/thor/thorpanel.h
+index 5718b4ad..ea9eb67c 100644
+--- a/app/streaming/thor/thorpanel.h
++++ b/app/streaming/thor/thorpanel.h
+@@ -3,8 +3,10 @@
+ #include <SDL.h>
+ #include <SDL_ttf.h>
+ 
++#include <atomic>
+ #include <map>
+ #include <string>
++#include <thread>
+ #include <vector>
+ 
+ class Session;
+@@ -144,5 +146,14 @@ private:
+     Uint32 m_LastAxisMove = 0;
+ 
+     std::string m_HomeOwnFile;
++
++    // the Thor button: KEY_F24 on its gpio-keys device reaches no Wayland client (sway's keymap has no symbol for it),
++    // so it is read from the input devices themselves, without a grab (the menu reads it the same way), and handed
++    // to the event loop as an SDL event
++    void homeReader();
++    std::thread m_HomeThread;
++    std::atomic<bool> m_HomeStop{false};
++    Uint32 m_HomeEvent = 0;
++    Uint32 m_LastHome = 0;
+     static bool s_Restart;
+ };
+diff --git a/app/streaming/thor/topguard.cpp b/app/streaming/thor/topguard.cpp
+index 0eb6a6a7..38ae1011 100644
+--- a/app/streaming/thor/topguard.cpp
++++ b/app/streaming/thor/topguard.cpp
+@@ -50,7 +50,7 @@ bool shouldBlank()
+     Uint32 now = SDL_GetTicks(), limit = (Uint32)idleSeconds() * 1000;
+     if (now - s_LastFrame >= limit && now - s_LastInput >= limit) {
+         s_Blanked = true;
+-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor top: black after %u s without a new frame or input",
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor top: black after %u s of a still picture and no input",
+                     (now - (s_LastFrame > s_LastInput ? s_LastFrame.load() : s_LastInput.load())) / 1000);
+         return true;
+     }
+diff --git a/app/streaming/thor/topguard.h b/app/streaming/thor/topguard.h
+index cae0773a..71f98fcd 100644
+--- a/app/streaming/thor/topguard.h
++++ b/app/streaming/thor/topguard.h
+@@ -2,15 +2,15 @@
+ 
+ #include <SDL.h>
+ 
+-// The top screen's OLED guard during a stream (BananaOS, AYN Thor): a host sends frames only when its picture changes,
+-// so when none has come for ARTEMIS_TOP_IDLE_S (120) and nothing was pressed or touched for as long, the picture on the
+-// top screen is still - it is drawn black then (a black frame through the stream's own renderer, never the
++// The top screen's OLED guard during a stream (BananaOS, AYN Thor): when the decoded picture hasn't changed for
++// ARTEMIS_TOP_IDLE_S (120) - the decoder compares samples of each frame, as a host like Vibepollo sends frames at the
++// stream's rate even when nothing moves - and nothing was pressed or touched for as long, it is drawn black (a black frame through the stream's own renderer, never the
+ // backlight). The next frame from the host, or any input, brings the picture back (an IDR frame is asked for, so a
+ // still host sends it at once). Logged: "Thor top: black after ..." / "Thor top: picture back (...)".
+ namespace TopGuard {
+ 
+ int idleSeconds();          // 0: off
+-void noteFrame();           // a frame came from the host (the decoder's submit)
++void noteFrame();           // a decoded frame differs from the one before (the decoder's still-picture check)
+ void noteInput();           // input in the stream window (keys, pad, mouse, touch)
+ // the event loop's every turn: true once when the screen should go black now, false otherwise
+ bool shouldBlank();
+diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
+index 3d09eb74..7bcd5b03 100644
+--- a/app/streaming/video/ffmpeg.cpp
++++ b/app/streaming/video/ffmpeg.cpp
+@@ -1865,6 +1865,46 @@ void FFmpegVideoDecoder::decoderThreadProc()
+ 
+                     m_ActiveWndVideoStats.decodedFrames++;
+ 
++                    // (Thor: the top screen's guard - a host such as Vibepollo sends frames at the stream's rate even
++                    // when its picture is still, so the picture itself is compared: 48 x 27 samples of the luma plane;
++                    // more than 1% of them differing by more than a little is a change. A frame that can't be read counts as one)
++                    bool stillAndDark = false;
++                    {
++                        bool changed = true;
++                        if ((frame->format == AV_PIX_FMT_NV12 || frame->format == AV_PIX_FMT_YUV420P ||
++                             frame->format == AV_PIX_FMT_YUVJ420P) && frame->data[0] && frame->width >= 48 && frame->height >= 27) {
++                            int differ = 0, k = 0;
++                            for (int sy = 0; sy < 27; sy++) {
++                                const uint8_t* row = frame->data[0] + (size_t)((sy * 2 + 1) * frame->height / 54) * frame->linesize[0];
++                                for (int sx = 0; sx < 48; sx++, k++) {
++                                    uint8_t v = row[(sx * 2 + 1) * frame->width / 96];
++                                    if (abs((int)v - (int)m_StillSamples[k]) > 6) differ++;
++                                    m_StillSamples[k] = v;
++                                }
++                            }
++                            changed = differ > 12;   // (1%: a blinking cursor or a ticking clock is still a still picture)
++                            // (every 10 s: how many frames changed, and the most samples one frame changed by)
++                            static Uint32 winStart = 0;
++                            static int winChanged = 0, winFrames = 0, winMax = 0;
++                            winFrames++;
++                            winChanged += changed;
++                            winMax = SDL_max(winMax, differ);
++                            if (SDL_GetTicks() - winStart >= 10000) {
++                                if (winStart != 0) {
++                                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor top: %d of %d frames changed in 10 s (at most %d of 1296 samples)",
++                                                winChanged, winFrames, winMax);
++                                }
++                                winStart = SDL_GetTicks();
++                                winChanged = winFrames = winMax = 0;
++                            }
++                        }
++                        if (changed) {
++                            TopGuard::noteFrame();
++                        }
++                        // (the screen is black for a still picture: the same picture again isn't drawn over it)
++                        stillAndDark = !changed && TopGuard::blanked();
++                    }
++
+                     // (Thor: what a black frame for the top screen's guard has to look like)
+                     m_LastFormat = frame->format;
+                     m_LastWidth = frame->width;
+@@ -1873,7 +1913,12 @@ void FFmpegVideoDecoder::decoderThreadProc()
+                     m_LastRange = frame->color_range;
+ 
+                     // Queue the frame for rendering (or render now if pacer is disabled)
+-                    m_Pacer->submitFrame(frame);
++                    if (stillAndDark) {
++                        av_frame_free(&frame);   // (dropped: err stays 0, so the loop ends without freeing it again)
++                    }
++                    else {
++                        m_Pacer->submitFrame(frame);
++                    }
+                 }
+                 else if (err == AVERROR(EAGAIN)) {
+                     VIDEO_FRAME_HANDLE handle;
+@@ -1992,7 +2037,6 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+ 
+     m_ActiveWndVideoStats.receivedFrames++;
+     m_ActiveWndVideoStats.totalFrames++;
+-    TopGuard::noteFrame();
+ 
+     int requiredBufferSize = du->fullLength;
+     if (du->frameType == FRAME_TYPE_IDR) {
+diff --git a/app/streaming/video/ffmpeg.h b/app/streaming/video/ffmpeg.h
+index b8dc137a..000801f2 100644
+--- a/app/streaming/video/ffmpeg.h
++++ b/app/streaming/video/ffmpeg.h
+@@ -116,6 +116,7 @@ private:
+     bool m_IrisBoost = false;
+     // (Thor: the top screen's OLED guard - a black frame of the stream's own format, thor/topguard)
+     int m_LastFormat = -1, m_LastWidth = 0, m_LastHeight = 0;
++    uint8_t m_StillSamples[48 * 27] = {0};
+     AVColorSpace m_LastColorspace = AVCOL_SPC_UNSPECIFIED;
+     AVColorRange m_LastRange = AVCOL_RANGE_UNSPECIFIED;
+ public:

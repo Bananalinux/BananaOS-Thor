@@ -1,0 +1,390 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 17:50:01 +0100
+Subject: [PATCH] Thor: Snapdragon low latency - the Iris decoder held at its
+ top clock
+
+Android's Artemis has "Ultra Low Latency" for Snapdragon 8 Gen 2 and later:
+Qualcomm's vendor flags and KEY_OPERATING_RATE, which run the decoder's clock
+high. The mainline Iris driver has no such control (no low-latency, display
+delay or operating-rate control, no S_PARM): it votes its core clock for a
+fixed 30 fps from the largest queued bitstream buffer, so a game stream
+decodes at 240 MHz of the SM8550's 533.
+
+The driver adds up its sessions' votes. thor/irisboost opens a second,
+idle decoder session that queues one 2.2 MB buffer (an access unit
+delimiter and zeros) and keeps it open while a V4L2 decoder decodes the
+stream: the clock stays at 533 MHz. Closing it drops the vote; no kernel
+change. On by default; "thoririsboost" in the settings (the bottom screen's
+menu) or ARTEMIS_IRIS_BOOST=0 turns it off.
+
+On the Thor (decode-bench, synthetic clips, 60 fps): 1080p H.264 7.2 ->
+3.9 ms, HEVC 7.8 -> 4.0 ms, 720p H.264 4.3 -> 2.5 ms. Through Artemis
+(local stream, Moonlight's average decoding time): H.264 8.6 -> 5.3 ms,
+HEVC 9.9 -> 5.8 ms. The decoder's name, and whether the boost holds, are
+logged ("Thor: decoder ...") and shown on the bottom screen.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/app.pro                      |   2 +
+ app/streaming/thor/irisboost.cpp | 206 +++++++++++++++++++++++++++++++
+ app/streaming/thor/irisboost.h   |  24 ++++
+ app/streaming/thor/thorstats.cpp |  14 +++
+ app/streaming/thor/thorstats.h   |   2 +
+ app/streaming/video/ffmpeg.cpp   |  14 +++
+ app/streaming/video/ffmpeg.h     |   1 +
+ 7 files changed, 263 insertions(+)
+ create mode 100644 app/streaming/thor/irisboost.cpp
+ create mode 100644 app/streaming/thor/irisboost.h
+
+diff --git a/app/app.pro b/app/app.pro
+index 6d682b2c..24f8fe49 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -200,6 +200,7 @@ SOURCES += \
+     streaming/input/mouse.cpp \
+     streaming/input/reltouch.cpp \
+     streaming/session.cpp \
++    streaming/thor/irisboost.cpp \
+     streaming/thor/localstream.cpp \
+     streaming/thor/thorcpu.cpp \
+     streaming/thor/thorpanel.cpp \
+@@ -246,6 +247,7 @@ HEADERS += \
+     settings/streamingpreferences.h \
+     streaming/input/input.h \
+     streaming/session.h \
++    streaming/thor/irisboost.h \
+     streaming/thor/localstream.h \
+     streaming/thor/thorcpu.h \
+     streaming/thor/thorpanel.h \
+diff --git a/app/streaming/thor/irisboost.cpp b/app/streaming/thor/irisboost.cpp
+new file mode 100644
+index 00000000..8202241e
+--- /dev/null
++++ b/app/streaming/thor/irisboost.cpp
+@@ -0,0 +1,206 @@
++#include "irisboost.h"
++
++#include <SDL.h>
++
++#include <QSettings>
++
++#include <cerrno>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <mutex>
++#include <string>
++
++#ifdef __linux__
++#include <dirent.h>
++#include <fcntl.h>
++#include <linux/videodev2.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#endif
++
++namespace IrisBoost {
++
++namespace {
++std::mutex g_Lock;
++int g_Users = 0;
++int g_Fd = -1;
++int g_Enabled = -1;   // -1: not read yet
++std::string g_Dev;
++bool g_DevRead = false;
++
++// the holder's buffer: big enough that the driver's vote (fps 30 x bytes x 4 x 1.05 cycles) passes the second-highest
++// level, 444 MHz
++const size_t kHoldBytes = 2200000;
++
++#ifdef __linux__
++bool openHolder()
++{
++    const char* dev = devicePath();
++    if (!*dev) {
++        return false;
++    }
++    int fd = open(dev, O_RDWR | O_CLOEXEC);
++    if (fd < 0) {
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Iris boost: %s: %s", dev, strerror(errno));
++        return false;
++    }
++    struct v4l2_format f;
++    memset(&f, 0, sizeof(f));
++    f.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
++    f.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_H264;
++    f.fmt.pix_mp.width = 1920;
++    f.fmt.pix_mp.height = 1088;
++    f.fmt.pix_mp.num_planes = 1;
++    f.fmt.pix_mp.plane_fmt[0].sizeimage = kHoldBytes + 4096;
++    struct v4l2_requestbuffers rb;
++    memset(&rb, 0, sizeof(rb));
++    rb.count = 1;
++    rb.type = f.type;
++    rb.memory = V4L2_MEMORY_MMAP;
++    struct v4l2_plane pl;
++    struct v4l2_buffer b;
++    memset(&pl, 0, sizeof(pl));
++    memset(&b, 0, sizeof(b));
++    b.type = f.type;
++    b.memory = V4L2_MEMORY_MMAP;
++    b.index = 0;
++    b.m.planes = &pl;
++    b.length = 1;
++    const char* step = "S_FMT";
++    if (ioctl(fd, VIDIOC_S_FMT, &f) == 0 && (step = "REQBUFS", ioctl(fd, VIDIOC_REQBUFS, &rb) == 0) && rb.count >= 1 &&
++            (step = "QUERYBUF", ioctl(fd, VIDIOC_QUERYBUF, &b) == 0)) {
++        void* m = mmap(nullptr, pl.length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, pl.m.mem_offset);
++        if (m != MAP_FAILED) {
++            size_t n = kHoldBytes < pl.length ? kHoldBytes : pl.length;
++            unsigned char* p = static_cast<unsigned char*>(m);
++            memset(p, 0, n);
++            // an access unit delimiter and zeros: a big buffer with no picture in it
++            p[2] = 1;
++            p[3] = 0x09;
++            p[4] = 0xf0;
++            munmap(m, pl.length);
++            int type = f.type;
++            pl.bytesused = (unsigned)n;
++            if ((step = "STREAMON", ioctl(fd, VIDIOC_STREAMON, &type) == 0) && (step = "QBUF", ioctl(fd, VIDIOC_QBUF, &b) == 0)) {
++                g_Fd = fd;
++                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Iris boost: on (%s, a %zu-byte buffer holds the decoder's clock up)", dev, n);
++                return true;
++            }
++        }
++        else {
++            step = "mmap";
++        }
++    }
++    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Iris boost: %s failed: %s", step, strerror(errno));
++    close(fd);
++    return false;
++}
++
++void closeHolder()
++{
++    if (g_Fd >= 0) {
++        close(g_Fd);
++        g_Fd = -1;
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Iris boost: off");
++    }
++}
++#else
++bool openHolder() { return false; }
++void closeHolder() {}
++#endif
++}
++
++const char* devicePath()
++{
++    if (g_DevRead) {
++        return g_Dev.c_str();
++    }
++    g_DevRead = true;
++#ifdef __linux__
++    const char* env = getenv("ARTEMIS_IRIS_DEVICE");
++    if (env && *env) {
++        g_Dev = env;
++        return g_Dev.c_str();
++    }
++    DIR* d = opendir("/sys/class/video4linux");
++    struct dirent* e;
++    while (d && (e = readdir(d)) != nullptr) {
++        if (strncmp(e->d_name, "video", 5) != 0) {
++            continue;
++        }
++        std::string p = std::string("/sys/class/video4linux/") + e->d_name + "/name";
++        FILE* f = fopen(p.c_str(), "r");
++        char name[64] = "";
++        if (f) {
++            if (!fgets(name, sizeof(name), f)) name[0] = 0;
++            fclose(f);
++        }
++        if (strncmp(name, "qcom-iris-decoder", 17) == 0) {
++            g_Dev = std::string("/dev/") + e->d_name;
++            break;
++        }
++    }
++    if (d) {
++        closedir(d);
++    }
++#endif
++    return g_Dev.c_str();
++}
++
++bool enabled()
++{
++    if (g_Enabled < 0) {
++        const char* env = getenv("ARTEMIS_IRIS_BOOST");
++        if (env && *env) {
++            g_Enabled = strcmp(env, "0") != 0;
++        }
++        else {
++            QSettings s;
++            g_Enabled = s.value("thoririsboost", true).toBool();
++        }
++    }
++    return g_Enabled != 0;
++}
++
++void setEnabled(bool on)
++{
++    {
++        QSettings s;
++        s.setValue("thoririsboost", on);
++    }
++    std::lock_guard<std::mutex> l(g_Lock);
++    g_Enabled = on;
++    if (!on) {
++        closeHolder();
++    }
++    else if (g_Users > 0 && g_Fd < 0) {
++        openHolder();
++    }
++}
++
++void acquire()
++{
++    std::lock_guard<std::mutex> l(g_Lock);
++    g_Users++;
++    if (g_Fd < 0 && enabled()) {
++        openHolder();
++    }
++}
++
++void release()
++{
++    std::lock_guard<std::mutex> l(g_Lock);
++    if (g_Users > 0 && --g_Users == 0) {
++        closeHolder();
++    }
++}
++
++bool active()
++{
++    std::lock_guard<std::mutex> l(g_Lock);
++    return g_Fd >= 0;
++}
++
++}
+diff --git a/app/streaming/thor/irisboost.h b/app/streaming/thor/irisboost.h
+new file mode 100644
+index 00000000..0a07ccbf
+--- /dev/null
++++ b/app/streaming/thor/irisboost.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++// The Snapdragon's low-latency decode on Linux (BananaOS, AYN Thor): Android's Artemis asks Qualcomm's decoder for low
++// latency through vendor flags and KEY_OPERATING_RATE, which make it run its clock high. The mainline Iris driver
++// (qcom-iris, V4L2) has no such control: it votes its core clock for a fixed 30 fps from the largest bitstream buffer
++// queued, so a game stream (60-120 small frames a second) decodes at its lowest level, 240 MHz of 533 on the SM8550.
++// The clock is the sum of every open session's vote, so a second session that once queued a 2 MB buffer and is kept
++// open holds the clock at the top level for the stream's decoder too: 1080p frames come out in 3.9 ms instead of 7.2.
++// No kernel change, nothing to undo: closing the session drops its vote.
++namespace IrisBoost {
++
++// ARTEMIS_IRIS_BOOST=0 (or the bottom screen's menu) turns it off; on by default
++bool enabled();
++void setEnabled(bool on);   // kept in Artemis' settings; takes effect at once while a stream decodes
++
++// the stream's decoder is the Iris one: hold the clock up while it lives (counted: acquire/release in pairs)
++void acquire();
++void release();
++bool active();
++
++// the Iris decoder's device node (/dev/videoN whose name is qcom-iris-decoder), empty when there is none
++const char* devicePath();
++
++}
+diff --git a/app/streaming/thor/thorstats.cpp b/app/streaming/thor/thorstats.cpp
+index 0ae0fec6..ed586f64 100644
+--- a/app/streaming/thor/thorstats.cpp
++++ b/app/streaming/thor/thorstats.cpp
+@@ -34,6 +34,20 @@ void setVideoText(const char* text)
+     s_VideoText = text ? text : "";
+ }
+ 
++static std::string s_Decoder;
++void setDecoderName(const std::string& name)
++{
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: decoder %s", name.c_str());
++    std::lock_guard<std::mutex> l(s_Lock);
++    s_Decoder = name;
++}
++
++std::string decoderName()
++{
++    std::lock_guard<std::mutex> l(s_Lock);
++    return s_Decoder;
++}
++
+ std::string videoText()
+ {
+     std::lock_guard<std::mutex> l(s_Lock);
+diff --git a/app/streaming/thor/thorstats.h b/app/streaming/thor/thorstats.h
+index 60f66be3..401fef79 100644
+--- a/app/streaming/thor/thorstats.h
++++ b/app/streaming/thor/thorstats.h
+@@ -10,6 +10,8 @@ namespace ThorStats {
+ void setWanted(bool wanted);
+ bool wanted();
+ void setVideoText(const char* text);
++void setDecoderName(const std::string& name);
++std::string decoderName();
+ std::string videoText();
+ 
+ // a frame has gone to the screen (the renderer returned from presenting it): the times between them, against the
+diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
+index d9890aff..1c6d29b5 100644
+--- a/app/streaming/video/ffmpeg.cpp
++++ b/app/streaming/video/ffmpeg.cpp
+@@ -3,6 +3,7 @@
+ #include "streaming/session.h"
+ #include "backend/systemproperties.h"
+ #include "settings/streamingpreferences.h"
++#include "streaming/thor/irisboost.h"
+ #include "streaming/thor/localstream.h"
+ #include "streaming/thor/thorcpu.h"
+ #include "streaming/thor/thorstats.h"
+@@ -300,6 +301,11 @@ void FFmpegVideoDecoder::reset()
+     m_FramesIn = m_FramesOut = 0;
+     m_FrameInfoQueue.clear();
+ 
++    if (m_IrisBoost) {
++        IrisBoost::release();
++        m_IrisBoost = false;
++    }
++
+     delete m_Pacer;
+     m_Pacer = nullptr;
+ 
+@@ -765,6 +771,14 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
+         // Allow the renderer to perform final preparations for rendering
+         m_FrontendRenderer->prepareToRender();
+ 
++        // (Thor: the Snapdragon's V4L2 decoder runs at its top clock while this stream decodes: thor/irisboost)
++        if (strstr(decoder->name, "_v4l2m2m") != nullptr && *IrisBoost::devicePath()) {
++            IrisBoost::acquire();
++            m_IrisBoost = true;
++        }
++        ThorStats::setDecoderName(QString("%1 (%2)").arg(decoder->name,
++                                  isHardwareAccelerated() ? (m_IrisBoost && IrisBoost::active() ? "hardware, Iris at top clock" : "hardware") : "software").toStdString());
++
+         // Only create the decoder thread when instantiating the decoder for real. It will use APIs from
+         // moonlight-common-c that can only be legally called with an established connection.
+         m_DecoderThread = SDL_CreateThread(FFmpegVideoDecoder::decoderThreadProcThunk, "FFDecoder", (void*)this);
+diff --git a/app/streaming/video/ffmpeg.h b/app/streaming/video/ffmpeg.h
+index e3af7dc7..cc5276c7 100644
+--- a/app/streaming/video/ffmpeg.h
++++ b/app/streaming/video/ffmpeg.h
+@@ -113,6 +113,7 @@ private:
+     bool m_NeedsSpsFixup;
+     bool m_TestOnly;
+     SDL_Thread* m_DecoderThread;
++    bool m_IrisBoost = false;   // (Thor: this decoder holds the Iris clock vote up, thor/irisboost)
+     SDL_atomic_t m_DecoderThreadShouldQuit;
+ 
+     // Data buffers in the queued DU are not valid

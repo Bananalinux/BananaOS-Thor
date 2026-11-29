@@ -1,0 +1,617 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 17:50:01 +0100
+Subject: [PATCH] Thor: the bottom screen's menu - apps, PC commands, frame
+ rate, pacing, shortcuts
+
+- Switch to another app: the PC's apps; the running one is quit and the
+  stream ends with 75 after writing the app's name to ARTEMIS_NEXT_APP_FILE
+  (run-artemis streams it)
+- PC commands: Apollo's server commands, run on the PC (queued to the Qt
+  thread)
+- Frame rate (60 / 90 / 120) and Pacing (lowest latency: no V-sync;
+  balanced: V-sync; smoothest: V-sync + frame pacing): the stream starts
+  again with them, as with the bitrate presets
+- Snapdragon low latency on/off, at once
+- the keyboard page's shortcuts row: Alt+Tab, Alt+F4, Win, Win+D, Task
+  Manager, PrtSc
+- long lists scroll; ARTEMIS_PANEL_PAGE opens a page or list (tests and
+  screenshots); the local stream has two stand-in apps for the list
+
+On the Thor (local stream): the menu, its lists and the pages drawn on the
+bottom screen.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/main.cpp                     |   7 +
+ app/streaming/thor/thorpanel.cpp | 365 ++++++++++++++++++++++++++-----
+ app/streaming/thor/thorpanel.h   |  17 +-
+ 3 files changed, 327 insertions(+), 62 deletions(-)
+
+diff --git a/app/main.cpp b/app/main.cpp
+index 21287592..faf809f3 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -804,6 +804,13 @@ int main(int argc, char *argv[])
+         localComputer.gfeVersion = "3.23.0.74";
+         localComputer.appVersion = "7.1.431.-1";
+         localComputer.currentGameId = 0;
++        // (two stand-in apps, so the bottom screen's app list has something to show)
++        for (const char* n : {"Desktop", "Steam Big Picture"}) {
++            NvApp a;
++            a.id = (int)localComputer.appList.size() + 2;
++            a.name = n;
++            localComputer.appList.append(a);
++        }
+         static NvApp localApp;
+         localApp.id = 1;
+         localApp.name = QString("Local stream: %1").arg(QFileInfo(LocalStream::file()).fileName());
+diff --git a/app/streaming/thor/thorpanel.cpp b/app/streaming/thor/thorpanel.cpp
+index 82abb99f..2e4946de 100644
+--- a/app/streaming/thor/thorpanel.cpp
++++ b/app/streaming/thor/thorpanel.cpp
+@@ -1,6 +1,9 @@
+ #include "thorpanel.h"
++#include "irisboost.h"
+ #include "thorstats.h"
+ 
++#include "backend/servercommandmanager.h"
++
+ #include "path.h"
+ #include "settings/streamingpreferences.h"
+ #include "streaming/input/input.h"
+@@ -9,6 +12,7 @@
+ #include <Limelight.h>
+ 
+ #include <QByteArray>
++#include <QMetaObject>
+ 
+ #include <cmath>
+ #include <cstdio>
+@@ -29,7 +33,7 @@ const SDL_Color kTileHi = {58, 58, 62, 255};
+ const SDL_Color kTileOn = {255, 210, 63, 255};
+ const SDL_Color kOnText = {0, 0, 0, 255};
+ 
+-enum { ID_TAB = 100, ID_MENU = 200, ID_RATE = 300, ID_PADBTN = 400, ID_KEY = 1000 };
++enum { ID_TAB = 100, ID_MENU = 200, ID_LIST = 300, ID_PADBTN = 600, ID_COMBO = 700, ID_KEY = 1000 };
+ 
+ const int kRates[] = {10000, 20000, 30000, 50000, 80000, 120000};
+ const char* const kRateNames[] = {"10 Mbps - a busy or distant Wi-Fi", "20 Mbps - 720p", "30 Mbps - 1080p at 60",
+@@ -37,8 +41,24 @@ const char* const kRateNames[] = {"10 Mbps - a busy or distant Wi-Fi", "20 Mbps
+                                   "120 Mbps - Wi-Fi 7, the most"};
+ const int kRateCount = sizeof(kRates) / sizeof(kRates[0]);
+ 
+-const char* const kMenuNames[] = {"Back to the game", "Home button to the PC", "Bitrate", "Stats on the top screen",
++const char* const kMenuNames[] = {"Back to the game", "Home button to the PC", "Switch to another app...", "PC commands...",
++                                  "Bitrate", "Frame rate", "Pacing", "Snapdragon low latency", "Stats on the top screen",
+                                   "Rumble test", "Disconnect (the game keeps running)", "Quit the game on the PC"};
++const int kFps[] = {60, 90, 120};
++const char* const kFpsNames[] = {"60 fps", "90 fps", "120 fps - the top screen's own rate, the lowest latency"};
++// pacing: (V-sync, frame pacing)
++const char* const kPacingNames[] = {"Lowest latency - no V-sync, frames shown as they come",
++                                    "Balanced - V-sync, frames shown at the next refresh",
++                                    "Smoothest - V-sync and frame pacing (a frame more latency)"};
++
++// the keyboard page's shortcut row: keys pressed together, released in reverse
++struct ComboDef {
++    const char* label;
++    int vks[3];
++};
++const ComboDef kCombos[] = {{"Alt+Tab", {0xA4, 0x09, 0}}, {"Alt+F4", {0xA4, 0x73, 0}}, {"Win", {0x5B, 0, 0}},
++                            {"Win+D", {0x5B, 'D', 0}}, {"Task Mgr", {0xA2, 0xA0, 0x1B}}, {"PrtSc", {0x2C, 0, 0}}};
++const int kComboCount = sizeof(kCombos) / sizeof(kCombos[0]);
+ 
+ // the keyboard: Windows virtual-key codes (what moonlight-common-c sends), each key's width in units of a row
+ struct KeyDef {
+@@ -187,6 +207,17 @@ bool ThorPanel::open()
+     m_FontSmall = openFont(regular, 30, s_FallbackFont);
+     ThorStats::setWanted(true);
+     writeHomeOwnFile(true);
++    // (tests and screenshots: the page to open on - stats, touchpad, keyboard, menu, or a menu list: bitrate, fps,
++    // pacing, apps, commands)
++    if (const char* pg = getenv("ARTEMIS_PANEL_PAGE")) {
++        if (!strcmp(pg, "touchpad")) m_Page = PAGE_TOUCHPAD;
++        else if (!strcmp(pg, "keyboard")) m_Page = PAGE_KEYBOARD;
++        else if (!strcmp(pg, "menu")) m_MenuOpen = true;
++        else if (!strcmp(pg, "bitrate")) { m_MenuOpen = true; openList(LIST_BITRATE); }
++        else if (!strcmp(pg, "fps")) { m_MenuOpen = true; openList(LIST_FPS); }
++        else if (!strcmp(pg, "pacing")) { m_MenuOpen = true; openList(LIST_PACING); }
++        else if (!strcmp(pg, "apps")) { m_MenuOpen = true; openList(LIST_APPS); }
++    }
+     m_Dirty = true;
+     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: open (window %u)", SDL_GetWindowID(m_Window));
+     return true;
+@@ -247,6 +278,12 @@ bool ThorPanel::handleEvent(const SDL_Event& e)
+             m_W = e.window.data1;
+             m_H = e.window.data2;
+         }
++        // (once shown - and moved to the bottom screen by the compositor's rule - full screen there)
++        if (e.window.event == SDL_WINDOWEVENT_SHOWN || e.window.event == SDL_WINDOWEVENT_EXPOSED) {
++            if (!(SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP)) {
++                SDL_SetWindowFullscreen(m_Window, SDL_WINDOW_FULLSCREEN_DESKTOP);
++            }
++        }
+         m_Dirty = true;
+         return true;
+     case SDL_MOUSEMOTION:
+@@ -309,7 +346,7 @@ void ThorPanel::homePressed()
+ void ThorPanel::openMenu()
+ {
+     m_MenuOpen = true;
+-    m_BitrateList = false;
++    m_List = LIST_NONE;
+     m_MenuSel = MI_RESUME;
+     releaseHostInput();
+     m_Dirty = true;
+@@ -319,7 +356,7 @@ void ThorPanel::openMenu()
+ void ThorPanel::closeMenu()
+ {
+     m_MenuOpen = false;
+-    m_BitrateList = false;
++    m_List = LIST_NONE;
+     m_Dirty = true;
+ }
+ 
+@@ -366,13 +403,10 @@ void ThorPanel::rumbleTest()
+     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: rumble test on %d pad(s)", n);
+ }
+ 
+-void ThorPanel::restartWithBitrate(int kbps)
++void ThorPanel::restartStream(const char* why)
+ {
+-    StreamingPreferences* p = m_Session->m_Preferences;
+-    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: bitrate %d -> %d kbps, the stream starts again", p->bitrateKbps, kbps);
+-    p->bitrateKbps = kbps;
+-    p->autoAdjustBitrate = false;
+-    p->save();
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: %s, the stream starts again", why);
++    m_Session->m_Preferences->save();
+     s_Restart = true;
+     SDL_Event quit;
+     quit.type = SDL_QUIT;
+@@ -380,15 +414,175 @@ void ThorPanel::restartWithBitrate(int kbps)
+     SDL_PushEvent(&quit);
+ }
+ 
+-void ThorPanel::menuActivate(int item)
++int ThorPanel::pacingMode() const
+ {
+-    if (m_BitrateList) {
+-        if (item >= 0 && item < kRateCount) {
+-            restartWithBitrate(kRates[item]);
++    StreamingPreferences* p = m_Session->m_Preferences;
++    return !p->enableVsync ? 0 : (p->framePacing ? 2 : 1);
++}
++
++std::string ThorPanel::menuLabel(int i) const
++{
++    StreamingPreferences* p = m_Session->m_Preferences;
++    char buf[160];
++    switch (i) {
++    case MI_BITRATE:
++        snprintf(buf, sizeof(buf), "Bitrate: %d Mbps", p->bitrateKbps / 1000);
++        return buf;
++    case MI_FPS:
++        snprintf(buf, sizeof(buf), "Frame rate: %d fps", p->fps);
++        return buf;
++    case MI_PACING: {
++        static const char* const n[] = {"lowest latency", "balanced", "smoothest"};
++        return std::string("Pacing: ") + n[pacingMode()];
++    }
++    case MI_BOOST:
++        return std::string("Snapdragon low latency: ") + (IrisBoost::enabled() ? (IrisBoost::active() ? "on" : "on (not in use)") : "off");
++    case MI_OVERLAY:
++        return std::string("Stats on the top screen: ") +
++               (m_Session->m_OverlayManager.isOverlayEnabled(Overlay::OverlayDebug) ? "on" : "off");
++    default:
++        return kMenuNames[i];
++    }
++}
++
++std::vector<std::string> ThorPanel::listItems() const
++{
++    std::vector<std::string> v;
++    switch (m_List) {
++    case LIST_BITRATE:
++        for (int i = 0; i < kRateCount; i++) {
++            v.push_back(std::string(kRateNames[i]) + (kRates[i] == m_Session->m_Preferences->bitrateKbps ? "  (now)" : ""));
++        }
++        break;
++    case LIST_FPS:
++        for (int i = 0; i < 3; i++) {
++            v.push_back(std::string(kFpsNames[i]) + (kFps[i] == m_Session->m_Preferences->fps ? "  (now)" : ""));
++        }
++        break;
++    case LIST_PACING:
++        for (int i = 0; i < 3; i++) {
++            v.push_back(std::string(kPacingNames[i]) + (i == pacingMode() ? "  (now)" : ""));
++        }
++        break;
++    case LIST_APPS:
++    case LIST_COMMANDS:
++        for (const std::string& id : m_ListIds) {
++            if (m_List == LIST_COMMANDS && m_Session->m_ServerCommandManager) {
++                v.push_back(m_Session->m_ServerCommandManager->getCommandName(QString::fromStdString(id)).toStdString());
++            }
++            else {
++                v.push_back(id + (id == m_Session->m_App.name.toStdString() ? "  (now)" : ""));
++            }
++        }
++        break;
++    default:
++        break;
++    }
++    return v;
++}
++
++void ThorPanel::openList(List list)
++{
++    m_List = list;
++    m_MenuSel = 0;
++    m_ListIds.clear();
++    if (list == LIST_APPS && m_Session->m_Computer) {
++        for (const NvApp& a : m_Session->m_Computer->appList) {
++            if (!a.hidden) {
++                m_ListIds.push_back(a.name.toStdString());
++            }
++        }
++    }
++    else if (list == LIST_COMMANDS && m_Session->m_ServerCommandManager) {
++        for (const QString& id : m_Session->m_ServerCommandManager->getAvailableCommands()) {
++            m_ListIds.push_back(id.toStdString());
++        }
++    }
++    std::vector<std::string> items = listItems();
++    for (size_t i = 0; i < items.size(); i++) {
++        if (items[i].find("  (now)") != std::string::npos) {
++            m_MenuSel = (int)i;
++        }
++    }
++    if (items.empty()) {
++        // (no apps known, or a host with no commands for us: said in the hint line, the menu stays)
++        m_List = LIST_NONE;
++        m_MenuSel = list == LIST_APPS ? MI_APPS : MI_COMMANDS;
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: no %s", list == LIST_APPS ? "apps known" : "PC commands");
++    }
++    m_Dirty = true;
++}
++
++void ThorPanel::listActivate(int item)
++{
++    StreamingPreferences* p = m_Session->m_Preferences;
++    List list = m_List;
++    m_List = LIST_NONE;
++    m_Dirty = true;
++    switch (list) {
++    case LIST_BITRATE:
++        if (item >= 0 && item < kRateCount && kRates[item] != p->bitrateKbps) {
++            p->bitrateKbps = kRates[item];
++            p->autoAdjustBitrate = false;
++            restartStream("a new bitrate");
++            return;
+         }
+-        m_BitrateList = false;
+         m_MenuSel = MI_BITRATE;
+-        m_Dirty = true;
++        break;
++    case LIST_FPS:
++        if (item >= 0 && item < 3 && kFps[item] != p->fps) {
++            p->fps = kFps[item];
++            restartStream("a new frame rate");
++            return;
++        }
++        m_MenuSel = MI_FPS;
++        break;
++    case LIST_PACING:
++        if (item >= 0 && item < 3 && item != pacingMode()) {
++            p->enableVsync = item > 0;
++            p->framePacing = item == 2;
++            restartStream("new pacing");
++            return;
++        }
++        m_MenuSel = MI_PACING;
++        break;
++    case LIST_APPS:
++        if (item >= 0 && item < (int)m_ListIds.size() && m_ListIds[item] != m_Session->m_App.name.toStdString()) {
++            // (run-artemis streams the app named in ARTEMIS_NEXT_APP_FILE when this stream ends with 75)
++            const char* f = getenv("ARTEMIS_NEXT_APP_FILE");
++            if (f && *f) {
++                if (FILE* fp = fopen(f, "w")) {
++                    fprintf(fp, "%s\n", m_ListIds[item].c_str());
++                    fclose(fp);
++                    m_Session->m_Preferences->quitAppAfter = true;   // (the app now running is quit on the PC)
++                    restartStream("another app");
++                    return;
++                }
++            }
++            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: no ARTEMIS_NEXT_APP_FILE, can't switch apps");
++        }
++        m_MenuSel = MI_APPS;
++        break;
++    case LIST_COMMANDS:
++        if (item >= 0 && item < (int)m_ListIds.size() && m_Session->m_ServerCommandManager) {
++            // (Qt's network objects live on the main thread: the command goes there)
++            QMetaObject::invokeMethod(m_Session->m_ServerCommandManager, "executeCommand", Qt::QueuedConnection,
++                                      Q_ARG(QString, QString::fromStdString(m_ListIds[item])));
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: PC command %s", m_ListIds[item].c_str());
++            closeMenu();
++            return;
++        }
++        m_MenuSel = MI_COMMANDS;
++        break;
++    default:
++        break;
++    }
++}
++
++void ThorPanel::menuActivate(int item)
++{
++    if (m_List != LIST_NONE) {
++        listActivate(item);
+         return;
+     }
+     SDL_Event quit;
+@@ -402,14 +596,23 @@ void ThorPanel::menuActivate(int item)
+         closeMenu();
+         sendGuideToHost();
+         break;
++    case MI_APPS:
++        openList(LIST_APPS);
++        break;
++    case MI_COMMANDS:
++        openList(LIST_COMMANDS);
++        break;
+     case MI_BITRATE:
+-        m_BitrateList = true;
+-        m_MenuSel = 0;
+-        for (int i = 0; i < kRateCount; i++) {
+-            if (kRates[i] <= m_Session->m_Preferences->bitrateKbps) {
+-                m_MenuSel = i;
+-            }
+-        }
++        openList(LIST_BITRATE);
++        break;
++    case MI_FPS:
++        openList(LIST_FPS);
++        break;
++    case MI_PACING:
++        openList(LIST_PACING);
++        break;
++    case MI_BOOST:
++        IrisBoost::setEnabled(!IrisBoost::enabled());
+         break;
+     case MI_OVERLAY: {
+         Overlay::OverlayManager& om = m_Session->getOverlayManager();
+@@ -434,8 +637,10 @@ void ThorPanel::menuActivate(int item)
+ 
+ void ThorPanel::menuMove(int delta)
+ {
+-    int n = m_BitrateList ? kRateCount : MI_COUNT;
+-    m_MenuSel = (m_MenuSel + delta + n) % n;
++    int n = m_List != LIST_NONE ? (int)listItems().size() : MI_COUNT;
++    if (n > 0) {
++        m_MenuSel = (m_MenuSel + delta + n) % n;
++    }
+     m_Dirty = true;
+ }
+ 
+@@ -468,9 +673,10 @@ bool ThorPanel::handlePad(const SDL_Event& e)
+         menuActivate(m_MenuSel);
+     }
+     else if (b == back || b == SDL_CONTROLLER_BUTTON_START) {
+-        if (m_BitrateList) {
+-            m_BitrateList = false;
+-            m_MenuSel = MI_BITRATE;
++        if (m_List != LIST_NONE) {
++            static const int back[] = {0, MI_BITRATE, MI_FPS, MI_PACING, MI_APPS, MI_COMMANDS};
++            m_MenuSel = back[m_List];
++            m_List = LIST_NONE;
+             m_Dirty = true;
+         }
+         else {
+@@ -519,6 +725,10 @@ bool ThorPanel::handleFinger(const SDL_TouchFingerEvent& e)
+             f.key = target - ID_KEY;
+             keyboardKey(f.key, true);
+         }
++        else if (target >= ID_COMBO && target < ID_COMBO + kComboCount) {
++            f.key = ID_COMBO + (target - ID_COMBO);   // (a combo: its id, above any key's index)
++            comboKey(target - ID_COMBO, true);
++        }
+         else if (target == ID_PADBTN || target == ID_PADBTN + 1) {
+             f.button = target - ID_PADBTN;
+             m_HeldButtons |= 1 << f.button;
+@@ -527,7 +737,10 @@ bool ThorPanel::handleFinger(const SDL_TouchFingerEvent& e)
+         }
+     }
+     if (up) {
+-        if (f.key >= 0) {
++        if (f.key >= ID_COMBO) {
++            comboKey(f.key - ID_COMBO, false);
++        }
++        else if (f.key >= 0) {
+             keyboardKey(f.key, false);
+         }
+         else if (f.button >= 0) {
+@@ -549,8 +762,8 @@ bool ThorPanel::handleFinger(const SDL_TouchFingerEvent& e)
+                     m_MenuSel = t - ID_MENU;
+                     menuActivate(m_MenuSel);
+                 }
+-                else if (t >= ID_RATE && t < ID_RATE + kRateCount) {
+-                    menuActivate(t - ID_RATE);
++                else if (t >= ID_LIST && t < ID_PADBTN) {
++                    menuActivate(t - ID_LIST);
+                 }
+             }
+             else if (!m_MenuOpen && m_Page == PAGE_TOUCHPAD && t < 0) {
+@@ -674,6 +887,29 @@ void ThorPanel::keyboardKey(int k, bool down)
+     m_Dirty = true;
+ }
+ 
++void ThorPanel::comboKey(int c, bool down)
++{
++    if (c < 0 || c >= kComboCount) {
++        return;
++    }
++    const int* vks = kCombos[c].vks;
++    if (down) {
++        for (int i = 0; i < 3 && vks[i]; i++) {
++            LiSendKeyboardEvent2((short)(0x8000 | vks[i]), KEY_ACTION_DOWN, 0, 0);
++        }
++        m_PressedCombo = c;
++    }
++    else {
++        for (int i = 2; i >= 0; i--) {
++            if (vks[i]) {
++                LiSendKeyboardEvent2((short)(0x8000 | vks[i]), KEY_ACTION_UP, 0, 0);
++            }
++        }
++        m_PressedCombo = -1;
++    }
++    m_Dirty = true;
++}
++
+ // ---------------------------------------------------------------------------------------------------------- drawing
+ 
+ void ThorPanel::tick()
+@@ -835,8 +1071,8 @@ void ThorPanel::drawTouchpad(const SDL_Rect& area)
+ void ThorPanel::drawKeyboard(const SDL_Rect& area)
+ {
+     int gap = 10, rows = kRowCount;
+-    int rowH = (area.h - gap * (rows - 1)) / rows;
+-    if (rowH > 150) rowH = 150;
++    // (five rows of keys, the shortcuts' row above them)
++    int rowH = SDL_min(125, (area.h - 100 - gap * rows) / rows);
+     int y = area.y + area.h - (rowH * rows + gap * (rows - 1));
+     int k = 0;
+     for (int r = 0; r < rows; r++) {
+@@ -861,38 +1097,49 @@ void ThorPanel::drawKeyboard(const SDL_Rect& area)
+         }
+         y += rowH + gap;
+     }
+-    if (area.y + 40 < y - (rowH * rows + gap * rows)) {
+-        drawText(m_FontSmall, "Shift, Ctrl, Alt and Win hold for the next key. Fn: F1-F12.", area.x, area.y, kDim, area.w);
++    // the shortcuts above the keys: pressed together
++    int top = area.y + area.h - (rowH * rows + gap * (rows - 1));
++    int comboH = SDL_min(rowH, top - area.y - gap);
++    if (comboH >= 60) {
++        int w = (area.w - gap * (kComboCount - 1)) / kComboCount;
++        for (int i = 0; i < kComboCount; i++) {
++            SDL_Rect rc = {area.x + i * (w + gap), top - gap - comboH, w, comboH};
++            bool on = i == m_PressedCombo;
++            fill(rc, on ? kTileOn : kTileHi);
++            drawText(m_FontSmall, kCombos[i].label, rc.x + rc.w / 2, rc.y + (rc.h - 36) / 2, on ? kOnText : kText, rc.w - 6, true);
++            m_Buttons.push_back({rc, ID_COMBO + i});
++        }
+     }
+ }
+ 
+ void ThorPanel::drawMenu(const SDL_Rect& area)
+ {
+-    int n = m_BitrateList ? kRateCount : MI_COUNT;
+-    int rowH = SDL_min(108, (area.h - 70) / n), y = area.y + 60;
+-    drawText(m_FontSmall, m_BitrateList ? "Bitrate: the stream starts again with it" : "D-pad and confirm, or touch. Home closes.",
+-             area.x, area.y, kDim, area.w);
+-    for (int i = 0; i < n; i++) {
+-        SDL_Rect r = {area.x, y + i * rowH, area.w, rowH - 10};
++    std::vector<std::string> items;
++    if (m_List != LIST_NONE) {
++        items = listItems();
++    }
++    else {
++        for (int i = 0; i < MI_COUNT; i++) {
++            items.push_back(menuLabel(i));
++        }
++    }
++    int n = (int)items.size();
++    // (a long list - the PC's apps - scrolls with the selection)
++    int rowH = SDL_max(64, SDL_min(100, (area.h - 60) / SDL_max(1, n)));
++    int visible = SDL_max(1, (area.h - 60) / rowH);
++    int first = SDL_max(0, SDL_min(m_MenuSel - visible / 2, n - visible));
++    static const char* const hints[] = {"D-pad and confirm, or touch. Home closes.", "Bitrate: the stream starts again with it",
++                                        "Frame rate: the stream starts again with it",
++                                        "Pacing: the stream starts again with it", "The PC's apps: the one now running is quit",
++                                        "Apollo's commands, run on the PC"};
++    drawText(m_FontSmall, hints[m_List], area.x, area.y, kDim, area.w);
++    int y = area.y + 50;
++    for (int i = first; i < n && i < first + visible; i++) {
++        SDL_Rect r = {area.x, y + (i - first) * rowH, area.w, rowH - 8};
+         bool sel = i == m_MenuSel;
+         fill(r, sel ? kTileOn : kTile);
+-        std::string label;
+-        if (m_BitrateList) {
+-            label = kRateNames[i];
+-            if (kRates[i] == m_Session->m_Preferences->bitrateKbps) label += "  (now)";
+-        }
+-        else {
+-            label = kMenuNames[i];
+-            char buf[64];
+-            if (i == MI_BITRATE) {
+-                snprintf(buf, sizeof(buf), ": %d Mbps", m_Session->m_Preferences->bitrateKbps / 1000);
+-                label += buf;
+-            }
+-            else if (i == MI_OVERLAY) {
+-                label += m_Session->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) ? ": on" : ": off";
+-            }
+-        }
+-        drawText(m_Font, label, r.x + 28, r.y + (r.h - 48) / 2, sel ? kOnText : kText, r.w - 56);
+-        m_Buttons.push_back({r, (m_BitrateList ? ID_RATE : ID_MENU) + i});
++        drawText(rowH >= 84 ? m_Font : m_FontSmall, items[i], r.x + 28, r.y + (r.h - (rowH >= 84 ? 48 : 36)) / 2,
++                 sel ? kOnText : kText, r.w - 56);
++        m_Buttons.push_back({r, (m_List != LIST_NONE ? ID_LIST : ID_MENU) + i});
+     }
+ }
+diff --git a/app/streaming/thor/thorpanel.h b/app/streaming/thor/thorpanel.h
+index cb7312e0..93aaa33c 100644
+--- a/app/streaming/thor/thorpanel.h
++++ b/app/streaming/thor/thorpanel.h
+@@ -44,7 +44,10 @@ public:
+ 
+ private:
+     enum Page { PAGE_STATS, PAGE_TOUCHPAD, PAGE_KEYBOARD, PAGE_COUNT };
+-    enum MenuItem { MI_RESUME, MI_GUIDE, MI_BITRATE, MI_OVERLAY, MI_RUMBLE, MI_DISCONNECT, MI_QUIT, MI_COUNT };
++    enum MenuItem { MI_RESUME, MI_GUIDE, MI_APPS, MI_COMMANDS, MI_BITRATE, MI_FPS, MI_PACING, MI_BOOST, MI_OVERLAY,
++                    MI_RUMBLE, MI_DISCONNECT, MI_QUIT, MI_COUNT };
++    // the menu's second level: a list in place of its rows
++    enum List { LIST_NONE, LIST_BITRATE, LIST_FPS, LIST_PACING, LIST_APPS, LIST_COMMANDS };
+ 
+     struct Button {
+         SDL_Rect r;
+@@ -66,13 +69,19 @@ private:
+     void releaseHostInput();
+     void sendGuideToHost();
+     void rumbleTest();
+-    void restartWithBitrate(int kbps);
++    void restartStream(const char* why);
++    void openList(List list);
++    std::vector<std::string> listItems() const;
++    void listActivate(int item);
++    std::string menuLabel(int item) const;
++    int pacingMode() const;
+     void writeHomeOwnFile(bool on);
+ 
+     bool handleFinger(const SDL_TouchFingerEvent& e);
+     bool handlePad(const SDL_Event& e);
+     void touchpadFinger(const SDL_TouchFingerEvent& e, Finger& f, bool down, bool up);
+     void keyboardKey(int key, bool down);
++    void comboKey(int combo, bool down);
+ 
+     void draw();
+     void drawText(TTF_Font* font, const std::string& text, int x, int y, SDL_Color color, int maxW = 0, bool center = false);
+@@ -97,7 +106,8 @@ private:
+ 
+     Page m_Page = PAGE_STATS;
+     bool m_MenuOpen = false;
+-    bool m_BitrateList = false;   // the menu's bitrate presets shown in place of its rows
++    List m_List = LIST_NONE;
++    std::vector<std::string> m_ListIds;   // the apps' names / the server commands' ids of an open list
+     int m_MenuSel = 0;
+     std::vector<Button> m_Buttons;
+     std::map<SDL_FingerID, Finger> m_Fingers;
+@@ -113,6 +123,7 @@ private:
+     int m_Mods = 0;
+     bool m_FnRow = false;
+     int m_PressedKey = -1;
++    int m_PressedCombo = -1;
+ 
+     // the menu's pad repeat, the confirm button's side (BananaOS: the right one, or the bottom one with
+     // BANANA_CONFIRM=south)

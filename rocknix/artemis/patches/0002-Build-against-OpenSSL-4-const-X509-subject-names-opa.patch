@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: JorreFog <JorreFog@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 16:16:24 +0100
-Subject: [PATCH 2/3] Build against OpenSSL 4 (const X509 subject names, opaque
+Subject: [PATCH] Build against OpenSSL 4 (const X509 subject names, opaque
  ASN1_STRING)
 
 OpenSSL 4 returns a const name from X509_get_subject_name() and hides ASN1_STRING's

@@ -6,7 +6,8 @@
 #
 #   artemis-tool hosts                 the paired PCs, one per line: name TAB address (the first is the default)
 #   artemis-tool host                  the PC to use: settings.conf's "host" (a name or an address), else the first paired
-#   artemis-tool scan <dir>            the tab's tiles in <dir> made again: Artemis.artemis (the app itself) and one
+#   artemis-tool scan <dir>            the tab's tiles in <dir> made again: Artemis.artemis (the app itself), Test
+#                                      stream.artemis (when the bundle has its clip) and one
 #                                      <app>.artemis per app of each paired PC that answers ("artemis list"); a PC that
 #                                      doesn't answer keeps its tiles. Files are written only when they change (the
 #                                      shelf's "changed" command runs this again when the folder changes)
@@ -17,6 +18,10 @@
 #                                      name); without one, an app of the PC named as the game, else "Steam Big Picture"
 #                                      (the game picked there; the reason on stderr, exit 0). Exit 1 when neither works.
 #   artemis-tool settings              the settings in effect (the token shown as set / not set)
+#   artemis-tool wake <host>           the PC woken when it doesn't answer (Wake-on-LAN, its MAC from Artemis' settings or
+#                                      settings.conf "mac"), waited for up to 40 s; exit 0 when it answers, 1 when not
+#   artemis-tool summary <artemis.log> the stream's numbers from Artemis' log, one line (a notice after the stream), and a
+#                                      line appended to perf.csv beside the log
 #
 # Files: Artemis' settings ARTEMIS_CONF ("/storage/.config/Artemis Desktop Project/Artemis.conf"), BananaOS' own
 # ARTEMIS_DATA/settings.conf (/storage/.config/banana-data/artemis/settings.conf), lines "key = value":
@@ -26,6 +31,7 @@
 #                                     import); a Windows host: cmd /c start "" steam://rungameid/%s
 #   api_port = 47990                  the host's web UI port
 #   insecure = yes                    don't check the web UI's certificate against the one Artemis paired with
+#   mac = aa:bb:cc:dd:ee:ff           the PC's network card, for Wake-on-LAN when the PC doesn't report it
 # The API is only spoken to over TLS whose certificate is the one the pairing pinned (Apollo's web UI and its
 # GameStream port share it), so the token never goes to another machine.
 # Tests: ARTEMIS_SH (the program "artemis.sh" whose "list <host> --csv" lists apps), ARTEMIS_API_HOST (an address in
@@ -34,6 +40,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import ssl
 import subprocess
 import sys
@@ -43,6 +50,7 @@ DATA = os.environ.get('ARTEMIS_DATA', '/storage/.config/banana-data/artemis')
 ARTEMIS_SH = os.environ.get('ARTEMIS_SH', '/storage/artemis/artemis.sh')
 TILE_EXT = '.artemis'
 OPEN_TILE = 'Artemis' + TILE_EXT
+TEST_TILE = 'Test stream' + TILE_EXT
 
 
 def err(msg):
@@ -74,6 +82,114 @@ def qt_unescape(v):
     if v.startswith('@ByteArray(') and v.endswith(')'):
         v = v[len('@ByteArray('):-1]
     return v
+
+
+def read_macs():
+    """{host name: MAC} from Artemis' settings (the PC reports it when paired; Vibepollo may report zeros)"""
+    macs, sec = {}, None
+    try:
+        lines = open(CONF, encoding='latin-1').read().splitlines()
+    except OSError:
+        return macs
+    names = {}
+    for line in lines:
+        if line.startswith('[') and line.endswith(']'):
+            sec = line[1:-1]
+            continue
+        m = re.match(r'(\d+)\\(hostname|mac)=(.*)$', line) if sec == 'hosts' else None
+        if not m:
+            continue
+        if m.group(2) == 'hostname':
+            names[m.group(1)] = qt_unescape(m.group(3))
+        else:
+            raw = qt_unescape(m.group(3)).encode('latin-1')
+            if len(raw) == 6 and any(raw):
+                macs[m.group(1)] = ':'.join('%02x' % b for b in raw)
+    return {names[k]: v for k, v in macs.items() if k in names}
+
+
+def answers(addr, port=47989, timeout=1.5):
+    try:
+        with socket.create_connection((addr, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wake(host):
+    s = read_settings()
+    h = next((x for x in read_hosts() if host.lower() in (x[0].lower(), x[1].lower())), None)
+    if h is None:
+        err('no paired PC %s' % host)
+        return 1
+    addr = os.environ.get('ARTEMIS_API_HOST', h[1])
+    port = int(os.environ.get('ARTEMIS_WAKE_PORT', '47989'))
+    if answers(addr, port):
+        return 0
+    mac = s.get('mac') or read_macs().get(h[0], '')
+    if not re.fullmatch(r'([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}', mac or ''):
+        err('%s doesn\'t answer, and its MAC isn\'t known (settings.conf "mac") for Wake-on-LAN' % h[0])
+        return 1
+    packet = b'\xff' * 6 + bytes.fromhex(re.sub('[:-]', '', mac)) * 16
+    err('waking %s (%s)' % (h[0], mac))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        u.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for dest in (os.environ.get('ARTEMIS_WAKE_BROADCAST', '255.255.255.255'), addr):
+            for p in (9, 7, 47009):
+                try:
+                    u.sendto(packet, (dest, p))
+                except OSError:
+                    pass
+    for _ in range(int(os.environ.get('ARTEMIS_WAKE_WAIT', '40'))):
+        if answers(addr, port, 1.0):
+            return 0
+    err('%s didn\'t wake' % h[0])
+    return 1
+
+
+def summary(log):
+    """one line of the stream's numbers from Artemis' log; a CSV line in perf.csv beside it"""
+    try:
+        text = open(log, encoding='utf-8', errors='replace').read()
+    except OSError as e:
+        err('summary: %s' % e)
+        return 1
+    def last(pattern):
+        found = re.findall(pattern, text)
+        return found[-1] if found else None
+    stream = last(r'Video stream: (\d+x\d+) ([\d.]+) FPS \(Codec: ([^)]*)\)')
+    dec = last(r'Average decoding time: ([\d.]+) ms')
+    net = last(r'Average network latency: (\d+) ms')
+    drop = last(r'Frames dropped by your network connection: ([\d.]+)%')
+    pace = last(r'Thor pacing \(whole session[^)]*\): (\d+) presents, interval mean ([\d.]+) ms, stdev ([\d.]+).*?([\d.]+)% within')
+    decoder = last(r'Thor: decoder (.*)')
+    if not stream and not pace:
+        err('summary: no stream in %s' % log)
+        return 1
+    parts = []
+    if stream:
+        parts.append('%s at %.0f fps, %s' % (stream[0], float(stream[1]), stream[2]))
+    if dec:
+        parts.append('decode %s ms' % dec)
+    if net:
+        parts.append('network %s ms' % net)
+    if drop:
+        parts.append('%s%% lost' % drop)
+    if pace:
+        parts.append('%s%% of frames on time' % pace[3])
+    print(', '.join(parts))
+    csv = os.path.join(os.path.dirname(log), 'perf.csv')
+    new = not os.path.exists(csv)
+    import time
+    with open(csv, 'a', encoding='utf-8') as f:
+        if new:
+            f.write('time,stream,fps,codec,decoder,decode_ms,network_ms,lost_pct,presents,interval_ms,stdev_ms,on_time_pct\n')
+        f.write(','.join(str(x) for x in [time.strftime('%Y-%m-%d %H:%M:%S'), stream[0] if stream else '',
+                                          stream[1] if stream else '', stream[2] if stream else '',
+                                          (decoder or '').replace(',', ';'), dec or '', net or '', drop or '',
+                                          pace[0] if pace else '', pace[1] if pace else '', pace[2] if pace else '',
+                                          pace[3] if pace else '']) + '\n')
+    return 0
 
 
 def read_hosts():
@@ -174,6 +290,17 @@ def write_if_changed(path, text):
     return True
 
 
+MARK = '(made by artemis-tool scan)'
+
+
+def made_by_scan(path):
+    """a tile this scan wrote (a tile of the owner's own - another app's settings, a test - is left alone)"""
+    try:
+        return MARK in open(path, encoding='utf-8').read()
+    except OSError:
+        return False
+
+
 def scan(d):
     os.makedirs(d, exist_ok=True)
     changed = 0
@@ -182,6 +309,12 @@ def scan(d):
     hosts = read_hosts()
     several = len(hosts) > 1
     keep = {OPEN_TILE}
+    # the Test stream (no PC needed), when the bundle has its clip
+    if os.path.exists(os.path.join(os.path.dirname(ARTEMIS_SH), 'share', 'test-1080p60.264')):
+        keep.add(TEST_TILE)
+        changed += write_if_changed(os.path.join(d, TEST_TILE),
+                                    '# Artemis\' test stream: a synthetic clip through the decoder, both screens and the menu, '
+                                    'no PC needed (run-artemis) ' + MARK + '\ntest = yes\n')
     for name, addr, _ in hosts:
         apps = artemis_list(name)
         if apps is None:
@@ -197,11 +330,13 @@ def scan(d):
         for app in apps:
             f = tile_name('%s (%s)' % (app, name) if several else app) + TILE_EXT
             keep.add(f)
+            if os.path.exists(os.path.join(d, f)) and not made_by_scan(os.path.join(d, f)):
+                continue   # (the owner's own tile for this app: his settings in it stay)
             changed += write_if_changed(os.path.join(d, f),
-                                        '# %s on %s, streamed by run-artemis (made by artemis-tool scan)\n'
-                                        'host = %s\naddress = %s\napp = %s\n' % (app, name, name, addr, app))
+                                        ('# %s on %s, streamed by run-artemis %s\n'
+                                         'host = %s\naddress = %s\napp = %s\n') % (app, name, MARK, name, addr, app))
     for f in os.listdir(d):
-        if f.endswith(TILE_EXT) and f not in keep:
+        if f.endswith(TILE_EXT) and f not in keep and made_by_scan(os.path.join(d, f)):
             os.remove(os.path.join(d, f))
             changed += 1
     print('scan: %d PC(s), %d tile(s), %d change(s)' % (len(hosts), len(keep), changed))
@@ -321,6 +456,10 @@ def main(argv):
         return scan(argv[2])
     if cmd == 'steam' and len(argv) >= 3:
         return steam(argv[2], ' '.join(argv[3:]))
+    if cmd == 'wake' and len(argv) >= 3:
+        return wake(argv[2])
+    if cmd == 'summary' and len(argv) >= 3:
+        return summary(argv[2])
     if cmd == 'settings':
         s = read_settings()
         for k in sorted(s):

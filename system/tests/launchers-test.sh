@@ -209,9 +209,19 @@ echo 'nds_emulator = superdrastic' > "$D/banana/settings.conf"
 header() { { head -c 18 /dev/zero; printf "\\$(printf %03o "$2")"; head -c 493 /dev/zero; } > "$1"; }
 header "$D/roms/DSi Game (USA).nds" 3; header "$D/roms/DS Game (USA).nds" 0
 header "$D/roms/in/sub/DSi Game [b] (USA).NDS" 3
-(cd "$D/roms/in" && zip -q -r "../DSi Game [b] (USA).zip" sub) && rm -rf "$D/roms/in/sub"
-header "$D/roms/in/DS Game (USA).nds" 0; (cd "$D/roms/in" && zip -q "../DS Game (USA).zip" "DS Game (USA).nds")
-printf x > "$D/roms/in/Ware (USA).dsi"; (cd "$D/roms/in" && zip -q "../DSiWare (USA).zip" "Ware (USA).dsi")
+# mkzip <zip> <path...>: zip -r, or Python's zipfile on a PC without zip (the cases ran short and failed there)
+mkzip() {
+    if command -v zip >/dev/null; then zip -q -r "$@"
+    else python3 -I -c 'import os, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1], "w")
+for p in sys.argv[2:]:
+    for r, ds, fs in os.walk(p) if os.path.isdir(p) else [("", [], [p])]:
+        for f in fs: z.write(os.path.join(r, f))
+z.close()' "$@"; fi
+}
+(cd "$D/roms/in" && mkzip "../DSi Game [b] (USA).zip" sub) && rm -rf "$D/roms/in/sub"
+header "$D/roms/in/DS Game (USA).nds" 0; (cd "$D/roms/in" && mkzip "../DS Game (USA).zip" "DS Game (USA).nds")
+printf x > "$D/roms/in/Ware (USA).dsi"; (cd "$D/roms/in" && mkzip "../DSiWare (USA).zip" "Ware (USA).dsi")
 nds() { sh "$D/run-nds" "$D/roms/$1" 2>/dev/null; }
 check "$(nds "DSi Game (USA).nds") $(nds "DS Game (USA).nds")" "bananads superdrastic" "a DSi .nds to BananaDS, a DS one as Settings say"
 check "$(nds "DSi Game [b] (USA).zip")" "bananads" "a zipped DSi-only .nds (in a folder in the zip) to BananaDS"

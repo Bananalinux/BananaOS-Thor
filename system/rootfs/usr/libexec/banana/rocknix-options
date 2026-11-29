@@ -14,10 +14,12 @@
 #       system's, else those given (es_systems.cfg's default, as the systems.conf "run" line has them)
 #
 # Emulators ROCKNIX's list hasn't got come from the menu's own list beside it (ROCKNIX_ES_EXTRA, default
-# /usr/share/banana/rocknix/emulators-extra.conf, the AYN Thor's sideload: BananaDS for the DS): a line each,
-# "<system> <emulator> <core> [default|hide]", listed after ROCKNIX's; "default" makes it the system's default in their
-# place; "hide" takes one of ROCKNIX's out (the Thor's standalone melonDS: it wedged the top panel), and a game or system
-# set to it falls back to the default.
+# /usr/share/banana/rocknix/emulators-extra.conf, the AYN Thor's sideload: BananaDS for the DS, AzaharPlus for the 3DS):
+# a line each, "<system> <emulator> <core> [default|hide] [options=<emulator>/<core>]", listed after ROCKNIX's;
+# "default" makes it the system's default in their place; "hide" takes one of ROCKNIX's out (the Thor's standalone
+# melonDS: it wedged the top panel), and a game or system set to it falls back to the default; "options=" gives it that
+# one's options from es_features.cfg (a build of one of ROCKNIX's emulators that ROCKNIX's own start script runs:
+# AzaharPlus takes Azahar's).
 # runemu.sh starts such a standalone emulator as /usr/bin/start_<core without its -sa>.sh.
 #
 # (host tests: ROCKNIX_SETTINGS, ROCKNIX_ES_SYSTEMS, ROCKNIX_ES_FEATURES, ROCKNIX_SHADERS, ROCKNIX_LOCK, ROCKNIX_ES_EXTRA)
@@ -130,18 +132,44 @@ def write(changes):
 ES_EXTRA = os.environ.get('ROCKNIX_ES_EXTRA') or '/usr/share/banana/rocknix/emulators-extra.conf'
 
 
-def extra_lines(system):
-    """[(emulator, core, word)] the menu's own list's lines for a system (word: '', 'default' or 'hide')"""
+NAME = r'^[A-Za-z0-9_.-]+$'
+
+
+def extra_entries(system):
+    """[(emulator, core, word, options)] the menu's own list's lines for a system (word: '', 'default' or 'hide';
+    options: the (emulator, core) whose es_features.cfg options it takes, from "options=<emulator>/<core>", or None)"""
     out = []
     try:
         with open(ES_EXTRA, encoding='utf-8') as f:
             for ln in f:
                 w = ln.split('#', 1)[0].split()
-                if len(w) >= 3 and w[0] == system and re.match(r'^[A-Za-z0-9_.-]+$', w[1]) and re.match(r'^[A-Za-z0-9_.-]+$', w[2]):
-                    out.append((w[1], w[2], w[3] if len(w) > 3 else ''))
+                if len(w) >= 3 and w[0] == system and re.match(NAME, w[1]) and re.match(NAME, w[2]):
+                    word, opts = '', None
+                    for x in w[3:]:
+                        if x in ('default', 'hide'):
+                            word = x
+                        elif x.startswith('options='):
+                            oe, _, oc = x[len('options='):].partition('/')
+                            if re.match(NAME, oe) and re.match(NAME, oc):
+                                opts = (oe, oc)
+                    out.append((w[1], w[2], word, opts))
     except OSError:
         pass
     return out
+
+
+def extra_lines(system):
+    """[(emulator, core, word)] the menu's own list's lines for a system (word: '', 'default' or 'hide')"""
+    return [(e, c, w) for e, c, w, _ in extra_entries(system)]
+
+
+def options_of(system, emu, core):
+    """the (emulator, core) whose options a game run by emu/core has: the menu's own emulator that is a build of one of
+    ROCKNIX's (AzaharPlus for its Azahar: options=azahar/azahar-sa, the same start script) takes that one's"""
+    for e, c, _, opts in extra_entries(system):
+        if (e, c) == (emu, core) and opts:
+            return opts
+    return emu, core
 
 
 def extra_emulators(system):
@@ -283,7 +311,7 @@ def rows(system, rom):
         % ('this game' if rom else 'this system\'s games'), cur, inherit, pairs)
     # its options
     e, c = effective(lines, system, rom, emus)
-    shared, own = features_for(e, c)
+    shared, own = features_for(*options_of(system, e, c))
     upper = (lambda k: get(lines, k, system, '')) if rom else (lambda k: get(lines, k, '', ''))
     for name in SHARED_ORDER:
         if name not in shared:

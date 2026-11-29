@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:45:11 +0100
+Subject: [PATCH 2/3] aarch64 shader JIT: call helpers by absolute address
+
+ROCKNIX's azahar-sa patch 999-aarch64-shader-jit-vector-call-absolute-address.patch: the shader JIT's
+code is copied to executable memory, so its far calls must not be PC-relative.
+---
+ src/common/aarch64/oaknut_util.h | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/common/aarch64/oaknut_util.h b/src/common/aarch64/oaknut_util.h
+index e54663b0..21fa3f7d 100644
+--- a/src/common/aarch64/oaknut_util.h
++++ b/src/common/aarch64/oaknut_util.h
+@@ -44,7 +44,8 @@ inline void CallFarFunction(oaknut::VectorCodeGenerator& code, const T f) {
+     // X16(IP0) and X17(IP1) is the standard veneer register
+     // LR is also available as an intermediate register
+     // https://developer.arm.com/documentation/102374/0101/Procedure-Call-Standard
+-    code.MOVP2R(oaknut::util::X16, reinterpret_cast<const void*>(f));
++    // This code is copied to executable memory; keep the target relocation-independent.
++    code.MOV(oaknut::util::X16, reinterpret_cast<std::uintptr_t>(f));
+     code.BLR(oaknut::util::X16);
+ }
+ 

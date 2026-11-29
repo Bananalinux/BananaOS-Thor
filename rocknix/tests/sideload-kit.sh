@@ -55,7 +55,8 @@ grep -q 'usb-debug mode disabled' "$HERE/../tools/rocknix-sideload.sh" || f "uni
 # install (banana-kit-apply) puts the boot guard and the swap where banana-root.service runs them, the units and the
 # autostart script where ROCKNIX reads them
 A=$T/apply; mkdir -p "$A/kit"
-for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.service bananasway.service essway-banana.conf 099-banana steam-thorbtn.py; do
+for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.service bananasway.service essway-banana.conf 099-banana steam-thorbtn.py \
+         panel-guard.py panel-guard.service; do
     cp "$HERE/sideload/$x" "$A/kit/"
 done
 BANANA_DIR=$A/banana BANANA_CONFIG=$A/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" || f "banana-kit-apply failed"
@@ -68,6 +69,10 @@ grep -q '^export SYSTEMD_IGNORE_CHROOT=1' "$A/banana/bin/banana-ns" || f "banana
     f "banana-kit-apply: the units or autostart missing"
 [ -e "$A/config/system.d/banana-bootsplash.service" ] && f "banana-kit-apply: the boot animation's unit without its program"
 ls "$A/banana/bin" | grep -q '\.new$' && f "banana-kit-apply left .new files"
+# the OLED panel guard (it was copied by hand before 2026-11-29): its program, its unit, started at boot
+[ -f "$A/banana/panel-guard.py" ] && [ -f "$A/config/system.d/panel-guard.service" ] &&
+    [ -L "$A/config/system.d/multi-user.target.wants/panel-guard.service" ] || f "banana-kit-apply: no panel guard"
+grep -q "$A/banana/panel-guard.py\|/storage/.banana/panel-guard.py" "$A/config/system.d/panel-guard.service" || f "panel-guard.service runs another file"
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

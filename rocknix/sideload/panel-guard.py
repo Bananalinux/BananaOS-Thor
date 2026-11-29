@@ -12,21 +12,56 @@
 # failed; only a reboot cleared it). Its brightness is a DSI command (0x51) to a command-mode panel that is busy
 # taking frames. The top panel's guards are drawn black instead: the menu's screensaver (60 s on a Thor) and Artemis'
 # own idle dimming. This guard only watches it: still under the menu, or idle under a full-screen app for APP_IDLE,
-# is logged (a missing guard to fix), never acted on. It isn't grabbed while a full-screen app runs on it either (a
-# grab then has wedged it too).
-# Logs to /run/panel-guard.log. Stopping it (SIGTERM) gives every panel its brightness back.
-import glob, hashlib, os, select, signal, subprocess, sys, time
+# is logged (a missing guard to fix), never acted on. The top is grabbed ONLY while sway shows nothing but the menu on
+# it and no game is starting (top_is_menu): both top-panel wedges of 2026-11-19 came 0.2-0.4 s after a grab of DSI-2
+# during a game, and a list of app names missed BananaFront, gamescope, Wine, MAME and PokeDaisy.
+# Logs to /run/panel-guard.log (kept under LOG_MAX, the one before as .1). Stopping it (SIGTERM) gives every panel its
+# brightness back.
+import glob, hashlib, json, os, select, signal, subprocess, sys, time
 
 SAMPLE = float(os.environ.get("PANEL_GUARD_SAMPLE", "15"))
 STILL = float(os.environ.get("PANEL_GUARD_STILL", "120"))
 APP_IDLE = float(os.environ.get("PANEL_GUARD_APP_IDLE", "300"))
 LOG = os.environ.get("PANEL_GUARD_LOG", "/run/panel-guard.log")
-APPS = ("artemis", "retroarch", "bananads", "drastic", "legcord", "moonlight")
-ENV = dict(os.environ, XDG_RUNTIME_DIR="/var/run/0-runtime-dir", WAYLAND_DISPLAY="wayland-1")
+LOG_MAX = 256 * 1024
+RUNTIME = os.environ.get("PANEL_GUARD_RUNTIME", "/var/run/0-runtime-dir")
+GAME_PID = os.environ.get("PANEL_GUARD_GAME_PID", "/run/banana/game.pid")	# the menu's: a game it started
+MENU = "banana-ui"	# the menu's windows' app_id
+APPS = ("artemis", "retroarch", "bananads", "drastic", "legcord", "moonlight")	# (only named in the log)
+
+def wl_env():
+    """the compositor's sockets as they are in the runtime dir (not a fixed wayland-1)"""
+    e = dict(os.environ, XDG_RUNTIME_DIR=RUNTIME)
+    w = sorted(p for p in glob.glob(RUNTIME + "/wayland-*") if not p.endswith(".lock"))
+    if w: e["WAYLAND_DISPLAY"] = os.path.basename(w[0])
+    s = sorted(glob.glob(RUNTIME + "/sway-ipc.*.sock"))
+    if s: e["SWAYSOCK"] = s[0]
+    return e
 
 def log(msg):
+    try:
+        if os.path.getsize(LOG) > LOG_MAX: os.replace(LOG, LOG + ".1")
+    except OSError: pass
     with open(LOG, "a") as f:
         f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+
+def top_is_menu():
+    """True only when every visible window on the top output (DSI-2) is the menu's and no game is starting;
+    anything unknown (sway not answering) counts as not the menu: no grab"""
+    if os.path.exists(GAME_PID): return False
+    try:
+        r = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], env=wl_env(), capture_output=True, timeout=5)
+        t = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError): return False
+    if not t: return False
+    def wins(n):
+        for c in n.get("nodes", []) + n.get("floating_nodes", []):
+            if c.get("pid") is not None: yield c
+            yield from wins(c)
+    outs = [o for o in t.get("nodes", []) if o.get("name") == "DSI-2"]
+    if not outs: return False
+    shown = [w for w in wins(outs[0]) if w.get("visible")]
+    return bool(shown) and all(w.get("app_id") == MENU for w in shown)
 
 def backlight_of(output):
     """the backlight under a panel: sway's output DSI-1 is the first DSI host (ae94000), DSI-2 the second (ae96000)"""
@@ -54,7 +89,7 @@ def app_running():
     return None
 
 def grab(output):
-    r = subprocess.run(["grim", "-o", output, "-s", "0.0625", "-t", "ppm", "-"], env=ENV, capture_output=True, timeout=10)
+    r = subprocess.run(["grim", "-o", output, "-s", "0.0625", "-t", "ppm", "-"], env=wl_env(), capture_output=True, timeout=10)
     return hashlib.md5(r.stdout).hexdigest() if r.returncode == 0 and r.stdout else None
 
 class Panel:
@@ -125,12 +160,12 @@ def main():
             next_rescan = now + 30
         if now < next_sample: continue
         next_sample = now + SAMPLE
-        app = app_running()
+        menu_top = top_is_menu()
         for p in panels.values():
-            if p.name == "DSI-2" and app:
-                # (no grab over a full-screen app: input stands in)
+            if p.name == "DSI-2" and not menu_top:
+                # (no grab unless only the menu is on it: input stands in)
                 p.hash = None
-                if now - last_input >= APP_IDLE: p.dim("%s, no input for %ds" % (app, now - last_input))
+                if now - last_input >= APP_IDLE: p.dim("%s, no input for %ds" % (app_running() or "an app", now - last_input))
                 continue
             try: h = grab(p.name)
             except subprocess.TimeoutExpired: h = None

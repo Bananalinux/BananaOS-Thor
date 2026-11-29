@@ -130,7 +130,7 @@ stage() {
     # the kit
     mkdir -p "$R/../kit"
     cp "$KIT/banana-ns" "$KIT/banana-libcheck" "$KIT/banana-swap" "$KIT/banana-kit-apply" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
-       "$KIT/banana-bootsplash.service" "$R/../kit/"
+       "$KIT/banana-bootsplash.service" "$KIT/panel-guard.py" "$KIT/panel-guard.service" "$R/../kit/"
     [ -x "$HERE/ui/banana-bootsplash" ] && file "$HERE/ui/banana-bootsplash" | grep -q 'ARM aarch64' && cp "$HERE/ui/banana-bootsplash" "$R/../kit/"
     # BananaDS (its own /storage/bananads; kit/bananads/bananads-install.sh keeps the owner's settings and saves)
     if [ -f "$BANANADS_BIN" ] && file "$BANANADS_BIN" | grep -q 'ARM aarch64' && [ -d "$BANANADS_SRC/shaders" ]; then

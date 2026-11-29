@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # A sideload version's kit (its kit/ beside its root/: rocknix/sideload/README.md) put where ROCKNIX boots it from: the
-# boot pieces in /storage/.banana/bin, the units in /storage/.config/system.d, the autostart script, the Steam helper,
+# boot pieces in /storage/.banana/bin, the units in /storage/.config/system.d, the autostart script, the Steam helper, the panel guard,
 # the boot animation when it was built, BananaDS when the kit has it (bananads-install.sh keeps the owner's settings and
 # saves). Run by tools/rocknix-sideload.sh install and by banana-swap at the boot that switches versions (a unit file
 # replaced then takes effect at the next boot; the boot pieces at once). Each file goes in under a new name and is
@@ -31,6 +31,13 @@ put bananasway.service "$C/system.d/bananasway.service" 0644
 put essway-banana.conf "$C/system.d/essway.service.d/banana.conf" 0644
 put 099-banana "$C/autostart/099-banana" 0755
 ln -sfn /storage/.config/system.d/banana-root.service "$C/system.d/rocknix.target.wants/banana-root.service"
+# the OLED panel guard (burn-in protection for both panels, rocknix/sideload/panel-guard.py), started at boot
+if [ -f "$K/panel-guard.py" ] && [ -f "$K/panel-guard.service" ]; then
+    put panel-guard.py "$B/panel-guard.py" 0755
+    put panel-guard.service "$C/system.d/panel-guard.service" 0644
+    mkdir -p "$C/system.d/multi-user.target.wants"
+    ln -sfn ../panel-guard.service "$C/system.d/multi-user.target.wants/panel-guard.service"
+fi
 # the boot animation (when built: make banana-bootsplash for aarch64)
 if [ -f "$K/banana-bootsplash" ]; then
     put banana-bootsplash "$B/bin/banana-bootsplash" 0755

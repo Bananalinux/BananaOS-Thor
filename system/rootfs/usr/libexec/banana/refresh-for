@@ -10,9 +10,21 @@
 #                                  had printed, for "refresh-for sway-back" after the game; nothing done (and nothing
 #                                  printed) when the game has no rate of its own or the output has it already
 #   refresh-for sway-back <output> <mode>
+#                                  nothing done when the output is at that rate already (runemu.sh put it back)
+# A rate is the same when within 0.5 Hz (sway reports the Thor's 120 as 119.998). No mode is set at all when the kernel
+# has logged a display fault (the Thor's top-panel wedge: "frame done timeout", "tx failed"): a modeset on a panel in
+# that state can only make it worse (BANANA_DMESG: the kernel log's command, for the tests).
 DATA=${BANANA_DATA:-/data/banana}
 SYS=${BANANA_SYS:-/sys}
 ok() { case $1 in 60|120) echo "$1" ;; esac; }
+# now <output>: its rate now, "1080x1920@120.000Hz" form
+now() { swaymsg -t get_outputs -p 2>/dev/null | awk -v o="$1" '/^Output /{ on = $2 == o } on && /Current mode:/ { print $3 "@" $5 "Hz"; exit }'; }
+# same <mode or rate> <mode or rate>: within 0.5 Hz
+same() {
+    a=$(echo "$1" | sed 's/.*@//; s/Hz$//'); b=$(echo "$2" | sed 's/.*@//; s/Hz$//')
+    [ -n "$a" ] && [ -n "$b" ] && awk -v a="$a" -v b="$b" 'BEGIN { d = a - b; exit !(d < 0.5 && d > -0.5) }'
+}
+faulted() { ${BANANA_DMESG:-dmesg} 2>/dev/null | grep -qE 'frame done timeout|tx failed|failed wait_for_idle'; }
 case $1 in
 mode)
     [ -n "$3" ] || exit 0
@@ -22,11 +34,16 @@ mode)
     done ;;
 sway)
     hz=$("$0" "$2" "$3"); [ -n "$hz" ] && [ -n "$4" ] || exit 0
-    was=$(swaymsg -t get_outputs -p 2>/dev/null | awk -v o="$4" '/^Output /{ on = $2 == o } on && /Current mode:/ { print $3 "@" $5 "Hz"; exit }')
-    case $was in *"@$hz."*Hz|*"@${hz}Hz") exit 0 ;; esac
-    m=$("$0" mode "$4" "$hz"); [ -n "$m" ] && [ -n "$was" ] || exit 0
+    was=$(now "$4"); [ -n "$was" ] || exit 0
+    same "$was" "$hz" && exit 0
+    m=$("$0" mode "$4" "$hz"); [ -n "$m" ] || exit 0
+    if faulted; then echo "refresh-for: a display fault in the kernel log, $4 left at $was" >&2; exit 0; fi
     swaymsg output "$4" mode "$m" >/dev/null 2>&1 && echo "$was" ;;
-sway-back) [ -n "$2" ] && [ -n "$3" ] && swaymsg output "$2" mode "$3" >/dev/null 2>&1 ;;
+sway-back)
+    [ -n "$2" ] && [ -n "$3" ] || exit 0
+    same "$(now "$2")" "$3" && exit 0
+    if faulted; then echo "refresh-for: a display fault in the kernel log, $2 not put back to $3" >&2; exit 0; fi
+    swaymsg output "$2" mode "$3" >/dev/null 2>&1 ;;
 '') exit 2 ;;
 *)
     if [ -n "$2" ]; then

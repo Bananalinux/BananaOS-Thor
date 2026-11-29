@@ -23,8 +23,14 @@ check "$(rf gba /roms/gba/a.gba)" 60 "the game's own over the system's"
 check "$(rf gba "/roms/gba/b.gba")" 120 "another game's own"
 check "$(rf mode DSI-2 120)" "1080x1920@120Hz" "the output's mode at that rate"
 check "$(rf mode DSI-9 120)" "" "an output with no modes: nothing"
-# ROCKNIX's sway (a stand-in swaymsg that logs its orders and says the output runs at 60 Hz)
-printf '#!/bin/sh\nif [ "$1" = -t ]; then printf "Output DSI-1 x\\n  Current mode: 1080x1240 @ 60.000 Hz\\nOutput DSI-2 x\\n  Current mode: 1080x1920 @ 60.000 Hz\\n"; else echo "$*" >> "%s/sway.log"; fi\n' "$T" > "$T/bin/swaymsg"
+# ROCKNIX's sway (a stand-in swaymsg that logs its orders and says the top output runs at the rate it was last set
+# to, 60 Hz at first)
+echo 60.000 > "$T/hz"
+cat > "$T/bin/swaymsg" <<EOF2
+#!/bin/sh
+if [ "\$1" = -t ]; then printf "Output DSI-1 x\\n  Current mode: 1080x1240 @ 60.000 Hz\\nOutput DSI-2 x\\n  Current mode: 1080x1920 @ %s Hz\\n" "\$(cat "$T/hz")"
+else echo "\$*" >> "$T/sway.log"; echo "\$*" | sed -n 's/.*@\\([0-9.]*\\)Hz\$/\\1/p' | awk '{ printf "%.3f\\n", \$1 }' > "$T/hz.new" && [ -s "$T/hz.new" ] && mv "$T/hz.new" "$T/hz"; fi
+EOF2
 chmod +x "$T/bin/swaymsg"
 was=$(rf sway gba /roms/gba/b.gba DSI-2)
 check "$was" "1080x1920@60.000Hz" "sway: the mode it had, for after"
@@ -35,6 +41,23 @@ check "$(cat "$T/sway.log" 2>/dev/null)" "output DSI-2 mode 1080x1920@60.000Hz" 
 rm -f "$T/sway.log"
 check "$(rf sway gba /roms/gba/a.gba DSI-2)" "" "sway: at the rate already, nothing done"
 check "$(cat "$T/sway.log" 2>/dev/null)" "" "...and no order sent"
+# a rate sway reports a little off (119.998 for the panel's 120): the same rate, no modeset (each one is a risk on the
+# Thor's command-mode top panel)
+printf '#!/bin/sh\nif [ "$1" = -t ]; then printf "Output DSI-2 x\\n  Current mode: 1080x1920 @ 119.998 Hz\\n"; else echo "$*" >> "%s/sway.log"; fi\n' "$T" > "$T/bin/swaymsg"
+check "$(rf sway gba /roms/gba/b.gba DSI-2)" "" "sway: 119.998 Hz is the game's 120, nothing done"
+check "$(cat "$T/sway.log" 2>/dev/null)" "" "...and no order sent"
+# sway-back with the output at that rate already (runemu.sh put it back): no order
+rf sway-back DSI-2 "1080x1920@120.000Hz"
+check "$(cat "$T/sway.log" 2>/dev/null)" "" "sway-back: at the rate already, no order"
+# the kernel has logged a display fault (the Thor's top-panel wedge: frame done timeout, tx failed): no modeset at
+# all, the panel left as it is
+printf '#!/bin/sh\nif [ "$1" = -t ]; then printf "Output DSI-2 x\\n  Current mode: 1080x1920 @ 60.000 Hz\\n"; else echo "$*" >> "%s/sway.log"; fi\n' "$T" > "$T/bin/swaymsg"
+printf '#!/bin/sh\necho "[  12.3] [drm:dpu_encoder_frame_done_timeout:2529] [dpu error]enc38 frame done timeout"\n' > "$T/bin/fake-dmesg"; chmod +x "$T/bin/fake-dmesg"
+check "$(env BANANA_DMESG="$T/bin/fake-dmesg" PATH="$T/bin:$PATH" BANANA_DATA="$T/data" BANANA_SYS="$T/sys" $SH "$RF" sway gba /roms/gba/b.gba DSI-2 2>/dev/null)" "" "sway: a display fault logged, nothing done"
+check "$(cat "$T/sway.log" 2>/dev/null)" "" "...and no order sent"
+printf '#!/bin/sh\necho "[  1.0] all fine"\n' > "$T/bin/fake-dmesg"
+check "$(env BANANA_DMESG="$T/bin/fake-dmesg" PATH="$T/bin:$PATH" BANANA_DATA="$T/data" BANANA_SYS="$T/sys" $SH "$RF" sway gba /roms/gba/b.gba DSI-2)" "1080x1920@60.000Hz" "sway: a clean kernel log, the modeset made"
+rm -f "$T/sway.log"
 # run-wayland (BananaOS's own image): sway's configuration sets the top output's mode at the game's rate (a stand-in
 # compositor that ends at once: only the file it was given is looked at)
 mkdir -p "$T/lx" "$T/run"; cp "$RF" "$T/lx/refresh-for"

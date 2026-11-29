@@ -269,6 +269,10 @@ BANANA_TOP=DSI-2 sh "$H" refresh 120 || bad "refresh 120 failed"
 ok log "swaymsg output DSI-2 mode 1080x1920@119.998Hz"
 # (no BANANA_TOP: the Thor's top output, DSI-2)
 : > "$T/log"; sh "$H" refresh 120; ok log "swaymsg output DSI-2 mode 1080x1920@119.998Hz"
+# a display fault in the kernel log (the Thor's top-panel wedge): no modeset, a failure said
+printf '#!/bin/sh\necho "[ 9.9] [dpu error]enc38 frame done timeout"\n' > "$T/fault-dmesg"; chmod +x "$T/fault-dmesg"
+: > "$T/log"; BANANA_DMESG="$T/fault-dmesg" sh "$H" refresh 120 2>/dev/null && bad "refresh with a display fault said it worked"
+grep -q " mode " "$T/log" && bad "refresh set a mode with a display fault logged: $(cat "$T/log")"
 # an output with no such mode (the bottom panel: 60 Hz only): nothing set, a failure, and not offered
 : > "$T/log"
 BANANA_TOP=DSI-1 sh "$H" refresh 120 2>/dev/null && bad "refresh 120 on an output without it said it worked"

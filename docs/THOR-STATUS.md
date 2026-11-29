@@ -38,7 +38,8 @@ owner's account), PS1/N64/PSP stress ROMs, AzaharPlus (branch thor/azaharplus, b
   clears it. Triggers seen: panels turned off and on (stopping sway, VT hand-overs), modesets, a backlight write while
   it takes frames, a grim grab of DSI-2 while a game is on it. Check `dmesg | grep -cE "frame done timeout|tx failed"`
   is 0 before and after anything that touches the display. Since 2026-11-29 the menu doesn't step the top's backlight
-  for idle dim, panel-guard grabs DSI-2 only while just the menu is on it, refresh changes are skipped when not needed
+  for idle dim, panel-guard never grabs DSI-2 (a wedge on 2026-11-29 came with only the menu
+  on it while the guard grabbed it every 15 s), refresh changes are skipped when not needed
   and refused after a fault, and Steam runs nested in sway instead of stopping it.
 - **OLED burn-in:** no still picture on either panel for long; a refresh pass about every hour of panel time.
 - **Steam:** the menu's own Steam sign-in is gone (the owner's account was flagged after it, 2026-11-23): not in the

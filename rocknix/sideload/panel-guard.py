@@ -12,9 +12,9 @@
 # failed; only a reboot cleared it). Its brightness is a DSI command (0x51) to a command-mode panel that is busy
 # taking frames. The top panel's guards are drawn black instead: the menu's screensaver (60 s on a Thor) and Artemis'
 # own idle dimming. This guard only watches it: still under the menu, or idle under a full-screen app for APP_IDLE,
-# is logged (a missing guard to fix), never acted on. The top is grabbed ONLY while sway shows nothing but the menu on
-# it and no game is starting (top_is_menu): both top-panel wedges of 2026-11-19 came 0.2-0.4 s after a grab of DSI-2
-# during a game, and a list of app names missed BananaFront, gamescope, Wine, MAME and PokeDaisy.
+# is logged (a missing guard to fix), never acted on. The top is NEVER grabbed (sample_once): both top-panel wedges of
+# 2026-11-19 came 0.2-0.4 s after a grab of DSI-2 during a game, and on 2026-11-29 it wedged with only the menu on it
+# while the guard grabbed it every 15 s. Whether the menu or an app is on it (top_is_menu) is only for the log.
 # Logs to /run/panel-guard.log (kept under LOG_MAX, the one before as .1). Stopping it (SIGTERM) gives every panel its
 # brightness back.
 import glob, hashlib, json, os, select, signal, subprocess, sys, time
@@ -131,6 +131,25 @@ def open_inputs():
         except OSError: pass
     return fds
 
+def sample_once(panels, now, last_input):
+    """one look at the panels: the bottom one (DSI-1) grabbed and compared; the top one (DSI-2) NEVER grabbed - the
+    guard only watches it, and its own picture isn't needed for that: no input for APP_IDLE is logged. A grab of the
+    top panel came before its wedges (2026-11-19: 0.2-0.4 s after a grab during a game; 2026-11-29 15:33: the menu
+    alone on it, the guard grabbing it every 15 s), and it bought nothing here."""
+    for p in panels.values():
+        if p.name == "DSI-2":
+            p.hash = None
+            if now - last_input >= APP_IDLE: p.dim("%s, no input for %ds" % (app_running() or ("the menu" if top_is_menu() else "an app"), now - last_input))
+            continue
+        try: h = grab(p.name)
+        except subprocess.TimeoutExpired: h = None
+        if h is None: continue
+        if h != p.hash:
+            p.hash, p.since = h, now
+            p.wake("picture changed")
+        elif now - p.since >= STILL and now - last_input >= STILL:
+            p.dim("still for %ds" % (now - p.since))
+
 def main():
     log("started: sample %gs, still %gs, app idle %gs; backlights %s" % (SAMPLE, STILL, APP_IDLE, {n: p.bl for n, p in panels.items()}))
     fds = open_inputs()
@@ -160,21 +179,7 @@ def main():
             next_rescan = now + 30
         if now < next_sample: continue
         next_sample = now + SAMPLE
-        menu_top = top_is_menu()
-        for p in panels.values():
-            if p.name == "DSI-2" and not menu_top:
-                # (no grab unless only the menu is on it: input stands in)
-                p.hash = None
-                if now - last_input >= APP_IDLE: p.dim("%s, no input for %ds" % (app_running() or "an app", now - last_input))
-                continue
-            try: h = grab(p.name)
-            except subprocess.TimeoutExpired: h = None
-            if h is None: continue
-            if h != p.hash:
-                p.hash, p.since = h, now
-                p.wake("picture changed")
-            elif now - p.since >= STILL and now - last_input >= STILL:
-                p.dim("still for %ds" % (now - p.since))
+        sample_once(panels, now, last_input)
 
 if __name__ == "__main__":
     main()

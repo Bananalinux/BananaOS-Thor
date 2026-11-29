@@ -52,6 +52,18 @@ os.remove(T + "/game.pid")
 os.remove(T + "/tree.json")
 if pg.top_is_menu(): bad("grabbed with no sway tree")
 
+# the top panel (DSI-2) is never grabbed at all, menu or not: the guard only watches it, and the owner's top panel
+# wedged at 15:33 on 2026-11-29 with nothing but the menu on it while the guard grabbed it every 15 s. A made-up grim
+# logs every output it is asked for; one sample with only the menu up grabs DSI-1 alone
+with open(T + "/bin/grim", "w") as f:
+    f.write('#!/bin/sh\necho "$2" >> "%s/grim.log"\nprintf P6\n' % T)
+os.chmod(T + "/bin/grim", 0o755)
+tree([win("banana-ui", 10)], [win("banana-ui", 10)])
+pg.sample_once(pg.panels, 0.0, 0.0)
+grabbed = open(T + "/grim.log").read().split() if os.path.exists(T + "/grim.log") else []
+if "DSI-2" in grabbed: bad("the top panel was grabbed: %s" % grabbed)
+if "DSI-1" not in grabbed: bad("the bottom panel wasn't grabbed: %s" % grabbed)
+
 # the log stays short: past its cap it starts again, the old one kept as .1
 pg.LOG_MAX = 1000
 for i in range(200): pg.log("line %d with some words" % i)

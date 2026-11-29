@@ -52,6 +52,14 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
 fi
 # uninstall takes adb down first (its gadget and adbd would outlive the overlay)
 grep -q 'usb-debug mode disabled' "$HERE/../tools/rocknix-sideload.sh" || f "uninstall doesn't take the adb mode down"
+# ...and takes away every unit the kit put in (a unit left behind runs from a /storage/.banana that is gone): the panel
+# guard, Steam nested (its bind mount over ROCKNIX's script too), the sway-touch mask
+U=$(sed -n '/^cmd_uninstall()/,/^}/p' "$HERE/../tools/rocknix-sideload.sh")
+for u in panel-guard.service multi-user.target.wants/panel-guard.service banana-steam-nested.service \
+         rocknix.target.wants/banana-steam-nested.service sway-touch.service; do
+    echo "$U" | grep -q "system.d/$u" || f "uninstall leaves system.d/$u"
+done
+echo "$U" | grep -q 'umount -l /usr/bin/start_steam_arm64.sh' || f "uninstall leaves the Steam script's bind mount"
 # install (banana-kit-apply) puts the boot guard and the swap where banana-root.service runs them, the units and the
 # autostart script where ROCKNIX reads them
 A=$T/apply; mkdir -p "$A/kit"
@@ -81,6 +89,14 @@ ls "$A/banana/bin" | grep -q '\.new$' && f "banana-kit-apply left .new files"
 [ -f "$A/banana/panel-guard.py" ] && [ -f "$A/config/system.d/panel-guard.service" ] &&
     [ -L "$A/config/system.d/multi-user.target.wants/panel-guard.service" ] || f "banana-kit-apply: no panel guard"
 grep -q "$A/banana/panel-guard.py\|/storage/.banana/panel-guard.py" "$A/config/system.d/panel-guard.service" || f "panel-guard.service runs another file"
+# ROCKNIX's sway-touch.service fails at every boot on the Thor (its script hands both touchscreens to one swaymsg
+# call); the Thor's own sway config maps both: masked then, and only then
+mkdir -p "$A/sway"; printf 'exec_always swaymsg input "0:0:top_touchscreen" map_to_output DSI-2\nexec_always swaymsg input "0:0:bottom_touchscreen" map_to_output DSI-1\n' > "$A/sway/config"
+rm -rf "$A/config2"; BANANA_DIR=$A/banana BANANA_CONFIG=$A/config2 BANANA_SWAY_CONFIG=$A/sway/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" >/dev/null 2>&1
+[ "$(readlink "$A/config2/system.d/sway-touch.service" 2>/dev/null)" = /dev/null ] || f "sway-touch not masked with both touchscreens mapped by sway's config"
+printf 'exec_always swaymsg input "0:0:top_touchscreen" map_to_output DSI-2\n' > "$A/sway/config"
+rm -rf "$A/config2"; BANANA_DIR=$A/banana BANANA_CONFIG=$A/config2 BANANA_SWAY_CONFIG=$A/sway/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" >/dev/null 2>&1
+[ -e "$A/config2/system.d/sway-touch.service" ] || [ -L "$A/config2/system.d/sway-touch.service" ] && f "sway-touch masked with one touchscreen unmapped"
 # Steam nested in sway: the script over ROCKNIX's start_steam_arm64.sh at boot, and it never stops sway (stopping it
 # cycles the Thor's panels off and on: the top-panel wedge) nor starts essway after
 [ -x "$A/banana/start_steam_nested.sh" ] && [ -f "$A/config/system.d/banana-steam-nested.service" ] &&

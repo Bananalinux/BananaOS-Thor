@@ -250,6 +250,12 @@ systemctl stop bananasway.service 2>/dev/null || true
 rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
       \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf
 rm -f \$C/system.d/banana-bootsplash.service \$C/system.d/sysinit.target.wants/banana-bootsplash.service
+# the panel guard, Steam nested (its bind mount over ROCKNIX's script first), the sway-touch mask
+systemctl stop panel-guard.service banana-steam-nested.service 2>/dev/null || true
+grep -q ' /usr/bin/start_steam_arm64.sh ' /proc/mounts && umount -l /usr/bin/start_steam_arm64.sh
+rm -f \$C/system.d/panel-guard.service \$C/system.d/multi-user.target.wants/panel-guard.service \
+      \$C/system.d/banana-steam-nested.service \$C/system.d/rocknix.target.wants/banana-steam-nested.service
+[ \"\$(readlink \$C/system.d/sway-touch.service 2>/dev/null)\" = /dev/null ] && rm -f \$C/system.d/sway-touch.service
 rmdir \$C/system.d/essway.service.d 2>/dev/null || true
 grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
 rm -rf /storage/.banana

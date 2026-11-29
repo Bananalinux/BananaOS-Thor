@@ -40,6 +40,13 @@ if [ -f "$K/start_steam_nested.sh" ] && [ -f "$K/banana-steam-nested.service" ];
     put banana-steam-nested.service "$C/system.d/banana-steam-nested.service" 0644
     ln -sfn /storage/.config/system.d/banana-steam-nested.service "$C/system.d/rocknix.target.wants/banana-steam-nested.service"
 fi
+# ROCKNIX's sway-touch.service (its script hands every touchscreen to one "swaymsg input" call, so it fails at each boot
+# on the Thor's two) masked, when the Thor's sway config maps both touchscreens itself; BANANA_SWAY_CONFIG for the tests
+SC=${BANANA_SWAY_CONFIG:-$C/sway/config}
+n=$(grep -c 'touchscreen" map_to_output' "$SC" 2>/dev/null)
+if [ "${n:-0}" -ge 2 ]; then
+    ln -sfn /dev/null "$C/system.d/sway-touch.service"
+fi
 # the OLED panel guard (burn-in protection for both panels, rocknix/sideload/panel-guard.py), started at boot
 if [ -f "$K/panel-guard.py" ] && [ -f "$K/panel-guard.service" ]; then
     put panel-guard.py "$B/panel-guard.py" 0755

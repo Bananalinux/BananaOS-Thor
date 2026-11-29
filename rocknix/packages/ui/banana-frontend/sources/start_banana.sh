@@ -59,9 +59,9 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
 #!/bin/bash
 # Steam: ROCKNIX's Steam app (start_steam.sh, Big Picture), or its installer while Steam isn't there
 . /etc/profile
-# (outside the menu's namespace, as a unit of its own: start_steam.sh stops sway with systemctl, which inside it sees a
-# chroot and does nothing - gamescope then can't have the panels and Steam quit at once - and starts essway (the menu)
-# again when Steam ends; the menu goes with sway meanwhile)
+# (outside the menu's namespace, as a unit of its own, in ROCKNIX's view: there banana-steam-nested.service has put
+# start_steam_nested.sh over start_steam_arm64.sh, so gamescope runs nested in sway on the top screen and the menu stays
+# up behind it; ROCKNIX's own script, without that unit, stops sway and starts essway again after)
 if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
   # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it)
   [ -f /storage/.banana/steam-thorbtn.py ] &&
@@ -132,6 +132,9 @@ fi
 swaymsg 'for_window [title="^(BananaDS|BananaFront|Activity|Store|Döda Kvarter)( Bottom)?$"] fullscreen enable' >/dev/null 2>&1
 # a RetroArch game on the top screen, while the menu keeps the bottom one for its game panel
 swaymsg "for_window [app_id=\"(?i)retroarch\"] move window to output ${WLR_CON:-DSI-2}" >/dev/null 2>&1
+# Steam's gamescope, nested in sway (start_steam_nested.sh over ROCKNIX's start_steam_arm64.sh: sway isn't stopped for
+# Steam any more), full screen on the top screen
+swaymsg "for_window [app_id=\"^gamescope\$\"] move window to output ${WLR_CON:-DSI-2}, fullscreen enable" >/dev/null 2>&1
 
 # PC games (pc-games, steam, run-pc): their entries and folders in roms/windows (ROCKNIX's roms/pc is DOS's), Wine's
 # runtime and prefix in /data/pc on /storage's ext4 (pc-games' folder mode: no image to mount)

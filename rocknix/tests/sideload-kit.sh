@@ -56,7 +56,7 @@ grep -q 'usb-debug mode disabled' "$HERE/../tools/rocknix-sideload.sh" || f "uni
 # autostart script where ROCKNIX reads them
 A=$T/apply; mkdir -p "$A/kit"
 for x in banana-ns banana-libcheck banana-swap banana-kit-apply banana-root.service bananasway.service essway-banana.conf 099-banana steam-thorbtn.py \
-         panel-guard.py panel-guard.service; do
+         panel-guard.py panel-guard.service start_steam_nested.sh banana-steam-nested.service; do
     cp "$HERE/sideload/$x" "$A/kit/"
 done
 BANANA_DIR=$A/banana BANANA_CONFIG=$A/config sh "$HERE/sideload/banana-kit-apply" "$A/kit" || f "banana-kit-apply failed"
@@ -73,6 +73,17 @@ ls "$A/banana/bin" | grep -q '\.new$' && f "banana-kit-apply left .new files"
 [ -f "$A/banana/panel-guard.py" ] && [ -f "$A/config/system.d/panel-guard.service" ] &&
     [ -L "$A/config/system.d/multi-user.target.wants/panel-guard.service" ] || f "banana-kit-apply: no panel guard"
 grep -q "$A/banana/panel-guard.py\|/storage/.banana/panel-guard.py" "$A/config/system.d/panel-guard.service" || f "panel-guard.service runs another file"
+# Steam nested in sway: the script over ROCKNIX's start_steam_arm64.sh at boot, and it never stops sway (stopping it
+# cycles the Thor's panels off and on: the top-panel wedge) nor starts essway after
+[ -x "$A/banana/start_steam_nested.sh" ] && [ -f "$A/config/system.d/banana-steam-nested.service" ] &&
+    [ -L "$A/config/system.d/rocknix.target.wants/banana-steam-nested.service" ] || f "banana-kit-apply: no nested Steam start"
+SN=$HERE/sideload/start_steam_nested.sh
+bash -n "$SN" || f "start_steam_nested.sh doesn't parse"
+grep -v '^[[:space:]]*#' "$SN" | grep -q 'systemctl stop sway\|systemctl start essway' && f "start_steam_nested.sh stops sway or starts essway"
+grep -q 'gamescope --backend wayland' "$SN" || f "start_steam_nested.sh: gamescope not nested"
+grep -q '^\. /usr/bin/start_steam.sh' "$SN" || f "start_steam_nested.sh doesn't take ROCKNIX's functions"
+grep -q 'mount --bind /storage/.banana/start_steam_nested.sh /usr/bin/start_steam_arm64.sh' "$HERE/sideload/banana-steam-nested.service" ||
+    f "banana-steam-nested.service doesn't put the script over ROCKNIX's"
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

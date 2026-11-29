@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# The sideload's Steam start (start_steam_nested.sh: gamescope nested in sway, sway never stopped - stopping it cycles
+# the Thor's panels off and on, which wedges the top one) over ROCKNIX's /usr/bin/start_steam_arm64.sh, by a bind mount
+# in ROCKNIX's own view (Steam starts there: runemu.sh's and the Apps tile's systemd-run). Stopping the unit, or a
+# boot without it, gives ROCKNIX's script back. Only when ROCKNIX ships that script.
+[Unit]
+Description=BananaOS: Steam nested in sway (sideload)
+ConditionPathExists=/usr/bin/start_steam_arm64.sh
+ConditionPathExists=/storage/.banana/start_steam_nested.sh
+RequiresMountsFor=/storage
+Before=rocknix-autostart.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/mount --bind /storage/.banana/start_steam_nested.sh /usr/bin/start_steam_arm64.sh
+ExecStop=/bin/umount -l /usr/bin/start_steam_arm64.sh
+
+[Install]
+WantedBy=rocknix.target

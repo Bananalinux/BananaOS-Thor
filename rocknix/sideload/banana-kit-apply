@@ -31,6 +31,12 @@ put bananasway.service "$C/system.d/bananasway.service" 0644
 put essway-banana.conf "$C/system.d/essway.service.d/banana.conf" 0644
 put 099-banana "$C/autostart/099-banana" 0755
 ln -sfn /storage/.config/system.d/banana-root.service "$C/system.d/rocknix.target.wants/banana-root.service"
+# Steam nested in sway (start_steam_nested.sh over ROCKNIX's start_steam_arm64.sh: sway is never stopped for Steam)
+if [ -f "$K/start_steam_nested.sh" ] && [ -f "$K/banana-steam-nested.service" ]; then
+    put start_steam_nested.sh "$B/start_steam_nested.sh" 0755
+    put banana-steam-nested.service "$C/system.d/banana-steam-nested.service" 0644
+    ln -sfn /storage/.config/system.d/banana-steam-nested.service "$C/system.d/rocknix.target.wants/banana-steam-nested.service"
+fi
 # the OLED panel guard (burn-in protection for both panels, rocknix/sideload/panel-guard.py), started at boot
 if [ -f "$K/panel-guard.py" ] && [ -f "$K/panel-guard.service" ]; then
     put panel-guard.py "$B/panel-guard.py" 0755

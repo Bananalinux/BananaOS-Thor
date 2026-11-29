@@ -18,7 +18,7 @@
 #   backlight pop <who>             that one gone: the one pushed before it shown, or with none left the owner's own
 #                                   levels exactly as they were (banana/backlight's, else what the screens had)
 #   backlight dim <percent> / undim the menu's idle dim (ROCKNIX: no bananad): the lit screens down to that percent of
-#                                   their level now, and back; the levels before in $RUN/backlight-dim, not in
+#                                   their level now, and back (not a screen BANANA_BACKLIGHT_STEADY names); the levels before in $RUN/backlight-dim, not in
 #                                   banana/backlight (the user's brightness untouched); a second dim keeps the first's
 #   backlight sync                  on a system whose services own the screens' levels (HW_SERVICES=systemd: ROCKNIX),
 #                                   its per-screen settings (display.brightness, display.brightness2...) made the same,
@@ -69,8 +69,15 @@ write() {   # write <screen> <thousandths>: the backlight only
     n=$(name "$1"); [ "$n" != - ] || return 1
     m=$(max "$n"); [ -n "$m" ] && [ "$m" -gt 0 ] || return 1
     raw=$(( (m * $2 + 500) / 1000 )); [ "$2" -gt 0 ] && [ "$raw" -lt 1 ] && raw=1
+    # (a level the panel has already isn't sent again: on the Thor's command-mode panels each write is a DSI command
+    # while the panel takes frames, and one came before a top-panel wedge on 2026-11-23; the menu's every start
+    # restores the levels)
+    [ "$(cat "$B/$n/brightness" 2>/dev/null)" = "$raw" ] && return 0
     echo $raw > "$B/$n/brightness"
 }
+# steady <screen>: the profile keeps that screen's backlight as it is for the idle dim (BANANA_BACKLIGHT_STEADY, the
+# screens' numbers: the Thor's top, "0" - it dims by the black the menu draws, its screensaver)
+steady() { case " $BANANA_BACKLIGHT_STEADY " in *" $1 "*) return 0 ;; esac; return 1; }
 keep() {    # keep <screen> <thousandths>: banana/backlight, the other screen as it is
     set -- "$1" "$2" "$(kept 0)" "$(kept 1)"
     [ -n "$3" ] && [ "$3" -gt 0 ] || set -- "$1" "$2" "$2" "$4"
@@ -162,6 +169,7 @@ dim)
     # (the levels kept first, then lowered: a dim cut short can't lose them)
     mkdir -p "$RUN"; : > "$RUN/backlight-dim.new"
     for s in 0 1; do
+        steady $s && continue
         n=$(name $s); [ "$n" != - ] || continue
         c=$(cat "$B/$n/brightness" 2>/dev/null); [ -n "$c" ] && [ "$c" -gt 0 ] 2>/dev/null || continue
         echo "$n $c" >> "$RUN/backlight-dim.new"
@@ -174,7 +182,10 @@ dim)
     ;;
 undim)
     [ -f "$RUN/backlight-dim" ] || exit 0
-    while read -r n c; do [ -n "$n" ] && echo "$c" > "$B/$n/brightness"; done < "$RUN/backlight-dim"
+    while read -r n c; do
+        [ -n "$n" ] || continue
+        [ "$(cat "$B/$n/brightness" 2>/dev/null)" = "$c" ] || echo "$c" > "$B/$n/brightness"
+    done < "$RUN/backlight-dim"
     rm -f "$RUN/backlight-dim"
     ;;
 push)

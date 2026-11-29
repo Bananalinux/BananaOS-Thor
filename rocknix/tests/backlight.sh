@@ -55,6 +55,26 @@ run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim: $(ca
 run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim with nothing dimmed"
 echo 0 > "$BOTF"; run dim 30; run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 0" ] || bad "a screen off was lit: $(cat "$TOPF") $(cat "$BOTF")"
 run dim x 2>/dev/null && bad "dim x taken"
+# a level the panel already has isn't written again (the Thor's top is a command-mode panel: each write is a DSI
+# command while it takes frames, and one before a wedge on 2026-11-23): restore at every menu start writes nothing when
+# the panels already show the kept levels (a read-only file stands in for a write that must not happen)
+echo "800 300" > "$T/data/backlight"
+echo 3276 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; echo 614 > "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+chmod 444 "$T/thor/class/backlight/ae96000.dsi.0/brightness" "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+out=$(run restore 2>&1) || bad "restore with the levels already shown failed: $out"
+[ -z "$out" ] || bad "restore wrote a level the panel had: $out"
+chmod 644 "$T/thor/class/backlight/ae96000.dsi.0/brightness" "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+# a screen the profile keeps steady (BANANA_BACKLIGHT_STEADY: the Thor's top, "0") is left alone by the menu's idle
+# dim and undim; the other screen dims as before
+echo 3000 > "$TOPF"; echo 1000 > "$BOTF"; rm -f "$T/run/backlight-dim"
+printf 'HW_SERVICES=systemd\nBANANA_BACKLIGHT_STEADY=0\n' > "$T/hw.conf"
+chmod 444 "$TOPF"
+out=$(run dim 30 2>&1); [ -z "$out" ] || bad "dim wrote the steady top: $out"
+[ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 300" ] || bad "dim with the top steady: $(cat "$TOPF") $(cat "$BOTF")"
+out=$(run undim 2>&1); [ -z "$out" ] || bad "undim wrote the steady top: $out"
+[ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim with the top steady: $(cat "$TOPF") $(cat "$BOTF")"
+chmod 644 "$TOPF"
+printf 'HW_SERVICES=systemd\n' > "$T/hw.conf"
 # the RG DS: backlight0 and backlight1 under no DSI host, backlight1 the top
 mk "$T/rgds" backlight0 platform/backlight0 255
 mk "$T/rgds" backlight1 platform/backlight1 255

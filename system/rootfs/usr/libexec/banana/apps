@@ -10,8 +10,9 @@
 # stop). The registry is the kernel's: the scope's control group (its cgroup.procs: the program's processes, no pgrep);
 # what the menu shows of it (its name, its icon, the screen it was put on) is in $RUN/apps/<id>/, which outlives the
 # menu but not the program: an entry whose group is gone is dropped by the next list. systemctl isn't used to stop one
-# (the menu runs in banana-ns's chroot, where systemctl ignores start/stop/kill): its processes are signalled through
-# the group, and cgroup.kill ends what is left.
+# (written when systemctl in banana-ns's chroot ignored start/stop/kill; banana-ns sets SYSTEMD_IGNORE_CHROOT since
+# 2026-11-23, and the group needs no systemctl): its processes are signalled through the group, and cgroup.kill ends
+# what is left.
 #
 #   apps start <id> <name> <icon> <top|bottom> <command>   the command (sh -c) in banana-app-<id>.scope, not waited
 #                                                          for, its first window shown on that screen when it comes

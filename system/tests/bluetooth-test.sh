@@ -58,5 +58,24 @@ grep -qx "modprobe -a hci_uart hidp" "$T/log" || bad "rgds: up didn't load the m
 bt rgds down
 grep -qx "modprobe -r hci_uart hidp" "$T/log" && grep -qx "modprobe -r btrtl btqca bluetooth" "$T/log" || bad "rgds: down didn't unload: $(tr '\n' '|' < "$T/log")"
 [ "$(soft rgds 1)" = 0 ] || bad "rgds: rfkill was touched"
+# down waits its turn (3 s at most) with busybox's flock, which has no -w (ROCKNIX's /usr/bin/flock is busybox: the
+# lock was skipped and a down could cut a pairing short): a stand-in flock that refuses -w, a holder of the lock for
+# 1 s, and the down's unloading after the holder's end
+REAL_FLOCK=$(command -v flock)
+if [ -n "$REAL_FLOCK" ]; then
+	printf '#!/bin/sh
+for a in "$@"; do case $a in -w*) echo "flock: unrecognized option -w" >&2; exit 1 ;; esac; done
+exec %s "$@"
+' "$REAL_FLOCK" > "$T/bin/flock"
+	chmod +x "$T/bin/flock"
+	bt thor up >/dev/null 2>&1; : > "$T/log"
+	( exec 9>"$T/thor/run/bluetooth.lock"; "$REAL_FLOCK" 9; sleep 1; echo "holder end" >> "$T/log" ) &
+	sleep 0.3
+	bt thor down
+	wait
+	[ "$(grep -n -m1 -e 'holder end' -e 'modprobe -r' "$T/log" | head -n 1 | cut -d: -f2-)" = "holder end" ] ||
+		bad "thor: down didn't wait for the lock with busybox's flock: $(tr '\n' '|' < "$T/log")"
+	rm -f "$T/bin/flock"
+fi
 [ $fail = 0 ] && echo "bluetooth: all checks passed"
 exit $fail

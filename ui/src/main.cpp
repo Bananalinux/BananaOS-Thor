@@ -3073,8 +3073,8 @@ static void welcomeToMenu(Display& disp, SoftBackend& be, Menu& ui, Settings& sv
 
 // The signal that makes PID 1 restart or power off the handheld. BananaOS's busybox init: SIGTERM reboots, SIGUSR2
 // powers off. ROCKNIX's (the Thor) is systemd, which takes those as "re-execute" and "dump state": its own are
-// SIGRTMIN+5 (reboot.target) and SIGRTMIN+4 (poweroff.target). The menu runs chrooted there, where systemctl refuses,
-// but a signal to PID 1 still gets through. (BANANA_INIT=systemd|busybox stands in for /proc/1/exe in the tests)
+// SIGRTMIN+5 (reboot.target) and SIGRTMIN+4 (poweroff.target). The menu runs chrooted there (banana-ns, which sets
+// SYSTEMD_IGNORE_CHROOT so systemctl works since 2026-11-23); a signal to PID 1 needs nothing of systemctl's. (BANANA_INIT=systemd|busybox stands in for /proc/1/exe in the tests)
 static int initSignal(bool reboot)
 {
 	bool systemd = false;

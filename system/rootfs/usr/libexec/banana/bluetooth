@@ -66,7 +66,10 @@ SELF=/usr/libexec/banana/bluetooth
 [ "$1" = audio ] && { mkdir -p $RUN/bt; echo $$ > $RUN/bt/audio-want; }
 case $1 in
 up|pair|connect|disconnect|forget|audio) exec 9>$RUN/bluetooth.lock; flock 9 ;;
-down) exec 9>$RUN/bluetooth.lock; flock -w 3 9 || : ;;
+down)
+    # (3 s at most, by polling: busybox's flock - ROCKNIX's - has no -w, and "flock -w" failing skipped the lock)
+    exec 9>$RUN/bluetooth.lock; i=0
+    until flock -n 9 2>/dev/null; do i=$((i + 1)); [ $i -ge 30 ] && break; sleep 0.1; done ;;
 esac
 
 stop() { [ -f "$1" ] || return 0; p=$(cat "$1"); [ -n "$p" ] && [ -d /proc/$p ] && kill "$p" 2>/dev/null; rm -f "$1"; }

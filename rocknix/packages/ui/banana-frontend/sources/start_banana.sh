@@ -66,7 +66,9 @@ if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
   # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it)
   [ -f /storage/.banana/steam-thorbtn.py ] &&
     systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 /storage/.banana/steam-thorbtn.py >/dev/null 2>&1
-  exec systemd-run --unit=steam-launch --collect --no-block -E HOME=/storage /usr/bin/start_steam.sh
+  # (--wait: the menu runs this as a game and waits for it - Steam is nested in sway now and the menu stays up behind
+  # it, so a launch that returned at once had the menu take the top screen back over Steam)
+  exec systemd-run --unit=steam-launch --collect --wait --quiet -E HOME=/storage /usr/bin/start_steam.sh
 fi
 exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"
 EOF2

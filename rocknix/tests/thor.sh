@@ -299,5 +299,12 @@ sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 >/dev/null 2>&1
 (cd "$B" && find . -type f | sort | xargs md5sum) | diff -q - "$T/first.sum" >/dev/null || bad "a second installer run changed the checkout"
 bash -n "$S/rocknix-frontend" || bad "rocknix-frontend doesn't parse"
 sh -n "$S/rocknix-device" || bad "rocknix-device doesn't parse"
+# the Apps tab's Steam tile (start_banana.sh writes apps/Steam.sh; the menu runs it as a game and waits for it): it
+# waits for Steam's unit to end - with Steam nested in sway the menu stays up, and a launch that returned at once
+# had the menu take the top screen back over Steam within 3 s
+sed -n "/apps\/Steam.sh.new\" <<'EOF2'/,/^EOF2/p" "$S/start_banana.sh" > "$T/Steam.sh"
+grep -q 'systemd-run --unit=steam-launch' "$T/Steam.sh" || bad "Steam.sh: no steam-launch unit ($(wc -l < "$T/Steam.sh") lines read)"
+grep 'steam-launch' "$T/Steam.sh" | grep -q -- '--wait' || bad "Steam.sh doesn't wait for Steam"
+grep 'steam-launch' "$T/Steam.sh" | grep -q -- '--no-block' && bad "Steam.sh returns before Steam ends (--no-block)"
 [ $fail = 0 ] && echo "rocknix thor: all passed"
 exit $fail

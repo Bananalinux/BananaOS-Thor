@@ -1475,6 +1475,7 @@ namespace banana
 		}
 		if (board_() == "thor")	// (A11: your own pictures behind the screens, from banana/wallpapers on the card; screens.h)
 		{
+			wallSig = wallpaperSignature();
 			std::vector<std::string> pics;
 			if (DIR* d = opendir((data + "/wallpapers").c_str()))
 			{
@@ -1866,10 +1867,31 @@ namespace banana
 	// -o, as bananad's: a ksmbd.mountd the scan starts mustn't keep the lock, or every later scan waits forever (#65)
 	void Settings::sd2Scan() { spawn("/bin/sh", "-c", "flock -o /run/banana/sd2.lock /usr/libexec/banana/sd2 scan </dev/null >/dev/null 2>&1"); }
 
+	// the pictures in banana/wallpapers, names joined (the wallpaper rows were made from them)
+	std::string Settings::wallpaperSignature() const
+	{
+		std::vector<std::string> n;
+		if (DIR* d = opendir((data + "/wallpapers").c_str()))
+		{
+			while (dirent* e = readdir(d)) if (e->d_name[0] != '.') n.push_back(e->d_name);
+			closedir(d);
+		}
+		std::sort(n.begin(), n.end());
+		std::string s;
+		for (auto& x : n) s += x + "/";
+		return s;
+	}
+
 	void Settings::open()
 	{
 		// a core downloaded (or deleted) in RetroArch since the rows were made: a system's emulator row comes or goes
-		if (coreSignature() != coreSig) { items.clear(); groups.clear(); build(); sel = 0; top = 0; }
+		// (and a picture put in banana/wallpapers since: the wallpaper rows list it - the Thor's)
+		if (coreSignature() != coreSig || (board_() == "thor" && wallpaperSignature() != wallSig))
+		{
+			const std::string key = sel < (int)items.size() ? items[sel].key : "";
+			items.clear(); groups.clear(); build(); sel = 0; top = 0;
+			for (int i = 0; i < (int)items.size(); i++) if (!key.empty() && items[i].key == key) { sel = i; break; }
+		}
 		if (groups.empty())
 			for (auto& it : items)
 				if (std::find(groups.begin(), groups.end(), it.section) == groups.end()) groups.push_back(it.section);

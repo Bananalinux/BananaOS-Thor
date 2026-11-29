@@ -243,6 +243,14 @@ ta_check wall 'rowstate: .*|Top wallpaper|wallpaper_top|.*|sky|choice'
 wr0=$(convert "$OUT/thor-a-nl0-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
 wr1=$(convert "$OUT/thor-a-wall-top.png" -format '%[fx:int(1000*mean.r)]' info: 2>/dev/null)
 [ "${wr1:-0}" -gt $(( ${wr0:-0} + 40 )) ] 2>/dev/null || { echo "FAIL thor-a (wallpaper): the top screen isn't redder with the picture behind it ($wr0 -> $wr1)"; fail=1; }
+# a picture put in banana/wallpapers while the menu runs is on the rows the next time Settings opens (they were made
+# once, at the menu's start: the Thor's owner's new picture showed only after a restart, 2026-11-29)
+rm -rf "$Ta/data/wallpapers"; mkdir -p "$Ta/data/wallpapers"
+( sleep 2; convert -size 64x64 xc:'#203040' "$Ta/data/wallpapers/later.png" 2>/dev/null ) &
+ta_run wall2 "home 0; section Display & sound; rowkey wallpaper_top; rowstate; sleep 4000; press b; press b; section Display & sound; rowkey wallpaper_top; press right; rowstate" TZ=UTC
+wait
+sed -i '/^wallpaper_/d' "$Ta/data/settings.conf"; rm -rf "$Ta/data/wallpapers"
+ta_check wall2 'rowstate: .*|Top wallpaper|wallpaper_top|.*|later|choice'
 [ "$(compare -metric AE "$OUT/thor-a-wall-bot.png" "$OUT/thor-a-nl0-bot.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] || { echo "FAIL thor-a (wallpaper): the bottom screen changed with the top's picture"; fail=1; }
 
 # A3: the per-system rate in games, Display & sound > Refresh rate in games: a system's row steps Its own -> 60 Hz and

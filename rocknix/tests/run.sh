@@ -46,6 +46,7 @@ bash -n "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" || { echo "F
 sh -n "$HERE/../tools/rocknix-banana.sh" || { echo "FAIL rocknix: rocknix-banana.sh"; fail=1; }
 sh "$HERE/tests/services.sh" || fail=1
 sh "$HERE/tests/backlight.sh" || fail=1
+sh "$HERE/tests/panel-guard.sh" || fail=1
 sh "$HERE/tests/perf.sh" || fail=1
 sh "$HERE/tests/handheld.sh" || fail=1
 sh "$HERE/tests/osd.sh" || fail=1

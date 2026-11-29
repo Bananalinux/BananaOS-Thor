@@ -983,6 +983,40 @@ static int findGame(Host& lib, const std::string& shelfId, const std::string& pa
 	return -1;
 }
 
+// ---- the card read again when its games changed -------------------------------------------------------------------
+// where that may happen: the home screen; on the Thor's tabs home, whose home is a system's games (the LIBRARY view),
+// there too - it was never read again there until the menu restarted (stress sweep, 2026-11-19)
+static bool rescanView(const Library& lib, const Menu& ui)
+{
+	return ui.view() == rnds::UI::HOME || (lib.tabsHome() && ui.view() == rnds::UI::LIBRARY);
+}
+// the card read again, the menu where it was: the same system; in the tabs home's list the same game (by its file:
+// a game copied in before it moves it down the list)
+static void rescanKeep(Library& lib, Menu& ui)
+{
+	const bool inList = ui.view() == rnds::UI::LIBRARY;
+	std::string id = lib.systemCount() ? lib.shelf(ui.systemIndex()).def.id : "";
+	std::string picked;
+	if (inList && lib.systemCount())
+	{
+		const auto& sh = lib.shelf(ui.systemIndex());
+		int gi = ui.gameIndex();
+		if (gi >= 0 && gi < (int)sh.games.size()) picked = sh.games[gi].path;
+	}
+	lib.scan();
+	int at = 0;
+	for (int i = 0; i < lib.systemCount(); i++) if (lib.shelf(i).def.id == id) at = i;
+	ui.dataChanged();
+	if (inList && lib.systemCount())
+	{
+		int g = 0;
+		const auto& sh = lib.shelf(at);
+		for (int i = 0; i < (int)sh.games.size(); i++) if (sh.games[i].path == picked) g = i;
+		ui.setLibrary(at, g);
+	}
+	else ui.setHome(at);
+}
+
 // ---- headless: the same UI rendered to PNGs, for tests and screenshots ------------------------------------------
 // a game deleted on its page (Settings::DELETED): the card read again, back in the same system's list on the game
 // after it (the home row when that list is now empty), and what went in the log
@@ -1572,6 +1606,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			else logf("findgame: shelf %s, game %d, %s", lib.shelf(lib.currentShelf()).def.id.c_str(), at, lib.shelf(lib.currentShelf()).games[at].path.c_str());
 		}
 		else if (op == "rescan") { lib.scan(); ui.dataChanged(); logf("rescan: %d shelves", lib.systemCount()); }
+		// cardchanged: as the main loop does when the card's games changed (its watcher isn't run here): read again
+		// where the menu may be, else left for later
+		else if (op == "cardchanged")
+		{
+			if (rescanView(lib, ui)) { rescanKeep(lib, ui); logf("the games on the card changed: %d systems", lib.systemCount()); }
+			else logf("cardchanged: not read here (view %d)", (int)ui.view());
+		}
 		// sleep <ms>: as wait, but the time really passes (a helper process working meanwhile: the update download)
 		else if (op == "sleep") { double ms = 0; cs >> ms; usleep((useconds_t)(ms * 1000)); now += ms; settings.update(now); }
 		else if (op == "upstate") { settings.update(now); logf("upstate: %s", settings.updateState().c_str()); }
@@ -1937,6 +1978,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			logf("gameinfo: %s | plays %s | last %s | time %s", gi.title.c_str(), gi.plays.c_str(), gi.last.c_str(), gi.time.c_str());
 		}
 		else if (op == "where") logf("where: view %d sys %d game %d", (int)ui.view(), ui.systemIndex(), ui.gameIndex());	// where the menu's selection is
+		// picked: the shown system's id and the picked game's file (the tests' check that a list kept its game)
+		else if (op == "picked")
+		{
+			const int si = ui.systemIndex(), gi = ui.gameIndex();
+			const bool ok = si >= 0 && si < lib.systemCount() && gi >= 0 && gi < (int)lib.shelf(si).games.size();
+			logf("picked: %s %s", si >= 0 && si < lib.systemCount() ? lib.shelf(si).def.id.c_str() : "-", ok ? lib.shelf(si).games[gi].path.c_str() : "-");
+		}
 		else if (op == "hswipe")
 		{
 			// hswipe <screen> <x0> <x1> <y> <ms>: a finger down at x0, moved to x1 in steps of 16 ms over ms, then up (px of
@@ -3748,7 +3796,7 @@ int main(int argc, char** argv)
 		if (access("/run/banana/sd2/busy", F_OK) == 0) return 2;
 		// only where the list is read again (the home screen): in a game list it waited there until B, after every
 		// game quit back to the list (owner, beta.7)
-		return roms.due > 0 && ui->view() == rnds::UI::HOME ? 1 : 0;
+		return roms.due > 0 && rescanView(lib, *ui) ? 1 : 0;
 	};
 	be.overlay = [&](int screen)
 	{
@@ -5546,16 +5594,11 @@ int main(int argc, char** argv)
 		if (roms.due > 0 && now >= roms.due && !settingsView.isOpen())
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (ui->view() == rnds::UI::HOME)
+			if (rescanView(lib, *ui))
 			{
 				roms.due = 0;
 				roms.logged = false;
-				std::string id = lib.systemCount() ? lib.shelf(ui->systemIndex()).def.id : "";
-				lib.scan();
-				int at = 0;
-				for (int i = 0; i < lib.systemCount(); i++) if (lib.shelf(i).def.id == id) at = i;
-				ui->dataChanged();
-				ui->setHome(at);
+				rescanKeep(lib, *ui);
 				roms.watch(lib.watchDirs());
 				logf("the games on the card changed: %d systems", lib.systemCount());
 				// a system's "changed" command (systems.conf), for a change in its folder
@@ -5822,7 +5865,7 @@ int main(int argc, char** argv)
 		bool rescanCan;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			rescanCan = roms.due > 0 && !settingsView.isOpen() && ui->view() == rnds::UI::HOME;	// else the next press brings it
+			rescanCan = roms.due > 0 && !settingsView.isOpen() && rescanView(lib, *ui);	// else the next press brings it
 		}
 		if (rescanCan)
 		{

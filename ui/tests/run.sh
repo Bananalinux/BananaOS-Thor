@@ -462,6 +462,7 @@ sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
 . "$HERE/tests/thor-launch.sh"
 # the Friends page (Steam friends, the sign-in from it, Discord's row) and the status bar's friends icon
 . "$HERE/tests/thor-friends.sh"
+. "$HERE/tests/thor-rescan.sh"
 # the Thor against Android (docs/THOR-VS-ANDROID.md): each stream's checks in a script of its own
 for thorx in a b c d smoke; do . "$HERE/tests/thor-$thorx.sh"; done
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options

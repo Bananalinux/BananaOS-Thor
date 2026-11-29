@@ -219,10 +219,11 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `cursor`, `count`, `scroll` | the selection's index and the count in the current list (systems at home, games in a library); `scroll` is the selection's eased position, a fraction while it moves |
 | `moved`, `entered`, `dir` | ms since the selection last moved, ms since the view changed, the last move's direction (1 / -1) |
 | `launch.progress`, `launch.t` | 0..1 and ms through the launch view |
+| `launchFx` | 1 when the game launch animation follows the launch (the theme's `launchFxMs`, the setting on) |
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |
 | `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index`, and the theme's own `systems` words (`sys.short`) |
-| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName` |
+| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName box3d boxShape region` |
 | `item.*`, `i`, `n`, `sel`, `rel`, `pos`, `first`, `last`, `ix`, `iy` | inside a list item: its own system's or game's fields (as above; `key label` for hints), its index, the count, whether it is selected, its distance from the selection (`rel` whole, `pos` eased), and where the list put it |
 | your `vars`, a component's `with` | |
 
@@ -233,11 +234,15 @@ own hooks by system: `sys.<key>` and, in a list, `item.<key>` (`""` for a system
 names for its tab strip and the years beside the makers).
 
 Pictures from hooks (`sys.icon`, `game.art`...) are full paths. A theme's own files are relative to its JSON file.
-`game.romIcon` is a DS game's own icon from its ROM.
+`game.romIcon` is a DS game's own icon from its ROM. `game.boxShape` is the case a `box3d` element builds for the game
+(`"ds"`, `"ps2"`, `"psx"`, `"card-snes"`...; a region's own edition `"ds@eu"`; `"ready"` when `game.box3d`, a
+ready-made 3D render, is there; `""` for a system with no case known, where a theme keeps its flat cover).
+`game.region` is the region its file name names (`"na"`, `"eu"`, `"jp"`, from No-Intro / Redump tags like `(USA)`,
+`(Europe)`, `(Japan)`; `""` none).
 
 ## Elements
 
-An element is an object with a `type`: `rect`, `text`, `image`, `group` or `list`. Without a `type`, it is a group if
+An element is an object with a `type`: `rect`, `text`, `image`, `box3d`, `group` or `list`. Without a `type`, it is a group if
 it has `children`, text if it has `text`, an image if it has `src`, a list if it has `source`, and a rect otherwise.
 An array of elements is a group of them.
 
@@ -292,6 +297,30 @@ What can be done to the fitted picture (once, when it is made; an animated value
 
 Only the picture turns: an image's children and the boxes round it stay upright.
 
+### box3d
+
+A game's box in 3D, built from its 2D cover (`src`): the case its system's games came in (a DS case, a DVD-style keep
+case, a CD jewel case, a cardboard box of the cover's own shape...) with the cover on its front, its spine printed
+as its system's are (a DS spine's white band with the system's name over the art's colour, a GameCube's black band,
+a Wii's white spine...; `title` along it in `font`, default `inter-semibold`), its plastic the real case's colour (a
+charcoal American DS case, a white Wii one, a red Switch one), lit as a product shot (a sheen sliding over the clear
+sleeve as it turns);
+contained in the element's box. `system`
+picks the case (`"{game.systemId}"`), in `region`'s edition (`"{game.region}"`: a European DS game's case is clear,
+its spine white; a Super Famicom box stands tall), or `shape` names one; `yaw` (degrees, default 22: the spine shows), `pitch`
+(default 5: its top shows), `light` (the shine, 0..3, default 1), `align` / `valign` (-1, 0, 1: where it sits when its
+shape leaves room); `ready`: a ready-made 3D render (`"{game.box3d}"`: media/box3d/, or EmulationStation's
+images/X-box3d.png) drawn as it is instead. A cover that already is a 3D render (transparent in its corners) is drawn
+as it is too. Made off the main thread once a game, size and angle (tens of milliseconds) and kept with the other
+pictures; `hold` and `fadeIn` work as an image's.
+
+`sway` (degrees) turns the box slowly to and fro by that much each way over `swayPeriod` ms (default 7000), and `bob`
+(px) moves it up and down by that much over `bobPeriod` ms (default 3600), both sine waves easing in over their first
+1.5 s, once the selection has rested on the game `swayDelay` ms (default 600); still while the list moves or a game
+launches. The turned poses are made once a game on the picture workers (one every 1.4 degrees each way) and the two
+the turn is between are crossfaded, so it costs a frame only when what is drawn changes; only the selected game's poses
+are kept. Off (0) by default.
+
 ### group
 
 Children, drawn in order. It can paint a box behind them like a rect (`fill`, `gradient`, `radius`, `border`,
@@ -327,6 +356,14 @@ resumes, Y stars; library left/right move, up/down move 10, L/R change system, A
 
 A starts the `launch` view, which lasts `behavior.launchMs`. Its `cues` play the theme's sounds at those ms (`insert`).
 Then the game starts.
+
+The game launch animation (Settings > Display & sound > Launch animation; on by default on the AYN Thor): a theme with
+a `box3d` element and `behavior.launchFxMs` gets it. With it on, the `launch` view lasts `launchFxMs` instead (the
+press alone: Thor OLED's 130 ms; the cues still to come play at its end) and the `launchFx` hook is 1, for the theme to
+leave everything where it is (Thor OLED: `"leave": "=view == 'launch' && !launchFx ? ... : 0"`). The animation then
+takes the selected game's case from where the box3d element drew it: it turns to face you and comes forward while the
+rest goes black, opens, its cartridge or disc lifts out and falls into the screen in a flash of the accent, ~1 s
+(banana-ui's `src/launchfx.h`). With no case drawn (no art) the menu fades to black instead (220 ms).
 
 ## Speed
 

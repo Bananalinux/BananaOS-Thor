@@ -135,6 +135,16 @@ namespace banana
 
 	bool Display::openSdl(const std::string& top, std::string& err)
 	{
+		// (the windows' pictures handed over in step with the outputs' refreshes - vsync on the renderer SDL puts behind
+		// each window surface -: each present waits for the frame before it to be on the screen, so the menu runs at the
+		// panel's own rate. Without it a timer at the top output's 120 Hz set the pace and the 60 Hz bottom panel, on a
+		// clock of its own, took those frames unevenly: scrolling the bottom shelf wasn't a steady 60, the owner's Thor,
+		// 2026-11-23. BANANA_SDL_VSYNC=0: as before)
+		{
+			const char* v = getenv("BANANA_SDL_VSYNC");
+			sdlVsync = !(v && *v == '0');
+			SDL_SetHint(SDL_HINT_RENDER_VSYNC, sdlVsync ? "1" : "0");
+		}
 		if (!SDL_WasInit(SDL_INIT_VIDEO) && SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) { err = std::string("SDL: ") + SDL_GetError(); return false; }
 		int n = SDL_GetNumVideoDisplays();
 		if (n < 1) { err = "SDL: no display"; return false; }
@@ -196,10 +206,22 @@ namespace banana
 		for (int s = 0; s < 2; s++) p[s].fit.set(screenWidth(s), screenHeight(s), pw[s], ph[s], 0);
 		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms, and a present's
 		// refresh ends at the top output's rate
+		// (with vsync the slowest output paces the presents - the bottom panel's 60 Hz on the Thor: the timer only keeps
+		// them from coming faster than that, three quarters of its refresh apart, never later than its next refresh)
 		SDL_DisplayMode dm;
-		if (SDL_GetCurrentDisplayMode(sdlIdx[0], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
-			sdlPeriod = 1000000000LL / dm.refresh_rate;
-		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz\n", 1e9 / (double)sdlPeriod);
+		int slowest = 0;
+		for (int s = 0; s < 2; s++)
+		{
+			if (!sdlWin[s] || (!sdlVsync && s != 0)) continue;	// (no vsync: the top output's rate, as before)
+			if (SDL_GetCurrentDisplayMode(sdlIdx[s], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
+				if (!slowest || dm.refresh_rate < slowest) { slowest = dm.refresh_rate; sdlPaced = s; }
+		}
+		if (slowest) sdlPeriod = 1000000000LL / slowest;
+		// (vsync: the paced output's wait sets the pace; the timer, a little under its refresh, only keeps frames that
+		// change the other screen alone from coming faster than that)
+		if (sdlVsync) sdlPeriod = sdlPeriod * 24 / 25;
+		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz%s%d\n", sdlVsync ? 1e9 / (double)(sdlPeriod * 25 / 24) : 1e9 / (double)sdlPeriod,
+			sdlVsync ? " (vsync on screen " : " (no vsync, screen ", sdlPaced);
 		sdlTimer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
 		sdlDue = 0;
 		sdlArm(0);
@@ -240,6 +262,9 @@ namespace banana
 		{
 			if (v.pid == me) continue;
 			if (v.focused) theirFocus = v.id;
+			// (a view on a workspace no output shows - a background app hidden on banana-hidden, the apps tool's - isn't
+			// the game's: made full screen again after the sheet, it would take the game's place)
+			if (!v.visible) continue;
 			// (the output by its name, else by its place: SDL's name for a display is the output's on sway)
 			const bool here = (!sdlOut[s].empty() && v.output == sdlOut[s]) || (v.ox == sdlRect[s][0] && v.oy == sdlRect[s][1]);
 			if (here && (!theirCon[s] || (v.fs && !theirFs[s]))) { theirCon[s] = v.id; theirFs[s] = v.fs; }
@@ -253,6 +278,11 @@ namespace banana
 		char c[160];
 		snprintf(c, sizeof c, "[pid=%d title=\"^banana-ui %s$\"] fullscreen enable, focus", (int)getpid(), s == 0 ? "top" : "bottom");
 		swayRun(c);
+	}
+
+	void Display::raiseOver(int s)
+	{
+		if (sdl && s >= 0 && s < 2 && sdlWin[s]) sdlRaise(s);
 	}
 
 	// the game's views as they were (sdlRemember) on the screens in mask: fullscreen again, and the focus back
@@ -271,7 +301,8 @@ namespace banana
 	int Display::leaseBothSdl()
 	{
 		if (leased >= 0 || !sdlWin[0] || !sdlWin[1]) return -1;
-		for (auto& w : sdlWin) { SDL_DestroyWindow(W_(w)); w = nullptr; }
+		if (holdWin) heldWin = 3;
+		else for (auto& w : sdlWin) { SDL_DestroyWindow(W_(w)); w = nullptr; }
 		leased = 2;
 		return ::open("/dev/null", O_RDONLY);
 	}
@@ -371,10 +402,18 @@ namespace banana
 	int Display::leaseSdl(int s)
 	{
 		if (s < 0 || s > 1 || !sdlWin[s] || !sdlWin[1 - s]) return -1;
-		SDL_DestroyWindow(W_(sdlWin[s]));
-		sdlWin[s] = nullptr;
+		if (holdWin) heldWin |= 1 << s;
+		else { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
 		leased = s;
 		return ::open("/dev/null", O_RDONLY);
+	}
+
+	void Display::releaseWindows()
+	{
+		for (int s = 0; s < 2; s++)
+			if ((heldWin & (1 << s)) && sdlWin[s]) { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
+		holdWin = false;
+		heldWin = 0;
 	}
 
 	void Display::closeSdl()
@@ -401,9 +440,12 @@ namespace banana
 			Damage d = dmg[s];
 			d.x0 = std::max(d.x0, 0); d.y0 = std::max(d.y0, 0);
 			d.x1 = std::min(d.x1, screenWidth(s)); d.y1 = std::min(d.y1, screenHeight(s));
-			if (d.empty() || !sdlWin[s]) continue;
+			if (!sdlWin[s] || (d.empty() && sdlWhole[s].force <= 0)) continue;
 			SDL_Surface* sf = SDL_GetWindowSurface(W_(sdlWin[s]));
 			if (!sf) continue;
+			// (a new surface, or whole presents owed: all of it, never what a new one holds - presentfull.h)
+			const bool whole = sdlWhole[s].take(sf);
+			if (whole) { d.x0 = d.y0 = 0; d.x1 = screenWidth(s); d.y1 = screenHeight(s); SDL_FillRect(sf, nullptr, 0); }
 			if (sf->w != p[s].fit.panelW() || sf->h != p[s].fit.panelH())
 			{
 				// the compositor gave the window another size (an output's mode changed): fitted again, all of it drawn
@@ -411,9 +453,20 @@ namespace banana
 				SDL_FillRect(sf, nullptr, 0);
 				d.x0 = d.y0 = 0; d.x1 = screenWidth(s); d.y1 = screenHeight(s);
 			}
+			// (only the paced output's present waits for its refresh - SDL keeps one swap interval for all windows, set
+			// here before each: both waiting, the menu was paced by the top panel's 120 Hz and the bottom's 60 Hz in turn,
+			// frames 2 and 19 ms apart. The owner's Thor, 2026-11-23)
+			if (sdlVsync && SDL_GL_GetCurrentContext()) SDL_GL_SetSwapInterval(s == sdlPaced ? 1 : 0);
 			if (SDL_MUSTLOCK(sf)) SDL_LockSurface(sf);
 			p[s].fit.blit(screens[s], (uint8_t*)sf->pixels, (uint32_t)sf->pitch, d);
 			if (SDL_MUSTLOCK(sf)) SDL_UnlockSurface(sf);
+			if (whole)
+			{
+				// (the borders of a fitted canvas too: the whole surface black under the picture, all of it handed over)
+				SDL_UpdateWindowSurface(W_(sdlWin[s]));
+				any = true;
+				continue;
+			}
 			Damage pd = p[s].fit.toPanel(d);
 			SDL_Rect r = { pd.x0, pd.y0, pd.x1 - pd.x0, pd.y1 - pd.y0 };
 			SDL_UpdateWindowSurfaceRects(W_(sdlWin[s]), &r, 1);
@@ -453,6 +506,8 @@ namespace banana
 				for (const SwayView& v : views)
 					for (int sc = 0; sc < 2; sc++)
 					{
+						// (a background app shown over the menu there: the app's, until it is hidden or closed)
+						if (appMask & (1 << sc)) continue;
 						if (v.pid != (long)getpid() || !sdlWin[sc] || v.name != (sc == 0 ? "banana-ui top" : "banana-ui bottom") ||
 							sdlOut[sc].empty() || (v.output == sdlOut[sc] && v.visible && v.fs))
 							continue;
@@ -473,7 +528,10 @@ namespace banana
 		bool redraw = false;
 		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' own events matter here)
 			if (ev.type == SDL_WINDOWEVENT && (ev.window.event == SDL_WINDOWEVENT_EXPOSED || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED))
+			{
 				redraw = true;
+				for (auto& f : sdlWhole) f.soon();	// (its surface may be made again: whole presents)
+			}
 		if (redraw) exposed = true;
 	}
 

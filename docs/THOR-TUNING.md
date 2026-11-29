@@ -1,5 +1,8 @@
 # Tuning BananaOS for the AYN Thor
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 What BananaOS's own image (`make thor`) does to run the Snapdragon 8 Gen 2 well, set against what ROCKNIX does on the
 same chip, and how to check each choice on a Thor.
 

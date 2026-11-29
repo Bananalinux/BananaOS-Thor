@@ -25,6 +25,9 @@ namespace banana
 		virtual void touchCancel() = 0;
 		virtual void update(double nowMs) = 0;
 		virtual void render() = 0;
+		// a video's next frame alone (nothing else asked for a frame: no input, no animation, nothing loaded): the last
+		// frame drawn again with it, the theme not laid out again; false when the full render() is needed
+		virtual bool renderVideoFrame() { return false; }
 		virtual int nextWake() const = 0;
 		virtual bool workOnce() = 0;
 		virtual void finishWork() = 0;
@@ -32,6 +35,8 @@ namespace banana
 		virtual bool animating() const = 0;
 		virtual void setLog(std::function<void(const std::string&)> log) = 0;
 		virtual void trim() {}	// a game is starting: drawn pictures it can make again let go (the memory is the game's)
+		// the handheld is asleep (ROCKNIX's sleep with the screens off: nothing is seen): a video stops, caches go
+		virtual void quiet() { trim(); }
 		// the screensaver (main.cpp's Saver: the AYN Thor's OLED panels after a while untouched): on, the menu draws its
 		// theme's saver screens instead of its own; false when it has none (then the menu stays as it is)
 		virtual bool setSaver(bool /*on*/) { return false; }

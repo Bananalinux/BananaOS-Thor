@@ -1,9 +1,13 @@
 #include "layout.h"
+#include "cores.h"
+#include <sched.h>
+#include "screens.h"
 #include "library.h"
 #include "pool.h"
 #include "theme.h"
 #include "video.h"
 #include "ra_browse.h"
+#include "box3d.h"
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
@@ -55,7 +59,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "videoAge" , "launchFx" , "friends" , "wall.top" , "wall.bottom" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -93,7 +97,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "boxAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "box3d", "boxShape", "region" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -186,6 +190,11 @@ namespace banana
 		std::map<std::string, std::vector<std::pair<std::string, std::string>>> hintSets;
 		bool extraHints = true;
 		double launchMs = 900, settleMs = 600, scrollMs = 70, fps = 30;
+		double launchFxMs = -1;			// (the theme's launch with the launch animation after it: -1 the theme has none)
+		bool launchFx = false, hideBox = false;
+		bool fxOn() const { return launchFx && launchFxMs >= 0; }
+		double launchLen() const { return fxOn() ? launchFxMs : launchMs; }
+		LayoutMenu::DrawnBox drawn, drawing;	// (the last frame's box3d, and the one being drawn)
 		std::vector<std::pair<std::string, double>> cues;
 		bool wrap = false, debug = false;
 		int serials = 0;
@@ -224,15 +233,33 @@ namespace banana
 		std::vector<Hit> hits;
 
 		// textures
-		struct TextTex { rnds::TexPtr tex; int padX = 0, padY = 0; float w = 0; uint64_t used = 0; };
+		struct TextTex { rnds::TexPtr tex; int padX = 0, padY = 0; float w = 0; uint64_t used = 0; size_t bytes = 0; };
 		std::map<std::string, TextTex> texts;
 		struct ShapeTex { rnds::TexPtr tex; uint64_t used = 0; size_t bytes = 0; };
 		std::map<std::string, ShapeTex> shapes;
 		// a box's parameters as they are (bytes) -> its key in shapes (made with printf: the key is worked out once
 		// for parameters seen before)
 		std::unordered_map<std::string, std::string> shapeKeys, textKeys;	// (texts: the same for its lines)
-		size_t shapeBytes = 0;
+		size_t shapeBytes = 0, imageBytes = 0, textBytes = 0;
 		uint64_t useTick = 0;	// the caches' clock: the least recently drawn go first when one is full
+		uint64_t frameTick = 0;	// useTick when the last frame began: what was drawn since is on the screens
+		size_t made = 0;		// pictures made (the headless "mem" op: how often a scroll made them again)
+		// the canvas' area in bytes of 4-byte pixels (one screen's worth, the caches' budgets are counted in these)
+		double screenBytes() const { return (double)W * s0 * H * s0 * 4; }
+		// a cache over its budget lets go of its least recently drawn entries until it fits, never one drawn in the
+		// last frame (those are on the screens: made again at once, they'd be made every frame)
+		template <class M> void fitBudget(M& m, size_t& bytes, size_t budget)
+		{
+			if (bytes <= budget) return;
+			std::vector<std::pair<uint64_t, typename M::iterator>> v;
+			for (auto it = m.begin(); it != m.end(); ++it) if (it->second.used <= frameTick) v.push_back({ it->second.used, it });
+			std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+			for (size_t i = 0; i < v.size() && bytes > budget; i++)
+			{
+				bytes -= std::min(bytes, cacheBytes(v[i].second->second));
+				m.erase(v[i].second);
+			}
+		}
 		// a full cache dropped its least recently used quarter, not everything: a theme animating a size made new
 		// boxes and texts every frame, and when the cache filled, every one on the screens (full-screen gradients too)
 		// was made again in the same frame (~100 ms on a PC, most of a second on the handheld: Noir's stalls)
@@ -249,23 +276,36 @@ namespace banana
 			}
 		}
 		static size_t cacheBytes(const ShapeTex& t) { return t.bytes; }
-		static size_t cacheBytes(const TextTex&) { return 0; }
-		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; };	// placed in the box (device px)
+		static size_t cacheBytes(const TextTex& t) { return t.bytes; }
+		struct ImgTex { rnds::TexPtr tex; float ox = 0, oy = 0, w = 0, h = 0; uint64_t used = 0; size_t bytes = 0; float boxScale = 0; int bw = 0, bh = 0; };	// (bw, bh: the element's size it was made for, device px)	// placed in the box (device px); used: useTick when last drawn; boxScale: a sway pose's px a mm
+		static size_t cacheBytes(const ImgTex& t) { return t.bytes; }
+		static size_t texBytes(const rnds::TexPtr& t) { return t ? (size_t)t->w * t->h * (t->alpha ? 1 : 4) : 0; }
 		std::map<std::string, ImgTex> images;	// by key (src, fit, size ...)
 		std::map<std::string, std::string> latest;	// src -> its last key made (drawn scaled while another size is made)
-		std::deque<std::string> imageOrder;
 		// what is done to a fitted picture before it is drawn (the image's blur, saturate, mask, rotate, tilt)
 		struct Fx
 		{
 			float blur = 0, sat = 1, rot = 0, pivX = 0.5f, pivY = 0.5f, tilt = 0, persp = 0, m0 = 0, m1 = 1, mAngle = 90;
 			int mask = 0;	// 1 radial, 2 linear
-			bool any() const { return blur > 0 || sat != 1 || rot != 0 || tilt != 0 || mask != 0; }
+			// a "box3d" element's box (box3d.h): "<shape>:<yaw>:<pitch>:<light>:<align>:<valign>", the shape "ready" for a
+			// ready-made render drawn as it is; "" a plain picture
+			std::string box;
+			// (a box's spine: the title printed along it, in this font file)
+			std::string boxTitle, boxFont;
+			// a "sway" pose of a box (poseYaw: its turn): the box's picture turned another way, at the scale and with the
+			// centre of the one box gives (the frames of its slow sway, drawn over each other)
+			bool pose = false;
+			float poseYaw = 0;
+			bool any() const { return blur > 0 || sat != 1 || rot != 0 || tilt != 0 || mask != 0 || !box.empty(); }
 			std::string key() const
 			{
 				if (!any()) return "";
 				char b[160];
 				snprintf(b, sizeof b, "b%g,s%g,r%g,%g,%g,t%g,%g,m%d,%g,%g,%g", blur, sat, rot, pivX, pivY, tilt, persp, mask, m0, m1, mAngle);
-				return b;
+				if (box.empty()) return b;
+				std::string k = std::string(b) + ",x" + box + ",T" + boxTitle + ",F" + boxFont;
+				if (pose) { snprintf(b, sizeof b, ",p%g", poseYaw); k += b; }
+				return k;
 			}
 		};
 		struct Job { std::string key, src, fit, crop; int w, h; float radius; Fx fx; };
@@ -369,7 +409,7 @@ namespace banana
 			auto n = std::make_shared<Node>();
 			n->serial = ++serials;
 			n->type = v.str("type", v.get("children") ? "group" : v.get("text") ? "text" : v.get("src") ? "image" : v.get("source") ? "list" : "rect");
-			static const std::set<std::string> types = { "rect", "text", "image", "group", "list", "video" };
+			static const std::set<std::string> types = { "rect", "text", "image", "group", "list", "video", "box3d" };
 			if (!types.count(n->type)) { err(where + ": unknown type \"" + n->type + "\""); return nullptr; }
 			std::string here = where + (v.get("id") ? "#" + v.str("id") : "") + "(" + n->type + ")";
 			for (auto& e : v.obj)
@@ -474,6 +514,7 @@ namespace banana
 			if (const JVal* b = doc->get("behavior"))
 			{
 				launchMs = b->num("launchMs", launchMs);
+				launchFxMs = b->num("launchFxMs", launchFxMs);
 				settleMs = b->num("settleMs", settleMs);
 				scrollMs = b->num("scrollMs", scrollMs);
 				fps = std::max(1.0, std::min(60.0, b->num("fps", fps)));
@@ -640,6 +681,8 @@ namespace banana
 			else if (fId == GAMEF("label")) out = EV(g.label);
 			else if (fId == GAMEF("art")) out = EV(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart);
 			else if (fId == GAMEF("artAspect")) out = EV(imageAspect(!g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart));
+			// (its system's box's front, width / height: the same for every game of a system; 0 no box known)
+			else if (fId == GAMEF("boxAspect")) out = EV((double)boxFrontAspect(gameSystemId(index)));
 			else if (fId == GAMEF("raState") || fId == GAMEF("raEarned") || fId == GAMEF("raTotal") || fId == GAMEF("raPoints") ||
 					 fId == GAMEF("raPointsEarned") || fId == GAMEF("raBadges"))
 			{
@@ -666,6 +709,14 @@ namespace banana
 				else if (rest == "Title") out = EV(have ? r.badges[idx - 1].title : std::string());
 				else out = EV(have ? r.badges[idx - 1].path : std::string());
 			}
+			else if (fId == GAMEF("box3d")) out = EV(g.box3d);
+			else if (fId == GAMEF("boxShape"))
+			{
+				// the case a box3d element would build for it ("" none: the theme's 2D cover; "ready" a ready-made render)
+				const std::string& art = !g.box.empty() ? g.box : !g.label.empty() ? g.label : g.cart;
+				out = EV(!g.box3d.empty() ? std::string("ready") : art.empty() ? std::string() : boxShapeFor(gameSystemId(index), (float)imageAspect(art), boxRegionOf(g.path)));
+			}
+			else if (fId == GAMEF("region")) out = EV(boxRegionOf(g.path));	// (its file name's: "na", "eu", "jp" or "")
 			else if (fId == GAMEF("video")) out = EV(g.video);
 			else if (fId == GAMEF("shot")) out = EV(g.shot);
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
@@ -697,6 +748,17 @@ namespace banana
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
+			if (nId == HOOK("videoAge"))
+			{
+				// (time-driven only while a theme can still be fading on it: after 1.5 s the frames are the video's own,
+				// 30 a second. Always on, the menu drew 60 a second for as long as a video played: a whole core)
+				const double age = videoShowing ? now - videoShownAt : 0.0;
+				if (videoShowing && age < 1500) usedTime = true;	// (not showing: the video's own wake starts it)
+				out = EV(std::min(age, 1500.0));
+				return true;
+			}
+			if (nId == HOOK("wall.top")) { out = EV(wallpaperPath[0]); return true; }	// (your own picture behind the top screen, screens.h)
+			if (nId == HOOK("wall.bottom")) { out = EV(wallpaperPath[1]); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
 			if (nId == HOOK("screenX")) { out = EV((double)scrArea[0]); return true; }
@@ -720,6 +782,7 @@ namespace banana
 			if (nId == HOOK("motion")) { out = EV(m->src->topMotion() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("brand")) { out = EV(rnds::brandNote); return true; }
 			if (nId == HOOK("paused")) { out = EV(rnds::pausedGame); return true; }
+			if (nId == HOOK("friends")) { out = EV((double)rnds::friendsOnline); return true; }
 			if (nId == HOOK("accent") || nId == HOOK("accent.base")) { out = EV(hex(rnds::accent.base)); return true; }
 			if (nId == HOOK("accent.light")) { out = EV(hex(rnds::accent.light)); return true; }
 			if (nId == HOOK("accent.dark")) { out = EV(hex(rnds::accent.dark)); return true; }
@@ -739,7 +802,8 @@ namespace banana
 			if (nId == HOOK("systems.count") || nId == HOOK("systemCount")) { out = EV((double)systems.size()); return true; }
 			if (nId == HOOK("games.count") || nId == HOOK("gameCount")) { out = EV((double)games.size()); return true; }
 			if (nId == HOOK("launch.t")) { out = EV(launchAt < 0 ? 0.0 : now - launchAt); return true; }
-			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchMs))); return true; }
+			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchLen()))); return true; }
+			if (nId == HOOK("launchFx")) { out = EV(fxOn() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("empty")) { out = EV(m->mView != rnds::UI::HOME && games.empty() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("empty.title")) { out = EV(m->src->emptyTitle()); return true; }
 			if (nId == HOOK("empty.hint")) { out = EV(m->src->emptyHint()); return true; }
@@ -928,8 +992,13 @@ namespace banana
 				TextTex tt;
 				if (!tb.bmp.empty()) tt.tex = m->be->upload(tb.bmp, true);
 				tt.padX = tb.padX; tt.padY = tb.padY; tt.w = l.width;
-				if (texts.size() > 800) evictOldest(texts, 600);
+				tt.bytes = texBytes(tt.tex);
+				// at most 800 lines, and two screens' worth of bytes (eight screens of one-byte coverage: 12 MB at the AYN
+				// Thor's canvas, where the 800 of a long game list's big titles held 30 MB, 2026-11-18)
+				if (texts.size() > 800) evictOldest(texts, 600, &textBytes);
+				fitBudget(texts, textBytes, (size_t)(2 * screenBytes()));
 				it = texts.emplace(key, tt).first;
+				textBytes += tt.bytes;
 			}
 			it->second.used = ++useTick;
 			const TextTex& tt = it->second;
@@ -1224,19 +1293,53 @@ namespace banana
 		void drawImage(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			std::string src = imageSrc(c, K("src"));
+			const bool box3d = c.n->type == "box3d";
+			if (box3d && hideBox) return;
+			const std::string ready = box3d ? imageSrc(c, K("ready")) : std::string();
+			const bool useReady = !ready.empty() && !failed.count(ready);
+			if (useReady) src = ready;
 			if ((src.empty() || failed.count(src)) && has(c, K("fallback"))) src = imageSrc(c, K("fallback"));
 			if (src.empty() || failed.count(src)) { drawPlaceholder(c, x, y, w, h, f); return; }
 			std::string fit = str(c, K("fit"), "cover"), crop = str(c, K("crop"));
+			Fx fx;
+			if (box3d)
+			{
+				// the game's box in 3D (box3d.h) from its cover, contained in the element's box: "shape" (else the one
+				// "system" came in: a game's system id, in "region"'s edition: "na", "eu", "jp", game.region), "yaw", "pitch",
+				// "light", "align" / "valign" (-1, 0, 1: where the picture sits in the element when its shape leaves room);
+				// "ready": a ready-made 3D render, drawn as it is in its place when there is one
+				std::string shape;
+				if (useReady) shape = "ready";
+				else
+				{
+					shape = str(c, K("shape"));
+					if (shape.empty()) shape = boxShapeFor(str(c, K("system")), (float)imageAspect(src), str(c, K("region")));
+					if (shape.empty()) shape = "none";	// (the cover itself, contained)
+				}
+				char bb[96];
+				snprintf(bb, sizeof bb, "%s:%g:%g:%g:%d:%d", shape.c_str(), floatIn(num(c, K("yaw"), 22), -80, 80), floatIn(num(c, K("pitch"), 5), -60, 60),
+					floatIn(num(c, K("light"), 1), 0, 3), (int)floatIn(num(c, K("align"), 0), -1, 1), (int)floatIn(num(c, K("valign"), 0), -1, 1));
+				fx.box = bb;
+				if (shape != "ready" && shape != "none")
+				{
+					// what is printed along its spine: "title" (the game's), in "font" (one of the theme's; Inter
+					// SemiBold when not said)
+					fx.boxTitle = str(c, K("title"));
+					auto ff = fontFiles.find(str(c, K("font"), "inter-semibold"));
+					if (!fx.boxTitle.empty() && ff != fontFiles.end()) fx.boxFont = ff->second;
+					else fx.boxTitle.clear();
+				}
+				fit = "contain"; crop.clear();
+			}
 			int iw = pxOf(w * s), ih = pxOf(h * s);
 			if (iw <= 0 || ih <= 0 || (size_t)iw * ih > 4096u * 4096u) return;	// (a picture bigger than that: as shape() refuses a box)
-			float radius = (float)num(c, K("radius"), 0, std::min(w, h)) * f.k * s;
-			Fx fx;
-			if (has(c, K("blur"))) fx.blur = floatIn(num(c, K("blur"), 0) * f.k * s, 0, 1024);
-			if (has(c, K("saturate"))) fx.sat = floatIn(num(c, K("saturate"), 1), 0, 8);
-			if (has(c, K("rotate"))) fx.rot = floatIn(num(c, K("rotate"), 0), -360, 360);
-			if (has(c, K("tilt"))) { fx.tilt = floatIn(num(c, K("tilt"), 0), -80, 80); fx.persp = floatIn(num(c, K("perspective"), 1000) * f.k * s, 1, 1 << 20); }
+			float radius = fx.box.empty() ? (float)num(c, K("radius"), 0, std::min(w, h)) * f.k * s : 0;
+			if (fx.box.empty() && has(c, K("blur"))) fx.blur = floatIn(num(c, K("blur"), 0) * f.k * s, 0, 1024);
+			if (fx.box.empty() && has(c, K("saturate"))) fx.sat = floatIn(num(c, K("saturate"), 1), 0, 8);
+			if (fx.box.empty() && has(c, K("rotate"))) fx.rot = floatIn(num(c, K("rotate"), 0), -360, 360);
+			if (fx.box.empty() && has(c, K("tilt"))) { fx.tilt = floatIn(num(c, K("tilt"), 0), -80, 80); fx.persp = floatIn(num(c, K("perspective"), 1000) * f.k * s, 1, 1 << 20); }
 			if (fx.rot != 0 || fx.tilt != 0) { fx.pivX = floatIn(num(c, K("pivot.0"), 0.5), -8, 8); fx.pivY = floatIn(num(c, K("pivot.1"), 0.5), -8, 8); }
-			if (has(c, K("mask")) || has(c, K("mask.shape")))
+			if (fx.box.empty() && (has(c, K("mask")) || has(c, K("mask.shape"))))
 			{
 				std::string shape = str(c, has(c, K("mask.shape")) ? K("mask.shape") : K("mask"), "radial");
 				fx.mask = shape == "linear" ? 2 : 1;
@@ -1249,7 +1352,38 @@ namespace banana
 			uint32_t tc = 0xffffffff;
 			color(c, K("tint"), tc);
 			rnds::Color tint = colorFrom(tc, f.opacity);
+			const bool hold = num(c, K("hold"), 0) != 0;
+			// a box's sway ("sway": degrees each way, over "swayPeriod" ms; "bob": px up and down, over "bobPeriod" ms;
+			// starting "swayDelay" ms after the selection came to rest on it): see Sway
+			Sway* sw = nullptr;
+			float swayDeg = 0, bobPx = 0;
+			if (box3d && fx.box.compare(0, 6, "ready:") && fx.box.compare(0, 5, "none:"))
+			{
+				swayDeg = floatIn(num(c, K("sway"), 0), 0, 20);
+				bobPx = floatIn(num(c, K("bob"), 0) * s, 0, 200);
+				if (swayDeg > 0.05f || bobPx >= 0.5f) sw = &sways[c.n];
+			}
+			const bool swShown = sw && sw->drawn + 1 >= frameNo;	// (drawn last frame: its pose was on the screen)
+			if (sw) sw->drawn = frameNo;
+			if (sw && sw->base != key)
+			{
+				// another game's box: the pose the last one was drawn in is what it held (it fades out from there)
+				if (hold && sw->shown.tex && swShown)
+				{
+					Held& hd = holdFor(c.n);
+					if (hd.key == sw->base) { hd.now = sw->shown; hd.nowDy = sw->shownDy; }
+				}
+				dropPoses(*sw);
+				sw->base = key;
+				sw->t = 0; sw->last = -1;
+				sw->shown = ImgTex(); sw->shownDy = 0;
+				// (poses about 1.4 degrees apart: neighbours differ by a px or two at the box's edges, so the crossfade
+				// between them reads as a turn, not a double image)
+				sw->n = swayDeg > 0.05f ? std::max(1, std::min(6, (int)std::ceil(swayDeg / 1.4f))) : 0;
+				sw->step = sw->n ? swayDeg / sw->n : 0;
+			}
 			auto it = images.find(key);
+			if (it != images.end()) it->second.used = ++useTick;
 			if (it == images.end())
 			{
 				// another size of the same picture meanwhile, scaled (an element growing), else the placeholder
@@ -1257,24 +1391,286 @@ namespace banana
 				const std::string made = src + "|" + fx.key();
 				auto lt = latest.find(made);
 				if (lt != latest.end()) it = images.find(lt->second);
-				std::lock_guard<std::mutex> l(m->jm);
-				if (!pending.count(key) && pendingSrc.count(made) < 4)
+				if (it != images.end()) it->second.used = ++useTick;
+				// (a game's 3D box - tens of ms on a picture worker - only once the selection rests on it, 110 ms: scrolling
+				// fast it was made for every game passed, and the shelf's covers waited behind those - covers came late on
+				// the owner's Thor, 2026-11-23. The box held meanwhile is the last one shown, or none)
+				const bool boxWait = box3d && fx.box.compare(0, 6, "ready:") != 0 && fx.box.compare(0, 5, "none:") != 0 &&
+					now - movedAt < 110;	// (a move, not a list just entered; under a held pad's repeat, so a held scroll skips them. Not
+											// waiting for the shelf to settle too: the box came 520 ms after a step, on the Thor)
+				if (boxWait)
 				{
+					// (a frame again when it may start: 150 ms after the move, or soon while the shelf still eases)
+					const double wake = std::max(8.0, 110 - (now - movedAt));
+					boxWakeIn = boxWakeIn < 0 ? wake : std::min(boxWakeIn, wake);
+				}
+				std::lock_guard<std::mutex> l(m->jm);
+				if (!boxWait && !pending.count(key) && pendingSrc.count(made) < 4)
+				{
+					static const bool boxTraceQ = getenv("BANANA_BOX_TRACE") != nullptr;
+					if (boxTraceQ && box3d) fprintf(stderr, "banana-ui: box: queued %s at %.0f (moved %.0f ms ago)\n", src.substr(src.rfind('/') + 1).c_str(), monoMs(), now - movedAt);
 					pending.insert(key);
 					pendingSrc.insert(made);
 					jobs.push_back(Job{ key, src, fit, crop, iw, ih, radius, fx });
 					while (jobs.size() > 32) { pending.erase(jobs.front().key); dropPending(jobs.front().src + "|" + jobs.front().fx.key()); jobs.pop_front(); }
 					if (m->mQueued) m->mQueued();
 				}
-				if (it == images.end()) { drawPlaceholder(c, x, y, w, h, f); return; }
-				const ImgTex& im = it->second;
-				if (!im.tex) return;
-				float kx = iw / std::max(1.0f, im.w + 2 * im.ox), ky = ih / std::max(1.0f, im.h + 2 * im.oy);
-				m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
+				if (it == images.end())
+				{
+					// "hold": the element's last picture until the new one is made (a background as the selection
+					// moves: not black between games)
+					if (hold)
+					{
+						Held& hd = holdFor(c.n);
+						if (hd.prevVideo.tex) { drawVideoFrame(hd.prevVideo); return; }
+						if (hd.now.tex) { drawFitted(hd.now, x, y + hd.nowDy / s, iw, ih, tint); return; }
+					}
+					drawPlaceholder(c, x, y, w, h, f);
+					return;
+				}
+				if (!it->second.tex) return;
+				drawFitted(it->second, x, y, iw, ih, tint);
 				return;
 			}
 			const ImgTex& im = it->second;
-			if (im.tex) m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+			if (!im.tex) return;
+			if (hold)
+			{
+				// a new picture on this element: over the one it held (or the video frame that covered it), faded in
+				// ("fadeIn" ms, default 250)
+				Held& hd = holdFor(c.n);
+				if (hd.key != key)
+				{
+					if (hd.prevVideo.tex) hd.since = now;
+					else if (!hd.key.empty() && hd.now.tex) { hd.prev = hd.now; hd.prevDy = hd.nowDy; hd.since = now; }
+					else hd.since = -1;
+					hd.key = key;
+					hd.now = im;
+					hd.nowDy = 0;
+				}
+				const double fadeMs = num(c, K("fadeIn"), 250);
+				if (hd.since >= 0 && (hd.prev.tex || hd.prevVideo.tex) && now - hd.since < fadeMs)
+				{
+					usedTime = true;	// (frames go on until it is in)
+					const float p = (float)((now - hd.since) / fadeMs), e = p * p * (3 - 2 * p);
+					// (the old out as the new comes in, both over what is under them: a background drawn see-through (the Thor
+					// OLED's at 34 %) faded in over the old one at full showed the old one through it until the fade's end,
+					// then dropped a step - the flash the owner saw, 2026-11-18)
+					if (hd.prevVideo.tex) { VideoFrame v = hd.prevVideo; v.alpha *= 1 - e; drawVideoFrame(v); }
+					else { rnds::Color t1 = tint; t1.a *= 1 - e; drawFitted(hd.prev, x, y + hd.prevDy / s, iw, ih, t1); }
+					rnds::Color t2 = tint; t2.a *= e;
+					drawFitted(im, x, y, iw, ih, t2);
+					return;
+				}
+				hd.prev = ImgTex();
+				hd.prevVideo = VideoFrame();
+			}
+			// (the picture drawn: the box itself, or the sway's pose nearest the turn; dy device px lower)
+			const ImgTex* shown = &im;
+			float dy = 0, yawOff = 0;
+			if (sw) shown = drawSway(c, *sw, im, src, fit, crop, iw, ih, radius, fx, x, y, tint, swayDeg, bobPx, dy, yawOff);
+			else m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+			if (box3d)
+			{
+				// (the launch animation's starting point: this box as drawn, whole - not while it fades in or out)
+				LayoutMenu::DrawnBox& b = drawing;
+				b.screen = f.screen;
+				b.x = (std::round(x * s) + shown->ox) / dk; b.y = (std::round(y * s) + shown->oy + dy) / dk; b.w = shown->w / dk; b.h = shown->h / dk;
+				b.tex = tint.a >= 0.999f ? shown->tex : nullptr;
+				b.src = src;
+				char shape[32] = "";
+				sscanf(fx.box.c_str(), "%31[^:]:%f:%f:%f", shape, &b.yaw, &b.pitch, &b.light);
+				b.shape = shape;
+				b.system = str(c, K("system"));
+				b.boxW = iw; b.boxH = ih;
+				b.title = fx.boxTitle; b.font = fx.boxFont;
+				// (a pose: turned from the box's own pose, at the box's scale, not one fitted to the element at its turn)
+				b.turn = 0; b.scale = 0;
+				if (shown != &im) { b.turn = yawOff; b.scale = shown->boxScale; }
+			}
+		}
+		// a fitted picture into a box of iw x ih device px at x, y (scaled when it was made for another size)
+		void drawFitted(const ImgTex& im, float x, float y, int iw, int ih, const rnds::Color& tint)
+		{
+			// (made for this element's size: where it sat, at its own size - as drawn at rest. Taking it as centred stretched the Thor's box, set against its element's left edge, a fifth
+			// wider for as long as it faded from one game to the next: the owner's Thor, 2026-11-23)
+			if (im.bw == iw && im.bh == ih)
+			{
+				m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
+				return;
+			}
+			// (made for another size - an element growing, the same picture meanwhile -: stretched to it, as before)
+			float kx = iw / std::max(1.0f, im.w + 2 * im.ox), ky = ih / std::max(1.0f, im.h + 2 * im.oy);
+			m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
+		}
+		// "hold" images: what each element showed last (and, while a new one fades in, what it showed before)
+		// (a video's last frame as drawn: where, how strong, in which frame - a "hold" picture the video covered takes it
+		// as what it holds: the screen showed the video, not the picture under it)
+		struct VideoFrame { rnds::TexPtr tex; float x = 0, y = 0, w = 0, h = 0, alpha = 1; uint64_t frame = 0; };
+		VideoFrame lastVideo;
+		uint64_t frameNo = 0;	// (render's count)
+		void drawVideoFrame(const VideoFrame& v) { if (v.tex) m->be->draw(v.tex, v.x, v.y, v.w, v.h, colorFrom(0xffffffffu, v.alpha)); }
+		// (nowDy, prevDy: device px a swaying box's picture was drawn lower than its place - see Sway)
+		struct Held { ImgTex now, prev; VideoFrame prevVideo; std::string key; double since = -1; uint64_t drawn = 0; float nowDy = 0, prevDy = 0; };
+		std::map<const Node*, Held> held;
+		// A box3d element's "sway" (the Thor OLED's box): the box turning a few degrees to and fro and bobbing a few px,
+		// slowly, while the selection rests on its game. The box is ray-marched in software (tens of ms): never each frame.
+		// Its poses are made once on the picture workers (2n + 1 turns, "step" degrees apart, the middle one the box
+		// itself), and each frame draws the two the turn is between, the further one over the nearer by how far it is
+		// (crossfaded), whole device px lower or higher. A frame is asked for only when that changes (boxWakeIn); the video
+		// behind goes on being drawn alone between them. Only the swaying boxes' poses are kept: a game's go when the
+		// selection leaves it.
+		struct Sway
+		{
+			std::string base;					// the box's picture's key it sways
+			int n = 0;							// poses each side
+			float step = 0;						// degrees between them
+			std::vector<std::string> keys;		// the poses' keys, turned -n..n steps (keys[n]: the box itself, base)
+			double askedAt = -1;				// when its poses were asked for (missing ones asked again after a while)
+			double t = 0, last = -1;			// its clock (ms; runs only while the selection rests) and the time it last drew
+			ImgTex shown;						// the pose drawn last and how much lower (what a new game's box comes in over)
+			float shownDy = 0;
+			uint64_t drawn = 0;					// (the frame it was last drawn in: one not drawn lets go of its poses)
+		};
+		std::map<const Node*, Sway> sways;
+		std::map<std::string, ImgTex> poseImgs;	// the poses made, by key (only the swaying boxes')
+		std::set<std::string> poseWant;			// (their keys: kept apart from images when they're made)
+		double boxWakeIn = -1;					// ms after this frame when a sway next draws something else (-1: none)
+		double boxWakeAt = -1;					// (the same on monoMs' clock: the video's frames drawn alone don't move it)
+		// a box's poses not wanted any more: let go of, and those not made yet taken off the queue
+		void dropPoses(Sway& sw)
+		{
+			std::set<std::string> gone(sw.keys.begin(), sw.keys.end());
+			for (const std::string& k : sw.keys) { poseImgs.erase(k); poseWant.erase(k); }
+			{
+				std::lock_guard<std::mutex> l(m->jm);
+				for (auto it = jobs.begin(); it != jobs.end();)
+				{
+					if (!it->fx.pose || !gone.count(it->key)) { ++it; continue; }
+					pending.erase(it->key);
+					dropPending(it->src + "|" + it->fx.key());
+					it = jobs.erase(it);
+				}
+			}
+			sw.keys.clear();
+			sw.askedAt = -1;
+		}
+		// a swaying box (Sway) drawn: its picture (im) or the two poses its turn is between now, dy device px lower; its
+		// poses asked for once the selection rests on it. Returns the picture that shows most (dy and yawOff: where, and
+		// how much more it is turned than the box itself)
+		const ImgTex* drawSway(const Ctx& c, Sway& sw, const ImgTex& im, const std::string& src, const std::string& fit, const std::string& crop,
+			int iw, int ih, float radius, const Fx& fx, float x, float y, const rnds::Color& tint, float swayDeg, float bobPx, float& dy, float& yawOff)
+		{
+			const double period = floatIn(num(c, K("swayPeriod"), 7000), 1000, 120000), bobPeriod = floatIn(num(c, K("bobPeriod"), 3600), 1000, 120000);
+			const double delay = floatIn(num(c, K("swayDelay"), 600), 0, 60000);
+			// at rest: the selection on it for delay ms, not running past and not launching (its fade-in is over: a box
+			// fading in isn't drawn here)
+			const double rest = now - std::max(movedAt, enteredAt);
+			const bool resting = rest >= delay && launchAt < 0 && std::fabs(scroll - (float)cursor()) <= 0.002f;
+			float baseYaw = 22;
+			sscanf(fx.box.c_str(), "%*[^:]:%f", &baseYaw);
+			auto poseFx = [&](int i) { Fx pf = fx; pf.pose = true; pf.poseYaw = baseYaw + i * sw.step; return pf; };
+			char kb[64];
+			snprintf(kb, sizeof kb, "|%d|%d|%g|", iw, ih, radius);
+			if (sw.n > 0 && sw.keys.empty())
+				for (int i = -sw.n; i <= sw.n; i++) sw.keys.push_back(i ? src + "|" + fit + "|" + crop + kb + poseFx(i).key() : sw.base);
+			bool ready = true;
+			for (int i = 0; i < (int)sw.keys.size(); i++) if (i != sw.n && !poseImgs.count(sw.keys[(size_t)i])) ready = false;
+			if (resting && !ready && (sw.askedAt < 0 || now - sw.askedAt > 3000))
+			{
+				// the poses not made yet, the furthest first (the queue makes the newest first: the nearest are ready first)
+				sw.askedAt = now;
+				std::lock_guard<std::mutex> l(m->jm);
+				for (int k = sw.n; k >= 1; k--)
+					for (int i : { -k, k })
+					{
+						const std::string& key = sw.keys[(size_t)(i + sw.n)];
+						if (poseImgs.count(key) || pending.count(key)) continue;
+						const Fx pf = poseFx(i);
+						poseWant.insert(key);
+						pending.insert(key);
+						pendingSrc.insert(src + "|" + pf.key());
+						jobs.push_back(Job{ key, src, fit, crop, iw, ih, radius, pf });
+					}
+				while (jobs.size() > 32) { pending.erase(jobs.front().key); dropPending(jobs.front().src + "|" + jobs.front().fx.key()); jobs.pop_front(); }
+				if (m->mQueued) m->mQueued();
+			}
+			// its clock: on while it rests with its poses made (a frame late after a sleep or the screensaver: 100 ms at most)
+			if (sw.last >= 0 && resting && ready) sw.t += std::min(100.0, std::max(0.0, now - sw.last));
+			sw.last = now;
+			// where it is at t: the pose below its turn and how far on to the next (eighths), and px lower. Sine
+			// waves, coming in over their first 1.5 s
+			auto at = [&](double t, int& i0, int& w8, int& d)
+			{
+				const double e = std::min(1.0, t / 1500), env = e * e * (3 - 2 * e);
+				double fp = sw.n ? swayDeg * env * std::sin(2 * M_PI * t / period) / sw.step + sw.n : 0;
+				fp = std::min((double)(2 * sw.n), std::max(0.0, fp));
+				i0 = (int)std::floor(fp);
+				w8 = (int)std::lround((fp - i0) * 8);
+				if (w8 >= 8 || i0 >= 2 * sw.n) { i0 = std::min(i0 + (w8 >= 8), 2 * sw.n); w8 = 0; }
+				d = (int)std::lround(bobPx * env * std::sin(2 * M_PI * t / bobPeriod));
+			};
+			int i0 = sw.n, w8 = 0, d = 0;
+			if (ready) at(sw.t, i0, w8, d);
+			auto pose = [&](int i) -> const ImgTex*
+			{
+				if (i == sw.n || i < 0 || i >= (int)sw.keys.size()) return &im;
+				auto p = poseImgs.find(sw.keys[(size_t)i]);
+				return p != poseImgs.end() && p->second.tex ? &p->second : &im;
+			};
+			const ImgTex* a = pose(i0);
+			m->be->draw(a->tex, (std::round(x * s) + a->ox) / dk, (std::round(y * s) + a->oy + d) / dk, a->w / dk, a->h / dk, tint);
+			if (w8 > 0)
+			{
+				// (the next pose over it, as strong as the turn is near it: where both cover, a blend of the two)
+				const ImgTex* b = pose(i0 + 1);
+				rnds::Color t2 = tint;
+				t2.a *= w8 / 8.0f;
+				m->be->draw(b->tex, (std::round(x * s) + b->ox) / dk, (std::round(y * s) + b->oy + d) / dk, b->w / dk, b->h / dk, t2);
+			}
+			const int most = w8 >= 4 ? i0 + 1 : i0;
+			const ImgTex* shown = pose(most);
+			dy = (float)d;
+			yawOff = shown == &im ? 0.0f : (most - sw.n) * sw.step;
+			sw.shown = *shown;
+			sw.shownDy = dy;
+			// the next frame: when what it draws next changes (looked ahead 8 ms at a time, a quarter second at most), 100
+			// ms on at least (10 a second: the motion is slow, a third of a degree or a px at most between them; each
+			// is a whole frame of the menu); not at rest yet, when it will be
+			double wake = -1;
+			if (resting && ready)
+			{
+				wake = 250;
+				for (double dt = 8; dt <= 250; dt += 8)
+				{
+					int a2, b2, d2;
+					at(sw.t + dt, a2, b2, d2);
+					if (a2 != i0 || b2 != w8 || d2 != d) { wake = std::max(dt, 100.0); break; }
+				}
+			}
+			else if (rest < delay && launchAt < 0) wake = delay - rest + 1;
+			if (wake >= 0) boxWakeIn = boxWakeIn < 0 ? wake : std::min(boxWakeIn, wake);
+			return shown;
+		}
+		// a "hold" element's state for this frame: one not drawn last frame while a video was (it was hidden under the
+		// video) holds the video's last frame, not its own old picture - the screen showed the video (a third picture,
+		// the last game's still, flashed between the video and the next game's picture, 2026-11-18)
+		Held& holdFor(const Node* n)
+		{
+			Held& hd = held[n];
+			if (hd.drawn != frameNo)
+			{
+				const bool hidden = hd.drawn + 1 < frameNo;
+				// (the video stops being drawn a frame before the picture comes back - its own src changes first: a few
+				// frames' grace)
+				if (hidden && lastVideo.tex && lastVideo.frame + 3 >= frameNo) { hd.prevVideo = lastVideo; hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); }
+				// (hidden with no video over it - a game with no cover: the element wasn't on the screen, so it holds
+				// nothing. It held the picture it drew before, another game's - another list's, a DS case on a GBA game -,
+				// shown while the next game's was being made: the owner's Thor, 2026-11-23)
+				else if (hidden) { hd.now = ImgTex(); hd.key.clear(); hd.prev = ImgTex(); hd.prevVideo = VideoFrame(); hd.since = -1; hd.nowDy = hd.prevDy = 0; }
+				hd.drawn = frameNo;
+			}
+			return hd;
 		}
 		// a "video" element: src (a file; "" plays nothing), shown after "delay" ms on the same src (default 700: not
 		// while the selection runs past), silent and looping, cut to cover its box, once its first frame is there (what's
@@ -1289,6 +1685,11 @@ namespace banana
 		rnds::TexPtr videoTex;
 		std::string videoTexSrc;
 		bool videoDrawn = false, videoShowing = false;
+		// the last frame was a full one that drew the video once, on the top screen, and read nothing that moves by
+		// itself: its next frame can be drawn alone (renderVideoFrame). Anything that changes the menu clears it
+		bool videoAlone = false;
+		int videoDraws = 0, videoScreen = -1;
+		double videoShownAt = 0;	// (when its frames came up: the hook "videoAge")
 		mutable bool raWorking = false;	// a RetroAchievements answer is awaited (the menu looks again a few times a second)
 		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
@@ -1308,13 +1709,19 @@ namespace banana
 				videoTexSrc.clear();
 			}
 			video.open(src, pw, ph, own);	// (the same file at the same size: nothing done)
-			rnds::Bitmap b;
-			if (video.take(videoSerial, b.px, b.w, b.h)) { videoTex = m->be->upload(b, false); videoTexSrc = src; }
+			std::vector<uint32_t> px;
+			int vw = 0, vh = 0;
+			if (video.take(videoSerial, px, vw, vh)) { videoTex = m->be->uploadXRGB(std::move(px), vw, vh); videoTexSrc = src; }
 			if (!videoTex || videoTexSrc != src || videoTex->w <= 0 || videoTex->h <= 0) return;
+			videoDraws++;
+			videoScreen = f.screen;
+			if (!videoShowing) { videoShownAt = now; fprintf(stderr, "banana-ui: video: %s with %s\n", src.substr(src.rfind('/') + 1).c_str(), video.decoderName().c_str()); }	// (the hook "videoAge": ms since its frames came up)
 			videoShowing = true;
 			uint32_t tc = 0xffffffff;
 			color(c, K("tint"), tc);
-			m->be->draw(videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, colorFrom(tc, own > 0 ? std::min(1.0f, f.opacity / own) : 0));
+			const float va = own > 0 ? std::min(1.0f, f.opacity / own) : 0;
+			m->be->draw(videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, colorFrom(tc, va));
+			lastVideo = { videoTex, bx / dk, by / dk, videoTex->w / dk, videoTex->h / dk, va, frameNo };
 		}
 		// after a frame: a video no element drew any more stops (another view, a game started)
 		void videoAfterFrame()
@@ -1345,8 +1752,8 @@ namespace banana
 			float x = (float)num(c, K("x"), 0, pw), y = (float)num(c, K("y"), 0, ph);
 			if (w < 0 && hasX && hasR) w = pw - x - (float)num(c, K("right"), 0, pw);
 			if (h < 0 && hasY && hasB) h = ph - y - (float)num(c, K("bottom"), 0, ph);
-			if (w < 0) w = natW >= 0 ? natW : (c.n->type == "text" || c.n->type == "image" ? 0 : pw);
-			if (h < 0) h = natH >= 0 ? natH : (c.n->type == "text" || c.n->type == "image" ? 0 : ph);
+			if (w < 0) w = natW >= 0 ? natW : (c.n->type == "text" || c.n->type == "image" || c.n->type == "box3d" ? 0 : pw);
+			if (h < 0) h = natH >= 0 ? natH : (c.n->type == "text" || c.n->type == "image" || c.n->type == "box3d" ? 0 : ph);
 			if (!hasX && hasR) x = pw - (float)num(c, K("right"), 0, pw) - w;
 			if (!hasY && hasB) y = ph - (float)num(c, K("bottom"), 0, ph) - h;
 			// the anchor: where on the element its x, y are ("center", "bottom", "top right", or ax, ay 0..1)
@@ -1455,7 +1862,7 @@ namespace banana
 				// scaled text is laid out at its scaled size (sharp, not a stretched bitmap)
 				drawText(c, ax0, ay0, has(c, K("w")) ? aw : 0, has(c, K("h")) ? ah : 0, cf, L);
 			}
-			else if (n->type == "image") drawImage(c, ax0, ay0, aw, ah, cf);
+			else if (n->type == "image" || n->type == "box3d") drawImage(c, ax0, ay0, aw, ah, cf);
 			else if (n->type == "video") drawVideo(c, ax0, ay0, aw, ah, cf);
 			else if (n->type == "group")
 			{
@@ -1678,12 +2085,21 @@ namespace banana
 		bool saver = false;		// the screensaver: only the theme's "saver.top" / "saver.bottom" screens are drawn
 		void render()
 		{
+			frameNo++;
+			frameTick = useTick;
 			hits.clear();
 			raWorking = false;
 			usedTime = false;
+			boxWakeIn = -1;
 			smoothMoving = false;
+			videoDraws = 0;
+			videoScreen = -1;
+			// (the video's hooks are read before its element draws: in the frame its first frame comes up they still say
+			// it isn't showing, and that frame's fade starts on the next. Not one to draw the next frames from)
+			const bool wasShowing = videoShowing;
 			Scope root;
 			root.resolve = [this](const std::string& n, EV& out) { return hook(n, out); };
+			drawing = LayoutMenu::DrawnBox();
 			for (int screen = 0; screen < 2; screen++)
 			{
 				const char* side = screen == 0 ? "top" : "bottom";
@@ -1721,12 +2137,43 @@ namespace banana
 				m->be->endScreen();
 			}
 			s = s0; dk = 1;
+			if (!saver) drawn = drawing;
+			// (a swaying box not drawn in this frame - a game with no box, one that doesn't sway, the screensaver - lets go
+			// of its poses: they are made again when it sways next)
+			for (auto& e : sways)
+				if (e.second.drawn != frameNo && !e.second.base.empty()) { dropPoses(e.second); e.second.base.clear(); e.second.shown = ImgTex(); }
 			lastFrame = monoMs();
+			boxWakeAt = boxWakeIn >= 0 ? lastFrame + boxWakeIn : -1;
 			videoAfterFrame();
+			videoAlone = videoDraws == 1 && videoScreen == 0 && wasShowing && videoShowing && !usedTime && !raWorking && !saver;
+		}
+		// the video's next frame alone: the last frame again with it (SoftBackend::replay), when nothing else can have
+		// changed since it was drawn - nothing moving by itself in it (time, an easing, a list scrolling, the launch), no
+		// pictures made since, no answer from RetroAchievements; the host asks only when it has nothing to draw itself
+		// (no input, no notice, no fade). No new frame yet: nothing drawn (as a full frame would have changed nothing)
+		bool videoFrame(bool animating)
+		{
+			if (!videoAlone || animating || usedTime || raWorking || ra::changed()) return false;
+			if (boxWakeAt >= 0 && monoMs() >= boxWakeAt) return false;	// (a box's sway moves on: the whole frame)
+			{
+				std::lock_guard<std::mutex> l(m->jm);
+				if (!done.empty()) return false;
+			}
+			if (!videoTex || video.path() != videoWant || videoTexSrc != videoWant) return false;
+			std::vector<uint32_t> px;
+			int vw = 0, vh = 0;
+			if (!video.take(videoSerial, px, vw, vh)) return true;
+			rnds::TexPtr next = m->be->uploadXRGB(std::move(px), vw, vh);
+			const bool ok = next && next->w == videoTex->w && next->h == videoTex->h && m->be->replay(0, videoTex, next);
+			videoTex = next;	// (not drawn alone: the full frame draws it)
+			if (!ok) { videoAlone = false; return false; }
+			lastFrame = monoMs();
+			return true;
 		}
 
 		bool renderChrome(const std::string& name, int screen)
 		{
+			videoAlone = false;	// (drawn into another view's screens: the last frame isn't the menu's)
 			auto it = screens.find(name + (screen == 0 ? ".top" : ".bottom"));
 			if (it == screens.end() || it->second.empty()) return false;
 			Scope root;
@@ -1913,6 +2360,9 @@ namespace banana
 				j = jobs.back();	// the newest first: what the cursor is on now
 				jobs.pop_back();
 			}
+			// (BANANA_BOX_TRACE: each 3D box's picture: queued how long ago, made in how long, on which core - stderr)
+			static const bool boxTrace = getenv("BANANA_BOX_TRACE") != nullptr;
+			const double tJob = boxTrace && !j.fx.box.empty() ? monoMs() : 0;
 			rnds::Bitmap src = j.src.compare(0, 8, "romicon:") == 0 ? rnds::romIcon(j.src.substr(8)) : rnds::decodeFile(j.src);
 			ImgTex it;
 			if (!src.empty())
@@ -1921,7 +2371,53 @@ namespace banana
 				else if (j.crop == "noStrip") src = rnds::coverWithoutStrip(src);
 				rnds::Bitmap out;
 				float ox = 0, oy = 0;
-				if (j.fit == "contain" || j.fit == "pixelContain")
+				bool boxed = false;
+				if (!j.fx.box.empty())
+				{
+					// a box3d element's: the box rendered from the cover (a ready-made render, or a picture that already is a
+					// box on a transparent background: as it is), placed by its align / valign
+					char shape[32] = "";
+					float yaw = 22, pitch = 5, light = 1;
+					int al = 0, va = 0;
+					sscanf(j.fx.box.c_str(), "%31[^:]:%f:%f:%f:%d:%d", shape, &yaw, &pitch, &light, &al, &va);
+					BoxPrint print{ j.fx.boxTitle, j.fx.boxFont };
+					BoxPlace base;
+					bool posed = false;
+					if (strcmp(shape, "ready") && strcmp(shape, "none") && !isRenderedBox(src))
+					{
+						BoxPose pose;
+						pose.yaw = yaw; pose.pitch = pitch; pose.light = light;
+						if (j.fx.pose && placeBox(shape, src.w, src.h, pose, j.w, j.h, base))
+						{
+							// a sway pose: turned poseYaw, at the scale the box itself has, its centre where the box's is
+							BoxPose pp = pose;
+							pp.yaw = j.fx.poseYaw; pp.scale = base.scale;
+							BoxPlace at;
+							out = renderBox(shape, src, pp, 4096, 4096, &at, &print);
+							if (!out.empty())
+							{
+								ox = (al < 0 ? 0.0f : al > 0 ? (float)(j.w - base.w) : (j.w - base.w) / 2.0f) + base.cx - at.cx;
+								oy = (va < 0 ? 0.0f : va > 0 ? (float)(j.h - base.h) : (j.h - base.h) / 2.0f) + base.cy - at.cy;
+								posed = true;
+								it.boxScale = base.scale;
+							}
+						}
+						else if (!j.fx.pose) out = renderBox(shape, src, pose, j.w, j.h, nullptr, &print);
+					}
+					if (out.empty() && !j.fx.pose)
+					{
+						float fw, fh;
+						rnds::containSize(src.w, src.h, j.w, j.h, fw, fh);
+						out = rnds::resize(src, std::max(1, (int)std::lround(fw)), std::max(1, (int)std::lround(fh)));
+					}
+					if (!posed)
+					{
+						ox = al < 0 ? 0.0f : al > 0 ? (float)(j.w - out.w) : (j.w - out.w) / 2.0f;
+						oy = va < 0 ? 0.0f : va > 0 ? (float)(j.h - out.h) : (j.h - out.h) / 2.0f;
+					}
+					boxed = true;
+				}
+				else if (j.fit == "contain" || j.fit == "pixelContain")
 				{
 					float fw, fh;
 					rnds::containSize(src.w, src.h, j.w, j.h, fw, fh);
@@ -1942,7 +2438,7 @@ namespace banana
 				else if (j.fit == "tile") out = tiled(src, j.w, j.h);
 				else out = rnds::cover(src, j.w, j.h);
 				const int fullW = out.w, fullH = out.h;
-				const Fx& fx = j.fx;
+				const Fx& fx = boxed ? Fx() : j.fx;
 				if (fx.sat != 1) saturate(out, fx.sat);
 				if (fx.blur > 0)
 				{
@@ -1955,13 +2451,22 @@ namespace banana
 				out = roundCorners(out, j.radius * out.w / std::max(1, fullW));
 				float drawW = (float)fullW, drawH = (float)fullH;
 				if (fx.blur <= 0 && (fx.rot != 0 || fx.tilt != 0)) { float wx = 0, wy = 0; out = warped(out, fx, wx, wy); ox += wx; oy += wy; drawW = (float)out.w; drawH = (float)out.h; }
-				it.tex = m->be->upload(out, fx.blur > 0 && (out.w < fullW || out.h < fullH));
-				it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH;
+				if (!out.empty())	// (a sway pose not made: no picture)
+				{
+					it.tex = m->be->upload(out, fx.blur > 0 && (out.w < fullW || out.h < fullH));
+					it.ox = std::round(ox); it.oy = std::round(oy); it.w = drawW; it.h = drawH; it.bw = j.w; it.bh = j.h;
+				}
 			}
+			if (tJob > 0)
+				fprintf(stderr, "banana-ui: box: made %s in %.0f ms on cpu %d, at %.0f\n", j.src.substr(j.src.rfind('/') + 1).c_str(), monoMs() - tJob, sched_getcpu(), monoMs());
 			{
 				std::lock_guard<std::mutex> l(m->jm);
 				done.emplace_back(j.key, it);
 				if (src.empty()) failed.insert(j.src);
+			}
+			{
+				std::lock_guard<std::mutex> l(m->jm);
+				made++;
 			}
 			if (m->mFinished) m->mFinished();
 			return true;
@@ -1980,17 +2485,30 @@ namespace banana
 				if (cut != std::string::npos) src = dn.first.substr(0, cut);
 				src += dn.first.substr(dn.first.rfind('|'));	// (and what was done to it: see drawImage)
 				dropPending(src);
+				if (poseWant.count(dn.first))
+				{
+					// (a sway pose: kept with the others of its box, not in the pictures' cache)
+					if (dn.second.tex) { ImgTex& pi = poseImgs[dn.first]; pi = dn.second; pi.bytes = texBytes(pi.tex); }
+					continue;
+				}
 				if (!dn.second.tex) continue;
-				images[dn.first] = dn.second;
+				ImgTex& im = images[dn.first];
+				imageBytes -= std::min(imageBytes, im.bytes);
+				im = dn.second;
+				im.used = ++useTick;
+				im.bytes = texBytes(im.tex);
+				imageBytes += im.bytes;
 				latest[src] = dn.first;
-				imageOrder.push_back(dn.first);
 			}
 			done.clear();
-			while (images.size() > 160 && !imageOrder.empty())
-			{
-				images.erase(imageOrder.front());
-				imageOrder.pop_front();
-			}
+			// (at most 160: the least recently drawn quarter goes. It went oldest-made first, so a theme growing ten
+			// badges made 160 new sizes in a moment and the cover and the background on the screen went with them,
+			// blinking as they were made again: the Thor's top screen, 2026-11-18)
+			if (images.size() > 160) evictOldest(images, 120, &imageBytes);
+			// and twelve screens' worth of bytes (75 MB at the AYN Thor's canvas, 38 MB at the RG DS Plus', 15 MB at the RG
+			// DS'): the Thor's game list kept 160 pictures of up to 8 MB, a screen-sized background for each game passed,
+			// 140 MB after 200 games (2026-11-18); what is on the screens is kept whatever its size
+			fitBudget(images, imageBytes, (size_t)(12 * screenBytes()));
 		}
 	};
 
@@ -2017,6 +2535,7 @@ namespace banana
 
 	void LayoutMenu::setHome(int sys)
 	{
+		d->videoAlone = false;
 		// (the tabs home has no home view: the system's tab, its games; a system without a tab: the first tab's)
 		if (d->tabs)
 		{
@@ -2039,6 +2558,7 @@ namespace banana
 
 	void LayoutMenu::setLibrary(int sys, int game)
 	{
+		d->videoAlone = false;
 		mView = rnds::UI::LIBRARY;
 		mSys = sys;
 		mGame = game;
@@ -2048,8 +2568,40 @@ namespace banana
 		d->launchAt = -1;
 	}
 
+	std::string LayoutMenu::memReport() const
+	{
+		auto bytes = [](const rnds::TexPtr& t) { return t ? (double)t->w * t->h * (t->alpha ? 1 : 4) : 0.0; };
+		double im = 0, sh = 0, tx = 0;
+		for (auto& e : d->images) im += bytes(e.second.tex);
+		for (auto& e : d->shapes) sh += bytes(e.second.tex);
+		for (auto& e : d->texts) tx += bytes(e.second.tex);
+		double po = 0;
+		for (auto& e : d->poseImgs) po += bytes(e.second.tex);
+		char b[320];
+		size_t made;
+		{
+			std::lock_guard<std::mutex> l(jm);
+			made = d->made;
+		}
+		snprintf(b, sizeof b, "images %zu %.1f MB, shapes %zu %.1f MB, texts %zu %.1f MB, held %zu, video %.1f MB, pictures made %zu, sway poses %zu %.1f MB",
+			d->images.size(), im / 1048576, d->shapes.size(), sh / 1048576, d->texts.size(), tx / 1048576, d->held.size(), bytes(d->videoTex) / 1048576, made,
+			d->poseImgs.size(), po / 1048576);
+		return b;
+	}
+
 	void LayoutMenu::trim()
 	{
+		// the pictures not on the screens too (those drawn in the last frame stay: the menu comes back as it was, its
+		// covers not popping in), and the video (no frame is drawn while the game runs: it went on decoding)
+		d->fitBudget(d->images, d->imageBytes, 0);
+		// (the boxes' sway poses: made again when the menu rests on a game next)
+		for (auto& e : d->sways) { d->dropPoses(e.second); e.second.base.clear(); e.second.shown = Impl::ImgTex(); }
+		for (auto it = d->latest.begin(); it != d->latest.end();) it = d->images.count(it->second) ? std::next(it) : d->latest.erase(it);
+		d->video.close();
+		d->videoTex.reset();
+		d->videoTexSrc.clear();
+		d->videoShowing = false;
+		d->videoAlone = false;
 		d->shapes.clear();
 		d->shapeBytes = 0;
 		d->shapeKeys.clear();
@@ -2057,8 +2609,22 @@ namespace banana
 		d->texts.clear();
 	}
 
+	void LayoutMenu::quiet()
+	{
+		d->videoAlone = false;
+		trim();
+		// (the video's decoder thread went on decoding at its frame rate behind the dark screens; the next frame drawn
+		// after the wake starts it again, after its delay)
+		d->video.close();
+		d->videoTex.reset();
+		d->videoTexSrc.clear();
+		d->videoWant.clear();
+		d->videoShowing = false;
+	}
+
 	void LayoutMenu::dataChanged()
 	{
+		d->videoAlone = false;
 		d->rebuild();
 		d->texts.clear();
 	}
@@ -2086,6 +2652,7 @@ namespace banana
 
 	bool LayoutMenu::press(Button b)
 	{
+		d->videoAlone = false;
 		if (d->launchAt >= 0) return false;
 		std::string v = mView == rnds::UI::HOME ? "home" : "library";
 		auto& map = d->input[v];
@@ -2109,7 +2676,7 @@ namespace banana
 			else { mGame = to; src->selectGame(to); }
 			// (a wrap's jump: the eased scroll goes the short way, as if it came from beside)
 			if (d->wrap && std::abs(to - c) > n / 2) d->scroll += to > c ? n : -n;
-			d->movedAt = d->now;
+			d->movedAt = d->now; cores::moved();
 			return true;
 		};
 		auto launch = [&](int game)
@@ -2188,10 +2755,17 @@ namespace banana
 
 	bool LayoutMenu::touch(int screen, float x, float y, bool down)
 	{
+		d->videoAlone = false;
 		if (d->launchAt >= 0) return false;
-		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; return false; }
+		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; swipeX = x; swiped = 0; downAt = d->now; return false; }
 		if (!mDown) return false;
 		mDown = false;
+		// (a swipe: the selection moved with the finger, nothing tapped. A quick flick that didn't reach a game's width:
+		// one game on, the way it went)
+		if (swiped) { swiped = 0; return true; }
+		if (screen == downScreen && screen == 1 && (mView == rnds::UI::LIBRARY || mView == rnds::UI::HOME) && d->now - downAt < 300 &&
+			std::fabs(x - downX) > 40 * d->s && std::fabs(x - downX) > 2 * std::fabs(y - downY))
+			return press(x < downX ? rnds::UI::RIGHT : rnds::UI::LEFT);
 		if (screen != downScreen || std::fabs(x - downX) > 24 * d->s || std::fabs(y - downY) > 24 * d->s) return false;
 		// the topmost thing under the finger: the last drawn
 		for (auto it = d->hits.rbegin(); it != d->hits.rend(); ++it)
@@ -2204,6 +2778,20 @@ namespace banana
 			{
 				std::string a = act;
 				for (auto& ch : a) ch = (char)tolower((unsigned char)ch);
+				// the selected game's whole achievements list (the host opens it: Source::openAchievements)
+				if (a == "achievements")
+				{
+					if (mView != rnds::UI::LIBRARY || mGame < 0 || mGame >= src->gameCount()) continue;
+					src->openAchievements(mGame);
+					return true;
+				}
+				// the Friends page (the host opens it: Source::openFriends); nothing where there is none
+				if (a == "friends")
+				{
+					if (rnds::friendsOnline < -1) continue;
+					src->openFriends();
+					return true;
+				}
 				static const std::map<std::string, Button> btn = { { "a", rnds::UI::A }, { "b", rnds::UI::B }, { "x", rnds::UI::X }, { "y", rnds::UI::Y },
 					{ "l", rnds::UI::L }, { "r", rnds::UI::R }, { "left", rnds::UI::LEFT }, { "right", rnds::UI::RIGHT }, { "up", rnds::UI::UP }, { "down", rnds::UI::DOWN } };
 				auto b = btn.find(a);
@@ -2217,13 +2805,26 @@ namespace banana
 			if (homeList) { mSys = h.index; src->selectSystem(h.index); }
 			else { mGame = h.index; src->selectGame(h.index); }
 			d->moveDir = h.index > c ? 1 : -1;
-			d->movedAt = d->now;
+			d->movedAt = d->now; cores::moved();
 			return true;
 		}
 		return false;
 	}
 
-	bool LayoutMenu::touchMove(int, float, float) { return false; }
+	// a finger moving on the bottom screen in a list (the games, the systems): the selection follows it, one entry for
+	// each shelf step it moves (left: the next one, as the shelf slides that way), as long as it moves more across than
+	// up and down. The owner's Thor, 2026-11-23: "you should be able to swipe between games on the bottom screen"
+	bool LayoutMenu::touchMove(int screen, float x, float y)
+	{
+		if (!mDown || screen != downScreen || screen != 1 || d->launchAt >= 0) return false;
+		if (mView != rnds::UI::LIBRARY && mView != rnds::UI::HOME) return false;
+		if (!swiped && std::fabs(x - downX) < 2 * std::fabs(y - downY)) return false;
+		const float step = 128 * d->s;	// (the Thor OLED shelf's tile pitch, 248 of its 1240 px, on a 640 px panel: the games move with the finger)
+		bool moved = false;
+		while (x - swipeX <= -step) { swipeX -= step; moved |= press(rnds::UI::RIGHT); swiped++; }
+		while (x - swipeX >= step) { swipeX += step; moved |= press(rnds::UI::LEFT); swiped++; }
+		return moved;
+	}
 
 	void LayoutMenu::update(double t)
 	{
@@ -2253,8 +2854,10 @@ namespace banana
 		if (d->launchAt >= 0)
 		{
 			while (d->cuesDone < d->cues.size() && t - d->launchAt >= d->cues[d->cuesDone].second) src->cue(d->cues[d->cuesDone++].first);
-			if (t - d->launchAt >= d->launchMs)
+			if (t - d->launchAt >= d->launchLen())
 			{
+				// (the launch animation after a shortened launch: the theme's cues still to come played now, as it starts)
+				while (d->cuesDone < d->cues.size()) src->cue(d->cues[d->cuesDone++].first);
 				d->launchAt = -1;
 				mView = rnds::UI::LIBRARY;
 				src->launch(d->launchGame);	// the main loop starts it (the library's pending launch)
@@ -2263,8 +2866,30 @@ namespace banana
 	}
 
 	void LayoutMenu::render() { d->render(); }
+	bool LayoutMenu::renderVideoFrame() { return d->videoFrame(animating()); }
+	bool LayoutMenu::drawnBox(DrawnBox& out) const
+	{
+		if (d->drawn.screen < 0 || !d->drawn.tex) return false;
+		out = d->drawn;
+		return true;
+	}
+	void LayoutMenu::setLaunchFx(bool on) { d->launchFx = on; }
+	bool LayoutMenu::launchFx() const { return d->fxOn(); }
+	void LayoutMenu::renderLaunchEnd(bool withBox)
+	{
+		const View v = mView;
+		const double at = d->launchAt;
+		mView = rnds::UI::LAUNCH;
+		d->launchAt = d->now - d->launchLen();
+		d->hideBox = !withBox;
+		d->render();
+		d->hideBox = false;
+		d->launchAt = at;
+		mView = v;
+	}
 	bool LayoutMenu::setSaver(bool on)
 	{
+		d->videoAlone = false;
 		if (on && d->screens.find("saver.top") == d->screens.end() && d->screens.find("saver.bottom") == d->screens.end()) return false;
 		if (on && !d->saver) d->saverAt = d->now;
 		d->saver = on;
@@ -2288,6 +2913,9 @@ namespace banana
 		int vw = d->videoWake();
 		if (ra::changed()) return 0;
 		if (d->raWorking) vw = vw >= 0 ? std::min(vw, 250) : 250;
+		// (a box's sway: its own frame, or with a video playing, the video's next one - drawn whole when the sway is due -
+		// so the two don't each cost a frame)
+		if (d->boxWakeAt >= 0 && !(d->videoShowing && vw >= 0)) { int t = std::max(0, (int)std::ceil(d->boxWakeAt - monoMs())); vw = vw >= 0 ? std::min(t, vw) : t; }
 		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
 		return vw;
 	}

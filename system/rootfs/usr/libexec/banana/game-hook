@@ -1,0 +1,17 @@
+#!/bin/sh
+# What follows a game, told by the menu (banana-ui: main.cpp's gameHook):
+#   game-hook start <system> <rom>      a game is about to start (after banana-perf set its clocks)
+#   game-hook end <system> <rom>        it has ended (before the menu's own clocks are back)
+#   game-hook held <system> <rom>       the Home button put the menu over it; the game is stopped where it is
+#   game-hook resumed <system> <rom>    it goes on
+# Each executable file of game.d is run with the same words, in the order of their names (NN-name: 20-29 the display's,
+# 30-39 power's, 40-49 the controls', 50-59 the system's). A feature that does something around a game (its profile put
+# back, the battery's count for it, a remapper stopped) is a file there. The menu waits for this, on the way into the
+# game: a hook returns in a few milliseconds (anything slow goes to the background) and its result changes nothing.
+# (BANANA_GAME_D: another game.d, for the tests)
+D=${BANANA_GAME_D:-/usr/libexec/banana/game.d}
+case "$1" in start|end|held|resumed) ;; *) echo "usage: game-hook start|end|held|resumed <system> <rom>" >&2; exit 1 ;; esac
+for h in "$D"/*; do
+    [ -f "$h" ] && [ -x "$h" ] && "$h" "$@"
+done
+exit 0

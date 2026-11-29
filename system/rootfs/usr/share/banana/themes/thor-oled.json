@@ -76,6 +76,8 @@
     "pokedaisy-gba": { "short": "PD GBA", "year": "2001" }, "pokedaisy-gb": { "short": "PD GB", "year": "1989" },
     "pokedaisy-gbc": { "short": "PD GBC", "year": "1998" }, "pokedaisy-nds": { "short": "PD DS", "year": "2004" },
     "bananads": { "short": "BDS", "year": "2004" },
+    // the Artemis tab (BananaOS' Artemis for the Thor: the paired PCs' apps, streamed)
+    "artemis": { "short": "Artemis" },
     "nds": { "short": "DS", "year": "2004" }, "3ds": { "short": "3DS", "year": "2011" },
     "gb": { "short": "GB", "year": "1989" }, "gbc": { "short": "GBC", "year": "1998" }, "gba": { "short": "GBA", "year": "2001" },
     "nes": { "short": "NES", "year": "1985" }, "snes": { "short": "SNES", "year": "1990" }, "n64": { "short": "N64", "year": "1996" },
@@ -99,7 +101,7 @@
     "zx": { "short": "ZX", "year": "1982" }, "zxspectrum": { "short": "ZX", "year": "1982" }, "cpc": { "short": "CPC", "year": "1984" },
     "x68k": { "short": "X68K", "year": "1987" }, "dos": { "short": "DOS", "year": "1981" },
     "pico8": { "short": "PICO-8", "year": "2015" }, "pico-8": { "short": "PICO-8", "year": "2015" },
-    "scummvm": { "short": "SCUMM", "year": "2001" }, "pc": { "short": "PC" }, "ports": { "short": "PORTS" },
+    "scummvm": { "short": "SCUMM", "year": "2001" }, "pc": { "short": "PC" }, "steam": { "short": "Steam" }, "ports": { "short": "PORTS" },
     "files": { "short": "FILES" }, "bshare": { "short": "BSHARE" }, "activity": { "short": "STATS" }, "storeapps": { "short": "APPS" },
     "dodakvarter": { "short": "DODA" }, "rocknixdsstore": { "short": "STORE" }
   },
@@ -135,15 +137,20 @@
     // the shelf and the bubble's pointer (pictures: one set a look)
     "shelfImg": "thor-oled/shelf.png", "tailImg": "thor-oled/tail.png",
     // a view arriving (it rises 12 px and fades in over 300 ms), the top screen changing as the selection moves (a
-    // 150 ms fade), and the menu leaving for a game (after the plate's press: up 12 px and out in 150 ms)
+    // 150 ms fade), and the menu leaving for a game (after the plate's press: up 12 px and out in 150 ms; with the
+    // launch animation on (launchFx: Display & sound > Launch animation) nothing leaves here: the animation takes the
+    // case from where it stands and fades the rest itself)
     "in": "=easeOut(progress(view == 'launch' ? 9999 : entered, 300))",
     "xf": "=easeOut(progress(moved, 150))",
     "press": "=view == 'launch' ? easeOut(progress(launch.t, 120)) : 0",
-    "leave": "=view == 'launch' ? easeOut(progress(launch.t - 140, 150)) : 0"
+    "leave": "=view == 'launch' && !launchFx ? easeOut(progress(launch.t - 140, 150)) : 0"
   },
 
-  // the shelf glides in about 200 ms; A on a game presses the plate, the menu leaves and the game starts (290 ms)
-  "behavior": { "scrollMs": 60, "settleMs": 700, "launchMs": 290, "cues": { "insert": 140 } },
+  // the shelf glides in about 200 ms; A on a game presses the plate, the menu leaves and the game starts (290 ms);
+  // with the launch animation on, the plate's press alone (130 ms), then the animation (main.cpp's LaunchFx, ~1 s)
+  // (settleMs: frames go on 1.9 s after a move, for the achievements' badges popping in 1 s after it, 70 ms apart; they
+  // keep their size and rise into place: a size a frame made a new picture each, and the 160 kept pushed out the cover)
+  "behavior": { "scrollMs": 60, "settleMs": 1900, "launchMs": 290, "launchFxMs": 130, "cues": { "insert": 140 } },
   "hints": { "home": [["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
 
   "components": {
@@ -268,8 +275,10 @@
     // one's face slides 36 px up into the accent's plate (264 x 336), black behind it, Start under it
     "tile": {
       "type": "group",
-      "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)", "aw": "=(view != 'home' && item.artAspect > 0 ? 200 * clamp(item.artAspect, 0.62, 1) : 200)", "ah": "=(view != 'home' && item.artAspect > 1 ? 200 / clamp(item.artAspect, 1, 1.5) : 200)" },
-      // (a game's tile takes its box art's shape: as tall as before, narrower for a tall box; a wide one lower, standing on the same line)
+      "with": { "d": "=round(clamp(1 - abs(pos), 0, 1), 1)", "aw": "=200 * clamp(view != 'home' && item.boxAspect > 0 ? item.boxAspect : 1, 0.62, 1)", "ah": "=200 / clamp(view != 'home' && item.boxAspect > 0 ? item.boxAspect : 1, 1, 1.5)" },
+      // (a game's tile takes the shape of its system's box - item.boxAspect, the same for every game of the system: narrower
+      // for a tall box, lower for a wide one, standing on the same line - and the cover is fitted to it. It took each
+      // cover's own shape until 2026-11-23: the tiles changed size at every step through a list)
       "x": "=(PW / 2 - (aw + 64) / 2 + clamp(pos, -4, 4) * 248 + clamp(pos, -1, 1) * 32) * u", "y": "=(404 + 6 * press * sel) * u", "w": "=(aw + 64) * u", "h": "=336 * u",
       "children": [
         // a system's tile: tinted in its colour, a lit line along its top
@@ -305,7 +314,9 @@
                  "tint": "#ffffff" },
     // a game's: its cover filling the tile (else the system's picture on the material)
     "gameface": { "type": "group", "children": [
-      { "type": "image", "src": "{item.art}", "fit": "cover", "w": "100%", "h": "100%", "radius": "=(32 - 16 * d) * u", "visible": "=item.art != ''",
+      // (two corner sizes, the selected tile's and the rest's: each size is another picture to make, and eleven steps
+      // of it as a tile passed the middle made the covers come late while scrolling fast - the owner's Thor, 2026-11-23)
+      { "type": "image", "src": "{item.art}", "fit": "cover", "w": "100%", "h": "100%", "radius": "=(d > 0.5 ? 16 : 32) * u", "visible": "=item.art != ''",
         "tint": "#ffffff" },
       { "use": "mat", "radius": "=32 * u", "opacity": "=1 - d", "visible": "=item.art == '' && d < 0.95", "with": { "hp": 200 } },
       { "type": "image", "src": "=either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=128.5 * u", "h": "=128.5 * u",
@@ -367,13 +378,33 @@
               ] }
           ] }
     ] }
+    ,
+    // the Friends window's button (the owner, 2026-11-19: the main menu's top screen, its bottom-left corner): the icon,
+    // "Friends" and how many Steam friends are online, its key (R3, the right stick pressed); tapped or R3: the window
+    // over the menu (settings_friends.cpp). Only where there is one (friends: -2 none, -1 not signed in to Steam, else
+    // how many are online)
+    "friendsbtn": { "type": "group", "x": "=64 * v", "y": "=944 * v", "h": "=72 * v", "layout": "row", "align": "center", "gap": "=14 * v",
+      "radius": "=36 * v", "border": "=2 * v", "borderColor": "=hair",
+      "gradient": { "angle": 180, "stops": [ "=matLit", "=matLit + ' ' + (litPx * 100 / 72) + '%'", "=mat0 + ' ' + (litPx * 100 / 72) + '%'", "=mat1 + ' 70%'", "=mat2" ] },
+      "visible": "=friends > -2 && (view == 'home' || view == 'library')", "opacity": "=1 - leave", "onTap": "friends",
+      "children": [
+        { "type": "rect", "w": "=10 * v", "h": 1 },
+        { "type": "image", "src": "thor-oled/friends-40.png", "fit": "fill", "w": "=40 * v", "h": "=40 * v", "tint": "=friends > 0 ? ink : ink2" },
+        { "type": "text", "text": "Friends", "font": "inter-medium", "size": "=30 * v", "color": "=ink" },
+        { "type": "group", "layout": "row", "align": "center", "gap": "=8 * v", "visible": "=friends > 0", "children": [
+          { "type": "rect", "w": "=12 * v", "h": "=12 * v", "radius": "=6 * v", "fill": "#8bc34a" },
+          { "type": "text", "text": "{friends}", "font": "inter-medium", "size": "=30 * v", "color": "=ink2" }
+        ] },
+        { "use": "key", "with": { "k": "R3", "mode": 0, "u": "=v" } },
+        { "type": "rect", "w": "=14 * v", "h": 1 }
+      ] }
   },
 
   "screens": {
     // the screensaver: both screens raining logos (setSaver; nothing else drawn meanwhile)
     "saver": { "top": [ { "use": "logorain", "with": { "n": 40, "seed": 0 } } ], "bottom": [ { "use": "logorain", "with": { "n": 20, "seed": 100 } } ] },
-    // the status bar over every view
-    "all": { "top": [ { "use": "statusbar" } ] },
+    // the status bar over every view; the Friends button on the main menu (its own "visible")
+    "all": { "top": [ { "use": "statusbar" }, { "use": "friendsbtn" } ] },
 
     // under Settings, the setup, the keyboard and the lists (the engine's own pages): the status bar
     "settings": { "top": [ { "use": "statusbar" } ] },
@@ -383,6 +414,8 @@
       // covers fanned out on the right, the last one's colours as a soft light behind them
       "top": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Top wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.top}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.top != ''" },
         { "type": "group", "opacity": "=in * (0.15 + 0.85 * xf)", "y": "=12 * (1 - in) * v", "children": [
           { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=760 * v", "y": "=-120 * v", "w": "=1300 * v", "h": "=1300 * v",
             "opacity": 0.34, "blur": "=110 * v", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.3, "to": 1 },
@@ -437,6 +470,8 @@
       // L and R's systems as a strip of seven, the bubble, the shelf, the progress line, the hints
       "bottom": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Bottom wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.bottom}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.bottom != ''" },
         { "type": "group", "opacity": "=in", "y": "=12 * (1 - in) * u", "children": [
           { "use": "key", "x": "=64 * u", "y": "=44 * u", "onTap": "l", "with": { "k": "L", "mode": 0 } },
           { "use": "key", "right": "=64 * u", "y": "=44 * u", "onTap": "r", "with": { "k": "R", "mode": 0 } },
@@ -464,32 +499,48 @@
       // and whether it's a favourite, its name, what it is, its stats and achievements
       "top": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Top wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.top}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.top != ''" },
         // the selected game behind everything (the tabs home): its scraped video, silent, dimmed, filling the screen,
         // once the selection has rested a moment; until then, and for a game with no video, its screenshot (or title
         // screen) the same way; a game with neither: its cover, blurred (below)
         { "type": "group", "visible": "=tabs && (game.video != '' || game.shot != '')", "opacity": "=1 - leave", "children": [
-          { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.34, "visible": "=game.shot != '' && !videoShowing" },
-          { "type": "video", "src": "{game.video}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.4, "delay": 700, "visible": "=game.video != ''" },
+          // (the picture first; 2 s on the same game the video's frames come up and fade in over it in 700 ms; the picture
+          // goes once they cover it)
+          // (hold: the last game's picture stays until this one's is made, then this one fades in over it (450 ms): never black
+          // between games while the selection runs)
+          { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.34, "hold": 1, "fadeIn": 450, "visible": "=game.shot != '' && videoAge < 750" },
+          { "type": "group", "w": "100%", "h": "100%", "opacity": "=max(0.01, easeInOut(progress(videoAge, 700)))", "visible": "=game.video != ''", "children": [
+            { "type": "video", "src": "{game.video}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.4, "delay": 2000 } ] },
           { "type": "rect", "w": "100%", "h": "100%", "gradient": { "angle": 180, "stops": [ "#00000066", "#00000000 30%", "#00000000 70%", "#000000a6" ] } }
         ] },
         { "type": "group", "opacity": "=(tabs ? 1 : in) * (1 - leave) * (tabs ? 1 : 0.15 + 0.85 * xf)", "x": "=tabs ? dir * 40 * (1 - in) * v : 0",
           "y": "=(tabs ? -12 * leave : 12 * (1 - in) - 12 * leave) * v", "children": [
           { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-160 * v", "y": "=-160 * v", "w": "=1400 * v", "h": "=1400 * v",
-            "opacity": 0.42, "blur": "=96 * v", "saturate": 1.3, "mask": { "shape": "linear", "angle": 90, "from": 0.2, "to": 0.9 },
+            "opacity": 0.42, "blur": "=96 * v", "saturate": 1.3, "mask": { "shape": "linear", "angle": 90, "from": 0.2, "to": 0.9 }, "hold": 1, "fadeIn": 450,
             "visible": "=game.art != '' && !(tabs && (game.video != '' || game.shot != ''))" },
           // the case: its shadow, the cover swung 9 degrees about its left edge, the spine along that edge (in the cover's own
           // shape, game.artAspect: as tall as 616 or as wide as 600, whichever it reaches first, centred on the same middle)
-          { "type": "group", "with": { "ca": "=game.artAspect > 0 ? game.artAspect : 560 / 616" }, "children": [
+          { "type": "group", "with": { "ca": "=game.boxAspect > 0 ? game.boxAspect : game.artAspect > 0 ? game.artAspect : 560 / 616" }, "children": [
           { "type": "group", "with": { "cw": "=min(600, 616 * ca)", "ch": "=min(600, 616 * ca) / ca" }, "children": [
           { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2 + 8) * v", "w": "=cw * 0.954 * v", "h": "=(ch - 16) * v", "radius": "=24 * v", "visible": "=game.art != ''",
             "shadow": { "x": "=-24 * v", "y": "=48 * v", "blur": "=96 * v", "color": "#000000bf" } },
+          // (the case in 3D, game.boxShape: the case its system's games came in, built from the cover (box3d.h), turned so its
+          // spine shows, the game's title printed along it, in its region's edition (game.region: a European DS game's case is
+          // clear); a ready-made render, game.box3d, as it is. A system with no case known: the flat cover below. Resting on a
+          // game it bobs 4 px over 3.6 s. No sway: a box turned a few degrees is another width, and a new game's box came in
+          // straight over the last one mid-turn - one list's boxes seemed to change size, the owner's Thor, 2026-11-23)
+          { "type": "box3d", "src": "{game.art}", "ready": "{game.box3d}", "system": "{game.systemId}", "region": "{game.region}", "title": "{game.title}", "font": "inter-semibold",
+            "x": "=160 * v", "y": "=176 * v", "w": "=600 * v", "h": "=616 * v",
+            "align": -1, "yaw": 22, "pitch": 5, "sway": 0, "bob": "=4 * v", "bobPeriod": 3600,
+            "hold": 1, "fadeIn": 150, "visible": "=game.boxShape != '' && (game.art != '' || game.box3d != '')" },
           { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=160 * v", "y": "=(484 - ch / 2) * v", "w": "=cw * v", "h": "=ch * v", "radius": "=24 * v",
-            "tilt": 9, "perspective": "=2400 * v", "pivot": [ 0, 0.5 ], "visible": "=game.art != ''" },
-          { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2) * v", "w": "=20 * v", "h": "=ch * v", "radius": [ "=24 * v", 0, 0, "=24 * v" ], "visible": "=game.art != ''",
+            "tilt": 9, "perspective": "=2400 * v", "pivot": [ 0, 0.5 ], "visible": "=game.art != '' && game.boxShape == ''" },
+          { "type": "rect", "x": "=160 * v", "y": "=(484 - ch / 2) * v", "w": "=20 * v", "h": "=ch * v", "radius": [ "=24 * v", 0, 0, "=24 * v" ], "visible": "=game.art != '' && game.boxShape == ''",
             "gradient": { "angle": 90, "stops": [ "#00000073", "#ffffff14 60%", "#ffffff00" ] } }
           ] } ] },
           // (a game with no cover: its system's picture on the material)
-          { "type": "group", "x": "=160 * v", "y": "=176 * v", "w": "=534 * v", "h": "=616 * v", "visible": "=game.art == '' && !empty",
+          { "type": "group", "x": "=160 * v", "y": "=176 * v", "w": "=534 * v", "h": "=616 * v", "visible": "=game.art == '' && game.box3d == '' && !empty",
             "children": [
               { "use": "mat", "radius": "=24 * v", "with": { "hp": 616, "u": "=v" } },
               { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=256.5 * v", "h": "=256.5 * v", "anchor": "center" }
@@ -516,7 +567,8 @@
                 ] },
               // RetroAchievements from the server while browsing (ra_browse.h: the account's web key): how many of how
               // many and the points, the bar, then the badges (the earned ones newest first, then the locked ones)
-              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=200 * v", "visible": "=game.raState == 'ok'",
+              // (a tap on them: the whole list, as the bottom screen's trophy button)
+              { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=200 * v", "visible": "=game.raState == 'ok'", "onTap": "achievements",
                 "children": [
                   { "type": "group", "layout": "row", "align": "center", "gap": "=12 * v", "x": 0, "y": 0, "h": "=36 * v", "children": [
                     { "type": "image", "src": "thor-oled/trophy-40.png", "fit": "fill", "w": "=32 * v", "h": "=32 * v", "tint": "#f0b429" },
@@ -527,26 +579,26 @@
                   { "type": "rect", "x": 0, "right": 0, "y": "=52 * v", "h": "=12 * v", "radius": "=6 * v", "fill": "#0a0a09" },
                   { "type": "rect", "x": 0, "y": "=52 * v", "w": "=max(0.013, (game.raTotal > 0 ? game.raEarned / game.raTotal : 0) * easeOut(progress((view == 'launch' ? 9999 : entered) - 120, 600))) * 100 + '%'",
                     "h": "=12 * v", "radius": "=6 * v", "gradient": { "angle": 180, "stops": [ "=sTop", "=sMid + ' ' + sAt + '%'", "=sBot" ] } },
-                  { "type": "image", "src": "{game.raBadge1}", "fit": "cover", "x": "=0 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge1Earned ? 1 : 0.55", "visible": "=game.raBadges >= 1" },
-                  { "type": "image", "src": "{game.raBadge2}", "fit": "cover", "x": "=94 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge2Earned ? 1 : 0.55", "visible": "=game.raBadges >= 2" },
-                  { "type": "image", "src": "{game.raBadge3}", "fit": "cover", "x": "=188 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge3Earned ? 1 : 0.55", "visible": "=game.raBadges >= 3" },
-                  { "type": "image", "src": "{game.raBadge4}", "fit": "cover", "x": "=282 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge4Earned ? 1 : 0.55", "visible": "=game.raBadges >= 4" },
-                  { "type": "image", "src": "{game.raBadge5}", "fit": "cover", "x": "=376 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge5Earned ? 1 : 0.55", "visible": "=game.raBadges >= 5" },
-                  { "type": "image", "src": "{game.raBadge6}", "fit": "cover", "x": "=470 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge6Earned ? 1 : 0.55", "visible": "=game.raBadges >= 6" },
-                  { "type": "image", "src": "{game.raBadge7}", "fit": "cover", "x": "=564 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge7Earned ? 1 : 0.55", "visible": "=game.raBadges >= 7" },
-                  { "type": "image", "src": "{game.raBadge8}", "fit": "cover", "x": "=658 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge8Earned ? 1 : 0.55", "visible": "=game.raBadges >= 8" },
-                  { "type": "image", "src": "{game.raBadge9}", "fit": "cover", "x": "=752 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge9Earned ? 1 : 0.55", "visible": "=game.raBadges >= 9" },
-                  { "type": "image", "src": "{game.raBadge10}", "fit": "cover", "x": "=846 * v", "y": "=88 * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
-                    "opacity": "=game.raBadge10Earned ? 1 : 0.55", "visible": "=game.raBadges >= 10" }
+                  { "type": "image", "src": "{game.raBadge1}", "fit": "cover", "x": "=0 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 0, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge1Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 0, 180))", "visible": "=game.raBadges >= 1 && min(moved, entered) - 1000 - 0 > 0" },
+                  { "type": "image", "src": "{game.raBadge2}", "fit": "cover", "x": "=94 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 70, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge2Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 70, 180))", "visible": "=game.raBadges >= 2 && min(moved, entered) - 1000 - 70 > 0" },
+                  { "type": "image", "src": "{game.raBadge3}", "fit": "cover", "x": "=188 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 140, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge3Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 140, 180))", "visible": "=game.raBadges >= 3 && min(moved, entered) - 1000 - 140 > 0" },
+                  { "type": "image", "src": "{game.raBadge4}", "fit": "cover", "x": "=282 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 210, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge4Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 210, 180))", "visible": "=game.raBadges >= 4 && min(moved, entered) - 1000 - 210 > 0" },
+                  { "type": "image", "src": "{game.raBadge5}", "fit": "cover", "x": "=376 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 280, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge5Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 280, 180))", "visible": "=game.raBadges >= 5 && min(moved, entered) - 1000 - 280 > 0" },
+                  { "type": "image", "src": "{game.raBadge6}", "fit": "cover", "x": "=470 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 350, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge6Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 350, 180))", "visible": "=game.raBadges >= 6 && min(moved, entered) - 1000 - 350 > 0" },
+                  { "type": "image", "src": "{game.raBadge7}", "fit": "cover", "x": "=564 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 420, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge7Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 420, 180))", "visible": "=game.raBadges >= 7 && min(moved, entered) - 1000 - 420 > 0" },
+                  { "type": "image", "src": "{game.raBadge8}", "fit": "cover", "x": "=658 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 490, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge8Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 490, 180))", "visible": "=game.raBadges >= 8 && min(moved, entered) - 1000 - 490 > 0" },
+                  { "type": "image", "src": "{game.raBadge9}", "fit": "cover", "x": "=752 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 560, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge9Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 560, 180))", "visible": "=game.raBadges >= 9 && min(moved, entered) - 1000 - 560 > 0" },
+                  { "type": "image", "src": "{game.raBadge10}", "fit": "cover", "x": "=846 * v", "y": "=(88 + 20 * (1 - easeOutBack(progress(min(moved, entered) - 1000 - 630, 300)))) * v", "w": "=80 * v", "h": "=80 * v", "radius": "=12 * v",
+                    "opacity": "=(game.raBadge10Earned ? 1 : 0.55) * easeOut(progress(min(moved, entered) - 1000 - 630, 180))", "visible": "=game.raBadges >= 10 && min(moved, entered) - 1000 - 630 > 0" }
                 ] },
               // achievements: how many of how many, and a bar of them in the plate's colours
               { "type": "group", "x": 0, "right": 0, "y": "=538 * v", "h": "=64 * v", "visible": "=game.achB > 0 && game.raState != 'ok'",
@@ -570,6 +622,8 @@
       ],
       "bottom": [
         { "type": "rect", "fill": "#000000" },
+        // your own picture behind the screen (Display & sound > Bottom wallpaper: banana/wallpapers), dimmed for the OLED
+        { "type": "image", "src": "{wall.bottom}", "fit": "cover", "x": 0, "y": 0, "w": "100%", "h": "100%", "opacity": 0.4, "visible": "=wall.bottom != ''" },
         // (a tab changed: its games slide in from the side the press went to, the tabs over them stay where they are)
         // the tabs home (the Thor): the system tabs as the home shelf has them, L and R between them
         { "type": "group", "visible": "=tabs", "opacity": "=1 - leave", "children": [
@@ -606,7 +660,16 @@
           { "type": "group", "layout": "row", "gap": "=24 * u", "x": "=64 * u", "y": "=968 * u", "children": [
             { "use": "pill", "onTap": "b", "visible": "=!tabs", "with": { "k": "B", "label": "Back", "mode": 0 } },
             { "use": "pill", "onTap": "select", "visible": "=tabs", "with": { "k": "SELECT", "label": "Search", "mode": 0 } },
-            { "use": "pill", "onTap": "x", "visible": "=!empty", "with": { "k": "X", "label": "Options", "mode": 0 } }
+            { "use": "pill", "onTap": "x", "visible": "=!empty", "with": { "k": "X", "label": "Options", "mode": 0 } },
+            // the selected game's RetroAchievements (ra_browse.h): a tap opens its whole list, unlocked and locked (no
+            // key of its own: X Options > Achievements is the buttons' way). A round button in the pills' material with
+            // the top screen's trophy; no words or count: with "Remove from favourites" and SELECT Search the row is full
+            { "type": "group", "w": "=72 * u", "h": "=72 * u", "radius": "=36 * u", "onTap": "achievements",
+              "visible": "=!empty && game.raState == 'ok'", "border": "=2 * u", "borderColor": "=hair",
+              "gradient": { "angle": 180, "stops": [ "=matLit", "=matLit + ' ' + (litPx * 100 / 72) + '%'", "=mat0 + ' ' + (litPx * 100 / 72) + '%'", "=mat1 + ' 70%'", "=mat2" ] },
+              "children": [
+                { "type": "image", "src": "thor-oled/trophy-40.png", "fit": "fill", "x": "=17 * u", "y": "=17 * u", "w": "=38 * u", "h": "=38 * u", "tint": "#f0b429" }
+              ] }
           ] },
           { "use": "pill", "right": "=64 * u", "y": "=968 * u", "onTap": "y", "visible": "=!empty",
             "with": { "k": "Y", "label": "=game.fav ? 'Remove from favourites' : 'Add to favourites'", "mode": "=game.fav ? 2 : 0" } }

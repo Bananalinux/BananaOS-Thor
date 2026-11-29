@@ -1,5 +1,8 @@
 # BananaOS on LineageOS: what the Linux image does, and how the Android build does it
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 The owner's aim: a stripped LineageOS for the AYN Thor with exactly the features of BananaOS's own Linux image
 (`docs/THOR-OS.md`) and BananaOS's menu as the launcher. This page goes through the Linux image feature by feature
 and gives each its Android route and its state. How the ROM is built is `docs/THOR-LINEAGE.md`; the launcher is

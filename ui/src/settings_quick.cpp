@@ -1,25 +1,86 @@
 // banana-ui: the quick menu (the AYN Thor's Home button held for 3 s in a game: main.cpp brings it up over the bottom
 // screen as a sheet, the game going on above it). One page on the bottom screen: the two screens' brightness and the
-// volume as sliders, the running game's performance mode, and the handheld's fan and stick lights where it has them.
+// volume as sliders, the running game's performance mode (outside a game on the Thor: the default for every game
+// without its own), and the handheld's fan and stick lights where it has them.
 // Left and right (or a tap) change one and it takes effect at once, through the same rows and tools as Settings; B
 // closes it (and Home, main.cpp's). In a theme's material look (the Thor's) it is a board of tiles: the time and the
 // date, the sliders as wide bars, the choices as tiles, and under them what the handheld is doing right now (the
 // processor, the graphics, the memory, the power: the sysstat tool, asked once a second). The top screen isn't drawn.
 #include "settings.h"
 #include "settings_draw.h"
+#include "sheet.h"
 #include <algorithm>
+#include <fstream>
+#include <unistd.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace banana
 {
+	// a brightness slider's step nearest the fraction f of the way along (its values are thousandths: the RG DS's ten
+	// tens, the Thor's 1% to 9% under them; stream A's A2)
+	template <class Row> static int brightnessAt(const Row& it, float f)
+	{
+		int best = 0;
+		for (int k = 0; k < (int)it.values.size(); k++)
+			if (std::abs(atoi(it.values[k].c_str()) - f * 1000) < std::abs(atoi(it.values[best].c_str()) - f * 1000)) best = k;
+		return best;
+	}
+
 	using rnds::Color;
 
 	// a game's performance mode (as its game page's Performance row: per-game-perf.conf, banana-perf's profiles)
 	static const char* const QUICK_PERF_VALUES[] = { "", "powersave", "balanced", "steady", "performance" };
 	static const char* const QUICK_PERF_NAMES[] = { "As the system's", "Battery saver", "Balanced", "Steady", "Performance" };
+
+	std::string Settings::defaultPerf()
+	{
+		const std::string v = getConfValue(data + "/settings.conf", "default_perf", "");
+		for (int i = 1; i < 5; i++) if (v == QUICK_PERF_VALUES[i]) return v;
+		return "";
+	}
+
+	std::string Settings::playPerf(const std::string& romName, const std::string& systemPerf)
+	{
+		std::string p = gamePerf(romName);
+		if (p.empty()) p = defaultPerf();
+		if (p.empty()) p = systemPerf;
+		return p.empty() ? "balanced" : p;
+	}
+
+	// a program in the background, not waited for (as settings.cpp's spawn)
+	static void quickSpawn(const char* path, const char* arg)
+	{
+		pid_t p = fork();
+		if (p == 0)
+		{
+			if (fork() == 0) { setsid(); execl(path, path, arg, (char*)nullptr); _exit(127); }
+			_exit(0);
+		}
+		if (p > 0) waitpid(p, nullptr, 0);
+	}
+
+	// armed (an action waiting for its second press) on the quick menu's Power off
+	static constexpr int QUICK_POWER_ARMED = 9000;
+
+	// the handheld (/etc/banana/board; BANANA_BOARD in the host tests)
+	static std::string quickBoard()
+	{
+		if (const char* b = getenv("BANANA_BOARD")) return b;
+		std::string s;
+		if (FILE* f = fopen("/etc/banana/board", "r"))
+		{
+			char buf[64];
+			if (fgets(buf, sizeof buf, f)) s = buf;
+			fclose(f);
+		}
+		while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+		return s;
+	}
 
 	// the rows' place on the bottom panel (CSS px of the 640x480 canvas): big enough for a thumb
 	static constexpr float Q_SLIDER_X = 300, Q_SLIDER_W = 236;
@@ -31,19 +92,26 @@ namespace banana
 		constexpr float QB_X = 64, QB_W = 1112, QB_GAP = 24;
 		constexpr float QB_SL_Y = 128, QB_SL_H = 80, QB_SL_PITCH = 96;
 		constexpr float QB_T_H = 104, QB_T_PITCH = 120, QB_M_H = 128, QB_M_PITCH = 144;
+		constexpr float QB_CHIPS_Y = 968;	// (where the B and A chips' strip starts)
 		struct QRect { float x, y, w, h; };
 		// how many of the rows are sliders (they come first), and where everything is
 		struct QBoard
 		{
 			int sliders = 0, tiles = 0;
-			float tilesY = 0, metersY = 0;
+			float tilesY = 0, metersY = 0, tH = QB_T_H, tPitch = QB_T_PITCH;
 			QRect slider(int i) const { return { QB_X, QB_SL_Y + i * QB_SL_PITCH, QB_W, QB_SL_H }; }
-			QRect tile(int i) const { const float w = (QB_W - 2 * QB_GAP) / 3; return { QB_X + (i % 3) * (w + QB_GAP), tilesY + (i / 3) * QB_T_PITCH, w, QB_T_H }; }
+			QRect tile(int i) const { const float w = (QB_W - 2 * QB_GAP) / 3; return { QB_X + (i % 3) * (w + QB_GAP), tilesY + (i / 3) * tPitch, w, tH }; }
 			QRect meter(int i) const { const float w = (QB_W - QB_GAP) / 2; return { QB_X + (i % 2) * (w + QB_GAP), metersY + (i / 2) * QB_M_PITCH, w, QB_M_H }; }
 			QBoard(int s, int t) : sliders(s), tiles(t)
 			{
 				tilesY = QB_SL_Y + s * QB_SL_PITCH + 8;
-				metersY = tilesY + ((t + 2) / 3) * QB_T_PITCH + 8;
+				// (more rows of tiles than fit above the chips - the B and A chips' strip starts at 968 -: the rows closer
+				// and a little lower, all of them above it. Over a game the Thor has 15 tiles, five rows: the fifth was
+				// drawn over the chips, 2026-11-23)
+				const int rows = (t + 2) / 3;
+				const float room = QB_CHIPS_Y - 16 - tilesY;
+				if (rows > 0 && (rows - 1) * QB_T_PITCH + QB_T_H > room) { tPitch = std::floor(room / rows); tH = tPitch - (QB_T_PITCH - QB_T_H) * 0.75f; }
+				metersY = tilesY + rows * tPitch + 8;
 			}
 		};
 	}
@@ -55,37 +123,58 @@ namespace banana
 		return n;
 	}
 
-	// what the handheld is doing (the sysstat tool's lines, name=value): asked again a second after the last answer
+	// what the handheld is doing (the sysstat tool's lines, name=value): asked again a second after the last time, in the
+	// background (the tool takes ~100 ms on the Thor: waited for here, the menu stood still once a second, presses and
+	// all); the headless test's settings run it at once
 	bool Settings::quickPoll(double t)
 	{
-		if (page != QUICK || !mOpen || !qBoard) return false;
-		if (qStatAt > 0 && t - qStatAt < 1000) return false;
-		qStatAt = t;
-		const char* e = getenv("BANANA_SYSSTAT");
-		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
-		std::map<std::string, std::string> got;
-		if (FILE* f = popen(("'" + tool + "' 2>/dev/null").c_str(), "r"))
-		{
-			char ln[160];
-			while (fgets(ln, sizeof ln, f))
+		if (page != QUICK || !mOpen) return false;
+		bool changed = false;
+		if (qDrop && !qShutting && qDropAt < 0) qDropAt = t;
+		if (qDrop && qShutting && qDropShut < 0) qDropShut = t;
+		if (qDrop && qShutting && t - qDropShut >= SHEET_DOWN_MS) { qDrop = qShutting = false; qDropHits.clear(); changed = true; }
+		if (qDrop && (qShutting || t - qDropAt < SHEET_UP_MS + 40)) changed = true;	// (its way down or up drawn a frame at a time)
+		if (!qClosing.empty() && appPoll)
+			for (auto it = qClosing.begin(); it != qClosing.end();)
 			{
-				std::string l = ln;
-				while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+				bool listed = false;
+				for (const apps::App& a : appPoll->list()) listed |= a.id == *it;
+				if (listed) ++it; else { it = qClosing.erase(it); changed = true; }
+			}
+		if (!qBoard) return changed;
+		auto took = [&]
+		{
+			std::string out;
+			if (!qStatJob.take(out)) return;
+			std::map<std::string, std::string> got;
+			size_t at = 0;
+			while (at < out.size())
+			{
+				size_t nl = out.find('\n', at);
+				if (nl == std::string::npos) nl = out.size();
+				std::string l = out.substr(at, nl - at);
+				at = nl + 1;
+				while (!l.empty() && l.back() == '\r') l.pop_back();
 				const size_t eq = l.find('=');
 				if (eq != std::string::npos && eq > 0) got[l.substr(0, eq)] = l.substr(eq + 1);
 			}
-			pclose(f);
-		}
-		// (the first answer has no processor load yet: the last one kept until there is one)
-		if (!got.count("cpu") && qStats.count("cpu")) got["cpu"] = qStats["cpu"];
-		const bool changed = got != qStats;
-		qStats.swap(got);
+			// (the first answer has no processor load yet: the last one kept until there is one)
+			if (!got.count("cpu") && qStats.count("cpu")) got["cpu"] = qStats["cpu"];
+			changed |= got != qStats;
+			qStats.swap(got);
+		};
+		took();
+		if (qStatJob.running() || (qStatAt > 0 && t - qStatAt < 1000)) return changed;
+		qStatAt = t;
+		const char* e = getenv("BANANA_SYSSTAT");
+		const std::string tool = e && *e ? e : "/usr/libexec/banana/sysstat";
+		qStatJob.start("'" + tool + "' 2>/dev/null", sync);
+		took();	// (sync: done already)
 		return changed;
 	}
 
 	void Settings::openQuick()
 	{
-		for (auto& it : items) load(it);
 		mOpen = true;
 		wizard = false;
 		inGroups = false;
@@ -105,14 +194,63 @@ namespace banana
 			const std::string pf = gamePerf(gRomFile);
 			for (int i = 1; i < 5; i++) if (pf == QUICK_PERF_VALUES[i]) qPerf = i;
 		}
+		else if (quickBoard() == "thor")
+		{
+			// outside a game (the Thor, whose system-wide performance mode Android has here): the mode every game without
+			// its own starts in (-1 too; settings.conf's default_perf, ahead of each system's), where the game's would be
+			qRows.push_back(-1);
+			qPerf = 0;
+			const std::string pf = defaultPerf();
+			for (int i = 1; i < 5; i++) if (pf == QUICK_PERF_VALUES[i]) qPerf = i;
+		}
+		// the Thor: what runs in the background (Discord while a game is played), its list dropping down from the tile (-5)
+		if (appPoll && quickBoard() == "thor")
+		{
+			qRows.push_back(-5);
+			appPoll->soon(now);
+		}
+		qDrop = qShutting = false; qDropSel = 0; qDropAct = 0; qDropArm = -1; qDropHits.clear();
 		// the handheld's own (handheld caps: the fan, the stick lights), where it has them
 		for (const char* k : { "fan", "leds", "leds_level", "leds_effect" })
 			for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) qRows.push_back(i);
+		// (stream A: its rows and tiles of the quick menu)
+		for (int i = 0; i < (int)items.size(); i++) if (items[i].key == "night_light" && !items[i].values.empty()) qRows.push_back(i);	// (Night light: Off, On, By the clock)
+		// (Bottom screen: this system's own choice of the bottom screen in its games, bottom_in_games.<system>; the
+		// running game's system as game.d/20-screens keeps it, the AYN Thor's)
+		qBottomSys.clear();
+		if (!gRomFile.empty()) { std::ifstream(runDir + "/screens-game") >> qBottomSys; if (!qBottomSys.empty()) qRows.push_back(-7); }
+		// (Refresh: the top screen's rate for this game, per-game-refresh.conf, read by refresh-for in the launchers;
+		// where the tool is, the AYN Thor's 60/120 Hz top panel)
+		if (!gRomFile.empty() && access(((getenv("BANANA_LIBEXEC") && *getenv("BANANA_LIBEXEC") ? std::string(getenv("BANANA_LIBEXEC")) : std::string("/usr/libexec/banana")) + "/refresh-for").c_str(), X_OK) == 0) qRows.push_back(-8);
+		// (stream B: its rows and tiles of the quick menu)
+		if (!gRomPath.empty() && gameProfiles()) qRows.push_back(-6);	// (Game profile: its own page, this game's fan, lights, screens)
+		// (stream C: its rows and tiles of the quick menu)
+		// (stream D: its rows and tiles of the quick menu)
+		// the Thor: Wi-Fi and Bluetooth (the Settings rows: the same tools), a screenshot of both screens (-4), and Power
+		// off, last (-3): its power button only sleeps it (logind's HandlePowerKey), so the quick menu is where it is
+		// turned off; a second press does it
+		if (quickBoard() == "thor")
+		{
+			for (const char* k : { "wifi", "bluetooth" })
+				for (int i = 0; i < (int)items.size(); i++) if (items[i].key == k && !items[i].values.empty()) { qRows.push_back(i); break; }
+			qRows.push_back(-4);
+			qRows.push_back(-3);
+		}
+		// (Screenshot, -9: both screens as one picture, the game's where it can be read - the menu's own, screenshot.h;
+		// not beside the Thor's own tile, -4, which is this one on its own image and grim under ROCKNIX's sway)
+		if (screenshot && !gRomFile.empty() && std::find(qRows.begin(), qRows.end(), -4) == qRows.end()) qRows.push_back(-9);
+		// only its own rows read (and the clock's, for the header): every row of Settings, as Settings' open reads them, took
+		// ~100 ms on the Thor before the sheet showed; Settings reads them all again when it opens
+		for (int q : qRows) if (q >= 0) load(items[q]);
+		for (auto& it : items) if (it.key == "clock") load(it);
 		qSel = 0;
+		qDrag = -1;
 		qBoard = rnds::themeFiles.panels == "material";	// (until it is drawn: renderQuick knows)
 		qStatAt = 0;
 		quickPoll(now);
 	}
+
+	bool Settings::quickOpen() const { return mOpen && page == QUICK; }
 
 	std::string Settings::quickState()
 	{
@@ -120,11 +258,25 @@ namespace banana
 		std::string r = "sel=" + std::to_string(qSel);
 		for (int q : qRows)
 		{
+			if (q == -9) { r += " screenshot"; continue; }
+			if (q == -6) { r += " profile"; continue; }	// (stream B)
+			if (q == -8) { const std::string v = perGame("per-game-refresh.conf", gRomFile); r += " refresh=" + (v.empty() ? std::string("system") : v); continue; }
+			if (q == -7) { r += " bottom_screen=" + getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); continue; }
 			if (q == -2) { r += " quit"; continue; }
+			if (q == -3) { r += armed == QUICK_POWER_ARMED ? " power=armed" : " power"; continue; }
+			if (q == -4) { r += " shot"; continue; }
+			if (q == -5) { r += " running=" + std::to_string(dropApps().size()); continue; }
 			if (q < 0) { r += std::string(" perf=") + QUICK_PERF_VALUES[qPerf]; continue; }
 			const Item& it = items[q];
 			r += " " + (it.key.empty() ? std::string("volume") : it.key) + "=" + (it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "?");
 		}
+		// (a slider under a finger: the level live now, not kept until the lift)
+		if (qDrag >= 0 && qDrag < (int)qRows.size() && qRows[qDrag] >= 0)
+		{
+			const Item& it = items[qRows[qDrag]];
+			r += " drag=" + (qDragAt >= 0 && qDragAt < (int)it.values.size() ? it.values[qDragAt] : std::string("?"));
+		}
+		if (qDrop) r += qShutting ? " drop=closing" : " drop=" + std::to_string(qDropSel) + ":" + std::to_string(qDropAct) + (qDropArm >= 0 ? ":armed" : "");
 		return r;
 	}
 
@@ -132,14 +284,59 @@ namespace banana
 	{
 		if (row < 0 || row >= (int)qRows.size()) return NONE;
 		const int q = qRows[row];
+		if (q != -3) armed = -1;
+		if (q == -9) { close(); if (screenshot) screenshot(); return CLOSED; }
+		if (q == -6) { openGameProfile(gRomPath, gStateName); return MOVED; }	// (stream B: the game's profile)
+		if (q == -8)
+		{
+			// the system's (nothing kept), 60, 120 in turn, for this game: from its next start
+			static const char* const V[3] = { "", "60", "120" };
+			const std::string cur = perGame("per-game-refresh.conf", gRomFile);
+			int at = cur == "60" ? 1 : cur == "120" ? 2 : 0;
+			at = to >= 0 ? std::min(2, to) : (at + (dir < 0 ? 2 : 1)) % 3;
+			setPerGame("per-game-refresh.conf", gRomFile, V[at]);
+			return CHANGED;
+		}
+		if (q == -7)
+		{
+			// auto, on, off in turn, for this system; the game's hook applies it as the game goes on (resumed)
+			static const char* const V[3] = { "auto", "on", "off" };
+			const std::string cur = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto");
+			int at = cur == "on" ? 1 : cur == "off" ? 2 : 0;
+			at = to >= 0 ? std::min(2, to) : (at + (dir < 0 ? 2 : 1)) % 3;
+			setConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, V[at]);
+			return CHANGED;
+		}
 		if (q == -2) return QUIT_GAME;
+		if (q == -5) { dropOpen(); return MOVED; }
+		if (q == -4)
+		{
+			// the screenshot: the quick menu closed first, the tool waits a moment so it is off the screen (both
+			// screens to /data/screenshots, as the panels show them: the game's, or the menu's)
+			const char* tool = getenv("BANANA_SCREENSHOT");
+			// (BananaOS's own image, the menu on the panels itself: the menu's own picture of both screens, screenshot.h -
+			// grim has no compositor to ask there. ROCKNIX's sway, BANANA_ROCKNIX: the tool, which sees a game's too)
+			if (!(tool && *tool) && !getenv("BANANA_ROCKNIX") && screenshot) { close(); screenshot(); return CLOSED; }
+			quickSpawn(tool && *tool ? tool : "/usr/libexec/banana/screenshot", "0.3");
+			close();
+			return SCREENSHOT;
+		}
+		if (q == -3)
+		{
+			// Power off: the first press arms it (the tile says so), the second turns the handheld off
+			if (armed == QUICK_POWER_ARMED) { armed = -1; return POWEROFF; }
+			armed = QUICK_POWER_ARMED;
+			return CHANGED;
+		}
 		if (q < 0)
 		{
-			// the game's performance mode: saved for it (main.cpp applies it again as the game goes on)
+			// the game's performance mode: saved for it (main.cpp applies it again as the game goes on); outside a game
+			// the default for the games (banana-perf at each one's start, as for a game's own)
 			int at = to >= 0 ? std::min(4, to) : (qPerf + dir + 5) % 5;
 			if (at == qPerf) return NONE;
 			qPerf = at;
-			setPerGame("per-game-perf.conf", gRomFile, QUICK_PERF_VALUES[qPerf]);
+			if (gRomFile.empty()) setConfValue(data + "/settings.conf", "default_perf", QUICK_PERF_VALUES[qPerf]);
+			else setPerGame("per-game-perf.conf", gRomFile, QUICK_PERF_VALUES[qPerf]);
 			return CHANGED;
 		}
 		Item& it = items[q];
@@ -157,6 +354,7 @@ namespace banana
 
 	Settings::Result Settings::pressQuick(Key k)
 	{
+		if (qDrop) return pressDrop(k);
 		const int n = (int)qRows.size();
 		if (qBoard && n > 0)
 		{
@@ -176,6 +374,7 @@ namespace banana
 			}
 			if (to == qSel) return NONE;
 			qSel = to;
+			armed = -1;
 			return MOVED;
 		}
 		switch (k)
@@ -183,6 +382,7 @@ namespace banana
 		case Key::UP: case Key::DOWN:
 			if (n < 2) return NONE;
 			qSel = (qSel + (k == Key::UP ? -1 : 1) + n) % n;
+			armed = -1;
 			return MOVED;
 		case Key::LEFT: case Key::L: return quickStep(qSel, -1);
 		case Key::RIGHT: case Key::R: case Key::A: return quickStep(qSel, 1);
@@ -191,37 +391,104 @@ namespace banana
 		}
 	}
 
+	int Settings::quickSliderAt(float x, float y) const
+	{
+		const int ns = quickSliders();
+		const QBoard bd(ns, (int)qRows.size() - ns);
+		const float u = shift.u1, k = qPx > 0 ? qPx : px(1);	// (the scale the board was drawn at)
+		for (int i = 0; i < ns; i++)
+		{
+			const QRect r = bd.slider(i);
+			if (x >= 18 + (r.x - QB_X) * k && x < 18 + (r.x - QB_X + r.w) * k && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u) return i;
+		}
+		return -1;
+	}
+
+	int Settings::quickTileAt(float x, float y) const
+	{
+		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
+		const QBoard bd(ns, nt);
+		const float u = shift.u1, k = qPx > 0 ? qPx : px(1);
+		for (int i = 0; i < nt; i++)
+		{
+			const QRect r = bd.tile(i);
+			if (x >= 18 + (r.x - QB_X) * k && x < 18 + (r.x - QB_X + r.w) * k && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u) return i;
+		}
+		return -1;
+	}
+
+	float Settings::quickFrac(int slider, float x) const
+	{
+		const QRect r = QBoard(quickSliders(), 0).slider(slider);
+		const float k = qPx > 0 ? qPx : px(1);
+		return std::min(1.0f, std::max(0.0f, (x - 18) / (r.w * k)));
+	}
+
+	int Settings::quickLevel(int slider, float f) const
+	{
+		const Item& it = items[qRows[slider]];
+		const int n = (int)it.values.size();
+		return it.kind == Item::BRIGHTNESS ? brightnessAt(it, f) : (int)std::lround(f * (n - 1));	// (a brightness: the step nearest, the Thor's 1% to 9% too)
+	}
+
+	// the finger on a dragged slider at x (page units): the plate follows it, and the level where it is now is live
+	bool Settings::quickDragTo(float x)
+	{
+		if (qDrag < 0 || qDrag >= quickSliders()) return false;
+		const float f = quickFrac(qDrag, x);
+		const int to = quickLevel(qDrag, f);
+		const bool moved = f != qDragFrac;
+		qDragFrac = f;
+		if (to != qDragAt) { qDragAt = to; levelLive(items[qRows[qDrag]], to); }
+		return moved;
+	}
+
+	bool Settings::touchMove(float x, float y)
+	{
+		if (!mOpen || page != QUICK || !qBoard || qDrag < 0) return false;
+		shift.untouch(x, y);
+		return quickDragTo(x / s);
+	}
+
 	Settings::Result Settings::touchQuick(float cx, float cy)
 	{
 		(void)cy;
+		const int drag = qDrag;
+		qDrag = -1;
+		if (qDrop)
+		{
+			if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { dropShut(); return MOVED; }
+			return touchDrop(downX, downY);
+		}
 		// B's chip closes it
-		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { close(); return CLOSED; }
+		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { levelLiveDone(); close(); return CLOSED; }
 		if (qBoard)
 		{
-			// the board: a slider's level where the finger lifted, a choice one on
-			const int ns = quickSliders(), nt = (int)qRows.size() - ns;
-			const QBoard bd(ns, nt);
-			const float u = shift.u1;
-			auto in = [&](const QRect& r, float x, float y) { return x >= 18 + px(r.x - QB_X) && x < 18 + px(r.x - QB_X + r.w) && y >= (r.y + 14) * u && y < (r.y + r.h + 14) * u; };
-			for (int i = 0; i < ns; i++)
+			// the board: a slider's level where the finger lifted (dragged there, it has been live on the way), a choice
+			// one on
+			const int i = drag >= 0 ? drag : quickSliderAt(downX, downY);
+			if (i >= 0)
 			{
-				const QRect r = bd.slider(i);
-				if (!in(r, downX, downY)) continue;
 				qSel = i;
-				const Item& it = items[qRows[i]];
-				const int n = (int)it.values.size();
-				const float f = std::min(1.0f, std::max(0.0f, (cx - 18) / px(r.w)));
-				const int to = it.kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+				levelLiveDone();
+				Item& it = items[qRows[i]];
+				const int to = quickLevel(i, quickFrac(i, cx));
+				if (to == it.at && drag >= 0 && qDragAt != it.at)
+				{
+					// (back where it started: the level the drag left live put back)
+					save(it);
+					return CHANGED;
+				}
 				const Result res = quickStep(i, 0, to);
 				return res == NONE ? MOVED : res;
 			}
-			for (int i = 0; i < nt; i++)
-				if (in(bd.tile(i), downX, downY))
-				{
-					qSel = ns + i;
-					const Result res = quickStep(qSel, 1);
-					return res == NONE ? MOVED : res;
-				}
+			const int t = quickTileAt(downX, downY);
+			if (t >= 0)
+			{
+				qSel = quickSliders() + t;
+				const Result res = quickStep(qSel, 1);
+				return res == NONE ? MOVED : res;
+			}
 			return NONE;
 		}
 		const int r = (int)std::floor((downY - qY) / qPitch);
@@ -236,7 +503,7 @@ namespace banana
 			const int n = (int)items[q].values.size();
 			float f = std::min(1.0f, std::max(0.0f, (cx - Q_SLIDER_X) / Q_SLIDER_W));
 			// (as drawn: a brightness's ten steps 10% to 100%, a volume's 0% to 100%)
-			int to = items[q].kind == Item::BRIGHTNESS ? std::max(0, (int)std::lround(f * n) - 1) : (int)std::lround(f * (n - 1));
+			int to = items[q].kind == Item::BRIGHTNESS ? brightnessAt(items[q], f) : (int)std::lround(f * (n - 1));
 			Result res = quickStep(r, 0, to);
 			return res == NONE ? MOVED : res;
 		}
@@ -302,7 +569,14 @@ namespace banana
 			std::string label, value;
 			bool slider = false;
 			float frac = 0;
+			if (q == -8) { label = "Refresh rate"; const std::string v = perGame("per-game-refresh.conf", gRomFile); value = v.empty() ? "System's" : v + " Hz"; } else
+			if (q == -7) { label = "Bottom screen"; const std::string v = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); value = v == "on" ? "Lit" : v == "off" ? "Dark" : "Auto"; } else
+			if (q == -9) { label = "Screenshot"; value = ""; } else
+			if (q == -6) { label = "Game profile"; value = "Fan, lights, screens"; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = ""; }
+			else if (q == -3) { label = "Power off"; value = armed == QUICK_POWER_ARMED ? "Press again" : ""; }
+			else if (q == -4) { label = "Screenshot"; value = ""; }
+			else if (q == -5) { label = "Running"; value = runningValue(); }
 			else if (q < 0) { label = "Performance"; value = QUICK_PERF_NAMES[qPerf]; }
 			else
 			{
@@ -312,7 +586,7 @@ namespace banana
 				slider = it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME;
 				const int n = (int)it.values.size();
 				frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-				if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+				if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
 			}
 			if (mat)
 			{
@@ -320,7 +594,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = q == -2 ? "quit" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : q == -5 ? "running" : q == -9 ? "screenshot" : q == -6 ? "sliders" : q == -7 ? "bottom_screen" : q == -8 ? "refresh" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -354,10 +628,16 @@ namespace banana
 				arrow(false, 568 - vw - 2 - std::round(13 / 2.0f + 1), ty0 + 3, sub);
 			}
 		}
-		float bw = faceWidth("B", "Close");
-		face("B", "Close", 18, bw, chipY);
-		float cw = faceWidth("A", "Change");
-		face("A", "Change", 622 - cw, cw, chipY);
+		if (qDrop)
+		{
+			int at = 0;
+			for (int r = 0; r < (int)qRows.size(); r++) if (qRows[r] == -5) at = r;
+			renderDrop(18, qY + at * qPitch, 604, rh, 18, qY, 604, chipY - 10 - qY);
+		}
+		float bw = faceWidth("B", qDrop ? "Back" : "Close");
+		face("B", qDrop ? "Back" : "Close", 18, bw, chipY);
+		float cw = faceWidth("A", qDrop ? "Choose" : "Change");
+		face("A", qDrop ? "Choose" : "Change", 622 - cw, cw, chipY);
 		be->endScreen();
 	}
 
@@ -388,12 +668,14 @@ namespace banana
 	void Settings::renderQuickBoard(float chipY)
 	{
 		SPal p = pal(light);
+		qPx = px(1);	// (for the touches: px() is only this scale while the screen is begun)
 		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
 		const QBoard bd(ns, nt);
 		const float u = shift.u1;
 		auto bx = [&](float v) { return 18 + px(v - QB_X); };
 		auto by = [&](float v) { return (v + 14) * u; };
 		const Color ink2 = mcol("ink2"), dim = mcol("dim");
+		float runTile[4] = { 0, 0, 0, 0 };	// (the Running tile, where its dropdown comes from)
 		auto stat = [&](const char* k) { auto it = qStats.find(k); return it == qStats.end() ? std::string() : it->second; };
 		auto num = [&](const char* k, double& v) { const std::string s = stat(k); if (s.empty()) return false; v = atof(s.c_str()); return true; };
 
@@ -431,13 +713,16 @@ namespace banana
 			const QRect r = bd.slider(i);
 			const int n = (int)it.values.size();
 			float frac = n > 1 ? (float)std::max(0, it.at) / (n - 1) : 0;
-			if (it.kind == Item::BRIGHTNESS) frac = n > 0 ? (float)(std::max(0, it.at) + 1) / n : 0;	// (10% is its lowest)
+			if (it.kind == Item::BRIGHTNESS) frac = it.at >= 0 && it.at < n ? atoi(it.values[it.at].c_str()) / 1000.0f : 0;	// (its level: 10%, or the Thor's 1%, its lowest)
+			const bool dragged = qDrag == i && qDragAt >= 0 && qDragAt < n;
+			if (dragged) frac = qDragFrac;	// (under the finger, not in steps)
+			const int at = dragged ? qDragAt : it.at;
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u, in = px(8);
 			mpaint(on ? "rowsel" : "row", x, y, w, h);
 			const float fw = std::max(frac > 0 ? px(56) : 0.0f, (w - 2 * in) * frac);
 			if (fw > 0) mpaint("qfill", x + in, y + in, fw, h - 2 * in);
 			const std::string label = it.key == "top" ? "Top screen" : it.key == "bottom" ? "Bottom screen" : it.label;
-			const std::string value = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
+			const std::string value = at >= 0 && at < (int)it.names.size() ? it.names[at] : "";
 			const float z = px(32), ty = y + (h - z * 1.2f) / 2, lx = x + in + px(24);
 			// (the name in the slot's ink, and over the plate in the plate's)
 			textWith(label, IM, "|im", z, lx, ty, p.ink);
@@ -464,7 +749,25 @@ namespace banana
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u;
 			std::string label, value, g = "sliders";
 			bool lit = true;	// (set to something: its icon on the plate, as the reference's switched-on tiles)
+			if (q == -8) { label = "Refresh rate"; const std::string v = perGame("per-game-refresh.conf", gRomFile); value = v.empty() ? "System's" : v + " Hz"; g = "fast"; lit = !v.empty(); } else
+			if (q == -7) { label = "Bottom screen"; const std::string v = getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); value = (v == "on" ? "Lit" : v == "off" ? "Dark" : "Auto"); g = "toggle"; lit = v != "auto"; } else
+			if (q == -9) { label = "Screenshot"; value = "Both screens"; g = "save"; lit = false; } else
+			if (q == -6) { label = "Game profile"; value = "This game's"; g = "sliders"; lit = false; } else	// (stream B)
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
+			else if (q == -3)
+			{
+				label = "Power off";
+				const bool a = armed == QUICK_POWER_ARMED;
+				value = a ? "Press again" : "Turns it off";
+				g = hasGlyph("power", 32) ? "power" : "poweroff";
+				lit = a;
+			}
+			else if (q == -4) { label = "Screenshot"; value = "Both screens"; g = hasGlyph("camera", 32) ? "camera" : "file"; lit = false; }
+			else if (q == -5)
+			{
+				label = "Running"; value = runningValue(); g = hasGlyph("list", 32) ? "list" : "open"; lit = !dropApps().empty();
+				runTile[0] = x; runTile[1] = y; runTile[2] = w; runTile[3] = h;
+			}
 			else if (q < 0) { label = "Game mode"; value = QUICK_PERF_NAMES[qPerf]; g = "rocket"; lit = qPerf != 0; if (!qPerf) value = "System's"; }
 			else
 			{
@@ -472,7 +775,9 @@ namespace banana
 				value = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
 				const std::string v = it.at >= 0 && it.at < (int)it.values.size() ? it.values[it.at] : "";
 				label = it.key == "leds_level" ? "Light level" : it.label;
-				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" : "sliders";
+				g = it.key == "fan" ? "fan" : it.key == "leds" ? "ring" : it.key == "leds_level" ? "sun" : it.key == "leds_effect" ? "motion" :
+					it.key == "wifi" ? "wifi" : it.key == "bluetooth" ? (hasGlyph("bluetooth", 32) ? "bluetooth" : "toggle") : "sliders";
+				if (it.key == "night_light") g = "sun";	// (stream A: Night light's tile)
 				lit = v != "off" && v != "none";
 				if (it.key == "fan")
 				{
@@ -561,9 +866,265 @@ namespace banana
 			textWith(m.value, IM, "|im", px(40), lx, y + px(40), p.ink);
 			textWith(m.detail, IR, "|ir", px(22), lx, y + h - px(16) - px(22) * 1.2f, dim);
 		}
-		float bw = faceWidth("B", "Close");
-		face("B", "Close", 18, bw, chipY);
-		float cw = faceWidth("A", "Change");
-		face("A", "Change", 622 - cw, cw, chipY);
+		// the Running tile's dropdown over the board: from the sliders' top down to the meters' end at most
+		if (qDrop)
+		{
+			const size_t n = std::max<size_t>(1, dropApps().size());
+			const float hd = std::min(968.0f - 24 - QB_SL_Y, 96 + n * 136.0f + 16);
+			renderDrop(runTile[0], runTile[1], runTile[2], runTile[3], bx(QB_X), by(QB_SL_Y), px(QB_W), hd * u);
+		}
+		float bw = faceWidth("B", qDrop ? "Back" : "Close");
+		face("B", qDrop ? "Back" : "Close", 18, bw, chipY);
+		float cw = faceWidth("A", qDrop ? "Choose" : "Change");
+		face("A", qDrop ? "Choose" : "Change", 622 - cw, cw, chipY);
+	}
+
+	// ---- the Running tile's dropdown ----------------------------------------------------------------------------------
+	// the programs in the background (apps.h; the apps tool's list): each one's icon, name and where it is, and four
+	// actions: Top and Bottom bring it to that screen full screen (the quick menu closes first: main runs the tool after
+	// the sheet is gone), Hide puts it on a workspace no screen shows (it goes on running: Discord's voice too), Close ends it
+	// (a second press, as Power off). It drops down from the tile with the sheet's spring and goes back up with its hop.
+
+	std::vector<apps::App> Settings::dropApps() const
+	{
+		std::vector<apps::App> l;
+		if (!appPoll) return l;
+		l = appPoll->list();
+		for (apps::App& a : l) if (qClosing.count(a.id)) a.where = "closing";
+		return l;
+	}
+
+	std::string Settings::runningValue() const
+	{
+		const std::vector<apps::App> l = dropApps();
+		if (l.empty()) return lang::tr("Nothing");
+		if (l.size() == 1) return l[0].name;
+		std::string t = lang::tr("{n} apps");
+		const size_t at = t.find("{n}");
+		if (at != std::string::npos) t.replace(at, 3, std::to_string(l.size()));
+		return t;
+	}
+
+	float Settings::dropShown() const
+	{
+		if (!qDrop) return 0;
+		if (qShutting) return qDropShut < 0 ? 1 : sheetDownAt(std::min(1.0, (now - qDropShut) / SHEET_DOWN_MS));
+		return qDropAt < 0 ? 0 : sheetUpAt(std::min(1.0, (now - qDropAt) / SHEET_UP_MS));
+	}
+
+	void Settings::dropOpen()
+	{
+		qDrop = true;
+		qDropAt = -1;
+		qShutting = false;
+		qDropArm = -1;
+		qDropHits.clear();
+		const std::vector<apps::App> l = dropApps();
+		// (on the one shown now, else the first; its action the other screen: the one switch a player wants most)
+		qDropSel = 0;
+		for (int i = 0; i < (int)l.size(); i++) if (l[i].where == "top" || l[i].where == "bottom") { qDropSel = i; break; }
+		qDropAct = !l.empty() && l[qDropSel].where == "top" ? 1 : 0;
+		if (appPoll) appPoll->soon(now);
+		if (log) log("quick menu: the Running list (" + std::to_string(l.size()) + ")");
+	}
+
+	void Settings::dropShut()
+	{
+		if (!qDrop || qShutting) return;
+		qShutting = true;
+		qDropShut = -1;
+		qDropArm = -1;
+	}
+
+	Settings::Result Settings::pressDrop(Key k)
+	{
+		if (qShutting) return NONE;	// (on its way up: nothing more)
+		const int n = (int)dropApps().size();
+		switch (k)
+		{
+		case Key::B: dropShut(); return MOVED;
+		case Key::UP: case Key::DOWN:
+			if (n < 2) return NONE;
+			qDropSel = (qDropSel + (k == Key::UP ? n - 1 : 1)) % n;
+			qDropArm = -1;
+			return MOVED;
+		case Key::LEFT: case Key::RIGHT:
+		{
+			const int to = std::max(0, std::min(3, qDropAct + (k == Key::LEFT ? -1 : 1)));
+			if (to == qDropAct) return NONE;
+			qDropAct = to;
+			qDropArm = -1;
+			return MOVED;
+		}
+		case Key::A: return dropAct(qDropSel, qDropAct);
+		default: return NONE;
+		}
+	}
+
+	Settings::Result Settings::touchDrop(float x, float y)
+	{
+		if (qShutting) return NONE;
+		for (const QHit& h : qDropHits)
+			if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h)
+			{
+				if (h.act < 0) { if (qDropSel == h.row) return NONE; qDropSel = h.row; qDropArm = -1; return MOVED; }
+				qDropSel = h.row;
+				qDropAct = h.act;
+				const Result r = dropAct(h.row, h.act);
+				return r == NONE ? MOVED : r;
+			}
+		// (a tap outside it: back to the board)
+		if (x >= qDropRect[0] && x < qDropRect[0] + qDropRect[2] && y >= qDropRect[1] && y < qDropRect[1] + qDropRect[3]) return NONE;
+		dropShut();
+		return MOVED;
+	}
+
+	Settings::Result Settings::dropAct(int row, int act)
+	{
+		const std::vector<apps::App> l = dropApps();
+		if (row < 0 || row >= (int)l.size() || act < 0 || act > 3) return NONE;
+		const apps::App& a = l[row];
+		if (a.where == "closing") return NONE;
+		if (act == 3)
+		{
+			// Close: the first press arms it, the second ends the program (its windows off the screens at once, SIGTERM,
+			// SIGKILL after 5 s: the tool, in the background); the list says Closing until it has gone
+			if (qDropArm != row) { qDropArm = row; return CHANGED; }
+			qDropArm = -1;
+			apps::spawn(apps::closeCmd(a.id));
+			qClosing.insert(a.id);
+			if (appPoll) appPoll->soon(now, 300);
+			if (log) log("quick menu: close " + a.id);
+			return CHANGED;
+		}
+		qDropArm = -1;
+		if (act == 2)
+		{
+			if (a.where != "top" && a.where != "bottom") return NONE;	// (hidden already, or no window)
+			appCmd = apps::hideCmd(a.id);
+		}
+		else
+		{
+			if (a.where == "starting") return NONE;	// (no window to show yet)
+			const char* scr = act == 0 ? "top" : "bottom";
+			appCmd = apps::showCmd(a.id, scr);
+			// (the screen it starts on next time: the last one picked)
+			setConfValue(data + "/settings.conf", "app_screen." + a.id, scr);
+		}
+		if (log) log("quick menu: " + std::string(act == 2 ? "hide " : act == 0 ? "top screen " : "bottom screen ") + a.id);
+		qDrop = false;
+		close();
+		return APP_SWITCH;
+	}
+
+	std::string Settings::runningState() const
+	{
+		std::string r = qDrop ? (qShutting ? "closing" : "open") : "closed";
+		r += " sel=" + std::to_string(qDropSel) + " act=" + std::to_string(qDropAct) + (qDropArm >= 0 ? " armed=" + std::to_string(qDropArm) : "");
+		for (const apps::App& a : dropApps()) r += " | " + a.id + ":" + a.name + ":" + a.where;
+		return r;
+	}
+
+	// fx..fh: the tile it comes from, x..h: where it is open (page units). It is drawn whole at its place, the part of it
+	// that has come out of the tile shown (a clip from the tile's box to its own); past its place in the spring it dips
+	// a little lower and comes back
+	void Settings::renderDrop(float fx, float fy, float fw, float fh, float x, float y, float w, float h)
+	{
+		SPal p = pal(light);
+		const bool mat = material();
+		const float f = dropShown(), fc = std::min(1.0f, f), dip = f > 1 ? (f - 1) * h * 0.25f : 0;
+		const float cx = fx + (x - fx) * fc, cy = fy + (y - fy) * fc, cw = fw + (w - fw) * fc, ch = fh + (h - fh) * fc;
+		qDropRect[0] = x; qDropRect[1] = y; qDropRect[2] = w; qDropRect[3] = h;
+		qDropHits.clear();
+		if (ch <= 0 || cw <= 0) return;
+		y += dip;
+		be->pushClip(X(cx), X(cy + dip), X(cw), X(ch));
+		const std::vector<apps::App> l = dropApps();
+		const float u = mat ? shift.u1 : 1;
+		auto W = [&](float v) { return mat ? px(v) : v * 604 / 1112; };	// (the board's design px across)
+		auto H = [&](float v) { return mat ? v * u : v * 0.42f; };			// (and down)
+		auto say = [&](const std::string& t, bool medium, float design, float tx, float ty, const Color& c, bool measure = false)
+		{
+			if (mat) return textWith(t, medium ? IM : IR, medium ? "|im" : "|ir", px(design), tx, ty, c, false, 0, measure);
+			return text(t, medium, design * 0.6f, tx, ty, c, false, 0, measure);
+		};
+		auto cut = [&](std::string t, bool medium, float design, float room)
+		{
+			if (say(t, medium, design, 0, 0, p.ink, true) <= room) return t;
+			while (t.size() > 3 && say(t + "...", medium, design, 0, 0, p.ink, true) > room) { t.pop_back(); while (!t.empty() && ((unsigned char)t.back() & 0xc0) == 0x80) t.pop_back(); }
+			return t + "...";
+		};
+		const Color ink2 = mat ? mcol("ink2") : p.muted;
+		if (mat) mpaint("card", x, y, w, h); else box("bubble", false, x, y, w, h);
+		// the header: the list's name, and what the actions do
+		say("Running", true, 32, x + W(32), y + H(26), p.ink);
+		{
+			const std::string sub = l.empty() ? "" : lang::tr("Keeps running while you play");
+			const float sw = say(sub, false, 24, 0, 0, ink2, true);
+			say(sub, false, 24, x + w - W(32) - sw, y + H(32), ink2);
+		}
+		const float top = y + H(96), rh = H(136), room = h - H(96) - H(16);
+		if (l.empty())
+		{
+			say(cut(lang::tr("Nothing runs in the background"), true, 28, w - W(64)), true, 28, x + W(32), top + H(8), p.ink);
+			say(cut(lang::tr("Apps such as Discord stay open here while you play"), false, 24, w - W(64)), false, 24, x + W(32), top + H(56), ink2);
+			be->popClip();
+			return;
+		}
+		const int vis = std::max(1, (int)(room / rh)), n = (int)l.size();
+		const int first = std::max(0, std::min(qDropSel - vis + 1, n - vis));
+		static const char* const ACTS[] = { "Top", "Bottom", "Hide", "Close" };
+		const float chipW = W(150), gap = W(12), chipH = H(64);
+		for (int i = first; i < n && i < first + vis; i++)
+		{
+			const apps::App& a = l[i];
+			const bool on = i == qDropSel;
+			const float ry = top + (i - first) * rh, rx = x + W(16), rw = w - W(32), rhh = rh - H(12);
+			if (mat) mpaint(on ? "rowsel" : "row", rx, ry, rw, rhh); else box(on ? "pick" : "slot", on, rx, ry, rw, rhh);
+			qDropHits.push_back({ rx, ry, rw, rhh, i, -1 });
+			// the icon: the app's picture, else a tile with the open glyph
+			const float is = W(64), ix = rx + W(20), iy = ry + (rhh - is) / 2;
+			bool pic = false;
+			if (!a.icon.empty())
+			{
+				auto it = cache.find("appicon:" + a.icon);
+				if (it == cache.end())
+				{
+					rnds::Bitmap b = rnds::decodeFile(a.icon);
+					Cached c;
+					if (!b.empty() && !b.alpha) { c.tex = be->upload(b, true); c.w = (float)b.w / std::max(1, b.h); }
+					it = put("appicon:" + a.icon, c, b);
+				}
+				Cached& c = keep(it);
+				if (c.tex) { be->draw(c.tex, X(ix), X(iy), X(is), X(is), Color(1, 1, 1)); pic = true; }
+			}
+			if (!pic)
+			{
+				const bool shown = a.where == "top" || a.where == "bottom";
+				if (mat) mpaint(shown ? "iconOn" : "icon", ix, iy, is, is); else box("slot", false, ix, iy, is, is);
+				glyph("open", 32, ix + (is - W(32)) / 2, iy + (is - W(32)) / 2, mat ? (shown ? mcol("plateSub") : mcol("iconInk")) : p.ink);
+			}
+			const std::string where = a.where == "top" ? "On the top screen" : a.where == "bottom" ? "On the bottom screen" :
+				a.where == "hidden" ? "In the background" : a.where == "starting" ? "Starting..." : a.where == "closing" ? "Closing..." : "No window";
+			const float lx = ix + is + W(20), cx0 = rx + rw - W(16) - 4 * chipW - 3 * gap, nroom = cx0 - W(16) - lx;
+			say(cut(a.name, true, 28, nroom), true, 28, lx, ry + rhh / 2 - H(40), !mat && on ? p.onPick : p.ink);
+			say(cut(lang::tr(where), false, 22, nroom), false, 22, lx, ry + rhh / 2 + H(4), !mat && on ? p.onPick : ink2);	// (on the list look's pick: its ink)
+			// the actions: the one selected on the plate (Close armed: the danger plate, "Press again"), the screen it is
+			// on now lit as chosen
+			for (int k = 0; k < 4; k++)
+			{
+				const float kx = cx0 + k * (chipW + gap), ky = ry + (rhh - chipH) / 2;
+				const bool sel = on && qDropAct == k, armedHere = k == 3 && qDropArm == i;
+				const bool here = (k == 0 && a.where == "top") || (k == 1 && a.where == "bottom") || (k == 2 && a.where == "hidden");
+				if (mat) mpaint(armedHere ? "danger" : sel ? "kbkeyOn" : here ? "raised" : "kbkey", kx, ky, chipW, chipH);
+				else box(sel || armedHere ? "pick" : "slot", sel || armedHere, kx, ky, chipW, chipH);
+				const std::string t = cut(lang::tr(armedHere ? "Press again" : ACTS[k]), true, 22, chipW - W(12));
+				const Color c = armedHere ? (mat ? mcol("dangerInk") : p.onPick) : sel ? (mat ? mcol("stateInk") : p.onPick) : here ? p.ink : ink2;
+				const float tw = say(t, true, 22, 0, 0, c, true);
+				say(t, true, 22, kx + (chipW - tw) / 2, ky + (chipH - H(22) * 1.2f) / 2, c);
+				qDropHits.push_back({ kx, ky, chipW, chipH, i, k });
+			}
+		}
+		be->popClip();
 	}
 }

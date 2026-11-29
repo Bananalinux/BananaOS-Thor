@@ -42,11 +42,54 @@ run off 1; run off 1; run on 1; [ "$(cat "$T/thor/class/backlight/ae94000.dsi.0/
 mv "$T/data/backlight.kept" "$T/data/backlight"
 echo 1 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; run restore
 [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 3276 ] || bad "restore"
+# the menu's idle dim (ROCKNIX: no bananad): both screens to 30% of their level now, back as they were at undim; the
+# levels before kept in its marker, not in banana/backlight (the user's brightness untouched); a second dim doesn't
+# take the dimmed level for the user's. A screen off (a game's unused one) stays off
+TOPF=$T/thor/class/backlight/ae96000.dsi.0/brightness; BOTF=$T/thor/class/backlight/ae94000.dsi.0/brightness
+kept=$(cat "$T/data/backlight"); echo 3000 > "$TOPF"; echo 1000 > "$BOTF"
+run dim 30; [ "$(cat "$TOPF") $(cat "$BOTF")" = "900 300" ] || bad "dim 30: $(cat "$TOPF") $(cat "$BOTF")"
+run dim 30; [ "$(cat "$TOPF") $(cat "$BOTF")" = "900 300" ] || bad "dim twice: $(cat "$TOPF") $(cat "$BOTF")"
+[ "$(cat "$T/data/backlight")" = "$kept" ] || bad "dim changed banana/backlight: $(cat "$T/data/backlight")"
+run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim: $(cat "$TOPF") $(cat "$BOTF")"
+[ -e "$T/run/backlight-dim" ] && bad "undim left its marker"
+run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim with nothing dimmed"
+echo 0 > "$BOTF"; run dim 30; run undim; [ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 0" ] || bad "a screen off was lit: $(cat "$TOPF") $(cat "$BOTF")"
+run dim x 2>/dev/null && bad "dim x taken"
+# a level the panel already has isn't written again (the Thor's top is a command-mode panel: each write is a DSI
+# command while it takes frames, and one before a wedge on 2026-11-23): restore at every menu start writes nothing when
+# the panels already show the kept levels (a read-only file stands in for a write that must not happen)
+echo "800 300" > "$T/data/backlight"
+echo 3276 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; echo 614 > "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+chmod 444 "$T/thor/class/backlight/ae96000.dsi.0/brightness" "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+out=$(run restore 2>&1) || bad "restore with the levels already shown failed: $out"
+[ -z "$out" ] || bad "restore wrote a level the panel had: $out"
+chmod 644 "$T/thor/class/backlight/ae96000.dsi.0/brightness" "$T/thor/class/backlight/ae94000.dsi.0/brightness"
+# a screen the profile keeps steady (BANANA_BACKLIGHT_STEADY: the Thor's top, "0") is left alone by the menu's idle
+# dim and undim; the other screen dims as before
+echo 3000 > "$TOPF"; echo 1000 > "$BOTF"; rm -f "$T/run/backlight-dim"
+printf 'HW_SERVICES=systemd\nBANANA_BACKLIGHT_STEADY=0\n' > "$T/hw.conf"
+chmod 444 "$TOPF"
+out=$(run dim 30 2>&1); [ -z "$out" ] || bad "dim wrote the steady top: $out"
+[ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 300" ] || bad "dim with the top steady: $(cat "$TOPF") $(cat "$BOTF")"
+out=$(run undim 2>&1); [ -z "$out" ] || bad "undim wrote the steady top: $out"
+[ "$(cat "$TOPF") $(cat "$BOTF")" = "3000 1000" ] || bad "undim with the top steady: $(cat "$TOPF") $(cat "$BOTF")"
+chmod 644 "$TOPF"
+printf 'HW_SERVICES=systemd\n' > "$T/hw.conf"
 # the RG DS: backlight0 and backlight1 under no DSI host, backlight1 the top
 mk "$T/rgds" backlight0 platform/backlight0 255
 mk "$T/rgds" backlight1 platform/backlight1 255
 [ "$(env BANANA_SYS="$T/rgds" sh "$BL" names)" = "backlight1 backlight0" ] || bad "the RG DS's names"
 # the profile's names win
 [ "$(env BANANA_SYS="$T/rgds" BANANA_BACKLIGHT_TOP=a BANANA_BACKLIGHT_BOTTOM=b sh "$BL" names)" = "a b" ] || bad "the profile's names"
+# the boot animation left the top panel dark (banana-bootsplash --dark: its level in $RUN/boot-dark-0): restore lights
+# it again at that level when nothing is kept, the kept level wins when there is one, the mark goes; a top panel lit
+# since keeps its level
+rm -f "$T/data/backlight"; echo 0 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; mkdir -p "$T/run"; echo 500 > "$T/run/boot-dark-0"
+run restore; [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 2048 ] || bad "restore after the boot, nothing kept: $(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")"
+[ -e "$T/run/boot-dark-0" ] && bad "the boot's mark left after restore"
+echo "800 300" > "$T/data/backlight"; echo 0 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; echo 500 > "$T/run/boot-dark-0"
+run restore; [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 3276 ] || bad "restore after the boot, a level kept"
+rm -f "$T/data/backlight"; echo 1000 > "$T/thor/class/backlight/ae96000.dsi.0/brightness"; echo 500 > "$T/run/boot-dark-0"
+run restore; [ "$(cat "$T/thor/class/backlight/ae96000.dsi.0/brightness")" = 1000 ] || bad "restore after the boot changed a lit panel"
 [ $fail = 0 ] && echo "backlight: all passed"
 exit $fail

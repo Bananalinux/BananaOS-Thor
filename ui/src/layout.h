@@ -30,15 +30,17 @@ namespace banana
 		void setLibrary(int sys, int game) override;
 		void dataChanged() override;
 		void trim() override;
+		void quiet() override;
 		View view() const override { return mView; }
 		int systemIndex() const override { return mSys; }
 		int gameIndex() const override { return mGame; }
 		bool press(Button b) override;
 		bool touch(int screen, float x, float y, bool down) override;
 		bool touchMove(int screen, float x, float y) override;
-		void touchCancel() override { mDown = false; }
+		void touchCancel() override { mDown = false; swiped = 0; }
 		void update(double nowMs) override;
 		void render() override;
+		bool renderVideoFrame() override;
 		// the theme's screens.<name>.<top|bottom> drawn into the screen being drawn now (the host's other screens: the
 		// settings' status bar and glow, under the settings' own drawing); false when the theme has none for it
 		bool renderChrome(const std::string& name, int screen);
@@ -55,6 +57,32 @@ namespace banana
 		// the theme's "home": "tabs" on an AYN Thor: system tabs over the games, no home view (the library's Apps collection
 		// goes with it: Library::setTabsHome)
 		bool tabsHome() const;
+		// The game launch animation's hand-over (main.cpp's LaunchFx): a "box3d" element's box as the last frame drew it
+		// (the selected game's case on the Thor OLED's top screen): the screen, where (the backend's units, before its
+		// stage), its picture, and what it was made from (the cover, the case's shape, the pose, the element's size in
+		// px). false: no box drawn last frame (a game with no art, a theme with no box3d element, a box still being made)
+		struct DrawnBox
+		{
+			int screen = -1;
+			float x = 0, y = 0, w = 0, h = 0;
+			rnds::TexPtr tex;
+			std::string src, shape, system;
+			float yaw = 22, pitch = 5, light = 1;
+			int boxW = 0, boxH = 0;
+			std::string title, font;	// (its spine's print: box3d.h's BoxPrint)
+			float turn = 0, scale = 0;	// a sway's pose: turned turn degrees more than yaw, made at scale px a mm (0, 0: the box itself)
+		};
+		bool drawnBox(DrawnBox& out) const;
+		// the launch animation on (main.cpp plays it after the theme's own launch): the theme's "launchFx" hook 1, and
+		// its launch shortened to "launchFxMs" (the press alone; the theme leaves the case in place for the animation),
+		// every cue of it played at its end
+		void setLaunchFx(bool on);
+		bool launchFx() const;
+		// the launch's last frame drawn again (its view, the press done; after the launch the library's own frame is
+		// another: its arrival plays from the press), with the box3d elements (drawnBox then has them) or without them
+		void renderLaunchEnd(bool withBox);
+		// the pictures it keeps, for the headless "mem" op: the fitted pictures, boxes, texts and held ones (count, MB)
+		std::string memReport() const;
 
 		struct Node;
 		struct Impl;
@@ -67,6 +95,11 @@ namespace banana
 		bool mDown = false;
 		float downX = 0, downY = 0;
 		int downScreen = 0;
+		// a swipe along the bottom screen's shelf: where the finger was when the selection last moved, how many games it
+		// moved, and when the finger went down (a quick flick moves one)
+		float swipeX = 0;
+		int swiped = 0;
+		double downAt = 0;
 		std::function<void()> mQueued, mFinished;
 		std::function<void(const std::string&)> mLog;
 		std::vector<std::string> mErrors;

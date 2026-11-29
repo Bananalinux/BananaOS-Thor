@@ -1,5 +1,8 @@
 # Building the AYN Thor's SD card image
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 This is the hand-off for whoever builds the Thor's image, a person or an AI on their own machine. There are two
 images in this repository:
 

@@ -23,7 +23,7 @@
 #   pc-games guess <folder>        that game folder's main program, as scan guesses it
 #   pc-games install <setup.exe>   run an installer (it installs into the prefix's C: drive; "scan" then finds nothing
 #                                  to add: make a .pc for it, or use the Start menu entry it prints)
-#   pc-games steam                 Steam's Windows client in the prefix (installed on the first run): your own library,
+#   pc-games steam                 (only with BANANA_PC_STEAM=1) Steam's Windows client in the prefix (installed on the first run): your own library,
 #                                  downloaded and started by Steam itself
 #   pc-games shell [command]       a shell (or one command) with Wine's environment set, for trying things over SSH
 #   pc-games umount                let go of the image (after the last game)
@@ -36,6 +36,7 @@
 #   preset = compatible | balanced | fast   (optional: how careful Box64's recompiler is; default balanced)
 #   hud  = fps | full                   (optional: DXVK's overlay)
 #   d3d  = dxvk | wined3d               (optional: wined3d for a game DXVK draws wrong; default dxvk)
+#   keys = wasd | arrows                (optional: the pad as a keyboard and the stick as a mouse, game.d/42-mouse)
 #
 # (host tests: BANANA_HW_CONF, BANANA_PC for /data/pc, BANANA_PC_MNT for the mount point, BANANA_PC_ROMS, BANANA_PC_NOMOUNT=1 to use
 # the mount point as a plain folder, BANANA_PC_NOBINFMT=1 to leave the kernel's binfmt alone, BANANA_PC_FETCH for the downloader, BANANA_PC_SUMS for three stand-in archives'
@@ -122,9 +123,18 @@ w() { "$BOX64" "$WINE/bin/wine" "$@"; }
 
 # a game folder's main program, from the roms folder: the biggest .exe that isn't an installer, an uninstaller, a crash
 # reporter or a redistributable
+# (in this order: a program named as the game's folder - DUSK/Dusk.exe -, then the shallowest, then the biggest. The
+# biggest alone took the bonus game in DUSK's Goodies, bigger than the Unity game's small program: the owner's,
+# 2026-11-23)
 guess() {
+    name=$(basename "$1" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')
     find "$1" -type f -iname '*.exe' 2>/dev/null | grep -viE '(unins|setup|install|redist|vcredist|dxsetup|dotnet|crash|report|launcher_helper|ue4prereq|uninst|touchup|cleanup|activation|easyanticheat|battleye|/_commonredist/|/redist/|/support/)' |
-            while IFS= read -r f; do printf '%s\t%s\n' "$(wc -c < "$f")" "$f"; done | sort -rn | head -n 1 | cut -f2- | sed "s|^$ROMS/||"
+            while IFS= read -r f; do
+                b=$(basename "$f" .exe); b=$(basename "$b" .EXE); b=$(printf '%s' "$b" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')
+                [ -n "$name" ] && [ "$b" = "$name" ] && m=0 || m=1
+                d=$(printf '%s' "${f#"$1"}" | tr -cd / | wc -c)
+                printf '%s\t%s\t%s\t%s\n' "$m" "$d" "$(wc -c < "$f")" "$f"
+            done | sort -t "$(printf '\t')" -k1,1n -k2,2n -k3,3rn | head -n 1 | cut -f4- | sed "s|^$ROMS/||"
 }
 
 fetch() {	# fetch <url> <file> <sha256>
@@ -217,7 +227,13 @@ scan)
     # the shelf's own two entries: the setup until it has run, Steam after (run-pc knows them by their "exe")
     if mount_img 2>/dev/null && ready; then
         rm -f "$ROMS/Set up PC games.pc"
-        [ -f "$ROMS/Steam.pc" ] || echo "exe = banana:steam" > "$ROMS/Steam.pc"
+        # (Windows Steam under Wine, a Steam sign-in of its own: only with BANANA_PC_STEAM=1 - the owner, 2026-11-29:
+        # the Steam app is the way; the entry an earlier scan made goes, one the user wrote is left)
+        if [ "$BANANA_PC_STEAM" = 1 ]; then
+            [ -f "$ROMS/Steam.pc" ] || echo "exe = banana:steam" > "$ROMS/Steam.pc"
+        elif [ "$(cat "$ROMS/Steam.pc" 2>/dev/null)" = "exe = banana:steam" ]; then
+            rm -f "$ROMS/Steam.pc"
+        fi
     else
         [ -f "$ROMS/Set up PC games.pc" ] || echo "exe = banana:setup" > "$ROMS/Set up PC games.pc"
     fi
@@ -252,7 +268,7 @@ get)
 set)
     # set <file.pc> <key> [value]
     [ -f "$2" ] && [ -n "$3" ] || die "usage: pc-games set <file.pc> <key> [value]"
-    case $3 in exe|args|env|d3d|preset|hud|steam) ;; *) die "no such setting: $3" ;; esac
+    case $3 in exe|args|env|d3d|preset|hud|steam|keys) ;; *) die "no such setting: $3" ;; esac
     { grep -v "^[[:space:]]*$3[[:space:]]*=" "$2"; if [ -n "$4" ]; then printf '%s = %s\n' "$3" "$4"; fi; } > "$2.new" && mv "$2.new" "$2"
     ;;
 exes)
@@ -321,6 +337,7 @@ install)
     find "$WINEPREFIX/drive_c/users" -iname '*.lnk' -newer "$WINEPREFIX/system.reg" 2>/dev/null | sed 's/^/installed: /'
     ;;
 steam)
+    [ "$BANANA_PC_STEAM" = 1 ] || die "Windows Steam is off (the Steam app is the way: BANANA_PC_STEAM=1 turns it on)"
     mount_img && ready || die "PC games aren't set up yet"
     binfmt; wine_env
     S="$WINEPREFIX/drive_c/Program Files (x86)/Steam/steam.exe"

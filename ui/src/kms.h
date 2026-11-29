@@ -1,4 +1,5 @@
 #pragma once
+#include "presentfull.h"
 #include <vector>
 // banana-ui: both panels through KMS, with no compositor and no GPU. Each panel gets two dumb scanout buffers;
 // present() copies the part that changed into the hidden one and flips to it on the next vblank.
@@ -7,6 +8,7 @@
 #include "colors.h"
 #include "damage.h"
 #include "panelfit.h"
+#include "nightlight.h"
 
 namespace banana
 {
@@ -39,6 +41,16 @@ namespace banana
 		int screenHeight(int s) const { return CH[s] ? CH[s] : H; }
 		// the screens are a compositor's windows (SDL2: Wayland under sway, on ROCKNIX; kms_sdl.cpp), not the panels
 		bool compositor() const { return sdl; }
+		// (a compositor's windows) a lease made after holdWindows() leaves the leased screens' windows up until
+		// releaseWindows(): the game launch animation's last part goes on over the game's start, its windows coming up
+		// over the menu's when it is ready. Nothing changes on the panels (KMS: a lease takes its screens at once)
+		void holdWindows() { holdWin = sdl; }
+		void releaseWindows();
+		// a monitor on the USB-C port showing the top screen (BananaOS's own image, KMS; BANANA_EXTERNAL=off: never)
+		bool external() const { return ext != nullptr; }
+		// a monitor plugged in or out while the menu runs (connected: screens.h's dpConnected, looked at every few
+		// seconds): opened or closed; true when that changed (the caller draws the top screen in full again)
+		bool checkExternal(bool connected);
 		// a window was uncovered or resized (SDL): the menu draws everything again; true once per event
 		bool takeExposed() { bool e = exposed; exposed = false; return e; }
 		// SDL rather than KMS for this run (BANANA_DISPLAY, WAYLAND_DISPLAY; false without SDL=1)
@@ -51,6 +63,36 @@ namespace banana
 		int failedFlips = 0, failedSets = 0;	// page flips refused, and of those not put up by a modeset either (no master)
 		// the composed screens (rows of width() words) and what changed on each since the last present
 		bool present(const uint32_t* const screens[2], const Damage dmg[2]);
+		// Night light (nightlight.h): screen s's picture tinted as present() copies it out (none: no pass at all). A
+		// change needs the whole screen presented again (the caller invalidates its canvas). tintPasses: the screens
+		// tinted so far (the tests: none while it is off)
+		void setTint(int s, NightTint t) { if (s == 0 || s == 1) tint[s] = t; }
+		NightTint tintOf(int s) const { return tint[s & 1]; }
+		// OLED care: both screens' pictures moved by (dx, dy) pixels (0 or 1) as they go out; a change needs the whole
+		// screens presented again, as a tint's
+		void setShift(int dx, int dy) { shiftX = dx; shiftY = dy; }
+		bool shiftIs(int dx, int dy) const { return shiftX == dx && shiftY == dy; }
+		// (Night light and the colour filter in a game on a lease of this device: the tint as the CRTC's colour matrix,
+		// set as the panel is leased or given back and taken off when the menu draws there again; unverified on the
+		// Thor's DPU, and nothing where the CRTC has no CTM. A game under sway or given the device has none of it)
+		void gameTint(int s, bool on);
+		// while a game holds a lease (the menu's game loops): the tints the clock asks for now; a leased screen's goes
+		// to its CRTC's matrix at once, the menu's own screen (the game panel) is tinted as it is drawn. true when the
+		// menu's own screen's tint changed (the caller draws it in full again)
+		bool retintGame(const NightTint t[2]);
+		// the tint the software pass gives a screen: none where its CRTC has it as its colour matrix already (ctmOn)
+		static NightTint softTint(const NightTint& t, bool ctmOn) { return ctmOn ? NightTint() : t; }
+		bool ctmOn[2] = { false, false };
+		// the CRTC a game on screen s draws on: the monitor's when the top screen's game was lent it, else the panel's
+		static uint32_t crtcFor(int s, bool extGame, uint32_t extCrtc, uint32_t panelCrtc) { return s == 0 && extGame && extCrtc ? extCrtc : panelCrtc; }
+		bool extGame = false;
+		// the top panel's refresh asked for now (refresh_top, or the battery saver's refresh-ask: refresh.h) put up while
+		// the menu runs, not only at open; true when the mode changed (the caller draws the top screen in full again)
+		bool refreshCheck();
+		bool ctmOff(uint32_t crtc);	// (a CRTC's colour matrix taken off, where it has one set)
+		uint8_t topAuto[68];	// (the top panel's mode before the refresh's choice)
+		bool topAutoSet = false;	// (the top screen's game is on the monitor: lease)
+		long long tintPasses = 0;
 		void handleEvents();	// the flip events from pollFd()
 		// after a resume or a lost master: show the current buffers again
 		void restore();
@@ -86,6 +128,14 @@ namespace banana
 		bool sheetUnder(std::vector<uint32_t>& under);
 		void giveBack();
 		int borrowed() const { return borrowMask; }
+		// the screens a background app (apps.h: Discord) is shown on over the menu (1 the top, 2 the bottom): under a
+		// compositor the menu's window there is left behind the app's, not made fullscreen again by the windows' check
+		void appOver(int mask) { appMask = mask; }
+		// the menu's own window on screen s raised over a background app's (full screen and focused): the quick menu's sheet
+		// on the bottom screen while Discord is shown there. A compositor's windows only; the app comes back with its tool
+		void raiseOver(int s);
+		// the next presents to the compositor's windows whole (presentfull.h): the menu awake again from under an app
+		void presentWhole() { for (auto& f : sdlWhole) f.soon(); }
 		// the display controller's interrupt storm (VOP2 POST_BUF_EMPTY, a panel's scanout underflowing ~100k times a
 		// second, seen after RetroArch's leased panel was given back): measured over 200 ms, and when it storms both
 		// CRTCs are switched off and on again, the one thing that ends it. The rate after, or -1 when it was calm.
@@ -95,12 +145,29 @@ namespace banana
 		// the screen colours' table (colors.h): on c.screen's CRTC (GAMMA_LUT), and none on the other (the display
 		// controller has one table); neutral values: none on either. "" when it took, else what the kernel said
 		std::string setColors(const ScreenColors& c);
+		// a screenshot of what a program on a lease shows on screen s (its CRTC's scanout buffer; under a compositor,
+		// grim's picture of the output): rows of 0xXXRRGGBB in out, w x h as the buffer is, rot the panel's mounting
+		// (PanelFit's). False with why empty when the screen is the menu's own (its canvas is the picture); false with why
+		// when the game's buffer can't be read (tiled or compressed, a format other than 32-bit RGB, no access)
+		bool grabScreen(int s, std::vector<uint32_t>& out, int& w, int& h, int& rot, std::string& why);
 
 	private:
+		NightTint tint[2];
+		int shiftX = 0, shiftY = 0;
+		// (an external display: a monitor or TV on the USB-C port's DisplayPort, found at open(), shows the top screen's
+		// picture fitted; one buffer, no flips: openExternal, kms.cpp)
+		struct Ext;
+		Ext* ext = nullptr;
+		void openExternal(const std::string& panelType);
+		void closeExternal();
+		std::string panelType;	// (the panels' connector type, "DSI": what an external display isn't)
+		std::vector<uint32_t> tinted[2];	// (the tinted copies present() hands on: their damaged parts are current)
+		bool presentRaw(const uint32_t* const screens[2], const Damage dmg[2]);
 		struct Buf { uint32_t handle = 0, fb = 0, pitch = 0; uint64_t size = 0; uint8_t* map = nullptr; };
 		struct Panel { uint32_t conn = 0, crtc = 0; uint8_t mode[68]; Buf buf[2]; int front = 0; Damage missed[2]; PanelFit fit; };
 		int fd = -1, W = 0, H = 0, pending = 0, leased = -1;	// (leased: 0 or 1 that screen, 2 both)
 		int borrowMask = 0;			// the leased screens the menu draws on for now (borrow)
+		int appMask = 0;			// (appOver)
 		uint32_t theirFb[2] = { 0, 0 };	// what the lease's program showed there
 		bool theirOff[2] = { false, false };	// (it had the panel off: a PC game's bottom screen)
 		// (and the planes it had lit over its picture, an overlay or a cursor: off while the menu is over it, back after)
@@ -121,10 +188,15 @@ namespace banana
 		// the screens' canvases for panels (or windows) of upright size uw x uh each (screenWidth)
 		void screensFor(const int uw[2], const int uh[2]);
 		void* sdlWin[2] = { nullptr, nullptr };
+		PresentFull sdlWhole[2];	// (a new surface, or one owed whole presents: the whole screen handed over)
+		bool holdWin = false;
+		int heldWin = 0;	// (the windows a lease left up: bit 0 the top, bit 1 the bottom)
 		int sdlTimer = -1;
 		// (a compositor's window has no flip event: a present is a flip pending until the next refresh's time, sdlDue, so
 		// the menu draws at the output's rate as on the panels, not as fast as it can; sdlPeriod from the top output's mode)
 		int64_t sdlDue = 0, sdlPeriod = 16666667;
+		bool sdlVsync = true;
+		int sdlPaced = 0;	// (the screen whose output's refresh paces the presents: the slowest one's)	// (presents wait for the outputs' refreshes: BANANA_SDL_VSYNC=0 turns it off)
 		void sdlArm(int64_t at);
 		bool openSdl(const std::string& top, std::string& err);
 		void closeSdl();

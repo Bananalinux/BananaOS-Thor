@@ -494,7 +494,7 @@ namespace banana
 	std::string Settings::rowGlyph(const Item& it) const
 	{
 		static const struct { const char* key; const char* glyph; } K[] = {
-			{ "theme", "palette" }, { "accent", "drop" }, { "accent_text", "text" }, { "motion", "motion" }, { "clock", "clock" }, { "clock24", "clock" },
+			{ "theme", "palette" }, { "accent", "drop" }, { "accent_text", "text" }, { "motion", "motion" }, { "launch_animation", "motion" }, { "clock", "clock" }, { "clock24", "clock" },
 			{ "timezone", "globe" }, { "language", "globe" }, { "wifi", "wifi" }, { "network", "wifi" }, { "about", "info" }, { "volume", "speaker" },
 			{ "sounds", "speaker" }, { "steam", "user" }, { "ra_account", "trophy" }, { "share_account", "user" }, { "ds_name", "text" },
 			{ "update", "load" }, { "sys_updates", "load" }, { "scrape", "cloud" }, { "sys_boxart", "cloud" }, { "hs_sync", "cloud" },
@@ -517,7 +517,7 @@ namespace banana
 		const float tile = px(64), tx = left + px(16), ty = y + (h - tile) / 2;
 		mpaint(on ? "iconOn" : "icon", tx, ty, tile, tile);
 		glyph(rowGlyph(it), 32, tx + px(16), ty + px(16), on ? mcol("plateSub") : mcol("iconInk"));
-		const float lx = tx + tile + px(24), z = px(34), tyText = y + (h - z * 1.2f) / 2;
+		const float lx = tx + tile + px(24), z = px(textLarge ? 40 : 34), tyText = y + (h - z * 1.2f) / 2;	// (Text size Large: stream A)
 		const Color ink2 = mcol("ink2");
 		float vright = right - px(24);
 		float vleft = vright;

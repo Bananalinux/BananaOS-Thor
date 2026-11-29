@@ -1,5 +1,7 @@
 #include <ctime>
 #include "settings.h"
+#include "sheet.h"
+#include "screens.h"
 #include "settings_draw.h"
 #include "settings_curl.h"
 #include "recorder.h"
@@ -117,6 +119,7 @@ namespace banana
 		if (!ok || rename(tmp.c_str(), path.c_str()) != 0) unlink(tmp.c_str());
 	}
 
+	static bool isDir(const std::string& path) { struct stat st; return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 	static std::string readLine(const std::string& path)
 	{
 		std::ifstream f(path);
@@ -184,12 +187,66 @@ namespace banana
 		if (p > 0) waitpid(p, nullptr, 0);
 		return out;
 	}
+	// usr/libexec/banana/handheld (BANANA_HANDHELD: the tests' stand-in)
+	static std::string handheldTool()
+	{
+		const char* hh = getenv("BANANA_HANDHELD");
+		return hh && *hh ? hh : "/usr/libexec/banana/handheld";
+	}
+	static battery::Reading readBattery() { return battery::parse(capture({ handheldTool(), "battery" })); }
 	static std::string rocknixOptions()
 	{
 		const char* o = getenv("BANANA_ROCKNIX_OPTIONS");	// (a stand-in for the tests)
 		return o && *o ? o : "/usr/libexec/banana/rocknix-options";
 	}
+	// as ROCKNIX's frontend, a row kept in ROCKNIX's global settings (system.cfg's global.<key>, which setsettings.sh
+	// turns into RetroArch's at each game's start) in place of a file of Banana's: written through rocknix-options
+	// (set global - <key> <value>), read back from ROCKNIX's settings file, else its image's defaults while there is none
+	static const char* const RX_GLOBAL = "rocknix:global";
+	// as ROCKNIX's frontend, Network > USB: the port's mode (Android's USB prompt), ROCKNIX's usbgadget through usb-debug
+	// mode (which runs it outside the menu's namespace); read back from it, kept by usbgadget itself for the next boot
+	static const char* const RX_USB = "rocknix:usb";
+	static std::string usbDebugTool()
+	{
+		const char* u = getenv("BANANA_USB_DEBUG");	// (a stand-in for the tests)
+		return u && *u ? u : "/usr/libexec/banana/usb-debug";
+	}
+	// usb-debug mode's answer: file_transfer, network, adb or disabled; "" where it has none (no usbgadget)
+	static std::string usbMode()
+	{
+		std::string m = capture({ usbDebugTool(), "mode" });
+		while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.pop_back();
+		return m == "file_transfer" || m == "network" || m == "adb" || m == "disabled" ? m : "";
+	}
+	// adb among usb-debug modes' answer (the modes this handheld has: adb where adbd is, the sideload's)
+	static bool usbHasAdb()
+	{
+		std::istringstream in(capture({ usbDebugTool(), "modes" }));
+		for (std::string w; in >> w;)
+			if (w == "adb") return true;
+		return false;
+	}
+	// ROCKNIX's stick calibration (its Tools shelf's Calibrate Gamepad: /storage/.config/modules, es_systems.cfg's tools
+	// folder); BANANA_ROCKNIX_MODULES stands in for the folder in the tests
+	static std::string gpcalPath()
+	{
+		const char* m = getenv("BANANA_ROCKNIX_MODULES");
+		return std::string(m && *m ? m : "/storage/.config/modules") + "/GPcal.sh";
+	}
+	static std::string rocknixSettingsFile()
+	{
+		const char* s = getenv("ROCKNIX_SETTINGS");	// (the tests')
+		if (s && *s) return s;
+		const char* f = "/storage/.config/system/configs/system.cfg";
+		return access(f, F_OK) == 0 ? f : "/usr/config/system/configs/system.cfg";
+	}
 
+	static bool sameNs(const char* pid)
+	{
+		char a[64] = "", b[64] = "";
+		const ssize_t n = readlink("/proc/self/ns/pid", a, sizeof a - 1), m = readlink((std::string("/proc/") + pid + "/ns/pid").c_str(), b, sizeof b - 1);
+		return n < 0 || m < 0 || (n == m && !memcmp(a, b, (size_t)n));	// (unreadable: as before)
+	}
 	// bananad re-reads its settings on SIGHUP
 	static void poke(const char* comm)
 	{
@@ -198,7 +255,9 @@ namespace banana
 		while (dirent* e = readdir(d))
 		{
 			if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-			if (readLine(std::string("/proc/") + e->d_name + "/comm") == comm) kill(atoi(e->d_name), SIGHUP);
+			// (only one of this system's: the same PID namespace as the menu. The host tests' menus signalled the sleep
+			// test's bananad in its namespace too, which turned its sleeps into failed suspends)
+			if (readLine(std::string("/proc/") + e->d_name + "/comm") == comm && sameNs(e->d_name)) kill(atoi(e->d_name), SIGHUP);
 		}
 		closedir(d);
 	}
@@ -242,7 +301,9 @@ namespace banana
 				// on the page)
 				size_t l = strlen(e->d_name);
 				if (e->d_name[0] == '.') continue;
-				if ((l > 11 && !strcmp(e->d_name + l - 11, ".update.tar")) || (l > 7 && !strcmp(e->d_name + l - 7, ".update"))) n++;
+				// (and ROCKNIX's sideload's packages, banana-rocknix-<version>.sideload.tar)
+				if ((l > 11 && !strcmp(e->d_name + l - 11, ".update.tar")) || (l > 7 && !strcmp(e->d_name + l - 7, ".update")) ||
+					(l > 13 && !strcmp(e->d_name + l - 13, ".sideload.tar"))) n++;
 			}
 			closedir(d);
 		}
@@ -275,6 +336,7 @@ namespace banana
 		const char* run = getenv("BANANA_RUN");
 		runDir = run ? run : "/run/banana";
 		updatesDir = data + "/updates";
+		{ const char* sl = getenv("BANANA_SIDELOAD"); sideloadDir = sl && *sl ? sl : "/storage/.banana"; }
 		// Steam's tool where the image has it (BANANA_STEAM: the tests' stand-in; BANANA_LIBEXEC: another libexec). Not
 		// on the RG DS, which has no PC games shelf: the tool is in the files every image is made from
 		{
@@ -501,6 +563,7 @@ namespace banana
 	// system: what runs while Settings' own choice (core.<system>) isn't made
 	static std::string g_systemsList;
 	void Settings::useSystemsList(const std::string& path) { g_systemsList = path; }
+	std::string Settings::systemsListPath() { return g_systemsList; }	// (stream C: the Remap page's systems)
 	static std::string systemsCore(const std::string& systemsConf, const std::string& id)
 	{
 		std::string out;
@@ -597,11 +660,28 @@ namespace banana
 				if (kind == Item::INFO) items.back().mirror = key;
 			}
 		};
+		// what the handheld has (usr/libexec/banana/handheld caps, a word a line: fan, leds, gpuboost, faceswap, refresh)
+		{
+			std::string caps;
+			const char* hh = getenv("BANANA_HANDHELD");	// (a stand-in for the tests)
+			if (FILE* f = popen((std::string(hh && *hh ? hh : "/usr/libexec/banana/handheld") + " caps 2>/dev/null").c_str(), "r"))
+			{
+				char buf[64];
+				while (fgets(buf, sizeof buf, f)) caps += buf;
+				pclose(f);
+			}
+			hhCaps = caps;
+		}
 		const char* D = "Display & sound";
 		{
 			// Banana's three, then the themes in banana/themes on the card and the image's examples (theme.h)
 			std::vector<std::string> names = { "Dark", "Light", "Carts" }, values = { "dark", "light", "carts" };
-			for (auto& t : userThemes()) { names.push_back(t.name); values.push_back(t.value); }
+			// (the AYN Thor: only the themes made for it, thor-*: the others are laid out for the RG DS's 4:3 screens.
+			// Owner, 2026-11-18)
+			const bool thorOnly = board_() == "thor";
+			if (thorOnly) { names.clear(); values.clear(); }
+			for (auto& t : userThemes())
+				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0) { names.push_back(t.name); values.push_back(t.value); }
 			add(D, "picture", "Theme", "How the menu looks. Your own themes go in banana/themes on the card.",
 				menu, "theme", names, values);
 		}
@@ -615,6 +695,11 @@ namespace banana
 			{ "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" }, Item::BRIGHTNESS);
 		add(D, "picture", "Bottom brightness", "How bright the bottom screen is. F + volume changes both screens anywhere, in games too.", "", "bottom",
 			{ "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" }, Item::BRIGHTNESS);
+		// (as ROCKNIX's frontend, rows nothing there reads are left out: the colour table, the ALSA chain's speaker EQ,
+		// the power LEDs of bananad.conf, bluealsa's codecs and the other update slot. sway's outputs have no colour
+		// table, ROCKNIX plays through PipeWire (WirePlumber's Bluetooth codecs), there is no bananad and no A/B slots)
+		const bool rxRows = getenv("BANANA_ROCKNIX") != nullptr;
+		if (!rxRows)
 		add(D, "picture", "Screen colours", "", "", "colors", {}, {}, Item::PAGE);
 		// (as ROCKNIX's frontend, where its games are started by run-rocknix: start_banana.sh says so)
 		if (getenv("BANANA_ROCKNIX"))
@@ -625,18 +710,31 @@ namespace banana
 			add(D, "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games",
 				{ "Auto", "On", "Off" }, { "auto", "on", "off" });
 			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch), dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
+			// the top panel's refresh under sway (handheld refresh: the menu's start and run-rocknix after a game set it
+			// again), where sway lists both modes for it (caps: refresh). Games are paced by their own emulators
+			if (hhCaps.find("refresh") != std::string::npos)
+			{
+				add(D, "picture", "Top screen refresh", "How often the top screen redraws. Games keep their own pace either way.", menu, "top_refresh",
+					{ "120 Hz", "60 Hz" }, { "120", "60" });
+				items.back().hints = { "The smoothest scrolling and motion in the menu.", "Half as often: a little less work for the handheld." };
+			}
 		}
 		add(D, "music", "Volume", "The speakers or the headphones, whichever is playing. The volume keys change it anywhere.", "", "",
 			{ "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" }, Item::VOLUME);
 		add(D, "music", "Menu sounds", "The menu's clicks, and the cartridge sound when a game starts.", menu, "sounds", { "On", "Off" }, { "on", "off" });
+		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
 		// the screensaver (main.cpp's Saver): the AYN Thor's OLED panels only, whose themes have one (bananas raining)
 		if (board_() == "thor")
 		{
 			add(D, "picture", "Screensaver", "Falling bananas on both screens when the menu is left alone, so nothing stays lit in one place (the screens are OLED). A button or a touch brings the menu back.",
 				menu, "screensaver_seconds", { "After 30 s", "After 1 minute", "After 2 minutes", "After 5 minutes", "After 10 minutes", "Off" },
 				{ "30", "60", "120", "300", "600", "0" });
+			// the game launch animation (main.cpp's LaunchFx): the Thor's themes play it
+			add(D, "picture", "Launch animation", "When a game starts, its case opens and the cartridge or disc flies into the screen.",
+				menu, "launch_animation", { "On", "Off" }, { "on", "off" });
+			items.back().hints = { "The case opens and the game flies in.", "The menu fades straight to the game: a moment sooner." };
 		}
-		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
+		if (!rxRows)
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
 		add(D, "picture", "Menu look", "The top screen's motion, battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
@@ -667,6 +765,15 @@ namespace banana
 		add(P, "moon", "Closing the lid", "What happens when you close the lid.", power, "lid_sleep", { "Sleeps", "Does nothing" }, { "yes", "no" });
 		items.back().hints = { "It sleeps. Open the lid to carry on where you were.", "The screens go dark, but the game keeps running." };
 		}
+		else
+		{
+			// (as ROCKNIX's frontend the menu's own timers, main.cpp's MenuIdle: in the menu only, not in a game or over a
+			// paused one; off as it ships, ROCKNIX having none)
+			add(P, "moon", "Sleep when idle", "Puts the handheld to sleep when the menu is left alone. The power button wakes it.", menu, "idle_sleep_minutes",
+				{ "Never", "5 minutes", "10 minutes", "15 minutes", "30 minutes" }, { "0", "5", "10", "15", "30" });
+			add(P, "moon", "Dim when idle", "Lowers the screens when the menu is left alone. A press brings them back.", menu, "idle_dim_minutes",
+				{ "Never", "1 minute", "2 minutes", "5 minutes" }, { "0", "1", "2", "5" });
+		}
 		if (rxSleep)
 			add(P, "moon", "Power off after sleeping", "Asleep this long (not while charging), the handheld turns itself off, so the battery keeps for weeks. The power button and the lid put it to sleep.",
 				power, "poweroff_after_sleep_minutes", { "Never", "15 minutes", "30 minutes", "1 hour", "2 hours" }, { "0", "15", "30", "60", "120" });
@@ -679,27 +786,52 @@ namespace banana
 			power, "fast_resume", { "Fast", "Careful" }, { "yes", "no" });
 		items.back().hints = { "Wakes up quickly.", "Wakes up a little slower, the safest way. Chosen by itself if waking ever goes wrong." };
 		}
-		// the handheld's own extras where it has them (usr/libexec/banana/handheld caps: the AYN Thor's fan, stick lights and
-		// GPU under ROCKNIX), on a page of their own
+		// the battery's page (as ROCKNIX's frontend, where no bananad shows it: handheld battery), its values read while it
+		// is open (batteryPoll); Health and Charge cycles only where the kernel gives them (the AYN Thor's cycle count
+		// reads 0, which the tool leaves out)
+		if (rxSleep)
 		{
-			std::string caps;
-			const char* hh = getenv("BANANA_HANDHELD");	// (a stand-in for the tests)
-			if (FILE* f = popen((std::string(hh && *hh ? hh : "/usr/libexec/banana/handheld") + " caps 2>/dev/null").c_str(), "r"))
+			const battery::Reading br = readBattery();
+			if (br.valid())
 			{
-				char buf[64];
-				while (fgets(buf, sizeof buf, f)) caps += buf;
-				pclose(f);
+				add(P, "moon", "Battery", "How the battery is doing: charging or not, the power used, the time left.", "", "battery_page", {}, {}, Item::PAGE);
+				const char* BP = "Battery";
+				add(BP, "moon", "Status", "Whether the battery is charging, and from what.", "", "bat_status", { "" }, { "" }, Item::INFO);
+				add(BP, "moon", "Charge", "How full the battery is.", "", "bat_charge", { "" }, { "" }, Item::INFO);
+				add(BP, "moon", "Power", "The power going out of the battery now (into it while it charges), over the last 10 seconds.", "", "bat_power", { "" }, { "" }, Item::INFO);
+				add(BP, "moon", "Time left", "How long the battery lasts at the power used over the last minute. Lighter or heavier games change it.", "", "bat_time", { "" }, { "" }, Item::INFO);
+				if (!br.health.empty() || br.soh > 0)
+					add(BP, "moon", "Health", "The battery's health, as it reports it.", "", "bat_health", { "" }, { "" }, Item::INFO);
+				if (br.cycles > 0)
+					add(BP, "moon", "Charge cycles", "How many times the battery has been charged in full, counted together.", "", "bat_cycles", { "" }, { "" }, Item::INFO);
+				add(BP, "gamepad", "Controllers", "The battery of each wireless controller connected.", "", "bat_ctrl", { "" }, { "" }, Item::INFO);
+				// Android's battery protection: charging stops at the limit (handheld charge-limit), where the kernel's
+				// threshold can be written. (Its effect on the AYN Thor's charger firmware is to be seen on the device)
+				if (br.limit >= 0 && br.limitWritable)
+				{
+					add(BP, "moon", "Charge limit", "Stops charging before full, which keeps the battery healthy longer when the handheld sits on the charger.",
+						menu, "charge_limit", { "Off", "80%", "90%" }, { "100", "80", "90" });	// (100: no limit, the default every board keeps; handheld charge-limit and battery limit both take it)
+					items.back().hints = { "Charges to full.", "Stops at 80% and charges again under 75%: the kindest to the battery.", "Stops at 90% and charges again under 85%." };
+				}
+				// (the Thor against Android's own battery page, settings_battery.cpp: the last day's graph and what each
+				// game draws, from this list where both are)
+				if (batteryPage()) add(BP, "moon", "History & games", "The last day's charge as a graph, and what each game draws from the battery.", "", "battery_history", {}, {}, Item::PAGE);
 			}
-			hhCaps = caps;
-			if (!caps.empty())
+		}
+		// the handheld's own extras where it has them (usr/libexec/banana/handheld caps, read as build() starts: the AYN
+		// Thor's fan, stick lights and GPU under ROCKNIX), on a page of their own
+		{
+			const std::string& caps = hhCaps;
+			// (faceswap is System > Controls' row, not this page's)
+			if (caps.find("fan") != std::string::npos || caps.find("leds") != std::string::npos || caps.find("gpuboost") != std::string::npos)
 			{
 				add(P, "gear", "Fan, lights & speed", "The fan, the lights round the sticks and the GPU's top speed.", "", "handheld", {}, {}, Item::PAGE);
 				const char* HH = "Fan, lights & speed";
 				if (caps.find("fan") != std::string::npos)
 				{
 					add(HH, "gear", "Fan", "How soon and how hard the fan spins as the handheld warms up.", menu, "fan",
-						{ "Quiet", "Balanced", "Strong" }, { "quiet", "moderate", "aggressive" });
-					items.back().hints = { "Spins up late: the quietest, the handheld runs warmer.", "In between.", "Spins up early and fast: the coolest, and the loudest." };
+						{ "Quiet", "Balanced", "Strong", "Custom" }, { "quiet", "moderate", "aggressive", "custom" });
+					items.back().hints = { "Spins up late: the quietest, the handheld runs warmer.", "In between.", "Spins up early and fast: the coolest, and the loudest." , "Your own curve: Fan curve, below."};
 				}
 				if (caps.find("leds") != std::string::npos)
 				{
@@ -718,20 +850,25 @@ namespace banana
 				}
 			}
 		}
+		if (!rxRows)
+		{
 		add(P, "moon", "LEDs", "The lights on the handheld: green, red when the battery is low, amber while charging.", power, "led_brightness",
 			{ "Bright", "Dim", "Off" }, { "255", "40", "0" });
 		items.back().hints = { "Full brightness.", "Softer lights.", "No lights." };
+		}
 		// Nintendo DS: what both emulators share (the emulator, quick resume, the DS's language and name, the buttons),
 		// then a page for each emulator's own settings, in that emulator's files, both whichever is chosen (to set one up
 		// before switching to it). Both draw the DS's 3D with SuperDrastic's Gengis Engine, always (run-drastic, run-bananads).
 		const char* N = "Nintendo DS";
 		if (board_() == "thor")
 		{
-			// (the AYN Thor: ROCKNIX's DS emulators and BananaDS; run-rocknix starts the one chosen here)
+			// (the AYN Thor: BananaDS and ROCKNIX's DraStic; run-rocknix starts the one chosen here. Not ROCKNIX's
+			// standalone melonDS: starting it wedged the top panel, a kernel bug (QA 2026-11-14 #11). settings.conf's
+			// list hasn't got melonds, so a card that kept it is put back to the default, DraStic, at start)
 			add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
-				menu, "nds_emulator", { "BananaDS", "melonDS", "DraStic" }, { "bananads", "melonds", "superdrastic" });
+				menu, "nds_emulator", { "BananaDS", "DraStic" }, { "bananads", "superdrastic" });
 			items.back().hints = { "Banana's own, built on melonDS: two screens, widescreen, the most accurate. Its own settings are on its page below.",
-				"ROCKNIX's melonDS.", "ROCKNIX's DraStic: the fastest." };
+				"ROCKNIX's DraStic: the fastest." };
 		}
 		else
 		{
@@ -856,19 +993,38 @@ namespace banana
 		// Other systems (RetroArch): what every game shares, then pages: Second screen (the game panel and its companions),
 		// Picture & sound, Emulators (each system's core, when it has a choice) and Buttons (a page for each system)
 		const char* O = "Other systems";
+		// (as ROCKNIX's frontend its games start through run-rocknix and ROCKNIX's runemu.sh, which read neither Banana's
+		// RetroArch config nor these settings.conf keys: the rows ROCKNIX has an equal of are its global settings
+		// (RX_GLOBAL), the rest are left out: RetroArch plays on the screen ROCKNIX gives it, BananaFront is a core on the
+		// game page there, as each system's emulator is, and ROCKNIX has no per-system L2/R2/L3/R3 jobs or A/B swap)
+		const bool rxRa = getenv("BANANA_ROCKNIX") != nullptr;
+		if (!rxRa)
+		{
 		add(O, "gamepad", "Screen", "Which screen other systems' games play on.",
 			"/data/retroarch/retroarch.cfg", "video_monitor_index", { "Top", "Bottom" }, { "2", "1" });
 		items.back().hints = { "Games play on the top screen.", "Games play on the bottom screen." };
+		}
+		if (rxRa)
+			add(O, "gamepad", "RetroAchievements", "How strict achievements are.",
+				RX_GLOBAL, "retroachievements.hardcore", { "Softcore", "Hardcore" }, { "0", "1" });
+		else
 		add(O, "gamepad", "RetroAchievements", "How strict achievements are.",
 			"/data/retroarch/retroarch.cfg", "cheevos_hardcore_mode_enable", { "Softcore", "Hardcore" }, { "false", "true" });
 		items.back().hints = { "Save states, rewind and cheats still work.", "Those are locked, and unlocks count as hardcore on retroachievements.org." };
+		if (rxRa)
+			add(O, "gamepad", "Quick resume", "What quitting a game does.", RX_GLOBAL, "autosave", { "Off", "On" }, { "0", "1" });
+		else
 		add(O, "gamepad", "Quick resume", "What quitting a game does.", "/data/retroarch/retroarch.cfg", "savestate_auto_save", { "Off", "On" }, { "false", "true" });
 		items.back().hints = { "Quitting ends the game. Next time it starts from its title screen.", "Quitting keeps your place. Next time the game carries on from there (not in Hardcore)." };
+		if (!rxRa)
+		{
 		add(O, "gamepad", "Frontend", "What runs the systems other than the DS, N64 and PlayStation.",
 			menu, "ra_frontend", { "Auto", "BananaFront", "RetroArch" }, { "auto", "bananafront", "retroarch" });
 		items.back().hints = { "BananaFront for the systems tested on it, RetroArch for the rest.", "BananaOS's own: lighter on the battery and quicker to start, with RetroArch's saves and settings.", "Always RetroArch, with its own menu and Core Downloader." };
+		}
 		add(O, "gamepad", "Second screen", "What the other screen shows while a game plays.", "", "ra_second", {}, {}, Item::PAGE);
-		add(O, "picture", "Picture & sound", "How RetroArch's games look and sound: a shader, a screen border, VSync and the audio latency.", "", "ra_picture", {}, {}, Item::PAGE);
+		add(O, "picture", "Picture & sound", rxRa ? "How RetroArch's games look and sound: a shader, a screen border and the audio latency."
+			: "How RetroArch's games look and sound: a shader, a screen border, VSync and the audio latency.", "", "ra_picture", {}, {}, Item::PAGE);
 		{
 			const char* SS = "Second screen";
 			add(SS, "gamepad", "Second screen", "What the other screen shows while a game plays. A Commodore 64 or ZX Spectrum game also gets a touch keyboard there: put the game on the top screen.",
@@ -892,18 +1048,37 @@ namespace banana
 		}
 		{
 			const char* PS = "Picture & sound";
+			// (ROCKNIX's: its shaders in /usr/share/common-shaders as the RG DS's three looks, its bezels, RetroArch's audio
+			// latency; RetroArch's VSync is ROCKNIX's own there, with no setting of its)
+			if (rxRa)
+				add(PS, "picture", "Shader", "A look for RetroArch's games.",
+					RX_GLOBAL, "shaderset", { "Off", "LCD", "CRT", "Sharp pixels" },
+					{ "none", "zfast_lcd_standard.glslp", "zfast_crt_standard.glslp", "sharp-bilinear-simple.glslp" });
+			else
 			add(PS, "picture", "Shader", "A look for RetroArch's games.",
 				menu, "ra_shader", { "Off", "LCD", "CRT", "Sharp pixels" }, { "off", "lcd", "crt", "sharp" });
 			items.back().hints = { "The picture as it is.", "A handheld's LCD grid.", "A CRT's scanlines.", "Sharp pixels at any size." };
+			if (rxRa)
+			{
+				add(PS, "picture", "Screen border", "What fills the space around a game's picture.",
+					RX_GLOBAL, "bezel", { "Off", "On" }, { "none", "thebezelproject" });
+				items.back().hints = { "Black around the picture.", "The Bezel Project's picture for the system or the game, where one is in roms/bezels." };
+			}
+			else
+			{
 			add(PS, "picture", "Screen border", "What fills the space around a game's picture.",
 				menu, "ra_border", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "Black around the picture.", "A quiet border in the menu's colours, the picture at a sharp size." };
+			}
 			add(PS, "music", "Audio latency", "How soon the sound follows the game.",
-				menu, "ra_audio_latency", { "Low (32 ms)", "Default (64 ms)", "Safe (128 ms)" }, { "32", "64", "128" });
+				rxRa ? RX_GLOBAL : menu.c_str(), rxRa ? "audiolatency" : "ra_audio_latency", { "Low (32 ms)", "Default (64 ms)", "Safe (128 ms)" }, { "32", "64", "128" });
 			items.back().hints = { "The quickest. A busy game can crackle.", "The usual balance.", "The safest: no crackle, a little more delay." };
+			if (!rxRa)
+			{
 			add(PS, "picture", "VSync", "Whether frames wait for the screen's refresh.",
 				menu, "ra_vsync", { "On", "Off" }, { "on", "off" });
 			items.back().hints = { "Nothing tears.", "Games run as fast as they can. The screen can show a half-drawn frame." };
+			}
 		}
 		// the Emulators page (Other systems > Emulators): a row once some system has two cores to choose from
 		{
@@ -922,11 +1097,12 @@ namespace banana
 					: "The emulator (RetroArch core) for this system's games: the first is BananaOS's own. Cores downloaded with RetroArch's Core Downloader (its Online Updater) are listed here too.";
 				add(EM, "gamepad", sys.label, help, menu, (std::string("core.") + sys.id).c_str(), names, values);
 			}
-			if (items.size() > before)
+			if (items.size() > before && !rxRa)
 				add(O, "gamepad", "Emulators", "Which emulator each system uses, where there is more than one.", "", "ra_cores", {}, {}, Item::PAGE);
 		}
 		// L2, R2, L3 and R3 alone in RetroArch's games (the page below; run-retroarch, bananad)
-		add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
+		if (!rxRa)
+			add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
 		add(O, "gamepad", "Reset RetroArch", "Puts RetroArch's settings back to Banana's. Saves, states and your account stay. Press A twice.",
 			"", "ra_reset", { "" }, { "" }, Item::ACTION);
 		const char* W = "Network";
@@ -942,9 +1118,12 @@ namespace banana
 				menu, "bluetooth", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "Off: the radio unpowered, saving battery.", "On. Bluetooth devices, below, pairs them." };
 			add(BT, "phone", "Bluetooth devices", "The devices paired and around. A pairs, connects or disconnects one.", "", "bt_devices", {}, {}, Item::PAGE);
+			if (!rxRows)
+			{
 			add(BT, "phone", "Bluetooth audio", "How sound plays on Bluetooth headphones.",
 				menu, "bt_audio", { "Low latency", "Best quality" }, { "latency", "quality" });
 			items.back().hints = { "The sound as close to the picture as Bluetooth gets: for games.", "The best sound the headphones have, a little later and a little more battery." };
+			}
 		}
 		// the File sharing page (Network > File sharing), SSH with it
 		{
@@ -960,6 +1139,21 @@ namespace banana
 		}
 		add(W, "phone", "Home server", "Your games, box art and saves from a server at home: Romhost or RomM.",
 			"", "homesync", {}, {}, Item::PAGE);
+		// the USB-C port's mode as ROCKNIX's frontend (usb-debug mode: ROCKNIX's usbgadget), where it has one to tell
+		if (getenv("BANANA_ROCKNIX") && !usbMode().empty())
+		{
+			std::vector<std::string> names = { "File transfer", "Network + SSH" }, values = { "file_transfer", "network" };
+			std::vector<std::string> hints = { "The computer opens the roms folder as it does a phone's storage (MTP), to copy games and BIOS files.",
+				"A network over the cable: ssh root@169.254.170.2 (with SSH on in File sharing)." };
+			if (usbHasAdb())
+			{
+				names.push_back("adb"); values.push_back("adb");
+				hints.push_back("Android's adb from the computer: adb shell, push, pull. A root shell with no prompt; Off again after a restart.");
+			}
+			names.push_back("Off"); values.push_back("disabled"); hints.push_back("Only charging.");
+			add(W, "phone", "USB", "What a computer sees when the handheld is plugged into it with a USB cable.", RX_USB, "usb_mode", names, values);
+			items.back().hints = hints;
+		}
 		const char* S = "System";
 		{
 			// the languages there are files for, each in its own name; the help names who translated them
@@ -986,11 +1180,40 @@ namespace banana
 			add(S, "gear", "Time zone", "Your time zone, for the clock and your games. Summer time is included.",
 				menu, "timezone", names, tzs);
 		}
+		// System > Controls (as ROCKNIX's frontend): the face buttons' layout for everything (InputPlumber's profile:
+		// handheld face-buttons, where handheld caps says faceswap) and ROCKNIX's own stick calibration (its Tools
+		// shelf's Calibrate Gamepad, GPcal.sh: the rsinput driver's ranges and dead zones, written as you calibrate and
+		// kept by the tool for the next boot). Each row only where it does something; the page only with one of them. (No
+		// dead zone row of its own: the driver's dead zones are the calibration's, which the tool works out and keeps)
+		if (getenv("BANANA_ROCKNIX"))
+		{
+			const bool swap = hhCaps.find("faceswap") != std::string::npos, cal = access(gpcalPath().c_str(), F_OK) == 0;
+			if (swap || cal)
+			{
+				add(S, "gamepad", "Controls", "The face buttons' layout and the sticks' calibration.", "", "controls", {}, {}, Item::PAGE);
+				const char* CT = "Controls";
+				if (swap)
+				{
+					add(CT, "gamepad", "Face buttons", "Where A, B, X and Y are, in games and in the menu.", menu, "face_buttons",
+						{ "As labelled", "Swapped" }, { "normal", "swapped" });
+					items.back().hints = { "Each button does what its label says.", "A and B swap places, and X and Y: the Nintendo layout on Xbox labels, or the other way round." };
+				}
+				if (cal)
+					add(CT, "gamepad", "Calibrate sticks", "ROCKNIX's calibration for the sticks and triggers: their centre, reach and dead zones. Save in it keeps them for the next start. Settings closes while it runs.",
+						"", "calibrate_sticks", { "" }, { "" }, Item::ACTION);
+			}
+		}
 		add(S, "gear", "Updates", "New versions of Banana: checking, installing, and going back.", "", "sys_updates", {}, {}, Item::PAGE);
 		add(S, "picture", "Box art", "Covers, title screens, genres and years for your games: fetching them, and where they come from.", "", "sys_boxart", {}, {}, Item::PAGE);
 		// the Updates page (System > Updates)
 		{
 			const char* UP = "Updates";
+			// (as ROCKNIX's frontend, the sideload: a package tools/rocknix-sideload.sh made, in banana/updates on the card;
+			// no slots, the version before kept beside it: rocknix/sideload/README.md)
+			const bool rxSl = rxRows && rxSideload();
+			if (rxSl)
+				add(UP, "gear", "Update", "A new version from a package on the card (banana-rocknix-<version>.sideload.tar in banana/updates). It takes over at the next restart.", "", "update", {}, {}, Item::PAGE);
+			else
 			add(UP, "gear", "Update", "A new version, from GitHub or a package on the card. It runs from the next restart.", "", "update", {}, {}, Item::PAGE);
 			add(UP, "gear", "Test versions", "Whether the update check counts test versions.",
 				menu, "update_prerelease", { "Included", "Left out" }, { "on", "off" });
@@ -998,7 +1221,17 @@ namespace banana
 			add(UP, "gear", "Update check", "When Banana looks for a new version. Nothing downloads without you.",
 				menu, "update_daily", { "When asked", "Daily" }, { "off", "on" });
 			items.back().hints = { "Only when you choose Check for updates.", "Also once a day, when Wi-Fi connects." };
+			if (!rxRows)
 			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update. Press A twice.", "", "switch", { "" }, { "" }, Item::ACTION);
+			// (the sideload's: there when the version before the last update is kept, /storage/.banana/prev; it takes over
+			// at the restart, and the one running now becomes the previous one)
+			else if (rxSl && isDir(sideloadDir + "/prev/root"))
+			{
+				std::string pv = readLine(sideloadDir + "/prev/root/etc/banana/version");
+				const std::string h = pv.empty() ? "Restarts into the version that ran before the last update. Press A twice."
+					: "Restarts into Banana " + pv + ", the version that ran before the last update. Press A twice.";
+				add(UP, "gear", "Previous version", h.c_str(), "", "switch", { "" }, { "" }, Item::ACTION);
+			}
 		}
 		// the Box art page (System > Box art)
 		{
@@ -1008,6 +1241,16 @@ namespace banana
 			add(BA, "picture", "Box art from", "Where covers come from.",
 				menu, "boxart_source", { "libretro", "libretro + Twilight", "Twilight first" }, { "libretro", "both", "twilight" });
 			items.back().hints = { "libretro's collections.", "libretro, then TwilightBoxart for the covers it lacks.", "TwilightBoxart first, where it has them." };
+			// ScreenScraper, on ROCKNIX's route: its API wants a registered developer's id, which ROCKNIX's EmulationStation
+			// has and BananaOS doesn't, so the scrape is ROCKNIX's own (usr/libexec/banana/rocknix-scrape): the menu steps
+			// aside for EmulationStation and comes back when it is left. What it fetches (covers, videos, descriptions in
+			// ROCKNIX's gamelist.xml) the library reads there already
+			{
+				const char* es = getenv("BANANA_START_ES");
+				if (getenv("BANANA_ROCKNIX") && access(es && *es ? es : "/usr/bin/start_es.sh", X_OK) == 0 && access(libexecTool("rocknix-scrape").c_str(), X_OK) == 0)
+					add(BA, "picture", "ScreenScraper", "Covers, videos and descriptions from screenscraper.fr, fetched by ROCKNIX's own scraper with your ScreenScraper account. The menu closes and EmulationStation opens: START, Scraper, Scrape now. Leave it with START, Quit, Restart EmulationStation, and the menu comes back. Press A twice.",
+						"", "es_scrape", { "" }, { "" }, Item::ACTION);
+			}
 		}
 		if (access("/run/banana/sd2/slot", F_OK) == 0)	// a second card slot (bananad's sd2 script): the RG DS Plus
 		add(S, "gear", "Second SD card", "Games on the card in the second slot.", menu, "sd2_roms", { "Show its games", "Off" }, { "on", "off" });
@@ -1057,6 +1300,27 @@ namespace banana
 			{
 				for (auto& r : rs) add(section, icon, r.keys, r.help, "", "hk", { r.what }, { "" }, Item::INFO);
 			};
+			// (as ROCKNIX's frontend the keys outside the menu are ROCKNIX's, its input_sense: the volume, the power key's
+			// sleep (rocknix-fake-suspend) and its quit keys, L1 + SELECT + START; the Thor button is the menu's own, a tap
+			// the quick menu and held 2 s in a game the whole menu. No F key, and the held power key isn't a shut-down)
+			if (getenv("BANANA_ROCKNIX"))
+			{
+				if (board_() == "thor")
+					rows("Hotkeys", "gear", {
+						{ "Thor button", "Quick menu", "In the menu and in games: the quick menu (brightness, volume, the fan; in a game, Quit game). A press again closes it." },
+						{ "Hold the Thor button", "The menu", "In a game: held for 2 seconds, the whole menu over the paused game." },
+					});
+				rows("Hotkeys", "gear", {
+					{ "Volume keys", "Volume", "Everywhere, in games too: the speakers, or the headphones while they are in." },
+					{ "Power", "Sleep", "Everywhere: a press turns the screens and the sound off and pauses the game, a press again wakes it. Closing the lid does the same." },
+					{ "L1 + SELECT + START", "Quit game", "In a game, the three pressed together: the game ends and the menu comes back." },
+					{ "Menu: START", "Settings", "In the menu: Settings. Y there: Sleep, Restart and Shut down." },
+					{ "Menu: SELECT", "Search", "In the menu: search every system's games by name." },
+					{ "Menu: X", "Resume, options", "On the home row: the system's last game. On a game: its page (name, box art, emulator, delete)." },
+					{ "Menu: L / R", "A page", "In a game list or a settings list: five at a time. Up and down too." },
+				});
+			}
+			else
 			rows("Hotkeys", "gear", {
 				{ "Volume keys", "Volume", "Everywhere, in games too: the speakers, or the headphones while they are in." },
 				{ "F + volume", "Brightness", "Everywhere, in games too: both screens' backlights together. Each screen's own: Settings > Display & sound." },
@@ -1177,16 +1441,179 @@ namespace banana
 		addShelfRows();
 		// the sections in the order they first come, those with a tile first (the grid is the first groups) and each
 		// section's rows together: a subpage's rows are added beside the row that opens it, wherever that is
+		// (stream A: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")	// (Night light: the menu's picture warmed as it goes out, nightlight.h; the RG DS's pages as they were)
+		{
+			add("Display & sound", "picture", "Night light", "Warmer colours in the evening, easier on the eyes in the dark.", "", "nightlight", {}, {}, Item::PAGE);
+			add("Night light", "picture", "Night light", "Warmer colours always, or by the clock between the two times below. It fades in and out over ten minutes.", menu, "night_light", { "Off", "On", "By the clock" }, { "off", "on", "clock" });
+			add("Night light", "picture", "From", "When it comes on, by the clock.", menu, "night_from", { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" }, { "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30" });
+			add("Night light", "picture", "To", "When it goes off, by the clock.", menu, "night_to", { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" }, { "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30" });
+			add("Night light", "picture", "Warmth", "How warm the colours get.", menu, "night_warmth", { "Low", "Medium", "High" }, { "low", "medium", "high" });
+			add("Night light", "picture", "Screens", "Which screens are warmed. One alone keeps the other's colours true, a DS game's bottom screen say.", menu, "night_screens", { "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
+		}
+		if (board_() == "thor")	// (Colour filter: the same software pass as Night light, nightlight.h)
+		{
+			add("Display & sound", "picture", "Colour filter", "The menu's colours changed for your eyes, on both screens.", menu, "color_filter",
+				{ "Off", "Greyscale", "Red-weak", "Green-weak", "Blue-weak", "Vivid" }, { "off", "grey", "protan", "deutan", "tritan", "vivid" });
+			items.back().hints = { "The colours as they are.", "Shades of grey: less distracting, easier to look at for long.", "Reds moved where a red-weak eye (protan) tells them apart.",
+				"Greens moved where a green-weak eye (deutan) tells them apart.", "Blues moved where a blue-weak eye (tritan) tells them apart.", "Richer colours for the OLED panels." };
+		}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Top screen refresh: the menu's own mode on KMS, refresh.h; under sway the compositor sets it)
+			add("Display & sound", "picture", "Top screen refresh", "How often the top screen redraws: 120 Hz is smoother, 60 Hz saves battery. From the menu's next start.", menu, "refresh_top",
+				{ "The panel's", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
+		if (board_() == "thor")	// (OLED care: the picture moved a pixel now and then, nightlight.h's shiftAt)
+			add("Display & sound", "picture", "Pixel shift", "Moves the picture by a pixel every few minutes, so still parts don't wear their place into the OLED screens.", menu, "oled_shift", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor")	// (Screens in the menu: both, or the top one alone with the bottom dark; games go by Bottom screen in games)
+			add("Display & sound", "picture", "Screens in the menu", "Both screens lit in the menu, or one alone with the other dark: saves battery. Games have their own row.", menu, "screens",
+				{ "Both", "Top only", "Bottom only" }, { "both", "top", "bottom" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (an external display on the USB-C port: kms.cpp's openExternal, screens.h's applyDocked)
+		{
+			add("Display & sound", "picture", "Games on the monitor when docked", "With a monitor on the USB-C port: a game that runs on the top screen goes to the monitor, the top screen dark.", menu, "games_on_monitor",
+				{ "On", "Off" }, { "on", "off" });
+			add("Display & sound", "picture", "Handheld screens when docked", "With a monitor or TV on the USB-C port: the handheld's own screens lit, dimmed or dark.", menu, "docked_screens",
+				{ "Lit", "Dim", "Dark" }, { "on", "dim", "off" });
+		}
+		if (board_() == "thor")	// (A11: your own pictures behind the screens, from banana/wallpapers on the card; screens.h)
+		{
+			wallSig = wallpaperSignature();
+			std::vector<std::string> pics;
+			if (DIR* d = opendir((data + "/wallpapers").c_str()))
+			{
+				while (dirent* e = readdir(d))
+				{
+					std::string n = e->d_name, x = n.size() > 4 ? n.substr(n.size() - 4) : "";
+					for (auto& ch : x) ch = (char)tolower(ch);
+					if (n[0] != '.' && (x == ".png" || x == ".jpg" || x == "jpeg")) pics.push_back(n);
+				}
+				closedir(d);
+			}
+			std::sort(pics.begin(), pics.end());
+			std::vector<std::string> names = { "None" }, values = { "none" };
+			for (auto& p : pics) { names.push_back(p.substr(0, p.find_last_of('.'))); values.push_back(p); }
+			add("Display & sound", "picture", "Top wallpaper", "A picture of your own behind the top screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_top", names, values);
+			add("Display & sound", "picture", "Bottom wallpaper", "A picture of your own behind the bottom screen, dimmed. Put PNG or JPEG pictures in banana/wallpapers on the card.", menu, "wallpaper_bottom", names, values);
+		}
+		if (board_() == "thor")	// (A3: the top screen's rate per system in games, refresh.<system>: refresh-for in the launchers)
+		{
+			add("Display & sound", "picture", "Refresh rate in games", "The top screen's refresh rate for each system's games. A game's own, from the quick menu, comes first.", "", "refreshgames", {}, {}, Item::PAGE);
+			const char* RG = "Refresh rate in games";
+			struct { const char* id; const char* name; } sy[] = { { "nds", "Nintendo DS" }, { "3ds", "Nintendo 3DS" }, { "gba", "Game Boy Advance" }, { "gbc", "Game Boy Color" },
+				{ "gb", "Game Boy" }, { "nes", "NES" }, { "snes", "Super Nintendo" }, { "megadrive", "Mega Drive" }, { "n64", "Nintendo 64" }, { "psx", "PlayStation" },
+				{ "psp", "PSP" }, { "gameandwatch", "Game & Watch" } };
+			for (auto& s : sy)
+				add(RG, "picture", s.name, "Its own: the rate its emulator picks. 120 Hz is smoother where the emulator runs at it; 60 Hz saves battery.", menu,
+					(std::string("refresh.") + s.id).c_str(), { "Its own", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
+		}
+		if (board_() == "thor")	// (A10, partly: Text size; the explanations on the top screen, helpFit's sizes)
+		{
+			add("Display & sound", "picture", "Text size", "How large the rows and the explanations on the top screen are. Large explanations step down where a long one wouldn't fit.", menu, "text_size",
+				{ "Normal", "Large" }, { "normal", "large" });
+			textLarge = getConfValue(menu, "text_size", "normal") == "large";
+		}
+		if (board_() == "thor")	// (A7: recording the menu's screens to the card, screenrec.h)
+			add("Display & sound", "picture", "Record the screens", "Starts or stops recording the menu on both screens to a video in recordings on the card. Games aren't recorded.", "", "screenrec", {}, {}, Item::PAGE);
+		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
+			for (auto& it : items)
+				if (it.kind == Item::BRIGHTNESS)
+				{
+					it.names = { "1%", "2%", "3%", "4%", "5%", "6%", "7%", "8%", "9%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+					it.values = { "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000" };
+				}
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX"))	// (Screens: game.d/20-screens on BananaOS's own image, run-rocknix on ROCKNIX, whose row is above)
+		{
+			add("Display & sound", "picture", "Bottom screen in games", "Whether the bottom screen stays lit while a game plays.", menu, "bottom_in_games", { "Auto", "On", "Off" }, { "auto", "on", "off" });
+			items.back().hints = { "Lit for the two-screen systems (DS, 3DS, Game & Watch) and the game panel, dark for the rest: saves battery.", "Always lit.", "Always dark while a game plays." };
+		}
+		// (stream B: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor")
+		{
+			add("Sleep & power", "moon", "Monitor strip in games", "The processor, graphics, fan, watts and battery along the top of the bottom screen while a game plays on the other.", menu, "monitor_strip", { "Off", "On" }, { "off", "on" });
+			add("Sleep & power", "moon", "Performance log", "The same meters every 2 seconds into banana/logs on the card, for comparing settings. Press A twice to start or stop it.", "", "perf_log", { perfLogOn() ? "Recording" : "Off" }, { "" }, Item::ACTION);
+		}
+		if (itemByKey("fan")) add("Fan, lights & speed", "gear", "Fan curve", "Your own fan curve: five points, and the temperature it follows.", "", "fan_curve_page", {}, {}, Item::PAGE);
+		if (board_() == "thor")
+		{
+			std::string most;
+			const std::string m = memoryLine(&most);
+			if (!m.empty()) add("System", "gear", "Memory", most.c_str(), "", "memory", { m }, { "" }, Item::INFO);
+		}
+		if (batteryLimit() && !itemByKey("charge_limit"))	// (not beside the ROCKNIX Battery list's own, above)
+		{
+			add("Sleep & power", "moon", "Charge limit", "Charging stops at this level: a battery kept below full lasts more years.", menu, "charge_limit", { "80%", "85%", "90%", "Full" }, { "80", "85", "90", "100" });
+			items.back().hints = { "Best for a handheld that lives on the charger.", "Charging stops at 85%.", "Charging stops at 90%.", "No limit: charged to full." };
+		}
+		if (batteryPage())
+		{
+			add("Sleep & power", "moon", "Battery saver", "Low on battery: the stick lights off and games on lower clocks, until the charger is in.", menu, "battery_saver", { "Off", "At 15%", "At 20%", "At 30%" }, { "off", "15", "20", "30" });
+			items.back().hints = { "Never on by itself.", "On at 15% on the battery.", "On at 20% on the battery.", "On at 30% on the battery." };
+		}
+		if (batteryPage() && !itemByKey("battery_page")) add("Sleep & power", "moon", "Battery", "The charge, the battery's health, the last day and what each game draws.", "", "battery_page", {}, {}, Item::PAGE);
+		// (stream C: its rows; they come last on their page unless ORDER names them)
+		// (the menu's confirm button on the Thor's own image, as ROCKNIX's frontend has it in Display & sound: here beside
+		// Controls; the first-time setup's Controls slide shows it too, controlKeys)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Confirm button", "Which face button confirms in the menu, the other going back.", menu, "confirm_button", { "Right", "Bottom" }, { "right", "bottom" }); items.back().hints = { "The right button confirms, as on a Nintendo pad (and the RG DS).", "The bottom button confirms, as on an Xbox or PlayStation pad." }; }
+		// (Other systems > Buttons > Layout: which face button is RetroArch's A in every system's games; run-retroarch, so
+		// not as ROCKNIX's frontend, whose games run-rocknix starts)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Layout", "Which face button is A in RetroArch's and Dolphin's games. A system's own Swap A/B turns it round.", menu, "ra_layout", { "Nintendo", "Xbox" }, { "nintendo", "xbox" }); items.back().hints = { "A is the right button, B the bottom one, as on a Nintendo pad.", "A is the bottom button, B the right one, as on an Xbox pad." }; }
+		// (the GameCube's L and R on the analog triggers or the shoulder buttons: run-dolphin's gc_pad; the other emulators
+		// read the triggers' axes as they are, docs/THOR-VS-ANDROID.md C2)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add("Other systems buttons", "gamepad", "Triggers", "GameCube games: L and R on the analog L2 and R2, or on L1 and R1.", menu, "pad_triggers", { "Digital", "Analog" }, { "digital", "analog" }); items.back().hints = { "L and R on L1 and R1, pressed or not; Z on R2.", "L and R on L2 and R2, as far as they are pulled; Z on R1." }; }
+		// (Home + a button, the owner's shortcuts in games: the buttons RetroArch's profile leaves free, home-shortcut)
+		if (board_() == "thor") for (auto& h : HOME_SHORTCUTS) { add("Hotkeys", "gear", h.label, "In a game: hold Home and press this. Save, load and fast-forward work in RetroArch's games.", menu, (std::string("home_") + h.key).c_str(), { "Nothing", "Brighter", "Dimmer", "Screenshot", "Save state", "Load state", "Fast-forward", "Monitor strip" }, { "off", "brighter", "dimmer", "screenshot", "save", "load", "ffwd", "strip" }); }
+		// (the pad's vibration, where there is a motor: usr/libexec/banana/vibration)
+		if (board_() == "thor" && capture({ libexecTool("vibration"), "caps" }) == "yes\n") { add(S, "gamepad", "Vibration", "How strongly the pad vibrates in games. A change buzzes once at the new strength.", menu, "vibration", { "Off", "Low", "Medium", "High" }, { "off", "low", "medium", "high" });
+			add(S, "gamepad", "Menu ticks", "A short tick of the motor at each press in the menu.", menu, "vibration_ticks", { "Off", "On" }, { "off", "on" }); }
+		// (the right stick as a pointer in the browser and PC games: game.d/42-mouse runs banana-pad mouse; not on ROCKNIX)
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) { add(S, "gamepad", "Stick as a mouse", "In the web browser and PC games: the right stick moves a pointer, R2 clicks, L2 right-clicks, the left stick scrolls.", menu, "stick_mouse", { "Off", "On" }, { "off", "on" }); }
+		// (Pads: the pads there now and which one is the first player in RetroArch's games: run-retroarch's pad_order)
+		if (board_() == "thor")
+		{
+			add(S, "gamepad", "Pads", "The pads there now, and which one plays first.", "", "pads", {}, {}, Item::PAGE);
+			for (int i = 0; i < 4; i++) add("Pads", "gamepad", ("Pad " + std::to_string(i + 1)).c_str(), "The pads in the order they came: the Thor's own first, then each plugged in or paired.", "", ("pad_" + std::to_string(i + 1)).c_str(), { "None" }, { "" }, Item::INFO);
+			// (both BananaOS's own launchers' and hooks': ROCKNIX's InputPlumber owns the pad there)
+			if (!getenv("BANANA_ROCKNIX"))
+			{
+				add("Pads", "gamepad", "Remap buttons", "Any button as any other, for a system's games or one game.", "", "remap_page", {}, {}, Item::PAGE);
+				add("Pads", "gamepad", "First player", "Who is player 1 in RetroArch's games when a second pad is there.", menu, "pad_first", { "The Thor's own", "A plugged-in pad" }, { "builtin", "plugged" });
+				items.back().hints = { "The Thor's own pad is player 1, a plugged-in one player 2.", "A plugged-in pad is player 1, the Thor's own player 2 (the Thor on a stand, a pad in the hand)." };
+			}
+			padsRefresh();
+		}
+		// (on ROCKNIX beside the Controls page that is there already - the face buttons, ROCKNIX's calibration -: a row of it)
+		if (board_() == "thor" && itemByKey("controls")) add("Controls", "gamepad", "Test the pad", "Both sticks, the triggers, every button and both touchscreens, shown as they are pressed.", "", "controls_page", {}, {}, Item::PAGE);
+		else if (board_() == "thor") add(S, "gamepad", "Controls", "Test the pad: both sticks, the triggers, every button and both touchscreens.", "", "controls_page", {}, {}, Item::PAGE);
+		// (stream D: its rows; they come last on their page unless ORDER names them)
+		if (board_() == "thor") add("System", "phone", "Notices", "What the handheld and its tools said lately, newest first. A opens the list.", "", "notices", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "moon", "Do not disturb", "On: notices go into the list only, nothing shows on the screen.", menu, "notices_dnd", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gamepad", "Notices in games", "On: notices that ask for it may show while a game plays. Off: they wait for the menu.", menu, "notices_game", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Automatic time", "On: the date and time come from the network whenever Wi-Fi connects. Off: the clock keeps the time you set.", menu, "time_auto", { "On", "Off" }, { "on", "off" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Date & time", "Sets the date and the time with the pad, for when there is no network. A opens it.", "", "datetime", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Storage", "What fills the card: each system's games, saves, box art, caches. A opens it.", "", "storage", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "phone", "USB connection", "What a computer on the cable gets. Files: the card's games and saves. Debugging: full access with no password, for developers only.", menu, "usb_mode", { "As the image says", "Charge only", "Files", "Debugging" }, { "auto", "charge", "files", "debug" });
+		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "Back up every week", "On: when the menu starts and the newest backup is a week old, a new one is made.", menu, "backup_weekly", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Restore the last backup", "Your settings, saves and states as the newest backup has them, over what is on the card now. Press A twice.", "", "backup_restore", { "" }, { "" }, Item::ACTION);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Restart in safe mode", "The menu again with the default theme and nothing extra, the flight recorder on: for a menu that misbehaves. Press A twice.", "", "safe_restart", { "" }, { "" }, Item::ACTION);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Balance", "Left or right: the other side quieter, on the speakers, the jack and Bluetooth.", menu, "sound_balance", { "Left 100%", "Left 75%", "Left 50%", "Left 25%", "Centre", "Right 25%", "Right 50%", "Right 75%", "Right 100%" }, { "-100", "-75", "-50", "-25", "0", "25", "50", "75", "100" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Hotspot", "The handheld as a Wi-Fi network for devices near it (Bshare, netplay): no internet through it, and Wi-Fi is off meanwhile. A notice gives its password.", menu, "hotspot", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Moonlight", "Game streaming from a PC with Sunshine: A types its address, then a PIN shows to type in Sunshine.", "", "moonlight", {}, {}, Item::PAGE);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX") && access((data + "/wireguard.conf").c_str(), F_OK) == 0) add("Network", "phone", "VPN", "The WireGuard connection in banana/wireguard.conf on the card. On: everything it allows goes through it.", menu, "vpn", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Lock", "A sequence of buttons asked for when the menu starts. It guards the menu, not the card. A sets, changes or removes it.", "", "lock", {}, {}, Item::PAGE);
+		if (board_() == "thor") add("System", "gear", "A child's handheld", "On, with a lock set: Settings ask for the lock, and the play time below holds. Hide systems with Shown systems.", menu, "child", { "Off", "On" }, { "off", "on" });
+		if (board_() == "thor") add("System", "gear", "Play time a day", "On a child's handheld: when it is used up, a notice, and the game ends a minute later.", menu, "child_minutes", { "No limit", "30 minutes", "1 hour", "1 hour 30", "2 hours", "3 hours" }, { "0", "30", "60", "90", "120", "180" });
 		// The grid's tiles and each page's rows most used first (ORDER, by section and label); what ORDER doesn't name keeps
 		// the order it was added in, after what it does name
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
-			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
-			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing" } },
-			{ "Sleep & power", { "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
-			{ "System", { "Updates", "Language", "Time zone", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
+			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Launch animation", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
+			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
+			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
+			{ "System", { "Updates", "Language", "Time zone", "Controls", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
 			{ "SuperDrastic", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Threaded 3D", "Microphone", "Low latency (experimental)", "Hotkeys", "Reset buttons", "Reset DraStic" } },
 			{ "BananaDS", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Timing", "DS CPU speed", "Microphone", "Mic sensitivity", "Edge marking", "Fog", "Low latency (experimental)", "Hotkeys", "Reset BananaDS" } },
 			{ "Picture & sound", { "Shader", "Screen border", "VSync", "Audio latency" } },
@@ -1259,7 +1686,10 @@ namespace banana
 				int max = atoi(readLine(b + "/max_brightness").c_str()), cur = atoi(readLine(b + "/brightness").c_str());
 				if (max > 0) pm = cur * 1000 / max;
 			}
-			it.at = pm <= 0 ? 9 : std::min(9, std::max(0, (pm + 50) / 100 - 1));
+			// (the nearest step: the Thor's rows have 1% to 9% under the tens, stream A's A2)
+			int best = (int)it.values.size() - 1;
+			if (pm > 0) for (int k = 0; k < (int)it.values.size(); k++) if (std::abs(atoi(it.values[k].c_str()) - pm) < std::abs(atoi(it.values[best].c_str()) - pm)) best = k;
+			it.at = best;
 			return;
 		}
 		if (it.kind == Item::VOLUME)
@@ -1271,6 +1701,28 @@ namespace banana
 			return;
 		}
 		if (it.kind != Item::CHOICE) return;
+		if (it.file == RX_USB)
+		{
+			// the port's mode now (else the one usbgadget brings back at boot); none told: Off (the last choice)
+			const std::string m = usbMode();
+			it.at = (int)it.values.size() - 1;
+			for (size_t i = 0; i < it.values.size(); i++)
+				if (it.values[i] == m) it.at = (int)i;
+			return;
+		}
+		if (it.file == RX_GLOBAL)
+		{
+			// ROCKNIX's global value; none: what setsettings.sh does then (the first choice: off, softcore, no shader or
+			// bezel), RetroArch's own 64 ms for the audio latency; one the row hasn't (a shader picked in EmulationStation)
+			// shown as it is and kept
+			std::string v = getConfValue(rocknixSettingsFile(), "global." + it.key, "");
+			if (v.empty()) v = it.key == "audiolatency" ? "64" : it.values[0];
+			it.at = -1;
+			for (size_t i = 0; i < it.values.size(); i++)
+				if (it.values[i] == v) it.at = (int)i;
+			if (it.at < 0) { it.names.push_back(v); it.values.push_back(v); it.at = (int)it.values.size() - 1; }
+			return;
+		}
 		// the schema's default (settings_defaults.cpp), else the row's first choice
 		std::string def = settingDefault(it.key);
 		// a system's core with no default of the schema's: the one the systems list starts it with, which is what runs
@@ -1308,6 +1760,7 @@ namespace banana
 	void Settings::refreshInfo()
 	{
 		{ const char* tv = getenv("BANANA_VERSION"); version = tv ? tv : readLine("/etc/banana/version"); }	// (the tests: as the update script)
+		for (Item& it : items) if (it.key == "memory" && it.kind == Item::INFO && !it.names.empty()) it.names[0] = memoryLine(&it.help);	// (stream B: System > Memory, now)
 		slot = readLine("/run/banana/slot");
 		{ const char* tb = getenv("BANANA_BOARD"); board = tb ? tb : readLine("/etc/banana/board"); }
 		std::string model;
@@ -1321,7 +1774,7 @@ namespace banana
 			while (dirent* e = readdir(d))
 			{
 				std::string b = std::string("/sys/class/power_supply/") + e->d_name;
-				if (readLine(b + "/type") == "Battery") { battery = atoi(readLine(b + "/capacity").c_str()); break; }
+				if (readLine(b + "/type") == "Battery" && readLine(b + "/scope") != "Device") { battery = atoi(readLine(b + "/capacity").c_str()); break; }	// (not a controller's)
 			}
 			closedir(d);
 		}
@@ -1392,21 +1845,53 @@ namespace banana
 
 	void Settings::close()
 	{
+		// (closed under a finger dragging a quick menu slider: the level kept goes back on, the live one let go)
+		if (page == QUICK && qDrag >= 0 && qDrag < (int)qRows.size() && qRows[qDrag] >= 0)
+		{
+			levelLiveDone();
+			const Item& it = items[qRows[qDrag]];
+			if (qDragAt != it.at && it.at >= 0 && it.at < (int)it.values.size()) save(it);
+		}
+		qDrag = -1;
 		mOpen = false;
+		closeControls();	// (stream C: the right stick and the triggers masked off again)
 		page = LIST;
 		wizard = false;
 		closeBshare();
 		closeServers();	// (banana-fetch's session: its answers wake the loop through the worker's eventfd)
+		achTex.clear();	// (the Achievements page's badges)
+		frTex.clear();	// (the Friends page's avatars)
 	}
 
 	// the sd2 script again, under bananad's lock (Files: a roms folder made on the second card, offered to the library).
 	// -o, as bananad's: a ksmbd.mountd the scan starts mustn't keep the lock, or every later scan waits forever (#65)
 	void Settings::sd2Scan() { spawn("/bin/sh", "-c", "flock -o /run/banana/sd2.lock /usr/libexec/banana/sd2 scan </dev/null >/dev/null 2>&1"); }
 
+	// the pictures in banana/wallpapers, names joined (the wallpaper rows were made from them)
+	std::string Settings::wallpaperSignature() const
+	{
+		std::vector<std::string> n;
+		if (DIR* d = opendir((data + "/wallpapers").c_str()))
+		{
+			while (dirent* e = readdir(d)) if (e->d_name[0] != '.') n.push_back(e->d_name);
+			closedir(d);
+		}
+		std::sort(n.begin(), n.end());
+		std::string s;
+		for (auto& x : n) s += x + "/";
+		return s;
+	}
+
 	void Settings::open()
 	{
 		// a core downloaded (or deleted) in RetroArch since the rows were made: a system's emulator row comes or goes
-		if (coreSignature() != coreSig) { items.clear(); groups.clear(); build(); sel = 0; top = 0; }
+		// (and a picture put in banana/wallpapers since: the wallpaper rows list it - the Thor's)
+		if (coreSignature() != coreSig || (board_() == "thor" && wallpaperSignature() != wallSig))
+		{
+			const std::string key = sel < (int)items.size() ? items[sel].key : "";
+			items.clear(); groups.clear(); build(); sel = 0; top = 0;
+			for (int i = 0; i < (int)items.size(); i++) if (!key.empty() && items[i].key == key) { sel = i; break; }
+		}
 		if (groups.empty())
 			for (auto& it : items)
 				if (std::find(groups.begin(), groups.end(), it.section) == groups.end()) groups.push_back(it.section);
@@ -1424,9 +1909,39 @@ namespace banana
 		page = LIST;
 		message.clear();
 		if (wifiOn() && !statusJob.running()) statusJob.start(wifiTool + " status", sync);	// the network's name on its row
+		childGate();	// (stream D: a child's handheld asks for the lock first)
 		btEnabled = btOn();
 		if (btEnabled && !btListJob.running()) btListJob.start(btTool + " devices", sync);	// what is connected, on its row
 		mOpen = true;
+	}
+
+	// a level as a finger drags a slider (the quick menu): the panel's backlight file alone (the rest at the lift, by save),
+	// the volume by its tool in the background, a level asked for while one is on its way sent after it
+	void Settings::levelLive(const Item& it, int at)
+	{
+		if (at < 0 || at >= (int)it.values.size()) return;
+		levelSetAt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		const int v = atoi(it.values[at].c_str());
+		if (it.kind == Item::BRIGHTNESS)
+		{
+			const std::string b = std::string("/sys/class/backlight/") + BACKLIGHT[it.key == "bottom" ? 1 : 0];
+			const int max = atoi(readLine(b + "/max_brightness").c_str());
+			if (max > 0) std::ofstream(b + "/brightness") << std::max(1, (max * v + 500) / 1000) << "\n";
+			return;
+		}
+		if (it.kind != Item::VOLUME) return;
+		if (qVolJob.running()) { qVolWant = v; return; }
+		qVolWant = -1;
+		qVolJob.start("/usr/libexec/banana/volume set " + std::to_string(v) + " 2>/dev/null", sync);
+	}
+
+	void Settings::levelLiveDone()
+	{
+		// (the tool's last level waited for, a moment at most: the level kept next mustn't be overtaken by a late one)
+		for (int i = 0; i < 100 && qVolJob.running(); i++) usleep(3000);
+		std::string out;
+		qVolJob.take(out);
+		qVolWant = -1;
 	}
 
 	void Settings::save(const Item& it)
@@ -1444,9 +1959,16 @@ namespace banana
 			setConfValue("/data/bananads/bananads.conf", "firmware.language", v);
 			return;
 		}
+		if (it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME)
+			levelSetAt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 		if (it.kind == Item::BRIGHTNESS)
 		{
 			int pm = atoi(v.c_str()), i = it.key == "bottom" ? 1 : 0;
+			// (through the backlight tool where the image has it: it keeps banana/backlight and ROCKNIX's levels, and a
+			// level pushed for a while is put back over the owner's new one at its pop; stream A, screens.h)
+			// (the Thor's, or wherever a level is pushed now; the RG DS otherwise keeps the direct write below: a fork and a
+			// wait on every step of a held key stuttered on its A55s, a review found)
+			if ((board_() == "thor" || access((runDir + "/backlight-push").c_str(), F_OK) == 0) && backlightRun("set", i ? "1" : "0", std::to_string(pm))) return;
 			std::string b = std::string("/sys/class/backlight/") + BACKLIGHT[i];
 			int max = atoi(readLine(b + "/max_brightness").c_str());
 			if (max > 0) std::ofstream(b + "/brightness") << std::max(1, (max * pm + 500) / 1000) << "\n";
@@ -1471,6 +1993,20 @@ namespace banana
 		{
 			if (system(("/usr/libexec/banana/volume set " + std::to_string(atoi(v.c_str())) + " 2>/dev/null").c_str()) != 0) {}
 			poke("bananad");	// it keeps the level across reboots
+			return;
+		}
+		if (it.file == RX_GLOBAL)
+		{
+			capture({ rocknixOptions(), "set", "global", "-", it.key, v });
+			return;
+		}
+		if (it.file == RX_USB)
+		{
+			// Off kept from the boot's USB debugging too (the package's usb-debug up would turn the network on again),
+			// Network + SSH lets it come up; File transfer leaves it, usb-debug up leaving that mode alone. Then the switch,
+			// in the background (usbgadget takes a second or two; the row shows the choice, Settings' next open the result)
+			if (v == "disabled" || v == "network") setConfValue(data + "/settings.conf", "usb_debug", v == "disabled" ? "off" : "on");
+			spawn(usbDebugTool().c_str(), "mode", v.c_str());
 			return;
 		}
 		if (it.file.find("superdrastic.conf") != std::string::npos) setConfValue(it.file, it.key, v, "=");
@@ -1516,6 +2052,23 @@ namespace banana
 		if (it.key == "bt_audio") spawn(btTool.c_str(), "audio");	// (nothing while Bluetooth is off: read at its next up)
 		if (it.key == "ssh") spawn("/usr/libexec/banana/ssh", v == "on" ? "up" : "down");
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
+		// (stream A: what its rows do when changed)
+		if (it.key == "screens") applyMenuScreens(data);
+		if (it.key == "text_size") textLarge = v == "large";
+		if (it.key == "wallpaper_top" || it.key == "wallpaper_bottom") loadWallpapers(data);	// (the layout's wall.top / wall.bottom)	// (Screens in the menu: the bottom one dark or lit now, screens.h)
+		// (stream B: what its rows do when changed)
+		if (it.key == "charge_limit" && !batteryToolPath().empty()) spawn(batteryToolPath().c_str(), "limit", v.c_str());
+		// (stream C: what its rows do when changed)
+		if (it.key == "vibration") spawn(libexecTool("vibration").c_str(), "set", v.c_str());
+		if (it.key == "vibration_ticks") inputTicksOn(v == "on");
+		// (stream D: what its rows do when changed)
+		if (it.key == "time_auto" && v == "on") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/datetime").c_str(), "sync"); }
+		if (it.key == "hotspot") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/hotspot").c_str(), v == "on" ? "up" : "down"); }
+		if (it.key == "vpn") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/vpn").c_str(), v == "on" ? "up" : "down"); }
+		if (it.key == "flight") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/flight").c_str(), v.c_str()); }
+		if (it.key == "sound_balance") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "balance", v.c_str()); }
+		if (it.key == "sound_mono") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/sound-server").c_str(), "mono", v.c_str()); }
+		if (it.key == "usb_mode") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/usb-mode").c_str(), "apply"); }
 		if (it.key == "leds" || it.key == "leds_level" || it.key == "leds_effect")
 		{
 			const std::string leds = getConfValue(data + "/settings.conf", "leds", "system");
@@ -1524,6 +2077,9 @@ namespace banana
 		}
 		if (it.key == "gpu_boost") spawn("/usr/libexec/banana/handheld", "gpu", v.c_str());
 		if (it.key == "poweroff_after_sleep_minutes" && getenv("BANANA_ROCKNIX")) spawn("/usr/libexec/banana/handheld", "poweroff-after", v.c_str());
+		if (it.key == "charge_limit") spawn(handheldTool().c_str(), "charge-limit", v.c_str());
+		if (it.key == "top_refresh") spawn(handheldTool().c_str(), "refresh", v.c_str());
+		if (it.key == "face_buttons") spawn(handheldTool().c_str(), "face-buttons", v.c_str());
 		if (it.key == "confirm_button") setenv("BANANA_CONFIRM", v == "bottom" ? "south" : "east", 1);	// (input.cpp reads it at every press)
 		if (it.key == "share") spawn("/usr/libexec/banana/share", v == "on" ? "up" : "down");
 		if (it.key == "share_login") spawn("/usr/libexec/banana/share", "restart");	// (nothing when it is off)
@@ -1554,12 +2110,21 @@ namespace banana
 				{ "sys_boxart", "Box art" },
 				{ "menu_look", "Menu look" },
 				{ "handheld", "Fan, lights & speed" },
+				{ "controls", "Controls" },
+				{ "battery_page", "Battery" },
 				{ "ds_buttons", "DS buttons" },
 				{ "ra_buttons", "Other systems buttons" },
 				{ "homesync", "Home server" },
 				{ "accounts", "Accounts" },
 				{ "hs_systems", "Home server systems" },
 				{ "developer", "Developer options" },	// (PR #94: System's last row, once unlocked)
+				// (stream A: its sub-pages)
+				{ "nightlight", "Night light" },
+				{ "refreshgames", "Refresh rate in games" },
+				// (stream B: its sub-pages)
+				// (stream C: its sub-pages)
+				{ "pads", "Pads" },
+				// (stream D: its sub-pages)
 			};
 			for (const auto& sys : RA_SYSTEMS) v.push_back({ raButtonsKey(sys), raButtonsSection(sys) });
 			return v;
@@ -1600,6 +2165,23 @@ namespace banana
 			if (it.key == "developer") { recordEvent("settings", "Developer options"); openSection("Developer options"); return MOVED; }
 			if (it.key == "scrape") { startScrape(); return MOVED; }
 			if (it.key == "colors") { openColors(); return MOVED; }
+			// (stream A: its PAGE rows that open a page of their own)
+			if (it.key == "screenrec") { if (screenRecToggle) message = screenRecToggle(); return MOVED; }
+			// (stream B: its PAGE rows that open a page of their own)
+			if (it.key == "fan_curve_page") { openFanCurve(); return MOVED; }
+			if (it.key == "battery_history" || (it.key == "battery_page" && !itemByKey("bat_status"))) { openBattery(); return MOVED; }	// (battery_page with bat_status: the ROCKNIX list, a sub-page)
+			// (stream C: its PAGE rows that open a page of their own)
+			if (it.key == "controls_page") { openControls(); return MOVED; }
+			if (it.key == "pads") padsRefresh();	// (the pads there now; the page opens as any sub-page)
+			if (it.key == "remap_page") { openRemap(); return MOVED; }
+			// (stream D: its PAGE rows that open a page of their own)
+			if (it.key == "notices") { openNotices(); return MOVED; }
+			if (it.key == "datetime") { openDateTime(); return MOVED; }
+			if (it.key == "storage") { openStorage(); return MOVED; }
+			if (it.key == "lock") { openLock(false); return MOVED; }
+			if (it.key == "moonlight") { startEntry(ENTRY_HS_ADDR, "Moonlight: the PC", "Its address (name or IP)", LIST, readLine(std::string(getenv("BANANA_MOONLIGHT") ? getenv("BANANA_MOONLIGHT") : "/data/moonlight") + "/host")); mlEntry = true; entryHelp = "The PC running Sunshine: its name or IP address. A types the key, B deletes, L symbols, START pairs: a PIN shows, to type in Sunshine's web page."; return MOVED; }
+			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
+			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "speaker_eq_page") { openEq(); return MOVED; }
 			if (it.key == "share_account") { startEntry(ENTRY_SMB_USER, "File sharing", "Name", LIST, shareUser()); return MOVED; }
 			if (it.key == "ds_name") { startEntry(ENTRY_DS_NAME, "The " + deviceName() + "'s name", "10 characters at most", LIST, dsName()); return MOVED; }
@@ -1642,6 +2224,9 @@ namespace banana
 		if (it.kind == Item::ACTION)
 		{
 			if (dir <= 0) { armed = -1; return MOVED; }
+			// Calibrate sticks: ROCKNIX's tool started by the menu as a game of the Tools shelf (as a tap on its tile: the
+			// menu steps aside while it runs and comes back after); one press, it changes nothing until you save in it
+			if (it.key == "calibrate_sticks") { armed = -1; shelfLaunch = gpcalPath(); close(); return CLOSED; }
 			if (it.key == "dev_hide" && armed == sel)
 			{
 				armed = -1;
@@ -1652,12 +2237,46 @@ namespace banana
 				toast("Developer options hidden", "A seven times on System > About brings them back.", 0x6ad07a, 1, 4000);
 				return MOVED;
 			}
+			// (stream D) Restart in safe mode: banana-ui-session's one-shot flag, then the menu ends cleanly (init starts it
+			// again, safe); two presses, as Restart's
+			if (it.key == "es_scrape")	// (ScreenScraper through ROCKNIX's EmulationStation: A twice; the tool's unit stops the menu)
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				if (log) log("es scrape: handing over to EmulationStation");
+				spawn(libexecTool("rocknix-scrape").c_str(), "start");
+				return MOVED;
+			}
+			if (it.key == "backup_restore")	// (stream D: the newest backup back, A twice)
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				restoreBackup();
+				return MOVED;
+			}
+			if (it.key == "safe_restart")
+			{
+				if (armed != sel) { armed = sel; return MOVED; }
+				armed = -1;
+				std::ofstream(data + "/safe-next") << "menu\n";
+				if (log) log("safe-next written");
+				if (!getenv("BANANA_SAFE_NORESTART")) kill(getpid(), SIGINT);	// (not SIGTERM: that is a shutdown's, with its animation)
+				return MOVED;
+			}
 			if (it.key == "sleep")
 			{
 				// (two presses, like Restart and Shut down: a touch on the empty part of the row must not sleep it)
 				if (armed != sel) { armed = sel; return MOVED; }
 				// bananad's sleep (the power button's): asked for with a file and SIGHUP, the settings closed first
 				armed = -1;
+				if (getenv("BANANA_ROCKNIX"))
+				{
+					// ROCKNIX (no bananad): its own sleep, what its power key starts (handheld sleep-now)
+					const char* hh = getenv("BANANA_HANDHELD");	// (a stand-in for the tests)
+					spawn(hh && *hh ? hh : "/usr/libexec/banana/handheld", "sleep-now");
+					mOpen = false;
+					return CLOSED;
+				}
 				const char* req = getenv("BANANA_SLEEP_REQUEST");	// (the test's stand-in for /run/banana/sleep-now)
 				std::ofstream(req ? req : "/run/banana/sleep-now") << "menu\n";
 				poke("bananad");
@@ -1669,7 +2288,7 @@ namespace banana
 			{
 				// the other slot made the default, then a restart; the script says why not when it can't
 				armed = -1;
-				FILE* p = popen("/usr/libexec/banana/update switch 2>&1", "r");
+				FILE* p = popen(("'" + updateTool + "' switch 2>&1").c_str(), "r");
 				std::string out;
 				if (p) { char ln[256]; while (fgets(ln, sizeof ln, p)) out += ln; if (pclose(p) == 0) return REBOOT; }
 				message = out.empty() ? "The other slot holds no system." : out;
@@ -1703,6 +2322,7 @@ namespace banana
 				for (auto& x : items) if (x.file.find("retroarch.cfg") != std::string::npos) load(x);
 				return MOVED;
 			}
+			if (it.key == "perf_log") { armed = -1; perfLogToggle(); for (auto& x : items) if (x.key == "perf_log") x.names = { perfLogOn() ? "Recording" : "Off" }; return MOVED; }	// (stream B)
 			if (it.key == "hs_forget")
 			{
 				armed = -1;
@@ -1823,6 +2443,9 @@ namespace banana
 
 	Settings::Result Settings::press(Key k)
 	{
+		if (lkHeld) { page = LOCK; mOpen = true; return pressLock(k); }	// (stream D: the lock asked, whatever page was opened over it)
+		childCheck();
+		if (lkChild && mOpen) { page = LOCK; return pressLock(k); }	// (stream D: a child's handheld: Settings behind the lock)
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
@@ -1831,6 +2454,7 @@ namespace banana
 		if (page == BLUETOOTH) return pressBluetooth(k);
 		if (page == KEYBOARD) return pressKeyboard(k);
 		if (page == GAME) return pressGame(k);
+		if (page == ACHIEVEMENTS) return pressAch(k);
 		if (page == ARTPICK) return pressArt(k);
 		if (page == COLORS) return pressColors(k);
 		if (page == SPEAKEREQ) return pressEq(k);
@@ -1838,6 +2462,19 @@ namespace banana
 		if (page == SETUP) return pressSetup(k);
 		if (page == QUICK) return pressQuick(k);
 		if (page == PCGAMES) return pressPc(k);
+		// (stream A: its pages' buttons)
+		// (stream B: its pages' buttons)
+		if (page == FANCURVE) return pressFanCurve(k);
+		if (page == GAMEPROFILE) return pressGameProfile(k);
+		if (page == BATTERY) return pressBattery(k);
+		// (stream C: its pages' buttons)
+		if (page == REMAP) return pressRemap(k);
+		if (page == CONTROLS) return pressControls(k);
+		// (stream D: its pages' buttons)
+		if (page == NOTICES) return pressNotices(k);
+		if (page == DATETIME) return pressDateTime(k);
+		if (page == STORAGE) return pressStorage(k);
+		if (page == LOCK) return pressLock(k);
 		if (page == THEMES) return pressThemes(k);
 		if (page == CREDITS) return pressCredits(k);
 		if (page == PICKGAMES) return pressPickGames(k);
@@ -1995,9 +2632,28 @@ namespace banana
 
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
+		if (lkHeld || lkChild) return NONE;	// (stream D: the lock asked takes no touch)
 		shift.untouch(x, y);
+		if (page == CONTROLS) return MOVED;	// (stream C: the controller test shows a touch, it does nothing with it)
 		float cx = x / s, cy = y / s;
-		if (down) { downX = cx; downY = cy; downOnRow = true; return NONE; }
+		if (down)
+		{
+			downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true;
+			// the quick menu's board: a finger down on a slider takes it, and it follows the finger to the lift
+			if (page == QUICK && qBoard && mOpen && !hotAsk && langPick < 0 && !qDrop)
+			{
+				qDrag = quickSliderAt(cx, cy);
+				if (qDrag >= 0)
+				{
+					qSel = qDrag;
+					qDragAt = items[qRows[qDrag]].at;
+					qDragFrac = -1;
+					quickDragTo(cx);
+					return MOVED;
+				}
+			}
+			return NONE;
+		}
 		if (!downOnRow) return NONE;
 		downOnRow = false;
 		if (hotAsk)
@@ -2020,10 +2676,13 @@ namespace banana
 			return NONE;
 		}
 		if (page == QUICK) return touchQuick(cx, cy);
+		if (page == FANCURVE) return touchFanCurve(cx, cy);	// (stream B: the fan curve's graph and chips)
+		if (page == GAMEPROFILE) return touchGameProfile(cx, cy);	// (stream B: a game's profile)
 		if (page == NETWORKS) return touchNetworks(cx, cy);
 		if (page == BLUETOOTH) return touchBluetooth(cx, cy);
 		if (page == KEYBOARD) return touchKeyboard(cx, cy);
 		if (page == GAME) return touchGame(cx, cy);
+		if (page == ACHIEVEMENTS) return touchAch(cx, cy);
 		if (page == ARTPICK) return touchArt(cx, cy);
 		if (page == COLORS) return touchColors(cx, cy);
 		if (page == SPEAKEREQ) return touchEq(cx, cy);
@@ -2742,6 +3401,9 @@ namespace banana
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
+	bool Settings::ownLevelChange() const { return steadyMs() - levelSetAt < 1500; }
+	void Settings::ownLevelChanged() { levelSetAt = steadyMs(); }
+
 	// a label too long for its box: "..." at its end, or, while its row is the one picked, a marquee (rnds::marqueeOffset)
 	// that runs from when it was first drawn picked. Returns the width drawn (the box's or less)
 	float Settings::textFit(const std::string& t, bool medium, float size, float x, float top, float width, const Color& c, bool picked, bool right)
@@ -2891,7 +3553,7 @@ namespace banana
 		std::string help = cur.help;
 		// (a theme's own words for the row: its Theme row says what the theme is)
 		if (auto th = rnds::themeFiles.setHelp.find(cur.key); th != rnds::themeFiles.setHelp.end() && !cur.key.empty()) help = th->second;
-		if (cur.kind == Item::INFO && cur.key != "hk") help = about;	// (Hotkeys' rows have their own)
+		if (cur.kind == Item::INFO && cur.key != "hk" && cur.key.compare(0, 4, "bat_") != 0) help = about;	// (Hotkeys' rows have their own)
 		if (cur.key == "wifi") help = "Wi-Fi: " + wifiInfo + ". Network, below, joins one; networks can also be written in banana/wifi.conf on a computer (see banana/README.txt).";
 		if (cur.key == "ssh")
 			help = "For working on Banana itself: ssh root@" + (ip.empty() ? std::string("<address>") : ip) +
@@ -2952,7 +3614,8 @@ namespace banana
 	// never cut. Returns false when it doesn't fit even at 16 (then cut with an ellipsis: ui/tests checks every row)
 	bool Settings::helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const
 	{
-		static const float SIZES[] = { 20, 18, 16 };
+		static const float NORMAL[] = { 20, 18, 16 }, LARGE[] = { 26, 23, 20, 18, 16 };	// (Large: stream A's Text size)
+		const std::vector<float> SIZES = textLarge ? std::vector<float>(LARGE, LARGE + 5) : std::vector<float>(NORMAL, NORMAL + 3);
 		rnds::TextStyle st;
 		st.font = B ? B : R;	// (as wrapped() draws it)
 		lines = 0;
@@ -3009,6 +3672,7 @@ namespace banana
 		pgRom = "Mario & Luigi - Partners in Time (Europe) (En,Fr,De,Es,It) (Rev 1).nds";
 		static const char* const PG[] = { "Emulator", "Shader", "Threaded 3D", "Microphone", "Name", "Sort title", "Box art", "Delete" };
 		for (int r = PG_EMU; r <= PG_DELETE; r++) one(std::string("Game page > ") + PG[r], gameHelpOf(r));
+		one("Game page > Achievements", gameHelpOf(PG_ACH));
 		pgRom = rom;
 		return n;
 	}
@@ -3026,12 +3690,15 @@ namespace banana
 	void Settings::renderPage()
 	{
 		marqueeFrame();
+		childCheck();
+		if (lkHeld || lkChild) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
 		if (hotAsk) { renderHotAsk(); return; }
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }
 		if (page == BLUETOOTH) { renderBluetooth(); return; }
 		if (page == KEYBOARD) { renderKeyboard(); return; }
 		if (page == GAME) { renderGame(); return; }
+		if (page == ACHIEVEMENTS) { renderAch(); return; }
 		if (page == ARTPICK) { renderArt(); return; }
 		if (page == COLORS) { renderColors(); return; }
 		if (page == SPEAKEREQ) { renderEq(); return; }
@@ -3039,6 +3706,19 @@ namespace banana
 		if (page == SETUP) { renderSetup(); return; }
 		if (page == QUICK) { renderQuick(); return; }
 		if (page == PCGAMES) { renderPc(); return; }
+		// (stream A: its pages drawn)
+		// (stream B: its pages drawn)
+		if (page == FANCURVE) { renderFanCurve(); return; }
+		if (page == GAMEPROFILE) { renderGameProfile(); return; }
+		if (page == BATTERY) { renderBattery(); return; }
+		// (stream C: its pages drawn)
+		if (page == REMAP) { renderRemap(); return; }
+		if (page == CONTROLS) { renderControls(); return; }
+		// (stream D: its pages drawn)
+		if (page == NOTICES) { renderNotices(); return; }
+		if (page == DATETIME) { renderDateTime(); return; }
+		if (page == STORAGE) { renderStorage(); return; }
+		if (page == LOCK) { renderLock(); return; }
 		if (page == THEMES) { renderThemes(); return; }
 		if (page == CREDITS) { renderCredits(); return; }
 		if (page == PICKGAMES) { renderPickGames(); return; }
@@ -3164,7 +3844,7 @@ namespace banana
 			{
 				if (const Item* b = itemByKey(it.mirror); b && b->at < (int)b->names.size()) v = b->names[b->at];
 			}
-			else if (it.kind == Item::INFO) v = it.key == "hk" && !it.names.empty() ? it.names[0] : "";	// (Hotkeys: what it does)
+			else if (it.kind == Item::INFO) v = (it.key == "hk" || it.key.compare(0, 4, "bat_") == 0) && !it.names.empty() ? it.names[0] : "";	// (Hotkeys: what it does; Battery: its value)
 			// a page's row: Network the network it is on; Update the packages waiting on the card; the others nothing
 			else if (it.kind == Item::PAGE && (it.key == "nds_superdrastic" || it.key == "nds_bananads"))	// the DS emulator chosen
 			{
@@ -3265,6 +3945,43 @@ namespace banana
 		if (nsel >= ntop + ROWS) ntop = nsel - ROWS + 1;
 	}
 
+	bool Settings::batteryListOpen() const
+	{
+		return mOpen && page == LIST && !inGroups && sel >= 0 && sel < (int)items.size() && items[sel].section == "Battery";
+	}
+	bool Settings::batteryPoll(double t)
+	{
+		if (!batteryListOpen() || t - batPollAt < 2000) return false;
+		batPollAt = t;
+		const battery::Reading r = readBattery();
+		if (!r.valid()) return false;
+		batEst.add(t, r);
+		bool changed = false;
+		auto put = [&](const char* key, const std::string& v)
+		{
+			for (auto& it : items)
+				if (it.key == key && (it.names.empty() || it.names[0] != v)) { it.names = { v }; changed = true; }
+		};
+		std::string st = r.status == "Discharging" ? "On battery" : r.status == "Full" ? "Full"
+			: r.status == "Not charging" ? "Plugged in, not charging" : r.status.empty() ? "Not known" : r.status;
+		if (r.status == "Charging")
+			st = r.charger == "usb" ? "Charging (USB)" : r.charger == "wireless" ? "Charging (wireless)" : "Charging";
+		put("bat_status", st);
+		put("bat_charge", std::to_string(r.percent) + "%");
+		char w[32] = "Not known";
+		if (r.havePower && batEst.watts() >= 0) snprintf(w, sizeof w, "%.1f W", batEst.watts());
+		put("bat_power", w);
+		const long left = batEst.secondsLeft();
+		put("bat_time", left >= 0 ? battery::duration(left) : left == -1 ? "Measuring..." : r.discharging() ? "Not known" : "Not on battery");
+		put("bat_health", r.health.empty() ? (r.soh > 0 ? std::to_string(r.soh) + "%" : "Not known")
+			: r.soh > 0 ? r.health + " (" + std::to_string(r.soh) + "%)" : r.health);
+		put("bat_cycles", r.cycles > 0 ? std::to_string(r.cycles) : "Not known");
+		std::string c;
+		for (auto& x : r.controllers) c += (c.empty() ? "" : ", ") + std::to_string(x.first) + "%";
+		put("bat_ctrl", c.empty() ? "None" : c);
+		return changed;
+	}
+
 	bool Settings::update(double t)
 	{
 		now = t;
@@ -3274,7 +3991,17 @@ namespace banana
 		scrapeChanged |= pollSteam();
 		scrapeChanged |= pollPickGames();
 		scrapeChanged |= quickPoll(t);
+		if (qVolWant >= 0 && !qVolJob.running())
+		{
+			// (the volume the finger asked for while the tool was busy: sent now)
+			const int v = qVolWant;
+			qVolWant = -1;
+			qVolJob.start("/usr/libexec/banana/volume set " + std::to_string(v) + " 2>/dev/null", sync);
+		}
+		scrapeChanged |= batteryPoll(t);
 		scrapeChanged |= pollPc(t);
+		scrapeChanged |= controlsPoll();	// (stream C: the controller test's sticks, triggers and touches)
+		scrapeChanged |= fanPoll(t);	// (stream B: the fan curve's temperature and fan, once a second)
 		bool changed0 = false;
 		if (raCheck)
 		{
@@ -3329,6 +4056,7 @@ namespace banana
 		if (fm && updateFiles(t)) changed = true;	// (a job's progress, its end)
 		if (bs && page == BSHARE && updateBshare(t)) changed = true;
 		if (srv && updateServers(t)) changed = true;	// (also under the keyboard: a login answered; Files' row of the job)
+		if ((page == ACHIEVEMENTS || page == GAME) && ra::generation() != achGen) changed = true;	// (the list, a badge; the game page's count)
 		if (page == UPDATES && applying && now >= nextStatus2)
 		{
 			std::string before = ustatus;
@@ -3436,8 +4164,13 @@ namespace banana
 		if (scanJob.running() || statusJob.running() || artJob.running() || checkJob.running() || volJob.running() || betaJob.running()) return 100;
 		if (btListJob.running() || btScanJob.running() || btActJob.running()) return 100;
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
+		if ((page == ACHIEVEMENTS || page == GAME) && achWaiting) return 250;	// (the list, the badges as they come; the game page's count)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
-				if (page == QUICK && qBoard) return std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second)
+		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
+		if (page == FANCURVE) return fanWake(t);	// (stream B: the fan curve's meters, once a second)
+				if (page == QUICK && qDrop && (qShutting || qDropAt < 0 || t - qDropAt < SHEET_UP_MS + 40)) return 16;	// (the Running list's way down or up)
+				if (page == QUICK && qBoard) return qStatJob.running() || qVolJob.running() || qVolWant >= 0 ? 30 : std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second; a dragged volume's tool)
+		if (batteryListOpen()) return (int)std::max(0.0, batPollAt + 2000 - t) + 1;	// (the battery's values, every 2 s)
 		if (page == THEMES && thumbJob.running()) return 250;	// (the pictures as they come)
 		if (page == UPDATES && applying) return std::max(0, (int)(nextStatus2 - t));
 		if (page == UPDATES && downloading) return std::max(0, (int)(nextDl - t));
@@ -4158,6 +4891,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	}
 
 	// ---- updates: the packages on the card, one applied by the update script ---------------------------------------
+	static int versionCmp(const std::string& a, const std::string& b);
 	void Settings::openUpdates()
 	{
 		page = UPDATES;
@@ -4172,6 +4906,22 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		readOnline();
 		downloading = false;
 		pollDownload();		// a download started before (it goes on while the page is closed)
+		// (the ROCKNIX sideload: nothing comes over the network, so the page opens on the newest package for this
+		// handheld; why the last one staged didn't take over at the boot, when it didn't, as its message)
+		if (rxSideload())
+		{
+			int best = -1;
+			for (int i = 0; i < (int)pkgs.size(); i++)
+				if ((pkgs[i].board == board || board.empty()) && (best < 0 || versionCmp(pkgs[i].version, pkgs[best].version) > 0)) best = i;
+			if (best >= 0) { usel = 2 + best; utop = std::max(0, usel - ROWS + 1); }
+			std::string why = readLine(sideloadDir + "/update.failed");
+			if (!why.empty()) message = why;
+		}
+	}
+
+	bool Settings::rxSideload() const
+	{
+		return getenv("BANANA_ROCKNIX") && isDir(sideloadDir + "/root");
 	}
 
 	// "0.5.0-beta.3" -> its numbers then the pre-release's (a release ranks after all of its pre-releases)
@@ -4228,9 +4978,10 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (i < 0 || i >= (int)pkgs.size() || applying || downloading) return false;
 		const std::string& p = pkgs[i].path;
 		// only a package of banana/updates itself (the list comes from `update list`, but a path is checked anyway)
-		const std::string dir = updatesDir + "/", ext = ".update.tar";
-		if (p.compare(0, dir.size(), dir) != 0 || p.find('/', dir.size()) != std::string::npos || p.size() <= dir.size() + ext.size() ||
-			p.compare(p.size() - ext.size(), ext.size(), ext) != 0)
+		// (.update.tar, or the ROCKNIX sideload's .sideload.tar)
+		const std::string dir = updatesDir + "/";
+		auto ends = [&](const std::string& ext) { return p.size() > dir.size() + ext.size() && p.compare(p.size() - ext.size(), ext.size(), ext) == 0; };
+		if (p.compare(0, dir.size(), dir) != 0 || p.find('/', dir.size()) != std::string::npos || !(ends(".update.tar") || ends(".sideload.tar")))
 			return false;
 		bool ok = unlink(p.c_str()) == 0;
 		::sync();
@@ -4519,13 +5270,29 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		spawn(updateTool.c_str(), "apply", pkgs[i].path.c_str());
 	}
 
+	std::string Settings::pkgRow(int i, std::string& tag) const
+	{
+		const Pkg& k = pkgs[i];
+		const bool mine = k.board == board || board.empty() || k.board == "universal";
+		if (armed == 1000 + i) tag = "Press A again";
+		else if (armed == 4000 + i) tag = "Press Y again: delete";
+		else if (armed == 5000 && pkgOld(k)) tag = "Press X again: remove";
+		else if (!mine) tag = "not for this handheld";
+		else if (rxSideload()) { int c = versionCmp(k.version, version); tag = c == 0 ? "This version" : c < 0 ? "Older" : "Newer"; }
+		else tag = k.board == "universal" ? std::string("for both handhelds") : "for the " + k.board;
+		// (the ROCKNIX sideload's: installed from the card, at the next boot)
+		return rxSideload() ? "Install Banana " + k.version + " from the card" : "Banana " + k.version;
+	}
+
 	std::string Settings::updateState() const
 	{
 		std::string tag, act;
 		std::string row = onlineRow(tag, act);
+		std::string pick;
+		if (usel >= 2 && usel - 2 < (int)pkgs.size()) { std::string pt; std::string pn = pkgRow(usel - 2, pt); pick = " pick \"" + pn + "\" picktag \"" + pt + "\""; }
 		return "row \"" + row + "\" tag \"" + tag + "\" act \"" + act + "\" state " + (online.state.empty() ? "-" : online.state) +
 			" latest " + (online.latest.empty() ? "-" : online.latest) + " dl \"" + dlLine + "\" packages " + std::to_string(pkgs.size()) +
-			" status \"" + ustatus + "\" message \"" + message + "\" beta " + (betaOn() ? "on" : "off");
+			" status \"" + ustatus + "\" message \"" + message + "\" beta " + (betaOn() ? "on" : "off") + pick;
 	}
 
 	// ---- Screen colours (#N3) --------------------------------------------------------------------------------------
@@ -5132,7 +5899,10 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (!found.empty()) text(fit(found, false, 20, 540), false, 20, 50, 176, p.ink);
 		std::string help, notes;
 		bool failedDl = !downloading && dlLine.compare(0, 8, "failed: ") == 0;
-		if (applying) help = "The new version is being written to the other slot and checked; this one isn't touched. Don't turn the handheld off. It takes a minute or two.";
+		const bool rxSl = rxSideload();
+		if (applying && rxSl) help = "The package is being checked and put ready for the next restart; the running version isn't touched.";
+		else if (applying) help = "The new version is being written to the other slot and checked; this one isn't touched. Don't turn the handheld off. It takes a minute or two.";
+		else if (updated && rxSl) help = "The new version takes over at the next restart, when its files fit this ROCKNIX (if not, this one keeps running). A restarts now. Previous version brings this one back.";
 		else if (updated) help = "The new version is in the other slot and will run from the next restart. A restarts now. If it ever fails to start, Previous version brings this one back.";
 		else if (ustatus.compare(0, 6, "failed") == 0) help = "The update wasn't applied: " + (ustatus.size() > 8 ? ustatus.substr(8) : std::string("no reason given")) + ". This version is untouched.";
 		else if (usel == 0)
@@ -5163,6 +5933,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (betaKept()) help = "Two channels: GitHub's releases (now), or the beta testers' builds on bananaos-cfw.dev. A turns the beta channel on again with the password kept on the card; X twice forgets the password.";
 			else help = "Two channels: GitHub's releases (now), or the beta testers' builds on bananaos-cfw.dev. A asks for the beta password (once: it is checked with the site, then kept on the card for the updater only).";
 		}
+		else if (pkgs.empty() && rxSl) help = "No update packages found. Put a banana-rocknix-<version>.sideload.tar (tools/rocknix-sideload.sh package makes it) in banana/updates on the card (over the network: the config share, banana-data/banana/updates), then come back here.";
 		else if (pkgs.empty()) help = "No update packages found. Put a banana-" + (board.empty() ? std::string("<board>") : board) + "-<version>.update.tar from a release in banana/updates on the card (File sharing can copy it over Wi-Fi), then come back here.";
 		else
 		{
@@ -5171,6 +5942,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (armed >= 4000 && armed < 5000) help = "Y again deletes this package from banana/updates on the card (the installed versions aren't touched). Any other button keeps it.";
 			else if (armed == 5000) help = "X again removes " + (on == 1 ? std::string("1 package") : std::to_string(on) + " packages") + " (" + mb(ob) + " MB) not newer than the version running now from banana/updates. Any other button keeps them.";
 			else if (!message.empty()) help = message;
+			else if (rxSl) help = "A, then A again, checks the package's SHA-256 and puts it ready: it takes over at the next restart, and the running version stays as Previous version. Y deletes the package from the card" +
+				(on > 0 ? "; X removes every package not newer than this version (" + (on == 1 ? std::string("1 package, ") : std::to_string(on) + " packages, ") + mb(ob) + " MB)." : ".");
 			else help = "A on a package writes it to the other slot and checks it; the running version stays until the restart. Y deletes the package from the card" +
 				(on > 0 ? "; X removes every package not newer than this version (" + (on == 1 ? std::string("1 package, ") : std::to_string(on) + " packages, ") + mb(ob) + " MB)." : ".");
 		}
@@ -5207,9 +5980,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else
 			{
 				const Pkg& k = pkgs[i - 2];
-				name = "Banana " + k.version;
+				name = pkgRow(i - 2, tag);
 				hot = armed == 1000 + i - 2 || armed == 4000 + i - 2 || (armed == 5000 && pkgOld(k));
-				tag = armed == 1000 + i - 2 ? "Press A again" : armed == 4000 + i - 2 ? "Press Y again: delete" : armed == 5000 && pkgOld(k) ? "Press X again: remove" : (k.board == board || board.empty() || k.board == "universal" ? (k.board == "universal" ? std::string("for both handhelds") : "for the " + k.board) : "not for this handheld");
 			}
 			float tw = tag.empty() ? 0 : text(tag, true, 17, 0, 0, c, false, 0, true);
 			text(fit(name, true, 20, 560 - tw - 24), true, 20, 38, y + 16, c);
@@ -6017,10 +6789,14 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		// the update script's steps: checking (unpacked and hashed), writing N%, verifying, done <version>
 		int pct = 0;
 		std::string step;
-		if (updated) { pct = 100; step = "Written to the other slot"; }
+		const bool rxSl = rxSideload();
+		if (updated && rxSl) { pct = 100; step = "Ready for the next restart"; }
+		else if (updated) { pct = 100; step = "Written to the other slot"; }
 		else if (failed) step = "The update wasn't installed";
 		else if (ustatus.compare(0, 8, "writing ") == 0) { pct = 8 + atoi(ustatus.c_str() + 8) * 84 / 100; step = "Writing the new version"; }
 		else if (ustatus == "verifying") { pct = 94; step = "Checking what was written"; }
+		else if (ustatus == "unpacking") { pct = 50; step = "Unpacking the package"; }
+		else if (ustatus == "checking it fits this ROCKNIX") { pct = 85; step = "Checking it fits this ROCKNIX"; }
 		else { pct = 3; step = "Unpacking and checking the package"; }
 		const std::string title = updated ? "Update ready" : failed ? "Update failed" : "Installing update";
 		const std::string ver = "Banana " + (installVersion.empty() ? std::string("update") : installVersion);
@@ -6048,7 +6824,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (pct > 0) be->fill(std::round(X(x)), std::round(X(y)), std::round(X(w * pct / 100.0f)), std::round(X(h)), p.accent);
 			centred(std::to_string(pct) + "%", true, 22, 238, p.ink);
 		}
-		std::string note = applying ? "Don't turn the handheld off. Your games, saves and settings stay; the running version isn't touched until the restart. It takes a minute or two."
+		std::string note = applying && rxSl ? "Your games, saves and settings stay; the running version isn't touched. It takes a few seconds."
+			: updated && rxSl ? "A restarts: the new version takes over as the handheld starts, if its files fit this ROCKNIX (if not, this one keeps running). Settings > System > Updates > Previous version brings this one back."
+			: applying ? "Don't turn the handheld off. Your games, saves and settings stay; the running version isn't touched until the restart. It takes a minute or two."
 			: updated ? "A restarts into the new version now. If it ever fails to start, Settings > System > Updates > Previous version brings this one back."
 			: (ustatus.size() > 8 ? ustatus.substr(8) : std::string("no reason given")) + ". This version is untouched.";
 		wrapped(note, 20, 60, failed ? 200 : 300, 520, 4, failed ? p.ink : p.muted);
@@ -6239,15 +7017,20 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	void Settings::setGameEmulator(const std::string& rom, const std::string& emu) { setPerGame("nds-per-game.conf", rom, emu); }
 
 	void Settings::openGame(const std::string& title, const std::string& romName, bool nds, const std::string& key,
-		const std::string& name, const std::string& sort, const std::string& path, const std::string& scraped, const std::string& rocknixSystem)
+		const std::string& name, const std::string& sort, const std::string& path, const std::string& scraped, const std::string& rocknixSystem,
+		const std::string& system)
 	{
 		open();
 		pgRxSystem = rocknixSystem; pgRxWhole = false; pgRx.clear();
 		pgScraped = scraped.empty() ? (name.empty() ? title : "") : scraped;
 		pgTitle = title; pgRom = romName; pgNds = nds; pgPath = path; pgArtDone = false; artWords.clear();
+		pgSystem = system;
 		gameKey = key; gameName = name; gameSort = sort;
 		pgRows.clear();
-		if (nds) pgRows = { PG_EMU, PG_SHADER, PG_RES, PG_3D, PG_MIC, PG_TIMING, PG_CPU };
+		// first: the game's RetroAchievements list, for a system they're looked up for, with the account's web key
+		// (ra_browse.h; the page opens on it)
+		if (!path.empty() && ra::enabled() && ra::consoleOf(system)) { pgRows.push_back(PG_ACH); ra::lookup(path, system); }
+		if (nds) pgRows.insert(pgRows.end(), { PG_EMU, PG_SHADER, PG_RES, PG_3D, PG_MIC, PG_TIMING, PG_CPU });
 		if (!rocknixSystem.empty()) loadRx();	// (its rows: the For row, the emulator, its options)
 		pg3d = pgMic = pgRes = pgTiming = pgCpu = 0;
 		{
@@ -6262,6 +7045,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		// every game: its performance mode
 		pgRows.push_back(PG_PERF);
+		if (gameProfiles()) pgRows.push_back(PG_PROFILE);	// (stream B: Game profile, its own page)
 		pgPerf = 0;
 		{
 			const std::string pf = perGame("per-game-perf.conf", romName);
@@ -6317,7 +7101,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		std::vector<PgRow> rx = { PG_SCOPE };
 		for (size_t i = 0; i < pgRx.size(); i++) rx.push_back((PgRow)(PG_RX + i));
-		pgRows.insert(pgRows.begin(), rx.begin(), rx.end());
+		pgRows.insert(pgRows.begin() + (!pgRows.empty() && pgRows[0] == PG_ACH ? 1 : 0), rx.begin(), rx.end());	// (after Achievements)
 	}
 
 	void Settings::setRx(const RxRow& r)
@@ -6349,6 +7133,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		int n = (int)pgRows.size();
 		if (!n) { if (k == Key::B || k == Key::A) { close(); return CLOSED; } return NONE; }
 		PgRow row = pgRows[std::min(pgRow, n - 1)];
+		if (row == PG_PROFILE && (k == Key::A || k == Key::LEFT || k == Key::RIGHT)) { openGameProfile(pgPath, pgTitle); return MOVED; }	// (stream B)
 		switch (k)
 		{
 		case Key::UP: case Key::DOWN:
@@ -6427,6 +7212,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 				return DELETED;
 			}
 			if (k == Key::START && row == PG_DELETE) return NONE;	// (START is Done, never a delete)
+			if (k == Key::A && row == PG_ACH) { openAchievements(); return MOVED; }
 			if (k == Key::A && (row == PG_NAME || row == PG_SORT))
 			{
 				bool nm = row == PG_NAME;
@@ -6450,7 +7236,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			float ry = 82 + (r - pgTop) * 64;
 			if (downY < ry || downY > ry + 56) continue;
 			if (r != pgRow) { pgRow = r; return MOVED; }
-			if (pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_DELETE) return pressGame(Key::A);	// a tap again: the keyboard (Delete: its two steps)
+			if (pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_DELETE || pgRows[r] == PG_ACH) return pressGame(Key::A);	// a tap again: the keyboard (Delete: its two steps; Achievements: the list)
 			return pressGame(downX < 320 ? Key::LEFT : Key::RIGHT);	// the value's left or right half steps it
 		}
 		return NONE;
@@ -6461,10 +7247,15 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	std::string Settings::gameHelpOf(int row)
 	{
 		const bool plus = board_() == "rgds-plus";
+		if (row == PG_PROFILE) return "The fan, the stick lights, the screens' brightness and the top screen's refresh for this game alone, in force while it plays (stream B: settings_gameprofile.cpp).";
 		if (row == PG_SCOPE)
 			return "Whether the rows below are this game's own, or every game's of its system (a game's own wins over its "
 				   "system's). Kept in ROCKNIX's settings, as EmulationStation keeps them.";
 		if (row >= PG_RX && row - PG_RX < (int)pgRx.size()) return !message.empty() ? message : pgRx[row - PG_RX].help;
+		if (row == PG_ACH)
+			return "Every RetroAchievements achievement of this game: the ones you have unlocked, newest first, then the ones "
+				   "still locked, in the set's order, each with what it asks and its points. A opens the list. Read from "
+				   "RetroAchievements with your account's Web API key, and kept on the card for when there's no connection.";
 		return row == PG_EMU
 				? "SuperDrastic: DraStic onto both panels, the fastest. BananaDS: Banana's own emulator (melonDS's core), the most "
 				  "accurate. The choice is for this game only; the others follow Settings > Nintendo DS > Emulator."
@@ -6536,9 +7327,21 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		const int n = (int)pgRows.size();
 		const PgRow row = n ? pgRows[std::min(pgRow, n - 1)] : PG_NAME;
 		const std::string nameValue = gameName.empty() ? "As scraped" : gameName, sortValue = gameSort.empty() ? "By its name" : gameSort;
-		auto label = [&](PgRow r) { return r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
+		// the Achievements row: how many of how many, as ra_browse has them now
+		std::string achValue = "Show the list";
+		achWaiting = false;
+		if (std::find(pgRows.begin(), pgRows.end(), PG_ACH) != pgRows.end())
+		{
+			achGen = ra::generation();
+			const RaGame g = ra::lookup(pgPath, pgSystem);
+			achWaiting = g.state == RaGame::WORKING;
+			if (g.state == RaGame::OK) achValue = std::to_string(g.earned) + " / " + std::to_string(g.total);
+			else if (g.state == RaGame::WORKING) achValue = "Looking it up...";
+			else if (g.state == RaGame::NO_SET) achValue = g.offline ? "No connection" : "None for this game";
+		}
+		auto label = [&](PgRow r) { return r == PG_ACH ? "Achievements" : r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
 			: r == PG_PERF ? "Performance" : r == PG_NAME ? "Name" : r == PG_SORT ? "Sort title" : r == PG_DELETE ? "Delete game..." : "Box art"; };
-		auto value = [&](PgRow r) { return r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
+		auto value = [&](PgRow r) { return r == PG_ACH ? achValue : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
 			: r >= PG_RX ? pgRx[r - PG_RX].names[pgRx[r - PG_RX].at] : r == PG_EMU ? emuValue : r == PG_SHADER ? shValue : r == PG_3D ? v3d : r == PG_RES ? vres : r == PG_MIC ? vmic : r == PG_TIMING ? vtiming : r == PG_CPU ? vcpu
 			: r == PG_PERF ? vperf : r == PG_NAME ? nameValue : r == PG_SORT ? sortValue
 			: r == PG_DELETE ? std::string(pgDelArmed ? (pgDelAll ? "A again: the game, saves and art" : "A again: the game (saves kept)") : pgDelAll ? "With its saves, states and art" : "Keep its saves and art")
@@ -6555,7 +7358,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (auto& ch : rxHead) ch = (char)tolower((unsigned char)ch);
 			rxHead = (pgRxWhole ? "Its system's " : "This game's ") + rxHead;
 		}
-		text(row >= PG_RX ? rxHead.c_str() : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
+		text(row >= PG_RX ? rxHead.c_str() : row == PG_ACH ? "This game's achievements" : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
 			true, 17, 170, HEAD_SECTION_Y, p.muted, true, 1.4f);
 		{ AsNamed named(*this); textFit(pgTitle, true, 30, 170, HEAD_LABEL_Y, 420, p.ink, true); }
 		textFit(value(row), true, 22, 170, HEAD_VALUE_Y, 420, row == PG_DELETE && pgDelArmed ? Color::hex(0xff8a96) : p.accent, true);
@@ -6574,7 +7377,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			box(on ? "pick" : "slot", on, 18, y, 604, 56);
 			Color c = on ? p.onPick : p.muted;
 			text(label(pgRows[r]), true, 20, 38, y + 16, c);
-			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || (pgRows[r] == PG_DELETE && pgDelArmed);
+			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || (pgRows[r] == PG_DELETE && pgDelArmed);
 			std::string v = fit(value(pgRows[r]), true, 19, typed ? 400 : 380);
 			float vw = text(v, true, 19, 0, 0, p.ink, false, 0, true);
 			if (typed) { text(v, true, 19, 586 - vw, y + 17, c); continue; }
@@ -6584,7 +7387,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		float bw = faceWidth("B", "Back");
 		face("B", "Back", 18, bw);
-		const char* act = row == PG_NAME || row == PG_SORT ? "Type" : row == PG_ART ? "Find" : row == PG_DELETE ? (pgDelArmed ? "Delete" : "Delete...") : "Done";
+		const char* act = row == PG_ACH ? "Open" : row == PG_NAME || row == PG_SORT ? "Type" : row == PG_ART ? "Find" : row == PG_DELETE ? (pgDelArmed ? "Delete" : "Delete...") : "Done";
 		float aw = faceWidth("A", act);
 		face("A", act, 622 - aw, aw);
 		be->endScreen();
@@ -6595,6 +7398,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		entry = e; entryTitle = title; entrySub = sub; entryBack = back;
 		entryHelp.clear();
+		mlEntry = false;	// (stream D: any other typing isn't Moonlight's address)
 		// (a name on the card: 255 characters on exFAT and FAT32, up to 3 bytes each; files::nameProblem says what it takes)
 		// (a server's address, a start folder, a password: up to 255)
 		entryMax = e == ENTRY_FOLDER || e == ENTRY_RENAME ? 765 : e == ENTRY_SERVER ? 255 : 63;
@@ -6669,6 +7473,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	Settings::Result Settings::finishEntry()
 	{
+		if (mlEntry) return moonlightPair();	// (stream D: Moonlight's PC address)
 		switch (entry)
 		{
 		case ENTRY_WIFI:
@@ -7576,7 +8381,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			// (Home server paired: the pairing's own words are done with)
 			const bool msg = !message.empty() && !(sl == SL_HOME && !homeServer().empty());
 			if (sl == SL_STEAM && steamQrShown() && !steamQrRows.empty()) drawSteamQr(50, y);	// (the app's code and the steps instead)
-			else wrapped(msg ? message : help, 20, 50, y, 540, 4, p.muted);
+			else { const std::string& w = msg ? message : help; const float z = sizeFor(w, 20, 540, 312 - y - 6); wrapped(w, z, 50, y, 540, 4, p.muted); }	// (Text size Large where it fits: stream A)
 			y = 312;
 			if (sl == SL_WIFI && (testing || tLink >= 0))
 			{
@@ -7718,19 +8523,19 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (t < scrapeNext) return false;
 		scrapeNext = t + 500;
-		std::string ln = readLine("/run/banana/scrape.status");
+		std::string ln = readLine(runDir + "/scrape.status");
 		// a run that is gone (banana-scrape crashed, was killed, or never started): "running" with no word for 90 s
 		// and no scraper alive (its pid in awake.pid) is over, so the row can be started again (it said Running until
 		// a restart)
 		struct stat st;
-		if (ln.compare(0, 8, "running ") == 0 && stat("/run/banana/scrape.status", &st) == 0 && time(nullptr) - st.st_mtime > 90)
+		if (ln.compare(0, 8, "running ") == 0 && stat((runDir + "/scrape.status").c_str(), &st) == 0 && time(nullptr) - st.st_mtime > 90)
 		{
 			int pid = 0;
 			std::ifstream("/run/banana/awake.pid") >> pid;
 			if (pid <= 0 || kill(pid, 0) != 0)
 			{
 				ln = "error stopped";
-				std::ofstream("/run/banana/scrape.status") << ln << "\n";
+				std::ofstream((runDir + "/scrape.status").c_str()) << ln << "\n";
 			}
 		}
 		if (ln == scrapeLine) return false;
@@ -7744,7 +8549,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		if (scraping()) return;
 		if (!wifiOn()) { message = "Wi-Fi is off: switch it on in Network first."; return; }
-		std::ofstream("/run/banana/scrape.status") << "running 0 0 |starting\n";
+		std::ofstream((runDir + "/scrape.status").c_str()) << "running 0 0 |starting\n";
 		scrapeLine.clear();
 		scrapeNext = 0;
 		const char* prog = getenv("BANANA_SCRAPE");	// (another build of it, for testing)
@@ -7824,7 +8629,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (p > 0) waitpid(p, nullptr, 0);
 	}
 
-	void Settings::startSteamQr()
+	void Settings::startSteamQr(bool web)
 	{
 		if (steamTool.empty() || steamPid > 0) return;
 		unlink((runDir + "/steam.state").c_str());
@@ -7832,7 +8637,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		steamCodeOpen = false; steamCancelled = false;
 		steamQr = true; steamQrN = -1; steamQrRows.clear();
 		steamKind = 0; steamLine.clear();
-		std::string cmd = shellQuote(steamTool) + " login-qr";
+		// (the Friends window's: Steam gives its friends list only to a web sign-in, not to the downloader's)
+		std::string cmd = shellQuote(steamTool) + (web ? " web-login-qr" : " login-qr");
 		pid_t p = fork();
 		if (p == 0) { quietFds(true); setsid(); execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr); _exit(127); }
 		if (p < 0) { steamKind = 2; steamLine = "The sign-in couldn't be started"; return; }

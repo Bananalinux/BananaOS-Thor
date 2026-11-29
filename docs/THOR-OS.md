@@ -1,5 +1,8 @@
 # BananaOS for the AYN Thor (the Buildroot image)
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 BananaOS's own image for the AYN Thor (Snapdragon 8 Gen 2: the Base, Pro and Max). It is built with Buildroot like
 the RG DS's, from `buildroot/configs/banana_thor_defconfig`, and boots to BananaOS's menu on both screens with nothing
 else running that the menu doesn't need.
@@ -71,7 +74,7 @@ What keeps it there:
 | Theme | Thor OLED, from the owner's mockup | the other BananaOS themes stay selectable |
 | Emulators | RetroArch with 49 cores, and Dolphin, ARMSX2, Azahar, PPSSPP, Vita3K, Flycast and ScummVM under `run-wayland` | 54 systems, and PC games; `docs/THOR-EMULATORS.md` has the list and what is left out (Wii U, PS3, Switch, Xbox, Xbox 360) |
 | PC games | Box64 + Wine + DXVK + VKD3D-Proton, and your Steam library | below |
-| Home button | the menu over a frozen game and back; held, the quick menu | below |
+| Home button | a tap: the quick menu with Quit game; held: the menu over a frozen game and back | below |
 | First-time setup | language, Wi-Fi, time zone, name, RetroAchievements, home server, Steam, the fan and lights, box art | Settings > System > First-time setup runs it again. The Steam step (and Accounts' Steam rows) is on every board but the RG DS family's (`rgds`, `rgds-plus`, `universal`); the home server step is left off there too |
 | Tuning | `docs/THOR-TUNING.md` | what ROCKNIX does for this chip and what this image does |
 | Sound | PipeWire + WirePlumber over AudioReach (UCM) | speakers, jack, Bluetooth (SBC, Opus; LDAC and aptX where built) |
@@ -131,19 +134,20 @@ don't. Anti-cheat games won't start.
 
 ## The Home button
 
-The button under the bottom screen is the menu's while a game runs:
+Two buttons are Home, and both are the menu's while a game runs: the AYN key under the bottom screen and the pad's
+own home key.
 
-- **A press** stops the game where it is and shows BananaOS's menu on both screens. Nothing is saved and nothing
-  ends: the game's process is frozen. **A press again**, or picking the same game, goes back into it at the same
-  frame. Picking another game ends the frozen one first (it gets the signal to write its saves).
-- **Held for three seconds**, it brings the quick menu up onto the bottom screen with a bounce (brightness,
-  performance mode, the fan, the stick lights). The game is not stopped and the top screen is never touched: a 3DS
-  game goes on playing there while the sheet covers the bottom one. The Home button or B drops it back down. Over
-  a game that draws on both panels the sheet is an overlay plane of the bottom panel that the menu keeps out of the
-  game's lease (`Display::sheetOpen`); over the game panel it is drawn on the menu's own screen. Only on a display
-  with no free plane is the game stopped and its bottom panel borrowed instead. While the sheet is up the buttons
-  and the touchscreen are the menu's. Unproven on a Thor: that the plane sits above the game's (its `zpos` is
-  raised where the driver allows).
+- **A tap** brings the quick menu up onto the bottom screen with a bounce, Quit game first among its tiles
+  (brightness, performance mode, the fan, the stick lights). The game is not stopped and the top screen is never
+  touched: a 3DS game goes on playing there while the sheet covers the bottom one. The Home button or B drops it back
+  down. Over a game that draws on both panels the sheet is an overlay plane of the bottom panel that the menu keeps
+  out of the game's lease (`Display::sheetOpen`); over the game panel it is drawn on the menu's own screen. Only on a
+  display with no free plane is the game stopped and its bottom panel borrowed instead. While the sheet is up the
+  buttons and the touchscreen are the menu's. Unproven on a Thor: that the plane sits above the game's (its `zpos`
+  is raised where the driver allows).
+- **Held for two seconds**, it stops the game where it is and shows BananaOS's menu on both screens. Nothing is saved
+  and nothing ends: the game's process is frozen. **A press again**, or picking the same game, goes back into it at
+  the same frame. Picking another game ends the frozen one first (it gets the signal to write its saves).
 
 The freeze is the kernel's: the game runs in a control group of its own and every process in it stops at once, an
 emulator inside the compositor included (a signal to the launcher alone would have left it playing).
@@ -169,25 +173,101 @@ While the menu is over a game:
 - **A panel the game had switched off** (a PC game's bottom screen) is switched off again when the menu gives the
   screens back.
 
-Which button it is comes from the hardware profile (`HW_HOME_KEY` in `etc/banana/hw/thor.conf`, a kernel key code).
-It is set to the pad driver's "mode" key; the driver has one other spare key, and if that one turns out to be the
-button under the screen the line says what to change it to.
+Which buttons they are comes from the hardware profile (`HW_HOME_KEY` in `etc/banana/hw/thor.conf`, kernel key
+codes, comma-separated): `316,194`. 316 is `BTN_MODE`, the pad driver's home key (rsinput, "AYN Odin2 Gamepad"); 194
+is `KEY_F24`, the AYN key, which the device tree puts alone on a gpio-keys device of its own (`gpio-keys-ayn`) and the
+LineageOS route measured as `KEY_F24`. The menu opens that device only because the line names its key. On ROCKNIX the
+profile (`hw-thor.conf`) adds 102, the `KEY_HOME` InputPlumber's keyboard sends for the same key. Unverified on this
+image: that the pad's home key and the AYN key are two buttons (`evtest` on both devices says so); a code that no
+device sends costs nothing.
 
-## USB debugging
+## USB connection
 
-On this build, a computer plugged into the Thor's USB-C port has complete access to it, with nothing to set up and no
-password (`usr/libexec/banana/usb-debug`, started at boot):
+Settings > System > USB connection says what a computer plugged into the USB-C port gets (`usr/libexec/banana/usb-mode`,
+also run at boot):
 
-- **A network card.** The Thor is `10.55.0.1` and gives the computer an address: `ssh root@10.55.0.1`, `scp`, and
-  everything else that runs over a network. Works as it is on Linux, macOS and Windows 11.
-- **A serial port** (`/dev/ttyACM0` on Linux, a COM port on Windows; `screen /dev/ttyACM0 115200`): a root shell that
-  needs no network, for when the network is what is broken.
-- **adb**: `adb shell`, `adb push`, `adb pull`, `adb forward`, as with an Android device.
+- **Charge only**: nothing; the port charges.
+- **Files**: the card's `roms`, `saves`, `states`, `screenshots` and `bios` folders as a media device (MTP, through
+  umtprd), which Windows, Linux and macOS (with OpenMTP or Android File Transfer) open without drivers. MTP and not a
+  USB drive on purpose: the card is in use by the system, and a computer writing to it as a disk at the same time
+  would damage it.
+- **Debugging**: `usr/libexec/banana/usb-debug`: a network card (the Thor is `10.55.0.1`: `ssh root@10.55.0.1`), a
+  serial port with a root shell (`screen /dev/ttyACM0 115200`) and adb. **Anyone with the cable is root.**
+- **As the image says**: `HW_USB_MODE` in `etc/banana/hw/thor.conf`. This bring-up build says `debug`; **an image
+  meant for other people sets `HW_USB_MODE=charge` and takes out `HW_USB_DEBUG=yes`.**
 
-It is for bringing the Thor up and for working on BananaOS. Anyone with the cable is root, so an image meant for
-other people should have it off: take `HW_USB_DEBUG=yes` out of `etc/banana/hw/thor.conf` before building, or put
-`usb_debug = off` in `banana/settings.conf` on the card. While it is on, the port still charges; a pad or a drive
-plugged in instead works as before where the port switches roles by itself (not tried on a Thor).
+When a computer's port (not a charger) is plugged in, a notice says which of these it gets now. Unverified on a Thor:
+that umtprd binds, and that the charger's USB supply tells a computer's port from a charger.
+
+## Notices
+
+Any tool can post a short notice: `usr/libexec/banana/notify [--icon <glyph>] [--game] <title> [text]`. The menu shows
+it at the top of the top screen for 4 s and keeps the last 100 in Settings > System > Notices (newest first; X twice
+clears them). While a game plays, notices wait and show when the menu is back; with **Notices in games** on, those
+posted with `--game` show on the game panel (the bottom screen beside a one-screen game). **Do not disturb** keeps them
+in the list only.
+
+## Date and time
+
+**Automatic time** takes the clock from the network whenever Wi-Fi connects; **Date & time** sets it by hand with the
+pad (year, month, day, hour, minute), writes it to the clock chip and turns the automatic time off
+(`usr/libexec/banana/datetime`).
+
+## Storage
+
+Settings > System > Storage shows the card's free space and what fills it: each system's games, box art, saves, save
+states, screenshots, PC games, BIOS files, the caches (X twice clears one) and the ten largest games. The count runs in
+the background and is kept for 10 minutes (`usr/libexec/banana/storage`); A counts again. The Thor's own storage holds
+Android, encrypted: BananaOS runs from the card and never touches it.
+
+## Report, safe start, backup
+
+- **Make a report** writes `banana/reports/report-<date>.tar.gz` (the logs, `hw-probe`'s report, the kernel's messages,
+  the settings without keys or passwords, the hardware profile) and a notice says where. Wi-Fi passwords and accounts
+  are never in it; it is a plain archive, so read it before sharing it.
+- **Safe start**: when the menu stops by itself three times in a row as it starts, the next start uses the built-in
+  theme, starts nothing extra and switches the flight recorder on, and says so. **Restart in safe mode** (System, A
+  twice) does the same once.
+- **Back up now** puts the settings, saves and save states in one file, `banana/backups/backup-<date>.tar` (the three
+  newest are kept); **Back up every week** makes one when the menu starts and the newest is a week old; **Restore the
+  last backup** (A twice) puts it back and restarts the menu. A first boot with a backup on the card says so in a
+  notice. Games aren't in a backup. A backup holding anything but saves, states and settings, or a link, isn't restored.
+
+## Sound
+
+**Mono sound** (both ears hear everything) and **Balance** (left or right, in quarters) are in Display & sound; they
+apply to the speakers, the jack and Bluetooth (PipeWire's channel volumes, kept through every volume change). The
+volume is kept per output by WirePlumber already. Unverified on a Thor.
+
+## Network: flight mode, VPN, hotspot
+
+- **Flight mode** takes Wi-Fi, Bluetooth, the hotspot and the VPN down and blocks every radio; off brings back what
+  was on.
+- **VPN** shows when `banana/wireguard.conf` is on the card (the file a WireGuard server or provider gives): all
+  traffic through it, its DNS server used (`usr/libexec/banana/vpn`; the kernel's WireGuard module).
+- **Hotspot**: the Thor as a Wi-Fi network for devices near it (Bshare, a phone, netplay), its name and password in a
+  notice. It shares no internet (one radio, and no NAT in this kernel), and Wi-Fi is off while it runs. Unverified that
+  the Wi-Fi chip's driver runs an access point.
+
+Bluetooth is the WCN7850's, powered only while it is on (its driver unloaded and its radio blocked when off).
+
+## Lock and a child's handheld
+
+**Lock** (System) is 4 to 8 presses of the pad's buttons and directions, asked for when the menu starts and after a
+sleep; nothing (the quick menu, a page, the Home button) gets past it, and guessing waits after three wrong tries. Only
+a salted hash is kept, in `banana/lock.conf`. It guards the handheld in someone's hands, not the card: any computer
+reads the card, and removing that file removes the lock. A sleep during a game holds the game under the menu, which asks for it before the game goes on (a game with the screens on a terminal of its own, BananaDS, is ended instead).
+
+**A child's handheld** (with a lock set): every page of Settings asks for the lock (the quick menu doesn't), and **Play
+time a day** ends the game a minute after the day's minutes are used up, with a notice. Systems are hidden with Shown
+systems.
+
+## Moonlight
+
+A PC's games streamed (Sunshine, or NVIDIA GameStream), from the Moonlight tile on the Apps tab, under the compositor
+(`usr/libexec/banana/run-moonlight`, Moonlight Embedded with the processor decoding the video). Settings > Network >
+Moonlight takes the PC's address and pairs: a notice shows the PIN to type in Sunshine's web page. The package was
+written from upstream's build files and **never built here**.
 
 ## The web browser
 
@@ -196,6 +276,78 @@ WPE WebKit with Cog: one full-screen page on the top screen, no desktop toolkit 
 touch; the keyboard's own layers have the arrows and Alt
 (Alt+Left goes back). The start page has an address and search box and bookmarks. It is the largest thing in the
 image (WebKit is about 60 MB on disk), and it uses no memory unless opened.
+
+## Battery, heat and sleep
+
+The battery, the fan, the speed and sleep (stream B of docs/THOR-VS-ANDROID.md). Each is on a Thor only, absent on an
+RG DS, and none of it has been tried on a Thor: each line says what to look at there.
+
+- **Battery page** (Sleep & power > Battery): the charge, the time left from the last ten minutes' draw (the driver's own
+  estimate until there is enough history), health (capacity left against the design), cycles, temperature, the power
+  now, a bar graph of the last 24 hours and each game's draw as watts and hours a full charge lasts at that pace.
+  `usr/libexec/banana/battery` reads qcom_battmgr's battery; the menu adds a line to `banana/battery-history` each
+  minute it is up, bananad while a game holds the display, `game.d/30-battery` counts each game on the battery. To look
+  at on a Thor: the driver's properties and the sign of its power.
+- **Stand-by instead of suspend** (thor.conf's `HW_STANDBY`): suspend on this chip is unproven, so asleep the handheld
+  stays awake and dark: panels off, the game stopped, Wi-Fi, Bluetooth and sound down, fan and stick lights off, each
+  CPU cluster at its lowest clock (`sleep.d/40-standby`); the power key or the lid brings everything back, Power off
+  after sleeping counts by the clock and a nearly empty battery shuts down cleanly. With the lid shut nothing else
+  wakes it. To look at on a Thor: what it draws in stand-by.
+- **Fan curve** (Fan, lights & speed > Fan curve): five points moved with the pad or a tap, the temperature it follows
+  (processor, graphics, the hottest), the temperature, fan % and rpm now. The last point is always 100 % and from
+  85 degrees the fan runs full whatever the curve says. `handheld fan custom` runs it on this image; ROCKNIX's own
+  custom curve doesn't read it. To look at on a Thor: the fan's rpm (`fan1_input`) and the zones' names.
+- **A game's profile** (the game page's Game profile row, the quick menu's tile): the fan, the stick lights, the
+  screens' brightness and the top screen's refresh for one game, put in force as it starts and Settings' own back when
+  it ends (`game.d/31-profile`, `backlight push/pop profile`); a wake in the game keeps it.
+- **Battery saver** (at 15, 20 or 30 %): stick lights off, the screens at half the owner's level, 60 Hz asked of the top
+  screen, games on lower clocks (`game.d/32-saver`), said in a notice; off on the charger. A wake keeps it.
+- **Charge limit** (80, 85, 90 % or full): only where the battery has `charge_control_end_threshold` (looked for when
+  Settings opens; this kernel's patches don't add it), put back at each start and wake. Charging past the battery
+  ("play from the charger") isn't offered: the kernel has no node for it.
+- **Monitor strip** (Monitor strip in games, or a Home combination): the processor, graphics, fan, watts, battery and
+  memory in the game panel's header while a one-screen game plays; **Performance log** writes the same every 2 s to
+  `banana/logs`.
+- **Memory** (System > Memory): the RAM in use, what zram holds and into how much, and the three largest programs.
+  Nothing to clean: nothing runs that isn't asked for.
+
+## The two screens
+
+What the menu does with the panels beyond drawing on them (stream A of docs/THOR-VS-ANDROID.md). All of it is in
+Settings > Display & sound on a Thor and absent on an RG DS. None of it has been tried on a Thor: each line says what to
+look at there.
+
+- **Night light and Colour filter.** Warmer colours always or between two times (fading over ten minutes), on both
+  screens or one; Greyscale, three colour-blindness corrections or Vivid. The menu's picture is changed as it goes to
+  the panels (`Display::present`, `nightlight.cpp`), so it works on this image and under sway alike and costs nothing
+  when off. A game on a lease of the menu's display gets the same as the CRTC's colour matrix (CTM), following the
+  clock while it plays; a game given the display itself, or one under sway, gets nothing. To look at on a Thor:
+  whether the DPU takes a CTM.
+- **Pixel shift** (on by default): the whole picture a pixel off its place, round four places, one every three
+  minutes, so the status bar doesn't wear into the OLEDs. **The screensaver** also comes up over a game held under
+  the Home menu; Home there wakes it and goes back into the game.
+- **Brightness** goes down to 1% in ones on the Thor. Other features dim for a while through `backlight push <who>
+  <top> <bottom>` and `backlight pop <who>`, which put the owner's level back exactly; the owner's own change (Settings)
+  wins over them, and a screen a game darkened stays dark until the game ends.
+- **Screens in the menu**: both, top only or bottom only, the other panel's backlight off. **Bottom screen in games**
+  (auto, on, off), and per system from the quick menu's Bottom screen tile, is done by `game.d/20-screens` here and by
+  `run-rocknix` on ROCKNIX.
+- **Refresh rate.** The menu's top screen at the panel's own, 60 or 120 Hz (`refresh_top`, from the menu's next start).
+  In games: a game's own rate from the quick menu's Refresh rate tile, else the system's (Refresh rate in games), handed
+  to RetroArch (`video_refresh_rate`), to sway in `run-wayland`, and to ROCKNIX's sway by `run-rocknix`
+  (`refresh-for`). To look at: whether RetroArch's KMS driver picks its mode by that rate.
+- **Screenshots**: the quick menu's Screenshot tile over a game saves both screens as one picture, top above bottom,
+  in `screenshots/<system>/` on the card; Files shows a picture under the cursor on its top screen. Over a game the
+  picture is read from the leased panels' buffers (linear 32-bit RGB only; a compressed one is refused with a
+  notice) or with grim under sway. To look at: which buffers a Thor's games use.
+- **A monitor on the USB-C port** (DisplayPort) shows the top screen's picture, fitted, when it is plugged in while
+  the menu runs. Handheld screens when docked: lit, dimmed or dark; Games on the monitor when docked lends a game on the
+  top screen the monitor instead of the top panel. The menu keeps `/run/banana/docked` while docked. Never tried.
+- **Wallpapers**: a picture of your own from `banana/wallpapers` behind each screen of the Thor's themes, at 40%.
+  **Text size** Large: Settings' rows and explanations larger where they fit.
+- **Record the screens** (Display & sound): the menu on both screens to `recordings/` on the card as an MPEG-4 video,
+  half size, 10 frames a second, through the image's FFmpeg; games are never recorded. To look at: whether the
+  encoder keeps up on the Thor's CPU.
 
 ## Building it
 

@@ -33,6 +33,10 @@ namespace banana
 		int nextFrame(double t, bool ready) const;
 		// the shutdown: both screens at t ms after the start (the intro's last frame at 0, black from OUTRO_END)
 		void drawOutro(uint32_t* top, uint32_t* bot, double t);
+		// the early boot (banana-bootsplash: ROCKNIX's start on the AYN Thor, before the menu; one screen): the OLED
+		// boot's bunch and word coming in as on the menu's top screen, the line under them a track with a slow glint
+		// of the accent crossing it (how long the start takes isn't known). Loaded at that screen's size
+		void drawEarly(uint32_t* d, double t);
 		std::function<void(const std::string&)> onCue;	// "insert" when the cartridge clicks in, "eject" when it pops out
 
 		static constexpr double INTRO_END = 1390, OUTRO_END = 1300;

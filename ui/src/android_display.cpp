@@ -308,6 +308,7 @@ namespace banana
 	// no leases on Android: a game is another app, in front of the launcher (android_jni.cpp)
 	int Display::lease(int) { return -1; }
 	int Display::leaseBoth() { return -1; }
+	void Display::releaseWindows() { holdWin = false; heldWin = 0; }
 	bool Display::borrow(int) { return false; }
 	void Display::giveBack() {}
 	long Display::stormCheck() { return -1; }
@@ -319,5 +320,9 @@ namespace banana
 	{
 		return c.neutral() ? "" : "screen colours aren't applied on Android yet";
 	}
+	bool Display::checkExternal(bool) { return false; }
+	bool Display::refreshCheck() { return false; }
+	bool Display::retintGame(const NightTint[2]) { return false; }	// (the launcher on Android: the system's own displays)
+	bool Display::grabScreen(int, std::vector<uint32_t>&, int&, int&, int&, std::string& why) { why.clear(); return false; }	// (a game is another app: the launcher's own picture only)
 }
 #endif

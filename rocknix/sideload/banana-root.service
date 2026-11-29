@@ -2,15 +2,22 @@
 # BananaOS's menu sideloaded on ROCKNIX: its files (/storage/.banana/root) over ROCKNIX's read-only root, as an overlay
 # at /run/banana-root that only banana-ns enters. Before ROCKNIX's autostart, whose custom script (099-banana) chooses
 # the menu as UI_SERVICE only when this mount is there; without it, EmulationStation starts as ROCKNIX ships it.
+# banana-libcheck first: after a ROCKNIX update that took away a library (or symbol version) the menu's programs need,
+# the mount stays down (EmulationStation, not a dead screen) and the reason is in /storage/.banana/libcheck.failed.
+# banana-swap before that: a version the menu staged from the card (or Previous version) becomes the root here, while
+# nothing has it mounted; its failure never stops the boot ("-"). The condition is the folder, not root/: a swap cut off
+# by the power going can leave root/ moved aside, and banana-swap finishes it.
 [Unit]
 Description=BananaOS menu files over ROCKNIX (sideload)
 RequiresMountsFor=/storage
-ConditionPathIsDirectory=/storage/.banana/root
+ConditionPathIsDirectory=/storage/.banana
 Before=rocknix-autostart.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStartPre=-/storage/.banana/bin/banana-swap
+ExecStartPre=/storage/.banana/bin/banana-libcheck
 ExecStart=/bin/sh -c 'mkdir -p /run/banana-root /storage/.banana/work && mount -t overlay overlay -o lowerdir=/,upperdir=/storage/.banana/root,workdir=/storage/.banana/work /run/banana-root'
 ExecStop=/bin/umount -l /run/banana-root
 

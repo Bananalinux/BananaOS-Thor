@@ -1,0 +1,44 @@
+#!/bin/sh
+# Moonlight from the Apps tab, on the AYN Thor: a PC's games streamed (Sunshine, or NVIDIA GameStream), through
+# moonlight-embedded's SDL platform inside run-wayland, the picture on the top screen, the pad as the PC's controller.
+# The PC is the one in /data/moonlight/host (its address, one line); paired once with "moonlight pair <address>"
+# (the PIN it prints is typed in Sunshine's web page). What is streamed: the .app file's "app = " line, else the
+# PC's desktop. Its keys and settings in /data/moonlight (moonlight.conf there is used when it exists).
+#   run-moonlight <the tile's .app file>
+#   run-moonlight pair <address>      (Settings > Network > Moonlight) the PC's address kept, then paired: a PIN chosen
+#                                     here and shown in a notice (type it in Sunshine's web page), the result in another;
+#                                     /run/banana/moonlight-pair says how far it got (pin NNNN, paired, failed <why>)
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+D=${BANANA_MOONLIGHT:-/data/moonlight}
+mkdir -p "$D"
+if [ "$1" = pair ]; then
+    host=$(printf '%s' "$2" | tr -d ' \r\n')
+    case $host in ''|-*|*[!A-Za-z0-9.:_-]*) echo "run-moonlight: not an address: $2" >&2; exit 2 ;; esac
+    echo "$host" > "$D/host"
+    S=${BANANA_RUN:-/run/banana}/moonlight-pair
+    pin=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ' | awk '{ printf "%04d", $1 % 10000 }')
+    echo "pin $pin" > "$S"
+    [ -x "$L/notify" ] && "$L/notify" --icon cloud "Moonlight PIN: $pin" "Type it in Sunshine's web page on $host (PIN tab)."
+    export XDG_CONFIG_DIR=$D XDG_CACHE_DIR=$D HOME=$D
+    out=$(moonlight pair -pin "$pin" "$host" 2>&1)
+    case $out in
+    *"aired"*) echo "paired" > "$S"; [ -x "$L/notify" ] && "$L/notify" --icon check "Moonlight is paired" "With $host: its games start from the Moonlight tile." ;;
+    *) why=$(printf '%s\n' "$out" | tail -n 1); echo "failed $why" > "$S"
+       [ -x "$L/notify" ] && "$L/notify" "Moonlight didn't pair" "$why" ;;
+    esac
+    exit 0
+fi
+host=$(head -n 1 "$D/host" 2>/dev/null | tr -d '\r ')
+# (the file is the card's: only an address, never one that moonlight would read as an option)
+case $host in -*|*[!A-Za-z0-9.:_-]*) host= ;; esac
+if [ -z "$host" ]; then
+    [ -x "$L/notify" ] && "$L/notify" --icon cloud "Moonlight: no PC yet" "Put its address in moonlight/host on the card, then pair it once."
+    echo "run-moonlight: no PC in $D/host" >&2
+    exit 1
+fi
+app=$(sed -n 's/^[[:space:]]*app[[:space:]]*=[[:space:]]*//p' "$1" 2>/dev/null | head -n 1)
+# (its keys and cache in the card's folder: XDG_CONFIG_DIR and XDG_CACHE_DIR are the names moonlight-embedded reads)
+export XDG_CONFIG_DIR=$D XDG_CACHE_DIR=$D HOME=$D
+set -- stream -platform sdl -app "${app:-Desktop}"
+[ -f "$D/moonlight.conf" ] && set -- "$@" -config "$D/moonlight.conf"
+exec "$L/run-wayland" -- moonlight "$@" "$host"

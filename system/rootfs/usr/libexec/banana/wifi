@@ -94,10 +94,11 @@ test)
     done
     echo "internet $net"
     # the clock: the connect's ntpd (above) marks time-synced; one still asking is waited for, else asked once more
+    # (datetime net: not when Settings > Date & time says the clock is set by hand, settings.conf time_auto = off)
     if [ ! -f /run/banana/time-synced ] && [ $net = ok ]; then
         for i in 1 2 3 4 5 6 7 8 9 10; do pidof ntpd >/dev/null || break; sleep 1; done
         [ -f /run/banana/time-synced ] ||
-            { timeout 12 ntpd -q -n -p pool.ntp.org >/dev/null 2>&1 && { hwclock -w 2>/dev/null; date +%s > /run/banana/time-synced; }; }
+            /usr/libexec/banana/datetime net >/dev/null 2>&1
     fi
     [ -f /run/banana/time-synced ] && echo "time ok" || echo "time fail"
     ;;
@@ -108,7 +109,7 @@ wlan0)
         stop /run/banana/udhcpc.pid
         # (time-synced: the clock came from the network this boot, for wifi test)
         udhcpc -b -t 5 -i wlan0 -p /run/banana/udhcpc.pid -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &&
-            { ntpd -q -n -p pool.ntp.org >/dev/null 2>&1 && { hwclock -w 2>/dev/null; date +%s > /run/banana/time-synced; }; } &
+            /usr/libexec/banana/datetime net >/dev/null 2>&1 &
         # Settings > System > Updates > Update check: Daily asks GitHub for a newer version, once a day at most (the update
         # script reads the setting itself; nothing is downloaded). After the clock had its chance: TLS needs it
         ( sleep 20; /usr/libexec/banana/update check --daily ) >/dev/null 2>&1 &

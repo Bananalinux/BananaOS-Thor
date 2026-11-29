@@ -1,4 +1,5 @@
 #include "library.h"
+#include <vector>
 #include "theme.h"
 #include <algorithm>
 #include <cerrno>
@@ -329,6 +330,7 @@ namespace banana
 			else if (k == "perf") cur->perf = v;
 			else if (k == "always") cur->always = v == "yes" || v == "1" || v == "true";
 			else if (k == "flat") cur->flat = v == "yes" || v == "1" || v == "true";
+			else if (k == "background") cur->background = v == "yes" || v == "1" || v == "true";
 			else if (k == "changed") cur->changed = v;
 			else if (k == "ext")
 			{
@@ -771,6 +773,10 @@ namespace banana
 					if (g.video.empty()) g.video = media.find(dir, "video", stem, { ".mp4", ".mkv", ".webm", ".avi" });
 					if (g.video.empty()) g.video = media.findEs(dir, "videos", stem, "-video", { ".mp4", ".mkv", ".webm", ".avi" });
 					if (g.box.empty()) g.box = media.findEs(dir, "images", stem, "-thumb", { ".png", ".jpg" });
+					// a ready-made 3D box (a scraper's "box-3D": PNG, transparent round the box), in media/box3d/ or beside
+					// EmulationStation's pictures as images/X-box3d.png
+					g.box3d = media.find(dir, "box3d", stem, { ".png" });
+					if (g.box3d.empty()) g.box3d = media.findEs(dir, "images", stem, "-box3d", { ".png" });
 					if (g.shot.empty()) g.shot = media.findEs(dir, "images", stem, "-image", { ".png", ".jpg" });
 					for (const char* k : { "screenshot", "screenshots", "snap", "snaps" })
 						if (g.shot.empty()) g.shot = media.find(dir, k, stem);
@@ -847,8 +853,12 @@ namespace banana
 	// launchers (Steam's own, banana-apps)
 	bool Library::inApps(const std::string& id)
 	{
-		static const std::set<std::string> ids = { "tools", "ports", "steam", "rocknixdsstore", "storeapps", "dodakvarter",
-			"activity", "bshare", "files", "pc", "banana-apps" };
+		// (not "pc": a Steam library is hundreds of games, and they buried the apps - the PC games shelf is a tab of its own,
+		// the theme's "Steam". The owner, 2026-11-23)
+		// (not "steam" either: ROCKNIX's Steam shelf - the Steam app and the games it installed - is the Steam tab:
+		// the owner, 2026-11-23, "We should just use the steam app to install games on the device instead")
+		static const std::set<std::string> ids = { "tools", "ports", "rocknixdsstore", "storeapps", "dodakvarter",
+			"activity", "bshare", "files", "banana-apps", "discord" };
 		return ids.count(id) > 0;
 	}
 	bool Library::appsShelfTile(const std::string& id)
@@ -1098,6 +1108,136 @@ namespace banana
 		return lib >= 0 && lib < (int)shelves.size() ? (int)shelves[lib].games.size() : 0;
 	}
 
+	// a Steam game's play time on Steam (minutes, pc/steam/library.tsv's third column: steam library), -1 when not
+	// known; the entry's app id from its .pc file ("steam = <id>"), both read again when the file changes
+	static long steamMinutes(const std::string& pcFile)
+	{
+		static std::map<std::string, std::string> idOf;
+		static std::map<std::string, long> mins;
+		static time_t seen = -1;
+		const char* pcd = getenv("BANANA_PC");
+		const std::string tsv = std::string(pcd && *pcd ? pcd : "/data/pc") + "/steam/library.tsv";
+		struct stat st{};
+		const time_t mt = stat(tsv.c_str(), &st) == 0 ? st.st_mtime : 0;
+		if (mt != seen)
+		{
+			seen = mt; mins.clear();
+			std::ifstream f(tsv);
+			for (std::string l; std::getline(f, l);)
+			{
+				const size_t a = l.find('\t'), b = l.rfind('\t');
+				if (a == std::string::npos || b == a) continue;
+				mins[l.substr(0, a)] = atol(l.c_str() + b + 1);
+			}
+		}
+		auto it = idOf.find(pcFile);
+		if (it == idOf.end())
+		{
+			std::string id;
+			std::ifstream f(pcFile);
+			for (std::string l; std::getline(f, l);)
+			{
+				const size_t k = l.find_first_not_of(" \t");
+				if (k != std::string::npos && l.compare(k, 5, "steam") == 0 && l.find('=') != std::string::npos)
+				{
+					id = l.substr(l.find('=') + 1);
+					id.erase(0, id.find_first_not_of(" \t"));
+					id.erase(id.find_last_not_of(" \t\r") + 1);
+				}
+			}
+			it = idOf.emplace(pcFile, id).first;
+		}
+		auto m = it->second.empty() ? mins.end() : mins.find(it->second);
+		return m == mins.end() ? -1 : m->second;
+	}
+
+	// the Steam app's own play time of a game it installed (ROCKNIX's Steam shelf: a .desktop whose Exec is
+	// "steam steam://rungameid/<id>"), minutes, -1 when not known. From the Steam app's files on the handheld, no
+	// network: userdata/<account>/config/localconfig.vdf, "Software" > "Valve" > "Steam" > "apps" > "<id>" >
+	// "Playtime" (the largest when several accounts signed in). Read again when a file changes. (BANANA_STEAM_HOME:
+	// the Steam app's folder, ROCKNIX's /storage/.local/share/Steam)
+	static long steamAppMinutes(const std::string& desktopFile)
+	{
+		static std::map<std::string, std::string> idOf;
+		static std::map<std::string, long> mins;
+		static std::string seenKey = "-";
+		const char* sh = getenv("BANANA_STEAM_HOME");
+		const std::string home = sh && *sh ? sh : "/storage/.local/share/Steam";
+		// (the accounts' files and their times: read again when any changed)
+		std::vector<std::string> files;
+		std::string key;
+		if (DIR* d = opendir((home + "/userdata").c_str()))
+		{
+			while (dirent* e = readdir(d))
+			{
+				if (e->d_name[0] == '.') continue;
+				const std::string f = home + "/userdata/" + e->d_name + "/config/localconfig.vdf";
+				struct stat st{};
+				if (stat(f.c_str(), &st) == 0) { files.push_back(f); key += f + ":" + std::to_string((long long)st.st_mtime) + ";"; }
+			}
+			closedir(d);
+		}
+		if (key != seenKey)
+		{
+			seenKey = key; mins.clear();
+			for (const std::string& f : files)
+			{
+				// (a VDF walk: quoted tokens, braces open and close a key's block)
+				std::ifstream in(f);
+				std::stringstream ss; ss << in.rdbuf();
+				const std::string t = ss.str();
+				std::vector<std::string> path;
+				std::string pending;
+				bool havePending = false;
+				for (size_t i = 0; i < t.size(); i++)
+				{
+					const char c = t[i];
+					if (c == '"')
+					{
+						std::string tok;
+						for (i++; i < t.size() && t[i] != '"'; i++) { if (t[i] == '\\' && i + 1 < t.size()) i++; tok += t[i]; }
+						if (!havePending) { pending = tok; havePending = true; }
+						else
+						{
+							// key "value": Playtime under .../apps/<id>
+							const size_t n = path.size();
+							if (pending == "Playtime" && n >= 2 && lower(path[n - 2]) == "apps")
+							{
+								long v = atol(tok.c_str());
+								long& m = mins[path[n - 1]];
+								if (v > m) m = v;
+							}
+							havePending = false;
+						}
+					}
+					else if (c == '{') { path.push_back(havePending ? pending : ""); havePending = false; }
+					else if (c == '}') { if (!path.empty()) path.pop_back(); havePending = false; }
+				}
+			}
+		}
+		auto it = idOf.find(desktopFile);
+		if (it == idOf.end())
+		{
+			std::string id;
+			std::ifstream f(desktopFile);
+			for (std::string l; std::getline(f, l);)
+				if (l.compare(0, 5, "Exec=") == 0)
+				{
+					const size_t k = l.find("steam://rungameid/");
+					if (k != std::string::npos)
+					{
+						id = l.substr(k + 18);
+						id.erase(id.find_first_not_of("0123456789") == std::string::npos ? id.size() : id.find_first_not_of("0123456789"));
+					}
+					break;
+				}
+			it = idOf.emplace(desktopFile, id).first;
+		}
+		if (it->second.empty()) return -1;
+		auto m = mins.find(it->second);
+		return m == mins.end() ? -1 : m->second;
+	}
+
 	rnds::GameInfo Library::game(int i)
 	{
 		rnds::GameInfo r;
@@ -1108,7 +1248,12 @@ namespace banana
 		r.plays = std::to_string(g.plays);
 		r.last = relDay(g.last);
 		r.time = fmtTime(g.seconds);
-		r.box = g.box; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
+		// (a Steam game: its play time on Steam, the owner's real one, not the handheld's - the owner, 2026-11-23)
+		if (g.path.size() > 3 && lower(g.path.substr(g.path.size() - 3)) == ".pc")
+			if (long m = steamMinutes(g.path); m >= 0) r.time = fmtTime(m * 60);
+		if (systemOf(i).id == "steam" && g.path.size() > 8 && lower(g.path.substr(g.path.size() - 8)) == ".desktop")
+			if (long m = steamAppMinutes(g.path); m >= 0) r.time = fmtTime(m * 60);
+		r.box = g.box; r.box3d = g.box3d; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));
 		// the DS ROM's own icon on the cartridge: when there is no art (from inside a .zip too), or on every one when the
@@ -1175,12 +1320,18 @@ namespace banana
 		powerAt = now;
 		Power r;
 		bool charger = false;
-		DIR* d = opendir("/sys/class/power_supply");
+		// (BANANA_POWER_SUPPLY: a made-up /sys/class/power_supply for the tests)
+		const char* ps = getenv("BANANA_POWER_SUPPLY");
+		const std::string root = ps && *ps ? ps : "/sys/class/power_supply";
+		DIR* d = opendir(root.c_str());
 		if (!d) return powerSeen = r;
 		while (dirent* e = readdir(d))
 		{
 			if (e->d_name[0] == '.') continue;
-			std::string base = std::string("/sys/class/power_supply/") + e->d_name;
+			std::string base = root + "/" + e->d_name;
+			// (a paired controller's battery, scope "Device" (the Thor's DualSense: ps-controller-battery-...), is
+			// another device's: not the handheld's, whichever the directory lists first)
+			if (readLine(base + "/type") == "Battery" && readLine(base + "/scope") == "Device") continue;
 			if (readLine(base + "/type") != "Battery")
 			{
 				// a charger plugged in (USB, Mains): the rk817's gauge says "Discharging" while it charges, so its own
@@ -1194,9 +1345,10 @@ namespace banana
 			r.percent = std::min(100, std::max(0, atoi(cap.c_str())));
 			std::string st = readLine(base + "/status");
 			r.charging = st == "Charging" || st == "Full";
+			r.discharging = st == "Discharging";
 		}
 		closedir(d);
-		if (charger && r.percent >= 0) r.charging = true;
+		if (charger && r.percent >= 0) { r.charging = true; r.discharging = false; }
 		return powerSeen = r;
 	}
 

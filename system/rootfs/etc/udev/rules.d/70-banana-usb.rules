@@ -1,0 +1,5 @@
+# A USB cable in or out (BananaOS's own image, the AYN Thor: Settings > System > USB connection): the USB supply's
+# online going 1 or 0. usb-mode says, once per plug, what a computer on the cable gets now (not for a charger).
+# Unverified on a Thor: that the battery manager's USB supply sends these changes with POWER_SUPPLY_ONLINE.
+ACTION=="change", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="USB*", ENV{POWER_SUPPLY_ONLINE}=="1", RUN+="/usr/libexec/banana/usb-mode plugged"
+ACTION=="change", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="USB*", ENV{POWER_SUPPLY_ONLINE}=="0", RUN+="/usr/libexec/banana/usb-mode unplugged"

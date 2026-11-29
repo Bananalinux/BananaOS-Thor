@@ -81,6 +81,100 @@ namespace banana
 
 	Key inputKey(int code) { return mapKey(code); }
 
+	char keyText(int code, bool shift)
+	{
+		// (the rows of a US keyboard by key code, unshifted and shifted)
+		static const char* const ROW1 = "1234567890-=", *ROW1S = "!@#$%^&*()_+";
+		static const char* const ROW2 = "qwertyuiop[]", *ROW2S = "QWERTYUIOP{}";
+		static const char* const ROW3 = "asdfghjkl;'`", *ROW3S = "ASDFGHJKL:\"~";
+		static const char* const ROW4 = "\\zxcvbnm,./", *ROW4S = "|ZXCVBNM<>?";
+		if (code >= KEY_1 && code <= KEY_EQUAL) return (shift ? ROW1S : ROW1)[code - KEY_1];
+		if (code >= KEY_Q && code <= KEY_RIGHTBRACE) return (shift ? ROW2S : ROW2)[code - KEY_Q];
+		if (code >= KEY_A && code <= KEY_GRAVE) return (shift ? ROW3S : ROW3)[code - KEY_A];
+		if (code >= KEY_BACKSLASH && code <= KEY_SLASH) return (shift ? ROW4S : ROW4)[code - KEY_BACKSLASH];
+		if (code == KEY_SPACE) return ' ';
+		return 0;
+	}
+
+	static std::vector<std::pair<int, std::string>> padList;	// (eventN's number, the pad's name)
+	std::vector<std::string> inputPads()
+	{
+		std::vector<std::string> r;
+		if (const char* e = getenv("BANANA_PADS"))
+		{
+			std::string l = e;
+			for (size_t a = 0; a < l.size(); ) { size_t b = l.find(',', a); if (b == std::string::npos) b = l.size(); if (b > a) r.push_back(l.substr(a, b - a)); a = b + 1; }
+			return r;
+		}
+		auto v = padList;
+		std::sort(v.begin(), v.end());
+		for (auto& p : v) r.push_back(p.second);
+		return r;
+	}
+	static bool ticksOn = false;
+	static unsigned tickCount = 0;
+	static int tickFd = -2, tickId = -1;	// (-2: not looked for yet)
+	void inputTicksOn(bool on) { ticksOn = on; }
+	unsigned inputTicks() { return tickCount; }
+	void inputTick()
+	{
+		if (!ticksOn) return;
+		tickCount++;
+		if (tickFd == -2)
+		{
+			// the motor: the first event device with a periodic effect, its 12 ms tick uploaded once
+			tickFd = -1;
+			const char* dir = getenv("BANANA_PAD_DEV");
+			std::string base = dir && *dir ? dir : "/dev/input";
+			if (DIR* d = opendir(base.c_str()))
+			{
+				while (dirent* e = readdir(d))
+				{
+					if (strncmp(e->d_name, "event", 5)) continue;
+					int fd = ::open((base + "/" + e->d_name).c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+					if (fd < 0) continue;
+					unsigned long ff[FF_MAX / (8 * sizeof(long)) + 1] = {};
+					ff_effect fx = {};
+					fx.type = FF_PERIODIC; fx.id = -1;
+					fx.u.periodic.waveform = FF_SINE; fx.u.periodic.period = 10; fx.u.periodic.magnitude = 0x5000;
+					fx.replay.length = 12;
+					if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof ff), ff) >= 0 && testBit(ff, FF_PERIODIC) && ioctl(fd, EVIOCSFF, &fx) == 0)
+					{ tickFd = fd; tickId = fx.id; break; }
+					::close(fd);
+				}
+				closedir(d);
+			}
+		}
+		if (tickFd < 0) return;
+		input_event ev = {};
+		ev.type = EV_FF; ev.code = (unsigned short)tickId; ev.value = 1;
+		if (::write(tickFd, &ev, sizeof ev) < 0) { ::close(tickFd); tickFd = -2; }	// (the pad went: looked for again next time)
+	}
+
+	PadView& inputPad() { static PadView v; return v; }
+	static Input* live = nullptr;	// (the one open now: inputRawAxes reaches its devices)
+	static bool rawOn = false;
+	void inputRawAxes(bool on) { rawOn = on; if (live) live->rawAxes(on); }
+
+	// what the kernel sends a pad's descriptor: buttons, the d-pad hat and the left stick, and the right stick and the
+	// triggers too while rawOn (EVIOCSMASK; an old kernel without it sends everything, as before)
+	static void maskAxes(int fd, bool stick)
+	{
+		unsigned long want[ABS_MAX / (8 * sizeof(long)) + 1] = {};
+		auto set = [&](int c) { want[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long))); };
+		set(ABS_HAT0X); set(ABS_HAT0Y);
+		if (stick) { set(ABS_X); set(ABS_Y); }
+		if (stick && rawOn) { set(ABS_Z); set(ABS_RX); set(ABS_RY); set(ABS_RZ); }
+		input_mask am = { EV_ABS, sizeof want, (uint64_t)(uintptr_t)want };
+		ioctl(fd, EVIOCSMASK, &am);
+	}
+
+	void Input::rawAxes(bool on)
+	{
+		rawOn = on;
+		for (auto& d : devs) if (!d.touch && d.node.compare(0, 11, "/dev/input/") == 0) maskAxes(d.fd, d.stick);
+	}
+
 	// the device's path in sysfs (to tell the bottom panel's touchscreen from the top one)
 	static std::string sysPath(const char* node)
 	{
@@ -93,6 +187,7 @@ namespace banana
 	void Input::open(const std::string& bottomTouch, int panelW, int panelH)
 	{
 		close();
+		padList.clear();
 		pw = panelW; ph = panelH;
 		watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 		if (watch >= 0) inotify_add_watch(watch, "/dev/input", IN_CREATE | IN_DELETE | IN_ATTRIB);
@@ -137,6 +232,7 @@ namespace banana
 			Dev dv;
 			dv.fd = fd;
 			dv.node = path;
+			dv.keyboard = testBit(keys, KEY_A) && testBit(keys, KEY_Z);
 			{
 				unsigned long sw[SW_MAX / (8 * sizeof(long)) + 1] = {};
 				ioctl(fd, EVIOCGBIT(EV_SW, sizeof sw), sw);
@@ -174,6 +270,12 @@ namespace banana
 				for (int k = KEY_ESC; k < KEY_MAX && !any; k++)
 					if (testBit(keys, k) && mapKey(k) != Key::NONE) any = true;	// (OTHER too: the back button, BTN_Z, is alone on its own adc-keys device; the menu ignores OTHER)
 				if (!any) { ::close(fd); continue; }
+				if (testBit(keys, BTN_SOUTH))	// (a pad: Settings > System > Pads lists it)
+				{
+					char pn[256] = "";
+					ioctl(fd, EVIOCGNAME(sizeof pn - 1), pn);
+					padList.push_back({ atoi(e->d_name + 5), pn });
+				}
 				// a pad's left stick: moves the cursor as the d-pad does (its range from the driver)
 				if (testBit(abs, ABS_X) && testBit(abs, ABS_Y))
 					for (int a = 0; a < 2; a++)
@@ -190,17 +292,22 @@ namespace banana
 				unsigned long types = (1ul << EV_SYN) | (1ul << EV_KEY) | (1ul << EV_ABS);
 				input_mask tm = { 0, sizeof types, (uint64_t)(uintptr_t)&types };
 				ioctl(fd, EVIOCSMASK, &tm);
-				unsigned long want[ABS_MAX / (8 * sizeof(long)) + 1] = {};
-				auto set = [&](int c) { want[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long))); };
-				set(ABS_HAT0X); set(ABS_HAT0Y);
-				if (dv.stick) { set(ABS_X); set(ABS_Y); }
-				input_mask am = { EV_ABS, sizeof want, (uint64_t)(uintptr_t)want };
-				ioctl(fd, EVIOCSMASK, &am);
+				maskAxes(fd, dv.stick);
+				// (the first pad with sticks: its axes' ranges for the test page)
+				PadView& pv = inputPad();
+				if (dv.stick && !pv.has[PadView::LX])
+					for (int a = 0; a < PadView::AXES; a++)
+					{
+						input_absinfo ai = {};
+						pv.has[a] = testBit(abs, a) && ioctl(fd, EVIOCGABS(a), &ai) == 0 && ai.maximum > ai.minimum;
+						if (pv.has[a]) { pv.lo[a] = ai.minimum; pv.hi[a] = ai.maximum; pv.axis[a] = ai.value; }
+					}
 			}
 			devs.push_back(dv);
 		}
 		closedir(d);
 		if (grabbed) grab(true);
+		live = this;
 	}
 
 	bool absPushed(int axis, bool rightStick, int lo, int hi, int value)
@@ -256,6 +363,7 @@ namespace banana
 	{
 		for (auto& d : devs) ::close(d.fd);
 		devs.clear();
+		if (live == this) live = nullptr;
 		if (watch >= 0) ::close(watch);
 		watch = -1;
 	}
@@ -308,6 +416,14 @@ namespace banana
 					else if (e.type == EV_KEY && (e.code == BTN_TOUCH || (dv->pointer && e.code == BTN_LEFT))) dv->down = e.value != 0;
 					else if (e.type == EV_SYN && e.code == SYN_REPORT)
 					{
+						if (dv->screen >= 0 && dv->screen < 2)	// (the test page's dot: where the finger is on its panel)
+						{
+							PadView& pv = inputPad();
+							pv.touch[dv->screen].down = dv->down;
+							pv.touch[dv->screen].x = dv->maxX > dv->minX ? (float)(dv->x - dv->minX) / (dv->maxX - dv->minX) : 0;
+							pv.touch[dv->screen].y = dv->maxY > dv->minY ? (float)(dv->y - dv->minY) / (dv->maxY - dv->minY) : 0;
+							pv.serial++;
+						}
 						InputEvent o;
 						o.screen = dv->screen;
 						float sx = dv->maxX > dv->minX ? (float)pw / (dv->maxX - dv->minX + 1) : 1;
@@ -343,14 +459,20 @@ namespace banana
 					}
 					continue;
 				}
-				if (e.type == EV_KEY && e.value != 2)
+				if (e.type == EV_KEY && e.code < 0x300 && e.value != 2) { inputPad().key[e.code] = e.value != 0; inputPad().serial++; }
+				if (e.type == EV_ABS && dv->stick && PadView::slot(e.code) >= 0) { inputPad().axis[PadView::slot(e.code)] = e.value; inputPad().serial++; }
+				if (e.type == EV_KEY && dv->keyboard && (e.code == KEY_LEFTSHIFT || e.code == KEY_RIGHTSHIFT)) dv->shift = e.value != 0;
+				if (e.type == EV_KEY && (e.value != 2 || (dv->keyboard && e.code == KEY_BACKSPACE)))
 				{
+					// (a keyboard's key also says what it types: the menu's text fields take it; a held Backspace repeats)
+					const char ch = dv->keyboard && e.value ? keyText(e.code, dv->shift) : 0;
 					Key k = mapKey(e.code);
-					if (k == Key::NONE) continue;
+					if (k == Key::NONE && !ch && !(dv->keyboard && e.code == KEY_BACKSPACE)) continue;
 					InputEvent o;
 					o.type = e.value ? InputEvent::PRESS : InputEvent::RELEASE;
-					o.key = k;
+					o.key = e.value == 2 ? Key::NONE : k;	// (a repeat is the text field's only)
 					o.code = e.code;
+					o.ch = ch;
 					sink1(o, e);
 				}
 				else if (e.type == EV_ABS && dv->stick && (e.code == ABS_X || e.code == ABS_Y))

@@ -3,8 +3,14 @@
 # that can clock higher), for Settings > Handheld. The work is ROCKNIX's tools': fancontrol (its cooling.profile), the
 # Thor's ledcontrol and analog_sticks_ledcontrol, the SM8550's gpu_overclock; its settings are kept the same, so its own
 # menus and its boot agree.
-#   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost
+#   handheld caps                         what this handheld has, a word a line: fan, leds, gpuboost, faceswap, refresh
 #   handheld fan quiet|moderate|aggressive|custom
+#                                         custom on BananaOS's own image: the owner's curve from settings.conf,
+#                                         fan_curve = <degrees>:<percent>,... (five points; below the first the fan
+#                                         is off: "silent below"), fan_ref = mean|cpu|gpu|hottest (the temperature it
+#                                         follows). Whatever the curve says, the fan is at full speed from FAN_CEILING
+#                                         degrees (85) on, and the last point is always 100 %
+#   handheld fan-at <degrees>             the custom curve's speed (0-255) at that temperature, as the loop would set it
 #   handheld leds off|battery|system|<colour> [low|medium|high]
 #                                         the stick lights: off, the battery's colour (ROCKNIX's), the colour of the
 #                                         system playing (run-rocknix, at a game's start), or one colour: yellow, red,
@@ -13,12 +19,33 @@
 #   handheld leds-system <system>         (run-rocknix) the lights in the system's colour, when "system" is chosen
 #   handheld gpu on|off                   the GPU's top clock raised (1 GHz) or as shipped (680 MHz), where the kernel
 #                                         has the higher clock
-#   handheld boot                         (rcS, BananaOS's own image) the fan, the lights and the GPU as Settings keeps them
+#   handheld boot                         (rcS, BananaOS's own image) the fan, the lights, the GPU and the charge limit
+#                                         as Settings keeps them
 #   handheld sleep                        (sleep.d/30-handheld, BananaOS's own image) the lights off and the fan stopped
 #                                         for a sleep; "boot" puts them back after it
 #   handheld poweroff-after <minutes>     asleep this long, the handheld turns off (ROCKNIX's sleep: its timed shutdown,
 #                                         in a game or not); 0 never
-# (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file)
+#   handheld sleep-now                    (Settings > Power > Sleep and the idle sleep, ROCKNIX) asleep now, as a press of the power key:
+#                                         ROCKNIX's input_sense runs rocknix-fake-suspend power for it (the game
+#                                         frozen, screens, sound and input off; the power key wakes it)
+#   handheld battery                      (Settings > Sleep & power > Battery) the battery, a line each, name=value, what
+#                                         the kernel doesn't give (or gives as empty, 0, Unknown) left out:
+#                                         status= capacity= power_mw=<into it; out of it negative> health= soh=<%>
+#                                         cycles= tte_s=<the kernel's time to empty> energy_mwh=<left in it>
+#                                         limit=<charge_control_end_threshold; 0 unset> limit_w=<1: writable>
+#                                         charger=usb|wireless|mains  controller=<percent> <name> (one a controller)
+#   handheld charge-limit off|<50-100>    (Settings > Sleep & power > Battery > Charge limit; the menu's start puts it
+#                                         back at each boot) charging stops at this percent and starts again 5 under
+#                                         it (charge_control_end/start_threshold); off: 100, charging to full. Nothing
+#                                         where the kernel has no writable threshold
+#   handheld face-buttons normal|swapped  (Settings > System > Controls, ROCKNIX) A/B and X/Y as labelled, or swapped:
+#                                         an InputPlumber profile (ROCKNIX's default.yaml, the swaps added) loaded into
+#                                         its composite devices; fails while InputPlumber has none (the start retries)
+#   handheld refresh 60|120               (Settings > Display & sound > Top screen refresh, ROCKNIX) sway's mode for the
+#                                         top output (BANANA_TOP, else DSI-2) at that refresh, its size as it is; nothing
+#                                         when it is in that mode already, a failure where sway lists none
+# (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file,
+# BANANA_INPUTPLUMBER for /usr/share/inputplumber)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
 DATA=${BANANA_DATA:-/data/banana}
@@ -42,6 +69,55 @@ fi
 # (max_freq is only a ceiling: a boost is there to offer only if the kernel's table has the 1 GHz clock. Linux 7.2's
 # for the Adreno 740 ends at 680 MHz, so BananaOS's Thor image has none until its device tree adds one)
 has_gpu() { [ -x "$GPU_OC" ] || grep -qw 1000000000 "$GPUFREQ/available_frequencies" 2>/dev/null; }
+# InputPlumber (ROCKNIX's input daemon: the pad and its keys merged into one virtual pad, which the menu and the games
+# read): its default profile, which the composite devices load as they start, and busctl to load another over D-Bus
+IP=${BANANA_INPUTPLUMBER:-/usr/share/inputplumber}
+has_faceswap() { [ -r "$IP/profiles/default.yaml" ] && [ -x "$TOOLS/busctl" ]; }
+# face_buttons <normal|swapped>: the profile into every composite device InputPlumber has (the handheld's own pad, and
+# a controller it manages: the layout is the system's). Swapped is ROCKNIX's default.yaml with four mappings after its
+# own (its last key must be "mapping:", the list they join), written to /run/banana: InputPlumber runs outside the
+# menu's namespace, where the overlay's /usr/share/banana isn't, and reads it from there
+face_buttons() {
+    case $1 in
+    normal) prof=$IP/profiles/default.yaml ;;
+    swapped)
+        prof=$RUN/inputplumber-swapped.yaml
+        [ "$(sed -n 's/^\([A-Za-z_][A-Za-z_0-9]*\):.*/\1/p' "$IP/profiles/default.yaml" 2>/dev/null | tail -n 1)" = mapping ] ||
+            { echo "handheld face-buttons: $IP/profiles/default.yaml doesn't end with its mappings" >&2; return 1; }
+        mkdir -p "$RUN"
+        { cat "$IP/profiles/default.yaml"
+          for p in South:East East:South North:West West:North; do
+              printf '  - name: Banana %s as %s\n    source_event:\n      gamepad:\n        button: %s\n    target_events:\n      - gamepad:\n          button: %s\n' \
+                  "${p%:*}" "${p#*:}" "${p%:*}" "${p#*:}"
+          done; } > "$prof.new" && mv -f "$prof.new" "$prof" || return 1
+        ;;
+    *) echo "handheld face-buttons normal|swapped" >&2; return 2 ;;
+    esac
+    devs=$("$TOOLS/busctl" --list tree org.shadowblip.InputPlumber 2>/dev/null | grep '^/org/shadowblip/InputPlumber/CompositeDevice[0-9][0-9]*$')
+    [ -n "$devs" ] || { echo "handheld face-buttons: InputPlumber has no composite device" >&2; return 1; }
+    rc=0
+    for d in $devs; do
+        "$TOOLS/busctl" call org.shadowblip.InputPlumber "$d" org.shadowblip.Input.CompositeDevice LoadProfilePath s "$prof" >/dev/null 2>&1 || rc=1
+    done
+    return $rc
+}
+# the top screen's refresh under sway: refresh_mode <output> <Hz> prints the mode sway lists for the output at the size
+# it has now (sway's modes are the panel's own, before its rotation: the AYN Thor's top is 1080x1920) whose refresh is
+# nearest <Hz>, within 1 Hz, as swaymsg's mode argument (WxH@R.RRRHz), and fails where there is none. refresh_now
+# <output> prints the refresh it runs at (sway's mHz)
+OUTPUTS=
+outputs() { [ -n "$OUTPUTS" ] || OUTPUTS=$("$TOOLS/swaymsg" -t get_outputs 2>/dev/null); [ -n "$OUTPUTS" ]; }
+refresh_mode() {
+    [ -x "$TOOLS/swaymsg" ] && outputs || return 1
+    printf '%s\n' "$OUTPUTS" | jq -r --arg o "$1" --argjson hz "$2" '
+        def off: (.refresh - $hz * 1000) | if . < 0 then -. else . end;
+        .[] | select(.name == $o) | .current_mode as $c
+        | [.modes[] | select(.width == $c.width and .height == $c.height and off < 1000)] | sort_by(off) | first // empty
+        | "\(.width)x\(.height)@\(.refresh / 1000)Hz"' 2>/dev/null | grep .
+}
+refresh_now() { printf '%s\n' "$OUTPUTS" | jq -r --arg o "$1" '.[] | select(.name == $o) | .current_mode.refresh' 2>/dev/null; }
+TOP=${BANANA_TOP:-DSI-2}
+has_refresh() { refresh_mode "$TOP" 60 >/dev/null && refresh_mode "$TOP" 120 >/dev/null; }
 # ROCKNIX's tools where the system is ROCKNIX; on BananaOS's own image the same things done here (native: the fan's
 # curve in a loop of this script, the rings' and the GPU's sysfs files written directly)
 rocknix() { [ -x "$TOOLS/analog_sticks_ledcontrol" ] || [ -x "$GPU_OC" ]; }
@@ -72,18 +148,69 @@ battery_loop() {
 # the fan by the SoC's temperature (the mean of the CPU and GPU thermal zones, cpu* and gpuss*, as ROCKNIX's
 # fancontrol takes it), ROCKNIX's SM8550 curves: a speed (0-255) for each step of temperature, the profile moving the
 # steps. Nothing else drives the fan: the device tree maps no thermal zone to it
+# the owner's curve, safe: "t:p t:p ..." sorted by temperature, percentages 0-100, the last point 100 % at or under the
+# ceiling (a curve that would keep the fan slow above it is brought down to it); the default curve when none is kept
+FAN_CEILING=${BANANA_FAN_CEILING:-85}
+curve() {
+    c=$(conf fan_curve); [ -n "$c" ] || c="45:0,55:25,65:45,75:70,85:100"
+    echo "$c" | tr ',' '\n' | awk -F: -v ceil="$FAN_CEILING" 'BEGIN { n = 0 }
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { t[n] = $1 + 0; p[n] = ($2 > 100 ? 100 : $2 + 0); n++ }
+        END {
+            for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) if (t[j] < t[i]) { x = t[i]; t[i] = t[j]; t[j] = x; x = p[i]; p[i] = p[j]; p[j] = x }
+            if (n == 0) { t[0] = ceil; p[0] = 100; n = 1 }
+            if (t[n - 1] > ceil) t[n - 1] = ceil
+            p[n - 1] = 100
+            for (i = 0; i < n; i++) if (i == 0 || t[i] > t[i - 1]) printf "%d:%d ", t[i], p[i]
+        }'
+}
+# speed() <degrees> <curve>: 0-255, off below the first point, along the lines between points, full from the last
+speed() {
+    echo "$2" | awk -v T="$1" '{ T += 0; n = split($0, a, " "); for (i = 1; i <= n; i++) { split(a[i], q, ":"); t[i] = q[1] + 0; p[i] = q[2] + 0 }
+        if (T < t[1]) v = 0; else if (T >= t[n]) v = 100
+        else for (i = 1; i < n; i++) if (T >= t[i] && T < t[i + 1]) v = p[i] + (p[i + 1] - p[i]) * (T - t[i]) / (t[i + 1] - t[i])
+        printf "%d\n", v * 255 / 100 + 0.5 }'
+}
+# the owner's curve for ROCKNIX's fancontrol, whose custom profile is /storage/.config/fancontrol.conf: eight steps,
+# the highest first, the fan at SPEEDS[i] for the first TEMPS[i] the temperature is above (without the file it goes
+# back to moderate and says nothing: the owner's Thor, 2026-11-23). Seven thresholds evenly from the curve's first
+# point to its last; each band runs at the curve's speed at the band's upper end, so the steps are never slower than
+# the curve; off under the first point, full above the last threshold. A file that isn't this tool's is kept beside
+# it once (.before-banana). ROCKNIX takes the mean of its own sensors: the page's "Follows" has no say there
+rocknix_curve() {
+    f=${BANANA_FANCONTROL_CONF:-/storage/.config/fancontrol.conf}
+    cv=$(curve)
+    lo=$(echo "$cv" | awk '{ split($1, q, ":"); print q[1] }'); hi=$(echo "$cv" | awk '{ split($NF, q, ":"); print q[1] }')
+    [ -n "$lo" ] && [ -n "$hi" ] || return 1
+    [ "$hi" -gt "$lo" ] || lo=$((hi - 7))
+    if [ -e "$f" ] && ! grep -q '^# banana: ' "$f" 2>/dev/null && [ ! -e "$f.before-banana" ]; then cp "$f" "$f.before-banana"; fi
+    sp=; tp=
+    k=7; while [ $k -ge 1 ]; do
+        a=$(( (lo * 1000) + (hi - lo) * 1000 * (k - 1) / 7 ))          # (this threshold, millidegrees)
+        up=$(( (lo * 1000) + (hi - lo) * 1000 * k / 7 + 999 ))          # (the band's upper end, rounded up to a degree)
+        v=$(speed $((up / 1000)) "$cv"); [ $k = 7 ] && v=255
+        sp="$sp$v "; tp="$tp$a "
+        k=$((k - 1))
+    done
+    { echo "# banana: written by BananaOS from Settings > Fan curve ($(conf fan_curve)); changed there, not here"
+      echo "DEBUG=false"; echo "SPEEDS=(${sp}0)"; echo "TEMPS=(${tp}0)"; } > "$f.new" && mv -f "$f.new" "$f"
+}
 fan_loop() {
     stop_loop fan
     pwm=$(ls "$SYS"/class/hwmon/hwmon*/pwm1 2>/dev/null | head -n 1)
     [ -n "$pwm" ] || return 0
     case $1 in aggressive) base=50 ;; quiet) base=60 ;; *) base=55 ;; esac
+    cv=; [ "$1" = custom ] && cv=$(curve)
+    ref=$(conf fan_ref)
     # the zones' temperature files, found once; each look reads them with the shell's own read and sums them in its
     # arithmetic (it used to take a pipeline and three programs per zone every 3 s, some sixty processes on the SM8550's
     # zones: now none, only the sleep)
     zones=
     for z in "$SYS"/class/thermal/thermal_zone*; do
         read -r ty < "$z/type" 2>/dev/null || continue
-        case $ty in [Cc][Pp][Uu]*|gpuss*) zones="$zones $z/temp" ;; esac
+        case $ty in
+        [Cc][Pp][Uu]*) [ "$ref" = gpu ] || zones="$zones $z/temp" ;;
+        gpuss*) [ "$ref" = cpu ] || zones="$zones $z/temp" ;;
+        esac
     done
     (
         echo 1 > "${pwm}_enable" 2>/dev/null
@@ -92,6 +219,14 @@ fan_loop() {
             s=0; n=0
             for f in $zones; do read -r c < "$f" 2>/dev/null && [ -n "$c" ] && { s=$((s + c)); n=$((n + 1)); }; done
             t=0; [ "$n" -gt 0 ] && t=$((s / n / 1000))
+            # (hottest: the highest zone instead of the mean)
+            if [ "$ref" = hottest ]; then t=0; for f in $zones; do read -r c < "$f" 2>/dev/null && [ -n "$c" ] && [ $((c / 1000)) -gt "$t" ] && t=$((c / 1000)); done; fi
+            if [ -n "$cv" ]; then
+                v=$(speed "$t" "$cv")
+                [ "$t" -ge "$FAN_CEILING" ] && v=255
+                [ "$v" = "$last" ] || { echo "$v" > "$pwm" 2>/dev/null; last=$v; }
+                sleep "${BANANA_FAN_INTERVAL:-3}"; continue
+            fi
             # (quiet's top step is later still, as ROCKNIX's: 95 degrees)
             top=$((base + 30)); [ "$base" = 60 ] && top=95
             if [ "$t" -gt "$top" ]; then v=255
@@ -138,6 +273,77 @@ paint() {   # paint <colour> <brightness 0-255>: both rings
         rings "$4" "$1" "$2" "$3"
     fi
 }
+# the battery: the handheld's own (type Battery, not a controller's: their scope is Device), "battery" first
+own_battery() {
+    for b in "$SYS"/class/power_supply/battery "$SYS"/class/power_supply/*; do
+        [ "$(rd "$b/type")" = Battery ] && [ "$(rd "$b/scope")" != Device ] && { echo "$b"; return 0; }
+    done
+    return 1
+}
+rd() { [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null && printf '%s' "$v"; }
+num() { case $1 in ''|-|*[!0-9-]*) return 1 ;; esac; }	# a whole number (a sysfs file can read empty or N/A)
+# writable: the owner's write bit (root may write any file, so test -w says nothing); sysfs gives read-only ones 0444
+writable() { case $(ls -ln "$1" 2>/dev/null) in ??w*) return 0 ;; esac; return 1; }
+battery_info() {
+    b=$(own_battery) || return 0
+    st=$(rd "$b/status"); [ -n "$st" ] && echo "status=$st"
+    c=$(rd "$b/capacity"); num "$c" && echo "capacity=$c"
+    # the power: current x voltage (µA, µV) where the driver gives both, else its power_now (µW). (The Thor's qcom-battmgr
+    # read power_now=39029075 with current_now=0, full on the charger: its power_now isn't taken over the two.) Out of
+    # the battery negative, whichever sign the driver uses (as sysstat)
+    cu=$(rd "$b/current_now"); vo=$(rd "$b/voltage_now"); p=$(rd "$b/power_now"); mw=
+    if num "$cu" && num "$vo"; then mw=$(( (cu / 1000) * (vo / 1000) / 1000 ))
+    elif num "$p"; then mw=$((p / 1000)); fi
+    if [ -n "$mw" ]; then
+        [ "$mw" -lt 0 ] && mw=$((0 - mw))
+        [ "$st" = Discharging ] && mw=$((0 - mw))
+        echo "power_mw=$mw"
+    fi
+    h=$(rd "$b/health"); case $h in ''|Unknown|N/A) ;; *) echo "health=$h" ;; esac
+    v=$(rd "$b/state_of_health"); num "$v" && [ "$v" -gt 0 ] && echo "soh=$v"
+    v=$(rd "$b/cycle_count"); num "$v" && [ "$v" -gt 0 ] && echo "cycles=$v"
+    v=$(rd "$b/time_to_empty_avg"); num "$v" && [ "$v" -gt 0 ] || v=$(rd "$b/time_to_empty_now")
+    num "$v" && [ "$v" -gt 0 ] && echo "tte_s=$v"
+    # what is left in it: energy_now (µWh), else the charge (µAh) at the voltage now
+    v=$(rd "$b/energy_now"); e=
+    if num "$v" && [ "$v" -gt 0 ]; then e=$((v / 1000))
+    else
+        q=$(rd "$b/charge_now"); num "$q" && [ "$q" -gt 0 ] || q=$(rd "$b/charge_counter")
+        num "$q" && [ "$q" -gt 0 ] && num "$vo" && [ "$vo" -gt 0 ] && e=$(( (q / 1000) * (vo / 1000) / 1000 ))
+    fi
+    [ -n "$e" ] && [ "$e" -gt 0 ] && echo "energy_mwh=$e"
+    if [ -e "$b/charge_control_end_threshold" ]; then
+        v=$(rd "$b/charge_control_end_threshold"); num "$v" && echo "limit=$v"
+        writable "$b/charge_control_end_threshold" && echo "limit_w=1" || echo "limit_w=0"
+    fi
+    for s in "$SYS"/class/power_supply/*; do
+        [ "$(rd "$s/online")" = 1 ] || continue
+        case $(rd "$s/type") in Wireless) echo "charger=wireless"; break ;; USB*) echo "charger=usb"; break ;; Mains) echo "charger=mains"; break ;; esac
+    done
+    for s in "$SYS"/class/power_supply/*; do
+        [ "$(rd "$s/type")" = Battery ] && [ "$(rd "$s/scope")" = Device ] || continue
+        c=$(rd "$s/capacity"); num "$c" || continue
+        n=$(rd "$s/model_name"); echo "controller=$c ${n:-Controller}"
+    done
+}
+# the charge limit: charge_control_end_threshold is "the level above which charging stops" (the kernel's power_supply
+# ABI, 0-100; it says nothing of 0, which the AYN Thor's qcom-battmgr reads until a limit is written, then clamps writes
+# to 55-100 and moves the start with the end). The start goes 5 under the end, written in the order that never puts
+# it above the end (a driver may refuse an end under the start). Off is 100: charging to full, as without a limit
+charge_limit() {
+    case $1 in off) end=100 ;; ''|*[!0-9]*) echo "handheld charge-limit off|<50-100>" >&2; return 2 ;; *) end=$1 ;; esac
+    [ "$end" -ge 50 ] && [ "$end" -le 100 ] || { echo "handheld charge-limit: $end is not 50-100" >&2; return 2; }
+    b=$(own_battery) || return 0
+    E=$b/charge_control_end_threshold; S=$b/charge_control_start_threshold
+    [ -e "$E" ] && writable "$E" || return 0
+    start=$((end - 5)); cur=$(rd "$S")
+    if [ -e "$S" ] && num "$cur" && [ "$end" -lt "$cur" ]; then
+        echo "$start" > "$S" 2>/dev/null; echo "$end" > "$E" 2>/dev/null
+    else
+        echo "$end" > "$E" 2>/dev/null; [ -e "$S" ] && writable "$S" && echo "$start" > "$S" 2>/dev/null
+    fi
+    return 0
+}
 stop_effect() { [ -f "$RUN/leds-effect.pid" ] && kill "$(cat "$RUN/leds-effect.pid")" 2>/dev/null; rm -f "$RUN/leds-effect.pid"; }
 
 case $1 in
@@ -145,15 +351,23 @@ caps)
     has_fan && echo fan
     has_leds && echo leds
     has_gpu && echo gpuboost
+    has_faceswap && echo faceswap
+    has_refresh && echo refresh
     ;;
 fan)
     case $2 in quiet|moderate|aggressive|custom) ;; *) echo "handheld fan quiet|moderate|aggressive|custom" >&2; exit 2 ;; esac
     if rocknix; then
+        [ "$2" = custom ] && rocknix_curve
         setting cooling.profile "$2"
         ${BANANA_SYSTEMCTL:-systemctl} restart fancontrol >/dev/null 2>&1
     else
         has_fan && fan_loop "$2"
     fi
+    ;;
+fan-at)
+    case $2 in ''|*[!0-9]*) exit 2 ;; esac
+    v=$(speed "$2" "$(curve)"); [ "$2" -ge "$FAN_CEILING" ] && v=255
+    echo "$v"
     ;;
 leds)
     has_leds || exit 0
@@ -163,8 +377,10 @@ leds)
         if rocknix; then "$TOOLS/ledcontrol" off >/dev/null 2>&1; setting led.color off; else rings 0 0 0 0; fi ;;
     battery) stop_effect
         if rocknix; then "$TOOLS/ledcontrol" battery >/dev/null 2>&1; setting led.color battery; else battery_loop "$lvl"; fi ;;
-    system) stop_loop leds-battery; paint "$(system_colour "$(cat "$RUN/leds-system" 2>/dev/null)")" "$lvl"; setting led.color rgb ;;
-    *) stop_loop leds-battery; paint "$2" "$lvl"; setting led.color rgb ;;
+    # (a breathing loop is stopped first and started again below when Settings keeps it: left running, its next step
+    # overwrote the new level, and Steady chosen in Settings, which runs "leds-effect none" beside this, could lose)
+    system) stop_effect; stop_loop leds-battery; paint "$(system_colour "$(cat "$RUN/leds-system" 2>/dev/null)")" "$lvl"; setting led.color rgb ;;
+    *) stop_effect; stop_loop leds-battery; paint "$2" "$lvl"; setting led.color rgb ;;
     esac
     [ "$2" != off ] && [ "$2" != battery ] && [ "$(conf leds_effect)" = breathe ] && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds-effect breathe
     ;;
@@ -203,6 +419,19 @@ boot)
     f=$(conf fan); has_fan && fan_loop "${f:-quiet}"
     l=$(conf leds); has_leds && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds "${l:-system}"
     [ "$(conf gpu_boost)" = on ] && has_gpu && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" gpu on
+    # the charge limit (Sleep & power > Charge limit, where the kernel has one), at the start and after each sleep
+    [ -x "${BANANA_LIBEXEC:-/usr/libexec/banana}/battery" ] && "${BANANA_LIBEXEC:-/usr/libexec/banana}/battery" limit
+    # after a sleep (sleep.d/30-handheld's post) in a game: what is in force over Settings' own goes back over it, or
+    # the wake undid it for the rest of the game. A game's profile (game-profile apply keeps its line in
+    # <run>/game-profile until the game ends), then the battery saver's lights off (<run>/saver: it wins)
+    if [ -f "$RUN/game-profile" ]; then
+        pf=; pl=; pv=
+        for w in $(cat "$RUN/game-profile"); do case ${w%%=*} in fan) pf=${w#*=} ;; leds) pl=${w#*=} ;; leds_level) pv=${w#*=} ;; esac; done
+        [ -n "$pf" ] && has_fan && fan_loop "$pf"
+        if { [ -n "$pl" ] || [ -n "$pv" ]; } && has_leds; then "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds "${pl:-${l:-system}}" $pv; fi
+    fi
+    [ -f "$RUN/saver" ] && has_leds && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds off
+    :
     ;;
 sleep)
     # ROCKNIX turns the SM8550's stick lights off before a sleep (quirks/platforms/SM8550/sleep.d/pre/001-led: lit, they
@@ -225,6 +454,34 @@ poweroff-after)
         setting system.shutdown_delay_running_game $(($2 * 60))
     fi
     ;;
-*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes>" >&2; exit 2 ;;
+sleep-now)
+    # (BananaOS's own image sleeps through bananad, not this)
+    [ -x "$TOOLS/rocknix-fake-suspend" ] || { echo "handheld sleep-now: no rocknix-fake-suspend" >&2; exit 1; }
+    # asleep already (the power key's sleep, or the lid closed: rocknix-fake-suspend's flags): another "power" would wake
+    # it, so nothing (the menu's idle sleep coming due while the handheld sleeps)
+    VR=${BANANA_VAR_RUN:-/var/run}
+    [ -e "$VR/power-fake-suspend-active.flag" ] || [ -e "$VR/lid-closed.flag" ] && exit 0
+    # the menu's chroot (banana-ns) isn't ROCKNIX's view (systemctl works there - banana-ns sets SYSTEMD_IGNORE_CHROOT -
+    # but the script needs ROCKNIX's files): it runs as a unit of its own in ROCKNIX's, as input.service runs it (its HOME too). Not waited for: asleep, the script stays until the
+    # power key's wake (which ends it) or its timed shutdown
+    exec ${BANANA_SYSTEMD_RUN:-systemd-run} --no-block --collect --quiet -p Environment=HOME=/storage "$TOOLS/rocknix-fake-suspend" power
+    ;;
+battery) battery_info ;;
+charge-limit) charge_limit "$2"; exit $? ;;
+face-buttons) has_faceswap || exit 1; face_buttons "$2"; exit $? ;;
+refresh)
+    case $2 in 60|120) ;; *) echo "handheld refresh 60|120" >&2; exit 2 ;; esac
+    [ -x "$TOOLS/swaymsg" ] && outputs || { echo "handheld refresh: no sway" >&2; exit 1; }
+    m=$(refresh_mode "$TOP" "$2") || { echo "handheld refresh: $TOP has no $2 Hz mode" >&2; exit 1; }
+    # (the refresh it has already: no mode set, which could blank the panel for a modeset)
+    [ "$(refresh_now "$TOP")" = "$(printf '%s\n' "$m" | sed 's/.*@\([0-9.]*\)Hz$/\1/' | awk '{ printf "%d", $1 * 1000 + 0.5 }')" ] && exit 0
+    # (no modeset on a panel the kernel has logged a display fault for: the Thor's top-panel wedge, which a modeset can
+    # only make worse; BANANA_DMESG for the tests)
+    if ${BANANA_DMESG:-dmesg} 2>/dev/null | grep -qE 'frame done timeout|tx failed|failed wait_for_idle'; then
+        echo "handheld refresh: a display fault in the kernel log, $TOP left as it is" >&2; exit 1
+    fi
+    "$TOOLS/swaymsg" output "$TOP" mode "$m" >/dev/null 2>&1; exit $?
+    ;;
+*) echo "handheld caps | fan <profile> | leds <mode> [level] | leds-effect none|breathe | leds-system <system> | gpu on|off | boot | sleep | poweroff-after <minutes> | sleep-now | battery | charge-limit off|<50-100> | face-buttons normal|swapped | refresh 60|120" >&2; exit 2 ;;
 esac
 exit 0

@@ -18,6 +18,7 @@
 #include "../rnds/RndsUI.h"
 #include "input.h"
 #include "wifi.h"
+#include "apps.h"
 #include "bluetooth.h"
 #include "colors.h"
 #include "speaker_eq.h"
@@ -25,6 +26,9 @@
 #include "gamecomp.h"
 #include "gba/panel.h"
 #include "lang.h"
+#include "battery.h"
+#include "ra_browse.h"
+#include "friends.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -39,6 +43,9 @@ namespace banana
 {
 	struct SPal;	// (settings_draw.h: the palette)
 	class VirtualKeyboard;	// (vkbd.h: the panel's keyboard, on /dev/uinput)
+	// the monitor strip on the game panel on or off (settings.conf's monitor_strip; stream B, settings_gamepanel.cpp):
+	// for a Home combination (stream C)
+	void toggleMonitorStrip();
 	class Settings
 	{
 	public:
@@ -56,6 +63,7 @@ namespace banana
 		// the systems list, said before a Settings is made (its Emulators rows are made with it: which systems there are,
 		// and the core each one starts with)
 		static void useSystemsList(const std::string& path);
+		static std::string systemsListPath();	// (what useSystemsList was given)
 		void open();
 		void openPower();	// the Power list (Sleep, Restart, Shut down): Y on the groups
 		// the quick menu (the AYN Thor's Home held in a game; settings_quick.cpp): the screens' brightness, the volume, the
@@ -63,6 +71,18 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		// the quick menu's Running tile (the AYN Thor): the programs running in the background (main's poller, apps.h) and a
+		// list of them that drops down from the tile: each one shown on the top or the bottom screen, hidden, or closed
+		apps::Poller* appPoll = nullptr;
+		// what Show / Hide picked (an apps tool command line), for main to run once the quick menu is gone (APP_SWITCH):
+		// the sheet's window and the app's would fight over the bottom screen's fullscreen otherwise
+		std::string takeAppCommand() { std::string c; c.swap(appCmd); return c; }
+		std::string runningState() const;	// (the tests) the list as the dropdown has it, and what is selected
+		bool quickOpen() const;	// the quick menu is the page up
+		// a screen's brightness or the volume changed by the menu's own rows in the last 1.5 s: a level card from outside
+		// (ROCKNIX's osd-watch sees every change) would only repeat the slider
+		bool ownLevelChange() const;
+		void ownLevelChanged();	// the menu changed a level itself outside its rows (the idle dim): no card for it either
 		// (the tests) the page and its selected row: "group|grid sel=N section|label|key|file|value|kind"
 		std::string rowState() const
 		{
@@ -73,6 +93,21 @@ namespace banana
 			const std::string v = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
 			static const char* const K[] = { "choice", "brightness", "volume", "info", "action", "page" };
 			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind];
+		}
+		// (the tests) a page's rows, "|" between them: each label, and its choices (an info row's text) after "="
+		std::string sectionRows(const std::string& section) const
+		{
+			std::string r;
+			for (const Item& it : items)
+			{
+				if (it.section != section) continue;
+				if (!r.empty()) r += "|";
+				r += it.label;
+				std::string ns;
+				for (auto& n : it.names) if (!n.empty()) ns += (ns.empty() ? "" : ",") + n;
+				if (!ns.empty()) r += "=" + ns;
+			}
+			return r;
 		}
 		void openSection(const std::string& section);	// a list with no tile (Shown systems)
 		// the systems for Shown systems (id, name): settings.conf's shelf.<id>; a change there is SHELVES
@@ -106,7 +141,7 @@ namespace banana
 		bool pcHub() const;
 		std::string pcState() const;	// (for the tests: where the page is and what it shows)
 		void openPcGames();
-		bool takePcLaunch(std::string& file) { if (pcLaunch.empty()) return false; file.swap(pcLaunch); pcLaunch.clear(); return true; }
+		bool takeShelfLaunch(std::string& file) { if (shelfLaunch.empty()) return false; file.swap(shelfLaunch); shelfLaunch.clear(); return true; }
 		std::string ownerName() { return dsName(); }
 		std::string setupState();	// (the tests) the slide, its choices and the checks' results, as a line	// the DS's name ("" none): the Welcome says it
 		// banana/setup-step: the slide a setup was on ("" none) and whether it was the boot's
@@ -123,7 +158,7 @@ namespace banana
 		// Bshare's helper serving (seen by LocalSend's apps, receiving): from the start while Receive is on
 		static void bshareServe(bool want);
 		bool bshareReceiving() const;
-		bool isOpen() const { return mOpen; }
+		bool isOpen() const { if (!mOpen && !lkHeld) lkSeen = false; return mOpen || lkHeld; }	// (stream D: a lock being asked keeps Settings up whatever closed it; a closing seen, for the child's gate)
 		void settle() { aPick = (float)sel; aTop = (float)top; aCol = (float)(gsel % 3); aRow = (float)(gsel / 3); }	// (a still picture: the glides at rest)
 		std::vector<std::string> deletedFiles;	// what the last Delete game removed (DELETED)
 		int gridCount() const;	// the groups with a tile (Power has none)
@@ -191,7 +226,8 @@ namespace banana
 
 		// what the host has to do after an input (ACTED: a page did something that changes no setting, as Files' copy or
 		// rename: the select sound alone, not CHANGED's settings.conf read again and the menu's texts made again)
-		enum Result { NONE, MOVED, CHANGED, CLOSED, THEME, REBOOT, POWEROFF, SEARCH, TITLES, LANGUAGE, DELETED, SHELVES, ACTED, QUIT_GAME };
+		enum Result { NONE, MOVED, CHANGED, CLOSED, THEME, REBOOT, POWEROFF, SEARCH, TITLES, LANGUAGE, DELETED, SHELVES, ACTED, QUIT_GAME, SCREENSHOT, APP_SWITCH };
+		// APP_SWITCH: the quick menu's Running list switched to an app or hid one (takeAppCommand; the quick menu closed)
 		// QUIT_GAME: the quick menu's Quit game over a running game (main.cpp ends it, as another game picked does)
 		// DELETED: the game page's Delete game removed the ROM (deletedFiles says what went): the library read again
 		// SELECT in the menu: the keyboard alone, for a search of the games; SEARCH when it is done, with the text in
@@ -202,9 +238,33 @@ namespace banana
 		// TITLES when one of those was typed, with them in gameName / gameSort for gameKey ("" each: as scraped)
 		// a game's own performance mode (banana-perf's profile; its per-game options' Performance row), "" for its system's
 		std::string gamePerf(const std::string& romName) { return perGame("per-game-perf.conf", romName); }
+		// the mode every game without its own starts in (the quick menu's Performance tile outside a game, the Thor:
+		// settings.conf's default_perf), "" for each one's system's
+		std::string defaultPerf();
+		// the mode a game starts in (banana-perf's profile): its own, else the default above, else its system's
+		// (systems.conf's perf), else balanced
+		std::string playPerf(const std::string& romName, const std::string& systemPerf);
 		void openGame(const std::string& title, const std::string& romName, bool nds = true,
 			const std::string& key = "", const std::string& name = "", const std::string& sort = "", const std::string& path = "",
-			const std::string& scraped = "", const std::string& rocknixSystem = "");
+			const std::string& scraped = "", const std::string& rocknixSystem = "", const std::string& system = "");
+		// a game's Achievements page straight away (its game page under it: B goes back there), for a game of the
+		// library (the Thor's home: a tap on the achievements)
+		void openAchievements();
+		std::string achState() const;	// (tests) "closed", or "<none|working|noset|offline|ok> <items> <unlocked> <selected> <top>"
+		std::string achRows() const;	// (tests) the rows on screen: "title[*]|..." (* unlocked)
+		// the Friends window (settings_friends.cpp): a panel over the main menu's top screen (the host draws it in its
+		// overlay and gives it the input while it is open): the Steam friends, online first, the Steam sign-in, Discord's row
+		void openFriendsWindow(double t);
+		void closeFriendsWindow(double t);	// (it fades out; open until then)
+		bool friendsWindowOpen() const { return frWin; }
+		bool friendsAvailable() const;		// a Steam tool on this handheld (the window has something to show)
+		static std::string friendsFile();	// the steam tool's list (BANANA_PC, else /data/pc: pc/steam/friends.tsv)
+		std::string friendsState() const;	// (tests) "closed", or "[closing ]user=... friends=n online=n sel= top= rows= shown=a|b|..."
+		bool friendsWindowTick(double t);	// its sign-in, its list, its fade: true when it is to be drawn again
+		int friendsWindowWake(double t) const;	// ms until it wants to look again (-1: not open)
+		Result pressFriendsWindow(Key k, double t);
+		Result touchFriendsWindow(int phase, float x, float y, double t);	// top screen, canvas px; phase 0 down, 1 move, 2 up
+		void drawFriendsWindow(double t);	// (the host's overlay on the top screen)
 		std::string gameKey, gameName, gameSort;
 		// the display's colour table (main: Display::setColors), for Screen colours: off while its page is up, the saved
 		// values when it closes
@@ -217,6 +277,7 @@ namespace banana
 		std::function<void()> wakeHost;
 		Result press(Key k);
 		Result touch(float x, float y, bool down);	// bottom panel, device px
+		bool touchMove(float x, float y);	// a finger moving on the bottom panel: true when that changed what is drawn (a slider dragged)
 		void render();
 		// the textures the pages keep (the headless test's mem): their entries, the bytes they hold, the byte budget
 		struct CacheStats { size_t entries = 0, bytes = 0, budget = 0; };
@@ -246,6 +307,7 @@ namespace banana
 		void popup(const std::string& l1, const std::string& l2);
 
 	private:
+		double levelSetAt = -1e18;	// (ownLevelChange) when a brightness or volume row last changed a level, steady ms
 		struct Item
 		{
 			std::string section, icon, label, help;
@@ -348,12 +410,16 @@ namespace banana
 			}
 			// a touch on the bottom screen (device px of the canvas, as the host hands it) where the page drew it: the
 			// hints' band (the screen's last 120 px of the design's 1080) back up at the canvas's chips
+			// (freeY: that touch's y above the hints' band before it was kept above the chips, for a page whose rows go
+			// on under canvas y 414 there - the Achievements page; -1 in the band or with no layout)
+			mutable float freeY = -1;
 			void untouch(float& x, float& y) const
 			{
+				freeY = -1;
 				if (!lay) return;
 				const float yChips = (1080 - 120) * q / sk + ay;
 				if (y >= yChips) y = (y - ty - drop) / g;
-				else y = std::min((y - ty) / g, 414 * k);
+				else { freeY = (y - ty) / g; y = std::min(freeY, 414 * k); }
 				x = (x - tx) / g;
 			}
 		};
@@ -365,6 +431,8 @@ namespace banana
 		std::vector<Item> items;
 		std::string langHelp;	// (the Language row's help: who translated each)
 		std::string coreSig;	// the RetroArch cores installed when the rows were made (coreSignature)
+		std::string wallSig;	// the pictures in banana/wallpapers when the rows were made (wallpaperSignature, the Thor)
+		std::string wallpaperSignature() const;
 		int sel = 0, top = 0, armed = -1;			// armed: an action waiting for its second A
 		// the groups (the items' sections, in order): Settings opens on a grid of them, as the in-game menu's main page;
 		// A opens one's list, B goes back to the grid
@@ -383,10 +451,175 @@ namespace banana
 		void renderGroups();
 		bool downOnRow = false;
 		float downX = 0, downY = 0;
+		float downFree = -1;	// the press's shift.freeY in canvas px (-1: none)
 		std::string about, wifiInfo, ip;
 
 		// the Wi-Fi pages: the networks around, and the keyboard for a password (settings-wifi.cpp)
-		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES } page = LIST;
+		enum Page { LIST, NETWORKS, KEYBOARD, UPDATES, SETUP, GAME, ARTPICK, COLORS, BLUETOOTH, THEMES, CREDITS, PICKGAMES, FILES, BSHARE, SERVERS, SPEAKEREQ, QUICK, PCGAMES, ACHIEVEMENTS,
+			// (stream A: its pages, each "NAME,")
+			// (stream B: its pages, each "NAME,")
+			BATTERY,
+			FANCURVE,
+			GAMEPROFILE,
+			// (stream C: its pages, each "NAME,")
+			REMAP,
+			CONTROLS,
+			// (stream D: its pages, each "NAME,")
+			NOTICES,
+			DATETIME,
+			STORAGE,
+			LOCK,
+		} page = LIST;
+		// (stream A: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		bool quickSelect(const std::string& name);	// (the tests: the quick menu's row or tile by its quickState name, screens.cpp)
+		std::string qBottomSys;
+		bool textLarge = false;
+		std::function<std::string()> screenRecToggle;	// (Record the screens: main.cpp's ScreenRec started or stopped; what to say)
+		// Text size Large for a wrapped text of the layout's size normal in width x height: a sixth larger when it fits
+		// there, else normal (screens.cpp; normal whenever Large is off)
+		float sizeFor(const std::string& t, float normal, float width, float height) const;
+		// a picture fitted into the box x, y, w, h (the 640 x 480 layout's units) on the screen being drawn: Files' preview
+		// of a screenshot or any PNG/JPEG (screens.cpp); false when it can't be read
+		bool drawPicture(const std::string& path, float x, float y, float w, float h);
+		static bool isPicture(const std::string& name);
+		static bool previewable(const std::string& path);	// (its header says a size a preview may decode)
+		std::string picPath; rnds::TexPtr picTex; int picW = 0, picH = 0;
+		void openFilesAt(const std::string& dir);	// (Text size, Large: the top screen's explanations larger where they fit, helpFit)	// (the quick menu's Bottom screen tile: the running game's system, from game.d/20-screens)
+		std::function<void()> screenshot;	// the quick menu's Screenshot tile: main.cpp's takeScreenshot (screenshot.h), after the menu closes
+	private:
+		// (stream B: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+	public:
+		// Sleep & power > Battery (settings_battery.cpp): the AYN Thor's battery page, and the history's sample each minute
+		static bool batteryPage();
+		static void batterySample();
+		static std::string batteryToolPath();	// ("" where there is none)
+		static bool batteryLimit();	// the kernel can stop charging at a level
+		static std::string memoryLine(std::string* largest = nullptr);	// System > Memory (settings_memory.cpp)
+		void openBattery();
+		std::string batteryState() const;
+		// the monitor strip on the game panel (settings_gamepanel.cpp: toggleMonitorStrip() flips it)
+		std::string stripText() const;
+		bool perfLogOn() const;
+		void perfLogToggle();
+		bool stripOn() const { return gStrip; }
+		bool stripPoll(double t);
+		bool gStrip = false;
+		double gStripAt = 0;
+		long gStripSeen = -1;
+		std::map<std::string, std::string> gStripStats;
+		void gameStripEnd(const SPal& p);
+		// a game's profile (settings_gameprofile.cpp): from the game page and the quick menu
+		void openGameProfile(const std::string& rom, const std::string& title);
+		std::string gameProfileState() const;
+		bool gameProfiles() const;
+		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
+		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
+		void openFanCurve();
+		std::string fanCurveState() const;
+	private:
+		Result pressFanCurve(Key k);
+		Result pressGameProfile(Key k);
+		Result touchGameProfile(float x, float y);
+		void renderGameProfile();
+		void gameProfileSave();
+		static std::string gpQuote(const std::string& x);
+		Page gpBack = LIST;
+		std::string gpRom, gpTitle;
+		int gpSel = 0;
+		bool gpChanged = false;
+		std::vector<int> gpAt, gpRows;
+		Result touchFanCurve(float x, float y);
+		void renderFanCurve();
+		bool fanPoll(double t);
+		int fanWake(double t) const;
+		void fanSafe();
+		void fanCurveDone();
+		std::string fanCurveText() const;
+		int fanT[5] = { 45, 55, 65, 75, 85 }, fanP[5] = { 0, 25, 45, 70, 100 }, fanSel = 0, fanRef = 0;
+		bool fanChanged = false;
+		double fanStatAt = 0;
+		std::map<std::string, std::string> fanStats;
+		Result pressBattery(Key k);
+		void renderBattery();
+		std::map<std::string, std::string> batInfo;
+		struct BatPoint { long t = 0; int pct = 0; bool chg = false; };
+		std::vector<BatPoint> batHist;	// (the day's history: time, percent, charging)
+		struct BatGame { std::string rom, sys, name; long secs = 0, mwh = 0; double hours = 0; };
+		std::vector<BatGame> batGames;
+		int batSel = 0;
+		// (stream C: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		public: void openControls(); std::string controlsState() const; private: int ctlBack = 0, ctlStart = 0, ctlCal = 0, ctlRest[4][2] = {}, ctlEdge[4][2] = {}; unsigned ctlSerial = 0; std::string ctlNote; void ctlCalibrate(); void ctlSample(); public: std::string homeShortcut(int code) const; void padsRefresh(); void remapGame(const std::string& sys, const std::string& rom) { remapSys = sys; remapRom = rom; } void openRemap(); std::string remapState() const; void typeBack() { if (page != KEYBOARD) return; while (!pw.empty() && ((unsigned char)pw.back() & 0xc0) == 0x80) pw.pop_back(); if (!pw.empty()) pw.pop_back(); } private: static std::string libexecTool(const char* name); std::string remapSys, remapRom; std::vector<std::pair<std::string, std::string>> remapScopes; int remapScope = 0, remapRow = 0; std::vector<int> remapTo; void remapLoad(); void remapSave(); Result pressRemap(Key k); void renderRemap(); struct HomeShortcut { int code; const char* key; const char* label; const char* def; }; static const HomeShortcut HOME_SHORTCUTS[7]; void closeControls(); Result pressControls(Key k); bool controlsPoll(); void renderControls();	// (settings_controls.cpp)
+		// (stream D: its pages' state and functions; "public:" ... "private:" round what main.cpp calls)
+		// System > Notices (settings_notices.cpp, notices.h): the list on the card, newest first; X clears it
+		struct NtRow { long long time = 0; std::string icon, title, text; };
+		std::vector<NtRow> ntRows;
+		int ntSel = 0, ntTop = 0;
+		bool ntAsk = false;
+	public:
+		void openNotices();
+	private:
+		Result pressNotices(Key k);
+		void renderNotices();
+		// System > Date & time (settings_datetime.cpp): year, month, day, hour, minute; the field picked; what A did
+		int dtF[5] = { 2026, 1, 1, 0, 0 }, dtSel = 0;
+		std::string dtDone;
+		std::string dateTimeValue() const;
+		Result pressDateTime(Key k);
+		void renderDateTime();
+		// System > Storage (settings_storage.cpp): the kinds the storage tool counted, largest games first
+		struct StRow { std::string label, cache; long long kb = 0; };
+		std::vector<StRow> stRows;
+		long long stTotal = 0, stFree = 0, stSysTotal = 0, stSysFree = 0;	// (sys: the storage the menu is on, when the games are on another)
+		int stSel = 0, stTop = 0;
+		bool stAsk = false, stCounting = false;
+		void readStorage();
+		Result pressStorage(Key k);
+		void renderStorage();
+		// the lock (settings_lock.cpp): 0 asked at the start, 1 the current one before a change, 2 a new one, 3 it again
+		int lkMode = 0;
+		int lkWrong = 0; double lkWaitUntil = 0;	// (wrong sequences in a row; no try before this time: guessing slowed)
+		bool lkChild = false;
+		bool lkPassed = false;	// (a child's handheld: the lock answered since Settings opened)
+		Page lkBack = LIST;	// (and the page that was asked for)
+		mutable bool lkSeen = false;	// (Settings seen open since the last closing: isOpen)
+		double lkChildLooked = -1e9; bool lkChildOn = false;
+		void childCheck();	// a child's handheld: any page but the quick menu opened, by any way, asks for the lock	// (a child's handheld: Settings opened, the lock not answered yet)
+		bool lkHeld = false;	// (asked over everything: press, touch and the pages drawn are the lock's until it is answered)
+		std::vector<std::string> lkSeq;
+		std::string lkFirst, lkMsg;
+		Result pressLock(Key k);
+		void renderLock();
+	public:
+		void openLock(bool atStart);
+		void noticeBanner(const std::string& title, const std::string& body, const std::string& glyphName);	// a notice: banner()'s look, its glyph in the square
+		bool locked() const { return lkHeld; }
+		bool backupDue();	// (settings_backup.cpp) the weekly backup started when one is due: true when it was
+		std::string newestBackup(long long* when) const;
+		bool restoreBackup();
+		bool backupOffer();	// a first-time setup with a backup on the card: a notice saying where to restore it
+		bool mlEntry = false;	// (stream D) the keyboard is typing Moonlight's PC address (finishEntry hands it to moonlightPair)
+		Result moonlightPair();
+		void childGate();
+		// (settings_notices.cpp) a --game notice on the game panel while a game plays, when Notices in games allows it
+		std::string gnTitle, gnText, gnIcon;
+		double gnUntil = 0, gnLooked = -1e9;
+		bool gameNoticeCheck(double t);
+		void gameNoticeDraw();	// (settings_lock.cpp) a child's handheld: the list behind the lock	// the lock asked at the start or a wake and not answered yet
+		bool lockAfterWake(bool woke);
+		bool gameLockDue();
+		int gameSleepAction(bool otherVt);	// (settings_lock.cpp) 0 nothing, 1 hold the game, 2 end it (a game on its own VT)	// a game runs and the system slept with a lock set: the lock asked (the caller holds the game under the menu)
+		bool lkSkipWoke = false;	// (bananad's wake signal was for a sleep already answered during a game)	// the lock asked when the system slept (or woke says so) and one is set: true when it was
+		static bool slept();	// the system slept since the last call (a jump of CLOCK_BOOTTIME over CLOCK_MONOTONIC)
+		bool lockSet();
+		bool selectKey(const std::string& key);	// (the tests' rowkey verb: the open page's row with that key selected)
+	private:
+	public:
+		void openStorage();
+	private:
+	public:
+		void openDateTime();
+	private:
 		// Home server > Choose games: the server's games (banana-sync games), a system at a time, ticked to sync
 		struct PickGame { std::string sys, key, title; long long bytes = 0; bool on = false, there = false; };
 		std::vector<PickGame> pickGames;
@@ -434,7 +667,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
@@ -447,6 +680,53 @@ namespace banana
 		void setRx(const RxRow& r);
 		bool pgDelAll = false, pgDelArmed = false;	// Delete game: its saves, states and art too; A pressed once
 		std::string pgPath;	// the game's file (Box art: banana-scrape --match)
+		std::string pgSystem;	// the game's system id (systems.conf's: the Achievements row's console)
+		// ---- the Achievements page (settings_achievements.cpp): a game's whole RetroAchievements list, from what
+		// ra_browse keeps (it identifies the game and asks the server on its worker; the badges fetched as rows show)
+		int achSel = 0, achTop = 0;
+		unsigned achGen = 0;			// ra::generation() as last drawn
+		bool achWaiting = false;		// the list or a badge on screen still to come (the page wakes for it)
+		std::map<std::string, rnds::TexPtr> achTex;	// badge textures by file
+		Result pressAch(Key k);
+		Result touchAch(float cx, float cy);
+		void renderAch();
+		// the rows a page shows: five, or on a taller bottom screen laid out on its shape (Thor OLED) as many as fit
+		// down to the button hints, which sit at its foot (the owner, 2026-11-19: the list left a third of it empty)
+		int achVisible() const;
+		rnds::TexPtr achBadge(const std::string& name, bool earned);
+		void achRow(const SPal& p, const RaItem& it, float y, bool on);
+		void achPlaceholder(const SPal& p, bool earned, float x, float y, float size);
+		// ---- the Friends window (settings_friends.cpp)
+		bool frWin = false;
+		double frWinAt = 0, frWinCloseAt = -1;	// when it opened, when it began to close (-1: it isn't closing)
+		int frVis = 6;					// the rows the window has room for (as last drawn)
+		bool frDown = false, frDragged = false;
+		float frDownX = 0, frDownY = 0;
+		int frDownTop = 0;
+		std::vector<friends::Friend> frList;
+		std::vector<friends::Row> frRows;
+		int frSel = 0, frTop = 0;
+		long long frMtime = 0;			// friends.tsv's time as last read (0: none)
+		bool frLoaded = false;			// the list read, or asked for and answered, once
+		double frAskAt = 0;				// when the list is asked for again (every 60 s while the page is open)
+		std::string frLine;				// the steam tool's last answer ("friends <n> online <m>", "failed <why>")
+		std::string frUserWas;			// the Steam account when the rows were made (a sign-in on the page changes them)
+		wifi::Job frJob;
+		std::map<std::string, rnds::TexPtr> frTex;	// avatar textures by file
+		bool discordInstalled() const;
+		std::string discordApp() const;	// the Discord app's shelf entry ("" none)
+		void frBuild();
+		void frKeep();
+		void frRefresh();
+		bool pollFriends(double t);
+		rnds::TexPtr frAvatar(const std::string& file);
+		Result frActivate(double t);
+		float frWinShown(double t) const;	// 0..1: how far in it is (the fade)
+		void frWinRect(float& x, float& y, float& w, float& h) const;
+		void frBadge(const std::string& letter, uint32_t rgb, float x, float y, float size, float a);
+		void frPicture(const friends::Friend& f, float x, float y, float size, float a);
+		void frWinRow(const SPal& p, const friends::Row& r, float x, float y, float w, bool on, float a);
+		void frWinQr(const SPal& p, float x, float y, float w, float h, float a);
 		std::string pgScraped;	// the game's title without its own name (the page's name compares with it)
 		bool pgArtDone = false;	// a cover fetched on the page: the library read again when it closes
 		std::vector<PgRow> pgRows;
@@ -525,6 +805,11 @@ namespace banana
 		// isn't an RG DS, Steam where its tool is, Controls where the handheld tool has a fan or stick lights
 		std::vector<Slide> setupSlides();
 		std::string hhCaps;				// usr/libexec/banana/handheld caps (build(): "" none)
+		// Sleep & power > Battery (ROCKNIX: handheld battery), its rows' values read every 2 s while it is open
+		battery::Estimator batEst;
+		double batPollAt = -1e18;
+		bool batteryListOpen() const;		// the Battery list (ROCKNIX: its live rows) is open
+		bool batteryPoll(double t);		// (update) read again when due; true when a row's value changed
 		std::vector<std::string> controlKeys() const;	// the Controls slide's rows (settings keys), those this handheld has
 		// Steam (usr/libexec/banana/steam: steam status / login / code / cancel / logout / library). The login runs in the
 		// background, its password on its stdin; its state is the one-line runDir/steam.state
@@ -545,7 +830,7 @@ namespace banana
 		int steamQrN = -1;
 		std::vector<std::string> steamQrRows;
 		int steamQrK = 0;				// device px a module, as last drawn (the tests' setupstate)
-		void startSteamQr();
+		void startSteamQr(bool web = false);	// (web: the sign-in Steam's web API takes, for the friends list - steam web-login-qr)
 		void steamCancel();				// steam cancel: the login stops, back to the choices (no failure shown)
 		bool steamQrShown() const { return steamPid > 0 && steamQr; }
 		// the code on the top screen in the room the page leaves (x, y, w, h: CSS px of the canvas), the steps beside or
@@ -652,6 +937,11 @@ namespace banana
 		double dlStarted = 0, nextDl = 0;
 		int utop = 0;					// the page's first row shown
 		std::string updateTool, runDir, updatesDir;
+		// as ROCKNIX's frontend, the sideload's folder (/storage/.banana; BANANA_SIDELOAD: the tests'): its packages are
+		// banana-rocknix-<version>.sideload.tar, staged in new/ for the next boot, the version before in prev/
+		std::string sideloadDir;
+		bool rxSideload() const;		// as ROCKNIX's frontend, the sideload's (its root/ there)
+		std::string pkgRow(int i, std::string& tag) const;	// a package's row on the Update page: its name, the tag on its right
 		void readOnline();
 		void pollDownload();
 		void startCheck();
@@ -939,7 +1229,8 @@ namespace banana
 		std::vector<PcGame> pcGames;
 		std::vector<PcRow> pcRows;
 		std::vector<std::string> pcExes;
-		std::string pcTool, pcExe, pcDlId, pcDlState, pcLaunch;
+		std::string pcTool, pcExe, pcDlId, pcDlState;
+		std::string shelfLaunch;	// a game file for the menu to start as from its shelf (takeShelfLaunch): a PC game's Play, Calibrate sticks
 		int pcSel = 0, pcTop = 0, pcFilter = 0, pcLevel = 0, pcRow = 0, pcDlPct = 0;
 		bool pcArm = false, pcRefreshing = false;
 		double pcPollAt = 0;
@@ -956,6 +1247,20 @@ namespace banana
 		void renderQuickBoard(float chipY);
 		std::map<std::string, std::string> qStats;
 		double qStatAt = 0;
+		wifi::Job qStatJob;	// the sysstat tool, run off the menu's thread (~100 ms on the Thor: a stall a second)
+		float qPx = 0;	// px(1) as the board was last drawn: a touch is hit-tested with no screen begun, where px() is another scale
+		// a slider dragged on the board: its row (-1 none), where the finger is along it (0..1, drawn as it goes), the
+		// level that is live now (written as the finger goes: the backlight's file, the volume tool in the background)
+		int qDrag = -1, qDragAt = -1, qVolWant = -1;
+		float qDragFrac = 0;
+		wifi::Job qVolJob;
+		int quickSliderAt(float x, float y) const;	// the board's slider under a point (page units), -1 none
+		int quickTileAt(float x, float y) const;	// the board's choice under it (its index among the choices), -1 none
+		float quickFrac(int slider, float x) const;	// where x is along a slider, 0..1
+		int quickLevel(int slider, float frac) const;	// the slider's step there (as drawn: a brightness 10%..100%)
+		bool quickDragTo(float x);
+		void levelLive(const Item& it, int at);	// a level as the finger drags it: the panel's backlight or the volume, nothing kept
+		void levelLiveDone();	// the volume tool's last level out (at the finger's lift, before the level is kept)
 		bool qBoard = false;
 		int qSel = 0, qPerf = 0;
 		float qY = 76, qPitch = 49, qChipY = 422;	// where renderQuick put the rows and the chips (the whole screen's height)
@@ -963,6 +1268,29 @@ namespace banana
 		Result touchQuick(float cx, float cy);
 		Result quickStep(int row, int dir, int to = -1);	// a row one step either way, or a slider to step to
 		void renderQuick();
+		// the Running tile's dropdown (settings_quick.cpp): open or not, when it began to open or to close (now's ms), the
+		// app and the action selected in it (0 top, 1 bottom, 2 hide, 3 close), Close armed for one app (-1 none), the apps
+		// asked to close (shown as closing until the list drops them), and where its rows and actions were drawn (page
+		// units, for a tap)
+		// (the times are taken at the next update after the press, -1 until then: the menu may have slept a second in poll()
+		// since the last one, and the way down would have been over before it was drawn)
+		bool qDrop = false, qShutting = false;
+		double qDropAt = -1, qDropShut = -1;
+		int qDropSel = 0, qDropAct = 0, qDropArm = -1;
+		std::set<std::string> qClosing;
+		std::string appCmd;
+		struct QHit { float x, y, w, h; int row, act; };
+		std::vector<QHit> qDropHits;
+		float qDropRect[4] = { 0, 0, 0, 0 };
+		std::vector<apps::App> dropApps() const;
+		float dropShown() const;	// how far open it is (0..1, past 1 in the bounce)
+		void dropOpen();
+		void dropShut();
+		Result pressDrop(Key k);
+		Result touchDrop(float x, float y);
+		Result dropAct(int row, int act);
+		std::string runningValue() const;	// the tile's value: nothing, the app's name, or how many
+		void renderDrop(float fx, float fy, float fw, float fh, float x, float y, float w, float h);	// (from the tile's box to its own)
 		struct StateFile { long long mtime = 0; rnds::TexPtr tex; };
 		StateFile gStateFiles[10];
 		double gStatesScan = 0;
@@ -1055,6 +1383,7 @@ namespace banana
 		// a page's buttons along the bottom panel: B and the page's others from the left, its main one (right) at the
 		// right. Drawn and tapped from the same list, so a tap presses the chip it is on (or the nearest one).
 		struct Chip { Key key; std::string face, label; bool right = false; };
+		std::vector<Chip> achChips(int n);	// the Achievements page's: Back, and L / R Page for a list longer than a page
 		void drawChips(const std::vector<Chip>& cs);
 		Key chipAt(const std::vector<Chip>& cs, float x);	// Key::NONE with no chips
 		std::vector<float> chipXs(const std::vector<Chip>& cs, std::vector<float>& ws);

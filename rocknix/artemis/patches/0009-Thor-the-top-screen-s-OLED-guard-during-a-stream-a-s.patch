@@ -1,0 +1,344 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 19:29:30 +0100
+Subject: [PATCH] Thor: the top screen's OLED guard during a stream - a still
+ picture goes black
+
+A host sends frames only when its picture changes. When none has come for
+ARTEMIS_TOP_IDLE_S (120) and there was no input for as long, the top screen
+shows a black frame, drawn through the stream's own renderer (a frame of the
+stream's format and colour range, black in it; never the backlight: brightness
+writes to the top panel are suspected in its wedges). The next frame from the
+host or any input (key, pad button or a stick past 25%, mouse, touch) brings the
+picture back, with an IDR frame asked for so a still host sends one at once.
+Logged: "Thor top: black after N s ..." / "Thor top: picture back (input | a
+new frame)".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK1rsqyYh4beDSkfy9g
+---
+ app/app.pro                     |  2 +
+ app/streaming/session.cpp       | 35 +++++++++++++++
+ app/streaming/session.h         |  1 +
+ app/streaming/thor/topguard.cpp | 77 +++++++++++++++++++++++++++++++++
+ app/streaming/thor/topguard.h   | 22 ++++++++++
+ app/streaming/video/ffmpeg.cpp  | 44 +++++++++++++++++++
+ app/streaming/video/ffmpeg.h    | 10 ++++-
+ 7 files changed, 190 insertions(+), 1 deletion(-)
+ create mode 100644 app/streaming/thor/topguard.cpp
+ create mode 100644 app/streaming/thor/topguard.h
+
+diff --git a/app/app.pro b/app/app.pro
+index d1512998..d56d9dc4 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -206,6 +206,7 @@ SOURCES += \
+     streaming/thor/thorcpu.cpp \
+     streaming/thor/thorpanel.cpp \
+     streaming/thor/thorstats.cpp \
++    streaming/thor/topguard.cpp \
+     streaming/audio/audio.cpp \
+     streaming/audio/renderers/sdlaud.cpp \
+     gui/computermodel.cpp \
+@@ -254,6 +255,7 @@ HEADERS += \
+     streaming/thor/thorcpu.h \
+     streaming/thor/thorpanel.h \
+     streaming/thor/thorstats.h \
++    streaming/thor/topguard.h \
+     streaming/audio/renderers/renderer.h \
+     streaming/audio/renderers/sdl.h \
+     gui/computermodel.h \
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 658a70ec..4ac4e2a0 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -8,6 +8,7 @@
+ #include "streaming/thor/localstream.h"
+ #include "streaming/thor/thorpanel.h"
+ #include "streaming/thor/thorstats.h"
++#include "streaming/thor/topguard.h"
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
+@@ -1893,6 +1894,23 @@ bool Session::startConnectionAsync()
+     return true;
+ }
+ 
++void Session::topGuardTick()
++{
++    // (the top screen's OLED guard, thor/topguard: a black frame through the decoder's renderer, the picture back with
++    // an IDR frame asked of the host)
++    if (TopGuard::shouldBlank()) {
++        SDL_AtomicLock(&m_DecoderLock);
++        auto* ff = dynamic_cast<FFmpegVideoDecoder*>(m_VideoDecoder);
++        if (ff == nullptr || !ff->showBlackFrame()) {
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor top: no black frame possible with this decoder");
++        }
++        SDL_AtomicUnlock(&m_DecoderLock);
++    }
++    if (TopGuard::shouldWake() && !LocalStream::active()) {
++        LiRequestIdrFrame();
++    }
++}
++
+ void Session::flushWindowEvents()
+ {
+     // Pump events to ensure all pending OS events are posted
+@@ -2183,6 +2201,7 @@ void Session::execInternal()
+ 
+     // The AYN Thor's bottom screen (BananaOS): stats, touchpad, keyboard and the Home button's menu
+     ThorStats::reset();
++    TopGuard::reset();
+     if (ThorPanel::wanted()) {
+         m_ThorPanel = new ThorPanel(this);
+         if (!m_ThorPanel->open()) {
+@@ -2259,6 +2278,7 @@ void Session::execInternal()
+             if (m_ThorPanel) {
+                 m_ThorPanel->tick();
+             }
++            topGuardTick();
+             continue;
+         }
+ #else
+@@ -2281,6 +2301,21 @@ void Session::execInternal()
+             continue;
+         }
+ #endif
++        // (the top screen's OLED guard: input wakes it; a still picture with no input goes black)
++        switch (event.type) {
++        case SDL_KEYDOWN: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEMOTION: case SDL_MOUSEWHEEL:
++        case SDL_CONTROLLERBUTTONDOWN: case SDL_FINGERDOWN: case SDL_FINGERMOTION:
++            TopGuard::noteInput();
++            break;
++        case SDL_CONTROLLERAXISMOTION:
++            if (event.caxis.value > 8000 || event.caxis.value < -8000) {
++                TopGuard::noteInput();
++            }
++            break;
++        default:
++            break;
++        }
++        topGuardTick();
+         // (the bottom screen's own events, the Home button, the pad while its menu is open)
+         if (m_ThorPanel) {
+             bool used = m_ThorPanel->handleEvent(event);
+diff --git a/app/streaming/session.h b/app/streaming/session.h
+index d66ef208..2612f0e2 100644
+--- a/app/streaming/session.h
++++ b/app/streaming/session.h
+@@ -169,6 +169,7 @@ signals:
+ 
+ private:
+     void execInternal();
++    void topGuardTick();   // the top screen's OLED guard (BananaOS, Thor)
+ 
+     bool initialize();
+ 
+diff --git a/app/streaming/thor/topguard.cpp b/app/streaming/thor/topguard.cpp
+new file mode 100644
+index 00000000..0eb6a6a7
+--- /dev/null
++++ b/app/streaming/thor/topguard.cpp
+@@ -0,0 +1,77 @@
++#include "topguard.h"
++
++#include <atomic>
++#include <cstdlib>
++
++namespace TopGuard {
++
++static std::atomic<Uint32> s_LastFrame(0), s_LastInput(0);
++static std::atomic<bool> s_Blanked(false), s_WakeAsked(false);
++static int s_Idle = -1;
++
++int idleSeconds()
++{
++    if (s_Idle < 0) {
++        const char* v = getenv("ARTEMIS_TOP_IDLE_S");
++        s_Idle = v && *v ? atoi(v) : 120;
++        if (s_Idle < 0) s_Idle = 0;
++    }
++    return s_Idle;
++}
++
++void reset()
++{
++    s_LastFrame = s_LastInput = SDL_GetTicks();
++    s_Blanked = false;
++    s_WakeAsked = false;
++}
++
++void noteFrame()
++{
++    s_LastFrame = SDL_GetTicks();
++    if (s_Blanked) {
++        s_WakeAsked = true;
++    }
++}
++
++void noteInput()
++{
++    s_LastInput = SDL_GetTicks();
++    if (s_Blanked) {
++        s_WakeAsked = true;
++    }
++}
++
++bool shouldBlank()
++{
++    if (idleSeconds() == 0 || s_Blanked) {
++        return false;
++    }
++    Uint32 now = SDL_GetTicks(), limit = (Uint32)idleSeconds() * 1000;
++    if (now - s_LastFrame >= limit && now - s_LastInput >= limit) {
++        s_Blanked = true;
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor top: black after %u s without a new frame or input",
++                    (now - (s_LastFrame > s_LastInput ? s_LastFrame.load() : s_LastInput.load())) / 1000);
++        return true;
++    }
++    return false;
++}
++
++bool shouldWake()
++{
++    if (s_Blanked && s_WakeAsked) {
++        s_Blanked = false;
++        s_WakeAsked = false;
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor top: picture back (%s)",
++                    SDL_GetTicks() - s_LastInput < 1000 ? "input" : "a new frame");
++        return true;
++    }
++    return false;
++}
++
++bool blanked()
++{
++    return s_Blanked;
++}
++
++}
+diff --git a/app/streaming/thor/topguard.h b/app/streaming/thor/topguard.h
+new file mode 100644
+index 00000000..cae0773a
+--- /dev/null
++++ b/app/streaming/thor/topguard.h
+@@ -0,0 +1,22 @@
++#pragma once
++
++#include <SDL.h>
++
++// The top screen's OLED guard during a stream (BananaOS, AYN Thor): a host sends frames only when its picture changes,
++// so when none has come for ARTEMIS_TOP_IDLE_S (120) and nothing was pressed or touched for as long, the picture on the
++// top screen is still - it is drawn black then (a black frame through the stream's own renderer, never the
++// backlight). The next frame from the host, or any input, brings the picture back (an IDR frame is asked for, so a
++// still host sends it at once). Logged: "Thor top: black after ..." / "Thor top: picture back (...)".
++namespace TopGuard {
++
++int idleSeconds();          // 0: off
++void noteFrame();           // a frame came from the host (the decoder's submit)
++void noteInput();           // input in the stream window (keys, pad, mouse, touch)
++// the event loop's every turn: true once when the screen should go black now, false otherwise
++bool shouldBlank();
++// true once when a blanked screen should show the picture again (a frame or input came)
++bool shouldWake();
++bool blanked();
++void reset();
++
++}
+diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
+index 1c6d29b5..3d09eb74 100644
+--- a/app/streaming/video/ffmpeg.cpp
++++ b/app/streaming/video/ffmpeg.cpp
+@@ -7,6 +7,7 @@
+ #include "streaming/thor/localstream.h"
+ #include "streaming/thor/thorcpu.h"
+ #include "streaming/thor/thorstats.h"
++#include "streaming/thor/topguard.h"
+ 
+ #include <chrono>
+ #include <thread>
+@@ -1864,6 +1865,13 @@ void FFmpegVideoDecoder::decoderThreadProc()
+ 
+                     m_ActiveWndVideoStats.decodedFrames++;
+ 
++                    // (Thor: what a black frame for the top screen's guard has to look like)
++                    m_LastFormat = frame->format;
++                    m_LastWidth = frame->width;
++                    m_LastHeight = frame->height;
++                    m_LastColorspace = frame->colorspace;
++                    m_LastRange = frame->color_range;
++
+                     // Queue the frame for rendering (or render now if pacer is disabled)
+                     m_Pacer->submitFrame(frame);
+                 }
+@@ -1984,6 +1992,7 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+ 
+     m_ActiveWndVideoStats.receivedFrames++;
+     m_ActiveWndVideoStats.totalFrames++;
++    TopGuard::noteFrame();
+ 
+     int requiredBufferSize = du->fullLength;
+     if (du->frameType == FRAME_TYPE_IDR) {
+@@ -2045,6 +2054,41 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+     return DR_OK;
+ }
+ 
++bool FFmpegVideoDecoder::showBlackFrame()
++{
++    // only the plain software formats the decoders here give (V4L2's NV12, FFmpeg's YUV 4:2:0)
++    if (m_Pacer == nullptr || (m_LastFormat != AV_PIX_FMT_NV12 && m_LastFormat != AV_PIX_FMT_YUV420P &&
++                               m_LastFormat != AV_PIX_FMT_YUVJ420P)) {
++        return false;
++    }
++    AVFrame* f = av_frame_alloc();
++    if (!f) {
++        return false;
++    }
++    f->format = m_LastFormat;
++    f->width = m_LastWidth;
++    f->height = m_LastHeight;
++    f->colorspace = m_LastColorspace;
++    f->color_range = m_LastRange;
++    if (av_frame_get_buffer(f, 0) < 0) {
++        av_frame_free(&f);
++        return false;
++    }
++    bool full = m_LastRange == AVCOL_RANGE_JPEG || m_LastFormat == AV_PIX_FMT_YUVJ420P;
++    for (int y = 0; y < f->height; y++) {
++        memset(f->data[0] + (size_t)y * f->linesize[0], full ? 0 : 16, f->width);
++    }
++    int planes = m_LastFormat == AV_PIX_FMT_NV12 ? 1 : 2;
++    for (int p = 1; p <= planes; p++) {
++        for (int y = 0; y < f->height / 2; y++) {
++            memset(f->data[p] + (size_t)y * f->linesize[p], 128, m_LastFormat == AV_PIX_FMT_NV12 ? f->width : f->width / 2);
++        }
++    }
++    f->pkt_dts = SDL_GetTicks();
++    m_Pacer->submitFrame(f);
++    return true;
++}
++
+ void FFmpegVideoDecoder::renderFrameOnMainThread()
+ {
+     m_Pacer->renderOnMainThread();
+diff --git a/app/streaming/video/ffmpeg.h b/app/streaming/video/ffmpeg.h
+index cc5276c7..b8dc137a 100644
+--- a/app/streaming/video/ffmpeg.h
++++ b/app/streaming/video/ffmpeg.h
+@@ -113,7 +113,15 @@ private:
+     bool m_NeedsSpsFixup;
+     bool m_TestOnly;
+     SDL_Thread* m_DecoderThread;
+-    bool m_IrisBoost = false;   // (Thor: this decoder holds the Iris clock vote up, thor/irisboost)
++    bool m_IrisBoost = false;
++    // (Thor: the top screen's OLED guard - a black frame of the stream's own format, thor/topguard)
++    int m_LastFormat = -1, m_LastWidth = 0, m_LastHeight = 0;
++    AVColorSpace m_LastColorspace = AVCOL_SPC_UNSPECIFIED;
++    AVColorRange m_LastRange = AVCOL_RANGE_UNSPECIFIED;
++public:
++    // draw a black frame through the renderer (the top screen's still-picture guard); false when there is no frame yet
++    bool showBlackFrame();
++private:   // (Thor: this decoder holds the Iris clock vote up, thor/irisboost)
+     SDL_atomic_t m_DecoderThreadShouldQuit;
+ 
+     // Data buffers in the queued DU are not valid

@@ -46,11 +46,17 @@ bash -n "$HERE/packages/ui/banana-frontend/sources/start_banana.sh" || { echo "F
 sh -n "$HERE/../tools/rocknix-banana.sh" || { echo "FAIL rocknix: rocknix-banana.sh"; fail=1; }
 sh "$HERE/tests/services.sh" || fail=1
 sh "$HERE/tests/backlight.sh" || fail=1
+sh "$HERE/tests/panel-guard.sh" || fail=1
 sh "$HERE/tests/perf.sh" || fail=1
 sh "$HERE/tests/handheld.sh" || fail=1
+sh "$HERE/tests/osd.sh" || fail=1
 sh "$HERE/tests/options.sh" || fail=1
 sh "$HERE/tests/register.sh" || fail=1
 sh "$HERE/tests/thor.sh" || fail=1
+sh "$HERE/tests/sideload-kit.sh" || fail=1
+sh "$HERE/tests/libcheck.sh" || fail=1
+sh "$HERE/tests/sideload-update.sh" || fail=1
+sh "$HERE/tests/sideload-apps.sh" || fail=1
 for f in "$HERE"/packages/emulators/standalone/*/scripts/*.sh; do bash -n "$f" || { echo "FAIL rocknix: $f"; fail=1; }; done
 sh "$HERE/tests/bananads-sway.sh" || fail=1
 sh "$HERE/tests/gamepanel-sway.sh" || fail=1

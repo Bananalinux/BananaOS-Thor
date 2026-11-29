@@ -73,6 +73,8 @@ struct hwd {
     /* running */
     int fan_last;
     int breathe_step;
+    unsigned battery_rgb;           /* the colour battery mode last put on the rings + 1 (0: none yet), so a tick that
+                                       finds it the same leaves the rings alone */
     unsigned long long stat_total, stat_idle;
 };
 

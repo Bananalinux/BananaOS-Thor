@@ -37,7 +37,7 @@ namespace banana
 		const char* const NDS[] = { "superdrastic", "bananads", nullptr };
 		const char* const PANEL[] = { "panel", "off", nullptr };
 		// the handheld's extras (Sleep & power > Fan, lights & speed: usr/libexec/banana/handheld)
-		const char* const FAN[] = { "quiet", "moderate", "aggressive", nullptr };
+		const char* const FAN[] = { "quiet", "moderate", "aggressive", "custom", nullptr };
 		const char* const LEDS[] = { "off", "battery", "system", "yellow", "red", "green", "blue", "purple", "pink", "cyan", "white", nullptr };
 		const char* const LEDS_LEVEL[] = { "low", "medium", "high", nullptr };
 		const char* const LEDS_EFFECT[] = { "none", "breathe", nullptr };
@@ -73,7 +73,55 @@ namespace banana
 			{ "speaker_eq_bands", "0,0,0,0,0,0,0", TEXT, nullptr, 0, 0 },
 			{ "battery", "icon", TEXT, nullptr, 0, 0 },
 			{ "clock", "24h", TEXT, nullptr, 0, 0 },
+			// (stream A: its keys)
+			{ "night_light", "off", TEXT, nullptr, 0, 0 },
+			{ "night_from", "21:00", TEXT, nullptr, 0, 0 },
+			{ "night_to", "07:00", TEXT, nullptr, 0, 0 },
+			{ "night_warmth", "medium", TEXT, nullptr, 0, 0 },
+			{ "night_screens", "both", TEXT, nullptr, 0, 0 },
+			{ "color_filter", "off", TEXT, nullptr, 0, 0 },
+			{ "refresh_top", "auto", TEXT, nullptr, 0, 0 },
+			{ "oled_shift", "off", ENUM, ON_OFF, 0, 0 },
+			{ "screens", "both", TEXT, nullptr, 0, 0 },
+			{ "docked_screens", "on", TEXT, nullptr, 0, 0 },
+			{ "games_on_monitor", "off", ENUM, ON_OFF, 0, 0 },
+			{ "wallpaper_top", "none", TEXT, nullptr, 0, 0 },
+			{ "wallpaper_bottom", "none", TEXT, nullptr, 0, 0 },
+			{ "refresh", "auto", TEXT, nullptr, 0, 0, false, true },
+			{ "text_size", "normal", TEXT, nullptr, 0, 0 },	// (refresh.<system>: the top screen's rate in its games, refresh-for)
+			// (stream B: its keys)
+			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
+			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },
+			{ "monitor_strip", "off", ENUM, ON_OFF, 0, 0 },
+			// (stream C: its keys)
+			{ "pad_first", "builtin", TEXT, nullptr, 0, 0 },
+			{ "vibration_ticks", "off", ENUM, ON_OFF, 0, 0 },
+			{ "pad_triggers", "digital", TEXT, nullptr, 0, 0 },
+			{ "stick_mouse", "off", ENUM, ON_OFF, 0, 0 },
+			{ "ra_layout", "nintendo", TEXT, nullptr, 0, 0 },
+			{ "vibration", "medium", TEXT, nullptr, 0, 0 },
+			{ "home_up", "brighter", TEXT, nullptr, 0, 0 },
+			{ "home_down", "dimmer", TEXT, nullptr, 0, 0 },
+			{ "home_left", "off", TEXT, nullptr, 0, 0 },
+			{ "home_right", "off", TEXT, nullptr, 0, 0 },
+			{ "home_select", "screenshot", TEXT, nullptr, 0, 0 },
+			{ "home_l3", "strip", TEXT, nullptr, 0, 0 },
+			{ "home_r3", "off", TEXT, nullptr, 0, 0 },
+			// (stream D: its keys)
+			{ "notices_dnd", "off", ENUM, ON_OFF, 0, 0 },
+			{ "notices_game", "off", ENUM, ON_OFF, 0, 0 },
+			{ "time_auto", "on", ENUM, ON_OFF, 0, 0 },
+			{ "usb_mode", "auto", TEXT, nullptr, 0, 0 },
+			{ "sound_mono", "off", ENUM, ON_OFF, 0, 0 },
+			{ "flight", "off", ENUM, ON_OFF, 0, 0 },
+			{ "vpn", "off", ENUM, ON_OFF, 0, 0 },
+			{ "backup_weekly", "off", ENUM, ON_OFF, 0, 0 },
+			{ "sound_balance", "0", INTEGER, nullptr, -100, 100 },
+			{ "child", "off", ENUM, ON_OFF, 0, 0 },
+			{ "child_minutes", "0", INTEGER, nullptr, 0, 1440 },
+			{ "hotspot", "off", ENUM, ON_OFF, 0, 0 },
 			{ "splash", "on", ENUM, ON_OFF, 0, 0 },
+			{ "launch_animation", "off", ENUM, ON_OFF, 0, 0 },	// (on on a Thor: boardDefault)
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },
 			{ "screensaver_seconds", "0", INTEGER, nullptr, 0, 3600 },	// (60 on a Thor: boardDefault)
@@ -260,6 +308,9 @@ namespace banana
 			if (key == "theme" && board() == "thor") { value = "user:thor-oled"; return true; }
 			// (the screensaver after a minute on the Thor's OLED panels; the owner, 2026-11-14)
 			if (key == "screensaver_seconds" && board() == "thor") { value = "60"; return true; }
+			// (the game launch animation: the Thor OLED theme's; the owner, 2026-11-18)
+			if (key == "launch_animation" && board() == "thor") { value = "on"; return true; }
+			if (key == "oled_shift" && board() == "thor") { value = "on"; return true; }	// (stream A: OLED care, on for the Thor's OLEDs)
 			return false;
 		}
 
@@ -345,6 +396,9 @@ namespace banana
 		readConf("/etc/banana/settings.conf", r);
 		for (auto& kv : r) boardDefault(kv.first, kv.second);
 		readConf(dataDir + "/settings.conf", r);
+		// (stream D) a safe start (banana-ui-session's BANANA_SAFE: the menu stopped as it started): the built-in
+		// theme and accent, whatever the card says, so a theme of one's own that breaks the menu can't do it again
+		if (getenv("BANANA_SAFE")) { r["theme"] = "dark"; r["accent"] = "yellow"; }
 		return r;
 	}
 

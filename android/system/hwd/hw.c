@@ -841,10 +841,15 @@ void hwd_leds_apply(struct hwd *h)
     if (!h->nrings)
         return;
     h->breathe_step = 0;
+    h->battery_rgb = 0;
     if (h->st.suspended || !strcmp(h->st.leds_mode, "off"))
         rings(h, 0, 0);
-    else
-        rings(h, h->st.leds_level, current_colour(h));
+    else {
+        unsigned rgb = current_colour(h);
+        rings(h, h->st.leds_level, rgb);
+        if (!strcmp(h->st.leds_mode, "battery"))
+            h->battery_rgb = rgb + 1;
+    }
 }
 
 int hwd_leds_mode(struct hwd *h, const char *mode)
@@ -913,8 +918,15 @@ void hwd_leds_tick_breathe(struct hwd *h)
 
 void hwd_leds_tick_battery(struct hwd *h)
 {
-    if (h->nrings && !h->st.suspended && !strcmp(h->st.leds_mode, "battery"))
-        rings(h, h->st.leds_level, battery_colour(h));
+    if (h->nrings && !h->st.suspended && !strcmp(h->st.leds_mode, "battery")) {
+        /* (only when the colour changed: the rings are written once, not again every 30 s, and a reader of the files
+           never sees them halfway through a rewrite of what they already hold) */
+        unsigned rgb = battery_colour(h);
+        if (h->battery_rgb == rgb + 1)
+            return;
+        rings(h, h->st.leds_level, rgb);
+        h->battery_rgb = rgb + 1;
+    }
 }
 
 void hwd_leds_get(struct hwd *h, char *out, size_t n)

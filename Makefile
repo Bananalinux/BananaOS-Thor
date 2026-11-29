@@ -54,6 +54,10 @@ endef
 $(foreach b,$(BOARDS),$(eval $(call board,$(b))))
 
 ui:
+	@# (a cross build left in ui/ (tools/rocknix-sideload.sh build: aarch64) counts as up to date for make: moved
+	@# aside to ui/cross/ first, else the headless tests run a program this machine can't, exit 126)
+	@host=$$(readelf -h /bin/sh | grep Machine); for b in banana-ui banana-scrape banana-sync banana-bshare banana-fetch banana-bootsplash; do \
+	  [ -f ui/$$b ] && [ "$$(readelf -h ui/$$b 2>/dev/null | grep Machine)" != "$$host" ] && { mkdir -p ui/cross; mv -f ui/$$b ui/cross/$$b; echo "ui/$$b: another machine's build, moved to ui/cross/"; }; true; done
 	$(MAKE) -C ui host
 	@if pkg-config --exists libcurl libcrypto; then $(MAKE) -C ui banana-bshare; \
 	else echo "banana-bshare not built (libcurl's and OpenSSL's dev packages): Bshare's tests are skipped"; fi
@@ -64,6 +68,8 @@ ui:
 test: ui
 	ui/tests/run.sh
 	@if [ -x ui/banana-bshare ]; then sh ui/tests/bshare-test.sh; fi
+	sh ui/tests/steam-friends-test.sh
+	sh ui/tests/discord-test.sh
 	@if [ -x ui/banana-fetch ]; then sh ui/tests/fetch-test.sh; fi
 	@if [ -n "$(ROCKNIXDS_STORE)" ]; then python3 store/test-banana.py "$(ROCKNIXDS_STORE)"; else echo "store test skipped (set ROCKNIXDS_STORE to a rocknixds-store checkout)"; fi
 

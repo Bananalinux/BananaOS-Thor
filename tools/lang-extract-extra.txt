@@ -1,0 +1,21 @@
+# the notices stream D's tools post (usr/libexec/banana/notify); lines with a value in them are left out
+settings	Notices (posted by the system's tools)	Safe start
+settings	Notices (posted by the system's tools)	The menu stopped 3 times as it started: the default theme, nothing extra. The flight recorder is on. Restart to leave it.
+settings	Notices (posted by the system's tools)	The default theme, nothing extra. The flight recorder is on. Restart to leave it.
+settings	Notices (posted by the system's tools)	Play time is up
+settings	Notices (posted by the system's tools)	Report saved
+settings	Notices (posted by the system's tools)	The report couldn't be saved
+settings	Notices (posted by the system's tools)	Is the card full?
+settings	Notices (posted by the system's tools)	Backup saved
+settings	Notices (posted by the system's tools)	The backup couldn't be saved
+settings	Notices (posted by the system's tools)	Backup restored
+settings	Notices (posted by the system's tools)	Moonlight is paired
+settings	Notices (posted by the system's tools)	Moonlight didn't pair
+settings	Notices (posted by the system's tools)	Moonlight: no PC yet
+settings	Notices (posted by the system's tools)	Put its address in moonlight/host on the card, then pair it once.
+settings	Notices (posted by the system's tools)	Charging only
+settings	Notices (posted by the system's tools)	The computer gets nothing. Files or debugging: Settings > System > USB connection.
+settings	Notices (posted by the system's tools)	The card's files are on the computer
+settings	Notices (posted by the system's tools)	Games, saves and screenshots, as a media device. Settings > System > USB connection changes it.
+settings	Notices (posted by the system's tools)	USB debugging is on
+settings	Notices (posted by the system's tools)	The computer has complete access, with no password. Settings > System > USB connection turns it off.

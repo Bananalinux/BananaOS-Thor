@@ -27,8 +27,8 @@ mkdir -p "$P/sources/ui" "$P/sources/activity"
 cp "$HERE/store/apps/activity/banana-activity.cpp" "$HERE/store/apps/activity/activity-font.h" \
     "$HERE/store/apps/activity/activity-logo.h" "$P/sources/activity/"
 # BananaOS's system scripts the menu runs, in their services mode on ROCKNIX (see the package), and its apps' launchers;
-# the AYN Thor's own tools: the quick menu's live tiles (sysstat), Steam (steam: the sign-in, the library, downloads),
-# PC games (pc-games, run-pc: Wine through ROCKNIX's Box64, under ROCKNIX's sway), USB debugging over ROCKNIX's
+# the AYN Thor's own tools: the quick menu's live tiles (sysstat) (not steam, the menu's own Steam sign-in: gone from
+# the Thor, the owner 2026-11-23; the Steam app is the way), PC games (pc-games, run-pc: Wine through ROCKNIX's Box64, under ROCKNIX's sway), USB debugging over ROCKNIX's
 # usbgadget (usb-debug) and tune's parts ROCKNIX leaves alone (tune). Not here, being ROCKNIX's own: run-wayland (sway
 # is always up), data-link and ra-standalone (ROCKNIX's start scripts and cheevos_*.sh do their part for its
 # standalone emulators), bananad and sleep (ROCKNIX's input_sense and fake suspend)
@@ -37,10 +37,15 @@ mkdir -p "$P/sources/libexec" "$P/sources/sleep.d"
 for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
          ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
          run-store run-store-app run-dodakvarter run-activity run-bank \
-         sysstat steam pc-games run-pc usb-debug tune; do
+         sysstat pc-games run-pc run-discord usb-debug tune screenshot osd-watch apps; do
     [ -f "$HERE/system/rootfs/usr/libexec/banana/$f" ] || { echo "no usr/libexec/banana/$f in $HERE"; exit 1; }
     cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$P/sources/libexec/"
 done
+# the tools the Thor-against-Android streams added (rocknix/extra-tools.list), and the game hooks
+for f in game-hook $(grep -v '^#' "$HERE/rocknix/extra-tools.list" 2>/dev/null); do
+    cp "$HERE/system/rootfs/usr/libexec/banana/$f" "$P/sources/libexec/"
+done
+mkdir -p "$P/sources/libexec/game.d"; cp "$HERE"/system/rootfs/usr/libexec/banana/game.d/[0-9]* "$P/sources/libexec/game.d/" 2>/dev/null || true
 cp "$HERE/system/rootfs/etc/banana/sleep.d/20-sound" "$P/sources/sleep.d/"
 # the performance modes (banana-perf: the clusters' caps, and the mode told to run-rocknix for runemu.sh)
 rm -rf "$P/sources/bin"; mkdir -p "$P/sources/bin"

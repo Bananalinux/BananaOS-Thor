@@ -12,17 +12,28 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../third_party/stb_image_write.h"
 
+#include "screenshot.h"
+#include "nightlight.h"
+#include "screens.h"
+#include "saver.h"
+#include "screenrec.h"
 #include "../rnds/RndsUI.h"
 #include "input.h"
+#include "home_own.h"
 #include <linux/input.h>
 #include "sheet.h"
 #include "kms.h"
+#include "cores.h"
+#include "pool.h"
+#include "themesync.h"
 #include "library.h"
 #include "soft.h"
+#include <malloc.h>
 #include "splash.h"
 #include "arrival.h"
 #include "lang.h"
 #include "settings.h"
+#include "notices.h"
 #include "complink.h"
 #include "nds/overlay.h"
 #include "nds/pages_page.h"
@@ -41,8 +52,10 @@
 #include "menu.h"
 #include "carts.h"
 #include "layout.h"
+#include "launchfx.h"
 #include "ra_browse.h"
 #include "nas.h"
+#include "apps.h"
 #ifdef __ANDROID__
 #include "android_host.h"	// (the launcher app around the core: android/launcher)
 #endif
@@ -56,6 +69,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 #include <fcntl.h>
 #include <fstream>
 #include <functional>
@@ -134,6 +148,27 @@ static void forgetDecoded()
 	decodedBytes = 0;
 }
 
+// a game is starting: what the menu can make again goes (the decoded pictures, the menu's drawn ones; the memory is the
+// game's). The headless "trim" op runs the same
+// The memory the allocator holds free given back to the system (malloc_trim): glibc keeps what is freed in its arenas
+// for later, and the menu's pictures come and go - 40-140 MB of the menu's on the AYN Thor were free memory held so
+// (2026-11-18). Returns how long it took (ms). (A fixed mmap threshold gave them back as they were freed, but cost
+// 5-10% more time making pictures and drawing: every picture's buffers mapped and faulted in anew)
+static double heapTrim()
+{
+	const double t0 = nowMs();
+	malloc_trim(0);
+	return nowMs() - t0;
+}
+
+static void letGoForGame(Menu& ui)
+{
+	forgetDecoded();
+	ui.trim();
+	const double ms = heapTrim();
+	logf("let go for the game (the heap trimmed in %.1f ms)", ms);
+}
+
 static rnds::Bitmap stbDecode(const std::string& path)
 {
 	struct stat st;
@@ -188,6 +223,49 @@ static std::string shellQuote(const std::string& s)
 	return r + "'";
 }
 
+static std::string replaceAll(std::string s, const std::string& from, const std::string& to);
+
+// a background system's entry (systems.conf background = yes: Discord) started through the apps tool (apps.h) instead
+// of as a game: its run line in banana-app-<id>.scope, not waited for, the menu staying up; the screen it comes up on
+// the last one picked for it in the quick menu's Running list (settings.conf app_screen.<id>, the top by default).
+// "" for a game
+static std::string backgroundStart(const banana::SystemDef& sd, const banana::Game& g, const std::string& data)
+{
+	if (!sd.background) return "";
+	const std::string id = banana::apps::idOf(sd.id);
+	std::string scr = getConfValue(data + "/settings.conf", "app_screen." + id, "top");
+	if (scr != "bottom") scr = "top";
+	const std::string run = "export BANANA_ROM=" + shellQuote(g.path) + " BANANA_SYSTEM=" + shellQuote(sd.id) + "; " +
+		replaceAll(replaceAll(sd.run, "%ROM%", shellQuote(g.path)), "%SYSTEM%", shellQuote(sd.id));
+	return banana::apps::startCmd(id, g.title.empty() ? sd.name : g.title, g.box, scr, run);
+}
+
+// the menu covered by a background app (apps.h: Discord shown on a screen over it, no page of the menu's up - the quick
+// menu draws): it goes quiet as when the handheld sleeps (no video, no screensaver, nothing drawn, the idle timers not
+// counting: the owner saw the screensaver and the game's video run behind Discord's keyboard) and wakes as after a
+// sleep when the app is hidden or closed. step: +1 it just became covered, -1 uncovered, 0 the same
+struct MenuCover
+{
+	bool on = false;
+	int step(bool covered) { if (covered == on) return 0; on = covered; return on ? 1 : -1; }
+};
+static bool menuCovered(bool appsOn, bool homeOn, bool pageOpen, const std::vector<banana::apps::App>& l)
+{
+	return appsOn && !homeOn && !pageOpen && banana::apps::shownMask(l) != 0;
+}
+
+// The game hooks (usr/libexec/banana/game-hook, which runs each file of game.d): told when a game starts and ends, and
+// when the Home button holds it under the menu and lets it go on, so a feature that follows a game (its profile put
+// back, a remapper stopped, notices kept for later) is a file of its own there and not a line here. Waited for: the
+// hooks are quick by their rule. (BANANA_LIBEXEC: another libexec, the tests' stand-in.)
+static void gameHook(const char* what, const std::string& system_, const std::string& rom)
+{
+	const char* lx = getenv("BANANA_LIBEXEC");
+	const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/game-hook";
+	if (access(tool.c_str(), X_OK) != 0) return;
+	if (system((shellQuote(tool) + " " + what + " " + shellQuote(system_) + " " + shellQuote(rom) + " >/dev/null 2>&1").c_str()) != 0) {}
+}
+
 // a system whose games ROCKNIX runs (as its frontend: its run line through run-rocknix), by its id, for the game page's
 // emulator and options rows; "" for the rest
 static std::string rocknixSystem(const banana::SystemDef& sys)
@@ -226,6 +304,17 @@ static std::string replaceAll(std::string s, const std::string& from, const std:
 }
 
 // ---- the Source with a few host settings on top -------------------------------------------------------------------
+// a game's own page (X on a game in the library; Settings' game page) for game g of the current shelf
+static void openGamePage(banana::Settings& st, Library& lib, int g)
+{
+	const std::string& path = lib.gameAt(g).path;
+	const std::string key = lib.gameKey(g);
+	const auto t = lib.gameTitles(key);
+	const std::string rx = rocknixSystem(lib.systemOf(g));
+	st.openGame(lib.gameAt(g).title, path.substr(path.rfind('/') + 1), lib.systemOf(g).id == "nds" && rx.empty(), key, t.name, t.sort, path,
+		lib.gameAt(g).scraped, rx, lib.systemOf(g).id);
+}
+
 struct Host : Library
 {
 	using Library::Library;
@@ -269,7 +358,9 @@ struct Worker
 	}
 	void run()
 	{
-		setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
+		// (on the slow cores where the chip has them, out of the frames' way: cores.h)
+		banana::cores::workerThread();
+		setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), banana::cores::split().slow.empty() ? 5 : 10);
 		uint64_t seen = 0;
 		for (;;)
 		{
@@ -290,6 +381,7 @@ struct Worker
 					// a menu that guards its own state (both do: their jobs only share the queue) works without the
 					// lock the frames need; one that didn't would work with it
 					if (u->ownLocking()) l.unlock();
+					banana::cores::workerThread();	// (its cores for this picture: cores.h)
 					more = u->workOnce();
 				}
 				if (!more) break;
@@ -392,6 +484,30 @@ static const char* soundOf(Key k, rnds::UI::View before, rnds::UI::View after)
 // (the PC games shelf opens its hub where the image has one: openPage says no where it hasn't, and the shelf opens)
 static std::string internalPage(const SystemDef& sd) { return sd.run.compare(0, 7, "banana:") == 0 ? sd.run.substr(7) : sd.id == "pc" ? "pcgames" : ""; }
 
+// a PC game's entry that can start (its "exe =" line: on the card, its program known): it starts as any game does,
+// not through the PC games page - on the Thor's Steam tab every A on a game opened that page, and its Play opened it
+// again (the owner's DUSK, 2026-11-23). One without (a Steam game not downloaded yet) still opens the page, its download
+static bool pcPlayable(const std::string& path)
+{
+	if (path.size() < 3 || strcasecmp(path.c_str() + path.size() - 3, ".pc") != 0) return false;
+	std::ifstream f(path);
+	for (std::string l; std::getline(f, l);)
+	{
+		const size_t k = l.find_first_not_of(" \t");
+		if (k == std::string::npos || l.compare(k, 3, "exe") != 0) continue;
+		const size_t eq = l.find('=', k + 3);
+		if (eq != std::string::npos && l.find_first_not_of(" \t\r", eq + 1) != std::string::npos && l.find_first_not_of(" \t", k + 3) == eq) return true;
+	}
+	return false;
+}
+// the page a launch of game g opens ("" to start it)
+static std::string launchPage(Host& lib, int g)
+{
+	std::string page = internalPage(lib.systemOf(g));
+	if (page == "pcgames" && pcPlayable(lib.gameAt(g).path)) page.clear();
+	return page;
+}
+
 // opens that page on the settings screen; false for a name no page has
 static bool openPage(Settings& st, const std::string& page)
 {
@@ -401,7 +517,39 @@ static bool openPage(Settings& st, const std::string& page)
 	// performance mode, the fan and the stick lights (settings_quick.cpp), on the bottom screen
 	if (page == "quick") { st.openQuick(); return true; }
 	if (page == "pcgames") { if (!st.pcHub()) return false; st.openPcGames(); return true; }
+	// (stream A: its pages opened by name)
+	// (stream B: its pages opened by name)
+	if (page == "fancurve") { st.openFanCurve(); return true; }
+	if (page == "battery") { if (!Settings::batteryPage()) return false; st.openBattery(); return true; }
+	// (stream C: its pages opened by name)
+	if (page == "controls") { st.openControls(); return true; }
+	// (stream D: its pages opened by name)
+	if (page == "notices") { st.openNotices(); return true; }
+	if (page == "datetime") { st.openDateTime(); return true; }
+	if (page == "storage") { st.openStorage(); return true; }
 	return false;
+}
+
+// the theme's "friends": the Steam friends online in the steam tool's list, -1 with no list (not signed in), -2 with no
+// Friends page on this handheld. The list's file looked at once in a while (its time; read only when that changed)
+static bool friendsCount(const Settings& st, double now, bool force = false)
+{
+	static double next = 0;
+	static long long seen = -1;
+	if (!force && now < next) return false;
+	next = now + 5000;
+	const int was = rnds::friendsOnline;
+	if (!st.friendsAvailable()) rnds::friendsOnline = -2;
+	else
+	{
+		struct stat sb;
+		const std::string f = Settings::friendsFile();
+		const long long mt = stat(f.c_str(), &sb) == 0 ? (long long)sb.st_mtime : 0;
+		if (mt == seen && !force) return false;
+		seen = mt;
+		rnds::friendsOnline = mt ? banana::friends::onlineCount(banana::friends::load(f)) : -1;
+	}
+	return rnds::friendsOnline != was;
 }
 
 // a favourite starred or unstarred: once the shelf shows, the Favorites collection and the favourite systems are put
@@ -540,6 +688,108 @@ struct LowBattery
 		return was;
 	}
 };
+
+// the battery empty where the menu itself shuts the handheld down (ROCKNIX, BANANA_ROCKNIX: no bananad there, and its
+// own powerstate only warns): as bananad does, two readings in a row at or under battery_shutdown_percent while
+// discharging (one is a load spike), a minute apart on the device; never on the charger, nor plugged in and full
+struct BatteryEmpty
+{
+	int low = 0;
+	bool fired = false;
+	double next = 0;	// (the device's loops: the next reading)
+	// one reading: true once, when it is time to shut down
+	bool reading(const Library::Power& p, int shutdownAt)
+	{
+		if (fired) return false;
+		low = p.discharging && p.percent >= 0 && p.percent <= shutdownAt ? low + 1 : 0;
+		return fired = low >= 2;
+	}
+};
+
+// The menu's idle dim and sleep as ROCKNIX's frontend (no bananad: Settings > Sleep & power's Dim when idle and Sleep
+// when idle, settings.conf idle_dim_minutes / idle_sleep_minutes, 0 or unset off). Counted while the menu itself is up
+// with no press or touch; not in a game (its own loop) nor over a paused one (Home): ROCKNIX's wake thaws every frozen
+// process, the paused game's too. The dim is the backlight tool's (dim 30 / undim: the user's level untouched), the
+// sleep handheld sleep-now (ROCKNIX's power-key sleep), the screens back up before it. Once asleep it doesn't ask
+// again until a press (another sleep-now would be ROCKNIX's power toggle: a wake)
+struct MenuIdle
+{
+	enum Act { NONE, DIM, UNDIM, SLEEP };
+	double dimMs = 0, sleepMs = 0, last = 0;
+	bool dimmed = false, slept = false;
+	void configure(double dimMin, double sleepMin, double now)
+	{
+		dimMs = std::max(0.0, dimMin) * 60000; sleepMs = std::max(0.0, sleepMin) * 60000; last = now; slept = false;
+	}
+	bool dimFirst() const { return dimMs > 0 && (sleepMs <= 0 || dimMs < sleepMs); }
+	Act activity(double now)
+	{
+		last = now; slept = false;
+		if (dimmed) { dimmed = false; return UNDIM; }
+		return NONE;
+	}
+	Act tick(double now)
+	{
+		if (slept) return NONE;
+		if (sleepMs > 0 && now - last >= sleepMs) { slept = true; return SLEEP; }
+		if (dimFirst() && !dimmed && now - last >= dimMs) { dimmed = true; return DIM; }
+		return NONE;
+	}
+	// ms until tick() has work; -1 none
+	int wake(double now) const
+	{
+		if (slept) return -1;
+		double due = sleepMs > 0 ? last + sleepMs : -1;
+		if (dimFirst() && !dimmed) due = due < 0 ? last + dimMs : std::min(due, last + dimMs);
+		return due < 0 ? -1 : std::max(1, (int)(due - now + 1));
+	}
+};
+// a program with its arguments, no shell; waited for, or left in the background (setsid, not a child of the menu's)
+static void runArgv(const std::vector<std::string>& argv, bool wait)
+{
+	pid_t p = fork();
+	if (p == 0)
+	{
+		if (!wait && fork() != 0) _exit(0);
+		if (!wait) setsid();
+		int nul = open("/dev/null", O_RDWR);
+		if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+		std::vector<char*> a;
+		for (auto& s : argv) a.push_back(const_cast<char*>(s.c_str()));
+		a.push_back(nullptr);
+		execv(a[0], a.data());
+		_exit(127);
+	}
+	if (p > 0) while (waitpid(p, nullptr, 0) < 0 && errno == EINTR) {}
+}
+static std::string toolPath(const char* env, const char* def)
+{
+	const char* e = getenv(env);	// (the tests' stand-ins)
+	return e && *e ? e : def;
+}
+static void idleConfigure(MenuIdle& m, const std::string& data, double now)
+{
+	auto minutes = [&](const char* k) { return atof(getConfValue(data + "/settings.conf", k, getConfValue("/etc/banana/settings.conf", k, "0")).c_str()); };
+	if (getenv("BANANA_ROCKNIX")) m.configure(minutes("idle_dim_minutes"), minutes("idle_sleep_minutes"), now);
+	else m.configure(0, 0, now);	// (the RG DS and BananaOS's own Thor image: bananad's timers)
+}
+// what tick() or activity() asked for, done; own(): the menu changed the brightness itself (no level card for it)
+static void idleDo(MenuIdle& m, MenuIdle::Act a, const std::function<void()>& own)
+{
+	if (a == MenuIdle::NONE) return;
+	const std::string bl = toolPath("BANANA_BACKLIGHT_TOOL", "/usr/libexec/banana/backlight");
+	if (a == MenuIdle::DIM) { own(); runArgv({ bl, "dim", "30" }, true); logf("idle: dim (%.0f s untouched)", m.dimMs / 1000); return; }
+	if (a == MenuIdle::UNDIM || (a == MenuIdle::SLEEP && m.dimmed))
+	{
+		m.dimmed = false;
+		own(); runArgv({ bl, "undim" }, true); logf("idle: undim");
+	}
+	if (a == MenuIdle::SLEEP)
+	{
+		runArgv({ toolPath("BANANA_HANDHELD", "/usr/libexec/banana/handheld"), "sleep-now" }, false);
+		logf("idle: sleep (%.0f s untouched)", m.sleepMs / 1000);
+	}
+}
 
 // Bshare's news (its helper's files, settings_bshare.cpp): a device asking to send, a transfer done or declined;
 // shown as the battery's notice is (the banner at the top, 4 s, any press hides it), looked at once a second
@@ -731,6 +981,40 @@ static int findGame(Host& lib, const std::string& shelfId, const std::string& pa
 				if (sh.games[g].path == path) { lib.openLibrary(i); return (int)g; }
 		}
 	return -1;
+}
+
+// ---- the card read again when its games changed -------------------------------------------------------------------
+// where that may happen: the home screen; on the Thor's tabs home, whose home is a system's games (the LIBRARY view),
+// there too - it was never read again there until the menu restarted (stress sweep, 2026-11-19)
+static bool rescanView(const Library& lib, const Menu& ui)
+{
+	return ui.view() == rnds::UI::HOME || (lib.tabsHome() && ui.view() == rnds::UI::LIBRARY);
+}
+// the card read again, the menu where it was: the same system; in the tabs home's list the same game (by its file:
+// a game copied in before it moves it down the list)
+static void rescanKeep(Library& lib, Menu& ui)
+{
+	const bool inList = ui.view() == rnds::UI::LIBRARY;
+	std::string id = lib.systemCount() ? lib.shelf(ui.systemIndex()).def.id : "";
+	std::string picked;
+	if (inList && lib.systemCount())
+	{
+		const auto& sh = lib.shelf(ui.systemIndex());
+		int gi = ui.gameIndex();
+		if (gi >= 0 && gi < (int)sh.games.size()) picked = sh.games[gi].path;
+	}
+	lib.scan();
+	int at = 0;
+	for (int i = 0; i < lib.systemCount(); i++) if (lib.shelf(i).def.id == id) at = i;
+	ui.dataChanged();
+	if (inList && lib.systemCount())
+	{
+		int g = 0;
+		const auto& sh = lib.shelf(at);
+		for (int i = 0; i < (int)sh.games.size(); i++) if (sh.games[i].path == picked) g = i;
+		ui.setLibrary(at, g);
+	}
+	else ui.setHome(at);
 }
 
 // ---- headless: the same UI rendered to PNGs, for tests and screenshots ------------------------------------------
@@ -937,18 +1221,7 @@ static std::string gameCgroup()
 // the Home button's key codes (hw.conf HW_HOME_KEY, comma-separated; the pad's BTN_MODE when it names none)
 static std::vector<int> homeKeyCodes()
 {
-	std::vector<int> v;
-	const std::string hk = getConfValue("/etc/banana/hw.conf", "HW_HOME_KEY", "316");
-	for (size_t a = 0; a <= hk.size(); )
-	{
-		size_t b = hk.find(',', a);
-		if (b == std::string::npos) b = hk.size();
-		const int c = atoi(hk.substr(a, b - a).c_str());
-		if (c > 0) v.push_back(c);
-		a = b + 1;
-	}
-	if (v.empty()) v.push_back(1);
-	return v;
+	return parseHomeKeys(getConfValue("/etc/banana/hw.conf", "HW_HOME_KEY", "316"));
 }
 
 static bool fadeTransitions(SoftBackend& be) { return be.staged(0) || be.staged(1) || rnds::themeFiles.transitions == "fade"; }
@@ -956,6 +1229,58 @@ static bool fadeTransitions(SoftBackend& be) { return be.staged(0) || be.staged(
 static void grabScreens(SoftBackend& be, std::vector<uint32_t>* pic)
 {
 	for (int sc = 0; sc < 2; sc++) pic[sc].assign(be.pixels(sc), be.pixels(sc) + (size_t)be.screenWidth(sc) * be.screenHeight(sc));
+}
+
+// The game launch animation (launchfx.h): what the case the layout drew last frame was made from. false: nothing to
+// play it with (the setting off, a theme without it, no case drawn: a game with no art, a box still being made)
+static bool launchSource(Menu& ui, SoftBackend& be, LaunchSource& src, LayoutMenu::DrawnBox* box = nullptr)
+{
+	auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+	LayoutMenu::DrawnBox db;
+	if (!lm || !lm->launchFx() || !lm->drawnBox(db)) return false;
+	src.src = db.src; src.shape = db.shape; src.system = db.system;
+	src.yaw = db.yaw; src.pitch = db.pitch; src.light = db.light;
+	src.boxW = db.boxW; src.boxH = db.boxH;
+	src.turn = db.turn; src.scale = db.scale; src.title = db.title; src.font = db.font;
+	src.screenW = be.screenWidth(db.screen); src.screenH = be.screenHeight(db.screen);
+	if (box) *box = db;
+	return true;
+}
+
+// the animation's start, once the theme's launch (the plate's press) is over: the case taken from where it stands,
+// the frame under it drawn again without it, and the pictures made ahead (waited for up to waitMs, < 0 until they
+// are; not ready: the case's own picture comes forward and falls in). false (why): none to play
+static bool launchBegin(Menu& ui, SoftBackend& be, LaunchPrep& prep, LaunchFx& fx, double now, double waitMs, std::string& why)
+{
+	auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+	if (!lm) { why = "not a layout theme"; return false; }
+	// (the frame on the panels: the launch's last, the plate pressed; drawn again for where its case is)
+	ui.update(now);
+	be.invalidate();
+	lm->renderLaunchEnd(true);
+	LaunchSource src;
+	LayoutMenu::DrawnBox db;
+	if (!launchSource(ui, be, src, &db)) { why = "no case on the screens"; return false; }
+	auto* st = dynamic_cast<SoftTex*>(db.tex.get());
+	if (!st || st->px.size() != (size_t)st->w * st->h || db.screen < 0 || db.screen > 1) { why = "the case's picture isn't one"; return false; }
+	const double t0 = nowMs();
+	std::shared_ptr<LaunchArt> art = prep.take(src, waitMs);
+	const double waited = nowMs() - t0;
+	if (art) launchStart(*art, src);	// (from the pose the box is drawn in: its sway's)
+	// the same frame without the case: what the rest fades out from
+	be.invalidate();
+	lm->renderLaunchEnd(false);
+	std::vector<uint32_t> under[2];
+	grabScreens(be, under);
+	FxSprite start;
+	start.w = st->w; start.h = st->h; start.px = st->px;
+	float x = db.x, y = db.y, w = db.w, h = db.h;
+	be.toScreen(db.screen, x, y, w, h);
+	const int sw[2] = { be.screenWidth(0), be.screenWidth(1) }, sh[2] = { be.screenHeight(0), be.screenHeight(1) };
+	fx.begin(db.screen, under, sw, sh, std::move(start), x, y, w, art, rnds::accent.base & 0xffffff);
+	logf("launchfx: start: %s (%s, %s), its pictures %s (made in %.0f ms, waited %.0f ms, %.1f MB), %.0f ms", fx.kindName(), src.shape.c_str(),
+		src.system.c_str(), art ? "ready" : "not ready: the flat way", art ? art->ms : 0.0, waited, art ? art->bytes() / 1048576.0 : 0.0, fx.end());
+	return true;
 }
 
 static inline uint32_t lerpPx(uint32_t a, uint32_t b, uint32_t k)	// k 0..256 of b
@@ -1160,6 +1485,15 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Menu& ui = *uiPtr;
 	// (the Thor's tabs home: the library's Apps collection with it)
 	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); }
+	// the game launch animation (Display & sound > Launch animation): played as on the panels, its frames drawn by "shot"
+	// at the script's clock ("wait" moves it); A or B skips it; the game's launch is logged at its end
+	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->setLaunchFx(readSettings(o.data)["launch_animation"] == "on");
+	LaunchPrep fxPrep;
+	LaunchFx fx;
+	double fxAt = 0;
+	int fxGame = -1;
+	bool fxDone = false;	// (it ended: the game's launch next)
+	double fxWait = -1;		// (how long a launch waits for the animation's pictures: until they are; "fxwait <ms>")
 	banana::ra::configure(o.data);	// (RetroAchievements while browsing: with the account's web key)
 	logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
 	double now = 100000;
@@ -1172,6 +1506,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		const int w = be.screenWidth(s), h = be.screenHeight(s);
 		std::vector<uint8_t> rgb((size_t)w * h * 3);
 		const uint32_t* p = be.pixels(s);
+		std::vector<uint32_t> nlt; { NightLight nl; nl.load(o.data + "/settings.conf"); const NightTint nt = nl.tint(s, nightNow()); if (!nt.none()) { nlt.resize((size_t)w * h); applyTint(p, nlt.data(), w, 0, 0, w, h, nt); p = nlt.data(); logf("night light: screen %d tinted (%d %d %d)", s, nt.r, nt.g, nt.b); } int sx, sy, a, b2, c, d; nl.shiftAt(nightNow(), sx, sy); if (sx || sy) { std::vector<uint32_t> mv((size_t)w * h); shiftTint(p, mv.data(), w, h, 0, 0, w, h, sx, sy, NightTint(), a, b2, c, d); nlt.swap(mv); p = nlt.data(); logf("oled care: screen %d moved %d %d", s, sx, sy); } }	// (stream A: Night light, as Display::present tints)
 		for (size_t i = 0; i < (size_t)w * h; i++) { rgb[i * 3] = (p[i] >> 16) & 255; rgb[i * 3 + 1] = (p[i] >> 8) & 255; rgb[i * 3 + 2] = p[i] & 255; }
 		return stbi_write_png(path.c_str(), w, h, 3, rgb.data(), w * 3) != 0;
 	};
@@ -1179,6 +1514,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings::useSystemsList(o.systems);
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
+	applyMenuScreens(o.data);	// (stream A: Screens in the menu, as the menu's start does it)
+	loadWallpapers(o.data);	// (stream A: your own pictures behind the Thor's screens)
+	settings.screenshot = [&] { std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, "", "", pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); };	// (stream A: the quick menu's tile)
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
 	settings.setSystems(shelfSystems(lib));
@@ -1188,14 +1526,25 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	settings.log = [](const std::string& m) { logf("%s", m.c_str()); };
 	settings.searchCount = [&](const std::string& q) { return lib.countMatches(q); };
 	settings.artCount = [&] { return artCount(lib); };
+	// (the quick menu's Running tile: the Thor under sway, a stand-in tool here: BANANA_APPS)
+	banana::apps::Poller appPoll;
+	const bool appsOn = getenv("BANANA_APPS") && [] { const char* b = getenv("BANANA_BOARD"); return b && std::string(b) == "thor"; }();
+	if (appsOn) settings.appPoll = &appPoll;
+	MenuCover cover;
 	LowBattery low;
+	BatteryEmpty empty;
+	MenuIdle idle;
+	const std::function<void()> ownLevel = [&] { settings.ownLevelChanged(); };
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, now);	// (the jobs finished before: not news)
+	notices::Center noticeCenter;	// (the "notices" verb looks, as the device's loop does once a second)
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
 	be.overlay = [&](int screen)
 	{
+		if (screen == 0) settings.drawFriendsWindow(now);
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (screen == 0 && noticeCenter.showing(now)) settings.noticeBanner(noticeCenter.cur.title, noticeCenter.cur.text, noticeCenter.cur.icon);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
 	};
@@ -1204,8 +1553,27 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		std::stringstream cs(cmd);
 		std::string op;
 		cs >> op;
+		friendsCount(settings, now, true);
 		ui.update(now);
+		if (appsOn) appPoll.tick(now, true);
+		// (a background app shown over the menu: quiet, as the device's loop makes it - MenuCover)
+		switch (cover.step(menuCovered(appsOn, false, settings.isOpen(), appPoll.list())))
+		{
+		case 1: ui.setSaver(false); ui.quiet(); logf("cover: on (quiet)"); break;
+		case -1: be.invalidate(); idleDo(idle, idle.activity(now), ownLevel); logf("cover: off"); break;
+		}
 		if (op == "home") { int s = 0; cs >> s; ui.setHome(s); }
+		// running: the Running list as the quick menu has it (the apps tool asked again first)
+		// appmask: the screens an app is shown on (the menu covered, its input the app's) and the screens the menu leaves
+		// to the apps (Display::appOver: its windows there not made full screen again - an app behind it or on its way too)
+		// damage: what the next frame hands each screen (x0 y0 x1 y1, the canvas's damage taken: nothing after it)
+		else if (op == "damage")
+		{
+			const Damage d0 = be.takeDamage(0), d1 = be.takeDamage(1);
+			logf("damage: top %d %d %d %d bottom %d %d %d %d", d0.x0, d0.y0, d0.x1, d0.y1, d1.x0, d1.y0, d1.x1, d1.y1);
+		}
+		else if (op == "appmask") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } logf("appmask: shown %d active %d", banana::apps::shownMask(appPoll.list()), banana::apps::activeMask(appPoll.list())); }
+		else if (op == "running") { if (appsOn) { appPoll.soon(now); appPoll.tick(now, true); } settings.update(now); logf("running: %s", settings.runningState().c_str()); }
 		else if (op == "homeid")
 		{
 			// homeid <system id>: the shelf on that system's tile (one whose place depends on the card's games)
@@ -1238,6 +1606,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			else logf("findgame: shelf %s, game %d, %s", lib.shelf(lib.currentShelf()).def.id.c_str(), at, lib.shelf(lib.currentShelf()).games[at].path.c_str());
 		}
 		else if (op == "rescan") { lib.scan(); ui.dataChanged(); logf("rescan: %d shelves", lib.systemCount()); }
+		// cardchanged: as the main loop does when the card's games changed (its watcher isn't run here): read again
+		// where the menu may be, else left for later
+		else if (op == "cardchanged")
+		{
+			if (rescanView(lib, ui)) { rescanKeep(lib, ui); logf("the games on the card changed: %d systems", lib.systemCount()); }
+			else logf("cardchanged: not read here (view %d)", (int)ui.view());
+		}
 		// sleep <ms>: as wait, but the time really passes (a helper process working meanwhile: the update download)
 		else if (op == "sleep") { double ms = 0; cs >> ms; usleep((useconds_t)(ms * 1000)); now += ms; settings.update(now); }
 		else if (op == "upstate") { settings.update(now); logf("upstate: %s", settings.updateState().c_str()); }
@@ -1250,33 +1625,71 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// fetchdone: banana-fetch's runner said a job finished (fetch.finished), as the device's loop hears of it
 		else if (op == "fetchdone") { if (fetchNotice.check(o.data, now)) { logf("notice: %s: %s", fetchNotice.title.c_str(), fetchNotice.body.c_str()); settings.offerSd2Roms(); } }
 		else if (op == "online") { cs >> lib.testOnline; be.invalidate(); }	// online <0|1>: Wi-Fi connected or not, from now on
+		else if (op == "powerread") { lib.testPower.percent = -1; Library::Power p = lib.power(); logf("powerread: %d %s", p.percent, p.charging ? "charging" : p.discharging ? "discharging" : "idle"); }	// (the power supplies as read: BANANA_POWER_SUPPLY)
 		else if (op == "battery")
 		{
 			// battery <percent> [charging]: what /sys would say from now on
 			std::string ch;
 			cs >> lib.testPower.percent >> ch;
 			lib.testPower.charging = ch == "charging";
+			lib.testPower.discharging = ch.empty() || ch == "discharging";	// ("idle": plugged in and full, neither)
 			if (low.check(lib.power(), shutdownPercent(o.data), now)) logf("battery %d%%: notice %s", lib.testPower.percent, low.showing(now) ? low.title.c_str() : "hidden");
+			if (getenv("BANANA_ROCKNIX") && empty.reading(lib.power(), shutdownPercent(o.data)))
+				logf("battery empty: %d%% twice in a row, shutting down", lib.testPower.percent);	// (the device's: batteryEmptyTick)
 		}
+		// the idle timers (MenuIdle, as the device's loop runs them): idleconf reads Settings' rows, idle <ms> lets that
+		// much time pass untouched, idleinput is a press
+		else if (op == "idleconf") { idleConfigure(idle, o.data, now); logf("idleconf: dim %.0f s, sleep %.0f s", idle.dimMs / 1000, idle.sleepMs / 1000); }
+		else if (op == "idle") { double ms = 0; cs >> ms; now += ms; if (cover.on) idle.last = now; else idleDo(idle, idle.tick(now), ownLevel); }
+		else if (op == "idleinput") idleDo(idle, idle.activity(now), ownLevel);
 		else if (op == "looking") { cs >> looking; ui.update(now); ui.render(); logf("looking %d", looking); }
 		else if (op == "press")
 		{
 			std::string b; cs >> b;
+			// R3 (the right stick pressed): the Friends window on the main menu, closed again with it; the window's
+			// buttons while it is open
+			if (b == "r3" || settings.friendsWindowOpen())
+			{
+				static const std::map<std::string, Key> wk = { { "left", Key::LEFT }, { "right", Key::RIGHT }, { "up", Key::UP }, { "down", Key::DOWN },
+					{ "a", Key::A }, { "b", Key::B }, { "x", Key::X }, { "y", Key::Y }, { "l", Key::L }, { "r", Key::R }, { "start", Key::START }, { "select", Key::SELECT }, { "r3", Key::OTHER } };
+				if (settings.friendsWindowOpen())
+				{
+					auto k = wk.find(b);
+					logf("press %s: friends window result %d", b.c_str(), k == wk.end() ? -1 : (int)settings.pressFriendsWindow(k->second, now));
+					if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
+				}
+				else if (!settings.isOpen() && settings.friendsAvailable() && (ui.view() == rnds::UI::HOME || ui.view() == rnds::UI::LIBRARY))
+				{
+					{ settings.setVariant(theme); settings.openFriendsWindow(now); }
+					logf("press r3: friends window open");
+				}
+				else logf("press r3: nothing");
+				continue;
+			}
 			static const std::map<std::string, Key> keys = { { "left", Key::LEFT }, { "right", Key::RIGHT }, { "up", Key::UP }, { "down", Key::DOWN },
 				{ "a", Key::A }, { "b", Key::B }, { "x", Key::X }, { "y", Key::Y }, { "l", Key::L }, { "r", Key::R }, { "start", Key::START }, { "select", Key::SELECT } };
 			rnds::UI::Button btn;
 			auto it = keys.find(b);
 			if (it == keys.end()) { logf("unknown button %s", b.c_str()); return 2; }
+			if (fx.active())
+			{
+				// (the launch animation's: A or B ends it and the game starts; the rest do nothing)
+				if (it->second == Key::A || it->second == Key::B)
+				{
+					logf("launchfx: skipped at %.0f ms", now - fxAt);
+					fx.stop();
+					fxDone = true;
+				}
+				else logf("press %s: the launch animation plays", b.c_str());
+				continue;
+			}
+			inputTick();	// (stream C: as the menu's own loop does, Menu ticks when on)
 			if (low.hide(now)) logf("press %s: notice hidden", b.c_str());
 			if (!settings.isOpen() && it->second == Key::SELECT) { settings.openSearch(lib.searchQuery()); logf("press select: search open"); continue; }
 			if (!settings.isOpen() && it->second == Key::X && ui.view() == rnds::UI::LIBRARY && ui.gameIndex() >= 0)
 			{
-				const std::string& path = lib.gameAt(ui.gameIndex()).path;
-				std::string key = lib.gameKey(ui.gameIndex());
-				auto t = lib.gameTitles(key);
-				const std::string rx = rocknixSystem(lib.systemOf(ui.gameIndex()));
-				settings.openGame(lib.gameAt(ui.gameIndex()).title, path.substr(path.rfind('/') + 1), lib.systemOf(ui.gameIndex()).id == "nds" && rx.empty(), key, t.name, t.sort, path, lib.gameAt(ui.gameIndex()).scraped, rx);
-				logf("press x: game page for %s", path.c_str());
+				openGamePage(settings, lib, ui.gameIndex());
+				logf("press x: game page for %s", lib.gameAt(ui.gameIndex()).path.c_str());
 				continue;
 			}
 			if (!settings.isOpen() && (it->second == Key::A || it->second == Key::X) && ui.view() == rnds::UI::HOME && ui.systemIndex() >= 0 &&
@@ -1310,6 +1723,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 					logf("search \"%s\": shelf %d, %d games", settings.searchText.c_str(), sh, sh >= 0 ? (int)lib.shelf(sh).games.size() : -1);
 				}
 				logf("press %s: settings %s", b.c_str(), settings.isOpen() ? ("result " + std::to_string(r)).c_str() : "closed");
+				// (a file Settings asked the menu to start as from its shelf: named, not started here)
+				if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
 				if (settings.takeSetupFinished()) logf("setup finished: the welcome");
 				if (!settings.isOpen()) recordEvent("settings", "closed");
 				continue;
@@ -1323,11 +1738,86 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// setupagain: the setup as from Settings > System; setupat <slide>: the boot's, back on a slide (setup-step)
 		else if (op == "setupneeded") logf("setupneeded: %d", Settings::setupNeeded(o.data) ? 1 : 0);
 		else if (op == "quick") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); openPage(settings, "quick"); logf("quick open"); }	// quick [rom]: the quick menu
+		// (stream A: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "record") { static ScreenRec rec; std::string w; cs >> w; if (w == "start") { std::string pth, why; logf("record: %s", rec.start(o.roms, be.screenWidth(0), be.screenHeight(0), be.screenWidth(1), be.screenHeight(1), pth, why) ? pth.c_str() : why.c_str()); } else if (w == "frame") { settle(); ui.render(); rec.offer(be.pixels(0), be.pixels(1), nowMs()); } else { const long n = rec.stop(); logf("record: stopped, %ld frames, %dx%d, %s", n, rec.width(), rec.height(), rec.ok() ? "saved" : "failed"); } }	// record start|frame|stop: the screens' recording (screenrec.h)
+		else if (op == "filesat") { std::string d; std::getline(cs >> std::ws, d); settings.openFilesAt(d); logf("filesat %s", d.c_str()); }	// filesat <folder>: Files open there
+		else if (op == "quicktile") { std::string k; cs >> k; logf("quicktile %s: %s", k.c_str(), settings.quickSelect(k) ? "selected" : "no such tile"); }	// quicktile <name>: the quick menu's tile as quickstate names it
+		else if (op == "docked") { int v = 0; cs >> v; const char* rd = getenv("BANANA_RUN"); const char* sy = getenv("BANANA_SYS"); applyDocked(v != 0, o.data, rd && *rd ? rd : "/run/banana"); logf("docked %d (a monitor %s)", v, dpConnected(sy && *sy ? sy : "/sys") ? "connected" : "not connected"); }	// docked 0|1: as the main loop does when a monitor comes or goes
+		else if (op == "screenshot") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); if (settings.isOpen()) settings.render(); else { settle(); ui.render(); } std::string pth; const std::string m = takeScreenshot(nullptr, be, false, o.roms, sy == "-" ? "" : sy, rm, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); }	// screenshot [system [rom]]: both screens in one picture (screenshot.h)
+		// (stream B: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "batterypage") { const bool ok = openPage(settings, "battery"); logf("batterypage %s: %s", ok ? "open" : "none", settings.batteryState().c_str()); }	// Sleep & power > Battery
+		else if (op == "gameprofile") { std::string rom; std::getline(cs >> std::ws, rom); settings.openGameProfile(rom, rom.substr(rom.rfind('/') + 1)); logf("gameprofile: %s", settings.gameProfileState().c_str()); }	// a game's profile page
+		else if (op == "togglestrip") { toggleMonitorStrip(); settings.gameUpdate(now); logf("togglestrip: %s", settings.stripOn() ? "on" : "off"); }	// the Home combination's function
+		else if (op == "stripstate") { settings.gameUpdate(now); logf("stripstate: %s %s", settings.stripOn() ? "on" : "off", settings.stripText().c_str()); }
+		else if (op == "profilestate") logf("profilestate: %s", settings.gameProfileState().c_str());
+		else if (op == "fanstate") logf("fanstate: %s", settings.fanCurveState().c_str());	// the fan curve's page
+		else if (op == "batterystate") logf("batterystate: %s", settings.batteryState().c_str());
+		// (stream C: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "controls") { openPage(settings, "controls"); logf("controls open"); }	// the controller test (settings_controls.cpp)
+		else if (op == "controlsstate") logf("controlsstate: %s", settings.controlsState().c_str());
+		else if (op == "padaxis") { int c = -1, v = 0, lo = 0, hi = 0; cs >> c >> v >> lo >> hi; const int a = PadView::slot(c); if (a >= 0) { PadView& p = inputPad(); p.axis[a] = v; if (hi > lo) { p.lo[a] = lo; p.hi[a] = hi; p.has[a] = true; } p.serial++; } }	// padaxis <code> <value> [lo hi]: a pad's axis, raw
+		else if (op == "homecombo") { int c = 0; cs >> c; banana::HomeTap t; std::vector<int> hk = { 316 }; t.codes = &hk; InputEvent e; e.type = InputEvent::PRESS; e.code = 316; t.event(e, 1); e.code = c; t.event(e, 2); const std::string a = settings.homeShortcut(t.takeCombo()); const HomeRoute r = homeRoute(a); logf("homecombo %d: %s%s", c, a.empty() ? "-" : a.c_str(), r == HomeRoute::MENU || r == HomeRoute::STRIP ? " (the menu's)" : r == HomeRoute::PIPE ? " (the emulator's)" : ""); if (r == HomeRoute::STRIP) { toggleMonitorStrip(); settings.gameUpdate(now); logf("homecombo: the monitor strip %s", settings.stripOn() ? "on" : "off"); } if (r == HomeRoute::TOOL) { const char* lx = getenv("BANANA_LIBEXEC"); if (system((shellQuote(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut") + " " + shellQuote(a)).c_str()) != 0) {} } }	// homecombo <code>: Home and that button, its shortcut run (waited for)
+		else if (op == "confirmstate") logf("confirmstate: %s south=%s", getenv("BANANA_CONFIRM") ? getenv("BANANA_CONFIRM") : "-", inputKey(BTN_SOUTH) == Key::A ? "A" : "B");	// the menu's confirm button now
+		else if (op == "tickstate") logf("tickstate: %u", inputTicks());	// Menu ticks played (or tried, with no motor)
+		else if (op == "remap") { std::string sy, rom; cs >> sy; std::getline(cs >> std::ws, rom); settings.remapGame(sy, rom); if (!settings.isOpen()) settings.open(); settings.openRemap(); logf("remap open"); }	// remap [<system> [rom]]: the Remap page, over that game
+		else if (op == "remapstate") logf("remapstate: %s", settings.remapState().c_str());
+		else if (op == "typeback") settings.typeBack();	// typeback: a keyboard's Backspace in a text field
+		else if (op == "padkey") { int c = -1, v = 0; cs >> c >> v; if (c >= 0 && c < 0x300) { inputPad().key[c] = v != 0; inputPad().serial++; } }	// padkey <code> <0|1>: a key held or let go, raw
+		// (stream D: its script verbs, each "else if (op == ...) { ... }")
+		else if (op == "notices")	// notices: a look at the posted ones, as the device's loop's (the time moved on a second)
+		{
+			std::vector<notices::Notice> came;
+			noticeCenter.lookedAt = -1e9;
+			bool shown = noticeCenter.check(o.data, now, &came);
+			for (auto& n : came) logf("notice came: %s: %s", n.title.c_str(), n.text.c_str());
+			logf("notices: %s, %d waiting", shown ? ("showing " + noticeCenter.cur.title).c_str() : noticeCenter.showing(now) ? "still showing" : "none showing", noticeCenter.pending());
+		}
+		else if (op == "noticeshide") { noticeCenter.hide(now); logf("notices hidden"); }
+		else if (op == "noticespage") { openPage(settings, "notices"); }
+		else if (op == "datetimepage") { openPage(settings, "datetime"); logf("datetime open"); }
+		else if (op == "storagepage") { openPage(settings, "storage"); }
+		else if (op == "lockstart") { if (settings.lockSet()) settings.openLock(true); logf("lock at start: %s", settings.isOpen() ? "asked" : "none"); }
+		else if (op == "lockpage") { settings.openLock(false); }
+		else if (op == "gamelockdue") logf("gamelockdue: %s", settings.gameLockDue() ? "held" : "no");
+		else if (op == "gamesleep") { int vt = 0; cs >> vt; const int a = settings.gameSleepAction(vt != 0); logf("gamesleep: %s", a == 1 ? "hold" : a == 2 ? "end" : "nothing"); }	// gamesleep <1: the game on its own VT>	// (a game-wait loop's look; BANANA_SLEPT fakes the sleep)
+		else if (op == "panelupdate") logf("panelupdate: %d", settings.gameUpdate(now) ? 1 : 0);	// a pass of the game panel's loop
+		else if (op == "backupoffer") logf("backupoffer: %s", settings.backupOffer() ? "said" : "none");
+		else if (op == "backupdue") logf("backupdue: %s", settings.backupDue() ? "started" : "not due");
+		else if (op == "lookwake") logf("lookwake: %s", settings.lockAfterWake(false) ? "locked" : "no lock asked");	// (BANANA_SLEPT fakes the sleep)
+		else if (op == "lockstate") logf("lockstate: held=%d open=%d", settings.locked() ? 1 : 0, settings.isOpen() ? 1 : 0);
+		else if (op == "rowkey") { std::string k; cs >> k; logf("rowkey %s: %s", k.c_str(), settings.selectKey(k) ? "selected" : "no such row"); }
 		else if (op == "pcgames") { const bool ok = openPage(settings, "pcgames"); logf("pcgames %s", ok ? "open" : "no hub"); }	// the PC games hub
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
+		// the Friends window (as the friends icon's tap or R3 opens it)
+		else if (op == "friends") { const bool ok = !settings.isOpen() && settings.friendsAvailable(); if (ok) { settings.setVariant(theme); settings.openFriendsWindow(now); } logf("friends %s", ok ? "open" : "no window"); }
+		// friendsstate [ms]: the Friends window's state (real time until the steam tool has answered, up to ms; default 0)
+		else if (op == "friendsstate")
+		{
+			int ms = 0; cs >> ms;
+			for (int i = 0; i < ms / 10 && settings.friendsState().find(" line=") == std::string::npos; i++) { usleep(10000); settings.friendsWindowTick(now); }
+			settings.friendsWindowTick(now);
+			logf("friendsstate: %s", settings.friendsState().c_str());
+		}
+		// drag <screen> <x> <y0> <y1>: a finger down at y0, moved to y1 in four steps, up (px of a 640x480 panel)
+		else if (op == "drag")
+		{
+			int scr = 0; float x = 0, y0 = 0, y1 = 0;
+			cs >> scr >> x >> y0 >> y1;
+			const float k = o.h / 480.0f;
+			if (scr == 0 && settings.friendsWindowOpen())
+			{
+				settings.touchFriendsWindow(0, x * k, y0 * k, now);
+				for (int i = 1; i <= 4; i++) settings.touchFriendsWindow(1, x * k, (y0 + (y1 - y0) * i / 4) * k, now);
+				logf("drag: friends window result %d", (int)settings.touchFriendsWindow(2, x * k, y1 * k, now));
+			}
+		}
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
+		// gameperf <system's perf, - for none> <rom file name>: the mode the game would start in (banana-perf's)
+		else if (op == "gameperf") { std::string sp, rom; cs >> sp; std::getline(cs >> std::ws, rom); logf("gameperf: %s %s", settings.playPerf(rom, sp == "-" ? "" : sp).c_str(), rom.c_str()); }
+		else if (op == "rows") { std::string sec; std::getline(cs >> std::ws, sec); logf("rows %s: %s", sec.c_str(), settings.sectionRows(sec).c_str()); }	// rows <section>: a page's rows
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
+		else if (op == "osdown") logf("osdown: %s", settings.ownLevelChange() ? "yes" : "no");	// osdown: the menu changed a level itself just now
 		else if (op == "section") { std::string sec; std::getline(cs >> std::ws, sec); if (!settings.isOpen()) settings.open(); settings.openSection(sec); logf("section %s open", sec.c_str()); }	// section <name>: a settings page
 		else if (op == "setupstate") { settings.update(now); logf("setupstate: %s", settings.setupState().c_str()); }
 		else if (op == "setupagain") { settings.setup(false); logf("setup open (again)"); }
@@ -1418,12 +1908,28 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (settings.isOpen()) { settings.update(now); settings.update(now); settings.render(); }
 			else { settle(); ui.render(); }
 		}
+		else if (op == "trim") { letGoForGame(ui); logf("trim"); }	// trim: what a game's start lets go of
+		else if (op == "heaptrim") logf("heaptrim: %.1f ms", heapTrim());	// heaptrim: the menu at rest gives the heap's free memory back
 		else if (op == "mem")
 		{
 			// mem: what the process holds now (RSS) and the texture caches' shares of it (the menu's, the settings')
 			std::ifstream st("/proc/self/status");
 			std::string ln, rss;
-			while (std::getline(st, ln)) if (ln.compare(0, 6, "VmRSS:") == 0) rss = ln.substr(6);
+			auto kb = [](const std::string& l) { return std::to_string(atol(l.c_str() + l.find(':') + 1) / 1024) + " MB"; };
+			std::string hwm, anon;
+			while (std::getline(st, ln))
+			{
+				if (ln.compare(0, 6, "VmRSS:") == 0) rss = ln.substr(6);
+				else if (ln.compare(0, 6, "VmHWM:") == 0) hwm = kb(ln);
+				else if (ln.compare(0, 8, "RssAnon:") == 0) anon = kb(ln);
+			}
+			// (the heap: in use, free in its arenas - kept by the allocator, counted in RSS once touched - and mapped on its own)
+			struct mallinfo2 mi = mallinfo2();
+			auto mb = [](double b) { return b / 1048576; };
+			logf("mem: HWM %s, anon %s; heap %.1f MB used, %.1f MB free in arenas, %.1f MB mapped; textures %d, %.1f MB pictures, %.1f MB scaled samples, %.1f MB rows; backend buffers %.1f MB%s%s",
+				hwm.c_str(), anon.c_str(), mb((double)mi.uordblks), mb((double)mi.fordblks), mb((double)mi.hblkhd), texMem.count.load(), mb((double)texMem.pixels.load()),
+				mb((double)texMem.samples.load()), mb((double)texMem.rows.load()), mb((double)be.bufferBytes()),
+				dynamic_cast<LayoutMenu*>(&ui) ? "; layout " : "", dynamic_cast<LayoutMenu*>(&ui) ? dynamic_cast<LayoutMenu*>(&ui)->memReport().c_str() : "");
 			Settings::CacheStats ss = settings.cacheStats();
 			char sc[96];
 			snprintf(sc, sizeof sc, "; settings cache %zu entries, %.1f MB of a %.1f MB budget", ss.entries, ss.bytes / 1048576.0, ss.budget / 1048576.0);
@@ -1440,7 +1946,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			int scr = 1; float x = 0, y = 0;
 			cs >> scr >> x >> y;
 			float k = o.h / 480.0f;
-			if (settings.isOpen() && scr == 1)
+			if (settings.friendsWindowOpen())
+			{
+				if (scr == 0) { settings.touchFriendsWindow(0, x * k, y * k, now); logf("touch %.0f %.0f: friends window result %d", x, y, (int)settings.touchFriendsWindow(2, x * k, y * k, now)); }
+				else { settings.closeFriendsWindow(now); logf("touch %.0f %.0f: friends window closed (the bottom screen)", x, y); }
+				if (std::string f; settings.takeShelfLaunch(f)) logf("launch from Settings: %s", f.c_str());
+			}
+			else if (settings.isOpen() && scr == 1)
 			{
 				settings.touch(x * k, y * k, true);
 				logf("touch %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
@@ -1451,6 +1963,41 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				ui.touch(scr, x * k, y * k, true);
 				logf("touch %.0f %.0f: %s", x, y, ui.touch(scr, x * k, y * k, false) ? "used" : "unused");
 			}
+		}
+		else if (op == "shelves")
+		{
+			// shelves: the shelves in order, "id(games)", and which go into the Apps tab ("+apps")
+			std::string r;
+			for (int i = 0; i < lib.systemCount(); i++) r += " " + lib.shelf(i).def.id + "(" + std::to_string(lib.shelf(i).games.size()) + ")";
+			logf("shelves:%s", r.c_str());
+		}
+		else if (op == "gameinfo")
+		{
+			// gameinfo: the selected game's info as the theme gets it (title, plays, last played, play time)
+			const rnds::GameInfo gi = lib.game(ui.gameIndex());
+			logf("gameinfo: %s | plays %s | last %s | time %s", gi.title.c_str(), gi.plays.c_str(), gi.last.c_str(), gi.time.c_str());
+		}
+		else if (op == "where") logf("where: view %d sys %d game %d", (int)ui.view(), ui.systemIndex(), ui.gameIndex());	// where the menu's selection is
+		// picked: the shown system's id and the picked game's file (the tests' check that a list kept its game)
+		else if (op == "picked")
+		{
+			const int si = ui.systemIndex(), gi = ui.gameIndex();
+			const bool ok = si >= 0 && si < lib.systemCount() && gi >= 0 && gi < (int)lib.shelf(si).games.size();
+			logf("picked: %s %s", si >= 0 && si < lib.systemCount() ? lib.shelf(si).def.id.c_str() : "-", ok ? lib.shelf(si).games[gi].path.c_str() : "-");
+		}
+		else if (op == "hswipe")
+		{
+			// hswipe <screen> <x0> <x1> <y> <ms>: a finger down at x0, moved to x1 in steps of 16 ms over ms, then up (px of
+			// a 640x480 panel)
+			int scr = 1; float x0 = 0, x1 = 0, y = 0, ms = 200;
+			cs >> scr >> x0 >> x1 >> y >> ms;
+			const float k = o.h / 480.0f;
+			ui.touch(scr, x0 * k, y * k, true);
+			const int n = std::max(1, (int)(ms / 16));
+			int moves = 0;
+			for (int i = 1; i <= n; i++) { now += 16; ui.update(now); moves += ui.touchMove(scr, (x0 + (x1 - x0) * i / n) * k, y * k) ? 1 : 0; }
+			const bool used = ui.touch(scr, x1 * k, y * k, false);
+			logf("hswipe %.0f to %.0f: %d moves, %s, view %d game %d", x0, x1, moves, used ? "used" : "unused", (int)ui.view(), ui.gameIndex());
 		}
 		else if (op == "gamepanel")
 		{
@@ -1701,6 +2248,17 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
 			logf("gshot %s", name.c_str());
 		}
+		else if (op == "tdown" || op == "tmove" || op == "tup")
+		{
+			// tdown|tmove|tup <x> <y>: a finger down, moving, lifted on the settings' bottom panel (px of a 640x480 one)
+			float x = 0, y = 0;
+			cs >> x >> y;
+			const float k = o.h / 480.0f;
+			if (!settings.isOpen()) { logf("%s: the settings aren't open", op.c_str()); return 2; }
+			if (op == "tdown") logf("tdown %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, true));
+			else if (op == "tmove") logf("tmove %.0f %.0f: %s", x, y, settings.touchMove(x * k, y * k) ? "moved" : "nothing");
+			else logf("tup %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
+		}
 		else if (op == "swipe")
 		{
 			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel
@@ -1710,6 +2268,40 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!settings.isOpen()) { logf("swipe: the settings aren't open"); return 2; }
 			settings.touch(x1 * k, y1 * k, true);
 			logf("swipe %.0f %.0f -> %.0f %.0f: settings result %d", x1, y1, x2, y2, (int)settings.touch(x2 * k, y2 * k, false));
+		}
+		else if (op == "shot" && fx.active())
+		{
+			// the launch animation's frame at the script's clock
+			std::string name; cs >> name;
+			uint32_t* const scr[2] = { be.screenPixels(0), be.screenPixels(1) };
+			const double t0 = nowMs();
+			fx.frame(now - fxAt, scr);
+			const double t1 = nowMs();
+			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
+			logf("shot %s (launchfx at %.0f ms, frame %.2f ms)", name.c_str(), now - fxAt, t1 - t0);
+		}
+		else if (op == "fxwait") { cs >> fxWait; logf("fxwait %.0f ms", fxWait); }	// fxwait <ms>: a launch waits that long for its pictures (0: as a press before they are made)
+		else if (op == "fxbench" && !fx.active()) logf("fxbench: no launch animation playing");
+		else if (op == "fxbench")
+		{
+			// fxbench: every frame of the launch animation as a 120 Hz panel would show them, timed (the screens left as
+			// they were: the script's clock doesn't move)
+			std::vector<uint32_t> keep[2];
+			grabScreens(be, keep);
+			uint32_t* const scr[2] = { be.screenPixels(0), be.screenPixels(1) };
+			double sum = 0, worst = 0, worstAt = 0;
+			int n = 0;
+			for (double t = 0; t < fx.end(); t += 1000.0 / 120, n++)
+			{
+				const double t0 = nowMs();
+				fx.frame(t, scr);
+				const double d = nowMs() - t0;
+				sum += d;
+				if (d > worst) { worst = d; worstAt = t; }
+			}
+			for (int sc = 0; sc < 2; sc++) std::copy(keep[sc].begin(), keep[sc].end(), be.screenPixels(sc));
+			fx.redrawAll();
+			logf("fxbench: %d frames, %.2f ms on average, %.2f at worst (at %.0f ms), %d threads", n, n ? sum / n : 0.0, worst, worstAt, Pool::get().threads());
 		}
 		else if (op == "shot")
 		{
@@ -1731,6 +2323,18 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			}
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
 			logf("shot %s (frame %.2f ms, wake %d)", name.c_str(), t1 - t0, ui.nextWake());
+		}
+		else if (op == "rawframe")
+		{
+			// rawframe <name> [jobs]: one frame as the device draws it, the picture workers having done only <jobs> of the
+			// waiting pictures (default 0): what shows while a new game's box is still being made (shot finishes them all)
+			std::string name; int jobs = 0; cs >> name >> jobs;
+			ui.update(now);
+			for (int i = 0; i < jobs && ui.workOnce(); i++) {}
+			ui.update(now);
+			ui.render();
+			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) { logf("can't write %s", name.c_str()); return 1; }
+			logf("rawframe %s", name.c_str());
 		}
 		else if (op == "splash")
 		{
@@ -1820,18 +2424,126 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			logf("bench: %d frames, %.2f ms average, %.2f ms worst (drawing %.2f / %.2f; the worker %.2f / %.2f), %d of %d screens unchanged, %.1f%% of pixels drawn again", n, total / n, worst,
 				draw / n, drawWorst, work / n, workWorst, be.skipped, 2 * n, 100.0 * be.redrawn / (2.0 * n * be.width() * be.height()));
 		}
+		else if (op == "achstate")
+		{
+			// achstate [ms]: the Achievements page's state (real time until the list is there, up to ms; default 0)
+			int ms = 0; cs >> ms;
+			for (int i = 0; i < ms / 10 && settings.achState().compare(0, 7, "working") == 0; i++) usleep(10000);
+			settings.update(now);
+			logf("achstate: %s rows=%s", settings.achState().c_str(), settings.achRows().c_str());
+		}
+		else if (op == "videobench")
+		{
+			// videobench N: N frames of a playing video background (a theme's "video" element), as the main loop draws
+			// them once nothing else moves: woken when the video's next frame is due (real time: the decoder runs on its
+			// own thread), a frame that changed nothing followed by a refresh's wait (the loop's quiet refresh). The time
+			// per frame that drew (the engine and the backend), the composing alone, and this thread's CPU time per video
+			// frame, the wakes that drew nothing included (with BANANA_THREADS=1: all of the drawing).
+			// BANANA_VIDEOBENCH_FULL: every frame laid out in full (no LayoutMenu::renderVideoFrame). NAME: the last
+			// frame's screens saved as <headless>NAME-top.png / -bot.png, as drawn (no frame drawn for the picture)
+			int n = 60;
+			std::string keep;
+			cs >> n >> keep;
+			std::vector<double> dts;
+			double compose = 0;
+			int drawn = 0, waited = 0, full = 0, idle = 0;
+			be.composeMs = 0;
+			const uint64_t lf0 = be.layerFrames, lb0 = be.layerBuilds;
+			auto cpuMs = [] { timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; };
+			double cpu = 0, real = nowMs();
+			for (int i = 0; drawn < n && i < 20 * n; i++)
+			{
+				int w = 0;
+				while (ui.nextWake() != 0 && w < 400) { usleep(500); w++; }
+				waited += w == 400;
+				const double r = nowMs();
+				now += r - real;
+				real = r;
+				uint64_t r0 = be.redrawn;
+				double c0 = be.composeMs, t0 = nowMs(), u0 = cpuMs();
+				ui.update(now);
+				if (getenv("BANANA_VIDEOBENCH_FULL") || !ui.renderVideoFrame()) { full++; ui.render(); }	// (as the main loop does)
+				double t1 = nowMs();
+				cpu += cpuMs() - u0;
+				if (be.redrawn != r0) { drawn++; dts.push_back(t1 - t0); compose += be.composeMs - c0; }
+				else { idle++; usleep(16667); }
+			}
+			std::sort(dts.begin(), dts.end());
+			double sum = 0;
+			for (double d : dts) sum += d;
+			const size_t m = dts.size();
+			logf("videobench: %d frames drew (%d wakes drew nothing, %d waits timed out), %.2f ms average, %.2f median, %.2f p95 (composing %.2f ms average); "
+				"CPU %.2f ms a frame", drawn, idle, waited, m ? sum / m : 0, m ? dts[m / 2] : 0, m ? dts[std::min(m - 1, (size_t)(m * 0.95))] : 0, m ? compose / m : 0,
+				m ? cpu / m : 0);
+			logf("videobench: %llu frames over the video's layer, %llu layers made, %d laid out in full", (unsigned long long)(be.layerFrames - lf0), (unsigned long long)(be.layerBuilds - lb0), full);
+			if (!keep.empty() && (!save(0, o.headless + keep + "-top.png") || !save(1, o.headless + keep + "-bot.png"))) return 1;
+		}
 		else if (!op.empty()) { logf("unknown command %s", op.c_str()); return 2; }
+		if (lib.pendingAchievements() >= 0)
+		{
+			const int g = lib.pendingAchievements();
+			lib.clearAchievements();
+			openGamePage(settings, lib, g);
+			settings.openAchievements();
+			logf("achievements %d: %s", g, settings.achState().c_str());
+		}
+		if (lib.pendingFriends())
+		{
+			lib.clearFriends();
+			const bool ok = !settings.isOpen() && !settings.friendsWindowOpen() && settings.friendsAvailable();
+			if (ok) { settings.setVariant(theme); settings.openFriendsWindow(now); }
+			logf("friends tap: %s", ok ? settings.friendsState().c_str() : "not opened");
+		}
+		if (settings.friendsWindowOpen()) settings.friendsWindowTick(now);
 		if (settings.isOpen()) { settings.update(now); settings.update(now); }
-		if (lib.pendingLaunch() >= 0)
+		// (Show / Hide in the Running list: the tool's command, run at once here; the device runs it once the sheet is gone)
+		if (std::string ac = settings.takeAppCommand(); !ac.empty())
+		{
+			logf("app command: %s", ac.c_str());
+			if (system(ac.c_str()) != 0) logf("app command failed");
+		}
+		auto launched = [&](int g)
+		{
+			recordEvent("game", "start: %s (%s)", lib.gameAt(g).title.c_str(), lib.systemOf(g).id.c_str());
+			// (a background app: through the apps tool, the menu staying up)
+			if (appsOn && lib.gameCount() > g && g >= 0)
+				if (std::string bg = backgroundStart(lib.systemOf(g), lib.gameAt(g), o.data); !bg.empty())
+				{
+					logf("launch %d: background app: %s", g, bg.c_str());
+					if (system(bg.c_str()) != 0) logf("launch %d: the apps tool failed", g);
+					appPoll.soon(now);
+					return;
+				}
+			// (an internal page's entry first: in a test there is no .app file for it, so no game at g)
+			if (openPage(settings, launchPage(lib, g))) { ui.setHome(lib.currentShelf()); logf("launch %d: %s open", g, lib.systemOf(g).run.c_str()); }
+			else logf("launch %d: %s (system %s)", g, lib.gameAt(g).path.c_str(), lib.systemOf(g).id.c_str());
+		};
+		if (fx.active() && now - fxAt >= fx.end()) { logf("launchfx: played (%.0f ms)", fx.end()); fx.stop(); fxDone = true; }
+		if (fxDone) { fxDone = false; fxPrep.drop(); launched(fxGame); fxGame = -1; }
+		// the launch animation, as the theme's launch (the press) ends: at once, at the script's clock
+		auto fxLaunch = [&]
+		{
+			const int g = lib.pendingLaunch();
+			auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+			if (g < 0 || fx.active() || !lm || !lm->launchFx() || !launchPage(lib, g).empty()) return false;
+			if (appsOn && lib.systemOf(g).background) return false;	// (a background app: no game launch animation)
+			lib.clearLaunch();
+			// (the frame the panels would show now drawn first, its pictures made: a test's frames are the same every
+			// run; and the animation's pictures waited for)
+			settle();
+			std::string why;
+			if (launchBegin(ui, be, fxPrep, fx, now, fxWait, why)) { fxGame = g; fxAt = now; }
+			else { logf("launchfx: none (%s): the menu fades", why.c_str()); launched(g); }
+			return true;
+		};
+		if (!fxLaunch() && lib.pendingLaunch() >= 0)
 		{
 			int g = lib.pendingLaunch();
-			recordEvent("game", "start: %s (%s)", lib.gameAt(g).title.c_str(), lib.systemOf(g).id.c_str());
 			lib.clearLaunch();
-			// (an internal page's entry first: in a test there is no .app file for it, so no game at g)
-			if (openPage(settings, internalPage(lib.systemOf(g)))) { ui.setHome(lib.currentShelf()); logf("launch %d: %s open", g, lib.systemOf(g).run.c_str()); }
-			else logf("launch %d: %s (system %s)", g, lib.gameAt(g).path.c_str(), lib.systemOf(g).id.c_str());
+			launched(g);
 		}
 		ui.update(now);
+		fxLaunch();
 		if (rearrange(lib, ui)) logf("shelf: %d systems, cursor on %s", lib.systemCount(), lib.shelf(ui.systemIndex()).def.id.c_str());
 	}
 	return 0;
@@ -1905,6 +2617,57 @@ static void showFrame(Display& disp, SoftBackend& be, int sig)
 	if (disp.flipPending()) gUnsent++;
 	if (!disp.present(scr, dmg)) return;
 	waitFlips(disp, sig);
+}
+
+// the launch animation on the panels from `from` to `to` ms after t0, a frame each refresh; A or B ends it (true: skipped,
+// the screens black). The signals that came meanwhile are handed back to the loop
+static bool playLaunchFx(Display& disp, SoftBackend& be, Input& input, LaunchFx& fx, double t0, double from, double to, int sig,
+	const std::function<void()>& frameTick)
+{
+	bool skip = false;
+	std::string held;
+	int frames = 0;
+	double drawSum = 0, drawWorst = 0;
+	const double start = nowMs();
+	fx.redrawAll();	// (the screens may hold another frame now: the menu's, a game's start)
+	for (;;)
+	{
+		const double t = std::max(from, nowMs() - t0);
+		if (t >= to) break;
+		pollfd fds[40];
+		int in[32], ni = input.fds(in, 32), nf = 0;
+		fds[nf++] = { sig, POLLIN, 0 };
+		for (int i = 0; i < ni; i++) fds[nf++] = { in[i], POLLIN, 0 };
+		if (poll(fds, nf, 0) > 0)
+		{
+			char c;
+			if (fds[0].revents & POLLIN) while (read(sig, &c, 1) == 1) held.push_back(c);
+			for (int i = 1; i < nf; i++)
+				if (fds[i].revents & POLLIN)
+					input.read(fds[i].fd, [&](const InputEvent& ev) { if (ev.type == InputEvent::PRESS && (ev.key == Key::A || ev.key == Key::B)) skip = true; });
+		}
+		if (skip) break;
+		frameTick();
+		const double d0 = nowMs();
+		uint32_t* const scr[2] = { be.screenPixelsRaw(0), be.screenPixelsRaw(1) };
+		Damage changed[2];
+		fx.frame(t, scr, changed);
+		for (int sc = 0; sc < 2; sc++) be.damage(sc, changed[sc]);
+		const double d = nowMs() - d0;
+		drawSum += d; drawWorst = std::max(drawWorst, d); frames++;
+		showFrame(disp, be, -1);
+	}
+	if (!held.empty() && write(sigPipe[1], held.data(), held.size()) < 0) {}
+	// (its end, or a press: black)
+	if (skip || to >= fx.end())
+	{
+		for (int sc = 0; sc < 2; sc++) std::fill(be.screenPixels(sc), be.screenPixels(sc) + (size_t)be.screenWidth(sc) * be.screenHeight(sc), 0xff000000u);
+		showFrame(disp, be, -1);
+	}
+	logf("launchfx: %.0f-%.0f ms %s in %.0f ms: %d frames, drawn in %.1f ms on average, %.1f at worst", from, to, skip ? "skipped" : "played",
+		nowMs() - start, frames, frames ? drawSum / frames : 0.0, drawWorst);
+	be.invalidate();
+	return skip;
 }
 
 static Splash gSplash;
@@ -2053,6 +2816,47 @@ static void menuFrame(SoftBackend& be, Menu& ui, std::vector<uint32_t>* pic)
 	grabScreens(be, pic);
 	for (int sc = 0; sc < 2; sc++) std::copy(was[sc].begin(), was[sc].end(), be.screenPixels(sc));
 }
+
+// The AYN Thor's top screen as the selection moves (its staged 16:9 screen: the RG DS's never): the frame that was up
+// stays over the new one and fades out (260 ms, eased), so a new game's picture, cover and words come in under the
+// old instead of in place of them. Moving again mid-fade starts from what is on the screen then.
+struct TopGhost
+{
+	static constexpr double MS = 260;
+	std::vector<uint32_t> px;
+	double at = -1;
+	int view = -1, sys = -1, game = -1;
+	bool on() const { return at >= 0; }
+	// before the menu draws: a new selection keeps what is on the screen now
+	void before(SoftBackend& be, Menu& ui, double now)
+	{
+		const int v = (int)ui.view(), s = ui.systemIndex(), g = ui.gameIndex();
+		const bool moved = v == view && (s != sys || g != game) && (ui.view() == rnds::UI::HOME || ui.view() == rnds::UI::LIBRARY);
+		view = v; sys = s; game = g;
+		if (!moved || !be.staged(0)) return;
+		const size_t n = (size_t)be.screenWidth(0) * be.screenHeight(0);
+		px.assign(be.pixels(0), be.pixels(0) + n);
+		at = now;
+	}
+	// after: the kept frame over the new one, less of it each frame
+	void after(SoftBackend& be, double now)
+	{
+		if (at < 0) return;
+		const double p = (now - at) / MS;
+		const size_t n = (size_t)be.screenWidth(0) * be.screenHeight(0);
+		if (p >= 1 || px.size() != n) { at = -1; px.clear(); px.shrink_to_fit(); return; }
+		const float e = 1 - (1 - (float)p) * (1 - (float)p) * (1 - (float)p);	// (ease out)
+		const uint32_t k = (uint32_t)std::lround((1 - e) * 256);	// of the old
+		uint32_t* d = be.screenPixels(0);
+		const uint32_t* o = px.data();
+		const int w = be.screenWidth(0), h = be.screenHeight(0), band = 32;
+		banana::Pool::get().run((h + band - 1) / band, [&](int i)
+		{
+			for (int y = i * band; y < std::min(h, (i + 1) * band); y++)
+				for (int x = 0; x < w; x++) { size_t j = (size_t)y * w + x; d[j] = lerpPx(d[j], o[j], k); }
+		});
+	}
+};
 
 // the splash hands over to the menu through the iris: closing over the splash's last frame to black, holding, then
 // opening on the menu
@@ -2315,6 +3119,25 @@ static void welcomeToMenu(Display& disp, SoftBackend& be, Menu& ui, Settings& sv
 	iris.openOn(ui, Iris::HOLD);
 }
 
+// The signal that makes PID 1 restart or power off the handheld. BananaOS's busybox init: SIGTERM reboots, SIGUSR2
+// powers off. ROCKNIX's (the Thor) is systemd, which takes those as "re-execute" and "dump state": its own are
+// SIGRTMIN+5 (reboot.target) and SIGRTMIN+4 (poweroff.target). The menu runs chrooted there (banana-ns, which sets
+// SYSTEMD_IGNORE_CHROOT so systemctl works since 2026-11-23); a signal to PID 1 needs nothing of systemctl's. (BANANA_INIT=systemd|busybox stands in for /proc/1/exe in the tests)
+static int initSignal(bool reboot)
+{
+	bool systemd = false;
+	if (const char* e = getenv("BANANA_INIT")) systemd = strcmp(e, "systemd") == 0;
+	else
+	{
+		char exe[256];
+		const ssize_t n = readlink("/proc/1/exe", exe, sizeof exe - 1);
+		if (n > 0) { exe[n] = 0; systemd = strstr(exe, "systemd") != nullptr; }
+	}
+	const int sig = systemd ? (reboot ? SIGRTMIN + 5 : SIGRTMIN + 4) : (reboot ? SIGTERM : SIGUSR2);
+	logf("init: %s, %s by signal %d", systemd ? "systemd" : "busybox", reboot ? "restart" : "power off", sig);
+	return sig;
+}
+
 // The shutdown: the menu (whatever is on the panels) closes through the iris, opens on the boot animation's last
 // frame, and the animation plays backwards to black (Splash::drawOutro). ~1.9 s: rcK gives the menu 3 s to go.
 static void playOutro(Display& disp, SoftBackend& be, const Options& o, const std::string& variant, Sound& sound)
@@ -2498,7 +3321,7 @@ struct BottomIdle
 struct FrameStats
 {
 	bool on = getenv("BANANA_FRAME_STATS") != nullptr;
-	double start = 0, last = 0, drawSum = 0, drawMax = 0, copySum = 0, copyMax = 0;
+	double start = 0, last = 0, drawSum = 0, drawMax = 0, copySum = 0, copyMax = 0, lastDraw = 0;
 	int frames = 0, draws = 0, gap[4] = {};
 	// a press's way to the panels: the kernel's event, the frame it changed drawn (from, to), handed to the panels, and
 	// both panels' flips done (the vblank that shows it), one log line a press
@@ -2513,7 +3336,7 @@ struct FrameStats
 	void draw(double t0, double ms)
 	{
 		if (!on) return;
-		draws++; drawSum += ms; drawMax = std::max(drawMax, ms);
+		draws++; drawSum += ms; drawMax = std::max(drawMax, ms); lastDraw = ms;
 		if (pressAt > 0 && drawFrom == 0) { drawFrom = t0; drawTo = t0 + ms; }
 	}
 	void flipped(double t)
@@ -2527,6 +3350,10 @@ struct FrameStats
 		if (!on) return;
 		if (drawFrom > 0 && presentAt == 0) { if (flipped) presentAt = t; else pressAt = drawFrom = drawTo = 0; }
 		if (last > 0 && t - last < 500) { int g = (int)((t - last) / 16.667 + 0.5); gap[std::min(3, std::max(0, g - 1))]++; }
+		// (BANANA_FRAME_TRACE=<file>: each present's time, the gap since the last one and this frame's drawing, a line
+		// each - which frame of a scroll came late, not only how many a second)
+		static FILE* trace = [] { const char* f = getenv("BANANA_FRAME_TRACE"); return f && *f ? fopen(f, "a") : nullptr; }();
+		if (trace) { fprintf(trace, "%.1f %.1f %.1f %.1f\n", t, last > 0 ? t - last : 0.0, drawTo > drawFrom ? drawTo - drawFrom : lastDraw, copyMs); fflush(trace); }
 		if (start == 0) start = t;
 		last = t;
 		frames++; copySum += copyMs; copyMax = std::max(copyMax, copyMs);
@@ -2540,6 +3367,26 @@ struct FrameStats
 		}
 	}
 };
+
+// the quick menu's sheet sliding up over what is under it on the bottom screen, or down off it, composed here a frame at
+// a time (sheet.h's curves: up with a spring past its place, down after a little hop) and handed to the panels; the top
+// screen untouched. Both pictures the bottom screen's size
+static void slideComposed(Display& disp, const SoftBackend& be, const uint32_t* under, const uint32_t* sheet, int sw, int sh, bool up)
+{
+	std::vector<uint32_t> frame((size_t)sw * sh);
+	const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
+	for (;;)
+	{
+		const double t = std::min(1.0, (nowMs() - s0) / dur);
+		const float shown = up ? sheetUpAt(t) : sheetDownAt(t);
+		for (int i = 0; i < 20 && disp.flipPending(); i++) { pollfd pf = { disp.pollFd(), POLLIN, 0 }; if (poll(&pf, 1, 10) > 0) disp.handleEvents(); }
+		sheetFrame(under, sheet, sw, sh, shown, frame.data());
+		const uint32_t* scr[2] = { be.pixels(0), frame.data() };
+		Damage dmg[2] = { Damage(), Damage{ 0, 0, sw, sh } };
+		if (!disp.present(scr, dmg)) usleep(4000);
+		if (t >= 1) break;
+	}
+}
 
 // the buttons and touchscreens; on panels the canvas is fitted to (the AYN Thor, panelfit.h) a touch goes through the
 // panel's fit to the canvas
@@ -2566,6 +3413,9 @@ static void openInput(Input& input, const Display& disp, const SoftBackend& be, 
 
 int main(int argc, char** argv)
 {
+	// (the frame's thread on the fast cores where the chip has two kinds - cores.h; what it starts inherits that, the
+	// picture workers move to the slow ones)
+	banana::cores::frameThread();
 	Options o;
 	o.assets = envOr("BANANA_ASSETS", o.assets);
 	o.systems = envOr("BANANA_SYSTEMS", o.systems);
@@ -2627,14 +3477,24 @@ int main(int argc, char** argv)
 		if (f) rnds::setFallbackFont(f, 12, scale);
 		else logf("language: no CJK font in %s/fonts", o.assets.c_str());
 	};
-	// banana/themes on the card, for themes of one's own: the image's README and examples to start from (once)
-	if (access((o.data + "/themes").c_str(), F_OK) != 0 && access("/usr/share/banana/themes", F_OK) == 0)
-		if (system(("mkdir -p '" + o.data + "/themes' && cp -r /usr/share/banana/themes/. '" + o.data + "/themes/' 2>/dev/null").c_str()) != 0) {}	// (-r: a theme's folder of pictures too)
+	// banana/themes on the card, for themes of one's own: the image's README and themes to start from; a copy still as
+	// the image gave it follows the image's newer one, one changed on the card stays (themesync.h)
+	if (int n = syncThemes(o.data + "/themes", "/usr/share/banana/themes")) logf("themes: %d file%s from the image", n, n == 1 ? "" : "s");
 	// the time zone, for the clock and every game started from here (a POSIX rule, see settings.cpp)
 	if (!settings["timezone"].empty()) { setenv("TZ", settings["timezone"].c_str(), 1); tzset(); }
 	// the palette (a user theme's colours and accent set on the way) and the accent, before anything is drawn: the
 	// splash and the menu in it
 	rnds::accentTextMode = rnds::accentTextModeOf(settings["accent_text"]);	// the text on the accent: auto, dark or light
+	// (the AYN Thor offers only its own themes, thor-*: one chosen before that, or set in the file, goes back to Thor OLED)
+	{
+		std::string bd;
+		if (const char* e = getenv("BANANA_BOARD")) bd = e; else { std::ifstream f("/etc/banana/board"); std::getline(f, bd); }
+		if (bd == "thor" && !getenv("BANANA_SAFE") && settings["theme"].compare(0, 10, "user:thor-") != 0)	// (a safe start keeps the built-in theme it asked for)
+		{
+			logf("theme: %s isn't one of the Thor's: Thor OLED", settings["theme"].c_str());
+			settings["theme"] = "user:thor-oled";
+		}
+	}
 	std::string themeWhy, variant = applyTheme(settings["theme"], settings["accent"], &themeWhy);
 	if (!themeWhy.empty()) logf("theme: %s (dark instead)", themeWhy.c_str());
 	if (variant == "carts") variant = "dark";
@@ -2647,6 +3507,10 @@ int main(int argc, char** argv)
 		std::ifstream sf("/etc/banana/stage"); std::string st; if (std::getline(sf, st) && !st.empty()) stage = st;
 		if (!v.empty()) rnds::brandNote = stage + " " + v.substr(0, v.find('-'));
 	}
+	// (stream C: the menu's confirm button, settings.conf's confirm_button, on BananaOS's own image too; ROCKNIX's start
+	// script exports it already)
+	if (!getenv("BANANA_CONFIRM") && settings["confirm_button"] == "bottom") setenv("BANANA_CONFIRM", "south", 1);
+	inputTicksOn(settings["vibration_ticks"] == "on");	// (stream C: Settings > System > Menu ticks)
 	Host lib(o.systems, o.roms, o.data, o.assets);
 	lib.motion = settings["motion"] != "off";
 	lib.dsCartIcons = settings["ds_cart_art"] == "icon";
@@ -2711,12 +3575,30 @@ int main(int argc, char** argv)
 
 	// the library and the menu are made on another thread while the boot animation plays
 	std::shared_ptr<Menu> uiPtr;
+	// the game launch animation (Display & sound > Launch animation, launchfx.h): its pictures made while the selection
+	// rests, and the animation itself. (Android: the game is another app's start: none)
+	LaunchPrep launchPrep;
+	LaunchFx launchFx;
+	auto launchFxWanted = [&]
+	{
+#ifdef __ANDROID__
+		return false;
+#else
+		return settings["launch_animation"] == "on";
+#endif
+	};
 	// the theme's menu: Carts (Banana's own), else ROCKNIXDS Pixel's engine in the dark or light palette
 	auto makeMenu = [&](const std::string& theme, float sc) -> Menu*
 	{
 		if (theme == "carts") return new CartMenu(&lib, &be, o.banana + "/fonts", sc);
 		std::string layout = themePath(theme);
-		if (isLayoutTheme(layout)) { applyTheme(theme, settings["accent"]); return new LayoutMenu(&lib, &be, layout, sc, o.assets + "/fonts", o.banana + "/fonts"); }
+		if (isLayoutTheme(layout))
+		{
+			applyTheme(theme, settings["accent"]);
+			auto* lm = new LayoutMenu(&lib, &be, layout, sc, o.assets + "/fonts", o.banana + "/fonts");
+			lm->setLaunchFx(launchFxWanted());
+			return lm;
+		}
 		return new RndsMenu(&lib, &be, o.assets, sc, applyTheme(theme, settings["accent"]) == "light" ? "light" : "dark");
 	};
 	std::atomic<bool> ready{ false };
@@ -2813,6 +3695,12 @@ int main(int argc, char** argv)
 		logf("first-time setup (%s%s)", firstSetup ? "first boot" : "again", setupAt.empty() ? "" : (", back on " + setupAt).c_str());
 	}
 	else irisToMenu(disp, be, *ui);
+	// the lock (Settings > System > Lock, the AYN Thor): asked for over the menu before anything else (stream D)
+	if (!settingsView.isOpen() && settingsView.lockSet()) { settingsView.openLock(true); logf("lock: asked at the start"); }
+	if (settingsView.backupDue()) logf("backup: weekly, started");
+	if (firstSetup) settingsView.backupOffer();	// (stream D: a backup found at the first boot is said)	// (stream D: Back up every week, looked at once a start)
+	Settings::slept();	// (the sleep watch's first look: a later one that finds a jump asks for the lock again)
+	bool lockWoke = false;	// (stream D) bananad's SIGUSR1 after a wake: the lock asked, as a clock jump does
 	bootMark("banana-ui: the menu");
 	recordEvent("menu", "up");
 
@@ -2825,6 +3713,7 @@ int main(int argc, char** argv)
 	// Settings closed, the menu draws its theme's saver screens (LayoutMenu::setSaver); the first press or touch only
 	// wakes it (swallowed, with its release), what's pressed after acts as usual
 	struct { double seconds = 0, last = 0; bool on = false; Key swallow = Key::NONE; bool swallowTouch = false; } saver;
+	double heapLooked = 0;	// (when the loop at rest last looked at the heap's free memory: heapTrim)
 	auto saverReload = [&]()
 	{
 		std::string board;
@@ -2837,6 +3726,9 @@ int main(int argc, char** argv)
 		saver.last = nowMs();
 	};
 	saverReload();
+	MenuIdle menuIdle;	// (ROCKNIX: Dim when idle, Sleep when idle)
+	const std::function<void()> ownLevel = [&] { settingsView.ownLevelChanged(); };
+	idleConfigure(menuIdle, o.data, nowMs());
 	ra::configure(o.data);	// (RetroAchievements while browsing: only with the account's web key)
 	auto bottomReload = [&]()
 	{
@@ -2866,11 +3758,21 @@ int main(int argc, char** argv)
 	CompLink compLink;	// the emulator's memory export (complink.h), when the emulator attaches to it (BananaFront, BananaDS)
 	nds::Overlay ndsOverlay;	// the DS companion's picture for BananaDS's bottom screen (nds/overlay.h)
 	gcomp::Engine gameComp;		// or its game companion (gamecomp.h), for another GBA game with a definition
-	if (settingsView.bshareReceiving()) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start)
+	if (settingsView.bshareReceiving() && !getenv("BANANA_SAFE")) Settings::bshareServe(true);	// (Bshare's Receive on: seen from the start; not in a safe start)
 	LowBattery low;
+	BatteryEmpty empty;
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
+	// (stream A: both screens as one picture on the card, with a notice; the quick menu's tile calls it, and a button
+	// combination may: screenshot.h)
+	auto takeScreenshotNow = [&]() { std::string pth; const std::string m = takeScreenshot(&disp, be, !gameRomPath.empty(), o.roms, gameRomPath.empty() ? "" : playing.shelf, gameRomPath, pth); logf("screenshot: %s: %s", m.c_str(), pth.c_str()); bsNotice.show(m, pth.empty() ? "" : "In " + pth.substr(0, pth.find_last_of('/')) + ".", pth.empty() ? 2 : 1, pth.empty() ? 0xffb340 : 0x6fdc87, nowMs()); dirty = true; };
+	settingsView.screenshot = takeScreenshotNow;
+	ScreenRec screenRec;	// (stream A: Record the screens; the frames handed over after each present below)
+	settingsView.screenRecToggle = [&]() -> std::string { if (screenRec.on() || screenRec.dead()) { const long n = screenRec.stop(); logf("recording: stopped, %ld frames, %s", n, screenRec.ok() ? "saved" : "failed"); if (!screenRec.ok()) { bsNotice.show("The recording failed", "The card may be full. What was saved is in recordings.", 2, 0xffb340, nowMs()); return "The recording failed: the card may be full."; } bsNotice.show("Recording saved", "In recordings on the card.", 1, 0x6fdc87, nowMs()); return "Stopped: " + std::to_string(n / 10) + " s saved in recordings on the card."; } std::string pth, why; if (!screenRec.start(o.roms, be.screenWidth(0), be.screenHeight(0), be.screenWidth(1), be.screenHeight(1), pth, why)) { logf("recording: %s", why.c_str()); return "Can't record: " + why + "."; } logf("recording: %s", pth.c_str()); return "Recording. Choose it again to stop."; };
+	applyMenuScreens(o.data);	// (stream A: Screens in the menu, top only: the bottom one dark from the start)
+	loadWallpapers(o.data);	// (stream A: your own pictures behind the Thor's screens)
+	notices::Center noticeCenter;	// what tools posted with notify (notices.h): one at a time on the top screen
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
 	// it would hold the sleep (bananad) and the queue until a reboot
@@ -2894,7 +3796,7 @@ int main(int argc, char** argv)
 		if (access("/run/banana/sd2/busy", F_OK) == 0) return 2;
 		// only where the list is read again (the home screen): in a game list it waited there until B, after every
 		// game quit back to the list (owner, beta.7)
-		return roms.due > 0 && ui->view() == rnds::UI::HOME ? 1 : 0;
+		return roms.due > 0 && rescanView(lib, *ui) ? 1 : 0;
 	};
 	be.overlay = [&](int screen)
 	{
@@ -2903,9 +3805,11 @@ int main(int argc, char** argv)
 		// the flight recorder recording (bananad's /run/banana/recording): a small red dot in the top corner
 		if (access("/run/banana/recording", F_OK) == 0)
 			be.fill(std::round(disp.width() - 16 * scale), std::round(6 * scale), std::round(6 * scale), std::round(6 * scale), rnds::Color::hex(0xff3b30));
+		settingsView.drawFriendsWindow(t);	// (the Friends window over the menu, the notices over it)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (noticeCenter.showing(t)) settingsView.noticeBanner(noticeCenter.cur.title, noticeCenter.cur.text, noticeCenter.cur.icon);
 		else if (osdUntil > t) settingsView.level(osdLabel, osdPercent);
 		else if (int k = looking())
 			settingsView.popup(k == 2 ? "Reading the second SD card" : "Looking for games",
@@ -2916,12 +3820,69 @@ int main(int argc, char** argv)
 
 	// what a change on the settings screen means for the menu (called with uiLock held)
 	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
+	// programs in the background (apps.h: Discord while a game is played; the quick menu's Running tile): the Thor under
+	// sway only (its windows are sway's to move). appCmdAfter: what the Running list picked (Show, Hide), run once the
+	// quick menu's sheet is gone (the sheet's window and the app's would fight over the bottom output's fullscreen)
+	const bool appsOn = [] { const char* b = getenv("BANANA_BOARD"); std::string s = b ? b : "";
+		if (!b) { std::ifstream f("/etc/banana/board"); std::getline(f, s); }
+		return s == "thor" && (getenv("SWAYSOCK") || getenv("BANANA_APPS")); }();
+	banana::apps::Poller appPoll;
+	if (appsOn) settingsView.appPoll = &appPoll;
+	std::string appCmdAfter;
+	MenuCover cover;
+	auto appAfter = [&]
+	{
+		if (appCmdAfter.empty()) return;
+		logf("apps: %s", appCmdAfter.c_str());
+		banana::apps::spawn(appCmdAfter);
+		appCmdAfter.clear();
+		appPoll.soon(nowMs(), 400);
+	};
+	// the list read again (in the background); the screens an app is shown on over the menu are the app's (Display:
+	// its window there isn't put back over it)
+	auto appsTick = [&]
+	{
+		if (!appsOn || !appPoll.tick(nowMs())) return false;
+		disp.appOver(banana::apps::activeMask(appPoll.list()));
+		return true;
+	};
+	// the quick menu on the menu's own bottom window (in the menu, or over a game with the game panel) while an app is
+	// shown there: the window raised over the app for the sheet to be seen, and the app shown there again when the quick
+	// menu closes without another pick (appBack)
+	std::string appBottom;
+	auto raiseOverApp = [&]
+	{
+		if (!appsOn || !disp.compositor()) return;
+		for (const banana::apps::App& a : appPoll.list()) if (a.where == "bottom") { appBottom = a.id; break; }
+		if (appBottom.empty()) return;
+		disp.raiseOver(1);
+		logf("apps: the menu's bottom window over %s", appBottom.c_str());
+	};
+	auto appBack = [&]
+	{
+		if (appBottom.empty()) return;
+		if (appCmdAfter.empty()) appCmdAfter = banana::apps::showCmd(appBottom, "bottom");
+		appBottom.clear();
+	};
+	TopGhost topGhost;	// the top screen's fade as the selection moves (the Thor)
+	// ROCKNIX's sleep (its power key, the lid, Settings > Sleep: rocknix-fake-suspend's flag files while it lasts): the
+	// screens are off and games frozen, but the menu wasn't - a video background went on decoding, frames went on being
+	// drawn. While a flag is there nothing is drawn, the video stops and the caches go (Menu::quiet)
+	bool asleep = false;
+	double asleepAt = 0;
+	double shotNoticeAt = 0;	// the quick menu's Screenshot: its banner, once the shot is taken (it would be in it)
 	auto applySettings = [&](Settings::Result r)
 	{
 		switch (r)
 		{
 		case Settings::MOVED: sound.play("scroll"); break;
 		case Settings::QUIT_GAME: sound.play("select"); quitGameAsked = true; logf("home: Quit game"); break;
+		case Settings::APP_SWITCH: sound.play("select"); appCmdAfter = settingsView.takeAppCommand(); break;	// (the quick menu closed)
+		case Settings::SCREENSHOT:
+			sound.play("select");
+			shotNoticeAt = nowMs() + 1000;	// (the tool waits 0.3 s, then grim each screen)
+			logf("quick menu: screenshot");
+			break;
 		case Settings::LANGUAGE:
 			// every text cached in the menus is in the old language: banana-ui starts again (init runs it anew)
 			logf("language changed to %s: starting again", getConfValue(o.data + "/settings.conf", "language", "en").c_str());
@@ -2936,8 +3897,11 @@ int main(int argc, char** argv)
 			lib.twelveHour = settings["clock"] == "12h";
 			lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
 			sound.enabled = settings["sounds"] != "off";
+			if (auto* lm = dynamic_cast<LayoutMenu*>(ui)) lm->setLaunchFx(launchFxWanted());
+			if (!launchFxWanted()) launchPrep.drop();
 			bottomReload();	// the idle dim's timeout or level may have changed
 			saverReload();
+			idleConfigure(menuIdle, o.data, nowMs());
 			ra::configure(o.data);
 			ui->dataChanged();
 			sound.play("select");
@@ -2993,8 +3957,8 @@ int main(int argc, char** argv)
 			sound.play("select");
 			break;
 		}
-		case Settings::REBOOT: logf("restarting"); recordEvent("menu", "restart (Settings)"); kill(1, SIGTERM); break;		// busybox init: SIGTERM reboots
-		case Settings::POWEROFF: logf("shutting down"); recordEvent("menu", "shut down (Settings)"); kill(1, SIGUSR2); break;	// and SIGUSR2 powers off
+		case Settings::REBOOT: logf("restarting"); recordEvent("menu", "restart (Settings)"); if (o.headless.empty()) kill(1, initSignal(true)); break;
+		case Settings::POWEROFF: logf("shutting down"); recordEvent("menu", "shut down (Settings)"); if (o.headless.empty()) kill(1, initSignal(false)); break;	// (never a test's PC)
 		default: break;
 		}
 		dirty = true;
@@ -3008,7 +3972,28 @@ int main(int argc, char** argv)
 	// as its virtual pad's button while it runs, the AYN key's own KEY_F24 (194) without it)
 	const std::vector<int> homeCodes = homeKeyCodes();
 	auto isHome = [&](int code) { return std::find(homeCodes.begin(), homeCodes.end(), code) != homeCodes.end(); };
+	// the Thor: its button in the menu (no game) opens the quick menu too, for its Power off (the power button only
+	// sleeps it), and closes it again
+	const bool homeQuick = []
+	{
+		const char* b = getenv("BANANA_BOARD");
+		std::string s = b ? b : "";
+		if (!b) { std::ifstream f("/etc/banana/board"); std::getline(f, s); }
+		return s == "thor";
+	}();
 	struct { bool on = false, quick = false, resume = false, end = false; pid_t pid = 0; std::string rom, next; double told = 0; } home;
+	// the quick menu opened or closed in the menu (the Thor button; B): its sheet slides up over the menu's bottom screen
+	// with the in-game sheet's bounce, or drops off it, at the loop's next turn (what the bottom screen showed kept here
+	// until then). Not over a game (homeMenu's own slide); as that one, whatever Settings' Motion says (the owner asked for
+	// this bounce on a Thor whose Motion is off)
+	struct { int move = 0; std::vector<uint32_t> px; } menuSheet;
+	auto sheetFrom = [&](int move)
+	{
+		if (!disp.isOpen()) return;
+		if (move < 0 && menuSheet.move > 0) { menuSheet.move = 0; menuSheet.px.clear(); return; }	// (closed before it came up)
+		menuSheet.px.assign(be.pixels(1), be.pixels(1) + (size_t)disp.screenWidth(1) * disp.screenHeight(1));
+		menuSheet.move = move;
+	};
 	std::function<void(const bool&)> mainLoop;	// (the menu's own loop, below: run here until the game is gone back to)
 	auto saverOff = [&](const char* why)
 	{
@@ -3022,19 +4007,22 @@ int main(int argc, char** argv)
 	};
 	auto handle = [&](const InputEvent& ev)
 	{
-		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
-		if (!home.on)
+		// (a press or touch: the idle timers start again, dimmed screens come back up, before anything else sees it)
+		if (ev.type != InputEvent::RELEASE && ev.type != InputEvent::TOUCH_UP) idleDo(menuIdle, menuIdle.activity(nowMs()), ownLevel);
+		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release); over a held game
+		// too (saver.h: the Home button there wakes it and brings the game back)
 		{
 			const bool down = ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN;
 			if (saver.on)
 			{
-				if (down)
+				const SaverInput si = saverInput(true, down, isHome(ev.code), home.on);
+				if (si.wake)
 				{
 					saverOff(ev.type == InputEvent::PRESS ? "a button" : "a touch");
-					saver.swallow = ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
+					saver.swallow = si.swallow && ev.type == InputEvent::PRESS ? ev.key : Key::NONE;
 					saver.swallowTouch = ev.type == InputEvent::TOUCH_DOWN;
 				}
-				return;
+				if (si.swallow) return;
 			}
 			if (ev.type == InputEvent::RELEASE && saver.swallow != Key::NONE && ev.key == saver.swallow) { saver.swallow = Key::NONE; return; }
 			if (saver.swallowTouch && (ev.type == InputEvent::TOUCH_MOVE || ev.type == InputEvent::TOUCH_UP))
@@ -3046,7 +4034,7 @@ int main(int argc, char** argv)
 		}
 		// (the bottom screen's idle dim is a game-panel thing only, so its touch handling is in gamePanel's own sink)
 		// the Home button over a stopped game: back into it
-		if (home.on && isHome(ev.code)) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }
+		if (homeResumes(home.on, isHome(ev.code), settingsView.locked())) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }	// (stream D: not past the lock)
 		// (and bananad's idle timers: it doesn't see the buttons the menu holds for itself over the game, Input::grab,
 		// so game.held's time is the last press or touch, at most once a second)
 		if (home.on && ev.type != InputEvent::RELEASE && ev.type != InputEvent::TOUCH_UP && nowMs() - home.told >= 1000)
@@ -3054,12 +4042,87 @@ int main(int argc, char** argv)
 			home.told = nowMs();
 			utimensat(AT_FDCWD, "/run/banana/game.held", nullptr, 0);
 		}
+		if (homeQuick && !home.on && isHome(ev.code))
+		{
+			if (ev.type != InputEvent::PRESS) return;
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.isOpen())
+			{
+				if (settingsView.quickState() != "closed") { settingsView.close(); sheetFrom(-1); sound.play("back"); dirty = true; logf("home: quick menu closed"); }
+				return;
+			}
+			if (ui->view() == rnds::UI::LAUNCH) return;
+			ui->touchCancel();
+			settingsView.setVariant(settings["theme"]);
+			settingsView.gameRom("");	// (no game: no Quit game; the Thor's Performance tile is then the default for games)
+			const double q0 = nowMs();
+			settingsView.closeFriendsWindow(q0);	// (the quick menu instead of the Friends window)
+			sheetFrom(1);	// (the menu's bottom screen as it is: what the sheet comes up over)
+			openPage(settingsView, "quick");
+			rep.key = Key::NONE;
+			sound.play("select");
+			dirty = true;
+			logf("home: quick menu (in the menu), opened in %.0f ms", nowMs() - q0);
+			return;
+		}
+		// a background app shown over the menu (Discord on the top screen): the buttons and the touches are the app's (its
+		// on-screen keyboard on the bottom one), not the menu's hidden behind it; the Thor button stays the menu's, above:
+		// its quick menu's Running list switches back
+		if (appsOn && !home.on && !settingsView.isOpen() && banana::apps::shownMask(appPoll.list()) != 0) return;
+		// the Friends window over the menu (settings_friends.cpp): the buttons and the top screen's touches are its own
+		// while it is open; the bottom screen's tap outside it closes it
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.friendsWindowOpen())
+			{
+				const double t = nowMs();
+				Settings::Result r = Settings::NONE;
+				if (ev.type == InputEvent::PRESS)
+				{
+					r = settingsView.pressFriendsWindow(ev.key, t);
+					if (ev.key == Key::UP || ev.key == Key::DOWN) { rep.key = ev.key; rep.since = rep.last = t; }
+				}
+				else if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; }
+				else if (ev.screen == 0)
+					r = settingsView.touchFriendsWindow(ev.type == InputEvent::TOUCH_DOWN ? 0 : ev.type == InputEvent::TOUCH_MOVE ? 1 : 2, ev.x, ev.y, t);
+				else if (ev.type == InputEvent::TOUCH_UP) r = (settingsView.closeFriendsWindow(t), Settings::CLOSED);
+				if (r == Settings::CLOSED) sound.play("back");
+				else if (r != Settings::NONE) sound.play(ev.key == Key::A ? "select" : "scroll");
+				dirty = true;
+				return;
+			}
+			// R3 (the right stick pressed) on the main menu: the Friends window
+			if (ev.type == InputEvent::PRESS && ev.code == BTN_THUMBR && !settingsView.isOpen() && settingsView.friendsAvailable() &&
+				(ui->view() == rnds::UI::HOME || ui->view() == rnds::UI::LIBRARY))
+			{
+				ui->touchCancel();
+				settingsView.setVariant(settings["theme"]);
+				settingsView.openFriendsWindow(nowMs());
+				rep.key = Key::NONE;
+				sound.play("select");
+				dirty = true;
+				return;
+			}
+		}
+		// (stream C: a USB or Bluetooth keyboard typing in a text field: its characters, Backspace, Enter as Start does)
+		if (settingsView.typing() && ev.type == InputEvent::PRESS && (ev.ch || ev.code == KEY_BACKSPACE || ev.code == KEY_ENTER))
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (ev.ch) settingsView.typeText(std::string(1, ev.ch));
+			else if (ev.code == KEY_BACKSPACE) settingsView.typeBack();
+			else applySettings(settingsView.press(Key::START));
+			dirty = true;
+			return;
+		}
+		if (ev.key == Key::NONE && (ev.type == InputEvent::PRESS || ev.type == InputEvent::RELEASE)) return;	// (a key that only types)
+		if (ev.type == InputEvent::PRESS && ev.key != Key::OTHER) inputTick();	// (stream C: Menu ticks, when on)
 		if (ev.key == Key::OTHER) return;	// (back, L3, R3: the game panel's Companion buttons; nothing in the menu)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
 		{
 			bool lowWas = low.hide(nowMs()), bsWas = bsNotice.hide(nowMs()), fetchWas = fetchNotice.hide(nowMs());	// (all hidden, whichever showed)
-			if (lowWas || bsWas || fetchWas) dirty = true;
+			bool noticeWas = noticeCenter.hide(nowMs());	// (and the notices waiting their turn: they are in the list)
+			if (lowWas || bsWas || fetchWas || noticeWas) dirty = true;
 		}
 		if ((ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) && resumeLater.until > 0)
 		{
@@ -3069,17 +4132,25 @@ int main(int argc, char** argv)
 		if (settingsView.isOpen())
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) settingsView.touch(ev.x, ev.y, true);
-			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) applySettings(settingsView.touch(ev.x, ev.y, false));
+			const bool quickUp = !home.on && settingsView.quickOpen();	// (closed by B in the menu: its sheet drops)
+			Settings::Result r = Settings::NONE;
+			// (what a tap or a press changed drawn at once: a page that doesn't animate (the quick menu) was drawn again
+			// only at its next wake otherwise, the quick menu's a second away)
+			// (a finger down on the quick menu's slider, and moving on it: the slider follows it)
+			if (ev.type == InputEvent::TOUCH_DOWN && ev.screen == 1) { if (settingsView.touch(ev.x, ev.y, true) != Settings::NONE) dirty = true; }
+			else if (ev.type == InputEvent::TOUCH_MOVE && ev.screen == 1) { if (settingsView.touchMove(ev.x, ev.y)) dirty = true; }
+			else if (ev.type == InputEvent::TOUCH_UP && ev.screen == 1) { applySettings(r = settingsView.touch(ev.x, ev.y, false)); dirty = true; }
 			else if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; }
 			else if (ev.type == InputEvent::PRESS)
 			{
-				applySettings(settingsView.press(ev.key));
+				applySettings(r = settingsView.press(ev.key));
+				dirty = true;
 				if (ev.key == Key::UP || ev.key == Key::DOWN || ev.key == Key::LEFT || ev.key == Key::RIGHT)
 				{
 					rep.key = ev.key; rep.since = rep.last = nowMs();
 				}
 			}
+			if (quickUp && (r == Settings::CLOSED || r == Settings::APP_SWITCH)) sheetFrom(-1);
 			return;
 		}
 		if (ev.type == InputEvent::PRESS && ev.key == Key::X)
@@ -3090,13 +4161,9 @@ int main(int argc, char** argv)
 			int g = ui->gameIndex();
 			if (ui->view() == rnds::UI::LIBRARY && g >= 0 && g < lib.gameCount())
 			{
-				const std::string& path = lib.gameAt(g).path;
-				std::string key = lib.gameKey(g);
-				auto t = lib.gameTitles(key);
 				ui->touchCancel();
 				settingsView.setVariant(settings["theme"]);
-				const std::string rx = rocknixSystem(lib.systemOf(g));
-				settingsView.openGame(lib.gameAt(g).title, path.substr(path.rfind('/') + 1), lib.systemOf(g).id == "nds" && rx.empty(), key, t.name, t.sort, path, lib.gameAt(g).scraped, rx);
+				openGamePage(settingsView, lib, g);
 				rep.key = Key::NONE;
 				sound.play("select");
 				dirty = true;
@@ -3234,9 +4301,38 @@ int main(int argc, char** argv)
 		// (no group of the menu's own: the launcher's process group stopped as well, the system's group or not)
 		kill(-pid, on ? SIGSTOP : SIGCONT);
 	};
+	// the battery empty under ROCKNIX (BatteryEmpty): a reading a minute, in the menu and while a game runs (game: its
+	// launcher). Then as bananad's shutdown_now: the game ends first and writes its saves (let go if the Home menu holds
+	// it), 5 s at most, then the power off Settings > Shut down asks for
+	const bool menuPowersOff = getenv("BANANA_ROCKNIX") != nullptr;
+	auto batteryEmptyTick = [&](pid_t game)
+	{
+		if (!menuPowersOff) return;
+		const double t = nowMs();
+		if (t < empty.next) return;
+		empty.next = t + 60000;
+		const Library::Power p = lib.power();
+		if (!empty.reading(p, shutdownPercent(o.data))) return;
+		logf("battery empty: %d%% twice in a row, shutting down", p.percent);
+		recordEvent("power", "battery empty: shutting down");
+		if (game > 0)
+		{
+			kill(-game, SIGTERM);
+			if (home.on && home.pid == game) gameFreeze(game, false);
+			for (int i = 0; i < 50; i++)
+			{
+				const pid_t w = waitpid(game, nullptr, WNOHANG);
+				if (w == game || (w < 0 && errno == ECHILD)) break;
+				usleep(100000);
+			}
+		}
+		sync();
+		if (o.headless.empty()) kill(1, initSignal(false));	// (never a test's PC)
+	};
 	auto homeMenu = [&](pid_t pid, bool quick)
 	{
 		const double t0 = nowMs();
+		{ std::lock_guard<std::mutex> l(worker.uiLock); settingsView.remapGame(playing.shelf, gameRomPath); }	// (stream C: Remap buttons' "this game")
 		// the quick menu is a sheet on the bottom screen and nothing else: the game goes on, and its top screen is
 		// never touched. On a plane of its own over a game that draws on both panels (1); on the menu's own bottom
 		// screen, over the game panel (2); and only where neither is to be had, the old way: the game stopped and its
@@ -3258,6 +4354,8 @@ int main(int argc, char** argv)
 			else if (sheet == 3 || !underShot) under.assign((size_t)sw * sh, 0xff000000);
 		}
 		if (held) gameFreeze(pid, true);
+		// (the menu's own bottom window - the game panel's - under an app shown there: raised for the sheet)
+		if (disp.leasedScreen() == 0) raiseOverApp();
 		// (what is pressed and touched in the menu is not the game's: it would read it all when it goes on)
 		input.grab(true);
 		// (bananad: a sleep's end leaves this game stopped)
@@ -3268,28 +4366,29 @@ int main(int argc, char** argv)
 		auto slide = [&](bool up)
 		{
 			if (!sheet || !disp.isOpen()) return;
-			std::vector<uint32_t> menu, frame;
-			if (sheet >= 2) { menu.assign(be.pixels(1), be.pixels(1) + (size_t)sw * sh); frame.resize((size_t)sw * sh); }
-			const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
-			for (;;)
+			if (sheet >= 2)
 			{
-				const double t = std::min(1.0, (nowMs() - s0) / dur);
-				const float shown = up ? sheetUpAt(t) : sheetDownAt(t);
-				if (sheet == 1) { disp.sheetAt(shown); usleep(6000); }
-				else
+				const std::vector<uint32_t> menu(be.pixels(1), be.pixels(1) + (size_t)sw * sh);
+				slideComposed(disp, be, under.data(), menu.data(), sw, sh, up);
+			}
+			else
+			{
+				const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
+				for (;;)
 				{
-					for (int i = 0; i < 20 && disp.flipPending(); i++) { pollfd pf = { disp.pollFd(), POLLIN, 0 }; if (poll(&pf, 1, 10) > 0) disp.handleEvents(); }
-					sheetFrame(under.data(), menu.data(), sw, sh, shown, frame.data());
-					const uint32_t* scr[2] = { be.pixels(0), frame.data() };
-					Damage dmg[2] = { Damage(), Damage{ 0, 0, sw, sh } };
-					if (!disp.present(scr, dmg)) usleep(4000);
+					const double t = std::min(1.0, (nowMs() - s0) / dur);
+					disp.sheetAt(up ? sheetUpAt(t) : sheetDownAt(t));
+					usleep(6000);
+					if (t >= 1) break;
 				}
-				if (t >= 1) break;
 			}
 			be.invalidate();
 		};
 		home.on = true; home.quick = quick; home.resume = home.end = false; home.pid = pid; home.rom = gameRomPath; home.next.clear();
+		saver.last = nowMs();	// (stream A: the screensaver's time over the held game starts now, not at the game's start)
 		home.told = nowMs();
+		// (the menu over a running program, for that program's helpers: run-discord hides its on-screen keyboard)
+		if (FILE* mf = fopen("/run/banana/menu-over-game", "w")) fclose(mf);
 		// (a layout theme's "paused": the Thor's status bar says which game waits behind the menu)
 		rnds::pausedGame = quick ? "" : playing.title;
 		{
@@ -3312,6 +4411,7 @@ int main(int argc, char** argv)
 		be.invalidate();
 		dirty = true; drawn = false;
 		if (held && system("banana-perf ui &") != 0) {}	// (not waited for: the menu is up first)
+		if (held) gameHook("held", playing.shelf, gameRomPath);
 		if (sheet)
 		{
 			// (the sheet's picture first, then its way up)
@@ -3355,10 +4455,14 @@ int main(int argc, char** argv)
 			if (settingsView.isOpen()) settingsView.close();
 		}
 		home.on = false;
+		unlink("/run/banana/menu-over-game");
+		saverOff("the game goes on");	// (stream A: the screensaver over a held game, gone with the menu)
 		rnds::pausedGame.clear();
 		input.grab(false);
 		if (held && !wasBorrowed) disp.giveBack();
 		if (held) unlink("/run/banana/game.held");
+		if (!home.end && !quit) { appBack(); appAfter(); }	// (the Running list's Show / Hide: the game's views are back where they were)
+		else { appCmdAfter.clear(); appBottom.clear(); }
 		rep.key = Key::NONE;
 		if (home.end || quit)
 		{
@@ -3372,30 +4476,37 @@ int main(int argc, char** argv)
 			return;
 		}
 		{
-			// (the mode the game ran in: its own, else its system's)
-			const std::string gp = settingsView.gamePerf(gameRomPath.substr(gameRomPath.rfind('/') + 1));
-			if (system(("banana-perf " + shellQuote(!gp.empty() ? gp : playing.perf.empty() ? "balanced" : playing.perf) + " &").c_str()) != 0) {}
+			// (the mode the game ran in: its own, else the default for games, else its system's)
+			const std::string perf = settingsView.playPerf(gameRomPath.substr(gameRomPath.rfind('/') + 1), playing.perf);
+			if (system(("banana-perf " + shellQuote(perf) + " &").c_str()) != 0) {}
 		}
+		if (held) gameHook("resumed", playing.shelf, gameRomPath);
 		if (held) gameFreeze(pid, false);
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
 	};
-	// the Home button while a game runs: its press and release timed (a tap: the quick menu; two seconds: the menu)
-	struct HomeTap
+	// the Home button while a game runs: its press and release timed (input.h's HomeTap: a tap, the quick menu with
+	// Quit game first among its tiles; held 2 s, the whole menu over the stopped game; with another button, neither)
+	struct HomeTap : banana::HomeTap { void event(const InputEvent& ev) { banana::HomeTap::event(ev, nowMs()); } };
+	// Home with another button in a game: the owner's shortcut for that button (Settings > System > Hotkeys), RetroArch's
+	// save, load and fast-forward down its command pipe (cmdFd, -1 without one), the rest by home-shortcut, not waited for
+	auto homeShortcut = [&](int code, int cmdFd)
 	{
-		const std::vector<int>* codes = nullptr;	// (the Home button's key codes)
-		double down = 0;
-		int ask = 0;	// 1 the menu (held), 2 the quick menu (a tap)
-		void event(const InputEvent& ev)
+		std::string a;
 		{
-			if (!codes || std::find(codes->begin(), codes->end(), ev.code) == codes->end()) return;
-			if (ev.type == InputEvent::PRESS) down = nowMs();
-			else if (ev.type == InputEvent::RELEASE && down > 0) { down = 0; ask = 2; }
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			a = settingsView.homeShortcut(code);
 		}
-		// (a tap: the quick menu, Quit game first among its tiles; held 2 s: the whole menu over the stopped game. The
-		// owner's call, 2026-11-14: the Thor menu on one press, and an easy way out of a game)
-		void tick(double now) { if (down > 0 && now - down >= 2000) { down = 0; ask = 1; } }
-		int take() { int a = ask; ask = 0; return a; }
+		const char* c = nullptr;
+		const HomeRoute r = homeRoute(a, &c);
+		if (r == HomeRoute::NONE) return;
+		logf("home + %d: %s", code, a.c_str());
+		if (r == HomeRoute::PIPE) { if (cmdFd < 0 || !pipeWrite(cmdFd, c, strlen(c))) logf("home + %d: no command pipe to the emulator", code); return; }
+		if (r == HomeRoute::MENU) { takeScreenshotNow(); return; }	// (both screens, as the quick menu's Screenshot tile)
+		if (r == HomeRoute::STRIP) { std::lock_guard<std::mutex> l(worker.uiLock); toggleMonitorStrip(); settingsView.gameUpdate(nowMs()); logf("home + %d: the monitor strip %s", code, settingsView.stripOn() ? "on" : "off"); return; }	// (stream B's)
+		const char* lx = getenv("BANANA_LIBEXEC");
+		const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/home-shortcut";
+		if (system((shellQuote(tool) + " " + shellQuote(a) + " >/dev/null 2>&1 &").c_str()) != 0) {}
 	};
 	// a game that has both panels (through leaseBoth) and no game panel: only the Home button is the menu's
 	auto homeWait = [&](pid_t pid, int& status)
@@ -3413,13 +4524,32 @@ int main(int argc, char** argv)
 		// there, and stopping the game behind a menu nobody sees would hang it, so Home is left to the game meanwhile
 		auto activeVt = []() { std::ifstream f("/sys/class/tty/tty0/active"); std::string v; std::getline(f, v); return v; };
 		const std::string menuVt = activeVt();
+		double lockKillAt = 0;	// (stream D: a game ended for the lock that is still there then is killed)
 		for (;;)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
+			batteryEmptyTick(pid);
+			gameNightTick(disp, o.data);	// (stream A: Night light follows the clock on the leased panels' colour matrix)
 			tap.tick(nowMs());
+			if (int c = tap.takeCombo()) homeShortcut(c, -1);
+			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock; a game
+			// on a VT of its own, where the menu can't draw, is stopped at once and ended, and the lock is the menu's first page)
+			int lockAct = 0;
+			if (lockKillAt > 0 && nowMs() > lockKillAt) { kill(-pid, SIGKILL); lockKillAt = 0; logf("lock: the game didn't end on SIGTERM: killed"); }
+			{ std::lock_guard<std::mutex> l(worker.uiLock); lockAct = settingsView.gameSleepAction(!menuVt.empty() && activeVt() != menuVt); }
+			if (lockAct == 1) { homeMenu(pid, false); tap = HomeTap(); tap.codes = &homeCodes; continue; }
+			if (lockAct == 2) { gameFreeze(pid, true); kill(-pid, SIGTERM); gameFreeze(pid, false); lockKillAt = nowMs() + 3000; logf("lock: the game on %s ended", activeVt().c_str()); continue; }
 			if (int a = tap.take())
 			{
+				std::string owner;
+				if (banana::homeOwnedByApp(&owner))	// (an app with its own Home menu: Artemis' stream, home_own.h)
+				{
+					logf("home: %s handles the Home button itself", owner.c_str());
+					tap = HomeTap();
+					tap.codes = &homeCodes;
+					continue;
+				}
 				if (!menuVt.empty() && activeVt() != menuVt)
 				{
 					logf("home: the game has the screens on %s (the menu's: %s), its own Home button handling", activeVt().c_str(), menuVt.c_str());
@@ -3480,8 +4610,20 @@ int main(int argc, char** argv)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
 			if (w == pid || (w < 0 && errno != EINTR)) break;
+			batteryEmptyTick(pid);
 			double t = nowMs();
+			if (gameNightTick(disp, o.data)) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } want = true; }	// (stream A: Night light on the game and its panel)
 			homeTap.tick(t);
+			// (a background app shown over the panel - Discord on the bottom screen -: its touches are the app's, and the
+			// panel's idle dim doesn't darken it)
+			appsTick();
+			const bool appOnPanel = appsOn && (banana::apps::shownMask(appPoll.list()) & (1 << panelScreen));
+			if (appOnPanel) bottomIdle.activity(t);
+			if (int c = homeKey ? homeTap.takeCombo() : 0) homeShortcut(c, cmdFd);
+			// (stream D: a sleep during the game with a lock set: the game held under the menu, which asks for the lock)
+			bool lockDue = false;
+			{ std::lock_guard<std::mutex> l(worker.uiLock); lockDue = settingsView.gameLockDue(); }
+			if (lockDue) { homeMenu(pid, false); homeTap = HomeTap(); homeTap.codes = &homeCodes; bottomIdle.activity(nowMs()); want = true; continue; }
 			if (int a = homeKey ? homeTap.take() : 0)
 			{
 				// (the quick menu wants the bottom screen: the menu's own already when the panel is there)
@@ -3589,6 +4731,7 @@ int main(int argc, char** argv)
 						// the buttons are the game's; F and a Companion button (the back button's job by default) also
 						// switch the panel between its menu and the companion
 						if (homeKey && isHome(ev.code)) { homeTap.event(ev); return; }	// (the Home button: the menu's)
+						if (homeKey) homeTap.event(ev);	// (another button with Home down: a combination, the game's)
 						if (ev.type == InputEvent::PRESS)
 						{
 							std::lock_guard<std::mutex> l(worker.uiLock);
@@ -3597,6 +4740,7 @@ int main(int argc, char** argv)
 						}
 						if (ev.type == InputEvent::RELEASE) return;
 						if (ev.screen != panelScreen) return;	// touch only on the panel
+						if (appOnPanel) return;	// (an app over it: its own)
 						if (ev.type == InputEvent::TOUCH_MOVE)	// (the GBA companion's pages scroll by drag)
 						{
 							std::lock_guard<std::mutex> l(worker.uiLock);
@@ -3638,11 +4782,28 @@ int main(int argc, char** argv)
 		}
 	};
 
-	auto runGame = [&](int game)
+	// tail: the launch animation's last part (launchfx.h), played once the game's process has started when the panels
+	// allow it (a compositor's windows: held up over the game's start), else before they are handed over
+	auto runGame = [&](int game, std::function<void()> tail = nullptr)
 	{
 		// (a copy: the Home menu over the game can read the card again, and the library's own is gone then)
 		const SystemDef sd = lib.systemOf(game);
 		std::string rom = lib.gameAt(game).path;
+		if (appsOn)
+			if (std::string bg = backgroundStart(sd, lib.gameAt(game), o.data); !bg.empty())
+			{
+				// a background app (Discord): started beside the menu (or brought forward when it runs), not waited for;
+				// picked from the menu over a stopped game, that game goes on with it
+				logf("starting %s in the background: %s", sd.id.c_str(), bg.c_str());
+				recordEvent("game", "app: %s (%s, in the background)", lib.gameAt(game).title.c_str(), sd.id.c_str());
+				banana::apps::spawn(bg);
+				if (tail) { tail(); tail = nullptr; }
+				appPoll.soon(nowMs(), 500);
+				if (home.on) home.resume = true;
+				be.invalidate();
+				dirty = true; drawn = false;
+				return;
+			}
 		if (home.on)
 		{
 			// picked from the menu over a stopped game: that game itself is gone back to; another ends it and starts
@@ -3687,6 +4848,13 @@ int main(int argc, char** argv)
 		playing.perf = sd.perf;
 		std::string cmd = replaceAll(replaceAll(sd.run, "%ROM%", shellQuote(rom)), "%SYSTEM%", shellQuote(sd.id));
 		const double letGo = nowMs();
+		// (the Friends window shut when a game starts however it was started - a launch file, a launch from Settings, the
+		// resume after a power-off: left open it took the buttons from the quick menu over the game, and its Sign in ran
+		// from a press meant for the quick menu. The owner's Thor, 2026-11-23)
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.friendsWindowOpen()) { settingsView.closeFriendsWindow(nowMs()); logf("friends: closed for the game"); }
+		}
 		logf("starting %s: %s", sd.id.c_str(), cmd.c_str());
 		{
 			// the recorder: the game, its system, how it's run (the launcher's name: run-retroarch, run-nds...)
@@ -3704,11 +4872,11 @@ int main(int argc, char** argv)
 		sound.release();
 		const double soundMs = nowMs() - letGo;
 		boost.release();
-		forgetDecoded();
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			ui->trim();
+			letGoForGame(*ui);
 		}
+		if (tail) disp.holdWindows();
 		const char* FIFO = "/run/banana/retroarch.cmd";
 		// run-ps1 and run-pico8's fake-08 fallback end up in run-retroarch just the same, so they get the game panel
 		// (settings.conf retroarch_panel) and its touch tiles too; the official PICO-8, when it is on the card, takes
@@ -3877,17 +5045,20 @@ int main(int argc, char** argv)
 		}
 		if (!panel && !homeLease)
 		{
+			// (the panels go now: the launch animation's end first)
+			if (tail) { tail(); tail = nullptr; }
 			input.close();
 			disp.close();
 		}
 		drawn = false;	// the menu is drawn afresh when the panels come back
 		rep.key = Key::NONE;
 		{
-			// the game's own mode (its options' Performance row) over its system's
-			const std::string gp = settingsView.gamePerf(rom.substr(rom.rfind('/') + 1));
-			const std::string perf = !gp.empty() ? gp : sd.perf.empty() ? "balanced" : sd.perf;
+			// the game's own mode (its options' Performance row) over the default for games (the quick menu outside a
+			// game) over its system's
+			const std::string perf = settingsView.playPerf(rom.substr(rom.rfind('/') + 1), sd.perf);
 			if (system(("banana-perf " + shellQuote(perf)).c_str()) != 0) {}
 		}
+		gameHook("start", playing.shelf, rom);
 		// a job of Files' (a download, an unpacking) stops while the game runs (the network, the card and the CPU are the
 		// game's), and goes on after it: banana-fetch's runner and its 7zz, stopped as a group
 		const fetch::Paths fetchPaths = fetch::Paths::fromEnv(o.data);
@@ -3908,6 +5079,13 @@ int main(int argc, char** argv)
 		if (pid != 0 && leaseFd >= 0) { ::close(leaseFd); leaseFd = -1; }
 		if (pid < 0) logf("fork failed: %s", strerror(errno));
 		if (pid > 0) logf("game start: the menu let go in %.0f ms (the sound device %.0f ms)", start - letGo, soundMs);
+		if (pid != 0)
+		{
+			// the launch animation's end over the game's start (its windows come up over the menu's when it is ready),
+			// then the windows a lease left up go
+			if (tail) { tail(); tail = nullptr; }
+			disp.releaseWindows();
+		}
 		if (pid == 0)
 		{
 			setsid();
@@ -4128,6 +5306,7 @@ int main(int argc, char** argv)
 				logf("game end: home server sync started");
 			}
 		}
+		gameHook("end", playing.shelf, rom);
 		// the menu's clocks only now: the panels opened again and the iris ran at the game's (~1.4 GHz at most on schedutil
 		// otherwise, from the game's end)
 		if (system("banana-perf ui") != 0) {}
@@ -4135,6 +5314,7 @@ int main(int argc, char** argv)
 			opened - ended, openTries);
 		dirty = true;
 		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
+		menuIdle.activity(nowMs());	// (and the idle timers')
 		batteryDue = true;	// a step passed during the game shows now
 	};
 
@@ -4248,15 +5428,16 @@ int main(int argc, char** argv)
 			if (settingsView.update(now)) dirty = true;	// a Wi-Fi scan came back, a network joined
 			if (settingsView.takeLibraryChanged()) roms.due = now;	// box art fetched: the library again, at home
 		}
-		// Play on the PC games hub: the game started as from its shelf
+		// Play on the PC games hub, System > Controls > Calibrate sticks (ROCKNIX's tool on its Tools shelf): the file
+		// started as from its shelf
 		{
-			std::string pcFile;
+			std::string file;
 			bool got;
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
-				got = settingsView.takePcLaunch(pcFile);
+				got = settingsView.takeShelfLaunch(file);
 			}
-			if (got && !launchPath(lib, pcFile)) logf("pc games: %s is not on the shelf", pcFile.c_str());
+			if (got) logf("launch from Settings: %s%s", file.c_str(), launchPath(lib, file) ? "" : " (not on a shelf)");
 		}
 		// for testing over SSH: a game's path written to /run/banana/launch starts it, as A on it in the library would
 		if (access("/run/banana/launch", F_OK) == 0)
@@ -4280,6 +5461,53 @@ int main(int argc, char** argv)
 			if (launchPath(lib, launchLater)) { logf("launch file: %s started after the rescan", launchLater.c_str()); launchLater.clear(); }
 			else if (now > launchLaterUntil) { logf("launch file: no game at %s (20 s)", launchLater.c_str()); launchLater.clear(); }
 		}
+		if (friendsCount(settingsView, now)) dirty = true;	// (the status bar's count)
+		if (lib.pendingFriends())
+		{
+			// a tap on the Thor theme's friends icon: the Friends window
+			lib.clearFriends();
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (!settingsView.isOpen() && settingsView.friendsAvailable())
+			{
+				ui->touchCancel();
+				settingsView.setVariant(settings["theme"]);
+				settingsView.openFriendsWindow(nowMs());
+				rep.key = Key::NONE; sound.play("select"); dirty = true;
+			}
+		}
+		if (settingsView.friendsWindowOpen())
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (settingsView.friendsWindowTick(nowMs())) dirty = true;	// (its fade, its list, the sign-in's code)
+		}
+		if (lib.pendingAchievements() >= 0)
+		{
+			// a tap on a game's achievements (the Thor OLED theme): its game page, then its Achievements page over it
+			const int a = lib.pendingAchievements();
+			lib.clearAchievements();
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (!settingsView.isOpen() && a < lib.gameCount())
+			{
+				ui->touchCancel();
+				settingsView.setVariant(settings["theme"]);
+				openGamePage(settingsView, lib, a);
+				settingsView.openAchievements();
+				rep.key = Key::NONE;
+				sound.play("select");
+				dirty = true;
+			}
+		}
+		// the launch animation's pictures for the case on the screen, made while the selection rests on it (launchfx.h)
+		if (!settingsView.isOpen() && !saver.on && !home.on)
+		{
+			LaunchSource ls;
+			bool have;
+			{
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				have = launchSource(*ui, be, ls);
+			}
+			if (have) launchPrep.see(ls, now);
+		}
 		int g = lib.pendingLaunch();
 		if (g >= 0)
 		{
@@ -4295,7 +5523,7 @@ int main(int argc, char** argv)
 				logf("launch %d: the %s shelf from Apps", g, id.c_str());
 				continue;
 			}
-			std::string page = internalPage(lib.systemOf(g));
+			std::string page = launchPage(lib, g);
 			if (!page.empty())
 			{
 				// an internal page's entry launched (a touch, the Carts and layout themes): its page, the shelf behind it
@@ -4307,33 +5535,70 @@ int main(int argc, char** argv)
 				else logf("launch: no page %s", page.c_str());
 				continue;
 			}
-			runGame(g);
+			// the launch animation (Display & sound > Launch animation; a theme that has it): played here up to the
+			// game's start, its last part over the start when a compositor's windows allow it (runGame's tail)
+			std::function<void()> tail;
+			auto* lfm = dynamic_cast<LayoutMenu*>(ui);
+			// (not for a background app, Discord: it isn't a game, and the menu stays up behind it)
+			if (!home.on && disp.isOpen() && lfm && lfm->launchFx() && !(appsOn && lib.systemOf(g).background))
+			{
+				std::string why;
+				bool begun;
+				{
+					std::lock_guard<std::mutex> l(worker.uiLock);
+					// (its pictures waited for 120 ms at most: not made yet, the case's own picture comes forward)
+					begun = launchBegin(*ui, be, launchPrep, launchFx, nowMs(), 120, why);
+				}
+				if (begun)
+				{
+					const double t0 = nowMs();
+					const bool overlap = disp.compositor();
+					const bool skipped = playLaunchFx(disp, be, input, launchFx, t0, 0, overlap ? launchFx.gameAt() : launchFx.end(), sigPipe[0],
+						[&] { boost.frame(nowMs()); });
+					if (overlap && !skipped)
+						tail = [&]
+						{
+							// (from where it stopped: the menu let go of the sound and the panels meanwhile; the CPU's clock
+							// is the game's now, not raised again)
+							playLaunchFx(disp, be, input, launchFx, nowMs() - launchFx.gameAt(), launchFx.gameAt(), launchFx.end(), sigPipe[0], [] {});
+							logf("launchfx: the game started %.0f ms before its end", launchFx.end() - launchFx.gameAt());
+							launchFx.stop();
+						};
+					else launchFx.stop();
+				}
+				else
+				{
+					// (the theme left its leaving to the animation: without one the menu fades to black itself)
+					logf("launchfx: none (%s): the menu fades", why.c_str());
+					std::vector<uint32_t> was[2];
+					grabScreens(be, was);
+					crossFade(disp, be, was, nullptr, 220);
+				}
+				launchPrep.drop();
+			}
+			runGame(g, std::move(tail));
 			continue;
 		}
 		if (rep.due(now))
 		{
 			rnds::UI::Button b;
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (settingsView.isOpen()) applySettings(settingsView.press(rep.key));
+			if (settingsView.isOpen()) { applySettings(settingsView.press(rep.key)); dirty = true; }
 			else if (uiButton(rep.key, b) && ui->press(b)) { dirty = true; sound.play("scroll"); }
 		}
 		// the clock on the top screen
 		time_t wall = time(nullptr);
 		int minute = (int)(wall / 60);
 		if (minute != lastMinute) { lastMinute = minute; dirty = true; batteryDue = true; }
+		batteryEmptyTick(home.on ? home.pid : 0);	// (over a game: the Home menu's game)
 		if (roms.due > 0 && now >= roms.due && !settingsView.isOpen())
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (ui->view() == rnds::UI::HOME)
+			if (rescanView(lib, *ui))
 			{
 				roms.due = 0;
 				roms.logged = false;
-				std::string id = lib.systemCount() ? lib.shelf(ui->systemIndex()).def.id : "";
-				lib.scan();
-				int at = 0;
-				for (int i = 0; i < lib.systemCount(); i++) if (lib.shelf(i).def.id == id) at = i;
-				ui->dataChanged();
-				ui->setHome(at);
+				rescanKeep(lib, *ui);
 				roms.watch(lib.watchDirs());
 				logf("the games on the card changed: %d systems", lib.systemCount());
 				// a system's "changed" command (systems.conf), for a change in its folder
@@ -4368,6 +5633,7 @@ int main(int argc, char** argv)
 		if (batteryDue)
 		{
 			batteryDue = false;
+			Settings::batterySample();	// (stream B: the battery's history, a line a minute; the Thor only)
 			if (low.check(lib.power(), shutdownPercent(o.data), now))
 			{
 				dirty = true;
@@ -4375,6 +5641,8 @@ int main(int argc, char** argv)
 			}
 		}
 		if (bsNotice.check(now)) { logf("notice: %s", bsNotice.title.c_str()); dirty = true; }
+		{ std::lock_guard<std::mutex> l(worker.uiLock); if (settingsView.lockAfterWake(lockWoke)) dirty = true; lockWoke = false; }	// (stream D: the lock after a sleep)
+		if (noticeCenter.check(o.data, now)) { logf("notice: %s", noticeCenter.cur.title.c_str()); recordEvent("notice", "%s", noticeCenter.cur.title.c_str()); dirty = true; }
 		if (fetchDone)
 		{
 			fetchDone = false;
@@ -4382,17 +5650,133 @@ int main(int argc, char** argv)
 			if (fetchNotice.check(o.data, now)) { logf("notice: %s", fetchNotice.title.c_str()); settingsView.offerSd2Roms(); dirty = true; }
 		}
 
+		switch (cover.step(menuCovered(appsOn, home.on, settingsView.isOpen() || menuSheet.move != 0, appPoll.list())))
+		{
+		case 1:
+		{
+			// (the screensaver off without the wake's swallowed press, the video stopped and the caches let go, both
+			// windows black: what shows around the app - above Discord's keyboard - is nothing, not the menu)
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (saver.on) { ui->setSaver(false); saver.on = false; }
+			saver.swallow = Key::NONE; saver.swallowTouch = false;
+			ui->quiet();
+			if (disp.isOpen()) disp.blank();
+			logf("apps: the menu is covered (%s): quiet", appPoll.list().empty() ? "?" : appPoll.list()[0].id.c_str());
+			break;
+		}
+		case -1:
+			// (back as after a sleep: drawn whole and handed to the windows whole - their surfaces may be new, holding
+			// another program's pixels: presentfull.h -, the idle timers and the screensaver counting from now)
+			be.invalidate();
+			disp.presentWhole();
+			dirty = true; drawn = false;
+			saver.last = nowMs();
+			idleDo(menuIdle, menuIdle.activity(nowMs()), ownLevel);
+			logf("apps: the menu is uncovered: awake");
+			break;
+		}
+		if (cover.on) { saver.last = nowMs(); menuIdle.last = nowMs(); }	// (an app in use: not untouched)
+		{ static NightLight night; static double nightAt = -1e9; if (nowMs() - nightAt >= 1000) { nightAt = nowMs(); night.load(o.data + "/settings.conf"); bool ch = false; for (int s = 0; s < 2; s++) { const NightTint nt = night.tint(s, nightNow()); if (nt != disp.tintOf(s)) { disp.setTint(s, nt); ch = true; } } int sx, sy; night.shiftAt(nightNow(), sx, sy); if (!disp.shiftIs(sx, sy)) { disp.setShift(sx, sy); ch = true; } if (disp.refreshCheck()) ch = true; if (ch) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } dirty = true; logf("night light: %d %d %d / %d %d %d", disp.tintOf(0).r, disp.tintOf(0).g, disp.tintOf(0).b, disp.tintOf(1).r, disp.tintOf(1).g, disp.tintOf(1).b); } } }	// (stream A: Night light, checked once a second; a change draws both screens again)
+		{ static double dockAt = -1e9; if (nowMs() - dockAt >= 2000) { dockAt = nowMs(); const char* sy = getenv("BANANA_SYS"); const char* rd = getenv("BANANA_RUN"); if (disp.checkExternal(dpConnected(sy && *sy ? sy : "/sys"))) { { std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); } dirty = true; logf("external display: %s", disp.external() ? "on" : "off"); } applyDocked(disp.external(), o.data, rd && *rd ? rd : "/run/banana"); } }	// (stream A: a monitor plugged in or out, every 2 s; docked: runDir/docked and the handheld's screens)
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
+		// the idle dim and sleep (ROCKNIX): the menu's own time only, not over a paused game (Home)
+		if (rep.key != Key::NONE || home.on) menuIdle.last = nowMs();
+		else idleDo(menuIdle, menuIdle.tick(nowMs()), ownLevel);
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (ui->setSaver(true)) { saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds); }
+			// (a theme with fades, the Thor's: the menu crossfades into the saver's first frame, never a cut)
+			std::vector<uint32_t> was[2];
+			const bool fade = fadeTransitions(be) && disp.isOpen();
+			if (fade) grabScreens(be, was);
+			if (ui->setSaver(true))
+			{
+				saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds);
+				if (fade) { std::vector<uint32_t> pic[2]; menuFrame(be, *ui, pic); crossFade(disp, be, was, pic, 900); }
+			}
 			else saver.seconds = 0;	// (a theme with no saver screens: nothing to show, the timer stops)
+		}
+		if (shotNoticeAt > 0 && now >= shotNoticeAt)
+		{
+			// (over a game the menu's loop waits for the game: a banner that late would be news of nothing)
+			if (now - shotNoticeAt < 3000) { bsNotice.show("Screenshot saved", "Both screens, in roms/screenshots.", 1, 0x6fdc87, now); dirty = true; }
+			shotNoticeAt = 0;
+		}
+		if (now - asleepAt >= 1000)
+		{
+			asleepAt = now;
+			const char* fl = getenv("BANANA_SLEEP_FLAGS");	// (the tests: a folder standing in for /var/run)
+			const std::string dir = fl && *fl ? fl : "/var/run";
+			const bool s = access((dir + "/power-fake-suspend-active.flag").c_str(), F_OK) == 0 || access((dir + "/lid-closed.flag").c_str(), F_OK) == 0;
+			if (s != asleep)
+			{
+				asleep = s;
+				logf("sleep: %s", s ? "asleep: quiet" : "awake");
+				if (s) { std::lock_guard<std::mutex> l(worker.uiLock); ui->quiet(); }
+				else
+				{
+					// (waking is the hands back: the idle timers and the screensaver count from now, a dim goes)
+					dirty = true;
+					saver.last = now;
+					idleDo(menuIdle, menuIdle.activity(now), ownLevel);
+				}
+			}
+		}
+		{
+			// the quick menu opened or closed in the menu: over an app shown on the bottom screen, the menu's window raised
+			// for it (before its sheet slides up there) and the app back after
+			static bool quickWas = false;
+			const bool q = !home.on && settingsView.quickOpen();
+			if (q && !quickWas) raiseOverApp();
+			if (!q && quickWas) appBack();
+			quickWas = q;
+		}
+		// the quick menu's sheet up over the menu's bottom screen, or down off it (menuSheet)
+		if (menuSheet.move != 0)
+		{
+			const bool up = menuSheet.move > 0;
+			menuSheet.move = 0;
+			const int sw = disp.screenWidth(1), sh = disp.screenHeight(1);
+			std::vector<uint32_t> other;
+			if (disp.isOpen() && menuSheet.px.size() == (size_t)sw * sh)
+			{
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				// (the sheet drawn for the way up; the menu, for the way down)
+				if (up ? settingsView.quickOpen() : !settingsView.isOpen())
+				{
+					if (up) settingsView.render(); else ui->render();
+					other.assign(be.pixels(1), be.pixels(1) + (size_t)sw * sh);
+				}
+			}
+			if (!other.empty())
+			{
+				const double t0 = nowMs();
+				if (up) slideComposed(disp, be, menuSheet.px.data(), other.data(), sw, sh, true);
+				else slideComposed(disp, be, other.data(), menuSheet.px.data(), sw, sh, false);
+				logf("home: the quick menu's sheet %s in %.0f ms", up ? "up" : "down", nowMs() - t0);
+				be.invalidate();
+				dirty = true; drawn = false;
+			}
+			std::vector<uint32_t>().swap(menuSheet.px);
+		}
+		if (appsTick()) dirty = true;
+		if (!appCmdAfter.empty() && !home.on && !settingsView.isOpen() && menuSheet.move == 0) appAfter();
+		{
+			// the quick menu up in the menu while an app runs: /run/banana/menu-over-game says so, as over a game (run-discord
+			// hides Discord's on-screen keyboard on the bottom screen meanwhile: it would cover the sheet)
+			static bool overApp = false;
+			const bool over = appsOn && !home.on && settingsView.quickOpen() && !appPoll.list().empty();
+			if (over != overApp)
+			{
+				overApp = over;
+				if (!over) unlink("/run/banana/menu-over-game");
+				else if (FILE* mf = fopen("/run/banana/menu-over-game", "w")) fclose(mf);
+			}
 		}
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			want = dirty || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0));
+			want = !asleep && !cover.on && (dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0)));
 		}
 		// the next frame is drawn while the last one's flips are still pending (present copies it out, so the canvas is
 		// free again at once), and handed over when both panels have flipped: drawing (~10 ms on the RG DS) and the wait
@@ -4403,7 +5787,14 @@ int main(int argc, char** argv)
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
 				if (settingsView.isOpen()) settingsView.render();
-				else ui->render();
+				// (only a video's next frame due - nothing asked for this frame but the video's wake: drawn alone, the
+				// theme not laid out again)
+				else if (dirty || topGhost.on() || !ui->renderVideoFrame())
+				{
+					topGhost.before(be, *ui, t0);
+					ui->render();
+					topGhost.after(be, t0);
+				}
 			}
 			fstat.draw(t0, nowMs() - t0);
 			drawn = true;
@@ -4415,6 +5806,8 @@ int main(int argc, char** argv)
 			Damage dmg[2] = { be.takeDamage(0), be.takeDamage(1) };
 			double t0 = nowMs();
 			bool flipped = disp.present(scr, dmg);
+			if (screenRec.on()) screenRec.offer(scr[0], scr[1], nowMs());	// (stream A: Record the screens, ten a second at most)
+			else if (screenRec.dead()) { screenRec.stop(); logf("recording: FFmpeg went away"); bsNotice.show("The recording stopped", "FFmpeg ended: the card may be full.", 2, 0xffb340, nowMs()); dirty = true; }	// (stream A)
 			fstat.present(t0, nowMs() - t0, flipped);
 			drawn = false;
 			// a frame that changed nothing on the panels flips nothing, so no flip event paces the next one: it waits a
@@ -4425,10 +5818,24 @@ int main(int argc, char** argv)
 			continue;	// see whether the next frame is due before sleeping
 		}
 
+		// at rest (nothing to draw now, untouched for 3 s): the heap's free memory back to the system when it holds 16 MB or
+		// more (looked at every 10 s at most). After a scroll through a long list that is 20-30 MB at the AYN Thor's sizes
+		if (!want && !drawn && nowMs() - saver.last >= 3000 && nowMs() - heapLooked >= 10000)
+		{
+			heapLooked = nowMs();
+			struct mallinfo2 mi = mallinfo2();
+			if (mi.fordblks >= (16u << 20))
+			{
+				const double ms = heapTrim();
+				logf("at rest: %.0f MB free in the heap given back in %.1f ms", mi.fordblks / 1048576.0, ms);
+			}
+		}
 		int timeout;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			timeout = want || drawn ? -1 : (settingsView.isOpen() ? settingsView.nextWake(now) : ui->nextWake());	// a frame is wanted: the flip event wakes us
+			const int fw = want || drawn ? -1 : settingsView.friendsWindowWake(nowMs());
+			if (fw >= 0 && (timeout < 0 || fw < timeout)) timeout = fw;
 		}
 		if (want && !drawn && !disp.flipPending())	// ...unless no flip is pending: then the end of the quiet refresh
 			timeout = std::max(1, (int)(quietUntil - nowMs() + 0.999));
@@ -4438,6 +5845,11 @@ int main(int argc, char** argv)
 			int b = boost.wake(nowMs());
 			if (b >= 0 && (timeout < 0 || b < timeout)) timeout = b;
 		}
+		if (!home.on && !want && !drawn)
+		{
+			int s = menuIdle.wake(nowMs());
+			if (s >= 0 && (timeout < 0 || s < timeout)) timeout = s;
+		}
 		if (!saver.on && saver.seconds > 0 && !want && !drawn)
 		{
 			int s = std::max(1, (int)(saver.last + saver.seconds * 1000 - nowMs() + 1));
@@ -4445,12 +5857,15 @@ int main(int argc, char** argv)
 		}
 		int toMinute = (int)((60 - wall % 60) * 1000);
 		if (timeout < 0 || timeout > toMinute) timeout = want || drawn ? timeout : toMinute;
+		if (shotNoticeAt > 0) { int s = std::max(1, (int)(shotNoticeAt - now)); if (timeout < 0 || s < timeout) timeout = s; }
+		if (asleep) timeout = 1000;	// (asleep: only the flag's end is waited for, a look a second)
+		if (cover.on && (timeout < 0 || timeout > 1000 || !want)) timeout = 1000;	// (covered: the apps' list and the buttons only)
 		int r = rep.wait(now);
 		if (r >= 0 && (timeout < 0 || r < timeout)) timeout = r;
 		bool rescanCan;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			rescanCan = roms.due > 0 && !settingsView.isOpen() && ui->view() == rnds::UI::HOME;	// else the next press brings it
+			rescanCan = roms.due > 0 && !settingsView.isOpen() && rescanView(lib, *ui);	// else the next press brings it
 		}
 		if (rescanCan)
 		{
@@ -4471,6 +5886,11 @@ int main(int argc, char** argv)
 		if (fetchNotice.showing(now))
 		{
 			int left = (int)(fetchNotice.until - now) + 1;
+			if (timeout < 0 || left < timeout) timeout = left;
+		}
+		if (noticeCenter.showing(now) || noticeCenter.pending())
+		{
+			int left = noticeCenter.showing(now) ? (int)(noticeCenter.until - now) + 1 : 1;	// (the next one's turn)
 			if (timeout < 0 || left < timeout) timeout = left;
 		}
 		{
@@ -4516,6 +5936,7 @@ int main(int argc, char** argv)
 					if (c == SIGTERM) shuttingDown = true;
 					// after a wake: the kernel has the panels showing our buffers again; a redraw brings the clock and
 					// the battery up to date (no modeset: that would run the panels' power-on sequence once more)
+					if (c == SIGUSR1) lockWoke = true;	// (stream D: the lock, below)
 					if (c == SIGUSR1) { bottomIdle.activity(nowMs()); std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); ui->dataChanged(); dirty = true; batteryDue = true; }
 					if (c == SIGUSR2)
 					{
@@ -4523,7 +5944,8 @@ int main(int argc, char** argv)
 						struct stat st;
 						std::ifstream f("/run/banana/osd");
 						std::string what; int pct = -1;
-						if (stat("/run/banana/osd", &st) == 0 && time(nullptr) - st.st_mtime <= 2 && (f >> what >> pct) && pct >= 0)
+						// (and not one the menu's own slider made: osd-watch, ROCKNIX's, sees those too)
+						if (stat("/run/banana/osd", &st) == 0 && time(nullptr) - st.st_mtime <= 2 && (f >> what >> pct) && pct >= 0 && !settingsView.ownLevelChange())
 						{
 							osdLabel = what == "brightness" ? "Brightness" : "Volume";
 							osdPercent = pct;

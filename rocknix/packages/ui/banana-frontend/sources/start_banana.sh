@@ -59,14 +59,16 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
 #!/bin/bash
 # Steam: ROCKNIX's Steam app (start_steam.sh, Big Picture), or its installer while Steam isn't there
 . /etc/profile
-# (outside the menu's namespace, as a unit of its own: start_steam.sh stops sway with systemctl, which inside it sees a
-# chroot and does nothing - gamescope then can't have the panels and Steam quit at once - and starts essway (the menu)
-# again when Steam ends; the menu goes with sway meanwhile)
+# (outside the menu's namespace, as a unit of its own, in ROCKNIX's view: there banana-steam-nested.service has put
+# start_steam_nested.sh over start_steam_arm64.sh, so gamescope runs nested in sway on the top screen and the menu stays
+# up behind it; ROCKNIX's own script, without that unit, stops sway and starts essway again after)
 if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
   # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it)
   [ -f /storage/.banana/steam-thorbtn.py ] &&
     systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 /storage/.banana/steam-thorbtn.py >/dev/null 2>&1
-  exec systemd-run --unit=steam-launch --collect --no-block -E HOME=/storage /usr/bin/start_steam.sh
+  # (--wait: the menu runs this as a game and waits for it - Steam is nested in sway now and the menu stays up behind
+  # it, so a launch that returned at once had the menu take the top screen back over Steam)
+  exec systemd-run --unit=steam-launch --collect --wait --quiet -E HOME=/storage /usr/bin/start_steam.sh
 fi
 exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"
 EOF2
@@ -89,6 +91,8 @@ set -- $(BANANA_TOP="${WLR_CON:-DSI-2}" /usr/libexec/banana/backlight names)
 conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "${DATA}/settings.conf" 2>/dev/null | tail -n 1; }
 /usr/libexec/banana/handheld leds "$(conf leds || true)" >/dev/null 2>&1
 [ "$(conf gpu_boost)" = on ] && /usr/libexec/banana/handheld gpu on >/dev/null 2>&1
+# the charge limit Settings keeps, where the kernel has one (usr/libexec/banana/battery: nothing without the node)
+/usr/libexec/banana/battery limit >/dev/null 2>&1
 # Sleep & power's one row here: asleep this long, the handheld turns off (ROCKNIX's timed shutdown, 15 minutes as it
 # ships: the menu's row starts there)
 if [ -z "$(conf poweroff_after_sleep_minutes)" ]; then
@@ -96,11 +100,20 @@ if [ -z "$(conf poweroff_after_sleep_minutes)" ]; then
 else
   /usr/libexec/banana/handheld poweroff-after "$(conf poweroff_after_sleep_minutes)" >/dev/null 2>&1
 fi
+# Battery > Charge limit (the kernel's threshold may not outlive a reboot): put back when one was chosen
+[ -n "$(conf charge_limit)" ] && /usr/libexec/banana/handheld charge-limit "$(conf charge_limit)" >/dev/null 2>&1
 # the buttons and touch: the bottom touchscreen by its name (the Thor's device tree labels); the face buttons as
 # Settings > System > Confirm button says (the right one, as on the RG DS, or the bottom one); while ROCKNIX's
 # InputPlumber merges the pad and the AYN key into its virtual pad, the menu reads that one only
 export BANANA_TOUCH=bottom_touchscreen
 [ "$(conf confirm_button)" = bottom ] && export BANANA_CONFIRM=south
+# Settings > System > Controls' face buttons (A/B and X/Y swapped by an InputPlumber profile: handheld face-buttons)
+# put back at every start, InputPlumber forgetting a loaded profile when it restarts; at boot its composite device can
+# come after the menu's start, so it is tried for 20 s in the background
+if [ "$(conf face_buttons)" = swapped ]; then
+  ( i=0
+    until /usr/libexec/banana/handheld face-buttons swapped >/dev/null 2>&1 || [ $i -ge 20 ]; do sleep 1; i=$((i + 1)); done ) &
+fi
 # (not gpio-keys-ayn: on the AYN Thor, ROCKNIX 20261113, InputPlumber doesn't pass the AYN key on - its keyboard and
 # virtual pad stay silent - so the Thor button, KEY_F24 there, is read from its own device)
 systemctl is-active -q inputplumber 2>/dev/null && export BANANA_INPUT_IGNORE="rsinput-gamepad"
@@ -109,9 +122,21 @@ export BANANA_ROCKNIX=1
 
 # Banana's emulators' and apps' windows full screen, each on its screen (their bottom windows' titles end in "Bottom":
 # ROCKNIX's own rule moves those to the second output)
+# no pointer, ever: ROCKNIX's sway hides it only after 1 s still (seat * hide_cursor 1000), and between a game's window
+# closing and the menu's coming back sway drew its arrow on the empty output. A theme whose every cursor is a
+# transparent pixel (sway, outside the menu's root, finds it in its HOME's .icons: /storage/.icons)
+if [ -d /usr/share/banana/cursors/banana-none ]; then
+  mkdir -p /storage/.icons
+  cmp -s /usr/share/banana/cursors/banana-none/cursors/default /storage/.icons/banana-none/cursors/default 2>/dev/null ||
+    { rm -rf /storage/.icons/banana-none; cp -a /usr/share/banana/cursors/banana-none /storage/.icons/; }
+  swaymsg "seat * xcursor_theme banana-none 24" >/dev/null 2>&1
+fi
 swaymsg 'for_window [title="^(BananaDS|BananaFront|Activity|Store|Döda Kvarter)( Bottom)?$"] fullscreen enable' >/dev/null 2>&1
 # a RetroArch game on the top screen, while the menu keeps the bottom one for its game panel
 swaymsg "for_window [app_id=\"(?i)retroarch\"] move window to output ${WLR_CON:-DSI-2}" >/dev/null 2>&1
+# Steam's gamescope, nested in sway (start_steam_nested.sh over ROCKNIX's start_steam_arm64.sh: sway isn't stopped for
+# Steam any more), full screen on the top screen
+swaymsg "for_window [app_id=\"^gamescope\$\"] move window to output ${WLR_CON:-DSI-2}, fullscreen enable" >/dev/null 2>&1
 
 # PC games (pc-games, steam, run-pc): their entries and folders in roms/windows (ROCKNIX's roms/pc is DOS's), Wine's
 # runtime and prefix in /data/pc on /storage's ext4 (pc-games' folder mode: no image to mount)
@@ -164,5 +189,12 @@ fi
 # the other on the second
 export BANANA_DISPLAY=sdl SDL_VIDEODRIVER=wayland
 export BANANA_TOP="${WLR_CON:-DSI-2}"
+# Settings > Display & sound > Top screen refresh (60 or 120 Hz; sway starts the panel in its own mode), for the menu:
+# a game is paced by its own emulator
+[ -n "$(conf top_refresh)" ] && /usr/libexec/banana/handheld refresh "$(conf top_refresh)" >/dev/null 2>&1
+
+# the volume and brightness keys' level card (ROCKNIX's input_sense changes them; no bananad to say so): osd-watch
+# follows both and tells the menu, this process after the exec below; it ends with it
+/usr/libexec/banana/osd-watch $$ </dev/null >/dev/null 2>&1 &
 
 exec /usr/bin/banana-ui --systems "${RUN}/systems.conf" --roms /data/roms --data "${DATA}" >>"${LOG}" 2>&1

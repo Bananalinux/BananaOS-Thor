@@ -16,6 +16,10 @@ THOR_GPU_FIRMWARE_LICENSE = Proprietary (Qualcomm, redistributable)
 THOR_GPU_FIRMWARE_LICENSE_FILES = LICENSES/LICENSE.qcom
 THOR_GPU_FIRMWARE_REDISTRIBUTE = NO
 THOR_GPU_FIRMWARE_FILES = qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn
+# (and the WCN7850's Bluetooth half, which Buildroot's linux-firmware has no option for and ROCKNIX's extra-firmware
+# doesn't carry: hci_qca asks for qca/hmtbtfw20.tlv and an NVM file by the board's id, hmtnv20.b<id> or hmtnv20.bin;
+# linux-firmware's WHENCE, "qca - Qualcomm Atheros Bluetooth support for WCN7850 chips", LICENSE.qcom)
+THOR_GPU_FIRMWARE_FILES += qca/hmtbtfw20.tlv qca/hmtnv20.b10f qca/hmtnv20.b112 qca/hmtnv20.bin
 
 define THOR_GPU_FIRMWARE_EXTRACT_CMDS
 	$(call suitable-extractor,$(THOR_GPU_FIRMWARE_SOURCE)) $(THOR_GPU_FIRMWARE_DL_DIR)/$(THOR_GPU_FIRMWARE_SOURCE) | \

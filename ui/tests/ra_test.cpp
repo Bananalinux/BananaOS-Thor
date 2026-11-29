@@ -48,6 +48,48 @@ int main(int argc, char** argv)
 	assert(ra::normName("Pokemon - Black Version 2 (USA, Europe) (NDSi Enhanced)") == ra::normName("Pok\xc3\xa9mon Black Version 2"));
 	assert(ra::normName("Mario Hoops 3 on 3 (USA)") == ra::normName("Mario Hoops 3-on-3"));
 	assert(ra::normName("Mario Party DS") != ra::normName("Mario Party Advance"));
+	// names to sets: a shared set's "A | B" by either; the title before or after its ':' when no other has it
+	{
+		std::vector<std::pair<int, std::string>> t = {
+			{ 7212, "Pok\xc3\xa9mon HeartGold Version | Pok\xc3\xa9mon SoulSilver Version" },
+			{ 22862, "Pok\xc3\xa9mon HeartGold Version [Subset - Professor Oak Challenge (HeartGold)]" },
+			{ 9496, "Flower, Sun, and Rain: Murder and Mystery in Paradise" },
+			{ 999, "999: Nine Hours, Nine Persons, Nine Doors" },
+			{ 1, "Castlevania: Dawn of Sorrow" }, { 2, "Castlevania: Portrait of Ruin" },
+			{ 3, "~Hack~ Castlevania: Dawn of Shovel" }, { 4, "Mario Party DS" },
+		};
+		auto ix = ra::nameIndex(t);
+		auto id = [&](const char* rom) { auto it = ix.find(ra::normName(rom)); return it == ix.end() ? 0 : it->second; };
+		assert(id("Pokemon HeartGold Version") == 7212);
+		assert(id("Pokemon SoulSilver Version (USA)") == 7212);
+		assert(id("Flower, Sun, and Rain") == 9496);
+		assert(id("Nine Hours, Nine Persons, Nine Doors") == 999);
+		assert(id("Castlevania - Dawn of Sorrow (USA)") == 1);
+		assert(id("Castlevania") == 0);				// (two have it before their ':')
+		assert(id("Dawn of Shovel") == 0);			// (hacks never)
+		assert(id("Mario Party DS (Europe)") == 4);
+	}
+	// a game's whole list from the server's answer (the Achievements page): every achievement, the unlocked first,
+	// newest first (a hardcore unlock's date over the softcore one), then the locked in the set's DisplayOrder; the
+	// totals; the description kept; nothing for an answer that isn't one
+	{
+		const char* js = R"({"ID": 5, "Title": "Peel Quest", "Achievements": {
+			"11": {"ID": 11, "BadgeName": "b11", "Title": "Third", "Description": "Locked, order 3", "Points": 10, "DisplayOrder": 3},
+			"12": {"ID": 12, "BadgeName": "b12", "Title": "Old", "Description": "Earned first", "Points": 5, "DisplayOrder": 9, "DateEarned": "2026-01-02 10:00:00"},
+			"13": {"ID": 13, "BadgeName": "b13", "Title": "New", "Description": "Earned last, hardcore", "Points": 25, "DisplayOrder": 8,
+			       "DateEarned": "2026-03-01 10:00:00", "DateEarnedHardcore": "2026-03-01 10:00:00"},
+			"14": {"ID": 14, "BadgeName": "b14", "Title": "First", "Description": "Locked, order 1", "Points": 50, "DisplayOrder": 1},
+			"15": {"ID": 15, "BadgeName": "b15", "Title": "Second", "Description": "", "Points": 0, "DisplayOrder": 1}}})";
+		RaList l = ra::parseList(js);
+		assert(l.title == "Peel Quest" && l.items.size() == 5);
+		const char* order[] = { "New", "Old", "First", "Second", "Third" };
+		for (int i = 0; i < 5; i++) assert(l.items[i].title == order[i]);
+		assert(l.items[0].earned && l.items[0].hardcore && l.items[0].date == "2026-03-01 10:00:00");
+		assert(l.items[1].earned && !l.items[1].hardcore && l.items[1].desc == "Earned first");
+		assert(!l.items[2].earned && l.items[2].badge == "b14" && l.items[2].points == 50);
+		assert(l.earned == 2 && l.points == 90 && l.pointsEarned == 30);
+		assert(ra::parseList("").items.empty() && ra::parseList("[1,2]").items.empty() && ra::parseList("{\"Achievements\": []}").items.empty());
+	}
 	assert(ra::consoleOf("nds") == 18 && ra::consoleOf("gba") == 5 && ra::consoleOf("pico8") == 0);
 	printf("ra-test: all passed\n");
 	return 0;

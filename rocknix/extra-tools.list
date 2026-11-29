@@ -1,0 +1,20 @@
+# More of usr/libexec/banana for the ROCKNIX route, one name a line (tools/rocknix-banana.sh and
+# tools/rocknix-sideload.sh copy each, beside their own list; game-hook and game.d/ are always copied)
+# (stream A: its tools)
+refresh-for
+# (stream B: its tools)
+battery
+game-profile
+# (stream C: its tools)
+home-shortcut
+# (stream D: its tools)
+notify
+storage
+report
+lock
+backup
+rocknix-scrape
+banana-qr
+# (the Artemis tab: BananaOS' own Artemis fork, rocknix/artemis)
+run-artemis
+artemis-tool

@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:09:42 +0100
+Subject: [PATCH] Thor: a lost connection ends with 76 for run-artemis to
+ reconnect; the local stream's pacing
+
+- Found on the device: a 5-second Wi-Fi gap ended a real stream with
+  "Connection terminated: 22", and the dialog then waited on the top screen
+  for someone to dismiss it. With ARTEMIS_RECONNECT set (BananaOS), a
+  connection lost mid-stream ends the program with 76, no dialog; run-artemis
+  connects again.
+- ARTEMIS_LOCAL_PACING (latency / balanced / smoothest) sets V-sync and frame
+  pacing for a local stream's run, the settings left as they are.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK1rsqyYh4beDSkfy9g
+---
+ app/main.cpp              |  9 +++++++++
+ app/streaming/session.cpp | 20 ++++++++++++++++++++
+ app/streaming/session.h   |  3 +++
+ 3 files changed, 32 insertions(+)
+
+diff --git a/app/main.cpp b/app/main.cpp
+index c1757601..33d292f6 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -798,6 +798,12 @@ int main(int argc, char *argv[])
+         preferences->width = LocalStream::width();
+         preferences->height = LocalStream::height();
+         preferences->fps = LocalStream::fps();
++        // (ARTEMIS_LOCAL_PACING: latency, balanced or smoothest for this run, the settings left as they are)
++        const QByteArray pacing = qgetenv("ARTEMIS_LOCAL_PACING");
++        if (!pacing.isEmpty()) {
++            preferences->enableVsync = pacing != "latency";
++            preferences->framePacing = pacing == "smoothest";
++        }
+         static NvComputer localComputer;
+         localComputer.name = "this handheld (local stream)";
+         localComputer.isSupportedServerVersion = true;
+@@ -887,6 +893,9 @@ int main(int argc, char *argv[])
+     if (ThorPanel::restartRequested()) {
+         err = 75;
+     }
++    if (Session::s_ReconnectWanted) {
++        err = 76;
++    }
+ 
+     // Give worker tasks time to properly exit. Fixes PendingQuitTask
+     // sometimes freezing and blocking process exit.
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 4ac4e2a0..dad1b56b 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -82,6 +82,7 @@ CONNECTION_LISTENER_CALLBACKS Session::k_ConnCallbacks = {
+ 
+ Session* Session::s_ActiveSession;
+ QSemaphore Session::s_ActiveSessionSemaphore(1);
++bool Session::s_ReconnectWanted = false;
+ 
+ void Session::clStageStarting(int stage)
+ {
+@@ -104,6 +105,20 @@ void Session::clStageFailed(int stage, int errorCode)
+ 
+ void Session::clConnectionTerminated(int errorCode)
+ {
++    // (Thor: a connection lost mid-stream - a Wi-Fi blip of a few seconds ends it - with ARTEMIS_RECONNECT set: no
++    // dialog to dismiss on the handheld; the program ends with 76 and run-artemis connects again)
++    if (errorCode != ML_ERROR_GRACEFUL_TERMINATION && !qEnvironmentVariableIsEmpty("ARTEMIS_RECONNECT") &&
++            s_ActiveSession->m_AsyncConnectionSuccess) {
++        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Connection terminated: %d - ending with 76 to reconnect", errorCode);
++        s_ActiveSession->m_UnexpectedTermination = true;
++        s_ReconnectWanted = true;
++        SDL_Event event;
++        event.type = SDL_QUIT;
++        event.quit.timestamp = SDL_GetTicks();
++        SDL_PushEvent(&event);
++        return;
++    }
++
+     unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
+     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+ 
+@@ -1379,6 +1394,11 @@ private:
+                 (m_Session->m_Preferences->quitAppAfter ||
+                  m_Session->m_ShouldExitAfterQuit);
+ 
++        // (Thor: a lost connection ends the program with 76, run-artemis connects again)
++        if (Session::s_ReconnectWanted) {
++            QMetaObject::invokeMethod(QCoreApplication::instance(), []() { QCoreApplication::exit(76); }, Qt::QueuedConnection);
++        }
++
+         // Notify the UI
+         if (shouldQuit) {
+             emit m_Session->quitStarting();
+diff --git a/app/streaming/session.h b/app/streaming/session.h
+index 2612f0e2..2e29cf25 100644
+--- a/app/streaming/session.h
++++ b/app/streaming/session.h
+@@ -135,6 +135,9 @@ public:
+                         bool& isHardwareAccelerated, bool& isFullScreenOnly,
+                         bool& isHdrSupported, QSize& maxResolution);
+ 
++    // (Thor: the connection was lost mid-stream and the program ends with 76 for run-artemis to reconnect)
++    static bool s_ReconnectWanted;
++
+     static Session* get()
+     {
+         return s_ActiveSession;

@@ -463,6 +463,25 @@ namespace banana
 		maskAt(bot, W, H, device.a, device.w, device.h, W / 2.0f, H / 2.0f + O_RISE * H / 1080.0f * (float)(1 - q), muted, q);
 	}
 
+	void Splash::drawEarly(uint32_t* d, double t)
+	{
+		oledTop(d, easeOut(t / O_IN), easeOut((t - O_WORD_AT) / O_IN), -1);
+		const float k = H / 1080.0f;
+		const int bw = (int)std::lround(O_BAR_W * k), bh = std::max(2, (int)std::lround(O_BAR_H * k)), bx = (W - bw) / 2, by = (int)std::lround(O_BAR_Y * k);
+		const double in = easeOut((t - O_BAR_AT) / O_IN);
+		if (in <= 0) return;
+		fill(d, bx, by, bw, bh, withAlpha(0x1a1a1d, in));
+		// the glint: a quarter of the line wide, soft at both ends, across it every 1.8 s (in from the left, out right)
+		const uint32_t acc = rnds::accent.base & 0xffffff;
+		const double period = 1800, u = std::fmod(std::max(0.0, t - O_BAR_AT), period) / period;
+		const int gw = bw / 4, gx = bx - gw + (int)std::lround((bw + gw) * u);
+		for (int x = std::max(bx, gx); x < std::min(bx + bw, gx + gw); x++)
+		{
+			double a = std::sin(3.14159265 * (x - gx) / gw);
+			fill(d, x, by, 1, bh, withAlpha(acc, in * a * a));
+		}
+	}
+
 	// the shutdown: the line empties, then the word and the bunch fade into the black
 	void Splash::drawOledOutro(uint32_t* top, uint32_t* bot, double t)
 	{

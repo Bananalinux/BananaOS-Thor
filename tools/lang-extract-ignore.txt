@@ -77,3 +77,10 @@ running: {slot}, default: {value}
 # handheld names put into other lines
 RG DS Plus
 RG DS
+Game page > Achievements
+# the AYN Thor's pages: their log lines (Settings::log), never on screen
+lock open: {lkMode}
+backup restore {f}{ok}
+: done
+: failed
+, counting

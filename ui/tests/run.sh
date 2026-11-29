@@ -43,8 +43,15 @@ make -s -C "$HERE" tests/gba-rom-test >/dev/null && BANANA_GBA_GUIDE="$HERE/../s
 make -s -C "$HERE" tests/gba-exp-test >/dev/null && "$HERE/tests/gba-exp-test" 2> "$OUT/gba-exp-test.log" || { echo "FAIL the GBA companion's expansion hacks: $(grep FAIL "$OUT/gba-exp-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/nds-romfile-test >/dev/null && "$HERE/tests/nds-romfile-test" 2> "$OUT/nds-romfile-test.log" || { echo "FAIL the DS companion's zipped games: $(grep FAIL "$OUT/nds-romfile-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/nds-logic-test >/dev/null && "$HERE/tests/nds-logic-test" 2> "$OUT/nds-logic-test.log" || { echo "FAIL the DS companion's advice: $(grep FAIL "$OUT/nds-logic-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/raster-test >/dev/null && "$HERE/tests/raster-test" 2> "$OUT/raster-test.log" || { echo "FAIL rnds' picture fitting: $(grep FAIL "$OUT/raster-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/soft-keep-test >/dev/null && "$HERE/tests/soft-keep-test" 2> "$OUT/soft-keep-test.log" || { echo "FAIL the software backend's kept rows: $(grep FAIL "$OUT/soft-keep-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/soft-base-test >/dev/null && "$HERE/tests/soft-base-test" 2> "$OUT/soft-base-test.log" || { echo "FAIL the software backend's background copy: $(grep FAIL "$OUT/soft-base-test.log" | head -3)"; fail=1; }
+# the layer over a video (the draws over a playing video composed once): within rounding of drawing them each frame,
+# exact under one see-through draw, never stale when a draw over the video changes
+make -s -C "$HERE" tests/soft-layer-test >/dev/null && "$HERE/tests/soft-layer-test" 2> "$OUT/soft-layer-test.log" || { echo "FAIL the software backend's layer over a video: $(grep FAIL "$OUT/soft-layer-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/gba-live-test >/dev/null && "$HERE/tests/gba-live-test" 2> "$OUT/gba-live-test.log" || { echo "FAIL the GBA companion's state: $(grep FAIL "$OUT/gba-live-test.log" | head -3)"; fail=1; }
+# a compositor window's present whole on a new surface and after an expose or the wake from under an app (presentfull.h)
+make -s -C "$HERE" tests/presentfull-test >/dev/null && "$HERE/tests/presentfull-test" 2> "$OUT/presentfull-test.log" || { echo "FAIL the windows' whole presents: $(grep FAIL "$OUT/presentfull-test.log" | head -3)"; fail=1; }
 # the left stick as a d-pad: its deadzone and hysteresis
 make -s -C "$HERE" tests/sheet-test >/dev/null && "$HERE/tests/sheet-test" > /dev/null 2> "$OUT/sheet-test.log" || { echo "FAIL the quick menu's sheet: $(head -3 "$OUT/sheet-test.log")"; fail=1; }
 make -s -C "$HERE" tests/input-test >/dev/null && "$HERE/tests/input-test" 2> "$OUT/input-test.log" || { echo "FAIL the stick: $(grep FAIL "$OUT/input-test.log" | head -3)"; fail=1; }
@@ -77,7 +84,7 @@ TO=$OUT/thor-oled-data; rm -rf "$TO"; cp -r "$FX/data" "$TO"; echo "setup 2" > "
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-oled-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-    --roms "$FX/roms" --data "$TO" --script "splash boot 1390 1; home 0; wait 2400; shot home; press a; wait 2400; shot lib; press b; press start; shot settings; press b; gamepanel 1 $FX/roms/nds/Peel Quest.nds; gshot panel; gdown 340 280; gshot panel-quit; section Display & sound; press down; press down; press down; press down; settle; shot split" \
+    --roms "$FX/roms" --data "$TO" --script "splash boot 1390 1; home 0; wait 2400; shot home; press a; wait 2400; shot lib; press b; press start; shot settings; press b; gamepanel 1 $FX/roms/nds/Peel Quest.nds; gshot panel; gdown 340 280; gshot panel-quit; section Display & sound; rowkey theme; settle; shot split" \
     2> "$OUT/thor-oled.log" || { echo "FAIL thor-oled: banana-ui exited $?"; fail=1; }
 # the tabs home: on with the Thor OLED theme on a Thor; the same theme on any other board keeps the home view (the RG DS
 # never gets it)
@@ -105,8 +112,34 @@ BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     { echo "FAIL thor-art: banana-ui exited $?"; fail=1; }
 artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
 set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
-set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 90 ] && [ "$(convert "$OUT/thor-art-tall-bot.png" -format '%[fx:int(255*p{530,540}.g)]' info:)" -gt 100 ] ||
-    { echo "FAIL thor-art: a tall cover's tile is as wide as a square one ($*)"; fail=1; }
+# (a tile is its system's box's shape, the same for every game of the list, the cover fitted to it - not the cover's own
+# shape, which made the tiles change size at every step, the owner's Thor 2026-11-23: the tall cover fills the tile's
+# whole width, and the wide one's window below is as tall as the tall one's)
+set -- $(artpx tall 530 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: a tall cover doesn't fill its tile's width, the system's box's ($*)"; fail=1; }
+set -- $(artpx tall 620 470); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover's window doesn't start where the system's box's does ($*)"; fail=1; }
+# a game's start lets go of what the menu can make again (letGoForGame, the "trim" op): the boxes and texts, and the
+# pictures not on the screens (those on them stay: the menu comes back as it was, not with its covers popping in) - so
+# the screens drawn after it are the same pixels as before it
+# (the resting game's box sways from poses a worker draws: three real seconds and a frame first, so every pose is made
+# before the first picture; otherwise one finished between the two pictures and the top screen changed, about one run in six)
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+"$HERE/banana-ui" --headless "$OUT/thor-trim-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+    --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; frame; press right; wait 1200; frame; press right; wait 1200; sleep 3000; frame; shot pre; mem; trim; mem; shot post" \
+    2> "$OUT/thor-trim.log" || { echo "FAIL thor-trim: banana-ui exited $?"; fail=1; }
+trimmed=$(grep -o 'layout images [0-9]*.*texts [0-9]*' "$OUT/thor-trim.log" | sed -E 's/layout images ([0-9]+).*shapes ([0-9]+).*texts ([0-9]+)/\1 \2 \3/' | tr '\n' ' ')
+set -- $trimmed
+[ $# -eq 6 ] && [ "$4" -lt "$1" ] && [ "$4" -gt 0 ] && [ "$5" -eq 0 ] && [ "$6" -eq 0 ] ||
+    { echo "FAIL thor-trim: images/shapes/texts before and after: $trimmed"; fail=1; }
+# (and that memory back to the system, not kept free in the allocator's arenas: the process' own memory drops - 69 to
+# 40 MB here when it's given back, 69 to 69 when it was kept)
+anon=$(grep -o 'anon [0-9]* MB' "$OUT/thor-trim.log" | sed 's/[^0-9]//g' | tr '\n' ' ')
+set -- $anon
+[ $# -eq 2 ] && [ "$2" -le $(($1 - 10)) ] || { echo "FAIL thor-trim: the memory let go of wasn't given back (anon MB before and after: $anon)"; fail=1; }
+for sc in top bot; do
+    [ "$(compare -metric AE "$OUT/thor-trim-pre-$sc.png" "$OUT/thor-trim-post-$sc.png" null: 2>&1 | cut -d" " -f1)" = 0 ] ||
+        { echo "FAIL thor-trim: the $sc screen changed after letting go"; fail=1; }
+done
 # the top screen behind the selected game (the tabs home): its screenshot, dimmed, over the whole screen (Banana Kart DS
 # has one: green in media/screenshot), where a game without one has black
 mkdir -p "$TA/roms/nds/media/screenshot"; convert -size 256x192 xc:'#20c040' "$TA/roms/nds/media/screenshot/Banana Kart DS.png" 2>/dev/null
@@ -130,22 +163,67 @@ set -- $(convert "$OUT/thor-es-sel-top.png" -format "%[fx:int(255*p{1800,540}.r)
 [ "${2:-0}" -gt 40 ] && [ "${2:-0}" -gt $(( ${1:-0} + 20 )) ] || { echo "FAIL thor-es: EmulationStation's -image screenshot isn't behind the game ($*)"; fail=1; }
 set -- $(convert "$OUT/thor-es-sel-bot.png" -format "%[fx:int(255*p{620,480}.r)] %[fx:int(255*p{620,480}.g)]" info: 2>/dev/null)
 [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -lt 80 ] && { echo "FAIL thor-es: the -marquee logo was taken for the box ($*)"; fail=1; }
-set -- $(artpx wide 620 460); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: a wide cover's window is as tall as a square one ($*)"; fail=1; }
+# the selected game's box in 3D (Thor OLED's box3d element, box3d.cpp): a DS game's blue cover (a DS case's front is
+# wider than tall) on a DS case, its black plastic frame round it (a few per cent of the case's area dark grey); a
+# system with no case known (Commodore 64): the flat cover, no frame; a ready-made render (images/X-box3d.png, transparent round it) drawn as it is
+TB=$OUT/thor-box; rm -rf "$TB"; mkdir -p "$TB/data" "$TB/roms/nds/media/box" "$TB/roms/c64/media/box" "$TB/roms/nds/images"
+cp -r "$FX/data/." "$TB/data/"; echo "setup 2" > "$TB/data/setup-done"; echo "theme = user:thor-oled" >> "$TB/data/settings.conf"
+head -c 4096 /dev/zero > "$TB/roms/nds/A Blue Case.nds"; head -c 4096 /dev/zero > "$TB/roms/nds/B Ready Box.nds"; head -c 1024 /dev/zero > "$TB/roms/c64/Flat Disk.d64"
+convert -size 566x500 xc:'#2828c8' "$TB/roms/nds/media/box/A Blue Case.png" 2>/dev/null
+convert -size 500x566 xc:'#2828c8' "$TB/roms/c64/media/box/Flat Disk.png" 2>/dev/null
+convert -size 400x400 xc:none -fill '#20c040' -draw 'rectangle 100,60 300,340' "$TB/roms/nds/images/B Ready Box-box3d.png" 2>/dev/null
+# (each shot twice, 400 ms apart: a box3d element holds the last game's box and fades the new one in)
+BANANA_BOARD=thor BANANA_THEMES="${THOR_BOX_THEMES:-$HERE/../system/rootfs/usr/share/banana/themes}" "$HERE/banana-ui" --headless "$OUT/thor-box-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TB/roms" --data "$TB/data" \
+    --script "home 0; wait 2400; shot case; press right; wait 1200; shot pre; wait 400; shot ready; press r; wait 1200; shot pre2; wait 400; shot flat" 2> "$OUT/thor-box.log" ||
+    { echo "FAIL thor-box: banana-ui exited $?"; fail=1; }
+boxgrey() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(r>0.45 && abs(r-b)<0.1) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
+boxblue() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(b>0.4 && b>r+0.25) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
+boxframe() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(max(r,max(g,b))<0.2 && abs(r-b)<0.05 && abs(r-g)<0.05) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
+g=$(boxframe case); [ "${g:-0}" -ge 15 ] && [ "${g:-0}" -le 120 ] && [ "$(boxblue case)" -ge 500 ] ||
+    { echo "FAIL thor-box: the DS game's cover isn't on a 3D DS case (frame $g/1000, blue $(boxblue case)/1000)"; fail=1; }
+[ "$(boxgrey flat)" -le 2 ] && [ "$(boxframe flat)" -le 2 ] && [ "$(boxblue flat)" -ge 600 ] || { echo "FAIL thor-box: a Commodore 64 cover isn't the flat one ($(boxgrey flat) $(boxframe flat) $(boxblue flat))"; fail=1; }
+set -- $(convert "$OUT/thor-box-ready-top.png" -format "%[fx:int(255*p{460,620}.r)] %[fx:int(255*p{460,620}.g)]" info: 2>/dev/null)
+[ "${2:-0}" -gt 150 ] && [ "${1:-255}" -lt 80 ] || { echo "FAIL thor-box: the ready-made images/X-box3d.png isn't drawn ($*)"; fail=1; }
+# the box's sway (Thor OLED's box3d "sway" / "bob"): resting on the DS game its 6 poses are made (4 degrees each way, 1.4
+# apart) and the box moves (two moments a second and a half apart differ in its area, a little: it is still the blue
+# case); a ready-made render doesn't sway, and the last game's poses are let go of when the selection leaves it
+# (Thor OLED's own box no longer sways - a turned box is another width, the owner's GBA list seemed to change size,
+# 2026-11-23 -: the sway is checked on a copy of the theme with it on, 4 degrees over 7 s, so a theme can still have it)
+SWT=$OUT/sway-themes; rm -rf "$SWT"; cp -r "${THOR_BOX_THEMES:-$HERE/../system/rootfs/usr/share/banana/themes}" "$SWT"
+sed -i 's/"sway": 0, "bob"/"sway": 4, "swayPeriod": 7000, "bob"/' "$SWT/thor-oled.json"
+grep -q '"sway": 4' "$SWT/thor-oled.json" || echo "FAIL thor-sway: the theme copy has no sway to check (Thor OLED's box3d line changed?)"
+S=""; for i in $(seq 15); do S="$S wait 100; frame;"; done
+BANANA_BOARD=thor BANANA_THEMES="$SWT" "$HERE/banana-ui" --headless "$OUT/thor-sway-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TB/roms" --data "$TB/data" \
+    --script "home 0; wait 2400; frame; $S mem; shot s1; $S shot s2; press right; wait 1200; frame; wait 1200; frame; $S mem" 2> "$OUT/thor-sway.log" ||
+    { echo "FAIL thor-sway: banana-ui exited $?"; fail=1; }
+poses=$(grep -o 'sway poses [0-9]*' "$OUT/thor-sway.log" | awk '{print $3}' | tr '\n' ' ')
+set -- $poses; [ "${1:-}" = 6 ] && [ "${2:-}" = 0 ] || { echo "FAIL thor-sway: sway poses resting on the case, then on the ready-made render: $poses (want 6, 0)"; fail=1; }
+moved=$(compare -metric AE -fuzz 6% "$OUT/thor-sway-s1-top.png[600x616+160+176]" "$OUT/thor-sway-s2-top.png[600x616+160+176]" null: 2>&1 | sed 's/ .*//')
+swblue() { convert "$OUT/thor-sway-$1-top.png" -crop 600x616+160+176 +repage -fx "(b>0.4 && b>r+0.25) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
+[ "${moved%.*}" -gt 2000 ] 2>/dev/null && [ "$(swblue s2)" -ge 450 ] && [ "$(swblue s1)" -ge 450 ] ||
+    { echo "FAIL thor-sway: the box doesn't sway, or isn't the case any more ($moved px moved, blue $(swblue s1) $(swblue s2)/1000)"; fail=1; }
+set -- $(artpx wide 620 470); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: a wide cover's window is lower than the tall cover's: one list, two tile sizes ($*)"; fail=1; }
+set -- $(artpx wide 620 440); [ "${2:-255}" -lt 120 ] || { echo "FAIL thor-art: the window reaches above the system's box's shape ($*)"; fail=1; }
 set -- $(artpx wide 620 560); [ "${2:-0}" -gt 150 ] || { echo "FAIL thor-art: the wide JPEG cover isn't in its window ($*)"; fail=1; }
 # the screensaver (the Thor's OLED panels): Thor OLED has saver screens, the logos fall (two moments differ), and the
 # RG DS's own theme has none (the main loop then never starts it)
+# (compare prints a count of a million or more as "2.0736e+06": awk reads it whole, where cutting at the dot left "2")
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/thor-saver-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TA/roms" --data "$TA/data" \
     --script "home 0; wait 300; saver on; wait 16; shot a; wait 1500; shot b; saver off; wait 16; shot c" 2> "$OUT/thor-saver.log" || { echo "FAIL thor-saver: banana-ui exited $?"; fail=1; }
 grep -q 'saver on: shown' "$OUT/thor-saver.log" || { echo "FAIL thor-saver: Thor OLED's saver screens weren't shown"; fail=1; }
 for sc in top bot; do
-    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 5000 ] 2>/dev/null ||
         { echo "FAIL thor-saver: the $sc screen's logos don't move"; fail=1; }
     awk "BEGIN { exit !($(convert "$OUT/thor-saver-a-$sc.png" -fill white +opaque black -format '%[fx:mean]' info: 2>/dev/null || echo 0) > 0.01) }" ||
         { echo "FAIL thor-saver: the $sc screen has no logos"; fail=1; }
 done
-[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | awk '{ printf "%d", $1 }')" -gt 5000 ] 2>/dev/null ||
     { echo "FAIL thor-saver: the menu didn't come back after it"; fail=1; }
 "$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"
@@ -169,8 +247,10 @@ cols = ["#c85a3c", "#5a8cf0", "#f27fb2", "#4cc38a", "#f0b429"]
 ach = {}
 for i in range(14):
     name = "9%04d" % i
-    a = {"BadgeName": name, "Title": "Lap %d" % i, "DisplayOrder": i, "Points": 5 + i}
+    a = {"BadgeName": name, "Title": "Lap %d" % i, "DisplayOrder": i, "Points": 5 + i,
+         "Description": "Finish lap %d of the Peel Cup without touching a wall, in first place, before the banana timer runs out." % i}
     if i < 5: a["DateEarned"] = "2026-11-%02d 10:00:00" % (i + 1)
+    if i == 4: a["DateEarnedHardcore"] = a["DateEarned"]
     ach[str(1000 + i)] = a
     subprocess.run(["convert", "-size", "64x64", "xc:" + cols[(4 - i) % 5] if i < 5 else "xc:#3c3c3c", ru + "/data/ra/badges/%s.png" % name], stderr=subprocess.DEVNULL)
     subprocess.run(["convert", "-size", "64x64", "xc:#3c3c3c", ru + "/data/ra/badges/%s_lock.png" % name], stderr=subprocess.DEVNULL)
@@ -179,13 +259,105 @@ PY
     BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/ra-ui-" --size 1440x1080 \
         --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$RU/roms" --data "$RU/data" \
-        --script "home 0; wait 300; shot a; sleep 500; wait 1300; shot b" 2> "$OUT/ra-ui.log" || { echo "FAIL ra-ui: banana-ui exited $?"; fail=1; }
+        --script "home 0; wait 300; shot a; sleep 500; wait 2000; shot b" 2> "$OUT/ra-ui.log" || { echo "FAIL ra-ui: banana-ui exited $?"; fail=1; }
     px() { convert "$OUT/ra-ui-b-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
     set -- $(px 856 850); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-ui: the newest earned badge isn't first ($*)"; fail=1; }
     set -- $(px 1608 850); [ "${1:-0}" -lt 90 ] && [ "${1:-0}" -gt 10 ] || { echo "FAIL ra-ui: a locked badge isn't grey after the earned ones ($*)"; fail=1; }
+    # (the badges pop in 1 s after the selection rests, left to right: none yet at 0.3 s)
+    pxa() { convert "$OUT/ra-ui-a-top.png" -format "%[fx:int(255*p{$1,$2}.r)] %[fx:int(255*p{$1,$2}.g)] %[fx:int(255*p{$1,$2}.b)]" info: 2>/dev/null; }
+    set -- $(pxa 856 850); [ "${1:-255}" -lt 100 ] || { echo "FAIL ra-ui: the badges are up at once, not 2 s in ($*)"; fail=1; }
+    # the whole list (the Achievements page, from the same answers): X on the game, its first row Achievements, A opens
+    # it: 5 of 14, the unlocked newest first, then the locked in the set's order, as many rows a page as fit down to the
+    # button hints on the Thor's bottom screen (7: the owner, 2026-11-19 - it showed five over a third of it empty);
+    # DOWN, L / R a page (the last page ends on the last row), a tap on a row picks it, the seventh's too (under where
+    # a touch is kept above the hints); B back to the game page, B again closed; and from the home screen, a tap on the
+    # trophy button under the shelf opens it straight away (shots: $OUT/ra-page-*.png)
+    ra_run() {
+        n=$1; scr=$2; shift 2
+        env BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_RA_MEDIA=http://127.0.0.1:9 "$@" "$HERE/banana-ui" --headless "$OUT/ra-$n-" --size 1440x1080 \
+            --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+            --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$RD/roms" --data "$RD/data" --script "$scr" 2> "$OUT/ra-$n.log" ||
+            { echo "FAIL ra-$n: banana-ui exited $?"; fail=1; }
+    }
+    ra_check() { grep -qF -- "$2" "$OUT/ra-$1.log" || { echo "FAIL ra-$1: no '$2' ($(grep -E 'achstate|achievements' "$OUT/ra-$1.log" | tr '\n' ' ' | cut -c1-400))"; fail=1; }; }
+    RD=$RU; touch "$RD"/data/ra/*.json	# (the answers kept just now: no asking again)
+    ra_run page "home 0; wait 300; sleep 500; wait 2000; press x; shot game; press a; achstate 3000; shot list; press down; press r; achstate; shot locked; \
+        press r; achstate; press r; achstate; press l; achstate; shot back; touch 1 320 190; achstate; shot tap; touch 1 320 400; achstate; \
+        press b; achstate; press b; achstate; \
+        shot home2; touch 1 322 478; achstate 3000; shot touch"
+    ra_check page "achstate: ok 14 5 0 0 rows=Lap 4*|Lap 3*|Lap 2*|Lap 1*|Lap 0*|Lap 5|Lap 6"
+    ra_check page "achstate: ok 14 5 8 7 rows=Lap 7|Lap 8|Lap 9|Lap 10|Lap 11|Lap 12|Lap 13"
+    ra_check page "achstate: ok 14 5 13 7 rows="
+    ra_check page "achstate: ok 14 5 6 0 rows=Lap 4*|Lap 3*|Lap 2*|Lap 1*|Lap 0*|Lap 5|Lap 6"
+    ra_check page "achstate: ok 14 5 2 0 rows="
+    [ "$(grep -c 'achstate: ok 14 5 6 0 ' "$OUT/ra-page.log")" = 2 ] || { echo "FAIL ra-page: a tap on the seventh row didn't pick it"; fail=1; }
+    [ "$(grep -c 'achstate: closed' "$OUT/ra-page.log")" = 2 ] || { echo "FAIL ra-page: B didn't go back to the game page, then out"; fail=1; }
+    ra_check page "achievements 0: ok 14 5 0 0"
+    pxp() { convert "$OUT/ra-$1.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.g)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
+    # (the newest one's badge, orange, on the first row and in full on the top screen; a locked row's grey _lock badge)
+    set -- $(pxp page-list-bot 122 188); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-page: the first row isn't the newest unlocked ($*)"; fail=1; }
+    set -- $(pxp page-list-top 232 527); [ "${1:-0}" -gt 150 ] && [ "${3:-255}" -lt 100 ] || { echo "FAIL ra-page: the picked one's badge isn't on the top screen ($*)"; fail=1; }
+    set -- $(pxp page-locked-bot 122 306); [ "${1:-0}" -gt 20 ] && [ "${1:-0}" -lt 90 ] && [ "${1:-0}" = "${3:-x}" ] || { echo "FAIL ra-page: a locked row's badge isn't grey ($*)"; fail=1; }
+    # the list down to the button hints: under its last row (x 620, the rows' middle) no room for another (a row and
+    # its gap: 118 px of the 1080) before the hints' top (x 150, the Back chip), and a gap between them
+    python3 - "$OUT/ra-page-list-bot.png" <<'PY' || { echo "FAIL ra-page: the list doesn't reach down to the button hints"; fail=1; }
+import subprocess, sys
+w, h = 1240, 1080
+raw = subprocess.run(["convert", sys.argv[1], "-depth", "8", "rgb:-"], capture_output=True).stdout
+assert len(raw) == w * h * 3, len(raw)
+lit = lambda x, y: max(raw[(y * w + x) * 3:(y * w + x) * 3 + 3]) > 8
+bottom = next(y for y in range(h - 1, 0, -1) if lit(150, y))
+chips = next(y for y in range(bottom, 0, -1) if not lit(150, y)) + 1
+last = max(y for y in range(140, chips) if lit(620, y))
+print("list ends", last, "hints at", chips, file=sys.stderr)
+assert 8 <= chips - last < 118, (last, chips)
+PY
+    # a game RetroAchievements doesn't know (no hash or name in the console's list): the page says so
+    RN=$OUT/ra-noset; rm -rf "$RN"; cp -r "$RU" "$RN"; rm -f "$RN"/data/ra/game-*.json "$RN"/data/ra/hashes.tsv
+    echo '[{"ID": 778, "Title": "Another Game", "Hashes": ["00000000000000000000000000000000"]}]' > "$RN/data/ra/list-18.json"
+    RD=$RN; ra_run noset "home 0; wait 300; press x; press a; achstate 3000; shot none"
+    ra_check noset "achstate: noset 0 0 0 0"
+    # the badges load as their rows show, never the whole list's: 30 achievements, none of their badges on the card, a
+    # stand-in for the badge server (BANANA_RA_MEDIA; a cyan picture for every one). The top screen's 12 come with the
+    # game's answer; on the page's third page (the Thor's 7 rows a page: rows 14-20) 14 to 20 are fetched and drawn,
+    # 21-29 never asked for (the pages drawn before a key, as on the handheld: the rows a page as the screen has them)
+    RL=$OUT/ra-lazy; rm -rf "$RL"; cp -r "$RU" "$RL"; rm -f "$RL"/data/ra/badges/*
+    python3 - "$RL" <<'PY'
+import json, sys
+ach = {}
+for i in range(30):
+    a = {"BadgeName": "8%04d" % i, "Title": "Peel %d" % i, "DisplayOrder": i, "Points": 5, "Description": "Peel number %d." % i}
+    if i < 3: a["DateEarned"] = "2026-11-%02d 10:00:00" % (i + 1)
+    ach[str(2000 + i)] = a
+json.dump({"ID": 777, "Title": "Banana Kart DS", "Achievements": ach}, open(sys.argv[1] + "/data/ra/game-777.json", "w"))
+PY
+    convert -size 64x64 xc:'#00c8c8' "$RL/badge.png" 2>/dev/null
+    python3 -I -c '
+import http.server, sys
+png = open(sys.argv[1], "rb").read()
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        open(sys.argv[2], "a").write(self.path + "\n")
+        self.send_response(200 if self.path.startswith("/Badge/") else 404); self.end_headers()
+        if self.path.startswith("/Badge/"): self.wfile.write(png)
+    def log_message(self, *a): pass
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[3], "w").write(str(s.server_address[1]))
+s.serve_forever()' "$RL/badge.png" "$RL/asked.log" "$RL/port" & RLPID=$!
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$RL/port" ] && break; sleep 0.2; done
+    # (page 3 drawn once as it opens - page3a - so its badges are asked for then: a headless sleep doesn't draw, and the
+    # badges were only asked for after it, at the picture, the last one racing it)
+    RD=$RL; ra_run lazy "home 0; wait 300; sleep 500; wait 2000; sleep 1500; press x; shot game; press a; achstate 3000; shot page1; press r; shot page2; press r; achstate; shot page3a; sleep 1500; achstate; shot page3" \
+        BANANA_RA_MEDIA="http://127.0.0.1:$(cat "$RL/port" 2>/dev/null)"
+    kill $RLPID 2>/dev/null; wait $RLPID 2>/dev/null || true	# (killed: 143, not a failure under set -e)
+    ra_check lazy "achstate: ok 30 3 14 14 rows=Peel 14|Peel 15|Peel 16|Peel 17|Peel 18|Peel 19|Peel 20"
+    for i in 14 17 20; do [ -s "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] || { echo "FAIL ra-lazy: row $i's badge wasn't fetched as it showed"; fail=1; }; done
+    for i in 21 22 25 29; do [ -e "$RL/data/ra/badges/8$(printf %04d $i)_lock.png" ] && { echo "FAIL ra-lazy: badge $i was fetched without its row showing"; fail=1; }; done
+    grep -qv '^/Badge/8[0-9]*\(_lock\)\?\.png$' "$RL/asked.log" && { echo "FAIL ra-lazy: asked the stand-in for $(grep -v '^/Badge/' "$RL/asked.log" | head -2)"; fail=1; }
+    set -- $(pxp lazy-page3-bot 122 306); [ "${1:-255}" -lt 60 ] && [ "${2:-0}" -gt 150 ] || { echo "FAIL ra-lazy: a fetched badge isn't drawn on its row ($*)"; fail=1; }
 else echo "FAIL ra-ui: no hash for the fixture's DS game"; fail=1; fi
 grep -qx 'theme = user:thor-oled' "$TO/settings.conf" || { echo "FAIL thor-oled: the Thor's settings.conf has $(grep '^theme' "$TO/settings.conf")"; fail=1; }
-grep -q 'theme' "$OUT/thor-oled.log" && { echo "FAIL thor-oled: $(grep -m2 theme "$OUT/thor-oled.log")"; fail=1; }
+grep -v 'rowkey theme: selected' "$OUT/thor-oled.log" | grep -q 'theme' && { echo "FAIL thor-oled: $(grep -v 'rowkey theme: selected' "$OUT/thor-oled.log" | grep -m2 theme)"; fail=1; }
 grep -q 'splash boot at 1390 ms' "$OUT/thor-oled.log" || { echo "FAIL thor-oled: no boot animation at the Thor's shapes ($(grep -m1 splash "$OUT/thor-oled.log"))"; fail=1; }
 if command -v identify >/dev/null; then
     for v in home lib settings panel boot; do
@@ -245,11 +417,11 @@ thorVariant thor-rainbow "Thor Rainbow" '$1 > 195 && $2 > 185 && $3 > 150 && $3 
 TV=$OUT/thor-accent-data; rm -rf "$TV"; cp -r "$FX/data" "$TV"; echo "setup 2" > "$TV/setup-done"
 [ ! -f "$TV/settings.conf" ] || sed -i '/^theme *=/d; /^accent *=/d' "$TV/settings.conf"
 printf 'theme = user:thor-rainbow\naccent = blue\n' >> "$TV/settings.conf"
-thorAccent() {	# <script>: the Theme row (Display & sound's fifth) moved
+thorAccent() {	# <script>: the Theme row (found by its key: the rows above it differ by board) moved
     BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
     "$HERE/banana-ui" --headless "$OUT/thor-accent-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
         --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-        --roms "$FX/roms" --data "$TV" --script "home 0; section Display & sound; press down; press down; press down; press down; $1" 2>> "$OUT/thor-accent.log" || { echo "FAIL thor accent: banana-ui exited $?"; fail=1; }
+        --roms "$FX/roms" --data "$TV" --script "home 0; section Display & sound; rowkey theme; $1" 2>> "$OUT/thor-accent.log" || { echo "FAIL thor accent: banana-ui exited $?"; fail=1; }
 }
 : > "$OUT/thor-accent.log"
 thorAccent "press right"
@@ -278,6 +450,21 @@ fi
 # the AYN Thor's own setup slides (Controls, Home server, Steam), Settings > System > Accounts, the quick menu and the
 # Thor OLED theme's fades
 . "$HERE/tests/setup-thor.sh"
+# the background apps (Discord while a game is played): the apps tool on its own, then the quick menu's Running tile
+sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
+. "$HERE/tests/thor-apps.sh"
+# Settings rows on ROCKNIX (the Thor's sideload): the ones that do nothing there left out, the Thor's own hotkeys
+. "$HERE/tests/thor-rows.sh"
+# Settings > System > Updates there: packages from the card, Previous version
+. "$HERE/tests/thor-updates.sh"
+. "$HERE/tests/thor-power.sh"
+# the game launch animation on the Thor (on, skipped, off)
+. "$HERE/tests/thor-launch.sh"
+# the Friends page (Steam friends, the sign-in from it, Discord's row) and the status bar's friends icon
+. "$HERE/tests/thor-friends.sh"
+. "$HERE/tests/thor-rescan.sh"
+# the Thor against Android (docs/THOR-VS-ANDROID.md): each stream's checks in a script of its own
+for thorx in a b c d smoke; do . "$HERE/tests/thor-$thorx.sh"; done
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options
 # rocknix-options lists from es_systems.cfg / es_features.cfg; a game's emulator and ratio, then the system's emulator,
 # kept in ROCKNIX's settings as EmulationStation keeps them
@@ -297,18 +484,110 @@ grep -qxF 'gba["Zelda.gba"].emulator=retroarch' "$RX/system.cfg" && grep -qxF 'g
 rxrun "lib 0 0; press x; press right; press down; press left; shot system; press a"
 grep -qxF 'gba.emulator=retroarch' "$RX/system.cfg" && grep -qxF 'gba.core=mgba' "$RX/system.cfg" \
     || { echo "FAIL rocknix game page: the system's emulator: $(tr '\n' ' ' < "$RX/system.cfg" 2>/dev/null)"; fail=1; }
+# Settings > Other systems as ROCKNIX's frontend (BANANA_ROCKNIX): the rows ROCKNIX has an equal of (RetroAchievements,
+# Quick resume, and Picture & sound's Shader, Screen border and Audio latency) show and set its global settings in
+# system.cfg (rocknix-options set global -), which setsettings.sh turns into RetroArch's at each game's start; the rows
+# only BananaOS's own launchers read (Screen, Frontend, Emulators, Buttons, VSync) are hidden there and only there
+printf 'global.autosave=1\nglobal.retroachievements.hardcore=0\nglobal.shaderset=zfast_crt_standard.glslp\nglobal.bezel=thebezelproject\nsnes.ratio=4/3\n' > "$RX/system.cfg"
+# rxo <name> <rocknix 1|0> <script>: banana-ui on the ROCKNIX fixtures, with BANANA_ROCKNIX or without; its log in $OUT/rxo-<name>.log
+rxo() {
+    if [ "$2" = 1 ]; then rxe="BANANA_ROCKNIX=1"; else rxe="-u BANANA_ROCKNIX"; fi
+    env $rxe BANANA_ROCKNIX_OPTIONS="$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" ROCKNIX_SETTINGS="$RX/system.cfg" \
+        ROCKNIX_LOCK="$RX/lock" ROCKNIX_ES_SYSTEMS="$HERE/../rocknix/tests/es_systems.cfg" ROCKNIX_ES_FEATURES="$HERE/../rocknix/tests/es_features.cfg" \
+        "$HERE/banana-ui" --headless "$OUT/rxo-$1-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$RX/systems.conf" \
+        --roms "$RX/roms" --data "$RX/data" --script "$3" 2> "$OUT/rxo-$1.log" || { echo "FAIL rocknix other systems: banana-ui exited $? ($1)"; fail=1; }
+}
+# rxorows <name> <rocknix 1|0> <section>: the section's rows, "label|key|file|value" a line, in $OUT/rxo-<name>.rows
+rxorows() {
+    s="section $3"; i=0
+    while [ $i -lt 16 ]; do s="$s; rowstate; press down"; i=$((i + 1)); done
+    rxo "$1" "$2" "$s"
+    sed -n 's/.*rowstate: row sel=[0-9]* [^|]*|//p' "$OUT/rxo-$1.log" | awk '!seen[$0]++' > "$OUT/rxo-$1.rows"
+}
+rxorows ros 1 "Other systems"; rxorows rps 1 "Picture & sound"; rxorows dos 0 "Other systems"; rxorows dps 0 "Picture & sound"
+rxohas() { grep -q "^$2|" "$OUT/rxo-$1.rows" || { echo "FAIL rocknix other systems: no $2 row in $1: $(cut -d'|' -f1 "$OUT/rxo-$1.rows" | tr '\n' ',')"; fail=1; }; }
+rxonot() { if grep -q "^$2|" "$OUT/rxo-$1.rows"; then echo "FAIL rocknix other systems: a $2 row in $1 (hidden on ROCKNIX)"; fail=1; fi; }
+for r in Screen Frontend Emulators Buttons; do rxonot ros "$r"; done
+rxonot rps VSync
+for r in Screen Frontend Buttons RetroAchievements "Quick resume"; do rxohas dos "$r"; done
+for r in Shader "Screen border" VSync "Audio latency"; do rxohas dps "$r"; done
+# (the RG DS's rows as before: Banana's own files)
+grep -q '^Shader|ra_shader|.*settings.conf|' "$OUT/rxo-dps.rows" && grep -q '^Quick resume|savestate_auto_save|/data/retroarch/retroarch.cfg|' "$OUT/rxo-dos.rows" ||
+    { echo "FAIL rocknix other systems: the RG DS's rows changed: $(tr '\n' ' ' < "$OUT/rxo-dos.rows") $(tr '\n' ' ' < "$OUT/rxo-dps.rows")"; fail=1; }
+# ROCKNIX's values read back: "label|value"
+rxoval() { v=$(grep "^$2|" "$OUT/rxo-$1.rows" | head -n 1 | cut -d'|' -f4); [ "$v" = "$3" ] || { echo "FAIL rocknix other systems: $2 shows '$v' (system.cfg: $3)"; fail=1; }; }
+rxoval ros "Quick resume" On; rxoval ros RetroAchievements Softcore
+rxoval rps Shader CRT; rxoval rps "Screen border" On; rxoval rps "Audio latency" "Default (64 ms)"
+# each one changed (right): its global key in system.cfg
+# rxoset <rows name> <section> <label> <expected line>
+rxoset() {
+    n=$(grep -n "^$3|" "$OUT/rxo-$1.rows" | head -n 1 | cut -d: -f1)
+    [ -n "$n" ] || return 0	# (reported above)
+    s="section $2"; i=1
+    while [ $i -lt "$n" ]; do s="$s; press down"; i=$((i + 1)); done
+    rxo set 1 "$s; rowstate; press right; rowstate"
+    grep -qxF "$4" "$RX/system.cfg" || { echo "FAIL rocknix other systems: $3 changed, no '$4' in system.cfg: $(tr '\n' ' ' < "$RX/system.cfg")"; fail=1; }
+}
+rxoset ros "Other systems" "Quick resume" 'global.autosave=0'
+rxoset ros "Other systems" RetroAchievements 'global.retroachievements.hardcore=1'
+rxoset rps "Picture & sound" Shader 'global.shaderset=sharp-bilinear-simple.glslp'
+rxoset rps "Picture & sound" "Screen border" 'global.bezel=none'
+rxoset rps "Picture & sound" "Audio latency" 'global.audiolatency=128'
+grep -qxF 'snes.ratio=4/3' "$RX/system.cfg" || { echo "FAIL rocknix other systems: a system's own setting was lost"; fail=1; }
+# (a shader picked in EmulationStation, not one of the row's: shown as it is, and kept while the row isn't changed)
+printf 'global.shaderset=crt-pi.glslp\n' > "$RX/system.cfg"
+rxorows rps2 1 "Picture & sound"; rxoval rps2 Shader crt-pi.glslp
+grep -qxF 'global.shaderset=crt-pi.glslp' "$RX/system.cfg" || { echo "FAIL rocknix other systems: EmulationStation's shader lost by opening the page"; fail=1; }
 # banana-ui as ROCKNIX's frontend: the systems from its es_systems.cfg, and the menu under sway on the Thor's two
 # outputs (the SDL display; skipped without sway, grim or a banana-ui built with SDL=1)
 sh "$HERE/../rocknix/tests/run.sh" || fail=1
 sh "$HERE/tests/sway-test.sh" || fail=1
 # the Thor button under sway: the menu over the frozen game and back, the quick menu over the bottom while it plays
 sh "$HERE/../rocknix/tests/home-sway.sh" || fail=1
+# the Thor's boot animation while ROCKNIX starts (banana-bootsplash): a frame as the bottom panel's memory holds it,
+# turned clockwise as the kernel console is (fbcon rotate=1): the bunch (seen at 620, 454 of 1240x1080) lands at
+# 625, 620 of the 1080x1240 memory, the corners true black
+if make -s -C "$HERE" banana-bootsplash >/dev/null 2>&1 && "$HERE/banana-bootsplash" --root "$HERE/assets" --test "$OUT/bootsplash.raw" 2000; then
+    python3 - "$OUT/bootsplash.raw" <<'PY' || { echo "FAIL banana-bootsplash: the frame isn't the banana, turned as the console"; fail=1; }
+import sys
+b = open(sys.argv[1], 'rb').read()
+W, H = 1080, 1240
+assert len(b) == W * H * 4
+px = lambda x, y: b[(y * W + x) * 4:(y * W + x) * 4 + 3]   # B, G, R
+lit = sum(1 for y in range(580, 660) for x in range(585, 665) if px(x, y)[2] > 150 and px(x, y)[0] < 120)
+assert lit > 200, lit
+assert all(px(x, y) == b'\0\0\0' for x, y in ((0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)))
+PY
+else echo "FAIL banana-bootsplash: not built or no frame"; fail=1; fi
+# the Thor's top panel dark while the banana is on the bottom (it shows the same framebuffer; the owner, 2026-11-19):
+# a level given its backlight (the kernel's full one, ROCKNIX's autostart's) kept in the mark in thousandths and the
+# backlight put back to 0; a dark panel leaves the mark as it is
+D=$OUT/bootsplash-dark; rm -rf "$D"; mkdir -p "$D/bl"; echo 3413 > "$D/bl/max_brightness"; echo 3413 > "$D/bl/brightness"
+if "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once 2>/dev/null &&
+   [ "$(cat "$D/bl/brightness")" = 0 ] && [ "$(cat "$D/run/boot-dark-0" 2>/dev/null)" = 1000 ] &&
+   echo 1706 > "$D/bl/brightness" && "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once &&
+   [ "$(cat "$D/bl/brightness")" = 0 ] && [ "$(cat "$D/run/boot-dark-0")" = 500 ] &&
+   "$HERE/banana-bootsplash" --dark "$D/bl" --dark-mark "$D/run/boot-dark-0" --dark-once && [ "$(cat "$D/run/boot-dark-0")" = 500 ]; then :
+else echo "FAIL banana-bootsplash: the top panel not kept dark (backlight $(cat "$D/bl/brightness"), mark $(cat "$D/run/boot-dark-0" 2>/dev/null))"; fail=1; fi
+# the video background: its frames opaque 0xffRRGGBB words, dimmed, handed to the software backend as upload() would
+# make them (where FFmpeg's libraries and program are; 77: skipped)
+if pkg-config --exists libavformat libavcodec libswscale libavutil 2>/dev/null && make -s -C "$HERE" tests/video-test >/dev/null 2>&1; then
+    "$HERE/tests/video-test" "$OUT" 2> "$OUT/video-test.log"; r=$?
+    [ $r = 0 ] || [ $r = 77 ] || { echo "FAIL the video background: $(grep FAIL "$OUT/video-test.log" | head -3)"; fail=1; }
+fi
+# the card's banana/themes following the image's themes (a copy as given follows, the owner's own stays)
+make -s -C "$HERE" tests/themesync-test >/dev/null && "$HERE/tests/themesync-test" "$OUT" 2> "$OUT/themesync-test.log" || { echo "FAIL themesync: $(grep FAIL "$OUT/themesync-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/box3d-size-test >/dev/null && "$HERE/tests/box3d-size-test" 2> "$OUT/box3d-size-test.log" || { echo "FAIL box3d-size: $(grep FAIL "$OUT/box3d-size-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/box3d-print-test >/dev/null && "$HERE/tests/box3d-print-test" "$HERE/assets/banana/fonts/Inter-SemiBold.ttf" 2> "$OUT/box3d-print-test.log" || { echo "FAIL box3d-print: $(grep FAIL "$OUT/box3d-print-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/box3d-shape-test >/dev/null && "$HERE/tests/box3d-shape-test" "$HERE/assets/banana/fonts/Inter-SemiBold.ttf" 2> "$OUT/box3d-shape-test.log" || { echo "FAIL box3d-shape: $(grep FAIL "$OUT/box3d-shape-test.log" | head -5)"; fail=1; }
 # the translations: a line's %d takes a number only, not a game's or a file's name
 make -s -C "$HERE" tests/lang-raw-test >/dev/null && "$HERE/tests/lang-raw-test" "$OUT" 2> "$OUT/lang-raw-test.log" || { echo "FAIL the translations: $(grep FAIL "$OUT/lang-raw-test.log" | head -3)"; fail=1; }
 # the speaker EQ: profiles parsed as Equalizer APO's, the curves against reference values, headroom, no clipping, stability
 make -s -C "$HERE" tests/eq-test >/dev/null && "$HERE/tests/eq-test" > "$OUT/eq-test.log" || { echo "FAIL the speaker EQ: $(grep FAIL "$OUT/eq-test.log" | head -3)"; fail=1; }
 # the menu's WAV reader: a theme's broken sample rate is refused, not divided by
 make -s -C "$HERE" tests/wav-test >/dev/null && "$HERE/tests/wav-test" "$OUT" 2> "$OUT/wav-test.log" || { echo "FAIL the menu's WAV reader: $(grep FAIL "$OUT/wav-test.log" | head -3)"; fail=1; }
+# the Friends page's data: friends.tsv read, the Online / Offline rows, the words for each state
+make -s -C "$HERE" tests/friends-test >/dev/null && "$HERE/tests/friends-test" 2> "$OUT/friends-test.log" || { echo "FAIL the Friends page's data: $(grep FAIL "$OUT/friends-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/lang-test >/dev/null && "$HERE/tests/lang-test" "$HERE/assets/lang" 2> "$OUT/lang-test.log" || { echo "FAIL the menu's languages: $(grep FAIL "$OUT/lang-test.log" | head -3)"; fail=1; }
 # every icon the theme's systems.cfg names is there (Poketool's tile pointed at the old Bank & Trade logo)
 awk '!/^#/ && NF >= 3 && $2 != "-" { print $2 }' "$HERE/assets/rnds/systems.cfg" | while read -r ic; do
@@ -321,7 +600,8 @@ grep -q '^rocknixdsbank .* poketool\.png ' "$HERE/assets/rnds/systems.cfg" || { 
 # privileged container will do): an exFAT image mounted as rcS mounts the data card and a FAT32 one as the sd2 script
 # mounts the second, with those scripts' own options, for what tmpfs can't show (fileops-test's card())
 FT=$OUT/fileops-test FTLOG=$OUT/fileops-test.log
-O2=$OUT; [ -w /dev/shm ] && [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$OUT")" ] && O2=/dev/shm
+# (a folder of its own in /dev/shm: two worktrees' tests at once shared /dev/shm/fo and emptied each other's)
+O2=$OUT O2OWN=""; [ -w /dev/shm ] && [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$OUT")" ] && O2OWN=$(mktemp -d /dev/shm/banana-fileops.XXXXXX) && O2=$O2OWN
 CD="" LF="" LE=""
 cards_up()
 {
@@ -353,6 +633,7 @@ echo 'int main() { return 0; }' | ${CXX:-g++} -x c++ $TSAN -o "$OUT/tsan-probe" 
 if ${CXX:-g++} -std=c++17 -O1 -g $TSAN -o "$FT" "$HERE/tests/fileops-test.cpp" "$HERE/src/fileops.cpp" -lpthread; then
     "$FT" "$OUT" "$O2" ${CD:+"$CD/fat" "$CD/ex"} > "$FTLOG" 2>&1 || { echo "FAIL: fileops-test (see $FTLOG)"; fail=1; }
     grep -q "WARNING: ThreadSanitizer" "$FTLOG" && { echo "FAIL: fileops-test: a data race (see $FTLOG)"; fail=1; }
+    [ -n "$O2OWN" ] && rm -rf -- "$O2OWN"
 else echo "FAIL: fileops-test doesn't build"; fail=1; fi
 cards_down; trap - EXIT INT TERM
 for size in 640x480 1024x768; do
@@ -1299,6 +1580,8 @@ OUT="$OUT" bash "$HERE/tests/update-apply.sh" || fail=1
 OUT="$OUT" "$HERE/tests/sync.sh" || fail=1
 # the flight recorder's part in banana-ui: with /run/banana/recording there, its events go to the recorder's socket
 # (a stand-in for bananad here): Settings opened, a group, a setting changed (old -> new), closed, a library
+# (Settings is a grid of tiles now: R and A open Other systems, Right its Buttons page; three B's close it, two left it
+# open on the grid, so the recorder had nothing more to send: it lost no lines)
 if [ -w /run ] || [ -w /run/banana ]; then
     mkdir -p /run/banana; rm -f /run/banana/recorder.sock; : > /run/banana/recording
     python3 -I - "$OUT/recorder.txt" <<'PY' &
@@ -1312,7 +1595,7 @@ PY
     L=$!; sleep 0.5
     "$HERE/banana-ui" --headless "$OUT/rec-" --size 640x480 --assets "$HERE/assets/rnds" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" \
-        --script "home 0; press start; press r; press a; press right; press left; press b; press b; press a; wait 300" 2> "$OUT/rec.log" ||
+        --script "home 0; press start; press r; press a; press right; press left; press b; press b; press b; press a; wait 300" 2> "$OUT/rec.log" ||
         { echo "FAIL: banana-ui (recorder) exited $?"; fail=1; }
     sleep 0.5; kill $L 2>/dev/null; rm -f /run/banana/recording /run/banana/recorder.sock
     R=$OUT/recorder.txt

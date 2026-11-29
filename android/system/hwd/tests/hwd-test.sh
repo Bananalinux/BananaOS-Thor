@@ -10,11 +10,15 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/hwd-test.XXXXXX")
+# the daemon's socket: a Unix socket's path has room for 107 bytes, so it goes in a short folder of its own in /tmp
+# when the trees' folder is deeper than that (a long TMPDIR); otherwise beside the trees
+SD=$T
+[ ${#T} -gt 80 ] && SD=$(mktemp -d /tmp/hwd.XXXXXX)
 CC=${CC:-cc}
 PASS=0
 FAIL=0
 DPID=
-cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; wait 2>/dev/null; [ -n "${KEEP:-}" ] || rm -rf "$T"; }
+cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; wait 2>/dev/null; [ -n "${KEEP:-}" ] || rm -rf "$T"; [ "$SD" = "$T" ] || rm -rf "$SD"; }
 trap cleanup EXIT
 
 ok() { PASS=$((PASS + 1)); echo "ok   $1"; }
@@ -121,7 +125,7 @@ mainline_tree() {
 }
 
 start() {   # start <root> <conf>
-    SOCK=$1/hwd.sock
+    SOCK=$SD/$(basename "$1").sock
     BANANA_SYS=$1/sys BANANA_PROC=$1/proc BANANA_DEV=$1/dev BANANA_HWD_STATE=$1/data/hwd.state \
         "$T/banana-hwd" -c "$2" -s "$SOCK" 2>"$1/hwd.log" &
     DPID=$!

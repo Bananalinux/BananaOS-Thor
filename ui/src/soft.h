@@ -8,18 +8,41 @@
 #include "kms.h"
 #include <cstdint>
 #include <cstring>
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include <vector>
 
 namespace banana
 {
+	// what the software textures hold now (bytes), for the headless "mem" op: pictures, the samples kept of scaled
+	// draws, and the blended rows of smooth ones
+	struct TexMem { std::atomic<int64_t> pixels{ 0 }, samples{ 0 }, rows{ 0 }; std::atomic<int> count{ 0 }; };
+	extern TexMem texMem;
+
 	struct SoftTex : rnds::Tex
 	{
+		SoftTex() { texMem.count++; }
+		~SoftTex();
+		bool sample = false;	// (the samples kept of another texture's scaled draw)
+		// the last frame a screen's draw list held it (SoftBackend's frameNo), and whether it keeps blended rows or scaled
+		// samples: those of a texture off the screens go after a few frames (SoftBackend::letGoOffScreen)
+		uint64_t seen = 0;
+		bool keeps = false;
+		void dropKept();
+		int64_t counted = 0;
+		// (what it holds counted in texMem, once its pixels are made)
+		void account()
+		{
+			int64_t now = (int64_t)px.capacity() * 4 + (int64_t)a8.capacity() + (int64_t)(runs.capacity() + rowAt.capacity()) * 4;
+			(sample ? texMem.samples : texMem.pixels) += now - counted;
+			counted = now;
+		}
 		std::vector<uint32_t> px;	// premultiplied 0xAARRGGBB (RGBA textures)
 		std::vector<uint8_t> a8;	// coverage (alpha textures)
 		bool opaque = false;		// every pixel has alpha 255: plain copies
 		bool smooth = false;
+		bool stream = false;	// a video's frame (uploadXRGB): the next one replaces it in the same place (see Layer)
 		// each row as runs of one kind: clear (skipped), solid (copied, or filled for alpha textures), mixed (blended).
 		// A run is (kind << 30) | length; row y's runs are runs[rowAt[y] .. rowAt[y + 1])
 		enum { CLEAR = 0, SOLID = 1, MIXED = 2 };
@@ -52,6 +75,7 @@ namespace banana
 	{
 	public:
 		SoftBackend(int w, int h);
+		rnds::TexPtr uploadXRGB(std::vector<uint32_t>&& px, int w, int h) override;
 		// the canvas the menu draws in (device px; 4:3), the same for both screens
 		int width() const { return DW; }
 		int height() const { return DH; }
@@ -64,6 +88,12 @@ namespace banana
 		bool staged(int s) const { return !ident[s]; }
 		bool stageArea(float& x, float& y, float& w, float& h) const override;
 		float stageScale() const override { return ident[cur] ? 1.0f : sk[cur]; }
+		// a rectangle in the backend's units (the canvas's) on screen s, in its px (the stage's fit)
+		void toScreen(int s, float& x, float& y, float& w, float& h) const
+		{
+			if (ident[s]) return;
+			x = sx[s] + x * sk[s]; y = sy[s] + y * sk[s]; w *= sk[s]; h *= sk[s];
+		}
 		// a point of screen s (its px) in the canvas; false outside the stage
 		bool screenToCanvas(int s, float px, float py, float& x, float& y) const;
 		// the composed screen, 0xXXRRGGBB rows of screenWidth(screen) words
@@ -94,6 +124,15 @@ namespace banana
 			return scr[screen].data();
 		}
 
+		// screenPixels, but nothing counted as changed until damage() says what was (an animation drawing a part)
+		uint32_t* screenPixelsRaw(int screen)
+		{
+			flushCanvas(screen);
+			last[screen].clear(); full[screen] = true; dropBase(screen);
+			return scr[screen].data();
+		}
+		void damage(int screen, const Damage& d) { dmg[screen].add(d); }
+
 		// (touches nothing of the backend's but the new texture: callable from the picture workers)
 		rnds::TexPtr upload(const rnds::Bitmap& b, bool smooth) override;
 		void draw(const rnds::TexPtr& t, float x, float y, float w, float h, const rnds::Color& tint) override;
@@ -102,16 +141,21 @@ namespace banana
 		void popClip() override;
 		void beginScreen(int screen) override;
 		void endScreen() override;
+		bool replay(int screen, const rnds::TexPtr& from, const rnds::TexPtr& to) override;
 
 		// drawn over every screen just before it ends (the menu's notices), so it is part of the screen's draw list
 		std::function<void(int screen)> overlay;
 
 		// screens drawn this frame whose draw list matched the previous frame's (left as they were)
 		int skipped = 0;
+		// what the backend's own buffers hold (bytes): the screens, the canvas copies, the backgrounds' copies
+		size_t bufferBytes() const;
 		// pixels redrawn (the changed rectangles' area), for the benchmark
 		uint64_t redrawn = 0;
 		// time spent composing the screens (endScreen), ms, for the benchmark
 		double composeMs = 0;
+		// frames composed with a video's layer, and the layers made (videobench)
+		uint64_t layerFrames = 0, layerBuilds = 0;
 
 	private:
 		// a screen's draws are recorded and only run at endScreen. The list is compared with the last frame's, draw by
@@ -138,6 +182,11 @@ namespace banana
 			}
 		};
 		std::vector<Cmd> rec[2];
+		std::vector<Cmd> drawn[2];	// the last frame's draws before the overlay's (what replay draws again)
+		// the screen's last frame drawn by its owner (not replayed) was the one before it but for videos' frames: the
+		// draws had settled (a fade, a picture still loading, a hook that changed while the frame was laid out: not yet)
+		bool settled[2] = { false, false };
+		bool replaying = false;
 		std::vector<Item> items, last[2];
 		std::vector<uint8_t> dirty;	// the tiles to draw again (TW x TH pixels each, rows of tilesX)
 		int tilesX = 0, tilesY = 0;
@@ -148,12 +197,32 @@ namespace banana
 		void addDirty(const Clip& r);
 		std::vector<Clip> tiles;	// the tiles to draw this frame
 		std::mutex scaledLock;		// (a scaled draw keeps its samples on its texture, and uses colA ... below)
-		void composeTile(const Clip& t, uint32_t* px, size_t n, size_t fromBase);
+		// (clear: what a pixel starts from when no draw covers it: black on a screen, nothing in a layer)
+		// (layerTop: the list's last draw is a video's layer, see Layer)
+		void composeTile(const Clip& t, uint32_t* px, const std::vector<Item>& list, size_t n, size_t fromBase, uint32_t clear = 0xff000000u, bool layerTop = false);
+		void layerOver(const SoftTex* l, int lx, int ly, const SoftTex* v, int vx, int vy, const Clip& t);
 		// a screen's first n draws composed (the background under what moves), kept while its list starts with them
 		struct Base { std::vector<uint32_t> px; std::vector<Item> items; size_t n = 0; uint64_t built = 0; size_t hist[8] = {}; unsigned histAt = 0; };
 		Base base[2];
 		void updateBase(const std::vector<Item>& old);
-		void dropBase(int s) { base[s].n = 0; base[s].items.clear(); }
+		// the layer over a video: everything drawn after a video's frame (the draws that stay the same while its frames
+		// come), composed once over nothing into one premultiplied picture. While the list ends with those draws and only
+		// the frame under them changed, a tile is drawn as the draws up to the frame, then that picture: one blend a
+		// pixel instead of one a draw (the Thor's top screen: a full-screen video under a gradient, the cover and its
+		// shadow, the texts; every frame of the video composed the whole screen through all of them). Made once the
+		// same draws have stayed over the frames for two frames; dropped when they change
+		struct Layer { std::shared_ptr<SoftTex> tex; std::vector<Item> items; Item item; int streak = 0; };
+		Layer layer[2];
+		std::vector<Item> comp;	// the draws composed this frame when the layer stands in for its draws
+		bool overVideo(const std::vector<Item>& old, size_t fromBase);
+		void buildLayer(size_t from);
+		void dropLayer(int s) { layer[s].tex.reset(); layer[s].items.clear(); layer[s].item.c.tex.reset(); }
+		void dropBase(int s) { base[s].n = 0; base[s].items.clear(); dropLayer(s); }
+		// the blended rows and scaled samples of the textures no screen's draw list has held for a few frames let go
+		// (kept on every texture ever scaled, they were most of the menu's memory: 108 MB of rows on the RG DS Plus' Pixel
+		// shelf after 200 games, 2026-11-18); made again when such a texture is drawn scaled again
+		void letGoOffScreen();
+		void keep(SoftTex* t);
 		uint32_t* tgt = nullptr;	// the pixels drawn on (the screen's, or its background's)
 		Clip opaqueBox(const Item& it) const;
 		uint64_t frameNo = 0;

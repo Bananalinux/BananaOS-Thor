@@ -75,6 +75,8 @@ BR2_PACKAGE_WIRELESS_REGDB=y
 # Banana
 BR2_PACKAGE_BANANA_UI=y
 BR2_PACKAGE_BANANAD=y
+# the sticks' calibration onto the pad (Settings > System > Controls; stream C)
+BR2_PACKAGE_BANANA_PAD=y
 BR2_PACKAGE_SUPERDRASTIC=y
 BR2_PACKAGE_DRASTIC=y
 BR2_PACKAGE_BANANADS=y
@@ -206,3 +208,12 @@ BR2_PACKAGE_XZ=y
 BR2_PACKAGE_ZSTD=y
 BR2_PACKAGE_E2FSPROGS=y
 BR2_PACKAGE_E2FSPROGS_FSCK=y
+# Settings > System > USB connection's "files": the card's folders to a computer as a media device (MTP), safe while
+# the card is mounted here, unlike mass storage (usr/libexec/banana/usb-mode)
+BR2_PACKAGE_UMTPRD=y
+# Moonlight (game streaming from a PC: usr/libexec/banana/run-moonlight, the Apps tab's tile); written, never built
+BR2_PACKAGE_MOONLIGHT_EMBEDDED=y
+# WireGuard's wg for Settings > Network > VPN (usr/libexec/banana/vpn does wg-quick's part: the image has no bash)
+BR2_PACKAGE_WIREGUARD_TOOLS=y
+# Settings > Network > Hotspot: the handheld as an access point (usr/libexec/banana/hotspot; nl80211, WPA2); never built
+BR2_PACKAGE_HOSTAPD=y

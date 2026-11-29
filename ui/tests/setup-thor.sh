@@ -8,11 +8,13 @@ mkdir -p "$TS/run" "$TS/ds"
 rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/data/wifi.conf"
 [ ! -f "$TS/data/settings.conf" ] || sed -i '/^theme *=/d' "$TS/data/settings.conf"
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
-printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' > "$TS/handheld"; chmod +x "$TS/handheld"
+printf '#!/bin/sh\necho "$*" >> "%s/handheld.log"\n[ "$1" = caps ] && echo "fan leds gpuboost${HH_CAPS:+ $HH_CAPS}"\nexit 0\n' "$TS" > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log
+# (BANANA_NOW=0: the OLED pixel shift, on for the Thor, at its first place for the whole run - it moves every three
+# minutes of the clock, and a run across one made two pictures of the same screen differ)
 ts_run() {
     n=$1; scr=$2; shift 2
-    env BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_WIFI="$HERE/tests/fake-wifi.sh" \
+    env BANANA_NOW=0 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_WIFI="$HERE/tests/fake-wifi.sh" \
         FAKE_WIFI_CONF="$TS/data/wifi.conf" BANANA_RUN="$TS/run" BANANA_DS_ROOT="$TS/ds" BANANA_SCRAPE=/bin/true BANANA_RA_CHECK=0 \
         BANANA_HANDHELD="$TS/handheld" BANANA_STEAM="$HERE/tests/fake-steam.sh" BANANA_SYNC="$HERE/tests/fake-sync.sh" FAKE_SYNC_LOG="$TS/sync.log" "$@" \
         "$HERE/banana-ui" --headless "$OUT/thor-st-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
@@ -27,7 +29,7 @@ ts_not() { if grep -q -- "$2" "$OUT/thor-st-$1.log"; then echo "FAIL thor setup 
 ts_run slides "home 0; setup; setupstate; shot lang; setupat controls; setupstate; shot controls; press down; press right; setupat homeserver; setupstate; shot home; \
     press a; sleep 50; type 1; press start; sleep 300; wait 2500; setupstate; shot home-paired"
 ts_check slides "setupstate: slide=language .* steps=10"
-ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness "
+ts_check slides "setupstate: slide=controls pick=0 choices=Next|Fan|Stick lights|Light brightness|Confirm button "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Pair|Skip for now "
 ts_check slides "setupstate: slide=homeserver pick=0 choices=Next|Pair with another server "
 grep -q '^fan = ' "$TS/data/settings.conf" || { echo "FAIL thor setup: the Controls slide's fan wasn't saved"; fail=1; }
@@ -127,16 +129,184 @@ grep -q '^sgdb_key=KEY123$' "$TS/data/accounts.conf" || { echo "FAIL thor accoun
 # game's mode is kept for the game; a tap on a slider sets its level; the meters show what the sysstat tool says; B closes
 printf '#!/bin/sh\nprintf "cpu=20\\ncpu_mhz=2710\\ncpu_c=50\\ngpu=4\\ngpu_mhz=680\\ngpu_c=44\\nmem_used_mb=2048\\nmem_total_mb=7300\\nmem_pct=28\\npower_mw=3300\\npower_state=Charging\\nbattery=100\\nfan_pct=16\\n"\n' > "$TS/sysstat"; chmod +x "$TS/sysstat"
 # (over a game, Quit game is the first tile: A on it asks the Home menu to end the game, main.cpp's homeMenu)
-ts_run quick "home 0; quick $TS/roms/nds/Peel Quest.nds; quickstate; shot quick; press down; press down; press down; quickstate; press a; press right; press a; quickstate; press right; press a; quickstate; press up; quickstate; touch 1 320 130; quickstate; press b; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_run quick "home 0; quick $TS/roms/nds/Peel Quest.nds; quickstate; shot quick; press down; press down; press down; quickstate; press a; press right; press a; quickstate; press right; press a; quickstate; press up; quickstate; touch 1 435 130; quickstate; press b; quickstate" BANANA_SYSSTAT="$TS/sysstat"
 ts_check quick "quickstate: sel=0 top=[0-9]* bottom=[0-9]* volume=[0-9]* quit perf= fan=[a-z]* leds=[a-z]* leds_level=[a-z]* leds_effect=[a-z]*"
 ts_check quick "quickstate: sel=3 .* quit perf= "
 ts_check quick "press a: settings result 13"
 ts_check quick "quickstate: sel=4 .* perf=powersave fan=moderate"
 ts_check quick "quickstate: sel=5 .* perf=powersave fan=a"
 ts_check quick "quickstate: sel=2 "
-ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=60 "
+# (the tap at seven tenths of the Volume slider: 70; the old hit test, drawn and tested at two scales, made it 60 at a half)
+ts_check quick "quickstate: sel=2 top=[0-9]* bottom=[0-9]* volume=70 "
 ts_check quick "quickstate: closed"
+# the battery the status bar shows: the handheld's, not a paired controller's (scope Device: the Thor's DualSense
+# lists as ps-controller-battery-...; five of them here, so whichever order the directory gives, one comes first)
+PS=$TS/power_supply; rm -rf "$PS"
+for i in 1 2 3 4 5; do mkdir -p "$PS/ps-controller-battery-$i"; printf 'Battery\n' > "$PS/ps-controller-battery-$i/type"; printf 'Device\n' > "$PS/ps-controller-battery-$i/scope"; printf '37\n' > "$PS/ps-controller-battery-$i/capacity"; printf 'Discharging\n' > "$PS/ps-controller-battery-$i/status"; done
+mkdir -p "$PS/battery"; printf 'Battery\n' > "$PS/battery/type"; printf '81\n' > "$PS/battery/capacity"; printf 'Discharging\n' > "$PS/battery/status"
+ts_run powerread "home 0; powerread" BANANA_POWER_SUPPLY="$PS"
+ts_check powerread "powerread: 81 discharging"
+# Power off, the last tile (the Thor's power button only sleeps it): A arms it, moving away disarms it, A twice turns it
+# off (settings result 6, POWEROFF); not on the RG DS's board. Before it: Wi-Fi, Bluetooth and Screenshot (result 14:
+# the quick menu closed, the screenshot tool run with its 0.3 s wait - a stand-in here)
+printf '#!/bin/sh\necho "shot $1" >> "%s/shot.log"\n' "$TS" > "$TS/shot"; chmod +x "$TS/shot"; rm -f "$TS/shot.log"
+ts_run quickpower "home 0; quick; quickstate; quicktile power; quickstate; press a; quickstate; press up; quickstate; quicktile power; press a; press a; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickpower "quickstate: sel=0 .*leds_effect=[a-z]* night_light=[a-z]* wifi=[a-z]* bluetooth=[a-z]* shot power$"
+ts_check quickpower "quickstate: sel=12 .* power$"
+ts_check quickpower "press a: settings result 2"
+ts_check quickpower "quickstate: sel=12 .* power=armed$"
+ts_check quickpower "quickstate: sel=9 .* shot power$"
+ts_check quickpower "press a: settings result 6"
+ts_run quickshot "home 0; quick; quicktile screenshot; press a; quickstate; sleep 300" BANANA_SYSSTAT="$TS/sysstat" BANANA_SCREENSHOT="$TS/shot"
+ts_check quickshot "press a: settings closed"
+ts_check quickshot "quickstate: closed"
+grep -qx 'shot 0.3' "$TS/shot.log" 2>/dev/null || { echo "FAIL thor quick menu: the screenshot tool wasn't run ($(cat "$TS/shot.log" 2>/dev/null))"; fail=1; }
+# a tap anywhere on a tile or a slider is its own (the owner, 2026-11-19: only the icon took a tap): the board is hit-tested
+# at the scale it was drawn at. Taps (640x480 px of the bottom screen's canvas): the Bottom screen slider at a half and at
+# nine tenths of its width, the Stick lights tile (right column) by its text, the Light effect tile (middle) near its
+# right edge, where the old hit test found the Wi-Fi tile
+ts_run quicktouch "home 0; quick; shot quicktouch; quickstate; touch 1 320 97; quickstate; touch 1 549 97; quickstate; touch 1 541 207; quickstate; touch 1 402 269; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=500 "
+ts_check quicktouch "quickstate: sel=1 top=[0-9]* bottom=900 "
+ts_check quicktouch "quickstate: sel=5 .* leds=yellow .* wifi=on "
+ts_check quicktouch "quickstate: sel=7 .* leds_effect=breathe night_light=off wifi=on "
+ts_not quicktouch "wifi=off"
+# the shelf's tiles in a game list: one size for the whole system, its box's own shape, whatever each cover's shape
+# (the owner's Thor, 2026-11-23: a tile took its own cover's shape, so the picture and its black window changed size at
+# every step through a GBA list). Two GBA games here, a square cover in one colour and a wide one in another: each
+# selected in turn, its picture on the plate measured (the colour's own rows and columns)
+if command -v convert >/dev/null 2>&1; then
+    mkdir -p "$TS/roms/gba/media/box"
+    convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
+    convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
+    ts_run tilesize "lib 1 0; wait 1500; shot tile0; press right; wait 1500; shot tile1"
+    tsz() { convert "$OUT/thor-st-$1-bot.png" -crop 400x460+420+380 +repage -fill black +opaque "$2" -trim -format '%wx%h' info: 2>/dev/null; }
+    t0=$(tsz tile0 '#ff00ff'); t1=$(tsz tile1 '#00ffff')
+    [ -n "$t0" ] && [ "$t0" = "$t1" ] || { echo "FAIL thor shelf: the selected tile's picture is $t0 for a square cover and $t1 for a wide one"; fail=1; }
+    # swiping on the bottom screen's shelf (the owner, 2026-11-23): the selection follows the finger, one game for each
+    # shelf step it moves (left: on to the next), back the other way; a quick flick one game; a mostly up-and-down move
+    # nothing; nothing launched by any of them. Five GBA games
+    for g in "Swipe A" "Swipe B" "Swipe C" "Swipe D" "Swipe E"; do : > "$TS/roms/gba/$g.gba"; done
+    ts_run swipe "lib 1 0; wait 1500; where; hswipe 1 520 120 300 600; wait 800; where; hswipe 1 120 340 300 400; wait 800; where; hswipe 1 400 300 300 120; wait 800; where; hswipe 1 320 330 100 400; wait 800; where"
+    grep -a "where\|hswipe" "$OUT/thor-st-swipe.log" > "$OUT/thor-st-swipe.trace"
+    ts_check swipe "where: view 1 sys 1 game 0"
+    ts_check swipe "hswipe 520 to 120: 3 moves, used, view 1 game 3"
+    ts_check swipe "hswipe 120 to 340: 1 moves, used, view 1 game 2"
+    ts_check swipe "hswipe 400 to 300: 0 moves, used, view 1 game 3"	# (a flick: no step during it, one on release)
+    ts_check swipe "hswipe 320 to 330: 0 moves, unused, view 1 game 3"
+    ts_not swipe "starting\|launch"
+    rm -f "$TS/roms/gba/Swipe "*.gba
+    # the box's width while it fades from one game to the next: the same as at rest (the owner, 2026-11-23: "it gets wider
+    # temporarily during the transition"). The fade drew both pictures stretched to the element's width - right for a
+    # picture centred in it, not for the Thor's box, set against the element's left edge. Two GBA covers in magenta and
+    # cyan; the box's columns (saturated, bright) at rest and in the fade's frames, the background's glow left out
+    convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
+    convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
+    ts_run fadewidth "lib 1 0; wait 3000; shot fw0; press right; wait 16; rawframe fw1 99; wait 33; rawframe fw2 99; wait 33; rawframe fw3 99; wait 400; shot fw4"
+    boxw() { convert "$OUT/thor-st-$1-top.png" -crop 760x760+100+120 +repage -colorspace HSL -channel B -separate +channel -threshold 55% -morphology Open Disk:4 -trim -format '%w' info: 2>/dev/null; }
+    w0=$(boxw fw0); w4=$(boxw fw4)
+    for f in fw1 fw2 fw3; do
+        w=$(boxw $f)
+        [ -n "$w" ] && [ "$w" -le $((w0 + 4)) ] && [ "$w" -le $((w4 + 4)) ] || { echo "FAIL thor shelf: the box is $w px wide in $f of the fade, $w0 at rest before and $w4 after"; fail=1; }
+    done
+    # a game's box after a game with no cover (the owner's GBA list starts on a homebrew ROM with none): the box drawn
+    # before it - another list's, a DS case - must not stand in for the new game's while that one is being made. It did,
+    # in the other system's case and size, for five frames on the owner's Thor, 2026-11-23. A DS game's cover in
+    # yellow, a GBA list starting on a game with none, then a step to one with a cover: no yellow in those frames
+    # ("rawframe": as the device draws while the box is still being made; "shot" finishes it first. sbm: a frame on the
+    # game with no cover, as the device draws dozens of)
+    mkdir -p "$TS/roms/nds/media/box"; for b in "$TS/roms/nds/media/box/"*.png; do [ -f "$b" ] && cp "$b" "$b.kept"; done
+    for r in "$TS/roms/nds/"*.nds; do n=${r##*/}; convert -size 560x500 xc:'#ffff00' "$TS/roms/nds/media/box/${n%.*}.png"; done
+    : > "$TS/roms/gba/Aaa Plain.gba"
+    ts_run stalebox "lib 0 0; wait 3000; shot sb0; lib 1 0; wait 3000; rawframe sbm; press right; wait 16; rawframe sb1; wait 16; rawframe sb2; wait 33; rawframe sb3"
+    for f in sb1 sb2 sb3; do
+        n=$(convert "$OUT/thor-st-$f-top.png" -fuzz 15% -fill black +opaque '#ffff00' -fill white -opaque '#ffff00' -format '%[fx:int(mean*w*h)]' info: 2>/dev/null)
+        [ "${n:-1}" -lt 50 ] || { echo "FAIL thor shelf: $f, a GBA game after one with no cover, shows the DS game's box from before ($n px)"; fail=1; }
+    done
+    n=$(convert "$OUT/thor-st-sb0-top.png" -fuzz 15% -fill black +opaque '#ffff00' -fill white -opaque '#ffff00' -format '%[fx:int(mean*w*h)]' info: 2>/dev/null)
+    [ "${n:-0}" -gt 1000 ] || echo "FAIL thor shelf: the stale-box check's DS box isn't yellow ($n px): the check proves nothing"
+    rm -f "$TS/roms/gba/Aaa Plain.gba" "$TS/roms/nds/media/box/"*.png
+    for b in "$TS/roms/nds/media/box/"*.kept; do [ -f "$b" ] && mv "$b" "${b%.kept}"; done
+    rm -rf "$TS/roms/gba/media"
+fi
+# over a game with every tile there is (15 on the owner's Thor, 2026-11-23: the Thor's own and the Thor-against-Android
+# ones together made five rows, the fifth drawn over the Close and Change chips): the rows fit above the chips, whose
+# strip is the one the board without a game has
+mkdir -p "$TS/lx"; for t in refresh-for game-profile; do printf '#!/bin/sh\n' > "$TS/lx/$t"; chmod +x "$TS/lx/$t"; done
+echo gba > "$TS/run/screens-game"
+ts_run quickfull "home 0; quick /roms/gba/x.gba; quickstate; shot quickfull" BANANA_SYSSTAT="$TS/sysstat" BANANA_LIBEXEC="$TS/lx"
+rm -f "$TS/run/screens-game"
+ts_check quickfull "quickstate: sel=0 .* quit perf=.* night_light=[a-z]* bottom_screen=auto refresh=system profile wifi=[a-z]* bluetooth=[a-z]* shot power$"
+if command -v compare >/dev/null 2>&1; then
+    for f in quicktouch quickfull; do convert "$OUT/thor-st-$f-bot.png" -crop 420x96+40+952 +repage "$OUT/thor-st-$f-chip.png"; done
+    [ "$(compare -metric AE "$OUT/thor-st-quicktouch-chip.png" "$OUT/thor-st-quickfull-chip.png" null: 2>&1 | awk '{ printf "%d", $1 }')" = 0 ] ||
+        { echo "FAIL thor quick menu: with every tile over a game, the last row is drawn over the Close chip"; fail=1; }
+fi
+# a slider follows the finger (the owner: "brightness sliders for screens are not smooth when dragging your finger"):
+# down at nine tenths of Bottom screen, moved to a half, then to three tenths, lifted there. The level is live as the
+# finger goes (drag=), kept at the lift; the plate drawn under the finger mid-drag ($OUT/thor-st-quickdrag-bot.png)
+ts_run quickdrag "home 0; quick; shot quickdrag0; tdown 550 97; quickstate; tmove 400 97; tmove 320 97; quickstate; shot quickdrag; tmove 205 97; quickstate; tup 205 97; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickdrag "tdown 550 97: settings result 1"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=900$"
+ts_check quickdrag "tmove 320 97: moved"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=500$"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=[0-9]* .* drag=300$"
+ts_check quickdrag "quickstate: sel=1 top=[0-9]* bottom=300 .* power$"
+ts_not quickdrag "bottom=300 .* drag="	# (kept only at the lift)
+# closed (B) under a dragging finger: the level kept stays (the live one put back), and the slider is let go
+ts_run quickdrag-close "home 0; quick; shot qdc; tdown 549 97; tmove 100 97; quickstate; press b; quickstate; quick; quickstate" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickdrag-close "quickstate: sel=1 top=[0-9]* bottom=300 .* drag=100$"
+ts_check quickdrag-close "quickstate: closed"
+ts_check quickdrag-close "quickstate: sel=0 top=[0-9]* bottom=300 .* power$"
+ts_run quickpower-rgds "home 0; quick; quickstate" BANANA_BOARD=rgds BANANA_SYSSTAT="$TS/sysstat"
+ts_not quickpower-rgds "quickstate: .* power"
+ts_check quickpower-rgds "quickstate: sel=0 "
+ts_not quickpower-rgds "quickstate: .* perf="
+# outside a game (the Thor): the Performance tile is the mode every game without its own starts in (settings.conf's
+# default_perf, before its system's; banana-perf and run-rocknix as for a game's own); over a game it stays the game's
+# (per-game-perf.conf). Read back when the quick menu opens again; gameperf names the mode a game would start in
+sed -i '/^default_perf *=/d' "$TS/data/settings.conf"
+pg=$(cat "$TS/data/per-game-perf.conf" 2>/dev/null)
+ts_run quickperf "home 0; gameperf steady Peel Quest.nds; gameperf steady Other.nds; quick; quickstate; press down; press down; press down; quickstate; press a; quickstate; press b; quick; quickstate; \
+    gameperf steady Other.nds; gameperf - Other.nds; gameperf steady Peel Quest.nds" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickperf "gameperf: powersave Peel Quest.nds"
+ts_check quickperf "gameperf: steady Other.nds"
+ts_check quickperf "quickstate: sel=0 top=[0-9]* bottom=[0-9]* volume=[0-9]* perf= fan=[a-z]* "
+ts_check quickperf "quickstate: sel=3 .* perf= fan="
+ts_check quickperf "quickstate: sel=3 .* perf=powersave fan="
+ts_check quickperf "quickstate: sel=0 .* perf=powersave fan="
+ts_not quickperf "quickstate: .* quit"
+grep -q '^default_perf = powersave$' "$TS/data/settings.conf" || { echo "FAIL thor quick menu: the default mode wasn't kept: $(grep default_perf "$TS/data/settings.conf")"; fail=1; }
+[ "$(cat "$TS/data/per-game-perf.conf" 2>/dev/null)" = "$pg" ] || { echo "FAIL thor quick menu: outside a game, a game's own mode changed"; fail=1; }
+# (a game without its own mode starts in the default; a game's own still wins)
+[ "$(grep -c '^banana-ui: gameperf: powersave Other.nds$' "$OUT/thor-st-quickperf.log")" = 2 ] || { echo "FAIL thor quick menu: a game without its own mode doesn't start in the default"; fail=1; }
+[ "$(grep -c '^banana-ui: gameperf: powersave Peel Quest.nds$' "$OUT/thor-st-quickperf.log")" = 2 ] || { echo "FAIL thor quick menu: a game's own mode lost to the default"; fail=1; }
+sed -i '/^default_perf *=/d' "$TS/data/settings.conf"
+ts_run quickperf-none "home 0; gameperf - Other.nds" BANANA_SYSSTAT="$TS/sysstat"
+ts_check quickperf-none "gameperf: balanced Other.nds"
 grep -q '^Peel Quest.nds = powersave$' "$TS/data/per-game-perf.conf" 2>/dev/null || { echo "FAIL thor quick menu: the game's performance mode wasn't kept"; fail=1; }
+# Settings > Power > Sleep under ROCKNIX (no bananad there): A twice asks the handheld tool for ROCKNIX's sleep
+# (handheld sleep-now: the power key's rocknix-fake-suspend) and closes the settings; bananad's file isn't written
+rm -f "$TS/handheld.log" "$TS/sleep-now"
+ts_run rxsleep "home 0; section Power; press a; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_SLEEP_REQUEST="$TS/sleep-now"
+ts_check rxsleep "press a: settings closed"
+grep -qx 'sleep-now' "$TS/handheld.log" 2>/dev/null || { echo "FAIL thor sleep: the Sleep row didn't run handheld sleep-now: $(cat "$TS/handheld.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
+[ ! -e "$TS/sleep-now" ] || { echo "FAIL thor sleep: the Sleep row asked bananad under ROCKNIX"; fail=1; }
+# the level card (ROCKNIX's osd-watch: every change of a level, the menu's own too): the menu's own slider just moved
+# is no news, a level changed elsewhere is (osdown: the menu changed one itself in the last moment)
+ts_run osdown "home 0; osdown; quick; press left; osdown" BANANA_SYSSTAT="$TS/sysstat"
+ts_check osdown "osdown: no"
+ts_check osdown "osdown: yes"
+# the battery empty under ROCKNIX (no bananad, and ROCKNIX powers off at no level): two readings in a row at or under
+# battery_shutdown_percent (3) while discharging shut it down (the game quit first, so it saves); one low reading, one
+# on the charger or plugged in and full, or one above it in between, don't; the RG DS's menu leaves it to bananad
+ts_run lowbat "home 0; battery 3; battery 50; battery 3; battery 2 charging; battery 2 charging; battery 2 idle; battery 2 idle; battery 4; battery 4" BANANA_ROCKNIX=1
+ts_not lowbat "battery empty"
+ts_run lowbat-off "home 0; battery 3; battery 2" BANANA_ROCKNIX=1
+ts_check lowbat-off "battery empty: 2% twice in a row, shutting down"
+[ "$(grep -c 'battery empty' "$OUT/thor-st-lowbat-off.log")" = 1 ] || { echo "FAIL thor battery: not one shutdown"; fail=1; }
+ts_run lowbat-bananad "home 0; battery 3; battery 2"
+ts_not lowbat-bananad "battery empty"
 # the theme's fades (no iris at these shapes): a game ending (black to the menu), the boot into the menu, the arrival,
 # the menu to the shutdown; each frame drawn at the screens' sizes, the first and last as they should be
 ts_run fades "home 0; wait 2400; trans game fade-game-0 0; trans game fade-game-110 110; trans game fade-game-220 220; trans boot fade-boot-130 130; \
@@ -172,9 +342,9 @@ ts_run pc "home 0; pcgames; pcstate; shot pc; press a; pcstate; press down; pres
     BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$PCF" BANANA_STEAM="$TS/pcsteam"
 ts_check pc "pcgames open"
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=installed"
-ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|exe:alpha.exe|remove|"
+ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|keys:The pad|exe:alpha.exe|remove|"
 ts_check pc "pcstate: level=1 .* row=1 rows=play|preset:Careful|"
-ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=5 "
+ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=6 "
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=cloud\|pcstate: level=0 filter=0 shown=2 "
 ts_check pc "pcstate: level=0 filter=2 shown=[12] game=Cloudy state=cloud"
 ts_check pc "dl=4242:40:downloading"

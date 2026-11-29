@@ -1,0 +1,22 @@
+# the Thor's cross mkspec: clang + lld against the Arch Linux ARM sysroot (build.sh fills in @SYSROOT@ and @CPUFLAGS@)
+MAKEFILE_GENERATOR      = UNIX
+CONFIG                 += incremental
+QMAKE_INCREMENTAL_STYLE = sublib
+QMAKE_PLATFORM          = linux
+include(@SYSROOT@/usr/lib/qt6/mkspecs/common/linux.conf)
+include(@SYSROOT@/usr/lib/qt6/mkspecs/common/gcc-base-unix.conf)
+include(@SYSROOT@/usr/lib/qt6/mkspecs/common/clang.conf)
+XFLAGS = --target=aarch64-unknown-linux-gnu --sysroot=@SYSROOT@
+QMAKE_CC   = clang $$XFLAGS
+QMAKE_CXX  = clang++ $$XFLAGS
+QMAKE_LINK = clang++ $$XFLAGS -fuse-ld=lld
+QMAKE_LINK_SHLIB = clang++ $$XFLAGS -fuse-ld=lld
+QMAKE_LINK_C = clang $$XFLAGS -fuse-ld=lld
+QMAKE_LINK_C_SHLIB = clang $$XFLAGS -fuse-ld=lld
+QMAKE_AR   = llvm-ar cqs
+QMAKE_OBJCOPY = llvm-objcopy
+QMAKE_NM   = llvm-nm -P
+QMAKE_STRIP = llvm-strip
+QMAKE_CFLAGS_RELEASE   = -O2 @CPUFLAGS@
+QMAKE_CXXFLAGS_RELEASE = -O2 @CPUFLAGS@
+load(qt_config)

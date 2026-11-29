@@ -34,16 +34,32 @@ FetchContent_MakeAvailable(freetype)
 set(CORE_SRC
 	src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/panelfit.cpp src/colors.cpp src/library.cpp src/sound.cpp
 	src/splash.cpp src/arrival.cpp src/settings.cpp src/speaker_eq.cpp src/settings_pal.cpp src/settings_defaults.cpp
-	src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/theme.cpp src/pokemon.cpp
+	src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/box3d.cpp src/launchfx.cpp src/theme.cpp src/pokemon.cpp
 	src/pokemap.cpp src/gamecomp.cpp src/vkbd.cpp src/json.cpp src/expr.cpp src/layout.cpp src/fileops.cpp
 	src/settings_files.cpp src/complink.cpp src/bcomp.c rnds/RndsRaster.cpp rnds/RndsUI.cpp src/settings_gamepanel.cpp
-	src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp
+	src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp src/apps.cpp
 	src/bovl.c src/nds/overlay.cpp src/nds/pages.cpp src/nds/model.cpp src/nds/nitro.cpp src/nds/rom.cpp
 	src/nds/townmap.cpp src/nds/guide.cpp src/nds/ram.cpp src/nds/logic.cpp src/nds/session.cpp src/nds/romfile.cpp
 	src/gba/gen3live.cpp src/gba/host.cpp src/gba/panel.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp src/gba/gen3map.cpp
 	src/gba/expansion.cpp
-	src/settings_bshare.cpp
+	src/settings_bshare.cpp src/ra_browse.cpp src/settings_achievements.cpp
 	src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
+	# (stream A: its sources)
+	src/screenshot.cpp
+	src/nightlight.cpp
+	src/refresh.cpp
+	src/screens.cpp
+	src/screenrec.cpp
+	# (stream B: its sources)
+	src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp
+	# (stream C: its sources)
+	src/settings_controls.cpp
+	# (stream D: its sources)
+	src/notices.cpp src/settings_notices.cpp
+	src/settings_datetime.cpp
+	src/settings_storage.cpp
+	src/settings_lock.cpp
+	src/settings_backup.cpp
 	# (Android's backends and the bridge)
 	src/android_display.cpp src/android_input.cpp src/android_jni.cpp src/android_launch.cpp src/android_platform.cpp
 	src/android_tools.cpp)

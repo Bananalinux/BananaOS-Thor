@@ -46,7 +46,23 @@ head -c 5000 /dev/zero > "$T/roms/My Game/bin/game.exe"; head -c 90000 /dev/zero
 head -c 80000 /dev/zero > "$T/roms/My Game/_CommonRedist/vcredist_x64.exe"; head -c 100 /dev/zero > "$T/roms/My Game/bin/tool.exe"
 sh "$P" scan
 [ "$(cat "$T/roms/My Game.pc" 2>/dev/null)" = "exe = My Game/bin/game.exe" ] || bad "scan: $(cat "$T/roms/My Game.pc" 2>/dev/null)"
+# Windows Steam (a Steam sign-in of its own) only with BANANA_PC_STEAM=1 (the owner, 2026-11-29): no shelf entry and
+# no "steam" without it; with it, the entry the rest of this test lists and keeps
+[ -e "$T/roms/Steam.pc" ] && bad "scan: a Steam entry with Windows Steam off"
+sh "$P" steam >/dev/null 2>&1 && bad "pc-games steam ran with Windows Steam off"
+BANANA_PC_STEAM=1 sh "$P" scan
+[ "$(cat "$T/roms/Steam.pc" 2>/dev/null)" = "exe = banana:steam" ] || bad "scan with BANANA_PC_STEAM=1: no Steam entry"
 printf 'args = -windowed\nenv = DXVK_HUD=fps\n' >> "$T/roms/My Game.pc"
+# a game with bonus games inside (the owner's DUSK, 2026-11-23: its Goodies hold "Down We Go.exe", bigger than the
+# Unity game's own small Dusk.exe, and the biggest won): the program named as the game's folder first, then the
+# shallowest, then the biggest
+mkdir -p "$T/g/DUSK/Goodies/Games/Down We Go" "$T/g/DUSK/Dusk_Data"
+head -c 600 /dev/zero > "$T/g/DUSK/Dusk.exe"; head -c 600 /dev/zero > "$T/g/DUSK/Duskworld.exe"
+head -c 9000 /dev/zero > "$T/g/DUSK/Goodies/Games/Down We Go/Down We Go.exe"; head -c 9000 /dev/zero > "$T/g/DUSK/UnityCrashHandler64.exe"
+[ "$(BANANA_PC_ROMS="$T/g" sh "$P" guess "$T/g/DUSK")" = "DUSK/Dusk.exe" ] || bad "DUSK's guess: $(BANANA_PC_ROMS="$T/g" sh "$P" guess "$T/g/DUSK")"
+# no program named as the folder: the shallowest (a bonus game deeper down loses), then the biggest
+mkdir -p "$T/g/Some Game/Extras/Demo"; head -c 600 /dev/zero > "$T/g/Some Game/sg.exe"; head -c 9000 /dev/zero > "$T/g/Some Game/Extras/Demo/demo.exe"
+[ "$(BANANA_PC_ROMS="$T/g" sh "$P" guess "$T/g/Some Game")" = "Some Game/sg.exe" ] || bad "the shallowest: $(BANANA_PC_ROMS="$T/g" sh "$P" guess "$T/g/Some Game")"
 : > "$T/log"
 sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1; rc=$?
 [ $rc = 5 ] || bad "run: the game's exit status was $rc"

@@ -1,0 +1,12 @@
+#!/bin/sh
+# What each game draws from the battery (Settings > Sleep & power > Battery: "about 3 h of this game per charge"):
+# the charge as it starts and as it ends, through usr/libexec/banana/battery. Held under the menu counts as the game's
+# time (the menu over a frozen game draws little). In the background: the start mustn't wait for it.
+# (BANANA_LIBEXEC: another libexec, for the tests)
+B=${BANANA_LIBEXEC:-/usr/libexec/banana}/battery
+[ -x "$B" ] || exit 0
+case $1 in
+start) "$B" game-start "$2" "$3" </dev/null >/dev/null 2>&1 & ;;
+end) "$B" game-end </dev/null >/dev/null 2>&1 & ;;
+esac
+exit 0

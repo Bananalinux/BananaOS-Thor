@@ -19,6 +19,7 @@ namespace banana
 		std::vector<std::string> exts;	// lower case, no dot
 		bool always = false;			// on the shelf with no games (the DS: a fresh card shows where games go)
 		bool flat = false;				// games only in the folder itself (ports: their own folders hold scripts too)
+		bool background = false;		// its entries are apps that run beside the menu and games (Discord): apps.h, not waited for
 		std::string changed;			// a command run when its folder changes (Game & Watch: names and covers)
 	};
 
@@ -28,6 +29,7 @@ namespace banana
 		std::string scraped;	// the title before the game page's own name (gamelist.xml's, or the file's)
 		std::string sort;		// the sort title, when it isn't the title (gamelist.xml's sortname, or the game page's)
 		std::string box, cart, label;
+		std::string box3d;	// a ready-made 3D render of the box (media/box3d/, EmulationStation's images/X-box3d.png), when there is one
 		std::string video, shot;	// the scraped video and a screenshot / title screen (gamelist.xml, else media/)
 		int plays = 0;
 		long seconds = 0;
@@ -85,6 +87,13 @@ namespace banana
 		static bool appsShelfTile(const std::string& systemId);	// one tile in Apps opens it
 		int pendingLaunch() const { return launchGame; }
 		void clearLaunch() { launchGame = -1; }
+		// a game's Achievements page asked for from the menu (a tap on the Thor OLED theme's achievements): its index, -1
+		// none; the host opens it (Settings' game page, then its Achievements page) and clears it
+		int pendingAchievements() const { return achGame; }
+		void clearAchievements() { achGame = -1; }
+		// the Friends page asked for (a tap on the Thor theme's friends icon); the host opens it and clears it
+		bool pendingFriends() const { return friendsAsked; }
+		void clearFriends() { friendsAsked = false; }
 		const Shelf& shelf(int i) const { return shelves[i]; }
 		int currentShelf() const { return lib; }
 		// the game's own system and entry, for a game of the current shelf (favourites point into their system)
@@ -97,7 +106,8 @@ namespace banana
 		bool twelveHour = false;
 
 		// the battery: percent (-1 unknown) and whether it is charging (or full on the charger)
-		struct Power { int percent = -1; bool charging = false; };
+		// (discharging: the gauge says Discharging and no charger is plugged in; a full battery on the cable is neither)
+		struct Power { int percent = -1; bool charging = false, discharging = false; };
 		Power power();
 		Power testPower;	// headless: used instead of /sys when its percent is set
 		Power powerSeen;	// the last reading of /sys and when (power(), online(): at most every 2 s)
@@ -121,6 +131,8 @@ namespace banana
 		int openLibrary(int sys) override;
 		void backToHome() override {}
 		void launch(int game) override { launchGame = game; }
+		void openAchievements(int game) override { achGame = game; }
+		void openFriends() override { friendsAsked = true; }
 		void toggleSystemFav(int sys) override;
 		void toggleGameFav(int game) override;
 		int resumeGame(int sys) override;
@@ -151,7 +163,8 @@ namespace banana
 		std::map<std::string, Stat> stats;			// "<system>/<rel>"
 		std::map<std::string, Titles> titles;
 		std::set<std::string> matched;				// "<system>/<file name without .ext>": a cover picked by name (#28)		// "<system>/<rel>": the game page's name and sort title
-		int lib = 0, home = 0, launchGame = -1;
+		int lib = 0, home = 0, launchGame = -1, achGame = -1;
+		bool friendsAsked = false;
 		bool changed = false;
 		std::string query;
 

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# BananaOS's boot animation while ROCKNIX starts (the sideload): the OLED boot's banana on the bottom panel, drawn on
+# the kernel's framebuffer (no mode set, no DRM master), from early in the boot until sway starts (systemd stops it
+# then: Conflicts=sway.service), at most 40 s. With the boot options' console=tty3 logo.nologo
+# vt.global_cursor_default=0 nothing else is drawn there before it.
+# The top panel (DSI-2, backlight ae96000.dsi.0) shows the same framebuffer: --dark keeps its backlight at 0 meanwhile
+# (the owner, 2026-11-19: the banana on the bottom only, the top off until the menu); the menu's start lights it again
+# (usr/libexec/banana/backlight restore, from /run/banana/boot-dark-0). If the menu doesn't start (EmulationStation as
+# the frontend), the same restore 20 s after this stops.
+[Unit]
+Description=BananaOS boot animation (sideload)
+DefaultDependencies=no
+RequiresMountsFor=/storage
+ConditionPathExists=/storage/.banana/bin/banana-bootsplash
+Conflicts=sway.service shutdown.target
+Before=sway.service shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/storage/.banana/bin/banana-bootsplash --dark /sys/class/backlight/ae96000.dsi.0
+ExecStopPost=-/usr/bin/systemd-run --no-block --collect --unit=banana-bootsplash-top --on-active=20 \
+    /bin/sh -c '[ ! -e /run/banana/boot-dark-0 ] || BANANA_DATA=/storage/.config/banana-data/banana sh /storage/.banana/root/usr/libexec/banana/backlight restore'
+TimeoutStopSec=2
+
+[Install]
+WantedBy=sysinit.target

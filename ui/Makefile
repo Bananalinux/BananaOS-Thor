@@ -9,13 +9,30 @@ CXXFLAGS ?= -O2
 override CXXFLAGS += -std=c++17 -Wall -Wno-unused-function
 override LDLIBS += -lpthread
 
-SRC = src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/kms.cpp src/panelfit.cpp src/colors.cpp src/input.cpp src/library.cpp src/sound.cpp src/splash.cpp src/arrival.cpp src/settings.cpp src/speaker_eq.cpp src/settings_pal.cpp src/settings_defaults.cpp src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/theme.cpp src/pokemon.cpp src/pokemap.cpp src/gamecomp.cpp src/vkbd.cpp src/json.cpp src/expr.cpp src/layout.cpp src/fileops.cpp src/settings_files.cpp src/complink.cpp src/bcomp.c rnds/RndsRaster.cpp rnds/RndsUI.cpp src/settings_gamepanel.cpp src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp
+SRC = src/main.cpp src/recorder.cpp src/lang.cpp src/soft.cpp src/kms.cpp src/panelfit.cpp src/colors.cpp src/input.cpp src/library.cpp src/sound.cpp src/splash.cpp src/arrival.cpp src/settings.cpp src/speaker_eq.cpp src/settings_pal.cpp src/settings_defaults.cpp src/wifi.cpp src/bluetooth.cpp src/zip.cpp src/zipdir.cpp src/carts.cpp src/cart3d.cpp src/box3d.cpp src/theme.cpp src/pokemon.cpp src/pokemap.cpp src/gamecomp.cpp src/vkbd.cpp src/json.cpp src/expr.cpp src/layout.cpp src/fileops.cpp src/settings_files.cpp src/complink.cpp src/bcomp.c rnds/RndsRaster.cpp rnds/RndsUI.cpp src/settings_gamepanel.cpp src/settings_quick.cpp src/settings_pc.cpp src/settings_v3.cpp src/themesync.cpp src/demorec.cpp src/launchfx.cpp src/apps.cpp
 # (the DS Pokémon companion: the overlay BananaDS shows, its pages, the ROM reader, the guide data)
 SRC += src/bovl.c src/nds/overlay.cpp src/nds/pages.cpp src/nds/model.cpp src/nds/nitro.cpp src/nds/rom.cpp src/nds/townmap.cpp src/nds/guide.cpp src/nds/ram.cpp src/nds/logic.cpp src/nds/session.cpp src/nds/romfile.cpp src/gba/gen3live.cpp src/gba/host.cpp src/gba/panel.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp src/gba/gen3map.cpp src/gba/expansion.cpp
 # (Bshare's pages: its helper, banana-bshare, does the network)
-SRC += src/settings_bshare.cpp src/ra_browse.cpp
+SRC += src/settings_bshare.cpp src/ra_browse.cpp src/settings_achievements.cpp src/friends.cpp src/settings_friends.cpp
 # (Files' servers: their pages, and the bits of banana-fetch they share with it; no network in banana-ui itself)
 SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
+# (the Thor against Android, docs/THOR-VS-ANDROID.md: each stream's sources on a line of its own, "SRC += ...")
+# (stream A: its sources)
+SRC += src/screenshot.cpp
+SRC += src/nightlight.cpp
+SRC += src/refresh.cpp
+SRC += src/screens.cpp
+SRC += src/screenrec.cpp
+# (stream B: its sources)
+SRC += src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp
+# (stream C: its sources)
+SRC += src/settings_controls.cpp
+# (stream D: its sources)
+SRC += src/notices.cpp src/settings_notices.cpp
+SRC += src/settings_datetime.cpp
+SRC += src/settings_storage.cpp
+SRC += src/settings_lock.cpp
+SRC += src/settings_backup.cpp
 PKGS = freetype2 libdrm zlib
 UI_FLAGS = -Isrc
 ifeq ($(ALSA),1)
@@ -106,6 +123,9 @@ tests/lang-raw-test: tests/lang-raw-test.cpp src/lang.cpp src/lang.h
 tests/sheet-test: tests/sheet-test.cpp src/sheet.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/sheet-test.cpp
 
+tests/presentfull-test: tests/presentfull-test.cpp src/presentfull.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/presentfull-test.cpp
+
 tests/input-test: tests/input-test.cpp src/input.cpp src/input.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/input-test.cpp src/input.cpp
 
@@ -120,6 +140,10 @@ tests/eq-test: tests/eq-test.c src/eq/eq.h
 # the menu's WAV reader on theme sounds (tests/run.sh runs it)
 tests/wav-test: tests/wav-test.cpp src/sound.cpp src/sound.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/wav-test.cpp -lpthread
+
+# the Friends page's data (tests/run.sh runs it)
+tests/friends-test: tests/friends-test.cpp src/friends.cpp src/friends.h src/lang.cpp src/lang.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/friends-test.cpp src/friends.cpp src/lang.cpp -lpthread
 
 # the menu's language lookup on the shipped translations (tests/run.sh runs it)
 tests/lang-test: tests/lang-test.cpp src/lang.cpp src/lang.h
@@ -153,7 +177,7 @@ install:
 	touch $(DESTDIR)/usr/share/banana/apps/files/Files.app
 
 clean:
-	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/sheet-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items
+	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/sheet-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/soft-layer-test tests/soft-keep-test tests/raster-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items
 
 .PHONY: host install clean
 
@@ -206,6 +230,33 @@ GBA_PAGES_SRC = tests/gba-pages-test.cpp src/gba/gen3rom.cpp src/gba/hacks.cpp s
 tests/gba-pages-test: $(GBA_PAGES_SRC) src/nds/pages.h src/nds/model.h src/gba/gen3rom.h src/gba/gen3live.h
 	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ $(GBA_PAGES_SRC) $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
 
+# the card's banana/themes following the image's (tests/run.sh runs it)
+tests/themesync-test: tests/themesync-test.cpp src/themesync.cpp src/themesync.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/themesync-test.cpp src/themesync.cpp
+
+# one system's 3D boxes the same height whatever their covers' shapes (tests/run.sh runs it)
+tests/box3d-size-test: tests/box3d-size-test.cpp src/box3d.cpp src/box3d.h rnds/RndsRaster.cpp
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/box3d-size-test.cpp src/box3d.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
+# a 3D box's spine printed flat with the title, its sway's poses the box's size (tests/run.sh runs it)
+tests/box3d-print-test: tests/box3d-print-test.cpp src/box3d.cpp src/box3d.h rnds/RndsRaster.cpp
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/box3d-print-test.cpp src/box3d.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
+# each case's shape and features against the retail packaging's measures, and the region a file name names
+tests/box3d-shape-test: tests/box3d-shape-test.cpp src/box3d.cpp src/box3d.h rnds/RndsRaster.cpp
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/box3d-shape-test.cpp src/box3d.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
+# the boot animation while ROCKNIX starts on the AYN Thor (the sideload: before the menu, on the kernel's framebuffer)
+BOOTSPLASH_SRC = src/bootsplash.cpp src/splash.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp
+banana-bootsplash: $(BOOTSPLASH_SRC) src/splash.h
+	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) $(LDFLAGS) -o $@ $(BOOTSPLASH_SRC) $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
+# the video background's frames and their hand-over to the software backend (tests/run.sh runs it where FFmpeg's
+# libraries and program are)
+VIDEO_TEST_SRC = tests/video-test.cpp src/video.cpp src/soft.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp
+tests/video-test: $(VIDEO_TEST_SRC) src/video.h src/soft.h
+	$(CXX) $(CXXFLAGS) -DBANANA_VIDEO -Isrc $(shell $(PKG_CONFIG) --cflags freetype2 libavformat libavcodec libswscale libavutil) -o $@ $(VIDEO_TEST_SRC) $(shell $(PKG_CONFIG) --libs freetype2 zlib libavformat libavcodec libswscale libavutil) -lpthread
+
 NDS_PAGES_SRC = tests/nds-pages-test.cpp src/nds/pages.cpp src/nds/logic.cpp src/nds/model.cpp src/settings_pal.cpp src/soft.cpp src/lang.cpp src/theme.cpp src/json.cpp rnds/RndsRaster.cpp rnds/RndsUI.cpp
 tests/nds-pages-test: $(NDS_PAGES_SRC) tests/nds-fixture.h src/nds/pages.h src/nds/model.h
 	$(CXX) $(CXXFLAGS) -Isrc $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ $(NDS_PAGES_SRC) $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
@@ -221,8 +272,18 @@ tests/gba-live-test: tests/gba-live-test.cpp src/gba/gen3live.cpp src/gba/gen3li
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/gba-live-test.cpp src/gba/gen3live.cpp src/pokemon.cpp src/pokemap.cpp src/zip.cpp src/zipdir.cpp -lz -lpthread
 
 # the software backend's background copy after invalidate (tests/run.sh runs it)
+# rnds' picture fitting (tests/run.sh runs it; under AddressSanitizer: a read outside a picture fails it)
+tests/raster-test: tests/raster-test.cpp rnds/RndsRaster.cpp rnds/RndsRaster.h
+	$(CXX) $(CXXFLAGS) -g -fsanitize=address $(shell $(PKG_CONFIG) --cflags freetype2) -o $@ tests/raster-test.cpp rnds/RndsRaster.cpp $(shell $(PKG_CONFIG) --libs freetype2 zlib)
+
+# the software backend lets go of the rows and samples kept on textures off the screens (tests/run.sh runs it)
+tests/soft-keep-test: tests/soft-keep-test.cpp src/soft.cpp src/soft.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-keep-test.cpp src/soft.cpp -lpthread
+
 tests/soft-base-test: tests/soft-base-test.cpp src/soft.cpp src/soft.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-base-test.cpp src/soft.cpp -lpthread
+tests/soft-layer-test: tests/soft-layer-test.cpp src/soft.cpp src/soft.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/soft-layer-test.cpp src/soft.cpp -lpthread
 
 # the DS Pokémon companion's advice (damage, catching, team score, guide progress; tests/run.sh runs it)
 tests/nds-logic-test: tests/nds-logic-test.cpp src/nds/logic.cpp src/nds/session.cpp $(NDS_RAM_SRC) $(wildcard src/nds/*.h)

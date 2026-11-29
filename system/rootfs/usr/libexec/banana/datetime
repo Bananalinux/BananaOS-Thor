@@ -1,0 +1,45 @@
+#!/bin/sh
+# Date & time (Settings > System > Date & time, the AYN Thor): the clock from the network, or set by hand when there is
+# none, written to the clock chip either way so it holds through a power-off.
+#   datetime set "YYYY-MM-DD HH:MM"   the system clock set (local time, the menu's time zone in TZ), then the chip
+#   datetime sync                     the clock from the network now (busybox ntpd, as the wifi script does at connect)
+#   datetime net                      (wifi, at a connect) sync, unless settings.conf time_auto = off: then nothing
+#   datetime status                   auto=on|off (settings.conf time_auto) and synced=0|1 (from the network this boot)
+# On ROCKNIX (hw.conf's HW_SERVICES=systemd) its own services keep the time: set and sync say so and do nothing.
+# Host tests: BANANA_DATA, BANANA_RUN, BANANA_HW_CONF; date, hwclock and ntpd are found on PATH.
+DATA=${BANANA_DATA:-/data/banana}
+RUN=${BANANA_RUN:-/run/banana}
+[ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+case $1 in
+set)
+    [ "$HW_SERVICES" = systemd ] && { echo "the system keeps its own time here"; exit 0; }
+    # (only a well-formed date and time: the value comes from the menu's page, but date -s takes many forms)
+    echo "$2" | grep -Eqx '20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]' ||
+        { echo "datetime: not a date and time: $2" >&2; exit 2; }
+    date -s "$2:00" >/dev/null || { echo "datetime: the clock couldn't be set" >&2; exit 1; }
+    hwclock -w 2>/dev/null
+    rm -f "$RUN/time-synced"
+    echo "set $2"
+    ;;
+net)
+    [ "$(setting time_auto)" = off ] && { echo "set by hand: left as it is"; exit 0; }
+    exec sh "$0" sync
+    ;;
+sync)
+    [ "$HW_SERVICES" = systemd ] && { echo "the system keeps its own time here"; exit 0; }
+    if timeout 12 ntpd -q -n -p pool.ntp.org >/dev/null 2>&1; then
+        hwclock -w 2>/dev/null
+        mkdir -p "$RUN" 2>/dev/null; date +%s > "$RUN/time-synced"
+        echo "synced"
+    else
+        echo "datetime: no answer from the network's time servers" >&2; exit 1
+    fi
+    ;;
+status)
+    a=$(setting time_auto); echo "auto=${a:-on}"
+    if [ -f "$RUN/time-synced" ]; then echo "synced=1"; else echo "synced=0"; fi
+    ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-; exit 2 ;;
+esac

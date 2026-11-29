@@ -1,0 +1,57 @@
+#!/bin/sh
+# The top screen's refresh rate for a game (stream A, the AYN Thor's 60/120 Hz top panel), for its launcher:
+#   refresh-for <system> [rom]     "60" or "120", or nothing: the launcher's own
+# The game's own first (banana/per-game-refresh.conf, "<rom file> = 60|120", the quick menu's Refresh tile), else the
+# system's (settings.conf refresh.<system>), else nothing.
+#   refresh-for mode <output> <hz> the output's mode at that rate for sway: "<w>x<h>@<hz>Hz" (its first mode's size,
+#                                  /sys/class/drm/card*-<output>/modes), nothing when unknown
+#   refresh-for sway <system> <rom> <output>
+#                                  under a running sway (ROCKNIX): the output set to the game's rate, and the mode it
+#                                  had printed, for "refresh-for sway-back" after the game; nothing done (and nothing
+#                                  printed) when the game has no rate of its own or the output has it already
+#   refresh-for sway-back <output> <mode>
+#                                  nothing done when the output is at that rate already (runemu.sh put it back)
+# A rate is the same when within 0.5 Hz (sway reports the Thor's 120 as 119.998). No mode is set at all when the kernel
+# has logged a display fault (the Thor's top-panel wedge: "frame done timeout", "tx failed"): a modeset on a panel in
+# that state can only make it worse (BANANA_DMESG: the kernel log's command, for the tests).
+DATA=${BANANA_DATA:-/data/banana}
+SYS=${BANANA_SYS:-/sys}
+ok() { case $1 in 60|120) echo "$1" ;; esac; }
+# now <output>: its rate now, "1080x1920@120.000Hz" form
+now() { swaymsg -t get_outputs -p 2>/dev/null | awk -v o="$1" '/^Output /{ on = $2 == o } on && /Current mode:/ { print $3 "@" $5 "Hz"; exit }'; }
+# same <mode or rate> <mode or rate>: within 0.5 Hz
+same() {
+    a=$(echo "$1" | sed 's/.*@//; s/Hz$//'); b=$(echo "$2" | sed 's/.*@//; s/Hz$//')
+    [ -n "$a" ] && [ -n "$b" ] && awk -v a="$a" -v b="$b" 'BEGIN { d = a - b; exit !(d < 0.5 && d > -0.5) }'
+}
+faulted() { ${BANANA_DMESG:-dmesg} 2>/dev/null | grep -qE 'frame done timeout|tx failed|failed wait_for_idle'; }
+case $1 in
+mode)
+    [ -n "$3" ] || exit 0
+    for m in "$SYS"/class/drm/card*-"$2"/modes; do
+        s=$(head -n 1 "$m" 2>/dev/null)
+        case $s in *x*) echo "${s}@${3}Hz"; exit 0 ;; esac
+    done ;;
+sway)
+    hz=$("$0" "$2" "$3"); [ -n "$hz" ] && [ -n "$4" ] || exit 0
+    was=$(now "$4"); [ -n "$was" ] || exit 0
+    same "$was" "$hz" && exit 0
+    m=$("$0" mode "$4" "$hz"); [ -n "$m" ] || exit 0
+    if faulted; then echo "refresh-for: a display fault in the kernel log, $4 left at $was" >&2; exit 0; fi
+    swaymsg output "$4" mode "$m" >/dev/null 2>&1 && echo "$was" ;;
+sway-back)
+    [ -n "$2" ] && [ -n "$3" ] || exit 0
+    same "$(now "$2")" "$3" && exit 0
+    if faulted; then echo "refresh-for: a display fault in the kernel log, $2 not put back to $3" >&2; exit 0; fi
+    swaymsg output "$2" mode "$3" >/dev/null 2>&1 ;;
+'') exit 2 ;;
+*)
+    if [ -n "$2" ]; then
+        f=${2##*/}
+        v=$(awk -v k="$f" 'index($0, k " = ") == 1 { v = substr($0, length(k) + 4) } END { print v }' "$DATA/per-game-refresh.conf" 2>/dev/null)
+        [ -n "$(ok "$v")" ] && { ok "$v"; exit 0; }
+    fi
+    v=$(sed -n "s/^[[:space:]]*refresh\.$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
+    ok "$v" ;;
+esac
+exit 0

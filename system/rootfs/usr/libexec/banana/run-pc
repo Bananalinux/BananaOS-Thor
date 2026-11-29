@@ -29,6 +29,10 @@ wl() {
 }
 exe=$(sed -n 's/^[[:space:]]*exe[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
 steam=$(sed -n 's/^[[:space:]]*steam[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
+if [ -z "$exe" ] && [ -n "$steam" ] && [ ! -x "$L/steam" ]; then
+    # (the menu's Steam downloader isn't on this system - the Thor: the Steam app is the way)
+    echo "run-pc: $F is a Steam game not on the card, and there's no Steam downloader here" >&2; exit 1
+fi
 if [ -z "$exe" ] && [ -n "$steam" ]; then
     # a game of the Steam library that isn't on the card yet: downloaded (and the runtime fetched, the first time) in
     # a terminal that shows it happen, then started

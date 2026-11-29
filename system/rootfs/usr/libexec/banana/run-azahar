@@ -28,6 +28,17 @@ ini() {
     sed -i -e "s|^$1=.*|$1=$2|" -e "s|^$1\\\\default=.*|$1\\\\default=false|" "$C"
     grep -q "^$1=" "$C" || echo "run-azahar: $1 not in $C"
 }
+# Other systems > Buttons > Layout (settings.conf's ra_layout): the 3DS's A, B, X and Y on the pad by place, as SDL
+# numbers a pad's buttons (0 the bottom one, 1 the right, 2 the left, 3 the top): nintendo as the 3DS has them (A on
+# the right; ROCKNIX's profile), xbox with A on the bottom one (az_layout)
+az_layout() {
+    case $1 in xbox) set -- 0 1 2 3 ;; *) set -- 1 0 3 2 ;; esac
+    for b in a b x y; do
+        ini "profiles\\\\1\\\\button_$b" "\"api:controller,button:$1,engine:sdl,maptype:all\""
+        shift
+    done
+}
+az_layout "$(sed -n "/^ *ra_layout *= */{s///;h};\${x;p}" /data/banana/settings.conf 2>/dev/null)"
 # the two screens in two windows, each full screen on its panel (ROCKNIX's dual-screen choice, layout_option 4),
 # full screen, Vulkan, the shader JIT off (ROCKNIX: forced off), the screenshots in BananaOS's folder
 ini layout_option 4

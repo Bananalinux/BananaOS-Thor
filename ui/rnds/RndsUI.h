@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <cstdint>
 #include <vector>
 
 namespace rnds
@@ -47,6 +48,7 @@ namespace rnds
 		std::string last;
 		std::string time;
 		std::string box;		// the 2D box cover (top screen)
+		std::string box3d;		// a ready-made 3D render of the box (a transparent background), when there is one
 		std::string video;		// its scraped video (a theme's "video" background), when there is one
 		std::string path;		// the game's file (RetroAchievements' lookup while browsing: ra_browse.h)
 		std::string shot;		// a picture of the game running (screenshot, else its title screen), when there is one
@@ -89,6 +91,8 @@ namespace rnds
 		virtual void toggleGameFav(int game) = 0;
 		virtual int resumeGame(int sys) = 0;	// library index of the system's resume game, opening that list; -1 none
 		virtual void cue(const std::string& /*name*/) {}	// a theme sound for a moment of an animation ("insert")
+		virtual void openAchievements(int /*game*/) {}	// a game's achievements list asked for (a theme's "achievements" tap)
+		virtual void openFriends() {}	// the Friends page asked for (a theme's "friends" tap)
 		// the library with no games: what the bubble says ("No games yet") and the hint under it ("Copy .nds files to
 		// roms/nds"); the host knows where the games go
 		virtual std::string emptyTitle() { return "No games yet"; }
@@ -112,6 +116,23 @@ namespace rnds
 	public:
 		virtual ~Backend() {}
 		virtual TexPtr upload(const Bitmap& b, bool smooth) = 0;
+		// an opaque picture as 0xffRRGGBB words, w x h, handed over (a video's frame, made so on its own thread): a
+		// backend that keeps such words takes them as they are, with no pass over the pixels. Else made an RGBA bitmap
+		virtual TexPtr uploadXRGB(std::vector<uint32_t>&& px, int w, int h)
+		{
+			Bitmap b;
+			b.w = w; b.h = h;
+			b.px.resize((size_t)w * h * 4);
+			for (size_t i = 0; i < px.size() && i < (size_t)w * h; i++)
+			{
+				b.px[i * 4] = (uint8_t)(px[i] >> 16); b.px[i * 4 + 1] = (uint8_t)(px[i] >> 8); b.px[i * 4 + 2] = (uint8_t)px[i]; b.px[i * 4 + 3] = 255;
+			}
+			return upload(b, false);
+		}
+		// screen's last frame drawn again as it was, with the texture `to` wherever it drew `from` (a video's next frame
+		// in place of the last one: the theme isn't laid out again) and what the host draws over every frame drawn as
+		// usual; false when the backend can't (it keeps no frame, or the screen's last frame didn't draw `from`)
+		virtual bool replay(int /*screen*/, const TexPtr& /*from*/, const TexPtr& /*to*/) { return false; }
 		// device pixels of the current screen; tint multiplies (alpha textures take its colour)
 		virtual void draw(const TexPtr& t, float x, float y, float w, float h, const Color& tint) = 0;
 		virtual void fill(float x, float y, float w, float h, const Color& c) = 0;
@@ -157,6 +178,7 @@ namespace rnds
 	// pink)
 	extern std::string brandNote;	// beside the logo at the top (Banana: "Alpha 0.3.0"); empty: nothing
 	extern std::string pausedGame;	// the game stopped behind the menu (the Home button): its title; empty: none
+	extern int friendsOnline;		// the Steam friends online (the theme's "friends"): -2 no Friends page, -1 no list (not signed in)
 	struct Accent { uint32_t base, light, dark, band, low; };
 	extern Accent accent;
 	bool setAccent(const std::string& name);		// false: unknown, the yellow kept

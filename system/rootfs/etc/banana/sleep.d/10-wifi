@@ -4,6 +4,15 @@
 # (the module from the hardware profile, /etc/banana/hw.conf: a handheld whose Wi-Fi sleeps well names none)
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 M=${HW_WIFI_MODULE-rtw88_8821cs}
+# a handheld in stand-by (HW_STANDBY=yes: the AYN Thor, awake and dark instead of suspended) whose Wi-Fi needs no
+# unloading: the radio is still on through a stand-by, so it goes down for it and up again after, without modprobe
+if [ -z "$M" ] && [ "$HW_STANDBY" = yes ]; then
+    case $1 in
+    pre) [ -f /run/banana/wpa.pid ] && { touch /run/banana/wifi-was-up; /usr/libexec/banana/wifi down; } ;;
+    post) [ -f /run/banana/wifi-was-up ] && { rm -f /run/banana/wifi-was-up; /usr/libexec/banana/wifi up; } ;;
+    esac
+    exit 0
+fi
 [ -n "$M" ] || exit 0
 [ -d /sys/module/$M ] || [ -f /run/banana/wifi-unloaded ] || exit 0	# no Wi-Fi: nothing to do, at once
 # one at a time: the lid shut again within a second of a wake ran this pre beside the wake's post (still loading the

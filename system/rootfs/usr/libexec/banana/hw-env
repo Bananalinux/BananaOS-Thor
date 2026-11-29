@@ -14,6 +14,10 @@ HW_CONF=${BANANA_HW_CONF:-/etc/banana/hw.conf}
 if [ "$HW_SOUND" = pipewire ]; then
     export BANANA_SOUND=pipewire PIPEWIRE_RUNTIME_DIR=${PIPEWIRE_RUNTIME_DIR:-/run/banana/pipewire}
 fi
+# stand-by instead of the kernel's suspend (HW_STANDBY=yes: bananad's standby_mode)
+[ "$HW_STANDBY" = yes ] && export BANANA_STANDBY=${BANANA_STANDBY:-1}
+# L2 and R2 as analog trigger axes on the built-in pad (HW_ANALOG_TRIGGERS: its input name; bananad's trigger jobs)
+[ -n "$HW_ANALOG_TRIGGERS" ] && export BANANA_ANALOG_TRIGGERS="${BANANA_ANALOG_TRIGGERS:-$HW_ANALOG_TRIGGERS}"
 [ -n "$HW_BACKLIGHT_BOTTOM" ] && export BANANA_BACKLIGHT_BOTTOM=${BANANA_BACKLIGHT_BOTTOM:-$HW_BACKLIGHT_BOTTOM}
 # the board's own environment (HW_ENV's "NAME=value" words: the AYN Thor's cache folder and malloc tunable), each only
 # where it isn't set already

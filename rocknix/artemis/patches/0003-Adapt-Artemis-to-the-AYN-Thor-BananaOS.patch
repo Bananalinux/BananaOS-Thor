@@ -1,0 +1,2229 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:41:18 +0100
+Subject: [PATCH] Adapt Artemis to the AYN Thor (BananaOS)
+
+Decoding (Snapdragon 8 Gen 2, qcom-iris V4L2 decoder, ROCKNIX's FFmpeg 8):
+- the decoder thread, and the slice threads a software decoder starts, run on the
+  fast cores (the clusters above the slowest, from cpufreq; ARTEMIS_FAST_CPUS
+  overrides); software decoding asks the host for one slice per fast core
+- while the hardware decoder works, the decoder thread polls every 250 us
+  (ARTEMIS_HW_POLL_US) instead of 2 ms: V4L2's frames come out 3.5-6 ms after
+  they go in, and the 2 ms sleep added about 1 ms to each on average
+
+Screens and input (thor/thorpanel): the bottom screen gets a window of its own,
+"Artemis Bottom", drawn with SDL's software renderer (no GL next to the stream's):
+stats, a touchpad (move, tap, two-finger tap and scroll, held buttons), a
+keyboard (sticky modifiers, F-keys) and the Home button's menu (the AYN key's
+KEY_F24 or the pad's Guide): back, Home to the PC, bitrate presets (the stream
+starts again with them: exit 75), stats on the top screen, rumble test,
+disconnect, quit the game. ARTEMIS_PANEL=0 turns it off. While it runs,
+ARTEMIS_HOME_OWN_FILE names this process so BananaOS' menu leaves Home alone.
+ARTEMIS_WINDOW_TITLE names the stream's window for the compositor's rules.
+
+Measuring (thor/thorstats, thor/localstream): the time between presents against
+the stream's frame interval, logged every 10 s and for the whole stream, shown on
+the bottom screen; ARTEMIS_LOCAL_STREAM=<Annex-B file> plays a file through the
+same decoder, renderer, pacer and panels with no host, for on-device tests.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/app.pro                                   |   8 +
+ app/main.cpp                                  |  41 +-
+ app/streaming/session.cpp                     |  83 +-
+ app/streaming/session.h                       |   3 +
+ app/streaming/thor/localstream.cpp            | 282 ++++++
+ app/streaming/thor/localstream.h              |  32 +
+ app/streaming/thor/thorcpu.cpp                | 162 ++++
+ app/streaming/thor/thorcpu.h                  |  21 +
+ app/streaming/thor/thorpanel.cpp              | 898 ++++++++++++++++++
+ app/streaming/thor/thorpanel.h                | 124 +++
+ app/streaming/thor/thorstats.cpp              | 142 +++
+ app/streaming/thor/thorstats.h                |  35 +
+ .../video/ffmpeg-renderers/pacer/pacer.cpp    |   3 +
+ app/streaming/video/ffmpeg.cpp                |  43 +-
+ 14 files changed, 1862 insertions(+), 15 deletions(-)
+ create mode 100644 app/streaming/thor/localstream.cpp
+ create mode 100644 app/streaming/thor/localstream.h
+ create mode 100644 app/streaming/thor/thorcpu.cpp
+ create mode 100644 app/streaming/thor/thorcpu.h
+ create mode 100644 app/streaming/thor/thorpanel.cpp
+ create mode 100644 app/streaming/thor/thorpanel.h
+ create mode 100644 app/streaming/thor/thorstats.cpp
+ create mode 100644 app/streaming/thor/thorstats.h
+
+diff --git a/app/app.pro b/app/app.pro
+index 531f12c4..6d682b2c 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -200,6 +200,10 @@ SOURCES += \
+     streaming/input/mouse.cpp \
+     streaming/input/reltouch.cpp \
+     streaming/session.cpp \
++    streaming/thor/localstream.cpp \
++    streaming/thor/thorcpu.cpp \
++    streaming/thor/thorpanel.cpp \
++    streaming/thor/thorstats.cpp \
+     streaming/audio/audio.cpp \
+     streaming/audio/renderers/sdlaud.cpp \
+     gui/computermodel.cpp \
+@@ -242,6 +246,10 @@ HEADERS += \
+     settings/streamingpreferences.h \
+     streaming/input/input.h \
+     streaming/session.h \
++    streaming/thor/localstream.h \
++    streaming/thor/thorcpu.h \
++    streaming/thor/thorpanel.h \
++    streaming/thor/thorstats.h \
+     streaming/audio/renderers/renderer.h \
+     streaming/audio/renderers/sdl.h \
+     gui/computermodel.h \
+diff --git a/app/main.cpp b/app/main.cpp
+index 8776d0a5..21287592 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -50,6 +50,11 @@
+ #include "backend/clipboardmanager.h"
+ #include "backend/servercommandmanager.h"
+ #include "backend/quickmenumanager.h"
++#include "streaming/thor/localstream.h"
++#include "streaming/thor/thorpanel.h"
++
++#include <QFileInfo>
++#include <QTimer>
+ 
+ #if defined(Q_OS_WIN32)
+ #define IS_UNSPECIFIED_HANDLE(x) ((x) == INVALID_HANDLE_VALUE || (x) == NULL)
+@@ -783,7 +788,36 @@ int main(int argc, char *argv[])
+     QString initialView;
+     bool hasGUI = true;
+ 
+-    switch (commandLineParserResult) {
++    // A local stream (ARTEMIS_LOCAL_STREAM=<file>, BananaOS' on-device tests): no host, no GUI - the session plays
++    // the file through the decoder, renderer and the Thor's bottom screen, then the program ends
++    if (LocalStream::active()) {
++        StreamingPreferences* preferences = StreamingPreferences::get();
++        preferences->width = LocalStream::width();
++        preferences->height = LocalStream::height();
++        preferences->fps = LocalStream::fps();
++        static NvComputer localComputer;
++        localComputer.name = "this handheld (local stream)";
++        localComputer.isSupportedServerVersion = true;
++        localComputer.isNvidiaServerSoftware = false;
++        localComputer.serverCodecModeSupport = SCM_H264 | SCM_HEVC;
++        localComputer.maxLumaPixelsHEVC = 1 << 30;
++        localComputer.gfeVersion = "3.23.0.74";
++        localComputer.appVersion = "7.1.431.-1";
++        localComputer.currentGameId = 0;
++        static NvApp localApp;
++        localApp.id = 1;
++        localApp.name = QString("Local stream: %1").arg(QFileInfo(LocalStream::file()).fileName());
++        Session* session = new Session(&localComputer, localApp, preferences);
++        QObject::connect(session, &Session::displayLaunchError, [](QString text) {
++            qWarning() << "Local stream:" << text;
++        });
++        QTimer::singleShot(0, [session]() {
++            session->exec(nullptr);
++        });
++        QObject::connect(session, &Session::readyForDeletion, &app, &QCoreApplication::quit, Qt::QueuedConnection);
++        hasGUI = false;
++    }
++    else switch (commandLineParserResult) {
+     case GlobalCommandLineParser::NormalStartRequested:
+         initialView = androidUi ? "qrc:/gui/AndroidPcView.qml" : "qrc:/gui/PcView.qml";
+         break;
+@@ -839,6 +873,11 @@ int main(int argc, char *argv[])
+ 
+     int err = app.exec();
+ 
++    // (the Thor's bottom screen restarted the stream with another bitrate: run-artemis streams again on 75)
++    if (ThorPanel::restartRequested()) {
++        err = 75;
++    }
++
+     // Give worker tasks time to properly exit. Fixes PendingQuitTask
+     // sometimes freezing and blocking process exit.
+     QThreadPool::globalInstance()->waitForDone(30000);
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index b9953228..f17e80cb 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -5,6 +5,9 @@
+ #include "backend/quickmenumanager.h"
+ #include "backend/servercommandmanager.h"
+ #include "backend/clipboardmanager.h"
++#include "streaming/thor/localstream.h"
++#include "streaming/thor/thorpanel.h"
++#include "streaming/thor/thorstats.h"
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
+@@ -980,6 +983,12 @@ bool Session::initialize()
+     }
+ #endif
+ 
++    // (a local stream: the file's codec, whatever the settings prefer)
++    if (LocalStream::active()) {
++        m_SupportedVideoFormats.clear();
++        m_SupportedVideoFormats.append(LocalStream::videoFormat());
++    }
++
+     // Check for validation errors/warnings and emit
+     // signals for them, if appropriate
+     bool ret = validateLaunch(testWindow);
+@@ -1383,7 +1392,15 @@ private:
+         SDL_assert(m_Session->m_VideoDecoder == nullptr);
+ 
+         // Finish cleanup of the connection state
+-        LiStopConnection();
++        // (a local stream had none: its feeder stops instead)
++        if (LocalStream::active()) {
++            LocalStream::stop();
++            shouldQuit = false;
++            emit m_Session->sessionFinished(m_Session->m_PortTestResults);
++        }
++        else {
++            LiStopConnection();
++        }
+ 
+         // Perform a best-effort app quit
+         if (shouldQuit) {
+@@ -1701,6 +1718,28 @@ public:
+ // Called in a non-main thread
+ bool Session::startConnectionAsync()
+ {
++    // A local stream (ARTEMIS_LOCAL_STREAM, BananaOS' on-device tests): the file's pictures in place of a host's
++    if (LocalStream::active()) {
++        if (!LocalStream::load()) {
++            emit displayLaunchError(tr("The local stream's file couldn't be read: %1").arg(LocalStream::file()));
++            return false;
++        }
++        drSetup(LocalStream::videoFormat(), LocalStream::width(), LocalStream::height(), LocalStream::fps(), nullptr, 0);
++        LocalStream::start();
++        if (LocalStream::seconds() > 0) {
++            SDL_AddTimer(LocalStream::seconds() * 1000, [](Uint32, void*) -> Uint32 {
++                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Local stream: time is up");
++                SDL_Event quit;
++                quit.type = SDL_QUIT;
++                quit.quit.timestamp = SDL_GetTicks();
++                SDL_PushEvent(&quit);
++                return 0;
++            }, nullptr);
++        }
++        emit connectionStarted();
++        return true;
++    }
++
+     // Wait 1.5 seconds before connecting to let the user
+     // have time to read any messages present on the segue
+     SDL_Delay(1500);
+@@ -2017,6 +2056,10 @@ void Session::execInternal()
+ #else
+     std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
+ #endif
++    // (BananaOS on the Thor names it, for its compositor's rules: full screen on the top screen)
++    if (!qEnvironmentVariableIsEmpty("ARTEMIS_WINDOW_TITLE")) {
++        windowName = qgetenv("ARTEMIS_WINDOW_TITLE").toStdString();
++    }
+ 
+     m_Window = SDL_CreateWindow(windowName.c_str(),
+                                 x,
+@@ -2126,6 +2169,16 @@ void Session::execInternal()
+         SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
+     }
+ 
++    // The AYN Thor's bottom screen (BananaOS): stats, touchpad, keyboard and the Home button's menu
++    ThorStats::reset();
++    if (ThorPanel::wanted()) {
++        m_ThorPanel = new ThorPanel(this);
++        if (!m_ThorPanel->open()) {
++            delete m_ThorPanel;
++            m_ThorPanel = nullptr;
++        }
++    }
++
+     bool needsFirstEnterCapture = false;
+     bool needsPostDecoderCreationCapture = false;
+ 
+@@ -2189,8 +2242,11 @@ void Session::execInternal()
+         // NB: This behavior was introduced in SDL 2.0.16, but had a few critical
+         // issues that could cause indefinite timeouts, delayed joystick detection,
+         // and other problems.
+-        if (!SDL_WaitEventTimeout(&event, 1000)) {
++        if (!SDL_WaitEventTimeout(&event, m_ThorPanel ? 100 : 1000)) {
+             presence.runCallbacks();
++            if (m_ThorPanel) {
++                m_ThorPanel->tick();
++            }
+             continue;
+         }
+ #else
+@@ -2199,6 +2255,9 @@ void Session::execInternal()
+         // blocks this thread too long for high polling rate mice and high
+         // refresh rate displays.
+         if (!SDL_PollEvent(&event)) {
++            if (m_ThorPanel) {
++                m_ThorPanel->tick();
++            }
+ #ifndef STEAM_LINK
+             SDL_Delay(1);
+ #else
+@@ -2210,6 +2269,14 @@ void Session::execInternal()
+             continue;
+         }
+ #endif
++        // (the bottom screen's own events, the Home button, the pad while its menu is open)
++        if (m_ThorPanel) {
++            bool used = m_ThorPanel->handleEvent(event);
++            m_ThorPanel->tick();
++            if (used) {
++                continue;
++            }
++        }
+         switch (event.type) {
+         case SDL_QUIT:
+             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+@@ -2453,7 +2520,10 @@ void Session::execInternal()
+             }
+ 
+             // Request an IDR frame to complete the reset
+-            LiRequestIdrFrame();
++            // (a local stream asks its feeder through the decoder's DR_NEED_IDR)
++            if (!LocalStream::active()) {
++                LiRequestIdrFrame();
++            }
+ 
+             // Set HDR mode. We may miss the callback if we're in the middle
+             // of recreating our decoder at the time the HDR transition happens.
+@@ -2520,6 +2590,13 @@ void Session::execInternal()
+     }
+ 
+ DispatchDeferredCleanup:
++    // the bottom screen's window goes first, and the pacing of the whole stream is logged
++    if (m_ThorPanel) {
++        delete m_ThorPanel;
++        m_ThorPanel = nullptr;
++    }
++    ThorStats::logSessionPacing();
++
+     // Uncapture the mouse and hide the window immediately,
+     // so we can return to the Qt GUI ASAP.
+     m_InputHandler->setCaptureActive(false);
+diff --git a/app/streaming/session.h b/app/streaming/session.h
+index 60886feb..d66ef208 100644
+--- a/app/streaming/session.h
++++ b/app/streaming/session.h
+@@ -17,6 +17,7 @@
+ 
+ class QuickMenuManager;
+ class ServerCommandManager;
++class ThorPanel;
+ class ClipboardManager;
+ 
+ class SupportedVideoFormatList : public QList<int>
+@@ -105,6 +106,7 @@ class Session : public QObject
+     friend class DeferredSessionCleanupTask;
+     friend class AsyncConnectionStartThread;
+     friend class ExecThread;
++    friend class ThorPanel;
+ 
+ public:
+     explicit Session(NvComputer* computer, NvApp& app, StreamingPreferences *preferences = nullptr);
+@@ -290,6 +292,7 @@ private:
+     bool m_ThreadedExec;
+     bool m_UnexpectedTermination;
+     SdlInputHandler* m_InputHandler;
++    ThorPanel* m_ThorPanel = nullptr;   // the AYN Thor's bottom screen (BananaOS), while streaming
+     int m_MouseEmulationRefCount;
+     int m_FlushingWindowEventsRef;
+     QList<QString> m_LaunchWarnings;
+diff --git a/app/streaming/thor/localstream.cpp b/app/streaming/thor/localstream.cpp
+new file mode 100644
+index 00000000..fb0d90a6
+--- /dev/null
++++ b/app/streaming/thor/localstream.cpp
+@@ -0,0 +1,282 @@
++#include "localstream.h"
++
++#include <SDL.h>
++
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++namespace LocalStream {
++
++namespace {
++
++struct AccessUnit {
++    size_t offset;
++    size_t length;
++    bool idr;
++};
++
++// one access unit handed to the decoder: freed in completeVideoFrame()
++struct Delivery {
++    DECODE_UNIT du;
++    LENTRY entry;
++};
++
++std::vector<char> g_Data;
++std::vector<AccessUnit> g_Units;
++std::deque<Delivery*> g_Queue;
++std::mutex g_Lock;
++std::condition_variable g_Cond;
++std::thread g_Feeder;
++std::atomic<bool> g_Stop(false);
++std::atomic<bool> g_NeedIdr(false);
++bool g_Wake = false;
++int g_Dropped = 0;
++
++int envInt(const char* name, int def)
++{
++    const char* v = getenv(name);
++    return v && *v ? atoi(v) : def;
++}
++
++bool isHevc()
++{
++    const char* f = file();
++    size_t n = f ? strlen(f) : 0;
++    return n > 4 && (strcmp(f + n - 4, ".265") == 0 || strcmp(f + n - 5, ".hevc") == 0 || strcmp(f + n - 5, ".h265") == 0);
++}
++
++// the NAL units' kinds that matter for splitting a stream into pictures
++bool nalIsVcl(bool hevc, const unsigned char* n) { return hevc ? ((n[0] >> 1) & 0x3f) < 32 : ((n[0] & 0x1f) >= 1 && (n[0] & 0x1f) <= 5); }
++bool nalIsIdr(bool hevc, const unsigned char* n)
++{
++    if (hevc) {
++        int t = (n[0] >> 1) & 0x3f;
++        return t == 19 || t == 20 || t == 21;
++    }
++    return (n[0] & 0x1f) == 5;
++}
++// a picture's first slice: H.264 first_mb_in_slice = 0 (ue(v) "1"), HEVC first_slice_segment_in_pic_flag
++bool nalFirstSlice(bool hevc, const unsigned char* n, size_t len)
++{
++    size_t h = hevc ? 2 : 1;
++    return len > h && (n[h] & 0x80) != 0;
++}
++
++}
++
++bool active()
++{
++    const char* f = file();
++    return f != nullptr && *f;
++}
++
++const char* file() { return getenv("ARTEMIS_LOCAL_STREAM"); }
++int videoFormat() { return isHevc() ? VIDEO_FORMAT_H265 : VIDEO_FORMAT_H264; }
++int fps() { return envInt("ARTEMIS_LOCAL_FPS", 60); }
++int seconds() { return envInt("ARTEMIS_LOCAL_SECONDS", 0); }
++
++static void size(int& w, int& h)
++{
++    w = 1920;
++    h = 1080;
++    const char* s = getenv("ARTEMIS_LOCAL_SIZE");
++    if (s && sscanf(s, "%dx%d", &w, &h) != 2) {
++        w = 1920;
++        h = 1080;
++    }
++}
++int width() { int w, h; size(w, h); return w; }
++int height() { int w, h; size(w, h); return h; }
++
++bool load()
++{
++    g_Data.clear();
++    g_Units.clear();
++    FILE* f = fopen(file(), "rb");
++    if (!f) {
++        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Local stream: can't open %s: %s", file(), strerror(errno));
++        return false;
++    }
++    char buf[1 << 16];
++    size_t n;
++    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
++        g_Data.insert(g_Data.end(), buf, buf + n);
++    }
++    fclose(f);
++
++    bool hevc = isHevc();
++    const unsigned char* d = reinterpret_cast<const unsigned char*>(g_Data.data());
++    size_t len = g_Data.size();
++    // the NAL units: their start codes' offsets
++    std::vector<size_t> starts;
++    for (size_t i = 0; i + 3 < len; i++) {
++        if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) {
++            starts.push_back(i > 0 && d[i - 1] == 0 ? i - 1 : i);
++            i += 2;
++        }
++    }
++    starts.push_back(len);
++    // pictures: a new one at a non-VCL unit after a VCL one, or at a picture's first slice after a VCL one
++    size_t auStart = starts.empty() ? 0 : starts[0];
++    bool seenVcl = false, idr = false;
++    for (size_t k = 0; k + 1 < starts.size(); k++) {
++        size_t s = starts[k], e = starts[k + 1];
++        size_t hdr = d[s + 2] == 1 ? s + 3 : s + 4;
++        if (hdr >= e) {
++            continue;
++        }
++        const unsigned char* nal = d + hdr;
++        bool vcl = nalIsVcl(hevc, nal);
++        if (seenVcl && (!vcl || nalFirstSlice(hevc, nal, e - hdr))) {
++            g_Units.push_back({auStart, s - auStart, idr});
++            auStart = s;
++            seenVcl = idr = false;
++        }
++        if (vcl) {
++            seenVcl = true;
++            idr = idr || nalIsIdr(hevc, nal);
++        }
++    }
++    if (seenVcl) {
++        g_Units.push_back({auStart, len - auStart, idr});
++    }
++    if (g_Units.empty() || !g_Units[0].idr) {
++        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Local stream: %s has %zu pictures and doesn't start with an IDR one",
++                     file(), g_Units.size());
++        return false;
++    }
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Local stream: %s, %s, %zu pictures, %dx%d at %d fps",
++                file(), hevc ? "HEVC" : "H.264", g_Units.size(), width(), height(), fps());
++    return true;
++}
++
++void start()
++{
++    stop();
++    g_Stop = false;
++    g_Feeder = std::thread([] {
++        using clock = std::chrono::steady_clock;
++        const auto interval = std::chrono::nanoseconds(1000000000LL / (fps() > 0 ? fps() : 60));
++        auto next = clock::now();
++        int frameNumber = 1;
++        size_t i = 0;
++        while (!g_Stop) {
++            std::this_thread::sleep_until(next);
++            next += interval;
++            // (the decoder asked for an IDR picture - its first one, or after a reset: the file's start is one)
++            if (g_NeedIdr.exchange(false)) {
++                i = 0;
++            }
++            const AccessUnit& au = g_Units[i];
++            i = (i + 1) % g_Units.size();
++
++            Delivery* dv = new Delivery();
++            memset(dv, 0, sizeof(*dv));
++            dv->entry.data = g_Data.data() + au.offset;
++            dv->entry.length = (int)au.length;
++            dv->entry.bufferType = BUFFER_TYPE_PICDATA;
++            dv->du.frameNumber = frameNumber;
++            dv->du.frameType = au.idr ? FRAME_TYPE_IDR : FRAME_TYPE_PFRAME;
++            dv->du.receiveTimeMs = dv->du.enqueueTimeMs = LiGetMillis();
++            dv->du.presentationTimeMs = (unsigned int)((uint64_t)frameNumber * 1000 / (fps() > 0 ? fps() : 60));
++            dv->du.fullLength = (int)au.length;
++            dv->du.bufferList = &dv->entry;
++            frameNumber++;
++
++            std::lock_guard<std::mutex> l(g_Lock);
++            // (a decoder that has fallen this far behind: the stream drops, as moonlight-common-c's queue does)
++            if (g_Queue.size() >= 16) {
++                delete dv;
++                g_Dropped++;
++                continue;
++            }
++            g_Queue.push_back(dv);
++            g_Cond.notify_one();
++        }
++    });
++}
++
++void stop()
++{
++    if (g_Feeder.joinable()) {
++        g_Stop = true;
++        g_Feeder.join();
++    }
++    std::lock_guard<std::mutex> l(g_Lock);
++    for (Delivery* dv : g_Queue) {
++        delete dv;
++    }
++    g_Queue.clear();
++    if (g_Dropped) {
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Local stream: %d pictures dropped (the decoder was behind)", g_Dropped);
++        g_Dropped = 0;
++    }
++}
++
++bool waitForNextVideoFrame(VIDEO_FRAME_HANDLE* handle, PDECODE_UNIT* du)
++{
++    if (!active()) {
++        return LiWaitForNextVideoFrame(handle, du);
++    }
++    std::unique_lock<std::mutex> l(g_Lock);
++    g_Cond.wait(l, [] { return !g_Queue.empty() || g_Wake; });
++    if (g_Wake) {
++        g_Wake = false;
++        return false;
++    }
++    Delivery* dv = g_Queue.front();
++    g_Queue.pop_front();
++    *handle = dv;
++    *du = &dv->du;
++    return true;
++}
++
++bool pollNextVideoFrame(VIDEO_FRAME_HANDLE* handle, PDECODE_UNIT* du)
++{
++    if (!active()) {
++        return LiPollNextVideoFrame(handle, du);
++    }
++    std::lock_guard<std::mutex> l(g_Lock);
++    if (g_Queue.empty()) {
++        return false;
++    }
++    Delivery* dv = g_Queue.front();
++    g_Queue.pop_front();
++    *handle = dv;
++    *du = &dv->du;
++    return true;
++}
++
++void completeVideoFrame(VIDEO_FRAME_HANDLE handle, int drStatus)
++{
++    if (!active()) {
++        LiCompleteVideoFrame(handle, drStatus);
++        return;
++    }
++    if (drStatus == DR_NEED_IDR) {
++        g_NeedIdr = true;
++    }
++    delete static_cast<Delivery*>(handle);
++}
++
++void wakeWaitForVideoFrame()
++{
++    if (!active()) {
++        LiWakeWaitForVideoFrame();
++        return;
++    }
++    std::lock_guard<std::mutex> l(g_Lock);
++    g_Wake = true;
++    g_Cond.notify_all();
++}
++
++}
+diff --git a/app/streaming/thor/localstream.h b/app/streaming/thor/localstream.h
+new file mode 100644
+index 00000000..972791c2
+--- /dev/null
++++ b/app/streaming/thor/localstream.h
+@@ -0,0 +1,32 @@
++#pragma once
++
++#include <Limelight.h>
++
++// A stream with no host (BananaOS, AYN Thor): ARTEMIS_LOCAL_STREAM=<file.264|file.265> plays an Annex-B H.264/HEVC
++// file through the same decoder, renderer, pacer, bottom screen and input as a real stream, its frames handed to the
++// decoder at the stream's rate as moonlight-common-c would. For measuring decode, frame pacing and the panels on the
++// handheld itself, without a paired PC. The file loops; ARTEMIS_LOCAL_FPS (60), ARTEMIS_LOCAL_SIZE (1920x1080) and
++// ARTEMIS_LOCAL_SECONDS (0: until quit) shape the run.
++namespace LocalStream {
++
++bool active();
++const char* file();
++int videoFormat();          // VIDEO_FORMAT_H264 or VIDEO_FORMAT_H265, from the file's name
++int width();
++int height();
++int fps();
++int seconds();
++
++// read the file into access units; false (and logged) when it can't be read
++bool load();
++// the feeder thread: one access unit every 1/fps s into the queue the decoder reads
++void start();
++void stop();
++
++// in place of moonlight-common-c's frame queue (these call it when no local stream is active)
++bool waitForNextVideoFrame(VIDEO_FRAME_HANDLE* handle, PDECODE_UNIT* du);
++bool pollNextVideoFrame(VIDEO_FRAME_HANDLE* handle, PDECODE_UNIT* du);
++void completeVideoFrame(VIDEO_FRAME_HANDLE handle, int drStatus);
++void wakeWaitForVideoFrame();
++
++}
+diff --git a/app/streaming/thor/thorcpu.cpp b/app/streaming/thor/thorcpu.cpp
+new file mode 100644
+index 00000000..ca71e6ba
+--- /dev/null
++++ b/app/streaming/thor/thorcpu.cpp
+@@ -0,0 +1,162 @@
++#include "thorcpu.h"
++
++#include <SDL.h>
++
++#include <stdlib.h>
++#include <string.h>
++#include <errno.h>
++
++#ifdef __linux__
++#include <sched.h>
++#include <stdio.h>
++#endif
++
++namespace ThorCpu {
++
++#ifdef __linux__
++static cpu_set_t s_Fast;
++static int s_FastCount = -1;
++static thread_local cpu_set_t t_Saved;
++static thread_local bool t_HasSaved = false;
++
++static long maxFreq(int cpu)
++{
++    char path[96];
++    snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
++    FILE* f = fopen(path, "r");
++    if (f == nullptr) {
++        return -1;
++    }
++    long v = -1;
++    if (fscanf(f, "%ld", &v) != 1) {
++        v = -1;
++    }
++    fclose(f);
++    return v;
++}
++
++static bool parseList(const char* s, cpu_set_t* set)
++{
++    CPU_ZERO(set);
++    while (*s) {
++        char* e;
++        long a = strtol(s, &e, 10);
++        if (e == s || a < 0 || a >= CPU_SETSIZE) {
++            return false;
++        }
++        long b = a;
++        if (*e == '-') {
++            const char* t = e + 1;
++            b = strtol(t, &e, 10);
++            if (e == t || b < a || b >= CPU_SETSIZE) {
++                return false;
++            }
++        }
++        for (long i = a; i <= b; i++) {
++            CPU_SET((int)i, set);
++        }
++        if (*e == ',') {
++            e++;
++        }
++        else if (*e != '\0') {
++            return false;
++        }
++        s = e;
++    }
++    return true;
++}
++
++static void detect()
++{
++    if (s_FastCount >= 0) {
++        return;
++    }
++    CPU_ZERO(&s_Fast);
++    s_FastCount = 0;
++
++    const char* env = getenv("ARTEMIS_FAST_CPUS");
++    if (env != nullptr && strcmp(env, "all") == 0) {
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: decoder threads not pinned (ARTEMIS_FAST_CPUS=all)");
++        return;
++    }
++    if (env != nullptr && *env) {
++        if (parseList(env, &s_Fast)) {
++            s_FastCount = CPU_COUNT(&s_Fast);
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: fast cores from ARTEMIS_FAST_CPUS=%s (%d)", env, s_FastCount);
++            return;
++        }
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Thor: ARTEMIS_FAST_CPUS=%s isn't a CPU list, ignored", env);
++    }
++
++    // the cores of the clusters above the slowest one, by their top clock
++    int n = SDL_GetCPUCount();
++    long lo = -1, hi = -1;
++    for (int i = 0; i < n && i < CPU_SETSIZE; i++) {
++        long f = maxFreq(i);
++        if (f <= 0) {
++            continue;
++        }
++        if (lo < 0 || f < lo) lo = f;
++        if (f > hi) hi = f;
++    }
++    if (lo <= 0 || lo == hi) {
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: one CPU cluster, decoder threads not pinned");
++        return;
++    }
++    for (int i = 0; i < n && i < CPU_SETSIZE; i++) {
++        if (maxFreq(i) > lo) {
++            CPU_SET(i, &s_Fast);
++        }
++    }
++    s_FastCount = CPU_COUNT(&s_Fast);
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor: %d fast cores (top clock above %ld kHz) for the decoder", s_FastCount, lo);
++}
++
++int fastCoreCount()
++{
++    detect();
++    return s_FastCount;
++}
++
++bool pinThreadToFastCores()
++{
++    detect();
++    if (s_FastCount <= 0) {
++        return false;
++    }
++    if (sched_getaffinity(0, sizeof(t_Saved), &t_Saved) == 0) {
++        t_HasSaved = true;
++    }
++    if (sched_setaffinity(0, sizeof(s_Fast), &s_Fast) != 0) {
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Thor: sched_setaffinity failed: %s", strerror(errno));
++        return false;
++    }
++    return true;
++}
++
++void restoreThread()
++{
++    if (t_HasSaved) {
++        sched_setaffinity(0, sizeof(t_Saved), &t_Saved);
++        t_HasSaved = false;
++    }
++}
++#else
++int fastCoreCount() { return 0; }
++bool pinThreadToFastCores() { return false; }
++void restoreThread() {}
++#endif
++
++int hardwarePollMicroseconds()
++{
++    static int us = -1;
++    if (us < 0) {
++        const char* env = getenv("ARTEMIS_HW_POLL_US");
++        us = env != nullptr ? atoi(env) : 250;
++        if (us < 50) us = 50;
++        if (us > 2000) us = 2000;
++    }
++    return us;
++}
++
++}
+diff --git a/app/streaming/thor/thorcpu.h b/app/streaming/thor/thorcpu.h
+new file mode 100644
+index 00000000..645cec03
+--- /dev/null
++++ b/app/streaming/thor/thorcpu.h
+@@ -0,0 +1,21 @@
++#pragma once
++
++// The handheld's fast cores (BananaOS, AYN Thor): the Snapdragon 8 Gen 2 has three 2.0 GHz Cortex-A510s (0-2) and five
++// 2.8-3.2 GHz big cores (3-7). The decoder's threads belong on the big ones: a software decode's slice threads finish
++// sooner there, and the hardware decoder's poll loop wakes on time.
++namespace ThorCpu {
++
++// The cores whose top clock is above the slowest cluster's (none on a CPU with one cluster). ARTEMIS_FAST_CPUS
++// ("3-7", "3,4,5") overrides; ARTEMIS_FAST_CPUS=all turns the pinning off. Read once.
++int fastCoreCount();
++
++// Pins the calling thread (and so the threads it starts from now on) to the fast cores; false when there are none or
++// it failed. The previous mask is kept for restoreThread().
++bool pinThreadToFastCores();
++void restoreThread();
++
++// How long the hardware decoder's poll loop sleeps while a frame is in the decoder, in microseconds
++// (ARTEMIS_HW_POLL_US, default 250; upstream sleeps 2 ms, which adds about a millisecond on average to every frame).
++int hardwarePollMicroseconds();
++
++}
+diff --git a/app/streaming/thor/thorpanel.cpp b/app/streaming/thor/thorpanel.cpp
+new file mode 100644
+index 00000000..82abb99f
+--- /dev/null
++++ b/app/streaming/thor/thorpanel.cpp
+@@ -0,0 +1,898 @@
++#include "thorpanel.h"
++#include "thorstats.h"
++
++#include "path.h"
++#include "settings/streamingpreferences.h"
++#include "streaming/input/input.h"
++#include "streaming/session.h"
++
++#include <Limelight.h>
++
++#include <QByteArray>
++
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <unistd.h>
++
++bool ThorPanel::s_Restart = false;
++
++namespace {
++
++const SDL_Color kBg = {0, 0, 0, 255};
++const SDL_Color kText = {236, 236, 236, 255};
++const SDL_Color kDim = {150, 150, 150, 255};
++const SDL_Color kAccent = {255, 210, 63, 255};     // BananaOS yellow
++const SDL_Color kTile = {28, 28, 30, 255};
++const SDL_Color kTileHi = {58, 58, 62, 255};
++const SDL_Color kTileOn = {255, 210, 63, 255};
++const SDL_Color kOnText = {0, 0, 0, 255};
++
++enum { ID_TAB = 100, ID_MENU = 200, ID_RATE = 300, ID_PADBTN = 400, ID_KEY = 1000 };
++
++const int kRates[] = {10000, 20000, 30000, 50000, 80000, 120000};
++const char* const kRateNames[] = {"10 Mbps - a busy or distant Wi-Fi", "20 Mbps - 720p", "30 Mbps - 1080p at 60",
++                                  "50 Mbps - 1080p at 120", "80 Mbps - Wi-Fi 7 near the router",
++                                  "120 Mbps - Wi-Fi 7, the most"};
++const int kRateCount = sizeof(kRates) / sizeof(kRates[0]);
++
++const char* const kMenuNames[] = {"Back to the game", "Home button to the PC", "Bitrate", "Stats on the top screen",
++                                  "Rumble test", "Disconnect (the game keeps running)", "Quit the game on the PC"};
++
++// the keyboard: Windows virtual-key codes (what moonlight-common-c sends), each key's width in units of a row
++struct KeyDef {
++    const char* label;
++    int vk;
++    float w;
++};
++const int VK_SHIFT_L = 0xA0, VK_CTRL_L = 0xA2, VK_ALT_L = 0xA4, VK_WIN_L = 0x5B, VK_FN = -1;
++const KeyDef kRow0[] = {{"`", 0xC0, 1}, {"1", '1', 1}, {"2", '2', 1}, {"3", '3', 1}, {"4", '4', 1}, {"5", '5', 1},
++                        {"6", '6', 1}, {"7", '7', 1}, {"8", '8', 1}, {"9", '9', 1}, {"0", '0', 1}, {"-", 0xBD, 1},
++                        {"=", 0xBB, 1}, {"Bksp", 0x08, 1.6f}};
++const KeyDef kRowFn[] = {{"Esc", 0x1B, 1.2f}, {"F1", 0x70, 1}, {"F2", 0x71, 1}, {"F3", 0x72, 1}, {"F4", 0x73, 1},
++                         {"F5", 0x74, 1}, {"F6", 0x75, 1}, {"F7", 0x76, 1}, {"F8", 0x77, 1}, {"F9", 0x78, 1},
++                         {"F10", 0x79, 1}, {"F11", 0x7A, 1}, {"F12", 0x7B, 1}, {"Del", 0x2E, 1.2f}};
++const KeyDef kRow1[] = {{"Tab", 0x09, 1.4f}, {"q", 'Q', 1}, {"w", 'W', 1}, {"e", 'E', 1}, {"r", 'R', 1}, {"t", 'T', 1},
++                        {"y", 'Y', 1}, {"u", 'U', 1}, {"i", 'I', 1}, {"o", 'O', 1}, {"p", 'P', 1}, {"[", 0xDB, 1},
++                        {"]", 0xDD, 1}, {"\\", 0xDC, 1.2f}};
++const KeyDef kRow2[] = {{"Esc", 0x1B, 1.6f}, {"a", 'A', 1}, {"s", 'S', 1}, {"d", 'D', 1}, {"f", 'F', 1}, {"g", 'G', 1},
++                        {"h", 'H', 1}, {"j", 'J', 1}, {"k", 'K', 1}, {"l", 'L', 1}, {";", 0xBA, 1}, {"'", 0xDE, 1},
++                        {"Enter", 0x0D, 2.0f}};
++const KeyDef kRow3[] = {{"Shift", VK_SHIFT_L, 2.2f}, {"z", 'Z', 1}, {"x", 'X', 1}, {"c", 'C', 1}, {"v", 'V', 1},
++                        {"b", 'B', 1}, {"n", 'N', 1}, {"m", 'M', 1}, {",", 0xBC, 1}, {".", 0xBE, 1}, {"/", 0xBF, 1},
++                        {"Up", 0x26, 1.2f}, {"Ctrl", VK_CTRL_L, 1.4f}};
++const KeyDef kRow4[] = {{"Fn", VK_FN, 1.4f}, {"Win", VK_WIN_L, 1.3f}, {"Alt", VK_ALT_L, 1.3f}, {"Space", 0x20, 6.0f},
++                        {"Left", 0x25, 1.2f}, {"Down", 0x28, 1.2f}, {"Right", 0x27, 1.2f}};
++struct RowDef {
++    const KeyDef* keys;
++    int n;
++};
++#define ROW(a) {a, (int)(sizeof(a) / sizeof(a[0]))}
++const RowDef kRows[] = {ROW(kRow0), ROW(kRow1), ROW(kRow2), ROW(kRow3), ROW(kRow4)};
++const RowDef kRowFnDef = ROW(kRowFn);
++const int kRowCount = 5;
++
++int modOf(int vk)
++{
++    switch (vk) {
++    case VK_SHIFT_L: return MODIFIER_SHIFT;
++    case VK_CTRL_L: return MODIFIER_CTRL;
++    case VK_ALT_L: return MODIFIER_ALT;
++    case VK_WIN_L: return MODIFIER_META;
++    default: return 0;
++    }
++}
++
++// the key at index k of the keyboard as drawn (the Fn row in place of the number row while Fn is latched)
++const KeyDef* keyAt(int k, bool fn)
++{
++    for (int r = 0; r < kRowCount; r++) {
++        const RowDef& row = (r == 0 && fn) ? kRowFnDef : kRows[r];
++        if (k < row.n) {
++            return &row.keys[k];
++        }
++        k -= row.n;
++    }
++    return nullptr;
++}
++
++TTF_Font* openFont(const char* const* paths, int size, QByteArray& fallbackData)
++{
++    const char* env = getenv("ARTEMIS_PANEL_FONT");
++    if (env && *env) {
++        if (TTF_Font* f = TTF_OpenFont(env, size)) {
++            return f;
++        }
++    }
++    for (int i = 0; paths[i]; i++) {
++        if (access(paths[i], R_OK) == 0) {
++            if (TTF_Font* f = TTF_OpenFont(paths[i], size)) {
++                return f;
++            }
++        }
++    }
++    // (Artemis' own font, as the overlay uses)
++    if (fallbackData.isEmpty()) {
++        fallbackData = Path::readDataFile("ModeSeven.ttf");
++    }
++    return TTF_OpenFontRW(SDL_RWFromConstMem(fallbackData.constData(), fallbackData.size()), 1, size);
++}
++
++QByteArray s_FallbackFont;
++
++}
++
++ThorPanel::ThorPanel(Session* session)
++    : m_Session(session)
++{
++    const char* c = getenv("BANANA_CONFIRM");
++    m_ConfirmSouth = c && strcmp(c, "south") == 0;
++    const char* h = getenv("ARTEMIS_HOME_OWN_FILE");
++    if (h && *h) {
++        m_HomeOwnFile = h;
++    }
++}
++
++ThorPanel::~ThorPanel()
++{
++    close();
++}
++
++bool ThorPanel::wanted()
++{
++    const char* v = getenv("ARTEMIS_PANEL");
++    return !(v && strcmp(v, "0") == 0);
++}
++
++bool ThorPanel::restartRequested()
++{
++    return s_Restart;
++}
++
++bool ThorPanel::open()
++{
++    if (m_Window) {
++        return true;
++    }
++    if (TTF_Init() != 0) {
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: TTF_Init failed: %s", TTF_GetError());
++        return false;
++    }
++    // (the title: ROCKNIX's sway rule moves "...Bottom..." windows to the bottom screen and lights it; run-artemis adds
++    // a rule that makes this one full screen there)
++    m_Window = SDL_CreateWindow("Artemis Bottom", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, m_W, m_H,
++                                SDL_WINDOW_RESIZABLE);
++    if (!m_Window) {
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: no window: %s", SDL_GetError());
++        TTF_Quit();
++        return false;
++    }
++    m_Renderer = SDL_CreateRenderer(m_Window, -1, SDL_RENDERER_SOFTWARE);
++    if (!m_Renderer) {
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: no software renderer: %s", SDL_GetError());
++        SDL_DestroyWindow(m_Window);
++        m_Window = nullptr;
++        TTF_Quit();
++        return false;
++    }
++    static const char* const regular[] = {"/usr/share/banana/banana/fonts/Inter-Medium.ttf",
++                                          "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
++                                          "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf", nullptr};
++    static const char* const bold[] = {"/usr/share/banana/banana/fonts/Inter-SemiBold.ttf",
++                                       "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
++                                       "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf", nullptr};
++    m_FontBig = openFont(bold, 52, s_FallbackFont);
++    m_Font = openFont(regular, 40, s_FallbackFont);
++    m_FontSmall = openFont(regular, 30, s_FallbackFont);
++    ThorStats::setWanted(true);
++    writeHomeOwnFile(true);
++    m_Dirty = true;
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: open (window %u)", SDL_GetWindowID(m_Window));
++    return true;
++}
++
++void ThorPanel::close()
++{
++    if (!m_Window) {
++        return;
++    }
++    if (m_HeldButtons & 1) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
++    if (m_HeldButtons & 2) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
++    m_HeldButtons = 0;
++    ThorStats::setWanted(false);
++    writeHomeOwnFile(false);
++    if (m_FontBig) TTF_CloseFont(m_FontBig);
++    if (m_Font) TTF_CloseFont(m_Font);
++    if (m_FontSmall) TTF_CloseFont(m_FontSmall);
++    m_FontBig = m_Font = m_FontSmall = nullptr;
++    SDL_DestroyRenderer(m_Renderer);
++    m_Renderer = nullptr;
++    SDL_DestroyWindow(m_Window);
++    m_Window = nullptr;
++    TTF_Quit();
++}
++
++void ThorPanel::writeHomeOwnFile(bool on)
++{
++    // (BananaOS' menu leaves the Home button to the app while this file names a running process: it would otherwise
++    // stop the stream and open its own quick menu over it)
++    if (m_HomeOwnFile.empty()) {
++        return;
++    }
++    if (on) {
++        std::string tmp = m_HomeOwnFile + ".new";
++        if (FILE* f = fopen(tmp.c_str(), "w")) {
++            fprintf(f, "%d artemis\n", (int)getpid());
++            fclose(f);
++            rename(tmp.c_str(), m_HomeOwnFile.c_str());
++        }
++    }
++    else {
++        unlink(m_HomeOwnFile.c_str());
++    }
++}
++
++// ---------------------------------------------------------------------------------------------------------- events
++
++bool ThorPanel::handleEvent(const SDL_Event& e)
++{
++    Uint32 id = m_Window ? SDL_GetWindowID(m_Window) : 0;
++    switch (e.type) {
++    case SDL_WINDOWEVENT:
++        if (e.window.windowID != id || id == 0) {
++            return false;
++        }
++        if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) {
++            m_W = e.window.data1;
++            m_H = e.window.data2;
++        }
++        m_Dirty = true;
++        return true;
++    case SDL_MOUSEMOTION:
++        return id != 0 && e.motion.windowID == id;
++    case SDL_MOUSEBUTTONDOWN:
++    case SDL_MOUSEBUTTONUP:
++        return id != 0 && e.button.windowID == id;
++    case SDL_MOUSEWHEEL:
++        return id != 0 && e.wheel.windowID == id;
++    case SDL_FINGERDOWN:
++    case SDL_FINGERMOTION:
++    case SDL_FINGERUP:
++        if (id == 0 || e.tfinger.windowID != id) {
++            return false;
++        }
++        return handleFinger(e.tfinger);
++    case SDL_KEYDOWN:
++    case SDL_KEYUP:
++        // the Thor's AYN key (KEY_F24 on its gpio-keys device)
++        if (e.key.keysym.scancode == SDL_SCANCODE_F24) {
++            if (e.type == SDL_KEYDOWN && !e.key.repeat) {
++                homePressed();
++            }
++            return true;
++        }
++        return false;
++    case SDL_CONTROLLERBUTTONDOWN:
++    case SDL_CONTROLLERBUTTONUP:
++        // the pad's Home button (InputPlumber's DualSense: its PS button)
++        if (e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) {
++            if (e.type == SDL_CONTROLLERBUTTONDOWN) {
++                homePressed();
++            }
++            return true;
++        }
++        return m_MenuOpen && handlePad(e);
++    case SDL_CONTROLLERAXISMOTION:
++        return m_MenuOpen && handlePad(e);
++#if SDL_VERSION_ATLEAST(2, 0, 14)
++    case SDL_CONTROLLERTOUCHPADDOWN:
++    case SDL_CONTROLLERTOUCHPADMOTION:
++    case SDL_CONTROLLERTOUCHPADUP:
++        return m_MenuOpen;
++#endif
++    default:
++        return false;
++    }
++}
++
++void ThorPanel::homePressed()
++{
++    if (m_MenuOpen) {
++        closeMenu();
++    }
++    else {
++        openMenu();
++    }
++}
++
++void ThorPanel::openMenu()
++{
++    m_MenuOpen = true;
++    m_BitrateList = false;
++    m_MenuSel = MI_RESUME;
++    releaseHostInput();
++    m_Dirty = true;
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: menu open");
++}
++
++void ThorPanel::closeMenu()
++{
++    m_MenuOpen = false;
++    m_BitrateList = false;
++    m_Dirty = true;
++}
++
++void ThorPanel::releaseHostInput()
++{
++    // the PC sees the pad let go (the menu has it now) and every key up
++    int mask = m_Session->m_InputHandler ? m_Session->m_InputHandler->getAttachedGamepadMask() : 1;
++    for (int i = 0; i < 4; i++) {
++        if (mask & (1 << i)) {
++            LiSendMultiControllerEvent(i, mask, 0, 0, 0, 0, 0, 0, 0);
++        }
++    }
++    if (m_Session->m_InputHandler) {
++        m_Session->m_InputHandler->raiseAllKeys();
++    }
++}
++
++static Uint32 releaseGuide(Uint32, void* param)
++{
++    int mask = (int)(intptr_t)param;
++    LiSendMultiControllerEvent(0, mask, 0, 0, 0, 0, 0, 0, 0);
++    return 0;
++}
++
++void ThorPanel::sendGuideToHost()
++{
++    int mask = m_Session->m_InputHandler ? m_Session->m_InputHandler->getAttachedGamepadMask() : 1;
++    if (mask == 0) {
++        mask = 1;
++    }
++    LiSendMultiControllerEvent(0, mask, SPECIAL_FLAG, 0, 0, 0, 0, 0, 0);
++    SDL_AddTimer(150, releaseGuide, (void*)(intptr_t)mask);
++}
++
++void ThorPanel::rumbleTest()
++{
++    int n = 0;
++    for (int i = 0; i < SDL_NumJoysticks(); i++) {
++        SDL_GameController* gc = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
++        if (gc && SDL_GameControllerRumble(gc, 0xC000, 0xC000, 500) == 0) {
++            n++;
++        }
++    }
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: rumble test on %d pad(s)", n);
++}
++
++void ThorPanel::restartWithBitrate(int kbps)
++{
++    StreamingPreferences* p = m_Session->m_Preferences;
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: bitrate %d -> %d kbps, the stream starts again", p->bitrateKbps, kbps);
++    p->bitrateKbps = kbps;
++    p->autoAdjustBitrate = false;
++    p->save();
++    s_Restart = true;
++    SDL_Event quit;
++    quit.type = SDL_QUIT;
++    quit.quit.timestamp = SDL_GetTicks();
++    SDL_PushEvent(&quit);
++}
++
++void ThorPanel::menuActivate(int item)
++{
++    if (m_BitrateList) {
++        if (item >= 0 && item < kRateCount) {
++            restartWithBitrate(kRates[item]);
++        }
++        m_BitrateList = false;
++        m_MenuSel = MI_BITRATE;
++        m_Dirty = true;
++        return;
++    }
++    SDL_Event quit;
++    quit.type = SDL_QUIT;
++    quit.quit.timestamp = SDL_GetTicks();
++    switch (item) {
++    case MI_RESUME:
++        closeMenu();
++        break;
++    case MI_GUIDE:
++        closeMenu();
++        sendGuideToHost();
++        break;
++    case MI_BITRATE:
++        m_BitrateList = true;
++        m_MenuSel = 0;
++        for (int i = 0; i < kRateCount; i++) {
++            if (kRates[i] <= m_Session->m_Preferences->bitrateKbps) {
++                m_MenuSel = i;
++            }
++        }
++        break;
++    case MI_OVERLAY: {
++        Overlay::OverlayManager& om = m_Session->getOverlayManager();
++        om.setOverlayState(Overlay::OverlayDebug, !om.isOverlayEnabled(Overlay::OverlayDebug));
++        break;
++    }
++    case MI_RUMBLE:
++        rumbleTest();
++        break;
++    case MI_DISCONNECT:
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: disconnect");
++        SDL_PushEvent(&quit);
++        break;
++    case MI_QUIT:
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Thor panel: quit the game on the PC");
++        m_Session->m_Preferences->quitAppAfter = true;
++        SDL_PushEvent(&quit);
++        break;
++    }
++    m_Dirty = true;
++}
++
++void ThorPanel::menuMove(int delta)
++{
++    int n = m_BitrateList ? kRateCount : MI_COUNT;
++    m_MenuSel = (m_MenuSel + delta + n) % n;
++    m_Dirty = true;
++}
++
++bool ThorPanel::handlePad(const SDL_Event& e)
++{
++    if (e.type == SDL_CONTROLLERAXISMOTION) {
++        // (a stick or trigger going back to the middle still reaches the input handler, so its state there lets go)
++        int v = e.caxis.value;
++        if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY && (v > 20000 || v < -20000) &&
++                SDL_GetTicks() - m_LastAxisMove > 220) {
++            m_LastAxisMove = SDL_GetTicks();
++            menuMove(v > 0 ? 1 : -1);
++        }
++        return v > 8000 || v < -8000;
++    }
++    if (e.type == SDL_CONTROLLERBUTTONUP) {
++        // (let go: the input handler's own state of the button clears; the PC already saw it let go)
++        return false;
++    }
++    int confirm = m_ConfirmSouth ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B;
++    int back = m_ConfirmSouth ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
++    int b = e.cbutton.button;
++    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) {
++        menuMove(-1);
++    }
++    else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
++        menuMove(1);
++    }
++    else if (b == confirm) {
++        menuActivate(m_MenuSel);
++    }
++    else if (b == back || b == SDL_CONTROLLER_BUTTON_START) {
++        if (m_BitrateList) {
++            m_BitrateList = false;
++            m_MenuSel = MI_BITRATE;
++            m_Dirty = true;
++        }
++        else {
++            closeMenu();
++        }
++    }
++    return true;
++}
++
++int ThorPanel::hit(float nx, float ny) const
++{
++    int x = (int)(nx * m_W), y = (int)(ny * m_H);
++    for (auto it = m_Buttons.rbegin(); it != m_Buttons.rend(); ++it) {
++        if (x >= it->r.x && x < it->r.x + it->r.w && y >= it->r.y && y < it->r.y + it->r.h) {
++            return it->id;
++        }
++    }
++    return -1;
++}
++
++bool ThorPanel::handleFinger(const SDL_TouchFingerEvent& e)
++{
++    bool down = e.type == SDL_FINGERDOWN, up = e.type == SDL_FINGERUP;
++    if (down) {
++        Finger f = {e.x, e.y, e.x, e.y, SDL_GetTicks(), false, -1, -1};
++        m_Fingers[e.fingerId] = f;
++    }
++    auto it = m_Fingers.find(e.fingerId);
++    if (it == m_Fingers.end()) {
++        return true;
++    }
++    Finger& f = it->second;
++    float px = (e.x - f.x) * m_W, py = (e.y - f.y) * m_H;
++    if (!down) {
++        f.x = e.x;
++        f.y = e.y;
++    }
++    if (std::fabs((f.x - f.x0) * m_W) > 18 || std::fabs((f.y - f.y0) * m_H) > 18) {
++        f.moved = true;
++    }
++
++    int target = down ? hit(e.x, e.y) : -1;
++    if (down && target >= 0) {
++        // a button: tabs and menu rows act on release (a tap); the touchpad's buttons and the keys act at once
++        if (target >= ID_KEY) {
++            f.key = target - ID_KEY;
++            keyboardKey(f.key, true);
++        }
++        else if (target == ID_PADBTN || target == ID_PADBTN + 1) {
++            f.button = target - ID_PADBTN;
++            m_HeldButtons |= 1 << f.button;
++            LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, f.button ? BUTTON_RIGHT : BUTTON_LEFT);
++            m_Dirty = true;
++        }
++    }
++    if (up) {
++        if (f.key >= 0) {
++            keyboardKey(f.key, false);
++        }
++        else if (f.button >= 0) {
++            m_HeldButtons &= ~(1 << f.button);
++            LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, f.button ? BUTTON_RIGHT : BUTTON_LEFT);
++            m_Dirty = true;
++        }
++        else {
++            int t = hit(f.x0, f.y0);
++            if (t >= 0 && !f.moved && t == hit(e.x, e.y)) {
++                if (t >= ID_TAB && t < ID_TAB + PAGE_COUNT) {
++                    m_Page = (Page)(t - ID_TAB);
++                    m_Dirty = true;
++                }
++                else if (t == ID_TAB + PAGE_COUNT) {
++                    homePressed();
++                }
++                else if (t >= ID_MENU && t < ID_MENU + MI_COUNT) {
++                    m_MenuSel = t - ID_MENU;
++                    menuActivate(m_MenuSel);
++                }
++                else if (t >= ID_RATE && t < ID_RATE + kRateCount) {
++                    menuActivate(t - ID_RATE);
++                }
++            }
++            else if (!m_MenuOpen && m_Page == PAGE_TOUCHPAD && t < 0) {
++                touchpadFinger(e, f, false, true);
++            }
++        }
++        m_Fingers.erase(it);
++        if (m_Fingers.empty()) {
++            m_MaxFingers = 0;
++            m_AccScroll = 0;
++        }
++        return true;
++    }
++    if (!m_MenuOpen && m_Page == PAGE_TOUCHPAD && f.key < 0 && f.button < 0 && hit(f.x0, f.y0) < 0) {
++        if (down) {
++            touchpadFinger(e, f, true, false);
++        }
++        else {
++            (void)px;
++            (void)py;
++            touchpadFinger(e, f, false, false);
++        }
++    }
++    return true;
++}
++
++void ThorPanel::touchpadFinger(const SDL_TouchFingerEvent& e, Finger& f, bool down, bool up)
++{
++    // (fingers on the pad itself: not on a button)
++    int pads = 0;
++    for (auto& kv : m_Fingers) {
++        if (kv.second.key < 0 && kv.second.button < 0) {
++            pads++;
++        }
++    }
++    if (down) {
++        m_MaxFingers = SDL_max(m_MaxFingers, pads);
++        if (pads == 2) {
++            m_TwoFingerStart = SDL_GetTicks();
++            m_TwoFingerMoved = false;
++        }
++        return;
++    }
++    if (up) {
++        // a tap: one finger = left click, two = right click (on the last one's release, if nothing moved)
++        Uint32 held = SDL_GetTicks() - f.down;
++        if (pads == 1 && !f.moved && held < 250 && !m_TwoFingerMoved) {
++            int b = m_MaxFingers >= 2 ? BUTTON_RIGHT : BUTTON_LEFT;
++            LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, b);
++            LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
++        }
++        return;
++    }
++    float dx = e.dx * m_W, dy = e.dy * m_H;
++    if (pads >= 2) {
++        // two fingers: scroll (each finger's motion counts half)
++        m_TwoFingerMoved = m_TwoFingerMoved || f.moved;
++        m_AccScroll += -dy * 3.0f / pads;
++        int amount = (int)m_AccScroll;
++        if (amount >= 20 || amount <= -20) {
++            LiSendHighResScrollEvent((short)amount);
++            m_AccScroll -= amount;
++        }
++        return;
++    }
++    // one finger: the pointer, faster the faster the finger moves
++    float speed = std::sqrt(dx * dx + dy * dy);
++    float gain = SDL_min(1.4f + speed * 0.06f, 4.0f);
++    m_AccX += dx * gain;
++    m_AccY += dy * gain;
++    short mx = (short)m_AccX, my = (short)m_AccY;
++    if (mx || my) {
++        LiSendMouseMoveEvent(mx, my);
++        m_AccX -= mx;
++        m_AccY -= my;
++    }
++}
++
++void ThorPanel::keyboardKey(int k, bool down)
++{
++    const KeyDef* key = keyAt(k, m_FnRow);
++    if (!key) {
++        return;
++    }
++    if (key->vk == VK_FN) {
++        if (down) {
++            m_FnRow = !m_FnRow;
++            m_Dirty = true;
++        }
++        return;
++    }
++    if (int mod = modOf(key->vk)) {
++        // Shift, Ctrl, Alt, Win: latched for the next key
++        if (down) {
++            m_Mods ^= mod;
++            m_Dirty = true;
++        }
++        return;
++    }
++    static const struct { int mod, vk; } mods[] = {{MODIFIER_SHIFT, VK_SHIFT_L}, {MODIFIER_CTRL, VK_CTRL_L},
++                                                   {MODIFIER_ALT, VK_ALT_L}, {MODIFIER_META, VK_WIN_L}};
++    if (down) {
++        for (auto& m : mods) {
++            if (m_Mods & m.mod) {
++                LiSendKeyboardEvent2((short)(0x8000 | m.vk), KEY_ACTION_DOWN, (char)m_Mods, 0);
++            }
++        }
++        LiSendKeyboardEvent2((short)(0x8000 | key->vk), KEY_ACTION_DOWN, (char)m_Mods, 0);
++        m_PressedKey = k;
++    }
++    else {
++        LiSendKeyboardEvent2((short)(0x8000 | key->vk), KEY_ACTION_UP, (char)m_Mods, 0);
++        for (auto& m : mods) {
++            if (m_Mods & m.mod) {
++                LiSendKeyboardEvent2((short)(0x8000 | m.vk), KEY_ACTION_UP, 0, 0);
++            }
++        }
++        m_Mods = 0;
++        m_PressedKey = -1;
++    }
++    m_Dirty = true;
++}
++
++// ---------------------------------------------------------------------------------------------------------- drawing
++
++void ThorPanel::tick()
++{
++    if (!m_Window) {
++        return;
++    }
++    Uint32 now = SDL_GetTicks();
++    // (the stats page and the menu's numbers: once a second)
++    if (!m_Dirty && (m_Page != PAGE_STATS || now - m_LastDraw < 1000) && !(m_MenuOpen && now - m_LastDraw >= 1000)) {
++        return;
++    }
++    // (no more than 30 redraws a second, so a finger on the keyboard doesn't keep the main thread busy)
++    if (now - m_LastDraw < 33) {
++        return;
++    }
++    draw();
++    m_LastDraw = now;
++    m_Dirty = false;
++}
++
++void ThorPanel::fill(const SDL_Rect& r, SDL_Color c)
++{
++    SDL_SetRenderDrawColor(m_Renderer, c.r, c.g, c.b, c.a);
++    SDL_RenderFillRect(m_Renderer, &r);
++}
++
++void ThorPanel::frame(const SDL_Rect& r, SDL_Color c, int w)
++{
++    fill({r.x, r.y, r.w, w}, c);
++    fill({r.x, r.y + r.h - w, r.w, w}, c);
++    fill({r.x, r.y, w, r.h}, c);
++    fill({r.x + r.w - w, r.y, w, r.h}, c);
++}
++
++void ThorPanel::drawText(TTF_Font* font, const std::string& text, int x, int y, SDL_Color color, int maxW, bool center)
++{
++    if (!font || text.empty()) {
++        return;
++    }
++    std::string t = text;
++    int w = 0, h = 0;
++    TTF_SizeUTF8(font, t.c_str(), &w, &h);
++    while (maxW > 0 && w > maxW && t.size() > 1) {
++        t.pop_back();
++        while (!t.empty() && (t.back() & 0xC0) == 0x80) {
++            t.pop_back();
++        }
++        TTF_SizeUTF8(font, (t + "...").c_str(), &w, &h);
++        if (w <= maxW) {
++            t += "...";
++        }
++    }
++    SDL_Surface* s = TTF_RenderUTF8_Blended(font, t.c_str(), color);
++    if (!s) {
++        return;
++    }
++    SDL_Texture* tex = SDL_CreateTextureFromSurface(m_Renderer, s);
++    SDL_Rect dst = {center ? x - s->w / 2 : x, y, s->w, s->h};
++    SDL_FreeSurface(s);
++    if (tex) {
++        SDL_RenderCopy(m_Renderer, tex, nullptr, &dst);
++        SDL_DestroyTexture(tex);
++    }
++}
++
++void ThorPanel::draw()
++{
++    SDL_GetWindowSize(m_Window, &m_W, &m_H);
++    m_Buttons.clear();
++    SDL_SetRenderDrawColor(m_Renderer, kBg.r, kBg.g, kBg.b, 255);
++    SDL_RenderClear(m_Renderer);
++
++    const int pad = 36, top = 120, tabH = 130;
++    // the header: what is streamed from where
++    std::string title = m_Session->m_App.name.toStdString();
++    std::string host = m_Session->m_Computer ? m_Session->m_Computer->name.toStdString() : std::string();
++    drawText(m_FontBig, title.empty() ? "Artemis" : title, pad, 26, kText, m_W - 2 * pad);
++    drawText(m_FontSmall, host.empty() ? "" : "from " + host, pad, 86, kDim, m_W - 2 * pad);
++
++    SDL_Rect area = {pad, top + 10, m_W - 2 * pad, m_H - top - tabH - 30};
++    if (m_MenuOpen) {
++        drawMenu(area);
++    }
++    else if (m_Page == PAGE_TOUCHPAD) {
++        drawTouchpad(area);
++    }
++    else if (m_Page == PAGE_KEYBOARD) {
++        drawKeyboard(area);
++    }
++    else {
++        drawStats(area);
++    }
++    drawTabs(m_H - tabH, tabH);
++    SDL_RenderPresent(m_Renderer);
++}
++
++void ThorPanel::drawTabs(int y, int h)
++{
++    static const char* const names[] = {"Stats", "Touchpad", "Keyboard", "Menu"};
++    int n = PAGE_COUNT + 1, gap = 14, x = 20, w = (m_W - 40 - gap * (n - 1)) / n;
++    for (int i = 0; i < n; i++) {
++        SDL_Rect r = {x + i * (w + gap), y + 10, w, h - 28};
++        bool on = i < PAGE_COUNT ? (!m_MenuOpen && m_Page == i) : m_MenuOpen;
++        fill(r, on ? kTileOn : kTile);
++        drawText(m_Font, names[i], r.x + r.w / 2, r.y + (r.h - 48) / 2, on ? kOnText : kText, r.w - 16, true);
++        m_Buttons.push_back({r, ID_TAB + i});
++    }
++}
++
++void ThorPanel::drawStats(const SDL_Rect& area)
++{
++    int y = area.y, line = 44;
++    StreamingPreferences* p = m_Session->m_Preferences;
++    char buf[256];
++    snprintf(buf, sizeof(buf), "%dx%d at %d fps, %d Mbps%s", m_Session->m_ActiveVideoWidth, m_Session->m_ActiveVideoHeight,
++             m_Session->m_ActiveVideoFrameRate > 1000 ? m_Session->m_ActiveVideoFrameRate / 1000 : m_Session->m_ActiveVideoFrameRate,
++             p->bitrateKbps / 1000, p->framePacing ? ", frame pacing on" : "");
++    drawText(m_Font, buf, area.x, y, kAccent, area.w);
++    y += line + 10;
++    drawText(m_FontSmall, ThorStats::pacingText(), area.x, y, kText, area.w);
++    y += line;
++    std::string text = ThorStats::videoText();
++    if (text.empty()) {
++        drawText(m_FontSmall, "Waiting for the first second of video...", area.x, y + 10, kDim, area.w);
++        return;
++    }
++    size_t s = 0;
++    while (s < text.size() && y + line < area.y + area.h) {
++        size_t e = text.find('\n', s);
++        if (e == std::string::npos) e = text.size();
++        std::string l = text.substr(s, e - s);
++        if (!l.empty()) {
++            drawText(m_FontSmall, l, area.x, y, kText, area.w);
++            y += line - 6;
++        }
++        s = e + 1;
++    }
++}
++
++void ThorPanel::drawTouchpad(const SDL_Rect& area)
++{
++    int btnH = 150, gap = 16;
++    SDL_Rect padR = {area.x, area.y, area.w, area.h - btnH - gap};
++    fill(padR, {14, 14, 16, 255});
++    frame(padR, kTileHi, 2);
++    drawText(m_FontSmall, "Move: one finger.  Click: tap.  Right click: tap with two.  Scroll: two fingers.",
++             padR.x + padR.w / 2, padR.y + padR.h / 2 - 20, kDim, padR.w - 40, true);
++    int w = (area.w - gap) / 2;
++    for (int i = 0; i < 2; i++) {
++        SDL_Rect r = {area.x + i * (w + gap), area.y + area.h - btnH, w, btnH};
++        bool on = (m_HeldButtons >> i) & 1;
++        fill(r, on ? kTileOn : kTile);
++        drawText(m_Font, i ? "Right" : "Left", r.x + r.w / 2, r.y + (r.h - 48) / 2, on ? kOnText : kText, 0, true);
++        m_Buttons.push_back({r, ID_PADBTN + i});
++    }
++}
++
++void ThorPanel::drawKeyboard(const SDL_Rect& area)
++{
++    int gap = 10, rows = kRowCount;
++    int rowH = (area.h - gap * (rows - 1)) / rows;
++    if (rowH > 150) rowH = 150;
++    int y = area.y + area.h - (rowH * rows + gap * (rows - 1));
++    int k = 0;
++    for (int r = 0; r < rows; r++) {
++        const RowDef& row = (r == 0 && m_FnRow) ? kRowFnDef : kRows[r];
++        float units = 0;
++        for (int i = 0; i < row.n; i++) units += row.keys[i].w;
++        float unitW = (area.w - gap * (row.n - 1)) / units;
++        float x = area.x;
++        for (int i = 0; i < row.n; i++, k++) {
++            const KeyDef& key = row.keys[i];
++            SDL_Rect rc = {(int)x, y, (int)(key.w * unitW), rowH};
++            bool on = k == m_PressedKey || (modOf(key.vk) & m_Mods) || (key.vk == VK_FN && m_FnRow);
++            fill(rc, on ? kTileOn : kTile);
++            std::string label = key.label;
++            if ((m_Mods & MODIFIER_SHIFT) && label.size() == 1 && label[0] >= 'a' && label[0] <= 'z') {
++                label[0] = (char)(label[0] - 'a' + 'A');
++            }
++            TTF_Font* f = label.size() > 2 ? m_FontSmall : m_Font;
++            drawText(f, label, rc.x + rc.w / 2, rc.y + (rc.h - (f == m_Font ? 48 : 36)) / 2, on ? kOnText : kText, rc.w - 6, true);
++            m_Buttons.push_back({rc, ID_KEY + k});
++            x += key.w * unitW + gap;
++        }
++        y += rowH + gap;
++    }
++    if (area.y + 40 < y - (rowH * rows + gap * rows)) {
++        drawText(m_FontSmall, "Shift, Ctrl, Alt and Win hold for the next key. Fn: F1-F12.", area.x, area.y, kDim, area.w);
++    }
++}
++
++void ThorPanel::drawMenu(const SDL_Rect& area)
++{
++    int n = m_BitrateList ? kRateCount : MI_COUNT;
++    int rowH = SDL_min(108, (area.h - 70) / n), y = area.y + 60;
++    drawText(m_FontSmall, m_BitrateList ? "Bitrate: the stream starts again with it" : "D-pad and confirm, or touch. Home closes.",
++             area.x, area.y, kDim, area.w);
++    for (int i = 0; i < n; i++) {
++        SDL_Rect r = {area.x, y + i * rowH, area.w, rowH - 10};
++        bool sel = i == m_MenuSel;
++        fill(r, sel ? kTileOn : kTile);
++        std::string label;
++        if (m_BitrateList) {
++            label = kRateNames[i];
++            if (kRates[i] == m_Session->m_Preferences->bitrateKbps) label += "  (now)";
++        }
++        else {
++            label = kMenuNames[i];
++            char buf[64];
++            if (i == MI_BITRATE) {
++                snprintf(buf, sizeof(buf), ": %d Mbps", m_Session->m_Preferences->bitrateKbps / 1000);
++                label += buf;
++            }
++            else if (i == MI_OVERLAY) {
++                label += m_Session->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) ? ": on" : ": off";
++            }
++        }
++        drawText(m_Font, label, r.x + 28, r.y + (r.h - 48) / 2, sel ? kOnText : kText, r.w - 56);
++        m_Buttons.push_back({r, (m_BitrateList ? ID_RATE : ID_MENU) + i});
++    }
++}
+diff --git a/app/streaming/thor/thorpanel.h b/app/streaming/thor/thorpanel.h
+new file mode 100644
+index 00000000..cb7312e0
+--- /dev/null
++++ b/app/streaming/thor/thorpanel.h
+@@ -0,0 +1,124 @@
++#pragma once
++
++#include <SDL.h>
++#include <SDL_ttf.h>
++
++#include <map>
++#include <string>
++#include <vector>
++
++class Session;
++
++// The AYN Thor's bottom screen while a stream runs (BananaOS): a window of its own, "Artemis Bottom" (ROCKNIX's sway
++// puts windows with "Bottom" in their title on DSI-1 and lights it), drawn with SDL's software renderer so it never
++// touches the stream's GL context. Four pages, chosen by the tabs along its foot:
++//   Stats     the decoder's numbers (the performance overlay's text), the frame pacing, the stream's settings
++//   Touchpad  the screen as a laptop's touchpad: move, tap = left click, two-finger tap = right click, two fingers
++//             up/down = scroll; Left/Right buttons to hold for dragging
++//   Keyboard  a keyboard for the PC (sticky Shift/Ctrl/Alt/Win, an Fn row with F1-F12, arrows)
++//   Menu      what the Home button opens (the Thor's AYN key or the pad's Home): back to the game, the Home button
++//             sent to the PC, bitrate presets (the stream restarts with them), stats on the top screen, a rumble
++//             test, disconnect, quit the game on the PC. Its rows by D-pad + the confirm button, or by touch.
++// While the menu is open the pad drives it and the PC sees the pad let go.
++class ThorPanel
++{
++public:
++    explicit ThorPanel(Session* session);
++    ~ThorPanel();
++
++    // ARTEMIS_PANEL=0 leaves the bottom screen alone: no window, and the Home button goes to the PC as upstream
++    static bool wanted();
++
++    bool open();
++    void close();
++
++    // an SDL event for the panel (its window's, the Home button, the pad while the menu is open): true when used here
++    bool handleEvent(const SDL_Event& event);
++    // the event loop's every turn: redraws when something changed or the stats are a second old
++    void tick();
++
++    // the stream ended to start again with another bitrate (main() exits with 75 so run-artemis streams again)
++    static bool restartRequested();
++
++    SDL_Window* window() const { return m_Window; }
++
++private:
++    enum Page { PAGE_STATS, PAGE_TOUCHPAD, PAGE_KEYBOARD, PAGE_COUNT };
++    enum MenuItem { MI_RESUME, MI_GUIDE, MI_BITRATE, MI_OVERLAY, MI_RUMBLE, MI_DISCONNECT, MI_QUIT, MI_COUNT };
++
++    struct Button {
++        SDL_Rect r;
++        int id;
++    };
++    struct Finger {
++        float x0, y0, x, y;
++        Uint32 down;
++        bool moved;
++        int button;   // a held on-screen mouse button (touchpad's Left/Right), else -1
++        int key;      // a key pressed under it (keyboard page), else -1
++    };
++
++    void homePressed();
++    void openMenu();
++    void closeMenu();
++    void menuActivate(int item);
++    void menuMove(int delta);
++    void releaseHostInput();
++    void sendGuideToHost();
++    void rumbleTest();
++    void restartWithBitrate(int kbps);
++    void writeHomeOwnFile(bool on);
++
++    bool handleFinger(const SDL_TouchFingerEvent& e);
++    bool handlePad(const SDL_Event& e);
++    void touchpadFinger(const SDL_TouchFingerEvent& e, Finger& f, bool down, bool up);
++    void keyboardKey(int key, bool down);
++
++    void draw();
++    void drawText(TTF_Font* font, const std::string& text, int x, int y, SDL_Color color, int maxW = 0, bool center = false);
++    void fill(const SDL_Rect& r, SDL_Color c);
++    void frame(const SDL_Rect& r, SDL_Color c, int w);
++    void drawTabs(int y, int h);
++    void drawStats(const SDL_Rect& area);
++    void drawTouchpad(const SDL_Rect& area);
++    void drawKeyboard(const SDL_Rect& area);
++    void drawMenu(const SDL_Rect& area);
++    int hit(float nx, float ny) const;
++
++    Session* m_Session;
++    SDL_Window* m_Window = nullptr;
++    SDL_Renderer* m_Renderer = nullptr;
++    TTF_Font* m_FontBig = nullptr;
++    TTF_Font* m_Font = nullptr;
++    TTF_Font* m_FontSmall = nullptr;
++    int m_W = 1240, m_H = 1080;
++    bool m_Dirty = true;
++    Uint32 m_LastDraw = 0;
++
++    Page m_Page = PAGE_STATS;
++    bool m_MenuOpen = false;
++    bool m_BitrateList = false;   // the menu's bitrate presets shown in place of its rows
++    int m_MenuSel = 0;
++    std::vector<Button> m_Buttons;
++    std::map<SDL_FingerID, Finger> m_Fingers;
++
++    // touchpad
++    float m_AccX = 0, m_AccY = 0, m_AccScroll = 0;
++    Uint32 m_TwoFingerStart = 0;
++    bool m_TwoFingerMoved = false;
++    int m_MaxFingers = 0;
++    int m_HeldButtons = 0;   // bit per BUTTON_LEFT/RIGHT held from the on-screen buttons
++
++    // keyboard: latched modifiers (MODIFIER_* bits), the Fn row
++    int m_Mods = 0;
++    bool m_FnRow = false;
++    int m_PressedKey = -1;
++
++    // the menu's pad repeat, the confirm button's side (BananaOS: the right one, or the bottom one with
++    // BANANA_CONFIRM=south)
++    bool m_ConfirmSouth = false;
++    Uint32 m_LastAxisMove = 0;
++
++    std::string m_HomeOwnFile;
++    static bool s_Restart;
++};
+diff --git a/app/streaming/thor/thorstats.cpp b/app/streaming/thor/thorstats.cpp
+new file mode 100644
+index 00000000..0ae0fec6
+--- /dev/null
++++ b/app/streaming/thor/thorstats.cpp
+@@ -0,0 +1,142 @@
++#include "thorstats.h"
++
++#include <SDL.h>
++
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <cstdio>
++#include <mutex>
++#include <vector>
++
++namespace ThorStats {
++
++static std::atomic<bool> s_Wanted(false);
++static std::mutex s_Lock;
++static std::string s_VideoText;
++
++// present intervals: the current 10 s window and the whole session
++struct Window {
++    std::vector<double> iv;
++    int fps = 0;
++};
++static Window s_Win, s_All;
++static Pacing s_Last;
++static Uint64 s_LastPresent = 0;
++static Uint64 s_WindowStart = 0;
++
++void setWanted(bool wanted) { s_Wanted = wanted; }
++bool wanted() { return s_Wanted; }
++
++void setVideoText(const char* text)
++{
++    std::lock_guard<std::mutex> l(s_Lock);
++    s_VideoText = text ? text : "";
++}
++
++std::string videoText()
++{
++    std::lock_guard<std::mutex> l(s_Lock);
++    return s_VideoText;
++}
++
++static Pacing summarize(std::vector<double> iv, int fps)
++{
++    Pacing p;
++    if (iv.empty() || fps <= 0) {
++        return p;
++    }
++    double nominal = 1000.0 / fps, sum = 0, sq = 0;
++    int onTime = 0;
++    for (double v : iv) {
++        sum += v;
++        sq += v * v;
++        if (std::fabs(v - nominal) <= 2.0) onTime++;
++        if (v > nominal * 1.5) p.lateFrames++;
++    }
++    std::sort(iv.begin(), iv.end());
++    p.frames = (int)iv.size();
++    p.meanMs = sum / iv.size();
++    p.stdevMs = std::sqrt(std::max(0.0, sq / iv.size() - p.meanMs * p.meanMs));
++    p.p99Ms = iv[std::min(iv.size() - 1, iv.size() * 99 / 100)];
++    p.maxMs = iv.back();
++    p.onTimePct = 100.0 * onTime / iv.size();
++    return p;
++}
++
++static void logPacing(const char* what, const Pacing& p, int fps)
++{
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
++                "Thor pacing (%s, %d fps stream): %d presents, interval mean %.2f ms, stdev %.2f, p99 %.2f, max %.2f, "
++                "%.1f%% within 2 ms of %.2f, %d late (> 1.5 intervals)",
++                what, fps, p.frames, p.meanMs, p.stdevMs, p.p99Ms, p.maxMs, p.onTimePct, fps > 0 ? 1000.0 / fps : 0.0,
++                p.lateFrames);
++}
++
++void framePresented(int streamFps)
++{
++    Uint64 now = SDL_GetPerformanceCounter();
++    double freq = (double)SDL_GetPerformanceFrequency();
++    std::lock_guard<std::mutex> l(s_Lock);
++    if (s_LastPresent != 0) {
++        double ms = (now - s_LastPresent) * 1000.0 / freq;
++        // (a gap over half a second is a pause - the stream waiting on the host, a window change - not pacing)
++        if (ms < 500) {
++            s_Win.iv.push_back(ms);
++            s_All.iv.push_back(ms);
++        }
++    }
++    else {
++        s_WindowStart = now;
++    }
++    s_LastPresent = now;
++    s_Win.fps = s_All.fps = streamFps;
++    if ((now - s_WindowStart) / freq >= 10.0) {
++        s_Last = summarize(s_Win.iv, s_Win.fps);
++        logPacing("last 10 s", s_Last, s_Win.fps);
++        s_Win.iv.clear();
++        s_WindowStart = now;
++    }
++}
++
++Pacing lastPacing()
++{
++    std::lock_guard<std::mutex> l(s_Lock);
++    if (s_Last.frames == 0 && !s_Win.iv.empty()) {
++        return summarize(s_Win.iv, s_Win.fps);
++    }
++    return s_Last;
++}
++
++std::string pacingText()
++{
++    Pacing p = lastPacing();
++    if (p.frames == 0) {
++        return "Frame pacing: measuring...";
++    }
++    char buf[256];
++    snprintf(buf, sizeof(buf), "Frame pacing: %.2f ms +/- %.2f (p99 %.1f, max %.1f), %.0f%% on time, %d late",
++             p.meanMs, p.stdevMs, p.p99Ms, p.maxMs, p.onTimePct, p.lateFrames);
++    return buf;
++}
++
++void logSessionPacing()
++{
++    std::lock_guard<std::mutex> l(s_Lock);
++    if (!s_All.iv.empty()) {
++        logPacing("whole session", summarize(s_All.iv, s_All.fps), s_All.fps);
++    }
++}
++
++void reset()
++{
++    std::lock_guard<std::mutex> l(s_Lock);
++    s_Win = Window();
++    s_All = Window();
++    s_Last = Pacing();
++    s_LastPresent = 0;
++    s_WindowStart = 0;
++    s_VideoText.clear();
++}
++
++}
+diff --git a/app/streaming/thor/thorstats.h b/app/streaming/thor/thorstats.h
+new file mode 100644
+index 00000000..60f66be3
+--- /dev/null
++++ b/app/streaming/thor/thorstats.h
+@@ -0,0 +1,35 @@
++#pragma once
++
++#include <string>
++
++// What the bottom screen shows of the stream (BananaOS, AYN Thor): the decoder's statistics text (the same as the
++// performance overlay's, made every second while the panel wants it) and how evenly frames reach the screen.
++namespace ThorStats {
++
++// the panel asks for the decoder's text; the decoder makes it while this is set (as it does for the overlay)
++void setWanted(bool wanted);
++bool wanted();
++void setVideoText(const char* text);
++std::string videoText();
++
++// a frame has gone to the screen (the renderer returned from presenting it): the times between them, against the
++// stream's frame interval. Pacer calls this; the summary is logged every 10 s and once at the end.
++void framePresented(int streamFps);
++
++struct Pacing {
++    int frames = 0;          // in the last window
++    double meanMs = 0;       // mean time between presents
++    double stdevMs = 0;
++    double p99Ms = 0;
++    double maxMs = 0;
++    double onTimePct = 0;    // intervals within 2 ms of the stream's frame interval (1000 / fps)
++    int lateFrames = 0;      // intervals longer than 1.5 frame intervals (a frame shown twice: one missed its refresh)
++};
++Pacing lastPacing();
++std::string pacingText();
++
++// the whole session's pacing, logged (Session end)
++void logSessionPacing();
++void reset();
++
++}
+diff --git a/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp b/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
+index 2686c549..e80ef3cc 100644
+--- a/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
++++ b/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
+@@ -1,5 +1,6 @@
+ #include "pacer.h"
+ #include "streaming/streamutils.h"
++#include "streaming/thor/thorstats.h"
+ 
+ #ifdef Q_OS_WIN32
+ #define WIN32_LEAN_AND_MEAN
+@@ -339,6 +340,8 @@ void Pacer::renderFrame(AVFrame* frame)
+     // Render it
+     m_VsyncRenderer->renderFrame(frame);
+     Uint32 afterRender = SDL_GetTicks();
++    // (Thor: the times between presents, against the stream's frame interval: the bottom screen and the log)
++    ThorStats::framePresented(m_MaxVideoFps);
+ 
+     m_VideoStats->totalRenderTime += afterRender - beforeRender;
+     m_VideoStats->renderedFrames++;
+diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
+index 08f1f53b..d9890aff 100644
+--- a/app/streaming/video/ffmpeg.cpp
++++ b/app/streaming/video/ffmpeg.cpp
+@@ -3,6 +3,12 @@
+ #include "streaming/session.h"
+ #include "backend/systemproperties.h"
+ #include "settings/streamingpreferences.h"
++#include "streaming/thor/localstream.h"
++#include "streaming/thor/thorcpu.h"
++#include "streaming/thor/thorstats.h"
++
++#include <chrono>
++#include <thread>
+ 
+ #include <h264_stream.h>
+ 
+@@ -137,7 +143,8 @@ int FFmpegVideoDecoder::getDecoderCapabilities()
+ 
+         if (!isHardwareAccelerated()) {
+             // Slice up to 4 times for parallel CPU decoding, once slice per core
+-            int slices = qMin(MAX_SLICES, SDL_GetCPUCount());
++            // (Thor: one slice per fast core, the slice threads run there)
++            int slices = ThorCpu::fastCoreCount() > 0 ? ThorCpu::fastCoreCount() : qMin(MAX_SLICES, SDL_GetCPUCount());
+             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                         "Encoder configured for %d slices per frame",
+                         slices);
+@@ -284,7 +291,7 @@ void FFmpegVideoDecoder::reset()
+     // It might be touching things we're about to free.
+     if (m_DecoderThread != nullptr) {
+         SDL_AtomicSet(&m_DecoderThreadShouldQuit, 1);
+-        LiWakeWaitForVideoFrame();
++        LocalStream::wakeWaitForVideoFrame();
+         SDL_WaitThread(m_DecoderThread, NULL);
+         SDL_AtomicSet(&m_DecoderThreadShouldQuit, 0);
+         m_DecoderThread = nullptr;
+@@ -592,7 +599,7 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
+     // Enable slice multi-threading for software decoding
+     if (!isHardwareAccelerated()) {
+         m_VideoDecoderCtx->thread_type = FF_THREAD_SLICE;
+-        m_VideoDecoderCtx->thread_count = qMin(MAX_SLICES, SDL_GetCPUCount());
++        m_VideoDecoderCtx->thread_count = ThorCpu::fastCoreCount() > 0 ? ThorCpu::fastCoreCount() : qMin(MAX_SLICES, SDL_GetCPUCount());
+     }
+     else {
+         // No threading for HW decode
+@@ -619,7 +626,12 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
+     SDL_assert(m_VideoDecoderCtx->opaque == nullptr);
+     m_VideoDecoderCtx->opaque = this;
+ 
++    // (Thor: the slice threads FFmpeg starts here inherit this thread's CPUs: the fast cores)
++    bool pinned = !testFrame && ThorCpu::pinThreadToFastCores();
+     int err = avcodec_open2(m_VideoDecoderCtx, decoder, &options);
++    if (pinned) {
++        ThorCpu::restoreThread();
++    }
+     av_dict_free(&options);
+     if (err < 0) {
+         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+@@ -1740,6 +1752,10 @@ int FFmpegVideoDecoder::decoderThreadProcThunk(void *context)
+ 
+ void FFmpegVideoDecoder::decoderThreadProc()
+ {
++    // (Thor: on a fast core, so the hardware decoder's poll loop and the submits wake on time)
++    ThorCpu::pinThreadToFastCores();
++    const int pollUs = isHardwareAccelerated() ? ThorCpu::hardwarePollMicroseconds() : 2000;
++
+     while (!SDL_AtomicGet(&m_DecoderThreadShouldQuit)) {
+         if (m_FramesIn == m_FramesOut) {
+             VIDEO_FRAME_HANDLE handle;
+@@ -1747,12 +1763,12 @@ void FFmpegVideoDecoder::decoderThreadProc()
+ 
+             // Waiting for input. All output frames have been received.
+             // Block until we receive a new frame from the host.
+-            if (!LiWaitForNextVideoFrame(&handle, &du)) {
++            if (!LocalStream::waitForNextVideoFrame(&handle, &du)) {
+                 // This might be a signal from the main thread to exit
+                 continue;
+             }
+ 
+-            LiCompleteVideoFrame(handle, submitDecodeUnit(du));
++            LocalStream::completeVideoFrame(handle, submitDecodeUnit(du));
+         }
+ 
+         if (m_FramesIn != m_FramesOut) {
+@@ -1843,13 +1859,15 @@ void FFmpegVideoDecoder::decoderThreadProc()
+ 
+                     // No output data, so let's try to submit more input data,
+                     // while we're waiting for this to frame to come back.
+-                    if (LiPollNextVideoFrame(&handle, &du)) {
++                    if (LocalStream::pollNextVideoFrame(&handle, &du)) {
+                         // FIXME: Handle EAGAIN on avcodec_send_packet() properly?
+-                        LiCompleteVideoFrame(handle, submitDecodeUnit(du));
++                        LocalStream::completeVideoFrame(handle, submitDecodeUnit(du));
+                     }
+                     else {
+                         // No output data or input data. Let's wait a little bit.
+-                        SDL_Delay(2);
++                        // (Thor: 250 us, not 2 ms, while the hardware decoder works: V4L2's frame comes out
++                        // 3.5-6 ms after it goes in, and a 2 ms sleep adds a millisecond to it on average)
++                        std::this_thread::sleep_for(std::chrono::microseconds(pollUs));
+                     }
+                 }
+                 else {
+@@ -1914,8 +1932,8 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+ 
+     // Flip stats windows roughly every second
+     if (SDL_TICKS_PASSED(SDL_GetTicks(), m_ActiveWndVideoStats.measurementStartTimestamp + 1000)) {
+-        // Update overlay stats if it's enabled
+-        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug)) {
++        // Update overlay stats if it's enabled (or the Thor's bottom screen shows them)
++        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) || ThorStats::wanted()) {
+             VIDEO_STATS lastTwoWndStats = {};
+             addVideoStats(m_LastWndVideoStats, lastTwoWndStats);
+             addVideoStats(m_ActiveWndVideoStats, lastTwoWndStats);
+@@ -1923,7 +1941,10 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+             stringifyVideoStats(lastTwoWndStats,
+                                 Session::get()->getOverlayManager().getOverlayText(Overlay::OverlayDebug),
+                                 Session::get()->getOverlayManager().getOverlayMaxTextLength());
+-            Session::get()->getOverlayManager().setOverlayTextUpdated(Overlay::OverlayDebug);
++            ThorStats::setVideoText(Session::get()->getOverlayManager().getOverlayText(Overlay::OverlayDebug));
++            if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug)) {
++                Session::get()->getOverlayManager().setOverlayTextUpdated(Overlay::OverlayDebug);
++            }
+         }
+ 
+         // Accumulate these values into the global stats

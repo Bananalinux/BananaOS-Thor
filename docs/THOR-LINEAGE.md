@@ -1,5 +1,8 @@
 # BananaOS on LineageOS: the AYN Thor
 
+> **Status:** this is a plan or history document. What the Thor actually runs and what works on it is in
+> [THOR-STATUS.md](THOR-STATUS.md) (2026-11-29), which wins where the two disagree.
+
 A third route to the AYN Thor (Snapdragon 8 Gen 2 class, Base, Pro and Max; not the Thor Lite, which is an SM8250
 handheld). BananaOS's menu runs as an Android launcher on a stripped LineageOS. The hardware layer is LineageOS's
 official Thor support. The other routes are BananaOS's own Buildroot image ([`THOR-OS.md`](THOR-OS.md)) and

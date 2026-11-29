@@ -1,0 +1,7 @@
+# The pad as Settings > System > Controls set it, whenever an input device comes (the boot's, a pad that re-registers
+# after a wake, one plugged in): the sticks' calibration (banana-pad apply: banana/controls.conf, a device of the name
+# it gives; nothing without one) and the vibration's strength on the haptics device (vibration boot: settings.conf).
+# Each runs and exits. Only a board on udev reads this (the AYN Thor). A device that comes before /data is mounted
+# gets it at the first game's start instead (game.d/40-pad).
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event[0-9]*", RUN+="/usr/libexec/banana/banana-pad apply"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event[0-9]*", ATTRS{name}=="qcom-hv-haptics", RUN+="/usr/libexec/banana/vibration boot"

@@ -78,6 +78,9 @@ BR2_PACKAGE_BANANAD=y
 # the fan, the stick lights and the clock profiles: one event-driven daemon instead of shell loops (system/banana-thermald,
 # docs/review/15-banana-thermald.md); without it handheld and banana-perf keep their own code
 BR2_PACKAGE_BANANA_THERMALD=y
+# Wi-Fi: one event-driven daemon driving wpa_supplicant (a late ath12k still connects; no polling while connected):
+# system/banana-netd, docs/review/17-banana-netd.md; without it the wifi script keeps its own code
+BR2_PACKAGE_BANANA_NETD=y
 BR2_PACKAGE_SUPERDRASTIC=y
 BR2_PACKAGE_DRASTIC=y
 BR2_PACKAGE_BANANADS=y

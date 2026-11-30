@@ -166,6 +166,7 @@ for want in "$(hex '\360\237\215\214 Banana')" "$(hex 'Caf\303\251 "Corner"')" 0
 done
 grep -q 'ssid BAD' "$T/wpa.log" && bad "an SSID wpa_supplicant couldn't read"
 waitfor 6 '[ "$(st ssid)" = "\\xf0\\x9f\\x8d\\x8c Banana" ]' || bad "not connected to the emoji network: $(st ssid)"
+waitfor 5 '[ "$(st address)" = yes ]' || bad "no address on the emoji network"
 s=$(ctl status)
 echo "$s" | grep -qxF 'ssid=\xf0\x9f\x8d\x8c Banana' || bad "status ssid not as wpa_cli prints it: $s"
 sc=$(ctl scan)

@@ -6,9 +6,11 @@ the browser (Cog/WPE), Wine through Box64, and the PC games' terminal (foot). `u
 sway configuration for each run, started the program from it with `exec`, and ended sway with `swaymsg exit`.
 
 `banana-wl` does the same job with that configuration built in and nothing else. It is wlroots 0.19's scene graph,
-about 1,500 lines of C including comments, and a 62 KB stripped binary that links only wlroots, libwayland-server,
-libxkbcommon, libinput and libc. It has no configuration file, IPC, bar, cursor theme, key bindings or window
-decorations. It starts the program itself and exits with the program's status.
+about 2,300 lines of C including comments, and an 89 KB stripped binary that links only wlroots, libwayland-server,
+libxkbcommon, libinput and libc. It has no configuration file, bar, cursor theme, key bindings or window
+decorations, and only a small line-based control socket (see "Session mode and fixes" below). It starts the program
+itself and exits with the program's status. With `--session` it can also run for a whole session, as the ROCKNIX
+image's compositor in place of sway (`docs/review/14-rocknix-compositor.md`).
 
 ## Files
 
@@ -17,8 +19,8 @@ decorations. It starts the program itself and exits with the program's status.
 | `system/banana-wl/banana-wl.c` | The compositor. |
 | `system/banana-wl/meson.build` | Its build: wlroots-0.19 and the server headers of xdg-shell, tearing-control, content-type and wlr-layer-shell. |
 | `system/banana-wl/protocol/wlr-layer-shell-unstable-v1.xml` | The layer-shell protocol (wlroots' copy). wayland-protocols does not ship it. |
-| `system/banana-wl/tests/probe.c` | The test window. It prints the size it was configured to, whether it is full screen, and which `wl_output` it entered. It can rename itself after it is shown, or draw its buffer turned (`PROBE_BUFFER_TRANSFORM`). |
-| `system/tests/banana-wl-test.sh` | The host test: run-wayland → banana-wl, headless, at the Thor's panel sizes. It skips cleanly without wlroots 0.19. |
+| `system/banana-wl/tests/probe.c` | The test client. It prints the size it was configured to, whether it is full screen, and which `wl_output` it entered. It can rename itself after it is shown, or draw its buffer turned (`PROBE_BUFFER_TRANSFORM`). `--multi` opens several long-lived windows (each may ask for an output, SDL-style), reports keyboard focus and its colours, and can animate (`PROBE_ANIMATE`); `--layer H` is an on-screen-keyboard stand-in with an exclusive zone. |
+| `system/tests/banana-wl-test.sh` | The host test: run-wayland → banana-wl, headless, at the Thor's panel sizes, then session mode with several clients and the control socket. It skips cleanly without wlroots 0.19. |
 | `buildroot/package/banana-wl/{Config.in,banana-wl.mk}` | The Buildroot package: a `meson-package` with the local site `system/banana-wl`. |
 | `buildroot/Config.in` | Sources the new package, next to sway-lite. |
 | `buildroot/configs/banana_thor_defconfig` | `BR2_PACKAGE_BANANA_WL=y` and `# BR2_PACKAGE_SWAY_LITE is not set`. |
@@ -116,7 +118,10 @@ other C program BananaOS builds for the image with its own Buildroot package, an
 ```
 banana-wl [--top NAME] [--bottom NAME] [--keep-bottom] [--rotate-top T] [--rotate-bottom T]
           [--touch-top ID] [--touch-bottom ID] [--keyboard[=CMD]] [--x11] [--two-screens]
-          [--mode NAME=WxH] [--no-tearing] [-d] -- <command> [arguments...]
+          [--mode NAME=WxH] [--no-tearing] [--socket NAME] [--ready-fd N] [--ctl PATH]
+          [--ignore-input ID] [--log FILE] [-d] -- <command> [arguments...]
+banana-wl --session [--touch-focus] [the options above] [-- <command> [arguments...]]
+banana-wl ctl <request...>
 ```
 
 T is one of `normal`, `0`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180` or `flipped-270`.

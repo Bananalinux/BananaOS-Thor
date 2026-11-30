@@ -17,13 +17,16 @@ config BR2_PACKAGE_BANANA_WL
 	help
 	  BananaOS's Wayland compositor for one program at a time
 	  (system/banana-wl): wlroots' scene graph and nothing else,
-	  no configuration, bar or IPC. usr/libexec/banana/run-wayland
-	  starts it around a program that draws through Wayland (the
-	  standalone emulators, the browser, Wine) on the AYN Thor's two
-	  panels: windows full screen on the top one, a second-screen
-	  window on the bottom one, the on-screen keyboard there, and it
-	  ends with the program. In place of sway-lite, which
-	  run-wayland still uses where banana-wl isn't installed.
+	  no configuration file or bar; a small text control socket
+	  (banana-wl ctl). usr/libexec/banana/run-wayland starts it
+	  around a program that draws through Wayland (the standalone
+	  emulators, the browser, Wine) on the AYN Thor's two panels:
+	  windows full screen on the top one, a second-screen window on
+	  the bottom one, the on-screen keyboard there, and it ends with
+	  the program. In place of sway-lite, which run-wayland still
+	  uses where banana-wl isn't installed or doesn't come up.
+	  (--session runs it for a whole session instead, as on the
+	  ROCKNIX image.)
 
 comment "banana-wl needs udev, EGL, OpenGL ES and GBM, a toolchain w/ threads, dynamic library"
 	depends on !BR2_PACKAGE_HAS_UDEV || !BR2_PACKAGE_HAS_LIBEGL || \

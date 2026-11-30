@@ -4,7 +4,7 @@ Scope: `ui/src/settings.cpp` (8160 lines: every page's open / press / touch / sa
 `ui/fuzz/`. Findings already in `02-ui-settings.md` (SET-01..08) and `03-ui-library-network.md` (LIB-01, the Bshare
 body parser) are not repeated.
 
-How I checked: by reading the code, and for SETX-01, -02 and -04 by running the host build of banana-ui
+How I checked: by reading the code; SETX-10 by a scratch fuzz harness; SETX-01, -02 and -04 by running the host build of banana-ui
 (`ui/banana-ui`, headless, `BANANA_BOARD=thor`, the fixture of `ui/tests/fixture.sh`, the same environment as
 `ui/tests/setup-thor.sh`) in a scratch directory. The fuzzers ran from a scratch copy of `ui/fuzz/run.sh` with the
 one-line build fix of SETX-03 applied; nothing in the repository was changed except this file.
@@ -293,15 +293,84 @@ one-line build fix of SETX-03 applied; nothing in the repository was changed exc
 - Verify: on the Thor, start a large copy in Files, then X X on an old package in Updates: the list answers at once.
 - Needs hardware: yes (timing)
 
+### SETX-10: Joining a network overflows `int` when wifi.conf has `priority=2147483647` (found by a scratch fuzz harness)
+- Severity: low
+- Location: ui/src/wifi.cpp:182 (`remember`), 206 (`prefer`); reached from Settings > Network (`Settings::join`, settings.cpp:3454-3473)
+- Problem: `readConf` reads each block's `priority` with `atoi`, and `remember` / `prefer` write `top + 1`. wifi.conf
+  is meant to be edited on a computer (wifi.h's header says so). A block with `priority=2147483647` makes `top + 1`
+  signed overflow (undefined behaviour; in practice it wraps), so the network just joined from Settings is written
+  with `priority=-2147483648`, the lowest, and wpa_supplicant keeps preferring the hand-written one: "Joining X..."
+  then "Couldn't join X" while the other network is in range.
+- Evidence: a scratch libFuzzer harness (wifi.conf through `savedNames`, `prefer`, `forget`, `remember`, plus
+  `parseScan` / `parseStatus` on the same bytes; 124k runs in 150 s found nothing else). The input below:
+  `wifi.cpp:206:59: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'`.
+  Reproducer (63 bytes, hex):
+  `6e 65 74 77 6f 72 6b 3d 7b 0a 09 73 73 69 64 3d 22 48 6f 6d 65 22 0a 09 70 73 6b 3d 22 31 32 33 34 35 36 37 38 22 0a 09 70 72 69 6f 72 69 74 79 3d 32 31 34 37 34 38 33 36 34 37 0a 7d 0a`
+  (`network={\n\tssid="Home"\n\tpsk="12345678"\n\tpriority=2147483647\n}\n`).
+- Fix: clamp what is read, so `top + 1` always fits:
+  ```diff
+  -					else if (k == "priority") cur->priority = atoi(v.c_str());
+  +					else if (k == "priority") cur->priority = (int)std::max(0L, std::min(1000000L, strtol(v.c_str(), nullptr, 10)));
+  ```
+- Verify: add the reproducer as a case in the wifi part of `ui/tests` (or as the seed of a `wificonf` fuzz target, see
+  below): after `remember`, the new block's priority is greater than every other block's.
+- Needs hardware: no
+
 ---
 
 ## Fuzzing (ui/fuzz)
 
-FUZZ_RESULTS_PLACEHOLDER
+All six targets built (with SETX-03's `-I$HERE/src`) and ran 240 s each, two at a time, on a shared 4-CPU host,
+after replaying `ui/fuzz/regressions/` (cardfiles 1, expr 10, layout 1 input: all pass). **No crashes, no timeouts,
+no leaks, no UBSan reports.** Nothing was added to `ui/fuzz/regressions/` (no new reproducer for an existing target).
+
+| Target | Executions | Speed | Coverage at the end |
+|---|---|---|---|
+| json | 452k | 1.9k/s | cov 366, ft 1914, corpus 267 |
+| expr | 1.69M | 7.0k/s | cov 1256, ft 6122, corpus 1225 |
+| zip | 295k | 1.2k/s | cov 230, ft 687, corpus 79 |
+| romicon | 1.30M | 5.4k/s | cov 532, ft 874, corpus 123 |
+| cardfiles | 23k | 95/s | cov 2862, ft 10055, corpus 590 |
+| layout | 4.8k | 19/s | cov 9033, ft 28615, corpus 303 |
+
+Notes for whoever runs them next:
+- `layout` (19 exec/s) and `cardfiles` (95 exec/s) are too slow for a few minutes to mean much; each run renders both
+  panel sizes / scans a library on disk. Give them `FUZZ_SECONDS=1800` in a nightly job, or add a `-max_len` (the
+  corpus grows to 8 MB of themes).
+- The known expression blow-ups of SET-02 (`replace`, `+`) were not hit in 1.69M `expr` runs, because the target's
+  10 s timeout and 2 GB RSS limit are far above what 3 KB inputs reach within the dictionary. Add SET-02's two inputs
+  to `ui/fuzz/regressions/expr/` when that fix lands, and consider `-timeout=2` for `expr` (a frame's evaluation must
+  take milliseconds, not seconds).
+- SET-04's quadratic JSON object needs ~1 MB inputs; `json`'s corpus stays under 55 KB per input. A regression input
+  with 20k keys and `-timeout=1` would guard the fix.
 
 ### Parsers with no harness that should have one
 
-FUZZ_MISSING_PLACEHOLDER
+Ranked by who controls the bytes:
+
+1. **Bshare's HTTP reader** (`ui/src/bshare.cpp` `readHead`, `readBody`, then `parseJson` of the body): any device on
+   the same Wi-Fi. LIB-01 found negative lengths by hand. A harness can feed bytes through a `socketpair` into
+   `readHead` + `readBody` with a sink that copies into a `std::string` (limit 1 MB).
+2. **The DS ROM reader for the Pokémon companion** (`ui/src/nds/rom.cpp` `loadRom`, `nds/nitro.cpp` NARC/FAT/FNT,
+   `nds/townmap.cpp` `readDppt`/`readHgss`) and **the GBA ROM reader** (`gba/gen3rom.cpp` `readGame`/`readRomData`,
+   `gba/expansion.cpp`): any ROM file on the card, including hacks. `romicon` only reads the banner.
+3. **`library.cpp` `readGamelist`**: a hand-written XML reader for `gamelist.xml`, which ES/ROCKNIX tools and scrapers
+   write onto the card. `cardfiles` puts no gamelist.xml in its folders; add one more `ConsumeRandomLengthString()`
+   written as `roms/<sys>/gamelist.xml` before the scan.
+4. **`theme.cpp`'s own JSON reader** (`readTheme`, SET-03) and **`sound.cpp` `loadWav`** (SET-01's hang): both from a
+   theme folder on the card. Add `applyTheme`/`themeAccents` on the fuzzed file, and `loadWav` on a second file, to
+   `cardfiles` or a `theme` target.
+5. **`gamecomp.cpp` `parseDef`/`loadDef`**: game companion definitions (JSON) from the card. `json` covers the JSON
+   syntax but not `parseMem`/`parseNum`'s arithmetic on the values.
+6. **Game memory from the emulator** (`nds/ram.cpp` `parseMon`, `pokemon.cpp` `parseReply`): bytes from a running
+   (possibly hacked) game over the companion pipe.
+7. **wifi.conf** (`wifi.cpp` `readConf`, `savedNames`, `prefer`, `forget`, `remember`) and the wifi/bluetooth tool
+   outputs (`parseScan`, `parseStatus`, `bluetooth.cpp` `parseDevices`): the scratch harness used for SETX-10 is
+   20 lines (`wifi.cpp` alone links); put it in `ui/fuzz/wificonf.cpp`, add `wificonf` to run.sh's `TARGETS`, and
+   save the reproducer above as `ui/fuzz/regressions/wificonf/priority-max` once SETX-10 is fixed.
+8. Smaller, from the card: `fetch/jobfile.cpp` (`readJob`, `readOutcomes`, `parseStatus`), `fetch/servers.cpp`
+   `loadServers`, `ScreenColors::load` (screen-colors.conf), speaker EQ profiles (`speaker_eq.cpp`), and the image
+   decode path of box art / theme pictures (`rnds::decodeFile`; stb itself is fuzzed upstream, the wrapper is not).
 
 ---
 
@@ -318,6 +387,7 @@ FUZZ_MISSING_PLACEHOLDER
 | SETX-07 | low | Closing Settings over a game keeps the unsaved colour / EQ preview |
 | SETX-08 | low | Volume steps run `volume set` (wpctl) synchronously on the UI thread |
 | SETX-09 | low | Deleting update packages calls global `sync()` on the UI thread |
+| SETX-10 | low | wifi.conf `priority=2147483647`: joining from Settings overflows `int` (lowest priority) |
 
 ## Not checked
 

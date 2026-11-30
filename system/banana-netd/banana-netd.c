@@ -7,7 +7,8 @@
 //
 //   banana-netd [-f]          run in the foreground (logs on stderr)
 //   banana-netd -d            start in the background and return once the socket answers (logs to syslog)
-//   banana-netd ping          exit 0 when a daemon answers
+//   banana-netd ping          exit 0 when a daemon answers (within 2 s)
+//   banana-netd alive         exit 0 when a daemon runs (holds its lock), answering or not: what the scripts go by
 //   banana-netd ctl <cmd>     send a command, print the answer, exit with its status:
 //       up | down | restart | reload | scan | status     as /usr/libexec/banana/wifi's (the same output)
 //       sleep [unload] | wake                            sleep.d/10-wifi's: a clean disconnect / a fast reconnect
@@ -22,7 +23,12 @@
 // BANANA_NETD_IFACE (wlan0), _RUN (/run/banana), _CTRL (/run/wpa_supplicant), _CONF (/data/banana/wifi.conf),
 // _WPA (wpa_supplicant), _DHCP (udhcpc), _DHCP_SCRIPT (/usr/share/udhcpc/default.script), _ONLINE (the hook once
 // an address came: "/usr/libexec/banana/wifi online"), _SYSNET (/sys/class/net), _FAKE_NETLINK (a datagram socket
-// path that takes rtnetlink messages instead of the kernel's), _DHCP_GRACE (ms, 10000), _RECONNECT (ms, 5000).
+// path that takes rtnetlink messages instead of the kernel's), _DHCP_GRACE (ms, 10000), _RECONNECT (ms, 5000),
+// _NL_RCVBUF (the netlink socket's receive buffer, bytes: the tests make it small so the kernel drops messages).
+//
+// Every client call is bounded: 2 s to connect and 2 s for each part of the answer. A command that waits for the
+// radio (up, scan, down) is sent a "." every second meanwhile, which the client skips. sleep, wake, restart and
+// reload are answered at once and their work done after, so the sleep hook never waits on wpa_supplicant.
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
@@ -37,7 +43,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -50,7 +56,7 @@
 
 // ---- configuration ----------------------------------------------------------------------------------------------
 static const char *IFACE, *RUN, *CTRL, *CONF, *WPA, *DHCP, *DHCP_SCRIPT, *ONLINE, *SYSNET, *FAKE_NL;
-static int GRACE_MS, RECON_MS;
+static int GRACE_MS, RECON_MS, NL_RCVBUF;
 static char P_sock[108], P_lock[108], P_pid[108], P_wpapid[108], P_dhcppid[108], P_wpaconf[108], P_state[108],
 	P_rq[108], P_ev[108], P_ctrl[108], P_link[108];	// (a socket path's length at most)
 
@@ -60,7 +66,9 @@ static const char *env(const char *k, const char *d)
 	return v && *v ? v : d;
 }
 
-static void config(void)
+// 0: a path that doesn't fit a socket address (108 bytes), or an interface name that isn't one: refused rather than
+// cut short (a truncated run directory once had the daemon listen on ".../ru" and every client say "not running")
+static int config(void)
 {
 	IFACE = env("BANANA_NETD_IFACE", "wlan0");
 	RUN = env("BANANA_NETD_RUN", "/run/banana");
@@ -74,17 +82,22 @@ static void config(void)
 	FAKE_NL = getenv("BANANA_NETD_FAKE_NETLINK");
 	GRACE_MS = atoi(env("BANANA_NETD_DHCP_GRACE", "10000"));
 	RECON_MS = atoi(env("BANANA_NETD_RECONNECT", "5000"));
-	snprintf(P_sock, sizeof P_sock, "%s/netd.sock", RUN);
-	snprintf(P_lock, sizeof P_lock, "%s/netd.lock", RUN);
-	snprintf(P_pid, sizeof P_pid, "%s/netd.pid", RUN);
-	snprintf(P_wpapid, sizeof P_wpapid, "%s/wpa.pid", RUN);	// as the script wrote them: sleep.d and wifi test read them
-	snprintf(P_dhcppid, sizeof P_dhcppid, "%s/udhcpc.pid", RUN);
-	snprintf(P_wpaconf, sizeof P_wpaconf, "%s/wpa.conf", RUN);
-	snprintf(P_state, sizeof P_state, "%s/wifi-state", RUN);
-	snprintf(P_rq, sizeof P_rq, "%s/netd-wpa-rq", RUN);
-	snprintf(P_ev, sizeof P_ev, "%s/netd-wpa-ev", RUN);
-	snprintf(P_ctrl, sizeof P_ctrl, "%s/%s", CTRL, IFACE);
-	snprintf(P_link, sizeof P_link, "%s/%s", SYSNET, IFACE);
+	NL_RCVBUF = atoi(env("BANANA_NETD_NL_RCVBUF", "0"));
+	int bad = strlen(IFACE) >= IFNAMSIZ || strchr(IFACE, '/') || (FAKE_NL && strlen(FAKE_NL) >= sizeof P_sock);
+#define P(b, ...) bad |= snprintf(b, sizeof b, __VA_ARGS__) >= (int)sizeof b
+	P(P_sock, "%s/netd.sock", RUN);
+	P(P_lock, "%s/netd.lock", RUN);
+	P(P_pid, "%s/netd.pid", RUN);
+	P(P_wpapid, "%s/wpa.pid", RUN);	// as the script wrote them: sleep.d and wifi test read them
+	P(P_dhcppid, "%s/udhcpc.pid", RUN);
+	P(P_wpaconf, "%s/wpa.conf", RUN);
+	P(P_state, "%s/wifi-state", RUN);
+	P(P_rq, "%s/netd-wpa-rq", RUN);
+	P(P_ev, "%s/netd-wpa-ev", RUN);
+	P(P_ctrl, "%s/%s", CTRL, IFACE);
+	P(P_link, "%s/%s", SYSNET, IFACE);
+#undef P
+	return !bad;
 }
 
 // ---- small things -----------------------------------------------------------------------------------------------
@@ -190,17 +203,31 @@ static int recon_step;
 static long long recon_at;
 static long long t_mark;	// when wlan0 appeared or the handheld woke: the connect time is logged from it
 static int net_ids[64], net_dis[64], n_nets;
+static int select_pending;	// a restart while wpa_supplicant was starting: the network just joined first once it answers
+static unsigned long long loaded_hash;	// wifi.conf's bytes as last loaded: a reload of the same file changes nothing
 
 // ---- clients ----------------------------------------------------------------------------------------------------
 enum { C_NONE, C_READY, C_SCAN_READY, C_SCANRES, C_STOPPED };
 #define MAXC 16
-static struct client { int fd, wait, len; long long deadline; char buf[512]; } cl[MAXC];
+#define CLIENT_MS 2000	// how long a client waits to connect, and then for each part of the answer
+#define KA_MS 1000	// a "." to a client kept waiting (on the radio), well within its 2 s
+static struct client { int fd, wait, len; long long deadline, ka; char buf[512]; } cl[MAXC];
+
+// a client kept until wpa_supplicant has done something (or ms pass), told "." every second meanwhile
+static void hold(struct client *c, int wait, int ms)
+{
+	c->wait = wait;
+	c->deadline = now + ms;
+	c->ka = now + KA_MS;
+}
 
 static void reply(struct client *c, int code, const char *text)
 {
 	char h[16];
 	int fl = fcntl(c->fd, F_GETFL);
 	fcntl(c->fd, F_SETFL, fl & ~O_NONBLOCK);
+	struct timeval tv = { 1, 0 };	// (one that stopped reading doesn't stop the daemon)
+	setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 	snprintf(h, sizeof h, "%d\n", code);
 	struct { const char *p; size_t n; } parts[2] = { { h, strlen(h) }, { text ? text : "", text ? strlen(text) : 0 } };
 	for (int i = 0; i < 2; i++)
@@ -251,12 +278,16 @@ bad:
 
 // a request and its reply (wpa_supplicant answers in microseconds; 3 s is a hung one). The request socket isn't
 // ATTACHed, so nothing but replies comes on it; a late reply to one that timed out is dropped before the next.
+// xfer_sendfail: the request couldn't even be sent (the socket at the other end gone: wpa_supplicant re-created
+// it), as opposed to no answer.
+static int xfer_sendfail;
 static const char *xfer(int fd, const char *cmd, int ms)
 {
 	char junk[64];
+	xfer_sendfail = 0;
 	if (fd < 0) return NULL;
 	while (recv(fd, junk, sizeof junk, MSG_DONTWAIT) >= 0) {}
-	if (send(fd, cmd, strlen(cmd), 0) < 0) return NULL;
+	if (send(fd, cmd, strlen(cmd), MSG_DONTWAIT) < 0) { xfer_sendfail = errno != EINTR; return NULL; }
 	long long end = now_ms() + ms;
 	for (;;)
 	{
@@ -274,6 +305,8 @@ static const char *xfer(int fd, const char *cmd, int ms)
 	}
 }
 
+static int wpa_reopen(const char *why);
+
 static const char *wpa(const char *fmt, ...)
 {
 	char cmd[4096];
@@ -282,11 +315,14 @@ static const char *wpa(const char *fmt, ...)
 	vsnprintf(cmd, sizeof cmd, fmt, a);
 	va_end(a);
 	// one that didn't answer isn't asked again (load_networks alone sends hundreds: 3 s each, the daemon deaf for
-	// minutes); timers() restarts it. A send that fails (the socket gone: wpa_supplicant reopens it after an event it
-	// couldn't deliver, and ours stays connected to the old one) counts the same.
+	// minutes); timers() restarts it
 	if (wpa_hung) return NULL;
 	const char *r = xfer(rq_fd, cmd, 3000);
-	if (!r) lg("wpa_supplicant: no answer to %.*s", (int)strcspn(cmd, " "), cmd);
+	// a send that fails: the socket is gone (wpa_supplicant re-creates it after an event it couldn't deliver, and
+	// ours stay connected to the old one): both opened again, the events re-ATTACHed, the state read again, and the
+	// request sent once more. Only one that can't be reached that way is taken as hung.
+	if (!r && xfer_sendfail && wst == W_RUNNING && wpa_reopen("gone")) r = xfer(rq_fd, cmd, 3000);
+	if (!r && !wpa_hung) lg("wpa_supplicant: no answer to %.*s", (int)strcspn(cmd, " "), cmd);
 	if (!r && rq_fd >= 0) wpa_hung = 1;
 	return r;
 }
@@ -314,6 +350,71 @@ static int wpa_open(void)
 		return 0;
 	}
 	return 1;
+}
+
+// what a STATUS reply says: 1 connected (COMPLETED; *ssid set), 0 not associated and not on its way (DISCONNECTED,
+// INACTIVE, SCANNING, INTERFACE_DISABLED), -1 on its way (authenticating, associating, a handshake: a roam too)
+static int status_state(const char *s, char *ssid, size_t n)
+{
+	const char *p = strstr(s, "\nssid=");
+	if (!strncmp(s, "ssid=", 5)) p = s - 1;
+	ssid[0] = 0;
+	if (p) snprintf(ssid, n, "%.*s", (int)strcspn(p + 6, "\n"), p + 6);
+	const char *w = strstr(s, "wpa_state=");
+	if (!w) return -1;
+	w += 10;
+	int l = (int)strcspn(w, "\n");
+	if (l == 9 && !strncmp(w, "COMPLETED", 9)) return 1;
+	static const char *off[] = { "DISCONNECTED", "INACTIVE", "SCANNING", "INTERFACE_DISABLED" };
+	for (unsigned i = 0; i < sizeof off / sizeof *off; i++)
+		if ((int)strlen(off[i]) == l && !strncmp(w, off[i], l)) return 0;
+	return -1;
+}
+
+static void on_connected(void);
+static void on_disconnected(const char *what);
+static int ev_read(void);
+
+// after events may have been missed (a monitor re-ATTACHed, the sockets opened again): the state from STATUS, with
+// what a CONNECTED or DISCONNECTED event would have done
+static void resync(const char *why)
+{
+	char ssid[sizeof cur_ssid];
+	const char *s = wpa("STATUS");
+	if (!s) return;
+	int st = status_state(s, ssid, sizeof ssid);
+	if (st == 1 && (!connected || strcmp(ssid, cur_ssid))) { lg("events missed (%s): connected after all", why); on_connected(); }
+	else if (st == 0 && connected) on_disconnected(why);
+}
+
+// both sockets anew (wpa_supplicant re-created its own: after an event it couldn't deliver to some monitor, or a
+// new wpa_supplicant on the same path), the events ATTACHed again and the state read again. 0: not reachable (hung).
+static int reopening;
+static int wpa_reopen(const char *why)
+{
+	if (reopening) return 0;
+	wpa_close();
+	if (!wpa_open())
+	{
+		lg("wpa_supplicant's control socket %s and not answering", why);
+		wpa_hung = 1;
+		return 0;
+	}
+	lg("wpa_supplicant's control socket %s: opened again", why);
+	reopening = 1;
+	resync(why);
+	reopening = 0;
+	return !wpa_hung;
+}
+
+// the event monitor ATTACHed again (wpa_supplicant detaches one it failed to deliver to more than 10 times; ATTACH
+// on an attached one changes nothing), then the state read again
+static void wpa_monitor(const char *why)
+{
+	if (wst != W_RUNNING || wpa_hung) return;
+	if (ev_read() && wpa_ok(xfer(ev_fd, "ATTACH", 1000))) resync(why);	// (what had come read first: xfer drops it)
+	else if (ev_fd >= 0 && !xfer_sendfail) { lg("wpa_supplicant: no answer to ATTACH"); wpa_hung = 1; }
+	else wpa_reopen(why);
 }
 
 // ---- banana/wifi.conf to wpa_supplicant -------------------------------------------------------------------------
@@ -615,17 +716,18 @@ static void on_event(char *ev)
 	}
 }
 
-static void ev_read(void)
+// every event waiting; 0: no event socket (any more)
+static int ev_read(void)
 {
 	char b[4096];
-	for (;;)
+	while (ev_fd >= 0)
 	{
 		ssize_t k = recv(ev_fd, b, sizeof b - 1, MSG_DONTWAIT);
 		if (k <= 0) break;
 		b[k] = 0;
 		on_event(b);
-		if (ev_fd < 0) break;
 	}
+	return ev_fd >= 0;
 }
 
 // ---- wpa_supplicant, the process --------------------------------------------------------------------------------

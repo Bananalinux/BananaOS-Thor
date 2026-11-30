@@ -20,7 +20,9 @@
   "font": "inter",
   "base": "dark",
   "panels": "material",
-  "home": "tabs",
+  // the systems home on every board (Thor OLED's "home": "tabs" taken away): Files, Bshare, Favourites and Recent are
+  // tiles there, and B leads back to it from every library (UX-MAP P-3)
+  "home": null,
   "transitions": "fade",
   "accentLogo": false,
   "background": { "dither": false },
@@ -63,7 +65,7 @@
     // the screen's shape: the Thor's 16:9 top (1920), the RG DS's 4:3 (1440), the Thor's near-square bottom (1240)
     "wide": "=W / H > 1.6", "narrow": "=W / H < 1.25",
     // margins: the outer gutter and the gap between items (tokens space.gutter, space.gap)
-    "M": "=W / H > 1.6 ? 160 : 72", "MB": 48, "G": 24,
+    "M": "=W / H > 1.6 ? 112 : 64", "MB": 48, "G": 24,
     // ---- colour (tokens color.*) --------------------------------------------------------------------------------
     "bg": "#000000", "s1": "#131315", "s2": "#1c1c20", "s3": "#26262b", "s4": "#323238",
     "hair": "#ffffff14", "hair2": "#ffffff24",
@@ -92,16 +94,15 @@
   },
 
   "behavior": { "scrollMs": 80, "settleMs": 400, "launchMs": 320, "cues": { "insert": 160 } },
-  // the grid's buttons: the d-pad moves through the cover grid by rows (the columns' count is the screen's)
+  // the d-pad in the grids: 4 columns everywhere (the input's row step is static: ENGINE-CHANGES E8)
   "input": {
-    "library": { "left": "prev", "right": "next", "up": "prev:3", "down": "next:3" },
-    "home": { "left": "prev", "right": "next", "up": "prev:5", "down": "next:5" }
+    "home": { "left": "prev", "right": "next", "up": "prev:4", "down": "next:4", "l": "prev:12", "r": "next:12" },
+    "library": { "left": "prev", "right": "next", "up": "prev:4", "down": "next:4" }
   },
-  "hints": { "home": [["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
+  "hints": { "home": [["X", "Resume"], ["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
 
   "components": {
-    // ---- button glyph: the pad's own shapes. A B X Y round, L R shoulders, Start / Select / Home a capsule with the
-    // word. prim 1: the primary action (the accent), else ink on graphite. sz: the cap's height in design px
+    // ---- button glyph: the pad's own shapes (A B X Y round, L R shoulders, Start / Select capsules)
     "glyph": {
       "type": "group", "layout": "row", "align": "center",
       "with": { "cf": "=prim == 1 ? a : prim == 2 ? fav : cap", "ci": "=prim == 1 ? aInk : prim == 2 ? '#1f0713' : capInk" },
@@ -118,310 +119,295 @@
           "children": [ { "type": "text", "text": "=upper(k)", "font": "inter-semibold", "size": "=sz * 0.4 * p", "spacing": "=1 * p", "color": "=ci" } ] }
       ]
     },
-    // ---- hint: a glyph and its verb. On the bottom screen it is a touch target: a 112 px tall hit box (6.8 mm on
-    // the Thor) around an 80 px capsule. The primary action's glyph is the accent
-    "hint": {
-      "type": "group", "h": "=112 * p", "layout": "row", "align": "center", "with": { "icon": "" },
+    // ---- a dock button (bottom screen): a 112 dp touch target round an 80 dp capsule: the glyph and its verb, or an
+    // icon in place of the verb. The primary action's glyph is the accent
+    "dockbtn": {
+      "type": "group", "h": "=112 * p", "layout": "row", "align": "center", "with": { "icon": "", "label": "" },
       "children": [
-        { "type": "group", "h": "=80 * p", "layout": "row", "align": "center", "gap": "=14 * p", "radius": "=40 * p", "fill": "=s1",
-          "border": "=2 * p", "borderColor": "=hair",
+        { "type": "group", "h": "=80 * p", "layout": "row", "align": "center", "gap": "=12 * p", "radius": "=40 * p", "fill": "=prim == 1 ? s2 : s1",
+          "border": "=2 * p", "borderColor": "=prim == 1 ? alpha(a, 0.45) : hair",
           "children": [
             { "type": "rect", "w": "=6 * p", "h": 1 },
             { "use": "glyph", "with": { "sz": 56 } },
             { "type": "text", "text": "{label}", "font": "inter-medium", "size": "=34 * p", "color": "=prim == 1 ? ink : ink2", "visible": "=label != ''" },
-            { "type": "image", "src": "=icon", "fit": "fill", "w": "=32 * p", "h": "=32 * p", "tint": "=prim == 2 ? fav : ink2", "visible": "=icon != ''" },
-            { "type": "rect", "w": "=14 * p", "h": 1 }
+            { "type": "image", "src": "=icon", "fit": "fill", "w": "=36 * p", "h": "=36 * p", "tint": "=prim == 2 ? fav : ink2", "visible": "=icon != ''" },
+            { "type": "rect", "w": "=12 * p", "h": 1 }
           ] }
       ]
     },
-    // ...and on the top screen, where nothing is touched: the glyph and its verb straight on black
-    "cue": {
-      "type": "group", "layout": "row", "align": "center", "gap": "=16 * p", "h": "=64 * p",
-      "children": [ { "use": "glyph", "with": { "sz": 56 } },
-                    { "type": "text", "text": "{label}", "font": "inter-semibold", "size": "=40 * p", "color": "=prim == 1 ? ink : ink2" } ]
+    // ---- an action button on the top screen (shown, not touched): the glyph and its verb on a capsule
+    "action": {
+      "type": "group", "h": "=88 * p", "layout": "row", "align": "center", "gap": "=16 * p", "radius": "=44 * p",
+      "fill": "=prim == 1 ? a : alpha(s2, 0.82)", "border": "=2 * p", "borderColor": "=prim == 1 ? a : hair2",
+      "children": [
+        { "type": "rect", "w": "=4 * p", "h": 1 },
+        { "use": "glyph", "with": { "sz": 60, "prim": "=prim == 1 ? 3 : 0", "cf": "=prim == 1 ? aInk : cap", "ci": "=prim == 1 ? a : capInk" } },
+        { "type": "text", "text": "{label}", "font": "inter-semibold", "size": "=38 * p", "color": "=prim == 1 ? aInk : ink" },
+        { "type": "rect", "w": "=20 * p", "h": 1 }
+      ]
     },
-    // ---- the focus ring: 6 px of the accent, 8 px clear of what it holds, its corners the item's + 8. Fades in over
-    // 90 ms when the selection arrives (motion.fast); never pulses
+    // ---- the focus ring: 6 dp of the accent, 8 dp clear, its corners the item's + 14, a soft glow of the accent (the
+    // one glow in the system). Fades in 90 ms, never pulses; dims when idle
     "ring": {
       "type": "rect", "x": "=-14 * p", "y": "=-14 * p", "w": "=(iw + 28) * p", "h": "=(ih + 28) * p", "radius": "=(rr + 14) * p",
-      "border": "=6 * p", "borderColor": "=a", "opacity": "=(motion ? easeOut(progress(moved, 90)) : 1) * (1 - 0.6 * idle)"
+      "border": "=6 * p", "borderColor": "=a", "shadow": { "blur": "=22 * p", "color": "=alpha(a, 0.5)" },
+      "opacity": "=(motion ? easeOut(progress(moved, 90)) : 1) * (1 - 0.6 * idle)"
     },
-    // ---- status line (top screen): where you are, the clock, Wi-Fi, the battery. Dimmed ink, drifting
+    // ---- the status pill (top right): clock, Wi-Fi, battery on a dark capsule; drifts with the minute
+    "statuspill": {
+      "type": "group", "layout": "row", "align": "center", "gap": "=20 * p", "padding": "=22 * p", "h": "=72 * p", "radius": "=36 * p",
+      "fill": "=alpha(bg, 0.72)", "border": "=2 * p", "borderColor": "=hair",
+      "children": [
+        { "type": "image", "src": "thor-oled/wifi-40.png", "fit": "fill", "w": "=34 * p", "h": "=34 * p", "tint": "=chrome", "opacity": "=online ? 1 : 0.35" },
+        { "type": "group", "layout": "row", "align": "center", "gap": "=10 * p", "visible": "=battery >= 0",
+          "children": [
+            { "type": "group", "w": "=48 * p", "h": "=26 * p", "children": [
+              { "type": "rect", "w": "=44 * p", "h": "=26 * p", "radius": "=7 * p", "border": "=3 * p", "borderColor": "=battery < 15 && !charging ? crit : chrome" },
+              { "type": "rect", "x": "=6 * p", "y": "=6 * p", "w": "=max(2, 32 * battery / 100) * p", "h": "=14 * p", "radius": "=2 * p",
+                "fill": "=battery < 15 && !charging ? crit : charging ? good : chrome" },
+              { "type": "rect", "x": "=44 * p", "y": "=8 * p", "w": "=4 * p", "h": "=10 * p", "radius": [ 0, "=2 * p", "=2 * p", 0 ], "fill": "=chrome" } ] },
+            { "type": "text", "text": "{battery}%", "font": "inter-semibold", "size": "=32 * p", "color": "=battery < 15 && !charging ? crit : chrome" } ] },
+        { "type": "text", "text": "{clock}", "font": "inter-semibold", "size": "=34 * p", "color": "=chrome" }
+      ]
+    },
+    // ---- the top screen's nav: the banana, Home › the system (or Settings), and the game paused behind the menu
+    "nav": {
+      "type": "group", "layout": "row", "align": "center", "gap": "=18 * p", "h": "=72 * p", "with": { "where": "" },
+      "children": [
+        { "type": "image", "src": "thor-oled/banana-site-32.png", "fit": "pixel", "w": "=40 * p", "h": "=40 * p", "opacity": 0.9 },
+        { "type": "text", "text": "Home", "font": "inter-semibold", "size": "=32 * p", "color": "=view == 'home' && where == '' ? ink : chrome" },
+        { "type": "text", "text": "›", "font": "inter-semibold", "size": "=32 * p", "color": "=ink3", "visible": "=view != 'home' || where != ''" },
+        { "type": "text", "text": "=where != '' ? where : sys.name", "font": "inter-semibold", "size": "=32 * p", "color": "=ink", "visible": "=view != 'home' || where != ''" },
+        { "type": "group", "layout": "row", "align": "center", "gap": "=12 * p", "visible": "=paused != ''", "children": [
+          { "type": "rect", "w": "=24 * p", "h": 1 },
+          { "type": "rect", "w": "=12 * p", "h": "=12 * p", "radius": "50%", "fill": "=a" },
+          { "type": "text", "text": "{paused} · Home returns to it", "font": "inter", "size": "=32 * p", "color": "=ink2" } ] }
+      ]
+    },
     "statusbar": {
       "type": "group", "x": "=drift * p", "y": "=(drift * 0.5) * p", "opacity": "=1 - lp", "with": { "where": "" },
       "children": [
-        { "type": "group", "layout": "row", "align": "center", "gap": "=20 * p", "x": "=M * p", "y": "=24 * p", "h": "=64 * p",
-          "children": [
-            { "type": "image", "src": "thor-oled/banana-site-32.png", "fit": "pixel", "w": "=40 * p", "h": "=40 * p", "opacity": 0.85 },
-            { "type": "text", "text": "=where != '' ? where : view == 'home' ? 'Home' : tabs ? 'Library' : sys.name", "font": "inter-semibold", "size": "=32 * p", "color": "=chrome",
-              "visible": "=paused == ''" },
-            { "type": "group", "layout": "row", "align": "center", "gap": "=12 * p", "visible": "=paused != ''",
-              "children": [
-                { "type": "rect", "w": "=12 * p", "h": "=12 * p", "radius": "50%", "fill": "=a" },
-                { "type": "text", "text": "{paused}", "font": "inter-semibold", "size": "=32 * p", "color": "=ink2" },
-                { "type": "text", "text": "· Home returns to it", "font": "inter", "size": "=32 * p", "color": "=ink3" } ] }
-          ] },
-        { "type": "group", "layout": "row", "align": "center", "gap": "=24 * p", "right": "=M * p", "y": "=24 * p", "h": "=64 * p",
-          "children": [
-            { "type": "text", "text": "{clock}", "font": "inter-semibold", "size": "=34 * p", "color": "=chrome" },
-            { "type": "image", "src": "thor-oled/wifi-40.png", "fit": "fill", "w": "=36 * p", "h": "=36 * p", "tint": "=chrome", "opacity": "=online ? 1 : 0.35" },
-            { "type": "group", "layout": "row", "align": "center", "gap": "=10 * p", "visible": "=battery >= 0",
-              "children": [
-                { "type": "text", "text": "{battery}%", "font": "inter-semibold", "size": "=34 * p", "color": "=battery < 15 && !charging ? crit : chrome" },
-                { "type": "group", "w": "=50 * p", "h": "=26 * p", "children": [
-                  { "type": "rect", "w": "=46 * p", "h": "=26 * p", "radius": "=7 * p", "border": "=3 * p", "borderColor": "=battery < 15 && !charging ? crit : chrome" },
-                  { "type": "rect", "x": "=6 * p", "y": "=6 * p", "w": "=max(2, 34 * battery / 100) * p", "h": "=14 * p", "radius": "=2 * p",
-                    "fill": "=battery < 15 && !charging ? crit : charging ? good : chrome" },
-                  { "type": "rect", "x": "=46 * p", "y": "=8 * p", "w": "=4 * p", "h": "=10 * p", "radius": [ 0, "=2 * p", "=2 * p", 0 ], "fill": "=chrome" }
-                ] }
-              ] }
-          ] }
+        { "use": "nav", "x": "=M * p", "y": "=28 * p" },
+        { "use": "statuspill", "right": "=M * p", "y": "=28 * p" }
       ]
     },
-    // ---- the tab bar (bottom screen): L, the tabs with the current one in ink over a 6 px accent bar, R. 112 px
-    "tabbar": {
-      "type": "group", "x": 0, "y": "=16 * p", "w": "100%", "h": "=112 * p",
-      "children": [
-        { "type": "group", "layout": "row", "x": "=MB * p", "y": "=24 * p", "onTap": "l", "children": [ { "use": "glyph", "with": { "k": "L", "sz": 64, "prim": 0 } } ] },
-        { "type": "group", "layout": "row", "right": "=MB * p", "y": "=24 * p", "onTap": "r", "children": [ { "use": "glyph", "with": { "k": "R", "sz": 64, "prim": 0 } } ] },
-        { "type": "list", "source": "=tabs ? 'tabs' : 'systems'", "direction": "free", "range": 3, "selectedOnTop": false,
-          "x": "=152 * p", "w": "=(DW - 304) * p", "h": "=112 * p",
-          "item": {
-            "type": "group", "with": { "tw": "=(DW - 304) / 5" },
-            "x": "=((rel + 2) * tw) * p", "y": 0, "w": "=tw * p", "h": "=112 * p", "clip": true,
-            "opacity": "=abs(pos) > 2.2 ? 0 : 1",
-            "children": [
-              { "type": "text", "w": "100%", "h": "=96 * p", "align": "center", "valign": "middle", "ellipsis": false,
-                "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=40 * p",
-                "color": "=sel ? ink : ink3" },
-              { "type": "rect", "x": "=(tw / 2 - 28) * p", "y": "=92 * p", "w": "=56 * p", "h": "=6 * p", "radius": "=3 * p", "fill": "=a", "visible": "=sel" }
-            ] } },
-        { "type": "rect", "x": "=MB * p", "y": "=111 * p", "w": "=(DW - 2 * MB) * p", "h": "=2 * p", "fill": "=hair" }
+    // ---- the generated backdrop when there is no media: the system's colour from the top left into black, the Banana
+    // pixel pattern over it, faint (no dead black field; still cheap: one gradient and one tiled texture)
+    "backdrop": {
+      "type": "group", "children": [
+        { "type": "rect", "gradient": { "angle": 135, "stops": [ "=mix(bg, tint, 0.5)", "=mix(bg, tint, 0.18) + ' 45%'", "=bg + ' 85%'" ] } },
+        { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "tint": "=tint", "opacity": 0.16 }
       ]
     },
-    // ---- a cover tile in the grid: the cover filling a square (else the system's pixel icon on graphite), the
-    // ring round the selected one, a heart on a favourite. Unselected covers sit at 80 % (focus, and OLED power)
-    "cover": {
+    // ---- a game tile: art filling a square, a "NEW" chip on an unplayed game, the heart on a favourite, the
+    // system's chip in a collection; the ring with its glow on the selected one
+    "gtile": {
       "type": "group", "w": "=CS * p", "h": "=CS * p",
-      // the art box: the cover's own shape (item.artAspect), as large as the cell allows, standing on the cell's floor
-      // (a system's tile: the cell, square; no cover: a cartridge, 0.78)
-      "with": { "ar": "=view == 'home' ? 1 : item.art == '' ? 0.78 : (item.artAspect > 0 ? clamp(item.artAspect, 0.6, 1.6) : 1)" },
-      "children": [ { "type": "group", "with": { "aw": "=ar >= 1 ? CS : CS * ar", "ah": "=ar >= 1 ? CS / ar : CS" }, "children": [
-        { "type": "group", "x": "=(CS - aw) / 2 * p", "y": "=(CS - ah) * p", "w": "=aw * p", "h": "=ah * p", "children": [
-          // a system's tile (home): graphite, its pixel icon, its short name in the pixel face
-          { "type": "rect", "radius": "=16 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair", "visible": "=view == 'home'" },
-          // no cover: a cartridge in the system's colour, its icon and the game's name in the pixel face
-          { "type": "rect", "radius": "=16 * p", "visible": "=view != 'home' && item.art == ''", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.35)",
-            "gradient": { "angle": 180, "stops": [ "=mix(s1, sys.color, 0.32)", "=mix(bg, sys.color, 0.12) + ' 70%'", "=mix(bg, s1, 0.5)" ] } },
-          { "type": "rect", "x": "=16 * p", "y": "=16 * p", "w": "=(aw - 32) * p", "h": "=10 * p", "radius": "=5 * p", "fill": "#ffffff1a",
-            "visible": "=view != 'home' && item.art == ''" },
-          { "type": "image", "src": "=view == 'home' ? item.icon : either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "=view == 'home' ? '42%' : '38%'",
-            "anchor": "center", "w": "=aw * 0.46 * p", "h": "=aw * 0.46 * p", "visible": "=view == 'home' || item.art == ''", "opacity": "=sel ? 1 : 0.8" },
-          { "type": "text", "visible": "=view != 'home' && item.art == ''", "x": "=20 * p", "w": "=(aw - 40) * p", "y": "=ah * 0.66 * p", "h": "=ah * 0.3 * p",
-            "align": "center", "valign": "middle", "wrap": true, "maxLines": 2, "text": "{item.title}", "font": "pixel-medium", "size": "=36 * p", "lineHeight": "=40 * p",
-            "color": "=sel ? ink : ink2" },
-          { "type": "text", "visible": "=view == 'home'", "x": 0, "w": "100%", "y": "=ah * 0.74 * p", "h": "=44 * p", "align": "center", "valign": "middle",
-            "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=36 * p", "color": "=sel ? ink : ink2" },
-          // the cover, in its own shape
-          { "type": "image", "src": "=view == 'home' ? '' : item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=16 * p",
-            "visible": "=view != 'home' && item.art != ''", "opacity": "=(sel ? 1 : 0.8) * (1 - 0.5 * idle)", "placeholder": "#131315" },
-          { "type": "rect", "radius": "=16 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=view != 'home' && item.art != ''" },
-          { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=48 * p", "h": "=48 * p", "radius": "50%", "fill": "#000000b3",
-            "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
-          { "use": "ring", "visible": "=sel", "with": { "iw": "=aw", "ih": "=ah", "rr": 16 } }
-        ] }
-      ] } ]
-    },
-    // ---- a stat on the top screen: the number over its label
-    "stat": {
-      "type": "group", "layout": "column", "gap": "=6 * p",
       "children": [
-        { "type": "text", "text": "{n}", "font": "pixel-medium", "size": "=64 * p", "color": "=ink" },
-        { "type": "text", "text": "{l}", "font": "inter", "size": "=32 * p", "color": "=ink3" }
+        { "type": "rect", "radius": "=20 * p", "visible": "=item.art == ''", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.4)",
+          "gradient": { "angle": 160, "stops": [ "=mix(s1, sys.color, 0.4)", "=mix(bg, sys.color, 0.1) + ' 75%'", "=mix(bg, s1, 0.5)" ] } },
+        { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=20 * p", "tint": "=sys.color", "opacity": 0.14,
+          "visible": "=item.art == ''" },
+        { "type": "image", "src": "=either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "36%", "anchor": "center", "w": "=CS * 0.4 * p", "h": "=CS * 0.4 * p",
+          "visible": "=item.art == ''" },
+        { "type": "text", "visible": "=item.art == ''", "x": "=18 * p", "w": "=(CS - 36) * p", "y": "=CS * 0.62 * p", "h": "=CS * 0.32 * p", "align": "center", "valign": "middle",
+          "wrap": true, "maxLines": 2, "text": "{item.title}", "font": "pixel-medium", "size": "=36 * p", "lineHeight": "=40 * p", "color": "=ink" },
+        { "type": "image", "src": "=item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=20 * p", "visible": "=item.art != ''",
+          "opacity": "=(sel ? 1 : 0.86) * (1 - 0.5 * idle)", "placeholder": "#131315" },
+        { "type": "rect", "radius": "=20 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=item.art != ''" },
+        { "type": "group", "visible": "=item.plays == '' || item.plays == '0'", "x": "=12 * p", "y": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
+          "padding": "=10 * p", "radius": "=10 * p", "fill": "=a",
+          "children": [ { "type": "text", "text": "NEW", "font": "inter-bold", "size": "=24 * p", "spacing": "=1 * p", "color": "=aInk" } ] },
+        { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=48 * p", "h": "=48 * p", "radius": "50%", "fill": "#000000b3",
+          "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
+        { "type": "group", "visible": "=item.systemId != sys.id && item.systemId != ''", "x": "=12 * p", "bottom": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
+          "padding": "=10 * p", "radius": "=10 * p", "fill": "#000000c0",
+          "children": [ { "type": "text", "text": "=upper(item.systemId)", "font": "pixel-medium", "size": "=26 * p", "color": "=ink" } ] },
+        { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
       ]
     },
-    // ---- progress: a 12 px track and the accent's fill (Steam downloads, achievements, the launch)
+    // ---- a system tile: neon-outlined in the system's own colour, its pixel icon, its short name in the pixel face
+    "stile": {
+      "type": "group", "w": "=CS * p", "h": "=CS * p",
+      "children": [
+        { "type": "rect", "radius": "=20 * p", "border": "=3 * p", "borderColor": "=alpha(lighten(item.color, 0.25), sel ? 1 : 0.75)",
+          "gradient": { "angle": 180, "stops": [ "=mix(bg, item.color, 0.2)", "=mix(bg, item.color, 0.06)" ] },
+          "shadow": { "blur": "=14 * p", "color": "=alpha(item.color, sel ? 0 : 0.28)" } },
+        { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center", "w": "=CS * 0.44 * p", "h": "=CS * 0.44 * p",
+          "opacity": "=1 - 0.4 * idle" },
+        { "type": "text", "x": "=8 * p", "w": "=(CS - 16) * p", "y": "=CS * 0.72 * p", "h": "=48 * p", "align": "center", "valign": "middle", "ellipsis": false,
+          "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=38 * p", "color": "=lighten(item.color, 0.45)" },
+        { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=40 * p", "h": "=40 * p", "children": [
+          { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "100%", "h": "100%", "tint": "=fav" } ] },
+        { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
+      ]
+    },
+    // ---- a stat: the number over its label
+    "stat": {
+      "type": "group", "layout": "column", "gap": "=4 * p",
+      "children": [
+        { "type": "text", "text": "{n}", "font": "pixel-medium", "size": "=60 * p", "color": "=ink", "shadow": { "y": "=2 * p", "color": "#000000b3" } },
+        { "type": "text", "text": "{l}", "font": "inter", "size": "=30 * p", "color": "=ink2", "shadow": { "y": "=2 * p", "color": "#000000b3" } }
+      ]
+    },
+    // ---- progress: a 12 dp track and the accent's fill
     "bar": {
       "type": "group", "h": "=12 * p",
       "children": [
         { "type": "rect", "radius": "=6 * p", "fill": "=s3" },
         { "type": "rect", "w": "=max(0.012, clamp(v, 0, 1)) * 100 + '%'", "radius": "=6 * p", "fill": "=a" }
       ]
-    }
+    },
+    // ---- the dock: a rail across the bottom screen's foot, the actions as touch targets (least important left, the
+    // primary at the right edge)
+    "dockrail": { "type": "rect", "x": "=16 * p", "y": "=920 * p", "w": "=(DW - 32) * p", "h": "=144 * p", "radius": "=36 * p", "fill": "=alpha(s1, 0.9)",
+                  "border": "=2 * p", "borderColor": "=hair" }
   },
 
   "screens": {
     "all": { "top": [ { "use": "statusbar" } ] },
     "settings": { "top": [ { "use": "statusbar", "with": { "where": "Settings" } } ] },
 
-    // ============ HOME (the RG DS and any board without the Thor's tabs home): systems ==========================
+    // ============ HOME: the systems ==============================================================================
     "home": {
-      // top: the selected system as the hero. Its picture large on the right, its name, maker and year, three stats,
-      // and Continue (X) with the last game's cover
+      // top: the system as a hero. Its last game's cover as a soft light, else its colour and the pixel pattern; its
+      // name large, maker and year, a line of numbers, Continue, the actions; its pixel icon large on the right
       "top": [
         { "type": "rect", "fill": "=bg" },
-        { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=(DW - 1100) * p", "y": "=-80 * p", "w": "=1240 * p", "h": "=1240 * p",
-          "opacity": 0.3, "blur": "=120 * p", "saturate": 1.2, "mask": { "shape": "radial", "from": 0.25, "to": 1 }, "visible": "=sys.hasResume && sys.resumeArt != ''" },
+        { "use": "backdrop", "with": { "tint": "=sys.color" } },
+        { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=(DW * 0.35) * p", "y": "=-160 * p", "w": "=(DW * 0.8) * p", "h": "=1400 * p",
+          "opacity": "=0.5 * dimK", "blur": "=72 * p", "saturate": 1.3, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=sys.hasResume && sys.resumeArt != ''" },
+        { "type": "rect", "gradient": { "angle": 90, "stops": [ "=alpha(bg, 0.8)", "=alpha(bg, 0.35) + ' 55%'", "=alpha(bg, 0)" ] } },
         { "type": "group", "opacity": "=in * dimK", "x": "=idx * p", "y": "=(16 * (1 - in) + idy) * p", "children": [
+          // the system's pixel icon, large, on a glow of its colour
+          { "type": "rect", "x": "=(DW - (wide ? 470 : 330)) * p", "y": "=(wide ? 540 : 420) * p", "w": 1, "h": 1, "anchor": "center",
+            "shadow": { "blur": "=180 * p", "spread": "=(wide ? 140 : 100) * p", "color": "=alpha(sys.color, 0.55)" } },
+          { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "=(DW - (wide ? 470 : 330)) * p", "y": "=(wide ? 540 : 420) * p",
+            "w": "=(wide ? 448 : 320) * p", "h": "=(wide ? 448 : 320) * p", "anchor": "center" },
           { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * p",
-            "spacing": "=2 * p", "upper": true, "color": "=ink3", "text": "=sys.year != '' ? sys.maker + ' · ' + sys.year : sys.maker" },
-          { "type": "text", "x": "=M * p", "y": "=228 * p", "w": "=(DW * 0.58) * p", "text": "{sys.name}", "font": "pixel-medium", "wrap": true, "maxLines": 2,
-            "size": "=(wide ? 112 : 92) * p", "lineHeight": "=(wide ? 116 : 96) * p", "color": "=ink" },
-          { "type": "group", "layout": "row", "gap": "=64 * p", "x": "=M * p", "y": "=(wide ? 480 : 460) * p",
-            "children": [
-              { "use": "stat", "with": { "n": "{sys.games}", "l": "=sys.games == 1 ? 'Game' : 'Games'" } },
-              { "use": "stat", "with": { "n": "{sys.played}", "l": "Played" } },
-              { "use": "stat", "with": { "n": "=either(sys.time, '0m')", "l": "Play time" } }
-            ] },
-          // Continue: the last game, X
-          { "type": "group", "x": "=M * p", "y": "=(wide ? 700 : 680) * p", "w": "=min(960, DW * 0.62) * p", "h": "=176 * p", "visible": "=sys.hasResume", "onTap": "x",
-            "children": [
-              { "type": "rect", "radius": "=24 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
-              { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=24 * p", "y": "=24 * p", "w": "=128 * p", "h": "=128 * p", "radius": "=12 * p",
-                "visible": "=sys.resumeArt != ''", "placeholder": "#1c1c20" },
-              { "type": "text", "x": "=176 * p", "y": "=36 * p", "h": "=40 * p", "valign": "middle", "font": "inter", "size": "=30 * p", "color": "=ink3",
-                "text": "=sys.resumeWhen != '' ? 'Continue · ' + lower(sys.resumeWhen) : 'Continue'" },
-              { "type": "text", "x": "=176 * p", "right": "=200 * p", "y": "=84 * p", "h": "=52 * p", "valign": "middle", "font": "inter-semibold", "size": "=40 * p",
-                "color": "=ink", "text": "{sys.resumeTitle}" },
-              { "use": "cue", "right": "=24 * p", "y": "=56 * p", "with": { "k": "X", "label": "Resume", "prim": 0 } }
-            ] }
-        ] },
-        { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "=(DW - (wide ? 400 : 270)) * p", "y": "=(wide ? 500 : 340) * p",
-          "w": "=(wide ? 384 : 256) * p", "h": "=(wide ? 384 : 256) * p", "anchor": "center", "opacity": "=0.9 * in * dimK" }
+            "spacing": "=2 * p", "upper": true, "color": "=ink2", "text": "=sys.year != '' ? sys.maker + ' · ' + sys.year : sys.maker" },
+          { "type": "text", "x": "=M * p", "y": "=230 * p", "w": "=(DW * 0.6) * p", "text": "{sys.name}", "font": "pixel-medium", "wrap": true, "maxLines": 2,
+            "size": "=(wide ? 128 : 100) * p", "lineHeight": "=(wide ? 132 : 104) * p", "color": "=ink", "shadow": { "y": "=4 * p", "color": "#000000b3" } },
+          { "type": "group", "layout": "row", "gap": "=56 * p", "x": "=M * p", "y": "=(wide ? 500 : 470) * p", "children": [
+            { "use": "stat", "with": { "n": "{sys.games}", "l": "=sys.games == 1 ? 'Game' : 'Games'" } },
+            { "use": "stat", "with": { "n": "{sys.played}", "l": "Played" } },
+            { "use": "stat", "with": { "n": "=either(sys.time, '0m')", "l": "Play time" } } ] },
+          // Continue: the last game (X)
+          { "type": "group", "x": "=M * p", "y": "=(wide ? 680 : 650) * p", "w": "=min(860, DW * 0.56) * p", "h": "=136 * p", "visible": "=sys.hasResume", "children": [
+            { "type": "rect", "radius": "=24 * p", "fill": "=alpha(s1, 0.86)", "border": "=2 * p", "borderColor": "=hair" },
+            { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=16 * p", "y": "=16 * p", "w": "=104 * p", "h": "=104 * p", "radius": "=12 * p",
+              "visible": "=sys.resumeArt != ''" },
+            { "type": "text", "x": "=144 * p", "right": "=24 * p", "y": "=26 * p", "h": "=40 * p", "valign": "middle", "font": "inter", "size": "=30 * p", "color": "=ink2",
+              "text": "=sys.resumeWhen != '' ? 'Continue · ' + lower(sys.resumeWhen) : 'Continue'" },
+            { "type": "text", "x": "=144 * p", "right": "=24 * p", "y": "=68 * p", "h": "=48 * p", "valign": "middle", "font": "pixel-medium", "size": "=40 * p",
+              "color": "=ink", "text": "{sys.resumeTitle}" } ] },
+          { "type": "group", "layout": "row", "gap": "=20 * p", "x": "=M * p", "y": "=(wide ? 860 : 830) * p", "children": [
+            { "use": "action", "with": { "k": "A", "label": "=sys.app ? 'Start' : 'Open'", "prim": 1 } },
+            { "use": "action", "visible": "=sys.hasResume", "with": { "k": "X", "label": "Resume", "prim": 0 } } ] }
+        ] }
       ],
-      // bottom: the systems as a grid of tiles (icon and short name), the selected one in the ring; the hints
+      // bottom: the systems as neon tiles, 4 a row, three rows; the dock
       "bottom": [
         { "type": "rect", "fill": "=bg" },
-        { "type": "group", "with": { "CS": "=narrow ? 200 : 232", "cols": 5 }, "children": [
-          { "type": "text", "x": "=MB * p", "y": "=40 * p", "h": "=56 * p", "valign": "middle", "font": "pixel-medium", "size": "=52 * p", "color": "=ink", "text": "Systems" },
-          { "type": "text", "right": "=MB * p", "y": "=40 * p", "w": "=300 * p", "h": "=56 * p", "align": "right", "valign": "middle", "font": "inter", "size": "=32 * p",
-            "color": "=ink3", "text": "{cursor + 1} / {count}" },
-          { "type": "list", "source": "systems", "direction": "grid", "columns": "=cols", "scrollMode": "edge",
-            "x": "=((DW - cols * CS - (cols - 1) * 32) / 2) * p", "y": "=144 * p", "w": "=(cols * CS + (cols - 1) * 32) * p", "h": "=(2 * CS + 40) * p",
-            "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + 32) * p", "stepY": "=(CS + 32) * p", "clip": false,
-            "item": { "use": "cover" } },
-          { "type": "group", "layout": "row", "gap": "=16 * p", "x": "=MB * p", "y": "=944 * p", "children": [
-            { "use": "hint", "onTap": "start", "with": { "k": "Start", "label": "Settings", "prim": 0 } }
-          ] },
-          { "type": "group", "layout": "row", "gap": "=16 * p", "right": "=MB * p", "y": "=944 * p", "children": [
-            { "use": "hint", "onTap": "x", "visible": "=sys.hasResume", "with": { "k": "X", "label": "Resume", "prim": 0 } },
-            { "use": "hint", "onTap": "a", "with": { "k": "A", "label": "Open", "prim": 1 } }
-          ] }
-        ] }
+        { "type": "group", "with": { "CS": "=min(280, floor((DW - 96) / 4))", "GX": 16 }, "children": [
+          { "type": "list", "source": "systems", "direction": "grid", "columns": 4, "scrollMode": "edge",
+            "x": "=((DW - 4 * CS - 3 * GX) / 2) * p", "y": "=24 * p", "w": "=(4 * CS + 3 * GX) * p", "h": "=(3 * CS + 2 * GX) * p",
+            "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + GX) * p", "stepY": "=(CS + GX) * p",
+            "item": { "use": "stile" } }
+        ] },
+        { "use": "dockrail" },
+        { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [
+          { "use": "dockbtn", "onTap": "start", "with": { "k": "Start", "label": "Settings", "prim": 0 } },
+          { "use": "dockbtn", "onTap": "select", "with": { "k": "Select", "icon": "peel/search-64.png", "prim": 0 } } ] },
+        { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=32 * p", "y": "=936 * p", "children": [
+          { "use": "dockbtn", "onTap": "x", "visible": "=sys.hasResume", "with": { "k": "X", "label": "Resume", "prim": 0 } },
+          { "use": "dockbtn", "onTap": "a", "with": { "k": "A", "label": "Open", "prim": 1 } } ] }
       ]
     },
 
-    // ============ LIBRARY (the Thor's tabs home, and a system's games anywhere) ===================================
+    // ============ LIBRARY: a system's games ======================================================================
     "library": {
-      // top: SHOW the focused game. Its screenshot or video dimmed behind (else its cover's light), the cover large
-      // and upright, the system, the title, what it is, three stats, achievements, and the primary action as a cue
+      // top: the focused game as a hero. Full-bleed media (its screenshot; else its cover blown up and softened; else
+      // the generated backdrop in the system's colour), a scrim on the left, the words over it, the cover on the right
       "top": [
         { "type": "rect", "fill": "=bg" },
-        { "type": "group", "visible": "=game.shot != ''", "opacity": "=(1 - lp) * dimK", "children": [
-          // (the game's screenshot; its video once docs/theme.schema.json knows the "video" element: ENGINE-CHANGES E10)
-          { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.62, "visible": "=game.shot != ''" },
-          // the scrim: black under the cover and the words (left), the picture clear on the right; black at the top for
-          // the status line and at the foot
-          { "type": "rect", "gradient": { "angle": 90, "stops": [ "=alpha(bg, 0.95)", "=alpha(bg, 0.85) + ' 40%'", "=alpha(bg, 0.45) + ' 72%'", "=alpha(bg, 0.15)" ] } },
-          { "type": "rect", "gradient": { "angle": 180, "stops": [ "=alpha(bg, 0.7)", "=alpha(bg, 0) + ' 18%'", "=alpha(bg, 0) + ' 78%'", "=alpha(bg, 0.8)" ] } }
-        ] },
-        { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-200 * p", "y": "=-200 * p", "w": "=1400 * p", "h": "=1480 * p", "opacity": "=0.34 * (1 - lp) * dimK",
-          "blur": "=110 * p", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=game.art != '' && game.shot == ''" },
-        { "type": "group", "visible": "=!empty", "opacity": "=(tabs ? 1 : in) * dimK", "x": "=idx * p", "y": "=idy * p",
-          "with": { "CH": "=wide ? 704 : 600", "ca": "=game.artAspect > 0 ? clamp(game.artAspect, 0.6, 1.6) : 0.9" },
+        { "use": "backdrop", "with": { "tint": "=sys.color" } },
+        { "type": "image", "src": "{game.art}", "fit": "cover", "w": "100%", "h": "100%", "opacity": "=0.55 * (1 - lp) * dimK", "blur": "=48 * p", "saturate": 1.35,
+          "visible": "=game.art != '' && game.shot == ''" },
+        { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": "=0.9 * (1 - lp) * dimK", "visible": "=game.shot != ''" },
+        { "type": "rect", "gradient": { "angle": 90, "stops": [ "=alpha(bg, 0.9)", "=alpha(bg, 0.7) + ' 38%'", "=alpha(bg, 0.15) + ' 70%'", "=alpha(bg, 0.05)" ] } },
+        { "type": "rect", "gradient": { "angle": 180, "stops": [ "=alpha(bg, 0.6)", "=alpha(bg, 0) + ' 16%'", "=alpha(bg, 0) + ' 80%'", "=alpha(bg, 0.7)" ] } },
+        { "type": "group", "visible": "=!empty", "opacity": "=dimK", "x": "=idx * p", "y": "=idy * p",
+          "with": { "ca": "=game.artAspect > 0 ? clamp(game.artAspect, 0.6, 1.6) : 0.78" },
           "children": [
-          { "type": "group", "with": { "cw": "=min(CH * ca, wide ? 720 : 560)", "chh": "=min(CH * ca, wide ? 720 : 560) / ca" }, "children": [
-            // the cover: upright, a hairline, a shadow only into black (no card shadows on surfaces)
-            { "type": "rect", "x": "=M * p", "y": "=(560 - chh / 2) * p", "w": "=cw * p", "h": "=chh * p", "radius": "=20 * p", "visible": "=game.art != ''",
-              "shadow": { "y": "=32 * p", "blur": "=72 * p", "color": "#000000cc" }, "scale": "=1 - 0.03 * lp" },
-            { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=M * p", "y": "=(560 - chh / 2) * p", "w": "=cw * p", "h": "=chh * p", "radius": "=20 * p",
+          { "type": "group", "with": { "ch": "=min(wide ? 640 : 500, (wide ? 640 : 500) / max(ca, 0.6) * min(ca, 1))", "cw": "=min(wide ? 640 : 500, (wide ? 640 : 500) / max(ca, 0.6) * min(ca, 1)) * ca" }, "children": [
+            // the cover on the right, in its own shape, standing on the same line as the actions
+            { "type": "rect", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p", "visible": "=game.art != ''",
+              "shadow": { "y": "=28 * p", "blur": "=60 * p", "color": "#000000cc" }, "scale": "=1 - 0.03 * lp" },
+            { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p",
               "visible": "=game.art != ''", "scale": "=1 - 0.03 * lp" },
-            { "type": "rect", "x": "=M * p", "y": "=(560 - chh / 2) * p", "w": "=cw * p", "h": "=chh * p", "radius": "=20 * p", "border": "=2 * p", "borderColor": "#ffffff1f",
-              "visible": "=game.art != ''" },
-            // no cover: the system's icon on graphite
-            // no cover: the cartridge (as on the grid) large: the system's colour, its icon, the name in the pixel face
-            { "type": "group", "x": "=M * p", "y": "=(560 - CH * 0.5) * p", "w": "=CH * 0.78 * p", "h": "=CH * p", "visible": "=game.art == ''", "children": [
-              { "type": "rect", "radius": "=24 * p", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.4)",
-                "gradient": { "angle": 180, "stops": [ "=mix(s1, sys.color, 0.36)", "=mix(bg, sys.color, 0.12) + ' 70%'", "=mix(bg, s1, 0.5)" ] } },
-              { "type": "rect", "x": "=32 * p", "y": "=32 * p", "w": "=(CH * 0.78 - 64) * p", "h": "=16 * p", "radius": "=8 * p", "fill": "#ffffff1a" },
-              { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center", "w": "=CH * 0.36 * p", "h": "=CH * 0.36 * p" },
-              { "type": "text", "x": "=32 * p", "w": "=(CH * 0.78 - 64) * p", "y": "=CH * 0.66 * p", "h": "=CH * 0.26 * p", "align": "center", "valign": "middle", "wrap": true,
-                "maxLines": 3, "text": "{game.title}", "font": "pixel-medium", "size": "=56 * p", "lineHeight": "=60 * p", "color": "=ink2" } ] },
-            // the words: from the cover's right edge to the margin
-            { "type": "group", "x": "=(M + (game.art != '' ? cw : CH * 0.78) + (wide ? 96 : 56)) * p", "right": "=M * p", "y": "=(wide ? 200 : 176) * p", "h": "=760 * p",
-              "children": [
-                { "type": "group", "layout": "row", "align": "center", "gap": "=20 * p", "y": 0, "h": "=44 * p", "children": [
-                  { "type": "text", "text": "{game.systemName}", "font": "inter-semibold", "size": "=30 * p", "spacing": "=2 * p", "upper": true, "color": "=ink3" },
-                  { "type": "group", "layout": "row", "align": "center", "gap": "=8 * p", "visible": "=game.fav", "children": [
-                    { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "=28 * p", "h": "=28 * p", "tint": "=fav" },
-                    { "type": "text", "text": "Favourite", "font": "inter-semibold", "size": "=30 * p", "color": "=fav" } ] } ] },
-                // the title: two lines at most, shrinking 8 px at a time from 88 to 56 for long names
-                { "type": "text", "x": 0, "w": "100%", "y": "=60 * p", "text": "{game.title}", "font": "pixel-medium", "wrap": true, "maxLines": 2, "color": "=ink",
-                  "size": "=max(64, min(wide ? 104 : 84, floor((wide ? 104 : 84) * 20 / max(1, len(game.title)) / 8) * 8)) * p",
-                  "lineHeight": "=max(64, min(wide ? 104 : 84, floor((wide ? 104 : 84) * 20 / max(1, len(game.title)) / 8) * 8)) * 1.05 * p" },
-                { "type": "text", "x": 0, "w": "100%", "y": "=(wide ? 276 : 248) * p", "h": "=48 * p", "valign": "middle", "text": "{game.sub}", "font": "inter", "size": "=36 * p",
-                  "color": "=ink2", "visible": "=game.sub != game.systemName && view != 'launch'" },
-                { "type": "group", "layout": "row", "gap": "=(wide ? 72 : 48) * p", "y": "=(wide ? 368 : 330) * p", "visible": "=view != 'launch'", "children": [
-                  { "use": "stat", "with": { "n": "=either(game.plays, '0')", "l": "=game.plays == '1' ? 'Play' : 'Plays'" } },
-                  { "use": "stat", "with": { "n": "=either(game.last, 'Never')", "l": "Last played" } },
-                  { "use": "stat", "with": { "n": "=either(game.time, '0m')", "l": "Play time" } } ] },
-                // achievements (RetroAchievements or the game's own)
-                { "type": "group", "x": 0, "right": 0, "y": "=(wide ? 548 : 500) * p", "h": "=80 * p", "visible": "=game.achB > 0 && view != 'launch'", "children": [
-                  { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements", "font": "inter", "size": "=30 * p", "color": "=ink3" },
-                  { "type": "text", "right": 0, "y": 0, "w": "=400 * p", "h": "=40 * p", "align": "right", "valign": "middle", "text": "{game.achA} of {game.achB}",
-                    "font": "inter-semibold", "size": "=30 * p", "color": "=ink2" },
-                  { "use": "bar", "x": 0, "right": 0, "y": "=56 * p", "with": { "v": "=game.achProgress" } } ] },
-                // the primary action, said where the eye is (the bottom screen has the touch target)
-                { "use": "cue", "x": 0, "y": "=(wide ? 668 : 610) * p", "visible": "=view != 'launch'", "with": { "k": "A", "label": "Play", "prim": 1 } },
-                // the launch: Starting, and the bar filling over the launch's 320 ms
-                { "type": "group", "x": 0, "right": 0, "y": "=(wide ? 300 : 270) * p", "h": "=120 * p", "visible": "=view == 'launch'", "children": [
-                  { "type": "text", "x": 0, "y": 0, "h": "=52 * p", "valign": "middle", "text": "Starting…", "font": "inter-semibold", "size": "=40 * p", "color": "=ink2" },
-                  { "use": "bar", "x": 0, "w": "=min(640, DW * 0.4) * p", "y": "=84 * p", "with": { "v": "=lp" } } ] }
-              ] }
+            { "type": "rect", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p", "border": "=2 * p",
+              "borderColor": "#ffffff26", "visible": "=game.art != ''" },
+            // the words: system · plays, the title huge, what it is, the numbers, achievements, the actions
+            { "type": "group", "x": "=M * p", "w": "=(DW - 2 * M - (game.art != '' ? cw + 64 : 0)) * p", "y": "=168 * p", "h": "=800 * p", "children": [
+              { "type": "group", "layout": "row", "align": "center", "gap": "=16 * p", "y": 0, "h": "=44 * p", "children": [
+                { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "w": "=40 * p", "h": "=40 * p" },
+                { "type": "text", "text": "=upper(game.systemName)", "font": "inter-semibold", "size": "=30 * p", "spacing": "=2 * p", "color": "=ink2" },
+                { "type": "group", "layout": "row", "align": "center", "gap": "=8 * p", "visible": "=game.fav", "children": [
+                  { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "=28 * p", "h": "=28 * p", "tint": "=fav" },
+                  { "type": "text", "text": "Favourite", "font": "inter-semibold", "size": "=30 * p", "color": "=fav" } ] } ] },
+              { "type": "text", "x": 0, "w": "100%", "y": "=64 * p", "text": "{game.title}", "font": "pixel-medium", "wrap": true, "maxLines": 2, "color": "=ink",
+                "shadow": { "y": "=4 * p", "color": "#000000b3" },
+                "size": "=max(72, min(wide ? 128 : 96, floor((wide ? 128 : 96) * 15 / max(1, len(game.title)) / 8) * 8)) * p",
+                "lineHeight": "=max(72, min(wide ? 128 : 96, floor((wide ? 128 : 96) * 15 / max(1, len(game.title)) / 8) * 8)) * 1.04 * p" },
+              { "type": "text", "x": 0, "w": "100%", "y": "=(wide ? 340 : 290) * p", "h": "=48 * p", "valign": "middle", "text": "{game.sub}", "font": "inter", "size": "=36 * p",
+                "color": "=ink2", "visible": "=game.sub != game.systemName && view != 'launch'", "shadow": { "y": "=2 * p", "color": "#000000b3" } },
+              { "type": "group", "layout": "row", "gap": "=(wide ? 64 : 40) * p", "y": "=(wide ? 420 : 360) * p", "visible": "=view != 'launch'", "children": [
+                { "use": "stat", "with": { "n": "=either(game.plays, '0')", "l": "=game.plays == '1' ? 'Play' : 'Plays'" } },
+                { "use": "stat", "with": { "n": "=either(game.last, 'Never')", "l": "Last played" } },
+                { "use": "stat", "with": { "n": "=either(game.time, '0m')", "l": "Play time" } } ] },
+              { "type": "group", "x": 0, "w": "=min(720, DW * 0.4) * p", "y": "=(wide ? 580 : 500) * p", "h": "=80 * p", "visible": "=game.achB > 0 && view != 'launch'", "children": [
+                { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements · {game.achA} of {game.achB}", "font": "inter", "size": "=30 * p", "color": "=ink2" },
+                { "use": "bar", "x": 0, "right": 0, "y": "=52 * p", "with": { "v": "=game.achProgress" } } ] },
+              { "type": "group", "layout": "row", "gap": "=20 * p", "x": 0, "y": "=(wide ? 692 : 600) * p", "visible": "=view != 'launch'", "children": [
+                { "use": "action", "with": { "k": "A", "label": "Play", "prim": 1 } },
+                { "use": "action", "with": { "k": "Y", "label": "=game.fav ? 'Unfavourite' : 'Favourite'", "prim": 0 } } ] },
+              { "type": "group", "x": 0, "w": "=min(640, DW * 0.4) * p", "y": "=(wide ? 420 : 360) * p", "h": "=120 * p", "visible": "=view == 'launch'", "children": [
+                { "type": "text", "x": 0, "y": 0, "h": "=52 * p", "valign": "middle", "text": "Starting…", "font": "inter-semibold", "size": "=40 * p", "color": "=ink" },
+                { "use": "bar", "x": 0, "right": 0, "y": "=84 * p", "with": { "v": "=lp" } } ] }
+            ] }
           ] }
         ] },
-        // the empty state: what this is, why it's empty, what to do
         { "type": "group", "visible": "=empty", "x": "=M * p", "right": "=M * p", "y": "=300 * p", "h": "=500 * p", "children": [
-          { "type": "text", "x": 0, "y": 0, "w": "100%", "text": "{empty.title}", "font": "pixel-medium", "size": "=96 * p", "color": "=ink" },
-          { "type": "text", "x": 0, "y": "=128 * p", "w": "=min(1200, DW - 2 * M) * p", "wrap": true, "text": "{empty.hint}", "font": "inter", "size": "=38 * p",
-            "lineHeight": "=56 * p", "color": "=ink2" }
-        ] }
+          { "type": "text", "x": 0, "y": 0, "w": "100%", "text": "{empty.title}", "font": "pixel-medium", "size": "=104 * p", "color": "=ink" },
+          { "type": "text", "x": 0, "y": "=140 * p", "w": "=min(1200, DW - 2 * M) * p", "wrap": true, "text": "{empty.hint}", "font": "inter", "size": "=38 * p",
+            "lineHeight": "=56 * p", "color": "=ink2" } ] }
       ],
-      // bottom: CONTROL. The tab bar (L / R), the cover grid (3 columns of 340 dp: the d-pad's up / down step is the theme's input, fixed), the focused game's
-      // name and the counter, then the hints as touch targets
+      // bottom: the games edge to edge, 4 a row, three rows; the dock with L / R between systems
       "bottom": [
         { "type": "rect", "fill": "=bg" },
-        { "use": "tabbar" },
-        { "type": "group", "opacity": "=(1 - lp) * (tabs ? 1 : in) * (1 - 0.3 * idle)", "with": { "CS": 340, "cols": 3, "GX": 32 }, "children": [
-          { "type": "list", "source": "games", "direction": "grid", "columns": "=cols", "scrollMode": "edge", "visible": "=!empty",
-            "x": "=((DW - cols * CS - (cols - 1) * GX) / 2) * p", "y": "=152 * p", "w": "=(cols * CS + (cols - 1) * GX) * p", "h": "=(2 * CS + GX) * p",
+        { "type": "group", "opacity": "=(1 - lp) * in * (1 - 0.3 * idle)", "with": { "CS": "=min(280, floor((DW - 96) / 4))", "GX": 16 }, "children": [
+          { "type": "list", "source": "games", "direction": "grid", "columns": 4, "scrollMode": "edge", "visible": "=!empty",
+            "x": "=((DW - 4 * CS - 3 * GX) / 2) * p", "y": "=24 * p", "w": "=(4 * CS + 3 * GX) * p", "h": "=(3 * CS + 2 * GX) * p",
             "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + GX) * p", "stepY": "=(CS + GX) * p",
-            "item": { "use": "cover" } },
-          // the focused game, named under the grid (the top screen has the rest)
-          { "type": "text", "visible": "=!empty", "x": "=MB * p", "right": "=260 * p", "y": "=(152 + 2 * CS + GX + 4) * p", "h": "=64 * p", "valign": "middle",
-            "text": "{game.title}", "font": "pixel-medium", "size": "=44 * p", "color": "=ink" },
-          { "type": "text", "visible": "=!empty", "right": "=MB * p", "y": "=(152 + 2 * CS + GX + 4) * p", "w": "=220 * p", "h": "=64 * p", "align": "right", "valign": "middle",
-            "text": "{cursor + 1} / {count}", "font": "inter", "size": "=32 * p", "color": "=ink3" },
-          // empty: a plain sentence and the way out
-          { "type": "group", "visible": "=empty", "x": "=MB * p", "right": "=MB * p", "y": "=260 * p", "h": "=400 * p", "children": [
-            { "type": "rect", "radius": "=24 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
-            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=56 * p", "text": "No games here yet", "font": "pixel-medium", "size": "=56 * p", "color": "=ink" },
-            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=136 * p", "wrap": true, "maxLines": 4, "text": "{empty.hint}", "font": "inter", "size": "=34 * p",
-              "lineHeight": "=48 * p", "color": "=ink2" } ] },
-          // the hints: least important left, the primary action at the right edge (where the thumb rests)
-          { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=MB * p", "y": "=944 * p", "children": [
-            { "use": "hint", "onTap": "b", "visible": "=!tabs", "with": { "k": "B", "label": "Back", "prim": 0 } },
-            { "use": "hint", "onTap": "select", "with": { "k": "Select", "label": "", "icon": "peel/search-64.png", "prim": 0 } },
-            // Settings always has its hint (UX-MAP P-3: START was never shown on the Thor's home)
-            { "use": "hint", "onTap": "start", "visible": "=tabs", "with": { "k": "Start", "label": "", "icon": "thor-oled/ui/sliders-32.png", "prim": 0 } }
-          ] },
-          { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=MB * p", "y": "=944 * p", "visible": "=!empty", "children": [
-            { "use": "hint", "onTap": "y", "with": { "k": "Y", "label": "", "icon": "thor-oled/heart-32.png", "prim": "=game.fav ? 2 : 0" } },
-            { "use": "hint", "onTap": "x", "with": { "k": "X", "label": "Options", "prim": 0 } },
-            { "use": "hint", "onTap": "a", "with": { "k": "A", "label": "Play", "prim": 1 } }
-          ] }
+            "item": { "use": "gtile" } },
+          { "type": "group", "visible": "=empty", "x": "=32 * p", "right": "=32 * p", "y": "=24 * p", "h": "=872 * p", "children": [
+            { "use": "backdrop", "with": { "tint": "=sys.color" } },
+            { "type": "rect", "radius": "=24 * p", "border": "=2 * p", "borderColor": "=hair" },
+            { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "50%", "y": "=260 * p", "anchor": "center", "w": "=256 * p", "h": "=256 * p" },
+            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=440 * p", "align": "center", "text": "No games here yet", "font": "pixel-medium", "size": "=56 * p", "color": "=ink" },
+            { "type": "text", "x": "=64 * p", "right": "=64 * p", "y": "=530 * p", "align": "center", "wrap": true, "maxLines": 3, "text": "{empty.hint}", "font": "inter", "size": "=34 * p",
+              "lineHeight": "=48 * p", "color": "=ink2" } ] }
         ] },
-        // the launch: the bottom screen goes dark (OLED off) as the game takes over
+        { "use": "dockrail" },
+        { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [
+          { "use": "dockbtn", "onTap": "b", "with": { "k": "B", "label": "Back", "prim": 0 } },
+          { "use": "dockbtn", "onTap": "l", "with": { "k": "L", "icon": "thor-oled/chevL-48.png", "prim": 0 } },
+          { "use": "dockbtn", "onTap": "r", "with": { "k": "R", "icon": "thor-oled/chevR-48.png", "prim": 0 } } ] },
+        { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=32 * p", "y": "=936 * p", "visible": "=!empty", "children": [
+          { "use": "dockbtn", "onTap": "y", "with": { "k": "Y", "icon": "thor-oled/heart-32.png", "prim": "=game.fav ? 2 : 0" } },
+          { "use": "dockbtn", "onTap": "x", "with": { "k": "X", "icon": "thor-oled/ui/sliders-32.png", "prim": 0 } },
+          { "use": "dockbtn", "onTap": "a", "with": { "k": "A", "label": "Play", "prim": 1 } } ] },
         { "type": "rect", "fill": "=bg", "opacity": "=lp", "visible": "=view == 'launch'" }
       ]
     }

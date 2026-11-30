@@ -8,7 +8,13 @@ BANANA_UI_VERSION = local
 BANANA_UI_SITE = $(BR2_EXTERNAL_BANANA_PATH)/../ui
 BANANA_UI_SITE_METHOD = local
 BANANA_UI_LICENSE = MIT
-BANANA_UI_LICENSE_FILES = ../LICENSE
+# (the repository's licence, copied into the build's copy of ui/: "../LICENSE" there is output/<board>/build/LICENSE,
+# which doesn't exist, and legal-info stopped on it)
+BANANA_UI_LICENSE_FILES = LICENSE
+define BANANA_UI_COPY_LICENSE
+	cp $(BR2_EXTERNAL_BANANA_PATH)/../LICENSE $(@D)/LICENSE
+endef
+BANANA_UI_POST_RSYNC_HOOKS += BANANA_UI_COPY_LICENSE
 BANANA_UI_DEPENDENCIES = freetype libdrm alsa-lib zlib host-pkgconf libcurl openssl libssh2 libsmb2
 
 define BANANA_UI_BUILD_CMDS

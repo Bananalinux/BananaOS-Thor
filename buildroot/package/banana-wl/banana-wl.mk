@@ -11,6 +11,12 @@ BANANA_WL_VERSION = local
 BANANA_WL_SITE = $(BR2_EXTERNAL_BANANA_PATH)/../system/banana-wl
 BANANA_WL_SITE_METHOD = local
 BANANA_WL_LICENSE = MIT
+# (the repository's licence, copied into the build's copy)
+BANANA_WL_LICENSE_FILES = LICENSE
+define BANANA_WL_COPY_LICENSE
+	cp $(BR2_EXTERNAL_BANANA_PATH)/../LICENSE $(@D)/LICENSE
+endef
+BANANA_WL_POST_RSYNC_HOOKS += BANANA_WL_COPY_LICENSE
 BANANA_WL_DEPENDENCIES = host-pkgconf host-wayland wlroots wayland wayland-protocols libxkbcommon libinput libdrm pixman
 
 ifeq ($(BR2_PACKAGE_WLROOTS_XWAYLAND),y)

@@ -18,6 +18,8 @@ ROCKNIX_EXTRA_FIRMWARE_SITE = https://github.com/ROCKNIX/extra-firmware/archive
 ROCKNIX_EXTRA_FIRMWARE_SOURCE = $(ROCKNIX_EXTRA_FIRMWARE_VERSION).tar.gz
 endif
 ROCKNIX_EXTRA_FIRMWARE_LICENSE = PROPRIETARY
+# (blobs from AYN's Android, with no licence text that allows passing them on: legal-info doesn't copy them)
+ROCKNIX_EXTRA_FIRMWARE_REDISTRIBUTE = NO
 
 ifeq ($(call qstrip,$(BR2_ROOTFS_POST_SCRIPT_ARGS)),thor)
 # The AYN Thor's (ROCKNIX's SM8550 folder, the paths its device tree names): the audio DSP's firmware and its

@@ -2,7 +2,7 @@
 # The update script's apply and switch on a made-up card (OUT/update-apply/<case>: /boot with extlinux.conf and the two
 # slots' kernels, the two root partitions as files): what a failed or cut-off write leaves the next boot. A dd put
 # first on PATH fails at the second 16 MB piece when DD_FAIL is set (a write error or the power going, as far as the
-# card is concerned). Run with bash; the update script itself runs as POSIX sh (bash --posix, or dash if there).
+# card is concerned). Runs under bash or dash; the update script itself runs as POSIX sh (bash --posix, or dash if there).
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 UPD=$HERE/../system/rootfs/usr/libexec/banana/update
 OUT=${OUT:-$HERE/tests/out}/update-apply
@@ -14,7 +14,7 @@ SLOTSH=$HERE/../system/rootfs/usr/libexec/banana/slot
 
 # card <case>: a card running slot a (DEFAULT a), both slots with a system on them
 card() {
-    F=$OUT/$1; rm -rf "${F:?}"; mkdir -p "$F"/{boot/extlinux,boot/a,boot/b,dev,run,data/banana/updates,sys/class/block/mmcblk0p2,sys/class/block/mmcblk0p3,bin}
+    F=$OUT/$1; rm -rf "${F:?}"; for d in boot/extlinux boot/a boot/b dev run data/banana/updates sys/class/block/mmcblk0p2 sys/class/block/mmcblk0p3 bin; do mkdir -p "$F/$d"; done
     sed 's/@DTB@/rk3568-anbernic-rg-ds-plus/g' "$HERE/../buildroot/board/rgds/extlinux.conf.in" > "$F/boot/extlinux/extlinux.conf"
     grep -q '^DEFAULT a$' "$F/boot/extlinux/extlinux.conf" || sed -i 's/^DEFAULT .*/DEFAULT a/' "$F/boot/extlinux/extlinux.conf"
     for s in a b; do echo "kernel-$s-old" > "$F/boot/$s/Image"; echo "dtb-$s-old" > "$F/boot/$s/rk3568-anbernic-rg-ds-plus.dtb"; done

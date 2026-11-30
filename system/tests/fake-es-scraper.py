@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 # A stand-in for ROCKNIX's EmulationStation as rocknix-scrape-pilot drives it (system/tests/rocknix-scrape-test.sh):
-# its web API (/systems, /isIdle, /quit), its log (es_log.txt in --log-path), and its scraper: once the pad file has the
+# its web API (/systems, /isIdle, /quit), its log (BANANA_ES_LOG), and its scraper: once the pad file has the
 # expected presses (FAKE_ES_SEQ), every game of the private es_systems.cfg's folders is "scraped" as ScreenScraper
 # would: images/<stem>-thumb.png, -image.png, videos/<stem>-video.mp4, an entry in recovery/<system>/<stem>.xml; at
 # /quit the entries go into each folder's gamelist.xml and recovery is emptied (as EmulationStation saves on exit).
@@ -9,12 +9,11 @@
 import http.server, os, sys, threading, time
 import xml.etree.ElementTree as ET
 
-logdir = sys.argv[sys.argv.index("--log-path") + 1]
 priv = os.environ["BANANA_ES_PRIVATE"]
 port = int(os.environ.get("FAKE_ES_PORT", "18234"))
 padf = os.environ["BANANA_ES_PAD"][5:]
 seq = os.environ.get("FAKE_ES_SEQ", "").split()
-log = open(os.path.join(logdir, "es_log.txt"), "a", buffering=1)
+log = open(os.environ["BANANA_ES_LOG"], "a", buffering=1)
 def L(s): log.write("lvl2: " + s + "\n")
 
 with open(os.path.join(os.environ.get("FAKE_ES_RECORD", "/dev/null")), "a") as r:

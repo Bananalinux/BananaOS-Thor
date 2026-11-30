@@ -86,7 +86,7 @@ pl() {
     env BANANA_ES_CONFIG="$T/p/escfg" BANANA_ES_BIN="$T/p/es" BANANA_ES_SYSTEMS="$T/p/escfg/es_systems.cfg" BANANA_ES_KEYS="${KEYS:-$T/p/keys.conf}" \
         BANANA_RUN="$T/p/run" BANANA_ES_STAGE="$T/p/stage" BANANA_ES_SYSCONF="$T/p/sysconf" BANANA_ES_NS=0 BANANA_ES_PAD="file:$T/p/pad" \
         BANANA_ES_HTTP="http://127.0.0.1:$port" FAKE_ES_PORT=$port FAKE_ES_SEQ="${SEQ:-start down a}" FAKE_ES_RECORD="$T/p/record" \
-        BANANA_ES_START_WAIT=4 BANANA_NOW=1764500000 python3 -I "$P" "$@"
+        BANANA_ES_LOG="$T/p/es_log.txt" BANANA_GAME_PID="${GPID:-$T/p/none}" BANANA_PROC=none BANANA_ES_START_WAIT=4 BANANA_NOW=1764500000 python3 -I "$P" "$@"
 }
 st() { cat "$T/p/run/es-scrape.status" 2>/dev/null; }
 setup
@@ -129,6 +129,9 @@ grep -rq "pw-not-to-be-seen" "$T/p/run" "$T/p/roms" "$T/p/record" && bad "the pa
 setup; printf 'nds\tBeta.nds\n' > "$T/p/pick"
 FAKE_ES_NOSAVE=1 pl run --systems nds --games "list:$T/p/pick"; [ "$(st)" = "done 1 1" ] || bad "a picked game, no save: '$(st)'"
 grep -q "<desc>About Beta.</desc>" "$T/p/roms/nds/gamelist.xml" || bad "recovery's entry not merged"
+# a game running: no pad is made (emulators read every pad), EmulationStation not started
+setup; echo $$ > "$T/p/game.pid"; GPID=$T/p/game.pid pl run --systems nds; [ "$(st)" = "error busy" ] || bad "a game running: '$(st)'"
+[ ! -s "$T/p/record" ] && [ ! -e "$T/p/pad" ] || bad "EmulationStation or the pad started while a game runs"
 # a build not listed: never pressed blind, EmulationStation not started
 setup; KEYS=$T/none pl run --systems nds; [ "$(st)" = "error unknown-es" ] || bad "unknown build: '$(st)'"
 [ ! -s "$T/p/record" ] || bad "EmulationStation started for an unknown build"

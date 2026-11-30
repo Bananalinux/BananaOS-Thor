@@ -45,7 +45,7 @@ PAD = os.environ.get("BANANA_ES_PAD", "/dev/uinput")
 START_WAIT = float(os.environ.get("BANANA_ES_START_WAIT", "20"))
 STATUS, GAMES, RESULT = RUN + "/es-scrape.status", RUN + "/es-scrape.games", RUN + "/es-scrape.result"
 PRIV = RUN + "/es-scrape-cfg"		# the private config (tmpfs: the account in it never reaches the card)
-LOGDIR = RUN + "/es-scrape-log"
+ESLOG = os.environ.get("BANANA_ES_LOG", "/var/log/es_log.txt")	# (ROCKNIX's build writes it there whatever --log-path says)
 PAD_NAME, PAD_VENDOR, PAD_PRODUCT = "BananaOS scrape pilot", 0x1209, 0xBA5C
 VIDEO_EXT = (".mp4", ".mkv", ".webm", ".avi")
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -190,12 +190,16 @@ def stage_config(chosen, opts):
 	os.makedirs(PRIV, mode=0o700)
 	os.makedirs(PRIV + "/recovery")
 	os.makedirs(PRIV + "/sysconf")
-	# what EmulationStation reads and never writes: links to the real ones
+	# what EmulationStation reads and never writes: links to the real ones, through .real (the real folder bound there in
+	# the namespace before the private one covers it: a link to ESCFG itself would point back into the private one)
+	os.makedirs(PRIV + "/.real")
 	for n in os.listdir(ESCFG):
 		if n in ("es_settings.cfg", "es_input.cfg", "es_systems.cfg", "recovery", "collections", "tmp") or n.startswith("es_systems_custom") \
 			or n.endswith((".bak", ".tmp")) or ".bak" in n or ".before" in n:
 			continue
-		os.symlink(os.path.realpath(os.path.join(ESCFG, n)), os.path.join(PRIV, n))
+		real = os.path.realpath(os.path.join(ESCFG, n))
+		if real.startswith(os.path.realpath(ESCFG) + "/"): real = PRIV + "/.real/" + real[len(os.path.realpath(ESCFG)) + 1:]
+		os.symlink(real, os.path.join(PRIV, n))
 	os.makedirs(PRIV + "/collections")
 	s = settings_read(ESCFG + "/es_settings.cfg")
 	box = {"2d": "box-2D", "3d": "box-3D", "mix": "mixrbv2"}[opts["box"]]
@@ -305,31 +309,47 @@ def key_sequence():
 	except OSError: pass
 	return None
 
+GAME_PROGS = {"azahar", "retroarch", "drastic", "bananads", "ppsspp", "PPSSPPSDL", "melonDS", "dolphin-emu", "duckstation", "flycast",
+	"mupen64plus", "pcsx2", "yuzu", "citron", "eden", "skyemu", "pokedaisy-linux", "emulationstation"}
+
+def game_running():
+	"""a game (or another EmulationStation) runs: the pad is never made then (emulators read every pad)"""
+	try:
+		with open(os.environ.get("BANANA_GAME_PID", "/run/banana/game.pid")) as f: pid = int(f.read().split()[0])
+		if pid > 0 and os.path.exists("/proc/%d" % pid): return True
+	except (OSError, ValueError, IndexError): pass
+	if os.environ.get("BANANA_PROC", "/proc") == "none": return False
+	for d in os.listdir(os.environ.get("BANANA_PROC", "/proc")):
+		if not d.isdigit(): continue
+		try:
+			with open("/proc/%s/comm" % d) as f:
+				if f.read().strip() in GAME_PROGS: return True
+		except OSError: pass
+	return False
+
 def http(path, timeout=2):
 	with urllib.request.urlopen(HTTP + path, timeout=timeout) as r: return r.read()
 
 def es_start():
-	shutil.rmtree(LOGDIR, ignore_errors=True)
-	os.makedirs(LOGDIR)
+	try: os.unlink(ESLOG)	# (its own log, from its last run: only this run's lines read)
+	except OSError: pass
 	env = dict(os.environ, SDL_VIDEODRIVER=os.environ.get("BANANA_ES_VIDEO", "offscreen"), SDL_AUDIODRIVER="dummy", HOME="/storage",
 		SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x%04x/0x%04x" % (PAD_VENDOR, PAD_PRODUCT), SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
 		BANANA_ES_PRIVATE=PRIV)
 	if env["SDL_VIDEODRIVER"] == "offscreen": env.pop("WAYLAND_DISPLAY", None)
-	args = [ESBIN, "--log-path", LOGDIR, "--no-splash", "--debug"]
+	args = [ESBIN, "--no-splash", "--debug"]
 	if os.environ.get("BANANA_ES_NS", "1") == "0":
 		cmd = args
 	else:
 		cmd = ["unshare", "-m", "--propagation", "private", "/bin/sh", "-c",
-			'mount --bind "$1" "$2" && mount --bind "$3" "$4" && shift 4 && exec "$@"', "es-scrape",
+			'mount --bind "$2" "$1/.real" && mount --bind "$1" "$2" && mount --bind "$3" "$4" && shift 4 && exec "$@"', "es-scrape",
 			PRIV, ESCFG, PRIV + "/sysconf", SYSCONF] + args
 	return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 def log_lines():
-	for n in ("es_log.txt", "es_log.log"):
-		p = os.path.join(LOGDIR, n)
-		if os.path.exists(p):
-			with open(p, errors="replace") as f: return f.read().splitlines()
-	return []
+	try:
+		with open(ESLOG, errors="replace") as f: return f.read().splitlines()
+	except OSError: return []
 
 FATAL = {"401": "badlogin", "403": "badlogin", "426": "server", "430": "quota", "429": "quota"}
 
@@ -447,6 +467,7 @@ def run(opts):
 	if total == 0: status("error no-games"); return 1
 	seq = key_sequence()
 	if seq is None: status("error unknown-es"); return 1
+	if game_running(): status("error busy"); return 1
 	try:
 		http("/isIdle", timeout=1)
 		status("error busy"); return 1	# (an EmulationStation answers already: never two)
@@ -526,6 +547,7 @@ def probe(opts):
 	BANANA_ES_VIDEO=wayland with a headless compositor's WAYLAND_DISPLAY shows its screens to grim"""
 	chosen = pick(opts["systems"], opts["games"], opts["videos"])
 	if not chosen: status("error no-games"); return 1
+	if game_running(): status("error busy"); return 1
 	cmdf = RUN + "/es-scrape-probe.cmd"
 	write(cmdf, "")
 	stage_config(chosen, opts)

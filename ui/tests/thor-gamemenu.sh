@@ -100,7 +100,7 @@ tg_check states "delete=2"
 tg_check states "note=Deleted slot 2"
 tg_check states "note=Saved to slot 6"
 [ ! -e "$SB.state2" ] && [ -f "$SB.state6" ] || { echo "FAIL thor-gm: delete 2 / save 3: $(ls "$Tg/states/gba" | tr '\n' ';')"; fail=1; }
-kill $GMRA 2>/dev/null; wait $GMRA 2>/dev/null
+kill $GMRA 2>/dev/null; wait $GMRA 2>/dev/null || true	# (killed: 143, not a failure under run.sh's set -e)
 tg_run fails "gamemenu $GAME; press down; press a; gmfinish; gmstate; shot fails" GAME_CTL_WAIT_MS=300
 tg_check fails "note=Couldn't save"
 tg_check fails "gmstate: tab=game page=gamemenu"

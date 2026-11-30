@@ -181,6 +181,7 @@ struct device {	// a pointer or a touchscreen (the seat's capabilities count the
 	struct server *server;
 	struct wlr_input_device *dev;
 	char ident[160];	// sway's "vendor:product:name"
+	bool unmapped;	// a touchscreen whose panel is off: its touches are dropped
 	struct wl_listener destroy;
 };
 
@@ -789,7 +790,13 @@ static void output_frame(struct wl_listener *l, void *data) {
 				st.tearing_page_flip = true;
 				if (!wlr_output_test_state(o->wlr_output, &st)) st.tearing_page_flip = false;
 			}
-			wlr_output_commit_state(o->wlr_output, &st);
+			// (a tearing flip the test passed can still be refused at commit time, e.g. the legacy DRM path tests
+			// nothing, or the driver refuses an async flip that changes more than the framebuffer: the frame again,
+			// synchronous, else it is lost and the output shows nothing new until something else is damaged)
+			if (!wlr_output_commit_state(o->wlr_output, &st) && st.tearing_page_flip) {
+				st.tearing_page_flip = false;
+				wlr_output_commit_state(o->wlr_output, &st);
+			}
 		}
 		wlr_output_state_finish(&st);
 	}
@@ -995,9 +1002,12 @@ static void map_touch(struct server *s, struct device *d) {
 			if (!strcmp(it->wlr_output->name, t->output_name)) o = it;
 	}
 	if (!o) o = s->top;
-	if (o && !o->on) o = NULL;	// (its panel is off: the touches go nowhere useful, but somewhere harmless)
+	// (its panel is off, --keep-bottom: its touches are dropped. Unmapped, wlr_cursor would spread them over the whole
+	// layout, which is then the top panel alone: a thumb on the dark bottom panel would tap the window on the top one)
+	if (o && !o->on) o = NULL;
+	d->unmapped = !o;
 	wlr_cursor_map_input_to_output(s->cursor, d->dev, o ? o->wlr_output : NULL);
-	say("touchscreen \"%s\" (%s) to %s", name, d->ident, o ? o->wlr_output->name : "(none)");
+	say("touchscreen \"%s\" (%s) to %s", name, d->ident, o ? o->wlr_output->name : "(none: its touches are dropped)");
 }
 
 static void remap_touch(struct server *s) {
@@ -1134,6 +1144,9 @@ static int touch_slot(struct server *s, int32_t id, bool make) {
 static void touch_down(struct wl_listener *l, void *data) {
 	struct server *s = wl_container_of(l, s, touch_down);
 	struct wlr_touch_down_event *ev = data;
+	struct device *d;
+	wl_list_for_each(d, &s->devices, link)
+		if (d->dev == &ev->touch->base && d->unmapped) return;	// (no slot: its motion and up are dropped too)
 	double lx, ly, sx, sy;
 	wlr_cursor_absolute_to_layout_coords(s->cursor, &ev->touch->base, ev->x, ev->y, &lx, &ly);
 	struct view *v;

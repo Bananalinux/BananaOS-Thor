@@ -10,6 +10,7 @@ SH=${UPDATE_SH:-"bash --posix"}; [ -z "$UPDATE_SH" ] && command -v dash >/dev/nu
 fails=0
 bad() { echo "FAIL update-apply: $*"; fails=$((fails + 1)); }
 REALDD=$(command -v dd)
+SLOTSH=$HERE/../system/rootfs/usr/libexec/banana/slot
 
 # card <case>: a card running slot a (DEFAULT a), both slots with a system on them
 card() {
@@ -24,6 +25,8 @@ card() {
     chmod +x "$F/bin/mount" "$F/bin/dd"
     sed -e "s#/boot/#$F/boot/#g; s#/proc/sys/vm/drop_caches#/dev/null#; s#/sys/class/block/#$F/sys/class/block/#; s#\[ -b \"\$PART\" \]#[ -f \"\$PART\" ]#" \
         "$UPD" > "$F/update"
+    # banana-slot, which writes the boot entries, on the same card (BANANA_BOOT) and under the same shell
+    printf '#!/bin/sh\nexec %s %s "$@"\n' "$SH" "$SLOTSH" > "$F/bin/slot"; chmod +x "$F/bin/slot"
 }
 # pkg <case> <version> <fill byte>: a 40 MB package for the Plus in <case>/data/banana/updates
 pkg() {
@@ -35,7 +38,8 @@ pkg() {
     tar -cf "$OUT/$1/data/banana/updates/$U.tar" -C "$d" "$U"; rm -rf "${d:?}"
     echo "$OUT/$1/data/banana/updates/$U.tar"
 }
-run() { F=$OUT/$1; shift; env PATH="$F/bin:$PATH" BANANA_RUN=$F/run BANANA_DATA=$F/data/banana BANANA_BOARD=rgds-plus BANANA_VERSION=0.5.2.2 $SH "$F/update" "$@" >/dev/null 2>&1; }
+run() { F=$OUT/$1; shift; env PATH="$F/bin:$PATH" BANANA_RUN=$F/run BANANA_DATA=$F/data/banana BANANA_BOARD=rgds-plus BANANA_VERSION=0.5.2.2 \
+    BANANA_BOOT=$F/boot BANANA_SLOT_CMD=$F/bin/slot BANANA_HW_CONF=$F/hw.conf $SH "$F/update" "$@" > "$F/out" 2>&1; }
 dflt() { sed -n 's/^DEFAULT *//p' "$OUT/$1/boot/extlinux/extlinux.conf" | head -n 1; }
 
 # 1. an apply that works: slot b gets it and is the default

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: JorreFog <JorreFog@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 09:57:45 +0100
-Subject: [PATCH 5/5] qt: Android's second display layout on the desktop build
+Subject: [PATCH 5/6] qt: Android's second display layout on the desktop build
  (two-screen handhelds)
 
 The secondary window draws secondary_display_layout (Android's list: opposite screen, top, bottom, side by side,

@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:22:21 +0100
+Subject: [PATCH 6/6] qt: SIGUSR1 reads qt-config.ini again and applies it, the
+ game running
+
+The menu changes AzaharPlus' screen settings from its in-game page: it rewrites qt-config.ini and sends SIGUSR1.
+The handler only writes a byte to a socket pair; a QSocketNotifier on the Qt thread then does what the settings
+dialog's OK does: the config read again (QSettings synced from the disk first: Reload() alone reads the copy
+QSettings kept and its save writes that back over the new file), System::ApplySettings() (both windows' layout,
+the resolution at the next frame), the second window kept up; the values applied go to the log.
+---
+ src/citra_qt/citra_qt.cpp             | 60 +++++++++++++++++++++++++++
+ src/citra_qt/citra_qt.h               |  3 ++
+ src/citra_qt/configuration/config.cpp |  5 +++
+ src/citra_qt/configuration/config.h   |  3 ++
+ 4 files changed, 71 insertions(+)
+
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index 95a1e9ec..570da8a5 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -3,6 +3,14 @@
+ // Refer to the LICENSE.txt file included.
+ 
+ #include <clocale>
++#ifdef __unix__
++#include <cerrno>
++#include <csignal>
++#include <cstring>
++#include <sys/socket.h>
++#include <unistd.h>
++#include <QSocketNotifier>
++#endif
+ #include <iostream>
+ #include <memory>
+ #include <optional>
+@@ -1645,11 +1653,63 @@ GMainWindow::GMainWindow(Core::System& system_)
+     physical_devices = GetVulkanPhysicalDevices();
+ #endif
+ 
++    InstallSettingsSignal();
++
+     if (!game_path.isEmpty()) {
+         BootGame(game_path);
+     }
+ }
+ 
++#ifdef __unix__
++namespace {
++// the signal handler's end of a socket pair: the handler only writes a byte, the Qt thread does the work
++int settings_signal_fd[2] = {-1, -1};
++void OnSettingsSignal(int) {
++    const int saved = errno;
++    const char c = 1;
++    [[maybe_unused]] const auto n = ::write(settings_signal_fd[0], &c, 1);
++    errno = saved;
++}
++} // namespace
++#endif
++
++void GMainWindow::InstallSettingsSignal() {
++#ifdef __unix__
++    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, settings_signal_fd) != 0) {
++        LOG_ERROR(Frontend, "BananaOS: no settings signal: {}", std::strerror(errno));
++        return;
++    }
++    auto* notifier = new QSocketNotifier(settings_signal_fd[1], QSocketNotifier::Read, this);
++    connect(notifier, &QSocketNotifier::activated, this, [this] {
++        char buf[64];
++        while (::read(settings_signal_fd[1], buf, sizeof(buf)) > 0) {
++        }
++        OnExternalSettingsChanged();
++    });
++    struct sigaction sa {};
++    sa.sa_handler = OnSettingsSignal;
++    sigemptyset(&sa.sa_mask);
++    sa.sa_flags = SA_RESTART;
++    if (sigaction(SIGUSR1, &sa, nullptr) != 0) {
++        LOG_ERROR(Frontend, "BananaOS: SIGUSR1 not taken: {}", std::strerror(errno));
++    }
++#endif
++}
++
++// what the settings dialog's OK does with the file the menu wrote: read, apply (the layout of both windows, the
++// resolution at the next frame), the second window kept up
++void GMainWindow::OnExternalSettingsChanged() {
++    config->ReloadFromDisk();
++    system.ApplySettings();
++    UpdateSecondaryWindowVisibility();
++    LOG_INFO(Frontend,
++             "BananaOS: settings read again: layout {}, second display {}, swap {}, resolution {}, aspect {}",
++             static_cast<u32>(Settings::values.layout_option.GetValue()),
++             static_cast<u32>(Settings::values.secondary_display_layout.GetValue()),
++             Settings::values.swap_screen.GetValue(), Settings::values.resolution_factor.GetValue(),
++             static_cast<u32>(Settings::values.aspect_ratio.GetValue()));
++}
++
+ GMainWindow::~GMainWindow() {
+     // Will get automatically deleted otherwise
+     if (!render_window->parent()) {
+diff --git a/src/citra_qt/citra_qt.h b/src/citra_qt/citra_qt.h
+index 17405b1f..5d760f28 100644
+--- a/src/citra_qt/citra_qt.h
++++ b/src/citra_qt/citra_qt.h
+@@ -270,6 +270,9 @@ private slots:
+     void OnMenuAmiiboAction();
+     void OnMenuAmiiboFileAction();
+     void OnConfigure();
++    // BananaOS: SIGUSR1 (the menu changed qt-config.ini) reads the settings again and applies them, the game running
++    void InstallSettingsSignal();
++    void OnExternalSettingsChanged();
+     void OnExportZipPass();
+     void OnImportZipPass();
+     void OnClearStreetPassConfig();
+diff --git a/src/citra_qt/configuration/config.cpp b/src/citra_qt/configuration/config.cpp
+index a1306318..a56fd1e3 100644
+--- a/src/citra_qt/configuration/config.cpp
++++ b/src/citra_qt/configuration/config.cpp
+@@ -1493,6 +1493,11 @@ void QtConfig::WriteSetting(const QString& name, const QVariant& value,
+     qt_config->setValue(name, value);
+ }
+ 
++void QtConfig::ReloadFromDisk() {
++    qt_config->sync();
++    Reload();
++}
++
+ void QtConfig::Reload() {
+     ReadValues();
+     // To apply default value changes
+diff --git a/src/citra_qt/configuration/config.h b/src/citra_qt/configuration/config.h
+index 524192cc..53270952 100644
+--- a/src/citra_qt/configuration/config.h
++++ b/src/citra_qt/configuration/config.h
+@@ -22,6 +22,9 @@ public:
+     ~QtConfig();
+ 
+     void Reload();
++    // BananaOS: Reload() of a file another program changed (QSettings keeps the file it read; Reload alone reads that
++    // copy, and its save writes it back over the new file)
++    void ReloadFromDisk();
+     void Save();
+ 
+     static const std::array<int, Settings::NativeButton::NumButtons> default_buttons;

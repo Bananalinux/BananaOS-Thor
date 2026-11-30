@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 09:57:45 +0100
+Subject: [PATCH 5/5] qt: Android's second display layout on the desktop build
+ (two-screen handhelds)
+
+The secondary window draws secondary_display_layout (Android's list: opposite screen, top, bottom, side by side,
+original, hybrid, large) whatever the main window's layout_option is; Separate Windows keeps its old split. The
+window is shown whenever a game runs and is never hidden on a settings change; None draws it black. qt-config.ini
+now reads and writes secondary_display_layout and aspect_ratio ([Layout]).
+---
+ src/citra_qt/citra_qt.cpp                          | 10 +++++++---
+ src/citra_qt/configuration/config.cpp              |  5 +++++
+ src/core/frontend/emu_window.cpp                   |  6 ++++++
+ src/core/frontend/framebuffer_layout.cpp           | 11 +++++++++++
+ src/video_core/renderer_opengl/renderer_opengl.cpp | 10 ++++++----
+ src/video_core/renderer_vulkan/renderer_vulkan.cpp | 10 ++++++----
+ 6 files changed, 41 insertions(+), 11 deletions(-)
+
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index 82db75b6..95a1e9ec 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -4187,9 +4187,13 @@ void GMainWindow::UpdateSecondaryWindowVisibility() {
+     if (!emulation_running) {
+         return;
+     }
+-    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
+-        secondary_window->restoreGeometry(UISettings::values.secondarywindow_geometry);
+-        secondary_window->show();
++    // BananaOS (a two-screen build): the second window shows Android's second display layout whatever the main
++    // window's layout is, so it is up whenever a game runs; its "None" draws black instead of hiding it
++    if (true) {
++        if (!secondary_window->isVisible()) {
++            secondary_window->restoreGeometry(UISettings::values.secondarywindow_geometry);
++            secondary_window->show();
++        }
+     } else {
+         UISettings::values.secondarywindow_geometry = secondary_window->saveGeometry();
+         secondary_window->hide();
+diff --git a/src/citra_qt/configuration/config.cpp b/src/citra_qt/configuration/config.cpp
+index 9310e639..a1306318 100644
+--- a/src/citra_qt/configuration/config.cpp
++++ b/src/citra_qt/configuration/config.cpp
+@@ -556,6 +556,9 @@ void QtConfig::ReadLayoutValues() {
+     ReadGlobalSetting(Settings::values.large_screen_proportion);
+     ReadGlobalSetting(Settings::values.screen_gap);
+     ReadGlobalSetting(Settings::values.small_screen_position);
++    // BananaOS: Android's second display layout and aspect ratio on the desktop build too (the AYN Thor's two panels)
++    ReadGlobalSetting(Settings::values.secondary_display_layout);
++    ReadGlobalSetting(Settings::values.aspect_ratio);
+     ReadGlobalSetting(Settings::values.layouts_to_cycle);
+     if (global) {
+         ReadBasicSetting(Settings::values.mono_render_option);
+@@ -1148,6 +1151,8 @@ void QtConfig::SaveLayoutValues() {
+     WriteGlobalSetting(Settings::values.large_screen_proportion);
+     WriteGlobalSetting(Settings::values.screen_gap);
+     WriteGlobalSetting(Settings::values.small_screen_position);
++    WriteGlobalSetting(Settings::values.secondary_display_layout);
++    WriteGlobalSetting(Settings::values.aspect_ratio);
+     WriteGlobalSetting(Settings::values.layouts_to_cycle);
+     if (global) {
+         WriteBasicSetting(Settings::values.mono_render_option);
+diff --git a/src/core/frontend/emu_window.cpp b/src/core/frontend/emu_window.cpp
+index 9a2d0320..7bb056ac 100644
+--- a/src/core/frontend/emu_window.cpp
++++ b/src/core/frontend/emu_window.cpp
+@@ -254,6 +254,12 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
+     if (is_secondary) {
+         layout = Layout::AndroidSecondaryLayout(width, height);
+     }
++#else
++    // BananaOS: the second window shows what Android's second display shows (secondary_display_layout), the main
++    // window its own layout; Separate Windows keeps the old split (top here, bottom there)
++    if (is_secondary && layout_option != Settings::LayoutOption::SeparateWindows) {
++        layout = Layout::AndroidSecondaryLayout(width, height);
++    }
+ #endif
+ 
+     if (render_full_stereo) {
+diff --git a/src/core/frontend/framebuffer_layout.cpp b/src/core/frontend/framebuffer_layout.cpp
+index 1ed74f1c..5cb1f071 100644
+--- a/src/core/frontend/framebuffer_layout.cpp
++++ b/src/core/frontend/framebuffer_layout.cpp
+@@ -362,6 +362,17 @@ FramebufferLayout AndroidSecondaryLayout(u32 width, u32 height) {
+     case Settings::SecondaryDisplayLayout::Hybrid:
+         return HybridScreenLayout(width, height, false, Settings::values.upright_screen.GetValue());
+     case Settings::SecondaryDisplayLayout::None:
++#ifndef ANDROID
++    {
++        // BananaOS: the second window is kept (never hidden: a compositor may power its panel up and down on that)
++        // and draws nothing
++        FramebufferLayout blank =
++            SingleFrameLayout(width, height, false, Settings::values.upright_screen.GetValue());
++        blank.top_screen_enabled = false;
++        blank.bottom_screen_enabled = false;
++        return blank;
++    }
++#endif
+         // this should never happen - if "none" is set this method shouldn't run - but if it does,
+         // somehow, use OppositeScreenOnly
+     case Settings::SecondaryDisplayLayout::OppositeScreenOnly:
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.cpp b/src/video_core/renderer_opengl/renderer_opengl.cpp
+index e78e2c0c..3a731cf0 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.cpp
++++ b/src/video_core/renderer_opengl/renderer_opengl.cpp
+@@ -100,8 +100,9 @@ void RendererOpenGL::SwapBuffers() {
+         secondaryWindowEnabled = false;
+     }
+ #else
+-    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
+-        ASSERT(secondary_window);
++    // BananaOS: the second window shows its own layout (Android's second display) whatever the main window's is,
++    // so it is drawn whenever there is one, as on Android
++    if (secondary_window) {
+         secondaryWindowEnabled = true;
+     } else {
+         secondaryWindowEnabled = false;
+@@ -130,8 +131,9 @@ void RendererOpenGL::SwapBuffers() {
+         secondary_window->PollEvents();
+     }
+ #else
+-    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
+-        ASSERT(secondary_window);
++    // BananaOS: the second window shows its own layout (Android's second display) whatever the main window's is,
++    // so it is drawn whenever there is one, as on Android
++    if (secondary_window) {
+         const auto& secondary_layout = secondary_window->GetFramebufferLayout();
+         isSecondaryWindow = true;
+         RenderToMailbox(secondary_layout, secondary_window->mailbox, false);
+diff --git a/src/video_core/renderer_vulkan/renderer_vulkan.cpp b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
+index 654fce22..17bc16ef 100644
+--- a/src/video_core/renderer_vulkan/renderer_vulkan.cpp
++++ b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
+@@ -1127,8 +1127,9 @@ void RendererVulkan::SwapBuffers() {
+     system.perf_stats->StartSwap();
+     screenRendered = false;
+ #ifndef ANDROID
+-    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
+-        ASSERT(secondary_window);
++    // BananaOS: the second window shows its own layout (Android's second display) whatever the main window's is,
++    // so it is drawn whenever there is one, as on Android
++    if (secondary_window) {
+         secondaryWindowEnabled = true;
+     } else {
+         secondaryWindowEnabled = false;
+@@ -1149,8 +1150,9 @@ void RendererVulkan::SwapBuffers() {
+     isSecondaryWindow = false;
+     RenderToWindow(main_present_window, layout, false);
+ #ifndef ANDROID
+-    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
+-        ASSERT(secondary_window);
++    // BananaOS: the second window shows its own layout (Android's second display) whatever the main window's is,
++    // so it is drawn whenever there is one, as on Android
++    if (secondary_window) {
+         const auto& secondary_layout = secondary_window->GetFramebufferLayout();
+         if (!secondary_present_window_ptr) {
+             secondary_present_window_ptr = std::make_unique<PresentWindow>(

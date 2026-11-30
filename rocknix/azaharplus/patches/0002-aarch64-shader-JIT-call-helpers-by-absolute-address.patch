@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: JorreFog <JorreFog@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 20:45:11 +0100
-Subject: [PATCH 2/4] aarch64 shader JIT: call helpers by absolute address
+Subject: [PATCH 2/5] aarch64 shader JIT: call helpers by absolute address
 
 ROCKNIX's azahar-sa patch 999-aarch64-shader-jit-vector-call-absolute-address.patch: the shader JIT's
 code is copied to executable memory, so its far calls must not be PC-relative.

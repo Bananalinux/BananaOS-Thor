@@ -45,6 +45,8 @@ mem_on() {
     m=$(sed -n 's/^[[:space:]]*mem[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
     { [ "$k" = on ] || { [ "$m" = tight ] && [ "$k" != off ]; }; } && k=ksm || k=
     "$L/pc-memory" on "$1" $k
+    # (the menu's Quit game ends the game's process group with SIGTERM: the memory mode is put back all the same)
+    trap 'mem_off 143; exit 143' TERM
 }
 mem_off() { [ -x "$L/pc-memory" ] && "$L/pc-memory" off "$1"; }
 case $exe in

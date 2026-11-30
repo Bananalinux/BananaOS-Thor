@@ -136,6 +136,11 @@ printf '#!/bin/sh\necho "run-wayland $*" >> "%s/rp.log"\nexit 3\n' "$T" > "$T/rp
 printf 'exe = Big/big.exe\nmem = tight\n' > "$T/Big Game.pc"; echo 'HW_NAME=x' > "$T/rp.conf"
 BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" sh "$RP" "$T/Big Game.pc"; rc=$?
 check "$rc $(tr '\n' '|' < "$T/rp.log")" "3 pc-memory on Big Game ksm|run-wayland --keep-bottom -- $T/rp/pc-games run $T/Big Game.pc|pc-memory off 3|pc-games umount|" "on (merging for tight), the game, off with its exit status"
+# Quit game from the menu: SIGTERM to the game's process group, the mode put back
+printf '#!/bin/sh\necho "run-wayland $*" >> "%s/rp.log"\nsleep 5\n' "$T" > "$T/rp/run-wayland"; : > "$T/rp.log"
+BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" setsid sh "$RP" "$T/Big Game.pc" & sleep 0.5
+kill -TERM -- "-$(cat /proc/$!/stat | cut -d' ' -f5)" 2>/dev/null || kill -TERM $!; wait $! 2>/dev/null
+check "$(grep -c '^pc-memory off 143$' "$T/rp.log")" 1 "Quit game (SIGTERM to the group): off all the same"
 printf 'exe = banana:setup\n' > "$T/Setup.pc"; : > "$T/rp.log"
 BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" sh "$RP" "$T/Setup.pc"
 grep -q 'pc-memory' "$T/rp.log"; check $? 1 "not around the setup"

@@ -51,6 +51,8 @@ run() {
         sh "$W" "$@"
 }
 gone() { pgrep -f "$BWL" >/dev/null && bad "banana-wl is still running after: $1"; }
+# (a process that is there and not a zombie: an orphan's zombie can stay where nothing reaps, a container's pid 1)
+alive() { st=$(ps -o stat= -p "$1" 2>/dev/null); [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
 # (what the program prints goes to the log with the compositor's own lines)
 has() { grep -qxF "$1" "$LOG" || bad "$2: wanted '$1', got: $(grep -e '^window' -e '^env' "$LOG" | tr '\n' '|')"; }
 
@@ -197,11 +199,11 @@ printf '#!/bin/sh\necho $$ > "%s/orphan.pid"\nexec sleep 60\n' "$T" > "$T/orphan
 rm -f "$T/orphan.pid"
 run -- "$T/orphan" >/dev/null 2>&1 & P=$!
 i=0; while [ ! -s "$T/orphan.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-kill -KILL $P; wait $P 2>/dev/null
+kill -KILL "$(pgrep -f "run-wayland -- $T/orphan" | head -n 1)"; wait $P 2>/dev/null
 sleep 1.5
 OP=$(cat "$T/orphan.pid" 2>/dev/null)
 [ -n "$OP" ] || bad "the program for the killed run-wayland didn't start"
-[ -n "$OP" ] && kill -0 "$OP" 2>/dev/null && { bad "the program outlived a killed run-wayland"; kill "$OP"; }
+[ -n "$OP" ] && alive "$OP" && { bad "the program outlived a killed run-wayland"; kill "$OP"; }
 grep -q 'passed on to the program' "$LOG" || bad "banana-wl wasn't told run-wayland was killed: $(tail -n 3 "$LOG" | tr '\n' '|')"
 gone "a killed run-wayland"
 for p in $(pgrep -f "$BWL"); do kill "$p"; done
@@ -230,7 +232,7 @@ run -- "$T/leaves" > "$T/out" 2>&1
 has "window leftover 1080x1920 fullscreen=1 output=HEADLESS-1" "the program that leaves a helper"
 sleep 0.3
 LP=$(cat "$T/left.pid" 2>/dev/null)
-[ -n "$LP" ] && kill -0 "$LP" 2>/dev/null && { bad "the program's background helper outlived it"; kill "$LP"; }
+[ -n "$LP" ] && alive "$LP" && { bad "the program's background helper outlived it"; kill "$LP"; }
 grep -q 'what the program left running was sent SIGTERM' "$LOG" || bad "the leftover helper isn't logged"
 gone "a program's leftover helper"
 

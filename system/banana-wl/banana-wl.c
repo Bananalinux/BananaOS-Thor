@@ -2265,11 +2265,11 @@ static void jb_workspace(struct jb *j, struct output *o, bool with_nodes) {
 }
 
 static void jb_tree(struct jb *j, struct server *s) {
-	struct wlr_box all;
-	wlr_output_layout_get_box(s->layout, NULL, &all);
+	struct wlr_box bbox;
+	wlr_output_layout_get_box(s->layout, NULL, &bbox);
 	jb_put(j, "{\"id\":%u,\"type\":\"root\",\"name\":\"root\",\"focused\":false,\"layout\":\"splith\",\"orientation\":"
 	       "\"horizontal\",\"border\":\"none\",\"marks\":[],\"fullscreen_mode\":0,\"focus\":[],\"floating_nodes\":[],", IPC_ROOT_ID);
-	jb_rect(j, "rect", all.x, all.y, all.width, all.height);
+	jb_rect(j, "rect", bbox.x, bbox.y, bbox.width, bbox.height);
 	jb_lit(j, ",\"nodes\":[");
 	bool first = true;
 	struct output *all[16];

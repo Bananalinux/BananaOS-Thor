@@ -21,6 +21,7 @@
  *   layer <width>x<height> output=<output>
  * and stays until killed.
  *
+ * PROBE_APP_ID=<id>: the windows' app_id (xdg_toplevel.set_app_id).
  * PROBE_STAY=<seconds>: (the first form) stay that long after drawing, answering configures, before ending.
  * PROBE_ANIMATE=<file>: (--multi) the first window draws a frame on every frame callback and writes their count to <file>
  * (whether the compositor still sends frames: an output whose power is off doesn't).
@@ -278,6 +279,7 @@ static void make_toplevel(struct win *w) {
 	w->tl = xdg_surface_get_toplevel(w->xs);
 	xdg_toplevel_add_listener(w->tl, &tl_listener, w);
 	xdg_toplevel_set_title(w->tl, w->title);
+	if (getenv("PROBE_APP_ID")) xdg_toplevel_set_app_id(w->tl, getenv("PROBE_APP_ID"));
 	if (w->want[0]) {
 		for (int i = 0; i < noutputs; i++)
 			if (!strcmp(outputs[i].name, w->want)) xdg_toplevel_set_fullscreen(w->tl, outputs[i].o);

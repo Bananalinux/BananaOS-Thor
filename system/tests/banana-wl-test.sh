@@ -466,6 +466,125 @@ XDG_RUNTIME_DIR=$RT WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO
 kill $LK 2>/dev/null; wait $LK 2>/dev/null
 gone "session mode"
 
+# ---- the sway-IPC bridge (--sway-ipc: ROCKNIX's scripts that call swaymsg, docs/review/14 3e), with the real swaymsg ----
+if command -v swaymsg >/dev/null && command -v jq >/dev/null; then
+    SW=$RT/sway-ipc.0.sock
+    sm() { SWAYSOCK=$SW swaymsg "$@"; }
+    XDG_RUNTIME_DIR=$RT WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop \
+        "$BWL" --session --socket wayland-1 --top HEADLESS-1 --bottom HEADLESS-2 --mode HEADLESS-1=1920x1080 \
+        --mode HEADLESS-2=1240x1080 --sway-ipc "$SW" --ready-fd 3 3> "$T/ready" > "$SLOG" 2>&1 &
+    SP=$!
+    i=0; while [ ! -s "$T/ready" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -S "$SW" ] || bad "bridge: no socket at $SW"
+    [ "$(sm -t get_version -r | jq -r .variant)" = banana-wl ] || bad "bridge: get_version: $(sm -t get_version -r)"
+    client menu "banana-ui top@HEADLESS-1" "banana-ui bottom@HEADLESS-1"; MP=$!
+    waitline "$T/menu" "window banana-ui top 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "bridge: the menu's top window"
+    waitline "$T/menu" "window banana-ui bottom 1240x1080 fullscreen=1 output=HEADLESS-2" || bad "bridge: the menu's bottom window"
+    # start_banana.sh: its rules (one with PCRE's "(?i)"), the second output's transform and power, its touchscreen
+    sm 'for_window [title="^(BananaDS|BananaFront|Activity|Store|Döda Kvarter)( Bottom)?$"] fullscreen enable' >/dev/null ||
+        bad "bridge: start_banana.sh's fullscreen rule"
+    sm 'for_window [app_id="(?i)retroarch"] move window to output HEADLESS-1' >/dev/null || bad "bridge: start_banana.sh's RetroArch rule"
+    sm 'for_window [app_id="(?i)(.*\.exe|foot)$"] move window to output HEADLESS-1, fullscreen enable' >/dev/null ||
+        bad "bridge: start_banana.sh's PC games' rule"
+    ctl rules | grep -q 'app_id HEADLESS-1 (?i)retroarch$' || bad "bridge: the RetroArch rule isn't a rule: $(ctl rules | tr '\n' '|')"
+    [ "$(sm -t get_outputs -r | jq -r '.[] | select(.name == "HEADLESS-2") | "\(.transform) \(.power)"')" = "normal true" ] ||
+        bad "bridge: get_outputs (start_banana.sh's transform and power)"
+    sm 'input "0:0:bottom_touchscreen" events enabled' >/dev/null || bad "bridge: input ... events enabled"
+    # a game (RetroArch's app_id, asking for the bottom output: the rule wins) and its pid, as sway_fullscreen and
+    # banana-ui's sdlRaise/sdlRestore send them
+    PROBE_APP_ID=retroarch client game "RetroArch@HEADLESS-2"; GP=$!
+    waitline "$T/game" "window RetroArch 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "bridge: the rule didn't put RetroArch on top: $(cat "$T/game")"
+    waitline "$T/game" "focus RetroArch" || bad "bridge: the game isn't focused"
+    sm '[app_id="retroarch"] fullscreen enable' >/dev/null || bad "bridge: [app_id=...] fullscreen enable (sway_fullscreen)"
+    MPID=$(sm -t get_tree -r | jq -r '.. | select(.type? == "con" and .name == "banana-ui top") | .pid')
+    sm "[pid=$MPID title=\"^banana-ui top\$\"] fullscreen enable, focus" >/dev/null || bad "bridge: banana-ui's sdlRaise"
+    waitline "$T/menu" "focus banana-ui top" || bad "bridge: [pid= title=] focus didn't focus the menu"
+    [ "$(field 'banana-ui top' visible)" = 1 ] || bad "bridge: focus didn't raise the menu"
+    GCON=$(sm -t get_tree -r | jq -r '.. | select(.type? == "con" and .name == "RetroArch") | .id')
+    sm "[con_id=$GCON] fullscreen enable" >/dev/null && sm "[con_id=$GCON] focus" >/dev/null || bad "bridge: banana-ui's sdlRestore"
+    [ "$(field RetroArch focused)" = 1 ] && [ "$(field RetroArch visible)" = 1 ] || bad "bridge: [con_id=] focus: $(win RetroArch)"
+    # runemu.sh's scan-out scaling (and 001-functions' scanout_output_size, start_steam.sh's geometry): the focused output
+    eval "$(sm -t get_outputs | jq -r '
+        (.[] | select(.focused == true) |
+        "OUTPUT_W=\(.current_mode.width) OUTPUT_H=\(.current_mode.height) OUTPUT_TRANSFORM=\(.transform) OUTPUT_NAME=\(.name)"),
+        (first(.[] | select(.focused != true and .active == true)) | "OUTPUT2_NAME=\(.name)")')"
+    [ "$OUTPUT_W $OUTPUT_H $OUTPUT_TRANSFORM $OUTPUT_NAME $OUTPUT2_NAME" = "1920 1080 normal HEADLESS-1 HEADLESS-2" ] ||
+        bad "bridge: runemu.sh's get_outputs: $OUTPUT_W $OUTPUT_H $OUTPUT_TRANSFORM $OUTPUT_NAME $OUTPUT2_NAME"
+    [ "$(sm -t get_outputs | jq -r --arg o HEADLESS-1 '.[] | select(.name == $o and .current_mode != null) |
+        "\(.current_mode.width) \(.current_mode.height)"')" = "1920 1080" ] || bad "bridge: scanout_output_size's get_outputs"
+    sm output HEADLESS-1 scale 1.5 >/dev/null || bad "bridge: output X scale 1.5 (scanout_set_render)"
+    ctl outputs | grep -q '^output HEADLESS-1 role=top x=0 y=0 w=1280 h=720 .* scale=1.5 ' || bad "bridge: scale 1.5: $(ctl outputs | grep HEADLESS-1)"
+    waitline "$T/game" "window RetroArch 1280x720 fullscreen=1 output=HEADLESS-1" || bad "bridge: the game not configured to the scaled output"
+    sm output HEADLESS-1 scale 1 >/dev/null || bad "bridge: output X scale 1 (scanout_reset)"
+    ctl outputs | grep -q '^output HEADLESS-1 role=top x=0 y=0 w=1920 h=1080 .* scale=1 ' || bad "bridge: scale back to 1"
+    # rocknix-fake-suspend (system.suspend.dpms): every output off, then on
+    sm "output * power off" >/dev/null || bad "bridge: output * power off"
+    [ "$(sm -t get_outputs -r | jq -c '[.[].power]')" = '[false,false]' ] || bad "bridge: power off: $(sm -t get_outputs -r | jq -c '[.[].power]')"
+    sm "output * power on" >/dev/null || bad "bridge: output * power on"
+    [ "$(ctl outputs | grep -c 'power=on')" = 2 ] || bad "bridge: power on: $(ctl outputs | tr '\n' '|')"
+    # the screenshot hotkey (rocknix-screenshot): the focused window's rect, grim -g
+    GEOMETRY=$(sm -t get_tree | jq -r '.. | select(.type? == "con" and .focused == true) | "\(.rect.x),\(.rect.y) \(.rect.width)x\(.rect.height)"')
+    [ "$GEOMETRY" = "0,0 1920x1080" ] || bad "bridge: rocknix-screenshot's geometry: '$GEOMETRY'"
+    if command -v grim >/dev/null; then
+        WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=$RT grim -g "$GEOMETRY" "$T/shot.png" 2>/dev/null &&
+            [ "$(python3 -I -c 'import struct, sys; d = open(sys.argv[1], "rb").read(24); print(*struct.unpack(">II", d[16:24]))' "$T/shot.png")" = "1920 1080" ] ||
+            bad "bridge: grim -g the focused window"
+    fi
+    # mako-notify: the focused window's app_id
+    [ "$(sm -t get_tree | jq -r '.. | select(.focused?) | .app_id')" = retroarch ] || bad "bridge: mako-notify's focused app_id"
+    # vertical-check (AYN Thor): the outputs' places (where they are already: accepted), the window chain (span: not
+    # supported, the move is), the bottom touchscreen
+    r=$(sm -r '[title="RetroArch.*"] output HEADLESS-1 pos 0 0, output HEADLESS-2 power on pos 340 1080' | jq -c '[.[].success]')
+    [ "$r" = '[true,true]' ] || bad "bridge: vertical-check's output line: $r"
+    r=$(sm -r '[title="RetroArch.*"] floating enable, fullscreen disable, resize set 1240 2160, move to output HEADLESS-1, move absolute position 340 0' | jq -c '[.[].success]')
+    [ "$r" = '[false,true,false,true,false]' ] || bad "bridge: vertical-check's window line: $r"
+    sm 'input "0:0:bottom_touchscreen" events enabled' >/dev/null || bad "bridge: vertical-check's input line"
+    # Steam (start_steam.sh): seat1's fallback; the touchscreen keyboard (rocknix-touchscreen-keyboard): the other output on
+    sm 'seat seat1 fallback true' >/dev/null && sm 'seat seat1 fallback false' >/dev/null && sm 'seat * hide_cursor 1000' >/dev/null ||
+        bad "bridge: seat commands (Steam, runemu.sh)"
+    secondary_output=$(sm -t get_outputs -r | jq -r '.[] | select(.focused == false) | .name')
+    [ "$secondary_output" = HEADLESS-2 ] || bad "bridge: rocknix-touchscreen-keyboard's secondary output: $secondary_output"
+    sm output "$secondary_output" power on >/dev/null || bad "bridge: output ... power on"
+    # sway-touch.sh: get_inputs, input map_to_output (a touchscreen not there: kept, as sway does)
+    sm -t get_inputs -r | jq -e 'type == "array"' >/dev/null || bad "bridge: get_inputs"
+    sm input 0:0:top_touchscreen map_to_output HEADLESS-1 >/dev/null || bad "bridge: input ... map_to_output"
+    sm -t get_workspaces -r | jq -e '[.[] | "\(.name):\(.output):\(.visible)"] == ["1:HEADLESS-1:true", "2:HEADLESS-2:true"]' >/dev/null ||
+        bad "bridge: get_workspaces: $(sm -t get_workspaces -r | jq -c '[.[] | [.name, .output]]')"
+    # [app_id=..] move: the game to the bottom output and back (lowerdeck's, banana-ui's handleSdl's workspace form)
+    sm '[app_id="retroarch"] move container to output HEADLESS-2, fullscreen enable' >/dev/null || bad "bridge: [app_id=] move ... output"
+    waitline "$T/game" "window RetroArch 1240x1080 fullscreen=1 output=HEADLESS-2" || bad "bridge: the move didn't move the game"
+    sm "[con_id=$GCON] move container to workspace \"1\", fullscreen enable" >/dev/null || bad "bridge: move ... workspace"
+    waitline "$T/game" "window RetroArch 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "bridge: move to workspace 1"
+    # a for_window rule made before its window (mame-gnw's)
+    sm 'for_window [title=".*\[GAME\].*Screen 1"] move window to output HEADLESS-2, fullscreen enable' >/dev/null || bad "bridge: mame-gnw's rule"
+    client gnw "[GAME] Mario Screen 1"; NP=$!
+    waitline "$T/gnw" "window [GAME] Mario Screen 1 1240x1080 fullscreen=1 output=HEADLESS-2" || bad "bridge: the for_window rule: $(cat "$T/gnw")"
+    # subscribe: output events (output_monitor), window events, an unknown event type refused
+    ( timeout 5 sh -c "SWAYSOCK=$SW swaymsg -t subscribe '[\"output\"]'" > "$T/sub-out" 2>&1 ) & SB=$!
+    sleep 0.3; ctl power HEADLESS-2 off >/dev/null; ctl power HEADLESS-2 on >/dev/null
+    wait $SB; grep -q '"change"' "$T/sub-out" || bad "bridge: no output event: $(tr '\n' ' ' < "$T/sub-out")"
+    ( timeout 5 sh -c "SWAYSOCK=$SW swaymsg -t subscribe '[\"window\"]'" > "$T/sub-win" 2>&1 ) & SB=$!
+    sleep 0.3; kill $NP; wait $NP 2>/dev/null
+    wait $SB; jq -e '.change == "close" and .container.name == "[GAME] Mario Screen 1"' "$T/sub-win" >/dev/null 2>&1 ||
+        bad "bridge: the window event: $(tr '\n' ' ' < "$T/sub-win")"
+    sm -t subscribe '["binding"]' >/dev/null 2>&1 && bad "bridge: subscribing to an unknown event type succeeded"
+    # exec; unknown commands: success false, logged once
+    sm exec "echo ran > '$T/exec-ran'" >/dev/null || bad "bridge: exec"
+    i=0; while [ ! -s "$T/exec-ran" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    [ "$(cat "$T/exec-ran" 2>/dev/null)" = ran ] || bad "bridge: exec didn't run"
+    sm reload >/dev/null 2>&1 && bad "bridge: reload answered success"
+    sm reload >/dev/null 2>&1
+    [ "$(grep -c 'sway IPC: not supported: reload$' "$SLOG")" = 1 ] || bad "bridge: an unknown command not logged once: $(grep -c 'not supported: reload' "$SLOG")"
+    # exit: the session ends, status 0, the sockets gone
+    kill $GP $MP; wait $GP $MP 2>/dev/null
+    sm exit >/dev/null 2>&1
+    wait $SP; rc=$?
+    [ $rc = 0 ] || bad "bridge: status $rc after exit (want 0)"
+    [ -e "$SW" ] && bad "bridge: the sway socket was left"
+else
+    echo "banana-wl: the sway-IPC bridge not tested (no swaymsg or jq)"
+fi
+
 # no compositor at all: said, status 127
 BANANA_WL=/nonexistent BANANA_SWAY=/nonexistent BANANA_RUN="$T/run" BANANA_DATA="$T/data" sh "$W" -- true 2>/dev/null; rc=$?
 [ $rc = 127 ] || bad "with no compositor the status was $rc (want 127)"

@@ -1,0 +1,114 @@
+From 793cfad6c541f5a1e2cc7c09fc58d5733c171386 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:44:55 +0000
+Subject: [PATCH] EXT-09: rocknix-register.py fails, naming them, when it can't
+ register an emulator
+
+If a ROCKNIX bump moved or renamed "add_es_system <system>" or the
+retroarch <cores> block of es_features.cfg, rocknix-register.py added
+nothing and said nothing, and the image built without BananaDS's,
+BananaGBA's or Game & Watch's entries. It now records every emulator
+whose package is present but couldn't be registered (no add_es_system
+line; no retroarch <cores>; no </features>), still writes what it could,
+and exits non-zero naming them. tools/rocknix-banana.sh runs under set -e,
+so the build stops.
+
+verify-02-07.md: all 14 systems the script uses exist at the ROCKNIX pin
+4fc79d7, so no allow-list is needed and the current build isn't broken.
+
+Tests: rocknix/tests/register.sh, 12-tests.md's EXT-09 case (fails
+before, passes after). rocknix/tests/thor.sh's made-up ROCKNIX checkout
+had only the nds line, which the new check rightly refuses: it now has
+every system the script registers and a retroarch <cores> block, as
+ROCKNIX does. rocknix/tests/run.sh passes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ rocknix/tests/register.sh |  6 ++++++
+ rocknix/tests/thor.sh     |  6 +++++-
+ tools/rocknix-register.py | 10 ++++++++++
+ 3 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/rocknix/tests/register.sh b/rocknix/tests/register.sh
+index f6c686a..267d8b5 100644
+--- a/rocknix/tests/register.sh
++++ b/rocknix/tests/register.sh
+@@ -55,5 +55,11 @@ F=$B/packages/ui/emulationstation/config/common/es_features.cfg
+ python3 -c "import xml.etree.ElementTree as E; E.parse('$F')" || bad "es_features.cfg doesn't parse"
+ grep -q '<core name="bananagba" features="netplay, rewind, autosave, cheevos" />' "$F" || bad "no bananagba core in es_features"
+ grep -q '<feature name="internal resolution">' "$F" || bad "no BananaDS option in es_features"
++# EXT-09: a ROCKNIX that moved "add_es_system gba": the script says so and fails, not a build with no BananaGBA
++M=$T/moved; mkdir -p "$M"; cp -r "$T/projects" "$M/"; rm -f "$M/projects/ROCKNIX/devices/SM8550/options"
++printf '  if true; then\n    ADDITIONAL_PACKAGES="gamepadcalibration"\n  fi\n' > "$M/projects/ROCKNIX/devices/SM8550/options"
++sed -i '/add_es_system gba/d; /bananagba/d' "$M/projects/ROCKNIX/packages/virtual/emulators/package.mk"
++python3 "$HERE/tools/rocknix-register.py" "$M" SM8550 2> "$T/missed.err" && bad "EXT-09: a missing system line went unnoticed"
++grep -q 'not registered: .*gba' "$T/missed.err" || bad "EXT-09: the miss wasn't named: $(cat "$T/missed.err")"
+ [ $fail = 0 ] && echo "rocknix register: all passed"
+ exit $fail
+diff --git a/rocknix/tests/thor.sh b/rocknix/tests/thor.sh
+index a0da977..79b8d01 100644
+--- a/rocknix/tests/thor.sh
++++ b/rocknix/tests/thor.sh
+@@ -129,8 +129,12 @@ B=$R/projects/ROCKNIX
+ mkdir -p "$B/devices/SM8550" "$B/packages/virtual/emulators" "$B/packages/ui/emulationstation/config/common" \
+     "$B/packages/emulators/libretro/retroarch/patches"
+ printf '  ADDITIONAL_PACKAGES="gamepadcalibration openabl inputplumber"\n' > "$B/devices/SM8550/options"
++# (every system Banana's emulators join, as ROCKNIX has them: rocknix-register.py fails on one it can't find, EXT-09)
+ printf '  add_emu_core nds melonds melonds-sa true\n  add_es_system nds\n' > "$B/packages/virtual/emulators/package.mk"
+-printf '<?xml version="1.0"?>\n<features>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
++for s in gba nes famicom snes sfc gameandwatch gb gbc megadrive genesis mastersystem gamegear psx; do
++    printf '  add_emu_core %s retroarch x true\n  add_es_system %s\n' $s $s >> "$B/packages/virtual/emulators/package.mk"
++done
++printf '<?xml version="1.0"?>\n<features>\n  <emulator name="retroarch" features="netplay">\n    <cores>\n    </cores>\n  </emulator>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
+ sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 > "$T/inst.out" 2>&1 || bad "the installer failed: $(tail -n 3 "$T/inst.out")"
+ P=$B/packages/ui/banana-frontend
+ for f in sysstat steam pc-games run-pc usb-debug tune run-rocknix backlight handheld; do
+diff --git a/tools/rocknix-register.py b/tools/rocknix-register.py
+index beef7bc..0107457 100644
+--- a/tools/rocknix-register.py
++++ b/tools/rocknix-register.py
+@@ -71,6 +71,9 @@ def main(root, dev):
+     # add_emu_core lines: just before the system's add_es_system (after its per-device branches: on every device),
+     # never default themselves, in this list's order
+     emus = os.path.join(base, 'packages/virtual/emulators/package.mk')
++    # (what couldn't be registered though its package is there: a ROCKNIX that moved or renamed a line this looks for
++    # would otherwise build an image without BananaDS's or BananaGBA's entry, and say nothing)
++    missed = []
+ 
+     def add_cores(s):
+         for system, emu, core, pkg, _ in EMULATORS:
+@@ -81,6 +84,7 @@ def main(root, dev):
+                 continue
+             m = re.search(r'^([ \t]*)add_es_system %s\s*$' % re.escape(system), s, re.M)
+             if not m:
++                missed.append('%s %s/%s (no "add_es_system %s" in the emulators package)' % (system, emu, core, system))
+                 continue
+             s = s[:m.start()] + m.group(1) + line + '  # (BananaOS)\n' + s[m.start():]
+         return s
+@@ -99,6 +103,8 @@ def main(root, dev):
+                 m = re.search(r'<emulator name="retroarch"[^>]*>\s*<cores>\n', s)
+                 if m:
+                     s = s[:m.end()] + '      <core name="%s" features="%s" />\n' % (core, shared) + s[m.end():]
++                else:
++                    missed.append('%s %s/%s (no retroarch <cores> in es_features.cfg)' % (system, emu, core))
+             else:
+                 inner = '>\n        <features>\n          %s\n        </features>\n      </core>' % shared if shared else '/>'
+                 block = '      <core name="%s"%s\n' % (core, inner)
+@@ -112,9 +118,13 @@ def main(root, dev):
+                     m = s.rfind('</features>')
+                     if m >= 0:
+                         s = s[:m] + '  <emulator name="%s">\n    <cores>\n%s    </cores>\n  </emulator>\n' % (emu, block) + s[m:]
++                    else:
++                        missed.append('%s %s/%s (no </features> in es_features.cfg)' % (system, emu, core))
+         return s
+     if os.path.exists(feats):
+         edit(feats, add_features)
++    if missed:
++        sys.exit('rocknix-register: not registered: ' + ', '.join(missed))
+ 
+ 
+ if __name__ == '__main__':
+-- 
+2.43.0
+

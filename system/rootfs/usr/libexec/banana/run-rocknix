@@ -100,8 +100,17 @@ fi
 # the top screen's refresh for this game or system (refresh-for: sway's output mode, put back after; stream A)
 hzwas=
 [ -x "$LIB/refresh-for" ] && [ -n "$BANANA_TOP" ] && hzwas=$("$LIB/refresh-for" sway "$SYSTEM" "$ROM" "$BANANA_TOP")
+# the running game's emulator, for the in-game menu and its Cheats page (key=value lines; gone when the game ends)
+ge=${e:-$emu}; gc=${c:-$core}
+mkdir -p "$RUN" 2>/dev/null
+printf 'emu=%s\ncore=%s\nsystem=%s\nrom=%s\nstates=/storage/roms/savestates/%s\n' "$ge" "$gc" "$SYSTEM" "$ROM" "$SYSTEM" \
+    > "$RUN/game-emu" 2>/dev/null
+# its cheats ready for the emulator to read as it starts (banana-cheats: RetroArch's copy of the game's list, the user's
+# 3DS file, this session's state new)
+[ -x "$LIB/banana-cheats" ] && [ -n "$ge" ] && "$LIB/banana-cheats" prepare "$SYSTEM" "$ROM" "$ge" "$gc" >/dev/null 2>&1
 "$RUNEMU" "$ROM" -P"$SYSTEM" "$@"
 rc=$?
+rm -f "$RUN/game-emu"
 [ -n "$hzwas" ] && "$LIB/refresh-for" sway-back "$BANANA_TOP" "$hzwas"
 [ -n "$bridge" ] && kill "$bridge" 2>/dev/null
 

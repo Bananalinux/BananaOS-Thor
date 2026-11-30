@@ -18,3 +18,5 @@ banana-qr
 # (the Artemis tab: BananaOS' own Artemis fork, rocknix/artemis)
 run-artemis
 artemis-tool
+# (the Cheats page: every emulator's cheat files, RetroArch's live changes)
+banana-cheats

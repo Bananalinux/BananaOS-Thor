@@ -1,0 +1,850 @@
+#!/usr/bin/env python3
+# A game's cheats for the menu's Cheats page, for every emulator that can take them, through each emulator's own files:
+# what the emulator keeps is the record (design: docs/superpowers/specs/2026-11-30-cheats-design.md), so a cheat turned
+# on in the emulator's own menu shows here, and one turned on here shows there. Where a game has no file of its
+# emulator's yet, its list comes from the user's own file (roms/cheats/<system>/<game>.cht, for the 3DS
+# roms/cheats/<title ID>.txt), then from the database the card has (libretro-database's cht/, which ROCKNIX ships; for
+# AzaharPlus its own built-in list), matched by name (the exact file, else the same title: USA first, then Europe,
+# then any region). The first change writes the emulator's file.
+#
+#   banana-cheats caps <system> <rom> [<emulator> <core>]    one line: <live|restart|none> <count> <on>
+#   banana-cheats list <system> <rom> [<emulator> <core>]    the page: "#key<TAB>value" lines (mode, emulator, source,
+#       file, hardcore, offer), then a row per cheat: <id> TAB <section> TAB <name> TAB <0|1>
+#   banana-cheats set <system> <rom> <id> <0|1> [<emulator> <core>]   kept in the emulator's file, and given to the
+#       running game where it can take it; prints what happened: live, kept (not running), restart (kept, the
+#       emulator reads it at its next start), failed <why>
+#   banana-cheats alloff <system> <rom> [<emulator> <core>]  every cheat off (as set, for each one on)
+#   banana-cheats prepare <system> <rom> <emulator> <core>   run-rocknix, before the game starts: the emulator's file in
+#       place (RetroArch: the game's own copy of the database's, so a live change has the same list RetroArch loaded;
+#       AzaharPlus: the user's roms/cheats/<title ID>.txt), RetroArch told to apply the cheats that are on at load,
+#       and this session's state new (RetroArch's cheat index at 0, no safety state made yet)
+#
+# <rom> is the game's file (full path). With no emulator given, the running game's (/run/banana/game-emu, the in-game
+# menu's) when it is this game, else the one run-rocknix would start (rocknix-options: the game's, the system's, the
+# default; the DS's from Settings > Nintendo DS > Emulator).
+#
+# Live (a game running this ROM in this emulator):
+# - RetroArch: its network commands (UDP 55355, on for two-screen handhelds): CHEAT_INDEX_PLUS/MINUS to the cheat, the
+#   short way round, then CHEAT_TOGGLE. They act as hotkeys: on a press's first frame, and RetroArch clears them every
+#   poll, so two in one poll are one press and two in back-to-back polls are one held press. Each one is therefore
+#   followed by VERSION (answered from the same poll or a later one) and, a moment later, another VERSION (from a poll
+#   with no press in it) before the next. RetroArch can't say where its index is: this keeps it (prepare: 0, each step).
+# - BananaDS: SIGUSR2, which makes it read its .mch again. AzaharPlus: SIGUSR2 (its patch 0008: the title's cheat file
+#   read again).
+# - DraStic and ROCKNIX's Azahar read their cheats when a game starts: "restart".
+# The first cheat turned on in a session (a game started) makes a save state first: `game-ctl save cheats` (the in-game
+# menu's tool; RetroArch's slot 8).
+#
+# (host tests: BANANA_CHEAT_DB, BANANA_RA_INFO, BANANA_RA_CFG, BANANA_RA_PORT, BANANA_RA_GAP, BANANA_RUN, BANANA_ROMS,
+# BANANADS_DATA, BANANA_DRASTIC_DIR, BANANA_AZP_USER, BANANA_AZAHAR_DIR, BANANA_AZP_BUILTIN, BANANA_GAME_CTL,
+# BANANA_ROCKNIX_OPTIONS, BANANA_SETTINGS_CONF, ROCKNIX_SETTINGS)
+import json
+import os
+import re
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+E = os.environ.get
+CHEAT_DB = E('BANANA_CHEAT_DB') or '/tmp/database/cht'
+RA_INFO = E('BANANA_RA_INFO') or '/tmp/cores'
+RA_CFG = E('BANANA_RA_CFG') or '/storage/.config/retroarch/retroarch.cfg'
+RA_PORT = int(E('BANANA_RA_PORT') or 55355)
+RA_GAP = float(E('BANANA_RA_GAP') or 0.03)  # (the pause between a press's poll and the next: one poll goes by)
+RUN = E('BANANA_RUN') or '/run/banana'
+ROMS = E('BANANA_ROMS') or '/storage/roms'
+BANANADS_DATA = E('BANANADS_DATA') or '/storage/bananads'
+DRASTIC_DIR = E('BANANA_DRASTIC_DIR') or '/storage/.config/drastic'
+AZP_USER = E('BANANA_AZP_USER') or '/storage/.config/azaharplus/user'
+AZAHAR_DIR = E('BANANA_AZAHAR_DIR') or '/storage/.config/azahar'
+AZP_BUILTIN = E('BANANA_AZP_BUILTIN') or '/storage/azaharplus/cheats-builtin.json'
+GAME_CTL = E('BANANA_GAME_CTL') or '/usr/libexec/banana/game-ctl'
+LIBEXEC = os.path.dirname(os.path.abspath(__file__))
+ROCKNIX_OPTIONS = E('BANANA_ROCKNIX_OPTIONS') or os.path.join(LIBEXEC, 'rocknix-options')
+SETTINGS_CONF = E('BANANA_SETTINGS_CONF') or '/storage/.config/banana-data/banana/settings.conf'
+ROCKNIX_SETTINGS = E('ROCKNIX_SETTINGS') or '/storage/.config/system/configs/system.cfg'
+STATE = os.path.join(RUN, 'cheats-state')  # this session's: "rom=", "ptr=", "safety="
+
+# ROCKNIX's systems -> libretro-database's cht/ folders
+DB_DIRS = {
+    'gba': 'Nintendo - Game Boy Advance', 'gbah': 'Nintendo - Game Boy Advance', 'gbav': 'Nintendo - Game Boy Advance',
+    'gb': 'Nintendo - Game Boy', 'gbh': 'Nintendo - Game Boy', 'gbc': 'Nintendo - Game Boy Color',
+    'gbch': 'Nintendo - Game Boy Color', 'nes': 'Nintendo - Nintendo Entertainment System',
+    'nesh': 'Nintendo - Nintendo Entertainment System', 'famicom': 'Nintendo - Nintendo Entertainment System',
+    'fds': 'Nintendo - Family Computer Disk System', 'snes': 'Nintendo - Super Nintendo Entertainment System',
+    'snesh': 'Nintendo - Super Nintendo Entertainment System', 'sfc': 'Nintendo - Super Nintendo Entertainment System',
+    'snesmsu1': 'Nintendo - Super Nintendo Entertainment System', 'satellaview': 'Nintendo - Satellaview',
+    'n64': 'Nintendo - Nintendo 64', 'nds': 'Nintendo - Nintendo DS', 'virtualboy': 'Nintendo - Virtual Boy',
+    'genesis': 'Sega - Mega Drive - Genesis', 'genh': 'Sega - Mega Drive - Genesis',
+    'megadrive': 'Sega - Mega Drive - Genesis', 'megadriveh': 'Sega - Mega Drive - Genesis',
+    'megadrive-japan': 'Sega - Mega Drive - Genesis', 'mastersystem': 'Sega - Master System - Mark III',
+    'gamegear': 'Sega - Game Gear', 'ggh': 'Sega - Game Gear', 'sega32x': 'Sega - 32X', 'megacd': 'Sega - Mega-CD - Sega CD',
+    'segacd': 'Sega - Mega-CD - Sega CD', 'sg-1000': 'Sega - SG-1000', 'saturn': 'Sega - Saturn',
+    'dreamcast': 'Sega - Dreamcast', 'psx': 'Sony - PlayStation', 'psp': 'Sony - PlayStation Portable',
+    'pcengine': 'NEC - PC Engine - TurboGrafx 16', 'tg16': 'NEC - PC Engine - TurboGrafx 16',
+    'pcenginecd': 'NEC - PC Engine CD - TurboGrafx-CD', 'tg16cd': 'NEC - PC Engine CD - TurboGrafx-CD',
+    'supergrafx': 'NEC - PC Engine SuperGrafx', 'pcfx': 'NEC - PC-FX', 'atari2600': 'Atari - 2600',
+    'atari5200': 'Atari - 5200', 'atari7800': 'Atari - 7800', 'atarilynx': 'Atari - Lynx', 'atarijaguar': 'Atari - Jaguar',
+    'wonderswan': 'Bandai - WonderSwan', 'wonderswancolor': 'Bandai - WonderSwan Color', 'ngp': 'SNK - Neo Geo Pocket',
+    'ngpc': 'SNK - Neo Geo Pocket Color', 'msx': 'Microsoft - MSX', 'msx2': 'Microsoft - MSX2',
+    'colecovision': 'Coleco - ColecoVision', 'intellivision': 'Mattel - Intellivision', 'zxspectrum': 'Sinclair - ZX Spectrum +3',
+    'arcade': 'FBNeo - Arcade Games', 'fbn': 'FBNeo - Arcade Games', 'neogeo': 'FBNeo - Arcade Games',
+}
+# what each emulator (es_systems' emulator name) is to this tool; RetroArch's cores say for themselves (their .info)
+LABELS = {'bananads': 'BananaDS', 'drastic': 'DraStic', 'azaharplus': 'AzaharPlus', 'azahar': 'Azahar',
+          'retroarch': 'RetroArch'}
+
+
+def out(s=''):
+    sys.stdout.write(s + '\n')
+
+
+def read(path, binary=False):
+    try:
+        with open(path, 'rb' if binary else 'r', **({} if binary else {'encoding': 'utf-8', 'errors': 'replace'})) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def write_atomic(path, text):
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    tmp = path + '.new'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def kv_file(path):
+    d = {}
+    for ln in (read(path) or '').splitlines():
+        k, eq, v = ln.partition('=')
+        if eq:
+            d[k.strip()] = v.strip()
+    return d
+
+
+def rom_base(rom):
+    b = os.path.basename(rom)
+    return b.rsplit('.', 1)[0] if '.' in b else b
+
+
+# ---- matching by name ---------------------------------------------------------------------------------------------
+def plain(n):
+    """lower case letters and digits only, without the (region) and [flags] parts (BananaDS's cheats.cpp plain())"""
+    o, depth = [], 0
+    for ch in n:
+        if ch in '([':
+            depth += 1
+        elif ch in ')]' and depth:
+            depth -= 1
+        elif not depth and ch.isalnum() and ord(ch) < 128:
+            o.append(ch.lower())
+    return ''.join(o)
+
+
+def find_named(game, folder, ext='.cht'):
+    """the file in folder for the game: the same name, else the same title, (USA first, then Europe, then any)"""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return ''
+    want = plain(game)
+    best, rank = '', 99
+    for f in names:
+        if not f.lower().endswith(ext):
+            continue
+        base = f[:-len(ext)]
+        r = 99
+        if base == game:
+            r = 0
+        elif want and plain(base) == want:
+            r = 1 if '(USA' in base else 2 if '(Europe' in base else 3
+        if r < rank or (r == rank and f < best):
+            best, rank = f, r
+    return os.path.join(folder, best) if rank < 99 else ''
+
+
+# ---- RetroArch's .cht ---------------------------------------------------------------------------------------------
+CHT_LINE = re.compile(r'^\s*cheat(\d+)_([a-z_]+)\s*=\s*(.*?)\s*$')
+
+
+def unquote(v):
+    v = v.strip()
+    return v[1:-1] if len(v) >= 2 and v[0] == '"' and v[-1] == '"' else v
+
+
+def parse_cht(text):
+    """{n: {field: value}} and the count line's value"""
+    e, count = {}, None
+    for ln in (text or '').splitlines():
+        m = CHT_LINE.match(ln)
+        if m:
+            e.setdefault(int(m.group(1)), {})[m.group(2)] = unquote(m.group(3))
+        elif re.match(r'^\s*cheats\s*=', ln):
+            try:
+                count = int(unquote(ln.split('=', 1)[1]))
+            except ValueError:
+                pass
+    return e, count
+
+
+def cht_entries(text):
+    """RetroArch's own list: one entry per index 0..count-1, as RetroArch loads them (an index with no code is a
+    heading: it names the codes after it)"""
+    e, count = parse_cht(text)
+    n = count if count is not None else (max(e) + 1 if e else 0)
+    rows, section = [], ''
+    for i in range(n):
+        x = e.get(i, {})
+        code, desc = x.get('code', ''), x.get('desc', '')
+        if not code.strip() and x.get('handler', '0') != '1':
+            if desc:
+                section = desc
+            continue
+        rows.append({'id': i, 'section': section, 'name': desc or 'Code %d' % i, 'on': x.get('enable') == 'true'})
+    return rows
+
+
+def cht_set(text, n, on):
+    """the .cht with cheat n's enable line made on/off; every other line as it was"""
+    lines = (text or '').splitlines(keepends=True)
+    want = 'cheat%d_enable = %s\n' % (n, 'true' if on else 'false')
+    for i, ln in enumerate(lines):
+        m = CHT_LINE.match(ln)
+        if m and int(m.group(1)) == n and m.group(2) == 'enable':
+            lines[i] = want
+            return ''.join(lines)
+    # (no enable line: after its last line)
+    at = None
+    for i, ln in enumerate(lines):
+        m = CHT_LINE.match(ln)
+        if m and int(m.group(1)) == n:
+            at = i
+    if at is None:
+        raise ValueError('no cheat %d' % n)
+    if not lines[at].endswith('\n'):
+        lines[at] += '\n'
+    lines.insert(at + 1, want)
+    return ''.join(lines)
+
+
+def ds_codes(text):
+    """the Action Replay codes of a RetroArch DS .cht as BananaDS's cheats.cpp read_cht reads them: [(name, words, on)]
+    (a code's words: 8 hex digits each, in pairs; an entry without is a heading that names the ones after it)"""
+    e, count = parse_cht(text)
+    out_, section = [], ''
+    for n in sorted(e):
+        x = e[n]
+        words = re.findall(r'(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}(?![0-9A-Fa-f])', x.get('code', ''))
+        desc = x.get('desc', '')
+        if not words or len(words) % 2:
+            if desc:
+                section = desc
+            continue
+        name = desc or 'Code %d' % n
+        if section and ':' not in name and len(desc) < 40 and len(section) < 40:
+            name = section + ': ' + name
+        name = name[:120]
+        out_.append((name, [int(w, 16) for w in words], x.get('enable', '') == 'true', section))
+    return out_
+
+
+# ---- melonDS's .mch (BananaDS) --------------------------------------------------------------------------------------
+def mch_entries(text):
+    rows, section, i = [], '', 0
+    for ln in (text or '').splitlines():
+        s = ln.strip()
+        if s[:3].upper() == 'CAT':
+            m = re.match(r'(?i)CAT\s+(?:[01]\s+)?(.*)$', s)
+            section = m.group(1) if m else ''
+        elif s[:4].upper() == 'CODE':
+            m = re.match(r'(?i)CODE\s+(\d+)\s+(.*)$', s)
+            if m:
+                rows.append({'id': i, 'section': '' if section == 'Cheats' else section, 'name': m.group(2),
+                             'on': m.group(1) != '0'})
+                i += 1
+    return rows
+
+
+def mch_set(text, n, on):
+    lines, i = (text or '').splitlines(keepends=True), 0
+    for k, ln in enumerate(lines):
+        m = re.match(r'(?i)(\s*CODE\s+)(\d+)(\s+.*)$', ln.rstrip('\n'))
+        if m:
+            if i == n:
+                lines[k] = m.group(1) + ('1' if on else '0') + m.group(3) + '\n'
+                return ''.join(lines)
+            i += 1
+    raise ValueError('no code %d' % n)
+
+
+def mch_from(codes):
+    """melonDS's format as BananaDS's Cheats::save() writes it"""
+    t = 'CAT Cheats\n'
+    for name, words, on, _ in codes:
+        t += 'CODE %d %s\n' % (1 if on else 0, name.replace('\n', ' '))
+        for w in range(0, len(words) - 1, 2):
+            t += '%08X %08X\n' % (words[w], words[w + 1])
+    return t
+
+
+# ---- DraStic's .cht -----------------------------------------------------------------------------------------------
+def dra_entries(text):
+    rows, i = [], 0
+    for ln in (text or '').splitlines():
+        m = re.match(r'^\s*\[(.*)\](\+?)\s*$', ln)
+        if m:
+            rows.append({'id': i, 'section': '', 'name': m.group(1), 'on': m.group(2) == '+'})
+            i += 1
+    return rows
+
+
+def dra_set(text, n, on):
+    lines, i = (text or '').splitlines(keepends=True), 0
+    for k, ln in enumerate(lines):
+        m = re.match(r'^(\s*\[.*\])\+?(\s*)$', ln.rstrip('\n'))
+        if m:
+            if i == n:
+                lines[k] = m.group(1) + ('+' if on else '') + '\n'
+                return ''.join(lines)
+            i += 1
+    raise ValueError('no cheat %d' % n)
+
+
+def dra_from(codes):
+    t = ''
+    for name, words, on, _ in codes:
+        t += '[%s]%s\n' % (name.replace('[', '(').replace(']', ')').replace('\n', ' '), '+' if on else '')
+        for w in range(0, len(words) - 1, 2):
+            t += '%08x %08x\n' % (words[w], words[w + 1])
+        t += '\n'
+    return t
+
+
+# ---- Azahar's Gateway .txt (AzaharPlus: and its built-in list) ------------------------------------------------------
+BUILTIN_MARK, ENABLED_MARK = '*azaharplus_built_in', '*citra_enabled'
+
+
+def gw_parse(text):
+    """[{name, lines, comments, on, builtin}] as GatewayCheat::LoadFile reads a file (a cheat with no code lines is
+    dropped)"""
+    cheats, cur = [], None
+
+    def done():
+        if cur and cur['lines']:
+            cheats.append(cur)
+    for raw in (text or '').splitlines():
+        ln = raw.replace('\0', '').strip()
+        if len(ln) >= 2 and ln[0] == '[':
+            done()
+            cur = {'name': ln[1:-1], 'lines': [], 'comments': [], 'on': False, 'builtin': False}
+        elif ln.startswith('*'):
+            if cur is None:
+                continue
+            if ln == ENABLED_MARK:
+                cur['on'] = True
+            elif ln == BUILTIN_MARK:
+                cur['builtin'] = True
+            else:
+                cur['comments'].append(ln[1:])
+        elif ln and cur is not None:
+            cur['lines'].append(ln)
+    done()
+    return cheats
+
+
+def gw_text(cheats):
+    """as CheatEngine::SaveCheatFile writes it: the file's own cheats, and the built-in ones that are on"""
+    t = ''
+    for c in cheats:
+        if c['builtin'] and not c['on']:
+            continue
+        t += '[%s]\n' % c['name']
+        if c['builtin']:
+            t += BUILTIN_MARK + '\n'
+        if c['on']:
+            t += ENABLED_MARK + '\n'
+        for cm in c['comments']:
+            t += '*' + cm + '\n'
+        t += '\n'.join(c['lines']) + '\n'
+    return t
+
+
+def azp_builtin(tid):
+    try:
+        with open(AZP_BUILTIN, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [{'name': x[0], 'lines': list(x[1]), 'comments': list(x[2]) if len(x) > 2 else [], 'on': False,
+             'builtin': True} for x in data.get(tid, [])]
+
+
+def gw_merged(file_cheats, builtin):
+    """the list in a fixed order: the file's own cheats, then the built-in list (each taking its state from the file),
+    so turning one on or off never moves the others"""
+    named = {c['name']: c for c in file_cheats}
+    own = [c for c in file_cheats if not (c['builtin'] and any(b['name'] == c['name'] for b in builtin))]
+    rest = []
+    for b in builtin:
+        f = named.get(b['name'])
+        if f is not None and f['builtin']:
+            rest.append(f)
+        elif f is None:
+            rest.append(b)
+        # (a file cheat of its own under a built-in's name hides the built-in one, as in AzaharPlus)
+    return own + rest
+
+
+def title_id(rom):
+    """a 3DS game's title ID (16 hex digits) from its file: NCSD (.3ds/.cci), NCCH (.cxi/.app) or CIA; '' unknown"""
+    try:
+        with open(rom, 'rb') as f:
+            h = f.read(0x200)
+            if len(h) >= 0x200 and h[0x100:0x104] == b'NCSD':
+                part0 = struct.unpack_from('<I', h, 0x120)[0] * 0x200
+                f.seek(part0)
+                n = f.read(0x200)
+                if n[0x100:0x104] == b'NCCH':
+                    return '%016X' % struct.unpack_from('<Q', n, 0x118)[0]
+            if len(h) >= 0x200 and h[0x100:0x104] == b'NCCH':
+                return '%016X' % struct.unpack_from('<Q', h, 0x118)[0]
+            if len(h) >= 0x20 and struct.unpack_from('<I', h, 0)[0] == 0x2020:
+                hs, cert, tik, tmd = struct.unpack_from('<IxxxxIII', h, 0)
+                al = lambda x: (x + 63) & ~63
+                f.seek(al(hs) + al(cert) + al(tik) + al(tmd))
+                n = f.read(0x200)
+                if n[0x100:0x104] == b'NCCH':
+                    return '%016X' % struct.unpack_from('<Q', n, 0x118)[0]
+    except (OSError, struct.error):
+        pass
+    return ''
+
+
+# ---- which emulator --------------------------------------------------------------------------------------------------
+def game_emu():
+    return kv_file(os.path.join(RUN, 'game-emu'))
+
+
+def running(rom, emu):
+    g = game_emu()
+    return g.get('rom') == rom and g.get('emu') == emu
+
+
+def conf(key):
+    v = ''
+    for p in ('/etc/banana/settings.conf', SETTINGS_CONF):
+        for ln in (read(p) or '').splitlines():
+            k, eq, val = ln.partition('=')
+            if eq and k.strip() == key:
+                v = val.strip()
+    return v
+
+
+_RO = []
+
+
+def rocknix_options():
+    """rocknix-options as a module (its system_emulators, effective...): one source for which emulator a game gets"""
+    if not _RO:
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader('rocknix_options', ROCKNIX_OPTIONS)
+        spec = importlib.util.spec_from_loader('rocknix_options', loader)
+        m = importlib.util.module_from_spec(spec)
+        loader.exec_module(m)
+        _RO.append(m)
+    return _RO[0]
+
+
+def resolve(system, rom):
+    """(emulator, core) for this game: the running game's, else what run-rocknix would start"""
+    g = game_emu()
+    if g.get('rom') == rom and g.get('emu'):
+        return g['emu'], g.get('core', '')
+    if not os.path.exists(ROCKNIX_OPTIONS):
+        return '', ''
+    try:
+        ro = rocknix_options()
+        emus = ro.system_emulators(system)
+        if system == 'nds':
+            # (run-rocknix: Settings > Nintendo DS > Emulator is the default, BananaDS or DraStic)
+            d = ('bananads', 'bananads-sa') if conf('nds_emulator') == 'bananads' else ('drastic', 'drastic-sa')
+            emus = [(d[0], d[1], True)] + [(e, c, False) for e, c, _ in emus if (e, c) != d]
+        e, c = ro.effective(ro.read_settings(), system, os.path.basename(rom), emus)
+        if (e, c) in ro.hidden(system):
+            e, c = ro.default_pair(emus)
+        return e, c
+    except Exception:  # noqa: BLE001 (a broken settings file: no emulator, "none")
+        return '', ''
+
+
+def core_info(core):
+    """(corename, cheats flag: True/False/None) from RetroArch's .info for the core"""
+    t = read(os.path.join(RA_INFO, core + '_libretro.info')) or ''
+    name = re.search(r'(?m)^\s*corename\s*=\s*"?([^"\n]*)"?', t)
+    flag = re.search(r'(?m)^\s*cheats\s*=\s*"?([a-z]*)', t)
+    return (name.group(1).strip() if name else ''), (None if not flag else flag.group(1) == 'true')
+
+
+def hardcore():
+    lines = (read(ROCKNIX_SETTINGS) or '').splitlines()
+    v = ''
+    for ln in lines:
+        if ln.startswith('global.retroachievements.hardcore='):
+            v = ln.split('=', 1)[1]
+    return v == '1'
+
+
+# ---- one game's cheats in one emulator ---------------------------------------------------------------------------
+class Game:
+    def __init__(self, system, rom, emu, core):
+        self.system, self.rom, self.emu, self.core = system, rom, emu, core
+        self.base = rom_base(rom)
+        self.kind, self.file, self.source, self.why = 'none', '', '', ''
+        self.label = LABELS.get(emu, emu)
+        self.db = os.path.join(CHEAT_DB, DB_DIRS[system]) if system in DB_DIRS else ''
+        self.user = os.path.join(ROMS, 'cheats', system)
+        if emu == 'retroarch':
+            name, ok = core_info(core)
+            self.label = 'RetroArch (%s)' % (name or core)
+            if ok is False:
+                self.why = 'core'
+            elif name:
+                self.kind, self.file = 'ra', os.path.join(CHEAT_DB, name, self.base + '.cht')
+        elif emu == 'bananads':
+            self.kind, self.file = 'mch', os.path.join(BANANADS_DATA, 'cheats', self.base + '.mch')
+        elif emu == 'drastic':
+            self.kind, self.file = 'dra', os.path.join(DRASTIC_DIR, 'cheats', self.base + '.cht')
+        elif emu in ('azaharplus', 'azahar'):
+            self.tid = title_id(rom)
+            if self.tid:
+                self.kind = 'gw'
+                d = os.path.join(AZP_USER, 'cheats') if emu == 'azaharplus' else os.path.join(AZAHAR_DIR, 'cheats')
+                self.file = os.path.join(d, self.tid + '.txt')
+            else:
+                self.why = 'title'
+        else:
+            self.why = 'emulator'
+
+    # the list's source: the emulator's own file, else the user's, else the database
+    def text(self):
+        if self.kind == 'none':
+            return None
+        t = read(self.file)
+        if t is not None:
+            self.source = self.file
+            return t
+        if self.kind == 'gw':
+            for p in (os.path.join(ROMS, 'cheats', self.tid + '.txt'), os.path.join(self.user, self.tid + '.txt')):
+                t = read(p)
+                if t is not None:
+                    self.source = p
+                    return t
+            self.source = AZP_BUILTIN if self.emu == 'azaharplus' else ''
+            return ''
+        for d in (self.user, self.db):
+            p = find_named(self.base, d) if d else ''
+            if p:
+                self.source = p
+                return read(p) or ''
+        return None
+
+    def entries(self):
+        t = self.text()
+        if t is None:
+            return []
+        if self.kind == 'ra':
+            return cht_entries(t)
+        if self.kind in ('mch', 'dra'):
+            if self.source == self.file:
+                return mch_entries(t) if self.kind == 'mch' else dra_entries(t)
+            return [{'id': i, 'section': s, 'name': n, 'on': on} for i, (n, _, on, s) in enumerate(ds_codes(t))]
+        cheats = gw_merged(gw_parse(t), azp_builtin(self.tid) if self.emu == 'azaharplus' else [])
+        return [{'id': i, 'section': 'Built in' if c['builtin'] else '', 'name': c['name'], 'on': c['on']}
+                for i, c in enumerate(cheats)]
+
+    def mode(self):
+        if self.kind == 'none':
+            return 'none'
+        if self.kind in ('ra', 'mch') or (self.kind == 'gw' and self.emu == 'azaharplus'):
+            return 'live'
+        return 'restart'
+
+    # the emulator's own file, made from the source the first time
+    def own_text(self):
+        t = read(self.file)
+        if t is not None:
+            return t
+        t = self.text()
+        if t is None:
+            raise ValueError('no cheats for this game')
+        if self.kind == 'ra':
+            return t
+        if self.kind == 'mch':
+            return mch_from(ds_codes(t))
+        if self.kind == 'dra':
+            return dra_from(ds_codes(t))
+        return t
+
+    def write(self, ident, on):
+        if self.kind == 'gw':
+            t = self.own_text()
+            cheats = gw_merged(gw_parse(t), azp_builtin(self.tid) if self.emu == 'azaharplus' else [])
+            if not 0 <= ident < len(cheats):
+                raise ValueError('no cheat %d' % ident)
+            cheats[ident]['on'] = on
+            write_atomic(self.file, gw_text(cheats))
+            return
+        t = self.own_text()
+        if self.kind == 'ra':
+            t = cht_set(t, ident, on)
+        elif self.kind == 'mch':
+            t = mch_set(t, ident, on)
+        else:
+            t = dra_set(t, ident, on)
+        write_atomic(self.file, t)
+
+    def offer(self):
+        """another emulator of this system that can take cheats: (emulator/core, label)"""
+        try:
+            ro = rocknix_options()
+            for e, c, _ in ro.system_emulators(self.system):
+                if (e, c) == (self.emu, self.core):
+                    continue
+                g = Game(self.system, self.rom, e, c)
+                if g.kind != 'none' and g.entries():
+                    return '%s/%s' % (e, c), g.label
+        except Exception:  # noqa: BLE001
+            pass
+        return '', ''
+
+
+# ---- this session -------------------------------------------------------------------------------------------------
+def state():
+    return kv_file(STATE)
+
+
+def put_state(**kw):
+    s = state()
+    s.update({k: str(v) for k, v in kw.items()})
+    try:
+        write_atomic(STATE, ''.join('%s=%s\n' % kv for kv in s.items()))
+    except OSError:
+        pass
+
+
+def safety(g):
+    """the one save state of the session before its first cheat goes on: True made (or made before), False failed"""
+    s = state()
+    if s.get('rom') == g.rom and s.get('safety') in ('done', 'none'):
+        return True
+    if not os.access(GAME_CTL, os.X_OK):
+        put_state(rom=g.rom, safety='none')
+        return True
+    r = subprocess.run([GAME_CTL, 'save', 'cheats'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if r.returncode in (0, 3):  # (3: the emulator can't save states)
+        put_state(rom=g.rom, safety='done' if r.returncode == 0 else 'none')
+        return True
+    return False
+
+
+class RetroArch:
+    """RetroArch's network commands, each press kept apart from the next (see the top)"""
+
+    def __init__(self):
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(('127.0.0.1', 0))
+        self.s.settimeout(1.0)
+        self.to = ('127.0.0.1', RA_PORT)
+
+    def ask(self):
+        self.s.sendto(b'VERSION', self.to)
+        while True:
+            d, _ = self.s.recvfrom(4096)
+            if d:
+                return
+
+    def press(self, cmd):
+        self.s.sendto(cmd.encode(), self.to)
+        self.ask()          # (the press's poll, or a later one, has gone by)
+        time.sleep(RA_GAP)
+        self.ask()          # (a poll with no press in it: the next is a new press)
+
+
+def ra_live(g, ident):
+    s = state()
+    # (RetroArch's list is the one it loaded as the game started: prepare kept its length; none, a file made since)
+    try:
+        n = int(s.get('loaded', '0') or 0) if s.get('rom') == g.rom else 0
+    except ValueError:
+        n = 0
+    if n <= 0 or ident >= n:
+        return 'restart'
+    ptr = int(s.get('ptr', '0') or 0)
+    fwd, back = (ident - ptr) % n, (ptr - ident) % n
+    try:
+        ra = RetroArch()
+        if fwd <= back:
+            for _ in range(fwd):
+                ra.press('CHEAT_INDEX_PLUS')
+                ptr = (ptr + 1) % n
+                put_state(rom=g.rom, ptr=ptr)
+        else:
+            for _ in range(back):
+                ra.press('CHEAT_INDEX_MINUS')
+                ptr = (ptr - 1) % n
+                put_state(rom=g.rom, ptr=ptr)
+        ra.press('CHEAT_TOGGLE')
+    except OSError:
+        return 'failed retroarch'
+    return 'live'
+
+
+def cht_entries_all(text):
+    """every index RetroArch loaded (headings too)"""
+    e, count = parse_cht(text)
+    return list(range(count if count is not None else (max(e) + 1 if e else 0)))
+
+
+def pid_named(pidfile, comm):
+    try:
+        pid = int((read(pidfile) or '').split()[0])
+    except (ValueError, IndexError):
+        return 0
+    return pid if (read('/proc/%d/comm' % pid) or '').strip() == comm else 0
+
+
+def catches(pid, sig):
+    """whether the process handles sig (its SigCgt mask): an emulator without the handler would be ended by it"""
+    for ln in (read('/proc/%d/status' % pid) or '').splitlines():
+        if ln.startswith('SigCgt:'):
+            try:
+                return bool(int(ln.split()[1], 16) >> (sig - 1) & 1)
+            except (ValueError, IndexError):
+                return False
+    return False
+
+
+def bananads_pid():
+    for p in os.listdir('/proc'):
+        if p.isdigit() and (read('/proc/%s/comm' % p) or '').strip() == 'bananads':
+            return int(p)
+    return 0
+
+
+def set_one(g, ident, on):
+    rows = {r['id']: r for r in g.entries()}
+    if ident not in rows:
+        return 'failed no such cheat'
+    live = running(g.rom, g.emu)
+    if on and live and not safety(g):
+        return 'failed safety state'
+    g.write(ident, on)
+    if not live:
+        return 'kept'
+    if g.kind == 'ra':
+        return ra_live(g, ident)
+    if g.kind == 'mch':
+        pid = bananads_pid()
+        return 'live' if pid and catches(pid, signal.SIGUSR2) and not os.kill(pid, signal.SIGUSR2) else 'restart'
+    if g.kind == 'gw' and g.emu == 'azaharplus':
+        pid = pid_named(os.path.join(RUN, 'azaharplus.pid'), 'azahar')
+        return 'live' if pid and catches(pid, signal.SIGUSR2) and not os.kill(pid, signal.SIGUSR2) else 'restart'
+    return 'restart'
+
+
+def ra_apply_after_load():
+    """RetroArch applies the cheats that are on when it loads a game (ROCKNIX's default is off; nothing else writes it)"""
+    t = read(RA_CFG)
+    if t is None:
+        return
+    line = 'apply_cheats_after_load = "true"'
+    if re.search(r'(?m)^\s*apply_cheats_after_load\s*=\s*"true"\s*$', t):
+        return
+    if re.search(r'(?m)^\s*apply_cheats_after_load\s*=', t):
+        t = re.sub(r'(?m)^\s*apply_cheats_after_load\s*=.*$', line, t)
+    else:
+        t = t + ('' if t.endswith('\n') or not t else '\n') + line + '\n'
+    write_atomic(RA_CFG, t)
+
+
+def prepare(g):
+    put_state(rom=g.rom, ptr=0, safety='', loaded=0)
+    if g.kind == 'ra':
+        if not os.path.exists(g.file):
+            t = g.text()
+            if t:  # (the database's list as the game's own: RetroArch loads it, so a live change has its indexes)
+                write_atomic(g.file, t)
+        if os.path.exists(g.file):
+            ra_apply_after_load()
+            put_state(loaded=len(cht_entries_all(read(g.file))))
+    elif g.kind == 'gw' and not os.path.exists(g.file):
+        t = g.text()
+        if t and g.source != AZP_BUILTIN:  # (the user's roms/cheats/<title ID>.txt)
+            write_atomic(g.file, t)
+
+
+def main(a):
+    if len(a) < 3 or a[0] not in ('caps', 'list', 'set', 'alloff', 'prepare'):
+        sys.exit('usage: banana-cheats caps|list|set|alloff|prepare <system> <rom> ...')
+    cmd, system, rom = a[0], a[1], a[2]
+    rest = a[3:]
+    if cmd == 'set':
+        if len(rest) < 2:
+            sys.exit('usage: banana-cheats set <system> <rom> <id> <0|1> [<emulator> <core>]')
+        ident, on, rest = int(rest[0]), rest[1] == '1', rest[2:]
+    emu, core = (rest[0], rest[1] if len(rest) > 1 else '') if rest else resolve(system, rom)
+    g = Game(system, rom, emu, core)
+    if cmd == 'prepare':
+        prepare(g)
+        return
+    rows = g.entries()
+    mode = g.mode()
+    if cmd == 'caps':
+        out('%s %d %d' % (mode, len(rows), sum(1 for r in rows if r['on'])))
+    elif cmd == 'list':
+        out('#mode\t' + mode)
+        out('#emulator\t' + g.label)
+        out('#source\t' + g.source)
+        out('#file\t' + g.file)
+        out('#running\t' + ('1' if running(rom, emu) else '0'))
+        if g.why:
+            out('#why\t' + g.why)
+        if emu == 'retroarch' and hardcore():
+            out('#hardcore\t1')
+        if mode == 'none':
+            o, label = g.offer()
+            if o:
+                out('#offer\t%s\t%s' % (o, label))
+        for r in rows:
+            out('%d\t%s\t%s\t%d' % (r['id'], r['section'].replace('\t', ' '), r['name'].replace('\t', ' '),
+                                    1 if r['on'] else 0))
+    elif cmd == 'set':
+        try:
+            out(set_one(g, ident, on))
+        except (OSError, ValueError) as e:
+            out('failed %s' % e)
+    elif cmd == 'alloff':
+        res = 'kept'
+        for r in rows:
+            if r['on']:
+                try:
+                    res = set_one(g, r['id'], False)
+                except (OSError, ValueError) as e:
+                    res = 'failed %s' % e
+                if res.startswith('failed'):
+                    break
+        out(res)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

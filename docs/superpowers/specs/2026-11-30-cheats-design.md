@@ -1,6 +1,7 @@
 # Thor: cheats for every emulator, one Cheats page
 
-Status: design, 2026-11-30 (waiting for the owner's approval; nothing is built). Branch `thor/cheats` (~/bl-thor-cheats).
+Status: APPROVED 2026-11-30 (approach A; decisions below). Branch `thor/cheats` (~/bl-thor-cheats). Plan:
+`docs/superpowers/plans/2026-11-30-cheats.md`.
 
 ## Intent
 
@@ -185,16 +186,22 @@ Entry points:
   and both panels grabbed (DSI-2 only with no game running).
 - The owner's games only read-only for the final check (e.g. Emerald's list shows). No cheat is applied to their saves.
 
-## Questions only the owner can answer
+## Decided (2026-11-30)
 
-1. **3DS cheats source:** the card has no 3DS database. Should BananaOS ship a small one (a community 3DS Gateway
-   collection, a few MB, license to be checked), download one from a "Get cheats" row when asked, or only use files you
-   add? Also: the Pokémon Y file in `roms/cheats/`. Should AzaharPlus pick up `roms/cheats/` too, as your folder for
-   cheat files?
-2. **Scope of v1:** RetroArch + BananaDS + DraStic + AzaharPlus first (all your DS/GBA/3DS games), PPSSPP/Dolphin/
-   DuckStation after?
-3. **Safety state:** a save state "before cheats" automatically when the first cheat is turned on in a session, yes/no?
-4. **DraStic in-game:** "Restart game" (save state -> relaunch -> load state, a few seconds) or just "Open DraStic's
-   menu"? Or both?
-5. **Approach A** (the emulators' own files are the record), or B (BananaOS's own list that follows the game across
-   emulators)?
+The owner, through the coordinator:
+1. **3DS cheats: download on request** from a public collection, with its license checked first; nothing bundled.
+   AzaharPlus also reading `roms/cheats/` is fine (the coordinator's call).
+   **Found after the decision (sent to the coordinator for the owner):** AzaharPlus already has a 3DS cheat list built in
+   (`cheats_json` in `src/core/cheats/gateway_cheat.cpp`, part of its GPL-3.0 source, about 2 MB). The owner's
+   `roms/cheats/000400000011C500.txt` is one of those cheats turned on (`*azaharplus_built_in`). So v1 lists the
+   built-in cheats (extracted from the AzaharPlus source into `cheats-builtin.json` beside the bundle) with no
+   download. "Download more" stays open until the owner has seen the built-in list.
+2. **v1 = RetroArch + BananaDS + AzaharPlus + DraStic.** PPSSPP, Dolphin and DuckStation come in a second round.
+3. **Yes: one automatic save state** before the first cheat goes on in a session.
+4. **DraStic: "Restart game for me"**: save a state, relaunch with the cheats, load the state.
+5. **Approach A** (the emulators' own files are the record): the coordinator's call, which the owner may overrule.
+
+Interface with the in-game menu (thor/ingame-menu, tabbed menu B): the menu shows a Cheats tab and opens
+`Settings::openCheats(romPath, rxSystem, emu, core)`. `banana-cheats caps` tells it whether there is anything to show.
+For BananaDS games (its own VT, which banana-ui can't draw over) the in-game page is BananaDS's own Cheats page. It uses
+the same `.mch` file, so both stay the same.

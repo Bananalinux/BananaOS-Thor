@@ -505,6 +505,19 @@ shots; "static load" = mean luminance of the darker of the two (a proxy for wear
 | Thor bottom: static bright | 12.5 % | **2.6 %** |
 | Thor bottom: static load | 13.1 % | **6.1 %** |
 
+**v4** (full-bleed hero with a screenshot, same method; `burn5` shots):
+
+| Screen | v4 active | v4 after 20 s idle |
+|---|---|---|
+| Thor top: static bright | 10.5 % | **1.7 %** |
+| Thor top: static load | 15.9 % | **9.4 %** |
+| Thor bottom: static bright | 12.3 % | **2.3 %** |
+| Thor bottom: static load | 12.1 % | **6.2 %** |
+
+Full-bleed media raises the top screen's load: 9.4 % idle against v3's 5.0 %. The idle dim is the mitigation.
+Recommended with E10: dim media to 35 % (not 50 %) when idle, and let the screensaver take over after 60 s as it
+does now.
+
 The idle policy halves the wear rate of whatever stays on screen, and the drift spreads its edges. The remaining lit
 pixels on the bottom are the dimmed covers and the focus ring, which move with the selection.
 

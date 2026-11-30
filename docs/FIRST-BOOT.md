@@ -85,7 +85,7 @@ Send those files back and say what you saw. Some cases:
   something other than exFAT?).
 - **After an update, the version before is back**: the new version's menu didn't come up in two boots, and the
   third went back by itself. `updates.log` says so; `banana-ui.log.1`, `boot.txt` and `dmesg.1.txt` (from the boot
-  before) say why. The update package is still in `banana/updates/`, so it can be tried again once fixed.
+  before) say why.
 - **Slow wake from sleep**: set `sleep_debug = yes` in `banana/bananad.conf`, sleep and wake a few times, and send
   `sleep.log` and `sleep-devices.log`: they show which part of the handheld takes the time.
 

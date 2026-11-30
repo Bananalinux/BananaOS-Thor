@@ -1,0 +1,57 @@
+From abb49f51f5ce5b379855d705d023780b0a57ae7c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:53:54 +0000
+Subject: [PATCH] BR-07: the Thor defconfig says which Bluetooth codecs it has
+
+The Thor defconfig's Bluetooth comments promised bluez-alsa, aptX/aptX HD
+(libopenaptx), LDAC and FastStream, but the Thor builds none of them: its
+headphones go through PipeWire, built with SBC and Opus (Buildroot
+2026.02's pipewire.mk switches only Opus, AAC and LC3; LDAC is meson
+"auto"). The comments now say what is built: PipeWire with SBC (SBC-XQ
+and FastStream are in its SBC plugin) and Opus; no LDAC unless ldacbt is
+built first; no aptX, since PipeWire's needs libfreeaptx, which Buildroot
+doesn't package (verify-06.md's addition).
+
+Comment-only. The optional LDAC enablement (external.mk forcing
+-Dbluez5-codec-ldac=enabled after ldacbt) is not added: it needs a Thor
+with LDAC headphones to confirm, and verify-06.md notes its order-only
+prerequisite doesn't reach pipewire's staging under per-package dirs.
+
+Tested: make banana_thor_defconfig with Buildroot 2026.02.3 keeps every
+defconfig line (CI's check).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ buildroot/configs/banana_thor_defconfig | 11 +++++------
+ 1 file changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/buildroot/configs/banana_thor_defconfig b/buildroot/configs/banana_thor_defconfig
+index a66110d..b75cedc 100644
+--- a/buildroot/configs/banana_thor_defconfig
++++ b/buildroot/configs/banana_thor_defconfig
+@@ -141,16 +141,15 @@ BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+ BR2_PACKAGE_WPA_SUPPLICANT_AUTOSCAN=y
+ BR2_PACKAGE_KSMBD_TOOLS=y
+ # Bluetooth (Settings > Network > Bluetooth, usr/libexec/banana/bluetooth): BlueZ's bluetoothd with its input plugins
+-# for controllers (classic HID, and HoG for Bluetooth LE pads), bluetoothctl to drive it, and bluez-alsa for
+-# headphones and speakers (A2DP, SBC) as an ALSA device, there being no sound server. D-Bus comes with them.
++# for controllers (classic HID, and HoG for Bluetooth LE pads) and bluetoothctl to drive it. D-Bus comes with them.
+ BR2_PACKAGE_BLUEZ5_UTILS=y
+ BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
+ BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y
+ BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG=y
+-# (no bluez-alsa: Bluetooth headphones are PipeWire's)
+-# its codecs past SBC (the bluetooth script picks among them by Settings > Network > Bluetooth audio): aptX and
+-# aptX HD (libopenaptx, GPL-3.0+), LDAC (Sony's AOSP encoder, Apache-2.0; package/ldacbt) and FastStream (external.mk).
+-# No AAC: fdk-aac's licence grants no patent rights and can't be combined with libopenaptx's GPL-3.0.
++# (no bluez-alsa: Bluetooth headphones and speakers are PipeWire's, with SBC (and SBC-XQ and FastStream, in its SBC
++# plugin) and Opus. Buildroot 2026.02's pipewire.mk has switches only for Opus, AAC and LC3: no LDAC unless ldacbt is
++# built first (meson "auto"), and no aptX (PipeWire's needs libfreeaptx, which Buildroot doesn't package). Settings >
++# Bluetooth audio's "Best quality" is SBC-XQ here. BR-07)
+ BR2_PACKAGE_DROPBEAR=y
+ # BR2_PACKAGE_DROPBEAR_CLIENT is not set
+ BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
+-- 
+2.43.0
+

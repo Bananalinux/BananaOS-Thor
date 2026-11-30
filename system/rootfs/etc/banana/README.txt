@@ -24,8 +24,10 @@ options there: banana/settings.conf's files_* lines.
 
 File sharing: Settings > Network > File sharing puts this card on the network (\\<address>\banana in Windows,
 smb://<address>/banana on a Mac), so games can be copied in over Wi-Fi. It asks for a name and a password:
-name banana, password linux, until you change them in Settings > Network > File sharing > Sharing name and password (Sharing
-login > Guest: no password, only on a network you trust). The second SD card, while it's in, is \\<address>\sd2.
+name banana, and a password made for this card the first time sharing starts (shown in Settings > Network > File
+sharing, kept in banana/accounts.conf), until you change them in Settings > Network > File sharing > Sharing name and
+password (Sharing login > Guest: no password, only on a network you trust). Anyone who can open the share can change
+what the handheld runs: share only on networks you trust. The second SD card, while it's in, is \\<address>\sd2.
 DS saves from ROCKNIX beside the games (roms/nds/<game>.dsv) are taken when a game starts here and BananaOS has no save
 for it yet (so a save you delete here comes back from that file; delete or rename the .dsv too).
 

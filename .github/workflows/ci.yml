@@ -80,6 +80,8 @@ jobs:
         run: |
           sh android/launcher/tests/run.sh
           sh android/system/hwd/tests/hwd-test.sh
+      - name: The Thor image job's ROCKNIX checkout isn't this repository's own rocknix/
+        run: "! grep -nE 'clone .*ROCKNIX/distribution rocknix$|rocknix-banana.sh rocknix |cd rocknix &&|path: rocknix/(sources|release)' .github/workflows/ci.yml | grep -v 'grep -nE'"
       - name: Shell scripts parse
         run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env rocknix/sideload/banana-ns rocknix/sideload/099-banana rocknix/sideload/banana-kit-apply rocknix/packages/ui/banana-frontend/sources/rocknix-device rocknix/packages/ui/banana-frontend/sources/rocknix-frontend rocknix/packages/ui/banana-frontend/sources/start_banana.sh && sh system/tests/shell-parse-test.sh
       - name: Buildroot defconfigs keep every option
@@ -171,30 +173,31 @@ jobs:
       - name: ROCKNIX at the pin
         run: |
           c=$(sed -n 's/^commit=//p' rocknix/ROCKNIX)
-          git clone --filter=blob:none https://github.com/ROCKNIX/distribution rocknix
-          git -C rocknix checkout "$c"
+          # (not ./rocknix: that is this repository's own folder)
+          git clone --filter=blob:none https://github.com/ROCKNIX/distribution rocknix-dist
+          git -C rocknix-dist checkout "$c"
       - name: BananaOS into it
-        run: sh tools/rocknix-banana.sh rocknix SM8550
+        run: sh tools/rocknix-banana.sh rocknix-dist SM8550
       - name: Restore ROCKNIX's downloads
         uses: actions/cache/restore@v4
         with:
-          path: rocknix/sources
+          path: rocknix-dist/sources
           key: rocknix-sources-${{ hashFiles('rocknix/ROCKNIX', 'rocknix/packages/**') }}
           restore-keys: rocknix-sources-
       - name: Build (ROCKNIX's make docker-SM8550)
-        run: cd rocknix && make docker-SM8550
+        run: cd rocknix-dist && make docker-SM8550
       - name: Save ROCKNIX's downloads
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: rocknix/sources
+          path: rocknix-dist/sources
           key: rocknix-sources-${{ hashFiles('rocknix/ROCKNIX', 'rocknix/packages/**') }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: banana-thor-rocknix
           path: |
-            rocknix/release/*.img.gz
-            rocknix/release/*.tar
+            rocknix-dist/release/*.img.gz
+            rocknix-dist/release/*.tar
           if-no-files-found: error
 
   # the whole image booted in QEMU: the first boot makes the data partition, the menu comes up on both panels, a

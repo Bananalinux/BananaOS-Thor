@@ -84,6 +84,27 @@ jobs:
         run: "! grep -nE 'clone .*ROCKNIX/distribution rocknix$|rocknix-banana.sh rocknix |cd rocknix &&|path: rocknix/(sources|release)' .github/workflows/ci.yml | grep -v 'grep -nE'"
       - name: Shell scripts parse
         run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env rocknix/sideload/banana-ns rocknix/sideload/099-banana rocknix/sideload/banana-kit-apply rocknix/packages/ui/banana-frontend/sources/rocknix-device rocknix/packages/ui/banana-frontend/sources/rocknix-frontend rocknix/packages/ui/banana-frontend/sources/start_banana.sh && sh system/tests/shell-parse-test.sh
+      - name: The AYN Thor's kernel (ROCKNIX's patches and Banana's apply, the fragments hold, the device tree compiles)
+        run: |
+          sudo apt-get install -y flex bison bc
+          v=$(sed -n 's/^linux=//p' buildroot/board/thor/ROCKNIX); s=$(sed -n 's/^linux_sha256=//p' buildroot/board/thor/ROCKNIX)
+          curl -fsSLo /tmp/k.tar.xz https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$v.tar.xz
+          echo "$s  /tmp/k.tar.xz" | sha256sum -c
+          mkdir /tmp/k && tar -xJf /tmp/k.tar.xz -C /tmp/k --strip-components=1 && cd /tmp/k
+          B=$GITHUB_WORKSPACE/buildroot/board
+          for p in $(ls $B/thor/linux-patches/*.patch | LC_ALL=C sort) $(ls $B/thor/linux-patches-banana/*.patch | LC_ALL=C sort); do
+            patch -p1 -N --no-backup-if-mismatch -s < $p > /dev/null || { echo "FAILED $p"; exit 1; }; done
+          K="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
+          cp $B/thor/linux-rocknix.config .config
+          ARCH=arm64 scripts/kconfig/merge_config.sh -m .config $B/rgds/linux-banana.fragment $B/thor/linux-thor.fragment
+          make $K olddefconfig
+          grep -hE '^CONFIG_|^# CONFIG_.* is not set' $B/thor/linux-thor.fragment | while IFS= read -r l; do
+            grep -qxF "$l" .config || { echo "not kept: $l"; exit 1; }; done
+          cp $B/thor/dts/* arch/arm64/boot/dts/qcom/
+          for p in $(ls $B/thor/dts-patches/*.patch 2>/dev/null | LC_ALL=C sort); do
+            patch -p1 -N -d arch/arm64/boot/dts/qcom < $p || exit 1; done
+          echo 'dtb-$(CONFIG_ARCH_QCOM) += qcs8550-ayn-thor.dtb' >> arch/arm64/boot/dts/qcom/Makefile
+          make $K qcom/qcs8550-ayn-thor.dtb
       - name: Buildroot defconfigs keep every option
         run: |
           git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot /tmp/br

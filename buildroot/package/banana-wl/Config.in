@@ -1,0 +1,31 @@
+config BR2_PACKAGE_BANANA_WL
+	bool "banana-wl"
+	depends on !BR2_STATIC_LIBS # wlroots
+	depends on BR2_TOOLCHAIN_HAS_THREADS # wlroots
+	depends on BR2_PACKAGE_HAS_LIBEGL # wlroots
+	depends on BR2_PACKAGE_HAS_LIBGLES # wlroots
+	depends on BR2_PACKAGE_HAS_LIBGBM # wlroots
+	depends on BR2_PACKAGE_HAS_UDEV # wlroots
+	select BR2_PACKAGE_WLROOTS
+	select BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	select BR2_PACKAGE_LIBXKBCOMMON
+	select BR2_PACKAGE_LIBINPUT
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_PIXMAN
+	select BR2_PACKAGE_XKEYBOARD_CONFIG # runtime: a real keyboard's keymap
+	help
+	  BananaOS's Wayland compositor for one program at a time
+	  (system/banana-wl): wlroots' scene graph and nothing else,
+	  no configuration, bar or IPC. usr/libexec/banana/run-wayland
+	  starts it around a program that draws through Wayland (the
+	  standalone emulators, the browser, Wine) on the AYN Thor's two
+	  panels: windows full screen on the top one, a second-screen
+	  window on the bottom one, the on-screen keyboard there, and it
+	  ends with the program. In place of sway-lite, which
+	  run-wayland still uses where banana-wl isn't installed.
+
+comment "banana-wl needs udev, EGL, OpenGL ES and GBM, a toolchain w/ threads, dynamic library"
+	depends on !BR2_PACKAGE_HAS_UDEV || !BR2_PACKAGE_HAS_LIBEGL || \
+		!BR2_PACKAGE_HAS_LIBGLES || !BR2_PACKAGE_HAS_LIBGBM || \
+		!BR2_TOOLCHAIN_HAS_THREADS || BR2_STATIC_LIBS

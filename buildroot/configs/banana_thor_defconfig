@@ -173,15 +173,18 @@ BR2_PACKAGE_MPG123=y
 
 # ---- the AYN Thor's own additions over the RG DS's build ----
 # A compositor only around a program that needs one (usr/libexec/banana/run-wayland: the standalone emulators with a
-# window of their own, the browser, Wine): sway with no bar or tray (package/sway-lite), libseat's own backend (the
-# menu runs as root: no seat daemon), and it is gone when the program ends. The menu itself and RetroArch draw on the
-# panels with no compositor.
+# window of their own, the browser, Wine): banana-wl (system/banana-wl: wlroots' scene graph with run-wayland's rules
+# built in, no configuration, bar or IPC), libseat's own backend (the menu runs as root: no seat daemon), and it is
+# gone when the program ends. The menu itself and RetroArch draw on the panels with no compositor.
+# (sway instead, as before: BR2_PACKAGE_SWAY_LITE=y and the BANANA_WL line out; run-wayland uses sway where there is
+# no /usr/bin/banana-wl. Both can be in the image: banana-wl is the one used, sway the fallback.)
 BR2_PACKAGE_WAYLAND=y
 BR2_PACKAGE_WLROOTS=y
 BR2_PACKAGE_SEATD=y
 BR2_PACKAGE_SEATD_BUILTIN=y
 # BR2_PACKAGE_SEATD_DAEMON is not set
-BR2_PACKAGE_SWAY_LITE=y
+BR2_PACKAGE_BANANA_WL=y
+# BR2_PACKAGE_SWAY_LITE is not set
 BR2_PACKAGE_SDL2_WAYLAND=y
 # the web browser (usr/libexec/banana/run-browser): WPE WebKit with Cog, its small launcher, on Wayland; an on-screen
 # keyboard for it on the bottom screen (package/wvkbd); fonts for the web

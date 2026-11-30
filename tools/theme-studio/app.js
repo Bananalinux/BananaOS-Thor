@@ -1336,7 +1336,7 @@
     }
     const grid = h("div", { class: "pgrid" });
     const sel = h("select");
-    [["640x480", "RG DS (640 × 480)"], ["1024x768", "RG DS Plus (1024 × 768)"]].forEach(function (o) {
+    [["640x480", "RG DS (640 × 480)"], ["1024x768", "RG DS Plus (1024 × 768)"], ["thor", "AYN Thor (1920 × 1080 + 1240 × 1080)"]].forEach(function (o) {
       const op = h("option", { value: o[0] }, o[1]); if (state.size === o[0]) op.setAttribute("selected", ""); sel.appendChild(op);
     });
     sel.onchange = () => { state.size = sel.value; if (liveOk()) restartLive(); else doServerPreview(); };
@@ -1463,10 +1463,16 @@
   const live = { top: null, bot: null, imgTop: null, imgBot: null, force: true, pushed: "", errText: null, errAt: 0, raf: 0 };
   const liveOk = () => !!(ENGINE && ENGINE.ready());
   function kick() { live.force = true; }
-  function sizeWH() { const m = /^(\d+)x(\d+)$/.exec(state.size) || [0, 640, 480]; return [+m[1], +m[2]]; }
+  // the canvas the menu draws in; the AYN Thor's is 1440x1080, staged in its own two screens (as banana-ui --size
+  // 1440x1080 --screens 1920x1080,1240x1080 with BANANA_BOARD=thor: a theme's "home": "tabs" is on there)
+  const THOR = { canvas: [1440, 1080], screens: [1920, 1080, 1240, 1080], board: "thor" };
+  function sizeWH() { if (state.size === "thor") return THOR.canvas; const m = /^(\d+)x(\d+)$/.exec(state.size) || [0, 640, 480]; return [+m[1], +m[2]]; }
+  function configureEngine() {
+    const wh = sizeWH(), thor = state.size === "thor";
+    ENGINE.configure(wh[0], wh[1], state.every, thor ? THOR.screens : null, thor ? THOR.board : "");
+  }
   function restartLive() {
-    const wh = sizeWH();
-    ENGINE.configure(wh[0], wh[1], state.every);
+    configureEngine();
     live.pushed = ""; pushTheme(false); renderPreview();
   }
   function setLibrary(every) {
@@ -1485,11 +1491,12 @@
   }
   function blit() {
     if (!live.top || !live.top.isConnected) return;
-    const W = ENGINE.W, H = ENGINE.H;
-    if (!live.imgTop || live.imgTop.width !== W || live.imgTop.height !== H) {
-      [live.top, live.bot].forEach((c) => { c.width = W; c.height = H; });
-      live.imgTop = live.top.getContext("2d").createImageData(W, H);
-      live.imgBot = live.bot.getContext("2d").createImageData(W, H);
+    const t = ENGINE.size(0), b = ENGINE.size(1);
+    if (!live.imgTop || live.imgTop.width !== t[0] || live.imgTop.height !== t[1] || live.imgBot.width !== b[0] || live.imgBot.height !== b[1]) {
+      live.top.width = t[0]; live.top.height = t[1]; live.bot.width = b[0]; live.bot.height = b[1];
+      live.top.style.aspectRatio = t[0] + " / " + t[1]; live.bot.style.aspectRatio = b[0] + " / " + b[1];	// (the Thor's aren't 4:3)
+      live.imgTop = live.top.getContext("2d").createImageData(t[0], t[1]);
+      live.imgBot = live.bot.getContext("2d").createImageData(b[0], b[1]);
     }
     live.top.getContext("2d").putImageData(ENGINE.pixels(0, live.imgTop), 0, 0);
     live.bot.getContext("2d").putImageData(ENGINE.pixels(1, live.imgBot), 0, 0);
@@ -1546,7 +1553,7 @@
         e.preventDefault(); press(b);
       });
       [live.top, live.bot].forEach(function (cv, screen) {
-        const at = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * ENGINE.W, (e.clientY - r.top) / r.height * ENGINE.H]; };
+        const at = (e) => { const r = cv.getBoundingClientRect(), wh = ENGINE.size(screen); return [(e.clientX - r.left) / r.width * wh[0], (e.clientY - r.top) / r.height * wh[1]]; };
         cv.addEventListener("pointerdown", (e) => { ds.focus(); const q = at(e); ENGINE.touch(screen, q[0], q[1], true); kick(); });
         cv.addEventListener("pointerup", (e) => { const q = at(e); ENGINE.touch(screen, q[0], q[1], false); kick(); });
       });
@@ -2116,7 +2123,7 @@
     renderPreview(); renderPreviewControls();
     ENGINE.load("wasm/banana-engine.js").then(function (ok) {
       if (ok) {
-        const wh = sizeWH(); ENGINE.configure(wh[0], wh[1], state.every);
+        configureEngine();
         live.pushed = ""; pushTheme(false);
         setStatus("the live preview is the menu's own engine", "ok");
       }

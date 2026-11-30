@@ -72,8 +72,18 @@ open(conf, "w", encoding="utf-8").write(re.sub(r"(?m)^folder = /usr/share/banana
 PY
 mkdir -p "$STAGE/rnds" "$STAGE/banana/fonts"
 (cd "$UI/assets/rnds" && cp -r fonts icons systems.cfg ./*.png "$STAGE/rnds/")
-# the Chinese font (7 MB) is only loaded when a language needs it, and the Studio has no language setting
-rm -f "$STAGE"/rnds/fonts/fusion-pixel-*.ttf
+# the fallback font (Fusion Pixel, 7 MB with its CJK): banana-ui reads it for the characters Pixelify Sans and Inter
+# lack (★, arrows, box drawing, Greek, Cyrillic...; Peel's "★ Fav"). The Studio has no language setting, so it keeps
+# only those, not the ideographs (~270 KB); without pyftsubset (pip install fonttools) they draw as boxes
+FP="$STAGE/rnds/fonts/fusion-pixel-12px-proportional-zh_hans.ttf"
+if command -v pyftsubset >/dev/null 2>&1; then
+    pyftsubset "$UI/assets/rnds/fonts/fusion-pixel-12px-proportional-zh_hans.ttf" \
+        --unicodes="U+0020-07FF,U+1E00-1EFF,U+2000-2BFF,U+3000-303F,U+FF00-FFEF" --output-file="$FP.sub"
+    mv "$FP.sub" "$FP"
+else
+    echo "pyftsubset isn't on PATH: no fallback font (★ and other symbols draw as boxes in the preview)" >&2
+    rm -f "$FP"
+fi
 cp "$UI"/assets/banana/fonts/*.ttf "$STAGE/banana/fonts/"
 cp "$UI"/assets/banana/*.png "$STAGE/banana/"
 

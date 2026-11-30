@@ -84,7 +84,8 @@ run bls switch a || bad "bls: back to a refused"
 
 # 6. banana-slot: a good apply puts slot b on trial from a (not the default for good); every entry gets panic=10;
 # Previous version to the running slot is no trial; the version beside the kernel
-trial() { tr -d '\000' < "$OUT/$1/boot/banana-trial" 2>/dev/null | tr '\n' ' '; }
+# (its banana_sum line, the hash banana-slot checks it by, aside)
+trial() { tr -d '\000' < "$OUT/$1/boot/banana-trial" 2>/dev/null | grep -v '^banana_sum=' | tr '\n' ' '; }
 card tr; P=$(pkg tr 0.5.3 x)
 run tr apply "$P" || bad "trial: the apply failed: $(cat "$OUT/tr/out")"
 [ "$(trial tr)" = "banana_trial=b banana_from=a banana_tries=0 " ] || bad "trial: after apply banana-trial is '$(trial tr)'"
@@ -109,9 +110,10 @@ run nosum apply "$P" && bad "nosum: apply without the root's hash succeeded"
 grep -q "doesn't list rootfs.squashfs" "$OUT/nosum/out" || bad "nosum: said $(cat "$OUT/nosum/out")"
 [ "$(cat "$OUT/nosum/boot/b/Image")" = kernel-b-old ] || bad "nosum: slot b's kernel was removed for a package that can't be checked"
 
-# 8. SYS-04 / BR-01, the AYN Thor's card: the BLS entry and the device-model device tree (dtbs/qcom/ as Banana's first
-# images have it, dtbs/ flat as ROCKNIX's) follow the slot that is made the default, apply and Previous version alike,
-# and the BLS version line with them (left alone for a slot with no VERSION file)
+# 8. SYS-04 / BR-01, the AYN Thor's card: the BLS entry follows the slot that is made the default, apply and Previous
+# version alike, and the BLS version line with it (left alone for a slot with no VERSION file). The device-model
+# device tree (dtbs/qcom/ as Banana's first images have it, dtbs/ flat as ROCKNIX's) is left alone (OpenABL v1.2 takes
+# the entry's own: docs/review/verify-06.md BR-01), unless hw.conf says HW_SLOT_DTBS=yes; then it follows too
 thor() {
     card "$1"; B=$OUT/$1/boot
     sed -e 's/@DTB@/qcs8550-ayn-thor/g' "$HERE/../buildroot/board/thor/extlinux.conf.in" > "$B/extlinux/extlinux.conf"
@@ -135,15 +137,30 @@ thor th; P=$(tpkg th 0.5.3); B=$OUT/th/boot; BLS=$B/loader/entries/banana.conf
 trun th switch b || bad "thor: switch to b refused: $(cat "$OUT/th/out")"
 grep -q '^version *0.5.2.2$' "$BLS" || bad "thor: a slot with no VERSION changed the version line: $(grep version "$BLS")"
 trun th apply "$P" || bad "thor: apply failed: $(cat "$OUT/th/out")"
-[ "$(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")$(cat "$B/dtbs/qcs8550-ayn-thor.dtb")" = thor-dtb-0.5.3thor-dtb-0.5.3 ] ||
-    bad "thor: after apply dtbs/ holds $(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb") / $(cat "$B/dtbs/qcs8550-ayn-thor.dtb")"
+[ "$(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")$(cat "$B/dtbs/qcs8550-ayn-thor.dtb")" = thor-dtb-a-oldthor-dtb-a-old ] ||
+    bad "thor: apply wrote dtbs/: $(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb") / $(cat "$B/dtbs/qcs8550-ayn-thor.dtb")"
 grep -q '^version *0.5.3$' "$BLS" || bad "thor: the BLS version line after apply: $(grep version "$BLS")"
 grep -q '^options .* panic=10$' "$BLS" || bad "thor: no panic=10 on the BLS options line"
 [ "$(grep -c '^devicetree */b/qcs8550-ayn-thor.dtb$' "$BLS")" = 1 ] || bad "thor: the BLS entry's devicetree isn't slot b's"
 trun th switch a || bad "thor: Previous version (switch a) refused"
+grep -q '^version *0.5.3$' "$BLS" || bad "thor: slot a has no VERSION, yet the version line changed: $(grep version "$BLS")"
+[ "$(grep -c '^devicetree */a/qcs8550-ayn-thor.dtb$' "$BLS")" = 1 ] || bad "thor: Previous version: the BLS devicetree isn't slot a's"
+# HW_SLOT_DTBS=yes: dtbs/ follows (apply and Previous version)
+echo HW_SLOT_DTBS=yes > "$OUT/th/hw.conf"
+trun th switch b || bad "thor: switch b with HW_SLOT_DTBS=yes refused: $(cat "$OUT/th/out")"
+[ "$(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")$(cat "$B/dtbs/qcs8550-ayn-thor.dtb")" = thor-dtb-0.5.3thor-dtb-0.5.3 ] ||
+    bad "thor: HW_SLOT_DTBS=yes: dtbs/ holds $(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb") / $(cat "$B/dtbs/qcs8550-ayn-thor.dtb")"
+trun th switch a || bad "thor: Previous version (switch a) refused"
 [ "$(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")$(cat "$B/dtbs/qcs8550-ayn-thor.dtb")" = thor-dtb-a-oldthor-dtb-a-old ] ||
     bad "thor: Previous version left dtbs/ on the new device tree: $(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")"
-grep -q '^version *0.5.3$' "$BLS" || bad "thor: slot a has no VERSION, yet the version line changed: $(grep version "$BLS")"
+
+# 9. SL-11, the AYN Thor's card: a switch cut between the BLS entry (b) and extlinux.conf (still a). OpenABL boots the
+# BLS entry, so a second apply must treat b as the default: a moved back to first, never b's root written under it
+thor cut; P=$(tpkg cut 0.5.3); B=$OUT/cut/boot; BLS=$B/loader/entries/banana.conf
+sed -i -e 's|/a/|/b/|' -e 's|banana-root-a|banana-root-b|' "$BLS"
+DD_FAIL=1 trun cut apply "$P" && bad "cut: the cut-off apply reported success"
+grep -q 'banana-root-a' "$BLS" || bad "cut: a cut-off apply left the BLS entry on the half-written slot b"
+trun cut status; grep -q '^running: a, default: a$' "$OUT/cut/out" || bad "cut: status says $(head -n 1 "$OUT/cut/out")"
 
 [ $fails = 0 ] && echo "update-apply: all passed ($SH)"
 exit $((fails > 0))

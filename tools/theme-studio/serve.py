@@ -129,6 +129,13 @@ def render(theme_text, script, size, assets=None):
     if not ensure_engine():
         return {"error": _ready["detail"] or "the engine isn't built"}
     ensure_fixture()
+    # "thor": the AYN Thor's two screens, its 1440x1080 canvas staged in them, and its board ("home": "tabs" on)
+    env = {k: v for k, v in os.environ.items() if k != "BANANA_BOARD"}
+    screens = []
+    if size == "thor":
+        size, screens, env["BANANA_BOARD"] = "1440x1080", ["--screens", "1920x1080,1240x1080"], "thor"
+    elif not re.fullmatch(r"\d{2,4}x\d{2,4}", str(size)):
+        return {"error": "the size is WxH (640x480, 1024x768) or thor"}
     work = Path(tempfile.mkdtemp(prefix="banana-studio-"))
     try:
         theme_path = work / "theme.json"
@@ -138,9 +145,9 @@ def render(theme_text, script, size, assets=None):
         cmd = [str(ENGINE), "--headless", str(prefix), "--size", size,
                "--assets", str(UI / "assets" / "rnds"), "--banana", str(UI / "assets" / "banana"),
                "--systems", str(SYSTEMS), "--roms", str(FIXTURE / "roms"), "--data", str(FIXTURE / "data"),
-               "--theme", str(theme_path), "--script", script]
+               "--theme", str(theme_path), "--script", script] + screens
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
         except subprocess.TimeoutExpired:
             return {"error": "the engine took too long (60 s)"}
         log = (proc.stdout or "") + (proc.stderr or "")
@@ -330,7 +337,7 @@ def main():
     ap = argparse.ArgumentParser(description="Banana Theme Studio preview server")
     ap.add_argument("--port", type=int, default=8777)
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--size", default="640x480", help="640x480 (RG DS) or 1024x768 (RG DS Plus)")
+    ap.add_argument("--size", default="640x480", help="unused: the editor picks the size (640x480 RG DS, 1024x768 RG DS Plus, thor)")
     ap.add_argument("--no-build", action="store_true", help="don't try to build ui/banana-ui")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--themes-dir", default=None,

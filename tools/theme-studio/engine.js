@@ -19,6 +19,8 @@
     detail: "",
     build: null,				// { built, commit, sources } from wasm/build.sh
     W: 640, H: 480, every: false,
+    screens: null,				// [w0, h0, w1, h1]: each screen its own shape (the AYN Thor), else both W x H
+    board: "",					// "thor": the handheld the theme is loaded for ("home": "tabs")
     M: null, api: null,
     stderr: [],					// "banana-ui: theme: ..." lines theme.cpp printed since the last load
 
@@ -47,8 +49,14 @@
               host: c("bt_host", null, ["number", "number", "number", "number", "number"]), online: c("bt_online", null, ["number"]),
               errors: c("bt_errors", "string", []), script: c("bt_script", "string", ["string"]), cues: c("bt_cues", "string", []),
               evaluate: c("bt_eval", "string", ["string"]),
+              // (an engine built before the AYN Thor's two screens has none of these: both screens are W x H)
+              screens: M._bt_screens ? c("bt_screens", "number", ["number", "number", "number", "number"]) : null,
+              screenWidth: M._bt_screenWidth ? c("bt_screenWidth", "number", ["number"]) : null,
+              screenHeight: M._bt_screenHeight ? c("bt_screenHeight", "number", ["number"]) : null,
+              board: M._bt_board ? c("bt_board", null, ["string"]) : null,
             };
             self.api.init(self.W, self.H, self.every ? 1 : 0);
+            self.applyShape();
             self.applyHost();
             self.state = "ready";
             resolve(true);
@@ -69,11 +77,24 @@
 
     // the panels' size and the library (false: fixture.sh's, the one serve.py's previews use; true: a game for
     // every system in systems.conf). The theme is loaded again by the caller
-    configure(w, h, every) {
+    // screens: [w0, h0, w1, h1] when each screen has its own shape (the AYN Thor's 1920x1080 and 1240x1080, w x h the
+    // canvas staged in them: 1440x1080); board: "thor" turns a theme's "home": "tabs" on
+    configure(w, h, every, screens, board) {
       this.W = w; this.H = h; this.every = !!every;
+      this.screens = screens || null; this.board = board || "";
       if (!this.ready()) return;
       this.api.init(w, h, every ? 1 : 0);
+      this.applyShape();
       this.applyHost();
+    },
+    applyShape() {
+      if (this.api.board) this.api.board(this.board);
+      if (this.screens && this.api.screens) this.api.screens(this.screens[0], this.screens[1], this.screens[2], this.screens[3]);
+    },
+    // a screen's size in px: [w, h]
+    size(screen) {
+      if (!this.ready() || !this.api.screenWidth) return [this.W, this.H];
+      return [this.api.screenWidth(screen ? 1 : 0), this.api.screenHeight(screen ? 1 : 0)];
     },
     hostOpts: { battery: 76, charging: false, twelveHour: false, motion: true, batteryText: false, online: true },
     setHost(o) { Object.assign(this.hostOpts, o || {}); if (this.ready()) this.applyHost(); },
@@ -113,9 +134,9 @@
 
     // one step at now (ms): true when the screens changed
     frame(now, force) { return this.ready() && this.api.frame(now, force ? 1 : 0) === 1; },
-    // a screen's pixels into an ImageData (W x H)
+    // a screen's pixels into an ImageData (its size(screen))
     pixels(screen, img) {
-      const p = this.api.pixels(screen) >> 2, n = this.W * this.H, src = this.M.HEAPU32;
+      const wh = this.size(screen), p = this.api.pixels(screen) >> 2, n = Math.min(wh[0] * wh[1], img.width * img.height), src = this.M.HEAPU32;
       const dst = new Uint32Array(img.data.buffer);
       for (let i = 0; i < n; i++) {
         const w = src[p + i];		// 0xXXRRGGBB -> RGBA bytes, i.e. 0xAABBGGRR little-endian
@@ -138,16 +159,16 @@
       if (!this.ready() || typeof document === "undefined") return [];
       const names = this.api.script(script);
       if (/^error/.test(names)) throw new Error(names.replace(/^error: /, ""));
-      const W = this.W, H = this.H, cv = document.createElement("canvas");
-      cv.width = W; cv.height = H;
-      const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), dst = new Uint32Array(img.data.buffer);
-      const shot = (file) => {
+      const shot = (file, screen) => {
+        const wh = this.size(screen), W = wh[0], H = wh[1], cv = document.createElement("canvas");
+        cv.width = W; cv.height = H;
+        const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), dst = new Uint32Array(img.data.buffer);
         const rgb = this.M.FS.readFile(file);
         for (let i = 0, j = 0; i < W * H; i++, j += 3) dst[i] = 0xff000000 | (rgb[j + 2] << 16) | (rgb[j + 1] << 8) | rgb[j];
         ctx.putImageData(img, 0, 0);
         return cv.toDataURL("image/png");
       };
-      return names.split("\n").filter(Boolean).map((n) => ({ name: n, top: shot("/out/" + n + "-top.rgb"), bot: shot("/out/" + n + "-bot.rgb") }));
+      return names.split("\n").filter(Boolean).map((n) => ({ name: n, top: shot("/out/" + n + "-top.rgb", 0), bot: shot("/out/" + n + "-bot.rgb", 1) }));
     },
 
     // the engine's own files: the built-in icons, systems.conf, systems.cfg

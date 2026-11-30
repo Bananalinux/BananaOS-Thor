@@ -10,6 +10,9 @@
 #                                                   (CROSS=<Buildroot host dir> with an aarch64 toolchain and sysroot)
 #   tools/rocknix-sideload.sh install <host>        stage and copy it, set up the units, switch the frontend now
 #   tools/rocknix-sideload.sh uninstall <host> [--purge]   back to EmulationStation (--purge: the menu's data too)
+#   BANANA_COMPOSITOR=banana-wl BANANA_WL_BIN=<banana-wl built by a ROCKNIX build> tools/rocknix-sideload.sh install ...
+#                                                   also banana-wl and the chooser in sway.service, for ROCKNIX's setting
+#                                                   banana.compositor (sway stays the default; docs/review/14)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$HERE/rocknix/packages/ui/banana-frontend
@@ -66,6 +69,16 @@ stage() {
     # the kit
     mkdir -p "$R/../kit"
     cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" "$R/../kit/"
+    # banana-wl, only when asked for, and only one a ROCKNIX build made against its own patched wlroots (a Buildroot
+    # one has another struct wlr_output_state: it would corrupt memory there): beside banana-ns, outside the overlay
+    if [ "${BANANA_COMPOSITOR:-sway}" = banana-wl ]; then
+        local wl=${BANANA_WL_BIN:?BANANA_WL_BIN=<banana-wl from a ROCKNIX build>} w=$HERE/rocknix/packages/wayland/banana-wl
+        file "$wl" | grep -q 'ARM aarch64' || { echo "$wl isn't an aarch64 build"; exit 1; }
+        grep -aq "built against ROCKNIX's wlroots" "$wl" || { echo "$wl wasn't built against ROCKNIX's wlroots: not copied"; exit 1; }
+        cp "$wl" "$w/sources/compositor" "$R/../kit/"
+        cp "$w/system.d/sway.service.d/banana-wl.conf" "$R/../kit/sway-banana-wl.conf"
+        cp "$w/system.d/bananasway.service.d/banana-wl.conf" "$R/../kit/bananasway-banana-wl.conf"
+    fi
 }
 
 install() {
@@ -90,6 +103,14 @@ install -m 0644 $B/new/kit/banana-root.service $B/new/kit/bananasway.service $C/
 install -m 0644 $B/new/kit/essway-banana.conf $C/system.d/essway.service.d/banana.conf
 install -m 0755 $B/new/kit/099-banana $C/autostart/099-banana
 ln -sfn /storage/.config/system.d/banana-root.service $C/system.d/rocknix.target.wants/banana-root.service
+# banana-wl (BANANA_COMPOSITOR=banana-wl): the chooser in sway.service, used at sway'"'"'s next start
+rm -f $C/system.d/sway.service.d/banana-wl.conf $C/system.d/bananasway.service.d/banana-wl.conf
+if [ -f $B/new/kit/banana-wl ]; then
+  install -m 0755 $B/new/kit/banana-wl $B/new/kit/compositor $B/bin/
+  mkdir -p $C/system.d/sway.service.d $C/system.d/bananasway.service.d
+  sed "s|/usr/libexec/banana/compositor|$B/bin/compositor|" $B/new/kit/sway-banana-wl.conf > $C/system.d/sway.service.d/banana-wl.conf
+  sed "s|/usr/libexec/banana/compositor|$B/bin/compositor|" $B/new/kit/bananasway-banana-wl.conf > $C/system.d/bananasway.service.d/banana-wl.conf
+fi
 rm -rf $B/new
 systemctl daemon-reload
 systemctl start banana-root.service
@@ -112,7 +133,8 @@ set -e
 C=/storage/.config
 systemctl stop bananasway.service 2>/dev/null || true
 rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
-      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf
+      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
+      \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf
 rmdir \$C/system.d/essway.service.d 2>/dev/null || true
 grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
 rm -rf /storage/.banana
@@ -127,5 +149,5 @@ case ${1:-} in
 build) build ;;
 install) install "${2:-}" ;;
 uninstall) uninstall "${2:-}" "${3:-}" ;;
-*) sed -n '2,13p' "$0"; exit 1 ;;
+*) sed -n '2,16p' "$0"; exit 1 ;;
 esac

@@ -3,8 +3,8 @@
 # the RG DS's (the same partitions, slots and package; see there). What differs: no U-Boot on the card (OpenABL, on
 # the Thor's own flash, reads the boot partition), the kernel an uncompressed EFI-stub Image (OpenABL starts it as an
 # EFI application; no LZ4), the boot entry both as extlinux.conf and as a Boot Loader Specification entry
-# (loader/entries/banana.conf: OpenABL reads either), and the device tree a second time in dtbs/ for OpenABL's
-# device-model menu.
+# (loader/entries/banana.conf: OpenABL v1.2 tries BLS entries first, then extlinux.conf). Both name the slot's device
+# tree, which OpenABL takes over its device-model menu, so there is no copy in dtbs/ (docs/review/verify-06.md BR-01).
 #   post-image.sh <images dir> thor
 set -e
 BOARD=${2:-thor}
@@ -20,7 +20,7 @@ cp "$HERE/openabl-README.txt" openabl-README.txt
 # (a/VERSION: the slot's version beside its kernel, as update apply writes it for the other slot; banana-slot's status
 # and the BLS entry's version line read it)
 echo "$VERSION" > slot-VERSION
-FILES="\t\tfile a/$DTB.dtb { image = \"$DTB.dtb\" }\n\t\tfile a/VERSION { image = \"slot-VERSION\" }\n\t\tfile dtbs/qcom/$DTB.dtb { image = \"$DTB.dtb\" }\n"
+FILES="\t\tfile a/$DTB.dtb { image = \"$DTB.dtb\" }\n\t\tfile a/VERSION { image = \"slot-VERSION\" }\n"
 sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.in" > genimage.cfg
 rm -rf "$BUILD_DIR/genimage.tmp"
 genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \

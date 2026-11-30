@@ -6,7 +6,9 @@
 // wasm build is current with the engine's sources (wasm/sources.sh), and drives the live calls (bt_frame, bt_press,
 // bt_touch) a little.
 //
-//   node tools/theme-studio/tests/engine.test.js        (KEEP=<dir>: keep the pictures of a mismatch)
+//   node tools/theme-studio/tests/engine.test.js        (KEEP=<dir>: keep the pictures of a mismatch;
+//                                                        BANANA_UI=<path>: a banana-ui built elsewhere, e.g. from a
+//                                                        scratch copy of ui/, instead of ui/banana-ui)
 //
 // Skips (exit 0) when banana-engine.js hasn't been built; builds ui/banana-ui when it can.
 "use strict";
@@ -22,11 +24,21 @@ const STUDIO = path.resolve(HERE, "..");
 const ROOT = path.resolve(STUDIO, "../..");
 const UI = path.join(ROOT, "ui");
 const ENGINE_JS = path.join(STUDIO, "wasm", "banana-engine.js");
+const TOL = process.env.TOL !== undefined ? Number(process.env.TOL) : 2;		// (TOL=0: every pixel exactly)
+const NATIVE = process.env.BANANA_UI ? path.resolve(process.env.BANANA_UI) : path.join(UI, "banana-ui");
 const SCRIPT = "home 0; wait 900; shot home; press right; wait 700; shot home2; press a; wait 900; shot lib; " +
   "press down; wait 600; shot lib2; press y; wait 300; shot fav; press a; wait 400; shot launch";
 const THEMES = [path.join(ROOT, "system/rootfs/usr/share/banana/themes"), path.join(ROOT, "docs/themes")]
   .flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".json")).sort().map((f) => path.join(d, f)) : []))
   .filter((f) => /"screens"\s*:/.test(fs.readFileSync(f, "utf8")));
+
+// the themes a theme "extends", beside it (up to four deep, as ui/src/theme.cpp): their files, nearest first
+function bases(file, depth) {
+  const m = /"extends"\s*:\s*"([^"\/]+)"/.exec(fs.readFileSync(file, "utf8"));
+  const b = m && path.join(path.dirname(file), m[1] + ".json");
+  if (!b || (depth || 0) >= 4 || !fs.existsSync(b)) return [];
+  return [b].concat(bases(b, (depth || 0) + 1));
+}
 
 let fails = 0;
 const fail = (m) => { console.log("  FAIL " + m); fails++; };
@@ -79,11 +91,11 @@ function png(w, h, rgb) {
 
 (async () => {
   // the native engine and its library
-  if (!fs.existsSync(path.join(UI, "banana-ui"))) {
+  if (!process.env.BANANA_UI && !fs.existsSync(NATIVE)) {
     const r = spawnSync("make", ["-C", UI, "host"], { stdio: "ignore" });
-    if (r.status !== 0 || !fs.existsSync(path.join(UI, "banana-ui"))) { console.log("  (skipped the native comparison: ui/banana-ui doesn't build here)"); }
+    if (r.status !== 0 || !fs.existsSync(NATIVE)) { console.log("  (skipped the native comparison: ui/banana-ui doesn't build here)"); }
   }
-  const native = fs.existsSync(path.join(UI, "banana-ui"));
+  const native = fs.existsSync(NATIVE);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "banana-engine-test-"));
   if (native) execFileSync("sh", [path.join(UI, "tests/fixture.sh"), path.join(work, "fx")], { stdio: "ignore" });
 
@@ -112,11 +124,15 @@ function png(w, h, rgb) {
       B.FS.mkdirTree(dir);
       B.FS.writeFile(dir + "/theme.json", fs.readFileSync(file));
       const side = file.replace(/\.json$/, "");
-      if (fs.existsSync(side) && fs.statSync(side).isDirectory()) {		// the theme's own pictures (sunset/)
-        (function copy(from, to) {
-          B.FS.mkdirTree(to);
-          for (const n of fs.readdirSync(from)) { const f = path.join(from, n); if (fs.statSync(f).isDirectory()) copy(f, to + "/" + n); else B.FS.writeFile(to + "/" + n, fs.readFileSync(f)); }
-        })(side, dir + "/" + path.basename(side));
+      const copyIn = (from, to) => {
+        B.FS.mkdirTree(to);
+        for (const n of fs.readdirSync(from)) { const f = path.join(from, n); if (fs.statSync(f).isDirectory()) copyIn(f, to + "/" + n); else B.FS.writeFile(to + "/" + n, fs.readFileSync(f)); }
+      };
+      if (fs.existsSync(side) && fs.statSync(side).isDirectory()) copyIn(side, dir + "/" + path.basename(side));	// the theme's own pictures (sunset/)
+      for (const b of bases(file)) {		// the themes it extends (Peel: thor-oled.json and thor-oled/), beside it
+        B.FS.writeFile(dir + "/" + path.basename(b), fs.readFileSync(b));
+        const bs = b.replace(/\.json$/, "");
+        if (fs.existsSync(bs) && fs.statSync(bs).isDirectory()) copyIn(bs, dir + "/" + path.basename(bs));
       }
       const loadErr = api.load(dir + "/theme.json", 0);
       const shots = api.script(SCRIPT);
@@ -128,22 +144,34 @@ function png(w, h, rgb) {
       fs.mkdirSync(nd, { recursive: true });
       fs.copyFileSync(file, path.join(nd, "theme.json"));
       if (fs.existsSync(side) && fs.statSync(side).isDirectory()) fs.cpSync(side, path.join(nd, path.basename(side)), { recursive: true });
+      for (const b of bases(file)) {
+        fs.copyFileSync(b, path.join(nd, path.basename(b)));
+        const bs = b.replace(/\.json$/, "");
+        if (fs.existsSync(bs) && fs.statSync(bs).isDirectory()) fs.cpSync(bs, path.join(nd, path.basename(bs)), { recursive: true });
+      }
       execFileSync("sh", [path.join(UI, "tests/fixture.sh"), path.join(work, "fx")], { stdio: "ignore" });
-      spawnSync(path.join(UI, "banana-ui"), ["--headless", path.join(nd, "out-"), "--size", size,
+      spawnSync(NATIVE, ["--headless", path.join(nd, "out-"), "--size", size,
         "--assets", path.join(UI, "assets/rnds"), "--banana", path.join(UI, "assets/banana"),
         "--systems", path.join(ROOT, "system/rootfs/etc/banana/systems.conf"), "--roms", path.join(work, "fx/roms"),
         "--data", path.join(work, "fx/data"), "--theme", path.join(nd, "theme.json"), "--script", SCRIPT], { encoding: "utf8" });
-      let worst = 0, where = "";
+      let worst = 0, where = "", rounding = 0;
       for (const shot of shots.trim().split("\n")) {
         for (const s of ["top", "bot"]) {
           const n = readPng(path.join(nd, "out-" + shot + "-" + s + ".png"));
           const w = Buffer.from(B.FS.readFile("/out/" + shot + "-" + s + ".rgb"));
+          // a pixel off by more than TOL in a channel differs. The rest is rounding: the wasm build's FreeType (the
+          // emscripten port) and libm (musl) aren't the native build's, and anti-aliased edges come out 1 or 2 levels
+          // apart (a missing glyph or a moved element is off by far more)
           let diff = 0;
-          for (let i = 0; i < n.px.length; i += 3) if (n.px[i] !== w[i] || n.px[i + 1] !== w[i + 1] || n.px[i + 2] !== w[i + 2]) diff++;
+          for (let i = 0; i < n.px.length; i += 3) {
+            const d = Math.max(Math.abs(n.px[i] - w[i]), Math.abs(n.px[i + 1] - w[i + 1]), Math.abs(n.px[i + 2] - w[i + 2]));
+            if (d > TOL) diff++; else if (d) rounding++;
+          }
           if (diff > worst) { worst = diff; where = shot + "-" + s; }
         }
       }
       if (worst && process.env.KEEP) {			// KEEP=<dir>: both builds' pictures of the worst shot, to look at
+        fs.mkdirSync(process.env.KEEP, { recursive: true });
         const shot = where.replace(/-(top|bot)$/, ""), stem = path.join(process.env.KEEP, path.basename(file, ".json") + "-" + size + "-" + shot);
         for (const s of ["top", "bot"]) {
           fs.writeFileSync(stem + "-" + s + "-wasm.ppm", Buffer.concat([Buffer.from("P6 " + W + " " + H + " 255\n"), Buffer.from(B.FS.readFile("/out/" + shot + "-" + s + ".rgb"))]));
@@ -157,7 +185,8 @@ function png(w, h, rgb) {
         continue;
       }
       if (worst) fail(name + ": " + worst + " pixels differ from banana-ui's (" + where + ")");
-      else console.log("  " + name + ": " + shots.trim().split("\n").length + " shots, the same as banana-ui's");
+      else console.log("  " + name + ": " + shots.trim().split("\n").length + " shots, the same as banana-ui's" +
+        (rounding ? " (" + rounding + " anti-aliased pixels within " + TOL + " levels)" : ""));
     }
   }
 

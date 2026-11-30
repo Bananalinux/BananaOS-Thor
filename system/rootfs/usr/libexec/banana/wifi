@@ -18,12 +18,14 @@
 # banana-netd (system/banana-netd), where the image has it: the daemon owns wpa_supplicant and DHCP, waits for a late
 # wlan0 (netlink) and reconnects by itself; this script forwards to it, started on the first up (test and online stay
 # here). BANANA_NETD=0: the script alone, as before.
+# Whether it runs is its lock ("alive"), not whether it answers: a daemon that is slow or stopped gets a ctl that
+# gives up after 2 s, never this script's own wpa_supplicant and udhcpc beside its own.
 N=${BANANA_NETD_BIN:-/usr/bin/banana-netd}
 if [ "${BANANA_NETD:-1}" != 0 ] && [ -x "$N" ]; then
     case $1 in
-    up|restart|scan) "$N" ping || { exec 9>/run/banana/wifi.lock; flock 9; "$N" ping || "$N" -d 9>&-; flock -u 9; }; exec "$N" ctl "$@" ;;
-    down|status) "$N" ping && exec "$N" ctl "$@" ;;
-    wlan0) "$N" ping && exit 0 ;;	# a wpa_cli left from before the daemon: it owns DHCP now
+    up|restart|scan) "$N" alive || { exec 9>/run/banana/wifi.lock; flock 9; "$N" alive || "$N" -d 9>&-; flock -u 9; }; exec "$N" ctl "$@" ;;
+    down|status) "$N" alive && exec "$N" ctl "$@" ;;
+    wlan0) "$N" alive && exit 0 ;;	# a wpa_cli left from before the daemon: it owns DHCP now
     esac
 fi
 CONF=/data/banana/wifi.conf

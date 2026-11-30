@@ -5,15 +5,22 @@
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 M=${HW_WIFI_MODULE-rtw88_8821cs}
 # banana-netd, when it runs: a clean disconnect before the sleep and a reconnect at once after (on every handheld,
-# a module to unload or not), wpa_supplicant stopped first where the module goes; it keeps whether Wi-Fi was on
+# a module to unload or not), wpa_supplicant stopped first where the module goes; it keeps whether Wi-Fi was on.
+# "Runs" is its lock (alive), not an answer: one that is slow or stopped still owns Wi-Fi, and the script's path
+# below would start a second owner. Each ctl gives up after 2 s and sleep/wake are answered at once, so pre costs
+# the suspend a few seconds at most (2 s for the ctl, 5 s for wpa_supplicant to go before modprobe -r).
 N=${BANANA_NETD_BIN:-/usr/bin/banana-netd}
-if [ -x "$N" ] && "$N" ping; then
+if [ -x "$N" ] && "$N" alive; then
     exec 8>/run/banana/wifi-hook.lock
     flock -w 10 8 || :
     case $1 in
     pre)
         if [ -n "$M" ] && [ -d /sys/module/$M ]; then
-            "$N" ctl sleep unload; modprobe -r $M 2>/dev/null; touch /run/banana/wifi-unloaded
+            "$N" ctl sleep unload
+            # (the daemon stops wpa_supplicant after answering: gone before its driver, as far as it can be)
+            i=0
+            while [ $i -lt 50 ] && ! grep -qx 'supplicant=stopped' /run/banana/wifi-state 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+            modprobe -r $M 2>/dev/null; touch /run/banana/wifi-unloaded
         else "$N" ctl sleep; fi
         ;;
     post)

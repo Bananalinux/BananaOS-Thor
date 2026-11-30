@@ -68,12 +68,22 @@ if command -v identify >/dev/null; then
         done
     done
 fi
-# the Thor OLED theme, the AYN Thor's default (BANANA_BOARD=thor and no theme chosen: settings.conf without its line),
+# the AYN Thor's default theme is Peel (BANANA_BOARD=thor and no theme chosen: settings.conf without its line): it loads
+# (not Dark instead) and, unlike Thor OLED, keeps the systems home rather than the tabs home (docs/design, E14)
+TP=$OUT/thor-peel-data; rm -rf "$TP"; cp -r "$FX/data" "$TP"; echo "setup 2" > "$TP/setup-done"
+[ ! -f "$TP/settings.conf" ] || sed -i '/^theme *=/d' "$TP/settings.conf"
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+"$HERE/banana-ui" --headless "$OUT/thor-peel-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+    --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$FX/roms" --data "$TP" --script "home 0; wait 1200; shot home" 2> "$OUT/thor-peel.log" || { echo "FAIL thor-peel: banana-ui exited $?"; fail=1; }
+grep -q 'dark instead' "$OUT/thor-peel.log" && { echo "FAIL thor-peel: the Thor's default theme fell back to Dark"; fail=1; }
+grep -q 'menu: tabs home off' "$OUT/thor-peel.log" || { echo "FAIL thor-peel: the Thor's default isn't Peel (the tabs home is on, or not logged)"; fail=1; }
+# the Thor OLED theme on a Thor, chosen in Settings (theme = user:thor-oled),
 # laid out on the screens' own sizes ("stage": "screen"): it loads (no theme errors, not Dark instead: its black corner),
 # both screens drawn (the accent's plate under the selected system), Settings and the game panel black, and the OLED
 # boot animation drawn at these shapes (no pictures for them). The PNGs are $OUT/thor-oled-*.png
 TO=$OUT/thor-oled-data; rm -rf "$TO"; cp -r "$FX/data" "$TO"; echo "setup 2" > "$TO/setup-done"
-[ ! -f "$TO/settings.conf" ] || sed -i '/^theme *=/d' "$TO/settings.conf"
+[ ! -f "$TO/settings.conf" ] || sed -i '/^theme *=/d' "$TO/settings.conf"; echo "theme = user:thor-oled" >> "$TO/settings.conf"
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-oled-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \

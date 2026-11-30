@@ -257,7 +257,7 @@ namespace banana
 		// (its two AMOLED panels: true black around lit surfaces), the RG DS in the template's Dark
 		bool boardDefault(const std::string& key, std::string& value)
 		{
-			if (key == "theme" && board() == "thor") { value = "user:thor-oled"; return true; }
+			if (key == "theme" && board() == "thor") { value = "user:peel"; return true; }
 			// (the screensaver after a minute on the Thor's OLED panels; the owner, 2026-11-14)
 			if (key == "screensaver_seconds" && board() == "thor") { value = "60"; return true; }
 			return false;

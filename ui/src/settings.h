@@ -755,6 +755,7 @@ namespace banana
 		std::string rowGlyph(const Item& it) const;
 		std::vector<ThemeAccent> accentChoices;	// the Accent colour row's, as the theme in use has them (theme.h)
 		void themeAccent(const std::string& theme);
+		void groupBoard(int gb, int ge);	// the top screen's board: the group's rows and their values (screen layout, E4)
 		void listExtras(const Item& it);	// the top screen's swatches (Theme) and caps (Accent colour)
 		int iconPx = 0;		// (iconCentred: screen px an icon pixel, when a page says)
 		float helpWide = 0, wrapEnd = 0;	// (the help's column when not HELP_W; where wrapped()'s last line ended)
@@ -949,6 +950,8 @@ namespace banana
 		bool pollPc(double t);
 		Result pcStep(int dir);
 		Result pressPc(Key k);
+		// a tap on the PC games hub (its rows and its chips; SETX-01: taps fell through to the hidden Settings list)
+		Result touchPc(float cx, float cy);
 		void renderPc();
 		// (the board of the material look: its sliders, the handheld's state from the sysstat tool, its drawing)
 		int quickSliders() const;

@@ -2154,7 +2154,22 @@ namespace banana
 			return false;
 		}
 		if (act == "open" || act == "launch") { if (n == 0) return false; launch(c); return true; }
-		if (act == "back" && d->tabs) return false;	// (no home view to go back to)
+		if (act == "back" && d->tabs)
+		{
+			// (no home view to go back to) B is never a dead key on the tabs home (UX-MAP P-3): to this tab's first game,
+			// then to the first tab
+			if (n > 0 && c > 0) return move(0);
+			if (d->tabSrc.empty() || d->tabSrc[0] == mSys) return false;
+			const int to = d->tabSrc[0];
+			src->backToHome();
+			mSys = to;
+			src->selectSystem(to);
+			mGame = src->openLibrary(to);
+			d->rebuild();
+			d->scroll = (float)mGame;
+			d->enteredAt = d->now; d->moveDir = -1;
+			return true;
+		}
 		if (act == "back")
 		{
 			src->backToHome();

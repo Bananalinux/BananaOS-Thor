@@ -567,6 +567,50 @@ namespace banana
 		textFit(it.label, true, z / 0.92f, lx, tyText, vleft - px(24) - lx, p.ink, on);
 	}
 
+	// the top screen's board (the screen layout, beside the help): the group's rows with what each is set to, the
+	// picked one on a raised surface with the accent's bar, a window of eleven round it in a longer group
+	void Settings::groupBoard(int gb, int ge)
+	{
+		const int n = ge - gb;
+		if (n <= 1) return;
+		struct Still { StageShift& s; float was; ~Still() { s.bodyDy = was; } } still{ shift, shift.bodyDy };	// (its place is the screen's)
+		shift.bodyDy = 0;
+		const float x = HELP_X + px(900), y0 = px(232), w = px(700), rowH = px(72), z = px(34);
+		const int vis = std::min(n, 9);
+		const int first = std::max(gb, std::min(sel - vis / 2, ge - vis));
+		mpaint("card", x - px(28), y0 - px(28), w + px(56), vis * rowH + px(56));
+		for (int i = first; i < first + vis; i++)
+		{
+			const Item& it = items[i];
+			const float y = y0 + (i - first) * rowH;
+			const bool on = i == sel;
+			if (on)
+			{
+				mpaint("raised", x - px(12), y + px(2), w + px(24), rowH - px(4));
+				mpaint("thumb", x - px(12), y + px(12), px(6), rowH - px(24));
+			}
+			std::string v;
+			if ((it.kind == Item::CHOICE || it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME) && it.at >= 0 && it.at < (int)it.names.size()) v = it.names[it.at];
+			else if (it.kind == Item::PAGE) v = "\xe2\x80\xba";	// (a page: ›)
+			const float ty = y + (rowH - z * 1.22f) / 2;
+			const float vw = v.empty() ? 0 : std::min(px(300), textWith(v, IM, "|im", z, 0, 0, mcol("ink"), false, 0, true));
+			// (the name up to the value, cut with ... when long; the value as the row has it)
+			std::string label = it.label;
+			const float room = w - vw - px(32);
+			while (label.size() > 4 && textWith(label, IR, "|ir", z, 0, 0, mcol("ink2"), false, 0, true) > room)
+			{
+				size_t cut = label.size() - 1;
+				while (cut > 0 && ((unsigned char)label[cut] & 0xc0) == 0x80) cut--;
+				label = label.substr(0, cut);
+				while (!label.empty() && label.back() == ' ') label.pop_back();
+			}
+			if (label != it.label) label += "...";
+			textWith(label, IR, "|ir", z, x, ty, on ? mcol("ink") : mcol("ink2"));
+			if (!v.empty()) textWith(v, IM, "|im", z, x + w - vw, ty, on ? mcol("ink") : mcol("dim"));
+		}
+	}
+
+
 	// the top screen under the help: the Theme row's palette as six swatches, the Accent colour row's choices as round
 	// caps, the one in use ringed
 	void Settings::listExtras(const Item& it)

@@ -1071,7 +1071,8 @@ namespace banana
 			// the hints at the screen's foot, as pills: what the Home button does here (the buttons are the game's)
 			if (gameHome)
 			{
-				const std::string a = "Menu", b = "Hold: quick settings";
+				// (as main.cpp does it: a tap brings the quick menu, holding 2 s the whole menu; UX-MAP P-2)
+				const std::string a = "Quick menu", b = "Hold: Menu";
 				face("HOME", a, 18, faceWidth("HOME", a));
 				const float bw = faceWidth("HOME", b, 400);
 				face("HOME", b, 622 - bw, bw);

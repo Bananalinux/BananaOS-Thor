@@ -271,6 +271,57 @@ namespace banana
 		}
 	}
 
+	Settings::Result Settings::touchPc(float cx, float cy)
+	{
+		// the chips along the foot, where renderPc draws them: B at the left (X beside it on the list), A at the right
+		// (Y beside it on the list)
+		if (downY >= 418 && downY <= 466)
+		{
+			const float bw = faceWidth("B", "Back");
+			if (downX < 18 + bw + 5) return pressPc(Key::B);
+			if (pcLevel == 0)
+			{
+				const float aw = faceWidth("A", "Open"), yw = faceWidth("Y", "Filter");
+				if (downX >= 622 - aw - 5) return pressPc(Key::A);
+				if (downX >= 622 - aw - 10 - yw - 5) return pressPc(Key::Y);
+				if (!steamTool.empty() && downX <= 18 + bw + 10 + faceWidth("X", "Steam library") + 5) return pressPc(Key::X);
+				return NONE;
+			}
+			const bool arrows = pcRow < (int)pcRows.size() && pcRows[pcRow].arrows;
+			const float aw = faceWidth("A", arrows ? "Change" : "OK");
+			return downX >= 622 - aw - 5 ? pressPc(Key::A) : NONE;
+		}
+		const bool mat = material() && lay();
+		const Measures m = measures();
+		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41, rowH = mat ? m.rowH : 37;
+		const int VIS = mat ? 7 : 8;
+		if (downY < rowY) return NONE;
+		const int r = (int)((downY - rowY) / pitch);
+		const bool onRow = r < VIS && downY - rowY - r * pitch <= rowH && downX >= 18 && downX <= 622;
+		if (pcLevel == 0)
+		{
+			const auto v = pcShown();
+			if (std::fabs(cy - downY) > 40 && !v.empty())
+			{
+				// a swipe up or down: a screenful on
+				int at = 0;
+				for (int i = 0; i < (int)v.size(); i++) if (v[i] == pcSel) at = i;
+				at = std::max(0, std::min((int)v.size() - 1, at + (cy < downY ? VIS : -VIS)));
+				pcSel = v[at];
+				return MOVED;
+			}
+			if (!onRow || pcTop + r >= (int)v.size()) return NONE;
+			const int g = v[pcTop + r];
+			if (g != pcSel) { pcSel = g; return MOVED; }
+			return pressPc(Key::A);
+		}
+		if (!onRow || r >= (int)pcRows.size()) return NONE;
+		if (r != pcRow) { pcRow = r; pcArm = false; return MOVED; }
+		// the picked row: a value that steps (arrows) goes back on its left half, on otherwise; anything else is A
+		if (pcRows[r].arrows) return pcStep(downX < 400 ? -1 : 1);
+		return pressPc(Key::A);
+	}
+
 	void Settings::renderPc()
 	{
 		SPal p = pal(light);

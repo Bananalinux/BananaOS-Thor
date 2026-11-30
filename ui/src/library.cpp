@@ -1281,6 +1281,9 @@ namespace banana
 		if (lib >= (int)shelves.size()) return "";
 		const Shelf& s = shelves[lib];
 		if (s.search) return "SELECT searches again";
+		// (one text per collection: the Recent and Apps tabs said "Y on a game adds it here", UX-MAP P-13)
+		if (s.recent) return "Games you play show up here";
+		if (s.apps) return "Apps from the Store show up here";
 		if (s.favorites) return "Y on a game adds it here";
 		std::string ext = s.def.exts.empty() ? "" : "." + s.def.exts[0] + " ";
 		return "Copy " + ext + "files to roms/" + s.def.folder;

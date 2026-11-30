@@ -1,12 +1,13 @@
 # The AYN Thor's first-time setup, its accounts, its quick menu and its theme's fades (sourced by run.sh once: $OUT,
-# $HERE and $fail are its). At the Thor's screens (1920x1080 top, 1240x1080 bottom) with BANANA_BOARD=thor and its
-# default theme, Thor OLED; stand-ins for the Steam tool (fake-steam.sh), the home server (fake-sync.sh), the handheld
+# $HERE and $fail are its). At the Thor's screens (1920x1080 top, 1240x1080 bottom) with BANANA_BOARD=thor and the
+# Thor OLED theme, chosen (Peel is the Thor's default now; these checks read Thor OLED's colours); stand-ins for the Steam tool (fake-steam.sh), the home server (fake-sync.sh), the handheld
 # tool's capabilities (a fan and stick lights) and Wi-Fi. The PNGs are $OUT/thor-st-*.png
 TS=$OUT/thor-setup
 rm -rf "$TS"; "$HERE/tests/fixture.sh" "$TS" >/dev/null
 mkdir -p "$TS/run" "$TS/ds"
 rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/data/wifi.conf"
 [ ! -f "$TS/data/settings.conf" ] || sed -i '/^theme *=/d' "$TS/data/settings.conf"
+printf 'theme = user:thor-oled\n' >> "$TS/data/settings.conf"
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
 printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log

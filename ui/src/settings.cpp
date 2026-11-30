@@ -2031,6 +2031,7 @@ namespace banana
 		if (page == CREDITS) { if (downY >= 418 && downY <= 466 && downX < 320) return pressCredits(Key::B); return NONE; }
 		if (page == PICKGAMES) { if (downY >= 418 && downY <= 466 && downX < 320) return pressPickGames(Key::B); return NONE; }
 		if (page == FILES) return touchFiles(cx, cy);
+		if (page == PCGAMES) return touchPc(cx, cy);
 		if (langAsk >= 0 && page == LIST)
 		{
 			// the two buttons (askButtons): No, Yes
@@ -2069,6 +2070,8 @@ namespace banana
 			}
 			return NONE;
 		}
+		// (every other page has its own handler above: a tap must never reach the Settings list it isn't showing, SETX-01)
+		if (page != LIST) return NONE;
 		if (inGroups)
 		{
 			if (downY >= 418 && downY <= 466) return pressGroups(downX < 220 ? Key::B : downX < 420 ? Key::Y : Key::A);
@@ -3091,10 +3094,14 @@ namespace banana
 			// (the Theme and Accent colour rows' page is split: the help in a narrower column, a small picture of the
 			// menu in the theme beside it)
 			const bool split = crumbs && (cur.key == "theme" || cur.key == "accent");
-			if (split) helpWide = px(772);	// (the design's 760 px, and the room its narrower letters leave)
+			// (any other row on the screen's own shape: the help in the same column, the group's rows and their values
+			// beside it, so the top screen says where you are and what is set; UX-MAP P-11)
+			const bool board = crumbs && !split && ge - gb > 1;
+			if (split || board) helpWide = px(772);	// (the design's 760 px, and the room its narrower letters leave)
 			helpText(help, HELP_TOP, HELP_BOTTOM, p.muted);
 			helpWide = 0;
 			if (split) listExtras(cur);
+			if (board) groupBoard(gb, ge);
 		}
 		be->endScreen();
 

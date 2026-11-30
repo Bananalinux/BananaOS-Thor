@@ -1,26 +1,38 @@
-/* banana-wl: BananaOS's Wayland compositor for one program at a time (the AYN Thor's two panels).
+/* banana-wl: BananaOS's Wayland compositor for the AYN Thor's two panels: around one program at a time (the Buildroot
+ * image), or for the whole session with --session (the ROCKNIX image, in place of sway: docs/review/14-rocknix-compositor.md).
  *
  * usr/libexec/banana/run-wayland starts it around a program that draws through Wayland (the standalone emulators with
  * a Qt or GTK window, the web browser, Wine) and it is gone when that program ends: the menu and RetroArch draw on the
  * panels themselves (KMS), so nothing of a compositor stays in memory beside them. It replaces sway there (package
  * sway-lite), which did the same job from a configuration run-wayland wrote; banana-wl has that configuration built in
- * and nothing else: no bar, no IPC, no configuration file, no cursor theme, no key bindings, no window decorations.
+ * and nothing else: no bar, no configuration file, no cursor theme, no key bindings, no window decorations.
  *
  *   - It starts the program itself (in a session of its own, WAYLAND_DISPLAY set) once the outputs are up, and ends
- *     when the program ends, with the program's exit status (128 + the signal, if a signal ended it).
+ *     when the program ends, with the program's exit status (128 + the signal, if a signal ended it). What the program
+ *     left behind in its process group (helpers it put in the background) is sent SIGTERM as the compositor ends.
  *   - SIGTERM, SIGINT or SIGHUP (the menu's Quit, passed on by run-wayland) go to the program's process group; the
  *     compositor stays until the program has saved and ended. One that comes before the program is started (Xwayland
  *     still coming up) ends the compositor instead, with status 1, and the program is never started.
+ *   - Status 125: the compositor itself didn't come up (no backend, renderer, allocator or socket, the backend didn't
+ *     start, no output could be turned on); the program was never started. run-wayland then tries sway, where it has it.
+ *   - BANANA_WL_PARENT=<pid> (run-wayland's own): when that process dies (SIGKILL, the OOM killer), this is a Quit.
  *   - The top panel (--top, hw.conf's HW_TOP) is the main output: every window opens there, full screen, no borders.
  *     A window whose title names a second screen ("Secondary", "[w2]", "Sub", "Bottom", "Screen 2", "GamePad": the
- *     rule ROCKNIX has on its two-screen handhelds, so the emulators' two-window modes land right) goes full screen on
- *     the bottom panel (--bottom, else the first other output), also when the title is set after the window is shown.
+ *     rule ROCKNIX has on its two-screen handhelds, so the emulators' two-window modes land right; also any of them as
+ *     a word in any case, "banana-ui bottom") goes full screen on the bottom panel (--bottom, else the first other
+ *     output), also when the title is set after the window is shown. A window that asks to be full screen on an
+ *     output (xdg_toplevel.set_fullscreen with an output: SDL's per-display full screen) goes there when no rule says
+ *     otherwise. Rules added at run time (the control socket's "rule add") come before all of that.
+ *   - Stacking: per output, the window shown most recently is on top. Keyboard focus: the window shown most recently,
+ *     except that a window on another output than the focused one doesn't take it from one on the top output; when
+ *     the focused window goes, the most recent one on the top output gets it back.
  *   - Each panel is turned as --rotate-top / --rotate-bottom say, else as its connector's "panel orientation" says
  *     (the Thor's are portrait panels mounted on their side).
  *   - --keep-bottom leaves the bottom panel off and unused (a one-screen program: the AMOLED dark).
  *   - --keyboard starts an on-screen keyboard (wvkbd) for as long as the program runs: a layer-shell surface that
  *     names no output goes on the bottom panel (the top one with --keep-bottom); its keys come through the
- *     virtual-keyboard protocol to the focused window.
+ *     virtual-keyboard protocol to the focused window. A layer surface's exclusive zone (the keyboard's height) is
+ *     kept free of windows on its output (with one panel: the window ends above the keyboard).
  *   - --x11 starts Xwayland (where wlroots was built with it) before the program, and sets DISPLAY for it.
  *   - Each touchscreen goes to its own panel (--touch-top / --touch-bottom: libinput's name, or sway's
  *     "vendor:product:name" identifier as hw.conf's HW_WL_TOUCH_* have it), turned with it, as sway's map_to_output.
@@ -31,9 +43,33 @@
  *     feedback) and explicit sync where the GPU has it, presentation-time, tearing-control (a window that asks for
  *     tearing gets asynchronous page flips where the display driver allows them), content-type, viewporter,
  *     fractional-scale, single-pixel-buffer, xdg-output, xdg-decoration (always "server side", and the server draws
- *     none), idle-inhibit (accepted: there is no idle here to inhibit), data-device and primary selection.
+ *     none), idle-inhibit (accepted: there is no idle here to inhibit), data-device and primary selection; in session
+ *     mode also wlr-screencopy and ext-image-copy-capture (grim: the quick menu's picture, screenshots).
+ *
+ * Session mode (--session): the compositor of the whole session, the menu (banana-ui) and the games its clients.
+ *   - The program after "--" is optional; when it ends, the compositor goes on. SIGTERM, SIGINT or SIGHUP end the
+ *     compositor at once with status 0 (clients disconnected; a program it started is sent SIGTERM).
+ *   - --socket NAME: the Wayland socket's fixed name (ROCKNIX's profile exports WAYLAND_DISPLAY=wayland-1).
+ *   - Ready once the outputs are up and both sockets listen: "READY=1" to $NOTIFY_SOCKET (systemd's Type=notify, no
+ *     libsystemd), the socket's name and a newline to --ready-fd N (then closed), and "ping" answers on the control
+ *     socket.
+ *   - The bottom output sits centred under the top one in the layout (sway's tests and ROCKNIX's scripts assume it).
+ *   - A touch doesn't move keyboard focus (--touch-focus: it does): a tap on the menu's game panel leaves the game
+ *     focused, as ROCKNIX's seat1 does under sway. --ignore-input ID leaves a device out (InputPlumber's keyboard).
+ *   - A layer surface naming no output goes to the bottom panel only when it is the keyboard (namespace "wvkbd...", or
+ *     --keyboard's); others (mako's notifications) go to the top one.
+ *
+ * The control socket, $XDG_RUNTIME_DIR/banana-wl.sock (--ctl PATH; mode 0600), in both modes: one request per line,
+ * each reply zero or more lines and then "ok" (perhaps with a word) or "err <why>". "banana-wl ctl <words>" sends one
+ * and prints the reply (status 0 ok, 1 err, 2 no compositor). Requests:
+ *   ping | outputs | windows | power <out|*> on|off | scale <out> <s> | mode <out> <W>x<H>[@<Hz>] |
+ *   touch <id> on|off | rule add title|app_id <regex> top|bottom|<output> | rule del <n> | rules | focus <window> |
+ *   watch | quit
+ *   (<out>: an output's name, "top" or "bottom". Windows' ids are given at their first map and never reused.)
  *
  *   banana-wl [options] -- <command> [arguments...]
+ *   banana-wl --session [options] [-- <command> [arguments...]]
+ *   banana-wl ctl <request...>
  *     --top NAME            the main output (default: the first one)
  *     --bottom NAME         the second-screen output (default: the first other one)
  *     --keep-bottom         the bottom output off
@@ -46,6 +82,13 @@
  *     --two-screens         (only noted in the log: the second-screen rule is always on)
  *     --mode NAME=WxH       a custom mode for that output (host tests: headless outputs the Thor's panels' size)
  *     --no-tearing          ignore tearing requests
+ *     --session             session mode (above)
+ *     --socket NAME         the Wayland socket's name (default: the first free wayland-N)
+ *     --ready-fd N          readiness: the socket's name written to fd N, which is then closed
+ *     --ctl PATH            the control socket (default: $XDG_RUNTIME_DIR/banana-wl.sock)
+ *     --touch-focus         (session mode) a touch focuses the window it lands on
+ *     --ignore-input ID     an input device left out (its name or sway identifier; up to 8)
+ *     --log FILE            the log appended to FILE instead of stderr
  *     -d, --debug           wlroots' own debug log
  * The log goes to stderr (run-wayland: /data/banana/logs/run-wayland.log).
  */
@@ -53,12 +96,18 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <ctype.h>
+#include <regex.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -74,6 +123,8 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_drm.h>
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_input_device.h>
@@ -87,6 +138,7 @@
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
@@ -111,6 +163,8 @@
 #endif
 
 #define MAX_MODES 4
+#define MAX_IGNORE 8
+#define EXIT_NO_START 125	// the compositor didn't come up (run-wayland: try sway)
 
 /* ---- the command line ---- */
 static struct {
@@ -120,8 +174,13 @@ static struct {
 	enum wl_output_transform rotate_top, rotate_bottom;
 	struct { char name[32]; int w, h; } modes[MAX_MODES];
 	int nmodes;
-	char **argv;	// the program
-} opt;
+	bool session, touch_focus;
+	const char *socket, *ctl, *log;
+	int ready_fd;
+	const char *ignore[MAX_IGNORE];
+	int nignore;
+	char **argv;	// the program (NULL: none, session mode)
+} opt = {.ready_fd = -1};
 
 enum role { ROLE_OTHER, ROLE_TOP, ROLE_BOTTOM };
 
@@ -133,7 +192,9 @@ struct output {
 	struct wlr_output *wlr_output;
 	struct wlr_scene_output *scene_output;
 	enum role role;
-	bool on, scanout;
+	bool on, scanout;	// on: turned on and in the layout (kept there while its power is off)
+	bool power_off;	// "power off" (the control socket): disabled, its place and its windows kept
+	struct wlr_box usable;	// the layout box less layer surfaces' exclusive zones (empty: not known yet)
 	struct wl_listener frame, request_state, destroy;
 };
 
@@ -147,6 +208,7 @@ struct view {
 	struct wlr_scene_tree *tree;
 	struct output *output;	// where it is (or goes)
 	bool mapped;
+	unsigned id;	// given at the first map (the control socket's), never reused
 	int logged_w, logged_h;	// the size last logged
 	struct output *logged_output;
 	struct wlr_xdg_toplevel_decoration_v1 *deco;
@@ -168,7 +230,7 @@ struct layer {
 	struct wlr_layer_surface_v1 *ls;
 	struct wlr_scene_layer_surface_v1 *scene;
 	struct output *output;
-	struct wl_listener commit, destroy;
+	struct wl_listener commit, map, unmap, destroy;
 };
 
 struct keyboard {
@@ -183,6 +245,7 @@ struct device {	// a pointer or a touchscreen (the seat's capabilities count the
 	struct wlr_input_device *dev;
 	char ident[160];	// sway's "vendor:product:name"
 	bool unmapped;	// a touchscreen whose panel is off: its touches are dropped
+	bool disabled;	// a touchscreen turned off (the control socket's "touch ID off"): its touches are dropped
 	struct wl_listener destroy;
 };
 
@@ -222,10 +285,18 @@ struct server {
 	struct wl_listener touch_down, touch_up, touch_motion, touch_cancel, touch_frame;
 
 	pid_t child, helper;	// the program, the on-screen keyboard
+	pid_t child_group;	// the program's process group (kept after it ended: what it left behind is signalled)
 	int status;		// the program's, for our own exit
 	bool quit;		// a Quit came before the program was started
 	bool xwayland_waiting;
 	struct wl_event_source *xwayland_timer;
+
+	unsigned next_view_id, next_rule_id;
+	struct wl_list rules;	// struct rule, in the order added
+	int ctl_fd;	// the control socket (-1: none)
+	char ctl_path[108];
+	struct wl_event_source *ctl_source;
+	struct wl_list ctl_clients;
 };
 
 /* ---- the log: stderr, a time on each line ---- */
@@ -268,15 +339,37 @@ static const char *role_name(enum role r) {
 	return r == ROLE_TOP ? "top" : r == ROLE_BOTTOM ? "bottom" : "other";
 }
 
+static void ctl_event(struct server *s, const char *fmt, ...);
+
 /* ---- where a window goes ---- */
 
-// the second-screen rule (run-wayland's sway rule was the regex ".*(Secondary|\[w2\]|Sub|Bottom|Screen 2|GamePad).*")
+struct rule {	// the control socket's "rule add": a title or app_id regex and the output its windows go to
+	struct wl_list link;
+	unsigned id;
+	bool app_id;
+	regex_t re;
+	char pattern[256], target[32];
+};
+
+// the second-screen rule (run-wayland's sway rule was the regex ".*(Secondary|\[w2\]|Sub|Bottom|Screen 2|GamePad).*"):
+// those words anywhere, as written; or any of them as a word of its own in any case ("banana-ui bottom", SDL titles)
 static bool title_wants_bottom(const char *title) {
 	static const char *words[] = {"Secondary", "[w2]", "Sub", "Bottom", "Screen 2", "GamePad"};
 	if (!title) return false;
-	for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+	for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
 		if (strstr(title, words[i])) return true;
+		size_t n = strlen(words[i]);
+		for (const char *p = title; (p = strcasestr(p, words[i])); p++)
+			if ((p == title || !isalnum((unsigned char)p[-1])) && !isalnum((unsigned char)p[n])) return true;
+	}
 	return false;
+}
+
+static const char *view_app_id(struct view *v) {
+#if WLR_HAS_XWAYLAND
+	if (v->x) return v->x->class;
+#endif
+	return v->xdg->app_id;
 }
 
 static const char *view_title(struct view *v) {
@@ -293,11 +386,39 @@ static struct wlr_surface *view_surface(struct view *v) {
 	return v->xdg->base->surface;
 }
 
-// the output a window belongs on: the bottom one by its title (when the bottom one is on), else the top one, else
-// whichever output is on
+static struct output *output_of(struct server *s, struct wlr_output *wo) {
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (o->wlr_output == wo) return o;
+	return NULL;
+}
+
+// an output by the control socket's word for it: "top", "bottom" or its name
+static struct output *output_named(struct server *s, const char *name) {
+	if (!strcmp(name, "top")) return s->top;
+	if (!strcmp(name, "bottom")) return s->bottom;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (!strcmp(o->wlr_output->name, name)) return o;
+	return NULL;
+}
+
+// the output a window belongs on (of those that are on): a rule's, else the bottom one by its title, else the one it
+// asked to be full screen on, else the top one, else whichever output is on
 static struct output *view_target(struct view *v) {
 	struct server *s = v->server;
+	struct rule *r;
+	wl_list_for_each(r, &s->rules, link) {
+		const char *what = r->app_id ? view_app_id(v) : view_title(v);
+		if (!what || regexec(&r->re, what, 0, NULL, 0)) continue;
+		struct output *o = output_named(s, r->target);
+		if (o && o->on) return o;
+	}
 	if (s->bottom && s->bottom->on && title_wants_bottom(view_title(v))) return s->bottom;
+	if (v->xdg && v->xdg->requested.fullscreen && v->xdg->requested.fullscreen_output) {
+		struct output *o = output_of(s, v->xdg->requested.fullscreen_output);
+		if (o && o->on) return o;
+	}
 	if (s->top && s->top->on) return s->top;
 	struct output *o;
 	wl_list_for_each(o, &s->outputs, link)
@@ -311,12 +432,20 @@ static bool output_box(struct output *o, struct wlr_box *box) {
 	return !wlr_box_empty(box);
 }
 
+// where windows go on an output: its box less the layer surfaces' exclusive zones (the keyboard's)
+static bool view_box(struct output *o, struct wlr_box *box) {
+	if (!output_box(o, box)) return false;
+	struct wlr_box u;
+	if (!wlr_box_empty(&o->usable) && wlr_box_intersection(&u, box, &o->usable)) *box = u;
+	return true;
+}
+
 // the window where it belongs: full screen on its output (a window that draws itself smaller is centred on it, the
 // rest black). For an xdg window this is a configure (the client answers with a commit, which places it: view_place)
 static void view_configure(struct view *v) {
 	struct output *o = view_target(v);
 	struct wlr_box box;
-	if (!output_box(o, &box)) return;
+	if (!view_box(o, &box)) return;
 	if (o != v->output && v->mapped)
 		say("window \"%s\" to the %s output (%s)", view_title(v) ? view_title(v) : "", role_name(o->role),
 		    o->wlr_output->name);
@@ -339,7 +468,7 @@ static void view_configure(struct view *v) {
 // an xdg window's position from the size it drew (its geometry: what it calls the window, inside any shadow)
 static void view_place(struct view *v) {
 	struct wlr_box box;
-	if (!v->tree || !output_box(v->output, &box)) return;
+	if (!v->tree || !view_box(v->output, &box)) return;
 	struct wlr_box geo = v->xdg->base->geometry;
 	int x = box.x - geo.x, y = box.y - geo.y;
 	if (geo.width > 0 && geo.width < box.width) x += (box.width - geo.width) / 2;
@@ -352,18 +481,40 @@ static void view_place(struct view *v) {
 	}
 }
 
-static void layer_arrange(struct layer *ly);
-
-// after an output came, went or changed: every window and layer surface where it belongs
-static void arrange_all(struct server *s) {
-	struct view *v;
-	wl_list_for_each(v, &s->views, link) {
-		view_configure(v);
-		if (v->xdg) view_place(v);
+// an output's layer surfaces placed (top layer first, as sway does), and what that leaves for windows (their
+// exclusive zones taken off); true when that changed
+static bool arrange_layers(struct server *s, struct output *o) {
+	struct wlr_box full, usable = {0};
+	if (output_box(o, &full)) {
+		usable = full;
+		for (int l = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; l >= 0; l--) {
+			struct layer *ly;
+			wl_list_for_each(ly, &s->layers, link)
+				if (ly->output == o && ly->ls->initialized && (int)ly->ls->current.layer == l)
+					wlr_scene_layer_surface_v1_configure(ly->scene, &full, &usable);
+		}
 	}
-	struct layer *ly;
-	wl_list_for_each(ly, &s->layers, link)
-		if (ly->ls->initialized) layer_arrange(ly);
+	if (wlr_box_equal(&usable, &o->usable)) return false;
+	o->usable = usable;
+	return true;
+}
+
+// the windows on an output where they belong (after its free area changed)
+static void arrange_views(struct server *s, struct output *o) {
+	struct view *v;
+	wl_list_for_each(v, &s->views, link)
+		if (!o || v->output == o || !v->output) {
+			view_configure(v);
+			if (v->xdg) view_place(v);
+		}
+}
+
+// after an output came, went or changed: every layer surface and window where it belongs
+static void arrange_all(struct server *s) {
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		arrange_layers(s, o);
+	arrange_views(s, NULL);
 }
 
 /* ---- keyboard focus: the most recently shown window, a window on the bottom panel not over one on the top ---- */
@@ -377,6 +528,7 @@ static void focus_view(struct view *v) {
 		else if (s->focused->x) wlr_xwayland_surface_activate(s->focused->x, false);
 #endif
 	}
+	if (s->focused != v && v->id) ctl_event(s, "focus %u", v->id);
 	s->focused = v;
 	if (v->xdg) wlr_xdg_toplevel_set_activated(v->xdg, true);
 #if WLR_HAS_XWAYLAND
@@ -402,12 +554,19 @@ static void refocus(struct server *s) {
 	else wlr_seat_keyboard_notify_clear_focus(s->seat);
 }
 
+// the newest on top: first in the list (refocus and the control socket's "windows" go by it), raised in the scene
+static void view_raise(struct view *v) {
+	wl_list_remove(&v->link);
+	wl_list_insert(&v->server->views, &v->link);
+	wlr_scene_node_raise_to_top(&v->tree->node);
+}
+
 static void view_mapped(struct view *v) {
 	struct server *s = v->server;
 	v->mapped = true;
-	wl_list_remove(&v->link);
-	wl_list_insert(&s->views, &v->link);
-	wlr_scene_node_raise_to_top(&v->tree->node);
+	if (!v->id) v->id = ++s->next_view_id;
+	view_raise(v);
+	ctl_event(s, "window-mapped %u %s", v->id, v->output ? v->output->wlr_output->name : "-");
 	if (!s->focused || !s->focused->mapped || v->output == s->focused->output || v->output == s->top)
 		focus_view(v);
 	struct wlr_surface *surface = view_surface(v);
@@ -420,6 +579,7 @@ static void view_mapped(struct view *v) {
 static void view_unmapped(struct view *v) {
 	v->mapped = false;
 	v->logged_w = v->logged_h = 0;
+	if (v->id) ctl_event(v->server, "window-unmapped %u", v->id);
 	if (v->server->focused == v) refocus(v->server);
 }
 
@@ -453,10 +613,13 @@ static void xdg_set_title(struct wl_listener *l, void *data) {
 	if (view_target(v) != v->output) view_configure(v);
 }
 
-// (always full screen: a request to change that is answered with the same configure, as the protocol wants an answer)
+// (always full screen: a request to change that is answered with the same configure, as the protocol wants an answer;
+// one that names an output moves the window there, unless a rule says otherwise)
 static void xdg_request_fullscreen(struct wl_listener *l, void *data) {
 	struct view *v = wl_container_of(l, v, request_fullscreen);
-	if (v->xdg->base->initialized) wlr_xdg_surface_schedule_configure(v->xdg->base);
+	if (!v->xdg->base->initialized) return;
+	if (view_target(v) != v->output) view_configure(v);
+	else wlr_xdg_surface_schedule_configure(v->xdg->base);
 }
 
 static void xdg_request_maximize(struct wl_listener *l, void *data) {
@@ -581,12 +744,12 @@ static void new_xdg_popup(struct wl_listener *l, void *data) {
 	wl_signal_add(&xp->events.destroy, &p->destroy);
 }
 
-/* ---- layer surfaces: the on-screen keyboard ---- */
-static void layer_arrange(struct layer *ly) {
-	struct wlr_box full, usable;
-	if (!output_box(ly->output, &full)) return;
-	usable = full;
-	wlr_scene_layer_surface_v1_configure(ly->scene, &full, &usable);
+/* ---- layer surfaces: the on-screen keyboard (notifications in session mode) ---- */
+
+// its output's layer surfaces placed again; the windows there too when the room left for them changed (an exclusive
+// zone came or went: the keyboard shown or hidden)
+static void layer_rearrange(struct server *s, struct output *o) {
+	if (o && arrange_layers(s, o)) arrange_views(s, o);
 }
 
 static void layer_commit(struct wl_listener *l, void *data) {
@@ -595,15 +758,32 @@ static void layer_commit(struct wl_listener *l, void *data) {
 	if (!ls->initial_commit && !ls->current.committed) return;
 	if (ls->current.committed & WLR_LAYER_SURFACE_V1_STATE_LAYER)
 		wlr_scene_node_reparent(&ly->scene->tree->node, ly->server->layer_trees[ls->current.layer]);
-	layer_arrange(ly);
+	// (every layer surface on the output configured again, this one with them)
+	layer_rearrange(ly->server, ly->output);
+}
+
+// (an exclusive zone counts while the surface is mapped)
+static void layer_map(struct wl_listener *l, void *data) {
+	struct layer *ly = wl_container_of(l, ly, map);
+	layer_rearrange(ly->server, ly->output);
+}
+
+static void layer_unmap(struct wl_listener *l, void *data) {
+	struct layer *ly = wl_container_of(l, ly, unmap);
+	layer_rearrange(ly->server, ly->output);
 }
 
 static void layer_destroy(struct wl_listener *l, void *data) {
 	struct layer *ly = wl_container_of(l, ly, destroy);
 	wl_list_remove(&ly->commit.link);
+	wl_list_remove(&ly->map.link);
+	wl_list_remove(&ly->unmap.link);
 	wl_list_remove(&ly->destroy.link);
 	wl_list_remove(&ly->link);
+	struct server *s = ly->server;
+	struct output *o = ly->output;
 	free(ly);
+	layer_rearrange(s, o);
 }
 
 static void new_layer_surface(struct wl_listener *l, void *data) {
@@ -614,8 +794,12 @@ static void new_layer_surface(struct wl_listener *l, void *data) {
 		wl_list_for_each(it, &s->outputs, link)
 			if (it->wlr_output == ls->output) o = it;
 	} else {
-		// (one that names no output: the keyboard. The bottom panel, unless that one is off)
-		o = s->bottom && s->bottom->on ? s->bottom : s->top;
+		// (one that names no output: the keyboard goes to the bottom panel, unless that one is off; anything else,
+		// mako's notifications, to the top one)
+		pid_t pid = 0;
+		wl_client_get_credentials(wl_resource_get_client(ls->resource), &pid, NULL, NULL);
+		bool keyboard = (ls->namespace && !strncmp(ls->namespace, "wvkbd", 5)) || (s->helper > 0 && pid == s->helper);
+		o = keyboard && s->bottom && s->bottom->on ? s->bottom : s->top;
 	}
 	if (!o || !o->on) {
 		say("layer surface \"%s\": no output for it", ls->namespace ? ls->namespace : "");
@@ -633,6 +817,10 @@ static void new_layer_surface(struct wl_listener *l, void *data) {
 	wl_list_insert(&s->layers, &ly->link);
 	ly->commit.notify = layer_commit;
 	wl_signal_add(&ls->surface->events.commit, &ly->commit);
+	ly->map.notify = layer_map;
+	wl_signal_add(&ls->surface->events.map, &ly->map);
+	ly->unmap.notify = layer_unmap;
+	wl_signal_add(&ls->surface->events.unmap, &ly->unmap);
 	ly->destroy.notify = layer_destroy;
 	wl_signal_add(&ls->events.destroy, &ly->destroy);
 	say("layer surface \"%s\" on %s (%s)", ls->namespace ? ls->namespace : "", o->wlr_output->name, role_name(o->role));
@@ -821,6 +1009,7 @@ static void output_destroy(struct wl_listener *l, void *data) {
 	struct output *o = wl_container_of(l, o, destroy);
 	struct server *s = o->server;
 	say("output %s gone", o->wlr_output->name);
+	ctl_event(s, "output-removed %s", o->wlr_output->name);
 	struct layer *ly, *tmp;
 	wl_list_for_each_safe(ly, tmp, &s->layers, link)
 		if (ly->output == o) { ly->output = NULL; wlr_layer_surface_v1_destroy(ly->ls); }
@@ -836,6 +1025,29 @@ static void output_destroy(struct wl_listener *l, void *data) {
 	free(o);
 	arrange_all(s);
 	remap_touch(s);
+}
+
+// an output's place in the layout: side by side (the top one first); in session mode the bottom one centred under the
+// top one, as sway's tests and ROCKNIX's scripts (vertical-check) have them
+static struct wlr_output_layout_output *layout_place(struct server *s, struct output *o) {
+	if (opt.session && o == s->top) return wlr_output_layout_add(s->layout, o->wlr_output, 0, 0);
+	if (opt.session && o == s->bottom && s->top && s->top->on) {
+		struct wlr_box t;
+		int w, h;
+		wlr_output_layout_get_box(s->layout, s->top->wlr_output, &t);
+		wlr_output_effective_resolution(o->wlr_output, &w, &h);
+		return wlr_output_layout_add(s->layout, o->wlr_output, t.x + (t.width - w) / 2, t.y + t.height);
+	}
+	return wlr_output_layout_add_auto(s->layout, o->wlr_output);
+}
+
+// after a mode or scale changed: the places again, then everything where it belongs
+static void relayout(struct server *s) {
+	if (opt.session) {
+		if (s->top && s->top->on) layout_place(s, s->top);
+		if (s->bottom && s->bottom->on) layout_place(s, s->bottom);
+	}
+	arrange_all(s);
 }
 
 // an output turned on (or, the bottom one with --keep-bottom, off), at its mode and turned as it is mounted
@@ -883,7 +1095,7 @@ static void output_setup(struct output *o) {
 	}
 	wlr_output_state_finish(&st);
 	o->on = true;
-	struct wlr_output_layout_output *lo = wlr_output_layout_add_auto(s->layout, wo);
+	struct wlr_output_layout_output *lo = layout_place(s, o);
 	o->scene_output = wlr_scene_output_create(s->scene, wo);
 	wlr_scene_output_layout_add_output(s->scene_layout, lo, o->scene_output);
 	o->frame.notify = output_frame;
@@ -892,6 +1104,30 @@ static void output_setup(struct output *o) {
 	wlr_output_layout_get_box(s->layout, wo, &box);
 	say("output %s: %s, %dx%d@%.2f turned %s%s, %dx%d at %d,%d", wo->name, role_name(o->role), wo->width, wo->height,
 	    wo->refresh / 1000.0, transform_name(t), why, box.width, box.height, box.x, box.y);
+	ctl_event(s, "output-added %s", wo->name);
+}
+
+// the control socket's "power": off is a disabled output (no frames: its windows get no frame callbacks and draw
+// nothing) that keeps its place in the layout and its windows, as sway's "output X power off"; on is its mode again
+static bool output_power(struct output *o, bool on) {
+	if (!o->on) return false;
+	if (o->power_off == !on) return true;
+	struct wlr_output *wo = o->wlr_output;
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, on);
+	if (on) {
+		if (wo->current_mode) wlr_output_state_set_mode(&st, wo->current_mode);
+		else wlr_output_state_set_custom_mode(&st, wo->width, wo->height, wo->refresh);
+	}
+	bool ok = wlr_output_commit_state(wo, &st);
+	wlr_output_state_finish(&st);
+	if (!ok) return false;
+	o->power_off = !on;
+	if (on) wlr_output_schedule_frame(wo);
+	say("output %s: power %s", wo->name, on ? "on" : "off");
+	ctl_event(o->server, "output-changed %s", wo->name);
+	return true;
 }
 
 // the roles, once the backend has made its outputs: the top one by name (else the first), the bottom one by name
@@ -1029,9 +1265,32 @@ static void device_destroy(struct wl_listener *l, void *data) {
 	free(d);
 }
 
+// sway's identifier of a device, "vendor:product:name" with the spaces made '_'
+static void device_ident(struct wlr_input_device *dev, char *ident, size_t size) {
+	int vendor = 0, product = 0;
+#if WLR_HAS_LIBINPUT_BACKEND
+	if (wlr_input_device_is_libinput(dev)) {
+		struct libinput_device *ld = wlr_libinput_get_device_handle(dev);
+		vendor = libinput_device_get_id_vendor(ld);
+		product = libinput_device_get_id_product(ld);
+	}
+#endif
+	snprintf(ident, size, "%d:%d:%s", vendor, product, dev->name ? dev->name : "");
+	for (char *c = ident; *c; c++)
+		if (*c == ' ') *c = '_';
+}
+
 static void new_input(struct wl_listener *l, void *data) {
 	struct server *s = wl_container_of(l, s, new_input);
 	struct wlr_input_device *dev = data;
+	char ident[160];
+	device_ident(dev, ident, sizeof ident);
+	// (--ignore-input: InputPlumber's keyboard on the ROCKNIX image, whose F1 and Home would reach the game)
+	for (int i = 0; i < opt.nignore; i++)
+		if (!strcmp(opt.ignore[i], ident) || (dev->name && !strcmp(opt.ignore[i], dev->name))) {
+			say("ignored %s (%s)", dev->name ? dev->name : "", ident);
+			return;
+		}
 	if (dev->type == WLR_INPUT_DEVICE_KEYBOARD) {
 		add_keyboard(s, wlr_keyboard_from_input_device(dev), false);
 		return;
@@ -1041,17 +1300,7 @@ static void new_input(struct wl_listener *l, void *data) {
 	if (!d) return;
 	d->server = s;
 	d->dev = dev;
-	int vendor = 0, product = 0;
-#if WLR_HAS_LIBINPUT_BACKEND
-	if (wlr_input_device_is_libinput(dev)) {
-		struct libinput_device *ld = wlr_libinput_get_device_handle(dev);
-		vendor = libinput_device_get_id_vendor(ld);
-		product = libinput_device_get_id_product(ld);
-	}
-#endif
-	snprintf(d->ident, sizeof d->ident, "%d:%d:%s", vendor, product, dev->name ? dev->name : "");
-	for (char *c = d->ident; *c; c++)
-		if (*c == ' ') *c = '_';
+	memcpy(d->ident, ident, sizeof d->ident);
 	wl_list_insert(&s->devices, &d->link);
 	d->destroy.notify = device_destroy;
 	wl_signal_add(&dev->events.destroy, &d->destroy);
@@ -1149,13 +1398,14 @@ static void touch_down(struct wl_listener *l, void *data) {
 	struct wlr_touch_down_event *ev = data;
 	struct device *d;
 	wl_list_for_each(d, &s->devices, link)
-		if (d->dev == &ev->touch->base && d->unmapped) return;	// (no slot: its motion and up are dropped too)
+		if (d->dev == &ev->touch->base && (d->unmapped || d->disabled)) return;	// (no slot: its motion and up are dropped too)
 	double lx, ly, sx, sy;
 	wlr_cursor_absolute_to_layout_coords(s->cursor, &ev->touch->base, ev->x, ev->y, &lx, &ly);
 	struct view *v;
 	struct wlr_surface *surface = surface_at(s, lx, ly, &sx, &sy, &v);
 	if (!surface) return;
-	if (v && v != s->focused) focus_view(v);
+	// (in session mode a touch leaves the keyboard where it is: a tap on the menu's game panel, under the game)
+	if (v && v != s->focused && (!opt.session || opt.touch_focus)) focus_view(v);
 	int i = touch_slot(s, ev->touch_id, true);
 	if (i >= 0) s->touch[i].ox = lx - sx, s->touch[i].oy = ly - sy;
 	wlr_seat_touch_notify_down(s->seat, surface, ev->time_msec, ev->touch_id, sx, sy);

@@ -43,6 +43,16 @@ Wi-Fi with Settings > File sharing on); Settings > System > Updates > Update lis
 system slot and checks it, A restarts into it. The version before stays on the card: Settings > System >
 Previous version restarts into it. Nothing on the data partition (games, saves, settings) is touched by either.
 
+The new version runs on trial: once its menu has come up it is kept. If its menu doesn't come up within 3 minutes,
+the handheld restarts by itself. On the third boot that never reaches the menu, it goes back to the version before by
+itself (`banana/logs/updates.log` says so). This needs the new system's kernel to boot. If it never gets that far (a
+black screen on every power-on), take the card to a computer. On its `BANANA-BOOT` partition, in
+`extlinux/extlinux.conf`, change `DEFAULT b` back to `DEFAULT a` (or the reverse), and delete `banana-trial`. On the
+AYN Thor, also change `/b/` to `/a/` and `banana-root-b` to `banana-root-a` (or the reverse) in
+`loader/entries/banana.conf`. If `dtbs/` holds a device tree, copy that slot's `.dtb` over it. Over SSH,
+`/usr/libexec/banana/slot status` shows the slots and the trial, and `slot rollback` goes back by hand.
+`docs/review/16-banana-slot.md` describes how it works.
+
 ## When something is wrong
 
 Everything Banana knows about a boot is in `banana/logs/` on the card (put it in a computer):

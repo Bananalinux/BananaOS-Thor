@@ -8,6 +8,8 @@ TU_AUTOTUNE_FLAGS=adapt, or the tu_autotune_flags drirc option, times every rend
 by what was measured for that pass. Passes close to a tie sometimes run in the other mode, so both sides get measured.
 Upstream-Status: Pending (ROCKNIX's, on top of Mesa MR 42953)
 Taken from ROCKNIX (projects/ROCKNIX/packages/graphics/mesa/patches, at 6cf94dba) for the AYN Thor's Turnip.
+Refreshed for Mesa 26.2.8 by BananaOS: one hunk's context changed (26.2.8's GCC 11 fix, rp_histories made a
+unique_ptr in the constructor's initialiser list); the code is the same.
 ---
  src/freedreno/vulkan/tu_autotune.cc  | 215 ++++++++++++++++++++++++++-
  src/freedreno/vulkan/tu_autotune.h   |  25 ++++
@@ -15,7 +17,7 @@ Taken from ROCKNIX (projects/ROCKNIX/packages/graphics/mesa/patches, at 6cf94dba
  3 files changed, 236 insertions(+), 7 deletions(-)
 
 diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autotune.cc
-index a56f6714809..3e8eaa8980b 100644
+index d573555..49cf129 100644
 --- a/src/freedreno/vulkan/tu_autotune.cc
 +++ b/src/freedreno/vulkan/tu_autotune.cc
 @@ -9,10 +9,14 @@
@@ -264,9 +266,9 @@ index a56f6714809..3e8eaa8980b 100644
        }
     }
  };
-@@ -1802,6 +1929,13 @@ tu_autotune::on_submit(struct tu_cmd_buffer **cmd_buffers, uint32_t cmd_buffer_c
- tu_autotune::tu_autotune(struct tu_device *device, VkResult &result)
-     : device(device), supported_mod_flags(get_supported_mod_flags(device)), active_config(get_env_config())
+@@ -1810,6 +1937,13 @@ tu_autotune::tu_autotune(struct tu_device *device, VkResult &result)
+     : device(device), supported_mod_flags(get_supported_mod_flags(device)), active_config(get_env_config()),
+       rp_histories(std::make_unique<rp_histories_t>())
  {
 +   adapt_cfg = parse_adapt_config(active_config.load().test(mod_flag::ADAPT));
 +   if (adapt_cfg.enabled() && (TU_DEBUG(STARTUP) || adapt_cfg.log)) {
@@ -278,7 +280,7 @@ index a56f6714809..3e8eaa8980b 100644
     tu_bo_suballocator_init(&suballoc, device, 128 * 1024, TU_BO_ALLOC_INTERNAL_RESOURCE, "autotune_suballoc");
  
     if (supports_preempt_latency_tracking()) {
-@@ -2057,14 +2191,81 @@ tu_autotune::get_optimal_mode(struct tu_cmd_buffer *cmd_buffer, rp_ctx_t *rp_ctx
+@@ -2066,14 +2200,81 @@ tu_autotune::get_optimal_mode(struct tu_cmd_buffer *cmd_buffer, rp_ctx_t *rp_ctx
  
     if (config.is_enabled(algorithm::BANDWIDTH)) {
        const struct tu_cs *draw_cs = &cmd_buffer->draw_cs;
@@ -364,10 +366,10 @@ index a56f6714809..3e8eaa8980b 100644
  tu_autotune::get_tile_size_divisor(struct tu_cmd_buffer *cmd_buffer)
  {
 diff --git a/src/freedreno/vulkan/tu_autotune.h b/src/freedreno/vulkan/tu_autotune.h
-index fe0b8bae2a6..05643c28d1a 100644
+index d0805c9..b00ace5 100644
 --- a/src/freedreno/vulkan/tu_autotune.h
 +++ b/src/freedreno/vulkan/tu_autotune.h
-@@ -267,6 +267,28 @@ struct tu_autotune {
+@@ -272,6 +272,28 @@ struct tu_autotune {
     /* GMEM has to win by at least this much. */
     float calib_margin = 0.05f;
  
@@ -396,7 +398,7 @@ index fe0b8bae2a6..05643c28d1a 100644
     tu_autotune(struct tu_device *device, VkResult &result);
  
     ~tu_autotune();
-@@ -320,6 +342,9 @@ struct tu_autotune {
+@@ -325,6 +347,9 @@ struct tu_autotune {
     /* Note: For preemption latency tracking to work, key_opt from emit_preempt_latency_tracking_rp_hash() must be used. */
     render_mode get_optimal_mode(struct tu_cmd_buffer *cmd_buffer, rp_ctx_t *rp_ctx, rp_key_opt key_opt);
  
@@ -407,7 +409,7 @@ index fe0b8bae2a6..05643c28d1a 100644
     uint32_t get_tile_size_divisor(struct tu_cmd_buffer *cmd_buffer);
  
 diff --git a/src/freedreno/vulkan/tu_drirc_gen.py b/src/freedreno/vulkan/tu_drirc_gen.py
-index 57e7c9ffa9b..4a0d4d7bfb5 100644
+index 57e7c9f..4a0d4d7 100644
 --- a/src/freedreno/vulkan/tu_drirc_gen.py
 +++ b/src/freedreno/vulkan/tu_drirc_gen.py
 @@ -34,6 +34,9 @@ def declare_options():
@@ -420,3 +422,5 @@ index 57e7c9ffa9b..4a0d4d7bfb5 100644
      ]
  
      misc_options = [
+-- 
+2.43.0

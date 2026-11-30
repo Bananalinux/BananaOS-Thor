@@ -176,7 +176,7 @@ static int desired, asleep, sleep_unload, link_present, ifindex;
 static int wst = W_STOPPED, wpa_fails;
 static pid_t wpa_pid;
 static long long wpa_deadline, wpa_retry_at, probe_at;
-static int rq_fd = -1, ev_fd = -1;
+static int rq_fd = -1, ev_fd = -1, wpa_hung;
 static int connected, have_ip, online_done;
 static char cur_ssid[160], err[32], err_ssid[160];
 static pid_t dhcp_pid;
@@ -281,8 +281,13 @@ static const char *wpa(const char *fmt, ...)
 	va_start(a, fmt);
 	vsnprintf(cmd, sizeof cmd, fmt, a);
 	va_end(a);
+	// one that didn't answer isn't asked again (load_networks alone sends hundreds: 3 s each, the daemon deaf for
+	// minutes); timers() restarts it. A send that fails (the socket gone: wpa_supplicant reopens it after an event it
+	// couldn't deliver, and ours stays connected to the old one) counts the same.
+	if (wpa_hung) return NULL;
 	const char *r = xfer(rq_fd, cmd, 3000);
 	if (!r) lg("wpa_supplicant: no answer to %.*s", (int)strcspn(cmd, " "), cmd);
+	if (!r && rq_fd >= 0) wpa_hung = 1;
 	return r;
 }
 
@@ -293,6 +298,7 @@ static void wpa_close(void)
 	if (rq_fd >= 0) close(rq_fd);
 	if (ev_fd >= 0) close(ev_fd);
 	rq_fd = ev_fd = -1;
+	wpa_hung = 0;
 	unlink(P_rq);
 	unlink(P_ev);
 }
@@ -495,6 +501,10 @@ static void dhcp_stop(void)
 	dhcp_pid = 0;
 	dhcp_grace = 0;
 	online_done = 0;
+	// BusyBox udhcpc runs no deconfig on SIGTERM (only with -R), so no RTM_DELADDR comes and the old address stays on
+	// wlan0 until the next udhcpc's deconfig: not ours any more all the same, or the online hook would run before the
+	// next lease is bound
+	have_ip = 0;
 }
 
 static void dhcp_start(void)
@@ -554,6 +564,8 @@ static void on_connected(const char *ev)
 	wpa_fails = 0;
 	recon_step = 0;
 	recon_at = 0;
+	char prev[sizeof cur_ssid];
+	snprintf(prev, sizeof prev, "%s", cur_ssid);	// (kept across a disconnect or a sleep: the network the lease is from)
 	cur_ssid[0] = 0;
 	const char *s = wpa("STATUS");
 	const char *p = s ? strstr(s, "\nssid=") : NULL;
@@ -563,6 +575,9 @@ static void on_connected(const char *ev)
 	else lg("connected to %s", cur_ssid);
 	if (select_id >= 0) enable_all();
 	// still holding an address (a short drop, or a sleep without unloading the module): renewed, not asked again
+	// only on the same network: another one (restart after Settings joined one, a drop and a switch) would get a
+	// unicast renew to the old server and then rebinds for the old address, seconds before a DISCOVER
+	if (dhcp_pid > 0 && strcmp(prev, cur_ssid)) { lg("another network: address asked again"); dhcp_stop(); }
 	if (dhcp_pid > 0) { kill(dhcp_pid, SIGUSR1); dhcp_grace = 0; }
 	else dhcp_start();
 	if (have_ip && !online_done) run_online();
@@ -659,12 +674,21 @@ static void wpa_ready(void)
 static void wpa_stop(void)
 {
 	dhcp_stop();
-	if (wst == W_RUNNING) wpa("TERMINATE");
-	else if (wpa_pid > 0) kill(wpa_pid, SIGTERM);
+	if ((wst != W_RUNNING || !wpa_ok(wpa("TERMINATE"))) && wpa_pid > 0) kill(wpa_pid, SIGTERM);	// (one not answering too)
 	wpa_close();
 	connected = 0;
 	wst = W_STOPPING;
 	wpa_deadline = now + 2000;
+}
+
+// the next start after 1, 2, 4 ... 60 s (reset on connect or an explicit up)
+static int wpa_backoff(void)
+{
+	int d = 1000 << (wpa_fails < 6 ? wpa_fails : 6);
+	if (d > 60000) d = 60000;
+	wpa_fails++;
+	wpa_retry_at = now + d;
+	return d;
 }
 
 static void wpa_exited(int status)
@@ -681,10 +705,7 @@ static void wpa_exited(int status)
 	dhcp_stop();
 	if (was != W_STOPPING && desired && link_present)
 	{
-		int d = 1000 << (wpa_fails < 6 ? wpa_fails : 6);
-		if (d > 60000) d = 60000;
-		wpa_fails++;
-		wpa_retry_at = now + d;
+		int d = wpa_backoff();
 		lg("wpa_supplicant left (status %d): again in %d s", WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status), d / 1000);
 	}
 	if (!desired) if_updown(0);
@@ -742,16 +763,21 @@ static void link_check(void)
 
 static void nl_read(void)
 {
-	char buf[8192];
+	static char buf[32768] __attribute__((aligned(4)));	// (aligned for nlmsghdr; a link message can pass 8 KB)
 	for (;;)
 	{
-		ssize_t k = recv(nl_fd, buf, sizeof buf, MSG_DONTWAIT);
+		struct sockaddr_nl from = { 0 };
+		socklen_t fl = sizeof from;
+		ssize_t k = recvfrom(nl_fd, buf, sizeof buf, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
 		if (k < 0 && errno == ENOBUFS) { link_check(); continue; }	// messages lost: what /sys says now
 		if (k <= 0) break;
+		// the kernel's only (port 0): any local process may unicast to this socket, and a forged RTM_DELLINK would
+		// stop Wi-Fi (the fake netlink of the tests is a unix socket)
+		if (!FAKE_NL && (fl < sizeof from || from.nl_family != AF_NETLINK || from.nl_pid != 0)) continue;
 		int len = (int)k;
 		for (struct nlmsghdr *h = (struct nlmsghdr *)buf; NLMSG_OK(h, len); h = NLMSG_NEXT(h, len))
 		{
-			if (h->nlmsg_type == RTM_NEWLINK || h->nlmsg_type == RTM_DELLINK)
+			if ((h->nlmsg_type == RTM_NEWLINK || h->nlmsg_type == RTM_DELLINK) && h->nlmsg_len >= NLMSG_LENGTH(sizeof(struct ifinfomsg)))
 			{
 				struct ifinfomsg *i = NLMSG_DATA(h);
 				int al = IFLA_PAYLOAD(h);
@@ -768,7 +794,7 @@ static void nl_read(void)
 				}
 				else if (ifindex && i->ifi_index == ifindex && name[0]) link_present = 0;	// renamed away
 			}
-			else if (h->nlmsg_type == RTM_NEWADDR || h->nlmsg_type == RTM_DELADDR)
+			else if ((h->nlmsg_type == RTM_NEWADDR || h->nlmsg_type == RTM_DELADDR) && h->nlmsg_len >= NLMSG_LENGTH(sizeof(struct ifaddrmsg)))
 			{
 				struct ifaddrmsg *a = NLMSG_DATA(h);
 				int al = IFA_PAYLOAD(h);
@@ -817,8 +843,28 @@ static void timers(void)
 	if (wst == W_STARTING && now >= probe_at)
 	{
 		if (wpa_open()) wpa_ready();
-		else if (now >= wpa_deadline) { lg("wpa_supplicant never answered"); kill(wpa_pid, SIGTERM); wst = W_STOPPING; wpa_deadline = now + 2000; }
+		else if (now >= wpa_deadline)
+		{
+			// (with a backoff: wpa_exited gives none to one stopped on purpose, and this one would be started again
+			// at once, every 10 s for good)
+			lg("wpa_supplicant never answered: again in %d s", wpa_backoff() / 1000);
+			kill(wpa_pid, SIGTERM);
+			wst = W_STOPPING;
+			wpa_deadline = now + 2000;
+		}
 		else probe_at = now + 50;
+	}
+	if (wpa_hung && wst == W_RUNNING)
+	{
+		lg("wpa_supplicant stopped answering: restarted in %d s", wpa_backoff() / 1000);
+		dhcp_stop();
+		kill(wpa_pid, SIGTERM);
+		wpa_close();
+		connected = 0;
+		select_id = -1;
+		wst = W_STOPPING;
+		wpa_deadline = now + 2000;
+		if (scan_pending) scan_finish();
 	}
 	if (wst == W_STOPPING && wpa_pid > 0 && now >= wpa_deadline) { kill(wpa_pid, SIGKILL); wpa_deadline = now + 60000; }
 	if (select_id >= 0 && now >= select_deadline) enable_all();
@@ -843,8 +889,9 @@ static void timers(void)
 	for (int i = 0; i < MAXC; i++)
 	{
 		struct client *c = &cl[i];
-		if (c->fd < 0 || c->wait == C_NONE || now < c->deadline) continue;
-		if (c->wait == C_SCANRES || c->wait == C_SCAN_READY) reply(c, 1, "");
+		if (c->fd < 0 || now < c->deadline) continue;
+		if (c->wait == C_NONE) { close(c->fd); c->fd = -1; c->len = 0; }	// connected, no command line in 5 s
+		else if (c->wait == C_SCANRES || c->wait == C_SCAN_READY) reply(c, 1, "");
 		else if (c->wait == C_READY) reply(c, 0, "OK (wpa_supplicant still starting)\n");
 		else reply(c, 1, "still stopping\n");
 	}
@@ -860,9 +907,9 @@ static int next_timeout(void)
 	AT(scan_pending, scan_deadline);
 	AT(recon_at, recon_at);
 	AT(desired && link_present && wst == W_STOPPED && wpa_retry_at > now, wpa_retry_at);
-	AT(dhcp_pid && dhcp_grace, dhcp_grace);
+	AT(!connected && dhcp_pid && dhcp_grace, dhcp_grace);	// (reconcile's own condition: anything wider spins)
 	AT(connected && !dhcp_pid && dhcp_retry_at > now, dhcp_retry_at);
-	for (int i = 0; i < MAXC; i++) AT(cl[i].fd >= 0 && cl[i].wait != C_NONE, cl[i].deadline);
+	for (int i = 0; i < MAXC; i++) AT(cl[i].fd >= 0, cl[i].deadline);
 	if (t == LLONG_MAX) return -1;	// idle: no wakeups at all
 	return t <= now ? 0 : (int)(t - now > INT_MAX ? INT_MAX : t - now);
 }
@@ -945,7 +992,9 @@ static void command(struct client *c, char *line)
 		{
 			wpa("AUTOSCAN exponential:3:300");	// from 3 s again, not where it had backed off to
 			wpa("RECONNECT");
-			if (dhcp_pid) dhcp_grace = now + GRACE_MS + 5000;
+			// (only while not connected: a grace left set while connected is never cleared, and next_timeout would
+			// spin on it)
+			if (dhcp_pid && !connected) dhcp_grace = now + GRACE_MS + 5000;
 		}
 		link_check();
 		reconcile();
@@ -1077,7 +1126,9 @@ static int daemon_main(void)
 				int i = 0;
 				while (i < MAXC && cl[i].fd >= 0) i++;
 				if (i == MAXC) { close(fd); continue; }
-				cl[i] = (struct client){ .fd = fd };
+				// (a command line within 5 s, or the slot is freed: 16 connections that never send one would
+				// otherwise lock every client out, the sleep hook's ping too)
+				cl[i] = (struct client){ .fd = fd, .deadline = now + 5000 };
 			}
 		}
 		timers();
@@ -1147,6 +1198,7 @@ int main(int argc, char **argv)
 		close(pf[0]);
 		ready_fd = pf[1];
 		setsid();
+		if (chdir("/")) {}	// (not the caller's directory: an SD card's, kept busy for good by the daemon and its children)
 		int nul = open("/dev/null", O_RDWR);
 		if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); if (nul > 2) close(nul); }
 		openlog("banana-netd", LOG_PID, LOG_DAEMON);

@@ -116,3 +116,4 @@ as a fallback and has a Thor test checklist in its doc.
 | **banana-slot** | A/B update without trial boot or rollback | in progress | `16-banana-slot.md` |
 | **banana-netd** | the polling `wifi` script | in progress | `17-banana-netd.md` |
 | GPU stack | stock Mesa build | Thor-tuned Mesa/Turnip build, per-emulator driver settings, kernel msm review | `19-gpu-stack.md` |
+| **PC game memory mode** (`pc-memory`) | games sized for a desktop GPU on 8 GB of unified memory | written, host-tested (`system/tests/pc-memory-test.sh`); not run on a Thor; UI hooks proposed | `20-pc-memory.md` |

@@ -220,17 +220,17 @@ temp "$R" 1 40000; c "$R" fan moderate; sleep 0.3
 kill -SEGV "$(cat "$R/daemon.pid")"; sleep 0.3
 [ "$(pwm "$R")" = 153 ] || bad "crashed (SIGSEGV): the fan left at $(pwm "$R"), want the safe 153"
 # a fan that appears after the daemon started (a late probe) is taken by the next "fan"
-L=$T/l; mk "$L"; mv "$L/sys/class/hwmon/hwmon3" "$L/hwmon3"
-run "$L" $FAST
-mv "$L/hwmon3" "$L/sys/class/hwmon/hwmon3"
-c "$L" fan quiet || bad "a fan that appeared late: \"fan quiet\" refused"
-sleep 0.3; [ "$(pwm "$L")" = 0 ] || bad "a fan that appeared late, at 40: $(pwm "$L"), want 0"
+LF=$T/l; mk "$LF"; mv "$LF/sys/class/hwmon/hwmon3" "$LF/hwmon3"
+run "$LF" $FAST
+mv "$LF/hwmon3" "$LF/sys/class/hwmon/hwmon3"
+c "$LF" fan quiet || bad "a fan that appeared late: \"fan quiet\" refused"
+sleep 0.3; [ "$(pwm "$LF")" = 0 ] || bad "a fan that appeared late, at 40: $(pwm "$LF"), want 0"
 # a daemon alive but stuck, its backlog full: ctl gives up (3) instead of hanging handheld and the sleep hook
-kill -STOP "$(cat "$L/daemon.pid")"
-for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ( c "$L" status >/dev/null 2>&1; echo $? >> "$L/ctl-rc" ) & done
-i=0; while [ "$(wc -l < "$L/ctl-rc" 2>/dev/null || echo 0)" -lt 12 ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
-[ "$(grep -c '^3$' "$L/ctl-rc")" = 12 ] || bad "ctl against a stuck daemon: $(grep -c '^3$' "$L/ctl-rc" 2>/dev/null) of 12 answered 3 within 8 s"
-kill -CONT "$(cat "$L/daemon.pid")"; kill "$(cat "$L/daemon.pid")"
+kill -STOP "$(cat "$LF/daemon.pid")"; : > "$LF/ctl-rc"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ( c "$LF" status >/dev/null 2>&1; echo $? >> "$LF/ctl-rc" ) & done
+i=0; while [ "$(wc -l < "$LF/ctl-rc")" -lt 12 ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(grep -c '^3$' "$LF/ctl-rc")" = 12 ] || bad "ctl against a stuck daemon: $(grep -c "^3$" "$LF/ctl-rc") of 12 answered 3 within 8 s"
+kill -CONT "$(cat "$LF/daemon.pid")"; kill "$(cat "$LF/daemon.pid")"
 
 # ---- the scripts: handheld, the sleep hook, banana-perf with the daemon, and without ----
 H=$ROOT/system/rootfs/usr/libexec/banana/handheld

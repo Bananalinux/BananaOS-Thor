@@ -298,11 +298,18 @@ pre-rotation patches and `01-rocknix-turnip.conf` (`adapt`). Its own kernel conf
 | Kconfig and make variables | Both new options in `.config`, and `MESA3D_CONF_OPTS` carries `-Dvulkan-layers=overlay -Dshader-cache-max-size=512M`. |
 | x86-64 build of 26.2.8 + patches with the Thor's options (freedreno + Turnip, Wayland, EGL/GLES/GBM, no GLX/LLVM, release, NDEBUG, overlay layer, cache size), plus `-Dbuild-tests=true` | `libvulkan_freedreno.so` (18 MB), `libgallium-26.2.8.so`, `libEGL`, `libgbm` and `libVkLayer_MESA_overlay.so` build with no errors. The string `512M` is in the Turnip driver: the compiled-in cache cap. |
 | Mesa's unit tests for these drivers | `meson test`: ir3_disasm, ir3_delay_test, fd5_layout, fd6_layout, "tu symbols check", check-xml-includes, xmlconfig, "drirc xml validation": **8/8 OK**. Turnip has no host-runnable unit tests beyond the symbols check, and none of these exercise the autotuner (it needs a GPU). |
-| aarch64 cross build (`aarch64-linux-gnu-gcc` 13, `-mcpu=cortex-a710+nosve+nosve2 -O2`, release) | See the note at the end of this table. |
+| aarch64 cross build (`aarch64-linux-gnu-gcc` 13, `-mcpu=cortex-a710+nosve+nosve2 -O2`, release; expat, zlib and libdrm from Mesa's wraps, no Wayland) | `libvulkan_freedreno.so` (15.8 MB), `libgallium-26.2.8.so` and the overlay layer build with no errors. **0 SVE instructions** in all three: `objdump` searched for z/p registers, `while*` and `ptrue`. The same search finds 16 in a test file built with plain `-mcpu=cortex-a710`. ARMv8.1+ LSE atomics are used (`ldaddal`, `casal`, `swpal`: 341 sites), as they should be on this CPU. |
 | drirc file | Valid against Mesa's `driconf.dtd` (`xmllint --dtdvalid`). Every option name is declared for its driver in 26.2.6 and 26.2.8 (Turnip's list from `tu_drirc_gen.py` with the patches; freedreno's from `driinfo_freedreno.h` plus `driinfo_gallium.h`). Mesa's parser gives the values listed above. |
 | system/tests | `gpu-config-test.sh` (new): 5/5, and 6/6 with `MESA_SRC`, in sh and busybox ash. `pc-games-test.sh`, `launchers-test.sh`, `post-build-test.sh` and `tune-test.sh` pass. |
 
-AARCH64_RESULT_PLACEHOLDER
+Not checkable here:
+- Anything that needs the GPU: the autotuner's decisions, the drirc's effect on frame times, the overlay on screen,
+  preemption, IFPC.
+- The Wayland platform in the aarch64 build: there are no aarch64 Wayland libraries on this PC. The x86 build
+  covers that code.
+
+The scratch trees, build logs and the drirc checker (`tools/check_drirc.py`, `tools/drirc_check.c`) are in the
+reviewer's scratch directory, not in the repository.
 
 ## The bigger plan, ranked by expected FPS (or latency) gain per effort
 

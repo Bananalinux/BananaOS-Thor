@@ -385,7 +385,7 @@ kill $WP; wait $WP 2>/dev/null
 kill $GP; wait $GP 2>/dev/null
 client game2 "Game"; G2=$!
 waitline "$T/game2" "window Game 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "session: the idle game's window"
-sleep 1
+sleep 2
 w0=$(awk '{ s += $3 } END { print s }' /proc/$SP/task/*/schedstat 2>/dev/null)
 sleep 3
 w1=$(awk '{ s += $3 } END { print s }' /proc/$SP/task/*/schedstat 2>/dev/null)

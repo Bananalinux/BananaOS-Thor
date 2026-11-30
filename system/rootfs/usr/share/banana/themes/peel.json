@@ -75,7 +75,8 @@
     // ---- motion (tokens motion.*): nothing moves with Settings > Menu look > Motion off -----------------------
     "mo": "=motion ? 1 : 0",
     "in": "=motion ? easeOut(progress(view == 'launch' ? 9999 : entered, 200)) : 1",
-    "xf": "=motion ? easeOut(progress(moved, 120)) : 1",
+    // (the top screen swaps its detail at once when the selection moves: a crossfade redrew the whole 1920 x 1080
+    // panel for every step, twice the frame cost; see BANANA-UX-SYSTEM.md, Motion)
     "lp": "=view == 'launch' ? easeInOut(launch.progress) : 0",
     // burn-in: persistent chrome drifts by up to 3 px each minute (from the clock: no extra frames are drawn)
     "drift": "=mod(num(substr(clock, 3, 2)), 7) - 3"
@@ -252,7 +253,7 @@
         { "type": "rect", "fill": "#000000" },
         { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=(DW - 1100) * p", "y": "=-80 * p", "w": "=1240 * p", "h": "=1240 * p",
           "opacity": 0.3, "blur": "=120 * p", "saturate": 1.2, "mask": { "shape": "radial", "from": 0.25, "to": 1 }, "visible": "=sys.hasResume && sys.resumeArt != ''" },
-        { "type": "group", "opacity": "=in * (0.2 + 0.8 * xf)", "y": "=16 * (1 - in) * p", "children": [
+        { "type": "group", "opacity": "=in", "y": "=16 * (1 - in) * p", "children": [
           { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * p",
             "spacing": "=2 * p", "upper": true, "color": "=ink3", "text": "=sys.year != '' ? sys.maker + ' · ' + sys.year : sys.maker" },
           { "type": "text", "x": "=M * p", "y": "=228 * p", "w": "=(DW * 0.58) * p", "text": "{sys.name}", "font": "pixel-medium", "wrap": true, "maxLines": 2,
@@ -307,14 +308,14 @@
       // and upright, the system, the title, what it is, three stats, achievements, and the primary action as a cue
       "top": [
         { "type": "rect", "fill": "#000000" },
-        { "type": "group", "visible": "=game.shot != ''", "opacity": "=(1 - lp) * (0.3 + 0.7 * xf)", "children": [
+        { "type": "group", "visible": "=game.shot != ''", "opacity": "=1 - lp", "children": [
           // (the game's screenshot; its video once docs/theme.schema.json knows the "video" element: ENGINE-CHANGES E10)
           { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.28, "visible": "=game.shot != ''" },
           { "type": "rect", "gradient": { "angle": 90, "stops": [ "#000000e6", "#00000099 45%", "#00000040" ] } }
         ] },
         { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-200 * p", "y": "=-200 * p", "w": "=1400 * p", "h": "=1480 * p", "opacity": "=0.34 * (1 - lp)",
           "blur": "=110 * p", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=game.art != '' && game.shot == ''" },
-        { "type": "group", "visible": "=!empty", "opacity": "=(tabs ? 1 : in) * (0.25 + 0.75 * xf)", "x": "=(tabs ? dir * 24 * (1 - xf) * mo : 0) * p",
+        { "type": "group", "visible": "=!empty", "opacity": "=tabs ? 1 : in",
           "with": { "CH": "=wide ? 704 : 600", "ca": "=game.artAspect > 0 ? clamp(game.artAspect, 0.6, 1.6) : 0.9" },
           "children": [
           { "type": "group", "with": { "cw": "=min(CH * ca, wide ? 720 : 560)", "chh": "=min(CH * ca, wide ? 720 : 560) / ca" }, "children": [

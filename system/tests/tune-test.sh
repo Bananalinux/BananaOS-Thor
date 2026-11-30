@@ -29,13 +29,19 @@ mk() {
     echo 0 > "$S/devices/system/cpu/cpu0/cpuidle/state1/disable"
     for d in mmcblk0 sda; do echo '[none] mq-deadline kyber bfq' > "$S/block/$d/queue/scheduler"; echo 128 > "$S/block/$d/queue/read_ahead_kb"; done
     echo 'lzo-rle [lz4] zstd' > "$S/block/zram0/comp_algorithm"
-    for f in recomp_algorithm disksize mem_limit idle recompress backing_dev writeback writeback_limit writeback_limit_enable; do : > "$S/block/zram0/$f"; done
+    for f in recomp_algorithm disksize mem_limit idle recompress reset backing_dev writeback writeback_limit writeback_limit_enable; do : > "$S/block/zram0/$f"; done
     rm -rf "$T/data" "$T/pc"; mkdir -p "$T/data" "$T/pc"
     printf 'Filename Type Size Used Priority\n' > "$P/swaps"
     # processes: udevd (pid 10), bananad (20), the menu (30)
     for p in 10:udevd 20:bananad 30:banana-ui; do mkdir -p "$P/${p%%:*}"; echo "${p#*:}" > "$P/${p%%:*}/comm"; echo 0 > "$P/${p%%:*}/oom_score_adj"; done
 }
-run() { env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_PC="$T/pc" BANANA_LOOP=/dev/loop3 BANANA_HW_CONF="$HW" $SH "$TU" "$@"; }
+run() { env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_PC="$T/pc" BANANA_LOOP=/dev/loop3 BANANA_BIN="$T/bin" BANANA_HW_CONF="$HW" $SH "$TU" "$@"; }
+# stand-ins for the commands that would touch the host's swap and loop devices: what they were asked, written down;
+# "timeout" exits with $T/timeout.rc (124: swapoff didn't finish), "losetup -j" names the loop devices in $T/loops
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "timeout $*" >> "%s/cmds"\nexit $(cat "%s/timeout.rc" 2>/dev/null || echo 0)\n' "$T" "$T" > "$T/bin/timeout"
+printf '#!/bin/sh\necho "losetup $*" >> "%s/cmds"\n[ "$1" = -j ] && for d in $(cat "%s/loops" 2>/dev/null); do echo "$d: []: ($2)"; done\nexit 0\n' "$T" "$T" > "$T/bin/losetup"
+chmod +x "$T/bin/timeout" "$T/bin/losetup"
 v() { cat "$1"; }
 # the Thor's profile, as shipped (the keys tune reads)
 HW=$T/thor.conf
@@ -95,11 +101,38 @@ mk 7680000; run zram; kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm
 check "$(v "$S/block/zram0/backing_dev")" "" "not asked for: no backing device"
 mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; run zram; kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
 check "$(v "$S/block/zram0/backing_dev")" "" "asked for, but its file isn't made: none (nothing is made at boot)"
-mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; : > "$T/pc/zram-backing.img"; run zram
+mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; head -c 1048576 /dev/zero > "$T/pc/zram-backing.img"; run zram
 kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
 check "$(v "$S/block/zram0/backing_dev") $(v "$S/block/zram0/disksize")" "/dev/loop3 3750M" "asked for and made: the file's loop device given to zram"
 echo '/dev/zram0 partition 4 0 100' >> "$P/swaps"; run recompress
 check "$(v "$S/block/zram0/writeback") $(v "$S/block/zram0/writeback_limit") $(v "$S/block/zram0/writeback_limit_enable")" "huge_idle 16384 1" "a pass: the idle pages that didn't compress written out, 64 MB at most"
+
+echo "tune zram-off: the backing file let go of at power-off (PM-09), and what a power-off left, at the next boot"
+: > "$T/cmds"; echo 0 > "$T/timeout.rc"; (sleep 30) & rp=$!; echo $rp > "$T/run/zram-recompress.pid"
+run zram-off; rc=$?
+check "$rc $(tr '\n' '|' < "$T/cmds") $(v "$S/block/zram0/reset")" "0 timeout 30 swapoff /dev/zram0|losetup -d /dev/loop3| 1" "zram0 swapped off (30 s at most), reset, its loop device detached"
+kill -0 $rp 2>/dev/null; check $? 1 "... the recompression loop stopped first (it writes back)"
+# swapoff that can't finish in time: nothing reset or detached, said, and rcK's remount fallback as before
+: > "$T/cmds"; : > "$S/block/zram0/reset"; echo 124 > "$T/timeout.rc"
+run zram-off 2>/dev/null; rc=$?
+check "$rc $(tr '\n' '|' < "$T/cmds")$(v "$S/block/zram0/reset")" "1 timeout 30 swapoff /dev/zram0|" "swapoff timed out: zram0 left as it is"
+echo 0 > "$T/timeout.rc"
+mk 7680000; : > "$T/cmds"; run zram-off; check "$? $(cat "$T/cmds")" "0 " "no backing device (writeback off, the RG DS): nothing"
+: > "$T/cmds"; echo none > "$S/block/zram0/backing_dev"; run zram-off; check "$(cat "$T/cmds")" "" "... nor with backing_dev 'none'"
+grep -q 'tune zram-off' system/rootfs/etc/init.d/rcK && grep -q 'pc-games umount' system/rootfs/etc/init.d/rcK; check $? 0 "rcK lets go of both before /data is unmounted"
+[ "$(grep -n '/tune zram-off' system/rootfs/etc/init.d/rcK | cut -d: -f1)" -lt "$(grep -n '^umount /data' system/rootfs/etc/init.d/rcK | cut -d: -f1)" ]; check $? 0 "... before the umount"
+# the next boot: a half-made file (a "backing make" cut off) removed, a loop device still over the file detached, the
+# file used; a file cut short not used
+mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; head -c 1048576 /dev/zero > "$T/pc/zram-backing.img"
+: > "$T/pc/zram-backing.img.new"; echo /dev/loop5 > "$T/loops"; : > "$T/cmds"; run zram
+kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
+check "$([ -e "$T/pc/zram-backing.img.new" ] && echo left) $(tr '\n' '|' < "$T/cmds") $(v "$S/block/zram0/backing_dev")" " losetup -j $T/pc/zram-backing.img|losetup -d /dev/loop5| /dev/loop3" "stale: the half-made file gone, the old loop device detached, the file used"
+rm -f "$T/loops"
+mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; head -c 1000 /dev/zero > "$T/pc/zram-backing.img"; run zram 2>/dev/null
+kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
+check "$(v "$S/block/zram0/backing_dev") $(v "$S/block/zram0/disksize")" " 3750M" "a backing file cut short: not used, zram all the same"
+mk 7680000; : > "$T/pc/zram-backing.img.new"; run zram; kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
+[ -e "$T/pc/zram-backing.img.new" ]; check $? 1 "the half-made file removed with writeback off too"
 
 echo "tune sleep: the idle-state quirk lifted for a sleep"
 run boot; run sleep pre

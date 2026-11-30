@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: JorreFog <JorreFog@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 09:50:54 +0100
-Subject: [PATCH 4/7] qt: name the primary and secondary windows when the game
+Subject: [PATCH 4/8] qt: name the primary and secondary windows when the game
  has no title
 
 A homebrew .3dsx has no title, so the secondary window kept the plain "Azahar" title. ROCKNIX's sway config

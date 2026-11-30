@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 21:50:12 +0100
+Subject: [PATCH 8/8] qt: a settings reload (SIGUSR1) empties the list settings
+ before reading them again
+
+QtConfig::ReadValues() appends the controller profiles, touch-from-button maps, game folders,
+favourites and shortcuts to what is already in memory: upstream reads once, at the start, but
+ReloadFromDisk() reads on every change the BananaOS menu makes. Each reload doubled the lists and
+Reload()'s save wrote them back; on the Thor a dozen in-game layout/resolution changes made
+qt-config.ini 200 MB (49152 controller profiles) and AzaharPlus froze on the change and hung at
+the next start. Test (PC build, Xvfb, 4-6 SIGUSR1): before 1->2->4->8->16 profiles, after 1.
+---
+ src/citra_qt/configuration/config.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/citra_qt/configuration/config.cpp b/src/citra_qt/configuration/config.cpp
+index a56fd1e3..5642a921 100644
+--- a/src/citra_qt/configuration/config.cpp
++++ b/src/citra_qt/configuration/config.cpp
+@@ -1495,6 +1495,14 @@ void QtConfig::WriteSetting(const QString& name, const QVariant& value,
+ 
+ void QtConfig::ReloadFromDisk() {
+     qt_config->sync();
++    // ReadValues() appends these lists to what is already in memory (upstream reads only once, at the start): without
++    // emptying them each reload doubled them, Reload()'s save wrote the doubled lists, and after a dozen in-game
++    // changes qt-config.ini was 200 MB (49152 controller profiles) and AzaharPlus hung reading it
++    Settings::values.input_profiles.clear();
++    Settings::values.touch_from_button_maps.clear();
++    UISettings::values.game_dirs.clear();
++    UISettings::values.favorited_ids.clear();
++    UISettings::values.shortcuts.clear();
+     Reload();
+ }
+ 

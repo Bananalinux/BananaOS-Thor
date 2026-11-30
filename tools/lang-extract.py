@@ -359,6 +359,7 @@ BL_UI = [
     ("ui/src/settings_battery.cpp", "settings", "Settings: battery"),
     ("ui/src/settings_memory.cpp", "settings", "Settings: memory"),
     ("ui/src/settings_controls.cpp", "settings", "Settings: controls"),
+    ("ui/src/settings_azahar.cpp", "settings", "Quick menu: 3DS screen (AzaharPlus)"),
     ("ui/src/screenshot.cpp", "menu", "Menu: screenshots"),
 ]
 SD_FILES = [("src/menu.c", "In-game menu (L3)"), ("src/ui.c", "In-game menu (L3)"), ("src/ra.c", "RetroAchievements pop-ups"),

@@ -2466,6 +2466,7 @@ namespace banana
 		// (stream B: its pages' buttons)
 		if (page == FANCURVE) return pressFanCurve(k);
 		if (page == GAMEPROFILE) return pressGameProfile(k);
+		if (page == AZSCREEN) return pressAzScreen(k);
 		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
 		if (page == REMAP) return pressRemap(k);
@@ -2678,6 +2679,7 @@ namespace banana
 		if (page == QUICK) return touchQuick(cx, cy);
 		if (page == FANCURVE) return touchFanCurve(cx, cy);	// (stream B: the fan curve's graph and chips)
 		if (page == GAMEPROFILE) return touchGameProfile(cx, cy);	// (stream B: a game's profile)
+		if (page == AZSCREEN) return touchAzScreen(cx, cy);
 		if (page == NETWORKS) return touchNetworks(cx, cy);
 		if (page == BLUETOOTH) return touchBluetooth(cx, cy);
 		if (page == KEYBOARD) return touchKeyboard(cx, cy);
@@ -3710,6 +3712,7 @@ namespace banana
 		// (stream B: its pages drawn)
 		if (page == FANCURVE) { renderFanCurve(); return; }
 		if (page == GAMEPROFILE) { renderGameProfile(); return; }
+		if (page == AZSCREEN) { renderAzScreen(); return; }
 		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
 		if (page == REMAP) { renderRemap(); return; }
@@ -7082,11 +7085,20 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	void Settings::loadRx()
 	{
 		pgRows.erase(std::remove_if(pgRows.begin(), pgRows.end(), [](PgRow r) { return r == PG_SCOPE || r >= PG_RX; }), pgRows.end());
-		pgRx.clear();
-		std::string out = capture({ rocknixOptions(), "rows", pgRxSystem, pgRxWhole ? "-" : pgRom });
+		pgRx = rxRead(pgRxSystem, pgRxWhole ? "-" : pgRom);
+		if (pgRx.size() > PG_RX_END - PG_RX) pgRx.resize(PG_RX_END - PG_RX);
+		std::vector<PgRow> rx = { PG_SCOPE };
+		for (size_t i = 0; i < pgRx.size(); i++) rx.push_back((PgRow)(PG_RX + i));
+		pgRows.insert(pgRows.begin() + (!pgRows.empty() && pgRows[0] == PG_ACH ? 1 : 0), rx.begin(), rx.end());	// (after Achievements)
+	}
+
+	std::vector<Settings::RxRow> Settings::rxRead(const std::string& system, const std::string& rom)
+	{
+		std::vector<RxRow> rows;
+		std::string out = capture({ rocknixOptions(), "rows", system, rom });
 		std::istringstream in(out);
 		std::string ln;
-		while (std::getline(in, ln) && pgRx.size() < PG_RX_END - PG_RX)
+		while (std::getline(in, ln))
 		{
 			std::vector<std::string> c;
 			size_t at = 0;
@@ -7097,19 +7109,25 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			r.names.push_back(c[4]); r.values.push_back("");
 			for (size_t i = 5; i + 1 < c.size(); i += 2) { r.names.push_back(c[i]); r.values.push_back(c[i + 1]); }
 			for (size_t i = 1; i < r.values.size(); i++) if (r.values[i] == c[3] && !c[3].empty()) r.at = (int)i;
-			pgRx.push_back(r);
+			rows.push_back(r);
 		}
-		std::vector<PgRow> rx = { PG_SCOPE };
-		for (size_t i = 0; i < pgRx.size(); i++) rx.push_back((PgRow)(PG_RX + i));
-		pgRows.insert(pgRows.begin() + (!pgRows.empty() && pgRows[0] == PG_ACH ? 1 : 0), rx.begin(), rx.end());	// (after Achievements)
+		return rows;
+	}
+
+	void Settings::rxSet(const std::string& system, const std::string& rom, const RxRow& r)
+	{
+		std::vector<std::string> a = { rocknixOptions(), "set", system, rom, r.key };
+		if (r.at > 0) a.push_back(r.values[r.at]);
+		capture(a);
 	}
 
 	void Settings::setRx(const RxRow& r)
 	{
-		std::vector<std::string> a = { rocknixOptions(), "set", pgRxSystem, pgRxWhole ? "-" : pgRom, r.key };
-		if (r.at > 0) a.push_back(r.values[r.at]);
-		capture(a);
+		rxSet(pgRxSystem, pgRxWhole ? "-" : pgRom, r);
 		pgChanged = true;
+		// the game AzaharPlus runs now (its page in the full menu over it): the change sent to it as the quick menu's 3DS
+		// screen page sends it (settings_azahar.cpp; frozen, it reads it as it is thawed)
+		if (r.key != "emulator" && azaharLive(pgRxSystem, pgRom)) azaharApply();
 	}
 
 	// the DS rows' values into their per-game files (only a row that changed is written: setPerGame keeps the rest)

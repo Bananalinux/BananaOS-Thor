@@ -81,6 +81,8 @@ fi
 # boot animation drawn at these shapes (no pictures for them). The PNGs are $OUT/thor-oled-*.png
 TO=$OUT/thor-oled-data; rm -rf "$TO"; cp -r "$FX/data" "$TO"; echo "setup 2" > "$TO/setup-done"
 [ ! -f "$TO/settings.conf" ] || sed -i '/^theme *=/d' "$TO/settings.conf"
+# (the game panel's own six-tile grid: with the Game menu off, as an RG DS's; the Game menu's grid is thor-gamemenu.sh's)
+echo "game_menu = off" >> "$TO/settings.conf"
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-oled-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \

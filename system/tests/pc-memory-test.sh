@@ -104,7 +104,13 @@ check "$(cat "$T/services")" "" "share in use and USB debugging up: nothing stop
 check "$(v "$S/kernel/mm/ksm/run") $(v "$S/kernel/mm/ksm/pages_to_scan")" "1 100" "no merging asked: KSM untouched"
 run off 0
 check "$(v "$S/kernel/mm/ksm/run")" 1 "a KSM already running is left running"
-check "$(grep '^Small Game' "$T/data/pc-memory.tsv" | cut -f8)" fits "a game that fits"
+check "$(grep '^Small Game' "$T/data/pc-memory.tsv" | cut -f6,8)" "3417	fits" "a game that fits"
+# ROCKNIX: the game's processes in a scope under games.slice (HW_GAME_CGROUP), the guard outside it
+echo "0::/system.slice/bananasway.service" > "$P/self/cgroup"; mkdir -p "$S/fs/cgroup/games.slice/pc-game-9.scope"
+echo 50 > "$S/fs/cgroup/games.slice/pc-game-9.scope/cgroup.procs"; echo 'HW_GAME_CGROUP=/sys/fs/cgroup/games.slice' >> "$HW"
+run on "Scoped Game"; sleep 1.5; run off 0
+check "$(grep '^Scoped Game' "$T/data/pc-memory.tsv" | cut -f6)" 3417 "ROCKNIX: the game's scope under games.slice counted"
+grep -v '^HW_GAME_CGROUP' "$HW" > "$HW.n" && mv "$HW.n" "$HW"
 [ ! -e "$T/run/pc-memory.state" ]; check $? 0 "no warning left for the menu"
 
 echo "pc-memory exec-ksm, loop-dio, backing"

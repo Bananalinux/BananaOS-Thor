@@ -84,7 +84,7 @@
   "behavior": { "scrollMs": 80, "settleMs": 400, "launchMs": 320, "cues": { "insert": 160 } },
   // the grid's buttons: the d-pad moves through the cover grid by rows (the columns' count is the screen's)
   "input": {
-    "library": { "left": "prev", "right": "next", "up": "prev:4", "down": "next:4" },
+    "library": { "left": "prev", "right": "next", "up": "prev:3", "down": "next:3" },
     "home": { "left": "prev", "right": "next", "up": "prev:5", "down": "next:5" }
   },
   "hints": { "home": [["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
@@ -181,7 +181,7 @@
             "opacity": "=abs(pos) > 2.2 ? 0 : 1",
             "children": [
               { "type": "text", "w": "100%", "h": "=96 * p", "align": "center", "valign": "middle", "ellipsis": false,
-                "text": "=either(item.short, upper(item.id))", "font": "=sel ? 'inter-bold' : 'inter-semibold'", "size": "=34 * p",
+                "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=40 * p",
                 "color": "=sel ? ink : ink3" },
               { "type": "rect", "x": "=(tw / 2 - 28) * p", "y": "=92 * p", "w": "=56 * p", "h": "=6 * p", "radius": "=3 * p", "fill": "=a", "visible": "=sel" }
             ] } },
@@ -192,24 +192,40 @@
     // ring round the selected one, a heart on a favourite. Unselected covers sit at 80 % (focus, and OLED power)
     "cover": {
       "type": "group", "w": "=CS * p", "h": "=CS * p",
+      // the art box: the cover's own shape (item.artAspect), as large as the cell allows, standing on the cell's floor
+      "with": { "ar": "=view == 'home' || item.art == '' ? 0.78 : (item.artAspect > 0 ? clamp(item.artAspect, 0.6, 1.6) : 1)",
+                "aw": "=ar >= 1 ? CS : CS * ar", "ah": "=ar >= 1 ? CS / ar : CS" },
       "children": [
-        { "type": "rect", "radius": "=16 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
-        { "type": "image", "src": "=view == 'home' ? '' : item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=16 * p",
-          "visible": "=view != 'home' && item.art != ''", "opacity": "=sel ? 1 : 0.8", "placeholder": "#131315" },
-        { "type": "image", "src": "=view == 'home' ? item.icon : either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "=view == 'home' ? '44%' : '50%'",
-          "anchor": "center", "w": "=CS * 0.5 * p", "h": "=CS * 0.5 * p", "visible": "=view == 'home' || item.art == ''", "opacity": "=sel ? 1 : 0.8" },
-        { "type": "text", "visible": "=view == 'home'", "x": 0, "w": "100%", "y": "=CS * 0.76 * p", "h": "=40 * p", "align": "center", "valign": "middle",
-          "text": "=either(item.short, upper(item.id))", "font": "inter-semibold", "size": "=30 * p", "color": "=sel ? ink : ink2" },
-        { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=44 * p", "h": "=44 * p", "radius": "50%", "fill": "#000000b3",
-          "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=28 * p", "h": "=28 * p", "tint": "=fav" } ] },
-        { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 16 } }
+        { "type": "group", "x": "=(CS - aw) / 2 * p", "y": "=(CS - ah) * p", "w": "=aw * p", "h": "=ah * p", "children": [
+          // a system's tile (home): graphite, its pixel icon, its short name in the pixel face
+          { "type": "rect", "radius": "=16 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair", "visible": "=view == 'home'" },
+          // no cover: a cartridge in the system's colour, its icon and the game's name in the pixel face
+          { "type": "rect", "radius": "=16 * p", "visible": "=view != 'home' && item.art == ''", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.35)",
+            "gradient": { "angle": 180, "stops": [ "=mix('#131315', sys.color, 0.32)", "=mix('#000000', sys.color, 0.12) + ' 70%'", "#0b0b0c" ] } },
+          { "type": "rect", "x": "=16 * p", "y": "=16 * p", "w": "=(aw - 32) * p", "h": "=10 * p", "radius": "=5 * p", "fill": "#ffffff1a",
+            "visible": "=view != 'home' && item.art == ''" },
+          { "type": "image", "src": "=view == 'home' ? item.icon : either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "=view == 'home' ? '42%' : '38%'",
+            "anchor": "center", "w": "=aw * 0.46 * p", "h": "=aw * 0.46 * p", "visible": "=view == 'home' || item.art == ''", "opacity": "=sel ? 1 : 0.8" },
+          { "type": "text", "visible": "=view != 'home' && item.art == ''", "x": "=20 * p", "w": "=(aw - 40) * p", "y": "=ah * 0.66 * p", "h": "=ah * 0.3 * p",
+            "align": "center", "valign": "middle", "wrap": true, "maxLines": 2, "text": "{item.title}", "font": "pixel-medium", "size": "=36 * p", "lineHeight": "=40 * p",
+            "color": "=sel ? ink : ink2" },
+          { "type": "text", "visible": "=view == 'home'", "x": 0, "w": "100%", "y": "=ah * 0.74 * p", "h": "=44 * p", "align": "center", "valign": "middle",
+            "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=36 * p", "color": "=sel ? ink : ink2" },
+          // the cover, in its own shape
+          { "type": "image", "src": "=view == 'home' ? '' : item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=16 * p",
+            "visible": "=view != 'home' && item.art != ''", "opacity": "=sel ? 1 : 0.8", "placeholder": "#131315" },
+          { "type": "rect", "radius": "=16 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=view != 'home' && item.art != ''" },
+          { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=48 * p", "h": "=48 * p", "radius": "50%", "fill": "#000000b3",
+            "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
+          { "use": "ring", "visible": "=sel", "with": { "iw": "=aw", "ih": "=ah", "rr": 16 } }
+        ] }
       ]
     },
     // ---- a stat on the top screen: the number over its label
     "stat": {
       "type": "group", "layout": "column", "gap": "=6 * p",
       "children": [
-        { "type": "text", "text": "{n}", "font": "inter-bold", "size": "=56 * p", "color": "=ink" },
+        { "type": "text", "text": "{n}", "font": "pixel-medium", "size": "=64 * p", "color": "=ink" },
         { "type": "text", "text": "{l}", "font": "inter", "size": "=32 * p", "color": "=ink3" }
       ]
     },
@@ -238,8 +254,8 @@
         { "type": "group", "opacity": "=in * (0.2 + 0.8 * xf)", "y": "=16 * (1 - in) * p", "children": [
           { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * p",
             "spacing": "=2 * p", "upper": true, "color": "=ink3", "text": "=sys.year != '' ? sys.maker + ' · ' + sys.year : sys.maker" },
-          { "type": "text", "x": "=M * p", "y": "=228 * p", "w": "=(DW * 0.58) * p", "text": "{sys.name}", "font": "inter-bold", "wrap": true, "maxLines": 2,
-            "size": "=(wide ? 96 : 80) * p", "lineHeight": "=(wide ? 104 : 88) * p", "spacing": "=-1 * p", "color": "=ink" },
+          { "type": "text", "x": "=M * p", "y": "=228 * p", "w": "=(DW * 0.58) * p", "text": "{sys.name}", "font": "pixel-medium", "wrap": true, "maxLines": 2,
+            "size": "=(wide ? 112 : 92) * p", "lineHeight": "=(wide ? 116 : 96) * p", "color": "=ink" },
           { "type": "group", "layout": "row", "gap": "=64 * p", "x": "=M * p", "y": "=(wide ? 480 : 460) * p",
             "children": [
               { "use": "stat", "with": { "n": "{sys.games}", "l": "=sys.games == 1 ? 'Game' : 'Games'" } },
@@ -266,7 +282,7 @@
       "bottom": [
         { "type": "rect", "fill": "#000000" },
         { "type": "group", "with": { "CS": "=narrow ? 200 : 232", "cols": 5 }, "children": [
-          { "type": "text", "x": "=MB * p", "y": "=40 * p", "h": "=56 * p", "valign": "middle", "font": "inter-bold", "size": "=44 * p", "color": "=ink", "text": "Systems" },
+          { "type": "text", "x": "=MB * p", "y": "=40 * p", "h": "=56 * p", "valign": "middle", "font": "pixel-medium", "size": "=52 * p", "color": "=ink", "text": "Systems" },
           { "type": "text", "right": "=MB * p", "y": "=40 * p", "w": "=300 * p", "h": "=56 * p", "align": "right", "valign": "middle", "font": "inter", "size": "=32 * p",
             "color": "=ink3", "text": "{cursor + 1} / {count}" },
           { "type": "list", "source": "systems", "direction": "grid", "columns": "=cols", "scrollMode": "edge",
@@ -290,13 +306,13 @@
       // and upright, the system, the title, what it is, three stats, achievements, and the primary action as a cue
       "top": [
         { "type": "rect", "fill": "#000000" },
-        { "type": "group", "visible": "=game.video != '' || game.shot != ''", "opacity": "=(1 - lp) * (0.3 + 0.7 * xf)", "children": [
-          { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.28, "visible": "=game.shot != '' && !videoShowing" },
-          { "type": "video", "src": "{game.video}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.32, "delay": 900, "visible": "=game.video != ''" },
+        { "type": "group", "visible": "=game.shot != ''", "opacity": "=(1 - lp) * (0.3 + 0.7 * xf)", "children": [
+          // (the game's screenshot; its video once docs/theme.schema.json knows the "video" element: ENGINE-CHANGES E10)
+          { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.28, "visible": "=game.shot != ''" },
           { "type": "rect", "gradient": { "angle": 90, "stops": [ "#000000e6", "#00000099 45%", "#00000040" ] } }
         ] },
         { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-200 * p", "y": "=-200 * p", "w": "=1400 * p", "h": "=1480 * p", "opacity": "=0.34 * (1 - lp)",
-          "blur": "=110 * p", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=game.art != '' && game.video == '' && game.shot == ''" },
+          "blur": "=110 * p", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=game.art != '' && game.shot == ''" },
         { "type": "group", "visible": "=!empty", "opacity": "=(tabs ? 1 : in) * (0.25 + 0.75 * xf)", "x": "=(tabs ? dir * 24 * (1 - xf) * mo : 0) * p",
           "with": { "CH": "=wide ? 704 : 600", "ca": "=game.artAspect > 0 ? clamp(game.artAspect, 0.6, 1.6) : 0.9" },
           "children": [
@@ -321,9 +337,9 @@
                     { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "=28 * p", "h": "=28 * p", "tint": "=fav" },
                     { "type": "text", "text": "Favourite", "font": "inter-semibold", "size": "=30 * p", "color": "=fav" } ] } ] },
                 // the title: two lines at most, shrinking 8 px at a time from 88 to 56 for long names
-                { "type": "text", "x": 0, "w": "100%", "y": "=60 * p", "text": "{game.title}", "font": "inter-bold", "wrap": true, "maxLines": 2, "spacing": "=-1 * p", "color": "=ink",
-                  "size": "=max(56, min(wide ? 88 : 72, floor((wide ? 88 : 72) * 22 / max(1, len(game.title)) / 8) * 8)) * p",
-                  "lineHeight": "=max(56, min(wide ? 88 : 72, floor((wide ? 88 : 72) * 22 / max(1, len(game.title)) / 8) * 8)) * 1.12 * p" },
+                { "type": "text", "x": 0, "w": "100%", "y": "=60 * p", "text": "{game.title}", "font": "pixel-medium", "wrap": true, "maxLines": 2, "color": "=ink",
+                  "size": "=max(64, min(wide ? 104 : 84, floor((wide ? 104 : 84) * 20 / max(1, len(game.title)) / 8) * 8)) * p",
+                  "lineHeight": "=max(64, min(wide ? 104 : 84, floor((wide ? 104 : 84) * 20 / max(1, len(game.title)) / 8) * 8)) * 1.05 * p" },
                 { "type": "text", "x": 0, "w": "100%", "y": "=(wide ? 276 : 248) * p", "h": "=48 * p", "valign": "middle", "text": "{game.sub}", "font": "inter", "size": "=36 * p",
                   "color": "=ink2", "visible": "=game.sub != game.systemName && view != 'launch'" },
                 { "type": "group", "layout": "row", "gap": "=(wide ? 72 : 48) * p", "y": "=(wide ? 368 : 330) * p", "visible": "=view != 'launch'", "children": [
@@ -347,30 +363,30 @@
         ] },
         // the empty state: what this is, why it's empty, what to do
         { "type": "group", "visible": "=empty", "x": "=M * p", "right": "=M * p", "y": "=300 * p", "h": "=500 * p", "children": [
-          { "type": "text", "x": 0, "y": 0, "w": "100%", "text": "{empty.title}", "font": "inter-bold", "size": "=80 * p", "color": "=ink" },
+          { "type": "text", "x": 0, "y": 0, "w": "100%", "text": "{empty.title}", "font": "pixel-medium", "size": "=96 * p", "color": "=ink" },
           { "type": "text", "x": 0, "y": "=128 * p", "w": "=min(1200, DW - 2 * M) * p", "wrap": true, "text": "{empty.hint}", "font": "inter", "size": "=38 * p",
             "lineHeight": "=56 * p", "color": "=ink2" }
         ] }
       ],
-      // bottom: CONTROL. The tab bar (L / R), the cover grid (4 columns: the d-pad's up / down step is the theme's input, fixed), the focused game's
+      // bottom: CONTROL. The tab bar (L / R), the cover grid (3 columns of 340 dp: the d-pad's up / down step is the theme's input, fixed), the focused game's
       // name and the counter, then the hints as touch targets
       "bottom": [
         { "type": "rect", "fill": "#000000" },
         { "use": "tabbar" },
-        { "type": "group", "opacity": "=(1 - lp) * (tabs ? 1 : in)", "with": { "CS": 248, "cols": 4, "GX": 32 }, "children": [
+        { "type": "group", "opacity": "=(1 - lp) * (tabs ? 1 : in)", "with": { "CS": 340, "cols": 3, "GX": 32 }, "children": [
           { "type": "list", "source": "games", "direction": "grid", "columns": "=cols", "scrollMode": "edge", "visible": "=!empty",
-            "x": "=((DW - cols * CS - (cols - 1) * GX) / 2) * p", "y": "=176 * p", "w": "=(cols * CS + (cols - 1) * GX) * p", "h": "=(2 * CS + GX) * p",
+            "x": "=((DW - cols * CS - (cols - 1) * GX) / 2) * p", "y": "=152 * p", "w": "=(cols * CS + (cols - 1) * GX) * p", "h": "=(2 * CS + GX) * p",
             "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + GX) * p", "stepY": "=(CS + GX) * p",
             "item": { "use": "cover" } },
           // the focused game, named under the grid (the top screen has the rest)
-          { "type": "text", "visible": "=!empty", "x": "=MB * p", "right": "=260 * p", "y": "=(176 + 2 * CS + GX + 36) * p", "h": "=56 * p", "valign": "middle",
-            "text": "{game.title}", "font": "inter-semibold", "size": "=40 * p", "color": "=ink" },
-          { "type": "text", "visible": "=!empty", "right": "=MB * p", "y": "=(176 + 2 * CS + GX + 36) * p", "w": "=220 * p", "h": "=56 * p", "align": "right", "valign": "middle",
+          { "type": "text", "visible": "=!empty", "x": "=MB * p", "right": "=260 * p", "y": "=(152 + 2 * CS + GX + 4) * p", "h": "=64 * p", "valign": "middle",
+            "text": "{game.title}", "font": "pixel-medium", "size": "=44 * p", "color": "=ink" },
+          { "type": "text", "visible": "=!empty", "right": "=MB * p", "y": "=(152 + 2 * CS + GX + 4) * p", "w": "=220 * p", "h": "=64 * p", "align": "right", "valign": "middle",
             "text": "{cursor + 1} / {count}", "font": "inter", "size": "=32 * p", "color": "=ink3" },
           // empty: a plain sentence and the way out
           { "type": "group", "visible": "=empty", "x": "=MB * p", "right": "=MB * p", "y": "=260 * p", "h": "=400 * p", "children": [
             { "type": "rect", "radius": "=24 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
-            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=56 * p", "text": "No games here yet", "font": "inter-bold", "size": "=48 * p", "color": "=ink" },
+            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=56 * p", "text": "No games here yet", "font": "pixel-medium", "size": "=56 * p", "color": "=ink" },
             { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=136 * p", "wrap": true, "maxLines": 4, "text": "{empty.hint}", "font": "inter", "size": "=34 * p",
               "lineHeight": "=48 * p", "color": "=ink2" } ] },
           // the hints: least important left, the primary action at the right edge (where the thumb rests)

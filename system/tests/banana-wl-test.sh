@@ -250,6 +250,184 @@ has "layer 1240x300 output=HEADLESS-2" "the keyboard on the bottom panel"
 has "window page 1920x1080 fullscreen=1 output=HEADLESS-1" "the page with the keyboard on the other panel"
 gone "the keyboard's exclusive zone"
 
+# ---- session mode (--session: the compositor of the whole session on the ROCKNIX image, docs/review/14) ----
+# Two outputs the size the Thor's panels are turned to (1920x1080 top, 1240x1080 bottom). Clients: a stand-in menu
+# with two windows ("banana-ui top" and "banana-ui bottom", both asking SDL-style for the top output), a stand-in game,
+# the quick menu's sheet and the Thor button's menu over the game; the control socket (banana-wl ctl) watches them.
+RT=$T/rt; mkdir -p "$RT"; chmod 700 "$RT"
+SLOG=$T/session.log
+ctl() { XDG_RUNTIME_DIR=$RT "$BWL" ctl "$@"; }
+client() { out=$1; shift; WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=$RT "$PR" --multi "$@" > "$T/$out" 2>&1 & }
+# (wait up to 5 s for a line in a file)
+waitline() { i=0; while ! grep -qxF "$2" "$1" 2>/dev/null; do [ $i -ge 50 ] && return 1; sleep 0.1; i=$((i + 1)); done; }
+# the window <title>'s line from "ctl windows", and one of its fields
+win() { ctl windows | grep " title=$1\$"; }
+field() { win "$1" | tr ' ' '\n' | grep "^$2=" | cut -d= -f2; }
+# the colour in the middle of an output (grim through screencopy), and a client's window's own colour
+pix() {
+    WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=$RT grim -t ppm -o "$1" - 2>/dev/null | python3 -I -c 'import sys
+d = sys.stdin.buffer.read(); t = d.split(maxsplit=4)
+w, h = int(t[1]), int(t[2]); i = ((h // 2) * w + w // 2) * 3; print(t[4][i:i + 3].hex())' 2>/dev/null
+}
+color() { grep "^color $2 " "$T/$1" | cut -d' ' -f3; }
+frames() { cat "$T/frames" 2>/dev/null || echo 0; }
+
+# readiness: READY=1 on $NOTIFY_SOCKET (systemd's Type=notify), the socket's name on --ready-fd
+python3 -I -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.bind(sys.argv[1]); s.settimeout(15)
+try: print(s.recv(4096).decode().replace("\n", "|"), flush=True)
+except Exception as e: print("none", e, flush=True)' "$RT/notify" > "$T/notify" 2>&1 &
+NP=$!
+i=0; while [ ! -S "$RT/notify" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+XDG_RUNTIME_DIR=$RT NOTIFY_SOCKET=$RT/notify WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 \
+    WLR_RENDERER=pixman LIBSEAT_BACKEND=noop "$BWL" --session --socket wayland-1 --top HEADLESS-1 --bottom HEADLESS-2 \
+    --mode HEADLESS-1=1920x1080 --mode HEADLESS-2=1240x1080 --ready-fd 3 3> "$T/ready" > "$SLOG" 2>&1 &
+SP=$!
+wait $NP
+case $(cat "$T/notify") in READY=1*) ;; *) bad "session: no READY=1 on NOTIFY_SOCKET: $(cat "$T/notify")" ;; esac
+[ "$(cat "$T/ready")" = wayland-1 ] || bad "session: --ready-fd said '$(cat "$T/ready")' (want wayland-1)"
+[ -S "$RT/wayland-1" ] || bad "session: no socket wayland-1"
+ctl ping >/dev/null || bad "session: ctl ping didn't answer ok"
+# the layout: the bottom output centred under the top one
+ctl outputs | grep -q '^output HEADLESS-2 role=bottom x=340 y=1080 w=1240 h=1080 .* power=on' ||
+    bad "session: the bottom output isn't centred under the top one: $(ctl outputs | tr '\n' '|')"
+
+# the menu: "banana-ui bottom" goes to the bottom output by its title, although SDL asked for the top one for both
+client menu "banana-ui top@HEADLESS-1" "banana-ui bottom@HEADLESS-1"; MP=$!
+waitline "$T/menu" "window banana-ui bottom 1240x1080 fullscreen=1 output=HEADLESS-2" ||
+    bad "session: the menu's bottom window: $(grep window "$T/menu" | tr '\n' '|')"
+waitline "$T/menu" "window banana-ui top 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "session: the menu's top window"
+waitline "$T/menu" "focus banana-ui top" || bad "session: the menu's top window isn't focused"
+[ "$(field 'banana-ui top' focused)" = 1 ] || bad "session: ctl windows: the menu's top window isn't focused: $(win 'banana-ui top')"
+# a window that asks for an output (SDL's display, BananaFront) and has no rule: it goes there
+client front "BananaFront@HEADLESS-2"; FP=$!
+waitline "$T/front" "window BananaFront 1240x1080 fullscreen=1 output=HEADLESS-2" ||
+    bad "session: a window asking for the bottom output: $(grep window "$T/front")"
+kill $FP; wait $FP 2>/dev/null
+# a watcher of the control socket's events
+XDG_RUNTIME_DIR=$RT "$BWL" ctl watch > "$T/watch" 2>&1 & WP=$!
+sleep 0.2
+
+# the game (on the top output): on top of the menu's top window, focused; the menu's bottom window stays
+PROBE_ANIMATE=$T/frames client game "RetroArch"; GP=$!
+waitline "$T/game" "window RetroArch 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "session: the game's window: $(cat "$T/game")"
+waitline "$T/game" "focus RetroArch" || bad "session: the game isn't focused"
+waitline "$T/menu" "unfocus banana-ui top" || bad "session: the menu's top window kept the focus"
+GID=$(field RetroArch id 2>/dev/null); GID=$(win RetroArch | cut -d' ' -f2)
+[ "$(field RetroArch visible)" = 1 ] && [ "$(field 'banana-ui top' visible)" = 0 ] ||
+    bad "session: the game isn't over the menu: $(ctl windows | tr '\n' '|')"
+if command -v grim >/dev/null; then
+    [ "$(pix HEADLESS-1)" = "$(color game RetroArch)" ] || bad "session: the top output doesn't show the game: $(pix HEADLESS-1)"
+    [ "$(pix HEADLESS-2)" = "$(color menu 'banana-ui bottom')" ] || bad "session: the bottom output doesn't show the menu's panel"
+fi
+# the quick menu's sheet: a new bottom window over the game panel; the game keeps the focus
+client sheet "banana-ui bottom"; SH=$!
+waitline "$T/sheet" "window banana-ui bottom 1240x1080 fullscreen=1 output=HEADLESS-2" || bad "session: the sheet: $(cat "$T/sheet")"
+sleep 0.2
+[ "$(field RetroArch focused)" = 1 ] || bad "session: the sheet took the focus from the game"
+grep -q '^focus' "$T/sheet" && bad "session: the sheet was given the keyboard"
+command -v grim >/dev/null && [ "$(pix HEADLESS-2)" != "$(color sheet 'banana-ui bottom')" ] && bad "session: the sheet isn't on top on the bottom output"
+kill $SH; wait $SH 2>/dev/null
+sleep 0.3
+command -v grim >/dev/null && [ "$(pix HEADLESS-2)" != "$(color menu 'banana-ui bottom')" ] && bad "session: the menu's panel isn't back after the sheet"
+# the Thor button: the menu over the game (a new top window, focused); closed again: the game has the focus back
+client borrow "banana-ui top"; BP=$!
+waitline "$T/borrow" "focus banana-ui top" || bad "session: the menu over the game isn't focused"
+waitline "$T/game" "unfocus RetroArch" || bad "session: the game kept the focus under the menu"
+kill $BP; wait $BP 2>/dev/null
+i=0; while [ "$(grep -c '^focus RetroArch' "$T/game")" -lt 2 ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(grep -c '^focus RetroArch' "$T/game")" = 2 ] || bad "session: the game didn't get the focus back: $(tr '\n' '|' < "$T/game")"
+[ "$(field RetroArch focused)" = 1 ] || bad "session: ctl windows: the game isn't focused after the menu closed"
+# focus by the control socket, and back
+MID=$(win 'banana-ui top' | cut -d' ' -f2)
+ctl focus "$MID" >/dev/null && waitline "$T/menu" "focus banana-ui top" || bad "session: ctl focus $MID"
+[ "$(field 'banana-ui top' visible)" = 1 ] || bad "session: ctl focus didn't raise the window"
+ctl focus "$GID" >/dev/null || bad "session: ctl focus $GID"
+[ "$(field RetroArch focused)" = 1 ] || bad "session: ctl focus back to the game"
+
+# output power: off keeps the output's place and its windows, and its windows get no frames; on again, they do
+ctl power HEADLESS-1 off >/dev/null || bad "session: ctl power HEADLESS-1 off"
+ctl outputs | grep -q '^output HEADLESS-1 role=top x=0 y=0 w=1920 h=1080 .* power=off' || bad "session: power off: $(ctl outputs | grep HEADLESS-1)"
+sleep 0.3; a=$(frames); sleep 1; b=$(frames)
+[ "$a" = "$b" ] || bad "session: the game got frames with its output's power off ($a, then $b)"
+[ "$(field RetroArch output)" = HEADLESS-1 ] || bad "session: the game moved when its output's power went off"
+ctl power top on >/dev/null || bad "session: ctl power top on"
+sleep 0.5; c=$(frames)
+[ "$c" -gt "$b" ] 2>/dev/null || bad "session: no frames after power on ($b, then $c)"
+ctl power '*' off >/dev/null && ctl power '*' on >/dev/null || bad "session: ctl power * off/on"
+# scale and mode: the bottom output re-centred, the menu's window there configured to the new size
+ctl scale bottom 2 >/dev/null || bad "session: ctl scale bottom 2"
+ctl outputs | grep -q '^output HEADLESS-2 role=bottom x=650 y=1080 w=620 h=540 .* scale=2 ' || bad "session: scale 2: $(ctl outputs | grep HEADLESS-2)"
+waitline "$T/menu" "window banana-ui bottom 620x540 fullscreen=1 output=HEADLESS-2" || bad "session: the menu's panel after scale 2"
+ctl scale bottom 1 >/dev/null || bad "session: ctl scale bottom 1"
+ctl mode HEADLESS-2 1280x720 >/dev/null || bad "session: ctl mode HEADLESS-2 1280x720"
+ctl outputs | grep -q '^output HEADLESS-2 role=bottom x=320 y=1080 w=1280 h=720 ' || bad "session: mode 1280x720: $(ctl outputs | grep HEADLESS-2)"
+ctl mode HEADLESS-2 1240x1080 >/dev/null || bad "session: ctl mode back"
+ctl mode nowhere 1x1 2>/dev/null; [ $? = 1 ] || bad "session: ctl mode on no output isn't an error"
+# a rule (mame-gnw's "Screen 1"): a later window with that title goes to the bottom output; deleted, it doesn't
+RID=$(ctl rule add title '\[GAME\].*Screen 1' bottom) || bad "session: ctl rule add"
+client gnw "[GAME] Mario Screen 1"; NP=$!
+waitline "$T/gnw" "window [GAME] Mario Screen 1 1240x1080 fullscreen=1 output=HEADLESS-2" || bad "session: the rule's window: $(cat "$T/gnw")"
+ctl rules | grep -q "^rule $RID title bottom " || bad "session: ctl rules: $(ctl rules)"
+ctl rule del "$RID" >/dev/null || bad "session: ctl rule del $RID"
+waitline "$T/gnw" "window [GAME] Mario Screen 1 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "session: the window after its rule went"
+kill $NP; wait $NP 2>/dev/null
+# errors: an unknown request, a touchscreen that isn't there (status 1)
+ctl frobnicate 2>/dev/null; [ $? = 1 ] || bad "session: an unknown request isn't an error"
+ctl touch 0:0:nothing off 2>/dev/null; [ $? = 1 ] || bad "session: ctl touch on no device isn't an error"
+# what the watcher saw
+grep -q "^event window-mapped $GID HEADLESS-1\$" "$T/watch" || bad "session: watch: no window-mapped for the game: $(tr '\n' '|' < "$T/watch")"
+grep -q "^event focus $GID\$" "$T/watch" || bad "session: watch: no focus event"
+grep -q "^event output-changed HEADLESS-1\$" "$T/watch" || bad "session: watch: no output-changed"
+kill $WP; wait $WP 2>/dev/null
+
+# idle: the menu's two windows and a game mapped and still: the compositor sleeps (no wakeups in 3 s)
+kill $GP; wait $GP 2>/dev/null
+client game2 "Game"; G2=$!
+waitline "$T/game2" "window Game 1920x1080 fullscreen=1 output=HEADLESS-1" || bad "session: the idle game's window"
+sleep 1
+w0=$(awk '{ s += $3 } END { print s }' /proc/$SP/task/*/schedstat 2>/dev/null)
+sleep 3
+w1=$(awk '{ s += $3 } END { print s }' /proc/$SP/task/*/schedstat 2>/dev/null)
+[ -n "$w0" ] && [ $((w1 - w0)) -gt 2 ] && bad "session: the compositor woke $((w1 - w0)) times in 3 s with nothing changing"
+# a client ending doesn't end the compositor; the focus goes back to the menu
+kill $G2; wait $G2 2>/dev/null
+waitline "$T/menu" "focus banana-ui top" || true
+i=0; while [ "$(field 'banana-ui top' focused)" != 1 ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(field 'banana-ui top' focused)" = 1 ] || bad "session: the menu didn't get the focus back after the game ended"
+kill $MP; wait $MP 2>/dev/null
+sleep 0.3
+kill -0 $SP 2>/dev/null && ctl ping >/dev/null || bad "session: the compositor didn't survive its clients ending"
+[ -z "$(ctl windows)" ] || bad "session: windows left after every client ended: $(ctl windows)"
+# quit: status 0, both sockets gone; then ctl finds no compositor (status 2)
+ctl quit >/dev/null || bad "session: ctl quit"
+wait $SP; rc=$?
+[ $rc = 0 ] || bad "session: status $rc after quit (want 0)"
+[ -e "$RT/wayland-1" ] || [ -e "$RT/banana-wl.sock" ] && bad "session: sockets left after quit: $(ls "$RT")"
+ctl ping 2>/dev/null; [ $? = 2 ] || bad "session: ctl with no compositor isn't status 2"
+
+# a program that ends doesn't end the session; SIGTERM does, with status 0, and the program's group is told
+printf '#!/bin/sh\nsleep 60 &\necho $! > "%s/sleft.pid"\nexit 3\n' "$T" > "$T/sprog"; chmod +x "$T/sprog"
+XDG_RUNTIME_DIR=$RT WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop \
+    "$BWL" --session --socket wayland-1 -- "$T/sprog" > "$SLOG" 2>&1 &
+SP=$!
+i=0; while ! grep -q 'ended (3); the session goes on' "$SLOG" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+grep -q 'ended (3); the session goes on' "$SLOG" || bad "session: the program's end isn't logged: $(tr '\n' '|' < "$SLOG")"
+ctl ping >/dev/null || bad "session: the compositor ended with its program"
+kill -TERM $SP; wait $SP; rc=$?
+[ $rc = 0 ] || bad "session: status $rc after SIGTERM (want 0)"
+LP=$(cat "$T/sleft.pid" 2>/dev/null); sleep 0.2
+[ -n "$LP" ] && alive "$LP" && { bad "session: the program's helper outlived the session"; kill "$LP"; }
+# the socket's name taken (another compositor): 125
+: > "$RT/wayland-1.lock"; XDG_RUNTIME_DIR=$RT python3 -I -c 'import fcntl, os, sys, time
+f = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(5)' "$RT/wayland-1.lock" & LK=$!
+sleep 0.3
+XDG_RUNTIME_DIR=$RT WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop \
+    "$BWL" --session --socket wayland-1 > "$SLOG" 2>&1; rc=$?
+[ $rc = 125 ] || bad "session: a socket name in use gave status $rc (want 125)"
+kill $LK 2>/dev/null; wait $LK 2>/dev/null
+gone "session mode"
+
 # no compositor at all: said, status 127
 BANANA_WL=/nonexistent BANANA_SWAY=/nonexistent BANANA_RUN="$T/run" BANANA_DATA="$T/data" sh "$W" -- true 2>/dev/null; rc=$?
 [ $rc = 127 ] || bad "with no compositor the status was $rc (want 127)"

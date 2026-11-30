@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -125,6 +126,33 @@ def main():
         st, res = post(url + "/api/send", {"name": "x.json", "theme": "{}", "assets": [{"path": "../../evil", "data": PNG_1PX}]})
         if (themes_dir.parent / "evil").exists():
             fails.append("/api/send wrote outside its directory")
+
+        # only the editor's own pages may use the API (EXT-07): a cross-site "simple" POST, a POST that isn't JSON,
+        # and a DNS-rebinding Host are refused, and nothing is written
+        def code(path, data=None, headers=None):
+            req = urllib.request.Request(url + path, data=data, headers=headers or {})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        body = json.dumps({"name": "csrf.json", "theme": "{}"}).encode()
+        for what, hdrs in (("a cross-site text/plain POST", {"Origin": "http://evil.example", "Content-Type": "text/plain"}),
+                           ("a cross-site JSON POST", {"Origin": "http://evil.example", "Content-Type": "application/json"}),
+                           ("a text/plain POST with no Origin", {"Content-Type": "text/plain"}),
+                           ("a DNS-rebinding Host", {"Host": "evil.example:%d" % port, "Content-Type": "application/json"})):
+            c = code("/api/send", body, hdrs)
+            if c != 403:
+                fails.append("%s to /api/send got %d, not 403" % (what, c))
+        if (themes_dir / "csrf.json").exists():
+            fails.append("a refused /api/send still wrote its theme")
+        if code("/api/themes", headers={"Host": "evil.example:%d" % port}) != 403:
+            fails.append("/api/themes answered a DNS-rebinding Host")
+        for ok_hdrs in ({"Origin": url}, {"Host": "localhost:%d" % port}, {"Host": "[::1]:%d" % port}):
+            if code("/api/health", headers=ok_hdrs) != 200:
+                fails.append("/api/health refused the editor's own %r" % ok_hdrs)
+        if code("/app.js", headers={"Host": "evil.example"}) != 200:
+            fails.append("a static file should still be served")
 
         # your own themes folder: empty at first, listed and saved with --themes
         st, body = get(url + "/api/themes")

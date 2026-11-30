@@ -219,8 +219,31 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         self._send(code, json.dumps(obj))
 
+    # Only this server's own pages may use the API (EXT-07): a web page in the same browser could otherwise POST a
+    # "simple" (text/plain, no preflight) request that writes files into --themes-dir / --themes or runs the engine
+    # with its own script, and a DNS-rebinding page could read /api/themes.
+    def _allowed_hosts(self):
+        port = self.server.server_port
+        names = {"127.0.0.1", "localhost", "[::1]"}
+        bind = str(self.server.server_address[0])
+        if bind not in ("", "0.0.0.0", "::", "127.0.0.1", "::1", "localhost"):	# (--host <a LAN address>)
+            names.add("[%s]" % bind if ":" in bind else bind)
+        return names | {"%s:%d" % (n, port) for n in names}
+
+    def _trusted(self, post):
+        hosts = self._allowed_hosts()
+        if (self.headers.get("host") or "").strip().lower() not in hosts:	# (DNS rebinding)
+            return False
+        origin = self.headers.get("origin")
+        if origin is not None and origin.rstrip("/").lower() not in {"http://" + h for h in hosts}:
+            return False
+        # a cross-site "simple" POST can't send this without a preflight, which this server never answers
+        return not post or (self.headers.get("content-type") or "").lower().startswith("application/json")
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path.startswith("/api/") and not self._trusted(False):
+            return self._send(403, "forbidden", "text/plain")
         if path in ("/", "/index.html"):
             return self._file(HERE / "index.html")
         if path == "/api/health":
@@ -246,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if not self._trusted(True):
+            return self._send(403, "forbidden", "text/plain")
         if path not in ("/api/render", "/api/send", "/api/themes/save"):
             return self._send(404, "not found", "text/plain")
         try:

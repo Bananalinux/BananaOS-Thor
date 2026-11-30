@@ -41,7 +41,7 @@ tc_run() {
         BANANA_CHEATS="$HERE/../system/rootfs/usr/libexec/banana/banana-cheats" \
         BANANA_ROCKNIX_OPTIONS="$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" \
         BANANA_CHEAT_DB="$Tc/db" BANANA_RA_INFO="$Tc/info" BANANA_RA_CFG="$Tc/retroarch.cfg" BANANA_ROMS="$Tc/roms" \
-        BANANA_GAME_CTL="$Tc/none" BANANA_SETTINGS_CONF="$Tc/data/settings.conf" BANANA_DRASTIC_DIR="$Tc/drastic" \
+        BANANA_GAME_CTL="$Tc/none" BANANA_SETTINGS_CONF="$Tc/data/settings.conf" BANANA_DRASTIC_DIR="$Tc/drastic" BANANA_CHEATS_ANY_PROCESS=1 \
         ROCKNIX_SETTINGS="$Tc/system.cfg" ROCKNIX_LOCK="$Tc/lock" ROCKNIX_ES_SYSTEMS="$HERE/../rocknix/tests/es_systems.cfg" \
         ROCKNIX_ES_FEATURES="$HERE/../rocknix/tests/es_features.cfg" ROCKNIX_ES_EXTRA="$Tc/extra.conf" \
         "$HERE/banana-ui" --headless "$OUT/thor-ch-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \

@@ -18,7 +18,7 @@ export BANANA_CHEAT_DB="$T/db" BANANA_RA_INFO="$T/info" BANANA_RA_CFG="$T/retroa
     BANANA_AZP_USER="$T/azp" BANANA_AZAHAR_DIR="$T/azahar" BANANA_AZP_BUILTIN="$T/builtin.json" \
     BANANA_GAME_CTL="$T/bin/game-ctl" BANANA_SETTINGS_CONF="$T/settings.conf" ROCKNIX_SETTINGS="$T/system.cfg" \
     ROCKNIX_LOCK="$T/lock" ROCKNIX_ES_SYSTEMS="$HERE/tests/es_systems.cfg" ROCKNIX_ES_FEATURES="$HERE/tests/es_features.cfg" \
-    ROCKNIX_ES_EXTRA="$T/extra.conf"
+    ROCKNIX_ES_EXTRA="$T/extra.conf" BANANA_CHEATS_ANY_PROCESS=1
 GBADB="$T/db/Nintendo - Game Boy Advance"; NDSDB="$T/db/Nintendo - Nintendo DS"
 mkdir -p "$GBADB" "$NDSDB" "$T/info" "$T/run" "$T/roms/gba" "$T/roms/nds" "$T/roms/3ds" "$T/roms/cheats/gba" "$T/bin"
 : > "$T/extra.conf"; : > "$T/system.cfg"
@@ -153,6 +153,14 @@ printf '#!/bin/sh\nexit 1\n' > "$T/bin/game-ctl"
 eq "$("$C" set gba "$GBA" 5 1)" "failed safety state" "a failed safety state stops the change"
 grep -q 'cheat5_enable = false' "$OWN" || bad "changed though the safety state failed"
 kill $PIDS 2>/dev/null; PIDS=
+# RetroArch not answering (no stand-in on the port): the change kept for the next start ("restart"), and no more
+# presses this session (its index isn't known any more)
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/game-ctl"
+"$C" prepare gba "$GBA" retroarch mgba
+eq "$("$C" set gba "$GBA" 5 1)" restart "RetroArch silent: restart"
+grep -qx 'loaded=0' "$T/run/cheats-state" || bad "the session's index not dropped after a silent RetroArch"
+eq "$("$C" set gba "$GBA" 5 0)" restart "and no walk after it"
+
 rm -f "$T/run/game-emu"
 
 # 6. BananaDS: the database's DS codes named as BananaDS names them, its .mch written as it writes it, line by line after
@@ -213,6 +221,9 @@ eq "$(cat "$T/drastic/cheats/Peel Quest DS (USA).cht")" "[Miscellaneous Codes: E
 printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=%s\n' "$NDS" > "$T/run/game-emu"
 eq "$("$C" set nds "$NDS" 1 0)" restart "DraStic running: restart"
 eq "$("$C" caps nds "$NDS")" "restart 2 0" "DraStic caps"
+# (game-emu left behind by a launcher ended by force, no DraStic running: not running, the change only kept)
+eq "$(BANANA_CHEATS_ANY_PROCESS= "$C" set nds "$NDS" 1 1)" kept "a stale game-emu"
+"$C" set nds "$NDS" 1 0 >/dev/null
 rm -f "$T/run/game-emu"
 
 # 8. AzaharPlus: the title ID from the ROM, the user's roms/cheats file, the built-in list after it in a fixed order

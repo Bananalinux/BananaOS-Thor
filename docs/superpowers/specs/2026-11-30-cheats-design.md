@@ -205,3 +205,20 @@ Interface with the in-game menu (thor/ingame-menu, tabbed menu B): the menu show
 `Settings::openCheats(romPath, rxSystem, emu, core)`. `banana-cheats caps` tells it whether there is anything to show.
 For BananaDS games (its own VT, which banana-ui can't draw over) the in-game page is BananaDS's own Cheats page. It uses
 the same `.mch` file, so both stay the same.
+
+## What the feature changes on the device (build notes)
+
+- `apply_cheats_after_load = "true"` in ROCKNIX's `/storage/.config/retroarch/retroarch.cfg`, set by `banana-cheats
+  prepare` the first time a RetroArch game with a cheat file starts (ROCKNIX's setsettings.sh never writes the key).
+  RetroArch then applies the cheats that are on as it loads a game; a game with no cheats on is unaffected.
+- RetroArch's game-specific cheat files in `/tmp/database/cht/<core name>/<game>.cht` (ROCKNIX's writable overlay,
+  stored in `/storage/database`): `prepare` copies the database's file there for each RetroArch game started that has
+  one, so a live change has the list RetroArch loaded.
+- `/run/banana/game-emu` while a game runs (run-rocknix; the in-game menu's file) and `/run/banana/cheats-state`
+  (this session: RetroArch's cheat index, whether the safety state was made).
+- BananaDS: `.mch` files in `/storage/bananads/cheats`; its session script points it at `roms/cheats/nds` and ROCKNIX's
+  DS database unless bananads.conf names its own folders.
+- DraStic: `[Name]+` files in `/storage/.config/drastic/cheats`. AzaharPlus: `user/cheats/<title ID>.txt`, the user's
+  `roms/cheats/<title ID>.txt` copied there at the first start that has none.
+- AzaharPlus' built-in list: `share/cheats-builtin.json` in its bundle. One of its title keys is lowercase
+  (`00040000000b6200`); AzaharPlus itself never matches it (its lookup is upper case), and banana-cheats doesn't either.

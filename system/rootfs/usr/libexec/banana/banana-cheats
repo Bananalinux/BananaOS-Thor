@@ -435,9 +435,25 @@ def game_emu():
     return kv_file(os.path.join(RUN, 'game-emu'))
 
 
+# the emulators' process names (/proc/<pid>/comm): game-emu names the game, a process of its emulator proves it still
+# runs (a launcher ended by force leaves game-emu behind)
+COMMS = {'retroarch': ('retroarch', 'retroarch32'), 'drastic': ('drastic',), 'bananads': ('bananads',),
+         'azaharplus': ('azahar',), 'azahar': ('azahar',)}
+
+
+def comm_running(names):
+    if E('BANANA_CHEATS_ANY_PROCESS'):  # (host tests: no emulator process to look for)
+        return True
+    try:
+        pids = [p for p in os.listdir('/proc') if p.isdigit()]
+    except OSError:
+        return False
+    return any((read('/proc/%s/comm' % p) or '').strip() in names for p in pids)
+
+
 def running(rom, emu):
     g = game_emu()
-    return g.get('rom') == rom and g.get('emu') == emu
+    return g.get('rom') == rom and g.get('emu') == emu and comm_running(COMMS.get(emu, (emu,)))
 
 
 def conf(key):
@@ -692,6 +708,8 @@ def ra_live(g, ident):
         return 'restart'
     ptr = int(s.get('ptr', '0') or 0)
     fwd, back = (ident - ptr) % n, (ptr - ident) % n
+    # (no answer from RetroArch: nothing more is sent this session - where its index is isn't known any more - and
+    # the change counts from the next start, as the file has it)
     try:
         ra = RetroArch()
         if fwd <= back:
@@ -706,7 +724,8 @@ def ra_live(g, ident):
                 put_state(rom=g.rom, ptr=ptr)
         ra.press('CHEAT_TOGGLE')
     except OSError:
-        return 'failed retroarch'
+        put_state(loaded=0)
+        return 'restart'
     return 'live'
 
 

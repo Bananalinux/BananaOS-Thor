@@ -56,4 +56,7 @@ cp "$R/$D/linux/linux.aarch64.conf" "$B/linux-rocknix.config"
 # the defconfig's kernel tarball follows ROCKNIX's version
 sed -i "s|^BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=.*|BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=\"https://cdn.kernel.org/pub/linux/kernel/v${KVER%%.*}.x/linux-$KVER.tar.xz\"|" \
     "$HERE/buildroot/configs/banana_thor_defconfig"
+# ...and Buildroot checks it against this hash (it exempts a custom kernel tarball that no hash file lists: BR-02)
+H=$HERE/buildroot/patches/linux/linux.hash
+sed -i "s|^sha256  .*  linux-.*\.tar\.xz\$|sha256  $KSHA  linux-$KVER.tar.xz|" "$H"
 echo "board/thor: ROCKNIX $COMMIT, Linux $KVER, $(ls "$B/linux-patches" | wc -l) patches, $(echo $DTS | wc -w) device-tree files"

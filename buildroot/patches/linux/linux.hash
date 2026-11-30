@@ -1,0 +1,5 @@
+# The AYN Thor's kernel tarball (banana_thor_defconfig's BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION). Buildroot exempts a
+# custom kernel tarball from the hash check unless a hash file lists it (BR-02); it reads this one beside its own
+# linux.hash (BR2_GLOBAL_PATCH_DIR). From https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc, the same as
+# board/thor/ROCKNIX's linux_sha256 (keep the two in step). The RG DS's tarball isn't listed and stays exempt.
+sha256  f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3  linux-7.2.tar.xz

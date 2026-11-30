@@ -67,8 +67,9 @@ def chord(f, key):
         ev(EV_KEY, c, v); ev(EV_SYN, 0, 0); time.sleep(0.03)
 
 
-def steam_running():
-    return subprocess.run(['pidof', 'gamescope'], stdout=subprocess.DEVNULL).returncode == 0
+def gamescope_pid():
+    r = subprocess.run(['pidof', '-s', 'gamescope'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.split() else None
 
 
 def main():
@@ -80,9 +81,12 @@ def main():
     time.sleep(1)
     down, held, quit, gone = 0.0, False, False, None
     started = time.monotonic()
+    # (gamescope looked up once, then only whether it is still there, once a second: pidof five times a second kept a
+    # core awake for the whole Steam session; while the button is down, short waits keep the hold times exact)
+    gs, checked = None, 0.0
     try:
         while True:
-            r, _, _ = select.select(srcs, [], [], 0.2)
+            r, _, _ = select.select(srcs, [], [], 0.05 if down else 1.0)
             now = time.monotonic()
             for fd in r:
                 try:
@@ -106,13 +110,18 @@ def main():
                 quit = True
                 subprocess.run(['killall', '-TERM', 'gamescope'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             # (Steam not up yet in its first 60 s; after that, gone for 5 s: the end)
-            if now - started > 60 or steam_running():
-                if steam_running():
+            if now - checked >= 1.0:
+                checked = now
+                alive = gs is not None and os.path.exists('/proc/%d' % gs)
+                if not alive:
+                    gs = gamescope_pid()
+                    alive = gs is not None
+                if alive:
                     gone = None
-                elif gone is None:
-                    gone = now
-                elif now - gone > 5:
-                    return 0
+                elif now - started > 60:
+                    gone = gone or now
+                    if now - gone > 5:
+                        return 0
     finally:
         try:
             fcntl.ioctl(kb, UI_DEV_DESTROY)

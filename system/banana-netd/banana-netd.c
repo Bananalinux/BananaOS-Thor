@@ -341,7 +341,7 @@ int ssid_decode(const char *v, unsigned char *out)
 				case 't': c = '\t'; break;
 				case 'e': c = 033; break;
 				case 'x':
-					if (p + 2 >= e + 1 || hexv(p[1]) < 0 || hexv(p[2]) < 0) return -1;
+					if (p + 2 >= e || hexv(p[1]) < 0 || hexv(p[2]) < 0) return -1;
 					c = hexv(p[1]) * 16 + hexv(p[2]);
 					p += 2;
 					break;
@@ -550,8 +550,6 @@ static void field(const char *ev, const char *key, char *out, size_t n)
 
 static void on_connected(const char *ev)
 {
-	char id[16];
-	field(ev, "[id", id, sizeof id);
 	connected = 1;
 	err[0] = err_ssid[0] = 0;
 	wpa_fails = 0;
@@ -569,7 +567,6 @@ static void on_connected(const char *ev)
 	if (dhcp_pid > 0) { kill(dhcp_pid, SIGUSR1); dhcp_grace = 0; }
 	else dhcp_start();
 	if (have_ip && !online_done) run_online();
-	(void)id;
 }
 
 static void on_event(char *ev)
@@ -584,7 +581,7 @@ static void on_event(char *ev)
 			connected = 0;
 			lg("disconnected (%s)", ev + 24);
 			if (!asleep && dhcp_pid > 0) dhcp_grace = now + GRACE_MS;	// back within it: the same address, renewed
-			if (!asleep) { recon_step = 0; recon_at = now + RECON_MS; }
+			if (!asleep && n_nets) { recon_step = 0; recon_at = now + RECON_MS; }
 		}
 	}
 	else if (!strncmp(ev, "CTRL-EVENT-SSID-TEMP-DISABLED", 29))
@@ -882,6 +879,8 @@ static void command(struct client *c, char *line)
 	{
 		int restart = cmd[0] == 'r';
 		desired = 1;
+		wpa_fails = 0;	// asked for: no backoff left from before
+		wpa_retry_at = 0;
 		if (wst == W_RUNNING)
 		{
 			if (restart) { load_networks(1); wpa("AUTOSCAN exponential:3:300"); }

@@ -9,7 +9,10 @@
 R=$(cd "$(dirname "$0")/../.." && pwd)
 SLOTSH=$R/system/rootfs/usr/libexec/banana/slot
 UPD=$R/system/rootfs/usr/libexec/banana/update
-OUT=${OUT:-$R/ui/tests/out}/slot-test
+# a directory of its own (OUT=<dir>: <dir>/slot-test instead). Not ui/tests/out: ui/tests/run.sh empties that at its
+# start, and two runs at once (dash beside bash --posix) emptied each other's; either took a card from under a boot
+# still being watched ("cannot open .../crash/reboots", the crash case's being the longest wait)
+if [ -n "$OUT" ]; then OUT=$OUT/slot-test; else OUT=$(mktemp -d "${TMPDIR:-/tmp}/slot-test.XXXXXX") || exit 1; fi
 SH=${SLOT_SH:-"bash --posix"}; [ -z "$SLOT_SH" ] && command -v dash >/dev/null && SH=dash
 rm -rf "$OUT"; mkdir -p "$OUT"
 fails=0; n=0

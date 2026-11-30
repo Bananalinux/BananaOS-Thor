@@ -264,6 +264,8 @@ apply)
     # rollback may boot, so it is there only once everything beside it is (cut off after the kernel, the slot booted
     # the new kernel with the release before's device tree). Each written whole before it is renamed in (FAT: the
     # rename can reach the card before the data)
+    # the version beside them (banana-slot status, the Thor's BLS entry's version line), before the kernel too
+    cp "$DIR/VERSION" "/boot/$TO/VERSION.new" && sync && mv -f "/boot/$TO/VERSION.new" "/boot/$TO/VERSION" || fail "can't write /boot/$TO/VERSION"
     for f in $(cd "$DIR" && ls *.dtb) Image; do
         # device trees the package doesn't have would be old ones: they go, before the kernel comes
         [ "$f" = Image ] && for o in /boot/$TO/*.dtb; do [ -f "$DIR/$(basename "$o")" ] || rm -f "$o"; done
@@ -273,8 +275,6 @@ apply)
         # (a kernel that reads back wrong doesn't stay: the slot would look whole)
         [ "$(hash_of "/boot/$TO/$f")" = "$(hash_of "$DIR/$f")" ] || { rm -f "/boot/$TO/$f"; fail "/boot/$TO/$f reads back wrong"; }
     done
-    # the version beside them (banana-slot status, the Thor's BLS entry's version line)
-    cp "$DIR/VERSION" "/boot/$TO/VERSION.new" && mv -f "/boot/$TO/VERSION.new" "/boot/$TO/VERSION" || fail "can't write /boot/$TO/VERSION"
     boot_ro
     trial $TO
     rm -f $DATA/panel-tune.txt      # the new device tree is tuned on its first boot

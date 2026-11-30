@@ -1,0 +1,72 @@
+From 1dd6b95623f5d388809d62accfc8f329fef32f00 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:28:12 +0000
+Subject: [PATCH] SYS-13: pc-games run: a .pc env line read word by word, no
+ globbing, bad names skipped
+
+"pc-games run" exported a .pc file's env line with `export $e`: a word
+that isn't a valid name (BAD-NAME=1) made export fail and aborted the run
+under ash/dash, and the words were open to glob expansion. The line is now
+read word by word with globbing off: words without "=" and invalid names
+are skipped, and PATH and LD_PRELOAD are not taken from the card.
+
+verify-03-05.md's correction: the review's denylist is cut to PATH and
+LD_PRELOAD (BOX64_LD_LIBRARY_PATH, WINEPREFIX and LD_LIBRARY_PATH are
+legitimate per-game knobs, and a share writer is root-equivalent anyway).
+
+Test: system/tests/pc-games-test.sh, 12-tests.md's SYS-13 case with its
+own box64 stand-in that logs DXVK_HUD, FOO, PATH and LD_PRELOAD (fails
+before: the run aborts; passes after).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ system/rootfs/usr/libexec/banana/pc-games | 13 +++++++++++--
+ system/tests/pc-games-test.sh             |  7 +++++++
+ 2 files changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/system/rootfs/usr/libexec/banana/pc-games b/system/rootfs/usr/libexec/banana/pc-games
+index e2f43cd..a7711fc 100755
+--- a/system/rootfs/usr/libexec/banana/pc-games
++++ b/system/rootfs/usr/libexec/banana/pc-games
+@@ -313,8 +313,17 @@ run)
+         mem=$(val mem "$f"); ksm=$(val ksm "$f")
+         # the memory mode's variables (DXVK's reported video memory...), before the game's own "env", which wins
+         [ -x "$PCMEM" ] && eval "$("$PCMEM" env "${mem:-auto}")"
+-        # shellcheck disable=SC2046
+-        e=$(val env "$f"); [ -n "$e" ] && export $e
++        # (the card's words as they are: no file names for a "*", a word that isn't NAME=value skipped instead of
++        # ending the run, PATH and LD_PRELOAD not taken from a card file; BOX64_LD_LIBRARY_PATH, WINEPREFIX and the like
++        # are a game's own knobs)
++        e=$(val env "$f")
++        set -f
++        for kv in $e; do
++            case $kv in *=*) ;; *) continue ;; esac
++            case ${kv%%=*} in ''|[0-9]*|*[!A-Za-z0-9_]*|PATH|LD_PRELOAD) continue ;; esac
++            export "$kv"
++        done
++        set +f
+         case $exe in [Cc]:*) path=$exe ;; /*) path=$exe ;; *) path=$ROMS/$exe ;; esac ;;
+     *) path=$f; [ -x "$PCMEM" ] && eval "$("$PCMEM" env auto)" ;;
+     esac
+diff --git a/system/tests/pc-games-test.sh b/system/tests/pc-games-test.sh
+index 99d2ccb..d08ab0b 100644
+--- a/system/tests/pc-games-test.sh
++++ b/system/tests/pc-games-test.sh
+@@ -51,6 +51,13 @@ printf 'args = -windowed\nenv = DXVK_HUD=fps\n' >> "$T/roms/My Game.pc"
+ sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1; rc=$?
+ [ $rc = 5 ] || bad "run: the game's exit status was $rc"
+ grep -q "wine-11.0/bin/wine $T/roms/My Game/bin/game.exe -windowed \[fps\]" "$T/log" || bad "run: $(cat "$T/log")"
++# SYS-13: env words from the card: no glob expansion, bad names and PATH/LD_PRELOAD skipped, the run still starts
++: > "$T/roms/My Game/bin/DXVK_HUD=zz-a-file"; printf 'exe = My Game/bin/game.exe\nenv = DXVK_HUD=* BAD-NAME=1 NOEQUALS PATH=/evil LD_PRELOAD=/x.so FOO=bar\n' > "$T/roms/Env.pc"
++printf '#!/bin/sh\necho "box64 $* [$DXVK_HUD] [$FOO] [$PATH] [$LD_PRELOAD]" >> "%s/log"\n' "$T" > "$T/box64-env"; chmod +x "$T/box64-env"
++: > "$T/log"; (cd "$T/roms/My Game/bin" && BANANA_BOX64="$T/box64-env" sh "$P" run "$T/roms/Env.pc" >/dev/null 2>&1)
++grep -q 'game.exe \[\*\] \[bar\]' "$T/log" || bad "SYS-13: the env line wasn't taken as written (DXVK_HUD the literal '*', FOO=bar): $(cat "$T/log")"
++grep -q 'evil\|x\.so' "$T/log" && bad "SYS-13: PATH or LD_PRELOAD came from the card"
++rm -f "$T/roms/Env.pc" "$T/roms/My Game/bin/DXVK_HUD=zz-a-file"
+ printf 'd3d = wined3d\n' >> "$T/roms/My Game.pc"; : > "$T/log"
+ sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
+ grep -q "d3d11,dxgi=b" "$T/log" || bad "wined3d not asked for: $(cat "$T/log")"
+-- 
+2.43.0
+

@@ -101,6 +101,11 @@ setup
 [ "$(pl count --systems snes)" = 0 ] || bad "count of a system with no folder"
 [ "$(pl known)" = yes ] || bad "known for a listed build: $(pl known)"
 [ "$(KEYS=$T/none pl known)" = no ] || bad "known with no list"
+# a recorded screen whose pixels begin with bytes that look like whitespace (a dark menu: 0x09, 0x0a, 0x20) still reads
+m=$(md5sum "$T/p/es" | cut -d' ' -f1); cp "$T/p/refs/$m-menu.pgm" "$T/p/menu.keep"
+python3 -I -c 'import sys; open(sys.argv[1], "wb").write(b"P5\n85 57\n255\n" + bytes([32, 10, 9]) + bytes([40]) * (85 * 57 - 3))' "$T/p/refs/$m-menu.pgm"
+[ "$(pl known)" = yes ] || bad "a recorded screen starting with whitespace-like bytes isn't read"
+cp "$T/p/menu.keep" "$T/p/refs/$m-menu.pgm"
 [ "$(pl account)" = "user tester" ] || bad "account: $(pl account)"
 [ "$(pl systems | tr '\t' '|' | tr '\n' ' ')" = "nds|Nintendo DS|3|2 gba|Game Boy Advance|1|1 " ] || bad "systems: $(pl systems | tr '\t\n' '| ')"
 sum0=$(md5sum < "$T/p/escfg/es_settings.cfg"); sys0=$(md5sum < "$T/p/sysconf/system.cfg")

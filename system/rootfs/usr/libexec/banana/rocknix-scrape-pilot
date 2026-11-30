@@ -325,14 +325,31 @@ def key_sequence():
 SIG_BOX, SIG_W, SIG_H = (300, 100, 980, 560), 85, 57	# (the menu's box on a 1280x720 output, and its picture's size)
 SIG_SAME = 3.0	# mean difference (0-255) under which two pictures are the same screen (same: 0.0, another row picked: 7.8+)
 
+def netpbm(data, magic):
+	"""(width, height, pixels) of a binary PGM/PPM: the header's four words, then one whitespace byte, then the pixels
+	(which may begin with bytes that look like whitespace: never split the pixels)"""
+	words, at = [], 0
+	while len(words) < 4 and at < len(data):
+		while at < len(data) and data[at:at + 1].isspace(): at += 1
+		if data[at:at + 1] == b"#":
+			while at < len(data) and data[at:at + 1] != b"\n": at += 1
+			continue
+		start = at
+		while at < len(data) and not data[at:at + 1].isspace(): at += 1
+		words.append(data[start:at])
+	if len(words) < 4 or words[0] != magic: return None
+	try: w, h = int(words[1]), int(words[2])
+	except ValueError: return None
+	return w, h, data[at + 1:]
+
 def read_pgm(path):
 	try:
 		with open(path, "rb") as f: data = f.read()
 	except OSError: return None
-	parts = data.split(maxsplit=4)
-	if len(parts) < 5 or parts[0] != b"P5": return None
-	w, h = int(parts[1]), int(parts[2])
-	px = parts[4][:w * h]
+	r = netpbm(data, b"P5")
+	if r is None: return None
+	w, h, px = r
+	px = px[:w * h]
 	return px if len(px) == w * h else None
 
 def write_pgm(path, px):
@@ -340,10 +357,9 @@ def write_pgm(path, px):
 
 def sig_of_ppm(data):
 	"""the menu box of a P6 picture (grim -t ppm), grey, averaged down to SIG_W x SIG_H"""
-	parts = data.split(maxsplit=4)
-	if len(parts) < 5 or parts[0] != b"P6": return None
-	w, h = int(parts[1]), int(parts[2])
-	px = parts[4]
+	r = netpbm(data, b"P6")
+	if r is None: return None
+	w, h, px = r
 	x0, y0, x1, y1 = SIG_BOX
 	if w < x1 or h < y1 or len(px) < w * h * 3: return None
 	bw, bh = (x1 - x0) // SIG_W, (y1 - y0) // SIG_H

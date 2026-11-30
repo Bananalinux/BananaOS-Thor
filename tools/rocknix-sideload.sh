@@ -104,7 +104,7 @@ stage() {
     done
     cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$HERE/system/rootfs/usr/share/banana/cursors" "$R/usr/share/banana/"
     # (ScreenScraper's page: the presses of each EmulationStation build rocknix-scrape-pilot knows)
-    cp "$HERE/system/rootfs/usr/share/banana/es-scrape-keys.conf" "$R/usr/share/banana/"
+    cp -r "$HERE/system/rootfs/usr/share/banana/es-scrape-keys.conf" "$HERE/system/rootfs/usr/share/banana/es-scrape-refs" "$R/usr/share/banana/"
     for d in files/Files bshare/Bshare activity/Activity discord/Discord; do
         mkdir -p "$R/usr/share/banana/apps/${d%/*}"; touch "$R/usr/share/banana/apps/$d.app"
     done

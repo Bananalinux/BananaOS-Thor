@@ -151,8 +151,11 @@ tg_run panel "gamepanel 1 $GAME; gshot panel; gtouch 110 134; gtouch 110 240"
 tg_check panel "gtouch 110 134: action 7 "
 tg_check panel "gtouch 110 240: action 8 "
 printf 'game_menu = off\n' >> "$Tg/data/settings.conf"
-tg_run paneloff "gamepanel 1 $GAME; gshot paneloff; gtouch 110 134"
+tg_run paneloff "gamepanel 1 $GAME; gshot paneloff; gtouch 110 134; gtouch 516 134"
 tg_check paneloff "gtouch 110 134: action 1 "
+# (the grid's places as drawn - Save, Load, Save states on top -: a tap on the third is the slots, not RetroArch's
+# menu; touches were read against the row's layout, which has Menu there, and its achievements box)
+tg_check paneloff "gtouch 516 134: action 0 "
 sed -i '/^game_menu/d' "$Tg/data/settings.conf"
 
 # 9. AzaharPlus (its control FIFO, patch 0010; a stand-in): States there, Save into its slot, Quit asked plainly (it

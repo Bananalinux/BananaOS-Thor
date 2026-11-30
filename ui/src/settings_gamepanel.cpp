@@ -691,7 +691,10 @@ namespace banana
 			return G_NONE;
 		}
 		// the achievements box: a tap opens the save states there; a slot tapped twice loads it, a tap above closes it
-		const bool grid = material() && lay();	// (the design's grid: the slots are a tile's, and close on a tap beside them)
+		// (the design's grid: the slots are a tile's, and close on a tap beside them. As the panel was last drawn: a touch
+		// is read with no screen begun, where lay() says no - the taps were then hit-tested against the row's layout and
+		// its achievements box, a tile in the grid's top row opening the save states)
+		const bool grid = gGridDrawn >= 0 ? gGridDrawn == 1 : material() && lay();
 		if (grid && gamePage && gStates && (down || ly < 80 || ly >= 286 || lx < 18 || lx >= 622)) { if (!down) gStates = false; return G_NONE; }
 		if (gamePage && !gStateBase.empty() && !down && lx >= 18 && lx < 622)
 		{
@@ -816,14 +819,13 @@ namespace banana
 	// which tile is in each place: Save, Load, Menu, Fast, Quit (and Keys) in a row; in a screen layout the design's grid
 	// of six, three by two: Save, Load, Save states (6: the slots, which the achievements box opens elsewhere), Menu, Fast
 	// (Keys where the game has a keyboard), Quit
-	// (gm: the Thor's Game menu on - it saves, loads and asks before quitting -: the Game menu's tile in Menu's place,
-	// the slots, Fast, Keys where there is a keyboard, and Quit, which opens the Game menu's question)
+	// (gm: the Thor's Game menu on - it saves, loads and asks before quitting -: in the grid the Game menu's tile in
+	// Menu's place, the slots, Fast, Keys where there is a keyboard, and Quit, which opens the Game menu's question; the
+	// row's tiles as they were, Menu and Quit doing the same)
 	static int gameTileIds(bool grid, int ntiles, int ids[6], bool gm)
 	{
-		if (gm)
+		if (gm && grid)
 		{
-			// (the same whether the grid is known or not: a touch is hit-tested with no screen begun, where it reads as
-			// the row's layout)
 			int n = 0;
 			ids[n++] = 2;
 			ids[n++] = 6;
@@ -915,6 +917,7 @@ namespace banana
 		float sw = text(sys, true, 17, 0, 0, p.muted, false, 0, true);
 		const float sysEnd = compOn() ? 574 : 602;	// (the companion's icon at the header's right end)
 		const bool grid = material() && lay();
+		gGridDrawn = grid ? 1 : 0;
 		if (grid)
 		{
 			// the design's title line: the game's name, and at the right its rich presence or the system

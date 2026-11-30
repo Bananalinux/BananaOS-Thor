@@ -1392,6 +1392,7 @@ namespace banana
 		void gameStatesScan();
 		void gameStatesFrame(const SPal& p);
 		bool gTouch = true;
+		int gGridDrawn = -1;	// (the game panel's grid as last drawn, for its touches: -1 not drawn yet)
 		// the panel's on-screen keyboard (a computer's game: the C64's LOAD"*",8,1 with a finger on the bottom screen).
 		// vkbd is the emulator's own keyboard (vkbd.h), made before the game started and gone after it; the Keys tile
 		// opens the pages, a tap types the key into the game

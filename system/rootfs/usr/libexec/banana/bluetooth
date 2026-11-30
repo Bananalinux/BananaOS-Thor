@@ -48,6 +48,9 @@ bt_rfkill() {
 }
 setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
 STORE=${BANANA_DATA:-/data/banana}/bluetooth.tar
+# where bluetoothd keeps the pairings: ours in /run (unpacked from the card), or the system's own (ROCKNIX: its
+# /var/lib/bluetooth; $RUN/bluetooth is never made there)
+KEYS=$RUN/bluetooth; [ -n "$SD" ] && KEYS=${BANANA_BT_KEYS:-/var/lib/bluetooth}
 LAST=${BANANA_DATA:-/data/banana}/bluetooth-audio	# the headphones played last: called back after a wake or a boot
 HOLD=$RUN/bt/hold
 WOKE=$RUN/bt-woke	# down sleep: "speakers" when no headphones were playing as the sleep began
@@ -305,8 +308,10 @@ pair|connect|disconnect|forget)
             # no bonding got a key BlueZ didn't keep (AuthenticationRejected after a restart). bt-pair-bredr stores the
             # key itself. They refuse the first tries while they get ready: tried again for 40 s.
             t0=$(cut -d. -f1 /proc/uptime); last=
+            # (the adapter named, so the helper doesn't have to guess its folder in the key store)
+            ad=$(ctl show | sed -n 's/^Controller \([0-9A-F:]*\).*/\1/p' | head -n 1)
             while :; do
-                last=$(/usr/libexec/banana/bt-pair-bredr $mac 25 $RUN/bluetooth 2>&1 | tail -n 1)
+                last=$(${BANANA_LIBEXEC:-/usr/libexec/banana}/bt-pair-bredr $mac 25 $KEYS $ad 2>&1 | tail -n 1)
                 [ "$last" = OK ] && break
                 [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -ge 40 ] && { echo "ERROR Failed to pair: $(echo "$last" | sed 's/^ERROR //')"; exit 1; }
                 sleep 2
@@ -318,8 +323,11 @@ pair|connect|disconnect|forget)
         ctl trust $mac >/dev/null
         out=$($CTL --timeout 20 connect $mac 2>&1)
         save
-        # paired only with a key kept: one without would work until the next start, then be refused
-        grep -q '^\[LinkKey\]\|^\[LongTermKey\]' $RUN/bluetooth/*/$mac/info 2>/dev/null ||
+        # paired only with a key kept: one without would work until the next start, then be refused (bluetoothd writes
+        # the file a moment after the pairing: waited for, up to 2 s)
+        kept() { grep -q '^\[LinkKey\]\|^\[LongTermKey\]' $KEYS/*/$mac/info 2>/dev/null; }
+        for i in 1 2 3 4 5 6 7 8 9 10; do kept && break; sleep 0.2; done
+        kept ||
             { echo "ERROR Failed to pair: no key was kept (put it in pairing mode again, then A)"; exit 1; }
         echo "$out" | grep -q 'Connection successful' || { echo "ERROR paired, but $(echo "$out" | why)"; exit 1; }
         ;;

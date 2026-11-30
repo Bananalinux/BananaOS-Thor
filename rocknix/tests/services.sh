@@ -88,5 +88,33 @@ grep -qx "handheld refresh 60" "$T/log" || { echo "FAIL rocknix services: the re
 : > "$T/log"; rm -f "$T/data/settings.conf"
 env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" gba "/roms/gba/a.gba"
 grep -q "handheld refresh" "$T/log" && { echo "FAIL rocknix services: a refresh set with none chosen"; fail=1; }
+# AUX-01: pairing on ROCKNIX: the key ROCKNIX's bluetoothd keeps (/var/lib/bluetooth, BANANA_BT_KEYS here) counts, not
+# BananaOS's own /run store (never made here: every pair said "Couldn't pair"); headphones' helper given that store and
+# the adapter
+B=$T/bt; mkdir -p "$B/bin" "$B/keys/00:11:22:33:44:55"; touch "$T/bt-on"
+printf '#!/bin/sh\nshift; exec "$@"\n' > "$B/bin/timeout"
+cat > "$B/bin/bluetoothctl" <<BT
+#!/bin/sh
+[ "\$1" = --timeout ] && shift 2
+case \$1 in
+show) echo "Controller 00:11:22:33:44:55 (public)"; echo "Powered: yes" ;;
+info) echo "Name: Thing"; cat "$B/icon" ;;
+pair) echo "Pairing successful"; mkdir -p "$B/keys/00:11:22:33:44:55/\$2"; printf '[LinkKey]\nKey=00\n' > "$B/keys/00:11:22:33:44:55/\$2/info" ;;
+connect) echo "Connection successful" ;;
+esac
+BT
+mkdir -p "$B/lib"; printf '#!/bin/sh\necho "bt-pair-bredr $*" >> "%s/log"\nmkdir -p "$3/$4/$1"; printf "[LinkKey]\\n" > "$3/$4/$1/info"; echo OK\n' "$B" > "$B/lib/bt-pair-bredr"
+chmod +x "$B/bin/"* "$B/lib/"*
+bt() { env PATH="$B/bin:$PATH" BANANA_BT_KEYS="$B/keys" BANANA_LIBEXEC="$B/lib" sh "$L/bluetooth" "$@"; }
+echo "Icon: input-gaming" > "$B/icon"
+o=$(bt pair AA:BB:CC:DD:EE:01 2>&1) || { echo "FAIL rocknix services: AUX-01: a controller's pairing failed: $o"; fail=1; }
+echo "Icon: audio-headphones" > "$B/icon"
+o=$(bt pair AA:BB:CC:DD:EE:02 2>&1) || { echo "FAIL rocknix services: AUX-01: a headphones' pairing failed: $o"; fail=1; }
+grep -q "^bt-pair-bredr AA:BB:CC:DD:EE:02 25 $B/keys 00:11:22:33:44:55$" "$B/log" 2>/dev/null ||
+    { echo "FAIL rocknix services: AUX-01: bt-pair-bredr wasn't given ROCKNIX's key store and the adapter: $(cat "$B/log" 2>/dev/null)"; fail=1; }
+# (ROCKNIX's image and the sideload ship the helper)
+for f in "$HERE/../tools/rocknix-banana.sh" "$HERE/../tools/rocknix-sideload.sh"; do
+    grep -q ' bt-pair-bredr ' "$f" || { echo "FAIL rocknix services: AUX-01: ${f##*/} doesn't ship bt-pair-bredr"; fail=1; }
+done
 [ $fail = 0 ] && echo "rocknix services: all passed"
 exit $fail

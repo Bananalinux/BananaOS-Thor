@@ -36,7 +36,7 @@ cp "$HERE/store/apps/activity/banana-activity.cpp" "$HERE/store/apps/activity/ac
 # standalone emulators), bananad and sleep (ROCKNIX's input_sense and fake suspend)
 rm -rf "$P/sources/libexec" "$P/sources/sleep.d" "$P/sources/themes" "$P/sources/companions"
 mkdir -p "$P/sources/libexec" "$P/sources/sleep.d"
-for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options azaharplus-config handheld \
+for f in wifi wifi-nm bluetooth bt-pair-bredr volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options azaharplus-config handheld \
          ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
          run-store run-store-app run-dodakvarter run-activity run-bank \
          sysstat pc-games run-pc run-discord usb-debug tune screenshot osd-watch apps; do

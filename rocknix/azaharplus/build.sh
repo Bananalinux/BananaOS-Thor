@@ -130,6 +130,8 @@ bundle() {
     find "$BUNDLE" -type f \( -name '*.so*' -o -name azahar \) -exec llvm-strip --strip-unneeded {} +
     mkdir -p "$BUNDLE/share"
     install -m 0644 "$SRC/LICENSE.txt" "$BUNDLE/share/LICENSE"
+    # AzaharPlus' built-in 3DS cheat list as a file: banana-cheats (the menu's Cheats page) lists it as AzaharPlus does
+    python3 -I "$HERE/cheats-builtin.py" "$SRC" "$BUNDLE/share/cheats-builtin.json"
     {
         echo "BananaOS AzaharPlus for the AYN Thor (GPL-3.0-or-later, as upstream: share/LICENSE)"
         echo "upstream: AzaharPlus $AZAHARPLUS_VERSION ($AZAHARPLUS_URL, sha256 $AZAHARPLUS_SHA256, commit $AZAHARPLUS_COMMIT)"

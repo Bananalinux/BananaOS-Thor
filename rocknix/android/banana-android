@@ -169,6 +169,31 @@ android_booted() { [ "$(in_android getprop sys.boot_completed 2>/dev/null | tr -
 container_up() { in_root waydroid status 2>/dev/null | grep -q 'Container:[[:space:]]*RUNNING'; }
 session_up() { in_root waydroid status 2>/dev/null | grep -q 'Session:[[:space:]]*RUNNING'; }
 
+# Waydroid chmods host device nodes to 777 (GPU render node, framebuffers, cameras) and links its binder devices
+# into /dev. Record the modes and the /dev links before it starts; put both back on stop.
+DEV=${BA_DEV:-/dev}
+save_dev_state() {
+    [ -s "$RUN/devmodes" ] && return 0   # already saved by an earlier start: keep the original modes
+    for f in "$DEV"/dri/renderD* "$DEV"/dri/card* "$DEV"/fb* "$DEV"/video* "$DEV"/uhid "$DEV"/net/tun; do
+        [ -e "$f" ] && [ ! -L "$f" ] && stat -c '%a %n' "$f"
+    done > "$RUN/devmodes.new" && mv "$RUN/devmodes.new" "$RUN/devmodes"
+    for f in "$DEV"/*; do [ -L "$f" ] && echo "$f"; done > "$RUN/devlinks"
+}
+restore_dev_state() {
+    if [ -s "$RUN/devmodes" ]; then
+        while read -r mode f; do [ -e "$f" ] && chmod "$mode" "$f"; done < "$RUN/devmodes"
+        rm -f "$RUN/devmodes"
+    fi
+    if [ -f "$RUN/devlinks" ]; then
+        for f in "$DEV"/*; do
+            [ -L "$f" ] || continue
+            case "$(readlink "$f")" in /dev/binderfs/*) ;; *) continue;; esac
+            grep -qxF "$f" "$RUN/devlinks" || rm -f "$f"
+        done
+        rm -f "$RUN/devlinks"
+    fi
+}
+
 host_modules() { for m in bridge veth tun nf_tables nft_nat nft_masq nft_chain_nat; do modprobe -q "$m" 2>/dev/null; done; }
 
 # What Android itself says when it doesn't come up (container still running): logcat, processes, service states.
@@ -187,6 +212,7 @@ cmd_start() {
     echo starting > "$RUN/state"
     sh "$BINDER_LOAD" "$BA_HOME/kmod" >&2 || { echo stopped > "$RUN/state"; die "binder is not available"; }
     host_modules
+    save_dev_state
     open_view
     spawn dbus dbus-daemon --nofork --nopidfile --config-file=/etc/banana-android/dbus-system.conf
     wait_for 10 in_ns sh -c "test -S '$ROOT/run/dbus/system_bus_socket'" || { cmd_stop > /dev/null; die "dbus did not start (log/dbus.log)"; }
@@ -210,6 +236,7 @@ cmd_stop() {
     fi
     kill_service session; kill_service container; kill_service dbus
     close_view
+    restore_dev_state
     echo stopped > "$RUN/state"
     echo stopped
 }
@@ -358,9 +385,10 @@ cmd_setup() {
 XML
     sh "$BINDER_LOAD" "$BA_HOME/kmod" >&2 || die "binder is not available"
     host_modules
+    save_dev_state
     open_view
     if [ ! -f "$BA_HOME/var/waydroid.cfg" ]; then
-        in_root waydroid init >&2 || { close_view; die "waydroid init failed"; }
+        in_root waydroid init >&2 || { close_view; restore_dev_state; die "waydroid init failed"; }
     fi
     # one window per app, gamepads and other input devices passed through
     python_set='import configparser,sys
@@ -370,10 +398,11 @@ for kv in sys.argv[1:]:
     k, v = kv.split("=", 1); c["properties"][k] = v
 c.write(open(p, "w"))'
     in_root python3 -c "$python_set" persist.waydroid.multi_windows=true persist.waydroid.udev=true \
-        persist.waydroid.uevent=true || { close_view; die "setting Android properties failed"; }
-    in_root waydroid upgrade --offline >&2 || { close_view; die "waydroid upgrade --offline failed"; }
+        persist.waydroid.uevent=true || { close_view; restore_dev_state; die "setting Android properties failed"; }
+    in_root waydroid upgrade --offline >&2 || { close_view; restore_dev_state; die "waydroid upgrade --offline failed"; }
     [ -f "$BA_HOME/shares.conf" ] || printf '# host folder, name under /sdcard, ro|rw\n/storage/roms ROMs ro\n' > "$BA_HOME/shares.conf"
     close_view
+    restore_dev_state
     echo stopped > "$RUN/state"
     echo "set up"
 }

@@ -15,6 +15,12 @@ want 'folder = /storage/roms/nds'
 want 'run = /usr/libexec/banana/run-rocknix gba %ROM% --core=mgba --emulator=retroarch --controllers=""'
 want 'run = %ROM%'
 want 'run = banana:files'
+# the Android tab (the Android runtime's apps, tiles made by android-apps sync)
+want '[android]'
+want 'folder = /data/android'
+want 'ext = android'
+want 'run = /usr/libexec/banana/run-android %ROM%'
+want 'changed = /usr/libexec/banana/android-apps sync'
 # ROCKNIX's "pc" (DOS) as the menu's [dos], still started as ROCKNIX's pc; the menu's [pc] is the PC games hub, in
 # roms/windows
 want '[dos]'
@@ -60,6 +66,7 @@ sh "$HERE/tests/sideload-kit.sh" || fail=1
 sh "$HERE/tests/libcheck.sh" || fail=1
 sh "$HERE/tests/sideload-update.sh" || fail=1
 sh "$HERE/tests/sideload-apps.sh" || fail=1
+sh "$HERE/tests/android-apps.sh" || fail=1
 for f in "$HERE"/packages/emulators/standalone/*/scripts/*.sh; do bash -n "$f" || { echo "FAIL rocknix: $f"; fail=1; }; done
 sh "$HERE/tests/bananads-sway.sh" || fail=1
 sh "$HERE/tests/gamepanel-sway.sh" || fail=1

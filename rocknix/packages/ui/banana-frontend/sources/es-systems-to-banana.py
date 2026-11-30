@@ -4,7 +4,7 @@
 # EmulationStation starts it, through ROCKNIX's /usr/bin/runemu.sh with the system's default emulator and core, so
 # ROCKNIX's emulator setup (its configs, its per-game settings, its Thor quirks) is used as it is. The ids are
 # ROCKNIX's system names, which banana-ui's theme already knows (ui/assets/rnds/systems.cfg). The menu's own pages
-# (PC games, the Store, Döda Kvarter, Bshare, Activity, the Store's apps, Discord, Artemis, Files) are added after the
+# (PC games, the Store, Döda Kvarter, Bshare, Activity, the Store's apps, Discord, Artemis, Android, Files) are added after the
 # systems.
 #
 #   es-systems-to-banana.py <es_systems.cfg> [systems.conf to write; default: stdout]
@@ -111,6 +111,17 @@ run = /usr/libexec/banana/run-artemis %ROM%
 perf = balanced
 always = yes
 changed = /usr/libexec/banana/run-artemis scan
+covers = own
+
+[android]
+name = Android
+maker = Apps
+folder = /data/android
+ext = android
+flat = yes
+run = /usr/libexec/banana/run-android %ROM%
+perf = performance
+changed = /usr/libexec/banana/android-apps sync
 covers = own
 
 [files]

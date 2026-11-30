@@ -129,3 +129,13 @@ tg_check off "gmwanted: 0"
 sed -i '/^game_menu/d' "$Tg/data/settings.conf"
 tg_run rgds "gmwanted" BANANA_BOARD=rgds-plus
 tg_check rgds "gmwanted: 0"
+
+# 8. the RetroArch game panel beside it: with the Game menu on, its tiles are the Game menu's (Menu's place; Quit opens the
+# Game menu's question) and its hints say what Home does; off, Save / Load / ... as before
+tg_run panel "gamepanel 1 $GAME; gshot panel; gtouch 110 134; gtouch 110 240"
+tg_check panel "gtouch 110 134: action 7 "
+tg_check panel "gtouch 110 240: action 8 "
+printf 'game_menu = off\n' >> "$Tg/data/settings.conf"
+tg_run paneloff "gamepanel 1 $GAME; gshot paneloff; gtouch 110 134"
+tg_check paneloff "gtouch 110 134: action 1 "
+sed -i '/^game_menu/d' "$Tg/data/settings.conf"

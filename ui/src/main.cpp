@@ -4612,6 +4612,7 @@ int main(int argc, char** argv)
 	auto gamePanel = [&](pid_t pid, int& status, int gameScreen, int cmdFd, int outFd, const std::string& title, const std::string& sysName)
 	{
 		HomeTap homeTap;
+		Settings::GameAction panelGm = Settings::G_NONE;	// (the panel's Game menu or Quit tile: the Game menu opened from the loop)
 		homeTap.codes = &homeCodes;
 		const int panelScreen = 1 - gameScreen;
 		// the GBA Pokémon companion's pages (gba/panel.h, their data gba/host.h): every game the companion opens
@@ -4658,6 +4659,18 @@ int main(int argc, char** argv)
 			bool lockDue = false;
 			{ std::lock_guard<std::mutex> l(worker.uiLock); lockDue = settingsView.gameLockDue(); }
 			if (lockDue) { homeMenu(pid, false); homeTap = HomeTap(); homeTap.codes = &homeCodes; bottomIdle.activity(nowMs()); want = true; continue; }
+			if (panelGm != Settings::G_NONE)
+			{
+				// the panel's Game menu tile (or its Quit: the Game menu with its question up), as the Home button's tap
+				if (panelGm == Settings::G_GMQUIT) { std::lock_guard<std::mutex> l(worker.uiLock); settingsView.gameMenuAskQuit(); }
+				panelGm = Settings::G_NONE;
+				homeMenu(pid, true);
+				homeTap = HomeTap();
+				homeTap.codes = &homeCodes;
+				bottomIdle.activity(nowMs());
+				want = true;
+				continue;
+			}
 			if (int a = homeKey ? homeTap.take() : 0)
 			{
 				// (the quick menu wants the bottom screen: the menu's own already when the panel is there)
@@ -4728,6 +4741,7 @@ int main(int argc, char** argv)
 					snprintf(slotCmd, sizeof slotCmd, "LOAD_STATE_SLOT %d\n", settingsView.gameSlot());
 					const char* c = a == Settings::G_LOADSLOT ? slotCmd : a == Settings::G_SAVE ? "SAVE_STATE\n" : a == Settings::G_LOAD ? "LOAD_STATE\n" :
 						a == Settings::G_MENU ? "MENU_TOGGLE\n" : a == Settings::G_FFWD ? "FAST_FORWARD\n" : a == Settings::G_QUIT ? "QUIT\n" : nullptr;
+					if (a == Settings::G_GAMEMENU || a == Settings::G_GMQUIT) { panelGm = a; logf("game panel: the Game menu (panel-tap)"); }
 					if (c) { logf("game panel: %.*s (panel-tap)", (int)strlen(c) - 1, c); if (!pipeWrite(cmdFd, c, strlen(c))) logf("game panel: the command pipe is full or closed: %.*s", (int)strlen(c) - 1, c); }
 				}
 				want = true;
@@ -4798,6 +4812,7 @@ int main(int argc, char** argv)
 						const char* c = a == Settings::G_LOADSLOT ? slotCmd : a == Settings::G_SAVE ? "SAVE_STATE\n" : a == Settings::G_LOAD ? "LOAD_STATE\n" :
 							a == Settings::G_MENU ? "MENU_TOGGLE\n" : a == Settings::G_FFWD ? "FAST_FORWARD\n" :
 							a == Settings::G_QUIT ? "QUIT\n" : nullptr;
+						if (a == Settings::G_GAMEMENU || a == Settings::G_GMQUIT) { panelGm = a; logf("game panel: the Game menu"); }
 						if (c)
 						{
 							logf("game panel: %.*s", (int)strlen(c) - 1, c);

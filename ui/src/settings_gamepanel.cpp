@@ -381,6 +381,7 @@ namespace banana
 
 	void Settings::gameRom(const std::string& rom, const std::string& stateDir)
 	{
+		gPanelGm = -1;	// (the Game menu's tiles asked again for this game)
 		// RetroArch's (and BananaFront's) state names: the content's file name without its extension
 		std::string b = rom.substr(rom.find_last_of('/') + 1);
 		size_t dot = b.find_last_of('.');
@@ -635,7 +636,7 @@ namespace banana
 		return true;
 	}
 
-	static int gameTileIds(bool grid, int ntiles, int ids[6]);
+	static int gameTileIds(bool grid, int ntiles, int ids[6], bool gm = false);
 
 	Settings::GameAction Settings::gameTouch(float x, float y, bool down)
 	{
@@ -709,7 +710,7 @@ namespace banana
 		}
 		const int ntiles = vkbd && gTouch ? 6 : 5;
 		int tileIds[6];
-		const int nplaces = gameTileIds(grid, ntiles, tileIds);
+		const int nplaces = gameTileIds(grid, ntiles, tileIds, panelGm());
 		for (int i = 0; i < nplaces; i++)
 		{
 			float tx, ty, tw, th;
@@ -749,6 +750,8 @@ namespace banana
 		gFlashUntil = now + 220;
 		if (hit < 0 || hit != was) { gFlash = -1; return G_NONE; }
 		static const GameAction acts[6] = { G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_NONE };
+		if (panelGm() && hit == 2) return G_GAMEMENU;
+		if (panelGm() && hit == 4) return G_GMQUIT;
 		if (hit == 6)	// the save states' slots
 		{
 			if (!gStateBase.empty()) { gStates = true; gSlotSel = -1; gameStatesScan(); }
@@ -813,8 +816,22 @@ namespace banana
 	// which tile is in each place: Save, Load, Menu, Fast, Quit (and Keys) in a row; in a screen layout the design's grid
 	// of six, three by two: Save, Load, Save states (6: the slots, which the achievements box opens elsewhere), Menu, Fast
 	// (Keys where the game has a keyboard), Quit
-	static int gameTileIds(bool grid, int ntiles, int ids[6])
+	// (gm: the Thor's Game menu on - it saves, loads and asks before quitting -: the Game menu's tile in Menu's place,
+	// the slots, Fast, Keys where there is a keyboard, and Quit, which opens the Game menu's question)
+	static int gameTileIds(bool grid, int ntiles, int ids[6], bool gm)
 	{
+		if (gm)
+		{
+			// (the same whether the grid is known or not: a touch is hit-tested with no screen begun, where it reads as
+			// the row's layout)
+			int n = 0;
+			ids[n++] = 2;
+			ids[n++] = 6;
+			ids[n++] = 3;
+			if (ntiles == 6) ids[n++] = 5;
+			ids[n++] = 4;
+			return n;
+		}
 		if (!grid) { for (int i = 0; i < ntiles; i++) ids[i] = i; return ntiles; }
 		const int G[6] = { 0, 1, 6, 2, ntiles == 6 ? 5 : 3, 4 };
 		for (int i = 0; i < 6; i++) ids[i] = G[i];
@@ -1031,7 +1048,7 @@ namespace banana
 		const int ntiles = vkbd && gTouch ? 6 : 5;
 		const float tstep = ntiles == 6 ? 102 : 122, tw = ntiles == 6 ? 96 : 114;
 		int tileIds[6];
-		const int nplaces = gStates && grid ? 0 : gameTileIds(grid, ntiles, tileIds);
+		const int nplaces = gStates && grid ? 0 : gameTileIds(grid, ntiles, tileIds, panelGm());
 		if (grid && !gStates && !gStateBase.empty() && now - gStatesScan > 2000) gameStatesScan();	// (the Save states tile's count)
 		for (int at = 0; at < nplaces && material(); at++)
 		{
@@ -1046,13 +1063,16 @@ namespace banana
 			const bool none = i == 6 && gStateBase.empty();	// (no save states for this game: the tile is there, dimmed)
 			const Color fg = on ? (quit ? mcol("dangerInk") : mcol("plateInk")) : quit ? mcol("dangerText") : none ? mcol("dim") : p.ink;
 			const Color ic = on ? (quit ? fg : mcol("plateSub")) : quit ? mcol("dangerText") : mcol("ink2");
-			const std::string lb = i == 6 ? std::string("Save states") : lang::tr("Second screen (RetroArch games)", GTILES[i].label);
+			const bool gmTile = panelGm() && i == 2;
+			const std::string lb = gmTile ? lang::tr("Game menu") : i == 6 ? std::string("Save states") : lang::tr("Second screen (RetroArch games)", GTILES[i].label);
 			std::string kk = i == 6 ? "" : getenv("BANANA_ROCKNIX") ? std::string(i == 5 ? "Tap" : "") : std::string(GTILES[i].keys);
 			if (grid && (gTouch || i == 6))
 			{
 				// (a finger's panel: what the tile does in words, as the design's)
 				static const char* const WHAT[7] = { "Quick save", "The last quick save", "The emulator's menu", "Fast forward", "Back to the library", "On-screen keyboard", "" };
 				kk = WHAT[i];
+				if (panelGm() && i == 2) kk = "Save, load, settings";
+				if (panelGm() && i == 4) kk = "Asks first";
 				if (i == 6)
 				{
 					int n = 0;
@@ -1075,7 +1095,8 @@ namespace banana
 			// the hints at the screen's foot, as pills: what the Home button does here (the buttons are the game's)
 			if (gameHome)
 			{
-				const std::string a = "Menu", b = "Hold: quick settings";
+				// (a tap: the Game menu - the quick menu where it is off -; held two seconds: the library over the game)
+				const std::string a = panelGm() ? lang::tr("Game menu") : lang::tr("Quick menu"), b = lang::tr("Hold: the library");
 				face("HOME", a, 18, faceWidth("HOME", a));
 				const float bw = faceWidth("HOME", b, 400);
 				face("HOME", b, 622 - bw, bw);

@@ -76,6 +76,7 @@ namespace banana
 		// and System (the quick menu's board). What it asks of the emulator goes through game-ctl (GAME_CMD: main thaws the
 		// game while the command runs, then gameCmdFinish)
 		void openGameMenu();
+		void gameMenuAskQuit() { gmAskNext = true; }	// (the next openGameMenu with its quit question up: the panel's Quit)
 		bool gameMenuWanted() const;	// the Thor (or BANANA_GAME_MENU=1), settings.conf's game_menu not off
 		bool gameMenuOpen() const { return mOpen && gmOn; }
 		std::string gameMenuState();	// (the tests) "tab=... sel=... slot=... tabs=... states=... ask=... busy=... note=..."
@@ -188,7 +189,9 @@ namespace banana
 		// The game panel (settings.cpp, end): while a RetroArch game runs on one panel through a DRM lease, the other
 		// shows the game's RetroAchievements (progress and the latest unlocks with their badges) and touch tiles for
 		// RetroArch (save, load, its menu, fast forward, quit), in the in-game menu's look.
-		enum GameAction { G_NONE, G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_LOADSLOT };
+		enum GameAction { G_NONE, G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_LOADSLOT, G_GAMEMENU, G_GMQUIT };
+		// (G_GAMEMENU / G_GMQUIT: the panel's Game menu and Quit tiles where the Game menu is on - main opens it, its quit
+		// question up for the second)
 		void gameOpen(const std::string& title, const std::string& system, int screen, bool touch);
 		// the panel's on-screen keyboard (a computer's game: C64, ZX Spectrum): the virtual keyboard the emulator
 		// reads as a USB one (vkbd.h), made before the game starts. null: no Keys tile on the panel
@@ -728,6 +731,9 @@ namespace banana
 		Result touchAzScreen(float x, float y);
 		void renderAzScreen();
 		// ---- the Game menu (settings_gamemenu.cpp)
+		bool gmAskNext = false;
+		int gPanelGm = -1;	// (the game panel: the Game menu on, -1 not asked yet for this game)
+		bool panelGm() { if (gPanelGm < 0) gPanelGm = gameMenuWanted() ? 1 : 0; return gPanelGm == 1; }
 		bool gmOn = false;	// the Game menu is up (its tabs drawn over QUICK too: the System tab)
 		enum GmTab { GM_GAME, GM_STATES, GM_CHEATS, GM_EMU, GM_SYSTEM };
 		std::vector<int> gmTabs;	// the tabs there are, in order

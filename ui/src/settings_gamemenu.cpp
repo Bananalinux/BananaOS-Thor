@@ -190,7 +190,9 @@ namespace banana
 		gmTabs.push_back(GM_SYSTEM);
 		gmTab = GM_GAME;
 		gmRow = 0; gmCol = 0;
-		gmStSel = 0; gmEmuSel = 0; gmDelArmed = -1; gmAsk = -1;
+		gmStSel = 0; gmEmuSel = 0; gmDelArmed = -1; gmAsk = gmAskNext ? 0 : -1;
+		gmAskNext = false;
+		if (gmAsk == 0) { gmRow = 1; gmCol = 0; }
 		// (the slot Save and Load use: the newest numbered one, else 1)
 		gmSlot = 1;
 		long long best = 0;

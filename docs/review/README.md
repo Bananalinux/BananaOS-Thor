@@ -10,7 +10,9 @@ reviews; the replacement systems (banana-wl and the others in "Replacement syste
 2. For each ID, open the **review report** for the problem, evidence and verification steps, then the **verify file**
    for the verdict. **Where the verify file gives a corrected fix, use it instead of the report's fix.** About a third
    of the original fixes were corrected; several would have broken something as first written.
-3. Add the regression test from `12-tests.md` with each fix.
+3. Add the regression test from `12-tests.md` with each fix. **Run the test suites on the PC, not on the handheld,
+   and not as root**: the headless menu and the recorder test write the real `/run/banana` (on a Thor that is the live
+   one). `12-tests.md` gives an `unshare -m` wrapper; until it lands, keep the suites off the device.
 4. "Image" says which Thor image a finding affects: **BR** = the Buildroot image (`buildroot/configs/banana_thor_defconfig`),
    **RX** = the ROCKNIX-based image (`rocknix/`, `tools/rocknix-*.sh`). "HW" = needs the Thor to confirm.
 

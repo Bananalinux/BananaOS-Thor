@@ -35,10 +35,13 @@ thermald_on() {
     { while IFS='=' read -r k v; do [ "$k" = HW_THERMALD ] && case $v in no|'"no"'|"'no'") return 1 ;; esac; done < "${BANANA_HW_CONF:-/etc/banana/hw.conf}"; } 2>/dev/null
     return 0
 }
-# banana-thermald or its supervisor alive, by the pids in its lock file (builtins only: the loops look on every turn)
+# banana-thermald or its supervisor alive (not a zombie), by the pids in its lock file (builtins only: the loops look on
+# every turn)
 thermald_alive() {
     { read -r a b < "$RUN/thermald.lock"; } 2>/dev/null || return 1
-    for p in $a $b; do { read -r c < "/proc/$p/comm"; } 2>/dev/null && [ "$c" = banana-thermald ] && return 0; done
+    for p in $a $b; do
+        { read -r _ c s _ < "/proc/$p/stat"; } 2>/dev/null && [ "$c" = "(banana-thermald)" ] && [ "$s" != Z ] && return 0
+    done
     return 1
 }
 # a shell loop may start: no banana-thermald holds the fan and the lights (its lock, and the pids in it)

@@ -108,6 +108,7 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -152,6 +153,7 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
+#include <wlr/util/transform.h>
 #if WLR_HAS_DRM_BACKEND
 #include <wlr/backend/drm.h>
 #endif
@@ -2010,6 +2012,983 @@ static int ctl_main(int argc, char **argv) {
 	return watch ? 0 : 2;
 }
 
+/* ---- the sway-IPC bridge (--sway-ipc PATH: ROCKNIX's $SWAYSOCK): what ROCKNIX's own scripts ask sway, unpatched ----
+ * i3's IPC framing ("i3-ipc", the payload's length and the message's type, both u32 in the machine's order, then the
+ * payload), so the real swaymsg works. A whitelist (docs/review/14-rocknix-compositor.md 3e), mapped onto what the
+ * control socket does:
+ *   get_outputs, get_tree (root, an output, a workspace per output, a con per window: id = the control socket's window
+ *   id, pid, app_id, name, rect, focused, visible, fullscreen_mode), get_workspaces (one per output, named 1, 2...),
+ *   get_inputs, get_seats, get_version (variant "banana-wl"), get_marks, get_binding_modes, get_binding_state,
+ *   get_config, send_tick, subscribe (output, window, workspace, shutdown events), and run_command with:
+ *     output <name|*> power|dpms on|off|toggle, scale S, transform T, mode WxH[@R], pos X Y (only where it already
+ *       is: the layout is the compositor's), enable, bg/allow_tearing/max_render_time/adaptive_sync (nothing to do)
+ *     input <id|*> events enabled|disabled, map_to_output NAME (a touchscreen; kept for one that isn't there yet)
+ *     [criteria] focus | fullscreen ... | move [window|container] [to] output NAME | ... workspace NAME
+ *       (criteria: con_id, pid, app_id, class, title: regexes as POSIX extended ones, "(?i)" case-blind)
+ *     for_window [title|app_id|class=...] move ... output NAME[, fullscreen enable]: a rule (the control socket's)
+ *     focus output NAME, seat ..., exec CMD, exit, nop
+ *   Anything else answers {"success":false,...} and is logged once. */
+
+struct ipc_client {
+	struct wl_list link;	// server.ipc_clients
+	struct server *server;
+	int fd;
+	struct wl_event_source *source;
+	uint32_t events;	// subscribed: 1 << (event type & 0x7f)
+	bool dead;
+	size_t len;
+	char *buf;	// (header + payload, up to IPC_MAX)
+};
+
+#define IPC_MAX (256 * 1024)
+#define IPC_EVENT 0x80000000u
+enum { IPC_COMMAND = 0, IPC_WORKSPACES = 1, IPC_SUBSCRIBE = 2, IPC_OUTPUTS = 3, IPC_TREE = 4, IPC_MARKS = 5,
+       IPC_BAR_CONFIG = 6, IPC_VERSION = 7, IPC_BINDING_MODES = 8, IPC_CONFIG = 9, IPC_TICK = 10, IPC_SYNC = 11,
+       IPC_BINDING_STATE = 12, IPC_INPUTS = 100, IPC_SEATS = 101 };
+enum { EV_WORKSPACE = 0, EV_OUTPUT = 1, EV_WINDOW = 3, EV_SHUTDOWN = 6 };
+#define IPC_ROOT_ID 1000000u	// (the windows' ids are the control socket's; the tree's other nodes far above them)
+
+static struct ipc_client *ipc_busy;	// the one whose message is being answered (closed after it, not during)
+
+/* JSON, written into a growing buffer */
+struct jb {
+	char *s;
+	size_t len, cap;
+	bool oom;
+};
+
+static void jb_raw(struct jb *j, const char *t, size_t n) {
+	if (j->oom) return;
+	if (j->len + n + 1 > j->cap) {
+		size_t cap = j->cap ? j->cap : 1024;
+		while (j->len + n + 1 > cap) cap *= 2;
+		char *ns = cap <= IPC_MAX * 4 ? realloc(j->s, cap) : NULL;
+		if (!ns) { j->oom = true; return; }
+		j->s = ns;
+		j->cap = cap;
+	}
+	memcpy(j->s + j->len, t, n);
+	j->len += n;
+	j->s[j->len] = 0;
+}
+
+#define jb_lit(j, lit) jb_raw(j, lit, sizeof(lit) - 1)
+
+static void jb_put(struct jb *j, const char *fmt, ...) {
+	char t[512];
+	va_list ap;
+	va_start(ap, fmt);
+	int n = vsnprintf(t, sizeof t, fmt, ap);
+	va_end(ap);
+	if (n > 0) jb_raw(j, t, (size_t)n < sizeof t ? (size_t)n : sizeof t - 1);
+}
+
+// a string as JSON (NULL: null): quotes, backslashes and control characters escaped, bytes that aren't UTF-8 as '?'
+static void jb_str(struct jb *j, const char *v) {
+	if (!v) { jb_lit(j, "null"); return; }
+	jb_lit(j, "\"");
+	for (const unsigned char *p = (const unsigned char *)v; *p;) {
+		int n = *p < 0x80 ? 1 : (*p & 0xe0) == 0xc0 ? 2 : (*p & 0xf0) == 0xe0 ? 3 : (*p & 0xf8) == 0xf0 ? 4 : 0;
+		for (int i = 1; i < n; i++)
+			if ((p[i] & 0xc0) != 0x80) n = 0;
+		if (n == 0) { jb_lit(j, "?"); p++; continue; }
+		if (n > 1) { jb_raw(j, (const char *)p, n); p += n; continue; }
+		if (*p == '"' || *p == '\\') { char e[2] = {'\\', (char)*p}; jb_raw(j, e, 2); }
+		else if (*p < 0x20) jb_put(j, "\\u%04x", *p);
+		else jb_raw(j, (const char *)p, 1);
+		p++;
+	}
+	jb_lit(j, "\"");
+}
+
+static void jb_rect(struct jb *j, const char *key, int x, int y, int w, int h) {
+	jb_put(j, "\"%s\":{\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}", key, x, y, w, h);
+}
+
+/* the replies' parts */
+
+static pid_t view_pid(struct view *v) {
+	pid_t pid = 0;
+#if WLR_HAS_XWAYLAND
+	if (v->x) return v->x->pid;
+#endif
+	struct wlr_surface *surface = view_surface(v);
+	if (surface) wl_client_get_credentials(wl_resource_get_client(surface->resource), &pid, NULL, NULL);
+	return pid;
+}
+
+static bool view_listed(struct view *v) {
+#if WLR_HAS_XWAYLAND
+	if (v->x && v->x->override_redirect) return false;
+#endif
+	return v->mapped && v->id && v->output;
+}
+
+// the top of the stack on its output (what the output shows)
+static bool view_visible(struct view *v) {
+	struct view *it;
+	wl_list_for_each(it, &v->server->views, link)
+		if (view_listed(it) && it->output == v->output) return it == v;
+	return false;
+}
+
+// the output sway would call focused: the focused window's, else the top one
+static struct output *focused_output(struct server *s) {
+	if (s->focused && s->focused->mapped && s->focused->output) return s->focused->output;
+	if (s->top && s->top->on) return s->top;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (o->on) return o;
+	return NULL;
+}
+
+// the outputs in sway's order here: the top one, the bottom one, the others (workspace 1 is the top output's, 2 the
+// bottom one's: ROCKNIX's sway has workspace 1 on its main output)
+static int outputs_ordered(struct server *s, struct output **out, int max) {
+	int n = 0;
+	if (s->top && n < max) out[n++] = s->top;
+	if (s->bottom && n < max) out[n++] = s->bottom;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (o != s->top && o != s->bottom && n < max) out[n++] = o;
+	return n;
+}
+
+static int output_index(struct output *o) {
+	struct output *all[16];
+	int n = outputs_ordered(o->server, all, 16);
+	for (int i = 0; i < n; i++)
+		if (all[i] == o) return i;
+	return 15;
+}
+
+static void jb_output(struct jb *j, struct output *o) {
+	struct server *s = o->server;
+	struct wlr_output *wo = o->wlr_output;
+	struct wlr_box b = {0};
+	if (o->on) wlr_output_layout_get_box(s->layout, wo, &b);
+	bool power = o->on && !o->power_off;
+	jb_put(j, "{\"id\":%u,\"type\":\"output\",\"name\":", IPC_ROOT_ID + 1 + 2 * output_index(o));
+	jb_str(j, wo->name);
+	jb_lit(j, ",\"make\":");
+	jb_str(j, wo->make ? wo->make : "Unknown");
+	jb_lit(j, ",\"model\":");
+	jb_str(j, wo->model ? wo->model : "Unknown");
+	jb_lit(j, ",\"serial\":");
+	jb_str(j, wo->serial ? wo->serial : "Unknown");
+	jb_put(j, ",\"active\":%s,\"dpms\":%s,\"power\":%s,\"primary\":false,\"non_desktop\":false,\"focused\":%s,",
+	       o->on ? "true" : "false", power ? "true" : "false", power ? "true" : "false",
+	       o == focused_output(s) ? "true" : "false");
+	jb_put(j, "\"scale\":%g,\"scale_filter\":\"nearest\",\"subpixel_hinting\":\"unknown\",\"transform\":\"%s\",", wo->scale,
+	       transform_name(wo->transform));
+	jb_put(j, "\"adaptive_sync_status\":\"disabled\",\"max_render_time\":0,\"allow_tearing\":true,");
+	jb_put(j, "\"layout\":\"output\",\"orientation\":\"none\",\"border\":\"none\",\"marks\":[],\"urgent\":false,");
+	jb_rect(j, "rect", b.x, b.y, b.width, b.height);
+	jb_lit(j, ",\"modes\":[");
+	struct wlr_output_mode *m;
+	bool first = true;
+	wl_list_for_each(m, &wo->modes, link) {
+		jb_put(j, "%s{\"width\":%d,\"height\":%d,\"refresh\":%d,\"picture_aspect_ratio\":\"none\"}", first ? "" : ",",
+		       m->width, m->height, m->refresh);
+		first = false;
+	}
+	jb_lit(j, "]");
+	if (o->on) {
+		jb_put(j, ",\"current_workspace\":\"%d\",\"current_mode\":{\"width\":%d,\"height\":%d,\"refresh\":%d,"
+		       "\"picture_aspect_ratio\":\"none\"}", output_index(o) + 1, wo->width, wo->height, wo->refresh);
+	} else {
+		jb_lit(j, ",\"current_workspace\":null");
+	}
+	jb_lit(j, "}");
+}
+
+static void jb_con(struct jb *j, struct view *v) {
+	struct server *s = v->server;
+	struct wlr_box b = {0};
+	view_box(v->output, &b);
+	const char *app_id = view_app_id(v);
+	jb_put(j, "{\"id\":%u,\"type\":\"con\",\"name\":", v->id);
+	jb_str(j, view_title(v) ? view_title(v) : "");
+	jb_put(j, ",\"pid\":%d,\"app_id\":", (int)view_pid(v));
+#if WLR_HAS_XWAYLAND
+	if (v->x) {
+		jb_lit(j, "null,\"shell\":\"xwayland\",\"window\":");
+		jb_put(j, "%u,\"window_properties\":{\"class\":", (unsigned)v->x->window_id);
+		jb_str(j, app_id);
+		jb_lit(j, ",\"title\":");
+		jb_str(j, view_title(v));
+		jb_lit(j, "}");
+	} else
+#endif
+	{
+		jb_str(j, app_id ? app_id : "");
+		jb_lit(j, ",\"shell\":\"xdg_shell\",\"window\":null");
+	}
+	jb_put(j, ",\"focused\":%s,\"visible\":%s,\"fullscreen_mode\":1,\"sticky\":false,\"urgent\":false,\"marks\":[],"
+	       "\"layout\":\"none\",\"orientation\":\"none\",\"border\":\"none\",\"current_border_width\":0,\"percent\":1.0,"
+	       "\"inhibit_idle\":false,\"focus\":[],\"nodes\":[],\"floating_nodes\":[],", s->focused == v ? "true" : "false",
+	       view_visible(v) ? "true" : "false");
+	jb_rect(j, "rect", b.x, b.y, b.width, b.height);
+	jb_lit(j, ",");
+	jb_rect(j, "window_rect", 0, 0, b.width, b.height);
+	jb_lit(j, ",");
+	jb_rect(j, "deco_rect", 0, 0, 0, 0);
+	jb_lit(j, ",");
+	jb_rect(j, "geometry", 0, 0, b.width, b.height);
+	jb_lit(j, "}");
+}
+
+static void jb_workspace(struct jb *j, struct output *o, bool with_nodes) {
+	struct server *s = o->server;
+	struct wlr_box b = {0};
+	wlr_output_layout_get_box(s->layout, o->wlr_output, &b);
+	int n = output_index(o) + 1;
+	jb_put(j, "{\"id\":%u,\"type\":\"workspace\",\"name\":\"%d\",\"num\":%d,\"output\":", IPC_ROOT_ID + 2 + 2 * (n - 1), n, n);
+	jb_str(j, o->wlr_output->name);
+	jb_put(j, ",\"visible\":true,\"focused\":%s,\"urgent\":false,\"layout\":\"splith\",\"orientation\":\"horizontal\","
+	       "\"border\":\"none\",\"marks\":[],\"fullscreen_mode\":0,\"representation\":null,\"focus\":[],\"floating_nodes\":[],",
+	       o == focused_output(s) ? "true" : "false");
+	jb_rect(j, "rect", b.x, b.y, b.width, b.height);
+	if (with_nodes) {
+		jb_lit(j, ",\"nodes\":[");
+		bool first = true;
+		struct view *v;
+		wl_list_for_each(v, &s->views, link)
+			if (view_listed(v) && v->output == o) {
+				if (!first) jb_lit(j, ",");
+				jb_con(j, v);
+				first = false;
+			}
+		jb_lit(j, "]");
+	}
+	jb_lit(j, "}");
+}
+
+static void jb_tree(struct jb *j, struct server *s) {
+	struct wlr_box all;
+	wlr_output_layout_get_box(s->layout, NULL, &all);
+	jb_put(j, "{\"id\":%u,\"type\":\"root\",\"name\":\"root\",\"focused\":false,\"layout\":\"splith\",\"orientation\":"
+	       "\"horizontal\",\"border\":\"none\",\"marks\":[],\"fullscreen_mode\":0,\"focus\":[],\"floating_nodes\":[],", IPC_ROOT_ID);
+	jb_rect(j, "rect", all.x, all.y, all.width, all.height);
+	jb_lit(j, ",\"nodes\":[");
+	bool first = true;
+	struct output *all[16];
+	int nall = outputs_ordered(s, all, 16);
+	for (int i = 0; i < nall; i++) {
+		struct output *o = all[i];
+		if (!o->on) continue;
+		struct wlr_box b;
+		wlr_output_layout_get_box(s->layout, o->wlr_output, &b);
+		jb_put(j, "%s{\"id\":%u,\"type\":\"output\",\"name\":", first ? "" : ",", IPC_ROOT_ID + 1 + 2 * output_index(o));
+		jb_str(j, o->wlr_output->name);
+		jb_put(j, ",\"active\":true,\"focused\":false,\"layout\":\"output\",\"border\":\"none\",\"marks\":[],"
+		       "\"fullscreen_mode\":0,\"current_workspace\":\"%d\",\"focus\":[],\"floating_nodes\":[],", output_index(o) + 1);
+		jb_rect(j, "rect", b.x, b.y, b.width, b.height);
+		jb_lit(j, ",\"nodes\":[");
+		jb_workspace(j, o, true);
+		jb_lit(j, "]}");
+		first = false;
+	}
+	jb_lit(j, "]}");
+}
+
+static void jb_input(struct jb *j, const char *ident, const char *name, const char *type, struct wlr_input_device *dev,
+		     int send_events) {
+	int vendor = 0, product = 0;
+	sscanf(ident, "%d:%d:", &vendor, &product);
+	jb_lit(j, "{\"identifier\":");
+	jb_str(j, ident);
+	jb_lit(j, ",\"name\":");
+	jb_str(j, name);
+	jb_put(j, ",\"vendor\":%d,\"product\":%d,\"type\":\"%s\"", vendor, product, type);
+	if (send_events >= 0) jb_put(j, ",\"libinput\":{\"send_events\":\"%s\"}", send_events ? "enabled" : "disabled");
+	jb_lit(j, "}");
+}
+
+static void jb_inputs(struct jb *j, struct server *s) {
+	jb_lit(j, "[");
+	bool first = true;
+	struct keyboard *k;
+	wl_list_for_each(k, &s->keyboards, link) {
+		if (!first) jb_lit(j, ",");
+		jb_input(j, k->ident, k->wlr_keyboard->base.name ? k->wlr_keyboard->base.name : "", "keyboard", NULL, -1);
+		first = false;
+	}
+	struct device *d;
+	wl_list_for_each(d, &s->devices, link) {
+		if (!first) jb_lit(j, ",");
+		bool touch = d->dev->type == WLR_INPUT_DEVICE_TOUCH;
+		jb_input(j, d->ident, d->dev->name ? d->dev->name : "", touch ? "touch" : "pointer", d->dev, touch ? !d->disabled : 1);
+		first = false;
+	}
+	jb_lit(j, "]");
+}
+
+/* run_command */
+
+// "logged once": each distinct unsupported command once (the bridge is a compatibility debt: this log says what to add)
+static void ipc_unsupported_log(const char *cmd) {
+	static char seen[64][96];
+	static int nseen;
+	char key[96];
+	snprintf(key, sizeof key, "%.95s", cmd);
+	for (int i = 0; i < nseen; i++)
+		if (!strcmp(seen[i], key)) return;
+	if (nseen < 64) strcpy(seen[nseen++], key);
+	say("sway IPC: not supported: %s", cmd);
+}
+
+struct criteria {
+	bool any;
+	unsigned con_id;
+	int pid;
+	bool has_con_id, has_pid;
+	bool has_title, has_app_id, has_class;
+	regex_t title, app_id, class;
+	char title_src[256], app_id_src[256], class_src[256];	// (as written: for a rule)
+};
+
+static void criteria_free(struct criteria *c) {
+	if (c->has_title) regfree(&c->title);
+	if (c->has_app_id) regfree(&c->app_id);
+	if (c->has_class) regfree(&c->class);
+	memset(c, 0, sizeof *c);
+}
+
+static bool re_compile(regex_t *re, const char *src) {
+	bool icase = !strncmp(src, "(?i)", 4);
+	return regcomp(re, src + (icase ? 4 : 0), REG_EXTENDED | REG_NOSUB | (icase ? REG_ICASE : 0)) == 0;
+}
+
+// "[key=value key="value" ...]" at *p (moved past it); false: not criteria banana-wl knows
+static bool criteria_parse(const char **pp, struct criteria *c, char *err, size_t errsize) {
+	const char *p = *pp + 1;
+	memset(c, 0, sizeof *c);
+	c->any = true;
+	for (;;) {
+		while (*p == ' ' || *p == '\t') p++;
+		if (*p == ']') { p++; break; }
+		if (!*p) { snprintf(err, errsize, "unterminated criteria"); return false; }
+		char key[32], val[256];
+		size_t k = 0, n = 0;
+		while (*p && *p != '=' && *p != ']' && *p != ' ' && k < sizeof key - 1) key[k++] = *p++;
+		key[k] = 0;
+		if (*p == '=') {
+			p++;
+			char q = (*p == '"' || *p == '\'') ? *p++ : 0;
+			while (*p && (q ? *p != q : (*p != ' ' && *p != ']'))) {
+				if (q && *p == '\\' && p[1] == q) p++;
+				if (n < sizeof val - 1) val[n++] = *p;
+				p++;
+			}
+			if (q && *p == q) p++;
+		}
+		val[n] = 0;
+		if (!strcmp(key, "con_id")) c->has_con_id = true, c->con_id = strtoul(val, NULL, 10);
+		else if (!strcmp(key, "pid")) c->has_pid = true, c->pid = atoi(val);
+		else if (!strcmp(key, "title") && !c->has_title && re_compile(&c->title, val))
+			c->has_title = true, snprintf(c->title_src, sizeof c->title_src, "%s", val);
+		else if (!strcmp(key, "app_id") && !c->has_app_id && re_compile(&c->app_id, val))
+			c->has_app_id = true, snprintf(c->app_id_src, sizeof c->app_id_src, "%s", val);
+		else if (!strcmp(key, "class") && !c->has_class && re_compile(&c->class, val))
+			c->has_class = true, snprintf(c->class_src, sizeof c->class_src, "%s", val);
+		else { snprintf(err, errsize, "criteria %s=%s not supported by banana-wl", key, val); return false; }
+	}
+	*pp = p;
+	return true;
+}
+
+static bool criteria_match(struct criteria *c, struct view *v) {
+	if (!view_listed(v)) return false;
+	if (c->has_con_id && v->id != c->con_id) return false;
+	if (c->has_pid && view_pid(v) != c->pid) return false;
+	const char *title = view_title(v) ? view_title(v) : "", *app_id = view_app_id(v) ? view_app_id(v) : "";
+	if (c->has_title && regexec(&c->title, title, 0, NULL, 0)) return false;
+	if (c->has_app_id && regexec(&c->app_id, app_id, 0, NULL, 0)) return false;
+#if WLR_HAS_XWAYLAND
+	if (c->has_class && (!v->x || regexec(&c->class, app_id, 0, NULL, 0))) return false;
+#else
+	if (c->has_class) return false;
+#endif
+	return true;
+}
+
+// a command's words, quotes taken off ("output \"DSI-1\" power on" -> output, DSI-1, power, on)
+static int split_words(const char *cmd, char words[][256], int max) {
+	int n = 0;
+	const char *p = cmd;
+	while (n < max) {
+		while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+		if (!*p) break;
+		size_t k = 0;
+		while (*p && *p != ' ' && *p != '\t' && *p != '\n') {
+			if (*p == '"' || *p == '\'') {
+				char q = *p++;
+				while (*p && *p != q) {
+					if (*p == '\\' && p[1] == q) p++;
+					if (k < 255) words[n][k++] = *p;
+					p++;
+				}
+				if (*p) p++;
+			} else {
+				if (k < 255) words[n][k++] = *p;
+				p++;
+			}
+		}
+		words[n++][k] = 0;
+	}
+	return n;
+}
+
+// the end of a command at p: the next ',' or ';' (with_commas: only ';') outside quotes and brackets
+static const char *command_end(const char *p, bool with_commas) {
+	char q = 0;
+	int depth = 0;
+	for (; *p; p++) {
+		if (q) { if (*p == '\\' && p[1]) p++; else if (*p == q) q = 0; continue; }
+		if (*p == '"' || *p == '\'') q = *p;
+		else if (*p == '[') depth++;
+		else if (*p == ']' && depth) depth--;
+		else if (!depth && (*p == ';' || (*p == ',' && !with_commas))) break;
+	}
+	return p;
+}
+
+static void spawn_exec(struct server *s, const char *cmd) {
+	char *argv[] = {"/bin/sh", "-c", (char *)cmd, NULL};
+	pid_t pid = spawn(argv);
+	say("sway IPC: exec %s (%d)", cmd, (int)pid);
+}
+
+// the output that "move ... workspace NAME" means: workspace N is the N-th output's
+static struct output *workspace_output(struct server *s, const char *name) {
+	struct output *all[16];
+	int n = outputs_ordered(s, all, 16), i = atoi(name);
+	return i >= 1 && i <= n && all[i - 1]->on ? all[i - 1] : NULL;
+}
+
+// "move [window|container|--no-auto-back-and-forth] [to] output|workspace NAME": the output, or NULL
+static struct output *move_target(struct server *s, char w[][256], int n, bool *understood) {
+	int i = 1;
+	*understood = false;
+	while (i < n && (!strcmp(w[i], "window") || !strcmp(w[i], "container") || !strcmp(w[i], "--no-auto-back-and-forth")))
+		i++;
+	if (i < n && !strcmp(w[i], "to")) i++;
+	if (i + 1 >= n) return NULL;
+	if (!strcmp(w[i], "output")) {
+		*understood = true;
+		return output_named(s, w[i + 1]);
+	}
+	if (!strcmp(w[i], "workspace")) {
+		*understood = true;
+		return workspace_output(s, !strcmp(w[i + 1], "number") && i + 2 < n ? w[i + 2] : w[i + 1]);
+	}
+	return NULL;
+}
+
+static void view_pin(struct view *v, struct output *o) {
+	snprintf(v->pin, sizeof v->pin, "%s", o->wlr_output->name);
+	view_configure(v);
+	if (v->xdg) view_place(v);
+}
+
+// "output NAME|* <setting value...>...": each setting to each output named; NULL or why not
+static const char *ipc_output(struct server *s, char w[][256], int n, char *err, size_t errsize) {
+	if (n < 3) return "output: what?";
+	bool any = false;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		if (strcmp(w[1], "*") && strcmp(w[1], o->wlr_output->name)) continue;
+		any = true;
+		for (int i = 2; i < n; i++) {
+			const char *k = w[i], *v = i + 1 < n ? w[i + 1] : "";
+			if (!strcmp(k, "power") || !strcmp(k, "dpms")) {
+				bool on = !strcmp(v, "on") || (!strcmp(v, "toggle") && o->power_off);
+				if (strcmp(v, "on") && strcmp(v, "off") && strcmp(v, "toggle")) return "power on|off|toggle";
+				if (!o->on && !strcmp(w[1], "*")) { i++; continue; }	// ("*": the outputs that are on)
+				if (!output_power(o, on)) return "the output refused it";
+				i++;
+			} else if (!strcmp(k, "scale")) {
+				double sc = atof(v);
+				if (sc < 0.25 || sc > 8) return "scale: 0.25 to 8";
+				const char *e = (sc - o->wlr_output->scale < 1e-6 && o->wlr_output->scale - sc < 1e-6) ? NULL : output_change(o, 0, 0, 0, sc, -1);
+				if (e) return e;
+				i++;
+			} else if (!strcmp(k, "transform")) {
+				enum wl_output_transform t;
+				if (!parse_transform(v, &t)) return "transform: normal, 90, 180, 270, flipped, flipped-90...";
+				i++;
+				if (i + 1 < n && (!strcmp(w[i + 1], "clockwise") || !strcmp(w[i + 1], "anticlockwise"))) {
+					// (relative to what it is now)
+					bool anti = !strcmp(w[++i], "anticlockwise");
+					t = wlr_output_transform_compose(o->wlr_output->transform, anti ? wlr_output_transform_invert(t) : t);
+				}
+				const char *e = t == o->wlr_output->transform ? NULL : output_change(o, 0, 0, 0, 0, t);
+				if (e) return e;
+			} else if (!strcmp(k, "mode") || !strcmp(k, "res") || !strcmp(k, "resolution")) {
+				int mw = 0, mh = 0;
+				double hz = 0;
+				if (sscanf(v, "%dx%d@%lf", &mw, &mh, &hz) < 2 || mw <= 0 || mh <= 0) return "mode WxH[@R]";
+				const char *e = output_change(o, mw, mh, (int)(hz + 0.5), 0, -1);
+				if (e) return e;
+				i++;
+			} else if (!strcmp(k, "pos") || !strcmp(k, "position")) {
+				// (the layout is banana-wl's: the bottom output centred under the top one. Asked for where it is
+				// already, fine; elsewhere, not done)
+				struct wlr_box b = {0};
+				if (o->on) wlr_output_layout_get_box(s->layout, o->wlr_output, &b);
+				if (i + 2 >= n) return "pos X Y";
+				if (atoi(w[i + 1]) != b.x || atoi(w[i + 2]) != b.y) {
+					snprintf(err, errsize, "not supported by banana-wl: output %s pos %s %s (it is at %d %d)",
+						 o->wlr_output->name, w[i + 1], w[i + 2], b.x, b.y);
+					return err;
+				}
+				i += 2;
+			} else if (!strcmp(k, "enable")) {
+				if (!o->on) return "not supported by banana-wl: output enable (an output left off)";
+			} else if (!strcmp(k, "bg") || !strcmp(k, "background")) {
+				i = n;	// (no background: black)
+			} else if (!strcmp(k, "allow_tearing") || !strcmp(k, "max_render_time") || !strcmp(k, "adaptive_sync") ||
+				   !strcmp(k, "subpixel") || !strcmp(k, "scale_filter") || !strcmp(k, "render_bit_depth")) {
+				i++;	// (tearing as the window asks, frames at the refresh: nothing to set)
+			} else {
+				snprintf(err, errsize, "not supported by banana-wl: output ... %s", k);
+				return err;
+			}
+		}
+	}
+	if (!any) return "no such output";
+	return NULL;
+}
+
+// "input ID|* events enabled|disabled | map_to_output NAME"
+static const char *ipc_input(struct server *s, char w[][256], int n, char *err, size_t errsize) {
+	if (n < 4) return "input: what?";
+	int events = -1;
+	const char *map = NULL;
+	if (!strcmp(w[2], "events")) {
+		if (!strcmp(w[3], "enabled")) events = 1;
+		else if (!strcmp(w[3], "disabled") || !strcmp(w[3], "disabled_on_external_mouse")) events = 0;
+		else return "events enabled|disabled";
+	} else if (!strcmp(w[2], "map_to_output")) {
+		if (strcmp(w[3], "*") && !output_named(s, w[3])) return "no such output";
+		map = w[3];
+	} else {
+		snprintf(err, errsize, "not supported by banana-wl: input ... %s", w[2]);
+		return err;
+	}
+	bool any = false;
+	struct device *d;
+	wl_list_for_each(d, &s->devices, link) {
+		if (strcmp(w[1], "*") && strcmp(w[1], d->ident) && strcmp(w[1], "type:touch")) continue;
+		if (d->dev->type != WLR_INPUT_DEVICE_TOUCH) { any = true; continue; }	// (a mouse: its events stay)
+		any = true;
+		if (events >= 0) {
+			d->disabled = !events;
+			say("touchscreen %s: %s (sway IPC)", d->ident, events ? "on" : "off");
+		}
+		if (map) {
+			snprintf(d->map, sizeof d->map, "%s", strcmp(map, "*") ? map : "");
+			map_touch(s, d);
+		}
+	}
+	struct keyboard *k;
+	wl_list_for_each(k, &s->keyboards, link)
+		if (!strcmp(w[1], k->ident)) any = true;
+	if (!any && strcmp(w[1], "*") && strncmp(w[1], "type:", 5)) {
+		// (not there yet: kept for when it comes, as sway keeps an input's configuration)
+		int i = 0;
+		while (i < ninput_cfg && strcmp(input_cfg[i].ident, w[1])) i++;
+		if (i == ninput_cfg) {
+			if (ninput_cfg == MAX_INPUT_CFG) return "too many inputs configured";
+			memset(&input_cfg[i], 0, sizeof input_cfg[i]);
+			snprintf(input_cfg[i].ident, sizeof input_cfg[i].ident, "%s", w[1]);
+			input_cfg[i].events = -1;
+			ninput_cfg++;
+		}
+		if (events >= 0) input_cfg[i].events = events;
+		if (map) snprintf(input_cfg[i].map, sizeof input_cfg[i].map, "%s", strcmp(map, "*") ? map : "");
+	}
+	return NULL;
+}
+
+// "for_window [criteria] commands": a "move ... output|workspace" among them becomes a rule (the control socket's:
+// rules decide where windows go, those already there too); "fullscreen ..." needs nothing (every window is)
+static const char *ipc_for_window(struct server *s, const char *rest, char *err, size_t errsize) {
+	while (*rest == ' ' || *rest == '\t') rest++;
+	struct criteria c;
+	if (*rest != '[') return "for_window [criteria] command";
+	if (!criteria_parse(&rest, &c, err, errsize)) return err;
+	const char *e = NULL;
+	int ncrit = c.has_title + c.has_app_id + c.has_class;
+	if (c.has_con_id || c.has_pid || ncrit != 1) {
+		e = "not supported by banana-wl: for_window with criteria other than one title, app_id or class";
+		criteria_free(&c);
+		return e;
+	}
+	const char *field_src = c.has_title ? c.title_src : c.has_app_id ? c.app_id_src : c.class_src;
+	bool app_id = !c.has_title;
+	for (const char *p = rest; *p && !e;) {
+		const char *end = command_end(p, false);
+		char cmd[512];
+		snprintf(cmd, sizeof cmd, "%.*s", (int)(end - p), p);
+		p = *end ? end + 1 : end;
+		char w[8][256];
+		int n = split_words(cmd, w, 8);
+		if (n == 0 || !strcmp(w[0], "fullscreen")) continue;
+		bool understood;
+		struct output *o = !strcmp(w[0], "move") ? move_target(s, w, n, &understood) : NULL;
+		if (!strcmp(w[0], "move") && understood && o) {
+			unsigned id;
+			e = rule_add(s, app_id, field_src, o->wlr_output->name, &id);
+		} else if (!strcmp(w[0], "move") && understood) {
+			e = "no such output";
+		} else {
+			snprintf(err, errsize, "not supported by banana-wl: for_window ... %.400s", cmd);
+			e = err;
+		}
+	}
+	criteria_free(&c);
+	return e;
+}
+
+// one command (criteria from its ';' group, if any); NULL: done, else why not
+static const char *ipc_one(struct server *s, struct criteria *crit, const char *cmd, const char *rest, char *err,
+			   size_t errsize) {
+	char w[12][256];
+	int n = split_words(cmd, w, 12);
+	if (n == 0) return NULL;
+	const char *c0 = w[0];
+	if (!strcmp(c0, "nop")) return NULL;
+	if (!strcmp(c0, "exec") || !strcmp(c0, "exec_always")) {
+		const char *p = cmd + strspn(cmd, " \t");
+		p += strlen(c0);
+		p += strspn(p, " \t");
+		if (!strncmp(p, "--", 2) && (p[2] == ' ' || p[2] == '\t')) p += 2 + strspn(p + 2, " \t");
+		if (!*p) return "exec what?";
+		spawn_exec(s, p);
+		return NULL;
+	}
+	if (!strcmp(c0, "exit")) {
+		say("exit (sway IPC)");
+		s->status = 0;
+		wl_display_terminate(s->display);
+		return NULL;
+	}
+	if (!strcmp(c0, "output")) return ipc_output(s, w, n, err, errsize);
+	if (!strcmp(c0, "input")) return ipc_input(s, w, n, err, errsize);
+	if (!strcmp(c0, "seat")) return NULL;	// (one seat; no cursor drawn; touch never moves the focus: nothing to do)
+	if (!strcmp(c0, "for_window")) return ipc_for_window(s, rest, err, errsize);
+	if (!strcmp(c0, "focus") && n >= 2 && !strcmp(w[1], "output")) return NULL;	// (new windows open on the top output)
+	// the window commands: the windows the criteria match, else the focused one
+	struct view *vs[64];
+	int nv = 0;
+	struct view *v;
+	if (crit && crit->any) {
+		wl_list_for_each(v, &s->views, link)
+			if (nv < 64 && criteria_match(crit, v)) vs[nv++] = v;
+	} else if (s->focused && view_listed(s->focused)) {
+		vs[nv++] = s->focused;
+	}
+	if (!strcmp(c0, "fullscreen")) return NULL;	// (always full screen)
+	if (!strcmp(c0, "focus") && n == 1) {
+		if (!nv) return "no window matches";
+		for (int i = nv - 1; i >= 0; i--) {	// (the first match ends focused and on top)
+			view_raise(vs[i]);
+			focus_view(vs[i]);
+		}
+		return NULL;
+	}
+	if (!strcmp(c0, "move")) {
+		bool understood;
+		struct output *o = move_target(s, w, n, &understood);
+		if (understood) {
+			if (!o) return "no such output";
+			if (!nv) return "no window matches";
+			for (int i = 0; i < nv; i++) view_pin(vs[i], o);
+			return NULL;
+		}
+	}
+	snprintf(err, errsize, "not supported by banana-wl: %s", cmd + strspn(cmd, " \t"));
+	return err;
+}
+
+static void ipc_run_command(struct server *s, const char *payload, struct jb *j) {
+	jb_lit(j, "[");
+	bool first = true;
+	const char *p = payload;
+	struct criteria crit = {0};
+	bool group_start = true;
+	while (*p) {
+		p += strspn(p, " \t\n");
+		if (!*p) break;
+		char err[512] = "";
+		const char *e = NULL;
+		if (group_start) {
+			criteria_free(&crit);
+			if (*p == '[' && !criteria_parse(&p, &crit, err, sizeof err)) e = err;
+			p += strspn(p, " \t\n");
+			group_start = false;
+		}
+		bool fw = !strncmp(p, "for_window", 10) && (p[10] == ' ' || p[10] == '\t');
+		const char *end = command_end(p, fw);
+		char cmd[1024];
+		snprintf(cmd, sizeof cmd, "%.*s", (int)(end - p), p);
+		if (!e) e = ipc_one(s, &crit, cmd, fw ? cmd + 10 : "", err, sizeof err);
+		if (e && !strncmp(e, "not supported", 13)) ipc_unsupported_log(cmd);
+		if (!first) jb_lit(j, ",");
+		first = false;
+		if (!e) {
+			jb_lit(j, "{\"success\":true}");
+		} else {
+			jb_lit(j, "{\"success\":false,\"parse_error\":false,\"error\":");
+			jb_str(j, e);
+			jb_lit(j, "}");
+		}
+		if (*end == ';') group_start = true;
+		p = *end ? end + 1 : end;
+	}
+	criteria_free(&crit);
+	if (first) jb_lit(j, "{\"success\":true}");
+	jb_lit(j, "]");
+}
+
+/* the socket */
+
+static void ipc_close(struct ipc_client *c) {
+	wl_event_source_remove(c->source);
+	close(c->fd);
+	wl_list_remove(&c->link);
+	free(c->buf);
+	free(c);
+}
+
+static void ipc_send(struct ipc_client *c, uint32_t type, const char *payload, size_t len) {
+	if (c->dead) return;
+	char head[14];
+	uint32_t l = len;
+	memcpy(head, "i3-ipc", 6);
+	memcpy(head + 6, &l, 4);
+	memcpy(head + 10, &type, 4);
+	struct iovec iov[2] = {{head, 14}, {(void *)payload, len}};
+	struct msghdr m = {.msg_iov = iov, .msg_iovlen = 2};
+	// (a reader that doesn't keep up, a subscriber that went away, is closed rather than waited for)
+	if (sendmsg(c->fd, &m, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)(14 + len)) {
+		c->dead = true;
+		if (c != ipc_busy) ipc_close(c);
+	}
+}
+
+static void ipc_event(struct server *s, int ev, struct jb *j) {
+	struct ipc_client *c, *tmp;
+	wl_list_for_each_safe(c, tmp, &s->ipc_clients, link)
+		if (c->events & (1u << ev)) ipc_send(c, IPC_EVENT | ev, j->s ? j->s : "", j->len);
+}
+
+// the control socket's events, as sway's: output (any change), window (new, close, focus)
+static void ipc_ctl_event(struct server *s, const char *line) {
+	struct jb j = {0};
+	unsigned id = 0;
+	if (!strncmp(line, "output-", 7)) {
+		jb_lit(&j, "{\"change\":\"unspecified\"}");
+		ipc_event(s, EV_OUTPUT, &j);
+	} else if (sscanf(line, "window-mapped %u", &id) == 1 || sscanf(line, "window-unmapped %u", &id) == 1 ||
+		   sscanf(line, "focus %u", &id) == 1) {
+		struct view *v, *found = NULL;
+		wl_list_for_each(v, &s->views, link)
+			if (v->id == id) found = v;
+		if (found && found->output) {
+			jb_put(&j, "{\"change\":\"%s\",\"container\":", line[0] == 'f' ? "focus" : line[7] == 'm' ? "new" : "close");
+			bool mapped = found->mapped;
+			found->mapped = true;	// (an unmapping one described as it was)
+			jb_con(&j, found);
+			found->mapped = mapped;
+			jb_lit(&j, "}");
+			ipc_event(s, EV_WINDOW, &j);
+		}
+	}
+	free(j.s);
+}
+
+// SUBSCRIBE's payload, a JSON array of event names: all of them known, or none subscribed (as sway)
+static bool ipc_subscribe(struct ipc_client *c, const char *payload) {
+	static const struct { const char *name; int ev; } known[] = {
+		{"workspace", EV_WORKSPACE}, {"output", EV_OUTPUT}, {"window", EV_WINDOW}, {"shutdown", EV_SHUTDOWN}};
+	uint32_t want = 0;
+	const char *p = strchr(payload, '[');
+	if (!p) return false;
+	while ((p = strchr(p, '"'))) {
+		const char *e = strchr(p + 1, '"');
+		if (!e) return false;
+		bool ok = false;
+		for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+			if ((size_t)(e - p - 1) == strlen(known[i].name) && !strncmp(p + 1, known[i].name, e - p - 1)) {
+				want |= 1u << known[i].ev;
+				ok = true;
+			}
+		if (!ok) {
+			char ev[64];
+			snprintf(ev, sizeof ev, "subscribe %.*s", (int)(e - p - 1 < 40 ? e - p - 1 : 40), p + 1);
+			ipc_unsupported_log(ev);
+			return false;
+		}
+		p = e + 1;
+	}
+	c->events |= want;
+	return true;
+}
+
+static void ipc_message(struct ipc_client *c, uint32_t type, const char *payload) {
+	struct server *s = c->server;
+	struct jb j = {0};
+	bool first = true;
+	switch (type) {
+	case IPC_COMMAND:
+		ipc_run_command(s, payload, &j);
+		break;
+	case IPC_OUTPUTS: {
+		jb_lit(&j, "[");
+		struct output *all[16];
+		int nall = outputs_ordered(s, all, 16);
+		for (int i = 0; i < nall; i++) {
+			if (!first) jb_lit(&j, ",");
+			jb_output(&j, all[i]);
+			first = false;
+		}
+		jb_lit(&j, "]");
+		break;
+	}
+	case IPC_WORKSPACES: {
+		jb_lit(&j, "[");
+		struct output *all[16];
+		int nall = outputs_ordered(s, all, 16);
+		for (int i = 0; i < nall; i++) {
+			if (!all[i]->on) continue;
+			if (!first) jb_lit(&j, ",");
+			jb_workspace(&j, all[i], false);
+			first = false;
+		}
+		jb_lit(&j, "]");
+		break;
+	}
+	case IPC_TREE:
+		jb_tree(&j, s);
+		break;
+	case IPC_INPUTS:
+		jb_inputs(&j, s);
+		break;
+	case IPC_SEATS:
+		jb_put(&j, "[{\"name\":\"seat0\",\"capabilities\":%u,\"focus\":%u,\"devices\":", s->seat->capabilities,
+		       s->focused && s->focused->mapped ? s->focused->id : 0);
+		jb_inputs(&j, s);
+		jb_lit(&j, "}]");
+		break;
+	case IPC_VERSION:
+		jb_lit(&j, "{\"human_readable\":\"banana-wl (sway IPC bridge)\",\"variant\":\"banana-wl\",\"major\":1,"
+		       "\"minor\":11,\"patch\":0,\"loaded_config_file_name\":\"\"}");
+		break;
+	case IPC_SUBSCRIBE: {
+		bool ok = ipc_subscribe(c, payload);
+		jb_put(&j, "{\"success\":%s}", ok ? "true" : "false");
+		break;
+	}
+	case IPC_MARKS: case IPC_BAR_CONFIG:
+		jb_lit(&j, "[]");
+		break;
+	case IPC_BINDING_MODES:
+		jb_lit(&j, "[\"default\"]");
+		break;
+	case IPC_BINDING_STATE:
+		jb_lit(&j, "{\"name\":\"default\"}");
+		break;
+	case IPC_CONFIG:
+		jb_lit(&j, "{\"config\":\"\"}");
+		break;
+	case IPC_TICK:
+		jb_lit(&j, "{\"success\":true}");
+		break;
+	default: {
+		char what[32];
+		snprintf(what, sizeof what, "message type %u", type);
+		ipc_unsupported_log(what);
+		jb_lit(&j, "{\"success\":false,\"error\":\"not supported by banana-wl\"}");
+	}
+	}
+	if (j.oom) {
+		free(j.s);
+		j = (struct jb){0};
+		jb_lit(&j, "{\"success\":false,\"error\":\"too big\"}");
+	}
+	ipc_send(c, type, j.s ? j.s : "", j.len);
+	free(j.s);
+}
+
+static int ipc_readable(int fd, uint32_t mask, void *data) {
+	struct ipc_client *c = data;
+	if (!c->buf && !(c->buf = malloc(IPC_MAX + 15))) { ipc_close(c); return 0; }
+	ssize_t n = read(fd, c->buf + c->len, IPC_MAX + 14 - c->len);
+	if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+	if (n <= 0) { ipc_close(c); return 0; }
+	c->len += n;
+	ipc_busy = c;
+	while (!c->dead && c->len >= 14) {
+		uint32_t len, type;
+		memcpy(&len, c->buf + 6, 4);
+		memcpy(&type, c->buf + 10, 4);
+		if (memcmp(c->buf, "i3-ipc", 6) || len > IPC_MAX) { c->dead = true; break; }	// (not i3's IPC, or too big)
+		if (c->len < 14 + (size_t)len) break;
+		char save = c->buf[14 + len];
+		c->buf[14 + len] = 0;	// (the payload as a string)
+		ipc_message(c, type, c->buf + 14);
+		c->buf[14 + len] = save;
+		memmove(c->buf, c->buf + 14 + len, c->len - 14 - len);
+		c->len -= 14 + len;
+	}
+	ipc_busy = NULL;
+	if (c->dead) ipc_close(c);
+	return 0;
+}
+
+static int ipc_accept(int fd, uint32_t mask, void *data) {
+	struct server *s = data;
+	int cfd = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (cfd < 0) return 0;
+	struct ipc_client *c = calloc(1, sizeof *c);
+	if (!c) { close(cfd); return 0; }
+	c->server = s;
+	c->fd = cfd;
+	c->source = wl_event_loop_add_fd(s->loop, cfd, WL_EVENT_READABLE, ipc_readable, c);
+	if (!c->source) { close(cfd); free(c); return 0; }
+	wl_list_insert(&s->ipc_clients, &c->link);
+	return 0;
+}
+
+static void ipc_listen(struct server *s) {
+	int fd = unix_listen("sway IPC", opt.sway_ipc);
+	if (fd < 0) return;	// (not fatal: ROCKNIX's scripts then find no sway, as with none running)
+	s->ipc_source = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE, ipc_accept, s);
+	s->ipc_fd = fd;
+	snprintf(s->ipc_path, sizeof s->ipc_path, "%s", opt.sway_ipc);
+	setenv("SWAYSOCK", opt.sway_ipc, 1);	// (the programs it starts, exec's: as under sway)
+	say("sway IPC on %s", opt.sway_ipc);
+}
+
+static void ipc_shutdown(struct server *s) {
+	struct jb j = {0};
+	jb_lit(&j, "{\"change\":\"exit\"}");
+	ipc_event(s, EV_SHUTDOWN, &j);
+	free(j.s);
+	struct ipc_client *c, *tmp;
+	wl_list_for_each_safe(c, tmp, &s->ipc_clients, link)
+		ipc_close(c);
+	if (s->ipc_fd >= 0) {
+		wl_event_source_remove(s->ipc_source);
+		close(s->ipc_fd);
+		unlink(s->ipc_path);
+		s->ipc_fd = -1;
+	}
+}
+
 /* ---- readiness: systemd's notify socket (Type=notify, without libsystemd), and --ready-fd ---- */
 static void notify_ready(const char *display_name) {
 	const char *ns = getenv("NOTIFY_SOCKET");
@@ -2040,14 +3019,15 @@ static void usage(FILE *f) {
 	fputs("usage: banana-wl [--top NAME] [--bottom NAME] [--keep-bottom] [--rotate-top T] [--rotate-bottom T]\n"
 	      "                 [--touch-top ID] [--touch-bottom ID] [--keyboard[=CMD]] [--x11] [--two-screens]\n"
 	      "                 [--mode NAME=WxH] [--no-tearing] [--socket NAME] [--ready-fd N] [--ctl PATH]\n"
-	      "                 [--ignore-input ID] [--log FILE] [-d] -- <command> [arguments...]\n"
+	      "                 [--ignore-input ID] [--log FILE] [--sway-ipc PATH] [-d] --\n"
+	      "                 <command> [arguments...]\n"
 	      "       banana-wl --session [--touch-focus] [the options above] [-- <command> [arguments...]]\n"
 	      "       banana-wl ctl <request...>\n", f);
 }
 
 static int parse_args(int argc, char **argv) {
 	enum { O_TOP = 256, O_BOTTOM, O_KEEP, O_RT, O_RB, O_TT, O_TB, O_KBD, O_X11, O_TWO, O_MODE, O_NOTEAR,
-	       O_SESSION, O_SOCKET, O_READY, O_CTL, O_TFOCUS, O_IGNORE, O_LOG };
+	       O_SESSION, O_SOCKET, O_READY, O_CTL, O_TFOCUS, O_IGNORE, O_LOG, O_SWAYIPC };
 	static const struct option longopts[] = {
 		{"top", required_argument, 0, O_TOP}, {"bottom", required_argument, 0, O_BOTTOM},
 		{"keep-bottom", no_argument, 0, O_KEEP}, {"rotate-top", required_argument, 0, O_RT},
@@ -2058,7 +3038,7 @@ static int parse_args(int argc, char **argv) {
 		{"session", no_argument, 0, O_SESSION}, {"socket", required_argument, 0, O_SOCKET},
 		{"ready-fd", required_argument, 0, O_READY}, {"ctl", required_argument, 0, O_CTL},
 		{"touch-focus", no_argument, 0, O_TFOCUS}, {"ignore-input", required_argument, 0, O_IGNORE},
-		{"log", required_argument, 0, O_LOG}, {0, 0, 0, 0}};
+		{"log", required_argument, 0, O_LOG}, {"sway-ipc", required_argument, 0, O_SWAYIPC}, {0, 0, 0, 0}};
 	int c;
 	while ((c = getopt_long(argc, argv, "+dh", longopts, NULL)) != -1) {
 		switch (c) {
@@ -2109,6 +3089,7 @@ static int parse_args(int argc, char **argv) {
 			opt.ignore[opt.nignore++] = optarg;
 			break;
 		case O_LOG: opt.log = optarg; break;
+		case O_SWAYIPC: opt.sway_ipc = optarg; break;
 		case 'd': opt.debug = true; break;
 		case 'h': usage(stdout); exit(0);
 		default: usage(stderr); return -1;
@@ -2295,6 +3276,7 @@ int main(int argc, char **argv) {
 		s.status = EXIT_NO_START;
 		goto shutdown;
 	}
+	if (opt.sway_ipc) ipc_listen(&s);
 	if (!wlr_backend_start(s.backend)) {
 		say("the backend didn't start: the compositor didn't come up");
 		s.status = EXIT_NO_START;
@@ -2363,6 +3345,7 @@ shutdown:
 	// to end too, rather than left running without a display
 	if (s.child_group > 0 && kill(-s.child_group, SIGTERM) == 0 && s.child <= 0)
 		say("what the program left running was sent SIGTERM");
+	ipc_shutdown(&s);
 	ctl_shutdown(&s);
 #if WLR_HAS_XWAYLAND
 	if (s.xwayland) {

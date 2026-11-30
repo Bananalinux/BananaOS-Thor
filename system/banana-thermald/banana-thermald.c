@@ -18,8 +18,11 @@
  *     the zones every HW_SLEEP_GUARD_MS (a real suspend freezes it, so it costs nothing then): a handheld that did not
  *     actually sleep and heats past HW_FAN_SLEEP_GUARD_C gets its fan back.
  *   - Control: a UNIX socket, /run/banana/thermald.sock, one text command per connection, "ok ..." or "err ..." back.
- *     `banana-thermald ctl <command...>` is the client (handheld, the sleep hook and banana-perf use it when the socket
- *     is there, and their own code when it isn't).
+ *     `banana-thermald ctl <command...>` is the client (handheld, the sleep hook and banana-perf use it when the daemon
+ *     is installed: their own code only where it isn't, or can't be started; ctl exits 3 for "no daemon", 4 "busy").
+ *   - Supervision (-d): a tiny supervisor (oom_score_adj -1000) keeps the lock and the bound socket and forks the
+ *     worker (-900); a worker that dies for any reason has the fan put at HW_FAN_SAFE_PWM and is restarted, with its
+ *     state, after a backoff. One daemon at a time: $RUN/thermald.lock.
  *
  * Every path comes from the hardware profile (/etc/banana/hw.conf, KEY=value lines), with the Thor's as defaults.
  * Host tests: BANANA_SYS (for /sys), BANANA_RUN, BANANA_DATA, BANANA_HW_CONF, BANANA_THERMALD_SOCK (tests/run.sh).

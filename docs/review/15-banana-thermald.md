@@ -16,10 +16,10 @@ real names, and cross-compiled for aarch64.
 | `system/banana-thermald/banana-thermald.c`, `Makefile` | new: the daemon, plus its client (`banana-thermald ctl ...`) |
 | `system/banana-thermald/tests/run.sh` | new: host tests (`make -C system/banana-thermald check`) |
 | `buildroot/package/banana-thermald/{Config.in,banana-thermald.mk}` | new: local-site package, same shape as bananad's |
-| `system/rootfs/usr/libexec/banana/handheld` | +8 lines: `td()`, and each native fan, LED and sleep action tries the daemon first |
-| `system/rootfs/etc/banana/sleep.d/30-handheld` | pre/post call `ctl sleep` / `ctl resume` and fall back to `handheld sleep` / `boot` |
-| `system/rootfs/usr/bin/banana-perf` | +2 lines: `ctl perf <mode>` when the socket is there, its own writes otherwise |
-| `system/rootfs/etc/init.d/rcS` | starts `banana-thermald -d` (when installed and `HW_HANDHELD=yes`) right before `handheld boot` |
+| `system/rootfs/usr/libexec/banana/handheld` | `td()` decides by "installed and on" (starts the daemon if it isn't running); the shell loops can't start while the daemon's lock is held (TH-06) |
+| `system/rootfs/etc/banana/sleep.d/30-handheld` | pre/post call `ctl sleep` / `ctl resume`; `handheld sleep` / `boot` only when no daemon runs (exit 3) |
+| `system/rootfs/usr/bin/banana-perf` | the daemon's table only: `ctl perf`, or `banana-thermald perf` with no daemon; a daemon error is reported, nothing rewritten (TH-05) |
+| `system/rootfs/etc/init.d/rcS` | starts `banana-thermald -d` (installed, `HW_HANDHELD=yes`, `HW_THERMALD` not `no`) right after syslogd, before udev and the card (TH-14) |
 | `system/rootfs/etc/banana/hw/thor.conf` | the daemon's keys written out with the Thor's values (they equal its built-in defaults) |
 
 Not touched: `bananad`, `run-wayland`, `system/banana-wl`, `ui/`, `buildroot/Config.in`, the defconfigs. `tune` was
@@ -33,6 +33,32 @@ open only while the lights are in battery mode. Its timeout is the earliest of a
 next look, the next breathing step, and the battery fallback check. A deadline exists only while something needs it.
 No threads, no timerfds, no forks.
 
+**Supervision (`-d`; docs/review/22 TH-02, TH-13, TH-14).**
+- Order at start: take the lock (`$RUN/thermald.lock`, an open-file-description lock `F_OFD_SETLK`), then probe and bind
+  the socket, then fork. A second start finds the lock held and exits 1 ("already running"); `banana-thermald running`
+  tests the lock with `F_OFD_GETLK` without taking it.
+- `-d` forks a **supervisor** (setsid, oom_score_adj **-1000**) which forks the **worker** (the daemon proper,
+  oom_score_adj **-900**, as before). Both hold the lock (OFD locks follow fork), so it is free only when both are gone.
+  The lock file holds `<supervisor pid> <worker pid>` for the shell loops' fork-free check.
+- The supervisor keeps the bound listening socket. It does nothing but `ppoll` on a pipe from the worker and `waitpid`:
+  no allocation in its loop, its log written straight to `/dev/log`. The worker reports `fan <safe pwm> <path>` on the
+  pipe whenever it finds its fan.
+- The worker dies for **any** reason (SIGKILL, the OOM killer, SEGV/ABRT, a clean exit after a stray SIGTERM): the
+  supervisor reaps it, writes the safe PWM (153), and forks a new worker after a backoff: 250 ms, doubling to 30 s,
+  back to 250 ms after a worker that lived 30 s. Exactly one fan writer: the supervisor writes only after the reap and
+  before the next fork. A crash loop leaves the fan at the safe speed.
+- The socket stays bound across restarts. A client in between waits in the backlog and is answered by the next worker
+  (its line stays in the socket even if the client has given up), so it never sees "not running" and no shell loop starts.
+- A restarted worker re-reads hw.conf and puts back the fan profile, the lights (mode, colour, effect), the sleep state
+  and the profile name from `$RUN/thermald.state`, written after every successful command.
+- SIGTERM to the supervisor: SIGTERM to the worker (SIGKILL after 3 s), the safe PWM, the socket removed. SIGHUP is
+  forwarded. If the supervisor itself is SIGKILLed, the worker carries on alone (lock and socket kept) and removes the
+  socket when it stops.
+- Readiness: `-d`'s caller returns once the first worker is up (fan set, state back) or after `HW_THERMALD_READY_MS`
+  (1 s, capped at 5 s) whatever happens. The socket is bound before, so the boot can never hang on it.
+- Foreground mode (no `-d`, the tests) is the worker alone, with the lock.
+- `status` adds `pid`, `supervisor` (0: none), `restarts`, `fan_guard_c`, `fan_guard_ms`.
+
 **Fan.**
 - Zones: every `thermal_zone*` whose `type` matches `HW_FAN_ZONES` (`cpu* gpuss*`). From `sm8550.dtsi` plus
   the board's `qcs8550-ayn-common.dtsi`, that is `cpuss0-3`, `cpu0`, `cpu1`, `cpu2` (the A510s), `cpu3..6-top/bottom`,
@@ -40,8 +66,9 @@ No threads, no timerfds, no forks.
   `camera*` and the battery.
 - Temperature: the **hottest** zone (`HW_FAN_SOURCE=max`). `blend` is `max(mean, hottest - 10)`, PERF-12's
   "ROCKNIX feel", and `mean` is the old behaviour.
-- PWM: the hwmon whose `name` is `pwmfan` (the pwm-fan driver's name), else the lowest-numbered hwmon with a `pwm1`,
-  or `HW_FAN_PWM` (a path that may hold a glob). `pwm1_enable` is set to 1 (manual).
+- PWM (TH-16): `HW_FAN_PWM` (a path; a glob must match exactly one file), else the hwmon whose `name` is `HW_FAN_HWMON`,
+  else the device tree's fan: the hwmon named `pwmfan` (the pwm-fan driver's name) or whose `device/of_node/compatible`
+  lists `pwm-fan`. Never "any hwmon with a pwm1". Several matches: the lowest-numbered (by number). `pwm1_enable` = 1.
 - Curves: ROCKNIX's SM8550 steps, as `handheld` had them:
   - quiet: 60/65/70/75/80/85/95 °C → 51/77/102/119/153/204/255
   - moderate: the same steps from 55
@@ -59,8 +86,9 @@ No threads, no timerfds, no forks.
     loaded late is picked up.
   - Some zones unreadable: the curve still applies, with 153 as a floor.
   - Any zone at or over `HW_FAN_CRIT_C` (95): 255.
-  - When the daemon stops (SIGTERM), it leaves the fan at 153, not 0.
-  - It sets its own `oom_score_adj` to -900.
+  - When the daemon stops (SIGTERM) or crashes, it leaves the fan at 153, not 0; when it is SIGKILLed, its supervisor
+    does, and restarts it.
+  - The worker's `oom_score_adj` is -900, the supervisor's -1000.
 - **When to look.** A look is due after the time the temperature would need to reach the next step, rising at
   `HW_FAN_RISE_C_PER_S` (3 °C/s). That time is clamped to 1..5 s (`HW_FAN_POLL_MIN_MS`, `HW_FAN_POLL_MAX_MS`).
   - A pending step down waits for its slot.
@@ -110,8 +138,8 @@ No threads, no timerfds, no forks.
 - `ctl sleep` turns the lights off (brightness 0, no breathing timer, the uevent socket closed) and sets the fan to 0.
   `ctl resume` writes the lights again from scratch (the HTR3212 may have reset) and puts the fan back on its curve
   with an immediate look.
-- While "asleep", a guard reads the zones every `HW_SLEEP_GUARD_MS` (30 s). If the handheld never actually slept and
-  a zone goes past `HW_FAN_SLEEP_GUARD_C` (70) or cannot be read, the fan comes back and the lights stay dark.
+- While "asleep", a guard reads the zones every `HW_SLEEP_GUARD_MS` (10 s; was 30, TH-15). If the handheld never
+  actually slept and a zone goes past `HW_FAN_SLEEP_GUARD_C` (60; was 70) or cannot be read, the fan comes back and the lights stay dark.
   In a real suspend the process is frozen, so the guard costs nothing.
 - Any `fan` or `leds` command also counts as a wake.
 
@@ -122,18 +150,26 @@ No threads, no timerfds, no forks.
   `sleep`, `resume`, `status`. `status` gives the fan's path, profile, pwm, level, fail-safe flag, zone count, hottest
   zone and its m°C, time to the next look, LED mode and effect, the LED write count, the profile, the sleep flags and
   the wake-up count.
-- `banana-thermald ctl` exits 0 on `ok`, 1 on `err`, and 3 when nobody answers.
-- `handheld`'s `td()` falls back to its own code **only on 3**. A running daemon that refuses something does not get
-  a shell loop started beside it.
+- `banana-thermald ctl` exits 0 on `ok`, 1 on `err`, 3 when there is no daemon (no socket, or nothing listening), and
+  4 when something holds the socket but didn't answer in time (busy, stuck, or between two workers).
+- One fan writer (TH-06): the scripts decide by "installed and on" (`-x` binary, hw.conf's `HW_THERMALD` not `no`),
+  not by "answered in time". `handheld`'s `td()` treats 0, 1 and 4 as the daemon's; on 3 it starts `banana-thermald -d`
+  and asks again; only if that fails and no lock is held does it return to its own loops. Each loop refuses to start
+  while the lock is held, and leaves on its next turn once a live banana-thermald is named in the lock file (shell
+  builtins only). The sleep hook falls back only on 3.
 - `banana-thermald -d` binds the socket **before** it forks, so rcS's `handheld boot` that follows always finds it.
-- At start the daemon kills `handheld`'s old loops from `fan.pid`, `leds-effect.pid` and `leds-battery.pid`, but only
-  when the pid's cmdline still contains `handheld`. SIGHUP re-reads hw.conf.
+- The daemon kills `handheld`'s loops from `fan.pid`, `leds-effect.pid` and `leds-battery.pid` at start, on every fan
+  look and on every command (only when the pid's cmdline contains `handheld`), and then rewrites the PWM. SIGHUP
+  re-reads hw.conf. `fan` and `leds` look again for a fan or LEDs whose driver probed after the start.
+- `banana-thermald perf <name>` applies a profile with no daemon (through it if one holds the lock): banana-perf's
+  fallback, so the daemon's table (with `HW_PERF_<NAME>`) is the only one wherever the binary is installed (TH-05).
 
 **hw.conf keys** (all optional; the defaults are the Thor's): `HW_FAN_PWM`, `HW_FAN_HWMON`, `HW_FAN_ZONES`,
 `HW_FAN_SOURCE`, `HW_FAN_SAFE_PWM`, `HW_FAN_CRIT_C`, `HW_FAN_HYST_C`, `HW_FAN_DOWN_MS`, `HW_FAN_POLL_MIN_MS`,
 `HW_FAN_POLL_MAX_MS`, `HW_FAN_RISE_C_PER_S`, `HW_FAN_FAST_MS`, `HW_FAN_SLEEP_GUARD_C`, `HW_SLEEP_GUARD_MS`,
 `HW_FAN_CURVE_<PROFILE>`, `HW_STICK_LEDS`, `HW_LED_ORDER`, `HW_LED_BREATHE_MS`, `HW_LED_BATTERY_POLL_MS`,
-`HW_LED_BATTERY_LOW`, `HW_BATTERY`, `HW_CPUFREQ`, `HW_GPU_DEVFREQ`, `HW_PERF_<NAME>`.
+`HW_LED_BATTERY_LOW`, `HW_BATTERY`, `HW_CPUFREQ`, `HW_GPU_DEVFREQ`, `HW_PERF_<NAME>`, `HW_THERMALD_READY_MS`, and
+`HW_THERMALD=no` (rcS doesn't start it, and the scripts use their own code).
 - The parser reads `KEY=value` and `KEY="value"` lines and ignores shell code.
 - A board opts in by installing the package and setting `HW_HANDHELD=yes`. A board with no fan or LEDs gets neither
   timer.
@@ -146,7 +182,7 @@ No threads, no timerfds, no forks.
 | Fan, near a step / game starting | 3 s | 1 s |
 | Fan input | mean of all CPU+GPU zones: X3 at 72 °C with the rest at 50-60 gave `pwm 0`-`77` on moderate | hottest: `pwm 119` (test) |
 | Fan, no zone matched | 0 forever (SYS-07) | 153, zones rescanned every look (test) |
-| Fan, daemon or loop dies | stays at last value (0 possible) | SIGTERM → 153; oom_score_adj -900 |
+| Fan, daemon or loop dies | stays at last value (0 possible) | SIGTERM/crash → 153; SIGKILL/OOM → the supervisor writes 153 and restarts it (250 ms first) |
 | Breathing | 80 group-LED writes/s (8 × 10), 10 `sleep` processes/s | **32 group writes/s measured** (320 in 10 s), 4.1 wakes/s, 0 processes |
 | Breathing, I2C (from the driver: a group write = 3 channels × PWM reg + update reg = 6 transfers) | ~480 transfers/s | ~192 transfers/s (est.) |
 | Battery mode | 16 group writes (~96 I2C transfers) + 3 processes every 30 s, colour unchanged or not | 0 writes while the colour holds (test); wakes on power_supply uevents + 1/min |
@@ -193,12 +229,20 @@ reports). It covers:
   the LEDs stay off.
 - **Wake-ups, at the Thor's real intervals:** settled and steady ≤ 2 in 3 s (measured 0); breathing ~8 in 2 s
   (measured 9); asleep ≤ 1 in 2 s; no fan and steady 0.
+- **docs/review/22 follow-ups:** supervision (worker SIGKILL/SEGV/SIGTERM: 153 at once, restart, clients answered
+  throughout, state back; supervisor SIGTERM and SIGKILL; a second `-d` refused; OOM scores where they can be lowered);
+  `-d` returning in ~1 s with a worker stuck in its start, and `ctl` then exiting 4; rcS's start order; two starts at once
+  (one survives); a stopped daemon gets no loop and does the queued command; no loop while the lock is held (installed
+  or not); a stray loop stopped and the PWM rewritten; a loop stopping by itself; banana-perf: exit 1 and no own writes
+  on a daemon error, the daemon's table (and `HW_PERF_<NAME>`) with no daemon; the fan lookup (a charger's pwm1 never
+  taken, hwmon2 before hwmon10, the DT compatible, an ambiguous `HW_FAN_PWM`); the guard's 60 °C default.
 - **Scripts:**
   - `handheld fan`, `leds`, `leds-effect`, `leds battery`, `leds off`, `sleep` and `boot` go to the daemon and
     start no loop;
   - the sleep hook's pre and post go to the daemon;
   - `banana-perf steady` goes to the daemon;
-  - with the daemon killed, `handheld fan` starts its own loop and `banana-perf` writes itself;
+  - with the daemon killed, `handheld fan` starts the daemon (no loop), and `banana-perf` applies the daemon's table
+    through the binary; with `HW_THERMALD=no`, `handheld` runs its loop and `banana-perf` writes itself;
   - a daemon started over a running loop stops it.
 
 Existing suites, re-run after the change, all pass:
@@ -238,8 +282,17 @@ reports nothing.
 9. Profiles: in a game, `cat /sys/devices/system/cpu/cpufreq/policy*/{scaling_governor,scaling_min_freq,scaling_max_freq}`
    matches the table. For `performance`, A/B the A510 change (`HW_PERF_PERFORMANCE`) with a PS2 and a Switch-class
    title: frame times and `current_now`.
-10. `kill $(pidof banana-thermald)` gives `pwm1` 153, and `handheld fan quiet` starts the shell loop again
-    (the fallback works).
+10. Supervision: `banana-thermald ctl status` shows `pid=` (worker) and `supervisor=` (non-zero);
+    `cat /proc/<supervisor>/oom_score_adj` is -1000 and the worker's -900. With the menu idle and `pwm1` at 0,
+    `kill -9 <worker>`: `pwm1` reads 153 within ~0.1 s, `ctl status` answers (never "not running") with a new `pid`
+    and `restarts=1`, the lights are as they were, and `pwm1` goes back to the curve. `logread | grep thermald` shows
+    "worker ... killed by signal 9".
+11. `kill <supervisor>` (or `kill $(pidof banana-thermald)`): `pwm1` 153, the socket gone, `banana-thermald running`
+    exits 1. Then `handheld fan quiet` starts the daemon again (no shell loop: `ls /run/banana/fan.pid` fails).
+12. Boot: `grep thermald /run/banana/messages` (or `logread`) is before udev's first lines, and rcS's next mark comes
+    within ~1 s of it.
+13. Dark while charging (once M3 works): sleep on a charger, then `ctl status` shows `fan_guard_c=60`,
+    `fan_guard_ms=10000`, and the fan comes back if a zone passes 60 °C.
 
 ## Lines to add (not made here: another agent owns these files)
 

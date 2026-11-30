@@ -44,10 +44,11 @@ mem_on() {
     k=$(sed -n 's/^[[:space:]]*ksm[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
     m=$(sed -n 's/^[[:space:]]*mem[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
     { [ "$k" = on ] || { [ "$m" = tight ] && [ "$k" != off ]; }; } && k=ksm || k=
-    "$L/pc-memory" on "$1" $k
     # (the menu's Quit game ends the game's process group with SIGTERM: the memory mode is put back all the same, and the
-    # image let go of as after a game that ends by itself; left mounted, its loop device kept /data busy at power-off)
+    # image let go of as after a game that ends by itself; left mounted, its loop device kept /data busy at power-off.
+    # Set before "on": a Quit while it runs puts back what it got to)
     trap 'mem_off 143; "$L/pc-games" umount; exit 143' TERM
+    "$L/pc-memory" on "$1" $k
 }
 mem_off() { [ -x "$L/pc-memory" ] && "$L/pc-memory" off "$1"; }
 case $exe in

@@ -13,7 +13,7 @@ B=${BANANA_THERMALD_BIN:-$HERE/banana-thermald}
 T=$(mktemp -d /tmp/btd.XXXXXX)
 PIDS=
 # ours <pid>: a process these tests started (its BANANA_RUN is under $T): the machine is shared, nothing else is killed
-ours() { tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | grep -q "^BANANA_RUN=$T/"; }
+ours() { { tr '\0' '\n' < "/proc/$1/environ"; } 2>/dev/null | grep -q "^BANANA_RUN=$T/"; }
 cleanup() {
     for p in $PIDS; do kill "$p" 2>/dev/null; done
     # (daemons started with -d, by the tests or by handheld: their supervisor and worker, from their lock files)
@@ -261,8 +261,11 @@ SV=$T/sv; mk "$SV"; printf '%s\n' $FAST > "$SV/hw.conf"
 dd "$SV" -d || bad "-d: exit $?"
 sup=$(st "$SV" supervisor); wk=$(st "$SV" pid)
 [ "${sup:-0}" -gt 1 ] && [ "${wk:-0}" -gt 1 ] && [ "$sup" != "$wk" ] || bad "-d: supervisor=$sup worker=$wk"
-[ "$(cat "/proc/$sup/oom_score_adj" 2>/dev/null)" = -1000 ] || bad "the supervisor's oom_score_adj: $(cat "/proc/$sup/oom_score_adj" 2>/dev/null), want -1000"
-[ "$(cat "/proc/$wk/oom_score_adj" 2>/dev/null)" = -900 ] || bad "the worker's oom_score_adj: $(cat "/proc/$wk/oom_score_adj" 2>/dev/null), want -900"
+# (only where this may lower it: CAP_SYS_RESOURCE; not in every container)
+if sh -c 'echo -1 > /proc/self/oom_score_adj' 2>/dev/null; then
+    [ "$(cat "/proc/$sup/oom_score_adj" 2>/dev/null)" = -1000 ] || bad "the supervisor's oom_score_adj: $(cat "/proc/$sup/oom_score_adj" 2>/dev/null), want -1000"
+    [ "$(cat "/proc/$wk/oom_score_adj" 2>/dev/null)" = -900 ] || bad "the worker's oom_score_adj: $(cat "/proc/$wk/oom_score_adj" 2>/dev/null), want -900"
+else echo "(oom_score_adj can't be lowered here: not checked)"; fi
 [ "$(cat "$SV/run/thermald.lock")" = "$sup $wk" ] || bad "the lock file: '$(cat "$SV/run/thermald.lock")', want '$sup $wk'"
 c "$SV" fan moderate; c "$SV" leds rgb 0 255 0 100; c "$SV" effect breathe; sleep 0.4
 [ "$(pwm "$SV")" = 0 ] || bad "supervised, cool: $(pwm "$SV")"
@@ -328,7 +331,7 @@ td_=$(lno 'banana-thermald -d')
 
 # TH-13: two started at once: exactly one runs (the lock), the other says so
 L2=$T/l2; mk "$L2"; printf '%s\n' $FAST > "$L2/hw.conf"
-dd "$L2" & p1=$!; dd "$L2" & p2=$!; PIDS="$PIDS $p1 $p2"
+dd "$L2" 2>>"$L2/log" & p1=$!; dd "$L2" 2>>"$L2/log" & p2=$!; PIDS="$PIDS $p1 $p2"
 sleep 0.5; n=0; alive $p1 && n=$((n + 1)); alive $p2 && n=$((n + 1))
 [ $n = 1 ] && grep -q 'already running' "$L2/log" || bad "two daemons started at once: $n running"
 c "$L2" status >/dev/null || bad "two at once: the survivor doesn't answer"

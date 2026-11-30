@@ -30,9 +30,13 @@ if [ -z "$BWL" ]; then
 fi
 # the test window
 WP=$(pkg-config --variable=pkgdatadir wayland-protocols)
+LS=$HERE/banana-wl/protocol/wlr-layer-shell-unstable-v1.xml
 wayland-scanner client-header "$WP/stable/xdg-shell/xdg-shell.xml" "$T/xdg-shell-client-protocol.h" &&
     wayland-scanner private-code "$WP/stable/xdg-shell/xdg-shell.xml" "$T/xdg-shell-protocol.c" &&
-    cc -O2 -I"$T" -o "$T/probe" "$HERE/banana-wl/tests/probe.c" "$T/xdg-shell-protocol.c" $(pkg-config --cflags --libs wayland-client) ||
+    wayland-scanner client-header "$LS" "$T/wlr-layer-shell-unstable-v1-client-protocol.h" &&
+    wayland-scanner private-code "$LS" "$T/wlr-layer-shell-protocol.c" &&
+    cc -O2 -I"$T" -o "$T/probe" "$HERE/banana-wl/tests/probe.c" "$T/xdg-shell-protocol.c" "$T/wlr-layer-shell-protocol.c" \
+        $(pkg-config --cflags --libs wayland-client) ||
     { echo "FAIL banana-wl: the test window doesn't build"; exit 1; }
 PR=$T/probe
 fail=0

@@ -29,12 +29,13 @@ mk() {
     echo 0 > "$S/devices/system/cpu/cpu0/cpuidle/state1/disable"
     for d in mmcblk0 sda; do echo '[none] mq-deadline kyber bfq' > "$S/block/$d/queue/scheduler"; echo 128 > "$S/block/$d/queue/read_ahead_kb"; done
     echo 'lzo-rle [lz4] zstd' > "$S/block/zram0/comp_algorithm"
-    for f in recomp_algorithm disksize mem_limit idle recompress; do : > "$S/block/zram0/$f"; done
+    for f in recomp_algorithm disksize mem_limit idle recompress backing_dev writeback writeback_limit writeback_limit_enable; do : > "$S/block/zram0/$f"; done
+    rm -rf "$T/data" "$T/pc"; mkdir -p "$T/data" "$T/pc"
     printf 'Filename Type Size Used Priority\n' > "$P/swaps"
     # processes: udevd (pid 10), bananad (20), the menu (30)
     for p in 10:udevd 20:bananad 30:banana-ui; do mkdir -p "$P/${p%%:*}"; echo "${p#*:}" > "$P/${p%%:*}/comm"; echo 0 > "$P/${p%%:*}/oom_score_adj"; done
 }
-run() { env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_RUN="$T/run" BANANA_HW_CONF="$HW" $SH "$TU" "$@"; }
+run() { env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_PC="$T/pc" BANANA_LOOP=/dev/loop3 BANANA_HW_CONF="$HW" $SH "$TU" "$@"; }
 v() { cat "$1"; }
 # the Thor's profile, as shipped (the keys tune reads)
 HW=$T/thor.conf
@@ -87,6 +88,18 @@ run recompress; check "$(v "$S/block/zram0/recompress")" "" "no zram swap yet: n
 echo '/dev/zram0 partition 4 0 100' >> "$P/swaps"; run recompress
 check "$(v "$S/block/zram0/recompress")" "type=idle priority=1" "the idle pages recompressed, no threshold (the kernel would drop what stays over it)"
 check "$(v "$S/block/zram0/idle")" all "every page marked idle again"
+check "$(v "$S/block/zram0/writeback")" "" "no backing device: nothing written to the card"
+
+echo "tune zram: the card as zram's overflow (asked for by the owner)"
+mk 7680000; run zram; kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
+check "$(v "$S/block/zram0/backing_dev")" "" "not asked for: no backing device"
+mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; run zram; kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
+check "$(v "$S/block/zram0/backing_dev")" "" "asked for, but its file isn't made: none (nothing is made at boot)"
+mk 7680000; echo 'zram_writeback = on' > "$T/data/settings.conf"; : > "$T/pc/zram-backing.img"; run zram
+kill "$(cat "$T/run/zram-recompress.pid")" 2>/dev/null; rm -f "$T/run/zram-recompress.pid"
+check "$(v "$S/block/zram0/backing_dev") $(v "$S/block/zram0/disksize")" "/dev/loop3 3750M" "asked for and made: the file's loop device given to zram"
+echo '/dev/zram0 partition 4 0 100' >> "$P/swaps"; run recompress
+check "$(v "$S/block/zram0/writeback") $(v "$S/block/zram0/writeback_limit") $(v "$S/block/zram0/writeback_limit_enable")" "huge_idle 16384 1" "a pass: the idle pages that didn't compress written out, 64 MB at most"
 
 echo "tune sleep: the idle-state quirk lifted for a sleep"
 run boot; run sleep pre

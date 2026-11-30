@@ -150,7 +150,7 @@ cmd_start() {
     host_modules
     open_view
     spawn dbus dbus-daemon --nofork --nopidfile --config-file=/etc/banana-android/dbus-system.conf
-    wait_for 10 in_ns test -S "$ROOT/run/dbus/system_bus_socket" || { cmd_stop > /dev/null; die "dbus did not start (log/dbus.log)"; }
+    wait_for 10 in_ns sh -c "test -S '$ROOT/run/dbus/system_bus_socket'" || { cmd_stop > /dev/null; die "dbus did not start (log/dbus.log)"; }
     spawn container waydroid -w container start
     wait_for 30 in_root gdbus introspect --system --dest id.waydro.Container --object-path /ContainerManager ||
         { cmd_stop > /dev/null; die "the container service did not start (log/container.log)"; }

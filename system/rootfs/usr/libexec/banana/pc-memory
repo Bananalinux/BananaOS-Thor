@@ -93,16 +93,16 @@ envlines() {
     # the game's own dxvk.conf (its folder's, or DXVK_CONFIG_FILE's: pc-games passes it) wins (PM-10): DXVK reads
     # DXVK_CONFIG after it, so a key of ours would silently replace the owner's, e.g. dxgi.maxDeviceMemory = 4096 set
     # for a game that won't start under 4 GB. Each key the file sets (in any [section]) is left out of ours
-    own=
-    if [ -n "$2" ] && [ -r "$2" ]; then
-        set -- $(sed -n 's/^[[:space:]]*\([A-Za-z0-9_]*\.[A-Za-z0-9_.]*\)[[:space:]]*=.*/\1/p' "$2" 2>/dev/null)
+    own= cf=$2
+    if [ -n "$cf" ] && [ -r "$cf" ]; then
+        set -- $(sed -n 's/^[[:space:]]*\([A-Za-z0-9_]*\.[A-Za-z0-9_.]*\)[[:space:]]*=.*/\1/p' "$cf" 2>/dev/null)
         k=$c; c=
         for kv in $(echo "$k" | tr ';' ' '); do
             case " $* " in *" ${kv%%=*} "*) own="$own ${kv%%=*}" ;; *) c="${c:+$c;}$kv" ;; esac
         done
         # (what the game is told of, for the log and wined3d: the file's own figure)
         case " $* " in *" dxgi.maxDeviceMemory "*)
-            m=$(sed -n 's/^[[:space:]]*dxgi\.maxDeviceMemory[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$2" | tail -n 1)
+            m=$(sed -n 's/^[[:space:]]*dxgi\.maxDeviceMemory[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$cf" | tail -n 1)
             num "$m" && mb=$m ;;
         esac
     fi
@@ -368,7 +368,7 @@ on) shift; on "$@" ;;
 off) shift; off "$@" ;;
 guard) shift; guard "$@" ;;
 zram-drop) mkdir -p "$ST" && zram_drop "${2:-0}" ;;
-env) envlines "$2" ;;
+env) envlines "$2" "$3" ;;
 vram) vram "${2:-auto}" ;;
 exec-ksm)
     shift

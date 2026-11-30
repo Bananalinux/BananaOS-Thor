@@ -108,3 +108,10 @@ from the stock engine; `thor-settings-v4-stock-engine.png` is the same theme on 
 - `rgds-home-v4.png`, `rgds-lib-v4.png`, `rgds-noart-v4.png`, `rgds-settings-v4.png`: RG DS Plus 1024x768
 - `rgds-home-light-v4.png`, `rgds-lib-light-v4.png`, `rgds-noart-light-v4.png`, `rgds-settings-light-v4.png`: RG DS Plus, Peel Light
 
+
+## v5
+
+- `thor-lib-big-v5.png`: Thor, a 31-game library: the grid fills three rows edge to edge, the next row peeking under the dock
+- `thor-lib-small-v5.png`: Thor, a 5-game library: the focused game's card fills the space under the grid
+- `thor-lib-onegame-v5.png`: Thor, a one-game library (the card grows to the screen)
+- `rgds-lib-big-v5.png`: RG DS Plus, the 31-game library

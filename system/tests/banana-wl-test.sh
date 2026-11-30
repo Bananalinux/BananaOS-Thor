@@ -470,6 +470,7 @@ gone "session mode"
 if command -v swaymsg >/dev/null && command -v jq >/dev/null; then
     SW=$RT/sway-ipc.0.sock
     sm() { SWAYSOCK=$SW swaymsg "$@"; }
+    rm -f "$T/ready"
     XDG_RUNTIME_DIR=$RT WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop \
         "$BWL" --session --socket wayland-1 --top HEADLESS-1 --bottom HEADLESS-2 --mode HEADLESS-1=1920x1080 \
         --mode HEADLESS-2=1240x1080 --sway-ipc "$SW" --ready-fd 3 3> "$T/ready" > "$SLOG" 2>&1 &

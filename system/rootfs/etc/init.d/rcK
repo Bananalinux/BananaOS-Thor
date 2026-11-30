@@ -6,6 +6,10 @@
 # save and the card is unmounted can't put the handheld to sleep instead of off (bananad itself still runs: it TERMs
 # a game on its own shutdown and waits for it)
 touch /run/banana/powering-off 2>/dev/null
+# an update on trial whose menu came up, shut down from (or switched off) before the trial's 10 s were over, worked:
+# kept. A boot shut down before its menu came isn't counted (once a trial); the trial's own restart, a menu that
+# never came, is (banana-slot: docs/review/23-banana-slot-review.md SL-05)
+/usr/libexec/banana/slot shutdown >/dev/null 2>&1
 # the game's process group first (banana-ui starts each game in its own session; a poweroff over SSH reaches
 # BananaDS, SuperDrastic and the ports too, and they write their saves), then the menu; waited for until they are
 # gone, up to 3 s, instead of a second whatever happened

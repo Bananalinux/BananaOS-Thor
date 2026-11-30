@@ -44,6 +44,11 @@ who build banana-ui and for theme authors.
   the systems home: Files, Bshare, Favourites, Recent (and the Store once installed) are tiles there, and B leads back
   to it from every library. That fixes UX-MAP P-3 (no exit, apps buried in an "Apps" tab) with the engine as it is.
   The tabs home stays available to Thor OLED.
+- **Small and large libraries (v5).** With nine or more games the grid fills three rows and the next row peeks
+  under the dock (`thor-lib-big-v5.png`). With one or two rows the focused game's card (name, play line, position,
+  achievements) fills the rest (`thor-lib-small-v5.png`). The dock's **app shortcuts** (Files, Store, Bshare, PC,
+  Settings) wait for E15, because a tap can only press a button today and a dead icon would break principle 2. Until
+  then those apps are tiles on the systems home.
 - **Balance** ("complete, not cluttered"): two type sizes per region (a pixel-face name, Inter 30-36 for the rest), a
   strict grid, no free-floating decoration. The only ornaments are the pixel pattern at 5 % and the ring's glow.
 

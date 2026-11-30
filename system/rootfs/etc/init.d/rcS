@@ -62,6 +62,28 @@ syslogd -O /run/banana/messages -s 256 -b 1
 # card: until it runs the fan sits at the driver's probe speed. It returns once its first worker is up, 1 s at most
 # (HW_THERMALD_READY_MS), so the boot can't hang on it; its supervisor restarts it (docs/review/15-banana-thermald.md)
 [ "$HW_HANDHELD" = yes ] && [ "$HW_THERMALD" != no ] && [ -x /usr/sbin/banana-thermald ] && /usr/sbin/banana-thermald -d
+# the card we booted from: the system is one of its two root slots (partitions 2 and 3, banana-root-a and -b; the
+# kernel's root= says which one booted), the games and settings its fourth partition. Before udev: the card's driver
+# is built in (it holds the root), and sysfs and devtmpfs already show its partitions
+for u in /sys/class/block/*p2/uevent; do
+    grep -q '^PARTNAME=banana-root-a$' "$u" 2>/dev/null || continue
+    p=${u%/uevent}; DISK=/dev/${p##*/}; DISK=${DISK%p2}
+done
+[ -n "$DISK" ] || DISK=/dev/mmcblk0
+echo "$DISK" > /run/banana/disk
+SLOT=a; grep -q 'root=PARTLABEL=banana-root-b' /proc/cmdline && SLOT=b
+echo "$SLOT" > /run/banana/slot
+mark "rcS: slot $SLOT booted"
+# the boot partition, read-only (banana-slot and the panel tuner write it), checked first where the image has fsck.fat:
+# a rename over a file that a power cut stopped half way leaves two names on the same clusters, and the next write
+# beside one would free the other's (docs/review/23-banana-slot-review.md SL-07). Its answer (0 clean, 1 put right)
+# tells banana-slot that a leftover beside a boot entry can go
+if command -v fsck.fat >/dev/null; then fsck.fat -a -w ${DISK}p1 >/dev/null 2>&1; echo $? > /run/banana/boot-fsck; fi
+mount -t vfat -o ro,noatime ${DISK}p1 /boot 2>/dev/null
+# an update on trial (banana-slot), the early half: this boot of it counted on the boot partition alone, before
+# anything that could hang (udev, the data partition's fsck and mount, data-layout); the third boot of a slot whose
+# menu never came up goes back to the slot it came from, a restart straight from here with nothing else mounted
+/usr/libexec/banana/slot boot
 # a board on udev (hw.conf's HW_DEVMGR=udev: the AYN Thor, whose drivers are mostly modules): udevd loads each device's
 # module and its firmware and runs the rules (a sound card's SOUND_INITIALIZED, the input devices' properties) as on
 # any Linux, devices found at boot ("trigger") and later alike. The boot doesn't wait for it. (The RG DS's drivers are
@@ -73,17 +95,6 @@ if [ "$HW_DEVMGR" = udev ] && command -v udevd >/dev/null; then
     mark "rcS: udev started"
 fi
 
-# the card we booted from: the system is one of its two root slots (partitions 2 and 3, banana-root-a and -b; the
-# kernel's root= says which one booted), the games and settings its fourth partition
-for u in /sys/class/block/*p2/uevent; do
-    grep -q '^PARTNAME=banana-root-a$' "$u" 2>/dev/null || continue
-    p=${u%/uevent}; DISK=/dev/${p##*/}; DISK=${DISK%p2}
-done
-[ -n "$DISK" ] || DISK=/dev/mmcblk0
-echo "$DISK" > /run/banana/disk
-SLOT=a; grep -q 'root=PARTLABEL=banana-root-b' /proc/cmdline && SLOT=b
-echo "$SLOT" > /run/banana/slot
-mark "rcS: slot $SLOT booted"
 if [ ! -b ${DISK}p4 ]; then
     /usr/libexec/banana/firstboot "$DISK"
 elif grep -q '^PARTNAME=banana-new$' /sys/class/block/${DISK##*/}p4/uevent 2>/dev/null; then
@@ -104,11 +115,9 @@ data || {
 }
 /usr/libexec/banana/data-layout
 mark "rcS: data partition ready"
-# the boot partition, read-only (the panel tuner writes the DTB there once)
-mount -t vfat -o ro,noatime ${DISK}p1 /boot 2>/dev/null
-# an update on trial (banana-slot): this boot of it counted, and its menu watched for (kept once it is up); the third
-# boot of a slot whose menu never came up goes back to the slot it came from (a restart, straight from here)
-/usr/libexec/banana/slot boot
+# the trial's late half: the early half's log lines written to banana/logs/updates.log, and its menu watched for
+# from here (kept once it is up; a restart when it doesn't come)
+/usr/libexec/banana/slot boot-late
 # a board whose sound is a server (hw.conf's HW_SOUND=pipewire: the AYN Thor): D-Bus's system bus (PipeWire's
 # Bluetooth audio talks to bluetoothd over it), then PipeWire and WirePlumber, which bring the card up from its UCM
 # profile when udev has it; bananad points "default" at the server and doesn't wait for the card

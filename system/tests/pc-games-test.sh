@@ -102,6 +102,17 @@ sh "$P" set "$T/roms/Big Game.pc" ksm off; : > "$T/data/logs/pc-games.log"; sh "
 grep -q "ksm" "$T/data/logs/pc-games.log" && bad "ksm = off still merged: $(cat "$T/data/logs/pc-games.log")"
 sh "$P" set "$T/roms/Big Game.pc" mem off; : > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
 grep -q "big.exe \[\]" "$T/log" || bad "mem off: $(cat "$T/log")"
+# the game's own dxvk.conf (PM-10): a memory key it sets is its own, not overridden by mem = auto's; the others still capped
+sh "$P" set "$T/roms/Big Game.pc" mem; printf '# the owner'"'"'s\n[big.exe]\ndxgi.maxDeviceMemory = 4096\ndxvk.hud = fps\n' > "$T/roms/Big Game/dxvk.conf"
+: > "$T/log"; : > "$T/data/logs/pc-games.log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048\]" "$T/log" || bad "the game's dxvk.conf overridden: $(cat "$T/log")"
+grep -q "video memory 4096 MB, its dxvk.conf's own dxgi.maxDeviceMemory" "$T/data/logs/pc-games.log" || bad "the game's dxvk.conf: the log: $(cat "$T/data/logs/pc-games.log")"
+# ... or the one DXVK_CONFIG_FILE names (the game's env), with all three keys: nothing of ours left
+mv "$T/roms/Big Game/dxvk.conf" "$T/own.conf"; printf 'dxgi.maxSharedMemory=512\nd3d9.maxAvailableMemory = 1024\ndxgi.maxDeviceMemory=3072\n' >> "$T/own.conf"
+printf 'env = DXVK_CONFIG_FILE=%s\n' "$T/own.conf" >> "$T/roms/Big Game.pc"; : > "$T/log"
+sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[\]" "$T/log" || bad "DXVK_CONFIG_FILE's keys overridden: $(cat "$T/log")"
+grep -v '^env' "$T/roms/Big Game.pc" > "$T/x" && mv "$T/x" "$T/roms/Big Game.pc"; rm -f "$T/own.conf"
 sh "$P" set "$T/roms/Big Game.pc" mem; printf 'env = DXVK_CONFIG=dxgi.maxDeviceMemory=512\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
 sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
 grep -q "big.exe \[dxgi.maxDeviceMemory=512\]" "$T/log" || bad "the game's own env: $(cat "$T/log")"

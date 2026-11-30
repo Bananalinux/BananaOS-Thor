@@ -74,7 +74,7 @@ default_slot() { sed -n 's/^DEFAULT *//p' /boot/extlinux/extlinux.conf 2>/dev/nu
 # <slot> is what some boot entry boots: extlinux.conf's DEFAULT, or the AYN Thor's BLS entry (the one OpenABL boots;
 # a switch cut between the two leaves them apart)
 entry_names() { [ "$(default_slot)" = "$1" ] || grep -q "^options.*root=PARTLABEL=banana-root-$1" /boot/loader/entries/banana.conf 2>/dev/null; }
-# the boot entries (extlinux.conf, the Thor's BLS entry and device-model device tree) are banana-slot's to write:
+# the boot entries (extlinux.conf, the Thor's BLS entry) are banana-slot's to write:
 # set_default <slot> for good, trial <slot> on trial (the running slot, or a board without trial boots: for good)
 SLOTCMD=${BANANA_SLOT_CMD:-/usr/libexec/banana/slot}
 slot() { _o=$("$SLOTCMD" "$@" 2>&1) || fail "${_o#slot: }"; }

@@ -86,6 +86,25 @@ What is worth measuring on the device: U-Boot to kernel, kernel to init (the MMC
 to the menu's first frame. The kernel's `initcall_debug` and banana-ui's log (it logs the library scan's time)
 give the last two.
 
+## The system's programs
+
+| Program | Where | Boards | What it does |
+|---|---|---|---|
+| `banana-ui` | `ui/` | all | the menu (below), and the Home button's menu over a game on the AYN Thor |
+| `bananad` | `system/bananad` | all | keys, lid, sleep, backlights, LEDs, sound routing (below) |
+| `update` | `usr/libexec/banana/update` | all | update packages: check, download, apply (above) |
+| banana-slot | `usr/libexec/banana/slot` | all | the boot entries, an update's trial boots and the rollback (above) |
+| banana-thermald | `system/banana-thermald`, `/usr/sbin/banana-thermald` | AYN Thor (`BR2_PACKAGE_BANANA_THERMALD`) | the fan, the stick lights and the clock profiles: one event-driven daemon with a supervisor (`docs/review/15-banana-thermald.md`) |
+| banana-netd | `system/banana-netd`, `/usr/bin/banana-netd` | AYN Thor (`BR2_PACKAGE_BANANA_NETD`) | Wi-Fi: owns wpa_supplicant and udhcpc, behind the `wifi` script (`docs/review/17-banana-netd.md`) |
+| banana-wl | `system/banana-wl`, `/usr/bin/banana-wl` | AYN Thor (`BR2_PACKAGE_BANANA_WL`) | the Wayland compositor `run-wayland` starts around a program that needs one (`docs/review/09-compositor.md`) |
+| `pc-memory` | `usr/libexec/banana/pc-memory` | AYN Thor (its `HW_PC_*` keys) | the PC game memory mode around each PC game (`docs/review/20-pc-memory.md`) |
+
+Each of the Thor's daemons keeps the older path as its fallback: without banana-thermald, `handheld` and `banana-perf`
+run their own shell code; without banana-netd, the `wifi` script drives wpa_supplicant itself; without banana-wl,
+`run-wayland` starts sway. `hw.conf`'s `HW_THERMALD=no` turns banana-thermald off on an image that has it, and
+`BANANA_NETD=0` in the environment makes the `wifi` script ignore banana-netd. The RG DS images select none of the
+three packages, so their behaviour is as described on the rest of this page.
+
 ## The menu: banana-ui
 
 ROCKNIXDS Pixel is drawn by an engine that knows nothing about EmulationStation (`ui/rnds`, imported unchanged
@@ -154,6 +173,12 @@ wpa_cli's action script only once wpa_supplicant is connected, so a handheld wit
 awake asking for an address. Company (802.1X) and WEP networks are listed but go in `wifi.conf` by hand. The Wi-Fi
 row switches it on and off (`wifi` in settings.conf): kept across boots (rcS starts it only when it is on and
 `wifi.conf` has a network) and sleeps (the hook brings it back only when it was running).
+Where banana-netd is installed (the AYN Thor's image), the `wifi` script forwards `up`, `down`, `restart`, `scan` and
+`status` to it (`banana-netd ctl ...`, starting it on the first `up`), and the output is the same. The daemon sends
+`wifi.conf`'s networks to wpa_supplicant over its control socket (the SSID always as hex), waits for a late `wlan0`
+through netlink instead of a 5 s loop, renews DHCP after a short drop or a sleep, restarts wpa_supplicant and udhcpc
+with a backoff when they die, and does nothing while connected and idle. `banana-netd ctl state` (or
+`/run/banana/wifi-state`) is its own view; `wifi test` and the `online` hook stay in the script.
 
 **Bluetooth** (Settings > Network > Bluetooth, `bluetooth` in settings.conf, off by default). Both handhelds' RTL8821CS
 has its Bluetooth on `uart1`, a serdev device in the device trees (`realtek,rtl8821cs-bt`, enable on gpio0 PD5):
@@ -380,7 +405,9 @@ the handheld to sleep:
    A game held behind the Home button's menu (the AYN Thor, `/run/banana/game.held`) stays stopped after the wake,
    until the menu lets it go on.
 2. `/etc/banana/sleep.d/*` run with `pre` (Wi-Fi down and its driver unloaded: the RTL8821CS doesn't survive a
-   suspend otherwise; nothing at all when Wi-Fi is off. Bluetooth down the same way, its modules unloaded, the sound
+   suspend otherwise; nothing at all when Wi-Fi is off. With banana-netd, `ctl sleep [unload]` before and `ctl wake`
+   after. On the AYN Thor, `30-handheld` turns the stick lights off and stops the fan, through banana-thermald's
+   `ctl sleep` / `ctl resume`. Bluetooth down the same way, its modules unloaded, the sound
    held quiet so a woken game isn't loud on the speakers until the headphones are called back).
 3. `sync()`: this kernel has `SUSPEND_SKIP_SYNC`, so the flush is bananad's (with saves written within 2 s anyway,
    `vm.dirty_expire`).
@@ -512,6 +539,12 @@ gets that much less preamp, so nothing clips that didn't before. Headphones and 
 | `steady` | schedutil, full range above a 1.1 GHz floor (between page flips plain schedutil dropped to 408-600 MHz and the next frame started late) | on demand | PlayStation |
 | `performance` | performance | performance | SNES, N64, ports |
 | `superdrastic` | performance (SuperDrastic's own governor takes over: the lowest clock with no dropped frames, per game) | on demand | Nintendo DS |
+
+On a board with several CPU clusters (the AYN Thor: policy0, 3 and 7) each profile caps each cluster at a share of
+its own top clock. Where banana-thermald is installed and on, `banana-perf <profile>` hands the profile to it
+(`banana-thermald ctl perf`, or `banana-thermald perf` when no daemon runs): its table, with hw.conf's
+`HW_PERF_<NAME>` over it, is then the only one, and on an error the clocks are left as they are rather than written by
+the script (`docs/review/15-banana-thermald.md`, "Clock profiles").
 
 ## Booting it without the handheld
 

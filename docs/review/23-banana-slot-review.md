@@ -128,7 +128,12 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
 - Verify: slot-test case `cut6`.
 - Needs hardware: no
 
-### SL-05: a good update can still be rolled back: two shutdowns within 10 s of the menu, or a menu slower than 180 s
+### SL-05: a good update can still be rolled back: two shutdowns within 10 s of the menu, or a menu slower than 180 s (FIXED)
+- **Fixed (follow-up):** rcK runs `slot shutdown`, which confirms a trial whose menu came up (at most 2 starts, banana-ui
+  alive, not the watcher's own restart: `slot-timeout`); the watcher's deadline moves once to WAIT s after
+  `banana-ui: panels open`; a boot that reached the menu, or was shut down cleanly before it, isn't counted, once per
+  trial (`banana_spared=1`), so a broken system its user always switches off still goes back (one boot later). Tests:
+  slot-test 11 `rk1`..`rk5`, 12 `slow`.
 - Severity: medium
 - Location: system/rootfs/usr/libexec/banana/slot:236-252 (`watch`); system/rootfs/etc/init.d/rcK (no confirm);
   ui/src/main.cpp:2723-2816 (`lib.scan()` and the setup before `bootMark("banana-ui: the menu")`)
@@ -170,7 +175,12 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
   that `slot status` says `trial: none` and the third boot is not rolled back.
 - Needs hardware: no for the logic; yes to measure a big library's `lib.scan()` on the Thor and the RG DS.
 
-### SL-06: the trial is counted only after /data is mounted and laid out: a new system that hangs earlier in rcS is never rolled back
+### SL-06: the trial is counted only after /data is mounted and laid out: a new system that hangs earlier in rcS is never rolled back (FIXED)
+- **Fixed (follow-up):** rcS finds the card, mounts `/boot` and runs `slot boot` right after banana-thermald, before
+  udev, firstboot, the exFAT fsck/mount and data-layout; it counts and rolls back from there (`/data` not mounted, a
+  `/boot/banana-rolled-back` note for the next boot). `slot boot-late` after data-layout writes the early half's log
+  lines (kept in `/run/banana/slot-log`) and the note to `updates.log`/`.rolled-back`, and starts the watcher. Tests:
+  slot-test 13 `hang`, `hlog`; 2 `badu` (the note).
 - Severity: medium
 - Location: system/rootfs/etc/init.d/rcS:83-107
 - Problem: `slot boot` runs at rcS:107, after several earlier steps:
@@ -198,7 +208,15 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
   power-on, after you power off twice.
 - Needs hardware: no for the logic
 
-### SL-07: FAT rename-over is not atomic, and a stale `.new` beside its target can corrupt it
+### SL-07: FAT rename-over is not atomic, and a stale `.new` beside its target can corrupt it (FIXED, fsck.fat still to add to the defconfigs)
+- **Fixed (follow-up):** `banana-trial` is no longer renamed over: written in place twice (`banana-trial.bak`, then
+  `banana-trial`), each with a first line `banana_sum=` (16 hex of sha256 of the rest); a torn `banana-trial` reads the
+  backup, a missing one means no trial, a file with no sum (older banana-slot, U-Boot, by hand) still reads. rcS runs
+  `fsck.fat -a -w` on p1 before mounting it when the image has it, and notes its answer in `/run/banana/boot-fsck`;
+  until it has run, `slot` leaves a `X.new` identical to `X` alone and writes through `X.tmp`; `update apply` removes
+  the slot's leftover `.new` files with its `Image`/`VERSION` before writing and re-hashes every file at the end. The
+  defconfig lines (`BR2_PACKAGE_DOSFSTOOLS=y`, `BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y`) are not added here. Tests:
+  slot-test 14 `tf`, `tfo`, `tfb`, `xl`.
 - Severity: medium (power loss at a specific moment; the risk was already there with the old `set_default`)
 - Location: system/rootfs/usr/libexec/banana/slot:71-73, 107-133 (every `X.new` then `mv -f X.new X`);
   system/rootfs/usr/libexec/banana/update:269-276
@@ -235,7 +253,10 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
   hardware, `fsck.fat -n /dev/mmcblk?p1` after the power-loss tests in 16 sections 5.9 and 6.6.
 - Needs hardware: partly (the power-cut test)
 
-### SL-08: Thor: the `dtbs/` copies and BLS `version` line are dead weight per BR-01, and add a failure point after the trial file is written
+### SL-08: Thor: the `dtbs/` copies and BLS `version` line are dead weight per BR-01, and add a failure point after the trial file is written (FIXED)
+- **Fixed (follow-up):** `entries` copies to `dtbs/` only with hw.conf's `HW_SLOT_DTBS=yes`, and a failure there is
+  logged, never fatal. New images still carry `dtbs/qcom/` (post-image unchanged but for its comment) until M0 confirms
+  BR-01; the `version` line is kept. Tests: slot-test `thor`, `thdt`, `cut5`; update-apply 8.
 - Severity: low
 - Location: system/rootfs/usr/libexec/banana/slot:103-127 (`entries`); buildroot/board/thor/post-image.sh:18,23;
   buildroot/board/thor/banana.conf.in:2
@@ -265,7 +286,10 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
 - Verify: slot-test and update-apply; on the Thor, 16 section 5.2.
 - Needs hardware: to confirm BR-01 on the device (optional)
 
-### SL-09: the rollback's `reboot -f` can leave /data mounted read-write when something holds it
+### SL-09: the rollback's `reboot -f` can leave /data mounted read-write when something holds it (FIXED)
+- **Fixed (follow-up):** the rollback now runs before `/data` is mounted (SL-06). Where it is mounted, `data_off` logs
+  who holds it, retries once after `sync; sleep 1`, then remounts read-only, and logs when it stays read-write. Test:
+  slot-test 15 `bz`.
 - Severity: low
 - Location: system/rootfs/usr/libexec/banana/slot:139-148
 - Problem: at rcS:107, `banana-ui --panels-on` (rcS:13) and udevd (Thor) are already running. If any of them has a file
@@ -278,7 +302,11 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
 - Verify: read the code; on hardware, check `dmesg` after a rollback for "Volume was not properly unmounted".
 - Needs hardware: no
 
-### SL-10: pre-slot systems leave a stale `/boot/<slot>/VERSION`, and a downgrade's trial is never ended
+### SL-10: pre-slot systems leave a stale `/boot/<slot>/VERSION`, and a downgrade's trial is never ended (FIXED for the running slot; the downgrade's trial is documented)
+- **Fixed (follow-up):** the early `slot boot` rewrites `/boot/<running slot>/VERSION` from `/etc/banana/version` when it
+  differs (only when the kernel's `root=` names that slot; `BANANA_VERSION_FILE` for tests). The other slot's stale
+  file and a pre-slot downgrade's lingering trial can't be fixed from here; both are put right at the next slot-era
+  boot of that slot. Test: slot-test 16 `vf`.
 - Severity: low
 - Location: system/rootfs/usr/libexec/banana/slot:57 (`version_of`), 115-118 (the BLS version); the old `update`
   (`git show b889db7~1:system/rootfs/usr/libexec/banana/update`, apply: `rm -f /boot/$TO/Image` only)
@@ -302,7 +330,11 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
   `BANANA_VERSION_FILE` override).
 - Needs hardware: no
 
-### SL-11: Thor: `default_slot` and `status` read only extlinux.conf, which OpenABL doesn't boot
+### SL-11: Thor: `default_slot` and `status` read only extlinux.conf, which OpenABL doesn't boot (FIXED)
+- **Fixed (follow-up):** `default_slot` reads the BLS entry's `root=` when it exists; `status` also says when
+  extlinux.conf disagrees. The early `slot boot` makes the entries whole when they don't all name the slot that booted
+  (no trial, or the trial of this slot; only when `/proc/cmdline` names it). `update apply` treats a slot either entry
+  names as the default. Tests: slot-test `cut7`, `cut8`, `cut9`; update-apply 9.
 - Severity: low
 - Location: system/rootfs/usr/libexec/banana/slot:58, 150, 215
 - Problem: per BR-01, the Thor boots `loader/entries/banana.conf`. A cut between the BLS rename and the extlinux rename
@@ -364,16 +396,16 @@ run, and the real `mount -o remount,rw <card>/boot` fails. With a copy of the sc
 | ID | Severity | Title | State |
 |---|---|---|---|
 | SL-02 | medium | apply cut after the kernel left a "whole" slot with the old device tree; no sync before rename | fixed, tested |
-| SL-05 | medium | good update rolled back: shutdown within 10 s of the menu twice, or a menu slower than 180 s | proposed |
-| SL-06 | medium | the trial counts only after /data; a hang earlier in rcS is never rolled back | proposed |
-| SL-07 | medium | FAT rename-over is not atomic; stale `.new` cross-links; no `fsck.fat` on /boot | proposed |
+| SL-05 | medium | good update rolled back: shutdown within 10 s of the menu twice, or a menu slower than 180 s | fixed, tested |
+| SL-06 | medium | the trial counts only after /data; a hang earlier in rcS is never rolled back | fixed, tested |
+| SL-07 | medium | FAT rename-over is not atomic; stale `.new` cross-links; no `fsck.fat` on /boot | fixed, tested (defconfig lines open) |
 | SL-01 | low | slot-test flake: `ui/tests/run.sh` or a parallel run empties its output dir | fixed |
 | SL-03 | low | update's /boot writes ignored the boot lock; `fail` remounted /boot ro under others | fixed, tested |
 | SL-04 | low | an over-long trial count killed `slot boot` before the watcher | fixed, tested |
-| SL-08 | low | Thor `dtbs/` copies and version line dead per BR-01, and a fatal failure point | proposed |
-| SL-09 | low | rollback `reboot -f` may leave /data rw if busy; not logged | proposed |
-| SL-10 | low | pre-slot systems leave a stale `<slot>/VERSION`; a downgrade's trial lingers | proposed |
-| SL-11 | low | Thor: `default_slot` and `status` read extlinux, not the BLS entry OpenABL boots | proposed |
+| SL-08 | low | Thor `dtbs/` copies and version line dead per BR-01, and a fatal failure point | fixed, tested |
+| SL-09 | low | rollback `reboot -f` may leave /data rw if busy; not logged | fixed, tested |
+| SL-10 | low | pre-slot systems leave a stale `<slot>/VERSION`; a downgrade's trial lingers | fixed (running slot), tested |
+| SL-11 | low | Thor: `default_slot` and `status` read extlinux, not the BLS entry OpenABL boots | fixed, tested |
 | SL-12 | low | FIRST-BOOT recovery didn't say which slot is old; Thor BLS step last | fixed (doc) |
 
 Files changed:
@@ -382,6 +414,37 @@ Files changed:
 - `system/tests/slot-test.sh` (SL-01; new cases `cut6`, 9b `ord`, 9c `lk`; an `appcard` helper and a failing `cp`
   stub);
 - `docs/FIRST-BOOT.md` (SL-12).
+
+## Follow-up: SL-05 to SL-11 fixed
+
+Files: `system/rootfs/usr/libexec/banana/slot` (new `boot-late`, `shutdown`; `boot` is the early half),
+`system/rootfs/etc/init.d/rcS` (the card found, `fsck.fat`, `/boot` mounted and `slot boot` before udev; `slot
+boot-late` after data-layout), `system/rootfs/etc/init.d/rcK` (`slot shutdown` first),
+`system/rootfs/usr/libexec/banana/update` (SL-07's leftovers and final re-hash, SL-11's default check),
+`buildroot/board/thor/post-image.sh` (comment only), `system/tests/slot-test.sh` (97 checks, was 61),
+`ui/tests/update-apply.sh` (case 8 for SL-08, new case 9 for SL-11), `docs/FIRST-BOOT.md`, `16-banana-slot.md`.
+
+| Run | Result |
+|---|---|
+| `sh system/tests/slot-test.sh` (dash), 5 runs in a row | all 97 passed every time |
+| `SLOT_SH="bash --posix" sh system/tests/slot-test.sh` | all 97 passed |
+| BusyBox 1.36.1 `sh`, with copies whose `mount`, `umount`, `cp`, `dd`, `pidof` are `bb_*` (`SLOT_SCRIPT`, `UPDATE_SCRIPT`; every stub has a `bb_` twin) | all 97 passed |
+| the new checks against the pre-follow-up `slot` | 31 fail (`cancel`'s 4 only because the copy wasn't named `update`) |
+| `bash ui/tests/update-apply.sh`, and `UPDATE_SH="bash --posix"` | all passed |
+
+Decisions to know about:
+- **"Not counted" is once per trial.** Not counting every clean shutdown before the menu would let a broken system
+  whose user always powers off (bananad still answering the key) never go back. So the first such boot, or the first
+  boot that reached the menu and then lost power, is spared (`banana_spared=1` in the file); later ones count. A bad
+  update therefore goes back on the fourth power-on at worst instead of the third.
+- **The rcK confirm** needs the menu line at most twice (a crash loop writes it over and over) and `pidof banana-ui`.
+  A crash-looping menu at shutdown is counted again (the watcher's spare undone).
+- **fsck.fat** runs on every boot where the image has it (it checks a clean FAT too; ~0.1 s for the 192 MB p1). In a
+  cross-link, dosfstools' `-a` keeps the first file in directory order and truncates the second (from the source as
+  remembered, not reproduced); `X` normally precedes the `X.new` written after it.
+- **The U-Boot proposal** in 16 still works with the file format (it imports `banana_sum` and exports without it, and
+  a file with no sum reads), but it writes `banana-trial` only; the backup is then older, which is harmless because
+  `banana-trial` is read first when its own check passes.
 
 ## Not checked
 

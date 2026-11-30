@@ -1,5 +1,6 @@
 """Banana Theme Studio: the main window."""
 import copy
+import html
 import json
 import os
 import shutil
@@ -639,7 +640,8 @@ class Inspector(QScrollArea):
             if isinstance(comp, dict):
                 t = el.get('type') or E.element_type(comp)
         head = QHBoxLayout()
-        title = QLabel('<b>%s</b>  <span style="color:#888">%s</span>' % (t, ' › '.join(str(p) for p in path[-4:])))
+        # (the type and the path's names come from the theme file: escaped, so a name like "<img ...>" stays text)
+        title = QLabel('<b>%s</b>  <span style="color:#888">%s</span>' % (html.escape(str(t)), html.escape(' › '.join(str(p) for p in path[-4:]))))
         title.setToolTip('.'.join(str(p) for p in path))
         head.addWidget(title, 1)
         v.addLayout(head)
@@ -2420,7 +2422,11 @@ class Studio(QMainWindow):
         def walk(v):
             if isinstance(v, str) and not Wd.is_code(v) and not v.startswith('/') and '.' in v[-5:] and base:
                 p = os.path.join(base, v)
-                if os.path.isfile(p):
+                # only files inside the theme's folder: a theme naming "../../.config/x.json" must not put that file
+                # into an export (nor a "../" path into the zip)
+                if '..' in v.replace('\\', '/').split('/') or os.path.isabs(v):
+                    pass
+                elif os.path.isfile(p):
                     out.add(v)
             elif isinstance(v, dict):
                 for x in v.values():

@@ -260,14 +260,14 @@ busybox prefers its own applets, so the harness's `xz` (no compression), and the
 on, are BusyBox's. Setup then fails before the memory checks, and the rest cascades. `pc-games set ... mem tight` run
 directly under `busybox ash` works. pc-memory itself runs under busybox ash in its test by default.
 
-The new checks (pc-memory: 10, pc-games: 1) were also run against the `ecaa493` scripts: 9 pc-memory checks and the
+The new checks (pc-memory: 10, pc-games: 1) were also run against the `ecaa493` scripts: 10 pc-memory checks and the
 pc-games check fail there, and all pass now.
 
 ## Leftovers on the shared host
 
-The first run of the new orphan test against the **old** code (from the scratchpad copy) left four guard loops of the
-old script running. They demonstrate PM-01. Killing them was refused by the session's permission classifier:
-`pgrep -af 'pm/pc-memory-old guard'` (pids 3334, 9891, 19091, 28326 at the time). They only read files under a deleted
+Each run of the new orphan test against the **old** code (from the scratchpad copy) left one guard loop of the old
+script running, six in all. They demonstrate PM-01. Killing them was refused by the session's permission classifier:
+`pgrep -af 'pm/pc-memory-old guard'` (pids 3334, 9891, 11244, 14811, 19091, 28326). They only read files under a deleted
 temporary directory and sleep. Whoever owns the host can `kill` them.
 
 ## Summary

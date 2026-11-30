@@ -420,47 +420,48 @@ static void wpa_monitor(const char *why)
 // ---- banana/wifi.conf to wpa_supplicant -------------------------------------------------------------------------
 static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
-// an ssid= value as wpa_supplicant's config reads it: "raw bytes up to the last quote", P"printf-escaped" or hex;
-// the bytes, 1 to 32 of them (-1: none it would take)
+// an ssid= value as wpa_supplicant's config reads it (wpa_config_parse_string): "raw bytes up to the last quote",
+// P"printf-escaped" or hex, the closing quote ending the value; the bytes, 1 to 32 of them (-1: none it would take)
 static int ssid_decode(const char *v, unsigned char *out)
 {
 	int n = 0;
 	if (v[0] == '"')
 	{
-		const char *e = strrchr(v, '"');
-		if (e == v) return -1;
+		const char *e = strrchr(v + 1, '"');
+		if (!e || e[1]) return -1;
 		for (const char *p = v + 1; p < e; p++) { if (n == 32) return -1; out[n++] = (unsigned char)*p; }
 	}
 	else if (v[0] == 'P' && v[1] == '"')
 	{
-		const char *e = strrchr(v + 1, '"');
-		if (e == v + 1) return -1;
-		for (const char *p = v + 2; p < e; p++)
+		const char *e = strrchr(v + 2, '"');
+		if (!e || e[1]) return -1;
+		// as printf_decode(): \\ \" \n \r \t \e, \x with two hex digits (or one), \ooo up to three octal digits
+		// (wrapping at 256); any other escape loses its backslash (the character read as itself), and so does
+		// "\x" with no digit; a backslash at the very end goes
+		for (const char *p = v + 2; p < e;)
 		{
-			int c = (unsigned char)*p;
+			int c = (unsigned char)*p++;
 			if (c == '\\')
 			{
-				if (++p >= e) return -1;
+				if (p == e) break;
 				switch (*p)
 				{
-				case 'n': c = '\n'; break;
-				case 'r': c = '\r'; break;
-				case 't': c = '\t'; break;
-				case 'e': c = 033; break;
+				case '\\': case '"': c = *p++; break;
+				case 'n': c = '\n'; p++; break;
+				case 'r': c = '\r'; p++; break;
+				case 't': c = '\t'; p++; break;
+				case 'e': c = 033; p++; break;
 				case 'x':
-					if (p + 2 >= e || hexv(p[1]) < 0 || hexv(p[2]) < 0) return -1;
-					c = hexv(p[1]) * 16 + hexv(p[2]);
-					p += 2;
+					if (++p == e || hexv(*p) < 0) continue;
+					c = hexv(*p++);
+					if (p < e && hexv(*p) >= 0) c = c * 16 + hexv(*p++);
 					break;
-				default:
-					if (*p >= '0' && *p <= '7')
-					{
-						c = 0;
-						for (int k = 0; k < 3 && p < e && *p >= '0' && *p <= '7'; k++, p++) c = c * 8 + (*p - '0');
-						p--;
-						if (c > 255) return -1;
-					}
-					else c = (unsigned char)*p;	// \\ and \" (and anything else as itself)
+				case '0': case '1': case '2': case '3': case '4': case '5': case '6': case '7':
+					c = *p++ - '0';
+					for (int k = 0; k < 2 && p < e && *p >= '0' && *p <= '7'; k++) c = c * 8 + (*p++ - '0');
+					c &= 0xff;
+					break;
+				default: continue;
 				}
 			}
 			if (n == 32) return -1;
@@ -478,6 +479,50 @@ static int ssid_decode(const char *v, unsigned char *out)
 		}
 	}
 	return n ? n : -1;
+}
+
+// priority= as the daemon ranks networks and as it sends it: wpa_supplicant reads strtol(v, 0) into an int (decimal,
+// 0x hex, 0 octal, nothing after it) and wraps what doesn't fit. Settings writes "the top + 1", and SETX-10's
+// overflow turned that into -2147483648, the lowest; a hand-written 2147483647 means "first" too. So anything past
+// +-PRIO_MAX counts as PRIO_MAX, both ways, and among equals the block earlier in the file wins (where Settings puts
+// the network it joins or prefers). 0: not a number (wpa_supplicant would refuse it: priority 0).
+#define PRIO_MAX 1000000
+static int prio_parse(const char *v, int *out)
+{
+	char *end;
+	errno = 0;
+	long long x = strtoll(v, &end, 0);
+	if (*end) return 0;
+	*out = errno == ERANGE || x > PRIO_MAX || x < -PRIO_MAX ? PRIO_MAX : (int)x;
+	return 1;
+}
+
+// a line of wifi.conf; the rest of one longer than the buffer is skipped (not read as a line of its own, where a
+// key=value in a long comment's tail would have been taken)
+static char *conf_line(char *buf, int n, FILE *f, int quiet)
+{
+	if (!fgets(buf, n, f)) return NULL;
+	size_t l = strlen(buf);
+	if (l == (size_t)n - 1 && buf[l - 1] != '\n')
+	{
+		int ch;
+		while ((ch = getc(f)) != EOF && ch != '\n') {}
+		if (!quiet) lg("wifi.conf: a line over %d bytes skipped", n - 2);
+		buf[0] = 0;
+	}
+	return buf;
+}
+
+// the file's bytes (FNV-1a), to see whether a reload changes anything
+static unsigned long long conf_hash(void)
+{
+	unsigned long long h = 14695981039346656037ULL;
+	FILE *f = fopen(CONF, "re");
+	if (!f) return 1;
+	int ch;
+	while ((ch = getc(f)) != EOF) h = (h ^ (unsigned char)ch) * 1099511628211ULL;
+	fclose(f);
+	return h;
 }
 
 // a config line without its comment and the spaces around it, as wpa_supplicant reads one: a # after the last
@@ -503,7 +548,7 @@ static void write_wpa_conf(void)
 	fprintf(o, "ctrl_interface=%s\nupdate_config=0\nautoscan=exponential:3:300\n", CTRL);
 	char line[1024];
 	int in = 0;
-	while (f && fgets(line, sizeof line, f))
+	while (f && conf_line(line, sizeof line, f, 1))
 	{
 		char *t = clean(line);
 		if (!*t) continue;
@@ -527,6 +572,7 @@ static void enable_all(void)
 // it connects, fails or 25 s pass.
 static void load_networks(int select_top)
 {
+	loaded_hash = conf_hash();
 	wpa("REMOVE_NETWORK all");
 	n_nets = 0;
 	select_id = -1;
@@ -534,7 +580,7 @@ static void load_networks(int select_top)
 	if (!f) return;
 	char line[1024];
 	int id = -1, in = 0, prio = 0, dis = 0, top = -1, topprio = INT_MIN;
-	while (fgets(line, sizeof line, f))
+	while (conf_line(line, sizeof line, f, 0))
 	{
 		char *t = clean(line);
 		if (!*t) continue;
@@ -553,7 +599,7 @@ static void load_networks(int select_top)
 			if (id < 0 || n_nets == 64) continue;
 			net_ids[n_nets] = id;
 			net_dis[n_nets++] = dis;
-			if (!dis && prio > topprio) { topprio = prio; top = id; }
+			if (!dis && prio > topprio) { topprio = prio; top = id; }	// (strictly: the first of equals)
 			continue;
 		}
 		char *eq = strchr(t, '=');
@@ -570,9 +616,15 @@ static void load_networks(int select_top)
 			for (int i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", b[i]);
 			r = wpa("SET_NETWORK %d ssid %s", id, hex);
 		}
+		else if (!strcmp(k, "priority"))
+		{
+			int p;
+			if (!prio_parse(v, &p)) { lg("wifi.conf: network %d: priority %s isn't a number: 0", id, v); continue; }
+			prio = p;
+			r = wpa("SET_NETWORK %d priority %d", id, p);	// (the number ranked by: wpa_supplicant's order the same)
+		}
 		else
 		{
-			if (!strcmp(k, "priority")) prio = atoi(v);
 			if (!strcmp(k, "disabled")) dis = atoi(v) == 1;
 			r = wpa("SET_NETWORK %d %s %s", id, k, v);
 		}
@@ -658,7 +710,7 @@ static void field(const char *ev, const char *key, char *out, size_t n)
 	out[i] = 0;
 }
 
-static void on_connected(const char *ev)
+static void on_connected(void)
 {
 	connected = 1;
 	err[0] = err_ssid[0] = 0;
@@ -669,9 +721,7 @@ static void on_connected(const char *ev)
 	snprintf(prev, sizeof prev, "%s", cur_ssid);	// (kept across a disconnect or a sleep: the network the lease is from)
 	cur_ssid[0] = 0;
 	const char *s = wpa("STATUS");
-	const char *p = s ? strstr(s, "\nssid=") : NULL;
-	if (s && !strncmp(s, "ssid=", 5)) p = s - 1;
-	if (p) snprintf(cur_ssid, sizeof cur_ssid, "%.*s", (int)strcspn(p + 6, "\n"), p + 6);
+	if (s) status_state(s, cur_ssid, sizeof cur_ssid);
 	if (t_mark) { lg("connected to %s, %lld ms after %s came", cur_ssid, now - t_mark, IFACE); t_mark = 0; }
 	else lg("connected to %s", cur_ssid);
 	if (select_id >= 0) enable_all();
@@ -684,21 +734,21 @@ static void on_connected(const char *ev)
 	if (have_ip && !online_done) run_online();
 }
 
+static void on_disconnected(const char *what)
+{
+	if (!connected) return;
+	connected = 0;
+	lg("disconnected (%s)", what);
+	if (!asleep && dhcp_pid > 0) dhcp_grace = now + GRACE_MS;	// back within it: the same address, renewed
+	if (!asleep && n_nets) { recon_step = 0; recon_at = now + RECON_MS; }
+}
+
 static void on_event(char *ev)
 {
 	ev[strcspn(ev, "\n")] = 0;
 	if (ev[0] == '<') { char *e = strchr(ev, '>'); if (e) ev = e + 1; }
-	if (!strncmp(ev, "CTRL-EVENT-CONNECTED", 20)) on_connected(ev);
-	else if (!strncmp(ev, "CTRL-EVENT-DISCONNECTED", 23))
-	{
-		if (connected)
-		{
-			connected = 0;
-			lg("disconnected (%s)", ev + 24);
-			if (!asleep && dhcp_pid > 0) dhcp_grace = now + GRACE_MS;	// back within it: the same address, renewed
-			if (!asleep && n_nets) { recon_step = 0; recon_at = now + RECON_MS; }
-		}
-	}
+	if (!strncmp(ev, "CTRL-EVENT-CONNECTED", 20)) on_connected();
+	else if (!strncmp(ev, "CTRL-EVENT-DISCONNECTED", 23)) on_disconnected(ev[23] ? ev + 24 : "");
 	else if (!strncmp(ev, "CTRL-EVENT-SSID-TEMP-DISABLED", 29))
 	{
 		char reason[32], id[16];

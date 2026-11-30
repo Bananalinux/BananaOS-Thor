@@ -328,6 +328,19 @@ failing. It now logs once per failure streak, with `strerror`.
 - Not changed: Makefile, the buildroot package, handheld, 30-handheld, banana-perf, rcS and thor.conf. Their issues
   are findings TH-05, TH-06, TH-13 and TH-14.
 
+## Follow-up: the open findings fixed (TH-02, -05, -06, -13, -14, -15, -16)
+- Code: `banana-thermald.c` (supervisor, lock, `ctl` exit 4, `running`, `perf <name>` with no daemon, state file, fan
+  lookup, guard defaults, stray-loop stop on every look), `handheld`, `30-handheld`, `banana-perf`, rcS (the start moved
+  after syslogd), `rocknix/tests/perf.sh` (policy0 in `performance` now as the daemon's table).
+- Tests: `tests/run.sh` has a new block, one or more checks per finding; it passes with `gcc -O2` and with
+  `-fsanitize=address,undefined` (no reports, the `-d` daemons' logs included). The OOM-score check is skipped where
+  the container can't lower `oom_score_adj` (this one can't). Also passing: `system/tests/{tune,post-build,usb-debug,
+  sysstat,launchers}-test.sh`, `system/bananad/tests/sleep-test.sh`, `rocknix/tests/{handheld,perf,thor}.sh`. The aarch64
+  cross-build (`-mcpu=cortex-a710+nosve+nosve2`) and `-fanalyzer` are clean.
+- New hw.conf keys: `HW_THERMALD=no` (off switch), `HW_THERMALD_READY_MS` (default 1000, at most 5000).
+- Left as is: `handheld`'s own fan loop still takes the first `hwmon*/pwm1`. It runs only where the daemon isn't
+  installed (no board with a fan today).
+
 ## Summary
 
 | ID | Severity | Title |

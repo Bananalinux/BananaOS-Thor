@@ -348,8 +348,20 @@
               "visible": "=game.art != ''", "scale": "=1 - 0.03 * lp" },
             { "type": "rect", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p", "border": "=2 * p",
               "borderColor": "#ffffff26", "visible": "=game.art != ''" },
+            // no cover: a large cartridge in the system's colour where the cover would stand (no dead zone)
+            { "type": "group", "x": "=(DW - M - (wide ? 500 : 390)) * p", "y": "=(948 - (wide ? 640 : 500)) * p", "w": "=(wide ? 500 : 390) * p", "h": "=(wide ? 640 : 500) * p",
+              "visible": "=game.art == ''", "children": [
+              { "type": "rect", "radius": "=28 * p", "border": "=3 * p", "borderColor": "=alpha(lighten(sys.color, 0.2), 0.7)",
+                "gradient": { "angle": 160, "stops": [ "=mix(s1, sys.color, 0.45)", "=mix(bg, sys.color, 0.12) + ' 75%'", "=mix(bg, s1, 0.5)" ] },
+                "shadow": { "y": "=28 * p", "blur": "=60 * p", "color": "#000000cc" } },
+              { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=28 * p", "tint": "=sys.color", "opacity": 0.16 },
+              { "type": "rect", "x": "=36 * p", "y": "=36 * p", "w": "=(wide ? 428 : 318) * p", "h": "=18 * p", "radius": "=9 * p", "fill": "#ffffff1f" },
+              { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center",
+                "w": "=(wide ? 256 : 192) * p", "h": "=(wide ? 256 : 192) * p" },
+              { "type": "text", "x": "=32 * p", "w": "=((wide ? 500 : 390) - 64) * p", "y": "=(wide ? 420 : 330) * p", "h": "=(wide ? 180 : 140) * p", "align": "center", "valign": "middle",
+                "wrap": true, "maxLines": 3, "text": "{game.title}", "font": "pixel-medium", "size": "=(wide ? 52 : 42) * p", "lineHeight": "=(wide ? 56 : 46) * p", "color": "=ink" } ] },
             // the words: system · plays, the title huge, what it is, the numbers, achievements, the actions
-            { "type": "group", "x": "=M * p", "w": "=(DW - 2 * M - (game.art != '' ? cw + 64 : 0)) * p", "y": "=168 * p", "h": "=800 * p", "children": [
+            { "type": "group", "x": "=M * p", "w": "=(DW - 2 * M - (game.art != '' ? cw + 64 : (wide ? 564 : 454))) * p", "y": "=168 * p", "h": "=800 * p", "children": [
               { "type": "group", "layout": "row", "align": "center", "gap": "=16 * p", "y": 0, "h": "=44 * p", "children": [
                 { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "w": "=40 * p", "h": "=40 * p" },
                 { "type": "text", "text": "=upper(game.systemName)", "font": "inter-semibold", "size": "=30 * p", "spacing": "=2 * p", "color": "=ink2" },

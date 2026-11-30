@@ -1,0 +1,163 @@
+From 96260f928287db29f4d1b5d0901a72c1ebd3fdba Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:48:16 +0000
+Subject: [PATCH] BR-02: the Thor kernel's hash, and a tool for the packages'
+ missing .hash lines
+
+68 enabled external packages have no .hash, and Buildroot exempts a
+custom kernel tarball (BR_NO_CHECK_HASH_FOR = linux-7.2.tar.xz ...), so
+the Thor's kernel and most of its packages were built from whatever the
+server returned.
+
+- buildroot/patches/linux/linux.hash (BR2_GLOBAL_PATCH_DIR): the Thor
+  kernel's sha256, checked here against kernel.org's sha256sums.asc and
+  equal to board/thor/ROCKNIX's linux_sha256. A listed file is checked
+  even though it is in BR_NO_CHECK_HASH_FOR; the RG DS's v7.2.7.tar.gz
+  isn't listed and stays exempt.
+- tools/sync-rocknix-sm8550.sh rewrites that line with the pin.
+- tools/br-hashes.sh: verify-06.md's corrected script (appends only the
+  missing lines, so vita3k's git archive gets its line; no file for local
+  packages or ones with nothing to download; idempotent), as a tool.
+
+PARTIAL: the 68 packages' .hash files are NOT generated. They need one
+complete "make source-thor", and most sources are GitHub archives
+(github.com/<o>/<r>/archive/...), which this session's network proxy
+refuses (403). Run tools/br-hashes.sh thor on a machine that can
+download them, review, commit the .hash files, then set
+BR2_DOWNLOAD_FORCE_CHECK_HASHES=y in banana_thor_defconfig (BR-04's
+openabl v1.2.tar.gz line is needed too before legal-info passes).
+
+Test: new tools/tests/br-hashes.sh (a made-up show-info and dl dir: a
+new package, a package with a .hash missing one line, a local package,
+one with no downloads, a second run; and linux.hash vs board/thor/ROCKNIX
+and the defconfig's tarball). Fails before (no script, no linux.hash),
+passes after.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ buildroot/patches/linux/linux.hash |  5 ++++
+ tools/br-hashes.sh                 | 47 ++++++++++++++++++++++++++++++
+ tools/sync-rocknix-sm8550.sh       |  3 ++
+ tools/tests/br-hashes.sh           | 31 ++++++++++++++++++++
+ 4 files changed, 86 insertions(+)
+ create mode 100644 buildroot/patches/linux/linux.hash
+ create mode 100755 tools/br-hashes.sh
+ create mode 100644 tools/tests/br-hashes.sh
+
+diff --git a/buildroot/patches/linux/linux.hash b/buildroot/patches/linux/linux.hash
+new file mode 100644
+index 0000000..8ae5968
+--- /dev/null
++++ b/buildroot/patches/linux/linux.hash
+@@ -0,0 +1,5 @@
++# The AYN Thor's kernel tarball (banana_thor_defconfig's BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION). Buildroot exempts a
++# custom kernel tarball from the hash check unless a hash file lists it (BR-02); it reads this one beside its own
++# linux.hash (BR2_GLOBAL_PATCH_DIR). From https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc, the same as
++# board/thor/ROCKNIX's linux_sha256 (keep the two in step). The RG DS's tarball isn't listed and stays exempt.
++sha256  f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3  linux-7.2.tar.xz
+diff --git a/tools/br-hashes.sh b/tools/br-hashes.sh
+new file mode 100755
+index 0000000..9ae7bb7
+--- /dev/null
++++ b/tools/br-hashes.sh
+@@ -0,0 +1,47 @@
++#!/bin/sh
++# The .hash lines BananaOS's own Buildroot packages lack (BR-02), from what one complete "make source-<board>"
++# downloaded: for each package of buildroot/package that the board enables and that downloads something, a
++# "sha256  <hash>  <file>" line for every download its .hash doesn't list yet (appended; a new file gets a header).
++# Run again, it adds nothing. These are trust-on-first-download hashes: where upstream publishes checksums, compare.
++# Once "make source-<board>" no longer warns "no hash file", turn on BR2_DOWNLOAD_FORCE_CHECK_HASHES in its defconfig.
++#   tools/br-hashes.sh [board]        (default thor; downloads every source first: make source-<board>)
++# (tests: BR_HASHES_INFO=<show-info json> BR_HASHES_DL=<dl dir> BR_HASHES_PKG=<package dir> skip make)
++set -e
++HERE=$(cd "$(dirname "$0")/.." && pwd)
++BOARD=${1:-thor}
++PKG=${BR_HASHES_PKG:-$HERE/buildroot/package}
++INFO=${BR_HASHES_INFO:-}
++DL=${BR_HASHES_DL:-}
++if [ -z "$INFO" ]; then
++    make -C "$HERE" "source-$BOARD"
++    INFO=$(mktemp); trap 'rm -f "$INFO"' EXIT
++    make -s -C "$HERE/output/$BOARD" show-info | sed -n '/^{/p' > "$INFO"
++    DL=$(make -s -C "$HERE/output/$BOARD" printvars VARS=DL_DIR | sed 's/^DL_DIR=//')
++fi
++python3 -I - "$INFO" "$PKG" "$DL" <<'PY'
++import hashlib, json, os, sys
++info, ext, dl = sys.argv[1:4]
++d = json.load(open(info))
++for p in sorted(os.listdir(ext)):
++    if p not in d or d[p].get('version') == 'local' or not d[p].get('downloads'):
++        continue
++    hf = os.path.join(ext, p, p + '.hash')
++    have = set()
++    if os.path.exists(hf):
++        have = {l.split()[2] for l in open(hf) if not l.startswith('#') and len(l.split()) == 3}
++    new = []
++    for s in d[p]['downloads']:
++        if s['source'] in have:
++            continue
++        f = os.path.join(dl, d[p]['dl_dir'], s['source'])
++        with open(f, 'rb') as fh:
++            h = hashlib.sha256(fh.read()).hexdigest()
++        new.append('sha256  %s  %s' % (h, s['source']))
++        have.add(s['source'])
++    if new:
++        with open(hf, 'a') as o:
++            if not os.path.exists(hf) or os.path.getsize(hf) == 0:
++                o.write('# Locally computed after make source-<board> (tools/br-hashes.sh)\n')
++            o.write('\n'.join(new) + '\n')
++        print('%s: %d line(s)' % (p, len(new)))
++PY
+diff --git a/tools/sync-rocknix-sm8550.sh b/tools/sync-rocknix-sm8550.sh
+index 746219e..c1097c5 100755
+--- a/tools/sync-rocknix-sm8550.sh
++++ b/tools/sync-rocknix-sm8550.sh
+@@ -55,4 +55,7 @@ printf 'commit=%s\nlinux=%s\nlinux_sha256=%s\n' "$COMMIT" "$KVER" "$KSHA" > "$PI
+ # the defconfig's kernel tarball follows ROCKNIX's version
+ sed -i "s|^BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=.*|BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=\"https://cdn.kernel.org/pub/linux/kernel/v${KVER%%.*}.x/linux-$KVER.tar.xz\"|" \
+     "$HERE/buildroot/configs/banana_thor_defconfig"
++# ...and Buildroot checks it against this hash (it exempts a custom kernel tarball that no hash file lists: BR-02)
++H=$HERE/buildroot/patches/linux/linux.hash
++sed -i "s|^sha256  .*  linux-.*\.tar\.xz\$|sha256  $KSHA  linux-$KVER.tar.xz|" "$H"
+ echo "board/thor: ROCKNIX $COMMIT, Linux $KVER, $(ls "$B/linux-patches" | wc -l) patches, $(echo $DTS | wc -w) device-tree files"
+diff --git a/tools/tests/br-hashes.sh b/tools/tests/br-hashes.sh
+new file mode 100644
+index 0000000..6f7709c
+--- /dev/null
++++ b/tools/tests/br-hashes.sh
+@@ -0,0 +1,31 @@
++#!/bin/sh
++# tools/br-hashes.sh against a made-up show-info and download folder (BR-02): a line for each download a package's
++# .hash lacks, appended (an existing file keeps its lines: vita3k's git archive), none for local packages or ones with
++# nothing to download, nothing more on a second run; and the Thor kernel's hash file agrees with board/thor/ROCKNIX
++HERE=$(cd "$(dirname "$0")/../.." && pwd)
++T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; fail=0
++bad() { echo "FAIL br-hashes: $*"; fail=1; }
++mkdir -p "$T/pkg/newpkg" "$T/pkg/haspkg" "$T/pkg/localpkg" "$T/pkg/nodl" "$T/dl/newpkg" "$T/dl/haspkg"
++echo a > "$T/dl/newpkg/newpkg-1.tar.gz"; echo b > "$T/dl/newpkg/extra.zip"; echo c > "$T/dl/haspkg/haspkg-2.tar.gz"; echo d > "$T/dl/haspkg/git4.tar.gz"
++printf '# upstream\nsha256  %s  haspkg-2.tar.gz\n' "$(sha256sum "$T/dl/haspkg/haspkg-2.tar.gz" | cut -d' ' -f1)" > "$T/pkg/haspkg/haspkg.hash"
++cat > "$T/info.json" <<J
++{"newpkg": {"version": "1", "dl_dir": "newpkg", "downloads": [{"source": "newpkg-1.tar.gz"}, {"source": "extra.zip"}]},
++ "haspkg": {"version": "2", "dl_dir": "haspkg", "downloads": [{"source": "haspkg-2.tar.gz"}, {"source": "git4.tar.gz"}]},
++ "localpkg": {"version": "local", "dl_dir": "localpkg", "downloads": [{"source": "localpkg-local.tar.gz"}]},
++ "nodl": {"version": "1", "dl_dir": "nodl", "downloads": []}}
++J
++r() { BR_HASHES_INFO="$T/info.json" BR_HASHES_DL="$T/dl" BR_HASHES_PKG="$T/pkg" sh "$HERE/tools/br-hashes.sh" >/dev/null || bad "it failed"; }
++r
++grep -qx "sha256  $(sha256sum "$T/dl/newpkg/newpkg-1.tar.gz" | cut -d' ' -f1)  newpkg-1.tar.gz" "$T/pkg/newpkg/newpkg.hash" &&
++    grep -q '  extra.zip$' "$T/pkg/newpkg/newpkg.hash" && head -n 1 "$T/pkg/newpkg/newpkg.hash" | grep -q '^#' || bad "newpkg: $(cat "$T/pkg/newpkg/newpkg.hash")"
++[ "$(grep -c '^sha256' "$T/pkg/haspkg/haspkg.hash")" = 2 ] && grep -q '  git4.tar.gz$' "$T/pkg/haspkg/haspkg.hash" &&
++    grep -qx '# upstream' "$T/pkg/haspkg/haspkg.hash" || bad "a package with a .hash didn't get its missing line: $(cat "$T/pkg/haspkg/haspkg.hash")"
++[ -e "$T/pkg/localpkg/localpkg.hash" ] || [ -e "$T/pkg/nodl/nodl.hash" ] && bad "a hash file for a local package or one with no downloads"
++cp -r "$T/pkg" "$T/first"; r
++diff -r "$T/first" "$T/pkg" >/dev/null || bad "a second run changed the hash files"
++# the kernel: Buildroot's check needs the tarball listed; the same hash as the pin ROCKNIX's sync writes
++k=$(sed -n 's/^linux_sha256=//p' "$HERE/buildroot/board/thor/ROCKNIX"); v=$(sed -n 's/^linux=//p' "$HERE/buildroot/board/thor/ROCKNIX")
++grep -qx "sha256  $k  linux-$v.tar.xz" "$HERE/buildroot/patches/linux/linux.hash" 2>/dev/null || bad "linux.hash doesn't list linux-$v.tar.xz with board/thor/ROCKNIX's hash"
++grep -q "linux-$v.tar.xz\"" "$HERE/buildroot/configs/banana_thor_defconfig" || bad "the defconfig's kernel tarball isn't linux-$v.tar.xz"
++[ $fail = 0 ] && echo "br-hashes: all passed"
++exit $fail
+-- 
+2.43.0
+

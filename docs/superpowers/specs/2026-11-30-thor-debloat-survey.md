@@ -115,7 +115,7 @@ battery) except `ntfs` and `ntfs3` (0 users; loaded by automount just in case a 
 | `/storage/games-internal/roms/steam` | 19.8 GB | Steam's game library on internal storage (the card is `/storage/roms`): owner's, keep |
 | `/storage/pokedaisy` | 3.0 GB | owner's app |
 | `/storage/legcord` + `.config/legcord` | 1.0 GB | Discord (owner's app) |
-| test leftovers (other agents/sessions) | **~1.6 GB** | `rec14` 586 MB (raw .bgra frames), `artemis-bench` 286 MB, `artemis.prev` 277 MB, `artemis-bananaos-test` 261 MB, `artemis.bak-androidui` 28 MB, `.debug` 72 MB, `bxa` 11 MB, `rec` 0.3 MB, `.banana/banana-ui.before-*` 30 MB, `.banana/bak` 44 MB |
+| test leftovers (other agents/sessions) | **~1.26 GB** (`du -sh`) | `rec14` 586 MB (raw .bgra frames), `bxa` 189 MB, `artemis-bench` 140 MB, `artemis.prev` 135 MB, `artemis-bananaos-test` 128 MB, `.debug` 36 MB, `rec` 20 MB, `artemis.bak-androidui` 14 MB, `.banana/banana-ui.prev` / `.before-svg` / `.before-rescan` 16 MB; `.banana/bak` 44 MB is the owner's backups (kept). Earlier sizes here were busybox `du -s` 512-byte blocks read as KB |
 | card `/storage/roms` | 145 system folders | non-empty: gba 490, nds 480, pc 383, psvita 15, 3ds 5, ports 4, windows 3, n64 2, steam, psx, pico-8, dreamcast 1 each; the rest are the empty folders `create_game_dirs` makes |
 
 Played systems (playstats.tsv): nds, 3ds, gba, ports (PokeDaisy, Artemis), steam, n64, discord, apps.
@@ -175,7 +175,7 @@ analog_sticks_ledcontrol / gpu_overclock (Settings > Handheld), Bluetooth stack 
 
 ### F. Housekeeping (owner OK, not ROCKNIX)
 
-~1.6 GB of test leftovers in `/storage` (table in 2.5). `/storage` has 61 GB free, so it is tidiness only. Some belong
+~1.26 GB of test leftovers in `/storage` (table in 2.5). `/storage` has 61 GB free, so it is tidiness only. Some belong
 to other agents' Artemis/benchmark work and `/storage/stress` is in use by the running benchmark queue: delete only
 after each owner of the work says so (Q4).
 
@@ -201,7 +201,7 @@ Separately, **C1 (the menu's 26 fps at rest) is the largest single saving** and 
 1. **Go ahead with approach 1** (A1, A2, B1, B2, B3, B4), each as its own commit with a device check and an undo?
 2. **ROCKNIX install statistics** (stats.rocknix.org, once per boot): keep (helps ROCKNIX count Thor users) or turn off?
 3. **avahi / `SM8550.local`**: do you ever reach the Thor by name or browse it on the network? If not, turn it off.
-4. **Test leftovers** (~1.6 GB: rec14, artemis-bench, artemis.prev, artemis-bananaos-test, artemis.bak-androidui, .debug,
+4. **Test leftovers** (~1.26 GB: rec14, artemis-bench, artemis.prev, artemis-bananaos-test, artemis.bak-androidui, .debug,
    bxa, old banana-ui copies): delete, or keep some?
 5. **Empty ROM folders**: OK that ROCKNIX stops recreating its 145 system folders on the card at every boot (saves
    ~1.2 s; folders you already have stay; BananaOS would make a folder when needed)?
@@ -228,7 +228,8 @@ Separately, **C1 (the menu's 26 fps at rest) is the largest single saving** and 
 - Approach 1 approved: A1, A2, B1, B2, B3, B4, only while the overlay is active, EmulationStation's fallback untouched,
   each reversible (built as `banana-debloat`, plan doc above). ROCKNIX's install statistics: **off** (A3).
 - avahi stays. SSH: password login kept, no change. Test leftovers: delete after listing the exact paths, nothing
-  another agent uses today. The menu's 26 fps at rest (C1): its own later task.
+  another agent uses today. Deleted 2026-11-30 11:40 EST: rec14, rec, bxa, .debug, the three old banana-ui copies
+  (~836 MB); the four artemis-* folders wait for the coordinator. The menu's 26 fps at rest (C1): its own later task.
 
 ## 8. Pre-update check for the ROCKNIX update (Phase 4)
 

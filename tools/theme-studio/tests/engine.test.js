@@ -108,10 +108,14 @@ function png(w, h, rgb) {
     frame: B.cwrap("bt_frame", "number", ["number", "number"]), press: B.cwrap("bt_press", "number", ["number"]),
     touch: B.cwrap("bt_touch", "number", ["number", "number", "number", "number"]), view: B.cwrap("bt_view", "number", []),
     system: B.cwrap("bt_system", "number", []), pixels: B.cwrap("bt_pixels", "number", ["number"]),
+    screens: B.cwrap("bt_screens", "number", ["number", "number", "number", "number"]), board: B.cwrap("bt_board", null, ["string"]),
   };
 
-  for (const size of ["640x480", "1024x768"]) {
-    const [W, H] = size.split("x").map(Number);
+  // the RG DS's two sizes, and the AYN Thor's two screens (its 1440x1080 canvas staged in a 1920x1080 top and a
+  // 1240x1080 bottom, its board: Thor OLED's "home": "tabs" is on), as ui/tests/setup-thor.sh runs banana-ui
+  for (const size of ["640x480", "1024x768", "thor"]) {
+    const thor = size === "thor";
+    const [W, H] = thor ? [1440, 1080] : size.split("x").map(Number);
     const retried = new Set();
     for (let t = 0; t < THEMES.length; t++) {
       const file = THEMES[t];
@@ -120,6 +124,8 @@ function png(w, h, rgb) {
       const minute = Math.floor(Date.now() / 60000);
       // a fresh library for each, as each native run reads the fixture anew (Y stars a game)
       api.init(W, H, 0); api.host(-1, 0, 0, 1, 0); B.ccall("bt_online", null, ["number"], [0]);
+      api.board(thor ? "thor" : "");
+      if (thor) api.screens(1920, 1080, 1240, 1080);
       const dir = "/theme-" + path.basename(file, ".json");
       B.FS.mkdirTree(dir);
       B.FS.writeFile(dir + "/theme.json", fs.readFileSync(file));
@@ -150,19 +156,22 @@ function png(w, h, rgb) {
         if (fs.existsSync(bs) && fs.statSync(bs).isDirectory()) fs.cpSync(bs, path.join(nd, path.basename(bs)), { recursive: true });
       }
       execFileSync("sh", [path.join(UI, "tests/fixture.sh"), path.join(work, "fx")], { stdio: "ignore" });
-      spawnSync(NATIVE, ["--headless", path.join(nd, "out-"), "--size", size,
+      spawnSync(NATIVE, ["--headless", path.join(nd, "out-"), "--size", thor ? "1440x1080" : size].concat(thor ? ["--screens", "1920x1080,1240x1080"] : []).concat([
         "--assets", path.join(UI, "assets/rnds"), "--banana", path.join(UI, "assets/banana"),
         "--systems", path.join(ROOT, "system/rootfs/etc/banana/systems.conf"), "--roms", path.join(work, "fx/roms"),
-        "--data", path.join(work, "fx/data"), "--theme", path.join(nd, "theme.json"), "--script", SCRIPT], { encoding: "utf8" });
+        "--data", path.join(work, "fx/data"), "--theme", path.join(nd, "theme.json"), "--script", SCRIPT]),
+        { encoding: "utf8", env: Object.assign({}, process.env, { BANANA_BOARD: thor ? "thor" : "" }) });
       let worst = 0, where = "", rounding = 0;
       for (const shot of shots.trim().split("\n")) {
         for (const s of ["top", "bot"]) {
+          let diff = 0;
           const n = readPng(path.join(nd, "out-" + shot + "-" + s + ".png"));
           const w = Buffer.from(B.FS.readFile("/out/" + shot + "-" + s + ".rgb"));
+          if (w.length !== n.px.length) { diff = n.w * n.h; worst = Math.max(worst, diff); where = shot + "-" + s + ", " + n.w + "x" + n.h + " natively"; continue; }
           // a pixel off by more than TOL in a channel differs. The rest is rounding: the wasm build's FreeType (the
           // emscripten port) and libm (musl) aren't the native build's, and anti-aliased edges come out 1 or 2 levels
           // apart (a missing glyph or a moved element is off by far more)
-          let diff = 0;
+          diff = 0;
           for (let i = 0; i < n.px.length; i += 3) {
             const d = Math.max(Math.abs(n.px[i] - w[i]), Math.abs(n.px[i + 1] - w[i + 1]), Math.abs(n.px[i + 2] - w[i + 2]));
             if (d > TOL) diff++; else if (d) rounding++;
@@ -174,7 +183,8 @@ function png(w, h, rgb) {
         fs.mkdirSync(process.env.KEEP, { recursive: true });
         const shot = where.replace(/-(top|bot)$/, ""), stem = path.join(process.env.KEEP, path.basename(file, ".json") + "-" + size + "-" + shot);
         for (const s of ["top", "bot"]) {
-          fs.writeFileSync(stem + "-" + s + "-wasm.ppm", Buffer.concat([Buffer.from("P6 " + W + " " + H + " 255\n"), Buffer.from(B.FS.readFile("/out/" + shot + "-" + s + ".rgb"))]));
+          const n = readPng(path.join(nd, "out-" + shot + "-" + s + ".png"));
+          fs.writeFileSync(stem + "-" + s + "-wasm.ppm", Buffer.concat([Buffer.from("P6 " + n.w + " " + n.h + " 255\n"), Buffer.from(B.FS.readFile("/out/" + shot + "-" + s + ".rgb"))]));
           fs.copyFileSync(path.join(nd, "out-" + shot + "-" + s + ".png"), stem + "-" + s + "-native.png");
         }
       }

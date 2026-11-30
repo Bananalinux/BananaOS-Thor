@@ -43,17 +43,20 @@ Wi-Fi with Settings > Network > File sharing on); Settings > System > Updates > 
 system slot and checks it, A restarts into it. The version before stays on the card: Settings > System >
 Updates > Previous version restarts into it (on trial too, as below). Nothing on the data partition (games, saves, settings) is touched by either.
 
-The new version runs on trial: once its menu has come up it is kept. If its menu doesn't come up within 3 minutes,
-the handheld restarts by itself. After two boots that don't reach the menu, the third goes straight back to the
-version before (`banana/logs/updates.log` says so). This needs the new system's kernel to boot. If it never gets that
+The new version runs on trial: once its menu has come up it is kept (10 s after it appears, or at once when you
+switch off from it). If its menu doesn't come up within 3 minutes (3 more once the boot animation has started, for a
+big library), the handheld restarts by itself. After two boots that don't reach the menu, the third goes straight
+back to the version before (`banana/logs/updates.log` says so, and Settings shows it). A boot that hangs with a black
+screen counts too: hold Power until it is off, then power on again. Switching off cleanly once before the menu came
+(a slow first boot you gave up on) isn't counted. This needs the new system's kernel to boot. If it never gets that
 far (a black screen on every power-on), take the card to a computer and open its `BANANA-BOOT` partition:
 
 1. `banana-trial` (a text file) says which slot to go back to: `banana_from=a` or `banana_from=b`. Below, `<old>` is
    that letter and `<new>` the other one. (No `banana-trial`: `<old>` is the slot `DEFAULT` doesn't name.)
 2. In `extlinux/extlinux.conf`, change `DEFAULT <new>` to `DEFAULT <old>`.
 3. On the AYN Thor, `loader/entries/banana.conf` is the entry its bootloader starts. Change `/<new>/` to `/<old>/` in
-   the `linux` and `devicetree` lines, and `banana-root-<new>` to `banana-root-<old>` in the `options` line. If
-   `dtbs/` holds a device tree, copy the `.dtb` from the `<old>` folder over it.
+   the `linux` and `devicetree` lines, and `banana-root-<new>` to `banana-root-<old>` in the `options` line. (`dtbs/`
+   needs nothing: OpenABL uses the entry's own `devicetree`.)
 4. Delete `banana-trial` and `banana-trial.bak` (and `extlinux/fallback.conf`, if there), and eject the card
    properly before taking it out.
 

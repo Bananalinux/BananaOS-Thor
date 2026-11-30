@@ -131,6 +131,9 @@ def render(theme_text, script, size, assets=None):
     ensure_fixture()
     # "thor": the AYN Thor's two screens, its 1440x1080 canvas staged in them, and its board ("home": "tabs" on)
     env = {k: v for k, v in os.environ.items() if k != "BANANA_BOARD"}
+    # a theme that "extends" a shipped one (Peel: thor-oled) finds it as on the handheld (the card's themes, then the
+    # image's): here the repository's
+    env.setdefault("BANANA_THEMES", str(TEMPLATE_DIRS[0]))
     screens = []
     if size == "thor":
         size, screens, env["BANANA_BOARD"] = "1440x1080", ["--screens", "1920x1080,1240x1080"], "thor"

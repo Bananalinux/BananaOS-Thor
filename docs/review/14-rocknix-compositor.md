@@ -15,6 +15,30 @@ Sources read:
 
 Nothing was built or run for this plan. Line numbers are from the trees at the time of writing.
 
+## Status (phases 1 and 2, host-tested; nothing on a Thor yet)
+
+What was built and how it was tested is in `docs/review/09-compositor.md` ("Session mode and fixes" for phase 1,
+"Phase 2: ROCKNIX" for phase 2).
+
+| Plan item | Status |
+|---|---|
+| A1 requested output, A2 `--session`/`--socket`, A3 readiness, A4 control socket, A5 power and scale, A7 screencopy, A8 touch keeps focus, A9 `--ignore-input`, A11 stacked layout, A13 buffer headroom, A14 layer surfaces with no output, A17 `--log` | **done** (phase 1) |
+| A10 runtime rules | **done** without `span` (vertical-check's window across both panels: stage 4) |
+| A12 mode selection | **done** as `ctl mode WxH@Hz` / the bridge's `output X mode`; the chooser sets `system.display_mode`'s rate on the top output |
+| A15 lazy Xwayland | **done** for `--x11` in session mode; the chooser doesn't pass `--x11` (nothing on the frontend path uses X) |
+| A16 re-commit outputs after a VT/session change | **not done** |
+| **A6 sway-IPC bridge** (3e) | **done** (phase 2): `--sway-ipc $SWAYSOCK`, the whitelist in 09's table, tested with the real swaymsg for every script in 1c |
+| P7 of `19-gpu-stack.md`: wp_fifo_v1, wp_commit_timing_v1 | **done** (phase 2), in banana-wl's own `pacing.c`: wlroots 0.19 has **no** managers for them (19 is wrong there; they are wlroots 0.20's) |
+| 4a the package | **done**: `rocknix/packages/wayland/banana-wl/package.mk`, built against ROCKNIX's wlroots; meson detects 0001-plane-rotation's field in `struct wlr_output_state` (`BANANA_WLR_PLANE_ROTATION`, `banana-wl --version`) |
+| 4a tools | **done** behind `BANANA_COMPOSITOR=banana-wl` (default unchanged): `tools/rocknix-banana.sh` adds the package and `ADDITIONAL_PACKAGES`; `tools/rocknix-sideload.sh` takes a ROCKNIX-built banana-wl only (refuses others). `rocknix-register.py` untouched |
+| 4b chooser and drop-ins | **done**: `usr/libexec/banana/compositor` (in the banana-wl package), `sway.service.d/banana-wl.conf` (ExecStart, ExecStopPost counting failures), `bananasway.service.d/banana-wl.conf` (`compositor wait`). Differences: failures are counted from systemd's `SERVICE_RESULT` (any failure, not only at start; Steam's stop isn't one), so `start_banana.sh` is unchanged; the Thor's values are defaults the hardware profile's `HW_WL_*` can override |
+| 4b `start_banana.sh`/`run-rocknix`/`run-pc`/`start_mamegnw.sh` behind `COMP` (2c.3-2c.5) | **not done** (not banana-wl's files): under banana-wl their swaymsg calls go through the bridge and work |
+| 2c.1/2c.2 banana-ui reads outputs from Wayland, no sway IPC under banana-wl | **not done** (banana-ui): its sway calls work through the bridge |
+| 5a.1 host session test | **done**: `system/tests/banana-wl-test.sh` (session mode, pacing, the bridge) and `rocknix/tests/banana-wl-session.sh` (the chooser as sway.service runs it, ROCKNIX's scripts' swaymsg calls, Steam's stop, the fall-back) |
+| 5a.2 sway tests run under both compositors, 5a.3 CORE-01 wakeups, 5a.4 the real image under qemu, 5a.5 package checks in `thor.sh` | 5a.5 is in `banana-wl-session.sh` instead; the others **not done** |
+| 5b the Thor checklist | **to do**: 09's items 17-27 |
+| Stage | stage 1 and most of stage 2 are ready to try (opt-in); stage 3 (default on the Thor) waits for the checklist |
+
 ---
 
 ## 0. Summary

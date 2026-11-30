@@ -223,7 +223,12 @@ data_off() {
     sync
     grep -q " $DATAMNT " "$MOUNTS" 2>/dev/null || return 0
     umount $DATAMNT 2>/dev/null && return 0
-    _h=; for _p in /proc/[0-9]*; do ls -l $_p/fd 2>/dev/null | grep -q " $DATAMNT/" && _h="$_h $(cat $_p/comm 2>/dev/null)"; done
+    _h=
+    for _p in /proc/[0-9]*; do
+        for _f in $_p/fd/*; do
+            case $(readlink "$_f" 2>/dev/null) in "$DATAMNT"/*) _h="$_h $(cat $_p/comm 2>/dev/null)"; break ;; esac
+        done
+    done
     _l=$DATA/logs/updates.log
     echo "$(date '+%Y-%m-%d %H:%M:%S') slot: $DATAMNT is busy before the rollback's restart (held by:${_h:- ?}): trying again" >> $_l 2>/dev/null
     sync; sleep 1

@@ -108,8 +108,8 @@ other C program BananaOS builds for the image with its own Buildroot package, an
 - **Protocols.** wl_compositor 6, subcompositor, wl_shm, linux-dmabuf v5 and wl_drm (only when the renderer has
   dmabuf formats), linux-drm-syncobj (explicit sync, when both the renderer and the backend support timelines),
   presentation-time 2, viewporter, fractional-scale, single-pixel-buffer, xdg-output, xdg-shell 6, layer-shell 4,
-  virtual-keyboard, xdg-decoration, server-decoration, data-device, primary-selection, idle-inhibit, tearing-control
-  and content-type.
+  virtual-keyboard, xdg-decoration, server-decoration, data-device, primary-selection, idle-inhibit, tearing-control,
+  content-type, and (phase 2, `pacing.c`) fifo-v1 and commit-timing-v1.
   - Idle-inhibit is accepted. There is no idle in the compositor to inhibit, which is the same as before (sway had
     no idle configured).
   - Tearing-control: when the focused window on an output asks for `async` presentation (for example Mesa's Vulkan
@@ -370,6 +370,256 @@ The control socket and the readiness code add no timers. A listening socket cost
 - Readiness under real systemd.
 - ROCKNIX's patched wlroots (`0001-plane-rotation`) with banana-wl.
 
+## Phase 2: ROCKNIX
+
+Phase 2 of `docs/review/14-rocknix-compositor.md`: frame pacing for Vulkan clients, the sway-IPC bridge (plan A6), the
+ROCKNIX package with the chooser and the `sway.service` drop-in (plan section 4), and a host test of the session as
+ROCKNIX would run it. **Nothing here changes what a ROCKNIX image does by default**: the package only goes in with
+`BANANA_COMPOSITOR=banana-wl tools/rocknix-banana.sh ...`, and even then ROCKNIX's setting `banana.compositor`
+decides at run time, with sway as the default until the Thor checklist below has passed.
+
+### Frame pacing: wp_fifo_v1 and wp_commit_timing_v1
+
+`docs/review/19-gpu-stack.md` (P7) says wlroots 0.19 has managers for both. **It does not**: wlroots 0.19.2's headers
+(and 0.19.3's, ROCKNIX's) have no `wlr_fifo_v1.h` or `wlr_commit_timing_v1.h`; they came with wlroots 0.20. banana-wl
+therefore carries its own, `system/banana-wl/pacing.c` (about 400 lines), built on what wlroots 0.19 does have:
+
+- A content update held back is a locked pending state (`wlr_surface_lock_pending`). wlroots caches it and applies
+  it, in order, when the lock goes (`wlr_surface_unlock_cached`). The requests' double-buffered state is a
+  `wlr_surface_synced`, so it travels with the commit it belongs to through wlroots' cache.
+- **wp_fifo_v1**: an update with `set_barrier`, once applied, sets the surface's barrier. banana-wl clears it at the
+  next refresh of the output the surface is on: `pacing_output_frame`, called from the output's frame event after
+  the frame is committed (the latching point). An update with `wait_barrier` is held while there is a barrier (or an
+  earlier update is held) and let go at that refresh: one update per refresh. A frame is scheduled when an update is
+  held, so a client that sends nothing new to draw still gets its refresh.
+- As the protocol allows, the constraint is ignored for a surface that is on no output that is on (hidden behind
+  another window, or its panel off), and everything held is let go when an output is powered off or goes away. A
+  client never waits on a dark panel. Updates of a synchronized subsurface are not held (the protocol says so).
+- **wp_commit_timing_v1**: an update with a timestamp (CLOCK_MONOTONIC, wlroots 0.19's presentation clock) is held
+  until one refresh period before it (the surface's output's period, else 60 Hz). It is drawn in the next frame and
+  shown at the refresh after: at the time or just after, never before. An update already due is applied at once. One
+  `wl_event_loop` timer per held update, none while nothing is held, so the idle cost stays zero.
+- The protocols' errors are raised: a second fifo or timer for a surface, a second timestamp before a commit, a
+  `tv_nsec` of a second or more, requests after the surface is gone.
+- meson builds `pacing.c` when wayland-protocols has the two XML files (1.38 and later; Buildroot 2026.02 and
+  ROCKNIX's 1.49 have them) and says so with a warning otherwise.
+- When banana-wl moves to wlroots 0.20, `pacing.c` should be replaced by `wlr_fifo_manager_v1_create` and
+  `wlr_commit_timing_manager_v1_create`.
+
+Mesa's own use of the two protocols (`wsi_common_wayland.c`) was not run here: the host has no Vulkan Wayland driver.
+The test client below speaks the protocols the way the WSI does (set_barrier + wait_barrier on every present).
+
+### The sway-IPC bridge (`--sway-ipc PATH`)
+
+banana-wl listens on PATH (ROCKNIX: `$SWAYSOCK`, `/var/run/0-runtime-dir/sway-ipc.0.sock`), mode 0600 like sway's, with
+i3's framing (`i3-ipc`, the length and the type as u32 in the machine's order). The real `swaymsg` works against it,
+and banana-wl sets `SWAYSOCK` for the programs it starts. It is a whitelist mapped onto the control socket's
+functions; everything else answers `{"success":false,"error":"not supported by banana-wl: ..."}`, and each distinct
+unsupported command is logged once (`sway IPC: not supported: ...`). That log is the list of what to add after a
+ROCKNIX bump.
+
+| sway message | banana-wl |
+|---|---|
+| `get_outputs` | sway's fields: `name`, `active`, `power`/`dpms`, `focused` (the focused window's output, else the top one), `rect`, `transform` (`normal`, `90`...), `scale`, `current_mode{width,height,refresh}`, `modes`, `current_workspace`, `make`/`model`/`serial`. Order: top, bottom, others |
+| `get_tree` | root, an `output` node per output, one `workspace` each, a `con` per window: `id` (the control socket's window id), `pid`, `app_id`, `name`, `rect`, `focused`, `visible` (top of its output's stack), `fullscreen_mode: 1`, `shell`; Xwayland windows with `window` and `window_properties` |
+| `get_workspaces` | one per output: `1` on the top output, `2` on the bottom one, `visible: true`, `output`, `focused` |
+| `get_inputs`, `get_seats` | keyboards, pointers and touchscreens with sway's `identifier` (`vendor:product:name`), `type`, `libinput.send_events` |
+| `get_version` | `variant: "banana-wl"`, major 1, minor 11 (banana-ui and scripts can tell the compositors apart) |
+| `get_marks`, `get_binding_modes`, `get_binding_state`, `get_config`, `get_bar_config`, `send_tick` | empty answers |
+| `subscribe` | `output` (any output change), `window` (`new`, `close`, `focus`, with the container), `workspace` (never sent), `shutdown`; an unknown event name: `success: false` and none subscribed, as sway does |
+| `output <name\|*> power\|dpms on\|off\|toggle` | the control socket's `power` (fake suspend, start_banana.sh, the touchscreen keyboard, vertical-check) |
+| `output <name> scale S` | `scale` (runemu.sh's scan-out scaling and `scanout_reset`) |
+| `output <name> transform T [clockwise\|anticlockwise]` | the turn, committed (vertical-check on other devices) |
+| `output <name> mode WxH[@R]` | `mode` |
+| `output <name> pos X Y` | accepted when the output is already there (the Thor's `DSI-2 0 0`, `DSI-1 340 1080`); elsewhere refused: the layout is banana-wl's |
+| `output ... bg/allow_tearing/max_render_time/adaptive_sync/...`, `enable` | nothing to do (enable of an output left off: refused) |
+| `input <id> events enabled\|disabled` | the control socket's `touch` (a touchscreen); for a device not there yet it is kept, as sway keeps an input's configuration |
+| `input <id> map_to_output <name>` | that touchscreen to that output (before `--touch-top/--touch-bottom`) |
+| `[criteria] focus` | raised and focused (banana-ui's `sdlRaise`/`sdlRestore`) |
+| `[criteria] fullscreen ...` | nothing to do: every window is full screen (sway_fullscreen, PortMaster) |
+| `[criteria] move [window\|container] [to] output N` / `... workspace N` | the window pinned to that output (before every rule: lowerdeck's, banana-ui's handleSdl) |
+| `for_window [title\|app_id\|class=...] move ... output N[, fullscreen enable]` | a rule (`ctl rule add`): start_banana.sh's, mame-gnw's; `fullscreen` alone: nothing to do |
+| `focus output N`, `seat ...` (`hide_cursor`, `fallback`, `attach`, `cursor`) | nothing to do (one seat, no cursor drawn, new windows on the top output) |
+| `exec CMD`, `exec_always CMD` | `/bin/sh -c CMD` in a session of its own |
+| `exit` | the session ends, status 0 |
+| `nop` | nothing |
+
+Criteria: `con_id`, `pid`, `app_id`, `class`, `title`, ANDed. sway's PCRE regexes are compiled as POSIX extended
+ones; a leading `(?i)` (start_banana.sh's) makes them case-blind. Commands are split on `;` (each group with its own
+criteria) and `,` as sway does, except that `for_window` takes the rest of its `;` group, commas included (as in a
+sway config). Each command gets its own entry in the reply, so `swaymsg` exits 2 when one of them is refused.
+
+Not supported, so `success: false` (and the effect under banana-wl): `reload`, `workspace`, `floating`, `resize`,
+`border`, `move absolute position` (vertical-check's span across both panels: vertical cores stay on the top panel),
+`input ... calibration_matrix`, criteria with `con_mark`, `workspace`, `shell` and the like, and `for_window` with
+anything but one title, app_id or class criterion. Seen from ROCKNIX's scripts in the plan's list, only vertical-check
+loses something (the span, plan stage 4).
+
+### ROCKNIX's patched wlroots
+
+ROCKNIX's `projects/ROCKNIX/packages/wayland/lib/wlroots` is 0.19.3 with two patches. `0001-plane-rotation` changes
+the **public** header `include/wlr/types/wlr_output.h`: `struct wlr_output_state` gets `enum wl_output_transform
+buffer_transform` after `buffer_dst_box` (before `tearing_page_flip`), and `struct wlr_output` gets
+`bool offload_transform_failed` after `data`. banana-wl puts `struct wlr_output_state` on its stack and reads
+`tearing_page_flip`, so a banana-wl compiled against plain headers would corrupt memory on ROCKNIX's library.
+`0006-scene-fullscreen-fractional-scale-hint` only changes `types/scene/surface.c`, so banana-wl gets runemu's scale
+hint through wlroots' scene without doing anything.
+
+- `meson.build` checks for the field (`cc.has_member('struct wlr_output_state', 'buffer_transform')`) and builds with
+  `BANANA_WLR_PLANE_ROTATION` when it is there. The code compiles either way: with the field, the log says by how much
+  the plane turns a scanned-out buffer (`direct scan-out on (the plane turns it 90)`).
+- `banana-wl --version` (and the log's first line in session mode) says `built against ROCKNIX's wlroots (plane
+  rotation)`. `tools/rocknix-sideload.sh` refuses a banana-wl without that string.
+- The plane rotation needs `output->transform` set: ROCKNIX's patch offloads the turn sway's config asks for. So
+  banana-wl must still be given the panels' turns (`--rotate-top "$WLR_CON_TRANSFORM" --rotate-bottom 90`, as the
+  chooser does). (Checklist item 17 said otherwise before; it is corrected.)
+
+### The ROCKNIX package, the chooser and the drop-ins
+
+| File | What |
+|---|---|
+| `rocknix/packages/wayland/banana-wl/package.mk` | `PKG_TOOLCHAIN="meson"`, `PKG_DEPENDS_TARGET` with ROCKNIX's `wlroots` (and `grim`); `unpack` copies `sources/banana-wl` (system/banana-wl, put there by the tool); installs `/usr/bin/banana-wl` and `/usr/libexec/banana/compositor`; ROCKNIX's build installs `system.d/` |
+| `rocknix/packages/wayland/banana-wl/sources/compositor` | the chooser (bash: ROCKNIX's `get_setting`) |
+| `rocknix/packages/wayland/banana-wl/system.d/sway.service.d/banana-wl.conf` | `ExecStart=/usr/libexec/banana/compositor`, `ExecStopPost=-/usr/libexec/banana/compositor stopped`; sway.service's `ExecStartPre=-/usr/lib/sway/sway-config`, environment files, `XDG_RUNTIME_DIR`, `MemoryLow`, `OOMScoreAdjust` and `Restart=always` stay |
+| `rocknix/packages/wayland/banana-wl/system.d/bananasway.service.d/banana-wl.conf` | `ExecStartPre=-/usr/libexec/banana/compositor wait` |
+
+**The chooser** (`compositor`, sway.service's ExecStart):
+- **banana-wl** when `banana.compositor` is `banana-wl`, the board is `thor` (`/run/banana/board`, written by
+  rocknix-device; the chooser runs it when the file isn't there yet), the frontend is BananaOS's menu
+  (`banana.frontend` isn't 0), banana-wl is installed, and it hasn't failed 3 times this boot. Otherwise
+  `/usr/bin/sway.sh`, exactly as ROCKNIX starts it; the reason is logged (`logger -t banana-compositor`).
+- It writes `/run/banana/compositor` (`banana-wl` or `sway`) for start_banana.sh's later use (plan 2c.3).
+- banana-wl gets: `--session --socket wayland-1 --sway-ipc $SWAYSOCK --top $WLR_CON --bottom <the second of
+  SDL_VIDEO_DISPLAY_PRIORITY> --rotate-top $WLR_CON_TRANSFORM --rotate-bottom 90 --touch-top 0:0:top_touchscreen
+  --touch-bottom 0:0:bottom_touchscreen --ignore-input 4660:22136:InputPlumber_Keyboard --log /var/log/banana-wl.log`.
+  These are the values ROCKNIX's `111-sway-init` uses for the Thor, from the unit's environment (095-sway).
+  `HW_WL_ROTATE`, `HW_WL_TOUCH_TOP`, `HW_WL_TOUCH_BOTTOM` and `HW_WL_IGNORE_INPUT` in `/run/banana/hw.conf` override
+  them. rocknix/'s `hw-thor.conf` doesn't have them yet, and the defaults are the Thor's.
+- `system.display_mode` (a refresh rate) is set on the top output once it is up (`ctl mode top WxH@R`, run as the
+  session's program).
+- Like sway.sh it starts a session bus when `$XDG_RUNTIME_DIR/bus` is missing (mako's notifications) and exports
+  `WLR_LIBINPUT_NO_DEVICES=1`, `WAYLAND_DISPLAY=wayland-1` and `SWAYSOCK`.
+- **Failures** are counted by the unit's ExecStopPost (`compositor stopped`) from systemd's `SERVICE_RESULT`:
+  - Anything but `success` while banana-wl was the choice counts: a crash, `kill -9`, status 125.
+  - A stop that was asked for (`systemctl stop sway`, which is Steam's; `swaymsg exit`) is `success` and does not
+    count.
+  - The third failure in a boot (`/run/banana/compositor-fails`, on tmpfs) gives sway until the next boot.
+  - Differences from the plan's sketch: no counter clearing in start_banana.sh (so start_banana.sh is unchanged), and
+    every failure counts, not only one at start. Three crashes at any time in a boot fall back, which is checklist
+    item 10's `kill -9` three times.
+- `compositor wait` (bananasway's ExecStartPre) waits up to 10 s for `wayland-1` and, under banana-wl, for `ctl ping`.
+
+**The tools** (small diffs, the default unchanged):
+- `tools/rocknix-banana.sh`: with `BANANA_COMPOSITOR=banana-wl` it copies the package and `system/banana-wl` (without
+  `build*`) to `projects/ROCKNIX/packages/wayland/banana-wl` and adds `banana-wl` to the device's
+  `ADDITIONAL_PACKAGES`. Without it, it removes both if an earlier run put them there. tools/rocknix-register.py is
+  untouched.
+- `tools/rocknix-sideload.sh`: with `BANANA_COMPOSITOR=banana-wl BANANA_WL_BIN=<banana-wl from a ROCKNIX build>` it
+  stages that binary and the chooser into `/storage/.banana/bin` (outside the overlay, so sway.service never depends
+  on banana-root.service). It installs the two drop-ins in `/storage/.config/system.d` with the paths rewritten, and
+  `uninstall` removes them. It refuses a binary that isn't aarch64 or wasn't built against ROCKNIX's wlroots (plan
+  4a). Without the variable nothing changes, and an install removes the drop-ins an earlier one put there.
+
+### How phase 2 was tested (host, x86_64)
+
+Three builds, each through the whole `system/tests/banana-wl-test.sh`, which now includes the pacing, the bridge and
+the ROCKNIX session: release; ASan + UBSan (no report); and release against **ROCKNIX's wlroots**, meaning wlroots
+0.19.2 with ROCKNIX's two patches applied (both apply cleanly) and installed in a private prefix. meson reports the
+field there (`has member buffer_transform: YES`) and `--version` says so. All three print "all passed", and `rocknix/tests/run.sh` still passes.
+
+**A wlroots 0.19.2 bug that makes host runs crash now and then.** wlroots 0.19.2's shm allocator (the one used with
+the pixman renderer and the headless backend, so only on the host) frees swapchain buffers without
+`wlr_buffer_finish`, so the scene's damage ring keeps listeners on freed buffers. After an output's mode or power
+changes, banana-wl can crash in `wlr_backend_destroy` at exit (seen as `status 139 after quit`, in 2 of about 10 runs here).
+valgrind shows it with phase 1's code alone (`ctl mode` → swapchain reallocated). wlroots 0.19.3, ROCKNIX's version,
+has the fix (`render/allocator/shm.c` calls `wlr_buffer_finish`). The runs above use 0.19.2 with that one line added
+(`LD_LIBRARY_PATH` in front of the shared prefix). The Thor uses the GBM allocator, which always had it. The
+Buildroot image's wlroots is 0.19.2 too, but GLES2 with GBM, so it is unaffected. With the fixed library, valgrind
+reports **0 errors and 0 bytes lost** over a session with menu windows, power/scale/mode changes, grim, the bridge
+(get_tree, for_window, move, subscribe, exit) and the pacing client.
+
+New cases:
+
+- **Pacing** (`system/banana-wl/tests/pacing-probe.c`):
+  - Both globals are offered.
+  - 30 FIFO updates sent at once (each with set_barrier, wait_barrier and a frame callback) go in one per refresh:
+    30 updates in about 470 ms at the headless 60 Hz, at 30 different frame times. Without the requests: 1 frame,
+    0 ms.
+  - An update timed 300 ms ahead is drawn after about 285 ms (one refresh before, shown at about 300). One timed in
+    the past is drawn at the next frame (about 16 ms).
+  - The three protocol errors come with the right interface and code.
+  - A build with the lock or the timer taken out fails the test.
+- **The bridge**, with Ubuntu's `swaymsg` 1.9 and `jq`, for every command the plan lists:
+  - start_banana.sh's three `for_window` rules (the RetroArch one with `(?i)` becomes a rule), its
+    `get_outputs | jq` transform and power check, its `input ... events enabled`.
+  - A game with app_id `retroarch` asking for the bottom output lands on top (the rule).
+  - `sway_fullscreen`'s `[app_id=...] fullscreen enable`.
+  - banana-ui's `[pid=N title="^banana-ui top$"] fullscreen enable, focus` and `[con_id=N] focus` (raise and focus
+    both ways).
+  - runemu.sh's `eval "$(swaymsg -t get_outputs | jq ...)"` (focused output, mode, transform, the other active
+    one) and 001-functions' `scanout_output_size` jq.
+  - `output X scale 1.5` (the top output becomes 1280x720 and the game is configured to it), then `scale 1`.
+  - Fake suspend's `output * power off/on`.
+  - rocknix-screenshot's `get_tree | jq` geometry, then `grim -g` gives a 1920x1080 PNG.
+  - mako-notify's focused `app_id`.
+  - vertical-check's Thor lines:
+    - `output ... pos 0 0, output ... power on pos 340 1080` → `[true,true]`;
+    - the window chain → `[false,true,false,true,false]` (floating, resize and move absolute refused; fullscreen
+      and move to output done);
+    - its `input` line.
+  - Steam's `seat seat1 fallback true/false` and runemu's `seat * hide_cursor`.
+  - rocknix-touchscreen-keyboard's unfocused output and `output ... power on`.
+  - sway-touch's `get_inputs` and `input ... map_to_output`.
+  - `get_workspaces`.
+  - `[app_id=...] move container to output`, then `[con_id=...] move container to workspace "1"`.
+  - mame-gnw's `for_window [title=".*\[GAME\].*Screen 1"] move window to output ..., fullscreen enable` (a later
+    window lands on the bottom output).
+  - `subscribe ["output"]` (an event on `ctl power`), `subscribe ["window"]` (a `close` event with the container's
+    name), and `subscribe ["binding"]` refused.
+  - `exec` runs.
+  - `reload` refused twice and logged once.
+  - `exit`: status 0, the socket gone.
+- **The session as ROCKNIX runs it** (`rocknix/tests/banana-wl-session.sh`, run by banana-wl-test.sh with its
+  banana-wl and test window; without them only the static part runs):
+  - Static part:
+    - The chooser parses.
+    - The drop-ins have the lines above and no `ExecStartPre` override.
+    - `tools/rocknix-banana.sh` on a made-up checkout puts the package (with `sources/banana-wl/meson.build`,
+      `pacing.c`, the chooser and both drop-ins) and one `banana-wl` in `ADDITIONAL_PACKAGES` only with
+      `BANANA_COMPOSITOR=banana-wl`. A second run doesn't add it twice, and a run without it takes both out again
+      and leaves `banana-frontend`.
+  - Session part, the chooser run as the unit runs it (095-sway's `WLR_CON`, `WLR_CON_TRANSFORM`,
+    `SDL_VIDEO_DISPLAY_PRIORITY`, a fake `get_setting`, two headless outputs sized like the panels, the bottom one
+    1080x1240 turned 90):
+    - The setting unset starts the sway stand-in.
+    - `banana.compositor=banana-wl` starts banana-wl:
+      - the bottom output is `x=340 y=1080 w=1240 h=1080 transform=90`;
+      - `$SWAYSOCK` is there;
+      - the log has the version line;
+      - InputPlumber's keyboard is left out.
+    - start_banana.sh's swaymsg lines work, and the menu stand-in's two windows are on their panels.
+    - runemu's scaling (`scale 1.5`) puts the game stand-in at 1280x720 on top, focused.
+    - The screenshot geometry, mako, the keyboard's output and Steam's seat lines work.
+    - Fake suspend works, and the game's end brings scale 1.
+  - Steam's stop (SIGTERM, status 0, `SERVICE_RESULT=success`) isn't counted, and the next start is banana-wl
+    again.
+  - `kill -9`, `kill -9` and a banana-wl that can't come up (`WLR_BACKENDS=bogus`: status 125) count 1, 2 and 3.
+    The next start is sway, logged as "banana-wl failed 3 times this boot", and sway's own end isn't counted.
+  - `banana.frontend=0` and another board (`rgds`) get sway.
+  - The whole part takes about 4 s.
+  - A chooser with the threshold at 4 and every stop counted fails it.
+
+**Not tested on the host** (the Thor checklist's phase 2 items, 18 to 27, at the end):
+- Mesa's WSI with the pacing protocols.
+- The pacing with a tearing client.
+- Real systemd (ExecStopPost's variables were given by hand).
+- ROCKNIX's real `sway-config`, `001-functions` and `start_banana.sh` (the scripts' swaymsg lines were run as
+  written, from a copy).
+- The cross build in ROCKNIX's tree (`make docker-SM8550` with `BANANA_COMPOSITOR=banana-wl`).
+- The sideload with a real ROCKNIX-built binary.
+- `WLR_OUTPUT_ROTATE_PLANE=1` (headless has no planes).
+- The drop-ins' effect on the real units.
+
 ## Limitations and things to watch
 
 1. **Direct scan-out on the Thor's turned panels.** wlroots only scans out a buffer whose `wl_surface` buffer
@@ -478,8 +728,9 @@ handheld, after each step, look at `/data/banana/logs/run-wayland.log`:
     (`systemctl stop sway`), run:
     `XDG_RUNTIME_DIR=/var/run/0-runtime-dir banana-wl --session --socket wayland-1 --top DSI-2 --bottom DSI-1
     --rotate-bottom 90 --touch-top 0:0:top_touchscreen --touch-bottom 0:0:bottom_touchscreen
-    --ignore-input 4660:22136:InputPlumber_Keyboard --log /var/log/banana-wl.log &`. ROCKNIX's top panel is
-    already turned by its wlroots patch: add `--rotate-top` only if it shows sideways. Then start banana-ui with
+    --ignore-input 4660:22136:InputPlumber_Keyboard --log /var/log/banana-wl.log &`, plus `--rotate-top
+    "$WLR_CON_TRANSFORM"` (ROCKNIX's wlroots patch only moves the turn the compositor asks for onto the display's
+    plane: see "ROCKNIX's patched wlroots" in phase 2). Phase 2's chooser does all of this: item 19. Then start banana-ui with
     `BANANA_DISPLAY=sdl SDL_VIDEODRIVER=wayland WAYLAND_DISPLAY=wayland-1`. Check:
     - Both of banana-ui's windows are on their panels. `banana-ui bottom` is on DSI-1 (`ctl windows`).
     - A RetroArch game with the game panel: tapping the panel doesn't pause RetroArch, and the pad still reaches it
@@ -488,3 +739,41 @@ handheld, after each step, look at `/data/banana/logs/run-wayland.log`:
     - The quick menu's sheet and its picture (grim) work.
     - `banana-wl ctl power '*' off` and `on` blank and restore both panels, with the windows in place.
     - `systemctl start sway` afterwards brings the normal session back.
+
+### Phase 2 additions (ROCKNIX: the package, the chooser, the bridge, frame pacing)
+
+Build with `BANANA_COMPOSITOR=banana-wl tools/rocknix-banana.sh rocknix SM8550` and `make docker-SM8550`, or
+sideload with `BANANA_COMPOSITOR=banana-wl BANANA_WL_BIN=<the build's install_pkg/banana-wl-*/usr/bin/banana-wl>`.
+Then:
+
+18. **The build.** `banana-wl --version` says `built against ROCKNIX's wlroots (plane rotation)` and `frame pacing`.
+    With the setting unset, `cat /run/banana/compositor` says `sway` and everything is as before (no regression).
+19. **Switch.** `set_setting banana.compositor banana-wl; systemctl restart sway`. Check:
+    - `/run/banana/compositor` says `banana-wl`;
+    - `journalctl -t banana-compositor` shows the command line;
+    - `/var/log/banana-wl.log` starts with the version line, then `sway IPC on /var/run/0-runtime-dir/sway-ipc.0.sock`,
+      `ignored InputPlumber_Keyboard`, and both outputs turned;
+    - bananasway came up after `compositor wait`.
+20. **Plane rotation.** With `DEVICE_PLANE_ROTATION` on (sway-config's `WLR_OUTPUT_ROTATE_PLANE=1` in
+    `/run/sway/sway-daemon.conf`), a full-screen game logs `direct scan-out on (the plane turns it 90)` on DSI-2.
+    `/sys/kernel/debug/dri/0/state` shows the plane with `rotation=rotate-90` and the client's framebuffer. If the
+    panels are sideways, report the `transform` and `--rotate-*` values from the log.
+21. **ROCKNIX's scripts through the bridge.** `grep 'sway IPC: not supported' /var/log/banana-wl.log` after a session
+    of play: each line is a script ROCKNIX runs that banana-wl answers `false`. Report them. Expected: vertical-check's
+    window chain (only with a vertical core) and nothing else.
+22. **Scan-out scaling (runemu.sh).** A game with `rocknix.scaling.*` below panel size:
+    - `swaymsg -t get_outputs` (through the bridge) shows the scale while it runs, and 1 after;
+    - `/run/rocknix/fullscreen-scale-hint` is written;
+    - the DPU state shows the plane scaling.
+23. **Frame pacing.** A Vulkan game in FIFO (a PPSSPP or Dolphin game with vsync on): the overlay's frame time (or
+    `MESA_VK_WSI_DEBUG`/`TU_DEBUG` traces) steady at the refresh. With `WAYLAND_DEBUG=1` on the game,
+    `wp_fifo_v1@...set_barrier` and `wait_barrier` appear on its commits. Compare with sway (no fifo there):
+    frame-time variance and input latency.
+24. **The screenshot hotkey** in a non-RetroArch game writes `/storage/roms/screenshots/*.png` of the game's window.
+    mako's toasts (brightness, volume) show on the top panel.
+25. **Steam**: the tile, then quit Steam. The menu comes back under banana-wl, and `/run/banana/compositor-fails` was
+    not written.
+26. **Fall-back**: `kill -9 $(pidof banana-wl)` three times, waiting for the menu each time. After the third, sway
+    runs, and `journalctl -t banana-compositor` says "failed 3 times this boot". A reboot brings banana-wl back.
+27. **Sideload's drop-ins**: after `tools/rocknix-sideload.sh uninstall`,
+    `/storage/.config/system.d/sway.service.d/banana-wl.conf` is gone and sway starts as ROCKNIX ships it.

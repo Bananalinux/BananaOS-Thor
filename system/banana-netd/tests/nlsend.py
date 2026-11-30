@@ -3,6 +3,8 @@
 # sent to the daemon's datagram socket.
 #   nlsend.py <socket> newlink|dellink <ifname> <index>
 #   nlsend.py <socket> newaddr|deladdr <ifname> <index> <a.b.c.d>
+# <socket> netlink:<port>: sent as a real netlink unicast from this (non-kernel) process instead, to that port: a
+# forged message, which the daemon must drop.
 import socket, struct, sys
 
 RTM = dict(newlink=16, dellink=17, newaddr=20, deladdr=21)
@@ -18,5 +20,9 @@ else:
     ip = socket.inet_aton(sys.argv[5])
     body = struct.pack('=BBBBI', socket.AF_INET, 24, 0, 0, index) + rta(1, ip) + rta(2, ip) + rta(3, name + b'\0')  # IFA_ADDRESS, IFA_LOCAL, IFA_LABEL
 msg = struct.pack('=IHHII', 16 + len(body), RTM[kind], 0, 0, 0) + body
-s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-s.sendto(msg, sockp)
+if sockp.startswith('netlink:'):
+    s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 0)	# NETLINK_ROUTE
+    s.sendto(msg, (int(sockp[8:]), 0))
+else:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    s.sendto(msg, sockp)

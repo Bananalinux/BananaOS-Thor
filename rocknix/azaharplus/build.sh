@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# BananaOS's AzaharPlus for the AYN Thor: AzaharPlus (GPL-2.0-or-later, the Azahar 3DS emulator fork that loads every
+# BananaOS's AzaharPlus for the AYN Thor: AzaharPlus (GPL-3.0-or-later, the Azahar 3DS emulator fork that loads every
 # game file a Citra fork loads) at the release in upstream.conf, with this folder's patches/ on top (ROCKNIX's own
 # azahar-sa patches, fitted), cross-built for the Thor's aarch64 ROCKNIX against an Arch Linux ARM sysroot and bundled
 # with the libraries ROCKNIX lacks (README.md says why and what).
@@ -131,7 +131,7 @@ bundle() {
     mkdir -p "$BUNDLE/share"
     install -m 0644 "$SRC/LICENSE.txt" "$BUNDLE/share/LICENSE"
     {
-        echo "BananaOS AzaharPlus for the AYN Thor (GPL-2.0-or-later, as upstream: share/LICENSE)"
+        echo "BananaOS AzaharPlus for the AYN Thor (GPL-3.0-or-later, as upstream: share/LICENSE)"
         echo "upstream: AzaharPlus $AZAHARPLUS_VERSION ($AZAHARPLUS_URL, sha256 $AZAHARPLUS_SHA256, commit $AZAHARPLUS_COMMIT)"
         echo "source: BananaOS-Thor rocknix/azaharplus (build.sh, patches/), built from $(G rev-parse HEAD)"
         echo "patches:"

@@ -113,13 +113,14 @@ mem() {
     mt=$((mt / 1024)); ma=$((ma / 1024)); su=$(((st - sf) / 1024)); st=$((st / 1024))
 }
 vms() { v=$(sed -n "s/^$1 //p" "$PROC/vmstat" 2>/dev/null); echo "${v:-0}"; }
-# the game's processes: the control group the guard was started in (the menu puts a game's launcher in one of its own
-# on a board with a Home button, ROCKNIX in games.slice); their resident and swapped memory, MB, and the biggest
+# the game's processes: those of the control group the guard was started in (the menu puts a game's launcher in one
+# of its own on a board with a Home button), or of every group under HW_GAME_CGROUP (ROCKNIX: games.slice, where
+# run-pc's scope is); their resident and swapped memory, MB, and the biggest
 gamemem() {
     gm=0 gbig=
-    [ -n "$CG" ] && [ -r "$CG/cgroup.procs" ] || return 0
+    [ -n "$CG" ] && [ -d "$CG" ] || return 0
     set --
-    for p in $(cat "$CG/cgroup.procs" 2>/dev/null); do [ -r "$PROC/$p/status" ] && set -- "$@" "$PROC/$p/status"; done
+    for p in $(find "$CG" -name cgroup.procs -exec cat {} + 2>/dev/null); do [ -r "$PROC/$p/status" ] && set -- "$@" "$PROC/$p/status"; done
     [ $# -gt 0 ] || return 0
     set -- $(awk '/^Name:/ { n = $2 } /^VmRSS:|^VmSwap:/ { m[n] += $2; t += $2 } END { b = ""; for (k in m) if (b == "" || m[k] > m[b]) b = k; printf "%d %s", t / 1024, b }' "$@" 2>/dev/null)
     gm=${1:-0} gbig=$2
@@ -131,6 +132,7 @@ guard() {
     # (the control group: /proc/self/cgroup's "0::/path"; the root is everything, not the game)
     CG=; cg=$(sed -n 's/^0:://p' "$PROC/self/cgroup" 2>/dev/null)
     [ -n "$cg" ] && [ "$cg" != / ] && CG=$SYS/fs/cgroup$cg
+    [ -n "$HW_GAME_CGROUP" ] && CG=$SYS${HW_GAME_CGROUP#/sys}
     oom0=$(vms oom_kill); stall0=$(vms allocstall_normal); in0=$(vms pswpin)
     pu=0 pswap=0 pgame=0 pbig= pfull=0 psome=0 warned=0 t0=$(date +%s)
     stop=

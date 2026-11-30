@@ -203,8 +203,10 @@ static void frame_cb(void *d, struct wl_callback *cb, uint32_t t) {
 	wl_callback_destroy(cb);
 	if (animate && w == &wins[0] && w->buf) {
 		// (another frame: the same buffer again, damaged, and the count where the test reads it)
-		FILE *f = fopen(animate, "w");
-		if (f) { fprintf(f, "%ld\n", ++frames); fclose(f); }
+		char tmp[4200];
+		snprintf(tmp, sizeof tmp, "%s.new", animate);
+		FILE *f = fopen(tmp, "w");
+		if (f) { fprintf(f, "%ld\n", ++frames); fclose(f); rename(tmp, animate); }
 		wl_surface_attach(w->surf, w->buf, 0, 0);
 		wl_surface_damage_buffer(w->surf, 0, 0, w->buf_w, w->buf_h);
 		wl_callback_add_listener(wl_surface_frame(w->surf), &frame_listener, w);

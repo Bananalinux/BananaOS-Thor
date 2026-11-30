@@ -107,6 +107,20 @@ def main():
         if shots and not shots[0].get("top", "").startswith("data:image/png;base64,"):
             fails.append("a shot has no top PNG")
 
+        # the AYN Thor: Peel (which extends thor-oled, found in the repository's themes) on its two screens
+        peel = (ROOT / "system" / "rootfs" / "usr" / "share" / "banana" / "themes" / "peel.json").read_text()
+        st, res = post(url + "/api/render", {"theme": peel, "size": "thor", "script": "home 0; wait 600; shot thor"})
+        sizes = []
+        for s in res.get("shots", [])[:1]:
+            for k in ("top", "bot"):
+                png = base64.b64decode(s.get(k, ",").split(",", 1)[1] or b"")
+                sizes.append((int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")) if len(png) > 24 else None)
+        print("thor render:", sizes, "errors:", res.get("errors"))
+        if sizes != [(1920, 1080), (1240, 1080)]:
+            fails.append("a Thor render of Peel gave %s, not 1920x1080 and 1240x1080: %s" % (sizes, res.get("error") or res.get("errors")))
+        elif res.get("errors"):
+            fails.append("Peel had theme errors at the Thor's size: %s" % res.get("errors"))
+
         # a broken expression must come back as a theme error, not a crash
         st, res = post(url + "/api/render", {"theme": '{"name":"bad","screens":{"home":{"top":[{"type":"rect","fill":"=1 +"}]}}}',
                                              "script": "home 0; wait 300; shot bad"})

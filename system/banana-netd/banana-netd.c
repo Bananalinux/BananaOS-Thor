@@ -817,7 +817,12 @@ static void wpa_ready(void)
 	wst = W_RUNNING;
 	// (a socket created there under the same name from now on: wpa_supplicant re-created it, the daemon's sockets
 	// left connected to the old one, its events going nowhere)
-	if (in_fd >= 0 && inotify_add_watch(in_fd, CTRL, IN_CREATE | IN_MOVED_TO) < 0) lg("inotify %s: %s", CTRL, strerror(errno));
+	if (in_fd >= 0)
+	{
+		char junk[1024] __attribute__((aligned(__alignof__(struct inotify_event))));
+		if (inotify_add_watch(in_fd, CTRL, IN_CREATE | IN_MOVED_TO) < 0) lg("inotify %s: %s", CTRL, strerror(errno));
+		while (read(in_fd, junk, sizeof junk) > 0) {}	// (this one's own start: the sockets just opened are on it)
+	}
 	load_networks(select_pending);
 	select_pending = 0;
 	if (asleep) wpa("DISCONNECT");	// (started again while asleep, after a hang: no connecting before the wake)

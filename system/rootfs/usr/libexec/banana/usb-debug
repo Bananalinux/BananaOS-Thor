@@ -14,6 +14,7 @@
 #   usb-debug up | down | status
 #   usb-debug mode [file_transfer | network | adb | disabled]     (ROCKNIX: Settings > Network > USB; see below)
 #   usb-debug modes                                          (ROCKNIX: the modes this handheld has)
+# (ssh-session: one connection, from tcpsvd)
 # (host tests: BANANA_CONFIGFS for /sys/kernel/config, BANANA_SYS for /sys, BANANA_RUN, BANANA_DATA, BANANA_HW_CONF;
 # BANANA_USB_DRY=1 makes the gadget's tree and starts nothing; BANANA_USBGADGET, BANANA_USBGADGET_CONF,
 # BANANA_SYSTEMCTL for ROCKNIX's; BANANA_ADBD, BANANA_FFS for adb's)
@@ -250,10 +251,16 @@ up)
     ifconfig usb0 $IP netmask 255.255.255.0 up 2>/dev/null
     printf 'interface usb0\nstart 10.55.0.2\nend 10.55.0.6\nmax_leases 5\nopt subnet 255.255.255.0\nopt lease 3600\nlease_file %s/usb-debug.leases\npidfile %s/usb-debug.udhcpd.pid\n' "$RUN" "$RUN" > "$RUN/usb-debug.udhcpd.conf"
     : > "$RUN/usb-debug.leases"; udhcpd "$RUN/usb-debug.udhcpd.conf" 2>> "$LOG"
-    if command -v dropbear >/dev/null 2>&1; then
+    if command -v dropbear >/dev/null 2>&1 && command -v tcpsvd >/dev/null 2>&1; then
         mkdir -p "$RUN/usb-debug-ssh"
-        # (its own host key, made on the spot; root with no password, on this cable's address only)
-        dropbear -R -B -p $IP:22 -P "$RUN/usb-debug.dropbear.pid" -r "$RUN/usb-debug-ssh/host_key" 2>> "$LOG" || dropbear -R -B -p $IP:22 -P "$RUN/usb-debug.dropbear.pid" 2>> "$LOG"
+        # (its own host key, made on the spot: dropbear -R would write it under /etc/dropbear, a link to a /run
+        # folder nothing makes)
+        [ -s "$RUN/usb-debug-ssh/host_key" ] || dropbearkey -t ed25519 -f "$RUN/usb-debug-ssh/host_key" >/dev/null 2>> "$LOG"
+        # root with no password, for the cable's computers only: Linux takes a packet for 10.55.0.1 on any interface
+        # (the Wi-Fi too, with one route), so each connection is checked for where it came from. A forged 10.55.0.x
+        # from the Wi-Fi can't finish the handshake: the answer goes out of usb0
+        tcpsvd $IP 22 "$0" ssh-session 2>> "$LOG" &
+        echo $! > "$RUN/usb-debug.tcpsvd.pid"
     fi
     # the serial port: a root shell, started again whenever it ends (a cable out and in)
     ( while [ -d "$G" ]; do [ -c /dev/ttyGS0 ] && setsid getty -L -n -l /bin/sh 115200 ttyGS0 vt100 2>/dev/null; sleep 1; done ) &
@@ -262,6 +269,10 @@ up)
     ;;
 down)
     down; echo "down" ;;
+ssh-session)
+    # one SSH connection from tcpsvd (up): only from the cable's network (tcpsvd's TCPREMOTEADDR is "ip:port")
+    case ${TCPREMOTEADDR%:*} in 10.55.0.*) exec dropbear -i -B -r "$RUN/usb-debug-ssh/host_key" ;; esac
+    exit 1 ;;
 status)
     if [ -d "$G" ]; then echo "up: $(cat "$G/UDC" 2>/dev/null) $(ls "$G/functions" 2>/dev/null | tr '\n' ' ')"; else echo "down"; fi ;;
 *)

@@ -33,5 +33,18 @@ sh "$U" down >/dev/null; [ -e "$G" ] && bad "down left the gadget: $(find "$G" |
 # without adbd: no adb function, the other two there
 sh "$U" up >/dev/null; [ -d "$G/functions/ffs.adb" ] && bad "an adb function with no adbd"
 [ -d "$G/functions/ncm.usb0" ] && [ -d "$G/functions/acm.GS0" ] || bad "the network or the serial function is missing without adbd"
+# NET-01: passwordless root SSH only for the cable's computers. 10.55.0.1 is reachable from the Wi-Fi too (one route on
+# a laptop there), so each connection tcpsvd hands over is checked for its source (TCPREMOTEADDR "ip:port")
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho "dropbear $*" >> "%s/ssh.log"\n' "$T" > "$T/bin/dropbear"; chmod +x "$T/bin/dropbear"
+for a in 10.55.0.2:40000 10.55.0.50:40001; do
+    : > "$T/ssh.log"; TCPREMOTEADDR=$a PATH="$T/bin:$PATH" sh "$U" ssh-session </dev/null >/dev/null 2>&1
+    grep -q "^dropbear -i -B " "$T/ssh.log" || bad "NET-01: the cable's computer at $a was refused"
+done
+for a in 192.168.50.66:40002 10.55.1.2:40003 ""; do
+    : > "$T/ssh.log"; TCPREMOTEADDR=$a PATH="$T/bin:$PATH" sh "$U" ssh-session </dev/null >/dev/null 2>&1 && bad "NET-01: '$a' wasn't refused"
+    [ -s "$T/ssh.log" ] && bad "NET-01: a root shell for '$a', not on the cable"
+done
+grep -v '^ *#' "$U" | grep -q 'dropbear -R\|dropbear .*-p ' && bad "NET-01: dropbear still listens by itself (no source check)"
+for o in CONFIG_TCPSVD=y CONFIG_UDHCPD=y; do grep -qx "$o" "$HERE/../buildroot/board/rgds/busybox.fragment" || bad "NET-01: busybox has no $o"; done
 [ $fail = 0 ] && echo "usb-debug: all checks passed"
 exit $fail

@@ -59,14 +59,13 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
 #!/bin/bash
 # Steam: ROCKNIX's Steam app (start_steam.sh, Big Picture), or its installer while Steam isn't there
 . /etc/profile
-# (outside the menu's namespace, as a unit of its own, in ROCKNIX's view: there banana-steam-nested.service has put
-# start_steam_nested.sh over start_steam_arm64.sh, so gamescope runs nested in sway on the top screen and the menu stays
-# up behind it; ROCKNIX's own script, without that unit, stops sway and starts essway again after)
+# (in the menu's own namespace and process: the sideload's overlay has start_steam_nested.sh as start_steam_arm64.sh, so
+# gamescope runs nested in sway on the top screen and the menu stays up behind it; the menu waits for this as for a
+# game, and its Home > Quit game - SIGTERM to this process group - ends Steam. Until 2026-11-30 it was a systemd-run
+# unit of its own, which a Quit game left running behind the menu)
 if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
   # (the Thor button's Steam helper, steam-thorbtn.py, is started by the Steam start itself: start_steam_nested.sh)
-  # (--wait: the menu runs this as a game and waits for it - Steam is nested in sway now and the menu stays up behind
-  # it, so a launch that returned at once had the menu take the top screen back over Steam)
-  exec systemd-run --unit=steam-launch --collect --wait --quiet -E HOME=/storage /usr/bin/start_steam.sh
+  HOME=/storage exec /usr/bin/start_steam.sh
 fi
 exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"
 EOF2

@@ -299,12 +299,14 @@ sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 >/dev/null 2>&1
 (cd "$B" && find . -type f | sort | xargs md5sum) | diff -q - "$T/first.sum" >/dev/null || bad "a second installer run changed the checkout"
 bash -n "$S/rocknix-frontend" || bad "rocknix-frontend doesn't parse"
 sh -n "$S/rocknix-device" || bad "rocknix-device doesn't parse"
-# the Apps tab's Steam tile (start_banana.sh writes apps/Steam.sh; the menu runs it as a game and waits for it): it
-# waits for Steam's unit to end - with Steam nested in sway the menu stays up, and a launch that returned at once
-# had the menu take the top screen back over Steam within 3 s
+# the Apps tab's Steam tile (start_banana.sh writes apps/Steam.sh; the menu runs it as a game and waits for it): Steam
+# runs IN the launcher's own process (exec start_steam.sh, the nested start from the menu's overlay), so it ends when
+# the menu ends the game - Home > Quit game is SIGTERM to the launcher's process group. As a systemd-run unit it lived
+# on: Steam kept running behind the menu (Thor 2026-11-30, run q2: unit active, gamescope and Steam up 15 s after)
 sed -n "/apps\/Steam.sh.new\" <<'EOF2'/,/^EOF2/p" "$S/start_banana.sh" > "$T/Steam.sh"
-grep -q 'systemd-run --unit=steam-launch' "$T/Steam.sh" || bad "Steam.sh: no steam-launch unit ($(wc -l < "$T/Steam.sh") lines read)"
-grep 'steam-launch' "$T/Steam.sh" | grep -q -- '--wait' || bad "Steam.sh doesn't wait for Steam"
-grep 'steam-launch' "$T/Steam.sh" | grep -q -- '--no-block' && bad "Steam.sh returns before Steam ends (--no-block)"
+[ "$(wc -l < "$T/Steam.sh")" -gt 3 ] || bad "Steam.sh not found in start_banana.sh"
+grep -v '^[[:space:]]*#' "$T/Steam.sh" | grep -q 'systemd-run' && bad "Steam.sh starts Steam as a unit of its own (Quit game can't end it)"
+grep -v '^[[:space:]]*#' "$T/Steam.sh" | grep -q 'exec .*/usr/bin/start_steam.sh' || bad "Steam.sh doesn't run start_steam.sh in its own process"
+grep -v '^[[:space:]]*#' "$T/Steam.sh" | grep -q '&[[:space:]]*$' && bad "Steam.sh returns before Steam ends"
 [ $fail = 0 ] && echo "rocknix thor: all passed"
 exit $fail

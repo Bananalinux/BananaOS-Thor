@@ -46,7 +46,7 @@ Updates > Previous version restarts into it (on trial too, as below). Nothing on
 The new version runs on trial: once its menu has come up it is kept (10 s after it appears, or at once when you
 switch off from it). If its menu doesn't come up within 3 minutes (3 more once the boot animation has started, for a
 big library), the handheld restarts by itself. After two boots that don't reach the menu, the third goes straight
-back to the version before (`banana/logs/updates.log` says so, and Settings shows it). A boot that hangs with a black
+back to the version before (`banana/logs/updates.log` says so). A boot that hangs with a black
 screen counts too: hold Power until it is off, then power on again. Switching off cleanly once before the menu came
 (a slow first boot you gave up on) isn't counted. This needs the new system's kernel to boot. If it never gets that
 far (a black screen on every power-on), take the card to a computer and open its `BANANA-BOOT` partition:

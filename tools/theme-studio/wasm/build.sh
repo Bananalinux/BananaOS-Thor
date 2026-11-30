@@ -89,7 +89,7 @@ cp "$UI"/assets/banana/*.png "$STAGE/banana/"
 # the image's themes (/usr/share/banana/themes): a theme that "extends" one of them (Peel: thor-oled) finds it there,
 # with its folder of pictures, as on the handheld
 mkdir -p "$STAGE/themes"
-(cd "$ROOT/system/rootfs/usr/share/banana/themes" && for f in *.json; do cp "$f" "$STAGE/themes/"; d=${f%.json}; [ -d "$d" ] && cp -r "$d" "$STAGE/themes/"; done)
+(cd "$ROOT/system/rootfs/usr/share/banana/themes" && for f in *.json; do cp "$f" "$STAGE/themes/"; d=${f%.json}; if [ -d "$d" ]; then cp -r "$d" "$STAGE/themes/"; fi; done)
 
 # (video.cpp without BANANA_VIDEO is banana-ui's own stub: a "video" element draws nothing, as on a build without FFmpeg;
 # RetroAchievements (ra_browse.cpp, curl and threads) is stubbed in theme-wasm.cpp)

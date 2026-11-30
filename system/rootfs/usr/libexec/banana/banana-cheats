@@ -884,10 +884,17 @@ def restart(g):
     ge = game_emu()
     if ge.get('rom') != g.rom or ge.get('emu') != 'drastic':
         return 'failed not running'
+    # the game: the menu's game.pid (the launcher's process group) where it has one, else DraStic's own process
+    # (TERM to DraStic is what the menu's Quit gives it too: the launcher scripts then end as after any quit)
+    pids = []
     try:
-        pid = int((read(os.path.join(RUN, 'game.pid')) or '').split()[0])
-    except (ValueError, IndexError):
-        return 'failed no game.pid'
+        gp = int((read(os.path.join(RUN, 'game.pid')) or '').split()[0])
+        os.kill(gp, 0)
+        pids = [-gp]
+    except (ValueError, IndexError, OSError):
+        pids = [int(p) for p in os.listdir('/proc') if p.isdigit() and (read('/proc/%s/comm' % p) or '').strip() == 'drastic']
+    if not pids:
+        return 'failed no game process'
     before = states_of(g.base)
     kept = {f: read(os.path.join(DRASTIC_STATES, f), binary=True) for f in before}
     try:
@@ -902,7 +909,8 @@ def restart(g):
         state = changed()[0]
         time.sleep(1.0)  # (DraStic writes its state in the background: let it finish)
         try:
-            os.killpg(pid, signal.SIGTERM)
+            for p in pids:
+                os.kill(p, signal.SIGTERM)
         except OSError:
             return 'failed the game did not end'
         if not wait_for(lambda: not os.path.exists(os.path.join(RUN, 'game-emu')), 20):

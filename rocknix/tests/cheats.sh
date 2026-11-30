@@ -7,7 +7,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 C=$HERE/../system/rootfs/usr/libexec/banana/banana-cheats
 T=$(mktemp -d)
 PIDS=
-cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+cleanup() { for p in $PIDS $(cat "$T/stand-ins" 2>/dev/null); do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
 fail=0
 bad() { echo "FAIL rocknix cheats: $*"; fail=1; }
@@ -308,7 +308,8 @@ grep -qx 'loaded=7' "$T/during" || bad "prepare didn't run before the game: $(tr
 # launch file, the load key; the user's own state in that slot put back. A stand-in DraStic (saves a state on 's'
 # = 31) and a stand-in menu (starts it again when the launch file appears, game-emu as run-rocknix writes it)
 ST="$T/states"; mkdir -p "$ST"; printf 'mine' > "$ST/Peel Quest DS (USA)_0.dss"
-cat > "$T/bin/fake-drastic" <<SH
+mkdir -p "$T/emu"
+cat > "$T/emu/drastic" <<SH
 #!/bin/sh
 trap 'rm -f "$T/run/game-emu"; exit 0' TERM
 printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=%s\n' "$NDS" > "$T/run/game-emu"
@@ -320,13 +321,14 @@ SH
 cat > "$T/bin/fake-menu" <<SH
 #!/bin/sh
 while :; do
-    if [ -f "$T/run/launch" ]; then echo "launch \$(cat "$T/run/launch")" >> "$T/menu.log"; rm -f "$T/run/launch"; setsid "$T/bin/fake-drastic" & echo \$! > "$T/run/game.pid"; fi
+    if [ -f "$T/run/launch" ]; then echo "launch \$(cat "$T/run/launch")" >> "$T/menu.log"; rm -f "$T/run/launch"; "$T/emu/drastic" & echo \$! >> "$T/stand-ins"; fi
     sleep 0.1
 done
 SH
-chmod +x "$T/bin/fake-drastic" "$T/bin/fake-menu"
+chmod +x "$T/emu/drastic" "$T/bin/fake-menu"
 rm -f "$T/keys" "$T/saved"
-setsid "$T/bin/fake-drastic" & echo $! > "$T/run/game.pid"; PIDS="$PIDS $!"
+# (no game.pid: the Thor's menu may not have one for the game; DraStic's own process is found by its name)
+rm -f "$T/run/game.pid"; "$T/emu/drastic" & PIDS="$PIDS $!"
 "$T/bin/fake-menu" & MP=$!; PIDS="$PIDS $MP"
 sleep 0.3
 r=$(BANANA_KEYS_LOG="$T/keys" BANANA_DRASTIC_STATES="$ST" BANANA_RESTART_SETTLE=0.5 "$C" restart nds "$NDS")
@@ -334,7 +336,7 @@ eq "$r" restarted "DraStic restart"
 eq "$(tr '\n' ' ' < "$T/keys")" "31 38 " "the keys: save, then load"
 eq "$(cat "$T/menu.log")" "launch $NDS" "started again through the launch file"
 eq "$(cat "$ST/Peel Quest DS (USA)_0.dss")" mine "the user's own state put back"
-kill "$(cat "$T/run/game.pid")" $MP 2>/dev/null; rm -f "$T/run/game-emu"
+kill $MP $(cat "$T/stand-ins" 2>/dev/null) 2>/dev/null; rm -f "$T/run/game-emu"
 eq "$("$C" restart nds "$NDS")" "failed not running" "restart with no game"
 
 # 10. the AzaharPlus pieces for the coordinator's kit (rocknix/azaharplus-cheats): the build.sh change applies to the kit

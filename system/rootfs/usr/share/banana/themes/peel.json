@@ -187,7 +187,7 @@
     "statusbar": {
       "type": "group", "x": "=drift * p", "y": "=(drift * 0.5) * p", "opacity": "=1 - lp", "with": { "where": "" },
       "children": [
-        { "use": "nav", "x": "=M * p", "y": "=28 * p" },
+        { "use": "nav", "x": "=M * p", "y": "=28 * p", "with": { "where": "=where" } },
         { "use": "statuspill", "right": "=M * p", "y": "=28 * p" }
       ]
     },
@@ -195,8 +195,11 @@
     // pixel pattern over it, faint (no dead black field; still cheap: one gradient and one tiled texture)
     "backdrop": {
       "type": "group", "children": [
-        { "type": "rect", "gradient": { "angle": 135, "stops": [ "=mix(bg, tint, 0.5)", "=mix(bg, tint, 0.18) + ' 45%'", "=bg + ' 85%'" ] } },
-        { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "tint": "=tint", "opacity": 0.16 }
+        // (a solid tint under one gradient whose colours never change: the gradient is made once and kept; a gradient in
+        // the system's colour was remade on every move, 2.5 ms a frame on average and 30+ ms at the move)
+        { "type": "rect", "fill": "=mix(bg, tint, 0.42)" },
+        { "type": "rect", "gradient": { "angle": 135, "stops": [ "=alpha(bg, 0)", "=alpha(bg, 0.6) + ' 45%'", "=bg + ' 85%'" ] } },
+        { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "tint": "=ink", "opacity": 0.05 }
       ]
     },
     // ---- a game tile: art filling a square, a "NEW" chip on an unplayed game, the heart on a favourite, the
@@ -206,7 +209,7 @@
       "children": [
         { "type": "rect", "radius": "=20 * p", "visible": "=item.art == ''", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.4)",
           "gradient": { "angle": 160, "stops": [ "=mix(s1, sys.color, 0.4)", "=mix(bg, sys.color, 0.1) + ' 75%'", "=mix(bg, s1, 0.5)" ] } },
-        { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=20 * p", "tint": "=sys.color", "opacity": 0.14,
+        { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=20 * p", "tint": "=ink", "opacity": 0.06,
           "visible": "=item.art == ''" },
         { "type": "image", "src": "=either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "36%", "anchor": "center", "w": "=CS * 0.4 * p", "h": "=CS * 0.4 * p",
           "visible": "=item.art == ''" },
@@ -341,7 +344,7 @@
           { "type": "group", "with": { "ch": "=min(wide ? 640 : 500, (wide ? 640 : 500) / max(ca, 0.6) * min(ca, 1))", "cw": "=min(wide ? 640 : 500, (wide ? 640 : 500) / max(ca, 0.6) * min(ca, 1)) * ca" }, "children": [
             // the cover on the right, in its own shape, standing on the same line as the actions
             { "type": "rect", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p", "visible": "=game.art != ''",
-              "shadow": { "y": "=28 * p", "blur": "=60 * p", "color": "#000000cc" }, "scale": "=1 - 0.03 * lp" },
+              "shadow": { "y": "=16 * p", "blur": 0, "color": "#000000b3" }, "scale": "=1 - 0.03 * lp" },
             { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p",
               "visible": "=game.art != ''", "scale": "=1 - 0.03 * lp" },
             { "type": "rect", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p", "border": "=2 * p",
@@ -351,8 +354,8 @@
               "visible": "=game.art == ''", "children": [
               { "type": "rect", "radius": "=28 * p", "border": "=3 * p", "borderColor": "=alpha(lighten(sys.color, 0.2), 0.7)",
                 "gradient": { "angle": 160, "stops": [ "=mix(s1, sys.color, 0.45)", "=mix(bg, sys.color, 0.12) + ' 75%'", "=mix(bg, s1, 0.5)" ] },
-                "shadow": { "y": "=28 * p", "blur": "=60 * p", "color": "#000000cc" } },
-              { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=28 * p", "tint": "=sys.color", "opacity": 0.16 },
+                "shadow": { "y": "=16 * p", "blur": 0, "color": "#000000b3" } },
+              { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=28 * p", "tint": "=ink", "opacity": 0.06 },
               { "type": "rect", "x": "=36 * p", "y": "=36 * p", "w": "=(wide ? 428 : 318) * p", "h": "=18 * p", "radius": "=9 * p", "fill": "#ffffff1f" },
               { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center",
                 "w": "=(wide ? 256 : 192) * p", "h": "=(wide ? 256 : 192) * p" },

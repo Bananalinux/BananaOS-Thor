@@ -810,15 +810,22 @@ static void wpa_start(void)
 	lg("wpa_supplicant started on %s", IFACE);
 }
 
+static int in_fd = -1;	// inotify on wpa_supplicant's socket directory: its socket re-created
+
 static void wpa_ready(void)
 {
 	wst = W_RUNNING;
-	load_networks(0);
+	// (a socket created there under the same name from now on: wpa_supplicant re-created it, the daemon's sockets
+	// left connected to the old one, its events going nowhere)
+	if (in_fd >= 0 && inotify_add_watch(in_fd, CTRL, IN_CREATE | IN_MOVED_TO) < 0) lg("inotify %s: %s", CTRL, strerror(errno));
+	load_networks(select_pending);
+	select_pending = 0;
+	if (asleep) wpa("DISCONNECT");	// (started again while asleep, after a hang: no connecting before the wake)
 	reply_waiting(C_READY, 0, "OK\n");
 	if (waiting(C_SCAN_READY))
 	{
 		for (int i = 0; i < MAXC; i++)
-			if (cl[i].fd >= 0 && cl[i].wait == C_SCAN_READY) { cl[i].wait = C_SCANRES; cl[i].deadline = now + 12000; }
+			if (cl[i].fd >= 0 && cl[i].wait == C_SCAN_READY) hold(&cl[i], C_SCANRES, 12000);
 		scan_start();
 	}
 }
@@ -901,6 +908,7 @@ static int nl_open(void)
 	}
 	int s = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_ROUTE);
 	struct sockaddr_nl a = { .nl_family = AF_NETLINK, .nl_groups = RTMGRP_LINK | RTMGRP_IPV4_IFADDR };
+	if (s >= 0 && NL_RCVBUF > 0) setsockopt(s, SOL_SOCKET, SO_RCVBUF, &NL_RCVBUF, sizeof NL_RCVBUF);
 	if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) < 0) return -1;
 	return s;
 }
@@ -913,57 +921,149 @@ static void link_check(void)
 	if (link_present && !was) t_mark = now;
 }
 
+// what a link and address dump found for IFACE
+struct nlseen { int link, index, addr; };
+
+// one rtnetlink message: acted on (d NULL), or noted as part of a dump
+static void nl_msg(struct nlmsghdr *h, struct nlseen *d)
+{
+	if ((h->nlmsg_type == RTM_NEWLINK || h->nlmsg_type == RTM_DELLINK) && h->nlmsg_len >= NLMSG_LENGTH(sizeof(struct ifinfomsg)))
+	{
+		struct ifinfomsg *i = NLMSG_DATA(h);
+		int al = IFLA_PAYLOAD(h);
+		char name[IFNAMSIZ] = "";
+		for (struct rtattr *a = IFLA_RTA(i); RTA_OK(a, al); a = RTA_NEXT(a, al))
+			if (a->rta_type == IFLA_IFNAME) snprintf(name, sizeof name, "%.*s", (int)RTA_PAYLOAD(a), (char *)RTA_DATA(a));
+		int add = h->nlmsg_type == RTM_NEWLINK;
+		if (d) { if (add && !strcmp(name, IFACE)) { d->link = 1; d->index = i->ifi_index; } return; }
+		if (!strcmp(name, IFACE))
+		{
+			if (add && !link_present) { t_mark = now; lg("%s appeared", IFACE); }
+			if (!add && link_present) lg("%s went", IFACE);
+			link_present = add;
+			ifindex = i->ifi_index;
+		}
+		else if (ifindex && i->ifi_index == ifindex && name[0]) link_present = 0;	// renamed away
+	}
+	else if ((h->nlmsg_type == RTM_NEWADDR || h->nlmsg_type == RTM_DELADDR) && h->nlmsg_len >= NLMSG_LENGTH(sizeof(struct ifaddrmsg)))
+	{
+		struct ifaddrmsg *a = NLMSG_DATA(h);
+		int al = IFA_PAYLOAD(h);
+		char label[IFNAMSIZ] = "";
+		if (a->ifa_family != AF_INET) return;
+		for (struct rtattr *r = IFA_RTA(a); RTA_OK(r, al); r = RTA_NEXT(r, al))
+			if (r->rta_type == IFA_LABEL) snprintf(label, sizeof label, "%.*s", (int)RTA_PAYLOAD(r), (char *)RTA_DATA(r));
+		int idx = d ? d->index : ifindex;
+		if (strcmp(label, IFACE) && (!idx || (int)a->ifa_index != idx)) return;
+		if (d) { if (h->nlmsg_type == RTM_NEWADDR) d->addr = 1; return; }
+		have_ip = h->nlmsg_type == RTM_NEWADDR;
+		if (have_ip)
+		{
+			dhcp_fails = 0;
+			if (connected && !online_done) run_online();
+		}
+	}
+}
+
+static char nlbuf[32768] __attribute__((aligned(4)));	// (aligned for nlmsghdr; a link message can pass 8 KB)
+
+// a dump of every link (RTM_GETLINK) or IPv4 address (RTM_GETADDR), on a socket of its own: 1 done, 0 failed, -1
+// interrupted (NLM_F_DUMP_INTR: things changed under the kernel's walk, to be asked again)
+static int nl_dump(int s, int type, struct nlseen *d)
+{
+	static unsigned seq;
+	struct { struct nlmsghdr h; union { struct ifinfomsg i; struct ifaddrmsg a; } u; } rq;
+	memset(&rq, 0, sizeof rq);
+	rq.h.nlmsg_len = NLMSG_LENGTH(type == RTM_GETLINK ? sizeof rq.u.i : sizeof rq.u.a);
+	rq.h.nlmsg_type = type;
+	rq.h.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
+	rq.h.nlmsg_seq = ++seq;
+	if (type == RTM_GETADDR) rq.u.a.ifa_family = AF_INET;
+	struct sockaddr_nl k = { .nl_family = AF_NETLINK };
+	if (sendto(s, &rq, rq.h.nlmsg_len, 0, (struct sockaddr *)&k, sizeof k) < 0) return 0;
+	int intr = 0;
+	long long end = now_ms() + 2000;
+	for (;;)
+	{
+		struct pollfd p = { s, POLLIN, 0 };
+		long long left = end - now_ms();
+		if (left <= 0) return 0;
+		int r = poll(&p, 1, (int)left);
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) return 0;
+		struct sockaddr_nl from = { 0 };
+		socklen_t fl = sizeof from;
+		ssize_t n = recvfrom(s, nlbuf, sizeof nlbuf, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
+		if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+		if (n <= 0) return 0;
+		if (from.nl_pid != 0) continue;
+		int len = (int)n;
+		for (struct nlmsghdr *h = (struct nlmsghdr *)nlbuf; NLMSG_OK(h, len); h = NLMSG_NEXT(h, len))
+		{
+			if (h->nlmsg_seq != seq) continue;
+			if (h->nlmsg_flags & NLM_F_DUMP_INTR) intr = 1;
+			if (h->nlmsg_type == NLMSG_DONE) return intr ? -1 : 1;
+			if (h->nlmsg_type == NLMSG_ERROR) return 0;
+			nl_msg(h, d);
+		}
+	}
+}
+
+// messages were lost (ENOBUFS: a burst the socket's buffer couldn't hold): wlan0's presence, index and address read
+// again from the kernel, and acted on as if each change had been heard
+static void nl_resync(void)
+{
+	struct nlseen d;
+	int r = 0;
+	if (!FAKE_NL)
+	{
+		int s = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
+		for (int tries = 0; s >= 0 && tries < 3; tries++)
+		{
+			memset(&d, 0, sizeof d);
+			r = nl_dump(s, RTM_GETLINK, &d);
+			if (r > 0) r = nl_dump(s, RTM_GETADDR, &d);
+			if (r >= 0) break;
+		}
+		if (s >= 0) close(s);
+	}
+	if (r <= 0) { lg("netlink: messages lost: %s from /sys only", IFACE); link_check(); return; }
+	int was = link_present;
+	link_present = d.link;
+	ifindex = d.link ? d.index : 0;
+	if (link_present && !was) { t_mark = now; lg("%s appeared", IFACE); }
+	if (!link_present && was) lg("%s went", IFACE);
+	// an address is ours while our udhcpc runs (one a stopped udhcpc left behind isn't: see dhcp_stop)
+	int ip = d.addr && link_present && dhcp_pid > 0;
+	lg("netlink: messages lost: read again: %s %s, index %d, address %s", IFACE, link_present ? "present" : "absent", ifindex, ip ? "yes" : "no");
+	if (ip && !have_ip)
+	{
+		have_ip = 1;
+		dhcp_fails = 0;
+		if (connected && !online_done) run_online();
+	}
+	else if (!ip) have_ip = 0;
+}
+
 static void nl_read(void)
 {
-	static char buf[32768] __attribute__((aligned(4)));	// (aligned for nlmsghdr; a link message can pass 8 KB)
+	int lost = 0;
 	for (;;)
 	{
 		struct sockaddr_nl from = { 0 };
 		socklen_t fl = sizeof from;
-		ssize_t k = recvfrom(nl_fd, buf, sizeof buf, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
-		if (k < 0 && errno == ENOBUFS) { link_check(); continue; }	// messages lost: what /sys says now
+		ssize_t k = recvfrom(nl_fd, nlbuf, sizeof nlbuf, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
+		// messages lost: the ones still queued (older) read first, then the whole picture asked for
+		if (k < 0 && errno == ENOBUFS) { lost = 1; continue; }
+		if (k < 0 && errno == EINTR) continue;
 		if (k <= 0) break;
 		// the kernel's only (port 0): any local process may unicast to this socket, and a forged RTM_DELLINK would
 		// stop Wi-Fi (the fake netlink of the tests is a unix socket)
 		if (!FAKE_NL && (fl < sizeof from || from.nl_family != AF_NETLINK || from.nl_pid != 0)) continue;
 		int len = (int)k;
-		for (struct nlmsghdr *h = (struct nlmsghdr *)buf; NLMSG_OK(h, len); h = NLMSG_NEXT(h, len))
-		{
-			if ((h->nlmsg_type == RTM_NEWLINK || h->nlmsg_type == RTM_DELLINK) && h->nlmsg_len >= NLMSG_LENGTH(sizeof(struct ifinfomsg)))
-			{
-				struct ifinfomsg *i = NLMSG_DATA(h);
-				int al = IFLA_PAYLOAD(h);
-				char name[IFNAMSIZ] = "";
-				for (struct rtattr *a = IFLA_RTA(i); RTA_OK(a, al); a = RTA_NEXT(a, al))
-					if (a->rta_type == IFLA_IFNAME) snprintf(name, sizeof name, "%.*s", (int)RTA_PAYLOAD(a), (char *)RTA_DATA(a));
-				int add = h->nlmsg_type == RTM_NEWLINK;
-				if (!strcmp(name, IFACE))
-				{
-					if (add && !link_present) { t_mark = now; lg("%s appeared", IFACE); }
-					if (!add && link_present) lg("%s went", IFACE);
-					link_present = add;
-					ifindex = i->ifi_index;
-				}
-				else if (ifindex && i->ifi_index == ifindex && name[0]) link_present = 0;	// renamed away
-			}
-			else if ((h->nlmsg_type == RTM_NEWADDR || h->nlmsg_type == RTM_DELADDR) && h->nlmsg_len >= NLMSG_LENGTH(sizeof(struct ifaddrmsg)))
-			{
-				struct ifaddrmsg *a = NLMSG_DATA(h);
-				int al = IFA_PAYLOAD(h);
-				char label[IFNAMSIZ] = "";
-				if (a->ifa_family != AF_INET) continue;
-				for (struct rtattr *r = IFA_RTA(a); RTA_OK(r, al); r = RTA_NEXT(r, al))
-					if (r->rta_type == IFA_LABEL) snprintf(label, sizeof label, "%.*s", (int)RTA_PAYLOAD(r), (char *)RTA_DATA(r));
-				if (strcmp(label, IFACE) && (!ifindex || (int)a->ifa_index != ifindex)) continue;
-				have_ip = h->nlmsg_type == RTM_NEWADDR;
-				if (have_ip)
-				{
-					dhcp_fails = 0;
-					if (connected && !online_done) run_online();
-				}
-			}
-		}
+		for (struct nlmsghdr *h = (struct nlmsghdr *)nlbuf; NLMSG_OK(h, len); h = NLMSG_NEXT(h, len)) nl_msg(h, NULL);
 	}
+	if (lost) nl_resync();
 }
 
 // ---- the whole picture, after anything happened -----------------------------------------------------------------
@@ -1041,6 +1141,12 @@ static void timers(void)
 	for (int i = 0; i < MAXC; i++)
 	{
 		struct client *c = &cl[i];
+		if (c->fd >= 0 && c->wait != C_NONE && now >= c->ka && now < c->deadline)
+		{
+			// still waiting on the radio: a "." keeps its client from giving up (2 s), skipped by it
+			if (send(c->fd, ".", 1, MSG_DONTWAIT | MSG_NOSIGNAL)) {}
+			c->ka = now + KA_MS;
+		}
 		if (c->fd < 0 || now < c->deadline) continue;
 		if (c->wait == C_NONE) { close(c->fd); c->fd = -1; c->len = 0; }	// connected, no command line in 5 s
 		else if (c->wait == C_SCANRES || c->wait == C_SCAN_READY) reply(c, 1, "");
@@ -1061,12 +1167,20 @@ static int next_timeout(void)
 	AT(desired && link_present && wst == W_STOPPED && wpa_retry_at > now, wpa_retry_at);
 	AT(!connected && dhcp_pid && dhcp_grace, dhcp_grace);	// (reconcile's own condition: anything wider spins)
 	AT(connected && !dhcp_pid && dhcp_retry_at > now, dhcp_retry_at);
-	for (int i = 0; i < MAXC; i++) AT(cl[i].fd >= 0, cl[i].deadline);
+	for (int i = 0; i < MAXC; i++) { AT(cl[i].fd >= 0, cl[i].deadline); AT(cl[i].fd >= 0 && cl[i].wait != C_NONE, cl[i].ka); }
 	if (t == LLONG_MAX) return -1;	// idle: no wakeups at all
 	return t <= now ? 0 : (int)(t - now > INT_MAX ? INT_MAX : t - now);
 }
 
 // ---- commands ---------------------------------------------------------------------------------------------------
+// wifi.conf again, unless it is the same as loaded: wpa_supplicant's networks (and the connection) left as they are
+static void reload(void)
+{
+	if (wst != W_RUNNING) return;
+	if (conf_hash() == loaded_hash) { lg("wifi.conf unchanged: networks kept"); return; }
+	load_networks(0);
+}
+
 static void command(struct client *c, char *line)
 {
 	char *cmd = strtok(line, " \t\r\n"), *arg = strtok(NULL, " \t\r\n");
@@ -1081,26 +1195,26 @@ static void command(struct client *c, char *line)
 		wpa_retry_at = 0;
 		if (wst == W_RUNNING)
 		{
+			reply(c, 0, "OK\n");	// (first: the networks reach wpa_supplicant after, however long it takes)
 			if (restart) { load_networks(1); wpa("AUTOSCAN exponential:3:300"); }
-			reply(c, 0, "OK\n");
 			return;
 		}
+		if (restart) select_pending = 1;	// (once it answers: the network just joined first, as while running)
 		link_check();
 		reconcile();
 		if (!link_present) { snprintf(out, sizeof out, "OK (waiting for %s)\n", IFACE); reply(c, 0, out); return; }
-		c->wait = C_READY;
-		c->deadline = now + 8000;
+		hold(c, C_READY, 8000);
 		return;
 	}
-	if (!strcmp(cmd, "reload")) { if (wst == W_RUNNING) load_networks(0); reply(c, 0, "OK\n"); return; }
+	if (!strcmp(cmd, "reload")) { reply(c, 0, "OK\n"); reload(); return; }
 	if (!strcmp(cmd, "down"))
 	{
 		desired = 0;
 		recon_at = 0;
+		select_pending = 0;
 		reconcile();
 		if (wst == W_STOPPED) { if_updown(0); reply(c, 0, ""); return; }
-		c->wait = C_STOPPED;
-		c->deadline = now + 6000;
+		hold(c, C_STOPPED, 6000);
 		return;
 	}
 	if (!strcmp(cmd, "scan"))
@@ -1108,31 +1222,36 @@ static void command(struct client *c, char *line)
 		desired = 1;
 		if (wst != W_RUNNING) link_check();
 		reconcile();
-		if (wst == W_RUNNING) { c->wait = C_SCANRES; c->deadline = now + 12000; scan_start(); }
-		else { c->wait = C_SCAN_READY; c->deadline = now + 12000; }
+		if (wst == W_RUNNING) { hold(c, C_SCANRES, 12000); scan_start(); }
+		else hold(c, C_SCAN_READY, 12000);
 		return;
 	}
 	if (!strcmp(cmd, "status"))
 	{
 		const char *r = wst == W_RUNNING ? wpa("STATUS") : NULL;
+		char ssid[sizeof cur_ssid];
+		int st = r ? status_state(r, ssid, sizeof ssid) : -1;
 		reply(c, 0, r ? r : "");
+		// what wpa_supplicant says against what its events said (any sent before the reply are read first): one
+		// that disagrees means the monitor was dropped (Settings asks every 1.5 s on its Network page)
+		if (r && ev_read() && ((st == 1 && (!connected || strcmp(ssid, cur_ssid))) || (st == 0 && connected)))
+			wpa_monitor("events missed");
 		return;
 	}
 	if (!strcmp(cmd, "state")) { state(out, sizeof out); reply(c, 0, out); return; }
 	if (!strcmp(cmd, "sleep"))
 	{
-		// a clean goodbye to the access point before the radio goes; the address kept for a renew after (unless the
-		// module is unloaded: then wpa_supplicant goes too, and comes back when wlan0 does)
+		// answered at once: the sleep hook doesn't wait on wpa_supplicant (a hung one held the suspend 40 s); with the
+		// module to unload, the hook waits for supplicant=stopped in wifi-state, a few seconds at most
 		asleep = 1;
 		sleep_unload = arg && !strcmp(arg, "unload");
 		recon_at = 0;
+		reply(c, 0, "");
+		// a clean goodbye to the access point before the radio goes; the address kept for a renew after (unless the
+		// module is unloaded: then wpa_supplicant goes too, and comes back when wlan0 does)
 		if (wst == W_RUNNING) { wpa("DISCONNECT"); connected = 0; }
 		if (sleep_unload) dhcp_stop();
 		reconcile();
-		if (wst == W_STOPPED) { reply(c, 0, ""); return; }
-		if (!sleep_unload) { reply(c, 0, ""); return; }
-		c->wait = C_STOPPED;
-		c->deadline = now + 5000;
 		return;
 	}
 	if (!strcmp(cmd, "wake"))
@@ -1140,8 +1259,10 @@ static void command(struct client *c, char *line)
 		asleep = sleep_unload = 0;
 		online_done = 0;	// the clock and the rest again once connected
 		t_mark = now;
+		reply(c, 0, "");	// (at once, as sleep)
 		if (wst == W_RUNNING && desired)
 		{
+			wpa_monitor("wake");	// a monitor dropped while asleep picked up again, and the state read again
 			wpa("AUTOSCAN exponential:3:300");	// from 3 s again, not where it had backed off to
 			wpa("RECONNECT");
 			// (only while not connected: a grace left set while connected is never cleared, and next_timeout would
@@ -1150,7 +1271,6 @@ static void command(struct client *c, char *line)
 		}
 		link_check();
 		reconcile();
-		reply(c, 0, "");
 		return;
 	}
 	reply(c, 2, "usage: up|down|restart|reload|scan|status|state|sleep [unload]|wake\n");
@@ -1180,6 +1300,39 @@ static void client_read(struct client *c)
 // ---- the daemon -------------------------------------------------------------------------------------------------
 static int listen_fd = -1, lock_fd = -1, ready_fd = -1;
 
+// the daemon's lock is a POSIX record lock (not flock): another process can ask whether it is held (F_GETLK)
+// without taking it, so "banana-netd alive" never makes a daemon starting at that moment think one runs already
+static int lock_held(void)
+{
+	int fd = open(P_lock, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	struct flock l = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	int held = fcntl(fd, F_GETLK, &l) == 0 && l.l_type != F_UNLCK;
+	close(fd);
+	return held;
+}
+
+// wpa_supplicant's socket directory changed: its socket created again under our name while it runs (it re-creates
+// it after failing to send to a monitor; or another wpa_supplicant there): ours are left on the old one
+static void in_read(void)
+{
+	char b[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	int again = 0;
+	for (;;)
+	{
+		ssize_t k = read(in_fd, b, sizeof b);
+		if (k < 0 && errno == EINTR) continue;
+		if (k <= 0) break;
+		for (char *q = b; q + sizeof(struct inotify_event) <= b + k;)
+		{
+			struct inotify_event *e = (struct inotify_event *)q;
+			if ((e->mask & IN_Q_OVERFLOW) || (e->len && !strcmp(e->name, IFACE))) again = 1;
+			q += sizeof *e + e->len;
+		}
+	}
+	if (again && wst == W_RUNNING && !wpa_hung) wpa_reopen("re-created");
+}
+
 static void cleanup_exit(int code)
 {
 	desired = 0;
@@ -1205,7 +1358,8 @@ static int daemon_main(void)
 {
 	mkdir(RUN, 0755);
 	lock_fd = open(P_lock, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-	if (lock_fd < 0 || flock(lock_fd, LOCK_EX | LOCK_NB) < 0)
+	struct flock l = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	if (lock_fd < 0 || fcntl(lock_fd, F_SETLK, &l) < 0)
 	{
 		if (ready_fd >= 0) { if (write(ready_fd, "A", 1)) {} }
 		return 0;	// one is running already
@@ -1221,6 +1375,7 @@ static int daemon_main(void)
 	int sfd = signalfd(-1, &m, SFD_CLOEXEC | SFD_NONBLOCK);
 	nl_fd = nl_open();	// before looking at /sys: wlan0 appearing in between is still heard
 	if (sfd < 0 || nl_fd < 0) { lg("signalfd/netlink: %s", strerror(errno)); return 1; }
+	in_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);	// (none: a re-created socket is found on the next request)
 	listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	snprintf(a.sun_path, sizeof a.sun_path, "%s", P_sock);
@@ -1241,13 +1396,14 @@ static int daemon_main(void)
 	lg("ready (%s %s)", IFACE, link_present ? "present" : "not there yet");
 	for (;;)
 	{
-		struct pollfd p[4 + MAXC];
-		int slot[4 + MAXC], n = 0;
+		struct pollfd p[5 + MAXC];
+		int slot[5 + MAXC], n = 0;
 		p[n++] = (struct pollfd){ sfd, POLLIN, 0 };
 		p[n++] = (struct pollfd){ nl_fd, POLLIN, 0 };
 		p[n++] = (struct pollfd){ listen_fd, POLLIN, 0 };
-		int evi = -1;
+		int evi = -1, ini = -1;
 		if (ev_fd >= 0) { evi = n; p[n++] = (struct pollfd){ ev_fd, POLLIN, 0 }; }
+		if (in_fd >= 0) { ini = n; p[n++] = (struct pollfd){ in_fd, POLLIN, 0 }; }
 		int c0 = n;
 		for (int i = 0; i < MAXC; i++)
 			if (cl[i].fd >= 0) { slot[n] = i; p[n++] = (struct pollfd){ cl[i].fd, POLLIN, 0 }; }
@@ -1261,12 +1417,13 @@ static int daemon_main(void)
 			while (read(sfd, &si, sizeof si) == sizeof si)
 			{
 				if (si.ssi_signo == SIGCHLD) reap();
-				else if (si.ssi_signo == SIGHUP) { if (wst == W_RUNNING) load_networks(0); }
+				else if (si.ssi_signo == SIGHUP) reload();
 				else { lg("leaving"); cleanup_exit(0); }
 			}
 		}
 		if (r > 0 && p[1].revents) nl_read();
 		if (r > 0 && evi >= 0 && p[evi].revents && ev_fd >= 0) ev_read();
+		if (r > 0 && ini >= 0 && p[ini].revents) in_read();
 		if (r > 0)
 			for (int j = c0; j < n; j++)
 				if (p[j].revents && cl[slot[j]].fd == p[j].fd) client_read(&cl[slot[j]]);
@@ -1289,6 +1446,8 @@ static int daemon_main(void)
 }
 
 // ---- the client -------------------------------------------------------------------------------------------------
+// 2 s to connect and send, then 2 s for each part of the answer ("." while the daemon waits on the radio), 20 s in
+// all: a stopped, swapped-out or wedged daemon costs a caller (the sleep hook) 2 s, never 40
 static int client(int argc, char **argv, int quiet)
 {
 	char line[512] = "";
@@ -1298,32 +1457,50 @@ static int client(int argc, char **argv, int quiet)
 		strncat(line, argv[i], sizeof line - strlen(line) - 2);
 	}
 	strcat(line, "\n");
-	int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	signal(SIGPIPE, SIG_IGN);
+	long long start = now_ms(), end = start + CLIENT_MS, cap = start + 20000;
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	snprintf(a.sun_path, sizeof a.sun_path, "%s", P_sock);
-	if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0)
+	int s;
+	for (;;)
 	{
-		if (!quiet) fprintf(stderr, "banana-netd: not running (%s)\n", P_sock);
+		s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		if (s < 0) return 3;
+		long long left = end - now_ms();
+		struct timeval tv = { left > 0 ? left / 1000 : 0, left > 0 ? left % 1000 * 1000 : 1000 };
+		setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);	// (bounds connect() too, on a full backlog)
+		if (connect(s, (struct sockaddr *)&a, sizeof a) == 0) break;
+		int e = errno;
+		close(s);
+		// one starting (its lock taken, its socket not listening yet): a moment more
+		if ((e == ENOENT || e == ECONNREFUSED) && now_ms() + 50 < end && lock_held()) { usleep(50000); continue; }
+		if (!quiet) fprintf(stderr, "banana-netd: %s (%s)\n", e == ENOENT || e == ECONNREFUSED ? "not running" : "no answer", P_sock);
 		return 3;
 	}
-	signal(SIGPIPE, SIG_IGN);
-	if (write(s, line, strlen(line)) < 0) return 3;
+	size_t n = strlen(line);
+	if (write(s, line, n) != (ssize_t)n) { if (!quiet) fprintf(stderr, "banana-netd: no answer\n"); close(s); return 3; }
 	static char buf[65536];
 	size_t len = 0;
-	long long end = now_ms() + 40000;
+	end = now_ms() + CLIENT_MS;
 	for (;;)
 	{
 		struct pollfd p = { s, POLLIN, 0 };
-		long long left = end - now_ms();
-		if (left <= 0 || poll(&p, 1, (int)left) <= 0) { if (!quiet) fprintf(stderr, "banana-netd: no answer\n"); return 3; }
+		long long left = (end < cap ? end : cap) - now_ms();
+		int r = left > 0 ? poll(&p, 1, (int)left) : 0;
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) { if (!quiet) fprintf(stderr, "banana-netd: no answer\n"); close(s); return 3; }
 		ssize_t k = read(s, buf + len, sizeof buf - 1 - len);
+		if (k < 0 && errno == EINTR) continue;
 		if (k <= 0) break;
+		end = now_ms() + CLIENT_MS;
+		if (!len) { size_t d = 0; while (d < (size_t)k && buf[d] == '.') d++; memmove(buf, buf + d, k - d); k -= d; }	// (the dots)
 		len += k;
 		if (len == sizeof buf - 1) break;
 	}
+	close(s);
 	buf[len] = 0;
 	char *nl = strchr(buf, '\n');
-	if (!nl) return 3;
+	if (!nl) { if (!quiet) fprintf(stderr, "banana-netd: no answer\n"); return 3; }
 	int code = atoi(buf);
 	if (!quiet) fputs(nl + 1, stdout);
 	return code;
@@ -1331,8 +1508,13 @@ static int client(int argc, char **argv, int quiet)
 
 int main(int argc, char **argv)
 {
-	config();
+	if (!config())
+	{
+		fprintf(stderr, "banana-netd: a path over 107 bytes (BANANA_NETD_RUN, _CTRL, _SYSNET, _FAKE_NETLINK) or a bad interface name\n");
+		return 2;
+	}
 	if (argc > 1 && !strcmp(argv[1], "ping")) { char *c[] = { "ping" }; return client(1, c, 1) == 0 ? 0 : 1; }
+	if (argc > 1 && !strcmp(argv[1], "alive")) return lock_held() ? 0 : 1;
 	if (argc > 2 && !strcmp(argv[1], "ctl")) return client(argc - 2, argv + 2, 0);
 	if (argc > 1 && !strcmp(argv[1], "-d"))
 	{
@@ -1359,7 +1541,7 @@ int main(int argc, char **argv)
 	}
 	if (argc > 1 && strcmp(argv[1], "-f"))
 	{
-		fprintf(stderr, "usage: banana-netd [-f|-d] | ping | ctl up|down|restart|reload|scan|status|state|sleep [unload]|wake\n");
+		fprintf(stderr, "usage: banana-netd [-f|-d] | ping | alive | ctl up|down|restart|reload|scan|status|state|sleep [unload]|wake\n");
 		return 2;
 	}
 	foreground = 1;

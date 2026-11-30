@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 09:50:54 +0100
+Subject: [PATCH 4/4] qt: name the primary and secondary windows when the game
+ has no title
+
+A homebrew .3dsx has no title, so the secondary window kept the plain "Azahar" title. ROCKNIX's sway config
+places the second window by its "Secondary" title; unplaced it stayed hidden behind the fullscreen primary on the
+AYN Thor's top panel, its Vulkan swapchain never returned an image (vkAcquireNextImageKHR blocked) and
+PresentWindow::GetRenderFrame stopped emulation after a few frames.
+---
+ src/citra_qt/citra_qt.cpp | 17 ++++++++---------
+ 1 file changed, 8 insertions(+), 9 deletions(-)
+
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index 1b8462fd..82db75b6 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -5765,15 +5765,14 @@ void GMainWindow::OnSwitchDiskResources(VideoCore::LoadCallbackStage stage, std:
+ void GMainWindow::UpdateWindowTitle() {
+     const QString full_name = QString::fromUtf8(Common::g_build_fullname);
+ 
+-    if (game_title.isEmpty()) {
+-        setWindowTitle(QStringLiteral("Azahar %1").arg(full_name));
+-    } else {
+-        setWindowTitle(QStringLiteral("Azahar %1 | %2").arg(full_name, game_title));
+-        render_window->setWindowTitle(
+-            QStringLiteral("Azahar %1 | %2 | %3").arg(full_name, game_title, tr("Primary Window")));
+-        secondary_window->setWindowTitle(QStringLiteral("Azahar %1 | %2 | %3")
+-                                             .arg(full_name, game_title, tr("Secondary Window")));
+-    }
++    // BananaOS: the two render windows are always named, a game with no title too (homebrew .3dsx): a
++    // compositor places the second one by its "Secondary Window" title (ROCKNIX's sway rule on the AYN Thor), and
++    // one left unplaced is never shown, so its swapchain never gives an image back and emulation stops
++    const QString shown = game_title.isEmpty() ? QStringLiteral("Azahar %1").arg(full_name)
++                                               : QStringLiteral("Azahar %1 | %2").arg(full_name, game_title);
++    setWindowTitle(shown);
++    render_window->setWindowTitle(QStringLiteral("%1 | %2").arg(shown, tr("Primary Window")));
++    secondary_window->setWindowTitle(QStringLiteral("%1 | %2").arg(shown, tr("Secondary Window")));
+ }
+ 
+ void GMainWindow::UpdateUISettings() {

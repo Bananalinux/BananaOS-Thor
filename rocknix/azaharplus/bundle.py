@@ -33,8 +33,13 @@ PLUGINS = ["platforms/libqxcb.so", "platforms/libqwayland.so", "platforms/libqof
 
 
 def needed(path):
+    """(the libraries path needs, the folders its DT_RUNPATH/DT_RPATH names, in the sysroot)"""
     r = subprocess.run(["readelf", "-dW", path], capture_output=True, text=True)
-    return [l.split("[", 1)[1].rstrip("]") for l in r.stdout.splitlines() if "(NEEDED)" in l]
+    lines = r.stdout.splitlines()
+    sos = [l.split("[", 1)[1].rstrip("]") for l in lines if "(NEEDED)" in l]
+    dirs = [os.path.join(sysroot, d.lstrip("/")) for l in lines if "(RUNPATH)" in l or "(RPATH)" in l
+            for d in l.split("[", 1)[1].rstrip("]").split(":") if d.startswith("/")]
+    return sos, dirs
 
 
 def bundle(soname):
@@ -63,14 +68,18 @@ for p in PLUGINS:
 
 seen, todo, fromdev, missing = set(), list(roots), set(), set()
 while todo:
-    for so in needed(todo.pop()):
+    sos, dirs = needed(todo.pop())
+    for so in sos:
         if so in seen:
             continue
         seen.add(so)
         if not bundle(so):
             fromdev.add(so)
             continue
-        src = os.path.join(libdir, so)
+        # (a library's own run path first: libproxy finds libpxbackend in /usr/lib/libproxy. The copy goes in lib/
+        # all the same; the launcher's LD_LIBRARY_PATH, searched before any DT_RUNPATH, finds it there on the Thor)
+        src = next((os.path.join(d, so) for d in dirs + [libdir] if os.path.exists(os.path.join(d, so))),
+                   os.path.join(libdir, so))
         if not os.path.exists(src):
             missing.add(so)
             continue

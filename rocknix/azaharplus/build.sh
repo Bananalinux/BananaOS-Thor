@@ -115,7 +115,7 @@ build() {
         -DUSE_SYSTEM_QT=ON -DENABLE_QT=ON -DENABLE_QT_TRANSLATION=OFF -DENABLE_OPENGL=ON -DENABLE_VULKAN=ON \
         -DENABLE_SDL2=ON -DENABLE_TESTS=OFF -DENABLE_ROOM=OFF -DUSE_DISCORD_PRESENCE=OFF \
         -DENABLE_FFMPEG=OFF -DENABLE_LIBUSB=OFF -DENABLE_ZSTD=OFF -DENABLE_LTO=OFF -DCITRA_WARNINGS_AS_ERRORS=OFF \
-        -DCMAKE_SKIP_RPATH=ON "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" >/dev/null
+        -DCMAKE_SKIP_RPATH=ON "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--disable-new-dtags,-rpath,'\$ORIGIN/../lib'" >/dev/null
     ninja -C "$OUT" -j"$JOBS" citra_meta
     local b=$OUT/bin/Release/azahar
     file "$b" | grep -q 'ARM aarch64' || die "no aarch64 azahar in $OUT/bin/Release"

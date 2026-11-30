@@ -47,7 +47,8 @@ run() {
         sh "$W" "$@"
 }
 gone() { pgrep -f "$BWL" >/dev/null && bad "banana-wl is still running after: $1"; }
-has() { grep -qxF "$1" "$T/out" || bad "$2: wanted '$1', got: $(tr '\n' '|' < "$T/out")"; }
+# (what the program prints goes to the log with the compositor's own lines)
+has() { grep -qxF "$1" "$LOG" || bad "$2: wanted '$1', got: $(grep -e '^window' -e '^env' "$LOG" | tr '\n' '|')"; }
 
 # the Thor as hw.conf has it (both panels a quarter turn): the windows landscape, each on its output by its title,
 # one renamed after it was shown moved; the environment; the exit status
@@ -177,9 +178,9 @@ if command -v Xwayland >/dev/null && command -v xmessage >/dev/null && command -
     if grep -q 'no Xwayland' "$LOG"; then
         echo "banana-wl: --x11 not tested (this wlroots has no Xwayland)"
     else
-        grep -q '^display :[0-9]' "$T/out" || bad "--x11: no DISPLAY for the program"
-        grep -q '"main": .* 1920x1080+0+0 ' "$T/out" || bad "--x11: the X window isn't full screen on the top output: $(grep main "$T/out")"
-        grep -q '"Screen 2": .* 1240x1080+1920+0 ' "$T/out" || bad "--x11: the second-screen X window: $(grep 'Screen 2' "$T/out")"
+        grep -q '^display :[0-9]' "$LOG" || bad "--x11: no DISPLAY for the program"
+        grep -q '"main": .* 1920x1080+0+0 ' "$LOG" || bad "--x11: the X window isn't full screen on the top output: $(grep '"main"' "$LOG")"
+        grep -q '"Screen 2": .* 1240x1080+1920+0 ' "$LOG" || bad "--x11: the second-screen X window: $(grep '"Screen 2"' "$LOG")"
     fi
     gone "--x11"
 else

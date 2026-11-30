@@ -10,7 +10,7 @@ R=$(cd "$(dirname "$0")/../.." && pwd)
 SLOTSH=$R/system/rootfs/usr/libexec/banana/slot
 UPD=$R/system/rootfs/usr/libexec/banana/update
 OUT=${OUT:-$R/ui/tests/out}/slot-test
-SH="bash --posix"; command -v dash >/dev/null && SH=dash
+SH=${SLOT_SH:-"bash --posix"}; [ -z "$SLOT_SH" ] && command -v dash >/dev/null && SH=dash
 rm -rf "$OUT"; mkdir -p "$OUT"
 fails=0; n=0
 bad() { echo "FAIL slot: $*"; fails=$((fails + 1)); }
@@ -33,13 +33,14 @@ card() {
     for s in a b; do echo "kernel-$s" > "$C/boot/$s/Image"; echo "dtb-$s" > "$C/boot/$s/$D"; done
     echo 0.5.1 > "$C/boot/b/VERSION"
     [ "$2" = thor ] && { cp "$C/boot/a/$D" "$C/boot/dtbs/qcom/$D"; cp "$C/boot/a/$D" "$C/boot/dtbs/$D"; }
-    echo a > "$C/run/slot"; echo "$C/dev/mmcblk0" > "$C/run/disk"
+    echo a > "$C/run/slot"; echo "$C/dev/mmcblk0" > "$C/run/disk"; : > "$C/reboots"
     printf '#!/bin/sh\nexit 0\n' > "$C/bin/mount"; cp "$C/bin/mount" "$C/bin/umount"
     # a restart: noted, not done
     printf '#!/bin/sh\necho "$1" >> %s/reboots\n' "$C" > "$C/bin/reboot-note"
     printf '#!/bin/sh\nexec %s %s "$@"\n' "$SH" "$SLOTSH" > "$C/bin/slot"
     chmod +x "$C/bin/"*
 }
+# (SLOT_SH: the shell the scripts run under, e.g. a BusyBox ash: SLOT_SH="busybox sh")
 # slot <case> <command>...: banana-slot on that card, the menu watched for WAIT s and kept once up GRACE s
 slot() {
     c=$1; shift; C=$OUT/$c
@@ -48,8 +49,8 @@ slot() {
         $SH "$SLOTSH" "$@" > "$C/out" 2>&1
 }
 dflt() { sed -n 's/^DEFAULT *//p' "$OUT/$1/boot/extlinux/extlinux.conf" | head -n 1; }
-trial() { tr -d '\000' < "$OUT/$1/boot/banana-trial" 2>/dev/null | tr '\n' ' '; }
-reboots() { tr '\n' ' ' < "$OUT/$1/reboots" 2>/dev/null; }
+trial() { [ -f "$OUT/$1/boot/banana-trial" ] && tr -d '\000' < "$OUT/$1/boot/banana-trial" | tr '\n' ' '; }
+reboots() { tr '\n' ' ' < "$OUT/$1/reboots"; }
 # boot <case> <menu: up|never|crash>: power on. The bootloader runs DEFAULT (or <slot> given as $3: a bootloader that
 # fell back), rcS runs slot boot, and its watcher (waited for here) sees the menu come up, never, or start over and over
 boot() {
@@ -62,10 +63,10 @@ boot() {
     esac
     slot "$1" boot
     # the watcher slot boot started in the background: done when the trial is gone or a restart was noted
-    i=0; while [ $i -lt 60 ] && [ -f "$C/boot/banana-trial" ] && [ "$(wc -l < "$C/reboots" 2>/dev/null || echo 0)" = "${R0:-0}" ]; do sleep 0.2; i=$((i + 1)); done
+    i=0; while [ $i -lt 60 ] && [ -f "$C/boot/banana-trial" ] && [ "$(wc -l < "$C/reboots")" = "${R0:-0}" ]; do sleep 0.2; i=$((i + 1)); done
     [ -n "$wp" ] && kill $wp 2>/dev/null
     sleep 0.3
-    R0=$(wc -l < "$C/reboots" 2>/dev/null || echo 0)
+    R0=$(wc -l < "$C/reboots")
 }
 
 # 1. a good update: slot b on trial from a, its first boot counted, its menu up: kept (the trial over), b the default

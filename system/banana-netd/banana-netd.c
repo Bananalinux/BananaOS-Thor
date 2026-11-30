@@ -315,7 +315,7 @@ static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <
 
 // an ssid= value as wpa_supplicant's config reads it: "raw bytes up to the last quote", P"printf-escaped" or hex;
 // the bytes, 1 to 32 of them (-1: none it would take)
-int ssid_decode(const char *v, unsigned char *out)
+static int ssid_decode(const char *v, unsigned char *out)
 {
 	int n = 0;
 	if (v[0] == '"')
@@ -373,15 +373,14 @@ int ssid_decode(const char *v, unsigned char *out)
 	return n ? n : -1;
 }
 
-// a config line without its comment (a # outside quotes, as wpa_supplicant reads it) and the spaces around it
+// a config line without its comment and the spaces around it, as wpa_supplicant reads one: a # after the last
+// quote (or anywhere, with no quote) starts the comment; one before it is part of the value ("a#b", "say "hi"#x")
 static char *clean(char *s)
 {
-	int q = 0;
-	for (char *p = s; *p; p++)
-	{
-		if (*p == '"') q = !q;
-		else if (*p == '#' && !q) { *p = 0; break; }
-	}
+	char *q = strchr(s, '"');
+	if (q) q = strrchr(q + 1, '"');
+	char *h = strchr(q ? q : s, '#');
+	if (h) *h = 0;
 	while (isspace((unsigned char)*s)) s++;
 	size_t l = strlen(s);
 	while (l && isspace((unsigned char)s[l - 1])) s[--l] = 0;

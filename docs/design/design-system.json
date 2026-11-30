@@ -1,11 +1,11 @@
 {
  "name": "Banana UX System",
- "description": "The interface system for BananaOS on two-screen gamepad handhelds (AYN Thor, Anbernic RG DS family): the top screen shows, the bottom screen controls, cover art first, one banana-yellow focus ring, OLED-honest true black. Reference theme: Peel.",
+ "description": "The interface system for BananaOS on two-screen gamepad handhelds (AYN Thor, Anbernic RG DS family). The top screen is a hero that shows the focused system or game full-bleed, and the bottom screen is an edge-to-edge 4 x 3 grid with a dock of touch targets. Cover art comes first, with one banana-yellow focus ring, the pixel face for names and numbers, and OLED-honest true black. Reference theme: Peel (+ Peel Light).",
  "principles": [
   "The top screen shows, the bottom screen controls.",
   "The pad is the primary input; touch is a shortcut, never the only way.",
   "One button grammar: A confirm, B back, X options, Y search/filter, L/R tabs, Start quick menu, Home system.",
-  "Cover art first, chrome last: true black, graphite steps, one accent; no decorative gradients, no surface shadows.",
+  "Cover art first, chrome last: art full-bleed on top and filling the tiles below; true black, graphite steps, one accent; the focus ring's soft glow is the only glow.",
   "Focus is the signature: one accent ring that never pulses.",
   "OLED-honest: dark pixels off, dimmed drifting chrome, 20 s idle dim, no frames at rest.",
   "Legible at arm's length: body ≥ 16 arcmin, nothing under 12 arcmin, sized per panel."
@@ -724,13 +724,14 @@
    ]
   },
   {
-   "name": "Cover grid / game tile",
+   "name": "Game tile / grid",
    "purpose": "Pick a game by its art",
    "anatomy": [
-    "340 dp cell",
-    "art box in the cover's own aspect, standing on the floor",
-    "16 radius + 2 dp hairline",
-    "favourite badge 48",
+    "square tile min(280, (DW-96)/4) dp, 4 x 3, gap 16",
+    "art fills it (cover crop)",
+    "NEW chip on unplayed",
+    "heart on favourite",
+    "system chip in collections",
     "no art: cartridge in the system colour, pixel icon, title in pixel-medium 36"
    ],
    "states": [
@@ -741,16 +742,16 @@
     "missing: 38 % + badge"
    ],
    "sizes": {
-    "thor-bottom": "3 x 340, gap 32",
-    "rgds": "3 x 340 centred in 1440 dp"
+    "thor-bottom": "4 x 280, rows 24..896",
+    "rgds": "4 x 280 centred in 1440 dp"
    },
    "do": [
-    "Keep the art's aspect",
-    "Name only the focused game, in the band under the grid"
+    "Fill the bottom screen edge to edge",
+    "Badge state, not decoration"
    ],
    "dont": [
-    "Crop tall boxes square",
-    "Put text over art"
+    "Leave an empty band",
+    "Put the title over art"
    ]
   },
   {
@@ -1065,91 +1066,167 @@
    "dont": [
     "Show raw logs"
    ]
+  },
+  {
+   "name": "System tile",
+   "purpose": "Pick a system on the home",
+   "anatomy": [
+    "square tile as the game tile",
+    "3 dp outline in the system's colour",
+    "its pixel icon",
+    "short name in pixel-medium 38, tinted"
+   ],
+   "states": [
+    "focused: accent ring + glow",
+    "idle: icon 60 %"
+   ],
+   "sizes": {
+    "all": "as the game tile"
+   },
+   "do": [
+    "Use the system's own colour"
+   ],
+   "dont": [
+    "Use console trademarks or logos"
+   ]
+  },
+  {
+   "name": "Hero (top screen)",
+   "purpose": "Show the focused system or game",
+   "anatomy": [
+    "full-bleed screenshot, else softened cover, else generated backdrop (system tint + fixed gradient + pixel pattern 5 %)",
+    "left scrim",
+    "eyebrow, name in pixel-medium up to 128, numbers",
+    "action capsules A (accent) and Y/X",
+    "cover on the right in its aspect, else a cartridge",
+    "nav (banana · Home › System) and status pill"
+   ],
+   "states": [
+    "media",
+    "no media",
+    "launching (Starting… bar)",
+    "idle (50 %, drifting)"
+   ],
+   "sizes": {
+    "thor-top": "1920 x 1080 dp",
+    "rgds": "1440 x 1080 dp"
+   },
+   "do": [
+    "Never leave a dead black field",
+    "Keep words on the scrim side"
+   ],
+   "dont": [
+    "Recolour gradients per item (2.5 ms a frame)",
+    "Blur on every move without caching"
+   ]
+  },
+  {
+   "name": "Dock",
+   "purpose": "Every action as a touch target on the bottom screen",
+   "anatomy": [
+    "144 dp rail from y 920",
+    "80 dp capsules in 112 dp hit boxes",
+    "glyph + verb or icon",
+    "primary action rightmost in the accent"
+   ],
+   "states": [
+    "pressed",
+    "hidden when the button does nothing here"
+   ],
+   "sizes": {
+    "thor-bottom": "up to 6 capsules"
+   },
+   "do": [
+    "Map onTap to the same button"
+   ],
+   "dont": [
+    "Offer a shortcut that can't act (app shortcuts wait for E15)"
+   ]
   }
  ],
  "screens": [
   {
-   "name": "Thor library (show / control)",
-   "file": "docs/design/screens/thor-show-control-v3.png",
-   "notes": "Top shows (game, media, numbers, one cue); bottom controls (tabs, grid, every action as a 112 dp target)."
+   "name": "Thor home: systems (v4)",
+   "file": "docs/design/screens/thor-home-v4.png",
+   "notes": "Hero for the system (tint backdrop, pixel icon, Continue, A Open / X Resume); neon system tiles 4 x 3; dock."
   },
   {
-   "name": "Thor library tabs home",
-   "file": "docs/design/screens/thor-lib-v3.png",
+   "name": "Thor library: game with media (v4)",
+   "file": "docs/design/screens/thor-lib-v4.png",
+   "notes": "Full-bleed screenshot under a scrim, title in the pixel face, cover on the right, A Play / Y Favourite; 4 x 3 grid with NEW and heart badges; dock."
+  },
+  {
+   "name": "Thor library: game without media (v4)",
+   "file": "docs/design/screens/thor-noart-v4.png",
+   "notes": "Generated backdrop and a cartridge where the cover would stand: no dead zone."
+  },
+  {
+   "name": "Thor library: cover only (v4)",
+   "file": "docs/design/screens/thor-art-v4.png",
+   "notes": "Softened cover as the backdrop."
+  },
+  {
+   "name": "Thor favourites collection (v4)",
+   "file": "docs/design/screens/thor-favs-v4.png",
+   "notes": "System chips on tiles from other systems."
+  },
+  {
+   "name": "Thor Settings with the E4 board (v4)",
+   "file": "docs/design/screens/thor-settings-v4.png",
+   "notes": "Patched engine (E4): the group's rows and values fill the top screen."
+  },
+  {
+   "name": "Thor Settings, stock engine (v4 theme)",
+   "file": "docs/design/screens/thor-settings-v4-stock-engine.png",
+   "notes": "What ships today without the patches."
+  },
+  {
+   "name": "Thor quick menu (v4)",
+   "file": "docs/design/screens/thor-quick-v4.png",
+   "notes": "Engine board in Peel's palette."
+  },
+  {
+   "name": "Thor PC games (v4)",
+   "file": "docs/design/screens/thor-pc-v4.png",
+   "notes": "Engine page in Peel's palette."
+  },
+  {
+   "name": "Thor launch (v4)",
+   "file": "docs/design/screens/thor-launch-v4.png",
+   "notes": "Starting… bar; bottom fades to black."
+  },
+  {
+   "name": "RG DS Plus home (v4)",
+   "file": "docs/design/screens/rgds-home-v4.png",
+   "notes": "Same layout at 1440 x 1080 dp."
+  },
+  {
+   "name": "RG DS Plus library (v4)",
+   "file": "docs/design/screens/rgds-lib-v4.png",
    "notes": "Real banana-ui headless render."
   },
   {
-   "name": "Thor game detail with media",
-   "file": "docs/design/screens/thor-libdetail-v3.png",
-   "notes": "Screenshot under a black scrim; cover in its own aspect; title in the pixel face."
-  },
-  {
-   "name": "Thor launch",
-   "file": "docs/design/screens/thor-launch-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "Thor quick menu",
-   "file": "docs/design/screens/thor-quick-v3.png",
-   "notes": "Engine board in Peel colours."
-  },
-  {
-   "name": "Thor Settings",
-   "file": "docs/design/screens/thor-settings-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "Thor Settings top target (mockup)",
-   "file": "docs/design/screens/thor-settings-top-v3-mockup.png",
-   "notes": "Target for ENGINE-CHANGES E4: group values + live preview fill the top screen."
-  },
-  {
-   "name": "Thor Wi-Fi",
-   "file": "docs/design/screens/thor-wifi-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "Thor first boot",
-   "file": "docs/design/screens/thor-setup-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "Thor PC games",
-   "file": "docs/design/screens/thor-pc-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "Thor Steam download",
-   "file": "docs/design/screens/thor-pc-dl-v3.png",
-   "notes": "Engine sheet today; the progress component target is in the spec (AUX-04)."
-  },
-  {
-   "name": "RG DS Plus home",
-   "file": "docs/design/screens/rgds-home-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "RG DS Plus library",
-   "file": "docs/design/screens/rgds-libdetail-v3.png",
-   "notes": "Real banana-ui headless render."
-  },
-  {
-   "name": "RG DS Plus light",
-   "file": "docs/design/screens/rgds-libdetail-light-v3.png",
-   "notes": "Real banana-ui headless render."
+   "name": "RG DS Plus, Peel Light (v4)",
+   "file": "docs/design/screens/rgds-lib-light-v4.png",
+   "notes": "Light variant: ink keyline inside the accent ring."
   },
   {
    "name": "Burn-in before / after",
    "file": "docs/design/screens/thor-burnin-v3.png",
-   "notes": "Idle policy: top static bright 11.1 % to 0.65 %, bottom 12.5 % to 2.6 %."
+   "notes": "Idle policy: top static bright 11.1 % to 0.65 %, bottom 12.5 % to 2.6 % (v3 layout)."
+  },
+  {
+   "name": "Settings top target (mockup)",
+   "file": "docs/design/screens/thor-settings-top-v3-mockup.png",
+   "notes": "Live preview column still to build (E4)."
   },
   {
    "name": "Overview board (mockup)",
    "file": "docs/design/screens/overview-v2-mockup.png",
-   "notes": "Tokens, type, glyphs, ring, rows (HTML mockup)."
+   "notes": "Tokens, type, glyphs."
   },
   {
-   "name": "Before: Thor OLED library",
+   "name": "Before: Thor OLED",
    "file": "docs/design/screens/thor-lib-before.png",
    "notes": "Real banana-ui headless render."
   },

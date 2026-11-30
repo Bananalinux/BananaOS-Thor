@@ -90,3 +90,21 @@ Each PNG: top screen left, bottom screen right, scaled to 1280 px wide. `thor-*`
 - `rgds-home-v3.png`, `rgds-libdetail-v3.png`: RG DS Plus, v3
 - `rgds-libdetail-light-v3.png`, `rgds-home-light-v3.png`, `rgds-settings-light-v3.png`: RG DS Plus, Peel Light (peel-light.json)
 - `thor-burnin-v3.png`: burn-in before (v2) / after (v3 idle policy): top static bright 11.1 % to 0.65 %, bottom 12.5 % to 2.6 %
+
+## v4 (full-bleed hero, 4 x 3 grid, dock; systems home on the Thor)
+
+Rendered with the design agent's scratch build that has patches E1 + E2 + E4 applied (only Settings looks different
+from the stock engine; `thor-settings-v4-stock-engine.png` is the same theme on the stock engine).
+
+- `thor-home-v4.png`: Thor, the systems home (hero for the system, neon system tiles, dock)
+- `thor-home2-v4.png`: Thor, the home with the next system focused
+- `thor-lib-v4.png`: Thor, a game with a screenshot: full-bleed media, title, actions, cover; the game grid with badges
+- `thor-noart-v4.png`: Thor, a game with no media: generated backdrop, cartridge placeholder
+- `thor-art-v4.png`: Thor, a game with a cover only: the softened cover as the backdrop
+- `thor-favs-v4.png`: Thor, the Favourites collection (system chips)
+- `thor-settings-v4.png`: Thor, Settings with the E4 board on the top screen (patched engine)
+- `thor-settings-v4-stock-engine.png`: Thor, the same Settings on the stock engine
+- `thor-quick-v4.png`, `thor-pc-v4.png`, `thor-launch-v4.png`: Thor, quick menu, PC games, launch
+- `rgds-home-v4.png`, `rgds-lib-v4.png`, `rgds-noart-v4.png`, `rgds-settings-v4.png`: RG DS Plus 1024x768
+- `rgds-home-light-v4.png`, `rgds-lib-light-v4.png`, `rgds-noart-light-v4.png`, `rgds-settings-light-v4.png`: RG DS Plus, Peel Light
+

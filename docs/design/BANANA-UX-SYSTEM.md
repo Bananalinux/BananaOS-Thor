@@ -420,15 +420,16 @@ since the dp grid scales.
 
 | Screen | Thor | RG DS Plus | Notes |
 |---|---|---|---|
-| Home / library | `thor-lib-v3`, `thor-show-control-v3` | `rgds-home-v3`, `rgds-libdetail-v3` | Thor: tabs home (system tabs over the grid); RG DS: systems grid, then the library |
+| Home / library | `thor-home-v4` (systems home), `thor-lib-v4`, `thor-favs-v4` | `rgds-home-v4`, `rgds-lib-v4` | v4: systems home on every board (Peel `"home": null`); hero top, 4 x 3 grid + dock bottom |
+| Game, no media | `thor-noart-v4` | `rgds-noart-v4` | generated backdrop + cartridge |
 | Game detail | `thor-libdetail-v3` (with a screenshot under a scrim) | `rgds-libdetail-v3` | top: cover in its aspect, title in pixel, three stats, achievements bar, "A Play" cue |
 | Launch | `thor-launch-v3` | | "Starting…" bar; the bottom fades to black |
 | In-game quick menu | `thor-quick-v3` | | engine board in Peel's colours; target content §5.9 |
-| Settings | `thor-settings-v3`, `thor-display-v3`, target `thor-settings-top-v3-mockup` | `rgds-settings-v3` | top screen target: values + live preview (E4) |
+| Settings | `thor-settings-v4` (E4 patch), `thor-settings-v4-stock-engine`, target `thor-settings-top-v3-mockup` | `rgds-settings-v4` | the board of values is in the E4 patch; live previews to do |
 | Wi-Fi | `thor-wifi-v3` | `rgds-wifi-v2` | Connections group |
 | First boot | `thor-setup-v3`, `thor-setup-steam-v2` | `rgds-setup-v2` | engine-drawn slides in Peel's palette |
 | Steam / PC | `thor-pc-v3`, `thor-pc-dl-v3` | `rgds-pc-v2` | progress target §5.12 |
-| Light | | `rgds-libdetail-light-v3`, `rgds-home-light-v3` | peel-light |
+| Light | | `rgds-lib-light-v4`, `rgds-home-light-v4` | peel-light |
 | Before | `*-before.png` | `rgds-*-before.png` | Thor OLED on the Thor, Dark on the RG DS Plus |
 
 **Store.** The Store is a separate program (`rocknixds-store-ui`, UX-MAP 1.9) that banana-ui can't theme. The system

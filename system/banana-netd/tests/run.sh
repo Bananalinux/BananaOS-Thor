@@ -4,8 +4,12 @@
 # and a fake udhcpc. Covers: wlan0 appearing late, connecting, a wrong password, the network lost and back (within
 # the DHCP grace: renewed; after: asked again), UTF-8 and odd-byte SSIDs (what reaches wpa_supplicant, and what
 # banana-ui reads back), sleep and wake (module kept, module unloaded), wpa_supplicant dying, wpa_supplicant giving
-# up, down; then usr/libexec/banana/wifi forwarding to it, and (as root, in a private mount namespace for
-# /run/banana) the script starting the daemon and sleep.d/10-wifi around a sleep.
+# up, down; wpa_supplicant re-creating its control socket or dropping the monitor (ND-06); wifi.conf corner cases
+# (priorities past wpa_supplicant's int, SETX-10's wrapped one, long lines, P"" escapes) and reload of an unchanged
+# file (ND-12); bounded clients against a stopped daemon, sleep answered at once (ND-05); then
+# usr/libexec/banana/wifi forwarding to it, and (as root, in a private mount namespace for /run/banana) the script
+# starting the daemon, sleep.d/10-wifi around a sleep, also with the daemon stopped, and the kernel's netlink in a
+# private network namespace, messages lost included (ND-11).
 #
 #   sh system/banana-netd/tests/run.sh [banana-netd]       (built from the source when not given)
 set -u
@@ -24,11 +28,18 @@ case $BIN in /*) ;; *) BIN=$(pwd)/$BIN ;; esac
 export BANANA_NETD_RUN=$T/run BANANA_NETD_CTRL=$T/ctrl BANANA_NETD_CONF=$T/wifi.conf BANANA_NETD_WPA=$HERE/fake-wpa.py \
     BANANA_NETD_DHCP=$HERE/fake-udhcpc.sh BANANA_NETD_DHCP_SCRIPT=/nonexistent BANANA_NETD_ONLINE="echo online >> $T/online.log; echo online >> $T/dhcp.log" \
     BANANA_NETD_SYSNET=$T/sys BANANA_NETD_FAKE_NETLINK=$T/nl.sock BANANA_NETD_DHCP_GRACE=1500 BANANA_NETD_RECONNECT=600 \
-    BANANA_NETD_BIN=$BIN FAKE_WPA_WORLD=$T/world FAKE_WPA_LOG=$T/wpa.log FAKE_IP_FILE=$T/ip FAKE_DHCP_LOG=$T/dhcp.log
+    BANANA_NETD_BIN=$BIN FAKE_WPA_WORLD=$T/world FAKE_WPA_LOG=$T/wpa.log FAKE_IP_FILE=$T/ip FAKE_DHCP_LOG=$T/dhcp.log \
+    FAKE_WPA_START_DELAY_FILE=$T/wpa-delay
 mkdir -p "$T/run" "$T/sys"
 touch "$T/wpa.log" "$T/dhcp.log" "$T/online.log"
 D=
-cleanup() { [ -n "$D" ] && kill "$D" 2>/dev/null; [ -f /run/banana/netd.pid ] && [ -n "${NETD_TEST_NS:-}" ] && kill "$(cat /run/banana/netd.pid)" 2>/dev/null; sleep 0.3; rm -rf "$T"; }
+# (only what this test started: its daemon, the one the wifi script started in the private /run/banana, each
+# resumed first in case a check stopped it)
+cleanup() {
+    [ -n "$D" ] && { kill -CONT "$D"; kill "$D"; } 2>/dev/null
+    [ -f /run/banana/netd.pid ] && [ -n "${NETD_TEST_NS:-}" ] && { p=$(cat /run/banana/netd.pid); kill -CONT "$p"; kill "$p"; } 2>/dev/null
+    sleep 0.3; rm -rf "$T"
+}
 trap cleanup EXIT
 fail=0
 bad() { echo "FAIL banana-netd: $*"; fail=1; }
@@ -101,7 +112,7 @@ network={
 EOF
 printf '%s %s -40\n%s %s -45\n' "$(hex 'Banana Home')" 'hunter22#not' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
 ctl restart >/dev/null
-grep -q '^SELECT_NETWORK 0$' "$T/wpa.log" || bad "restart didn't select the network just joined first"
+waitfor 2 'grep -q "^SELECT_NETWORK 0$" "$T/wpa.log"' || bad "restart didn't select the network just joined first"
 waitfor 6 '[ "$(st error)" = wrong_key ]' || bad "wrong password not reported: $(ctl state | tr '\n' ' ')"
 [ "$(st error_ssid)" = 'Cafe 2' ] || bad "error_ssid: $(st error_ssid)"
 waitfor 6 '[ "$(st connection)" = connected ] && [ "$(st ssid)" = "Banana Home" ]' || bad "no fallback to the other network after a wrong password"
@@ -167,7 +178,8 @@ network={
 EOF
 printf '%s %s -30\n%s %s -60\n' "$(hex '\360\237\215\214 Banana')" 'bananas!' "$(hex 'Caf\303\251 "Corner"')" cornercafe > "$T/world"
 : > "$T/wpa.log"
-ctl restart >/dev/null
+ctl restart >/dev/null	# (answered at once, the networks loaded after)
+waitfor 3 'grep -q "ssid $(hex "hash#tag")\$" "$T/wpa.log"' || bad "restart: the networks never reached wpa_supplicant"
 for want in "$(hex '\360\237\215\214 Banana')" "$(hex 'Caf\303\251 "Corner"')" 00ff0a22235c "$(hex 'tab\there\001\\end"')" "$(hex 'hash#tag')"; do
     grep -q "ssid $want\$" "$T/wpa.log" || bad "SSID bytes $want never reached wpa_supplicant: $(grep ssid "$T/wpa.log" | tr '\n' ' ')"
 done
@@ -206,8 +218,8 @@ echo "sleep and wake, module kept (the Thor)"
 waitfor 5 '[ "$(st address)" = yes ]' || bad "no address before sleep"
 n0=$(starts); : > "$T/dhcp.log"; : > "$T/online.log"
 ctl sleep
-grep -q '^DISCONNECT$' "$T/wpa.log" || bad "no clean disconnect before sleep"
-[ "$(st asleep)" = yes ] && [ "$(st connection)" = disconnected ] || bad "asleep: $(ctl state | tr '\n' ' ')"
+waitfor 2 'grep -q "^DISCONNECT$" "$T/wpa.log"' || bad "no clean disconnect before sleep"
+waitfor 2 '[ "$(st asleep)" = yes ] && [ "$(st connection)" = disconnected ]' || bad "asleep: $(ctl state | tr '\n' ' ')"
 [ "$(st supplicant)" = running ] || bad "wpa_supplicant stopped for a sleep that keeps the module"
 sleep 2	# (longer than the DHCP grace: kept while asleep all the same)
 grep -q stop "$T/dhcp.log" && bad "udhcpc stopped across a sleep"
@@ -230,8 +242,8 @@ c0=$(awk '{print $14 + $15}' /proc/$D/stat); sleep 1; c1=$(awk '{print $14 + $15
 
 echo "sleep and wake, module unloaded (the RG DS)"
 : > "$T/dhcp.log"
-ctl sleep unload
-[ "$(st supplicant)" = stopped ] || bad "wpa_supplicant still $(st supplicant) after sleep unload"
+ctl sleep unload	# (answered at once: wpa_supplicant stopped after; 10-wifi waits for it in wifi-state)
+waitfor 3 '[ "$(st supplicant)" = stopped ] && grep -qx supplicant=stopped "$T/run/wifi-state"' || bad "wpa_supplicant still $(st supplicant) after sleep unload"
 [ -f "$T/run/wpa.pid" ] && bad "wpa.pid left after sleep unload"
 waitfor 2 'grep -q stop "$T/dhcp.log"' || bad "udhcpc kept across an unload"
 rm -r "$T/sys/wlan0"; nl dellink wlan0 7
@@ -262,10 +274,10 @@ echo "wpa_supplicant hangs"
 p=$(cat "$T/run/wpa.pid")
 kill -STOP "$p"
 t0=$(ms)
-ctl restart >/dev/null	# (a dozen requests: each would wait 3 s)
+ctl restart >/dev/null	# (a dozen requests: each would wait 3 s; answered before the first)
 t1=$(ms)
-[ $((t1 - t0)) -lt 5000 ] || bad "restart against a hung wpa_supplicant took $((t1 - t0)) ms"
-"$BIN" ping || bad "the daemon doesn't answer with wpa_supplicant hung"
+[ $((t1 - t0)) -lt 1500 ] || bad "restart against a hung wpa_supplicant took $((t1 - t0)) ms"
+waitfor 5 '"$BIN" ping' || bad "the daemon doesn't answer with wpa_supplicant hung"
 waitfor 12 '[ "$(st connection)" = connected ] && [ "$(cat "$T/run/wpa.pid" 2>/dev/null)" != "$p" ]' || bad "a hung wpa_supplicant not replaced: $(ctl state | tr '\n' ' ')"
 grep -q 'stopped answering' "$T/netd.log" || bad "no hang logged: $(tail -3 "$T/netd.log")"
 kill -9 "$p" 2>/dev/null

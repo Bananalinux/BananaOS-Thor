@@ -214,6 +214,39 @@ guard() {
 }
 
 # ---- on and off ----
+# zram_drop [try]: the games' zram devices taken away (PM-11; each one is $ST/zram-left.<n> until it is). Its pages come
+# back into RAM first, so only while the RAM has room for them and a tenth of it to spare (a swapoff past that would
+# wake the OOM killer, on the menu or on the next game), and for 60 s at most: swapoff stops cleanly at timeout's
+# signal and the device stays swap as it was. What is left is tried again every BANANA_PC_ZRAM_RETRY s (120), five
+# times, while no game runs; a game started meanwhile uses it as its own zram, and its "off" tries again. In the
+# background: the menu never waits for it
+zram_drop() {
+    try=${1:-0}
+    # (one at a time; a holder that is gone, killed, doesn't count)
+    if ! mkdir "$ST/zram-drop.lock" 2>/dev/null; then
+        kill -0 "$(cat "$ST/zram-drop.lock/pid" 2>/dev/null)" 2>/dev/null && return 0
+    fi
+    echo "${2:-$$}" > "$ST/zram-drop.lock/pid"
+    for f in "$ST"/zram-left.*; do
+        [ -f "$f" ] || continue
+        n=${f##*.}; z=$SYS/block/zram$n
+        num "$n" && [ -e "$z" ] || { rm -f "$f"; continue; }
+        # (mm_stat's first field: what it holds, as the pages were before compression, in bytes)
+        set -- $(cat "$z/mm_stat" 2>/dev/null); held=$(( ${1:-0} / 1048576 )); avail=$(mi MemAvailable)
+        if [ "${avail:-0}" -le $((held + $(ram_mb) / 10)) ]; then
+            say "zram$n: not taken away yet: $held MB in it, ${avail:-0} MB available"
+        elif x timeout 60 swapoff "/dev/zram$n" 2>/dev/null; then
+            put "$z/reset" 1; put "$SYS/class/zram-control/hot_remove" "$n"; rm -f "$f"
+        else
+            say "zram$n: not taken away yet: swapoff didn't finish in 60 s"
+        fi
+    done
+    rm -rf "$ST/zram-drop.lock"
+    if ls "$ST"/zram-left.* >/dev/null 2>&1 && [ ! -f "$ST/on" ] && [ "$try" -lt 5 ]; then
+        ( sleep "${BANANA_PC_ZRAM_RETRY:-120}"; [ -f "$ST/on" ] || exec "$0" zram-drop $((try + 1)) ) </dev/null >/dev/null 2>&1 &
+    fi
+    return 0
+}
 on() {
     name=${1:-game}
     [ -f "$ST/on" ] && off
@@ -233,6 +266,9 @@ on() {
     # a second zram swap for the game's length (HW_PC_ZRAM, MB or a share of the RAM; its RAM limit HW_PC_ZRAM_LIMIT),
     # at zram0's priority. Taken away after the game, when it is nearly empty: what was in it comes back cheaply
     zmb=$(size "$HW_PC_ZRAM" 2>/dev/null)
+    # (a game's zram an earlier "off" couldn't take away yet, PM-11: still swap of the same size, so it serves this game
+    # too, and no other is added; each one more would hold its table and up to its limit until a reboot)
+    ls "$ST"/zram-left.* >/dev/null 2>&1 && zmb=
     if [ -n "$zmb" ] && [ "$zmb" -gt 0 ] && [ -r "$SYS/class/zram-control/hot_add" ]; then
         n=$(cat "$SYS/class/zram-control/hot_add" 2>/dev/null)
         z=$SYS/block/zram$n
@@ -319,11 +355,8 @@ off() {
     # down takes 2 s or so. Not a service the owner switched off in Settings meanwhile: "share = off", "ssh = off")
     ( if num "$sp"; then i=0; while kill -0 "$sp" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done; fi
       for x in $s; do [ "$(setting "$x")" = off ] || "$L/$x" up >/dev/null 2>&1; done
-      if num "$n"; then
-          z=$SYS/block/zram$n
-          if [ -z "$BANANA_SYS" ]; then swapoff "/dev/zram$n" 2>/dev/null || exit 0; fi
-          put "$z/reset" 1; put "$SYS/class/zram-control/hot_remove" "$n"
-      fi ) </dev/null >/dev/null 2>&1 &
+      num "$n" && : > "$ST/zram-left.$n"
+      zram_drop ) </dev/null >/dev/null 2>&1 &
     [ -n "$BANANA_SYS" ] && wait
     rm -f "$ST/on"
     return 0
@@ -333,6 +366,7 @@ case $1 in
 on) shift; on "$@" ;;
 off) shift; off "$@" ;;
 guard) shift; guard "$@" ;;
+zram-drop) mkdir -p "$ST" && zram_drop "${2:-0}" ;;
 env) envlines "$2" ;;
 vram) vram "${2:-auto}" ;;
 exec-ksm)

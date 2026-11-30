@@ -222,7 +222,7 @@
             "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=36 * p", "color": "=sel ? ink : ink2" },
           // the cover, in its own shape
           { "type": "image", "src": "=view == 'home' ? '' : item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=16 * p",
-            "visible": "=view != 'home' && item.art != ''", "opacity": "=sel ? 1 - 0.3 * idle : 0.8", "placeholder": "#131315" },
+            "visible": "=view != 'home' && item.art != ''", "opacity": "=(sel ? 1 : 0.8) * (1 - 0.5 * idle)", "placeholder": "#131315" },
           { "type": "rect", "radius": "=16 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=view != 'home' && item.art != ''" },
           { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=48 * p", "h": "=48 * p", "radius": "50%", "fill": "#000000b3",
             "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
@@ -390,7 +390,7 @@
       "bottom": [
         { "type": "rect", "fill": "#000000" },
         { "use": "tabbar" },
-        { "type": "group", "opacity": "=(1 - lp) * (tabs ? 1 : in)", "with": { "CS": 340, "cols": 3, "GX": 32 }, "children": [
+        { "type": "group", "opacity": "=(1 - lp) * (tabs ? 1 : in) * (1 - 0.3 * idle)", "with": { "CS": 340, "cols": 3, "GX": 32 }, "children": [
           { "type": "list", "source": "games", "direction": "grid", "columns": "=cols", "scrollMode": "edge", "visible": "=!empty",
             "x": "=((DW - cols * CS - (cols - 1) * GX) / 2) * p", "y": "=152 * p", "w": "=(cols * CS + (cols - 1) * GX) * p", "h": "=(2 * CS + GX) * p",
             "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + GX) * p", "stepY": "=(CS + GX) * p",

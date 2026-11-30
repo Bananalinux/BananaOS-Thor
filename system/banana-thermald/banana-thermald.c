@@ -43,6 +43,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <syslog.h>
 #include <time.h>
 #include <unistd.h>
@@ -54,9 +55,14 @@
 
 static char SYS[256] = "/sys", RUN[256] = "/run/banana", DATA[256] = "/data/banana", HWCONF[256] = "/etc/banana/hw.conf";
 static char SOCK[sizeof(((struct sockaddr_un *)0)->sun_path)];
+static char CPUFREQ_DIR[256], DEVFREQ_DIR[256];	/* BANANA_CPUFREQ, BANANA_DEVFREQ: banana-perf's test trees */
 static int use_syslog;
 static volatile sig_atomic_t stop_sig, hup_sig;
 static unsigned long wakeups;
+/* supervision (-d): the worker's pipe to its supervisor (its fan's path), -1 when unsupervised; restarts so far */
+static int sup_fd = -1, supervised;
+static pid_t sup_pid;
+static unsigned long restarts;
 
 static void logmsg(const char *fmt, ...)
 {
@@ -279,37 +285,65 @@ static int fan_profile(const char *p)
 	return 0;
 }
 
+/* hwmon<N>: N, for the lowest-numbered of several matches (readdir has no order; "hwmon10" sorts before "hwmon2") */
+static int hwmon_no(const char *path)
+{
+	const char *h = strstr(path, "/hwmon/hwmon");
+	return h ? atoi(h + 12) : INT_MAX;
+}
+
+/* the device tree's fan: the hwmon's device node is compatible with "pwm-fan" (the list is NUL-separated) */
+static int of_pwm_fan(const char *hwmon)
+{
+	char p[PATH_MAX], c[256];
+	snprintf(p, sizeof p, "%s/device/of_node/compatible", hwmon);
+	int fd = open(p, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	ssize_t r = read(fd, c, sizeof c - 1);
+	close(fd);
+	if (r <= 0) return 0;
+	c[r] = 0;
+	for (char *q = c; q < c + r; q += strlen(q) + 1) if (!strcmp(q, "pwm-fan")) return 1;
+	return 0;
+}
+
+/* the fan's PWM, and only the fan's: HW_FAN_PWM (a path, a glob that must match exactly one file), else the hwmon
+ * named HW_FAN_HWMON, else (the key not set) the one the device tree's pwm-fan node made (driver name "pwmfan", or its
+ * of_node compatible with "pwm-fan"). Never "any hwmon with a pwm1": on a board without a fan that is a PMIC's or a
+ * charger's (docs/review/22 TH-16). Several matches: the lowest-numbered. */
 static void fan_find(void)
 {
 	char path[PATH_MAX];
 	const char *conf = hw("HW_FAN_PWM", NULL);
 	fan.present = 0;
 	if (conf) {
-		/* a path (may hold a glob: "class/hwmon/hwmon*\/pwm1"), under the sysfs root */
 		glob_t g;
 		sysp(path, sizeof path, conf);
-		if (glob(path, 0, NULL, &g) == 0 && g.gl_pathc) { snprintf(fan.pwm, sizeof fan.pwm, "%s", g.gl_pathv[0]); fan.present = 1; }
-		globfree(&g);
+		int r = glob(path, 0, NULL, &g);
+		if (r == 0 && g.gl_pathc == 1) { snprintf(fan.pwm, sizeof fan.pwm, "%s", g.gl_pathv[0]); fan.present = 1; }
+		else if (r == 0) logmsg("HW_FAN_PWM=%s matches %zu files: no fan (it must name one)", conf, g.gl_pathc);
+		if (r == 0) globfree(&g);
 		return;
 	}
-	/* the hwmon named as the pwm-fan driver names it ("pwmfan"), else the first hwmon with a pwm1 */
-	const char *want = hw("HW_FAN_HWMON", "pwmfan");
-	char any[PATH_MAX] = "";
+	const char *want = hw("HW_FAN_HWMON", NULL);
+	char best[PATH_MAX] = "";
 	snprintf(path, sizeof path, "%s/class/hwmon", SYS);
 	DIR *d = opendir(path);
 	if (!d) return;
 	struct dirent *e;
 	while ((e = readdir(d))) {
-		if (strncmp(e->d_name, "hwmon", 5)) continue;
-		char p[PATH_MAX], name[64];
-		snprintf(p, sizeof p, "%s/class/hwmon/%s/pwm1", SYS, e->d_name);
+		if (strncmp(e->d_name, "hwmon", 5) || !isdigit((unsigned char)e->d_name[5])) continue;
+		char h[PATH_MAX], p[PATH_MAX], name[64] = "";
+		snprintf(h, sizeof h, "%s/class/hwmon/%s", SYS, e->d_name);
+		snprintf(p, sizeof p, "%s/pwm1", h);
 		if (access(p, F_OK)) continue;
-		if (!any[0] || strcmp(p, any) < 0) snprintf(any, sizeof any, "%s", p);	/* (the lowest-numbered: readdir has no order) */
-		snprintf(path, sizeof path, "%s/class/hwmon/%s/name", SYS, e->d_name);
-		if (read_str(path, name, sizeof name) == 0 && !strcmp(name, want)) { snprintf(fan.pwm, sizeof fan.pwm, "%s", p); fan.present = 1; break; }
+		snprintf(path, sizeof path, "%s/name", h);
+		read_str(path, name, sizeof name);
+		int ok = want ? !strcmp(name, want) : !strcmp(name, "pwmfan") || of_pwm_fan(h);
+		if (ok && (!best[0] || hwmon_no(p) < hwmon_no(best))) snprintf(best, sizeof best, "%s", p);
 	}
 	closedir(d);
-	if (!fan.present && any[0]) { snprintf(fan.pwm, sizeof fan.pwm, "%s", any); fan.present = 1; }
+	if (best[0]) { snprintf(fan.pwm, sizeof fan.pwm, "%s", best); fan.present = 1; }
 }
 
 static int zone_match(const char *type)
@@ -380,12 +414,16 @@ static void fan_write(int v)
 	else { if (!failing++) logmsg("can't write %s: %s", fan.pwm, strerror(errno)); fan.pwm_now = -1; }
 }
 
+static int stop_shell_loops(void);
 static int asleep;		/* told the handheld sleeps: lights dark, fan stopped */
 static int fan_asleep;	/* the fan's part of it (the guard can end it while the lights stay dark) */
 
 static void fan_step(long now)
 {
 	if (!fan.present) { fan.next = -1; return; }
+	/* handheld's own fan or light loop, started while this daemon was slow to answer: stopped, and the fan written
+	 * again (fan_write skips a value it thinks is current; the loop may have changed it): one fan writer (TH-06) */
+	if (stop_shell_loops()) fan.pwm_now = -1;
 	int errors;
 	char hz[40] = "";
 	if (!fan.nz) zones_scan();
@@ -444,6 +482,16 @@ static void fan_step(long now)
 	fan.next = now + wait;
 }
 
+/* the worker tells its supervisor where the fan is and its safe speed: what the supervisor writes when the worker dies
+ * (one line, under PIPE_BUF: atomic) */
+static void sup_report(void)
+{
+	if (sup_fd < 0 || !fan.present) return;
+	char b[PATH_MAX + 32];
+	int n = snprintf(b, sizeof b, "fan %d %s\n", fan.safe_pwm, fan.pwm);
+	if (n > 0 && n < PIPE_BUF && write(sup_fd, b, n) < 0) {}
+}
+
 static void fan_setup(void)
 {
 	fan.safe_pwm = hwl("HW_FAN_SAFE_PWM", 153);
@@ -459,8 +507,10 @@ static void fan_setup(void)
 	fan.rise = hwl("HW_FAN_RISE_C_PER_S", 3);
 	const char *s = hw("HW_FAN_SOURCE", "max");
 	fan.src = !strcmp(s, "blend") ? 1 : !strcmp(s, "mean") ? 2 : 0;
-	fan.sleep_guard_mc = hwl("HW_FAN_SLEEP_GUARD_C", 70) * 1000;
-	fan.guard_ms = hwl("HW_SLEEP_GUARD_MS", 30000);
+	/* (60 degrees every 10 s: "dark while charging" and a failed suspend are awake for hours with only this guard;
+	 * quiet's curve is at 102 by 70. A real suspend freezes the daemon, so a short guard costs nothing: TH-15) */
+	fan.sleep_guard_mc = hwl("HW_FAN_SLEEP_GUARD_C", 60) * 1000;
+	fan.guard_ms = hwl("HW_SLEEP_GUARD_MS", 10000);
 	if (fan.guard_ms < fan.poll_min) fan.guard_ms = fan.poll_min;	/* (0: a busy loop while asleep) */
 	fan.pwm_now = -1;
 	fan.last_hot = LONG_MIN;
@@ -469,6 +519,7 @@ static void fan_setup(void)
 	char en[PATH_MAX];
 	snprintf(en, sizeof en, "%s_enable", fan.pwm);
 	if (!access(en, F_OK)) write_str(en, "1");	/* manual: the PWM is this daemon's */
+	sup_report();
 	zones_scan();
 	logmsg("fan %s, %d thermal zones (%s)", fan.pwm, fan.nz, hw("HW_FAN_ZONES", "cpu* gpuss*"));
 	char p[32];
@@ -729,7 +780,8 @@ static int perf_apply(const char *name, char *err, size_t en)
 	/* the cpufreq policies, in their order */
 	char base[PATH_MAX];
 	const char *pd = hw("HW_CPUFREQ", "devices/system/cpu/cpufreq");
-	sysp(base, sizeof base, pd);
+	if (CPUFREQ_DIR[0]) snprintf(base, sizeof base, "%s", CPUFREQ_DIR);
+	else sysp(base, sizeof base, pd);
 	DIR *d = opendir(base);
 	char *pol[MAXPOL];
 	int np = 0, fails = 0;
@@ -756,6 +808,7 @@ static int perf_apply(const char *name, char *err, size_t en)
 		char g[PATH_MAX];
 		const char *gd = hw("HW_GPU_DEVFREQ", "3d00000.gpu");
 		if (strchr(gd, '/')) { sysp(g, sizeof g, gd); strncat(g, "/governor", sizeof g - strlen(g) - 1); }
+		else if (DEVFREQ_DIR[0]) snprintf(g, sizeof g, "%s/%s/governor", DEVFREQ_DIR, gd);
 		else snprintf(g, sizeof g, "%s/class/devfreq/%s/governor", SYS, gd);
 		if (!access(g, F_OK)) write_str(g, tok[k] + 4);
 	}
@@ -791,6 +844,46 @@ static void do_resume(void)
 	if (fan.present) { fan.pwm_now = -1; fan.last_hot = LONG_MIN; fan.next = now; }
 }
 
+/* ---- what a restarted worker puts back (the supervisor restarts it with the state of the one that died) ---- */
+
+static void state_save(void)
+{
+	char p[PATH_MAX], t[PATH_MAX + 8], b[256];
+	snprintf(p, sizeof p, "%s/thermald.state", RUN);
+	snprintf(t, sizeof t, "%s.new", p);
+	int n = snprintf(b, sizeof b, "fan %s\nleds %d %d %d %d %d %d\nasleep %d %d\nperf %s\n", fan.profile[0] ? fan.profile : "-",
+		led.mode, led.r, led.g, led.b, led.bright, led.breathe, asleep, fan_asleep, perf_now[0] ? perf_now : "-");
+	int fd = open(t, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) return;
+	int ok = n > 0 && write(fd, b, n) == n;
+	close(fd);
+	if (ok) rename(t, p); else unlink(t);
+}
+
+static void state_load(long now)
+{
+	char p[PATH_MAX], line[128], w[32];
+	snprintf(p, sizeof p, "%s/thermald.state", RUN);
+	FILE *f = fopen(p, "re");
+	if (!f) return;
+	int m, r, g, b, br, bre, sl = 0, fsl = 0;
+	while (fgets(line, sizeof line, f)) {
+		if (sscanf(line, "fan %31s", w) == 1) { if (fan.present && strcmp(w, "-")) fan_profile(w); }
+		else if (sscanf(line, "leds %d %d %d %d %d %d", &m, &r, &g, &b, &br, &bre) == 6) {
+			if (led.n && m >= L_UNSET && m <= L_BATTERY && r >= 0 && r < 256 && g >= 0 && g < 256 && b >= 0 && b < 256 && br >= 0 && br < 256) {
+				led.mode = m; led.r = r; led.g = g; led.b = b; led.bright = br; led.breathe = !!bre; led.phase = 0;
+			}
+		} else if (sscanf(line, "asleep %d %d", &sl, &fsl) == 2) {}
+		else if (sscanf(line, "perf %31s", w) == 1) { if (strcmp(w, "-")) snprintf(perf_now, sizeof perf_now, "%s", w); }
+	}
+	fclose(f);
+	if (sl) {
+		do_sleep();
+		if (!fsl && fan.present) { fan_asleep = 0; fan.next = now; }	/* (the guard had given the fan back) */
+	} else leds_apply(now);
+	logmsg("state put back: fan %s, leds %d%s", fan.profile, led.mode, sl ? ", asleep" : "");
+}
+
 /* ---- control ---- */
 
 static int color_arg(const char *s)
@@ -804,6 +897,7 @@ static void command(char *line, char *out, size_t n)
 {
 	char *w[8], *save = NULL;
 	int nw = 0;
+	stop_shell_loops();	/* (a board with no fan has no looks to do it in) */
 	for (char *t = strtok_r(line, " \t\r\n", &save); t && nw < 8; t = strtok_r(NULL, " \t\r\n", &save)) w[nw++] = t;
 	long now = now_ms();
 	if (!nw) { snprintf(out, n, "err empty\n"); return; }
@@ -815,6 +909,7 @@ static void command(char *line, char *out, size_t n)
 		fan.next = now;
 		snprintf(out, n, "ok\n");
 	} else if (!strcmp(w[0], "leds") && nw >= 2) {
+		if (!led.n) leds_find();	/* (LEDs whose driver probed after this daemon started) */
 		if (!led.n) { snprintf(out, n, "err no leds\n"); return; }
 		do_resume();
 		if (!strcmp(w[1], "off")) { led.mode = L_OFF; led.breathe = 0; }
@@ -825,6 +920,7 @@ static void command(char *line, char *out, size_t n)
 		leds_apply(now);
 		snprintf(out, n, "ok\n");
 	} else if (!strcmp(w[0], "effect") && nw == 2) {
+		if (!led.n) leds_find();
 		if (!led.n) { snprintf(out, n, "err no leds\n"); return; }
 		if (!strcmp(w[1], "breathe")) { if (!led.breathe) { led.breathe = 1; led.phase = 0; } }	/* (only a colour breathes) */
 		else if (!strcmp(w[1], "none")) led.breathe = 0;
@@ -845,10 +941,12 @@ static void command(char *line, char *out, size_t n)
 		static const char *mode[] = { "unset", "off", "rgb", "battery" };
 		snprintf(out, n,
 			"ok\nfan=%s\nfan_profile=%s\nfan_pwm=%d\nfan_level=%d\nfan_failsafe=%d\nfan_zones=%d\nfan_zone_errors=%d\nfan_hot_mc=%ld\nfan_hot_zone=%s\n"
-			"fan_next_ms=%ld\nfan_asleep=%d\nleds=%d\nleds_mode=%s\nleds_effect=%s\nleds_writes=%lu\nbattery_events=%d\nperf=%s\nasleep=%d\nwakeups=%lu\n",
+			"fan_next_ms=%ld\nfan_asleep=%d\nfan_guard_c=%ld\nfan_guard_ms=%ld\nleds=%d\nleds_mode=%s\nleds_effect=%s\nleds_writes=%lu\n"
+			"battery_events=%d\nperf=%s\nasleep=%d\nwakeups=%lu\npid=%d\nsupervisor=%d\nrestarts=%lu\n",
 			fan.present ? fan.pwm : "", fan.profile, fan.pwm_now, fan.level, fan.failsafe, fan.nz, fan.zerr, fan.hot, fan.hot_zone,
-			fan.next < 0 ? -1 : fan.next - now, fan_asleep, led.n, mode[led.mode], led.breathe ? "breathe" : "none", led_writes,
-			led.uevent >= 0, perf_now, asleep, wakeups);
+			fan.next < 0 ? -1 : fan.next - now, fan_asleep, fan.sleep_guard_mc / 1000, fan.guard_ms, led.n, mode[led.mode],
+			led.breathe ? "breathe" : "none", led_writes, led.uevent >= 0, perf_now, asleep, wakeups, (int)getpid(),
+			supervised && getppid() == sup_pid ? (int)sup_pid : 0, restarts);
 	} else snprintf(out, n, "err fan <profile> | leds ... | effect none|breathe | perf <profile> | sleep | resume | status\n");
 }
 
@@ -870,10 +968,16 @@ static void client_serve(int ls)
 	}
 	buf[got] = 0;
 	command(buf, out, sizeof out);
+	if (!strncmp(out, "ok", 2) && strncmp(buf, "status", 6)) state_save();
 	if (write(c, out, strlen(out)) < 0) {}
 	close(c);
 }
 
+
+/* exit 0: ok; 1: the daemon refused (err ...); 3: no daemon (no socket, or nothing listening on it: the caller may do
+ * the work itself); 4: a daemon is there but didn't answer in time (busy or stuck, its backlog full, or its supervisor
+ * between two workers: the command waits in the socket for the next one). On 4 the caller must NOT start its own loops
+ * beside it: two fan writers (docs/review/22 TH-06) */
 static int ctl(int argc, char **argv)
 {
 	char line[256] = "";
@@ -884,14 +988,22 @@ static int ctl(int argc, char **argv)
 	}
 	strcat(line, "\n");
 	int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (s < 0) { perror("socket"); return 3; }
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	snprintf(a.sun_path, sizeof a.sun_path, "%s", SOCK);
 	/* (a daemon that is alive but stuck, its backlog full: a blocking connect() waited forever, and handheld, the
-	 * sleep hook and banana-perf with it; bounded, it is "no answer" (3) and the caller does the work itself) */
+	 * sleep hook and banana-perf with it: TH-01. Bounded, it is "busy" (4)) */
 	struct timeval tv = { 2, 0 };
-	if (s >= 0) { setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv); setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); }
-	if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0) { fprintf(stderr, "banana-thermald: not running (%s)\n", SOCK); return 3; }
-	if (write(s, line, strlen(line)) < 0) return 3;
+	setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+	if (connect(s, (struct sockaddr *)&a, sizeof a) < 0) {
+		int e = errno;
+		close(s);
+		if (e == EAGAIN || e == EWOULDBLOCK || e == ETIMEDOUT || e == EINTR) { fprintf(stderr, "banana-thermald: busy (%s)\n", SOCK); return 4; }
+		fprintf(stderr, "banana-thermald: not running (%s)\n", SOCK);
+		return 3;
+	}
+	if (write(s, line, strlen(line)) < 0) { close(s); fputs("banana-thermald: busy (no answer)\n", stderr); return 4; }
 	shutdown(s, SHUT_WR);
 	char buf[8192];
 	size_t got = 0;
@@ -906,19 +1018,57 @@ static int ctl(int argc, char **argv)
 	}
 	buf[got] = 0;
 	close(s);
-	/* (exit 3: no daemon to answer, the caller does it itself; 1: the daemon refused) */
-	if (!got) { fputs("banana-thermald: no answer\n", stderr); return 3; }
+	if (!got) { fputs("banana-thermald: busy (no answer)\n", stderr); return 4; }
 	if (strncmp(buf, "ok", 2)) { fputs(buf, stderr); return 1; }
 	char *rest = strchr(buf, '\n');
 	if (rest && rest[1]) fputs(rest + 1, stdout);
 	return 0;
 }
 
-/* ---- the shell loops this daemon replaces, if they are still running ---- */
+/* ---- one daemon: a lock under $RUN, taken before the socket is touched (TH-13) ----
+ * An open-file-description lock: inherited across fork, so the supervisor and its worker hold it together and it is
+ * released only when both are gone; F_OFD_GETLK can look at it without taking it ("running", the scripts).
+ * The file holds "<supervisor or daemon pid> <worker pid or 0>", for the shell loops' fork-free check. */
+static int lockfd = -1;
 
-static void stop_shell_loops(void)
+static int lock_take(void)
+{
+	char p[PATH_MAX];
+	snprintf(p, sizeof p, "%s/thermald.lock", RUN);
+	int fd = open(p, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+	if (fd < 0) return -2;
+	struct flock l = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	if (fcntl(fd, F_OFD_SETLK, &l) < 0) { close(fd); return -1; }
+	return fd;
+}
+
+static int lock_held(void)
+{
+	char p[PATH_MAX];
+	snprintf(p, sizeof p, "%s/thermald.lock", RUN);
+	int fd = open(p, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	struct flock l = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	int r = fcntl(fd, F_OFD_GETLK, &l);
+	close(fd);
+	return r == 0 && l.l_type != F_UNLCK;
+}
+
+static void lock_note(pid_t a, pid_t b)
+{
+	char t[48];
+	int n = snprintf(t, sizeof t, "%d %d\n", (int)a, (int)b);
+	if (lockfd < 0) return;
+	if (ftruncate(lockfd, 0) < 0 || pwrite(lockfd, t, n, 0) < 0) {}
+}
+
+/* ---- the shell loops this daemon replaces, if they are running ---- */
+
+/* how many it stopped */
+static int stop_shell_loops(void)
 {
 	static const char *pf[] = { "fan.pid", "leds-effect.pid", "leds-battery.pid" };
+	int n = 0;
 	for (size_t i = 0; i < sizeof pf / sizeof pf[0]; i++) {
 		char p[PATH_MAX], cmd[512];
 		long pid;
@@ -933,14 +1083,15 @@ static void stop_shell_loops(void)
 		if (r > 0) {
 			cmd[r] = 0;
 			for (ssize_t k = 0; k < r; k++) if (!cmd[k]) cmd[k] = ' ';
-			if (strstr(cmd, "handheld")) { kill((pid_t)pid, SIGTERM); logmsg("stopped handheld's %s loop (%ld)", pf[i], pid); }
+			if (strstr(cmd, "handheld")) { kill((pid_t)pid, SIGTERM); logmsg("stopped handheld's %s loop (%ld)", pf[i], pid); n++; }
 		}
 		unlink(p);
 	}
+	return n;
 }
 
 /* a crash (SIGSEGV, SIGABRT, ...): the fan at its safe speed before dying, never left where it was (0 when cool);
- * open/write/close are async-signal-safe. (SIGKILL can't be caught: docs/review/22 TH-02) */
+ * open/write/close are async-signal-safe. (SIGKILL can't be caught: the supervisor does it then, TH-02) */
 static char fatal_pwm[8];
 static void on_fatal(int s)
 {
@@ -952,72 +1103,30 @@ static void on_fatal(int s)
 	raise(s);
 }
 
+static volatile sig_atomic_t chld_sig;
 static void on_sig(int s)
 {
 	if (s == SIGHUP) hup_sig = 1;
+	else if (s == SIGCHLD) chld_sig = 1;
 	else stop_sig = 1;
 }
 
-static void envdir(char *dst, size_t n, const char *env)
+/* ---- the worker: the daemon proper ---- */
+
+static int worker(int ls, int readyw)
 {
-	const char *v = getenv(env);
-	if (v && *v) snprintf(dst, n, "%s", v);
-}
-
-static int usage(void)
-{
-	fputs("usage: banana-thermald [-d]            the daemon (-d: in the background, once its socket is up)\n"
-		"       banana-thermald ctl <command>      fan quiet|moderate|aggressive|custom\n"
-		"                                          leds off | leds battery <0-255> | leds rgb <r> <g> <b> <0-255>\n"
-		"                                          effect none|breathe | perf <profile> | sleep | resume | status\n", stderr);
-	return 2;
-}
-
-int main(int argc, char **argv)
-{
-	envdir(SYS, sizeof SYS, "BANANA_SYS");
-	envdir(RUN, sizeof RUN, "BANANA_RUN");
-	envdir(DATA, sizeof DATA, "BANANA_DATA");
-	envdir(HWCONF, sizeof HWCONF, "BANANA_HW_CONF");
-	snprintf(SOCK, sizeof SOCK, "%s/thermald.sock", RUN);
-	envdir(SOCK, sizeof SOCK, "BANANA_THERMALD_SOCK");
-
-	if (argc >= 2 && !strcmp(argv[1], "ctl")) return argc > 2 ? ctl(argc - 2, argv + 2) : usage();
-	int bg = argc >= 2 && !strcmp(argv[1], "-d");
-	if (argc >= 2 && !bg) return usage();
-
-	conf_load(HWCONF);
-	mkdir(RUN, 0755);
-
-	/* the socket first: once it is there (and -d's parent has returned) the scripts talk to this daemon, never to
-	 * their own loops as well */
-	int ls = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-	struct sockaddr_un a = { .sun_family = AF_UNIX };
-	snprintf(a.sun_path, sizeof a.sun_path, "%s", SOCK);
-	if (ls < 0) { perror("socket"); return 1; }
-	if (connect(ls, (struct sockaddr *)&a, sizeof a) == 0) { fprintf(stderr, "banana-thermald: already running\n"); return 1; }
-	unlink(SOCK);
-	mode_t um = umask(077);
-	if (bind(ls, (struct sockaddr *)&a, sizeof a) < 0 || listen(ls, 8) < 0) { perror(SOCK); return 1; }
-	umask(um);
-
-	if (bg) {
-		pid_t p = fork();
-		if (p < 0) return 1;
-		if (p > 0) _exit(0);
-		setsid();
-		int nul = open("/dev/null", O_RDWR);
-		if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); if (nul > 2) close(nul); }
-		openlog("banana-thermald", LOG_PID, LOG_DAEMON);
-		use_syslog = 1;
+	if (supervised) {
+		conf_load(HWCONF);		/* (a restart reads hw.conf afresh) */
+		if (use_syslog) { closelog(); openlog("banana-thermald", LOG_PID, LOG_DAEMON); }
 	}
-	/* never the OOM killer's choice: a dead daemon leaves the fan wherever it was */
+	/* never the OOM killer's choice (its supervisor is -1000, and puts the fan at its safe speed if it is chosen) */
 	write_str("/proc/self/oom_score_adj", "-900");
 
 	struct sigaction sa = { .sa_handler = on_sig };
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
+	signal(SIGCHLD, SIG_DFL);
 	signal(SIGPIPE, SIG_IGN);
 	struct sigaction fa = { .sa_handler = on_fatal, .sa_flags = SA_RESETHAND };
 	static const int fatal[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
@@ -1027,12 +1136,15 @@ int main(int argc, char **argv)
 	sigset_t block, unblocked;
 	sigemptyset(&block); sigaddset(&block, SIGTERM); sigaddset(&block, SIGINT); sigaddset(&block, SIGHUP);
 	sigprocmask(SIG_BLOCK, &block, &unblocked);
+	sigdelset(&unblocked, SIGCHLD);
 
 	led.uevent = -1; led.next = -1; led.bat_next = -1;
 	stop_shell_loops();
 	fan_setup();
 	leds_find();
-	logmsg("%d stick LEDs; ready on %s", led.n, SOCK);
+	state_load(now_ms());	/* (a restarted worker: the lights, the fan's profile and the sleep as they were) */
+	logmsg("%d stick LEDs; ready on %s%s", led.n, SOCK, supervised ? " (supervised)" : "");
+	if (readyw >= 0) { if (write(readyw, "r", 1) < 0) {} close(readyw); }
 
 	while (!stop_sig) {
 		long now = now_ms();
@@ -1068,9 +1180,267 @@ int main(int argc, char **argv)
 		if (pf[0].revents & POLLIN) client_serve(ls);
 		if (led.uevent >= 0 && (pf[1].revents & POLLIN)) uevent_read(now_ms());
 	}
-	/* going away: the fan at its safe speed (never left at 0 with nothing to drive it), the socket gone */
+	/* going away: the fan at its safe speed (never left at 0 with nothing to drive it); the socket gone, unless a
+	 * supervisor keeps it for the next worker */
 	if (fan.present) { fan.pwm_now = -1; fan_write(fan.safe_pwm); }
-	unlink(SOCK);
+	if (!supervised || getppid() != sup_pid) unlink(SOCK);	/* (its supervisor gone: nobody else will) */
 	logmsg("stopped");
 	return 0;
+}
+
+/* ---- the supervisor (-d): tiny, no allocation in its loop ----
+ * It holds the bound socket and the lock, forks the worker, and when the worker dies for any reason (SIGKILL, the OOM
+ * killer, a crash, an exit) puts the fan at its safe speed, then forks a new worker after a backoff (250 ms, doubling
+ * to 30 s; back to 250 ms after a worker that lived 30 s). The socket stays bound throughout: a client in between
+ * waits in its backlog and is answered by the next worker, never "no daemon", so no shell loop starts beside it.
+ * Only one process writes the fan at a time: the supervisor writes it only once the worker is reaped, before the
+ * next is forked. SIGTERM: the worker stopped (SIGKILL after 3 s), the fan at its safe speed, the socket removed. */
+
+#define RESTART_MIN 250
+#define RESTART_MAX 30000
+
+static char sup_pwm[PATH_MAX], sup_safe[8];
+
+static void slog(const char *fmt, ...)
+{
+	char m[320], b[400];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(m, sizeof m, fmt, ap);
+	va_end(ap);
+	if (!use_syslog) {
+		int n = snprintf(b, sizeof b, "banana-thermald: %s\n", m);
+		if (n > 0 && write(2, b, n < (int)sizeof b ? n : (int)sizeof b - 1) < 0) {}
+		return;
+	}
+	/* (straight to syslogd's socket: glibc's syslog() allocates) */
+	int n = snprintf(b, sizeof b, "<%d>banana-thermald[%d]: %s", LOG_DAEMON | LOG_NOTICE, (int)getpid(), m);
+	int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (s < 0) return;
+	struct sockaddr_un a = { .sun_family = AF_UNIX, .sun_path = "/dev/log" };
+	if (sendto(s, b, n < (int)sizeof b ? n : (int)sizeof b - 1, MSG_DONTWAIT, (struct sockaddr *)&a, sizeof a) < 0) {}
+	close(s);
+}
+
+static void sup_fan_safe(void)
+{
+	if (!sup_pwm[0]) return;
+	int fd = open(sup_pwm, O_WRONLY | O_TRUNC | O_CLOEXEC);
+	if (fd < 0) { slog("can't open %s: %s", sup_pwm, strerror(errno)); return; }
+	if (write(fd, sup_safe, strlen(sup_safe)) < 0) slog("can't write %s: %s", sup_pwm, strerror(errno));
+	close(fd);
+}
+
+/* "fan <safe pwm> <path>" lines from the worker */
+static void sup_read(int fd, char *ib, size_t cap, size_t *il)
+{
+	ssize_t k;
+	while ((k = read(fd, ib + *il, cap - 1 - *il)) > 0) {
+		*il += k;
+		char *nl;
+		while ((nl = memchr(ib, '\n', *il))) {
+			*nl = 0;
+			char *e;
+			long v = strncmp(ib, "fan ", 4) ? -1 : strtol(ib + 4, &e, 10);
+			if (v >= 51 && v <= 255 && *e == ' ' && e[1] == '/') {
+				snprintf(sup_safe, sizeof sup_safe, "%ld", v);
+				snprintf(sup_pwm, sizeof sup_pwm, "%s", e + 1);
+			}
+			size_t used = nl + 1 - ib;
+			memmove(ib, nl + 1, *il - used);
+			*il -= used;
+		}
+		if (*il >= cap - 1) *il = 0;	/* (a line too long: dropped) */
+	}
+}
+
+static int supervise(int ls, int readyw)
+{
+	write_str("/proc/self/oom_score_adj", "-1000");
+	/* the fan as the worker will find it, for a worker that dies before it says so itself */
+	fan.safe_pwm = hwl("HW_FAN_SAFE_PWM", 153);
+	if (fan.safe_pwm < 51) fan.safe_pwm = 51;
+	if (fan.safe_pwm > 255) fan.safe_pwm = 255;
+	snprintf(sup_safe, sizeof sup_safe, "%d", fan.safe_pwm);
+	fan_find();
+	if (fan.present) snprintf(sup_pwm, sizeof sup_pwm, "%s", fan.pwm);
+	int info[2];
+	if (pipe2(info, O_CLOEXEC | O_NONBLOCK) < 0) info[0] = info[1] = -1;
+
+	struct sigaction sa = { .sa_handler = on_sig, .sa_flags = SA_NOCLDSTOP };
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGHUP, &sa, NULL);
+	sigaction(SIGCHLD, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN);
+	sigset_t block, unblocked;
+	sigemptyset(&block); sigaddset(&block, SIGTERM); sigaddset(&block, SIGINT); sigaddset(&block, SIGHUP); sigaddset(&block, SIGCHLD);
+	sigprocmask(SIG_BLOCK, &block, &unblocked);
+
+	static char ib[PATH_MAX + 64];
+	size_t il = 0;
+	pid_t w = -1;
+	long started = 0, again = now_ms(), backoff = RESTART_MIN;
+	lock_note(getpid(), 0);
+	slog("supervisor up (%s), fan %s", SOCK, sup_pwm[0] ? sup_pwm : "none");
+	for (;;) {
+		long now = now_ms();
+		int st;
+		pid_t r;
+		chld_sig = 0;
+		while ((r = waitpid(-1, &st, WNOHANG)) > 0) {
+			if (r != w) continue;
+			w = -1;
+			if (info[0] >= 0) sup_read(info[0], ib, sizeof ib, &il);	/* (a fan it found just before dying) */
+			sup_fan_safe();
+			lock_note(getpid(), 0);
+			if (now - started >= 30000) backoff = RESTART_MIN;
+			again = now + backoff;
+			if (WIFSIGNALED(st)) slog("worker %d killed by signal %d: fan at %s, again in %ld ms", (int)r, WTERMSIG(st), sup_safe, backoff);
+			else slog("worker %d exited (%d): fan at %s, again in %ld ms", (int)r, WEXITSTATUS(st), sup_safe, backoff);
+			backoff = backoff * 2 > RESTART_MAX ? RESTART_MAX : backoff * 2;
+			restarts++;
+		}
+		if (stop_sig) break;
+		if (hup_sig) { hup_sig = 0; if (w > 0) kill(w, SIGHUP); }
+		if (w < 0 && now >= again) {
+			w = fork();
+			if (w == 0) {
+				if (info[0] >= 0) close(info[0]);
+				sup_fd = info[1]; supervised = 1; sup_pid = getppid();
+				sigprocmask(SIG_SETMASK, &unblocked, NULL);
+				_exit(worker(ls, readyw));
+			}
+			if (w < 0) { again = now + backoff; slog("can't fork: %s", strerror(errno)); }
+			else { started = now; lock_note(getpid(), w); }
+			if (readyw >= 0) { close(readyw); readyw = -1; }	/* (-d's caller waits for the first worker only) */
+		}
+		long timeout = w < 0 ? (again > now ? again - now : 0) : -1;
+		struct timespec ts = { timeout / 1000, timeout % 1000 * 1000000 };
+		struct pollfd pf = { info[0], POLLIN, 0 };
+		int n = ppoll(&pf, info[0] >= 0 ? 1 : 0, timeout < 0 ? NULL : &ts, &unblocked);
+		if (n > 0 && (pf.revents & POLLIN)) sup_read(info[0], ib, sizeof ib, &il);
+	}
+	if (w > 0) {
+		kill(w, SIGTERM);
+		long until = now_ms() + 3000;
+		int killed = 0;
+		for (;;) {
+			pid_t r = waitpid(w, NULL, WNOHANG);
+			if (r == w || (r < 0 && errno != EINTR)) break;
+			if (now_ms() >= until) {
+				if (killed) break;
+				slog("worker %d didn't stop: killed", (int)w);
+				kill(w, SIGKILL); killed = 1; until = now_ms() + 1000;
+			}
+			struct timespec t = { 0, 20000000 };
+			nanosleep(&t, NULL);
+		}
+	}
+	sup_fan_safe();
+	unlink(SOCK);
+	slog("stopped");
+	return 0;
+}
+
+/* ---- a clock profile with no daemon running (banana-perf: the same table, the daemon's, whether it runs or not) ---- */
+
+static int perf_once(const char *name)
+{
+	if (lock_held()) { char *a[2] = { "perf", (char *)name }; return ctl(2, a); }
+	conf_load(HWCONF);
+	mkdir(RUN, 0755);
+	char err[96];
+	if (perf_apply(name, err, sizeof err) < 0) { fprintf(stderr, "banana-thermald: %s\n", err); return 1; }
+	return 0;
+}
+
+static void envdir(char *dst, size_t n, const char *env)
+{
+	const char *v = getenv(env);
+	if (v && *v) snprintf(dst, n, "%s", v);
+}
+
+static int usage(void)
+{
+	fputs("usage: banana-thermald [-d]            the daemon (-d: supervised, in the background, once it is up)\n"
+		"       banana-thermald ctl <command>      fan quiet|moderate|aggressive|custom\n"
+		"                                          leds off | leds battery <0-255> | leds rgb <r> <g> <b> <0-255>\n"
+		"                                          effect none|breathe | perf <profile> | sleep | resume | status\n"
+		"       banana-thermald running            exit 0 when a daemon (or its supervisor) holds the lock\n"
+		"       banana-thermald perf <profile>     the clock profile now, with no daemon (through it if one runs)\n", stderr);
+	return 2;
+}
+
+int main(int argc, char **argv)
+{
+	envdir(SYS, sizeof SYS, "BANANA_SYS");
+	envdir(RUN, sizeof RUN, "BANANA_RUN");
+	envdir(DATA, sizeof DATA, "BANANA_DATA");
+	envdir(HWCONF, sizeof HWCONF, "BANANA_HW_CONF");
+	envdir(CPUFREQ_DIR, sizeof CPUFREQ_DIR, "BANANA_CPUFREQ");
+	envdir(DEVFREQ_DIR, sizeof DEVFREQ_DIR, "BANANA_DEVFREQ");
+	snprintf(SOCK, sizeof SOCK, "%s/thermald.sock", RUN);
+	envdir(SOCK, sizeof SOCK, "BANANA_THERMALD_SOCK");
+
+	if (argc >= 2 && !strcmp(argv[1], "ctl")) return argc > 2 ? ctl(argc - 2, argv + 2) : usage();
+	if (argc == 2 && !strcmp(argv[1], "running")) return lock_held() ? 0 : 1;
+	if (argc == 3 && !strcmp(argv[1], "perf")) return perf_once(argv[2]);
+	int bg = argc == 2 && !strcmp(argv[1], "-d");
+	if (argc >= 2 && !bg) return usage();
+
+	conf_load(HWCONF);
+	mkdir(RUN, 0755);
+
+	/* the lock first: two starts at once can't both get past it (TH-13) */
+	lockfd = lock_take();
+	if (lockfd == -1) { fprintf(stderr, "banana-thermald: already running (%s/thermald.lock)\n", RUN); return 1; }
+	if (lockfd < 0) { fprintf(stderr, "banana-thermald: %s/thermald.lock: %s\n", RUN, strerror(errno)); return 1; }
+
+	/* then the socket: once it is there (and -d's caller has returned) the scripts talk to this daemon, never to
+	 * their own loops as well */
+	int ls = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	struct sockaddr_un a = { .sun_family = AF_UNIX };
+	snprintf(a.sun_path, sizeof a.sun_path, "%s", SOCK);
+	if (ls < 0) { perror("socket"); return 1; }
+	/* (one that answers, or whose backlog is full (EAGAIN): a daemon from before the lock) */
+	if (connect(ls, (struct sockaddr *)&a, sizeof a) == 0 || errno == EAGAIN) { fprintf(stderr, "banana-thermald: already running\n"); return 1; }
+	unlink(SOCK);
+	mode_t um = umask(077);
+	if (bind(ls, (struct sockaddr *)&a, sizeof a) < 0 || listen(ls, 8) < 0) { perror(SOCK); return 1; }
+	umask(um);
+
+	if (!bg) { lock_note(getpid(), 0); return worker(ls, -1); }
+
+	int rp[2];
+	if (pipe2(rp, O_CLOEXEC) < 0) rp[0] = rp[1] = -1;
+	pid_t p = fork();
+	if (p < 0) { perror("fork"); return 1; }
+	if (p > 0) {
+		/* -d returns once the first worker is up (its fan set, its state back), or after HW_THERMALD_READY_MS
+		 * (1 s, at most 5) whatever happens: the socket is bound already, so a client that comes sooner waits in its
+		 * backlog. The boot can't hang here */
+		if (rp[1] >= 0) close(rp[1]);
+		long ms = hwl("HW_THERMALD_READY_MS", 1000);
+		if (ms < 0) ms = 0;
+		if (ms > 5000) ms = 5000;
+		long until = now_ms() + ms;
+		while (rp[0] >= 0) {
+			long left = until - now_ms();
+			if (left <= 0) break;
+			struct pollfd q = { rp[0], POLLIN, 0 };
+			if (poll(&q, 1, (int)left) < 0 && errno == EINTR) continue;
+			break;	/* (a byte: up; EOF: the worker died first, its supervisor carries on) */
+		}
+		_exit(0);
+	}
+	if (rp[0] >= 0) close(rp[0]);
+	setsid();
+	const char *lf = getenv("BANANA_THERMALD_LOG");	/* (the tests: the log in a file rather than syslog) */
+	int nul = open("/dev/null", O_RDWR | O_CLOEXEC);
+	int lg = lf && *lf ? open(lf, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644) : -1;
+	if (nul >= 0) { dup2(nul, 0); dup2(lg >= 0 ? lg : nul, 1); dup2(lg >= 0 ? lg : nul, 2); close(nul); }
+	if (lg >= 0) close(lg);
+	else { openlog("banana-thermald", LOG_PID, LOG_DAEMON); use_syslog = 1; }
+	return supervise(ls, rp[1]);
 }

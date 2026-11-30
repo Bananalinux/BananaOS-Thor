@@ -125,9 +125,11 @@ check "$(grep -c '^Game \[v2\]' "$T/data/pc-memory.tsv")" 1 "a name with bracket
 check "$(sort "$T/services" | tr '\n' ' ')" "share down share up ssh down " "a service switched off meanwhile stays off"
 rm -f "$T/data/settings.conf"
 # a game that ends at once, while share's down is still under way: its up comes after it
-printf '#!/bin/sh\n[ "$1" = down ] && sleep 1\necho "share $1" >> "%s/services"\n' "$T" > "$T/lib/share"
+printf '#!/bin/sh\n[ "$1" = down ] && sleep 4\necho "share $1" >> "%s/services"\n' "$T" > "$T/lib/share"
 : > "$T/services"; run on "Quick Game"; run off 0
+i=0; while [ "$(grep -c share "$T/services")" -lt 2 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 check "$(grep share "$T/services" | tr '\n' ' ')" "share down share up " "a quick game: share's up after its down"
+printf '#!/bin/sh\necho "share $1" >> "%s/services"\n' "$T" > "$T/lib/share"
 # run-pc killed outright (no "off"): the guard puts everything back
 : > "$T/services"
 ( run on "Killed Game" ksm; exec sleep 30 ) & owner=$!

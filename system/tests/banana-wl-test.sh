@@ -43,6 +43,17 @@ wayland-scanner client-header "$WP/stable/xdg-shell/xdg-shell.xml" "$T/xdg-shell
         $(pkg-config --cflags --libs wayland-client) ||
     { echo "FAIL banana-wl: the test window doesn't build"; exit 1; }
 PR=$T/probe
+# the frame-pacing client (wp_fifo_v1, wp_commit_timing_v1: wayland-protocols 1.38+, as banana-wl's own build needs)
+PP=
+if [ -f "$WP/staging/fifo/fifo-v1.xml" ] && [ -f "$WP/staging/commit-timing/commit-timing-v1.xml" ]; then
+    for x in staging/fifo/fifo-v1 staging/commit-timing/commit-timing-v1; do
+        wayland-scanner client-header "$WP/$x.xml" "$T/${x##*/}-client-protocol.h" &&
+            wayland-scanner private-code "$WP/$x.xml" "$T/${x##*/}-protocol.c" || break
+    done
+    cc -O2 -I"$T" -o "$T/pacing-probe" "$HERE/banana-wl/tests/pacing-probe.c" "$T/xdg-shell-protocol.c" "$T/fifo-v1-protocol.c" \
+        "$T/commit-timing-v1-protocol.c" $(pkg-config --cflags --libs wayland-client) && PP=$T/pacing-probe ||
+        { echo "FAIL banana-wl: the frame-pacing client doesn't build"; exit 1; }
+fi
 fail=0
 bad() { echo "FAIL banana-wl: $*"; fail=1; }
 LOG=$T/data/logs/run-wayland.log
@@ -403,6 +414,29 @@ kill $MP; wait $MP 2>/dev/null
 sleep 0.3
 kill -0 $SP 2>/dev/null && ctl ping >/dev/null || bad "session: the compositor didn't survive its clients ending"
 [ -z "$(ctl windows)" ] || bad "session: windows left after every client ended: $(ctl windows)"
+# frame pacing (wp_fifo_v1, wp_commit_timing_v1; docs/review/19-gpu-stack.md P7): 30 FIFO updates sent at once go in one
+# per refresh (headless: 60 Hz, so ~30 frames in ~500 ms), unpaced ones all at once; an update timed 300 ms ahead is
+# drawn a refresh before that, one timed in the past at once; the protocols' errors are raised
+if [ -n "$PP" ]; then
+    WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=$RT "$PP" 30 > "$T/pacing" 2>&1
+    grep -qx 'globals fifo=1 commit-timing=1' "$T/pacing" || bad "pacing: the globals aren't offered: $(tr '\n' '|' < "$T/pacing")"
+    set -- $(grep '^fifo ' "$T/pacing")
+    [ "$2" = 30 ] && [ "$4" -ge 350 ] 2>/dev/null && [ "$6" -ge 26 ] 2>/dev/null ||
+        bad "pacing: FIFO updates not one per refresh: $(grep '^fifo ' "$T/pacing")"
+    set -- $(grep '^unpaced ' "$T/pacing")
+    [ "$2" = 30 ] && [ "$6" -le 3 ] 2>/dev/null || bad "pacing: unpaced updates held back: $(grep '^unpaced ' "$T/pacing")"
+    set -- $(grep '^timed 300 ms' "$T/pacing")
+    [ "$6" -ge 250 ] 2>/dev/null && [ "$6" -le 450 ] || bad "pacing: an update timed 300 ms ahead: $(grep '^timed 300' "$T/pacing")"
+    set -- $(grep '^timed past' "$T/pacing")
+    [ "$5" -ge 0 ] 2>/dev/null && [ "$5" -le 120 ] || bad "pacing: an update timed in the past: $(grep '^timed past' "$T/pacing")"
+    WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=$RT "$PP" --errors > "$T/pacing-err" 2>/dev/null
+    [ "$(grep '^error' "$T/pacing-err" | tr '\n' '|')" = "error wp_fifo_manager_v1 0|error wp_commit_timer_v1 1|error wp_commit_timer_v1 0|" ] ||
+        bad "pacing: the protocol errors: $(tr '\n' '|' < "$T/pacing-err")"
+    ctl ping >/dev/null || bad "pacing: the compositor didn't survive the pacing clients"
+    [ -z "$(ctl windows)" ] || bad "pacing: the pacing window was left: $(ctl windows)"
+else
+    echo "banana-wl: frame pacing not tested (wayland-protocols without fifo-v1 and commit-timing-v1)"
+fi
 # quit: status 0, both sockets gone; then ctl finds no compositor (status 2)
 ctl quit >/dev/null || bad "session: ctl quit"
 wait $SP; rc=$?

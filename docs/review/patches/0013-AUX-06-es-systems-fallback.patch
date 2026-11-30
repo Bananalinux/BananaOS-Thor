@@ -1,0 +1,78 @@
+From 4e17c318f50c24c41af2efc269ae68cd39ff7dea Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:34:32 +0000
+Subject: [PATCH] AUX-06: es-systems-to-banana.py: the image's list when the
+ user's doesn't parse
+
+start_banana.sh converts the user's /storage/.config/emulationstation/
+es_systems.cfg (a hand-edited copy) into /run/banana/systems.conf at
+every start. ET.parse had no error handling, so a malformed or truncated
+copy killed the converter and the menu started with no shelves. It now
+falls back to the image's /usr/config/emulationstation/es_systems.cfg
+(BANANA_ES_FALLBACK for the tests) and says so on stderr.
+
+verify-11.md's corrected fix: "import os" at the top (it was imported only
+later in main()) and the fallback path overridable.
+
+Test: rocknix/tests/run.sh, a truncated <systemList><system> list (fails
+before, passes after); the whole rocknix/tests/run.sh passes (its sway
+tests skip without an SDL=1 build).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .../banana-frontend/sources/es-systems-to-banana.py   | 11 +++++++++--
+ rocknix/tests/run.sh                                  |  6 ++++++
+ 2 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/rocknix/packages/ui/banana-frontend/sources/es-systems-to-banana.py b/rocknix/packages/ui/banana-frontend/sources/es-systems-to-banana.py
+index 7fd3c01..7f4312f 100755
+--- a/rocknix/packages/ui/banana-frontend/sources/es-systems-to-banana.py
++++ b/rocknix/packages/ui/banana-frontend/sources/es-systems-to-banana.py
+@@ -7,6 +7,7 @@
+ # (PC games, the Store, Döda Kvarter, Bshare, Activity, the Store's apps, Files) are added after the systems.
+ #
+ #   es-systems-to-banana.py <es_systems.cfg> [systems.conf to write; default: stdout]
++import os
+ import sys
+ import xml.etree.ElementTree as ET
+ 
+@@ -168,10 +169,16 @@ def convert(root):
+ def main():
+     if len(sys.argv) < 2:
+         sys.exit('usage: es-systems-to-banana.py <es_systems.cfg> [systems.conf]')
+-    root = ET.parse(sys.argv[1]).getroot()
++    # (the user's copy, edited by hand or cut short, may not parse: the image's list then, not a menu with no systems,
++    # since systems.conf is in /run and written at every start; BANANA_ES_FALLBACK for the tests)
++    try:
++        root = ET.parse(sys.argv[1]).getroot()
++    except (OSError, ET.ParseError) as e:
++        fb = os.environ.get('BANANA_ES_FALLBACK', '/usr/config/emulationstation/es_systems.cfg')
++        sys.stderr.write("es-systems-to-banana: %s: %s; the image's list instead (%s)\n" % (sys.argv[1], e, fb))
++        root = ET.parse(fb).getroot()
+     # EmulationStation's own additions (es_systems_custom.cfg beside the list, or the user's: BananaDS, PokeDaisy...):
+     # its systems join the list, one of the same name in place of the image's, as EmulationStation reads them
+-    import os
+     for custom in dict.fromkeys([os.path.join(os.path.dirname(sys.argv[1]), 'es_systems_custom.cfg'),
+                                  '/storage/.config/emulationstation/es_systems_custom.cfg']):
+         try:
+diff --git a/rocknix/tests/run.sh b/rocknix/tests/run.sh
+index 2f2b37d..c73f4ab 100755
+--- a/rocknix/tests/run.sh
++++ b/rocknix/tests/run.sh
+@@ -22,6 +22,12 @@ want 'run = /usr/libexec/banana/run-rocknix pc %ROM% --core=dosbox_pure --emulat
+ want 'run = /usr/libexec/banana/run-pc %ROM%'
+ want 'folder = /storage/roms/windows'
+ [ "$(printf '%s\n' "$out" | grep -c '^\[pc\]$')" = 1 ] || { echo "FAIL rocknix: [pc] isn't the PC games hub alone"; fail=1; }
++# AUX-06: the user's es_systems.cfg cut short: the image's list instead, not a menu with no systems
++T=$(mktemp -d); printf '<systemList><system>' > "$T/es_systems.cfg"
++o6=$(BANANA_ES_FALLBACK="$HERE/tests/es_systems.cfg" python3 -I "$C" "$T/es_systems.cfg" 2>"$T/err") || { echo "FAIL rocknix: AUX-06: the converter died on a broken list: $(tail -n 1 "$T/err")"; fail=1; }
++printf '%s\n' "$o6" | grep -qxF '[nds]' || { echo "FAIL rocknix: AUX-06: no systems from the image's list"; fail=1; }
++grep -q "the image's list instead" "$T/err" || { echo "FAIL rocknix: AUX-06: the fallback wasn't logged"; fail=1; }
++rm -rf "$T"
+ # es_systems_custom.cfg beside the list: its systems join (PokeDaisy's), one of the same name replaces the image's
+ T=$(mktemp -d)
+ cp "$HERE/tests/es_systems.cfg" "$T/es_systems.cfg"
+-- 
+2.43.0
+

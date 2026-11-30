@@ -35,4 +35,22 @@ foreach xml : [
 		command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
 
-executable('banana-wl', 'banana-wl.c', headers, dependencies: deps, install: true)
+# frame pacing for clients (pacing.c: wlroots 0.19 has no managers for these), where wayland-protocols has them (1.38+)
+srcs = ['banana-wl.c']
+c_args = []
+fs = import('fs')
+pacing_xml = [wp / 'staging/fifo/fifo-v1.xml', wp / 'staging/commit-timing/commit-timing-v1.xml']
+if fs.exists(pacing_xml[0]) and fs.exists(pacing_xml[1])
+	srcs += 'pacing.c'
+	c_args += '-DBANANA_WL_PACING'
+	foreach xml : pacing_xml
+		headers += custom_target(xml.underscorify() + '_h', input: xml, output: '@BASENAME@-protocol.h',
+			command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+		srcs += custom_target(xml.underscorify() + '_c', input: xml, output: '@BASENAME@-protocol.c',
+			command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+	endforeach
+else
+	warning('wayland-protocols without fifo-v1 and commit-timing-v1: banana-wl without its frame pacing')
+endif
+
+executable('banana-wl', srcs, headers, c_args: c_args, dependencies: deps, install: true)

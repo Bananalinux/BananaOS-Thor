@@ -162,6 +162,9 @@
 #if WLR_HAS_XWAYLAND
 #include <wlr/xwayland/xwayland.h>
 #endif
+#ifdef BANANA_WL_PACING
+#include "pacing.h"
+#endif
 
 #define MAX_MODES 4
 #define MAX_IGNORE 8
@@ -298,6 +301,9 @@ struct server {
 	char ctl_path[108];
 	struct wl_event_source *ctl_source;
 	struct wl_list ctl_clients;
+#ifdef BANANA_WL_PACING
+	struct pacing *pacing;	// wp_fifo_v1, wp_commit_timing_v1 (pacing.c)
+#endif
 };
 
 /* ---- the log: stderr, a time on each line ---- */
@@ -995,6 +1001,10 @@ static void output_frame(struct wl_listener *l, void *data) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(so, &now);
+#ifdef BANANA_WL_PACING
+	// (the refresh: clients pacing with wp_fifo_v1 get their next content update in)
+	if (s->pacing) pacing_output_frame(s->pacing, o->wlr_output);
+#endif
 }
 
 static void output_request_state(struct wl_listener *l, void *data) {
@@ -1026,6 +1036,9 @@ static void output_destroy(struct wl_listener *l, void *data) {
 	free(o);
 	arrange_all(s);
 	remap_touch(s);
+#ifdef BANANA_WL_PACING
+	if (s->pacing) pacing_release_all(s->pacing);
+#endif
 }
 
 // an output's place in the layout: side by side (the top one first); in session mode the bottom one centred under the
@@ -1126,6 +1139,9 @@ static bool output_power(struct output *o, bool on) {
 	if (!ok) return false;
 	o->power_off = !on;
 	if (on) wlr_output_schedule_frame(wo);
+#ifdef BANANA_WL_PACING
+	else if (o->server->pacing) pacing_release_all(o->server->pacing);	// (no client waits on a dark panel)
+#endif
 	say("output %s: power %s", wo->name, on ? "on" : "off");
 	ctl_event(o->server, "output-changed %s", wo->name);
 	return true;
@@ -2134,6 +2150,10 @@ int main(int argc, char **argv) {
 	wlr_idle_inhibit_v1_create(s.display);
 	s.tearing = wlr_tearing_control_manager_v1_create(s.display, 1);
 	s.content_type = wlr_content_type_manager_v1_create(s.display, 1);
+#ifdef BANANA_WL_PACING
+	// (FIFO presentation paced by the refresh, and content shown at a time: Mesa's Vulkan WSI uses both when offered)
+	s.pacing = pacing_create(s.display);
+#endif
 
 	if (opt.session) {
 		// (grim: the quick menu's picture of what is under it, ROCKNIX's screenshot hotkey)

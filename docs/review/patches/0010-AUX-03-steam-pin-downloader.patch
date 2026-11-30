@@ -1,0 +1,90 @@
+From bdbad0532ab392aa098a0a7cbbc3f51c8f71aa84 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:31:39 +0000
+Subject: [PATCH] AUX-03: check the Steam downloader's own hash before each use
+
+steam's need() trusted any executable at pc/steam/DepotDownloader, a file
+on the card that the share can write, and runs it as root. The zip's
+checksum was only checked at download time. need() now checks the
+program's own sha256 (DD_BIN_SUM) before each use and fetches it again
+when it differs. The value is the DepotDownloader inside the 3.4.0
+linux-arm64 zip (DD_SUM); re-computed here from the release download:
+07190213d6eb59799a59fb2cc763f52f51a59bfe8ad0f72c36044fff0fce9a09.
+BANANA_STEAM_DD (host tests' stand-in) skips the check.
+
+verify-11.md AUX-03 item 2 (applies to both Thor images). Item 1, the
+veto line, is the SYS-09-AUX-03 patch. Item 3 (moving the ROCKNIX token
+store off the [config] share) is not done: with the NET-02 patch,
+ROCKNIX's share no longer exports /storage/.config, and account.config is
+vetoed by name on the banana share.
+
+Test: system/tests/steam-test.sh, its stand-in sha256sum now gives the
+program's own sum for */DepotDownloader (as verify-11.md says it must),
+and a new case plants a different downloader and checks it is not run but
+fetched again (fails before, passes after).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ system/rootfs/usr/libexec/banana/steam |  8 +++++++-
+ system/tests/steam-test.sh             | 11 ++++++++++-
+ 2 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/system/rootfs/usr/libexec/banana/steam b/system/rootfs/usr/libexec/banana/steam
+index 031dba2..6d4b133 100755
+--- a/system/rootfs/usr/libexec/banana/steam
++++ b/system/rootfs/usr/libexec/banana/steam
+@@ -43,6 +43,8 @@ DD=${BANANA_STEAM_DD:-$ST/DepotDownloader}
+ DD_VER=3.4.0
+ DD_URL=https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_$DD_VER/DepotDownloader-linux-arm64.zip
+ DD_SUM=d9fb612ccebc1db8eeea3b4045d2221ec70431381393ce908fb72f01d4f9c812
++# (the program inside it: the one on the card is checked before each use, since the share can write it and it runs as root)
++DD_BIN_SUM=07190213d6eb59799a59fb2cc763f52f51a59bfe8ad0f72c36044fff0fce9a09
+ API=${BANANA_STEAM_API:-https://api.steampowered.com}
+ STORE=${BANANA_STEAM_STORE:-https://store.steampowered.com}
+ CDN=${BANANA_STEAM_CDN:-https://shared.steamstatic.com/store_item_assets/steam/apps}
+@@ -71,7 +73,11 @@ state() { echo "$*" > "$STATE.new" && mv "$STATE.new" "$STATE"; }
+ # 15 s a try. Unpacked in a folder beside its place and moved there whole: an unzip cut short (the login cancelled, the
+ # power gone) leaves no half of a program that looks ready
+ need() {
+-    [ -x "$DD" ] && return 0
++    if [ -x "$DD" ]; then
++        [ -n "$BANANA_STEAM_DD" ] && return 0	# (host tests: a stand-in downloader)
++        [ "$(sha256sum "$DD" | cut -d' ' -f1)" = "$DD_BIN_SUM" ] && return 0
++        say "the downloader on the card isn't the one fetched: fetching it again"; rm -f "$DD"
++    fi
+     mkdir -p "$ST/home" || return 1
+     say "fetching DepotDownloader $DD_VER"
+     rm -rf "$ST/dd.tmp"
+diff --git a/system/tests/steam-test.sh b/system/tests/steam-test.sh
+index 34abee0..244a878 100755
+--- a/system/tests/steam-test.sh
++++ b/system/tests/steam-test.sh
+@@ -223,7 +223,9 @@ case "$*" in *DepotDownloader-linux-arm64.zip*) ;; *) exec "$REAL" "$@" ;; esac
+ echo "$*" > "$T/curl.args"
+ while [ $# -gt 1 ]; do [ "$1" = -o ] && cp "$T/dd.zip" "$2"; shift; done
+ SH
+-    printf '#!/bin/sh\necho "%s  $1"\n' "$(sed -n 's/^DD_SUM=//p' "$S")" > "$T/fake/sha256sum"
++    # (the zip's sum for the zip, the program's own for the downloader on the card: AUX-03)
++    printf '#!/bin/sh\ncase $1 in */DepotDownloader) grep -q planted "$1" && { echo "0000  $1"; exit; }; echo "%s  $1" ;; *) echo "%s  $1" ;; esac\n' \
++        "$(sed -n 's/^DD_BIN_SUM=//p' "$S")" "$(sed -n 's/^DD_SUM=//p' "$S")" > "$T/fake/sha256sum"
+     chmod +x "$T/fake/curl" "$T/fake/sha256sum"
+     fetch() { env -u BANANA_STEAM_DD BANANA_PC="$T/pc2" PATH="$T/fake:$PATH" "$@"; }
+     # an unzip killed half way (a stand-in: the start of the program written, as a program, then killed): no
+@@ -261,6 +263,13 @@ SH
+         [ -e "$f" ] && bad "cancel left ${f##*/} of a killed login"
+     done
+     [ -x "$T/pc2/steam/DepotDownloader" ] || bad "cancel took the downloader"
++    # AUX-03: a downloader replaced on the card (over the share: it runs as root) isn't run, but fetched again
++    printf '#!/bin/sh\necho planted > "%s/planted"\n' "$T" > "$T/pc2/steam/DepotDownloader"
++    fetch setsid sh -c 'echo $$ > "$1"; exec sh "$2" login-qr' sh "$T/sid" "$S" >/dev/null 2>&1 & QP=$!
++    until_state "qr 1" || bad "AUX-03: no code after the downloader was fetched again: $(st)"
++    kill -KILL -"$(cat "$T/sid")" 2>/dev/null; wait $QP 2>/dev/null; fetch sh "$S" cancel
++    [ -e "$T/planted" ] && bad "AUX-03: a downloader replaced on the card was run"
++    cmp -s "$T/pc2/steam/DepotDownloader" "$T/dd" || bad "AUX-03: the replaced downloader wasn't fetched again"
+ else
+     echo "steam: the downloader's fetch not checked (no unzip)"
+ fi
+-- 
+2.43.0
+

@@ -2,6 +2,7 @@ config BR2_PACKAGE_BANANA_NETD
 	bool "banana-netd"
 	depends on BR2_USE_MMU # fork()
 	select BR2_PACKAGE_WPA_SUPPLICANT
+	select BR2_PACKAGE_WPA_SUPPLICANT_CTRL_IFACE # the socket it drives it over (only _CLI selected it before)
 	select BR2_PACKAGE_WPA_SUPPLICANT_AUTOSCAN # autoscan= in the wpa.conf it writes
 	help
 	  Banana's Wi-Fi daemon: wpa_supplicant over its control socket

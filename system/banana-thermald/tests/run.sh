@@ -12,8 +12,15 @@ B=${BANANA_THERMALD_BIN:-$HERE/banana-thermald}
 [ -n "$BANANA_THERMALD_BIN" ] || make -s -C "$HERE" banana-thermald >/dev/null || { echo "FAIL: build"; exit 1; }
 T=$(mktemp -d /tmp/btd.XXXXXX)
 PIDS=
+# ours <pid>: a process these tests started (its BANANA_RUN is under $T): the machine is shared, nothing else is killed
+ours() { tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | grep -q "^BANANA_RUN=$T/"; }
 cleanup() {
     for p in $PIDS; do kill "$p" 2>/dev/null; done
+    # (daemons started with -d, by the tests or by handheld: their supervisor and worker, from their lock files)
+    for f in "$T"/*/run/thermald.lock; do
+        [ -f "$f" ] || continue
+        read -r a b < "$f"; for p in $a $b; do [ "$p" -gt 1 ] 2>/dev/null && ours "$p" && kill "$p" 2>/dev/null; done
+    done
     sleep 0.1; grep -h -A5 -E 'Sanitizer|runtime error' "$T"/*/log 2>/dev/null && echo "FAIL banana-thermald: sanitizer report"
     for f in "$T"/*/run/*.pid; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null; done
     rm -rf "$T"
@@ -57,6 +64,9 @@ run() {
     [ -S "$D/run/thermald.sock" ] || bad "no socket in $D"
 }
 c() { D=$1; shift; BANANA_RUN="$D/run" "$B" ctl "$@"; }
+running() { BANANA_RUN="$1/run" "$B" running; }
+# stopd <dir>: the -d daemon there stopped (SIGTERM to its supervisor), waited for (false: still holding its lock)
+stopd() { read -r s_ w_ < "$1/run/thermald.lock"; kill "$s_"; i=0; while running "$1" && [ $i -lt 60 ]; do sleep 0.1; i=$((i + 1)); done; ! running "$1"; }
 st() { c "$1" status | sed -n "s/^$2=//p"; }
 pwm() { cat "$1/sys/class/hwmon/hwmon3/pwm1"; }
 temp() { echo "$3" > "$1/sys/class/thermal/thermal_zone$2/temp"; }
@@ -160,23 +170,27 @@ c "$A" perf performance
 [ "$(cat "$P/policy0/scaling_governor")" = performance ] || bad "HW_PERF_PERFORMANCE from hw.conf not used"
 
 # ---- sleep and resume ----
-c "$A" fan moderate; c "$A" leds rgb 0 255 0 140; temp "$A" 1 66000; sleep 0.4
+c "$A" fan moderate; c "$A" leds rgb 0 255 0 140; temp "$A" 1 58000; sleep 0.4
 c "$A" sleep
 [ "$(pwm "$A")" = 0 ] && [ "$(l1 "$A" l3 brightness)" = 0 ] || bad "sleep: fan $(pwm "$A"), led $(l1 "$A" l3 brightness)"
 sleep 0.6
-[ "$(pwm "$A")" = 0 ] || bad "asleep at 66 (under the guard's 70): $(pwm "$A")"
-c "$A" resume; sleep 0.3
+[ "$(pwm "$A")" = 0 ] || bad "asleep at 58 (under the guard's 60): $(pwm "$A")"
+c "$A" resume; temp "$A" 1 66000; sleep 0.6
 [ "$(pwm "$A")" = 102 ] && [ "$(l1 "$A" l3 brightness)" = 140 ] && [ "$(l1 "$A" l3 multi_intensity)" = "0 255 0" ] ||
     bad "resume: fan $(pwm "$A"), led $(l1 "$A" l3 brightness) $(l1 "$A" l3 multi_intensity)"
 # told it sleeps but heating (the sleep failed): the guard gives the fan back, the lights stay dark
 temp "$A" 1 60000; sleep 0.3; c "$A" sleep; temp "$A" 1 80000; sleep 0.6
 [ "$(pwm "$A")" -gt 0 ] && [ "$(l1 "$A" l3 brightness)" = 0 ] || bad "sleep guard: fan $(pwm "$A"), led $(l1 "$A" l3 brightness)"
+# (TH-15: the guard's default is 60 degrees now, not 70: 62 while "asleep" gives the fan back)
+c "$A" resume; temp "$A" 1 50000; sleep 0.3; c "$A" sleep; temp "$A" 1 62000; sleep 0.6
+[ "$(pwm "$A")" -gt 0 ] || bad "sleep guard at 62 (TH-15: the default guard is 60): fan $(pwm "$A")"
 c "$A" resume; temp "$A" 1 40000
 
 # ---- wake-ups while idle (the Thor's real intervals: no fast test settings) ----
 W=$T/w; mk "$W"
 run "$W"
 c "$W" leds rgb 255 190 0 140
+[ "$(st "$W" fan_guard_c)" = 60 ] && [ "$(st "$W" fan_guard_ms)" = 10000 ] || bad "TH-15: the sleep guard's defaults: $(st "$W" fan_guard_c) C every $(st "$W" fan_guard_ms) ms, want 60 and 10000"
 sleep 0.3; a=$(st "$W" wakeups); sleep 3; b=$(st "$W" wakeups)
 # (1 of them is the status call itself; the fan at 40, 15 degrees under its first step: one look in 5 s at most)
 [ $((b - a)) -le 2 ] || bad "idle (fan settled, lights steady): $((b - a)) wake-ups in 3 s"
@@ -225,18 +239,19 @@ run "$LF" $FAST
 mv "$LF/hwmon3" "$LF/sys/class/hwmon/hwmon3"
 c "$LF" fan quiet || bad "a fan that appeared late: \"fan quiet\" refused"
 sleep 0.3; [ "$(pwm "$LF")" = 0 ] || bad "a fan that appeared late, at 40: $(pwm "$LF"), want 0"
-# a daemon alive but stuck, its backlog full: ctl gives up (3) instead of hanging handheld and the sleep hook
+# a daemon alive but stuck, its backlog full: ctl gives up ("busy", 4: not "no daemon", TH-06) instead of hanging
+# handheld and the sleep hook
 kill -STOP "$(cat "$LF/daemon.pid")"; : > "$LF/ctl-rc"
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ( c "$LF" status >/dev/null 2>&1; echo $? >> "$LF/ctl-rc" ) & done
 i=0; while [ "$(wc -l < "$LF/ctl-rc")" -lt 12 ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
-[ "$(grep -c '^3$' "$LF/ctl-rc")" = 12 ] || bad "ctl against a stuck daemon: $(grep -c "^3$" "$LF/ctl-rc") of 12 answered 3 within 8 s"
+[ "$(grep -c '^4$' "$LF/ctl-rc")" = 12 ] || bad "ctl against a stuck daemon: $(grep -c "^4$" "$LF/ctl-rc") of 12 answered 4 (busy) within 8 s"
 kill -CONT "$(cat "$LF/daemon.pid")"; kill "$(cat "$LF/daemon.pid")"
 
 # ---- the scripts: handheld, the sleep hook, banana-perf with the daemon, and without ----
 H=$ROOT/system/rootfs/usr/libexec/banana/handheld
 mkdir -p "$W/tools"
 hh() { env BANANA_SYS="$W/sys" BANANA_TOOLS="$W/tools" BANANA_DATA="$W/data" BANANA_RUN="$W/run" BANANA_THERMALD="$B" \
-    BANANA_LIBEXEC="$(dirname "$H")" BANANA_FAN_INTERVAL=0.2 ROCKNIX_SETTINGS= sh "$H" "$@"; }
+    BANANA_HW_CONF="$W/hw.conf" BANANA_THERMALD_LOG="$W/log" BANANA_LIBEXEC="$(dirname "$H")" BANANA_FAN_INTERVAL=0.2 ROCKNIX_SETTINGS= sh "$H" "$@"; }
 # (handheld's has_leds looks for the platform devices' folders)
 for s in l r; do for n in 1 2 3 4; do mkdir -p "$W/sys/devices/platform/multi-led$s$n"; ln -s "../../../class/leds/rgb:$s$n" "$W/sys/devices/platform/multi-led$s$n/leds" 2>/dev/null; done; done
 hh fan aggressive
@@ -255,20 +270,33 @@ hh boot; [ "$(st "$W" asleep)" = 0 ] && [ "$(st "$W" leds_mode)" = rgb ] || bad 
 # the sleep hook straight to the daemon
 HK=$ROOT/system/rootfs/etc/banana/sleep.d/30-handheld
 echo HW_HANDHELD=yes > "$W/hook.conf"
-hook() { env BANANA_HW_CONF="$W/hook.conf" BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_LIBEXEC="$(dirname "$H")" sh "$HK" "$1"; }
+hook() { env BANANA_HW_CONF="$W/hook.conf" BANANA_SYS="$W/sys" BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_LIBEXEC="$(dirname "$H")" sh "$HK" "$1"; }
 hook pre; [ "$(st "$W" asleep)" = 1 ] && [ "$(l1 "$W" l1 brightness)" = 0 ] || bad "sleep hook pre"
 hook post; [ "$(st "$W" asleep)" = 0 ] && [ "$(l1 "$W" l1 brightness)" = 255 ] || bad "sleep hook post: $(l1 "$W" l1 brightness)"
 # banana-perf
 BP=$ROOT/system/rootfs/usr/bin/banana-perf
 env BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_CPUFREQ="$W/sys/devices/system/cpu/cpufreq" BANANA_DEVFREQ="$W/sys/class/devfreq" sh "$BP" steady
 [ "$(st "$W" perf)" = steady ] || bad "banana-perf steady: the daemon's profile is '$(st "$W" perf)'"
-# without the daemon: handheld's own loops, banana-perf's own writes
+# installed but not running (killed): handheld starts it (supervised) rather than its own loop (TH-06)
 kill "$(cat "$W/daemon.pid")"; sleep 0.2
 echo 40000 > "$W/sys/class/thermal/thermal_zone1/temp"
 hh fan moderate; sleep 0.4
-[ -f "$W/run/fan.pid" ] || bad "no daemon: handheld's fan loop didn't start"
-env BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_CPUFREQ="$W/sys/devices/system/cpu/cpufreq" BANANA_DEVFREQ="$W/sys/class/devfreq" sh "$BP" performance
-[ "$(cat "$W/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")" = performance ] || bad "no daemon: banana-perf's own writes"
+[ -f "$W/run/fan.pid" ] && bad "installed, not running: handheld started its own fan loop instead of the daemon"
+[ "$(st "$W" fan_profile)" = moderate ] && [ "$(st "$W" supervisor)" -gt 0 ] || bad "installed, not running: handheld didn't start the daemon ($(st "$W" fan_profile), supervisor $(st "$W" supervisor))"
+stopd "$W" || bad "the supervisor didn't stop on SIGTERM"
+# installed, not running, banana-perf: the daemon's table all the same (policy0 schedutil in performance), by the binary
+env BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_HW_CONF="$W/hw.conf" BANANA_SYS="$W/sys" BANANA_CPUFREQ="$W/sys/devices/system/cpu/cpufreq" BANANA_DEVFREQ="$W/sys/class/devfreq" sh "$BP" performance
+[ "$(cat "$W/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")" = schedutil ] && [ "$(cat "$W/sys/devices/system/cpu/cpufreq/policy7/scaling_governor")" = performance ] ||
+    bad "no daemon, banana-perf performance: not the daemon's table ($(cat "$W"/sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr '\n' ' '))"
+# turned off (HW_THERMALD=no): handheld's own loops, banana-perf's own writes
+echo HW_THERMALD=no >> "$W/hw.conf"
+hh fan moderate; sleep 0.4
+[ -f "$W/run/fan.pid" ] || bad "HW_THERMALD=no: handheld's fan loop didn't start"
+BANANA_RUN="$W/run" "$B" running && bad "HW_THERMALD=no: handheld started the daemon"
+echo HW_PERF_PERFORMANCE='"*=performance gpu=performance"' >> "$W/hw.conf"
+env BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_HW_CONF="$W/hw.conf" BANANA_CPUFREQ="$W/sys/devices/system/cpu/cpufreq" BANANA_DEVFREQ="$W/sys/class/devfreq" sh "$BP" performance
+[ "$(cat "$W/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")" = schedutil ] && [ "$(cat "$W/sys/devices/system/cpu/cpufreq/policy3/scaling_governor")" = performance ] ||
+    bad "HW_THERMALD=no: banana-perf's own writes ($(cat "$W"/sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr '\n' ' '))"
 # a daemon started while handheld's loop runs: the loop is stopped
 lp=$(cat "$W/run/fan.pid")
 run "$W"; sleep 0.2

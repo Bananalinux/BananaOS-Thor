@@ -1,0 +1,127 @@
+From b381fe4c4161756f8d290711b9025cf6c1b82c0f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:35:09 +0000
+Subject: [PATCH] AUX-07: steam-thorbtn.py: gamescope checked once a second,
+ not pidof every 0.2 s
+
+steam-thorbtn.py woke every 0.2 s for the whole Big Picture session and
+ran `pidof gamescope` on every pass (twice during the first 60 s), about
+5-8 forks a second scanning hundreds of /proc entries. It now looks
+gamescope's pid up once with `pidof -s`, then checks /proc/<pid> once a
+second, and waits 1 s in select() while the button is up (0.05 s while it
+is down, so the 0.6 s and 3 s hold thresholds stay exact; a press always
+wakes select). The semantics are the same: no "gone" tracking in the
+first 60 s, exit after 5 s gone.
+
+11-python-bluetooth-steam.md AUX-07 (confirmed as written in
+verify-11.md).
+
+Test: new rocknix/tests/steam-thorbtn.sh from 12-tests.md, called from
+rocknix/tests/run.sh: 38 pidof runs in 5 s before, 1 after. The button
+timings need a Thor in Big Picture (tap, 0.6 s hold, 3 s hold).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ rocknix/sideload/steam-thorbtn.py | 27 ++++++++++++++++++---------
+ rocknix/tests/run.sh              |  1 +
+ rocknix/tests/steam-thorbtn.sh    | 20 ++++++++++++++++++++
+ 3 files changed, 39 insertions(+), 9 deletions(-)
+ create mode 100755 rocknix/tests/steam-thorbtn.sh
+
+diff --git a/rocknix/sideload/steam-thorbtn.py b/rocknix/sideload/steam-thorbtn.py
+index 7a3d860..e0cbd62 100644
+--- a/rocknix/sideload/steam-thorbtn.py
++++ b/rocknix/sideload/steam-thorbtn.py
+@@ -67,8 +67,9 @@ def chord(f, key):
+         ev(EV_KEY, c, v); ev(EV_SYN, 0, 0); time.sleep(0.03)
+ 
+ 
+-def steam_running():
+-    return subprocess.run(['pidof', 'gamescope'], stdout=subprocess.DEVNULL).returncode == 0
++def gamescope_pid():
++    r = subprocess.run(['pidof', '-s', 'gamescope'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
++    return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.split() else None
+ 
+ 
+ def main():
+@@ -80,9 +81,12 @@ def main():
+     time.sleep(1)
+     down, held, quit, gone = 0.0, False, False, None
+     started = time.monotonic()
++    # (gamescope looked up once, then only whether it is still there, once a second: pidof five times a second kept a
++    # core awake for the whole Steam session; while the button is down, short waits keep the hold times exact)
++    gs, checked = None, 0.0
+     try:
+         while True:
+-            r, _, _ = select.select(srcs, [], [], 0.2)
++            r, _, _ = select.select(srcs, [], [], 0.05 if down else 1.0)
+             now = time.monotonic()
+             for fd in r:
+                 try:
+@@ -106,13 +110,18 @@ def main():
+                 quit = True
+                 subprocess.run(['killall', '-TERM', 'gamescope'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+             # (Steam not up yet in its first 60 s; after that, gone for 5 s: the end)
+-            if now - started > 60 or steam_running():
+-                if steam_running():
++            if now - checked >= 1.0:
++                checked = now
++                alive = gs is not None and os.path.exists('/proc/%d' % gs)
++                if not alive:
++                    gs = gamescope_pid()
++                    alive = gs is not None
++                if alive:
+                     gone = None
+-                elif gone is None:
+-                    gone = now
+-                elif now - gone > 5:
+-                    return 0
++                elif now - started > 60:
++                    gone = gone or now
++                    if now - gone > 5:
++                        return 0
+     finally:
+         try:
+             fcntl.ioctl(kb, UI_DEV_DESTROY)
+diff --git a/rocknix/tests/run.sh b/rocknix/tests/run.sh
+index c73f4ab..ea04f54 100755
+--- a/rocknix/tests/run.sh
++++ b/rocknix/tests/run.sh
+@@ -57,6 +57,7 @@ sh "$HERE/tests/handheld.sh" || fail=1
+ sh "$HERE/tests/options.sh" || fail=1
+ sh "$HERE/tests/register.sh" || fail=1
+ sh "$HERE/tests/thor.sh" || fail=1
++sh "$HERE/tests/steam-thorbtn.sh" || fail=1
+ for f in "$HERE"/packages/emulators/standalone/*/scripts/*.sh; do bash -n "$f" || { echo "FAIL rocknix: $f"; fail=1; }; done
+ sh "$HERE/tests/bananads-sway.sh" || fail=1
+ sh "$HERE/tests/gamepanel-sway.sh" || fail=1
+diff --git a/rocknix/tests/steam-thorbtn.sh b/rocknix/tests/steam-thorbtn.sh
+new file mode 100755
+index 0000000..f56f6c2
+--- /dev/null
++++ b/rocknix/tests/steam-thorbtn.sh
+@@ -0,0 +1,20 @@
++#!/bin/sh
++# rocknix/sideload/steam-thorbtn.py at rest (no key pressed, gamescope running): at most one look a second for
++# gamescope, not a pidof on every pass (AUX-07)
++HERE=$(cd "$(dirname "$0")/.." && pwd)
++python3 -I - "$HERE/sideload/steam-thorbtn.py" <<'PY' || exit 1
++import importlib.util, os, subprocess, sys, threading, time
++spec = importlib.util.spec_from_file_location("btn", sys.argv[1]); b = importlib.util.module_from_spec(spec); spec.loader.exec_module(b)
++calls, real = [], subprocess.run
++def run(cmd, *a, **k):
++    if cmd and cmd[0] == "pidof":
++        calls.append(time.time()); return subprocess.CompletedProcess(cmd, 0, stdout="%d\n" % os.getpid(), stderr="")
++    return real(cmd, *a, **k)
++b.subprocess.run = run
++r, w = os.pipe()
++b.sources = lambda: [r]; b.keyboard = lambda: None
++threading.Thread(target=b.main, daemon=True).start(); time.sleep(5)
++ok = len(calls) <= 6
++print("steam-thorbtn: %d pidof runs in 5 s%s" % (len(calls), "" if ok else " (FAIL: at most 6)"))
++sys.exit(0 if ok else 1)
++PY
+-- 
+2.43.0
+

@@ -11,6 +11,8 @@ PKG_VERSION="ed9e3b543e6891ec4d75ceb490f73d37ebe84002"
 PKG_LICENSE="MIT"
 PKG_SITE="https://github.com/JorreFog/ROCKNIXDS"
 PKG_URL="${PKG_SITE}/archive/${PKG_VERSION}.tar.gz"
+# (the same GitHub archive as buildroot/package/rocknixds-store/rocknixds-store.hash)
+PKG_SHA256="199771104a4853fd26bd51ad0b1282a5c4be8d29e45e844573180e37d5f2ada0"
 PKG_DEPENDS_TARGET="toolchain SDL2 libdrm"
 PKG_LONGDESC="BananaOS's Store and Döda Kvarter"
 PKG_TOOLCHAIN="manual"

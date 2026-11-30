@@ -69,6 +69,20 @@ sh "$HERE/tests/sideload-update.sh" || fail=1
 sh "$HERE/tests/sideload-apps.sh" || fail=1
 sh "$HERE/tests/banana-wl-session.sh" || fail=1
 sh "$HERE/tests/steam-thorbtn.sh" || fail=1
+# EXT-08: a Banana package's PKG_SHA256 is a whole sha256, and the same as the Buildroot package's hash for the same
+# archive (one pin, two builds). (bananagba-lr, banananes-lr, bananasnes-lr, bananads-sa and bananafront-sa have none
+# yet: their archives couldn't be fetched to hash; when they get one, make every PKG_URL package need it:
+# grep -q '^PKG_SHA256="[0-9a-f]\{64\}"' for each package.mk with a PKG_URL)
+for mk in "$HERE"/packages/*/*/package.mk "$HERE"/packages/*/*/*/package.mk; do
+    h=$(sed -n 's/^PKG_SHA256="\(.*\)"$/\1/p' "$mk"); [ -n "$h" ] || continue
+    echo "$h" | grep -qx '[0-9a-f]\{64\}' || { echo "FAIL rocknix: EXT-08: a bad PKG_SHA256 in ${mk#$HERE/}"; fail=1; }
+    v=$(sed -n 's/^PKG_VERSION="\(.*\)"$/\1/p' "$mk")
+    br=$(grep -l "$v" "$HERE"/../buildroot/package/*/*.hash 2>/dev/null | head -n 1)
+    [ -z "$br" ] || grep -q "$h" "$br" || { echo "FAIL rocknix: EXT-08: ${mk#$HERE/}'s PKG_SHA256 isn't ${br##*/}'s"; fail=1; }
+done
+for p in apps/banana-apps emulators/standalone/mame-gnw; do
+    grep -q '^PKG_SHA256="[0-9a-f]\{64\}"' "$HERE/packages/$p/package.mk" || { echo "FAIL rocknix: EXT-08: no PKG_SHA256 in $p"; fail=1; }
+done
 for f in "$HERE"/packages/emulators/standalone/*/scripts/*.sh; do bash -n "$f" || { echo "FAIL rocknix: $f"; fail=1; }; done
 sh "$HERE/tests/bananads-sway.sh" || fail=1
 sh "$HERE/tests/gamepanel-sway.sh" || fail=1

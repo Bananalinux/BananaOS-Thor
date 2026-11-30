@@ -10,6 +10,8 @@ PKG_VERSION="mame0289"
 PKG_LICENSE="GPL-2.0-or-later"
 PKG_SITE="https://github.com/mamedev/mame"
 PKG_URL="${PKG_SITE}/archive/${PKG_VERSION}.tar.gz"
+# (a tag, which upstream can move: the same GitHub archive as buildroot/package/mame-gnw/mame-gnw.hash)
+PKG_SHA256="0929cc749afabcef892900e10dd90bd8b05f94a7dde8f367ac6a5d2082589f84"
 PKG_DEPENDS_TARGET="toolchain SDL2 SDL2_ttf Python3:host"
 PKG_LONGDESC="MAME's Game & Watch driver (hh_sm510), BananaOS's build"
 PKG_TOOLCHAIN="manual"

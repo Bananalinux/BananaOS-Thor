@@ -1349,10 +1349,12 @@ int main(int argc, char **argv) {
 	s.display = wl_display_create();
 	s.loop = wl_display_get_event_loop(s.display);
 	// (signals first: a Quit that comes while the compositor comes up is seen)
-	wl_event_loop_add_signal(s.loop, SIGCHLD, on_sigchld, &s);
-	wl_event_loop_add_signal(s.loop, SIGTERM, on_quit, &s);
-	wl_event_loop_add_signal(s.loop, SIGINT, on_quit, &s);
-	wl_event_loop_add_signal(s.loop, SIGHUP, on_quit, &s);
+	struct wl_event_source *sigs[] = {
+		wl_event_loop_add_signal(s.loop, SIGCHLD, on_sigchld, &s),
+		wl_event_loop_add_signal(s.loop, SIGTERM, on_quit, &s),
+		wl_event_loop_add_signal(s.loop, SIGINT, on_quit, &s),
+		wl_event_loop_add_signal(s.loop, SIGHUP, on_quit, &s),
+	};
 
 	s.backend = wlr_backend_autocreate(s.loop, &s.session);
 	if (!s.backend) { say("no backend (the display, or the seat: LIBSEAT_BACKEND)"); return 1; }
@@ -1522,6 +1524,8 @@ int main(int argc, char **argv) {
 	wlr_allocator_destroy(s.allocator);
 	wlr_renderer_destroy(s.renderer);
 	wlr_backend_destroy(s.backend);
+	for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++)
+		if (sigs[i]) wl_event_source_remove(sigs[i]);
 	wl_display_destroy(s.display);
 	return s.status;
 }

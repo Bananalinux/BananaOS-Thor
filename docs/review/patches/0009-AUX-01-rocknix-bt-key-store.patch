@@ -1,0 +1,146 @@
+From c37d79df9e0d222b6d6f7d25ffecf2d131738e44 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:30:09 +0000
+Subject: [PATCH] AUX-01: Bluetooth pairing on ROCKNIX: check ROCKNIX's key
+ store, ship bt-pair-bredr
+
+On ROCKNIX (HW_SERVICES=systemd) bluetoothd keeps its pairings in
+/var/lib/bluetooth, and BananaOS's $RUN/bluetooth store is never made.
+"bluetooth pair" still passed $RUN/bluetooth to bt-pair-bredr (so a
+no-bonding headset's key was dropped) and checked it for the key, so
+every pairing ended in "Couldn't pair" although bluetoothd had kept the
+key and connected the device. bt-pair-bredr wasn't shipped on ROCKNIX at
+all either (verify-11.md), so every headphones pair ran a missing helper
+for 40 s.
+
+- bluetooth: KEYS names the store once ($RUN/bluetooth, or
+  /var/lib/bluetooth in services mode; BANANA_BT_KEYS for the test); the
+  adapter's address is passed to bt-pair-bredr; the key check waits up to
+  2 s for bluetoothd to write the file. The helper's path honours
+  BANANA_LIBEXEC (default /usr/libexec/banana) so a test can stand in.
+- tools/rocknix-banana.sh and tools/rocknix-sideload.sh ship bt-pair-bredr.
+
+verify-11.md's corrected fix (the review's diff + the wait + shipping the
+helper). The Buildroot and RG DS paths are unchanged (KEYS=$RUN/bluetooth
+there).
+
+Test: rocknix/tests/services.sh, a controller and a headphones pair
+against stand-ins (fails before, passes after); rocknix/tests/thor.sh
+passes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ rocknix/tests/services.sh                  | 28 ++++++++++++++++++++++
+ system/rootfs/usr/libexec/banana/bluetooth | 14 ++++++++---
+ tools/rocknix-banana.sh                    |  2 +-
+ tools/rocknix-sideload.sh                  |  2 +-
+ 4 files changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/rocknix/tests/services.sh b/rocknix/tests/services.sh
+index 14e2dc7..b526dce 100644
+--- a/rocknix/tests/services.sh
++++ b/rocknix/tests/services.sh
+@@ -68,5 +68,33 @@ env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" por
+ grep -q "backlight" "$T/log" && { echo "FAIL rocknix services: PokeDaisy's bottom screen was darkened"; fail=1; }
+ env BANANA_LIBEXEC="$T" BANANA_RUNEMU="$T/bin/runemu.sh" sh "$L/run-rocknix" ports "$T/ports/Other.sh"
+ grep -q "backlight off 1" "$T/log" || { echo "FAIL rocknix services: a one-screen port's bottom screen wasn't darkened"; fail=1; }
++# AUX-01: pairing on ROCKNIX: the key ROCKNIX's bluetoothd keeps (/var/lib/bluetooth, BANANA_BT_KEYS here) counts, not
++# BananaOS's own /run store (never made here: every pair said "Couldn't pair"); headphones' helper given that store and
++# the adapter
++B=$T/bt; mkdir -p "$B/bin" "$B/keys/00:11:22:33:44:55"; touch "$T/bt-on"
++printf '#!/bin/sh\nshift; exec "$@"\n' > "$B/bin/timeout"
++cat > "$B/bin/bluetoothctl" <<BT
++#!/bin/sh
++[ "\$1" = --timeout ] && shift 2
++case \$1 in
++show) echo "Controller 00:11:22:33:44:55 (public)"; echo "Powered: yes" ;;
++info) echo "Name: Thing"; cat "$B/icon" ;;
++pair) echo "Pairing successful"; mkdir -p "$B/keys/00:11:22:33:44:55/\$2"; printf '[LinkKey]\nKey=00\n' > "$B/keys/00:11:22:33:44:55/\$2/info" ;;
++connect) echo "Connection successful" ;;
++esac
++BT
++mkdir -p "$B/lib"; printf '#!/bin/sh\necho "bt-pair-bredr $*" >> "%s/log"\nmkdir -p "$3/$4/$1"; printf "[LinkKey]\\n" > "$3/$4/$1/info"; echo OK\n' "$B" > "$B/lib/bt-pair-bredr"
++chmod +x "$B/bin/"* "$B/lib/"*
++bt() { env PATH="$B/bin:$PATH" BANANA_BT_KEYS="$B/keys" BANANA_LIBEXEC="$B/lib" sh "$L/bluetooth" "$@"; }
++echo "Icon: input-gaming" > "$B/icon"
++o=$(bt pair AA:BB:CC:DD:EE:01 2>&1) || { echo "FAIL rocknix services: AUX-01: a controller's pairing failed: $o"; fail=1; }
++echo "Icon: audio-headphones" > "$B/icon"
++o=$(bt pair AA:BB:CC:DD:EE:02 2>&1) || { echo "FAIL rocknix services: AUX-01: a headphones' pairing failed: $o"; fail=1; }
++grep -q "^bt-pair-bredr AA:BB:CC:DD:EE:02 25 $B/keys 00:11:22:33:44:55$" "$B/log" 2>/dev/null ||
++    { echo "FAIL rocknix services: AUX-01: bt-pair-bredr wasn't given ROCKNIX's key store and the adapter: $(cat "$B/log" 2>/dev/null)"; fail=1; }
++# (ROCKNIX's image and the sideload ship the helper)
++for f in "$HERE/../tools/rocknix-banana.sh" "$HERE/../tools/rocknix-sideload.sh"; do
++    grep -q ' bt-pair-bredr ' "$f" || { echo "FAIL rocknix services: AUX-01: ${f##*/} doesn't ship bt-pair-bredr"; fail=1; }
++done
+ [ $fail = 0 ] && echo "rocknix services: all passed"
+ exit $fail
+diff --git a/system/rootfs/usr/libexec/banana/bluetooth b/system/rootfs/usr/libexec/banana/bluetooth
+index f6b77ce..d6ef099 100755
+--- a/system/rootfs/usr/libexec/banana/bluetooth
++++ b/system/rootfs/usr/libexec/banana/bluetooth
+@@ -31,6 +31,9 @@ PW=; [ "$HW_SOUND" = pipewire ] && PW=1
+ SD=; [ "$HW_SERVICES" = systemd ] && SD=1
+ setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
+ STORE=${BANANA_DATA:-/data/banana}/bluetooth.tar
++# where bluetoothd keeps the pairings: ours in /run (unpacked from the card), or the system's own (ROCKNIX: its
++# /var/lib/bluetooth; $RUN/bluetooth is never made there)
++KEYS=$RUN/bluetooth; [ -n "$SD" ] && KEYS=${BANANA_BT_KEYS:-/var/lib/bluetooth}
+ LAST=${BANANA_DATA:-/data/banana}/bluetooth-audio	# the headphones played last: called back after a wake or a boot
+ HOLD=$RUN/bt/hold
+ WOKE=$RUN/bt-woke	# down sleep: "speakers" when no headphones were playing as the sleep began
+@@ -276,8 +279,10 @@ pair|connect|disconnect|forget)
+             # no bonding got a key BlueZ didn't keep (AuthenticationRejected after a restart). bt-pair-bredr stores the
+             # key itself. They refuse the first tries while they get ready: tried again for 40 s.
+             t0=$(cut -d. -f1 /proc/uptime); last=
++            # (the adapter named, so the helper doesn't have to guess its folder in the key store)
++            ad=$(ctl show | sed -n 's/^Controller \([0-9A-F:]*\).*/\1/p' | head -n 1)
+             while :; do
+-                last=$(/usr/libexec/banana/bt-pair-bredr $mac 25 $RUN/bluetooth 2>&1 | tail -n 1)
++                last=$(${BANANA_LIBEXEC:-/usr/libexec/banana}/bt-pair-bredr $mac 25 $KEYS $ad 2>&1 | tail -n 1)
+                 [ "$last" = OK ] && break
+                 [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -ge 40 ] && { echo "ERROR Failed to pair: $(echo "$last" | sed 's/^ERROR //')"; exit 1; }
+                 sleep 2
+@@ -289,8 +294,11 @@ pair|connect|disconnect|forget)
+         ctl trust $mac >/dev/null
+         out=$($CTL --timeout 20 connect $mac 2>&1)
+         save
+-        # paired only with a key kept: one without would work until the next start, then be refused
+-        grep -q '^\[LinkKey\]\|^\[LongTermKey\]' $RUN/bluetooth/*/$mac/info 2>/dev/null ||
++        # paired only with a key kept: one without would work until the next start, then be refused (bluetoothd writes
++        # the file a moment after the pairing: waited for, up to 2 s)
++        kept() { grep -q '^\[LinkKey\]\|^\[LongTermKey\]' $KEYS/*/$mac/info 2>/dev/null; }
++        for i in 1 2 3 4 5 6 7 8 9 10; do kept && break; sleep 0.2; done
++        kept ||
+             { echo "ERROR Failed to pair: no key was kept (put it in pairing mode again, then A)"; exit 1; }
+         echo "$out" | grep -q 'Connection successful' || { echo "ERROR paired, but $(echo "$out" | why)"; exit 1; }
+         ;;
+diff --git a/tools/rocknix-banana.sh b/tools/rocknix-banana.sh
+index 832cb5a..12a4de9 100755
+--- a/tools/rocknix-banana.sh
++++ b/tools/rocknix-banana.sh
+@@ -34,7 +34,7 @@ cp "$HERE/store/apps/activity/banana-activity.cpp" "$HERE/store/apps/activity/ac
+ # standalone emulators), bananad and sleep (ROCKNIX's input_sense and fake suspend)
+ rm -rf "$P/sources/libexec" "$P/sources/sleep.d" "$P/sources/themes" "$P/sources/companions"
+ mkdir -p "$P/sources/libexec" "$P/sources/sleep.d"
+-for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
++for f in wifi wifi-nm bluetooth bt-pair-bredr volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
+          ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
+          run-store run-store-app run-dodakvarter run-activity run-bank \
+          sysstat steam pc-games run-pc usb-debug tune; do
+diff --git a/tools/rocknix-sideload.sh b/tools/rocknix-sideload.sh
+index df28832..b21eb23 100755
+--- a/tools/rocknix-sideload.sh
++++ b/tools/rocknix-sideload.sh
+@@ -51,7 +51,7 @@ stage() {
+     cp "$PKG/sources/es-systems-to-banana.py" "$PKG"/sources/hw*.conf "$KIT/emulators-extra.conf" "$R/usr/share/banana/rocknix/"
+     install -m 0755 "$KIT/start_bananads.sh" "$R/usr/bin/start_bananads.sh"
+     # the same scripts tools/rocknix-banana.sh gives the package
+-    for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
++    for f in wifi wifi-nm bluetooth bt-pair-bredr volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
+              ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
+              run-store run-store-app run-dodakvarter run-activity run-bank \
+              sysstat steam pc-games run-pc usb-debug tune; do
+-- 
+2.43.0
+

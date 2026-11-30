@@ -6,9 +6,9 @@ Each PNG: top screen left, bottom screen right, scaled to 1280 px wide. `thor-*`
 - `rgds-display-before.png`: RG DS Plus, Settings > Display & sound list; before (Thor OLED on the Thor, Dark on the RG DS Plus)
 - `rgds-display-v1.png`: RG DS Plus, Settings > Display & sound list; v1 (first Peel direction)
 - `rgds-display-v2.png`: RG DS Plus, Settings > Display & sound list; v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
-- `rgds-emptylib-before.png`: RG DS Plus, Empty state of a collection; before (Thor OLED on the Thor, Dark on the RG DS Plus)
-- `rgds-emptylib-v1.png`: RG DS Plus, Empty state of a collection; v1 (first Peel direction)
-- `rgds-emptylib-v2.png`: RG DS Plus, Empty state of a collection; v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
+- `rgds-emptylib-before.png`: RG DS Plus, SNES library with one game (file named emptylib; no empty state in the fixture); before (Thor OLED on the Thor, Dark on the RG DS Plus)
+- `rgds-emptylib-v1.png`: RG DS Plus, SNES library with one game (file named emptylib; no empty state in the fixture); v1 (first Peel direction)
+- `rgds-emptylib-v2.png`: RG DS Plus, SNES library with one game (file named emptylib; no empty state in the fixture); v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
 - `rgds-home-before.png`: RG DS Plus, RG DS home: systems grid (bottom) and system hero (top); before (Thor OLED on the Thor, Dark on the RG DS Plus)
 - `rgds-home-v1.png`: RG DS Plus, RG DS home: systems grid (bottom) and system hero (top); v1 (first Peel direction)
 - `rgds-home-v2.png`: RG DS Plus, RG DS home: systems grid (bottom) and system hero (top); v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
@@ -39,9 +39,9 @@ Each PNG: top screen left, bottom screen right, scaled to 1280 px wide. `thor-*`
 - `thor-display-before.png`: Thor, Settings > Display & sound list; before (Thor OLED on the Thor, Dark on the RG DS Plus)
 - `thor-display-v1.png`: Thor, Settings > Display & sound list; v1 (first Peel direction)
 - `thor-display-v2.png`: Thor, Settings > Display & sound list; v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
-- `thor-emptylib-before.png`: Thor, Empty state of a collection; before (Thor OLED on the Thor, Dark on the RG DS Plus)
-- `thor-emptylib-v1.png`: Thor, Empty state of a collection; v1 (first Peel direction)
-- `thor-emptylib-v2.png`: Thor, Empty state of a collection; v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
+- `thor-emptylib-before.png`: Thor, SNES library with one game (file named emptylib; no empty state in the fixture); before (Thor OLED on the Thor, Dark on the RG DS Plus)
+- `thor-emptylib-v1.png`: Thor, SNES library with one game (file named emptylib; no empty state in the fixture); v1 (first Peel direction)
+- `thor-emptylib-v2.png`: Thor, SNES library with one game (file named emptylib; no empty state in the fixture); v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
 - `thor-launch-before.png`: Thor, Launch moment: Starting… bar, bottom screen fading to black; before (Thor OLED on the Thor, Dark on the RG DS Plus)
 - `thor-launch-v1.png`: Thor, Launch moment: Starting… bar, bottom screen fading to black; v1 (first Peel direction)
 - `thor-launch-v2.png`: Thor, Launch moment: Starting… bar, bottom screen fading to black; v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
@@ -79,3 +79,14 @@ Each PNG: top screen left, bottom screen right, scaled to 1280 px wide. `thor-*`
 - `thor-wifi-before.png`: Thor, Settings > Network list (Wi-Fi row); before (Thor OLED on the Thor, Dark on the RG DS Plus)
 - `thor-wifi-v1.png`: Thor, Settings > Network list (Wi-Fi row); v1 (first Peel direction)
 - `thor-wifi-v2.png`: Thor, Settings > Network list (Wi-Fi row); v2 (pixel face for names/numbers, 2x covers in real aspect, compact 5-action hint bar)
+
+## v3 and later
+
+- `thor-lib-v3.png`: Thor, library tabs home; v3 (idle burn-in policy, media scrim, vars-driven palette)
+- `thor-libdetail-v3.png`: Thor, game detail with a screenshot under the scrim; v3
+- `thor-show-control-v3.png`: Thor, the show (top) / control (bottom) split, annotated
+- `thor-launch-v3.png`, `thor-options-v3.png`, `thor-settings-v3.png`, `thor-display-v3.png`, `thor-wifi-v3.png`, `thor-quick-v3.png`, `thor-setup-v3.png`, `thor-pc-v3.png`, `thor-pc-dl-v3.png`, `thor-search-v3.png`: Thor, v3 of each screen
+- `thor-settings-top-v3-mockup.png`: Thor, Settings top screen TARGET (values + live preview, ENGINE-CHANGES E4): HTML mockup beside the real bottom render
+- `rgds-home-v3.png`, `rgds-libdetail-v3.png`: RG DS Plus, v3
+- `rgds-libdetail-light-v3.png`, `rgds-home-light-v3.png`, `rgds-settings-light-v3.png`: RG DS Plus, Peel Light (peel-light.json)
+- `thor-burnin-v3.png`: burn-in before (v2) / after (v3 idle policy): top static bright 11.1 % to 0.65 %, bottom 12.5 % to 2.6 %

@@ -12,7 +12,7 @@ UPD=$R/system/rootfs/usr/libexec/banana/update
 # a directory of its own (OUT=<dir>: <dir>/slot-test instead). Not ui/tests/out: ui/tests/run.sh empties that at its
 # start, and two runs at once (dash beside bash --posix) emptied each other's; either took a card from under a boot
 # still being watched ("cannot open .../crash/reboots", the crash case's being the longest wait)
-if [ -n "$OUT" ]; then OUT=$OUT/slot-test; else OUT=$(mktemp -d "${TMPDIR:-/tmp}/slot-test.XXXXXX") || exit 1; fi
+TMPOUT=; if [ -n "$OUT" ]; then OUT=$OUT/slot-test; else OUT=$(mktemp -d "${TMPDIR:-/tmp}/slot-test.XXXXXX") && TMPOUT=1 || exit 1; fi
 SH=${SLOT_SH:-"bash --posix"}; [ -z "$SLOT_SH" ] && command -v dash >/dev/null && SH=dash
 rm -rf "$OUT"; mkdir -p "$OUT"
 fails=0; n=0
@@ -296,5 +296,6 @@ else
     echo "slot-test: no python3 or curl: the cancel case skipped"
 fi
 
-if [ $fails = 0 ]; then echo "slot-test: all $n passed ($SH)"; else echo "slot-test: $fails failed, $n passed ($SH; the cards in $OUT)"; fi
+# (the watchers are all done by now: a passed run's own cards go)
+if [ $fails = 0 ]; then echo "slot-test: all $n passed ($SH)"; [ -n "$TMPOUT" ] && rm -rf "$OUT"; else echo "slot-test: $fails failed, $n passed ($SH; the cards in $OUT)"; fi
 exit $((fails > 0))

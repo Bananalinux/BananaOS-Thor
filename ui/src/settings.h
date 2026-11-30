@@ -463,6 +463,7 @@ namespace banana
 			BATTERY,
 			FANCURVE,
 			GAMEPROFILE,
+			AZSCREEN,	// (a running AzaharPlus game's screen rows: settings_azahar.cpp)
 			// (stream C: its pages, each "NAME,")
 			REMAP,
 			CONTROLS,
@@ -514,6 +515,10 @@ namespace banana
 		// a game's profile (settings_gameprofile.cpp): from the game page and the quick menu
 		void openGameProfile(const std::string& rom, const std::string& title);
 		std::string gameProfileState() const;
+		// the game the menu is over (main.cpp's homeMenu, with gameRom): its ROCKNIX system, "" when none runs
+		void gameRunning(const std::string& rocknixSystem) { gRxSystem = rocknixSystem; }
+		void openAzScreen();	// the running AzaharPlus game's 3DS screen page (the quick menu's tile)
+		std::string azState() const;	// (the tests) its rows: "sel=N for=game|system key=value ... last=..."
 		bool gameProfiles() const;
 		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
 		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
@@ -683,6 +688,27 @@ namespace banana
 		bool pgSystemOnly = false;
 		void loadRx();
 		void setRx(const RxRow& r);
+		// rocknix-options' rows for a system's game (rom "-": the system's own) and one kept (shared by the game page and
+		// the in-game 3DS screen page)
+		std::vector<RxRow> rxRead(const std::string& system, const std::string& rom);
+		void rxSet(const std::string& system, const std::string& rom, const RxRow& r);
+		// ---- a running 3DS game in AzaharPlus, its screen rows changed while it plays (settings_azahar.cpp)
+		std::string gRxSystem;	// the running game's ROCKNIX system (gameRunning), "" none
+		pid_t azaharPid() const;	// AzaharPlus' pid from its launcher's pid file, alive and named azahar; 0 otherwise
+		bool azaharLive(const std::string& system, const std::string& rom) const;	// that game is the one AzaharPlus runs now
+		std::string azaharApply();	// its settings into qt-config.ini, then SIGUSR1; what happened
+		bool azaharTile() const;	// the quick menu's 3DS screen tile
+		Page azBack = LIST;
+		int azSel = 0, azTop = 0;
+		bool azWhole = false;
+		std::vector<RxRow> azRx;
+		std::string azNote;
+		void azLoad();
+		Result azStep(int d);
+		int azVisible() const;
+		Result pressAzScreen(Key k);
+		Result touchAzScreen(float x, float y);
+		void renderAzScreen();
 		bool pgDelAll = false, pgDelArmed = false;	// Delete game: its saves, states and art too; A pressed once
 		std::string pgPath;	// the game's file (Box art: banana-scrape --match)
 		std::string pgSystem;	// the game's system id (systems.conf's: the Achievements row's console)

@@ -1548,3 +1548,14 @@ menu		Games went into their system's folder.	I giochi sono andati nella cartella
 menu		Nothing was sent.	Non è stato inviato nulla.
 bananads		or press L3	o premi L3
 bananads		The game hears a blow past the red line (sensitivity: %s).	Il gioco sente un soffio oltre la linea rossa (sensibilità: %s).
+# (the quick menu's 3DS screen below is a machine-translated draft, not Olympicus's: for them to check)
+settings		3DS screen	Schermo 3DS
+settings		Layout, resolution	Layout, risoluzione
+settings		This game's 3DS screen	Schermo 3DS di questo gioco
+settings		This game only, or every game of its system that has no choice of its own.	Solo questo gioco, o ogni gioco del suo sistema che non ha una scelta propria.
+settings		The game isn't running in AzaharPlus: kept for its next start.	Il gioco non è in esecuzione in AzaharPlus: salvato per il prossimo avvio.
+settings		Changes show in the game at once.	Le modifiche si vedono subito nel gioco.
+# (Settings > Other systems > Nintendo 3DS below is a machine-translated draft, not Olympicus's: for them to check)
+settings		Nintendo 3DS	Nintendo 3DS
+settings		The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.	L'emulatore 3DS e i suoi schermi per tutti i giochi 3DS: risoluzione e disposizione dei due schermi. La pagina di un gioco (X nella libreria) può impostarli per quel gioco.
+settings		Every game of this system	Tutti i giochi di questo sistema

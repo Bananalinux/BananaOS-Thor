@@ -84,3 +84,6 @@ backup restore {f}{ok}
 : done
 : failed
 , counting
+# the 3DS screen page: what azaharApply did, for the page and the tests (azstate), never shown as it is
+@ui/src/settings_azahar.cpp:azaharApply
+not running

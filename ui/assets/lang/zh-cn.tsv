@@ -1603,3 +1603,14 @@ settings		BananaDS only. Fast lets the DS's two CPUs run longer between meeting 
 # (the game page's "Fast, DSi CPU" timing below is a machine-translated draft, not Majirefy's: for them to check)
 settings		Fast, DSi CPU	快速，DSi CPU
 settings		BananaDS only. Fast lets the DS's two CPUs run longer between meeting for this game (up to about 10% faster in HeartGold and hacks of it like Origin HeartGold), Accurate is melonDS's own. Fast can break a game (Golden Sun: Dark Dawn loses its 3D world): if this one goes wrong, set it back. Fast, DSi CPU also runs the game's main CPU at the DSi's 133 MHz: a game that slows down by itself on a DS (Origin HeartGold's busy towns) keeps its speed, for more of the handheld's power. The others follow Settings > Nintendo DS > Timing.	仅限 BananaDS。快速：本游戏中 DS 的两颗 CPU 在同步间隔更长（在心金及其改版如起源心金中最多约快 10%）；精确：melonDS 自身的方式。快速可能会让游戏出错（黄金太阳：漆黑的黎明会丢失 3D 世界）：如果本游戏出问题，请改回来。“快速，DSi CPU”还会让游戏的主 CPU 以 DSi 的 133 MHz 运行：在 DS 上自身会变慢的游戏（起源心金的热闹城镇）可保持速度，但会多用掌机的性能。其他游戏遵循 设置 > Nintendo DS > 时序。
+# (the quick menu's 3DS screen below is a machine-translated draft, not Majirefy's: for them to check)
+settings		3DS screen	3DS 屏幕
+settings		Layout, resolution	布局、分辨率
+settings		This game's 3DS screen	本游戏的 3DS 屏幕
+settings		This game only, or every game of its system that has no choice of its own.	仅本游戏，或其系统中所有没有单独设置的游戏。
+settings		The game isn't running in AzaharPlus: kept for its next start.	游戏未在 AzaharPlus 中运行：已保存，下次启动时生效。
+settings		Changes show in the game at once.	更改会立即在游戏中显示。
+# (Settings > Other systems > Nintendo 3DS below is a machine-translated draft, not Majirefy's: for them to check)
+settings		Nintendo 3DS	Nintendo 3DS
+settings		The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.	适用于所有 3DS 游戏的 3DS 模拟器及其屏幕：分辨率和两个屏幕的布局。游戏自己的页面（在游戏库中按 X）可为该游戏单独设置。
+settings		Every game of this system	此系统的所有游戏

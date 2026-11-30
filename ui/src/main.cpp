@@ -1749,6 +1749,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "gameprofile") { std::string rom; std::getline(cs >> std::ws, rom); settings.openGameProfile(rom, rom.substr(rom.rfind('/') + 1)); logf("gameprofile: %s", settings.gameProfileState().c_str()); }	// a game's profile page
 		else if (op == "togglestrip") { toggleMonitorStrip(); settings.gameUpdate(now); logf("togglestrip: %s", settings.stripOn() ? "on" : "off"); }	// the Home combination's function
 		else if (op == "stripstate") { settings.gameUpdate(now); logf("stripstate: %s %s", settings.stripOn() ? "on" : "off", settings.stripText().c_str()); }
+		else if (op == "gamesys") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); settings.gameRunning(sy); if (!rm.empty()) settings.gameRom(rm); logf("gamesys %s %s", sy.c_str(), rm.c_str()); }	// gamesys <rocknix system> [rom]: the game under the menu, as homeMenu says it
+		else if (op == "azstate") logf("azstate: %s", settings.azState().c_str());	// the 3DS screen page (settings_azahar.cpp)
 		else if (op == "profilestate") logf("profilestate: %s", settings.gameProfileState().c_str());
 		else if (op == "fanstate") logf("fanstate: %s", settings.fanCurveState().c_str());	// the fan curve's page
 		else if (op == "batterystate") logf("batterystate: %s", settings.batteryState().c_str());
@@ -3754,7 +3756,7 @@ int main(int argc, char** argv)
 	pkmn::Companion companion;	// the game panel's Pokémon companion (pokemon.h), for the game running
 	std::string gameRomPath;	// the running game's file (the game panel's save states)
 	// (and the shelf it was started from, its title and its system's mode: what findGame and the Home menu go by)
-	struct { std::string shelf, title, perf; } playing;
+	struct { std::string shelf, title, perf, rx; } playing;	// (rx: its ROCKNIX system, rocknixSystem's; "" not ROCKNIX's)
 	CompLink compLink;	// the emulator's memory export (complink.h), when the emulator attaches to it (BananaFront, BananaDS)
 	nds::Overlay ndsOverlay;	// the DS companion's picture for BananaDS's bottom screen (nds/overlay.h)
 	gcomp::Engine gameComp;		// or its game companion (gamecomp.h), for another GBA game with a definition
@@ -4332,7 +4334,13 @@ int main(int argc, char** argv)
 	auto homeMenu = [&](pid_t pid, bool quick)
 	{
 		const double t0 = nowMs();
-		{ std::lock_guard<std::mutex> l(worker.uiLock); settingsView.remapGame(playing.shelf, gameRomPath); }	// (stream C: Remap buttons' "this game")
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			settingsView.remapGame(playing.shelf, gameRomPath);	// (stream C: Remap buttons' "this game")
+			// (the game under the menu: its ROCKNIX system, for the 3DS screen rows sent to a running AzaharPlus; its file is
+			// gameRom's, said as it started)
+			settingsView.gameRunning(playing.rx);
+		}
 		// the quick menu is a sheet on the bottom screen and nothing else: the game goes on, and its top screen is
 		// never touched. On a plane of its own over a game that draws on both panels (1); on the menu's own bottom
 		// screen, over the game panel (2); and only where neither is to be had, the old way: the game stopped and its
@@ -4455,6 +4463,7 @@ int main(int argc, char** argv)
 			if (settingsView.isOpen()) settingsView.close();
 		}
 		home.on = false;
+		{ std::lock_guard<std::mutex> l(worker.uiLock); settingsView.gameRunning(""); }	// (no game under the menu now)
 		unlink("/run/banana/menu-over-game");
 		saverOff("the game goes on");	// (stream A: the screensaver over a held game, gone with the menu)
 		rnds::pausedGame.clear();
@@ -4831,6 +4840,7 @@ int main(int argc, char** argv)
 			playing.shelf = lib.shelf(lib.currentShelf()).def.id;
 			playing.title = lib.gameAt(game).title;
 			playing.perf = sd.perf;
+			playing.rx.clear();
 			std::ofstream(o.data + "/last-system") << ui->systemIndex() << "\n";
 			recordEvent("game", "start: %s (%s, by its intent)", playing.title.c_str(), sd.id.c_str());
 			{
@@ -4846,6 +4856,7 @@ int main(int argc, char** argv)
 		playing.shelf = lib.shelf(lib.currentShelf()).def.id;
 		playing.title = lib.gameAt(game).title;
 		playing.perf = sd.perf;
+		playing.rx = rocknixSystem(sd);
 		std::string cmd = replaceAll(replaceAll(sd.run, "%ROM%", shellQuote(rom)), "%SYSTEM%", shellQuote(sd.id));
 		const double letGo = nowMs();
 		// (the Friends window shut when a game starts however it was started - a launch file, a launch from Settings, the

@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+# The Game menu's hands on the running emulator (banana-ui's Game menu, settings_gamemenu.cpp; the cheats work's safety
+# save): one tool, one backend per emulator, chosen from what run-rocknix resolved for the game. run-rocknix writes
+# /run/banana/game-emu while the game runs (key=value lines: emu, core, system, rom, states).
+#
+#   game-ctl caps                what the running emulator can do, one line of words: save load undo auto reset
+#                                emu-menu quit-save quit-nosave (empty: nothing but Quit, which banana-ui does itself)
+#   game-ctl states              the saved states: "<slot>\t<mtime>\t<file>" a line (slot auto, 1-6, undo, cheats)
+#   game-ctl save <slot>         slot 1-6, auto, undo, cheats
+#   game-ctl load <slot>         the game as it is now kept in undo first (not when loading undo itself)
+#   game-ctl delete <slot>       the state and its picture
+#   game-ctl reset               the game from its start
+#   game-ctl emu-menu            the emulator's own menu
+#   game-ctl quit-prepare save|nosave   before the game is ended: save writes the auto state (the spot the next start
+#                                picks up from); nosave keeps the auto state there is now aside, for quit-finish
+#   game-ctl quit-finish         after the game ended: what nosave kept aside back in place (or the new auto state
+#                                removed when there was none)
+# Exit status: 0 done, 1 failed (a line on stderr says why), 2 usage, 3 not supported by this emulator, 4 no game.
+#
+# RetroArch (ROCKNIX's runemu.sh turns its network commands on, UDP 55355, on a two-screen handheld). 1.22.2 has
+# LOAD_STATE_SLOT n but no SAVE_STATE_SLOT, so a save first walks the slot: STATE_SLOT_MINUS until it stops at -1 (the
+# auto slot: retroarch.c won't go below it), STATE_SLOT_PLUS up to the slot, then SAVE_STATE. These are hotkeys to
+# RetroArch, taken on a press's edge once a frame: a gap between them (GAME_CTL_GAP_MS, 60). When savestate_auto_index
+# is on RetroArch saves to a new index instead: whatever file it wrote is moved to the slot's name. Its files:
+# <states>/<rom name>.state<n> ("" for 0, ".auto" for -1), a picture beside each (.png).
+#
+# (host tests: BANANA_GAME_EMU for the file, BANANA_RA_PORT for the port, GAME_CTL_GAP_MS, GAME_CTL_WAIT_MS,
+# BANANA_RUN for the folder quit-prepare keeps things in)
+import os
+import shutil
+import socket
+import sys
+import time
+
+RUN = os.environ.get('BANANA_RUN') or '/run/banana'
+INFO = os.environ.get('BANANA_GAME_EMU') or os.path.join(RUN, 'game-emu')
+SLOTS = {'auto': -1, 'undo': 9, 'cheats': 8}
+SLOTS.update({str(n): n for n in range(1, 7)})
+ORDER = ['auto', '1', '2', '3', '4', '5', '6', 'undo', 'cheats']
+
+
+def fail(msg, code=1):
+    sys.stderr.write('game-ctl: %s\n' % msg)
+    sys.exit(code)
+
+
+def ms(name, default):
+    try:
+        return max(0, int(os.environ.get(name, '')))
+    except ValueError:
+        return default
+
+
+def read_info():
+    info = {}
+    try:
+        with open(INFO, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                k, sep, v = line.rstrip('\r\n').partition('=')
+                if sep and k:
+                    info[k.strip()] = v.strip()
+    except OSError:
+        return None
+    return info if info.get('rom') else None
+
+
+class Generic:
+    """an emulator with no way in: Quit only (banana-ui ends the game itself)"""
+    caps = []
+
+    def __init__(self, info):
+        self.info = info
+
+    def states(self):
+        return []
+
+
+class RetroArch(Generic):
+    caps = ['save', 'load', 'undo', 'auto', 'delete', 'reset', 'emu-menu', 'quit-save', 'quit-nosave']
+
+    def __init__(self, info):
+        super().__init__(info)
+        rom = os.path.basename(info['rom'])
+        stem = rom.rsplit('.', 1)[0] if '.' in rom else rom
+        states = info.get('states') or os.path.join('/storage/roms/savestates', info.get('system', ''))
+        self.base = os.path.join(states, stem)
+        self.port = int(os.environ.get('BANANA_RA_PORT') or 55355)
+        self.gap = ms('GAME_CTL_GAP_MS', 60) / 1000.0
+        self.wait = ms('GAME_CTL_WAIT_MS', 4000) / 1000.0
+        self.sock = None
+
+    # ---- the files
+    def path(self, slot):
+        n = SLOTS[slot]
+        return self.base + ('.state.auto' if n < 0 else '.state' + (str(n) if n else ''))
+
+    def files(self):
+        """every state file of this game RetroArch could have written: name -> (mtime_ns, size)"""
+        d, stem = os.path.split(self.base)
+        out = {}
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return out
+        for n in names:
+            if not n.startswith(stem + '.state') or n.endswith('.png'):
+                continue
+            rest = n[len(stem) + 6:]
+            if rest not in ('', '.auto') and not rest.isdigit():
+                continue
+            try:
+                st = os.stat(os.path.join(d, n))
+            except OSError:
+                continue
+            out[os.path.join(d, n)] = (st.st_mtime_ns, st.st_size)
+        return out
+
+    def states(self):
+        out = []
+        for slot in ORDER:
+            p = self.path(slot)
+            try:
+                out.append((slot, int(os.stat(p).st_mtime), p))
+            except OSError:
+                pass
+        return out
+
+    # ---- the commands
+    def send(self, cmd, reply=None):
+        if self.sock is None:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.sock.bind(('127.0.0.1', 0))
+        try:
+            self.sock.sendto((cmd + '\n').encode(), ('127.0.0.1', self.port))
+        except OSError as e:
+            fail('RetroArch is not listening (%s)' % e)
+        if reply is None:
+            return None
+        self.sock.settimeout(self.wait)
+        end = time.monotonic() + self.wait
+        while time.monotonic() < end:
+            try:
+                data, _ = self.sock.recvfrom(4096)
+            except socket.timeout:
+                break
+            except OSError:
+                break
+            text = data.decode(errors='replace').strip()
+            if text.startswith(reply):
+                return text
+        return ''
+
+    def press(self, cmd, times=1):
+        for _ in range(times):
+            self.send(cmd)
+            time.sleep(self.gap)
+
+    def alive(self):
+        """RetroArch answers GET_STATUS (its network commands are on and it runs content)"""
+        r = self.send('GET_STATUS', 'GET_STATUS')
+        if not r:
+            fail('RetroArch does not answer on port %d' % self.port)
+        return r
+
+    def save(self, slot):
+        self.alive()
+        target = self.path(slot)
+        before = self.files()
+        # the slot walked to: down to the auto slot (-1), where RetroArch stops, then up
+        self.press('STATE_SLOT_MINUS', 11)
+        self.press('STATE_SLOT_PLUS', SLOTS[slot] + 1)
+        self.send('SAVE_STATE')
+        written = None
+        end = time.monotonic() + self.wait
+        while time.monotonic() < end:
+            now = self.files()
+            changed = [p for p, v in now.items() if before.get(p) != v]
+            if changed:
+                written = max(changed, key=lambda p: now[p][0])
+                # (its size still growing: the next look)
+                time.sleep(0.15)
+                if self.files().get(written) == now[written]:
+                    break
+            time.sleep(0.05)
+        if not written:
+            fail('RetroArch wrote no state')
+        # (the picture comes right after the state)
+        pic_end = time.monotonic() + 1.0
+        while not os.path.exists(written + '.png') and time.monotonic() < pic_end:
+            time.sleep(0.05)
+        if written != target:
+            os.replace(written, target)
+            if os.path.exists(written + '.png'):
+                os.replace(written + '.png', target + '.png')
+            elif os.path.exists(target + '.png'):
+                os.remove(target + '.png')	# (the slot's old picture isn't this state's)
+            sys.stderr.write('game-ctl: RetroArch wrote %s, moved to the slot\n' % os.path.basename(written))
+        return target
+
+    def load(self, slot):
+        p = self.path(slot)
+        if not os.path.exists(p):
+            fail('slot %s is empty' % slot)
+        self.alive()
+        if slot != 'undo':
+            self.save('undo')
+        r = self.send('LOAD_STATE_SLOT %d' % SLOTS[slot], 'LOAD_STATE_SLOT')
+        if not r:
+            fail('RetroArch did not take the load')
+
+    def delete(self, slot):
+        for p in (self.path(slot), self.path(slot) + '.png'):
+            try:
+                os.remove(p)
+            except FileNotFoundError:
+                pass
+
+    def reset(self):
+        self.alive()
+        self.send('RESET')
+
+    def emu_menu(self):
+        self.alive()
+        self.send('MENU_TOGGLE')
+
+    # ---- quitting
+    def keep_dir(self):
+        return os.path.join(RUN, 'game-ctl-keep')
+
+    def quit_prepare(self, how):
+        k = self.keep_dir()
+        shutil.rmtree(k, ignore_errors=True)
+        if how == 'save':
+            self.save('auto')
+            return
+        os.makedirs(k, exist_ok=True)
+        auto = self.path('auto')
+        with open(os.path.join(k, 'target'), 'w') as f:
+            f.write(auto + '\n')
+        for p in (auto, auto + '.png'):
+            if os.path.exists(p):
+                shutil.copy2(p, os.path.join(k, os.path.basename(p)))
+
+    def quit_finish(self):
+        k = self.keep_dir()
+        try:
+            with open(os.path.join(k, 'target')) as f:
+                auto = f.read().strip()
+        except OSError:
+            return
+        for p in (auto, auto + '.png'):
+            kept = os.path.join(k, os.path.basename(p))
+            if os.path.exists(kept):
+                shutil.copy2(kept, p)
+            elif os.path.exists(p):
+                os.remove(p)
+        shutil.rmtree(k, ignore_errors=True)
+
+
+def backend(info):
+    emu = (info.get('emu') or '').lower()
+    # (BananaFront takes the game panel's pipe, not these: generic until it has a backend of its own)
+    if emu in ('retroarch', 'retroarch32'):
+        return RetroArch(info)
+    return Generic(info)
+
+
+def main(argv):
+    if not argv:
+        fail('usage: game-ctl caps|states|save|load|delete|reset|emu-menu|quit-prepare|quit-finish', 2)
+    verb, args = argv[0], argv[1:]
+    if verb == 'quit-finish':
+        # (the game is gone and so may its file be: what quit-prepare kept says where)
+        RetroArch({'rom': 'x', 'states': '/'}).quit_finish()
+        return 0
+    info = read_info()
+    if info is None:
+        if verb in ('caps', 'states'):
+            return 0
+        fail('no game running', 4)
+    b = backend(info)
+    if verb == 'caps':
+        print(' '.join(b.caps))
+        return 0
+    if verb == 'states':
+        for slot, mt, p in b.states():
+            print('%s\t%d\t%s' % (slot, mt, p))
+        return 0
+    need = {'save': 'save', 'load': 'load', 'delete': 'delete', 'reset': 'reset', 'emu-menu': 'emu-menu',
+            'quit-prepare': 'quit-save'}
+    if verb not in need:
+        fail('unknown verb %s' % verb, 2)
+    if need[verb] not in b.caps:
+        fail('%s can\'t %s' % (info.get('emu') or 'this emulator', verb), 3)
+    if verb in ('save', 'load', 'delete'):
+        if len(args) != 1 or args[0] not in SLOTS:
+            fail('slot: auto, 1-6, undo or cheats', 2)
+        getattr(b, verb)(args[0])
+        return 0
+    if verb == 'reset':
+        b.reset()
+        return 0
+    if verb == 'emu-menu':
+        b.emu_menu()
+        return 0
+    if verb == 'quit-prepare':
+        if len(args) != 1 or args[0] not in ('save', 'nosave'):
+            fail('quit-prepare save|nosave', 2)
+        b.quit_prepare(args[0])
+        return 0
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

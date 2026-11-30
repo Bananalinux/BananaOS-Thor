@@ -467,6 +467,8 @@ sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
 for thorx in a b c d smoke; do . "$HERE/tests/thor-$thorx.sh"; done
 # a 3DS game in AzaharPlus: its screen rows changed while it plays (the quick menu's 3DS screen, the running game's page)
 . "$HERE/tests/thor-azahar.sh"
+# the Thor's Game menu (the Home button tapped in a game) with the real game-ctl and a stand-in RetroArch
+. "$HERE/tests/thor-gamemenu.sh"
 # a game started with the screensaver up (a launch file): the saver off first
 . "$HERE/tests/saver-start.sh"
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options

@@ -95,16 +95,18 @@ namespace banana
 		constexpr float QB_CHIPS_Y = 968;	// (where the B and A chips' strip starts)
 		struct QRect { float x, y, w, h; };
 		// how many of the rows are sliders (they come first), and where everything is
+		// (the Game menu's System tab: the board under its header and tab bar, top design px lower)
+		constexpr float QB_GM_TOP = 162;
 		struct QBoard
 		{
 			int sliders = 0, tiles = 0;
-			float tilesY = 0, metersY = 0, tH = QB_T_H, tPitch = QB_T_PITCH;
-			QRect slider(int i) const { return { QB_X, QB_SL_Y + i * QB_SL_PITCH, QB_W, QB_SL_H }; }
+			float top = 0, tilesY = 0, metersY = 0, tH = QB_T_H, tPitch = QB_T_PITCH;
+			QRect slider(int i) const { return { QB_X, top + QB_SL_Y + i * QB_SL_PITCH, QB_W, QB_SL_H }; }
 			QRect tile(int i) const { const float w = (QB_W - 2 * QB_GAP) / 3; return { QB_X + (i % 3) * (w + QB_GAP), tilesY + (i / 3) * tPitch, w, tH }; }
 			QRect meter(int i) const { const float w = (QB_W - QB_GAP) / 2; return { QB_X + (i % 2) * (w + QB_GAP), metersY + (i / 2) * QB_M_PITCH, w, QB_M_H }; }
-			QBoard(int s, int t) : sliders(s), tiles(t)
+			QBoard(int s, int t, float y0 = 0) : sliders(s), tiles(t), top(y0)
 			{
-				tilesY = QB_SL_Y + s * QB_SL_PITCH + 8;
+				tilesY = top + QB_SL_Y + s * QB_SL_PITCH + 8;
 				// (more rows of tiles than fit above the chips - the B and A chips' strip starts at 968 -: the rows closer
 				// and a little lower, all of them above it. Over a game the Thor has 15 tiles, five rows: the fifth was
 				// drawn over the chips, 2026-11-23)
@@ -141,7 +143,7 @@ namespace banana
 				for (const apps::App& a : appPoll->list()) listed |= a.id == *it;
 				if (listed) ++it; else { it = qClosing.erase(it); changed = true; }
 			}
-		if (!qBoard) return changed;
+		if (!qBoard || gmOn) return changed;	// (the Game menu's System tab has no meters)
 		auto took = [&]
 		{
 			std::string out;
@@ -253,6 +255,15 @@ namespace banana
 	}
 
 	bool Settings::quickOpen() const { return mOpen && page == QUICK; }
+
+	// the Game menu in place of the quick menu over a game: the AYN Thor (BANANA_GAME_MENU=1 for a test elsewhere, 0 to
+	// keep the quick menu), unless settings.conf's game_menu is off
+	bool Settings::gameMenuWanted() const
+	{
+		const char* e = getenv("BANANA_GAME_MENU");
+		if (e && *e) return *e == '1';
+		return quickBoard() == "thor" && getConfValue(data + "/settings.conf", "game_menu", "on") != "off";
+	}
 
 	std::string Settings::quickState()
 	{
@@ -371,8 +382,9 @@ namespace banana
 			case Key::DOWN: to = qSel < ns - 1 ? qSel + 1 : qSel < ns ? (nt > 0 ? ns : 0) : t + 3 < nt ? qSel + 3 : t / 3 < (nt - 1) / 3 ? n - 1 : 0; break;
 			case Key::LEFT: if (qSel < ns) return quickStep(qSel, -1); to = t % 3 > 0 ? qSel - 1 : qSel; break;
 			case Key::RIGHT: if (qSel < ns) return quickStep(qSel, 1); to = t % 3 < 2 && t + 1 < nt ? qSel + 1 : qSel; break;
-			case Key::L: return quickStep(qSel, -1);
-			case Key::R: case Key::A: return quickStep(qSel, 1);
+			case Key::L: if (gmOn) return gmTabTo(-1); return quickStep(qSel, -1);
+			case Key::R: if (gmOn) return gmTabTo(1); return quickStep(qSel, 1);
+			case Key::A: return quickStep(qSel, 1);
 			case Key::B: close(); return CLOSED;
 			default: return NONE;
 			}
@@ -398,7 +410,7 @@ namespace banana
 	int Settings::quickSliderAt(float x, float y) const
 	{
 		const int ns = quickSliders();
-		const QBoard bd(ns, (int)qRows.size() - ns);
+		const QBoard bd(ns, (int)qRows.size() - ns, gmOn ? QB_GM_TOP : 0);
 		const float u = shift.u1, k = qPx > 0 ? qPx : px(1);	// (the scale the board was drawn at)
 		for (int i = 0; i < ns; i++)
 		{
@@ -411,7 +423,7 @@ namespace banana
 	int Settings::quickTileAt(float x, float y) const
 	{
 		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
-		const QBoard bd(ns, nt);
+		const QBoard bd(ns, nt, gmOn ? QB_GM_TOP : 0);
 		const float u = shift.u1, k = qPx > 0 ? qPx : px(1);
 		for (int i = 0; i < nt; i++)
 		{
@@ -466,6 +478,8 @@ namespace banana
 		}
 		// B's chip closes it
 		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { levelLiveDone(); close(); return CLOSED; }
+		// (the Game menu's tab bar over the System tab)
+		if (gmOn && drag < 0) { const Result t = gmTabTouch(downX, downY); if (t != NONE) return t; }
 		if (qBoard)
 		{
 			// the board: a slider's level where the finger lifted (dragged there, it has been live on the way), a choice
@@ -550,6 +564,7 @@ namespace banana
 		if (qBoard)
 		{
 			renderQuickBoard(chipY);
+			if (gmOn) gmIdleCover();
 			be->endScreen();
 			return;
 		}
@@ -675,7 +690,7 @@ namespace banana
 		SPal p = pal(light);
 		qPx = px(1);	// (for the touches: px() is only this scale while the screen is begun)
 		const int ns = quickSliders(), nt = (int)qRows.size() - ns;
-		const QBoard bd(ns, nt);
+		const QBoard bd(ns, nt, gmOn ? QB_GM_TOP : 0);
 		const float u = shift.u1;
 		auto bx = [&](float v) { return 18 + px(v - QB_X); };
 		auto by = [&](float v) { return (v + 14) * u; };
@@ -684,7 +699,9 @@ namespace banana
 		auto stat = [&](const char* k) { auto it = qStats.find(k); return it == qStats.end() ? std::string() : it->second; };
 		auto num = [&](const char* k, double& v) { const std::string s = stat(k); if (s.empty()) return false; v = atof(s.c_str()); return true; };
 
-		// the header: the time and the date; the game on the right
+		// the header: the time and the date; the game on the right (the Game menu's System tab: its own header and tabs)
+		if (gmOn) gmHeader(p);
+		else
 		{
 			const char* fixed = getenv("BANANA_NOW");
 			time_t tt = fixed && *fixed ? (time_t)atoll(fixed) : time(nullptr);
@@ -724,9 +741,27 @@ namespace banana
 			const int at = dragged ? qDragAt : it.at;
 			const float x = bx(r.x), y = by(r.y), w = px(r.w), h = r.h * u, in = px(8);
 			mpaint(on ? "rowsel" : "row", x, y, w, h);
+			const std::string label = it.key == "top" ? "Top screen" : it.key == "bottom" ? "Bottom screen" : it.label;
+			if (gmOn)
+			{
+				// (the Game menu's System tab, for the OLED: a thin track and a knob, never a wide bright plate - the
+				// accent only on the selected one, a dimmed one on the others)
+				const std::string value = at >= 0 && at < (int)it.names.size() ? it.names[at] : "";
+				const float z = px(30), ty = y + (h - z * 1.2f) / 2;
+				glyph(it.kind == Item::VOLUME ? "speaker" : "sun", 32, x + px(24), y + (h - px(32)) / 2, on ? p.accent : ink2);
+				textWith(label, IM, "|im", z, x + px(76), ty, p.ink);
+				const float tx0 = x + px(400), tx1 = x + w - px(150), cy = y + h / 2;
+				const Color fill = on ? p.accent : Color(p.accent.r * 0.6f, p.accent.g * 0.6f, p.accent.b * 0.6f, 1);
+				be->fill(std::round(X(tx0)), std::round(X(cy - px(4))), std::round(X(tx1 - tx0)), std::max(2.0f, std::round(X(px(8)))), mcol("raised2"));
+				be->fill(std::round(X(tx0)), std::round(X(cy - px(4))), std::round(X((tx1 - tx0) * frac)), std::max(2.0f, std::round(X(px(8)))), fill);
+				const float kx = tx0 + (tx1 - tx0) * frac;
+				be->fill(std::round(X(kx - px(6))), std::round(X(cy - px(16))), std::round(X(px(12))), std::round(X(px(32))), fill);
+				const float vw = textWith(value, IR, "|ir", px(28), 0, 0, ink2, false, 0, true);
+				textWith(value, IR, "|ir", px(28), x + w - px(28) - vw, y + (h - px(28) * 1.2f) / 2, on ? p.ink : ink2);
+				continue;
+			}
 			const float fw = std::max(frac > 0 ? px(56) : 0.0f, (w - 2 * in) * frac);
 			if (fw > 0) mpaint("qfill", x + in, y + in, fw, h - 2 * in);
-			const std::string label = it.key == "top" ? "Top screen" : it.key == "bottom" ? "Bottom screen" : it.label;
 			const std::string value = at >= 0 && at < (int)it.names.size() ? it.names[at] : "";
 			const float z = px(32), ty = y + (h - z * 1.2f) / 2, lx = x + in + px(24);
 			// (the name in the slot's ink, and over the plate in the plate's)
@@ -844,7 +879,7 @@ namespace banana
 			}
 		}
 		const float room = 968 - 24;	// (what is left above the hints, design px)
-		for (int i = 0; i < (int)ms.size(); i++)
+		for (int i = 0; !gmOn && i < (int)ms.size(); i++)
 		{
 			const QRect r = bd.meter(i);
 			if (r.y + r.h > room + 1) break;
@@ -877,10 +912,11 @@ namespace banana
 		{
 			const size_t n = std::max<size_t>(1, dropApps().size());
 			const float hd = std::min(968.0f - 24 - QB_SL_Y, 96 + n * 136.0f + 16);
-			renderDrop(runTile[0], runTile[1], runTile[2], runTile[3], bx(QB_X), by(QB_SL_Y), px(QB_W), hd * u);
+			renderDrop(runTile[0], runTile[1], runTile[2], runTile[3], bx(QB_X), by(bd.top + QB_SL_Y), px(QB_W), hd * u);
 		}
-		float bw = faceWidth("B", qDrop ? "Back" : "Close");
-		face("B", qDrop ? "Back" : "Close", 18, bw, chipY);
+		const char* bLabel = qDrop ? "Back" : gmOn ? "Resume" : "Close";
+		float bw = faceWidth("B", bLabel);
+		face("B", bLabel, 18, bw, chipY);
 		float cw = faceWidth("A", qDrop ? "Choose" : "Change");
 		face("A", qDrop ? "Choose" : "Change", 622 - cw, cw, chipY);
 	}

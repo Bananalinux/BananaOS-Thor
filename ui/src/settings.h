@@ -71,6 +71,21 @@ namespace banana
 		// the handheld's fan and stick lights where it has them, on the bottom screen only; B closes it
 		void openQuick();
 		std::string quickState();	// (the tests) its rows and their values, as a line
+		// the Game menu (the AYN Thor's Home tapped in a game; settings_gamemenu.cpp): the game paused under it, on the
+		// bottom screen; tabs Game (resume, save, load, restart, quit, the slots), States, Cheats, the emulator's own page
+		// and System (the quick menu's board). What it asks of the emulator goes through game-ctl (GAME_CMD: main thaws the
+		// game while the command runs, then gameCmdFinish)
+		void openGameMenu();
+		bool gameMenuWanted() const;	// the Thor (or BANANA_GAME_MENU=1), settings.conf's game_menu not off
+		bool gameMenuOpen() const { return mOpen && gmOn; }
+		std::string gameMenuState();	// (the tests) "tab=... sel=... slot=... tabs=... states=... ask=... busy=... note=..."
+		bool gameMenuTab(const std::string& name);	// (the tests) a tab by its name: game states cheats emu system
+		bool gameCmdRunning() const { return gmJobOn && gmJob.running(); }
+		bool gameCmdPending() const { return gmJobOn; }
+		void gameMenuIdleFor(double ms) { gmIdleAt = gmClock() - ms; }	// (the tests)
+		// the cheats work's page (branch thor/cheats: Settings::openCheats): set where both are built, called by the Cheats
+		// tab with the running game's file, ROCKNIX system, emulator and core; its page returns to the Game menu on B
+		std::function<void(const std::string& rom, const std::string& system, const std::string& emu, const std::string& core)> cheatsOpen;
 		// the quick menu's Running tile (the AYN Thor): the programs running in the background (main's poller, apps.h) and a
 		// list of them that drops down from the tile: each one shown on the top or the bottom screen, hidden, or closed
 		apps::Poller* appPoll = nullptr;
@@ -226,7 +241,9 @@ namespace banana
 
 		// what the host has to do after an input (ACTED: a page did something that changes no setting, as Files' copy or
 		// rename: the select sound alone, not CHANGED's settings.conf read again and the menu's texts made again)
-		enum Result { NONE, MOVED, CHANGED, CLOSED, THEME, REBOOT, POWEROFF, SEARCH, TITLES, LANGUAGE, DELETED, SHELVES, ACTED, QUIT_GAME, SCREENSHOT, APP_SWITCH };
+		enum Result { NONE, MOVED, CHANGED, CLOSED, THEME, REBOOT, POWEROFF, SEARCH, TITLES, LANGUAGE, DELETED, SHELVES, ACTED, QUIT_GAME, SCREENSHOT, APP_SWITCH, GAME_CMD };
+		// GAME_CMD: the Game menu started game-ctl (gameCmdPending): main lets the game run while it does, then gameCmdFinish
+		Result gameCmdFinish();	// the command's end (once it isn't running): its note, the states again; CLOSED, QUIT_GAME...
 		// APP_SWITCH: the quick menu's Running list switched to an app or hid one (takeAppCommand; the quick menu closed)
 		// QUIT_GAME: the quick menu's Quit game over a running game (main.cpp ends it, as another game picked does)
 		// DELETED: the game page's Delete game removed the ROM (deletedFiles says what went): the library read again
@@ -464,6 +481,7 @@ namespace banana
 			FANCURVE,
 			GAMEPROFILE,
 			AZSCREEN,	// (a running AzaharPlus game's screen rows: settings_azahar.cpp)
+			GAMEMENU,	// (the Game menu's tabs but System, which is QUICK with gmOn: settings_gamemenu.cpp)
 			// (stream C: its pages, each "NAME,")
 			REMAP,
 			CONTROLS,
@@ -709,6 +727,45 @@ namespace banana
 		Result pressAzScreen(Key k);
 		Result touchAzScreen(float x, float y);
 		void renderAzScreen();
+		// ---- the Game menu (settings_gamemenu.cpp)
+		bool gmOn = false;	// the Game menu is up (its tabs drawn over QUICK too: the System tab)
+		enum GmTab { GM_GAME, GM_STATES, GM_CHEATS, GM_EMU, GM_SYSTEM };
+		std::vector<int> gmTabs;	// the tabs there are, in order
+		int gmTab = GM_GAME;
+		int gmRow = 0, gmCol = 0;	// the Game tab: 0 Resume, 1 the tiles, 2 the slots
+		int gmSlot = 1;	// the slot the strip has (an index of GM_SLOTS), and the one Save and Load use
+		int gmStSel = 0;	// the States tab's slot
+		int gmEmuSel = 0;
+		int gmDelArmed = -1;	// Y pressed once on that States slot (delete asked)
+		int gmAsk = -1;	// the quit question up: its choice selected; -1 not up
+		std::vector<std::string> gmCaps;	// game-ctl caps
+		std::string gmEmu, gmCore;	// game-emu's
+		std::string gmCheatsCaps;	// banana-cheats caps: "<live|restart|none> <count> <on>"
+		struct GmState { long long mtime = 0; std::string file; rnds::TexPtr tex; bool tried = false; };
+		GmState gmStates[8];	// auto, 1-6, undo (GM_SLOTS)
+		wifi::Job gmJob;
+		bool gmJobOn = false;
+		std::string gmCmdNow, gmBusy, gmNote;
+		double gmNoteAt = 0, gmIdleAt = 0;
+		int gmShiftX = 0;	// (a few px each time it opens: nothing in the same place for long on the OLED)
+		float gmK = 0, gmU = 0;	// px(1) and the units a design line as last drawn (hit tests)
+		bool gmHas(const std::string& cap) const;
+		std::string gmTool() const;
+		void gmRead();	// caps, the states, the cheats' caps
+		void gmStatesRead();
+		Result gmRun(const std::string& args, const std::string& busy);
+		Result gmTabTo(int dir);
+		Result pressGameMenu(Key k);
+		Result touchGameMenu(float cx, float cy);
+		Result gmTabTouch(float x, float y);	// a tap on the tab bar (QUICK's too)
+		void renderGameMenu();
+		void gmHeader(const SPal& p);	// the game, the emulator and what it is doing, the clock; the tab bar under them
+		void gmIdleCover();	// dimmed after 20 s of no input, black with a moving "Paused" after 2 min
+		int gmIdleWake(double t) const;
+		bool gmWake();	// an input after the dim: true when it only woke the menu
+		bool gmDimmed() const { return gmClock() - gmIdleAt >= 20000; }
+		static double gmClock();	// (the idle's own clock, ms: the menu's now can stand still between its updates)
+		std::string gmEmuName() const;
 		bool pgDelAll = false, pgDelArmed = false;	// Delete game: its saves, states and art too; A pressed once
 		std::string pgPath;	// the game's file (Box art: banana-scrape --match)
 		std::string pgSystem;	// the game's system id (systems.conf's: the Achievements row's console)

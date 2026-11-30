@@ -89,7 +89,7 @@ namespace banana
 
 	void Settings::openAzScreen()
 	{
-		azBack = page == QUICK ? QUICK : page == GAME ? GAME : LIST;
+		azBack = page == QUICK ? QUICK : page == GAMEMENU ? GAMEMENU : page == GAME ? GAME : LIST;
 		mOpen = true;
 		wizard = false;
 		inGroups = false;

@@ -41,13 +41,18 @@ grep -qx 'pc.emulator=retroarch' "$T/system.cfg" && grep -qx 'pc.core=dosbox_cor
 "$O" rows dos - | cut -f1 | grep -qx emulator || bad "no rows for dos"
 # run-rocknix: the game's emulator and core in place of the run line's default
 mkdir -p "$T/bin" "$T/run" "$T/lib"
-printf '#!/bin/sh\necho "runemu $*" >> "%s/log"\n' "$T" > "$T/bin/runemu.sh"; chmod +x "$T/bin/runemu.sh"
+printf '#!/bin/sh\necho "runemu $*" >> "%s/log"\ncat "%s/run/game-emu" >> "%s/log" 2>/dev/null\n' "$T" "$T" "$T" > "$T/bin/runemu.sh"; chmod +x "$T/bin/runemu.sh"
 for s in rocknix-options; do ln -s "$L/$s" "$T/lib/$s"; done
 printf '#!/bin/sh\n:\n' > "$T/lib/backlight"; cp "$T/lib/backlight" "$T/lib/handheld"; chmod +x "$T/lib/backlight" "$T/lib/handheld"
 printf 'ra_user=player1\nra_password=secret\n' > "$T/accounts.conf"
 env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu.sh" BANANA_RUN="$T/run" BANANA_DATA="$T" \
     sh "$L/run-rocknix" gba "/roms/gba/Other.gba" --core=mgba --emulator=retroarch --controllers=""
 grep -qF 'runemu /roms/gba/Other.gba -Pgba --core=gpsp --emulator=retroarch --controllers=' "$T/log" || bad "run-rocknix: $(cat "$T/log")"
+# (the Game menu's game-ctl: what runs, while it runs - the resolved core, not the run line's - and gone after)
+for l in emu=retroarch core=gpsp system=gba rom=/roms/gba/Other.gba states=/storage/roms/savestates/gba; do
+    grep -qx "$l" "$T/log" || bad "run-rocknix's game-emu: no $l: $(cat "$T/log")"
+done
+[ -e "$T/run/game-emu" ] && bad "run-rocknix left game-emu after the game"
 grep -qx 'global.retroachievements.username=player1' "$T/system.cfg" && grep -qx 'global.retroachievements=1' "$T/system.cfg" ||
     bad "the RetroAchievements account not given to ROCKNIX"
 # the menu's own emulators (emulators-extra.conf, the Thor's sideload: BananaDS for the DS): listed after ROCKNIX's,

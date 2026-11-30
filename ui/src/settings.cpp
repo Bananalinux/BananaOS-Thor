@@ -1858,6 +1858,8 @@ namespace banana
 		}
 		qDrag = -1;
 		mOpen = false;
+		gmOn = false;	// (the Game menu's tabs over QUICK: gone with it)
+		gmAsk = -1;
 		closeControls();	// (stream C: the right stick and the triggers masked off again)
 		page = LIST;
 		wizard = false;
@@ -2455,6 +2457,9 @@ namespace banana
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
 		if (langPick >= 0) return pressLangPick(k);
+		// (the Game menu dimmed or dark: a press only wakes it)
+		if (gmOn && mOpen && gmWake()) return MOVED;
+		if (page == GAMEMENU) return pressGameMenu(k);
 		if (page == NETWORKS) return pressNetworks(k);
 		if (page == BLUETOOTH) return pressBluetooth(k);
 		if (page == KEYBOARD) return pressKeyboard(k);
@@ -2645,6 +2650,7 @@ namespace banana
 		if (down)
 		{
 			downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true;
+			if (gmOn && mOpen && gmDimmed()) return NONE;	// (the Game menu dimmed: the lift wakes it, nothing more)
 			// the quick menu's board: a finger down on a slider takes it, and it follows the finger to the lift
 			if (page == QUICK && qBoard && mOpen && !hotAsk && langPick < 0 && !qDrop)
 			{
@@ -2681,6 +2687,8 @@ namespace banana
 			}
 			return NONE;
 		}
+		if (gmOn && gmWake()) return MOVED;	// (the Game menu dimmed or dark: a touch only wakes it)
+		if (page == GAMEMENU) return touchGameMenu(cx, cy);
 		if (page == QUICK) return touchQuick(cx, cy);
 		if (page == FANCURVE) return touchFanCurve(cx, cy);	// (stream B: the fan curve's graph and chips)
 		if (page == GAMEPROFILE) return touchGameProfile(cx, cy);	// (stream B: a game's profile)
@@ -3712,6 +3720,7 @@ namespace banana
 		if (page == UPDATES) { renderUpdates(); return; }
 		if (page == SETUP) { renderSetup(); return; }
 		if (page == QUICK) { renderQuick(); return; }
+		if (page == GAMEMENU) { renderGameMenu(); return; }
 		if (page == PCGAMES) { renderPc(); return; }
 		// (stream A: its pages drawn)
 		// (stream B: its pages drawn)
@@ -4175,6 +4184,7 @@ namespace banana
 		if ((page == ACHIEVEMENTS || page == GAME) && achWaiting) return 250;	// (the list, the badges as they come; the game page's count)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
 		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
+		if (gmOn && mOpen) { const int g = gmIdleWake(t); const int q = page == QUICK && qBoard ? (qVolJob.running() || qVolWant >= 0 ? 30 : -1) : -1; return q >= 0 && (g < 0 || q < g) ? q : g; }	// (the Game menu: a command's line, its dim, the dark's moving word)
 		if (page == FANCURVE) return fanWake(t);	// (stream B: the fan curve's meters, once a second)
 				if (page == QUICK && qDrop && (qShutting || qDropAt < 0 || t - qDropAt < SHEET_UP_MS + 40)) return 16;	// (the Running list's way down or up)
 				if (page == QUICK && qBoard) return qStatJob.running() || qVolJob.running() || qVolWant >= 0 ? 30 : std::max(0, (int)(qStatAt + 1000 - t) + 1);	// (the meters, once a second; a dragged volume's tool)

@@ -45,6 +45,15 @@ if [ -n "$emu" ] && pick=$("$LIB/rocknix-options" resolve "$SYSTEM" "${ROM##*/}"
     done
 fi
 
+# what runs, for the Game menu's game-ctl and the cheats page while the game plays (key=value; gone when it ends):
+# the emulator and core as resolved above (es_systems.cfg's when there was nothing to resolve), the system, the game
+# and the folder of its save states (ROCKNIX's setsettings.sh: <roms>/savestates/<system>)
+GAME_EMU="$RUN/game-emu"
+c=${c:-$core}
+mkdir -p "$RUN" 2>/dev/null
+printf 'emu=%s\ncore=%s\nsystem=%s\nrom=%s\nstates=%s/%s\n' "$e" "$c" "$SYSTEM" "$ROM" \
+    "${ROCKNIX_SAVESTATES:-/storage/roms/savestates}" "$SYSTEM" > "$GAME_EMU.new" 2>/dev/null && mv -f "$GAME_EMU.new" "$GAME_EMU"
+
 # ROCKNIX's settings written through rocknix-options (its settings file under ROCKNIX's lock): ROCKNIX's own
 # set_setting can't replace a game's key (its sed takes the ["<rom>"] for a bracket expression, so the old line stays
 # and get_setting keeps reading it)
@@ -104,6 +113,7 @@ hzwas=
 rc=$?
 [ -n "$hzwas" ] && "$LIB/refresh-for" sway-back "$BANANA_TOP" "$hzwas"
 [ -n "$bridge" ] && kill "$bridge" 2>/dev/null
+rm -f "$GAME_EMU"
 
 [ -n "$dark" ] && "$LIB/backlight" on 1 >/dev/null 2>&1
 # the top screen's refresh Settings keeps for the menu (Display & sound > Top screen refresh): runemu.sh puts ROCKNIX's

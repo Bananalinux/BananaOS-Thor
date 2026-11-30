@@ -516,6 +516,8 @@ static bool openPage(Settings& st, const std::string& page)
 	// the quick menu (the Home button held while a game runs): the screens' brightness, the volume, the game's
 	// performance mode, the fan and the stick lights (settings_quick.cpp), on the bottom screen
 	if (page == "quick") { st.openQuick(); return true; }
+	// the Game menu (the AYN Thor's Home tapped in a game: settings_gamemenu.cpp)
+	if (page == "gamemenu") { st.openGameMenu(); return true; }
 	if (page == "pcgames") { if (!st.pcHub()) return false; st.openPcGames(); return true; }
 	// (stream A: its pages opened by name)
 	// (stream B: its pages opened by name)
@@ -1814,6 +1816,14 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			}
 		}
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
+		// the Game menu: gamemenu [rom] opens it over that game; gmstate its state line; gmtab <name> a tab; gmfinish the
+		// game-ctl command it started (sync here) taken; gmidle <ms> as if nothing was pressed for that long
+		else if (op == "gamemenu") { std::string rom; std::getline(cs >> std::ws, rom); if (!rom.empty()) settings.gameRom(rom); const double t0 = nowMs(); openPage(settings, "gamemenu"); logf("gamemenu open in %.0f ms", nowMs() - t0); }
+		else if (op == "gmstate") logf("gmstate: %s", settings.gameMenuState().c_str());
+		else if (op == "gmwanted") logf("gmwanted: %d", settings.gameMenuWanted() ? 1 : 0);
+		else if (op == "gmtab") { std::string k; cs >> k; logf("gmtab %s: %s", k.c_str(), settings.gameMenuTab(k) ? "up" : "no such tab"); }
+		else if (op == "gmfinish") logf("gmfinish: result %d", (int)settings.gameCmdFinish());
+		else if (op == "gmidle") { double ms = 0; cs >> ms; settings.gameMenuIdleFor(ms); logf("gmidle %.0f", ms); }
 		// gameperf <system's perf, - for none> <rom file name>: the mode the game would start in (banana-perf's)
 		else if (op == "gameperf") { std::string sp, rom; cs >> sp; std::getline(cs >> std::ws, rom); logf("gameperf: %s %s", settings.playPerf(rom, sp == "-" ? "" : sp).c_str(), rom.c_str()); }
 		else if (op == "rows") { std::string sec; std::getline(cs >> std::ws, sec); logf("rows %s: %s", sec.c_str(), settings.sectionRows(sec).c_str()); }	// rows <section>: a page's rows
@@ -3822,6 +3832,9 @@ int main(int argc, char** argv)
 
 	// what a change on the settings screen means for the menu (called with uiLock held)
 	bool quitGameAsked = false;	// the quick menu's Quit game over a game (the Home menu's loop ends the game: homeMenu)
+	// the Game menu's game-ctl command running (GAME_CMD): the game let go meanwhile (a frozen RetroArch can't answer its
+	// network commands), frozen again after, or the menu closed; freezeGame is homeMenu's gameFreeze (made further down)
+	bool gmCmdOn = false, gmThawed = false;
 	// programs in the background (apps.h: Discord while a game is played; the quick menu's Running tile): the Thor under
 	// sway only (its windows are sway's to move). appCmdAfter: what the Running list picked (Show, Hide), run once the
 	// quick menu's sheet is gone (the sheet's window and the app's would fight over the bottom output's fullscreen)
@@ -3879,6 +3892,10 @@ int main(int argc, char** argv)
 		{
 		case Settings::MOVED: sound.play("scroll"); break;
 		case Settings::QUIT_GAME: sound.play("select"); quitGameAsked = true; logf("home: Quit game"); break;
+		case Settings::GAME_CMD:
+			sound.play("select");
+			gmCmdOn = true;	// (the main loop lets the game go while it runs: mainLoop)
+			break;
 		case Settings::APP_SWITCH: sound.play("select"); appCmdAfter = settingsView.takeAppCommand(); break;	// (the quick menu closed)
 		case Settings::SCREENSHOT:
 			sound.play("select");
@@ -4036,7 +4053,7 @@ int main(int argc, char** argv)
 		}
 		// (the bottom screen's idle dim is a game-panel thing only, so its touch handling is in gamePanel's own sink)
 		// the Home button over a stopped game: back into it
-		if (homeResumes(home.on, isHome(ev.code), settingsView.locked())) { if (ev.type == InputEvent::PRESS) home.resume = true; return; }	// (stream D: not past the lock)
+		if (homeResumes(home.on, isHome(ev.code), settingsView.locked())) { if (ev.type == InputEvent::PRESS && !gmCmdOn) home.resume = true; return; }	// (not while the Game menu's command runs: the game is let go for it)	// (stream D: not past the lock)
 		// (and bananad's idle timers: it doesn't see the buttons the menu holds for itself over the game, Input::grab,
 		// so game.held's time is the last press or touch, at most once a second)
 		if (home.on && ev.type != InputEvent::RELEASE && ev.type != InputEvent::TOUCH_UP && nowMs() - home.told >= 1000)
@@ -4356,18 +4373,26 @@ int main(int argc, char** argv)
 #endif
 		const int sheet = !quick ? 0 : disp.sheetOpen() ? (disp.compositor() ? 4 : 1) : disp.leasedScreen() == 0 ? 2 : 3;
 		const bool held = sheet == 0 || sheet == 3;
+		// the Game menu (the Thor: settings_gamemenu.cpp) in place of the quick menu: the same sheet over the bottom screen,
+		// but the game paused under it (frozen in its cgroup, as for the full menu; its top screen still not touched)
+		bool gm = false;
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			gm = quick && settingsView.gameMenuWanted();
+		}
+		const bool paused = held || gm;
 		if (sheet >= 2)
 		{
 			if (sheet == 2) under.assign(be.pixels(1), be.pixels(1) + (size_t)sw * sh);
 			else if (sheet == 3 || !underShot) under.assign((size_t)sw * sh, 0xff000000);
 		}
-		if (held) gameFreeze(pid, true);
+		if (paused) gameFreeze(pid, true);
 		// (the menu's own bottom window - the game panel's - under an app shown there: raised for the sheet)
 		if (disp.leasedScreen() == 0) raiseOverApp();
 		// (what is pressed and touched in the menu is not the game's: it would read it all when it goes on)
 		input.grab(true);
 		// (bananad: a sleep's end leaves this game stopped)
-		if (held) { std::ofstream f("/run/banana/game.held"); f << pid << "\n"; }
+		if (paused) { std::ofstream f("/run/banana/game.held"); f << pid << "\n"; }
 		const int wasBorrowed = disp.borrowed();
 		if (held) disp.borrow(quick ? 2 : 3);
 		// the sheet's way up and down (sheet.h): the plane moved, or the frames composed here
@@ -4404,7 +4429,7 @@ int main(int argc, char** argv)
 			if (quick)
 			{
 				settingsView.setVariant(settings["theme"]);
-				openPage(settingsView, "quick");
+				openPage(settingsView, gm ? "gamemenu" : "quick");
 			}
 			else
 			{
@@ -4437,8 +4462,8 @@ int main(int argc, char** argv)
 			dirty = true; drawn = false;
 		}
 		if (sheet == 4) logf("home: the sheet over the game's bottom output, %s", underShot ? "over its picture" : "over black (no picture of it)");
-		logf("home: %s, the %s up in %.0f ms", held ? "the game stopped" : "the game goes on", quick ? "quick menu" : "menu", nowMs() - t0);
-		recordEvent("game", quick ? "quick menu" : "home");
+		logf("home: %s, the %s up in %.0f ms", held ? "the game stopped" : gm ? "the game paused" : "the game goes on", gm ? "Game menu" : quick ? "quick menu" : "menu", nowMs() - t0);
+		recordEvent("game", gm ? "game menu" : quick ? "quick menu" : "home");
 		if (mainLoop) mainLoop(home.resume);
 		const double t1 = nowMs();
 		if (sheet && !quit && !home.end)
@@ -4446,7 +4471,7 @@ int main(int argc, char** argv)
 			// (down again, as it was last seen: the page drawn once more if it closed itself)
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
-				if (!settingsView.isOpen()) openPage(settingsView, "quick");
+				if (!settingsView.isOpen()) openPage(settingsView, gm ? "gamemenu" : "quick");
 				settingsView.render();
 			}
 			if (sheet == 1)
@@ -4469,7 +4494,7 @@ int main(int argc, char** argv)
 		rnds::pausedGame.clear();
 		input.grab(false);
 		if (held && !wasBorrowed) disp.giveBack();
-		if (held) unlink("/run/banana/game.held");
+		if (paused) unlink("/run/banana/game.held");
 		if (!home.end && !quit) { appBack(); appAfter(); }	// (the Running list's Show / Hide: the game's views are back where they were)
 		else { appCmdAfter.clear(); appBottom.clear(); }
 		rep.key = Key::NONE;
@@ -4480,7 +4505,7 @@ int main(int argc, char** argv)
 			if (pid > 0)	// (Android: the quick sheet over another app's game, no process of ours to end)
 #endif
 			kill(-pid, SIGTERM);
-			if (held) gameFreeze(pid, false);
+			if (paused) gameFreeze(pid, false);
 			logf("home: the stopped game ended (%s)", quit ? "the menu is closing" : "another game was picked");
 			return;
 		}
@@ -4490,7 +4515,7 @@ int main(int argc, char** argv)
 			if (system(("banana-perf " + shellQuote(perf) + " &").c_str()) != 0) {}
 		}
 		if (held) gameHook("resumed", playing.shelf, gameRomPath);
-		if (held) gameFreeze(pid, false);
+		if (paused) gameFreeze(pid, false);
 		be.invalidate();
 		logf("home: back in the game in %.0f ms", nowMs() - t1);
 	};
@@ -5220,6 +5245,16 @@ int main(int argc, char** argv)
 			compLink.close();
 		}
 		const double ended = nowMs();
+		// the Game menu's Quit without saving: the spot RetroArch wrote as it closed taken back (game-ctl kept the old one)
+		{
+			const char* rd = getenv("BANANA_RUN");
+			if (access((std::string(rd && *rd ? rd : "/run/banana") + "/game-ctl-keep").c_str(), F_OK) == 0)
+			{
+				const char* lx = getenv("BANANA_LIBEXEC");
+				const std::string tool = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/game-ctl";
+				logf("game end: game-ctl quit-finish: %d", system((shellQuote(tool) + " quit-finish >/dev/null 2>&1").c_str()));
+			}
+		}
 		if (panel)
 		{
 			{
@@ -5364,6 +5399,30 @@ int main(int argc, char** argv)
 	{
 	while (!quit && !stop)
 	{
+		// the Game menu's game-ctl command (GAME_CMD): the paused game let go while it runs, then frozen again (or the
+		// menu closed: a load, a restart; or the game ended: Quit)
+		if (gmCmdOn)
+		{
+			if (!gmThawed && home.on && home.pid > 0) { gameFreeze(home.pid, false); gmThawed = true; }
+			Settings::Result r = Settings::NONE;
+			bool done = false;
+			{
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				if (!settingsView.gameCmdRunning()) { r = settingsView.gameCmdFinish(); done = true; }
+			}
+			if (done)
+			{
+				gmCmdOn = false;
+				if (gmThawed && home.on && home.pid > 0 && r != Settings::QUIT_GAME && r != Settings::CLOSED) gameFreeze(home.pid, true);
+				gmThawed = false;
+				{
+					std::lock_guard<std::mutex> l(worker.uiLock);
+					applySettings(r);
+				}
+				dirty = true;
+				continue;
+			}
+		}
 		// the quick menu over a stopped game is its page and nothing else: closed (B), the game goes on
 		if (home.on && quitGameAsked) { quitGameAsked = false; home.end = true; home.next.clear(); home.resume = true; continue; }
 		quitGameAsked = false;

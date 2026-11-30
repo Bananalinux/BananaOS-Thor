@@ -1,0 +1,101 @@
+#!/bin/sh
+# usr/libexec/banana/game-ctl against a stand-in RetroArch (tests/fake/retroarch-netcmd.py: its slot and files as
+# RetroArch 1.22.2 keeps them): the slot walked to before each save whatever it was (and the file moved when
+# savestate_auto_index put it elsewhere), loads by number with the game kept in Undo first, the auto slot, delete, quit
+# without saving putting the old auto state back, and an emulator it has no way into (caps empty, verbs refused 3).
+# Synthetic files only.
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+G=$HERE/../system/rootfs/usr/libexec/banana/game-ctl
+FAKE=$HERE/tests/fake/retroarch-netcmd.py
+T=$(mktemp -d)
+SRV=
+trap '[ -n "$SRV" ] && kill $SRV 2>/dev/null; rm -rf "$T"' EXIT
+fail=0
+bad() { echo "FAIL game-ctl: $*"; fail=1; }
+mkdir -p "$T/states/gba" "$T/run"
+export BANANA_RUN="$T/run" BANANA_GAME_EMU="$T/run/game-emu" GAME_CTL_GAP_MS=0 GAME_CTL_WAIT_MS=3000
+B="$T/states/gba/Peel Quest"
+printf 'emu=retroarch\ncore=mgba\nsystem=gba\nrom=/roms/gba/Peel Quest.gba\nstates=%s/states/gba\n' "$T" > "$T/run/game-emu"
+gc() { python3 -I "$G" "$@"; }
+# start <slot> <auto_index>: a fresh stand-in, its port for game-ctl
+start() {
+    [ -n "$SRV" ] && kill $SRV 2>/dev/null
+    rm -f "$T/port"; : > "$T/log"
+    python3 -I "$FAKE" "$T/port" "$T/log" "$B" "$1" "$2" & SRV=$!
+    i=0; while [ ! -s "$T/port" ] && [ $i -lt 50 ]; do sleep 0.05; i=$((i + 1)); done
+    BANANA_RA_PORT=$(cat "$T/port"); export BANANA_RA_PORT
+}
+
+# caps: RetroArch's
+[ "$(gc caps)" = "save load undo auto delete reset emu-menu quit-save quit-nosave" ] || bad "caps: $(gc caps)"
+
+# 1. a save to slot 3 from slot 5 (RetroArch left wherever): the slot walked down to -1 and up to 3; its picture beside
+start 5 0
+gc save 3 || bad "save 3 failed"
+[ "$(cat "$B.state3" 2>/dev/null)" = "state 1" ] && [ -f "$B.state3.png" ] || bad "save 3: $(ls "$T/states/gba")"
+[ -e "$B.state5" ] && bad "save 3 wrote slot 5"
+grep -q '^SAVE_STATE (slot 3)' "$T/log" || bad "saved in the wrong slot: $(tail -3 "$T/log")"
+# a slot from 0 too (RetroArch's own start)
+start 0 0
+gc save 1 && [ -f "$B.state1" ] || bad "save 1 from slot 0"
+# undo is 9, cheats 8, auto -1
+gc save undo && [ -f "$B.state9" ] || bad "save undo"
+gc save cheats && [ -f "$B.state8" ] || bad "save cheats"
+gc save auto && [ -f "$B.state.auto" ] && [ -f "$B.state.auto.png" ] || bad "save auto"
+
+# 2. load: the game kept in Undo first, then RetroArch's LOAD_STATE_SLOT; auto is -1
+start 0 0
+before=$(cat "$B.state9")
+gc load 3 || bad "load 3 failed"
+grep -q '^LOAD_STATE_SLOT 3' "$T/log" && grep -q '^loaded state 1' "$T/log" || bad "load 3: $(cat "$T/log")"
+[ "$(cat "$B.state9")" != "$before" ] || bad "load didn't keep the game in Undo first"
+grep -n 'SAVE_STATE\|LOAD_STATE_SLOT' "$T/log" | head -1 | grep -q SAVE_STATE || bad "Undo saved after the load"
+: > "$T/log"
+gc load undo || bad "load undo"
+grep -q '^SAVE_STATE' "$T/log" && bad "loading Undo overwrote Undo first"
+gc load auto && grep -q '^LOAD_STATE_SLOT -1' "$T/log" || bad "load auto: $(cat "$T/log")"
+gc load 6 2>/dev/null && bad "an empty slot loaded"
+
+# 3. savestate_auto_index on: RetroArch writes a new index; game-ctl moves it to the slot
+start 0 1
+gc save 2 2>/dev/null || bad "save 2 (auto index) failed"
+[ -f "$B.state2" ] && [ -f "$B.state2.png" ] || bad "auto index: the file not moved to slot 2: $(ls "$T/states/gba")"
+[ -e "$B.state10" ] && bad "auto index: the new index left behind"
+
+# 4. states: the slots there are, in order; delete takes the state and its picture
+gc states | cut -f1 | tr '\n' ' ' | grep -qx 'auto 1 2 3 undo cheats ' || bad "states: $(gc states | cut -f1 | tr '\n' ' ')"
+gc states | head -1 | cut -f3 | grep -qx "$B.state.auto" || bad "states' file: $(gc states | head -1)"
+gc delete 2 && [ ! -e "$B.state2" ] && [ ! -e "$B.state2.png" ] || bad "delete 2"
+
+# 5. quit without saving: the auto state there was is back after the game; none there: the new one taken away
+start 0 0
+printf 'old spot\n' > "$B.state.auto"
+gc quit-prepare nosave || bad "quit-prepare nosave"
+printf 'quit spot\n' > "$B.state.auto"	# (RetroArch's own autosave as it closes)
+gc quit-finish
+[ "$(cat "$B.state.auto")" = "old spot" ] || bad "nosave: the old spot not back: $(cat "$B.state.auto")"
+rm -f "$B.state.auto" "$B.state.auto.png"
+gc quit-prepare nosave
+printf 'quit spot\n' > "$B.state.auto"
+gc quit-finish
+[ -e "$B.state.auto" ] && bad "nosave with no spot before: the new one kept"
+# quit and save: the spot written now
+gc quit-prepare save && [ -f "$B.state.auto" ] || bad "quit-prepare save wrote no spot"
+gc quit-finish
+[ -f "$B.state.auto" ] || bad "quit-finish after save took the spot away"
+
+# 6. other emulators: nothing but Quit; no game: nothing
+printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=/roms/nds/x.nds\n' > "$T/run/game-emu"
+[ -z "$(gc caps)" ] || bad "DraStic caps: $(gc caps)"
+gc save 1 2>/dev/null; [ $? = 3 ] || bad "DraStic save not refused with 3"
+rm -f "$T/run/game-emu"
+[ -z "$(gc caps)" ] || bad "caps with no game"
+gc save 1 2>/dev/null; [ $? = 4 ] || bad "save with no game not 4"
+gc save 7 2>/dev/null; [ $? = 4 ] || bad "a bad slot with no game"
+printf 'emu=retroarch\nrom=/roms/gba/Peel Quest.gba\nstates=%s/states/gba\n' "$T" > "$T/run/game-emu"
+gc save 7 2>/dev/null; [ $? = 2 ] || bad "slot 7 not refused as usage"
+# RetroArch not listening: a failure, not a hang
+BANANA_RA_PORT=9 GAME_CTL_WAIT_MS=300 gc save 1 2>/dev/null && bad "a save with no RetroArch said done"
+
+[ $fail = 0 ] && echo "game-ctl: all passed"
+exit $fail

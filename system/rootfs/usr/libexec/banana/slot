@@ -64,7 +64,9 @@ trial_read() {
     T_SLOT=$(kv banana_trial); T_FROM=$(kv banana_from); T_TRIES=$(kv banana_tries)
     case $T_SLOT in a|b) ;; *) T_SLOT= ;; esac
     case $T_FROM in a|b) [ "$T_FROM" != "$T_SLOT" ] || T_FROM= ;; *) T_FROM= ;; esac
-    case $T_TRIES in ''|*[!0-9]*) T_TRIES=0 ;; esac      # (a damaged count starts again, it never stops the boot)
+    # (a damaged count starts again, it never stops the boot: digits too many for the shell's numbers included, which
+    # made [ -ge ] fail and $((T_TRIES + 1)) end the script before the watcher, a trial neither counted nor kept)
+    case $T_TRIES in ''|*[!0-9]*|?????*) T_TRIES=0 ;; esac
     [ -n "$T_SLOT" ]
 }
 trial_write() {   # trial_write <slot> <from> <tries>

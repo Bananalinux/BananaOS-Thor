@@ -22,7 +22,7 @@ BIN=${1:-}
 if [ -z "$BIN" ]; then cc -O2 -Wall -Wextra -Wno-unused-parameter -o "$T/banana-netd" "$SRC/banana-netd.c" || exit 1; BIN=$T/banana-netd; fi
 case $BIN in /*) ;; *) BIN=$(pwd)/$BIN ;; esac
 export BANANA_NETD_RUN=$T/run BANANA_NETD_CTRL=$T/ctrl BANANA_NETD_CONF=$T/wifi.conf BANANA_NETD_WPA=$HERE/fake-wpa.py \
-    BANANA_NETD_DHCP=$HERE/fake-udhcpc.sh BANANA_NETD_DHCP_SCRIPT=/nonexistent BANANA_NETD_ONLINE="echo online >> $T/online.log" \
+    BANANA_NETD_DHCP=$HERE/fake-udhcpc.sh BANANA_NETD_DHCP_SCRIPT=/nonexistent BANANA_NETD_ONLINE="echo online >> $T/online.log; echo online >> $T/dhcp.log" \
     BANANA_NETD_SYSNET=$T/sys BANANA_NETD_FAKE_NETLINK=$T/nl.sock BANANA_NETD_DHCP_GRACE=1500 BANANA_NETD_RECONNECT=600 \
     BANANA_NETD_BIN=$BIN FAKE_WPA_WORLD=$T/world FAKE_WPA_LOG=$T/wpa.log FAKE_IP_FILE=$T/ip FAKE_DHCP_LOG=$T/dhcp.log
 mkdir -p "$T/run" "$T/sys"
@@ -107,8 +107,11 @@ waitfor 6 '[ "$(st error)" = wrong_key ]' || bad "wrong password not reported: $
 waitfor 6 '[ "$(st connection)" = connected ] && [ "$(st ssid)" = "Banana Home" ]' || bad "no fallback to the other network after a wrong password"
 ok "wrong password: error=wrong_key, back on Banana Home"
 sed -i 's/wrongpass/rightpass/' "$T/wifi.conf"
+n0=$(starts)
 ctl restart >/dev/null
 waitfor 6 '[ "$(st ssid)" = "Cafe 2" ]' || bad "the right password didn't connect: $(ctl state | tr '\n' ' ')"
+# (from Banana Home's lease, kept through the grace: not renewed on another network, asked again)
+waitfor 3 '[ "$(starts)" -gt "$n0" ]' || bad "another network: the old lease renewed instead of a new udhcpc"
 [ -z "$(st error)" ] || bad "error kept after connecting: $(st error)"
 
 echo "network lost and back"
@@ -129,6 +132,10 @@ waitfor 4 'grep -q stop "$T/dhcp.log"' || bad "a long drop: udhcpc kept"
 waitfor 2 '[ "$(st address)" = no ]' || bad "address kept after a long drop"
 printf '%s %s -45\n' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
 waitfor 5 '[ "$(st connection)" = connected ] && [ "$(st address)" = yes ]' || bad "not back after a long drop"
+# (BusyBox's udhcpc leaves its address on SIGTERM: the hook must still wait for the new lease)
+waitfor 2 'grep -q online "$T/dhcp.log"' || bad "a long drop: no online hook"
+o=$(awk '/^stop/{s=1} s&&/^bound/{b=1} s&&/^online/{print b?"after":"before"; exit}' "$T/dhcp.log")
+[ "$o" = after ] || bad "a long drop: the online hook ran before the new lease ($(tr '\n' ' ' < "$T/dhcp.log"))"
 [ "$(starts)" -gt "$n0" ] || bad "a long drop: udhcpc not started again"
 ok "back after the grace: asked again"
 
@@ -213,6 +220,13 @@ waitfor 2 'grep -q renew "$T/dhcp.log"' || bad "no renew after wake"
 grep -q '^start' "$T/dhcp.log" && bad "udhcpc started again after wake (should renew)"
 waitfor 3 'grep -q online "$T/online.log"' || bad "online hook not run after wake"
 ok "woke: connected $((t1 - t0)) ms after wake, address renewed"
+# a wake with no sleep before (twice, or after a pre that didn't reach the daemon): nothing to do, and no busy loop
+# once the DHCP grace it used to set (grace + 5 s) has passed while connected
+ctl wake
+sleep 7
+c0=$(awk '{print $14 + $15}' /proc/$D/stat); sleep 1; c1=$(awk '{print $14 + $15}' /proc/$D/stat)
+[ $((c1 - c0)) -lt 10 ] && ok "a wake while connected: idle after ($((c1 - c0)) ticks in 1 s)" || bad "a wake while connected: busy loop, $((c1 - c0)) ticks in 1 s"
+[ "$(st connection)" = connected ] || bad "a wake while connected: $(st connection)"
 
 echo "sleep and wake, module unloaded (the RG DS)"
 : > "$T/dhcp.log"
@@ -243,6 +257,29 @@ wpacmd DISCONNECT >/dev/null	# (as a deauth it takes as final: DISCONNECTED and 
 waitfor 4 '[ "$(st connection)" = disconnected ]' || bad "disconnect not seen"
 waitfor 5 'grep -q "^RECONNECT$" "$T/wpa.log" && [ "$(st connection)" = connected ]' || bad "no reconnect from the backoff"
 ok "asked to reconnect after the backoff"
+
+echo "wpa_supplicant hangs"
+p=$(cat "$T/run/wpa.pid")
+kill -STOP "$p"
+t0=$(ms)
+ctl restart >/dev/null	# (a dozen requests: each would wait 3 s)
+t1=$(ms)
+[ $((t1 - t0)) -lt 5000 ] || bad "restart against a hung wpa_supplicant took $((t1 - t0)) ms"
+"$BIN" ping || bad "the daemon doesn't answer with wpa_supplicant hung"
+waitfor 12 '[ "$(st connection)" = connected ] && [ "$(cat "$T/run/wpa.pid" 2>/dev/null)" != "$p" ]' || bad "a hung wpa_supplicant not replaced: $(ctl state | tr '\n' ' ')"
+grep -q 'stopped answering' "$T/netd.log" || bad "no hang logged: $(tail -3 "$T/netd.log")"
+kill -9 "$p" 2>/dev/null
+ok "a hung wpa_supplicant: restart answered in $((t1 - t0)) ms, replaced and connected"
+
+echo "clients that never send a command"
+python3 -c 'import socket,sys,time
+s=[socket.socket(socket.AF_UNIX) for i in range(16)]
+[x.connect(sys.argv[1]) for x in s]
+time.sleep(8)' "$T/run/netd.sock" &
+P=$!
+sleep 6
+"$BIN" ping && ok "16 idle connections: slots freed after 5 s" || bad "16 idle connections lock the daemon out"
+kill $P 2>/dev/null; wait $P 2>/dev/null
 
 echo "down"
 : > "$T/dhcp.log"
@@ -302,6 +339,24 @@ if [ -n "${NETD_TEST_NS:-}" ]; then
     PATH=$T/bin:$PATH sh "$W" down
     kill "$(cat /run/banana/netd.pid)" 2>/dev/null
     ok "wifi up started it; 10-wifi pre/post with and without a module"
+
+    echo "the kernel's netlink (a private network namespace, a veth for wlan0)"
+    mkdir -p "$T/run2" "$T/sys2"
+    r=$(BANANA_NETD_RUN=$T/run2 BANANA_NETD_SYSNET=$T/sys2 BANANA_NETD_IFACE=ndtest0 BIN=$BIN HERE=$HERE \
+        unshare -n sh -c '
+        unset BANANA_NETD_FAKE_NETLINK
+        "$BIN" -f 2>/dev/null & d=$!
+        i=0; while [ $i -lt 50 ] && ! "$BIN" ping; do sleep 0.1; i=$((i + 1)); done
+        s() { "$BIN" ctl state | sed -n "s/^interface=//p"; }
+        python3 "$HERE/nlsend.py" netlink:$d newlink ndtest0 9; sleep 0.3; echo "forged=$(s)"
+        ip link add ndtest0 type veth peer name ndtest1 && sleep 0.3 && echo "added=$(s)"
+        ip link del ndtest0 && sleep 0.3 && echo "deleted=$(s)"
+        kill $d; wait $d' 2>&1)
+    echo "$r" | grep -qx 'forged=absent' || bad "a forged RTM_NEWLINK (not from the kernel) taken: $r"
+    if echo "$r" | grep -q '^added='; then
+        echo "$r" | grep -qx 'added=present' && echo "$r" | grep -qx 'deleted=absent' && ok "the kernel's RTM_NEWLINK/DELLINK heard, a forged one dropped" ||
+            bad "the kernel's link messages: $r"
+    else echo "  (no veth here: the kernel's own link messages not tested)"; fi
 else
     echo "  (not root: the wifi script starting the daemon and sleep.d/10-wifi not tested; they need /run/banana)"
 fi

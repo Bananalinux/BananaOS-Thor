@@ -14,6 +14,6 @@ trap 'echo renew >> "$FAKE_DHCP_LOG"' USR1
 trap 'echo stop >> "$FAKE_DHCP_LOG"; exit 0' TERM
 sleep 0.2
 echo 192.168.1.23 > "$FAKE_IP_FILE"
+echo bound >> "$FAKE_DHCP_LOG"	# (before the RTM_NEWADDR: the online hook, which logs there too, comes after it)
 python3 "$HERE/nlsend.py" "$BANANA_NETD_FAKE_NETLINK" newaddr "$i" 7 192.168.1.23
-echo bound >> "$FAKE_DHCP_LOG"
 while :; do sleep 0.1; done

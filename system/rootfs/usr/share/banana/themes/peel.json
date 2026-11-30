@@ -67,6 +67,8 @@
     // ---- colour (tokens color.*) --------------------------------------------------------------------------------
     "bg": "#000000", "s1": "#131315", "s2": "#1c1c20", "s3": "#26262b", "s4": "#323238",
     "hair": "#ffffff14", "hair2": "#ffffff24",
+    // a key cap (B, X, Y, L, R, Start, Select) and its letter; the primary action's cap is the accent
+    "cap": "#ececE8", "capInk": "#121214",
     "ink": "#ececE8", "ink2": "#b3b3ae", "ink3": "#8c8c87",
     "good": "#3dd68c", "warn": "#ffb020", "crit": "#ff6b6b", "info": "#5ab8ff", "fav": "#ff7ab6",
     "a": "=accent", "aInk": "=accent.ink",
@@ -102,7 +104,7 @@
     // word. prim 1: the primary action (the accent), else ink on graphite. sz: the cap's height in design px
     "glyph": {
       "type": "group", "layout": "row", "align": "center",
-      "with": { "cf": "=prim == 1 ? a : prim == 2 ? fav : ink", "ci": "=prim == 1 ? aInk : prim == 2 ? '#1f0713' : '#121214'" },
+      "with": { "cf": "=prim == 1 ? a : prim == 2 ? fav : cap", "ci": "=prim == 1 ? aInk : prim == 2 ? '#1f0713' : capInk" },
       "children": [
         { "type": "group", "visible": "=len(k) == 1 && k != 'L' && k != 'R'", "w": "=sz * p", "h": "=sz * p", "radius": "50%", "fill": "=cf",
           "children": [ { "type": "image", "src": "thor-oled/key-{k}.png", "fit": "pixel", "x": "50%", "y": "50%", "anchor": "center",
@@ -210,7 +212,7 @@
           { "type": "rect", "radius": "=16 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair", "visible": "=view == 'home'" },
           // no cover: a cartridge in the system's colour, its icon and the game's name in the pixel face
           { "type": "rect", "radius": "=16 * p", "visible": "=view != 'home' && item.art == ''", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.35)",
-            "gradient": { "angle": 180, "stops": [ "=mix('#131315', sys.color, 0.32)", "=mix('#000000', sys.color, 0.12) + ' 70%'", "#0b0b0c" ] } },
+            "gradient": { "angle": 180, "stops": [ "=mix(s1, sys.color, 0.32)", "=mix(bg, sys.color, 0.12) + ' 70%'", "=mix(bg, s1, 0.5)" ] } },
           { "type": "rect", "x": "=16 * p", "y": "=16 * p", "w": "=(aw - 32) * p", "h": "=10 * p", "radius": "=5 * p", "fill": "#ffffff1a",
             "visible": "=view != 'home' && item.art == ''" },
           { "type": "image", "src": "=view == 'home' ? item.icon : either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "=view == 'home' ? '42%' : '38%'",
@@ -257,7 +259,7 @@
       // top: the selected system as the hero. Its picture large on the right, its name, maker and year, three stats,
       // and Continue (X) with the last game's cover
       "top": [
-        { "type": "rect", "fill": "#000000" },
+        { "type": "rect", "fill": "=bg" },
         { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=(DW - 1100) * p", "y": "=-80 * p", "w": "=1240 * p", "h": "=1240 * p",
           "opacity": 0.3, "blur": "=120 * p", "saturate": 1.2, "mask": { "shape": "radial", "from": 0.25, "to": 1 }, "visible": "=sys.hasResume && sys.resumeArt != ''" },
         { "type": "group", "opacity": "=in * dimK", "x": "=idx * p", "y": "=(16 * (1 - in) + idy) * p", "children": [
@@ -289,7 +291,7 @@
       ],
       // bottom: the systems as a grid of tiles (icon and short name), the selected one in the ring; the hints
       "bottom": [
-        { "type": "rect", "fill": "#000000" },
+        { "type": "rect", "fill": "=bg" },
         { "type": "group", "with": { "CS": "=narrow ? 200 : 232", "cols": 5 }, "children": [
           { "type": "text", "x": "=MB * p", "y": "=40 * p", "h": "=56 * p", "valign": "middle", "font": "pixel-medium", "size": "=52 * p", "color": "=ink", "text": "Systems" },
           { "type": "text", "right": "=MB * p", "y": "=40 * p", "w": "=300 * p", "h": "=56 * p", "align": "right", "valign": "middle", "font": "inter", "size": "=32 * p",
@@ -314,14 +316,14 @@
       // top: SHOW the focused game. Its screenshot or video dimmed behind (else its cover's light), the cover large
       // and upright, the system, the title, what it is, three stats, achievements, and the primary action as a cue
       "top": [
-        { "type": "rect", "fill": "#000000" },
+        { "type": "rect", "fill": "=bg" },
         { "type": "group", "visible": "=game.shot != ''", "opacity": "=(1 - lp) * dimK", "children": [
           // (the game's screenshot; its video once docs/theme.schema.json knows the "video" element: ENGINE-CHANGES E10)
           { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.62, "visible": "=game.shot != ''" },
           // the scrim: black under the cover and the words (left), the picture clear on the right; black at the top for
           // the status line and at the foot
-          { "type": "rect", "gradient": { "angle": 90, "stops": [ "#000000f2", "#000000d9 40%", "#00000073 72%", "#00000026" ] } },
-          { "type": "rect", "gradient": { "angle": 180, "stops": [ "#000000b3", "#00000000 18%", "#00000000 78%", "#000000cc" ] } }
+          { "type": "rect", "gradient": { "angle": 90, "stops": [ "=alpha(bg, 0.95)", "=alpha(bg, 0.85) + ' 40%'", "=alpha(bg, 0.45) + ' 72%'", "=alpha(bg, 0.15)" ] } },
+          { "type": "rect", "gradient": { "angle": 180, "stops": [ "=alpha(bg, 0.7)", "=alpha(bg, 0) + ' 18%'", "=alpha(bg, 0) + ' 78%'", "=alpha(bg, 0.8)" ] } }
         ] },
         { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-200 * p", "y": "=-200 * p", "w": "=1400 * p", "h": "=1480 * p", "opacity": "=0.34 * (1 - lp) * dimK",
           "blur": "=110 * p", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=game.art != '' && game.shot == ''" },
@@ -340,7 +342,7 @@
             // no cover: the cartridge (as on the grid) large: the system's colour, its icon, the name in the pixel face
             { "type": "group", "x": "=M * p", "y": "=(560 - CH * 0.5) * p", "w": "=CH * 0.78 * p", "h": "=CH * p", "visible": "=game.art == ''", "children": [
               { "type": "rect", "radius": "=24 * p", "border": "=2 * p", "borderColor": "=alpha(sys.color, 0.4)",
-                "gradient": { "angle": 180, "stops": [ "=mix('#131315', sys.color, 0.36)", "=mix('#000000', sys.color, 0.12) + ' 70%'", "#0b0b0c" ] } },
+                "gradient": { "angle": 180, "stops": [ "=mix(s1, sys.color, 0.36)", "=mix(bg, sys.color, 0.12) + ' 70%'", "=mix(bg, s1, 0.5)" ] } },
               { "type": "rect", "x": "=32 * p", "y": "=32 * p", "w": "=(CH * 0.78 - 64) * p", "h": "=16 * p", "radius": "=8 * p", "fill": "#ffffff1a" },
               { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center", "w": "=CH * 0.36 * p", "h": "=CH * 0.36 * p" },
               { "type": "text", "x": "=32 * p", "w": "=(CH * 0.78 - 64) * p", "y": "=CH * 0.66 * p", "h": "=CH * 0.26 * p", "align": "center", "valign": "middle", "wrap": true,
@@ -388,7 +390,7 @@
       // bottom: CONTROL. The tab bar (L / R), the cover grid (3 columns of 340 dp: the d-pad's up / down step is the theme's input, fixed), the focused game's
       // name and the counter, then the hints as touch targets
       "bottom": [
-        { "type": "rect", "fill": "#000000" },
+        { "type": "rect", "fill": "=bg" },
         { "use": "tabbar" },
         { "type": "group", "opacity": "=(1 - lp) * (tabs ? 1 : in) * (1 - 0.3 * idle)", "with": { "CS": 340, "cols": 3, "GX": 32 }, "children": [
           { "type": "list", "source": "games", "direction": "grid", "columns": "=cols", "scrollMode": "edge", "visible": "=!empty",
@@ -420,7 +422,7 @@
           ] }
         ] },
         // the launch: the bottom screen goes dark (OLED off) as the game takes over
-        { "type": "rect", "fill": "#000000", "opacity": "=lp", "visible": "=view == 'launch'" }
+        { "type": "rect", "fill": "=bg", "opacity": "=lp", "visible": "=view == 'launch'" }
       ]
     }
   }

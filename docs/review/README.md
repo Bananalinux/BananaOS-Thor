@@ -101,6 +101,7 @@ Severities are the **verified** ones. Duplicates are merged: implement only the 
 | 41 | BR-03, BR-04, BR-06, BR-07, BR-08 | firmware order, legal-info, reproducibility, aptX comment, kernel debug info |
 | 42 | EXT-06..EXT-09 | ROCKNIX packaging: steam-thorbtn.py not shipped, Theme Studio CSRF, PKG_SHA256, rocknix-register silent skip |
 | 43 | all remaining low findings | in each report, in its summary table |
+| 43b | CI | add `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` to `.github/workflows/ci.yml` so a new push cancels the branch's older runs (78 stale runs queued up on this branch) |
 | 44 | `.gitignore` | done on this branch (`/ui/banana-sync` and the new daemons' host builds are ignored) |
 
 ## Replacement systems

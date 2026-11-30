@@ -1,0 +1,41 @@
+{
+  // Peel Light: the Banana UX System's light variant (docs/design/tokens.json color.light). Peel with a warm paper
+  // ground for bright rooms and the RG DS's IPS panels; it is not for OLED (a light ground lights every pixel).
+  // The accent fills stay the accent; on light they carry a 2 dp ink keyline, because yellow on paper is 1.4:1.
+  "name": "Peel Light",
+  "author": "BananaOS design",
+  "extends": "peel",
+  "base": "light",
+  "colors": {
+    "screenBg": "#f3f2ee", "screenFrame": "#f3f2ee", "screenBand": "#f3f2ee",
+    "ink": "#16161a", "muted": "#4a4a50", "line": "#dcdbd5", "edge": "#dcdbd5", "navy": "#000000", "red": "#c42b2b",
+    "panelBand": "#ffffff", "panelBody": "#ffffff", "panelLow": "#ebeae5",
+    "chipBand": "#ffffff", "chipBody": "#ffffff", "bubbleBand": "#ffffff", "bubbleBody": "#ffffff", "bubbleLow": "#ebeae5",
+    "frameBorder": "#dcdbd5", "frameBg": "#ebeae5", "meterBg": "#dcdbd5", "brandBg": "#ebeae5", "rule": "#dcdbd5",
+    "trackBg": "#ebeae5", "trackHi": "#dcdbd5", "railBg": "#ebeae5", "faceMuted": "#d0cfc8",
+    "favBorder": "#c2185b", "favBand": "#f8d7e5", "favBody": "#fdeef4", "favInk": "#c2185b",
+    "slotDark": "#ebeae5", "slotLip": "#dcdbd5", "kbdBg": "#16161a", "kbdInk": "#f3f2ee",
+    "matTop": "#ffffff", "matMid": "#fbfaf7", "matLow": "#f6f5f1", "selTop": "#ffffff", "selLow": "#f2f1ec",
+    "lit": "#ffffff00", "hair": "#0000001a", "hair2": "#0000002e", "tileEdge": "#00000024",
+    "ink2": "#4a4a50", "dim": "#66666d", "surface": "#ebeae5", "raised": "#e4e3de", "raised2": "#d0cfc8",
+    "danger": "#c42b2b", "dangerText": "#c42b2b", "fav": "#c2185b", "ok": "#0f7a4a",
+    "keyTop": "#16161a", "keyInk": "#f3f2ee", "track": "#dcdbd5", "ring": "#16161a"
+  },
+  "vars": {
+    "bg": "#f3f2ee", "s1": "#ffffff", "s2": "#ebeae5", "s3": "#dcdbd5", "s4": "#d0cfc8",
+    "hair": "#0000001a", "hair2": "#0000002e", "cap": "#16161a", "capInk": "#f3f2ee",
+    "ink": "#16161a", "ink2": "#4a4a50", "ink3": "#66666d", "chrome": "#55555b",
+    "good": "#0f7a4a", "warn": "#9a5800", "crit": "#c42b2b", "info": "#1f6fb8", "fav": "#c2185b"
+  },
+  "components": {
+    // the focus ring on paper: the accent with an ink keyline inside it (contrast against the ground: the keyline)
+    "ring": {
+      "type": "group", "x": "=-14 * p", "y": "=-14 * p", "w": "=(iw + 28) * p", "h": "=(ih + 28) * p",
+      "opacity": "=(motion ? easeOut(progress(moved, 90)) : 1) * (1 - 0.6 * idle)",
+      "children": [
+        { "type": "rect", "radius": "=(rr + 14) * p", "border": "=6 * p", "borderColor": "=a" },
+        { "type": "rect", "x": "=6 * p", "y": "=6 * p", "w": "=(iw + 16) * p", "h": "=(ih + 16) * p", "radius": "=(rr + 8) * p", "border": "=2 * p", "borderColor": "#16161a" }
+      ]
+    }
+  }
+}

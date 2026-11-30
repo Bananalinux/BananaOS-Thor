@@ -85,7 +85,9 @@ envlines() {
     [ "$p" = tight ] && c="$c;dxvk.trackPipelineLifetime=True"
     # (DXVK reads DXVK_CONFIG after its dxvk.conf, and a later entry wins: what is already in DXVK_CONFIG, the game's or
     # another part's, goes after ours and wins over it)
-    echo "export DXVK_CONFIG='$c${DXVK_CONFIG:+;$DXVK_CONFIG}'"
+    # (single-quoted for pc-games' eval: a quote in what was there before closed, escaped and reopened)
+    x=$(printf '%s' "$DXVK_CONFIG" | sed "s/'/'\\\\''/g")
+    echo "export DXVK_CONFIG='$c${x:+;$x}'"
     echo "export BANANA_PC_VRAM_MB=$mb"
     if [ "$p" = tight ]; then
         echo "export heap_memory_percent=\${heap_memory_percent:-0.5}"
@@ -126,7 +128,7 @@ gamemem() {
     gm=${1:-0} gbig=$2
 }
 guard() {
-    name=$1
+    name=$1 owner=$2
     tick=${BANANA_PC_MEM_TICK:-2}
     warn=${HW_PC_GUARD:-10}; num "$warn" || warn=10
     # (the control group: /proc/self/cgroup's "0::/path"; the root is everything, not the game)
@@ -137,7 +139,10 @@ guard() {
     pu=0 pswap=0 pgame=0 pbig='' pfull=0 psome=0 warned=0 t0=$(date +%s)
     stop=
     trap 'stop=1' TERM INT
+    orphan=
     while [ -z "$stop" ]; do
+        # (run-pc gone without its "off": killed outright. The mode is put back from here, below)
+        [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && { orphan=1; break; }
         mem; psi
         u=$((mt - ma)); [ $u -gt $pu ] && pu=$u
         [ $su -gt $pswap ] && pswap=$su
@@ -167,10 +172,16 @@ guard() {
     say "$name: ended after ${secs} s ($v): RAM $mt MB, peak used $pu MB, peak swap $pswap MB, the game's processes $pgame MB (biggest: ${pbig:-?}), PSI some/full avg10 peak $((psome / 100))%/$((pfull / 100))%, $swapin MB read back from swap, $stalls direct reclaims, OOM kills $oom, exit ${rc:-?}"
     # one line a game, the last run's, for the menu's PC games page (tab-separated)
     mkdir -p "${TSV%/*}" 2>/dev/null
-    { grep -v "^$name	" "$TSV" 2>/dev/null
+    # (the name compared as it is: a grep pattern made of it kept the old line of a game called "Game [v2]")
+    { awk -F '\t' -v n="$name" '$1 != n' "$TSV" 2>/dev/null
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$(date '+%Y-%m-%d')" "$mt" "$pu" "$pswap" "$pgame" "$((pfull / 100))" "$v"
     } > "$TSV.new" && mv -f "$TSV.new" "$TSV"
     if [ "$v" = oom ]; then echo "oom $name $pu" > "$RUN/pc-memory.state"; elif [ "$v" = fits ]; then rm -f "$RUN/pc-memory.state"; fi
+    # an orphan (its run-pc killed): everything put back, unless a new game's "on" has taken over meanwhile
+    if [ -n "$orphan" ] && [ "$(cat "$ST/guard.pid" 2>/dev/null)" = "$$" ]; then
+        say "$name: its launcher went without putting the memory mode back: done by the guard"
+        rm -f "$ST/guard.pid"; off
+    fi
 }
 
 # ---- on and off ----
@@ -218,7 +229,8 @@ on() {
                  echo ssh >> "$ST/stopped" ;;
         esac
     done
-    [ -s "$ST/stopped" ] && { for s in $(cat "$ST/stopped"); do "$L/$s" down >/dev/null 2>&1; done & }
+    rm -f "$ST/stopping.pid"
+    [ -s "$ST/stopped" ] && { for s in $(cat "$ST/stopped"); do "$L/$s" down >/dev/null 2>&1; done & echo $! > "$ST/stopping.pid"; }
     # KSM's daemon, for a game that asked for merging (exec-ksm), as HW_PC_KSM says ("<pages>:<ms>", 1000:200 on the
     # Thor: 20 MB/s, a pass over 6 GB in about five minutes, a few percent of one small core); only if it was off
     # (ROCKNIX runs it already, and its profile has no HW_PC_KSM)
@@ -231,7 +243,7 @@ on() {
     # the guard (HW_PC_GUARD=off: none)
     if [ "$HW_PC_GUARD" != off ] && [ -r "$PROC/pressure/memory" ]; then
         rm -f "$ST/rc"
-        "$0" guard "$name" </dev/null >/dev/null 2>&1 &
+        "$0" guard "$name" "$PPID" </dev/null >/dev/null 2>&1 &
         echo $! > "$ST/guard.pid"
     fi
     say "$name: memory mode on (RAM $(ram_mb) MB, $(mi MemAvailable) MB available)"
@@ -259,9 +271,13 @@ off() {
     while read -r f v; do put "$f" "$v"; done < "$ST/sysctl" 2>/dev/null
     rm -f "$ST/sysctl"
     s=$(cat "$ST/stopped" 2>/dev/null); rm -f "$ST/stopped"
+    sp=$(cat "$ST/stopping.pid" 2>/dev/null); rm -f "$ST/stopping.pid"
     n=$(cat "$ST/zram" 2>/dev/null); rm -f "$ST/zram"
-    # the services and the game's zram in the background: the menu is back meanwhile
-    ( for x in $s; do "$L/$x" up >/dev/null 2>&1; done
+    # the services and the game's zram in the background: the menu is back meanwhile. (A game that ended at once: "on"'s
+    # stopping, still under way, would land after the "up" and leave the service off; waited for, 15 s at most: share's
+    # down takes 2 s or so. Not a service the owner switched off in Settings meanwhile: "share = off", "ssh = off")
+    ( if num "$sp"; then i=0; while kill -0 "$sp" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done; fi
+      for x in $s; do [ "$(setting "$x")" = off ] || "$L/$x" up >/dev/null 2>&1; done
       if num "$n"; then
           z=$SYS/block/zram$n
           if [ -z "$BANANA_SYS" ]; then swapoff "/dev/zram$n" 2>/dev/null || exit 0; fi

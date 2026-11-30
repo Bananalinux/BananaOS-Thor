@@ -325,9 +325,11 @@ run)
         # above; written when it changes (one more start of Wine, once)
         v=${BANANA_PC_VRAM_MB:-0}
         if [ "$v" != "$(cat "$WINEPREFIX/.banana-vram" 2>/dev/null)" ]; then
+            # (the marker only once Wine has written it: a failed start is tried again next time. Deleting a value
+            # that isn't there fails too, and that is done all the same)
             if [ "$v" -gt 0 ]; then w reg add 'HKCU\Software\Wine\Direct3D' /v VideoMemorySize /d "$v" /f >> "$LOG" 2>&1
-            else w reg delete 'HKCU\Software\Wine\Direct3D' /v VideoMemorySize /f >> "$LOG" 2>&1; fi
-            echo "$v" > "$WINEPREFIX/.banana-vram"
+            else w reg delete 'HKCU\Software\Wine\Direct3D' /v VideoMemorySize /f >> "$LOG" 2>&1 || true; fi &&
+                echo "$v" > "$WINEPREFIX/.banana-vram"
         fi
     fi
     # KSM: the game's identical pages merged (pc-memory exec-ksm; run-pc has turned the kernel's scanner on)

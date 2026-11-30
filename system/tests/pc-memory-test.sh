@@ -56,6 +56,7 @@ e=$(run env tight)
 echo "$e" | grep -q "trackPipelineLifetime=True'" && echo "$e" | grep -q 'heap_memory_percent:-0.5' && echo "$e" | grep -q 'BOX64_DYNAREC_PURGE:-1'
 check $? 0 "tight: pipelines freed, Turnip's heap halved, Box64's old blocks purged"
 check "$(DXVK_CONFIG='dxgi.maxDeviceMemory=4096' run env auto | sed -n "s/^export DXVK_CONFIG='.*;\(dxgi.maxDeviceMemory=4096\)'$/\1/p")" "dxgi.maxDeviceMemory=4096" "a DXVK_CONFIG already set goes last (it wins)"
+check "$(DXVK_CONFIG="dxvk.x='a b'" run env auto | (eval "$(cat)"; echo "$DXVK_CONFIG"))" "dxgi.maxDeviceMemory=2048;dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048;dxvk.x='a b'" "a DXVK_CONFIG with quotes in it evals as it was"
 check "$(run env off)" "" "off: nothing"
 echo 'HW_PC_VRAM=off' >> "$HW"; check "$(run env auto)" "" "HW_PC_VRAM=off: nothing"
 grep -v '^HW_PC_VRAM=off' "$HW" > "$HW.n" && mv "$HW.n" "$HW"
@@ -113,6 +114,31 @@ check "$(grep '^Scoped Game' "$T/data/pc-memory.tsv" | cut -f6)" 3417 "ROCKNIX: 
 grep -v '^HW_GAME_CGROUP' "$HW" > "$HW.n" && mv "$HW.n" "$HW"
 [ ! -e "$T/run/pc-memory.state" ]; check $? 0 "no warning left for the menu"
 
+echo "pc-memory: every way a game can end"
+mk 7680000
+mkdir -p "$P/40" "$P/41"; echo ksmbd.mountd > "$P/40/comm"; echo dropbear > "$P/41/comm"; echo 41 > "$T/run/dropbear.pid"
+# a record per game, whatever its name: "Game [v2]" twice is one line
+run on "Game [v2]"; sleep 0.3; run off 0; run on "Game [v2]"; sleep 0.3; run off 0
+check "$(grep -c '^Game \[v2\]' "$T/data/pc-memory.tsv")" 1 "a name with brackets: one record, the last"
+# SSH switched off in Settings while the game ran: not started again after it
+: > "$T/services"; run on "Settings Game"; sleep 0.3; echo 'ssh = off' > "$T/data/settings.conf"; run off 0
+check "$(sort "$T/services" | tr '\n' ' ')" "share down share up ssh down " "a service switched off meanwhile stays off"
+rm -f "$T/data/settings.conf"
+# a game that ends at once, while share's down is still under way: its up comes after it
+printf '#!/bin/sh\n[ "$1" = down ] && sleep 1\necho "share $1" >> "%s/services"\n' "$T" > "$T/lib/share"
+: > "$T/services"; run on "Quick Game"; run off 0
+check "$(grep share "$T/services" | tr '\n' ' ')" "share down share up " "a quick game: share's up after its down"
+# run-pc killed outright (no "off"): the guard puts everything back
+: > "$T/services"
+( run on "Killed Game" ksm; exec sleep 30 ) & owner=$!
+sleep 0.5; check "$(v "$P/sys/vm/swappiness") $(v "$S/kernel/mm/ksm/run")" "150 1" "on, with run-pc running"
+kill -9 "$owner"; wait "$owner" 2>/dev/null
+i=0; while [ -e "$T/run/pc-memory/on" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; sleep 0.3
+check "$(v "$P/sys/vm/swappiness") $(v "$S/kernel/mm/ksm/run") $(v "$S/class/zram-control/hot_remove")" "100 0 1" "run-pc killed: swappiness, KSM and the game's zram put back by the guard"
+check "$(sort "$T/services" | tr '\n' ' ')" "share down share up ssh down ssh up " "... and the services started again"
+[ ! -e "$T/run/pc-memory/on" ] && [ ! -e "$T/run/pc-memory/guard.pid" ]; check $? 0 "... and nothing left on"
+grep -q 'Killed Game: its launcher went' "$T/data/logs/pc-memory.log"; check $? 0 "... and said in the log"
+
 echo "pc-memory exec-ksm, loop-dio, backing"
 check "$(run exec-ksm sh -c 'echo ran $0' x 2>/dev/null)" "ran x" "the command runs"
 if [ -r /proc/self/ksm_stat ] && grep -q merge_any /proc/self/ksm_stat && [ "$(id -u)" = 0 ]; then
@@ -146,7 +172,7 @@ check "$rc $(tr '\n' '|' < "$T/rp.log")" "3 pc-memory on Big Game ksm|run-waylan
 printf '#!/bin/sh\necho "run-wayland $*" >> "%s/rp.log"\nsleep 5\n' "$T" > "$T/rp/run-wayland"; : > "$T/rp.log"
 BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" setsid sh "$RP" "$T/Big Game.pc" & sleep 0.5
 kill -TERM -- "-$(cat /proc/$!/stat | cut -d' ' -f5)" 2>/dev/null || kill -TERM $!; wait $! 2>/dev/null
-check "$(grep -c '^pc-memory off 143$' "$T/rp.log")" 1 "Quit game (SIGTERM to the group): off all the same"
+check "$(grep -c '^pc-memory off 143$' "$T/rp.log") $(grep -c '^pc-games umount$' "$T/rp.log")" "1 1" "Quit game (SIGTERM to the group): off and the image let go of all the same"
 printf 'exe = banana:setup\n' > "$T/Setup.pc"; : > "$T/rp.log"
 BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" sh "$RP" "$T/Setup.pc"
 grep -q 'pc-memory' "$T/rp.log"; check $? 1 "not around the setup"

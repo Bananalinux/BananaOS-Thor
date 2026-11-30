@@ -1,0 +1,193 @@
+From 80b7bc450daca53c2a22d0ff8ba7c6504fb73fb5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:26:03 +0000
+Subject: [PATCH] NET-02: ROCKNIX file sharing: BananaOS's shares and login,
+ not ROCKNIX's guest-as-root smb.conf
+
+On ROCKNIX, "File sharing: On" only set samba.enabled and restarted smbd,
+so ROCKNIX's smb.conf applied: every login mapped to a guest that is root,
+and /storage/.config (autostart scripts run as root at boot, smb.conf
+itself), /storage/.update (flashed at boot) and more shared writable. The
+menu meanwhile said a name and password protect it.
+
+share's systemd branch now writes /storage/.config/smb.conf itself
+(ROCKNIX's original kept once as smb.conf.rocknix): only [banana]
+(/storage/.config/banana-data) and [roms], map to guest = Never and
+valid users = root unless Sharing login is Guest, no follow/wide links,
+the secrets vetoed by name (Samba matches names, not paths), and the
+menu's name mapped to root through /storage/.cache/samba/banana.map with
+this card's password (NET-06's helper) set by smbpasswd.
+
+verify-13.md's corrections applied: the per-card password, not "linux";
+the username map on /storage, not /run (the sideload's smbd starts before
+099-banana). Both boot scripts (the image's 099-banana-frontend and the
+sideload's 099-banana) run "share restart" when samba.enabled is 1, after
+007-rootpw, which writes ROCKNIX's root password back for Samba. The
+sideload's uninstall puts smb.conf.rocknix back. BANANA_SMB_CONF and
+BANANA_SMB_CACHE point the files at a test folder.
+
+Judgment call: the veto list leaves out the review's *authorized_keys,
+following verify-03-05.md on SYS-09 (share write access is already
+root-equivalent through roms/ports, and the bring-up docs add SSH keys
+over the share). Add "/*authorized_keys" back if the owner prefers.
+
+Depends on the NET-06 patch (password helper) and, for
+rocknix/tests/services.sh's export line, the NET-03 patch.
+
+Tests: system/tests/share-test.sh (ROCKNIX part fails before, passes
+after); rocknix/tests/services.sh and rocknix/tests/thor.sh pass. Not run:
+testparm on the written file (no Samba here) or anything on a ROCKNIX
+image; check with smbclient on the Thor as 13-network-surface.md says.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .../sources/099-banana-frontend               |  3 ++
+ rocknix/sideload/099-banana                   |  3 ++
+ rocknix/tests/services.sh                     |  2 +-
+ system/rootfs/usr/libexec/banana/share        | 33 +++++++++++++++++--
+ system/tests/share-test.sh                    | 29 ++++++++++++++++
+ tools/rocknix-sideload.sh                     |  2 ++
+ 6 files changed, 68 insertions(+), 4 deletions(-)
+
+diff --git a/rocknix/packages/ui/banana-frontend/sources/099-banana-frontend b/rocknix/packages/ui/banana-frontend/sources/099-banana-frontend
+index 993ccdc..36a4cb0 100755
+--- a/rocknix/packages/ui/banana-frontend/sources/099-banana-frontend
++++ b/rocknix/packages/ui/banana-frontend/sources/099-banana-frontend
+@@ -18,5 +18,8 @@ EOF2
+ L=/usr/libexec/banana
+ "${L}/rocknix-device" >/dev/null 2>&1
+ "${L}/tune" boot >/dev/null 2>&1
++# file sharing: BananaOS's shares and login in place of a smb.conf ROCKNIX left (guest as root over /storage/.config),
++# before 099-networkservices starts smbd, and after 007-rootpw, which writes ROCKNIX's root password back for Samba
++[ "$(get_setting samba.enabled)" = "1" ] && BANANA_DATA=/storage/.config/banana-data/banana "${L}/share" restart >/dev/null 2>&1
+ BANANA_DATA=/storage/.config/banana-data/banana "${L}/usb-debug" up >/dev/null 2>&1 &
+ exit 0
+diff --git a/rocknix/sideload/099-banana b/rocknix/sideload/099-banana
+index 6434c1c..4e6e09b 100755
+--- a/rocknix/sideload/099-banana
++++ b/rocknix/sideload/099-banana
+@@ -14,4 +14,7 @@ echo 'UI_SERVICE="sway.service bananasway.service"' > "${P}"
+ N=/storage/.banana/bin/banana-ns
+ "${N}" /usr/libexec/banana/rocknix-device >/dev/null 2>&1
+ "${N}" /usr/libexec/banana/tune boot >/dev/null 2>&1
++# file sharing: BananaOS's shares and login in place of ROCKNIX's smb.conf (guest as root over /storage/.config), after
++# 007-rootpw wrote ROCKNIX's root password back for Samba (smbd is already up: share restarts it)
++[ "$(get_setting samba.enabled 2>/dev/null)" = "1" ] && "${N}" /usr/libexec/banana/share restart >/dev/null 2>&1
+ exit 0
+diff --git a/rocknix/tests/services.sh b/rocknix/tests/services.sh
+index 362c19c..14e2dc7 100644
+--- a/rocknix/tests/services.sh
++++ b/rocknix/tests/services.sh
+@@ -18,7 +18,7 @@ printf 'HW_SERVICES=systemd\nHW_SOUND=pipewire\n' > "$T/hw.conf"
+ printf 'network={\n\tssid="Banana Home"\n\tpsk="password1"\n}\n' > "$T/data/wifi.conf"
+ export PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_LIBEXEC="$L" BANANA_DATA="$T/data" BANANA_RUN="$T/run" \
+     ROCKNIX_SETTINGS="$T/system.cfg" BANANA_BOARD=thor FAKE_NM_LOG="$T/log" FAKE_NM_UP="$T/nm-up" HOME="$T/home" \
+-    ROCKNIX_SERVICES="$T/services"
++    ROCKNIX_SERVICES="$T/services" BANANA_SMB_CONF="$T/smb.conf" BANANA_SMB_CACHE="$T/samba"
+ fail=0
+ ok() { grep -q -- "$2" "$T/$1" || { echo "FAIL rocknix services: no '$2' in $1"; fail=1; }; }
+ 
+diff --git a/system/rootfs/usr/libexec/banana/share b/system/rootfs/usr/libexec/banana/share
+index eb3f626..452a02f 100755
+--- a/system/rootfs/usr/libexec/banana/share
++++ b/system/rootfs/usr/libexec/banana/share
+@@ -30,13 +30,40 @@ password() {
+     fi
+     echo "$_p"
+ }
+-# a system whose services own file sharing (hw.conf's HW_SERVICES=systemd: ROCKNIX): its Samba (smbd, nmbd) with its own
+-# shares and login, switched by its own setting
++# a system whose services own file sharing (hw.conf's HW_SERVICES=systemd: ROCKNIX): its Samba (smbd, nmbd), switched by
++# its own setting, with the shares and login written here as on BananaOS's own image (NET-02). ROCKNIX's own smb.conf
++# maps every login to a guest that is root and shares /storage/.config (autostart scripts run as root at boot, smb.conf
++# itself), /storage/.update (flashed at boot) and more, writable: kept as smb.conf.rocknix, put back on uninstall
+ [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+ setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
+ if [ "$HW_SERVICES" = systemd ]; then
++    SMB=${BANANA_SMB_CONF:-/storage/.config/smb.conf}
++    SMBC=${BANANA_SMB_CACHE:-/storage/.cache/samba}
++    write_conf() {
++        [ -f "$SMB.rocknix" ] || cp "$SMB" "$SMB.rocknix" 2>/dev/null
++        login=$(sed -n 's/^ *share_login *= *//p' ${BANANA_DATA:-/data/banana}/settings.conf 2>/dev/null | tail -n 1)
++        u=$(acct smb_user); case $u in ''|*[!A-Za-z0-9._-]*) u=banana ;; esac
++        { printf '# written by BananaOS (usr/libexec/banana/share); ROCKNIX'\''s own is %s.rocknix\n[global]\n' "$SMB"
++          printf '  server string = Banana\n  security = user\n  passdb backend = smbpasswd\n'
++          printf '  smb passwd file = %s/smbpasswd\n  username map = %s/banana.map\n' "$SMBC" "$SMBC"
++          printf '  unix extensions = no\n  follow symlinks = no\n  wide links = no\n  load printers = no\n'
++          if [ "$login" = guest ]; then printf '  map to guest = Bad User\n  guest account = root\n'
++          else printf '  map to guest = Never\n'; fi
++          # (Samba's veto files matches names, not paths: the Steam token store goes by its file's name)
++          for s in "banana /storage/.config/banana-data" "roms /storage/roms"; do
++              printf '[%s]\n  path = %s\n  writeable = yes\n  force user = root\n  hide dot files = yes\n' ${s}
++              if [ "$login" = guest ]; then printf '  guest ok = yes\n'; else printf '  valid users = root\n'; fi
++              printf '  veto files = /*host_key_ed25519/*accounts.conf/*ra.token/*wifi.conf/*nas.conf/*nas.key/*.beta/*account.config/\n'
++          done; } > "$SMB.new" && mv -f "$SMB.new" "$SMB"
++        # the login the menu shows: the computer's name <u> is root here (Samba needs a Unix user), with this card's
++        # password. (The map on /storage: on the sideload, smbd starts at boot before 099-banana runs this again)
++        [ "$login" = guest ] && return 0
++        mkdir -p "$SMBC"; echo "root = $u" > "$SMBC/banana.map"
++        p=$(password)
++        printf '%s\n%s\n' "$p" "$p" | smbpasswd -s -a root >/dev/null 2>&1
++    }
+     case $1 in
+-    up|restart) setting samba.enabled 1; systemctl restart nmbd smbd ;;
++    up|restart) write_conf; setting samba.enabled 1; systemctl restart nmbd smbd ;;
+     down) systemctl stop smbd nmbd; setting samba.enabled 0 ;;
+     *) echo "usage: share up|down|restart" >&2; exit 1 ;;
+     esac
+diff --git a/system/tests/share-test.sh b/system/tests/share-test.sh
+index eba3a78..c22e1a8 100755
+--- a/system/tests/share-test.sh
++++ b/system/tests/share-test.sh
+@@ -27,5 +27,34 @@ printf 'smb_user = me\nsmb_password = "my pass"\n' > "$T/data/accounts.conf"
+ share up; [ "$(cat "$T/adduser")" = "my pass me" ] || bad "NET-06: the chosen login: $(cat "$T/adduser")"
+ [ "$(grep -c smb_password "$T/data/accounts.conf")" = 1 ] || bad "NET-06: a password added beside the chosen one"
+ 
++# NET-02: ROCKNIX (HW_SERVICES=systemd): not ROCKNIX's smb.conf (every login a guest who is root, /storage/.config and
++# /storage/.update writable) but the menu's two shares with this card's login; ROCKNIX's own kept beside it
++R=$T/rocknix; mkdir -p "$R/bin" "$R/data"
++printf 'HW_SERVICES=systemd\n' > "$R/hw.conf"
++printf '[global]\n  map to guest = Bad User\n  guest account = root\n[config]\n  path = /storage/.config\n  public = yes\n  writeable = yes\n' > "$R/smb.conf"
++cp "$R/smb.conf" "$R/smb.orig"
++printf '#!/bin/sh\necho "systemctl $*" >> "%s/log"\n' "$R" > "$R/bin/systemctl"
++printf '#!/bin/sh\nread a; read b; echo "smbpasswd $* $a $b" >> "%s/log"\n' "$R" > "$R/bin/smbpasswd"; chmod +x "$R/bin/"*
++rshare() { env PATH="$R/bin:$PATH" BANANA_RUN="$T/run" BANANA_DATA="$R/data" BANANA_HW_CONF="$R/hw.conf" SHARE_LOCKED=1 \
++    BANANA_SMB_CONF="$R/smb.conf" BANANA_SMB_CACHE="$R/cache" sh "$SH" "$@" >/dev/null 2>&1; }
++rshare up
++cmp -s "$R/smb.orig" "$R/smb.conf.rocknix" || bad "NET-02: ROCKNIX's smb.conf wasn't kept"
++c=$(cat "$R/smb.conf")
++grep -q '^\[config\]\|/storage/.config *$\|/storage/.update\|guest account = root\|Bad User\|wide links = yes' "$R/smb.conf" && bad "NET-02: ROCKNIX's guest-as-root shares are still there: $c"
++[ "$(grep '^\[' "$R/smb.conf" | tr '\n' ' ')" = "[global] [banana] [roms] " ] || bad "NET-02: the shares: $(grep '^\[' "$R/smb.conf" | tr '\n' ' ')"
++grep -q '^  map to guest = Never' "$R/smb.conf" && [ "$(grep -c '^  valid users = root' "$R/smb.conf")" = 2 ] || bad "NET-02: the shares don't ask for the login: $c"
++grep -q "username map = $R/cache/banana.map" "$R/smb.conf" && [ "$(cat "$R/cache/banana.map")" = "root = banana" ] || bad "NET-02: the name banana isn't mapped to root"
++p=$(sed -n "s/^smb_password = //p" "$R/data/accounts.conf"); [ -n "$p" ] && [ "$p" != linux ] && grep -qx "smbpasswd -s -a root $p $p" "$R/log" || bad "NET-02: Samba's password isn't this card's: $(cat "$R/log")"
++[ "$(grep -c '^  veto files = .*\*accounts.conf/.*\*account.config/' "$R/smb.conf")" = 2 ] || bad "NET-02: the secrets aren't vetoed"
++grep -q '^systemctl restart nmbd smbd$' "$R/log" || bad "NET-02: Samba wasn't restarted"
++# a second start keeps the first ROCKNIX copy; Guest: anyone, no password
++echo 'share_login = guest' > "$R/data/settings.conf"; : > "$R/log"; rshare restart
++cmp -s "$R/smb.orig" "$R/smb.conf.rocknix" || bad "NET-02: a second start replaced the kept ROCKNIX smb.conf"
++grep -q '^  map to guest = Bad User' "$R/smb.conf" && [ "$(grep -c '^  guest ok = yes' "$R/smb.conf")" = 2 ] || bad "NET-02: Guest mode: $(cat "$R/smb.conf")"
++grep -q '^\[config\]' "$R/smb.conf" && bad "NET-02: Guest mode shares /storage/.config"
++# the image's and the sideload's boot scripts write it again (ROCKNIX's UI may have left its own)
++grep -q 'share" restart' "$HERE/../rocknix/packages/ui/banana-frontend/sources/099-banana-frontend" || bad "NET-02: 099-banana-frontend doesn't rewrite smb.conf at boot"
++grep -q 'share restart' "$HERE/../rocknix/sideload/099-banana" || bad "NET-02: the sideload's 099-banana doesn't rewrite smb.conf at boot"
++
+ [ $fail = 0 ] && echo "share: all checks passed"
+ exit $fail
+diff --git a/tools/rocknix-sideload.sh b/tools/rocknix-sideload.sh
+index 9478b96..df28832 100755
+--- a/tools/rocknix-sideload.sh
++++ b/tools/rocknix-sideload.sh
+@@ -118,6 +118,8 @@ systemctl stop bananasway.service 2>/dev/null || true
+ rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
+       \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
+       \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
++# (ROCKNIX's own smb.conf back, which the menu's share replaced)
++[ -f \$C/smb.conf.rocknix ] && mv -f \$C/smb.conf.rocknix \$C/smb.conf
+ rmdir \$C/system.d/essway.service.d \$C/system.d/sshd@.service.d \$C/banana 2>/dev/null || true
+ grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
+ rm -rf /storage/.banana
+-- 
+2.43.0
+

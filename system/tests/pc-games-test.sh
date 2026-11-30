@@ -108,5 +108,11 @@ grep -q "big.exe \[dxgi.maxDeviceMemory=512\]" "$T/log" || bad "the game's own e
 grep -v '^env' "$T/roms/Big Game.pc" > "$T/x" && mv "$T/x" "$T/roms/Big Game.pc"; printf 'd3d = wined3d\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
 sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
 [ "$(grep -c 'reg add HKCU.Software.Wine.Direct3D /v VideoMemorySize /d 2048 /f' "$T/log")" = 1 ] || bad "wined3d's video memory (once): $(cat "$T/log")"
+# Wine failing to write the registry: tried again at the next start, not marked done
+rm -f "$T/mnt/prefix/.banana-vram"; cp "$T/box64" "$T/box64.ok"
+printf '#!/bin/sh\necho "box64 $*" >> "%s/log"\ncase "$*" in *" reg "*) exit 1 ;; esac\nexit 0\n' "$T" > "$T/box64"
+: > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+[ -e "$T/mnt/prefix/.banana-vram" ] && bad "wined3d: a failed registry write was marked done"
+mv "$T/box64.ok" "$T/box64"
 [ $fail = 0 ] && echo "pc-games: all passed"
 exit $fail

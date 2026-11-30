@@ -244,6 +244,8 @@ namespace banana
 		// the mode a game starts in (banana-perf's profile): its own, else the default above, else its system's
 		// (systems.conf's perf), else balanced
 		std::string playPerf(const std::string& romName, const std::string& systemPerf);
+		// a system's ROCKNIX rows on the game page's look, for every game of it (rocknix-options rows <system> -)
+		void openSystemRx(const std::string& rocknixSystem, const std::string& title);
 		void openGame(const std::string& title, const std::string& romName, bool nds = true,
 			const std::string& key = "", const std::string& name = "", const std::string& sort = "", const std::string& path = "",
 			const std::string& scraped = "", const std::string& rocknixSystem = "", const std::string& system = "");
@@ -676,6 +678,9 @@ namespace banana
 		std::vector<RxRow> pgRx;
 		std::string pgRxSystem;	// "" for a game that isn't ROCKNIX's
 		bool pgRxWhole = false;	// the For row: the whole system's choices, not this game's
+		// the page for a whole system, no game (Settings > Other systems > Nintendo 3DS): only its ROCKNIX rows (the
+		// emulator, its options), no For row; B goes back to Settings' list (openSystemRx)
+		bool pgSystemOnly = false;
 		void loadRx();
 		void setRx(const RxRow& r);
 		bool pgDelAll = false, pgDelArmed = false;	// Delete game: its saves, states and art too; A pressed once

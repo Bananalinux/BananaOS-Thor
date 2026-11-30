@@ -73,6 +73,15 @@ printf '3ds.screen_layout=sideways\n3ds.internal_resolution=x;rm\n3ds.large_scre
 # a file without a [Layout] section gets one
 printf '[Renderer]\nresolution_factor=2\n' > "$I"; : > "$T/system.cfg"; sh "$H" "$I" 3ds g.3ds
 [ "$(val Layout layout_option)" = 1 ] || bad "no [Layout] section made"
+# es_features-extra.cfg's default= values are what nothing chosen gives here: the two files written the same
+X=$HERE/sideload/es_features-extra.cfg
+: > "$T/system.cfg"; mkini; sh "$H" "$I" 3ds g.3ds; cp "$I" "$T/none.out"
+python3 -I -c 'import sys,xml.etree.ElementTree as E
+for f in E.parse(sys.argv[1]).getroot().iter("feature"):
+    if f.get("default"): print("3ds.%s=%s" % (f.get("name").replace(" ", "_"), f.get("default")))' "$X" > "$T/system.cfg"
+[ -s "$T/system.cfg" ] || bad "no default= in es_features-extra.cfg"
+mkini; sh "$H" "$I" 3ds g.3ds
+cmp -s "$I" "$T/none.out" || bad "es_features-extra.cfg's defaults differ from azaharplus-config's: $(diff "$T/none.out" "$I" | tr '\n' ' ')"
 # no file: an error, nothing made up
 sh "$H" "$T/none.ini" 3ds g.3ds 2>/dev/null && bad "a missing file was taken"
 [ $fail = 0 ] && echo "azaharplus-config: all passed"

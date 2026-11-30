@@ -518,6 +518,35 @@ grep -q '^Shader|ra_shader|.*settings.conf|' "$OUT/rxo-dps.rows" && grep -q '^Qu
 rxoval() { v=$(grep "^$2|" "$OUT/rxo-$1.rows" | head -n 1 | cut -d'|' -f4); [ "$v" = "$3" ] || { echo "FAIL rocknix other systems: $2 shows '$v' (system.cfg: $3)"; fail=1; }; }
 rxoval ros "Quick resume" On; rxoval ros RetroAchievements Softcore
 rxoval rps Shader CRT; rxoval rps "Screen border" On; rxoval rps "Audio latency" "Default (64 ms)"
+# Settings > Other systems > Nintendo 3DS on the Thor as ROCKNIX's frontend: the game page's rows for the whole 3DS
+# system, no game (openSystemRx): the emulator (AzaharPlus, the menu's own default) and AzaharPlus' screen rows from
+# rocknix/sideload/es_features-extra.cfg, kept as 3ds.<key> in system.cfg; no For row; B back to Settings' list
+printf '3ds azaharplus azaharplus-sa default\n' > "$RX/az.conf"; : > "$RX/az.cfg"
+az3() {
+    env BANANA_BOARD="$2" BANANA_ROCKNIX=1 BANANA_ROCKNIX_OPTIONS="$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" \
+        ROCKNIX_SETTINGS="$RX/az.cfg" ROCKNIX_LOCK="$RX/lock" ROCKNIX_ES_SYSTEMS="$HERE/../rocknix/tests/es_systems.cfg" \
+        ROCKNIX_ES_FEATURES="$HERE/../rocknix/tests/es_features.cfg" ROCKNIX_ES_EXTRA="$RX/az.conf" \
+        ROCKNIX_ES_FEATURES_EXTRA="$HERE/../rocknix/sideload/es_features-extra.cfg" \
+        "$HERE/banana-ui" --headless "$OUT/az3-$2-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$RX/systems.conf" \
+        --roms "$RX/roms" --data "$RX/data" --script "$1" 2> "$OUT/az3-$2.log" || { echo "FAIL 3DS settings page: banana-ui exited $? ($2)"; fail=1; }
+}
+s="section Other systems"; i=0; while [ $i -lt 16 ]; do s="$s; rowstate; press down"; i=$((i + 1)); done
+az3 "$s" thor
+n3=$(sed -n 's/.*rowstate: row sel=[0-9]* [^|]*|//p' "$OUT/az3-thor.log" | awk '!seen[$0]++' | grep -n '^Nintendo 3DS|' | cut -d: -f1)
+if [ -z "$n3" ]; then echo "FAIL 3DS settings page: no Nintendo 3DS row in Other systems on the Thor"; fail=1
+else
+    s="section Other systems"; i=1; while [ $i -lt "$n3" ]; do s="$s; press down"; i=$((i + 1)); done
+    az3 "$s; press a; shot page; press down; press right; press down; press right; shot set; press b; rowstate" thor
+    grep -qx '3ds.internal_resolution=auto' "$RX/az.cfg" && grep -qx '3ds.screen_layout=large' "$RX/az.cfg" ||
+        { echo "FAIL 3DS settings page: the system's rows not kept: $(tr '\n' ' ' < "$RX/az.cfg")"; fail=1; }
+    grep -q '\["' "$RX/az.cfg" && { echo "FAIL 3DS settings page: a game's key written: $(tr '\n' ' ' < "$RX/az.cfg")"; fail=1; }
+    tail -n 1 "$OUT/az3-thor.log" | grep -q 'rowstate: row sel=.*|Nintendo 3DS|' || { echo "FAIL 3DS settings page: B didn't go back to the list: $(tail -n 1 "$OUT/az3-thor.log")"; fail=1; }
+fi
+# not on the RG DS
+az3 "section Other systems; rowstate" rgds
+s="section Other systems"; i=0; while [ $i -lt 16 ]; do s="$s; rowstate; press down"; i=$((i + 1)); done
+az3 "$s" rgds
+grep -q 'rowstate: row sel=[0-9]* [^|]*|Nintendo 3DS|' "$OUT/az3-rgds.log" && { echo "FAIL 3DS settings page: the row on the RG DS"; fail=1; }
 # each one changed (right): its global key in system.cfg
 # rxoset <rows name> <section> <label> <expected line>
 rxoset() {

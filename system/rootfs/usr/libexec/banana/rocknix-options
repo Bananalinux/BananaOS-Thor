@@ -279,7 +279,13 @@ def label_of(name):
     return name[:1].upper() + name[1:]
 
 
+# the menu's own emulators by their names (BananaDS's and AzaharPlus' cores would read "bananads (standalone)")
+OWN_NAMES = {('bananads', 'bananads-sa'): 'BananaDS', ('azaharplus', 'azaharplus-sa'): 'AzaharPlus (BananaOS)'}
+
+
 def emu_name(e, c):
+    if (e, c) in OWN_NAMES:
+        return OWN_NAMES[(e, c)]
     if e == 'retroarch':
         return 'RetroArch: ' + c
     if c.endswith('-sa'):
@@ -345,9 +351,16 @@ def rows(system, rom):
         seen.add(key)
         choices = [(ch.get('name', ''), ch.get('value', ch.get('name', ''))) for ch in f.findall('choice')]
         up = upper(key)
-        inh = ('As the system\'s' if rom else 'The emulator\'s') + (' (%s)' % named(choices, up) if up else '')
-        row(key, label_of(name), '%s\'s own option, as ROCKNIX sets it at the game\'s start.' % emu_name(e, c),
-            lookup(lines, scoped(system, rom, key)), inh, choices)
+        # (the menu's own features may say what they are, help=, and what nothing chosen gives, default=)
+        dflt = f.get('default', '')
+        if up:
+            inh = ('As the system\'s' if rom else 'The emulator\'s') + ' (%s)' % named(choices, up)
+        elif dflt:
+            inh = ('As the system\'s' if rom else 'Default') + ' (%s)' % named(choices, dflt)
+        else:
+            inh = 'As the system\'s' if rom else 'The emulator\'s'
+        helptext = f.get('help') or '%s\'s own option, as ROCKNIX sets it at the game\'s start.' % emu_name(e, c)
+        row(key, label_of(name), helptext, lookup(lines, scoped(system, rom, key)), inh, choices)
 
 
 # the menu's names for ROCKNIX's systems where they differ (es-systems-to-banana.py: ROCKNIX's "pc", DOS, is the

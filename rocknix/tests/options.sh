@@ -82,6 +82,9 @@ ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" set nds - sc
 ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" set nds e.nds internal_resolution 3
 grep -qx 'nds.screen_layout=hybrid' "$T/system.cfg" && grep -qxF 'nds["e.nds"].internal_resolution=3' "$T/system.cfg" || bad "AzaharPlus choices not kept"
 ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" rows nds e.nds | grep -q "^screen_layout	[^	]*	[^	]*		As the system's (Hybrid Screens)	" || bad "the system's layout not shown on the game"
+# a feature's own help and default (es_features-extra.cfg's help= and default=): the row says what it is and what "" gives
+ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" rows nds - | grep -q "^internal_resolution	Internal resolution	[^	]*3DS[^	]*		Default (Native (400x240))	" || bad "the resolution row's help or default"
+ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" rows nds g.nds | grep -q "^secondary_display_layout	[^	]*	[^	]*bottom screen[^	]*		As the system's (Opposite Screen)	" || bad "the second display row's help or the game's inherit"
 [ "$(azk "$T/no-such.cfg" f.nds)" = "emulator " ] || bad "without the extra file: $(azk "$T/no-such.cfg" f.nds)"
 [ $fail = 0 ] && echo "rocknix options: all passed"
 exit $fail

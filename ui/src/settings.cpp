@@ -1100,6 +1100,10 @@ namespace banana
 			if (items.size() > before && !rxRa)
 				add(O, "gamepad", "Emulators", "Which emulator each system uses, where there is more than one.", "", "ra_cores", {}, {}, Item::PAGE);
 		}
+		// (as ROCKNIX's frontend on the Thor: the 3DS's emulator and AzaharPlus' screens for every 3DS game, the page a
+		// game's own rows have, with no game; rocknix-options rows 3ds -)
+		if (getenv("BANANA_ROCKNIX") && board_() == "thor")
+			add(O, "gamepad", "Nintendo 3DS", "The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.", "", "rx_system_3ds", {}, {}, Item::PAGE);
 		// L2, R2, L3 and R3 alone in RetroArch's games (the page below; run-retroarch, bananad)
 		if (!rxRa)
 			add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
@@ -1609,7 +1613,7 @@ namespace banana
 		static const std::vector<std::pair<std::string, std::vector<std::string>>> ORDER = {
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
-			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
+			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Nintendo 3DS", "Frontend", "RetroAchievements", "Reset RetroArch" } },
 			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Launch animation", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
 			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
@@ -2179,6 +2183,7 @@ namespace banana
 			if (it.key == "datetime") { openDateTime(); return MOVED; }
 			if (it.key == "storage") { openStorage(); return MOVED; }
 			if (it.key == "lock") { openLock(false); return MOVED; }
+			if (it.key == "rx_system_3ds") { openSystemRx("3ds", "Nintendo 3DS"); return MOVED; }
 			if (it.key == "moonlight") { startEntry(ENTRY_HS_ADDR, "Moonlight: the PC", "Its address (name or IP)", LIST, readLine(std::string(getenv("BANANA_MOONLIGHT") ? getenv("BANANA_MOONLIGHT") : "/data/moonlight") + "/host")); mlEntry = true; entryHelp = "The PC running Sunshine: its name or IP address. A types the key, B deletes, L symbols, START pairs: a PIN shows, to type in Sunshine's web page."; return MOVED; }
 			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
@@ -7021,6 +7026,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		const std::string& system)
 	{
 		open();
+		pgSystemOnly = false;
 		pgRxSystem = rocknixSystem; pgRxWhole = false; pgRx.clear();
 		pgScraped = scraped.empty() ? (name.empty() ? title : "") : scraped;
 		pgTitle = title; pgRom = romName; pgNds = nds; pgPath = path; pgArtDone = false; artWords.clear();
@@ -7077,6 +7083,22 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		page = GAME;
 	}
 
+	// Settings > Other systems > Nintendo 3DS: the game page with no game, its system's rows alone (the emulator and its
+	// options: AzaharPlus' screens), kept for every game of the system; a game's own page can still set its own
+	void Settings::openSystemRx(const std::string& rocknixSystem, const std::string& title)
+	{
+		pgSystemOnly = true;
+		pgRxSystem = rocknixSystem; pgRxWhole = true; pgRx.clear();
+		pgTitle = title; pgRom.clear(); pgNds = false; pgPath.clear(); pgSystem = rocknixSystem; pgScraped.clear();
+		pgArtDone = false; artWords.clear(); gameKey.clear(); gameName.clear(); gameSort.clear();
+		pgRows.clear();
+		loadRx();
+		pgDelAll = pgDelArmed = pgChanged = false;
+		pgRow = pgTop = 0;
+		message.clear();
+		page = GAME;
+	}
+
 	// a ROCKNIX game's rows from rocknix-options (key, label, help, current, what "" means, then name and value pairs), in
 	// place of those listed before, after the For row; the row the cursor is on stays where it was
 	void Settings::loadRx()
@@ -7099,7 +7121,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (size_t i = 1; i < r.values.size(); i++) if (r.values[i] == c[3] && !c[3].empty()) r.at = (int)i;
 			pgRx.push_back(r);
 		}
-		std::vector<PgRow> rx = { PG_SCOPE };
+		std::vector<PgRow> rx;
+		if (!pgSystemOnly) rx.push_back(PG_SCOPE);
 		for (size_t i = 0; i < pgRx.size(); i++) rx.push_back((PgRow)(PG_RX + i));
 		pgRows.insert(pgRows.begin() + (!pgRows.empty() && pgRows[0] == PG_ACH ? 1 : 0), rx.begin(), rx.end());	// (after Achievements)
 	}
@@ -7222,7 +7245,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			}
 			close();
 			return pgArtDone ? TITLES : CHANGED;	// (a new cover: the library again)
-		case Key::B: if (pgDelArmed) { pgDelArmed = false; return MOVED; } close(); return pgArtDone ? TITLES : pgChanged ? CHANGED : CLOSED;
+		case Key::B: if (pgDelArmed) { pgDelArmed = false; return MOVED; }
+			if (pgSystemOnly) { pgSystemOnly = false; page = LIST; return MOVED; }	// (back to Settings' list)
+			close(); return pgArtDone ? TITLES : pgChanged ? CHANGED : CLOSED;
 		default: return NONE;
 		}
 	}
@@ -7369,7 +7394,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		be->beginScreen(1);
 		box("screen", false, 0, 0, 640, 480);
 		box("bubble", false, 18, 14, 604, 54);
-		text("This game", true, 22, 38, 28, p.ink);
+		text(pgSystemOnly ? "Every game of this system" : "This game", true, 22, 38, 28, p.ink);
 		for (int r = pgTop; r < n && r < pgTop + ROWS; r++)
 		{
 			bool on = r == pgRow;

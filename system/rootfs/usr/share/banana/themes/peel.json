@@ -274,7 +274,7 @@
             "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + 32) * p", "stepY": "=(CS + 32) * p", "clip": false,
             "item": { "use": "cover" } },
           { "type": "group", "layout": "row", "gap": "=16 * p", "x": "=MB * p", "y": "=944 * p", "children": [
-            { "use": "hint", "onTap": "start", "with": { "k": "Start", "label": "Menu", "prim": 0 } }
+            { "use": "hint", "onTap": "start", "with": { "k": "Start", "label": "Settings", "prim": 0 } }
           ] },
           { "type": "group", "layout": "row", "gap": "=16 * p", "right": "=MB * p", "y": "=944 * p", "children": [
             { "use": "hint", "onTap": "x", "visible": "=sys.hasResume", "with": { "k": "X", "label": "Resume", "prim": 0 } },

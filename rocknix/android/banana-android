@@ -32,14 +32,20 @@ TOP_OUTPUT=${BA_TOP_OUTPUT:-DSI-2}
 BOTTOM_OUTPUT=${BA_BOTTOM_OUTPUT:-DSI-1}
 BOOT_TIMEOUT=${BA_BOOT_TIMEOUT:-180}
 HERE=$(cd "$(dirname "$0")" && pwd)
+SELF=${BA_SELF:-$HERE/$(basename "$0")}
 BINDER_LOAD=${BA_BINDER_LOAD:-$HERE/binder-load}
 
 say() { echo "banana-android: $*" >&2; }
 die() { say "$*"; exit 1; }
 
-# --- the chroot view -------------------------------------------------------------------------------------------
+# --- the chroot view, in its own mount namespace ---------------------------------------------------------------
+# Every mount of the view is made inside a private mount namespace held open by one process ($RUN/ns.pid): nothing
+# mounted or unmounted there can reach ROCKNIX's own mounts (a shared rbind of /dev or /sys would carry unmounts
+# back to the host), and stopping the holder makes the whole view vanish without a single umount.
+ns_up() { pid_alive ns; }
+in_ns() { nsenter -t "$(cat "$RUN/ns.pid")" -m "$@"; }
 in_root() { # run a command in the Alpine view with a clean environment
-    chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \
+    in_ns chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \
         XDG_RUNTIME_DIR=/run/xdg WAYLAND_DISPLAY="$WAYLAND" PULSE_SERVER=unix:/run/xdg/pulse/native \
         DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket "$@"
 }
@@ -49,15 +55,16 @@ bind() { # bind SRC DST [ro]
     [ "$3" = ro ] && mount -o remount,bind,ro "$2"
     return 0
 }
+# mountinfo lines (field 5 = mount point) under PREFIX that still propagate ("shared:N" among the optional fields)
+shared_under() { awk -v r="$1" 'index($5, r) == 1 { for (i = 7; $i != "-"; i++) if ($i ~ /^shared:/) { print $5; break } }' "$2"; }
 
-mount_view() {
-    is_mounted "$ROOT" && return 0
-    [ -x "$BA_HOME/host/usr/bin/waydroid" ] || die "no host root fs in $BA_HOME/host (install it first)"
-    mkdir -p "$ROOT" "$BA_HOME/var" "$BA_HOME/home/data" "$BA_HOME/log"
+mount_view() { # runs INSIDE the namespace (banana-android __ns-mount)
+    [ -n "$(shared_under / /proc/self/mountinfo)" ] && die "refusing to mount: this mount namespace still propagates"
+    mkdir -p "$ROOT"
     bind "$BA_HOME/host" "$ROOT" || die "mount $ROOT failed"
-    mount -o rbind /dev "$ROOT/dev" && mount -o rslave "$ROOT/dev"
-    mount -t proc proc "$ROOT/proc"
-    mount -o rbind /sys "$ROOT/sys" && mount -o rslave "$ROOT/sys"
+    mount -o rbind /dev "$ROOT/dev" || die "bind /dev failed"
+    mount -t proc proc "$ROOT/proc" || die "proc failed"
+    mount -o rbind /sys "$ROOT/sys" || die "bind /sys failed"
     mount -t tmpfs -o mode=755 tmpfs "$ROOT/run"
     mkdir -p "$ROOT/run/dbus" "$ROOT/run/xdg"
     bind "$HOST_XDG" "$ROOT/run/xdg"
@@ -81,22 +88,34 @@ mount_shares() { # host folders into Android's shared storage (/sdcard/<name>); 
     done
 }
 
-umount_view() {
-    [ -d "$RUN" ] || return 0
-    media=$BA_HOME/home/data/media/0
-    # deepest first; the shares live under BA_HOME, not under ROOT
-    awk -v r="$ROOT" -v m="$media/" 'index($2, r) == 1 || index($2, m) == 1 { print $2 }' /proc/mounts | sort -r |
-    while read -r m; do
-        umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || say "could not unmount $m"
-    done
+open_view() {
+    ns_up && return 0
+    [ -x "$BA_HOME/host/usr/bin/waydroid" ] || die "no host root fs in $BA_HOME/host (install it first)"
+    [ -e "$BA_HOME/host/usr/bin/env" ] || die "host root fs not set up (run '$0 setup')"
+    mkdir -p "$RUN" "$BA_HOME/var" "$BA_HOME/home/data" "$BA_HOME/log"
+    rm -f "$RUN/ns.pid"
+    BA_LIB= setsid unshare -m --propagation private sh "$SELF" __ns-hold "$RUN/ns.pid" < /dev/null > /dev/null 2>&1 &
+    i=0; while ! ns_up && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    ns_up || die "could not create the mount namespace (unshare)"
+    # the holder must be in a namespace of its own, and nothing in it may propagate
+    [ "$(readlink "/proc/$(cat "$RUN/ns.pid")/ns/mnt")" != "$(readlink /proc/self/ns/mnt)" ] ||
+        { close_view; die "the holder shares ROCKNIX's mount namespace"; }
+    [ -z "$(shared_under / "/proc/$(cat "$RUN/ns.pid")/mountinfo")" ] ||
+        { close_view; die "the namespace still propagates mounts"; }
+    in_ns env BA_LIB= sh "$SELF" __ns-mount >&2 || { close_view; die "setting up the view failed"; }
+}
+close_view() {
+    kill_service ns
 }
 
 # --- services --------------------------------------------------------------------------------------------------
-pid_alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
+pid_alive() { [ -s "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 spawn() { # spawn NAME CMD... : a background service in the view, its pid in $RUN/NAME.pid
     name=$1; shift
     pid_alive "$name" && return 0
-    setsid sh -c 'echo $$ > "$0"; exec "$@"' "$RUN/$name.pid" chroot "$ROOT" /usr/bin/env -i \
+    rm -f "$RUN/$name.pid"
+    setsid sh -c 'echo $$ > "$0"; exec "$@"' "$RUN/$name.pid" nsenter -t "$(cat "$RUN/ns.pid")" -m \
+        chroot "$ROOT" /usr/bin/env -i \
         PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/xdg WAYLAND_DISPLAY="$WAYLAND" \
         PULSE_SERVER=unix:/run/xdg/pulse/native DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket \
         "$@" >> "$BA_HOME/log/$name.log" 2>&1 < /dev/null &
@@ -104,9 +123,9 @@ spawn() { # spawn NAME CMD... : a background service in the view, its pid in $RU
 }
 kill_service() {
     [ -f "$RUN/$1.pid" ] || return 0
-    p=$(cat "$RUN/$1.pid"); kill "$p" 2>/dev/null
-    i=0; while kill -0 "$p" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-    kill -9 "$p" 2>/dev/null; rm -f "$RUN/$1.pid"
+    p=$(cat "$RUN/$1.pid"); [ -n "$p" ] && kill "$p" 2>/dev/null
+    i=0; while [ -n "$p" ] && kill -0 "$p" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -n "$p" ] && kill -9 "$p" 2>/dev/null; rm -f "$RUN/$1.pid"
 }
 wait_for() { # wait_for SECONDS CMD... : until CMD succeeds
     t=$1; shift; i=0
@@ -122,35 +141,34 @@ host_modules() { for m in bridge veth tun nf_tables nft_nat nft_masq nft_chain_n
 
 cmd_start() {
     mkdir -p "$RUN"
-    if [ -s "$RUN/state" ] && [ "$(cat "$RUN/state")" = running ] && android_booted; then
+    if [ -s "$RUN/state" ] && [ "$(cat "$RUN/state")" = running ] && ns_up && android_booted; then
         echo running; return 0
     fi
+    [ -f "$BA_HOME/var/waydroid.cfg" ] || die "not set up yet: run '$0 setup'"
     echo starting > "$RUN/state"
     sh "$BINDER_LOAD" "$BA_HOME/kmod" >&2 || { echo stopped > "$RUN/state"; die "binder is not available"; }
     host_modules
-    mount_view
-    [ -f "$BA_HOME/var/waydroid.cfg" ] || { echo stopped > "$RUN/state"; die "not set up yet: run '$0 setup'"; }
+    open_view
     spawn dbus dbus-daemon --nofork --nopidfile --config-file=/etc/banana-android/dbus-system.conf
-    wait_for 10 test -S "$ROOT/run/dbus/system_bus_socket" || { cmd_stop; die "dbus did not start (log/dbus.log)"; }
+    wait_for 10 in_ns test -S "$ROOT/run/dbus/system_bus_socket" || { cmd_stop > /dev/null; die "dbus did not start (log/dbus.log)"; }
     spawn container waydroid -w container start
     wait_for 30 in_root gdbus introspect --system --dest id.waydro.Container --object-path /ContainerManager ||
-        { cmd_stop; die "the container service did not start (log/container.log)"; }
+        { cmd_stop > /dev/null; die "the container service did not start (log/container.log)"; }
     spawn session dbus-run-session -- waydroid session start
-    wait_for "$BOOT_TIMEOUT" android_booted || { cmd_stop; die "Android did not boot in ${BOOT_TIMEOUT} s (log/session.log)"; }
+    wait_for "$BOOT_TIMEOUT" android_booted || { cmd_stop > /dev/null; die "Android did not boot in ${BOOT_TIMEOUT} s (log/session.log)"; }
     echo running > "$RUN/state"
     echo running
 }
 
 cmd_stop() {
     [ -d "$RUN" ] || { echo stopped; return 0; }
-    if is_mounted "$ROOT"; then
+    if ns_up; then
         session_up && in_root waydroid session stop >&2
         container_up && in_root waydroid container stop >&2
+        in_root /usr/lib/waydroid/data/scripts/waydroid-net.sh stop > /dev/null 2>&1
     fi
     kill_service session; kill_service container; kill_service dbus
-    [ -x "$ROOT/usr/lib/waydroid/data/scripts/waydroid-net.sh" ] &&
-        in_root /usr/lib/waydroid/data/scripts/waydroid-net.sh stop > /dev/null 2>&1
-    umount_view
+    close_view
     echo stopped > "$RUN/state"
     echo stopped
 }
@@ -253,6 +271,7 @@ cmd_launch() {
     panel=${2:-top}
     case "$panel" in top) out=$TOP_OUTPUT;; bottom) out=$BOTTOM_OUTPUT;; *) die "launch: panel is top or bottom";; esac
     need_running
+    if [ -z "$SWAYSOCK" ]; then for SWAYSOCK in "$HOST_XDG"/sway-ipc.*.sock; do break; done; export SWAYSOCK; fi
     in_root waydroid app launch "$1" >&2 || die "launch of $1 failed"
     # Waydroid's multi-window mode names each window's app_id after the package.
     i=0
@@ -279,7 +298,7 @@ cmd_setup() {
     [ -f "$BA_HOME/images/system.img" ] && [ -f "$BA_HOME/images/vendor.img" ] || die "setup: no system.img/vendor.img in $BA_HOME/images"
     [ -x "$BA_HOME/host/bin/busybox" ] || die "setup: no host root fs in $BA_HOME/host"
     # the root fs was unpacked without its install scripts: busybox's applet links
-    [ -e "$BA_HOME/host/bin/sh" ] || chroot "$BA_HOME/host" /bin/busybox --install -s
+    chroot "$BA_HOME/host" /bin/busybox --install -s   # adds only the links that are missing
     mkdir -p "$BA_HOME/host/etc/banana-android"
     cat > "$BA_HOME/host/etc/banana-android/dbus-system.conf" <<'XML'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -298,9 +317,9 @@ cmd_setup() {
 XML
     sh "$BINDER_LOAD" "$BA_HOME/kmod" >&2 || die "binder is not available"
     host_modules
-    mount_view
+    open_view
     if [ ! -f "$BA_HOME/var/waydroid.cfg" ]; then
-        in_root waydroid init >&2 || { umount_view; die "waydroid init failed"; }
+        in_root waydroid init >&2 || { close_view; die "waydroid init failed"; }
     fi
     # one window per app, gamepads and other input devices passed through
     python_set='import configparser,sys
@@ -310,10 +329,10 @@ for kv in sys.argv[1:]:
     k, v = kv.split("=", 1); c["properties"][k] = v
 c.write(open(p, "w"))'
     in_root python3 -c "$python_set" persist.waydroid.multi_windows=true persist.waydroid.udev=true \
-        persist.waydroid.uevent=true || { umount_view; die "setting Android properties failed"; }
-    in_root waydroid upgrade --offline >&2 || { umount_view; die "waydroid upgrade --offline failed"; }
+        persist.waydroid.uevent=true || { close_view; die "setting Android properties failed"; }
+    in_root waydroid upgrade --offline >&2 || { close_view; die "waydroid upgrade --offline failed"; }
     [ -f "$BA_HOME/shares.conf" ] || printf '# host folder, name under /sdcard, ro|rw\n/storage/roms ROMs ro\n' > "$BA_HOME/shares.conf"
-    umount_view
+    close_view
     echo stopped > "$RUN/state"
     echo "set up"
 }
@@ -340,5 +359,7 @@ case "$cmd" in
     close) cmd_close "$@" ;;
     shell) cmd_shell "$@" ;;
     purge) cmd_purge "$@" ;;
+    __ns-hold) echo $$ > "$1"; exec sleep 2147483647 ;;   # holds the view's mount namespace open
+    __ns-mount) mount_view ;;
     *) sed -n '2,/^BA_HOME=/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;
 esac

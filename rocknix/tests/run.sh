@@ -65,6 +65,7 @@ sh "$HERE/tests/bananads-sway.sh" || fail=1
 sh "$HERE/tests/gamepanel-sway.sh" || fail=1
 sh "$HERE/tests/android-binder-load.sh" || fail=1
 sh "$HERE/tests/android-cli.sh" || fail=1
+sh "$HERE/tests/android-ns.sh" || fail=1
 bash -n "$HERE/packages/ui/banana-frontend/sources/099-banana-frontend" || { echo "FAIL rocknix: 099-banana-frontend"; fail=1; }
 # ROCKNIX's real image, when one is given (ROCKNIX_ROOTFS: an extracted SM8550 root fs; ROCKNIX_BUILD: an aarch64
 # build of banana-ui and its helpers): tests/real-image.sh

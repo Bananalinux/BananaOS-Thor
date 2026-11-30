@@ -1,0 +1,46 @@
+#!/bin/sh
+# banana-android's mount safety (the 2026-11-30 Thor outage: rbind copies of /dev and /sys stayed shared, and their
+# unmount took the host's /dev/pts, cgroups... with it). Checks:
+# - shared_under finds mounts that still propagate (shared:N) under a prefix in a mountinfo file;
+# - open_view refuses, before any mount, when the namespace holder is not in a mount namespace of its own;
+# - mount_view refuses to mount in a namespace that still propagates.
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+B=$HERE/android/banana-android
+fail=0
+T=$(mktemp -d)
+cat > "$T/mountinfo" <<'MI'
+22 1 259:3 / / rw,noatime shared:1 - ext4 /dev/sda19 rw
+23 22 0:5 / /dev rw,nosuid shared:2 - devtmpfs devtmpfs rw
+24 23 0:21 / /dev/pts rw,nosuid shared:3 - devpts devpts rw
+40 22 0:30 / /run/banana-android/root rw master:5 - ext4 /dev/sda19 rw
+41 40 0:5 / /run/banana-android/root/dev rw - devtmpfs devtmpfs rw
+42 41 0:21 / /run/banana-android/root/dev/pts rw shared:3 - devpts devpts rw
+43 40 0:31 / /run/banana-android/root/sys rw master:7 - sysfs sysfs rw
+MI
+out=$(BA_LIB=1 sh -c ". '$B'; shared_under /run/banana-android/root '$T/mountinfo'")
+[ "$out" = /run/banana-android/root/dev/pts ] || { echo "FAIL android-ns: shared_under gave '$out'"; fail=1; }
+out=$(BA_LIB=1 sh -c ". '$B'; shared_under /nonexistent '$T/mountinfo'")
+[ -z "$out" ] || { echo "FAIL android-ns: shared_under false positive '$out'"; fail=1; }
+[ "$(BA_LIB=1 sh -c ". '$B'; shared_under / '$T/mountinfo'" | wc -l)" = 4 ] || { echo "FAIL android-ns: shared_under / count"; fail=1; }
+
+# fake tools: unshare runs the holder WITHOUT a new namespace; every mount is logged
+mkdir -p "$T/bin" "$T/home/host/usr/bin" "$T/home/kmod" "$T/run"
+touch "$T/home/host/usr/bin/waydroid" "$T/home/host/usr/bin/env"; chmod +x "$T/home/host/usr/bin/waydroid"
+printf '#!/bin/sh\necho "mount $*" >> %s/mounts.log\n' "$T" > "$T/bin/mount"
+printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do [ "$1" = --propagation ] && shift; shift; done\nexec "$@"\n' > "$T/bin/unshare"
+printf '#!/bin/sh\nexec "$@"\n' > "$T/bin/setsid"
+chmod +x "$T/bin/"*
+PATH=$T/bin:$PATH BA_SELF=$B BA_HOME=$T/home BA_RUN=$T/run BA_LIB=1 sh -c ". '$B'; open_view" > "$T/out" 2>&1
+rc=$?
+[ $rc != 0 ] || { echo "FAIL android-ns: open_view accepted a holder in the host's namespace"; fail=1; }
+grep -q "shares ROCKNIX's mount namespace" "$T/out" || { echo "FAIL android-ns: wrong refusal: $(cat "$T/out")"; fail=1; }
+[ ! -s "$T/mounts.log" ] || { echo "FAIL android-ns: mounted before the checks: $(cat "$T/mounts.log")"; fail=1; }
+[ -z "$(cat "$T/run/ns.pid" 2>/dev/null)" ] || ! kill -0 "$(cat "$T/run/ns.pid")" 2>/dev/null ||
+    { echo "FAIL android-ns: holder left running"; kill "$(cat "$T/run/ns.pid")"; fail=1; }
+
+# mount_view in a namespace whose / still propagates (the real /proc/self/mountinfo here is shared on most systems;
+# use a copy of the fake one through a tiny awk shim is not possible, so check the guard text instead)
+grep -q 'shared_under / /proc/self/mountinfo' "$B" || { echo "FAIL android-ns: mount_view lost its propagation guard"; fail=1; }
+rm -rf "$T"
+[ $fail = 0 ] && echo "android-ns: all passed"
+exit $fail

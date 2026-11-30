@@ -4,6 +4,25 @@
 # (the module from the hardware profile, /etc/banana/hw.conf: a handheld whose Wi-Fi sleeps well names none)
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 M=${HW_WIFI_MODULE-rtw88_8821cs}
+# banana-netd, when it runs: a clean disconnect before the sleep and a reconnect at once after (on every handheld,
+# a module to unload or not), wpa_supplicant stopped first where the module goes; it keeps whether Wi-Fi was on
+N=${BANANA_NETD_BIN:-/usr/bin/banana-netd}
+if [ -x "$N" ] && "$N" ping; then
+    exec 8>/run/banana/wifi-hook.lock
+    flock -w 10 8 || :
+    case $1 in
+    pre)
+        if [ -n "$M" ] && [ -d /sys/module/$M ]; then
+            "$N" ctl sleep unload; modprobe -r $M 2>/dev/null; touch /run/banana/wifi-unloaded
+        else "$N" ctl sleep; fi
+        ;;
+    post)
+        [ -f /run/banana/wifi-unloaded ] && { rm -f /run/banana/wifi-unloaded; modprobe $M 2>/dev/null; }
+        "$N" ctl wake
+        ;;
+    esac
+    exit 0
+fi
 [ -n "$M" ] || exit 0
 [ -d /sys/module/$M ] || [ -f /run/banana/wifi-unloaded ] || exit 0	# no Wi-Fi: nothing to do, at once
 # one at a time: the lid shut again within a second of a wake ran this pre beside the wake's post (still loading the

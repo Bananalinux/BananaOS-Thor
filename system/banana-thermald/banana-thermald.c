@@ -481,7 +481,7 @@ static struct {
 	long bat_next;
 	int bat_poll_ms;
 	int uevent;				/* the power_supply events' socket while battery mode is on, else -1 */
-} led = { .uevent = -1, .next = -1, .bat_next = -1 };
+} led;	/* (uevent, next and bat_next start at -1: main) */
 
 static void leds_find(void)
 {
@@ -984,6 +984,7 @@ int main(int argc, char **argv)
 	sigaction(SIGHUP, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
 
+	led.uevent = -1; led.next = -1; led.bat_next = -1;
 	stop_shell_loops();
 	fan_setup();
 	leds_find();

@@ -1,0 +1,309 @@
+#!/bin/sh
+# banana-netd against a fake wpa_supplicant (tests/fake-wpa.py: its control socket protocol and events, a radio
+# world in a file), fake netlink (tests/nlsend.py: the kernel's RTM_NEWLINK/NEWADDR messages on a datagram socket)
+# and a fake udhcpc. Covers: wlan0 appearing late, connecting, a wrong password, the network lost and back (within
+# the DHCP grace: renewed; after: asked again), UTF-8 and odd-byte SSIDs (what reaches wpa_supplicant, and what
+# banana-ui reads back), sleep and wake (module kept, module unloaded), wpa_supplicant dying, wpa_supplicant giving
+# up, down; then usr/libexec/banana/wifi forwarding to it, and (as root, in a private mount namespace for
+# /run/banana) the script starting the daemon and sleep.d/10-wifi around a sleep.
+#
+#   sh system/banana-netd/tests/run.sh [banana-netd]       (built from the source when not given)
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+SRC=$(cd "$HERE/.." && pwd)
+ROOTFS=$(cd "$SRC/../rootfs" && pwd)
+UI=$(cd "$SRC/../../ui/src" 2>/dev/null && pwd)
+if [ "$(id -u)" = 0 ] && [ -z "${NETD_TEST_NS:-}" ] && command -v unshare >/dev/null && unshare -m true 2>/dev/null; then
+    # /run/banana of its own: the scripts' lock and marker files, the daemon the wifi script starts
+    NETD_TEST_NS=1 exec unshare -m sh -c 'mkdir -p /run/banana && mount -t tmpfs netd-test /run/banana && exec sh "$0" "$@"' "$0" "$@"
+fi
+T=$(mktemp -d)
+BIN=${1:-}
+if [ -z "$BIN" ]; then cc -O2 -Wall -Wextra -Wno-unused-parameter -o "$T/banana-netd" "$SRC/banana-netd.c" || exit 1; BIN=$T/banana-netd; fi
+case $BIN in /*) ;; *) BIN=$(pwd)/$BIN ;; esac
+export BANANA_NETD_RUN=$T/run BANANA_NETD_CTRL=$T/ctrl BANANA_NETD_CONF=$T/wifi.conf BANANA_NETD_WPA=$HERE/fake-wpa.py \
+    BANANA_NETD_DHCP=$HERE/fake-udhcpc.sh BANANA_NETD_DHCP_SCRIPT=/nonexistent BANANA_NETD_ONLINE="echo online >> $T/online.log" \
+    BANANA_NETD_SYSNET=$T/sys BANANA_NETD_FAKE_NETLINK=$T/nl.sock BANANA_NETD_DHCP_GRACE=1500 BANANA_NETD_RECONNECT=600 \
+    BANANA_NETD_BIN=$BIN FAKE_WPA_WORLD=$T/world FAKE_WPA_LOG=$T/wpa.log FAKE_IP_FILE=$T/ip FAKE_DHCP_LOG=$T/dhcp.log
+mkdir -p "$T/run" "$T/sys"
+touch "$T/wpa.log" "$T/dhcp.log" "$T/online.log"
+D=
+cleanup() { [ -n "$D" ] && kill "$D" 2>/dev/null; [ -f /run/banana/netd.pid ] && [ -n "${NETD_TEST_NS:-}" ] && kill "$(cat /run/banana/netd.pid)" 2>/dev/null; sleep 0.3; rm -rf "$T"; }
+trap cleanup EXIT
+fail=0
+bad() { echo "FAIL banana-netd: $*"; fail=1; }
+ok() { echo "  ok: $*"; }
+ctl() { "$BIN" ctl "$@"; }
+st() { ctl state | sed -n "s/^$1=//p"; }
+waitfor() { n=$(($1 * 10)); shift; while [ $n -gt 0 ]; do eval "$*" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
+ms() { date +%s%3N; }
+nl() { python3 "$HERE/nlsend.py" "$BANANA_NETD_FAKE_NETLINK" "$@"; }
+hex() { printf "$1" | od -An -tx1 | tr -d ' \n'; }	# (printf's escapes: odd bytes as \ooo)
+starts() { grep -c '^start' "$T/dhcp.log"; }
+wpacmd() { python3 -c 'import socket,sys,os;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);p=sys.argv[1]+".t";os.path.exists(p) and os.unlink(p);s.bind(p);s.connect(sys.argv[2]);s.send(sys.argv[3].encode());s.settimeout(2);print(s.recv(4096).decode(),end="");os.unlink(p)' "$T/wpacmd" "$T/ctrl/wlan0" "$1"; }
+
+cat > "$T/wifi.conf" <<'EOF'
+country=GB
+# a comment
+network={
+	ssid="Banana Home"
+	psk="hunter22#not"   # a comment (the # in the quotes is the password's)
+	priority=1
+}
+EOF
+printf '%s %s -40\n' "$(hex 'Banana Home')" 'hunter22#not' > "$T/world"
+
+echo "late wlan0, connect"
+"$BIN" -f 2> "$T/netd.log" &
+D=$!
+waitfor 5 '[ -S "$T/run/netd.sock" ]' || { bad "the daemon never listened"; cat "$T/netd.log"; exit 1; }
+o=$(ctl up)
+echo "$o" | grep -q 'waiting for wlan0' || bad "up with no wlan0: $o"
+sleep 0.7
+[ "$(st supplicant)" = stopped ] || bad "wpa_supplicant started with no wlan0"
+[ "$(st desired)" = on ] || bad "up not kept while wlan0 isn't there"
+t0=$(ms)
+mkdir "$T/sys/wlan0"
+nl newlink wlan0 7
+waitfor 10 '[ "$(st connection)" = connected ]' || bad "no connection after wlan0 came: $(st supplicant) $(tail -3 "$T/wpa.log")"
+t1=$(ms)
+ok "wlan0 appeared late: connected $((t1 - t0)) ms after its RTM_NEWLINK"
+waitfor 5 '[ "$(st address)" = yes ]' || bad "no address"
+waitfor 3 'grep -q online "$T/online.log"' || bad "the online hook never ran"
+s=$(ctl status)
+echo "$s" | grep -qx 'wpa_state=COMPLETED' && echo "$s" | grep -qx 'ssid=Banana Home' && echo "$s" | grep -qx 'ip_address=192.168.1.23' ||
+    bad "status: $s"
+grep -q "SET_NETWORK 0 ssid $(hex 'Banana Home')" "$T/wpa.log" || bad "the SSID didn't reach wpa_supplicant as its bytes"
+grep -q 'SET_NETWORK 0 psk \*\*\*' "$T/wpa.log" || bad "psk not set"
+grep -q 'country=GB' "$T/run/wpa.conf" && grep -q 'autoscan=exponential:3:300' "$T/run/wpa.conf" || bad "wpa.conf: $(cat "$T/run/wpa.conf")"
+grep -q 'network=' "$T/run/wpa.conf" && bad "network blocks in wpa.conf (they go over the socket)"
+p=$(cat "$T/run/wpa.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" || bad "no wpa.pid for a running wpa_supplicant"
+[ -f "$T/run/udhcpc.pid" ] || bad "no udhcpc.pid"
+grep -q '^state=\|^connection=connected' "$T/run/wifi-state" || bad "wifi-state: $(cat "$T/run/wifi-state")"
+[ "$(grep -c online "$T/online.log")" = 1 ] || bad "online hook ran $(grep -c online "$T/online.log") times"
+
+echo "scan"
+o=$(ctl scan)
+echo "$o" | head -n 1 | grep -q '^bssid / frequency' && echo "$o" | grep -q '	Banana Home$' || bad "scan: $o"
+
+echo "wrong password, then the right one"
+cat > "$T/wifi.conf" <<'EOF'
+network={
+	ssid="Cafe 2"
+	psk="wrongpass"
+	priority=5
+}
+network={
+	ssid="Banana Home"
+	psk="hunter22#not"
+	priority=1
+}
+EOF
+printf '%s %s -40\n%s %s -45\n' "$(hex 'Banana Home')" 'hunter22#not' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
+ctl restart >/dev/null
+grep -q '^SELECT_NETWORK 0$' "$T/wpa.log" || bad "restart didn't select the network just joined first"
+waitfor 6 '[ "$(st error)" = wrong_key ]' || bad "wrong password not reported: $(ctl state | tr '\n' ' ')"
+[ "$(st error_ssid)" = 'Cafe 2' ] || bad "error_ssid: $(st error_ssid)"
+waitfor 6 '[ "$(st connection)" = connected ] && [ "$(st ssid)" = "Banana Home" ]' || bad "no fallback to the other network after a wrong password"
+ok "wrong password: error=wrong_key, back on Banana Home"
+sed -i 's/wrongpass/rightpass/' "$T/wifi.conf"
+ctl restart >/dev/null
+waitfor 6 '[ "$(st ssid)" = "Cafe 2" ]' || bad "the right password didn't connect: $(ctl state | tr '\n' ' ')"
+[ -z "$(st error)" ] || bad "error kept after connecting: $(st error)"
+
+echo "network lost and back"
+printf '%s %s -45\n' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
+waitfor 5 '[ "$(st ssid)" = "Cafe 2" ] && [ "$(st address)" = yes ]' || bad "not on Cafe 2"
+n0=$(starts)
+: > "$T/world"
+waitfor 3 '[ "$(st connection)" = disconnected ]' || bad "a lost network not seen"
+sleep 0.5
+printf '%s %s -45\n' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
+waitfor 5 '[ "$(st connection)" = connected ]' || bad "not back after the network came back"
+waitfor 2 'grep -q renew "$T/dhcp.log"' || bad "a short drop: the address wasn't renewed"
+[ "$(starts)" = "$n0" ] || bad "a short drop: udhcpc started again ($(starts) starts)"
+ok "back within the grace: renewed, same udhcpc"
+: > "$T/world"
+waitfor 3 '[ "$(st connection)" = disconnected ]' || bad "lost again not seen"
+waitfor 4 'grep -q stop "$T/dhcp.log"' || bad "a long drop: udhcpc kept"
+waitfor 2 '[ "$(st address)" = no ]' || bad "address kept after a long drop"
+printf '%s %s -45\n' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
+waitfor 5 '[ "$(st connection)" = connected ] && [ "$(st address)" = yes ]' || bad "not back after a long drop"
+[ "$(starts)" -gt "$n0" ] || bad "a long drop: udhcpc not started again"
+ok "back after the grace: asked again"
+
+echo "UTF-8 and odd-byte SSIDs"
+# raw UTF-8 with quotes inside quotes (as Settings writes "Café "Corner""), an emoji, hex with NUL/0xff/newline/quote/#,
+# P"..." with escapes, and a # inside a quoted name
+cat > "$T/wifi.conf" <<'EOF'
+network={
+	ssid="🍌 Banana"
+	psk="bananas!"
+	priority=9
+}
+network={
+	ssid="Café "Corner""
+	psk="cornercafe"
+}
+network={
+	ssid=00ff0a22235c
+	key_mgmt=NONE
+}
+network={
+	ssid=P"tab\there\x01\\end\""
+	key_mgmt=NONE
+}
+network={
+	ssid="hash#tag"
+	key_mgmt=NONE
+}
+EOF
+printf '%s %s -30\n%s %s -60\n' "$(hex '\360\237\215\214 Banana')" 'bananas!' "$(hex 'Caf\303\251 "Corner"')" cornercafe > "$T/world"
+: > "$T/wpa.log"
+ctl restart >/dev/null
+for want in "$(hex '\360\237\215\214 Banana')" "$(hex 'Caf\303\251 "Corner"')" 00ff0a22235c "$(hex 'tab\there\001\\end"')" "$(hex 'hash#tag')"; do
+    grep -q "ssid $want\$" "$T/wpa.log" || bad "SSID bytes $want never reached wpa_supplicant: $(grep ssid "$T/wpa.log" | tr '\n' ' ')"
+done
+grep -q 'ssid BAD' "$T/wpa.log" && bad "an SSID wpa_supplicant couldn't read"
+waitfor 6 '[ "$(st ssid)" = "\\xf0\\x9f\\x8d\\x8c Banana" ]' || bad "not connected to the emoji network: $(st ssid)"
+s=$(ctl status)
+echo "$s" | grep -qxF 'ssid=\xf0\x9f\x8d\x8c Banana' || bad "status ssid not as wpa_cli prints it: $s"
+sc=$(ctl scan)
+echo "$sc" | grep -qF '	Caf\xc3\xa9 \"Corner\"' || bad "scan line for Café \"Corner\": $sc"
+# what banana-ui makes of it: its own parser (ui/src/wifi.cpp), built against these outputs
+if [ -n "$UI" ] && command -v g++ >/dev/null; then
+    printf '%s' "$s" > "$T/status.txt"; printf '%s' "$sc" > "$T/scan.txt"
+    cat > "$T/ui.cpp" <<'EOF'
+#include "wifi.h"
+#include <fstream>
+#include <iostream>
+#include <sstream>
+static std::string rd(const char *p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
+int main(int, char **v)
+{
+	using namespace banana::wifi;
+	Status st = parseStatus(rd(v[1]));
+	std::vector<Network> n = parseScan(rd(v[2]));
+	bool cafe = false;
+	for (auto &x : n) cafe |= x.ssid == "Caf\xc3\xa9 \"Corner\"";
+	std::cout << (st.connected && st.ssid == "\xf0\x9f\x8d\x8c Banana" && st.ip == "192.168.1.23" && cafe ? "ui ok" : "ui bad") << "\n";
+}
+EOF
+    if g++ -std=c++17 -O0 -I"$UI" -o "$T/ui" "$T/ui.cpp" "$UI/wifi.cpp" -pthread 2>"$T/ui.err"; then
+        r=$("$T/ui" "$T/status.txt" "$T/scan.txt"); [ "$r" = "ui ok" ] && ok "banana-ui's parser reads the daemon's status and scan" || bad "banana-ui's parser: $r"
+    else echo "  (banana-ui's parser not built: $(head -n 2 "$T/ui.err"))"; fi
+fi
+
+echo "sleep and wake, module kept (the Thor)"
+waitfor 5 '[ "$(st address)" = yes ]' || bad "no address before sleep"
+n0=$(starts); : > "$T/dhcp.log"; : > "$T/online.log"
+ctl sleep
+grep -q '^DISCONNECT$' "$T/wpa.log" || bad "no clean disconnect before sleep"
+[ "$(st asleep)" = yes ] && [ "$(st connection)" = disconnected ] || bad "asleep: $(ctl state | tr '\n' ' ')"
+[ "$(st supplicant)" = running ] || bad "wpa_supplicant stopped for a sleep that keeps the module"
+sleep 2	# (longer than the DHCP grace: kept while asleep all the same)
+grep -q stop "$T/dhcp.log" && bad "udhcpc stopped across a sleep"
+t0=$(ms)
+ctl wake
+waitfor 5 '[ "$(st connection)" = connected ]' || bad "no reconnect after wake"
+t1=$(ms)
+grep -q '^RECONNECT$' "$T/wpa.log" || bad "no RECONNECT on wake"
+waitfor 2 'grep -q renew "$T/dhcp.log"' || bad "no renew after wake"
+grep -q '^start' "$T/dhcp.log" && bad "udhcpc started again after wake (should renew)"
+waitfor 3 'grep -q online "$T/online.log"' || bad "online hook not run after wake"
+ok "woke: connected $((t1 - t0)) ms after wake, address renewed"
+
+echo "sleep and wake, module unloaded (the RG DS)"
+: > "$T/dhcp.log"
+ctl sleep unload
+[ "$(st supplicant)" = stopped ] || bad "wpa_supplicant still $(st supplicant) after sleep unload"
+[ -f "$T/run/wpa.pid" ] && bad "wpa.pid left after sleep unload"
+waitfor 2 'grep -q stop "$T/dhcp.log"' || bad "udhcpc kept across an unload"
+rm -r "$T/sys/wlan0"; nl dellink wlan0 7
+sleep 0.3
+ctl wake
+sleep 0.5
+[ "$(st supplicant)" = stopped ] || bad "wpa_supplicant started with no wlan0 after wake"
+t0=$(ms)
+mkdir "$T/sys/wlan0"; nl newlink wlan0 7
+waitfor 8 '[ "$(st connection)" = connected ]' || bad "no reconnect after the module came back"
+t1=$(ms)
+ok "module back: connected $((t1 - t0)) ms after wlan0 reappeared"
+
+echo "wpa_supplicant dies"
+kill -9 "$(cat "$T/run/wpa.pid")"
+waitfor 3 '[ "$(st supplicant)" != running ]' || bad "a dead wpa_supplicant not noticed"
+waitfor 8 '[ "$(st connection)" = connected ]' || bad "not restarted after it died"
+grep -q 'again in 1 s' "$T/netd.log" || bad "no backoff logged: $(tail -3 "$T/netd.log")"
+ok "restarted after 1 s and connected"
+
+echo "wpa_supplicant stops trying"
+wpacmd DISCONNECT >/dev/null	# (as a deauth it takes as final: DISCONNECTED and no retries of its own)
+waitfor 4 '[ "$(st connection)" = disconnected ]' || bad "disconnect not seen"
+waitfor 5 'grep -q "^RECONNECT$" "$T/wpa.log" && [ "$(st connection)" = connected ]' || bad "no reconnect from the backoff"
+ok "asked to reconnect after the backoff"
+
+echo "down"
+: > "$T/dhcp.log"
+ctl down
+[ "$(st supplicant)" = stopped ] || bad "down left wpa_supplicant $(st supplicant)"
+[ -f "$T/run/wpa.pid" ] && bad "down left wpa.pid"
+[ -S "$T/ctrl/wlan0" ] && bad "down left the control socket"
+[ -z "$(ctl status)" ] || bad "status after down: $(ctl status)"
+waitfor 2 'grep -q stop "$T/dhcp.log"' || bad "down left udhcpc"
+[ "$(st desired)" = off ] || bad "desired after down"
+
+echo "the wifi script forwarding"
+printf 'HW_WIFI_MODULE=\n' > "$T/hw.conf"
+export BANANA_HW_CONF=$T/hw.conf
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "$0 $*" >> %s/stub.log\n' "$T" > "$T/bin/udhcpc"; chmod +x "$T/bin/udhcpc"
+cp "$T/bin/udhcpc" "$T/bin/modprobe"; cp "$T/bin/udhcpc" "$T/bin/wpa_supplicant"
+W=$ROOTFS/usr/libexec/banana/wifi
+PATH=$T/bin:$PATH sh "$W" up >/dev/null || bad "wifi up through the daemon failed"
+waitfor 8 '[ "$(st connection)" = connected ]' || bad "wifi up: not connected"
+[ "$(PATH=$T/bin:$PATH sh "$W" status)" = "$(ctl status)" ] || bad "wifi status isn't the daemon's"
+PATH=$T/bin:$PATH sh "$W" scan | grep -q '^bssid / frequency' || bad "wifi scan through the daemon"
+PATH=$T/bin:$PATH sh "$W" wlan0 CONNECTED || bad "wpa_cli's event with the daemon running failed"
+[ -f "$T/stub.log" ] && bad "the script ran $(cat "$T/stub.log") beside the daemon"
+PATH=$T/bin:$PATH sh "$W" down
+[ "$(st supplicant)" = stopped ] || bad "wifi down through the daemon"
+[ -z "$(BANANA_NETD=0 sh "$W" status 2>&1)" ] || bad "BANANA_NETD=0 status not the script's own"
+
+kill "$D"; wait "$D" 2>/dev/null; D=
+[ -S "$T/run/netd.sock" ] && bad "socket left after SIGTERM"
+
+if [ -n "${NETD_TEST_NS:-}" ]; then
+    echo "the wifi script starting the daemon; sleep.d/10-wifi (private /run/banana)"
+    unset BANANA_NETD_RUN
+    export BANANA_NETD_RUN=/run/banana
+    : > "$T/wpa.log"
+    PATH=$T/bin:$PATH sh "$W" up >/dev/null || bad "wifi up with no daemon running"
+    "$BIN" ping || bad "wifi up didn't start the daemon"
+    waitfor 8 '[ "$(st connection)" = connected ]' || bad "the daemon wifi up started didn't connect"
+    H=$ROOTFS/etc/banana/sleep.d/10-wifi
+    : > "$T/wpa.log"
+    PATH=$T/bin:$PATH sh "$H" pre
+    [ "$(st asleep)" = yes ] && [ "$(st supplicant)" = running ] || bad "10-wifi pre, no module: $(ctl state | tr '\n' ' ')"
+    PATH=$T/bin:$PATH sh "$H" post
+    waitfor 5 '[ "$(st connection)" = connected ]' || bad "10-wifi post: no reconnect"
+    # a module to unload (one /sys/module always has, so the hook's check passes; modprobe is a stub)
+    printf 'HW_WIFI_MODULE=printk\n' > "$T/hw.conf"
+    : > "$T/stub.log"
+    PATH=$T/bin:$PATH sh "$H" pre
+    [ "$(st supplicant)" = stopped ] || bad "10-wifi pre with a module: wpa_supplicant $(st supplicant)"
+    grep -q 'modprobe -r printk' "$T/stub.log" && [ -f /run/banana/wifi-unloaded ] || bad "10-wifi pre: module not unloaded: $(cat "$T/stub.log")"
+    PATH=$T/bin:$PATH sh "$H" post
+    grep -q 'modprobe printk' "$T/stub.log" || bad "10-wifi post: module not loaded"
+    [ -f /run/banana/wifi-unloaded ] && bad "10-wifi post: marker left"
+    [ "$(st asleep)" = no ] || bad "10-wifi post: still asleep"
+    waitfor 5 '[ "$(st connection)" = connected ]' || bad "10-wifi post: no reconnect (wlan0 never went in the fake)"
+    PATH=$T/bin:$PATH sh "$W" down
+    kill "$(cat /run/banana/netd.pid)" 2>/dev/null
+    ok "wifi up started it; 10-wifi pre/post with and without a module"
+else
+    echo "  (not root: the wifi script starting the daemon and sleep.d/10-wifi not tested; they need /run/banana)"
+fi
+
+[ $fail = 0 ] && echo "banana-netd: all checks passed"
+exit $fail

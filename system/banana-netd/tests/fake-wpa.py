@@ -100,7 +100,6 @@ def read_world():
     return True
 
 nets = {}           # id -> dict(ssid, psk, priority, disabled, temp_until, failures)
-next_id = 0
 attached = []
 state = 'DISCONNECTED'
 cur = None          # id connected to
@@ -165,7 +164,7 @@ def scan_results():
     return s
 
 def handle(cmd, addr):
-    global next_id, user_disc, scan_due, state, next_try
+    global user_disc, scan_due, state, next_try
     w = cmd.split(' ', 3)
     c = w[0]
     if c == 'SET_NETWORK' and len(w) == 4:
@@ -182,7 +181,7 @@ def handle(cmd, addr):
         if addr in attached: attached.remove(addr)
         return 'OK\n'
     if c == 'ADD_NETWORK':
-        i = next_id; next_id += 1
+        i = max(nets) + 1 if nets else 0     # as wpa_config_add_network: one past the highest
         nets[i] = dict(ssid=None, psk=None, priority=0, disabled=True, temp_until=0, failures=0)
         return '%d\n' % i
     if c == 'SET_NETWORK':

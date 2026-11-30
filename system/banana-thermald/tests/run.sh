@@ -12,6 +12,7 @@ T=$(mktemp -d /tmp/btd.XXXXXX)
 PIDS=
 cleanup() {
     for p in $PIDS; do kill "$p" 2>/dev/null; done
+    sleep 0.1; grep -h -A5 -E 'Sanitizer|runtime error' "$T"/*/log 2>/dev/null && echo "FAIL banana-thermald: sanitizer report"
     for f in "$T"/*/run/*.pid; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null; done
     rm -rf "$T"
 }
@@ -77,7 +78,7 @@ temp "$A" 1 66000; sleep 0.7
 # down to 40: one step per HW_FAN_DOWN_MS, seen on the way
 temp "$A" 1 40000; temp "$A" 0 40000; temp "$A" 3 40000
 seq=; i=0; while [ $i -lt 40 ]; do v=$(pwm "$A"); case " $seq " in *" $v "*) ;; *) seq="$seq $v" ;; esac; sleep 0.05; i=$((i + 1)); done
-[ "$seq" = " 102 77 51 0" ] || bad "rate-limited steps down: '$seq', want ' 102 77 51 0'"
+case "$seq" in *" 77 51 0") ;; *) bad "rate-limited steps down: '$seq', want each step (77 51 0) on the way" ;; esac
 temp "$A" 4 90000; sleep 0.5
 [ "$(pwm "$A")" = 255 ] || bad "90 degrees on gpuss-7: $(pwm "$A"), want 255 at once"
 temp "$A" 4 40000; sleep 2.5

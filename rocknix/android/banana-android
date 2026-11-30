@@ -139,6 +139,17 @@ session_up() { in_root waydroid status 2>/dev/null | grep -q 'Session:[[:space:]
 
 host_modules() { for m in bridge veth tun nf_tables nft_nat nft_masq nft_chain_nat; do modprobe -q "$m" 2>/dev/null; done; }
 
+# What Android itself says when it doesn't come up (container still running): logcat, processes, service states.
+boot_diagnostics() {
+    att="lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env --"
+    # shellcheck disable=SC2086
+    in_root $att /system/bin/logcat -d -b all > "$BA_HOME/log/boot-fail-logcat.txt" 2>&1
+    # shellcheck disable=SC2086
+    in_root $att /system/bin/ps -A > "$BA_HOME/log/boot-fail-ps.txt" 2>&1
+    # shellcheck disable=SC2086
+    in_root $att /system/bin/getprop > "$BA_HOME/log/boot-fail-props.txt" 2>&1
+}
+
 cmd_start() {
     mkdir -p "$RUN"
     if [ -s "$RUN/state" ] && [ "$(cat "$RUN/state")" = running ] && ns_up && android_booted; then
@@ -155,7 +166,9 @@ cmd_start() {
     wait_for 30 in_root gdbus introspect --system --dest id.waydro.Container --object-path /ContainerManager ||
         { cmd_stop > /dev/null; die "the container service did not start (log/container.log)"; }
     spawn session dbus-run-session -- waydroid session start
-    wait_for "$BOOT_TIMEOUT" android_booted || { cmd_stop > /dev/null; die "Android did not boot in ${BOOT_TIMEOUT} s (log/session.log)"; }
+    wait_for "$BOOT_TIMEOUT" android_booted || {
+        boot_diagnostics; cmd_stop > /dev/null
+        die "Android did not boot in ${BOOT_TIMEOUT} s (log/session.log, log/boot-fail-*.txt)"; }
     echo running > "$RUN/state"
     echo running
 }

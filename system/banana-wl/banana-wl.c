@@ -51,6 +51,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <getopt.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -551,8 +552,10 @@ static void popup_commit(struct wl_listener *l, void *data) {
 			struct view *v = ((struct wlr_scene_tree *)root->data)->node.data;
 			struct wlr_box box;
 			if (v && output_box(v->output, &box)) {
-				box.x -= v->tree->node.x + root->geometry.x;
-				box.y -= v->tree->node.y + root->geometry.y;
+				// (the toplevel's surface coordinates: its tree is at its surface's origin. wlroots adds the
+				// window geometry's offset itself, wlr_xdg_popup_get_toplevel_coords)
+				box.x -= v->tree->node.x;
+				box.y -= v->tree->node.y;
 				wlr_xdg_popup_unconstrain_from_box(xp, &box);
 			}
 		}
@@ -1224,7 +1227,9 @@ static void spawn_program(struct server *s) {
 	else unsetenv("BANANA_WL_BOTTOM");
 	if (opt.keyboard) {
 		char cmd[512];
-		snprintf(cmd, sizeof cmd, "exec %s", opt.keyboard);
+		// (the menu's lease shim and its lease are the compositor's, as run-wayland's child script drops them for the
+		// program)
+		snprintf(cmd, sizeof cmd, "unset LD_PRELOAD BANANA_DRM_LEASE_FD BANANA_HOME_LEASE; exec %s", opt.keyboard);
 		char *kargv[] = {"/bin/sh", "-c", cmd, NULL};
 		s->helper = spawn(kargv);
 		say("keyboard: %s (%d)", opt.keyboard, (int)s->helper);
@@ -1353,6 +1358,10 @@ static int parse_args(int argc, char **argv) {
 int main(int argc, char **argv) {
 	if (parse_args(argc, argv) < 0) return 2;
 	wlr_log_init(opt.debug ? WLR_DEBUG : WLR_ERROR, wlr_log_cb);
+	// the menu's DRM lease (banana-leaseshim.so hands it to us when we open the display device) is ours alone: not
+	// passed on to the program, the keyboard or Xwayland, which would hold a DRM master of both panels
+	const char *lease_fd = getenv("BANANA_DRM_LEASE_FD");
+	if (lease_fd && atoi(lease_fd) > 2) fcntl(atoi(lease_fd), F_SETFD, FD_CLOEXEC);
 
 	struct server s = {0};
 	wl_list_init(&s.outputs);

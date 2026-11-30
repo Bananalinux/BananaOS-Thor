@@ -121,3 +121,12 @@ from the stock engine; `thor-settings-v4-stock-engine.png` is the same theme on 
 
 - `rgds-home-light-v6.png`: RG DS Plus 1024x768, Peel Light home: system tile names darkened on their pale wash (were 1.2:1, now >= 6.2:1; before: `rgds-home-light-v4.png`)
 - `rgds-favlib-light-v6.png`: RG DS Plus, Peel Light Favourites: the system chip (NDS) on the game tile in light ink on its black chip (was dark ink)
+- `thor-settings-touch-before-v6.png`, `thor-settings-touch-v6.png`: Thor, Settings > Display & sound before and after E3 (rows 112 px on a 128 pitch, six in view; 80 px hint capsules)
+- `thor-settings-touch-debug-v6.png`: the same with `BANANA_TOUCHDEBUG=1`: every touch target outlined (the smallest 170 x 112 px)
+- `rgds-settings-touch-debug-v6.png`: RG DS Plus 1024x768, Dark theme (look unchanged), its targets outlined: the chips hit-tested where drawn
+- `thor-dock-home-before-v6.png`, `thor-dock-home-v6.png`: Thor, Peel home before and after E15: the dock's app shortcuts (Settings gear, Files, Bshare) between Select and Resume / Open
+- `thor-dock-lib-before-v6.png`, `thor-dock-lib-v6.png`: Thor, Peel library before and after E15 (Files in the dock; L / R without chevrons)
+- `rgds-dock-home-v6.png`, `rgds-dock-lib-v6.png`: RG DS Plus 1024x768, the same docks (the library has room for Files and Bshare)
+- `thor-lib-e18-before-v6.png`, `thor-lib-e18-v6.png`: Thor, Peel library before and after E18 (the same picture: 0.0015 % mean difference; the long first frame 84-96 -> 63-67 ms)
+- `thor-notice-rollback-v6.png`, `thor-notice-oom-v6.png`: Thor, E19's notices: an update that didn't start (rolled back), a PC game that ran out of memory
+- `rgds-notice-pressure-v6.png`: RG DS Plus 1024x768, E19's softer notice: a PC game short of memory

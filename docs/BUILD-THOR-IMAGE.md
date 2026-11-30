@@ -54,7 +54,7 @@ Checked on a PC, with this repository's configuration and Buildroot's cross comp
 
 - the configuration loads and keeps every option; every package's dependencies resolve;
 - cross-compiled, never run: the kernel with ROCKNIX's patches (`Image`, the Thor's device tree, 209 modules), Mesa
-  26.2.6 with the Turnip patches, wlroots, sway-lite, wvkbd (the on-screen keyboard), the menu (`banana-ui`),
+  26.2.6 with the Turnip patches, wlroots, sway-lite (since replaced in the defconfig by banana-wl, built only on a host so far), wvkbd (the on-screen keyboard), the menu (`banana-ui`),
   `bananad`, Box64, the three firmware packages, and 34 of the 35 new RetroArch cores (all but SAME_CDI). Two of
   those cores, SwanStation and Flycast, were compiled before their recipes were changed to link their own libraries
   in, and need a rebuild. The table in `docs/THOR-EMULATORS.md` ("Build state") says for each package whether it was
@@ -83,6 +83,7 @@ Expect it. The packages are ordered here by how likely they are to need work:
 | `libretro-same-cdi`, and the rebuilds of `libretro-swanstation` and `libretro-flycast` | `buildroot/package/libretro-*` | SAME_CDI is the one core never compiled (a MAME build: long, and a compiler flag its makefile may not take); the other two must come out with no `NEEDED` library that isn't in the image |
 | `mesa3d` | `buildroot/patches/mesa3d` | cross-compiled with the five Turnip patches (4,000 lines); never run |
 | `sway-lite`, `wvkbd` | `buildroot/package/...` | written here (Buildroot's sway needs systemd); cross-compiled, never run |
+| `banana-wl` | `system/banana-wl`, `buildroot/package/banana-wl` | written here to replace sway-lite under `run-wayland` (sway stays as the fallback); built and tested on a host only (`docs/review/09-compositor.md`) |
 | `linux` | `buildroot/board/thor` | ROCKNIX's patch series on 7.2 with two config fragments on top; cross-compiled, never booted |
 
 How to deal with one:

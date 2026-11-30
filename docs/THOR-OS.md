@@ -29,7 +29,7 @@ There are two ways to run BananaOS on a Thor in this repository:
 - **Games.** RetroArch runs on KMS too, on one panel through a DRM lease while the menu keeps the other for its game
   panel (save, load, the companions).
 - **Programs that need a window.** A standalone emulator with a Qt window, the web browser and Wine draw through
-  Wayland. `run-wayland` starts a compositor (sway without its bar and tray, `package/sway-lite`) around that one
+  Wayland. `run-wayland` starts a compositor (banana-wl, `system/banana-wl`; sway without its bar and tray, `package/sway-lite`, is the fallback) around that one
   program, on both panels, and it is gone when the program ends. A window titled like a second screen ("Bottom",
   "Screen 2", "GamePad"...) goes to the bottom panel, the rule ROCKNIX uses, so melonDS's, Azahar's and Cemu's
   two-window modes land right.
@@ -215,7 +215,7 @@ Checked on a PC:
 - the defconfig loads in Buildroot 2026.02.3 and keeps every option it sets; the new packages' dependencies resolve;
 - Box64's package was cross-compiled for the Thor's CPU with this configuration (an ARM64 `box64` with Box32, built
   by Buildroot from the recipe here; the recipe installs its x86 helper libraries since, which was not rebuilt);
-- the kernel with its device tree and modules, Mesa with Turnip, wlroots, sway-lite, wvkbd, the menu, `bananad`
+- the kernel with its device tree and modules, Mesa with Turnip, wlroots, sway-lite (since replaced by banana-wl, built only on a host so far), wvkbd, the menu, `bananad`
   and 34 of the 35 new cores (all but SAME_CDI) were cross-compiled the same way (`docs/THOR-EMULATORS.md`, "Build
   state"); the SwanStation and Flycast cores need a rebuild since their recipes changed. The standalone emulators,
   Qt 6, WPE WebKit and PipeWire were never compiled. None of it has run;

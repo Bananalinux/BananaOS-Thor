@@ -203,7 +203,8 @@
       ]
     },
     // ---- a game tile: art filling a square, a "NEW" chip on an unplayed game, the heart on a favourite, the
-    // system's chip in a collection; the ring with its glow on the selected one
+    // system's chip in a collection (always light ink: the chip is black on every ground, Peel Light's too); the ring
+    // with its glow on the selected one
     "gtile": {
       "type": "group", "w": "=CS * p", "h": "=CS * p",
       "children": [
@@ -225,7 +226,7 @@
           "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
         { "type": "group", "visible": "=item.systemId != sys.id && item.systemId != ''", "x": "=12 * p", "bottom": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
           "padding": "=10 * p", "radius": "=10 * p", "fill": "#000000c0",
-          "children": [ { "type": "text", "text": "=upper(item.systemId)", "font": "pixel-medium", "size": "=26 * p", "color": "=ink" } ] },
+          "children": [ { "type": "text", "text": "=upper(item.systemId)", "font": "pixel-medium", "size": "=26 * p", "color": "#f3f2ee" } ] },
         { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
       ]
     },

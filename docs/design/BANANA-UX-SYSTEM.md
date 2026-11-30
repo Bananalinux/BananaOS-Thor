@@ -217,8 +217,10 @@ Dark (default, OLED). The contrast ratios are WCAG 2.x, computed by `tokens.json
 | good / warning / critical / info | `#3dd68c` `#ffb020` `#ff6b6b` `#5ab8ff` | states | 11.2 / 11.5 / 7.6 / 9.7 | |
 | fav | `#ff7ab6` | favourite | 8.7 | |
 
-Every text pair passes **AA at the smallest size it's used** (all ≥ 4.5:1; most ≥ 7:1, AAA). The weakest, ink3 on a
-focused surface, is 5.0:1. Fixes against UX-MAP A-1: no state is carried by colour alone. The selected tab is ink, a
+Every text pair passes **AA at the smallest size it's used** (all ≥ 4.5:1; most ≥ 7:1, AAA). **ink3 never sits on s3
+or s4** (the raised and focused fills): ink3 on s4 is 3.8:1 in Peel and 3.6:1 in Peel Light, ink3 on s3 4.5 and 4.1. On
+s3/s4 use ink2 (6.0:1 and 5.6:1) or ink; ink3 is for the ground, s1 and s2 (5.1:1 or more). Peel's JSON and the engine's
+material rows keep to this (an unfocused value is dim on its tile, a focused one ink). Fixes against UX-MAP A-1: no state is carried by colour alone. The selected tab is ink, a
 heavier weight **and** a 6 dp accent bar, and the focused row has the ring **and** a lighter surface.
 
 Accent options keep Settings' six slots with the design's names and inks: Peel `#ffc933`, Lime `#7ee08a`, Sky
@@ -228,6 +230,14 @@ Accent options keep Settings' six slots with the design's names and inks: Peel `
 ink `#16161a` (16.1:1), ink2 `#4a4a50` (7.9:1), ink3 `#66666d` (5.1:1); semantic colours darkened to ≥ 5.2:1. Yellow
 on paper is 1.4:1 (UX-MAP A-1 measured Light's yellow at 1.6:1), so on light **the ring is the accent plus a 2 dp ink
 keyline** and accent text uses `accentText #7a5c00` (5.6:1).
+
+Two Peel Light pairs failed the design-system review and are fixed (v6, `screens/rgds-home-light-v6.png`,
+`rgds-favlib-light-v6.png`):
+- the system chip on game tiles in a collection inherited `ink`, dark on the black chip (`#000000c0`): its text is now
+  a fixed light `#f3f2ee` in both variants (≥ 9:1 over any cover).
+- a system tile's short name was the system colour lightened by 0.45 on its own pale wash (1.2:1). Peel Light now
+  darkens it by 0.55 instead (its own `stile`): every system colour in `rnds/systems.cfg` is then ≥ 6.2:1 on its wash.
+  Peel (dark) keeps the lightened name (≥ 7.3:1 on its dark wash).
 
 ### 4.2 Type
 

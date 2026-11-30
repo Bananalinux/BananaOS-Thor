@@ -115,3 +115,9 @@ from the stock engine; `thor-settings-v4-stock-engine.png` is the same theme on 
 - `thor-lib-small-v5.png`: Thor, a 5-game library: the focused game's card fills the space under the grid
 - `thor-lib-onegame-v5.png`: Thor, a one-game library (the card grows to the screen)
 - `rgds-lib-big-v5.png`: RG DS Plus, the 31-game library
+
+
+## v6
+
+- `rgds-home-light-v6.png`: RG DS Plus 1024x768, Peel Light home: system tile names darkened on their pale wash (were 1.2:1, now >= 6.2:1; before: `rgds-home-light-v4.png`)
+- `rgds-favlib-light-v6.png`: RG DS Plus, Peel Light Favourites: the system chip (NDS) on the game tile in light ink on its black chip (was dark ink)

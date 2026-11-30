@@ -157,13 +157,13 @@ c "$A" perf performance
 [ "$(cat "$P/policy0/scaling_governor")" = performance ] || bad "HW_PERF_PERFORMANCE from hw.conf not used"
 
 # ---- sleep and resume ----
-c "$A" fan moderate; c "$A" leds rgb 0 255 0 140; temp "$A" 1 72000; sleep 0.4
+c "$A" fan moderate; c "$A" leds rgb 0 255 0 140; temp "$A" 1 66000; sleep 0.4
 c "$A" sleep
 [ "$(pwm "$A")" = 0 ] && [ "$(l1 "$A" l3 brightness)" = 0 ] || bad "sleep: fan $(pwm "$A"), led $(l1 "$A" l3 brightness)"
 sleep 0.6
-[ "$(pwm "$A")" = 0 ] || bad "asleep at 72 (under the guard's 70+... set at 70): $(pwm "$A")"
+[ "$(pwm "$A")" = 0 ] || bad "asleep at 66 (under the guard's 70): $(pwm "$A")"
 c "$A" resume; sleep 0.3
-[ "$(pwm "$A")" = 119 ] && [ "$(l1 "$A" l3 brightness)" = 140 ] && [ "$(l1 "$A" l3 multi_intensity)" = "0 255 0" ] ||
+[ "$(pwm "$A")" = 102 ] && [ "$(l1 "$A" l3 brightness)" = 140 ] && [ "$(l1 "$A" l3 multi_intensity)" = "0 255 0" ] ||
     bad "resume: fan $(pwm "$A"), led $(l1 "$A" l3 brightness) $(l1 "$A" l3 multi_intensity)"
 # told it sleeps but heating (the sleep failed): the guard gives the fan back, the lights stay dark
 temp "$A" 1 60000; sleep 0.3; c "$A" sleep; temp "$A" 1 80000; sleep 0.6
@@ -185,7 +185,7 @@ c "$W" sleep; sleep 0.2; a=$(st "$W" wakeups); sleep 2; b=$(st "$W" wakeups); c 
 [ $((b - a)) -le 1 ] || bad "asleep: $((b - a)) wake-ups in 2 s"
 N=$T/n; mk "$N"; rm -rf "$N/sys/class/hwmon"
 run "$N"; c "$N" leds rgb 0 0 255 64
-sleep 0.2; a=$(st "$N" wakeups); sleep 2; b=$(st "$W" wakeups); b=$(st "$N" wakeups)
+sleep 0.2; a=$(st "$N" wakeups); sleep 2; b=$(st "$N" wakeups)
 [ $((b - a)) -le 1 ] || bad "no fan, steady lights: $((b - a)) wake-ups in 2 s, want none"
 c "$N" fan quiet 2>/dev/null && bad "a fan profile taken with no fan"
 
@@ -207,6 +207,7 @@ hh leds-effect none; [ "$(st "$W" leds_effect)" = none ] || bad "handheld leds-e
 hh leds battery; [ "$(st "$W" leds_mode)" = battery ] && [ ! -f "$W/run/leds-battery.pid" ] || bad "handheld leds battery"
 hh leds off; [ "$(st "$W" leds_mode)" = off ] || bad "handheld leds off"
 hh sleep; [ "$(st "$W" asleep)" = 1 ] || bad "handheld sleep"
+printf 'leds = blue\nleds_level = high\nleds_effect = none\n' > "$W/data/settings.conf"
 hh boot; [ "$(st "$W" asleep)" = 0 ] && [ "$(st "$W" leds_mode)" = rgb ] || bad "handheld boot after sleep: asleep=$(st "$W" asleep) $(st "$W" leds_mode)"
 # the sleep hook straight to the daemon
 HK=$ROOT/system/rootfs/etc/banana/sleep.d/30-handheld

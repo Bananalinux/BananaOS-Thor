@@ -4,7 +4,8 @@
 # top output as the main one and has the second-screen rule; --keep-bottom powers the bottom output off; the outputs
 # are turned as hw.conf or the kernel says, and left to the compositor when neither does; SIGTERM reaches the program,
 # also when the launcher's whole process group gets it, and one that comes before the program is there ends the
-# compositor; --keyboard starts the keyboard on the bottom output. Needs sway and swaymsg; skipped otherwise.
+# compositor; --keyboard starts the keyboard on the bottom output. Needs sway and swaymsg; skipped otherwise. This is
+# run-wayland's sway (an image without banana-wl: BANANA_WL is pointed at nothing); banana-wl-test.sh tests banana-wl.
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 W=$HERE/rootfs/usr/libexec/banana/run-wayland
 for t in sway swaymsg; do command -v $t >/dev/null || { echo "run-wayland test skipped (no $t)"; exit 0; }; done
@@ -13,7 +14,7 @@ trap 'rm -rf "$T"' EXIT
 fail=0
 bad() { echo "FAIL run-wayland: $*"; fail=1; }
 run() {
-    env BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_HW_CONF="${HWCONF:-/nonexistent}" BANANA_WL_OUTPUTS="HEADLESS-1 HEADLESS-2" \
+    env BANANA_WL=/nonexistent BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_HW_CONF="${HWCONF:-/nonexistent}" BANANA_WL_OUTPUTS="HEADLESS-1 HEADLESS-2" \
         BANANA_FBCON_ROTATE="$T/fbcon-rotate" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop \
         sh "$W" "$@"
 }
@@ -79,7 +80,7 @@ printf '#!/bin/sh\ntrap "trap \\"\\" TERM; sleep 2; echo saved > %s/saved; exit 
     echo 'while kill -0 $PID 2>/dev/null; do wait $PID; RC=$?; done'
     echo "echo \"\$RC \$(cat '$T/saved' 2>/dev/null)\" > '$T/lrc'"
 } > "$T/launcher"
-( export BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_HW_CONF=/nonexistent BANANA_WL_OUTPUTS="HEADLESS-1 HEADLESS-2" \
+( export BANANA_WL=/nonexistent BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_HW_CONF=/nonexistent BANANA_WL_OUTPUTS="HEADLESS-1 HEADLESS-2" \
       WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop
   setsid sh "$T/launcher" ) &
 sleep 3

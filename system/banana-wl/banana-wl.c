@@ -1224,7 +1224,10 @@ static void spawn_program(struct server *s) {
 		wl_display_terminate(s->display);
 		return;
 	}
-	say("started %s (%d)", opt.argv[0], (int)s->child);
+	char cmd[256] = "";
+	for (char **a = opt.argv; *a && strlen(cmd) + strlen(*a) + 2 < sizeof cmd; a++)
+		strcat(strcat(cmd, a == opt.argv ? "" : " "), *a);
+	say("started %s (%d)", cmd, (int)s->child);
 }
 
 #if WLR_HAS_XWAYLAND

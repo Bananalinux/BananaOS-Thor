@@ -28,4 +28,12 @@ echo 'UI_SERVICE="sway.service bananasway.service"' > "${P}"
 N=/storage/.banana/bin/banana-ns
 "${N}" /usr/libexec/banana/rocknix-device >/dev/null 2>&1
 "${N}" /usr/libexec/banana/tune boot >/dev/null 2>&1
+# ROCKNIX's parts the menu doesn't use (banana-debloat: the boot's own part ran from banana-debloat.service): the card's
+# partition kept for the next boot's automount, and ROCKNIX's sway config without the bottom panel's on/rotate/off (it
+# was just written by 111-sway-init; sway starts after this script)
+D=/storage/.banana/bin/banana-debloat
+if [ -x "${D}" ]; then
+  "${D}" learn >/dev/null 2>&1
+  "${D}" sway >/dev/null 2>&1
+fi
 exit 0

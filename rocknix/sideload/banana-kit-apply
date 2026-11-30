@@ -47,6 +47,12 @@ n=$(grep -c 'touchscreen" map_to_output' "$SC" 2>/dev/null)
 if [ "${n:-0}" -ge 2 ]; then
     ln -sfn /dev/null "$C/system.d/sway-touch.service"
 fi
+# ROCKNIX's parts the menu doesn't use, left out while it is the frontend (banana-debloat; each boot, nothing kept)
+if [ -f "$K/banana-debloat" ] && [ -f "$K/banana-debloat.service" ]; then
+    put banana-debloat "$B/bin/banana-debloat" 0755
+    put banana-debloat.service "$C/system.d/banana-debloat.service" 0644
+    ln -sfn /storage/.config/system.d/banana-debloat.service "$C/system.d/rocknix.target.wants/banana-debloat.service"
+fi
 # the OLED panel guard (burn-in protection for both panels, rocknix/sideload/panel-guard.py), started at boot
 if [ -f "$K/panel-guard.py" ] && [ -f "$K/panel-guard.service" ]; then
     put panel-guard.py "$B/panel-guard.py" 0755

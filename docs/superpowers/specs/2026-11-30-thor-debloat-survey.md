@@ -1,6 +1,6 @@
 # AYN Thor: what ROCKNIX runs that BananaOS doesn't need (debloat survey)
 
-Date: 2026-11-30. Status: **survey only, nothing changed on the Thor**. Owner approval needed before any of it is built.
+Date: 2026-11-30. Status: survey; the owner's answers are in section 7, the build plan in docs/superpowers/plans/2026-11-30-thor-debloat-plan.md.
 Builds on: the 2026-11-29 survey (plan doc, memory `thor-survey-1129`) and `docs/THOR-STATUS.md`.
 
 Thor state when measured: ROCKNIX nightly 20261113 (kernel 7.2.0), sideload 0.5.3.4-sideload.202611301048, up 1 h 41 min,
@@ -222,3 +222,19 @@ Separately, **C1 (the menu's 26 fps at rest) is the largest single saving** and 
 - Banana-ui's own ~5 s start after sway isn't split here.
 - Observed for the coordinator, not part of this survey: the benchmark's Azahar (pid 173285) sat at ~2-4 % of a core
   for over 15 minutes (past its 225 s run time) while the queue waited behind it.
+
+## 7. Owner's answers (2026-11-30, through the coordinator)
+
+- Approach 1 approved: A1, A2, B1, B2, B3, B4, only while the overlay is active, EmulationStation's fallback untouched,
+  each reversible (built as `banana-debloat`, plan doc above). ROCKNIX's install statistics: **off** (A3).
+- avahi stays. SSH: password login kept, no change. Test leftovers: delete after listing the exact paths, nothing
+  another agent uses today. The menu's 26 fps at rest (C1): its own later task.
+
+## 8. Pre-update check for the ROCKNIX update (Phase 4)
+
+Before installing a newer ROCKNIX: `df -h /flash` and the new release's `SYSTEM` size. Today `/flash` is 2.0 GB with
+`SYSTEM` 1.56 GB + `KERNEL` 34 MB and **515 MB free**. Check how ROCKNIX's boot-time update writes the new `SYSTEM`
+(in place, or beside the old one first) and that it fits; if it doesn't, stop and ask the owner (options: an update
+path that removes the old file first, or a slimmer custom image, E1). Also check after the update: `banana-libcheck`
+passes, `banana-debloat status` (unit names it masks may change: touchkeyboard, rpcbind, rocknix-report-stats), the
+`99-input.rules` override still matches ROCKNIX's file, and the sway exec text `banana-debloat sway` looks for.

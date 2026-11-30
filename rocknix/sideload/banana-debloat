@@ -1,0 +1,130 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# What ROCKNIX runs for EmulationStation or for other handhelds and BananaOS's menu on the AYN Thor doesn't need, left
+# out while the menu is the frontend (the sideload's overlay mounted, ROCKNIX's banana.frontend not 0). EmulationStation's
+# boot gets ROCKNIX as it ships. Survey and the owner's choices: docs/superpowers/specs/2026-11-30-thor-debloat-survey.md.
+#   banana-debloat boot    banana-debloat.service, each boot before ROCKNIX's autostart: for this boot only (all in /run)
+#                          touchkeyboard (its keyboard is off; the menu starts wvkbd itself), rpcbind (NFS, unused, port
+#                          111 open), ROCKNIX's install statistics; ROCKNIX's 99-input.rules overridden so a virtual
+#                          keyboard (gptokeyb's at every game start and quit) no longer restarts input_sense; an empty
+#                          file over /usr/config/system-dirs.conf (automount no longer re-creates 145 ROM folders on the
+#                          card at every boot: 1.2 s). Not the menu: system.gamesdevice taken back when BananaOS set it
+#   banana-debloat learn   099-banana, after automount: the card's partition into ROCKNIX's system.gamesdevice, so the
+#                          next boot's automount mounts it at once instead of scanning ~120 partitions with blkid
+#                          (ROCKNIX falls back to the scan when that device isn't there)
+#   banana-debloat sway    099-banana, after ROCKNIX's 111-sway-init wrote /storage/.config/sway/config: its exec that
+#                          turns the bottom panel on, rotates it and turns it off (a second apart, for EmulationStation's
+#                          bottom app) becomes one static "output <bottom> transform 90"; start_banana.sh then doesn't
+#                          wait for it. 111-sway-init writes ROCKNIX's file again at every boot
+#   banana-debloat undo    all of it back now (uninstall)
+#   banana-debloat status
+# (host tests: ROCKNIX_SETTINGS, BANANA_MOUNTS, BANANA_DIR, BANANA_UDEV_RULES, BANANA_SYSTEM_DIRS, BANANA_DEBLOAT_RUN,
+# BANANA_SWAY_CONFIG)
+CFG=${ROCKNIX_SETTINGS:-/storage/.config/system/configs/system.cfg}
+MOUNTS=${BANANA_MOUNTS:-/proc/mounts}
+B=${BANANA_DIR:-/storage/.banana}
+RULES=${BANANA_UDEV_RULES:-/run/udev/rules.d}
+DIRS=${BANANA_SYSTEM_DIRS:-/usr/config/system-dirs.conf}
+RUN=${BANANA_DEBLOAT_RUN:-/run/banana-debloat}
+SWAYCFG=${BANANA_SWAY_CONFIG:-/storage/.config/sway/config}
+MARK=$B/gamesdevice.set
+UNITS="touchkeyboard.service rpcbind.socket rpcbind.service rocknix-report-stats.timer rocknix-report-stats.service"
+
+get() { sed -n "s/^$1=//p" "$CFG" 2>/dev/null | tail -n 1; }
+# set_ <key> <value> / del_ <key>: ROCKNIX's own functions (its lock) on the handheld, the file directly in the tests
+set_() {
+    if [ -n "$ROCKNIX_SETTINGS" ]; then { grep -v "^$1=" "$CFG" 2>/dev/null; echo "$1=$2"; } > "$CFG.new" && mv -f "$CFG.new" "$CFG"
+    else ( . /etc/profile.d/001-functions; set_setting "$1" "$2" ) >/dev/null 2>&1; fi
+}
+del_() {
+    if [ -n "$ROCKNIX_SETTINGS" ]; then grep -v "^$1=" "$CFG" > "$CFG.new" 2>/dev/null; mv -f "$CFG.new" "$CFG"
+    else ( . /etc/profile.d/001-functions; del_setting "$1" ) >/dev/null 2>&1; fi
+}
+mounted() { grep -q " $1 " "$MOUNTS" 2>/dev/null; }
+active() { mounted /run/banana-root && [ "$(get banana.frontend)" != 0 ]; }
+
+# system.gamesdevice out again, only when BananaOS put it there and it is still BananaOS's value
+forget() {
+    [ -f "$MARK" ] || return 0
+    [ "$(get system.gamesdevice)" = "$(cat "$MARK")" ] && del_ system.gamesdevice
+    rm -f "$MARK"
+}
+
+rule() {
+    cat <<'EOF'
+# BananaOS (sideload, banana-debloat): ROCKNIX's 99-input.rules for this boot, with virtual input devices left out.
+# gptokeyb makes a "Fake Keyboard" at every game start and removes it at the quit; each restarted input_sense (volume,
+# power and lid keys). Real devices, Bluetooth and uhid pads (InputPlumber's DualSense) still restart it.
+ACTION=="add|change|remove", SUBSYSTEM=="input", KERNEL=="event*", DEVPATH=="/devices/virtual/input/*", GOTO="banana_input_end"
+
+### Restart the volume service whenever a USB device is attached
+### or detached so brightness and volume work across connected
+### devices.
+
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", RUN+="/usr/bin/killall input_sense"
+ACTION=="remove", SUBSYSTEM=="input", KERNEL=="event*", RUN+="/usr/bin/killall input_sense"
+ACTION=="add|change", KERNEL=="hci*", RUN+="/usr/bin/killall input_sense"
+LABEL="banana_input_end"
+EOF
+}
+
+boot() {
+    if ! active; then forget; return 0; fi
+    rc=0
+    # shellcheck disable=SC2086
+    systemctl mask --runtime --now $UNITS >/dev/null 2>&1 || rc=1
+    mkdir -p "$RULES" && rule > "$RULES/99-input.rules.new" && mv -f "$RULES/99-input.rules.new" "$RULES/99-input.rules" || rc=1
+    udevadm control --reload >/dev/null 2>&1
+    if [ -f "$DIRS" ] && ! mounted "$DIRS"; then
+        mkdir -p "$RUN" && : > "$RUN/system-dirs.conf" && mount --bind "$RUN/system-dirs.conf" "$DIRS" || rc=1
+    fi
+    return $rc
+}
+
+learn() {
+    active || return 0
+    dev=$(awk '$2 == "/storage/games-external" { d = $1 } END { print d }' "$MOUNTS" 2>/dev/null)
+    case $dev in /dev/*) ;; *) return 0 ;; esac
+    [ "$(get system.gamesdevice)" = "$dev" ] && return 0
+    # the owner's own setting (not BananaOS's) stays as it is
+    [ -n "$(get system.gamesdevice)" ] && [ ! -f "$MARK" ] && return 0
+    set_ system.gamesdevice "$dev" && mkdir -p "$B" && echo "$dev" > "$MARK"
+}
+
+sway() {
+    active || return 0
+    [ -f "$SWAYCFG" ] || return 0
+    o=$(sed -n "s/^exec sh -c 'swaymsg output \([A-Za-z0-9-]*\) power on; sleep 1; swaymsg output \1 transform 90; sleep 1; swaymsg output \1 power off'\$/\1/p" "$SWAYCFG" | head -n 1)
+    [ -n "$o" ] || return 0
+    sed -e "/^output $o power off\$/d" \
+        -e "s/^exec sh -c 'swaymsg output $o power on; sleep 1; swaymsg output $o transform 90; sleep 1; swaymsg output $o power off'\$/output $o transform 90/" \
+        "$SWAYCFG" > "$SWAYCFG.new" && mv -f "$SWAYCFG.new" "$SWAYCFG"
+}
+
+undo() {
+    # shellcheck disable=SC2086
+    systemctl unmask --runtime $UNITS >/dev/null 2>&1
+    systemctl start rpcbind.socket rpcbind.service touchkeyboard.service >/dev/null 2>&1
+    rm -f "$RULES/99-input.rules"; udevadm control --reload >/dev/null 2>&1
+    mounted "$DIRS" && umount -l "$DIRS"
+    forget
+    return 0
+}
+
+status() {
+    echo "active: $(active && echo yes || echo no)"
+    for u in $UNITS; do echo "$u: $(systemctl is-enabled "$u" 2>/dev/null)"; done
+    echo "udev rule: $([ -f "$RULES/99-input.rules" ] && echo yes || echo no)"
+    echo "system-dirs covered: $(mounted "$DIRS" && echo yes || echo no)"
+    echo "system.gamesdevice: $(get system.gamesdevice)$([ -f "$MARK" ] && echo ' (BananaOS)')"
+    echo "sway exec rewritten: $(grep -q 'transform 90; sleep 1' "$SWAYCFG" 2>/dev/null && echo no || echo yes)"
+}
+
+case $1 in
+boot) boot ;;
+learn) learn ;;
+sway) sway ;;
+undo) undo ;;
+status) status ;;
+*) echo "banana-debloat boot|learn|sway|undo|status" >&2; exit 2 ;;
+esac

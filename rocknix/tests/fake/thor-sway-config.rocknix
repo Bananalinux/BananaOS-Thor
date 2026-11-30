@@ -1,0 +1,29 @@
+seat * hide_cursor 1000
+default_border none
+exec_always mako
+output DSI-2 transform 90
+swaybg_command -
+output DSI-2 allow_tearing yes
+output DSI-2 max_render_time off
+workspace 1 output DP-1 DSI-2
+for_window [app_id="emulationstation"] move output DP-1
+exec /usr/bin/output_monitor
+for_window [title=".*(Secondary|\[w2\]|Sub|Bottom|Screen 2|GamePad).*"] move window to output DSI-1
+for_window [title="RetroArch.*"] exec /usr/bin/vertical-check
+for_window [app_id="lowerdeck"] floating enable, fullscreen enable, move window to output DSI-1
+no_focus [app_id="lowerdeck"]
+exec_always swaymsg '[app_id="emulationstation"]' seat seat0 attach "0:0:wlr_virtual_keyboard_v1"
+exec_always swaymsg '[app_id="emulationstation"]' seat seat1 attach "0:0:wlr_virtual_keyboard_v1"
+output DSI-1 power off
+exec sh -c 'swaymsg output DSI-1 power on; sleep 1; swaymsg output DSI-1 transform 90; sleep 1; swaymsg output DSI-1 power off'
+for_window [title=".*(Secondary|\[w2\]|Sub|Bottom|Screen 2|GamePad).*"] output DSI-1 power on
+for_window [title=".*(Secondary|\[w2\]|Sub|Bottom|Screen 2|GamePad).*"] exec swaymsg input "0:0:bottom_touchscreen" events enabled
+for_window [app_id="emulationstation"] reload
+for_window [app_id="emulationstation"] exec "sleep 1 && swaymsg seat seat1 cursor press button1 && swaymsg seat seat1 cursor release button1"
+exec_always swaymsg '[app_id="emulationstation"]' focus output DSI-2, output DSI-1 power off
+exec_always swaymsg input "0:0:top_touchscreen" map_to_output DSI-2
+exec_always swaymsg input "0:0:bottom_touchscreen" map_to_output DSI-1
+exec_always swaymsg input "0:0:bottom_touchscreen" events disabled
+exec_always swaymsg '[app_id="emulationstation"]' seat seat1 attach "0:0:top_touchscreen"
+exec_always swaymsg '[app_id="emulationstation"]' seat seat1 attach "0:0:bottom_touchscreen"
+exec_always swaymsg '[app_id="emulationstation"]' seat seat1 attach "4660:22136:InputPlumber_Keyboard"

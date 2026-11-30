@@ -10,8 +10,20 @@ with `OUT=` in a scratch directory, docs/review/12-tests.md). New on-screen stri
 code, a new line in each `ui/assets/lang/*.tsv`). A string that has no translation yet must render as a whole English
 string, never as English with words swapped in (P-4).
 
-The design agent was not allowed to edit `ui/src`. E1 has a tested patch in `docs/design/patches/`. The other tasks
-are specs.
+The design agent was not allowed to edit `ui/src` (the permission system refused it). Three tasks have **tested
+patches** in `docs/design/patches/`, made and built in a private copy of the tree. They pass `git apply --check`
+together, in this order:
+
+| Patch | What | Verified |
+|---|---|---|
+| `E1-setx01-pc-touch.patch` | SETX-01: `touchPc`, plus the guard so no page falls through to the hidden list | headless taps before/after (below); `ui/tests/run.sh` |
+| `E2-grammar-b-home-empty.patch` | B on the tabs home (first game, then first tab), the Home tap/hold pill labels, per-collection empty text, Spanish lines for the new strings | `ui/tests/run.sh` |
+| `E4-settings-top-board.patch` | the Settings top screen's board: the group's rows and values beside a 760 dp help column (screen layout only) | renders `screens/thor-settings-v4.png`; Thor OLED too |
+
+`ui/tests/run.sh` with E1 + E2 applied ran in a private mount namespace with a tmpfs on `/run/banana` (review 12's
+advice). It failed the same 7 environmental cases as an untouched baseline run beside it (box-art status leaking
+between setup cases, OTA "nodns" through the proxy, the recorder socket); the baseline had one more (perf governor).
+There were no new failures. Re-run once E4 is on top. The other tasks are specs.
 
 ---
 
@@ -71,6 +83,11 @@ unchanged.
 checks the result against the table above. On the tabs home, B never returns "unused". The game panel's strings
 match `main.cpp`'s timing. `peel.json`'s hint bar works unchanged (it maps through the actions).
 
+## E2b. What the E2 patch does not cover yet
+
+Items 3-5 of E2 (the `search`/`settings`/`quick`/`options` actions, Start as the quick menu, the hint verbs) are still
+specs. Peel v4 sidesteps the tabs home entirely (`"home": null`), so on Peel B already leads home.
+
 ## E3. Touch targets and one-tap acting on the Thor (P-10, A-5, CORE-05)
 
 **Problem.** Settings rows are 96 px tall (5.8 mm), hint pills 72 px (4.4 mm), and tab labels ~3.6 x 1.8 mm. Rows act
@@ -120,6 +137,9 @@ with the right stick.
 **Acceptance.** With `settings.top: "board"`, `shot` on Display & sound, Network and System shows the value list and
 the preview. The top screen's lit area is at least 40 % of the 1920x1080 frame. Help text is the same size on every
 row.
+
+**Status:** the left column (values) is in `E4-settings-top-board.patch`. The right-hand live previews per row kind
+are still to do.
 
 ## E5. Steam / PC downloads: a real progress component and failure states (AUX-04, AUX-05, P-6)
 
@@ -231,14 +251,46 @@ theme, the AYN Thor's default" block (its black-corner and plate-pixel checks) t
 corner `#000000`, the accent ring's pixel at the selected tile, and Settings black. Keep Thor OLED and its variants
 in the gallery. **Do this after E1-E3**, so the default never shows a hint whose button does something else.
 
+
+## E15. The dock's app shortcuts (Peel v4)
+
+The owner's reference launchers put app shortcuts (Files, Store, Bshare, PC games, Settings) in a dock on the bottom
+screen. A theme can only map a tap to a button today (`onTap: "a"`). Add `onTap: "open:<system id>"` (and `"settings"`,
+`"search"`, `"quick"`), which opens that system's shelf or starts its app, as A on its home tile would. Peel's dock then
+gains a middle group of app icons (their system icons, 64 dp, in 112 dp targets) between the actions. **Acceptance:**
+a tap on the Files icon in Peel's dock opens Files from the home and from a library, and B returns where it was.
+
+## E16. Game description and logo art for the hero
+
+The hero has room for a 3-4 line description and a game logo (wheel/marquee art), which ES-DE-style scrapes provide
+(`<desc>`, `media/marquees/`, `media/wheel/`). Add hooks `game.desc` (plain text, first 400 characters) and
+`game.logo` (a path or ""). Peel shows the logo in place of the pixel title when there is one, and the description
+under the numbers (body 36, 3 lines, ellipsis). **Acceptance:** with a gamelist `<desc>` and a marquee PNG in the
+fixture, `shot` shows both, and a game without them looks as it does now.
+
+## E17. Horizontal paging with a peek
+
+The reference launchers page their grid sideways with the next column peeking in. Add `scrollMode: "page"` for
+`direction: "grid"` lists with `flow: "columns"`: items fill top-to-bottom then left-to-right, ←→ move a column, and
+the list scrolls a page of columns at a time showing 64 dp of the next. **Acceptance:** Peel's grid with
+`flow: "columns"` shows 4 x 3 plus a 64 dp peek, and R2 pages.
+
+## E18. Backdrops made small
+
+The softened full-screen cover (Peel's game hero, Thor OLED's light) is fitted and blurred at full panel size and
+then uploaded, which costs the one 75-120 ms frame per move in the v4 bench. For an image with `blur` ≥ 16 units, fit
+and blur at a quarter of the size and draw it scaled (bilinear). It is blurred anyway, so it looks the same.
+**Acceptance:** `bench 120 10 right` on Peel's library: worst frame under 33 ms, p95 under 10 ms, and a pixel
+difference against the full-size path under 2 % mean.
+
 ---
 
 ### Known limits Peel works around today (no engine change needed to ship it)
 
 | Limit | Peel's workaround |
 |---|---|
-| Input steps are static | The grid is fixed at 3 columns on every screen (`up: prev:3`) |
+| Input steps are static | The grid is fixed at 4 columns on every screen (`up: prev:4`) |
 | No idle hook | Dims at the first minute tick after 20 s via `moved`/`entered` |
-| No video in the schema | Screenshot only |
+| No video in the schema | Screenshot only (full-bleed in v4) |
 | No progress hook in the library | Progress is shown only in the engine's PC sheet (as a % today) |
 | Settings top is engine-drawn | Peel supplies colours, glyphs and the status line only |

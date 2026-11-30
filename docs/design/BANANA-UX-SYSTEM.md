@@ -17,6 +17,51 @@ who build banana-ui and for theme authors.
 
 ---
 
+## 0. Current state (v4) at a glance
+
+| | |
+|---|---|
+| Home (systems) | ![](screens/thor-home-v4.png) |
+| A system's games, focused game with media | ![](screens/thor-lib-v4.png) |
+| The same, a game with no media | ![](screens/thor-noart-v4.png) |
+| Settings (with E4's board) | ![](screens/thor-settings-v4.png) |
+| RG DS Plus home | ![](screens/rgds-home-v4.png) |
+
+**v4 layout** (from the owner's reference photos of dual-screen launchers, in BananaOS's own style, nothing copied):
+- **Top = hero.** The focused item's art fills the screen. For a game that is its screenshot, else its cover blown up
+  and softened, else a generated backdrop: the system's colour under one fixed gradient and Banana's pixel pattern.
+  A scrim from the left carries the words: system eyebrow, the name huge in the pixel face, a line of numbers, and the
+  actions as capsules ("A Play" in the accent, "Y Favourite"). The cover stands on the right in its own shape. With no
+  cover, a cartridge in the system's colour stands there, so the screen never has a dead black field. A slim nav at
+  the top left (banana · Home › System), and a status pill at the top right (Wi-Fi, battery, clock) on a dark capsule.
+- **Bottom = control.** An edge-to-edge grid of square tiles, 4 x 3 (280 dp on the Thor's 1240 dp, centred at 4:3).
+  Game tiles: the art fills the square, a "NEW" chip on an unplayed game, the heart on a favourite, the system's chip
+  in a collection. System tiles: neon-outlined in the system's own colour, its pixel icon, its short name in the pixel
+  face. The focused tile has the banana-yellow ring **with a soft glow, the one glow in the system**. At the foot is
+  the **dock**: a rail of touch targets in the same grammar (library: B Back, L ‹, R ›, Y ♥, X options, **A Play**;
+  home: Start Settings, Select 🔍, X Resume, **A Open**).
+- **IA change, no engine work needed.** Peel takes away Thor OLED's `"home": "tabs"` (`"home": null`). The Thor gets
+  the systems home: Files, Bshare, Favourites, Recent (and the Store once installed) are tiles there, and B leads back
+  to it from every library. That fixes UX-MAP P-3 (no exit, apps buried in an "Apps" tab) with the engine as it is.
+  The tabs home stays available to Thor OLED.
+- **Balance** ("complete, not cluttered"): two type sizes per region (a pixel-face name, Inter 30-36 for the rest), a
+  strict grid, no free-floating decoration. The only ornaments are the pixel pattern at 5 % and the ring's glow.
+
+**Implementation status**
+
+| Item | State |
+|---|---|
+| Peel v4 theme (`peel.json`, `peel/`), Peel Light | shipped in the theme folder, schema-valid, rendered |
+| E1 SETX-01 touch fall-through | **tested patch** `patches/E1-setx01-pc-touch.patch` |
+| E2 (part) B on the tabs home, Home tap/hold labels, per-collection empty text (+ es lines) | **tested patch** `patches/E2-grammar-b-home-empty.patch` |
+| E4 Settings top board (the group's values beside the help) | **tested patch** `patches/E4-settings-top-board.patch` (renders above) |
+| Applying them to `ui/src` | not done by the design agent: the permission system refused edits to ui/src (the brief forbade it, and a relayed message is not the user's consent). Apply in order E1, E2, E4 (`git apply`; all three pass `--check` together) |
+| `ui/tests/run.sh` with E1 + E2 | run in a private mount namespace (tmpfs on /run/banana): the same 7 failures as the untouched baseline, all environmental (box-art status leak between cases, OTA through the proxy, the recorder socket); the baseline had one more (perf governor). No new failures |
+| Peel as the Thor's default | E14 (one line in `settings_defaults.cpp` + the run.sh checks); not applied |
+
+
+---
+
 ## 1. Principles
 
 1. **The top screen shows, the bottom screen controls.** The top screen carries the thing you are deciding about:
@@ -30,8 +75,9 @@ who build banana-ui and for theme authors.
 3. **One button grammar.** A confirms, B goes back, X opens the focused thing's options, Y searches or filters, L/R
    change tab, Start is the quick menu, Home belongs to the system. The same button never means two different things
    in two views (UX-MAP §3.3 lists 7 meanings for X and Y today). B always leads out: there is no dead end.
-4. **Cover art first, chrome last.** The game's own art and media carry the colour. The UI is true black, graphite
-   steps and one accent. No gradients for decoration, no shadows on surfaces, no glow.
+4. **Cover art first, chrome last.** The game's own art and media carry the colour: full-bleed on the top screen,
+   filling the tiles on the bottom. The UI is true black, graphite steps and one accent. No decorative gradients and
+   no shadows on surfaces. The focus ring's soft glow is the one glow.
 5. **Focus is the signature.** One focus ring in the accent (banana yellow by default) marks where you are on every
    screen. It is the brightest thing that moves, and it never pulses.
 6. **OLED-honest.** Pixels that don't carry information are off (#000). Persistent chrome is dimmed and drifts. After
@@ -222,10 +268,11 @@ the theme. CJK falls back to the engine's fusion-pixel face for zh-cn.
 - Bottom-screen zones (dp from the top): tab bar 16-128 · content 152-896 · focused-name band 896-944 · hint bar
   944-1056.
 - Top-screen zones: status line 24-88 · content 176-1000.
-- Cover grid: **3 columns of 340 dp cells**, gap 32, 2 rows visible. That is 2x the area of v1's 248 dp tiles and
-  fills 1084 of the bottom's 1144 usable dp. A cover keeps its own aspect (`item.artAspect`, clamped 0.6-1.6) and
-  stands on the cell's floor. Three columns on every screen, because the theme's input step is static (`up: prev:3`,
-  E8).
+- Grid (v4): **4 x 3 square tiles of min(280, (DW - 96) / 4) dp**, gap 16, edge to edge from y 24 to 896. Art
+  fills the square (a cover crop). The hero on the top screen shows the cover in its own aspect. Four columns on every
+  screen, because the theme's input step is static (`up: prev:4`, E8). v3 used 3 x 340 cells in the cover's aspect;
+  v4 trades aspect for density, as the owner asked ("use up any free space").
+- Dock: a 144 dp rail from y 920, with 80 dp capsules in 112 dp hit boxes.
 - Home systems grid (boards without the Thor's tabs home): 5 columns of 232 dp (200 on the Thor's bottom).
 
 ### 4.4 Radius and elevation
@@ -409,6 +456,25 @@ on a busier host, so compare rows within this table. The worst frames are the mo
 1920x1080 top (new cover, blurred light, text). The remaining lever is the blurred backdrop, which is decoded off the
 main thread (the worker's 220 ms) but composited at full size. On the Thor's A510 cores, add the PanelFit blit
 (UX-MAP 7.2).
+
+### v4 (full-bleed hero, 4 x 3 grid, dock)
+
+Same bench and host, Peel v4 vs Thor OLED (tabs home) in the same session:
+
+| | Avg | p95 | Worst | > 16.7 ms | Redrawn |
+|---|---|---|---|---|---|
+| Thor OLED, tabs home | 1.31 ms | 6.4 ms | 16.6 ms | 0 | 7.4 % |
+| Peel v4 first cut, home | 4.41-4.68 ms | 39-44 ms | 94-96 ms | 7 | 8.3 % |
+| **Peel v4, home** | **2.27-2.31 ms** | **10.7-11.3 ms** | 76-85 ms | 1 | 8.3 % |
+| **Peel v4, library** | **2.27-2.42 ms** | **13.2-14.0 ms** | 94-101 ms | 2 | 5.7 % |
+
+What the A/B runs found (`bench` on variants of the theme): a full-screen gradient whose colours follow the system is
+remade on every move (home 4.4 → 1.9 ms without it). It became a solid tint under one fixed gradient, which is made
+once. The tinted pattern and the cover's blurred shadow cost about 1 ms each: the pattern is now untinted (cached
+once) and the shadow a hard 16 dp offset. The one long frame per run is the first frame after the full-screen
+softened cover arrives from the picture worker. ENGINE-CHANGES E18 asks for those backdrops to be made at quarter
+size and drawn scaled (they are blurred anyway). Peel v4 averages under a third of the 8 ms target; its p95 is about
+2x Thor OLED's.
 
 ## 8. OLED burn-in policy (measured)
 

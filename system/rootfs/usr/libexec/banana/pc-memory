@@ -9,8 +9,9 @@
 #                               for the game's length (HW_PC_ZRAM), the services in HW_PC_STOP stopped when nobody uses
 #                               them, KSM's daemon on for a game that asked for merging, and the guard started
 #   pc-memory off [exit status] (run-pc, after) all of it back as it was; the guard writes its record
-#   pc-memory env <profile>     shell lines for Wine's environment (pc-games evals them): what DXVK reports as video
-#                               memory, scaled to the RAM (profile auto | tight | off; the .pc's "mem" key)
+#   pc-memory env <profile> [dxvk.conf]  shell lines for Wine's environment (pc-games evals them): what DXVK reports as
+#                               video memory, scaled to the RAM (profile auto | tight | off; the .pc's "mem" key); a
+#                               key the game's own dxvk.conf sets is left to it
 #   pc-memory vram <profile>    the video memory the game is told of, in MB (0: not capped)
 #   pc-memory exec-ksm <cmd...> run <cmd> with KSM merging on for all its memory and its children's (prctl
 #                               PR_SET_MEMORY_MERGE, Linux 6.4 on; kept across exec since 6.7); without it, just <cmd>
@@ -21,7 +22,9 @@
 #   pc-memory report            the games' records: name, date, RAM, peak used, peak swap, the game's peak, PSI, verdict
 #   pc-memory guard <name>      (internal: the watcher on/off start and stop)
 # (host tests: BANANA_SYS, BANANA_PROC, BANANA_RUN, BANANA_DATA, BANANA_PC, BANANA_HW_CONF, BANANA_LIBEXEC,
-# BANANA_PC_MEM_TICK for the guard's period in seconds)
+# BANANA_PC_MEM_TICK for the guard's period in seconds, BANANA_PC_ZRAM_RETRY for the seconds between tries at taking a
+# game's zram away, BANANA_BIN for stand-ins of the commands that touch the real swap: with BANANA_SYS set, they never
+# run, and only a stand-in there does)
 SYS=${BANANA_SYS:-/sys}
 PROC=${BANANA_PROC:-/proc}
 RUN=${BANANA_RUN:-/run/banana}
@@ -33,6 +36,9 @@ TSV=$DATA/pc-memory.tsv
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 put() { [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
 num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+# x <command...>: a command that acts on the real swap (mkswap, swapon, swapoff, timeout around them); with BANANA_SYS
+# (the host tests) only BANANA_BIN's stand-in for it, or nothing
+x() { if [ -z "$BANANA_SYS" ]; then "$@"; elif [ -n "$BANANA_BIN" ] && [ -x "$BANANA_BIN/$1" ]; then c=$1; shift; "$BANANA_BIN/$c" "$@"; fi; }
 say() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null; }
 # a /proc/meminfo field in MB
 mi() { sed -n "s/^$1: *\([0-9]*\) kB/\1/p" "$PROC/meminfo" 2>/dev/null | awk '{ printf "%d", $1 / 1024 }'; }
@@ -83,11 +89,29 @@ envlines() {
     # half the RAM (a hard limit: an allocation past it fails, and with it the game, instead of swapping; it also
     # lowers the budget DXGI reports to D3D12 and recent D3D11 engines), Box64 drops recompiled blocks not run lately
     [ "$p" = tight ] && c="$c;dxvk.trackPipelineLifetime=True"
+    # the game's own dxvk.conf (its folder's, or DXVK_CONFIG_FILE's: pc-games passes it) wins (PM-10): DXVK reads
+    # DXVK_CONFIG after it, so a key of ours would silently replace the owner's, e.g. dxgi.maxDeviceMemory = 4096 set
+    # for a game that won't start under 4 GB. Each key the file sets (in any [section]) is left out of ours
+    own=
+    if [ -n "$2" ] && [ -r "$2" ]; then
+        set -- $(sed -n 's/^[[:space:]]*\([A-Za-z0-9_]*\.[A-Za-z0-9_.]*\)[[:space:]]*=.*/\1/p' "$2" 2>/dev/null)
+        k=$c; c=
+        for kv in $(echo "$k" | tr ';' ' '); do
+            case " $* " in *" ${kv%%=*} "*) own="$own ${kv%%=*}" ;; *) c="${c:+$c;}$kv" ;; esac
+        done
+        # (what the game is told of, for the log and wined3d: the file's own figure)
+        case " $* " in *" dxgi.maxDeviceMemory "*)
+            m=$(sed -n 's/^[[:space:]]*dxgi\.maxDeviceMemory[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$2" | tail -n 1)
+            num "$m" && mb=$m ;;
+        esac
+    fi
     # (DXVK reads DXVK_CONFIG after its dxvk.conf, and a later entry wins: what is already in DXVK_CONFIG, the game's or
     # another part's, goes after ours and wins over it)
     # (single-quoted for pc-games' eval: a quote in what was there before closed, escaped and reopened)
     x=$(printf '%s' "$DXVK_CONFIG" | sed "s/'/'\\\\''/g")
-    echo "export DXVK_CONFIG='$c${x:+;$x}'"
+    c=$c${c:+${x:+;}}$x
+    [ -n "$c" ] && echo "export DXVK_CONFIG='$c'"
+    [ -n "$own" ] && echo "export BANANA_PC_MEM_OWN='${own# }'"
     echo "export BANANA_PC_VRAM_MB=$mb"
     if [ "$p" = tight ]; then
         echo "export heap_memory_percent=\${heap_memory_percent:-0.5}"
@@ -129,6 +153,11 @@ gamemem() {
 }
 guard() {
     name=$1 owner=$2
+    # (in a session of its own, PM-12: the menu's Quit TERMs run-pc's process group, and a guard in it wrote its record
+    # before "off" had written the exit status. Its pid written by itself: setsid forks when its caller leads a group)
+    echo $$ > "$ST/guard.pid"
+    # (an "off" that has come and gone meanwhile, a game that ended at once: nothing to watch)
+    [ -f "$ST/on" ] || { rm -f "$ST/guard.pid"; return 0; }
     tick=${BANANA_PC_MEM_TICK:-2}
     warn=${HW_PC_GUARD:-10}; num "$warn" || warn=10
     # (the control group: /proc/self/cgroup's "0::/path"; the root is everything, not the game)
@@ -222,6 +251,9 @@ on() {
     # services nobody is using right now, stopped for the game's length (HW_PC_STOP: share, ssh): file sharing when no
     # computer is connected to it, SSH when no session is open and USB debugging isn't up
     : > "$ST/stopped"
+    # (PM-15: on a systemd profile, ROCKNIX's, "share down" and "ssh down" switch the service off in its own settings,
+    # which last: a power loss mid-game would leave the owner's sharing or SSH off for good. Never stopped there)
+    [ "$HW_SERVICES" = systemd ] && HW_PC_STOP=
     for s in $HW_PC_STOP; do
         case $s in
         share) running ksmbd.mountd && ! connected 01BD && echo share >> "$ST/stopped" ;;
@@ -243,9 +275,10 @@ on() {
     fi
     # the guard (HW_PC_GUARD=off: none)
     if [ "$HW_PC_GUARD" != off ] && [ -r "$PROC/pressure/memory" ]; then
-        rm -f "$ST/rc"
-        "$0" guard "$name" "$PPID" </dev/null >/dev/null 2>&1 &
-        echo $! > "$ST/guard.pid"
+        rm -f "$ST/rc" "$ST/guard.pid"
+        : > "$ST/guard.want"
+        if command -v setsid >/dev/null 2>&1; then setsid "$0" guard "$name" "$PPID" </dev/null >/dev/null 2>&1 &
+        else "$0" guard "$name" "$PPID" </dev/null >/dev/null 2>&1 & fi
     fi
     say "$name: memory mode on (RAM $(ram_mb) MB, $(mi MemAvailable) MB available)"
     return 0
@@ -255,7 +288,12 @@ off() {
     [ -f "$ST/on" ] || return 0
     name=$(cat "$ST/on")
     [ -n "$1" ] && echo "$1" > "$ST/rc"
-    if [ -f "$ST/guard.pid" ]; then
+    # (a game that ended at once: its guard, just started, may not have written its pid yet; a second at most)
+    if [ -f "$ST/guard.want" ]; then
+        i=0; while [ ! -s "$ST/guard.pid" ] && [ $i -lt 10 ]; do sleep 0.1; i=$((i + 1)); done
+        rm -f "$ST/guard.want"
+    fi
+    if [ -s "$ST/guard.pid" ]; then
         g=$(cat "$ST/guard.pid")
         kill "$g" 2>/dev/null
         # (its record written before the next game's guard starts: at most a second or two)

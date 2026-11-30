@@ -1,0 +1,161 @@
+From 46cb5b6af2c77b8b277b26a10f2350b4d512c1d9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:51:35 +0000
+Subject: [PATCH] BR-04: legal-info: Banana's licence for its local packages,
+ OpenABL's licence texts
+
+"make legal-info-thor" stopped on banana-ui (LICENSE_FILES = ../LICENSE,
+which for a local package is output/<board>/build/LICENSE), bananad and
+banana-wl had no licence file, OpenABL's GPL binary was declared "see
+https://..." with no licence texts, and rocknix-extra-firmware's
+proprietary blobs were left redistributable.
+
+- banana-ui, bananad, banana-wl: LICENSE_FILES = LICENSE, with a
+  POST_RSYNC hook copying the repository's MIT LICENSE into the build copy
+  (verify-06.md: banana-wl too)
+- openabl: OPENABL_LICENSE (GPL-3.0+ with linking exception and the
+  others LICENSES.md lists) and LICENSE_FILES = LICENSE LICENSES.md, from
+  the release archive; openabl.hash gets their two sha256 lines (computed
+  here from the archive, whose own hash matched), else legal-info prints
+  "No hash found for LICENSE"
+- rocknix-extra-firmware: REDISTRIBUTE = NO
+- THIRD_PARTY.md: an OpenABL row (licence; the tag archive lacks what
+  its fetch.sh pulls)
+
+NOT done (verify-06.md's correction): OPENABL_ACTUAL_SOURCE_SITE/_TARBALL
+for the v1.2 tag archive, which legal-info should save as the GPL source.
+It needs a "v1.2.tar.gz" line in openabl.hash, and the archive
+(github.com/OpenHandheldCollective/OpenABL/archive/refs/tags/v1.2.tar.gz)
+was refused by this session's proxy (403); without the line legal-info
+stops with "No hash found". Also left as is: thor-gpu-firmware's
+REDISTRIBUTE = NO (the review's optional YES would copy the whole
+linux-firmware tarball into legal-info; LICENSE.qcom is saved either way).
+
+Tested with Buildroot 2026.02.3 (O= a scratch dir, banana_thor_defconfig):
+banana-ui-legal-info fails before ("banana-ui-legal-info] Error 1"), and
+banana-ui-, bananad-, banana-wl- and openabl-legal-info pass after, with
+the licence files in legal-info/licenses/ and the manifest rows filled.
+A full make legal-info-thor needs every source downloaded (not run).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ THIRD_PARTY.md                                            | 1 +
+ buildroot/package/banana-ui/banana-ui.mk                  | 8 +++++++-
+ buildroot/package/banana-wl/banana-wl.mk                  | 6 ++++++
+ buildroot/package/bananad/bananad.mk                      | 6 ++++++
+ buildroot/package/openabl/openabl.hash                    | 3 +++
+ buildroot/package/openabl/openabl.mk                      | 8 ++++++--
+ .../rocknix-extra-firmware/rocknix-extra-firmware.mk      | 2 ++
+ 7 files changed, 31 insertions(+), 3 deletions(-)
+
+diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
+index 46ca3a2..a9e99f7 100644
+--- a/THIRD_PARTY.md
++++ b/THIRD_PARTY.md
+@@ -22,6 +22,7 @@ Banana's own code (ui/src, system/, buildroot/package, tools/) is under the MIT
+ | The AYN Thor's kernel patches beyond ROCKNIX's, Mesa's Turnip for Buildroot, the alsa-ucm-conf package, the AudioReach module order (usr/libexec/banana/qcom-audio) | buildroot/board/thor/linux-patches-banana, buildroot/buildroot-patches, buildroot/package/alsa-ucm-conf | [Banana Pocket](https://github.com/jesussaves-dev/Banana-Pocket) at 2f4da8bf | kernel patches GPL-2.0; the rest MIT |
+ | ROCKNIX joypad driver | buildroot/board/rgds/kernel/rocknix-* | [hackbar/rocknix-joypad](https://github.com/hackbar/rocknix-joypad) | GPL-2.0-or-later |
+ | RK3568 TF-A (BL31) | buildroot/board/rgds/rkbin | [rockchip-linux/rkbin](https://github.com/rockchip-linux/rkbin) | Rockchip's binary license (rkbin/LICENSE) |
++| OpenABL (the AYN Thor's bootloader, on the boot partition to flash: abl_signed-SM8550.elf) | buildroot/package/openabl (the v1.2 release archive) | [OpenHandheldCollective/OpenABL](https://github.com/OpenHandheldCollective/OpenABL) v1.2 | GPL-3.0-or-later with a linking exception (LICENSE, LICENSES.md in the archive; the exception "still requires its source"). Its source is the project's v1.2 tag; its build also fetches Qualcomm's LinuxLoader, edk2 and BoringSSL (OpenABL's Scripts/fetch.sh), which the tag archive doesn't hold |
+ | Nintendo DS cheat files (Action Replay codes, for BananaDS) | buildroot/package/libretro-cheats-nds (tarball) | [libretro/libretro-database](https://github.com/libretro/libretro-database) cht/Nintendo - Nintendo DS at 12c21cf | CC BY-SA 4.0 |
+ 
+ Bshare (`ui/src/bshare.cpp`, `ui/src/settings_bshare.cpp`) is Banana's own code: it speaks the open protocol of
+diff --git a/buildroot/package/banana-ui/banana-ui.mk b/buildroot/package/banana-ui/banana-ui.mk
+index 5c41c0e..6c4ff71 100644
+--- a/buildroot/package/banana-ui/banana-ui.mk
++++ b/buildroot/package/banana-ui/banana-ui.mk
+@@ -8,7 +8,13 @@ BANANA_UI_VERSION = local
+ BANANA_UI_SITE = $(BR2_EXTERNAL_BANANA_PATH)/../ui
+ BANANA_UI_SITE_METHOD = local
+ BANANA_UI_LICENSE = MIT
+-BANANA_UI_LICENSE_FILES = ../LICENSE
++# (the repository's licence, copied into the build's copy of ui/: "../LICENSE" there is output/<board>/build/LICENSE,
++# which doesn't exist, and legal-info stopped on it)
++BANANA_UI_LICENSE_FILES = LICENSE
++define BANANA_UI_COPY_LICENSE
++	cp $(BR2_EXTERNAL_BANANA_PATH)/../LICENSE $(@D)/LICENSE
++endef
++BANANA_UI_POST_RSYNC_HOOKS += BANANA_UI_COPY_LICENSE
+ BANANA_UI_DEPENDENCIES = freetype libdrm alsa-lib zlib host-pkgconf libcurl openssl libssh2 libsmb2
+ 
+ define BANANA_UI_BUILD_CMDS
+diff --git a/buildroot/package/banana-wl/banana-wl.mk b/buildroot/package/banana-wl/banana-wl.mk
+index eaef139..dea99e7 100644
+--- a/buildroot/package/banana-wl/banana-wl.mk
++++ b/buildroot/package/banana-wl/banana-wl.mk
+@@ -11,6 +11,12 @@ BANANA_WL_VERSION = local
+ BANANA_WL_SITE = $(BR2_EXTERNAL_BANANA_PATH)/../system/banana-wl
+ BANANA_WL_SITE_METHOD = local
+ BANANA_WL_LICENSE = MIT
++# (the repository's licence, copied into the build's copy)
++BANANA_WL_LICENSE_FILES = LICENSE
++define BANANA_WL_COPY_LICENSE
++	cp $(BR2_EXTERNAL_BANANA_PATH)/../LICENSE $(@D)/LICENSE
++endef
++BANANA_WL_POST_RSYNC_HOOKS += BANANA_WL_COPY_LICENSE
+ BANANA_WL_DEPENDENCIES = host-pkgconf host-wayland wlroots wayland wayland-protocols libxkbcommon libinput libdrm pixman
+ 
+ ifeq ($(BR2_PACKAGE_WLROOTS_XWAYLAND),y)
+diff --git a/buildroot/package/bananad/bananad.mk b/buildroot/package/bananad/bananad.mk
+index b2c9d04..500ba84 100644
+--- a/buildroot/package/bananad/bananad.mk
++++ b/buildroot/package/bananad/bananad.mk
+@@ -8,6 +8,12 @@ BANANAD_VERSION = local
+ BANANAD_SITE = $(BR2_EXTERNAL_BANANA_PATH)/../system/bananad
+ BANANAD_SITE_METHOD = local
+ BANANAD_LICENSE = MIT
++# (the repository's licence, copied into the build's copy)
++BANANAD_LICENSE_FILES = LICENSE
++define BANANAD_COPY_LICENSE
++	cp $(BR2_EXTERNAL_BANANA_PATH)/../LICENSE $(@D)/LICENSE
++endef
++BANANAD_POST_RSYNC_HOOKS += BANANAD_COPY_LICENSE
+ 
+ define BANANAD_BUILD_CMDS
+ 	$(TARGET_MAKE_ENV) $(MAKE) -B -C $(@D) CC="$(TARGET_CC)" CFLAGS="$(TARGET_CFLAGS)" LDFLAGS="$(TARGET_LDFLAGS)"
+diff --git a/buildroot/package/openabl/openabl.hash b/buildroot/package/openabl/openabl.hash
+index 0c7d09b..66c0a58 100644
+--- a/buildroot/package/openabl/openabl.hash
++++ b/buildroot/package/openabl/openabl.hash
+@@ -1,2 +1,5 @@
+ # from ROCKNIX's projects/ROCKNIX/packages/tools/openabl/package.mk
+ sha256  28cb97d1b387f28ddba28ed57fdc7d8b1c2ac2cdcd26af9c672620d41abddd4f  openabl-v1.2.tar.gz
++# the licence texts in the release archive (OPENABL_LICENSE_FILES), computed locally from it
++sha256  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  LICENSE
++sha256  16c38dbe34ca7f997987d1640ee458eb229f78955e2ed370f7a4c7ea986e368c  LICENSES.md
+diff --git a/buildroot/package/openabl/openabl.mk b/buildroot/package/openabl/openabl.mk
+index 809160d..cbf6c36 100644
+--- a/buildroot/package/openabl/openabl.mk
++++ b/buildroot/package/openabl/openabl.mk
+@@ -8,8 +8,12 @@
+ OPENABL_VERSION = 1.2
+ OPENABL_SOURCE = openabl-v$(OPENABL_VERSION).tar.gz
+ OPENABL_SITE = https://github.com/OpenHandheldCollective/OpenABL/releases/download/v$(OPENABL_VERSION)
+-# (the release archive is binaries; its sources and licence are in the project's repository)
+-OPENABL_LICENSE = see https://github.com/OpenHandheldCollective/OpenABL
++# (the release archive is binaries, with the project's licence texts: GPL-3.0-or-later with a linking exception for
++# OpenABL itself, the rest for what it is built from, LICENSES.md says which. Its source is the project's tag archive,
++# which legal-info should save in its place: OPENABL_ACTUAL_SOURCE_SITE/_TARBALL with a "v1.2.tar.gz" line in
++# openabl.hash, not added yet: see docs/review/patches/INDEX.md, BR-04)
++OPENABL_LICENSE = GPL-3.0+ (with linking exception), BSD-2-Clause-Patent, BSD-2-Clause, Apache-2.0, MIT, OFL-1.1
++OPENABL_LICENSE_FILES = LICENSE LICENSES.md
+ OPENABL_INSTALL_TARGET = NO
+ OPENABL_INSTALL_IMAGES = YES
+ 
+diff --git a/buildroot/package/rocknix-extra-firmware/rocknix-extra-firmware.mk b/buildroot/package/rocknix-extra-firmware/rocknix-extra-firmware.mk
+index ef6d36e..1a469b4 100644
+--- a/buildroot/package/rocknix-extra-firmware/rocknix-extra-firmware.mk
++++ b/buildroot/package/rocknix-extra-firmware/rocknix-extra-firmware.mk
+@@ -18,6 +18,8 @@ ROCKNIX_EXTRA_FIRMWARE_SITE = https://github.com/ROCKNIX/extra-firmware/archive
+ ROCKNIX_EXTRA_FIRMWARE_SOURCE = $(ROCKNIX_EXTRA_FIRMWARE_VERSION).tar.gz
+ endif
+ ROCKNIX_EXTRA_FIRMWARE_LICENSE = PROPRIETARY
++# (blobs from AYN's Android, with no licence text that allows passing them on: legal-info doesn't copy them)
++ROCKNIX_EXTRA_FIRMWARE_REDISTRIBUTE = NO
+ 
+ ifeq ($(call qstrip,$(BR2_ROOTFS_POST_SCRIPT_ARGS)),thor)
+ # The AYN Thor's (ROCKNIX's SM8550 folder, the paths its device tree names): the audio DSP's firmware and its
+-- 
+2.43.0
+

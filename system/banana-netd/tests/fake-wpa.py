@@ -9,6 +9,10 @@
 # gets SSID-TEMP-DISABLED reason=WRONG_KEY, an access point gone from the file disconnects (reason=4).
 # Every request goes to $FAKE_WPA_LOG, SET_NETWORK's ssid as the bytes it decoded to (hex), psk values hidden.
 # $FAKE_IP_FILE (written by the fake udhcpc): its address goes in STATUS's ip_address, as the real one reads wlan0's.
+# $FAKE_WPA_START_DELAY_FILE, when it exists: the seconds before it opens its socket (else $FAKE_WPA_START_DELAY).
+# Test-only requests: REINIT (re-creates its control socket at the same path, as wpas_ctrl_iface_reinit does after a
+# send to a monitor fails with ENOBUFS/EAGAIN: monitors still connected to the old one get nothing more), DETACHALL
+# (drops every monitor without a word, as after more than 10 failed sends).
 import os, select, signal, socket, sys, time
 
 args = sys.argv[1:]
@@ -28,7 +32,8 @@ try:
     os.unlink(path)
 except FileNotFoundError:
     pass
-time.sleep(float(os.environ.get('FAKE_WPA_START_DELAY', '0.1')))     # a real one takes a moment to open it
+_df = os.environ.get('FAKE_WPA_START_DELAY_FILE', '')
+time.sleep(float(open(_df).read()) if _df and os.path.exists(_df) else float(os.environ.get('FAKE_WPA_START_DELAY', '0.1')))     # a real one takes a moment to open it
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 sock.bind(path)
 
@@ -163,6 +168,13 @@ def scan_results():
         s += '02:00:00:00:00:%02x\t2437\t%d\t%s\t%s\n' % (len(k), sig, '[ESS]' if pw is None else '[WPA2-PSK-CCMP][ESS]', txt(k))
     return s
 
+def reinit():
+    global sock
+    sock.close()
+    os.unlink(path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    sock.bind(path)
+
 def handle(cmd, addr):
     global user_disc, scan_due, state, next_try
     w = cmd.split(' ', 3)
@@ -194,7 +206,7 @@ def handle(cmd, addr):
         elif k == 'psk':
             if not (v.startswith('"') and v.endswith('"')): return 'FAIL\n'
             nets[i]['psk'] = v[1:-1]
-        elif k == 'priority': nets[i]['priority'] = int(v)
+        elif k == 'priority': nets[i]['priority'] = int(v, 0)
         elif k == 'key_mgmt': nets[i]['key_mgmt'] = v
         elif k in ('ieee80211w', 'scan_ssid', 'disabled'): pass
         else: return 'FAIL\n'
@@ -233,6 +245,13 @@ def handle(cmd, addr):
         next_try = time.time() + 0.2
         return 'OK\n'
     if c == 'AUTOSCAN': return 'OK\n'
+    if c == 'REINIT':
+        sock.sendto(b'OK\n', addr)
+        reinit()
+        return None
+    if c == 'DETACHALL':
+        attached.clear()
+        return 'OK\n'
     if c == 'TERMINATE':
         sock.sendto(b'OK\n', addr)
         bye()

@@ -53,6 +53,10 @@ else
     [ -n "$t" ] && [ "$t $b" != "$old_t $old_b" ] && echo "$t $b" > /data/banana/backlight
 fi
 /usr/libexec/banana/boot-log off   # the boot's log, complete, whenever the handheld is turned off; the battery noted
+# what holds a file on the card open for writing, let go of, or /data can't be unmounted (or even made read-only): a PC
+# game's image (pc-games) and zram's backing file (tune zram-off, with zram_writeback = on; docs/review/25 PM-09)
+[ -x /usr/libexec/banana/pc-games ] && /usr/libexec/banana/pc-games umount >/dev/null 2>&1
+[ -n "$HW_ZRAM_WRITEBACK" ] && /usr/libexec/banana/tune zram-off 2>/dev/null
 sync
 umount /data 2>/dev/null || mount -o remount,ro /data
 sync

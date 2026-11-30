@@ -10,8 +10,10 @@
 #   tune recompress    one pass: zram's pages idle since the last pass recompressed with the stronger algorithm, and
 #                      (with a backing file, below) the idle ones that didn't compress written out to the card
 #   tune sleep pre|post  (sleep.d/80-cpuidle) the idle states kept off allowed for the length of a sleep, off again after
+#   tune zram-off      (rcK, before /data is unmounted) zram's backing file on the card let go of
 # (host tests: BANANA_SYS for /sys, BANANA_PROC for /proc, BANANA_HW_CONF, BANANA_RUN, BANANA_DATA, BANANA_PC,
-# BANANA_LOOP for the loop device a test pretends to have set up)
+# BANANA_LOOP for the loop device a test pretends to have set up, BANANA_BIN for stand-ins of the commands that touch
+# the real swap and loop devices: with BANANA_SYS set, they never run, and only a stand-in there does)
 SYS=${BANANA_SYS:-/sys}
 PROC=${BANANA_PROC:-/proc}
 RUN=${BANANA_RUN:-/run/banana}
@@ -19,6 +21,9 @@ DATA=${BANANA_DATA:-/data/banana}
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 # put <file> <value>: only into a file that is there (a kernel without the feature has none)
 put() { [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+# x <command...>: a command that acts on the real swap or loop devices (swapoff, losetup, timeout around them); with
+# BANANA_SYS (the host tests) only BANANA_BIN's stand-in for it, or nothing
+x() { if [ -z "$BANANA_SYS" ]; then "$@"; elif [ -n "$BANANA_BIN" ] && [ -x "$BANANA_BIN/$1" ]; then c=$1; shift; "$BANANA_BIN/$c" "$@"; fi; }
 # a number, or nothing
 num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
 # MB of RAM (MemTotal)
@@ -72,9 +77,20 @@ recompress() {
 # boot. The card is exFAT, which can't hold a swap file; a loop device over a plain file is a block device all the same
 backing() {
     [ -n "$HW_ZRAM_WRITEBACK" ] && [ -e "$1/backing_dev" ] || return 0
-    [ "$(sed -n 's/^[[:space:]]*zram_writeback[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')" = on ] || return 0
     f=${BANANA_PC:-/data/pc}/zram-backing.img
+    # what an earlier boot may have left (PM-09): a "backing make" cut off by a power-off, its half-written file taking
+    # up to the whole size on the card for nothing
+    rm -f "$f.new" 2>/dev/null
+    [ "$(sed -n 's/^[[:space:]]*zram_writeback[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')" = on ] || return 0
     [ -f "$f" ] || return 0
+    # a file cut short (fsck.exfat after a power-off with it open; under 1 MB): not used, say so
+    sz=$(ls -ln "$f" 2>/dev/null | awk '{ printf "%d", $5 / 1048576 }')
+    [ "${sz:-0}" -ge 1 ] || { echo "tune: $f is too small to use: make it again (pc-memory backing make)" >&2; return 0; }
+    # a loop device already over the file (a "tune zram" run again, or a shutdown's zram-off that couldn't finish):
+    # nothing uses it yet, zram0 has no size. Let go of, or the file would be written through two devices
+    for d in $(x losetup -j "$f" 2>/dev/null | cut -d: -f1); do
+        [ "$d" = "$(cat "$1/backing_dev" 2>/dev/null)" ] || x losetup -d "$d" 2>/dev/null
+    done
     if [ -n "$BANANA_SYS" ]; then d=${BANANA_LOOP:-/dev/loop7}
     else
         d=$(losetup -f 2>/dev/null) && losetup "$d" "$f" 2>/dev/null || return 0
@@ -159,6 +175,23 @@ sleep)
     # while the handheld sleeps and off again when it is back
     case $2 in pre) cpuidle_off 0 ;; post) cpuidle_off 1 ;; *) exit 2 ;; esac
     ;;
-*) echo "usage: tune boot | zram | io <disk> | protect | recompress | sleep pre|post" >&2; exit 2 ;;
+zram-off)
+    # (rcK, before /data is unmounted; PM-09) zram0's backing file let go of: its loop device holds the file open for
+    # writing, so /data could be neither unmounted nor remounted read-only, and the card's exFAT was left dirty at every
+    # power-off. The games and the menu are gone by now: zram0's pages come back into RAM (those on the card read back),
+    # then zram0 is reset, which closes the loop device, and the loop device is detached. Bounded: swapoff stops
+    # cleanly at timeout's signal and the swap stays as it was, and rcK's remount fallback is no worse than before
+    z=$SYS/block/zram0
+    b=$(cat "$z/backing_dev" 2>/dev/null)
+    case $b in /dev/*) ;; *) exit 0 ;; esac
+    [ -f "$RUN/zram-recompress.pid" ] && kill "$(cat "$RUN/zram-recompress.pid")" 2>/dev/null; rm -f "$RUN/zram-recompress.pid"
+    if grep -q '^/dev/zram0[[:space:]]' "$PROC/swaps" 2>/dev/null; then
+        s=${HW_ZRAM_OFF_S:-30}; num "$s" || s=30
+        x timeout "$s" swapoff /dev/zram0 || { echo "tune: zram0 not let go of in $s s: its backing file stays open" >&2; exit 1; }
+    fi
+    put "$z/reset" 1
+    x losetup -d "$b" 2>/dev/null
+    ;;
+*) echo "usage: tune boot | zram | io <disk> | protect | recompress | sleep pre|post | zram-off" >&2; exit 2 ;;
 esac
 exit 0

@@ -105,12 +105,13 @@ entries() {
     # the Boot Loader Specification entry (the AYN Thor's card): the slot's kernel, device tree, root and version
     # (a slot with no VERSION file, the first one a card was made with: the line stays as it is)
     if [ -f $L ]; then
-        v=$(cat $BOOT/$s/VERSION 2>/dev/null)
+        v=$(head -n 1 $BOOT/$s/VERSION 2>/dev/null | tr -cd 'A-Za-z0-9._+~-')
+        vx='s|^version .*|&|'; [ -n "$v" ] && vx="s|^version .*|version $v|"
         sed -e "s|^\(linux *\)/[ab]/|\1/$s/|" -e "s|^\(devicetree *\)/[ab]/|\1/$s/|" \
-            -e "s|root=PARTLABEL=banana-root-[ab]|root=PARTLABEL=banana-root-$s|" \
+            -e "s|root=PARTLABEL=banana-root-[ab]|root=PARTLABEL=banana-root-$s|" -e "$vx" \
             -e "/^options /{
 /[[:space:]]panic=/!s/[[:space:]]*\$/ panic=10/
-}" ${v:+-e "s|^version .*|version $v|"} $L > $L.new && sync &&
+}" $L > $L.new && sync &&
             grep -q "root=PARTLABEL=banana-root-$s" $L.new && grep -q '^linux ' $L.new && mv -f $L.new $L ||
             { rm -f $L.new; die "can't write $L"; }
     fi
@@ -142,7 +143,7 @@ status)
     echo "running: $SLOT, default: $(default_slot)"
     if trial_read; then
         if [ "$T_SLOT" = "$SLOT" ]; then
-            echo "trial: slot $T_SLOT, $T_TRIES of $TRIES boots without the menu${T_FROM:+, then back to $T_FROM}"
+            echo "trial: slot $T_SLOT, boot $T_TRIES (back to slot ${T_FROM:-?} when $TRIES boots never bring the menu up)"
         else
             echo "trial: slot $T_SLOT, not running (the next boot of slot $SLOT ends it)"
         fi

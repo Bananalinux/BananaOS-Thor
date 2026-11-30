@@ -5,6 +5,7 @@
 # images-dir: system.img + vendor.img (+ images.sha256 from `sha256sum system.img vendor.img`)
 # kmod-dir:   <BUILD_ID>/binder_linux.ko + binder_linux.id (binder/build.sh's output)
 set -euo pipefail
+shopt -s nullglob
 IP=$1; HOSTTAR=$2; IMAGES=$3; KMOD=$4
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=/storage/android

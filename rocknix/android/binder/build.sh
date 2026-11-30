@@ -24,7 +24,18 @@ assert s.count(old) == 1, "binder_init not found once"
 s = s.replace(old, "int binder_ks_resolve(void);\n" + old + "\tif (binder_ks_resolve())\n\t\treturn -EINVAL;\n")
 open(p, "w").write(s)
 PY
-make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" M="$W" -j"$(nproc)" modules
+# Without the kernel's Module.symvers (only modules_prepare was run), modpost can't know the exports: it warns, and
+# KALLSYMS (a copy of the Thor's /proc/kallsyms) is the check instead.
+warn=; [ -f "$KDIR/Module.symvers" ] || warn=KBUILD_MODPOST_WARN=1
+make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" M="$W" $warn -j"$(nproc)" modules
+if [ -n "${KALLSYMS:-}" ]; then
+    missing=$("${CROSS_COMPILE}nm" -u "$W/binder_linux.ko" | awk '{ print $2 }' | sort -u |
+        while read -r s; do awk -v s="__ksymtab_$s" '$3 == s { f = 1 } END { exit !f }' "$KALLSYMS" || echo "$s"; done)
+    [ -z "$missing" ] || { echo "not exported by the running kernel: $missing" >&2; exit 1; }
+    echo "every import is exported by the kernel in $KALLSYMS"
+elif [ -n "$warn" ]; then
+    echo "no Module.symvers and no KALLSYMS: imports not checked" >&2; exit 1
+fi
 release=$(cat "$KDIR/include/config/kernel.release")
 modinfo_vermagic=$(strings "$W/binder_linux.ko" | sed -n 's/^vermagic=//p')
 case "$modinfo_vermagic" in "$release "*) ;; *) echo "vermagic '$modinfo_vermagic' doesn't start with '$release'" >&2; exit 1;; esac

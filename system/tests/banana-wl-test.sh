@@ -515,7 +515,11 @@ if command -v swaymsg >/dev/null && command -v jq >/dev/null; then
         "\(.current_mode.width) \(.current_mode.height)"')" = "1920 1080" ] || bad "bridge: scanout_output_size's get_outputs"
     sm output HEADLESS-1 scale 1.5 >/dev/null || bad "bridge: output X scale 1.5 (scanout_set_render)"
     ctl outputs | grep -q '^output HEADLESS-1 role=top x=0 y=0 w=1280 h=720 .* scale=1.5 ' || bad "bridge: scale 1.5: $(ctl outputs | grep HEADLESS-1)"
-    waitline "$T/game" "window RetroArch 1280x720 fullscreen=1 output=HEADLESS-1" || bad "bridge: the game not configured to the scaled output"
+    # (the output its old size overlapped for a moment, the bottom one re-centred under the smaller top, may be the last
+    # the probe entered: ctl windows says where it is)
+    i=0; while ! grep -q '^window RetroArch 1280x720 fullscreen=1 ' "$T/game" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    grep -q '^window RetroArch 1280x720 fullscreen=1 ' "$T/game" && [ "$(field RetroArch output)" = HEADLESS-1 ] ||
+        bad "bridge: the game not configured to the scaled output: $(tail -1 "$T/game")"
     sm output HEADLESS-1 scale 1 >/dev/null || bad "bridge: output X scale 1 (scanout_reset)"
     ctl outputs | grep -q '^output HEADLESS-1 role=top x=0 y=0 w=1920 h=1080 .* scale=1 ' || bad "bridge: scale back to 1"
     # rocknix-fake-suspend (system.suspend.dpms): every output off, then on

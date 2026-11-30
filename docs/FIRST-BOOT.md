@@ -54,7 +54,8 @@ far (a black screen on every power-on), take the card to a computer and open its
 3. On the AYN Thor, `loader/entries/banana.conf` is the entry its bootloader starts. Change `/<new>/` to `/<old>/` in
    the `linux` and `devicetree` lines, and `banana-root-<new>` to `banana-root-<old>` in the `options` line. If
    `dtbs/` holds a device tree, copy the `.dtb` from the `<old>` folder over it.
-4. Delete `banana-trial` (and `extlinux/fallback.conf`, if there), and eject the card properly before taking it out.
+4. Delete `banana-trial` and `banana-trial.bak` (and `extlinux/fallback.conf`, if there), and eject the card
+   properly before taking it out.
 
 Over SSH, `/usr/libexec/banana/slot status` shows the slots and the trial, and `slot rollback` goes back by hand.
 `docs/review/16-banana-slot.md` describes how it works.

@@ -20,6 +20,7 @@
 #include "../../../ui/src/expr.h"
 #include "../../../ui/src/layout.h"
 #include "../../../ui/src/library.h"
+#include "../../../ui/src/ra_browse.h"
 #include "../../../ui/src/soft.h"
 #include "../../../ui/src/theme.h"
 #include "../../../ui/src/zip.h"
@@ -35,6 +36,13 @@
 #include <sys/stat.h>
 
 using namespace banana;
+
+// RetroAchievements (ui/src/ra_browse.cpp needs curl and threads): never set up here, as banana-ui without an account
+// (game.raState is "" and nothing arrives)
+namespace banana { namespace ra {
+	RaGame lookup(const std::string&, const std::string&) { return RaGame(); }
+	bool changed() { return false; }
+} }
 
 namespace
 {

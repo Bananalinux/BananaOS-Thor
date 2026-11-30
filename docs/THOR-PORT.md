@@ -31,14 +31,14 @@ hardware layer the same way, from ROCKNIX's SM8550 work (`tools/sync-rocknix-sm8
 | Kernel | 7.2.7 + ROCKNIX RK3566 patches (`board/rgds`) | 7.2 + ROCKNIX SM8550 patches (`board/thor`, 71 patches) | Banana's fragment (`board/rgds/linux-banana.fragment`) on both |
 | Bootloader | U-Boot at sector 64 of the card | OpenABL on the Thor's `abl_a`/`abl_b`, flashed once (`package/openabl`) | no |
 | Card layout | boot FAT, `banana-root-a`/`-b`, data exFAT | the same partitions, no bootloader area | rcS, firstboot, update unchanged |
-| Boot entry | `extlinux.conf`, `DEFAULT` = slot | `extlinux.conf` plus a BLS entry (`loader/entries/banana.conf`), both switched by `update` | update script |
+| Boot entry | `extlinux.conf`, `DEFAULT` = slot | a BLS entry (`loader/entries/banana.conf`, which OpenABL tries first) plus `extlinux.conf`, both switched by banana-slot; a spare device tree in `dtbs/` | `slot` (trial boot and rollback), called by `update` |
 | Panels | 2× 640x480 or 2× 1024x768, upright | 1080x1920 top, 1080x1240 bottom, both portrait panels mounted turned 90° | banana-ui: a 1440x1080 canvas fitted per panel (`ui/src/panelfit.*`) |
 | Pad | ADC joypad (`retrogame_joypad`) | RSInput MCU on uart15 ("AYN Odin2 Gamepad", analog triggers) | evdev in banana-ui and bananad (by capability) |
 | Touch | Goodix (bottom; both on the RG DS) | FocalTech FT5426 (top), FT5452 (bottom) | banana-ui (by `BANANA_TOUCH`) |
 | Sound | RK817 codec + AW87391 / AW88166 | WCD9385 + 2× AW88166 through the ADSP (audioreach) | bananad's mixer setup needs a Thor path |
-| Wi-Fi / BT | RTL8821CS (rtw88, hci_uart H5) | WCN7850 (ath12k on PCIe, hci_uart QCA) | `wifi`, `bluetooth` scripts mostly |
+| Wi-Fi / BT | RTL8821CS (rtw88, hci_uart H5) | WCN7850 (ath12k on PCIe, hci_uart QCA) | `wifi` script (forwarding to banana-netd on the Thor), `bluetooth` script |
 | Lid | Hall sensor, `SW_LID` | Hall sensor on gpio17, `SW_LID` | bananad |
-| Fan, LEDs, rumble | none; power LED | pwm-fan; RGB rings round the sticks (HTR3212); PMIC haptics | new for Banana |
+| Fan, LEDs, rumble | none; power LED | pwm-fan; RGB rings round the sticks (HTR3212); PMIC haptics | new for Banana: banana-thermald (fan, rings, clock profiles), `handheld` as its interface |
 | Firmware | rtw88, aw88166_acf | Adreno zap, GMU and microcode, ADSP and CDSP, topology, WCN7850 | `package/thor-gpu-firmware` (the Adreno 740's three, from linux-firmware 20260622: Buildroot's release has none of them) and `package/rocknix-extra-firmware` (the Thor's at a later commit than the RG DS's, for its sound topology) |
 
 Two more things come from the same layering:
@@ -96,8 +96,17 @@ Two more things come from the same layering:
   - the Wi-Fi sleep hook
   - bananad's and Settings' backlight names
   - `update list` for `banana-thor-*` packages
-  - the BLS entry switched with `extlinux.conf`, tested in `ui/tests/update-apply.sh`
+  - the BLS entry switched with `extlinux.conf` by banana-slot, tested in `ui/tests/update-apply.sh` and
+    `system/tests/slot-test.sh`
 - `make thor`, `tools/sync-rocknix-sm8550.sh`, `hw-probe`, and Claude Code skills for this work in `.claude/skills/`.
+- Written for the Thor and tested on a PC only (each doc ends with its checks on the handheld; the milestones below
+  say when to run them):
+  - banana-wl, the compositor under `run-wayland` (`docs/review/09-compositor.md`, `18-banana-wl-review.md`)
+  - banana-thermald: fan, stick lights, clock profiles (`15-banana-thermald.md`, `22-banana-thermald-review.md`)
+  - banana-slot: trial boots and rollback for updates, both boards (`16-banana-slot.md`, `23-banana-slot-review.md`)
+  - banana-netd: Wi-Fi (`17-banana-netd.md`, `24-banana-netd-review.md`)
+  - the GPU stack: Mesa 26.2.8, the shader cache cap, the overlay layer, the drirc file (`19-gpu-stack.md`)
+  - the PC game memory mode, `pc-memory` (`20-pc-memory.md`, `25-pc-memory-review.md`)
 
 ## Milestones
 
@@ -107,15 +116,24 @@ Each milestone ends with something you can check on the handheld.
 
 1. `make thor`, then write the card. Flash OpenABL (`openabl/README.txt` on the card's boot partition). **Back up the
    ABL first.**
-2. Settle how OpenABL reads the card. Banana Pocket (below) boots the same way on its SM4450 handheld: OpenABL reads
-   `extlinux/extlinux.conf` and its per-slot `LINUX` and `FDT` lines, a plain `Image`, no BLS entry. Expect the same
-   here. If so, the BLS entry and `dtbs/` are spares; drop them once the Thor confirms it. The update switches both
-   either way.
+2. Settle how OpenABL reads the card. OpenABL v1.2's README says it tries Boot Loader Specification entries first,
+   then `extlinux/extlinux.conf`, and that an entry's own device tree wins over its device-model menu (`dtbs/`):
+   so the Thor should boot `loader/entries/banana.conf`, and the `dtbs/qcom/` copy post-image still writes is a spare
+   (`docs/review/verify-06.md`, BR-01). Banana Pocket boots its SM4450 handheld from extlinux.conf with no BLS entry.
+   banana-slot switches both entries either way, and `dtbs/` only with `HW_SLOT_DTBS=yes`. Confirm which entry boots
+   with `docs/review/16-banana-slot.md`'s Thor checklist, steps 1 and 2.
 3. Expected first problems:
    - The root on the card. The SD card should be `mmcblk0`, with the UFS as `sd*`. rcS and update look for
      `PARTNAME=banana-root-a`, so check that.
    - The firmware path for the ADSP, which ROCKNIX loads from `/lib/firmware/qcom/sm8550/ayn/thor/`.
-4. Done when: the boot reaches rcS, and SSH (Settings › Network, or a USB Ethernet adapter, which DHCP brings up)
+4. banana-thermald starts before udev, so check the fan first: `banana-thermald ctl status` should show
+   `fan_failsafe=0`, the zones found (26 expected) and a supervisor; `grep thermald /run/banana/messages` should
+   show no errors. A fan that stays loud at 153 means no zone or PWM was found (`docs/review/15-banana-thermald.md`,
+   checklist 1 and 12).
+5. Settle what banana-slot needs from OpenABL (`docs/review/16-banana-slot.md`, section 5, steps 1 to 4): which
+   entry and device tree it boots, `slot status` (`trial boots: yes`), `panic=10` on `/proc/cmdline`, and whether a
+   panic restarts the Thor. Copy the boot partition to a computer before trying anything there.
+6. Done when: the boot reaches rcS, and SSH (Settings › Network, or a USB Ethernet adapter, which DHCP brings up)
    gives a shell (SSH: Settings › Network › File sharing › SSH, a public key in `banana/ssh/authorized_keys`).
 
 ### M1: the facts (needs M0)
@@ -174,12 +192,17 @@ Each milestone ends with something you can check on the handheld.
      - Its SoundWire patch 0039 is a lead (`board/thor/linux-patches-banana/README.md`).
    - The lid is `SW_LID` as on the RG DS.
 4. **Wi-Fi.** ath12k with `wpa_supplicant`, interface `wlan0`: `etc/udev/rules.d/80-net-name-slot.rules` hides
-   eudev's rule that would rename it `wlp1s0`. Does it need to be unloaded around sleep?
-   (`HW_WIFI_MODULE`, empty for now)
+   eudev's rule that would rename it `wlp1s0`. banana-netd drives it (the `wifi` script forwards to it): check that a
+   late `wlan0` still connects, a wrong password is reported, a drop and a sleep reconnect, and that it makes no
+   wakeups while connected (`docs/review/17-banana-netd.md`, "Test checklist on hardware"). Does the module need to
+   be unloaded around sleep? (`HW_WIFI_MODULE`, empty for now)
 5. **Bluetooth.** The `bluetooth` script assumes the RTL8821CS on uart1 through hci_uart H5. The WCN7850 is QCA on
    uart14 (`qca/hmtbtfw20.tlv`). Make the script's chip setup a profile value.
-6. **Fan.** pwm-fan. The device tree maps no thermal zone to it, so `handheld`'s loop (ROCKNIX's curves, by the CPU
-   and GPU zones' mean) is its only control. Check the sensor and PWM paths.
+6. **Fan and lights.** pwm-fan. The device tree maps no thermal zone to it, so banana-thermald (ROCKNIX's curves, by
+   the hottest CPU or GPU zone) is its only control; the rings are the HTR3212's `rgb:l1..4`, `rgb:r1..4`. Run
+   `docs/review/15-banana-thermald.md`'s Thor checklist: the zones and PWM, the fan under a 10-minute game and
+   winding down after, the fail-safe, a killed worker (the fan at 153 and the daemon back), the lights' battery mode
+   and breathing, and the fan and rings off in a sleep.
 7. Done when: a day's use has sound, charging, the lid and Wi-Fi working, and the battery reads right.
 
 ### M4: games (needs M3)
@@ -187,13 +210,20 @@ Each milestone ends with something you can check on the handheld.
 1. **GPU.**
    - freedreno GLES: RetroArch, SuperDrastic's shaders, BananaFront.
    - Turnip (Vulkan) is in the image now, from Banana Pocket's Buildroot patches (`buildroot/buildroot-patches`:
-     0001 the option, 0002 Mesa 26.2.6; 0003, libxkbcommon's xkbregistry option for Wine's Wayland driver, is
-     this repository's). The Makefile applies them to Buildroot. Use it for PPSSPP, Dolphin and the like.
+     0001 the option, 0002 Mesa 26.2.6). This repository's own: 0003, libxkbcommon's xkbregistry option for Wine's
+     Wayland driver; 0004, Mesa 26.2.8; 0005, the shader cache size and Vulkan overlay layer options. The Makefile
+     applies them to Buildroot. Use it for PPSSPP, Dolphin and the like.
+   - Run `docs/review/19-gpu-stack.md`'s Thor checklist: Turnip and Mesa 26.2.8 reported (G1), the shader cache as
+     database files (G2), the overlay layer's frame times (G3, `VK_INSTANCE_LAYERS=VK_LAYER_MESA_overlay`), then the
+     autotune A/B and the rest with it.
+   - Programs with a window run under banana-wl: run `docs/review/09-compositor.md`'s checklist (both panels the
+     right way up, touch, the second-screen rule, the on-screen keyboard, Quit, idle wakeups).
 2. **CPU.**
    - Builds are for the Cortex-A710 (`BR2_cortex_a710`) with SVE off (`external.mk`: the Snapdragon 8 Gen 2 has no
      SVE, and GCC emits it for `-mcpu=cortex-a710` at `-O2`). BananaDS and BananaFront follow the board's CPU.
-   - Done: `banana-perf` has per-cluster profiles for the Thor's three policies (A510, A715/A710, X3;
-     `/usr/bin/banana-perf`). Their values are still to be checked on a Thor.
+   - Done: per-cluster profiles for the Thor's three policies (A510, A715/A710, X3). `banana-perf` hands them to
+     banana-thermald, whose table (`HW_PERF_<NAME>` in hw.conf over its own) is the one used. Their values, and
+     the `performance` profile no longer pinning the A510s, are still to be checked on a Thor.
 3. **The panels in games.** The DS emulators, the SDL2 panels patch and RetroArch's monitor index all address the
    panels by connector. They each take the panel's own mode. Check each one draws the right size on the 1080x1920 and
    1080x1240 portrait panels: they'll need the same turn the menu does, or the DPU's rotation.
@@ -202,14 +232,20 @@ Each milestone ends with something you can check on the handheld.
      (2020:3001).
    - Map DraStic's buttons from ROCKNIX's SM8550 `drastic.cfg`.
    - `nds-buttons` and the analog triggers on `ABS_Z`/`ABS_RZ`.
-5. Done when: a DS, GBA and PS1 game each play with sound, save and resume.
+5. **PC games' memory.** `docs/review/20-pc-memory.md`'s Thor test plan: `pc-memory report` after a few games,
+   the video memory DXVK reports (`DXVK_HUD=memory`), the memory pressure and zram during a heavy game, and Quit game
+   putting everything back.
+6. Done when: a DS, GBA and PS1 game each play with sound, save and resume.
 
 ### M5: release (needs M4)
 
 1. Add `thor` to the CI image matrix.
 2. Write a README section, and a known-issues list from the QA pass.
 3. Re-test the RG DS images: post-build's profile and external.mk's board switch touch their build too.
-4. Done when: a `banana-thor-<version>.update.tar` installs through Settings › System › Update on a Thor.
+4. Run banana-slot's good and bad update on the Thor (`docs/review/16-banana-slot.md`, section 5, steps 5 to 10):
+   a good update is kept once its menu is up; one whose menu never comes up goes back by itself on its third boot.
+5. Done when: a `banana-thor-<version>.update.tar` installs through Settings › System › Updates › Update on a Thor,
+   and a broken one rolls back.
 
 ## From Banana Pocket
 
@@ -219,7 +255,7 @@ same card and update. Taken from it at `2f4da8bf`:
 
 | What | Where here | Checked |
 |---|---|---|
-| Turnip option and Mesa 26.2.6 for Buildroot, and the Makefile step that applies Buildroot patches | `buildroot/buildroot-patches/`, `Makefile` (`buildroot-patched`), CI | apply to Buildroot 2026.02.3, idempotent; the Mesa hash; all four defconfigs keep every option |
+| Turnip option and Mesa 26.2.6 for Buildroot (Mesa since moved to 26.2.8 by this repository's 0004), and the Makefile step that applies Buildroot patches | `buildroot/buildroot-patches/`, `Makefile` (`buildroot-patched`), CI | apply to Buildroot 2026.02.3, idempotent; the Mesa hash; all four defconfigs keep every option |
 | `alsa-ucm-conf` package (ROCKNIX's Thor profile goes on top) | `buildroot/package/alsa-ucm-conf`, `buildroot/patches/alsa-ucm-conf` | the Thor profile applies to 1.2.16.1 and every file it includes is there |
 | 8 kernel patches: GENI UART RX restart (the pad), AW88166 start/format fixes (the ~20 s silent boot), battery manager, q6apm timing | `buildroot/board/thor/linux-patches-banana` (its README says which, and which were left out and why) | apply after ROCKNIX's 71; the drivers build for arm64 with the Thor's config |
 | The sound server's start and its sleep hook (simpler here: with real udev, its probe-retry workarounds and its libudev-zero patches aren't needed) | `usr/libexec/banana/sound-server`, `etc/banana/sleep.d/20-sound` | scripts parse; bananad's server mode builds |

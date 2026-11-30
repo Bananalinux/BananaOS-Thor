@@ -20,7 +20,8 @@ need a rebuild); no standalone emulator has ("Build state" below says which). No
 - **Standalone emulators** each have a launcher, `/usr/libexec/banana/run-<emulator>`. The launcher:
   - copies ROCKNIX's SM8550 settings from `/usr/share/<emulator>` to `/data/<emulator>` on the first run, and leaves
     them alone after that;
-  - starts the emulator through `run-wayland`, a compositor of its own on the top panel. For the 3DS it uses
+  - starts the emulator through `run-wayland`, a compositor of its own (banana-wl) with the emulator's window on the
+    top panel. For the 3DS it uses
     `--two-screens`: Azahar's second window goes full screen on the bottom panel;
   - writes the log to `/data/banana/logs/<emulator>/last.log` (the previous one is `last.log.1`);
   - passes the menu's SIGTERM on to the emulator and exits with its status;
@@ -172,8 +173,9 @@ none of it has run. Some recipes changed after they were built; those are marked
 | the 14 cores the RG DS image has too (`package/retroarch/cores.in`) and RetroArch | not built in this tree with the Thor's toolchain; they build for the RG DS |
 | box64 | built; its recipe changed since (the x86 helper libraries are installed now), not rebuilt |
 | the kernel (7.2: `Image`, `qcs8550-ayn-thor.dtb`, 209 modules) | built |
-| mesa3d (26.2.6, with the five Turnip patches; now 26.2.8, docs/review/19-gpu-stack.md), wlroots, sway-lite, wvkbd (the on-screen keyboard) | built |
-| banana-wl (the compositor that replaced sway-lite in the defconfig: `system/banana-wl`) | not cross-compiled yet; built and tested on a host against wlroots 0.19.2 (`system/tests/banana-wl-test.sh`). sway-lite, built above, is no longer selected |
+| mesa3d 26.2.6 with the five Turnip patches, wlroots, sway-lite (no longer selected), wvkbd (the on-screen keyboard) | built |
+| mesa3d 26.2.8 (the version the defconfig now builds: `buildroot/buildroot-patches/0004`, `0005`) | patched by Buildroot's `make mesa3d-patch`; built outside Buildroot for x86 and aarch64 with the Thor's options, not by Buildroot (`docs/review/19-gpu-stack.md`) |
+| banana-wl (the compositor that replaced sway-lite in the defconfig: `system/banana-wl`) | not cross-compiled yet; built and tested on a host against wlroots 0.19.2 (`system/tests/banana-wl-test.sh`). sway-lite, built above, is no longer selected; `run-wayland` falls back to sway only where an image has it |
 | banana-ui (the menu), bananad | built |
 | linux-firmware, rocknix-extra-firmware, thor-gpu-firmware | built (installed: they are files) |
 | libxkbcommon | built before its xkbregistry option was added; not rebuilt |

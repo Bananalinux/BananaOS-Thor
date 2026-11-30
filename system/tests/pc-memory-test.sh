@@ -37,7 +37,13 @@ mk() {
     : > "$T/services"
 }
 run() { env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_PC="$T/pc" \
-    BANANA_LIBEXEC="$T/lib" BANANA_HW_CONF="$HW" BANANA_PC_MEM_TICK=1 $SH "$PM" "$@"; }
+    BANANA_LIBEXEC="$T/lib" BANANA_HW_CONF="$HW" BANANA_PC_MEM_TICK=1 BANANA_BIN="$T/bin" BANANA_PC_ZRAM_RETRY=1 $SH "$PM" "$@"; }
+# a stand-in for "timeout" (around swapoff: the host's swap is never touched): what it was asked, written down, and
+# $T/timeout.rc as its exit status (124: swapoff didn't finish in time)
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "timeout $*" >> "%s/cmds"\nexit $(cat "%s/timeout.rc" 2>/dev/null || echo 0)\n' "$T" "$T" > "$T/bin/timeout"; chmod +x "$T/bin/timeout"
+# wait (5 s at most) until no game's zram is left to take away
+noleft() { i=0; while ls "$T"/run/pc-memory/zram-left.* >/dev/null 2>&1 && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; }
 v() { cat "$1" 2>/dev/null; }
 HW=$T/thor.conf
 grep -E '^HW_(ZRAM|PC_)' system/rootfs/etc/banana/hw/thor.conf > "$HW"
@@ -82,6 +88,8 @@ check "$(v "$T/run/pc-memory.state")" "pressure My Game 292 25.0" "the warning, 
 grep -q 'My Game: short of memory: 292 MB available, swap 2000 MB used, PSI full avg10 25%' "$T/data/logs/pc-memory.log"; check $? 0 "... and in the log"
 # then the OOM killer takes it
 printf 'pswpin 25600\npswpout 0\nallocstall_normal 3\noom_kill 1\n' > "$P/vmstat"
+# (its memory freed by the kill: room again to take the game's zram away)
+sed -i 's/^MemAvailable:.*/MemAvailable:   5000000 kB/' "$P/meminfo"
 run off 137
 check "$(v "$P/sys/vm/swappiness")" 100 "swappiness back"
 check "$(v "$S/block/zram1/reset") $(v "$S/class/zram-control/hot_remove")" "1 1" "the game's zram taken away"
@@ -144,6 +152,50 @@ check "$(v "$P/sys/vm/swappiness") $(v "$S/kernel/mm/ksm/run") $(v "$S/class/zra
 check "$(sort "$T/services" | tr '\n' ' ')" "share down share up ssh down ssh up " "... and the services started again"
 [ ! -e "$T/run/pc-memory/on" ] && [ ! -e "$T/run/pc-memory/guard.pid" ]; check $? 0 "... and nothing left on"
 grep -q 'Killed Game: its launcher went' "$T/data/logs/pc-memory.log"; check $? 0 "... and said in the log"
+
+# a systemd profile (PM-15): "share down" and "ssh down" there switch the service off in its own lasting settings: never
+mk 7680000
+mkdir -p "$P/40" "$P/41"; echo ksmbd.mountd > "$P/40/comm"; echo dropbear > "$P/41/comm"; echo 41 > "$T/run/dropbear.pid"
+echo 'HW_SERVICES=systemd' >> "$HW"; run on "Rocknix Game"; sleep 0.3; run off 0
+check "$(cat "$T/services")" "" "a systemd profile: no service stopped, whatever HW_PC_STOP says"
+grep -v '^HW_SERVICES' "$HW" > "$HW.n" && mv "$HW.n" "$HW"
+
+echo "pc-memory: the game's zram when it can't be taken away at once (PM-11)"
+mk 7680000
+# swapoff doesn't finish in 60 s: the device left as it is (still swap), written down, tried again later
+run on "Z Game"; : > "$T/cmds"; echo 124 > "$T/timeout.rc"; run off 0
+check "$(head -n 1 "$T/cmds")|$(v "$S/block/zram1/reset")|$(v "$S/class/zram-control/hot_remove")|$(ls "$T/run/pc-memory" | grep zram-left)" "timeout 60 swapoff /dev/zram1|||zram-left.1" "swapoff bounded (60 s); when it can't finish, zram1 left as swap and written down"
+grep -q "zram1: not taken away yet: swapoff didn't finish in 60 s" "$T/data/logs/pc-memory.log"; check $? 0 "... and said in the log"
+echo 0 > "$T/timeout.rc"; noleft
+check "$(v "$S/block/zram1/reset") $(v "$S/class/zram-control/hot_remove")" "1 1" "... and taken away at a later try, with no game on"
+# the next game while one is left: no second zram on top of it; that game's "off" takes it away
+: > "$S/block/zram1/reset"; : > "$S/class/zram-control/hot_remove"; : > "$S/block/zram1/disksize"
+run on "Z Game"; echo 124 > "$T/timeout.rc"; run off 0; run on "Next Game"
+[ ! -e "$T/run/pc-memory/zram" ] && [ -z "$(v "$S/block/zram1/disksize" | grep -v 1875M)" ]; check $? 0 "a game started with one left: no new zram added"
+echo 0 > "$T/timeout.rc"; run off 0; noleft
+check "$(v "$S/block/zram1/reset") $(v "$S/class/zram-control/hot_remove") $(ls "$T/run/pc-memory" | grep -c zram-left)" "1 1 0" "... and its off took the left one away"
+# not enough room in the RAM for its pages and a tenth to spare: swapoff isn't even tried (it would wake the OOM killer)
+: > "$S/block/zram1/reset"; : > "$S/class/zram-control/hot_remove"
+echo '1073741824 400000000 420000000 0 420000000 0 0 0 0' > "$S/block/zram1/mm_stat"
+run on "Z Game"; sed -i 's/^MemAvailable:.*/MemAvailable:   1500000 kB/' "$P/meminfo"; : > "$T/cmds"; run off 0
+check "$(cat "$T/cmds")|$(v "$S/block/zram1/reset")|$(ls "$T/run/pc-memory" | grep zram-left)" "||zram-left.1" "short of RAM for its 1 GB: no swapoff, left for later"
+grep -q "zram1: not taken away yet: 1024 MB in it, 1464 MB available" "$T/data/logs/pc-memory.log"; check $? 0 "... and said in the log"
+sed -i 's/^MemAvailable:.*/MemAvailable:   3000000 kB/' "$P/meminfo"; noleft
+check "$(v "$S/block/zram1/reset") $(grep -c swapoff "$T/cmds")" "1 1" "... taken away once there is room"
+
+echo "pc-memory: Quit game, the real pc-memory under run-pc (PM-12)"
+mk 7680000
+RP=$PWD/system/rootfs/usr/libexec/banana/run-pc
+mkdir -p "$T/rq"
+printf '#!/bin/sh\nBANANA_SYS="%s/sys" BANANA_PROC="%s/proc" BANANA_RUN="%s/run" BANANA_DATA="%s/data" BANANA_LIBEXEC="%s/lib" BANANA_HW_CONF="%s" BANANA_PC_MEM_TICK=1 BANANA_BIN="%s/bin" exec %s "%s" "$@"\n' \
+    "$T" "$T" "$T" "$T" "$T" "$HW" "$T" "$SH" "$PM" > "$T/rq/pc-memory"
+printf '#!/bin/sh\nexit 0\n' > "$T/rq/pc-games"; printf '#!/bin/sh\nsleep 5\n' > "$T/rq/run-wayland"; chmod +x "$T/rq/"*
+printf 'exe = Q/q.exe\n' > "$T/Quit Game.pc"
+BANANA_LIBEXEC="$T/rq" BANANA_HW_CONF="$HW" setsid sh "$RP" "$T/Quit Game.pc" & sleep 1.5
+kill -TERM -- "-$(cut -d' ' -f5 /proc/$!/stat)" 2>/dev/null || kill -TERM $!; wait $! 2>/dev/null
+i=0; while ! grep -q 'Quit Game: ended' "$T/data/logs/pc-memory.log" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+grep -q 'Quit Game: ended .*, exit 143$' "$T/data/logs/pc-memory.log"; check $? 0 "the guard (a session of its own) outlives the group's TERM: its record has the exit status"
+[ ! -e "$T/run/pc-memory/on" ] && [ ! -e "$T/run/pc-memory/guard.pid" ]; check $? 0 "... and nothing left on"
 
 echo "pc-memory exec-ksm, loop-dio, backing"
 check "$(run exec-ksm sh -c 'echo ran $0' x 2>/dev/null)" "ran x" "the command runs"

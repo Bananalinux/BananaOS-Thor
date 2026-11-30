@@ -30,8 +30,16 @@ export BANANA_NETD_RUN=$T/run BANANA_NETD_CTRL=$T/ctrl BANANA_NETD_CONF=$T/wifi.
     BANANA_NETD_SYSNET=$T/sys BANANA_NETD_FAKE_NETLINK=$T/nl.sock BANANA_NETD_DHCP_GRACE=1500 BANANA_NETD_RECONNECT=600 \
     BANANA_NETD_BIN=$BIN FAKE_WPA_WORLD=$T/world FAKE_WPA_LOG=$T/wpa.log FAKE_IP_FILE=$T/ip FAKE_DHCP_LOG=$T/dhcp.log \
     FAKE_WPA_START_DELAY_FILE=$T/wpa-delay
-mkdir -p "$T/run" "$T/sys"
+mkdir -p "$T/run" "$T/sys" "$T/bin"
 touch "$T/wpa.log" "$T/dhcp.log" "$T/online.log"
+# what the wifi script's own path would run, as stubs that only log (so a check that it never runs beside the
+# daemon can't touch the host's real wpa_supplicant or wlan0)
+printf '#!/bin/sh\necho "$0 $*" >> %s/stub.log\n' "$T" > "$T/bin/udhcpc"; chmod +x "$T/bin/udhcpc"
+for c in modprobe wpa_supplicant wpa_cli killall ip; do cp "$T/bin/udhcpc" "$T/bin/$c"; done
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/pidof"; chmod +x "$T/bin/pidof"
+printf 'HW_WIFI_MODULE=\n' > "$T/hw.conf"
+export BANANA_HW_CONF=$T/hw.conf
+W=$ROOTFS/usr/libexec/banana/wifi
 D=
 # (only what this test started: its daemon, the one the wifi script started in the private /run/banana, each
 # resumed first in case a check stopped it)
@@ -270,6 +278,99 @@ waitfor 4 '[ "$(st connection)" = disconnected ]' || bad "disconnect not seen"
 waitfor 5 'grep -q "^RECONNECT$" "$T/wpa.log" && [ "$(st connection)" = connected ]' || bad "no reconnect from the backoff"
 ok "asked to reconnect after the backoff"
 
+echo "wpa_supplicant re-creates its control socket, or drops the monitor"
+W0=$(cat "$T/world")
+waitfor 5 '[ "$(st connection)" = connected ]' || bad "not connected before the control socket checks"
+p=$(cat "$T/run/wpa.pid")
+wpacmd REINIT >/dev/null	# (as after a send to some monitor failed with ENOBUFS: ours left on the old socket)
+waitfor 3 'grep -q "re-created: opened again" "$T/netd.log"' || bad "a re-created control socket not noticed: $(tail -n 2 "$T/netd.log")"
+: > "$T/world"
+waitfor 3 '[ "$(st connection)" = disconnected ]' || bad "a re-created control socket: the next disconnect not heard"
+printf '%s\n' "$W0" > "$T/world"
+waitfor 5 '[ "$(st connection)" = connected ]' || bad "a re-created control socket: the next connect not heard"
+[ "$(cat "$T/run/wpa.pid")" = "$p" ] || bad "wpa_supplicant restarted for a re-created control socket"
+ok "a re-created control socket: opened again and re-ATTACHed, events heard, the same wpa_supplicant"
+wpacmd DETACHALL >/dev/null	# (as after more than 10 failed sends: the monitor dropped without a word)
+: > "$T/world"
+sleep 0.8
+[ "$(st connection)" = connected ] || echo "  (a disconnect heard with no monitor?)"
+ctl status >/dev/null	# (Settings' poll: wpa_supplicant's state against what the events said)
+waitfor 2 '[ "$(st connection)" = disconnected ]' || bad "a dropped monitor: status didn't find the disconnect"
+printf '%s\n' "$W0" > "$T/world"
+waitfor 5 '[ "$(st connection)" = connected ]' || bad "a dropped monitor: not ATTACHed again (no connect heard)"
+ok "a dropped monitor: found by status, ATTACHed again, state read again"
+wpacmd DETACHALL >/dev/null
+ctl wake >/dev/null	# (a monitor dropped while asleep)
+: > "$T/world"
+waitfor 3 '[ "$(st connection)" = disconnected ]' || bad "wake didn't ATTACH a dropped monitor again"
+printf '%s\n' "$W0" > "$T/world"
+waitfor 5 '[ "$(st connection)" = connected ]' || bad "not connected again after the wake check"
+ok "wake ATTACHes the monitor again"
+[ "$(cat "$T/run/wpa.pid")" = "$p" ] || bad "wpa_supplicant restarted by the monitor checks"
+
+echo "wifi.conf: priorities, a long line, P\"\" escapes; reload"
+x=$(printf '%01022d' 0 | tr 0 x)
+{
+    printf 'network={\n\tssid="Cafe 2"\n\tpsk="rightpass"\n\tpriority=-2147483648\n'	# (SETX-10: Settings' top + 1, wrapped)
+    printf '#%spriority=99\n' "$x"	# (1023 bytes of comment: its tail must not be read as a line)
+    cat <<'EOF'
+}
+network={
+	ssid="Banana Home"
+	psk="hunter22#not"
+	priority=2147483647
+}
+network={
+	ssid=P"a\qb\x4\777\"
+	key_mgmt=NONE
+	priority=0x10
+}
+network={
+	ssid="trailing"x
+	key_mgmt=NONE
+	priority=99999999999
+}
+network={
+	ssid="neg"
+	key_mgmt=NONE
+	priority=-5
+}
+network={
+	ssid="nan"
+	key_mgmt=NONE
+	priority=7x
+}
+EOF
+} > "$T/wifi.conf"
+printf '%s %s -40\n%s %s -45\n' "$(hex 'Banana Home')" 'hunter22#not' "$(hex 'Cafe 2')" 'rightpass' > "$T/world"
+: > "$T/wpa.log"
+ctl restart >/dev/null
+waitfor 3 'grep -q "^SELECT_NETWORK" "$T/wpa.log"' || bad "restart: no SELECT_NETWORK"
+grep -qx 'SELECT_NETWORK 0' "$T/wpa.log" || bad "priorities: restart selected $(grep '^SELECT_NETWORK' "$T/wpa.log") (want 0: Cafe 2, first of the equal tops)"
+for want in '0 priority 1000000' '1 priority 1000000' '2 priority 16' '3 priority 1000000' '4 priority -5'; do
+    grep -qx "SET_NETWORK $want" "$T/wpa.log" || bad "priorities: no SET_NETWORK $want: $(grep priority "$T/wpa.log" | tr '\n' ' ')"
+done
+grep -q '^SET_NETWORK 5 priority' "$T/wpa.log" && bad "priority=7x sent"
+grep -q 'priority 99$' "$T/wpa.log" && bad "a long line's tail read as a line (priority=99)"
+grep -q 'a line over 1022 bytes skipped' "$T/netd.log" || bad "a long line not reported"
+grep -qx 'SET_NETWORK 2 ssid 61716204ff' "$T/wpa.log" || bad "P\"\" not decoded as printf_decode: $(grep '^SET_NETWORK 2 ssid' "$T/wpa.log")"
+grep -q '^SET_NETWORK 3 ssid' "$T/wpa.log" && bad "an ssid with text after its closing quote sent"
+waitfor 6 '[ "$(st ssid)" = "Cafe 2" ]' || bad "priorities: connected to $(st ssid), not the network Settings put first"
+ok "priorities clamped (SETX-10's wrapped one first), long line skipped, P\"\" as wpa_supplicant decodes it"
+waitfor 5 '[ "$(st address)" = yes ]'
+: > "$T/wpa.log"
+ctl reload >/dev/null
+kill -HUP "$D"
+sleep 0.5
+grep -q 'REMOVE_NETWORK' "$T/wpa.log" && bad "reload of an unchanged wifi.conf dropped the networks (and the connection)"
+[ "$(grep -c 'wifi.conf unchanged' "$T/netd.log")" -ge 2 ] || bad "reload and SIGHUP of an unchanged file: $(tail -n 2 "$T/netd.log")"
+[ "$(st connection)" = connected ] || bad "unchanged reload: $(st connection)"
+echo '# changed' >> "$T/wifi.conf"
+ctl reload >/dev/null
+waitfor 2 'grep -q "REMOVE_NETWORK" "$T/wpa.log"' || bad "reload of a changed wifi.conf did nothing"
+waitfor 6 '[ "$(st connection)" = connected ]' || bad "not connected after a changed reload"
+ok "reload: an unchanged wifi.conf keeps the connection, a changed one is loaded"
+
 echo "wpa_supplicant hangs"
 p=$(cat "$T/run/wpa.pid")
 kill -STOP "$p"
@@ -293,6 +394,54 @@ sleep 6
 "$BIN" ping && ok "16 idle connections: slots freed after 5 s" || bad "16 idle connections lock the daemon out"
 kill $P 2>/dev/null; wait $P 2>/dev/null
 
+echo "a stopped daemon: every client call bounded, and no second owner"
+waitfor 8 '[ "$(st connection)" = connected ]' || bad "not connected before the stopped-daemon checks"
+kill -STOP "$D"
+t0=$(ms); "$BIN" ping; r1=$?; t1=$(ms)
+o=$(ctl state 2>&1); r2=$?; t2=$(ms)
+[ $r1 != 0 ] && [ $((t1 - t0)) -lt 3000 ] || bad "ping against a stopped daemon: exit $r1 after $((t1 - t0)) ms"
+[ $r2 = 3 ] && [ $((t2 - t1)) -lt 3000 ] || bad "ctl against a stopped daemon: exit $r2 after $((t2 - t1)) ms: $o"
+tp=$((t1 - t0)); tc=$((t2 - t1))
+python3 -c 'import socket,sys,time
+s=[]
+for i in range(24):
+    x=socket.socket(socket.AF_UNIX); x.setblocking(False)
+    try: x.connect(sys.argv[1]); s.append(x)
+    except OSError: pass
+time.sleep(8)' "$T/run/netd.sock" &
+P=$!
+sleep 0.5
+t0=$(ms); "$BIN" ping; r1=$?; t1=$(ms)
+[ $r1 != 0 ] && [ $((t1 - t0)) -lt 3000 ] || bad "ping with the listen backlog full: exit $r1 after $((t1 - t0)) ms"
+"$BIN" alive || bad "alive: a stopped daemon not seen as running"
+rm -f "$T/stub.log"
+t0=$(ms)
+PATH=$T/bin:$PATH sh "$W" status >/dev/null 2>&1
+PATH=$T/bin:$PATH sh "$W" wlan0 CONNECTED >/dev/null 2>&1
+t1=$(ms)
+[ -f "$T/stub.log" ] && bad "wifi beside a stopped daemon ran its own path: $(cat "$T/stub.log")"
+[ $((t1 - t0)) -lt 5000 ] || bad "wifi status against a stopped daemon took $((t1 - t0)) ms"
+kill $P 2>/dev/null; wait $P 2>/dev/null
+kill -CONT "$D"
+waitfor 3 '"$BIN" ping' || bad "the daemon doesn't answer once resumed"
+[ "$(st connection)" = connected ] || bad "after the stopped-daemon checks: $(st connection)"
+ok "a stopped daemon: ping gives up in $tp ms, ctl in $tc ms; the wifi script doesn't take over"
+
+echo "sleep and wake answered at once, wpa_supplicant hung"
+p=$(cat "$T/run/wpa.pid")
+kill -STOP "$p"
+t0=$(ms); ctl sleep; r=$?; t1=$(ms)
+[ $r = 0 ] && [ $((t1 - t0)) -lt 1000 ] || bad "sleep with wpa_supplicant hung: exit $r after $((t1 - t0)) ms"
+sleep 3.5	# (its DISCONNECT unanswered: replaced, SIGKILL if it must)
+waitfor 10 '[ "$(st supplicant)" = running ] && [ "$(cat "$T/run/wpa.pid" 2>/dev/null)" != "$p" ]' || bad "a hung wpa_supplicant not replaced while asleep: $(ctl state | tr '\n' ' ')"
+sleep 1
+[ "$(st connection)" = disconnected ] && [ "$(st asleep)" = yes ] || bad "one started again while asleep connected: $(ctl state | tr '\n' ' ')"
+t0=$(ms); ctl wake; r=$?; t1=$(ms)
+[ $r = 0 ] && [ $((t1 - t0)) -lt 1000 ] || bad "wake: exit $r after $((t1 - t0)) ms"
+waitfor 6 '[ "$(st connection)" = connected ]' || bad "no reconnect after wake: $(ctl state | tr '\n' ' ')"
+waitfor 5 '[ "$(st address)" = yes ]' || bad "no address after wake"
+ok "sleep and wake answered at once with wpa_supplicant hung; the one started while asleep stayed off"
+
 echo "down"
 : > "$T/dhcp.log"
 ctl down
@@ -303,13 +452,28 @@ ctl down
 waitfor 2 'grep -q stop "$T/dhcp.log"' || bad "down left udhcpc"
 [ "$(st desired)" = off ] || bad "desired after down"
 
+echo "restart while wpa_supplicant starts (3 s: the client kept by the daemon's dots)"
+echo 3 > "$T/wpa-delay"
+: > "$T/wpa.log"
+t0=$(ms); o=$(ctl restart); r=$?; t1=$(ms)
+rm -f "$T/wpa-delay"
+[ $r = 0 ] && [ "$o" = OK ] || bad "restart while starting: exit $r, '$o' after $((t1 - t0)) ms"
+[ $((t1 - t0)) -ge 2500 ] || bad "restart while starting answered before wpa_supplicant did ($((t1 - t0)) ms)"
+waitfor 2 'grep -q "^SELECT_NETWORK" "$T/wpa.log"' || bad "restart while starting: no SELECT_NETWORK of the top network: $(tr '\n' ' ' < "$T/wpa.log")"
+ok "restart while starting: answered OK after $((t1 - t0)) ms, the top network selected"
+ctl down >/dev/null
+[ "$(st supplicant)" = stopped ] || bad "down after the restart check: $(st supplicant)"
+
+echo "paths too long for a socket"
+L=$T/$(printf '%0120d' 0)
+BANANA_NETD_RUN=$L timeout 3 "$BIN" -f 2> "$T/long.err"; r=$?
+[ $r = 2 ] && grep -q 'over 107 bytes' "$T/long.err" || bad "a run directory too long: exit $r ($(cat "$T/long.err"))"
+[ -e "$L" ] && bad "a run directory too long: created and used truncated"
+BANANA_NETD_RUN=$L "$BIN" ctl state 2>/dev/null; [ $? = 2 ] || bad "ctl with a run directory too long"
+
+
 echo "the wifi script forwarding"
-printf 'HW_WIFI_MODULE=\n' > "$T/hw.conf"
-export BANANA_HW_CONF=$T/hw.conf
-mkdir -p "$T/bin"
-printf '#!/bin/sh\necho "$0 $*" >> %s/stub.log\n' "$T" > "$T/bin/udhcpc"; chmod +x "$T/bin/udhcpc"
-cp "$T/bin/udhcpc" "$T/bin/modprobe"; cp "$T/bin/udhcpc" "$T/bin/wpa_supplicant"
-W=$ROOTFS/usr/libexec/banana/wifi
+rm -f "$T/stub.log"
 PATH=$T/bin:$PATH sh "$W" up >/dev/null || bad "wifi up through the daemon failed"
 waitfor 8 '[ "$(st connection)" = connected ]' || bad "wifi up: not connected"
 [ "$(PATH=$T/bin:$PATH sh "$W" status)" = "$(ctl status)" ] || bad "wifi status isn't the daemon's"
@@ -322,6 +486,7 @@ PATH=$T/bin:$PATH sh "$W" down
 
 kill "$D"; wait "$D" 2>/dev/null; D=
 [ -S "$T/run/netd.sock" ] && bad "socket left after SIGTERM"
+"$BIN" alive && bad "alive after the daemon left"
 
 if [ -n "${NETD_TEST_NS:-}" ]; then
     echo "the wifi script starting the daemon; sleep.d/10-wifi (private /run/banana)"
@@ -348,9 +513,23 @@ if [ -n "${NETD_TEST_NS:-}" ]; then
     [ -f /run/banana/wifi-unloaded ] && bad "10-wifi post: marker left"
     [ "$(st asleep)" = no ] || bad "10-wifi post: still asleep"
     waitfor 5 '[ "$(st connection)" = connected ]' || bad "10-wifi post: no reconnect (wlan0 never went in the fake)"
+    ok "wifi up started it; 10-wifi pre/post with and without a module"
+    # the daemon stopped (it holds its lock, it doesn't answer): pre bounded, and never the script's own down beside it
+    waitfor 8 '[ "$(st connection)" = connected ]' || bad "not connected before the stopped-daemon hook check"
+    np=$(cat /run/banana/netd.pid)
+    : > "$T/stub.log"
+    kill -STOP "$np"
+    t0=$(ms); PATH=$T/bin:$PATH sh "$H" pre 2>/dev/null; t1=$(ms)	# (its ctl: "no answer")
+    kill -CONT "$np"
+    [ $((t1 - t0)) -lt 10000 ] || bad "10-wifi pre with the daemon stopped took $((t1 - t0)) ms"
+    grep -q 'killall\|wpa_cli\|ip link' "$T/stub.log" && bad "10-wifi pre ran the script's own down beside a stopped daemon: $(cat "$T/stub.log")"
+    grep -q 'modprobe -r printk' "$T/stub.log" || bad "10-wifi pre (daemon stopped): module not unloaded"
+    waitfor 5 '[ "$(st asleep)" = unload ] && [ "$(st supplicant)" = stopped ]' || bad "the sleep sent to a stopped daemon not taken once resumed: $(ctl state | tr '\n' ' ')"
+    PATH=$T/bin:$PATH sh "$H" post
+    waitfor 8 '[ "$(st connection)" = connected ]' || bad "10-wifi post after a stopped daemon: no reconnect"
+    ok "10-wifi pre with the daemon stopped: $((t1 - t0)) ms, the script's own path never ran"
     PATH=$T/bin:$PATH sh "$W" down
     kill "$(cat /run/banana/netd.pid)" 2>/dev/null
-    ok "wifi up started it; 10-wifi pre/post with and without a module"
 
     echo "the kernel's netlink (a private network namespace, a veth for wlan0)"
     mkdir -p "$T/run2" "$T/sys2"
@@ -369,6 +548,51 @@ if [ -n "${NETD_TEST_NS:-}" ]; then
         echo "$r" | grep -qx 'added=present' && echo "$r" | grep -qx 'deleted=absent' && ok "the kernel's RTM_NEWLINK/DELLINK heard, a forged one dropped" ||
             bad "the kernel's link messages: $r"
     else echo "  (no veth here: the kernel's own link messages not tested)"; fi
+
+    echo "the kernel's netlink: messages lost (ENOBUFS), wlan0's index and address read again"
+    mkdir -p "$T/run3" "$T/ctrl3" "$T/sysm"
+    cat > "$T/dhcp-ip.sh" <<'EOF'
+#!/bin/sh
+# udhcpc as BusyBox's leaves it: an address on the interface, kept when it is stopped
+ip addr add 10.77.0.2/24 dev ndtest0
+trap 'exit 0' TERM
+while :; do sleep 0.1; done
+EOF
+    chmod +x "$T/dhcp-ip.sh"
+    printf '%s %s -40\n' "$(hex 'Banana Home')" 'hunter22#not' > "$T/world3"
+    printf 'network={\n\tssid="Banana Home"\n\tpsk="hunter22#not"\n}\n' > "$T/wifi3.conf"
+    r=$(BIN=$BIN T=$T unshare -n -m sh -c '
+        mount -t sysfs sysfs "$T/sysm" || { echo nosysfs; exit 0; }
+        ip link add ndtest0 type veth peer name ndtest1 || { echo noveth; exit 0; }
+        unset BANANA_NETD_FAKE_NETLINK FAKE_WPA_START_DELAY_FILE
+        export BANANA_NETD_RUN=$T/run3 BANANA_NETD_CTRL=$T/ctrl3 BANANA_NETD_SYSNET=$T/sysm/class/net BANANA_NETD_IFACE=ndtest0 \
+            BANANA_NETD_CONF=$T/wifi3.conf BANANA_NETD_DHCP=$T/dhcp-ip.sh BANANA_NETD_NL_RCVBUF=1 FAKE_WPA_WORLD=$T/world3 \
+            BANANA_NETD_ONLINE="echo online >> $T/online3.log"
+        "$BIN" -f 2> "$T/netd3.log" & d=$!
+        st() { "$BIN" ctl state | sed -n "s/^$1=//p"; }
+        w() { n=$1; shift; while [ $n -gt 0 ]; do eval "$*" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
+        spam() { i=0; while [ $i -lt 40 ]; do ip link add "sp$i$1" type veth peer name "sq$i$1"; i=$((i + 1)); done; }
+        w 50 "\"\$BIN\" ping"
+        "$BIN" ctl up >/dev/null
+        w 80 "[ \"\$(st address)\" = yes ]"; echo "connected=$(st connection) $(st address)"
+        # its address gone while the message is lost (the queue already full)
+        kill -STOP $d; spam a; ip addr flush dev ndtest0; kill -CONT $d
+        w 30 "[ \"\$(st address)\" = no ]"; echo "flushed=$(st address)"
+        # wlan0 replaced (a new index) and its address back, all of it lost
+        kill -STOP $d; spam b; ip link del ndtest0; ip link add ndtest0 type veth peer name ndtest1; ip addr add 10.77.0.2/24 dev ndtest0; kill -CONT $d
+        w 30 "[ \"\$(st address)\" = yes ]"; echo "readded=$(st address) $(st interface) index=$(cat "$T/sysm/class/net/ndtest0/ifindex")"
+        "$BIN" ctl down >/dev/null
+        kill $d; wait $d' 2>&1)
+    if echo "$r" | grep -q '^no'; then echo "  (no sysfs or veth here: lost netlink messages not tested)"
+    else
+        idx=$(echo "$r" | sed -n 's/.* index=//p')
+        echo "$r" | grep -qx 'connected=connected yes' || bad "netlink: not connected with an address from the kernel: $r"
+        echo "$r" | grep -qx 'flushed=no' || bad "netlink: an address lost with ENOBUFS kept: $r"
+        echo "$r" | grep -qx "readded=yes present index=$idx" || bad "netlink: address back and wlan0 replaced, lost: $r"
+        grep -q "messages lost: read again: ndtest0 present, index $idx, address yes" "$T/netd3.log" || bad "netlink: the new index not read again: $(grep 'messages lost' "$T/netd3.log" | tail -n 2)"
+        [ "$(grep -c online "$T/online3.log" 2>/dev/null)" = 1 ] || bad "netlink: online hook ran $(grep -c online "$T/online3.log" 2>/dev/null) times"
+        ok "ENOBUFS: the address lost and back, wlan0's new index ($idx), read again from a dump"
+    fi
 else
     echo "  (not root: the wifi script starting the daemon and sleep.d/10-wifi not tested; they need /run/banana)"
 fi

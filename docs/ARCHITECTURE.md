@@ -5,7 +5,7 @@
 | Where | What | Size |
 |---|---|---|
 | sector 64 (32 KiB) | U-Boot for the RK3568 (`u-boot-rockchip.bin`: Rockchip's DRAM init, U-Boot SPL, TF-A BL31, U-Boot) | ~1.5 MB |
-| partition 1, `BANANA-BOOT` (FAT) | `a/Image`, `a/<handheld>.dtb` and `a/VERSION` (and `b/` after an update), `extlinux/extlinux.conf` with a label per slot and `DEFAULT` naming the one to boot; while an update is on trial, `banana-trial` and `extlinux/fallback.conf` (below). The AYN Thor's card also has `loader/entries/banana.conf` (a Boot Loader Specification entry) and `dtbs/` for OpenABL | 64 MB |
+| partition 1, `BANANA-BOOT` (FAT) | `a/Image`, `a/<handheld>.dtb` and `a/VERSION` (and `b/` after an update), `extlinux/extlinux.conf` with a label per slot and `DEFAULT` naming the one to boot; while an update is on trial, `banana-trial`, `banana-trial.bak` and `extlinux/fallback.conf` (below). The AYN Thor's card also has `loader/entries/banana.conf` (a Boot Loader Specification entry, which OpenABL tries first) and a spare device tree in `dtbs/` | 64 MB |
 | partition 2, `banana-root-a` (squashfs, LZ4) | the system, read-only | 256 MB (tens used) |
 | partition 3, `banana-root-b` | the other slot: empty until the first update writes the new system there | 256 MB |
 | partition 4, `BANANA` (exFAT) | made on the first boot from the rest of the card: `roms/`, `bios/`, `saves/`, `states/`, `banana/` (settings, logs, play stats, favourites, `updates/`, Files' `downloads/` and `nas.conf`), `drastic/`, `superdrastic/` | the rest |
@@ -27,18 +27,25 @@ touched; a failure at any step leaves everything as it was; the new system runs 
 
 The boot entries belong to **banana-slot** (`/usr/libexec/banana/slot`); `update` calls it and writes none itself.
 `slot trial <b>` writes `banana-trial` on the boot partition (`banana_trial=b`, `banana_from=a`, `banana_tries=0`: the
-slot on trial, the slot it came from, its boots so far), keeps the old entries as `extlinux/fallback.conf`, and then
-switches `extlinux.conf`'s `DEFAULT` (and, on the Thor, the BLS entry and `dtbs/`). At every boot rcS runs
-`slot boot`: a boot of the slot on trial is counted, and `slot watch` waits beside the boot for the menu (the
-`banana-ui: the menu` line in `/run/banana/boot-times`, still the same start of it 10 s later). Then `slot confirm`
-ends the trial and the slot is kept. A menu that isn't up in 180 s restarts the handheld; the third boot of a slot
-whose menu never came up goes straight back to the slot it came from (from rcS, before anything else writes the card)
-and leaves `banana/updates/.rolled-back`. Settings > System > Updates > Previous version puts the other slot on trial
-the same way (`update switch`). `slot status` shows the slots, their versions and the trial; `slot set <a|b>` and
-`slot rollback` change the default by hand. Every kernel command line has `panic=10`, so a kernel that panics after
-it has started restarts and is counted. Neither bootloader can count boots (U-Boot has no environment here, OpenABL
-no counter), so a kernel that dies before rcS loops until the card is fixed by hand (`docs/FIRST-BOOT.md`, "Updating
-later"). Design, tests and the open bootloader half: `docs/review/16-banana-slot.md` and its review `23-banana-slot-review.md`.
+slot on trial, the slot it came from, its failed boots so far; with a checksum line, written in place and twice, with
+`banana-trial.bak` first, so a power cut leaves one whole copy), keeps the old entries as `extlinux/fallback.conf`,
+and then switches `extlinux.conf`'s `DEFAULT` (and, on the Thor, the BLS entry). rcS handles a trial in two halves.
+`slot boot` runs as soon as `/boot` is mounted, before udev and the data partition, so a boot that hangs anywhere
+later is still counted: a boot of the slot on trial is counted there, and the third boot of a slot whose menu never
+came up goes straight back to the slot it came from (a restart from rcS, with nothing else of the card mounted).
+`slot boot-late` runs once the data partition is up: it writes the early half's lines to `updates.log` and starts
+`slot watch`, which waits for the menu (the `banana-ui: the menu` line in `/run/banana/boot-times`, still the same
+start of it 10 s later). Then `slot confirm` ends the trial and the slot is kept. A menu that isn't up 180 s after
+the late half restarts the handheld. A boot that reached the menu isn't counted as failed, and a clean shutdown
+after it (rcK runs `slot shutdown`) keeps the slot too. A rollback leaves `banana/updates/.rolled-back`. Settings >
+System > Updates > Previous version puts the other slot on trial the same way (`update switch`). `slot status` shows
+the slots, their versions and the trial; `slot set <a|b>` and `slot rollback` change the default by hand. rcS checks
+the boot partition with `fsck.fat` before mounting it, where the image has it. Every kernel command line has
+`panic=10`, so a kernel that panics restarts in 10 s instead of hanging, and a boot that reached rcS has been
+counted. Neither bootloader counts boots today (U-Boot has no environment here; OpenABL has no counter that is known
+yet), so a kernel that dies before rcS restarts or hangs until the card is fixed by hand (`docs/FIRST-BOOT.md`,
+"Updating later"). `hw.conf`'s `HW_SLOT_TRIAL=no` makes an update the default for good, with no trial. Design, tests
+and the open bootloader half: `docs/review/16-banana-slot.md` and its review `23-banana-slot-review.md`.
 
 Each update, trial and rollback is a line in `banana/logs/updates.log`, and the new device tree is retuned by
 `banana-panel-tune` on its first boot (under the same lock as `slot`, `/run/banana/boot-rw.lock`). `tools/qemu-boot.sh`
@@ -72,12 +79,14 @@ nothing is downloaded). `ui/tests/ota.sh` runs all of it against a stand-in serv
 4. busybox init runs `/etc/init.d/rcS`, in this order: `/proc`, `/sys`, `/dev`; the hardware profile
    (`hw-env`); the panels powered up in the background (`banana-ui --panels-on`); `/run`, `/tmp`; the board's kernel
    tunables (`tune boot`, where hw.conf sets any); the loopback; `syslogd`; **banana-thermald** (where installed and
-   `HW_HANDHELD=yes`: the AYN Thor); udev (where `HW_DEVMGR=udev`: the Thor); the slot that booted
-   (`/run/banana/slot`); the data partition (made on the first boot, checked with `fsck.exfat` if it won't mount);
-   `/boot` read-only; **`slot boot`** (an update on trial counted, or rolled back); D-Bus and the sound server (where
-   `HW_SOUND=pipewire`: the Thor); `bananad`, waited for up to 1 s. Then in the background: the clock, zram and OOM
-   protection (where hw.conf asks), the modules, `handheld boot`, USB debugging, Wi-Fi, Bluetooth, wired networks,
-   file sharing, SSH and the panel tuner. Each step is a line in `/run/banana/boot-times` (`banana/logs/boot.txt`).
+   `HW_HANDHELD=yes`: the AYN Thor); the card and the slot that booted (`/run/banana/disk`, `/run/banana/slot`);
+   `/boot` checked (`fsck.fat`, where present) and mounted read-only; **`slot boot`** (an update on trial counted, or
+   rolled back); udev (where `HW_DEVMGR=udev`: the Thor); the data partition (made on the first boot, checked with
+   `fsck.exfat` if it won't mount) and its folders; **`slot boot-late`** (the trial's menu watched for); D-Bus and the
+   sound server (where `HW_SOUND=pipewire`: the Thor); `bananad`, waited for up to 1 s. Then in the background: the
+   clock, zram and OOM protection (where hw.conf asks), the modules, `handheld boot`, USB debugging, Wi-Fi, Bluetooth,
+   wired networks, file sharing, SSH and the panel tuner. The milestones are lines in `/run/banana/boot-times`
+   (`banana/logs/boot.txt`).
 5. init starts `banana-ui`. It opens the panels and plays the boot animation from its first frame while another
    thread reads the library and builds the menu; when both are done it dissolves into the menu (four steps of an
    ordered dither in the animation's own pixel size). `splash = off` in settings.conf goes straight to the menu.

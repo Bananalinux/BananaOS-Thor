@@ -1,8 +1,8 @@
 diff --git a/package/mesa3d/Config.in b/package/mesa3d/Config.in
-index 07735e0d..c4bf2399 100644
+index 07735e0d..95c8414c 100644
 --- a/package/mesa3d/Config.in
 +++ b/package/mesa3d/Config.in
-@@ -393,6 +393,26 @@ config BR2_PACKAGE_MESA3D_VULKAN_DRIVER_VIRTIO
+@@ -393,6 +393,27 @@ config BR2_PACKAGE_MESA3D_VULKAN_DRIVER_VIRTIO
  	help
  	  Vulkan VirtIO (venus) driver.
  
@@ -13,8 +13,9 @@ index 07735e0d..c4bf2399 100644
 +	  Mesa's VK_LAYER_MESA_overlay: frame time, fps and GPU
 +	  timings drawn over a Vulkan program's frames, turned on
 +	  per program with VK_INSTANCE_LAYERS=VK_LAYER_MESA_overlay
-+	  (MESA_VK_OVERLAY_CONFIG sets what it shows and can log it
-+	  to a file).
++	  (VK_LAYER_MESA_OVERLAY_CONFIG sets what it shows, e.g.
++	  "fps,frame_timing,gpu_timing", and output_file=<path> logs
++	  it to a file).
 +
 +config BR2_PACKAGE_MESA3D_SHADER_CACHE_MAX_SIZE
 +	string "shader cache default maximum size"

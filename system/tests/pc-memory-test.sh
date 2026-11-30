@@ -1,0 +1,132 @@
+#!/bin/sh
+# usr/libexec/banana/pc-memory against a made-up /sys and /proc with the AYN Thor's profile: the video memory DXVK is
+# told of, scaled to the RAM (the Base's 8 GB, a 12 GB, the Max's 16 GB) and by the game's profile; "on" and "off"
+# around a game (the sysctls set and put back, the second zram made and taken away, a service stopped only when nobody
+# uses it and started again, KSM's daemon for a game that merges), the guard's warning and its record of the game's
+# peak and of an OOM kill; KSM merging kept across exec (where this kernel has it); the backing file; and the RG DS's
+# profile touching nothing.
+#   sh system/tests/pc-memory-test.sh
+cd "$(dirname "$0")/../.." || exit 1
+PM=$PWD/system/rootfs/usr/libexec/banana/pc-memory
+T=$(mktemp -d)
+trap 'for p in "$T"/run/pc-memory/guard.pid; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; done; rm -rf "$T"' EXIT
+passed=0 failed=0
+check() { if [ "$1" = "$2" ]; then passed=$((passed + 1)); echo "  ok: $3"; else failed=$((failed + 1)); echo "  FAIL: $3 (got '$1', want '$2')"; fi; }
+SH=${TEST_SH:-sh}; [ -z "$TEST_SH" ] && command -v busybox >/dev/null && SH="busybox ash"
+
+# the made-up handheld: <ram kB>
+mk() {
+    rm -rf "$T/sys" "$T/proc" "$T/run" "$T/data" "$T/lib"
+    S=$T/sys P=$T/proc
+    mkdir -p "$P/sys/vm" "$P/pressure" "$P/net" "$P/self" "$S/class/zram-control" "$S/block/zram0" "$S/block/zram1" \
+        "$S/kernel/mm/ksm" "$S/fs/cgroup/banana-game" "$T/run" "$T/data" "$T/lib"
+    printf 'MemTotal:       %s kB\nMemFree:        100000 kB\nMemAvailable:   %s kB\nSwapTotal:      3840000 kB\nSwapFree:       3840000 kB\n' "$1" "$(($1 / 2))" > "$P/meminfo"
+    for f in swappiness compact_memory; do echo 0 > "$P/sys/vm/$f"; done; echo 100 > "$P/sys/vm/swappiness"
+    printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' > "$P/pressure/memory"
+    printf 'pswpin 0\npswpout 0\nallocstall_normal 0\noom_kill 0\n' > "$P/vmstat"
+    printf '  sl  local_address rem_address   st\n' > "$P/net/tcp"
+    echo 1 > "$S/class/zram-control/hot_add"; : > "$S/class/zram-control/hot_remove"
+    echo 'lzo-rle [lz4] zstd' > "$S/block/zram1/comp_algorithm"
+    for f in disksize mem_limit reset; do : > "$S/block/zram1/$f"; done
+    echo 0 > "$S/kernel/mm/ksm/run"; echo 100 > "$S/kernel/mm/ksm/pages_to_scan"; echo 20 > "$S/kernel/mm/ksm/sleep_millisecs"
+    # the game's control group, with one process of 3 GB resident and 500 MB swapped
+    echo "0::/banana-game" > "$P/self/cgroup"; echo 50 > "$S/fs/cgroup/banana-game/cgroup.procs"
+    mkdir -p "$P/50"; printf 'Name:\tgame.exe\nVmRSS:\t3000000 kB\nVmSwap:\t500000 kB\n' > "$P/50/status"
+    # the services: stand-ins that write down what they were asked
+    for s in share ssh; do printf '#!/bin/sh\necho "%s $1" >> "%s/services"\n' "$s" "$T" > "$T/lib/$s"; chmod +x "$T/lib/$s"; done
+    : > "$T/services"
+}
+run() { env BANANA_SYS="$T/sys" BANANA_PROC="$T/proc" BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_PC="$T/pc" \
+    BANANA_LIBEXEC="$T/lib" BANANA_HW_CONF="$HW" BANANA_PC_MEM_TICK=1 $SH "$PM" "$@"; }
+v() { cat "$1" 2>/dev/null; }
+HW=$T/thor.conf
+grep -E '^HW_(ZRAM|PC_)' system/rootfs/etc/banana/hw/thor.conf > "$HW"
+
+echo "pc-memory vram and env: scaled to the RAM"
+mk 7680000
+check "$(run vram auto) $(run vram tight) $(run vram off)" "2048 1280 0" "Base (7.5 GB seen): 2048 MB, tight 1280, off none"
+mk 11800000; check "$(run vram auto)" 3328 "12 GB (11.5 seen): 3328 MB"
+mk 15400000; check "$(run vram auto)" 4352 "Max (15 GB seen): 4352 MB"
+mk 2000000; check "$(run vram auto)" 1024 "never under 1 GB"
+mk 7680000
+e=$(run env auto)
+check "$(echo "$e" | sed -n "s/^export DXVK_CONFIG='\(.*\)'$/\1/p")" "dxgi.maxDeviceMemory=2048;dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048" "DXVK_CONFIG: device, shared and D3D9 memory"
+echo "$e" | grep -q 'heap_memory_percent\|BOX64_DYNAREC_PURGE\|trackPipeline'; check $? 1 "auto: no hard caps, no purge"
+e=$(run env tight)
+echo "$e" | grep -q "trackPipelineLifetime=True'" && echo "$e" | grep -q 'heap_memory_percent:-0.5' && echo "$e" | grep -q 'BOX64_DYNAREC_PURGE:-1'
+check $? 0 "tight: pipelines freed, Turnip's heap halved, Box64's old blocks purged"
+check "$(DXVK_CONFIG='dxgi.maxDeviceMemory=4096' run env auto | sed -n "s/^export DXVK_CONFIG='.*;\(dxgi.maxDeviceMemory=4096\)'$/\1/p")" "dxgi.maxDeviceMemory=4096" "a DXVK_CONFIG already set goes last (it wins)"
+check "$(run env off)" "" "off: nothing"
+echo 'HW_PC_VRAM=off' >> "$HW"; check "$(run env auto)" "" "HW_PC_VRAM=off: nothing"
+grep -v '^HW_PC_VRAM=off' "$HW" > "$HW.n" && mv "$HW.n" "$HW"
+check "$( (eval "$(run env auto)"; echo "$BANANA_PC_VRAM_MB") )" 2048 "the lines eval in a shell"
+
+echo "pc-memory on and off: the Thor's profile"
+mk 7680000
+# ksmbd.mountd and dropbear running, nobody connected
+mkdir -p "$P/40" "$P/41"; echo ksmbd.mountd > "$P/40/comm"; echo dropbear > "$P/41/comm"; echo 41 > "$T/run/dropbear.pid"
+run on "My Game" ksm
+check "$(v "$P/sys/vm/swappiness")" 150 "swappiness for the game"
+check "$(v "$P/sys/vm/compact_memory")" 1 "memory compacted"
+check "$(v "$S/block/zram1/disksize") $(v "$S/block/zram1/mem_limit") $(v "$S/block/zram1/comp_algorithm")" "1875M 900M lz4" "a second zram: a quarter of the RAM, an eighth of it at most, LZ4"
+sleep 0.3
+check "$(sort "$T/services" | tr '\n' ' ')" "share down ssh down " "share and SSH stopped (nobody on them)"
+check "$(v "$S/kernel/mm/ksm/run") $(v "$S/kernel/mm/ksm/pages_to_scan") $(v "$S/kernel/mm/ksm/sleep_millisecs")" "1 1000 200" "KSM's daemon on for a merging game"
+[ -f "$T/run/pc-memory/guard.pid" ] && kill -0 "$(cat "$T/run/pc-memory/guard.pid")" 2>/dev/null; check $? 0 "the guard runs"
+# the game runs short: a quarter of the time every task stalled on memory
+printf 'some avg10=40.12 avg60=10.00 avg300=1.00 total=9\nfull avg10=25.05 avg60=5.00 avg300=1.00 total=9\n' > "$P/pressure/memory"
+sed -i 's/^MemAvailable:.*/MemAvailable:   300000 kB/; s/^SwapFree:.*/SwapFree:       1792000 kB/' "$P/meminfo"
+sleep 2.5
+check "$(v "$T/run/pc-memory.state")" "pressure My Game 292 25.0" "the warning, for the menu"
+grep -q 'My Game: short of memory: 292 MB available, swap 2000 MB used, PSI full avg10 25%' "$T/data/logs/pc-memory.log"; check $? 0 "... and in the log"
+# then the OOM killer takes it
+printf 'pswpin 25600\npswpout 0\nallocstall_normal 3\noom_kill 1\n' > "$P/vmstat"
+run off 137
+check "$(v "$P/sys/vm/swappiness")" 100 "swappiness back"
+check "$(v "$S/block/zram1/reset") $(v "$S/class/zram-control/hot_remove")" "1 1" "the game's zram taken away"
+check "$(v "$S/kernel/mm/ksm/run") $(v "$S/kernel/mm/ksm/pages_to_scan") $(v "$S/kernel/mm/ksm/sleep_millisecs")" "0 100 20" "KSM as it was (stopped, nothing unmerged)"
+check "$(sort "$T/services" | tr '\n' ' ')" "share down share up ssh down ssh up " "share and SSH back"
+[ ! -e "$T/run/pc-memory/on" ] && [ ! -e "$T/run/pc-memory/guard.pid" ]; check $? 0 "nothing left on"
+check "$(cut -f1,3,4,5,6,7,8 "$T/data/pc-memory.tsv")" "My Game	7500	7208	2000	3417	25	oom" "the record: RAM, peak used, swap, the game's processes, PSI, oom"
+grep -q 'My Game: ended after .* (oom): .*biggest: game.exe.*100 MB read back from swap, 3 direct reclaims, OOM kills 1, exit 137' "$T/data/logs/pc-memory.log"; check $? 0 "the log's summary"
+check "$(v "$T/run/pc-memory.state")" "oom My Game 7208" "an OOM kill, for the menu"
+run report | grep -q '^My Game .* oom$'; check $? 0 "report"
+
+echo "pc-memory: a service in use is left alone, a game that fits"
+mk 7680000
+mkdir -p "$P/40" "$P/41"; echo ksmbd.mountd > "$P/40/comm"; echo dropbear > "$P/41/comm"; echo 41 > "$T/run/dropbear.pid"
+# a computer on the share (port 445), and USB debugging's own SSH up
+printf '  sl  local_address rem_address   st\n   0: 0100007F:01BD 0200007F:C000 01 0\n' > "$P/net/tcp"
+echo $$ > "$T/run/usb-debug.dropbear.pid"
+echo 1 > "$S/kernel/mm/ksm/run"
+run on "Small Game"; sleep 0.3
+check "$(cat "$T/services")" "" "share in use and USB debugging up: nothing stopped"
+check "$(v "$S/kernel/mm/ksm/run") $(v "$S/kernel/mm/ksm/pages_to_scan")" "1 100" "no merging asked: KSM untouched"
+run off 0
+check "$(v "$S/kernel/mm/ksm/run")" 1 "a KSM already running is left running"
+check "$(grep '^Small Game' "$T/data/pc-memory.tsv" | cut -f8)" fits "a game that fits"
+[ ! -e "$T/run/pc-memory.state" ]; check $? 0 "no warning left for the menu"
+
+echo "pc-memory exec-ksm, loop-dio, backing"
+check "$(run exec-ksm sh -c 'echo ran $0' x 2>/dev/null)" "ran x" "the command runs"
+if [ -r /proc/self/ksm_stat ] && grep -q merge_any /proc/self/ksm_stat && [ "$(id -u)" = 0 ]; then
+    check "$(run exec-ksm sh -c 'grep ksm_merge_any /proc/self/ksm_stat' 2>/dev/null)" "ksm_merge_any: yes" "merging kept across exec (this kernel: $(uname -r))"
+else echo "  (skipped: this kernel has no ksm_stat merge_any, or not root)"; fi
+run loop-dio /tmp/notaloop; check $? 1 "loop-dio: only a loop device"
+run backing make 1 >/dev/null 2>&1
+check "$(wc -c < "$T/pc/zram-backing.img" 2>/dev/null | tr -d ' ')" 1048576 "the backing file made"
+run backing make 1 | grep -q 'there already'; check $? 0 "... once"
+run backing make lots >/dev/null 2>&1; check $? 2 "a size that is no size refused"
+
+echo "a profile without the keys (the RG DS's): nothing touched"
+HW=$PWD/system/rootfs/etc/banana/hw/rgds.conf
+mk 2000000
+before=$(cd "$T" && find sys proc -type f | sort | while read -r f; do printf '%s=%s\n' "$f" "$(cat "$f")"; done)
+run on "A Game" ksm; sleep 0.3; run off 0
+after=$(cd "$T" && find sys proc -type f | sort | while read -r f; do printf '%s=%s\n' "$f" "$(cat "$f")"; done)
+check "$([ "$before" = "$after" ] && echo same)" same "on and off change nothing in /sys and /proc"
+check "$(cat "$T/services")" "" "no service stopped"
+run nonsense 2>/dev/null; check $? 2 "an unknown step is refused"
+
+echo "pc-memory: $passed passed, $failed failed"
+[ "$failed" = 0 ]

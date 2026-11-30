@@ -217,12 +217,14 @@ on() {
         esac
     done
     [ -s "$ST/stopped" ] && { for s in $(cat "$ST/stopped"); do "$L/$s" down >/dev/null 2>&1; done & }
-    # KSM's daemon, for a game that asked for merging (exec-ksm): only if it was off (ROCKNIX runs it already). 1000
-    # pages every 200 ms (20 MB/s: a pass over 6 GB in about five minutes, a few percent of one small core)
+    # KSM's daemon, for a game that asked for merging (exec-ksm), as HW_PC_KSM says ("<pages>:<ms>", 1000:200 on the
+    # Thor: 20 MB/s, a pass over 6 GB in about five minutes, a few percent of one small core); only if it was off
+    # (ROCKNIX runs it already, and its profile has no HW_PC_KSM)
     k=$SYS/kernel/mm/ksm
-    if [ "$2" = ksm ] && [ -e "$k/run" ] && [ "$(cat "$k/run" 2>/dev/null)" = 0 ]; then
+    kp=${HW_PC_KSM%%:*}; km=${HW_PC_KSM#*:}
+    if [ "$2" = ksm ] && num "$kp" && num "$km" && [ -e "$k/run" ] && [ "$(cat "$k/run" 2>/dev/null)" = 0 ]; then
         echo "$(cat "$k/pages_to_scan" 2>/dev/null) $(cat "$k/sleep_millisecs" 2>/dev/null)" > "$ST/ksm"
-        put "$k/pages_to_scan" "${HW_PC_KSM_PAGES:-1000}"; put "$k/sleep_millisecs" "${HW_PC_KSM_MS:-200}"; put "$k/run" 1
+        put "$k/pages_to_scan" "$kp"; put "$k/sleep_millisecs" "$km"; put "$k/run" 1
     fi
     # the guard (HW_PC_GUARD=off: none)
     if [ "$HW_PC_GUARD" != off ] && [ -r "$PROC/pressure/memory" ]; then

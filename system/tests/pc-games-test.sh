@@ -81,5 +81,32 @@ sh "$P" uninstall "$T/roms/My Game.pc" >/dev/null
 [ ! -e "$T/roms/My Game" ] && [ ! -e "$T/roms/My Game.pc" ] && [ ! -e "$T/roms/media/box/My Game.jpg" ] || bad "uninstall, a copied game: $(ls "$T/roms" "$T/roms/media/box")"
 sh "$P" uninstall "$T/roms/Steam.pc" >/dev/null 2>&1 && bad "the shelf's own entry was uninstalled"
 [ -d "$T/roms/media" ] || bad "uninstall took more than the game"
+# the memory mode (pc-memory): the video memory DXVK reports scaled to the RAM (a made-up 8 GB Thor), less of it and
+# merging for "mem = tight", none for "mem = off", the game's own env winning; Wine's registry for wined3d
+mkdir -p "$T/proc"; printf 'MemTotal:       7680000 kB\n' > "$T/proc/meminfo"
+mkdir -p "$T/roms/Big Game"; : > "$T/roms/Big Game/big.exe"; printf 'exe = Big Game/big.exe\n' > "$T/roms/Big Game.pc"
+cat > "$T/box64" <<BOX
+#!/bin/sh
+echo "box64 \$* [\$DXVK_CONFIG] [\${heap_memory_percent:-}] [\${BOX64_DYNAREC_PURGE:-}]" >> "$T/log"
+exit 0
+BOX
+chmod +x "$T/box64"
+export BANANA_PROC="$T/proc"
+: > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[dxgi.maxDeviceMemory=2048;dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048\] \[\] \[\]" "$T/log" || bad "mem auto: $(cat "$T/log")"
+sh "$P" set "$T/roms/Big Game.pc" mem tight || bad "mem isn't a setting"
+: > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "^box64 .*pc-memory exec-ksm $T/box64 .*big.exe\|^box64 .*big.exe \[dxgi.maxDeviceMemory=1280;.*;dxvk.trackPipelineLifetime=True\] \[0.5\] \[1\]" "$T/log" || bad "mem tight: $(cat "$T/log")"
+grep -q "mem tight, ksm, video memory 1280 MB" "$T/data/logs/pc-games.log" || bad "mem tight: the log: $(tail -n 2 "$T/data/logs/pc-games.log")"
+sh "$P" set "$T/roms/Big Game.pc" ksm off; : > "$T/data/logs/pc-games.log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "ksm" "$T/data/logs/pc-games.log" && bad "ksm = off still merged: $(cat "$T/data/logs/pc-games.log")"
+sh "$P" set "$T/roms/Big Game.pc" mem off; : > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[\]" "$T/log" || bad "mem off: $(cat "$T/log")"
+sh "$P" set "$T/roms/Big Game.pc" mem; printf 'env = DXVK_CONFIG=dxgi.maxDeviceMemory=512\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
+sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[dxgi.maxDeviceMemory=512\]" "$T/log" || bad "the game's own env: $(cat "$T/log")"
+grep -v '^env' "$T/roms/Big Game.pc" > "$T/x" && mv "$T/x" "$T/roms/Big Game.pc"; printf 'd3d = wined3d\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
+sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+[ "$(grep -c 'reg add HKCU.Software.Wine.Direct3D /v VideoMemorySize /d 2048 /f' "$T/log")" = 1 ] || bad "wined3d's video memory (once): $(cat "$T/log")"
 [ $fail = 0 ] && echo "pc-games: all passed"
 exit $fail

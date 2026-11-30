@@ -106,25 +106,11 @@ has "systemctl mask" && f "frontend=0: units masked"; [ -f "$R" ] && f "frontend
 reset; sh "$D" learn; grep -q '^system.gamesdevice=' "$T/system.cfg" && f "frontend=0: learn set system.gamesdevice"
 sed -i '/^banana.frontend=/d' "$T/system.cfg"
 
-# ---- sway: ROCKNIX's Thor config without the bottom panel's on/rotate/off at sway's start ----
+# ---- sway: OFF - ROCKNIX's Thor config left exactly as written (the static transform wedged the top panel at boot) ----
 S=$T/cfg/sway/config
 cp "$HERE/tests/fake/thor-sway-config.rocknix" "$S"
 sh "$D" sway || f "sway failed"
-grep -q 'transform 90; sleep 1' "$S" && f "sway: ROCKNIX's power on/rotate/off exec is still there"
-grep -qx 'output DSI-1 power off' "$S" && f "sway: the bottom panel is still powered off at sway's start"
-[ "$(grep -cx 'output DSI-1 transform 90' "$S")" = 1 ] || f "sway: no single static 'output DSI-1 transform 90'"
-grep -qx 'output DSI-2 transform 90' "$S" || f "sway: the top panel's line lost"
-# everything else as ROCKNIX wrote it, in order (emulator window rules, touch mapping, ES's own lines)
-grep -vx 'output DSI-1 power off' "$HERE/tests/fake/thor-sway-config.rocknix" | grep -v 'transform 90; sleep 1' > "$T/want"
-grep -vx 'output DSI-1 transform 90' "$S" > "$T/got"
-cmp -s "$T/want" "$T/got" || f "sway: other lines changed: $(diff "$T/want" "$T/got" | head -n 4)"
-# start_banana.sh's wait for that exec no longer applies (its own grep, on this file)
-grep -qF "swaymsg output DSI-1 transform 90; sleep 1; swaymsg output DSI-1 power off" "$S" && f "sway: start_banana.sh would still wait"
-cp "$S" "$T/sway1"; sh "$D" sway; cmp -s "$S" "$T/sway1" || f "sway: a second run changed the file"
-# a config without ROCKNIX's exec (a future ROCKNIX, the owner's own) is left alone
-printf 'output DSI-1 power off\nexec_always mako\n' > "$S"; cp "$S" "$T/sway2"
-sh "$D" sway; cmp -s "$S" "$T/sway2" || f "sway: a config without ROCKNIX's exec was changed"
-# not active: left alone
+cmp -s "$S" "$HERE/tests/fake/thor-sway-config.rocknix" || f "sway: ROCKNIX's config was changed (the top-panel wedge at boot)"
 cp "$HERE/tests/fake/thor-sway-config.rocknix" "$S"; printf '%s\n' "$CARD" > "$T/mounts"
 sh "$D" sway; cmp -s "$S" "$HERE/tests/fake/thor-sway-config.rocknix" || f "sway: changed for EmulationStation"
 

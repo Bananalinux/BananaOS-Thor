@@ -95,6 +95,10 @@ learn() {
 }
 
 sway() {
+    # OFF (2026-11-30): without ROCKNIX's on/sleep/rotate/sleep/off the bottom panel's power-off at sway's start
+    # overlapped the top panel's first frames and wedged it (kickoff timeout ~1.4 s after sway started, 2 of 3
+    # boots) -> ROCKNIX's config is left as it writes it
+    return 0
     active || return 0
     [ -f "$SWAYCFG" ] || return 0
     o=$(sed -n "s/^exec sh -c 'swaymsg output \([A-Za-z0-9-]*\) power on; sleep 1; swaymsg output \1 transform 90; sleep 1; swaymsg output \1 power off'\$/\1/p" "$SWAYCFG" | head -n 1)

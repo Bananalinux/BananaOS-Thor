@@ -1,0 +1,282 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 17:30:15 +0100
+Subject: [PATCH] video_core: shader/pipeline counters in the speed log;
+ BANANA_PREPARE_SHADERS waits at load for the cached work
+
+The speed log (AZAHAR_PERF_LOG, patch 0007) gets four columns a second: shaders built, pipelines built, draws skipped
+(pipeline not built yet, async compilation) and draws that waited for one. With BANANA_PREPARE_SHADERS=1 (the AYN
+Thor launcher sets it from the 3DS page's "prepare shaders before start"), loading a game's disk cache waits until
+every cached shader is compiled, queues the cached pipelines whose shaders were still pending (upstream only queues
+the others) and waits for the pipeline workers: the game starts with its cached work built. Logged with the time.
+---
+ src/citra_qt/citra_qt.cpp                     | 14 ++++--
+ src/video_core/banana_counters.h              | 17 +++++++
+ .../renderer_vulkan/vk_graphics_pipeline.cpp  |  2 +
+ .../renderer_vulkan/vk_pipeline_cache.cpp     | 45 +++++++++++++++++--
+ .../renderer_vulkan/vk_pipeline_cache.h       |  4 ++
+ .../renderer_vulkan/vk_shader_disk_cache.cpp  | 12 +++++
+ .../renderer_vulkan/vk_shader_disk_cache.h    |  3 ++
+ .../renderer_vulkan/vk_shader_util.cpp        |  5 ++-
+ 8 files changed, 95 insertions(+), 7 deletions(-)
+ create mode 100644 src/video_core/banana_counters.h
+
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index 676665e8..a5909cc0 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -128,6 +128,7 @@
+ #include "core/system_titles.h"
+ #include "input_common/main.h"
+ #include "ui_main.h"
++#include "video_core/banana_counters.h"
+ #include "video_core/gpu.h"
+ #include "video_core/renderer_base.h"
+ 
+@@ -5083,24 +5084,31 @@ void GMainWindow::UpdateStatusBar() {
+     // BananaOS: the status bar's numbers once a second into AZAHAR_PERF_LOG (when set): the status bar is hidden in
+     // full screen, and benchmarks on the AYN Thor read speed and the frame-time split from here. Columns: monotonic s,
+     // speed %, game fps, system fps, then ms per vblank interval: total, SVC, IPC, GPU commands, swap, the rest
++    // (video_core/banana_counters.h): then counts in that second: shaders built, pipelines built, draws skipped
++    // (pipeline not built yet), draws that waited for a pipeline
+     {
+         static FILE* perf_log = [] {
+             const char* p = std::getenv("AZAHAR_PERF_LOG");
+             FILE* f = p && *p ? std::fopen(p, "a") : nullptr;
+             if (f) {
+-                std::fputs("# t speed fps sysfps frame_ms svc_ms ipc_ms gpu_ms swap_ms rest_ms\n", f);
++                std::fputs("# t speed fps sysfps frame_ms svc_ms ipc_ms gpu_ms swap_ms rest_ms shaders pipelines "
++                           "skipped waited\n",
++                           f);
+             }
+             return f;
+         }();
+         if (perf_log) {
+             struct timespec ts {};
+             clock_gettime(CLOCK_MONOTONIC, &ts);
+-            std::fprintf(perf_log, "%.3f %.1f %.2f %.2f %.3f %.3f %.3f %.3f %.3f %.3f\n",
++            namespace BC = VideoCore::BananaCounters;
++            std::fprintf(perf_log, "%.3f %.1f %.2f %.2f %.3f %.3f %.3f %.3f %.3f %.3f %u %u %u %u\n",
+                          ts.tv_sec + ts.tv_nsec / 1e9, results.emulation_speed * 100.0,
+                          results.game_fps, results.system_fps, results.time_vblank_interval * 1000.0,
+                          results.time_hle_svc * 1000.0, results.time_hle_ipc * 1000.0,
+                          results.time_gpu * 1000.0, results.time_swap * 1000.0,
+-                         results.time_remaining * 1000.0);
++                         results.time_remaining * 1000.0, BC::shaders_built.exchange(0),
++                         BC::pipelines_built.exchange(0), BC::draws_skipped.exchange(0),
++                         BC::draws_waited.exchange(0));
+             std::fflush(perf_log);
+         }
+     }
+diff --git a/src/video_core/banana_counters.h b/src/video_core/banana_counters.h
+new file mode 100644
+index 00000000..203474e2
+--- /dev/null
++++ b/src/video_core/banana_counters.h
+@@ -0,0 +1,17 @@
++// Copyright 2026 BananaOS
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++#pragma once
++
++#include <atomic>
++#include "common/common_types.h"
++
++// BananaOS: shader and pipeline work counted for the speed log (AZAHAR_PERF_LOG), read and reset once a second by the
++// status bar's update: which slow seconds are shader/pipeline compiles, and how many draws async compilation skipped.
++namespace VideoCore::BananaCounters {
++inline std::atomic<u32> shaders_built{0};   // shader modules created (GLSL or SPIR-V)
++inline std::atomic<u32> pipelines_built{0}; // graphics pipelines created (driver cache hit or full compile)
++inline std::atomic<u32> draws_skipped{0};   // draws dropped because their pipeline wasn't built yet (async)
++inline std::atomic<u32> draws_waited{0};    // draws that waited for a pipeline still being built
++} // namespace VideoCore::BananaCounters
+diff --git a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
+index d736c7e5..7bd8216d 100644
+--- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
++++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
+@@ -7,6 +7,7 @@
+ #include "common/alignment.h"
+ #include "common/hash.h"
+ #include "common/microprofile.h"
++#include "video_core/banana_counters.h"
+ #include "video_core/renderer_vulkan/pica_to_vk.h"
+ #include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
+ #include "video_core/renderer_vulkan/vk_instance.h"
+@@ -291,6 +292,7 @@ bool GraphicsPipeline::Build(bool fail_on_compile_required) {
+         UNREACHABLE_MSG("Graphics pipeline creation failed!");
+     }
+ 
++    VideoCore::BananaCounters::pipelines_built.fetch_add(1, std::memory_order_relaxed);
+     MarkDone();
+     return true;
+ }
+diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+index d93a0af1..d1505cf1 100644
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+@@ -2,6 +2,8 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the misc/licenses/gplv2.txt file included.
+ 
++#include <chrono>
++#include <cstdlib>
+ #include <boost/container/static_vector.hpp>
+ 
+ #include "common/common_paths.h"
+@@ -12,6 +14,7 @@
+ #include "common/settings.h"
+ #include "core/core.h"
+ #include "core/loader/loader.h"
++#include "video_core/banana_counters.h"
+ #include "video_core/pica/shader_setup.h"
+ #include "video_core/renderer_vulkan/pica_to_vk.h"
+ #include "video_core/renderer_vulkan/vk_descriptor_update_queue.h"
+@@ -303,6 +306,32 @@ void PipelineCache::LoadDiskCache(const std::atomic_bool& stop_loading,
+         disk_caches.emplace_back(std::make_shared<ShaderDiskCache>(*this, GetProgramID()));
+ 
+     curr_disk_cache->Init(stop_loading, callback);
++    PrepareCachedWork();
++}
++
++void PipelineCache::PrepareCachedWork() {
++    static const bool enabled = [] {
++        const char* v = std::getenv("BANANA_PREPARE_SHADERS");
++        return v && v[0] == '1';
++    }();
++    if (!enabled || !curr_disk_cache) {
++        return;
++    }
++    const auto start = std::chrono::steady_clock::now();
++    const u32 shaders_before = VideoCore::BananaCounters::shaders_built.load();
++    const u32 pipelines_before = VideoCore::BananaCounters::pipelines_built.load();
++    shader_workers.WaitForRequests();
++    const size_t queued = curr_disk_cache->BuildPendingPipelines();
++    pipeline_workers.WaitForRequests();
++    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
++                        std::chrono::steady_clock::now() - start)
++                        .count();
++    LOG_INFO(Render_Vulkan,
++             "BananaOS: shaders prepared for {:016X} in {} ms ({} pipelines queued; built while waiting: {} "
++             "shaders, {} pipelines)",
++             curr_disk_cache->GetProgramID(), ms, queued,
++             VideoCore::BananaCounters::shaders_built.load() - shaders_before,
++             VideoCore::BananaCounters::pipelines_built.load() - pipelines_before);
+ }
+ 
+ void PipelineCache::SwitchDiskCache(u64 title_id, const std::atomic_bool& stop_loading,
+@@ -323,7 +352,8 @@ void PipelineCache::SwitchDiskCache(u64 title_id, const std::atomic_bool& stop_l
+         }
+     }
+     // Manager does not exist, create it and append to the end
+-    if (new_pos >= disk_caches.size()) {
++    const bool loaded_new = new_pos >= disk_caches.size(); // (BananaOS: prepared below when asked)
++    if (loaded_new) {
+         new_pos = disk_caches.size();
+         auto& new_manager =
+             disk_caches.emplace_back(std::make_shared<ShaderDiskCache>(*this, title_id));
+@@ -339,6 +369,9 @@ void PipelineCache::SwitchDiskCache(u64 title_id, const std::atomic_bool& stop_l
+     bool prev_applet = curr_disk_cache ? is_applet(curr_disk_cache->GetProgramID()) : false;
+     bool new_applet = is_applet(disk_caches[new_pos]->GetProgramID());
+     curr_disk_cache = disk_caches[new_pos];
++    if (loaded_new) {
++        PrepareCachedWork();
++    }
+ 
+     if (prev_applet) {
+         // If we came from an applet, clean up all other applets
+@@ -371,8 +404,14 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+     }
+ 
+     GraphicsPipeline* const pipeline = curr_disk_cache->GetPipeline(info);
+-    if (!pipeline->IsDone() && !pipeline->TryBuild(wait_built)) {
+-        return false;
++    if (!pipeline->IsDone()) {
++        if (!pipeline->TryBuild(wait_built)) {
++            VideoCore::BananaCounters::draws_skipped.fetch_add(1, std::memory_order_relaxed);
++            return false;
++        }
++        if (!pipeline->IsDone()) {
++            VideoCore::BananaCounters::draws_waited.fetch_add(1, std::memory_order_relaxed);
++        }
+     }
+ 
+     const bool is_dirty = scheduler.IsStateDirty(StateFlags::Pipeline);
+diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.h b/src/video_core/renderer_vulkan/vk_pipeline_cache.h
+index 3808cecd..c1fa34eb 100644
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.h
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.h
+@@ -122,6 +122,10 @@ private:
+     /// Builds the rasterizer pipeline layout
+     void BuildLayout();
+ 
++    /// BananaOS: with BANANA_PREPARE_SHADERS=1, waits at load until every shader and pipeline of the current disk
++    /// cache is built, so the game starts with all of them ready (no first-use compiles of cached work)
++    void PrepareCachedWork();
++
+     /// Returns true when the disk data can be used by the current driver
+     bool IsCacheValid(std::span<const u8> cache_data) const;
+ 
+diff --git a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
+index 9897156c..68287eaf 100644
+--- a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
++++ b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
+@@ -56,6 +56,18 @@ static VideoCore::DiskResourceLoadCallback MakeThrottledCallback(
+     };
+ }
+ 
++size_t ShaderDiskCache::BuildPendingPipelines() {
++    size_t queued = 0;
++    for (auto it = graphics_pipelines.begin(); it != graphics_pipelines.end(); ++it) {
++        GraphicsPipeline* const pipeline = it.value().get();
++        if (pipeline && !pipeline->IsDone()) {
++            pipeline->TryBuild(false); // (queued to the pipeline workers, or taken from the driver cache at once)
++            queued++;
++        }
++    }
++    return queued;
++}
++
+ void ShaderDiskCache::Init(const std::atomic_bool& stop_loading,
+                            const VideoCore::DiskResourceLoadCallback& callback) {
+ 
+diff --git a/src/video_core/renderer_vulkan/vk_shader_disk_cache.h b/src/video_core/renderer_vulkan/vk_shader_disk_cache.h
+index 67a75db9..35efdcd9 100644
+--- a/src/video_core/renderer_vulkan/vk_shader_disk_cache.h
++++ b/src/video_core/renderer_vulkan/vk_shader_disk_cache.h
+@@ -40,6 +40,9 @@ public:
+ 
+     GraphicsPipeline* GetPipeline(const PipelineInfo& info);
+ 
++    /// BananaOS: queues every cached pipeline not built yet (call once its shaders are done); returns how many
++    size_t BuildPendingPipelines();
++
+     u64 GetProgramID() const {
+         return title_id;
+     }
+diff --git a/src/video_core/renderer_vulkan/vk_shader_util.cpp b/src/video_core/renderer_vulkan/vk_shader_util.cpp
+index 1c78af33..e4f9cd3d 100644
+--- a/src/video_core/renderer_vulkan/vk_shader_util.cpp
++++ b/src/video_core/renderer_vulkan/vk_shader_util.cpp
+@@ -3,6 +3,7 @@
+ // Refer to the misc/licenses/gplv2.txt file included.
+ 
+ #include <memory>
++#include "video_core/banana_counters.h"
+ #include <SPIRV/GlslangToSpv.h>
+ #include <glslang/Include/ResourceLimits.h>
+ #include <glslang/Public/ShaderLang.h>
+@@ -227,7 +228,9 @@ vk::ShaderModule CompileSPV(std::span<const u32> code, vk::Device device) {
+     };
+ 
+     try {
+-        return device.createShaderModule(shader_info);
++        vk::ShaderModule module = device.createShaderModule(shader_info);
++        VideoCore::BananaCounters::shaders_built.fetch_add(1, std::memory_order_relaxed);
++        return module;
+     } catch (vk::SystemError& err) {
+         LOG_ERROR(Render_Vulkan, "{}", err.what());
+     }
+-- 
+2.56.1
+

@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davey <davidralphhughes@gmail.com>
+Date: Fri, 13 Nov 2026 04:22:10 -0800
+Subject: [PATCH 2/3] video_core: Update the shader generator license headers
+
+---
+ src/video_core/shader/generator/glsl_shader_decompiler.cpp | 6 +++---
+ src/video_core/shader/generator/glsl_shader_decompiler.h   | 6 +++---
+ src/video_core/shader/generator/shader_gen.cpp             | 4 ++--
+ src/video_core/shader/generator/shader_gen.h               | 4 ++--
+ 4 files changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/src/video_core/shader/generator/glsl_shader_decompiler.cpp b/src/video_core/shader/generator/glsl_shader_decompiler.cpp
+index 5225feac..7bc8546d 100644
+--- a/src/video_core/shader/generator/glsl_shader_decompiler.cpp
++++ b/src/video_core/shader/generator/glsl_shader_decompiler.cpp
+@@ -1,6 +1,6 @@
+-// Copyright 2017-2025 Citra Emulator Project / Azahar Emulator Project
+-// Licensed under GPLv2 or any later version
+-// Refer to the misc/licenses/gplv2.txt file included.
++// Copyright 2017-2026 Citra Emulator Project / Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
+ 
+ #include <map>
+ #include <set>
+diff --git a/src/video_core/shader/generator/glsl_shader_decompiler.h b/src/video_core/shader/generator/glsl_shader_decompiler.h
+index 366cc22e..2ccd8121 100644
+--- a/src/video_core/shader/generator/glsl_shader_decompiler.h
++++ b/src/video_core/shader/generator/glsl_shader_decompiler.h
+@@ -1,6 +1,6 @@
+-// Copyright 2017 Citra Emulator Project
+-// Licensed under GPLv2 or any later version
+-// Refer to the misc/licenses/gplv2.txt file included.
++// Copyright 2017-2026 Citra Emulator Project / Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
+ 
+ #pragma once
+ 
+diff --git a/src/video_core/shader/generator/shader_gen.cpp b/src/video_core/shader/generator/shader_gen.cpp
+index 14074bc0..0f67ce4d 100644
+--- a/src/video_core/shader/generator/shader_gen.cpp
++++ b/src/video_core/shader/generator/shader_gen.cpp
+@@ -1,6 +1,6 @@
+ // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project
+-// Licensed under GPLv2 or any later version
+-// Refer to the misc/licenses/gplv2.txt file included.
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
+ 
+ #include "common/bit_set.h"
+ #include "common/logging/log.h"
+diff --git a/src/video_core/shader/generator/shader_gen.h b/src/video_core/shader/generator/shader_gen.h
+index 784508f6..4ae28272 100644
+--- a/src/video_core/shader/generator/shader_gen.h
++++ b/src/video_core/shader/generator/shader_gen.h
+@@ -1,6 +1,6 @@
+ // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project
+-// Licensed under GPLv2 or any later version
+-// Refer to the misc/licenses/gplv2.txt file included.
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
+ 
+ #pragma once
+ 
+-- 
+2.56.1
+

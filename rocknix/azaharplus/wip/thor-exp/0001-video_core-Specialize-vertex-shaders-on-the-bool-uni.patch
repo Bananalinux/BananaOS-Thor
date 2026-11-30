@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davey <davidralphhughes@gmail.com>
+Date: Fri, 13 Nov 2026 01:06:50 -0800
+Subject: [PATCH 1/3] video_core: Specialize vertex shaders on the bool
+ uniforms
+
+Every PICA jmpu/callu/ifu tests a bool uniform, which stays fixed for a
+draw. Key the vertex shader config on the bool uniform register and
+emit each test as a constant, so the driver can drop the branches a
+draw never takes. Games that branch on them get much smaller vertex
+shaders.
+
+The vertex shader keys change, so bump the pipeline cache version too:
+its entries refer to vertex shaders by key.
+---
+ .../renderer_vulkan/vk_graphics_pipeline.h         |  2 +-
+ .../shader/generator/glsl_shader_decompiler.cpp    | 14 ++++++++------
+ .../shader/generator/glsl_shader_decompiler.h      |  4 ++--
+ .../shader/generator/glsl_shader_gen.cpp           |  6 +++---
+ src/video_core/shader/generator/shader_gen.cpp     |  1 +
+ src/video_core/shader/generator/shader_gen.h       |  5 +++--
+ 6 files changed, 18 insertions(+), 14 deletions(-)
+
+diff --git a/src/video_core/renderer_vulkan/vk_graphics_pipeline.h b/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
+index 47a74ab3..3e83d1e0 100644
+--- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
++++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
+@@ -243,7 +243,7 @@ struct StaticPipelineInfo {
+     [[nodiscard]] u64 OptimizedHash(const Instance& instance) const;
+ 
+     static consteval u64 StructHash() {
+-        constexpr u64 STRUCT_VERSION = 0;
++        constexpr u64 STRUCT_VERSION = 1;
+ 
+         using T = StaticPipelineInfo;
+         return Common::HashCombine(
+diff --git a/src/video_core/shader/generator/glsl_shader_decompiler.cpp b/src/video_core/shader/generator/glsl_shader_decompiler.cpp
+index 784b73dc..5225feac 100644
+--- a/src/video_core/shader/generator/glsl_shader_decompiler.cpp
++++ b/src/video_core/shader/generator/glsl_shader_decompiler.cpp
+@@ -265,11 +265,11 @@ constexpr auto GetSelectorSrc3 = GetSelectorSrc<&SwizzlePattern::GetSelectorSrc3
+ class GLSLGenerator {
+ public:
+     GLSLGenerator(const std::set<Subroutine>& subroutines, const ProgramCode& program_code,
+-                  const SwizzleData& swizzle_data, u32 main_offset,
++                  const SwizzleData& swizzle_data, u32 main_offset, u16 bool_uniforms,
+                   const RegGetter& inputreg_getter, const RegGetter& outputreg_getter,
+                   bool sanitize_mul)
+         : subroutines(subroutines), program_code(program_code), swizzle_data(swizzle_data),
+-          main_offset(main_offset), inputreg_getter(inputreg_getter),
++          main_offset(main_offset), bool_uniforms(bool_uniforms), inputreg_getter(inputreg_getter),
+           outputreg_getter(outputreg_getter), sanitize_mul(sanitize_mul) {
+ 
+         Generate();
+@@ -357,9 +357,10 @@ private:
+         }
+     }
+ 
+-    /// Generates code representing a bool uniform
++    /// Generates a bool uniform test, a constant since the shader is specialized on them
+     std::string GetUniformBool(u32 index, bool invert_test = false) const {
+-        return fmt::format("(uniforms.b & {}u) {} 0u", 1 << index, invert_test ? "==" : "!=");
++        const bool value = ((bool_uniforms >> index) & 1) != 0;
++        return value != invert_test ? "true" : "false";
+     }
+ 
+     /**
+@@ -921,6 +922,7 @@ private:
+     const ProgramCode& program_code;
+     const SwizzleData& swizzle_data;
+     const u32 main_offset;
++    const u16 bool_uniforms;
+     const RegGetter& inputreg_getter;
+     const RegGetter& outputreg_getter;
+     const bool sanitize_mul;
+@@ -929,12 +931,12 @@ private:
+ };
+ 
+ std::string DecompileProgram(const ProgramCode& program_code, const SwizzleData& swizzle_data,
+-                             u32 main_offset, const RegGetter& inputreg_getter,
++                             u32 main_offset, u16 bool_uniforms, const RegGetter& inputreg_getter,
+                              const RegGetter& outputreg_getter, bool sanitize_mul) {
+ 
+     try {
+         auto subroutines = ControlFlowAnalyzer(program_code, main_offset).MoveSubroutines();
+-        GLSLGenerator generator(subroutines, program_code, swizzle_data, main_offset,
++        GLSLGenerator generator(subroutines, program_code, swizzle_data, main_offset, bool_uniforms,
+                                 inputreg_getter, outputreg_getter, sanitize_mul);
+         return generator.MoveShaderCode();
+     } catch (const DecompileFail& exception) {
+diff --git a/src/video_core/shader/generator/glsl_shader_decompiler.h b/src/video_core/shader/generator/glsl_shader_decompiler.h
+index 6a743f5d..366cc22e 100644
+--- a/src/video_core/shader/generator/glsl_shader_decompiler.h
++++ b/src/video_core/shader/generator/glsl_shader_decompiler.h
+@@ -14,7 +14,7 @@ using RegGetter = std::function<std::string(u32)>;
+ 
+ std::string DecompileProgram(const Pica::ProgramCode& program_code,
+                              const Pica::SwizzleData& swizzle_data, u32 main_offset,
+-                             const RegGetter& inputreg_getter, const RegGetter& outputreg_getter,
+-                             bool sanitize_mul);
++                             u16 bool_uniforms, const RegGetter& inputreg_getter,
++                             const RegGetter& outputreg_getter, bool sanitize_mul);
+ 
+ } // namespace Pica::Shader::Generator::GLSL
+diff --git a/src/video_core/shader/generator/glsl_shader_gen.cpp b/src/video_core/shader/generator/glsl_shader_gen.cpp
+index 4f69d872..420f49a8 100644
+--- a/src/video_core/shader/generator/glsl_shader_gen.cpp
++++ b/src/video_core/shader/generator/glsl_shader_gen.cpp
+@@ -179,9 +179,9 @@ std::string GenerateVertexShader(const ShaderSetup& setup, const PicaVSConfig& c
+         return "";
+     };
+ 
+-    auto program_source =
+-        DecompileProgram(setup.GetProgramCode(), setup.GetSwizzleData(), config.state.main_offset,
+-                         get_input_reg, get_output_reg, extra.sanitize_mul);
++    auto program_source = DecompileProgram(setup.GetProgramCode(), setup.GetSwizzleData(),
++                                           config.state.main_offset, config.state.bool_uniforms,
++                                           get_input_reg, get_output_reg, extra.sanitize_mul);
+ 
+     if (program_source.empty()) {
+         return "";
+diff --git a/src/video_core/shader/generator/shader_gen.cpp b/src/video_core/shader/generator/shader_gen.cpp
+index 35a52f86..14074bc0 100644
+--- a/src/video_core/shader/generator/shader_gen.cpp
++++ b/src/video_core/shader/generator/shader_gen.cpp
+@@ -49,6 +49,7 @@ void PicaVSConfigState::Init(const Pica::RegsInternal& regs, Pica::ShaderSetup&
+     program_hash = setup.GetProgramCodeHash();
+     swizzle_hash = setup.GetSwizzleDataHash();
+     main_offset = regs.vs.main_offset;
++    bool_uniforms = static_cast<u16>(regs.vs.bool_uniforms.Value());
+ 
+     lighting_disable = regs.lighting.disable;
+ 
+diff --git a/src/video_core/shader/generator/shader_gen.h b/src/video_core/shader/generator/shader_gen.h
+index afe6d094..784508f6 100644
+--- a/src/video_core/shader/generator/shader_gen.h
++++ b/src/video_core/shader/generator/shader_gen.h
+@@ -103,6 +103,7 @@ struct PicaVSConfigState {
+     u64 program_hash;
+     u64 swizzle_hash;
+     u32 main_offset;
++    u16 bool_uniforms;
+ 
+     u32 num_outputs;
+ 
+@@ -132,8 +133,8 @@ struct PicaVSConfigState {
+                                    // fields
+                                    FIELD_HASH(lighting_disable), FIELD_HASH(program_hash),
+                                    FIELD_HASH(swizzle_hash), FIELD_HASH(main_offset),
+-                                   FIELD_HASH(num_outputs), FIELD_HASH(output_map),
+-                                   FIELD_HASH(used_input_vertex_attributes),
++                                   FIELD_HASH(bool_uniforms), FIELD_HASH(num_outputs),
++                                   FIELD_HASH(output_map), FIELD_HASH(used_input_vertex_attributes),
+                                    FIELD_HASH(input_vertex_attributes), FIELD_HASH(gs_state),
+ 
+                                    // nested layout
+-- 
+2.56.1
+

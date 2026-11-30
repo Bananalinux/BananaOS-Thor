@@ -41,6 +41,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <syslog.h>
 #include <time.h>
@@ -220,6 +221,8 @@ static struct {
 	int level;			/* the step in force, -1: below the first */
 	int pwm_now;		/* last written, -1: not yet */
 	int failsafe;
+	int zerr;			/* zones unread on the last look */
+	char zerr_zone[40];	/* the last of them, for the log and status */
 	long hot;			/* the temperature followed (m°C) */
 	char hot_zone[40];
 	long last_hot;
@@ -240,7 +243,7 @@ static const char *builtin_curve(const char *p)
 	return NULL;
 }
 
-/* "T:pwm T:pwm ..." (or comma-separated), rising temperatures */
+/* "T:pwm T:pwm ..." (or comma-separated), rising temperatures, speeds that don't fall */
 static int parse_curve(const char *s, int *t, int *v)
 {
 	int n = 0;
@@ -249,7 +252,8 @@ static int parse_curve(const char *s, int *t, int *v)
 	for (char *tok = strtok_r(buf, " ,\t", &save); tok && n < MAXCURVE; tok = strtok_r(NULL, " ,\t", &save)) {
 		int a, b;
 		if (sscanf(tok, "%d:%d", &a, &b) != 2 || b < 0 || b > 255 || a < 0 || a > 150) return -1;
-		if (n && a <= t[n - 1]) return -1;
+		/* (rising temperatures, and speeds that never fall as they rise: "40:255 80:0" would stop the fan when hot) */
+		if (n && (a <= t[n - 1] || b < v[n - 1])) return -1;
 		t[n] = a; v[n] = b; n++;
 	}
 	return n;
@@ -346,7 +350,11 @@ static long zones_read(int *errors, char *hot_zone, size_t n)
 	for (int i = 0; i < fan.nz; i++) {
 		long t;
 		/* (an unreadable zone, or one outside -40..150 °C: a broken sensor, not a temperature) */
-		if (read_long(fan.zone[i], &t) < 0 || t < -40000 || t > 150000) { (*errors)++; continue; }
+		if (read_long(fan.zone[i], &t) < 0 || t < -40000 || t > 150000) {
+			(*errors)++;
+			snprintf(fan.zerr_zone, sizeof fan.zerr_zone, "%s", fan.ztype[i]);
+			continue;
+		}
 		if (t > max) { max = t; snprintf(hot_zone, n, "%s", fan.ztype[i]); }
 		sum += t; ok++;
 	}
@@ -367,8 +375,9 @@ static int curve_level(long mc)
 static void fan_write(int v)
 {
 	if (v == fan.pwm_now) return;
-	if (write_fmt(fan.pwm, "%d", v) == 0) fan.pwm_now = v;
-	else { logmsg("can't write %s", fan.pwm); fan.pwm_now = -1; }
+	static int failing;
+	if (write_fmt(fan.pwm, "%d", v) == 0) { fan.pwm_now = v; failing = 0; }
+	else { if (!failing++) logmsg("can't write %s: %s", fan.pwm, strerror(errno)); fan.pwm_now = -1; }
 }
 
 static int asleep;		/* told the handheld sleeps: lights dark, fan stopped */
@@ -403,6 +412,9 @@ static void fan_step(long now)
 	}
 	if (fan.failsafe) logmsg("thermal zones back (%d): fan on its curve", fan.nz);
 	fan.failsafe = 0;
+	/* (a zone that keeps failing holds the fan at the safe speed: said once, so a noisy fan can be traced to it) */
+	if (errors && !fan.zerr) logmsg("%d thermal zone(s) unreadable (%s): fan at %d at least", errors, fan.zerr_zone, fan.safe_pwm);
+	fan.zerr = errors;
 	fan.hot = t;
 	snprintf(fan.hot_zone, sizeof fan.hot_zone, "%s", hz);
 
@@ -420,6 +432,8 @@ static void fan_step(long now)
 		wait = left < fan.poll_min ? fan.poll_min : left;
 	} else {
 		long margin = fan.level + 1 < fan.nc ? fan.ct[fan.level + 1] * 1000L - t : 1000000;
+		long to_crit = fan.crit_c * 1000L - t;	/* (crit is a step too: 255, whatever the curve's top) */
+		if (to_crit > 0 && to_crit < margin) margin = to_crit;
 		wait = (int)(margin / (fan.rise > 0 ? fan.rise : 1));	/* m°C / (°C/s) = ms */
 	}
 	if (fan.last_hot != LONG_MIN && t - fan.last_hot >= 2000) wait = fan.poll_min;	/* climbing fast */
@@ -447,6 +461,7 @@ static void fan_setup(void)
 	fan.src = !strcmp(s, "blend") ? 1 : !strcmp(s, "mean") ? 2 : 0;
 	fan.sleep_guard_mc = hwl("HW_FAN_SLEEP_GUARD_C", 70) * 1000;
 	fan.guard_ms = hwl("HW_SLEEP_GUARD_MS", 30000);
+	if (fan.guard_ms < fan.poll_min) fan.guard_ms = fan.poll_min;	/* (0: a busy loop while asleep) */
 	fan.pwm_now = -1;
 	fan.last_hot = LONG_MIN;
 	fan_find();
@@ -506,6 +521,7 @@ static void leds_find(void)
 	led.step_ms = hwl("HW_LED_BREATHE_MS", 250);
 	if (led.step_ms < 50) led.step_ms = 50;
 	led.bat_poll_ms = hwl("HW_LED_BATTERY_POLL_MS", 60000);
+	if (led.bat_poll_ms < 100) led.bat_poll_ms = 100;	/* (0: a busy loop in battery mode) */
 	led.bat_colour = -1;
 	/* the battery: HW_BATTERY's power_supply, else the first of type Battery */
 	const char *b = hw("HW_BATTERY", NULL);
@@ -598,7 +614,7 @@ static void battery_check(long now)
 static void leds_apply(long now)
 {
 	led.next = -1; led.bat_next = -1;
-	if (led.mode != L_BATTERY) uevent_close();
+	if (led.mode != L_BATTERY || asleep) uevent_close();	/* (asleep: no battery events either) */
 	if (!led.n || led.mode == L_UNSET) return;
 	if (asleep || led.mode == L_OFF) {
 		for (int i = 0; i < led.n; i++) led_writes += wbright(i, 0);
@@ -682,11 +698,13 @@ static int cluster(const char *dir, const char *spec)
 	long fmax = mx >= 100 ? hi : nearest(dir, mx, lo, hi), fmin = mn > 0 ? nearest(dir, mn, lo, hi) : lo;
 	if (fmin > fmax) fmin = fmax;
 	/* (the floor down first, so the new ceiling is never under it; then the floor; then the governor) */
-	snprintf(p, sizeof p, "%s/scaling_min_freq", dir); write_fmt(p, "%ld", lo);
-	snprintf(p, sizeof p, "%s/scaling_max_freq", dir); write_fmt(p, "%ld", fmax);
-	snprintf(p, sizeof p, "%s/scaling_min_freq", dir); write_fmt(p, "%ld", fmin);
-	snprintf(p, sizeof p, "%s/scaling_governor", dir);
-	return write_str(p, gov);
+	/* (any of them failing is a failure: a ceiling not written leaves the cluster capped at the last profile's) */
+	int rc = 0;
+	snprintf(p, sizeof p, "%s/scaling_min_freq", dir); rc |= write_fmt(p, "%ld", lo);
+	snprintf(p, sizeof p, "%s/scaling_max_freq", dir); rc |= write_fmt(p, "%ld", fmax);
+	snprintf(p, sizeof p, "%s/scaling_min_freq", dir); rc |= write_fmt(p, "%ld", fmin);
+	snprintf(p, sizeof p, "%s/scaling_governor", dir); rc |= write_str(p, gov);
+	return rc ? -1 : 0;
 }
 
 static int cmp_pol(const void *a, const void *b)
@@ -747,10 +765,10 @@ static int perf_apply(const char *name, char *err, size_t en)
 	close(open(rf, O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
 	write_str(rf, !strcmp(name, "performance") || !strcmp(name, "superdrastic") ? "performance performance\n" : !strcmp(name, "ui") ? "" : "schedutil auto\n");
 	snprintf(perf_now, sizeof perf_now, "%s", name);
+	/* a game starting: the fan looks every second for a while (the X3 heats fast); also when a cluster failed */
+	if (strcmp(name, "ui")) { fan.fast_until = now_ms() + hwl("HW_FAN_FAST_MS", 30000); if (fan.present && !fan_asleep) fan.next = now_ms(); }
 	if (!np) { snprintf(err, en, "no cpufreq policy"); return -1; }
 	if (fails) { snprintf(err, en, "%d policies not set", fails); return -1; }
-	/* a game starting: the fan looks every second for a while (the X3 heats fast) */
-	if (strcmp(name, "ui")) { fan.fast_until = now_ms() + hwl("HW_FAN_FAST_MS", 30000); if (fan.present && !fan_asleep) fan.next = now_ms(); }
 	return 0;
 }
 
@@ -790,6 +808,7 @@ static void command(char *line, char *out, size_t n)
 	long now = now_ms();
 	if (!nw) { snprintf(out, n, "err empty\n"); return; }
 	if (!strcmp(w[0], "fan") && nw == 2) {
+		if (!fan.present) fan_setup();	/* (a fan whose driver probed after this daemon started) */
 		if (!fan.present) { snprintf(out, n, "err no fan\n"); return; }
 		if (fan_profile(w[1]) < 0) { snprintf(out, n, "err fan quiet|moderate|aggressive|custom\n"); return; }
 		do_resume();
@@ -825,9 +844,9 @@ static void command(char *line, char *out, size_t n)
 	} else if (!strcmp(w[0], "status") && nw == 1) {
 		static const char *mode[] = { "unset", "off", "rgb", "battery" };
 		snprintf(out, n,
-			"ok\nfan=%s\nfan_profile=%s\nfan_pwm=%d\nfan_level=%d\nfan_failsafe=%d\nfan_zones=%d\nfan_hot_mc=%ld\nfan_hot_zone=%s\n"
+			"ok\nfan=%s\nfan_profile=%s\nfan_pwm=%d\nfan_level=%d\nfan_failsafe=%d\nfan_zones=%d\nfan_zone_errors=%d\nfan_hot_mc=%ld\nfan_hot_zone=%s\n"
 			"fan_next_ms=%ld\nfan_asleep=%d\nleds=%d\nleds_mode=%s\nleds_effect=%s\nleds_writes=%lu\nbattery_events=%d\nperf=%s\nasleep=%d\nwakeups=%lu\n",
-			fan.present ? fan.pwm : "", fan.profile, fan.pwm_now, fan.level, fan.failsafe, fan.nz, fan.hot, fan.hot_zone,
+			fan.present ? fan.pwm : "", fan.profile, fan.pwm_now, fan.level, fan.failsafe, fan.nz, fan.zerr, fan.hot, fan.hot_zone,
 			fan.next < 0 ? -1 : fan.next - now, fan_asleep, led.n, mode[led.mode], led.breathe ? "breathe" : "none", led_writes,
 			led.uevent >= 0, perf_now, asleep, wakeups);
 	} else snprintf(out, n, "err fan <profile> | leds ... | effect none|breathe | perf <profile> | sleep | resume | status\n");
@@ -867,6 +886,10 @@ static int ctl(int argc, char **argv)
 	int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	snprintf(a.sun_path, sizeof a.sun_path, "%s", SOCK);
+	/* (a daemon that is alive but stuck, its backlog full: a blocking connect() waited forever, and handheld, the
+	 * sleep hook and banana-perf with it; bounded, it is "no answer" (3) and the caller does the work itself) */
+	struct timeval tv = { 2, 0 };
+	if (s >= 0) { setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv); setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); }
 	if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0) { fprintf(stderr, "banana-thermald: not running (%s)\n", SOCK); return 3; }
 	if (write(s, line, strlen(line)) < 0) return 3;
 	shutdown(s, SHUT_WR);
@@ -914,6 +937,19 @@ static void stop_shell_loops(void)
 		}
 		unlink(p);
 	}
+}
+
+/* a crash (SIGSEGV, SIGABRT, ...): the fan at its safe speed before dying, never left where it was (0 when cool);
+ * open/write/close are async-signal-safe. (SIGKILL can't be caught: docs/review/22 TH-02) */
+static char fatal_pwm[8];
+static void on_fatal(int s)
+{
+	if (fan.present && fatal_pwm[0]) {
+		int fd = open(fan.pwm, O_WRONLY | O_CLOEXEC);
+		if (fd >= 0) { if (write(fd, fatal_pwm, strlen(fatal_pwm)) < 0) {} close(fd); }
+	}
+	signal(s, SIG_DFL);
+	raise(s);
 }
 
 static void on_sig(int s)
@@ -983,6 +1019,14 @@ int main(int argc, char **argv)
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
+	struct sigaction fa = { .sa_handler = on_fatal, .sa_flags = SA_RESETHAND };
+	static const int fatal[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+	for (size_t i = 0; i < sizeof fatal / sizeof fatal[0]; i++) sigaction(fatal[i], &fa, NULL);
+	/* (SIGTERM/SIGHUP only inside ppoll(): one arriving just before it no longer waits out its timeout, or forever
+	 * with no fan) */
+	sigset_t block, unblocked;
+	sigemptyset(&block); sigaddset(&block, SIGTERM); sigaddset(&block, SIGINT); sigaddset(&block, SIGHUP);
+	sigprocmask(SIG_BLOCK, &block, &unblocked);
 
 	led.uevent = -1; led.next = -1; led.bat_next = -1;
 	stop_shell_loops();
@@ -1013,10 +1057,12 @@ int main(int argc, char **argv)
 		if (fan.next >= 0) next = fan.next;
 		if (!asleep && led.next >= 0 && (next < 0 || led.next < next)) next = led.next;
 		if (!asleep && led.mode == L_BATTERY && led.bat_next >= 0 && (next < 0 || led.bat_next < next)) next = led.bat_next;
-		int timeout = next < 0 ? -1 : next - now > 0 ? (int)(next - now) : 0;
+		long timeout = next < 0 ? -1 : next - now > 0 ? next - now : 0;
+		struct timespec ts = { timeout / 1000, timeout % 1000 * 1000000 };
 
+		snprintf(fatal_pwm, sizeof fatal_pwm, "%d", fan.safe_pwm);
 		struct pollfd pf[2] = { { ls, POLLIN, 0 }, { led.uevent, POLLIN, 0 } };
-		int r = poll(pf, led.uevent >= 0 ? 2 : 1, timeout);
+		int r = ppoll(pf, led.uevent >= 0 ? 2 : 1, timeout < 0 ? NULL : &ts, &unblocked);
 		wakeups++;
 		if (r <= 0) continue;
 		if (pf[0].revents & POLLIN) client_serve(ls);

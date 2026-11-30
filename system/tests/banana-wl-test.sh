@@ -269,7 +269,7 @@ pix() {
 d = sys.stdin.buffer.read(); t = d.split(maxsplit=4)
 w, h = int(t[1]), int(t[2]); i = ((h // 2) * w + w // 2) * 3; print(t[4][i:i + 3].hex())' 2>/dev/null
 }
-color() { grep "^color $2 " "$T/$1" | cut -d' ' -f3; }
+color() { grep "^color $2 " "$T/$1" | awk '{ print $NF }'; }
 frames() { cat "$T/frames" 2>/dev/null || echo 0; }
 
 # readiness: READY=1 on $NOTIFY_SOCKET (systemd's Type=notify), the socket's name on --ready-fd

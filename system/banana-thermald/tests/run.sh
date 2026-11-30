@@ -192,6 +192,46 @@ sleep 0.2; a=$(st "$N" wakeups); sleep 2; b=$(st "$N" wakeups)
 [ $((b - a)) -le 1 ] || bad "no fan, steady lights: $((b - a)) wake-ups in 2 s, want none"
 c "$N" fan quiet 2>/dev/null && bad "a fan profile taken with no fan"
 
+# ---- docs/review/22: the review's fixes ----
+R=$T/r; mk "$R"
+# a curve whose speed falls as it gets hotter is refused (moderate's instead): "40:255 80:0" stopped the fan at 85
+printf 'fan = custom\nfan_curve = 40:255,80:0\n' > "$R/data/settings.conf"
+temp "$R" 1 85000
+run "$R" $FAST; sleep 0.3
+[ "$(pwm "$R")" = 204 ] || bad "custom curve falling with the heat (40:255,80:0) at 85: $(pwm "$R"), want moderate's 204"
+# an unreadable zone is counted in status
+echo garbage > "$R/sys/class/thermal/thermal_zone2/temp"; sleep 0.6
+[ "$(st "$R" fan_zone_errors)" = 1 ] || bad "fan_zone_errors: $(st "$R" fan_zone_errors), want 1"
+temp "$R" 2 40000
+# battery mode asleep: no uevent socket (no wake-ups on every charger event while dark)
+c "$R" leds battery 64; c "$R" sleep
+[ "$(st "$R" battery_events)" = 0 ] || bad "asleep in battery mode: the uevent socket still open"
+c "$R" resume
+[ "$(st "$R" battery_events)" = 1 ] || bad "resumed in battery mode: no uevent socket"
+# a cluster whose ceiling can't be written is a failure (not "ok" with the last profile's cap left in force)
+c "$R" perf powersave
+PM=$R/sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq; rm "$PM"; mkdir "$PM"
+c "$R" perf balanced 2>/dev/null; rc=$?
+[ $rc = 1 ] || bad "perf with policy7's scaling_max_freq unwritable: exit $rc, want 1"
+rmdir "$PM"; echo 3187200 > "$PM"
+# a crash leaves the fan at the safe speed, not where it was
+temp "$R" 1 40000; c "$R" fan moderate; sleep 0.3
+[ "$(pwm "$R")" = 0 ] || bad "cool before the crash: $(pwm "$R")"
+kill -SEGV "$(cat "$R/daemon.pid")"; sleep 0.3
+[ "$(pwm "$R")" = 153 ] || bad "crashed (SIGSEGV): the fan left at $(pwm "$R"), want the safe 153"
+# a fan that appears after the daemon started (a late probe) is taken by the next "fan"
+L=$T/l; mk "$L"; mv "$L/sys/class/hwmon/hwmon3" "$L/hwmon3"
+run "$L" $FAST
+mv "$L/hwmon3" "$L/sys/class/hwmon/hwmon3"
+c "$L" fan quiet || bad "a fan that appeared late: \"fan quiet\" refused"
+sleep 0.3; [ "$(pwm "$L")" = 0 ] || bad "a fan that appeared late, at 40: $(pwm "$L"), want 0"
+# a daemon alive but stuck, its backlog full: ctl gives up (3) instead of hanging handheld and the sleep hook
+kill -STOP "$(cat "$L/daemon.pid")"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ( c "$L" status >/dev/null 2>&1; echo $? >> "$L/ctl-rc" ) & done
+i=0; while [ "$(wc -l < "$L/ctl-rc" 2>/dev/null || echo 0)" -lt 12 ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(grep -c '^3$' "$L/ctl-rc")" = 12 ] || bad "ctl against a stuck daemon: $(grep -c '^3$' "$L/ctl-rc" 2>/dev/null) of 12 answered 3 within 8 s"
+kill -CONT "$(cat "$L/daemon.pid")"; kill "$(cat "$L/daemon.pid")"
+
 # ---- the scripts: handheld, the sleep hook, banana-perf with the daemon, and without ----
 H=$ROOT/system/rootfs/usr/libexec/banana/handheld
 mkdir -p "$W/tools"

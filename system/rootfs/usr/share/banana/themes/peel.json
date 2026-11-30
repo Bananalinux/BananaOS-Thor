@@ -111,14 +111,15 @@
     // ---- hint: a glyph and its verb. On the bottom screen it is a touch target: a 112 px tall hit box (6.8 mm on
     // the Thor) around an 80 px capsule. The primary action's glyph is the accent
     "hint": {
-      "type": "group", "h": "=112 * p", "layout": "row", "align": "center",
+      "type": "group", "h": "=112 * p", "layout": "row", "align": "center", "with": { "icon": "" },
       "children": [
         { "type": "group", "h": "=80 * p", "layout": "row", "align": "center", "gap": "=14 * p", "radius": "=40 * p", "fill": "=s1",
           "border": "=2 * p", "borderColor": "=hair",
           "children": [
             { "type": "rect", "w": "=6 * p", "h": 1 },
             { "use": "glyph", "with": { "sz": 56 } },
-            { "type": "text", "text": "{label}", "font": "inter-medium", "size": "=34 * p", "color": "=prim == 1 ? ink : ink2" },
+            { "type": "text", "text": "{label}", "font": "inter-medium", "size": "=34 * p", "color": "=prim == 1 ? ink : ink2", "visible": "=label != ''" },
+            { "type": "image", "src": "=icon", "fit": "fill", "w": "=32 * p", "h": "=32 * p", "tint": "=prim == 2 ? fav : ink2", "visible": "=icon != ''" },
             { "type": "rect", "w": "=14 * p", "h": 1 }
           ] }
       ]
@@ -193,9 +194,9 @@
     "cover": {
       "type": "group", "w": "=CS * p", "h": "=CS * p",
       // the art box: the cover's own shape (item.artAspect), as large as the cell allows, standing on the cell's floor
-      "with": { "ar": "=view == 'home' || item.art == '' ? 0.78 : (item.artAspect > 0 ? clamp(item.artAspect, 0.6, 1.6) : 1)",
-                "aw": "=ar >= 1 ? CS : CS * ar", "ah": "=ar >= 1 ? CS / ar : CS" },
-      "children": [
+      // (a system's tile: the cell, square; no cover: a cartridge, 0.78)
+      "with": { "ar": "=view == 'home' ? 1 : item.art == '' ? 0.78 : (item.artAspect > 0 ? clamp(item.artAspect, 0.6, 1.6) : 1)" },
+      "children": [ { "type": "group", "with": { "aw": "=ar >= 1 ? CS : CS * ar", "ah": "=ar >= 1 ? CS / ar : CS" }, "children": [
         { "type": "group", "x": "=(CS - aw) / 2 * p", "y": "=(CS - ah) * p", "w": "=aw * p", "h": "=ah * p", "children": [
           // a system's tile (home): graphite, its pixel icon, its short name in the pixel face
           { "type": "rect", "radius": "=16 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair", "visible": "=view == 'home'" },
@@ -219,7 +220,7 @@
             "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
           { "use": "ring", "visible": "=sel", "with": { "iw": "=aw", "ih": "=ah", "rr": 16 } }
         ] }
-      ]
+      ] } ]
     },
     // ---- a stat on the top screen: the number over its label
     "stat": {
@@ -390,12 +391,14 @@
             { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=136 * p", "wrap": true, "maxLines": 4, "text": "{empty.hint}", "font": "inter", "size": "=34 * p",
               "lineHeight": "=48 * p", "color": "=ink2" } ] },
           // the hints: least important left, the primary action at the right edge (where the thumb rests)
-          { "type": "group", "layout": "row", "gap": "=16 * p", "x": "=MB * p", "y": "=944 * p", "children": [
+          { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=MB * p", "y": "=944 * p", "children": [
             { "use": "hint", "onTap": "b", "visible": "=!tabs", "with": { "k": "B", "label": "Back", "prim": 0 } },
-            { "use": "hint", "onTap": "select", "visible": "=tabs", "with": { "k": "Select", "label": "Search", "prim": 0 } }
+            { "use": "hint", "onTap": "select", "with": { "k": "Select", "label": "", "icon": "peel/search-64.png", "prim": 0 } },
+            // Settings always has its hint (UX-MAP P-3: START was never shown on the Thor's home)
+            { "use": "hint", "onTap": "start", "visible": "=tabs", "with": { "k": "Start", "label": "", "icon": "thor-oled/ui/sliders-32.png", "prim": 0 } }
           ] },
-          { "type": "group", "layout": "row", "gap": "=16 * p", "right": "=MB * p", "y": "=944 * p", "visible": "=!empty", "children": [
-            { "use": "hint", "onTap": "y", "with": { "k": "Y", "label": "=game.fav ? 'Unfavourite' : 'Favourite'", "prim": "=game.fav ? 2 : 0" } },
+          { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=MB * p", "y": "=944 * p", "visible": "=!empty", "children": [
+            { "use": "hint", "onTap": "y", "with": { "k": "Y", "label": "", "icon": "thor-oled/heart-32.png", "prim": "=game.fav ? 2 : 0" } },
             { "use": "hint", "onTap": "x", "with": { "k": "X", "label": "Options", "prim": 0 } },
             { "use": "hint", "onTap": "a", "with": { "k": "A", "label": "Play", "prim": 1 } }
           ] }

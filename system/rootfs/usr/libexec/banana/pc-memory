@@ -134,7 +134,7 @@ guard() {
     [ -n "$cg" ] && [ "$cg" != / ] && CG=$SYS/fs/cgroup$cg
     [ -n "$HW_GAME_CGROUP" ] && CG=$SYS${HW_GAME_CGROUP#/sys}
     oom0=$(vms oom_kill); stall0=$(vms allocstall_normal); in0=$(vms pswpin)
-    pu=0 pswap=0 pgame=0 pbig= pfull=0 psome=0 warned=0 t0=$(date +%s)
+    pu=0 pswap=0 pgame=0 pbig='' pfull=0 psome=0 warned=0 t0=$(date +%s)
     stop=
     trap 'stop=1' TERM INT
     while [ -z "$stop" ]; do

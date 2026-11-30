@@ -7,7 +7,7 @@ set -euo pipefail
 W=$1; OUT=$2
 ALPINE=${ALPINE:-v3.23}
 MIRROR=${MIRROR:-https://dl-cdn.alpinelinux.org/alpine}
-PKGS="alpine-baselayout busybox musl waydroid lxc dbus dnsmasq nftables android-tools unzip"
+PKGS="alpine-baselayout busybox musl musl-utils waydroid lxc dbus dnsmasq nftables android-tools unzip"
 mkdir -p "$W/tools"
 ver() {
     curl -fsS -o "$W/tools/APKINDEX-$1.tar.gz" "$MIRROR/$ALPINE/main/$1/APKINDEX.tar.gz"

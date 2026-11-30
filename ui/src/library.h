@@ -23,6 +23,11 @@ namespace banana
 		std::string changed;			// a command run when its folder changes (Game & Watch: names and covers)
 	};
 
+	// a game's "About": what a scraper put in its gamelist.xml entry (ScreenScraper through ROCKNIX's EmulationStation:
+	// the description, who made it, players), read when its game page opens (not kept for every game: descriptions are long)
+	struct GameAbout { std::string desc, developer, publisher, players, year, genre; };
+	GameAbout readGameAbout(const std::string& romPath);
+
 	struct Game
 	{
 		std::string path, rel, title, genre, year;	// rel: the path under the system's folder

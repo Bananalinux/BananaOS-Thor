@@ -179,6 +179,44 @@ namespace banana
 		return out;
 	}
 
+	// the About of the game at romPath: its entry in the gamelist.xml of its folder, or of a folder up to two above
+	// (a game in a subfolder: "./sub/game.ext"); empty when no list has it
+	GameAbout readGameAbout(const std::string& romPath)
+	{
+		GameAbout a;
+		std::string dir = romPath.substr(0, romPath.rfind('/')), rel = romPath.substr(romPath.rfind('/') + 1);
+		for (int up = 0; up < 3 && !dir.empty(); up++)
+		{
+			std::ifstream f(dir + "/gamelist.xml");
+			if (f)
+			{
+				std::stringstream ss;
+				ss << f.rdbuf();
+				const std::string x = ss.str();
+				for (size_t at = 0; (at = x.find("<game", at)) != std::string::npos;)
+				{
+					size_t end = x.find("</game>", at);
+					if (end == std::string::npos) break;
+					const std::string b = x.substr(at, end - at);
+					at = end + 7;
+					std::string p = xmlText(b, "path");
+					if (p.compare(0, 2, "./") == 0) p = p.substr(2);
+					if (p != rel) continue;
+					a.desc = xmlText(b, "desc"); a.developer = xmlText(b, "developer"); a.publisher = xmlText(b, "publisher");
+					a.players = xmlText(b, "players"); a.genre = xmlText(b, "genre");
+					const std::string d = xmlText(b, "releasedate");
+					if (d.size() >= 4 && d.compare(0, 4, "0000") && std::all_of(d.begin(), d.begin() + 4, ::isdigit)) a.year = d.substr(0, 4);
+					return a;
+				}
+			}
+			size_t cut = dir.rfind('/');
+			if (cut == std::string::npos) break;
+			rel = dir.substr(cut + 1) + "/" + rel;
+			dir.resize(cut);
+		}
+		return a;
+	}
+
 	// A gamelist picture in SVG (ROCKNIX's Tools list: /storage/.config/modules/images/*.svg), which the menu can't
 	// decode: drawn once to <data>/cache/svg/<hash of path, time>.png by ImageMagick in the background (one at a time,
 	// niced, behind a lock), "" until that is there - the next scan picks it up. Not SVG: the path as it is

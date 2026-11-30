@@ -518,6 +518,7 @@ namespace banana
 		// the game the menu is over (main.cpp's homeMenu, with gameRom): its ROCKNIX system, "" when none runs
 		void gameRunning(const std::string& rocknixSystem) { gRxSystem = rocknixSystem; }
 		void openAzScreen();	// the running AzaharPlus game's 3DS screen page (the quick menu's tile)
+		std::string aboutState() const;	// (the tests) the game page's About: "first=about|other page=P/N line=<who made it>"
 		std::string azState() const;	// (the tests) its rows: "sel=N for=game|system key=value ... last=..."
 		bool gameProfiles() const;
 		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
@@ -674,7 +675,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE, PG_ABOUT,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
@@ -709,6 +710,12 @@ namespace banana
 		Result pressAzScreen(Key k);
 		Result touchAzScreen(float x, float y);
 		void renderAzScreen();
+		// About (the page's first row when the game's gamelist.xml entry has a description or who made it: ScreenScraper's,
+		// through ROCKNIX's EmulationStation): the text paged on the top panel, LEFT/RIGHT a page back/on
+		std::string pgAboutDesc, pgAboutLine;
+		int pgAboutPage = 0, pgAboutPages = 1;
+		static constexpr int ABOUT_LINES = 7;	// lines a page of the description at most
+		std::string aboutPageText(float top, float bottom, float size, int page, int& pages);
 		bool pgDelAll = false, pgDelArmed = false;	// Delete game: its saves, states and art too; A pressed once
 		std::string pgPath;	// the game's file (Box art: banana-scrape --match)
 		std::string pgSystem;	// the game's system id (systems.conf's: the Achievements row's console)

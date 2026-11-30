@@ -12,6 +12,7 @@
 #include "json.h"
 #include "gba/host.h"
 #include "nds/pages.h"
+#include "library.h"
 #include <fcntl.h>
 #include <sys/file.h>
 #include <algorithm>
@@ -7081,6 +7082,23 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pgShaderNames.push_back(sh + " (not on the card)"); pgShaderValues.push_back(sh);
 			pgShader = (int)pgShaderValues.size() - 1;
 		}
+		// About first (the row the page opens on), when a scraper left a description or who made the game
+		pgAboutDesc.clear(); pgAboutLine.clear(); pgAboutPage = 0; pgAboutPages = 1;
+		if (!path.empty())
+		{
+			const GameAbout ab = readGameAbout(path);
+			pgAboutDesc = ab.desc;
+			std::string players;
+			if (!ab.players.empty())
+			{
+				players = lang::tr(ab.players == "1" ? "{n} player" : "{n} players");
+				const size_t n = players.find("{n}");
+				if (n != std::string::npos) players.replace(n, 3, ab.players);
+			}
+			for (const std::string* f : std::initializer_list<const std::string*>{ &ab.developer, &ab.year, &players })
+				if (!f->empty()) pgAboutLine += (pgAboutLine.empty() ? "" : " \xc2\xb7 ") + *f;
+			if (!pgAboutDesc.empty() || !pgAboutLine.empty()) pgRows.insert(pgRows.begin(), PG_ABOUT);
+		}
 		pgRow = pgTop = 0;
 		message.clear();
 		page = GAME;
@@ -7112,7 +7130,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		std::vector<PgRow> rx;
 		if (!pgSystemOnly) rx.push_back(PG_SCOPE);
 		for (size_t i = 0; i < pgRx.size(); i++) rx.push_back((PgRow)(PG_RX + i));
-		pgRows.insert(pgRows.begin() + (!pgRows.empty() && pgRows[0] == PG_ACH ? 1 : 0), rx.begin(), rx.end());	// (after Achievements)
+		size_t at = 0;
+		while (at < pgRows.size() && (pgRows[at] == PG_ABOUT || pgRows[at] == PG_ACH)) at++;
+		pgRows.insert(pgRows.begin() + at, rx.begin(), rx.end());	// (after About and Achievements)
 	}
 
 	std::vector<Settings::RxRow> Settings::rxRead(const std::string& system, const std::string& rom)
@@ -7188,6 +7208,13 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		case Key::LEFT: case Key::RIGHT:
 		{
 			int d = k == Key::LEFT ? -1 : 1;
+			if (row == PG_ABOUT)
+			{
+				const int to = std::max(0, std::min(pgAboutPages - 1, pgAboutPage + d));
+				if (to == pgAboutPage) return NONE;
+				pgAboutPage = to;
+				return MOVED;
+			}
 			if (row == PG_SCOPE || row >= PG_RX)
 			{
 				if (row == PG_SCOPE) pgRxWhole = !pgRxWhole;
@@ -7334,6 +7361,33 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 				  "libretro's collection has it, then you pick the right one from what it finds. Wi-Fi needed.";
 	}
 
+	// the description's page `page` as the top panel's help area shows it (size at the canvas' scale): its lines from
+	// the whole text's wrap, as many as fit between top and bottom; pages: how many there are. A text with no
+	// description: "No description" (the row is there for who made it)
+	std::string Settings::aboutPageText(float top, float bottom, float size, int page, int& pages)
+	{
+		pages = 1;
+		if (pgAboutDesc.empty()) return lang::tr("No description.");
+		rnds::TextStyle st;
+		st.font = B ? B : R; st.size = size;
+		if (!st.font) return pgAboutDesc;
+		float lh = std::round(size * 1.4f);
+		if (material()) { bool up = false; float ls = 0; role(false, st.size, st.font, up, ls); lh = lay() ? st.size * 1.5f : std::round(st.size * 1.5f); }
+		const int per = std::max(1, std::min(ABOUT_LINES, (int)((bottom - top) / lh)));	// (a short block: the OLED)
+		std::vector<rnds::TextLine> lines = rnds::layoutWrap(rnds::utf8to32(pgAboutDesc), st, (int)HELP_W, 100000);
+		pages = std::max(1, ((int)lines.size() + per - 1) / per);
+		page = std::max(0, std::min(page, pages - 1));
+		std::string out;
+		for (int i = page * per; i < (int)lines.size() && i < (page + 1) * per; i++) out += (out.empty() ? "" : " ") + toUtf8(lines[i].text);
+		return out;
+	}
+
+	std::string Settings::aboutState() const
+	{
+		return std::string("first=") + (!pgRows.empty() && pgRows[0] == PG_ABOUT ? "about" : "other") + " page=" + std::to_string(pgAboutPage + 1) + "/"
+			+ std::to_string(pgAboutPages) + " line=" + pgAboutLine;
+	}
+
 	void Settings::renderGame()
 	{
 		SPal p = pal(light);
@@ -7384,9 +7438,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (g.state == RaGame::WORKING) achValue = "Looking it up...";
 			else if (g.state == RaGame::NO_SET) achValue = g.offline ? "No connection" : "None for this game";
 		}
-		auto label = [&](PgRow r) { return r == PG_ACH ? "Achievements" : r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
+		auto label = [&](PgRow r) { return r == PG_ABOUT ? "About" : r == PG_ACH ? "Achievements" : r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
 			: r == PG_PERF ? "Performance" : r == PG_NAME ? "Name" : r == PG_SORT ? "Sort title" : r == PG_DELETE ? "Delete game..." : "Box art"; };
-		auto value = [&](PgRow r) { return r == PG_ACH ? achValue : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
+		auto value = [&](PgRow r) { return r == PG_ABOUT ? (pgAboutPages > 1 ? std::to_string(pgAboutPage + 1) + " / " + std::to_string(pgAboutPages) : std::string()) : r == PG_ACH ? achValue : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
 			: r >= PG_RX ? pgRx[r - PG_RX].names[pgRx[r - PG_RX].at] : r == PG_EMU ? emuValue : r == PG_SHADER ? shValue : r == PG_3D ? v3d : r == PG_RES ? vres : r == PG_MIC ? vmic : r == PG_TIMING ? vtiming : r == PG_CPU ? vcpu
 			: r == PG_PERF ? vperf : r == PG_NAME ? nameValue : r == PG_SORT ? sortValue
 			: r == PG_DELETE ? std::string(pgDelArmed ? (pgDelAll ? "A again: the game, saves and art" : "A again: the game (saves kept)") : pgDelAll ? "With its saves, states and art" : "Keep its saves and art")
@@ -7403,12 +7457,26 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (auto& ch : rxHead) ch = (char)tolower((unsigned char)ch);
 			rxHead = (pgRxWhole ? "Its system's " : "This game's ") + rxHead;
 		}
-		text(row >= PG_RX ? rxHead.c_str() : row == PG_ACH ? "This game's achievements" : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
+		text(row >= PG_RX ? rxHead.c_str() : row == PG_ABOUT ? "About this game" : row == PG_ACH ? "This game's achievements" : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
 			true, 17, 170, HEAD_SECTION_Y, p.muted, true, 1.4f);
 		{ AsNamed named(*this); textFit(pgTitle, true, 30, 170, HEAD_LABEL_Y, 420, p.ink, true); }
+		if (row == PG_ABOUT)
+		{
+			// (who made it, the year, players: as scraped, in the accent's line; the description below in the dim text
+			// colour, never the ink: a long bright block would mark the OLED; paged, LEFT/RIGHT, never scrolled by itself)
+			{ AsNamed named(*this); textFit(pgAboutLine, true, 22, 170, HEAD_VALUE_Y, 420, p.accent, true); }
+			AsNamed named(*this);
+			std::string t = aboutPageText(HELP_TOP, HELP_BOTTOM, 17, pgAboutPage, pgAboutPages);
+			Color dim = p.muted;
+			dim.a *= 0.8f;
+			wrapped(t, 17, HELP_X, HELP_TOP, HELP_W, ABOUT_LINES, dim);
+		}
+		else
+		{
 		textFit(value(row), true, 22, 170, HEAD_VALUE_Y, 420, row == PG_DELETE && pgDelArmed ? Color::hex(0xff8a96) : p.accent, true);
 		std::string help = gameHelpOf(row);
 		helpText(help, HELP_TOP, HELP_BOTTOM, p.muted);
+		}
 		be->endScreen();
 
 		be->beginScreen(1);
@@ -7422,7 +7490,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			box(on ? "pick" : "slot", on, 18, y, 604, 56);
 			Color c = on ? p.onPick : p.muted;
 			text(label(pgRows[r]), true, 20, 38, y + 16, c);
-			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || (pgRows[r] == PG_DELETE && pgDelArmed);
+			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || (pgRows[r] == PG_DELETE && pgDelArmed) || (pgRows[r] == PG_ABOUT && pgAboutPages < 2);
 			std::string v = fit(value(pgRows[r]), true, 19, typed ? 400 : 380);
 			float vw = text(v, true, 19, 0, 0, p.ink, false, 0, true);
 			if (typed) { text(v, true, 19, 586 - vw, y + 17, c); continue; }

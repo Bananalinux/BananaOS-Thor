@@ -79,7 +79,14 @@
     // panel for every step, twice the frame cost; see BANANA-UX-SYSTEM.md, Motion)
     "lp": "=view == 'launch' ? easeInOut(launch.progress) : 0",
     // burn-in: persistent chrome drifts by up to 3 px each minute (from the clock: no extra frames are drawn)
-    "drift": "=mod(num(substr(clock, 3, 2)), 7) - 3"
+    "drift": "=mod(num(substr(clock, 3, 2)), 7) - 3",
+    // idle (burn-in): 20 s with the selection and the view unchanged. The menu redraws at each new minute (main.cpp),
+    // so this takes hold at the first minute tick after 20 s, costing no extra frames; any move restores it at once.
+    // The top screen's content dims to 50 % and drifts 2 dp a minute (up to 12 dp); the ring and the focused cover dim
+    "idle": "=view != 'launch' && moved > 20000 && entered > 20000 ? 1 : 0",
+    "dimK": "=view != 'launch' && moved > 20000 && entered > 20000 ? 0.5 : 1",
+    "idx": "=view != 'launch' && moved > 20000 && entered > 20000 ? 2 * (mod(num(substr(clock, 3, 2)), 7) - 3) : 0",
+    "idy": "=view != 'launch' && moved > 20000 && entered > 20000 ? 2 * (mod(num(substr(clock, 3, 2)) + 3, 5) - 2) : 0"
   },
 
   "behavior": { "scrollMs": 80, "settleMs": 400, "launchMs": 320, "cues": { "insert": 160 } },
@@ -135,7 +142,7 @@
     // 90 ms when the selection arrives (motion.fast); never pulses
     "ring": {
       "type": "rect", "x": "=-14 * p", "y": "=-14 * p", "w": "=(iw + 28) * p", "h": "=(ih + 28) * p", "radius": "=(rr + 14) * p",
-      "border": "=6 * p", "borderColor": "=a", "opacity": "=motion ? easeOut(progress(moved, 90)) : 1"
+      "border": "=6 * p", "borderColor": "=a", "opacity": "=(motion ? easeOut(progress(moved, 90)) : 1) * (1 - 0.6 * idle)"
     },
     // ---- status line (top screen): where you are, the clock, Wi-Fi, the battery. Dimmed ink, drifting
     "statusbar": {
@@ -215,7 +222,7 @@
             "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=36 * p", "color": "=sel ? ink : ink2" },
           // the cover, in its own shape
           { "type": "image", "src": "=view == 'home' ? '' : item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=16 * p",
-            "visible": "=view != 'home' && item.art != ''", "opacity": "=sel ? 1 : 0.8", "placeholder": "#131315" },
+            "visible": "=view != 'home' && item.art != ''", "opacity": "=sel ? 1 - 0.3 * idle : 0.8", "placeholder": "#131315" },
           { "type": "rect", "radius": "=16 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=view != 'home' && item.art != ''" },
           { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=48 * p", "h": "=48 * p", "radius": "50%", "fill": "#000000b3",
             "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
@@ -253,7 +260,7 @@
         { "type": "rect", "fill": "#000000" },
         { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=(DW - 1100) * p", "y": "=-80 * p", "w": "=1240 * p", "h": "=1240 * p",
           "opacity": 0.3, "blur": "=120 * p", "saturate": 1.2, "mask": { "shape": "radial", "from": 0.25, "to": 1 }, "visible": "=sys.hasResume && sys.resumeArt != ''" },
-        { "type": "group", "opacity": "=in", "y": "=16 * (1 - in) * p", "children": [
+        { "type": "group", "opacity": "=in * dimK", "x": "=idx * p", "y": "=(16 * (1 - in) + idy) * p", "children": [
           { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * p",
             "spacing": "=2 * p", "upper": true, "color": "=ink3", "text": "=sys.year != '' ? sys.maker + ' · ' + sys.year : sys.maker" },
           { "type": "text", "x": "=M * p", "y": "=228 * p", "w": "=(DW * 0.58) * p", "text": "{sys.name}", "font": "pixel-medium", "wrap": true, "maxLines": 2,
@@ -278,7 +285,7 @@
             ] }
         ] },
         { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "=(DW - (wide ? 400 : 270)) * p", "y": "=(wide ? 500 : 340) * p",
-          "w": "=(wide ? 384 : 256) * p", "h": "=(wide ? 384 : 256) * p", "anchor": "center", "opacity": "=0.9 * in" }
+          "w": "=(wide ? 384 : 256) * p", "h": "=(wide ? 384 : 256) * p", "anchor": "center", "opacity": "=0.9 * in * dimK" }
       ],
       // bottom: the systems as a grid of tiles (icon and short name), the selected one in the ring; the hints
       "bottom": [
@@ -308,14 +315,14 @@
       // and upright, the system, the title, what it is, three stats, achievements, and the primary action as a cue
       "top": [
         { "type": "rect", "fill": "#000000" },
-        { "type": "group", "visible": "=game.shot != ''", "opacity": "=1 - lp", "children": [
+        { "type": "group", "visible": "=game.shot != ''", "opacity": "=(1 - lp) * dimK", "children": [
           // (the game's screenshot; its video once docs/theme.schema.json knows the "video" element: ENGINE-CHANGES E10)
           { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.28, "visible": "=game.shot != ''" },
           { "type": "rect", "gradient": { "angle": 90, "stops": [ "#000000e6", "#00000099 45%", "#00000040" ] } }
         ] },
-        { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-200 * p", "y": "=-200 * p", "w": "=1400 * p", "h": "=1480 * p", "opacity": "=0.34 * (1 - lp)",
+        { "type": "image", "src": "{game.art}", "fit": "cover", "x": "=-200 * p", "y": "=-200 * p", "w": "=1400 * p", "h": "=1480 * p", "opacity": "=0.34 * (1 - lp) * dimK",
           "blur": "=110 * p", "saturate": 1.25, "mask": { "shape": "radial", "from": 0.2, "to": 1 }, "visible": "=game.art != '' && game.shot == ''" },
-        { "type": "group", "visible": "=!empty", "opacity": "=tabs ? 1 : in",
+        { "type": "group", "visible": "=!empty", "opacity": "=(tabs ? 1 : in) * dimK", "x": "=idx * p", "y": "=idy * p",
           "with": { "CH": "=wide ? 704 : 600", "ca": "=game.artAspect > 0 ? clamp(game.artAspect, 0.6, 1.6) : 0.9" },
           "children": [
           { "type": "group", "with": { "cw": "=min(CH * ca, wide ? 720 : 560)", "chh": "=min(CH * ca, wide ? 720 : 560) / ca" }, "children": [

@@ -1,0 +1,58 @@
+From ed6c81ba6ed5e7de096da0be7533ef51dc04b5bb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:37:21 +0000
+Subject: [PATCH] store: a package's layout paths confined (dest, folder,
+ entry)
+
+layout() merges the catalog's package and menu and then the package's own
+app.json, and only checked that dest and folder start with /storage/. A
+".." (BananaOS maps /storage/../x to /data/../x), a dest that is a whole
+data folder (/storage/roms) or the Store's own (/storage/.config/
+rocknixds/store), or an entry with a "/" made install() replace and
+delete that folder, or wrote the tile's script outside the Apps shelf.
+
+dest and folder must be plain paths (normpath unchanged) under /storage;
+dest must be one folder of its own under /storage/.config/rocknixds or
+/storage/roms/ports (not store, apps or a dot name); entry must be a
+plain file name. Every app in BananaOS's catalog passes.
+---
+ store/device/rocknixds-store | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/store/device/rocknixds-store b/store/device/rocknixds-store
+index 8f342aa..bb7b78e 100644
+--- a/store/device/rocknixds-store
++++ b/store/device/rocknixds-store
+@@ -39,6 +39,7 @@ import fcntl
+ import hashlib
+ import json
+ import os
++import posixpath
+ import re
+ import shutil
+ import subprocess
+@@ -337,9 +338,19 @@ def layout(app, pkg=None):
+             for k, v in src.items():
+                 if k in lay:
+                     lay[k] = v
++    # (a package's own app.json comes last: a "..", or a dest that is a whole data folder or the Store's own, would have
++    # install() replace and delete that folder, and an entry with a "/" would be written outside the tile's folder)
+     for k in ("dest", "folder"):
+-        if not str(lay[k]).startswith("/storage/"):
+-            raise Fail("%s: %s must be under /storage" % (i, k))
++        p = str(lay[k])
++        if not p.startswith("/storage/") or posixpath.normpath(p) != p:
++            raise Fail("%s: %s must be a plain path under /storage" % (i, k))
++    # dest: one folder of its own under the apps' place or Ports, never the Store's own folders or a whole data folder
++    parent, name = posixpath.split(str(lay["dest"]))
++    if parent not in ("/storage/.config/rocknixds", "/storage/roms/ports") or name in ("store", "apps") or name.startswith("."):
++        raise Fail("%s: dest must be a folder of its own under /storage/.config/rocknixds or /storage/roms/ports" % i)
++    e = str(lay["entry"])
++    if e and (e != posixpath.basename(e) or e.startswith(".")):
++        raise Fail("%s: bad entry name" % i)
+     if not re.match(r"^[a-z0-9]{1,32}$", str(lay["system"])):
+         raise Fail("%s: bad system name" % i)
+     return lay
+-- 
+2.43.0
+

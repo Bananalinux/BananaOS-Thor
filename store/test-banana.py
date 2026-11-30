@@ -101,6 +101,39 @@ def main(cli):
         check(not os.path.exists(entry) and not os.path.exists(app), "the entry and the app gone")
         check(os.path.isdir(root + "/data/store/tiles"), "the shelf's folder stays (the menu watches it)")
         check(open(root + "/data/roms/ports/eReaderDS.sh").read() == "the user's own port\n", "the user's port still there")
+        # EXT-02: a package's app.json that points dest outside /storage ("..") or at a whole data folder or the Store's
+        # own, or names its entry "../../x.sh": refused, and nothing outside the app's folder is touched
+        os.makedirs(root + "/victim")
+        with open(root + "/victim/precious", "w") as f:
+            f.write("keep\n")
+        os.makedirs(root + "/data/roms/gba", exist_ok=True)
+        with open(root + "/data/roms/gba/game.gba", "w") as f:
+            f.write("a game\n")
+        for n, bad in enumerate(({"dest": "/storage/../victim"}, {"dest": "/storage/.config/rocknixds/store"},
+                                 {"dest": "/storage/roms"}, {"entry": "../../../evil.sh"})):
+            tag = "v1.2.%d" % (5 + n)
+            z = os.path.join(t, "dl", tag, "eReaderDS-%s.zip" % tag)
+            os.makedirs(os.path.dirname(z))
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("Ports/eReaderDS.sh", "#!/bin/bash\n")
+                zf.writestr("Ports/eReaderDS/launch.sh", "#!/bin/bash\n")
+                zf.writestr("Ports/eReaderDS/app/version.lua", 'return "%s"\n' % tag[1:])
+                zf.writestr("Ports/eReaderDS/runtime/love.aarch64", "elf\n")
+                zf.writestr("Ports/app.json", json.dumps(bad))
+            with open(api, "w") as f:
+                json.dump([{"tag_name": tag, "body": "", "assets": [{"name": os.path.basename(z), "size": os.path.getsize(z),
+                            "digest": "sha256:" + hashlib.sha256(open(z, "rb").read()).hexdigest()}]}], f)
+            run("refresh")
+            o = run("install", "ereaderds")
+            check("FAIL" in o and ("must be a plain path" in o or "folder of its own" in o or "bad entry" in o),
+                  "EXT-02: refused: %s: %s" % (json.dumps(bad), o.strip().splitlines()[-1] if o.strip() else ""))
+            check(os.path.isfile(root + "/victim/precious"), "EXT-02: the victim folder untouched")
+            check(os.path.isfile(root + "/data/roms/gba/game.gba"), "EXT-02: the ROM folder untouched")
+            check(not os.path.exists(root + "/evil.sh") and not os.path.exists(root + "/data/evil.sh")
+                  and not os.path.exists(root + "/data/store/evil.sh"), "EXT-02: no file written outside the shelf")
+            check(os.path.isdir(root + "/data/store/data"), "EXT-02: the Store's own data still there")
+            run("remove", "ereaderds")
+        shutil.rmtree(root + "/victim", ignore_errors=True)
         def row(i):
             return next((ln.split("\t") for ln in run("list").splitlines() if ln.startswith("APP\t%s\t" % i)), [])
 

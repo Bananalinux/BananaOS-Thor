@@ -1,0 +1,270 @@
+From 421b422353d14f33086a1736755afa55c9663d00 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:23:34 +0000
+Subject: [PATCH] NET-03: ROCKNIX sshd: keys only, a password on the USB
+ network alone; SSH switch works at once
+
+On ROCKNIX, "SSH: On" started ROCKNIX's OpenSSH, which takes root
+passwords (default "rocknix") on every interface, while the menu says
+"public keys ... (no passwords)". The switch also did nothing until the
+next boot: sshd.socket/sshd.service are conditioned on
+/storage/.cache/services/sshd.conf, which only 099-networkservices makes.
+
+verify-13.md's corrected fix (keep the password for ROCKNIX's USB network
+alone, so usb-debug's documented "ssh root@169.254.170.2" still works):
+- banana-frontend/sources/sshd_config (-> /usr/share/banana/rocknix/):
+  PasswordAuthentication no and KbdInteractiveAuthentication no before
+  "Include /etc/ssh/sshd_config", then
+  "Match LocalAddress 169.254.170.2 Address 169.254.170.0/24" turns
+  passwords back on
+- banana-frontend/system.d/sshd@.service.d/banana.conf: sshd -i -f that file
+- the sideload kit: rocknix/sideload/sshd-banana.conf and the sshd_config
+  installed under /storage/.config (sshd runs outside banana-ns), removed
+  on uninstall
+- ssh (systemd branch): touch/remove sshd.conf on up/down
+- usb-debug (systemd branch): touch sshd.conf before starting sshd (not
+  ssh.enabled); its start had no effect either
+ROCKNIX_SERVICES points the services folder at a test directory.
+
+Tests: rocknix/tests/services.sh and rocknix/tests/thor.sh (fail before,
+pass after). thor.sh also checks the effective settings with `sshd -T`
+when an OpenSSH sshd is on the host (or SSHD=<path>): cable -> password
+yes; Wi-Fi -> no; USB-range source to the Wi-Fi address -> no; Wi-Fi
+source to the USB address -> no; ROCKNIX's PermitRootLogin still read.
+Run here with OpenSSH 9.6p1. Not covered: a usbgadget address other than
+169.254.170.2 (the Match is static); a Thor is needed to confirm.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .../packages/ui/banana-frontend/package.mk    |  3 ++
+ .../ui/banana-frontend/sources/sshd_config    | 15 ++++++++++
+ .../system.d/sshd@.service.d/banana.conf      |  5 ++++
+ rocknix/sideload/sshd-banana.conf             |  7 +++++
+ rocknix/tests/services.sh                     |  7 ++++-
+ rocknix/tests/thor.sh                         | 28 ++++++++++++++++++-
+ system/rootfs/usr/libexec/banana/ssh          |  7 +++--
+ system/rootfs/usr/libexec/banana/usb-debug    |  4 +++
+ tools/rocknix-sideload.sh                     | 13 ++++++---
+ 9 files changed, 81 insertions(+), 8 deletions(-)
+ create mode 100644 rocknix/packages/ui/banana-frontend/sources/sshd_config
+ create mode 100644 rocknix/packages/ui/banana-frontend/system.d/sshd@.service.d/banana.conf
+ create mode 100644 rocknix/sideload/sshd-banana.conf
+
+diff --git a/rocknix/packages/ui/banana-frontend/package.mk b/rocknix/packages/ui/banana-frontend/package.mk
+index b4699ef..5bcde75 100644
+--- a/rocknix/packages/ui/banana-frontend/package.mk
++++ b/rocknix/packages/ui/banana-frontend/package.mk
+@@ -56,6 +56,9 @@ makeinstall_target() {
+       ${INSTALL}/usr/share/banana/apps/activity/Activity.app
+   mkdir -p ${INSTALL}/usr/share/banana/rocknix
+     cp ${PKG_DIR}/sources/es-systems-to-banana.py ${PKG_DIR}/sources/hw.conf ${PKG_DIR}/sources/hw-*.conf ${INSTALL}/usr/share/banana/rocknix/
++  # sshd's settings in front of ROCKNIX's (system.d/sshd@.service.d/banana.conf): keys only, a password on the USB
++  # network alone
++    cp ${PKG_DIR}/sources/sshd_config ${INSTALL}/usr/share/banana/rocknix/
+   # BananaOS's system scripts the menu runs (Wi-Fi, Bluetooth, volume, updates, SSH, sharing, the DS's saves...), in
+   # their services mode (HW_SERVICES=systemd in this hardware profile: ROCKNIX's units and settings underneath)
+   mkdir -p ${INSTALL}/usr/libexec/banana ${INSTALL}/etc/banana/sleep.d
+diff --git a/rocknix/packages/ui/banana-frontend/sources/sshd_config b/rocknix/packages/ui/banana-frontend/sources/sshd_config
+new file mode 100644
+index 0000000..5320d9d
+--- /dev/null
++++ b/rocknix/packages/ui/banana-frontend/sources/sshd_config
+@@ -0,0 +1,15 @@
++# SPDX-License-Identifier: MIT
++# ROCKNIX's sshd as BananaOS's menu promises it (Settings > SSH): root over SSH with the public keys in
++# banana/ssh/authorized_keys, no passwords; a password (ROCKNIX's root password) only on ROCKNIX's USB network, for
++# usb-debug's "ssh root@169.254.170.2". ROCKNIX's own sshd_config takes PermitRootLogin yes and leaves passwords on,
++# with root's password "rocknix" unless changed (NET-03). sshd keeps the first value it reads, so the lines before
++# Include win over ROCKNIX's; the Match then turns passwords back on for a computer on the cable alone (a forged
++# 169.254.170.x source from the Wi-Fi can't finish the handshake, and a 169.254.170.x computer reaching the Wi-Fi
++# address doesn't match LocalAddress).
++# (the image: /usr/share/banana/rocknix/sshd_config; the sideload kit: /storage/.config/banana/sshd_config, since sshd
++# runs outside banana-ns)
++PasswordAuthentication no
++KbdInteractiveAuthentication no
++Include /etc/ssh/sshd_config
++Match LocalAddress 169.254.170.2 Address 169.254.170.0/24
++	PasswordAuthentication yes
+diff --git a/rocknix/packages/ui/banana-frontend/system.d/sshd@.service.d/banana.conf b/rocknix/packages/ui/banana-frontend/system.d/sshd@.service.d/banana.conf
+new file mode 100644
+index 0000000..0fae1a2
+--- /dev/null
++++ b/rocknix/packages/ui/banana-frontend/system.d/sshd@.service.d/banana.conf
+@@ -0,0 +1,5 @@
++# ROCKNIX's sshd with BananaOS's settings in front of its own (sshd_config: keys only, a password on the USB network
++# alone)
++[Service]
++ExecStart=
++ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config $SSH_ARGS
+diff --git a/rocknix/sideload/sshd-banana.conf b/rocknix/sideload/sshd-banana.conf
+new file mode 100644
+index 0000000..1f99774
+--- /dev/null
++++ b/rocknix/sideload/sshd-banana.conf
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: MIT
++# ROCKNIX's sshd with BananaOS's settings in front of its own (keys only, a password on the USB network alone): the
++# sideload's copy, outside the overlay (sshd runs outside banana-ns). Installed as
++# /storage/.config/system.d/sshd@.service.d/banana.conf
++[Service]
++ExecStart=
++ExecStart=-/usr/sbin/sshd -i -f /storage/.config/banana/sshd_config $SSH_ARGS
+diff --git a/rocknix/tests/services.sh b/rocknix/tests/services.sh
+index 9877676..362c19c 100644
+--- a/rocknix/tests/services.sh
++++ b/rocknix/tests/services.sh
+@@ -17,7 +17,8 @@ chmod +x "$T/bin/"*
+ printf 'HW_SERVICES=systemd\nHW_SOUND=pipewire\n' > "$T/hw.conf"
+ printf 'network={\n\tssid="Banana Home"\n\tpsk="password1"\n}\n' > "$T/data/wifi.conf"
+ export PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_LIBEXEC="$L" BANANA_DATA="$T/data" BANANA_RUN="$T/run" \
+-    ROCKNIX_SETTINGS="$T/system.cfg" BANANA_BOARD=thor FAKE_NM_LOG="$T/log" FAKE_NM_UP="$T/nm-up" HOME="$T/home"
++    ROCKNIX_SETTINGS="$T/system.cfg" BANANA_BOARD=thor FAKE_NM_LOG="$T/log" FAKE_NM_UP="$T/nm-up" HOME="$T/home" \
++    ROCKNIX_SERVICES="$T/services"
+ fail=0
+ ok() { grep -q -- "$2" "$T/$1" || { echo "FAIL rocknix services: no '$2' in $1"; fail=1; }; }
+ 
+@@ -31,6 +32,10 @@ sh "$L/bluetooth" up >/dev/null 2>&1; ok log "systemctl start bluetooth bluetoot
+ sh "$L/bluetooth" down; ok log "systemctl stop bluetooth-agent bluetooth"
+ # SSH and sharing: its sshd and Samba, the card's keys as root's
+ sh "$L/ssh" up; ok log "systemctl start sshd"; [ -f "$T/home/.ssh/authorized_keys" ] || { echo "FAIL rocknix services: no authorized_keys"; fail=1; }
++# NET-03: ROCKNIX's sshd units start only with /storage/.cache/services/sshd.conf: on at once, not at the next restart
++[ -f "$T/services/sshd.conf" ] || { echo "FAIL rocknix services: NET-03: ssh up made no sshd.conf (sshd starts only after a restart)"; fail=1; }
++sh "$L/ssh" down; ok log "systemctl stop sshd"
++[ -e "$T/services/sshd.conf" ] && { echo "FAIL rocknix services: NET-03: ssh down left sshd.conf (sshd back at the next boot)"; fail=1; }
+ sh "$L/share" up; ok log "systemctl restart nmbd smbd"
+ # updates: ROCKNIX's updater behind the menu's check / download / apply
+ sh "$L/update" check > "$T/check"; ok check "state=newer"; ok check "latest=20261201"
+diff --git a/rocknix/tests/thor.sh b/rocknix/tests/thor.sh
+index 8d51d2c..43353d8 100644
+--- a/rocknix/tests/thor.sh
++++ b/rocknix/tests/thor.sh
+@@ -86,10 +86,12 @@ printf '#!/bin/sh\nM=%s/usbmode\ncase $1 in "") cat "$M" 2>/dev/null || echo dis
+ printf '#!/bin/sh\necho "systemctl $*" >> %s/log\n' "$T" > "$T/bin/systemctl"
+ chmod +x "$T/bin/usbgadget" "$T/bin/systemctl"
+ mkdir -p "$T/data"
+-ud() { env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" "$@"; }
++ud() { env PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" ROCKNIX_SERVICES="$T/services" sh "$L/usb-debug" "$@"; }
+ : > "$T/log"
+ ud up >/dev/null
+ grep -q "^usbgadget network$" "$T/log" && grep -q "^systemctl start sshd$" "$T/log" || bad "usb-debug up: $(cat "$T/log")"
++# NET-03: ROCKNIX's sshd units start only with sshd.conf (without it the start above did nothing until SSH was on)
++[ -f "$T/services/sshd.conf" ] || bad "NET-03: usb-debug up made no sshd.conf: ROCKNIX's sshd doesn't start"
+ [ "$(ud status)" = "up: network 169.254.170.2" ] || bad "usb-debug status: $(ud status)"
+ [ "$(ud up)" = "already up" ] || bad "a second up"
+ ud down >/dev/null; [ "$(ud status)" = down ] || bad "usb-debug down"
+@@ -139,6 +141,30 @@ for f in bin/banana-perf themes/thor-oled.json themes/thor-white.json themes/tho
+     [ -e "$P/sources/$f" ] || bad "no sources/$f in the package"
+ done
+ [ -f "$P/system.d/essway.service.d/banana.conf" ] || bad "no essway drop-in"
++# NET-03: ROCKNIX's sshd with BananaOS's settings in front: keys only, a password on ROCKNIX's USB network alone
++grep -q '^ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config ' "$P/system.d/sshd@.service.d/banana.conf" 2>/dev/null ||
++    bad "NET-03: no sshd drop-in with BananaOS's sshd_config"
++grep -q 'sources/sshd_config .*/usr/share/banana/rocknix/' "$P/package.mk" || bad "NET-03: package.mk doesn't install sshd_config"
++grep -q 'ExecStart=-/usr/sbin/sshd -i -f /storage/.config/banana/sshd_config ' "$HERE/sideload/sshd-banana.conf" &&
++    grep -q 'kit/sshd_config $C/banana/sshd_config' "$HERE/../tools/rocknix-sideload.sh" || bad "NET-03: the sideload kit doesn't install sshd's settings"
++SC=$S/sshd_config
++[ "$(grep -v '^#' "$SC" | head -n 3 | tr '\n' ' ')" = "PasswordAuthentication no KbdInteractiveAuthentication no Include /etc/ssh/sshd_config " ] ||
++    bad "NET-03: sshd_config doesn't turn passwords off before ROCKNIX's own"
++# (with an OpenSSH sshd on this computer, or SSHD=<path>: the settings sshd works out for each kind of connection)
++SSHD=${SSHD:-$(command -v sshd || ls /usr/sbin/sshd 2>/dev/null)}
++if [ -n "$SSHD" ] && command -v ssh-keygen >/dev/null; then
++    mkdir -p "$T/sshd"; ssh-keygen -q -t ed25519 -N '' -f "$T/sshd/hk" >/dev/null
++    # ROCKNIX's own (openssh/package.mk): root logins, passwords left at OpenSSH's default
++    printf 'PermitRootLogin yes\nStrictModes no\n' > "$T/sshd/rocknix"
++    sed "s|^Include .*|Include $T/sshd/rocknix|" "$SC" > "$T/sshd/config"
++    pw() { "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=$1,addr=$2,lport=22" 2>&1 | sed -n 's/^passwordauthentication //p'; }
++    [ "$(pw 169.254.170.2 169.254.170.1)" = yes ] || bad "NET-03: no password on ROCKNIX's USB network: $(pw 169.254.170.2 169.254.170.1)"
++    [ "$(pw 192.168.1.20 192.168.1.66)" = no ] || bad "NET-03: a password from the Wi-Fi: $(pw 192.168.1.20 192.168.1.66)"
++    [ "$(pw 192.168.1.20 169.254.170.5)" = no ] || bad "NET-03: a password for a USB-network address reaching the Wi-Fi one"
++    [ "$(pw 169.254.170.2 192.168.1.66)" = no ] || bad "NET-03: a password from the Wi-Fi to the USB address"
++    "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=1.2.3.4,addr=1.2.3.5,lport=22" | grep -qx 'permitrootlogin yes' ||
++        bad "NET-03: ROCKNIX's own settings not read (Include)"
++fi
+ grep -q '^Delegate=yes' "$P/system.d/bananasway.service" || bad "bananasway doesn't delegate its control group"
+ [ -f "$B/packages/emulators/libretro/retroarch/patches/1001-banana-alsa-config-reread.patch" ] || bad "no RetroArch patch"
+ grep -q 'banana-frontend' "$B/devices/SM8550/options" || bad "banana-frontend not in ADDITIONAL_PACKAGES"
+diff --git a/system/rootfs/usr/libexec/banana/ssh b/system/rootfs/usr/libexec/banana/ssh
+index c8329c4..c71568d 100755
+--- a/system/rootfs/usr/libexec/banana/ssh
++++ b/system/rootfs/usr/libexec/banana/ssh
+@@ -10,13 +10,16 @@ R=${BANANA_RUN:-/run/banana}/ssh
+ [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+ setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
+ if [ "$HW_SERVICES" = systemd ]; then
++    # (ROCKNIX's sshd.socket and sshd.service start only with this file, which its 099-networkservices makes at boot
++    # from ssh.enabled: without it the switch took effect at the next restart)
++    SVC=${ROCKNIX_SERVICES:-/storage/.cache/services}
+     case $1 in
+     up)
+         mkdir -p $D "$HOME/.ssh"
+         [ -f $D/authorized_keys ] || printf '# public keys (one per line) that may log in as root over SSH\n' > $D/authorized_keys
+         cp $D/authorized_keys "$HOME/.ssh/authorized_keys"; chmod 700 "$HOME/.ssh"; chmod 600 "$HOME/.ssh/authorized_keys"
+-        setting ssh.enabled 1; systemctl start sshd ;;
+-    down) systemctl stop sshd; setting ssh.enabled 0 ;;
++        setting ssh.enabled 1; mkdir -p "$SVC"; touch "$SVC/sshd.conf"; systemctl start sshd ;;
++    down) systemctl stop sshd; rm -f "$SVC/sshd.conf"; setting ssh.enabled 0 ;;
+     *) echo "usage: ssh up|down" >&2; exit 1 ;;
+     esac
+     exit 0
+diff --git a/system/rootfs/usr/libexec/banana/usb-debug b/system/rootfs/usr/libexec/banana/usb-debug
+index 403a7c9..4eefddf 100755
+--- a/system/rootfs/usr/libexec/banana/usb-debug
++++ b/system/rootfs/usr/libexec/banana/usb-debug
+@@ -54,6 +54,10 @@ if [ "$HW_SERVICES" = systemd ]; then
+         file_transfer) echo "the port is in ROCKNIX's file transfer mode: left as it is"; exit 0 ;;
+         esac
+         $UG network >> "$LOG" 2>&1 || { say "ROCKNIX's usbgadget couldn't start its network mode"; exit 1; }
++        # (ROCKNIX's sshd units start only with this file, made at boot when SSH is on: not ssh.enabled, which is
++        # Settings' SSH switch; ROCKNIX's sshd_config from the banana-frontend package takes the root password on this
++        # USB network alone)
++        mkdir -p "${ROCKNIX_SERVICES:-/storage/.cache/services}"; touch "${ROCKNIX_SERVICES:-/storage/.cache/services}/sshd.conf"
+         ${BANANA_SYSTEMCTL:-systemctl} start sshd >/dev/null 2>&1
+         say "up: network $($UG address 2>/dev/null) (ROCKNIX's usbgadget), ssh"
+         ;;
+diff --git a/tools/rocknix-sideload.sh b/tools/rocknix-sideload.sh
+index f2042d4..9478b96 100755
+--- a/tools/rocknix-sideload.sh
++++ b/tools/rocknix-sideload.sh
+@@ -65,7 +65,8 @@ stage() {
+     ln -sf /storage/.config/banana-data "$R/data"
+     # the kit
+     mkdir -p "$R/../kit"
+-    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" "$R/../kit/"
++    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
++        "$KIT/sshd-banana.conf" "$PKG/sources/sshd_config" "$R/../kit/"
+ }
+ 
+ install() {
+@@ -83,12 +84,15 @@ systemctl stop bananasway.service 2>/dev/null || true
+ systemctl stop banana-root.service 2>/dev/null || true
+ grep -q " /run/banana-root overlay " /proc/mounts && umount -l /run/banana-root
+ rm -rf $B/root $B/work $B/bin; mv $B/new/root $B/root
+-mkdir -p $B/bin $C/system.d/rocknix.target.wants $C/system.d/essway.service.d $C/autostart
++mkdir -p $B/bin $C/system.d/rocknix.target.wants $C/system.d/essway.service.d $C/system.d/sshd@.service.d $C/autostart $C/banana
+ install -m 0755 $B/new/kit/banana-ns $B/bin/banana-ns
+ install -m 0755 $B/new/kit/steam-thorbtn.py $B/steam-thorbtn.py
+ install -m 0644 $B/new/kit/banana-root.service $B/new/kit/bananasway.service $C/system.d/
+ install -m 0644 $B/new/kit/essway-banana.conf $C/system.d/essway.service.d/banana.conf
+ install -m 0755 $B/new/kit/099-banana $C/autostart/099-banana
++# sshd: keys only, a password on the USB network alone (ROCKNIX takes the root password "rocknix" from anywhere)
++install -m 0644 $B/new/kit/sshd_config $C/banana/sshd_config
++install -m 0644 $B/new/kit/sshd-banana.conf $C/system.d/sshd@.service.d/banana.conf
+ ln -sfn /storage/.config/system.d/banana-root.service $C/system.d/rocknix.target.wants/banana-root.service
+ rm -rf $B/new
+ systemctl daemon-reload
+@@ -112,8 +116,9 @@ set -e
+ C=/storage/.config
+ systemctl stop bananasway.service 2>/dev/null || true
+ rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
+-      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf
+-rmdir \$C/system.d/essway.service.d 2>/dev/null || true
++      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
++      \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
++rmdir \$C/system.d/essway.service.d \$C/system.d/sshd@.service.d \$C/banana 2>/dev/null || true
+ grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
+ rm -rf /storage/.banana
+ [ '$purge' = --purge ] && rm -rf \$C/banana-data
+-- 
+2.43.0
+

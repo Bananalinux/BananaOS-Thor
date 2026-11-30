@@ -9,7 +9,11 @@
 # compositor and the program is never started; --keyboard puts the on-screen keyboard (wvkbd, or a stand-in) on the
 # bottom output and its keys come as a virtual keyboard; --x11 gives the program Xwayland, X windows placed by the same
 # rule; a full-screen buffer goes to the output as it is (direct scan-out) where it is turned as the output is; the
-# compositor is gone after each run.
+# compositor is gone after each run. Then the review's WL-06..09 (a killed run-wayland, a compositor that can't come up
+# and the fall-back to sway, the program's leftover helpers, the keyboard's exclusive zone) and session mode
+# (--session: readiness, several clients, the title rule for "banana-ui bottom" and SDL's requested output, stacking
+# and focus hand-off with the menu, a game, the quick menu's sheet and the Thor button's menu, the control socket's
+# requests, output power, idle wakeups, clients ending, quit and SIGTERM).
 #   system/tests/banana-wl-test.sh
 # Needs wlroots 0.19 to build banana-wl (pkg-config wlroots-0.19, meson, ninja), or BANANA_WL=<a built banana-wl>; and
 # wayland-scanner, wayland-protocols and libwayland-client for the test window. Skipped otherwise. wlroots 0.19 built

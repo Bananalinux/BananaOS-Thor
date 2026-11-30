@@ -65,7 +65,9 @@ other C program BananaOS builds for the image with its own Buildroot package, an
     size.
   - The output is the bottom one when the title contains `Secondary`, `[w2]`, `Sub`, `Bottom`, `Screen 2` or
     `GamePad`. This is the same substring rule as the old sway regex, and it applies only while the bottom output
-    is on. Otherwise the window goes to the top output.
+    is on. The same words also count as whole words in any case (`banana-ui bottom`). Otherwise the window goes to the
+    output it asked for with `set_fullscreen(output)`, if any, else to the top output. Runtime rules (the control
+    socket) come first.
   - `set_title` evaluates the rule again and moves the window if the answer changes.
   - Requests to fullscreen or maximize are answered with the same configure.
   - A window that draws itself smaller is centred, with black around it.
@@ -74,7 +76,8 @@ other C program BananaOS builds for the image with its own Buildroot package, an
   - X11 windows (with `--x11`) follow the same rule: configured full screen at the output's layout box.
     Override-redirect windows are placed where X puts them.
 - **Focus.** Keyboard focus goes to the most recently shown window, except that a window on the bottom output does
-  not take focus from one on the top output. A tap or click on a window focuses it. Every key goes to the client.
+  not take focus from one on the top output. A tap or click on a window focuses it (in session mode only a click).
+  Every key goes to the client.
 - **The on-screen keyboard.** `--keyboard[=CMD]` starts `wvkbd-mobintl -L 300` before the program.
   - A layer surface that names no output goes on the bottom output, or on the top one when the bottom one is off.
     sway's approach (focusing the bottom output, starting wvkbd, sleeping a second, focusing the top output again)
@@ -211,6 +214,158 @@ On top of that, banana-wl removes the extra round trips sway's path made:
 - wvkbd's one-second `sleep` and focus switching;
 - the status and pid files.
 
+## Session mode and fixes
+
+This section covers two things: the fixes for the open findings of the independent review
+(`docs/review/18-banana-wl-review.md`, WL-06 to WL-09), and phase 1 of the ROCKNIX plan
+(`docs/review/14-rocknix-compositor.md`) as far as it does not depend on ROCKNIX's patched wlroots. The sway-IPC
+bridge (A6), the ROCKNIX `package.mk`, the chooser and the `sway.service` drop-in (section 4 of that plan) are **not**
+done yet.
+
+### The review's findings (run-wayland mode)
+
+| ID | What changed |
+|---|---|
+| WL-06 | run-wayland starts banana-wl as `BANANA_WL_PARENT=$$ setsid banana-wl ...`. banana-wl arms `PR_SET_PDEATHSIG` (SIGTERM) when that pid is its parent, so a SIGKILLed or OOM-killed launcher is treated as a Quit: the program is sent SIGTERM, saves, and the compositor ends after it. If the launcher is already gone it quits at once; if `setsid` had forked (the launcher led a process group), it logs that it can't watch it. The program and the keyboard helper also get `PR_SET_PDEATHSIG` (SIGTERM), so a crashed compositor does not leave them running without a display. |
+| WL-07 | Every failure before the event loop runs (no backend, renderer, allocator or Wayland socket, the backend doesn't start, no output can be turned on, and in session mode no control socket) ends with **status 125** and "the compositor didn't come up" in the log. The program is never started. The early-Quit path keeps status 1. run-wayland runs banana-wl from a function, so its `set --` doesn't clobber the program's arguments. On 125, unless a Quit came, it logs `banana-wl didn't come up (125): sway` and falls through to the sway branch when sway is installed. Without sway it exits 125. |
+| WL-08 | banana-wl keeps the program's process group (`child_group`) after the program has been reaped. When the compositor ends it sends `kill(-group, SIGTERM)`, so helpers the program left in the background (a launcher script's `sleep &`, `wineserver`) end too ("what the program left running was sent SIGTERM"). A program that forks the real game and exits still ends the one-program session: that is the documented contract of run-wayland. No subreaper or wait policy was added. |
+| WL-09 | Layer surfaces are arranged per output (top layer first, as sway does), and each output keeps the box their exclusive zones leave (`usable`). Windows are configured to that box and centred in it. A layer surface mapping, unmapping, changing or going away re-arranges its output, and the windows when the box changed. With one panel (`--keep-bottom`, or no second output) the window therefore ends above the keyboard. With two panels the keyboard is on the bottom one and the top window keeps the whole panel. A layer surface that names no output goes to the bottom panel only when it is the keyboard (namespace `wvkbd…`, or the `--keyboard` helper's pid). Anything else (mako) goes to the top panel. |
+
+### Session mode (`--session`)
+
+For the ROCKNIX image, where the compositor runs for the whole session and banana-ui and the games are its clients:
+
+- **Lifetime.** The program after `--` is optional. When it ends the session goes on ("… ended (N); the session goes
+  on"). SIGTERM, SIGINT or SIGHUP end the compositor at once with status 0. Clients are disconnected, not waited
+  for, and a program it started is sent SIGTERM (WL-08's path).
+- **Socket.** `--socket NAME` gives the Wayland socket a fixed name (`wayland-1`, as ROCKNIX's `050-sway.conf`
+  exports). A name already in use gives status 125.
+- **Readiness.** Once the outputs are up and both sockets listen, banana-wl sends `READY=1` (plus `STATUS=` and
+  `MAINPID=`) to `$NOTIFY_SOCKET` (systemd `Type=notify`, one `sendto`, no libsystemd). It writes the socket's name and
+  a newline to `--ready-fd N` and closes that fd. `banana-wl ctl ping` answers. `NOTIFY_SOCKET` is removed from the
+  environment the clients get.
+- **Layout.** The top output is at 0,0 and the bottom one is centred under it, at x = (Wtop − Wbot)/2, y = Htop (plan
+  A11). A scale or mode change re-centres it. The one-program mode keeps the outputs side by side.
+- **Where windows go.** In order: a runtime rule (`ctl rule add`), then the second-screen title rule, then the output
+  the window asked for in `xdg_toplevel.set_fullscreen(output)` (SDL's per-display full screen, BananaFront), then the
+  top output. The title rule is the old case-sensitive substring list, **plus** the same words matched case-insensitively
+  as whole words. So `banana-ui bottom` (which SDL may also ask to put on display 0) lands on the bottom output, while
+  `Subnautica` still doesn't. A later `set_fullscreen` with another output moves the window. This applies in both modes.
+- **Stacking and focus** follow section 3a of the plan, and were already the rule:
+  - Per output, the window mapped most recently is on top.
+  - A new window takes keyboard focus unless it is on another output than the focused window and that window is on the
+    top output. The quick menu's sheet on the bottom output therefore leaves the game focused.
+  - When the focused window unmaps, the newest window on the top output gets focus back (the Thor button's menu closing
+    over the game).
+  - Neither `set_title` nor anything else raises a window.
+- **Touch** doesn't move keyboard focus in session mode (plan A8; `--touch-focus` restores it). A mouse click still
+  focuses.
+- **Input devices.** `--ignore-input ID` (name or sway identifier, up to 8) leaves a device out, for InputPlumber's
+  keyboard (plan A9).
+- **Frozen clients.** `wl_display_set_default_max_buffer_size(1 MiB)` (plan A13), in both modes.
+- **Screen capture.** wlr-screencopy and ext-image-copy-capture with the output capture source are offered in session
+  mode only. grim uses them for the quick menu's picture (plan A7).
+- **Xwayland** with `--x11` is lazy in session mode (started by the first X client), and the program doesn't wait for it.
+- **Log.** `--log FILE` appends the log to FILE (plan A17).
+
+### The control socket
+
+The socket is `$XDG_RUNTIME_DIR/banana-wl.sock` (`--ctl PATH` overrides it), mode 0600 (created under `umask 077`).
+It exists in both modes; under run-wayland it is in `$RUN/wl`. If another live compositor answers on the path, it is
+left alone: one-program mode then runs without a control socket, and session mode exits 125.
+
+The protocol is one request per line. A reply is zero or more lines, then `ok` (perhaps followed by a word) or
+`err <why>`. Lines are limited to 4 KiB.
+
+`banana-wl ctl <words…>` sends one request and prints the reply. Its exit status is 0 for `ok`, 1 for `err` and 2 when
+there is no compositor. It finds the socket from `BANANA_WL_CTL`, else `XDG_RUNTIME_DIR`.
+
+```
+ping                                     -> ok
+outputs                                  -> output <name> role=<top|bottom|other> x= y= w= h= transform=<0|90|…>
+                                            scale= power=<on|off> mode=<W>x<H>@<Hz> ... ok
+windows                                  -> window <id> pid= app_id= output= focused=<0|1> visible=<0|1> title=<rest>
+                                            ... ok   (the top of the stack first; visible: the top one on its output)
+power <name|top|bottom|*> <on|off>       -> ok      (off: disabled, no frames, place and windows kept)
+scale <name|top|bottom> <s>              -> ok      (0.25-8; the layout re-centred, windows re-configured)
+mode <name|top|bottom> <W>x<H>[@<Hz>]    -> ok | err no such mode   (custom mode on outputs without a mode list)
+touch <identifier|name> <on|off>         -> ok      (a touchscreen's touches dropped while off)
+rule add <title|app_id> <regex> <top|bottom|output>   -> ok <id>   (POSIX extended regex; spaces allowed)
+rule del <id>                            -> ok
+rules                                    -> rule <id> <title|app_id> <target> <regex> ... ok
+focus <window id>                        -> ok      (raised and focused)
+watch                                    -> ok, then "event output-added|output-removed|output-changed <name>",
+                                            "event window-mapped <id> <output>", "event window-unmapped <id>",
+                                            "event focus <id>" until the client closes
+quit                                     -> ok, then the compositor ends with status 0
+```
+
+Window ids are a counter assigned when a window first maps. They are never reused. Rules apply at once to existing
+windows too, which is simpler than sway's `for_window`: rules decide where windows are. `span` (vertical-check) is not
+implemented.
+
+### How it was tested (host, x86_64, wlroots 0.19.2)
+
+Both builds were tested: release, and ASan + UBSan (`-Db_sanitize=address,undefined -Dbuildtype=debug`, LeakSanitizer
+on, `ASAN_OPTIONS`/`UBSAN_OPTIONS` `log_path` set). Both compile with no warnings, and
+`BANANA_WL=<build>/banana-wl sh system/tests/banana-wl-test.sh` prints "all passed" for both, with no sanitizer
+report. That run takes about 35 s. `system/tests/run-wayland-test.sh` (the sway branch) still passes.
+
+New cases in `banana-wl-test.sh`:
+
+- **WL-06.** run-wayland is SIGKILLed while its program runs. Within 1.5 s the program is gone, banana-wl logged
+  "passed on to the program", and banana-wl is gone.
+- **WL-07.** With `WLR_BACKENDS=bogus` and a stand-in sway, the run ends with the stand-in's status, sway is tried,
+  and the log has both "the compositor didn't come up" and "banana-wl didn't come up (125): sway". With no sway the
+  status is 125, and the program was never started.
+- **WL-08.** A program leaves `sleep 60 &` behind and execs the probe. The sleep is gone after the run, and the log
+  says so.
+- **WL-09.** A stand-in keyboard (`probe --layer 300`) is used:
+  - With `--keep-bottom`, it is `1920x300` on HEADLESS-1, and the page is `1920x780` above it.
+  - With both panels, it is on HEADLESS-2, and the page keeps `1920x1080`.
+- **Session mode.** Two outputs, 1920x1080 on top and 1240x1080 below:
+  - Readiness through a Python `NOTIFY_SOCKET` (`READY=1`), `--ready-fd` (`wayland-1`), and `ctl ping`.
+  - The bottom output at `x=340 y=1080`.
+  - A stand-in menu with two windows, both asking for HEADLESS-1. `banana-ui bottom` lands on HEADLESS-2 by the
+    title rule. `BananaFront@HEADLESS-2` lands on HEADLESS-2 by its request.
+  - A game on top over the menu, focused. The menu reports `unfocus`. `grim` shows the game's colour on HEADLESS-1
+    and the menu's panel on HEADLESS-2.
+  - The quick menu's sheet over the panel: the game keeps focus, and `grim` shows the sheet. Closed, it shows the
+    panel again.
+  - The Thor button's menu over the game takes focus. Closed, the game gets focus back.
+  - `ctl focus` both ways.
+  - `power HEADLESS-1 off`: the animated game's frame count stops and the game stays on HEADLESS-1. `power top on`:
+    frames resume. `power * off/on` works too.
+  - `scale bottom 2`: the output is `x=650 y=1080 w=620 h=540`, and the menu's panel is re-configured to 620x540.
+    `mode HEADLESS-2 1280x720`: the output is re-centred at `x=320`.
+  - `rule add title '\[GAME\].*Screen 1' bottom`: such a window lands on the bottom. `rule del`: it moves back to the
+    top.
+  - Errors give exit 1: an unknown request, and a touchscreen that isn't there.
+  - `watch` saw `window-mapped`, `focus` and `output-changed`.
+  - With the menu and a game idle: no wakeups in 3 s.
+  - A game exiting gives focus back to the menu. The menu exiting leaves the compositor running with no windows.
+  - `ctl quit`: status 0, and both sockets are gone. `ctl` then exits 2.
+  - A program that exits 3 doesn't end the session. SIGTERM: status 0, and the program's leftover `sleep` is gone.
+  - A `wayland-1` whose lock is held: status 125.
+
+**Idle cost in session mode.** The release build ran headless with pixman, the stand-in menu's two windows and a
+stand-in game mapped and idle, after 3 s to settle:
+
+- `strace -c -f -p <banana-wl>` for 10 s recorded **no syscalls at all**.
+- `/proc/<pid>/schedstat`'s run count did not change over 10 s (0 wakeups). Nor did the clients' counts.
+- RSS was about 22 MB, the same as in one-program mode (headless pixman swapchains included).
+
+The control socket and the readiness code add no timers. A listening socket costs nothing while nobody connects.
+
+**Not checked on the host:**
+- Touch (`WLR_LIBINPUT_NO_DEVICES`). A8 (touch doesn't move focus) and `ctl touch` on a real device were only read,
+  not run.
+- `--ignore-input` on a real device.
+- Output power on the DRM backend. wlroots keeps `width`/`height` and the current mode across disable. Re-enable
+  passes the current mode back, or a custom mode for headless.
+- Readiness under real systemd.
+- ROCKNIX's patched wlroots (`0001-plane-rotation`) with banana-wl.
+
 ## Limitations and things to watch
 
 1. **Direct scan-out on the Thor's turned panels.** wlroots only scans out a buffer whose `wl_surface` buffer
@@ -236,7 +391,8 @@ On top of that, banana-wl removes the extra round trips sway's path made:
 4. **Tearing on msm.** Asynchronous page flips with atomic KMS need kernel support for the driver and plane. If
    `wlr_output_test_state` refuses them, frames silently fall back to vsync.
 5. **Not done (sway did not do them either).** Relative-pointer and pointer-constraints for mouse-look in PC games,
-   session-lock, gamma-control, screencopy and output-management. Each is a few lines with wlroots if needed.
+   session-lock, gamma-control and output-management. Each is a few lines with wlroots if needed. Screencopy is
+   offered in session mode only.
 6. **Not updated here.** `docs/THOR-OS.md:218`, `docs/BUILD-THOR-IMAGE.md:57` and `docs/THOR-EMULATORS.md:175` still
    list sway-lite among the image's packages. The THOR-EMULATORS table says "built", which banana-wl has not been
    yet. `.github/workflows/ci.yml` does not run `banana-wl-test.sh` (it would skip there anyway without wlroots
@@ -300,3 +456,31 @@ handheld, after each step, look at `/data/banana/logs/run-wayland.log`:
     banana-wl)/status`), and start time (the log's first line to `started …`).
 12. **Fallback.** Temporarily `mv /usr/bin/banana-wl /tmp/`. If the image still carries sway-lite, run-wayland uses
     sway. If it does not, the run fails with "no compositor in this image" (status 127).
+    - Also run a launcher with banana-wl present but unable to start, for example with `WLR_BACKENDS=bogus` in the
+      environment the menu starts it with. The log shows `the compositor didn't come up` and then, when sway is in
+      the image, `banana-wl didn't come up (125): sway`. Without sway, the launcher's status is 125.
+13. **A killed launcher (WL-06).** Start a game through run-wayland, then `kill -9` the `run-wayland` shell (not
+    banana-wl). Within a second or two the game must have saved and ended, `pgrep banana-wl` must be empty, and the
+    menu must have the panels back. The log shows `Terminated: passed on to the program`.
+14. **Leftover helpers (WL-08).** Play a Wine game (run-pc) and quit it. `pgrep -f wineserver` must be empty shortly
+    after, and the log shows `what the program left running was sent SIGTERM` when anything was left.
+15. **The keyboard with one panel (WL-09).** Run `run-wayland --keyboard --keep-bottom -- cog <a page with a text
+    field near the bottom>`. The page must end above wvkbd's 300 px, and the field must stay visible while typing.
+    With both panels (`run-browser`), the page keeps the whole top panel.
+16. **The control socket.** While any run-wayland program runs:
+    `XDG_RUNTIME_DIR=/run/banana/wl banana-wl ctl outputs` lists both panels with `power=on` and their turned sizes,
+    and `ctl windows` lists the program's windows.
+17. **Session mode by hand (ahead of the ROCKNIX packaging).** On the ROCKNIX image, with sway stopped
+    (`systemctl stop sway`), run:
+    `XDG_RUNTIME_DIR=/var/run/0-runtime-dir banana-wl --session --socket wayland-1 --top DSI-2 --bottom DSI-1
+    --rotate-bottom 90 --touch-top 0:0:top_touchscreen --touch-bottom 0:0:bottom_touchscreen
+    --ignore-input 4660:22136:InputPlumber_Keyboard --log /var/log/banana-wl.log &`. ROCKNIX's top panel is
+    already turned by its wlroots patch: add `--rotate-top` only if it shows sideways. Then start banana-ui with
+    `BANANA_DISPLAY=sdl SDL_VIDEODRIVER=wayland WAYLAND_DISPLAY=wayland-1`. Check:
+    - Both of banana-ui's windows are on their panels. `banana-ui bottom` is on DSI-1 (`ctl windows`).
+    - A RetroArch game with the game panel: tapping the panel doesn't pause RetroArch, and the pad still reaches it
+      (`ctl windows` keeps `focused=1` on the game).
+    - BTN_BACK doesn't open RetroArch's menu (`ignored InputPlumber_Keyboard` in the log).
+    - The quick menu's sheet and its picture (grim) work.
+    - `banana-wl ctl power '*' off` and `on` blank and restore both panels, with the windows in place.
+    - `systemctl start sway` afterwards brings the normal session back.

@@ -6,7 +6,7 @@ Scope: `system/banana-wl/banana-wl.c`, `system/banana-wl/meson.build`, `system/b
 the code against wlroots 0.19.2's own source (`<scratchpad>/src/wlroots-0.19.2`), not against the notes.
 
 This task allowed me to fix clear, contained bugs directly. WL-01 to WL-05 are **fixed in the tree**. WL-06 onwards
-are findings for the local agent.
+were findings for the local agent. They have since been fixed by the compositor's owner (each one is marked below).
 
 **Note on commits:** I committed nothing. Another agent's "builders (work in progress): snapshot" commits
 (`b889db7`, `1293727`, `b7d601c`) picked up my working-tree edits to `banana-wl.c` and `run-wayland` while this review
@@ -140,7 +140,8 @@ What I verified by reading wlroots 0.19.2's source:
 - Verify: On the Thor, open a `<select>` near the right edge of a page in Cog: the list should stay on the top panel.
 - Needs hardware: no (it can be seen nested), but it is easiest to check on the Thor.
 
-### WL-06: If run-wayland dies (SIGKILL, OOM), banana-wl and the program keep running and keep the display
+### WL-06: If run-wayland dies (SIGKILL, OOM), banana-wl and the program keep running and keep the display — FIXED
+- Fixed (by the compositor's owner): as suggested, `BANANA_WL_PARENT=$$` plus `PR_SET_PDEATHSIG`, logging instead of quitting when `setsid` forked; the program also gets a parent-death SIGTERM. Tested in `banana-wl-test.sh` (see `09-compositor.md`, "Session mode and fixes").
 - Severity: low
 - Location: system/banana-wl/banana-wl.c `main()`; run-wayland `setsid "$WL" ... &`
 - Problem: banana-wl runs in a session of its own, and the program in yet another, by design, so the menu's SIGTERM
@@ -165,7 +166,8 @@ What I verified by reading wlroots 0.19.2's source:
   second (`pgrep banana-wl` is empty).
 - Needs hardware: no.
 
-### WL-07: A banana-wl that cannot come up is not distinguishable from the program, and sway is never tried
+### WL-07: A banana-wl that cannot come up is not distinguishable from the program, and sway is never tried — FIXED
+- Fixed: every pre-loop failure (and "no output could be turned on") exits 125; run-wayland runs the banana-wl branch in a function and falls through to sway on 125 unless a Quit came. Tested with `WLR_BACKENDS=bogus`, with and without a stand-in sway.
 - Severity: low
 - Location: system/banana-wl/banana-wl.c `main()` (the `return 1` paths: no backend, renderer, allocator, socket,
   or backend start); run-wayland lines 79-124
@@ -183,7 +185,8 @@ What I verified by reading wlroots 0.19.2's source:
   where sway exists. Extend banana-wl-test.sh with that case.
 - Needs hardware: no.
 
-### WL-08: The program's other processes outlive it; a program that forks and exits ends the session at once
+### WL-08: The program's other processes outlive it; a program that forks and exits ends the session at once — FIXED
+- Fixed: the program's process group is kept and sent SIGTERM when the compositor ends. Fork-and-exit still ends a one-program run, by design: no subreaper or wait policy. Tested with `sh -c 'sleep 60 & exec probe'`.
 - Severity: low
 - Location: system/banana-wl/banana-wl.c `on_sigchld()`, the exit path in `main()`
 - Problem: banana-wl ends when its direct child ends, as the sway branch did. Two things follow:
@@ -198,7 +201,8 @@ What I verified by reading wlroots 0.19.2's source:
 - Verify: Run a program `sh -c 'sleep 60 & exec probe x'` and check that the sleep is gone after banana-wl ends.
 - Needs hardware: no.
 
-### WL-09: Layer-shell exclusive zones are ignored (the on-screen keyboard can cover the window)
+### WL-09: Layer-shell exclusive zones are ignored (the on-screen keyboard can cover the window) — FIXED
+- Fixed: a per-output `usable` box from `wlr_scene_layer_surface_v1_configure`, re-arranged on layer commit, map, unmap and destroy, and windows are configured to it. Tested with a layer-shell stand-in keyboard: `--keep-bottom` gives 1920x780 above a 300 px keyboard.
 - Severity: low
 - Location: system/banana-wl/banana-wl.c `layer_arrange()` (`usable = full`), `view_configure()`
 - Problem: Windows are always sized to the full output. That is right while the keyboard is on the bottom panel. With
@@ -243,10 +247,10 @@ What I verified by reading wlroots 0.19.2's source:
 | WL-03 | medium | Tearing flip refused at commit drops the frame, output stalls | fixed |
 | WL-04 | low | run-wayland loses a Quit between `&` and `SP=$!` | fixed |
 | WL-05 | low | Popup unconstrain box off by the window geometry offset | fixed |
-| WL-06 | low | banana-wl and the program outlive a killed run-wayland | open |
-| WL-07 | low | banana-wl start failure looks like the program's status; no sway fallback | open |
-| WL-08 | low | Program's leftover processes not signalled; fork-and-exit ends the session | open |
-| WL-09 | low | Layer-shell exclusive zone ignored | open |
+| WL-06 | low | banana-wl and the program outlive a killed run-wayland | fixed |
+| WL-07 | low | banana-wl start failure looks like the program's status; no sway fallback | fixed |
+| WL-08 | low | Program's leftover processes not signalled (fork-and-exit still ends a one-program run, by design) | fixed |
+| WL-09 | low | Layer-shell exclusive zone ignored | fixed |
 
 ## Not checked
 
@@ -266,4 +270,5 @@ What I verified by reading wlroots 0.19.2's source:
 - Output hotplug was checked by reading the code only. The headless backend can't unplug outputs, and no nested
   test was built.
 - wvkbd itself was not installed on the host. The test's stand-in doesn't create a layer surface, so the layer path
-  and the virtual keyboard were not exercised dynamically on the host.
+  and the virtual keyboard were not exercised dynamically on the host. (Since WL-09 the test has a layer-shell
+  stand-in, `probe --layer`, and the host used for that work had wvkbd 0.14.)

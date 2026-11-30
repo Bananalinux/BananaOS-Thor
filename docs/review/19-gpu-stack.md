@@ -190,8 +190,10 @@ tried over SSH (`TU_DEBUG=forcecb /usr/libexec/banana/run-dolphin game.rvz`) wit
 
 ### Present modes and latency (Wayland under banana-wl)
 
-- banana-wl offers wp_presentation, tearing-control and linux-drm-syncobj. It does not offer `wp_fifo_v1` or
-  `wp_commit_timing_v1`, which wlroots 0.19 has and Mesa 26.2's Wayland WSI uses when present
+- banana-wl offers wp_presentation, tearing-control and linux-drm-syncobj, and (since its phase 2) its own
+  `wp_fifo_v1` and `wp_commit_timing_v1` (`system/banana-wl/pacing.c`), which Mesa 26.2's Wayland WSI uses when present.
+  Correction: wlroots 0.19 does NOT ship managers for these (they arrived in 0.20), so banana-wl implements them on
+  0.19's surface commit locks (docs/review/09-compositor.md, "Phase 2")
   (`wsi_common_wayland.c:1527-1533`).
 - Without them, Turnip's FIFO throttles on frame callbacks. MAILBOX never blocks: the compositor shows the newest
   frame at its next refresh.
@@ -199,8 +201,8 @@ tried over SSH (`TU_DEBUG=forcecb /usr/libexec/banana/run-dolphin game.rvz`) wit
   MAILBOX gives the lowest latency without tearing. FIFO adds up to one refresh (8.3 ms at the top panel's 120 Hz).
 - This should be set in each emulator's own vsync or present setting, not forced. `MESA_VK_WSI_PRESENT_MODE` would
   also hit programs that rely on FIFO to pace, such as Wine games.
-- For the banana-wl owner: adding `wlr_fifo_manager_v1_create` and `wlr_commit_timing_manager_v1_create` (wlroots
-  0.19) would give Vulkan clients real FIFO and frame-timing semantics.
+- Done: banana-wl implements both protocols itself (wlroots 0.19 has no managers for them); Mesa's use of them is
+  still to be checked on a Thor with the overlay layer.
 
 ### DXVK and VKD3D-Proton on Turnip
 
@@ -323,7 +325,7 @@ Estimates, not measurements. Each item names its measurement.
 | P4 | **A Thor-measured autotune row and a per-clock calibration** with patch 0005's probe: `TU_AUTOTUNE_CALIB=force,export=/data/banana/logs/calib-<mhz>.txt` at 680, 475 and 401 MHz (devfreq min=max). Then send the row to ROCKNIX and upstream. | The model's first guesses right from the first frame and at capped clocks. Matters most for short scenes, before `adapt` has measured. | A day on the device, then a one-line table change | `TU_AUTOTUNE_CALIB=log` decisions vs the forced-mode frame times. |
 | P5 | **Emulator hot paths in Turnip.** Profile CPU time in the driver while a game runs (`perf record -g` on the X3 core): command-buffer recording, descriptor updates, pipeline creation and ir3 compiles (Dolphin's and PPSSPP's pipeline churn, DXVK's GPL links). Patch where Turnip is the bottleneck, upstream first. | Unknown until profiled. Shader-compile stutter is the usual one, and where it dominates, gains there are large. | Weeks, case by case | `perf` (needs `BR2_PACKAGE_LINUX_TOOLS_PERF` in a measurement image); `MESA_GPU_TRACES=print_csv` per-render-pass GPU times. |
 | P6 | **Persist the autotuner's history per program** (keyed by patch 0002's stable hashes) in the program's cache folder, so `adapt` starts from the last session's measurements instead of from the model. | The first minute of every game: fewer wrong-mode passes before the history fills. | A week (Turnip patch, file format, invalidation by Mesa build ID), better done upstream | Frame times of the first 60 s, first vs second start. |
-| P7 | **banana-wl: wp_fifo_v1 and wp_commit_timing_v1** (wlroots 0.19 has both). | Correct FIFO pacing for Vulkan clients, without frame-callback throttling. Smoother 60-on-120 Hz. | An hour (banana-wl owner) | The overlay's frame-time variance with FIFO. |
+| P7 | **banana-wl: wp_fifo_v1 and wp_commit_timing_v1** (done in banana-wl's pacing.c; wlroots 0.19 has no managers for them). | Correct FIFO pacing for Vulkan clients, without frame-callback throttling. Smoother 60-on-120 Hz. | An hour (banana-wl owner) | The overlay's frame-time variance with FIFO. |
 | P8 | **A measurement image**: Mesa `-Dtools=freedreno` (fdperf for the GPU's counters, needs ncurses and libconfig), `-Dperfetto=true` with Buildroot packaging of the perfetto SDK and `pps-producer`, and a kernel fragment with FTRACE for msm's tracepoints. | None by itself; it's how P3 and P5 get measured properly. | Days (Buildroot packaging) | n/a |
 | P9 | **Upstream the Thor-relevant bits**: the A740 calibration row; ROCKNIX's 0003-0005 as a Mesa MR (as MR 42953 was for 0001/0002); the compositor heuristic (a fix in freedreno's heuristic, so wlroots compositors are covered without drirc entries); the speed-bin table for 0x43050a01 in drm/msm once the fuse values are known. | Maintenance: nothing to rebase at each Mesa or kernel bump. | Ongoing | n/a |
 

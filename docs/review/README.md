@@ -42,6 +42,10 @@ Severities are the **verified** ones. Duplicates are merged: implement only the 
 
 | # | ID | Sev | Image | HW | What |
 |---|---|---|---|---|---|
+| 0a | NET-01 (with SYS-02) | critical | BR | no | USB-debug root SSH (no password, on by default) is reachable from the Wi-Fi with one route to 10.55.0.1. Verified in `verify-13.md` |
+| 0b | NET-02 | critical | RX | no | File sharing starts ROCKNIX's Samba with guest-as-root write to `/storage/.config/autostart`: root at next boot |
+| 0c | NET-03, NET-04 | high | RX | no | SSH on = root over Wi-Fi with the default password `rocknix`; RetroArch's command port (UDP 55355) open on all interfaces during every RetroArch game (`LOAD_CORE` loads any file as root): bind it to 127.0.0.1 |
+| 0d | NET-05, NET-06 | high | BR | no | Updater reads its URLs from `.check` and runs `.beta` as a curl config, both writable over SMB; the same default share login on every handheld |
 | 1 | SYS-01 | high | BR | yes | No rollback when an updated system doesn't boot. Superseded by **banana-slot** (`16-banana-slot.md`) if that lands; otherwise use verify-03-05's corrected fix |
 | 2 | SETX-01 | high | both | no | Taps on the PC games page fall through to the hidden Settings list: change volume, theme, Wi-Fi, can power off |
 | 3 | LIB-01 | high | both | no | Any device on the Wi-Fi aborts banana-bshare with a negative Content-Length |

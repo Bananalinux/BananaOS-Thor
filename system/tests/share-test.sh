@@ -56,5 +56,13 @@ grep -q '^\[config\]' "$R/smb.conf" && bad "NET-02: Guest mode shares /storage/.
 grep -q 'share" restart' "$HERE/../rocknix/packages/ui/banana-frontend/sources/099-banana-frontend" || bad "NET-02: 099-banana-frontend doesn't rewrite smb.conf at boot"
 grep -q 'share restart' "$HERE/../rocknix/sideload/099-banana" || bad "NET-02: the sideload's 099-banana doesn't rewrite smb.conf at boot"
 
+# SYS-09 / AUX-03 (Buildroot, ksmbd): the beta password, the Steam token and the Steam home and downloader vetoed with
+# the other secrets, in every share (sd2's is a copy of banana's)
+echo 'share_login = guest' > "$T/data/settings.conf"; share up
+v=$(sed -n 's/^[[:space:]]*veto files = //p' "$T/run/ksmbd.conf")
+for s in host_key_ed25519 accounts.conf ra.token wifi.conf nas.conf nas.key .beta account.config 'pc?steam?home*' 'pc?steam?DepotDownloader*'; do
+    case $v in */\*$s/*) ;; *) bad "SYS-09/AUX-03: '$s' is not vetoed: $v" ;; esac
+done
+
 [ $fail = 0 ] && echo "share: all checks passed"
 exit $fail

@@ -71,13 +71,16 @@ EOF
 boot() {
     if ! active; then forget; return 0; fi
     rc=0
-    # shellcheck disable=SC2086
-    systemctl mask --runtime --now $UNITS >/dev/null 2>&1 || rc=1
+    # (first what automount and the input devices need in place: banana-debloat.service is ordered before both)
     mkdir -p "$RULES" && rule > "$RULES/99-input.rules.new" && mv -f "$RULES/99-input.rules.new" "$RULES/99-input.rules" || rc=1
     udevadm control --reload >/dev/null 2>&1
     if [ -f "$DIRS" ] && ! mounted "$DIRS"; then
         mkdir -p "$RUN" && : > "$RUN/system-dirs.conf" && mount --bind "$RUN/system-dirs.conf" "$DIRS" || rc=1
     fi
+    # the masks in the background: each costs systemd a reload (0.8 s on the Thor), which automount and ROCKNIX's
+    # autostart would wait for; the units are only stopped (they have started already) and kept from starting again
+    # shellcheck disable=SC2086
+    ( systemctl mask --runtime --now $UNITS >/dev/null 2>&1 ) &
     return $rc
 }
 

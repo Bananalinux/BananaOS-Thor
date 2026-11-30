@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
 # What ROCKNIX runs for EmulationStation or other handhelds, left out for this boot while BananaOS's menu is the
 # frontend (banana-debloat boot: runtime masks, a udev rule in /run, a bind mount; nothing kept past the boot).
-# After the overlay is up (the test for "the menu is the frontend"), before ROCKNIX's autostart (its automount and
-# sway). Without the overlay it only takes back BananaOS's system.gamesdevice, so EmulationStation gets ROCKNIX as shipped.
+# After the overlay is up (the test for "the menu is the frontend"), before ROCKNIX's automount (rocknix.target wants it
+# directly, so it would otherwise run in parallel and re-create the ROM folders first) and its autostart (sway). Without the overlay it only takes back BananaOS's system.gamesdevice, so EmulationStation gets ROCKNIX as shipped.
 [Unit]
 Description=BananaOS: ROCKNIX parts the menu doesn't use (sideload)
 ConditionPathExists=/storage/.banana/bin/banana-debloat
 RequiresMountsFor=/storage
 After=banana-root.service
-Before=rocknix-autostart.service
+Before=rocknix-automount.service rocknix-autostart.service
 
 [Service]
 Type=oneshot

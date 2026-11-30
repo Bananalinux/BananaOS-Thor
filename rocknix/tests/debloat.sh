@@ -27,11 +27,13 @@ CARD='/dev/mmcblk0p1 /storage/games-external exfat rw,relatime 0 0'
 log() { cat "$T/log" 2>/dev/null; }
 has() { log | grep -qF -- "$1"; }
 reset() { rm -f "$T/log"; }
+# boot does its masks in the background: give them time before the log is read
+settle() { sleep 0.5; }
 
 # ---- boot, menu active ----
 printf '%s\n%s\n' "$OVERLAY" "$CARD" > "$T/mounts"
 printf 'ssh.enabled=1\n' > "$T/system.cfg"
-sh "$D" boot || f "boot (active) failed"
+sh "$D" boot || f "boot (active) failed"; settle
 for u in touchkeyboard.service rpcbind.service rpcbind.socket rocknix-report-stats.timer rocknix-report-stats.service; do
     has "systemctl mask --runtime --now" && log | grep "systemctl mask --runtime --now" | grep -qw "$u" || f "boot: $u not masked for this boot"
 done
@@ -58,9 +60,18 @@ E=$(log | sed -n "s|^mount --bind \(.*\) $T/usr/config/system-dirs.conf\$|\1|p" 
 [ -f "$E" ] && [ ! -s "$E" ] || f "boot: what covers system-dirs.conf isn't an empty file ($E)"
 grep -q 'roms/gba' "$T/usr/config/system-dirs.conf" || f "boot: ROCKNIX's system-dirs.conf itself was changed"
 grep -q '^system.gamesdevice=' "$T/system.cfg" && f "boot: system.gamesdevice set at boot (learn does that, after automount)"
+# the masks cost a systemd reload (0.8 s on the Thor): they mustn't hold up the boot (automount and autostart wait for
+# this unit), while the bind mount and the udev rule must be in place when boot returns
+printf '#!/bin/sh\nsleep 2\necho "systemctl $*" >> "%s/log"\n' "$T" > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
+printf '%s\n%s\n' "$OVERLAY" "$CARD" > "$T/mounts"; reset; rm -f "$R"
+t0=$(date +%s); sh "$D" boot; t1=$(date +%s)
+[ $((t1 - t0)) -le 1 ] || f "boot waited $((t1 - t0)) s for the masks (they hold up automount and autostart)"
+[ -f "$R" ] && has "mount --bind" || f "boot returned before the udev rule and the bind mount"
+sleep 3; has "systemctl mask --runtime --now" || f "boot: the masks never ran when done in the background"
+printf '#!/bin/sh\necho "systemctl $*" >> "%s/log"\n' "$T" > "$T/bin/systemctl"
 # boot twice (a restart of the unit): no second bind mount over the first
 printf '%s\n%s\ntmpfs %s tmpfs ro 0 0\n' "$OVERLAY" "$CARD" "$T/usr/config/system-dirs.conf" > "$T/mounts"
-reset; sh "$D" boot || f "boot again failed"
+reset; sh "$D" boot || f "boot again failed"; settle
 has "mount --bind" && f "boot again: a second bind mount over system-dirs.conf"
 printf '%s\n%s\n' "$OVERLAY" "$CARD" > "$T/mounts"
 
@@ -76,7 +87,7 @@ sh "$D" learn; grep -qx 'system.gamesdevice=/dev/mmcblk0p1' "$T/system.cfg" || f
 
 # ---- boot, menu not active (no overlay: EmulationStation) ----
 printf '%s\n' "$CARD" > "$T/mounts"
-reset; rm -f "$R"; sh "$D" boot || f "boot (inactive) failed"
+reset; rm -f "$R"; sh "$D" boot || f "boot (inactive) failed"; settle
 has "systemctl mask" && f "inactive: units masked for EmulationStation"
 [ -f "$R" ] && f "inactive: udev rule written"
 has "mount --bind" && f "inactive: system-dirs.conf covered"
@@ -90,7 +101,7 @@ sed -i '/^system.gamesdevice=/d' "$T/system.cfg"
 # ---- frontend switched to EmulationStation (banana.frontend=0) with the overlay mounted ----
 printf '%s\n%s\n' "$OVERLAY" "$CARD" > "$T/mounts"
 echo 'banana.frontend=0' >> "$T/system.cfg"
-reset; rm -f "$R"; sh "$D" boot
+reset; rm -f "$R"; sh "$D" boot; settle
 has "systemctl mask" && f "frontend=0: units masked"; [ -f "$R" ] && f "frontend=0: udev rule written"
 reset; sh "$D" learn; grep -q '^system.gamesdevice=' "$T/system.cfg" && f "frontend=0: learn set system.gamesdevice"
 sed -i '/^banana.frontend=/d' "$T/system.cfg"
@@ -119,7 +130,7 @@ sh "$D" sway; cmp -s "$S" "$HERE/tests/fake/thor-sway-config.rocknix" || f "sway
 
 # ---- undo ----
 printf '%s\n%s\ntmpfs %s tmpfs ro 0 0\n' "$OVERLAY" "$CARD" "$T/usr/config/system-dirs.conf" > "$T/mounts"
-sh "$D" boot >/dev/null; sh "$D" learn
+sh "$D" boot >/dev/null; settle; sh "$D" learn
 reset; sh "$D" undo || f "undo failed"
 for u in touchkeyboard.service rpcbind.service rpcbind.socket rocknix-report-stats.timer rocknix-report-stats.service; do
     log | grep "systemctl unmask --runtime" | grep -qw "$u" || f "undo: $u not unmasked"
@@ -139,6 +150,10 @@ BANANA_DIR=$B BANANA_CONFIG=$C BANANA_SWAY_CONFIG=/nonexistent sh "$HERE/sideloa
 [ -f "$C/system.d/banana-debloat.service" ] && [ -L "$C/system.d/rocknix.target.wants/banana-debloat.service" ] || f "kit-apply: the unit isn't installed and wanted"
 U=$HERE/sideload/banana-debloat.service
 grep -q '^After=.*banana-root.service' "$U" && grep -q '^Before=.*rocknix-autostart.service' "$U" || f "unit: not between banana-root and ROCKNIX's autostart"
+# rocknix-automount is wanted by rocknix.target itself, not only started by autostart: without this order it created
+# the 145 folders before the empty file was over system-dirs.conf (Thor boot 2026-11-30 12:28: automount 4.77 s,
+# the bind mount 5.70 s)
+grep -q '^Before=.*rocknix-automount.service' "$U" || f "unit: not before rocknix-automount (it runs in parallel otherwise)"
 grep -q 'banana-debloat boot' "$U" || f "unit: doesn't run boot"
 grep -q '^D=/storage/.banana/bin/banana-debloat$' "$HERE/sideload/099-banana" && grep -q '"${D}" sway' "$HERE/sideload/099-banana" &&
     grep -q '"${D}" learn' "$HERE/sideload/099-banana" || f "099-banana: no sway/learn"

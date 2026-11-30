@@ -41,10 +41,17 @@ MENU='banana-ui: the menu'
 die() { echo "slot: $*" >&2; boot_ro; exit 1; }
 other() { [ "$1" = a ] && echo b || echo a; }
 log() { mkdir -p $DATA/logs 2>/dev/null && echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $DATA/logs/updates.log; }
-# /boot writable for one command, read-only again after it (the update and the panel tuner write it the same way)
+# /boot writable for one command, read-only again after it. Under /run/banana/boot-rw.lock, which the panel tuner takes
+# too: on an update's first boot both write /boot (it tunes the new device tree), and one's remount,ro under the
+# other's write would fail it
 RW=
-boot_rw() { [ -n "$RW" ] && return 0; mount -o remount,rw $BOOT 2>/dev/null || { echo "slot: the boot partition can't be written" >&2; exit 1; }; RW=1; }
-boot_ro() { [ -n "$RW" ] || return 0; sync; mount -o remount,ro $BOOT 2>/dev/null; RW=; }
+boot_rw() {
+    [ -n "$RW" ] && return 0
+    mkdir -p $RUN 2>/dev/null; exec 7> $RUN/boot-rw.lock; flock -w 60 7 2>/dev/null
+    mount -o remount,rw $BOOT 2>/dev/null || { exec 7>&-; echo "slot: the boot partition can't be written" >&2; exit 1; }
+    RW=1
+}
+boot_ro() { [ -n "$RW" ] || return 0; sync; mount -o remount,ro $BOOT 2>/dev/null; RW=; exec 7>&-; }
 hash_of() { sha256sum "$1" | cut -d' ' -f1; }
 has_system() { [ -f "$BOOT/$1/Image" ]; }
 version_of() { _v=$(cat "$BOOT/$1/VERSION" 2>/dev/null); echo "${_v:-?}"; }
@@ -106,7 +113,7 @@ entries() {
     # (a slot with no VERSION file, the first one a card was made with: the line stays as it is)
     if [ -f $L ]; then
         v=$(head -n 1 $BOOT/$s/VERSION 2>/dev/null | tr -cd 'A-Za-z0-9._+~-')
-        vx='s|^version .*|&|'; [ -n "$v" ] && vx="s|^version .*|version $v|"
+        vx='s|^version .*|&|'; [ -n "$v" ] && vx="s|^\\(version *\\).*|\\1$v|"
         sed -e "s|^\(linux *\)/[ab]/|\1/$s/|" -e "s|^\(devicetree *\)/[ab]/|\1/$s/|" \
             -e "s|root=PARTLABEL=banana-root-[ab]|root=PARTLABEL=banana-root-$s|" -e "$vx" \
             -e "/^options /{

@@ -82,5 +82,68 @@ run bls switch b || bad "bls: switch to b refused"
 run bls switch a || bad "bls: back to a refused"
 [ "$(bls '^linux *\/a\/Image$')$(bls 'root=PARTLABEL=banana-root-a ')" = 11 ] || bad "bls: the entry didn't come back to slot a"
 
+# 6. banana-slot: a good apply puts slot b on trial from a (not the default for good); every entry gets panic=10;
+# Previous version to the running slot is no trial; the version beside the kernel
+trial() { tr -d '\000' < "$OUT/$1/boot/banana-trial" 2>/dev/null | tr '\n' ' '; }
+card tr; P=$(pkg tr 0.5.3 x)
+run tr apply "$P" || bad "trial: the apply failed: $(cat "$OUT/tr/out")"
+[ "$(trial tr)" = "banana_trial=b banana_from=a banana_tries=0 " ] || bad "trial: after apply banana-trial is '$(trial tr)'"
+[ "$(grep -c 'APPEND .* panic=10$' "$OUT/tr/boot/extlinux/extlinux.conf")" = 2 ] || bad "trial: panic=10 isn't on both APPEND lines"
+[ "$(cat "$OUT/tr/boot/b/VERSION" 2>/dev/null)" = 0.5.3 ] || bad "trial: no VERSION beside slot b's kernel"
+grep -q '^DEFAULT a$' "$OUT/tr/boot/extlinux/fallback.conf" 2>/dev/null || bad "trial: no fallback.conf naming slot a"
+run tr switch a || bad "trial: switch back to the running slot refused"
+[ -e "$OUT/tr/boot/banana-trial" ] && bad "trial: the running slot made the default left a trial: '$(trial tr)'"
+[ "$(dflt tr)" = a ] || bad "trial: switch a left the default on $(dflt tr)"
+run tr switch b || bad "trial: Previous version (switch b) refused"
+[ "$(trial tr)" = "banana_trial=b banana_from=a banana_tries=0 " ] || bad "trial: Previous version isn't on trial: '$(trial tr)'"
+run tr status; grep -q '^trial: slot b' "$OUT/tr/out" && grep -q '^slot b: 0.5.3 ' "$OUT/tr/out" || bad "trial: status says $(tr '\n' '|' < "$OUT/tr/out")"
+# a board whose profile turns trial boots off: the default for good, as before
+echo HW_SLOT_TRIAL=no > "$OUT/tr/hw.conf"; run tr switch a; run tr switch b
+[ -e "$OUT/tr/boot/banana-trial" ] && bad "trial: HW_SLOT_TRIAL=no still wrote a trial"
+[ "$(dflt tr)" = b ] || bad "trial: HW_SLOT_TRIAL=no: the default is $(dflt tr), not b"
+
+# 7. SYS-10: a package whose sha256sums doesn't list the root is refused before slot b (Previous version) is touched
+card nosum; P=$(pkg nosum 0.5.3 x)
+X=$OUT/nosum/x; mkdir -p "$X"; tar -xf "$P" -C "$X"; sed -i '/rootfs.squashfs$/d' "$X"/*/sha256sums; tar -cf "$P" -C "$X" .; rm -rf "$X"
+run nosum apply "$P" && bad "nosum: apply without the root's hash succeeded"
+grep -q "doesn't list rootfs.squashfs" "$OUT/nosum/out" || bad "nosum: said $(cat "$OUT/nosum/out")"
+[ "$(cat "$OUT/nosum/boot/b/Image")" = kernel-b-old ] || bad "nosum: slot b's kernel was removed for a package that can't be checked"
+
+# 8. SYS-04 / BR-01, the AYN Thor's card: the BLS entry and the device-model device tree (dtbs/qcom/ as Banana's first
+# images have it, dtbs/ flat as ROCKNIX's) follow the slot that is made the default, apply and Previous version alike,
+# and the BLS version line with them (left alone for a slot with no VERSION file)
+thor() {
+    card "$1"; B=$OUT/$1/boot
+    sed -e 's/@DTB@/qcs8550-ayn-thor/g' "$HERE/../buildroot/board/thor/extlinux.conf.in" > "$B/extlinux/extlinux.conf"
+    mkdir -p "$B/loader/entries" "$B/dtbs/qcom"
+    sed -e 's/@DTB@/qcs8550-ayn-thor/g' -e 's/@VERSION@/0.5.2.2/' "$HERE/../buildroot/board/thor/banana.conf.in" > "$B/loader/entries/banana.conf"
+    rm -f "$B"/[ab]/*.dtb; for s in a b; do echo "thor-dtb-$s-old" > "$B/$s/qcs8550-ayn-thor.dtb"; done
+    cp "$B/a/qcs8550-ayn-thor.dtb" "$B/dtbs/qcom/"; cp "$B/a/qcs8550-ayn-thor.dtb" "$B/dtbs/"
+}
+tpkg() {
+    d=$OUT/$1/pkgsrc; rm -rf "${d:?}"; U=banana-thor-$2.update; mkdir -p "$d/$U"
+    echo "kernel-$2" > "$d/$U/Image"; echo "thor-dtb-$2" > "$d/$U/qcs8550-ayn-thor.dtb"
+    head -c $((20 * 1048576)) /dev/zero | tr '\0' z > "$d/$U/rootfs.squashfs"
+    echo "$2" > "$d/$U/VERSION"; echo thor > "$d/$U/board"
+    (cd "$d/$U" && sha256sum Image ./*.dtb rootfs.squashfs | sed 's# \./# #' > sha256sums)
+    tar -cf "$OUT/$1/data/banana/updates/$U.tar" -C "$d" "$U"; rm -rf "${d:?}"
+    echo "$OUT/$1/data/banana/updates/$U.tar"
+}
+trun() { F=$OUT/$1; shift; env PATH="$F/bin:$PATH" BANANA_RUN=$F/run BANANA_DATA=$F/data/banana BANANA_BOARD=thor BANANA_VERSION=0.5.2.2 \
+    BANANA_BOOT=$F/boot BANANA_SLOT_CMD=$F/bin/slot BANANA_HW_CONF=$F/hw.conf $SH "$F/update" "$@" > "$F/out" 2>&1; }
+thor th; P=$(tpkg th 0.5.3); B=$OUT/th/boot; BLS=$B/loader/entries/banana.conf
+trun th switch b || bad "thor: switch to b refused: $(cat "$OUT/th/out")"
+grep -q '^version *0.5.2.2$' "$BLS" || bad "thor: a slot with no VERSION changed the version line: $(grep version "$BLS")"
+trun th apply "$P" || bad "thor: apply failed: $(cat "$OUT/th/out")"
+[ "$(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")$(cat "$B/dtbs/qcs8550-ayn-thor.dtb")" = thor-dtb-0.5.3thor-dtb-0.5.3 ] ||
+    bad "thor: after apply dtbs/ holds $(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb") / $(cat "$B/dtbs/qcs8550-ayn-thor.dtb")"
+grep -q '^version *0.5.3$' "$BLS" || bad "thor: the BLS version line after apply: $(grep version "$BLS")"
+grep -q '^options .* panic=10$' "$BLS" || bad "thor: no panic=10 on the BLS options line"
+[ "$(grep -c '^devicetree */b/qcs8550-ayn-thor.dtb$' "$BLS")" = 1 ] || bad "thor: the BLS entry's devicetree isn't slot b's"
+trun th switch a || bad "thor: Previous version (switch a) refused"
+[ "$(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")$(cat "$B/dtbs/qcs8550-ayn-thor.dtb")" = thor-dtb-a-oldthor-dtb-a-old ] ||
+    bad "thor: Previous version left dtbs/ on the new device tree: $(cat "$B/dtbs/qcom/qcs8550-ayn-thor.dtb")"
+grep -q '^version *0.5.3$' "$BLS" || bad "thor: slot a has no VERSION, yet the version line changed: $(grep version "$BLS")"
+
 [ $fails = 0 ] && echo "update-apply: all passed ($SH)"
 exit $((fails > 0))

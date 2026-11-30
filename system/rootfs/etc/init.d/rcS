@@ -102,6 +102,9 @@ data || {
 mark "rcS: data partition ready"
 # the boot partition, read-only (the panel tuner writes the DTB there once)
 mount -t vfat -o ro,noatime ${DISK}p1 /boot 2>/dev/null
+# an update on trial (banana-slot): this boot of it counted, and its menu watched for (kept once it is up); the third
+# boot of a slot whose menu never came up goes back to the slot it came from (a restart, straight from here)
+/usr/libexec/banana/slot boot
 # a board whose sound is a server (hw.conf's HW_SOUND=pipewire: the AYN Thor): D-Bus's system bus (PipeWire's
 # Bluetooth audio talks to bluetoothd over it), then PipeWire and WirePlumber, which bring the card up from its UCM
 # profile when udev has it; bananad points "default" at the server and doesn't wait for the card

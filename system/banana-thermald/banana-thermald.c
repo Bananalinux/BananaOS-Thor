@@ -300,7 +300,7 @@ static void fan_find(void)
 		char p[PATH_MAX], name[64];
 		snprintf(p, sizeof p, "%s/class/hwmon/%s/pwm1", SYS, e->d_name);
 		if (access(p, F_OK)) continue;
-		if (!any[0] || strcmp(e->d_name, strrchr(any, '/') ? any : any) < 0) snprintf(any, sizeof any, "%s", p);
+		if (!any[0] || strcmp(p, any) < 0) snprintf(any, sizeof any, "%s", p);	/* (the lowest-numbered: readdir has no order) */
 		snprintf(path, sizeof path, "%s/class/hwmon/%s/name", SYS, e->d_name);
 		if (read_str(path, name, sizeof name) == 0 && !strcmp(name, want)) { snprintf(fan.pwm, sizeof fan.pwm, "%s", p); fan.present = 1; break; }
 	}
@@ -371,7 +371,8 @@ static void fan_write(int v)
 	else { logmsg("can't write %s", fan.pwm); fan.pwm_now = -1; }
 }
 
-static int asleep;
+static int asleep;		/* told the handheld sleeps: lights dark, fan stopped */
+static int fan_asleep;	/* the fan's part of it (the guard can end it while the lights stay dark) */
 
 static void fan_step(long now)
 {
@@ -382,11 +383,11 @@ static void fan_step(long now)
 	long t = fan.nz ? zones_read(&errors, hz, sizeof hz) : -1;
 	if (!fan.nz) errors = 1;
 
-	if (asleep) {
+	if (fan_asleep) {
 		/* the guard: a handheld told it sleeps but heating up isn't asleep: the fan comes back (the lights stay off) */
 		if (t < 0 || t > fan.sleep_guard_mc) {
 			logmsg("asleep but %s at %ld m°C: fan control back", t < 0 ? "no zone" : hz, t);
-			asleep = 0;
+			fan_asleep = 0;
 		} else { fan.next = now + fan.guard_ms; return; }
 	}
 
@@ -604,7 +605,7 @@ static void leds_apply(long now)
 		return;
 	}
 	if (led.mode == L_BATTERY) { led.bat_colour = -1; uevent_open(); battery_check(now); return; }
-	if (led.breathe) {
+	if (led.breathe && led.mode == L_RGB) {
 		leds_paint(led.r, led.g, led.b, breath[led.phase % NBREATH] * led.bright / 255);
 		led.next = now + led.step_ms;
 	} else leds_paint(led.r, led.g, led.b, led.bright);
@@ -748,7 +749,7 @@ static int perf_apply(const char *name, char *err, size_t en)
 	if (!np) { snprintf(err, en, "no cpufreq policy"); return -1; }
 	if (fails) { snprintf(err, en, "%d policies not set", fails); return -1; }
 	/* a game starting: the fan looks every second for a while (the X3 heats fast) */
-	if (strcmp(name, "ui")) { fan.fast_until = now_ms() + hwl("HW_FAN_FAST_MS", 30000); if (fan.present && !asleep) fan.next = now_ms(); }
+	if (strcmp(name, "ui")) { fan.fast_until = now_ms() + hwl("HW_FAN_FAST_MS", 30000); if (fan.present && !fan_asleep) fan.next = now_ms(); }
 	return 0;
 }
 
@@ -756,15 +757,15 @@ static int perf_apply(const char *name, char *err, size_t en)
 
 static void do_sleep(void)
 {
-	asleep = 1;
+	asleep = fan_asleep = 1;
 	leds_apply(now_ms());		/* dark, no breathing, no battery events */
 	if (fan.present) { fan_write(0); fan.level = -1; fan.next = now_ms() + fan.guard_ms; }
 }
 
 static void do_resume(void)
 {
-	if (!asleep) return;
-	asleep = 0;
+	if (!asleep && !fan_asleep) return;
+	asleep = fan_asleep = 0;
 	long now = now_ms();
 	for (int i = 0; i < led.n; i++) { led.bright_now[i] = -1; led.int_now[i][0] = 0; }	/* (the chips may have reset) */
 	leds_apply(now);
@@ -805,7 +806,7 @@ static void command(char *line, char *out, size_t n)
 		snprintf(out, n, "ok\n");
 	} else if (!strcmp(w[0], "effect") && nw == 2) {
 		if (!led.n) { snprintf(out, n, "err no leds\n"); return; }
-		if (!strcmp(w[1], "breathe")) { if (led.mode != L_RGB) { snprintf(out, n, "err breathing needs a colour\n"); return; } if (!led.breathe) { led.breathe = 1; led.phase = 0; } }
+		if (!strcmp(w[1], "breathe")) { if (!led.breathe) { led.breathe = 1; led.phase = 0; } }	/* (only a colour breathes) */
 		else if (!strcmp(w[1], "none")) led.breathe = 0;
 		else { snprintf(out, n, "err effect none|breathe\n"); return; }
 		leds_apply(now);
@@ -824,9 +825,9 @@ static void command(char *line, char *out, size_t n)
 		static const char *mode[] = { "unset", "off", "rgb", "battery" };
 		snprintf(out, n,
 			"ok\nfan=%s\nfan_profile=%s\nfan_pwm=%d\nfan_level=%d\nfan_failsafe=%d\nfan_zones=%d\nfan_hot_mc=%ld\nfan_hot_zone=%s\n"
-			"fan_next_ms=%ld\nleds=%d\nleds_mode=%s\nleds_effect=%s\nleds_writes=%lu\nbattery_events=%d\nperf=%s\nasleep=%d\nwakeups=%lu\n",
+			"fan_next_ms=%ld\nfan_asleep=%d\nleds=%d\nleds_mode=%s\nleds_effect=%s\nleds_writes=%lu\nbattery_events=%d\nperf=%s\nasleep=%d\nwakeups=%lu\n",
 			fan.present ? fan.pwm : "", fan.profile, fan.pwm_now, fan.level, fan.failsafe, fan.nz, fan.hot, fan.hot_zone,
-			fan.next < 0 ? -1 : fan.next - now, led.n, mode[led.mode], led.breathe ? "breathe" : "none", led_writes,
+			fan.next < 0 ? -1 : fan.next - now, fan_asleep, led.n, mode[led.mode], led.breathe ? "breathe" : "none", led_writes,
 			led.uevent >= 0, perf_now, asleep, wakeups);
 	} else snprintf(out, n, "err fan <profile> | leds ... | effect none|breathe | perf <profile> | sleep | resume | status\n");
 }
@@ -835,7 +836,7 @@ static void client_serve(int ls)
 {
 	int c = accept4(ls, NULL, NULL, SOCK_CLOEXEC);
 	if (c < 0) return;
-	char buf[256], out[1536];
+	char buf[256], out[8192];
 	size_t got = 0;
 	long until = now_ms() + 500;	/* a client that says nothing doesn't hold the daemon */
 	while (got < sizeof buf - 1) {
@@ -868,7 +869,7 @@ static int ctl(int argc, char **argv)
 	if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0) { fprintf(stderr, "banana-thermald: not running (%s)\n", SOCK); return 3; }
 	if (write(s, line, strlen(line)) < 0) return 3;
 	shutdown(s, SHUT_WR);
-	char buf[2048];
+	char buf[8192];
 	size_t got = 0;
 	long until = now_ms() + 3000;
 	while (got < sizeof buf - 1) {
@@ -881,7 +882,9 @@ static int ctl(int argc, char **argv)
 	}
 	buf[got] = 0;
 	close(s);
-	if (strncmp(buf, "ok", 2)) { fputs(got ? buf : "banana-thermald: no answer\n", stderr); return 1; }
+	/* (exit 3: no daemon to answer, the caller does it itself; 1: the daemon refused) */
+	if (!got) { fputs("banana-thermald: no answer\n", stderr); return 3; }
+	if (strncmp(buf, "ok", 2)) { fputs(buf, stderr); return 1; }
 	char *rest = strchr(buf, '\n');
 	if (rest && rest[1]) fputs(rest + 1, stdout);
 	return 0;

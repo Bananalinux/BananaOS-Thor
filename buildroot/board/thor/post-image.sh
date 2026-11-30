@@ -17,7 +17,10 @@ cd "$BINARIES_DIR"
 sed "s/@DTB@/$DTB/g" "$HERE/extlinux.conf.in" > extlinux.conf
 sed -e "s/@DTB@/$DTB/g" -e "s/@VERSION@/$VERSION/g" "$HERE/banana.conf.in" > banana.conf
 cp "$HERE/openabl-README.txt" openabl-README.txt
-FILES="\t\tfile a/$DTB.dtb { image = \"$DTB.dtb\" }\n\t\tfile dtbs/qcom/$DTB.dtb { image = \"$DTB.dtb\" }\n"
+# (a/VERSION: the slot's version beside its kernel, as update apply writes it for the other slot; banana-slot's status
+# and the BLS entry's version line read it)
+echo "$VERSION" > slot-VERSION
+FILES="\t\tfile a/$DTB.dtb { image = \"$DTB.dtb\" }\n\t\tfile a/VERSION { image = \"slot-VERSION\" }\n\t\tfile dtbs/qcom/$DTB.dtb { image = \"$DTB.dtb\" }\n"
 sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.in" > genimage.cfg
 rm -rf "$BUILD_DIR/genimage.tmp"
 genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \

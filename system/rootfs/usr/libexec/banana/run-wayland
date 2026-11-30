@@ -88,6 +88,8 @@ if [ -x "$WL" ]; then
         # (the menu's lease shim is the compositor's, which opens the display device; a program in it has no use for
         # it, and Box64 would try to load it into a Windows game as an x86 library)
         echo 'case "$LD_PRELOAD" in */banana-leaseshim.so) unset LD_PRELOAD ;; esac'
+        # (and the lease itself: banana-wl keeps its fd from the program, its number is no use to it)
+        echo 'unset BANANA_DRM_LEASE_FD BANANA_HOME_LEASE'
         echo 'exec "$@"'
     } > "$RUN/wl/child"
     chmod +x "$RUN/wl/child"
@@ -108,6 +110,8 @@ if [ -x "$WL" ]; then
     # not end on it before the program has saved; the trap above is what the group's signal does here)
     setsid "$WL" "$@" >> "$LOG" 2>&1 &
     SP=$!
+    # (a Quit that came between the line above and this one found no pid to pass on to: it is passed on now)
+    [ -n "$got" ] && kill -TERM "$SP" 2>/dev/null
     # its status, which is the program's: a wait the Quit cut short is waited again
     while :; do
         got=; wait $SP; rc=$?

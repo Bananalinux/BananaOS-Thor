@@ -61,7 +61,8 @@ export SDL_NO_SIGNAL_HANDLERS=1
 
 cd "$D" || exit 1
 ${GPTOKEYB} azahar -c "$GPTK" &
-LD_LIBRARY_PATH=$A/lib ${EMUPERF} "$A/bin/azahar" "${1}" &
+# (AZP_BIN: another build of the program, from azaharplus-test.env, for an A/B run)
+LD_LIBRARY_PATH=$A/lib ${EMUPERF} "${AZP_BIN:-$A/bin/azahar}" "${1}" &
 P=$!
 echo "$P" > "$PID"
 trap 'kill -TERM $P 2>/dev/null' TERM INT

@@ -12,7 +12,13 @@ corrections in `verify-03-05.md`:
 - the device tree is copied in `set_default` too;
 - a slot with no VERSION file never gets a made-up version.
 
-There is no `verify-06.md`.
+`verify-06.md` (BR-01) settles the Thor's half from OpenABL v1.2's README: it boots the BLS entry first, and the
+entry's own `devicetree` takes precedence over `dtbs/`. So `slot` no longer rewrites `dtbs/` unless hw.conf says
+`HW_SLOT_DTBS=yes` (review 23, SL-08). Sections below that describe `dtbs/` copies describe the first version.
+
+**Follow-up (review 23, SL-05 to SL-11).** `slot boot` is split into an early and a late half, rcK confirms a trial
+whose menu came up, the trial file is written in place twice with a hash, and `status` reads the BLS entry on the
+Thor. Section 2 describes the current design.
 
 Nothing here has run on a handheld. Everything below was tested on the host only.
 
@@ -22,7 +28,7 @@ Nothing here has run on a handheld. Everything below was tested on the host only
 |---|---|
 | `system/rootfs/usr/libexec/banana/slot` | **new**, about 250 lines of POSIX sh. Owns every write to the boot entries. |
 | `system/rootfs/usr/libexec/banana/update` | `set_default` and its extlinux helpers moved to `slot`. `apply` and `switch` now start a trial. Adds the SYS-10 checks, `/boot/<slot>/VERSION`, an implicit confirm, and SYS-11 (trap set early, SUMS fetched in the background, stricter `cancel`). `status` now execs `slot status`. |
-| `system/rootfs/etc/init.d/rcS` | 3 lines: `slot boot` right after `/boot` is mounted. |
+| `system/rootfs/etc/init.d/rcS` | The card found and `/boot` mounted (after `fsck.fat` where the image has it) before udev, then `slot boot`; `slot boot-late` after data-layout. rcK runs `slot shutdown` first. |
 | `system/rootfs/usr/libexec/banana/panel-tune` | Takes the same `/run/banana/boot-rw.lock` as `slot`. On an update's first boot, both write `/boot`, and one's `remount,ro` would break the other's write. |
 | `buildroot/board/{thor,rgds}/extlinux.conf.in`, `thor/banana.conf.in` | `panic=10` on every kernel command line. |
 | `buildroot/board/{thor,rgds}/post-image.sh` | `a/VERSION` on the boot partition, so slot a has a version as well. |
@@ -165,20 +171,33 @@ rename. All `/boot` writes run under `flock /run/banana/boot-rw.lock`, which pan
 | `slot trial <s>` | Refuses an empty slot. If `<s>` is the running slot, or the board has no trial support, it does `set` instead: that is the old behaviour, and it applies when the boot partition has no `extlinux.conf` or `hw.conf` says `HW_SLOT_TRIAL=no`. Otherwise it writes the trial file **first** (tries=0, from=running), then `extlinux/fallback.conf`, then the entries in the order `dtbs/`, BLS, extlinux.conf. |
 | `slot confirm` | If the running slot is on trial, removes the trial file and `fallback.conf` and logs it. |
 | `slot rollback` | By hand: back to the trial's `from` slot (with no trial, the other slot), for good. No restart. |
-| `slot boot` | rcS, run once `/boot` is mounted. See below. |
-| `slot watch` | Started by `boot`. Polls `boot-times` every second. Once `banana-ui: the menu` has been there with the same count for 10 s, it confirms; a menu that restarts doesn't count as up. If 180 s pass with the trial still open, it logs and calls `reboot`, init's clean restart through rcK. |
+| `slot boot` | rcS's **early half**, right after `/boot` is mounted and before udev, firstboot, the data partition's fsck and mount, and data-layout. See below. |
+| `slot boot-late` | rcS's **late half**, after data-layout: writes the early half's log lines (kept in `/run/banana/slot-log`) to `updates.log`, turns a rollback note (`/boot/banana-rolled-back`) into `.rolled-back` and a log line, removes the note, and starts `watch` when this slot is on trial. |
+| `slot watch` | Started by `boot-late`, so the WAIT runs from there. Polls `boot-times` every second. The first time `banana-ui: the menu` appears, the boot is uncounted (once a trial). Once the line has been there with the same count for 10 s, it confirms; a menu that restarts doesn't count as up. The first `banana-ui: panels open` moves the deadline to WAIT s after it, once. If the deadline passes with the trial still open, it marks `slot-timeout`, counts the boot again if it was uncounted, logs and calls `reboot`, init's clean restart through rcK. |
+| `slot shutdown` | rcK, first. Stops the watcher. Not on the watcher's own restart. A trial slot whose menu came up (the line at most twice, `pidof banana-ui`) is confirmed; a crash-looping one is counted again; one shut down before its menu is uncounted (once a trial). |
 
-`slot boot` does the following:
+The trial file: `banana_sum=<16 hex of sha256 of the rest>` first, then the key=value lines (and `banana_spared=1` once
+a boot has been uncounted). It is written in place, never renamed over: `banana-trial.bak` first, then
+`banana-trial`. `banana-trial` is read first; if it fails its hash (a torn write), the backup is read; with no
+`banana-trial` there is no trial. A file with no `banana_sum` line (an older banana-slot's, U-Boot's `env export`, one
+written by hand) still reads.
+
+`slot boot` (the early half; its log lines wait in `/run`) does the following:
 
 1. No extlinux.conf (`/boot` not mounted): it does nothing.
-2. A trial file that can't be parsed: removed and logged.
-3. A trial for the other slot, meaning the switch or a rollback was cut short, or a bootloader fell back: it makes the
+2. The running slot's `VERSION` is rewritten from `/etc/banana/version` when it differs (review 23, SL-10).
+3. A trial file that can't be read: removed and logged. With no trial, entries that don't all name the slot that
+   booted (the Thor, a switch cut between the BLS entry and extlinux.conf) are made whole.
+4. A trial for the other slot, meaning the switch or a rollback was cut short, or a bootloader fell back: it makes the
    running slot the default with whole entries, ends the trial and logs it.
-4. A trial for this slot with `tries >= 2` (the third boot):
-   - if the `from` slot holds a system: switch to it, end the trial, log it, write
-     `/data/banana/updates/.rolled-back`, unmount `/data`, `reboot -f`;
+5. A trial for this slot with `tries >= 2` (the third boot):
+   - if the `from` slot holds a system: write the note `/boot/banana-rolled-back`, switch to `from`, end the trial,
+     `reboot -f`. `/data` isn't mounted yet; if it ever is, it is unmounted first, and a busy one is logged;
    - otherwise, end the trial and keep this slot.
-5. Otherwise: `tries + 1`, then start `watch` in the background.
+6. Otherwise: `tries + 1`, and the entries made whole if they don't all name this slot.
+
+A boot that hangs anywhere after the early half (udev, the exFAT fsck or mount, data-layout) is therefore counted:
+two such power-ons, and the third goes back from the early half.
 
 `update` changes:
 
@@ -192,8 +211,9 @@ rename. All `/boot` writes run under `flock /run/banana/boot-rw.lock`, which pan
 - `switch` (Previous version): `slot trial`; to the running slot it is `set`.
 - Any `slot` failure goes through `fail`, so the menu still gets `failed: <why>`.
 
-Timing for a bad update with the defaults: a menu that never comes up costs 2 x 180 s before the third boot rolls
-back, about 6 to 7 minutes with no one touching it. A panic after init with `panic=10` costs 3 boots of about 30 s.
+Timing for a bad update with the defaults: a menu that never comes up costs 2 x 180 s (2 x 360 s at most when the
+menu's panels open late) before the third boot rolls back, about 6 to 7 minutes with no one touching it; a user who
+switches off cleanly once before the menu adds one boot. A panic after init with `panic=10` costs 3 boots of about 30 s.
 
 ## 3. Host tests (all run; all pass)
 

@@ -12,6 +12,9 @@ set -e
 BOARD=${2:-thor}
 DTB=qcs8550-ayn-thor
 HERE=$(dirname "$0")
+# (the update package the same for the same commit, wherever it is built: its files' times the commit's, or Buildroot's
+# SOURCE_DATE_EPOCH with BR2_REPRODUCIBLE; owner root; names in order. The card image also needs BR2_REPRODUCIBLE)
+T=${SOURCE_DATE_EPOCH:-$(git -C "$HERE" log -1 --format=%ct 2>/dev/null || echo 0)}
 VERSION=$(cat "$HERE/../../../VERSION")
 cd "$BINARIES_DIR"
 [ -f "$DTB.dtb" ] || { echo "post-image: no $DTB.dtb in $BINARIES_DIR"; exit 1; }
@@ -27,13 +30,13 @@ sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.
 rm -rf "$BUILD_DIR/genimage.tmp"
 genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \
     --outputpath "$BINARIES_DIR" --config genimage.cfg
-gzip -kf9 "banana-$BOARD.img"
+gzip -nkf9 "banana-$BOARD.img"
 # the update package: the same files as the RG DS's (update apply copies Image and the .dtb to the other slot)
 U=banana-$BOARD-$VERSION.update
 rm -rf "$U"; mkdir "$U"
 cp Image rootfs.squashfs "$DTB.dtb" "$U/"
 echo "$VERSION" > "$U/VERSION"; echo "$BOARD" > "$U/board"
 (cd "$U" && sha256sum Image *.dtb rootfs.squashfs > sha256sums)
-tar -cf "$U.tar" "$U"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$T -cf "$U.tar" "$U"
 rm -rf "$U"
 echo "SD card image: $BINARIES_DIR/banana-$BOARD.img(.gz); update package: $BINARIES_DIR/$U.tar"

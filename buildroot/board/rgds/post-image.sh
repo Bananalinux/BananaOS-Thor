@@ -12,6 +12,9 @@ universal) DTBS="rk3568-anbernic-rg-ds rk3568-anbernic-rg-ds-plus" ;;
 *) echo "unknown board $BOARD"; exit 1 ;;
 esac
 HERE=$(dirname "$0")
+# (the update package the same for the same commit, wherever it is built: its files' times the commit's, or Buildroot's
+# SOURCE_DATE_EPOCH with BR2_REPRODUCIBLE; owner root; names in order. The card image also needs BR2_REPRODUCIBLE)
+T=${SOURCE_DATE_EPOCH:-$(git -C "$HERE" log -1 --format=%ct 2>/dev/null || echo 0)}
 cd "$BINARIES_DIR"
 # the kernel on the card LZ4-compressed, still named Image: U-Boot's booti finds the LZ4 frame and unpacks it
 # (kernel_comp_addr_r), and U-Boot read the 21 MB of the plain one at ~10 MB/s (2.1 s of the RG DS's boot; 10.5 MB
@@ -32,13 +35,13 @@ sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.
 rm -rf "$BUILD_DIR/genimage.tmp"
 genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \
     --outputpath "$BINARIES_DIR" --config genimage.cfg
-gzip -kf9 "banana-$BOARD.img"
+gzip -nkf9 "banana-$BOARD.img"
 # the same system as an update package (Settings > System > Update reads it from banana/updates/ on the card)
 U=banana-$BOARD-$VERSION.update
 rm -rf "$U"; mkdir "$U"
 cp Image.lz4 "$U/Image"; cp rootfs.squashfs "$U/"; for d in $DTBS; do cp "$d.dtb" "$U/"; done
 echo "$VERSION" > "$U/VERSION"; echo "$BOARD" > "$U/board"
 (cd "$U" && sha256sum Image *.dtb rootfs.squashfs > sha256sums)
-tar -cf "$U.tar" "$U"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$T -cf "$U.tar" "$U"
 rm -rf "$U"
 echo "SD card image: $BINARIES_DIR/banana-$BOARD.img(.gz); update package: $BINARIES_DIR/$U.tar"

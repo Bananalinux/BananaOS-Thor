@@ -1253,8 +1253,25 @@ namespace banana
 			{
 				const char* es = getenv("BANANA_START_ES");
 				if (getenv("BANANA_ROCKNIX") && access(es && *es ? es : "/usr/bin/start_es.sh", X_OK) == 0 && access(libexecTool("rocknix-scrape").c_str(), X_OK) == 0)
-					add(BA, "picture", "ScreenScraper", "Covers, videos and descriptions from screenscraper.fr, fetched by ROCKNIX's own scraper with your ScreenScraper account. The menu closes and EmulationStation opens: START, Scraper, Scrape now. Leave it with START, Quit, Restart EmulationStation, and the menu comes back. Press A twice.",
+				{
+					add(BA, "picture", "ScreenScraper", "Covers, screenshots, videos and descriptions from screenscraper.fr, fetched by ROCKNIX's own scraper with your ScreenScraper account. The menu stays open while it runs. Wi-Fi needed.",
+						"", "es_page", {}, {}, Item::PAGE);
+					// (the page: rocknix-scrape's run drives ROCKNIX's EmulationStation out of sight)
+					const char* SS = "ScreenScraper";
+					const std::string menu = data + "/settings.conf";
+					add(SS, "gear", "Account", "Your screenscraper.fr account: the user name, then the password. Kept where ROCKNIX keeps it, in EmulationStation's settings. A types it.", "", "es_account", {}, {}, Item::PAGE);
+					add(SS, "gear", "Systems", "The systems to fetch for. Only systems with games are listed.", "", "es_systems", {}, {}, Item::PAGE);
+					add(SS, "gear", "Games", "Which games of those systems.", menu, "es_scrape_games", { "Missing art", "All" }, { "missing", "all" });
+					items.back().hints = { "Only games with no cover (or no video, when videos are on).", "Every game, again. Uses more of your daily ScreenScraper limit." };
+					add(SS, "picture", "Cover", "The picture shown as the game's box.", menu, "es_scrape_box", { "Box (2D)", "Box (3D)", "Mix" }, { "2d", "3d", "mix" });
+					add(SS, "picture", "Videos", "A short video of the game, played on the home screen. They take room on the card.", menu, "es_scrape_videos", { "On", "Off" }, { "on", "off" });
+					add(SS, "gear", "Replace what's there", "Whether art and details a game already has are fetched over.", menu, "es_scrape_replace", { "Off", "On" }, { "off", "on" });
+					items.back().hints = { "A game's own name, cover and details stay; only what it lacks is added.", "What ScreenScraper has replaces what was there." };
+					add(SS, "cloud", "Scrape now", "Fetches for the systems and games above.", "", "es_run", {}, {}, Item::PAGE);
+					add(SS, "gear", "Not found", "The games the last scrape couldn't match. A game's own page (X on it) finds its box art by another name.", "", "es_notfound", {}, {}, Item::PAGE);
+					add(SS, "picture", "EmulationStation's own screen", "If the page's way can't run: the menu closes and EmulationStation opens: START, Scraper, Scrape now. Leave it with START, Quit, Restart EmulationStation, and the menu comes back. Press A twice.",
 						"", "es_scrape", { "" }, { "" }, Item::ACTION);
+				}
 			}
 		}
 		if (access("/run/banana/sd2/slot", F_OK) == 0)	// a second card slot (bananad's sd2 script): the RG DS Plus
@@ -2113,6 +2130,9 @@ namespace banana
 				{ "net_share", "File sharing", "share" },
 				{ "sys_updates", "Updates" },
 				{ "sys_boxart", "Box art" },
+				{ "es_page", "ScreenScraper" },
+				{ "es_systems", "ScreenScraper systems" },
+				{ "es_notfound", "Not found" },
 				{ "menu_look", "Menu look" },
 				{ "handheld", "Fan, lights & speed" },
 				{ "controls", "Controls" },
@@ -2169,6 +2189,20 @@ namespace banana
 			if (dir <= 0) return NONE;
 			if (it.key == "developer") { recordEvent("settings", "Developer options"); openSection("Developer options"); return MOVED; }
 			if (it.key == "scrape") { startScrape(); return MOVED; }
+			if (it.key == "es_page" || it.key == "es_systems" || it.key == "es_notfound") { esLoad(); esRows(); }	// (then the subpage, below)
+			if (it.key == "es_account") { esTypedUser.clear(); startEntry(ENTRY_SS_USER, "ScreenScraper user name", "As on screenscraper.fr", LIST, esUser); return MOVED; }
+			if (it.key == "es_run")
+			{
+				if (esRunning())	// (A twice: stops it; what it fetched so far is kept)
+				{
+					if (armed != sel) { armed = sel; return MOVED; }
+					armed = -1;
+					capture({ libexecTool("rocknix-scrape"), "stop" });
+					return MOVED;
+				}
+				esStart();
+				return MOVED;
+			}
 			if (it.key == "colors") { openColors(); return MOVED; }
 			// (stream A: its PAGE rows that open a page of their own)
 			if (it.key == "screenrec") { if (screenRecToggle) message = screenRecToggle(); return MOVED; }
@@ -3754,7 +3788,14 @@ namespace banana
 		std::string value = cur.kind == Item::CHOICE || cur.kind == Item::BRIGHTNESS || cur.kind == Item::VOLUME ? cur.names[cur.at] : "";
 		if (!value.empty() && !crumbs) textFit(value, true, 22, 170, HEAD_VALUE_Y, 420, p.accent, true);
 		std::string help = helpOf(sel);
-		if (cur.key == "scrape" && scraping())
+		if (cur.key == "es_run" && esRunning())
+		{
+			wrapped("ROCKNIX's scraper is fetching in the background. The menu carries on if you leave this screen; A twice stops it.", 20, HELP_X, HELP_TOP, HELP_W, 4, p.muted);
+			esBar(50, 330, 540);
+		}
+		else if (cur.key == "es_run" && !esHelp().empty() && message.empty())
+			wrapped(esHelp(), 20, HELP_X, HELP_TOP, HELP_W, 8, p.muted);
+		else if (cur.key == "scrape" && scraping())
 		{
 			wrapped("Fetching covers and title screens. The menu shows them as they come, and it carries on if you leave this screen.", 20, HELP_X, HELP_TOP, HELP_W, 4, p.muted);
 			scrapeBar(50, 330, 540);
@@ -3866,6 +3907,20 @@ namespace banana
 			else if (it.kind == Item::PAGE && it.key == "share_account") v = fit(shareUser(), true, 19, 300);
 			else if (it.kind == Item::PAGE && it.key == "ds_name") { v = dsName().empty() ? "Not set" : dsName(); nameValue = v != "Not set"; }
 			else if (it.kind == Item::PAGE && (it.key == "scrape" || it.key == "sys_boxart")) v = scrapeShort();
+			else if (it.kind == Item::PAGE && (it.key == "es_run" || it.key == "es_page")) v = esShort();
+			else if (it.kind == Item::PAGE && it.key == "es_account") { v = esUser.empty() ? "Not set" : fit(esUser, true, 19, 300); nameValue = !esUser.empty(); }
+			else if (it.kind == Item::PAGE && it.key == "es_systems")
+			{
+				int on = 0;
+				for (auto& sy : esSystems) if (getConfValue(data + "/settings.conf", "es_sys." + sy.name, "on") != "off") on++;
+				v = std::to_string(on) + " of " + std::to_string(esSystems.size());
+			}
+			else if (it.kind == Item::PAGE && it.key == "es_notfound")
+			{
+				int n = 0;
+				for (auto& x : items) if (x.section == "Not found" && x.kind == Item::INFO && !x.key.empty()) n++;
+				v = n ? std::to_string(n) : "None";
+			}
 			else if (it.kind == Item::PAGE && (it.key == "homesync" || it.key == "hs_server")) v = hsStep ? "Pairing" : homeServer().empty() ? "Not paired" : fit(homeServer(), true, 19, 300);
 			else if (it.kind == Item::PAGE && it.key == "hs_sync") v = syncShort();
 			else if (it.kind == Item::PAGE && it.key == "steam") { v = armed == i ? "Press A again" : steamQrShown() ? "Scan the code" : steamPid > 0 ? "Logging in" : steamUser.empty() ? "Not logged in" : fit(steamUser, true, 19, 300); nameValue = armed != i && steamPid <= 0 && !steamUser.empty(); }
@@ -3895,7 +3950,7 @@ namespace banana
 		be->popClip();
 		float bw = faceWidth("B", "Back");
 		face("B", "Back", 18, bw);
-		std::string act = cur.kind == Item::ACTION ? (armed == sel ? "Confirm" : cur.label) : cur.kind == Item::INFO ? "" : cur.key == "scrape" ? (scraping() ? "" : "Start") : cur.key == "hs_sync" ? (syncing() ? "Stop" : "Start") : cur.key == "hs_server" ? (hsStep ? "" : "Pair") : cur.key == "steam" ? (steamQrShown() ? "Use a password" : steamPid > 0 ? "" : steamUser.empty() ? "Log in" : armed == sel ? "Confirm" : "Log out") : cur.kind == Item::PAGE ? "Open" : "Change";
+		std::string act = cur.kind == Item::ACTION ? (armed == sel ? "Confirm" : cur.label) : cur.kind == Item::INFO ? "" : cur.key == "scrape" ? (scraping() ? "" : "Start") : cur.key == "es_run" ? (esRunning() ? (armed == sel ? "Confirm" : "Stop") : "Start") : cur.key == "es_account" ? "Type it" : cur.key == "hs_sync" ? (syncing() ? "Stop" : "Start") : cur.key == "hs_server" ? (hsStep ? "" : "Pair") : cur.key == "steam" ? (steamQrShown() ? "Use a password" : steamPid > 0 ? "" : steamUser.empty() ? "Log in" : armed == sel ? "Confirm" : "Log out") : cur.kind == Item::PAGE ? "Open" : "Change";
 		if (!act.empty())
 		{
 			// (only B beside it: as wide as the bar leaves, so an action's name - "Reset RetroArch" - fits whole instead
@@ -3996,6 +4051,7 @@ namespace banana
 		now = t;
 		if (!mOpen) return false;
 		bool scrapeChanged = pollScrape(t);
+		scrapeChanged |= pollEsScrape(t);
 		scrapeChanged |= pollSync(t);
 		scrapeChanged |= pollSteam();
 		scrapeChanged |= pollPickGames();
@@ -7643,16 +7699,30 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			message.clear();
 			return CHANGED;
 		case ENTRY_SS_USER:
-			if (pw.empty()) { message = "The account's name, as on screenscraper.fr."; return MOVED; }
-			setConfValue(data + "/accounts.conf", "ss_user", pw, "=");
-			startEntry(ENTRY_SS_PASS, "ScreenScraper password for", pw, entryBack);
-			return CHANGED;
+			if (trim(pw).empty()) { message = "The account's name, as on screenscraper.fr."; return MOVED; }
+			esTypedUser = trim(pw);
+			startEntry(ENTRY_SS_PASS, "ScreenScraper password for", esTypedUser, entryBack);
+			return MOVED;
 		case ENTRY_SS_PASS:
-			setConfValue(data + "/accounts.conf", "ss_password", pw, "=");
+		{
+			// (to ROCKNIX's EmulationStation settings through rocknix-scrape account-set, on its stdin)
+			std::string pass = pw;
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			if (pass.empty() || esTypedUser.empty()) return MOVED;
+			bool ok = false;
+			if (FILE* f = popen((shellQuote(libexecTool("rocknix-scrape")) + " account-set >/dev/null 2>&1").c_str(), "w"))
+			{
+				fputs((esTypedUser + "\n" + pass + "\n").c_str(), f);
+				ok = pclose(f) == 0;
+			}
+			std::fill(pass.begin(), pass.end(), '\0');
+			esTypedUser.clear();
+			if (!ok) message = "The account couldn't be kept: EmulationStation's settings can't be written.";
+			esLoad();
 			return CHANGED;
+		}
 		case ENTRY_SMB_USER:
 		{
 			bool ok = !pw.empty() && pw.size() <= 32;
@@ -8693,6 +8763,196 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		be->fill(X(x), X(y), X(w), X(14), p.line);
 		if (b > 0) be->fill(X(x + 2), X(y + 2), X((w - 4) * a / b), X(10), p.accent);
 		text(fit(sys.empty() ? "Starting" : sys, true, 17, w), true, 17, x, y + 26, p.ink);
+		text(fit(game, false, 16, w), false, 16, x, y + 52, p.muted);
+	}
+
+	// ---- ScreenScraper through ROCKNIX's EmulationStation: rocknix-scrape run --------------------------------------
+	void Settings::esLoad()
+	{
+		const std::string t = libexecTool("rocknix-scrape");
+		std::string a = trim(capture({ t, "account" }));
+		esUser = a.compare(0, 5, "user ") == 0 ? a.substr(5) : "";
+		esPilot = capture({ t, "caps" }).find("pilot") != std::string::npos;
+		esSystems.clear();
+		std::istringstream in(capture({ t, "systems" }));
+		std::string ln;
+		while (std::getline(in, ln))
+		{
+			std::vector<std::string> c;
+			size_t at = 0;
+			for (;;) { size_t tab = ln.find('\t', at); c.push_back(ln.substr(at, tab == std::string::npos ? tab : tab - at)); if (tab == std::string::npos) break; at = tab + 1; }
+			if (c.size() < 4) continue;
+			EsSys sy;
+			sy.name = c[0]; sy.full = c[1]; sy.games = atoi(c[2].c_str()); sy.missing = atoi(c[3].c_str());
+			esSystems.push_back(sy);
+		}
+	}
+
+	void Settings::esRows()
+	{
+		std::string keep = sel >= 0 && sel < (int)items.size() ? items[sel].key : "";
+		items.erase(std::remove_if(items.begin(), items.end(), [](const Item& it) { return it.section == "ScreenScraper systems" || it.section == "Not found"; }), items.end());
+		for (auto& sy : esSystems)
+		{
+			Item it;
+			it.section = "ScreenScraper systems"; it.icon = "picture"; it.label = sy.full; it.file = data + "/settings.conf"; it.key = "es_sys." + sy.name;
+			it.help = std::to_string(sy.games) + (sy.games == 1 ? " game, " : " games, ") + std::to_string(sy.missing) + " with no cover or video.";
+			it.names = { "Include", "Leave out" }; it.values = { "on", "off" };
+			items.push_back(it);
+			load(items.back());
+		}
+		// the last scrape's games it couldn't match (es-scrape.games: state TAB system TAB name TAB what)
+		std::ifstream g(runDir + "/es-scrape.games");
+		std::string ln;
+		int n = 0;
+		while (std::getline(g, ln) && n < 200)
+		{
+			if (ln.compare(0, 9, "notfound\t")) continue;
+			std::string rest = ln.substr(9);
+			std::string sys = rest.substr(0, rest.find('\t')), name = rest.find('\t') == std::string::npos ? "" : rest.substr(rest.find('\t') + 1);
+			name = name.substr(0, name.find('\t'));
+			Item it;
+			it.section = "Not found"; it.icon = "gamepad"; it.label = name; it.key = "es_nf." + std::to_string(n++); it.kind = Item::INFO;
+			for (auto& sy : esSystems) if (sy.name == sys) sys = sy.full;
+			it.names = { sys }; it.values = { "" };
+			it.help = "ScreenScraper had no match for this game's file. Its own page (X on it in the library) finds a cover by another name.";
+			items.push_back(it);
+		}
+		if (!n)
+		{
+			Item it;
+			it.section = "Not found"; it.icon = "gamepad"; it.label = "Nothing here"; it.key = ""; it.kind = Item::INFO;
+			it.help = "Every game of the last scrape was found, or there was no scrape yet.";
+			items.push_back(it);
+		}
+		groups.clear();
+		for (auto& it : items) if (std::find(groups.begin(), groups.end(), it.section) == groups.end()) groups.push_back(it.section);
+		for (size_t i = 0; i < items.size(); i++) if (!keep.empty() && items[i].key == keep) sel = (int)i;
+		if (sel >= (int)items.size()) sel = 0;
+	}
+
+	std::string Settings::esState() const
+	{
+		return "line=" + esLine + " user=" + esUser + " pilot=" + (esPilot ? "1" : "0") + " short=" + esShort() + " systems=" + esSystemsArg() + " msg=" + message;
+	}
+
+	std::string Settings::esSystemsArg() const
+	{
+		std::string out;
+		for (auto& sy : esSystems)
+			if (getConfValue(data + "/settings.conf", "es_sys." + sy.name, "on") != "off") out += (out.empty() ? "" : ",") + sy.name;
+		return out;
+	}
+
+	void Settings::esStart()
+	{
+		if (esRunning()) return;
+		if (!wifiOn()) { message = "Wi-Fi is off: switch it on in Network first."; return; }
+		esLoad();
+		if (esUser.empty()) { message = "No ScreenScraper account yet: type it in Account first."; return; }
+		const std::string sys = esSystemsArg();
+		if (sys.empty()) { message = "No system is included: tick one in Systems first."; return; }
+		if (!esPilot) { message = "This ROCKNIX's EmulationStation isn't one the page knows yet: use EmulationStation's own screen below."; return; }
+		const std::string menu = data + "/settings.conf";
+		std::ofstream((runDir + "/es-scrape.status").c_str()) << "running 0 0 |starting\n";
+		esLine.clear();
+		esNext = 0;
+		message.clear();
+		if (log) log("es scrape: run " + sys);
+		capture({ libexecTool("rocknix-scrape"), "run", "--systems", sys, "--games", getConfValue(menu, "es_scrape_games", "missing"),
+			"--videos", getConfValue(menu, "es_scrape_videos", "on"), "--box", getConfValue(menu, "es_scrape_box", "2d"),
+			"--replace", getConfValue(menu, "es_scrape_replace", "off") });
+	}
+
+	bool Settings::pollEsScrape(double t)
+	{
+		if (t < esNext) return false;
+		esNext = t + 500;
+		std::string ln = readLine(runDir + "/es-scrape.status");
+		// (a run whose unit is gone without a last word: "running" not rewritten for 3 minutes - the pilot writes it
+		// every half second once EmulationStation is up, which takes under a minute and a half)
+		struct stat st;
+		if (ln.compare(0, 8, "running ") == 0 && stat((runDir + "/es-scrape.status").c_str(), &st) == 0 && time(nullptr) - st.st_mtime > 180)
+		{
+			ln = "error es-failed";
+			std::ofstream((runDir + "/es-scrape.status").c_str()) << ln << "\n";
+		}
+		if (ln == esLine) return false;
+		const bool was = esRunning();
+		esLine = ln;
+		if (was && !esRunning())
+		{
+			esResultLine.clear();
+			std::ifstream r(runDir + "/es-scrape.result");
+			std::string kv;
+			while (std::getline(r, kv)) esResultLine += kv + " ";
+			if (ln.compare(0, 5, "done ") == 0) libChanged = true;	// (the art is in the folders: the library again)
+			esRows();
+		}
+		return true;
+	}
+
+	static int esResultValue(const std::string& line, const std::string& key)
+	{
+		size_t at = (" " + line).find(" " + key + "=");
+		return at == std::string::npos ? 0 : atoi(line.c_str() + at + key.size() + 1);
+	}
+
+	std::string Settings::esShort() const
+	{
+		std::istringstream in(esLine);
+		std::string state, why;
+		in >> state;
+		if (state == "running") { int a = 0, b = 0; in >> a >> b; return b ? std::to_string(a) + " / " + std::to_string(b) : "Starting"; }
+		if (state == "done") { int a = 0, b = 0; in >> a >> b; return std::to_string(a) + " of " + std::to_string(b) + " found"; }
+		if (state == "error")
+		{
+			in >> why;
+			return why == "badlogin" ? "Wrong login" : why == "account" ? "No account" : why == "quota" ? "Daily limit" : why == "network" ? "No connection"
+				: why == "no-games" ? "Nothing to fetch" : "Didn't work";
+		}
+		return "Not yet";
+	}
+
+	std::string Settings::esHelp() const
+	{
+		std::istringstream in(esLine);
+		std::string state, why;
+		in >> state >> why;
+		if (state == "done")
+		{
+			const std::string& r = esResultLine;
+			return "Found " + std::to_string(esResultValue(r, "found")) + " of " + std::to_string(esResultValue(r, "total")) + " games: "
+				+ std::to_string(esResultValue(r, "covers")) + " new covers, " + std::to_string(esResultValue(r, "videos")) + " videos, "
+				+ std::to_string(esResultValue(r, "descs")) + " descriptions. They're in your library now. Not found lists the games it couldn't match.";
+		}
+		if (state != "error") return "";
+		if (why == "account") return "No ScreenScraper account yet: type it in Account. Nothing was changed.";
+		if (why == "badlogin") return "ScreenScraper said the user name or password is wrong. Account: A to type them again. Nothing was changed.";
+		if (why == "quota") return "Your ScreenScraper account's limit for today is used up. What was fetched before it is kept; try again tomorrow.";
+		if (why == "server") return "ScreenScraper refused or is down for maintenance. Try again later. Nothing was changed.";
+		if (why == "network") return "No connection to ScreenScraper. Check Wi-Fi and try again.";
+		if (why == "no-games") return "Nothing to fetch: every game of the systems ticked has its cover (and video). Games: All fetches them again.";
+		if (why == "unknown-es" || why == "didnt-start") return "ROCKNIX's scraper didn't start from here (an EmulationStation this page doesn't know). EmulationStation's own screen, below, does it the long way.";
+		if (why == "busy") return "EmulationStation is running already. Try again when it has ended.";
+		return "EmulationStation stopped before the scrape began. Nothing was changed. EmulationStation's own screen, below, does it the long way.";
+	}
+
+	void Settings::esBar(float x, float y, float w)
+	{
+		SPal p = pal(light);
+		std::istringstream in(esLine);
+		std::string state, rest;
+		int a = 0, b = 0;
+		in >> state >> a >> b;
+		std::getline(in, rest);
+		rest = trim(rest);
+		std::string sys = rest.substr(0, rest.find('|')), game = rest.find('|') == std::string::npos ? "" : rest.substr(rest.find('|') + 1);
+		for (auto& sy : esSystems) if (sy.name == sys) sys = sy.full;
+		be->fill(X(x), X(y), X(w), X(14), p.line);
+		if (b > 0) be->fill(X(x + 2), X(y + 2), X((w - 4) * std::min(a, b) / b), X(10), p.accent);
+		text(fit(b ? std::to_string(a) + " of " + std::to_string(b) + "  \xc2\xb7  " + sys : std::string("Starting"), true, 17, w), true, 17, x, y + 26, p.ink);
+		AsNamed named(*this);
 		text(fit(game, false, 16, w), false, 16, x, y + 52, p.muted);
 	}
 

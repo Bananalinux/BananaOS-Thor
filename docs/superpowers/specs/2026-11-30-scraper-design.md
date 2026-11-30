@@ -1,6 +1,11 @@
 # Thor: BananaOS's own ScreenScraper screen, on top of ROCKNIX's scraper
 
-Status: design, 2026-11-30. NOT approved. Nothing built, nothing deployed.
+Status: APPROVED by the owner 2026-11-30 (through the coordinator): approach B with A as the fallback.
+
+Owner's answers: (1) B, A as fallback. (2) Live tests with the account already in es_settings.cfg, 1-3 homebrew games
+only, credentials never printed or logged. (3) Import the 472 stranded DS entries into the DS gamelist.xml, old file
+backed up first. (4) Defaults: 2D box, videos on. (5) Upstream scrape endpoint (C): not now.
+Added by the owner: (b) an About block with the description on the game's page (mockup 6-about-*.png, approved).
 
 ## Intent
 
@@ -129,6 +134,19 @@ menu's style, and every string goes through `lang::tr`.
 - **Account entry**: the menu's existing on-screen keyboard. The account is stored where ROCKNIX keeps it
   (es_settings.cfg), so ES's own scraper and ours share it. It is never logged, never shown in full, and never
   committed. The private copy in /run is 0600 and is deleted when the run ends.
+
+## As built (differences from the mockups)
+
+- The games to fetch are chosen by the pilot itself (missing art = no cover the library would find, or no video when
+  videos are on), staged as links in /storage/.banana/es-scrape/<system>/ (the card is exFAT: no links there), and
+  EmulationStation's own filters are set to All / no date filter. So the total is exact and single games can be picked
+  (`--games list:<file>`; the page doesn't offer picking yet).
+- The page's rows: Account, Systems, Games, Cover, Videos, Replace what's there, Scrape now, Not found, and
+  EmulationStation's own screen (the hand-over, approach A). The Fetch sub-page of mockup 1 became the two rows Cover and
+  Videos. The progress (mockup 3) is the top panel's bar, count and current game on the Scrape now row (no per-game list
+  on the bottom panel); the result (mockup 4) is the top panel's summary on that row and the Not found page.
+- `rocknix-scrape-pilot probe` is how a new EmulationStation build's presses are recorded (es-scrape-keys.conf), shown on
+  a separate headless sway (never the panels).
 
 ## Acceptance criteria (for the build, after approval)
 

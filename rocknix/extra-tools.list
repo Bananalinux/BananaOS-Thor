@@ -14,6 +14,7 @@ report
 lock
 backup
 rocknix-scrape
+rocknix-scrape-pilot
 banana-qr
 # (the Artemis tab: BananaOS' own Artemis fork, rocknix/artemis)
 run-artemis

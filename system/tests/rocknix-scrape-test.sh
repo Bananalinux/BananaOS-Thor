@@ -24,7 +24,8 @@ exit 0
 SH
 chmod +x "$T/bin/"*
 mkdir -p "$T/escfg"
-rs() { env BANANA_ES_CONFIG="$T/escfg" BANANA_HW_CONF="${HWC:-$T/hw.conf}" BANANA_START_ES="${ESX:-$T/start_es.sh}" BANANA_SYSTEMD_RUN="$T/bin/systemd-run" sh "$X" "$@"; }
+rs() { env BANANA_ES_CONFIG="$T/escfg" BANANA_HW_CONF="${HWC:-$T/hw.conf}" BANANA_START_ES="${ESX:-$T/start_es.sh}" BANANA_SYSTEMD_RUN="$T/bin/systemd-run" \
+    BANANA_ES_KEYS="$T/none.conf" sh "$X" "$@"; }
 [ "$(rs caps)" = es ] || bad "caps on ROCKNIX: '$(rs caps)'"
 [ -z "$(HWC=$T/hw-own.conf rs caps)" ] || bad "caps on BananaOS's own image"
 [ -z "$(ESX=$T/none rs caps)" ] || bad "caps without EmulationStation"
@@ -42,5 +43,117 @@ printf '<systemList>\n\t</systemList>\n' > "$T/escfg/es_systems_custom.cfg"; rs 
 [ ! -e "$T/escfg/es_systems_custom.cfg" ] && [ -f "$T/escfg/es_systems_custom.cfg.empty" ] || bad "an empty es_systems_custom.cfg wasn't put aside"
 printf '<systemList><system><name>x</name></system></systemList>\n' > "$T/escfg/es_systems_custom.cfg"; rs start
 [ -f "$T/escfg/es_systems_custom.cfg" ] || bad "the owner's own systems list was taken away"
+
+# ---- the page's way: rocknix-scrape-pilot with a stand-in EmulationStation (system/tests/fake-es-scraper.py) --------
+P=$PWD/system/rootfs/usr/libexec/banana/rocknix-scrape-pilot
+FAKE=$PWD/system/tests/fake-es-scraper.py
+command -v python3 >/dev/null || { echo "rocknix-scrape: no python3, pilot checks skipped"; [ $fail = 0 ] && echo "rocknix-scrape: all checks passed"; exit $fail; }
+port=$((18300 + $$ % 500))
+setup() {
+    rm -rf "$T/p"; mkdir -p "$T/p/escfg/themes" "$T/p/roms/nds/images" "$T/p/roms/nds/videos" "$T/p/roms/gba" "$T/p/run" "$T/p/sysconf"
+    cat > "$T/p/escfg/es_settings.cfg" <<XML
+<?xml version="1.0"?>
+<config>
+	<string name="ScreenScraperUser" value="tester" />
+	<string name="ScreenScraperPass" value="pw-not-to-be-seen" />
+	<bool name="ScrapeVideos" value="false" />
+</config>
+XML
+    cat > "$T/p/escfg/es_systems.cfg" <<XML
+<?xml version="1.0"?>
+<systemList>
+	<system><name>nds</name><fullname>Nintendo DS</fullname><path>$T/p/roms/nds</path><extension>.nds .zip</extension><command>x</command><platform>nds</platform></system>
+	<system><name>gba</name><fullname>Game Boy Advance</fullname><path>$T/p/roms/gba</path><extension>.gba</extension><command>x</command><platform>gba</platform></system>
+	<system><name>snes</name><fullname>SNES</fullname><path>$T/p/roms/snes</path><extension>.sfc</extension><command>x</command><platform>snes</platform></system>
+</systemList>
+XML
+    echo "global.x=1" > "$T/p/sysconf/system.cfg"
+    for g in Alpha Beta "Gamma nomatch"; do echo rom > "$T/p/roms/nds/$g.nds"; done
+    echo rom > "$T/p/roms/gba/Delta.gba"
+    echo old > "$T/p/roms/nds/images/Alpha-thumb.png"; echo old > "$T/p/roms/nds/videos/Alpha-video.mp4"
+    cat > "$T/p/roms/nds/gamelist.xml" <<XML
+<?xml version="1.0"?>
+<gameList>
+	<game><path>./Beta.nds</path><name>Beta custom</name><genre>Old</genre></game>
+	<game><path>./Alpha.nds</path><name>Alpha</name></game>
+</gameList>
+XML
+    printf '#!/bin/sh\nexec python3 -I "%s" "$@"\n' "$FAKE" > "$T/p/es"; chmod +x "$T/p/es"
+    printf '# test\n%s start down a\n' "$(md5sum "$T/p/es" | cut -d' ' -f1)" > "$T/p/keys.conf"
+    : > "$T/p/record"
+}
+pl() {
+    env BANANA_ES_CONFIG="$T/p/escfg" BANANA_ES_BIN="$T/p/es" BANANA_ES_SYSTEMS="$T/p/escfg/es_systems.cfg" BANANA_ES_KEYS="${KEYS:-$T/p/keys.conf}" \
+        BANANA_RUN="$T/p/run" BANANA_ES_STAGE="$T/p/stage" BANANA_ES_SYSCONF="$T/p/sysconf" BANANA_ES_NS=0 BANANA_ES_PAD="file:$T/p/pad" \
+        BANANA_ES_HTTP="http://127.0.0.1:$port" FAKE_ES_PORT=$port FAKE_ES_SEQ="${SEQ:-start down a}" FAKE_ES_RECORD="$T/p/record" \
+        BANANA_ES_START_WAIT=4 BANANA_NOW=1764500000 python3 -I "$P" "$@"
+}
+st() { cat "$T/p/run/es-scrape.status" 2>/dev/null; }
+setup
+[ "$(pl count --systems nds,gba)" = 3 ] || bad "count, missing art with videos: $(pl count --systems nds,gba) (Beta, Gamma, Delta)"
+[ "$(pl count --systems nds,gba --videos off)" = 3 ] || bad "count with videos off: $(pl count --systems nds,gba --videos off)"
+[ "$(pl count --systems nds,gba --games all)" = 4 ] || bad "count, all: $(pl count --systems nds,gba --games all)"
+[ "$(pl count --systems snes)" = 0 ] || bad "count of a system with no folder"
+[ "$(pl known)" = yes ] || bad "known for a listed build: $(pl known)"
+[ "$(KEYS=$T/none pl known)" = no ] || bad "known with no list"
+[ "$(pl account)" = "user tester" ] || bad "account: $(pl account)"
+[ "$(pl systems | tr '\t' '|' | tr '\n' ' ')" = "nds|Nintendo DS|3|2 gba|Game Boy Advance|1|1 " ] || bad "systems: $(pl systems | tr '\t\n' '| ')"
+sum0=$(md5sum < "$T/p/escfg/es_settings.cfg"); sys0=$(md5sum < "$T/p/sysconf/system.cfg")
+# a run: the missing ones fetched, moved into the real folder, merged; the old entry's own fields kept
+pl run --systems nds,gba || bad "run failed: $(st)"
+[ "$(st)" = "done 2 3" ] || bad "run's status: '$(st)'"
+[ "$(cat "$T/p/pad")" = "$(printf 'start\ndown\na')" ] || bad "presses: $(tr '\n' ' ' < "$T/p/pad")"
+grep -q "SDL_VIDEODRIVER=offscreen SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xba5c" "$T/p/record" || bad "EmulationStation's environment: $(head -n 1 "$T/p/record")"
+grep -q 'ScrapperThumbSrc" value="box-2D"' "$T/p/record" && grep -q 'ScrapeVideos" value="true"' "$T/p/record" || bad "the private settings: $(sed -n 2p "$T/p/record")"
+[ "$(cat "$T/p/roms/nds/images/Beta-thumb.png")" = box ] && [ -f "$T/p/roms/nds/videos/Beta-video.mp4" ] && [ -f "$T/p/roms/gba/images/Delta-thumb.png" ] || bad "the pictures weren't moved into the game folders"
+[ "$(cat "$T/p/roms/nds/images/Alpha-thumb.png")" = old ] || bad "a game with art was fetched again"
+[ ! -e "$T/p/roms/nds/images/Gamma nomatch-thumb.png" ] || bad "a game not found got a picture"
+python3 -I - "$T/p/roms/nds/gamelist.xml" <<'PY' || bad "the merged gamelist.xml"
+import sys, xml.etree.ElementTree as ET
+g = {e.findtext("path"): e for e in ET.parse(sys.argv[1]).getroot()}
+b = g["./Beta.nds"]
+assert b.findtext("name") == "Beta custom" and b.findtext("genre") == "Old", "Beta's own fields"
+assert b.findtext("desc") == "About Beta." and b.findtext("thumbnail") == "./images/Beta-thumb.png", "Beta's new fields"
+assert b.find("scrap").get("name") == "ScreenScraper"
+assert "./Alpha.nds" in g and "./Gamma nomatch.nds" not in g
+PY
+[ -f "$T/p/roms/nds/gamelist.xml.bak-scrape-$(date -d @1764500000 +%Y%m%d)" ] || bad "no backup of the old gamelist.xml"
+grep -q "^notfound	nds	Gamma nomatch	" "$T/p/run/es-scrape.games" && grep -q "^found	nds	Beta (scraped)	cover, video" "$T/p/run/es-scrape.games" || bad "the games list: $(tr '\n' '|' < "$T/p/run/es-scrape.games")"
+grep -qx "covers=2" "$T/p/run/es-scrape.result" && grep -qx "notfound=1" "$T/p/run/es-scrape.result" && grep -qx "descs=2" "$T/p/run/es-scrape.result" || bad "the result: $(tr '\n' ' ' < "$T/p/run/es-scrape.result")"
+[ ! -e "$T/p/stage" ] && [ ! -e "$T/p/run/es-scrape-cfg" ] || bad "staging or the private config left behind"
+[ "$(md5sum < "$T/p/escfg/es_settings.cfg")" = "$sum0" ] && [ "$(md5sum < "$T/p/sysconf/system.cfg")" = "$sys0" ] || bad "the owner's EmulationStation settings or system.cfg changed"
+grep -rq "pw-not-to-be-seen" "$T/p/run" "$T/p/roms" "$T/p/record" && bad "the password got out of es_settings.cfg"
+# again: nothing missing any more but the game not found
+[ "$(pl count --systems nds,gba)" = 1 ] || bad "count after the run: $(pl count --systems nds,gba)"
+# EmulationStation killed before it saved: what it kept in recovery is used (one picked game)
+setup; printf 'nds\tBeta.nds\n' > "$T/p/pick"
+FAKE_ES_NOSAVE=1 pl run --systems nds --games "list:$T/p/pick"; [ "$(st)" = "done 1 1" ] || bad "a picked game, no save: '$(st)'"
+grep -q "<desc>About Beta.</desc>" "$T/p/roms/nds/gamelist.xml" || bad "recovery's entry not merged"
+# a build not listed: never pressed blind, EmulationStation not started
+setup; KEYS=$T/none pl run --systems nds; [ "$(st)" = "error unknown-es" ] || bad "unknown build: '$(st)'"
+[ ! -s "$T/p/record" ] || bad "EmulationStation started for an unknown build"
+# a wrong login: the scraper's 403 is the page's "badlogin", nothing in the folders changed
+setup; g0=$(md5sum < "$T/p/roms/nds/gamelist.xml")
+FAKE_ES_FAIL=403 pl run --systems nds; [ "$(st)" = "error badlogin" ] || bad "403: '$(st)'"
+[ "$(md5sum < "$T/p/roms/nds/gamelist.xml")" = "$g0" ] && [ ! -e "$T/p/roms/nds/images/Beta-thumb.png" ] || bad "a failed login changed the folder"
+FAKE_ES_FAIL=430 pl run --systems nds; [ "$(st)" = "error quota" ] || bad "430: '$(st)'"
+# the presses don't reach the scraper (another menu order): stopped within the wait
+setup; SEQ="start up a" pl run --systems nds; [ "$(st)" = "error didnt-start" ] || bad "presses that didn't start it: '$(st)'"
+# no account; nothing to fetch
+setup; sed -i '/ScreenScraperPass/d' "$T/p/escfg/es_settings.cfg"; pl run --systems nds; [ "$(st)" = "error account" ] || bad "no account: '$(st)'"
+[ "$(pl account)" = none ] || bad "account with no password: $(pl account)"
+printf 'newuser\nnew pw & <x>\n' | pl account-set || bad "account-set failed"
+[ "$(pl account)" = "user newuser" ] || bad "account after account-set: $(pl account)"
+grep -q 'name="ScreenScraperPass" value="new pw &amp; &lt;x&gt;"' "$T/p/escfg/es_settings.cfg" || bad "the password isn't kept escaped"
+[ "$(stat -c %a "$T/p/escfg/es_settings.cfg")" = 600 ] || bad "es_settings.cfg isn't 600 after account-set"
+setup; pl run --systems snes; [ "$(st)" = "error no-games" ] || bad "nothing to fetch: '$(st)'"
+# merge (the one-time import of an old scrape's recovery folder): twice is the same as once
+setup; mkdir -p "$T/p/rec"; printf '<?xml version="1.0"?>\n<gameList><game><path>./Alpha.nds</path><name>A2</name><desc>D</desc></game><game><path>./Gone.nds</path><name>G</name></game></gameList>\n' > "$T/p/rec/Alpha.xml"
+pl merge "$T/p/rec" "$T/p/roms/nds" > /dev/null; m1=$(md5sum < "$T/p/roms/nds/gamelist.xml"); pl merge "$T/p/rec" "$T/p/roms/nds" > /dev/null
+[ "$(md5sum < "$T/p/roms/nds/gamelist.xml")" = "$m1" ] || bad "merge twice differs from once"
+grep -q "<desc>D</desc>" "$T/p/roms/nds/gamelist.xml" && ! grep -q "Gone.nds" "$T/p/roms/nds/gamelist.xml" && grep -q "<name>Alpha</name>" "$T/p/roms/nds/gamelist.xml" || bad "merge: $(tr -d '\n\t' < "$T/p/roms/nds/gamelist.xml")"
+# rocknix-scrape run: a unit of its own, the pilot as ROCKNIX's view sees it
+: > "$T/log"; BANANA_ROOT_VIEW=/rv rs run --systems nds 2>/dev/null
+grep -q "^systemd-run --unit=banana-es-scrape-run .* -- /usr/bin/python3 -I /rv$PWD/system/rootfs/usr/libexec/banana/rocknix-scrape-pilot run --systems nds" "$T/log" || bad "run's unit: $(tr '\n' '|' < "$T/log")"
 [ $fail = 0 ] && echo "rocknix-scrape: all checks passed"
 exit $fail

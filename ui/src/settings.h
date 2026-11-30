@@ -518,7 +518,8 @@ namespace banana
 		// the game the menu is over (main.cpp's homeMenu, with gameRom): its ROCKNIX system, "" when none runs
 		void gameRunning(const std::string& rocknixSystem) { gRxSystem = rocknixSystem; }
 		void openAzScreen();	// the running AzaharPlus game's 3DS screen page (the quick menu's tile)
-		std::string aboutState() const;	// (the tests) the game page's About: "first=about|other page=P/N line=<who made it>"
+		std::string aboutState() const;
+		std::string esState() const;	// (the tests) the ScreenScraper page: "line=<status> user=<name> pilot=0|1 short=<row value> systems=<ticked>"	// (the tests) the game page's About: "first=about|other page=P/N line=<who made it>"
 		std::string azState() const;	// (the tests) its rows: "sel=N for=game|system key=value ... last=..."
 		bool gameProfiles() const;
 		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
@@ -1166,6 +1167,22 @@ namespace banana
 		double scrapeNext = 0;
 		bool libChanged = false;
 		bool scraping() const { return scrapeLine.compare(0, 8, "running ") == 0; }
+		// ScreenScraper through ROCKNIX's EmulationStation, the page's way (Settings > System > Box art > ScreenScraper;
+		// usr/libexec/banana/rocknix-scrape run: EmulationStation out of sight, its scrape's status in es-scrape.status)
+		struct EsSys { std::string name, full; int games = 0, missing = 0; };
+		std::vector<EsSys> esSystems;
+		std::string esLine, esUser, esTypedUser, esResultLine;
+		double esNext = 0;
+		bool esPilot = false;
+		bool esRunning() const { return esLine.compare(0, 8, "running ") == 0; }
+		bool pollEsScrape(double nowMs);	// true when the line changed
+		void esLoad();						// the account, the systems, whether the page's way can run (rocknix-scrape)
+		void esRows();						// the Systems page's and the Not found page's rows, from esSystems and es-scrape.games
+		void esStart();
+		std::string esShort() const;		// the Scrape now row: "Not yet", "12 / 22", "20 of 22 found", "Wrong login"
+		std::string esHelp() const;			// the top screen on that row: what happened, in words
+		std::string esSystemsArg() const;	// the systems ticked, "nds,gba"
+		void esBar(float x, float y, float w);
 		bool pollScrape(double nowMs);		// true when the line changed
 		void startScrape();
 		std::string scrapeShort() const;	// for a row: "Not yet", "120 / 530", "410 of 530 found", "No connection"

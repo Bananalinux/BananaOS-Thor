@@ -2,23 +2,49 @@
 # SPDX-License-Identifier: MIT
 # ScreenScraper on the ROCKNIX route (Settings > System > Box art > ScreenScraper, the AYN Thor's sideload).
 # ScreenScraper's API takes a registered developer's id with every call, which BananaOS doesn't have; ROCKNIX's
-# EmulationStation has its own, and the owner's ScreenScraper login in its settings. So the scrape is ROCKNIX's:
-# the menu steps aside, EmulationStation runs (its menu: START > Scraper), and when it is left (START > Quit >
-# Restart EmulationStation) the menu comes back and reads what it fetched (ROCKNIX's gamelist.xml and media, which the
-# menu's library reads there already).
-#   rocknix-scrape caps     "es" where ROCKNIX's EmulationStation can be started this way
-#   rocknix-scrape start    hand over: one unit of ROCKNIX's own (banana-es-scrape) stops the menu and runs
+# EmulationStation has its own, and the owner's ScreenScraper login in its settings. So the scrape is ROCKNIX's, two ways:
+#   - the menu's own page drives it (run): EmulationStation runs out of sight, unmodified, with a private copy of its
+#     config, and is pressed through its Scraper menu by a virtual pad (rocknix-scrape-pilot); the menu stays up
+#   - the hand-over (start), when the page's way can't (an EmulationStation build the pilot doesn't know): the menu steps
+#     aside, EmulationStation runs (its menu: START > Scraper), and when it is left (START > Quit > Restart
+#     EmulationStation) the menu comes back
+# What it fetches lands where the menu's library reads it (images/, videos/, gamelist.xml in the games' folders).
+#   rocknix-scrape caps     "es" where ROCKNIX's EmulationStation is, "es pilot" when the page's way can run too
+#   rocknix-scrape run --systems a,b [--games missing|all|list:<file>] [--videos on|off] [--box 2d|3d|mix] [--replace on|off]
+#                           the page's way, a unit of its own (banana-es-scrape-run) in ROCKNIX's view; progress in
+#                           /run/banana/es-scrape.status (rocknix-scrape-pilot says how)
+#   rocknix-scrape stop     stops a run (what it fetched so far is kept)
+#   rocknix-scrape count --systems ...   how many games a run would fetch; systems: the systems with games
+#   rocknix-scrape account  "user <name>" or "none";  account-set: user and password on two lines of stdin
+#   rocknix-scrape start    the hand-over: one unit of ROCKNIX's own (banana-es-scrape) stops the menu and runs
 #                           EmulationStation; when the unit ends, whatever way, its ExecStopPost starts the menu again
-# In ROCKNIX's view, not the menu's (banana-ns): the unit must outlive the menu it stops.
-# (host tests: BANANA_START_ES for start_es.sh, BANANA_SYSTEMD_RUN for systemd-run, BANANA_ES_CONFIG for
-# /storage/.config/emulationstation)
+# In ROCKNIX's view, not the menu's (banana-ns): the units must outlive the menu.
+# (host tests: BANANA_START_ES for start_es.sh, BANANA_SYSTEMD_RUN for systemd-run, BANANA_SYSTEMCTL, BANANA_ES_CONFIG
+# for /storage/.config/emulationstation, BANANA_PILOT for rocknix-scrape-pilot, BANANA_ROOT_VIEW for /run/banana-root)
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 ES=${BANANA_START_ES:-/usr/bin/start_es.sh}
 MENU=${BANANA_MENU_UNIT:-bananasway.service}
+HERE=$(cd "$(dirname "$0")" && pwd)
+PILOT=${BANANA_PILOT:-$HERE/rocknix-scrape-pilot}
 case $1 in
 caps)
-    [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] && echo es
+    [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] || exit 0
+    if [ -f "$PILOT" ] && python3 -I "$PILOT" known 2>/dev/null | grep -qx yes; then echo "es pilot"; else echo es; fi
     exit 0 ;;
+run)
+    [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] || { echo "rocknix-scrape: no EmulationStation here" >&2; exit 1; }
+    shift
+    # (the pilot as ROCKNIX's view sees it: the menu's files are the overlay's, /run/banana-root, from outside banana-ns)
+    case $PILOT in /run/banana-root/*) P=$PILOT ;; *) P=${BANANA_ROOT_VIEW-/run/banana-root}$PILOT ;; esac
+    "${BANANA_SYSTEMCTL:-systemctl}" reset-failed banana-es-scrape-run.service 2>/dev/null
+    exec "${BANANA_SYSTEMD_RUN:-systemd-run}" --unit=banana-es-scrape-run --collect --quiet \
+        -p EnvironmentFile=/etc/profile -E HOME=/storage -p WorkingDirectory=/storage -p KillMode=mixed -p TimeoutStopSec=60 -- \
+        /usr/bin/python3 -I "$P" run "$@"
+    ;;
+stop)
+    exec "${BANANA_SYSTEMCTL:-systemctl}" --no-block stop banana-es-scrape-run.service ;;
+count|account|account-set|systems)
+    exec python3 -I "$PILOT" "$@" ;;
 start)
     [ "$HW_SERVICES" = systemd ] && [ -x "$ES" ] || { echo "rocknix-scrape: no EmulationStation here" >&2; exit 1; }
     # (a list of the owner's own systems with none in it: EmulationStation then finds "no system" at all and offers only

@@ -1,0 +1,661 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: MIT
+# ScreenScraper for the menu's own page (Settings > System > Box art > ScreenScraper) on the AYN Thor's sideload, done by
+# ROCKNIX's own EmulationStation, unmodified (it holds ScreenScraper's developer id; BananaOS has none), out of sight:
+#   - the games to fetch get links in a staging folder on /storage, one per system; EmulationStation runs with a private
+#     copy of its config (a mount namespace: the owner's /storage/.config/emulationstation and system.cfg untouched)
+#     listing only those staging folders, offscreen (SDL's offscreen driver: nothing on the panels), its sound off
+#   - a virtual pad only it listens to presses START > SCRAPER > the filters > SCRAPE NOW, for the EmulationStation
+#     builds listed in es-scrape-keys.conf (any other build: "error unknown-es", the page offers the hand-over)
+#   - its log says how far it is; at the end it is asked to quit (it saves its gamelists), and what it fetched is moved
+#     into the real game folders: the pictures and videos, and the entries merged into the folders' gamelist.xml
+#     (gamelist.xml.bak-scrape first, once per day)
+# Run by rocknix-scrape run (a unit of its own, in ROCKNIX's view: it outlives a menu restart).
+#   rocknix-scrape-pilot run --systems nds,gba [--games missing|all|list:<file>] [--videos on|off] [--box 2d|3d|mix]
+#                            [--replace on|off]
+#   rocknix-scrape-pilot count --systems ... [--games ...] [--videos ...]   how many games a run would fetch
+#   rocknix-scrape-pilot merge <gamelist or recovery dir> <real system folder> [--replace on|off]
+#                            an EmulationStation scrape's entries (a gamelist.xml, or the recovery folder's one file a
+#                            game) into the folder's gamelist.xml: the old entries kept, a field they lack added
+#                            (--replace on: the scraped one wins)
+#   rocknix-scrape-pilot probe --systems ...   (a new EmulationStation build's presses: see probe())
+#   rocknix-scrape-pilot systems          the systems with games: name TAB full name TAB games TAB missing art
+#   rocknix-scrape-pilot known            "yes" when this EmulationStation build's presses are listed
+#   rocknix-scrape-pilot account          "user <name>" or "none" (the password never)
+#   rocknix-scrape-pilot account-set      user name and password on two lines of stdin, into es_settings.cfg
+# Status (/run/banana/es-scrape.status, one line, as banana-scrape's): "running <done> <total> <system>|<game>",
+# "done <found> <total>", "error <why>" (why: account, badlogin, quota, server, network, unknown-es, didnt-start,
+# no-games, busy, es-failed). The games: es-scrape.games (state TAB system TAB name TAB what, state = found|notfound|
+# fetching); the totals: es-scrape.result (key=value).
+# Paths for tests: BANANA_ES_CONFIG, BANANA_ES_BIN, BANANA_ES_SYSTEMS, BANANA_ES_KEYS, BANANA_RUN, BANANA_ES_STAGE,
+# BANANA_ES_SYSCONF (system.cfg's folder), BANANA_ES_NS=0 (no namespace: the fake gets BANANA_ES_PRIVATE), BANANA_ES_PAD
+# (file:<path>: key names written there), BANANA_ES_HTTP (its address), BANANA_NOW, BANANA_ES_START_WAIT.
+import json, os, re, shutil, signal, struct, subprocess, sys, time, urllib.request
+import xml.etree.ElementTree as ET
+
+ESCFG = os.environ.get("BANANA_ES_CONFIG", "/storage/.config/emulationstation")
+ESBIN = os.environ.get("BANANA_ES_BIN", "/usr/bin/emulationstation")
+SYSTEMS = os.environ.get("BANANA_ES_SYSTEMS", ESCFG + "/es_systems.cfg")
+KEYS = os.environ.get("BANANA_ES_KEYS", os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../share/banana/es-scrape-keys.conf")))	# (beside the pilot: ROCKNIX's view reads the overlay's at /run/banana-root)
+RUN = os.environ.get("BANANA_RUN", "/run/banana")
+STAGE = os.environ.get("BANANA_ES_STAGE", "/storage/.banana/es-scrape")
+SYSCONF = os.environ.get("BANANA_ES_SYSCONF", "/storage/.config/system/configs")
+HTTP = os.environ.get("BANANA_ES_HTTP", "http://127.0.0.1:1234")
+PAD = os.environ.get("BANANA_ES_PAD", "/dev/uinput")
+START_WAIT = float(os.environ.get("BANANA_ES_START_WAIT", "20"))
+STATUS, GAMES, RESULT = RUN + "/es-scrape.status", RUN + "/es-scrape.games", RUN + "/es-scrape.result"
+PRIV = RUN + "/es-scrape-cfg"		# the private config (tmpfs: the account in it never reaches the card)
+LOGDIR = RUN + "/es-scrape-log"
+PAD_NAME, PAD_VENDOR, PAD_PRODUCT = "BananaOS scrape pilot", 0x1209, 0xBA5C
+VIDEO_EXT = (".mp4", ".mkv", ".webm", ".avi")
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+
+def now(): return float(os.environ.get("BANANA_NOW", time.time()))
+
+def write(path, text):
+	tmp = path + ".tmp"
+	with open(tmp, "w") as f: f.write(text)
+	os.replace(tmp, path)
+
+def status(line): write(STATUS, line + "\n")
+
+# ---- EmulationStation's settings file (its own format: <string name=.. value=..> lines, no root element) ----------
+def settings_read(path):
+	try:
+		with open(path, encoding="utf-8") as f: return f.read()
+	except OSError: return '<?xml version="1.0"?>\n'
+
+def settings_get(text, name):
+	m = re.search(r'<\w+ name="%s" value="([^"]*)"' % re.escape(name), text)
+	return xml_unescape(m.group(1)) if m else ""
+
+def xml_escape(v): return v.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+def xml_unescape(v): return v.replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+def settings_set(text, kind, name, value):
+	line = '<%s name="%s" value="%s" />' % (kind, name, xml_escape(value))
+	pat = re.compile(r'<\w+ name="%s" value="[^"]*"\s*/>' % re.escape(name))
+	if pat.search(text): return pat.sub(lambda m: line, text, count=1)
+	return text.rstrip("\n") + "\n\t" + line + "\n"
+
+# ---- the systems ---------------------------------------------------------------------------------------------------
+def systems_list():
+	"""name -> (element, real folder, extensions) of ROCKNIX's es_systems.cfg"""
+	out = {}
+	root = ET.parse(SYSTEMS).getroot()
+	for s in root.findall("system"):
+		name, path = (s.findtext("name") or "").strip(), (s.findtext("path") or "").strip()
+		exts = [e.lower() for e in (s.findtext("extension") or "").split()]
+		if name and path: out[name] = (s, path, exts)
+	return out
+
+def roms_of(folder, exts):
+	"""the games of a folder (and its subfolders one level down), as paths relative to it"""
+	out = []
+	def walk(d, rel, depth):
+		try: names = sorted(os.listdir(d))
+		except OSError: return
+		for n in names:
+			if n.startswith(".") or n in ("images", "videos", "media", "manuals", "downloaded_images"): continue
+			p = os.path.join(d, n)
+			if os.path.isdir(p):
+				if depth < 1: walk(p, rel + n + "/", depth + 1)
+			elif os.path.splitext(n)[1].lower() in exts and not n.endswith(".xml"):
+				out.append(rel + n)
+	walk(folder, "", 0)
+	return out
+
+def gamelist_entries(path):
+	try: root = ET.parse(path).getroot()
+	except (OSError, ET.ParseError): return {}
+	out = {}
+	for g in root.findall("game"):
+		p = (g.findtext("path") or "").strip()
+		if p.startswith("./"): p = p[2:]
+		if p: out[p] = g
+	return out
+
+def has_file(folder, rel_or_abs):
+	if not rel_or_abs: return False
+	p = rel_or_abs[2:] if rel_or_abs.startswith("./") else rel_or_abs
+	return os.path.isfile(p if p.startswith("/") else os.path.join(folder, p))
+
+def find_media(folder, stem, kinds):
+	for sub, suffix, exts in kinds:
+		for e in exts:
+			if os.path.isfile(os.path.join(folder, sub, stem + suffix + e)): return True
+	return False
+
+def missing_art(folder, rel, entry, videos):
+	"""the menu's library has no cover (or, with videos on, no video) for this game"""
+	stem = os.path.splitext(os.path.basename(rel))[0]
+	sub = os.path.dirname(rel)
+	base = os.path.join(folder, sub) if sub else folder
+	box = find_media(base, stem, [("images", "-thumb", IMG_EXT), ("images", "-image", IMG_EXT), ("media/box", "", IMG_EXT),
+		("media/box3d", "", IMG_EXT)]) or (entry is not None and (has_file(folder, entry.findtext("thumbnail") or "") or has_file(folder, entry.findtext("image") or "")))
+	if not box: return True
+	if videos:
+		vid = find_media(base, stem, [("videos", "-video", VIDEO_EXT), ("videos", "", VIDEO_EXT), ("media/videos", "", VIDEO_EXT)]) or (entry is not None and has_file(folder, entry.findtext("video") or ""))
+		if not vid: return True
+	return False
+
+def pick(systems, games, videos):
+	"""system -> [rel] of the games to fetch"""
+	known = systems_list()
+	listed = None
+	if games.startswith("list:"):
+		listed = set()
+		with open(games[5:], encoding="utf-8") as f:
+			for ln in f:
+				ln = ln.rstrip("\n")
+				if "\t" in ln: listed.add(tuple(ln.split("\t", 1)))
+	out = {}
+	for s in systems:
+		if s not in known: continue
+		_, folder, exts = known[s]
+		gl = gamelist_entries(os.path.join(folder, "gamelist.xml"))
+		chosen = []
+		for rel in roms_of(folder, exts):
+			if listed is not None:
+				if (s, rel) in listed: chosen.append(rel)
+			elif games == "all" or missing_art(folder, rel, gl.get(rel), videos): chosen.append(rel)
+		if chosen: out[s] = chosen
+	return out
+
+# ---- the private config ----------------------------------------------------------------------------------------------
+def pad_guid():
+	# SDL2's GUID for a USB pad with its name's CRC-16 left out (EmulationStation matches such a GUID with the name)
+	return "03000000%04x0000%04x000001000000" % (struct.unpack("<H", struct.pack(">H", PAD_VENDOR))[0],
+		struct.unpack("<H", struct.pack(">H", PAD_PRODUCT))[0])
+
+INPUT_CFG = """<?xml version="1.0"?>
+<inputList>
+	<inputConfig type="joystick" deviceName="%s" deviceGUID="%s">
+		<input name="a" type="button" id="0" value="1" />
+		<input name="b" type="button" id="1" value="1" />
+		<input name="x" type="button" id="2" value="1" />
+		<input name="y" type="button" id="3" value="1" />
+		<input name="select" type="button" id="4" value="1" />
+		<input name="start" type="button" id="5" value="1" />
+		<input name="up" type="hat" id="0" value="1" />
+		<input name="right" type="hat" id="0" value="2" />
+		<input name="down" type="hat" id="0" value="4" />
+		<input name="left" type="hat" id="0" value="8" />
+	</inputConfig>
+</inputList>
+"""
+
+def stage_config(chosen, opts):
+	shutil.rmtree(PRIV, ignore_errors=True)
+	os.makedirs(PRIV, mode=0o700)
+	os.makedirs(PRIV + "/recovery")
+	os.makedirs(PRIV + "/sysconf")
+	# what EmulationStation reads and never writes: links to the real ones
+	for n in os.listdir(ESCFG):
+		if n in ("es_settings.cfg", "es_input.cfg", "es_systems.cfg", "recovery", "collections", "tmp") or n.startswith("es_systems_custom") \
+			or n.endswith((".bak", ".tmp")) or ".bak" in n or ".before" in n:
+			continue
+		os.symlink(os.path.realpath(os.path.join(ESCFG, n)), os.path.join(PRIV, n))
+	os.makedirs(PRIV + "/collections")
+	s = settings_read(ESCFG + "/es_settings.cfg")
+	box = {"2d": "box-2D", "3d": "box-3D", "mix": "mixrbv2"}[opts["box"]]
+	for kind, name, value in (("string", "Scraper", "ScreenScraper"), ("string", "ScrapperThumbSrc", box), ("string", "ScrapperImageSrc", "ss"),
+			("string", "ScrapperLogoSrc", "marquee"), ("bool", "ScrapeVideos", "true" if opts["videos"] else "false"),
+			("bool", "ScrapeOverWrite", "true"), ("bool", "RetroachievementsMenuitem", "false"), ("bool", "SaveGamelistsOnExit", "true"),
+			("bool", "PublicWebAccess", "false"), ("bool", "EnableSounds", "false"), ("bool", "audio.bgmusic", "false"),
+			("bool", "ShowNetworkIndicator", "false"), ("string", "StartupSystem", ""), ("bool", "StartupOnGameList", "false")):
+		s = settings_set(s, kind, name, value)
+	fd = os.open(PRIV + "/es_settings.cfg", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+	with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(s)
+	write(PRIV + "/es_input.cfg", INPUT_CFG % (PAD_NAME, pad_guid()))
+	# only the chosen systems, each at its staging folder
+	known = systems_list()
+	root = ET.Element("systemList")
+	for sname in chosen:
+		el = known[sname][0]
+		copy = ET.fromstring(ET.tostring(el))
+		copy.find("path").text = os.path.join(STAGE, sname)
+		root.append(copy)
+	ET.indent(root, "\t")
+	ET.ElementTree(root).write(PRIV + "/es_systems.cfg", encoding="unicode", xml_declaration=True)
+	# ROCKNIX's system.cfg (its menus read and write it): a copy, so a stray press can't change the owner's
+	if os.path.isdir(SYSCONF):
+		for n in os.listdir(SYSCONF):
+			p = os.path.join(SYSCONF, n)
+			if os.path.isfile(p): shutil.copy2(p, PRIV + "/sysconf/" + n)
+
+def stage_games(chosen):
+	shutil.rmtree(STAGE, ignore_errors=True)
+	known = systems_list()
+	for sname, rels in chosen.items():
+		folder = known[sname][1]
+		for rel in rels:
+			dst = os.path.join(STAGE, sname, rel)
+			os.makedirs(os.path.dirname(dst), exist_ok=True)
+			os.symlink(os.path.join(folder, rel), dst)
+
+# ---- the virtual pad -----------------------------------------------------------------------------------------------
+EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+BTN = {"a": 0x130, "b": 0x131, "x": 0x133, "y": 0x134, "select": 0x13a, "start": 0x13b}
+HAT = {"up": (0x11, -1), "down": (0x11, 1), "left": (0x10, -1), "right": (0x10, 1)}	# ABS_HAT0Y / ABS_HAT0X
+
+class Pad:
+	def __init__(self):
+		self.file = None
+		if PAD.startswith("file:"):
+			self.file = PAD[5:]
+			open(self.file, "w").close()
+			return
+		import fcntl
+		self.fd = os.open(PAD, os.O_WRONLY | os.O_NONBLOCK)
+		UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT, UI_DEV_CREATE = 0x40045564, 0x40045565, 0x40045567, 0x5501
+		for ev in (EV_KEY, EV_ABS): fcntl.ioctl(self.fd, UI_SET_EVBIT, ev)
+		for code in BTN.values(): fcntl.ioctl(self.fd, UI_SET_KEYBIT, code)
+		for code in (0x10, 0x11): fcntl.ioctl(self.fd, UI_SET_ABSBIT, code)
+		absmax, absmin = [0] * 64, [0] * 64
+		absmax[0x10] = absmax[0x11] = 1
+		absmin[0x10] = absmin[0x11] = -1
+		# struct uinput_user_dev: name[80], input_id (4 x u16), ff_effects_max, absmax/absmin/absfuzz/absflat[64]
+		dev = PAD_NAME.encode().ljust(80, b"\0") + struct.pack("<HHHHi", 0x03, PAD_VENDOR, PAD_PRODUCT, 1, 0)
+		dev += struct.pack("<64i", *absmax) + struct.pack("<64i", *absmin) + struct.pack("<64i", *([0] * 64)) + struct.pack("<64i", *([0] * 64))
+		os.write(self.fd, dev)
+		fcntl.ioctl(self.fd, UI_DEV_CREATE)
+		time.sleep(1)
+
+	def _ev(self, t, c, v):
+		os.write(self.fd, struct.pack("llHHi", 0, 0, t, c, v))
+
+	def press(self, key):
+		if self.file:
+			with open(self.file, "a") as f: f.write(key + "\n")
+			time.sleep(0.05)
+			return
+		if key in BTN: code, on, off, t = BTN[key], 1, 0, EV_KEY
+		else: (code, on), off, t = HAT[key], 0, EV_ABS
+		self._ev(t, code, on); self._ev(EV_SYN, 0, 0)
+		time.sleep(0.12)
+		self._ev(t, code, off); self._ev(EV_SYN, 0, 0)
+		time.sleep(0.35)
+
+	def close(self):
+		if self.file: return
+		try:
+			import fcntl
+			fcntl.ioctl(self.fd, 0x5502)	# UI_DEV_DESTROY
+			os.close(self.fd)
+		except OSError: pass
+
+# ---- EmulationStation -----------------------------------------------------------------------------------------------
+def md5(path):
+	import hashlib
+	h = hashlib.md5()
+	with open(path, "rb") as f:
+		for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+	return h.hexdigest()
+
+def key_sequence():
+	"""the presses for this EmulationStation build, or None (a build not looked at: never pressed blind)"""
+	try: m = md5(os.path.realpath(ESBIN))
+	except OSError: return None
+	try:
+		with open(KEYS) as f:
+			for ln in f:
+				w = ln.split("#", 1)[0].split()
+				if len(w) > 1 and w[0] == m: return w[1:]
+	except OSError: pass
+	return None
+
+def http(path, timeout=2):
+	with urllib.request.urlopen(HTTP + path, timeout=timeout) as r: return r.read()
+
+def es_start():
+	shutil.rmtree(LOGDIR, ignore_errors=True)
+	os.makedirs(LOGDIR)
+	env = dict(os.environ, SDL_VIDEODRIVER=os.environ.get("BANANA_ES_VIDEO", "offscreen"), SDL_AUDIODRIVER="dummy", HOME="/storage",
+		SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x%04x/0x%04x" % (PAD_VENDOR, PAD_PRODUCT), SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
+		BANANA_ES_PRIVATE=PRIV)
+	if env["SDL_VIDEODRIVER"] == "offscreen": env.pop("WAYLAND_DISPLAY", None)
+	args = [ESBIN, "--log-path", LOGDIR, "--no-splash", "--debug"]
+	if os.environ.get("BANANA_ES_NS", "1") == "0":
+		cmd = args
+	else:
+		cmd = ["unshare", "-m", "--propagation", "private", "/bin/sh", "-c",
+			'mount --bind "$1" "$2" && mount --bind "$3" "$4" && shift 4 && exec "$@"', "es-scrape",
+			PRIV, ESCFG, PRIV + "/sysconf", SYSCONF] + args
+	return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+def log_lines():
+	for n in ("es_log.txt", "es_log.log"):
+		p = os.path.join(LOGDIR, n)
+		if os.path.exists(p):
+			with open(p, errors="replace") as f: return f.read().splitlines()
+	return []
+
+FATAL = {"401": "badlogin", "403": "badlogin", "426": "server", "430": "quota", "429": "quota"}
+
+# ---- what it fetched into the real folders ---------------------------------------------------------------------------
+MEDIA_TAGS = ("image", "thumbnail", "marquee", "video", "fanart", "boxback", "titleshot", "wheel", "manual", "map", "bezel", "cartridge", "boxart", "mix")
+
+def merge_into(real_folder, entries, replace, moved_media=None):
+	"""entries: [(rel path, <game> element with paths relative to real_folder)]; returns the paths written"""
+	gl = os.path.join(real_folder, "gamelist.xml")
+	try:
+		tree = ET.parse(gl)
+		root = tree.getroot()
+	except (OSError, ET.ParseError):
+		root = ET.Element("gameList")
+	if os.path.exists(gl):
+		bak = gl + ".bak-scrape-" + time.strftime("%Y%m%d", time.localtime(now()))
+		if not os.path.exists(bak): shutil.copy2(gl, bak)
+	have = {}
+	for g in root.findall("game"):
+		p = (g.findtext("path") or "").strip()
+		have[p[2:] if p.startswith("./") else p] = g
+	done = []
+	for rel, new in entries:
+		old = have.get(rel)
+		if old is None:
+			old = ET.SubElement(root, "game")
+			ET.SubElement(old, "path").text = "./" + rel
+			have[rel] = old
+		for child in list(new):
+			if child.tag == "path": continue
+			if child.tag == "scrap":	# (one per scraper: the same scraper's replaced)
+				for o in old.findall("scrap"):
+					if o.get("name") == child.get("name"): old.remove(o)
+				old.append(child)
+				continue
+			cur = old.find(child.tag)
+			if cur is None: old.append(child)
+			elif replace or not (cur.text or "").strip() or (child.tag in MEDIA_TAGS and not has_file(real_folder, cur.text or "")):
+				old.remove(cur); old.append(child)
+		done.append(rel)
+	ET.indent(root, "\t")
+	tmp = gl + ".tmp"
+	ET.ElementTree(root).write(tmp, encoding="unicode", xml_declaration=True)
+	os.replace(tmp, gl)
+	return done
+
+def scraped_entries(stage_folder, recovery_dir):
+	"""rel -> <game> of what EmulationStation saved (its gamelist.xml in the staging folder) and kept in recovery"""
+	out = gamelist_entries(os.path.join(stage_folder, "gamelist.xml"))
+	if recovery_dir and os.path.isdir(recovery_dir):
+		for n in sorted(os.listdir(recovery_dir)):
+			if not n.endswith(".xml"): continue
+			for rel, g in gamelist_entries(os.path.join(recovery_dir, n)).items():
+				out.setdefault(rel, g)
+	return out
+
+def move_file(src, dst, replace):
+	if not os.path.isfile(src): return False
+	if os.path.exists(dst) and not replace: return False
+	os.makedirs(os.path.dirname(dst), exist_ok=True)
+	tmp = dst + ".part"
+	shutil.copyfile(src, tmp)
+	os.replace(tmp, dst)
+	os.unlink(src)
+	return True
+
+def harvest(chosen, replace):
+	known = systems_list()
+	res = {"found": 0, "notfound": 0, "covers": 0, "videos": 0, "descs": 0}
+	rows = []
+	for sname, rels in chosen.items():
+		folder, stage = known[sname][1], os.path.join(STAGE, sname)
+		got = scraped_entries(stage, os.path.join(PRIV, "recovery", sname))
+		entries = []
+		for rel in rels:
+			g = got.get(rel)
+			found = g is not None and any(s.get("name") for s in g.findall("scrap")) and (g.findtext("name") or g.find("thumbnail") is not None or g.find("image") is not None)
+			what = []
+			if g is not None and found:
+				for tag in MEDIA_TAGS:
+					for el in g.findall(tag):
+						p = (el.text or "").strip()
+						if not p: continue
+						src = p if p.startswith("/") else os.path.join(stage, p[2:] if p.startswith("./") else p)
+						relp = os.path.relpath(src, stage)
+						if relp.startswith(".."): continue
+						moved = move_file(src, os.path.join(folder, relp), replace)
+						el.text = "./" + relp
+						if moved and tag == "thumbnail": res["covers"] += 1; what.append("cover")
+						if moved and tag == "video": res["videos"] += 1; what.append("video")
+				if (g.findtext("desc") or "").strip(): res["descs"] += 1
+				entries.append((rel, g))
+				res["found"] += 1
+			else:
+				res["notfound"] += 1
+			name = (g.findtext("name") if g is not None else None) or os.path.splitext(os.path.basename(rel))[0]
+			rows.append("%s\t%s\t%s\t%s" % ("found" if found else "notfound", sname, name, ", ".join(what)))
+		if entries: merge_into(folder, entries, replace)
+	return res, rows
+
+# ---- the run -----------------------------------------------------------------------------------------------------------
+stop_asked = False
+
+def on_term(signum, frame):
+	global stop_asked
+	stop_asked = True
+
+def run(opts):
+	chosen = pick(opts["systems"], opts["games"], opts["videos"])
+	total = sum(len(v) for v in chosen.values())
+	for p in (GAMES, RESULT):
+		try: os.unlink(p)
+		except OSError: pass
+	if not user_of(settings_read(ESCFG + "/es_settings.cfg")): status("error account"); return 1
+	if total == 0: status("error no-games"); return 1
+	seq = key_sequence()
+	if seq is None: status("error unknown-es"); return 1
+	try:
+		http("/isIdle", timeout=1)
+		status("error busy"); return 1	# (an EmulationStation answers already: never two)
+	except Exception: pass
+	status("running 0 %d %s|" % (total, next(iter(chosen))))
+	stage_config(chosen, opts)
+	stage_games(chosen)
+	pad = Pad()
+	es = es_start()
+	code = 0
+	try:
+		code = drive(es, pad, seq, chosen, total)
+	finally:
+		pad.close()
+		try: http("/quit", timeout=3)
+		except Exception: pass
+		for _ in range(60):
+			if es.poll() is not None: break
+			time.sleep(0.5)
+		if es.poll() is None:
+			try: os.killpg(es.pid, signal.SIGTERM)
+			except OSError: pass
+			try: es.wait(10)
+			except subprocess.TimeoutExpired: os.killpg(es.pid, signal.SIGKILL)
+	res, rows = harvest(chosen, opts["replace"])
+	write(GAMES, "\n".join(rows) + "\n")
+	write(RESULT, "".join("%s=%d\n" % kv for kv in res.items()) + "total=%d\n" % total)
+	shutil.rmtree(STAGE, ignore_errors=True)
+	shutil.rmtree(PRIV, ignore_errors=True)
+	if code == 0: status("done %d %d" % (res["found"], total))
+	return code
+
+def drive(es, pad, seq, chosen, total):
+	# up: its web API answers once the systems are loaded
+	t0 = time.time()
+	while True:
+		if es.poll() is not None: status("error es-failed"); return 1
+		try:
+			http("/systems")
+			break
+		except Exception: pass
+		if time.time() - t0 > 90 or stop_asked: status("error es-failed"); return 1
+		time.sleep(0.5)
+	time.sleep(1.5)
+	for k in seq: pad.press(k)
+	# started? its log names the first game within START_WAIT seconds
+	t0 = time.time()
+	started = False
+	done_n, current, fatal = 0, "", None
+	while True:
+		lines = log_lines()
+		names = [ln.split("ProcessNextGame : ", 1)[1] for ln in lines if "ProcessNextGame : " in ln]
+		for ln in lines:
+			m = re.search(r"SearchResponse : (\d+)", ln)
+			if m and m.group(1) in FATAL: fatal = FATAL[m.group(1)]
+			if "Could not resolve host" in ln or "Couldn't resolve host" in ln: fatal = fatal or "network"
+		if names: started = True
+		finished = any("ThreadedScraper::finished" in ln for ln in lines)
+		if fatal: status("error " + fatal); return 1
+		if started:
+			done_n = max(0, len(names) - 1) if not finished else len(names)
+			current = names[-1] if names else ""
+			status("running %d %d %s|%s" % (min(done_n, total), total, sys_of(chosen, current), current))
+			write(GAMES, "".join("fetching\t\t%s\t\n" % n for n in names[-1:]) + "".join("done\t\t%s\t\n" % n for n in reversed(names[:-1][-12:])))
+			if finished: return 0
+		elif time.time() - t0 > START_WAIT:
+			status("error didnt-start"); return 1
+		if stop_asked: return 0
+		if es.poll() is not None:
+			if started: return 0
+			status("error es-failed"); return 1
+		time.sleep(0.5)
+
+def probe(opts):
+	"""for a new EmulationStation build's presses (es-scrape-keys.conf): EmulationStation as run would start it, then the
+	key names appended to es-scrape-probe.cmd pressed one by one ("quit" ends it; what it fetched is harvested as run's).
+	BANANA_ES_VIDEO=wayland with a headless compositor's WAYLAND_DISPLAY shows its screens to grim"""
+	chosen = pick(opts["systems"], opts["games"], opts["videos"])
+	if not chosen: status("error no-games"); return 1
+	cmdf = RUN + "/es-scrape-probe.cmd"
+	write(cmdf, "")
+	stage_config(chosen, opts)
+	stage_games(chosen)
+	pad = Pad()
+	es = es_start()
+	status("probe starting")
+	try:
+		t0 = time.time()
+		while True:
+			try: http("/systems"); break
+			except Exception: pass
+			if es.poll() is not None or time.time() - t0 > 90: status("error es-failed"); return 1
+			time.sleep(0.5)
+		status("probe up")
+		at = 0
+		while es.poll() is None:
+			with open(cmdf) as f: lines = f.read().split("\n")
+			new, at = lines[at:-1], len(lines) - 1
+			for k in new:
+				k = k.strip()
+				if k == "quit": raise StopIteration
+				if k in BTN or k in HAT: pad.press(k); status("probe pressed " + k)
+			time.sleep(0.2)
+	except StopIteration: pass
+	finally:
+		pad.close()
+		try: http("/quit", timeout=3)
+		except Exception: pass
+		for _ in range(60):
+			if es.poll() is not None: break
+			time.sleep(0.5)
+		if es.poll() is None:
+			try: os.killpg(es.pid, signal.SIGKILL)
+			except OSError: pass
+	res, rows = harvest(chosen, opts["replace"])
+	write(GAMES, "\n".join(rows) + "\n")
+	write(RESULT, "".join("%s=%d\n" % kv for kv in res.items()))
+	status("probe done")
+	return 0
+
+def sys_of(chosen, name):
+	for s, rels in chosen.items():
+		for r in rels:
+			if os.path.splitext(os.path.basename(r))[0] == name: return s
+	return next(iter(chosen)) if chosen else ""
+
+# ---- the account (ROCKNIX's: EmulationStation's settings) ------------------------------------------------------------
+def user_of(text): return settings_get(text, "ScreenScraperUser") if settings_get(text, "ScreenScraperPass") else ""
+
+def account_set(user, password):
+	p = ESCFG + "/es_settings.cfg"
+	s = settings_read(p)
+	s = settings_set(s, "string", "ScreenScraperUser", user)
+	s = settings_set(s, "string", "ScreenScraperPass", password)
+	tmp = p + ".tmp"
+	fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+	with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(s)
+	os.replace(tmp, p)
+
+def parse_opts(argv):
+	o = {"systems": [], "games": "missing", "videos": True, "box": "2d", "replace": False}
+	i = 0
+	while i < len(argv):
+		a, v = argv[i], argv[i + 1] if i + 1 < len(argv) else ""
+		if a == "--systems": o["systems"] = [s for s in v.split(",") if s]
+		elif a == "--games": o["games"] = v
+		elif a == "--videos": o["videos"] = v == "on"
+		elif a == "--box": o["box"] = v if v in ("2d", "3d", "mix") else "2d"
+		elif a == "--replace": o["replace"] = v == "on"
+		else: raise SystemExit("rocknix-scrape-pilot: unknown option " + a)
+		i += 2
+	return o
+
+def main(argv):
+	if not argv: print(__doc__ or "see the file's head"); return 2
+	cmd = argv[0]
+	if cmd == "run": os.makedirs(RUN, exist_ok=True)
+	if cmd == "run":
+		signal.signal(signal.SIGTERM, on_term)
+		signal.signal(signal.SIGINT, on_term)
+		try: return run(parse_opts(argv[1:]))
+		except Exception as e:
+			status("error es-failed")
+			print("rocknix-scrape-pilot: %s" % e, file=sys.stderr)
+			shutil.rmtree(PRIV, ignore_errors=True)
+			return 1
+	if cmd == "probe":
+		os.makedirs(RUN, exist_ok=True)
+		try: return probe(parse_opts(argv[1:]))
+		finally:
+			if os.environ.get("BANANA_ES_KEEP") != "1":
+				shutil.rmtree(STAGE, ignore_errors=True)
+				shutil.rmtree(PRIV, ignore_errors=True)
+	if cmd == "known":	# this EmulationStation build's presses are known: the page's way can run
+		print("yes" if key_sequence() else "no")
+		return 0
+	if cmd == "systems":	# the systems with games: name TAB full name TAB games TAB with no cover or video
+		for name, (el, folder, exts) in systems_list().items():
+			if not os.path.isdir(folder): continue
+			gl = gamelist_entries(os.path.join(folder, "gamelist.xml"))
+			roms = roms_of(folder, exts)
+			if not roms: continue
+			miss = sum(1 for r in roms if missing_art(folder, r, gl.get(r), True))
+			print("%s\t%s\t%d\t%d" % (name, (el.findtext("fullname") or name).strip(), len(roms), miss))
+		return 0
+	if cmd == "count":
+		o = parse_opts(argv[1:])
+		print(sum(len(v) for v in pick(o["systems"], o["games"], o["videos"]).values()))
+		return 0
+	if cmd == "merge" and len(argv) >= 3:
+		src, folder = argv[1], argv[2]
+		replace = len(argv) > 4 and argv[3] == "--replace" and argv[4] == "on"
+		got = scraped_entries("/nonexistent", src) if os.path.isdir(src) else gamelist_entries(src)
+		roms = set(os.listdir(folder))
+		entries = [(rel, g) for rel, g in sorted(got.items()) if rel.split("/")[0] in roms]
+		done = merge_into(folder, entries, replace)
+		print("merged %d of %d" % (len(done), len(got)))
+		return 0
+	if cmd == "account":
+		u = user_of(settings_read(ESCFG + "/es_settings.cfg"))
+		print("user " + u if u else "none")
+		return 0
+	if cmd == "account-set":
+		lines = sys.stdin.read().split("\n")
+		if len(lines) < 2 or not lines[0].strip() or not lines[1]: print("rocknix-scrape-pilot: user and password needed", file=sys.stderr); return 1
+		account_set(lines[0].strip(), lines[1])
+		return 0
+	print("rocknix-scrape-pilot: unknown command " + cmd, file=sys.stderr)
+	return 2
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

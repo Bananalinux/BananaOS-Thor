@@ -348,12 +348,18 @@ static void view_place(struct view *v) {
 	}
 }
 
+static void layer_arrange(struct layer *ly);
+
+// after an output came, went or changed: every window and layer surface where it belongs
 static void arrange_all(struct server *s) {
 	struct view *v;
 	wl_list_for_each(v, &s->views, link) {
 		view_configure(v);
 		if (v->xdg) view_place(v);
 	}
+	struct layer *ly;
+	wl_list_for_each(ly, &s->layers, link)
+		if (ly->ls->initialized) layer_arrange(ly);
 }
 
 /* ---- keyboard focus: the most recently shown window, a window on the bottom panel not over one on the top ---- */
@@ -1458,7 +1464,8 @@ int main(int argc, char **argv) {
 
 	wl_display_run(s.display);
 
-	// the program is gone (or never came): the keyboard and the clients with it
+	// the program is gone (or never came): the keyboard and the clients with it, then everything in the order it
+	// depends on (our listeners first: wlroots checks that none is left on what it destroys)
 	if (s.helper > 0) kill(-s.helper, SIGTERM);
 	if (s.child > 0) say("ending with the program still running (%d)", (int)s.child);
 #if WLR_HAS_XWAYLAND
@@ -1469,13 +1476,28 @@ int main(int argc, char **argv) {
 	}
 #endif
 	wl_display_destroy_clients(s.display);
-	wl_list_remove(&s.new_output.link);
-	wl_list_remove(&s.new_input.link);
-	wlr_backend_destroy(s.backend);
+	struct wl_listener *ls[] = {&s.new_output, &s.new_input, &s.new_xdg_toplevel, &s.new_xdg_popup, &s.new_layer_surface,
+		&s.new_vkbd, &s.new_deco, &s.cursor_motion, &s.cursor_motion_absolute, &s.cursor_button, &s.cursor_axis,
+		&s.cursor_frame, &s.touch_down, &s.touch_up, &s.touch_motion, &s.touch_cancel, &s.touch_frame};
+	for (size_t i = 0; i < sizeof ls / sizeof *ls; i++)
+		wl_list_remove(&ls[i]->link);
+	struct output *otmp;
+	wl_list_for_each_safe(o, otmp, &s.outputs, link) {
+		wl_list_remove(&o->frame.link);
+		wl_list_remove(&o->request_state.link);
+		wl_list_remove(&o->destroy.link);
+		free(o);
+	}
+	struct device *d, *dtmp;
+	wl_list_for_each_safe(d, dtmp, &s.devices, link) {
+		wl_list_remove(&d->destroy.link);
+		free(d);
+	}
 	wlr_scene_node_destroy(&s.scene->tree.node);
 	wlr_cursor_destroy(s.cursor);
 	wlr_allocator_destroy(s.allocator);
 	wlr_renderer_destroy(s.renderer);
+	wlr_backend_destroy(s.backend);
 	wl_display_destroy(s.display);
 	return s.status;
 }

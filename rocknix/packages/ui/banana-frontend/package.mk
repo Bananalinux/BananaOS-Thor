@@ -57,6 +57,8 @@ makeinstall_target() {
       ${INSTALL}/usr/share/banana/apps/activity/Activity.app ${INSTALL}/usr/share/banana/apps/discord/Discord.app
   mkdir -p ${INSTALL}/usr/share/banana/rocknix
     cp ${PKG_DIR}/sources/es-systems-to-banana.py ${PKG_DIR}/sources/hw.conf ${PKG_DIR}/sources/hw-*.conf ${INSTALL}/usr/share/banana/rocknix/
+  # the Thor button in Steam (Steam.sh starts it: tools/rocknix-banana.sh copies it from rocknix/sideload)
+    cp ${PKG_DIR}/sources/steam-thorbtn.py ${INSTALL}/usr/share/banana/rocknix/
   # sshd's settings in front of ROCKNIX's (system.d/sshd@.service.d/banana.conf): keys only, a password on the USB
   # network alone
     cp ${PKG_DIR}/sources/sshd_config ${INSTALL}/usr/share/banana/rocknix/

@@ -288,10 +288,13 @@ done
 # sign-ins got the owner's account flagged)
 [ -e "$P/sources/libexec/steam" ] && bad "the installer copied the steam tool"
 for f in bin/banana-perf themes/thor-oled.json themes/thor-white.json themes/thor-purple.json themes/thor-rainbow.json themes/thor-oled companions \
-         rocknix-device rocknix-frontend hw.conf hw-thor.conf; do
+         rocknix-device rocknix-frontend hw.conf hw-thor.conf steam-thorbtn.py; do
     [ -e "$P/sources/$f" ] || bad "no sources/$f in the package"
 done
 [ -f "$P/system.d/essway.service.d/banana.conf" ] || bad "no essway drop-in"
+# EXT-06: the image ships the Thor button's helper for Steam, and Steam.sh falls back to the image's copy
+grep -q 'sources/steam-thorbtn.py .*/usr/share/banana/rocknix/' "$P/package.mk" || bad "EXT-06: package.mk doesn't install steam-thorbtn.py"
+grep -q '/usr/share/banana/rocknix/steam-thorbtn.py' "$S/start_banana.sh" || bad "EXT-06: Steam.sh has no image copy of steam-thorbtn.py to fall back to"
 # NET-03: ROCKNIX's sshd with BananaOS's settings in front: keys only, a password on ROCKNIX's USB network alone
 grep -q '^ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config ' "$P/system.d/sshd@.service.d/banana.conf" 2>/dev/null ||
     bad "NET-03: no sshd drop-in with BananaOS's sshd_config"

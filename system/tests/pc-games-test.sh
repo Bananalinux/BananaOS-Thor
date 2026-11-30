@@ -96,7 +96,7 @@ export BANANA_PROC="$T/proc"
 grep -q "big.exe \[dxgi.maxDeviceMemory=2048;dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048\] \[\] \[\]" "$T/log" || bad "mem auto: $(cat "$T/log")"
 sh "$P" set "$T/roms/Big Game.pc" mem tight || bad "mem isn't a setting"
 : > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
-grep -q "^box64 .*pc-memory exec-ksm $T/box64 .*big.exe\|^box64 .*big.exe \[dxgi.maxDeviceMemory=1280;.*;dxvk.trackPipelineLifetime=True\] \[0.5\] \[1\]" "$T/log" || bad "mem tight: $(cat "$T/log")"
+grep -q "^box64 .*big.exe \[dxgi.maxDeviceMemory=1280;.*;dxvk.trackPipelineLifetime=True\] \[0.5\] \[1\]" "$T/log" || bad "mem tight: $(cat "$T/log")"
 grep -q "mem tight, ksm, video memory 1280 MB" "$T/data/logs/pc-games.log" || bad "mem tight: the log: $(tail -n 2 "$T/data/logs/pc-games.log")"
 sh "$P" set "$T/roms/Big Game.pc" ksm off; : > "$T/data/logs/pc-games.log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
 grep -q "ksm" "$T/data/logs/pc-games.log" && bad "ksm = off still merged: $(cat "$T/data/logs/pc-games.log")"

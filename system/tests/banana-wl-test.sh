@@ -191,6 +191,63 @@ else
     echo "banana-wl: --x11 not tested (no Xwayland, xmessage or xwininfo)"
 fi
 
+# WL-06: run-wayland killed outright (SIGKILL, the OOM killer): banana-wl takes it as a Quit, the program is told to
+# end and the compositor follows it; neither is left holding the panels
+printf '#!/bin/sh\necho $$ > "%s/orphan.pid"\nexec sleep 60\n' "$T" > "$T/orphan"; chmod +x "$T/orphan"
+rm -f "$T/orphan.pid"
+run -- "$T/orphan" >/dev/null 2>&1 & P=$!
+i=0; while [ ! -s "$T/orphan.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+kill -KILL $P; wait $P 2>/dev/null
+sleep 1.5
+OP=$(cat "$T/orphan.pid" 2>/dev/null)
+[ -n "$OP" ] || bad "the program for the killed run-wayland didn't start"
+[ -n "$OP" ] && kill -0 "$OP" 2>/dev/null && { bad "the program outlived a killed run-wayland"; kill "$OP"; }
+grep -q 'passed on to the program' "$LOG" || bad "banana-wl wasn't told run-wayland was killed: $(tail -n 3 "$LOG" | tr '\n' '|')"
+gone "a killed run-wayland"
+for p in $(pgrep -f "$BWL"); do kill "$p"; done
+
+# WL-07: a banana-wl that can't come up says so with status 125 (the program never started), and run-wayland tries
+# sway where the image has it (a stand-in here, which says it ran and gives the program's status)
+printf '#!/bin/sh\necho "sway $*" > "%s/sway.ran"\necho 5 > "%s/run/wl/status"\n' "$T" "$T" > "$T/sway"; chmod +x "$T/sway"
+nostart() {
+    rm -f "$LOG" "$T/early"
+    env BANANA_WL="$BWL" BANANA_SWAY="$1" BANANA_RUN="$T/run" BANANA_DATA="$T/data" BANANA_HW_CONF=/nonexistent \
+        BANANA_WL_OUTPUTS="HEADLESS-1 HEADLESS-2" WLR_BACKENDS=bogus LIBSEAT_BACKEND=noop sh "$W" -- "$T/never" > "$T/out" 2>&1
+}
+nostart "$T/sway"; rc=$?
+[ $rc = 5 ] || bad "banana-wl not coming up, with sway there: status $rc (want sway's run, 5)"
+[ -f "$T/sway.ran" ] || bad "banana-wl not coming up: sway wasn't tried"
+grep -q "banana-wl didn't come up (125): sway" "$LOG" || bad "the fallback to sway isn't logged: $(grep run-wayland "$LOG" | tr '\n' '|')"
+grep -q "the compositor didn't come up" "$LOG" || bad "banana-wl didn't say why it didn't come up"
+nostart /nonexistent; rc=$?
+[ $rc = 125 ] || bad "banana-wl not coming up, no sway: status $rc (want 125)"
+[ -e "$T/early" ] && bad "the program was started by a banana-wl that didn't come up"
+
+# WL-08: what the program leaves running in its process group (a launcher script's background helper) is sent
+# SIGTERM when it ends, not left running without a display
+printf '#!/bin/sh\nsleep 60 &\necho $! > "%s/left.pid"\nexec "%s" leftover\n' "$T" "$PR" > "$T/leaves"; chmod +x "$T/leaves"
+run -- "$T/leaves" > "$T/out" 2>&1
+has "window leftover 1080x1920 fullscreen=1 output=HEADLESS-1" "the program that leaves a helper"
+sleep 0.3
+LP=$(cat "$T/left.pid" 2>/dev/null)
+[ -n "$LP" ] && kill -0 "$LP" 2>/dev/null && { bad "the program's background helper outlived it"; kill "$LP"; }
+grep -q 'what the program left running was sent SIGTERM' "$LOG" || bad "the leftover helper isn't logged"
+gone "a program's leftover helper"
+
+# WL-09: one panel (--keep-bottom) with the on-screen keyboard on it: the window ends above the keyboard's exclusive
+# zone (a stand-in keyboard: a layer surface 300 high, as wvkbd -L 300); with both panels the keyboard is on the bottom
+# one and the window has all of the top one
+mkdir -p "$T/kbin"
+printf '#!/bin/sh\nexec "%s" --layer 300\n' "$PR" > "$T/kbin/wvkbd-mobintl"; chmod +x "$T/kbin/wvkbd-mobintl"
+echo 'HW_WL_ROTATE=90' > "$T/hw.conf"
+PATH=$T/kbin:$PATH HWCONF=$T/hw.conf run --keyboard --keep-bottom -- "$T/prog4" > "$T/out" 2>&1
+has "layer 1920x300 output=HEADLESS-1" "the keyboard on the one panel"
+has "window page 1920x780 fullscreen=1 output=HEADLESS-1" "the page above the keyboard on one panel"
+PATH=$T/kbin:$PATH HWCONF=$T/hw.conf run --keyboard -- "$T/prog4" > "$T/out" 2>&1
+has "layer 1240x300 output=HEADLESS-2" "the keyboard on the bottom panel"
+has "window page 1920x1080 fullscreen=1 output=HEADLESS-1" "the page with the keyboard on the other panel"
+gone "the keyboard's exclusive zone"
+
 # no compositor at all: said, status 127
 BANANA_WL=/nonexistent BANANA_SWAY=/nonexistent BANANA_RUN="$T/run" BANANA_DATA="$T/data" sh "$W" -- true 2>/dev/null; rc=$?
 [ $rc = 127 ] || bad "with no compositor the status was $rc (want 127)"

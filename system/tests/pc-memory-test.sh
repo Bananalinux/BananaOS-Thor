@@ -128,5 +128,17 @@ check "$([ "$before" = "$after" ] && echo same)" same "on and off change nothing
 check "$(cat "$T/services")" "" "no service stopped"
 run nonsense 2>/dev/null; check $? 2 "an unknown step is refused"
 
+echo "run-pc: the memory mode around a game"
+RP=$PWD/system/rootfs/usr/libexec/banana/run-pc
+mkdir -p "$T/rp"; : > "$T/rp.log"
+for x in pc-memory pc-games run-wayland; do printf '#!/bin/sh\necho "%s $*" >> "%s/rp.log"\n' "$x" "$T" > "$T/rp/$x"; chmod +x "$T/rp/$x"; done
+printf '#!/bin/sh\necho "run-wayland $*" >> "%s/rp.log"\nexit 3\n' "$T" > "$T/rp/run-wayland"
+printf 'exe = Big/big.exe\nmem = tight\n' > "$T/Big Game.pc"; echo 'HW_NAME=x' > "$T/rp.conf"
+BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" sh "$RP" "$T/Big Game.pc"; rc=$?
+check "$rc $(tr '\n' '|' < "$T/rp.log")" "3 pc-memory on Big Game ksm|run-wayland --keep-bottom -- $T/rp/pc-games run $T/Big Game.pc|pc-memory off 3|pc-games umount|" "on (merging for tight), the game, off with its exit status"
+printf 'exe = banana:setup\n' > "$T/Setup.pc"; : > "$T/rp.log"
+BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" sh "$RP" "$T/Setup.pc"
+grep -q 'pc-memory' "$T/rp.log"; check $? 1 "not around the setup"
+
 echo "pc-memory: $passed passed, $failed failed"
 [ "$failed" = 0 ]

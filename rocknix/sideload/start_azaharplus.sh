@@ -42,6 +42,9 @@ unset EMUPERF
 CORES=$(get_setting "cores" "${PLATFORM}" "${GAME}")
 [ "${CORES}" = "little" ] && EMUPERF="${SLOW_CORES}"
 [ "${CORES}" = "big" ] && EMUPERF="${FAST_CORES}"
+# "prepare shaders before start" (es_features-extra.cfg): AzaharPlus waits at load until the game's cached shaders and
+# pipelines are built (patch 0009)
+[ "$(get_setting "prepare_shaders_before_start" "${PLATFORM}" "${GAME}")" = "on" ] && export BANANA_PREPARE_SHADERS=1
 case ${HW_DEVICE} in
     SM8550|SM8250) [[ "${DEVICE_HAS_DUAL_SCREEN}" = "true" ]] && export QT_QPA_PLATFORM=xcb ;;
 esac

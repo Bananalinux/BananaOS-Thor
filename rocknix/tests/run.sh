@@ -53,6 +53,7 @@ sh "$HERE/tests/osd.sh" || fail=1
 sh "$HERE/tests/options.sh" || fail=1
 sh "$HERE/tests/azaharplus-config.sh" || fail=1
 sh "$HERE/tests/azaharplus-install.sh" || fail=1
+sh "$HERE/tests/azaharplus-launch.sh" || fail=1
 bash -n "$HERE/sideload/start_azaharplus.sh" || { echo "FAIL rocknix: start_azaharplus.sh"; fail=1; }
 sh "$HERE/tests/register.sh" || fail=1
 sh "$HERE/tests/thor.sh" || fail=1

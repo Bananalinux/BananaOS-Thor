@@ -75,7 +75,7 @@ ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" rows gba - | grep '^emulator' | grep -q bo
 printf 'nds azaharplus azaharplus-sa default\n' > "$T/az.conf"
 AZX="$HERE/sideload/es_features-extra.cfg"
 azk() { ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$1" "$O" rows nds "$2" | cut -f1 | tr '\n' ' '; }
-want_az="emulator internal_resolution screen_layout secondary_display_layout enable_secondary_display swap_screens small_screen_position large_screen_proportion screen_gap aspect_ratio "
+want_az="emulator internal_resolution screen_layout secondary_display_layout enable_secondary_display swap_screens small_screen_position large_screen_proportion screen_gap aspect_ratio prepare_shaders_before_start "
 [ "$(azk "$AZX" e.nds)" = "$want_az" ] || bad "AzaharPlus rows: $(azk "$AZX" e.nds)"
 ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" rows nds e.nds | grep -q "^internal_resolution	Internal resolution	.*	Native (400x240)	1	" || bad "the resolution row's label or choices"
 ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" set nds - screen_layout hybrid

@@ -59,12 +59,13 @@ BR2_PACKAGE_HOST_GENIMAGE=y
 BR2_PACKAGE_HOST_DOSFSTOOLS=y
 BR2_PACKAGE_HOST_MTOOLS=y
 
-# firmware: the WCN7850's Wi-Fi and Bluetooth (linux-firmware; its Bluetooth files come by external.mk), the Adreno
-# 740's three files (thor-gpu-firmware: linux-firmware's Adreno option has none of them, only other chips'), and the
-# Thor's own: the audio DSP and compute DSP, the speaker amplifiers' tuning, the sound topology
-# (rocknix-extra-firmware, at a later commit than the one ROCKNIX pins: that one has no topology; the package says)
+# firmware: the WCN7850's Bluetooth (linux-firmware's files, by external.mk), the Adreno 740's three files
+# (thor-gpu-firmware: linux-firmware's Adreno option has none of them, only other chips'), and the Thor's own: the
+# audio DSP and compute DSP, the speaker amplifiers' tuning, the sound topology, and the WCN7850's Wi-Fi files with the
+# Thor's board calibration (rocknix-extra-firmware, at a later commit than the one ROCKNIX pins: that one has no
+# topology; the package says). Not linux-firmware's WCN7850 option: its ath12k files are the same paths, and whichever
+# package installed last won (BR-03)
 BR2_PACKAGE_LINUX_FIRMWARE=y
-BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_WCN7850=y
 BR2_PACKAGE_ROCKNIX_EXTRA_FIRMWARE=y
 BR2_PACKAGE_THOR_GPU_FIRMWARE=y
 # USB debugging's adb (usr/libexec/banana/usb-debug: the network and the serial console need nothing more)

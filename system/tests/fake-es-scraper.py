@@ -86,7 +86,7 @@ def scrape():
 			with open(os.path.join(rd, stem + ".xml"), "w") as f: f.write('<?xml version="1.0"?>\n<gameList>' + g + "</gameList>\n")
 			L("ThreadedScraper::importScrappedMetadata")
 			time.sleep(0.05)
-	L("ThreadedScraper::finished")
+	L("ThreadedScraper::finished")	# (a debug line: the pilot doesn't ask for those)
 
 started = False
 t0 = time.time()

@@ -90,7 +90,7 @@ pl() {
     env BANANA_ES_CONFIG="$T/p/escfg" BANANA_ES_BIN="$T/p/es" BANANA_ES_SYSTEMS="$T/p/escfg/es_systems.cfg" BANANA_ES_KEYS="${KEYS:-$T/p/keys.conf}" \
         BANANA_RUN="$T/p/run" BANANA_ES_STAGE="$T/p/stage" BANANA_ES_SYSCONF="$T/p/sysconf" BANANA_ES_NS=0 BANANA_ES_PAD="file:$T/p/pad" \
         BANANA_ES_HTTP="http://127.0.0.1:$port" FAKE_ES_PORT=$port FAKE_ES_STATE="$T/p/state" FAKE_ES_RECORD="$T/p/record" \
-        BANANA_ES_REFS="$T/p/refs" BANANA_ES_SWAY=none BANANA_ES_GRAB="python3 -I $FAKE --grab $T/p/state" BANANA_ES_STEP=0.15 \
+        BANANA_ES_REFS="$T/p/refs" BANANA_ES_SWAY=none BANANA_ES_GRAB="python3 -I $FAKE --grab $T/p/state" BANANA_ES_STEP=0.15 BANANA_ES_QUIET=0.6 \
         BANANA_ES_LOG="$T/p/es_log.txt" BANANA_GAME_PID="${GPID:-$T/p/none}" BANANA_PROC=none BANANA_ES_START_WAIT=4 BANANA_NOW=1764500000 python3 -I "$P" "$@"
 }
 st() { cat "$T/p/run/es-scrape.status" 2>/dev/null; }

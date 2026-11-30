@@ -145,8 +145,16 @@ menu's style, and every string goes through `lang::tr`.
   EmulationStation's own screen (the hand-over, approach A). The Fetch sub-page of mockup 1 became the two rows Cover and
   Videos. The progress (mockup 3) is the top panel's bar, count and current game on the Scrape now row (no per-game list
   on the bottom panel); the result (mockup 4) is the top panel's summary on that row and the Not found page.
-- `rocknix-scrape-pilot probe` is how a new EmulationStation build's presses are recorded (es-scrape-keys.conf), shown on
-  a separate headless sway (never the panels).
+- Not offscreen: EmulationStation runs on a sway of the pilot's own with a headless output (never the panels), so the
+  pilot can see it. Device spike 2 showed blind counting is not safe (the pad made before EmulationStation was opened
+  twice, every press counted twice). Now the pad is made once EmulationStation's web API answers, and each A is pressed
+  only when grim's picture of its menu box matches the screen recorded for that build (es-scrape-refs/<md5>-menu.pgm:
+  SCRAPER picked; -page.pgm: SCRAPE NOW picked). Same screen: difference 0.0, another row: 7.8 or more; threshold 3.0.
+  Never matched: B out, no A, "didn't start", the hand-over offered.
+- `rocknix-scrape-pilot probe` (with `grab <name>`) and `sig` record those screens for a new EmulationStation build.
+- EmulationStation runs without --debug: its debug lines carry the media URLs, with the account's login in them. The end
+  of a scrape is "every queued game answered, then a quiet log".
+- The pilot's pad is ignored by banana-ui by name (input.cpp inputSkipped); the pilot never runs while a game runs.
 
 ## Acceptance criteria (for the build, after approval)
 

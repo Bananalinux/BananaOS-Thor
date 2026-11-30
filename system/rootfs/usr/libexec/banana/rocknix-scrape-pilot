@@ -45,6 +45,7 @@ SYSCONF = os.environ.get("BANANA_ES_SYSCONF", "/storage/.config/system/configs")
 HTTP = os.environ.get("BANANA_ES_HTTP", "http://127.0.0.1:1234")
 PAD = os.environ.get("BANANA_ES_PAD", "/dev/uinput")
 START_WAIT = float(os.environ.get("BANANA_ES_START_WAIT", "20"))
+QUIET = float(os.environ.get("BANANA_ES_QUIET", "6"))	# seconds of a quiet log after the last game's answer: done
 STATUS, GAMES, RESULT = RUN + "/es-scrape.status", RUN + "/es-scrape.games", RUN + "/es-scrape.result"
 PRIV = RUN + "/es-scrape-cfg"		# the private config (tmpfs: the account in it never reaches the card)
 ESLOG = os.environ.get("BANANA_ES_LOG", "/var/log/es_log.txt")	# (ROCKNIX's build writes it there whatever --log-path says)
@@ -422,7 +423,7 @@ def es_start(screen):
 	env = dict(os.environ, SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy", HOME="/storage", **screen.env,
 		SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x%04x/0x%04x" % (PAD_VENDOR, PAD_PRODUCT), SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
 		BANANA_ES_PRIVATE=PRIV)
-	args = [ESBIN, "--no-splash", "--debug"]
+	args = [ESBIN, "--no-splash"]	# (never --debug: its debug lines carry the media URLs, the account's login in them)
 	if os.environ.get("BANANA_ES_NS", "1") == "0":
 		cmd = args
 	else:
@@ -631,6 +632,7 @@ def drive(es, pad, refs, screen, chosen, total):
 	t0 = time.time()
 	started = False
 	done_n, current, fatal = 0, "", None
+	last_len, quiet_since = -1, time.time()
 	while True:
 		lines = log_lines()
 		names = [ln.split("ProcessNextGame : ", 1)[1] for ln in lines if "ProcessNextGame : " in ln]
@@ -639,7 +641,11 @@ def drive(es, pad, refs, screen, chosen, total):
 			if m and m.group(1) in FATAL: fatal = FATAL[m.group(1)]
 			if "Could not resolve host" in ln or "Couldn't resolve host" in ln: fatal = fatal or "network"
 		if names: started = True
-		finished = any("ThreadedScraper::finished" in ln for ln in lines)
+		# finished: every game it queued answered (a SearchResponse each) and the log quiet since (the last one's
+		# pictures and video fetched and kept); its own "finished" line is a debug one, never asked for
+		answered = sum(1 for ln in lines if "SearchResponse : " in ln)
+		if len(lines) != last_len: last_len, quiet_since = len(lines), time.time()
+		finished = started and answered >= len(names) and len(names) >= total and time.time() - quiet_since > QUIET
 		if fatal: status("error " + fatal); return 1
 		if started:
 			done_n = max(0, len(names) - 1) if not finished else len(names)

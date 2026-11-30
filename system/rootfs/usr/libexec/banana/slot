@@ -1,27 +1,40 @@
 #!/bin/sh
 # banana-slot: which of the card's two root slots boots, and an update's first boots on trial. The boot partition
 # holds a kernel and device tree per slot (a/, b/) and the boot entries that name one: extlinux/extlinux.conf's
-# DEFAULT (U-Boot on the RG DS; OpenABL on the AYN Thor may read it) and, on the Thor's card,
-# loader/entries/banana.conf (a Boot Loader Specification entry) and a device-model copy of the device tree in
-# dtbs/ (OpenABL's menu). This script is the only one that writes them (update calls it).
+# DEFAULT (U-Boot on the RG DS; OpenABL's fallback on the AYN Thor) and, on the Thor's card,
+# loader/entries/banana.conf (a Boot Loader Specification entry, the one OpenABL v1.2 boots: its devicetree line wins
+# over OpenABL's device-model menu, so the copies in dtbs/ are left alone unless hw.conf says HW_SLOT_DTBS=yes;
+# docs/review/verify-06.md BR-01). This script is the only one that writes the entries (update calls it).
 #
 # A trial: update apply (and Previous version) don't make the new slot the default for good. They put it on trial:
-# /boot/banana-trial names it, the slot it came from and how many boots it has had. rcS (slot boot) counts each boot of
-# it; once the menu is up and stays up (banana-ui's "banana-ui: the menu" in /run/banana/boot-times, the same count
-# 10 s later) the trial ends and the slot is kept (slot confirm). A slot that doesn't get there: the menu not up in
-# 180 s restarts the handheld; the third boot of it goes back to the slot it came from, by itself. The bootloaders
-# can't count (TIMEOUT 0, no boot counter: docs/review/16-banana-slot.md), so a kernel that hangs before rcS still
-# needs panic= on its command line (added to every entry here) to come round again, and on the RG DS a boot counter
-# in U-Boot for one that never reaches rcS at all.
+# /boot/banana-trial names it, the slot it came from and how many failed boots it has had. rcS counts each boot of it
+# as early as it can (slot boot, right after /boot is mounted: a boot that hangs anywhere after that is counted), then
+# watches for its menu once the data partition is up (slot boot-late). Once the menu is up and stays up (banana-ui's
+# "banana-ui: the menu" in /run/banana/boot-times, the same count 10 s later), or the menu came up and the handheld is
+# then shut down cleanly (rcK: slot shutdown), the trial ends and the slot is kept (slot confirm). A boot that reached
+# the menu, or a clean shutdown before it, isn't counted (once a trial: a broken system whose user switches it off
+# every time still goes back). A slot that doesn't get there: no menu 180 s after the late half (or after
+# "banana-ui: panels open", once, when that comes later: a big library's scan) restarts the handheld; the third boot
+# of it goes back to the slot it came from, by itself. The bootloaders can't count (TIMEOUT 0, no boot counter:
+# docs/review/16-banana-slot.md), so a kernel that hangs before rcS still needs panic= on its command line (added to
+# every entry here) to come round again, and on the RG DS a boot counter in U-Boot for one that never reaches rcS.
 #   slot status              which slot runs, which is the default, the trial, what each slot holds
 #   slot set <a|b>           <a|b> the default for good (no trial; a trial running ends)
 #   slot trial <a|b>         <a|b> the default on trial (the running slot is never on trial: set instead)
 #   slot confirm             the running slot's trial ends: it is kept
 #   slot rollback            back to the slot the trial came from (no trial: the other slot), the default for good
-#   slot boot                rcS, once /boot is mounted: count this boot of a slot on trial, or go back
-#   slot watch               (started by slot boot) confirm once the menu is up, or restart when it never comes
+#   slot boot                rcS, once /boot is mounted, before udev and /data: count this boot of a slot on trial,
+#                            or go back (a restart straight from there); the running slot's VERSION put right
+#   slot boot-late           rcS, once /data is laid out: the early half's log lines written, its menu watched for
+#   slot watch               (started by boot-late) confirm once the menu is up, or restart when it never comes
+#   slot shutdown            rcK: a trial whose menu came up is kept; a boot shut down before its menu isn't counted
 # banana-trial is key=value lines (banana_trial=b, banana_from=a, banana_tries=1) so that U-Boot's "env import -t"
-# can read it too. Host tests point these elsewhere: BANANA_BOOT (/boot), BANANA_RUN, BANANA_DATA, BANANA_HW_CONF,
+# can read it too, after a banana_sum= line (a hash of the rest: a file the power cut half way is told from a whole
+# one). It is written in place, never renamed over (a rename over a file is two writes on FAT, and cut between them
+# both names hold the same clusters), and twice: banana-trial.bak first, then banana-trial; whichever write is cut, the
+# other file is whole. A file with no banana_sum (an older banana-slot's, U-Boot's, one written by hand) still reads.
+# Host tests point these elsewhere: BANANA_BOOT (/boot), BANANA_RUN, BANANA_DATA, BANANA_HW_CONF, BANANA_CMDLINE,
+# BANANA_VERSION_FILE (/etc/banana/version), BANANA_MOUNTS (/proc/mounts), BANANA_DATA_MNT (/data),
 # BANANA_SLOT_TRIES (failed boots before going back: 2), BANANA_SLOT_WAIT (s for the menu: 180), BANANA_SLOT_GRACE
 # (s the menu must stay up: 10), BANANA_SLOT_REBOOT (a command run instead of restarting: "<it> rollback|timeout").
 BOOT=${BANANA_BOOT:-/boot}
@@ -32,15 +45,29 @@ E=$BOOT/extlinux/extlinux.conf
 FB=$BOOT/extlinux/fallback.conf     # the slot a trial came from as DEFAULT: for a bootloader that can fall back
 L=$BOOT/loader/entries/banana.conf
 TF=$BOOT/banana-trial
+TB=$TF.bak
+RB=$BOOT/banana-rolled-back         # a rollback at boot, for the late half of the next one to log (no /data then)
 TRIES=${BANANA_SLOT_TRIES:-2}
 case $TRIES in ''|*[!0-9]*) TRIES=2 ;; esac
 WAIT=${BANANA_SLOT_WAIT:-180}
 GRACE=${BANANA_SLOT_GRACE:-10}
 MENU='banana-ui: the menu'
+PANELS='banana-ui: panels open'
+CMDLINE=${BANANA_CMDLINE:-/proc/cmdline}
+VERSION_FILE=${BANANA_VERSION_FILE:-/etc/banana/version}
+MOUNTS=${BANANA_MOUNTS:-/proc/mounts}
+DATAMNT=${BANANA_DATA_MNT:-/data}
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+NL='
+'
 die() { echo "slot: $*" >&2; boot_ro; exit 1; }
 other() { [ "$1" = a ] && echo b || echo a; }
-log() { mkdir -p $DATA/logs 2>/dev/null && echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $DATA/logs/updates.log; }
+# updates.log on the data partition; in rcS's early half (no /data yet) kept in /run, for the late half to write there
+EARLY=
+log() {
+    if [ -n "$EARLY" ]; then echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $RUN/slot-log
+    else mkdir -p $DATA/logs 2>/dev/null && echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $DATA/logs/updates.log; fi
+}
 # /boot writable for one command, read-only again after it. Under /run/banana/boot-rw.lock, which the panel tuner takes
 # too: on an update's first boot both write /boot (it tunes the new device tree), and one's remount,ro under the
 # other's write would fail it
@@ -53,27 +80,76 @@ boot_rw() {
 }
 boot_ro() { [ -n "$RW" ] || return 0; sync; mount -o remount,ro $BOOT 2>/dev/null; RW=; exec 7>&-; }
 hash_of() { sha256sum "$1" | cut -d' ' -f1; }
+sum_of() { sha256sum | cut -c1-16; }
 has_system() { [ -f "$BOOT/$1/Image" ]; }
 version_of() { _v=$(cat "$BOOT/$1/VERSION" 2>/dev/null); echo "${_v:-?}"; }
-default_slot() { sed -n 's/^DEFAULT *//p' $E 2>/dev/null | head -n 1; }
-# a trial: banana_* lines (U-Boot's env export may end the file with a NUL); T_SLOT empty when there is none
-kv() { tr -d '\000\r' < $TF 2>/dev/null | sed -n "s/^$1=//p" | head -n 1; }
-trial_read() {
-    T_SLOT=; T_FROM=; T_TRIES=0
-    [ -f $TF ] || return 1
-    T_SLOT=$(kv banana_trial); T_FROM=$(kv banana_from); T_TRIES=$(kv banana_tries)
+# the slot each entry boots: extlinux.conf's DEFAULT; the BLS entry's root= (the AYN Thor's, the one OpenABL boots)
+ext_default() { sed -n 's/^DEFAULT *//p' $E 2>/dev/null | head -n 1; }
+bls_default() { sed -n 's/^options.*root=PARTLABEL=banana-root-\([ab]\).*/\1/p' $L 2>/dev/null | head -n 1; }
+default_slot() { _d=; [ -f $L ] && _d=$(bls_default); [ -n "$_d" ] && echo "$_d" || ext_default; }
+# every entry boots <slot>
+entries_name() { [ "$(ext_default)" = "$1" ] && { [ ! -f $L ] || [ "$(bls_default)" = "$1" ]; }; }
+# the kernel's own command line says which root slot booted (rcS's slot file says a for anything that isn't b)
+booted_here() { grep -q "root=PARTLABEL=banana-root-$1" "$CMDLINE" 2>/dev/null; }
+# rcS ran fsck.fat on the boot partition this boot and it found it clean or put it right (0, 1)
+fsck_ok() { case $(cat $RUN/boot-fsck 2>/dev/null) in 0|1) return 0 ;; esac; return 1; }
+same() { [ -f "$1" ] && [ -f "$2" ] && [ "$(hash_of "$1")" = "$(hash_of "$2")" ]; }
+# tmp_for <file>: the name the file's new contents are written under, then renamed over it: <file>.new. But a
+# <file>.new left beside it with the same contents may be a rename a power cut stopped half way (on FAT both names then
+# hold the same clusters, and truncating or removing one frees the other's): left alone until fsck.fat has checked the
+# partition (rcS), and <file>.tmp used instead. Both suspect: nothing written (fails)
+tmp_for() {
+    if [ -f "$1.new" ] && ! fsck_ok && same "$1" "$1.new"; then
+        [ -f "$1.tmp" ] && same "$1" "$1.tmp" && return 1
+        echo "$1.tmp"
+    else
+        echo "$1.new"
+    fi
+}
+# the trial: T_SLOT empty when there is none. tf_check <file>: 0 its banana_sum is right, 2 it has none (an older
+# banana-slot's file, U-Boot's env export, one written by hand), 1 damaged (a sum that doesn't match, or not first)
+tf_text() { tr -d '\000\r' < "$1" 2>/dev/null; }
+tf_check() {
+    _s=$(tf_text "$1" | sed -n '1s/^banana_sum=//p')
+    if [ -z "$_s" ]; then tf_text "$1" | grep -q '^banana_sum=' && return 1; return 2; fi
+    [ "$(tf_text "$1" | sed 1d | sum_of)" = "$_s" ]
+}
+kv() { tf_text "$TSRC" | sed -n "s/^$1=//p" | head -n 1; }
+tf_use() {
+    TSRC=$1
+    T_SLOT=$(kv banana_trial); T_FROM=$(kv banana_from); T_TRIES=$(kv banana_tries); T_SPARED=$(kv banana_spared)
     case $T_SLOT in a|b) ;; *) T_SLOT= ;; esac
     case $T_FROM in a|b) [ "$T_FROM" != "$T_SLOT" ] || T_FROM= ;; *) T_FROM= ;; esac
     # (a damaged count starts again, it never stops the boot: digits too many for the shell's numbers included, which
     # made [ -ge ] fail and $((T_TRIES + 1)) end the script before the watcher, a trial neither counted nor kept)
     case $T_TRIES in ''|*[!0-9]*|?????*) T_TRIES=0 ;; esac
+    [ "$T_SPARED" = 1 ] || T_SPARED=
     [ -n "$T_SLOT" ]
 }
-trial_write() {   # trial_write <slot> <from> <tries>
-    printf 'banana_trial=%s\nbanana_from=%s\nbanana_tries=%s\n' "$1" "$2" "$3" > $TF.new && sync && mv -f $TF.new $TF ||
-        { rm -f $TF.new; die "can't write $TF"; }
+trial_read() {
+    T_SLOT=; T_FROM=; T_TRIES=0; T_SPARED=; TSRC=
+    # (no banana-trial: no trial, whatever the backup says. Its write comes second and its removal first)
+    [ -f $TF ] || return 1
+    tf_check $TF; _c=$?
+    [ $_c != 1 ] && tf_use $TF && return 0
+    # banana-trial cut half way: the backup holds the same write, whole
+    [ -f $TB ] && tf_check $TB && tf_use $TB && return 0
+    T_SLOT=; T_FROM=; T_TRIES=0; T_SPARED=; TSRC=
+    return 1
 }
-trial_end() { rm -f $TF $TF.new $FB; }
+trial_write() {   # trial_write <slot> <from> <tries> [<spared: 1>]
+    _b="banana_trial=$1${NL}banana_from=$2${NL}banana_tries=$3"
+    [ "$4" = 1 ] && _b="$_b${NL}banana_spared=1"
+    _t="banana_sum=$(printf '%s\n' "$_b" | sum_of)$NL$_b$NL"
+    { printf '%s' "$_t" > $TB && sync && printf '%s' "$_t" > $TF && sync; } || die "can't write $TF"
+    tf_check $TF || die "$TF reads back wrong"
+}
+# the trial over: banana-trial first (with it gone there is no trial), then the backup and the fallback entry. A
+# banana-trial.new an older banana-slot left goes only once fsck.fat has checked the partition (see tmp_for)
+trial_end() {
+    rm -f $TF; sync; rm -f $TB $FB
+    fsck_ok && rm -f $TF.new $FB.new $FB.tmp
+}
 # extlinux.conf with <slot> the default, on stdout. Kernel options every entry needs added to each APPEND line that
 # lacks them (a card made before they were there never got them, as an update only changed DEFAULT): 0.4.2's faster
 # boot (RCU grace periods expedited, the CPU's top clock until the menu sets its own, the touchscreens probed beside
@@ -95,61 +171,114 @@ extlinux_ok() {   # extlinux_ok <slot> <new> <old>
         [ "$(grep -c '^LABEL ' "$2")" = "$(grep -c '^LABEL ' "$3")" ] &&
         [ "$(grep -c 'APPEND .*root=' "$2")" = "$(grep -c 'APPEND .*root=' "$3")" ]
 }
-# the boot entries pointed at <slot> (/boot already writable). In the order that leaves a bootable card wherever the
-# power goes: the device-model copy first (a mismatch with the entries is set right by the next slot boot), then the
-# BLS entry, then extlinux.conf; each written beside and renamed over the old one
-entries() {
-    s=$1
-    # the device-model copies OpenABL may load (/boot/dtbs/<dtb> as ROCKNIX lays it out, /boot/dtbs/<vendor>/<dtb> as
-    # Banana's first images did): the slot's own, so a kernel never boots with another release's device tree
-    for f in $BOOT/$s/*.dtb; do
+# the device-model copies OpenABL may load (/boot/dtbs/<dtb> as ROCKNIX lays it out, /boot/dtbs/<vendor>/<dtb> as
+# Banana's first images did), only with hw.conf's HW_SLOT_DTBS=yes: OpenABL v1.2 takes the entry's own devicetree over
+# them (BR-01). A failure here is logged, never fatal: it isn't what boots
+dtbs_for() {
+    for f in $BOOT/$1/*.dtb; do
         [ -f "$f" ] || continue
         for d in $BOOT/dtbs/"${f##*/}" $BOOT/dtbs/*/"${f##*/}"; do
             [ -f "$d" ] || continue
             [ "$(hash_of "$d")" = "$(hash_of "$f")" ] && continue
-            cp "$f" "$d.new" && sync && mv -f "$d.new" "$d" || { rm -f "$d.new"; die "can't write $d"; }
-            [ "$(hash_of "$d")" = "$(hash_of "$f")" ] || die "$d reads back wrong"
+            t=$(tmp_for "$d") && cp "$f" "$t" && sync && mv -f "$t" "$d" && [ "$(hash_of "$d")" = "$(hash_of "$f")" ] ||
+                { [ -n "$t" ] && rm -f "$t"; log "slot: $d not written (it isn't what boots: left)"; }
         done
     done
+}
+# the boot entries pointed at <slot> (/boot already writable). In the order that leaves a bootable card wherever the
+# power goes: the BLS entry, then extlinux.conf (a mismatch is set right by the next slot boot); each written beside
+# and renamed over the old one
+entries() {
+    s=$1
+    [ "$HW_SLOT_DTBS" = yes ] && dtbs_for "$s"
     # the Boot Loader Specification entry (the AYN Thor's card): the slot's kernel, device tree, root and version
     # (a slot with no VERSION file, the first one a card was made with: the line stays as it is)
     if [ -f $L ]; then
         v=$(head -n 1 $BOOT/$s/VERSION 2>/dev/null | tr -cd 'A-Za-z0-9._+~-')
         vx='s|^version .*|&|'; [ -n "$v" ] && vx="s|^\\(version *\\).*|\\1$v|"
+        t=$(tmp_for $L) || die "can't write $L: $L.new beside it needs fsck.fat"
         sed -e "s|^\(linux *\)/[ab]/|\1/$s/|" -e "s|^\(devicetree *\)/[ab]/|\1/$s/|" \
             -e "s|root=PARTLABEL=banana-root-[ab]|root=PARTLABEL=banana-root-$s|" -e "$vx" \
             -e "/^options /{
 /[[:space:]]panic=/!s/[[:space:]]*\$/ panic=10/
-}" $L > $L.new && sync &&
-            grep -q "root=PARTLABEL=banana-root-$s" $L.new && grep -q '^linux ' $L.new && mv -f $L.new $L ||
-            { rm -f $L.new; die "can't write $L"; }
+}" $L > $t && sync &&
+            grep -q "root=PARTLABEL=banana-root-$s" $t && grep -q '^linux ' $t && mv -f $t $L ||
+            { rm -f $t; die "can't write $L"; }
     fi
     [ -f $E ] || die "no $E"
-    extlinux_for "$s" $E > $E.new && sync && extlinux_ok "$s" $E.new $E || {
+    t=$(tmp_for $E) || die "can't write extlinux.conf: $E.new beside it needs fsck.fat"
+    extlinux_for "$s" $E > $t && sync && extlinux_ok "$s" $t $E || {
         # (the options' edit is what could go wrong: DEFAULT alone)
-        sed "s/^DEFAULT .*/DEFAULT $s/" $E > $E.new && sync && extlinux_ok "$s" $E.new $E
-    } || { rm -f $E.new; die "can't write extlinux.conf"; }
-    mv -f $E.new $E || die "can't write extlinux.conf"
+        sed "s/^DEFAULT .*/DEFAULT $s/" $E > $t && sync && extlinux_ok "$s" $t $E
+    } || { rm -f $t; die "can't write extlinux.conf"; }
+    mv -f $t $E || die "can't write extlinux.conf"
 }
 # a slot on trial is the board's to have: the boot partition's extlinux.conf (both boards' cards) and not turned off
 # by the hardware profile (hw.conf's HW_SLOT_TRIAL=no: a slot is made the default for good, as before banana-slot)
 trial_supported() { [ -f $E ] && [ "$HW_SLOT_TRIAL" != no ]; }
 slot_arg() { case $1 in a|b) ;; *) echo "slot: which slot? a or b" >&2; exit 2 ;; esac; }
+# /data before a rollback's reboot -f. Normally not mounted yet (the early half runs before it); mounted and busy (a
+# program with a file open on it): said in updates.log, tried again once, then read-only, then restarted as it is
+data_off() {
+    sync
+    grep -q " $DATAMNT " "$MOUNTS" 2>/dev/null || return 0
+    umount $DATAMNT 2>/dev/null && return 0
+    _h=; for _p in /proc/[0-9]*; do ls -l $_p/fd 2>/dev/null | grep -q " $DATAMNT/" && _h="$_h $(cat $_p/comm 2>/dev/null)"; done
+    _l=$DATA/logs/updates.log
+    echo "$(date '+%Y-%m-%d %H:%M:%S') slot: $DATAMNT is busy before the rollback's restart (held by:${_h:- ?}): trying again" >> $_l 2>/dev/null
+    sync; sleep 1
+    umount $DATAMNT 2>/dev/null && return 0
+    mount -o remount,ro $DATAMNT 2>/dev/null && return 0
+    echo "$(date '+%Y-%m-%d %H:%M:%S') slot: $DATAMNT still busy: restarting with it read-write (synced)" >> $_l 2>/dev/null
+    sync
+}
 reboot_now() {   # reboot_now rollback|timeout
+    [ "$1" = rollback ] && data_off
     if [ -n "$BANANA_SLOT_REBOOT" ]; then $BANANA_SLOT_REBOOT "$1"; exit 0; fi
     if [ "$1" = rollback ]; then
-        # rcS, before anything else writes the card: it unmounted, and straight round
-        sync; umount /data 2>/dev/null || mount -o remount,ro /data 2>/dev/null; sync
-        reboot -f
+        reboot -f   # (rcS, before anything else writes the card: straight round)
     else
         reboot      # (init's: rcK stops the menu and unmounts the card)
     fi
     exit 0
 }
+# this boot of the trial slot not counted (its menu came up, or a clean shutdown before it): once a trial, so a broken
+# system the user always switches off cleanly still goes back. recount: the boot failed after all (the menu crashing
+# over and over, the watcher's restart)
+spare() {
+    boot_rw
+    if trial_read && [ "$T_SLOT" = "$SLOT" ] && [ -z "$T_SPARED" ] && [ "$T_TRIES" -gt 0 ]; then
+        trial_write $SLOT "$T_FROM" $((T_TRIES - 1)) 1
+        : > $RUN/slot-uncounted
+        [ -n "$1" ] && log "slot $SLOT: boot $T_TRIES not counted ($1)"
+    fi
+    boot_ro
+}
+recount() {
+    [ -e $RUN/slot-uncounted ] || return 0
+    boot_rw
+    trial_read && [ "$T_SLOT" = "$SLOT" ] && trial_write $SLOT "$T_FROM" $((T_TRIES + 1)) 1
+    boot_ro
+    rm -f $RUN/slot-uncounted
+}
+# the running slot's VERSION as its system says (/etc/banana/version): the update before banana-slot never wrote one,
+# and left the one of the release before in the slot it wrote; a card's first slot a had none. Only when it differs
+fix_version() {
+    has_system $SLOT && booted_here $SLOT || return 0
+    v=$(head -n 1 "$VERSION_FILE" 2>/dev/null | tr -cd 'A-Za-z0-9._+~-')
+    [ -n "$v" ] && [ "$(head -n 1 $BOOT/$SLOT/VERSION 2>/dev/null)" != "$v" ] || return 0
+    o=$(version_of $SLOT)
+    boot_rw
+    t=$(tmp_for $BOOT/$SLOT/VERSION) && echo "$v" > $t && sync && mv -f $t $BOOT/$SLOT/VERSION &&
+        log "slot $SLOT's VERSION said $o, its system $v: put right" || { [ -n "$t" ] && rm -f $t; }
+    boot_ro
+}
 
 case $1 in
 status)
     echo "running: $SLOT, default: $(default_slot)"
+    [ -f $L ] && [ "$(ext_default)" != "$(default_slot)" ] &&
+        echo "extlinux.conf: DEFAULT $(ext_default) (the BLS entry, which OpenABL boots, names $(default_slot))"
     if trial_read; then
         if [ "$T_SLOT" = "$SLOT" ]; then
             echo "trial: slot $T_SLOT, boot $T_TRIES (back to slot ${T_FROM:-?} when $TRIES boots never bring the menu up)"
@@ -184,7 +313,7 @@ trial)
     # the trial first: power lost before the entries are switched leaves it naming a slot that didn't boot, which the
     # next boot (of the running slot, still the default) ends
     trial_write $2 $SLOT 0
-    extlinux_for $SLOT $E > $FB.new && sync && mv -f $FB.new $FB || rm -f $FB.new     # (only a help: no failure)
+    t=$(tmp_for $FB) && { extlinux_for $SLOT $E > $t && sync && mv -f $t $FB || rm -f $t; }     # (only a help: no failure)
     entries $2
     boot_ro
     log "slot $2 ($(version_of $2)) on trial from slot $SLOT"
@@ -192,8 +321,12 @@ trial)
     ;;
 confirm)
     trial_read && [ "$T_SLOT" = "$SLOT" ] || { echo "slot $SLOT isn't on trial"; exit 0; }
-    boot_rw; trial_end; boot_ro
-    log "slot $SLOT ($(version_of $SLOT)) confirmed: its menu came up"
+    boot_rw
+    # (read again under the lock: a watcher and rcK may both get here)
+    trial_read && [ "$T_SLOT" = "$SLOT" ] || { boot_ro; echo "slot $SLOT isn't on trial"; exit 0; }
+    trial_end; boot_ro
+    rm -f $RUN/slot-uncounted
+    log "slot $SLOT ($(version_of $SLOT)) confirmed: ${2:-its menu came up}"
     echo "slot $SLOT kept"
     ;;
 rollback)
@@ -206,23 +339,40 @@ rollback)
     echo "the next boot runs slot $to"
     ;;
 boot)
+    # rcS's early half: /boot mounted (read-only), nothing else of the card yet. Its log lines wait in /run
     [ -f $E ] || exit 0
-    trial_read || { [ -f $TF ] && { boot_rw; trial_end; boot_ro; log "a damaged $TF removed"; }; exit 0; }
+    EARLY=1
+    fix_version
+    if ! trial_read; then
+        if [ -f $TF ]; then
+            boot_rw; trial_end; boot_ro; log "a damaged $TF removed"
+        elif [ -f $TB ]; then
+            boot_rw; rm -f $TB; boot_ro    # (a trial ended with its backup's removal cut short)
+        fi
+        # no trial, and the entries don't all name the slot that booted (the AYN Thor: a switch cut between the BLS
+        # entry and extlinux.conf, the BLS one booted): made whole
+        if ! entries_name $SLOT && booted_here $SLOT && has_system $SLOT; then
+            boot_rw; entries $SLOT; boot_ro; log "slot $SLOT booted but the entries named $(ext_default)/$(bls_default): made its"
+        fi
+        exit 0
+    fi
     if [ "$T_SLOT" != "$SLOT" ]; then
         # slot T_SLOT was on trial but slot SLOT booted: the switch was cut short, a rollback was cut short before
         # its file went, or the bootloader went back by itself. This one is the default, its entries whole again
         boot_rw
-        [ "$(default_slot)" = "$SLOT" ] && [ ! -f $L ] || entries $SLOT
+        entries_name $SLOT && [ "$HW_SLOT_DTBS" != yes ] || entries $SLOT
         trial_end; boot_ro
         log "slot $T_SLOT's trial ended: slot $SLOT booted instead"
         exit 0
     fi
     if [ "$T_TRIES" -ge "$TRIES" ]; then
         if [ -n "$T_FROM" ] && has_system $T_FROM; then
-            boot_rw; entries $T_FROM; trial_end; boot_ro
-            log "slot $SLOT ($(version_of $SLOT)) didn't reach the menu in $T_TRIES boots: back to slot $T_FROM ($(version_of $T_FROM))"
-            mkdir -p $DATA/updates 2>/dev/null &&
-                echo "$(version_of $SLOT) $SLOT $(version_of $T_FROM) $T_FROM" > $DATA/updates/.rolled-back
+            boot_rw
+            # (no /data yet: what happened is noted on /boot, for the next boot's late half to log and to tell the menu)
+            nv=$(version_of $SLOT | tr -cd 'A-Za-z0-9._+~?-'); ov=$(version_of $T_FROM | tr -cd 'A-Za-z0-9._+~?-')
+            printf '%s %s %s %s %s %s\n' "${nv:-?}" $SLOT "${ov:-?}" $T_FROM $T_TRIES "$(date '+%Y-%m-%d_%H:%M:%S')" > $RB
+            entries $T_FROM; trial_end; boot_ro
+            log "slot $SLOT ($nv) didn't reach the menu in $T_TRIES boots: back to slot $T_FROM ($ov)"
             reboot_now rollback
         fi
         # nowhere to go back to: the slot stays, and the count with it gone
@@ -230,26 +380,76 @@ boot)
         log "slot $SLOT didn't reach the menu in $T_TRIES boots, and slot ${T_FROM:-?} holds no system: kept"
         exit 0
     fi
-    boot_rw; trial_write $SLOT "$T_FROM" $((T_TRIES + 1)); boot_ro
-    # the menu's arrival watched beside the boot
+    boot_rw
+    trial_write $SLOT "$T_FROM" $((T_TRIES + 1)) "$T_SPARED"
+    # (the AYN Thor: booted through the BLS entry while extlinux.conf still names the slot it came from)
+    entries_name $SLOT || entries $SLOT
+    boot_ro
+    ;;
+boot-late)
+    # rcS's late half, /data mounted and laid out: the early half's log lines, a rollback's note, and the watcher
+    if [ -s $RUN/slot-log ]; then mkdir -p $DATA/logs 2>/dev/null && cat $RUN/slot-log >> $DATA/logs/updates.log; fi
+    rm -f $RUN/slot-log
+    if [ -f $RB ]; then
+        # "<new version> <new slot> <old version> <old slot> <boots> <when>", from a boot of the slot gone back from
+        read -r nv ns ov os nt when < $RB 2>/dev/null
+        case "$ns$os$nt" in [ab][ab][0-9]*)
+            if [ "$os" = "$SLOT" ]; then
+                mkdir -p $DATA/updates $DATA/logs 2>/dev/null
+                echo "$nv $ns $ov $os" > $DATA/updates/.rolled-back
+                echo "$(echo "$when" | tr '_' ' ') slot $ns ($nv) didn't reach the menu in $nt boots: back to slot $os ($ov)" >> $DATA/logs/updates.log
+            fi ;;
+        esac
+        boot_rw; rm -f $RB; boot_ro
+    fi
+    [ -f $E ] && trial_read && [ "$T_SLOT" = "$SLOT" ] || exit 0
+    # the menu's arrival watched beside the boot: WAIT s from here (the data partition's fsck and mount don't count)
     "$0" watch </dev/null >/dev/null 2>&1 &
     ;;
 watch)
-    i=0; first=; cnt=
-    while [ $i -lt "$WAIT" ]; do
+    i=0; first=; cnt=; seen=; ext=; end=$WAIT
+    while [ $i -lt "$end" ]; do
+        [ -e $RUN/slot-stop ] && exit 0     # (rcK: shutting down)
         trial_read && [ "$T_SLOT" = "$SLOT" ] || exit 0     # (confirmed by hand, or an update applied)
+        # banana-ui open and drawing: its menu (after the library scan) gets WAIT s from here, once
+        if [ -z "$ext" ] && grep -q "$PANELS" $RUN/boot-times 2>/dev/null; then
+            ext=1; [ $((i + WAIT)) -gt "$end" ] && end=$((i + WAIT))
+        fi
         n=$(grep -c "$MENU" $RUN/boot-times 2>/dev/null); n=${n:-0}
         if [ "$n" -gt 0 ]; then
+            # the menu reached: this boot isn't counted (switched off before the GRACE s, it still worked)
+            [ -n "$seen" ] || { seen=1; ( spare ) >/dev/null 2>&1; }
             # up, and still the same start of it GRACE s later (a menu that crashes and is started again isn't up)
             if [ -z "$first" ] || [ "$n" != "$cnt" ]; then first=$i; cnt=$n
             elif [ $((i - first)) -ge "$GRACE" ]; then exec "$0" confirm; fi
         fi
         sleep 1; i=$((i + 1))
     done
+    [ -e $RUN/slot-stop ] && exit 0
     trial_read && [ "$T_SLOT" = "$SLOT" ] || exit 0
-    log "slot $SLOT's menu didn't come up in $WAIT s (boot $T_TRIES of $TRIES): restarting"
+    # (rcK: this restart is no clean shutdown of a working menu)
+    : > $RUN/slot-timeout
+    ( recount ) >/dev/null 2>&1
+    trial_read
+    log "slot $SLOT's menu didn't come up in $end s (boot $T_TRIES of $TRIES): restarting"
     reboot_now timeout
     ;;
-*) echo "usage: slot status | set <a|b> | trial <a|b> | confirm | rollback | boot" >&2; exit 2 ;;
+shutdown)
+    # rcK, before the menu is stopped: the watcher stops; a trial slot whose menu came up (and is still there, not
+    # one crashing over and over) is kept; one shut down before its menu came isn't counted (once a trial)
+    : > $RUN/slot-stop 2>/dev/null
+    [ -e $RUN/slot-timeout ] && exit 0      # (the watcher's own restart: that boot failed)
+    [ -f $E ] && trial_read && [ "$T_SLOT" = "$SLOT" ] || exit 0
+    n=$(grep -c "$MENU" $RUN/boot-times 2>/dev/null); n=${n:-0}
+    if [ "$n" -gt 0 ]; then
+        if [ "$n" -lt 3 ] && pidof banana-ui >/dev/null 2>&1; then
+            exec "$0" confirm "its menu came up, then a clean shutdown"
+        fi
+        recount
+        exit 0
+    fi
+    spare "shut down before its menu came up"
+    ;;
+*) echo "usage: slot status | set <a|b> | trial <a|b> | confirm | rollback | boot | boot-late | shutdown" >&2; exit 2 ;;
 esac
 exit 0

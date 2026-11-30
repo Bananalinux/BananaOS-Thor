@@ -404,6 +404,23 @@
             "x": "=((DW - 4 * CS - 3 * GX) / 2) * p", "y": "=24 * p", "w": "=(4 * CS + 3 * GX) * p", "h": "=(3 * CS + 2 * GX) * p",
             "itemW": "=CS * p", "itemH": "=CS * p", "stepX": "=(CS + GX) * p", "stepY": "=(CS + GX) * p",
             "item": { "use": "gtile" } },
+          // a small library (one or two rows): the focused game's card fills the rest of the screen, so the grid never
+          // leaves an empty band
+          { "type": "group", "visible": "=!empty && count <= 8", "x": "=((DW - 4 * CS - 3 * GX) / 2) * p", "w": "=(4 * CS + 3 * GX) * p",
+            "y": "=(24 + ceil(count / 4) * (CS + GX) + 8) * p", "h": "=(872 - ceil(count / 4) * (CS + GX) - 8) * p", "children": [
+            { "type": "rect", "radius": "=24 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
+            { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=24 * p", "tint": "=ink", "opacity": 0.04 },
+            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=36 * p", "h": "=64 * p", "valign": "middle", "text": "{game.title}", "font": "pixel-medium",
+              "size": "=52 * p", "color": "=ink" },
+            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=108 * p", "h": "=44 * p", "valign": "middle", "font": "inter", "size": "=34 * p", "color": "=ink2",
+              "text": "=(game.plays == '' || game.plays == '0' ? 'Not played yet' : 'Played ' + game.plays + (game.plays == '1' ? ' time' : ' times') + ' · last ' + lower(either(game.last, 'never'))) + (game.time != '' ? ' · ' + game.time : '')",
+              "visible": "=ceil(count / 4) * (CS + GX) < 600" },
+            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=164 * p", "h": "=44 * p", "valign": "middle", "font": "inter", "size": "=32 * p", "color": "=ink3",
+              "text": "{cursor + 1} of {count} · {sys.name}", "visible": "=ceil(count / 4) * (CS + GX) < 600" },
+            { "type": "group", "x": "=40 * p", "right": "=40 * p", "y": "=228 * p", "h": "=80 * p", "visible": "=game.achB > 0 && ceil(count / 4) * (CS + GX) < 600", "children": [
+              { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements · {game.achA} of {game.achB}", "font": "inter", "size": "=32 * p", "color": "=ink2" },
+              { "use": "bar", "x": 0, "right": 0, "y": "=52 * p", "with": { "v": "=game.achProgress" } } ] }
+          ] },
           { "type": "group", "visible": "=empty", "x": "=32 * p", "right": "=32 * p", "y": "=24 * p", "h": "=872 * p", "children": [
             { "use": "backdrop", "with": { "tint": "=sys.color" } },
             { "type": "rect", "radius": "=24 * p", "border": "=2 * p", "borderColor": "=hair" },

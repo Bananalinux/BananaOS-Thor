@@ -875,7 +875,7 @@
     dropAssetIfUnused(old);
     markDirty(); renderIcons(); renderAssets();
   }
-  const Engine_safe = (p) => !!(ENGINE ? ENGINE.safeRel(p) : p);
+  const Engine_safe = (p) => !!relPath(p);
 
   // ---- vars ------------------------------------------------------------------------------------------
   function renderVars() {
@@ -1023,7 +1023,7 @@
     const grid = h("div", { class: "tpl-grid" });
     function thumb(t) {
       const v = (t && t.vars) || {}, c = (t && t.colors) || {};
-      const pick = (x) => (typeof x === "string" && x.charAt(0) === "#" ? x : null);
+      const pick = (x) => (typeof x === "string" && /^#[0-9a-f]{3,8}$/i.test(x) ? x : null);	// (a colour only: it goes into CSS)
       const bg = pick(v.bg) || pick(c.screenBg) || "#1b1f27", ink = pick(v.ink) || pick(c.ink) || "#ffffff";
       const ac = typeof t.accent === "string" ? (S.ACCENTS[t.accent] ? null : pick(t.accent)) : null;
       const d = h("div", { class: "thumb" });
@@ -1101,10 +1101,20 @@
     }
     return null;
   }
+  // a path beside the theme: no leading / or ~, no ".." (a zip's or a theme's "../x" would otherwise go into Export's zip
+  // and Send's request as written)
+  function relPath(p) {
+    p = String(p || "").replace(/\\/g, "/");
+    if (p.charAt(0) === "/" || p.charAt(0) === "~" || /^[a-z]:/i.test(p)) return null;
+    const parts = p.split("/").filter((x) => x !== "" && x !== ".");
+    return !parts.length || parts.some((x) => x === "..") ? null : parts.join("/");
+  }
   function putAsset(path, name, bytes) {
+    if (!relPath(path)) return false;
     const old = state.assets[path];
     if (old && old.url) URL.revokeObjectURL(old.url);
     state.assets[path] = { name: name, bytes: bytes, info: pictureInfo(bytes) };
+    return true;
   }
   function dropAssetIfUnused(path) {
     if (!path || !state.assets[path]) return;
@@ -1698,7 +1708,7 @@
     if (!themes.length) {
       // files alone: attach them where the current theme names them
       const refs = detectAssets(), done = [], left = [];
-      entries.forEach((e) => { const p = refs.find((r) => r.split("/").pop() === e.name); if (p) { putAsset(p, e.name, e.bytes); done.push(p); } else left.push(e.name); });
+      entries.forEach((e) => { const p = refs.find((r) => r.split("/").pop() === e.name); if (p && putAsset(p, e.name, e.bytes)) done.push(p); else left.push(e.name); });
       if (done.length) { markDirty(); renderAssets(); renderIcons(); }
       setStatus((done.length ? "attached " + done.join(", ") : "") + (left.length ? (done.length ? "; " : "") + "the theme doesn't name " + left.join(", ") + " (Assets > attach as…)" : ""), done.length ? "ok" : "bad");
       return;
@@ -1726,12 +1736,12 @@
     entries.forEach((e) => {
       if (e === pick.e || e.loose || !e.path.startsWith(base) || /\.json$/i.test(e.path)) return;
       const rel = e.path.slice(base.length);
-      if (ASSET_EXTS.indexOf(assetExt(rel)) >= 0) assets[rel] = { name: e.name, bytes: e.bytes };
+      if (ASSET_EXTS.indexOf(assetExt(rel)) >= 0 && relPath(rel)) assets[rel] = { name: e.name, bytes: e.bytes };
     });
     loadTheme(pick.t, assets);
     // anything the theme names that came along under another folder: by its file name
     const refs = detectAssets(), loose = [];
-    refs.forEach((p) => { if (state.assets[p]) return; const e = entries.find((x) => x.name === p.split("/").pop() && x !== pick.e); if (e) { putAsset(p, e.name, e.bytes); loose.push(p); } });
+    refs.forEach((p) => { if (state.assets[p]) return; const e = entries.find((x) => x.name === p.split("/").pop() && x !== pick.e); if (e && putAsset(p, e.name, e.bytes)) loose.push(p); });
     if (loose.length) { renderAssets(); renderIcons(); live.pushed = ""; pushTheme(false); }
     const missing = refs.filter((p) => !state.assets[p]);
     setStatus("opened " + pick.e.path + (Object.keys(state.assets).length ? " with " + Object.keys(state.assets).length + " file(s)" : "") +

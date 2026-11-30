@@ -98,6 +98,10 @@ static int wait_for(struct wl_display *dpy, int *flag) {
 	return 0;
 }
 
+static int frame_done;
+static void frame_cb(void *d, struct wl_callback *cb, uint32_t t) { frame_done = 1; wl_callback_destroy(cb); }
+static const struct wl_callback_listener frame_listener = {frame_cb};
+
 // a grey buffer of the configured size, attached and committed after the configure is acked
 static void draw(struct wl_display *dpy, struct wl_surface *surf, struct xdg_surface *xs, const char *title) {
 	int w = cfg_w > 0 ? cfg_w : 320, h = cfg_h > 0 ? cfg_h : 240;
@@ -112,8 +116,11 @@ static void draw(struct wl_display *dpy, struct wl_surface *surf, struct xdg_sur
 	close(fd);
 	wl_surface_attach(surf, buf, 0, 0);
 	wl_surface_damage(surf, 0, 0, w, h);
+	// (shown once its first frame is done: the compositor has said by then which output it is on)
+	frame_done = 0;
+	wl_callback_add_listener(wl_surface_frame(surf), &frame_listener, NULL);
 	wl_surface_commit(surf);
-	wl_display_roundtrip(dpy);
+	wait_for(dpy, &frame_done);
 	wl_display_roundtrip(dpy);
 	printf("window %s %dx%d fullscreen=%d output=%s\n", title, w, h, cfg_full, entered);
 	fflush(stdout);

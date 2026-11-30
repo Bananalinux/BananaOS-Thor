@@ -70,7 +70,7 @@ boot() {
 
 # 1. a good update: slot b on trial from a, its first boot counted, its menu up: kept (the trial over), b the default
 card good; R0=0
-slot good trial b; check "good: trial b failed: $(cat "$OUT/good/out")" '[ $? = 0 ]'
+slot good trial b; rc=$?; check "good: trial b failed: $(cat "$OUT/good/out")" '[ $rc = 0 ]'
 check "good: after trial b the file is '$(trial good)'" '[ "$(trial good)" = "banana_trial=b banana_from=a banana_tries=0 " ]'
 check "good: after trial b the default is $(dflt good)" '[ "$(dflt good)" = b ]'
 boot good up
@@ -206,15 +206,15 @@ pkg() {
 upd() { env PATH="$C/bin:$PATH" BANANA_RUN=$C/run BANANA_DATA=$C/data/banana BANANA_BOARD=rgds-plus BANANA_VERSION=0.5.2 BANANA_BOOT=$C/boot \
     BANANA_SLOT_CMD=$C/bin/slot BANANA_HW_CONF=$C/hw.conf $SH "$C/update" "$@" > "$C/out" 2>&1; }
 P=$(pkg 0.5.3 x)
-DD_FAIL=1 upd apply "$P"; check "app: a cut-off apply reported success" '[ $? != 0 ]'
+DD_FAIL=1 upd apply "$P"; rc=$?; check "app: a cut-off apply reported success" '[ $rc != 0 ]'
 check "app: a cut-off apply left a trial '$(trial app)' or default $(dflt app)" '[ ! -e "$C/boot/banana-trial" ] && [ "$(dflt app)" = a ] && [ ! -e "$C/boot/b/Image" ]'
 boot app up
 check "app: the boot after a cut-off apply: $(dflt app) $(reboots app)" '[ "$(dflt app)" = a ] && [ -z "$(reboots app)" ]'
-upd apply "$P"; check "app: apply failed: $(cat "$C/out")" '[ $? = 0 ]'
+upd apply "$P"; rc=$?; check "app: apply failed: $(cat "$C/out")" '[ $rc = 0 ]'
 check "app: apply didn't put b on trial: '$(trial app)'" '[ "$(trial app)" = "banana_trial=b banana_from=a banana_tries=0 " ] && [ "$(dflt app)" = b ]'
 boot app never      # (its first boot over SSH: the menu not up yet, an update applied from it)
 P2=$(pkg 0.5.4 y)
-upd apply "$P2"; check "app: apply from a slot on trial failed: $(cat "$C/out")" '[ $? = 0 ]'
+upd apply "$P2"; rc=$?; check "app: apply from a slot on trial failed: $(cat "$C/out")" '[ $rc = 0 ]'
 check "app: apply from b on trial: '$(trial app)', default $(dflt app)" '[ "$(trial app)" = "banana_trial=a banana_from=b banana_tries=0 " ] && [ "$(dflt app)" = a ]'
 check "app: updates.log doesn't say b was kept" 'grep -q "slot b (0.5.3) confirmed" "$C/data/banana/logs/updates.log"'
 

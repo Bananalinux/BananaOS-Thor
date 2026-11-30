@@ -744,6 +744,7 @@ static int perf_apply(const char *name, char *err, size_t en)
 	/* (what run-rocknix tells ROCKNIX's runemu.sh, as banana-perf writes it) */
 	char rf[PATH_MAX];
 	snprintf(rf, sizeof rf, "%s/perf", RUN);
+	close(open(rf, O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
 	write_str(rf, !strcmp(name, "performance") || !strcmp(name, "superdrastic") ? "performance performance\n" : !strcmp(name, "ui") ? "" : "schedutil auto\n");
 	snprintf(perf_now, sizeof perf_now, "%s", name);
 	if (!np) { snprintf(err, en, "no cpufreq policy"); return -1; }

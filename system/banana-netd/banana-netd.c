@@ -51,8 +51,8 @@
 // ---- configuration ----------------------------------------------------------------------------------------------
 static const char *IFACE, *RUN, *CTRL, *CONF, *WPA, *DHCP, *DHCP_SCRIPT, *ONLINE, *SYSNET, *FAKE_NL;
 static int GRACE_MS, RECON_MS;
-static char P_sock[256], P_lock[256], P_pid[256], P_wpapid[256], P_dhcppid[256], P_wpaconf[256], P_state[256],
-	P_rq[256], P_ev[256], P_ctrl[256], P_link[256];
+static char P_sock[108], P_lock[108], P_pid[108], P_wpapid[108], P_dhcppid[108], P_wpaconf[108], P_state[108],
+	P_rq[108], P_ev[108], P_ctrl[108], P_link[108];	// (a socket path's length at most)
 
 static const char *env(const char *k, const char *d)
 {

@@ -83,7 +83,7 @@ temp "$A" 4 90000; sleep 0.5
 temp "$A" 4 40000; sleep 2.5
 [ "$(pwm "$A")" = 0 ] || bad "back down to 0: $(pwm "$A")"
 # profiles
-c "$A" fan quiet; temp "$A" 1 72000; sleep 0.3
+temp "$A" 1 72000; c "$A" fan quiet; sleep 0.3
 [ "$(pwm "$A")" = 102 ] || bad "quiet at 72: $(pwm "$A"), want 102"
 c "$A" fan aggressive; sleep 0.3
 [ "$(pwm "$A")" = 153 ] || bad "aggressive at 72: $(pwm "$A"), want 153"
@@ -212,7 +212,7 @@ hh boot; [ "$(st "$W" asleep)" = 0 ] && [ "$(st "$W" leds_mode)" = rgb ] || bad 
 # the sleep hook straight to the daemon
 HK=$ROOT/system/rootfs/etc/banana/sleep.d/30-handheld
 echo HW_HANDHELD=yes > "$W/hook.conf"
-hook() { env BANANA_HW_CONF="$W/hook.conf" BANANA_RUN="$W/run" BANANA_THERMALD="$B" sh "$HK" "$1"; }
+hook() { env BANANA_HW_CONF="$W/hook.conf" BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_LIBEXEC="$(dirname "$H")" sh "$HK" "$1"; }
 hook pre; [ "$(st "$W" asleep)" = 1 ] && [ "$(l1 "$W" l1 brightness)" = 0 ] || bad "sleep hook pre"
 hook post; [ "$(st "$W" asleep)" = 0 ] && [ "$(l1 "$W" l1 brightness)" = 255 ] || bad "sleep hook post: $(l1 "$W" l1 brightness)"
 # banana-perf
@@ -229,7 +229,8 @@ env BANANA_RUN="$W/run" BANANA_THERMALD="$B" BANANA_CPUFREQ="$W/sys/devices/syst
 # a daemon started while handheld's loop runs: the loop is stopped
 lp=$(cat "$W/run/fan.pid")
 run "$W"; sleep 0.2
-kill -0 "$lp" 2>/dev/null && bad "handheld's fan loop outlived the daemon's start"
+# (gone, or a zombie nobody reaps in a test container)
+[ -d "/proc/$lp" ] && [ "$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$lp/status")" != Z ] && bad "handheld's fan loop outlived the daemon's start"
 [ -f "$W/run/fan.pid" ] && bad "fan.pid left after the daemon's start"
 
 [ $fail = 0 ] && echo "banana-thermald: all tests passed"

@@ -53,6 +53,24 @@ grep -qx 'global.retroachievements.username=player1' "$T/system.cfg" && grep -qx
 # the menu's own emulators (emulators-extra.conf, the Thor's sideload: BananaDS for the DS): listed after ROCKNIX's,
 # and "default" takes the system's default from the run line's; a choice for the system or the game still wins; without
 # the list, the run line's emulator as before
+# the Thor's shipped list against the Thor's real DS and 3DS systems (owner 2026-11-30: our own emulators only): the DS
+# offers BananaDS alone, the 3DS AzaharPlus alone; a game with no choice starts ours (before: the first not hidden in
+# ROCKNIX's order, DraStic), and one set to ROCKNIX's DraStic or Azahar starts ours too
+SHIP=$HERE/sideload/emulators-extra.conf
+THOR=$HERE/tests/es_systems-thor-ds-3ds.cfg
+emus() { ROCKNIX_ES_SYSTEMS="$THOR" ROCKNIX_ES_EXTRA="$SHIP" "$O" rows "$1" "$2" | grep '^emulator' | cut -f6- | tr '\t' '\n' | grep '/' | sort | tr '\n' ' '; }
+[ "$(emus nds e.nds)" = "bananads/bananads-sa " ] || bad "the Thor's DS offers more than BananaDS: $(emus nds e.nds)"
+[ "$(emus 3ds e.3ds)" = "azaharplus/azaharplus-sa " ] || bad "the Thor's 3DS offers more than AzaharPlus: $(emus 3ds e.3ds)"
+th() { ROCKNIX_ES_SYSTEMS="$THOR" ROCKNIX_ES_EXTRA="$SHIP" "$O" "$@"; }
+[ "$(th resolve nds e.nds melonds melonds-sa)" = "bananads bananads-sa" ] || bad "a DS game with no choice: $(th resolve nds e.nds melonds melonds-sa)"
+[ "$(th resolve 3ds e.3ds azahar azahar-sa)" = "azaharplus azaharplus-sa" ] || bad "a 3DS game with no choice: $(th resolve 3ds e.3ds azahar azahar-sa)"
+th set nds "f.nds" emulator "drastic/drastic-sa"
+[ "$(th resolve nds f.nds melonds melonds-sa)" = "bananads bananads-sa" ] || bad "a DS game set to DraStic: $(th resolve nds f.nds melonds melonds-sa)"
+th set 3ds "f.3ds" emulator "azahar/azahar-sa"
+[ "$(th resolve 3ds f.3ds azahar azahar-sa)" = "azaharplus azaharplus-sa" ] || bad "a 3DS game set to Azahar: $(th resolve 3ds f.3ds azahar azahar-sa)"
+th set nds - emulator "retroarch/desmume"
+[ "$(th resolve nds g.nds melonds melonds-sa)" = "bananads bananads-sa" ] || bad "the DS system set to DeSmuME: $(th resolve nds g.nds melonds melonds-sa)"
+th set nds - emulator
 printf '# test\nnds bananads bananads-sa default\ngba bogus "bad name\n' > "$T/extra.conf"
 NDS_DEF=$(sed -n '/<name>nds</,/<\/system>/p' "$HERE/tests/es_systems.cfg" | sed -n 's/.*<emulator name="\([^"]*\)".*/\1/p' | head -1)
 NDS_CORE=$(sed -n '/<name>nds</,/<\/system>/p' "$HERE/tests/es_systems.cfg" | sed -n 's/.*<core[^>]*>\([^<]*\)<.*/\1/p' | head -1)

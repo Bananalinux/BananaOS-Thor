@@ -57,6 +57,7 @@ bash -n "$HERE/sideload/start_azaharplus.sh" || { echo "FAIL rocknix: start_azah
 sh "$HERE/tests/register.sh" || fail=1
 sh "$HERE/tests/thor.sh" || fail=1
 sh "$HERE/tests/sideload-kit.sh" || fail=1
+python3 -I "$HERE/tests/steam_thorbtn_test.py" "$HERE/sideload/steam-thorbtn.py" || fail=1
 sh "$HERE/tests/libcheck.sh" || fail=1
 sh "$HERE/tests/sideload-update.sh" || fail=1
 sh "$HERE/tests/sideload-apps.sh" || fail=1

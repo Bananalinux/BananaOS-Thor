@@ -87,7 +87,19 @@ def main():
             for fd in r:
                 try:
                     data = os.read(fd, EVENT.size * 64)
+                except BlockingIOError:
+                    continue
                 except OSError:
+                    # (the device went away - ENODEV: dropped; select() kept reporting it readable and the helper
+                    # spun at full speed, 2026-11-30. One that comes back isn't looked for: the button's own,
+                    # gpio-keys-ayn, stays)
+                    srcs.remove(fd)
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+                    continue
+                if not data:
                     continue
                 for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
                     _, _, t, c, v = EVENT.unpack_from(data, i)

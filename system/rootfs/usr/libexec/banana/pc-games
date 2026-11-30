@@ -404,7 +404,8 @@ umount)
     # (the folder: nothing to let go of but Wine's server)
     [ -n "$FOLDER" ] && { [ -x "$WINE/bin/wineserver" ] && "$BOX64" "$WINE/bin/wineserver" -k 2>/dev/null; exit 0; }
     [ -x "$WINE/bin/wineserver" ] && "$BOX64" "$WINE/bin/wineserver" -k 2>/dev/null
-    mounted && umount "$MNT" 2>/dev/null
+    # (not given up on silently: a file Wine still held a moment ago, then lazily, so /data can go at power-off)
+    mounted && { umount "$MNT" 2>/dev/null || { sleep 1; umount "$MNT" 2>/dev/null; } || umount -l "$MNT"; }
     ;;
 *) echo "usage: pc-games status|setup|scan|run <file>|install <setup.exe>|steam|shell [command]|umount" >&2; exit 2 ;;
 esac

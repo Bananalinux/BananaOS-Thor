@@ -24,7 +24,17 @@ wl() {
             "$@"
         fi
     else
-        "$L/run-wayland" "$@"
+        # (the menu's Quit game sends TERM to the whole group: run-wayland ends the game, and this goes on to the
+        # memory mode's "off" and "pc-games umount" below, which stops Wine's server and lets go of pc.ext4. Run in
+        # the foreground, the shell waited out run-wayland before any trap, and without pc-memory there was none: it
+        # died, the image stayed loop-mounted and /data couldn't be unmounted at power-off. The trap stays: a second
+        # TERM doesn't cut the clean-up short)
+        "$L/run-wayland" "$@" &
+        W=$!
+        trap 'kill -TERM $W 2>/dev/null' TERM INT HUP
+        wait $W; r=$?
+        while kill -0 $W 2>/dev/null; do wait $W; r=$?; done
+        return $r
     fi
 }
 exe=$(sed -n 's/^[[:space:]]*exe[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')

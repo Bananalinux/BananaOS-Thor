@@ -141,5 +141,13 @@ printf '#!/bin/sh\necho "box64 $*" >> "%s/log"\ncase "$*" in *" reg "*) exit 1 ;
 : > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
 [ -e "$T/mnt/prefix/.banana-vram" ] && bad "wined3d: a failed registry write was marked done"
 mv "$T/box64.ok" "$T/box64"
+# SYS-03: the menu's Quit (TERM to the launcher's group) still reaches "pc-games umount"
+mkdir -p "$T/lx"
+printf '#!/bin/sh\ntrap "exit 3" TERM\nsleep 30 & wait\n' > "$T/lx/run-wayland"
+printf '#!/bin/sh\necho "pc-games $1" >> "%s/lx.log"\n' "$T" > "$T/lx/pc-games"
+chmod +x "$T/lx/run-wayland" "$T/lx/pc-games"; echo "exe = x.exe" > "$T/q.pc"
+BANANA_LIBEXEC="$T/lx" BANANA_HW_CONF=/nonexistent setsid sh "$HERE/rootfs/usr/libexec/banana/run-pc" "$T/q.pc" & LP=$!
+sleep 1; kill -TERM -$LP; sleep 1
+grep -qx 'pc-games umount' "$T/lx.log" 2>/dev/null || bad "SYS-03: a Quit left pc.ext4 mounted: $(cat "$T/lx.log" 2>/dev/null)"
 [ $fail = 0 ] && echo "pc-games: all passed"
 exit $fail

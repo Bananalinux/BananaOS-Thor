@@ -9,7 +9,9 @@ rm -rf "$Sc"; "$HERE/tests/fixture.sh" "$Sc" >/dev/null
 [ ! -f "$Sc/data/settings.conf" ] || sed -i '/^theme *=/d' "$Sc/data/settings.conf"
 echo "setup 2" > "$Sc/data/setup-done"
 words="Banana Kart DS follows a small banana on a long trip across seven islands to bring the lost peel crown home."
-desc="$words $words $words $words $words $words $words $words $words $words"
+desc="Banana Kart DS
+
+follows. $words $words $words $words $words $words $words $words $words $words"
 cat > "$Sc/roms/nds/gamelist.xml" <<XML
 <?xml version="1.0"?>
 <gameList>
@@ -35,11 +37,13 @@ sc_check() { grep -qF -- "$2" "$OUT/thor-scraper-$1.log" || { echo "FAIL thor-sc
 sc_run about "home 0; wait 2400; picked; press x; shot about1; aboutstate; press right; shot about2; aboutstate; press right; aboutstate; press right; aboutstate; press left; aboutstate; press b; press right; wait 1200; picked; press x; shot other; aboutstate"
 sc_check about "picked: nds $Sc/roms/nds/Banana Kart DS.nds"
 st() { grep 'aboutstate:' "$OUT/thor-scraper-about.log" | sed -n "${1}p" | sed 's/.*aboutstate: //'; }
-[ "$(st 1)" = "first=about page=1/3 line=Yellow Leaf Studio · 2008 · 1-4 players" ] || { echo "FAIL thor-scraper (about): opened as '$(st 1)'"; fail=1; }
-[ "$(st 2)" = "first=about page=2/3 line=Yellow Leaf Studio · 2008 · 1-4 players" ] || { echo "FAIL thor-scraper (about): RIGHT gave '$(st 2)'"; fail=1; }
+[ "$(st 1 | sed 's/ desc=.*//')" = "first=about page=1/3 line=Yellow Leaf Studio · 2008 · 1-4 players" ] || { echo "FAIL thor-scraper (about): opened as '$(st 1)'"; fail=1; }
+[ "$(st 2 | sed 's/ desc=.*//')" = "first=about page=2/3 line=Yellow Leaf Studio · 2008 · 1-4 players" ] || { echo "FAIL thor-scraper (about): RIGHT gave '$(st 2)'"; fail=1; }
+# (line breaks in the description are one space: drawn as glyphs they showed as boxes on the Thor)
+st 1 | grep -q "desc=Banana Kart DS follows\. Banana Kart DS follows a small" || { echo "FAIL thor-scraper (about): the description's text: $(st 1)"; fail=1; }
 [ "$(st 3)" = "$(st 4)" ] && [ "$(st 3 | cut -d' ' -f2)" = page=3/3 ] || { echo "FAIL thor-scraper (about): RIGHT past the last page: '$(st 3)' then '$(st 4)'"; fail=1; }
 [ "$(st 5 | cut -d' ' -f2)" = page=2/3 ] || { echo "FAIL thor-scraper (about): LEFT gave '$(st 5)'"; fail=1; }
-[ "$(st 6)" = "first=other page=1/1 line=" ] || { echo "FAIL thor-scraper (about): a game with no gamelist entry: '$(st 6)'"; fail=1; }
+[ "$(st 6)" = "first=other page=1/1 line= desc=" ] || { echo "FAIL thor-scraper (about): a game with no gamelist entry: '$(st 6)'"; fail=1; }
 # the description in the dim text colour, never the ink: no near-white pixel in the description's area (top panel,
 # below the title); and the text is there (some lit pixels)
 lit() { convert "$OUT/thor-scraper-about1-top.png" -crop 1300x420+150+390 +repage -fx "$1" -format '%[fx:int(100000*mean)]' info: 2>/dev/null; }

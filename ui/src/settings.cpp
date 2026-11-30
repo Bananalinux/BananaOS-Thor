@@ -7441,7 +7441,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	std::string Settings::aboutState() const
 	{
 		return std::string("first=") + (!pgRows.empty() && pgRows[0] == PG_ABOUT ? "about" : "other") + " page=" + std::to_string(pgAboutPage + 1) + "/"
-			+ std::to_string(pgAboutPages) + " line=" + pgAboutLine;
+			+ std::to_string(pgAboutPages) + " line=" + pgAboutLine + " desc=" + pgAboutDesc.substr(0, 60);
 	}
 
 	void Settings::renderGame()

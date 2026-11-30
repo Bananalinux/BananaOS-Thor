@@ -202,7 +202,17 @@ namespace banana
 					std::string p = xmlText(b, "path");
 					if (p.compare(0, 2, "./") == 0) p = p.substr(2);
 					if (p != rel) continue;
-					a.desc = xmlText(b, "desc"); a.developer = xmlText(b, "developer"); a.publisher = xmlText(b, "publisher");
+					// (the description's line breaks and runs of spaces as one space: the page wraps it itself, and a
+					// line break drawn as a glyph showed as boxes on the Thor, 2026-11-30)
+					a.desc.clear();
+					for (char c : xmlText(b, "desc"))
+					{
+						const bool ws = c == '\n' || c == '\r' || c == '\t' || c == ' ';
+						if (ws) { if (!a.desc.empty() && a.desc.back() != ' ') a.desc += ' '; }
+						else a.desc += c;
+					}
+					while (!a.desc.empty() && a.desc.back() == ' ') a.desc.pop_back();
+					a.developer = xmlText(b, "developer"); a.publisher = xmlText(b, "publisher");
 					a.players = xmlText(b, "players"); a.genre = xmlText(b, "genre");
 					const std::string d = xmlText(b, "releasedate");
 					if (d.size() >= 4 && d.compare(0, 4, "0000") && std::all_of(d.begin(), d.begin() + 4, ::isdigit)) a.year = d.substr(0, 4);

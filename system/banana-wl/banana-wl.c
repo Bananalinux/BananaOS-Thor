@@ -1,0 +1,1481 @@
+/* banana-wl: BananaOS's Wayland compositor for one program at a time (the AYN Thor's two panels).
+ *
+ * usr/libexec/banana/run-wayland starts it around a program that draws through Wayland (the standalone emulators with
+ * a Qt or GTK window, the web browser, Wine) and it is gone when that program ends: the menu and RetroArch draw on the
+ * panels themselves (KMS), so nothing of a compositor stays in memory beside them. It replaces sway there (package
+ * sway-lite), which did the same job from a configuration run-wayland wrote; banana-wl has that configuration built in
+ * and nothing else: no bar, no IPC, no configuration file, no cursor theme, no key bindings, no window decorations.
+ *
+ *   - It starts the program itself (in a session of its own, WAYLAND_DISPLAY set) once the outputs are up, and ends
+ *     when the program ends, with the program's exit status (128 + the signal, if a signal ended it).
+ *   - SIGTERM, SIGINT or SIGHUP (the menu's Quit, passed on by run-wayland) go to the program's process group; the
+ *     compositor stays until the program has saved and ended. One that comes before the program is started (Xwayland
+ *     still coming up) ends the compositor instead, with status 1, and the program is never started.
+ *   - The top panel (--top, hw.conf's HW_TOP) is the main output: every window opens there, full screen, no borders.
+ *     A window whose title names a second screen ("Secondary", "[w2]", "Sub", "Bottom", "Screen 2", "GamePad": the
+ *     rule ROCKNIX has on its two-screen handhelds, so the emulators' two-window modes land right) goes full screen on
+ *     the bottom panel (--bottom, else the first other output), also when the title is set after the window is shown.
+ *   - Each panel is turned as --rotate-top / --rotate-bottom say, else as its connector's "panel orientation" says
+ *     (the Thor's are portrait panels mounted on their side).
+ *   - --keep-bottom leaves the bottom panel off and unused (a one-screen program: the AMOLED dark).
+ *   - --keyboard starts an on-screen keyboard (wvkbd) for as long as the program runs: a layer-shell surface that
+ *     names no output goes on the bottom panel (the top one with --keep-bottom); its keys come through the
+ *     virtual-keyboard protocol to the focused window.
+ *   - --x11 starts Xwayland (where wlroots was built with it) before the program, and sets DISPLAY for it.
+ *   - Each touchscreen goes to its own panel (--touch-top / --touch-bottom: libinput's name, or sway's
+ *     "vendor:product:name" identifier as hw.conf's HW_WL_TOUCH_* have it), turned with it, as sway's map_to_output.
+ *   - No cursor is ever drawn (a mouse still works): nothing on a cursor plane and no software cursor, so a full
+ *     screen window's buffer can go to the panel as it is (direct scan-out, wlroots' scene graph does it when one
+ *     buffer covers the output). Scan-out going on and off is logged per output.
+ *   - Protocols: xdg-shell, wlr-layer-shell, virtual-keyboard, linux-dmabuf (zero-copy GPU buffers, with scan-out
+ *     feedback) and explicit sync where the GPU has it, presentation-time, tearing-control (a window that asks for
+ *     tearing gets asynchronous page flips where the display driver allows them), content-type, viewporter,
+ *     fractional-scale, single-pixel-buffer, xdg-output, xdg-decoration (always "server side", and the server draws
+ *     none), idle-inhibit (accepted: there is no idle here to inhibit), data-device and primary selection.
+ *
+ *   banana-wl [options] -- <command> [arguments...]
+ *     --top NAME            the main output (default: the first one)
+ *     --bottom NAME         the second-screen output (default: the first other one)
+ *     --keep-bottom         the bottom output off
+ *     --rotate-top T        T: normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
+ *     --rotate-bottom T
+ *     --touch-top ID        a touchscreen's name or sway identifier, mapped to the top output (default: the top one)
+ *     --touch-bottom ID
+ *     --keyboard[=CMD]      an on-screen keyboard (default: wvkbd-mobintl -L 300)
+ *     --x11                 Xwayland, DISPLAY for the program
+ *     --two-screens         (only noted in the log: the second-screen rule is always on)
+ *     --mode NAME=WxH       a custom mode for that output (host tests: headless outputs the Thor's panels' size)
+ *     --no-tearing          ignore tearing requests
+ *     -d, --debug           wlroots' own debug log
+ * The log goes to stderr (run-wayland: /data/banana/logs/run-wayland.log).
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <getopt.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+#include <xkbcommon/xkbcommon.h>
+#include <wlr/config.h>
+#include <wlr/backend.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/swapchain.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_content_type_v1.h>
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_drm.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
+#include <wlr/types/wlr_linux_dmabuf_v1.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_server_decoration.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_tearing_control_v1.h>
+#include <wlr/types/wlr_touch.h>
+#include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_virtual_keyboard_v1.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/log.h>
+#if WLR_HAS_DRM_BACKEND
+#include <wlr/backend/drm.h>
+#endif
+#if WLR_HAS_LIBINPUT_BACKEND
+#include <libinput.h>
+#include <wlr/backend/libinput.h>
+#endif
+#if WLR_HAS_XWAYLAND
+#include <wlr/xwayland/xwayland.h>
+#endif
+
+#define MAX_MODES 4
+
+/* ---- the command line ---- */
+static struct {
+	const char *top, *bottom, *touch_top, *touch_bottom, *keyboard;
+	bool keep_bottom, x11, two_screens, no_tearing, debug;
+	bool rotate_top_set, rotate_bottom_set;
+	enum wl_output_transform rotate_top, rotate_bottom;
+	struct { char name[32]; int w, h; } modes[MAX_MODES];
+	int nmodes;
+	char **argv;	// the program
+} opt;
+
+enum role { ROLE_OTHER, ROLE_TOP, ROLE_BOTTOM };
+
+struct server;
+
+struct output {
+	struct wl_list link;	// server.outputs, in the order the backend made them
+	struct server *server;
+	struct wlr_output *wlr_output;
+	struct wlr_scene_output *scene_output;
+	enum role role;
+	bool on, scanout;
+	struct wl_listener frame, request_state, destroy;
+};
+
+struct view {
+	struct wl_list link;	// server.views, the most recently shown first
+	struct server *server;
+	struct wlr_xdg_toplevel *xdg;	// one of these two
+#if WLR_HAS_XWAYLAND
+	struct wlr_xwayland_surface *x;
+#endif
+	struct wlr_scene_tree *tree;
+	struct output *output;	// where it is (or goes)
+	bool mapped;
+	int logged_w, logged_h;	// the size last logged
+	struct output *logged_output;
+	struct wlr_xdg_toplevel_decoration_v1 *deco;
+	struct wl_listener map, unmap, commit, destroy, set_title, request_fullscreen, request_maximize;
+	struct wl_listener deco_request_mode, deco_destroy;
+#if WLR_HAS_XWAYLAND
+	struct wl_listener associate, dissociate, request_configure, request_activate, set_geometry;
+#endif
+};
+
+struct popup {
+	struct wlr_xdg_popup *xdg_popup;
+	struct wl_listener commit, destroy;
+};
+
+struct layer {
+	struct wl_list link;	// server.layers
+	struct server *server;
+	struct wlr_layer_surface_v1 *ls;
+	struct wlr_scene_layer_surface_v1 *scene;
+	struct output *output;
+	struct wl_listener commit, destroy;
+};
+
+struct keyboard {
+	struct server *server;
+	struct wlr_keyboard *wlr_keyboard;
+	struct wl_listener key, modifiers, destroy;
+};
+
+struct device {	// a pointer or a touchscreen (the seat's capabilities count them; touchscreens are mapped)
+	struct wl_list link;	// server.devices
+	struct server *server;
+	struct wlr_input_device *dev;
+	char ident[160];	// sway's "vendor:product:name"
+	struct wl_listener destroy;
+};
+
+struct server {
+	struct wl_display *display;
+	struct wl_event_loop *loop;
+	struct wlr_backend *backend;
+	struct wlr_session *session;
+	struct wlr_renderer *renderer;
+	struct wlr_allocator *allocator;
+	struct wlr_compositor *compositor;
+	struct wlr_scene *scene;
+	struct wlr_scene_output_layout *scene_layout;
+	struct wlr_output_layout *layout;
+	struct wlr_scene_tree *layer_trees[4], *view_tree;	// background, bottom, (windows), top, overlay
+	struct wlr_xdg_shell *xdg_shell;
+	struct wlr_layer_shell_v1 *layer_shell;
+	struct wlr_virtual_keyboard_manager_v1 *vkbd;
+	struct wlr_xdg_decoration_manager_v1 *deco;
+	struct wlr_tearing_control_manager_v1 *tearing;
+	struct wlr_content_type_manager_v1 *content_type;
+	struct wlr_seat *seat;
+	struct wlr_cursor *cursor;
+#if WLR_HAS_XWAYLAND
+	struct wlr_xwayland *xwayland;
+	struct wl_listener xw_ready, xw_new_surface;
+#endif
+	struct wl_list outputs, views, layers, devices;
+	struct output *top, *bottom;
+	struct view *focused;
+	int npointers, ntouch;
+	bool started;	// the backend has made its first outputs
+	struct { int32_t id; double ox, oy; } touch[16];	// each touch point's surface origin, in the layout
+
+	struct wl_listener new_output, new_input, new_xdg_toplevel, new_xdg_popup, new_layer_surface, new_vkbd, new_deco;
+	struct wl_listener cursor_motion, cursor_motion_absolute, cursor_button, cursor_axis, cursor_frame;
+	struct wl_listener touch_down, touch_up, touch_motion, touch_cancel, touch_frame;
+
+	pid_t child, helper;	// the program, the on-screen keyboard
+	int status;		// the program's, for our own exit
+	bool quit;		// a Quit came before the program was started
+	bool xwayland_waiting;
+	struct wl_event_source *xwayland_timer;
+};
+
+/* ---- the log: stderr, a time on each line ---- */
+static void say(const char *fmt, ...) {
+	char t[16];
+	time_t now = time(NULL);
+	strftime(t, sizeof t, "%H:%M:%S", localtime(&now));
+	fprintf(stderr, "%s banana-wl: ", t);
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(stderr, fmt, ap);
+	va_end(ap);
+	fputc('\n', stderr);
+}
+
+static void wlr_log_cb(enum wlr_log_importance importance, const char *fmt, va_list args) {
+	char t[16];
+	time_t now = time(NULL);
+	strftime(t, sizeof t, "%H:%M:%S", localtime(&now));
+	fprintf(stderr, "%s wlroots: ", t);
+	vfprintf(stderr, fmt, args);
+	fputc('\n', stderr);
+}
+
+static const char *transform_name(enum wl_output_transform t) {
+	static const char *n[] = {"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
+	return (unsigned)t < 8 ? n[t] : "?";
+}
+
+static bool parse_transform(const char *s, enum wl_output_transform *t) {
+	if (!strcmp(s, "0")) { *t = WL_OUTPUT_TRANSFORM_NORMAL; return true; }
+	for (int i = 0; i < 8; i++)
+		if (!strcmp(s, transform_name(i))) { *t = i; return true; }
+	return false;
+}
+
+static const char *role_name(enum role r) {
+	return r == ROLE_TOP ? "top" : r == ROLE_BOTTOM ? "bottom" : "other";
+}
+
+/* ---- where a window goes ---- */
+
+// the second-screen rule (run-wayland's sway rule was the regex ".*(Secondary|\[w2\]|Sub|Bottom|Screen 2|GamePad).*")
+static bool title_wants_bottom(const char *title) {
+	static const char *words[] = {"Secondary", "[w2]", "Sub", "Bottom", "Screen 2", "GamePad"};
+	if (!title) return false;
+	for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+		if (strstr(title, words[i])) return true;
+	return false;
+}
+
+static const char *view_title(struct view *v) {
+#if WLR_HAS_XWAYLAND
+	if (v->x) return v->x->title;
+#endif
+	return v->xdg->title;
+}
+
+static struct wlr_surface *view_surface(struct view *v) {
+#if WLR_HAS_XWAYLAND
+	if (v->x) return v->x->surface;
+#endif
+	return v->xdg->base->surface;
+}
+
+// the output a window belongs on: the bottom one by its title (when the bottom one is on), else the top one, else
+// whichever output is on
+static struct output *view_target(struct view *v) {
+	struct server *s = v->server;
+	if (s->bottom && s->bottom->on && title_wants_bottom(view_title(v))) return s->bottom;
+	if (s->top && s->top->on) return s->top;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (o->on) return o;
+	return NULL;
+}
+
+static bool output_box(struct output *o, struct wlr_box *box) {
+	if (!o || !o->on) return false;
+	wlr_output_layout_get_box(o->server->layout, o->wlr_output, box);
+	return !wlr_box_empty(box);
+}
+
+// the window where it belongs: full screen on its output (a window that draws itself smaller is centred on it, the
+// rest black). For an xdg window this is a configure (the client answers with a commit, which places it: view_place)
+static void view_configure(struct view *v) {
+	struct output *o = view_target(v);
+	struct wlr_box box;
+	if (!output_box(o, &box)) return;
+	if (o != v->output && v->mapped)
+		say("window \"%s\" to the %s output (%s)", view_title(v) ? view_title(v) : "", role_name(o->role),
+		    o->wlr_output->name);
+	v->output = o;
+#if WLR_HAS_XWAYLAND
+	if (v->x) {
+		if (v->x->override_redirect) return;
+		wlr_xwayland_surface_set_fullscreen(v->x, true);
+		wlr_xwayland_surface_configure(v->x, box.x, box.y, box.width, box.height);
+		if (v->tree) wlr_scene_node_set_position(&v->tree->node, box.x, box.y);
+		return;
+	}
+#endif
+	if (!v->xdg->base->initialized) return;
+	wlr_xdg_toplevel_set_fullscreen(v->xdg, true);
+	wlr_xdg_toplevel_set_maximized(v->xdg, false);
+	wlr_xdg_toplevel_set_size(v->xdg, box.width, box.height);
+}
+
+// an xdg window's position from the size it drew (its geometry: what it calls the window, inside any shadow)
+static void view_place(struct view *v) {
+	struct wlr_box box;
+	if (!v->tree || !output_box(v->output, &box)) return;
+	struct wlr_box geo = v->xdg->base->geometry;
+	int x = box.x - geo.x, y = box.y - geo.y;
+	if (geo.width > 0 && geo.width < box.width) x += (box.width - geo.width) / 2;
+	if (geo.height > 0 && geo.height < box.height) y += (box.height - geo.height) / 2;
+	wlr_scene_node_set_position(&v->tree->node, x, y);
+	if (v->mapped && (geo.width != v->logged_w || geo.height != v->logged_h || v->output != v->logged_output)) {
+		v->logged_w = geo.width; v->logged_h = geo.height; v->logged_output = v->output;
+		say("window \"%s\" on %s (%s): %dx%d at %d,%d", v->xdg->title ? v->xdg->title : "", v->output->wlr_output->name,
+		    role_name(v->output->role), geo.width, geo.height, x + geo.x, y + geo.y);
+	}
+}
+
+static void arrange_all(struct server *s) {
+	struct view *v;
+	wl_list_for_each(v, &s->views, link) {
+		view_configure(v);
+		if (v->xdg) view_place(v);
+	}
+}
+
+/* ---- keyboard focus: the most recently shown window, a window on the bottom panel not over one on the top ---- */
+static void focus_view(struct view *v) {
+	struct server *s = v->server;
+	struct wlr_surface *surface = view_surface(v);
+	if (!surface) return;
+	if (s->focused && s->focused != v) {
+		if (s->focused->xdg) wlr_xdg_toplevel_set_activated(s->focused->xdg, false);
+#if WLR_HAS_XWAYLAND
+		else if (s->focused->x) wlr_xwayland_surface_activate(s->focused->x, false);
+#endif
+	}
+	s->focused = v;
+	if (v->xdg) wlr_xdg_toplevel_set_activated(v->xdg, true);
+#if WLR_HAS_XWAYLAND
+	else if (v->x) wlr_xwayland_surface_activate(v->x, true);
+#endif
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+	if (kb) wlr_seat_keyboard_notify_enter(s->seat, surface, kb->keycodes, kb->num_keycodes, &kb->modifiers);
+	else wlr_seat_keyboard_notify_enter(s->seat, surface, NULL, 0, NULL);
+}
+
+static void refocus(struct server *s) {
+	struct view *v, *best = NULL;
+	s->focused = NULL;
+	wl_list_for_each(v, &s->views, link) {
+		if (!v->mapped) continue;
+#if WLR_HAS_XWAYLAND
+		if (v->x && v->x->override_redirect) continue;
+#endif
+		if (!best || (best->output != s->top && v->output == s->top)) best = v;
+		if (best->output == s->top) break;
+	}
+	if (best) focus_view(best);
+	else wlr_seat_keyboard_notify_clear_focus(s->seat);
+}
+
+static void view_mapped(struct view *v) {
+	struct server *s = v->server;
+	v->mapped = true;
+	wl_list_remove(&v->link);
+	wl_list_insert(&s->views, &v->link);
+	wlr_scene_node_raise_to_top(&v->tree->node);
+	if (!s->focused || !s->focused->mapped || v->output == s->focused->output || v->output == s->top)
+		focus_view(v);
+	struct wlr_surface *surface = view_surface(v);
+	if (s->content_type && surface) {
+		enum wp_content_type_v1_type ct = wlr_surface_get_content_type_v1(s->content_type, surface);
+		if (ct != WP_CONTENT_TYPE_V1_TYPE_NONE) say("window \"%s\": content type %d", view_title(v) ? view_title(v) : "", ct);
+	}
+}
+
+static void view_unmapped(struct view *v) {
+	v->mapped = false;
+	v->logged_w = v->logged_h = 0;
+	if (v->server->focused == v) refocus(v->server);
+}
+
+/* ---- xdg-shell windows ---- */
+static void xdg_map(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, map);
+	view_mapped(v);
+	view_place(v);
+}
+
+static void xdg_unmap(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, unmap);
+	view_unmapped(v);
+}
+
+static void xdg_commit(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, commit);
+	if (v->xdg->base->initial_commit) {
+		// the first configure: full screen on its output, from the start (the window draws once, at its size)
+		if (v->deco) wlr_xdg_toplevel_decoration_v1_set_mode(v->deco, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+		view_configure(v);
+		if (!v->output) wlr_xdg_toplevel_set_size(v->xdg, 0, 0);	// (no output yet: the client chooses)
+		return;
+	}
+	view_place(v);
+}
+
+static void xdg_set_title(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, set_title);
+	// the second-screen rule again: a window may name its screen only after it is shown
+	if (view_target(v) != v->output) view_configure(v);
+}
+
+// (always full screen: a request to change that is answered with the same configure, as the protocol wants an answer)
+static void xdg_request_fullscreen(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, request_fullscreen);
+	if (v->xdg->base->initialized) wlr_xdg_surface_schedule_configure(v->xdg->base);
+}
+
+static void xdg_request_maximize(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, request_maximize);
+	if (v->xdg->base->initialized) wlr_xdg_surface_schedule_configure(v->xdg->base);
+}
+
+static void deco_request_mode(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, deco_request_mode);
+	if (v->xdg->base->initialized)
+		wlr_xdg_toplevel_decoration_v1_set_mode(v->deco, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static void deco_destroy(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, deco_destroy);
+	wl_list_remove(&v->deco_request_mode.link);
+	wl_list_remove(&v->deco_destroy.link);
+	v->deco = NULL;
+}
+
+static void xdg_destroy(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, destroy);
+	if (v->deco) deco_destroy(&v->deco_destroy, NULL);
+	wl_list_remove(&v->map.link);
+	wl_list_remove(&v->unmap.link);
+	wl_list_remove(&v->commit.link);
+	wl_list_remove(&v->destroy.link);
+	wl_list_remove(&v->set_title.link);
+	wl_list_remove(&v->request_fullscreen.link);
+	wl_list_remove(&v->request_maximize.link);
+	wl_list_remove(&v->link);
+	if (v->server->focused == v) v->server->focused = NULL;
+	free(v);
+}
+
+static void new_xdg_toplevel(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_xdg_toplevel);
+	struct wlr_xdg_toplevel *tl = data;
+	struct view *v = calloc(1, sizeof *v);
+	if (!v) return;
+	v->server = s;
+	v->xdg = tl;
+	v->tree = wlr_scene_xdg_surface_create(s->view_tree, tl->base);
+	v->tree->node.data = v;
+	tl->base->data = v->tree;	// (the popups' parent)
+	wl_list_insert(&s->views, &v->link);
+	v->map.notify = xdg_map;
+	wl_signal_add(&tl->base->surface->events.map, &v->map);
+	v->unmap.notify = xdg_unmap;
+	wl_signal_add(&tl->base->surface->events.unmap, &v->unmap);
+	v->commit.notify = xdg_commit;
+	wl_signal_add(&tl->base->surface->events.commit, &v->commit);
+	v->destroy.notify = xdg_destroy;
+	wl_signal_add(&tl->events.destroy, &v->destroy);
+	v->set_title.notify = xdg_set_title;
+	wl_signal_add(&tl->events.set_title, &v->set_title);
+	v->request_fullscreen.notify = xdg_request_fullscreen;
+	wl_signal_add(&tl->events.request_fullscreen, &v->request_fullscreen);
+	v->request_maximize.notify = xdg_request_maximize;
+	wl_signal_add(&tl->events.request_maximize, &v->request_maximize);
+}
+
+static void new_deco(struct wl_listener *l, void *data) {
+	struct wlr_xdg_toplevel_decoration_v1 *deco = data;
+	struct wlr_scene_tree *tree = deco->toplevel->base->data;
+	struct view *v = tree ? tree->node.data : NULL;
+	if (!v || v->deco) return;
+	v->deco = deco;
+	v->deco_request_mode.notify = deco_request_mode;
+	wl_signal_add(&deco->events.request_mode, &v->deco_request_mode);
+	v->deco_destroy.notify = deco_destroy;
+	wl_signal_add(&deco->events.destroy, &v->deco_destroy);
+	if (deco->toplevel->base->initialized)
+		wlr_xdg_toplevel_decoration_v1_set_mode(deco, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+/* ---- popups (menus, a page's drop-down lists): in their parent's tree, kept on its output ---- */
+static void popup_commit(struct wl_listener *l, void *data) {
+	struct popup *p = wl_container_of(l, p, commit);
+	struct wlr_xdg_popup *xp = p->xdg_popup;
+	if (!xp->base->initial_commit) return;
+	// (the parent is known by the first commit, also for a layer surface's popup, whose parent is set late)
+	if (!xp->base->data && xp->parent) {
+		struct wlr_xdg_surface *parent = wlr_xdg_surface_try_from_wlr_surface(xp->parent);
+		struct wlr_layer_surface_v1 *lparent = parent ? NULL : wlr_layer_surface_v1_try_from_wlr_surface(xp->parent);
+		struct wlr_scene_tree *ptree = parent ? parent->data : lparent ? lparent->data : NULL;
+		if (ptree) xp->base->data = wlr_scene_xdg_surface_create(ptree, xp->base);
+		// unconstrained to the output of the window it belongs to, in that window's coordinates
+		struct wlr_xdg_surface *root = parent;
+		while (root && root->role == WLR_XDG_SURFACE_ROLE_POPUP && root->popup->parent)
+			root = wlr_xdg_surface_try_from_wlr_surface(root->popup->parent);
+		if (root && root->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && root->data) {
+			struct view *v = ((struct wlr_scene_tree *)root->data)->node.data;
+			struct wlr_box box;
+			if (v && output_box(v->output, &box)) {
+				box.x -= v->tree->node.x + root->geometry.x;
+				box.y -= v->tree->node.y + root->geometry.y;
+				wlr_xdg_popup_unconstrain_from_box(xp, &box);
+			}
+		}
+	}
+	wlr_xdg_surface_schedule_configure(xp->base);
+}
+
+static void popup_destroy(struct wl_listener *l, void *data) {
+	struct popup *p = wl_container_of(l, p, destroy);
+	wl_list_remove(&p->commit.link);
+	wl_list_remove(&p->destroy.link);
+	free(p);
+}
+
+static void new_xdg_popup(struct wl_listener *l, void *data) {
+	struct wlr_xdg_popup *xp = data;
+	struct popup *p = calloc(1, sizeof *p);
+	if (!p) return;
+	p->xdg_popup = xp;
+	p->commit.notify = popup_commit;
+	wl_signal_add(&xp->base->surface->events.commit, &p->commit);
+	p->destroy.notify = popup_destroy;
+	wl_signal_add(&xp->events.destroy, &p->destroy);
+}
+
+/* ---- layer surfaces: the on-screen keyboard ---- */
+static void layer_arrange(struct layer *ly) {
+	struct wlr_box full, usable;
+	if (!output_box(ly->output, &full)) return;
+	usable = full;
+	wlr_scene_layer_surface_v1_configure(ly->scene, &full, &usable);
+}
+
+static void layer_commit(struct wl_listener *l, void *data) {
+	struct layer *ly = wl_container_of(l, ly, commit);
+	struct wlr_layer_surface_v1 *ls = ly->ls;
+	if (!ls->initial_commit && !ls->current.committed) return;
+	if (ls->current.committed & WLR_LAYER_SURFACE_V1_STATE_LAYER)
+		wlr_scene_node_reparent(&ly->scene->tree->node, ly->server->layer_trees[ls->current.layer]);
+	layer_arrange(ly);
+}
+
+static void layer_destroy(struct wl_listener *l, void *data) {
+	struct layer *ly = wl_container_of(l, ly, destroy);
+	wl_list_remove(&ly->commit.link);
+	wl_list_remove(&ly->destroy.link);
+	wl_list_remove(&ly->link);
+	free(ly);
+}
+
+static void new_layer_surface(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_layer_surface);
+	struct wlr_layer_surface_v1 *ls = data;
+	struct output *o = NULL, *it;
+	if (ls->output) {
+		wl_list_for_each(it, &s->outputs, link)
+			if (it->wlr_output == ls->output) o = it;
+	} else {
+		// (one that names no output: the keyboard. The bottom panel, unless that one is off)
+		o = s->bottom && s->bottom->on ? s->bottom : s->top;
+	}
+	if (!o || !o->on) {
+		say("layer surface \"%s\": no output for it", ls->namespace ? ls->namespace : "");
+		wlr_layer_surface_v1_destroy(ls);
+		return;
+	}
+	ls->output = o->wlr_output;
+	struct layer *ly = calloc(1, sizeof *ly);
+	if (!ly) { wlr_layer_surface_v1_destroy(ls); return; }
+	ly->server = s;
+	ly->ls = ls;
+	ly->output = o;
+	ly->scene = wlr_scene_layer_surface_v1_create(s->layer_trees[ls->pending.layer], ls);
+	ls->data = ly->scene->tree;	// (its popups' parent)
+	wl_list_insert(&s->layers, &ly->link);
+	ly->commit.notify = layer_commit;
+	wl_signal_add(&ls->surface->events.commit, &ly->commit);
+	ly->destroy.notify = layer_destroy;
+	wl_signal_add(&ls->events.destroy, &ly->destroy);
+	say("layer surface \"%s\" on %s (%s)", ls->namespace ? ls->namespace : "", o->wlr_output->name, role_name(o->role));
+}
+
+/* ---- Xwayland windows ---- */
+#if WLR_HAS_XWAYLAND
+static void xw_map(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, map);
+	v->tree = wlr_scene_tree_create(v->server->view_tree);
+	v->tree->node.data = v;
+	wlr_scene_subsurface_tree_create(v->tree, v->x->surface);
+	if (v->x->override_redirect) {
+		// (menus, tooltips, splash screens: where X puts them)
+		wlr_scene_node_set_position(&v->tree->node, v->x->x, v->x->y);
+		v->mapped = true;
+		wl_list_remove(&v->link);
+		wl_list_insert(&v->server->views, &v->link);
+		wlr_scene_node_raise_to_top(&v->tree->node);
+		return;
+	}
+	view_configure(v);
+	view_mapped(v);
+	if (v->output)
+		say("window \"%s\" (X11) on %s (%s): %dx%d", v->x->title ? v->x->title : "", v->output->wlr_output->name,
+		    role_name(v->output->role), v->x->width, v->x->height);
+}
+
+static void xw_unmap(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, unmap);
+	view_unmapped(v);
+	if (v->tree) wlr_scene_node_destroy(&v->tree->node);
+	v->tree = NULL;
+}
+
+static void xw_associate(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, associate);
+	v->map.notify = xw_map;
+	wl_signal_add(&v->x->surface->events.map, &v->map);
+	v->unmap.notify = xw_unmap;
+	wl_signal_add(&v->x->surface->events.unmap, &v->unmap);
+}
+
+static void xw_dissociate(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, dissociate);
+	wl_list_remove(&v->map.link);
+	wl_list_remove(&v->unmap.link);
+	wl_list_init(&v->map.link);
+	wl_list_init(&v->unmap.link);
+}
+
+static void xw_request_configure(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, request_configure);
+	struct wlr_xwayland_surface_configure_event *ev = data;
+	if (v->x->override_redirect || !v->output) {
+		wlr_xwayland_surface_configure(v->x, ev->x, ev->y, ev->width, ev->height);
+		return;
+	}
+	view_configure(v);	// (always full screen)
+}
+
+static void xw_request_activate(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, request_activate);
+	if (v->mapped && !v->x->override_redirect) focus_view(v);
+}
+
+static void xw_set_geometry(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, set_geometry);
+	if (v->x->override_redirect && v->tree) wlr_scene_node_set_position(&v->tree->node, v->x->x, v->x->y);
+}
+
+static void xw_set_title(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, set_title);
+	if (!v->x->override_redirect && view_target(v) != v->output) view_configure(v);
+}
+
+static void xw_request_fullscreen(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, request_fullscreen);
+	if (!v->x->override_redirect) view_configure(v);
+}
+
+static void xw_destroy(struct wl_listener *l, void *data) {
+	struct view *v = wl_container_of(l, v, destroy);
+	wl_list_remove(&v->map.link);
+	wl_list_remove(&v->unmap.link);
+	wl_list_remove(&v->associate.link);
+	wl_list_remove(&v->dissociate.link);
+	wl_list_remove(&v->request_configure.link);
+	wl_list_remove(&v->request_activate.link);
+	wl_list_remove(&v->request_fullscreen.link);
+	wl_list_remove(&v->set_geometry.link);
+	wl_list_remove(&v->set_title.link);
+	wl_list_remove(&v->destroy.link);
+	wl_list_remove(&v->link);
+	if (v->server->focused == v) v->server->focused = NULL;
+	free(v);
+}
+
+static void xw_new_surface(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, xw_new_surface);
+	struct wlr_xwayland_surface *x = data;
+	struct view *v = calloc(1, sizeof *v);
+	if (!v) return;
+	v->server = s;
+	v->x = x;
+	wl_list_insert(&s->views, &v->link);
+	wl_list_init(&v->map.link);
+	wl_list_init(&v->unmap.link);
+	v->associate.notify = xw_associate;
+	wl_signal_add(&x->events.associate, &v->associate);
+	v->dissociate.notify = xw_dissociate;
+	wl_signal_add(&x->events.dissociate, &v->dissociate);
+	v->request_configure.notify = xw_request_configure;
+	wl_signal_add(&x->events.request_configure, &v->request_configure);
+	v->request_activate.notify = xw_request_activate;
+	wl_signal_add(&x->events.request_activate, &v->request_activate);
+	v->request_fullscreen.notify = xw_request_fullscreen;
+	wl_signal_add(&x->events.request_fullscreen, &v->request_fullscreen);
+	v->set_geometry.notify = xw_set_geometry;
+	wl_signal_add(&x->events.set_geometry, &v->set_geometry);
+	v->set_title.notify = xw_set_title;
+	wl_signal_add(&x->events.set_title, &v->set_title);
+	v->destroy.notify = xw_destroy;
+	wl_signal_add(&x->events.destroy, &v->destroy);
+}
+
+static void spawn_program(struct server *s);
+
+static void xw_ready(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, xw_ready);
+	wlr_xwayland_set_seat(s->xwayland, s->seat);
+	say("Xwayland ready on %s", s->xwayland->display_name);
+	if (s->xwayland_waiting) spawn_program(s);
+}
+#endif
+
+/* ---- outputs ---- */
+
+// one frame of an output: the scene drawn (or, when one window's buffer covers the output, handed to the display as
+// it is), with an asynchronous flip when the window on it asks for tearing and the display allows one
+static void output_frame(struct wl_listener *l, void *data) {
+	struct output *o = wl_container_of(l, o, frame);
+	struct server *s = o->server;
+	struct wlr_scene_output *so = o->scene_output;
+	if (wlr_scene_output_needs_frame(so)) {
+		struct wlr_output_state st;
+		wlr_output_state_init(&st);
+		if (wlr_scene_output_build_state(so, &st, NULL)) {
+			bool scanout = (st.committed & WLR_OUTPUT_STATE_BUFFER) && st.buffer &&
+				!(o->wlr_output->swapchain && wlr_swapchain_has_buffer(o->wlr_output->swapchain, st.buffer));
+			if (scanout != o->scanout) {
+				o->scanout = scanout;
+				say("output %s: direct scan-out %s", o->wlr_output->name, scanout ? "on" : "off");
+			}
+			if (s->tearing && !opt.no_tearing && s->focused && s->focused->output == o && view_surface(s->focused) &&
+			    wlr_tearing_control_manager_v1_surface_hint_from_surface(s->tearing, view_surface(s->focused)) ==
+			    WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC) {
+				st.tearing_page_flip = true;
+				if (!wlr_output_test_state(o->wlr_output, &st)) st.tearing_page_flip = false;
+			}
+			wlr_output_commit_state(o->wlr_output, &st);
+		}
+		wlr_output_state_finish(&st);
+	}
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	wlr_scene_output_send_frame_done(so, &now);
+}
+
+static void output_request_state(struct wl_listener *l, void *data) {
+	struct output *o = wl_container_of(l, o, request_state);
+	const struct wlr_output_event_request_state *ev = data;
+	wlr_output_commit_state(o->wlr_output, ev->state);
+	arrange_all(o->server);
+}
+
+static void remap_touch(struct server *s);
+
+static void output_destroy(struct wl_listener *l, void *data) {
+	struct output *o = wl_container_of(l, o, destroy);
+	struct server *s = o->server;
+	say("output %s gone", o->wlr_output->name);
+	struct layer *ly, *tmp;
+	wl_list_for_each_safe(ly, tmp, &s->layers, link)
+		if (ly->output == o) { ly->output = NULL; wlr_layer_surface_v1_destroy(ly->ls); }
+	wl_list_remove(&o->frame.link);
+	wl_list_remove(&o->request_state.link);
+	wl_list_remove(&o->destroy.link);
+	wl_list_remove(&o->link);
+	if (s->top == o) s->top = NULL;
+	if (s->bottom == o) s->bottom = NULL;
+	struct view *v;
+	wl_list_for_each(v, &s->views, link)
+		if (v->output == o) v->output = NULL;
+	free(o);
+	arrange_all(s);
+	remap_touch(s);
+}
+
+// an output turned on (or, the bottom one with --keep-bottom, off), at its mode and turned as it is mounted
+static void output_setup(struct output *o) {
+	struct server *s = o->server;
+	struct wlr_output *wo = o->wlr_output;
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	if (o->role == ROLE_BOTTOM && opt.keep_bottom) {
+		wlr_output_state_set_enabled(&st, false);
+		wlr_output_commit_state(wo, &st);
+		wlr_output_state_finish(&st);
+		o->on = false;
+		say("output %s: bottom, kept off", wo->name);
+		return;
+	}
+	wlr_output_init_render(wo, s->allocator, s->renderer);
+	wlr_output_state_set_enabled(&st, true);
+	bool custom = false;
+	for (int i = 0; i < opt.nmodes; i++)
+		if (!strcmp(opt.modes[i].name, wo->name)) {
+			wlr_output_state_set_custom_mode(&st, opt.modes[i].w, opt.modes[i].h, 0);
+			custom = true;
+		}
+	struct wlr_output_mode *mode = custom ? NULL : wlr_output_preferred_mode(wo);
+	if (mode) wlr_output_state_set_mode(&st, mode);
+	// the turn: ours, else the panel's orientation as the kernel says (a connector property), else none
+	enum wl_output_transform t = WL_OUTPUT_TRANSFORM_NORMAL;
+	const char *why = "";
+	if (o->role == ROLE_TOP && opt.rotate_top_set) t = opt.rotate_top, why = " (asked)";
+	else if (o->role == ROLE_BOTTOM && opt.rotate_bottom_set) t = opt.rotate_bottom, why = " (asked)";
+#if WLR_HAS_DRM_BACKEND
+	else if (wlr_output_is_drm(wo)) t = wlr_drm_connector_get_panel_orientation(wo), why = " (panel orientation)";
+#endif
+	wlr_output_state_set_transform(&st, t);
+	if (!wlr_output_commit_state(wo, &st)) {
+		say("output %s: the mode didn't take; trying its others", wo->name);
+		struct wlr_output_mode *m;
+		bool ok = false;
+		wl_list_for_each(m, &wo->modes, link) {
+			wlr_output_state_set_mode(&st, m);
+			if ((ok = wlr_output_commit_state(wo, &st))) break;
+		}
+		if (!ok) { wlr_output_state_finish(&st); say("output %s: can't be turned on", wo->name); return; }
+	}
+	wlr_output_state_finish(&st);
+	o->on = true;
+	struct wlr_output_layout_output *lo = wlr_output_layout_add_auto(s->layout, wo);
+	o->scene_output = wlr_scene_output_create(s->scene, wo);
+	wlr_scene_output_layout_add_output(s->scene_layout, lo, o->scene_output);
+	o->frame.notify = output_frame;
+	wl_signal_add(&wo->events.frame, &o->frame);
+	struct wlr_box box;
+	wlr_output_layout_get_box(s->layout, wo, &box);
+	say("output %s: %s, %dx%d@%.2f turned %s%s, %dx%d at %d,%d", wo->name, role_name(o->role), wo->width, wo->height,
+	    wo->refresh / 1000.0, transform_name(t), why, box.width, box.height, box.x, box.y);
+}
+
+// the roles, once the backend has made its outputs: the top one by name (else the first), the bottom one by name
+// (else the first other one)
+static void assign_roles(struct server *s) {
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		if (!s->top && opt.top && !strcmp(o->wlr_output->name, opt.top)) s->top = o;
+		if (!s->bottom && opt.bottom && !strcmp(o->wlr_output->name, opt.bottom)) s->bottom = o;
+	}
+	if (!s->top)
+		wl_list_for_each(o, &s->outputs, link)
+			if (o != s->bottom) { s->top = o; break; }
+	if (!s->bottom && !opt.bottom)
+		wl_list_for_each(o, &s->outputs, link)
+			if (o != s->top) { s->bottom = o; break; }
+	if (s->top) s->top->role = ROLE_TOP;
+	if (s->bottom) s->bottom->role = ROLE_BOTTOM;
+}
+
+static void new_output(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_output);
+	struct wlr_output *wo = data;
+	struct output *o = calloc(1, sizeof *o);
+	if (!o) return;
+	o->server = s;
+	o->wlr_output = wo;
+	wl_list_init(&o->frame.link);
+	wl_list_insert(s->outputs.prev, &o->link);
+	o->request_state.notify = output_request_state;
+	wl_signal_add(&wo->events.request_state, &o->request_state);
+	o->destroy.notify = output_destroy;
+	wl_signal_add(&wo->events.destroy, &o->destroy);
+	if (!s->started) return;	// (the first ones are set up together, roles known: main)
+	// one plugged in later: a role it is named for, or one that is free, else an output with nothing on it
+	if (!s->top && (!opt.top || !strcmp(wo->name, opt.top))) s->top = o, o->role = ROLE_TOP;
+	else if (!s->bottom && (!opt.bottom || !strcmp(wo->name, opt.bottom))) s->bottom = o, o->role = ROLE_BOTTOM;
+	output_setup(o);
+	arrange_all(s);
+	remap_touch(s);
+}
+
+/* ---- input ---- */
+static void keyboard_key(struct wl_listener *l, void *data) {
+	struct keyboard *k = wl_container_of(l, k, key);
+	struct wlr_keyboard_key_event *ev = data;
+	// (no key bindings: every key goes to the window)
+	wlr_seat_set_keyboard(k->server->seat, k->wlr_keyboard);
+	wlr_seat_keyboard_notify_key(k->server->seat, ev->time_msec, ev->keycode, ev->state);
+}
+
+static void keyboard_modifiers(struct wl_listener *l, void *data) {
+	struct keyboard *k = wl_container_of(l, k, modifiers);
+	wlr_seat_set_keyboard(k->server->seat, k->wlr_keyboard);
+	wlr_seat_keyboard_notify_modifiers(k->server->seat, &k->wlr_keyboard->modifiers);
+}
+
+static void keyboard_destroy(struct wl_listener *l, void *data) {
+	struct keyboard *k = wl_container_of(l, k, destroy);
+	wl_list_remove(&k->key.link);
+	wl_list_remove(&k->modifiers.link);
+	wl_list_remove(&k->destroy.link);
+	free(k);
+}
+
+// a keyboard: a real one (the keymap from XKB_DEFAULT_*), or the on-screen one (its keymap its own)
+static void add_keyboard(struct server *s, struct wlr_keyboard *kb, bool virtual) {
+	if (!virtual) {
+		struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+		struct xkb_keymap *km = ctx ? xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+		if (!km) {
+			say("keyboard \"%s\": no keymap (xkeyboard-config?), left out", kb->base.name);
+			if (ctx) xkb_context_unref(ctx);
+			return;
+		}
+		wlr_keyboard_set_keymap(kb, km);
+		xkb_keymap_unref(km);
+		xkb_context_unref(ctx);
+		wlr_keyboard_set_repeat_info(kb, 25, 600);
+	}
+	struct keyboard *k = calloc(1, sizeof *k);
+	if (!k) return;
+	k->server = s;
+	k->wlr_keyboard = kb;
+	k->key.notify = keyboard_key;
+	wl_signal_add(&kb->events.key, &k->key);
+	k->modifiers.notify = keyboard_modifiers;
+	wl_signal_add(&kb->events.modifiers, &k->modifiers);
+	k->destroy.notify = keyboard_destroy;
+	wl_signal_add(&kb->base.events.destroy, &k->destroy);
+	wlr_seat_set_keyboard(s->seat, kb);
+}
+
+static void update_caps(struct server *s) {
+	uint32_t caps = WL_SEAT_CAPABILITY_KEYBOARD;
+	if (s->npointers) caps |= WL_SEAT_CAPABILITY_POINTER;
+	if (s->ntouch) caps |= WL_SEAT_CAPABILITY_TOUCH;
+	wlr_seat_set_capabilities(s->seat, caps);
+}
+
+// each touchscreen to its panel: by name (ours, or the one udev's WL_OUTPUT gives it), else the top one
+static void map_touch(struct server *s, struct device *d) {
+	struct wlr_touch *t = wlr_touch_from_input_device(d->dev);
+	struct output *o = NULL;
+	const char *name = d->dev->name ? d->dev->name : "";
+	if (opt.touch_bottom && (!strcmp(opt.touch_bottom, name) || !strcmp(opt.touch_bottom, d->ident))) o = s->bottom;
+	else if (opt.touch_top && (!strcmp(opt.touch_top, name) || !strcmp(opt.touch_top, d->ident))) o = s->top;
+	else if (t->output_name) {
+		struct output *it;
+		wl_list_for_each(it, &s->outputs, link)
+			if (!strcmp(it->wlr_output->name, t->output_name)) o = it;
+	}
+	if (!o) o = s->top;
+	if (o && !o->on) o = NULL;	// (its panel is off: the touches go nowhere useful, but somewhere harmless)
+	wlr_cursor_map_input_to_output(s->cursor, d->dev, o ? o->wlr_output : NULL);
+	say("touchscreen \"%s\" (%s) to %s", name, d->ident, o ? o->wlr_output->name : "(none)");
+}
+
+static void remap_touch(struct server *s) {
+	struct device *d;
+	wl_list_for_each(d, &s->devices, link)
+		if (d->dev->type == WLR_INPUT_DEVICE_TOUCH) map_touch(s, d);
+}
+
+static void device_destroy(struct wl_listener *l, void *data) {
+	struct device *d = wl_container_of(l, d, destroy);
+	if (d->dev->type == WLR_INPUT_DEVICE_TOUCH) d->server->ntouch--;
+	else d->server->npointers--;
+	wl_list_remove(&d->destroy.link);
+	wl_list_remove(&d->link);
+	update_caps(d->server);
+	free(d);
+}
+
+static void new_input(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_input);
+	struct wlr_input_device *dev = data;
+	if (dev->type == WLR_INPUT_DEVICE_KEYBOARD) {
+		add_keyboard(s, wlr_keyboard_from_input_device(dev), false);
+		return;
+	}
+	if (dev->type != WLR_INPUT_DEVICE_POINTER && dev->type != WLR_INPUT_DEVICE_TOUCH) return;
+	struct device *d = calloc(1, sizeof *d);
+	if (!d) return;
+	d->server = s;
+	d->dev = dev;
+	int vendor = 0, product = 0;
+#if WLR_HAS_LIBINPUT_BACKEND
+	if (wlr_input_device_is_libinput(dev)) {
+		struct libinput_device *ld = wlr_libinput_get_device_handle(dev);
+		vendor = libinput_device_get_id_vendor(ld);
+		product = libinput_device_get_id_product(ld);
+	}
+#endif
+	snprintf(d->ident, sizeof d->ident, "%d:%d:%s", vendor, product, dev->name ? dev->name : "");
+	for (char *c = d->ident; *c; c++)
+		if (*c == ' ') *c = '_';
+	wl_list_insert(&s->devices, &d->link);
+	d->destroy.notify = device_destroy;
+	wl_signal_add(&dev->events.destroy, &d->destroy);
+	wlr_cursor_attach_input_device(s->cursor, dev);
+	if (dev->type == WLR_INPUT_DEVICE_TOUCH) {
+		s->ntouch++;
+		if (s->started) map_touch(s, d);
+	} else {
+		s->npointers++;
+	}
+	update_caps(s);
+}
+
+static void new_virtual_keyboard(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_vkbd);
+	struct wlr_virtual_keyboard_v1 *vk = data;
+	add_keyboard(s, &vk->keyboard, true);
+}
+
+// the surface at a point of the layout (the window's, the keyboard's, a popup's), and the window it belongs to
+static struct wlr_surface *surface_at(struct server *s, double lx, double ly, double *sx, double *sy, struct view **view) {
+	*view = NULL;
+	struct wlr_scene_node *node = wlr_scene_node_at(&s->scene->tree.node, lx, ly, sx, sy);
+	if (!node || node->type != WLR_SCENE_NODE_BUFFER) return NULL;
+	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+	if (!ss) return NULL;
+	for (struct wlr_scene_tree *t = node->parent; t; t = t->node.parent)
+		if (t->node.data && t->node.parent == s->view_tree) { *view = t->node.data; break; }
+	return ss->surface;
+}
+
+// a mouse: no cursor is drawn (none is ever set: no cursor plane, no software cursor), the window under it gets it
+static void pointer_moved(struct server *s, uint32_t time) {
+	double sx, sy;
+	struct view *v;
+	struct wlr_surface *surface = surface_at(s, s->cursor->x, s->cursor->y, &sx, &sy, &v);
+	if (!surface) { wlr_seat_pointer_clear_focus(s->seat); return; }
+	wlr_seat_pointer_notify_enter(s->seat, surface, sx, sy);
+	wlr_seat_pointer_notify_motion(s->seat, time, sx, sy);
+}
+
+static void cursor_motion(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, cursor_motion);
+	struct wlr_pointer_motion_event *ev = data;
+	wlr_cursor_move(s->cursor, &ev->pointer->base, ev->delta_x, ev->delta_y);
+	pointer_moved(s, ev->time_msec);
+}
+
+static void cursor_motion_absolute(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, cursor_motion_absolute);
+	struct wlr_pointer_motion_absolute_event *ev = data;
+	wlr_cursor_warp_absolute(s->cursor, &ev->pointer->base, ev->x, ev->y);
+	pointer_moved(s, ev->time_msec);
+}
+
+static void cursor_button(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, cursor_button);
+	struct wlr_pointer_button_event *ev = data;
+	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		double sx, sy;
+		struct view *v;
+		surface_at(s, s->cursor->x, s->cursor->y, &sx, &sy, &v);
+		if (v && v != s->focused) focus_view(v);
+	}
+	wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button, ev->state);
+}
+
+static void cursor_axis(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, cursor_axis);
+	struct wlr_pointer_axis_event *ev = data;
+	wlr_seat_pointer_notify_axis(s->seat, ev->time_msec, ev->orientation, ev->delta, ev->delta_discrete, ev->source,
+				     ev->relative_direction);
+}
+
+static void cursor_frame(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, cursor_frame);
+	wlr_seat_pointer_notify_frame(s->seat);
+}
+
+// touch: the cursor has turned the point with its panel (map_touch); here it goes to the surface under it, and stays
+// with that surface until it lifts
+static int touch_slot(struct server *s, int32_t id, bool make) {
+	int free_slot = -1;
+	for (int i = 0; i < 16; i++) {
+		if (s->touch[i].id == id + 1) return i;	// (ids stored + 1: 0 is a free slot)
+		if (!s->touch[i].id && free_slot < 0) free_slot = i;
+	}
+	if (make && free_slot >= 0) s->touch[free_slot].id = id + 1;
+	return make ? free_slot : -1;
+}
+
+static void touch_down(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, touch_down);
+	struct wlr_touch_down_event *ev = data;
+	double lx, ly, sx, sy;
+	wlr_cursor_absolute_to_layout_coords(s->cursor, &ev->touch->base, ev->x, ev->y, &lx, &ly);
+	struct view *v;
+	struct wlr_surface *surface = surface_at(s, lx, ly, &sx, &sy, &v);
+	if (!surface) return;
+	if (v && v != s->focused) focus_view(v);
+	int i = touch_slot(s, ev->touch_id, true);
+	if (i >= 0) s->touch[i].ox = lx - sx, s->touch[i].oy = ly - sy;
+	wlr_seat_touch_notify_down(s->seat, surface, ev->time_msec, ev->touch_id, sx, sy);
+}
+
+static void touch_motion(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, touch_motion);
+	struct wlr_touch_motion_event *ev = data;
+	int i = touch_slot(s, ev->touch_id, false);
+	if (i < 0 || !wlr_seat_touch_get_point(s->seat, ev->touch_id)) return;
+	double lx, ly;
+	wlr_cursor_absolute_to_layout_coords(s->cursor, &ev->touch->base, ev->x, ev->y, &lx, &ly);
+	wlr_seat_touch_notify_motion(s->seat, ev->time_msec, ev->touch_id, lx - s->touch[i].ox, ly - s->touch[i].oy);
+}
+
+static void touch_up(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, touch_up);
+	struct wlr_touch_up_event *ev = data;
+	int i = touch_slot(s, ev->touch_id, false);
+	if (i >= 0) s->touch[i].id = 0;
+	if (wlr_seat_touch_get_point(s->seat, ev->touch_id))
+		wlr_seat_touch_notify_up(s->seat, ev->time_msec, ev->touch_id);
+}
+
+static void touch_cancel(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, touch_cancel);
+	struct wlr_touch_cancel_event *ev = data;
+	int i = touch_slot(s, ev->touch_id, false);
+	if (i >= 0) s->touch[i].id = 0;
+	struct wlr_touch_point *p = wlr_seat_touch_get_point(s->seat, ev->touch_id);
+	if (p && p->client) wlr_seat_touch_notify_cancel(s->seat, p->client);
+}
+
+static void touch_frame(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, touch_frame);
+	wlr_seat_touch_notify_frame(s->seat);
+}
+
+/* ---- the program ---- */
+
+// a child in a session of its own (the menu's Quit to it is a signal to its group), with the signals the event loop
+// holds back (it reads them from a signalfd) let through again
+static pid_t spawn(char **argv) {
+	pid_t pid = fork();
+	if (pid != 0) return pid;
+	sigset_t none;
+	sigemptyset(&none);
+	sigprocmask(SIG_SETMASK, &none, NULL);
+	setsid();
+	execvp(argv[0], argv);
+	fprintf(stderr, "banana-wl: can't run %s: %s\n", argv[0], strerror(errno));
+	_exit(127);
+}
+
+static void spawn_program(struct server *s) {
+	s->xwayland_waiting = false;
+	if (s->xwayland_timer) { wl_event_source_remove(s->xwayland_timer); s->xwayland_timer = NULL; }
+	if (s->quit) { wl_display_terminate(s->display); return; }
+	if (s->top) setenv("BANANA_WL_TOP", s->top->wlr_output->name, 1);
+	if (s->bottom && s->bottom->on) setenv("BANANA_WL_BOTTOM", s->bottom->wlr_output->name, 1);
+	else unsetenv("BANANA_WL_BOTTOM");
+	if (opt.keyboard) {
+		char *kargv[] = {"/bin/sh", "-c", (char *)opt.keyboard, NULL};
+		s->helper = spawn(kargv);
+		say("keyboard: %s (%d)", opt.keyboard, (int)s->helper);
+	}
+	s->child = spawn(opt.argv);
+	if (s->child < 0) {
+		say("can't start %s: %s", opt.argv[0], strerror(errno));
+		s->status = 127;
+		s->child = 0;
+		wl_display_terminate(s->display);
+		return;
+	}
+	say("started %s (%d)", opt.argv[0], (int)s->child);
+}
+
+#if WLR_HAS_XWAYLAND
+static int xwayland_timeout(void *data) {
+	struct server *s = data;
+	s->xwayland_timer = NULL;
+	if (!s->xwayland_waiting) return 0;
+	say("Xwayland didn't come up: the program is started without it");
+	unsetenv("DISPLAY");
+	spawn_program(s);
+	return 0;
+}
+#endif
+
+static int on_sigchld(int sig, void *data) {
+	struct server *s = data;
+	int st;
+	pid_t pid;
+	while ((pid = waitpid(-1, &st, WNOHANG)) > 0) {
+		if (pid == s->helper) { s->helper = 0; continue; }
+		if (pid != s->child) continue;
+		s->status = WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? 128 + WTERMSIG(st) : 1;
+		s->child = 0;
+		say("%s ended (%d)", opt.argv[0], s->status);
+		wl_display_terminate(s->display);
+	}
+	return 0;
+}
+
+static int on_quit(int sig, void *data) {
+	struct server *s = data;
+	if (s->child > 0) {
+		say("%s: passed on to the program", strsignal(sig));
+		if (kill(-s->child, SIGTERM) < 0) kill(s->child, SIGTERM);
+	} else {
+		// (before the program is there: it is never started)
+		say("%s before the program was started: ending", strsignal(sig));
+		s->quit = true;
+		s->status = 1;
+		wl_display_terminate(s->display);
+	}
+	return 0;
+}
+
+/* ---- the command line ---- */
+static void usage(FILE *f) {
+	fputs("usage: banana-wl [--top NAME] [--bottom NAME] [--keep-bottom] [--rotate-top T] [--rotate-bottom T]\n"
+	      "                 [--touch-top ID] [--touch-bottom ID] [--keyboard[=CMD]] [--x11] [--two-screens]\n"
+	      "                 [--mode NAME=WxH] [--no-tearing] [-d] -- <command> [arguments...]\n", f);
+}
+
+static int parse_args(int argc, char **argv) {
+	enum { O_TOP = 256, O_BOTTOM, O_KEEP, O_RT, O_RB, O_TT, O_TB, O_KBD, O_X11, O_TWO, O_MODE, O_NOTEAR };
+	static const struct option longopts[] = {
+		{"top", required_argument, 0, O_TOP}, {"bottom", required_argument, 0, O_BOTTOM},
+		{"keep-bottom", no_argument, 0, O_KEEP}, {"rotate-top", required_argument, 0, O_RT},
+		{"rotate-bottom", required_argument, 0, O_RB}, {"touch-top", required_argument, 0, O_TT},
+		{"touch-bottom", required_argument, 0, O_TB}, {"keyboard", optional_argument, 0, O_KBD},
+		{"x11", no_argument, 0, O_X11}, {"two-screens", no_argument, 0, O_TWO}, {"mode", required_argument, 0, O_MODE},
+		{"no-tearing", no_argument, 0, O_NOTEAR}, {"debug", no_argument, 0, 'd'}, {"help", no_argument, 0, 'h'},
+		{0, 0, 0, 0}};
+	int c;
+	while ((c = getopt_long(argc, argv, "+dh", longopts, NULL)) != -1) {
+		switch (c) {
+		case O_TOP: opt.top = optarg; break;
+		case O_BOTTOM: opt.bottom = optarg; break;
+		case O_KEEP: opt.keep_bottom = true; break;
+		case O_RT:
+			if (!parse_transform(optarg, &opt.rotate_top)) { fprintf(stderr, "banana-wl: no such turn: %s\n", optarg); return -1; }
+			opt.rotate_top_set = true;
+			break;
+		case O_RB:
+			if (!parse_transform(optarg, &opt.rotate_bottom)) { fprintf(stderr, "banana-wl: no such turn: %s\n", optarg); return -1; }
+			opt.rotate_bottom_set = true;
+			break;
+		case O_TT: opt.touch_top = optarg; break;
+		case O_TB: opt.touch_bottom = optarg; break;
+		case O_KBD: opt.keyboard = optarg ? optarg : "wvkbd-mobintl -L 300"; break;
+		case O_X11: opt.x11 = true; break;
+		case O_TWO: opt.two_screens = true; break;
+		case O_MODE: {
+			const char *eq = strchr(optarg, '=');
+			int w, h;
+			if (!eq || eq - optarg >= 32 || opt.nmodes >= MAX_MODES || sscanf(eq + 1, "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) {
+				fprintf(stderr, "banana-wl: --mode NAME=WxH: %s\n", optarg);
+				return -1;
+			}
+			memcpy(opt.modes[opt.nmodes].name, optarg, eq - optarg);
+			opt.modes[opt.nmodes].name[eq - optarg] = 0;
+			opt.modes[opt.nmodes].w = w;
+			opt.modes[opt.nmodes].h = h;
+			opt.nmodes++;
+			break;
+		}
+		case O_NOTEAR: opt.no_tearing = true; break;
+		case 'd': opt.debug = true; break;
+		case 'h': usage(stdout); exit(0);
+		default: usage(stderr); return -1;
+		}
+	}
+	if (optind >= argc) { usage(stderr); return -1; }
+	opt.argv = argv + optind;
+	return 0;
+}
+
+int main(int argc, char **argv) {
+	if (parse_args(argc, argv) < 0) return 2;
+	wlr_log_init(opt.debug ? WLR_DEBUG : WLR_ERROR, wlr_log_cb);
+
+	struct server s = {0};
+	wl_list_init(&s.outputs);
+	wl_list_init(&s.views);
+	wl_list_init(&s.layers);
+	wl_list_init(&s.devices);
+	s.display = wl_display_create();
+	s.loop = wl_display_get_event_loop(s.display);
+	// (signals first: a Quit that comes while the compositor comes up is seen)
+	wl_event_loop_add_signal(s.loop, SIGCHLD, on_sigchld, &s);
+	wl_event_loop_add_signal(s.loop, SIGTERM, on_quit, &s);
+	wl_event_loop_add_signal(s.loop, SIGINT, on_quit, &s);
+	wl_event_loop_add_signal(s.loop, SIGHUP, on_quit, &s);
+
+	s.backend = wlr_backend_autocreate(s.loop, &s.session);
+	if (!s.backend) { say("no backend (the display, or the seat: LIBSEAT_BACKEND)"); return 1; }
+	s.renderer = wlr_renderer_autocreate(s.backend);
+	if (!s.renderer) { say("no renderer"); return 1; }
+	wlr_renderer_init_wl_shm(s.renderer, s.display);
+	// GPU clients' buffers as they are (dma-bufs), with feedback that steers them to a format the display can scan out
+	if (wlr_renderer_get_texture_formats(s.renderer, WLR_BUFFER_CAP_DMABUF)) {
+		wlr_drm_create(s.display, s.renderer);
+		struct wlr_linux_dmabuf_v1 *dmabuf = wlr_linux_dmabuf_v1_create_with_renderer(s.display, 5, s.renderer);
+		s.scene = wlr_scene_create();
+		if (dmabuf) wlr_scene_set_linux_dmabuf_v1(s.scene, dmabuf);
+	}
+	if (!s.scene) s.scene = wlr_scene_create();
+	int drm_fd = wlr_renderer_get_drm_fd(s.renderer);
+	if (drm_fd >= 0 && s.renderer->features.timeline && s.backend->features.timeline)
+		wlr_linux_drm_syncobj_manager_v1_create(s.display, 1, drm_fd);
+	s.allocator = wlr_allocator_autocreate(s.backend, s.renderer);
+	if (!s.allocator) { say("no allocator"); return 1; }
+
+	s.compositor = wlr_compositor_create(s.display, 6, s.renderer);
+	wlr_subcompositor_create(s.display);
+	wlr_data_device_manager_create(s.display);
+	wlr_primary_selection_v1_device_manager_create(s.display);
+	wlr_viewporter_create(s.display);
+	wlr_single_pixel_buffer_manager_v1_create(s.display);
+	wlr_fractional_scale_manager_v1_create(s.display, 1);
+	wlr_presentation_create(s.display, s.backend, 2);
+	wlr_idle_inhibit_v1_create(s.display);
+	s.tearing = wlr_tearing_control_manager_v1_create(s.display, 1);
+	s.content_type = wlr_content_type_manager_v1_create(s.display, 1);
+
+	s.layout = wlr_output_layout_create(s.display);
+	wlr_xdg_output_manager_v1_create(s.display, s.layout);
+	s.scene_layout = wlr_scene_attach_output_layout(s.scene, s.layout);
+	s.layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = wlr_scene_tree_create(&s.scene->tree);
+	s.layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = wlr_scene_tree_create(&s.scene->tree);
+	s.view_tree = wlr_scene_tree_create(&s.scene->tree);
+	s.layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = wlr_scene_tree_create(&s.scene->tree);
+	s.layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = wlr_scene_tree_create(&s.scene->tree);
+
+	s.new_output.notify = new_output;
+	wl_signal_add(&s.backend->events.new_output, &s.new_output);
+
+	s.xdg_shell = wlr_xdg_shell_create(s.display, 6);
+	s.new_xdg_toplevel.notify = new_xdg_toplevel;
+	wl_signal_add(&s.xdg_shell->events.new_toplevel, &s.new_xdg_toplevel);
+	s.new_xdg_popup.notify = new_xdg_popup;
+	wl_signal_add(&s.xdg_shell->events.new_popup, &s.new_xdg_popup);
+	s.deco = wlr_xdg_decoration_manager_v1_create(s.display);
+	s.new_deco.notify = new_deco;
+	wl_signal_add(&s.deco->events.new_toplevel_decoration, &s.new_deco);
+	// (older Qt and GTK ask with KDE's protocol: also "server side", also none drawn)
+	wlr_server_decoration_manager_set_default_mode(wlr_server_decoration_manager_create(s.display),
+						       WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+	s.layer_shell = wlr_layer_shell_v1_create(s.display, 4);
+	s.new_layer_surface.notify = new_layer_surface;
+	wl_signal_add(&s.layer_shell->events.new_surface, &s.new_layer_surface);
+
+	s.seat = wlr_seat_create(s.display, "seat0");
+	s.vkbd = wlr_virtual_keyboard_manager_v1_create(s.display);
+	s.new_vkbd.notify = new_virtual_keyboard;
+	wl_signal_add(&s.vkbd->events.new_virtual_keyboard, &s.new_vkbd);
+	s.cursor = wlr_cursor_create();
+	wlr_cursor_attach_output_layout(s.cursor, s.layout);
+	s.cursor_motion.notify = cursor_motion;
+	wl_signal_add(&s.cursor->events.motion, &s.cursor_motion);
+	s.cursor_motion_absolute.notify = cursor_motion_absolute;
+	wl_signal_add(&s.cursor->events.motion_absolute, &s.cursor_motion_absolute);
+	s.cursor_button.notify = cursor_button;
+	wl_signal_add(&s.cursor->events.button, &s.cursor_button);
+	s.cursor_axis.notify = cursor_axis;
+	wl_signal_add(&s.cursor->events.axis, &s.cursor_axis);
+	s.cursor_frame.notify = cursor_frame;
+	wl_signal_add(&s.cursor->events.frame, &s.cursor_frame);
+	s.touch_down.notify = touch_down;
+	wl_signal_add(&s.cursor->events.touch_down, &s.touch_down);
+	s.touch_up.notify = touch_up;
+	wl_signal_add(&s.cursor->events.touch_up, &s.touch_up);
+	s.touch_motion.notify = touch_motion;
+	wl_signal_add(&s.cursor->events.touch_motion, &s.touch_motion);
+	s.touch_cancel.notify = touch_cancel;
+	wl_signal_add(&s.cursor->events.touch_cancel, &s.touch_cancel);
+	s.touch_frame.notify = touch_frame;
+	wl_signal_add(&s.cursor->events.touch_frame, &s.touch_frame);
+	s.new_input.notify = new_input;
+	wl_signal_add(&s.backend->events.new_input, &s.new_input);
+	update_caps(&s);
+
+	const char *socket = wl_display_add_socket_auto(s.display);
+	if (!socket) { say("no Wayland socket (XDG_RUNTIME_DIR?)"); wlr_backend_destroy(s.backend); return 1; }
+	if (!wlr_backend_start(s.backend)) { say("the backend didn't start"); wlr_backend_destroy(s.backend); return 1; }
+	// the outputs the backend found, set up with their roles known
+	s.started = true;
+	assign_roles(&s);
+	struct output *o;
+	wl_list_for_each(o, &s.outputs, link)
+		output_setup(o);
+	remap_touch(&s);
+	say("on %s: top %s, bottom %s%s%s", socket, s.top ? s.top->wlr_output->name : "(none)",
+	    s.bottom ? s.bottom->wlr_output->name : "(none)", opt.keep_bottom ? " (off)" : "",
+	    opt.two_screens ? ", a window for each screen" : "");
+
+	setenv("WAYLAND_DISPLAY", socket, 1);
+	unsetenv("DISPLAY");
+	s.xwayland_waiting = true;
+	if (opt.x11) {
+#if WLR_HAS_XWAYLAND
+		s.xwayland = wlr_xwayland_create(s.display, s.compositor, false);
+		if (s.xwayland) {
+			setenv("DISPLAY", s.xwayland->display_name, 1);
+			s.xw_ready.notify = xw_ready;
+			wl_signal_add(&s.xwayland->events.ready, &s.xw_ready);
+			s.xw_new_surface.notify = xw_new_surface;
+			wl_signal_add(&s.xwayland->events.new_surface, &s.xw_new_surface);
+			s.xwayland_timer = wl_event_loop_add_timer(s.loop, xwayland_timeout, &s);
+			wl_event_source_timer_update(s.xwayland_timer, 10000);
+		} else {
+			say("Xwayland didn't start: the program is started without it");
+		}
+#else
+		say("--x11: this wlroots has no Xwayland; the program is started without it");
+#endif
+	}
+#if WLR_HAS_XWAYLAND
+	if (!s.xwayland)
+#endif
+		spawn_program(&s);
+
+	wl_display_run(s.display);
+
+	// the program is gone (or never came): the keyboard and the clients with it
+	if (s.helper > 0) kill(-s.helper, SIGTERM);
+	if (s.child > 0) say("ending with the program still running (%d)", (int)s.child);
+#if WLR_HAS_XWAYLAND
+	if (s.xwayland) {
+		wl_list_remove(&s.xw_ready.link);
+		wl_list_remove(&s.xw_new_surface.link);
+		wlr_xwayland_destroy(s.xwayland);
+	}
+#endif
+	wl_display_destroy_clients(s.display);
+	wl_list_remove(&s.new_output.link);
+	wl_list_remove(&s.new_input.link);
+	wlr_backend_destroy(s.backend);
+	wlr_scene_node_destroy(&s.scene->tree.node);
+	wlr_cursor_destroy(s.cursor);
+	wlr_allocator_destroy(s.allocator);
+	wlr_renderer_destroy(s.renderer);
+	wl_display_destroy(s.display);
+	return s.status;
+}

@@ -2247,7 +2247,7 @@ static void jb_workspace(struct jb *j, struct output *o, bool with_nodes) {
 	jb_str(j, o->wlr_output->name);
 	jb_put(j, ",\"visible\":true,\"focused\":%s,\"urgent\":false,\"layout\":\"splith\",\"orientation\":\"horizontal\","
 	       "\"border\":\"none\",\"marks\":[],\"fullscreen_mode\":0,\"representation\":null,\"focus\":[],\"floating_nodes\":[],",
-	       o == focused_output(s) ? "true" : "false");
+	       !with_nodes && o == focused_output(s) ? "true" : "false");	// (in the tree only the focused window is)
 	jb_rect(j, "rect", b.x, b.y, b.width, b.height);
 	if (with_nodes) {
 		jb_lit(j, ",\"nodes\":[");

@@ -64,18 +64,22 @@ steam_thorbtn_start() {
   systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 "${h}" >/dev/null 2>&1
 }
 
-# gamescope's window (app_id gamescope) onto ${OUT} once it is up, when it opened on another output (new windows open
-# on the focused one): looked for 30 s, moved once, by "move window to output" only
+# gamescope's window onto ${OUT} once it is up, when it opened on another output (new windows open on the focused one):
+# looked for 30 s, moved once, by "move window to output" only. Found by gamescope's pid: its app_id isn't always set
+# (null on the Thor 2026-11-30, the window titled after the game)
 steam_window_to_output() {
   (
-    local i=0 o=""
+    local i=0 o="" p
     while [ "$i" -lt 60 ]; do
       sleep 0.5; i=$((i + 1))
-      o=$(swaymsg -t get_tree -r 2>/dev/null | jq -r '
-        .. | objects | select(.type == "output") | .name as $o | .. | objects | select(.app_id? == "gamescope") | $o' | head -n 1)
+      for p in $(pidof gamescope); do
+        o=$(swaymsg -t get_tree -r 2>/dev/null | jq -r --argjson p "$p" '
+          .. | objects | select(.type == "output") | .name as $o | .. | objects | select(.pid? == $p) | $o' | head -n 1)
+        [ -n "$o" ] && break
+      done
       [ -n "$o" ] || continue
       [ "$o" = "${OUT}" ] && break
-      swaymsg '[app_id="^gamescope$"] move window to output '"${OUT}" >/dev/null 2>&1
+      swaymsg "[pid=${p}] move window to output ${OUT}" >/dev/null 2>&1
       echo "start_steam: gamescope's window was on ${o}: moved to ${OUT}" >&2
       break
     done

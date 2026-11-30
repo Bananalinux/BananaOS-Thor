@@ -4866,6 +4866,10 @@ int main(int argc, char** argv)
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			if (settingsView.friendsWindowOpen()) { settingsView.closeFriendsWindow(nowMs()); logf("friends: closed for the game"); }
 		}
+		// (and the screensaver, the same way: a launch file or a launch from Settings with the saver up left it drawn over
+		// the game's bottom screen, the menu still drawing; on the Thor sway then throttled the covered game to a frame a
+		// second - AzaharPlus at 1 fps for a whole game, 2026-11-30. A press wakes it first, so only those starts hit it)
+		saverOff("a game starts");
 		logf("starting %s: %s", sd.id.c_str(), cmd.c_str());
 		{
 			// the recorder: the game, its system, how it's run (the launcher's name: run-retroarch, run-nds...)

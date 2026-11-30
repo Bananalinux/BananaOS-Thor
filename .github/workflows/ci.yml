@@ -48,6 +48,18 @@ jobs:
           pkg-config --modversion libsmb2
       - name: banana-ui and its helpers (headless test, both panel sizes; Files' servers; archives, the session, the runner)
         run: make test
+      - name: The Store's package manager in BananaOS mode (the pinned ROCKNIXDS file with BananaOS's patches)
+        run: |
+          c=$(sed -n 's/^ROCKNIXDS_STORE_VERSION = //p' buildroot/package/rocknixds-store/rocknixds-store.mk)
+          d="$RUNNER_TEMP/rnds" && mkdir -p "$d/store/device" && cd "$d" && git init -q
+          curl -fsSL -o store/device/rocknixds-store "https://raw.githubusercontent.com/JorreFog/ROCKNIXDS/$c/store/device/rocknixds-store"
+          for p in "$GITHUB_WORKSPACE"/buildroot/patches/rocknixds-store/*.patch; do git apply --include='store/device/*' "$p"; done
+          python3 "$GITHUB_WORKSPACE/store/test-banana.py" "$d/store/device/rocknixds-store"
+      # (jsonschema from Ubuntu: pip is refused on the runner's system Python, PEP 668)
+      - name: Theme Studio (the expression port vs the engine, Optimize, the themes against docs/theme.schema.json)
+        run: |
+          sudo apt-get install -y python3-jsonschema
+          node tools/theme-studio/tests/expr.test.js && node tools/theme-studio/tests/optimize.test.js && python3 tools/theme-studio/tests/schema.test.py
       - name: banana-ui with ALSA
         run: make -C ui clean && make -C ui
       - name: banana-ui with SDL (the screens as a compositor's windows, ROCKNIX's frontend)

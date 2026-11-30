@@ -27,6 +27,10 @@ PY
 # Without the kernel's Module.symvers (only modules_prepare was run), modpost can't know the exports: it warns, and
 # KALLSYMS (a copy of the Thor's /proc/kallsyms) is the check instead.
 warn=; [ -f "$KDIR/Module.symvers" ] || warn=KBUILD_MODPOST_WARN=1
+# Built in, each file's parameters get their own prefix (binder.debug_mask, binder_alloc.debug_mask); in one module
+# they share binder_linux's, and two "debug_mask" make the load fail (sysfs duplicate). Rename the allocator's.
+sed -i 's/^module_param_named(debug_mask, binder_alloc_debug_mask,/module_param_named(alloc_debug_mask, binder_alloc_debug_mask,/' "$W/binder_alloc.c"
+grep -q '^module_param_named(alloc_debug_mask,' "$W/binder_alloc.c" || { echo "binder_alloc.c: debug_mask parameter not found" >&2; exit 1; }
 make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" M="$W" $warn -j"$(nproc)" modules
 if [ -n "${KALLSYMS:-}" ]; then
     missing=$("${CROSS_COMPILE}nm" -u "$W/binder_linux.ko" | awk '{ print $2 }' | sort -u |
@@ -36,6 +40,8 @@ if [ -n "${KALLSYMS:-}" ]; then
 elif [ -n "$warn" ]; then
     echo "no Module.symvers and no KALLSYMS: imports not checked" >&2; exit 1
 fi
+dup=$(strings "$W/binder_linux.ko" | sed -n 's/^parmtype=\([^:]*\):.*/\1/p' | sort | uniq -d)
+[ -z "$dup" ] || { echo "module parameters defined twice: $dup" >&2; exit 1; }
 release=$(cat "$KDIR/include/config/kernel.release")
 modinfo_vermagic=$(strings "$W/binder_linux.ko" | sed -n 's/^vermagic=//p')
 case "$modinfo_vermagic" in "$release "*) ;; *) echo "vermagic '$modinfo_vermagic' doesn't start with '$release'" >&2; exit 1;; esac

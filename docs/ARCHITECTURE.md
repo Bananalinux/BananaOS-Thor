@@ -5,14 +5,14 @@
 | Where | What | Size |
 |---|---|---|
 | sector 64 (32 KiB) | U-Boot for the RK3568 (`u-boot-rockchip.bin`: Rockchip's DRAM init, U-Boot SPL, TF-A BL31, U-Boot) | ~1.5 MB |
-| partition 1, `BANANA-BOOT` (FAT) | `a/Image` and `a/<handheld>.dtb` (and `b/` after an update), `extlinux/extlinux.conf` with a label per slot and `DEFAULT` naming the one to boot | 64 MB |
+| partition 1, `BANANA-BOOT` (FAT) | `a/Image`, `a/<handheld>.dtb` and `a/VERSION` (and `b/` after an update), `extlinux/extlinux.conf` with a label per slot and `DEFAULT` naming the one to boot; while an update is on trial, `banana-trial` and `extlinux/fallback.conf` (below). The AYN Thor's card also has `loader/entries/banana.conf` (a Boot Loader Specification entry) and `dtbs/` for OpenABL | 64 MB |
 | partition 2, `banana-root-a` (squashfs, LZ4) | the system, read-only | 256 MB (tens used) |
 | partition 3, `banana-root-b` | the other slot: empty until the first update writes the new system there | 256 MB |
 | partition 4, `BANANA` (exFAT) | made on the first boot from the rest of the card: `roms/`, `bios/`, `saves/`, `states/`, `banana/` (settings, logs, play stats, favourites, `updates/`, Files' `downloads/` and `nas.conf`), `drastic/`, `superdrastic/` | the rest |
 
 The image holds the first three partitions (the empty slot costs nothing compressed), so it is small and quick to
 write. `/usr/libexec/banana/firstboot`
-moves the GPT's backup header to the end of the card, adds partition 3 and formats it (exFAT, so Windows and macOS
+moves the GPT's backup header to the end of the card, adds partition 4 and formats it (exFAT, so Windows and macOS
 can read and fill it). The root is never written to; nothing on it can be corrupted by pulling the battery.
 
 ## Updates
@@ -21,13 +21,29 @@ The build makes `banana-<board>-<version>.update.tar` next to the image: `Image`
 `VERSION`, `board` and their `sha256sums`. Put in `banana/updates/` on the card (file sharing copies it over Wi-Fi)
 it appears in Settings > System > Updates > Update. `/usr/libexec/banana/update apply` checks every file's hash, refuses a
 package for the other handheld, writes the squashfs to the slot not in use (16 MB at a time, the progress on the
-screen), reads it back and compares the hash, copies the kernel and device tree to the boot partition's `b/` (or
-`a/`), checks those too, and only then rewrites `extlinux.conf`'s `DEFAULT` (a tiny file, renamed over the old one).
-The running system is never touched; a failure at any step leaves everything as it was; the new system runs from
-the restart. `Previous version` switches `DEFAULT` back to the other slot, so a version that misbehaves is one
-restart away from the one before it. Each update is a line in `banana/logs/updates.log`, and the new device tree
-is retuned by `banana-panel-tune` on its first boot. `tools/qemu-boot.sh` applies an update in the VM and boots
-the other slot, reading `extlinux.conf` as U-Boot does.
+screen), reads it back and compares the hash, copies the kernel, device tree and `VERSION` to the boot partition's
+`b/` (or `a/`), checks those too, and only then makes that slot the default **on trial**. The running system is never
+touched; a failure at any step leaves everything as it was; the new system runs from the restart.
+
+The boot entries belong to **banana-slot** (`/usr/libexec/banana/slot`); `update` calls it and writes none itself.
+`slot trial <b>` writes `banana-trial` on the boot partition (`banana_trial=b`, `banana_from=a`, `banana_tries=0`: the
+slot on trial, the slot it came from, its boots so far), keeps the old entries as `extlinux/fallback.conf`, and then
+switches `extlinux.conf`'s `DEFAULT` (and, on the Thor, the BLS entry and `dtbs/`). At every boot rcS runs
+`slot boot`: a boot of the slot on trial is counted, and `slot watch` waits beside the boot for the menu (the
+`banana-ui: the menu` line in `/run/banana/boot-times`, still the same start of it 10 s later). Then `slot confirm`
+ends the trial and the slot is kept. A menu that isn't up in 180 s restarts the handheld; the third boot of a slot
+whose menu never came up goes straight back to the slot it came from (from rcS, before anything else writes the card)
+and leaves `banana/updates/.rolled-back`. Settings > System > Updates > Previous version puts the other slot on trial
+the same way (`update switch`). `slot status` shows the slots, their versions and the trial; `slot set <a|b>` and
+`slot rollback` change the default by hand. Every kernel command line has `panic=10`, so a kernel that panics after
+it has started restarts and is counted. Neither bootloader can count boots (U-Boot has no environment here, OpenABL
+no counter), so a kernel that dies before rcS loops until the card is fixed by hand (`docs/FIRST-BOOT.md`, "Updating
+later"). Design, tests and the open bootloader half: `docs/review/16-banana-slot.md` and its review `23-banana-slot-review.md`.
+
+Each update, trial and rollback is a line in `banana/logs/updates.log`, and the new device tree is retuned by
+`banana-panel-tune` on its first boot (under the same lock as `slot`, `/run/banana/boot-rw.lock`). `tools/qemu-boot.sh`
+applies an update in the VM and boots the other slot, reading `extlinux.conf` as U-Boot does; `system/tests/slot-test.sh`
+and `ui/tests/update-apply.sh` run the trial, the rollback and power loss on the host.
 
 Over the air (#69): the Update page's first row asks GitHub. `update check` reads the release list
 (`api.github.com/repos/JorreFog/BananaLinux/releases`, with `curl` and the image's CA certificates), keeps the newest
@@ -39,7 +55,8 @@ its own (the page polls `/run/banana/update-download`, B leaves it running, A ca
 for the package twice over (apply unpacks it beside itself), fetches the SHA256SUMS first, downloads into
 `banana/updates/.partial` (`curl -C -` carries on from a cancelled or broken download), checks the SHA-256 and only
 then moves the package into `banana/updates/`, where `update apply` installs it as any copied package. With Settings >
-System > Updates > Update check on Daily, the Wi-Fi script runs `update check --daily` when it connects (once a day at most;
+System > Updates > Update check on Daily, the Wi-Fi script's `online` hook (run when an address comes, by wpa_cli's
+action or by banana-netd) runs `update check --daily` (once a day at most;
 nothing is downloaded). `ui/tests/ota.sh` runs all of it against a stand-in server.
 
 ## Boot
@@ -47,13 +64,20 @@ nothing is downloaded). `ui/tests/ota.sh` runs all of it against a stand-in serv
 1. The boot ROM loads U-Boot from sector 64. U-Boot is built with no boot delay, no environment and only the SD card
    as a target (ROCKNIX's Quartz64-based configuration for these handhelds, `board/rgds/uboot-*`).
 2. U-Boot reads `extlinux.conf` and starts the `DEFAULT` slot's kernel with `root=PARTLABEL=banana-root-a` (or
-   `-b`) `rootfstype=squashfs ro rootwait quiet`. There is no initramfs: the kernel mounts the root itself.
+   `-b`) `rootfstype=squashfs ro rootwait quiet ... panic=10`. There is no initramfs: the kernel mounts the root itself.
 3. Everything the menu needs is built into the kernel: the two DSI panels (the generic DSI panel driver), the
    buttons (ROCKNIX's ADC joypad driver), the touchscreens, the RK817 codec and the speaker amplifiers, the battery.
    Wi-Fi and Panfrost are modules, loaded by rcS after the menu is up (there is no udev; bananad loads the
    drivers USB devices ask for, an Xbox pad's xpad, from their uevents' MODALIAS, as udev would). No fbcon, no VTs, no boot logo.
-4. busybox init runs `/etc/init.d/rcS`: mount `/proc`, `/sys`, `/run`, `/tmp`, the data partition; start
-   `bananad`; set the menu's clocks. Wi-Fi, the clock and the rest go to the background.
+4. busybox init runs `/etc/init.d/rcS`, in this order: `/proc`, `/sys`, `/dev`; the hardware profile
+   (`hw-env`); the panels powered up in the background (`banana-ui --panels-on`); `/run`, `/tmp`; the board's kernel
+   tunables (`tune boot`, where hw.conf sets any); the loopback; `syslogd`; **banana-thermald** (where installed and
+   `HW_HANDHELD=yes`: the AYN Thor); udev (where `HW_DEVMGR=udev`: the Thor); the slot that booted
+   (`/run/banana/slot`); the data partition (made on the first boot, checked with `fsck.exfat` if it won't mount);
+   `/boot` read-only; **`slot boot`** (an update on trial counted, or rolled back); D-Bus and the sound server (where
+   `HW_SOUND=pipewire`: the Thor); `bananad`, waited for up to 1 s. Then in the background: the clock, zram and OOM
+   protection (where hw.conf asks), the modules, `handheld boot`, USB debugging, Wi-Fi, Bluetooth, wired networks,
+   file sharing, SSH and the panel tuner. Each step is a line in `/run/banana/boot-times` (`banana/logs/boot.txt`).
 5. init starts `banana-ui`. It opens the panels and plays the boot animation from its first frame while another
    thread reads the library and builds the menu; when both are done it dissolves into the menu (four steps of an
    ordered dither in the animation's own pixel size). `splash = off` in settings.conf goes straight to the menu.

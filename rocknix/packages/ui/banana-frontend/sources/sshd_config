@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# ROCKNIX's sshd as BananaOS's menu promises it (Settings > SSH): root over SSH with the public keys in
+# banana/ssh/authorized_keys, no passwords; a password (ROCKNIX's root password) only on ROCKNIX's USB network, for
+# usb-debug's "ssh root@169.254.170.2". ROCKNIX's own sshd_config takes PermitRootLogin yes and leaves passwords on,
+# with root's password "rocknix" unless changed (NET-03). sshd keeps the first value it reads, so the lines before
+# Include win over ROCKNIX's; the Match then turns passwords back on for a computer on the cable alone (a forged
+# 169.254.170.x source from the Wi-Fi can't finish the handshake, and a 169.254.170.x computer reaching the Wi-Fi
+# address doesn't match LocalAddress).
+# (the image: /usr/share/banana/rocknix/sshd_config; the sideload kit: /storage/.config/banana/sshd_config, since sshd
+# runs outside banana-ns)
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+Include /etc/ssh/sshd_config
+Match LocalAddress 169.254.170.2 Address 169.254.170.0/24
+	PasswordAuthentication yes

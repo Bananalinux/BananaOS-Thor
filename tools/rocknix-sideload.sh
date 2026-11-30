@@ -138,7 +138,8 @@ stage() {
     mkdir -p "$R/../kit"
     cp "$KIT/banana-ns" "$KIT/banana-libcheck" "$KIT/banana-swap" "$KIT/banana-kit-apply" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
        "$KIT/banana-bootsplash.service" "$KIT/panel-guard.py" "$KIT/panel-guard.service" \
-       "$KIT/start_steam_nested.sh" "$KIT/banana-steam-nested.service" "$R/../kit/"
+       "$KIT/start_steam_nested.sh" "$KIT/banana-steam-nested.service" \
+       "$KIT/sshd-banana.conf" "$PKG/sources/sshd_config" "$R/../kit/"
     [ -x "$HERE/ui/banana-bootsplash" ] && file "$HERE/ui/banana-bootsplash" | grep -q 'ARM aarch64' && cp "$HERE/ui/banana-bootsplash" "$R/../kit/"
     # BananaDS (its own /storage/bananads; kit/bananads/bananads-install.sh keeps the owner's settings and saves)
     if [ -f "$BANANADS_BIN" ] && file "$BANANADS_BIN" | grep -q 'ARM aarch64' && [ -d "$BANANADS_SRC/shaders" ]; then
@@ -275,7 +276,8 @@ C=/storage/.config
 systemctl stop bananasway.service 2>/dev/null || true
 rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
       \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
-      \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf
+      \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf \
+      \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
 rm -f \$C/system.d/banana-bootsplash.service \$C/system.d/sysinit.target.wants/banana-bootsplash.service
 # the panel guard, Steam nested (its bind mount over ROCKNIX's script first), the sway-touch mask
 systemctl stop panel-guard.service banana-steam-nested.service 2>/dev/null || true
@@ -283,7 +285,7 @@ grep -q ' /usr/bin/start_steam_arm64.sh ' /proc/mounts && umount -l /usr/bin/sta
 rm -f \$C/system.d/panel-guard.service \$C/system.d/multi-user.target.wants/panel-guard.service \
       \$C/system.d/banana-steam-nested.service \$C/system.d/rocknix.target.wants/banana-steam-nested.service
 [ \"\$(readlink \$C/system.d/sway-touch.service 2>/dev/null)\" = /dev/null ] && rm -f \$C/system.d/sway-touch.service
-rmdir \$C/system.d/essway.service.d 2>/dev/null || true
+rmdir \$C/system.d/essway.service.d \$C/system.d/sshd@.service.d \$C/banana 2>/dev/null || true
 grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
 rm -rf /storage/.banana
 [ '$purge' = --purge ] && rm -rf \$C/banana-data

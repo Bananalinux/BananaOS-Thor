@@ -190,6 +190,10 @@ wait $p' banana-adbd "$A" "$AG" "$U" "$FFS" < /dev/null >> "$LOG" 2>&1
         file_transfer) echo "the port is in ROCKNIX's file transfer mode: left as it is"; exit 0 ;;
         esac
         "$UG" network >> "$LOG" 2>&1 || { say "ROCKNIX's usbgadget couldn't start its network mode"; exit 1; }
+        # (ROCKNIX's sshd units start only with this file, made at boot when SSH is on: not ssh.enabled, which is
+        # Settings' SSH switch; ROCKNIX's sshd_config from the banana-frontend package takes the root password on this
+        # USB network alone)
+        mkdir -p "${ROCKNIX_SERVICES:-/storage/.cache/services}"; touch "${ROCKNIX_SERVICES:-/storage/.cache/services}/sshd.conf"
         "${BANANA_SYSTEMCTL:-systemctl}" start sshd >/dev/null 2>&1
         say "up: network $("$UG" address 2>/dev/null) (ROCKNIX's usbgadget), ssh"
         ;;

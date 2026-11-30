@@ -40,6 +40,13 @@ if [ -f "$K/start_steam_nested.sh" ] && [ -f "$K/banana-steam-nested.service" ];
     put banana-steam-nested.service "$C/system.d/banana-steam-nested.service" 0644
     ln -sfn /storage/.config/system.d/banana-steam-nested.service "$C/system.d/rocknix.target.wants/banana-steam-nested.service"
 fi
+# sshd: keys only, a password on the USB network alone (ROCKNIX takes the root password "rocknix" from anywhere:
+# NET-03, docs/review/13); ROCKNIX's sshd reads our sshd_config through the drop-in
+if [ -f "$K/sshd_config" ] && [ -f "$K/sshd-banana.conf" ]; then
+    mkdir -p "$C/banana" "$C/system.d/sshd@.service.d"
+    put sshd_config "$C/banana/sshd_config" 0644
+    put sshd-banana.conf "$C/system.d/sshd@.service.d/banana.conf" 0644
+fi
 # banana-wl in place of sway, for ROCKNIX's setting banana.compositor (staged only with BANANA_COMPOSITOR=banana-wl:
 # docs/review/14; sway stays the default): the chooser in sway.service, used at sway's next start. A kit without it
 # takes the chooser away, so sway alone starts

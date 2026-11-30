@@ -17,7 +17,8 @@ chmod +x "$T/bin/"*
 printf 'HW_SERVICES=systemd\nHW_SOUND=pipewire\n' > "$T/hw.conf"
 printf 'network={\n\tssid="Banana Home"\n\tpsk="password1"\n}\n' > "$T/data/wifi.conf"
 export PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_LIBEXEC="$L" BANANA_DATA="$T/data" BANANA_RUN="$T/run" \
-    ROCKNIX_SETTINGS="$T/system.cfg" BANANA_BOARD=thor FAKE_NM_LOG="$T/log" FAKE_NM_UP="$T/nm-up" HOME="$T/home"
+    ROCKNIX_SETTINGS="$T/system.cfg" BANANA_BOARD=thor FAKE_NM_LOG="$T/log" FAKE_NM_UP="$T/nm-up" HOME="$T/home" \
+    ROCKNIX_SERVICES="$T/services"
 fail=0
 ok() { grep -q -- "$2" "$T/$1" || { echo "FAIL rocknix services: no '$2' in $1"; fail=1; }; }
 
@@ -31,6 +32,10 @@ sh "$L/bluetooth" up >/dev/null 2>&1; ok log "systemctl start bluetooth bluetoot
 sh "$L/bluetooth" down; ok log "systemctl stop bluetooth-agent bluetooth"
 # SSH and sharing: its sshd and Samba, the card's keys as root's
 sh "$L/ssh" up; ok log "systemctl start sshd"; [ -f "$T/home/.ssh/authorized_keys" ] || { echo "FAIL rocknix services: no authorized_keys"; fail=1; }
+# NET-03: ROCKNIX's sshd units start only with /storage/.cache/services/sshd.conf: on at once, not at the next restart
+[ -f "$T/services/sshd.conf" ] || { echo "FAIL rocknix services: NET-03: ssh up made no sshd.conf (sshd starts only after a restart)"; fail=1; }
+sh "$L/ssh" down; ok log "systemctl stop sshd"
+[ -e "$T/services/sshd.conf" ] && { echo "FAIL rocknix services: NET-03: ssh down left sshd.conf (sshd back at the next boot)"; fail=1; }
 sh "$L/share" up; ok log "systemctl restart nmbd smbd"
 # updates: ROCKNIX's updater behind the menu's check / download / apply
 sh "$L/update" check > "$T/check"; ok check "state=newer"; ok check "latest=20261201"

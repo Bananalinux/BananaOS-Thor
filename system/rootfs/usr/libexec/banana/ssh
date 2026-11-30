@@ -10,13 +10,16 @@ R=${BANANA_RUN:-/run/banana}/ssh
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
 if [ "$HW_SERVICES" = systemd ]; then
+    # (ROCKNIX's sshd.socket and sshd.service start only with this file, which its 099-networkservices makes at boot
+    # from ssh.enabled: without it the switch took effect at the next restart)
+    SVC=${ROCKNIX_SERVICES:-/storage/.cache/services}
     case $1 in
     up)
         mkdir -p $D "$HOME/.ssh"
         [ -f $D/authorized_keys ] || printf '# public keys (one per line) that may log in as root over SSH\n' > $D/authorized_keys
         cp $D/authorized_keys "$HOME/.ssh/authorized_keys"; chmod 700 "$HOME/.ssh"; chmod 600 "$HOME/.ssh/authorized_keys"
-        setting ssh.enabled 1; systemctl start sshd ;;
-    down) systemctl stop sshd; setting ssh.enabled 0 ;;
+        setting ssh.enabled 1; mkdir -p "$SVC"; touch "$SVC/sshd.conf"; systemctl start sshd ;;
+    down) systemctl stop sshd; rm -f "$SVC/sshd.conf"; setting ssh.enabled 0 ;;
     *) echo "usage: ssh up|down" >&2; exit 1 ;;
     esac
     exit 0

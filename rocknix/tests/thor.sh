@@ -95,10 +95,12 @@ printf '#!/bin/sh\nM="%s/usbmode"\ncase $1 in "") cat "$M" 2>/dev/null || echo d
 printf '#!/bin/sh\necho "systemctl $*" >> "%s/log"\n' "$T" > "$T/bin/systemctl"
 chmod +x "$T/bin/usbgadget" "$T/bin/systemctl"
 mkdir -p "$T/data"
-ud() { env BANANA_USBGADGET="$T/bin/usbgadget" BANANA_SYSTEMCTL="$T/bin/systemctl" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" sh "$L/usb-debug" "$@"; }
+ud() { env BANANA_USBGADGET="$T/bin/usbgadget" BANANA_SYSTEMCTL="$T/bin/systemctl" BANANA_HW_CONF="$T/hw.conf" BANANA_DATA="$T/data" BANANA_RUN="$T/run" ROCKNIX_SERVICES="$T/services" sh "$L/usb-debug" "$@"; }
 : > "$T/log"
 ud up >/dev/null
 grep -q "^usbgadget network$" "$T/log" && grep -q "^systemctl start sshd$" "$T/log" || bad "usb-debug up: $(cat "$T/log")"
+# NET-03: ROCKNIX's sshd units start only with sshd.conf (without it the start above did nothing until SSH was on)
+[ -f "$T/services/sshd.conf" ] || bad "NET-03: usb-debug up made no sshd.conf: ROCKNIX's sshd doesn't start"
 [ "$(ud status)" = "up: network 169.254.170.2" ] || bad "usb-debug status: $(ud status)"
 [ "$(ud up)" = "already up" ] || bad "a second up"
 ud down >/dev/null; [ "$(ud status)" = down ] || bad "usb-debug down"
@@ -290,6 +292,30 @@ for f in bin/banana-perf themes/thor-oled.json themes/thor-white.json themes/tho
     [ -e "$P/sources/$f" ] || bad "no sources/$f in the package"
 done
 [ -f "$P/system.d/essway.service.d/banana.conf" ] || bad "no essway drop-in"
+# NET-03: ROCKNIX's sshd with BananaOS's settings in front: keys only, a password on ROCKNIX's USB network alone
+grep -q '^ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config ' "$P/system.d/sshd@.service.d/banana.conf" 2>/dev/null ||
+    bad "NET-03: no sshd drop-in with BananaOS's sshd_config"
+grep -q 'sources/sshd_config .*/usr/share/banana/rocknix/' "$P/package.mk" || bad "NET-03: package.mk doesn't install sshd_config"
+grep -q 'ExecStart=-/usr/sbin/sshd -i -f /storage/.config/banana/sshd_config ' "$HERE/sideload/sshd-banana.conf" &&
+    grep -q 'kit/sshd_config $C/banana/sshd_config' "$HERE/../tools/rocknix-sideload.sh" || bad "NET-03: the sideload kit doesn't install sshd's settings"
+SC=$S/sshd_config
+[ "$(grep -v '^#' "$SC" | head -n 3 | tr '\n' ' ')" = "PasswordAuthentication no KbdInteractiveAuthentication no Include /etc/ssh/sshd_config " ] ||
+    bad "NET-03: sshd_config doesn't turn passwords off before ROCKNIX's own"
+# (with an OpenSSH sshd on this computer, or SSHD=<path>: the settings sshd works out for each kind of connection)
+SSHD=${SSHD:-$(command -v sshd || ls /usr/sbin/sshd 2>/dev/null)}
+if [ -n "$SSHD" ] && command -v ssh-keygen >/dev/null; then
+    mkdir -p "$T/sshd"; ssh-keygen -q -t ed25519 -N '' -f "$T/sshd/hk" >/dev/null
+    # ROCKNIX's own (openssh/package.mk): root logins, passwords left at OpenSSH's default
+    printf 'PermitRootLogin yes\nStrictModes no\n' > "$T/sshd/rocknix"
+    sed "s|^Include .*|Include $T/sshd/rocknix|" "$SC" > "$T/sshd/config"
+    pw() { "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=$1,addr=$2,lport=22" 2>&1 | sed -n 's/^passwordauthentication //p'; }
+    [ "$(pw 169.254.170.2 169.254.170.1)" = yes ] || bad "NET-03: no password on ROCKNIX's USB network: $(pw 169.254.170.2 169.254.170.1)"
+    [ "$(pw 192.168.1.20 192.168.1.66)" = no ] || bad "NET-03: a password from the Wi-Fi: $(pw 192.168.1.20 192.168.1.66)"
+    [ "$(pw 192.168.1.20 169.254.170.5)" = no ] || bad "NET-03: a password for a USB-network address reaching the Wi-Fi one"
+    [ "$(pw 169.254.170.2 192.168.1.66)" = no ] || bad "NET-03: a password from the Wi-Fi to the USB address"
+    "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=1.2.3.4,addr=1.2.3.5,lport=22" | grep -qx 'permitrootlogin yes' ||
+        bad "NET-03: ROCKNIX's own settings not read (Include)"
+fi
 grep -q '^Delegate=yes' "$P/system.d/bananasway.service" || bad "bananasway doesn't delegate its control group"
 [ -f "$B/packages/emulators/libretro/retroarch/patches/1001-banana-alsa-config-reread.patch" ] || bad "no RetroArch patch"
 grep -q 'banana-frontend' "$B/devices/SM8550/options" || bad "banana-frontend not in ADDITIONAL_PACKAGES"

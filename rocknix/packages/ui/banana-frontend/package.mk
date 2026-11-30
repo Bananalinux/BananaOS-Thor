@@ -57,6 +57,9 @@ makeinstall_target() {
       ${INSTALL}/usr/share/banana/apps/activity/Activity.app ${INSTALL}/usr/share/banana/apps/discord/Discord.app
   mkdir -p ${INSTALL}/usr/share/banana/rocknix
     cp ${PKG_DIR}/sources/es-systems-to-banana.py ${PKG_DIR}/sources/hw.conf ${PKG_DIR}/sources/hw-*.conf ${INSTALL}/usr/share/banana/rocknix/
+  # sshd's settings in front of ROCKNIX's (system.d/sshd@.service.d/banana.conf): keys only, a password on the USB
+  # network alone
+    cp ${PKG_DIR}/sources/sshd_config ${INSTALL}/usr/share/banana/rocknix/
   # BananaOS's system scripts the menu runs (Wi-Fi, Bluetooth, volume, updates, SSH, sharing, the DS's saves...), in
   # their services mode (HW_SERVICES=systemd in this hardware profile: ROCKNIX's units and settings underneath)
   mkdir -p ${INSTALL}/usr/libexec/banana ${INSTALL}/etc/banana/sleep.d

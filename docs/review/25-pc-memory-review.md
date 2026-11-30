@@ -6,7 +6,9 @@ Scope: `system/rootfs/usr/libexec/banana/pc-memory` (new), its hooks in `run-pc`
 Baseline: commit `ecaa493` and the earlier snapshots that carried the code.
 
 This reviewer was allowed to fix clear, contained bugs. PM-01 to PM-08 are **fixed in the tree**, each with a test
-that fails on the `ecaa493` code and passes now. PM-09 onwards are findings for the local agent.
+that fails on the `ecaa493` code and passes now. PM-09 onwards were findings for the local agent; a follow-up pass
+fixed PM-09 to PM-12, PM-14 and PM-15, each with a test that fails on the `4241b36` code (PM-14 is a doc line), and
+wrote PM-13's exact check into doc 20 (it needs a Thor).
 
 > Note: the shared tree's automatic "builders (work in progress): snapshot" commits have already picked up these edits
 > (for example `d37036b`). This reviewer made no commit.
@@ -16,7 +18,7 @@ that fails on the `ecaa493` code and passes now. PM-09 onwards are findings for 
 | End | Sysctls / zram1 / KSM / services / guard |
 |---|---|
 | Normal exit | `run-pc` → `pc-memory off <rc>`: all restored. Services and zram1 are restored in the background |
-| Quit game (SIGTERM to the group) | the trap runs `off 143`. It now also runs `pc-games umount` (PM-04) and is set **before** `on` (PM-08). The guard gets the group's TERM too, so its record has no exit status (PM-12) |
+| Quit game (SIGTERM to the group) | the trap runs `off 143`. It now also runs `pc-games umount` (PM-04) and is set **before** `on` (PM-08). The guard is in a session of its own, so only `off` stops it and its record has `exit 143` (PM-12, fixed) |
 | Game crashes / OOM-killed | `run-pc` survives; same as a normal exit. `oom` comes from `/proc/vmstat oom_kill` |
 | `run-pc` SIGKILLed | **before**: everything stayed on (swappiness 150, zram1, KSM run=1, SMB/SSH stopped, the guard looping forever) until the next PC game. **Now**: the guard sees its owner gone within one tick and runs `off` (PM-01) |
 | Power loss mid-game | clean: `/run` is tmpfs. Boot resets the sysctls (tune sets swappiness 100), zram1 and KSM (run=0) do not exist, and rcS starts SMB/SSH from `settings.conf`, which `pc-memory` never writes on BananaOS. `pc.ext4` gets `e2fsck -p` at its next mount. The TSV is replaced with `mv` |
@@ -138,6 +140,9 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: no
 
 ### PM-09: zram writeback's loop device keeps `/data` busy at power-off
+- **FIXED**: `tune zram-off` (rcK, before `sync`: recompression loop stopped, `timeout 30 swapoff`, reset, `losetup -d`;
+  rcK also runs `pc-games umount`); at boot `tune zram` removes a half-made `.img.new`, refuses a file under 1 MB and
+  detaches a stale loop over the file. Tests: tune-test "tune zram-off ..." (7 checks).
 - Severity: medium (opt-in feature)
 - Location: system/rootfs/usr/libexec/banana/tune:73-85 (backing); system/rootfs/etc/init.d/rcK:56-57
 - Problem: with `zram_writeback = on`, `/dev/loopN` holds `/data/pc/zram-backing.img` open for writing for the whole
@@ -161,6 +166,9 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: yes
 
 ### PM-10: a game's own `dxvk.conf` memory keys are silently overridden by `mem = auto`
+- **FIXED**: `pc-games run` passes the dxvk.conf DXVK will read (`DXVK_CONFIG_FILE` from the `.pc`'s env or the
+  environment, else the exe's folder) to `pc-memory env`, which leaves out each key the file sets (only those; the
+  other caps stay) and logs them. Precedence written in doc 20 §1. Tests: pc-games-test (3 checks).
 - Severity: medium
 - Location: system/rootfs/usr/libexec/banana/pc-games:315; pc-memory:81-90
 - Problem: DXVK reads `dxvk.conf` (`DXVK_CONFIG_FILE`, or `dxvk.conf` in the working directory, which `pc-games` sets
@@ -180,6 +188,9 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: no
 
 ### PM-11: swapoff of the game's zram is unbounded and never retried
+- **FIXED**: `off`'s background runs `pc-memory zram-drop`: swapoff only when `MemAvailable` > the device's
+  `orig_data_size` + 10% of RAM (no OOM), `timeout 60`; a device left is `zram-left.<n>`, retried every 120 s (5 times)
+  while no game runs; `on` adds no new zram while one is left. Tests: pc-memory-test "PM-11" (8 checks).
 - Severity: low
 - Location: system/rootfs/usr/libexec/banana/pc-memory:286
 - Problem: `swapoff /dev/zram$n || exit 0`. After a game, zram1 normally holds only other processes' pages, so it is
@@ -194,6 +205,9 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: yes (real swapoff)
 
 ### PM-12: the guard is in run-pc's process group: Quit ends it early and its record has no exit status
+- **FIXED**: the guard starts under `setsid`, writes its own pid, and exits at once if `off` already ran; `off` waits up
+  to 1 s for the pid. Test: the real pc-memory under run-pc, SIGTERM to the group, record ends `exit 143`. (The old
+  run-pc Quit test's `kill -TERM -- -pgid` failed under dash, so it signalled run-pc alone; fixed to `kill -TERM -pgid`.)
 - Severity: low
 - Location: system/rootfs/usr/libexec/banana/pc-memory:247; ui/src/main.cpp:3369 (`kill(-pid, SIGTERM)`)
 - Problem: the guard is a background job of a non-interactive shell, so it shares run-pc's process group. The menu's
@@ -209,6 +223,8 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: no (host test: SIGTERM to the group, as the existing run-pc test does, with the real pc-memory)
 
 ### PM-13: zram writeback and recompression on kernel 7.2: unverified interplay
+- **OPEN (needs a Thor)**: the exact check (both keyword forms, then recompress-then-writeback with `bd_stat` before and
+  after, and what to change if it writes nothing) is in doc 20's test plan.
 - Severity: low (needs a measurement)
 - Location: system/rootfs/usr/libexec/banana/tune:54-66
 - Problem: each pass first runs `recompress type=idle` (which also takes huge pages: zstd may compress a page LZ4
@@ -222,6 +238,8 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: yes
 
 ### PM-14: SSH stopped during a game also blocks new sessions; the doc's test plan relies on SSH
+- **FIXED** (doc): doc 20's "What to record" now says to open the session (or start the loop under nohup) before the
+  game, or set `HW_PC_STOP=share` for test runs.
 - Severity: low (doc)
 - Location: pc-memory:214-219; docs/review/20-pc-memory.md "What to record"
 - Problem: the check happens once, at the start. A session opened before the game survives. After that, port 22 is
@@ -232,6 +250,7 @@ and services, `/proc` and `/sys` go through the stand-ins. BusyBox: the image's 
 - Needs hardware: no
 
 ### PM-15 (latent): `HW_PC_STOP` on a systemd profile would persist the stop
+- **FIXED**: `on` clears `HW_PC_STOP` when `HW_SERVICES=systemd`. Test: "a systemd profile: no service stopped".
 - Severity: low (latent: no such profile today)
 - Location: pc-memory:213-221; share:20-27 and ssh:9-19 (systemd branches)
 - Problem: on ROCKNIX, `share down` and `ssh down` write `samba.enabled 0` and `ssh.enabled 0`, which are persistent.
@@ -263,6 +282,11 @@ directly under `busybox ash` works. pc-memory itself runs under busybox ash in i
 The new checks (pc-memory: 10, pc-games: 1) were also run against the `ecaa493` scripts: 10 pc-memory checks and the
 pc-games check fail there, and all pass now.
 
+Follow-up pass (PM-09 to PM-15), host Linux 6.18, `/bin/sh` = dash: pc-memory-test 67 passed (with `TEST_SH` dash,
+busybox ash and bash, and under a `busybox sh` driver); tune-test 47 passed (scripts under busybox ash, and under dash);
+pc-games-test all passed (also with `pc-games` itself under busybox ash). The new checks fail against `4241b36`'s
+pc-memory (8), tune (7) and pc-games (3).
+
 ## Leftovers on the shared host
 
 Each run of the new orphan test against the **old** code (from the scratchpad copy) left one guard loop of the old
@@ -282,13 +306,13 @@ temporary directory and sleep. Whoever owns the host can `kill` them.
 | PM-06 | low | `'` in DXVK_CONFIG breaks pc-games' eval | fixed + test |
 | PM-07 | low | wined3d registry marker written on failure | fixed + test |
 | PM-08 | low | sysctls restored blindly; trap set after `on` | fixed + test |
-| PM-09 | medium | writeback loop device keeps /data busy at power-off | finding (rcK) |
-| PM-10 | medium | game's own dxvk.conf memory keys overridden | finding |
-| PM-11 | low | zram1 swapoff unbounded, failure leaks a device | finding |
-| PM-12 | low | guard in run-pc's group: Quit ends it early, no exit status | finding |
-| PM-13 | low | writeback vs recompress on 7.2 unverified | needs Thor |
-| PM-14 | low | SSH closed for new sessions during a game (test plan) | doc |
-| PM-15 | low | HW_PC_STOP on systemd would persist the stop | latent |
+| PM-09 | medium | writeback loop device keeps /data busy at power-off | FIXED + test (tune zram-off in rcK; stale file at boot) |
+| PM-10 | medium | game's own dxvk.conf memory keys overridden | FIXED + test (its keys left out; precedence in doc 20) |
+| PM-11 | low | zram1 swapoff unbounded, failure leaks a device | FIXED + test (RAM check, timeout 60, retried) |
+| PM-12 | low | guard in run-pc's group: Quit ends it early, no exit status | FIXED + test (setsid guard) |
+| PM-13 | low | writeback vs recompress on 7.2 unverified | open: needs Thor (check in doc 20) |
+| PM-14 | low | SSH closed for new sessions during a game (test plan) | FIXED (doc 20 note) |
+| PM-15 | low | HW_PC_STOP on systemd would persist the stop | FIXED + test |
 
 Files changed by this review: `system/rootfs/usr/libexec/banana/pc-memory`, `.../run-pc`, `.../pc-games`,
 `system/tests/pc-memory-test.sh`, `system/tests/pc-games-test.sh`.

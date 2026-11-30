@@ -24,7 +24,8 @@ cold.
 | `system/rootfs/usr/libexec/banana/pc-memory` | new: `on`/`off` around a game, `env` (DXVK's reported video memory), `exec-ksm`, `loop-dio`, `backing`, `report`, and the PSI guard |
 | `system/rootfs/usr/libexec/banana/run-pc` | `pc-memory on <game> [ksm]` before a game or Steam's client, `off <exit status>` after, and on SIGTERM (the menu's Quit game). Skipped for the setup, and skipped when `pc-memory` is not installed |
 | `system/rootfs/usr/libexec/banana/pc-games` | the `mem` (auto/tight/off) and `ksm` (on/off) keys, settable through `pc-games set`. `pc-memory env` is evaluated before the game's own `env` line. For `ksm`, the game is started through `exec-ksm`. With `d3d = wined3d`, Wine's `VideoMemorySize` is written (only when it changes). The image's loop device is switched to direct I/O after mounting |
-| `system/rootfs/usr/libexec/banana/tune` | memory part only: an optional zram backing device (`backing`, before `disksize`). `recompress` writes idle incompressible pages to it, with a limit per pass. The clock and idle parts are untouched |
+| `system/rootfs/usr/libexec/banana/tune` | memory part only: an optional zram backing device (`backing`, before `disksize`). `recompress` writes idle incompressible pages to it, with a limit per pass. `zram-off` lets go of it at power-off; a stale file or loop device is handled at boot (review 25, PM-09). The clock and idle parts are untouched |
+| `system/rootfs/etc/init.d/rcK` | before its `sync`: `pc-games umount` and `tune zram-off`, so nothing on the card is held open for writing when `/data` is unmounted |
 | `system/rootfs/etc/banana/hw/thor.conf` | `HW_ZRAM_WRITEBACK*`, `HW_ZRAM_BACKING_MB`, `HW_PC_VRAM`, `HW_PC_SYSCTL`, `HW_PC_COMPACT`, `HW_PC_ZRAM`, `HW_PC_ZRAM_LIMIT`, `HW_PC_STOP`, `HW_PC_GUARD`, `HW_PC_KSM` |
 | `system/tests/pc-memory-test.sh` | new: 46 checks. Covers a made-up 8, 12 and 16 GB Thor and the RG DS profile; `run-pc`'s calls (including Quit game); KSM kept across exec on this host's kernel |
 | `system/tests/tune-test.sh` | +6 checks: the backing device only when the owner asks and the file exists; a writeback pass and its limit |
@@ -111,13 +112,26 @@ Risks: a game that refuses to start below a minimum amount of VRAM. Set `mem = o
 `heap_memory_percent` is a **hard** limit: an allocation past it returns `VK_ERROR_OUT_OF_DEVICE_MEMORY` (**read**:
 `tu_add_to_heap`), and most games then crash instead of slowing down. That is why it is only in `tight`.
 
-How this combines with a `dxvk.conf` from the GPU-stack work (`docs/review/19-gpu-stack.md`): DXVK reads
-`DXVK_CONFIG_FILE` (or `dxvk.conf` in the game's folder) first, then `DXVK_CONFIG`, and for a key set in both, the later
-one wins (**read**: `src/util/config/config.cpp` `getUserConfig`). `pc-memory` writes only memory keys, and only to
-`DXVK_CONFIG`. A performance `dxvk.conf` therefore combines with it untouched. A `DXVK_CONFIG` that is already set when
-the game starts (from `wine_env`, another agent, or the user) is appended after the memory keys, so its keys win. A
-game's own `env = DXVK_CONFIG=...` line replaces the variable entirely, which is deliberate: that is the user's
-override.
+How this combines with a `dxvk.conf` (the game's own, or one from the GPU-stack work, `docs/review/19-gpu-stack.md`):
+DXVK reads `DXVK_CONFIG_FILE` (or `dxvk.conf` in the game's folder) first, then `DXVK_CONFIG`, and for a key set in
+both, the later one wins (**read**: `src/util/config/config.cpp` `getUserConfig`). `pc-memory` writes only to
+`DXVK_CONFIG`, so on its own it would silently override a memory key the owner set in the game's `dxvk.conf` (for
+example `dxgi.maxDeviceMemory = 4096` for a game that refuses to start under 4 GB; review 25, PM-10). It does not:
+`pc-games run` passes the file DXVK will read to `pc-memory env`, and every key that file sets (in any `[section]`) is
+left out of `DXVK_CONFIG`. The keys the file does not set are still capped. The run's line in `pc-games.log` says
+`its dxvk.conf's own <keys>`, and "video memory" then shows the file's `dxgi.maxDeviceMemory`.
+
+The order, highest first (the first that sets a key wins):
+
+1. The game's `.pc` `env` line (`env = DXVK_CONFIG=...` replaces the whole variable; it is the user's override).
+2. A `DXVK_CONFIG` already set when the game starts (from `wine_env`, `HW_ENV`, or the caller): appended after the
+   memory keys, so its keys win over them.
+3. The game's own `dxvk.conf`: `DXVK_CONFIG_FILE` if set (the `.pc`'s `env` line, then the inherited environment),
+   else `dxvk.conf` in the folder of the game's `.exe` (where `pc-games` starts it). Its keys are not overridden.
+4. The memory mode's caps (`mem = auto | tight`).
+5. DXVK's defaults (Turnip's heap: three quarters of the RAM).
+
+`mem = off` drops level 4 for a game entirely.
 
 ### 2. Freeing memory before the game
 
@@ -143,6 +157,12 @@ override.
   5.6 GB of swap, at most 2.8 GB of RAM. zram0 cannot be resized while in use: a resize means `swapoff`, which pulls
   every swapped page back into RAM. The game's device is removed after the game, when it holds only the few pages of
   other processes that went there. Cost: 16 B a page for its table (7.5 MB), and the RAM its pages use.
+- **Taking the game's zram away (review 25, PM-11).** `off` does it in the background (the menu never waits): only when
+  `MemAvailable` exceeds what the device holds (`mm_stat`'s first field) plus a tenth of the RAM, because swapoff past
+  that would wake the OOM killer, and with `timeout 60 swapoff`, which stops cleanly at the signal and leaves the device
+  as swap. A device not taken away is written down (`/run/banana/pc-memory/zram-left.<n>`), said in the log, and tried
+  again every 2 minutes, five times, while no game runs. A game started meanwhile gets no new device on top of it (the
+  left one is still swap of the same size), and its own `off` tries again.
 - **LZ4 versus zstd for a game's pages.** LZ4 is kept for pages going out. A game's pages come back during play, and
   LZ4 decompresses several times faster than zstd. zstd's better ratio (**estimate** about 3:1 against LZ4's 2-2.5:1) is
   used for pages that stay idle: the existing recompression pass every 10 minutes (zram0).
@@ -162,6 +182,18 @@ override.
   a page touched again is a synchronous 4 KB read through the loop device and exFAT. An **estimate** of 0.3-1 ms on an A2
   card is a visible hitch if a game touches dozens of them in one frame. The limit means at most ~9 GB a day of card
   writes. Off by default.
+- **Writeback at power-off and at the next boot (review 25, PM-09).** The loop device holds the backing file open for
+  writing for the whole uptime, and zram0 holds the loop device, so `rcK`'s `umount /data` and its read-only remount
+  both failed and the exFAT volume was left dirty at every power-off. `rcK` now runs `tune zram-off` (and
+  `pc-games umount`) just before its `sync`: the recompression loop is stopped, `timeout 30 swapoff /dev/zram0` pulls
+  the pages back (the games and the menu are gone by then, so there is room), zram0 is reset, which closes the loop
+  device, and `losetup -d` detaches it. If swapoff cannot finish in 30 s, nothing is reset and the remount fallback is no
+  worse than before. At the next boot, `tune zram` first removes a half-written `zram-backing.img.new` (a
+  `backing make` cut off by a power-off), refuses a backing file under 1 MB (cut short by `fsck.exfat`; it says so and
+  zram runs without it), and detaches any loop device still bound to the file (`losetup -j`) before it attaches a new
+  one. What the file held is never read back: zram reads only blocks it wrote in this boot. It does stay on the card
+  until overwritten, so swapped memory (which can include secrets) sits there in plain form, as with any unencrypted
+  swap.
 
 ### 4. MGLRU `min_ttl_ms` and the guard
 
@@ -188,6 +220,12 @@ events, but would need a package. It:
   also lands in `pc-memory.state` for the menu. The log line adds the biggest process, the MB read back from swap, and
   the number of direct reclaims;
 - `pc-memory report` prints the table, so a user can see which games do not fit.
+
+The guard runs in a session of its own (`setsid`; review 25, PM-12). The menu's Quit game sends SIGTERM to the game's
+process group, and a guard in that group wrote its record before run-pc's trap had written the exit status (`exit ?`).
+Now only `off` stops it, after writing the status, so the record says `exit 143`. It writes its own pid (`setsid`
+forks when its caller leads a group), and `off` waits up to a second for that pid for a game that ended at once. It is
+still in the game's control group, so it is frozen with the game and finds the game's processes as before.
 
 ### 5. Wine and Box64
 
@@ -285,15 +323,17 @@ CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y
   `exec-ksm` makes Wine's pages mergeable there with no daemon change. `run-pc` calls `pc-memory` if it is installed in
   the frontend's libexec. The guard then records each game, finding its processes in the `games.slice` scope through
   `HW_GAME_CGROUP` (tested).
-- **Does nothing:** `on`/`off`'s system part. ROCKNIX's `hw.conf` sets no `HW_PC_*` keys, because
+- **Does nothing:** `on`/`off`'s system part. `HW_PC_STOP` in particular is ignored on any `HW_SERVICES=systemd`
+  profile (review 25, PM-15): there, `share down` and `ssh down` write `samba.enabled 0` / `ssh.enabled 0`, which last,
+  so a power loss mid-game would have switched the owner's sharing or SSH off for good. ROCKNIX's `hw.conf` sets no `HW_PC_*` keys, because
   `rocknix-memory-manager` owns zram (100% of the RAM, `mem_limit` 50%), swappiness and KSM there. `tune` is not run on
   ROCKNIX.
 
 ## Tested on the host
 
 ```
-sh system/tests/pc-memory-test.sh     # 46 passed (busybox ash; also with TEST_SH=dash and TEST_SH=bash)
-sh system/tests/tune-test.sh          # 37 passed (was 32)
+sh system/tests/pc-memory-test.sh     # 67 passed after review 25 (busybox ash; also with TEST_SH=dash and TEST_SH=bash)
+sh system/tests/tune-test.sh          # 47 passed after review 25 (was 32)
 sh system/tests/pc-games-test.sh      # all passed (7 new checks)
 sh system/tests/{steam,launchers,run-wayland,usb-debug}-test.sh, sh rocknix/tests/thor.sh   # unchanged, pass
 ```
@@ -317,6 +357,12 @@ Run each game for 10 minutes of real play: load a save, move through a level, op
 
 What to record, before the game and every 5 s during it (`while sleep 5; do ...; done > /data/banana/logs/mem.txt` over SSH):
 
+> **Open the SSH session before starting the game** (review 25, PM-14). With `HW_PC_STOP="share ssh"`, `on` stops
+> dropbear when no session is open, and port 22 then stays closed for the whole game: a session opened before the game
+> survives, a new one cannot connect. For measuring, either start the loop first (in `nohup` or `screen`, so it
+> outlives the session), or set `HW_PC_STOP=share` in `/etc/banana/hw.conf` for the test runs. USB debugging's own
+> SSH is never stopped.
+
 - `free -m`, and `grep -E 'MemAvailable|Cached|AnonPages|Shmem|Slab|SwapFree' /proc/meminfo`.
 - `cat /proc/pressure/memory`. The `full total=` difference over the run is the total time every task was stalled on
   memory, which is the best single number for stutter caused by memory.
@@ -338,6 +384,28 @@ What to record, before the game and every 5 s during it (`while sleep 5; do ...;
   whether the menu stays usable.
 - Writeback (opt-in): after an hour, `cat /sys/block/zram0/bd_stat` (pages on the card, reads back, writes) and
   `mm_stat`'s huge_pages before and after.
+- Writeback against recompression on kernel 7.2 (review 25, PM-13, not checked on the host). Each `tune recompress`
+  pass runs `recompress type=idle priority=1` and then `writeback huge_idle`. Unknown: whether recompressing a page
+  clears its `ZRAM_IDLE` or `ZRAM_HUGE` flag (zstd may compress a page LZ4 could not, which is then no longer huge),
+  and whether the bare `huge_idle` keyword is still taken next to the newer `type=huge_idle`. The exact check, with
+  `zram_writeback = on`, the backing file made, and after a reboot:
+  ```sh
+  z=/sys/block/zram0
+  # 1. the keyword: both forms, the error shows (tune discards it)
+  echo 1 > $z/writeback_limit_enable; echo 256 > $z/writeback_limit       # 1 MB at most
+  echo huge_idle > $z/writeback; echo "bare: $?"
+  echo type=huge_idle > $z/writeback; echo "type=: $?"
+  # 2. the order: fill zram with incompressible pages, mark them idle, recompress, then write back
+  stress-ng --vm 1 --vm-bytes 75% --vm-method rand-set --vm-keep -t 60s &   # (or a game; random data won't compress)
+  sleep 60; echo all > $z/idle
+  cat $z/mm_stat | awk '{ print "huge pages:", $8 }'; cat $z/bd_stat
+  echo "type=idle priority=1" > $z/recompress; cat $z/mm_stat | awk '{ print "huge after recompress:", $8 }'
+  echo 16384 > $z/writeback_limit; echo huge_idle > $z/writeback; echo "rc $?"; cat $z/bd_stat
+  ```
+  Pass: step 1 prints `0` for at least one form (use that form in `HW_ZRAM_WRITEBACK`), and in step 2 `bd_stat`'s
+  third field (pages written) grows by about the huge pages left after the recompression. If it stays 0 while huge
+  pages remain, recompression cleared the idle mark: swap the order in `tune`'s `recompress()` (writeback first, then
+  recompress), run step 2 again, and record which order wrote pages. Also check `dmesg | grep -i zram` for errors.
 - The guard: after each run, check the `logs/pc-memory.log` summary line and `pc-memory report`. Check that
   `pc-memory.state` says `oom` after the 16 GB game.
 - Overhead to replace this review's estimates: `awk '/^Name/{n=$2}/^(VmRSS|VmSwap)/{m[n]+=$2}END{for(k in m)print m[k],k}' /proc/[0-9]*/status | sort -n | tail -25`

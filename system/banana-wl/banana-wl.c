@@ -43,8 +43,9 @@
  *     feedback) and explicit sync where the GPU has it, presentation-time, tearing-control (a window that asks for
  *     tearing gets asynchronous page flips where the display driver allows them), content-type, viewporter,
  *     fractional-scale, single-pixel-buffer, xdg-output, xdg-decoration (always "server side", and the server draws
- *     none), idle-inhibit (accepted: there is no idle here to inhibit), data-device and primary selection; in session
- *     mode also wlr-screencopy and ext-image-copy-capture (grim: the quick menu's picture, screenshots).
+ *     none), idle-inhibit (accepted: there is no idle here to inhibit), data-device and primary selection, and frame
+ *     pacing for clients (wp_fifo_v1, wp_commit_timing_v1: pacing.c, Mesa's Vulkan WSI uses them); in session mode
+ *     also wlr-screencopy and ext-image-copy-capture (grim: the quick menu's picture, screenshots).
  *
  * Session mode (--session): the compositor of the whole session, the menu (banana-ui) and the games its clients.
  *   - The program after "--" is optional; when it ends, the compositor goes on. SIGTERM, SIGINT or SIGHUP end the
@@ -58,6 +59,8 @@
  *     focused, as ROCKNIX's seat1 does under sway. --ignore-input ID leaves a device out (InputPlumber's keyboard).
  *   - A layer surface naming no output goes to the bottom panel only when it is the keyboard (namespace "wvkbd...", or
  *     --keyboard's); others (mako's notifications) go to the top one.
+ *   - --sway-ipc PATH: a sway-IPC bridge there (ROCKNIX's $SWAYSOCK), so ROCKNIX's own scripts that call swaymsg work
+ *     unchanged: a whitelist of sway's messages and commands mapped onto the control socket's (its section below).
  *
  * The control socket, $XDG_RUNTIME_DIR/banana-wl.sock (--ctl PATH; mode 0600), in both modes: one request per line,
  * each reply zero or more lines and then "ok" (perhaps with a word) or "err <why>". "banana-wl ctl <words>" sends one
@@ -89,7 +92,9 @@
  *     --touch-focus         (session mode) a touch focuses the window it lands on
  *     --ignore-input ID     an input device left out (its name or sway identifier; up to 8)
  *     --log FILE            the log appended to FILE instead of stderr
+ *     --sway-ipc PATH       the sway-IPC bridge on PATH (ROCKNIX: $SWAYSOCK); SWAYSOCK set for the programs started
  *     -d, --debug           wlroots' own debug log
+ *   banana-wl --version     what it was built with (ROCKNIX's patched wlroots or not, frame pacing)
  * The log goes to stderr (run-wayland: /data/banana/logs/run-wayland.log).
  */
 #define _GNU_SOURCE
@@ -154,6 +159,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 #include <wlr/util/transform.h>
+#include <wlr/version.h>
 #if WLR_HAS_DRM_BACKEND
 #include <wlr/backend/drm.h>
 #endif
@@ -994,6 +1000,13 @@ static void output_frame(struct wl_listener *l, void *data) {
 				!(o->wlr_output->swapchain && wlr_swapchain_has_buffer(o->wlr_output->swapchain, st.buffer));
 			if (scanout != o->scanout) {
 				o->scanout = scanout;
+#ifdef BANANA_WLR_PLANE_ROTATION
+				// (ROCKNIX's wlroots turns a scanned-out buffer on the display's plane: by how much)
+				if (scanout && st.buffer_transform != WL_OUTPUT_TRANSFORM_NORMAL)
+					say("output %s: direct scan-out on (the plane turns it %s)", o->wlr_output->name,
+					    transform_name(st.buffer_transform));
+				else
+#endif
 				say("output %s: direct scan-out %s", o->wlr_output->name, scanout ? "on" : "off");
 			}
 			if (s->tearing && !opt.no_tearing && s->focused && s->focused->output == o && view_surface(s->focused) &&
@@ -3115,12 +3128,24 @@ static int no_start(struct server *s, struct wl_event_source **sigs, size_t nsig
 	return EXIT_NO_START;
 }
 
+// what this binary was built with (tools/rocknix-sideload.sh reads the ROCKNIX line out of an aarch64 build)
+static const char build_info[] = "banana-wl 0.2: wlroots " WLR_VERSION_STR
+#ifdef BANANA_WLR_PLANE_ROTATION
+	", built against ROCKNIX's wlroots (plane rotation)"
+#endif
+#ifdef BANANA_WL_PACING
+	", frame pacing (fifo-v1, commit-timing-v1)"
+#endif
+	", sway IPC bridge";
+
 int main(int argc, char **argv) {
 	if (argc > 1 && !strcmp(argv[1], "ctl")) return ctl_main(argc, argv);
+	if (argc > 1 && !strcmp(argv[1], "--version")) { puts(build_info); return 0; }
 	if (parse_args(argc, argv) < 0) return 2;
 	if (opt.log && !freopen(opt.log, "a", stderr)) return EXIT_NO_START;
 	setvbuf(stderr, NULL, _IOLBF, 0);
 	wlr_log_init(opt.debug ? WLR_DEBUG : WLR_ERROR, wlr_log_cb);
+	if (opt.session) say("%s", build_info);
 	// the menu's DRM lease (banana-leaseshim.so hands it to us when we open the display device) is ours alone: not
 	// passed on to the program, the keyboard or Xwayland, which would hold a DRM master of both panels
 	const char *lease_fd = getenv("BANANA_DRM_LEASE_FD");

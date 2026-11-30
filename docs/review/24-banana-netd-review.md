@@ -134,7 +134,13 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
   Settings. `ip -4 addr show wlan0` shows B's subnet within about 2 s, and `messages` has "another network".
 - Needs hardware: no
 
-### ND-05: A wedged or unreachable daemon makes `wifi` and the sleep hook block 40 s per call; a failed `ping` in 10-wifi falls back to the script while the daemon still owns Wi-Fi
+### ND-05: A wedged or unreachable daemon makes `wifi` and the sleep hook block 40 s per call; a failed `ping` in 10-wifi falls back to the script while the daemon still owns Wi-Fi — FIXED
+- **Fixed (after the review):** every client call is bounded to 2 s to connect and 2 s for each part of the answer,
+  with the daemon sending "." every second to a client it keeps waiting on the radio. sleep, wake, restart and reload
+  are answered before their work. `wifi` and `10-wifi` choose the daemon path by its lock (`banana-netd alive`), never
+  by an answer, so the script's own path can't run beside a live daemon. Tests: "a stopped daemon", "sleep and wake
+  answered at once", "restart while wpa_supplicant starts", and (root) "10-wifi pre with the daemon stopped": 7 s,
+  no `killall` or `wpa_cli`. The original binary fails these (40 s per call).
 - Severity: medium
 - Location: banana-netd.c:1161 (`client()`: one 40 s timeout for every command, `ping` included);
   system/rootfs/etc/banana/sleep.d/10-wifi:10-23; system/rootfs/usr/libexec/banana/wifi:24-26; system/bananad/bananad.c:229-252 (pre hooks run synchronously, with no timeout)
@@ -153,7 +159,9 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
      (`HW_WIFI_MODULE=`) the old path exits at once, so no clean DISCONNECT is sent before sleep.
 - Evidence: `long long end = now_ms() + 40000;` is used for all commands. 10-wifi: `if [ -x "$N" ] && "$N" ping; then …
   exit 0; fi` and then the script path.
-- Fix (not applied: touches the hook protocol):
+- Fix as proposed by the review (the applied fix differs, see the FIXED note above: one 2 s bound for every call,
+  with dots for the commands that wait, instead of per-command timeouts; and `10-wifi` waits for `supplicant=stopped`
+  in wifi-state, up to 5 s, instead of `timeout 10`):
   - In `client()`, take the timeout from the command: 3 s for `ping`, 15 s for `sleep`, `wake`, `status` and `state`,
     40 s only for `up`, `restart` and `scan`. For example:
     ```c
@@ -170,7 +178,12 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
   about 10 s, not 80 s, and must not run the script's `down` (stub.log has no `wpa_cli`/`killall`). Then `kill -CONT`.
 - Needs hardware: no
 
-### ND-06: The event socket can be lost silently: wpa_supplicant re-creates its control socket or detaches the monitor, and the daemon never re-ATTACHes
+### ND-06: The event socket can be lost silently: wpa_supplicant re-creates its control socket or detaches the monitor, and the daemon never re-ATTACHes — FIXED
+- **Fixed (after the review):** inotify on the socket directory and a failed request send both reopen both sockets,
+  re-ATTACH and resync from `STATUS`. `wake` re-ATTACHes, and `status` re-ATTACHes when `wpa_state` disagrees with the
+  events. The 2.11 behaviour (`wpas_ctrl_iface_reinit`, detach after more than 10 failures, ATTACH updating an
+  existing monitor) was checked in the 2.11 source. Test: "wpa_supplicant re-creates its control socket, or drops the
+  monitor" (fake `REINIT`, `DETACHALL`).
 - Severity: low (needs another monitor that stops reading, or about 200 unread events; the effect is a stale state)
 - Location: banana-netd.c:300 `wpa_open`, :603 `ev_read`; wpa_supplicant `ctrl_iface_unix.c` `wpa_supplicant_ctrl_iface_send` (from memory of 2.10/2.11, not re-read here)
 - Problem: when sending an event to **any** attached monitor fails with EAGAIN or ENOBUFS, wpa_supplicant closes and
@@ -260,7 +273,12 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
   wpa_supplicant pid is unchanged after adoption.
 - Needs hardware: no
 
-### ND-11: Netlink ENOBUFS resync only re-checks that wlan0 exists, not its ifindex or address
+### ND-11: Netlink ENOBUFS resync only re-checks that wlan0 exists, not its ifindex or address — FIXED
+- **Fixed (after the review):** after ENOBUFS, the queued messages are read, then an `RTM_GETLINK` and an
+  `RTM_GETADDR` dump on a socket of its own set presence, index and address (counted only while our udhcpc runs).
+  The online hook runs when the address appeared while connected. Test (root): a real overflow in a private netns
+  (1-byte receive buffer, daemon SIGSTOPped, 40 veth pairs): a flushed address and a re-created interface with a new
+  index are both picked up.
 - Severity: low
 - Location: banana-netd.c:772, `link_check`
 - Problem: after lost messages, `link_check()` updates `link_present` from `/sys`. It does not refresh `ifindex` (only
@@ -274,7 +292,15 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
   test-only datagram, or just review it.
 - Needs hardware: no
 
-### ND-12: Smaller protocol and config notes (no change made)
+### ND-12: Smaller protocol and config notes — FIXED
+- **Fixed (after the review):** `priority` is parsed as wpa_supplicant does (`strtol` base 0) and clamped to ±1,000,000,
+  where beyond counts as the top. Among equals the first block wins, so SETX-10's wrapped `-2147483648` (first in the
+  file) is selected, and the clamped number is what wpa_supplicant gets. Lines over 1022 bytes are skipped whole.
+  `P""` follows 2.11's `printf_decode` exactly, and a quoted value must end at its closing quote. `restart` while
+  starting selects once ready. `reload` and SIGHUP skip an unchanged file. Paths over 107 bytes are refused. Tests:
+  "wifi.conf: priorities, a long line, P"" escapes; reload", "restart while wpa_supplicant starts", "paths too long".
+  (`P""` correction: 2.11's `printf_decode` drops the backslash of an unknown escape and keeps the character, which is
+  what the daemon already did. It does take `\x` with one digit and `P"abc\"` as `abc`, and those are now matched.)
 - Severity: low
 - Location: banana-netd.c `xfer`, `load_networks`, `ssid_decode`, `config()`
 - Items:
@@ -300,7 +326,11 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
     next request's answer. ND-02's fix closes the sockets after a timeout, so this can no longer happen.
 - Needs hardware: no
 
-### ND-13: Design notes (17-banana-netd.md) out of date
+### ND-13: Design notes (17-banana-netd.md) out of date — FIXED
+- **Fixed (after the review):** 17 now says only the Thor defconfig selects it, replaces "Lines to add" with where it
+  is wired in, corrects the deconfig sentence (ND-03), and documents the client bounds, `alive`, the control-socket
+  recovery, the netlink dump, priorities and reload. Its test table covers every case above, and the hardware
+  checklist has the ND-03, ND-04, ND-05 and ND-06 steps.
 - Severity: low (docs)
 - Location: docs/review/17-banana-netd.md
 - Problem:
@@ -331,7 +361,24 @@ working (commits 730d1a9 and later include some of my edits). I made no commits 
 | system/banana-netd/tests/nlsend.py | `netlink:<port>` target: a forged netlink unicast | ND-08 |
 | system/banana-netd/tests/run.sh | new checks: another network asks again (ND-04); the online hook comes after the new lease (ND-03); wake while connected stays idle (ND-01); wpa_supplicant hangs (ND-02); 16 idle clients (ND-07); root only: kernel netlink in a private netns plus a forged message (ND-08); the UTF-8 check now waits for the address before reading `status` | all |
 
-The wifi script and `10-wifi` are unchanged (ND-05 is a proposal).
+The wifi script and `10-wifi` were unchanged by the review (ND-05 was a proposal).
+
+## Fixes after the review (ND-05, ND-06, ND-11, ND-12, ND-13)
+
+| File | Change | For |
+|---|---|---|
+| system/banana-netd/banana-netd.c | client: 2 s to connect (`SO_SNDTIMEO`) and per part of the answer, 20 s cap, dots skipped, retry while a starting daemon holds its lock; daemon: "." every second to a held client; sleep, wake, restart, reload answered first; `alive` (POSIX lock, `F_GETLK`); lock taken with `F_SETLK` instead of `flock`; reply sends bounded to 1 s | ND-05 |
+| system/banana-netd/banana-netd.c | `xfer_sendfail`; `wpa_reopen` / `wpa_monitor` / `resync`; inotify on the control directory; wake re-ATTACHes; status compares `wpa_state`; `on_disconnected` factored out; a wpa_supplicant started while asleep is sent DISCONNECT | ND-06 |
+| system/banana-netd/banana-netd.c | `nl_msg` (shared by events and dumps), `nl_dump`, `nl_resync` after ENOBUFS; `BANANA_NETD_NL_RCVBUF` for the test | ND-11 |
+| system/banana-netd/banana-netd.c | `prio_parse` (clamp, base 0), `conf_line` (long lines), `ssid_decode` as `printf_decode`, `select_pending`, `reload()` with `conf_hash`, `config()` refuses truncated paths | ND-12, SETX-10 interplay |
+| system/rootfs/usr/libexec/banana/wifi | `alive` instead of `ping` | ND-05 |
+| system/rootfs/etc/banana/sleep.d/10-wifi | `alive` instead of `ping`; after `sleep unload`, wait up to 5 s for `supplicant=stopped` in wifi-state before `modprobe -r` | ND-05 |
+| system/banana-netd/tests/fake-wpa.py | `REINIT`, `DETACHALL`, `FAKE_WPA_START_DELAY_FILE`; priority read with base 0 | ND-06, ND-12 |
+| system/banana-netd/tests/run.sh | new sections for each finding; logging stubs for `wpa_cli`, `killall`, `ip`, `pidof` (the script's own path can never touch the host); cleanup resumes anything it stopped; waits where commands are now asynchronous | all |
+| docs/review/17-banana-netd.md | brought up to date | ND-13 |
+
+Checked: gcc `-Wall -Wextra` clean, an ASan+UBSan build, and `tests/run.sh` as root (private `/run/banana`, network
+namespaces) and as `nobody`. The original binary fails the new checks. All of `system/tests/*.sh` pass.
 
 ## Summary
 
@@ -341,15 +388,15 @@ The wifi script and `10-wifi` are unchanged (ND-05 is a proposal).
 | ND-02 | medium | Hung wpa_supplicant: daemon deaf for minutes, never replaced; no backoff for one that never answers | fixed |
 | ND-03 | medium | BusyBox udhcpc keeps its address on SIGTERM: online hook before DHCP, stale `address=yes` | fixed (state); address cleanup open |
 | ND-04 | medium | Old lease renewed on a newly joined network (about 12 s of wrong address) | fixed |
-| ND-05 | medium | 40 s client timeouts (suspend delayed up to 80 s); failed `ping` in 10-wifi means two owners | open |
-| ND-06 | low | Event monitor lost on a wpa_supplicant socket re-init or detach; no re-ATTACH or resync | open |
+| ND-05 | medium | 40 s client timeouts (suspend delayed up to 80 s); failed `ping` in 10-wifi means two owners | fixed (after the review) |
+| ND-06 | low | Event monitor lost on a wpa_supplicant socket re-init or detach; no re-ATTACH or resync | fixed (after the review) |
 | ND-07 | low | Idle client connections exhaust the 16 slots | fixed |
 | ND-08 | low | Forged netlink unicasts trusted; no message length check | fixed |
 | ND-09 | low | Package didn't select wpa_supplicant's control interface | fixed |
 | ND-10 | low | cwd kept (fixed); orphans torn down rather than adopted; udhcpc pid-file handling | partly fixed |
-| ND-11 | low | ENOBUFS resync ignores ifindex and address | open |
-| ND-12 | low | Config and protocol corner cases (no injection found; SETX-10 interplay; long lines; P"" deltas; path truncation) | open |
-| ND-13 | low | 17-banana-netd.md out of date | open |
+| ND-11 | low | ENOBUFS resync ignores ifindex and address | fixed (after the review) |
+| ND-12 | low | Config and protocol corner cases (no injection found; SETX-10 interplay; long lines; P"" deltas; path truncation) | fixed (after the review) |
+| ND-13 | low | 17-banana-netd.md out of date | fixed (after the review) |
 
 ## Not checked
 

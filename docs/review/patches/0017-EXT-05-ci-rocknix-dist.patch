@@ -1,4 +1,4 @@
-From 233a0097eb9eca2ed770f9bdd83e79ef299be4cd Mon Sep 17 00:00:00 2001
+From ef52b7be9c2c45e021a484d87f71247d3d4849cc Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:39:06 +0000
 Subject: [PATCH] EXT-05: CI's Thor image job clones ROCKNIX into rocknix-dist,
@@ -28,10 +28,10 @@ Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
  1 file changed, 11 insertions(+), 8 deletions(-)
 
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 57249a3..87fe293 100644
+index 2235bc8..49d4a3d 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -72,6 +72,8 @@ jobs:
+@@ -74,6 +74,8 @@ jobs:
          run: sh system/tests/pc-memory-test.sh
        - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)
          run: sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/share-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/sysstat-test.sh
@@ -40,7 +40,7 @@ index 57249a3..87fe293 100644
        - name: Shell scripts parse
          # each script with the shell its first line names (tools/rocknix-sideload.sh is bash: arrays), and the
          # ROCKNIX-side scripts the Thor's ROCKNIX image ships
-@@ -167,30 +169,31 @@ jobs:
+@@ -169,30 +171,31 @@ jobs:
        - name: ROCKNIX at the pin
          run: |
            c=$(sed -n 's/^commit=//p' rocknix/ROCKNIX)

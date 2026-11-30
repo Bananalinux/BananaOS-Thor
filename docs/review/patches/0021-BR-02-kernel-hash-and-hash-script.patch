@@ -1,4 +1,4 @@
-From 96260f928287db29f4d1b5d0901a72c1ebd3fdba Mon Sep 17 00:00:00 2001
+From 7748ace706da741c1102188f0fd405074686e96a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:48:16 +0000
 Subject: [PATCH] BR-02: the Thor kernel's hash, and a tool for the packages'

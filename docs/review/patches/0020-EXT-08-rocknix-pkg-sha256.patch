@@ -1,4 +1,4 @@
-From aeb6c646f7b0421bc9aa6dd4b506242bbae706ac Mon Sep 17 00:00:00 2001
+From 0abddd39f92b397a67224194baa59a2623314b6a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:45:53 +0000
 Subject: [PATCH] EXT-08: PKG_SHA256 for banana-apps and mame-gnw (the hashes

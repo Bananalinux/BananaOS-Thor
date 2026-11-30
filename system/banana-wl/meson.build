@@ -53,4 +53,14 @@ else
 	warning('wayland-protocols without fifo-v1 and commit-timing-v1: banana-wl without its frame pacing')
 endif
 
+# ROCKNIX's wlroots (projects/ROCKNIX/packages/wayland/lib/wlroots, patch 0001-plane-rotation) adds a field to the
+# public struct wlr_output_state (buffer_transform) and one to struct wlr_output: a banana-wl built against plain
+# wlroots headers must never run on it (the structs' sizes differ). Built against its headers, banana-wl says so
+# (--version, the log) and logs the plane's turn with direct scan-out
+cc = meson.get_compiler('c')
+if cc.has_member('struct wlr_output_state', 'buffer_transform', dependencies: deps,
+		prefix: '#define WLR_USE_UNSTABLE\n#include <wlr/types/wlr_output.h>')
+	c_args += '-DBANANA_WLR_PLANE_ROTATION'
+endif
+
 executable('banana-wl', srcs, headers, c_args: c_args, dependencies: deps, install: true)

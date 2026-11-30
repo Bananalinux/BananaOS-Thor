@@ -1,63 +1,60 @@
-From 32279732f27a299889583ad4a80c77f19ac967bc Mon Sep 17 00:00:00 2001
+From 54b9d2d6d03e2da803b6285732fd32348479010d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Mon, 30 Nov 2026 22:27:36 +0000
+Date: Mon, 30 Nov 2026 22:57:59 +0000
 Subject: [PATCH] SYS-03: a Quit from a PC game unmounts pc.ext4 (run-pc TERM
  trap, rcK)
 
-banana-ui's Quit sends TERM to the launcher's process group. run-pc had no
-trap in its run-wayland branch, so it died at once and never reached
-"pc-games umount": wineserver kept running and /data/pc/pc.ext4 stayed
-loop-mounted, so rcK's "umount /data" failed and the exFAT card was cut
-off dirty at power-off.
+banana-ui's Quit sends TERM to the launcher's process group. This branch
+already sets a TERM trap in run-pc's mem_on (mem_off, then "pc-games
+umount"), and rcK already runs "pc-games umount" before unmounting /data
+(PM-09). What is left of 05-system-scripts.md's SYS-03 fix:
 
-- run-pc wl(): run-wayland in the background, TERM/INT/HUP passed to it,
-  waited for, then the trap reset (the pattern of run-ppsspp); the
-  pc-memory "off" and "pc-games umount" after it now run after a Quit
-- pc-games umount: retry once, then umount -l, instead of giving up silently
-- rcK: before "umount /data", "pc-games umount" (stops wineserver before
-  any lazy unmount, as verify-03-05.md asks), then every mount under
-  /data/, deepest first
+- run-pc wl(): run-wayland in the background, TERM/INT/HUP passed to it
+  and waited for (the pattern of run-ppsspp, as verify-03-05.md
+  confirms). Without it the clean-up depended on mem_on's trap, which is
+  set only when pc-memory is executable; with it the "pc-games umount"
+  after the game runs on a Quit either way, and a second TERM doesn't
+  cut the clean-up short (the trap is kept after the wait)
+- pc-games umount: retry once, then umount -l, instead of giving up
+  silently (rcK's umount of /data then succeeds)
+- rcK: after the existing pc-games umount and zram-off, every mount
+  still under /data/ (data-link's binds from a killed launcher), deepest
+  first
 
-Fix: 05-system-scripts.md SYS-03 (confirmed as written in
-verify-03-05.md, with its rcK ordering note). The ROCKNIX branch of wl()
-is unchanged.
-
-Test: system/tests/pc-games-test.sh's SYS-03 case from 12-tests.md (fails
-before, passes after); rocknix/tests/thor.sh passes. The rcK half needs
-real mounts: check on a Thor (Quit a PC game, then
-grep /run/banana/pc /proc/mounts and pidof wineserver are empty; power
-off, and the next boot's dmesg has no exFAT "not properly unmounted").
+Test: system/tests/pc-games-test.sh, 12-tests.md's SYS-03 case (its
+stand-in libexec has no pc-memory): fails on this branch's run-pc,
+passes after. The rcK half needs real mounts: check on a Thor (Quit a PC
+game: grep /run/banana/pc /proc/mounts and pidof wineserver are empty;
+power off: the next boot's dmesg has no exFAT "not properly unmounted").
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
 ---
- system/rootfs/etc/init.d/rcK              |  5 +++++
+ system/rootfs/etc/init.d/rcK              |  3 +++
  system/rootfs/usr/libexec/banana/pc-games |  3 ++-
- system/rootfs/usr/libexec/banana/run-pc   | 11 ++++++++++-
+ system/rootfs/usr/libexec/banana/run-pc   | 12 +++++++++++-
  system/tests/pc-games-test.sh             |  8 ++++++++
- 4 files changed, 25 insertions(+), 2 deletions(-)
+ 4 files changed, 24 insertions(+), 2 deletions(-)
 
 diff --git a/system/rootfs/etc/init.d/rcK b/system/rootfs/etc/init.d/rcK
-index 98cd8f5..5868e92 100755
+index 8fa32d7..f4c787d 100755
 --- a/system/rootfs/etc/init.d/rcK
 +++ b/system/rootfs/etc/init.d/rcK
-@@ -53,6 +53,11 @@ else
-     [ -n "$t" ] && [ "$t $b" != "$old_t $old_b" ] && echo "$t $b" > /data/banana/backlight
- fi
- /usr/libexec/banana/boot-log off   # the boot's log, complete, whenever the handheld is turned off; the battery noted
-+# what is still mounted on the card: the PC games' image (its Wine server stopped first: a lazy unmount doesn't let go
-+# of /data while Wine holds the image open), then anything else under /data (data-link's binds from a launcher that
-+# was killed), deepest first
-+[ -x /usr/libexec/banana/pc-games ] && grep -q ' /run/banana/pc ' /proc/mounts && /usr/libexec/banana/pc-games umount 2>/dev/null
+@@ -61,6 +61,9 @@ fi
+ # game's image (pc-games) and zram's backing file (tune zram-off, with zram_writeback = on; docs/review/25 PM-09)
+ [ -x /usr/libexec/banana/pc-games ] && /usr/libexec/banana/pc-games umount >/dev/null 2>&1
+ [ -n "$HW_ZRAM_WRITEBACK" ] && /usr/libexec/banana/tune zram-off 2>/dev/null
++# then anything else still mounted under /data (data-link's binds from a launcher that was killed), deepest first
++# (SYS-03)
 +awk '$2 ~ "^/data/" { print $2 }' /proc/mounts | sort -r | while read -r m; do umount "$m" 2>/dev/null || umount -l "$m"; done
  sync
  umount /data 2>/dev/null || mount -o remount,ro /data
  sync
 diff --git a/system/rootfs/usr/libexec/banana/pc-games b/system/rootfs/usr/libexec/banana/pc-games
-index 946a33f..e2f43cd 100755
+index 10f4b41..6b2b8ba 100755
 --- a/system/rootfs/usr/libexec/banana/pc-games
 +++ b/system/rootfs/usr/libexec/banana/pc-games
-@@ -381,7 +381,8 @@ umount)
+@@ -387,7 +387,8 @@ umount)
      # (the folder: nothing to let go of but Wine's server)
      [ -n "$FOLDER" ] && { [ -x "$WINE/bin/wineserver" ] && "$BOX64" "$WINE/bin/wineserver" -k 2>/dev/null; exit 0; }
      [ -x "$WINE/bin/wineserver" ] && "$BOX64" "$WINE/bin/wineserver" -k 2>/dev/null
@@ -68,35 +65,36 @@ index 946a33f..e2f43cd 100755
  *) echo "usage: pc-games status|setup|scan|run <file>|install <setup.exe>|steam|shell [command]|umount" >&2; exit 2 ;;
  esac
 diff --git a/system/rootfs/usr/libexec/banana/run-pc b/system/rootfs/usr/libexec/banana/run-pc
-index 8d15887..6643ac1 100755
+index c61f717..467c965 100755
 --- a/system/rootfs/usr/libexec/banana/run-pc
 +++ b/system/rootfs/usr/libexec/banana/run-pc
-@@ -24,7 +24,16 @@ wl() {
+@@ -24,7 +24,17 @@ wl() {
              "$@"
          fi
      else
 -        "$L/run-wayland" "$@"
-+        # (the menu's Quit game sends TERM to the whole group: run-wayland ends the game, and this goes on to
-+        # "pc-games umount" below, which stops Wine's server and lets go of pc.ext4; killed outright, it left the image
-+        # loop-mounted and /data couldn't be unmounted at power-off)
++        # (the menu's Quit game sends TERM to the whole group: run-wayland ends the game, and this goes on to the
++        # memory mode's "off" and "pc-games umount" below, which stops Wine's server and lets go of pc.ext4. Run in
++        # the foreground, the shell waited out run-wayland before any trap, and without pc-memory there was none: it
++        # died, the image stayed loop-mounted and /data couldn't be unmounted at power-off. The trap stays: a second
++        # TERM doesn't cut the clean-up short)
 +        "$L/run-wayland" "$@" &
 +        W=$!
 +        trap 'kill -TERM $W 2>/dev/null' TERM INT HUP
 +        wait $W; r=$?
 +        while kill -0 $W 2>/dev/null; do wait $W; r=$?; done
-+        trap - TERM INT HUP
 +        return $r
      fi
  }
  exe=$(sed -n 's/^[[:space:]]*exe[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
 diff --git a/system/tests/pc-games-test.sh b/system/tests/pc-games-test.sh
-index 2d08584..99d2ccb 100644
+index 6740521..0c6c468 100644
 --- a/system/tests/pc-games-test.sh
 +++ b/system/tests/pc-games-test.sh
-@@ -108,5 +108,13 @@ grep -q "big.exe \[dxgi.maxDeviceMemory=512\]" "$T/log" || bad "the game's own e
- grep -v '^env' "$T/roms/Big Game.pc" > "$T/x" && mv "$T/x" "$T/roms/Big Game.pc"; printf 'd3d = wined3d\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
- sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
- [ "$(grep -c 'reg add HKCU.Software.Wine.Direct3D /v VideoMemorySize /d 2048 /f' "$T/log")" = 1 ] || bad "wined3d's video memory (once): $(cat "$T/log")"
+@@ -125,5 +125,13 @@ printf '#!/bin/sh\necho "box64 $*" >> "%s/log"\ncase "$*" in *" reg "*) exit 1 ;
+ : > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+ [ -e "$T/mnt/prefix/.banana-vram" ] && bad "wined3d: a failed registry write was marked done"
+ mv "$T/box64.ok" "$T/box64"
 +# SYS-03: the menu's Quit (TERM to the launcher's group) still reaches "pc-games umount"
 +mkdir -p "$T/lx"
 +printf '#!/bin/sh\ntrap "exit 3" TERM\nsleep 30 & wait\n' > "$T/lx/run-wayland"

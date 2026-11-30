@@ -1,4 +1,4 @@
-From 24df2f7e2005575d7336d3d111c544043d7682eb Mon Sep 17 00:00:00 2001
+From 4d045f954454d8966bb3a6f1150b3b2a259fe4a9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:53:32 +0000
 Subject: [PATCH] BR-06: post-image: the update package the same for the same
@@ -35,10 +35,10 @@ Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
  create mode 100644 system/tests/post-image-test.sh
 
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 0d06017..d64bab2 100644
+index 93c59ab..17c5bea 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -71,7 +71,7 @@ jobs:
+@@ -73,7 +73,7 @@ jobs:
        - name: The PC game memory mode (pc-memory against a made-up /sys and /proc; the RG DS's profile touches nothing)
          run: sh system/tests/pc-memory-test.sh
        - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)

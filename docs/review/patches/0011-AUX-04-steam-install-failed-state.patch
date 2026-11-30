@@ -1,4 +1,4 @@
-From c4f76c158935d6f39ccbba321e8fe856f4017b82 Mon Sep 17 00:00:00 2001
+From d4a42cfabe6e1beeb28fcc1a7c0298a44b988a3a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:32:35 +0000
 Subject: [PATCH] AUX-04: steam install: a failure before the download is

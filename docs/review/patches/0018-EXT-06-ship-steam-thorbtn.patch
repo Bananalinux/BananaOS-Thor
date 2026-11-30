@@ -1,4 +1,4 @@
-From 150f1bb6fba06de318f89340dcae54f4bd5345f4 Mon Sep 17 00:00:00 2001
+From ea620cc9531e7b3068655382037abd4192e229c7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:39:38 +0000
 Subject: [PATCH] EXT-06: the ROCKNIX image ships steam-thorbtn.py

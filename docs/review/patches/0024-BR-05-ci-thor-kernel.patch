@@ -1,4 +1,4 @@
-From 1a0f44ff8b1350696d109ceb1b41cd69ee148009 Mon Sep 17 00:00:00 2001
+From 235d23dfe6a526250a938ff4e18473108fc93bf0 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:52:45 +0000
 Subject: [PATCH] BR-05: CI checks the Thor kernel: patches, fragments, device
@@ -29,10 +29,10 @@ Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
  1 file changed, 21 insertions(+)
 
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 87fe293..0d06017 100644
+index 49d4a3d..93c59ab 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -86,6 +86,27 @@ jobs:
+@@ -88,6 +88,27 @@ jobs:
                *) sh -n "$f" || { echo "parse error: $f"; exit 1; } ;;
              esac
            done

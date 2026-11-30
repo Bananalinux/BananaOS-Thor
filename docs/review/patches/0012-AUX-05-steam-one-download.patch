@@ -1,4 +1,4 @@
-From 27f948e03abc00340a0a081c3daa2ca977c577ad Mon Sep 17 00:00:00 2001
+From 89e9a1142df1b7438d5424c35e2f04ad14df8ad5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:33:42 +0000
 Subject: [PATCH] AUX-05: steam install: one download at a time

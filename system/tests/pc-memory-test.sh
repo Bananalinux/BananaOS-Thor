@@ -192,7 +192,7 @@ printf '#!/bin/sh\nBANANA_SYS="%s/sys" BANANA_PROC="%s/proc" BANANA_RUN="%s/run"
 printf '#!/bin/sh\nexit 0\n' > "$T/rq/pc-games"; printf '#!/bin/sh\nsleep 5\n' > "$T/rq/run-wayland"; chmod +x "$T/rq/"*
 printf 'exe = Q/q.exe\n' > "$T/Quit Game.pc"
 BANANA_LIBEXEC="$T/rq" BANANA_HW_CONF="$HW" setsid sh "$RP" "$T/Quit Game.pc" & sleep 1.5
-kill -TERM -- "-$(cut -d' ' -f5 /proc/$!/stat)" 2>/dev/null || kill -TERM $!; wait $! 2>/dev/null
+kill -TERM -"$(cut -d' ' -f5 /proc/$!/stat)"; wait $! 2>/dev/null
 i=0; while ! grep -q 'Quit Game: ended' "$T/data/logs/pc-memory.log" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 grep -q 'Quit Game: ended .*, exit 143$' "$T/data/logs/pc-memory.log"; check $? 0 "the guard (a session of its own) outlives the group's TERM: its record has the exit status"
 [ ! -e "$T/run/pc-memory/on" ] && [ ! -e "$T/run/pc-memory/guard.pid" ]; check $? 0 "... and nothing left on"
@@ -229,7 +229,7 @@ check "$rc $(tr '\n' '|' < "$T/rp.log")" "3 pc-memory on Big Game ksm|run-waylan
 # Quit game from the menu: SIGTERM to the game's process group, the mode put back
 printf '#!/bin/sh\necho "run-wayland $*" >> "%s/rp.log"\nsleep 5\n' "$T" > "$T/rp/run-wayland"; : > "$T/rp.log"
 BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" setsid sh "$RP" "$T/Big Game.pc" & sleep 0.5
-kill -TERM -- "-$(cat /proc/$!/stat | cut -d' ' -f5)" 2>/dev/null || kill -TERM $!; wait $! 2>/dev/null
+kill -TERM -"$(cut -d' ' -f5 /proc/$!/stat)"; wait $! 2>/dev/null
 check "$(grep -c '^pc-memory off 143$' "$T/rp.log") $(grep -c '^pc-games umount$' "$T/rp.log")" "1 1" "Quit game (SIGTERM to the group): off and the image let go of all the same"
 printf 'exe = banana:setup\n' > "$T/Setup.pc"; : > "$T/rp.log"
 BANANA_LIBEXEC="$T/rp" BANANA_HW_CONF="$T/rp.conf" sh "$RP" "$T/Setup.pc"

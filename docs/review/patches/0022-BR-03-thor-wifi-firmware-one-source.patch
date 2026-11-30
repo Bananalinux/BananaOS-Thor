@@ -1,4 +1,4 @@
-From 3aef1cd9994841c33502262d6aaf39bd5986a222 Mon Sep 17 00:00:00 2001
+From fc8aef164d252ce7a8dd9cf7f99608e034f5ee12 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:49:29 +0000
 Subject: [PATCH] BR-03: the WCN7850's Wi-Fi firmware from ROCKNIX alone
@@ -29,7 +29,7 @@ Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
  1 file changed, 6 insertions(+), 5 deletions(-)
 
 diff --git a/buildroot/configs/banana_thor_defconfig b/buildroot/configs/banana_thor_defconfig
-index bb3e127..a66110d 100644
+index 8d0fb8a..1f422b0 100644
 --- a/buildroot/configs/banana_thor_defconfig
 +++ b/buildroot/configs/banana_thor_defconfig
 @@ -59,12 +59,13 @@ BR2_PACKAGE_HOST_GENIMAGE=y

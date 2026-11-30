@@ -1,4 +1,4 @@
-From c37d79df9e0d222b6d6f7d25ffecf2d131738e44 Mon Sep 17 00:00:00 2001
+From 7a70996dc50126e675dc75b2fd57b4ac3250f0a6 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:30:09 +0000
 Subject: [PATCH] AUX-01: Bluetooth pairing on ROCKNIX: check ROCKNIX's key

@@ -1,4 +1,4 @@
-From abb49f51f5ce5b379855d705d023780b0a57ae7c Mon Sep 17 00:00:00 2001
+From e78e211546372208e40c6de44c323edaed42027d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:53:54 +0000
 Subject: [PATCH] BR-07: the Thor defconfig says which Bluetooth codecs it has
@@ -27,10 +27,10 @@ Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
  1 file changed, 5 insertions(+), 6 deletions(-)
 
 diff --git a/buildroot/configs/banana_thor_defconfig b/buildroot/configs/banana_thor_defconfig
-index a66110d..b75cedc 100644
+index 1f422b0..a5aa607 100644
 --- a/buildroot/configs/banana_thor_defconfig
 +++ b/buildroot/configs/banana_thor_defconfig
-@@ -141,16 +141,15 @@ BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+@@ -145,16 +145,15 @@ BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
  BR2_PACKAGE_WPA_SUPPLICANT_AUTOSCAN=y
  BR2_PACKAGE_KSMBD_TOOLS=y
  # Bluetooth (Settings > Network > Bluetooth, usr/libexec/banana/bluetooth): BlueZ's bluetoothd with its input plugins

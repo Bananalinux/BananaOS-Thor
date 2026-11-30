@@ -590,6 +590,10 @@ else
     echo "banana-wl: the sway-IPC bridge not tested (no swaymsg or jq)"
 fi
 
+# ---- the session as ROCKNIX runs it: the chooser in sway.service, ROCKNIX's scripts through the bridge, the fall-back to
+# sway (rocknix/tests/banana-wl-session.sh, with this banana-wl and test window) ----
+BANANA_WL=$BWL PROBE=$PR sh "$HERE/../rocknix/tests/banana-wl-session.sh" || fail=1
+
 # no compositor at all: said, status 127
 BANANA_WL=/nonexistent BANANA_SWAY=/nonexistent BANANA_RUN="$T/run" BANANA_DATA="$T/data" sh "$W" -- true 2>/dev/null; rc=$?
 [ $rc = 127 ] || bad "with no compositor the status was $rc (want 127)"

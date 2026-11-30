@@ -1,4 +1,4 @@
-From 1dd6b95623f5d388809d62accfc8f329fef32f00 Mon Sep 17 00:00:00 2001
+From 17758e0df10f93b8b904fd772cff2178605a5bb2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:28:12 +0000
 Subject: [PATCH] SYS-13: pc-games run: a .pc env line read word by word, no
@@ -21,36 +21,39 @@ before: the run aborts; passes after).
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
 ---
- system/rootfs/usr/libexec/banana/pc-games | 13 +++++++++++--
+ system/rootfs/usr/libexec/banana/pc-games | 14 ++++++++++++--
  system/tests/pc-games-test.sh             |  7 +++++++
- 2 files changed, 18 insertions(+), 2 deletions(-)
+ 2 files changed, 19 insertions(+), 2 deletions(-)
 
 diff --git a/system/rootfs/usr/libexec/banana/pc-games b/system/rootfs/usr/libexec/banana/pc-games
-index e2f43cd..a7711fc 100755
+index 6b2b8ba..06ace39 100755
 --- a/system/rootfs/usr/libexec/banana/pc-games
 +++ b/system/rootfs/usr/libexec/banana/pc-games
-@@ -313,8 +313,17 @@ run)
-         mem=$(val mem "$f"); ksm=$(val ksm "$f")
-         # the memory mode's variables (DXVK's reported video memory...), before the game's own "env", which wins
-         [ -x "$PCMEM" ] && eval "$("$PCMEM" env "${mem:-auto}")"
--        # shellcheck disable=SC2046
--        e=$(val env "$f"); [ -n "$e" ] && export $e
-+        # (the card's words as they are: no file names for a "*", a word that isn't NAME=value skipped instead of
-+        # ending the run, PATH and LD_PRELOAD not taken from a card file; BOX64_LD_LIBRARY_PATH, WINEPREFIX and the like
-+        # are a game's own knobs)
-+        e=$(val env "$f")
-+        set -f
-+        for kv in $e; do
-+            case $kv in *=*) ;; *) continue ;; esac
-+            case ${kv%%=*} in ''|[0-9]*|*[!A-Za-z0-9_]*|PATH|LD_PRELOAD) continue ;; esac
-+            export "$kv"
-+        done
-+        set +f
-         case $exe in [Cc]:*) path=$exe ;; /*) path=$exe ;; *) path=$ROMS/$exe ;; esac ;;
-     *) path=$f; [ -x "$PCMEM" ] && eval "$("$PCMEM" env auto)" ;;
-     esac
+@@ -319,10 +319,20 @@ run)
+     # own dxvk.conf wins too: DXVK reads it before DXVK_CONFIG, so pc-memory leaves out each key it sets (PM-10). It is
+     # DXVK_CONFIG_FILE's (the game's env, or Wine's), else dxvk.conf in the folder the game runs in (below)
+     conf=${DXVK_CONFIG_FILE:-${dir:+$dir/dxvk.conf}}
++    set -f
+     for kv in $e; do case $kv in DXVK_CONFIG_FILE=*) conf=${kv#*=} ;; esac; done
++    set +f
+     [ -x "$PCMEM" ] && eval "$("$PCMEM" env "${mem:-auto}" "$conf")"
+-    # shellcheck disable=SC2086
+-    [ -n "$e" ] && export $e
++    # (the card's words as they are: no file names for a "*", a word that isn't NAME=value skipped instead of ending
++    # the run, PATH and LD_PRELOAD not taken from a card file; BOX64_LD_LIBRARY_PATH, WINEPREFIX and the like are a
++    # game's own knobs. SYS-13)
++    set -f
++    for kv in $e; do
++        case $kv in *=*) ;; *) continue ;; esac
++        case ${kv%%=*} in ''|[0-9]*|*[!A-Za-z0-9_]*|PATH|LD_PRELOAD) continue ;; esac
++        export "$kv"
++    done
++    set +f
+     if [ "$d3d" = wined3d ]; then
+         export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;d3d8,d3d9,d3d10core,d3d11,dxgi=b"
+         # Wine's own Direct3D reports the video memory its registry says (VideoMemorySize, MB), the same as DXVK's
 diff --git a/system/tests/pc-games-test.sh b/system/tests/pc-games-test.sh
-index 99d2ccb..d08ab0b 100644
+index 0c6c468..029cb7e 100644
 --- a/system/tests/pc-games-test.sh
 +++ b/system/tests/pc-games-test.sh
 @@ -51,6 +51,13 @@ printf 'args = -windowed\nenv = DXVK_HUD=fps\n' >> "$T/roms/My Game.pc"

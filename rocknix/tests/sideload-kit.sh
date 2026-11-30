@@ -113,6 +113,28 @@ grep -q 'mount --bind /storage/.banana/start_steam_nested.sh /usr/bin/start_stea
 # Steam from the Steam tab ran ROCKNIX's script, stopped sway and handed both panels over twice)
 sed -n '/^stage() {/,/^}/p' "$HERE/../tools/rocknix-sideload.sh" | grep -q 'install -m 0755 "$KIT/start_steam_nested.sh" "$R/usr/bin/start_steam_arm64.sh"' ||
     f "stage doesn't put start_steam_nested.sh into the menu's overlay as /usr/bin/start_steam_arm64.sh"
+# no "focus output" (moving the focus to the top panel while the menu hands it over logged DSI timeouts there,
+# 2026-11-30): gamescope's window is moved to the top output once it is up. A stand-in swaymsg shows a tree with
+# gamescope on DSI-1 and records the commands
+grep -v '^[[:space:]]*#' "$SN" | grep -q 'focus' && f "start_steam_nested.sh moves sway's focus"
+if command -v jq >/dev/null; then
+    mkdir -p "$T/sw"
+    cat > "$T/sw/swaymsg" <<'SW'
+#!/bin/sh
+case "$*" in
+*get_tree*) echo '{"type":"root","nodes":[{"type":"output","name":"DSI-2","nodes":[{"type":"con","app_id":null,"pid":1}]},{"type":"output","name":"DSI-1","nodes":[{"type":"workspace","nodes":[{"type":"con","app_id":"gamescope","pid":2}]}]}]}' ;;
+*) echo "$*" >> "$SWLOG" ;;
+esac
+SW
+    chmod +x "$T/sw/swaymsg"
+    fn=$(sed -n '/^steam_window_to_output() {/,/^}/p' "$SN")
+    [ -n "$fn" ] || f "start_steam_nested.sh has no steam_window_to_output"
+    SWLOG=$T/sw/log PATH="$T/sw:$PATH" OUT=DSI-2 bash -c "$fn"'
+steam_window_to_output; wait' 2>/dev/null
+    grep -qx '\[app_id="^gamescope$"\] move window to output DSI-2' "$T/sw/log" 2>/dev/null ||
+        f "gamescope's window on DSI-1 wasn't moved to DSI-2: $(cat "$T/sw/log" 2>/dev/null)"
+    grep -q focus "$T/sw/log" 2>/dev/null && f "the window move used focus"
+fi
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

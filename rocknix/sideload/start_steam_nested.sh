@@ -13,6 +13,11 @@
 # steam_read_sway_geometry (the top output's size as sway lays it out, rotation applied) and steam_launch_bigpicture
 # (the gamescope line, no "systemctl stop sway" / "start essway") are redefined. The x86 route isn't changed.
 # BANANA_STEAM_OUTPUT: the output Steam opens on (the Thor's top, DSI-2).
+#
+# Where it runs: the menu starts games inside its own mount namespace (banana-ns: run-rocknix -> runemu.sh ->
+# start_steam.sh, the scope's re-exec keeps the namespace), so the sideload stages this script into the menu's overlay
+# as /usr/bin/start_steam_arm64.sh; banana-steam-nested.service's bind mount covers ROCKNIX's own view (EmulationStation
+# when the overlay is off). Until 2026-11-30 only the bind mount existed, and Steam from the menu stopped sway.
 
 STEAM_MAIN_SCRIPT=${0}
 STEAM_FLAVOR=arm64
@@ -25,13 +30,31 @@ set_kill set "gamescope steam FEX"
 . /usr/bin/start_steam.sh
 
 steam_read_sway_geometry() {
-  # (new windows open on the focused output: the top one)
-  swaymsg focus output "${OUT}" >/dev/null 2>&1
+  # (no "focus output": moving the focus to the top panel as the menu hands it over logged DSI timeouts on the top
+  # panel, 2026-11-30; the window is moved there once it is up instead: steam_window_to_output)
   eval "$(swaymsg -t get_outputs | jq -r --arg o "${OUT}" '
     .[] | select(.name == $o) |
     "W=\(.rect.width) H=\(.rect.height) TRANSFORM=0 REFRESH=\(.current_mode.refresh // 60000)"
   ')"
   REFRESH_HZ=$(((REFRESH + 500) / 1000))
+}
+
+# gamescope's window (app_id gamescope) onto ${OUT} once it is up, when it opened on another output (new windows open
+# on the focused one): looked for 30 s, moved once, by "move window to output" only
+steam_window_to_output() {
+  (
+    local i=0 o=""
+    while [ "$i" -lt 60 ]; do
+      sleep 0.5; i=$((i + 1))
+      o=$(swaymsg -t get_tree -r 2>/dev/null | jq -r '
+        .. | objects | select(.type == "output") | .name as $o | .. | objects | select(.app_id? == "gamescope") | $o' | head -n 1)
+      [ -n "$o" ] || continue
+      [ "$o" = "${OUT}" ] && break
+      swaymsg '[app_id="^gamescope$"] move window to output '"${OUT}" >/dev/null 2>&1
+      echo "start_steam: gamescope's window was on ${o}: moved to ${OUT}" >&2
+      break
+    done
+  ) &
 }
 
 steam_launch_bigpicture() {
@@ -55,6 +78,7 @@ steam_launch_bigpicture() {
   steam_exit_code_file=$(mktemp /tmp/steam-exit-code.XXXXXX)
   while true; do
     rm -f "${steam_exit_code_file}"
+    steam_window_to_output
     # nested: sway's Wayland socket kept (WAYLAND_DISPLAY), full screen on the top output, the game at its size
     GAMESCOPE_MODE_SAVE_FILE="${gamescope_mode_file}" GAMESCOPE_FAKE_OUTPUT_MM=508x286 \
     LD_LIBRARY_PATH=/storage/.local/share/Steam/lib/aarch64-linux-gnu/ ${EMUPERF} \

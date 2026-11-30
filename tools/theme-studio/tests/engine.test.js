@@ -251,6 +251,28 @@ function png(w, h, rgb) {
 
   if (!fails) console.log("  the live calls work (frame, buttons, the library, errors)");
 
+  // the AYN Thor in the page: its two screens' sizes, the shipped themes a theme extends (Peel over Thor OLED, found in
+  // the image's /usr/share/banana/themes inside the engine), the screensaver, and a tap on the staged bottom screen
+  {
+    const before = fails;
+    const sw = B.cwrap("bt_screenWidth", "number", ["number"]), sh = B.cwrap("bt_screenHeight", "number", ["number"]);
+    const saver = B.cwrap("bt_saver", "number", ["number"]);
+    api.init(1440, 1080, 0); api.board("thor"); api.screens(1920, 1080, 1240, 1080); api.host(76, 0, 0, 1, 0);
+    if (sw(0) !== 1920 || sh(0) !== 1080 || sw(1) !== 1240 || sh(1) !== 1080) fail("bt_screens: the screens are " + sw(0) + "x" + sh(0) + " and " + sw(1) + "x" + sh(1));
+    const peelErr = api.load("/usr/share/banana/themes/peel.json", 0);
+    if (/theme:/.test(peelErr)) fail("Peel didn't load from the engine's own themes: " + peelErr.trim());
+    else if (api.frame(1000, 1) !== 1) fail("Peel drew nothing at the Thor's size");
+    api.load("/usr/share/banana/themes/thor-oled.json", 0); api.frame(2000, 1);
+    if (saver(1) !== 1) fail("bt_saver: Thor OLED's screensaver didn't come on");
+    if (api.frame(2100, 1) !== 1) fail("the screensaver drew nothing");
+    saver(0);
+    api.load("/usr/share/banana/themes/canvas.json", 0);
+    if (saver(1) !== 0) fail("bt_saver: a theme without saver screens said it has a screensaver");
+    saver(0);
+    api.board("");
+    if (fails === before) console.log("  the AYN Thor's screens (1920x1080, 1240x1080), Peel over Thor OLED and the screensaver work");
+  }
+
   fs.rmSync(work, { recursive: true, force: true });
   if (fails) { console.log("  " + fails + " problem(s)"); process.exit(1); }
 })().catch((e) => { console.log("  FAIL " + (e.stack || e)); process.exit(1); });

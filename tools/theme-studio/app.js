@@ -512,9 +512,11 @@
     return n ? n + (n === 1 ? " child" : " children") : "";
   }
   function hasKids(el) { return Array.isArray(el.children) ? el.children.length > 0 : el.item !== undefined; }
-  const VIEW_LABELS = { home: "Home", library: "Library", launch: "Launch", all: "Every view" };
+  const VIEW_LABELS = { home: "Home", library: "Library", launch: "Launch", all: "Every view", saver: "Screensaver", settings: "Settings" };
   const VIEW_TIPS = { home: "The screen you pick a system on", library: "A system's games", launch: "While a game starts",
-    all: "Drawn over every view (a status bar, a clock...)" };
+    all: "Drawn over every view (a status bar, a clock...)",
+    saver: "The screensaver: only these screens are drawn while it is on (saverTime: ms since it came on). None: no screensaver",
+    settings: "Drawn under Settings' own pages (a status bar). The preview here has no Settings, so it isn't shown" };
   function renderTree() {
     const pane = $("#pane-elements"); pane.innerHTML = "";
     const vsel = h("div", { class: "viewsel seg", title: "Which part of the menu you are editing" });
@@ -661,7 +663,7 @@
     const trow = h("div", { class: "field" }); trow.appendChild(h("label", null, "Type"));
     const tctl = h("div", { class: "ctl" });
     const cur0 = typeOf(el);
-    const sel = h("select"); ["rect", "text", "image", "group", "list"].forEach((t) => { const o = h("option", { value: t }, S.TYPE_LABELS[t] || t); if (cur0 === t) o.setAttribute("selected", ""); sel.appendChild(o); });
+    const sel = h("select"); ["rect", "text", "image", "group", "list", "video"].forEach((t) => { const o = h("option", { value: t }, S.TYPE_LABELS[t] || t); if (cur0 === t) o.setAttribute("selected", ""); sel.appendChild(o); });
     sel.title = "What this element is: a rectangle, some text, a picture, a box of children, or a list of repeats";
     sel.onchange = () => {
       // the old type's leftovers that mean nothing to the new one (a group's empty children, a list's defaults) go
@@ -1533,6 +1535,8 @@
   function previewView(v) {
     if (!liveOk()) return;
     const w = ENGINE.where(); if (!w) return;
+    ENGINE.saver(v === "saver");				// (the screensaver: over whatever view the preview is on)
+    if (v === "saver" || v === "settings" || v === "all") { live.shown = v; kick(); return; }
     if (v === "home" && w.view !== "home") ENGINE.home(w.system);
     else if (v === "library" && w.view !== "library") ENGINE.library(w.system, w.view === "home" ? 0 : w.game);
     else if (v === "launch") { if (w.view !== "library") ENGINE.library(w.system, w.view === "home" ? 0 : w.game); now(); ENGINE.press("a"); }
@@ -1543,7 +1547,8 @@
     if (!w || w.view === live.shown) return;
     live.shown = w.view;
     // (the game start comes and goes by itself: Layers stays where it is for it)
-    if (w.view === "launch" || state.view === "all" || state.view === "launch" || state.view === w.view) return;
+    if (w.view === "launch" || state.view === "all" || state.view === "launch" || state.view === "settings" || state.view === w.view) return;
+    if (state.view === "saver" && ENGINE.saverOn()) return;
     state.view = w.view; renderTree(); renderPalette();
   }
   function renderPreview() {

@@ -1,4 +1,4 @@
-From a32691e53d631995a15fcc5a9c338c8636596a2b Mon Sep 17 00:00:00 2001
+From 79972836e6990150c63c6202359211ee7aaa41ec Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:21:02 +0000
 Subject: [PATCH] NET-01: USB debugging's SSH for the cable's computers only

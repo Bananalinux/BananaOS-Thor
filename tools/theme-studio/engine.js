@@ -54,6 +54,7 @@
               screenWidth: M._bt_screenWidth ? c("bt_screenWidth", "number", ["number"]) : null,
               screenHeight: M._bt_screenHeight ? c("bt_screenHeight", "number", ["number"]) : null,
               board: M._bt_board ? c("bt_board", null, ["string"]) : null,
+              saver: M._bt_saver ? c("bt_saver", "number", ["number"]) : null,
             };
             self.api.init(self.W, self.H, self.every ? 1 : 0);
             self.applyShape();
@@ -83,6 +84,7 @@
       this.W = w; this.H = h; this.every = !!every;
       this.screens = screens || null; this.board = board || "";
       if (!this.ready()) return;
+      this._saver = false;
       this.api.init(w, h, every ? 1 : 0);
       this.applyShape();
       this.applyHost();
@@ -120,6 +122,7 @@
       FS.writeFile(THEME_DIR + "/theme.json", text);
       this.stderr = [];
       this.api.load(THEME_DIR + "/theme.json", keep ? 1 : 0);
+      if (this._saver) this.saver(true);		// (editing the saver: it stays on over the new theme, if it has one)
       return this.errors();
     },
     // the theme's problems so far (some only show when an element is first drawn)
@@ -144,8 +147,23 @@
       }
       return img;
     },
-    press(name) { return this.ready() && BUTTONS[name] !== undefined && this.api.press(BUTTONS[name]) === 1; },
-    touch(screen, x, y, down) { return this.ready() && this.api.touch(screen, x, y, down ? 1 : 0) === 1; },
+    // the screensaver (the theme's "saver" screens): on, or off; false when the theme has none. Any button or touch
+    // ends it, as on the handheld (that input does nothing else)
+    _saver: false,
+    saver(on) {
+      const was = this._saver;
+      this._saver = !!(this.ready() && this.api.saver && this.api.saver(on ? 1 : 0) === 1 && on);
+      return on ? this._saver : was;
+    },
+    saverOn() { return this._saver; },
+    press(name) {
+      if (this._saver) { this.saver(false); return true; }
+      return this.ready() && BUTTONS[name] !== undefined && this.api.press(BUTTONS[name]) === 1;
+    },
+    touch(screen, x, y, down) {
+      if (this._saver) { if (!down) this.saver(false); return true; }
+      return this.ready() && this.api.touch(screen, x, y, down ? 1 : 0) === 1;
+    },
     view() { return this.ready() ? ["home", "library", "launch"][this.api.view()] || "home" : "home"; },
     where() { return this.ready() ? { view: this.view(), system: this.api.system(), game: this.api.game(), systems: this.api.systemCount() } : null; },
     shelf() { return this.ready() ? this.api.systemIds().split("\n").filter(Boolean) : []; },	// the shelf's system ids, in order

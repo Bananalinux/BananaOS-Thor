@@ -1,4 +1,4 @@
-From 3975b5711414c31fdcd73b7f5e09461b64f1c61a Mon Sep 17 00:00:00 2001
+From 2c3fa53256b47de0dc5496f84fba88caf1780216 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:23:34 +0000
 Subject: [PATCH] NET-03: ROCKNIX sshd: keys only, a password on the USB
@@ -223,20 +223,20 @@ index 403a7c9..4eefddf 100755
          say "up: network $($UG address 2>/dev/null) (ROCKNIX's usbgadget), ssh"
          ;;
 diff --git a/tools/rocknix-sideload.sh b/tools/rocknix-sideload.sh
-index f2042d4..9478b96 100755
+index 6ad003a..ea67aba 100755
 --- a/tools/rocknix-sideload.sh
 +++ b/tools/rocknix-sideload.sh
-@@ -65,7 +65,8 @@ stage() {
+@@ -68,7 +68,8 @@ stage() {
      ln -sf /storage/.config/banana-data "$R/data"
      # the kit
      mkdir -p "$R/../kit"
 -    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" "$R/../kit/"
 +    cp "$KIT/banana-ns" "$KIT/banana-root.service" "$KIT/bananasway.service" "$KIT/essway-banana.conf" "$KIT/099-banana" "$KIT/steam-thorbtn.py" \
 +        "$KIT/sshd-banana.conf" "$PKG/sources/sshd_config" "$R/../kit/"
- }
- 
- install() {
-@@ -83,12 +84,15 @@ systemctl stop bananasway.service 2>/dev/null || true
+     # banana-wl, only when asked for, and only one a ROCKNIX build made against its own patched wlroots (a Buildroot
+     # one has another struct wlr_output_state: it would corrupt memory there): beside banana-ns, outside the overlay
+     if [ "${BANANA_COMPOSITOR:-sway}" = banana-wl ]; then
+@@ -96,12 +97,15 @@ systemctl stop bananasway.service 2>/dev/null || true
  systemctl stop banana-root.service 2>/dev/null || true
  grep -q " /run/banana-root overlay " /proc/mounts && umount -l /run/banana-root
  rm -rf $B/root $B/work $B/bin; mv $B/new/root $B/root
@@ -251,15 +251,15 @@ index f2042d4..9478b96 100755
 +install -m 0644 $B/new/kit/sshd_config $C/banana/sshd_config
 +install -m 0644 $B/new/kit/sshd-banana.conf $C/system.d/sshd@.service.d/banana.conf
  ln -sfn /storage/.config/system.d/banana-root.service $C/system.d/rocknix.target.wants/banana-root.service
- rm -rf $B/new
- systemctl daemon-reload
-@@ -112,8 +116,9 @@ set -e
- C=/storage/.config
+ # banana-wl (BANANA_COMPOSITOR=banana-wl): the chooser in sway.service, used at sway'"'"'s next start
+ rm -f $C/system.d/sway.service.d/banana-wl.conf $C/system.d/bananasway.service.d/banana-wl.conf
+@@ -134,8 +138,9 @@ C=/storage/.config
  systemctl stop bananasway.service 2>/dev/null || true
  rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
--      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf
+       \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
+-      \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf
 -rmdir \$C/system.d/essway.service.d 2>/dev/null || true
-+      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
++      \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf \
 +      \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
 +rmdir \$C/system.d/essway.service.d \$C/system.d/sshd@.service.d \$C/banana 2>/dev/null || true
  grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root

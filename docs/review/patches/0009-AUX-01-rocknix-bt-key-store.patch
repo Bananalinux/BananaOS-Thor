@@ -1,4 +1,4 @@
-From 7a70996dc50126e675dc75b2fd57b4ac3250f0a6 Mon Sep 17 00:00:00 2001
+From 2ed52f18d0a93e569ae0bd3a97000ecd488eba92 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:30:09 +0000
 Subject: [PATCH] AUX-01: Bluetooth pairing on ROCKNIX: check ROCKNIX's key
@@ -116,10 +116,10 @@ index f6b77ce..d6ef099 100755
          echo "$out" | grep -q 'Connection successful' || { echo "ERROR paired, but $(echo "$out" | why)"; exit 1; }
          ;;
 diff --git a/tools/rocknix-banana.sh b/tools/rocknix-banana.sh
-index 832cb5a..12a4de9 100755
+index 83ca177..7f97eb7 100755
 --- a/tools/rocknix-banana.sh
 +++ b/tools/rocknix-banana.sh
-@@ -34,7 +34,7 @@ cp "$HERE/store/apps/activity/banana-activity.cpp" "$HERE/store/apps/activity/ac
+@@ -36,7 +36,7 @@ cp "$HERE/store/apps/activity/banana-activity.cpp" "$HERE/store/apps/activity/ac
  # standalone emulators), bananad and sleep (ROCKNIX's input_sense and fake suspend)
  rm -rf "$P/sources/libexec" "$P/sources/sleep.d" "$P/sources/themes" "$P/sources/companions"
  mkdir -p "$P/sources/libexec" "$P/sources/sleep.d"
@@ -129,10 +129,10 @@ index 832cb5a..12a4de9 100755
           run-store run-store-app run-dodakvarter run-activity run-bank \
           sysstat steam pc-games run-pc usb-debug tune; do
 diff --git a/tools/rocknix-sideload.sh b/tools/rocknix-sideload.sh
-index df28832..b21eb23 100755
+index dc3467a..8dc0030 100755
 --- a/tools/rocknix-sideload.sh
 +++ b/tools/rocknix-sideload.sh
-@@ -51,7 +51,7 @@ stage() {
+@@ -54,7 +54,7 @@ stage() {
      cp "$PKG/sources/es-systems-to-banana.py" "$PKG"/sources/hw*.conf "$KIT/emulators-extra.conf" "$R/usr/share/banana/rocknix/"
      install -m 0755 "$KIT/start_bananads.sh" "$R/usr/bin/start_bananads.sh"
      # the same scripts tools/rocknix-banana.sh gives the package

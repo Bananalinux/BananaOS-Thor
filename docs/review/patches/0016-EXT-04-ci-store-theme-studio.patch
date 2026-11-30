@@ -1,4 +1,4 @@
-From c45d515a00396eff287e900de8fd640cd3801a0d Mon Sep 17 00:00:00 2001
+From 55f6cb40e2c5899f0bc01b7d5439c0522c4cfaf6 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:38:38 +0000
 Subject: [PATCH] EXT-04: CI runs the Store's test and Theme Studio's tests

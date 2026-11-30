@@ -1,4 +1,4 @@
-From 235d23dfe6a526250a938ff4e18473108fc93bf0 Mon Sep 17 00:00:00 2001
+From 594bd4853e1d5edf4273917eb5c0b2e086dc5b91 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:52:45 +0000
 Subject: [PATCH] BR-05: CI checks the Thor kernel: patches, fragments, device

@@ -1,4 +1,4 @@
-From fc8aef164d252ce7a8dd9cf7f99608e034f5ee12 Mon Sep 17 00:00:00 2001
+From 2193cc9263a3685c98dce156620f3836543599a2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:49:29 +0000
 Subject: [PATCH] BR-03: the WCN7850's Wi-Fi firmware from ROCKNIX alone

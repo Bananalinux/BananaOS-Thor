@@ -236,6 +236,15 @@ extern "C"
 		return ui->touch(screen, x, y, down != 0) ? 1 : 0;
 	}
 
+	// the screensaver on or off, as the main loop sets it after screensaver_seconds untouched (only the theme's
+	// "saver" screens are drawn). 0 when the theme has no saver screens
+	EMSCRIPTEN_KEEPALIVE int bt_saver(int on)
+	{
+		if (!ui) return 0;
+		drawn = false;
+		return ui->setSaver(on != 0) ? 1 : 0;
+	}
+
 	// 0 home, 1 library, 2 launch; the selection
 	EMSCRIPTEN_KEEPALIVE int bt_view() { return ui ? (int)ui->view() : 0; }
 	EMSCRIPTEN_KEEPALIVE int bt_system() { return ui ? ui->systemIndex() : 0; }

@@ -1,4 +1,4 @@
-From 638be781c5c8529a23bca22adccfe9af053ecc2e Mon Sep 17 00:00:00 2001
+From 2a006114635141270180c65c4c8c795a897ec388 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:44:55 +0000
 Subject: [PATCH] EXT-09: rocknix-register.py fails, naming them, when it can't

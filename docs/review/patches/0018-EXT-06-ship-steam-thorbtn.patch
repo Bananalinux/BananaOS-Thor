@@ -1,4 +1,4 @@
-From ea620cc9531e7b3068655382037abd4192e229c7 Mon Sep 17 00:00:00 2001
+From 149921cb2383d2979c4cef8836f134885026db7b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:39:38 +0000
 Subject: [PATCH] EXT-06: the ROCKNIX image ships steam-thorbtn.py
@@ -83,10 +83,10 @@ index 43353d8..a0da977 100644
  grep -q '^ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config ' "$P/system.d/sshd@.service.d/banana.conf" 2>/dev/null ||
      bad "NET-03: no sshd drop-in with BananaOS's sshd_config"
 diff --git a/tools/rocknix-banana.sh b/tools/rocknix-banana.sh
-index 12a4de9..2212dfd 100755
+index 7f97eb7..d8a8348 100755
 --- a/tools/rocknix-banana.sh
 +++ b/tools/rocknix-banana.sh
-@@ -47,6 +47,8 @@ rm -rf "$P/sources/bin"; mkdir -p "$P/sources/bin"
+@@ -49,6 +49,8 @@ rm -rf "$P/sources/bin"; mkdir -p "$P/sources/bin"
  cp "$HERE/system/rootfs/usr/bin/banana-perf" "$P/sources/bin/"
  # the menu's themes (Thor OLED and its White, Clear Purple and Rainbow, and the others) and the GBA/DS companions' data
  cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$P/sources/"

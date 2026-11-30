@@ -1,4 +1,4 @@
-From 2aa23eb217a6d6c57f85b393abd7a7f4261d0821 Mon Sep 17 00:00:00 2001
+From 1090aa544ccacffef9646eff0ede00246196cac2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:31:39 +0000
 Subject: [PATCH] AUX-03: check the Steam downloader's own hash before each use

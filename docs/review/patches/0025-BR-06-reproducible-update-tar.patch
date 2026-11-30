@@ -1,4 +1,4 @@
-From 4d045f954454d8966bb3a6f1150b3b2a259fe4a9 Mon Sep 17 00:00:00 2001
+From 3f0c8cad77dc86e129ea447c95330c462b5bda0d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:53:32 +0000
 Subject: [PATCH] BR-06: post-image: the update package the same for the same
@@ -78,10 +78,10 @@ index 0e7f02a..480af0c 100755
  rm -rf "$U"
  echo "SD card image: $BINARIES_DIR/banana-$BOARD.img(.gz); update package: $BINARIES_DIR/$U.tar"
 diff --git a/buildroot/board/thor/post-image.sh b/buildroot/board/thor/post-image.sh
-index aae77b4..d9e9008 100755
+index d473a52..42add06 100755
 --- a/buildroot/board/thor/post-image.sh
 +++ b/buildroot/board/thor/post-image.sh
-@@ -10,6 +10,9 @@ set -e
+@@ -12,6 +12,9 @@ set -e
  BOARD=${2:-thor}
  DTB=qcs8550-ayn-thor
  HERE=$(dirname "$0")
@@ -91,7 +91,7 @@ index aae77b4..d9e9008 100755
  VERSION=$(cat "$HERE/../../../VERSION")
  cd "$BINARIES_DIR"
  [ -f "$DTB.dtb" ] || { echo "post-image: no $DTB.dtb in $BINARIES_DIR"; exit 1; }
-@@ -25,13 +28,13 @@ sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.
+@@ -27,13 +30,13 @@ sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.
  rm -rf "$BUILD_DIR/genimage.tmp"
  genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \
      --outputpath "$BINARIES_DIR" --config genimage.cfg

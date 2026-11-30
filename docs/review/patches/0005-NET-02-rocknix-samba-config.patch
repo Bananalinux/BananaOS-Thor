@@ -1,4 +1,4 @@
-From e124aece8b1948c0997237166b2c7271786ed269 Mon Sep 17 00:00:00 2001
+From 0734b57390266184ef973cd967740ae719dbe1d7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:26:03 +0000
 Subject: [PATCH] NET-02: ROCKNIX file sharing: BananaOS's shares and login,
@@ -176,12 +176,12 @@ index eba3a78..c22e1a8 100755
  [ $fail = 0 ] && echo "share: all checks passed"
  exit $fail
 diff --git a/tools/rocknix-sideload.sh b/tools/rocknix-sideload.sh
-index 9478b96..df28832 100755
+index ea67aba..dc3467a 100755
 --- a/tools/rocknix-sideload.sh
 +++ b/tools/rocknix-sideload.sh
-@@ -118,6 +118,8 @@ systemctl stop bananasway.service 2>/dev/null || true
- rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
+@@ -140,6 +140,8 @@ rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/
        \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
+       \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf \
        \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
 +# (ROCKNIX's own smb.conf back, which the menu's share replaced)
 +[ -f \$C/smb.conf.rocknix ] && mv -f \$C/smb.conf.rocknix \$C/smb.conf

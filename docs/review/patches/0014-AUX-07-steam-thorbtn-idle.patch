@@ -1,4 +1,4 @@
-From fcf1cf5b8ecfb61724733e1550d28d99e02cb331 Mon Sep 17 00:00:00 2001
+From e4f6253816ab709636725cddf8e923debc1a7f04 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:35:09 +0000
 Subject: [PATCH] AUX-07: steam-thorbtn.py: gamescope checked once a second,

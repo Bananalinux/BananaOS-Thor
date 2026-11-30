@@ -247,6 +247,160 @@ i=0; while [ "$(wc -l < "$LF/ctl-rc")" -lt 12 ] && [ $i -lt 80 ]; do sleep 0.1; 
 [ "$(grep -c '^4$' "$LF/ctl-rc")" = 12 ] || bad "ctl against a stuck daemon: $(grep -c "^4$" "$LF/ctl-rc") of 12 answered 4 (busy) within 8 s"
 kill -CONT "$(cat "$LF/daemon.pid")"; kill "$(cat "$LF/daemon.pid")"
 
+# ---- docs/review/22, the rest: supervision (TH-02), one fan writer (TH-06), one profile table (TH-05), the lock
+# (TH-13), the start in rcS and -d's bounded wait (TH-14), the sleep guard (TH-15, above), the fan lookup (TH-16) ----
+# dd <dir> <args...>: the binary on <dir>'s tree, its log in <dir>/log (a -d daemon's too)
+dd() { D=$1; shift; env BANANA_SYS="$D/sys" BANANA_RUN="$D/run" BANANA_DATA="$D/data" BANANA_HW_CONF="$D/hw.conf" BANANA_THERMALD_LOG="$D/log" "$B" "$@"; }
+ms() { echo $(($(date +%s%N) / 1000000)); }
+# alive <pid>: running (not gone, not a zombie)
+alive() { [ -d "/proc/$1" ] && [ "$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$1/status" 2>/dev/null)" != Z ]; }
+
+# TH-02: -d is a supervisor (OOM -1000) and a worker (-900); a worker killed (SIGKILL: the OOM killer) has the fan put at
+# the safe speed at once and is restarted with its state, the socket never down
+SV=$T/sv; mk "$SV"; printf '%s\n' $FAST > "$SV/hw.conf"
+dd "$SV" -d || bad "-d: exit $?"
+sup=$(st "$SV" supervisor); wk=$(st "$SV" pid)
+[ "${sup:-0}" -gt 1 ] && [ "${wk:-0}" -gt 1 ] && [ "$sup" != "$wk" ] || bad "-d: supervisor=$sup worker=$wk"
+[ "$(cat "/proc/$sup/oom_score_adj" 2>/dev/null)" = -1000 ] || bad "the supervisor's oom_score_adj: $(cat "/proc/$sup/oom_score_adj" 2>/dev/null), want -1000"
+[ "$(cat "/proc/$wk/oom_score_adj" 2>/dev/null)" = -900 ] || bad "the worker's oom_score_adj: $(cat "/proc/$wk/oom_score_adj" 2>/dev/null), want -900"
+[ "$(cat "$SV/run/thermald.lock")" = "$sup $wk" ] || bad "the lock file: '$(cat "$SV/run/thermald.lock")', want '$sup $wk'"
+c "$SV" fan moderate; c "$SV" leds rgb 0 255 0 100; c "$SV" effect breathe; sleep 0.4
+[ "$(pwm "$SV")" = 0 ] || bad "supervised, cool: $(pwm "$SV")"
+: > "$SV/rc"
+kill -9 "$wk"; sleep 0.1
+[ "$(pwm "$SV")" = 153 ] || bad "worker SIGKILLed: the fan at $(pwm "$SV"), want the supervisor's safe 153 at once"
+# (clients in between: answered by the next worker, never "not running", 3)
+for i in 1 2 3 4 5; do ( c "$SV" status >/dev/null 2>&1; echo $? >> "$SV/rc" ) & done
+i=0; while [ "$(wc -l < "$SV/rc")" -lt 5 ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(sort -u "$SV/rc" | tr '\n' ' ')" = "0 " ] || bad "clients during a worker's restart: exits $(sort "$SV/rc" | tr '\n' ' '), want all 0"
+wk2=$(st "$SV" pid)
+[ -n "$wk2" ] && [ "$wk2" != "$wk" ] && [ "$(st "$SV" restarts)" = 1 ] && [ "$(st "$SV" supervisor)" = "$sup" ] ||
+    bad "restart: worker $wk2 (was $wk), restarts $(st "$SV" restarts), supervisor $(st "$SV" supervisor)"
+[ "$(st "$SV" leds_mode)" = rgb ] && [ "$(st "$SV" leds_effect)" = breathe ] && [ "$(st "$SV" fan_profile)" = moderate ] ||
+    bad "restart: state not put back ($(st "$SV" leds_mode) $(st "$SV" leds_effect) $(st "$SV" fan_profile))"
+sleep 0.4; [ "$(pwm "$SV")" = 0 ] || bad "restarted worker: the fan back on its curve: $(pwm "$SV")"
+[ "$(cat "$SV/run/thermald.lock")" = "$sup $wk2" ] || bad "the lock file after a restart: '$(cat "$SV/run/thermald.lock")'"
+# a crash, a clean exit: the same (backoff 500 ms, then 1 s)
+kill -SEGV "$wk2"; sleep 0.1; [ "$(pwm "$SV")" = 153 ] || bad "worker crashed: $(pwm "$SV")"
+c "$SV" status >/dev/null || bad "after a crash: no answer from the next worker"
+wk3=$(st "$SV" pid); kill "$wk3"; sleep 0.1; [ "$(pwm "$SV")" = 153 ] || bad "worker stopped alone: $(pwm "$SV")"
+c "$SV" status >/dev/null || bad "after a worker's SIGTERM: no answer"
+[ "$(st "$SV" restarts)" = 3 ] || bad "restarts: $(st "$SV" restarts), want 3"
+# a second -d: refused, the same supervisor and worker
+dd "$SV" -d 2>/dev/null && bad "a second -d started"
+[ "$(st "$SV" supervisor)" = "$sup" ] || bad "a second -d replaced the supervisor"
+# the supervisor stopped (SIGTERM): the worker with it, the fan safe, the socket gone, the lock free
+wk4=$(st "$SV" pid); c "$SV" fan moderate; sleep 0.3
+stopd "$SV" || bad "supervisor SIGTERM: still running"
+alive "$wk4" && bad "supervisor SIGTERM: the worker outlived it"
+[ "$(pwm "$SV")" = 153 ] && [ ! -S "$SV/run/thermald.sock" ] || bad "supervisor SIGTERM: fan $(pwm "$SV"), socket left: $([ -S "$SV/run/thermald.sock" ] && echo yes)"
+# the supervisor SIGKILLed: the worker carries on alone (the lock still held), and stops cleanly
+dd "$SV" -d; sup=$(st "$SV" supervisor); wk=$(st "$SV" pid)
+kill -9 "$sup"; sleep 0.2
+c "$SV" status >/dev/null && running "$SV" && [ "$(st "$SV" supervisor)" = 0 ] || bad "supervisor SIGKILLed: the worker didn't carry on"
+kill "$wk"; sleep 0.3
+running "$SV" && bad "orphaned worker stopped: the lock still held"
+[ -S "$SV/run/thermald.sock" ] && bad "orphaned worker stopped: the socket left behind"
+
+# TH-14: -d's wait is bounded: a worker stuck in its start (settings.conf a FIFO nobody writes) still lets it return in
+# about HW_THERMALD_READY_MS (1 s), the socket bound; a client then gets "busy" (4), never "not running" (3)
+SL=$T/sl; mk "$SL"; printf '%s\n' $FAST > "$SL/hw.conf"; mkfifo "$SL/data/settings.conf"
+t0=$(ms); dd "$SL" -d; rc=$?; t1=$(ms)
+[ $rc = 0 ] && [ $((t1 - t0)) -lt 1800 ] && [ -S "$SL/run/thermald.sock" ] || bad "-d with a stuck worker: exit $rc after $((t1 - t0)) ms, socket $([ -S "$SL/run/thermald.sock" ] && echo up || echo missing)"
+echo "-d with a worker stuck in its start returned after $((t1 - t0)) ms"
+c "$SL" status >/dev/null 2>&1; rc=$?
+[ $rc = 4 ] || bad "a worker stuck in its start: ctl exit $rc, want 4 (busy)"
+# (handheld: a busy daemon is the daemon's; no loop beside it)
+for s in l r; do for n in 1 2 3 4; do mkdir -p "$SL/sys/devices/platform/multi-led$s$n"; done; done
+env BANANA_SYS="$SL/sys" BANANA_DATA="$SL/data2" BANANA_RUN="$SL/run" BANANA_THERMALD="$B" BANANA_HW_CONF="$SL/hw.conf" \
+    BANANA_LIBEXEC="$(dirname "$ROOT/system/rootfs/usr/libexec/banana/handheld")" ROCKNIX_SETTINGS= sh "$ROOT/system/rootfs/usr/libexec/banana/handheld" fan quiet
+[ -f "$SL/run/fan.pid" ] && bad "handheld started its fan loop beside a busy daemon"
+printf 'fan = aggressive\n' > "$SL/data/settings.conf"	# (unstuck)
+sleep 0.3; [ "$(st "$SL" fan_profile)" = quiet ] || bad "unstuck: the command sent while busy wasn't done ($(st "$SL" fan_profile), want quiet)"
+rm -f "$SL/data/settings.conf"; stopd "$SL" || bad "stuck worker: the supervisor didn't stop"
+# rcS: started once, after /sys, /run and syslogd, before udev and the card; not in the background block any more
+RC=$ROOT/system/rootfs/etc/init.d/rcS
+lno() { grep -n -m1 -- "$1" "$RC" | cut -d: -f1; }
+[ "$(grep -c 'banana-thermald -d' "$RC")" = 1 ] || bad "rcS: $(grep -c 'banana-thermald -d' "$RC") banana-thermald starts"
+td_=$(lno 'banana-thermald -d')
+[ "$td_" -gt "$(lno 'mount -t sysfs')" ] && [ "$td_" -gt "$(lno 'tmpfs /run$')" ] && [ "$td_" -gt "$(lno '^syslogd')" ] &&
+    [ "$td_" -lt "$(lno 'udevd --daemon')" ] && [ "$td_" -lt "$(lno 'mount -t exfat')" ] && [ "$td_" -lt "$(lno '^($')" ] || bad "rcS: banana-thermald -d at line $td_"
+
+# TH-13: two started at once: exactly one runs (the lock), the other says so
+L2=$T/l2; mk "$L2"; printf '%s\n' $FAST > "$L2/hw.conf"
+dd "$L2" & p1=$!; dd "$L2" & p2=$!; PIDS="$PIDS $p1 $p2"
+sleep 0.5; n=0; alive $p1 && n=$((n + 1)); alive $p2 && n=$((n + 1))
+[ $n = 1 ] && grep -q 'already running' "$L2/log" || bad "two daemons started at once: $n running"
+c "$L2" status >/dev/null || bad "two at once: the survivor doesn't answer"
+kill $p1 $p2 2>/dev/null; sleep 0.2
+
+# TH-06: a daemon alive but stopped: handheld's commands are queued for it (4), no loop; it does them once it runs
+H6=$T/h6; mk "$H6"; run "$H6" $FAST
+for s in l r; do for n in 1 2 3 4; do mkdir -p "$H6/sys/devices/platform/multi-led$s$n"; ln -s "../../../class/leds/rgb:$s$n" "$H6/sys/devices/platform/multi-led$s$n/leds" 2>/dev/null; done; done
+h6() { env BANANA_SYS="$H6/sys" BANANA_DATA="$H6/data" BANANA_RUN="$H6/run" BANANA_THERMALD="${TD6-$B}" BANANA_HW_CONF="$H6/hw.conf" \
+    BANANA_THERMALD_LOG="$H6/log" BANANA_LIBEXEC="$(dirname "$H6x")" BANANA_FAN_INTERVAL=0.2 ROCKNIX_SETTINGS= sh "$H6x" "$@"; }
+H6x=$ROOT/system/rootfs/usr/libexec/banana/handheld
+kill -STOP "$(cat "$H6/daemon.pid")"
+h6 fan quiet
+[ -f "$H6/run/fan.pid" ] && bad "a stopped daemon: handheld started its fan loop beside it"
+kill -CONT "$(cat "$H6/daemon.pid")"; sleep 0.3
+[ "$(st "$H6" fan_profile)" = quiet ] || bad "a stopped daemon, continued: 'fan quiet' not done ($(st "$H6" fan_profile))"
+# its socket gone (unreachable) but its lock held: no loop, whether handheld thinks it is installed or not
+mv "$H6/run/thermald.sock" "$H6/run/sock.away"
+h6 fan moderate; TD6=/nonexistent h6 fan moderate; TD6=/nonexistent h6 leds-effect breathe; TD6=/nonexistent h6 leds battery
+for l in fan leds-effect leds-battery; do [ -f "$H6/run/$l.pid" ] && bad "a loop ($l) started while the daemon holds its lock"; done
+mv "$H6/run/sock.away" "$H6/run/thermald.sock"
+# a loop that got in anyway is stopped on the daemon's next look, and the fan written again
+printf 'while :; do sleep 1; done\n' > "$T/handheld-loop"; sh "$T/handheld-loop" & lp=$!; PIDS="$PIDS $lp"
+echo $lp > "$H6/run/fan.pid"; echo 99 > "$H6/sys/class/hwmon/hwmon3/pwm1"; sleep 0.6
+alive $lp && bad "a stray handheld loop survived the daemon's looks"
+[ "$(pwm "$H6")" = 0 ] || bad "a stray loop's fan value left: $(pwm "$H6"), want 0 written again"
+# a loop with no daemon (none installed) stops by itself once a daemon holds the lock
+N6=$T/n6; mk "$N6"; mkdir -p "$N6/run"
+env BANANA_SYS="$N6/sys" BANANA_DATA="$N6/data" BANANA_RUN="$N6/run" BANANA_THERMALD=/nonexistent BANANA_FAN_INTERVAL=0.2 ROCKNIX_SETTINGS= sh "$H6x" fan moderate
+nl_=$(cat "$N6/run/fan.pid" 2>/dev/null); [ -n "$nl_" ] && PIDS="$PIDS $nl_" || bad "no daemon installed: no fan loop"
+echo "$(cat "$H6/daemon.pid") 0" > "$N6/run/thermald.lock"; sleep 0.6
+[ -n "$nl_" ] && alive "$nl_" && bad "the fan loop didn't stop with a banana-thermald holding the lock"
+kill "$(cat "$H6/daemon.pid")"
+
+# TH-05: banana-perf: one table. The daemon refusing (a cluster not set): reported, exit 1, nothing of banana-perf's own
+P5=$T/p5; mk "$P5"; run "$P5" $FAST
+bp() { env BANANA_RUN="$P5/run" BANANA_THERMALD="$B" BANANA_HW_CONF="$P5/hw.conf" BANANA_SYS="$P5/sys" BANANA_CPUFREQ="$P5/sys/devices/system/cpu/cpufreq" \
+    BANANA_DEVFREQ="$P5/sys/class/devfreq" sh "$ROOT/system/rootfs/usr/bin/banana-perf" "$1"; }
+CF=$P5/sys/devices/system/cpu/cpufreq
+c "$P5" perf ui
+rm "$CF/policy7/scaling_max_freq"; mkdir "$CF/policy7/scaling_max_freq"
+bp performance 2>"$P5/bp-err"; rc=$?
+[ $rc = 1 ] && [ "$(cat "$CF/policy0/scaling_governor")" = schedutil ] || bad "banana-perf, the daemon failing a cluster: exit $rc, policy0 $(cat "$CF/policy0/scaling_governor") (want 1, schedutil)"
+grep -q "clocks left as they are" "$P5/bp-err" || bad "banana-perf didn't report the daemon's error"
+rmdir "$CF/policy7/scaling_max_freq"; echo 3187200 > "$CF/policy7/scaling_max_freq"
+bp nonsense 2>/dev/null && bad "banana-perf: an unknown profile taken"
+# no daemon (stopped): the same table by the binary, hw.conf's HW_PERF_<NAME> included
+kill "$(cat "$P5/daemon.pid")"; sleep 0.2
+bp performance || bad "banana-perf, no daemon: exit $?"
+[ "$(cat "$CF/policy0/scaling_governor")" = schedutil ] && [ "$(cat "$CF/policy3/scaling_governor")" = performance ] || bad "banana-perf, no daemon: not the daemon's table"
+echo 'HW_PERF_PERFORMANCE="*=performance gpu=performance"' >> "$P5/hw.conf"
+bp performance; [ "$(cat "$CF/policy0/scaling_governor")" = performance ] || bad "banana-perf, no daemon: hw.conf's HW_PERF_PERFORMANCE not used"
+
+# TH-16: the fan only where the device tree or hw.conf says: never "any hwmon with a pwm1", numbered properly
+F6=$T/f6; mk "$F6"; rm -rf "$F6/sys/class/hwmon/hwmon3"
+mkdir -p "$F6/sys/class/hwmon/hwmon10"; echo pmi8550_charger > "$F6/sys/class/hwmon/hwmon10/name"; echo 70 > "$F6/sys/class/hwmon/hwmon10/pwm1"
+run "$F6" $FAST; sleep 0.3
+[ -z "$(st "$F6" fan)" ] && [ "$(cat "$F6/sys/class/hwmon/hwmon10/pwm1")" = 70 ] || bad "no fan: a charger's pwm1 taken ($(st "$F6" fan), $(cat "$F6/sys/class/hwmon/hwmon10/pwm1"))"
+for h in 2 10; do mkdir -p "$F6/sys/class/hwmon/hwmon$h"; echo pwmfan > "$F6/sys/class/hwmon/hwmon$h/name"; echo 70 > "$F6/sys/class/hwmon/hwmon$h/pwm1"; done
+c "$F6" fan quiet >/dev/null
+case $(st "$F6" fan) in */hwmon2/pwm1) ;; *) bad "two pwmfans (hwmon2, hwmon10): took $(st "$F6" fan), want hwmon2 (by number, not by string)" ;; esac
+kill "$(cat "$F6/daemon.pid")"; sleep 0.2
+F7=$T/f7; mk "$F7"; rm -rf "$F7/sys/class/hwmon/hwmon3"; mkdir -p "$F7/sys/class/hwmon/hwmon5/device/of_node"
+echo fan > "$F7/sys/class/hwmon/hwmon5/name"; echo 70 > "$F7/sys/class/hwmon/hwmon5/pwm1"; printf 'ayn,thor-fan\0pwm-fan\0' > "$F7/sys/class/hwmon/hwmon5/device/of_node/compatible"
+run "$F7" $FAST; sleep 0.2
+case $(st "$F7" fan) in */hwmon5/pwm1) ;; *) bad "the device tree's pwm-fan node (compatible) not found: '$(st "$F7" fan)'" ;; esac
+kill "$(cat "$F7/daemon.pid")"; sleep 0.2
+F8=$T/f8; mk "$F8"; mkdir -p "$F8/sys/class/hwmon/hwmon4"; echo 70 > "$F8/sys/class/hwmon/hwmon4/pwm1"
+run "$F8" $FAST HW_FAN_PWM="class/hwmon/hwmon*/pwm1"; sleep 0.2
+[ -z "$(st "$F8" fan)" ] || bad "HW_FAN_PWM matching two files: took $(st "$F8" fan)"
+kill "$(cat "$F8/daemon.pid")"
+
 # ---- the scripts: handheld, the sleep hook, banana-perf with the daemon, and without ----
 H=$ROOT/system/rootfs/usr/libexec/banana/handheld
 mkdir -p "$W/tools"

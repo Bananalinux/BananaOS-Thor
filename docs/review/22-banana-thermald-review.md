@@ -45,7 +45,7 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
 - Verify: `tests/run.sh`, "a daemon alive but stuck, its backlog full" (SIGSTOP, 12 parallel ctl, all must answer 3).
 - Needs hardware: no.
 
-### TH-02: a daemon that dies (SIGKILL, OOM, crash) leaves the fan where it was, and nothing restarts it — crash part FIXED, supervision open
+### TH-02: a daemon that dies (SIGKILL, OOM, crash) leaves the fan where it was, and nothing restarts it — FIXED
 - Severity: high (when cool, the fan is often at 0, and the next game then heats with the fan off)
 - Location: banana-thermald.c:940-955 (new `on_fatal`), rcS:141; there is no respawn anywhere
 - Problem:
@@ -69,7 +69,13 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
     `/usr/libexec/banana/handheld boot` after a restart, or have the worker keep its LED mode in `/run/banana/thermald.state`.
     A cheaper alternative: `::respawn:/usr/sbin/banana-thermald` in inittab, with rcS's `-d` start removed and
     `handheld boot` waiting for the socket. That needs care with the ordering against rcS's background block.
-- Verify: `tests/run.sh`, "crashed (SIGSEGV)". For supervision: `kill -9 $(pidof banana-thermald)` on the Thor, then
+- **FIXED (follow-up):** `-d` is now a supervisor (oom_score_adj -1000, no allocation in its loop) plus a worker (-900).
+  The supervisor holds the lock and the bound socket; when the worker dies for any reason it writes the safe PWM, then
+  forks a new worker after a backoff (250 ms doubling to 30 s), which puts its state back from `/run/banana/thermald.state`.
+  Clients queue in the backlog meanwhile (never exit 3). Design in 15-banana-thermald.md, "Supervision".
+- Verify: `tests/run.sh`, "crashed (SIGSEGV)" and the TH-02 block (SIGKILL, SEGV and SIGTERM of the worker, clients
+  during the restart, state put back, SIGTERM and SIGKILL of the supervisor, OOM scores). On the Thor: `kill -9 <pid=
+  from ctl status>`, then
   within about 2 s `pwm1` must be ≥153 and `banana-thermald ctl status` must answer again.
 - Needs hardware: no (the supervision change can be tested on the host the same way).
 
@@ -98,7 +104,7 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
 - Verify: `tests/run.sh`, "perf with policy7's scaling_max_freq unwritable" (exit 1).
 - Needs hardware: no.
 
-### TH-05: banana-perf falls back on *any* daemon error and then applies a different profile table
+### TH-05: banana-perf falls back on *any* daemon error and then applies a different profile table — FIXED
 - Severity: medium
 - Location: system/rootfs/usr/bin/banana-perf:22
 - Problem: `ctl perf "$1" ... && exit 0` falls through to banana-perf's own writes on exit 1 (the daemon answered and
@@ -110,11 +116,15 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
   Debatable: a fallback that re-writes after a partial failure is also a retry. The point is that the two tables
   must not mix. If the retry is wanted, give banana-perf the daemon's `performance` row for policy0, or retry with
   `ctl perf` once instead.
+- **FIXED:** where the binary is installed (and `HW_THERMALD` isn't `no`) banana-perf uses only the daemon's table: `ctl perf`,
+  or, with no daemon (exit 3), `banana-thermald perf <name>`, which applies the same table (hw.conf's `HW_PERF_<NAME>`
+  included) in one shot. Exit 1 or 4 is reported and the clocks are left alone. The shell table (boards without the
+  daemon) now has the daemon's `performance` row for policy0 too.
 - Verify: make one cluster's `scaling_max_freq` unwritable in the `tests/run.sh` fixture and run `banana-perf performance`.
   policy0 must stay on schedutil, and the exit code must be 1.
 - Needs hardware: no.
 
-### TH-06: a daemon that is alive but slow or stuck gets handheld's shell loops started beside it (two fan writers)
+### TH-06: a daemon that is alive but slow or stuck gets handheld's shell loops started beside it (two fan writers) — FIXED
 - Severity: medium
 - Location: handheld:32 (`td`), 30-handheld:9, banana-thermald.c:877-912
 - Problem: "no answer within 3 s" (exit 3) is treated the same as "no daemon". If the daemon is merely blocked, for
@@ -129,6 +139,11 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
   - (b) Have the daemon run `stop_shell_loops()` on every look while it is not asleep (cheap: three `read_long` calls
     on missing files), and reset `fan.pwm_now = -1` when it finds one.
   - (b) is self-healing and contained.
+- **FIXED (both, and more):** `ctl` exits 4 ("busy") when something holds the socket but doesn't answer; `handheld`'s
+  `td()` decides by "installed and on", treats 0/1/4 as the daemon's, starts the daemon on 3, and uses its loops only if
+  that fails and no lock is held. Each loop refuses to start while the lock is held (`banana-thermald running`, plus the
+  lock file's pids, checked with shell builtins on every turn). The daemon stops stray loops on every fan look and
+  every command, and rewrites the PWM. The sleep hook falls back only on 3.
 - Verify: SIGSTOP the daemon, run `handheld fan quiet`, SIGCONT. Within one look, `run/fan.pid` must be gone and the
   daemon must have written `pwm1`.
 - Needs hardware: no.
@@ -195,7 +210,7 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
 - Fix (made): the guard is clamped to ≥ `HW_FAN_POLL_MIN_MS`, and the battery poll to ≥ 100 ms.
 - Needs hardware: no.
 
-### TH-13: the "already running" check can be beaten (two daemons, one without a socket)
+### TH-13: the "already running" check can be beaten (two daemons, one without a socket) — FIXED
 - Severity: low
 - Location: banana-thermald.c:996-1001
 - Problem: two simultaneous starts can both see ECONNREFUSED, then both `unlink` and `bind`. The second takes the
@@ -204,10 +219,12 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
   takes over beside it. rcS starts it once, so this needs a manual start.
 - Fix: take `flock(LOCK_EX|LOCK_NB)` on `$RUN/thermald.lock` (kept open, CLOEXEC) before touching the socket. If the
   lock is held, report "already running" and exit 1. Treat `EAGAIN` from the probe `connect()` as running too.
+- **FIXED:** an open-file-description lock (`F_OFD_SETLK`, so it is inherited by the worker and can be tested without
+  taking it) on `$RUN/thermald.lock`, before the socket. EAGAIN from the probe `connect()` also counts as running.
 - Verify: start two in parallel on the test tree. Exactly one must survive.
 - Needs hardware: no.
 
-### TH-14: the daemon starts late in rcS; the fan is at the driver's probe value until then
+### TH-14: the daemon starts late in rcS; the fan is at the driver's probe value until then — FIXED
 - Severity: low (fails loud, not hot)
 - Location: system/rootfs/etc/init.d/rcS:141
 - Problem: `banana-thermald -d` runs inside the background block, after `hwclock -s`, `tune zram`, `tune protect`
@@ -217,10 +234,13 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
 - Fix: move the `[ "$HW_HANDHELD" = yes ] && [ -x /usr/sbin/banana-thermald ] && /usr/sbin/banana-thermald -d` line
   to the top of the `( ... ) &` block, or before it. It returns as soon as the socket is bound, which takes
   milliseconds. Leave `handheld boot &` where it is.
+- **FIXED:** rcS starts it right after syslogd (after /sys, /run), before udev, the card and the background block. `-d`
+  returns once the first worker is up, or after `HW_THERMALD_READY_MS` (1 s, capped at 5 s) whatever happens. `leds`
+  now rescans for LEDs that probe late, as `fan` already did.
 - Verify: on the Thor, `logread | grep -m1 thermald` relative to boot. The fan should settle earlier.
 - Needs hardware: yes (for the timing).
 
-### TH-15: the sleep guard leaves the fan off for up to 30 s at up to 70 °C in states that aren't real sleep
+### TH-15: the sleep guard leaves the fan off for up to 30 s at up to 70 °C in states that aren't real sleep — FIXED
 - Severity: low
 - Location: banana-thermald.c:395-401, defaults `HW_FAN_SLEEP_GUARD_C=70`, `HW_SLEEP_GUARD_MS=30000`
 - Problem: bananad runs the `pre` hooks for its "dark while charging" state (bananad.c:940-966), where the SoC stays
@@ -230,16 +250,19 @@ nothing to restart it, and inputs that could leave the fan off while the SoC is 
 - Fix: guard at 60 °C every 10 s (`HW_FAN_SLEEP_GUARD_C=60`, `HW_SLEEP_GUARD_MS=10000`), or simply keep the curve
   running while asleep with `fan_asleep` holding only a cap. In a real suspend the process is frozen either way, so
   this costs nothing.
+- **FIXED:** the defaults are now 60 °C every 10 s (`status` shows `fan_guard_c`, `fan_guard_ms`).
 - Verify: on the Thor, take the dark-while-charging path (sleep on a charger) and watch `banana-thermald ctl status`.
 - Needs hardware: yes.
 
-### TH-16: the PWM fallback picks "the lowest-numbered" hwmon by string order, and any hwmon with a `pwm1`
+### TH-16: the PWM fallback picks "the lowest-numbered" hwmon by string order, and any hwmon with a `pwm1` — FIXED
 - Severity: low (the Thor's pwm-fan is found by name, `pwmfan`)
 - Location: banana-thermald.c:291-309 (`fan_find`)
 - Problem: `strcmp` sorts `hwmon10` before `hwmon2`. On a board without a `pwmfan`, any hwmon exposing `pwm1` (a
   PMIC or a charger) would get 0/255 written to it.
 - Fix: compare `atoi(d_name + 5)`. Better, use the fallback only when `HW_FAN_HWMON` is not set at all, and make the
   next board set `HW_FAN_PWM` or `HW_FAN_HWMON` explicitly.
+- **FIXED:** no "any pwm1" fallback. `HW_FAN_PWM` (must match exactly one file), else the hwmon named `HW_FAN_HWMON`,
+  else the device tree's fan (name `pwmfan` or `device/of_node/compatible` listing `pwm-fan`); ties by number.
 - Needs hardware: no.
 
 ### TH-17: the tests ran whatever binary was lying in the source directory — FIXED
@@ -310,21 +333,21 @@ failing. It now logs once per failure streak, with `strerror`.
 | ID | Severity | Title |
 |---|---|---|
 | TH-01 | high | `ctl` hangs forever on a stuck daemon (handheld, sleep hook, suspend) — FIXED |
-| TH-02 | high | a dead daemon leaves the fan as it was, with no restart — crash part FIXED, supervision open |
+| TH-02 | high | a dead daemon leaves the fan as it was, with no restart — FIXED (supervisor) |
 | TH-03 | medium | a custom curve that falls with heat was accepted — FIXED |
 | TH-04 | medium | failed cpufreq min/max writes reported "ok" — FIXED |
-| TH-05 | medium | banana-perf falls back on any daemon error, mixing two profile tables |
-| TH-06 | medium | a slow daemon gets shell loops started beside it (two fan writers) |
+| TH-05 | medium | banana-perf falls back on any daemon error, mixing two profile tables — FIXED |
+| TH-06 | medium | a slow daemon gets shell loops started beside it (two fan writers) — FIXED |
 | TH-07 | low | signal-before-poll race (late or no SIGTERM handling) — FIXED |
 | TH-08 | low | uevent socket open while asleep in battery mode — FIXED |
 | TH-09 | low | a late fan is never driven — FIXED (partly) |
 | TH-10 | low | an always-failing zone pins 153 with no trace — diagnostics FIXED |
 | TH-11 | low | next look ignored the crit temperature — FIXED |
 | TH-12 | low | 0 ms guard/poll settings busy-loop — FIXED |
-| TH-13 | low | "already running" check can be beaten (two daemons) |
-| TH-14 | low | daemon starts late in rcS |
-| TH-15 | low | the sleep guard is coarse for dark-while-charging |
-| TH-16 | low | the PWM fallback's string order and "any pwm1" |
+| TH-13 | low | "already running" check can be beaten (two daemons) — FIXED |
+| TH-14 | low | daemon starts late in rcS — FIXED |
+| TH-15 | low | the sleep guard is coarse for dark-while-charging — FIXED |
+| TH-16 | low | the PWM fallback's string order and "any pwm1" — FIXED |
 | TH-17 | low | the tests used a stale in-tree binary — FIXED |
 
 ## Not checked

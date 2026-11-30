@@ -1,0 +1,53 @@
+From 3f0e62280cdba23f091794dbd910d9f618aa6157 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:38:38 +0000
+Subject: [PATCH] EXT-04: CI runs the Store's test and Theme Studio's JS tests
+
+CI ran "make test" without ROCKNIXDS_STORE, so the patched Store package
+manager that ships on every image was never tested, and Theme Studio's
+JS tests (the expression port against ui/src/expr.cpp) never ran.
+
+Two steps after "banana-ui and its helpers": the Store step as
+07-rocknix-store-tools.md proposes (download the pinned file, git apply
+every buildroot/patches/rocknixds-store/*.patch, store/test-banana.py),
+and verify-02-07.md's corrected Theme Studio step: the JS tests only.
+schema.test.py fails today on thor-oled.json (docs/theme.schema.json
+lacks screens.saver and its library lists), and pip install is refused on
+ubuntu-24.04 (PEP 668): add it with python3-jsonschema once the schema
+is fixed. A comment in the workflow says so.
+
+Tested: both steps' run blocks extracted from the YAML and run here with
+RUNNER_TEMP/GITHUB_WORKSPACE set: "banana store: OK" (0001-0004 applied:
+depends on the EXT-02 patch for the 0004 file, not for passing) and
+expr 350/350, optimize 89/89. The YAML parses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .github/workflows/ci.yml | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index df858a7..57249a3 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -43,6 +43,16 @@ jobs:
+           pkg-config --modversion libsmb2
+       - name: banana-ui and its helpers (headless test, both panel sizes; Files' servers; archives, the session, the runner)
+         run: make test
++      - name: The Store's package manager in BananaOS mode (the pinned ROCKNIXDS file with BananaOS's patches)
++        run: |
++          c=$(sed -n 's/^ROCKNIXDS_STORE_VERSION = //p' buildroot/package/rocknixds-store/rocknixds-store.mk)
++          d="$RUNNER_TEMP/rnds" && mkdir -p "$d/store/device" && cd "$d" && git init -q
++          curl -fsSL -o store/device/rocknixds-store "https://raw.githubusercontent.com/JorreFog/ROCKNIXDS/$c/store/device/rocknixds-store"
++          for p in "$GITHUB_WORKSPACE"/buildroot/patches/rocknixds-store/*.patch; do git apply --include='store/device/*' "$p"; done
++          python3 "$GITHUB_WORKSPACE/store/test-banana.py" "$d/store/device/rocknixds-store"
++      # (schema.test.py joins once docs/theme.schema.json knows thor-oled's screens.saver and library lists: it fails today)
++      - name: Theme Studio (the expression port vs the engine, Optimize)
++        run: node tools/theme-studio/tests/expr.test.js && node tools/theme-studio/tests/optimize.test.js
+       - name: banana-ui with ALSA
+         run: make -C ui clean && make -C ui
+       - name: banana-ui with SDL (the screens as a compositor's windows, ROCKNIX's frontend)
+-- 
+2.43.0
+

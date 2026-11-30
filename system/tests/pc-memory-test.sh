@@ -124,6 +124,10 @@ check "$(grep -c '^Game \[v2\]' "$T/data/pc-memory.tsv")" 1 "a name with bracket
 : > "$T/services"; run on "Settings Game"; sleep 0.3; echo 'ssh = off' > "$T/data/settings.conf"; run off 0
 check "$(sort "$T/services" | tr '\n' ' ')" "share down share up ssh down " "a service switched off meanwhile stays off"
 rm -f "$T/data/settings.conf"
+# swappiness set by someone else while the game ran (tune zram at the end of the boot): left as they set it
+run on "Boot Game"; echo 60 > "$P/sys/vm/swappiness"; run off 0
+check "$(v "$P/sys/vm/swappiness")" 60 "a sysctl changed during the game is left as it was changed"
+echo 100 > "$P/sys/vm/swappiness"
 # a game that ends at once, while share's down is still under way: its up comes after it
 printf '#!/bin/sh\n[ "$1" = down ] && sleep 4\necho "share $1" >> "%s/services"\n' "$T" > "$T/lib/share"
 : > "$T/services"; run on "Quick Game"; run off 0

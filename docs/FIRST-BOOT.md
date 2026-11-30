@@ -44,13 +44,19 @@ system slot and checks it, A restarts into it. The version before stays on the c
 Previous version restarts into it. Nothing on the data partition (games, saves, settings) is touched by either.
 
 The new version runs on trial: once its menu has come up it is kept. If its menu doesn't come up within 3 minutes,
-the handheld restarts by itself. On the third boot that never reaches the menu, it goes back to the version before by
-itself (`banana/logs/updates.log` says so). This needs the new system's kernel to boot. If it never gets that far (a
-black screen on every power-on), take the card to a computer. On its `BANANA-BOOT` partition, in
-`extlinux/extlinux.conf`, change `DEFAULT b` back to `DEFAULT a` (or the reverse), and delete `banana-trial`. On the
-AYN Thor, also change `/b/` to `/a/` and `banana-root-b` to `banana-root-a` (or the reverse) in
-`loader/entries/banana.conf`. If `dtbs/` holds a device tree, copy that slot's `.dtb` over it. Over SSH,
-`/usr/libexec/banana/slot status` shows the slots and the trial, and `slot rollback` goes back by hand.
+the handheld restarts by itself. After two boots that don't reach the menu, the third goes straight back to the
+version before (`banana/logs/updates.log` says so). This needs the new system's kernel to boot. If it never gets that
+far (a black screen on every power-on), take the card to a computer and open its `BANANA-BOOT` partition:
+
+1. `banana-trial` (a text file) says which slot to go back to: `banana_from=a` or `banana_from=b`. Below, `<old>` is
+   that letter and `<new>` the other one. (No `banana-trial`: `<old>` is the slot `DEFAULT` doesn't name.)
+2. In `extlinux/extlinux.conf`, change `DEFAULT <new>` to `DEFAULT <old>`.
+3. On the AYN Thor, `loader/entries/banana.conf` is the entry its bootloader starts. Change `/<new>/` to `/<old>/` in
+   the `linux` and `devicetree` lines, and `banana-root-<new>` to `banana-root-<old>` in the `options` line. If
+   `dtbs/` holds a device tree, copy the `.dtb` from the `<old>` folder over it.
+4. Delete `banana-trial` (and `extlinux/fallback.conf`, if there), and eject the card properly before taking it out.
+
+Over SSH, `/usr/libexec/banana/slot status` shows the slots and the trial, and `slot rollback` goes back by hand.
 `docs/review/16-banana-slot.md` describes how it works.
 
 ## When something is wrong

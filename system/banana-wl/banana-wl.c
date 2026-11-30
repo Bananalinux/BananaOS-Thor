@@ -179,7 +179,7 @@ static struct {
 	struct { char name[32]; int w, h; } modes[MAX_MODES];
 	int nmodes;
 	bool session, touch_focus;
-	const char *socket, *ctl, *log;
+	const char *socket, *ctl, *log, *sway_ipc;
 	int ready_fd;
 	const char *ignore[MAX_IGNORE];
 	int nignore;
@@ -211,6 +211,7 @@ struct view {
 #endif
 	struct wlr_scene_tree *tree;
 	struct output *output;	// where it is (or goes)
+	char pin[32];	// the output a "move ... to output" (the sway-IPC bridge) put it on: before every rule
 	bool mapped;
 	unsigned id;	// given at the first map (the control socket's), never reused
 	int logged_w, logged_h;	// the size last logged
@@ -238,8 +239,10 @@ struct layer {
 };
 
 struct keyboard {
+	struct wl_list link;	// server.keyboards
 	struct server *server;
 	struct wlr_keyboard *wlr_keyboard;
+	char ident[160];	// sway's "vendor:product:name" (the bridge's get_inputs)
 	struct wl_listener key, modifiers, destroy;
 };
 
@@ -250,6 +253,7 @@ struct device {	// a pointer or a touchscreen (the seat's capabilities count the
 	char ident[160];	// sway's "vendor:product:name"
 	bool unmapped;	// a touchscreen whose panel is off: its touches are dropped
 	bool disabled;	// a touchscreen turned off (the control socket's "touch ID off"): its touches are dropped
+	char map[32];	// the output the bridge's "input ID map_to_output NAME" mapped it to (before --touch-top/bottom)
 	struct wl_listener destroy;
 };
 
@@ -277,7 +281,7 @@ struct server {
 	struct wlr_xwayland *xwayland;
 	struct wl_listener xw_ready, xw_new_surface;
 #endif
-	struct wl_list outputs, views, layers, devices;
+	struct wl_list outputs, views, layers, devices, keyboards;
 	struct output *top, *bottom;
 	struct view *focused;
 	int npointers, ntouch;
@@ -301,6 +305,10 @@ struct server {
 	char ctl_path[108];
 	struct wl_event_source *ctl_source;
 	struct wl_list ctl_clients;
+	int ipc_fd;	// the sway-IPC bridge's socket (--sway-ipc; -1: none)
+	char ipc_path[108];
+	struct wl_event_source *ipc_source;
+	struct wl_list ipc_clients;
 #ifdef BANANA_WL_PACING
 	struct pacing *pacing;	// wp_fifo_v1, wp_commit_timing_v1 (pacing.c)
 #endif
@@ -353,8 +361,8 @@ static void ctl_event(struct server *s, const char *fmt, ...);
 struct rule {	// the control socket's "rule add": a title or app_id regex and the output its windows go to
 	struct wl_list link;
 	unsigned id;
-	bool app_id;
-	regex_t re;
+	bool app_id;	// (else the title)
+	regex_t re;	// (a pattern starting "(?i)", PCRE's and so sway's, is compiled without it and case-blind)
 	char pattern[256], target[32];
 };
 
@@ -414,6 +422,10 @@ static struct output *output_named(struct server *s, const char *name) {
 // asked to be full screen on, else the top one, else whichever output is on
 static struct output *view_target(struct view *v) {
 	struct server *s = v->server;
+	if (v->pin[0]) {
+		struct output *o = output_named(s, v->pin);
+		if (o && o->on) return o;
+	}
 	struct rule *r;
 	wl_list_for_each(r, &s->rules, link) {
 		const char *what = r->app_id ? view_app_id(v) : view_title(v);
@@ -1204,11 +1216,14 @@ static void keyboard_modifiers(struct wl_listener *l, void *data) {
 
 static void keyboard_destroy(struct wl_listener *l, void *data) {
 	struct keyboard *k = wl_container_of(l, k, destroy);
+	wl_list_remove(&k->link);
 	wl_list_remove(&k->key.link);
 	wl_list_remove(&k->modifiers.link);
 	wl_list_remove(&k->destroy.link);
 	free(k);
 }
+
+static void device_ident(struct wlr_input_device *dev, char *ident, size_t size);
 
 // a keyboard: a real one (the keymap from XKB_DEFAULT_*), or the on-screen one (its keymap its own)
 static void add_keyboard(struct server *s, struct wlr_keyboard *kb, bool virtual) {
@@ -1229,6 +1244,8 @@ static void add_keyboard(struct server *s, struct wlr_keyboard *kb, bool virtual
 	if (!k) return;
 	k->server = s;
 	k->wlr_keyboard = kb;
+	device_ident(&kb->base, k->ident, sizeof k->ident);
+	wl_list_insert(&s->keyboards, &k->link);
 	k->key.notify = keyboard_key;
 	wl_signal_add(&kb->events.key, &k->key);
 	k->modifiers.notify = keyboard_modifiers;
@@ -1250,7 +1267,9 @@ static void map_touch(struct server *s, struct device *d) {
 	struct wlr_touch *t = wlr_touch_from_input_device(d->dev);
 	struct output *o = NULL;
 	const char *name = d->dev->name ? d->dev->name : "";
-	if (opt.touch_bottom && (!strcmp(opt.touch_bottom, name) || !strcmp(opt.touch_bottom, d->ident))) o = s->bottom;
+	if (d->map[0]) o = output_named(s, d->map);
+	if (o) ;
+	else if (opt.touch_bottom && (!strcmp(opt.touch_bottom, name) || !strcmp(opt.touch_bottom, d->ident))) o = s->bottom;
 	else if (opt.touch_top && (!strcmp(opt.touch_top, name) || !strcmp(opt.touch_top, d->ident))) o = s->top;
 	else if (t->output_name) {
 		struct output *it;
@@ -1297,6 +1316,12 @@ static void device_ident(struct wlr_input_device *dev, char *ident, size_t size)
 		if (*c == ' ') *c = '_';
 }
 
+// the bridge's "input ID events ..." and "input ID map_to_output ..." for a device that isn't there yet (sway keeps them
+// for when it comes): applied to a touchscreen when it comes
+#define MAX_INPUT_CFG 8
+static struct { char ident[160]; int events; char map[32]; } input_cfg[MAX_INPUT_CFG];	// (events: -1 unset, 0 off, 1 on)
+static int ninput_cfg;
+
 static void new_input(struct wl_listener *l, void *data) {
 	struct server *s = wl_container_of(l, s, new_input);
 	struct wlr_input_device *dev = data;
@@ -1324,6 +1349,11 @@ static void new_input(struct wl_listener *l, void *data) {
 	wlr_cursor_attach_input_device(s->cursor, dev);
 	if (dev->type == WLR_INPUT_DEVICE_TOUCH) {
 		s->ntouch++;
+		for (int i = 0; i < ninput_cfg; i++)
+			if (!strcmp(input_cfg[i].ident, ident) || (dev->name && !strcmp(input_cfg[i].ident, dev->name))) {
+				if (input_cfg[i].events >= 0) d->disabled = !input_cfg[i].events;
+				if (input_cfg[i].map[0]) snprintf(d->map, sizeof d->map, "%s", input_cfg[i].map);
+			}
 		if (s->started) map_touch(s, d);
 	} else {
 		s->npointers++;
@@ -1619,13 +1649,19 @@ static void reply(struct ctl_client *c, const char *fmt, ...) {
 }
 
 // an event to the clients that asked to watch ("event output-changed DSI-1")
+static void ipc_ctl_event(struct server *s, const char *line);
+
 static void ctl_event(struct server *s, const char *fmt, ...) {
-	if (!s->ctl_clients.next || wl_list_empty(&s->ctl_clients)) return;
+	bool ctl = s->ctl_clients.next && !wl_list_empty(&s->ctl_clients);
+	bool ipc = s->ipc_clients.next && !wl_list_empty(&s->ipc_clients);
+	if (!ctl && !ipc) return;
 	char line[600];
 	va_list ap;
 	va_start(ap, fmt);
 	vsnprintf(line, sizeof line, fmt, ap);
 	va_end(ap);
+	if (ipc) ipc_ctl_event(s, line);	// (the same news to the sway-IPC bridge's subscribers, as sway's events)
+	if (!ctl) return;
 	struct ctl_client *c, *tmp;
 	wl_list_for_each_safe(c, tmp, &s->ctl_clients, link)
 		if (c->watch) reply(c, "event %s", line);
@@ -1678,13 +1714,15 @@ static void ctl_windows(struct ctl_client *c) {
 }
 
 // a mode or scale for an output, committed; then the layout and everything on it again
-static const char *output_change(struct output *o, int w, int h, int hz, double scale) {
+// (transform: -1 leaves it)
+static const char *output_change(struct output *o, int w, int h, int hz, double scale, int transform) {
 	struct wlr_output *wo = o->wlr_output;
 	if (!o->on) return "the output is off";
 	if (o->power_off) return "the output's power is off";
 	struct wlr_output_state st;
 	wlr_output_state_init(&st);
 	if (scale > 0) wlr_output_state_set_scale(&st, scale);
+	if (transform >= 0) wlr_output_state_set_transform(&st, transform);
 	if (w > 0) {
 		struct wlr_output_mode *m, *best = NULL;
 		wl_list_for_each(m, &wo->modes, link)
@@ -1697,9 +1735,34 @@ static const char *output_change(struct output *o, int w, int h, int hz, double 
 	bool ok = wlr_output_commit_state(wo, &st);
 	wlr_output_state_finish(&st);
 	if (!ok) return "the output refused it";
-	say("output %s: %dx%d@%.2f, scale %g", wo->name, wo->width, wo->height, wo->refresh / 1000.0, wo->scale);
+	say("output %s: %dx%d@%.2f, scale %g, turned %s", wo->name, wo->width, wo->height, wo->refresh / 1000.0, wo->scale,
+	    transform_name(wo->transform));
 	relayout(o->server);
 	ctl_event(o->server, "output-changed %s", wo->name);
+	return NULL;
+}
+
+// a rule: windows whose title (or app_id) matches the POSIX extended regex go to target; "(?i)" in front (PCRE's, as
+// sway's rules have it) makes it case-blind. NULL, or why not
+static const char *rule_add(struct server *s, bool app_id, const char *pattern, const char *target, unsigned *id) {
+	struct rule *r = calloc(1, sizeof *r);
+	if (!r) return "no memory";
+	if (!*pattern || strlen(pattern) >= sizeof r->pattern || !*target || strlen(target) >= sizeof r->target) {
+		free(r);
+		return "rule add title|app_id <regex> top|bottom|<output>";
+	}
+	strcpy(r->pattern, pattern);
+	strcpy(r->target, target);
+	r->app_id = app_id;
+	bool icase = !strncmp(pattern, "(?i)", 4);
+	if (regcomp(&r->re, pattern + (icase ? 4 : 0), REG_EXTENDED | REG_NOSUB | (icase ? REG_ICASE : 0))) {
+		free(r);
+		return "not a regular expression";
+	}
+	r->id = *id = ++s->next_rule_id;
+	wl_list_insert(s->rules.prev, &r->link);
+	say("rule %u: %s /%s/ to %s", r->id, r->app_id ? "app_id" : "title", r->pattern, r->target);
+	arrange_views(s, NULL);
 	return NULL;
 }
 
@@ -1741,7 +1804,7 @@ static void ctl_request(struct ctl_client *c, char *line) {
 		else if (!strcmp(cmd, "scale") && ((scale = atof(w[2])) < 0.25 || scale > 8)) err = "scale: 0.25 to 8";
 		else if (!strcmp(cmd, "mode") && (sscanf(w[2], "%dx%d@%d", &mw, &mh, &hz) < 2 || mw <= 0 || mh <= 0))
 			err = "mode: WxH[@Hz]";
-		if (!err) err = output_change(o, mw, mh, hz, scale);
+		if (!err) err = output_change(o, mw, mh, hz, scale, -1);
 		if (err) reply(c, "err %s", err);
 		else reply(c, "ok");
 	} else if (!strcmp(cmd, "touch") && n == 3 && (!strcmp(w[2], "on") || !strcmp(w[2], "off"))) {
@@ -1768,25 +1831,13 @@ static void ctl_request(struct ctl_client *c, char *line) {
 		char *target = sp;
 		char *re_end = sp;
 		while (re_end > p && (re_end[-1] == ' ' || re_end[-1] == '\t')) re_end--;
-		struct rule *r = calloc(1, sizeof *r);
-		if (!r || re_end <= p || re_end - p >= (int)sizeof r->pattern || end - target >= (int)sizeof r->target) {
-			free(r);
-			reply(c, "err rule add title|app_id <regex> top|bottom|<output>");
-			return;
-		}
-		memcpy(r->pattern, p, re_end - p);
-		memcpy(r->target, target, end - target);
-		r->app_id = !strcmp(w[2], "app_id");
-		if (regcomp(&r->re, r->pattern, REG_EXTENDED | REG_NOSUB)) {
-			free(r);
-			reply(c, "err not a regular expression");
-			return;
-		}
-		r->id = ++s->next_rule_id;
-		wl_list_insert(s->rules.prev, &r->link);
-		say("rule %u: %s /%s/ to %s", r->id, r->app_id ? "app_id" : "title", r->pattern, r->target);
-		arrange_views(s, NULL);
-		reply(c, "ok %u", r->id);
+		*end = 0;
+		*re_end = 0;
+		unsigned id;
+		const char *err = re_end <= p ? "rule add title|app_id <regex> top|bottom|<output>" :
+			rule_add(s, !strcmp(w[2], "app_id"), p, target, &id);
+		if (err) reply(c, "err %s", err);
+		else reply(c, "ok %u", id);
 	} else if (!strcmp(cmd, "rule") && n == 3 && !strcmp(w[1], "del")) {
 		struct rule *r, *found = NULL;
 		wl_list_for_each(r, &s->rules, link)
@@ -1867,30 +1918,40 @@ static int ctl_path(char *path, size_t size) {
 	return rt ? snprintf(path, size, "%s/banana-wl.sock", rt) : -1;
 }
 
-// the control socket listening (one another compositor answers on is left to it)
-static bool ctl_listen(struct server *s) {
+// a listening socket at path, mode 0600 (one another compositor answers on is left to it: -1)
+static int unix_listen(const char *what, const char *path) {
 	struct sockaddr_un a = {.sun_family = AF_UNIX};
-	int n = ctl_path(a.sun_path, sizeof a.sun_path);
-	if (n < 0 || n >= (int)sizeof a.sun_path) { say("control socket: no path for it (XDG_RUNTIME_DIR?)"); return false; }
+	if (strlen(path) >= sizeof a.sun_path) { say("%s %s: the path is too long", what, path); return -1; }
+	strcpy(a.sun_path, path);
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-	if (fd < 0) return false;
+	if (fd < 0) return -1;
 	if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0) {
-		say("control socket %s: another compositor has it", a.sun_path);
+		say("%s %s: another compositor has it", what, a.sun_path);
 		close(fd);
-		return false;
+		return -1;
 	}
 	close(fd);
 	unlink(a.sun_path);
 	fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-	if (fd < 0) return false;
+	if (fd < 0) return -1;
 	mode_t um = umask(0077);	// (0600: root's, as sway's socket)
 	int r = bind(fd, (struct sockaddr *)&a, sizeof a);
 	umask(um);
 	if (r < 0 || listen(fd, 8) < 0) {
-		say("control socket %s: %s", a.sun_path, strerror(errno));
+		say("%s %s: %s", what, a.sun_path, strerror(errno));
 		close(fd);
-		return false;
+		return -1;
 	}
+	return fd;
+}
+
+// the control socket listening
+static bool ctl_listen(struct server *s) {
+	struct sockaddr_un a = {.sun_family = AF_UNIX};
+	int n = ctl_path(a.sun_path, sizeof a.sun_path);
+	if (n < 0 || n >= (int)sizeof a.sun_path) { say("control socket: no path for it (XDG_RUNTIME_DIR?)"); return false; }
+	int fd = unix_listen("control socket", a.sun_path);
+	if (fd < 0) return false;
 	s->ctl_source = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE, ctl_accept, s);
 	s->ctl_fd = fd;
 	snprintf(s->ctl_path, sizeof s->ctl_path, "%s", a.sun_path);
@@ -2084,13 +2145,15 @@ int main(int argc, char **argv) {
 	const char *lease_fd = getenv("BANANA_DRM_LEASE_FD");
 	if (lease_fd && atoi(lease_fd) > 2) fcntl(atoi(lease_fd), F_SETFD, FD_CLOEXEC);
 
-	struct server s = {.ctl_fd = -1};
+	struct server s = {.ctl_fd = -1, .ipc_fd = -1};
 	wl_list_init(&s.outputs);
 	wl_list_init(&s.views);
 	wl_list_init(&s.layers);
 	wl_list_init(&s.devices);
 	wl_list_init(&s.rules);
 	wl_list_init(&s.ctl_clients);
+	wl_list_init(&s.keyboards);
+	wl_list_init(&s.ipc_clients);
 	s.display = wl_display_create();
 	// (a client the Thor button froze doesn't read its socket for minutes: room for what queues up meanwhile, rather
 	// than libwayland's 4 KiB default and a disconnect)

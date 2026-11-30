@@ -1,0 +1,100 @@
+From 150f1bb6fba06de318f89340dcae54f4bd5345f4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:39:38 +0000
+Subject: [PATCH] EXT-06: the ROCKNIX image ships steam-thorbtn.py
+
+The menu's Steam.sh starts the Thor-button helper (steam-thorbtn.py: a
+tap opens Quick Access, a hold the Steam menu, 3 s quits Steam) only from
+/storage/.banana/, where only the sideload kit puts it. On a built ROCKNIX
+image the button did nothing in Big Picture, and Steam could not be left
+without a restart.
+
+- tools/rocknix-banana.sh copies rocknix/sideload/steam-thorbtn.py into
+  the package's sources
+- package.mk installs it to /usr/share/banana/rocknix/
+- start_banana.sh's Steam.sh uses the sideload's copy first (systemd-run
+  starts it outside banana-ns, where the sideload's /usr overlay isn't
+  visible), else the image's
+
+Fix: 07-rocknix-store-tools.md EXT-06 (confirmed as written in
+verify-02-07.md). Test: rocknix/tests/thor.sh from 12-tests.md (the
+installer's file list, package.mk, the Steam.sh fallback): fails before,
+passes after. Thor check: open Steam from Apps on an image build,
+`systemctl status steam-thorbtn` is active.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ rocknix/packages/ui/banana-frontend/package.mk            | 2 ++
+ .../packages/ui/banana-frontend/sources/start_banana.sh   | 8 +++++---
+ rocknix/tests/thor.sh                                     | 5 ++++-
+ tools/rocknix-banana.sh                                   | 2 ++
+ 4 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/rocknix/packages/ui/banana-frontend/package.mk b/rocknix/packages/ui/banana-frontend/package.mk
+index 5bcde75..5a60da5 100644
+--- a/rocknix/packages/ui/banana-frontend/package.mk
++++ b/rocknix/packages/ui/banana-frontend/package.mk
+@@ -56,6 +56,8 @@ makeinstall_target() {
+       ${INSTALL}/usr/share/banana/apps/activity/Activity.app
+   mkdir -p ${INSTALL}/usr/share/banana/rocknix
+     cp ${PKG_DIR}/sources/es-systems-to-banana.py ${PKG_DIR}/sources/hw.conf ${PKG_DIR}/sources/hw-*.conf ${INSTALL}/usr/share/banana/rocknix/
++  # the Thor button in Steam (Steam.sh starts it: tools/rocknix-banana.sh copies it from rocknix/sideload)
++    cp ${PKG_DIR}/sources/steam-thorbtn.py ${INSTALL}/usr/share/banana/rocknix/
+   # sshd's settings in front of ROCKNIX's (system.d/sshd@.service.d/banana.conf): keys only, a password on the USB
+   # network alone
+     cp ${PKG_DIR}/sources/sshd_config ${INSTALL}/usr/share/banana/rocknix/
+diff --git a/rocknix/packages/ui/banana-frontend/sources/start_banana.sh b/rocknix/packages/ui/banana-frontend/sources/start_banana.sh
+index 428cff6..c5df726 100755
+--- a/rocknix/packages/ui/banana-frontend/sources/start_banana.sh
++++ b/rocknix/packages/ui/banana-frontend/sources/start_banana.sh
+@@ -63,9 +63,11 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
+ # chroot and does nothing - gamescope then can't have the panels and Steam quit at once - and starts essway (the menu)
+ # again when Steam ends; the menu goes with sway meanwhile)
+ if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
+-  # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it)
+-  [ -f /storage/.banana/steam-thorbtn.py ] &&
+-    systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 /storage/.banana/steam-thorbtn.py >/dev/null 2>&1
++  # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it. The
++  # sideload's copy first: systemd-run starts it outside banana-ns, where the sideload's /usr overlay isn't there)
++  T=/storage/.banana/steam-thorbtn.py; [ -f "$T" ] || T=/usr/share/banana/rocknix/steam-thorbtn.py
++  [ -f "$T" ] &&
++    systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 "$T" >/dev/null 2>&1
+   exec systemd-run --unit=steam-launch --collect --no-block -E HOME=/storage /usr/bin/start_steam.sh
+ fi
+ exec /usr/bin/foot bash "/storage/.config/modules/Install Steam.sh"
+diff --git a/rocknix/tests/thor.sh b/rocknix/tests/thor.sh
+index 43353d8..a0da977 100644
+--- a/rocknix/tests/thor.sh
++++ b/rocknix/tests/thor.sh
+@@ -137,10 +137,13 @@ for f in sysstat steam pc-games run-pc usb-debug tune run-rocknix backlight hand
+     [ -f "$P/sources/libexec/$f" ] || bad "the installer didn't copy $f"
+ done
+ for f in bin/banana-perf themes/thor-oled.json themes/thor-white.json themes/thor-purple.json themes/thor-rainbow.json themes/thor-oled companions \
+-         rocknix-device rocknix-frontend hw.conf hw-thor.conf; do
++         rocknix-device rocknix-frontend hw.conf hw-thor.conf steam-thorbtn.py; do
+     [ -e "$P/sources/$f" ] || bad "no sources/$f in the package"
+ done
+ [ -f "$P/system.d/essway.service.d/banana.conf" ] || bad "no essway drop-in"
++# EXT-06: the image ships the Thor button's helper for Steam, and Steam.sh falls back to the image's copy
++grep -q 'sources/steam-thorbtn.py .*/usr/share/banana/rocknix/' "$P/package.mk" || bad "EXT-06: package.mk doesn't install steam-thorbtn.py"
++grep -q '/usr/share/banana/rocknix/steam-thorbtn.py' "$S/start_banana.sh" || bad "EXT-06: Steam.sh has no image copy of steam-thorbtn.py to fall back to"
+ # NET-03: ROCKNIX's sshd with BananaOS's settings in front: keys only, a password on ROCKNIX's USB network alone
+ grep -q '^ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config ' "$P/system.d/sshd@.service.d/banana.conf" 2>/dev/null ||
+     bad "NET-03: no sshd drop-in with BananaOS's sshd_config"
+diff --git a/tools/rocknix-banana.sh b/tools/rocknix-banana.sh
+index 12a4de9..2212dfd 100755
+--- a/tools/rocknix-banana.sh
++++ b/tools/rocknix-banana.sh
+@@ -47,6 +47,8 @@ rm -rf "$P/sources/bin"; mkdir -p "$P/sources/bin"
+ cp "$HERE/system/rootfs/usr/bin/banana-perf" "$P/sources/bin/"
+ # the menu's themes (Thor OLED and its White, Clear Purple and Rainbow, and the others) and the GBA/DS companions' data
+ cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$P/sources/"
++# the Thor button in Steam's Big Picture (the menu's Steam.sh starts it; the sideload kit installs its own copy)
++cp "$HERE/rocknix/sideload/steam-thorbtn.py" "$P/sources/"
+ 
+ # ---- Banana's emulators and apps ----
+ for d in "$HERE"/rocknix/packages/emulators/libretro/* "$HERE"/rocknix/packages/emulators/standalone/*; do
+-- 
+2.43.0
+

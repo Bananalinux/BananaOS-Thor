@@ -1,0 +1,85 @@
+From 233a0097eb9eca2ed770f9bdd83e79ef299be4cd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:39:06 +0000
+Subject: [PATCH] EXT-05: CI's Thor image job clones ROCKNIX into rocknix-dist,
+ not the repo's own rocknix/
+
+The rocknix-thor job cloned ROCKNIX into ./rocknix, which is this
+repository's own tracked rocknix/ folder, so "git clone" failed and the
+job could never build. The clone, the checkout, tools/rocknix-banana.sh's
+argument, both cache paths, the make and the artifact paths now use
+rocknix-dist. The cache keys keep hashing the repo's rocknix/ files.
+
+Also a cheap guard step in the checks job (12-tests.md's EXT-05 grep,
+with its own line excluded so it doesn't match itself), so the path
+can't come back unnoticed.
+
+Fix: 07-rocknix-store-tools.md EXT-05 (confirmed as written in
+verify-02-07.md). Tested: the guard step's run line fails on the old
+workflow (lists the five lines) and passes on the new one; the YAML
+parses. The job itself needs a workflow_dispatch with thor_image=true
+once CI billing works. The docs clone into ../rocknix, outside the repo,
+and need no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .github/workflows/ci.yml | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 57249a3..87fe293 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -72,6 +72,8 @@ jobs:
+         run: sh system/tests/pc-memory-test.sh
+       - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)
+         run: sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/share-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/sysstat-test.sh
++      - name: The Thor image job's ROCKNIX checkout isn't this repository's own rocknix/
++        run: "! grep -nE 'clone .*ROCKNIX/distribution rocknix$|rocknix-banana.sh rocknix |cd rocknix &&|path: rocknix/(sources|release)' .github/workflows/ci.yml | grep -v 'grep -nE'"
+       - name: Shell scripts parse
+         # each script with the shell its first line names (tools/rocknix-sideload.sh is bash: arrays), and the
+         # ROCKNIX-side scripts the Thor's ROCKNIX image ships
+@@ -167,30 +169,31 @@ jobs:
+       - name: ROCKNIX at the pin
+         run: |
+           c=$(sed -n 's/^commit=//p' rocknix/ROCKNIX)
+-          git clone --filter=blob:none https://github.com/ROCKNIX/distribution rocknix
+-          git -C rocknix checkout "$c"
++          # (not ./rocknix: that is this repository's own folder)
++          git clone --filter=blob:none https://github.com/ROCKNIX/distribution rocknix-dist
++          git -C rocknix-dist checkout "$c"
+       - name: BananaOS into it
+-        run: sh tools/rocknix-banana.sh rocknix SM8550
++        run: sh tools/rocknix-banana.sh rocknix-dist SM8550
+       - name: Restore ROCKNIX's downloads
+         uses: actions/cache/restore@v4
+         with:
+-          path: rocknix/sources
++          path: rocknix-dist/sources
+           key: rocknix-sources-${{ hashFiles('rocknix/ROCKNIX', 'rocknix/packages/**') }}
+           restore-keys: rocknix-sources-
+       - name: Build (ROCKNIX's make docker-SM8550)
+-        run: cd rocknix && make docker-SM8550
++        run: cd rocknix-dist && make docker-SM8550
+       - name: Save ROCKNIX's downloads
+         if: always()
+         uses: actions/cache/save@v4
+         with:
+-          path: rocknix/sources
++          path: rocknix-dist/sources
+           key: rocknix-sources-${{ hashFiles('rocknix/ROCKNIX', 'rocknix/packages/**') }}-${{ github.run_id }}
+       - uses: actions/upload-artifact@v4
+         with:
+           name: banana-thor-rocknix
+           path: |
+-            rocknix/release/*.img.gz
+-            rocknix/release/*.tar
++            rocknix-dist/release/*.img.gz
++            rocknix-dist/release/*.tar
+           if-no-files-found: error
+ 
+   # the whole image booted in QEMU: the first boot makes the data partition, the menu comes up on both panels, a
+-- 
+2.43.0
+

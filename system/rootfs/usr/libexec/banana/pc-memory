@@ -195,7 +195,8 @@ on() {
     for kv in $HW_PC_SYSCTL; do
         k=${kv%%=*}; v=${kv#*=}; f=$PROC/sys/$(echo "$k" | tr . /)
         [ "$k" != "$kv" ] && [ -w "$f" ] || continue
-        echo "$f $(cat "$f")" >> "$ST/sysctl"; put "$f" "$v"
+        # (kept: the file, the game's value, the value before; HW_PC_SYSCTL's values have no spaces)
+        echo "$f $v $(cat "$f")" >> "$ST/sysctl"; put "$f" "$v"
     done
     # free memory in large blocks for huge pages (glibc's hugetlb=1 heaps, Box64's), before the game asks; in the
     # background: Wine starts meanwhile
@@ -268,7 +269,9 @@ off() {
         read -r p m < "$ST/ksm"; num "$p" && put "$k/pages_to_scan" "$p"; num "$m" && put "$k/sleep_millisecs" "$m"
         rm -f "$ST/ksm"
     fi
-    while read -r f v; do put "$f" "$v"; done < "$ST/sysctl" 2>/dev/null
+    # (only where the game's value is still there: one set meanwhile stays, e.g. tune zram's swappiness when a game was
+    # started before the end of the boot, which "off" turned back into the kernel's 60)
+    while read -r f g v; do [ "$(echo $(cat "$f" 2>/dev/null))" = "$g" ] && put "$f" "$v"; done < "$ST/sysctl" 2>/dev/null
     rm -f "$ST/sysctl"
     s=$(cat "$ST/stopped" 2>/dev/null); rm -f "$ST/stopped"
     sp=$(cat "$ST/stopping.pid" 2>/dev/null); rm -f "$ST/stopping.pid"

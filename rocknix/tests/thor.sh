@@ -277,8 +277,12 @@ B=$R/projects/ROCKNIX
 mkdir -p "$B/devices/SM8550" "$B/packages/virtual/emulators" "$B/packages/ui/emulationstation/config/common" \
     "$B/packages/emulators/libretro/retroarch/patches"
 printf '  ADDITIONAL_PACKAGES="gamepadcalibration openabl inputplumber"\n' > "$B/devices/SM8550/options"
+# (every system Banana's emulators join, as ROCKNIX has them: rocknix-register.py fails on one it can't find, EXT-09)
 printf '  add_emu_core nds melonds melonds-sa true\n  add_es_system nds\n' > "$B/packages/virtual/emulators/package.mk"
-printf '<?xml version="1.0"?>\n<features>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
+for s in gba nes famicom snes sfc gameandwatch gb gbc megadrive genesis mastersystem gamegear psx; do
+    printf '  add_emu_core %s retroarch x true\n  add_es_system %s\n' $s $s >> "$B/packages/virtual/emulators/package.mk"
+done
+printf '<?xml version="1.0"?>\n<features>\n  <emulator name="retroarch" features="netplay">\n    <cores>\n    </cores>\n  </emulator>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
 sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 > "$T/inst.out" 2>&1 || bad "the installer failed: $(tail -n 3 "$T/inst.out")"
 P=$B/packages/ui/banana-frontend
 for f in sysstat pc-games run-pc usb-debug tune screenshot run-rocknix backlight handheld; do

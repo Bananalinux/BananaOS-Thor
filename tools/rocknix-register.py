@@ -71,6 +71,9 @@ def main(root, dev):
     # add_emu_core lines: just before the system's add_es_system (after its per-device branches: on every device),
     # never default themselves, in this list's order
     emus = os.path.join(base, 'packages/virtual/emulators/package.mk')
+    # (what couldn't be registered though its package is there: a ROCKNIX that moved or renamed a line this looks for
+    # would otherwise build an image without BananaDS's or BananaGBA's entry, and say nothing)
+    missed = []
 
     def add_cores(s):
         for system, emu, core, pkg, _ in EMULATORS:
@@ -81,6 +84,7 @@ def main(root, dev):
                 continue
             m = re.search(r'^([ \t]*)add_es_system %s\s*$' % re.escape(system), s, re.M)
             if not m:
+                missed.append('%s %s/%s (no "add_es_system %s" in the emulators package)' % (system, emu, core, system))
                 continue
             s = s[:m.start()] + m.group(1) + line + '  # (BananaOS)\n' + s[m.start():]
         return s
@@ -99,6 +103,8 @@ def main(root, dev):
                 m = re.search(r'<emulator name="retroarch"[^>]*>\s*<cores>\n', s)
                 if m:
                     s = s[:m.end()] + '      <core name="%s" features="%s" />\n' % (core, shared) + s[m.end():]
+                else:
+                    missed.append('%s %s/%s (no retroarch <cores> in es_features.cfg)' % (system, emu, core))
             else:
                 inner = '>\n        <features>\n          %s\n        </features>\n      </core>' % shared if shared else '/>'
                 block = '      <core name="%s"%s\n' % (core, inner)
@@ -112,9 +118,13 @@ def main(root, dev):
                     m = s.rfind('</features>')
                     if m >= 0:
                         s = s[:m] + '  <emulator name="%s">\n    <cores>\n%s    </cores>\n  </emulator>\n' % (emu, block) + s[m:]
+                    else:
+                        missed.append('%s %s/%s (no </features> in es_features.cfg)' % (system, emu, core))
         return s
     if os.path.exists(feats):
         edit(feats, add_features)
+    if missed:
+        sys.exit('rocknix-register: not registered: ' + ', '.join(missed))
 
 
 if __name__ == '__main__':

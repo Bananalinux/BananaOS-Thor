@@ -55,5 +55,11 @@ F=$B/packages/ui/emulationstation/config/common/es_features.cfg
 python3 -c "import xml.etree.ElementTree as E; E.parse('$F')" || bad "es_features.cfg doesn't parse"
 grep -q '<core name="bananagba" features="netplay, rewind, autosave, cheevos" />' "$F" || bad "no bananagba core in es_features"
 grep -q '<feature name="internal resolution">' "$F" || bad "no BananaDS option in es_features"
+# EXT-09: a ROCKNIX that moved "add_es_system gba": the script says so and fails, not a build with no BananaGBA
+M=$T/moved; mkdir -p "$M"; cp -r "$T/projects" "$M/"; rm -f "$M/projects/ROCKNIX/devices/SM8550/options"
+printf '  if true; then\n    ADDITIONAL_PACKAGES="gamepadcalibration"\n  fi\n' > "$M/projects/ROCKNIX/devices/SM8550/options"
+sed -i '/add_es_system gba/d; /bananagba/d' "$M/projects/ROCKNIX/packages/virtual/emulators/package.mk"
+python3 "$HERE/tools/rocknix-register.py" "$M" SM8550 2> "$T/missed.err" && bad "EXT-09: a missing system line went unnoticed"
+grep -q 'not registered: .*gba' "$T/missed.err" || bad "EXT-09: the miss wasn't named: $(cat "$T/missed.err")"
 [ $fail = 0 ] && echo "rocknix register: all passed"
 exit $fail

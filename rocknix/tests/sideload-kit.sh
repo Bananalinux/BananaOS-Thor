@@ -148,6 +148,25 @@ rm -f "$T/st/home/.steam/sdk64"; mkdir -p "$T/st/home/.steam/sdk64"
 HOME=$T/st/home STEAM_ROOT_DIR=$T/st/Steam bash -c "$fn"'
 steam_sdk_links' 2>/dev/null
 [ -d "$T/st/home/.steam/sdk64" ] && [ ! -L "$T/st/home/.steam/sdk64" ] || f "steam_sdk_links replaced a real sdk64 folder"
+# the Thor button's Steam helper started by the Steam start itself (every way into Steam: it was the Apps tile's alone,
+# and from the Steam tab only a restart left Steam), once: stand-in systemctl/systemd-run record the calls
+fn=$(sed -n '/^steam_thorbtn_start() {/,/^}/p' "$SN")
+[ -n "$fn" ] || f "start_steam_nested.sh has no steam_thorbtn_start"
+grep -v '^[[:space:]]*#' "$SN" | grep -qx 'steam_thorbtn_start' || f "start_steam_nested.sh doesn't call steam_thorbtn_start"
+mkdir -p "$T/tb"; : > "$T/tb/helper.py"
+printf '#!/bin/sh
+echo "systemd-run $*" >> "$TBLOG"
+' > "$T/tb/systemd-run"
+printf '#!/bin/sh
+[ -n "$TBACTIVE" ]
+' > "$T/tb/systemctl"; chmod +x "$T/tb/systemd-run" "$T/tb/systemctl"
+TBLOG=$T/tb/log PATH="$T/tb:$PATH" BANANA_THORBTN=$T/tb/helper.py bash -c "$fn"'
+steam_thorbtn_start' 2>/dev/null
+grep -q "systemd-run --unit=steam-thorbtn .*$T/tb/helper.py" "$T/tb/log" 2>/dev/null || f "steam_thorbtn_start didn't start the helper"
+: > "$T/tb/log"
+TBACTIVE=1 TBLOG=$T/tb/log PATH="$T/tb:$PATH" BANANA_THORBTN=$T/tb/helper.py bash -c "$fn"'
+steam_thorbtn_start' 2>/dev/null
+[ -s "$T/tb/log" ] && f "steam_thorbtn_start started a second helper"
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

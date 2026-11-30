@@ -54,6 +54,16 @@ steam_sdk_links() {
   done
 }
 
+# The Thor button for Steam (steam-thorbtn.py: a tap its Quick Access menu, held its Steam menu, held 3 s Steam closes),
+# started here so every way into Steam has it - the Steam tab's games and the Apps tile alike (it was the Apps tile's
+# alone: from the Steam tab there was no way out of Steam but a restart). Once: a helper already running is kept.
+steam_thorbtn_start() {
+  local h=${BANANA_THORBTN:-/storage/.banana/steam-thorbtn.py}
+  [ -f "${h}" ] || return 0
+  systemctl -q is-active steam-thorbtn 2>/dev/null && return 0
+  systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 "${h}" >/dev/null 2>&1
+}
+
 # gamescope's window (app_id gamescope) onto ${OUT} once it is up, when it opened on another output (new windows open
 # on the focused one): looked for 30 s, moved once, by "move window to output" only
 steam_window_to_output() {
@@ -132,5 +142,6 @@ steam_read_sway_geometry
 steam_setup_environment
 steam_scope_reexec_if_needed "$@"
 steam_sdk_links
+steam_thorbtn_start
 steam_launch_bigpicture "$@"
 systemctl restart systemd-binfmt

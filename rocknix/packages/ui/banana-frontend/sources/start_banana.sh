@@ -63,9 +63,7 @@ cat > "${D}/apps/Steam.sh.new" <<'EOF2'
 # start_steam_nested.sh over start_steam_arm64.sh, so gamescope runs nested in sway on the top screen and the menu stays
 # up behind it; ROCKNIX's own script, without that unit, stops sway and starts essway again after)
 if [ -x /storage/.local/share/Steam/steamrtarm64/steam ]; then
-  # (the Thor button for Steam: a tap its Quick Access menu, held its Steam menu - InputPlumber doesn't forward it)
-  [ -f /storage/.banana/steam-thorbtn.py ] &&
-    systemd-run --unit=steam-thorbtn --collect --no-block /usr/bin/python3 /storage/.banana/steam-thorbtn.py >/dev/null 2>&1
+  # (the Thor button's Steam helper, steam-thorbtn.py, is started by the Steam start itself: start_steam_nested.sh)
   # (--wait: the menu runs this as a game and waits for it - Steam is nested in sway now and the menu stays up behind
   # it, so a launch that returned at once had the menu take the top screen back over Steam)
   exec systemd-run --unit=steam-launch --collect --wait --quiet -E HOME=/storage /usr/bin/start_steam.sh

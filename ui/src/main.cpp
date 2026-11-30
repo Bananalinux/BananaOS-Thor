@@ -4386,7 +4386,11 @@ int main(int argc, char** argv)
 			if (sheet == 2) under.assign(be.pixels(1), be.pixels(1) + (size_t)sw * sh);
 			else if (sheet == 3 || !underShot) under.assign((size_t)sw * sh, 0xff000000);
 		}
-		if (paused) gameFreeze(pid, true);
+		const double tUnder = nowMs();	// (where the opening's time goes, for the log line at its end)
+		// (the Game menu's game is frozen once its page is open: the page asks the running emulator what it can do and
+		// where its states are - AzaharPlus answers only while it runs)
+		double freezeMs = 0;
+		if (held) { const double f0 = nowMs(); gameFreeze(pid, true); freezeMs = nowMs() - f0; }
 		// (the menu's own bottom window - the game panel's - under an app shown there: raised for the sheet)
 		if (disp.leasedScreen() == 0) raiseOverApp();
 		// (what is pressed and touched in the menu is not the game's: it would read it all when it goes on)
@@ -4440,6 +4444,8 @@ int main(int argc, char** argv)
 				else ui->setHome(0);
 			}
 		}
+		const double tPage = nowMs();
+		if (gm && !held) { const double f0 = nowMs(); gameFreeze(pid, true); freezeMs = nowMs() - f0; }
 		rep.key = Key::NONE;
 		be.invalidate();
 		dirty = true; drawn = false;
@@ -4458,7 +4464,10 @@ int main(int argc, char** argv)
 				Damage dmg[2] = { Damage(), Damage{ 0, 0, sw, sh } };
 				disp.present(scr, dmg);
 			}
+			const double tDrawn = nowMs();
 			slide(true);
+			logf("home: the sheet's opening: %.0f ms its picture of the game, %.0f the freeze, %.0f the page, %.0f the first drawing, %.0f the slide",
+				tUnder - t0, freezeMs, tPage - tUnder - (held ? freezeMs : 0), tDrawn - tPage - (gm && !held ? freezeMs : 0), nowMs() - tDrawn);
 			dirty = true; drawn = false;
 		}
 		if (sheet == 4) logf("home: the sheet over the game's bottom output, %s", underShot ? "over its picture" : "over black (no picture of it)");

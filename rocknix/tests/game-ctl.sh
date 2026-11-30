@@ -98,5 +98,26 @@ gc save 7 2>/dev/null; [ $? = 2 ] || bad "slot 7 not refused as usage"
 # RetroArch not listening: a failure, not a hang
 BANANA_RA_PORT=9 GAME_CTL_WAIT_MS=300 gc save 1 2>/dev/null && bad "a save with no RetroArch said done"
 
+# 7. AzaharPlus: its control FIFO (patch 0010): the title id and folder asked once and kept, save into <tid>.<NN>.cst,
+# load with Undo (9) first, reset, delete; not listening: a failure, not a hang
+AZ=$T/azp; mkdir -p "$AZ/states"
+python3 -I "$HERE/tests/fake/azaharplus-ctl.py" "$AZ/ctl" "$AZ/states" 0004000000055D00 "$AZ/log" & AZP=$!
+i=0; while [ ! -p "$AZ/ctl" ] && [ $i -lt 50 ]; do sleep 0.05; i=$((i + 1)); done
+printf 'emu=azaharplus\ncore=azaharplus-sa\nsystem=3ds\nrom=/roms/3ds/Peel Quest.3ds\nstates=/storage/roms/savestates/3ds\n' > "$T/run/game-emu"
+export BANANA_AZP_CTL="$AZ/ctl"
+[ "$(gc caps)" = "save load undo delete reset" ] || bad "AzaharPlus caps: $(gc caps)"
+gc save 2 && [ "$(cat "$AZ/states/0004000000055D00.02.cst")" = "state 1" ] || bad "AzaharPlus save 2: $(cat "$AZ/log" | tr '\n' ';')"
+gc load 2 || bad "AzaharPlus load 2"
+grep -q '^loaded state 1' "$AZ/log" && [ -f "$AZ/states/0004000000055D00.09.cst" ] || bad "AzaharPlus load / Undo: $(tr '\n' ';' < "$AZ/log")"
+[ "$(grep -c '^info' "$AZ/log")" = 1 ] || bad "AzaharPlus asked info more than once: $(grep -c '^info' "$AZ/log")"
+gc states | cut -f1 | tr '\n' ' ' | grep -qx '2 undo ' || bad "AzaharPlus states: $(gc states | cut -f1 | tr '\n' ' ')"
+gc reset && grep -qx reset "$AZ/log" || bad "AzaharPlus reset"
+gc delete 2 && [ ! -e "$AZ/states/0004000000055D00.02.cst" ] || bad "AzaharPlus delete 2"
+gc quit-prepare save 2>/dev/null; [ $? = 3 ] || bad "AzaharPlus quit-prepare save not refused (no spot to keep)"
+kill $AZP 2>/dev/null; wait $AZP 2>/dev/null || true
+rm -f "$T/run/game-ctl-azp.info"
+GAME_CTL_WAIT_MS=300 gc save 1 2>/dev/null && bad "AzaharPlus not listening: a save said done"
+unset BANANA_AZP_CTL
+
 [ $fail = 0 ] && echo "game-ctl: all passed"
 exit $fail

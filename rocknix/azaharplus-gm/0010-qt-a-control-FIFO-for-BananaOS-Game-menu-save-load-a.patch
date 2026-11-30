@@ -1,0 +1,168 @@
+From 24f65282195f132404a31a298db6b3c90ad3e901 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 18:31:59 +0100
+Subject: [PATCH] qt: a control FIFO for BananaOS' Game menu: save / load a
+ slot, reset, info
+
+The menu (game-ctl's AzaharPlus backend) writes one command a line to
+BANANA_AZP_CTL (default /run/banana/azaharplus.ctl): "save N", "load N" (slots
+1-10, as the emulator's own menu), "reset", "info" (the title id and the states
+folder, where game-ctl watches <title id>.<NN>.cst for a save's end). The Qt
+thread reads it through a QSocketNotifier and does what the Save State / Load
+State menu items do; each answer is a line appended to <fifo>.out. Opened read
+and write, so the notifier never spins on a writer's end of file.
+---
+ src/citra_qt/citra_qt.cpp | 98 +++++++++++++++++++++++++++++++++++++++
+ src/citra_qt/citra_qt.h   |  5 ++
+ 2 files changed, 103 insertions(+)
+
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index 676665e..834ef0e 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -10,7 +10,9 @@
+ #include <cerrno>
+ #include <csignal>
+ #include <cstring>
++#include <fcntl.h>
+ #include <sys/socket.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ #include <QSocketNotifier>
+ #endif
+@@ -1657,6 +1659,7 @@ GMainWindow::GMainWindow(Core::System& system_)
+ #endif
+ 
+     InstallSettingsSignal();
++    InstallControlPipe();
+ 
+     if (!game_path.isEmpty()) {
+         BootGame(game_path);
+@@ -1713,6 +1716,101 @@ void GMainWindow::OnExternalSettingsChanged() {
+              static_cast<u32>(Settings::values.aspect_ratio.GetValue()));
+ }
+ 
++// BananaOS: the Game menu's way in (game-ctl). A FIFO (BANANA_AZP_CTL, default /run/banana/azaharplus.ctl) the Qt thread
++// reads; one command a line, its answer a line appended to <fifo>.out:
++//   info          "info <title id, 16 hex> <states folder>"     (the files: <folder><title id>.<slot, 2 digits>.cst)
++//   save <slot>   "save <slot> ok" once asked (the state is written on the emulator's thread a frame later: the file's
++//                 time tells when it is there), "save <slot> no" with no game
++//   load <slot>   "load <slot> ok|no"
++//   reset         "reset ok|no" (the 3DS restarted, as the emulator's own Reset)
++// Slots 1-10 as the emulator's menu has them. A frozen process (the menu freezes the game's cgroup) reads nothing: the
++// menu lets it go while a command runs, as for SIGUSR1.
++void GMainWindow::InstallControlPipe() {
++#ifdef __unix__
++    const char* env = std::getenv("BANANA_AZP_CTL");
++    control_path = env && *env ? env : "/run/banana/azaharplus.ctl";
++    if (::mkfifo(control_path.c_str(), 0600) != 0 && errno != EEXIST) {
++        LOG_ERROR(Frontend, "BananaOS: no control pipe {}: {}", control_path, std::strerror(errno));
++        return;
++    }
++    // (read and write: the pipe never sees its last writer go, so the notifier doesn't spin on end-of-file)
++    const int fd = ::open(control_path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
++    if (fd < 0) {
++        LOG_ERROR(Frontend, "BananaOS: control pipe {} not opened: {}", control_path, std::strerror(errno));
++        return;
++    }
++    auto* notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
++    connect(notifier, &QSocketNotifier::activated, this, [this, fd] {
++        char buf[256];
++        ssize_t n;
++        while ((n = ::read(fd, buf, sizeof(buf))) > 0) {
++            control_buffer.append(buf, static_cast<std::size_t>(n));
++        }
++        std::size_t at;
++        while ((at = control_buffer.find('\n')) != std::string::npos) {
++            const std::string line = control_buffer.substr(0, at);
++            control_buffer.erase(0, at + 1);
++            OnControlCommand(line);
++        }
++        if (control_buffer.size() > 4096) {
++            control_buffer.clear();
++        }
++    });
++    LOG_INFO(Frontend, "BananaOS: control pipe {}", control_path);
++#endif
++}
++
++void GMainWindow::OnControlCommand(const std::string& line) {
++    std::string verb = line, arg;
++    if (const auto sp = line.find(' '); sp != std::string::npos) {
++        verb = line.substr(0, sp);
++        arg = line.substr(sp + 1);
++    }
++    std::string answer;
++    const bool on = system.IsPoweredOn();
++    const auto slot_of = [&]() -> std::optional<u32> {
++        char* end = nullptr;
++        const unsigned long v = std::strtoul(arg.c_str(), &end, 10);
++        if (arg.empty() || (end && *end) || v < 1 || v >= Core::SaveStateSlotCount) {
++            return std::nullopt;
++        }
++        return static_cast<u32>(v);
++    };
++    if (verb == "info") {
++        u64 title_id = 0;
++        if (on && system.GetAppLoader().ReadProgramId(title_id) == Loader::ResultStatus::Success) {
++            answer = fmt::format("info {:016X} {}", title_id,
++                                 FileUtil::GetUserPath(FileUtil::UserPath::StatesDir));
++        } else {
++            answer = "info none";
++        }
++    } else if (verb == "save" || verb == "load") {
++        const auto slot = slot_of();
++        const bool ok = on && slot.has_value();
++        if (ok) {
++            system.SendSignal(verb == "save" ? Core::System::Signal::Save : Core::System::Signal::Load,
++                              *slot);
++            system.frame_limiter.AdvanceFrame();
++            if (verb == "save") {
++                newest_slot = *slot;
++            }
++        }
++        answer = fmt::format("{} {} {}", verb, arg, ok ? "ok" : "no");
++    } else if (verb == "reset") {
++        if (on) {
++            system.RequestReset();
++        }
++        answer = fmt::format("reset {}", on ? "ok" : "no");
++    } else {
++        answer = fmt::format("{} unknown", verb);
++    }
++    LOG_INFO(Frontend, "BananaOS: control: {} -> {}", line, answer);
++    if (std::FILE* f = std::fopen((control_path + ".out").c_str(), "a")) {
++        std::fprintf(f, "%s\n", answer.c_str());
++        std::fclose(f);
++    }
++}
++
+ GMainWindow::~GMainWindow() {
+     // Will get automatically deleted otherwise
+     if (!render_window->parent()) {
+diff --git a/src/citra_qt/citra_qt.h b/src/citra_qt/citra_qt.h
+index 5d760f2..3e0d27a 100644
+--- a/src/citra_qt/citra_qt.h
++++ b/src/citra_qt/citra_qt.h
+@@ -273,6 +273,9 @@ private slots:
+     // BananaOS: SIGUSR1 (the menu changed qt-config.ini) reads the settings again and applies them, the game running
+     void InstallSettingsSignal();
+     void OnExternalSettingsChanged();
++    // BananaOS: the Game menu's commands (save / load a slot, reset, info) on a FIFO, game-ctl's AzaharPlus backend
++    void InstallControlPipe();
++    void OnControlCommand(const std::string& line);
+     void OnExportZipPass();
+     void OnImportZipPass();
+     void OnClearStreetPassConfig();
+@@ -358,6 +361,8 @@ private:
+     std::unique_ptr<Ui::MainWindow> ui;
+     Core::System& system;
+     Core::Movie& movie;
++    std::string control_path;   // BananaOS: the control FIFO (InstallControlPipe)
++    std::string control_buffer; // (a command's bytes until its newline)
+ 
+     GRenderWindow* render_window;
+     GRenderWindow* secondary_window;
+-- 
+2.56.1
+

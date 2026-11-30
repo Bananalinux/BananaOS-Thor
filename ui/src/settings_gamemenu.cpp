@@ -176,12 +176,15 @@ namespace banana
 
 	void Settings::openGameMenu()
 	{
+		const double c0 = gmClock();
 		openQuick();	// (the System tab's rows, and everything the quick menu reads)
+		const double c1 = gmClock();
 		// (Quit is the Game tab's, the 3DS screen the emulator tab's)
 		qRows.erase(std::remove_if(qRows.begin(), qRows.end(), [](int q) { return q == -2 || q == -10; }), qRows.end());
 		qSel = 0;
 		gmOn = true;
 		gmRead();
+		if (log) log("game menu: the System rows in " + std::to_string((int)(c1 - c0)) + " ms, game-ctl and the cheats' tool in " + std::to_string((int)(gmClock() - c1)) + " ms");
 		gmTabs.clear();
 		gmTabs.push_back(GM_GAME);
 		if (gmHas("save") || gmHas("load")) gmTabs.push_back(GM_STATES);

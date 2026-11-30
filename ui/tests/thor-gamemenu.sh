@@ -139,3 +139,17 @@ printf 'game_menu = off\n' >> "$Tg/data/settings.conf"
 tg_run paneloff "gamepanel 1 $GAME; gshot paneloff; gtouch 110 134"
 tg_check paneloff "gtouch 110 134: action 1 "
 sed -i '/^game_menu/d' "$Tg/data/settings.conf"
+
+# 9. AzaharPlus (its control FIFO, patch 0010; a stand-in): States there, Save into its slot, Quit asked plainly (it
+# keeps no spot of its own)
+AZ=$Tg/azp; mkdir -p "$AZ/states"
+python3 -I "$HERE/../rocknix/tests/fake/azaharplus-ctl.py" "$AZ/ctl" "$AZ/states" 0004000000055D00 "$AZ/log" & GMAZ=$!
+i=0; while [ ! -p "$AZ/ctl" ] && [ $i -lt 50 ]; do sleep 0.05; i=$((i + 1)); done
+printf 'emu=azaharplus\ncore=azaharplus-sa\nsystem=3ds\nrom=%s/roms/3ds/Peel Quest.3ds\n' "$Tg" > "$Tg/run/game-emu"
+tg_run azp "gamemenu $GAME; gmstate; press down; press a; gmfinish; gmstate; press right; press right; press right; press a; gmstate; shot azp-quit" BANANA_AZP_CTL="$AZ/ctl"
+tg_check azp "gmstate: tab=game .*tabs=game,states,system states=- "
+tg_check azp "note=Saved to slot 1"
+tg_check azp "gmstate: .* ask=0 "
+[ -f "$AZ/states/0004000000055D00.01.cst" ] || { echo "FAIL thor-gm: AzaharPlus' slot 1 not written: $(tr '\n' ';' < "$AZ/log")"; fail=1; }
+kill $GMAZ 2>/dev/null; wait $GMAZ 2>/dev/null || true
+gm_emu retroarch mgba

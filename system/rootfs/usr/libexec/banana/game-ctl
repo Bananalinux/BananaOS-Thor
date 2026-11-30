@@ -16,6 +16,8 @@
 #                                picks up from); nosave keeps the auto state there is now aside, for quit-finish
 #   game-ctl quit-finish         after the game ended: what nosave kept aside back in place (or the new auto state
 #                                removed when there was none)
+# AzaharPlus (the Thor's 3DS, BananaOS patch 0010): its control FIFO, BANANA_AZP_CTL or RUN/azaharplus.ctl; slots 1-6
+# as its own, Undo 9, cheats 8; no auto state (it doesn't pick a game up where it was left), so Quit asks plainly.
 # Exit status: 0 done, 1 failed (a line on stderr says why), 2 usage, 3 not supported by this emulator, 4 no game.
 #
 # RetroArch (ROCKNIX's runemu.sh turns its network commands on, UDP 55355, on a two-screen handheld). 1.22.2 has
@@ -258,11 +260,140 @@ class RetroArch(Generic):
         shutil.rmtree(k, ignore_errors=True)
 
 
+class AzaharPlus(Generic):
+    """AzaharPlus (the Thor's 3DS): its control FIFO (BananaOS patch 0010), one command a line, each answer a line in
+    <fifo>.out. Its states are <states folder><title id>.<NN>.cst; the folder and the title id are its "info" answer,
+    kept in RUN/game-ctl-azp.info for the game (the Game menu opens over the game frozen, when it can't answer)."""
+    caps = ['save', 'load', 'undo', 'delete', 'reset']
+    SLOT = {'undo': 9, 'cheats': 8}
+
+    def __init__(self, info):
+        super().__init__(info)
+        self.fifo = os.environ.get('BANANA_AZP_CTL') or os.path.join(RUN, 'azaharplus.ctl')
+        self.wait = ms('GAME_CTL_WAIT_MS', 4000) / 1000.0
+        self.cache = os.path.join(RUN, 'game-ctl-azp.info')
+
+    def slot(self, name):
+        return self.SLOT.get(name) or int(name)
+
+    def ask(self, cmd, timeout=None):
+        """the command into the FIFO; its answer (the first line of .out that starts with its verb), '' none"""
+        out = self.fifo + '.out'
+        try:
+            os.remove(out)
+        except FileNotFoundError:
+            pass
+        try:
+            fd = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as e:
+            fail('AzaharPlus is not listening (%s)' % e)
+        try:
+            os.write(fd, (cmd + '\n').encode())
+        finally:
+            os.close(fd)
+        verb = cmd.split()[0]
+        end = time.monotonic() + (self.wait if timeout is None else timeout)
+        while time.monotonic() < end:
+            try:
+                with open(out) as f:
+                    for line in f:
+                        if line.startswith(verb + ' '):
+                            return line.strip()
+            except FileNotFoundError:
+                pass
+            time.sleep(0.02)
+        return ''
+
+    def where(self, asked=True):
+        """(the title id, the states folder), from the cache for this game, else asked; None when unknown"""
+        try:
+            with open(self.cache) as f:
+                rom, tid, folder = f.read().rstrip('\n').split('\t')
+            if rom == self.info.get('rom'):
+                return tid, folder
+        except (OSError, ValueError):
+            pass
+        if not asked:
+            return None
+        r = self.ask('info', 0.5)
+        parts = r.split(' ', 2)
+        if len(parts) != 3 or parts[1] == 'none':
+            return None
+        try:
+            with open(self.cache, 'w') as f:
+                f.write('%s\t%s\t%s\n' % (self.info.get('rom'), parts[1], parts[2]))
+        except OSError:
+            pass
+        return parts[1], parts[2]
+
+    def path(self, slot, w=None):
+        w = w or self.where()
+        if not w:
+            fail('AzaharPlus didn\'t say which game runs')
+        return os.path.join(w[1], '%s.%02d.cst' % (w[0], self.slot(slot)))
+
+    def states(self):
+        w = self.where()
+        out = []
+        if not w:
+            return out
+        for slot in ORDER:
+            if slot == 'auto':
+                continue
+            p = self.path(slot, w)
+            try:
+                out.append((slot, int(os.stat(p).st_mtime), p))
+            except OSError:
+                pass
+        return out
+
+    def save(self, slot):
+        p = self.path(slot)
+        try:
+            before = os.stat(p).st_mtime_ns
+        except OSError:
+            before = None
+        if not self.ask('save %d' % self.slot(slot)).endswith(' ok'):
+            fail('AzaharPlus didn\'t take the save')
+        end = time.monotonic() + self.wait
+        while time.monotonic() < end:
+            try:
+                st = os.stat(p)
+                if st.st_mtime_ns != before:
+                    time.sleep(0.15)
+                    if os.stat(p).st_size == st.st_size:
+                        return p
+            except OSError:
+                pass
+            time.sleep(0.05)
+        fail('AzaharPlus wrote no state')
+
+    def load(self, slot):
+        if not os.path.exists(self.path(slot)):
+            fail('slot %s is empty' % slot)
+        if slot != 'undo':
+            self.save('undo')
+        if not self.ask('load %d' % self.slot(slot)).endswith(' ok'):
+            fail('AzaharPlus didn\'t take the load')
+
+    def delete(self, slot):
+        try:
+            os.remove(self.path(slot))
+        except FileNotFoundError:
+            pass
+
+    def reset(self):
+        if not self.ask('reset').endswith(' ok'):
+            fail('AzaharPlus didn\'t restart')
+
+
 def backend(info):
     emu = (info.get('emu') or '').lower()
     # (BananaFront takes the game panel's pipe, not these: generic until it has a backend of its own)
     if emu in ('retroarch', 'retroarch32'):
         return RetroArch(info)
+    if emu == 'azaharplus':
+        return AzaharPlus(info)
     return Generic(info)
 
 

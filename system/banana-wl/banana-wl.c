@@ -101,6 +101,7 @@
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1558,15 +1559,418 @@ static int on_quit(int sig, void *data) {
 	return 0;
 }
 
+/* ---- the control socket: banana-wl.sock, a line per request (banana-wl.c's header says which) ---- */
+struct ctl_client {
+	struct wl_list link;	// server.ctl_clients
+	struct server *server;
+	int fd;
+	struct wl_event_source *source;
+	bool watch, dead;
+	size_t len;
+	char buf[4096];
+};
+
+static struct ctl_client *ctl_busy;	// the one whose request is being answered (closed after it, not during)
+
+static void ctl_close(struct ctl_client *c) {
+	wl_event_source_remove(c->source);
+	close(c->fd);
+	wl_list_remove(&c->link);
+	free(c);
+}
+
+// a line to a client; one that can't take it (gone, or not reading) is closed
+static void ctl_send(struct ctl_client *c, const char *line) {
+	if (c->dead) return;
+	size_t n = strlen(line);
+	if (send(c->fd, line, n, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)n) {
+		c->dead = true;
+		if (c != ctl_busy) ctl_close(c);
+	}
+}
+
+static void reply(struct ctl_client *c, const char *fmt, ...) {
+	char line[1100];
+	va_list ap;
+	va_start(ap, fmt);
+	int n = vsnprintf(line, sizeof line - 1, fmt, ap);
+	va_end(ap);
+	if (n < 0) return;
+	if (n > (int)sizeof line - 2) n = sizeof line - 2;
+	line[n] = '\n';
+	line[n + 1] = 0;
+	ctl_send(c, line);
+}
+
+// an event to the clients that asked to watch ("event output-changed DSI-1")
+static void ctl_event(struct server *s, const char *fmt, ...) {
+	if (!s->ctl_clients.next || wl_list_empty(&s->ctl_clients)) return;
+	char line[600];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof line, fmt, ap);
+	va_end(ap);
+	struct ctl_client *c, *tmp;
+	wl_list_for_each_safe(c, tmp, &s->ctl_clients, link)
+		if (c->watch) reply(c, "event %s", line);
+}
+
+static const char *transform_word(enum wl_output_transform t) {
+	return t == WL_OUTPUT_TRANSFORM_NORMAL ? "0" : transform_name(t);
+}
+
+static void ctl_outputs(struct ctl_client *c) {
+	struct server *s = c->server;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		struct wlr_output *wo = o->wlr_output;
+		struct wlr_box b = {0};
+		if (o->on) wlr_output_layout_get_box(s->layout, wo, &b);
+		reply(c, "output %s role=%s x=%d y=%d w=%d h=%d transform=%s scale=%g power=%s mode=%dx%d@%.3f", wo->name,
+		      role_name(o->role), b.x, b.y, b.width, b.height, transform_word(wo->transform), wo->scale,
+		      o->on && !o->power_off ? "on" : "off", wo->width, wo->height, wo->refresh / 1000.0);
+	}
+}
+
+// the windows, the top of the stack first; visible=1: the top one on its output
+static void ctl_windows(struct ctl_client *c) {
+	struct server *s = c->server;
+	struct output *seen[16];
+	int nseen = 0;
+	struct view *v;
+	wl_list_for_each(v, &s->views, link) {
+		if (!v->mapped || !v->id) continue;
+#if WLR_HAS_XWAYLAND
+		if (v->x && v->x->override_redirect) continue;
+#endif
+		pid_t pid = 0;
+		struct wlr_surface *surface = view_surface(v);
+#if WLR_HAS_XWAYLAND
+		if (v->x) pid = v->x->pid;
+		else
+#endif
+		if (surface) wl_client_get_credentials(wl_resource_get_client(surface->resource), &pid, NULL, NULL);
+		bool visible = v->output != NULL;
+		for (int i = 0; i < nseen && visible; i++)
+			if (seen[i] == v->output) visible = false;
+		if (visible && nseen < 16) seen[nseen++] = v->output;
+		const char *app_id = view_app_id(v);
+		reply(c, "window %u pid=%d app_id=%s output=%s focused=%d visible=%d title=%s", v->id, (int)pid,
+		      app_id && *app_id ? app_id : "-", v->output ? v->output->wlr_output->name : "-", s->focused == v,
+		      visible, view_title(v) ? view_title(v) : "");
+	}
+}
+
+// a mode or scale for an output, committed; then the layout and everything on it again
+static const char *output_change(struct output *o, int w, int h, int hz, double scale) {
+	struct wlr_output *wo = o->wlr_output;
+	if (!o->on) return "the output is off";
+	if (o->power_off) return "the output's power is off";
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	if (scale > 0) wlr_output_state_set_scale(&st, scale);
+	if (w > 0) {
+		struct wlr_output_mode *m, *best = NULL;
+		wl_list_for_each(m, &wo->modes, link)
+			if (m->width == w && m->height == h && (!hz || abs(m->refresh - hz * 1000) < 1000) &&
+			    (!best || m->refresh > best->refresh)) best = m;
+		if (best) wlr_output_state_set_mode(&st, best);
+		else if (wl_list_empty(&wo->modes)) wlr_output_state_set_custom_mode(&st, w, h, hz * 1000);
+		else { wlr_output_state_finish(&st); return "no such mode"; }
+	}
+	bool ok = wlr_output_commit_state(wo, &st);
+	wlr_output_state_finish(&st);
+	if (!ok) return "the output refused it";
+	say("output %s: %dx%d@%.2f, scale %g", wo->name, wo->width, wo->height, wo->refresh / 1000.0, wo->scale);
+	relayout(o->server);
+	ctl_event(o->server, "output-changed %s", wo->name);
+	return NULL;
+}
+
+static void ctl_request(struct ctl_client *c, char *line) {
+	struct server *s = c->server;
+	char copy[4096];
+	snprintf(copy, sizeof copy, "%s", line);
+	char *w[8] = {0};
+	int n = 0;
+	for (char *save = NULL, *t = strtok_r(copy, " \t\r", &save); t && n < 8; t = strtok_r(NULL, " \t\r", &save))
+		w[n++] = t;
+	if (!n) return;
+	const char *cmd = w[0];
+	if (!strcmp(cmd, "ping")) {
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "outputs")) {
+		ctl_outputs(c);
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "windows")) {
+		ctl_windows(c);
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "power") && n == 3 && (!strcmp(w[2], "on") || !strcmp(w[2], "off"))) {
+		bool on = !strcmp(w[2], "on"), any = false, ok = true;
+		struct output *o;
+		wl_list_for_each(o, &s->outputs, link)
+			if (!strcmp(w[1], "*") ? o->on : o == output_named(s, w[1])) {
+				any = true;
+				if (!output_power(o, on)) ok = false;
+			}
+		if (!any) reply(c, "err no such output (or it is off)");
+		else if (!ok) reply(c, "err the output refused it");
+		else reply(c, "ok");
+	} else if ((!strcmp(cmd, "scale") || !strcmp(cmd, "mode")) && n == 3) {
+		struct output *o = output_named(s, w[1]);
+		int mw = 0, mh = 0, hz = 0;
+		double scale = 0;
+		const char *err = NULL;
+		if (!o) err = "no such output";
+		else if (!strcmp(cmd, "scale") && ((scale = atof(w[2])) < 0.25 || scale > 8)) err = "scale: 0.25 to 8";
+		else if (!strcmp(cmd, "mode") && (sscanf(w[2], "%dx%d@%d", &mw, &mh, &hz) < 2 || mw <= 0 || mh <= 0))
+			err = "mode: WxH[@Hz]";
+		if (!err) err = output_change(o, mw, mh, hz, scale);
+		if (err) reply(c, "err %s", err);
+		else reply(c, "ok");
+	} else if (!strcmp(cmd, "touch") && n == 3 && (!strcmp(w[2], "on") || !strcmp(w[2], "off"))) {
+		bool any = false;
+		struct device *d;
+		wl_list_for_each(d, &s->devices, link)
+			if (d->dev->type == WLR_INPUT_DEVICE_TOUCH &&
+			    (!strcmp(d->ident, w[1]) || (d->dev->name && !strcmp(d->dev->name, w[1])))) {
+				d->disabled = !strcmp(w[2], "off");
+				say("touchscreen %s: %s", d->ident, w[2]);
+				any = true;
+			}
+		if (any) reply(c, "ok");
+		else reply(c, "err no such touchscreen");
+	} else if (!strcmp(cmd, "rule") && n >= 5 && !strcmp(w[1], "add") &&
+		   (!strcmp(w[2], "title") || !strcmp(w[2], "app_id"))) {
+		// rule add <title|app_id> <regex, spaces and all> <target>: the regex is the text between the two words
+		char *p = strstr(line, w[2]) + strlen(w[2]);
+		while (*p == ' ' || *p == '\t') p++;
+		char *end = line + strlen(line);
+		while (end > p && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
+		char *sp = end;
+		while (sp > p && sp[-1] != ' ' && sp[-1] != '\t') sp--;
+		char *target = sp;
+		char *re_end = sp;
+		while (re_end > p && (re_end[-1] == ' ' || re_end[-1] == '\t')) re_end--;
+		struct rule *r = calloc(1, sizeof *r);
+		if (!r || re_end <= p || re_end - p >= (int)sizeof r->pattern || end - target >= (int)sizeof r->target) {
+			free(r);
+			reply(c, "err rule add title|app_id <regex> top|bottom|<output>");
+			return;
+		}
+		memcpy(r->pattern, p, re_end - p);
+		memcpy(r->target, target, end - target);
+		r->app_id = !strcmp(w[2], "app_id");
+		if (regcomp(&r->re, r->pattern, REG_EXTENDED | REG_NOSUB)) {
+			free(r);
+			reply(c, "err not a regular expression");
+			return;
+		}
+		r->id = ++s->next_rule_id;
+		wl_list_insert(s->rules.prev, &r->link);
+		say("rule %u: %s /%s/ to %s", r->id, r->app_id ? "app_id" : "title", r->pattern, r->target);
+		arrange_views(s, NULL);
+		reply(c, "ok %u", r->id);
+	} else if (!strcmp(cmd, "rule") && n == 3 && !strcmp(w[1], "del")) {
+		struct rule *r, *found = NULL;
+		wl_list_for_each(r, &s->rules, link)
+			if (r->id == (unsigned)atoi(w[2])) found = r;
+		if (!found) { reply(c, "err no such rule"); return; }
+		wl_list_remove(&found->link);
+		regfree(&found->re);
+		free(found);
+		arrange_views(s, NULL);
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "rules")) {
+		struct rule *r;
+		wl_list_for_each(r, &s->rules, link)
+			reply(c, "rule %u %s %s %s", r->id, r->app_id ? "app_id" : "title", r->target, r->pattern);
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "focus") && n == 2) {
+		struct view *v, *found = NULL;
+		wl_list_for_each(v, &s->views, link)
+			if (v->mapped && v->id == (unsigned)atoi(w[1])) found = v;
+		if (!found || !view_surface(found)) { reply(c, "err no such window"); return; }
+		view_raise(found);
+		focus_view(found);
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "watch")) {
+		c->watch = true;
+		reply(c, "ok");
+	} else if (!strcmp(cmd, "quit")) {
+		say("quit (the control socket)");
+		reply(c, "ok");
+		s->status = 0;
+		wl_display_terminate(s->display);
+	} else {
+		reply(c, "err unknown request (ping outputs windows power scale mode touch rule rules focus watch quit)");
+	}
+}
+
+static int ctl_readable(int fd, uint32_t mask, void *data) {
+	struct ctl_client *c = data;
+	ssize_t n = read(fd, c->buf + c->len, sizeof c->buf - c->len);
+	if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+	if (n <= 0) { ctl_close(c); return 0; }
+	c->len += n;
+	ctl_busy = c;
+	char *nl;
+	while (!c->dead && (nl = memchr(c->buf, '\n', c->len))) {
+		*nl = 0;
+		ctl_request(c, c->buf);
+		size_t used = nl + 1 - c->buf;
+		memmove(c->buf, nl + 1, c->len - used);
+		c->len -= used;
+	}
+	if (!c->dead && c->len == sizeof c->buf) {
+		reply(c, "err too long");
+		c->dead = true;
+	}
+	ctl_busy = NULL;
+	if (c->dead) ctl_close(c);
+	return 0;
+}
+
+static int ctl_accept(int fd, uint32_t mask, void *data) {
+	struct server *s = data;
+	int cfd = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (cfd < 0) return 0;
+	struct ctl_client *c = calloc(1, sizeof *c);
+	if (!c) { close(cfd); return 0; }
+	c->server = s;
+	c->fd = cfd;
+	c->source = wl_event_loop_add_fd(s->loop, cfd, WL_EVENT_READABLE, ctl_readable, c);
+	if (!c->source) { close(cfd); free(c); return 0; }
+	wl_list_insert(&s->ctl_clients, &c->link);
+	return 0;
+}
+
+static int ctl_path(char *path, size_t size) {
+	if (opt.ctl) return snprintf(path, size, "%s", opt.ctl);
+	const char *rt = getenv("XDG_RUNTIME_DIR");
+	return rt ? snprintf(path, size, "%s/banana-wl.sock", rt) : -1;
+}
+
+// the control socket listening (one another compositor answers on is left to it)
+static bool ctl_listen(struct server *s) {
+	struct sockaddr_un a = {.sun_family = AF_UNIX};
+	int n = ctl_path(a.sun_path, sizeof a.sun_path);
+	if (n < 0 || n >= (int)sizeof a.sun_path) { say("control socket: no path for it (XDG_RUNTIME_DIR?)"); return false; }
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) return false;
+	if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0) {
+		say("control socket %s: another compositor has it", a.sun_path);
+		close(fd);
+		return false;
+	}
+	close(fd);
+	unlink(a.sun_path);
+	fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (fd < 0) return false;
+	mode_t um = umask(0077);	// (0600: root's, as sway's socket)
+	int r = bind(fd, (struct sockaddr *)&a, sizeof a);
+	umask(um);
+	if (r < 0 || listen(fd, 8) < 0) {
+		say("control socket %s: %s", a.sun_path, strerror(errno));
+		close(fd);
+		return false;
+	}
+	s->ctl_source = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE, ctl_accept, s);
+	s->ctl_fd = fd;
+	snprintf(s->ctl_path, sizeof s->ctl_path, "%s", a.sun_path);
+	return true;
+}
+
+static void ctl_shutdown(struct server *s) {
+	struct ctl_client *c, *ctmp;
+	wl_list_for_each_safe(c, ctmp, &s->ctl_clients, link)
+		ctl_close(c);
+	if (s->ctl_fd >= 0) {
+		wl_event_source_remove(s->ctl_source);
+		close(s->ctl_fd);
+		unlink(s->ctl_path);
+		s->ctl_fd = -1;
+	}
+	struct rule *r, *rtmp;
+	wl_list_for_each_safe(r, rtmp, &s->rules, link) {
+		wl_list_remove(&r->link);
+		regfree(&r->re);
+		free(r);
+	}
+}
+
+// banana-wl ctl <request...>: the request sent, the reply printed (0: ok, 1: err, 2: no compositor)
+static int ctl_main(int argc, char **argv) {
+	struct sockaddr_un a = {.sun_family = AF_UNIX};
+	const char *env = getenv("BANANA_WL_CTL");
+	int n = env ? snprintf(a.sun_path, sizeof a.sun_path, "%s", env) : ctl_path(a.sun_path, sizeof a.sun_path);
+	if (argc < 3) { fputs("usage: banana-wl ctl <request...>\n", stderr); return 1; }
+	char line[4096] = "";
+	size_t len = 0;
+	for (int i = 2; i < argc; i++) {
+		int k = snprintf(line + len, sizeof line - len, "%s%s", i > 2 ? " " : "", argv[i]);
+		if (k < 0 || (size_t)k >= sizeof line - len - 1) { fputs("banana-wl ctl: too long\n", stderr); return 1; }
+		len += k;
+	}
+	line[len++] = '\n';
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (n < 0 || n >= (int)sizeof a.sun_path || fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+		fprintf(stderr, "banana-wl ctl: no compositor at %s\n", n > 0 ? a.sun_path : "(no XDG_RUNTIME_DIR)");
+		return 2;
+	}
+	if (write(fd, line, len) != (ssize_t)len) return 2;
+	bool watch = !strcmp(argv[2], "watch");
+	FILE *f = fdopen(fd, "r");
+	char l[4096];
+	while (f && fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\n")] = 0;
+		if (!strcmp(l, "ok")) { if (watch) continue; return 0; }
+		if (!strncmp(l, "ok ", 3)) { puts(l + 3); return 0; }
+		if (!strncmp(l, "err", 3)) { fprintf(stderr, "banana-wl ctl: %s\n", l[3] ? l + 4 : "error"); return 1; }
+		puts(l);
+		fflush(stdout);
+	}
+	return watch ? 0 : 2;
+}
+
+/* ---- readiness: systemd's notify socket (Type=notify, without libsystemd), and --ready-fd ---- */
+static void notify_ready(const char *display_name) {
+	const char *ns = getenv("NOTIFY_SOCKET");
+	if (ns && (ns[0] == '/' || ns[0] == '@') && strlen(ns) < sizeof(((struct sockaddr_un *)0)->sun_path)) {
+		struct sockaddr_un a = {.sun_family = AF_UNIX};
+		strcpy(a.sun_path, ns);
+		if (a.sun_path[0] == '@') a.sun_path[0] = 0;	// (an abstract socket)
+		int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+		char msg[160];
+		int n = snprintf(msg, sizeof msg, "READY=1\nSTATUS=on %s\nMAINPID=%d", display_name, (int)getpid());
+		if (fd >= 0) {
+			socklen_t alen = offsetof(struct sockaddr_un, sun_path) + strlen(ns);
+			if (sendto(fd, msg, n, MSG_NOSIGNAL, (struct sockaddr *)&a, alen) < 0)
+				say("NOTIFY_SOCKET %s: %s", ns, strerror(errno));
+			close(fd);
+		}
+	}
+	unsetenv("NOTIFY_SOCKET");	// (not the clients')
+	if (opt.ready_fd >= 0) {
+		dprintf(opt.ready_fd, "%s\n", display_name);
+		close(opt.ready_fd);
+		opt.ready_fd = -1;
+	}
+}
+
 /* ---- the command line ---- */
 static void usage(FILE *f) {
 	fputs("usage: banana-wl [--top NAME] [--bottom NAME] [--keep-bottom] [--rotate-top T] [--rotate-bottom T]\n"
 	      "                 [--touch-top ID] [--touch-bottom ID] [--keyboard[=CMD]] [--x11] [--two-screens]\n"
-	      "                 [--mode NAME=WxH] [--no-tearing] [-d] -- <command> [arguments...]\n", f);
+	      "                 [--mode NAME=WxH] [--no-tearing] [--socket NAME] [--ready-fd N] [--ctl PATH]\n"
+	      "                 [--ignore-input ID] [--log FILE] [-d] -- <command> [arguments...]\n"
+	      "       banana-wl --session [--touch-focus] [the options above] [-- <command> [arguments...]]\n"
+	      "       banana-wl ctl <request...>\n", f);
 }
 
 static int parse_args(int argc, char **argv) {
-	enum { O_TOP = 256, O_BOTTOM, O_KEEP, O_RT, O_RB, O_TT, O_TB, O_KBD, O_X11, O_TWO, O_MODE, O_NOTEAR };
+	enum { O_TOP = 256, O_BOTTOM, O_KEEP, O_RT, O_RB, O_TT, O_TB, O_KBD, O_X11, O_TWO, O_MODE, O_NOTEAR,
+	       O_SESSION, O_SOCKET, O_READY, O_CTL, O_TFOCUS, O_IGNORE, O_LOG };
 	static const struct option longopts[] = {
 		{"top", required_argument, 0, O_TOP}, {"bottom", required_argument, 0, O_BOTTOM},
 		{"keep-bottom", no_argument, 0, O_KEEP}, {"rotate-top", required_argument, 0, O_RT},
@@ -1574,7 +1978,10 @@ static int parse_args(int argc, char **argv) {
 		{"touch-bottom", required_argument, 0, O_TB}, {"keyboard", optional_argument, 0, O_KBD},
 		{"x11", no_argument, 0, O_X11}, {"two-screens", no_argument, 0, O_TWO}, {"mode", required_argument, 0, O_MODE},
 		{"no-tearing", no_argument, 0, O_NOTEAR}, {"debug", no_argument, 0, 'd'}, {"help", no_argument, 0, 'h'},
-		{0, 0, 0, 0}};
+		{"session", no_argument, 0, O_SESSION}, {"socket", required_argument, 0, O_SOCKET},
+		{"ready-fd", required_argument, 0, O_READY}, {"ctl", required_argument, 0, O_CTL},
+		{"touch-focus", no_argument, 0, O_TFOCUS}, {"ignore-input", required_argument, 0, O_IGNORE},
+		{"log", required_argument, 0, O_LOG}, {0, 0, 0, 0}};
 	int c;
 	while ((c = getopt_long(argc, argv, "+dh", longopts, NULL)) != -1) {
 		switch (c) {
@@ -1609,30 +2016,69 @@ static int parse_args(int argc, char **argv) {
 			break;
 		}
 		case O_NOTEAR: opt.no_tearing = true; break;
+		case O_SESSION: opt.session = true; break;
+		case O_SOCKET: opt.socket = optarg; break;
+		case O_READY:
+			opt.ready_fd = atoi(optarg);
+			if (opt.ready_fd < 0 || fcntl(opt.ready_fd, F_SETFD, FD_CLOEXEC) < 0) {
+				fprintf(stderr, "banana-wl: --ready-fd %s: not an open fd\n", optarg);
+				return -1;
+			}
+			break;
+		case O_CTL: opt.ctl = optarg; break;
+		case O_TFOCUS: opt.touch_focus = true; break;
+		case O_IGNORE:
+			if (opt.nignore >= MAX_IGNORE) { fprintf(stderr, "banana-wl: too many --ignore-input\n"); return -1; }
+			opt.ignore[opt.nignore++] = optarg;
+			break;
+		case O_LOG: opt.log = optarg; break;
 		case 'd': opt.debug = true; break;
 		case 'h': usage(stdout); exit(0);
 		default: usage(stderr); return -1;
 		}
 	}
-	if (optind >= argc) { usage(stderr); return -1; }
+	if (optind >= argc) {
+		if (!opt.session) { usage(stderr); return -1; }
+		return 0;	// (session mode: no program)
+	}
 	opt.argv = argv + optind;
 	return 0;
 }
 
+// the compositor didn't come up (before any of its listeners are on wlroots' objects): what there is undone, 125
+static int no_start(struct server *s, struct wl_event_source **sigs, size_t nsigs, const char *why) {
+	say("%s: the compositor didn't come up", why);
+	if (s->allocator) wlr_allocator_destroy(s->allocator);
+	if (s->renderer) wlr_renderer_destroy(s->renderer);
+	if (s->backend) wlr_backend_destroy(s->backend);
+	for (size_t i = 0; i < nsigs; i++)
+		if (sigs[i]) wl_event_source_remove(sigs[i]);
+	wl_display_destroy(s->display);
+	return EXIT_NO_START;
+}
+
 int main(int argc, char **argv) {
+	if (argc > 1 && !strcmp(argv[1], "ctl")) return ctl_main(argc, argv);
 	if (parse_args(argc, argv) < 0) return 2;
+	if (opt.log && !freopen(opt.log, "a", stderr)) return EXIT_NO_START;
+	setvbuf(stderr, NULL, _IOLBF, 0);
 	wlr_log_init(opt.debug ? WLR_DEBUG : WLR_ERROR, wlr_log_cb);
 	// the menu's DRM lease (banana-leaseshim.so hands it to us when we open the display device) is ours alone: not
 	// passed on to the program, the keyboard or Xwayland, which would hold a DRM master of both panels
 	const char *lease_fd = getenv("BANANA_DRM_LEASE_FD");
 	if (lease_fd && atoi(lease_fd) > 2) fcntl(atoi(lease_fd), F_SETFD, FD_CLOEXEC);
 
-	struct server s = {0};
+	struct server s = {.ctl_fd = -1};
 	wl_list_init(&s.outputs);
 	wl_list_init(&s.views);
 	wl_list_init(&s.layers);
 	wl_list_init(&s.devices);
+	wl_list_init(&s.rules);
+	wl_list_init(&s.ctl_clients);
 	s.display = wl_display_create();
+	// (a client the Thor button froze doesn't read its socket for minutes: room for what queues up meanwhile, rather
+	// than libwayland's 4 KiB default and a disconnect)
+	wl_display_set_default_max_buffer_size(s.display, 1 << 20);
 	s.loop = wl_display_get_event_loop(s.display);
 	// (signals first: a Quit that comes while the compositor comes up is seen)
 	struct wl_event_source *sigs[] = {
@@ -1641,11 +2087,24 @@ int main(int argc, char **argv) {
 		wl_event_loop_add_signal(s.loop, SIGINT, on_quit, &s),
 		wl_event_loop_add_signal(s.loop, SIGHUP, on_quit, &s),
 	};
+	const size_t nsigs = sizeof sigs / sizeof *sigs;
+	// the launcher (run-wayland) killed outright, SIGKILL or the OOM killer: a Quit, not a compositor and a program
+	// left holding the panels. (Only when it is the parent: setsid(1) forks when its caller leads a process group)
+	const char *par = getenv("BANANA_WL_PARENT");
+	if (par && atoi(par) > 1) {
+		pid_t ppid = atoi(par);
+		prctl(PR_SET_PDEATHSIG, SIGTERM);
+		if (getppid() != ppid) {
+			if (kill(ppid, 0) < 0 && errno == ESRCH) kill(getpid(), SIGTERM);	// (gone already: on_quit)
+			else say("the launcher (%d) isn't the parent: not watched", (int)ppid);
+		}
+	}
+	unsetenv("BANANA_WL_PARENT");
 
 	s.backend = wlr_backend_autocreate(s.loop, &s.session);
-	if (!s.backend) { say("no backend (the display, or the seat: LIBSEAT_BACKEND)"); return 1; }
+	if (!s.backend) return no_start(&s, sigs, nsigs, "no backend (the display, or the seat: LIBSEAT_BACKEND)");
 	s.renderer = wlr_renderer_autocreate(s.backend);
-	if (!s.renderer) { say("no renderer"); return 1; }
+	if (!s.renderer) return no_start(&s, sigs, nsigs, "no renderer");
 	wlr_renderer_init_wl_shm(s.renderer, s.display);
 	// GPU clients' buffers as they are (dma-bufs), with feedback that steers them to a format the display can scan out
 	if (wlr_renderer_get_texture_formats(s.renderer, WLR_BUFFER_CAP_DMABUF)) {
@@ -1659,7 +2118,10 @@ int main(int argc, char **argv) {
 	if (drm_fd >= 0 && s.renderer->features.timeline && s.backend->features.timeline)
 		wlr_linux_drm_syncobj_manager_v1_create(s.display, 1, drm_fd);
 	s.allocator = wlr_allocator_autocreate(s.backend, s.renderer);
-	if (!s.allocator) { say("no allocator"); return 1; }
+	if (!s.allocator) {
+		if (s.scene) wlr_scene_node_destroy(&s.scene->tree.node);
+		return no_start(&s, sigs, nsigs, "no allocator");
+	}
 
 	s.compositor = wlr_compositor_create(s.display, 6, s.renderer);
 	wlr_subcompositor_create(s.display);
@@ -1673,6 +2135,12 @@ int main(int argc, char **argv) {
 	s.tearing = wlr_tearing_control_manager_v1_create(s.display, 1);
 	s.content_type = wlr_content_type_manager_v1_create(s.display, 1);
 
+	if (opt.session) {
+		// (grim: the quick menu's picture of what is under it, ROCKNIX's screenshot hotkey)
+		wlr_screencopy_manager_v1_create(s.display);
+		wlr_ext_image_copy_capture_manager_v1_create(s.display, 1);
+		wlr_ext_output_image_capture_source_manager_v1_create(s.display, 1);
+	}
 	s.layout = wlr_output_layout_create(s.display);
 	wlr_xdg_output_manager_v1_create(s.display, s.layout);
 	s.scene_layout = wlr_scene_attach_output_layout(s.scene, s.layout);
@@ -1730,37 +2198,63 @@ int main(int argc, char **argv) {
 	wl_signal_add(&s.backend->events.new_input, &s.new_input);
 	update_caps(&s);
 
-	const char *socket = wl_display_add_socket_auto(s.display);
-	if (!socket) { say("no Wayland socket (XDG_RUNTIME_DIR?)"); wlr_backend_destroy(s.backend); return 1; }
-	if (!wlr_backend_start(s.backend)) { say("the backend didn't start"); wlr_backend_destroy(s.backend); return 1; }
+	// (from here on a start that fails ends through the shutdown below, with status 125)
+	struct output *o;
+	const char *socket = opt.socket ? (wl_display_add_socket(s.display, opt.socket) == 0 ? opt.socket : NULL)
+					: wl_display_add_socket_auto(s.display);
+	if (!socket) {
+		say("no Wayland socket %s (XDG_RUNTIME_DIR? in use?): the compositor didn't come up", opt.socket ? opt.socket : "");
+		s.status = EXIT_NO_START;
+		goto shutdown;
+	}
+	if (!ctl_listen(&s) && opt.session) {
+		say("no control socket: the compositor didn't come up");
+		s.status = EXIT_NO_START;
+		goto shutdown;
+	}
+	if (!wlr_backend_start(s.backend)) {
+		say("the backend didn't start: the compositor didn't come up");
+		s.status = EXIT_NO_START;
+		goto shutdown;
+	}
 	// the outputs the backend found, set up with their roles known
 	s.started = true;
 	assign_roles(&s);
-	// (the top one first: it is at 0,0 of the layout, the bottom one beside it, any other after them)
-	struct output *o;
+	// (the top one first: it is at 0,0 of the layout, the bottom one beside it (session mode: under it), any other after)
 	if (s.top) output_setup(s.top);
 	if (s.bottom) output_setup(s.bottom);
 	wl_list_for_each(o, &s.outputs, link)
 		if (o != s.top && o != s.bottom) output_setup(o);
 	remap_touch(&s);
-	say("on %s: top %s, bottom %s%s%s", socket, s.top ? s.top->wlr_output->name : "(none)",
-	    s.bottom ? s.bottom->wlr_output->name : "(none)", opt.keep_bottom ? " (off)" : "",
-	    opt.two_screens ? ", a window for each screen" : "");
+	bool any_on = false;
+	wl_list_for_each(o, &s.outputs, link)
+		any_on |= o->on;
+	if (!any_on && !opt.session) {
+		say("no output could be turned on: the compositor didn't come up");
+		s.status = EXIT_NO_START;
+		goto shutdown;
+	}
+	say("on %s%s: top %s, bottom %s%s%s", socket, opt.session ? " (session)" : "",
+	    s.top ? s.top->wlr_output->name : "(none)", s.bottom ? s.bottom->wlr_output->name : "(none)",
+	    opt.keep_bottom ? " (off)" : "", opt.two_screens ? ", a window for each screen" : "");
 
 	setenv("WAYLAND_DISPLAY", socket, 1);
 	unsetenv("DISPLAY");
 	s.xwayland_waiting = true;
 	if (opt.x11) {
 #if WLR_HAS_XWAYLAND
-		s.xwayland = wlr_xwayland_create(s.display, s.compositor, false);
+		// (session mode: started when an X client first connects)
+		s.xwayland = wlr_xwayland_create(s.display, s.compositor, opt.session);
 		if (s.xwayland) {
 			setenv("DISPLAY", s.xwayland->display_name, 1);
 			s.xw_ready.notify = xw_ready;
 			wl_signal_add(&s.xwayland->events.ready, &s.xw_ready);
 			s.xw_new_surface.notify = xw_new_surface;
 			wl_signal_add(&s.xwayland->events.new_surface, &s.xw_new_surface);
-			s.xwayland_timer = wl_event_loop_add_timer(s.loop, xwayland_timeout, &s);
-			wl_event_source_timer_update(s.xwayland_timer, 10000);
+			if (!opt.session) {
+				s.xwayland_timer = wl_event_loop_add_timer(s.loop, xwayland_timeout, &s);
+				wl_event_source_timer_update(s.xwayland_timer, 10000);
+			}
 		} else {
 			say("Xwayland didn't start: the program is started without it");
 		}
@@ -1770,16 +2264,23 @@ int main(int argc, char **argv) {
 	}
 	// (from inside the event loop, which is running by then: a Quit can end it)
 #if WLR_HAS_XWAYLAND
-	if (!s.xwayland)
+	if (!s.xwayland || opt.session)
 #endif
 		wl_event_loop_add_idle(s.loop, spawn_idle, &s);
+	notify_ready(socket);
 
 	wl_display_run(s.display);
 
+shutdown:
 	// the program is gone (or never came): the keyboard and the clients with it, then everything in the order it
 	// depends on (our listeners first: wlroots checks that none is left on what it destroys)
 	if (s.helper > 0) kill(-s.helper, SIGTERM);
 	if (s.child > 0) say("ending with the program still running (%d)", (int)s.child);
+	// what the program left behind in its process group (a launcher script's background helpers, wineserver): told
+	// to end too, rather than left running without a display
+	if (s.child_group > 0 && kill(-s.child_group, SIGTERM) == 0 && s.child <= 0)
+		say("what the program left running was sent SIGTERM");
+	ctl_shutdown(&s);
 #if WLR_HAS_XWAYLAND
 	if (s.xwayland) {
 		wl_list_remove(&s.xw_ready.link);
@@ -1810,7 +2311,7 @@ int main(int argc, char **argv) {
 	wlr_allocator_destroy(s.allocator);
 	wlr_renderer_destroy(s.renderer);
 	wlr_backend_destroy(s.backend);
-	for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++)
+	for (size_t i = 0; i < nsigs; i++)
 		if (sigs[i]) wl_event_source_remove(sigs[i]);
 	wl_display_destroy(s.display);
 	return s.status;

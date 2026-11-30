@@ -6,8 +6,10 @@
 # without it). Run: make -C system/banana-thermald check (or sh system/banana-thermald/tests/run.sh).
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
-B=$HERE/banana-thermald
-[ -x "$B" ] || make -s -C "$HERE" >/dev/null || { echo "FAIL: build"; exit 1; }
+# (BANANA_THERMALD_BIN: a binary built elsewhere, e.g. with -fsanitize=address,undefined; else the one here, rebuilt
+# when the source is newer)
+B=${BANANA_THERMALD_BIN:-$HERE/banana-thermald}
+[ -n "$BANANA_THERMALD_BIN" ] || make -s -C "$HERE" banana-thermald >/dev/null || { echo "FAIL: build"; exit 1; }
 T=$(mktemp -d /tmp/btd.XXXXXX)
 PIDS=
 cleanup() {

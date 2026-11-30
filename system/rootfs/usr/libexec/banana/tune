@@ -7,12 +7,15 @@
 #   tune zram          (rcS, after the menu is up) compressed swap in memory, sized by the RAM, and its recompression
 #   tune io <disk>     (rcS, and udev when a card goes in) one disk's I/O scheduler and read-ahead
 #   tune protect       (rcS) the daemons listed in HW_OOM_PROTECT never chosen by the OOM killer
-#   tune recompress    one pass: zram's pages idle since the last pass recompressed with the stronger algorithm
+#   tune recompress    one pass: zram's pages idle since the last pass recompressed with the stronger algorithm, and
+#                      (with a backing file, below) the idle ones that didn't compress written out to the card
 #   tune sleep pre|post  (sleep.d/80-cpuidle) the idle states kept off allowed for the length of a sleep, off again after
-# (host tests: BANANA_SYS for /sys, BANANA_PROC for /proc, BANANA_HW_CONF, BANANA_RUN)
+# (host tests: BANANA_SYS for /sys, BANANA_PROC for /proc, BANANA_HW_CONF, BANANA_RUN, BANANA_DATA, BANANA_PC,
+# BANANA_LOOP for the loop device a test pretends to have set up)
 SYS=${BANANA_SYS:-/sys}
 PROC=${BANANA_PROC:-/proc}
 RUN=${BANANA_RUN:-/run/banana}
+DATA=${BANANA_DATA:-/data/banana}
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 # put <file> <value>: only into a file that is there (a kernel without the feature has none)
 put() { [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
@@ -49,7 +52,36 @@ recompress() {
     # kernel's documentation advises over naming it). No threshold: the kernel also throws away every result that is
     # not under it, and never tries that page again. Then every page marked idle again for the next pass
     put "$z/recompress" "type=idle priority=1"
+    # zram's disk-backed overflow (HW_ZRAM_WRITEBACK, when a backing file was set up at boot): the pages still idle
+    # since the last pass written out to the card, at most HW_ZRAM_WRITEBACK_MB a pass (the card's wear, and its I/O
+    # beside a game's). "huge_idle" by default: the pages that didn't compress, which zram keeps whole, so each 4 KB
+    # written frees 4 KB of RAM (a compressed page would free a third of that for the same write)
+    b=$(cat "$z/backing_dev" 2>/dev/null)
+    if [ -n "$HW_ZRAM_WRITEBACK" ] && [ -n "$b" ] && [ "$b" != none ] && [ -e "$z/writeback" ]; then
+        mb=${HW_ZRAM_WRITEBACK_MB:-64}; num "$mb" || mb=64
+        put "$z/writeback_limit_enable" 1
+        put "$z/writeback_limit" $((mb * 256))
+        put "$z/writeback" "$HW_ZRAM_WRITEBACK"
+    fi
     put "$z/idle" all
+}
+
+# backing: the file zram may write idle pages to (pc-memory backing make), on a loop device, given to zram0 before its
+# size is (the kernel takes a backing device only then). Only with HW_ZRAM_WRITEBACK in the profile, the owner's
+# "zram_writeback = on" in banana/settings.conf (it writes to the card) and the file already made: nothing is made at
+# boot. The card is exFAT, which can't hold a swap file; a loop device over a plain file is a block device all the same
+backing() {
+    [ -n "$HW_ZRAM_WRITEBACK" ] && [ -e "$1/backing_dev" ] || return 0
+    [ "$(sed -n 's/^[[:space:]]*zram_writeback[[:space:]]*=[[:space:]]*//p' "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')" = on ] || return 0
+    f=${BANANA_PC:-/data/pc}/zram-backing.img
+    [ -f "$f" ] || return 0
+    if [ -n "$BANANA_SYS" ]; then d=${BANANA_LOOP:-/dev/loop7}
+    else
+        d=$(losetup -f 2>/dev/null) && losetup "$d" "$f" 2>/dev/null || return 0
+        # (straight to the card: no second copy of each page in the page cache, which would undo the point)
+        ${BANANA_LIBEXEC:-/usr/libexec/banana}/pc-memory loop-dio "$d"
+    fi
+    put "$1/backing_dev" "$d" || { [ -z "$BANANA_SYS" ] && losetup -d "$d" 2>/dev/null; }
 }
 
 # cpuidle_off <1|0>: HW_CPUIDLE_OFF's states ("cpu0/state1") kept off, or allowed again
@@ -89,6 +121,7 @@ zram)
     case $have in *" $a "*) put "$z/comp_algorithm" "$a" ;; esac
     r=$HW_ZRAM_RECOMPRESS
     case $have in *" $r "*) [ -n "$r" ] && put "$z/recomp_algorithm" "algo=$r priority=1" ;; *) r= ;; esac
+    backing "$z"
     put "$z/disksize" "${mb}M" || exit 0
     # the RAM zram may take at most, compressed (HW_ZRAM_LIMIT: MB or N%): past it the kernel looks elsewhere
     l=$(size "$HW_ZRAM_LIMIT") && [ "$l" -gt 0 ] && put "$z/mem_limit" "${l}M"

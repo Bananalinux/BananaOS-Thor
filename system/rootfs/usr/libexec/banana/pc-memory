@@ -56,7 +56,7 @@ connected() {
 }
 
 # vram <profile>: the video memory reported to the game, MB. HW_PC_VRAM: a share of the RAM (30% by default: the Base's
-# 7.5 GB seen gives 2048, 12 GB 3328, the Max's 15 GB 4608) or MB, or off. "tight" two thirds of it. Rounded down to
+# 7.5 GB seen gives 2048, 11.5 GB 3328, the Max's 15 GB 4352) or MB, or off. "tight" two thirds of it. Rounded down to
 # 256 MB, between 1024 and 6144. Without a cap DXVK reports Turnip's heap, three quarters of the RAM (5.6 GB on the
 # Base), and a game picks textures for a 6 GB graphics card on top of its own memory
 vram() {
@@ -110,15 +110,16 @@ mem() {
     while read -r k v _; do
         case $k in MemTotal:) mt=$v ;; MemAvailable:) ma=$v ;; SwapTotal:) st=$v ;; SwapFree:) sf=$v ;; esac
     done < "$PROC/meminfo"
-    mt=$((mt / 1024)); ma=$((ma / 1024)); su=$(((st - sf) / 1024))
+    mt=$((mt / 1024)); ma=$((ma / 1024)); su=$(((st - sf) / 1024)); st=$((st / 1024))
 }
-vmstat() { sed -n "s/^$1 //p" "$PROC/vmstat" 2>/dev/null; }
+vms() { v=$(sed -n "s/^$1 //p" "$PROC/vmstat" 2>/dev/null); echo "${v:-0}"; }
 # the game's processes: the control group the guard was started in (the menu puts a game's launcher in one of its own
 # on a board with a Home button, ROCKNIX in games.slice); their resident and swapped memory, MB, and the biggest
 gamemem() {
     gm=0 gbig=
     [ -n "$CG" ] && [ -r "$CG/cgroup.procs" ] || return 0
-    set -- $(sed "s|^|$PROC/|; s|\$|/status|" "$CG/cgroup.procs" 2>/dev/null)
+    set --
+    for p in $(cat "$CG/cgroup.procs" 2>/dev/null); do [ -r "$PROC/$p/status" ] && set -- "$@" "$PROC/$p/status"; done
     [ $# -gt 0 ] || return 0
     set -- $(awk '/^Name:/ { n = $2 } /^VmRSS:|^VmSwap:/ { m[n] += $2; t += $2 } END { b = ""; for (k in m) if (b == "" || m[k] > m[b]) b = k; printf "%d %s", t / 1024, b }' "$@" 2>/dev/null)
     gm=${1:-0} gbig=$2
@@ -130,7 +131,7 @@ guard() {
     # (the control group: /proc/self/cgroup's "0::/path"; the root is everything, not the game)
     CG=; cg=$(sed -n 's/^0:://p' "$PROC/self/cgroup" 2>/dev/null)
     [ -n "$cg" ] && [ "$cg" != / ] && CG=$SYS/fs/cgroup$cg
-    oom0=$(vmstat oom_kill); stall0=$(vmstat allocstall_normal); in0=$(vmstat pswpin)
+    oom0=$(vms oom_kill); stall0=$(vms allocstall_normal); in0=$(vms pswpin)
     pu=0 pswap=0 pgame=0 pbig= pfull=0 psome=0 warned=0 t0=$(date +%s)
     stop=
     trap 'stop=1' TERM INT
@@ -141,11 +142,11 @@ guard() {
         [ $pf -gt $pfull ] && pfull=$pf
         [ $ps -gt $psome ] && psome=$ps
         gamemem; [ "$gm" -gt "$pgame" ] && { pgame=$gm; pbig=$gbig; }
-        # the warning: the game's threads stalled on memory a tenth of the time (full avg10 >= HW_PC_GUARD %), or less than 2%
-        # of the RAM left with zram nearly full: the next step is the OOM killer. Said once a minute at most, in the log
-        # and in /run/banana/pc-memory.state for the menu
+        # the warning: every task stalled on memory a tenth of the time (full avg10 >= HW_PC_GUARD %), or less than 2% of
+        # the RAM available with the swap 90% full: the next step is the OOM killer. Said once a minute at most, in the
+        # log and in /run/banana/pc-memory.state for the menu
         now=$(date +%s)
-        if { [ $pf -ge $((warn * 100)) ] || [ $ma -lt $((mt / 50)) ]; } && [ $((now - warned)) -ge 60 ]; then
+        if { [ $pf -ge $((warn * 100)) ] || { [ $ma -lt $((mt / 50)) ] && [ $su -ge $((st * 9 / 10)) ]; }; } && [ $((now - warned)) -ge 60 ]; then
             warned=$now
             echo "pressure $name $ma $((pf / 100)).$((pf % 100 / 10))" > "$RUN/pc-memory.state"
             say "$name: short of memory: ${ma} MB available, swap ${su} MB used, PSI full avg10 $((pf / 100))%"
@@ -153,9 +154,9 @@ guard() {
         sleep "$tick" & wait $! 2>/dev/null
     done
     rc=$(cat "$ST/rc" 2>/dev/null)
-    oom=$(( $(vmstat oom_kill || echo 0) - ${oom0:-0} )); [ "$oom" -lt 0 ] && oom=0
-    stalls=$(( $(vmstat allocstall_normal || echo 0) - ${stall0:-0} ))
-    swapin=$(( ($(vmstat pswpin || echo 0) - ${in0:-0}) * 4 / 1024 ))
+    oom=$(( $(vms oom_kill) - ${oom0:-0} )); [ "$oom" -lt 0 ] && oom=0
+    stalls=$(( $(vms allocstall_normal) - ${stall0:-0} ))
+    swapin=$(( ($(vms pswpin) - ${in0:-0}) * 4 / 1024 ))
     v=fits
     [ $pswap -gt $((mt / 8)) ] && v=swapped
     [ $pfull -ge $((warn * 100)) ] && v=pressure

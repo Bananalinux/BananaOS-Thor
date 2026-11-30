@@ -65,6 +65,8 @@ DD=${BANANA_STEAM_DD:-$ST/DepotDownloader}
 DD_VER=3.4.0
 DD_URL=https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_$DD_VER/DepotDownloader-linux-arm64.zip
 DD_SUM=d9fb612ccebc1db8eeea3b4045d2221ec70431381393ce908fb72f01d4f9c812
+# (the program inside it: the one on the card is checked before each use, since the share can write it and it runs as root)
+DD_BIN_SUM=07190213d6eb59799a59fb2cc763f52f51a59bfe8ad0f72c36044fff0fce9a09
 API=${BANANA_STEAM_API:-https://api.steampowered.com}
 STORE=${BANANA_STEAM_STORE:-https://store.steampowered.com}
 CDN=${BANANA_STEAM_CDN:-https://shared.steamstatic.com/store_item_assets/steam/apps}
@@ -94,7 +96,11 @@ state() { echo "$*" > "$STATE.new" && mv "$STATE.new" "$STATE"; }
 # 15 s a try. Unpacked in a folder beside its place and moved there whole: an unzip cut short (the login cancelled, the
 # power gone) leaves no half of a program that looks ready
 need() {
-    [ -x "$DD" ] && return 0
+    if [ -x "$DD" ]; then
+        [ -n "$BANANA_STEAM_DD" ] && return 0	# (host tests: a stand-in downloader)
+        [ "$(sha256sum "$DD" | cut -d' ' -f1)" = "$DD_BIN_SUM" ] && return 0
+        say "the downloader on the card isn't the one fetched: fetching it again"; rm -f "$DD"
+    fi
     mkdir -p "$ST/home" || return 1
     say "fetching DepotDownloader $DD_VER"
     rm -rf "$ST/dd.tmp"

@@ -260,7 +260,9 @@ case "$*" in *DepotDownloader-linux-arm64.zip*) ;; *) exec "$REAL" "$@" ;; esac
 echo "$*" > "$T/curl.args"
 while [ $# -gt 1 ]; do [ "$1" = -o ] && cp "$T/dd.zip" "$2"; shift; done
 SH
-    printf '#!/bin/sh\necho "%s  $1"\n' "$(sed -n 's/^DD_SUM=//p' "$S")" > "$T/fake/sha256sum"
+    # (the zip's sum for the zip, the program's own for the downloader on the card: AUX-03)
+    printf '#!/bin/sh\ncase $1 in */DepotDownloader) grep -q planted "$1" && { echo "0000  $1"; exit; }; echo "%s  $1" ;; *) echo "%s  $1" ;; esac\n' \
+        "$(sed -n 's/^DD_BIN_SUM=//p' "$S")" "$(sed -n 's/^DD_SUM=//p' "$S")" > "$T/fake/sha256sum"
     chmod +x "$T/fake/curl" "$T/fake/sha256sum"
     fetch() { env -u BANANA_STEAM_DD BANANA_PC="$T/pc2" PATH="$T/fake:$PATH" "$@"; }
     # an unzip killed half way (a stand-in: the start of the program written, as a program, then killed): no
@@ -298,6 +300,13 @@ SH
         [ -e "$f" ] && bad "cancel left ${f##*/} of a killed login"
     done
     [ -x "$T/pc2/steam/DepotDownloader" ] || bad "cancel took the downloader"
+    # AUX-03: a downloader replaced on the card (over the share: it runs as root) isn't run, but fetched again
+    printf '#!/bin/sh\necho planted > "%s/planted"\n' "$T" > "$T/pc2/steam/DepotDownloader"
+    fetch setsid sh -c 'echo $$ > "$1"; exec sh "$2" login-qr' sh "$T/sid" "$S" >/dev/null 2>&1 & QP=$!
+    until_state "qr 1" || bad "AUX-03: no code after the downloader was fetched again: $(st)"
+    kill -KILL -"$(cat "$T/sid")" 2>/dev/null; wait $QP 2>/dev/null; fetch sh "$S" cancel
+    [ -e "$T/planted" ] && bad "AUX-03: a downloader replaced on the card was run"
+    cmp -s "$T/pc2/steam/DepotDownloader" "$T/dd" || bad "AUX-03: the replaced downloader wasn't fetched again"
 else
     echo "steam: the downloader's fetch not checked (no unzip)"
 fi

@@ -44,6 +44,8 @@ eq(O.analyze({ name: "x", accent: "#fff" }), [], "a colour theme has no findings
   eq(ids(O.analyze(screen([{ type: "rect", w: "=W / 2", h: "=min(H / 1080, W / 1240)" }], null, { stage: "screen" })), "fold"), [], "W and H aren't constants on a screen stage");
   eq(ids(O.analyze(screen([{ type: "rect", w: "=W / 2" }], null, { extends: "thor-oled" })), "fold"), [], "nor in a theme that extends another");
   eq(ids(O.analyze(screen([{ type: "rect", w: "=W / 2" }], null, { extends: "canvas", stage: "canvas" })), "fold"), ["fold:screens.home.top[0].w"], "a canvas stage keeps 640 x 480");
+  // the engine's newer hooks (the Thor's tabs home, the video and the screensaver) are known names
+  eq(ids(O.analyze(screen([{ type: "rect", visible: "=tabs && !videoShowing", x: "=saverTime / 100 + screenX + monthDay" }])), "unknown-name"), [], "tabs, videoShowing, saverTime... are hooks");
 })();
 
 (function hidden() {

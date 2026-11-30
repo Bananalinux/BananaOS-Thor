@@ -210,7 +210,7 @@ def stage_config(chosen, opts):
 			("string", "ScrapperLogoSrc", "marquee"), ("bool", "ScrapeVideos", "true" if opts["videos"] else "false"),
 			("bool", "ScrapeOverWrite", "true"), ("bool", "RetroachievementsMenuitem", "false"), ("bool", "SaveGamelistsOnExit", "true"),
 			("bool", "PublicWebAccess", "false"), ("bool", "EnableSounds", "false"), ("bool", "audio.bgmusic", "false"),
-			("bool", "ShowNetworkIndicator", "false"), ("string", "StartupSystem", ""), ("bool", "StartupOnGameList", "false")):
+			("bool", "ShowNetworkIndicator", "false"), ("string", "LogLevel", "information"), ("bool", "Debug", "false"), ("string", "StartupSystem", ""), ("bool", "StartupOnGameList", "false")):
 		s = settings_set(s, kind, name, value)
 	fd = os.open(PRIV + "/es_settings.cfg", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 	with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(s)
@@ -439,7 +439,9 @@ def es_start(screen):
 	env = dict(os.environ, SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy", HOME="/storage", **screen.env,
 		SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x%04x/0x%04x" % (PAD_VENDOR, PAD_PRODUCT), SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
 		BANANA_ES_PRIVATE=PRIV)
-	args = [ESBIN, "--no-splash"]	# (never --debug: its debug lines carry the media URLs, the account's login in them)
+	# (never --debug nor LogLevel debug: its debug lines carry the media URLs, the account's login in them; "information"
+	# has each game's ProcessNextGame and SearchResponse, its default "" only errors)
+	args = [ESBIN, "--no-splash"]
 	if os.environ.get("BANANA_ES_NS", "1") == "0":
 		cmd = args
 	else:

@@ -44,7 +44,7 @@ def L(s): log.write("lvl2: " + s + "\n")
 with open(os.path.join(os.environ.get("FAKE_ES_RECORD", "/dev/null")), "a") as r:
 	r.write("pad at start: %s\n" % ("yes" if os.path.exists(os.environ["BANANA_ES_PAD"][5:]) else "no"))
 	r.write("env SDL_VIDEODRIVER=%s SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=%s\n" % (os.environ.get("SDL_VIDEODRIVER"), os.environ.get("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT")))
-	with open(os.path.join(priv, "es_settings.cfg")) as f: r.write("settings " + " ".join(l.strip() for l in f if "Scrap" in l and "Pass" not in l) + "\n")
+	with open(os.path.join(priv, "es_settings.cfg")) as f: r.write("settings " + " ".join(l.strip() for l in f if ("Scrap" in l or "LogLevel" in l) and "Pass" not in l) + "\n")
 
 systems = []
 for s in ET.parse(os.path.join(priv, "es_systems.cfg")).getroot().findall("system"):

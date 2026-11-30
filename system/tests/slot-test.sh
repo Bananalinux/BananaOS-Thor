@@ -145,6 +145,12 @@ card cut4; R0=0
 slot cut4 trial b; printf 'banana_trial=b\nbanana_from=a\nbanana_tries=1x\n' > "$OUT/cut4/boot/banana-trial"
 boot cut4 never
 check "cut4: a damaged count: '$(trial cut4)'" '[ "$(trial cut4)" = "banana_trial=b banana_from=a banana_tries=1 " ]'
+# ...a count of more digits than the shell's numbers hold: the same (it ended slot boot before the watcher: never kept,
+# never gone back from)
+card cut6; R0=0
+slot cut6 trial b; printf 'banana_trial=b\nbanana_from=a\nbanana_tries=99999999999999999999\n' > "$OUT/cut6/boot/banana-trial"
+boot cut6 never
+check "cut6: a count too long: '$(trial cut6)', restarts '$(reboots cut6)', $(cat "$OUT/cut6/out")" '[ "$(trial cut6)" = "banana_trial=b banana_from=a banana_tries=1 " ] && [ "$(reboots cut6)" = "timeout " ]'
 # ...on the Thor, after the device tree and BLS entry were switched to b but before extlinux.conf: whichever the
 # bootloader reads, the card is whole again after the next boot (OpenABL reading extlinux.conf: slot a, all a's)
 card cut5 thor; R0=0
@@ -193,12 +199,19 @@ slot hand trial c; check "hand: trial c accepted" '[ "$(dflt hand)" = b ] && gre
 
 # 9. update apply end to end (as ui/tests/update-apply.sh's card), then the boots: a good package kept, a power cut
 # while writing leaving no trial, and an apply from a slot still on trial (over SSH, before its menu) keeping it first
-card app; C=$OUT/app; R0=0
-mkdir -p "$C/dev" "$C/sys/class/block/mmcblk0p2" "$C/sys/class/block/mmcblk0p3" "$C/data/banana/updates"
-for p in 2 3; do head -c $((24 * 1048576)) /dev/zero > "$C/dev/mmcblk0p$p"; echo $((24 * 2048)) > "$C/sys/class/block/mmcblk0p$p/size"; done
-REALDD=$(command -v dd)
-printf '#!/bin/sh\nif [ -n "$DD_FAIL" ]; then for a in "$@"; do [ "$a" = seek=1 ] && exit 1; done; fi\nexec %s "$@"\n' "$REALDD" > "$C/bin/dd"; chmod +x "$C/bin/dd"
-sed -e "s#/boot/#$C/boot/#g; s#/proc/sys/vm/drop_caches#/dev/null#; s#/sys/class/block/#$C/sys/class/block/#; s#\[ -b \"\$PART\" \]#[ -f \"\$PART\" ]#" "$UPD" > "$C/update"
+# appcard <case>: a card as above with its root partitions as files, update beside it (C is that card). A dd that
+# fails at the second 16 MB piece when DD_FAIL is set; a cp that fails on a target matching CP_FAIL
+REALDD=$(command -v dd); REALCP=$(command -v cp)
+appcard() {
+    card "$1"; C=$OUT/$1; R0=0
+    mkdir -p "$C/dev" "$C/sys/class/block/mmcblk0p2" "$C/sys/class/block/mmcblk0p3" "$C/data/banana/updates"
+    for p in 2 3; do head -c $((24 * 1048576)) /dev/zero > "$C/dev/mmcblk0p$p"; echo $((24 * 2048)) > "$C/sys/class/block/mmcblk0p$p/size"; done
+    printf '#!/bin/sh\nif [ -n "$DD_FAIL" ]; then for a in "$@"; do [ "$a" = seek=1 ] && exit 1; done; fi\nexec %s "$@"\n' "$REALDD" > "$C/bin/dd"
+    printf '#!/bin/sh\nif [ -n "$CP_FAIL" ]; then case "$2" in *"$CP_FAIL"*) exit 1 ;; esac; fi\nexec %s "$@"\n' "$REALCP" > "$C/bin/cp"
+    chmod +x "$C/bin/dd" "$C/bin/cp"
+    sed -e "s#/boot/#$C/boot/#g; s#/proc/sys/vm/drop_caches#/dev/null#; s#/sys/class/block/#$C/sys/class/block/#; s#\[ -b \"\$PART\" \]#[ -f \"\$PART\" ]#" "$UPD" > "$C/update"
+}
+appcard app
 pkg() {
     d=$C/pkgsrc; rm -rf "$d"; U=banana-rgds-plus-$1.update; mkdir -p "$d/$U"
     echo "kernel-$1" > "$d/$U/Image"; echo "dtb-$1" > "$d/$U/rk3568-anbernic-rg-ds-plus.dtb"
@@ -221,6 +234,32 @@ P2=$(pkg 0.5.4 y)
 upd apply "$P2"; rc=$?; check "app: apply from a slot on trial failed: $(cat "$C/out")" '[ $rc = 0 ]'
 check "app: apply from b on trial: '$(trial app)', default $(dflt app)" '[ "$(trial app)" = "banana_trial=a banana_from=b banana_tries=0 " ] && [ "$(dflt app)" = a ]'
 check "app: updates.log doesn't say b was kept" 'grep -q "slot b (0.5.3) confirmed" "$C/data/banana/logs/updates.log"'
+
+# 9b. an apply cut off between the device tree and the kernel: the other slot holds no kernel (Previous version, update
+# switch and a rollback can't pick it), never the new kernel beside the release before's device tree
+appcard ord
+P=$(pkg 0.5.3 x)
+CP_FAIL=.dtb.new upd apply "$P"; rc=$?
+check "ord: an apply cut off at the device tree reported success" '[ $rc != 0 ]'
+check "ord: slot b kept a kernel ($(cat "$C/boot/b/Image" 2>/dev/null)) beside device tree $(cat "$C/boot/b/rk3568-anbernic-rg-ds-plus.dtb")" '[ ! -e "$C/boot/b/Image" ]'
+upd switch b; rc=$?
+check "ord: Previous version went to the half-written slot" '[ $rc != 0 ] && [ "$(dflt ord)" = a ] && [ ! -e "$C/boot/banana-trial" ]'
+CP_FAIL=Image.new upd apply "$P"; rc=$?
+check "ord: an apply cut off at the kernel left one: rc $rc" '[ $rc != 0 ] && [ ! -e "$C/boot/b/Image" ] && [ ! -e "$C/boot/b/Image.new" ]'
+upd apply "$P"; rc=$?
+check "ord: the apply after: $(cat "$C/out")" '[ $rc = 0 ] && [ "$(cat "$C/boot/b/Image")$(cat "$C/boot/b/rk3568-anbernic-rg-ds-plus.dtb")$(cat "$C/boot/b/VERSION")" = kernel-0.5.3dtb-0.5.30.5.3 ]'
+
+# 9c. update's own /boot writes wait for the boot lock (/run/banana/boot-rw.lock: banana-slot's and the panel tuner's):
+# a remount,rw while someone else holds it is noted by this card's mount
+appcard lk
+printf '#!/bin/sh\ncase "$*" in *remount,rw*) [ -e %s/released ] || echo "$*" >> %s/unlocked ;; esac\nexit 0\n' "$C" "$C" > "$C/bin/mount"
+P=$(pkg 0.5.3 x)
+( flock 9; : > "$C/held"; sleep 2; : > "$C/released" ) 9> "$C/run/boot-rw.lock" &
+i=0; while [ $i -lt 50 ] && [ ! -e "$C/held" ]; do sleep 0.1; i=$((i + 1)); done
+upd apply "$P"; rc=$?
+check "lk: apply failed: $(cat "$C/out")" '[ $rc = 0 ] && [ "$(trial lk)" = "banana_trial=b banana_from=a banana_tries=0 " ]'
+check "lk: /boot made writable under another's lock: $(cat "$C/unlocked" 2>/dev/null | tr '\n' '|')" '[ -e "$C/held" ] && [ ! -e "$C/unlocked" ]'
+wait
 
 # 10. a download cancelled while it fetches the release's SHA256SUMS (a slow server): it says cancelled at once, and
 # leaves no pid behind (SYS-11)
@@ -257,5 +296,5 @@ else
     echo "slot-test: no python3 or curl: the cancel case skipped"
 fi
 
-if [ $fails = 0 ]; then echo "slot-test: all $n passed ($SH)"; else echo "slot-test: $fails failed, $n passed ($SH)"; fi
+if [ $fails = 0 ]; then echo "slot-test: all $n passed ($SH)"; else echo "slot-test: $fails failed, $n passed ($SH; the cards in $OUT)"; fi
 exit $((fails > 0))

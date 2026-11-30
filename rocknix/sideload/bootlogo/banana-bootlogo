@@ -1,0 +1,101 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The ROCKNIX boot logo off the Thor's boot, on ROCKNIX's boot partition (/flash), with a backup and an undo
+# (rocknix/sideload/bootlogo/README.md). Three files are ADDED; ROCKNIX's own files are never changed:
+#   /flash/banana/nologo.cpio          the stand-in for rocknix-splash (make-cpio.sh)
+#   /flash/loader/entries/banana.conf  ROCKNIX's entry (rocknix.conf) as it is now, plus "initrd /banana/nologo.cpio"
+#   /flash/loader/loader.conf          "default banana*": OpenABL starts that entry first
+# ROCKNIX's rocknix.conf stays as it is: it boots exactly as before. If banana.conf's initrd can't be read, OpenABL
+# skips the entry and starts rocknix.conf by itself; if the boot goes wrong later, hold Volume Down at power-on and
+# pick "ROCKNIX" under Boot entries in OpenABL's menu.
+#   banana-bootlogo status
+#   banana-bootlogo install <nologo.cpio> <its md5>
+#   banana-bootlogo uninstall
+# install takes a copy of /flash/loader first (/storage/.banana/bak/bootlogo-<time>/). Each file is written under a
+# .new name, its md5 compared, then renamed; /flash is mounted read-write only for that and read-only again after.
+# FLASH (default /flash), BAK (default /storage/.banana/bak) and BOOTLOGO_NO_REMOUNT=1 are for the tests.
+F=${FLASH:-/flash}
+BAK=${BAK:-/storage/.banana/bak}
+E=$F/loader/entries
+MARK='# banana-bootlogo'
+die() { echo "banana-bootlogo: $*" >&2; exit 1; }
+md5() { md5sum "$1" | cut -d' ' -f1; }
+rw() { [ "${BOOTLOGO_NO_REMOUNT:-}" = 1 ] || mount -o remount,rw "$F" || die "can't mount $F read-write"; }
+ro() { sync; [ "${BOOTLOGO_NO_REMOUNT:-}" = 1 ] || mount -o remount,ro "$F" || echo "banana-bootlogo: $F is still read-write" >&2; }
+# put <src> <dest>: <dest>.new, md5 checked, renamed
+put() {
+    cat "$1" > "$2.new" || return 1
+    [ "$(md5 "$1")" = "$(md5 "$2.new")" ] || { rm -f "$2.new"; return 1; }
+    mv -f "$2.new" "$2"
+}
+# the entry: rocknix.conf's lines, our title, the initrd after "linux"
+entry() {
+    echo "$MARK: made from rocknix.conf (version $(sed -n 's/^version[[:space:]]*//p' "$E/rocknix.conf"))"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in
+            title*) echo "title      BananaOS" ;;
+            linux*) echo "$line"; echo "initrd     /banana/nologo.cpio" ;;
+            initrd*) ;;
+            *) echo "$line" ;;
+        esac
+    done < "$E/rocknix.conf"
+}
+status() {
+    if [ -f "$E/banana.conf" ]; then
+        echo "entry: $E/banana.conf"
+        if [ -f "$F/banana/nologo.cpio" ]; then echo "cpio: md5 $(md5 "$F/banana/nologo.cpio")"; else echo "cpio: MISSING (OpenABL skips the entry)"; fi
+        T=$(mktemp)
+        entry > "$T"
+        if cmp -s "$T" "$E/banana.conf"; then echo "options: the same as rocknix.conf"
+        else echo "options: rocknix.conf has changed since install (a ROCKNIX update?): run install again"; fi
+        rm -f "$T"
+    else
+        echo "entry: none (ROCKNIX's logo shows)"
+    fi
+    if [ -f "$F/loader/loader.conf" ]; then echo "loader.conf: $(grep -v '^#' "$F/loader/loader.conf" | tr '\n' ' ')"; fi
+    dmesg 2>/dev/null | grep 'banana-bootlogo:' | tail -1
+}
+install() {
+    C=${1:?usage: banana-bootlogo install <nologo.cpio> <md5>}
+    want=${2:?usage: banana-bootlogo install <nologo.cpio> <md5>}
+    [ -f "$C" ] || die "no $C"
+    [ "$(md5 "$C")" = "$want" ] || die "$C: md5 $(md5 "$C"), not $want"
+    [ -f "$E/rocknix.conf" ] || die "no $E/rocknix.conf: not ROCKNIX's boot partition"
+    grep -q '^linux[[:space:]]' "$E/rocknix.conf" || die "rocknix.conf has no linux line"
+    grep -q '^initrd[[:space:]]' "$E/rocknix.conf" && die "rocknix.conf has an initrd of its own: not the layout this was made for"
+    if [ -f "$F/loader/loader.conf" ] && ! grep -q "^$MARK" "$F/loader/loader.conf"; then
+        die "$F/loader/loader.conf is someone else's: left alone"
+    fi
+    T=$(mktemp -d)
+    entry > "$T/banana.conf"
+    { echo "$MARK"; echo "default banana*"; } > "$T/loader.conf"
+    grep -q '^initrd     /banana/nologo.cpio$' "$T/banana.conf" || die "the entry came out without its initrd"
+    B=$BAK/bootlogo-$(date +%Y%m%d-%H%M%S)
+    mkdir -p "$B" && cp -a "$F/loader" "$B/" || die "can't back up $F/loader to $B"
+    echo "backup: $B"
+    rw
+    rc=0
+    mkdir -p "$F/banana" && put "$C" "$F/banana/nologo.cpio" || rc=1
+    [ $rc = 0 ] && { put "$T/banana.conf" "$E/banana.conf" || rc=1; }
+    [ $rc = 0 ] && { put "$T/loader.conf" "$F/loader/loader.conf" || rc=1; }
+    ro
+    rm -rf "$T"
+    [ $rc = 0 ] || die "a write failed: run uninstall, then check $F against $B"
+    [ "$(md5 "$F/banana/nologo.cpio")" = "$want" ] || die "read back: the cpio's md5 differs"
+    echo "installed: OpenABL starts banana.conf from the next boot; rocknix.conf is unchanged"
+}
+uninstall() {
+    rw
+    rm -f "$E/banana.conf" "$E/banana.conf.new" "$F/banana/nologo.cpio" "$F/banana/nologo.cpio.new"
+    rmdir "$F/banana" 2>/dev/null
+    if [ -f "$F/loader/loader.conf" ] && grep -q "^$MARK" "$F/loader/loader.conf"; then rm -f "$F/loader/loader.conf"; fi
+    rm -f "$F/loader/loader.conf.new"
+    ro
+    echo "uninstalled: OpenABL starts rocknix.conf (ROCKNIX's logo is back from the next boot)"
+}
+case ${1:-} in
+    status) status ;;
+    install) shift; install "$@" ;;
+    uninstall) uninstall ;;
+    *) echo "usage: banana-bootlogo status | install <nologo.cpio> <md5> | uninstall" >&2; exit 2 ;;
+esac

@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# BananaOS's stand-in for ROCKNIX's /usr/bin/rocknix-splash, the program in ROCKNIX's initramfs that draws the ROCKNIX
+# wordmark on /dev/fb0 at every boot (on the AYN Thor: msm's fbdev framebuffer, already up when /init starts, shown
+# on the top panel until banana-bootsplash takes over at about 2.6 s). It goes in a small
+# cpio that the boot entry banana.conf loads after the kernel's own initramfs (rocknix/sideload/bootlogo/README.md):
+# the kernel unpacks that cpio over the built-in one, so this file replaces the program for that entry only.
+# BANANA_TOP is set by make-cpio.sh when it builds the cpio:
+#   keep   nothing is drawn: fb0 stays as the kernel left it (black: the console is on tty3, logo.nologo)
+#   black  fb0 is cleared to black as well, in case anything else drew on it first
+# Runs as part of PID 1's boot script (ROCKNIX's init calls it and doesn't check how it ends): it must never fail
+# loudly or wait.
+BANANA_TOP=keep
+if [ "$BANANA_TOP" = black ] && [ -w /dev/fb0 ]; then
+    /usr/bin/busybox cat /dev/zero > /dev/fb0 2>/dev/null  # (the initramfs has no cat link, only busybox)
+fi
+echo "banana-bootlogo: ROCKNIX's boot logo skipped (top: $BANANA_TOP)" > /dev/kmsg 2>/dev/null
+exit 0

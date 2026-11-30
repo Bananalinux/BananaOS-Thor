@@ -231,8 +231,7 @@
       "type": "group", "w": "=CS * p", "h": "=CS * p",
       "children": [
         { "type": "rect", "radius": "=20 * p", "border": "=3 * p", "borderColor": "=alpha(lighten(item.color, 0.25), sel ? 1 : 0.75)",
-          "gradient": { "angle": 180, "stops": [ "=mix(bg, item.color, 0.2)", "=mix(bg, item.color, 0.06)" ] },
-          "shadow": { "blur": "=14 * p", "color": "=alpha(item.color, sel ? 0 : 0.28)" } },
+          "gradient": { "angle": 180, "stops": [ "=mix(bg, item.color, 0.2)", "=mix(bg, item.color, 0.06)" ] } },
         { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center", "w": "=CS * 0.44 * p", "h": "=CS * 0.44 * p",
           "opacity": "=1 - 0.4 * idle" },
         { "type": "text", "x": "=8 * p", "w": "=(CS - 16) * p", "y": "=CS * 0.72 * p", "h": "=48 * p", "align": "center", "valign": "middle", "ellipsis": false,
@@ -280,8 +279,7 @@
         { "type": "rect", "gradient": { "angle": 90, "stops": [ "=alpha(bg, 0.8)", "=alpha(bg, 0.35) + ' 55%'", "=alpha(bg, 0)" ] } },
         { "type": "group", "opacity": "=in * dimK", "x": "=idx * p", "y": "=(16 * (1 - in) + idy) * p", "children": [
           // the system's pixel icon, large, on a glow of its colour
-          { "type": "rect", "x": "=(DW - (wide ? 470 : 330)) * p", "y": "=(wide ? 540 : 420) * p", "w": 1, "h": 1, "anchor": "center",
-            "shadow": { "blur": "=180 * p", "spread": "=(wide ? 140 : 100) * p", "color": "=alpha(sys.color, 0.55)" } },
+          // (no blurred glow behind it: a 180 dp blur redrawn on every move cost 20+ ms a frame; the backdrop's colour does it)
           { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "=(DW - (wide ? 470 : 330)) * p", "y": "=(wide ? 540 : 420) * p",
             "w": "=(wide ? 448 : 320) * p", "h": "=(wide ? 448 : 320) * p", "anchor": "center" },
           { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * p",

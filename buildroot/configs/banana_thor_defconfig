@@ -111,11 +111,15 @@ BR2_PACKAGE_LIBDRM=y
 # bring-up: modetest (the connectors, their modes and panel orientation; usr/libexec/banana/hw-probe runs it)
 BR2_PACKAGE_LIBDRM_INSTALL_TESTS=y
 # the GPU: Buildroot's Mesa with freedreno for the Adreno 740 (no LLVM): GLES, and Vulkan through Turnip (the option
-# and Mesa 26.2.6 come from buildroot/buildroot-patches, applied by the Makefile, as Banana Pocket has them)
+# and Mesa 26.2.8 come from buildroot/buildroot-patches, applied by the Makefile, as Banana Pocket has them;
+# docs/review/19-gpu-stack.md)
 BR2_PACKAGE_MESA3D=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_FREEDRENO=y
 BR2_PACKAGE_MESA3D_VULKAN_DRIVER_FREEDRENO=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
+# a cap on the shader cache on the card, and Mesa's Vulkan overlay layer (fps and frame times, for measuring)
+BR2_PACKAGE_MESA3D_SHADER_CACHE_MAX_SIZE="512M"
+BR2_PACKAGE_MESA3D_VULKAN_LAYER_OVERLAY=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
 BR2_PACKAGE_MESA3D_GBM=y
 BR2_PACKAGE_SDL2=y

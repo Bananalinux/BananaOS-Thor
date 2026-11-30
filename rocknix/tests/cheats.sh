@@ -293,5 +293,18 @@ grep -qx 'loaded=7' "$T/during" || bad "prepare didn't run before the game: $(tr
 [ -f "$OWN" ] || bad "run-rocknix: no game-specific copy"
 [ ! -e "$T/run/game-emu" ] || bad "game-emu left after the game"
 
+# 10. the AzaharPlus pieces for the coordinator's kit (rocknix/azaharplus-cheats): the build.sh change applies to the kit
+# as it is here, and its cheats-builtin.py takes the list out of a made-up gateway_cheat.cpp (a C string, escapes in it)
+K="$T/kit"; mkdir -p "$K/rocknix/azaharplus" "$T/azsrc/src/core/cheats"
+cp "$HERE/azaharplus/build.sh" "$K/rocknix/azaharplus/"
+(cd "$K" && patch -s -p1 < "$HERE/azaharplus-cheats/bundle-cheats-builtin.diff") || bad "bundle-cheats-builtin.diff doesn't apply"
+grep -q 'cheats-builtin.py" "$SRC" "$BUNDLE/share/cheats-builtin.json"' "$K/rocknix/azaharplus/build.sh" || bad "build.sh: no cheats-builtin step"
+printf '%s\n' 'static nlohmann::json cheats_json = nlohmann::json::parse("{\"000400000011C500\": [[\"No \\\"outlines\\\"\", [\"00379EB4 00000000\"], []]], "' \
+    '    "\"0004000000055D00\": [[\"Money\", [\"1006F198 0000270F\"], [\"Shops\"]]]}");' > "$T/azsrc/src/core/cheats/gateway_cheat.cpp"
+python3 -I "$K/rocknix/azaharplus/cheats-builtin.py" "$T/azsrc" "$T/cb.json" >/dev/null || bad "cheats-builtin.py failed"
+eq "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["000400000011C500"][0][0], d["0004000000055D00"][0][2][0])' "$T/cb.json")" \
+    'No "outlines" Shops' "the built-in list taken out"
+grep -q '^Subject: \[PATCH 8/8\] qt: SIGUSR2' "$HERE"/azaharplus-cheats/0008-*.patch || bad "no patch 0008"
+
 [ $fail = 0 ] && echo "rocknix cheats: ok"
 exit $fail

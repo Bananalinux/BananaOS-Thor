@@ -192,6 +192,8 @@ namespace banana
 			qRows.push_back(-1);
 			// (a 3DS game in AzaharPlus: its screen's rows, changed while it plays - settings_azahar.cpp; -10)
 			if (azaharTile()) qRows.push_back(-10);
+			// (its cheats: settings_cheats.cpp; -11. The in-game menu's Cheats tab replaces it over a game)
+			if (cheatsTile()) qRows.push_back(-11);
 			qPerf = 0;
 			const std::string pf = gamePerf(gRomFile);
 			for (int i = 1; i < 5; i++) if (pf == QUICK_PERF_VALUES[i]) qPerf = i;
@@ -262,6 +264,7 @@ namespace banana
 		{
 			if (q == -9) { r += " screenshot"; continue; }
 			if (q == -10) { r += " azscreen"; continue; }
+			if (q == -11) { r += " cheats"; continue; }
 			if (q == -6) { r += " profile"; continue; }	// (stream B)
 			if (q == -8) { const std::string v = perGame("per-game-refresh.conf", gRomFile); r += " refresh=" + (v.empty() ? std::string("system") : v); continue; }
 			if (q == -7) { r += " bottom_screen=" + getConfValue(data + "/settings.conf", "bottom_in_games." + qBottomSys, "auto"); continue; }
@@ -291,6 +294,7 @@ namespace banana
 		if (q == -9) { close(); if (screenshot) screenshot(); return CLOSED; }
 		if (q == -6) { openGameProfile(gRomPath, gStateName); return MOVED; }	// (stream B: the game's profile)
 		if (q == -10) { openAzScreen(); return MOVED; }	// (the running AzaharPlus game's 3DS screen)
+		if (q == -11) { openCheats(gRomPath, gRxSystem, "", ""); return MOVED; }	// (the running game's cheats)
 		if (q == -8)
 		{
 			// the system's (nothing kept), 60, 120 in turn, for this game: from its next start
@@ -578,6 +582,7 @@ namespace banana
 			if (q == -9) { label = "Screenshot"; value = ""; } else
 			if (q == -6) { label = "Game profile"; value = "Fan, lights, screens"; } else	// (stream B)
 			if (q == -10) { label = "3DS screen"; value = "Layout, resolution"; } else
+			if (q == -11) { label = "Cheats"; value = "This game's"; } else
 			if (q == -2) { label = "Quit game"; value = ""; }
 			else if (q == -3) { label = "Power off"; value = armed == QUICK_POWER_ARMED ? "Press again" : ""; }
 			else if (q == -4) { label = "Screenshot"; value = ""; }
@@ -599,7 +604,7 @@ namespace banana
 				// percentage after it, a choice as the list's value between chevrons
 				Item tmp;
 				const Item& it = q < 0 ? tmp : items[q];
-				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : q == -5 ? "running" : q == -9 ? "screenshot" : q == -6 || q == -10 ? "sliders" : q == -7 ? "bottom_screen" : q == -8 ? "refresh" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
+				if (q < 0) { tmp.key = q == -2 ? "quit" : q == -3 ? "poweroff" : q == -4 ? "screenshot" : q == -5 ? "running" : q == -9 ? "screenshot" : q == -6 || q == -10 || q == -11 ? "sliders" : q == -7 ? "bottom_screen" : q == -8 ? "refresh" : "perf"; tmp.kind = Item::ACTION; tmp.names = { value }; tmp.values = { value }; }
 				tmp.label = label;
 				Item shown = it;
 				shown.label = label;
@@ -759,6 +764,7 @@ namespace banana
 			if (q == -9) { label = "Screenshot"; value = "Both screens"; g = "save"; lit = false; } else
 			if (q == -6) { label = "Game profile"; value = "This game's"; g = "sliders"; lit = false; } else	// (stream B)
 			if (q == -10) { label = "3DS screen"; value = "Layout, resolution"; g = hasGlyph("gpu", 32) ? "gpu" : "sliders"; lit = false; } else
+			if (q == -11) { label = "Cheats"; value = "This game's"; g = "sliders"; lit = false; } else
 			if (q == -2) { label = "Quit game"; value = "Saves kept"; g = "quit"; lit = true; }	// (thor-oled has quit / power, no poweroff)
 			else if (q == -3)
 			{

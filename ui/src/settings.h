@@ -464,6 +464,7 @@ namespace banana
 			FANCURVE,
 			GAMEPROFILE,
 			AZSCREEN,	// (a running AzaharPlus game's screen rows: settings_azahar.cpp)
+			CHEATS,	// (a game's cheats, before it starts and while it runs: settings_cheats.cpp)
 			// (stream C: its pages, each "NAME,")
 			REMAP,
 			CONTROLS,
@@ -519,6 +520,13 @@ namespace banana
 		void gameRunning(const std::string& rocknixSystem) { gRxSystem = rocknixSystem; }
 		void openAzScreen();	// the running AzaharPlus game's 3DS screen page (the quick menu's tile)
 		std::string azState() const;	// (the tests) its rows: "sel=N for=game|system key=value ... last=..."
+		// a game's cheats (settings_cheats.cpp, banana-cheats): from the in-game menu's Cheats tab (its cheatsOpen hook), the
+		// game page's Cheats row and the quick menu's tile while a game runs. emu/core "": the running game's, else the one
+		// the game starts in. B goes back to the page it was opened from
+		void openCheats(const std::string& romPath, const std::string& rxSystem, const std::string& emu, const std::string& core);
+		std::string cheatsState() const;	// (the tests) "mode=... rows=N on=N sel=N busy=0|1 last=... [only]" or "closed"
+		std::string cheatsCaps(const std::string& romPath, const std::string& rxSystem) const;	// "<mode> <count> <on>"
+		std::string gameCheatsState() const;	// (the tests) the game page's Cheats row: "row=N of=M sel=K value=..." or "none"
 		bool gameProfiles() const;
 		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
 		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
@@ -674,7 +682,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE, PG_CHEATS,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
@@ -704,6 +712,28 @@ namespace banana
 		std::vector<RxRow> azRx;
 		std::string azNote;
 		void azLoad();
+		// the Cheats page (settings_cheats.cpp)
+		struct ChRow { int id = 0; std::string section, name; bool on = false; };
+		struct ChJob;	// a change being given to the running game (RetroArch's walk takes a while): on a thread
+		Page chBack = LIST;
+		std::string chRom, chSystem, chEmu, chCore;
+		std::string chMode, chLabel, chSource, chFile, chWhy, chOffer, chOfferLabel, chNote;
+		bool chHardcore = false, chRunning = false, chOnly = false, chHardcoreSeen = false;
+		std::vector<ChRow> chRows;
+		int chSel = 0, chTop = 0;
+		std::shared_ptr<ChJob> chJob;
+		void chLoad();
+		std::vector<int> chShown() const;	// chRows' indexes on the page (all, or only those on)
+		void chToggle(int row);
+		void chStart(const std::vector<std::string>& args);
+		bool chPoll();	// a finished change taken in: true
+		int chVisible() const;
+		Result pressCheats(Key k);
+		Result touchCheats(float x, float y);
+		void renderCheats();
+		std::string cheatsValue(const std::string& romPath, const std::string& rxSystem) const;	// the game page row's value
+		std::string pgCheats;	// (the game page's Cheats row: its value as the page opened)
+		bool cheatsTile() const;	// the quick menu's Cheats tile: a game running that has cheats (or another emulator to offer)
 		Result azStep(int d);
 		int azVisible() const;
 		Result pressAzScreen(Key k);

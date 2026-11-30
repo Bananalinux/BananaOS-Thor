@@ -1559,3 +1559,32 @@ settings		Changes show in the game at once.	Muutokset näkyvät pelissä heti.
 settings		Nintendo 3DS	Nintendo 3DS
 settings		The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.	3DS-emulaattori ja sen näytöt kaikille 3DS-peleille: resoluutio ja kahden näytön asettelut. Pelin oma sivu (X kirjastossa) voi asettaa ne sille pelille.
 settings		Every game of this system	Kaikki tämän järjestelmän pelit
+# (the Cheats page below is a machine-translated draft, not HANHITSI's: for them to check)
+settings		This game's	Tämän pelin
+settings		Live	Heti
+settings		On restart	Uudelleenkäynnistyksessä
+settings		Not supported	Ei tuettu
+settings		%1 of %2 on	%1/%2 päällä
+settings		only on	vain päällä olevat
+settings		Applying the change to the game...	Muutosta viedään peliin...
+settings		Hardcore RetroAchievements are on: a cheat pauses them for this game until it starts again. Press A again to turn it on anyway.	RetroAchievementsin hardcore-tila on päällä: huijaus keskeyttää sen tässä pelissä, kunnes peli käynnistetään uudelleen. Paina A uudelleen kytkeäksesi sen silti päälle.
+settings		The save state before the first cheat couldn't be made, so nothing was changed.	Tilatallennusta ennen ensimmäistä huijausta ei voitu tehdä, joten mitään ei muutettu.
+settings		The change couldn't be made.	Muutosta ei voitu tehdä.
+settings		This game's title ID couldn't be read from its file, so its cheats can't be found.	Pelin tunnistetta (title ID) ei voitu lukea sen tiedostosta, joten huijauksia ei löydy.
+settings		This core can't take cheats.	Tämä ydin ei tue huijauksia.
+settings		This emulator can't take cheats from BananaOS.	Tämä emulaattori ei voi ottaa huijauksia BananaOS:stä.
+settings		Press A to play this game with another emulator that can:	Paina A pelataksesi tätä peliä emulaattorilla, joka tukee niitä:
+settings		No cheats for this game on the card. Put a RetroArch .cht file named after the game in roms/cheats/<system>/ (for the 3DS: roms/cheats/<title ID>.txt).	Kortilla ei ole huijauksia tälle pelille. Laita pelin mukaan nimetty RetroArchin .cht-tiedosto kansioon roms/cheats/<järjestelmä>/ (3DS: roms/cheats/<title ID>.txt).
+settings		A change reaches the game at once. The first cheat turned on makes a save state first.	Muutos menee peliin heti. Ensimmäinen päälle kytketty huijaus tekee ensin tilatallennuksen.
+settings		Kept for the game: it starts with the cheats that are on.	Tallennettu pelille: se käynnistyy päällä olevien huijausten kanssa.
+settings		This emulator reads its cheats when a game starts: a change counts from the game's next start.	Tämä emulaattori lukee huijaukset pelin käynnistyessä: muutos tulee voimaan seuraavalla käynnistyksellä.
+settings		Kept: it counts from the game's next start.	Tallennettu: tulee voimaan pelin seuraavalla käynnistyksellä.
+settings		This game now starts in	Tämä peli käynnistyy nyt emulaattorissa
+settings		Takes cheats:	Tukee huijauksia:
+settings		No cheats for this game	Ei huijauksia tälle pelille
+settings		None on	Mikään ei ole päällä
+settings		Applying...	Viedään...
+settings		Use it	Käytä sitä
+settings		None for this game	Ei tälle pelille
+settings		This game's cheats	Tämän pelin huijaukset
+settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	Tämän pelin huijaukset emulaattorissa, jolla se käynnistyy: kortin tietokannan huijaukset tai oma tiedostosi. A avaa listan. Heti: muutos menee käynnissä olevaan peliin heti; Uudelleenkäynnistyksessä: emulaattori lukee ne pelin käynnistyessä.

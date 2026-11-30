@@ -81,7 +81,7 @@ matching has to be loose, as BananaDS's `cheats.cpp` `plain()` already does (USA
   whose `cheats/` is empty. Cheats are `cheats/<16-hex title ID>.txt` in Gateway format with a `*citra_enabled` line
   under each enabled cheat, loaded when the game boots. Patch 0006 already sets a precedent: SIGUSR1 makes it re-read
   `qt-config.ini`. ROCKNIX's Azahar uses `/storage/.config/azahar/cheats` (empty).
-- An orphan: `/storage/roms/cheats/000400000011C500.txt` (a Pokémon Y "No outlines" Gateway code, put there 2026-11-21).
+- An orphan: `/storage/roms/cheats/000400000011C500.txt` (the "No outlines (v.1.0)" code for title 000400000011C500, Pokémon Alpha Sapphire, one of AzaharPlus' built-in cheats; put there 2026-11-21).
   No emulator reads that folder.
 - **PPSSPP** standalone: `EnableCheats = True`. Cheats are `PSP/Cheats/<GAME ID>.ini` (CWCheat, `_C1` = on), and the
   .ini is read when the game starts (from memory of PPSSPP's code: it reloads only on its own "reload" flag; to be

@@ -24,7 +24,7 @@ SRC += src/refresh.cpp
 SRC += src/screens.cpp
 SRC += src/screenrec.cpp
 # (stream B: its sources)
-SRC += src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp src/settings_azahar.cpp
+SRC += src/settings_battery.cpp src/settings_memory.cpp src/settings_fancurve.cpp src/settings_gameprofile.cpp src/settings_azahar.cpp src/settings_cheats.cpp
 # (stream C: its sources)
 SRC += src/settings_controls.cpp
 # (stream D: its sources)

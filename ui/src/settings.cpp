@@ -194,6 +194,12 @@ namespace banana
 		return hh && *hh ? hh : "/usr/libexec/banana/handheld";
 	}
 	static battery::Reading readBattery() { return battery::parse(capture({ handheldTool(), "battery" })); }
+	// usr/libexec/banana/banana-cheats (BANANA_CHEATS: the tests' stand-in): the game page's Cheats row when it is there
+	static std::string chToolPath()
+	{
+		const char* c = getenv("BANANA_CHEATS");
+		return c && *c ? c : "/usr/libexec/banana/banana-cheats";
+	}
 	static std::string rocknixOptions()
 	{
 		const char* o = getenv("BANANA_ROCKNIX_OPTIONS");	// (a stand-in for the tests)
@@ -2472,6 +2478,7 @@ namespace banana
 		if (page == FANCURVE) return pressFanCurve(k);
 		if (page == GAMEPROFILE) return pressGameProfile(k);
 		if (page == AZSCREEN) return pressAzScreen(k);
+		if (page == CHEATS) return pressCheats(k);
 		if (page == BATTERY) return pressBattery(k);
 		// (stream C: its pages' buttons)
 		if (page == REMAP) return pressRemap(k);
@@ -2685,6 +2692,7 @@ namespace banana
 		if (page == FANCURVE) return touchFanCurve(cx, cy);	// (stream B: the fan curve's graph and chips)
 		if (page == GAMEPROFILE) return touchGameProfile(cx, cy);	// (stream B: a game's profile)
 		if (page == AZSCREEN) return touchAzScreen(cx, cy);
+		if (page == CHEATS) return touchCheats(cx, cy);
 		if (page == NETWORKS) return touchNetworks(cx, cy);
 		if (page == BLUETOOTH) return touchBluetooth(cx, cy);
 		if (page == KEYBOARD) return touchKeyboard(cx, cy);
@@ -3441,6 +3449,7 @@ namespace banana
 	bool Settings::animating() const
 	{
 		if (mOpen && mqMoving) return true;	// a marquee scrolling
+		if (mOpen && page == CHEATS && chJob) return true;	// a cheat on its way to the game (settings_cheats.cpp)
 		if (mOpen && page == SETUP && now - wAnimT0 < 430) return true;	// a slide of the setup arriving
 		if (!mOpen || page != LIST) return false;
 		if (inGroups) return aCol != gsel % 3 || aRow != gsel / 3;
@@ -3718,6 +3727,7 @@ namespace banana
 		if (page == FANCURVE) { renderFanCurve(); return; }
 		if (page == GAMEPROFILE) { renderGameProfile(); return; }
 		if (page == AZSCREEN) { renderAzScreen(); return; }
+		if (page == CHEATS) { renderCheats(); return; }
 		if (page == BATTERY) { renderBattery(); return; }
 		// (stream C: its pages drawn)
 		if (page == REMAP) { renderRemap(); return; }
@@ -7052,6 +7062,13 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (int i = 1; i < 5; i++) if (r == GAME_RES_VALUES[i]) pgRes = i;
 			for (int i = 1; i < 5; i++) if (m == GAME_MIC_VALUES[i]) pgMic = i;
 		}
+		// a ROCKNIX game: its cheats (settings_cheats.cpp; the in-game menu's Cheats tab is the same page)
+		pgCheats.clear();
+		if (!rocknixSystem.empty() && !path.empty() && access(chToolPath().c_str(), X_OK) == 0)
+		{
+			pgRows.push_back(PG_CHEATS);
+			pgCheats = cheatsValue(path, rocknixSystem);
+		}
 		// every game: its performance mode
 		pgRows.push_back(PG_PERF);
 		if (gameProfiles()) pgRows.push_back(PG_PROFILE);	// (stream B: Game profile, its own page)
@@ -7177,6 +7194,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (!n) { if (k == Key::B || k == Key::A) { close(); return CLOSED; } return NONE; }
 		PgRow row = pgRows[std::min(pgRow, n - 1)];
 		if (row == PG_PROFILE && (k == Key::A || k == Key::LEFT || k == Key::RIGHT)) { openGameProfile(pgPath, pgTitle); return MOVED; }	// (stream B)
+		if (row == PG_CHEATS && (k == Key::A || k == Key::LEFT || k == Key::RIGHT)) { openCheats(pgPath, pgRxSystem, "", ""); return MOVED; }
 		switch (k)
 		{
 		case Key::UP: case Key::DOWN:
@@ -7198,6 +7216,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 					r.at = (r.at + d + nv) % nv;
 					setRx(r);
 					if (r.key != "emulator") return MOVED;
+					if (!pgCheats.empty()) pgCheats = cheatsValue(pgPath, pgRxSystem);	// (another emulator: its cheats)
 				}
 				// another emulator, or the other level: its rows (another emulator has other options)
 				loadRx();
@@ -7281,7 +7300,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			float ry = 82 + (r - pgTop) * 64;
 			if (downY < ry || downY > ry + 56) continue;
 			if (r != pgRow) { pgRow = r; return MOVED; }
-			if (pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_DELETE || pgRows[r] == PG_ACH) return pressGame(Key::A);	// a tap again: the keyboard (Delete: its two steps; Achievements: the list)
+			if (pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_DELETE || pgRows[r] == PG_ACH || pgRows[r] == PG_CHEATS) return pressGame(Key::A);	// a tap again: the keyboard (Delete: its two steps; Achievements: the list)
 			return pressGame(downX < 320 ? Key::LEFT : Key::RIGHT);	// the value's left or right half steps it
 		}
 		return NONE;
@@ -7292,6 +7311,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	std::string Settings::gameHelpOf(int row)
 	{
 		const bool plus = board_() == "rgds-plus";
+		if (row == PG_CHEATS)
+			return "This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens "
+				   "the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.";
 		if (row == PG_PROFILE) return "The fan, the stick lights, the screens' brightness and the top screen's refresh for this game alone, in force while it plays (stream B: settings_gameprofile.cpp).";
 		if (row == PG_SCOPE)
 			return "Whether the rows below are this game's own, or every game's of its system (a game's own wins over its "
@@ -7384,9 +7406,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (g.state == RaGame::WORKING) achValue = "Looking it up...";
 			else if (g.state == RaGame::NO_SET) achValue = g.offline ? "No connection" : "None for this game";
 		}
-		auto label = [&](PgRow r) { return r == PG_ACH ? "Achievements" : r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
+		auto label = [&](PgRow r) { return r == PG_ACH ? "Achievements" : r == PG_CHEATS ? "Cheats" : r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
 			: r == PG_PERF ? "Performance" : r == PG_NAME ? "Name" : r == PG_SORT ? "Sort title" : r == PG_DELETE ? "Delete game..." : "Box art"; };
-		auto value = [&](PgRow r) { return r == PG_ACH ? achValue : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
+		auto value = [&](PgRow r) { return r == PG_ACH ? achValue : r == PG_CHEATS ? pgCheats : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
 			: r >= PG_RX ? pgRx[r - PG_RX].names[pgRx[r - PG_RX].at] : r == PG_EMU ? emuValue : r == PG_SHADER ? shValue : r == PG_3D ? v3d : r == PG_RES ? vres : r == PG_MIC ? vmic : r == PG_TIMING ? vtiming : r == PG_CPU ? vcpu
 			: r == PG_PERF ? vperf : r == PG_NAME ? nameValue : r == PG_SORT ? sortValue
 			: r == PG_DELETE ? std::string(pgDelArmed ? (pgDelAll ? "A again: the game, saves and art" : "A again: the game (saves kept)") : pgDelAll ? "With its saves, states and art" : "Keep its saves and art")
@@ -7403,7 +7425,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (auto& ch : rxHead) ch = (char)tolower((unsigned char)ch);
 			rxHead = (pgRxWhole ? "Its system's " : "This game's ") + rxHead;
 		}
-		text(row >= PG_RX ? rxHead.c_str() : row == PG_ACH ? "This game's achievements" : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
+		text(row >= PG_RX ? rxHead.c_str() : row == PG_ACH ? "This game's achievements" : row == PG_CHEATS ? "This game's cheats" : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
 			true, 17, 170, HEAD_SECTION_Y, p.muted, true, 1.4f);
 		{ AsNamed named(*this); textFit(pgTitle, true, 30, 170, HEAD_LABEL_Y, 420, p.ink, true); }
 		textFit(value(row), true, 22, 170, HEAD_VALUE_Y, 420, row == PG_DELETE && pgDelArmed ? Color::hex(0xff8a96) : p.accent, true);
@@ -7422,7 +7444,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			box(on ? "pick" : "slot", on, 18, y, 604, 56);
 			Color c = on ? p.onPick : p.muted;
 			text(label(pgRows[r]), true, 20, 38, y + 16, c);
-			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || (pgRows[r] == PG_DELETE && pgDelArmed);
+			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || pgRows[r] == PG_CHEATS || (pgRows[r] == PG_DELETE && pgDelArmed);
 			std::string v = fit(value(pgRows[r]), true, 19, typed ? 400 : 380);
 			float vw = text(v, true, 19, 0, 0, p.ink, false, 0, true);
 			if (typed) { text(v, true, 19, 586 - vw, y + 17, c); continue; }
@@ -7432,7 +7454,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		float bw = faceWidth("B", "Back");
 		face("B", "Back", 18, bw);
-		const char* act = row == PG_ACH ? "Open" : row == PG_NAME || row == PG_SORT ? "Type" : row == PG_ART ? "Find" : row == PG_DELETE ? (pgDelArmed ? "Delete" : "Delete...") : "Done";
+		const char* act = row == PG_ACH || row == PG_CHEATS ? "Open" : row == PG_NAME || row == PG_SORT ? "Type" : row == PG_ART ? "Find" : row == PG_DELETE ? (pgDelArmed ? "Delete" : "Delete...") : "Done";
 		float aw = faceWidth("A", act);
 		face("A", act, 622 - aw, aw);
 		be->endScreen();

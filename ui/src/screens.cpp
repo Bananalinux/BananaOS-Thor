@@ -107,7 +107,7 @@ namespace banana
 		for (int r = 0; r < (int)qRows.size(); r++)
 		{
 			const int q = qRows[r];
-			const std::string n = q == -9 || q == -4 ? "screenshot" : q == -7 ? "bottom_screen" : q == -8 ? "refresh" : q == -2 ? "quit" : q == -3 ? "power" : q == -5 ? "running" : q == -6 ? "profile" : q == -10 ? "azscreen" : q < 0 ? "perf"
+			const std::string n = q == -9 || q == -4 ? "screenshot" : q == -7 ? "bottom_screen" : q == -8 ? "refresh" : q == -2 ? "quit" : q == -3 ? "power" : q == -5 ? "running" : q == -6 ? "profile" : q == -10 ? "azscreen" : q == -11 ? "cheats" : q < 0 ? "perf"
 				: items[q].key.empty() ? "volume" : items[q].key;
 			if (n == name) { qSel = r; return true; }
 		}

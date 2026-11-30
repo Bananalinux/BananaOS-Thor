@@ -1550,3 +1550,32 @@ settings		Changes show in the game at once.	Изменения сразу вид
 settings		Nintendo 3DS	Nintendo 3DS
 settings		The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.	Эмулятор 3DS и его экраны для всех игр 3DS: разрешение и расположение двух экранов. Собственная страница игры (X в библиотеке) может задать их для этой игры.
 settings		Every game of this system	Все игры этой системы
+# (the Cheats page below is a machine-translated draft, not Vladislav (LVD), Ruslan (Nestrahoff)'s: for them to check)
+settings		This game's	Этой игры
+settings		Live	Сразу
+settings		On restart	После перезапуска
+settings		Not supported	Не поддерживается
+settings		%1 of %2 on	Включено %1 из %2
+settings		only on	только включённые
+settings		Applying the change to the game...	Изменение передаётся в игру...
+settings		Hardcore RetroAchievements are on: a cheat pauses them for this game until it starts again. Press A again to turn it on anyway.	Включён хардкорный режим RetroAchievements: чит приостановит его для этой игры до её перезапуска. Нажмите A ещё раз, чтобы всё равно включить.
+settings		The save state before the first cheat couldn't be made, so nothing was changed.	Не удалось создать сохранение состояния перед первым читом, поэтому ничего не изменено.
+settings		The change couldn't be made.	Не удалось внести изменение.
+settings		This game's title ID couldn't be read from its file, so its cheats can't be found.	Не удалось прочитать ID игры из её файла, поэтому читы не найти.
+settings		This core can't take cheats.	Это ядро не поддерживает читы.
+settings		This emulator can't take cheats from BananaOS.	Этот эмулятор не принимает читы из BananaOS.
+settings		Press A to play this game with another emulator that can:	Нажмите A, чтобы играть в эту игру в другом эмуляторе, который умеет:
+settings		No cheats for this game on the card. Put a RetroArch .cht file named after the game in roms/cheats/<system>/ (for the 3DS: roms/cheats/<title ID>.txt).	На карте нет читов для этой игры. Положите файл .cht от RetroArch с именем игры в roms/cheats/<система>/ (для 3DS: roms/cheats/<ID игры>.txt).
+settings		A change reaches the game at once. The first cheat turned on makes a save state first.	Изменение сразу попадает в игру. Перед первым включённым читом создаётся сохранение состояния.
+settings		Kept for the game: it starts with the cheats that are on.	Сохранено для игры: она запустится с включёнными читами.
+settings		This emulator reads its cheats when a game starts: a change counts from the game's next start.	Этот эмулятор читает читы при запуске игры: изменение вступит в силу при следующем запуске.
+settings		Kept: it counts from the game's next start.	Сохранено: вступит в силу при следующем запуске игры.
+settings		This game now starts in	Теперь эта игра запускается в
+settings		Takes cheats:	Поддерживает читы:
+settings		No cheats for this game	Для этой игры нет читов
+settings		None on	Ни один не включён
+settings		Applying...	Применяется...
+settings		Use it	Использовать
+settings		None for this game	Нет для этой игры
+settings		This game's cheats	Читы этой игры
+settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	Читы этой игры в эмуляторе, в котором она запускается: из базы на карте или ваш собственный файл. A открывает список. Сразу: изменение сразу попадает в запущенную игру; После перезапуска: эмулятор читает их при запуске игры.

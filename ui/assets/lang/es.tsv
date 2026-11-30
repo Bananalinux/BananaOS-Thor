@@ -2541,3 +2541,32 @@ settings		Changes show in the game at once.	Los cambios se ven en el juego al in
 settings		Nintendo 3DS	Nintendo 3DS
 settings		The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.	El emulador de 3DS y sus pantallas para todos los juegos de 3DS: resolución y la disposición de las dos pantallas. La página propia de un juego (X en la biblioteca) puede ajustarlas para ese juego.
 settings		Every game of this system	Todos los juegos de este sistema
+# (the Cheats page below is a machine-translated draft, not Pixelado Dev's: for them to check)
+settings		This game's	De este juego
+settings		Live	En directo
+settings		On restart	Al reiniciar
+settings		Not supported	No compatible
+settings		%1 of %2 on	%1 de %2 activos
+settings		only on	solo activos
+settings		Applying the change to the game...	Aplicando el cambio al juego...
+settings		Hardcore RetroAchievements are on: a cheat pauses them for this game until it starts again. Press A again to turn it on anyway.	Los RetroAchievements en modo hardcore están activos: un truco los pausa en este juego hasta que vuelva a empezar. Pulsa A otra vez para activarlo igualmente.
+settings		The save state before the first cheat couldn't be made, so nothing was changed.	No se pudo crear el estado guardado previo al primer truco, así que no se cambió nada.
+settings		The change couldn't be made.	No se pudo hacer el cambio.
+settings		This game's title ID couldn't be read from its file, so its cheats can't be found.	No se pudo leer el ID de título del archivo del juego, así que no se encuentran sus trucos.
+settings		This core can't take cheats.	Este núcleo no admite trucos.
+settings		This emulator can't take cheats from BananaOS.	Este emulador no puede recibir trucos de BananaOS.
+settings		Press A to play this game with another emulator that can:	Pulsa A para jugar este juego con otro emulador que sí puede:
+settings		No cheats for this game on the card. Put a RetroArch .cht file named after the game in roms/cheats/<system>/ (for the 3DS: roms/cheats/<title ID>.txt).	No hay trucos para este juego en la tarjeta. Pon un archivo .cht de RetroArch con el nombre del juego en roms/cheats/<sistema>/ (para 3DS: roms/cheats/<ID de título>.txt).
+settings		A change reaches the game at once. The first cheat turned on makes a save state first.	Un cambio llega al juego al instante. El primer truco que actives hace antes un estado guardado.
+settings		Kept for the game: it starts with the cheats that are on.	Guardado para el juego: empieza con los trucos activos.
+settings		This emulator reads its cheats when a game starts: a change counts from the game's next start.	Este emulador lee los trucos al empezar un juego: un cambio cuenta desde el próximo inicio.
+settings		Kept: it counts from the game's next start.	Guardado: cuenta desde el próximo inicio del juego.
+settings		This game now starts in	Este juego ahora se inicia en
+settings		Takes cheats:	Admite trucos:
+settings		No cheats for this game	No hay trucos para este juego
+settings		None on	Ninguno activo
+settings		Applying...	Aplicando...
+settings		Use it	Usarlo
+settings		None for this game	Ninguno para este juego
+settings		This game's cheats	Trucos de este juego
+settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	Los trucos de este juego en el emulador con el que se inicia: los que la base de datos de la tarjeta tiene para él, o tu propio archivo. A abre la lista. En directo: un cambio llega al juego en marcha al instante; Al reiniciar: el emulador los lee al empezar el juego.

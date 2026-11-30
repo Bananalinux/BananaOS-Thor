@@ -1614,3 +1614,32 @@ settings		Changes show in the game at once.	更改会立即在游戏中显示。
 settings		Nintendo 3DS	Nintendo 3DS
 settings		The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.	适用于所有 3DS 游戏的 3DS 模拟器及其屏幕：分辨率和两个屏幕的布局。游戏自己的页面（在游戏库中按 X）可为该游戏单独设置。
 settings		Every game of this system	此系统的所有游戏
+# (the Cheats page below is a machine-translated draft, not Majirefy's: for them to check)
+settings		This game's	本游戏的
+settings		Live	即时
+settings		On restart	重启后
+settings		Not supported	不支持
+settings		%1 of %2 on	已开启 %1/%2
+settings		only on	仅已开启
+settings		Applying the change to the game...	正在把更改应用到游戏...
+settings		Hardcore RetroAchievements are on: a cheat pauses them for this game until it starts again. Press A again to turn it on anyway.	RetroAchievements 硬核模式已开启：开启金手指会暂停本游戏的硬核模式，直到游戏重新启动。再按一次 A 仍然开启。
+settings		The save state before the first cheat couldn't be made, so nothing was changed.	无法在第一个金手指前创建即时存档，因此没有做任何更改。
+settings		The change couldn't be made.	无法完成更改。
+settings		This game's title ID couldn't be read from its file, so its cheats can't be found.	无法从游戏文件读取 Title ID，因此找不到它的金手指。
+settings		This core can't take cheats.	此核心不支持金手指。
+settings		This emulator can't take cheats from BananaOS.	此模拟器无法使用 BananaOS 的金手指。
+settings		Press A to play this game with another emulator that can:	按 A 改用支持金手指的模拟器运行本游戏：
+settings		No cheats for this game on the card. Put a RetroArch .cht file named after the game in roms/cheats/<system>/ (for the 3DS: roms/cheats/<title ID>.txt).	卡上没有本游戏的金手指。把以游戏命名的 RetroArch .cht 文件放到 roms/cheats/<系统>/（3DS：roms/cheats/<Title ID>.txt）。
+settings		A change reaches the game at once. The first cheat turned on makes a save state first.	更改会立即生效。开启第一个金手指前会先创建即时存档。
+settings		Kept for the game: it starts with the cheats that are on.	已为游戏保存：游戏启动时会带上已开启的金手指。
+settings		This emulator reads its cheats when a game starts: a change counts from the game's next start.	此模拟器在游戏启动时读取金手指：更改将在下次启动游戏时生效。
+settings		Kept: it counts from the game's next start.	已保存：下次启动游戏时生效。
+settings		This game now starts in	本游戏现在使用
+settings		Takes cheats:	支持金手指：
+settings		No cheats for this game	本游戏没有金手指
+settings		None on	没有已开启的
+settings		Applying...	正在应用...
+settings		Use it	使用它
+settings		None for this game	本游戏没有
+settings		This game's cheats	本游戏的金手指
+settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	本游戏在其启动所用模拟器中的金手指：来自卡上数据库，或你自己的文件。按 A 打开列表。即时：更改会立即作用于正在运行的游戏；重启后：模拟器在游戏启动时读取。

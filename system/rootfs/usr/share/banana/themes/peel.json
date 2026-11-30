@@ -137,12 +137,12 @@
     },
     // ---- status line (top screen): where you are, the clock, Wi-Fi, the battery. Dimmed ink, drifting
     "statusbar": {
-      "type": "group", "x": "=drift * p", "y": "=(drift * 0.5) * p", "opacity": "=1 - lp",
+      "type": "group", "x": "=drift * p", "y": "=(drift * 0.5) * p", "opacity": "=1 - lp", "with": { "where": "" },
       "children": [
         { "type": "group", "layout": "row", "align": "center", "gap": "=20 * p", "x": "=M * p", "y": "=24 * p", "h": "=64 * p",
           "children": [
             { "type": "image", "src": "thor-oled/banana-site-32.png", "fit": "pixel", "w": "=40 * p", "h": "=40 * p", "opacity": 0.85 },
-            { "type": "text", "text": "=view == 'home' ? 'Home' : tabs ? 'Library' : sys.name", "font": "inter-semibold", "size": "=32 * p", "color": "=chrome",
+            { "type": "text", "text": "=where != '' ? where : view == 'home' ? 'Home' : tabs ? 'Library' : sys.name", "font": "inter-semibold", "size": "=32 * p", "color": "=chrome",
               "visible": "=paused == ''" },
             { "type": "group", "layout": "row", "align": "center", "gap": "=12 * p", "visible": "=paused != ''",
               "children": [
@@ -225,7 +225,7 @@
 
   "screens": {
     "all": { "top": [ { "use": "statusbar" } ] },
-    "settings": { "top": [ { "use": "statusbar" } ] },
+    "settings": { "top": [ { "use": "statusbar", "with": { "where": "Settings" } } ] },
 
     // ============ HOME (the RG DS and any board without the Thor's tabs home): systems ==========================
     "home": {

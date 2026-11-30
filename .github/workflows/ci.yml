@@ -58,6 +58,8 @@ jobs:
         run: sh system/tests/launchers-test.sh
       - name: Kernel tunables (tune against a made-up /sys and /proc; the RG DS's profile touches nothing)
         run: sh system/tests/tune-test.sh
+      - name: The PC game memory mode (pc-memory against a made-up /sys and /proc; the RG DS's profile touches nothing)
+        run: sh system/tests/pc-memory-test.sh
       - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)
         run: sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/sysstat-test.sh
       - name: Shell scripts parse

@@ -1055,6 +1055,7 @@ static void new_input(struct wl_listener *l, void *data) {
 static void new_virtual_keyboard(struct wl_listener *l, void *data) {
 	struct server *s = wl_container_of(l, s, new_vkbd);
 	struct wlr_virtual_keyboard_v1 *vk = data;
+	say("a virtual keyboard (the on-screen one's keys)");
 	add_keyboard(s, &vk->keyboard, true);
 }
 
@@ -1196,12 +1197,22 @@ static pid_t spawn(char **argv) {
 static void spawn_program(struct server *s) {
 	s->xwayland_waiting = false;
 	if (s->xwayland_timer) { wl_event_source_remove(s->xwayland_timer); s->xwayland_timer = NULL; }
+	// a Quit already here (the event loop hasn't read it yet: it is still pending): the program isn't started
+	sigset_t pending;
+	if (!s->quit && sigpending(&pending) == 0 &&
+	    (sigismember(&pending, SIGTERM) || sigismember(&pending, SIGINT) || sigismember(&pending, SIGHUP))) {
+		say("a Quit came while the compositor came up: the program isn't started");
+		s->quit = true;
+		s->status = 1;
+	}
 	if (s->quit) { wl_display_terminate(s->display); return; }
 	if (s->top) setenv("BANANA_WL_TOP", s->top->wlr_output->name, 1);
 	if (s->bottom && s->bottom->on) setenv("BANANA_WL_BOTTOM", s->bottom->wlr_output->name, 1);
 	else unsetenv("BANANA_WL_BOTTOM");
 	if (opt.keyboard) {
-		char *kargv[] = {"/bin/sh", "-c", (char *)opt.keyboard, NULL};
+		char cmd[512];
+		snprintf(cmd, sizeof cmd, "exec %s", opt.keyboard);
+		char *kargv[] = {"/bin/sh", "-c", cmd, NULL};
 		s->helper = spawn(kargv);
 		say("keyboard: %s (%d)", opt.keyboard, (int)s->helper);
 	}
@@ -1228,6 +1239,10 @@ static int xwayland_timeout(void *data) {
 }
 #endif
 
+static void spawn_idle(void *data) {
+	spawn_program(data);
+}
+
 static int on_sigchld(int sig, void *data) {
 	struct server *s = data;
 	int st;
@@ -1248,7 +1263,7 @@ static int on_quit(int sig, void *data) {
 	if (s->child > 0) {
 		say("%s: passed on to the program", strsignal(sig));
 		if (kill(-s->child, SIGTERM) < 0) kill(s->child, SIGTERM);
-	} else {
+	} else if (!s->quit) {
 		// (before the program is there: it is never started)
 		say("%s before the program was started: ending", strsignal(sig));
 		s->quit = true;
@@ -1462,10 +1477,11 @@ int main(int argc, char **argv) {
 		say("--x11: this wlroots has no Xwayland; the program is started without it");
 #endif
 	}
+	// (from inside the event loop, which is running by then: a Quit can end it)
 #if WLR_HAS_XWAYLAND
 	if (!s.xwayland)
 #endif
-		spawn_program(&s);
+		wl_event_loop_add_idle(s.loop, spawn_idle, &s);
 
 	wl_display_run(s.display);
 

@@ -41,6 +41,14 @@ grep -q "shares ROCKNIX's mount namespace" "$T/out" || { echo "FAIL android-ns: 
 # mount_view in a namespace whose / still propagates (the real /proc/self/mountinfo here is shared on most systems;
 # use a copy of the fake one through a tiny awk shim is not possible, so check the guard text instead)
 grep -q 'shared_under / /proc/self/mountinfo' "$B" || { echo "FAIL android-ns: mount_view lost its propagation guard"; fail=1; }
+
+# ROCKNIX has no standalone `test`/`[` binary (shell builtins only): whatever nsenter or chroot executes must be a
+# real program, so checks go through `sh -c` (run 2 on 2026-11-30 waited for dbus forever on `in_ns test -S`).
+bad=$(grep -nE '(in_ns|in_root|nsenter[^|;]* -m|chroot "?\$[A-Z_]+"?)[[:space:]]+(test|\[|cd|read|export|set|exit|\.)[[:space:]]' "$B")
+[ -z "$bad" ] || { echo "FAIL android-ns: a shell builtin run through nsenter/chroot: $bad"; fail=1; }
+printf 'x() { in_ns test -S /a; }\n' > "$T/bad.sh"
+grep -qE '(in_ns|in_root|nsenter[^|;]* -m|chroot "?\$[A-Z_]+"?)[[:space:]]+(test|\[|cd|read|export|set|exit|\.)[[:space:]]' "$T/bad.sh" ||
+    { echo "FAIL android-ns: the builtin check misses 'in_ns test'"; fail=1; }
 rm -rf "$T"
 [ $fail = 0 ] && echo "android-ns: all passed"
 exit $fail

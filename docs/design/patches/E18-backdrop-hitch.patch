@@ -1,0 +1,169 @@
+From 21c3d1c8d55ace390ed00ab688e8f18619369cc5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 23:45:46 +0000
+Subject: [PATCH] banana-ui: E18 the library's long first frame: plain
+ gradients written straight, big uploads on the cores
+
+The ~90 ms frame when Peel's library hero first shows was its three full-screen gradient
+shades made on the UI thread by the general rounded-box path (21-25 ms each) and uploaded
+(8 ms each), not the blurred cover (already made in the worker).
+- shape(): a square-cornered gradient box with no border or shadow is written from a table
+  of the gradient's colours (a row copied when it runs across): 4-8 ms each.
+- SoftBackend::upload: a big bitmap's premultiply in parts on the cores.
+Bench (Peel library, bench 120 10 right): Thor worst 84-96 -> 63-67 ms, 1024x768 41-43 -> 26 ms;
+the picture the same (0.0015 % mean difference). p95 (per-move full top redraw) unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ docs/design/ENGINE-CHANGES.md | 18 ++++++++++
+ ui/src/layout.cpp             | 63 +++++++++++++++++++++++++++++++++--
+ ui/src/soft.cpp               | 25 +++++++++-----
+ 3 files changed, 95 insertions(+), 11 deletions(-)
+
+diff --git a/docs/design/ENGINE-CHANGES.md b/docs/design/ENGINE-CHANGES.md
+index 9efe88d..c1290af 100644
+--- a/docs/design/ENGINE-CHANGES.md
++++ b/docs/design/ENGINE-CHANGES.md
+@@ -331,6 +331,24 @@ and blur at a quarter of the size and draw it scaled (bilinear). It is blurred a
+ **Acceptance:** `bench 120 10 right` on Peel's library: worst frame under 33 ms, p95 under 10 ms, and a pixel
+ difference against the full-size path under 2 % mean.
+ 
++**Status: patch: `E18-backdrop-hitch.patch` (on top of E15), partly done. Tested:** `ui/tests/run.sh`, no new failures
++against the baseline; pixel difference of the library's top screen against the old path 0.0015 % mean (0.97 of 65535,
++`compare -metric MAE`; `screens/thor-lib-e18-v6.png`, before `thor-lib-e18-before-v6.png`: the same picture).
++What the long frame really was: not the blurred cover (the picture worker already fits, blurs and uploads it off the
++UI thread), but the hero's three full-screen gradient shades (`rect` with `gradient`, 1920x1080), made on the UI thread
++by the general rounded-box path (coverage and blending sums per pixel: 21-25 ms each) and uploaded (8 ms each) the
++first time the library's hero is drawn: about 90 ms in one frame. The patch:
++- `shape()`: a square-cornered box with a gradient, no border and no shadow is written straight from a table of the
++  gradient's colours (4096 steps, the general path's sums), a row copied when the gradient runs across: 21-25 ms →
++  4-8 ms each.
++- `SoftBackend::upload`: a big bitmap's premultiply in parts on the cores.
++Bench (`home 0; wait 1200; press a; wait 1200; bench 120 10 right`, Peel, this shared x86 host): the Thor's worst frame
++84-96 → 63-67 ms, 1024x768's 41-43 → 26 ms; averages 2.3 → 2.2 and 1.3 → 1.1 ms. **Not met:** worst under 33 ms at
++the Thor's size (what is left of that frame: the three 8 MB textures' allocation and run encoding, and a full top
++composite) and p95 under 10 ms (13.4-14.0 ms: every move redraws the whole 1920x1080 top, about six full-screen layers,
++15-18 ms on two frames a move). Next levers: make the fixed shades once at theme load (or in the worker), and fold the
++shades into the backdrop picture the worker makes, so a move composites two full-screen layers instead of six.
++
+ ---
+ 
+ ### Known limits Peel works around today (no engine change needed to ship it)
+diff --git a/ui/src/layout.cpp b/ui/src/layout.cpp
+index 652f554..5c7811e 100644
+--- a/ui/src/layout.cpp
++++ b/ui/src/layout.cpp
+@@ -1082,12 +1082,69 @@ namespace banana
+ 					for (int x = xEnd; x < b.w; x++) memcpy(&b.px[((size_t)y * b.w + x) * 4], &b.px[((size_t)y * b.w + (b.w - 1 - x)) * 4], 4);
+ 				}
+ 			};
++			// (E18) a plain gradient over a square-cornered box with no border and no shadow (the backdrops' full-screen
++			// shades): each pixel is the gradient's colour as it is, so it is written straight, a row at a time. The
++			// general path below made the same pixels with the coverage and blending sums and cost 25-35 ms for each
++			// 1920x1080 one, on the UI thread, the frame a game with art first showed (the 75-120 ms hitch)
++			const bool plain = !stops.empty() && pad == 0 && !borderOn && rad[0] <= 0 && rad[1] <= 0 && rad[2] <= 0 && rad[3] <= 0;
++			// (each colour the gradient takes, worked out once: GRAD_STEPS along it, the same sums as gradient() below)
++			std::vector<uint32_t> lut;
++			const int GRAD_STEPS = 4096;
++			auto colourAt = [&](float tt)
++			{
++				size_t k = 0;
++				while (k + 1 < stops.size() && !(tt <= stops[k].first)) k++;
++				uint32_t fc = stops.front().second;
++				if (k > 0)
++				{
++					const float t0 = stops[k - 1].first, t1 = stops[k].first;
++					const float f = t1 > t0 ? std::min(1.0f, (tt - t0) / (t1 - t0)) : 1;
++					const uint32_t c0 = stops[k - 1].second, c1 = stops[k].second;
++					auto lp = [&](int sh) { return (uint32_t)roundHalfUp(((c0 >> sh) & 255) + ((float)((c1 >> sh) & 255) - ((c0 >> sh) & 255)) * f) << sh; };
++					fc = lp(24) | lp(16) | lp(8) | lp(0);
++				}
++				// (the general path's sums, premultiplied and back: the same bytes)
++				const float ca = ((fc >> 24) & 255) / 255.0f;
++				auto chan = [&](int sh) { const float r = ((fc >> sh) & 255) / 255.0f * ca; return (uint32_t)roundHalfUp(ca == 1.0f ? r * 255 : r / ca * 255); };
++				uint8_t o[4] = { 0, 0, 0, (uint8_t)roundHalfUp(ca * 255) };
++				if (ca > 0) { o[0] = (uint8_t)chan(16); o[1] = (uint8_t)chan(8); o[2] = (uint8_t)chan(0); }
++				uint32_t w;
++				memcpy(&w, o, 4);
++				return w;
++			};
++			if (plain)
++			{
++				lut.resize(GRAD_STEPS + 1);
++				for (int i = 0; i <= GRAD_STEPS; i++) lut[i] = colourAt((float)i / GRAD_STEPS);
++			}
++			auto plainRows = [&](int ya, int yb)
++			{
++				for (int y = ya; y < yb; y++)
++				{
++					uint8_t* row = &b.px[(size_t)y * b.w * 4];
++					// (a gradient across: every row as the first one)
++					if (y > ya && std::fabs(dy) < 1e-6f) { memcpy(row, row - (size_t)b.w * 4, (size_t)b.w * 4); continue; }
++					const float py = y + 0.5f - hh;
++					for (int x = 0; x < b.w; x++)
++					{
++						const float px = x + 0.5f - hw;
++						const float tt = span > 0 ? ((px * dx + py * dy) / span + 0.5f) : 0;
++						memcpy(row + (size_t)x * 4, &lut[(size_t)std::min(GRAD_STEPS, std::max(0, (int)std::lround(tt * GRAD_STEPS)))], 4);
++					}
++				}
++			};
++			if (plain)
++			{
++				const int parts = (size_t)b.w * b.h >= 16384 ? std::min(16, std::max(1, b.h / 8)) : 1;
++				if (parts > 1) Pool::get().run(parts, [&](int i) { plainRows(b.h * i / parts, b.h * (i + 1) / parts); });
++				else plainRows(0, b.h);
++			}
+ 			// a big one's rows shared out among the cores, the mirrored half after
+-			int yEnd = ySym ? (b.h + 1) / 2 : b.h;
++			int yEnd = plain ? 0 : ySym ? (b.h + 1) / 2 : b.h;
+ 			int parts = (size_t)b.w * yEnd >= 16384 ? std::min(16, std::max(1, yEnd / 8)) : 1;
+ 			if (parts > 1) Pool::get().run(parts, [&](int i) { rows(yEnd * i / parts, yEnd * (i + 1) / parts); });
+-			else rows(0, yEnd);
+-			for (int y = yEnd; y < b.h; y++) memcpy(&b.px[(size_t)y * b.w * 4], &b.px[(size_t)(b.h - 1 - y) * b.w * 4], (size_t)b.w * 4);
++			else if (yEnd > 0) rows(0, yEnd);
++			for (int y = plain ? b.h : yEnd; y < b.h; y++) memcpy(&b.px[(size_t)y * b.w * 4], &b.px[(size_t)(b.h - 1 - y) * b.w * 4], (size_t)b.w * 4);
+ 			if (shadowColor == 0xffffffffu && !(fill >> 24) && stops.empty() && !(border > 0 && borderColor >> 24))
+ 			{
+ 				// a white glow drawn in its colour: kept as coverage (one byte a pixel, blended as text is)
+diff --git a/ui/src/soft.cpp b/ui/src/soft.cpp
+index 140e707..1e1d80b 100644
+--- a/ui/src/soft.cpp
++++ b/ui/src/soft.cpp
+@@ -236,15 +236,24 @@ namespace banana
+ 			return t;
+ 		}
+ 		t->px.resize(n);
+-		bool opaque = true;
+-		const uint8_t* s = b.px.data();
+-		for (size_t i = 0; i < n; i++, s += 4)
++		// (a big one, a full-screen shade or backdrop, in parts on the cores: E18. A call while the cores are busy
++		// with another runs on this thread alone, as before)
++		const int parts = n >= (1u << 19) ? 8 : 1;
++		std::atomic<bool> opaque{ true };
++		Pool::get().run(parts, [&](int pi)
+ 		{
+-			uint32_t a = s[3];
+-			if (a != 255) opaque = false;
+-			auto m = [a](uint32_t v) { uint32_t x = v * a + 128; return (x + (x >> 8)) >> 8; };
+-			t->px[i] = (a << 24) | (m(s[0]) << 16) | (m(s[1]) << 8) | m(s[2]);
+-		}
++			const size_t i0 = n * pi / parts, i1 = n * (pi + 1) / parts;
++			const uint8_t* s = b.px.data() + i0 * 4;
++			bool op = true;
++			for (size_t i = i0; i < i1; i++, s += 4)
++			{
++				uint32_t a = s[3];
++				if (a != 255) op = false;
++				auto m = [a](uint32_t v) { uint32_t x = v * a + 128; return (x + (x >> 8)) >> 8; };
++				t->px[i] = (a << 24) | (m(s[0]) << 16) | (m(s[1]) << 8) | m(s[2]);
++			}
++			if (!op) opaque = false;
++		});
+ 		t->opaque = opaque;
+ 		encodeRuns(*t);
+ 		return t;
+-- 
+2.43.0
+

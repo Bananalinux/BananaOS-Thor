@@ -74,11 +74,15 @@ mount_view() { # runs INSIDE the namespace (banana-android __ns-mount)
     bind "$BA_HOME/home" "$ROOT/root/.local/share/waydroid"
     cat /etc/resolv.conf > "$ROOT/etc/resolv.conf" 2>/dev/null
     mount_shares
+    # Android's init relies on shared propagation (its apex mounts in the default namespace must reach the one
+    # lxc-attach enters, or `waydroid shell` can't exec anything). Turning the view's mounts shared here creates
+    # NEW peer groups inside this namespace only: the host's mounts are not in them (the holder started private).
+    mount -o rshared none "$ROOT" || die "could not make the view shared inside its namespace"
 }
 
 mount_shares() { # host folders into Android's shared storage (/sdcard/<name>); read-only unless "rw"
     [ -f "$BA_HOME/shares.conf" ] || return 0
-    media=$BA_HOME/home/data/media/0
+    media=$ROOT/root/.local/share/waydroid/data/media/0   # through the view's bind of home/
     grep -v '^[[:space:]]*\(#\|$\)' "$BA_HOME/shares.conf" | while read -r src name mode; do
         [ -d "$src" ] || { say "share $src: not a folder, skipped"; continue; }
         case "$name" in ""|*/*|.*) say "share $src: bad name '$name', skipped"; continue;; esac

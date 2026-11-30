@@ -18,12 +18,18 @@
 #                                         for a sleep; "boot" puts them back after it
 #   handheld poweroff-after <minutes>     asleep this long, the handheld turns off (ROCKNIX's sleep: its timed shutdown,
 #                                         in a game or not); 0 never
-# (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file)
+# Where banana-thermald runs (BananaOS's own image: its socket in /run/banana), the fan, the rings and the sleep are its;
+# otherwise, or if it doesn't answer, the loops below do them (system/banana-thermald).
+# (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file,
+# BANANA_THERMALD for the daemon's binary)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
 DATA=${BANANA_DATA:-/data/banana}
 RUN=${BANANA_RUN:-/run/banana}
 LED=$SYS/devices/platform
+THERMALD=${BANANA_THERMALD:-/usr/sbin/banana-thermald}
+# td <command...>: banana-thermald does it (false: no daemon to answer, the caller does it itself)
+td() { [ -S "$RUN/thermald.sock" ] && [ -x "$THERMALD" ] || return 1; "$THERMALD" ctl "$@" >/dev/null 2>&1; [ $? -ne 3 ]; }
 setting() {
     if [ -n "$ROCKNIX_SETTINGS" ]; then { grep -vF "$1=" "$ROCKNIX_SETTINGS" 2>/dev/null; echo "$1=$2"; } > "$ROCKNIX_SETTINGS.new" && mv -f "$ROCKNIX_SETTINGS.new" "$ROCKNIX_SETTINGS"
     elif [ -r /etc/profile.d/001-functions ]; then ( . /etc/profile.d/001-functions; set_setting "$1" "$2" ) >/dev/null 2>&1; fi
@@ -135,7 +141,7 @@ paint() {   # paint <colour> <brightness 0-255>: both rings
         "$TOOLS/analog_sticks_ledcontrol" "$4" "$1" "$2" "$3" "$1" "$2" "$3" >/dev/null 2>&1
         setting analogsticks.led "$4 $1 $2 $3 $1 $2 $3"
     else
-        rings "$4" "$1" "$2" "$3"
+        td leds rgb "$1" "$2" "$3" "$4" || rings "$4" "$1" "$2" "$3"
     fi
 }
 stop_effect() { [ -f "$RUN/leds-effect.pid" ] && kill "$(cat "$RUN/leds-effect.pid")" 2>/dev/null; rm -f "$RUN/leds-effect.pid"; }
@@ -152,7 +158,7 @@ fan)
         setting cooling.profile "$2"
         ${BANANA_SYSTEMCTL:-systemctl} restart fancontrol >/dev/null 2>&1
     else
-        has_fan && fan_loop "$2"
+        td fan "$2" || { has_fan && fan_loop "$2"; }
     fi
     ;;
 leds)
@@ -160,9 +166,9 @@ leds)
     lvl=$(level "${3:-$(conf leds_level)}")
     case $2 in
     off) stop_effect; stop_loop leds-battery
-        if rocknix; then "$TOOLS/ledcontrol" off >/dev/null 2>&1; setting led.color off; else rings 0 0 0 0; fi ;;
+        if rocknix; then "$TOOLS/ledcontrol" off >/dev/null 2>&1; setting led.color off; else td leds off || rings 0 0 0 0; fi ;;
     battery) stop_effect
-        if rocknix; then "$TOOLS/ledcontrol" battery >/dev/null 2>&1; setting led.color battery; else battery_loop "$lvl"; fi ;;
+        if rocknix; then "$TOOLS/ledcontrol" battery >/dev/null 2>&1; setting led.color battery; else td leds battery "$lvl" || battery_loop "$lvl"; fi ;;
     system) stop_loop leds-battery; paint "$(system_colour "$(cat "$RUN/leds-system" 2>/dev/null)")" "$lvl"; setting led.color rgb ;;
     *) stop_loop leds-battery; paint "$2" "$lvl"; setting led.color rgb ;;
     esac
@@ -174,6 +180,7 @@ leds-system)
     ;;
 leds-effect)
     stop_effect
+    td effect "$2" && exit 0
     [ "$2" = breathe ] || exit 0
     has_leds || exit 0
     # a slow pulse of the rings' brightness, in the background (their colours as set)
@@ -200,7 +207,7 @@ gpu)
     ;;
 boot)
     # BananaOS's own image, at its start (rcS): what Settings keeps, put in force
-    f=$(conf fan); has_fan && fan_loop "${f:-quiet}"
+    f=$(conf fan); has_fan && { td fan "${f:-quiet}" || fan_loop "${f:-quiet}"; }
     l=$(conf leds); has_leds && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds "${l:-system}"
     [ "$(conf gpu_boost)" = on ] && has_gpu && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" gpu on
     ;;
@@ -212,6 +219,7 @@ sleep)
     # are what is left.) ROCKNIX's system does this in its own sleep hooks
     rocknix && exit 0
     stop_effect; stop_loop leds-battery; stop_loop fan
+    td sleep && exit 0
     has_leds && rings 0 0 0 0
     for p in "$SYS"/class/hwmon/hwmon*/pwm1; do [ -e "$p" ] && echo 0 > "$p" 2>/dev/null; done
     ;;

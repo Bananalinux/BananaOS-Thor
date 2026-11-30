@@ -18,6 +18,8 @@
 # Shares from the RG DS's caps over its top clock (1416 and 1104 of 1992 MHz: 71% and 55%). On a ROCKNIX system the
 # governor it sets for a game (runemu.sh, the cpugovernor setting) is told the same (/run/banana/perf: run-rocknix).
 # (BANANA_CPUFREQ: another cpufreq directory, for the tests)
+# Where banana-thermald runs (BananaOS's own image), its per-cluster profiles (hw.conf's HW_PERF_<NAME>) do it.
+[ -S "${BANANA_RUN:-/run/banana}/thermald.sock" ] && "${BANANA_THERMALD:-/usr/sbin/banana-thermald}" ctl perf "$1" >/dev/null 2>&1 && exit 0
 P=${BANANA_CPUFREQ:-/sys/devices/system/cpu/cpufreq}
 set -- "$1" $(ls -d "$P"/policy[0-9]* 2>/dev/null)
 if [ $# -gt 2 ]; then

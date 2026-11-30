@@ -111,6 +111,9 @@ stage() {
        "$R/usr/share/banana/rocknix/"
     install -m 0755 "$KIT/start_bananads.sh" "$R/usr/bin/start_bananads.sh"
     install -m 0755 "$KIT/start_azaharplus.sh" "$R/usr/bin/start_azaharplus.sh"
+    # Steam nested in sway where the menu starts it: its games run inside banana-ns, which doesn't see
+    # banana-steam-nested.service's bind mount (ROCKNIX's own view only), so ROCKNIX's script is covered here too
+    install -m 0755 "$KIT/start_steam_nested.sh" "$R/usr/bin/start_steam_arm64.sh"
     # the same scripts tools/rocknix-banana.sh gives the package (not "steam": its own Steam sign-in, downloader and
     # friends list are gone from the Thor - the Steam app is the way, the Steam tab; the owner, 2026-11-23)
     for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options azaharplus-config handheld \

@@ -108,6 +108,11 @@ grep -q 'gamescope --backend wayland' "$SN" || f "start_steam_nested.sh: gamesco
 grep -q '^\. /usr/bin/start_steam.sh' "$SN" || f "start_steam_nested.sh doesn't take ROCKNIX's functions"
 grep -q 'mount --bind /storage/.banana/start_steam_nested.sh /usr/bin/start_steam_arm64.sh' "$HERE/sideload/banana-steam-nested.service" ||
     f "banana-steam-nested.service doesn't put the script over ROCKNIX's"
+# ...and it is the script the MENU starts: the menu's games start inside banana-ns (its own mount namespace), where the
+# service's bind mount isn't seen, so stage puts it into the overlay as /usr/bin/start_steam_arm64.sh (Thor 2026-11-30:
+# Steam from the Steam tab ran ROCKNIX's script, stopped sway and handed both panels over twice)
+sed -n '/^stage() {/,/^}/p' "$HERE/../tools/rocknix-sideload.sh" | grep -q 'install -m 0755 "$KIT/start_steam_nested.sh" "$R/usr/bin/start_steam_arm64.sh"' ||
+    f "stage doesn't put start_steam_nested.sh into the menu's overlay as /usr/bin/start_steam_arm64.sh"
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

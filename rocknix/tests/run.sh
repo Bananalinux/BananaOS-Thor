@@ -22,6 +22,12 @@ want 'run = /usr/libexec/banana/run-rocknix pc %ROM% --core=dosbox_pure --emulat
 want 'run = /usr/libexec/banana/run-pc %ROM%'
 want 'folder = /storage/roms/windows'
 [ "$(printf '%s\n' "$out" | grep -c '^\[pc\]$')" = 1 ] || { echo "FAIL rocknix: [pc] isn't the PC games hub alone"; fail=1; }
+# AUX-06: the user's es_systems.cfg cut short: the image's list instead, not a menu with no systems
+T=$(mktemp -d); printf '<systemList><system>' > "$T/es_systems.cfg"
+o6=$(BANANA_ES_FALLBACK="$HERE/tests/es_systems.cfg" python3 -I "$C" "$T/es_systems.cfg" 2>"$T/err") || { echo "FAIL rocknix: AUX-06: the converter died on a broken list: $(tail -n 1 "$T/err")"; fail=1; }
+printf '%s\n' "$o6" | grep -qxF '[nds]' || { echo "FAIL rocknix: AUX-06: no systems from the image's list"; fail=1; }
+grep -q "the image's list instead" "$T/err" || { echo "FAIL rocknix: AUX-06: the fallback wasn't logged"; fail=1; }
+rm -rf "$T"
 # es_systems_custom.cfg beside the list: its systems join (PokeDaisy's), one of the same name replaces the image's
 T=$(mktemp -d)
 cp "$HERE/tests/es_systems.cfg" "$T/es_systems.cfg"

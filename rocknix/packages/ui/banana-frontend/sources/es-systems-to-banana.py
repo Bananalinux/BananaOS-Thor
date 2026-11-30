@@ -8,6 +8,7 @@
 # systems.
 #
 #   es-systems-to-banana.py <es_systems.cfg> [systems.conf to write; default: stdout]
+import os
 import sys
 import xml.etree.ElementTree as ET
 
@@ -191,10 +192,16 @@ def convert(root):
 def main():
     if len(sys.argv) < 2:
         sys.exit('usage: es-systems-to-banana.py <es_systems.cfg> [systems.conf]')
-    root = ET.parse(sys.argv[1]).getroot()
+    # (the user's copy, edited by hand or cut short, may not parse: the image's list then, not a menu with no systems,
+    # since systems.conf is in /run and written at every start; BANANA_ES_FALLBACK for the tests)
+    try:
+        root = ET.parse(sys.argv[1]).getroot()
+    except (OSError, ET.ParseError) as e:
+        fb = os.environ.get('BANANA_ES_FALLBACK', '/usr/config/emulationstation/es_systems.cfg')
+        sys.stderr.write("es-systems-to-banana: %s: %s; the image's list instead (%s)\n" % (sys.argv[1], e, fb))
+        root = ET.parse(fb).getroot()
     # EmulationStation's own additions (es_systems_custom.cfg beside the list, or the user's: BananaDS, PokeDaisy...):
     # its systems join the list, one of the same name in place of the image's, as EmulationStation reads them
-    import os
     for custom in dict.fromkeys([os.path.join(os.path.dirname(sys.argv[1]), 'es_systems_custom.cfg'),
                                  '/storage/.config/emulationstation/es_systems_custom.cfg']):
         try:

@@ -39,6 +39,21 @@ steam_read_sway_geometry() {
   REFRESH_HZ=$(((REFRESH + 500) / 1000))
 }
 
+# The Steam API links Valve's steam.sh makes (~/.steam/sdk32 and sdk64: the 32- and 64-bit x86 steamclient.so a native
+# Linux game's SteamAPI_Init loads): ROCKNIX starts the client binary directly, so none were made and every such game
+# quit at once ("SteamAPI_Init(): Sys_LoadModule failed to load: /storage/.steam/sdk32/steamclient.so ... Failed to
+# initalize authentication interface", Half-Life on the Thor 2026-11-30). Made when missing; a real file or folder there
+# is left alone. STEAM_ROOT_DIR: Steam's folder (the tests')
+steam_sdk_links() {
+  local root=${STEAM_ROOT_DIR:-/storage/.local/share/Steam} cfg="${HOME%/}/.steam" l
+  mkdir -p "${cfg}"
+  for l in sdk32:linux32 sdk64:linux64; do
+    [ -d "${root}/${l#*:}" ] || continue
+    [ -e "${cfg}/${l%%:*}" ] && ! [ -L "${cfg}/${l%%:*}" ] && continue
+    ln -sfn "${root}/${l#*:}" "${cfg}/${l%%:*}"
+  done
+}
+
 # gamescope's window (app_id gamescope) onto ${OUT} once it is up, when it opened on another output (new windows open
 # on the focused one): looked for 30 s, moved once, by "move window to output" only
 steam_window_to_output() {
@@ -116,5 +131,6 @@ steam_arm64_binfmt_and_proton_prep
 steam_read_sway_geometry
 steam_setup_environment
 steam_scope_reexec_if_needed "$@"
+steam_sdk_links
 steam_launch_bigpicture "$@"
 systemctl restart systemd-binfmt

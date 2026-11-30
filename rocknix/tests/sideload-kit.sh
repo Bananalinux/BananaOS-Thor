@@ -135,6 +135,19 @@ steam_window_to_output; wait' 2>/dev/null
         f "gamescope's window on DSI-1 wasn't moved to DSI-2: $(cat "$T/sw/log" 2>/dev/null)"
     grep -q focus "$T/sw/log" 2>/dev/null && f "the window move used focus"
 fi
+# the Steam API links steam.sh makes (ROCKNIX starts the client binary itself, so none were there and a native Linux
+# game's SteamAPI_Init failed: Half-Life quit at once, 2026-11-30): sdk32/sdk64 made, a real folder there left alone
+fn=$(sed -n '/^steam_sdk_links() {/,/^}/p' "$SN")
+[ -n "$fn" ] || f "start_steam_nested.sh has no steam_sdk_links"
+mkdir -p "$T/st/home" "$T/st/Steam/linux32" "$T/st/Steam/linux64"
+HOME=$T/st/home STEAM_ROOT_DIR=$T/st/Steam bash -c "$fn"'
+steam_sdk_links' 2>/dev/null
+[ "$(readlink "$T/st/home/.steam/sdk32" 2>/dev/null)" = "$T/st/Steam/linux32" ] && [ "$(readlink "$T/st/home/.steam/sdk64" 2>/dev/null)" = "$T/st/Steam/linux64" ] ||
+    f "steam_sdk_links didn't link .steam/sdk32 and sdk64 to Steam's linux32 and linux64"
+rm -f "$T/st/home/.steam/sdk64"; mkdir -p "$T/st/home/.steam/sdk64"
+HOME=$T/st/home STEAM_ROOT_DIR=$T/st/Steam bash -c "$fn"'
+steam_sdk_links' 2>/dev/null
+[ -d "$T/st/home/.steam/sdk64" ] && [ ! -L "$T/st/home/.steam/sdk64" ] || f "steam_sdk_links replaced a real sdk64 folder"
 # bananads.sh hands the menu's DS Pokémon companion (its overlay, the game's memory link) to the game's systemd-run
 # unit, which starts with systemd's environment, not the menu's (a stand-in systemd-run prints what it was given)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"; : > "$T/game.nds"

@@ -80,13 +80,13 @@ CI hasn't started a job since 2026-11-23 (billing; ignored here). Once it starts
 
 1. **"Shell scripts parse" fails** on `tools/rocknix-sideload.sh` (bash arrays under dash). This is EXT-01; its test is in section 2.
 2. **thor-saver fails in `make test`** on ubuntu-24.04's ImageMagick 6.9.12-98: `compare -metric AE` prints large
-   counts in scientific notation. Fix the three call sites, `ui/tests/run.sh:143,148` and `ui/tests/ux.sh:18`
-   (`ux_diff`, which `ux.sh` compares against thresholds), to parse the number with awk:
+   counts in scientific notation, and `cut -d. -f1` turns `1.04842e+06` into `1`. Fix the two call sites,
+   `ui/tests/run.sh:143,148`, to parse the number with awk:
    ```sh
    ae() { compare -metric AE "$1" "$2" null: 2>&1 | awk '{ printf "%d", $1 }'; }   # (IM 6.9.12 prints 1.04842e+06)
    [ "$(ae "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png")" -gt 5000 ] || ...
    ```
-   `run.sh:1423` (`d=${d%% *}`, then compared) needs the same.
+   (`ux.sh`'s `ux_lt` already compares with awk, and `run.sh:1423` only tests `= 0`. Both are fine.)
 3. **`make test` hides later suites.** The `test:` recipe runs `ui/tests/run.sh`, `bshare-test.sh`, `fetch-test.sh` and the
    store test as separate lines, so the first failure stops the rest. Make each line run and fail at the end:
    ```make

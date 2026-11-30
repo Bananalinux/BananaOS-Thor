@@ -59,6 +59,34 @@ fi
 # (seen on the Thor 2026-11-30: SigCgt had SIGTERM; with this, the default action ends it at once)
 export SDL_NO_SIGNAL_HANDLERS=1
 
+# The main window on the top panel: ROCKNIX's sway config only places the second one ("Secondary" in its title, on
+# DSI-1); the main one opens on the output that has the focus, and when that was the bottom panel the two windows
+# ended up there, one hidden behind the other, and its swapchain held every frame ~1 s (Thor 2026-11-30: Pokemon X
+# at 1-2 % speed). So for 15 s after the start a main window found elsewhere is moved there. (Not "focus output DSI-2"
+# before the start: that moved the focus and the cursor to the top panel as the menu handed it over, and the top panel
+# logged a frame-done timeout and a kickoff timeout at that moment, 2026-11-30.)
+[ -n "$SWAYSOCK" ] || SWAYSOCK=$(ls /run/0-runtime-dir/sway-ipc.*.sock 2>/dev/null | head -n 1)
+export SWAYSOCK
+(
+    i=0
+    while [ $i -lt 30 ]; do
+        sleep 0.5; i=$((i + 1))
+        o=$(swaymsg -t get_tree -r 2>/dev/null | python3 -c 'import json, sys
+def walk(n, out=None):
+    out = n["name"] if n.get("type") == "output" else out
+    t = n.get("name") or ""
+    if (n.get("window_properties") or {}).get("class", "").lower().startswith("azahar") and "Secondary" not in t and t.startswith("Azahar"):
+        print(out); raise SystemExit
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, out)
+walk(json.load(sys.stdin))' 2>/dev/null)
+        [ -z "$o" ] && continue
+        [ "$o" = DSI-2 ] && break
+        swaymsg '[class="(?i)azahar" title="^Azahar((?!Secondary).)*$"] move window to output DSI-2' > /dev/null 2>&1
+        echo "start_azaharplus: the main window was on $o: moved to DSI-2" >&2
+        break
+    done
+) &
+
 cd "$D" || exit 1
 ${GPTOKEYB} azahar -c "$GPTK" &
 # (AZP_BIN: another build of the program, from azaharplus-test.env, for an A/B run)

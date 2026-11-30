@@ -18,7 +18,7 @@ printf 'HW_SERVICES=systemd\nHW_SOUND=pipewire\n' > "$T/hw.conf"
 printf 'network={\n\tssid="Banana Home"\n\tpsk="password1"\n}\n' > "$T/data/wifi.conf"
 export PATH="$T/bin:$PATH" BANANA_HW_CONF="$T/hw.conf" BANANA_LIBEXEC="$L" BANANA_DATA="$T/data" BANANA_RUN="$T/run" \
     ROCKNIX_SETTINGS="$T/system.cfg" BANANA_BOARD=thor FAKE_NM_LOG="$T/log" FAKE_NM_UP="$T/nm-up" HOME="$T/home" \
-    ROCKNIX_SERVICES="$T/services"
+    ROCKNIX_SERVICES="$T/services" BANANA_SMB_CONF="$T/smb.conf" BANANA_SMB_CACHE="$T/samba"
 fail=0
 ok() { grep -q -- "$2" "$T/$1" || { echo "FAIL rocknix services: no '$2' in $1"; fail=1; }; }
 

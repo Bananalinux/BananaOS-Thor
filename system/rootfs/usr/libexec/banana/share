@@ -30,13 +30,40 @@ password() {
     fi
     echo "$_p"
 }
-# a system whose services own file sharing (hw.conf's HW_SERVICES=systemd: ROCKNIX): its Samba (smbd, nmbd) with its own
-# shares and login, switched by its own setting
+# a system whose services own file sharing (hw.conf's HW_SERVICES=systemd: ROCKNIX): its Samba (smbd, nmbd), switched by
+# its own setting, with the shares and login written here as on BananaOS's own image (NET-02). ROCKNIX's own smb.conf
+# maps every login to a guest that is root and shares /storage/.config (autostart scripts run as root at boot, smb.conf
+# itself), /storage/.update (flashed at boot) and more, writable: kept as smb.conf.rocknix, put back on uninstall
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 setting() { [ -r /etc/profile.d/001-functions ] && ( . /etc/profile.d/001-functions; set_setting "$@" ) >/dev/null 2>&1; }
 if [ "$HW_SERVICES" = systemd ]; then
+    SMB=${BANANA_SMB_CONF:-/storage/.config/smb.conf}
+    SMBC=${BANANA_SMB_CACHE:-/storage/.cache/samba}
+    write_conf() {
+        [ -f "$SMB.rocknix" ] || cp "$SMB" "$SMB.rocknix" 2>/dev/null
+        login=$(sed -n 's/^ *share_login *= *//p' ${BANANA_DATA:-/data/banana}/settings.conf 2>/dev/null | tail -n 1)
+        u=$(acct smb_user); case $u in ''|*[!A-Za-z0-9._-]*) u=banana ;; esac
+        { printf '# written by BananaOS (usr/libexec/banana/share); ROCKNIX'\''s own is %s.rocknix\n[global]\n' "$SMB"
+          printf '  server string = Banana\n  security = user\n  passdb backend = smbpasswd\n'
+          printf '  smb passwd file = %s/smbpasswd\n  username map = %s/banana.map\n' "$SMBC" "$SMBC"
+          printf '  unix extensions = no\n  follow symlinks = no\n  wide links = no\n  load printers = no\n'
+          if [ "$login" = guest ]; then printf '  map to guest = Bad User\n  guest account = root\n'
+          else printf '  map to guest = Never\n'; fi
+          # (Samba's veto files matches names, not paths: the Steam token store goes by its file's name)
+          for s in "banana /storage/.config/banana-data" "roms /storage/roms"; do
+              printf '[%s]\n  path = %s\n  writeable = yes\n  force user = root\n  hide dot files = yes\n' ${s}
+              if [ "$login" = guest ]; then printf '  guest ok = yes\n'; else printf '  valid users = root\n'; fi
+              printf '  veto files = /*host_key_ed25519/*accounts.conf/*ra.token/*wifi.conf/*nas.conf/*nas.key/*.beta/*account.config/\n'
+          done; } > "$SMB.new" && mv -f "$SMB.new" "$SMB"
+        # the login the menu shows: the computer's name <u> is root here (Samba needs a Unix user), with this card's
+        # password. (The map on /storage: on the sideload, smbd starts at boot before 099-banana runs this again)
+        [ "$login" = guest ] && return 0
+        mkdir -p "$SMBC"; echo "root = $u" > "$SMBC/banana.map"
+        p=$(password)
+        printf '%s\n%s\n' "$p" "$p" | smbpasswd -s -a root >/dev/null 2>&1
+    }
     case $1 in
-    up|restart) setting samba.enabled 1; systemctl restart nmbd smbd ;;
+    up|restart) write_conf; setting samba.enabled 1; systemctl restart nmbd smbd ;;
     down) systemctl stop smbd nmbd; setting samba.enabled 0 ;;
     *) echo "usage: share up|down|restart" >&2; exit 1 ;;
     esac

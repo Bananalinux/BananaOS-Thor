@@ -285,6 +285,8 @@ grep -q ' /usr/bin/start_steam_arm64.sh ' /proc/mounts && umount -l /usr/bin/sta
 rm -f \$C/system.d/panel-guard.service \$C/system.d/multi-user.target.wants/panel-guard.service \
       \$C/system.d/banana-steam-nested.service \$C/system.d/rocknix.target.wants/banana-steam-nested.service
 [ \"\$(readlink \$C/system.d/sway-touch.service 2>/dev/null)\" = /dev/null ] && rm -f \$C/system.d/sway-touch.service
+# (ROCKNIX's own smb.conf back, which the menu's share replaced)
+[ -f \$C/smb.conf.rocknix ] && mv -f \$C/smb.conf.rocknix \$C/smb.conf
 rmdir \$C/system.d/essway.service.d \$C/system.d/sshd@.service.d \$C/banana 2>/dev/null || true
 grep -q ' /run/banana-root overlay ' /proc/mounts && umount -l /run/banana-root
 rm -rf /storage/.banana

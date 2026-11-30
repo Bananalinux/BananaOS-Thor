@@ -28,4 +28,7 @@ echo 'UI_SERVICE="sway.service bananasway.service"' > "${P}"
 N=/storage/.banana/bin/banana-ns
 "${N}" /usr/libexec/banana/rocknix-device >/dev/null 2>&1
 "${N}" /usr/libexec/banana/tune boot >/dev/null 2>&1
+# file sharing: BananaOS's shares and login in place of ROCKNIX's smb.conf (guest as root over /storage/.config), after
+# 007-rootpw wrote ROCKNIX's root password back for Samba (smbd is already up: share restarts it)
+[ "$(get_setting samba.enabled 2>/dev/null)" = "1" ] && "${N}" /usr/libexec/banana/share restart >/dev/null 2>&1
 exit 0

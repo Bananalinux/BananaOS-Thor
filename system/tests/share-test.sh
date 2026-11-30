@@ -27,5 +27,34 @@ printf 'smb_user = me\nsmb_password = "my pass"\n' > "$T/data/accounts.conf"
 share up; [ "$(cat "$T/adduser")" = "my pass me" ] || bad "NET-06: the chosen login: $(cat "$T/adduser")"
 [ "$(grep -c smb_password "$T/data/accounts.conf")" = 1 ] || bad "NET-06: a password added beside the chosen one"
 
+# NET-02: ROCKNIX (HW_SERVICES=systemd): not ROCKNIX's smb.conf (every login a guest who is root, /storage/.config and
+# /storage/.update writable) but the menu's two shares with this card's login; ROCKNIX's own kept beside it
+R=$T/rocknix; mkdir -p "$R/bin" "$R/data"
+printf 'HW_SERVICES=systemd\n' > "$R/hw.conf"
+printf '[global]\n  map to guest = Bad User\n  guest account = root\n[config]\n  path = /storage/.config\n  public = yes\n  writeable = yes\n' > "$R/smb.conf"
+cp "$R/smb.conf" "$R/smb.orig"
+printf '#!/bin/sh\necho "systemctl $*" >> "%s/log"\n' "$R" > "$R/bin/systemctl"
+printf '#!/bin/sh\nread a; read b; echo "smbpasswd $* $a $b" >> "%s/log"\n' "$R" > "$R/bin/smbpasswd"; chmod +x "$R/bin/"*
+rshare() { env PATH="$R/bin:$PATH" BANANA_RUN="$T/run" BANANA_DATA="$R/data" BANANA_HW_CONF="$R/hw.conf" SHARE_LOCKED=1 \
+    BANANA_SMB_CONF="$R/smb.conf" BANANA_SMB_CACHE="$R/cache" sh "$SH" "$@" >/dev/null 2>&1; }
+rshare up
+cmp -s "$R/smb.orig" "$R/smb.conf.rocknix" || bad "NET-02: ROCKNIX's smb.conf wasn't kept"
+c=$(cat "$R/smb.conf")
+grep -q '^\[config\]\|/storage/.config *$\|/storage/.update\|guest account = root\|Bad User\|wide links = yes' "$R/smb.conf" && bad "NET-02: ROCKNIX's guest-as-root shares are still there: $c"
+[ "$(grep '^\[' "$R/smb.conf" | tr '\n' ' ')" = "[global] [banana] [roms] " ] || bad "NET-02: the shares: $(grep '^\[' "$R/smb.conf" | tr '\n' ' ')"
+grep -q '^  map to guest = Never' "$R/smb.conf" && [ "$(grep -c '^  valid users = root' "$R/smb.conf")" = 2 ] || bad "NET-02: the shares don't ask for the login: $c"
+grep -q "username map = $R/cache/banana.map" "$R/smb.conf" && [ "$(cat "$R/cache/banana.map")" = "root = banana" ] || bad "NET-02: the name banana isn't mapped to root"
+p=$(sed -n "s/^smb_password = //p" "$R/data/accounts.conf"); [ -n "$p" ] && [ "$p" != linux ] && grep -qx "smbpasswd -s -a root $p $p" "$R/log" || bad "NET-02: Samba's password isn't this card's: $(cat "$R/log")"
+[ "$(grep -c '^  veto files = .*\*accounts.conf/.*\*account.config/' "$R/smb.conf")" = 2 ] || bad "NET-02: the secrets aren't vetoed"
+grep -q '^systemctl restart nmbd smbd$' "$R/log" || bad "NET-02: Samba wasn't restarted"
+# a second start keeps the first ROCKNIX copy; Guest: anyone, no password
+echo 'share_login = guest' > "$R/data/settings.conf"; : > "$R/log"; rshare restart
+cmp -s "$R/smb.orig" "$R/smb.conf.rocknix" || bad "NET-02: a second start replaced the kept ROCKNIX smb.conf"
+grep -q '^  map to guest = Bad User' "$R/smb.conf" && [ "$(grep -c '^  guest ok = yes' "$R/smb.conf")" = 2 ] || bad "NET-02: Guest mode: $(cat "$R/smb.conf")"
+grep -q '^\[config\]' "$R/smb.conf" && bad "NET-02: Guest mode shares /storage/.config"
+# the image's and the sideload's boot scripts write it again (ROCKNIX's UI may have left its own)
+grep -q 'share" restart' "$HERE/../rocknix/packages/ui/banana-frontend/sources/099-banana-frontend" || bad "NET-02: 099-banana-frontend doesn't rewrite smb.conf at boot"
+grep -q 'share restart' "$HERE/../rocknix/sideload/099-banana" || bad "NET-02: the sideload's 099-banana doesn't rewrite smb.conf at boot"
+
 [ $fail = 0 ] && echo "share: all checks passed"
 exit $fail

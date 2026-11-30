@@ -18,5 +18,8 @@ EOF2
 L=/usr/libexec/banana
 "${L}/rocknix-device" >/dev/null 2>&1
 "${L}/tune" boot >/dev/null 2>&1
+# file sharing: BananaOS's shares and login in place of a smb.conf ROCKNIX left (guest as root over /storage/.config),
+# before 099-networkservices starts smbd, and after 007-rootpw, which writes ROCKNIX's root password back for Samba
+[ "$(get_setting samba.enabled)" = "1" ] && BANANA_DATA=/storage/.config/banana-data/banana "${L}/share" restart >/dev/null 2>&1
 BANANA_DATA=/storage/.config/banana-data/banana "${L}/usb-debug" up >/dev/null 2>&1 &
 exit 0

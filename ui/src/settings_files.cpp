@@ -557,7 +557,7 @@ namespace banana
 		static bool androidThere()
 		{
 			const char* a = getenv("BANANA_ANDROID");
-			return access(a && *a ? a : "/usr/bin/banana-android", X_OK) == 0;
+			return access(a && *a ? a : "/storage/android/bin/banana-android", X_OK) == 0;
 		}
 		static bool isApk(const std::string& name)
 		{

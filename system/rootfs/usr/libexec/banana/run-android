@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 # An Android app from the Android tab (the AYN Thor): its tile (<Label>.android, "package = <name>") opened through
 # android-apps launch - Android started when needed, the app full screen on the top screen, waited for until it is
-# closed or the menu's Quit game stops it, then the tab's tiles synced and Android stopped.
+# closed or the menu's Quit game closes it, then the tab's tiles synced and Android stopped.
 #   run-android <tile.android>
 # Exit: android-apps'.
 L=${BANANA_LIBEXEC:-/usr/libexec/banana}
 [ $# = 1 ] || { echo "usage: run-android <tile.android>" >&2; exit 2; }
-# (exec: one process, so the menu's Quit game signals android-apps itself, whose trap force-stops the app)
+# (exec: one process, so the menu's Quit game signals android-apps itself, whose trap closes the app)
 exec sh "$L/android-apps" launch "$1"

@@ -14,23 +14,27 @@ fail=0; bad() { echo "FAIL android-apps: $*"; fail=1; }
 S=$T/state; AD=$T/adata; TL=$T/tiles; KIT=$T/kit; LIB=$T/lib
 mkdir -p "$S" "$AD/icons" "$AD/system" "$TL" "$KIT" "$LIB" "$T/run" "$T/card"
 cp "$X" "$LIB/android-apps"
-# the stand-in: state in $S (up = running, list = its app list, running.<pkg> = an app alive), every call in $S/log
+# the stand-in, as android-compat's banana-android answers (its contract in agents-1130/android-compat.md): state in
+# $S (up = running, list = its app list, running.<pkg> = an app alive: "shell pidof" prints a pid), every call in $S/log
 cat > "$T/banana-android" <<EOF
 #!/bin/sh
 echo "\$*" >> "$S/log"
 case \$1 in
-status) [ -e "$S/up" ] ;;
-start) [ -e "$S/nostart" ] && exit 1; : > "$S/up" ;;
-stop) rm -f "$S/up" ;;
+status) if [ -e "$S/up" ]; then echo state=running; else echo state=stopped; fi; echo binder=loaded ;;
+start) [ -e "$S/nostart" ] && exit 1; : > "$S/up"; echo running ;;
+stop) rm -f "$S/up"; echo stopped ;;
 list) [ -e "$S/up" ] || exit 1; cat "$S/list" 2>/dev/null ;;
-launch) [ -e "$S/up" ] || exit 1; [ -e "$S/stay.\$2" ] || : > "$S/running.\$2" ;;
-running) [ -e "$S/running.\$2" ] || exit 1
-    # (the app runs for RUNS checks, then is closed)
-    n=\$(cat "$S/runs.\$2" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n > "$S/runs.\$2"
-    [ \$n -ge \${RUNS:-2} ] && rm -f "$S/running.\$2" "$S/runs.\$2"; exit 0 ;;
-install) shift; [ -e "$S/up" ] || exit 1; for a in "\$@"; do [ -f "\$a" ] || exit 1; basename "\$a" >> "$S/installed"; done
-    case "\$1" in *Aurora*) printf 'com.aurora.store\tAurora Store\n' >> "$S/list" ;; esac ;;
-shell) shift; echo "\$*" >> "$S/shell" ;;
+launch) [ -e "$S/up" ] || exit 1; [ "\$3" = top ] || exit 2; [ -e "$S/stay.\$2" ] || : > "$S/running.\$2"; echo launched ;;
+close) rm -f "$S/running.\$2"; echo closed ;;
+install) shift; [ -e "$S/up" ] || exit 1; [ \$# = 1 ] && [ -f "\$1" ] || exit 1; basename "\$1" >> "$S/installed"
+    case "\$1" in *Aurora*) printf 'com.aurora.store\tAurora Store\n' >> "$S/list" ;; esac; echo installed ;;
+shell) shift; echo "\$*" >> "$S/shell"
+    if [ "\$1" = pidof ]; then
+        [ -e "$S/running.\$2" ] || exit 1
+        # (the app runs for RUNS checks, then is closed)
+        n=\$(cat "$S/runs.\$2" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n > "$S/runs.\$2"
+        [ \$n -ge \${RUNS:-2} ] && rm -f "$S/running.\$2" "$S/runs.\$2"; echo 4242
+    fi ;;
 *) exit 2 ;;
 esac
 EOF
@@ -88,7 +92,7 @@ if [ -f "$REAL" ]; then
     RUNS=2 aa launch "$TL/Aurora Store.android" || bad "Aurora's first launch failed"
     grep -qx 'AuroraStore-4.8.5.apk' "$S/installed" 2>/dev/null || bad "Aurora wasn't installed from the kit"
     grep -qx 'dpm set-device-owner com.aurora.store/.data.receiver.DeviceOwnerReceiver' "$S/shell" 2>/dev/null || bad "Aurora wasn't made device owner"
-    grep -qx 'launch com.aurora.store' "$S/log" || bad "Aurora wasn't launched after the setup"
+    grep -qx 'launch com.aurora.store top' "$S/log" || bad "Aurora wasn't launched after the setup"
     # A4: waited for, then synced and stopped
     tail -n 2 "$S/log" | tr '\n' '|' | grep -q 'list|stop|$' || bad "after the app: not synced then stopped: $(tail -n 3 "$S/log" | tr '\n' '|')"
     [ -e "$S/up" ] && bad "Android left running after the app"
@@ -106,12 +110,12 @@ printf '# (made by android-apps sync)\npackage = com.limelight\n' > "$TL/Moonlig
 rm -f "$S/up" "$S/shell"; : > "$S/stay.com.limelight"; : > "$S/running.com.limelight"
 env BANANA_ANDROID="$T/banana-android" BANANA_ANDROID_DATA="$AD" BANANA_ANDROID_TILES="$TL" BANANA_LIBEXEC="$LIB" \
     BANANA_RUN="$T/run" RUNS=1000 $SH "$RA" "$TL/Moonlight.android" & rp=$!
-i=0; while ! grep -qx 'launch com.limelight' "$S/log" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-grep -qx 'launch com.limelight' "$S/log" || bad "run-android didn't launch the app"
+i=0; while ! grep -qx 'launch com.limelight top' "$S/log" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+grep -qx 'launch com.limelight top' "$S/log" || bad "run-android didn't launch the app on the top screen"
 grep -qx 'start' "$S/log" || bad "run-android didn't start Android"
 kill -TERM $rp; wait $rp; rc=$?
 [ $rc = 143 ] || bad "Quit: exit $rc, want 143"
-grep -qx 'am force-stop com.limelight' "$S/shell" 2>/dev/null || bad "Quit didn't force-stop the app"
+grep -qx 'close com.limelight' "$S/log" 2>/dev/null || bad "Quit didn't close the app"
 [ -e "$S/up" ] && bad "Quit left Android running"
 rm -f "$S/stay.com.limelight" "$S/running.com.limelight"
 # a tile without a package, or one with a bad one: refused before Android is touched
@@ -124,18 +128,16 @@ aa launch "$TL/Moonlight.android" 2>/dev/null && bad "launch succeeded with Andr
 grep -q '^launch' "$S/log" && bad "launched with Android down"
 rm -f "$S/nostart"
 
-# A7: files: an APK, a bundle (all its parts in one install), a non-APK refused; Android stopped again after
+# A7: files: an APK and a bundle (each one banana-android install: it unpacks bundles itself), a non-APK refused
+# before banana-android sees it; Android stopped again after (it was stopped before)
 rm -f "$S/up" "$S/installed"; : > "$S/log"
-echo a > "$T/one.apk"
-mkdir -p "$T/b/Android/obb"; echo b > "$T/b/base.apk"; echo c > "$T/b/split_config.arm64_v8a.apk"; echo o > "$T/b/Android/obb/x.apk"
-( cd "$T/b" && python3 -I -c 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],"w"); [z.write(f) for f in sys.argv[2:]]' "$T/two.xapk" base.apk split_config.arm64_v8a.apk Android/obb/x.apk )
-echo x > "$T/three.txt"
-aa install "$T/one.apk" "$T/two.xapk" 2>/dev/null || bad "installing an APK and a bundle failed"
-grep -q '^install .*one.apk$' "$S/log" || bad "the APK wasn't installed"
-grep -q '^install .*base.apk .*split_config.arm64_v8a.apk$' "$S/log" || bad "the bundle's parts weren't one install: $(grep install "$S/log")"
-grep -q 'x.apk' "$S/installed" && bad "an APK from inside the bundle's folders was installed"
+echo a > "$T/one.apk"; echo b > "$T/Two.XAPK"; echo x > "$T/three.txt"
+aa install "$T/one.apk" "$T/Two.XAPK" 2>/dev/null || bad "installing an APK and a bundle failed"
+[ "$(grep '^install ' "$S/log" | tr '\n' '|')" = "install $T/one.apk|install $T/Two.XAPK|" ] || bad "installs: $(grep install "$S/log" | tr '\n' '|')"
 [ -e "$S/up" ] && bad "Android left running after installing (it was stopped before)"
+: > "$S/log"
 aa install "$T/three.txt" 2>/dev/null && bad "a text file was accepted"
+grep -q '^install' "$S/log" && bad "a text file reached banana-android"
 
 # A8 + A9: backups: refused while running, then the user apps' data (no caches, no system apps) while stopped
 mkdir -p "$AD/app/~~r1==/com.limelight-x1==" "$AD/data/com.limelight/files" "$AD/data/com.limelight/cache" \

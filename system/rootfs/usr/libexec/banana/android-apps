@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Android apps in BananaOS's menu on the AYN Thor: the Android tab's tiles, Aurora Store's first start, APK files
-# installed from Files, and the apps' data backed up. Android itself (Waydroid, LineageOS without Google) is run by
-# banana-android (the android-compat side); this tool only calls it:
-#   banana-android status | start | stop | list | launch <pkg> | running <pkg> | install <apk>... | shell <cmd...>
-# (list: "<package> TAB <label>" per launchable app; icons in <android data>/icons/<package>.png)
+# installed from Files, and the apps' data backed up. Android itself (Waydroid, LineageOS 20 without Google) is run by
+# banana-android (the android-compat side, /storage/android/bin); this tool only calls it:
+#   status (state=running|...) | start | stop | list | launch <pkg> top | close <pkg> | install <file> | shell <cmd...>
+# (list: "<package> TAB <label>" per launchable app; icons in <Android's /data>/icons/<package>.png, Waydroid's)
 #
 #   android-apps sync              the tab's tiles (<Label>.android in the tab's folder, the icon as its box art) made
 #                                  again from Android's apps. Android stopped: the tiles stay, the Aurora Store tile is
@@ -21,16 +21,15 @@
 # Exit: 0 done, 1 failed (a notice says why), 2 wrong call, 3 Android is running (backup / restore).
 # Tests: BANANA_ANDROID (the runtime's tool), BANANA_ANDROID_DATA (Android's /data), BANANA_ANDROID_TILES (the tab's
 # folder), BANANA_ANDROID_KIT (where the kit's Aurora Store APK is), BANANA_LIBEXEC, BANANA_RUN, BANANA_CARD,
-# BANANA_NOW, ANDROID_CHOWN (chown's stand-in), ANDROID_WAIT_START (seconds an app gets to show up), BANANA_TOP.
+# BANANA_NOW, ANDROID_CHOWN (chown's stand-in), ANDROID_WAIT_START (seconds an app gets to show up).
 L=${BANANA_LIBEXEC:-/usr/libexec/banana}
 RUN=${BANANA_RUN:-/run/banana}
-BA=${BANANA_ANDROID:-/usr/bin/banana-android}
-AD=${BANANA_ANDROID_DATA:-/storage/android/data}
+BA=${BANANA_ANDROID:-/storage/android/bin/banana-android}
+AD=${BANANA_ANDROID_DATA:-/storage/android/home/data}
 TILES=${BANANA_ANDROID_TILES:-/data/android}
 KIT=${BANANA_ANDROID_KIT:-/storage/.banana/kit/android}
 CARD=${BANANA_CARD:-/data}
 CHOWN=${ANDROID_CHOWN:-chown}
-TOP=${BANANA_TOP:-DSI-2}
 MARK='(made by android-apps sync)'
 AURORA=com.aurora.store
 AURORA_APK=AuroraStore-4.8.5.apk
@@ -42,7 +41,9 @@ KEEP=2
 
 note() { [ -x "$L/notify" ] && sh "$L/notify" --icon load "$1" "$2" >/dev/null 2>&1; echo "android-apps: $1${2:+: $2}" >&2; }
 have() { [ -x "$BA" ]; }
-up() { have && "$BA" status >/dev/null 2>&1; }
+up() { have && "$BA" status 2>/dev/null | grep -qx "state=running"; }
+# an app alive: its process in Android
+alive() { "$BA" shell pidof "$1" 2>/dev/null | grep -q "[0-9]"; }
 pkg_ok() { printf '%s' "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$'; }
 made() { grep -qF "$MARK" "$1" 2>/dev/null; }
 pkg_of() { sed -n 's/^package *= *//p' "$1" 2>/dev/null | head -n 1 | tr -d '\r '; }
@@ -117,7 +118,7 @@ installed() { "$BA" list 2>/dev/null | cut -f1 | grep -qxF "$1"; }
 
 setup() {
     have || { note "Android isn't installed" "It comes with BananaOS' Android update for the Thor."; return 1; }
-    up || "$BA" start || { note "Android didn't start" "See banana-android's log."; return 1; }
+    up || "$BA" start >/dev/null || { note "Android didn't start" "See banana-android's log."; return 1; }
     installed "$AURORA" && return 0
     apk=$KIT/$AURORA_APK
     [ -f "$apk" ] || { note "Aurora Store isn't in the update" "$apk is missing."; return 1; }
@@ -126,23 +127,12 @@ setup() {
         note "Aurora Store not installed" "Its file doesn't match the checked one (SHA-256)."
         return 1
     fi
-    "$BA" install "$apk" || { note "Aurora Store couldn't be installed"; return 1; }
+    "$BA" install "$apk" >/dev/null || { note "Aurora Store couldn't be installed"; return 1; }
     # (device owner: Aurora installs and updates without Android asking each time; only possible before any account
     # is on Android - a failure leaves the installs asking, nothing worse)
     "$BA" shell dpm set-device-owner "$AURORA_OWNER" >/dev/null 2>&1 ||
         note "Aurora Store will ask before each install" "Android didn't make it the device owner."
     return 0
-}
-
-# the windows of Android's apps full screen on the top screen (sway rules, once per sway)
-sway_rules() {
-    command -v swaymsg >/dev/null 2>&1 || return 0
-    p=$(pidof sway 2>/dev/null | cut -d' ' -f1)
-    m="$RUN/android-sway.${p:-none}"
-    [ -e "$m" ] && return 0
-    swaymsg "for_window [app_id=\"^waydroid\\.\"] move window to output $TOP, fullscreen enable" >/dev/null 2>&1
-    rm -f "$RUN"/android-sway.* 2>/dev/null
-    : > "$m"
 }
 
 launch() {
@@ -153,44 +143,35 @@ launch() {
     have || { note "Android isn't installed" "It comes with BananaOS' Android update for the Thor."; return 1; }
     mkdir -p "$RUN" 2>/dev/null
     if [ "$pkg" = "$AURORA" ]; then setup || return 1
-    else up || "$BA" start || { note "Android didn't start" "See banana-android's log."; return 1; }
+    else up || "$BA" start >/dev/null || { note "Android didn't start" "See banana-android's log."; return 1; }
     fi
-    sway_rules
     # (the menu's Quit game: the app stopped, the tiles synced, Android stopped)
     trap 'quit; exit 143' TERM INT HUP
-    "$BA" launch "$pkg" || { note "The app didn't start" "$pkg"; after; return 1; }
+    # (banana-android puts its window full screen on the top screen)
+    "$BA" launch "$pkg" top >/dev/null || { note "The app didn't start" "$pkg"; after; return 1; }
     # (an app gets ANDROID_WAIT_START seconds to show up, then it is waited for while it runs)
     i=0; w=${ANDROID_WAIT_START:-30}
-    while ! "$BA" running "$pkg" >/dev/null 2>&1 && [ $i -lt "$w" ]; do sleep 1; i=$((i + 1)); done
-    while "$BA" running "$pkg" >/dev/null 2>&1; do sleep 1; done
+    while ! alive "$pkg" && [ $i -lt "$w" ]; do sleep 1; i=$((i + 1)); done
+    while alive "$pkg"; do sleep 1; done
     trap - TERM INT HUP
     after
     return 0
 }
-quit() { [ -n "$pkg" ] && "$BA" shell am force-stop "$pkg" >/dev/null 2>&1; after; }
+quit() { [ -n "$pkg" ] && "$BA" close "$pkg" >/dev/null 2>&1; after; }
 after() { sync >/dev/null; "$BA" stop >/dev/null 2>&1; }
 
 install_files() {
     [ $# -gt 0 ] || { echo "usage: android-apps install <file.apk|.apks|.xapk>..." >&2; return 2; }
     have || { note "Android isn't installed" "It comes with BananaOS' Android update for the Thor."; return 1; }
     started=0
-    if ! up; then "$BA" start || { note "Android didn't start"; return 1; }; started=1; fi
+    if ! up; then "$BA" start >/dev/null || { note "Android didn't start"; return 1; }; started=1; fi
     rc=0; ok=0
     for f in "$@"; do
         [ -f "$f" ] || { note "Not installed" "${f##*/}: no such file"; rc=1; continue; }
+        # (a bundle - .apks, .xapk - is one install of all its parts: banana-android unpacks it)
         case $(printf '%s' "$f" | tr 'A-Z' 'a-z') in
-        *.apk)
-            if "$BA" install "$f"; then ok=$((ok + 1)); else note "Not installed" "${f##*/}"; rc=1; fi ;;
-        *.apks|*.xapk)
-            d=$(mktemp -d "${TMPDIR:-/tmp}/android-apps.XXXXXX") || { rc=1; continue; }
-            # (only the bundle's APKs, by name: nothing written outside the folder)
-            if unzip -q -o "$f" '*.apk' -x '*/*' -d "$d" 2>/dev/null && ls "$d"/*.apk >/dev/null 2>&1; then
-                set -- "$d"/*.apk
-                if "$BA" install "$@"; then ok=$((ok + 1)); else note "Not installed" "${f##*/}"; rc=1; fi
-            else
-                note "Not installed" "${f##*/} holds no APK"; rc=1
-            fi
-            rm -rf "$d" ;;
+        *.apk|*.apks|*.xapk)
+            if "$BA" install "$f" >/dev/null; then ok=$((ok + 1)); else note "Not installed" "${f##*/}"; rc=1; fi ;;
         *)
             note "Not installed" "${f##*/} isn't an APK"; rc=1 ;;
         esac

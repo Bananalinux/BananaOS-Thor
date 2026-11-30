@@ -1,22 +1,48 @@
 #!/usr/bin/python3 -I
 # A stand-in for ROCKNIX's EmulationStation as rocknix-scrape-pilot drives it (system/tests/rocknix-scrape-test.sh):
-# its web API (/systems, /isIdle, /quit), its log (BANANA_ES_LOG), and its scraper: once the pad file has the
-# expected presses (FAKE_ES_SEQ), every game of the private es_systems.cfg's folders is "scraped" as ScreenScraper
-# would: images/<stem>-thumb.png, -image.png, videos/<stem>-video.mp4, an entry in recovery/<system>/<stem>.xml; at
-# /quit the entries go into each folder's gamelist.xml and recovery is emptied (as EmulationStation saves on exit).
-# A game named *nomatch* isn't found. FAKE_ES_FAIL=<http code>: the first search answers that. FAKE_ES_NOSAVE=1: quits
-# without saving (recovery left). Its config is BANANA_ES_PRIVATE (the pilot's private copy; no namespace in tests).
+# its web API (/systems, /isIdle, /quit), its log (BANANA_ES_LOG), its menus and its scraper. The pad file's presses move
+# it through a main menu of 11 rows (SCRAPER the 8th) and a Scraper page of 6 places (SCRAPE NOW the 6th), its state in
+# FAKE_ES_STATE ("home", "menu <row>", "page <place>", "other"); FAKE_ES_DOUBLE=1 counts every press twice. A on SCRAPE
+# NOW scrapes every game of the private es_systems.cfg's folders as ScreenScraper would: images/<stem>-thumb.png,
+# -image.png, videos/<stem>-video.mp4, an entry in recovery/<system>/<stem>.xml; at /quit the entries go into each
+# folder's gamelist.xml and recovery is emptied (as EmulationStation saves on exit). A game named *nomatch* isn't found.
+# FAKE_ES_FAIL=<http code>: the first search answers that. FAKE_ES_NOSAVE=1: quits without saving (recovery left). Its
+# config is BANANA_ES_PRIVATE (the pilot's private copy; no namespace in tests).
+#   fake-es-scraper.py --grab <state file>|--state "<state>"   the screen as grim -t ppm would give it
+import sys
+def picture(state):
+	w, h = 1280, 720
+	px = bytearray(w * h * 3)
+	kind, _, n = state.partition(" ")
+	if kind in ("menu", "page"):
+		n = int(n)
+		for y in range(110, 550):	# the menu's box: dark, a lit band on the picked row
+			lit = (kind == "menu" and 120 + n * 38 <= y < 150 + n * 38) or (kind == "page" and 130 + n * 60 <= y < 175 + n * 60)
+			v = 200 if lit else (60 if kind == "page" and y < 125 else 30)
+			px[(y * w + 310) * 3:(y * w + 970) * 3] = bytes([v]) * (660 * 3)
+	return b"P6\n%d %d\n255\n" % (w, h) + bytes(px)
+if len(sys.argv) > 2 and sys.argv[1] in ("--grab", "--state"):
+	st = sys.argv[2] if sys.argv[1] == "--state" else (open(sys.argv[2]).read().strip() if __import__("os").path.exists(sys.argv[2]) else "home")
+	sys.stdout.buffer.write(picture(st))
+	sys.exit(0)
 import http.server, os, sys, threading, time
 import xml.etree.ElementTree as ET
 
 priv = os.environ["BANANA_ES_PRIVATE"]
 port = int(os.environ.get("FAKE_ES_PORT", "18234"))
 padf = os.environ["BANANA_ES_PAD"][5:]
-seq = os.environ.get("FAKE_ES_SEQ", "").split()
+statef = os.environ["FAKE_ES_STATE"]
+state = "home"
+def setstate(v):
+	global state
+	state = v
+	with open(statef, "w") as f: f.write(v + "\n")
+setstate("home")
 log = open(os.environ["BANANA_ES_LOG"], "a", buffering=1)
 def L(s): log.write("lvl2: " + s + "\n")
 
 with open(os.path.join(os.environ.get("FAKE_ES_RECORD", "/dev/null")), "a") as r:
+	r.write("pad at start: %s\n" % ("yes" if os.path.exists(os.environ["BANANA_ES_PAD"][5:]) else "no"))
 	r.write("env SDL_VIDEODRIVER=%s SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=%s\n" % (os.environ.get("SDL_VIDEODRIVER"), os.environ.get("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT")))
 	with open(os.path.join(priv, "es_settings.cfg")) as f: r.write("settings " + " ".join(l.strip() for l in f if "Scrap" in l and "Pass" not in l) + "\n")
 
@@ -64,13 +90,32 @@ def scrape():
 
 started = False
 t0 = time.time()
+try:	# (an old run's presses in the file aren't this one's: the pad is made anew once it is up)
+	with open(padf) as f: seen = len(f.read().split())
+except OSError: seen = 0
+def press(k):
+	global started
+	kind, _, n = state.partition(" ")
+	if kind == "home" and k == "start": setstate("menu 0")
+	elif kind == "menu" and k in ("down", "up"): setstate("menu %d" % ((int(n) + (1 if k == "down" else -1)) % 11))
+	elif kind == "menu" and k == "a": setstate("page 0" if n == "7" else "other")
+	elif kind == "menu" and k == "b": setstate("home")
+	elif kind == "page" and k in ("down", "up"): setstate("page %d" % ((int(n) + (1 if k == "down" else -1)) % 6))
+	elif kind == "page" and k == "b": setstate("menu 7")
+	elif kind == "page" and k == "a" and n == "5" and not started:
+		started = True
+		setstate("home")
+		threading.Thread(target=scrape, daemon=True).start()
+	elif kind == "other" and k == "b": setstate("menu 0")
 while not quit_ev.is_set() and time.time() - t0 < 60:
-	if not started and seq:
+	try:
 		with open(padf) as f: got = f.read().split()
-		if got == seq:
-			started = True
-			threading.Thread(target=scrape, daemon=True).start()
-	time.sleep(0.05)
+	except OSError: got = []
+	if len(got) < seen: seen = 0	# (the pilot made its pad anew: a new file)
+	for k in got[seen:]:
+		for _ in range(2 if os.environ.get("FAKE_ES_DOUBLE") == "1" else 1): press(k)
+	seen = len(got)
+	time.sleep(0.02)
 if os.environ.get("FAKE_ES_NOSAVE") != "1":
 	for name, path, exts in systems:
 		if name in entries:

@@ -79,13 +79,18 @@ XML
 </gameList>
 XML
     printf '#!/bin/sh\nexec python3 -I "%s" "$@"\n' "$FAKE" > "$T/p/es"; chmod +x "$T/p/es"
-    printf '# test\n%s start down a\n' "$(md5sum "$T/p/es" | cut -d' ' -f1)" > "$T/p/keys.conf"
-    : > "$T/p/record"
+    m=$(md5sum "$T/p/es" | cut -d' ' -f1); mkdir -p "$T/p/refs"
+    printf '# test\n%s refs\n' "$m" > "$T/p/keys.conf"
+    # (the two screens recorded for this build: its menu with SCRAPER picked, its Scraper page with SCRAPE NOW)
+    python3 -I "$FAKE" --state "${REFMENU:-menu 7}" > "$T/p/m.ppm"; python3 -I "$FAKE" --state "page 5" > "$T/p/pg.ppm"
+    python3 -I "$P" sig "$T/p/m.ppm" "$T/p/refs/$m-menu.pgm"; python3 -I "$P" sig "$T/p/pg.ppm" "$T/p/refs/$m-page.pgm"
+    : > "$T/p/record"; rm -f "$T/p/pad"
 }
 pl() {
     env BANANA_ES_CONFIG="$T/p/escfg" BANANA_ES_BIN="$T/p/es" BANANA_ES_SYSTEMS="$T/p/escfg/es_systems.cfg" BANANA_ES_KEYS="${KEYS:-$T/p/keys.conf}" \
         BANANA_RUN="$T/p/run" BANANA_ES_STAGE="$T/p/stage" BANANA_ES_SYSCONF="$T/p/sysconf" BANANA_ES_NS=0 BANANA_ES_PAD="file:$T/p/pad" \
-        BANANA_ES_HTTP="http://127.0.0.1:$port" FAKE_ES_PORT=$port FAKE_ES_SEQ="${SEQ:-start down a}" FAKE_ES_RECORD="$T/p/record" \
+        BANANA_ES_HTTP="http://127.0.0.1:$port" FAKE_ES_PORT=$port FAKE_ES_STATE="$T/p/state" FAKE_ES_RECORD="$T/p/record" \
+        BANANA_ES_REFS="$T/p/refs" BANANA_ES_SWAY=none BANANA_ES_GRAB="python3 -I $FAKE --grab $T/p/state" BANANA_ES_STEP=0.15 \
         BANANA_ES_LOG="$T/p/es_log.txt" BANANA_GAME_PID="${GPID:-$T/p/none}" BANANA_PROC=none BANANA_ES_START_WAIT=4 BANANA_NOW=1764500000 python3 -I "$P" "$@"
 }
 st() { cat "$T/p/run/es-scrape.status" 2>/dev/null; }
@@ -102,8 +107,8 @@ sum0=$(md5sum < "$T/p/escfg/es_settings.cfg"); sys0=$(md5sum < "$T/p/sysconf/sys
 # a run: the missing ones fetched, moved into the real folder, merged; the old entry's own fields kept
 pl run --systems nds,gba || bad "run failed: $(st)"
 [ "$(st)" = "done 2 3" ] || bad "run's status: '$(st)'"
-[ "$(cat "$T/p/pad")" = "$(printf 'start\ndown\na')" ] || bad "presses: $(tr '\n' ' ' < "$T/p/pad")"
-grep -q "SDL_VIDEODRIVER=offscreen SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xba5c" "$T/p/record" || bad "EmulationStation's environment: $(head -n 1 "$T/p/record")"
+[ "$(tr '\n' ' ' < "$T/p/pad")" = "start down down down down down down down a down down down down down a " ] || bad "presses: $(tr '\n' ' ' < "$T/p/pad")"
+grep -q "SDL_VIDEODRIVER=wayland SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xba5c" "$T/p/record" || bad "EmulationStation's environment: $(head -n 1 "$T/p/record")"
 grep -q 'ScrapperThumbSrc" value="box-2D"' "$T/p/record" && grep -q 'ScrapeVideos" value="true"' "$T/p/record" || bad "the private settings: $(sed -n 2p "$T/p/record")"
 [ "$(cat "$T/p/roms/nds/images/Beta-thumb.png")" = box ] && [ -f "$T/p/roms/nds/videos/Beta-video.mp4" ] && [ -f "$T/p/roms/gba/images/Delta-thumb.png" ] || bad "the pictures weren't moved into the game folders"
 [ "$(cat "$T/p/roms/nds/images/Alpha-thumb.png")" = old ] || bad "a game with art was fetched again"
@@ -140,8 +145,13 @@ setup; g0=$(md5sum < "$T/p/roms/nds/gamelist.xml")
 FAKE_ES_FAIL=403 pl run --systems nds; [ "$(st)" = "error badlogin" ] || bad "403: '$(st)'"
 [ "$(md5sum < "$T/p/roms/nds/gamelist.xml")" = "$g0" ] && [ ! -e "$T/p/roms/nds/images/Beta-thumb.png" ] || bad "a failed login changed the folder"
 FAKE_ES_FAIL=430 pl run --systems nds; [ "$(st)" = "error quota" ] || bad "430: '$(st)'"
-# the presses don't reach the scraper (another menu order): stopped within the wait
-setup; SEQ="start up a" pl run --systems nds; [ "$(st)" = "error didnt-start" ] || bad "presses that didn't start it: '$(st)'"
+# the pad is made once EmulationStation is up (made before, the Thor's EmulationStation opened it twice: every press
+# counted twice)
+grep -qx "pad at start: no" "$T/p/record" || bad "the pad was there before EmulationStation started: $(grep 'pad at start' "$T/p/record")"
+# a menu that never shows the recorded screen (another menu order): no A pressed, B out, "didnt-start"
+setup; REFMENU="menu 20" setup; pl run --systems nds; [ "$(st)" = "error didnt-start" ] || bad "a screen never seen: '$(st)'"
+grep -qx a "$T/p/pad" && bad "A pressed on a screen that wasn't the recorded one"
+[ "$(cat "$T/p/state")" = home ] || bad "not backed out to its start: $(cat "$T/p/state")"
 # no account; nothing to fetch
 setup; sed -i '/ScreenScraperPass/d' "$T/p/escfg/es_settings.cfg"; pl run --systems nds; [ "$(st)" = "error account" ] || bad "no account: '$(st)'"
 [ "$(pl account)" = none ] || bad "account with no password: $(pl account)"

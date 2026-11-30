@@ -4,9 +4,11 @@
 # ROCKNIX's own EmulationStation, unmodified (it holds ScreenScraper's developer id; BananaOS has none), out of sight:
 #   - the games to fetch get links in a staging folder on /storage, one per system; EmulationStation runs with a private
 #     copy of its config (a mount namespace: the owner's /storage/.config/emulationstation and system.cfg untouched)
-#     listing only those staging folders, offscreen (SDL's offscreen driver: nothing on the panels), its sound off
-#   - a virtual pad only it listens to presses START > SCRAPER > the filters > SCRAPE NOW, for the EmulationStation
-#     builds listed in es-scrape-keys.conf (any other build: "error unknown-es", the page offers the hand-over)
+#     listing only those staging folders, on a sway of its own with a headless output (nothing on the panels), its
+#     sound off
+#   - a virtual pad only it listens to (made once it is up, destroyed before it ends) presses START, down to SCRAPER, A,
+#     down to SCRAPE NOW, A: every A only when its screen (grim) is the one recorded for that build (es-scrape-refs);
+#     any other build: "error unknown-es", the page offers the hand-over
 #   - its log says how far it is; at the end it is asked to quit (it saves its gamelists), and what it fetched is moved
 #     into the real game folders: the pictures and videos, and the entries merged into the folders' gamelist.xml
 #     (gamelist.xml.bak-scrape first, once per day)
@@ -297,17 +299,101 @@ def md5(path):
 		for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
 	return h.hexdigest()
 
+REFS = os.environ.get("BANANA_ES_REFS", os.path.join(os.path.dirname(KEYS), "es-scrape-refs"))
+
 def key_sequence():
-	"""the presses for this EmulationStation build, or None (a build not looked at: never pressed blind)"""
+	"""this EmulationStation build's two screens the presses are checked against (refs: its main menu with SCRAPER
+	picked, its Scraper page with SCRAPE NOW picked), or None: a build not looked at is never pressed (es-scrape-keys.conf
+	lists the builds, es-scrape-refs/<md5>-menu.pgm and -page.pgm hold the screens)"""
 	try: m = md5(os.path.realpath(ESBIN))
 	except OSError: return None
 	try:
 		with open(KEYS) as f:
 			for ln in f:
 				w = ln.split("#", 1)[0].split()
-				if len(w) > 1 and w[0] == m: return w[1:]
+				if len(w) > 1 and w[0] == m:
+					refs = {}
+					for k in ("menu", "page"):
+						refs[k] = read_pgm(os.path.join(REFS, "%s-%s.pgm" % (m, k)))
+						if refs[k] is None: return None
+					return refs
 	except OSError: pass
 	return None
+
+# ---- what EmulationStation shows: its own headless sway (never the panels), grim, a small grey picture of its menu -----
+SIG_BOX, SIG_W, SIG_H = (300, 100, 980, 560), 85, 57	# (the menu's box on a 1280x720 output, and its picture's size)
+SIG_SAME = 3.0	# mean difference (0-255) under which two pictures are the same screen (same: 0.0, another row picked: 7.8+)
+
+def read_pgm(path):
+	try:
+		with open(path, "rb") as f: data = f.read()
+	except OSError: return None
+	parts = data.split(maxsplit=4)
+	if len(parts) < 5 or parts[0] != b"P5": return None
+	w, h = int(parts[1]), int(parts[2])
+	px = parts[4][:w * h]
+	return px if len(px) == w * h else None
+
+def write_pgm(path, px):
+	with open(path, "wb") as f: f.write(b"P5\n%d %d\n255\n" % (SIG_W, SIG_H) + bytes(px))
+
+def sig_of_ppm(data):
+	"""the menu box of a P6 picture (grim -t ppm), grey, averaged down to SIG_W x SIG_H"""
+	parts = data.split(maxsplit=4)
+	if len(parts) < 5 or parts[0] != b"P6": return None
+	w, h = int(parts[1]), int(parts[2])
+	px = parts[4]
+	x0, y0, x1, y1 = SIG_BOX
+	if w < x1 or h < y1 or len(px) < w * h * 3: return None
+	bw, bh = (x1 - x0) // SIG_W, (y1 - y0) // SIG_H
+	out = bytearray()
+	for by in range(SIG_H):
+		for bx in range(SIG_W):
+			t = 0
+			for y in range(y0 + by * bh, y0 + by * bh + bh, 2):
+				row = (y * w + x0 + bx * bw) * 3
+				seg = px[row:row + bw * 3:6]	# (every other pixel's red: grey enough for a menu)
+				t += sum(seg) * 2 // max(1, len(seg))
+			out.append(min(255, t // max(1, (bh + 1) // 2) // 2))
+	return bytes(out)
+
+def sig_diff(a, b): return sum(abs(x - y) for x, y in zip(a, b)) / max(1, len(a))
+
+class Screen:
+	"""EmulationStation's screen: a sway of its own on a headless output (BANANA_ES_SWAY=none: the tests' grabber,
+	BANANA_ES_GRAB, prints a P6 picture)"""
+	def __init__(self):
+		self.proc, self.env = None, {}
+		if os.environ.get("BANANA_ES_SWAY") == "none": return
+		rt = RUN + "/es-scrape-sway"
+		shutil.rmtree(rt, ignore_errors=True)
+		os.makedirs(rt, mode=0o700)
+		with open(rt + "/config", "w") as f: f.write("output HEADLESS-1 resolution 1280x720\n")
+		env = dict(os.environ, XDG_RUNTIME_DIR=rt, WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman")
+		env.pop("WAYLAND_DISPLAY", None); env.pop("SWAYSOCK", None)
+		self.proc = subprocess.Popen(["sway", "-c", rt + "/config"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+			stderr=subprocess.DEVNULL, start_new_session=True)
+		for _ in range(40):
+			socks = [n for n in os.listdir(rt) if re.fullmatch(r"wayland-\d+", n)]
+			if socks: self.env = {"XDG_RUNTIME_DIR": rt, "WAYLAND_DISPLAY": socks[0]}; return
+			time.sleep(0.25)
+		raise RuntimeError("no headless sway")
+
+	def grab(self):
+		cmd = os.environ.get("BANANA_ES_GRAB")
+		try:
+			data = subprocess.run(cmd.split() if cmd else ["grim", "-t", "ppm", "-o", "HEADLESS-1", "-"], env=dict(os.environ, **self.env),
+				stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout
+		except (OSError, subprocess.TimeoutExpired): return None
+		return data
+
+	def close(self):
+		if self.proc and self.proc.poll() is None:
+			try: os.killpg(self.proc.pid, signal.SIGTERM)
+			except OSError: pass
+			try: self.proc.wait(5)
+			except subprocess.TimeoutExpired: os.killpg(self.proc.pid, signal.SIGKILL)
+		shutil.rmtree(RUN + "/es-scrape-sway", ignore_errors=True)
 
 GAME_PROGS = {"azahar", "retroarch", "drastic", "bananads", "ppsspp", "PPSSPPSDL", "melonDS", "dolphin-emu", "duckstation", "flycast",
 	"mupen64plus", "pcsx2", "yuzu", "citron", "eden", "skyemu", "pokedaisy-linux", "emulationstation"}
@@ -330,13 +416,12 @@ def game_running():
 def http(path, timeout=2):
 	with urllib.request.urlopen(HTTP + path, timeout=timeout) as r: return r.read()
 
-def es_start():
+def es_start(screen):
 	try: os.unlink(ESLOG)	# (its own log, from its last run: only this run's lines read)
 	except OSError: pass
-	env = dict(os.environ, SDL_VIDEODRIVER=os.environ.get("BANANA_ES_VIDEO", "offscreen"), SDL_AUDIODRIVER="dummy", HOME="/storage",
+	env = dict(os.environ, SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy", HOME="/storage", **screen.env,
 		SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x%04x/0x%04x" % (PAD_VENDOR, PAD_PRODUCT), SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
 		BANANA_ES_PRIVATE=PRIV)
-	if env["SDL_VIDEODRIVER"] == "offscreen": env.pop("WAYLAND_DISPLAY", None)
 	args = [ESBIN, "--no-splash", "--debug"]
 	if os.environ.get("BANANA_ES_NS", "1") == "0":
 		cmd = args
@@ -475,13 +560,18 @@ def run(opts):
 	status("running 0 %d %s|" % (total, next(iter(chosen))))
 	stage_config(chosen, opts)
 	stage_games(chosen)
-	pad = Pad()
-	es = es_start()
+	screen = Screen()
+	es = es_start(screen)
+	pad = None
 	code = 0
 	try:
-		code = drive(es, pad, seq, chosen, total)
+		if es_up(es):
+			# (the pad only now, while it is up: made before, its start opened it twice and every press counted twice)
+			pad = Pad()
+			code = drive(es, pad, seq, screen, chosen, total)
+		else: status("error es-failed"); code = 1
 	finally:
-		pad.close()
+		if pad: pad.close()
 		try: http("/quit", timeout=3)
 		except Exception: pass
 		for _ in range(60):
@@ -492,6 +582,7 @@ def run(opts):
 			except OSError: pass
 			try: es.wait(10)
 			except subprocess.TimeoutExpired: os.killpg(es.pid, signal.SIGKILL)
+	screen.close()
 	res, rows = harvest(chosen, opts["replace"])
 	write(GAMES, "\n".join(rows) + "\n")
 	write(RESULT, "".join("%s=%d\n" % kv for kv in res.items()) + "total=%d\n" % total)
@@ -500,19 +591,42 @@ def run(opts):
 	if code == 0: status("done %d %d" % (res["found"], total))
 	return code
 
-def drive(es, pad, seq, chosen, total):
-	# up: its web API answers once the systems are loaded
+def es_up(es):
+	"""its web API answers once the systems are loaded"""
 	t0 = time.time()
 	while True:
-		if es.poll() is not None: status("error es-failed"); return 1
+		if es.poll() is not None: return False
 		try:
 			http("/systems")
-			break
+			time.sleep(1.5)
+			return True
 		except Exception: pass
-		if time.time() - t0 > 90 or stop_asked: status("error es-failed"); return 1
+		if time.time() - t0 > 90 or stop_asked: return False
 		time.sleep(0.5)
-	time.sleep(1.5)
-	for k in seq: pad.press(k)
+
+def step_to(pad, screen, ref, key, tries):
+	"""`key` pressed until the screen is ref (checked before every press, and a press never made blind): True when there"""
+	for _ in range(tries):
+		time.sleep(float(os.environ.get("BANANA_ES_STEP", "0.9")))	# (a press's effect on the screen)
+		data = screen.grab()
+		sig = sig_of_ppm(data) if data else None
+		if sig is not None and sig_diff(sig, ref) < SIG_SAME: return True
+		if stop_asked: return False
+		pad.press(key)
+	return False
+
+def drive(es, pad, refs, screen, chosen, total):
+	# its main menu (START), down to SCRAPER, A; its Scraper page, down to SCRAPE NOW, A: each A only on the screen
+	# recorded for this build. Not there: B out, nothing pressed (the page says so and offers the hand-over)
+	pad.press("start")
+	if not step_to(pad, screen, refs["menu"], "down", 16):
+		for _ in range(3): pad.press("b")
+		status("error didnt-start"); return 1
+	pad.press("a")
+	if not step_to(pad, screen, refs["page"], "down", 12):
+		for _ in range(4): pad.press("b")
+		status("error didnt-start"); return 1
+	pad.press("a")
 	# started? its log names the first game within START_WAIT seconds
 	t0 = time.time()
 	started = False
@@ -542,9 +656,9 @@ def drive(es, pad, seq, chosen, total):
 		time.sleep(0.5)
 
 def probe(opts):
-	"""for a new EmulationStation build's presses (es-scrape-keys.conf): EmulationStation as run would start it, then the
-	key names appended to es-scrape-probe.cmd pressed one by one ("quit" ends it; what it fetched is harvested as run's).
-	BANANA_ES_VIDEO=wayland with a headless compositor's WAYLAND_DISPLAY shows its screens to grim"""
+	"""for a new EmulationStation build's screens (es-scrape-keys.conf, es-scrape-refs): EmulationStation as run would start
+	it, then the lines appended to es-scrape-probe.cmd done one by one: a key name pressed, "grab <name>" its screen saved
+	(es-scrape-probe/<name>.ppm, and .pgm as run compares it), "quit" ends it (what it fetched is harvested as run's)"""
 	chosen = pick(opts["systems"], opts["games"], opts["videos"])
 	if not chosen: status("error no-games"); return 1
 	if game_running(): status("error busy"); return 1
@@ -552,16 +666,16 @@ def probe(opts):
 	write(cmdf, "")
 	stage_config(chosen, opts)
 	stage_games(chosen)
-	pad = Pad()
-	es = es_start()
+	screen = Screen()
+	es = es_start(screen)
+	pad = None
+	shots = RUN + "/es-scrape-probe"
+	shutil.rmtree(shots, ignore_errors=True)
+	os.makedirs(shots)
 	status("probe starting")
 	try:
-		t0 = time.time()
-		while True:
-			try: http("/systems"); break
-			except Exception: pass
-			if es.poll() is not None or time.time() - t0 > 90: status("error es-failed"); return 1
-			time.sleep(0.5)
+		if not es_up(es): status("error es-failed"); return 1
+		pad = Pad()
 		status("probe up")
 		at = 0
 		while es.poll() is None:
@@ -571,10 +685,17 @@ def probe(opts):
 				k = k.strip()
 				if k == "quit": raise StopIteration
 				if k in BTN or k in HAT: pad.press(k); status("probe pressed " + k)
+				elif k.startswith("grab "):	# grab <name>: the screen (<name>.ppm) and its picture as compared (<name>.pgm)
+					data = screen.grab()
+					if data:
+						with open("%s/%s.ppm" % (shots, k[5:]), "wb") as f: f.write(data)
+						sig = sig_of_ppm(data)
+						if sig: write_pgm("%s/%s.pgm" % (shots, k[5:]), sig)
+					status("probe grabbed " + k[5:])
 			time.sleep(0.2)
 	except StopIteration: pass
 	finally:
-		pad.close()
+		if pad: pad.close()
 		try: http("/quit", timeout=3)
 		except Exception: pass
 		for _ in range(60):
@@ -583,6 +704,7 @@ def probe(opts):
 		if es.poll() is None:
 			try: os.killpg(es.pid, signal.SIGKILL)
 			except OSError: pass
+		screen.close()
 	res, rows = harvest(chosen, opts["replace"])
 	write(GAMES, "\n".join(rows) + "\n")
 	write(RESULT, "".join("%s=%d\n" % kv for kv in res.items()))
@@ -642,6 +764,11 @@ def main(argv):
 			if os.environ.get("BANANA_ES_KEEP") != "1":
 				shutil.rmtree(STAGE, ignore_errors=True)
 				shutil.rmtree(PRIV, ignore_errors=True)
+	if cmd == "sig" and len(argv) == 3:	# sig <ppm> <pgm>: a screen grim gave, as run compares it (es-scrape-refs)
+		with open(argv[1], "rb") as f: sig = sig_of_ppm(f.read())
+		if sig is None: print("rocknix-scrape-pilot: not a 1280x720 P6 picture", file=sys.stderr); return 1
+		write_pgm(argv[2], sig)
+		return 0
 	if cmd == "known":	# this EmulationStation build's presses are known: the page's way can run
 		print("yes" if key_sequence() else "no")
 		return 0

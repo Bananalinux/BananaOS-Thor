@@ -5,6 +5,8 @@
  *   window <title> <width>x<height> fullscreen=<0|1> output=<the wl_output it entered>
  * With a second title, it then renames itself (the compositor may move it: the second-screen rule) and prints the same
  * line again once it has been configured and drawn anew. Ends with <exit status> (0 by default).
+ * PROBE_BUFFER_TRANSFORM=90 (or 180, 270): the buffer drawn as the panel is turned (wl_surface.set_buffer_transform),
+ * the way a client can let a turned output scan its buffer out (wlroots scans out only a buffer turned as the output).
  * Built by the test with xdg-shell's client code from wayland-scanner.
  */
 #define _GNU_SOURCE
@@ -105,17 +107,21 @@ static const struct wl_callback_listener frame_listener = {frame_cb};
 // a grey buffer of the configured size, attached and committed after the configure is acked
 static void draw(struct wl_display *dpy, struct wl_surface *surf, struct xdg_surface *xs, const char *title) {
 	int w = cfg_w > 0 ? cfg_w : 320, h = cfg_h > 0 ? cfg_h : 240;
+	int bt = getenv("PROBE_BUFFER_TRANSFORM") ? atoi(getenv("PROBE_BUFFER_TRANSFORM")) : 0;
+	int bw = w, bh = h;	// (the buffer's own size: a quarter turn swaps them)
+	if (bt == 90 || bt == 270) bw = h, bh = w;
+	if (bt) wl_surface_set_buffer_transform(surf, bt == 90 ? WL_OUTPUT_TRANSFORM_90 : bt == 180 ? WL_OUTPUT_TRANSFORM_180 : WL_OUTPUT_TRANSFORM_270);
 	xdg_surface_ack_configure(xs, cfg_serial);
 	int fd = memfd_create("probe", 0);
 	if (fd < 0 || ftruncate(fd, (off_t)w * h * 4) < 0) exit(90);
 	void *px = mmap(NULL, (size_t)w * h * 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	memset(px, 0x80, (size_t)w * h * 4);
 	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, w * h * 4);
-	struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4, WL_SHM_FORMAT_XRGB8888);
+	struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, bw, bh, bw * 4, WL_SHM_FORMAT_XRGB8888);
 	wl_shm_pool_destroy(pool);
 	close(fd);
 	wl_surface_attach(surf, buf, 0, 0);
-	wl_surface_damage(surf, 0, 0, w, h);
+	wl_surface_damage_buffer(surf, 0, 0, bw, bh);
 	// (shown once its first frame is done: the compositor has said by then which output it is on)
 	frame_done = 0;
 	wl_callback_add_listener(wl_surface_frame(surf), &frame_listener, NULL);

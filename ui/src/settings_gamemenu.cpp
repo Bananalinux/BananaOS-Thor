@@ -96,15 +96,23 @@ namespace banana
 	}
 
 	// ---- what the emulator can do and what is saved ---------------------------------------------------------------------
-	void Settings::gmStatesRead()
+	// game-ctl's lines (states, or menu's "caps ..." then the states): the caps kept, the states' slots
+	static std::string gmRunTool(const std::string& cmd)
 	{
 		std::string out;
-		if (FILE* f = popen((gmQuote(gmTool()) + " states 2>/dev/null").c_str(), "r"))
+		if (FILE* f = popen(cmd.c_str(), "r"))
 		{
 			char b[4096];
 			while (fgets(b, sizeof b, f)) out += b;
 			pclose(f);
 		}
+		return out;
+	}
+
+	void Settings::gmStatesRead() { gmStatesTake(gmRunTool(gmQuote(gmTool()) + " states 2>/dev/null")); }
+
+	void Settings::gmStatesTake(const std::string& out)
+	{
 		long long mt[8] = {};
 		std::string file[8];
 		std::istringstream in(out);
@@ -142,17 +150,16 @@ namespace banana
 				else if (l.compare(0, 5, "core=") == 0) gmCore = l.substr(5);
 			}
 		}
-		std::string caps;
-		if (FILE* f = popen((gmQuote(gmTool()) + " caps 2>/dev/null").c_str(), "r"))
+		// (one start of the tool: its caps, then the states)
+		const std::string out = gmRunTool(gmQuote(gmTool()) + " menu 2>/dev/null");
+		const std::string first = out.substr(0, out.find('\n'));
+		if (first.compare(0, 4, "caps") == 0)
 		{
-			char b[512];
-			while (fgets(b, sizeof b, f)) caps += b;
-			pclose(f);
+			std::istringstream in(first.substr(4));
+			for (std::string w; in >> w;) gmCaps.push_back(w);
 		}
-		std::istringstream in(caps);
-		for (std::string w; in >> w;) gmCaps.push_back(w);
 		for (auto& g : gmStates) g = GmState();
-		if (gmHas("save") || gmHas("load")) gmStatesRead();
+		if (gmHas("save") || gmHas("load")) gmStatesTake(out.find('\n') == std::string::npos ? "" : out.substr(out.find('\n') + 1));
 		// the cheats' tool (the cheats work): "<live|restart|none> <count> <on>"; no tool, no tab
 		gmCheatsCaps.clear();
 		const char* ct = getenv("BANANA_CHEATS");

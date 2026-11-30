@@ -57,7 +57,7 @@ tg_check open "gmstate: tab=states page=gamemenu"
 tg_check open "gmstate: tab=system page=quick"
 tg_not open "quickstate: .* quit"	# (Quit is the Game tab's)
 tg_check open "gmstate: tab=emu page=gamemenu"	# (L from System: the tab before it)
-grep -qx "caps" "$Tg/calls" && grep -qx "states" "$Tg/calls" || { echo "FAIL thor-gm: game-ctl not asked: $(tr '\n' ';' < "$Tg/calls")"; fail=1; }
+grep -qx "menu" "$Tg/calls" || { echo "FAIL thor-gm: game-ctl not asked: $(tr '\n' ';' < "$Tg/calls")"; fail=1; }
 grep -q "gamemenu open in" "$OUT/thor-gm-open.log" || { echo "FAIL thor-gm: no open time"; fail=1; }
 for s in game-bot game-load-bot states-bot emu-bot system-bot; do [ -f "$OUT/thor-gm-$s.png" ] || { echo "FAIL thor-gm: no $s.png"; fail=1; }; done
 
@@ -73,7 +73,7 @@ tg_check save "gmfinish: result 3"	# (CLOSED: the load took the game back)
 tg_check save "gmstate: closed"
 grep -q '^SAVE_STATE (slot 2)' "$Tg/ra.log" || { echo "FAIL thor-gm: Save didn't save slot 2: $(tr '\n' ';' < "$Tg/ra.log")"; fail=1; }
 grep -q '^LOAD_STATE_SLOT -1' "$Tg/ra.log" && [ -f "$SB.state9" ] || { echo "FAIL thor-gm: the Auto load / Undo: $(tr '\n' ';' < "$Tg/ra.log")"; fail=1; }
-[ "$(tr '\n' ';' < "$Tg/calls")" = "caps;states;save 2;states;load auto;" ] || { echo "FAIL thor-gm: calls $(tr '\n' ';' < "$Tg/calls")"; fail=1; }
+[ "$(tr '\n' ';' < "$Tg/calls")" = "menu;save 2;states;load auto;" ] || { echo "FAIL thor-gm: calls $(tr '\n' ';' < "$Tg/calls")"; fail=1; }
 : > "$Tg/ra.log"
 tg_run reset "gamemenu $GAME; press down; press right; press right; press a; gmfinish; gmstate"
 grep -q '^RESET' "$Tg/ra.log" || { echo "FAIL thor-gm: Restart sent no RESET"; fail=1; }

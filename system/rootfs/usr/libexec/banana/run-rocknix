@@ -49,6 +49,10 @@ fi
 # the emulator and core as resolved above (es_systems.cfg's when there was nothing to resolve), the system, the game
 # and the folder of its save states (ROCKNIX's setsettings.sh: <roms>/savestates/<system>)
 GAME_EMU="$RUN/game-emu"
+# (ended from the menu - its Quit, the Game menu's: SIGTERM to the launcher's group -: what comes after the game below,
+# game-emu taken away, the bottom screen lit again, still runs once the emulator has gone; a handler and not an ignore,
+# which the emulator would inherit and then never end)
+trap 'ended=1' TERM
 c=${c:-$core}
 mkdir -p "$RUN" 2>/dev/null
 printf 'emu=%s\ncore=%s\nsystem=%s\nrom=%s\nstates=%s/%s\n' "$e" "$c" "$SYSTEM" "$ROM" \

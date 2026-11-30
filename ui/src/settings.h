@@ -753,6 +753,7 @@ namespace banana
 		std::string gmTool() const;
 		void gmRead();	// caps, the states, the cheats' caps
 		void gmStatesRead();
+		void gmStatesTake(const std::string& out);	// game-ctl states' lines read into gmStates
 		Result gmRun(const std::string& args, const std::string& busy);
 		Result gmTabTo(int dir);
 		Result pressGameMenu(Key k);

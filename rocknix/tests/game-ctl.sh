@@ -65,6 +65,7 @@ gc save 2 2>/dev/null || bad "save 2 (auto index) failed"
 # 4. states: the slots there are, in order; delete takes the state and its picture
 gc states | cut -f1 | tr '\n' ' ' | grep -qx 'auto 1 2 3 undo cheats ' || bad "states: $(gc states | cut -f1 | tr '\n' ' ')"
 gc states | head -1 | cut -f3 | grep -qx "$B.state.auto" || bad "states' file: $(gc states | head -1)"
+gc menu | head -1 | grep -qx 'caps save load undo auto delete reset emu-menu quit-save quit-nosave' && [ "$(gc menu | sed 1d)" = "$(gc states)" ] || bad "menu: $(gc menu | tr '\n' ';')"
 gc delete 2 && [ ! -e "$B.state2" ] && [ ! -e "$B.state2.png" ] || bad "delete 2"
 
 # 5. quit without saving: the auto state there was is back after the game; none there: the new one taken away

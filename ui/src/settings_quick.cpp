@@ -99,20 +99,23 @@ namespace banana
 		constexpr float QB_GM_TOP = 162;
 		struct QBoard
 		{
-			int sliders = 0, tiles = 0;
-			float top = 0, tilesY = 0, metersY = 0, tH = QB_T_H, tPitch = QB_T_PITCH;
-			QRect slider(int i) const { return { QB_X, top + QB_SL_Y + i * QB_SL_PITCH, QB_W, QB_SL_H }; }
-			QRect tile(int i) const { const float w = (QB_W - 2 * QB_GAP) / 3; return { QB_X + (i % 3) * (w + QB_GAP), tilesY + (i / 3) * tPitch, w, tH }; }
+			int sliders = 0, tiles = 0, cols = 3;
+			float top = 0, tilesY = 0, metersY = 0, tH = QB_T_H, tPitch = QB_T_PITCH, slH = QB_SL_H, slPitch = QB_SL_PITCH;
+			QRect slider(int i) const { return { QB_X, top + QB_SL_Y + i * slPitch, QB_W, slH }; }
+			QRect tile(int i) const { const float w = (QB_W - (cols - 1) * QB_GAP) / cols; return { QB_X + (i % cols) * (w + QB_GAP), tilesY + (i / cols) * tPitch, w, tH }; }
 			QRect meter(int i) const { const float w = (QB_W - QB_GAP) / 2; return { QB_X + (i % 2) * (w + QB_GAP), metersY + (i / 2) * QB_M_PITCH, w, QB_M_H }; }
+			// (y0 > 0: the Game menu's System tab, under its tabs: lower sliders and four tiles a row, the Thor's 14 tiles
+			// squeezed to unreadable in three, 2026-11-30)
 			QBoard(int s, int t, float y0 = 0) : sliders(s), tiles(t), top(y0)
 			{
-				tilesY = top + QB_SL_Y + s * QB_SL_PITCH + 8;
+				if (y0 > 0) { cols = 4; slH = 64; slPitch = 76; tH = 96; tPitch = 108; }
+				tilesY = top + QB_SL_Y + s * slPitch + 8;
 				// (more rows of tiles than fit above the chips - the B and A chips' strip starts at 968 -: the rows closer
 				// and a little lower, all of them above it. Over a game the Thor has 15 tiles, five rows: the fifth was
 				// drawn over the chips, 2026-11-23)
-				const int rows = (t + 2) / 3;
-				const float room = QB_CHIPS_Y - 16 - tilesY;
-				if (rows > 0 && (rows - 1) * QB_T_PITCH + QB_T_H > room) { tPitch = std::floor(room / rows); tH = tPitch - (QB_T_PITCH - QB_T_H) * 0.75f; }
+				const int rows = (t + cols - 1) / cols;
+				const float room = QB_CHIPS_Y - 16 - tilesY, gap = tPitch - tH;
+				if (rows > 0 && (rows - 1) * tPitch + tH > room) { tPitch = std::floor(room / rows); tH = tPitch - gap * 0.75f; }
 				metersY = tilesY + rows * tPitch + 8;
 			}
 		};
@@ -375,13 +378,14 @@ namespace banana
 		{
 			// the board: the sliders one under the other, then the choices three a row
 			const int ns = quickSliders(), nt = n - ns, t = qSel - ns;
+			const int C = gmOn ? 4 : 3;	// (the tiles a row: QBoard's)
 			int to = qSel;
 			switch (k)
 			{
-			case Key::UP: to = qSel < ns ? (qSel > 0 ? qSel - 1 : n - 1) : t >= 3 ? qSel - 3 : ns > 0 ? ns - 1 : qSel; break;
-			case Key::DOWN: to = qSel < ns - 1 ? qSel + 1 : qSel < ns ? (nt > 0 ? ns : 0) : t + 3 < nt ? qSel + 3 : t / 3 < (nt - 1) / 3 ? n - 1 : 0; break;
-			case Key::LEFT: if (qSel < ns) return quickStep(qSel, -1); to = t % 3 > 0 ? qSel - 1 : qSel; break;
-			case Key::RIGHT: if (qSel < ns) return quickStep(qSel, 1); to = t % 3 < 2 && t + 1 < nt ? qSel + 1 : qSel; break;
+			case Key::UP: to = qSel < ns ? (qSel > 0 ? qSel - 1 : n - 1) : t >= C ? qSel - C : ns > 0 ? ns - 1 : qSel; break;
+			case Key::DOWN: to = qSel < ns - 1 ? qSel + 1 : qSel < ns ? (nt > 0 ? ns : 0) : t + C < nt ? qSel + C : t / C < (nt - 1) / C ? n - 1 : 0; break;
+			case Key::LEFT: if (qSel < ns) return quickStep(qSel, -1); to = t % C > 0 ? qSel - 1 : qSel; break;
+			case Key::RIGHT: if (qSel < ns) return quickStep(qSel, 1); to = t % C < C - 1 && t + 1 < nt ? qSel + 1 : qSel; break;
 			case Key::L: if (gmOn) return gmTabTo(-1); return quickStep(qSel, -1);
 			case Key::R: if (gmOn) return gmTabTo(1); return quickStep(qSel, 1);
 			case Key::A: return quickStep(qSel, 1);
@@ -827,18 +831,20 @@ namespace banana
 				}
 			}
 			mpaint(on ? "rowsel" : "tile", x, y, w, h);
-			const float tile = px(64), tx = x + px(20), tyy = y + (h - tile) / 2;
+			// (the Game menu's four a row: a smaller icon and words)
+			const float tile = px(gmOn ? 48 : 64), tx = x + px(gmOn ? 14 : 20), tyy = y + (h - tile) / 2;
+			const float zl = px(gmOn ? 24 : 28), zv = px(gmOn ? 20 : 24);
 			mpaint(lit ? "iconOn" : "icon", tx, tyy, tile, tile);
-			glyph(g, 32, tx + px(16), tyy + px(16), lit ? mcol("plateSub") : mcol("iconInk"));
-			const float lx = tx + tile + px(20), room = x + w - px(16) - lx;
+			glyph(g, 32, tx + (tile - px(32)) / 2, tyy + (tile - px(32)) / 2, lit ? mcol("plateSub") : mcol("iconInk"));
+			const float lx = tx + tile + px(gmOn ? 14 : 20), room = x + w - px(gmOn ? 10 : 16) - lx;
 			auto cut = [&](std::string s2, const std::shared_ptr<rnds::Font>& f, const char* tag, float z)
 			{
 				if (textWith(s2, f, tag, z, 0, 0, ink2, false, 0, true) <= room) return s2;
 				while (s2.size() > 3 && textWith(s2 + "...", f, tag, z, 0, 0, ink2, false, 0, true) > room) { s2.pop_back(); while (!s2.empty() && ((unsigned char)s2.back() & 0xc0) == 0x80) s2.pop_back(); }
 				return s2 + "...";
 			};
-			textWith(cut(label, IM, "|im", px(28)), IM, "|im", px(28), lx, y + h / 2 - px(36), p.ink);
-			textWith(cut(value, IR, "|ir", px(24)), IR, "|ir", px(24), lx, y + h / 2 + px(4), on ? p.ink : ink2);
+			textWith(cut(label, IM, "|im", zl), IM, "|im", zl, lx, y + h / 2 - zl * 1.3f, p.ink);
+			textWith(cut(value, IR, "|ir", zv), IR, "|ir", zv, lx, y + h / 2 + px(4), on ? p.ink : ink2);
 		}
 
 		// the meters: a ring of how much, the number, and a line of detail

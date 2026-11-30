@@ -53,6 +53,16 @@ for l in emu=retroarch core=gpsp system=gba rom=/roms/gba/Other.gba states=/stor
     grep -qx "$l" "$T/log" || bad "run-rocknix's game-emu: no $l: $(cat "$T/log")"
 done
 [ -e "$T/run/game-emu" ] && bad "run-rocknix left game-emu after the game"
+# (and when the menu ends the game: SIGTERM to the launcher and its emulator, the Game menu's Quit)
+printf '#!/bin/sh\necho $$ > "%s/emu.pid"\nsleep 20 &\nwait\n' "$T" > "$T/bin/runemu-long.sh"; chmod +x "$T/bin/runemu-long.sh"
+rm -f "$T/emu.pid"
+env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu-long.sh" BANANA_RUN="$T/run" BANANA_DATA="$T" \
+    sh "$L/run-rocknix" gba "/roms/gba/Other.gba" --core=mgba --emulator=retroarch --controllers="" & RR=$!
+i=0; while [ ! -s "$T/emu.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ -e "$T/run/game-emu" ] || bad "no game-emu while the game runs"
+kill -TERM $RR "$(cat "$T/emu.pid")" 2>/dev/null
+i=0; while kill -0 $RR 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ -e "$T/run/game-emu" ] && bad "run-rocknix ended by SIGTERM left game-emu"
 grep -qx 'global.retroachievements.username=player1' "$T/system.cfg" && grep -qx 'global.retroachievements=1' "$T/system.cfg" ||
     bad "the RetroAchievements account not given to ROCKNIX"
 # the menu's own emulators (emulators-extra.conf, the Thor's sideload: BananaDS for the DS): listed after ROCKNIX's,

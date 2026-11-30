@@ -6,6 +6,7 @@
 #   game-ctl caps                what the running emulator can do, one line of words: save load undo auto reset
 #                                emu-menu quit-save quit-nosave (empty: nothing but Quit, which banana-ui does itself)
 #   game-ctl states              the saved states: "<slot>\t<mtime>\t<file>" a line (slot auto, 1-6, undo, cheats)
+#   game-ctl menu                both for the Game menu's opening, one start of python less: "caps <words>", then the states
 #   game-ctl save <slot>         slot 1-6, auto, undo, cheats
 #   game-ctl load <slot>         the game as it is now kept in undo first (not when loading undo itself)
 #   game-ctl delete <slot>       the state and its picture
@@ -275,14 +276,18 @@ def main(argv):
         return 0
     info = read_info()
     if info is None:
-        if verb in ('caps', 'states'):
+        if verb in ('caps', 'states', 'menu'):
+            if verb == 'menu':
+                print('caps')
             return 0
         fail('no game running', 4)
     b = backend(info)
     if verb == 'caps':
         print(' '.join(b.caps))
         return 0
-    if verb == 'states':
+    if verb == 'menu':
+        print(' '.join(['caps'] + b.caps))
+    if verb in ('states', 'menu'):
         for slot, mt, p in b.states():
             print('%s\t%d\t%s' % (slot, mt, p))
         return 0

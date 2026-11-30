@@ -59,6 +59,22 @@ grep -q "MS_REC | MS_SHARED, None) != 0:" "$B" && grep -q "' \"\$ROOT\" ||" "$B"
 helper=$(awk "/python3 -I -c 'import ctypes/,/strerror/" "$B" | sed "1s/.*python3 -I -c '//; \$s/' \"\\\$ROOT\" ||\$//")
 err=$(python3 -I -c "$helper" /nonexistent-ba-path 2>&1) && { echo "FAIL android-ns: propagation helper succeeded on a bad path"; fail=1; }
 case "$err" in "mount propagation: "*) ;; *) echo "FAIL android-ns: propagation helper: $err"; fail=1;; esac
+
+# android_pid: the first servicemanager (else surfaceflinger, zygote) that can see /apex's linker; never one without
+P=$T/proc; mkdir -p "$P/10/r/apex/com.android.runtime/bin" "$P/20/r/apex/com.android.runtime/bin" "$P/5" "$P/30"
+printf '/system/bin/servicemanager\0' > "$P/5/cmdline"; ln -s /nonexistent "$P/5/root"         # early ns, no /apex
+printf '/system/bin/surfaceflinger\0' > "$P/10/cmdline"; ln -s "$P/10/r" "$P/10/root"
+touch "$P/10/r/apex/com.android.runtime/bin/linker64"
+printf '/system/bin/servicemanager\0/dev/binder\0' > "$P/20/cmdline"; ln -s "$P/20/r" "$P/20/root"
+touch "$P/20/r/apex/com.android.runtime/bin/linker64"
+printf 'sh\0' > "$P/30/cmdline"
+got=$(BA_PROC=$P BA_LIB=1 sh -c ". '$B'; android_pid")
+[ "$got" = 20 ] || { echo "FAIL android-ns: android_pid gave '$got', want 20 (servicemanager with /apex)"; fail=1; }
+rm -rf "$P/20"
+got=$(BA_PROC=$P BA_LIB=1 sh -c ". '$B'; android_pid")
+[ "$got" = 10 ] || { echo "FAIL android-ns: android_pid fallback gave '$got', want 10"; fail=1; }
+rm -rf "$P/10"
+BA_PROC=$P BA_LIB=1 sh -c ". '$B'; android_pid" > /dev/null && { echo "FAIL android-ns: android_pid accepted a process without /apex"; fail=1; }
 rm -rf "$T"
 [ $fail = 0 ] && echo "android-ns: all passed"
 exit $fail

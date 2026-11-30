@@ -74,9 +74,9 @@ mount_view() { # runs INSIDE the namespace (banana-android __ns-mount)
     bind "$BA_HOME/home" "$ROOT/root/.local/share/waydroid"
     cat /etc/resolv.conf > "$ROOT/etc/resolv.conf" 2>/dev/null
     mount_shares
-    # Android's init relies on shared propagation (its apex mounts in the default namespace must reach the one
-    # lxc-attach enters, or `waydroid shell` can't exec anything). Turning the view's mounts shared here creates
-    # NEW peer groups inside this namespace only: the host's mounts are not in them (the holder started private).
+    # Upstream Waydroid runs on hosts whose / is rshared (systemd); give the view the same, inside this namespace
+    # only: making its mounts shared creates NEW peer groups there, the host's mounts are not in them (the holder
+    # started private).
     # (busybox mount can't change propagation of an existing mount point: "-o rshared none X" is EINVAL)
     python3 -I -c 'import ctypes, os, sys
 libc = ctypes.CDLL(None, use_errno=True)
@@ -143,7 +143,28 @@ wait_for() { # wait_for SECONDS CMD... : until CMD succeeds
         i=$((i + 1)); [ $i -ge $((t * 2)) ] && return 1; sleep 0.5
     done
 }
-android_booted() { [ "$(in_root waydroid shell -- getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ')" = 1 ]; }
+# A command inside Android. lxc-attach (waydroid shell) lands in the container init's first mount namespace, which
+# has no /apex here (so not even /system/bin/sh can be exec'd: its linker lives in /apex). Enter the namespaces of a
+# process that runs in Android's default namespace instead (servicemanager, else surfaceflinger or zygote).
+ANDROID_ENV="PATH=/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin
+ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_STORAGE=/storage ANDROID_ASSETS=/system/app
+ANDROID_ART_ROOT=/apex/com.android.art ANDROID_I18N_ROOT=/apex/com.android.i18n ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+ANDROID_RUNTIME_ROOT=/apex/com.android.runtime EXTERNAL_STORAGE=/sdcard HOME=/data"
+android_pid() {
+    for want in /system/bin/servicemanager /system/bin/surfaceflinger zygote64 zygote; do
+        for d in "${BA_PROC:-/proc}"/[0-9]*; do
+            [ "$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null | cut -d' ' -f1)" = "$want" ] || continue
+            [ -e "$d/root/apex/com.android.runtime/bin/linker64" ] && { echo "${d##*/}"; return 0; }
+        done
+    done
+    return 1
+}
+in_android() { # in_android CMD [ARGS...] : CMD is an absolute path or a /system/bin name
+    p=$(android_pid) || { say "no Android process with /apex found (not booted?)"; return 1; }
+    # shellcheck disable=SC2086
+    nsenter -t "$p" -m -u -i -n -p /system/bin/env -i $ANDROID_ENV "$@"
+}
+android_booted() { [ "$(in_android getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ')" = 1 ]; }
 container_up() { in_root waydroid status 2>/dev/null | grep -q 'Container:[[:space:]]*RUNNING'; }
 session_up() { in_root waydroid status 2>/dev/null | grep -q 'Session:[[:space:]]*RUNNING'; }
 
@@ -151,13 +172,9 @@ host_modules() { for m in bridge veth tun nf_tables nft_nat nft_masq nft_chain_n
 
 # What Android itself says when it doesn't come up (container still running): logcat, processes, service states.
 boot_diagnostics() {
-    att="lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env --"
-    # shellcheck disable=SC2086
-    in_root $att /system/bin/logcat -d -b all > "$BA_HOME/log/boot-fail-logcat.txt" 2>&1
-    # shellcheck disable=SC2086
-    in_root $att /system/bin/ps -A > "$BA_HOME/log/boot-fail-ps.txt" 2>&1
-    # shellcheck disable=SC2086
-    in_root $att /system/bin/getprop > "$BA_HOME/log/boot-fail-props.txt" 2>&1
+    in_android logcat -d -b all > "$BA_HOME/log/boot-fail-logcat.txt" 2>&1
+    in_android ps -A > "$BA_HOME/log/boot-fail-ps.txt" 2>&1
+    in_android getprop > "$BA_HOME/log/boot-fail-props.txt" 2>&1
 }
 
 cmd_start() {
@@ -203,8 +220,8 @@ cmd_status() {
     echo "state=$st"
     if grep -q '^binder_linux ' /proc/modules 2>/dev/null; then echo "binder=loaded"; else echo "binder=absent"; fi
     if [ "$st" = running ]; then
-        echo "android=$(in_root waydroid shell -- getprop ro.build.version.release | tr -d '\r')"
-        echo "sdk=$(in_root waydroid shell -- getprop ro.build.version.sdk | tr -d '\r')"
+        echo "android=$(in_android getprop ro.build.version.release | tr -d '\r')"
+        echo "sdk=$(in_android getprop ro.build.version.sdk | tr -d '\r')"
     fi
     echo "home=$BA_HOME"
 }
@@ -214,12 +231,12 @@ need_running() { [ -s "$RUN/state" ] && [ "$(cat "$RUN/state")" = running ] || d
 # Android-side command runner (tests replace it with BA_ASHELL)
 ashell() {
     if [ -n "$BA_ASHELL" ]; then "$BA_ASHELL" "$@"; return; fi
-    in_root waydroid shell -- "$@"
+    in_android "$@"
 }
 
 cmd_shell() {
     need_running
-    if [ $# = 0 ]; then in_root waydroid shell; else ashell "$@"; fi
+    if [ $# = 0 ]; then in_android /system/bin/sh; else ashell "$@"; fi
 }
 
 # The APK files go through /data/local/tmp (shell-readable for pm) under BA_HOME/home/data.

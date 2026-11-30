@@ -18,10 +18,13 @@
 #include "settings_draw.h"
 #include "fileops.h"
 #include "fetch/names.h"
+#include "apps.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <cctype>
 #include <ctime>
 #include <map>
 #include <set>
@@ -61,7 +64,7 @@ namespace banana
 	{
 		enum Sub { CARDS, SETTINGS, FOLDER, ACTIONS, CLASH, JOB, SUBS };
 		// what each row does
-		enum Kind { R_CARD, R_ENTRY, R_JOB, R_SERVER, R_ADD, R_OPTIONS, A_PASTE, A_COPY, A_MOVE, A_RENAME, A_DELETE, A_UNPACK, A_FOLDER,
+		enum Kind { R_CARD, R_ENTRY, R_JOB, R_SERVER, R_ADD, R_OPTIONS, A_PASTE, A_COPY, A_MOVE, A_RENAME, A_DELETE, A_UNPACK, A_ANDROID, A_FOLDER,
 			A_MARKALL, A_UNMARKALL, A_CLEAR, C_KEEP, C_REPLACE, C_SKIP, J_ITEM };
 		// choosing a folder for the server pages (pick): a download's, an unpacking's
 		enum Pick { NO_PICK, PICK_DOWNLOAD, PICK_UNPACK };
@@ -120,6 +123,8 @@ namespace banana
 		Settings::RemoteClip rclip;
 		std::set<std::string> parts;
 		std::vector<std::string> unpackables;		// the archives among the actions' targets (full paths)
+		std::vector<std::string> apks;				// the Android apps among them (.apk, .apks, .xapk; full paths), when the
+													// Thor has Android (banana-android): Install on Android
 		Pick pick = NO_PICK;
 		std::string pickWhat;						// what the folder is chosen for ("3 files from NAS")
 
@@ -378,6 +383,8 @@ namespace banana
 				}
 				if (!unpackables.empty())
 					add("Unpack...", unpackables.size() == 1 ? files::baseName(unpackables[0]) : plural((long long)unpackables.size(), "archive", "archives"), A_UNPACK);
+				if (!apks.empty())
+					add("Install on Android", apks.size() == 1 ? files::baseName(apks[0]) : plural((long long)apks.size(), "app", "apps"), A_ANDROID);
 				add("New folder", "", A_FOLDER);
 				if (!entries.empty()) add(marked.size() < entries.size() ? "Mark all" : "Unmark all", plural((long long)entries.size(), "item", "items"),
 					marked.size() < entries.size() ? A_MARKALL : A_UNMARKALL);
@@ -525,6 +532,9 @@ namespace banana
 			if (targets.empty() && marked.empty() && current() && !parts.count(current()->name)) { targets.push_back(current()->name); targetDirs.push_back(current()->dir); }
 			unpackables.clear();
 			for (size_t i = 0; i < targets.size(); i++) if (!targetDirs[i] && fetch::isArchive(targets[i])) unpackables.push_back(pathJoin(dir, targets[i]));
+			apks.clear();
+			if (androidThere())
+				for (size_t i = 0; i < targets.size(); i++) if (!targetDirs[i] && isApk(targets[i])) apks.push_back(pathJoin(dir, targets[i]));
 			for (size_t i = 0; i < targets.size(); i++)
 				if (kept(targets[i]).empty()) { movable.push_back(targets[i]); movableDirs.push_back(targetDirs[i]); }
 			movableGames = gamesAmong(paths(movable), movableDirs);
@@ -541,6 +551,28 @@ namespace banana
 				log("actions for " + (targets.empty() ? where(dir) : what(targets)) + ": " + l);
 			}
 			return MOVED;
+		}
+
+		// Android on the Thor (the runtime's tool, banana-android; BANANA_ANDROID in the tests): APK files can be installed
+		static bool androidThere()
+		{
+			const char* a = getenv("BANANA_ANDROID");
+			return access(a && *a ? a : "/usr/bin/banana-android", X_OK) == 0;
+		}
+		static bool isApk(const std::string& name)
+		{
+			std::string l;
+			for (char c : name) l += (char)std::tolower((unsigned char)c);
+			for (const char* e : { ".apk", ".apks", ".xapk" })
+				if (l.size() > strlen(e) && l.compare(l.size() - strlen(e), std::string::npos, e) == 0) return true;
+			return false;
+		}
+		// (a word for sh -c: file names come from the card)
+		static std::string shq(const std::string& x)
+		{
+			std::string r = "'";
+			for (char c : x) { if (c == '\'') r += "'\\''"; else r += c; }
+			return r + "'";
 		}
 
 		std::vector<std::string> paths(const std::vector<std::string>& names) const
@@ -565,6 +597,19 @@ namespace banana
 				sub = FOLDER;
 				ui->unpackArchives(unpackables, dir);
 				return MOVED;
+			case A_ANDROID:
+			{
+				// (in the background: Android may have to start first; android-apps posts a notice when it is done)
+				const char* lx = getenv("BANANA_LIBEXEC");
+				std::string cmd = "sh " + shq(std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/android-apps") + " install";
+				for (auto& a : apks) cmd += " " + shq(a);
+				log("android install: " + what(baseNames(apks)));
+				apps::spawn(cmd);
+				marked.clear();
+				sub = FOLDER;
+				message = "Installing on Android: a notice says when it's done, and the app appears in the Android tab.";
+				return MOVED;
+			}
 			case R_ENTRY:
 			{
 				const files::Entry& e = entries[row.index];
@@ -964,11 +1009,14 @@ namespace banana
 				case A_UNPACK: t.accent = cur->value;
 					t.help = "Into a folder chosen on the next page (this one first): zip, 7z and RAR archives, multi-volume ones by their first part, one with a password asked for it.";
 					break;
+				case A_ANDROID: t.accent = cur->value;
+					t.help = "Onto Android, in the background (a bundle's parts together): the app appears in the Android tab. Android starts for it when it isn't running.";
+					break;
 				case A_MARKALL: case A_UNMARKALL: t.accent = ""; t.help = "Every entry of this folder, for Copy, Move or Delete."; break;
 				case A_CLEAR: t.accent = ""; t.help = "What Copy or Move put in it is let go of: nothing on the cards or the servers changes."; break;
 				default: break;
 				}
-				if (cur && cur->kind != A_PASTE && cur->kind != A_FOLDER && cur->kind != A_UNPACK)
+				if (cur && cur->kind != A_PASTE && cur->kind != A_FOLDER && cur->kind != A_UNPACK && cur->kind != A_ANDROID)
 				{
 					// all of them the card's own: why; some of them: which stay where they are
 					if (!keep.empty() && movable.empty()) t.help += " " + keep + " So it can be copied, not moved, renamed or deleted.";
@@ -1164,7 +1212,7 @@ namespace banana
 				break;
 			}
 			case ACTIONS:
-				a = !cur ? "" : cur->kind == A_DELETE && armed == A_DELETE ? "Confirm" : cur->kind == A_PASTE ? "Paste" : cur->kind == A_UNPACK ? "Unpack" :
+				a = !cur ? "" : cur->kind == A_DELETE && armed == A_DELETE ? "Confirm" : cur->kind == A_PASTE ? "Paste" : cur->kind == A_UNPACK ? "Unpack" : cur->kind == A_ANDROID ? "Install" :
 					cur->kind == A_RENAME || cur->kind == A_FOLDER ? "Type" : "Choose";
 				break;
 			case CLASH: a = !cur ? "" : cur->kind == C_REPLACE && armed == C_REPLACE ? "Confirm" : "Choose"; break;

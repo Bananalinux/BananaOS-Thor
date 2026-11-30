@@ -1297,6 +1297,22 @@ for size in 640x480 1024x768; do
     mkdir -p "$FM/swipe"; for i in 00 01 02 03 04 05 06 07 08 09 10 11; do : > "$FM/swipe/f$i"; done
     run_fm "homeid files; press a; press a; press down; press down; press a; swipe 300 300 300 100; press x"
     fcheck "files: actions for f05:"
+    # an Android app (the Thor with Android: banana-android there): Install on Android among its actions, A hands it to
+    # android-apps install in the background; no such action without Android (every other handheld)
+    mkdir -p "$FM/roms/aaa-apks" "$OUT/fm-android-$size"; : > "$FM/roms/aaa-apks/Moon light.apk"
+    AL=$OUT/fm-android-$size; rm -f "$AL/aa.log"
+    printf '#!/bin/sh\nexit 0\n' > "$AL/banana-android"; chmod +x "$AL/banana-android"
+    printf '#!/bin/sh\nfor a in "$@"; do echo "[$a]"; done >> "%s/aa.log"\n' "$AL" > "$AL/android-apps"
+    BANANA_ANDROID="$AL/banana-android" BANANA_LIBEXEC="$AL" run_fm "homeid files; press a; press a; press down; press a; press a; press a; \
+        press down; press down; press down; press down; press a; sleep 300"
+    fcheck "files: actions for Moon light.apk: Copy, Move, Rename, Delete, Install on Android, New folder, Mark all"
+    fcheck "files: android install: Moon light.apk"
+    i=0; while [ ! -s "$AL/aa.log" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    [ "$(tr -d '\n' < "$AL/aa.log" 2>/dev/null)" = "[install][$FM/roms/aaa-apks/Moon light.apk]" ] || { echo "FAIL $size: files: android-apps not called with the APK: $(cat "$AL/aa.log" 2>/dev/null)"; fail=1; }
+    : > "$mlog.noandroid"
+    BANANA_ANDROID="$AL/none" run_fm "homeid files; press a; press a; press down; press a; press a; press a"
+    grep "files: actions for Moon light.apk" "$mlog" | tail -n 1 | grep -q "Install on Android" && { echo "FAIL $size: files: Install on Android offered without Android"; fail=1; }
+    rm -rf "$FM/roms/aaa-apks"
     # LEFT and RIGHT turn a page (5 rows), L and R go to the first and last rows: in swipe, from f00, RIGHT twice is f10,
     # R f11, LEFT f06, L f00 (X on each: its actions)
     run_fm "homeid files; press a; press a; press down; press down; press a; press right; press right; press x; press b; press r; press x; \

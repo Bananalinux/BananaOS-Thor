@@ -26,6 +26,14 @@ int main()
 	expect(stickStep(-1, -200, H), 0, "back to the middle");
 	// what counts as held before the menu takes a pad for itself: sticks and the d-pad from the middle, triggers from
 	// their lowest value; Z/RZ are triggers only beside a right stick on RX/RY
+	// the ScreenScraper page's virtual pad is never the menu's (its presses drive EmulationStation out of sight); the
+	// Thor's own pad is; BANANA_INPUT_IGNORE's parts skip by name or phys path
+	expect(banana::inputSkipped("BananaOS scrape pilot", "", nullptr), 1, "the scrape pilot's pad");
+	expect(banana::inputSkipped("BananaOS scrape pilot", "", "RSInput"), 1, "the scrape pilot's pad with an ignore list");
+	expect(banana::inputSkipped("InputPlumber GameController", "", nullptr), 0, "InputPlumber's pad");
+	expect(banana::inputSkipped("RSInput Gamepad", "", "RSInput,AYN"), 1, "an ignored name");
+	expect(banana::inputSkipped("x", "usb-AYN-key/input0", "RSInput,AYN"), 1, "an ignored phys path");
+	expect(banana::inputSkipped("Pad", "p", ",,"), 0, "empty ignore parts");
 	expect(absPushed(ABS_X, true, -1800, 1800, 0), 0, "left stick centred");
 	expect(absPushed(ABS_X, true, -1800, 1800, -1000), 1, "left stick pushed");
 	expect(absPushed(ABS_X, false, 0, 255, 128), 0, "0..255 left stick centred");

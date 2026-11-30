@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <climits>
 #include <cstring>
+#include <string>
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
@@ -206,25 +207,13 @@ namespace banana
 			std::string path = std::string("/dev/input/") + e->d_name;
 			int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 			if (fd < 0) continue;
-			// devices another program merges into one of its own (ROCKNIX's InputPlumber: the AYN Thor's RSInput pad and
-			// AYN key as a virtual DualSense): BANANA_INPUT_IGNORE's comma-separated parts of their names or phys paths,
-			// so a press isn't read twice
-			if (const char* ign = getenv("BANANA_INPUT_IGNORE"))
+			// devices another program merges into one of its own (ROCKNIX's InputPlumber), and the ScreenScraper page's
+			// virtual pad: inputSkipped
 			{
 				char nm[256] = "", ph[256] = "";
 				ioctl(fd, EVIOCGNAME(sizeof nm - 1), nm);
 				ioctl(fd, EVIOCGPHYS(sizeof ph - 1), ph);
-				bool skip = false;
-				std::string list = ign;
-				for (size_t a = 0; a <= list.size() && !skip; )
-				{
-					size_t b = list.find(',', a);
-					if (b == std::string::npos) b = list.size();
-					std::string part = list.substr(a, b - a);
-					if (!part.empty() && (strstr(nm, part.c_str()) || strstr(ph, part.c_str()))) skip = true;
-					a = b + 1;
-				}
-				if (skip) { ::close(fd); continue; }
+				if (inputSkipped(nm, ph, getenv("BANANA_INPUT_IGNORE"))) { ::close(fd); continue; }
 			}
 			unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {}, abs[ABS_MAX / (8 * sizeof(long)) + 1] = {};
 			ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
@@ -308,6 +297,26 @@ namespace banana
 		closedir(d);
 		if (grabbed) grab(true);
 		live = this;
+	}
+
+	// a device the menu never reads: the ScreenScraper page's virtual pad (rocknix-scrape-pilot, its presses are for
+	// EmulationStation out of sight), and BANANA_INPUT_IGNORE's comma-separated parts of names or phys paths (devices
+	// another program merges into one of its own: ROCKNIX's InputPlumber has the AYN Thor's RSInput pad and AYN key
+	// as a virtual DualSense, so a press isn't read twice)
+	bool inputSkipped(const char* name, const char* phys, const char* ignore)
+	{
+		if (!strcmp(name, "BananaOS scrape pilot")) return true;
+		if (!ignore) return false;
+		const std::string list = ignore;
+		for (size_t a = 0; a <= list.size(); )
+		{
+			size_t b = list.find(',', a);
+			if (b == std::string::npos) b = list.size();
+			const std::string part = list.substr(a, b - a);
+			if (!part.empty() && (strstr(name, part.c_str()) || strstr(phys, part.c_str()))) return true;
+			a = b + 1;
+		}
+		return false;
 	}
 
 	bool absPushed(int axis, bool rightStick, int lo, int hi, int value)

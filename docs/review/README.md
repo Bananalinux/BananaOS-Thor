@@ -101,7 +101,7 @@ Severities are the **verified** ones. Duplicates are merged: implement only the 
 | 41 | BR-03, BR-04, BR-06, BR-07, BR-08 | firmware order, legal-info, reproducibility, aptX comment, kernel debug info |
 | 42 | EXT-06..EXT-09 | ROCKNIX packaging: steam-thorbtn.py not shipped, Theme Studio CSRF, PKG_SHA256, rocknix-register silent skip |
 | 43 | all remaining low findings | in each report, in its summary table |
-| 44 | `.gitignore` | `/ui/banana-sync` is built by `make -C ui host` and not ignored |
+| 44 | `.gitignore` | done on this branch (`/ui/banana-sync` and the new daemons' host builds are ignored) |
 
 ## Replacement systems
 
@@ -112,8 +112,10 @@ as a fallback and has a Thor test checklist in its doc.
 |---|---|---|---|
 | **banana-wl** (`system/banana-wl`) | sway under `run-wayland` (Buildroot image) | written, host-tested on two headless outputs at the Thor's panel sizes; defconfig switched; not yet cross-compiled or run on a Thor | `09-compositor.md`, review in `18-banana-wl-review.md` |
 | banana-wl on ROCKNIX | sway for the whole ROCKNIX session | plan | `14-rocknix-compositor.md` |
-| **banana-thermald** | fan, stick-LED and clock-profile shell loops | in progress | `15-banana-thermald.md` |
-| **banana-slot** | A/B update without trial boot or rollback | in progress | `16-banana-slot.md` |
-| **banana-netd** | the polling `wifi` script | in progress | `17-banana-netd.md` |
-| GPU stack | stock Mesa build | Thor-tuned Mesa/Turnip build, per-emulator driver settings, kernel msm review | `19-gpu-stack.md` |
-| **PC game memory mode** (`pc-memory`) | games sized for a desktop GPU on 8 GB of unified memory | written, host-tested (`system/tests/pc-memory-test.sh`); not run on a Thor; UI hooks proposed | `20-pc-memory.md` |
+| **banana-thermald** (`system/banana-thermald`) | fan, stick-LED and clock-profile shell loops | written, host-tested incl. ASan/UBSan; **selected in the Thor defconfig**; not run on a Thor | `15-banana-thermald.md`, review in `22-banana-thermald-review.md` |
+| **banana-slot** (`usr/libexec/banana/slot`) | A/B update without trial boot or rollback (SYS-01, SYS-04/BR-01, SYS-10, SYS-11) | written, 53 host checks; used by `update` on both boards; a kernel that dies before rcS still needs the U-Boot counter (RG DS) / OpenABL support (Thor) | `16-banana-slot.md`, review in `23-banana-slot-review.md` |
+| **banana-netd** (`system/banana-netd`) | the polling `wifi` script (SYS-05) | written, host-tested with a fake wpa_supplicant; **selected in the Thor defconfig only** (RG DS after hardware testing) | `17-banana-netd.md`, review in `24-banana-netd-review.md` |
+| GPU stack | stock Mesa 26.2.6 build | Mesa 26.2.8 (Turnip autotuner fixes), shader-cache cap, overlay layer, Thor drirc, PC-game Turnip defaults; kernel msm reviewed (no change without the device) | `19-gpu-stack.md` |
+| **PC game memory mode** (`pc-memory`) | games sized for a desktop GPU on 8 GB of unified memory | written, host-tested (`system/tests/pc-memory-test.sh`); not run on a Thor; UI hooks proposed | `20-pc-memory.md`, review in `25-pc-memory-review.md` |
+| **New UX/UI system ("Peel")** | the menu's look and interaction model | in progress: map in `docs/ux/UX-MAP.md`, spec and renders in `docs/design/` | `docs/design/BANANA-UX-SYSTEM.md` |
+| Ready-to-apply fix patches | writing each verified non-UI fix by hand | in progress | `patches/INDEX.md` |

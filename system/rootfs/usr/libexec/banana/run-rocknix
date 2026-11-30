@@ -97,6 +97,15 @@ if [ -n "$BANANA_RA_CMD" ] && [ "$e" = retroarch ]; then
     bridge=$!
 fi
 
+# RetroArch's network commands (runemu.sh turns them on for the game panel) from this handheld only: by default it
+# listens on every interface, and anyone on the Wi-Fi could send QUIT, SAVE_STATE_SLOT or LOAD_CORE (NET-04). The
+# append file runemu.sh writes sets no bind address, so the main config's is used (and RetroArch keeps it on exit)
+RACFG=${BANANA_RA_CONF:-/storage/.config/retroarch/retroarch.cfg}
+if [ -f "$RACFG" ] && ! grep -q '^ *network_cmd_bind_address *= *"127.0.0.1"' "$RACFG"; then
+    sed -i '/^ *network_cmd_bind_address *=/d' "$RACFG"
+    echo 'network_cmd_bind_address = "127.0.0.1"' >> "$RACFG"
+fi
+
 # the top screen's refresh for this game or system (refresh-for: sway's output mode, put back after; stream A)
 hzwas=
 [ -x "$LIB/refresh-for" ] && [ -n "$BANANA_TOP" ] && hzwas=$("$LIB/refresh-for" sway "$SYSTEM" "$ROM" "$BANANA_TOP")

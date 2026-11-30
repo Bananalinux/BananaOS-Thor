@@ -45,9 +45,14 @@ printf '#!/bin/sh\necho "runemu $*" >> "%s/log"\n' "$T" > "$T/bin/runemu.sh"; ch
 for s in rocknix-options; do ln -s "$L/$s" "$T/lib/$s"; done
 printf '#!/bin/sh\n:\n' > "$T/lib/backlight"; cp "$T/lib/backlight" "$T/lib/handheld"; chmod +x "$T/lib/backlight" "$T/lib/handheld"
 printf 'ra_user=player1\nra_password=secret\n' > "$T/accounts.conf"
-env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu.sh" BANANA_RUN="$T/run" BANANA_DATA="$T" \
+printf 'video_driver = "gl"\nnetwork_cmd_bind_address = ""\nnetwork_cmd_bind_address = "0.0.0.0"\n' > "$T/retroarch.cfg"
+env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu.sh" BANANA_RUN="$T/run" BANANA_DATA="$T" BANANA_RA_CONF="$T/retroarch.cfg" \
     sh "$L/run-rocknix" gba "/roms/gba/Other.gba" --core=mgba --emulator=retroarch --controllers=""
 grep -qF 'runemu /roms/gba/Other.gba -Pgba --core=gpsp --emulator=retroarch --controllers=' "$T/log" || bad "run-rocknix: $(cat "$T/log")"
+# NET-04: RetroArch's command port (UDP 55355) bound to this handheld only, not every interface; the rest of its config kept
+[ "$(grep -c '^ *network_cmd_bind_address' "$T/retroarch.cfg")" = 1 ] && grep -qx 'network_cmd_bind_address = "127.0.0.1"' "$T/retroarch.cfg" ||
+    bad "NET-04: RetroArch's command port isn't bound to 127.0.0.1: $(grep network_cmd "$T/retroarch.cfg" | tr '\n' ' ')"
+grep -qx 'video_driver = "gl"' "$T/retroarch.cfg" || bad "NET-04: another RetroArch setting was lost"
 grep -qx 'global.retroachievements.username=player1' "$T/system.cfg" && grep -qx 'global.retroachievements=1' "$T/system.cfg" ||
     bad "the RetroAchievements account not given to ROCKNIX"
 # the menu's own emulators (emulators-extra.conf, the Thor's sideload: BananaDS for the DS): listed after ROCKNIX's,

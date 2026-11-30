@@ -1,0 +1,344 @@
+#!/bin/sh
+# banana-android: Android apps on the Thor's ROCKNIX (Waydroid, LineageOS 20 = Android 13, no Google).
+#
+# Everything lives in /storage/android (BA_HOME):
+#   host/    Alpine aarch64 root fs with waydroid, lxc, dbus, dnsmasq, nftables, adb (rocknix/android/build-host.sh)
+#   images/  system.img + vendor.img (Waydroid's official arm64 LineageOS 20 VANILLA + MAINLINE)
+#   var/     Waydroid's /var/lib/waydroid
+#   home/    Waydroid's ~/.local/share/waydroid; home/data is Android's /data (apps, their data, shared storage)
+#   kmod/    binder_linux.ko per ROCKNIX BUILD_ID (binder-load)
+#   shares.conf   host folders shown in Android's shared storage: "<host path> <name> ro|rw" per line
+#   log/     container.log, session.log, dbus.log
+# The running view is /run/banana-android/root (bind mounts, all gone after `stop` or a reboot).
+#
+# Commands (exit 0 = done; messages on stderr; data on stdout):
+#   setup                    one-time: busybox links, waydroid init from the local images, Android properties
+#   start                    binder, network, container, session; waits until Android has booted (idempotent)
+#   stop                     session, container, network rules, mounts (the binder module stays until reboot)
+#   status                   key=value lines: state=stopped|starting|running, binder=..., android=<version>
+#   install FILE...          one .apk, several .apk (splits of one app), or one .apks/.xapk bundle
+#   uninstall PACKAGE
+#   list                     launchable apps: "package<TAB>label" per line
+#   launch PACKAGE [top|bottom]   opens the app in its own window, full screen on that panel (default top)
+#   close PACKAGE            force-stops the app (its window goes away)
+#   shell [CMD...]           a root command inside Android (pm, cmd, am, dpm, getprop...), or a shell
+#   purge                    stop + remove everything under BA_HOME except kmod/ (asks for --yes)
+BA_HOME=${BA_HOME:-/storage/android}
+RUN=${BA_RUN:-/run/banana-android}
+ROOT=$RUN/root
+HOST_XDG=${BA_HOST_XDG:-/var/run/0-runtime-dir}
+WAYLAND=${BA_WAYLAND:-wayland-1}
+TOP_OUTPUT=${BA_TOP_OUTPUT:-DSI-2}
+BOTTOM_OUTPUT=${BA_BOTTOM_OUTPUT:-DSI-1}
+BOOT_TIMEOUT=${BA_BOOT_TIMEOUT:-180}
+HERE=$(cd "$(dirname "$0")" && pwd)
+BINDER_LOAD=${BA_BINDER_LOAD:-$HERE/binder-load}
+
+say() { echo "banana-android: $*" >&2; }
+die() { say "$*"; exit 1; }
+
+# --- the chroot view -------------------------------------------------------------------------------------------
+in_root() { # run a command in the Alpine view with a clean environment
+    chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \
+        XDG_RUNTIME_DIR=/run/xdg WAYLAND_DISPLAY="$WAYLAND" PULSE_SERVER=unix:/run/xdg/pulse/native \
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket "$@"
+}
+is_mounted() { awk -v m="$1" '$2 == m { f = 1 } END { exit !f }' /proc/mounts; }
+bind() { # bind SRC DST [ro]
+    mkdir -p "$2" && mount -o bind "$1" "$2" || return 1
+    [ "$3" = ro ] && mount -o remount,bind,ro "$2"
+    return 0
+}
+
+mount_view() {
+    is_mounted "$ROOT" && return 0
+    [ -x "$BA_HOME/host/usr/bin/waydroid" ] || die "no host root fs in $BA_HOME/host (install it first)"
+    mkdir -p "$ROOT" "$BA_HOME/var" "$BA_HOME/home/data" "$BA_HOME/log"
+    bind "$BA_HOME/host" "$ROOT" || die "mount $ROOT failed"
+    mount -o rbind /dev "$ROOT/dev" && mount -o rslave "$ROOT/dev"
+    mount -t proc proc "$ROOT/proc"
+    mount -o rbind /sys "$ROOT/sys" && mount -o rslave "$ROOT/sys"
+    mount -t tmpfs -o mode=755 tmpfs "$ROOT/run"
+    mkdir -p "$ROOT/run/dbus" "$ROOT/run/xdg"
+    bind "$HOST_XDG" "$ROOT/run/xdg"
+    mount -t tmpfs tmpfs "$ROOT/tmp"
+    bind "$BA_HOME/var" "$ROOT/var/lib/waydroid"
+    bind "$BA_HOME/images" "$ROOT/usr/share/waydroid-extra/images" ro
+    bind "$BA_HOME/home" "$ROOT/root/.local/share/waydroid"
+    cat /etc/resolv.conf > "$ROOT/etc/resolv.conf" 2>/dev/null
+    mount_shares
+}
+
+mount_shares() { # host folders into Android's shared storage (/sdcard/<name>); read-only unless "rw"
+    [ -f "$BA_HOME/shares.conf" ] || return 0
+    media=$BA_HOME/home/data/media/0
+    grep -v '^[[:space:]]*\(#\|$\)' "$BA_HOME/shares.conf" | while read -r src name mode; do
+        [ -d "$src" ] || { say "share $src: not a folder, skipped"; continue; }
+        case "$name" in ""|*/*|.*) say "share $src: bad name '$name', skipped"; continue;; esac
+        is_mounted "$media/$name" && continue
+        [ "$mode" = rw ] || mode=ro
+        bind "$src" "$media/$name" "$mode" || say "share $src -> $name failed"
+    done
+}
+
+umount_view() {
+    [ -d "$RUN" ] || return 0
+    media=$BA_HOME/home/data/media/0
+    # deepest first; the shares live under BA_HOME, not under ROOT
+    awk -v r="$ROOT" -v m="$media/" 'index($2, r) == 1 || index($2, m) == 1 { print $2 }' /proc/mounts | sort -r |
+    while read -r m; do
+        umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || say "could not unmount $m"
+    done
+}
+
+# --- services --------------------------------------------------------------------------------------------------
+pid_alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
+spawn() { # spawn NAME CMD... : a background service in the view, its pid in $RUN/NAME.pid
+    name=$1; shift
+    pid_alive "$name" && return 0
+    setsid sh -c 'echo $$ > "$0"; exec "$@"' "$RUN/$name.pid" chroot "$ROOT" /usr/bin/env -i \
+        PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/xdg WAYLAND_DISPLAY="$WAYLAND" \
+        PULSE_SERVER=unix:/run/xdg/pulse/native DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket \
+        "$@" >> "$BA_HOME/log/$name.log" 2>&1 < /dev/null &
+    i=0; while [ ! -s "$RUN/$name.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+}
+kill_service() {
+    [ -f "$RUN/$1.pid" ] || return 0
+    p=$(cat "$RUN/$1.pid"); kill "$p" 2>/dev/null
+    i=0; while kill -0 "$p" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    kill -9 "$p" 2>/dev/null; rm -f "$RUN/$1.pid"
+}
+wait_for() { # wait_for SECONDS CMD... : until CMD succeeds
+    t=$1; shift; i=0
+    while ! "$@" > /dev/null 2>&1; do
+        i=$((i + 1)); [ $i -ge $((t * 2)) ] && return 1; sleep 0.5
+    done
+}
+android_booted() { [ "$(in_root waydroid shell -- getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ')" = 1 ]; }
+container_up() { in_root waydroid status 2>/dev/null | grep -q 'Container:[[:space:]]*RUNNING'; }
+session_up() { in_root waydroid status 2>/dev/null | grep -q 'Session:[[:space:]]*RUNNING'; }
+
+host_modules() { for m in bridge veth tun nf_tables nft_nat nft_masq nft_chain_nat; do modprobe -q "$m" 2>/dev/null; done; }
+
+cmd_start() {
+    mkdir -p "$RUN"
+    if [ -s "$RUN/state" ] && [ "$(cat "$RUN/state")" = running ] && android_booted; then
+        echo running; return 0
+    fi
+    echo starting > "$RUN/state"
+    sh "$BINDER_LOAD" "$BA_HOME/kmod" >&2 || { echo stopped > "$RUN/state"; die "binder is not available"; }
+    host_modules
+    mount_view
+    [ -f "$BA_HOME/var/waydroid.cfg" ] || { echo stopped > "$RUN/state"; die "not set up yet: run '$0 setup'"; }
+    spawn dbus dbus-daemon --nofork --nopidfile --config-file=/etc/banana-android/dbus-system.conf
+    wait_for 10 test -S "$ROOT/run/dbus/system_bus_socket" || { cmd_stop; die "dbus did not start (log/dbus.log)"; }
+    spawn container waydroid -w container start
+    wait_for 30 in_root gdbus introspect --system --dest id.waydro.Container --object-path /ContainerManager ||
+        { cmd_stop; die "the container service did not start (log/container.log)"; }
+    spawn session dbus-run-session -- waydroid session start
+    wait_for "$BOOT_TIMEOUT" android_booted || { cmd_stop; die "Android did not boot in ${BOOT_TIMEOUT} s (log/session.log)"; }
+    echo running > "$RUN/state"
+    echo running
+}
+
+cmd_stop() {
+    [ -d "$RUN" ] || { echo stopped; return 0; }
+    if is_mounted "$ROOT"; then
+        session_up && in_root waydroid session stop >&2
+        container_up && in_root waydroid container stop >&2
+    fi
+    kill_service session; kill_service container; kill_service dbus
+    [ -x "$ROOT/usr/lib/waydroid/data/scripts/waydroid-net.sh" ] &&
+        in_root /usr/lib/waydroid/data/scripts/waydroid-net.sh stop > /dev/null 2>&1
+    umount_view
+    echo stopped > "$RUN/state"
+    echo stopped
+}
+
+cmd_status() {
+    st=stopped
+    [ -s "$RUN/state" ] && st=$(cat "$RUN/state")
+    [ "$st" = running ] && ! pid_alive session && st=stopped
+    echo "state=$st"
+    if grep -q '^binder_linux ' /proc/modules 2>/dev/null; then echo "binder=loaded"; else echo "binder=absent"; fi
+    if [ "$st" = running ]; then
+        echo "android=$(in_root waydroid shell -- getprop ro.build.version.release | tr -d '\r')"
+        echo "sdk=$(in_root waydroid shell -- getprop ro.build.version.sdk | tr -d '\r')"
+    fi
+    echo "home=$BA_HOME"
+}
+
+need_running() { [ -s "$RUN/state" ] && [ "$(cat "$RUN/state")" = running ] || die "Android is not running (banana-android start)"; }
+
+# Android-side command runner (tests replace it with BA_ASHELL)
+ashell() {
+    if [ -n "$BA_ASHELL" ]; then "$BA_ASHELL" "$@"; return; fi
+    in_root waydroid shell -- "$@"
+}
+
+cmd_shell() {
+    need_running
+    if [ $# = 0 ]; then in_root waydroid shell; else ashell "$@"; fi
+}
+
+# The APK files go through /data/local/tmp (shell-readable for pm) under BA_HOME/home/data.
+stage_dir() { echo "${BA_STAGE:-$BA_HOME/home/data/local/tmp}/banana-install.$$"; }
+android_path() { echo "/data/local/tmp/banana-install.$$/$(basename "$1")"; }
+
+cmd_install() {
+    [ $# -ge 1 ] || die "install: give an .apk, several split .apk files, or an .apks/.xapk bundle"
+    [ -n "$BA_ASHELL" ] || need_running
+    st=$(stage_dir); rm -rf "$st"; mkdir -p "$st" || die "install: can't stage in $st"
+    case "$1" in
+        *.apks|*.xapk|*.APKS|*.XAPK)
+            [ $# = 1 ] || { rm -rf "$st"; die "install: one bundle at a time"; }
+            unzip -q -o "$1" '*.apk' -d "$st" 2>/dev/null
+            # some bundles keep the splits in a folder: flatten
+            find "$st" -mindepth 2 -name '*.apk' -exec mv {} "$st/" \;
+            ;;
+        *)
+            for f in "$@"; do
+                case "$f" in *.apk|*.APK) ;; *) rm -rf "$st"; die "install: $f is not an .apk";; esac
+                [ -f "$f" ] || { rm -rf "$st"; die "install: no file $f"; }
+                cp "$f" "$st/" || { rm -rf "$st"; die "install: copy of $f failed"; }
+            done
+            ;;
+    esac
+    n=$(find "$st" -maxdepth 1 -name '*.apk' | wc -l)
+    [ "$n" -ge 1 ] || { rm -rf "$st"; die "install: no .apk inside $1"; }
+    chmod 755 "$st"; chmod 644 "$st"/*.apk
+    if [ "$n" = 1 ]; then
+        out=$(ashell pm install -r "$(android_path "$(find "$st" -maxdepth 1 -name '*.apk')")" 2>&1)
+    else
+        size=$(cat "$st"/*.apk | wc -c)
+        sess=$(ashell pm install-create -r -S "$size" 2>&1 | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p')
+        [ -n "$sess" ] || { rm -rf "$st"; die "install: pm install-create failed"; }
+        i=0
+        for f in "$st"/*.apk; do
+            ashell pm install-write -S "$(wc -c < "$f")" "$sess" "$i-$(basename "$f")" "$(android_path "$f")" > /dev/null 2>&1 ||
+                { ashell pm install-abandon "$sess" > /dev/null 2>&1; rm -rf "$st"; die "install: writing $(basename "$f") failed"; }
+            i=$((i + 1))
+        done
+        out=$(ashell pm install-commit "$sess" 2>&1)
+    fi
+    rm -rf "$st"
+    case "$out" in *Success*) echo "installed"; return 0;; esac
+    die "install failed: $(printf '%s' "$out" | tr -d '\r' | tail -1)"
+}
+
+cmd_uninstall() {
+    [ $# = 1 ] || die "uninstall PACKAGE"
+    [ -n "$BA_ASHELL" ] || need_running
+    out=$(ashell pm uninstall "$1" 2>&1)
+    case "$out" in *Success*) echo "uninstalled"; return 0;; esac
+    die "uninstall failed: $(printf '%s' "$out" | tr -d '\r' | tail -1)"
+}
+
+# Launchable apps with their labels, from `waydroid app list` (Name:/packageName: blocks).
+parse_app_list() {
+    tr -d '\r' | awk '
+        /^Name:/ { name = substr($0, 6); sub(/^[ \t]+/, "", name) }
+        /^packageName:/ { pkg = substr($0, 13); sub(/^[ \t]+/, "", pkg); if (pkg != "") print pkg "\t" name; name = "" }'
+}
+cmd_list() {
+    if [ -n "$BA_APPLIST" ]; then "$BA_APPLIST" | parse_app_list; return; fi
+    need_running
+    in_root waydroid app list 2>/dev/null | parse_app_list
+}
+
+valid_package() { printf '%s' "$1" | grep -qE '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$'; }
+
+cmd_launch() {
+    valid_package "$1" || die "launch: '$1' is not a package name"
+    panel=${2:-top}
+    case "$panel" in top) out=$TOP_OUTPUT;; bottom) out=$BOTTOM_OUTPUT;; *) die "launch: panel is top or bottom";; esac
+    need_running
+    in_root waydroid app launch "$1" >&2 || die "launch of $1 failed"
+    # Waydroid's multi-window mode names each window's app_id after the package.
+    i=0
+    while [ $i -lt 40 ]; do
+        if swaymsg -t get_tree 2>/dev/null | grep -q "\"app_id\": \"waydroid.$1\""; then
+            swaymsg "[app_id=\"^waydroid\\.$1\$\"] move container to output $out, fullscreen enable" > /dev/null
+            echo "launched"; return 0
+        fi
+        sleep 0.25; i=$((i + 1))
+    done
+    say "launched $1, but no window with app_id waydroid.$1 appeared"
+    echo "launched"
+}
+
+cmd_close() {
+    valid_package "$1" || die "close: '$1' is not a package name"
+    [ -n "$BA_ASHELL" ] || need_running
+    ashell am force-stop "$1" > /dev/null 2>&1 || die "close of $1 failed"
+    echo "closed"
+}
+
+cmd_setup() {
+    mkdir -p "$RUN"
+    [ -f "$BA_HOME/images/system.img" ] && [ -f "$BA_HOME/images/vendor.img" ] || die "setup: no system.img/vendor.img in $BA_HOME/images"
+    [ -x "$BA_HOME/host/bin/busybox" ] || die "setup: no host root fs in $BA_HOME/host"
+    # the root fs was unpacked without its install scripts: busybox's applet links
+    [ -e "$BA_HOME/host/bin/sh" ] || chroot "$BA_HOME/host" /bin/busybox --install -s
+    mkdir -p "$BA_HOME/host/etc/banana-android"
+    cat > "$BA_HOME/host/etc/banana-android/dbus-system.conf" <<'XML'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=/run/dbus/system_bus_socket</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow user="root"/>
+    <allow own="*"/>
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow receive_sender="*"/>
+  </policy>
+</busconfig>
+XML
+    sh "$BINDER_LOAD" "$BA_HOME/kmod" >&2 || die "binder is not available"
+    host_modules
+    mount_view
+    if [ ! -f "$BA_HOME/var/waydroid.cfg" ]; then
+        in_root waydroid init >&2 || { umount_view; die "waydroid init failed"; }
+    fi
+    # one window per app, gamepads and other input devices passed through
+    python_set='import configparser,sys
+p="/var/lib/waydroid/waydroid.cfg"; c=configparser.ConfigParser(); c.read(p)
+c.has_section("properties") or c.add_section("properties")
+for kv in sys.argv[1:]:
+    k, v = kv.split("=", 1); c["properties"][k] = v
+c.write(open(p, "w"))'
+    in_root python3 -c "$python_set" persist.waydroid.multi_windows=true persist.waydroid.udev=true \
+        persist.waydroid.uevent=true || { umount_view; die "setting Android properties failed"; }
+    in_root waydroid upgrade --offline >&2 || { umount_view; die "waydroid upgrade --offline failed"; }
+    [ -f "$BA_HOME/shares.conf" ] || printf '# host folder, name under /sdcard, ro|rw\n/storage/roms ROMs ro\n' > "$BA_HOME/shares.conf"
+    umount_view
+    echo stopped > "$RUN/state"
+    echo "set up"
+}
+
+cmd_purge() {
+    [ "$1" = --yes ] || die "purge removes Android, its apps and their data: run 'purge --yes'"
+    cmd_stop > /dev/null
+    for d in host images var home log; do rm -rf "${BA_HOME:?}/$d"; done
+    rm -f "$BA_HOME/shares.conf"
+    echo "purged (kmod/ kept; the binder module stays loaded until reboot)"
+}
+
+[ -n "$BA_LIB" ] && return 0 2>/dev/null
+cmd=$1; [ $# -gt 0 ] && shift
+case "$cmd" in
+    setup) cmd_setup ;;
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    status) cmd_status ;;
+    install) cmd_install "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    list) cmd_list ;;
+    launch) cmd_launch "$@" ;;
+    close) cmd_close "$@" ;;
+    shell) cmd_shell "$@" ;;
+    purge) cmd_purge "$@" ;;
+    *) sed -n '2,/^BA_HOME=/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;
+esac

@@ -1,0 +1,51 @@
+#!/bin/sh
+# Loads the out-of-tree binder module built for this exact ROCKNIX build and mounts binderfs at /dev/binderfs.
+#   binder-load [KMOD_DIR]      (default /storage/android/kmod; the module is KMOD_DIR/<BUILD_ID>/binder_linux.ko)
+# Exit: 0 ready, 2 no module for this build (or a changed file), 3 a kernel symbol is missing or ambiguous,
+#       4 insmod failed, 5 binderfs didn't mount. A module can't be unloaded: a reboot removes it.
+DIR=${1:-/storage/android/kmod}
+OS_RELEASE=${BL_OS_RELEASE:-/etc/os-release}
+KALLSYMS=${BL_KALLSYMS:-/proc/kallsyms}
+MODULES=${BL_MODULES:-/proc/modules}
+BINDERFS=${BL_BINDERFS:-/dev/binderfs}
+INSMOD=${BL_INSMOD:-insmod}
+MOUNT=${BL_MOUNT:-mount}
+RELEASE=${BL_RELEASE:-$(uname -r)}
+SYMS="can_nice file_close_fd list_lru_del lock_vma_under_rcu put_ipc_ns security_binder_set_context_mgr
+security_binder_transaction security_binder_transfer_binder security_binder_transfer_file task_work_add
+__wake_up_pollfree zap_vma_range init_ipc_ns"
+
+say() { echo "binder-load: $*" >&2; }
+
+mount_binderfs() {
+    [ -e "$BINDERFS/binder-control" ] && return 0
+    mkdir -p "$BINDERFS" && "$MOUNT" -t binder binder "$BINDERFS" && [ -e "$BINDERFS/binder-control" ] && return 0
+    say "binderfs did not mount on $BINDERFS"; exit 5
+}
+
+if grep -q '^binder_linux ' "$MODULES" 2>/dev/null; then
+    mount_binderfs; echo "binder-load: ready ($BINDERFS)"; exit 0
+fi
+
+build_id=$(sed -n 's/^BUILD_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$OS_RELEASE")
+[ -n "$build_id" ] || { say "no BUILD_ID in $OS_RELEASE"; exit 2; }
+ko=$DIR/$build_id/binder_linux.ko; id=$DIR/$build_id/binder_linux.id
+[ -f "$ko" ] && [ -f "$id" ] || { say "no module for this ROCKNIX build ($build_id): rebuild it (rocknix/android/binder/build.sh)"; exit 2; }
+idval() { sed -n "s/^$1=//p" "$id"; }
+[ "$(idval build_id)" = "$build_id" ] || { say "$id is for build $(idval build_id), running $build_id"; exit 2; }
+[ "$(idval release)" = "$RELEASE" ] || { say "module is for kernel $(idval release), running $RELEASE"; exit 2; }
+[ "$(sha256sum "$ko" | cut -d' ' -f1)" = "$(idval sha256)" ] || { say "$ko does not match its checksum"; exit 2; }
+
+args=
+for s in $SYMS; do
+    # kernel's own symbols only (no "[module]" column), exactly one, a real address
+    m=$(awk -v s="$s" '$3 == s && NF == 3 { print $1 }' "$KALLSYMS")
+    n=$(printf '%s\n' "$m" | grep -c .)
+    [ "$n" = 1 ] || { say "symbol $s: $n matches in $KALLSYMS"; exit 3; }
+    case "$m" in *[!0]*) ;; *) say "symbol $s: address hidden (kptr_restrict?)"; exit 3;; esac
+    args="$args addr_$s=0x$m"
+done
+# shellcheck disable=SC2086
+"$INSMOD" "$ko" $args || { say "insmod failed (dmesg has the reason)"; exit 4; }
+mount_binderfs
+echo "binder-load: loaded for $build_id, ready ($BINDERFS)"

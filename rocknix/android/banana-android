@@ -162,7 +162,8 @@ android_pid() {
 in_android() { # in_android CMD [ARGS...] : CMD is an absolute path or a /system/bin name
     p=$(android_pid) || { say "no Android process with /apex found (not booted?)"; return 1; }
     # shellcheck disable=SC2086
-    nsenter -t "$p" -m -u -i -n -p /system/bin/env -i $ANDROID_ENV "$@"
+    # -r -w: the root and cwd of that process too (the container pivot_root'ed; a mount namespace alone keeps ours)
+    nsenter -t "$p" -m -u -i -n -p -r -w /system/bin/env -i $ANDROID_ENV "$@"
 }
 android_booted() { [ "$(in_android getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ')" = 1 ]; }
 container_up() { in_root waydroid status 2>/dev/null | grep -q 'Container:[[:space:]]*RUNNING'; }

@@ -86,9 +86,9 @@ gc quit-finish
 [ -f "$B.state.auto" ] || bad "quit-finish after save took the spot away"
 
 # 6. other emulators: nothing but Quit; no game: nothing
-printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=/roms/nds/x.nds\n' > "$T/run/game-emu"
-[ -z "$(gc caps)" ] || bad "DraStic caps: $(gc caps)"
-gc save 1 2>/dev/null; [ $? = 3 ] || bad "DraStic save not refused with 3"
+printf 'emu=ppsspp\ncore=ppsspp-sa\nsystem=psp\nrom=/roms/psp/x.iso\n' > "$T/run/game-emu"
+[ -z "$(gc caps)" ] || bad "an unknown emulator's caps: $(gc caps)"
+gc save 1 2>/dev/null; [ $? = 3 ] || bad "an unknown emulator's save not refused with 3"
 rm -f "$T/run/game-emu"
 [ -z "$(gc caps)" ] || bad "caps with no game"
 gc save 1 2>/dev/null; [ $? = 4 ] || bad "save with no game not 4"
@@ -118,6 +118,29 @@ kill $AZP 2>/dev/null; wait $AZP 2>/dev/null || true
 rm -f "$T/run/game-ctl-azp.info"
 GAME_CTL_WAIT_MS=300 gc save 1 2>/dev/null && bad "AzaharPlus not listening: a save said done"
 unset BANANA_AZP_CTL
+
+# 8. DraStic: its hotkeys (drastic.cfg's keys) pressed by game-pilot; one slot, <states>/<rom>_0.dss; the save waited for
+mkdir -p "$T/nds" "$T/drastic"
+printf 'controls_a[CONTROL_INDEX_SAVE_STATE] = 107\ncontrols_a[CONTROL_INDEX_LOAD_STATE] = 108\n' > "$T/drastic/drastic.cfg"
+printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=/roms/nds/Peel Quest.nds\nstates=%s/nds\n' "$T" > "$T/run/game-emu"
+# (the stand-in pilot: the key logged, and 'k' - this cfg's save key - writes the state as DraStic would)
+cat > "$T/pilot" <<SH
+#!/bin/sh
+echo "\$*" >> "$T/keys"
+[ "\$1" = k ] && echo state > "$T/nds/Peel Quest_0.dss"
+exit 0
+SH
+chmod +x "$T/pilot"
+export BANANA_GAME_PILOT="$T/pilot" BANANA_DRASTIC_CFG="$T/drastic/drastic.cfg"
+[ "$(gc caps)" = "save load one-slot delete" ] || bad "DraStic caps: $(gc caps)"
+gc save 1 && [ -f "$T/nds/Peel Quest_0.dss" ] && grep -qx k "$T/keys" || bad "DraStic save: $(cat "$T/keys" 2>/dev/null)"
+gc load 1 && grep -qx l "$T/keys" || bad "DraStic load"
+gc states | cut -f1,3 | grep -qx "1	$T/nds/Peel Quest_0.dss" || bad "DraStic states: $(gc states)"
+gc save 2 2>/dev/null; [ $? = 2 ] || bad "DraStic slot 2 not refused"
+rm -f "$T/nds/Peel Quest_0.dss"
+printf '#!/bin/sh\nexit 0\n' > "$T/pilot"
+GAME_CTL_WAIT_MS=300 gc save 1 2>/dev/null && bad "DraStic: a save with no state written said done"
+unset BANANA_GAME_PILOT BANANA_DRASTIC_CFG
 
 [ $fail = 0 ] && echo "game-ctl: all passed"
 exit $fail

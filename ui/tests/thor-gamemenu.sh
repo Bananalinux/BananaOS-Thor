@@ -113,11 +113,26 @@ tg_check system "gmstate: .* idle=dark"
 tg_check system "gmstate: tab=system page=quick .* busy=-$"
 tg_check system "gmstate: closed"
 
-# 6. an emulator game-ctl has no way into (DraStic): Game and System only, Quit asked plainly (no spot to keep)
-gm_emu drastic drastic-sa
-tg_run drastic "gamemenu $GAME; gmstate; shot drastic; press down; press a; gmstate; shot drastic-quit; press a"
+# 6. DraStic (its hotkeys on game-pilot's keyboard; a stand-in pilot writes the state as DraStic would): one slot, no
+# States tab, no strip; then an emulator game-ctl has no way into (PPSSPP for now): Game and System only, Quit asked
+# plainly (no spot to keep)
+mkdir -p "$Tg/nds"
+cat > "$Tg/bin/pilot" <<SH
+#!/bin/sh
+echo "\$*" >> "$Tg/keys"
+[ "\$1" = s ] && echo state > "$Tg/nds/Peel Quest_0.dss"
+exit 0
+SH
+chmod +x "$Tg/bin/pilot"
+printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=%s/roms/nds/Peel Quest.nds\nstates=%s/nds\n' "$Tg" "$Tg" > "$Tg/run/game-emu"
+tg_run drastic "gamemenu $GAME; gmstate; press down; press a; gmfinish; gmstate; shot drastic" BANANA_GAME_PILOT="$Tg/bin/pilot" BANANA_DRASTIC_CFG=/nonexistent
 tg_check drastic "gmstate: tab=game .*tabs=game,system states=- "
-tg_check drastic "press a: settings result 13"
+tg_check drastic "note=Saved to the quick slot"
+[ -f "$Tg/nds/Peel Quest_0.dss" ] && grep -qx s "$Tg/keys" || { echo "FAIL thor-gm: DraStic's save key not pressed: $(cat "$Tg/keys" 2>/dev/null)"; fail=1; }
+gm_emu ppsspp ppsspp-sa
+tg_run noway "gamemenu $GAME; gmstate; shot noway; press down; press a; gmstate; shot noway-quit; press a"
+tg_check noway "gmstate: tab=game .*tabs=game,system states=- "
+tg_check noway "press a: settings result 13"
 gm_emu retroarch mgba
 
 # 7. the Game menu in place of the quick menu: the Thor, unless settings.conf's game_menu is off; elsewhere the quick menu

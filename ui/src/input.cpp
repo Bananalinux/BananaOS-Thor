@@ -306,6 +306,7 @@ namespace banana
 	bool inputSkipped(const char* name, const char* phys, const char* ignore)
 	{
 		if (!strcmp(name, "BananaOS scrape pilot")) return true;
+		if (!strcmp(name, "BananaOS game pilot")) return true;	// (the Game menu's keyboard: game-pilot, its keys for the emulator)
 		if (!ignore) return false;
 		const std::string list = ignore;
 		for (size_t a = 0; a <= list.size(); )

@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+# The Game menu's virtual keyboard for the emulators it can reach only through their own hotkeys (game-ctl's DraStic
+# backend; PPSSPP and Dolphin later): made only while it presses, destroyed before it returns. banana-ui never reads it
+# (input.cpp: "BananaOS game pilot", as the ScreenScraper page's pilot pad). The keys go where the compositor sends a
+# keyboard's: the focused window, the game's.
+#   game-pilot <key>[+<key>...] ...     each argument one press: its keys down in order, then up in reverse
+#                                       (key names: a-z, 0-9, f1-f12, esc, enter, space, tab, shift, ctrl, alt, ...)
+# (tests: BANANA_PILOT_DEV=file:<path> writes the presses there; BANANA_PILOT_SETTLE_MS, the wait for the compositor to
+# take the new keyboard, 600 by default)
+import fcntl
+import os
+import struct
+import sys
+import time
+
+NAME, VENDOR, PRODUCT = 'BananaOS game pilot', 0x1209, 0xBA5D
+EV_SYN, EV_KEY = 0, 1
+KEYS = {'esc': 1, 'minus': 12, 'equal': 13, 'backspace': 14, 'tab': 15, 'enter': 28, 'ctrl': 29, 'shift': 42,
+        'alt': 56, 'space': 57, 'backslash': 43, 'comma': 51, 'dot': 52, 'slash': 53}
+for i, c in enumerate('1234567890'):
+    KEYS[c] = 2 + i
+for row, first in (('qwertyuiop', 16), ('asdfghjkl', 30), ('zxcvbnm', 44)):
+    for i, c in enumerate(row):
+        KEYS[c] = first + i
+for i in range(1, 11):
+    KEYS['f%d' % i] = 58 + i
+KEYS['f11'], KEYS['f12'] = 87, 88
+
+
+def parse(arg):
+    keys = []
+    for k in arg.lower().split('+'):
+        if k not in KEYS:
+            sys.exit('game-pilot: no key %r' % k)
+        keys.append(KEYS[k])
+    return keys
+
+
+def main(argv):
+    if not argv:
+        sys.exit('usage: game-pilot <key>[+<key>...] ...')
+    presses = [parse(a) for a in argv]
+    dev = os.environ.get('BANANA_PILOT_DEV') or '/dev/uinput'
+    if dev.startswith('file:'):
+        with open(dev[5:], 'a') as f:
+            for a in argv:
+                f.write(a.lower() + '\n')
+        return 0
+    fd = os.open(dev, os.O_WRONLY | os.O_NONBLOCK)
+    UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_CREATE, UI_DEV_DESTROY = 0x40045564, 0x40045565, 0x5501, 0x5502
+    try:
+        fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+        for code in sorted(set(KEYS.values())):
+            fcntl.ioctl(fd, UI_SET_KEYBIT, code)
+        # struct uinput_user_dev: name[80], input_id (bustype, vendor, product, version), ff_effects_max, abs[4][64]
+        os.write(fd, NAME.encode().ljust(80, b'\0') + struct.pack('<HHHHi', 0x06, VENDOR, PRODUCT, 1, 0) + b'\0' * (4 * 64 * 4))
+        fcntl.ioctl(fd, UI_DEV_CREATE)
+        time.sleep(int(os.environ.get('BANANA_PILOT_SETTLE_MS') or 600) / 1000.0)
+
+        def ev(t, c, v):
+            os.write(fd, struct.pack('llHHi', 0, 0, t, c, v))
+
+        for keys in presses:
+            for c in keys:
+                ev(EV_KEY, c, 1)
+                ev(EV_SYN, 0, 0)
+                time.sleep(0.03)
+            time.sleep(0.12)
+            for c in reversed(keys):
+                ev(EV_KEY, c, 0)
+                ev(EV_SYN, 0, 0)
+                time.sleep(0.03)
+            time.sleep(0.2)
+    finally:
+        try:
+            fcntl.ioctl(fd, UI_DEV_DESTROY)
+        except OSError:
+            pass
+        os.close(fd)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

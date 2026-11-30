@@ -18,6 +18,7 @@
 #                                removed when there was none)
 # AzaharPlus (the Thor's 3DS, BananaOS patch 0010): its control FIFO, BANANA_AZP_CTL or RUN/azaharplus.ctl; slots 1-6
 # as its own, Undo 9, cheats 8; no auto state (it doesn't pick a game up where it was left), so Quit asks plainly.
+# DraStic: its own save / load state hotkeys on a virtual keyboard (game-pilot), one slot.
 # Exit status: 0 done, 1 failed (a line on stderr says why), 2 usage, 3 not supported by this emulator, 4 no game.
 #
 # RetroArch (ROCKNIX's runemu.sh turns its network commands on, UDP 55355, on a two-screen handheld). 1.22.2 has
@@ -387,6 +388,83 @@ class AzaharPlus(Generic):
             fail('AzaharPlus didn\'t restart')
 
 
+class DraStic(Generic):
+    """DraStic (ROCKNIX's): no way in but its own hotkeys, keyboard keys (its drastic.cfg's controls_a: save state 's',
+    load state 'l' as ROCKNIX sets them; gptokeyb turns the pad's hotkey + R1 / L1 into them). game-pilot presses them on
+    a virtual keyboard; they go to the focused window, DraStic's. Its hotkeys keep one state, slot 0:
+    <states>/<rom name>_0.dss, the Game menu's only slot ("one-slot": no States tab, no Undo)."""
+    caps = ['save', 'load', 'one-slot', 'delete']
+
+    def __init__(self, info):
+        super().__init__(info)
+        rom = os.path.basename(info['rom'])
+        stem = rom.rsplit('.', 1)[0] if '.' in rom else rom
+        states = info.get('states') or '/storage/roms/savestates/nds'
+        self.file = os.path.join(states, stem + '_0.dss')
+        self.wait = ms('GAME_CTL_WAIT_MS', 4000) / 1000.0
+        cfg = os.environ.get('BANANA_DRASTIC_CFG') or '/storage/.config/drastic/config/drastic.cfg'
+        self.keys = {'save': 's', 'load': 'l'}
+        try:
+            with open(cfg, errors='replace') as f:
+                for line in f:
+                    for what, idx in (('save', 'CONTROL_INDEX_SAVE_STATE'), ('load', 'CONTROL_INDEX_LOAD_STATE')):
+                        if line.startswith('controls_a[%s]' % idx):
+                            code = int(line.split('=')[1])
+                            if 97 <= code <= 122 or 48 <= code <= 57:	# (SDL's keycodes for letters and digits: ASCII)
+                                self.keys[what] = chr(code)
+        except (OSError, ValueError):
+            pass
+
+    def one(self, slot):
+        if slot != '1':
+            fail('DraStic keeps one state (slot 1)', 2)
+
+    def press(self, key):
+        tool = os.environ.get('BANANA_GAME_PILOT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'game-pilot')
+        import subprocess
+        if subprocess.call([tool, key]) != 0:
+            fail('the virtual keyboard failed')
+
+    def states(self):
+        try:
+            return [('1', int(os.stat(self.file).st_mtime), self.file)]
+        except OSError:
+            return []
+
+    def save(self, slot):
+        self.one(slot)
+        try:
+            before = os.stat(self.file).st_mtime_ns
+        except OSError:
+            before = None
+        self.press(self.keys['save'])
+        end = time.monotonic() + self.wait
+        while time.monotonic() < end:
+            try:
+                st = os.stat(self.file)
+                if st.st_mtime_ns != before:
+                    time.sleep(0.15)
+                    return self.file
+            except OSError:
+                pass
+            time.sleep(0.05)
+        fail('DraStic wrote no state (is its window the focused one?)')
+
+    def load(self, slot):
+        self.one(slot)
+        if not os.path.exists(self.file):
+            fail('slot 1 is empty')
+        self.press(self.keys['load'])
+        time.sleep(0.3)
+
+    def delete(self, slot):
+        self.one(slot)
+        try:
+            os.remove(self.file)
+        except FileNotFoundError:
+            pass
+
+
 def backend(info):
     emu = (info.get('emu') or '').lower()
     # (BananaFront takes the game panel's pipe, not these: generic until it has a backend of its own)
@@ -394,6 +472,8 @@ def backend(info):
         return RetroArch(info)
     if emu == 'azaharplus':
         return AzaharPlus(info)
+    if emu == 'drastic':
+        return DraStic(info)
     return Generic(info)
 
 

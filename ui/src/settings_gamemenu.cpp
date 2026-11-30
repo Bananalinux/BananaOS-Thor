@@ -187,7 +187,7 @@ namespace banana
 		if (log) log("game menu: the System rows in " + std::to_string((int)(c1 - c0)) + " ms, game-ctl and the cheats' tool in " + std::to_string((int)(gmClock() - c1)) + " ms");
 		gmTabs.clear();
 		gmTabs.push_back(GM_GAME);
-		if (gmHas("save") || gmHas("load")) gmTabs.push_back(GM_STATES);
+		if ((gmHas("save") || gmHas("load")) && !gmHas("one-slot")) gmTabs.push_back(GM_STATES);	// (DraStic: one slot, no page of them)
 		if (!gmCheatsCaps.empty() && gmCheatsCaps != "none 0 0") gmTabs.push_back(GM_CHEATS);
 		if (azaharTile() || gmHas("emu-menu")) gmTabs.push_back(GM_EMU);
 		gmTabs.push_back(GM_SYSTEM);
@@ -277,6 +277,7 @@ namespace banana
 		const std::string arg = gmCmdNow.find(' ') == std::string::npos ? "" : gmCmdNow.substr(gmCmdNow.find(' ') + 1);
 		auto slotName = [&](const std::string& a)
 		{
+			if (gmHas("one-slot")) return lang::tr("the quick slot");
 			if (a == "auto") return lang::tr("Auto");
 			if (a == "undo") return lang::tr("Undo");
 			std::string t = lang::tr("slot {n}");
@@ -366,7 +367,7 @@ namespace banana
 			if (gmHas("load")) tiles.push_back(1);
 			if (gmHas("reset")) tiles.push_back(2);
 			tiles.push_back(3);
-			const bool strip = gmHas("save") || gmHas("load");
+			const bool strip = (gmHas("save") || gmHas("load")) && !gmHas("one-slot");
 			const int rows = strip ? 3 : 2;
 			switch (k)
 			{
@@ -642,7 +643,8 @@ namespace banana
 			tiles.push_back(3);
 			const int nt = (int)tiles.size();
 			const float tw = (GW - (nt - 1) * 24) / nt, ty = BODY_Y + 152;
-			const std::string slotLabel = gmSlot >= 1 && gmSlot <= 6 ? lang::tr("Slot") + " " + GM_SLOTS[gmSlot] : gmSlot == 0 ? lang::tr("Auto") : lang::tr("Undo");
+			if (gmHas("one-slot")) gmSlot = 1;
+			const std::string slotLabel = gmHas("one-slot") ? lang::tr("Quick slot") : gmSlot >= 1 && gmSlot <= 6 ? lang::tr("Slot") + " " + GM_SLOTS[gmSlot] : gmSlot == 0 ? lang::tr("Auto") : lang::tr("Undo");
 			for (int i = 0; i < nt; i++)
 			{
 				const bool on = gmRow == 1 && gmCol == i;
@@ -656,7 +658,7 @@ namespace banana
 				}
 			}
 			// the slots
-			if (gmHas("save") || gmHas("load"))
+			if ((gmHas("save") || gmHas("load")) && !gmHas("one-slot"))
 			{
 				const float sy = ty + 190 + 34;
 				textWith(lang::tr("Slots"), IR, "|ir", px(24), bx(GX), by(sy), ink2);
@@ -825,7 +827,7 @@ namespace banana
 				return pressGameMenu(Key::A);
 			}
 			const float sy = ty + 190 + 34 + 38, sw = (GW - 7 * 12) / 8;
-			if (dy >= sy && dy < sy + sw)
+			if (!gmHas("one-slot") && dy >= sy && dy < sy + sw)
 			{
 				const int i = std::min(7, std::max(0, (int)((dx - GX) / (sw + 12))));
 				if (gmRow == 2 && gmSlot == i) return pressGameMenu(Key::A);

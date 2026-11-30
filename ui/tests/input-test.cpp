@@ -31,6 +31,9 @@ int main()
 	expect(banana::inputSkipped("BananaOS scrape pilot", "", nullptr), 1, "the scrape pilot's pad");
 	expect(banana::inputSkipped("BananaOS scrape pilot", "", "RSInput"), 1, "the scrape pilot's pad with an ignore list");
 	expect(banana::inputSkipped("InputPlumber GameController", "", nullptr), 0, "InputPlumber's pad");
+	// the Game menu's virtual keyboard (game-pilot: an emulator's hotkeys) is never the menu's either
+	expect(banana::inputSkipped("BananaOS game pilot", "", nullptr), 1, "the Game menu's pilot keyboard");
+	expect(banana::inputSkipped("BananaOS game pilot 2", "", nullptr), 0, "only that name");
 	expect(banana::inputSkipped("RSInput Gamepad", "", "RSInput,AYN"), 1, "an ignored name");
 	expect(banana::inputSkipped("x", "usb-AYN-key/input0", "RSInput,AYN"), 1, "an ignored phys path");
 	expect(banana::inputSkipped("Pad", "p", ",,"), 0, "empty ignore parts");

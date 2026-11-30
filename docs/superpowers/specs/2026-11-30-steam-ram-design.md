@@ -13,11 +13,13 @@ Owner's request: "optimize Steam games that run through Steam to work better on 
   and the Steam tab had **no Thor-button way out** (hence "quitting Steam needs a restart"). All three are fixed on the
   branch with regression tests; they need the owner's OK to deploy.
 - RAM: the Steam client (nested, idle in the library) costs **about 1.25 GB**; 1.1 GB of that is Steam's web UI
-  (steamwebhelper, CEF: 0.80 GB of process memory + 0.33 GB of GPU buffers). With the menu, sway and ROCKNIX's
-  services up, **about 4.7 GB stays available for a game** (incl. ~4 GB of reclaimable file cache), and zram (7.3 GB,
-  lz4) adds compressed room for its cold memory. GPU memory is ordinary RAM that cannot be swapped.
-- ROCKNIX already sets the usual memory knobs (zram at 100 % of RAM, swappiness 100, MGLRU, systemd-oomd on the games
-  slice). The levers left are mostly about the Steam client's own footprint and what the menu keeps while a game runs.
+  (steamwebhelper, CEF: 0.80 GB of process memory + 0.33-0.38 GB of GPU buffers), and it doesn't shrink while a game
+  runs. With the menu, sway and ROCKNIX's services up, **a game can hold about 4.3-4.5 GB before MemAvailable reaches
+  500 MB** - without zram being touched - and a 5 GB stand-in still ran stall-free with zram taking the cold memory of
+  Steam's UI and the menu. GPU memory is ordinary RAM that cannot be swapped.
+- ROCKNIX's memory settings (zram lz4 at 100 % of RAM, swappiness 100, MGLRU, systemd-oomd on the games slice) held up;
+  zstd compresses better but stalls more: no change proposed. The real levers are Steam's own footprint
+  (`-cef-disable-gpu`: ~0.2 GB, as an option) and what the menu keeps while a game runs (~0.2-0.4 GB, menu-side task).
 
 ## 1. How Steam and its games run today (read from the device)
 
@@ -128,18 +130,50 @@ mangoapp's log (MangoHud `autostart_log`) wrote nothing under nested gamescope, 
 for the game; stalls under memory pressure were measured with the balloon's own pass times instead.
 
 **Memory pressure** (a stand-in for a big game: `balloon.py` holds N MB of anonymous memory, each page half random /
-half zeros, ~2:1 compressible, 40 % of it re-read every second; Steam up and idle; 150 s):
+half zeros, ~2:1 compressible, 40 % of it re-read every second; Steam up and idle; 150 s). P1 ran with the first,
+unguarded balloon; after the Thor's services went down at 12:2x (cause: another agent's mount change, not this test,
+coordinator) every later run used the guarded one: it grows only while MemAvailable stays >= 500 MB and frees
+everything when MemAvailable < 500 MB or memory PSI full > 10 %; no oom_score_adj changes.
 
-| Run | Balloon | zram | Balloon pass p50 / p99 / max (ms) | Passes > 1 s | MemAvailable min | Swap used max | zram stored -> compressed | PSI full | Swapped out (largest) |
+| Run | Balloon held | zram | Pass p50 / p99 / max (ms) | Passes > 1 s | MemAvailable min | Swap used max | zram stored -> compressed | PSI full | Swapped out (largest) |
 |---|---|---|---|---|---|---|---|---|---|
-| P1 | 5000 MB | lz4 (today) | 69 / 75 / 83 | 0 | 280 MB | 839 MB | 529 -> 142 MB (3.7:1) | 0.61 s | webhelpers ~320 MB, banana-ui 118, steam 99, Xwayland 29 |
-| P3 | 6500 MB | lz4 | PENDING | | | | | | |
-| P2 | 5000 MB | zstd | PENDING | | | | | | |
-| P4 | 6500 MB | zstd | PENDING | | | | | | |
+| P1 | 5000 MB (unguarded) | lz4 (today) | 69 / 75 / 83 | 0 | 280 MB | 839 MB | 529 -> 142 MB (3.7:1) | 0.61 s | webhelpers ~320 MB, banana-ui 118, steam 99, Xwayland 29 |
+| P5 | 4544 MB (floor reached, aborted after 15 s) | lz4 | 84 / 90 / 90 | 0 | 512 MB | 0 | - | 0.07 s | - |
+| P2 | 4544 MB of 5000 (floor) | zstd | 88 / 98 / 104 | 0 | 556 MB | 516 MB | 389 -> 54 MB (7.2:1) | 1.04 s | banana-ui 65, webhelpers ~67, steam 30, Xwayland 48, gamescope 19 |
+| P6 | 4288 MB (floor, aborted) | zstd | 81 / 94 / 94 | 0 | 504 MB | 3 MB | - | 0.06 s | - |
+| (P3) | 6500 MB, unguarded | lz4 | invalid: Steam didn't start (the outage began) | | | | | | |
 
-What P1 shows: with Steam up, a game that holds 5 GB still runs without stalls. The kernel first drops file cache
-(5.3 -> 1.05 GB), then swaps the coldest anonymous memory into zram - Steam's web UI, the menu and the Steam client,
-which is exactly what should go. No OOM kill, no systemd-oomd action, 0 DSI errors.
+What this shows:
+- **With Steam up and the menu kept, a game can hold about 4.3-4.5 GB before MemAvailable reaches 500 MB, and zram
+  isn't even touched up to there**: the kernel drops file cache first (5.3 -> ~1 GB).
+- Past that (P1: 5 GB) the kernel swaps the coldest anonymous memory into zram - Steam's web UI, the menu and the Steam
+  client, exactly what should go - and the game's working set still ran without a single stall; no OOM kill, no
+  systemd-oomd action, DSI 0 in every run.
+- zstd stores about twice as densely (7.2:1 vs 3.7:1 on this data) but cost more: PSI full 1.04 s vs 0.61 s, passes
+  ~20 ms slower, CPU up to 87.6 C. With 7.3 GB of zram and well under 1 GB of it used, density isn't the limit on
+  this device: **lz4 (ROCKNIX's default) stays**.
+- Frame times of a real game under pressure are still missing (Half-Life's maps crash).
+
+**Half-Life A/B** (the owner's standard Steam test game from now on; its main menu for 120 s, the only scene that
+runs - maps crash, 2.5; the Steam API test links made for the run and removed after; same boot, same order):
+
+| | A: today | B: Steam UI without GPU (`-cef-disable-gpu`) |
+|---|---|---|
+| MemAvailable, game running | 4155 MB | 4251 MB |
+| MemAvailable, lowest of the run | 4094 MB | 4186 MB |
+| steamwebhelper PSS + GPU | 777 + 382 MB | 948 + 8 MB |
+| Half-Life (FEX) PSS + GPU | 240 + 210 MB | 241 + 214 MB |
+| Steam scope CPU time (systemd, whole run ~4 min 53 s) | 3 min 52 s | 3 min 38 s |
+| CPU / GPU temperature, game phase max (mean CPU) | 73.5 / 53.6 C (58.6) | 77.4 / 54.8 C (59.5) |
+| Steam scope memory peak (systemd) | 2.2 GB | 1.4 GB |
+
+B saves ~0.2 GB (and 0.8 GB of peak) with no measured CPU cost while the game runs. **Frame times: none** - gamescope's
+mangoapp writes no MangoHud log (tried `autostart_log` with and without `log_duration`); a frame-time source for
+nested gamescope is still to be found (MangoHud's Vulkan layer in the game, or gamescope's own stats). How Steam's
+screens feel without GPU hasn't been looked at (no top-panel grabs while Steam runs).
+
+Also seen: banana-ui grew from ~140 MB PSS at boot to ~290 MB after half an hour of these runs (menu SIGSTOP/CONT
+cycles, screensaver) - worth a look by the menu's side (lever 4).
 
 ## 5. Levers, ranked (measured benefit / risk)
 
@@ -149,10 +183,10 @@ it; the per-process figures are steadier.
 | # | Lever | Measured benefit | Risk / cost | Verdict |
 |---|---|---|---|---|
 | 1 | Section 2's fixes (nested start from the Steam tab, API links, ways out of Steam) | the menu isn't stopped and restarted (no panel hand-overs); native Linux games can start; Quit / Thor button end Steam | low; owner-visible | **do** (needs OK) |
-| 2 | Steam's web UI without GPU (`-cef-disable-gpu`, run L2) | webhelper GPU 338 -> 8 MB, its PSS 843 -> 965: **~210 MB net**; MemAvailable 4890 vs 4752-4870, start-up minimum 4550 vs 4342-4430 | the Steam UI drawn on the CPU: slower menus / Quick Access, more CPU and heat while it animates; not yet looked at on screen | **offer as a setting**, default off until the owner has seen it |
+| 2 | Steam's web UI without GPU (`-cef-disable-gpu`, runs L2 and the Half-Life A/B) | webhelper GPU ~340-380 -> 8 MB, its PSS +120-170: **~0.2 GB net** (MemAvailable +96 MB with Half-Life, +~100 MB idle), Steam's peak 2.2 -> 1.4 GB; no extra CPU time measured | the Steam UI drawn on the CPU: menus / Quick Access may feel slower; not yet looked at on screen | **offer as a setting**, default off until the owner has seen it |
 | 3 | No `--mangoapp`, one Xwayland (`--xwayland-count 1`, run L1) | mangoapp ~50 MB + one Xwayland ~50 MB: **~100 MB** | no Steam performance overlay; some games want the second X server | no (small) |
 | 4 | The menu lets go of its GPU memory and caches while a game runs | banana-ui holds 140-220 MB + 146-185 MB GPU during Steam/games, sway 130-186 MB GPU (partly imported): **up to ~0.2-0.3 GB** | menu code change; the way back to the menu redraws from scratch | propose as its own task (menu side) |
-| 5 | zram lz4 -> zstd | P1 (lz4): 5 GB game stand-in, 0 stalls, 3.7:1; zstd: P2/P4 PENDING | zstd costs more CPU per page | decide on P2/P4 |
+| 5 | zram lz4 -> zstd | zstd 7.2:1 vs lz4 3.7:1, but more stall time (PSI full 1.04 vs 0.61 s) and heat; zram never close to full | CPU and heat | **no** (lz4 stays) |
 | 6 | OOM order: the menu kept, the game first | 0 MB; the menu is `oom_score_adj` 0 today (sway, pipewire, inputplumber -500; Steam 500, games 900) | low | **do**: menu -500 like sway |
 | 7 | ROCKNIX services off during games (debloat agent) | ALL other services together ~180-220 MB PSS | features break | leave to the debloat survey |
 | 8 | FEX memory (code cache) | the game's FEX process was 248 MB PSS for GoldSrc; Valve's FEX 2607 has no disk cache yet (FEX 2609+) | per-game config files Steam rewrites | not now; revisit with a big x86 game |
@@ -169,8 +203,8 @@ B. **Steam memory saver setting** (Settings > Steam, or the game page of the Ste
    GPU" (`-cef-disable-gpu`), off by default; the nested start reads it. Saves ~0.2 GB.
 C. **Menu kept alive under pressure**: banana-ui `oom_score_adj` -500 (as sway) from bananasway.service / start_banana.sh.
 D. Separate task for the menu (not in this branch): free the menu's GPU textures and caches while a game runs.
-E. Keep ROCKNIX's zram/vm settings unless P2/P4 show zstd clearly better (then: `ZRAM_ALGO` via
-   `/storage/.config/swap.conf`, ROCKNIX's own switch, no new code).
+E. Keep ROCKNIX's zram/vm settings as they are (lz4, 100 % of RAM, swappiness 100, MGLRU, systemd-oomd): measured
+   fine (section 4). Nothing to change.
 Not proposed: closing Steam during play, mangoapp/Xwayland changes, FEX tuning, kernel or boot changes.
 
 ## 7. Questions only the owner can answer
@@ -188,6 +222,6 @@ Not proposed: closing Steam during play, mangoapp/Xwayland changes, FEX tuning, 
 `/storage/stress/steamram`: memmon.py, balloon.py, steam-run.sh (stub) + steam-run.sh.real, steam-run2.sh,
 start_steam_test.sh (the fixed nested script, test copy), start_steam_lever.sh, quit-test.sh, pressure-run.sh,
 zram-set.sh, run folders. balloon.py there is the UNGUARDED first version used for P1/P3 (6.5 GB on 8 GB with
-oom_score_adj 1000); P3 coincided with the Thor's services going down (section 4). Any further pressure test uses the
-guarded version (MemAvailable floor 500 MB with automatic abort, PSI full > 10 % abort, no oom_score_adj change). Nothing of the sideload changed. Every run restores MangoHud.conf and Half-Life's cfg/SAVE
+oom_score_adj 1000) was replaced by the guarded version (MemAvailable floor 500 MB with automatic abort, PSI full > 10 %
+abort, no oom_score_adj change) after the 12:2x outage; P2, P5, P6 used the guarded one. Nothing of the sideload changed. Every run restores MangoHud.conf and Half-Life's cfg/SAVE
 (md5 checked); the sdk32/sdk64 test links are removed after each run; zram is put back to lz4 / swappiness 100.

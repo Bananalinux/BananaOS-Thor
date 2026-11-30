@@ -27,6 +27,8 @@ namespace banana
 	// Pressed past half way out, let go back under a third (a deadzone, and no flicker at the edge); flicked straight
 	// to the other side, the other direction
 	int stickStep(int dir, int v, int half);
+	// a device the menu never reads: the ScreenScraper page's virtual pad, BANANA_INPUT_IGNORE's names / phys paths
+	bool inputSkipped(const char* name, const char* phys, const char* ignore);
 	// an axis pushed over half way out, of a device at rest otherwise (before the menu takes it for itself). ABS_Z and
 	// ABS_RZ are triggers, resting at their lowest value, only on a pad whose right stick is on ABS_RX/RY (rightStick);
 	// without those they are the right stick itself (many pads: 0..255, at rest 128), resting in the middle as the others

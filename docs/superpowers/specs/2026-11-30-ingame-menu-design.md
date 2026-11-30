@@ -234,3 +234,23 @@ Found while planning (RetroArch 1.22.2's command.c / retroarch.c, ROCKNIX setset
   returns to the Game menu).
 
 Plan: docs/superpowers/plans/2026-11-30-ingame-menu.md.
+
+## 8. Phase 2 (2026-11-30, after phase 1 was accepted)
+
+- **DraStic:** game-ctl presses DraStic's own save / load state keys (drastic.cfg `controls_a`, `s` / `l` as ROCKNIX
+  sets them) on a virtual keyboard, `game-pilot` ("BananaOS game pilot", made only while it presses; banana-ui skips it
+  by name, as the ScreenScraper pilot's pad). DraStic's hotkeys keep one state, `<rom>_0.dss`, so the Game menu shows
+  Save / Load on a "Quick slot", with no States tab and no Undo. On the Thor, `s` from the virtual keyboard wrote the
+  state (the DraStic window has the focus on DSI-2).
+- **PPSSPP and Dolphin: not built.** Their hotkeys are bound to one controller: PPSSPP's `controls.ini` to pad 0
+  (`Save State = 10-196:10-192`, device 10 = the first pad), Dolphin's `Hotkeys.ini` to a named SDL device with Guide as
+  the modifier. A new virtual pad is pad 1 / another device, so it can't press them. A virtual keyboard can, but only
+  after keyboard bindings are added to their configs (PPSSPP: `,1-<key>` on Save State / Load State / Next Slot;
+  Dolphin: keyboard lines in Hotkeys.ini). That edits the emulators' own files, so it's the owner's call. Neither has a
+  test ROM on the Thor (no PSP / GameCube stress ROM), so neither could be checked.
+- **AzaharPlus:** a control FIFO in patch `rocknix/azaharplus-gm/0010-*.patch` (save / load slot, reset, info) and
+  game-ctl's backend; the coordinator folds the patch in and builds.
+- **RetroArch game panel:** with the Game menu on, its tiles are Game menu, Save states, Fast, Keys and Quit (which
+  opens the Game menu's quit question); its hints say tap = Game menu, hold = the library.
+- **BananaDS:** its own menu restyled (SuperDrastic repo, branch `bananads/thor-gamemenu`, local): tabs (Game, States,
+  Cheats, Settings), the Game page, X saves on States, the three-way quit question.

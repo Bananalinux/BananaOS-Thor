@@ -239,7 +239,9 @@ static void say(const char *fmt, ...) {
 	fputc('\n', stderr);
 }
 
+// wlroots' messages: its errors, everything with -d (the level only says what wlroots hands over: it hands over all)
 static void wlr_log_cb(enum wlr_log_importance importance, const char *fmt, va_list args) {
+	if (importance > (opt.debug ? WLR_DEBUG : WLR_ERROR)) return;
 	char t[16];
 	time_t now = time(NULL);
 	strftime(t, sizeof t, "%H:%M:%S", localtime(&now));
@@ -1428,9 +1430,12 @@ int main(int argc, char **argv) {
 	// the outputs the backend found, set up with their roles known
 	s.started = true;
 	assign_roles(&s);
+	// (the top one first: it is at 0,0 of the layout, the bottom one beside it, any other after them)
 	struct output *o;
+	if (s.top) output_setup(s.top);
+	if (s.bottom) output_setup(s.bottom);
 	wl_list_for_each(o, &s.outputs, link)
-		output_setup(o);
+		if (o != s.top && o != s.bottom) output_setup(o);
 	remap_touch(&s);
 	say("on %s: top %s, bottom %s%s%s", socket, s.top ? s.top->wlr_output->name : "(none)",
 	    s.bottom ? s.bottom->wlr_output->name : "(none)", opt.keep_bottom ? " (off)" : "",

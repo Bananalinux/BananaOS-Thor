@@ -1643,3 +1643,4 @@ settings		Use it	使用它
 settings		None for this game	本游戏没有
 settings		This game's cheats	本游戏的金手指
 settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	本游戏在其启动所用模拟器中的金手指：来自卡上数据库，或你自己的文件。按 A 打开列表。即时：更改会立即作用于正在运行的游戏；重启后：模拟器在游戏启动时读取。
+settings		This emulator reads its cheats when a game starts. X restarts the game for you: a save state first, then the game again with the cheats, then the state loaded.	此模拟器在游戏启动时读取金手指。按 X 会替你重启游戏：先创建即时存档，再带着金手指重新启动游戏，然后读取存档。

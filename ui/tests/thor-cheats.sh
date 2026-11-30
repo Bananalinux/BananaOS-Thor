@@ -41,7 +41,7 @@ tc_run() {
         BANANA_CHEATS="$HERE/../system/rootfs/usr/libexec/banana/banana-cheats" \
         BANANA_ROCKNIX_OPTIONS="$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" \
         BANANA_CHEAT_DB="$Tc/db" BANANA_RA_INFO="$Tc/info" BANANA_RA_CFG="$Tc/retroarch.cfg" BANANA_ROMS="$Tc/roms" \
-        BANANA_GAME_CTL="$Tc/none" BANANA_SETTINGS_CONF="$Tc/data/settings.conf" \
+        BANANA_GAME_CTL="$Tc/none" BANANA_SETTINGS_CONF="$Tc/data/settings.conf" BANANA_DRASTIC_DIR="$Tc/drastic" \
         ROCKNIX_SETTINGS="$Tc/system.cfg" ROCKNIX_LOCK="$Tc/lock" ROCKNIX_ES_SYSTEMS="$HERE/../rocknix/tests/es_systems.cfg" \
         ROCKNIX_ES_FEATURES="$HERE/../rocknix/tests/es_features.cfg" ROCKNIX_ES_EXTRA="$Tc/extra.conf" \
         "$HERE/banana-ui" --headless "$OUT/thor-ch-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
@@ -89,3 +89,17 @@ else
     tc_check gamerow "cheatsstate: mode=live rows=4 on=1"
     tc_check gamerow "gamecheats: row=$k of=[0-9]* sel=$k value=1 of 4 on"
 fi
+
+# 5. DraStic running (game-emu as run-rocknix writes it): On restart, X "Restart game" closes the menu and leaves the
+# restart to banana-cheats on its own (here it finds no game.pid and stops: nothing to restart)
+mkdir -p "$Tc/roms/nds" "$Tc/db/Nintendo - Nintendo DS"
+NDSc="$Tc/roms/nds/Peel Quest DS (USA).nds"; : > "$NDSc"
+printf 'cheats = 2\n\ncheat0_desc = "Max Money"\ncheat0_code = "021C4E84 000F423F"\ncheat0_enable = false\n\ncheat1_desc = "Running Shoes"\ncheat1_code = "94000130 FFFB0000"\ncheat1_enable = false\n' \
+    > "$Tc/db/Nintendo - Nintendo DS/Peel Quest DS (USA).cht"
+printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=%s\n' "$NDSc" > "$Tc/run/game-emu"
+tc_run drastic "gamesys nds $NDSc; quick $NDSc; quicktile cheats; press a; cheatsstate; press a; sleep 800; shot drastic; cheatsstate; press x; cheatsstate"
+tc_check drastic "cheatsstate: mode=restart rows=2 on=0"
+tc_check drastic "cheatsstate: mode=restart rows=2 on=1 sel=0 busy=0 last=restart row=Max Money:on"
+tc_check drastic "cheatsstate: closed"
+grep -q '^\[Max Money\]+' "$Tc/drastic/cheats/Peel Quest DS (USA).cht" 2>/dev/null || { echo "FAIL thor-ch: DraStic's file: $(cat "$Tc/drastic/cheats/"*.cht 2>&1)"; fail=1; }
+rm -f "$Tc/run/game-emu"

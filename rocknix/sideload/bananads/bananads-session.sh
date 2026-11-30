@@ -26,6 +26,11 @@ export BANANADS_TOP=DSI-2 BANANADS_TOUCH=98c000.i2c BANANADS_FRONTEND=kms BANANA
 export BANANADS_DATA=$D BANANADS_LOGDIR=$L BANANADS_SAVE_DIR=$D/saves BANANADS_STATE_DIR=$D/states
 export BANANADS_BIOS=/storage/roms/bios BANANADS_LOG_FILE=$L/bananads.log
 export DSFLIP_SHADER_DIR=$D/shaders MESA_SHADER_CACHE_DIR=$D/.cache
+# the cheats (BananaDS's Cheats page, and BananaOS' through banana-cheats, which looks in the same places): the user's
+# RetroArch .cht files in roms/cheats/nds, then the DS cheats ROCKNIX ships (libretro-database, its overlay in /tmp);
+# bananads.conf's own cheats.* lines win (the environment would win over them)
+grep -qs '^[[:space:]]*cheats\.retroarch_dir' $D/bananads.conf || export BANANADS_CHEATS_RETROARCH_DIR=/storage/roms/cheats/nds
+grep -qs '^[[:space:]]*cheats\.system_dir' $D/bananads.conf || export BANANADS_CHEATS_SYSTEM_DIR="/tmp/database/cht/Nintendo - Nintendo DS"
 [ -f $L/bananads.log ] && mv -f $L/bananads.log $L/bananads.1.log
 # the RetroAchievements account from the BananaOS menu's setup (banana/accounts.conf), for BananaDS's achievements, as
 # run-bananads gives it on the RG DS. Read here, inside the game's unit, so the password is never on a command line

@@ -293,6 +293,39 @@ grep -qx 'loaded=7' "$T/during" || bad "prepare didn't run before the game: $(tr
 [ -f "$OWN" ] || bad "run-rocknix: no game-specific copy"
 [ ! -e "$T/run/game-emu" ] || bad "game-emu left after the game"
 
+# 9b. DraStic's "Restart game for me": the state key, the game ended (TERM to its group), started again through the
+# launch file, the load key; the user's own state in that slot put back. A stand-in DraStic (saves a state on 's'
+# = 31) and a stand-in menu (starts it again when the launch file appears, game-emu as run-rocknix writes it)
+ST="$T/states"; mkdir -p "$ST"; printf 'mine' > "$ST/Peel Quest DS (USA)_0.dss"
+cat > "$T/bin/fake-drastic" <<SH
+#!/bin/sh
+trap 'rm -f "$T/run/game-emu"; exit 0' TERM
+printf 'emu=drastic\ncore=drastic-sa\nsystem=nds\nrom=%s\n' "$NDS" > "$T/run/game-emu"
+while :; do
+    if grep -qx 31 "$T/keys" 2>/dev/null && [ ! -f "$T/saved" ]; then printf 'game' > "$ST/Peel Quest DS (USA)_0.dss"; touch "$T/saved"; fi
+    sleep 0.1
+done
+SH
+cat > "$T/bin/fake-menu" <<SH
+#!/bin/sh
+while :; do
+    if [ -f "$T/run/launch" ]; then echo "launch \$(cat "$T/run/launch")" >> "$T/menu.log"; rm -f "$T/run/launch"; setsid "$T/bin/fake-drastic" & echo \$! > "$T/run/game.pid"; fi
+    sleep 0.1
+done
+SH
+chmod +x "$T/bin/fake-drastic" "$T/bin/fake-menu"
+rm -f "$T/keys" "$T/saved"
+setsid "$T/bin/fake-drastic" & echo $! > "$T/run/game.pid"; PIDS="$PIDS $!"
+"$T/bin/fake-menu" & MP=$!; PIDS="$PIDS $MP"
+sleep 0.3
+r=$(BANANA_KEYS_LOG="$T/keys" BANANA_DRASTIC_STATES="$ST" BANANA_RESTART_SETTLE=0.5 "$C" restart nds "$NDS")
+eq "$r" restarted "DraStic restart"
+eq "$(tr '\n' ' ' < "$T/keys")" "31 38 " "the keys: save, then load"
+eq "$(cat "$T/menu.log")" "launch $NDS" "started again through the launch file"
+eq "$(cat "$ST/Peel Quest DS (USA)_0.dss")" mine "the user's own state put back"
+kill "$(cat "$T/run/game.pid")" $MP 2>/dev/null; rm -f "$T/run/game-emu"
+eq "$("$C" restart nds "$NDS")" "failed not running" "restart with no game"
+
 # 10. the AzaharPlus pieces for the coordinator's kit (rocknix/azaharplus-cheats): the build.sh change applies to the kit
 # as it is here, and its cheats-builtin.py takes the list out of a made-up gateway_cheat.cpp (a C string, escapes in it)
 K="$T/kit"; mkdir -p "$K/rocknix/azaharplus" "$T/azsrc/src/core/cheats"

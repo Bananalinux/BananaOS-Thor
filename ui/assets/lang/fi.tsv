@@ -1588,3 +1588,4 @@ settings		Use it	Käytä sitä
 settings		None for this game	Ei tälle pelille
 settings		This game's cheats	Tämän pelin huijaukset
 settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	Tämän pelin huijaukset emulaattorissa, jolla se käynnistyy: kortin tietokannan huijaukset tai oma tiedostosi. A avaa listan. Heti: muutos menee käynnissä olevaan peliin heti; Uudelleenkäynnistyksessä: emulaattori lukee ne pelin käynnistyessä.
+settings		This emulator reads its cheats when a game starts. X restarts the game for you: a save state first, then the game again with the cheats, then the state loaded.	Tämä emulaattori lukee huijaukset pelin käynnistyessä. X käynnistää pelin uudelleen puolestasi: ensin tilatallennus, sitten peli uudelleen huijausten kanssa ja lopuksi tila ladataan.

@@ -14,6 +14,7 @@
 #       running game where it can take it; prints what happened: live, kept (not running), restart (kept, the
 #       emulator reads it at its next start), failed <why>
 #   banana-cheats alloff <system> <rom> [<emulator> <core>]  every cheat off (as set, for each one on)
+#   banana-cheats restart <system> <rom>   DraStic: "Restart game for me" (below); prints restarted / failed <why>
 #   banana-cheats prepare <system> <rom> <emulator> <core>   run-rocknix, before the game starts: the emulator's file in
 #       place (RetroArch: the game's own copy of the database's, so a live change has the same list RetroArch loaded;
 #       AzaharPlus: the user's roms/cheats/<title ID>.txt), RetroArch told to apply the cheats that are on at load,
@@ -793,8 +794,124 @@ def prepare(g):
             write_atomic(g.file, t)
 
 
+# ---- DraStic: "Restart game for me" -------------------------------------------------------------------------------
+# DraStic reads its cheats as a game starts and has no way in from outside, so a change while it plays counts after
+# a restart: a save state (its Save state key, 's' as ROCKNIX maps it), the game ended as the menu ends it (TERM to
+# its process group: DraStic writes its saves), started again through the menu (/run/banana/launch), then the state
+# loaded ('l'). The keys go through a virtual keyboard (uinput) that sway hands to DraStic's window. The user's own
+# state in that slot is kept aside before and put back after.
+DRASTIC_STATES = E('BANANA_DRASTIC_STATES') or '/storage/roms/savestates/nds'
+UINPUT = E('BANANA_UINPUT') or '/dev/uinput'
+SETTLE = float(E('BANANA_RESTART_SETTLE') or 6)  # (s: DraStic's start, its window up, before the load key)
+EV_SYN, EV_KEY, KEY_S, KEY_L = 0, 1, 31, 38
+
+
+class Keyboard:
+    """a virtual keyboard with the two keys (the old uinput setup: struct uinput_user_dev written, then UI_DEV_CREATE)"""
+
+    def __init__(self, keys):
+        import fcntl
+        self.log = E('BANANA_KEYS_LOG')  # (host tests: the keys written to a file instead)
+        if self.log:
+            return
+        self.fd = os.open(UINPUT, os.O_WRONLY | os.O_NONBLOCK)
+        UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_CREATE = 0x40045564, 0x40045565, 0x5501
+        fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
+        for k in keys:
+            fcntl.ioctl(self.fd, UI_SET_KEYBIT, k)
+        name = b'banana-cheats keys'
+        dev = name.ljust(80, b'\0') + struct.pack('<HHHHi', 0x06, 0x1, 0x1, 1, 0) + b'\0' * (4 * 64 * 4)
+        os.write(self.fd, dev)
+        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        time.sleep(1.0)  # (the compositor takes the new keyboard in)
+
+    def tap(self, key):
+        if self.log:
+            with open(self.log, 'a') as f:
+                f.write('%d\n' % key)
+            return
+        for v in (1, 0):
+            os.write(self.fd, struct.pack('llHHi', 0, 0, EV_KEY, key, v) + struct.pack('llHHi', 0, 0, EV_SYN, 0, 0))
+            time.sleep(0.12)
+
+    def close(self):
+        import fcntl
+        if self.log:
+            return
+        try:
+            fcntl.ioctl(self.fd, 0x5502)  # UI_DEV_DESTROY
+        finally:
+            os.close(self.fd)
+
+
+def states_of(base):
+    try:
+        return {f: os.stat(os.path.join(DRASTIC_STATES, f)).st_mtime for f in os.listdir(DRASTIC_STATES)
+                if f.startswith(base)}
+    except OSError:
+        return {}
+
+
+def wait_for(cond, secs, step=0.2):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(step)
+    return cond()
+
+
+def restart(g):
+    ge = game_emu()
+    if ge.get('rom') != g.rom or ge.get('emu') != 'drastic':
+        return 'failed not running'
+    try:
+        pid = int((read(os.path.join(RUN, 'game.pid')) or '').split()[0])
+    except (ValueError, IndexError):
+        return 'failed no game.pid'
+    before = states_of(g.base)
+    kept = {f: read(os.path.join(DRASTIC_STATES, f), binary=True) for f in before}
+    try:
+        kb = Keyboard([KEY_S, KEY_L])
+    except OSError as e:
+        return 'failed keyboard %s' % e
+    try:
+        kb.tap(KEY_S)
+        changed = lambda: [f for f, t in states_of(g.base).items() if before.get(f) != t]
+        if not wait_for(lambda: changed(), 8):
+            return 'failed no state saved'
+        state = changed()[0]
+        time.sleep(1.0)  # (DraStic writes its state in the background: let it finish)
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            return 'failed the game did not end'
+        if not wait_for(lambda: not os.path.exists(os.path.join(RUN, 'game-emu')), 20):
+            return 'failed the game did not end'
+        write_atomic(os.path.join(RUN, 'launch'), g.rom + '\n')
+        if not wait_for(lambda: game_emu().get('rom') == g.rom, 30):
+            return 'failed no new start'
+        time.sleep(SETTLE)
+        kb.tap(KEY_L)
+        time.sleep(2.0)
+        # (the user's own state in that slot back; none before: the one made here goes)
+        p = os.path.join(DRASTIC_STATES, state)
+        if kept.get(state) is not None:
+            with open(p + '.new', 'wb') as f:
+                f.write(kept[state])
+            os.replace(p + '.new', p)
+        else:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        return 'restarted'
+    finally:
+        kb.close()
+
+
 def main(a):
-    if len(a) < 3 or a[0] not in ('caps', 'list', 'set', 'alloff', 'prepare'):
+    if len(a) < 3 or a[0] not in ('caps', 'list', 'set', 'alloff', 'prepare', 'restart'):
         sys.exit('usage: banana-cheats caps|list|set|alloff|prepare <system> <rom> ...')
     cmd, system, rom = a[0], a[1], a[2]
     rest = a[3:]
@@ -807,6 +924,9 @@ def main(a):
     if cmd == 'prepare':
         prepare(g)
         return
+    if cmd == 'restart':
+        out(restart(g) if g.emu == 'drastic' else 'failed not drastic')
+        return
     rows = g.entries()
     mode = g.mode()
     if cmd == 'caps':
@@ -814,6 +934,9 @@ def main(a):
     elif cmd == 'list':
         out('#mode\t' + mode)
         out('#emulator\t' + g.label)
+        out('#emu\t%s\t%s' % (emu, core))
+        if emu == 'drastic':
+            out('#restart\t1')  # (restart: "Restart game for me" while it runs)
         out('#source\t' + g.source)
         out('#file\t' + g.file)
         out('#running\t' + ('1' if running(rom, emu) else '0'))

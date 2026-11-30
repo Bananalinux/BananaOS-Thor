@@ -155,7 +155,7 @@ namespace banana
 	{
 		chRows.clear();
 		chMode = "none"; chLabel.clear(); chSource.clear(); chFile.clear(); chWhy.clear(); chOffer.clear(); chOfferLabel.clear();
-		chHardcore = chRunning = false;
+		chHardcore = chRunning = chCanRestart = false;
 		std::istringstream in(chCapture(chArgs("list", chSystem, chRom, {}, chEmu, chCore)));
 		std::string ln;
 		while (std::getline(in, ln))
@@ -171,6 +171,7 @@ namespace banana
 			else if (c[0] == "#why") chWhy = c[1];
 			else if (c[0] == "#running") chRunning = c[1] == "1";
 			else if (c[0] == "#hardcore") chHardcore = c[1] == "1";
+			else if (c[0] == "#restart") chCanRestart = c[1] == "1";
 			else if (c[0] == "#offer" && c.size() >= 3) { chOffer = c[1]; chOfferLabel = c[2]; }
 			else if (c[0][0] != '#' && c.size() >= 4)
 			{
@@ -286,6 +287,32 @@ namespace banana
 			return MOVED;
 		case Key::X:
 		{
+			if (chMode == "restart" && chRunning && chCanRestart)
+			{
+				// "Restart game for me" (DraStic): banana-cheats saves a state, ends the game, starts it again through the
+				// launch file and loads the state. It needs the game running, not frozen under the menu: the menu closes
+				// and the tool runs on its own (a session of its own, not waited for)
+				const std::vector<std::string> a = chArgs("restart", chSystem, chRom, {}, "", "");
+				pid_t p = fork();
+				if (p == 0)
+				{
+					setsid();
+					if (fork() == 0)
+					{
+						int nul = ::open("/dev/null", O_RDWR);
+						if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+						std::vector<char*> v;
+						for (auto& x : a) v.push_back(const_cast<char*>(x.c_str()));
+						v.push_back(nullptr);
+						execv(v[0], v.data());
+					}
+					_exit(0);
+				}
+				if (p > 0) while (waitpid(p, nullptr, 0) < 0 && errno == EINTR) {}
+				chNote = "restarting";
+				close();
+				return CLOSED;
+			}
 			int on = 0;
 			for (const ChRow& r : chRows) on += r.on;
 			if (!on) return NONE;
@@ -357,6 +384,7 @@ namespace banana
 			if (sel >= 0 && !r.section.empty()) { AsNamed named(*this); help = r.section + ". "; }
 			help += lang::tr(chMode == "live" ? (chRunning ? "A change reaches the game at once. The first cheat turned on makes a save state first."
 					: "Kept for the game: it starts with the cheats that are on.")
+				: chRunning && chCanRestart ? "This emulator reads its cheats when a game starts. X restarts the game for you: a save state first, then the game again with the cheats, then the state loaded."
 				: "This emulator reads its cheats when a game starts: a change counts from the game's next start.");
 			if (chNote == "restart") help += " " + lang::tr("Kept: it counts from the game's next start.");
 			else if (chNote == "switched") help += " " + lang::tr("This game now starts in") + " " + chLabel + ".";
@@ -414,6 +442,11 @@ namespace banana
 		}
 		const float bw = faceWidth("B", "Back");
 		face("B", "Back", 18, bw, 422);
+		if (chMode == "restart" && chRunning && chCanRestart && n)
+		{
+			const float xw = faceWidth("X", "Restart game");
+			face("X", "Restart game", 622 - xw - 12 - faceWidth("A", n && sel >= 0 && chRows[shown[sel]].on ? "Turn off" : "Turn on"), xw, 422);
+		}
 		const char* act = busy ? "Applying..." : chMode == "none" ? (chOffer.empty() ? "" : "Use it")
 			: n && sel >= 0 && chRows[shown[sel]].on ? "Turn off" : "Turn on";
 		if (*act)

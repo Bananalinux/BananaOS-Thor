@@ -718,7 +718,7 @@ namespace banana
 		Page chBack = LIST;
 		std::string chRom, chSystem, chEmu, chCore;
 		std::string chMode, chLabel, chSource, chFile, chWhy, chOffer, chOfferLabel, chNote;
-		bool chHardcore = false, chRunning = false, chOnly = false, chHardcoreSeen = false;
+		bool chHardcore = false, chRunning = false, chOnly = false, chHardcoreSeen = false, chCanRestart = false;
 		std::vector<ChRow> chRows;
 		int chSel = 0, chTop = 0;
 		std::shared_ptr<ChJob> chJob;

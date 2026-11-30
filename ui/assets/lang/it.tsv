@@ -1588,3 +1588,4 @@ settings		Use it	Usalo
 settings		None for this game	Nessuno per questo gioco
 settings		This game's cheats	Trucchi di questo gioco
 settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	I trucchi di questo gioco nell'emulatore con cui si avvia: quelli del database della scheda o il tuo file. A apre l'elenco. Subito: una modifica arriva subito al gioco in corso; Al riavvio: l'emulatore li legge all'avvio del gioco.
+settings		This emulator reads its cheats when a game starts. X restarts the game for you: a save state first, then the game again with the cheats, then the state loaded.	Questo emulatore legge i trucchi all'avvio del gioco. X riavvia il gioco per te: prima uno stato salvato, poi di nuovo il gioco con i trucchi, poi lo stato caricato.

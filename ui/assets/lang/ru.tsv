@@ -1579,3 +1579,4 @@ settings		Use it	Использовать
 settings		None for this game	Нет для этой игры
 settings		This game's cheats	Читы этой игры
 settings		This game's cheats in the emulator it starts in: the ones the card's database has for it, or your own file. A opens the list. Live: a change reaches the running game at once; On restart: the emulator reads them when the game starts.	Читы этой игры в эмуляторе, в котором она запускается: из базы на карте или ваш собственный файл. A открывает список. Сразу: изменение сразу попадает в запущенную игру; После перезапуска: эмулятор читает их при запуске игры.
+settings		This emulator reads its cheats when a game starts. X restarts the game for you: a save state first, then the game again with the cheats, then the state loaded.	Этот эмулятор читает читы при запуске игры. X перезапустит игру за вас: сначала сохранение состояния, затем игра снова с читами, затем загрузка состояния.

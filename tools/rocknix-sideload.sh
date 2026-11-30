@@ -36,6 +36,8 @@ FFMPEG_DIR=${FFMPEG_DIR:-$HOME/Projects/thor-rocknix/ffmpeg-thor}
 ADBD=${ADBD:-$(dirname "$CROSS")/target/usr/bin/adbd}
 POKEDAISY_PKG=${POKEDAISY_PKG-$HOME/Projects/thor-rocknix/pokedaisy-build/out/pkg/pokedaisy-linux-aarch64}
 # Artemis: BananaOS' fork (rocknix/artemis/build.sh's bundle) when it is built, else the ported one of before
+# AzaharPlus (the 3DS default: rocknix/azaharplus/build.sh's bundle; AZAHARPLUS_BUNDLE= stages without it)
+AZAHARPLUS_BUNDLE=${AZAHARPLUS_BUNDLE-$HOME/Projects/thor-rocknix/azaharplus/bundle}
 ARTEMIS_FORK_BUNDLE=${ARTEMIS_FORK_BUNDLE:-$HOME/Projects/thor-rocknix/artemis-bananaos/bundle}
 if [ -z "${ARTEMIS_BUNDLE+set}" ]; then
     if [ -f "$ARTEMIS_FORK_BUNDLE/share/SOURCE" ]; then ARTEMIS_BUNDLE=$ARTEMIS_FORK_BUNDLE
@@ -105,11 +107,13 @@ stage() {
         mkdir -p "$R/usr/share/banana/apps/${d%/*}"; touch "$R/usr/share/banana/apps/$d.app"
     done
     mkdir -p "$R/usr/share/banana/rocknix"
-    cp "$PKG/sources/es-systems-to-banana.py" "$PKG"/sources/hw*.conf "$KIT/emulators-extra.conf" "$R/usr/share/banana/rocknix/"
+    cp "$PKG/sources/es-systems-to-banana.py" "$PKG"/sources/hw*.conf "$KIT/emulators-extra.conf" "$KIT/es_features-extra.cfg" \
+       "$R/usr/share/banana/rocknix/"
     install -m 0755 "$KIT/start_bananads.sh" "$R/usr/bin/start_bananads.sh"
+    install -m 0755 "$KIT/start_azaharplus.sh" "$R/usr/bin/start_azaharplus.sh"
     # the same scripts tools/rocknix-banana.sh gives the package (not "steam": its own Steam sign-in, downloader and
     # friends list are gone from the Thor - the Steam app is the way, the Steam tab; the owner, 2026-11-23)
-    for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options handheld \
+    for f in wifi wifi-nm bluetooth volume update ssh share sd2 sound-server hw-probe backlight run-rocknix rocknix-options azaharplus-config handheld \
              ra-reset ra-secrets ra-netcmd timezone nds-saves nds-reset nds-buttons nds-game-option nds-game-shader saves-flat systems-merge kv-env \
              run-store run-store-app run-dodakvarter run-activity run-bank \
              sysstat pc-games run-pc run-discord usb-debug tune screenshot osd-watch apps; do
@@ -155,6 +159,15 @@ stage() {
         install -m 0755 "$KIT/pokedaisy/PokeDaisy.sh" "$KIT/pokedaisy/pokedaisy-rom.sh" "$KIT/pokedaisy/pokedaisy-install.sh" "$P/"
     else
         echo "no PokeDaisy package (POKEDAISY_PKG=$POKEDAISY_PKG, aarch64): staged without it" >&2
+    fi
+    # AzaharPlus (/storage/azaharplus as a whole; its settings and states in /storage/.config/azaharplus stay)
+    if [ -n "$AZAHARPLUS_BUNDLE" ] && [ -f "$AZAHARPLUS_BUNDLE/bin/azahar" ] && file "$AZAHARPLUS_BUNDLE/bin/azahar" | grep -q 'ARM aarch64'; then
+        local Z=$R/../kit/azaharplus
+        mkdir -p "$Z/bundle"
+        cp -a "$AZAHARPLUS_BUNDLE/." "$Z/bundle/"
+        install -m 0755 "$KIT/azaharplus/azaharplus-install.sh" "$Z/"
+    else
+        echo "no AzaharPlus bundle (AZAHARPLUS_BUNDLE=$AZAHARPLUS_BUNDLE, aarch64): staged without it" >&2
     fi
     # Artemis (/storage/artemis as a whole and a Ports script; its settings and pairing keys in /storage/.config stay)
     if [ -n "$ARTEMIS_BUNDLE" ] && [ -f "$ARTEMIS_BUNDLE/bin/artemis" ] && [ -f "$ARTEMIS_BUNDLE/artemis.sh" ] &&

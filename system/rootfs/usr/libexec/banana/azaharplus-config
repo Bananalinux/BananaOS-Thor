@@ -1,0 +1,84 @@
+#!/bin/sh
+# azaharplus-config <qt-config.ini> <system> <rom file>
+# AzaharPlus' screen settings for one game into its qt-config.ini, at the game's start (start_azaharplus.sh) and when
+# the in-game menu changes one (the menu writes system.cfg, this, then tells the running AzaharPlus to read it again).
+# The rows are the game page's and the system page's (es_features-extra.cfg: Azahar Android's names), kept in ROCKNIX's
+# system.cfg: '<system>["<rom>"].<key>' over '<system>.<key>' over the defaults below. Written: [Layout]
+# layout_option, secondary_display_layout, swap_screen, small_screen_position, large_screen_proportion, screen_gap,
+# aspect_ratio, upright_screen; [Renderer] resolution_factor, use_shader_jit (off, as ROCKNIX has it). Each with its
+# "\default=false" (Azahar keeps a value only when that says it isn't the default). A key the file hasn't got is
+# added to its section; the rest of the file is left as it was. The file is replaced in one rename.
+# Defaults: Single Screen on the top panel and the opposite (bottom) screen on the bottom one, as before; native
+# resolution.
+# Android's main layouts by name, as Azahar desktop numbers them (it has Separate Windows at 4, Android hasn't):
+# original 0, single 1, large 2, sidebyside 3, hybrid 5. Second display (both): none 0 (enable off), top 1,
+# bottom 2, sidebyside 3, opposite 4, original 5, hybrid 6, large 7.
+# (host tests: ROCKNIX_SETTINGS)
+I=$1; SYS=$2; ROM=$3
+CFG=${ROCKNIX_SETTINGS:-/storage/.config/system/configs/system.cfg}
+[ -f "$I" ] || { echo "azaharplus-config: no $I" >&2; exit 1; }
+case "$SYS" in ''|*[!A-Za-z0-9_-]*) echo "azaharplus-config: bad system '$SYS'" >&2; exit 2 ;; esac
+
+# get <key>: the game's value, else the system's, else empty (the file's last line for a key wins, as ROCKNIX's)
+get() {
+    [ -f "$CFG" ] || return 0
+    awk -v g="$SYS[\"$ROM\"].$1=" -v s="$SYS.$1=" '
+        index($0, g) == 1 { gv = substr($0, length(g) + 1) }
+        index($0, s) == 1 { sv = substr($0, length(s) + 1) }
+        END { print (gv != "" ? gv : sv) }' "$CFG"
+}
+# one of the listed values, else the default (nothing else reaches the file)
+pick() { v=$1; d=$2; shift 2; for a in "$@"; do [ "$v" = "$a" ] && { echo "$v"; return; }; done; echo "$d"; }
+
+case "$(get screen_layout)" in
+    original) LAYOUT=0 ;; large) LAYOUT=2 ;; sidebyside) LAYOUT=3 ;; hybrid) LAYOUT=5 ;; *) LAYOUT=1 ;;
+esac
+case "$(get secondary_display_layout)" in
+    top) SECOND=1 ;; bottom) SECOND=2 ;; sidebyside) SECOND=3 ;; original) SECOND=5 ;; hybrid) SECOND=6 ;;
+    large) SECOND=7 ;; *) SECOND=4 ;;
+esac
+[ "$(get enable_secondary_display)" = off ] && SECOND=0
+RES=$(get internal_resolution); [ "$RES" = auto ] && RES=0
+RES=$(pick "$RES" 1 0 1 2 3 4 5 6 7 8 9 10)
+[ "$(get swap_screens)" = on ] && SWAP=true || SWAP=false
+POS=$(pick "$(get small_screen_position)" 2 0 1 2 3 4 5 6 7)
+PROP=$(pick "$(get large_screen_proportion)" 2.25 1.5 2 2.25 2.5 3 4)
+GAP=$(pick "$(get screen_gap)" 0 0 5 10 20 40)
+ASPECT=$(pick "$(get aspect_ratio)" 0 0 1 2 3 4 5)
+
+T=$I.banana.$$
+awk -v want="Layout	layout_option	$LAYOUT
+Layout	secondary_display_layout	$SECOND
+Layout	swap_screen	$SWAP
+Layout	small_screen_position	$POS
+Layout	large_screen_proportion	$PROP
+Layout	screen_gap	$GAP
+Layout	aspect_ratio	$ASPECT
+Layout	upright_screen	false
+Renderer	resolution_factor	$RES
+Renderer	use_shader_jit	false" '
+    BEGIN {
+        n = split(want, w, "\n")
+        for (i = 1; i <= n; i++) { split(w[i], f, "\t"); sec[i] = f[1]; key[i] = f[2]; val[i] = f[3]; has[f[1]] = 1 }
+    }
+    # the keys a section still lacks, written at its end
+    function flush(s,   i) {
+        for (i = 1; i <= n; i++)
+            if (sec[i] == s && !done[i]) { print key[i] "=" val[i]; print key[i] "\\default=false"; done[i] = 1 }
+    }
+    /^\[/ { if (cur != "") flush(cur); cur = substr($0, 2, length($0) - 2); seen[cur] = 1; print; next }
+    {
+        for (i = 1; i <= n; i++) {
+            if (sec[i] != cur) continue
+            if (index($0, key[i] "=") == 1) { print key[i] "=" val[i]; done[i] = 1; next }
+            if (index($0, key[i] "\\default=") == 1) { print key[i] "\\default=false"; next }
+        }
+        print
+    }
+    END {
+        if (cur != "") flush(cur)
+        for (s in has) if (!seen[s]) { print "[" s "]"; flush(s) }
+    }' "$I" > "$T" || { rm -f "$T"; exit 1; }
+# (a key written at a section end has its \default line there; one replaced in place keeps its own, made false above,
+# or gets none, which Azahar reads as not the default)
+mv -f "$T" "$I"

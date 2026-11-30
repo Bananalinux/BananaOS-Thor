@@ -70,5 +70,18 @@ ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" set nds "d.nds" emulator "melonds/melonds-s
 [ "$(ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" resolve nds d.nds bananads bananads-sa)" = "bananads bananads-sa" ] ||
     bad "a game set to a hidden emulator still starts it: $(ROCKNIX_ES_EXTRA="$T/hide.conf" "$O" resolve nds d.nds bananads bananads-sa)"
 ROCKNIX_ES_EXTRA="$T/extra.conf" "$O" rows gba - | grep '^emulator' | grep -q bogus && bad "a bad extra line was taken"
+# the menu's own options for its own emulators (sideload/es_features-extra.cfg beside ROCKNIX's es_features.cfg):
+# AzaharPlus' screen layout rows, Azahar Android's names and order, kept in system.cfg as any ROCKNIX option
+printf 'nds azaharplus azaharplus-sa default\n' > "$T/az.conf"
+AZX="$HERE/sideload/es_features-extra.cfg"
+azk() { ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$1" "$O" rows nds "$2" | cut -f1 | tr '\n' ' '; }
+want_az="emulator internal_resolution screen_layout secondary_display_layout enable_secondary_display swap_screens small_screen_position large_screen_proportion screen_gap aspect_ratio "
+[ "$(azk "$AZX" e.nds)" = "$want_az" ] || bad "AzaharPlus rows: $(azk "$AZX" e.nds)"
+ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" rows nds e.nds | grep -q "^internal_resolution	Internal resolution	.*	Native (400x240)	1	" || bad "the resolution row's label or choices"
+ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" set nds - screen_layout hybrid
+ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" set nds e.nds internal_resolution 3
+grep -qx 'nds.screen_layout=hybrid' "$T/system.cfg" && grep -qxF 'nds["e.nds"].internal_resolution=3' "$T/system.cfg" || bad "AzaharPlus choices not kept"
+ROCKNIX_ES_EXTRA="$T/az.conf" ROCKNIX_ES_FEATURES_EXTRA="$AZX" "$O" rows nds e.nds | grep -q "^screen_layout	[^	]*	[^	]*		As the system's (Hybrid Screens)	" || bad "the system's layout not shown on the game"
+[ "$(azk "$T/no-such.cfg" f.nds)" = "emulator " ] || bad "without the extra file: $(azk "$T/no-such.cfg" f.nds)"
 [ $fail = 0 ] && echo "rocknix options: all passed"
 exit $fail

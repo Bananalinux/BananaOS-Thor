@@ -1,0 +1,60 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# runemu.sh's standalone "azaharplus-sa" (its default branch: /usr/bin/start_<core>.sh), the sideload's 3DS default:
+# BananaOS' AzaharPlus (/storage/azaharplus, rocknix/azaharplus) with the menu's screen settings. Made from ROCKNIX's
+# start_azahar.sh (GPL-2.0-or-later, (C) 2024-present ROCKNIX): its pad keys (gptokeyb), cores and Qt platform; NOT its
+# scan-out scaling (no sway output scale, sharpening or resolution override: a setting changed mid-game must never
+# reconfigure a panel) and NOT its screen_layout/resolution_scale mapping (azaharplus-config writes the menu's rows).
+#   start_azaharplus.sh <rom> <platform>
+# Its own folder, /storage/.config/azaharplus: Azahar's portable "user" folder (it starts there), its settings
+# (user/config/qt-config.ini, the first time ROCKNIX Azahar's, so the pad and other choices carry over) and states;
+# the 3DS's SD card, NAND and system files are ROCKNIX Azahar's (links), so saves are the same in both.
+# The running emulator's pid in /run/banana/azaharplus.pid: the in-game menu rewrites the settings and sends SIGUSR1
+# (AzaharPlus reads them again and applies them without stopping the game).
+. /etc/profile
+set_kill set "-9 azahar"
+control-gen_init.sh
+source /storage/.config/gptokeyb/control.ini
+get_controls
+
+A=/storage/azaharplus
+D=/storage/.config/azaharplus
+U=$D/user
+R=/storage/.config/azahar
+PID=/run/banana/azaharplus.pid
+mkdir -p "$U/config" "$U/states" "$R/nand" "$R/sysdata" /storage/roms/3ds/azahar/sdmc
+if [ ! -f "$U/config/qt-config.ini" ]; then
+    for c in "$R/qt-config.ini" /usr/config/azahar/qt-config.ini; do [ -f "$c" ] && { cp "$c" "$U/config/qt-config.ini"; break; }; done
+fi
+# the shared 3DS data (a real folder there already, a user's own, is left alone)
+for l in "sdmc:/storage/roms/3ds/azahar/sdmc" "nand:$R/nand" "sysdata:$R/sysdata"; do
+    n=${l%%:*}; t=${l#*:}
+    [ -e "$U/$n" ] && [ ! -L "$U/$n" ] || ln -sfn "$t" "$U/$n"
+done
+GPTK=$R/azahar.gptk; [ -f "$GPTK" ] || GPTK=/usr/config/azahar/azahar.gptk
+
+GAME=$(echo "${1}" | sed "s#^/.*/##")
+PLATFORM=$(echo "${2:-3ds}" | sed "s#^/.*/##")
+/usr/libexec/banana/azaharplus-config "$U/config/qt-config.ini" "$PLATFORM" "$GAME" ||
+    echo "start_azaharplus: the screen settings weren't written (the file's own are used)" >&2
+
+unset EMUPERF
+CORES=$(get_setting "cores" "${PLATFORM}" "${GAME}")
+[ "${CORES}" = "little" ] && EMUPERF="${SLOW_CORES}"
+[ "${CORES}" = "big" ] && EMUPERF="${FAST_CORES}"
+case ${HW_DEVICE} in
+    SM8550|SM8250) [[ "${DEVICE_HAS_DUAL_SCREEN}" = "true" ]] && export QT_QPA_PLATFORM=xcb ;;
+esac
+
+cd "$D" || exit 1
+${GPTOKEYB} azahar -c "$GPTK" &
+LD_LIBRARY_PATH=$A/lib ${EMUPERF} "$A/bin/azahar" "${1}" &
+P=$!
+echo "$P" > "$PID"
+trap 'kill -TERM $P 2>/dev/null' TERM INT
+wait $P; rc=$?
+# (a signal ended the wait: the emulator is told and waited for)
+while kill -0 $P 2>/dev/null; do wait $P; rc=$?; done
+rm -f "$PID"
+kill -9 $(pidof gptokeyb) 2>/dev/null
+exit $rc

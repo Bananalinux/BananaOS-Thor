@@ -22,7 +22,11 @@
 # AzaharPlus takes Azahar's).
 # runemu.sh starts such a standalone emulator as /usr/bin/start_<core without its -sa>.sh.
 #
-# (host tests: ROCKNIX_SETTINGS, ROCKNIX_ES_SYSTEMS, ROCKNIX_ES_FEATURES, ROCKNIX_SHADERS, ROCKNIX_LOCK, ROCKNIX_ES_EXTRA)
+# The menu's own emulators' options come from its own features file beside ROCKNIX's (ROCKNIX_ES_FEATURES_EXTRA, default
+# /usr/share/banana/rocknix/es_features-extra.cfg, es_features.cfg's shape: AzaharPlus' screen layout rows).
+#
+# (host tests: ROCKNIX_SETTINGS, ROCKNIX_ES_SYSTEMS, ROCKNIX_ES_FEATURES, ROCKNIX_SHADERS, ROCKNIX_LOCK, ROCKNIX_ES_EXTRA,
+# ROCKNIX_ES_FEATURES_EXTRA)
 import os
 import re
 import sys
@@ -225,14 +229,24 @@ def split_shared(attr):
     return [x.strip() for x in (attr or '').split(',') if x.strip()]
 
 
+ES_FEATURES_EXTRA = os.environ.get('ROCKNIX_ES_FEATURES_EXTRA') or '/usr/share/banana/rocknix/es_features-extra.cfg'
+
+
+def feature_roots():
+    """ROCKNIX's es_features.cfg, then the menu's own beside it (either may be missing or broken: left out)"""
+    out = []
+    for p in (ES_FEATURES, ES_FEATURES_EXTRA):
+        try:
+            out.append(ET.parse(p).getroot())
+        except (OSError, ET.ParseError):
+            pass
+    return out
+
+
 def features_for(emu, core):
     """(shared feature names, [(feature element)]) that apply to this emulator and core"""
-    try:
-        root = ET.parse(ES_FEATURES).getroot()
-    except (OSError, ET.ParseError):
-        return [], []
     shared, own = [], []
-    for e in root.findall('emulator'):
+    for e in [e for root in feature_roots() for e in root.findall('emulator')]:
         if e.get('name') != emu:
             continue
         shared += split_shared(e.get('features'))

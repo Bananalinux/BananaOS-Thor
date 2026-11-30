@@ -70,6 +70,9 @@ if [ -d "$K/pokedaisy" ]; then
     put pokedaisy/PokeDaisy.sh "$B/ports/PokeDaisy.sh" 0755
     sh "$K/pokedaisy/pokedaisy-install.sh" "$K/pokedaisy" "${POKEDAISY_DIR:-/storage/pokedaisy}" "${BANANA_PORTS:-/storage/roms/ports}" || rc=1
 fi
+if [ -d "$K/azaharplus" ]; then
+    sh "$K/azaharplus/azaharplus-install.sh" "$K/azaharplus" "${AZAHARPLUS_DIR:-/storage/azaharplus}" || rc=1
+fi
 if [ -d "$K/artemis" ]; then
     put artemis/Artemis.sh "$B/ports/Artemis.sh" 0755
     sh "$K/artemis/artemis-install.sh" "$K/artemis" "${ARTEMIS_DIR:-/storage/artemis}" "${BANANA_PORTS:-/storage/roms/ports}" \

@@ -206,3 +206,31 @@ starts, not when the menu opens. The state list is read in the background. This 
 
 The cheats engine itself (the other agent's), new emulator features, any kernel/DTS work, and the RG DS / RG DS Plus
 (the design is for the Thor's two panels; the RG DS keeps its menus).
+
+## 7. Decisions (2026-11-30)
+
+Owner (through the coordinator):
+1. **Approach B** (tabbed bottom-panel menu): approved.
+2. **A Home tap pauses the game**: yes.
+3. **BananaDS keeps its own menu**, restyled to match this menu's look and behaviour (no move to the SDL route).
+4. **Quit asks each time**: "Save your spot and quit" / "Quit without saving" (and "Keep playing"); nothing automatic.
+
+Coordinator's calls (the owner may overrule):
+- **Name: "Game menu"** (my call, as asked).
+- **The RetroArch game panel keeps its tiles** until the Game menu covers everything they do.
+- **Slots: Auto + 1-6 + Undo.**
+
+Found while planning (RetroArch 1.22.2's command.c / retroarch.c, ROCKNIX setsettings.sh on the Thor):
+- RetroArch has `LOAD_STATE_SLOT n` but **no `SAVE_STATE_SLOT`**. A save to a slot is `STATE_SLOT_MINUS` down to -1
+  (it stops there: "Slot -1 is (auto) slot"), `STATE_SLOT_PLUS` up to the slot, then `SAVE_STATE`. When
+  `savestate_auto_index` is on (ROCKNIX sets it unless `incrementalsavestates` is 0), RetroArch saves into a new index
+  instead, and game-ctl moves that file to the slot's name.
+- `global.autosave=1` on the owner's Thor: RetroArch writes `<game>.state.auto` on quit and loads it at start. "Quit
+  without saving" keeps the previous `.state.auto`: game-ctl copies it aside before QUIT and puts it back after the
+  game ends (or removes the new one if there was none).
+- States live in `/storage/roms/savestates/<system>/` (`savestate_directory`, sorting off) with `.png` pictures.
+- The cheats work (branch thor/cheats) owns the Cheats page. This menu provides the tab and `cheatsHook`, a
+  `std::function` the cheats work sets: it gets the game, the system and the emulator, and opens its page (back
+  returns to the Game menu).
+
+Plan: docs/superpowers/plans/2026-11-30-ingame-menu.md.

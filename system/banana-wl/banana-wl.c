@@ -1449,12 +1449,16 @@ static void touch_frame(struct wl_listener *l, void *data) {
 // a child in a session of its own (the menu's Quit to it is a signal to its group), with the signals the event loop
 // holds back (it reads them from a signalfd) let through again
 static pid_t spawn(char **argv) {
+	pid_t parent = getpid();
 	pid_t pid = fork();
 	if (pid != 0) return pid;
 	sigset_t none;
 	sigemptyset(&none);
 	sigprocmask(SIG_SETMASK, &none, NULL);
 	setsid();
+	// (the compositor gone without a word, a crash: the program is told to save and end, not left without a display)
+	prctl(PR_SET_PDEATHSIG, SIGTERM);
+	if (getppid() != parent) _exit(1);
 	execvp(argv[0], argv);
 	fprintf(stderr, "banana-wl: can't run %s: %s\n", argv[0], strerror(errno));
 	_exit(127);
@@ -1465,7 +1469,7 @@ static void spawn_program(struct server *s) {
 	if (s->xwayland_timer) { wl_event_source_remove(s->xwayland_timer); s->xwayland_timer = NULL; }
 	// a Quit already here (the event loop hasn't read it yet: it is still pending): the program isn't started
 	sigset_t pending;
-	if (!s->quit && sigpending(&pending) == 0 &&
+	if (!opt.session && !s->quit && sigpending(&pending) == 0 &&
 	    (sigismember(&pending, SIGTERM) || sigismember(&pending, SIGINT) || sigismember(&pending, SIGHUP))) {
 		say("a Quit came while the compositor came up: the program isn't started");
 		s->quit = true;
@@ -1484,14 +1488,17 @@ static void spawn_program(struct server *s) {
 		s->helper = spawn(kargv);
 		say("keyboard: %s (%d)", opt.keyboard, (int)s->helper);
 	}
+	if (!opt.argv) return;	// (session mode with no program)
 	s->child = spawn(opt.argv);
 	if (s->child < 0) {
 		say("can't start %s: %s", opt.argv[0], strerror(errno));
-		s->status = 127;
 		s->child = 0;
+		if (opt.session) return;
+		s->status = 127;
 		wl_display_terminate(s->display);
 		return;
 	}
+	s->child_group = s->child;
 	char cmd[256] = "";
 	for (char **a = opt.argv; *a && strlen(cmd) + strlen(*a) + 2 < sizeof cmd; a++)
 		strcat(strcat(cmd, a == opt.argv ? "" : " "), *a);
@@ -1521,8 +1528,10 @@ static int on_sigchld(int sig, void *data) {
 	while ((pid = waitpid(-1, &st, WNOHANG)) > 0) {
 		if (pid == s->helper) { s->helper = 0; continue; }
 		if (pid != s->child) continue;
-		s->status = WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? 128 + WTERMSIG(st) : 1;
+		int status = WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? 128 + WTERMSIG(st) : 1;
 		s->child = 0;
+		if (opt.session) { say("%s ended (%d); the session goes on", opt.argv[0], status); continue; }
+		s->status = status;
 		say("%s ended (%d)", opt.argv[0], s->status);
 		wl_display_terminate(s->display);
 	}
@@ -1531,7 +1540,12 @@ static int on_sigchld(int sig, void *data) {
 
 static int on_quit(int sig, void *data) {
 	struct server *s = data;
-	if (s->child > 0) {
+	if (opt.session) {
+		// (the session's end: systemctl stop, shutdown, Steam taking the panels. Clients aren't waited for)
+		say("%s: the session ends", strsignal(sig));
+		s->status = 0;
+		wl_display_terminate(s->display);
+	} else if (s->child > 0) {
 		say("%s: passed on to the program", strsignal(sig));
 		if (kill(-s->child, SIGTERM) < 0) kill(s->child, SIGTERM);
 	} else if (!s->quit) {

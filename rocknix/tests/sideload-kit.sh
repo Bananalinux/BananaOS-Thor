@@ -50,6 +50,19 @@ if command -v file >/dev/null && [ -f "${BANANADS_BIN:-$HOME/Projects/thor-rockn
     file "$S/root/usr/bin/adbd" 2>/dev/null | grep -q 'ARM aarch64' && [ -x "$S/root/usr/bin/adbd" ] || f "stage: no aarch64 adbd in the overlay's usr/bin"
     [ -x "$S/kit/banana-libcheck" ] && [ -f "$S/kit/banana-swap" ] && [ -f "$S/kit/banana-kit-apply" ] || f "stage: no banana-libcheck, banana-swap or banana-kit-apply in kit/"
 fi
+# Aurora Store into kit/android/: the pinned file only (android-apps' name and SHA-256); another file fails the stage,
+# no file stages without it; both menu tools are in the tool list the stage copies
+SA=$HERE/sideload/stage-aurora.sh; AA=$HERE/../system/rootfs/usr/libexec/banana/android-apps
+echo fake > "$T/fake.apk"
+sh "$SA" "$T/fake.apk" "$T/ak" "$AA" 2>/dev/null; [ $? = 1 ] || f "stage-aurora took an APK that isn't the pinned one"
+[ -e "$T/ak/android" ] && [ -n "$(ls "$T/ak/android")" ] && f "stage-aurora staged a wrong APK"
+sh "$SA" "" "$T/ak" "$AA" 2>/dev/null; [ $? = 3 ] || f "stage-aurora without an APK should be 3 (staged without it)"
+REAL=/data2/thor-android/aurora/dl/AuroraStore-4.8.5.apk
+if [ -f "$REAL" ]; then
+    sh "$SA" "$REAL" "$T/ak" "$AA" 2>/dev/null || f "stage-aurora refused the pinned APK"
+    cmp -s "$REAL" "$T/ak/android/AuroraStore-4.8.5.apk" || f "stage-aurora didn't stage the pinned APK"
+fi
+for x in android-apps run-android; do grep -qx "$x" "$HERE/extra-tools.list" || f "$x isn't in rocknix/extra-tools.list"; done
 # uninstall takes adb down first (its gadget and adbd would outlive the overlay)
 grep -q 'usb-debug mode disabled' "$HERE/../tools/rocknix-sideload.sh" || f "uninstall doesn't take the adb mode down"
 # ...and takes away every unit the kit put in (a unit left behind runs from a /storage/.banana that is gone): the panel

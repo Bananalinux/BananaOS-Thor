@@ -38,6 +38,8 @@ POKEDAISY_PKG=${POKEDAISY_PKG-$HOME/Projects/thor-rocknix/pokedaisy-build/out/pk
 # Artemis: BananaOS' fork (rocknix/artemis/build.sh's bundle) when it is built, else the ported one of before
 # AzaharPlus (the 3DS default: rocknix/azaharplus/build.sh's bundle; AZAHARPLUS_BUNDLE= stages without it)
 AZAHARPLUS_BUNDLE=${AZAHARPLUS_BUNDLE-$HOME/Projects/thor-rocknix/azaharplus/bundle}
+# Aurora Store (the Android tab's store: the official GitLab build, pinned in android-apps; AURORA_APK= stages without it)
+AURORA_APK=${AURORA_APK-/data2/thor-android/aurora/dl/AuroraStore-4.8.5.apk}
 ARTEMIS_FORK_BUNDLE=${ARTEMIS_FORK_BUNDLE:-$HOME/Projects/thor-rocknix/artemis-bananaos/bundle}
 if [ -z "${ARTEMIS_BUNDLE+set}" ]; then
     if [ -f "$ARTEMIS_FORK_BUNDLE/share/SOURCE" ]; then ARTEMIS_BUNDLE=$ARTEMIS_FORK_BUNDLE
@@ -182,6 +184,9 @@ stage() {
     else
         echo "no Artemis bundle (ARTEMIS_BUNDLE=$ARTEMIS_BUNDLE, aarch64): staged without it" >&2
     fi
+    # Aurora Store (kit/android/: android-apps setup installs it on Android; a file that isn't the pinned one fails the stage)
+    sh "$KIT/stage-aurora.sh" "$AURORA_APK" "$R/../kit" "$HERE/system/rootfs/usr/libexec/banana/android-apps"
+    case $? in 0|3) ;; *) echo "stage: Aurora Store APK refused"; exit 1 ;; esac
 }
 
 # package <out.tar> [<staged dir>]: the staged root/ and kit/ (stage's, or one given) as payload.tar.gz, beside a

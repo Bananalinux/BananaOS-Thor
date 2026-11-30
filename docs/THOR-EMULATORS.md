@@ -173,6 +173,7 @@ none of it has run. Some recipes changed after they were built; those are marked
 | box64 | built; its recipe changed since (the x86 helper libraries are installed now), not rebuilt |
 | the kernel (7.2: `Image`, `qcs8550-ayn-thor.dtb`, 209 modules) | built |
 | mesa3d (26.2.6, with the five Turnip patches), wlroots, sway-lite, wvkbd (the on-screen keyboard) | built |
+| banana-wl (the compositor that replaced sway-lite in the defconfig: `system/banana-wl`) | not cross-compiled yet; built and tested on a host against wlroots 0.19.2 (`system/tests/banana-wl-test.sh`). sway-lite, built above, is no longer selected |
 | banana-ui (the menu), bananad | built |
 | linux-firmware, rocknix-extra-firmware, thor-gpu-firmware | built (installed: they are files) |
 | libxkbcommon | built before its xkbregistry option was added; not rebuilt |

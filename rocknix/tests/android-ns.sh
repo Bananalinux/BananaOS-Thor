@@ -51,9 +51,14 @@ grep -qE '(in_ns|in_root|nsenter[^|;]* -m|chroot "?\$[A-Z_]+"?)[[:space:]]+(test
     { echo "FAIL android-ns: the builtin check misses 'in_ns test'"; fail=1; }
 
 # shared propagation may only ever be switched on for the view itself (inside its own namespace)
-bad=$(grep -nE 'mount .*(rshared|make-rshared|make-shared|-o shared)' "$B" | grep -v '"\$ROOT"')
-[ -z "$bad" ] || { echo "FAIL android-ns: shared propagation outside the view: $bad"; fail=1; }
-grep -q 'mount -o rshared none "$ROOT"' "$B" || { echo "FAIL android-ns: the view is not made shared"; fail=1; }
+bad=$(grep -nE 'rshared|make-shared|MS_SHARED' "$B" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -v 'MS_REC, MS_SHARED = ' | grep -v 'MS_REC | MS_SHARED' )
+[ -z "$bad" ] || { echo "FAIL android-ns: shared propagation set somewhere unexpected: $bad"; fail=1; }
+grep -q "MS_REC | MS_SHARED, None) != 0:" "$B" && grep -q "' \"\$ROOT\" ||" "$B" ||
+    { echo "FAIL android-ns: the view (only) is not made shared"; fail=1; }
+# the propagation helper itself, on a path that is no mount point: must fail cleanly (not crash, not succeed)
+helper=$(awk "/python3 -I -c 'import ctypes/,/strerror/" "$B" | sed "1s/.*python3 -I -c '//; \$s/' \"\\\$ROOT\" ||\$//")
+err=$(python3 -I -c "$helper" /nonexistent-ba-path 2>&1) && { echo "FAIL android-ns: propagation helper succeeded on a bad path"; fail=1; }
+case "$err" in "mount propagation: "*) ;; *) echo "FAIL android-ns: propagation helper: $err"; fail=1;; esac
 rm -rf "$T"
 [ $fail = 0 ] && echo "android-ns: all passed"
 exit $fail

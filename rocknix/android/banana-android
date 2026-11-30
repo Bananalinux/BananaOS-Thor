@@ -77,7 +77,13 @@ mount_view() { # runs INSIDE the namespace (banana-android __ns-mount)
     # Android's init relies on shared propagation (its apex mounts in the default namespace must reach the one
     # lxc-attach enters, or `waydroid shell` can't exec anything). Turning the view's mounts shared here creates
     # NEW peer groups inside this namespace only: the host's mounts are not in them (the holder started private).
-    mount -o rshared none "$ROOT" || die "could not make the view shared inside its namespace"
+    # (busybox mount can't change propagation of an existing mount point: "-o rshared none X" is EINVAL)
+    python3 -I -c 'import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+MS_REC, MS_SHARED = 0x4000, 1 << 20
+if libc.mount(None, sys.argv[1].encode(), None, MS_REC | MS_SHARED, None) != 0:
+    sys.exit("mount propagation: " + os.strerror(ctypes.get_errno()))' "$ROOT" ||
+        die "could not make the view shared inside its namespace"
 }
 
 mount_shares() { # host folders into Android's shared storage (/sdcard/<name>); read-only unless "rw"

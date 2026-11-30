@@ -26,8 +26,9 @@
 #   rocknix-scrape-pilot account          "user <name>" or "none" (the password never)
 #   rocknix-scrape-pilot account-set      user name and password on two lines of stdin, into es_settings.cfg
 # Status (/run/banana/es-scrape.status, one line, as banana-scrape's): "running <done> <total> <system>|<game>",
-# "done <found> <total>", "error <why>" (why: account, badlogin, quota, server, network, unknown-es, didnt-start,
-# no-games, busy, es-failed). The games: es-scrape.games (state TAB system TAB name TAB what, state = found|notfound|
+# "done <found> <total>", "error <why>" (why: account, refused (ScreenScraper said no before it began: the login most
+# often), stopped (part way: its daily limit or the login; what came is kept), unknown-es, didnt-start, no-games, busy,
+# es-failed). The games: es-scrape.games (state TAB system TAB name TAB what, state = found|notfound|
 # fetching); the totals: es-scrape.result (key=value).
 # Paths for tests: BANANA_ES_CONFIG, BANANA_ES_BIN, BANANA_ES_SYSTEMS, BANANA_ES_KEYS, BANANA_RUN, BANANA_ES_STAGE,
 # BANANA_ES_SYSCONF (system.cfg's folder), BANANA_ES_NS=0 (no namespace: the fake gets BANANA_ES_PRIVATE), BANANA_ES_PAD
@@ -45,10 +46,8 @@ SYSCONF = os.environ.get("BANANA_ES_SYSCONF", "/storage/.config/system/configs")
 HTTP = os.environ.get("BANANA_ES_HTTP", "http://127.0.0.1:1234")
 PAD = os.environ.get("BANANA_ES_PAD", "/dev/uinput")
 START_WAIT = float(os.environ.get("BANANA_ES_START_WAIT", "20"))
-QUIET = float(os.environ.get("BANANA_ES_QUIET", "6"))	# seconds of a quiet log after the last game's answer: done
 STATUS, GAMES, RESULT = RUN + "/es-scrape.status", RUN + "/es-scrape.games", RUN + "/es-scrape.result"
 PRIV = RUN + "/es-scrape-cfg"		# the private config (tmpfs: the account in it never reaches the card)
-ESLOG = os.environ.get("BANANA_ES_LOG", "/var/log/es_log.txt")	# (ROCKNIX's build writes it there whatever --log-path says)
 PAD_NAME, PAD_VENDOR, PAD_PRODUCT = "BananaOS scrape pilot", 0x1209, 0xBA5C
 VIDEO_EXT = (".mp4", ".mkv", ".webm", ".avi")
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -210,7 +209,7 @@ def stage_config(chosen, opts):
 			("string", "ScrapperLogoSrc", "marquee"), ("bool", "ScrapeVideos", "true" if opts["videos"] else "false"),
 			("bool", "ScrapeOverWrite", "true"), ("bool", "RetroachievementsMenuitem", "false"), ("bool", "SaveGamelistsOnExit", "true"),
 			("bool", "PublicWebAccess", "false"), ("bool", "EnableSounds", "false"), ("bool", "audio.bgmusic", "false"),
-			("bool", "ShowNetworkIndicator", "false"), ("string", "LogLevel", "information"), ("bool", "Debug", "false"), ("string", "StartupSystem", ""), ("bool", "StartupOnGameList", "false")):
+			("bool", "ShowNetworkIndicator", "false"), ("bool", "Debug", "false"), ("string", "StartupSystem", ""), ("bool", "StartupOnGameList", "false")):
 		s = settings_set(s, kind, name, value)
 	fd = os.open(PRIV + "/es_settings.cfg", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 	with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(s)
@@ -434,13 +433,10 @@ def http(path, timeout=2):
 	with urllib.request.urlopen(HTTP + path, timeout=timeout) as r: return r.read()
 
 def es_start(screen):
-	try: os.unlink(ESLOG)	# (its own log, from its last run: only this run's lines read)
-	except OSError: pass
 	env = dict(os.environ, SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy", HOME="/storage", **screen.env,
 		SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x%04x/0x%04x" % (PAD_VENDOR, PAD_PRODUCT), SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
 		BANANA_ES_PRIVATE=PRIV)
-	# (never --debug nor LogLevel debug: its debug lines carry the media URLs, the account's login in them; "information"
-	# has each game's ProcessNextGame and SearchResponse, its default "" only errors)
+	# (never --debug: its debug lines carry the media URLs, the account's login in them)
 	args = [ESBIN, "--no-splash"]
 	if os.environ.get("BANANA_ES_NS", "1") == "0":
 		cmd = args
@@ -450,12 +446,6 @@ def es_start(screen):
 			PRIV, ESCFG, PRIV + "/sysconf", SYSCONF] + args
 	return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
-def log_lines():
-	try:
-		with open(ESLOG, errors="replace") as f: return f.read().splitlines()
-	except OSError: return []
-
-FATAL = {"401": "badlogin", "403": "badlogin", "426": "server", "430": "quota", "429": "quota"}
 
 # ---- what it fetched into the real folders ---------------------------------------------------------------------------
 MEDIA_TAGS = ("image", "thumbnail", "marquee", "video", "fanart", "boxback", "titleshot", "wheel", "manual", "map", "bezel", "cartridge", "boxart", "mix")
@@ -646,38 +636,55 @@ def drive(es, pad, refs, screen, chosen, total):
 		for _ in range(4): pad.press("b")
 		status("error didnt-start"); return 1
 	pad.press("a")
-	# started? its log names the first game within START_WAIT seconds
+	# started: its web API's /isIdle says a scraper runs (ROCKNIX's build logs only errors: no line a game). Not started
+	# within START_WAIT: still its Scraper page (nothing happened), or a message over it (ScreenScraper refused: the
+	# account, most often). The games found so far: those whose entry has a picture or a description (/systems/<s>/games).
+	# Done: idle again; its main menu as recorded (the Scraper page closes over it) = whole, a message instead = stopped
+	# part way (ScreenScraper's daily limit or the login)
 	t0 = time.time()
-	started = False
-	done_n, current, fatal = 0, "", None
-	last_len, quiet_since = -1, time.time()
+	started, found, next_count = False, 0, 0.0
 	while True:
-		lines = log_lines()
-		names = [ln.split("ProcessNextGame : ", 1)[1] for ln in lines if "ProcessNextGame : " in ln]
-		for ln in lines:
-			m = re.search(r"SearchResponse : (\d+)", ln)
-			if m and m.group(1) in FATAL: fatal = FATAL[m.group(1)]
-			if "Could not resolve host" in ln or "Couldn't resolve host" in ln: fatal = fatal or "network"
-		if names: started = True
-		# finished: every game it queued answered (a SearchResponse each) and the log quiet since (the last one's
-		# pictures and video fetched and kept); its own "finished" line is a debug one, never asked for
-		answered = sum(1 for ln in lines if "SearchResponse : " in ln)
-		if len(lines) != last_len: last_len, quiet_since = len(lines), time.time()
-		finished = started and answered >= len(names) and len(names) >= total and time.time() - quiet_since > QUIET
-		if fatal: status("error " + fatal); return 1
-		if started:
-			done_n = max(0, len(names) - 1) if not finished else len(names)
-			current = names[-1] if names else ""
-			status("running %d %d %s|%s" % (min(done_n, total), total, sys_of(chosen, current), current))
-			write(GAMES, "".join("fetching\t\t%s\t\n" % n for n in names[-1:]) + "".join("done\t\t%s\t\n" % n for n in reversed(names[:-1][-12:])))
-			if finished: return 0
-		elif time.time() - t0 > START_WAIT:
-			status("error didnt-start"); return 1
+		idle = es_idle()
+		if idle is False: started = True
+		if started and time.time() >= next_count:
+			found, next_count = found_so_far(chosen), time.time() + 2
+			status("running %d %d %s|" % (min(found, total), total, next(iter(chosen))))
+		if started and idle is True:
+			time.sleep(1.5)
+			found = found_so_far(chosen)
+			if on_screen(screen, refs["menu"]): return 0
+			for _ in range(2): pad.press("b")
+			status("error stopped"); return 1
+		if not started and time.time() - t0 > START_WAIT:
+			if on_screen(screen, refs["page"]):
+				for _ in range(4): pad.press("b")
+				status("error didnt-start"); return 1
+			for _ in range(3): pad.press("b")
+			status("error refused"); return 1
 		if stop_asked: return 0
 		if es.poll() is not None:
 			if started: return 0
 			status("error es-failed"); return 1
 		time.sleep(0.5)
+
+def es_idle():
+	"""True idle, False a scraper (or anything else of its own) runs, None no answer"""
+	try: return b"true" in http("/isIdle", timeout=3)
+	except Exception: return None
+
+def on_screen(screen, ref):
+	data = screen.grab()
+	sig = sig_of_ppm(data) if data else None
+	return sig is not None and sig_diff(sig, ref) < SIG_SAME
+
+def found_so_far(chosen):
+	n = 0
+	for sname in chosen:
+		try: games = json.loads(http("/systems/%s/games" % urllib.request.quote(sname), timeout=5))
+		except Exception: continue
+		for g in games if isinstance(games, list) else []:
+			if isinstance(g, dict) and (g.get("thumbnail") or g.get("image") or g.get("desc")): n += 1
+	return n
 
 def probe(opts):
 	"""for a new EmulationStation build's screens (es-scrape-keys.conf, es-scrape-refs): EmulationStation as run would start

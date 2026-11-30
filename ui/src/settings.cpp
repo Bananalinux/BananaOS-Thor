@@ -8908,7 +8908,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (state == "error")
 		{
 			in >> why;
-			return why == "badlogin" ? "Wrong login" : why == "account" ? "No account" : why == "quota" ? "Daily limit" : why == "network" ? "No connection"
+			return why == "refused" ? "Check the account" : why == "stopped" ? "Stopped early" : why == "account" ? "No account"
 				: why == "no-games" ? "Nothing to fetch" : "Didn't work";
 		}
 		return "Not yet";
@@ -8928,10 +8928,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		if (state != "error") return "";
 		if (why == "account") return "No ScreenScraper account yet: type it in Account. Nothing was changed.";
-		if (why == "badlogin") return "ScreenScraper said the user name or password is wrong. Account: A to type them again. Nothing was changed.";
-		if (why == "quota") return "Your ScreenScraper account's limit for today is used up. What was fetched before it is kept; try again tomorrow.";
-		if (why == "server") return "ScreenScraper refused or is down for maintenance. Try again later. Nothing was changed.";
-		if (why == "network") return "No connection to ScreenScraper. Check Wi-Fi and try again.";
+		if (why == "refused") return "ScreenScraper said no before it began: most often the user name or password (Account: A to type them again), or no connection. Nothing was changed.";
+		if (why == "stopped") return "ScreenScraper stopped part way: your account's limit for today, or the login. What came before it is kept and in your library; try again tomorrow.";
 		if (why == "no-games") return "Nothing to fetch: every game of the systems ticked has its cover (and video). Games: All fetches them again.";
 		if (why == "unknown-es" || why == "didnt-start") return "ROCKNIX's scraper didn't start from here (an EmulationStation this page doesn't know). EmulationStation's own screen, below, does it the long way.";
 		if (why == "busy") return "EmulationStation is running already. Try again when it has ended.";
@@ -8951,7 +8949,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		for (auto& sy : esSystems) if (sy.name == sys) sys = sy.full;
 		be->fill(X(x), X(y), X(w), X(14), p.line);
 		if (b > 0) be->fill(X(x + 2), X(y + 2), X((w - 4) * std::min(a, b) / b), X(10), p.accent);
-		text(fit(b ? std::to_string(a) + " of " + std::to_string(b) + "  \xc2\xb7  " + sys : std::string("Starting"), true, 17, w), true, 17, x, y + 26, p.ink);
+		text(fit(b ? std::to_string(a) + " of " + std::to_string(b) + " found so far  \xc2\xb7  " + sys : std::string("Starting"), true, 17, w), true, 17, x, y + 26, p.ink);
 		AsNamed named(*this);
 		text(fit(game, false, 16, w), false, 16, x, y + 52, p.muted);
 	}

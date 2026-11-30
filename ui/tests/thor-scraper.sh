@@ -81,3 +81,8 @@ grep -qx "run --systems nds --games missing --videos on --box 2d --replace off" 
 sc_check page "esstate: line=running 3 10 nds|Peel Quest user=banana_fan pilot=1 short=3 / 10"
 sc_check page "esstate: line=done 9 10 user=banana_fan pilot=1 short=9 of 10 found"
 sc_check page "rows Not found: Mystery Cart=Nintendo DS"
+# ScreenScraper refusing (the login, most often): the row says so, the top screen says what to do
+printf 'error refused\n' > "$TR/es-scrape.status"
+sc_run refused "home 0; wait 300; section Box art; rowkey es_page; press a; rowkey es_run; wait 600; esstate; shot refused" \
+    BANANA_LIBEXEC="$TL" BANANA_RUN="$TR" BANANA_ROCKNIX=1 BANANA_START_ES="$Sc/start_es.sh"
+sc_check refused "short=Check the account"

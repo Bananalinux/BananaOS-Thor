@@ -90,7 +90,7 @@ pl() {
     env BANANA_ES_CONFIG="$T/p/escfg" BANANA_ES_BIN="$T/p/es" BANANA_ES_SYSTEMS="$T/p/escfg/es_systems.cfg" BANANA_ES_KEYS="${KEYS:-$T/p/keys.conf}" \
         BANANA_RUN="$T/p/run" BANANA_ES_STAGE="$T/p/stage" BANANA_ES_SYSCONF="$T/p/sysconf" BANANA_ES_NS=0 BANANA_ES_PAD="file:$T/p/pad" \
         BANANA_ES_HTTP="http://127.0.0.1:$port" FAKE_ES_PORT=$port FAKE_ES_STATE="$T/p/state" FAKE_ES_RECORD="$T/p/record" \
-        BANANA_ES_REFS="$T/p/refs" BANANA_ES_SWAY=none BANANA_ES_GRAB="python3 -I $FAKE --grab $T/p/state" BANANA_ES_STEP=0.15 BANANA_ES_QUIET=0.6 \
+        BANANA_ES_REFS="$T/p/refs" BANANA_ES_SWAY=none BANANA_ES_GRAB="python3 -I $FAKE --grab $T/p/state" BANANA_ES_STEP=0.15 \
         BANANA_ES_LOG="$T/p/es_log.txt" BANANA_GAME_PID="${GPID:-$T/p/none}" BANANA_PROC=none BANANA_ES_START_WAIT=4 BANANA_NOW=1764500000 python3 -I "$P" "$@"
 }
 st() { cat "$T/p/run/es-scrape.status" 2>/dev/null; }
@@ -115,8 +115,8 @@ pl run --systems nds,gba || bad "run failed: $(st)"
 [ "$(tr '\n' ' ' < "$T/p/pad")" = "start down down down down down down down a down down down down down a " ] || bad "presses: $(tr '\n' ' ' < "$T/p/pad")"
 grep -q "SDL_VIDEODRIVER=wayland SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xba5c" "$T/p/record" || bad "EmulationStation's environment: $(head -n 1 "$T/p/record")"
 grep -q 'ScrapperThumbSrc" value="box-2D"' "$T/p/record" && grep -q 'ScrapeVideos" value="true"' "$T/p/record" || bad "the private settings: $(sed -n 3p "$T/p/record")"
-# (its log at information: each game's lines, which its default level leaves out; never debug: the login is in those)
-grep -q 'LogLevel" value="information"' "$T/p/record" || bad "the private settings' log level: $(sed -n 3p "$T/p/record")"
+grep -q "^args .*--no-splash" "$T/p/record" || bad "EmulationStation's arguments weren't recorded"
+grep -q -- "--debug" "$T/p/record" && bad "EmulationStation started with --debug (the login is in those lines)"
 [ "$(cat "$T/p/roms/nds/images/Beta-thumb.png")" = box ] && [ -f "$T/p/roms/nds/videos/Beta-video.mp4" ] && [ -f "$T/p/roms/gba/images/Delta-thumb.png" ] || bad "the pictures weren't moved into the game folders"
 [ "$(cat "$T/p/roms/nds/images/Alpha-thumb.png")" = old ] || bad "a game with art was fetched again"
 [ ! -e "$T/p/roms/nds/images/Gamma nomatch-thumb.png" ] || bad "a game not found got a picture"
@@ -147,11 +147,20 @@ setup; echo $$ > "$T/p/game.pid"; GPID=$T/p/game.pid pl run --systems nds; [ "$(
 # a build not listed: never pressed blind, EmulationStation not started
 setup; KEYS=$T/none pl run --systems nds; [ "$(st)" = "error unknown-es" ] || bad "unknown build: '$(st)'"
 [ ! -s "$T/p/record" ] || bad "EmulationStation started for an unknown build"
-# a wrong login: the scraper's 403 is the page's "badlogin", nothing in the folders changed
+# ScreenScraper refusing before it begins (a message over its Scraper page: the login, most often): "refused", the
+# message closed, nothing in the folders changed
 setup; g0=$(md5sum < "$T/p/roms/nds/gamelist.xml")
-FAKE_ES_FAIL=403 pl run --systems nds; [ "$(st)" = "error badlogin" ] || bad "403: '$(st)'"
-[ "$(md5sum < "$T/p/roms/nds/gamelist.xml")" = "$g0" ] && [ ! -e "$T/p/roms/nds/images/Beta-thumb.png" ] || bad "a failed login changed the folder"
-FAKE_ES_FAIL=430 pl run --systems nds; [ "$(st)" = "error quota" ] || bad "430: '$(st)'"
+FAKE_ES_FAIL=refused pl run --systems nds; [ "$(st)" = "error refused" ] || bad "refused: '$(st)'"
+[ "$(md5sum < "$T/p/roms/nds/gamelist.xml")" = "$g0" ] && [ ! -e "$T/p/roms/nds/images/Beta-thumb.png" ] || bad "a refused scrape changed the folder"
+[ "$(cat "$T/p/state")" != dialog ] || bad "the message was left open"
+# stopped part way (a message over its menu at the end: its daily limit): "stopped", what came is kept
+setup; FAKE_ES_FAIL=stopped pl run --systems nds; [ "$(st)" = "error stopped" ] || bad "stopped: '$(st)'"
+[ -f "$T/p/roms/nds/images/Beta-thumb.png" ] && grep -q "About Beta." "$T/p/roms/nds/gamelist.xml" || bad "what came before the stop wasn't kept"
+# progress while it runs: the games found so far, from its web API
+setup; FAKE_ES_SLOW=1.2 pl run --systems nds,gba & pid=$!
+n=0; while [ $n -lt 80 ] && ! grep -q '^running [12] 3 ' "$T/p/run/es-scrape.status" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+grep -q '^running [12] 3 ' "$T/p/run/es-scrape.status" || bad "no progress while it ran: '$(st)'"
+wait $pid; [ "$(st)" = "done 2 3" ] || bad "the slow run's end: '$(st)'"
 # the pad is made once EmulationStation is up (made before, the Thor's EmulationStation opened it twice: every press
 # counted twice)
 grep -qx "pad at start: no" "$T/p/record" || bad "the pad was there before EmulationStation started: $(grep 'pad at start' "$T/p/record")"

@@ -60,5 +60,16 @@ rm "$T/evil2/banana/x"; mkdir -p "$T/evil2/banana/x"; echo pwned > "$T/evil2/ban
 tar -C "$T/evil2" -rf "$C/banana/backups/backup-link.tar" banana/x/f
 bk restore backup-link.tar 2>/dev/null; [ $? = 2 ] || bad "an archive with a link was restored"
 [ -e "$T/out/f" ] && bad "a file was written through a link out of the card"
+# Android's apps (the Thor): android-apps backup asked for its own archive in the backups folder; Android running (3):
+# a notice says they wait for the next backup; no android-apps (every other handheld): nothing asked
+printf '#!/bin/sh\necho "$*" >> "%s/aa.log"\nexit ${AA_RC:-0}\n' "$T" > "$T/lib/android-apps"
+rm -f "$T/run/notices/"*.n
+NOW=1767225900 bk make >/dev/null || bad "make with android-apps failed"
+grep -qx "backup $C/banana/backups" "$T/aa.log" 2>/dev/null || bad "android-apps backup wasn't asked: $(cat "$T/aa.log" 2>/dev/null)"
+grep -q "title=Android apps not backed up" "$T/run/notices/"*.n 2>/dev/null && bad "a notice about Android with its backup made"
+AA_RC=3 NOW=1767225960 bk make >/dev/null || bad "make with Android running failed (the main backup must still be made)"
+grep -qx "title=Android apps not backed up" "$T/run/notices/"*.n 2>/dev/null || bad "no notice that Android's apps wait for the next backup"
+rm -f "$T/lib/android-apps" "$T/aa.log"
+NOW=1767226020 bk make >/dev/null; [ -e "$T/aa.log" ] && bad "android-apps asked though it isn't there"
 [ $fail = 0 ] && echo "backup: all checks passed"
 exit $fail

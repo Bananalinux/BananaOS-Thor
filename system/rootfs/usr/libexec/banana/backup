@@ -4,7 +4,10 @@
 # copied again).
 #   backup make             banana/backups/backup-<date>-<time>.tar: saves/, states/ (on ROCKNIX the saves beside the
 #                           games and roms/savestates), and banana/'s settings files
-#                           (logs, caches, reports and earlier backups left out); the three newest are kept
+#                           (logs, caches, reports and earlier backups left out); the three newest are kept. With
+#                           Android on the Thor (android-apps, banana-android): its apps' data too, as
+#                           android-<date>-<time>.tar beside it (android-apps backup: only while Android is stopped,
+#                           else left for the next backup); android-apps restore puts that one back
 #   backup list             the backups, newest first: <file> <tab> <KB>
 #   backup restore <file>   its files back in their places (over what is there); the menu should restart after it
 # Host tests: BANANA_CARD (the card's /data), BANANA_RUN, BANANA_LIBEXEC, BANANA_NOW.
@@ -40,6 +43,11 @@ make)
         ls "$B" | grep '^backup-.*\.tar$' | sort -r | tail -n +$((KEEP + 1)) | while read -r o; do rm -f "$B/$o"; done
         note "Backup saved" "banana/backups/$name on the card"
         echo "$B/$name"
+        # Android's apps (the Thor, when it has Android): their own archive; exit 3 = Android runs, left for next time
+        if [ -f "$LIB/android-apps" ]; then
+            sh "$LIB/android-apps" backup "$B" >/dev/null 2>&1
+            if [ $? = 3 ]; then note "Android apps not backed up" "Android was running; they go in the next backup"; fi
+        fi
     else
         rm -f "$L" "$B/$name.tmp"
         note "The backup couldn't be saved" "Is the card full?"

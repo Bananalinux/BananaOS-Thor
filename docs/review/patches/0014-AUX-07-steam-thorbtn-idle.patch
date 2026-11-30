@@ -1,4 +1,4 @@
-From e4f6253816ab709636725cddf8e923debc1a7f04 Mon Sep 17 00:00:00 2001
+From fe6dff60a372ce496ba8d48149897ec72d4d0ae0 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:35:09 +0000
 Subject: [PATCH] AUX-07: steam-thorbtn.py: gamescope checked once a second,
@@ -85,13 +85,13 @@ index 7a3d860..e0cbd62 100644
          try:
              fcntl.ioctl(kb, UI_DEV_DESTROY)
 diff --git a/rocknix/tests/run.sh b/rocknix/tests/run.sh
-index c73f4ab..ea04f54 100755
+index e4c3636..dbc08c0 100755
 --- a/rocknix/tests/run.sh
 +++ b/rocknix/tests/run.sh
-@@ -57,6 +57,7 @@ sh "$HERE/tests/handheld.sh" || fail=1
- sh "$HERE/tests/options.sh" || fail=1
+@@ -58,6 +58,7 @@ sh "$HERE/tests/options.sh" || fail=1
  sh "$HERE/tests/register.sh" || fail=1
  sh "$HERE/tests/thor.sh" || fail=1
+ sh "$HERE/tests/banana-wl-session.sh" || fail=1
 +sh "$HERE/tests/steam-thorbtn.sh" || fail=1
  for f in "$HERE"/packages/emulators/standalone/*/scripts/*.sh; do bash -n "$f" || { echo "FAIL rocknix: $f"; fail=1; }; done
  sh "$HERE/tests/bananads-sway.sh" || fail=1

@@ -1,4 +1,4 @@
-From 2724b7a6e8423769a4f460511cd94b7f2e984558 Mon Sep 17 00:00:00 2001
+From 3e3a14e22da6033fba031b4e048f36fc3822db66 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:39:06 +0000
 Subject: [PATCH] EXT-05: CI's Thor image job clones ROCKNIX into rocknix-dist,

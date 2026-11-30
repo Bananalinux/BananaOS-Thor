@@ -115,7 +115,11 @@
       this.withNames = new Set(); collectWith(doc, this.withNames);
       this.shadowable = union(this.withNames, ITEM_NAMES, ["screen"]);
       this.fixed = {};
-      [["W", W], ["H", H]].forEach((kv) => { if (!this.varIndex.has(kv[0]) && !this.withNames.has(kv[0])) this.fixed[kv[0]] = kv[1]; });
+      // W and H are the canvas's 640 x 480 on every handheld, but a "stage": "screen" theme reads each screen's own
+      // size (the AYN Thor's 853 x 480 top and 640 x 557 bottom, in the units of thor-oled.json): not constants there.
+      // A theme that "extends" another may inherit that stage, so they aren't fixed for it either
+      const ownSize = doc.stage === "screen" || (typeof doc.extends === "string" && doc.extends !== "" && doc.stage !== "canvas");
+      if (!ownSize) [["W", W], ["H", H]].forEach((kv) => { if (!this.varIndex.has(kv[0]) && !this.withNames.has(kv[0])) this.fixed[kv[0]] = kv[1]; });
       this.fixedNames = new Set(Object.keys(this.fixed));
       this.timeVars = new Set();
       this.motionVars = new Map();

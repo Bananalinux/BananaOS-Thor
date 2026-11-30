@@ -1,4 +1,4 @@
-From d4a9a8930c600b34e275541b6bd75fc8e889ef04 Mon Sep 17 00:00:00 2001
+From 4d7cd0e688e27aa5f879890009faaef45b56457e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:45:53 +0000
 Subject: [PATCH] EXT-08: PKG_SHA256 for banana-apps and mame-gnw (the hashes
@@ -59,12 +59,12 @@ index 448ad5c..2263bed 100644
  PKG_LONGDESC="MAME's Game & Watch driver (hh_sm510), BananaOS's build"
  PKG_TOOLCHAIN="manual"
 diff --git a/rocknix/tests/run.sh b/rocknix/tests/run.sh
-index ea04f54..2663d0f 100755
+index dbc08c0..cf1ce50 100755
 --- a/rocknix/tests/run.sh
 +++ b/rocknix/tests/run.sh
-@@ -58,6 +58,20 @@ sh "$HERE/tests/options.sh" || fail=1
- sh "$HERE/tests/register.sh" || fail=1
+@@ -59,6 +59,20 @@ sh "$HERE/tests/register.sh" || fail=1
  sh "$HERE/tests/thor.sh" || fail=1
+ sh "$HERE/tests/banana-wl-session.sh" || fail=1
  sh "$HERE/tests/steam-thorbtn.sh" || fail=1
 +# EXT-08: a Banana package's PKG_SHA256 is a whole sha256, and the same as the Buildroot package's hash for the same
 +# archive (one pin, two builds). (bananagba-lr, banananes-lr, bananasnes-lr, bananads-sa and bananafront-sa have none

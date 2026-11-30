@@ -1,4 +1,4 @@
-From 5e2bf8a09e089b4fe1700b69a520687da30ffa2d Mon Sep 17 00:00:00 2001
+From 20417b5ec3eb535b739c9265918582f241eb4a0b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:26:28 +0000
 Subject: [PATCH] SYS-09-AUX-03: veto the beta password and the Steam token,

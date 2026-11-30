@@ -1,4 +1,4 @@
-From 23bf5e73ad16c54092a108babfb663a709bab5e3 Mon Sep 17 00:00:00 2001
+From 04b032ccdf93d15daed5e0fe3c2f43bc7cbf6c51 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:51:35 +0000
 Subject: [PATCH] BR-04: legal-info: Banana's licence for its local packages,

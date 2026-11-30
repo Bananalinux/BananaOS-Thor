@@ -1,4 +1,4 @@
-From 2c3fa53256b47de0dc5496f84fba88caf1780216 Mon Sep 17 00:00:00 2001
+From f00b0e119f8fc2ac9d17bf5e250914511eb6c0f5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:23:34 +0000
 Subject: [PATCH] NET-03: ROCKNIX sshd: keys only, a password on the USB

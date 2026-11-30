@@ -1,4 +1,4 @@
-From daf4cd103c49d52ab5878451527e4baa681d53e7 Mon Sep 17 00:00:00 2001
+From 67eec9932b120bf53d3bebed79aa5276f64082be Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:28:12 +0000
 Subject: [PATCH] SYS-13: pc-games run: a .pc env line read word by word, no

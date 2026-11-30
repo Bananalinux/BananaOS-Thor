@@ -1,4 +1,4 @@
-From 3f0c8cad77dc86e129ea447c95330c462b5bda0d Mon Sep 17 00:00:00 2001
+From 57466f3777952fa56ae52093efe62af4ce5faf0b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:53:32 +0000
 Subject: [PATCH] BR-06: post-image: the update package the same for the same

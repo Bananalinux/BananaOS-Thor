@@ -1,4 +1,4 @@
-From d8cfe10dcc6d49ef71d16bf6b633591941c86715 Mon Sep 17 00:00:00 2001
+From 0c8fcf6e3de474aab9b1202dd3eeff59e9d75681 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:53:54 +0000
 Subject: [PATCH] BR-07: the Thor defconfig says which Bluetooth codecs it has

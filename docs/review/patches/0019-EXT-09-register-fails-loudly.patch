@@ -1,4 +1,4 @@
-From 2a006114635141270180c65c4c8c795a897ec388 Mon Sep 17 00:00:00 2001
+From 55c9c1448635f77f348f4323fff584224ed0a796 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:44:55 +0000
 Subject: [PATCH] EXT-09: rocknix-register.py fails, naming them, when it can't
@@ -20,16 +20,36 @@ Tests: rocknix/tests/register.sh, 12-tests.md's EXT-09 case (fails
 before, passes after). rocknix/tests/thor.sh's made-up ROCKNIX checkout
 had only the nds line, which the new check rightly refuses: it now has
 every system the script registers and a retroarch <cores> block, as
-ROCKNIX does. rocknix/tests/run.sh passes.
+ROCKNIX does; so does rocknix/tests/banana-wl-session.sh's (the same
+fixture). rocknix/tests/run.sh passes.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
 ---
- rocknix/tests/register.sh |  6 ++++++
- rocknix/tests/thor.sh     |  6 +++++-
- tools/rocknix-register.py | 10 ++++++++++
- 3 files changed, 21 insertions(+), 1 deletion(-)
+ rocknix/tests/banana-wl-session.sh |  6 +++++-
+ rocknix/tests/register.sh          |  6 ++++++
+ rocknix/tests/thor.sh              |  6 +++++-
+ tools/rocknix-register.py          | 10 ++++++++++
+ 4 files changed, 26 insertions(+), 2 deletions(-)
 
+diff --git a/rocknix/tests/banana-wl-session.sh b/rocknix/tests/banana-wl-session.sh
+index 4def5d5..8fe63c2 100755
+--- a/rocknix/tests/banana-wl-session.sh
++++ b/rocknix/tests/banana-wl-session.sh
+@@ -36,8 +36,12 @@ R=$T/rocknix
+ B=$R/projects/ROCKNIX
+ mkdir -p "$B/devices/SM8550" "$B/packages/virtual/emulators" "$B/packages/ui/emulationstation/config/common"
+ printf '  ADDITIONAL_PACKAGES="gamepadcalibration openabl inputplumber"\n' > "$B/devices/SM8550/options"
++# (every system Banana's emulators join, as ROCKNIX has them: rocknix-register.py fails on one it can't find, EXT-09)
+ printf '  add_emu_core nds melonds melonds-sa true\n  add_es_system nds\n' > "$B/packages/virtual/emulators/package.mk"
+-printf '<?xml version="1.0"?>\n<features>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
++for s in gba nes famicom snes sfc gameandwatch gb gbc megadrive genesis mastersystem gamegear psx; do
++    printf '  add_emu_core %s retroarch x true\n  add_es_system %s\n' $s $s >> "$B/packages/virtual/emulators/package.mk"
++done
++printf '<?xml version="1.0"?>\n<features>\n  <emulator name="retroarch" features="netplay">\n    <cores>\n    </cores>\n  </emulator>\n</features>\n' > "$B/packages/ui/emulationstation/config/common/es_features.cfg"
+ sh "$HERE/../tools/rocknix-banana.sh" "$R" SM8550 > "$T/inst.out" 2>&1 || bad "the installer failed: $(tail -n 3 "$T/inst.out")"
+ [ -e "$B/packages/wayland/banana-wl" ] && bad "the installer put banana-wl in without BANANA_COMPOSITOR=banana-wl"
+ grep -q 'banana-wl' "$B/devices/SM8550/options" && bad "banana-wl listed without BANANA_COMPOSITOR=banana-wl"
 diff --git a/rocknix/tests/register.sh b/rocknix/tests/register.sh
 index f6c686a..267d8b5 100644
 --- a/rocknix/tests/register.sh

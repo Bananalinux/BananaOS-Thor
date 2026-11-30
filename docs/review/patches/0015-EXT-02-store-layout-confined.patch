@@ -1,4 +1,4 @@
-From a3b7f0ce1c860474bc010294b185e4ad6cfa33ea Mon Sep 17 00:00:00 2001
+From 1e37b36f320ddff40d56f80ad3669db9b2932c93 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:37:44 +0000
 Subject: [PATCH] EXT-02: Store: a package's dest, folder and entry confined

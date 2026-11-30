@@ -1,4 +1,4 @@
-From fb3444c961e62d59a5db4642b5dc559686d81287 Mon Sep 17 00:00:00 2001
+From 20ada53894b0c4da7ef51e3f03e0f0db63dd3200 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 30 Nov 2026 22:19:10 +0000
 Subject: [PATCH] NET-04: bind RetroArch's command port to 127.0.0.1 in

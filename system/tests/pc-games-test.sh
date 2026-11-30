@@ -67,6 +67,13 @@ mkdir -p "$T/g/Some Game/Extras/Demo"; head -c 600 /dev/zero > "$T/g/Some Game/s
 sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1; rc=$?
 [ $rc = 5 ] || bad "run: the game's exit status was $rc"
 grep -q "wine-11.0/bin/wine $T/roms/My Game/bin/game.exe -windowed \[fps\]" "$T/log" || bad "run: $(cat "$T/log")"
+# SYS-13: env words from the card: no glob expansion, bad names and PATH/LD_PRELOAD skipped, the run still starts
+: > "$T/roms/My Game/bin/DXVK_HUD=zz-a-file"; printf 'exe = My Game/bin/game.exe\nenv = DXVK_HUD=* BAD-NAME=1 NOEQUALS PATH=/evil LD_PRELOAD=/x.so FOO=bar\n' > "$T/roms/Env.pc"
+printf '#!/bin/sh\necho "box64 $* [$DXVK_HUD] [$FOO] [$PATH] [$LD_PRELOAD]" >> "%s/log"\n' "$T" > "$T/box64-env"; chmod +x "$T/box64-env"
+: > "$T/log"; (cd "$T/roms/My Game/bin" && BANANA_BOX64="$T/box64-env" sh "$P" run "$T/roms/Env.pc" >/dev/null 2>&1)
+grep -q 'game.exe \[\*\] \[bar\]' "$T/log" || bad "SYS-13: the env line wasn't taken as written (DXVK_HUD the literal '*', FOO=bar): $(cat "$T/log")"
+grep -q 'evil\|x\.so' "$T/log" && bad "SYS-13: PATH or LD_PRELOAD came from the card"
+rm -f "$T/roms/Env.pc" "$T/roms/My Game/bin/DXVK_HUD=zz-a-file"
 printf 'd3d = wined3d\n' >> "$T/roms/My Game.pc"; : > "$T/log"
 sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
 grep -q "d3d11,dxgi=b" "$T/log" || bad "wined3d not asked for: $(cat "$T/log")"

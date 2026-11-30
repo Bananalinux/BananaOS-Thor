@@ -5,7 +5,8 @@
 # The rows are the game page's and the system page's (es_features-extra.cfg: Azahar Android's names), kept in ROCKNIX's
 # system.cfg: '<system>["<rom>"].<key>' over '<system>.<key>' over the defaults below. Written: [Layout]
 # layout_option, secondary_display_layout, swap_screen, small_screen_position, large_screen_proportion, screen_gap,
-# aspect_ratio, upright_screen; [Renderer] resolution_factor, use_shader_jit (off, as ROCKNIX has it). Each with its
+# aspect_ratio, upright_screen; [Renderer] resolution_factor, use_shader_jit (off, as ROCKNIX has it); [UI] confirmClose
+# off (the menu quits a game with SIGTERM: a confirm dialog on the panel would hold it). Each with its
 # "\default=false" (Azahar keeps a value only when that says it isn't the default). A key the file hasn't got is
 # added to its section; the rest of the file is left as it was. The file is replaced in one rename.
 # Defaults: Single Screen on the top panel and the opposite (bottom) screen on the bottom one, as before; native
@@ -56,7 +57,8 @@ Layout	screen_gap	$GAP
 Layout	aspect_ratio	$ASPECT
 Layout	upright_screen	false
 Renderer	resolution_factor	$RES
-Renderer	use_shader_jit	false" '
+Renderer	use_shader_jit	false
+UI	confirmClose	false" '
     BEGIN {
         n = split(want, w, "\n")
         for (i = 1; i <= n; i++) { split(w[i], f, "\t"); sec[i] = f[1]; key[i] = f[2]; val[i] = f[3]; has[f[1]] = 1 }

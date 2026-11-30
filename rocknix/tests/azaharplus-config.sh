@@ -43,6 +43,8 @@ sh "$H" "$I" 3ds "Game.3ds" || bad "exit $?"
 [ "$(val Renderer use_shader_jit)" = false ] || bad "shader JIT not off"
 [ "$(val Controls profile)" = 0 ] && [ "$(val UI fullscreen)" = true ] || bad "other sections changed"
 [ "$(grep -c '^secondary_display_layout=' "$I")" = 1 ] || bad "key written twice"
+# no "confirm before closing" dialog: the menu quits a game with SIGTERM and a dialog nobody can see would hold it
+[ "$(val UI confirmClose)" = false ] || bad "confirmClose: $(val UI confirmClose)"
 # the system's choices, one game's over them; Android's Hybrid is the desktop's 5 (4 is Separate Windows there)
 printf '3ds.screen_layout=hybrid\n3ds.internal_resolution=auto\n3ds["Game.3ds"].internal_resolution=3\n3ds["Game.3ds"].secondary_display_layout=large\n3ds.swap_screens=on\n3ds.aspect_ratio=5\n3ds.large_screen_proportion=3\n3ds.screen_gap=20\n3ds.small_screen_position=7\n' > "$T/system.cfg"
 mkini; sh "$H" "$I" 3ds "Game.3ds"

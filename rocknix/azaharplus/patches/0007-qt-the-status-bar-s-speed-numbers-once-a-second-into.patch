@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JorreFog <JorreFog@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 14:01:47 +0100
+Subject: [PATCH 7/7] qt: the status bar's speed numbers once a second into
+ AZAHAR_PERF_LOG
+
+Full screen hides the status bar; benchmarks on the AYN Thor read speed %, game/system fps and the frame-time split
+(SVC, IPC, GPU commands, swap, the rest, ms per vblank interval) from this file, flushed each line.
+---
+ src/citra_qt/citra_qt.cpp | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index 570da8a5..676665e8 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -3,6 +3,9 @@
+ // Refer to the LICENSE.txt file included.
+ 
+ #include <clocale>
++#include <cstdio>
++#include <cstdlib>
++#include <ctime>
+ #ifdef __unix__
+ #include <cerrno>
+ #include <csignal>
+@@ -5077,6 +5080,31 @@ void GMainWindow::UpdateStatusBar() {
+ 
+     auto results = system.GetAndResetPerfStats();
+ 
++    // BananaOS: the status bar's numbers once a second into AZAHAR_PERF_LOG (when set): the status bar is hidden in
++    // full screen, and benchmarks on the AYN Thor read speed and the frame-time split from here. Columns: monotonic s,
++    // speed %, game fps, system fps, then ms per vblank interval: total, SVC, IPC, GPU commands, swap, the rest
++    {
++        static FILE* perf_log = [] {
++            const char* p = std::getenv("AZAHAR_PERF_LOG");
++            FILE* f = p && *p ? std::fopen(p, "a") : nullptr;
++            if (f) {
++                std::fputs("# t speed fps sysfps frame_ms svc_ms ipc_ms gpu_ms swap_ms rest_ms\n", f);
++            }
++            return f;
++        }();
++        if (perf_log) {
++            struct timespec ts {};
++            clock_gettime(CLOCK_MONOTONIC, &ts);
++            std::fprintf(perf_log, "%.3f %.1f %.2f %.2f %.3f %.3f %.3f %.3f %.3f %.3f\n",
++                         ts.tv_sec + ts.tv_nsec / 1e9, results.emulation_speed * 100.0,
++                         results.game_fps, results.system_fps, results.time_vblank_interval * 1000.0,
++                         results.time_hle_svc * 1000.0, results.time_hle_ipc * 1000.0,
++                         results.time_gpu * 1000.0, results.time_swap * 1000.0,
++                         results.time_remaining * 1000.0);
++            std::fflush(perf_log);
++        }
++    }
++
+     if (show_artic_label) {
+         const bool do_mb = results.artic_transmitted >= (1000.0 * 1000.0);
+         const double value = do_mb ? (results.artic_transmitted / (1000.0 * 1000.0))

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: JorreFog <JorreFog@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 10:22:21 +0100
-Subject: [PATCH 6/6] qt: SIGUSR1 reads qt-config.ini again and applies it, the
+Subject: [PATCH 6/7] qt: SIGUSR1 reads qt-config.ini again and applies it, the
  game running
 
 The menu changes AzaharPlus' screen settings from its in-game page: it rewrites qt-config.ini and sends SIGUSR1.

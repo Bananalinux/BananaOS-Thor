@@ -46,6 +46,19 @@ case ${HW_DEVICE} in
     SM8550|SM8250) [[ "${DEVICE_HAS_DUAL_SCREEN}" = "true" ]] && export QT_QPA_PLATFORM=xcb ;;
 esac
 
+# test hooks (files in /run: gone at the next boot): azaharplus-perf.on -> speed log /run/banana/azaharplus-perf.log
+# (patch 0007: speed %, fps, ms split, a line a second, emptied at each start); azaharplus-test.env -> extra variables
+# for A/B runs (driver switches, Qt platform...), sourced here
+if [ -f /run/banana/azaharplus-perf.on ]; then
+    : > /run/banana/azaharplus-perf.log
+    export AZAHAR_PERF_LOG=/run/banana/azaharplus-perf.log
+fi
+[ -f /run/banana/azaharplus-test.env ] && . /run/banana/azaharplus-test.env
+
+# SDL (the pads) turns SIGTERM into a quit event AzaharPlus never acts on: the menu's quit then left the game running
+# (seen on the Thor 2026-11-30: SigCgt had SIGTERM; with this, the default action ends it at once)
+export SDL_NO_SIGNAL_HANDLERS=1
+
 cd "$D" || exit 1
 ${GPTOKEYB} azahar -c "$GPTK" &
 LD_LIBRARY_PATH=$A/lib ${EMUPERF} "$A/bin/azahar" "${1}" &

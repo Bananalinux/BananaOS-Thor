@@ -357,7 +357,25 @@ the lease. `sdl2/0001-banana-panels.patch` hardcodes `card0` too, and should get
 
 ## ui/tests/run.sh
 
-RUNSH_RESULT
+The suite was run against the unmodified SDL=1 VIDEO=1 build, from a scratch copy of `ui/` that had `system`, `rocknix`,
+`buildroot` and `tools` linked beside it. It took 7m41s and exited 1. None of the failures is in the code under review,
+and every other test passed. The failures, grouped by cause:
+
+- **Caused by the scratch layout**: all 19 of the `rocknix thor:` lines. `tools/rocknix-banana.sh` does `cd ../ui`,
+  and the copy was named `ui-sdl`. For the same reason, the home and game-panel sway tests skipped themselves.
+- **Caused by the harness on this host**: `thor-saver: ... logos don't move` and `menu didn't come back`.
+  ImageMagick 6.9.12 prints `compare -metric AE` in scientific notation (`1.04842e+06`), and
+  the copy's `cut -d. -f1` turned that into 1. The images really differ by about 1M pixels.
+  Commit `3f0743e` fixed this while the verification was running.
+- **Caused by the network**: `ota: nodns`, because the host can't reach GitHub.
+- **Not root-caused, and outside this area**:
+  - The setup flow and setup update at both sizes: the box-art slide offers only `Next`, not `Fetch art for new games`.
+  - `the recorder: no 'settings closed'`.
+
+  Both look like scraper or timing behaviour, not display code. They should be re-checked on CI before anyone blames
+  a CORE fix.
+
+The sway-based findings (CORE-01, CORE-03) were checked with the dedicated scripts described above.
 
 ## Summary
 

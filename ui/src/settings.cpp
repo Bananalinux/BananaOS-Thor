@@ -200,13 +200,6 @@ namespace banana
 		const char* o = getenv("BANANA_ROCKNIX_OPTIONS");	// (a stand-in for the tests)
 		return o && *o ? o : "/usr/libexec/banana/rocknix-options";
 	}
-	// usr/libexec/banana/shader-prep (BANANA_SHADER_PREP: the tests' stand-in; BANANA_LIBEXEC: another libexec)
-	static std::string shaderPrepTool()
-	{
-		const char* o = getenv("BANANA_SHADER_PREP");
-		const char* lx = getenv("BANANA_LIBEXEC");
-		return o && *o ? o : std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/shader-prep";
-	}
 	// as ROCKNIX's frontend, a row kept in ROCKNIX's global settings (system.cfg's global.<key>, which setsettings.sh
 	// turns into RetroArch's at each game's start) in place of a file of Banana's: written through rocknix-options
 	// (set global - <key> <value>), read back from ROCKNIX's settings file, else its image's defaults while there is none
@@ -7290,15 +7283,17 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (gameProfiles()) pgRows.push_back(PG_PROFILE);	// (stream B: Game profile, its own page)
 		// Compile shaders now, where shader-prep can do it without starting the game (its caps: "before,now ...", the
 		// option's help, the action's help)
-		pgSpHelp.clear(); pgSpLine.clear(); pgSpAt = 0;
+		pgSpHelp.clear(); pgSpLine.clear(); pgSpAt = pgSpKick = 0;
 		if (!rocknixSystem.empty() && !path.empty())
 		{
 			std::istringstream caps(capture({ shaderPrepTool(), "caps", rocknixSystem }));
-			std::string modes, ln;
-			std::getline(caps, modes); std::getline(caps, ln); std::getline(caps, pgSpHelp);
-			modes = modes.substr(0, modes.find(' '));
-			if ((modes + ",").find("now,") != std::string::npos && !pgSpHelp.empty()) { pgRows.push_back(PG_SHADERS_NOW); pgSpPoll(now); }
-			else pgSpHelp.clear();
+			std::string modes, optionHelp;
+			std::getline(caps, modes);
+			if (modes.compare(0, modes.find(' '), "before,now") == 0 && std::getline(caps, optionHelp) && std::getline(caps, pgSpHelp) && !pgSpHelp.empty())
+			{
+				pgRows.push_back(PG_SHADERS_NOW);
+				pgSpPoll(now, true);	// (the line as it is now; then only while its work goes on)
+			}
 		}
 		pgPerf = 0;
 		{
@@ -7585,15 +7580,19 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	}
 
 	// ---- Compile shaders now (shader-prep's state line: "<state> <done> <total> <seconds> <system> <rom file>")
-	bool Settings::pgSpPoll(double t)
+	std::string Settings::shaderPrepTool()
 	{
-		if (pgSpHelp.empty() || t < pgSpAt) return false;
+		const char* o = getenv("BANANA_SHADER_PREP");	// (the tests' stand-in)
+		return o && *o ? o : libexecTool("shader-prep");
+	}
+
+	bool Settings::pgSpPoll(double t, bool now)
+	{
+		if (pgSpHelp.empty() || t < pgSpAt || !(now || pgSpRunning() || t < pgSpKick)) return false;
 		pgSpAt = t + 500;
-		std::string ln;
-		{ std::ifstream f(runDir + "/shader-prep.state"); std::getline(f, ln); }
+		const std::string ln = readLine(runDir + "/shader-prep.state");
 		// (its work going on: the pid file's process alive - a line left "running" by one killed outright isn't)
-		int pid = 0;
-		{ std::ifstream f(runDir + "/shader-prep.pid"); f >> pid; }
+		const int pid = atoi(readLine(runDir + "/shader-prep.pid").c_str());
 		const bool alive = pid > 0 && kill(pid, 0) == 0;
 		if (ln == pgSpLine && alive == pgSpAlive) return false;
 		pgSpLine = ln; pgSpAlive = alive;
@@ -7618,7 +7617,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		long done = 0, total = 0, secs = 0;
 		in >> st >> done >> total >> secs;
 		const std::string pct = total > 0 ? std::to_string(std::min(100L, done * 100 / total)) + " %" : "";
-		if (st == "running" && pgSpAlive) return pct.empty() ? "Compiling..." : "Compiling: " + pct;
+		if (pgSpRunning()) return pct.empty() ? "Compiling..." : "Compiling: " + pct;
 		if (st == "running") st = "stopped";	// (its process is gone)
 		if (st == "done") return "Done in " + std::to_string(secs) + " s";
 		if (st == "uptodate") return "Up to date";

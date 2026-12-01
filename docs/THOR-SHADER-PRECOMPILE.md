@@ -64,7 +64,9 @@ Flycast, Azahar, ROCKNIX `next`), and from Valve's linuxarm64 Steam client manif
   ROCKNIX commit 6f43cbe5cc, 2026-05-22, gives no reason). Without it Steam records and downloads nothing, so there is
   nothing to replay. `start_steam_nested.sh` leaves `-noshaders` out when the option is on for the game being started,
   or for Steam as a whole (the For row, "Every game of its system"). Started from Apps > Steam with no game, Steam
-  follows the Steam system's setting.
+  follows the Steam system's setting. So Compile shaders now finds something only for a game Steam has run with the
+  option on (or that Steam downloaded pipelines for while its shader manager was on). Recording without the slower
+  start would need a separate Steam setting; left out until the device shows the option helps at all.
 
 ## Device checklist (the owner's Thor)
 

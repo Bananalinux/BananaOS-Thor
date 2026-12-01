@@ -35,6 +35,7 @@
 # ROCKNIX_ES_FEATURES_EXTRA, BANANA_SHADER_PREP)
 import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -384,7 +385,6 @@ SHADER_PREP = os.environ.get('BANANA_SHADER_PREP') or os.path.join(os.path.dirna
 def shader_prep(system, emu, core):
     """"Compile shaders before start" for this system's emulator and core, as shader-prep caps says it: {key, on, off,
     default ('on'/'off'), help}, or None where there's no real way to do it"""
-    import subprocess
     try:
         r = subprocess.run([SHADER_PREP, 'caps', system, emu, core], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
@@ -392,13 +392,9 @@ def shader_prep(system, emu, core):
     out = r.stdout.splitlines()
     if r.returncode != 0 or len(out) < 2:
         return None
-    w = out[0].split()
-    if not w or 'before' not in w[0].split(','):
+    sp = dict(x.split('=', 1) for x in out[0].split()[1:] if '=' in x)
+    if not all(sp.get(k) for k in ('key', 'on', 'off', 'default')) or not re.match(NAME, sp['key']):
         return None
-    sp = dict(x.split('=', 1) for x in w[1:] if '=' in x)
-    if not all(sp.get(k) for k in ('key', 'on', 'off')) or not re.match(NAME, sp['key']):
-        return None
-    sp['default'] = 'on' if sp.get('default') == 'on' else 'off'
     sp['help'] = out[1]
     return sp
 

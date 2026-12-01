@@ -33,7 +33,7 @@ row() { "$O" rows "$1" "$2" | grep "	Compile shaders before start	"; }
 # Steam: off by default, its help says what it does there
 r=$(row steam "Peel Quest.desktop")
 [ "$(echo "$r" | cut -f1,4,5,6,7,8,9)" = "prepare_shaders_before_start		As the system's (Off)	Off	off	On	on" ] || bad "Steam's game row: $r"
-echo "$r" | cut -f3 | grep -q "Steam has recorded" || bad "Steam's row help: $(echo "$r" | cut -f3)"
+echo "$r" | cut -f3 | grep -q "Steam records the shaders" || bad "Steam's row help: $(echo "$r" | cut -f3)"
 [ "$(row steam - | cut -f5)" = "Default (Off)" ] || bad "Steam's system row: $(row steam -)"
 # Dolphin: ROCKNIX's shader_precompile, true/false, on by default (its GFX.ini for this handheld)
 r=$(row gamecube "Zelda.iso")

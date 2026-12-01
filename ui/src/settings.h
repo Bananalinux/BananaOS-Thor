@@ -715,7 +715,8 @@ namespace banana
 		bool pgSpMine() const;		// the state line is this game's
 		bool pgSpRunning() const;	// ... and its work is going on
 		std::string pgSpValue() const;
-		bool pgSpPoll(double t);	// the state line read again (at most twice a second): true when it changed
+		bool pgSpPoll(double t, bool now = false);	// the state line read again (twice a second while its work goes on, or now): true when it changed
+		static std::string shaderPrepTool();	// usr/libexec/banana/shader-prep (BANANA_SHADER_PREP: the tests' stand-in)
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
 		// or (the For row) every game of its system; at is the choice shown, 0 the next level's ("As the system's")

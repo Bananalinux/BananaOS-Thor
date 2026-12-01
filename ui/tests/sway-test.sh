@@ -94,5 +94,28 @@ if [ $fail = 0 ]; then
         [ "$(px "$OUT/$1.png" $2 $3)" != "srgb(0,0,0)" ] || { echo "FAIL sway test: $1 is black at $2,$3 (the setup not filling it)"; fail=1; }
     done
 fi
+# the touches: outputs not turned, nothing turned; the AYN Thor's outputs as ROCKNIX's sway has them (its panels' own
+# modes, 1080x1920 and 1080x1240, both at "transform 90", BANANA_TOUCH_OUTPUT_TURN=1 as start_banana.sh sets it on the
+# Thor): both screens' touches turned by transform 90, as wlroots turns a touchscreen mapped to them (guide 07)
+grep -q "touches turned" "$OUT/sway-banana-ui.log" && { echo "FAIL sway test: touches turned on outputs that aren't ($(grep -m1 'touches turned' "$OUT/sway-banana-ui.log"))"; fail=1; }
+RT=$(mktemp -d); chmod 700 "$RT"; D=$RT/data; cp -r "$FX/data" "$D"; echo "setup 2" > "$D/setup-done"
+printf 'output HEADLESS-1 mode 1080x1920 position 0 0 transform 90\noutput HEADLESS-2 mode 1080x1240 position 340 1080 transform 90\ndefault_border none\n' > "$RT/sway.cfg"
+env -u SWAYSOCK -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$RT sway -c "$RT/sway.cfg" > "$OUT/sway-turned.log" 2>&1 &
+SWAY=$!
+i=0; while [ -z "$(ls "$RT" 2>/dev/null | grep '^wayland-[0-9]*$')" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+XDG_RUNTIME_DIR=$RT WAYLAND_DISPLAY=$(ls "$RT" | grep '^wayland-[0-9]*$' | head -n 1) SWAYSOCK=$(ls "$RT"/sway-ipc.* 2>/dev/null | head -n 1) \
+BANANA_TOUCH_OUTPUT_TURN=1 BANANA_TOP=HEADLESS-1 SDL_VIDEODRIVER=wayland "$HERE/banana-ui" --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" \
+    --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" \
+    --data "$D" > "$OUT/sway-turned-banana-ui.log" 2>&1 &
+UI=$!
+i=0; while ! grep -q 'staged in each' "$OUT/sway-turned-banana-ui.log" 2>/dev/null && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
+kill $UI 2>/dev/null; sleep 0.5; kill $SWAY 2>/dev/null; wait 2>/dev/null
+rm -rf "$RT"
+for s in 0 1; do
+    grep -q "screen $s's touches turned as the output's transform 1 " "$OUT/sway-turned-banana-ui.log" ||
+        { echo "FAIL sway test: the Thor's turned outputs: screen $s's touches not turned by transform 90 ($(grep -m2 'display (SDL' "$OUT/sway-turned-banana-ui.log" | tr '\n' ' '))"; fail=1; }
+done
+grep -q 'screens 1920x1080 and 1240x1080' "$OUT/sway-turned-banana-ui.log" ||
+    { echo "FAIL sway test: the Thor's turned outputs aren't 1920x1080 and 1240x1080 upright"; fail=1; }
 [ $fail = 0 ] && echo "sway test: both screens on their outputs, filled ($OUT/sway-top.png, $OUT/sway-bottom.png); the first boot's arrival and setup ($OUT/sway-first-*.png)"
 exit $fail

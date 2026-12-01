@@ -1,7 +1,9 @@
 #include "input.h"
+#include "panelfit.h"
 #include <algorithm>
 #include <cstdlib>
 #include <climits>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
@@ -199,8 +201,14 @@ namespace banana
 			if (fd >= 0)
 			{
 				Dev dv; dv.fd = fd; dv.node = fifo; dv.shared = true;
-				// (BANANA_INPUT_FIFO_TOUCH: a type-B touchscreen instead, its range the panel's: input-test's two thumbs)
-				if (getenv("BANANA_INPUT_FIFO_TOUCH")) { dv.touch = dv.mt = true; dv.maxX = pw - 1; dv.maxY = ph - 1; }
+				// (BANANA_INPUT_FIFO_TOUCH: a type-B touchscreen instead, its range the panel's: input-test's two thumbs;
+				// "<maxX>x<maxY>": a real one's range, the AYN Thor's bottom 1239x1079 - the headless evtouch)
+				if (const char* ft = getenv("BANANA_INPUT_FIFO_TOUCH"))
+				{
+					dv.touch = dv.mt = true; dv.maxX = pw - 1; dv.maxY = ph - 1;
+					int mx = 0, my = 0;
+					if (sscanf(ft, "%dx%d", &mx, &my) == 2 && mx > 0 && my > 0) { dv.maxX = mx; dv.maxY = my; }
+				}
 				devs.push_back(dv);
 			}
 		}
@@ -465,8 +473,10 @@ namespace banana
 						{
 							PadView& pv = inputPad();
 							pv.touch[dv->screen].down = dv->down;
-							pv.touch[dv->screen].x = dv->maxX > dv->minX ? (float)(dv->x - dv->minX) / (dv->maxX - dv->minX) : 0;
-							pv.touch[dv->screen].y = dv->maxY > dv->minY ? (float)(dv->y - dv->minY) / (dv->maxY - dv->minY) : 0;
+							float fx = dv->maxX > dv->minX ? (float)(dv->x - dv->minX) / (dv->maxX - dv->minX) : 0;
+							float fy = dv->maxY > dv->minY ? (float)(dv->y - dv->minY) / (dv->maxY - dv->minY) : 0;
+							if (touchTurn[dv->screen] > 0) outputTouch(touchTurn[dv->screen], fx, fy);
+							pv.touch[dv->screen].x = fx; pv.touch[dv->screen].y = fy;
 							pv.serial++;
 						}
 						InputEvent o;

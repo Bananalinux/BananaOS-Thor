@@ -150,6 +150,9 @@ namespace banana
 		// fraction of its touchscreen's range and whether that range is wider than tall, to the canvas; false in the
 		// bars around the picture. Unset: the touchscreen spans the canvas (the RG DS)
 		void mapTouch(std::function<bool(int, float, float, bool, float&, float&)> toCanvas) { touchToCanvas = std::move(toCanvas); }
+		// a compositor's turn of screen s's touches (panelfit.h's touchTurn): the Controls test page's dot (PadView) is
+		// put where the finger is on the screen, as the menu's touches are
+		void turnTouch(int s, int transform) { if (s == 0 || s == 1) touchTurn[s] = transform; }
 		// the buttons and touchscreens the menu's alone (EVIOCGRAB) while it is up over a stopped game: the game has the
 		// same devices open, and what is pressed in the menu would wait there for it. Not a device with the power or a
 		// volume key or a switch (the lid): bananad reads those too, and a grab would take them from it. A device with
@@ -188,6 +191,7 @@ namespace banana
 		std::vector<Dev> devs;
 		int pw = 640, ph = 480;
 		std::function<bool(int, float, float, bool, float&, float&)> touchToCanvas;
+		int touchTurn[2] = { 0, 0 };
 		int watch = -1;
 		bool rescan = false, grabbed = false;
 	};

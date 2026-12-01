@@ -29,6 +29,12 @@ namespace banana
 		// (turned with it); one whose range has the upright shape (the device tree's touchscreen-swapped-x-y and
 		// -inverted-x/y already turned it) reports the upright picture's
 		bool touchToCanvas(float nx, float ny, bool wide, float& lx, float& ly) const;
+		// a compositor's turn of the touches on this panel (wl_output's transform, 0..7: outputTouch), applied to a touch
+		// first. Under sway (ROCKNIX on the AYN Thor) a touchscreen mapped to an output has its points turned by the
+		// output's transform before any client sees them (wlroots' wlr_cursor), so its evdev numbers are in the frame of
+		// the panel before that turn, whatever the shape of their range; the menu reads the same evdev numbers and turns
+		// them the same way. 0 (KMS, an output not turned): none
+		int touchTurn = 0;
 		// the canvas's rectangle d drawn into the panel's buffer (rows of pitch bytes, XRGB8888)
 		void blit(const uint32_t* canvas, uint8_t* dst, uint32_t pitch, const Damage& d) const;
 
@@ -48,6 +54,16 @@ namespace banana
 	// the canvas for two panels: their common size when they have one (and are upright), else 4:3 fitted to the top
 	// panel upright, height first (the Thor's 1920x1080 top: 1440x1080). BANANA_CANVAS=WxH overrides.
 	void canvasFor(int w0, int h0, int rot0, int w1, int h1, int rot1, int& lw, int& lh);
+	// an output's transform as sway names it (get_outputs' "transform": "normal", "90", "180", "270", "flipped",
+	// "flipped-90", "flipped-180", "flipped-270") as wl_output's number (0..7); -1 for none of those
+	int outputTransform(const char* name);
+	// wlroots' turn of a touch on a touchscreen mapped to an output of that transform (wlr_cursor.c's
+	// apply_output_transform, the same table): (nx, ny), the touch as fractions of the touchscreen's range, become the
+	// fractions of the output as it is shown. AYN Thor, DSI-1 at "90": (nx, ny) -> (1 - ny, nx)
+	void outputTouch(int transform, float& nx, float& ny);
+	// BANANA_TOUCH_TRANSFORM=<top>,<bottom> (sway's names; "-" or nothing: leave that screen's as it is; one name alone:
+	// both screens): the touches' turn set by hand, over what the compositor said
+	void touchTransforms(int t[2]);
 	// BANANA_PANEL_ROTATE=<top>,<bottom> (degrees clockwise; the board's profile sets it: /etc/banana/hw.conf)
 	void panelRotations(int& top, int& bottom);
 }

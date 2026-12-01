@@ -108,6 +108,9 @@ fi
 # Settings > System > Confirm button says (the right one, as on the RG DS, or the bottom one); while ROCKNIX's
 # InputPlumber merges the pad and the AYN key into its virtual pad, the menu reads that one only
 export BANANA_TOUCH=bottom_touchscreen
+# (on the Thor, ROCKNIX's sway maps each touchscreen to its output, both turned 90: wlroots turns their touches with
+# them, and the menu, reading the same evdev numbers, turns them the same way - kms_sdl.cpp)
+[ "${BOARD}" = thor ] && export BANANA_TOUCH_OUTPUT_TURN=1
 [ "$(conf confirm_button)" = bottom ] && export BANANA_CONFIRM=south
 # Settings > System > Controls' face buttons (A/B and X/Y swapped by an InputPlumber profile: handheld face-buttons)
 # put back at every start, InputPlumber forgetting a loaded profile when it restarts; at boot its composite device can

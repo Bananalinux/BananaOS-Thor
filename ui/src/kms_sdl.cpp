@@ -141,6 +141,35 @@ namespace banana
 		return v;
 	}
 
+	// the touches on each screen turned as sway turns them (panelfit.h's touchTurn). wlroots turns only a touchscreen
+	// mapped to an output, which sway's IPC doesn't say: BANANA_TOUCH_OUTPUT_TURN=1 says the board's are (start_banana.sh,
+	// on the AYN Thor: ROCKNIX's 111-sway-init maps top_touchscreen to DSI-2 and bottom_touchscreen to DSI-1, both at
+	// "transform 90"; the owner's Thor, 2026-12-01, every tap on the bottom screen landed a quarter turn away). Each
+	// screen's output by its sway name, active ones only. BANANA_TOUCH_TRANSFORM sets them by hand, over what sway says.
+	// Looked at again whenever a window's size changes (an output turned after the menu's start)
+	void Display::sdlTouchTurns()
+	{
+		int turn[2] = { 0, 0 };
+		const char* follow = getenv("BANANA_TOUCH_OUTPUT_TURN");
+		if (follow && *follow == '1')
+			if (JPtr outs = parseJson(swayAsk(SWAY_OUTPUTS, "")))
+				if (outs->isArr())
+					for (int s = 0; s < 2; s++)
+						for (const JPtr& o : outs->arr)
+							if (o->flag("active") && !sdlOut[s].empty() && o->str("name") == sdlOut[s])
+							{
+								turn[s] = std::max(0, outputTransform(o->str("transform").c_str()));
+								break;
+							}
+		touchTransforms(turn);
+		for (int s = 0; s < 2; s++)
+		{
+			if (turn[s] != p[s].fit.touchTurn)
+				fprintf(stderr, "banana-ui: display (SDL): screen %d's touches turned as the output's transform %d (wl_output)\n", s, turn[s]);
+			p[s].fit.touchTurn = turn[s];
+		}
+	}
+
 	bool Display::openSdl(const std::string& top, std::string& err)
 	{
 		// (the windows' pictures handed over in step with the outputs' refreshes - vsync on the renderer SDL puts behind
@@ -212,6 +241,7 @@ namespace banana
 		canvasFor(pw[0], ph[0], 0, pw[1], ph[1], 0, W, H);
 		screensFor(pw, ph);
 		for (int s = 0; s < 2; s++) p[s].fit.set(screenWidth(s), screenHeight(s), pw[s], ph[s], 0);
+		sdlTouchTurns();
 		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms, and a present's
 		// refresh ends at the top output's rate
 		// (with vsync the slowest output paces the presents - the bottom panel's 60 Hz on the Thor: the timer only keeps
@@ -462,6 +492,7 @@ namespace banana
 			{
 				// the compositor gave the window another size (an output's mode changed): fitted again, all of it drawn
 				p[s].fit.set(screenWidth(s), screenHeight(s), sf->w, sf->h, 0);
+				sdlTouchTurns();	// (an output turned after the menu's start: its touches turned with it from now on)
 				SDL_FillRect(sf, nullptr, 0);
 				d.x0 = d.y0 = 0; d.x1 = screenWidth(s); d.y1 = screenHeight(s);
 			}

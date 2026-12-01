@@ -10,6 +10,7 @@
 #include "ra_browse.h"
 #include "box3d.h"
 #include <unistd.h>
+#include <utility>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -574,10 +575,17 @@ namespace banana
 			}
 			else cues.emplace_back("insert", 560);
 			// the theme's own words for systems, by id: sys.<key> and item.<key>
+			bool builtinSaid = false;
 			if (const JVal* sd = doc->get("systems"))
 				for (auto& e : sd->obj)
 					if (e.second->isObj())
-						for (auto& kv : e.second->obj) { sysData[e.first][kv.first] = kv.second->isStr() ? kv.second->s : kv.second->isNum() ? std::to_string((long)kv.second->n) : std::string(); sysDataKeys.insert(kv.first); }
+						for (auto& kv : e.second->obj)
+						{
+							// (a name the menu itself gives, sys.year above all - the cards' table, systems.cfg's year= - is the
+							// menu's: the theme's own is not read, said once, not dropped unseen)
+							if (sysFieldIndex(kv.first) >= 0) { if (!std::exchange(builtinSaid, true)) err("systems." + e.first + "." + kv.first + ": not read (sys." + kv.first + " is the menu's" + (kv.first == "year" ? ": the systems' cards' years, systems.cfg)" : ")")); continue; }
+							sysData[e.first][kv.first] = kv.second->isStr() ? kv.second->s : kv.second->isNum() ? std::to_string((long)kv.second->n) : std::string(); sysDataKeys.insert(kv.first);
+						}
 			debug = doc->flag("debug");
 			screenStage = doc->str("stage", "canvas") == "screen";
 			const JVal* sc = doc->get("screens");
@@ -1455,7 +1463,7 @@ namespace banana
 		// below 100 px, so they don't read. By drawn size, in every theme and every place (a game list's badge, the
 		// "last played" box, a list row's icon): the owner, 2026-12-01
 		static constexpr int SMALL_CARD_PX = 100;
-		static std::string smallCard(const std::string& src)
+		static const std::string& smallCard(const std::string& src)
 		{
 			static const std::string dir = "/icons/sys/";
 			const size_t at = src.rfind(dir);
@@ -1466,7 +1474,7 @@ namespace banana
 			auto it = known.find(src);
 			if (it != known.end()) return it->second;
 			std::string small = src.substr(0, at + dir.size()) + "small/" + src.substr(at + dir.size());
-			return known[src] = std::ifstream(small) ? small : src;
+			return known.emplace(src, std::ifstream(small) ? small : src).first->second;	// (never erased: the reference lasts)
 		}
 
 		void drawImage(const Ctx& c, float x, float y, float w, float h, const Frame& f)
@@ -1512,7 +1520,13 @@ namespace banana
 			}
 			int iw = pxOf(w * s), ih = pxOf(h * s);
 			if (iw <= 0 || ih <= 0 || (size_t)iw * ih > 4096u * 4096u) return;	// (a picture bigger than that: as shape() refuses a box)
-			if (!box3d && std::min(iw, ih) < SMALL_CARD_PX) src = smallCard(src);
+			// (the size the picture is drawn at: the box's shorter side when it is fitted in, its longer one when it fills
+			// the box and is cut, "cover", or repeats, "tile")
+			if (!box3d)
+			{
+				const bool fills = fit == "cover" || fit == "coverTop" || fit == "tile";
+				if ((fills ? std::max(iw, ih) : std::min(iw, ih)) < SMALL_CARD_PX) src = smallCard(src);
+			}
 			float radius = fx.box.empty() ? (float)num(c, K("radius"), 0, std::min(w, h)) * f.k * s : 0;
 			if (fx.box.empty() && has(c, K("blur"))) fx.blur = floatIn(num(c, K("blur"), 0) * f.k * s, 0, 1024);
 			if (fx.box.empty() && has(c, K("saturate"))) fx.sat = floatIn(num(c, K("saturate"), 1), 0, 8);

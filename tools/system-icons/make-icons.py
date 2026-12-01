@@ -7,10 +7,13 @@ in ui/assets/rnds/icons/sys/, and ui/assets/rnds/systems.cfg gets its section of
 (each system keeps the accent colour its earlier line gave it). Run again after changing map.tsv or the set.
 
     python3 -I tools/system-icons/make-icons.py <the zip, or the folder it was unpacked into> [--preview <dir>]
-    python3 -I tools/system-icons/make-icons.py --cfg      # systems.cfg's section alone (years), without the set
+    python3 -I tools/system-icons/make-icons.py --cfg      # systems.cfg's section alone, without the set
+
+--cfg writes systems.cfg's section again from map.tsv as the cards already are (after tools/import-rnds.sh, or an
+accent changed above it); it refuses a changed year, which the cards print: that needs the whole run, with the set.
 
 Each card also gets its small variant, sys/small/<file>.png (the window and the picture, no words: banana-ui draws it
-wherever a card would be drawn under 64 px, where the words don't read), and its line in systems.cfg carries the
+wherever a card would be drawn under 100 px, where the words don't read), and its line in systems.cfg carries the
 system's year (year=NNNN: sys.year in the themes, the menu's one source of systems' years). --preview also writes, in
 <dir>: sheet.png (every card) and small-sheet.png (every small variant), for a look; they don't go into the build.
 
@@ -37,6 +40,8 @@ ICONS = os.path.join(ROOT, "ui/assets/rnds/icons")   # the menu's own pixel icon
 SYSTEMS = [os.path.join(ROOT, "system/rootfs/etc/banana/systems.conf"), os.path.join(ROOT, "buildroot/board/thor/systems.conf")]
 BEGIN = "# --- the systems' pictures (tools/system-icons/make-icons.py; libretro Systematic, CC BY 4.0) ---"
 END = "# --- end of the systems' pictures ---"
+# our section of systems.cfg, the lines between the two markers (group 1)
+SECTION = re.compile(r"\n?" + re.escape(BEGIN) + r"(.*?)" + re.escape(END) + r"\n?", re.S)
 SIZE = 256
 # changes made to a picture (CC BY: noted in THIRD_PARTY.md): the set's only DS device, "DS Decrypted", has a
 # padlock on its top screen - painted over with the screen's own grey (its screen at 256 px: 72,24 to 183,111)
@@ -255,13 +260,28 @@ def sheet(files, dest, tile, cols):
                     "-strip", dest], check=True)
 
 
+def cfg_years():
+    """each card's year as systems.cfg's section has it now, by its file ("" none): what the cards were made with"""
+    out = {}
+    if not os.path.isfile(CFG):
+        return out
+    with open(CFG, encoding="utf-8") as f:
+        text = f.read()
+    m = SECTION.search(text)
+    for line in (m.group(1).splitlines() if m else []):
+        c = re.match(r"\S+\s+sys/(\S+)\.png\s+#[0-9a-fA-F]{6}(?:\s+year=(\d{4}))?\s*$", line)
+        if c:
+            out[c.group(1)] = c.group(2) or ""
+    return out
+
+
 def write_cfg(rows):
     """systems.cfg's section of lines between BEGIN and END: each card's ids, its file, the accent the ids' earlier line
     gave them, and year=NNNN when map.tsv has one (the menu's one table of systems' years: sys.year in the themes)"""
     with open(CFG, encoding="utf-8") as f:
         text = f.read()
     acc = accents(text)
-    text = re.sub(r"\n?" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", text, flags=re.S)
+    text = SECTION.sub("\n", text)
     lines = [BEGIN,
              "# (after the lines above: a name listed twice keeps its last line. Systems the set has no picture for",
              "# keep the icon above; map.tsv says which)"]
@@ -279,8 +299,17 @@ def write_cfg(rows):
 def main():
     args = sys.argv[1:]
     if args == ["--cfg"]:
-        # (systems.cfg's section alone, from map.tsv: a year changed; the cards' PNGs need the set, so are left as they are)
-        write_cfg(read_map())
+        # (systems.cfg's section alone, from map.tsv; the cards' PNGs need the set, so are left as they are - and a year
+        # map.tsv changed since the cards were made would then disagree with the card that prints it)
+        rows = read_map()
+        was = cfg_years()
+        changed = [f"{r['file']} ({was[r['file']] or '-'} -> {r['year'] or '-'})" for r in rows
+                   if r["file"] in was and was[r["file"]] != r["year"]]
+        if changed:
+            print("map.tsv's years differ from the cards' (" + ", ".join(changed) + "): the cards print them, so make "
+                  "them again with the set (the whole run), not --cfg", file=sys.stderr)
+            return 1
+        write_cfg(rows)
         print("systems.cfg updated")
         return 0
     preview = None

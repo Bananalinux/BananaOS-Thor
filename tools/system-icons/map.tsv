@@ -7,7 +7,7 @@
 #   year   the system's first release anywhere (- : no year pill; left out rather than guessed)
 #          This is the menu's one table of systems' years: make-icons.py writes it into ui/assets/rnds/systems.cfg
 #          (year=NNNN), which banana-ui reads as sys.year for every theme (Thor OLED's top screen); no year here, none
-#          there. After changing only a year: python3 -I tools/system-icons/make-icons.py --cfg
+#          there. A changed year needs the cards made again (the whole run, with the set): the card prints it.
 #   [name  maker]   only for a card no systems.conf lists: the menu's own name and maker win where it lists one
 # tools/system-icons/make-icons.py makes the PNGs and the systems.cfg section from it.
 # Systems the menu lists with no picture in the set get a card with the menu's own pixel icon in its window (@...);

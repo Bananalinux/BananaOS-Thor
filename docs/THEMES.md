@@ -240,7 +240,7 @@ own hooks by system: `sys.<key>` and, in a list, `item.<key>` (`""` for a system
 names for its tab strip). `sys.year` is not one of them: it is the menu's one table of systems' years, the one the
 systems' cards print (`tools/system-icons/map.tsv`, written into `rnds/systems.cfg` as `year=NNNN` by
 `make-icons.py`), `""` for a system whose card has no year (Arcade, ScummVM, EasyRPG, CHIP-8) or that has no card; a
-`"year"` in a theme's `systems` is not read.
+`"year"` in a theme's `systems` is not read, nor any other name `sys.*` already has (a theme error says so).
 
 A system's card (`rnds/icons/sys/<file>.png`: its name, maker and year on it) drawn under 100 px on the screen is drawn
 as its small variant (`rnds/icons/sys/small/<file>.png`: the frame and the picture, no words, which don't read that

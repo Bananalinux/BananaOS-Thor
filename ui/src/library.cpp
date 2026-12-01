@@ -459,8 +459,9 @@ namespace banana
 			if (yr != std::string::npos && (yr == 0 || maker[yr - 1] == ' ' || maker[yr - 1] == '\t'))
 			{
 				size_t end = maker.find_first_of(" \t", yr);
-				look.year = maker.substr(yr + 5, end == std::string::npos ? std::string::npos : end - yr - 5);
-				maker = trim(maker.substr(0, yr) + (end == std::string::npos ? "" : maker.substr(end)));
+				if (end == std::string::npos) end = maker.size();
+				look.year = maker.substr(yr + 5, end - yr - 5);
+				maker = trim(maker.substr(0, yr) + maker.substr(end));
 			}
 			look.icon = icon == "-" ? "" : assets + "/icons/" + icon;
 			if (accent.size() == 7 && accent[0] == '#')

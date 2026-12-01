@@ -58,3 +58,4 @@ ui/tests/nds-romfile-test
 /ui/banana-sync
 /system/banana-thermald/banana-thermald
 /system/banana-netd/banana-netd
+/system/wowf-login/wowf-login

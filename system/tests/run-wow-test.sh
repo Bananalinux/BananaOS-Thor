@@ -117,9 +117,14 @@ python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' 
 grep 'Wow-ARM64.exe' "$T/log" | grep -q '\[DISPLAY=:0\]' || bad "arm64 run: not on X11: $(grep Wow "$T/log")"
 
 # ---- the Wine path is a setting: the patched tree (guide 00) in the runtime wins over GE's; the file; the entry ----
-PT=$T/mnt/wine-arm64; mkdir -p "$PT/bin"; cp "$GE/bin/wine" "$GE/bin/wineserver" "$PT/bin/"
+# (#8's tree as its checklist installs it: tar -C <runtime> gives <runtime>/wine-wow/files; DXVK still GE's)
+# bin/wine a link into lib/wine/aarch64-unix, as in #8's tree
+PT=$T/mnt/wine-wow/files; mkdir -p "$PT/bin" "$PT/lib/wine/aarch64-unix"; cp "$GE/bin/wine" "$PT/lib/wine/aarch64-unix/wine"
+ln -s ../lib/wine/aarch64-unix/wine "$PT/bin/wine"; cp "$GE/bin/wineserver" "$PT/bin/"
 : > "$T/log"; BANANA_T_QUICK=1 sh "$P" run "$W" >/dev/null 2>&1
 grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $PT/bin/wine " || bad "the patched tree in the runtime not taken: $(grep Wow "$T/log")"
+# (prefix-arm64 was made by GE's Wine: said, so the owner knows it is the one to reset if the client fails)
+grep -q "prefix-arm64 was made by $GE.*$PT" "$T/data/logs/pc-games.log" || bad "a prefix made by another Wine not said: $(grep -i prefix "$T/data/logs/pc-games.log")"
 # (its DXVK still GE's: the patched tree has none of its own)
 [ "$(cat "$T/mnt/prefix-arm64/drive_c/windows/system32/d3d11.dll")" = "arm64 d3d11" ] || bad "no DXVK with the patched tree"
 OT=$T/other; mkdir -p "$OT/bin" "$OT/lib/wine/dxvk/aarch64-windows"; cp "$GE/bin/wine" "$GE/bin/wineserver" "$OT/bin/"
@@ -131,10 +136,19 @@ grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $OT/bin/wine " || bad "/data/pc/a
 grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $GE/bin/wine " || bad "BANANA_PC_ARM64_WINE not taken"
 sh "$P" set "$W" wine "$PT"; : > "$T/log"; BANANA_T_QUICK=1 BANANA_PC_ARM64_WINE="$GE" sh "$P" run "$W" >/dev/null 2>&1
 grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $PT/bin/wine " || bad "the entry's own wine not taken"
-sh "$P" set "$W" wine; rm -f "$T/pc/arm64-wine"; rm -rf "$PT"
+sh "$P" set "$W" wine; rm -f "$T/pc/arm64-wine"
+# pc-games status names it (the owner's check: "with #8 installed, the wine-wow tree")
+sh "$P" status | grep -qx "arm64 wine: $PT" || bad "status doesn't name the patched tree: $(sh "$P" status | grep arm64)"
+# (without GE-Proton installed: the patched tree alone, DXVK named apart, and status saying which DXVK)
+BANANA_STEAM_HOME="$T/none" BANANA_PC_ARM64_DXVK="$GE/lib/wine/dxvk/aarch64-windows" sh "$P" check "$W" || bad "check refused with the patched tree in place"
+sh "$P" status | grep -q "^arm64 dxvk: $GE/lib/wine/dxvk/aarch64-windows$" || bad "status doesn't name the arm64 DXVK: $(sh "$P" status | grep arm64)"
+BANANA_STEAM_HOME="$T/none" sh "$P" check "$W" | grep -q BANANA_PC_ARM64_DXVK || bad "no DXVK: the refusal doesn't say how to name one"
+# a tree copied without its links (no usable bin/wine): said, not passed over in silence
+rm "$PT/bin/wine"; sh "$P" status 2>&1 | grep -q "wine-wow/files has no bin/wine" || bad "a wine-wow tree without bin/wine not said"
+rm -rf "$T/mnt/wine-wow"
 # no aarch64 Wine at all: said, not Box64's Wine tried
 : > "$T/log"; BANANA_T_QUICK=1 BANANA_STEAM_HOME="$T/none" sh "$P" run "$W" > "$T/out" 2>&1 && bad "ran with no aarch64 Wine"
-grep -q 'aarch64 Wine' "$T/out" || bad "no aarch64 Wine: the message: $(cat "$T/out")"
+grep -q 'aarch64 Wine' "$T/out" && grep -q 'wine-wow' "$T/out" || bad "no aarch64 Wine: the message (naming wine-wow): $(cat "$T/out")"
 grep -q 'BOX64' "$T/log" && bad "no aarch64 Wine: Box64 tried"
 
 # ---- Steam's gamescope running: refused ----

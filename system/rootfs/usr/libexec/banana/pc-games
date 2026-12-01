@@ -57,9 +57,12 @@
 #
 # The arm64 mode: Wine is an aarch64 tree (bin/wine, lib/wine/aarch64-{unix,windows}), not fetched by setup. Which one:
 # the entry's "wine", else BANANA_PC_ARM64_WINE, else the path in /data/pc/arm64-wine (one line: the owner's setting),
-# else the patched tree dropped in the runtime as wine-arm64 (docs/cloud/00: the copied-syscall fix), else GE-Proton's
-# aarch64 build that Steam installs on ROCKNIX (Steam's compatibilitytools.d/GE-Proton*aarch64*/files, the newest by
-# name). DXVK from that tree's lib/wine/dxvk/aarch64-windows (else GE-Proton's; BANANA_PC_ARM64_DXVK names another)
+# else the patched tree unpacked in the runtime (<runtime>/wine-wow/files: guide 00's tarball, PR #8's tools/wow-wine,
+# the copied-syscall fix; <runtime> is /data/pc/runtime on ROCKNIX, the mounted pc.ext4 - /run/banana/pc - elsewhere),
+# else GE-Proton's aarch64 build that Steam installs on ROCKNIX (Steam's compatibilitytools.d/GE-Proton*aarch64*/files,
+# the newest by version). A prefix-arm64 made by another Wine is said in the log (GE's has ARM64EC and i386 parts, the
+# patched one neither): if the client then fails, remove <runtime>/prefix-arm64 and it is made again with this one.
+# DXVK from that tree's lib/wine/dxvk/aarch64-windows (else GE-Proton's; BANANA_PC_ARM64_DXVK names another)
 # into the prefix's system32, d3d11,dxgi=n,b. Its own prefix, prefix-arm64 beside the x86-64 one, made at its first run
 # with the same choices (X11 through Xwayland, the pads through SDL). The memory mode is "tight" unless the entry says.
 # Steam's gamescope (or Steam itself) running: refused - two big clients don't fit the Thor's 8 GB together.
@@ -140,9 +143,11 @@ STEAMH=${BANANA_STEAM_HOME:-/storage/.local/share/Steam}
 # (the newest by version: GE-Proton11-12 after 11-9, which plain name order puts last)
 ge_tree() { for d in "$STEAMH"/compatibilitytools.d/GE-Proton*aarch64*/files; do [ -x "$d/bin/wine" ] && echo "$d"; done | sort -V | tail -n 1; }
 a64_wine() {
-    for d in "$1" "$BANANA_PC_ARM64_WINE" "$(head -n 1 "$PC/arm64-wine" 2>/dev/null | tr -d '\r')" "$MNT/wine-arm64"; do
+    for d in "$1" "$BANANA_PC_ARM64_WINE" "$(head -n 1 "$PC/arm64-wine" 2>/dev/null | tr -d '\r')" "$MNT/wine-wow/files"; do
         [ -n "$d" ] && [ -x "$d/bin/wine" ] && { echo "$d"; return 0; }
     done
+    # (the patched tree there but no wine to run: copied without its links - bin/wine is one - said, not passed over)
+    [ -d "$MNT/wine-wow/files" ] && echo "pc-games: $MNT/wine-wow/files has no bin/wine (copied without its links?): not used" >&2
     ge_tree
 }
 a64_dxvk() {
@@ -217,14 +222,14 @@ a64_env() {
 # a64_tree <file.pc>: the entry's aarch64 Wine in use (AW, w/wsrv on it), or why not in WHY
 a64_tree() {
     AW=$(a64_wine "$(val wine "$1")")
-    [ -n "$AW" ] || { WHY="no aarch64 Wine for $(basename "$1" .pc): install GE-Proton (aarch64) in Steam, or put the tree's path in $PC/arm64-wine"; return 1; }
+    [ -n "$AW" ] || { WHY="no aarch64 Wine for $(basename "$1" .pc): unpack the patched one as $MNT/wine-wow/files, install GE-Proton (aarch64) in Steam, or put a tree's path in $PC/arm64-wine"; return 1; }
     WB=$AW BX=
 }
 # a64_find <file.pc>: all the arm64 mode needs to run that entry now (Steam not running, AW, DX), or why not in WHY
 a64_find() {
     st=$(steam_up) && { WHY="Steam is running ($st): close Steam first - it and this game don't fit in memory together"; return 1; }
     a64_tree "$1" || return 1
-    DX=$(a64_dxvk "$AW") || { WHY="no aarch64 DXVK (lib/wine/dxvk/aarch64-windows) in $AW or GE-Proton's tree"; return 1; }
+    DX=$(a64_dxvk "$AW") || { WHY="no aarch64 DXVK (lib/wine/dxvk/aarch64-windows) in $AW or GE-Proton's tree: install GE-Proton (aarch64) in Steam, or name one with BANANA_PC_ARM64_DXVK"; return 1; }
 }
 # arm64 <file.pc>: the mode set up for that entry (its Wine found, its prefix made, DXVK in it), or why not
 arm64() {
@@ -238,6 +243,13 @@ arm64() {
         [ -f "$WINEPREFIX/system.reg" ] || die "Wine didn't make prefix-arm64 (see $LOG)"
         w reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland,x11 /f >> "$LOG" 2>&1
         ln -sfn "$ROMS" "$WINEPREFIX/dosdevices/d:"
+        echo "$AW" > "$WINEPREFIX/.banana-wine"
+    fi
+    # (made by another Wine - GE's, before the patched one was unpacked: said once, the prefix kept)
+    pw=$(cat "$WINEPREFIX/.banana-wine" 2>/dev/null)
+    if [ -n "$pw" ] && [ "$pw" != "$AW" ]; then
+        say "prefix-arm64 was made by $pw, now run by $AW: if the client fails (c0000135), remove $WINEPREFIX and it is made again"
+        echo "$AW" > "$WINEPREFIX/.banana-wine"
     fi
     pads_sdl
     # (copied when the DXVK in use or its files changed - its folder and listing kept in the prefix - not read and
@@ -320,7 +332,9 @@ status)
     echo "wine: $([ -x "$WINE/bin/wine" ] && echo "$WINE_VER" || echo none)"
     echo "dxvk: $([ -d "$MNT/dxvk-$DXVK_VER" ] && echo "$DXVK_VER" || echo none)"
     echo "vkd3d-proton: $([ -d "$MNT/vkd3d-proton-$VKD3D_VER" ] && echo "$VKD3D_VER" || echo none)"
-    echo "arm64 wine: $(a64_wine "" || echo none)"
+    aw=$(a64_wine "")
+    echo "arm64 wine: ${aw:-none}"
+    echo "arm64 dxvk: $(a64_dxvk "$aw" || echo none)"
     ;;
 setup)
     [ -x "$BOX64" ] || die "this image has no box64"

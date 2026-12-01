@@ -43,7 +43,8 @@
 #                                          first "full" document, in the world), and sent TERM, its whole group, when
 #                                          the client ends
 #   - the aarch64 Wine (docs/cloud/00): a setting of pc-games' arm64 mode (the entry's "wine", /data/pc/arm64-wine, or
-#     the patched tree dropped in the PC runtime as wine-arm64)
+#     the patched tree unpacked in the PC runtime - <runtime>/wine-wow/files, /data/pc/runtime on ROCKNIX - found by
+#     itself once there)
 # (host tests: BANANA_PC_GAMES for pc-games, BANANA_SWAY_PID for sway's pid, BANANA_WOW_FREE_FILE: a file holding the free space in MB,
 # BANANA_LIBEXEC, BANANA_PC, BANANA_PC_ROMS, BANANA_DATA, BANANA_RUN)
 F=$1

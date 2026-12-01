@@ -404,7 +404,7 @@ if command -v identify >/dev/null; then
     # the boot is the bunch (144 px, in the middle), BananaOS under it and the accent's line, on black
     [ "$(convert "$OUT/thor-oled-boot-top.png" -crop 144x144+888+382 -format '%[fx:maxima>0.5]' info: 2>/dev/null)" = 1 ] || { echo "FAIL thor-oled: no bunch in the boot"; fail=1; }
     [ "$(convert "$OUT/thor-oled-boot-top.png" -crop 400x60+760+580 -format '%[fx:maxima>0.5]' info: 2>/dev/null)" = 1 ] || { echo "FAIL thor-oled: no BananaOS in the boot"; fail=1; }
-    convert "$OUT/thor-oled-home-bot.png" -format '%[fx:int(255*p{620,690}.r)] %[fx:int(255*p{620,690}.g)] %[fx:int(255*p{620,690}.b)]' info: 2>/dev/null |
+    convert "$OUT/thor-oled-home-bot.png" -format '%[fx:int(255*p{520,690}.r)] %[fx:int(255*p{520,690}.g)] %[fx:int(255*p{520,690}.b)]' info: 2>/dev/null |
         awk '{ exit !($1 > 150 && $2 > 100 && $3 < 80) }' || { echo "FAIL thor-oled: no accent plate under the selected system"; fail=1; }
     # the game panel is the design's grid (six tiles of 320 px in two rows, black between them), Quit under a finger the
     # danger's red; the Theme row's page has the small preview (its plate in the accent) right of the help
@@ -433,8 +433,8 @@ thorVariant() {	# <stem> <name> <awk test on the plate's r g b>
     grep -q "\"name\": \"$2\"" "$HERE/../system/rootfs/usr/share/banana/themes/$1.json" || { echo "FAIL $1: its name isn't $2"; fail=1; }
     if command -v convert >/dev/null 2>&1; then
         [ "$(convert "$OUT/$1-home-top.png" -format "%[pixel:p{1915,1076}]" info: 2>/dev/null)" = "srgb(0,0,0)" ] || { echo "FAIL $1: the home's corner isn't true black"; fail=1; }
-        convert "$OUT/$1-home-bot.png" -format '%[fx:int(255*p{620,690}.r)] %[fx:int(255*p{620,690}.g)] %[fx:int(255*p{620,690}.b)]' info: 2>/dev/null |
-            awk "{ exit !($3) }" || { echo "FAIL $1: its plate under the selected system is $(convert "$OUT/$1-home-bot.png" -format '%[pixel:p{620,690}]' info: 2>/dev/null)"; fail=1; }
+        convert "$OUT/$1-home-bot.png" -format '%[fx:int(255*p{520,690}.r)] %[fx:int(255*p{520,690}.g)] %[fx:int(255*p{520,690}.b)]' info: 2>/dev/null |
+            awk "{ exit !($3) }" || { echo "FAIL $1: its plate under the selected system is $(convert "$OUT/$1-home-bot.png" -format '%[pixel:p{520,690}]' info: 2>/dev/null)"; fail=1; }
     fi
 }
 thorVariant thor-white "Thor White" '$1 > 215 && $2 > 215 && $3 > 210'

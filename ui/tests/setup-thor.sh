@@ -204,7 +204,9 @@ if command -v convert >/dev/null 2>&1; then
     convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
     convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
     ts_run fadewidth "lib gba 0; wait 3000; shot fw0; press right; wait 16; rawframe fw1 99; wait 33; rawframe fw2 99; wait 33; rawframe fw3 99; wait 400; shot fw4"
-    boxw() { convert "$OUT/thor-st-$1-top.png" -crop 760x760+100+120 +repage -colorspace HSL -channel B -separate +channel -threshold 55% -morphology Open Disk:4 -trim -format '%w' info: 2>/dev/null; }
+    # (the box: saturated and not dark - magenta and cyan are 50% lightness, so a lightness cut alone found only the
+    # spine's white title, which Creato's thinner letters no longer leave after the Open)
+    boxw() { convert "$OUT/thor-st-$1-top.png" -crop 760x760+100+120 +repage -colorspace HSL -separate -delete 0 \( -clone 0 -threshold 60% \) \( -clone 1 -threshold 30% \) -delete 0,1 -compose multiply -composite -morphology Open Disk:4 -trim -format '%w' info: 2>/dev/null; }
     w0=$(boxw fw0); w4=$(boxw fw4)
     for f in fw1 fw2 fw3; do
         w=$(boxw $f)

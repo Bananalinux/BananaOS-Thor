@@ -94,7 +94,7 @@ sed -i 's/^clock = 12h/clock = 24h/' "$UXFX/data/settings.conf"
 # no noise: the home bubble has no second line repeating the name ("Nintendo DS" / "Nintendo"), and no count under a
 # shelf of a few systems (the rail runs on under where "01 / 07" was)
 ux_run noise "home 0; wait 2400; shot ux-noise"
-ux_lt "$(ux_std "$OUT/$size-ux-noise-bot.png" 200 18 220 124)" 0.03 || { echo "FAIL $size: a second line under Nintendo DS"; fail=1; }
+ux_lt "$(ux_std "$OUT/$size-ux-noise-bot.png" 200 18 220 130)" 0.03 || { echo "FAIL $size: a second line under Nintendo DS"; fail=1; }
 ux_lt "$(ux_std "$OUT/$size-ux-noise-bot.png" 50 3 566 400)" 0.12 || { echo "FAIL $size: a count beside the home rail"; fail=1; }
 
 # Settings said on the home screen (START), and Power from the groups (Y): Sleep asks bananad with its file (and

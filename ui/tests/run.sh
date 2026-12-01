@@ -478,6 +478,23 @@ w1=$(cyanW "$OUT/peel-standin-first-top.png"); w9=$(cyanW "$OUT/peel-standin-res
 # (not there yet in the first frame - nothing made in time to stand in - is no resize: 0 passes)
 [ "${w9:-0}" -gt 100 ] && { [ "${w1:-0}" = 0 ] || { [ "$w1" -ge $(( w9 - 4 )) ] && [ "$w1" -le $(( w9 + 4 )) ]; }; } ||
     { echo "FAIL peel stand-in: the cover is $w1 px wide in the first frame, $w9 at rest"; fail=1; }
+# back from a game list to Peel's systems grid: the grid is at the system's row in the first frame, not eased down from
+# the top ("it should just immediately go to the console that the user was previously in": the owner's Thor, 2026-12-01)
+PB=$OUT/peel-back; rm -rf "$PB"; "$HERE/tests/fixture.sh" "$PB" >/dev/null; echo "setup 2" > "$PB/data/setup-done"
+[ ! -f "$PB/data/settings.conf" ] || sed -i '/^theme *=/d' "$PB/data/settings.conf"; echo "theme = user:peel" >> "$PB/data/settings.conf"
+# (more systems than the grid's three rows show, each with a game of its own extension)
+for sy in n64 psx megadrive c64 gbc nes zxspectrum gameandwatch pico-8; do
+    ext=$(awk -v s="[$sy]" '$0 == s { f = 1; next } /^\[/ { f = 0 } f && /^ext/ { print $3; exit }' "$HERE/../system/rootfs/etc/banana/systems.conf")
+    [ -n "$ext" ] && mkdir -p "$PB/roms/$sy" && : > "$PB/roms/$sy/Game.$ext"
+done
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/peel-back-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$PB/roms" --data "$PB/data" \
+    --script "home 0; wait 1500; frame; press down; press down; press down; press right; wait 800; frame; press a; wait 1200; frame; press b; rawframe first 99; wait 1000; shot rest" \
+    2> "$OUT/peel-back.log" || { echo "FAIL peel back: banana-ui exited $?"; fail=1; }
+grep -q 'press b: used, view 0 sys 13' "$OUT/peel-back.log" || { echo "FAIL peel back: not back on PICO-8 (sys 13, row 4): $(grep 'press [ab]' "$OUT/peel-back.log" | tail -2 | tr '\n' ' ')"; fail=1; }
+d=$(compare -metric AE "$OUT/peel-back-first-bot.png" "$OUT/peel-back-rest-bot.png" null: 2>&1 | cut -d' ' -f1)
+[ "${d%.*}" -lt 2000 ] 2>/dev/null || { echo "FAIL peel back: the systems grid moves after coming back ($d pixels differ from a second later)"; fail=1; }
 TX=$OUT/thor-extends; rm -rf "$TX"; mkdir -p "$TX"
 printf '{ "name": "Lost", "extends": "not-there", "colors": { "ink": "#ff0000" } }\n' > "$TX/lost.json"
 printf '{ "name": "Base", "base": "light", "colors": { "ink": "#112233", "muted": "#445566" } }\n' > "$TX/base.json"

@@ -2198,7 +2198,12 @@ namespace banana
 				if (lineOfCur < target) target = lineOfCur;
 				if (lineOfCur > target + visible - 1) target = lineOfCur - visible + 1;
 				double dt = st.set ? std::max(0.0, now - st.at) : 0;
-				if (!st.set) { st.set = true; st.v = target; }
+				// (not drawn for a while - the list of another view, come back to: back from a game list to the systems -
+				// it is where its selection is at once, not scrolled there from where it stood: "it should just
+				// immediately go to the console that the user was previously in", the owner's Thor, 2026-12-01)
+				// (and in a view's first frames - entered just now: the list made new there was first laid out from the top in
+				// the same frame, then eased down from it)
+				if (!st.set || dt > 250 || now - enteredAt < 40) { st.set = true; st.v = target; }
 				st.target = target;
 				st.at = now;
 				st.v += (st.target - st.v) * (rnds::reducedMotion ? 1 : 1 - std::exp(-dt / std::max(1.0, scrollMs)));

@@ -64,6 +64,7 @@
   | window 1920x1080
   ok   fullscreen window in sway: 1920x1080+0+0
 == output 1080x1920, transform changed live: 90 -> normal -> 90 (driver trace of a running process)
+  ok   running process saw the first output state: yes
   ok   after transform normal: driver's modes: 1080x1920* 
   ok   after transform 90: driver's modes: 1920x1080* 
 PASS

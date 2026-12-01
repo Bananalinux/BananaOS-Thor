@@ -1,6 +1,6 @@
-From 2431d7375ee5538da5f027a11fe432dee23da64b Mon Sep 17 00:00:00 2001
+From 8745829033f3826ef7a21da9dd4f1cb45727cefa Mon Sep 17 00:00:00 2001
 From: JorreFog <JorreFog@users.noreply.github.com>
-Date: Tue, 1 Dec 2026 22:29:31 +0000
+Date: Tue, 1 Dec 2026 22:51:12 +0000
 Subject: [PATCH] winewayland: Report output modes in the output's transformed
  orientation.
 
@@ -15,14 +15,16 @@ fullscreen windows did not cover the output.
 
 Keep track of the wl_output.geometry transform and swap the width and
 height of the modes when the transform rotates by 90 or 270 degrees,
-including the modes already known if the transform changes later.
+including the modes already known if the transform changes later. Without
+xdg_output, also keep the fallback logical size in sync with the current
+mode, so that it follows such a change.
 ---
- dlls/winewayland.drv/wayland_output.c | 63 +++++++++++++++++++++++++--
+ dlls/winewayland.drv/wayland_output.c | 70 +++++++++++++++++++++++++--
  dlls/winewayland.drv/waylanddrv.h     |  1 +
- 2 files changed, 61 insertions(+), 3 deletions(-)
+ 2 files changed, 66 insertions(+), 5 deletions(-)
 
 diff --git a/dlls/winewayland.drv/wayland_output.c b/dlls/winewayland.drv/wayland_output.c
-index f76881a..ad5ce8f 100644
+index f76881a..538ba9e 100644
 --- a/dlls/winewayland.drv/wayland_output.c
 +++ b/dlls/winewayland.drv/wayland_output.c
 @@ -39,6 +39,7 @@ static uint32_t next_output_id = 0;
@@ -33,7 +35,7 @@ index f76881a..ad5ce8f 100644
  
  /**********************************************************************
   *          Output handling
-@@ -128,6 +129,43 @@ static void wayland_output_mode_free_rb(struct rb_entry *entry, void *ctx)
+@@ -128,6 +129,44 @@ static void wayland_output_mode_free_rb(struct rb_entry *entry, void *ctx)
      free(RB_ENTRY_VALUE(entry, struct wayland_output_mode, entry));
  }
  
@@ -55,29 +57,30 @@ index f76881a..ad5ce8f 100644
 +    }
 +}
 +
-+/* Swap the width and height of all the modes of an output state. */
++/* Swap the width and height of all the modes of an output state. Swapping
++ * keeps distinct modes distinct, so the entries are moved to the new tree
++ * as they are, and the current mode stays the same entry. */
 +static void wayland_output_state_swap_modes(struct wayland_output_state *state)
 +{
-+    struct wayland_output_mode *mode, *current_mode = state->current_mode;
++    struct wayland_output_mode *mode, *next;
 +    struct rb_tree modes = state->modes;
 +
 +    rb_init(&state->modes, wayland_output_mode_cmp_rb);
-+    state->modes_count = 0;
-+    state->current_mode = NULL;
 +
-+    RB_FOR_EACH_ENTRY(mode, &modes, struct wayland_output_mode, entry)
++    RB_FOR_EACH_ENTRY_DESTRUCTOR(mode, next, &modes, struct wayland_output_mode, entry)
 +    {
-+        wayland_output_state_add_mode(state, mode->height, mode->width,
-+                                      mode->refresh, mode == current_mode);
-+    }
++        int32_t width = mode->width;
 +
-+    rb_destroy(&modes, wayland_output_mode_free_rb, NULL);
++        mode->width = mode->height;
++        mode->height = width;
++        rb_put(&state->modes, mode, &mode->entry);
++    }
 +}
 +
  static void wayland_output_done(struct wayland_output *output)
  {
      struct wayland_output_mode *mode;
-@@ -135,12 +173,26 @@ static void wayland_output_done(struct wayland_output *output)
+@@ -135,12 +174,26 @@ static void wayland_output_done(struct wayland_output *output)
      /* Update current state from pending state. */
      pthread_mutex_lock(&process_wayland.output_mutex);
  
@@ -105,7 +108,20 @@ index f76881a..ad5ce8f 100644
                                            mode == output->pending.current_mode);
          }
          rb_destroy(&output->pending.modes, wayland_output_mode_free_rb, NULL);
-@@ -179,9 +231,10 @@ static void wayland_output_done(struct wayland_output *output)
+@@ -169,8 +222,10 @@ static void wayland_output_done(struct wayland_output *output)
+ 
+     output->pending_flags = 0;
+ 
+-    /* Ensure the logical dimensions have sane values. */
+-    if ((!output->current.logical_w || !output->current.logical_h) &&
++    /* Ensure the logical dimensions have sane values. Without xdg_output,
++     * follow the current mode, which may change size or orientation. */
++    if ((!output->zxdg_output_v1 ||
++         !output->current.logical_w || !output->current.logical_h) &&
+         output->current.current_mode)
+     {
+         output->current.logical_w = output->current.current_mode->width;
+@@ -179,9 +234,10 @@ static void wayland_output_done(struct wayland_output *output)
  
      pthread_mutex_unlock(&process_wayland.output_mutex);
  
@@ -118,7 +134,7 @@ index f76881a..ad5ce8f 100644
  
      RB_FOR_EACH_ENTRY(mode, &output->current.modes, struct wayland_output_mode, entry)
      {
-@@ -200,6 +253,10 @@ static void output_handle_geometry(void *data, struct wl_output *wl_output,
+@@ -200,6 +256,10 @@ static void output_handle_geometry(void *data, struct wl_output *wl_output,
                                     const char *make, const char *model,
                                     int32_t output_transform)
  {

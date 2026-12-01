@@ -13,8 +13,17 @@
 # Exit status 0 = every case passes. Needs: sway, swaymsg, python3, a wine built with the Wayland driver.
 set -u
 
-WINE=$(readlink -f "$1")
+if [ $# -ne 2 ]; then echo "usage: $0 <wine> <modes.exe>" >&2; exit 2; fi
+WINE=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")   # not readlink -f: a build tree's ./wine is a symlink
 EXE=$(readlink -f "$2")
+# wineserver: $WINESERVER, else the build tree's server/wineserver, else the one next to an installed wine.
+if [ -z "${WINESERVER:-}" ]; then
+    for w in "$(dirname "$WINE")/server/wineserver" "$(dirname "$WINE")/wineserver" "${WINE}server"; do
+        [ -x "$w" ] && WINESERVER=$w && break
+    done
+fi
+if [ ! -x "${WINESERVER:-}" ]; then echo "no wineserver found next to $1; set WINESERVER" >&2; exit 2; fi
+export WINESERVER
 CASES=${CASES:-"normal:1920x1080 90:1080x1920 270:1080x1920 flipped-90:1080x1920 180:1920x1080"}
 
 # Wayland/sway socket paths must fit in sun_path, so keep the runtime dir short.
@@ -28,7 +37,7 @@ stop_sway() {
     sway_pid=
 }
 cleanup() {
-    "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null
+    "$WINESERVER" -k 2>/dev/null
     stop_sway
     rm -rf "$RT"
 }
@@ -44,6 +53,11 @@ start_sway() { # <transform> <mode>
         ls "$RT"/run/sway-ipc.*.sock >/dev/null 2>&1 && [ -S "$RT/run/wayland-1" ] && break
         sleep 0.1
     done
+    if ! kill -0 "$sway_pid" 2>/dev/null || ! [ -S "$RT/run/wayland-1" ]; then
+        echo "sway did not start (needs sway >= 1.9 with the headless backend):" >&2
+        cat "$RT/sway.log" >&2
+        exit 2
+    fi
     export XDG_RUNTIME_DIR="$RT/run" WAYLAND_DISPLAY=wayland-1
     SWAYSOCK=$(ls "$RT"/run/sway-ipc.*.sock); export SWAYSOCK
 }
@@ -56,7 +70,7 @@ check() { # <what> <got> <want>
 (unset WAYLAND_DISPLAY DISPLAY
  "$WINE" wineboot -i > "$RT/wineboot.log" 2>&1
  "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f > /dev/null 2>&1
- "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null)
+ "$WINESERVER" -k 2>/dev/null)
 mv "$WINEPREFIX" "$RT/pristine"
 
 for c in $CASES; do
@@ -91,7 +105,7 @@ walk(json.load(sys.stdin))')
     wait $fs_pid
     tr -d '\r' < "$RT/fs.out" | grep -v '^mode ' | sed 's/^/  | /'
     check "fullscreen window in sway" "$rect" "1920x1080+0+0"
-    "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null
+    "$WINESERVER" -k 2>/dev/null
     stop_sway
 done
 
@@ -106,10 +120,16 @@ if [ -z "${SKIP_LIVE:-}" ]; then
     rm -rf "$WINEPREFIX"; cp -a "$RT/pristine" "$WINEPREFIX"
     WINEDEBUG=+waylanddrv "$WINE" "$EXE" wait 30000 > /dev/null 2> "$RT/live.err" &
     keep_pid=$!
-    sleep 3
+    # The process must hold the first state before the turn, or it would read the new one from scratch and the
+    # swap of already known modes would go untested. Then wait for the done each turn brings.
+    dones() { grep -ac 'wayland_output_done name=' "$RT/live.err"; }
+    for _ in $(seq 100); do [ "$(dones)" -gt 0 ] && break; sleep 0.2; done
+    check "running process saw the first output state" "$([ "$(dones)" -gt 0 ] && echo yes)" yes
     for step in normal:1080x1920 90:1920x1080; do
+        n=$(dones)
         swaymsg output HEADLESS-1 transform "${step%%:*}" > /dev/null
-        sleep 2
+        for _ in $(seq 50); do [ "$(dones)" -gt "$n" ] && break; sleep 0.1; done
+        sleep 0.5   # the mode lines follow the name line
         # The driver's modes after its last done (sway offers one mode), '*' = current. Wine's desktop process
         # inherits stderr, so the trace lines are kept apart by their thread id prefix.
         got=$(awk '{ t = substr($1, 1, index($1, ":") - 1) }
@@ -119,7 +139,7 @@ if [ -z "${SKIP_LIVE:-}" ]; then
         check "after transform ${step%%:*}: driver's modes" "$got" "${step#*:}* "
     done
     kill $keep_pid 2>/dev/null; wait $keep_pid 2>/dev/null
-    "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null
+    "$WINESERVER" -k 2>/dev/null
     stop_sway
 fi
 

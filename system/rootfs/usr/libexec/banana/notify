@@ -34,4 +34,7 @@ n=$(ls "$D" 2>/dev/null | grep -c '\.n$')
 if [ "$n" -ge 50 ]; then ls "$D" | grep '\.n$' | sort | head -n $((n - 49)) | while read -r f; do rm -f "$D/$f"; done; fi
 f=$D/$(printf '%010d' "$now").$$.n
 printf 'time=%s\nicon=%s\ngame=%s\ntitle=%s\ntext=%s\n' "$now" "$icon" "$game" "$title" "$text" > "$f.tmp" && mv -f "$f.tmp" "$f" || { rm -f "$f.tmp"; exit 1; }
+# (from a game's own processes, BANANA_ROM in their environment: the menu says nothing more if the game then fails at
+# once, the launcher having said why; banana-ui removes the mark at each game's start)
+[ -z "$BANANA_ROM" ] || : > "$RUN/game-notified" 2>/dev/null
 exit 0

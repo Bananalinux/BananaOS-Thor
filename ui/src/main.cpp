@@ -77,6 +77,7 @@
 #include <future>
 #include <list>
 #include <sys/stat.h>
+#include <dirent.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -960,7 +961,33 @@ struct SystemNotice
 		}
 		return false;
 	}
+	// a game that ended by itself at once with an error: its launcher's exit status not 0 within GAME_FAIL_S seconds
+	// (no core, no emulator, a port script that fails, a missing BIOS...). The menu came back and said nothing; the
+	// reason was only in the log. Not a game the menu stopped (Quit game, the lock, the battery, another game picked:
+	// gameStoppedByMenu; emulators that catch TERM exit with codes of their own), nor one killed by a signal or ending
+	// with 143/130/137 from a launcher's trap, nor one whose launcher posted a notice of its own while it ran: notify
+	// called from the game's processes (BANANA_ROM in their environment) leaves <run>/game-notified, removed at each
+	// game's start (run-artemis's reasons say more). true when it is now showing
+	static constexpr long GAME_FAIL_S = 10;
+	bool gameFailed(const std::string& game, long secs, int status, bool stoppedByMenu, const std::string& run, double now)
+	{
+		if (stoppedByMenu || !WIFEXITED(status) || WEXITSTATUS(status) == 0 || secs >= GAME_FAIL_S) return false;
+		const int code = WEXITSTATUS(status);
+		if (code == 143 || code == 130 || code == 137) return false;	// (128 + TERM, INT, KILL: stopped, not failed)
+		if (access((run + "/game-notified").c_str(), F_OK) == 0) return false;
+		// ("%s" replaced here, not by printf: a translation is no format string)
+		std::string t = lang::tr("%s didn't start");
+		const size_t at = t.find("%s");
+		if (at != std::string::npos) t.replace(at, 2, game); else t = game + ": " + t;
+		title = t;
+		body = lang::tr("Its emulator stopped at once. Settings > System > Make a report keeps the reason for a bug report.");
+		sign = 2; accent = 0xff6b6b; until = now + 10000;
+		return true;
+	}
 };
+// the menu ended the game itself (Quit game, the lock, the battery running out, another game picked): its end isn't a
+// failed start whatever its exit status (SystemNotice::gameFailed)
+static bool gameStoppedByMenu = false;
 
 struct FetchNotice
 {
@@ -1757,6 +1784,15 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// after this command tells its outcome
 		else if (op == "filesdone") { for (int i = 0; i < 3000 && settings.filesWorking(); i++) usleep(10000); }
 		// fetchdone: banana-fetch's runner said a job finished (fetch.finished), as the device's loop hears of it
+		// gameended <seconds> <exit status> <game>: a game's end (not stopped by the menu) as the device loop takes it (a start that failed at once
+		// is said: SystemNotice::gameFailed); the notice then shows on the top screen
+		else if (op == "gameended")
+		{
+			long secs = 0; int code = 0; std::string g;
+			cs >> secs >> code; std::getline(cs >> std::ws, g);
+			if (sysNotice.gameFailed(g, secs, (code & 0xff) << 8, false, settings.runPath(), now)) logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str());
+			else logf("notice: none");
+		}
 		else if (op == "sysnotice") { if (sysNotice.check(o.data, settings.runPath(), now, true)) logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str()); else logf("notice: none"); }	// sysnotice: a rollback's or a PC game's memory, as the menu shows it
 		else if (op == "fetchdone") { if (fetchNotice.check(o.data, now)) { logf("notice: %s: %s", fetchNotice.title.c_str(), fetchNotice.body.c_str()); settings.offerSd2Roms(); } }
 		else if (op == "online") { cs >> lib.testOnline; be.invalidate(); }	// online <0|1>: Wi-Fi connected or not, from now on
@@ -1955,6 +1991,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// gameperf <system's perf, - for none> <rom file name>: the mode the game would start in (banana-perf's)
 		else if (op == "gameperf") { std::string sp, rom; cs >> sp; std::getline(cs >> std::ws, rom); logf("gameperf: %s %s", settings.playPerf(rom, sp == "-" ? "" : sp).c_str(), rom.c_str()); }
 		else if (op == "rows") { std::string sec; std::getline(cs >> std::ws, sec); logf("rows %s: %s", sec.c_str(), settings.sectionRows(sec).c_str()); }	// rows <section>: a page's rows
+		else if (op == "rowhelp") { settings.update(now); logf("rowhelp: %s", settings.rowHelp().c_str()); }	// rowhelp: the selected row's help
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
 		else if (op == "toaststate") { settings.update(now); logf("toaststate: %s", settings.sayState().c_str()); }	// the toast up (E9)
 		else if (op == "say")
@@ -2188,6 +2225,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			const rnds::GameInfo gi = lib.game(ui.gameIndex());
 			logf("gameinfo: %s | plays %s | last %s | time %s", gi.title.c_str(), gi.plays.c_str(), gi.last.c_str(), gi.time.c_str());
 		}
+		else if (op == "bsharename") logf("bsharename: %s", settings.bshareName().c_str());	// what Bshare's page calls the handheld
 		else if (op == "where") logf("where: view %d sys %d game %d", (int)ui.view(), ui.systemIndex(), ui.gameIndex());	// where the menu's selection is
 		// picked: the shown system's id and the picked game's file (the tests' check that a list kept its game)
 		else if (op == "picked")
@@ -4606,6 +4644,7 @@ int main(int argc, char** argv)
 		recordEvent("power", "battery empty: shutting down");
 		if (game > 0)
 		{
+			gameStoppedByMenu = true;
 			kill(-game, SIGTERM);
 			if (home.on && home.pid == game) gameFreeze(game, false);
 			for (int i = 0; i < 50; i++)
@@ -4767,6 +4806,7 @@ int main(int argc, char** argv)
 #ifdef __ANDROID__
 			if (pid > 0)	// (Android: the quick sheet over another app's game, no process of ours to end)
 #endif
+			gameStoppedByMenu = true;
 			kill(-pid, SIGTERM);
 			if (held) gameFreeze(pid, false);
 			logf("home: the stopped game ended (%s)", quit ? "the menu is closing" : "another game was picked");
@@ -4836,7 +4876,7 @@ int main(int argc, char** argv)
 			if (lockKillAt > 0 && nowMs() > lockKillAt) { kill(-pid, SIGKILL); lockKillAt = 0; logf("lock: the game didn't end on SIGTERM: killed"); }
 			{ std::lock_guard<std::mutex> l(worker.uiLock); lockAct = settingsView.gameSleepAction(!menuVt.empty() && activeVt() != menuVt); }
 			if (lockAct == 1) { homeMenu(pid, false); tap = HomeTap(); tap.codes = &homeCodes; continue; }
-			if (lockAct == 2) { gameFreeze(pid, true); kill(-pid, SIGTERM); gameFreeze(pid, false); lockKillAt = nowMs() + 3000; logf("lock: the game on %s ended", activeVt().c_str()); continue; }
+			if (lockAct == 2) { gameStoppedByMenu = true; gameFreeze(pid, true); kill(-pid, SIGTERM); gameFreeze(pid, false); lockKillAt = nowMs() + 3000; logf("lock: the game on %s ended", activeVt().c_str()); continue; }
 			if (int a = tap.take())
 			{
 				std::string owner;
@@ -5365,6 +5405,8 @@ int main(int argc, char** argv)
 		const char* PROGRESS = "/run/banana/ra-progress";	// "<unlocked> <total>", from the emulator (docs/EMULATORS.md)
 		unlink(PROGRESS);
 		double start = nowMs();
+		gameStoppedByMenu = false;	// (SystemNotice::gameFailed: a notice of the launcher's own, the menu's stop)
+		unlink((settingsView.runPath() + "/game-notified").c_str());
 		if (homeKey)
 		{
 			// the game's control group (gameFreeze): made here, thawed in case the last game ended frozen
@@ -5570,6 +5612,16 @@ int main(int argc, char** argv)
 			int achA = -1, achB = 0;
 			std::ifstream(PROGRESS) >> achA >> achB;
 			lib.recordPlay(at, secs, achA, achB);	// (a start that failed straight away isn't a play)
+		}
+		{
+			// (a game that ended at once with an error: said on the top screen, not just in the log)
+			std::string what = at >= 0 ? lib.gameAt(at).title : rom.substr(rom.rfind('/') + 1);
+			if (at < 0 && what.rfind('.') != std::string::npos && what.rfind('.') > 0) what.erase(what.rfind('.'));	// (the file's name without .nds)
+			if (sysNotice.gameFailed(what, secs, status, gameStoppedByMenu, settingsView.runPath(), nowMs()))
+			{
+				logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str());
+				recordEvent("notice", "%s", sysNotice.title.c_str());
+			}
 		}
 		ui->dataChanged();
 		if (at >= 0) ui->setLibrary(lib.currentShelf(), at);

@@ -186,6 +186,11 @@ def hidden(system):
     return {(e, c) for e, c, w in extra_lines(system) if w == 'hide'}
 
 
+def is_hidden(e, c, hide):
+    """a choice kept in the settings that the menu's list takes out (with no core named: any core of that emulator)"""
+    return (e, c) in hide or (not c and any(h == e for h, _ in hide))
+
+
 def system_emulators(system):
     """[(emulator, core, default?)] in es_systems.cfg's order, then the menu's own (extra_emulators)"""
     out = []
@@ -217,9 +222,14 @@ def default_pair(emus):
 
 def effective(lines, system, rom, emus):
     de, dc = default_pair(emus)
+    hide = hidden(system)
     for r in ([rom] if rom else []) + ['']:
         e, c = lookup(lines, scoped(system, r, 'emulator')), lookup(lines, scoped(system, r, 'core'))
         if e:
+            # (one the menu's list hides, set before it was hidden - a DS game set to DraStic: the next level's, as
+            # it starts; its options and the page's "As the system's" are that one's too)
+            if is_hidden(e, c, hide):
+                continue
             # (an emulator with no core named: its default core, else its first)
             return e, c or next((x[1] for x in sorted(emus, key=lambda x: not x[2]) if x[0] == e), '')
     return de, dc
@@ -320,6 +330,8 @@ def rows(system, rom):
     pairs = [(emu_name(e, c) + (' (default)' if d else ''), '%s/%s' % (e, c)) for e, c, d in emus]
     ce, cc = lookup(lines, scoped(system, rom, 'emulator')), lookup(lines, scoped(system, rom, 'core'))
     cur = '%s/%s' % (ce, cc or dc) if ce else ''
+    if ce and is_hidden(ce, cc, hidden(system)):
+        cur = ''    # (a hidden one kept from before: shown as what starts, the level above's; set again on a change)
     if rom:
         ue, uc = effective(lines, system, '', emus)
         inherit = 'As the system\'s (%s)' % emu_name(ue, uc)

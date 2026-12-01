@@ -244,8 +244,13 @@ namespace banana
 		{
 			std::string n = ui->dsName();
 			if (!n.empty()) return n;
-			std::string b = readAll("/etc/banana/board");
-			return b.compare(0, 9, "rgds-plus") == 0 || b.empty() ? "RG DS Plus" : "RG DS";
+			// (the name LocalSend's apps list, as banana-bshare's own answer gives it (bshare.cpp, me()): the page said
+			// "send to RG DS Plus" on the AYN Thor while the phone listed it as "AYN Thor"; BANANA_BOARD in the tests)
+			const char* tb = getenv("BANANA_BOARD");
+			std::string b = tb ? tb : readAll("/etc/banana/board");
+			while (!b.empty() && (b.back() == '\n' || b.back() == ' ')) b.pop_back();
+			if (b == "thor") return "AYN Thor";
+			return b.compare(0, 9, "rgds-plus") == 0 || b.empty() ? "RG DS Plus" : "RG DS";	// (the RG DS family as before: universal too)
 		}
 		std::string receivingMark() const { return bsRun() + "/bshare-receiving"; }
 
@@ -918,6 +923,13 @@ namespace banana
 		// the files looked at twice a second while the app is open: a request's countdown, a transfer's progress
 		int wake(double) const { return 500; }
 	};
+
+	// what Bshare's page calls this handheld (the DS name, else the model LocalSend's apps list)
+	std::string Settings::bshareName()
+	{
+		if (!bs) { bs = std::make_shared<Bshare>(); bs->ui = this; }
+		return bs->name();
+	}
 
 	void Settings::openBshare()
 	{

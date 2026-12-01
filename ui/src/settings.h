@@ -102,6 +102,8 @@ namespace banana
 			const std::string ask = actAsk >= 0 && actAsk < (int)items.size() ? " confirm=" + items[actAsk].key + (actYes ? ":do" : ":cancel") : "";
 			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind] + ask + choiceState();
 		}
+		// (the tests) the selected row's help, as the top screen shows it
+		std::string rowHelp() { return mOpen && !inGroups && sel >= 0 && sel < (int)items.size() ? helpOf(sel) : ""; }
 		// (the tests) a page's rows, "|" between them: each label, and its choices (an info row's text) after "="
 		std::string sectionRows(const std::string& section) const
 		{
@@ -166,6 +168,7 @@ namespace banana
 		// Bshare's helper serving (seen by LocalSend's apps, receiving): from the start while Receive is on
 		static void bshareServe(bool want);
 		bool bshareReceiving() const;
+		std::string bshareName();
 		bool isOpen() const { if (!mOpen && !lkHeld) lkSeen = false; return mOpen || lkHeld; }	// (stream D: a lock being asked keeps Settings up whatever closed it; a closing seen, for the child's gate)
 		void settle() { aPick = (float)sel; aTop = (float)top; aCol = (float)(gsel % 3); aRow = (float)(gsel / 3); }	// (a still picture: the glides at rest)
 		std::vector<std::string> deletedFiles;	// what the last Delete game removed (DELETED)
@@ -1478,6 +1481,7 @@ namespace banana
 		bool helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const;
 		void helpText(const std::string& t, float top, float bottom, const rnds::Color& c);
 		std::string helpOf(int item);
+		std::set<std::string> dsEmulators();
 		std::string gameHelpOf(int row);
 		void icon(const std::string& name, float x, float y, int scale);
 		void iconCentred(const std::string& name, float cx, float y, int scale);

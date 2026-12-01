@@ -876,10 +876,18 @@ namespace banana
 			// (the AYN Thor: BananaDS and ROCKNIX's DraStic; run-rocknix starts the one chosen here. Not ROCKNIX's
 			// standalone melonDS: starting it wedged the top panel, a kernel bug (QA 2026-11-14 #11). settings.conf's
 			// list hasn't got melonds, so a card that kept it is put back to the default, DraStic, at start)
-			add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
-				menu, "nds_emulator", { "BananaDS", "DraStic" }, { "bananads", "superdrastic" });
-			items.back().hints = { "Banana's own, built on melonDS: two screens, widescreen, the most accurate. Its own settings are on its page below.",
-				"ROCKNIX's DraStic: the fastest." };
+			// (only when both it names are there to choose: as ROCKNIX's frontend, the DS emulators rocknix-options
+			// offers, the game page's own list. The sideload's emulators-extra.conf hides all but BananaDS (owner, 2026-11-30), so the row offered
+			// DraStic, showed it by default, and every DS game started BananaDS all the same: UX-02. A card that kept
+			// DraStic in settings.conf starts BananaDS as before (run-rocknix, rocknix-options resolve))
+			const std::set<std::string> dsEmus = dsEmulators();
+			if (dsEmus.empty() || (dsEmus.count("bananads") && dsEmus.count("drastic")))
+			{
+				add(N, "nds", "Emulator", "Which emulator plays DS games. X on a game in the library picks one for that game alone.",
+					menu, "nds_emulator", { "BananaDS", "DraStic" }, { "bananads", "superdrastic" });
+				items.back().hints = { "Banana's own, built on melonDS: two screens, widescreen, the most accurate. Its own settings are on its page below.",
+					"ROCKNIX's DraStic: the fastest." };
+			}
 		}
 		else
 		{
@@ -1811,9 +1819,12 @@ namespace banana
 		if (statvfs("/data", &vf) == 0)
 			snprintf(space, sizeof space, "%.1f GB free of %.1f GB", vf.f_bavail * (double)vf.f_frsize / 1e9, vf.f_blocks * (double)vf.f_frsize / 1e9);
 		// Wi-Fi: the address, if there is one
-		wifiInfo = "Off";
+		// ("Off" exactly when the switch is off: with it on and no wlan0 seen, the help said "Wi-Fi: Off" over its own
+		// "Wi-Fi on" line, UX-MAP P-26; with it off and wlan0 down, "Not connected")
+		const bool wifiSwitchedOn = wifiOn();
+		wifiInfo = wifiSwitchedOn ? "Not connected" : "Off";
 		ip.clear();
-		std::string state = readLine("/sys/class/net/wlan0/operstate");
+		std::string state = wifiSwitchedOn ? readLine("/sys/class/net/wlan0/operstate") : "";	// (off: "Off", the link's state aside)
 		if (!state.empty())
 		{
 			wifiInfo = state == "up" ? "Connected" : "Not connected";
@@ -4014,6 +4025,7 @@ namespace banana
 			{
 				const Item* e = itemByKey("nds_emulator");
 				if (e && e->at < (int)e->values.size() && "nds_" + e->values[e->at] == it.key) v = "In use";
+				if (!e && it.key == "nds_bananads" && board_() == "thor" && dsEmulators().count("bananads")) v = "In use";	// (no Emulator row: BananaDS alone)
 			}
 			else if (it.kind == Item::PAGE && it.key == "network") { AsNamed named(*this, wstat.connected); v = wstat.connected ? fit(wstat.ssid, true, 19, 300) : (wifiOn() ? "Choose" : ""); nameValue = wstat.connected; }
 			else if (it.kind == Item::PAGE && it.key == "bt_devices") v = btRow();
@@ -7383,6 +7395,28 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		pgRows.insert(pgRows.begin() + (!pgRows.empty() && pgRows[0] == PG_ACH ? 1 : 0), rx.begin(), rx.end());	// (after Achievements)
 	}
 
+	// The DS emulators there are to choose from (their ROCKNIX names: bananads, drastic, ...): as ROCKNIX's frontend, the
+	// choices of the game page's Emulator row for the DS (rocknix-options rows nds -, after emulators-extra.conf's hidden
+	// ones; a "(not installed)" leftover in the settings isn't one), read once per start (an update that changes the list
+	// restarts the menu). Empty when it can't be told (BananaOS's own image: run-nds' two; no rocknix-options)
+	std::set<std::string> Settings::dsEmulators()
+	{
+		static bool read = false;
+		static std::set<std::string> emus;
+		if (read) return emus;
+		read = true;
+		if (!getenv("BANANA_ROCKNIX")) return emus;
+		for (const RxRow& r : rxRead("nds", "-"))
+			if (r.key == "emulator")
+				for (size_t i = 1; i < r.values.size() && i < r.names.size(); i++)	// ([0]: the "" default, not a choice)
+				{
+					const std::string& n = r.names[i];
+					if (n.size() >= 16 && n.compare(n.size() - 16, 16, " (not installed)") == 0) continue;
+					emus.insert(r.values[i].substr(0, r.values[i].find('/')));
+				}
+		return emus;
+	}
+
 	std::vector<Settings::RxRow> Settings::rxRead(const std::string& system, const std::string& rom)
 	{
 		std::vector<RxRow> rows;
@@ -8623,7 +8657,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			break;
 		case SL_RA:
 			status = raCheck ? "Checking " + ra + "..." : raKind == 1 ? "Logged in as " + ra : raKind == 2 ? "Not logged in" : raKind == 3 ? "No answer" : ra.empty() ? "Not logged in" : ra;
-			help = "Your retroachievements.org account: DraStic and RetroArch unlock achievements with it. The login is checked with the site. No account? Skip this: it can be added later.";
+			help = getenv("BANANA_ROCKNIX")	// (ROCKNIX's emulators and RetroArch log in with it: run-rocknix; no DraStic there, UX-02)
+				? "Your retroachievements.org account: the emulators unlock achievements with it. The login is checked with the site. No account? Skip this: it can be added later."
+				: "Your retroachievements.org account: DraStic and RetroArch unlock achievements with it. The login is checked with the site. No account? Skip this: it can be added later.";
 			break;
 		case SL_ART:
 			status = scrapeShort();

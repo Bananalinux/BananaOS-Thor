@@ -251,7 +251,7 @@ struct keyboard {
 	struct server *server;
 	struct wlr_keyboard *wlr_keyboard;
 	char ident[160];	// sway's "vendor:product:name" (the bridge's get_inputs)
-	struct wl_listener key, modifiers, destroy;
+	struct wl_listener key, modifiers, keymap, destroy;
 };
 
 struct device {	// a pointer or a touchscreen (the seat's capabilities count them; touchscreens are mapped)
@@ -1215,9 +1215,13 @@ static void new_output(struct wl_listener *l, void *data) {
 }
 
 /* ---- input ---- */
+static void seat_keyboard(struct server *s);
+static void update_caps(struct server *s);
+
 static void keyboard_key(struct wl_listener *l, void *data) {
 	struct keyboard *k = wl_container_of(l, k, key);
 	struct wlr_keyboard_key_event *ev = data;
+	if (!k->wlr_keyboard->keymap) return;	// (never the seat's keyboard without one: see seat_keyboard)
 	// (no key bindings: every key goes to the window)
 	wlr_seat_set_keyboard(k->server->seat, k->wlr_keyboard);
 	wlr_seat_keyboard_notify_key(k->server->seat, ev->time_msec, ev->keycode, ev->state);
@@ -1225,17 +1229,28 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 
 static void keyboard_modifiers(struct wl_listener *l, void *data) {
 	struct keyboard *k = wl_container_of(l, k, modifiers);
+	if (!k->wlr_keyboard->keymap) return;
 	wlr_seat_set_keyboard(k->server->seat, k->wlr_keyboard);
 	wlr_seat_keyboard_notify_modifiers(k->server->seat, &k->wlr_keyboard->modifiers);
 }
 
+// a virtual keyboard's keymap (the on-screen one sends its own after it is made): it can be the seat's keyboard now
+static void keyboard_keymap(struct wl_listener *l, void *data) {
+	struct keyboard *k = wl_container_of(l, k, keymap);
+	seat_keyboard(k->server);
+}
+
 static void keyboard_destroy(struct wl_listener *l, void *data) {
 	struct keyboard *k = wl_container_of(l, k, destroy);
+	struct server *s = k->server;
 	wl_list_remove(&k->link);
 	wl_list_remove(&k->key.link);
 	wl_list_remove(&k->modifiers.link);
+	wl_list_remove(&k->keymap.link);
 	wl_list_remove(&k->destroy.link);
+	if (wlr_seat_get_keyboard(s->seat) == k->wlr_keyboard) wlr_seat_set_keyboard(s->seat, NULL);
 	free(k);
+	seat_keyboard(s);	// (another one, or the keyboard capability withdrawn)
 }
 
 static void device_ident(struct wlr_input_device *dev, char *ident, size_t size);
@@ -1265,13 +1280,35 @@ static void add_keyboard(struct server *s, struct wlr_keyboard *kb, bool virtual
 	wl_signal_add(&kb->events.key, &k->key);
 	k->modifiers.notify = keyboard_modifiers;
 	wl_signal_add(&kb->events.modifiers, &k->modifiers);
+	k->keymap.notify = keyboard_keymap;
+	wl_signal_add(&kb->events.keymap, &k->keymap);
 	k->destroy.notify = keyboard_destroy;
 	wl_signal_add(&kb->base.events.destroy, &k->destroy);
-	wlr_seat_set_keyboard(s->seat, kb);
+	if (kb->keymap) wlr_seat_set_keyboard(s->seat, kb);
+	seat_keyboard(s);
+}
+
+/* The seat has a keyboard only while there is one with a keymap, and only then the keyboard capability: a client
+ * that binds wl_keyboard gets the keymap first (wlroots sends it at bind, and to every bound one when the seat's keyboard
+ * changes), and never an enter or modifiers without one. (With the capability and no keyboard, wlroots sends enter and
+ * modifiers with no keymap: SDL 2.30 crashes in xkb_state_update_mask. That was --ignore-input taking InputPlumber's
+ * keyboard on the ROCKNIX Thor with no other left, or a headless run.) A virtual keyboard (wvkbd) has none until its
+ * client sends it: it becomes the seat's keyboard then. */
+static void seat_keyboard(struct server *s) {
+	struct wlr_keyboard *cur = wlr_seat_get_keyboard(s->seat);
+	if (!cur || !cur->keymap) {
+		struct keyboard *k;
+		cur = NULL;
+		wl_list_for_each(k, &s->keyboards, link)	// (the newest first)
+			if (k->wlr_keyboard->keymap) { cur = k->wlr_keyboard; break; }
+		wlr_seat_set_keyboard(s->seat, cur);
+	}
+	update_caps(s);
 }
 
 static void update_caps(struct server *s) {
-	uint32_t caps = WL_SEAT_CAPABILITY_KEYBOARD;
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+	uint32_t caps = kb && kb->keymap ? WL_SEAT_CAPABILITY_KEYBOARD : 0;
 	if (s->npointers) caps |= WL_SEAT_CAPABILITY_POINTER;
 	if (s->ntouch) caps |= WL_SEAT_CAPABILITY_TOUCH;
 	wlr_seat_set_capabilities(s->seat, caps);

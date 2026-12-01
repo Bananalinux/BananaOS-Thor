@@ -9,8 +9,9 @@
 # compositor and the program is never started; --keyboard puts the on-screen keyboard (wvkbd, or a stand-in) on the
 # bottom output and its keys come as a virtual keyboard; --x11 gives the program Xwayland, X windows placed by the same
 # rule; a full-screen buffer goes to the output as it is (direct scan-out) where it is turned as the output is; the
-# compositor is gone after each run. Then the review's WL-06..09 (a killed run-wayland, a compositor that can't come up
-# and the fall-back to sway, the program's leftover helpers, the keyboard's exclusive zone) and session mode
+# compositor is gone after each run. Then the review's WL-06..10 (a killed run-wayland, a compositor that can't come up
+# and the fall-back to sway, the program's leftover helpers, the keyboard's exclusive zone, no keyboard
+# and one coming and going) and session mode
 # (--session: readiness, several clients, the title rule for "banana-ui bottom" and SDL's requested output, stacking
 # and focus hand-off with the menu, a game, the quick menu's sheet and the Thor button's menu, the control socket's
 # requests, output power, idle wakeups, clients ending, quit and SIGTERM).
@@ -53,6 +54,14 @@ if [ -f "$WP/staging/fifo/fifo-v1.xml" ] && [ -f "$WP/staging/commit-timing/comm
     cc -O2 -I"$T" -o "$T/pacing-probe" "$HERE/banana-wl/tests/pacing-probe.c" "$T/xdg-shell-protocol.c" "$T/fifo-v1-protocol.c" \
         "$T/commit-timing-v1-protocol.c" $(pkg-config --cflags --libs wayland-client) && PP=$T/pacing-probe ||
         { echo "FAIL banana-wl: the frame-pacing client doesn't build"; exit 1; }
+fi
+# an SDL2 window (SDL 2.30 crashes on a wl_keyboard enter or modifiers before a keymap: WL-10), where SDL2 is installed
+SP=
+if pkg-config --exists sdl2; then
+    cc -O2 -o "$T/sdl-probe" "$HERE/banana-wl/tests/sdl-probe.c" $(pkg-config --cflags --libs sdl2) && SP=$T/sdl-probe ||
+        { echo "FAIL banana-wl: the SDL2 test window doesn't build"; exit 1; }
+else
+    echo "banana-wl: no SDL2 (pkg-config sdl2), WL-10 checked with the test window only"
 fi
 fail=0
 bad() { echo "FAIL banana-wl: $*"; fail=1; }
@@ -264,6 +273,43 @@ PATH=$T/kbin:$PATH HWCONF=$T/hw.conf run --keyboard -- "$T/prog4" > "$T/out" 2>&
 has "layer 1240x300 output=HEADLESS-2" "the keyboard on the bottom panel"
 has "window page 1920x1080 fullscreen=1 output=HEADLESS-1" "the page with the keyboard on the other panel"
 gone "the keyboard's exclusive zone"
+
+# WL-10: no keyboard (none headless; on the ROCKNIX Thor, --ignore-input taking InputPlumber's with no other left): no
+# keyboard capability, and no wl_keyboard enter or modifiers without a keymap (the test window ends with status 3 on one,
+# here and in every other case of this test; SDL 2.30 crashes on one). Then a keyboard coming and going (the on-screen
+# keyboard's virtual one, where wvkbd is installed): the capability with it, its keymap first, the window focused, the
+# capability gone with it
+{
+    printf '#!/bin/sh\nPROBE_SEAT=1 PROBE_STAY=1 "%s" nokbd; echo "probe status $?"\n' "$PR"
+    [ -n "$SP" ] && printf '"%s" nokbd-sdl; echo "sdl status $?"\n' "$SP"
+} > "$T/prog10"; chmod +x "$T/prog10"
+run -- "$T/prog10" > "$T/out" 2>&1
+has "seat keyboard=0" "no keyboard"
+grep -q '^seat keyboard=1' "$LOG" && bad "no keyboard, and the seat says it has one"
+has "window nokbd 1080x1920 fullscreen=1 output=HEADLESS-1" "a window with no keyboard"
+has "probe status 0" "a window with no keyboard (3: an enter or modifiers before a keymap)"
+if [ -n "$SP" ]; then
+    has "sdl nokbd-sdl ok keyboard-focus=0" "an SDL2 window with no keyboard"
+    has "sdl status 0" "an SDL2 window with no keyboard (it crashed?)"
+fi
+if command -v wvkbd-mobintl >/dev/null; then
+    {
+        echo '#!/bin/sh'
+        echo "PROBE_SEAT=1 PROBE_STAY=5 '$PR' --multi kbd & P=\$!"
+        echo "sleep 1; wvkbd-mobintl -L 300 & K=\$!; sleep 1.5"
+        [ -n "$SP" ] && echo "'$SP' kbd-sdl 800; echo \"sdl status \$?\""
+        echo 'kill $K; wait $K; wait $P; echo "probe status $?"'
+    } > "$T/prog10"
+    run -- "$T/prog10" > "$T/out" 2>&1
+    got=$(grep -e '^seat keyboard' -e '^focus kbd' "$LOG" | tr '\n' '|')
+    [ "$got" = "seat keyboard=0|seat keyboard=1|focus kbd|seat keyboard=0|" ] ||
+        bad "a keyboard coming and going: wanted 'seat keyboard=0|seat keyboard=1|focus kbd|seat keyboard=0|', got '$got'"
+    has "probe status 0" "a keyboard coming and going (3: an enter or modifiers before a keymap)"
+    [ -n "$SP" ] && has "sdl status 0" "an SDL2 window with the on-screen keyboard's keyboard (it crashed?)"
+else
+    echo "banana-wl: a keyboard coming and going not tested (no wvkbd-mobintl)"
+fi
+gone "no keyboard (WL-10)"
 
 # ---- session mode (--session: the compositor of the whole session on the ROCKNIX image, docs/review/14) ----
 # Two outputs the size the Thor's panels are turned to (1920x1080 top, 1240x1080 bottom). Clients: a stand-in menu

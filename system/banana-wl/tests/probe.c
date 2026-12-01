@@ -21,6 +21,11 @@
  *   layer <width>x<height> output=<output>
  * and stays until killed.
  *
+ * Every form: a wl_keyboard enter, key or modifiers before an XKB keymap is an error (SDL 2.30 crashes on one), the
+ * probe prints "keyboard: <event> before a keymap" and ends with status 3. PROBE_SEAT=1: it also prints
+ *   seat keyboard=<0|1>
+ * on each wl_seat.capabilities.
+ *
  * PROBE_APP_ID=<id>: the windows' app_id (xdg_toplevel.set_app_id).
  * PROBE_STAY=<seconds>: (the first form) stay that long after drawing, answering configures, before ending.
  * PROBE_ANIMATE=<file>: (--multi) the first window draws a frame on every frame callback and writes their count to <file>
@@ -94,8 +99,19 @@ static struct win *win_of(struct wl_surface *s) {
 	return NULL;
 }
 
-static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t format, int32_t fd, uint32_t size) { close(fd); }
+static bool keymap;
+static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t format, int32_t fd, uint32_t size) {
+	keymap = format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0;
+	close(fd);
+}
+static void need_keymap(const char *event) {
+	if (keymap) return;
+	printf("keyboard: %s before a keymap\n", event);
+	fflush(stdout);
+	exit(3);
+}
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_surface *s, struct wl_array *keys) {
+	need_keymap("enter");
 	struct win *w = win_of(s);
 	if (w && multi) { printf("focus %s\n", w->title); fflush(stdout); }
 }
@@ -103,14 +119,20 @@ static void kb_leave(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_
 	struct win *w = win_of(s);
 	if (w && multi) { printf("unfocus %s\n", w->title); fflush(stdout); }
 }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {}
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	need_keymap("key");
+}
 static void kb_modifiers(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t dep, uint32_t lat, uint32_t lock,
-			 uint32_t group) {}
+			 uint32_t group) {
+	need_keymap("modifiers");
+}
 static void kb_repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) {}
 static const struct wl_keyboard_listener kb_listener = {kb_keymap, kb_enter, kb_leave, kb_key, kb_modifiers, kb_repeat};
 
 static struct wl_keyboard *keyboard;
 static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
+	const char *e = getenv("PROBE_SEAT");
+	if (e && *e == '1') { printf("seat keyboard=%d\n", !!(caps & WL_SEAT_CAPABILITY_KEYBOARD)); fflush(stdout); }
 	if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !keyboard) {
 		keyboard = wl_seat_get_keyboard(s);
 		wl_keyboard_add_listener(keyboard, &kb_listener, NULL);

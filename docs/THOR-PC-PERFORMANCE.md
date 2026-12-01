@@ -61,7 +61,7 @@ Paste it into the PR. Several levers below depend on it.
 | 11 | Frame latency | `latency = 1` (DXVK's) | Input latency in GPU-bound games | Low: can cost fps |
 | 12 | Present mode | `present = mailbox` (Mesa's FIFO) | Lower latency, uncapped | Low: more GPU work and heat; pair with `fps` |
 | 13 | Clock profile | menu's per-game performance mode | Long sessions: less throttling | Low |
-| 14 | Memory mode on ROCKNIX | (not shipped) | Games near 8 GB | An owner's decision (below) |
+| 14 | Memory mode on ROCKNIX | `mem = auto` (now shipped) | Games near 8 GB: video memory sized to the RAM, the guard | Low (done, below) |
 
 ### 1. Frame cap at a divisor of the refresh rate (`fps`)
 
@@ -218,18 +218,73 @@ Paste it into the PR. Several levers below depend on it.
 - **Measure.** `pc-bench -t 600`: the X3's average clock, the hottest zone and the fps in the second half against
   the first (samples.tsv).
 
-### 14. The memory mode on ROCKNIX (an owner's decision, not changed)
+### 14. The memory mode on ROCKNIX (done: shipped, the owner's decision of 2026-12-01)
 
-- **The finding.** `run-pc` starts `pc-memory` around every game, but neither `tools/rocknix-sideload.sh`'s list nor
-  `rocknix/extra-tools.list` ships `pc-memory`. On the Thor, `[ -x "$L/pc-memory" ]` is false, so no PC game gets the
+- **What was wrong.** `run-pc` starts `pc-memory` around every game, but neither `tools/rocknix-sideload.sh`'s list
+  nor `rocknix/extra-tools.list` shipped it. On the Thor `[ -x "$L/pc-memory" ]` was false, so no PC game got the
   memory mode:
-  - no video memory figure for DXVK: Turnip's heap, 75% of the RAM, is reported instead;
-  - no guard and no `pc-memory.tsv` record.
-- **The cost of shipping it.** ROCKNIX's hw.conf sets no `HW_PC_*`. With no keys, pc-memory caps DXVK's reported
-  memory at 30% of the RAM and runs only the guard. ROCKNIX's memory manager owns zram and KSM there
-  (docs/review/20-pc-memory.md, "The ROCKNIX image").
-- **The decision.** Adding `pc-memory` to `extra-tools.list` is one line, and its tests already pass here. It changes
-  what every game sees, so it is the owner's call after a pc-bench run with and without it.
+  - DXVK was told of Turnip's heap, 75% of the RAM, as video memory;
+  - there was no guard and no `pc-memory.tsv` record;
+  - the menu's PC games option "Memory" (Auto / Tight / Off) did nothing there.
+- **Changed.**
+  - `pc-memory` is in `rocknix/extra-tools.list`. It calls nothing else of the sideload's: `share` and `ssh` only
+    for `HW_PC_STOP`, which a systemd profile never uses (PM-15).
+  - `hw-thor.conf` (rocknix-device appends it to `/run/banana/hw.conf`, which `/etc/banana/hw.conf` links to) gets
+    the keys that fit ROCKNIX: `HW_PC_VRAM=30%`, `HW_PC_SYSCTL="vm.swappiness=150"`, `HW_PC_COMPACT=yes` and
+    `HW_PC_GUARD=10`. `HW_GAME_CGROUP` (games.slice) was already in ROCKNIX's hw.conf, so the guard counts run-pc's
+    scope.
+  - `pc-memory status` (new) prints:
+    - the mode, with its guard;
+    - the sysctls it holds;
+    - each zram's size and use;
+    - memory, swap and PSI;
+    - KSM;
+    - the game's processes;
+    - the video memory figures.
+- **ROCKNIX against pc-memory's assumptions, step by step:**
+
+  | Step | ROCKNIX | What pc-memory does there |
+  |---|---|---|
+  | The profile | `/etc/banana/hw.conf` → `/run/banana/hw.conf` (rocknix-device: hw.conf + hw-thor.conf) | reads it as on the own image |
+  | `vm.swappiness` | ROCKNIX's memory manager sets 100 at boot | 150 for the game, put back only if still 150 (PM-08) |
+  | `compact_memory` | written only if the file is writable | skipped otherwise |
+  | Second zram | zram0 already as big as the RAM (rocknix-memory-manager "Auto") | `HW_PC_ZRAM` not set: none made |
+  | KSM | ksmd already running on 8 GB+ | `run` is 1, so its settings are left alone; `ksm = on` and `tight` still mark the game's memory (`exec-ksm`, Python's ctypes; ROCKNIX has Python 3.14) |
+  | Services | systemd's | never stopped (PM-15) |
+  | Guard | needs `/proc/pressure/memory` (PSI) and `setsid` | no PSI: no guard and no record, but the game runs; no `setsid`: started in the background as it is |
+  | The game's memory | the run-pc scope under `games.slice` | `HW_GAME_CGROUP` |
+  | A crash | run-pc killed outright | the guard sees its owner gone and puts everything back (PM-01) |
+
+  No step can stop a launch. run-pc ignores pc-memory's exit status, and every write is guarded.
+- **Tests.**
+  - `rocknix/tests/pc-sideload.sh` (new) stages libexec as the sideload does. Without the fix it fails with "the
+    staged overlay has no pc-memory", and the game ran with swappiness 100 and no record. With it, it runs the staged
+    run-pc on ROCKNIX's profile: the game runs with swappiness 150 and compaction done, everything is put back after,
+    no zram is made, KSM is untouched, the guard's record of the game is in games.slice, and `status` reads back.
+  - `system/tests/pc-memory-test.sh` gained a ROCKNIX-profile section with a crash of run-pc. It had 3 FAILs before
+    the keys and `status`, and none after.
+- **Device check (the owner).** Run each step in a second SSH session: pc-memory never stops SSH on ROCKNIX.
+  1. Before a game:
+     - `pc-memory status` should say "mode: off";
+     - note `free -m`, `cat /sys/block/zram0/mm_stat` and `cat /proc/sys/vm/swappiness`.
+  2. During the game, `pc-memory status` should say:
+     - "mode: on for <game> (guard: running";
+     - `vm/swappiness = 150`;
+     - the game's processes in games.slice.
+     Note "available", the zram use and "the game's processes". The game's headroom is RAM minus the peak used, and
+     its swap is in `pc-memory report`.
+  3. After it ends:
+     - `pc-memory status` should say "mode: off", with swappiness back at 100;
+     - `pc-memory report` has the game's line.
+  4. Crash check: start a game, `kill -9` its run-pc (`pgrep -f run-pc`), and within the guard's tick (2 s) status
+     should say "mode: off".
+  5. A/B: `pc-bench` of a heavy game with `mem = auto` and `mem = off` (`pc-games set <game>.pc mem off`). Compare
+     the RSS peak, swap and fps.
+- **Guide 05's arm64 mode.**
+  - 05's `pc-games mem` makes an arm64 entry `tight` unless it says otherwise. run-pc then starts the mode with KSM
+    merging, and DXVK gets two thirds of the video memory, `trackPipelineLifetime` and Turnip's heap at half the RAM.
+  - On ROCKNIX this now takes effect for WoW too. `BOX64_DYNAREC_PURGE` from `tight` is harmless there: there is no
+    Box64 in arm64 mode.
 
 ## Considered and left out
 
@@ -317,5 +372,5 @@ Paste it into the PR. Several levers below depend on it.
   - A `.pc` key of guide 05's is never read here.
 - **Shared levers:**
   - `present` (05 sets `MESA_VK_WSI_PRESENT_MODE=mailbox` for arm64);
-  - the memory mode (05 makes arm64 entries `mem = tight`, but pc-memory isn't shipped on ROCKNIX: rank 14);
+  - the memory mode (05 makes arm64 entries `mem = tight`; pc-memory now ships on ROCKNIX, so it takes effect: rank 14);
   - `fps`, `latency`, `compile` would apply to 05's aarch64 DXVK the same way, if 05 calls `pc-perf env`.

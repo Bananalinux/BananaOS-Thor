@@ -211,6 +211,34 @@ check "$(wc -c < "$T/pc/zram-backing.img" 2>/dev/null | tr -d ' ')" 1048576 "the
 run backing make 1 | grep -q 'there already'; check $? 0 "... once"
 run backing make lots >/dev/null 2>&1; check $? 2 "a size that is no size refused"
 
+echo "pc-memory: ROCKNIX's profile on the Thor (hw.conf, then hw-thor.conf, as rocknix-device writes it)"
+HW=$T/rocknix.conf
+{ cat rocknix/packages/ui/banana-frontend/sources/hw.conf; echo; cat rocknix/packages/ui/banana-frontend/sources/hw-thor.conf; } > "$HW"
+mk 7680000
+# ROCKNIX's own memory manager: zram0 as big as the RAM, already swap; ksmd running; the game in a scope of games.slice
+echo 1 > "$S/kernel/mm/ksm/run"; echo "0::/system.slice/bananasway.service" > "$P/self/cgroup"
+mkdir -p "$S/fs/cgroup/games.slice/pc-game-7.scope" "$P/40" "$P/41"; echo 50 > "$S/fs/cgroup/games.slice/pc-game-7.scope/cgroup.procs"
+echo ksmbd.mountd > "$P/40/comm"; echo dropbear > "$P/41/comm"; echo 41 > "$T/run/dropbear.pid"
+check "$(run vram auto)" 2048 "video memory: 30% of the RAM, as on BananaOS's own image"
+run on "Rocknix Game" ksm; sleep 1.5
+check "$(v "$P/sys/vm/swappiness") $(v "$P/sys/vm/compact_memory")" "150 1" "on: swappiness 150, memory compacted"
+check "$(v "$S/block/zram1/disksize")" "" "no second zram (ROCKNIX's zram0 is the RAM's size)"
+check "$(v "$S/kernel/mm/ksm/run") $(v "$S/kernel/mm/ksm/pages_to_scan")" "1 100" "ROCKNIX's ksmd left as it is"
+check "$(cat "$T/services")" "" "no service stopped (systemd: PM-15)"
+st=$(run status)
+echo "$st" | grep -q '^mode: on for Rocknix Game (guard: running' && echo "$st" | grep -q 'sysctl: vm/swappiness = 150 (the game.s 150, before 100)' &&
+    echo "$st" | grep -q "games.slice): 3417 MB resident and swapped, the biggest game.exe"; check $? 0 "status during the game: the mode, the sysctl held, the game's memory"
+run off 0
+check "$(v "$P/sys/vm/swappiness")" 100 "off: swappiness back"
+check "$(grep '^Rocknix Game' "$T/data/pc-memory.tsv" | cut -f6,8)" "3417	fits" "the guard's record of the game in games.slice"
+check "$(run status | head -n 1)" "mode: off" "status after the game"
+# a crash of run-pc itself (killed outright): the guard puts it back
+( run on "Crashed Game"; exec sleep 30 ) & owner=$!
+sleep 0.5; kill -9 "$owner"; wait "$owner" 2>/dev/null
+i=0; while [ -e "$T/run/pc-memory/on" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; sleep 0.3
+check "$(v "$P/sys/vm/swappiness") $([ -e "$T/run/pc-memory/on" ] && echo on || echo off)" "100 off" "run-pc killed: put back by the guard"
+HW=$T/thor.conf
+
 echo "a profile without the keys (the RG DS's): nothing touched"
 HW=$PWD/system/rootfs/etc/banana/hw/rgds.conf
 mk 2000000

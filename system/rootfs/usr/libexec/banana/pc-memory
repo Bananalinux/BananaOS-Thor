@@ -19,6 +19,8 @@
 #                               pages in the card's page cache)
 #   pc-memory backing make [MB] the file zram writes idle pages to when settings.conf has zram_writeback = on
 #                               (tune zram, from the next boot); "backing status" says what is set up
+#   pc-memory status            what is in force now: the mode, the sysctls held, the zram devices, memory, PSI, KSM,
+#                               the game's processes (the owner's check before, during and after a game)
 #   pc-memory report            the games' records: name, date, RAM, peak used, peak swap, the game's peak, PSI, verdict
 #   pc-memory guard <name>      (internal: the watcher on/off start and stop)
 #   pc-memory zram-drop         (internal: the games' zram devices taken away, off's background)
@@ -420,11 +422,33 @@ backing)
     *) echo "usage: pc-memory backing make [MB] | status" >&2; exit 2 ;;
     esac
     ;;
+status)
+    # what is in force now (the owner's device check: before, during and after a game)
+    if [ -f "$ST/on" ]; then
+        g=$(cat "$ST/guard.pid" 2>/dev/null)
+        echo "mode: on for $(cat "$ST/on") (guard: $([ -n "$g" ] && kill -0 "$g" 2>/dev/null && echo "running, pid $g" || echo none))"
+    else echo "mode: off"; fi
+    [ -s "$ST/sysctl" ] && while read -r f g b; do echo "sysctl: ${f#"$PROC"/sys/} = $(cat "$f" 2>/dev/null) (the game's $g, before $b)"; done < "$ST/sysctl"
+    [ -f "$ST/zram" ] && echo "the game's zram: zram$(cat "$ST/zram")"
+    for f in "$ST"/zram-left.*; do [ -f "$f" ] && echo "a game's zram still to take away: zram${f##*.}"; done
+    mem; psi
+    echo "memory (MB): total $mt, available $ma, swap used $su of $st"
+    echo "PSI memory avg10: some $((ps / 100)).$((ps % 100 / 10))%, full $((pf / 100)).$((pf % 100 / 10))%"
+    for z in "$SYS"/block/zram[0-9]*; do
+        [ -r "$z/mm_stat" ] || continue
+        set -- $(cat "$z/mm_stat"); echo "${z##*/}: disksize $(( $(cat "$z/disksize" 2>/dev/null || echo 0) / 1048576 )) MB, holds $(( ${1:-0} / 1048576 )) MB in $(( ${2:-0} / 1048576 )) MB, using $(( ${3:-0} / 1048576 )) MB"
+    done
+    k=$SYS/kernel/mm/ksm
+    [ -r "$k/run" ] && echo "ksm: run $(cat "$k/run"), pages_sharing $(cat "$k/pages_sharing" 2>/dev/null || echo ?)"
+    CG=; [ -n "$HW_GAME_CGROUP" ] && CG=$SYS${HW_GAME_CGROUP#/sys}
+    gamemem; [ -n "$CG" ] && echo "the game's processes ($CG): $gm MB resident and swapped${gbig:+, the biggest $gbig}"
+    echo "video memory told to DXVK (auto/tight): $(vram auto) / $(vram tight) MB"
+    ;;
 report)
     [ -f "$TSV" ] || { echo "no PC game has run yet"; exit 0; }
     printf '%-32s %-10s %6s %9s %9s %9s %5s %s\n' game date RAM used swap game PSI verdict
     while IFS='	' read -r n d r u s g p v; do printf '%-32.32s %-10s %6s %9s %9s %9s %4s%% %s\n' "$n" "$d" "$r" "$u" "$s" "$g" "$p" "$v"; done < "$TSV"
     ;;
-*) echo "usage: pc-memory on <name> [ksm] | off [status] | env <profile> | vram <profile> | exec-ksm <cmd...> | loop-dio <dev> | backing make [MB]|status | report" >&2; exit 2 ;;
+*) echo "usage: pc-memory on <name> [ksm] | off [status] | env <profile> | vram <profile> | exec-ksm <cmd...> | loop-dio <dev> | backing make [MB]|status | status | report" >&2; exit 2 ;;
 esac
 exit 0

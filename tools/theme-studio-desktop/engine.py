@@ -420,10 +420,14 @@ class Renderer:
         self.images = {}
         assets = os.path.join(repo_root, 'ui', 'assets') if repo_root else ''
         self.icons_dir = os.path.join(assets, 'rnds', 'icons') if assets else ''
+        # every built-in name is Creato Display since 2026-12-01, as in banana-ui (ui/src/fonts.h, layout.cpp)
+        cr = lambda w: ('rnds', 'CreatoDisplay-%s.otf' % w)
         builtin = {
-            'pixel': ('rnds', 'PixelifySans-Regular.ttf'), 'pixel-medium': ('rnds', 'PixelifySans-Medium.ttf'),
-            'inter': ('banana', 'Inter-Regular.ttf'), 'inter-medium': ('banana', 'Inter-Medium.ttf'),
-            'inter-semibold': ('banana', 'Inter-SemiBold.ttf'), 'inter-bold': ('banana', 'Inter-Bold.ttf'),
+            'pixel': cr('Regular'), 'inter': cr('Regular'), 'creato': cr('Regular'),
+            'pixel-medium': cr('Medium'), 'inter-medium': cr('Medium'), 'creato-medium': cr('Medium'),
+            'inter-semibold': cr('Bold'), 'creato-bold': cr('Bold'),
+            'inter-bold': cr('ExtraBold'), 'creato-extrabold': cr('ExtraBold'),
+            'creato-light': cr('Light'), 'creato-black': cr('Black'), 'logo': cr('BlackItalic'),
         }
         self.builtin = {k: os.path.join(assets, a, 'fonts', f) for k, (a, f) in builtin.items()} if assets else {}
         self.lib = Library(self.icons_dir)

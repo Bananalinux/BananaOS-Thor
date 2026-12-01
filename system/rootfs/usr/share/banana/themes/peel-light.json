@@ -31,18 +31,21 @@
   "components": {
     // a system tile's short name: the system's colour darkened, not lightened (on the pale wash a lightened colour is
     // 1.2:1; darkened by 0.55 every shipped system colour is 6.2:1 or more). Otherwise Peel's tile
+    // (a system with a card: the card is the tile, as in Peel)
     "stile": {
-      "type": "group", "w": "=CS * p", "h": "=CS * p",
+      "type": "group", "w": "=CS * p", "h": "=CS * p", "with": { "card": "=contains(item.icon, '/icons/sys/')" },
       "children": [
-        { "type": "rect", "radius": "=20 * p", "border": "=3 * p", "borderColor": "=alpha(lighten(item.color, 0.25), sel ? 1 : 0.75)",
+        // (the ring first, as in Peel: drawn last, its accent glow lay over the card)
+        { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } },
+        { "type": "image", "src": "{item.icon}", "fit": "contain", "w": "100%", "h": "100%", "visible": "=card", "opacity": "=1 - 0.4 * idle" },
+        { "type": "rect", "radius": "=20 * p", "border": "=3 * p", "borderColor": "=alpha(lighten(item.color, 0.25), sel ? 1 : 0.75)", "visible": "=!card",
           "gradient": { "angle": 180, "stops": [ "=mix(bg, item.color, 0.2)", "=mix(bg, item.color, 0.06)" ] } },
         { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center", "w": "=CS * 0.44 * p", "h": "=CS * 0.44 * p",
-          "opacity": "=1 - 0.4 * idle" },
+          "opacity": "=1 - 0.4 * idle", "visible": "=!card" },
         { "type": "text", "x": "=8 * p", "w": "=(CS - 16) * p", "y": "=CS * 0.72 * p", "h": "=48 * p", "align": "center", "valign": "middle", "ellipsis": false,
-          "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=38 * tp", "color": "=darken(item.color, 0.55)" },
+          "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=38 * tp", "color": "=darken(item.color, 0.55)", "visible": "=!card" },
         { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=40 * p", "h": "=40 * p", "children": [
-          { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "100%", "h": "100%", "tint": "=fav" } ] },
-        { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
+          { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "100%", "h": "100%", "tint": "=fav" } ] }
       ]
     },
     // the focus ring on paper: the accent with an ink keyline inside it (contrast against the ground: the keyline)

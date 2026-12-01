@@ -284,7 +284,7 @@
       "children": [
         // a system's tile: tinted in its colour, a lit line along its top
         { "type": "rect", "x": "=32 * u", "y": "=68 * u", "w": "=200 * u", "h": "=200 * u", "radius": "=32 * u", "opacity": "=1 - d",
-          "visible": "=view == 'home' && d < 0.95", "border": "=2 * u", "borderColor": "=alpha(item.color, 0.22)",
+          "visible": "=view == 'home' && d < 0.95 && !contains(item.icon, '/icons/sys/')", "border": "=2 * u", "borderColor": "=alpha(item.color, 0.22)",
           "gradient": { "angle": 180, "stops": [ "=mix(mix(tileHi, item.color, 0.3), '#ffffff', 0.14)", "=mix(mix(tileHi, item.color, 0.3), '#ffffff', 0.14) + ' 1%'",
                                                  "=mix(tileHi, item.color, 0.3) + ' 1%'", "=mix(tileLo, item.color, 0.14)" ] } },
         // the plate
@@ -310,9 +310,13 @@
           "tint": "=fav", "visible": "=item.fav" }
       ]
     },
-    // the system's picture on its tile: its 32 px icon four times as large (every tile solid and at full brightness)
-    "sysface": { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=128.5 * u", "h": "=128.5 * u", "anchor": "center",
-                 "tint": "#ffffff" },
+    // the system's picture on its tile: its 32 px icon four times as large (every tile solid and at full brightness); a
+    // system with a card (rnds/icons/sys: its name, picture, maker and year on it) is that card, the whole tile (the
+    // tile's own tinted rect left out under it: "the new icons should cover the entire box", the owner 2026-12-01)
+    "sysface": { "type": "group", "children": [
+      { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "50%", "w": "=128.5 * u", "h": "=128.5 * u", "anchor": "center",
+        "tint": "#ffffff", "visible": "=!contains(item.icon, '/icons/sys/')" },
+      { "type": "image", "src": "{item.icon}", "fit": "contain", "w": "100%", "h": "100%", "visible": "=contains(item.icon, '/icons/sys/')" } ] },
     // a game's: its cover filling the tile (else the system's picture on the material)
     "gameface": { "type": "group", "children": [
       // (two corner sizes, the selected tile's and the rest's: each size is another picture to make, and eleven steps

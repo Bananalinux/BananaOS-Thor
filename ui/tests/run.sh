@@ -85,6 +85,16 @@ BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --roms "$FX/roms" --data "$TP" --script "home 0; wait 1200; shot home" 2> "$OUT/thor-peel.log" || { echo "FAIL thor-peel: banana-ui exited $?"; fail=1; }
 grep -q 'dark instead' "$OUT/thor-peel.log" && { echo "FAIL thor-peel: the Thor's default theme fell back to Dark"; fail=1; }
 grep -q 'menu: tabs home off' "$OUT/thor-peel.log" || { echo "FAIL thor-peel: the Thor's default isn't Peel (the tabs home is on, or not logged)"; fail=1; }
+# a system with a card (rnds/icons/sys, tools/system-icons) is its whole tile in Peel ("the new icons should cover the
+# entire box": the owner, 2026-12-01): the first tile (the DS, at 36,24, 280 px) shows the card's light edge down its
+# left side and the card's dark foot where the neon tile had its colour and its short name
+if command -v convert >/dev/null; then
+    for c in "37,164 srgb(196,199,204)" "46,262 srgb(21,22,25)"; do
+        set -- $c
+        got=$(convert "$OUT/thor-peel-home-bot.png" -format "%[pixel:p{$1}]" info: 2>/dev/null)
+        [ "$got" = "$2" ] || { echo "FAIL thor-peel: the DS tile isn't its card at $1 ($got, not $2)"; fail=1; }
+    done
+fi
 # the Thor OLED theme on a Thor, chosen in Settings (theme = user:thor-oled),
 # laid out on the screens' own sizes ("stage": "screen"): it loads (no theme errors, not Dark instead: its black corner),
 # both screens drawn (the accent's plate under the selected system), Settings and the game panel black, and the OLED

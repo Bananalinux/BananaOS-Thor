@@ -1592,6 +1592,20 @@ static void arrivalFrame(SoftBackend& be, const std::vector<uint32_t>* boot, con
 	}
 }
 
+// a touch (a fraction of its touchscreen's range, input.cpp) to the menu's canvas: through the screen's panel fit
+// (panel: the display's, Display::touchToCanvas; the headless evtouch's own), then, on a staged screen (soft.h), the
+// stage. The device's openInput and the headless evtouch go through this same chain
+static bool touchToMenu(const std::function<bool(int, float, float, bool, float&, float&)>& panel, const SoftBackend& be,
+	int s, float nx, float ny, bool wide, float& x, float& y)
+{
+	// the panel's point on the screen's canvas, then (a staged screen) on the menu's
+	float cx, cy;
+	if (!panel(s, nx, ny, wide, cx, cy)) return false;
+	if (!be.staged(s)) { x = cx; y = cy; return true; }
+	// (a theme that lays its pages out on the whole screen: a touch outside the canvas counts too)
+	return be.screenToCanvas(s, cx, cy, x, y) || rnds::themeFiles.setLayout == "screen";
+}
+
 static int runHeadless(const Options& o, Host& lib, const std::string& variant, const std::string& theme)
 {
 	SoftBackend be(o.w, o.h);
@@ -2211,6 +2225,62 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			const bool used = ui.touch(scr, x * k, y1 * k, false);
 			logf("vdrag %.0f to %.0f in %.0f ms: %d moves, at %d while held, %s, view %d sys %d game %d", y0, y1, ms, moves, during,
 				used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
+		}
+		else if (op == "evtouch")
+		{
+			// evtouch <rawX> <rawY>: a tap on the bottom touchscreen as its kernel sends it (type-B evdev events: down, then
+			// up at the same place), read by the real reader (input.cpp, through BANANA_INPUT_FIFO) with the touchscreen's
+			// own range (BANANA_EVTOUCH_RANGE=<maxX>x<maxY>, the AYN Thor's bottom 1239x1079; default the bottom screen's),
+			// and mapped by the device's chain (touchToMenu) as on ROCKNIX: each screen a compositor's window of its own
+			// size (kms_sdl.cpp). The frame the finger sees must be drawn first ("frame")
+			int rx = 0, ry = 0;
+			cs >> rx >> ry;
+			ui.input(now);	// (E10)
+			char range[32];
+			snprintf(range, sizeof range, "%dx%d", be.screenWidth(1) - 1, be.screenHeight(1) - 1);
+			if (const char* r = getenv("BANANA_EVTOUCH_RANGE")) snprintf(range, sizeof range, "%s", r);
+			const std::string fifo = o.headless + "evtouch.fifo";
+			unlink(fifo.c_str());
+			mkfifo(fifo.c_str(), 0600);
+			setenv("BANANA_INPUT_FIFO", fifo.c_str(), 1);
+			setenv("BANANA_INPUT_FIFO_TOUCH", range, 1);
+			PanelFit pf[2];
+			for (int s = 0; s < 2; s++) pf[s].set(be.screenWidth(s), be.screenHeight(s), be.screenWidth(s), be.screenHeight(s), 0);
+			std::vector<InputEvent> got;
+			{
+				Input in;
+				in.open("", be.width(), be.height());
+				if (be.staged(0) || be.staged(1))
+					in.mapTouch([&pf, &be](int s, float nx, float ny, bool wide, float& x, float& y)
+					{
+						return touchToMenu([&pf](int s1, float nx1, float ny1, bool w1, float& cx, float& cy) { return pf[s1 & 1].touchToCanvas(nx1, ny1, w1, cx, cy); },
+							be, s, nx, ny, wide, x, y);
+					});
+				std::vector<input_event> q;
+				auto ev = [&](int t, int c, int v) { input_event e = {}; e.type = t; e.code = c; e.value = v; q.push_back(e); };
+				ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, 1); ev(EV_ABS, ABS_MT_POSITION_X, rx); ev(EV_ABS, ABS_MT_POSITION_Y, ry);
+				ev(EV_KEY, BTN_TOUCH, 1); ev(EV_ABS, ABS_X, rx); ev(EV_ABS, ABS_Y, ry); ev(EV_SYN, SYN_REPORT, 0);
+				ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); ev(EV_SYN, SYN_REPORT, 0);
+				const int w = ::open(fifo.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+				if (w >= 0) { (void)!write(w, q.data(), q.size() * sizeof(input_event)); ::close(w); }
+				int fds[8], n = in.fds(fds, 8);
+				for (int i = 0; i < n; i++) in.read(fds[i], [&](const InputEvent& e) { got.push_back(e); });
+			}
+			unsetenv("BANANA_INPUT_FIFO");
+			unsetenv("BANANA_INPUT_FIFO_TOUCH");
+			unlink(fifo.c_str());
+			float cx = -1, cy = -1;
+			bool used = false, down = false;
+			for (const InputEvent& e : got)
+			{
+				if (e.type == InputEvent::TOUCH_DOWN) { down = true; cx = e.x; cy = e.y; ui.touch(e.screen, e.x, e.y, true); }
+				else if (e.type == InputEvent::TOUCH_UP) used = ui.touch(e.screen, e.x, e.y, false);
+			}
+			if (!down) logf("evtouch %d %d: no touch reached the menu", rx, ry);
+			else logf("evtouch %d %d: canvas %.0f %.0f, %s, view %d sys %d game %d", rx, ry, cx, cy, used ? "used" : "unused",
+				(int)ui.view(), ui.systemIndex(), ui.gameIndex());
+			const std::string rq = uiRequest(ui, settings, lib, "");
+			if (!rq.empty()) logf("evtouch %d %d: %s", rx, ry, rq.c_str());
 		}
 		else if (op == "hswipe")
 		{
@@ -3649,12 +3719,8 @@ static void openInput(Input& input, const Display& disp, const SoftBackend& be, 
 	if (disp.fitted() || be.staged(0) || be.staged(1))
 		input.mapTouch([&disp, &be](int s, float nx, float ny, bool wide, float& x, float& y)
 		{
-			// the panel's point on the screen's canvas, then (a staged screen) on the menu's
-			float cx, cy;
-			if (!disp.touchToCanvas(s, nx, ny, wide, cx, cy)) return false;
-			if (!be.staged(s)) { x = cx; y = cy; return true; }
-			// (a theme that lays its pages out on the whole screen: a touch outside the canvas counts too)
-			return be.screenToCanvas(s, cx, cy, x, y) || rnds::themeFiles.setLayout == "screen";
+			return touchToMenu([&disp](int s1, float nx1, float ny1, bool w1, float& cx, float& cy) { return disp.touchToCanvas(s1, nx1, ny1, w1, cx, cy); },
+				be, s, nx, ny, wide, x, y);
 		});
 }
 

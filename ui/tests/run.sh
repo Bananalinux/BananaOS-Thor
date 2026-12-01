@@ -513,6 +513,9 @@ fi
 # the AYN Thor's own setup slides (Controls, Home server, Steam), Settings > System > Accounts, the quick menu and the
 # Thor OLED theme's fades
 . "$HERE/tests/setup-thor.sh"
+# the bottom touchscreen on the Thor under ROCKNIX: raw evdev taps (the Thor's range, sway's frame) select the Peel tile
+# under the finger; the RG DS sizes' raw numbers stay the canvas's own
+. "$HERE/tests/touch-thor.sh"
 # the background apps (Discord while a game is played): the apps tool on its own, then the quick menu's Running tile
 sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
 . "$HERE/tests/thor-apps.sh"

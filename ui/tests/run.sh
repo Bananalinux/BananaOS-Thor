@@ -460,6 +460,23 @@ grep -qx 'accent = yellow' "$TV/settings.conf" || { echo "FAIL thor accent: afte
 thorAccent "press down; press left; press up; press left; press left; press left"
 grep -qx 'theme = user:thor-oled' "$TV/settings.conf" && grep -qx 'accent = yellow' "$TV/settings.conf" ||
     { echo "FAIL thor accent: a theme without its own accent after Thor White in Celadon: $(grep -E '^(theme|accent) ' "$TV/settings.conf" | tr '\n' ' ')"; fail=1; }
+# Peel's cover on the top screen in the first frame after a step: until its own size is made the engine stands in the
+# same cover made for the bottom screen's tile, which was stretched to the hero's frame - squeezed (312 px wide for a
+# 444 px cover), then a snap: "the top screen boxart is being resized whenever you scroll past games" (the owner's
+# Thor, 2026-12-01). In its own shape now: the same width from the first frame
+PZ=$OUT/peel-standin; rm -rf "$PZ"; "$HERE/tests/fixture.sh" "$PZ" >/dev/null; echo "setup 2" > "$PZ/data/setup-done"
+[ ! -f "$PZ/data/settings.conf" ] || sed -i '/^theme *=/d' "$PZ/data/settings.conf"; echo "theme = user:peel" >> "$PZ/data/settings.conf"
+mkdir -p "$PZ/roms/gba/media/box"
+convert -size 600x600 xc:'#ff00ff' "$PZ/roms/gba/media/box/Orchard Tactics.png" 2>/dev/null
+convert -size 420x600 xc:'#00ffff' "$PZ/roms/gba/media/box/Tiny Fruit Advance.png" 2>/dev/null
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/peel-standin-" --size 1440x1080 \
+    --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
+    --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$PZ/roms" --data "$PZ/data" \
+    --script "lib gba 0; wait 3000; press right; rawframe first 99; wait 600; shot rest" 2> "$OUT/peel-standin.log" || { echo "FAIL peel stand-in: banana-ui exited $?"; fail=1; }
+cyanW() { convert "$1" -crop 800x760+1100+250 +repage -fuzz 3% -fill white -opaque '#00ffff' -fill black +opaque white -format '%@' info: 2>/dev/null | cut -dx -f1; }
+w1=$(cyanW "$OUT/peel-standin-first-top.png"); w9=$(cyanW "$OUT/peel-standin-rest-top.png")
+[ -n "$w1" ] && [ "${w1:-0}" -ge $(( ${w9:-0} - 4 )) ] && [ "${w1:-0}" -le $(( ${w9:-0} + 4 )) ] && [ "${w9:-0}" -gt 100 ] ||
+    { echo "FAIL peel stand-in: the cover is $w1 px wide in the first frame, $w9 at rest"; fail=1; }
 TX=$OUT/thor-extends; rm -rf "$TX"; mkdir -p "$TX"
 printf '{ "name": "Lost", "extends": "not-there", "colors": { "ink": "#ff0000" } }\n' > "$TX/lost.json"
 printf '{ "name": "Base", "base": "light", "colors": { "ink": "#112233", "muted": "#445566" } }\n' > "$TX/base.json"

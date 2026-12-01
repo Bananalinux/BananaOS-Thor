@@ -1655,9 +1655,15 @@ namespace banana
 				m->be->draw(im.tex, (std::round(x * s) + im.ox) / dk, (std::round(y * s) + im.oy) / dk, im.w / dk, im.h / dk, tint);
 				return;
 			}
-			// (made for another size - an element growing, the same picture meanwhile -: stretched to it, as before)
-			float kx = iw / std::max(1.0f, im.w + 2 * im.ox), ky = ih / std::max(1.0f, im.h + 2 * im.oy);
-			m->be->draw(im.tex, (std::round(x * s) + im.ox * kx) / dk, (std::round(y * s) + im.oy * ky) / dk, im.w * kx / dk, im.h * ky / dk, tint);
+			// (made for another size - an element growing with the same picture, or the last game's cover held while the next
+			// one is made for a frame of another shape -: scaled evenly and centred, in its own shape. Stretched to the new
+			// frame, the last cover was squeezed or widened for the 100-300 ms the next one took to make, then snapped: "the
+			// top screen boxart is being resized whenever you scroll past games" - the owner's Thor, 2026-12-01)
+			// (the picture itself, without the margin it had in the element it was made for - the bottom screen's tile, the
+			// cover centred in a square -: contained in this one's box, so a cover of the same shape fills it exactly)
+			const float k = std::min(iw / std::max(1.0f, im.w), ih / std::max(1.0f, im.h));
+			const float cx = (iw - im.w * k) / 2, cy = (ih - im.h * k) / 2;
+			m->be->draw(im.tex, (std::round(x * s) + cx) / dk, (std::round(y * s) + cy) / dk, im.w * k / dk, im.h * k / dk, tint);
 		}
 		// "hold" images: what each element showed last (and, while a new one fades in, what it showed before)
 		// (a video's last frame as drawn: where, how strong, in which frame - a "hold" picture the video covered takes it

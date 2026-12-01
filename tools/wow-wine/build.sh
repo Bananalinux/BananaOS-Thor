@@ -154,7 +154,7 @@ step_configure() {
         --with-fontconfig --with-dbus --with-udev --with-opengl --with-unwind \
         --without-ffmpeg --without-cups --without-sane --without-gphoto --without-v4l2 \
         --without-krb5 --without-netapi --without-pcap --without-capi --without-oss --without-usb --without-xshape \
-        PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT" \
+        PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT -fuse-ld=lld" \
         CFLAGS="-O2 $ARCH_CFLAGS" \
         LDFLAGS="-fuse-ld=lld -Wl,--allow-shlib-undefined" \
         WAYLAND_SCANNER="$(command -v wayland-scanner)" \

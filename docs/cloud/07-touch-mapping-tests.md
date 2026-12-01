@@ -33,3 +33,24 @@ real numbers, fix it, and leave a device check for the owner's local session.
    selected (the menu's log or a bottom-panel grab). Never tap anything that would start a game.
 
 Draft PR against `thor/integ-pr3`.
+
+## Result (cloud agent, 2026-12-01)
+
+**Cause.** Not the `pw/ph` scaling (a touch is a fraction of its range by the time it is mapped, and the stage is
+undone correctly). Under ROCKNIX, sway maps `bottom_touchscreen` to DSI-1 (`111-sway-init`: `map_to_output`), and
+wlroots 0.19 turns every touch on a mapped output by **the output's transform** before any client sees it
+(`types/wlr_cursor.c`, `apply_output_transform`; ROCKNIX's own comment for the Odin/Mangmi says the same). DSI-1 is
+`transform 90`, so the evdev numbers are in the panel's frame *before* that turn, even though the device tree's
+`touchscreen-swapped-x-y` gives the range a landscape shape: a point at fraction (lx, ly) of the upright screen comes
+from the touchscreen as (ly, 1 - lx). The menu read the same evdev numbers as already upright: every tap landed a
+quarter turn about the screen's centre (the centre itself right, the corners far off).
+
+**Fix.** The menu turns its touches as sway does: `PanelFit::touchTurn` + `outputTouch` (`ui/src/panelfit.*`, wlroots'
+table), set per screen from sway's `get_outputs` `transform` in the SDL display (`ui/src/kms_sdl.cpp`; banana-wl's
+`get_outputs` reports it too). `BANANA_TOUCH_TRANSFORM=<top>,<bottom>` (sway's names) overrides it by hand. KMS (the
+own image without a compositor) is unchanged.
+
+**Tests.** `ui/tests/touch-thor.sh` (in `run.sh`): Peel's eight home tiles, the hint bar's gear and an empty spot,
+tapped as raw evdev events with the Thor's range through the real reader and the device's mapping chain (headless
+`evtouch`); RG DS / RG DS Plus raw numbers stay the canvas's own. `ui/tests/panelfit-test.cpp`: the transform table,
+the names, the override. Device: `tools/thor-touch-check.py` (see its header; `--finger` checks the frame itself).

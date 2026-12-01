@@ -14,7 +14,9 @@ mkdir -p "$T/data" "$T/sys/class/drm/card0-DSI-2" "$T/bin"
 printf '1080x1920\n1080x1920\n' > "$T/sys/class/drm/card0-DSI-2/modes"
 rf() { env PATH="$T/bin:$PATH" BANANA_DATA="$T/data" BANANA_SYS="$T/sys" $SH "$RF" "$@"; }
 
-check "$(rf gba /roms/gba/a.gba)" "" "nothing chosen: the launcher's own"
+check "$(rf gba /roms/gba/a.gba)" 60 "nothing chosen: 60 Hz, the games' own (2026-12-01: 120 Hz made them judder)"
+check "$(rf nds /roms/nds/a.nds)" "" "nothing chosen, the DS: BananaDS's own mode"
+check "$(rf windows /roms/windows/a.pc)" "" "nothing chosen, a PC game: left as it is"
 printf 'theme = x\nrefresh.gba = 120\nrefresh.nes = 75\n' > "$T/data/settings.conf"
 check "$(rf gba /roms/gba/a.gba)" 120 "the system's"
 check "$(rf nes /roms/nes/a.nes)" "" "a rate the panel hasn't: nothing"
@@ -71,6 +73,6 @@ check "$(grep '^output DSI-2 mode' "$T/run/wl/sway.conf" 2>/dev/null)" "output D
 env PATH="$T/bin:$PATH" BANANA_DATA="$T/data" BANANA_SYS="$T/sys" BANANA_RUN="$T/run" BANANA_LIBEXEC="$T/lx" BANANA_SWAY="$T/bin/fake-sway" \
     BANANA_WL_OUTPUTS="DSI-2 DSI-1" BANANA_HW_CONF=/nonexistent BANANA_SYSTEM=snes BANANA_ROM=/roms/snes/c.sfc \
     timeout 20 sh system/rootfs/usr/libexec/banana/run-wayland -- /bin/true >/dev/null 2>&1
-check "$(grep -c '^output DSI-2 mode' "$T/run/wl/sway.conf" 2>/dev/null)" 0 "run-wayland: no rate chosen, no mode line"
+check "$(grep '^output DSI-2 mode' "$T/run/wl/sway.conf" 2>/dev/null)" "output DSI-2 mode 1080x1920@60Hz" "run-wayland: no rate chosen: 60 Hz (the games' own)"
 echo "refresh-for-test: $passed passed, $failed failed"
 [ $failed = 0 ]

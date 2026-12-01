@@ -1528,7 +1528,7 @@ namespace banana
 				{ "gb", "Game Boy" }, { "nes", "NES" }, { "snes", "Super Nintendo" }, { "megadrive", "Mega Drive" }, { "n64", "Nintendo 64" }, { "psx", "PlayStation" },
 				{ "psp", "PSP" }, { "gameandwatch", "Game & Watch" } };
 			for (auto& s : sy)
-				add(RG, "picture", s.name, "Its own: the rate its emulator picks. 120 Hz is smoother where the emulator runs at it; 60 Hz saves battery.", menu,
+				add(RG, "picture", s.name, "Its own: 60 Hz, the rate these games are made for (at the menu's 120 Hz they judder); the DS and PC games set their own. 120 Hz only for an emulator that runs at it.", menu,
 					(std::string("refresh.") + s.id).c_str(), { "Its own", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
 		}
 		// (A10's Thor-only Text size row: replaced by Display & sound > Text size for every handheld, E11's

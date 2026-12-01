@@ -52,6 +52,14 @@ sway-back)
         [ -n "$(ok "$v")" ] && { ok "$v"; exit 0; }
     fi
     v=$(sed -n "s/^[[:space:]]*refresh\.$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r')
-    ok "$v" ;;
+    # nothing chosen (or "auto", Its own): 60 Hz, the rate of the systems' games. Left at the menu's 120 Hz, RetroArch's
+    # 60 fps (paced by its sound) came in clumps: GBA's stress ROM 42 % of frames over 20 ms at 120 Hz, 5 % at 60 Hz
+    # (the owner's Thor, 2026-12-01; "60 Hz only in games" was the owner's choice). Not for what sets the panel itself
+    # (the DS: BananaDS's own mode) or isn't a 60 fps console (PC games, Steam, ports, streaming, apps)
+    case "$v" in
+    ''|auto)
+        case $1 in nds|ndsiware|windows|pc|steam|heroic|ports|moonlight|apps|tools|files|bshare|steamlink|greenlight|chiaki) ;; *) echo 60 ;; esac ;;
+    *) ok "$v" ;;
+    esac ;;
 esac
 exit 0

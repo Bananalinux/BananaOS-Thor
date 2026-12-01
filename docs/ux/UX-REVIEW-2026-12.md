@@ -23,7 +23,7 @@ the larger ones here as proposals. Findings are ordered by how much they cost a 
 | # | Finding | Screen | Severity | State |
 |---|---|---|---|---|
 | UX-01 | A game that fails to start drops back to the menu with no word | any game's launch | major | **fixed** |
-| UX-02 | Settings says the DS runs DraStic; every DS game runs BananaDS | Settings > Nintendo DS, game page, setup | major | open: owner's decision |
+| UX-02 | Settings says the DS runs DraStic; every DS game runs BananaDS | Settings > Nintendo DS, game page, setup | major | **fixed** (owner's choice: option 1) |
 | UX-03 | Bshare tells you to send to "RG DS Plus"; the phone lists "AYN Thor" | Bshare | major | **fixed** |
 | UX-04 | The top screen is two-thirds empty in Settings, setup and every list page | Settings, setup, PC games | major | proposal |
 | UX-05 | Display & sound and System are 24 rows each | Settings | major | proposal |
@@ -79,28 +79,49 @@ report." It says nothing when:
 1-second exit 1 is said. An exit 0, a 600 s run and a 143 are not. With a notice from the launcher it stays quiet,
 and a notice from outside the game leaves no mark.
 
-### UX-02: Settings says the DS runs DraStic; every DS game runs BananaDS (major, open: owner's decision)
+### UX-02: Settings says the DS runs DraStic; every DS game runs BananaDS (major, fixed: the owner chose option 1)
 
 **Screens:** Settings > Nintendo DS > Emulator, the DS game page (X), the setup's RetroAchievements slide.
 
-![Settings: DraStic; the game page: As the system's (BananaDS)](screens/ux12-ds-emulator-mismatch.png)
-
+**Before.**
 - `rocknix/sideload/emulators-extra.conf` (owner, 2026-11-30): "DS and 3DS: our own emulators only". DraStic,
   melonDS and the RetroArch DS cores are hidden, and "a game or system set to it starts the default instead".
 - `run-rocknix` still turns Settings' `nds_emulator` into `--emulator=drastic` unless it is `bananads`. Then
   `rocknix-options resolve` finds DraStic hidden and starts BananaDS.
-- So Settings > Nintendo DS > Emulator offers BananaDS / **DraStic**, and shows **DraStic** on a card that never chose
-  (the default `superdrastic` reads as DraStic). Choosing it changes nothing. Meanwhile the game page says "As the
-  system's (BananaDS)", which is what runs.
-- The setup's RetroAchievements slide says "DraStic and RetroArch unlock achievements".
+- So the row offered BananaDS / **DraStic**, and showed **DraStic** on a card that never chose (the default
+  `superdrastic` reads as DraStic). Choosing it changed nothing.
+- The game page said "As the system's (BananaDS)", which is what runs. A game set to DraStic before showed
+  "drastic: drastic-sa (not installed)".
+- The setup's RetroAchievements slide said "DraStic and RetroArch unlock achievements".
 
-**Proposal:** two ways, and the choice is the owner's. Either is a few lines in `settings.cpp`'s Thor branch plus
-the setup's help.
-1. As the 2026-11-30 decision reads: on ROCKNIX, Settings > Nintendo DS shows no Emulator row (BananaDS only). Its
-   help, the Nintendo DS tile's summary and the setup's "DraStic and RetroArch" follow.
-2. If DraStic should stay choosable: take `nds drastic drastic-sa hide` out of `emulators-extra.conf`.
+**Decision (owner, 2026-12-01):** option 1: no Emulator row where BananaDS is the only choice. The rule is derived,
+not tied to ROCKNIX, so the row comes back by itself if DraStic is ever offered again.
 
-Not changed here because it removes a choice from Settings.
+**Fix.**
+- **Settings** (`settings.cpp`, `dsEmulators()`): on the Thor the row is shown only when both emulators it names can be
+  chosen. As ROCKNIX's frontend, "can be chosen" uses the game page's own list: `rocknix-options rows nds -`, after
+  the hidden ones and without "(not installed)" leftovers, read once per menu start. BananaOS's own image and the RG
+  DS keep the row. With BananaDS alone, its page row says "In use".
+- **rocknix-options:** a game or system set to a hidden emulator before it was hidden counts as unset, with or
+  without a core saved (`is_hidden`). Its page shows what starts ("As the system's (BananaDS)") and that emulator's
+  options. `resolve` already started BananaDS.
+- **The setup's RetroAchievements help on ROCKNIX:** "the emulators unlock achievements with it".
+
+**An owner who picked DraStic before:** the choice stays in `settings.conf` (and a game's in ROCKNIX's settings),
+unused as it already was. BananaDS starts, as it did; the menu stops saying DraStic.
+
+| Before | After |
+|---|---|
+| ![](screens/ux12-ds-emulator-mismatch.png) | ![](screens/ux12-ds-emulator-row.png) |
+
+The after image shows the Nintendo DS page before (left) and after (right): no Emulator row, BananaDS "In use".
+
+**Test** (thor-ux UX-02):
+- the row is absent with BananaDS alone and with neither emulator;
+- it is there with both, and on the RG DS;
+- a game set to DraStic, with or without a core, resolves to BananaDS and its page shows BananaDS.
+
+Red on the old code: the row was there, and the page showed DraStic "not installed".
 
 ### UX-03: Bshare tells you to send to "RG DS Plus"; the phone lists "AYN Thor" (major, fixed)
 
@@ -110,7 +131,7 @@ and "send to RG DS Plus". Its helper, banana-bshare, has answered LocalSend's ph
 `settings_bshare.cpp`'s `name()` knew only the RG DS boards.
 
 **Fix:** the same board-to-model rule as banana-bshare (`BANANA_BOARD` in tests, else `/etc/banana/board`). A Thor
-name set by the owner still wins. **Test:** thor-ux UX-02, `bsharename: AYN Thor` (it was `RG DS`).
+name set by the owner still wins. **Test:** thor-ux UX-03, `bsharename: AYN Thor` (it was `RG DS`).
 
 ### UX-04: the top screen is two-thirds empty in Settings, the setup and every list page (major, proposal)
 
@@ -155,7 +176,7 @@ it said "Not connected". The help now follows the switch's own value: "Off" when
 |---|---|
 | ![](screens/ux12-wifi-help-before.png) | ![](screens/ux12-wifi-help-after.png) |
 
-**Test:** thor-ux UX-03 reads the selected row's help (script verb `rowhelp`). Switched on: not `Wi-Fi: Off.` (it
+**Test:** thor-ux UX-07 reads the selected row's help (script verb `rowhelp`). Switched on: not `Wi-Fi: Off.` (it
 was). Switched off: `Wi-Fi: Off.`
 
 Left as is: the sentence "Network, below, joins one" and the value line's "A on Networks" (the row is "Network").
@@ -237,7 +258,8 @@ ROCKNIX is `/storage/.config/banana-data/banana/logs/banana-ui.log`. In a game, 
 | UX-01 (quiet) | Start a game and quit it within 10 s (tap Home, Quit game) | No banner (a signal or 143, not a failure). If one shows, note the game and send `banana-ui.log`'s "game ended" line |
 | UX-03 | With no Thor name set (Settings > Nintendo DS > Thor name: Not set), open Bshare from the home | "Seen as AYN Thor", and a phone's LocalSend lists "AYN Thor". With a name set, that name on both |
 | UX-07 | Settings > Network, Wi-Fi row, switch on, not connected | Help: "Wi-Fi: Not connected." (not "Off"). Switched off: "Wi-Fi: Off." Connected: "Wi-Fi: Connected: <address>" |
-| UX-02 (decide) | Settings > Nintendo DS > Emulator: set DraStic, start a DS game | BananaDS starts (the finding). Decide option 1 or 2 |
+| UX-02 | Settings > Nintendo DS | No Emulator row; the BananaDS row says "In use". Start a DS game: BananaDS. Menu start time no slower than before (the DS list is read once at start, about 30 ms on a PC) |
+| UX-02 (old choice) | If a DS game was set to DraStic on its page (X) before: open its page | Emulator: "As the system's (BananaDS)", no "(not installed)"; the game starts in BananaDS |
 
 ## Tests
 

@@ -20,7 +20,7 @@ tux_run() {
 tux_check() { grep -q -- "$2" "$OUT/thor-ux-$1.log" || { echo "FAIL thor-ux ($1): no '$2'"; fail=1; }; }
 tux_not() { if grep -q -- "$2" "$OUT/thor-ux-$1.log"; then echo "FAIL thor-ux ($1): '$2'"; fail=1; fi; }
 
-# UX-01: a game whose launcher fails at once (no core, no emulator, a Steam game not on the card) is said on the top
+# UX-01: a game whose launcher fails at once (no core, no emulator, a port script that fails) is said on the top
 # screen when the menu comes back; it came back silently, the reason only in the log. Not a game that ran a while, one
 # quit from the menu (143: TERM), one that ended well, or one whose launcher posted its own notice
 tux_run fail "home 0; wait 2400; gameended 1 1 Banana Kart DS; settle; shot fail"
@@ -36,12 +36,12 @@ tux_run failown "gameended 1 1 Artemis"
 tux_check failown "notice: none"
 rm -rf "$Tux/run/notices" "$Tux/run/game-notified"
 
-# UX-02: Bshare's page calls the Thor what LocalSend's apps list it as ("AYN Thor", bshare.cpp), not "RG DS Plus";
+# UX-03: Bshare's page calls the Thor what LocalSend's apps list it as ("AYN Thor", bshare.cpp), not "RG DS Plus";
 # a DS name the owner set still wins
 tux_run bsname "bsharename"
 tux_check bsname "bsharename: AYN Thor"
 
-# UX-03: Network > Wi-Fi's help says "Off" only when Wi-Fi is switched off (it said "Wi-Fi: Off" over the switch's own
+# UX-07: Network > Wi-Fi's help says "Off" only when Wi-Fi is switched off (it said "Wi-Fi: Off" over the switch's own
 # "Wi-Fi on" with no wlan0 seen)
 tux_run wifihelp "press start; section Network; settle; rowstate; rowhelp"
 tux_check wifihelp "rowstate: .*|Wi-Fi|wifi|"

@@ -455,8 +455,10 @@ grep -qx 'theme = user:thor-white' "$TV/settings.conf" && grep -qx 'accent = the
     { echo "FAIL thor accent: Thor White chosen: $(grep -E '^(theme|accent) ' "$TV/settings.conf" | tr '\n' ' ')"; fail=1; }
 thorAccent "press down; press right; shot accent"
 grep -qx 'accent = yellow' "$TV/settings.conf" || { echo "FAIL thor accent: after Celadon comes $(grep '^accent ' "$TV/settings.conf") (Banana: yellow)"; fail=1; }
-thorAccent "press down; press left; press up; press right"
-grep -qx 'theme = user:vinyl-lounge' "$TV/settings.conf" && grep -qx 'accent = yellow' "$TV/settings.conf" ||
+# (the Thor's list is Peel, Peel Light and the thor-* themes since the filter holds after Settings opens: from Thor
+# White, Thor OLED - no accent of its own - is three steps back)
+thorAccent "press down; press left; press up; press left; press left; press left"
+grep -qx 'theme = user:thor-oled' "$TV/settings.conf" && grep -qx 'accent = yellow' "$TV/settings.conf" ||
     { echo "FAIL thor accent: a theme without its own accent after Thor White in Celadon: $(grep -E '^(theme|accent) ' "$TV/settings.conf" | tr '\n' ' ')"; fail=1; }
 TX=$OUT/thor-extends; rm -rf "$TX"; mkdir -p "$TX"
 printf '{ "name": "Lost", "extends": "not-there", "colors": { "ink": "#ff0000" } }\n' > "$TX/lost.json"

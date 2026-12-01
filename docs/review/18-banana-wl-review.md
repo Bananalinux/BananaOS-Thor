@@ -251,6 +251,7 @@ What I verified by reading wlroots 0.19.2's source:
 | WL-07 | low | banana-wl start failure looks like the program's status; no sway fallback | fixed |
 | WL-08 | low | Program's leftover processes not signalled (fork-and-exit still ends a one-program run, by design) | fixed |
 | WL-09 | low | Layer-shell exclusive zone ignored | fixed |
+| WL-10 | medium | Keyboard capability with no keyboard: enter/modifiers before any keymap crash SDL 2.30 (banana-ui with `--ignore-input` and no other keyboard); now the seat's keyboard is the newest one with a keymap, else banana-wl's own (default XKB keymap), so the keymap always comes first (test: no keyboard device, wvkbd coming and going, an SDL2 window) | fixed |
 
 ## Not checked
 

@@ -161,6 +161,8 @@ int main()
 		CHECK(t[0] == 0 && t[1] == 3, "BANANA_TOUCH_TRANSFORM=normal,270 read as %d,%d", t[0], t[1]);
 		setenv("BANANA_TOUCH_TRANSFORM", "-,90", 1); t[0] = 2; touchTransforms(t);
 		CHECK(t[0] == 2 && t[1] == 1, "BANANA_TOUCH_TRANSFORM=-,90 read as %d,%d", t[0], t[1]);
+		setenv("BANANA_TOUCH_TRANSFORM", "270", 1); t[0] = t[1] = 0; touchTransforms(t);
+		CHECK(t[0] == 3 && t[1] == 3, "BANANA_TOUCH_TRANSFORM=270 read as %d,%d, not both screens", t[0], t[1]);
 		unsetenv("BANANA_TOUCH_TRANSFORM");
 	}
 	if (fails) { fprintf(stderr, "panelfit-test: %d failures\n", fails); return 1; }

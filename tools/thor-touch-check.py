@@ -7,8 +7,9 @@
 #                                          touchscreen's node), each one read back from the menu's log
 #   python3 thor-touch-check.py --finger   the same tiles, touched by a finger when asked: the touchscreen's own numbers
 #                                          read and checked too (what the injected taps can't prove: the frame)
-#   options: --dev /dev/input/eventN (default: the one named bottom_touchscreen, else event4), --log PATH (default
-#   /data/banana/logs/banana-ui.log), --transform T (default: the bottom output's, from swaymsg; "90" on the Thor),
+#   options: --dev /dev/input/eventN (default: the one named bottom_touchscreen, else event4); --log PATH (default
+#   /data/banana/logs/banana-ui.log, or ROCKNIX's /storage/.config/banana-data/banana/logs/banana-ui.log); --transform T
+#   (default: the bottom output's, from swaymsg; "90" on the Thor);
 #   --shots DIR (a grim picture of the bottom screen after each tap, where grim is there)
 #
 # What it does: it turns on the menu's touch log (/tmp/banana-touch-log: each tap's canvas point and the selection
@@ -65,14 +66,20 @@ def find_dev():
 
 
 def sway_bottom():
-	"""the bottom output's transform and logical size, as sway has them (the output that isn't the top one, DSI-2)"""
+	"""the bottom output's transform and logical size, as sway has them: the active output that isn't the top one
+	(DSI-2). Over ssh SWAYSOCK isn't set: the socket found as start_banana.sh finds it"""
+	env = dict(os.environ)
+	if not env.get("SWAYSOCK"):
+		socks = sorted(glob.glob("/run/user/*/sway-ipc.*.sock") + glob.glob("/run/sway-ipc.*.sock"))
+		if socks: env["SWAYSOCK"] = socks[0]
 	try:
-		outs = json.loads(subprocess.run(["swaymsg", "-r", "-t", "get_outputs"], capture_output=True, text=True, timeout=5).stdout)
+		outs = json.loads(subprocess.run(["swaymsg", "-r", "-t", "get_outputs"], capture_output=True, text=True, timeout=5, env=env).stdout)
 	except Exception:
 		return None
 	top = os.environ.get("WLR_CON", "DSI-2")
 	want = os.environ.get("BANANA_BOTTOM_OUTPUT", "")
 	for o in outs:
+		if not o.get("active", True): continue
 		if (want and o.get("name") == want) or (not want and o.get("name") != top):
 			r = o.get("rect", {})
 			return o.get("name"), o.get("transform", "normal"), r.get("width", 1240), r.get("height", 1080)
@@ -91,10 +98,19 @@ def write_tap(fd, x, y):
 	os.write(fd, b"".join(ev))
 
 
+def mt_slots(fd, code, n=16):
+	"""each slot's last value of an ABS_MT axis (EVIOCGMTSLOTS): the kernel sends no position that didn't change"""
+	buf = bytearray(4 * (n + 1))
+	struct.pack_into("I", buf, 0, code)
+	fcntl.ioctl(fd, (2 << 30) | (len(buf) << 16) | (ord("E") << 8) | 0x0a, buf)
+	return list(struct.unpack_from("%di" % n, buf, 4))
+
+
 def read_finger(fd, timeout=20):
-	"""a finger's first contact (its first position) and its lift, read from the touchscreen as the menu reads it"""
-	x = y = None
-	down = False
+	"""the first finger's place when it touched, read from the touchscreen as the menu reads it (type B: the slot its
+	tracking id came in, its positions in that slot; one it didn't send is the slot's last), once it lifts"""
+	sx, sy = mt_slots(fd, ABS_MT_POSITION_X), mt_slots(fd, ABS_MT_POSITION_Y)
+	slot, first, at = 0, None, None
 	end = time.time() + timeout
 	while time.time() < end:
 		try:
@@ -104,10 +120,12 @@ def read_finger(fd, timeout=20):
 			continue
 		for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
 			_, _, t, c, v = EVENT.unpack_from(data, i)
-			if t == EV_ABS and c == ABS_MT_POSITION_X and x is None: x = v
-			elif t == EV_ABS and c == ABS_MT_POSITION_Y and y is None: y = v
-			elif t == EV_ABS and c == ABS_MT_TRACKING_ID and v >= 0: down = True
-			elif t == EV_ABS and c == ABS_MT_TRACKING_ID and v < 0 and down and x is not None and y is not None: return x, y
+			if t == EV_ABS and c == ABS_MT_SLOT: slot = v
+			elif t == EV_ABS and c in (ABS_MT_POSITION_X, ABS_MT_POSITION_Y) and 0 <= slot < 16:
+				(sx if c == ABS_MT_POSITION_X else sy)[slot] = v
+			elif t == EV_ABS and c == ABS_MT_TRACKING_ID and v >= 0 and first is None: first = slot
+			elif t == EV_SYN and c == SYN_REPORT and first is not None and at is None: at = (sx[first], sy[first])
+			elif t == EV_ABS and c == ABS_MT_TRACKING_ID and v < 0 and slot == first and at is not None: return at
 	return None
 
 
@@ -123,14 +141,19 @@ def log_lines(path, pos):
 def main():
 	ap = argparse.ArgumentParser(description=__doc__)
 	ap.add_argument("--dev")
-	ap.add_argument("--log", default="/data/banana/logs/banana-ui.log")
+	ap.add_argument("--log")
 	ap.add_argument("--transform")
 	ap.add_argument("--finger", action="store_true")
 	ap.add_argument("--shots")
 	a = ap.parse_args()
 	dev = a.dev or find_dev()
+	if not a.log:	# (/data is ROCKNIX's link to /storage/.config/banana-data: either way)
+		a.log = next((p for p in ("/data/banana/logs/banana-ui.log", "/storage/.config/banana-data/banana/logs/banana-ui.log") if os.path.exists(p)),
+			"/data/banana/logs/banana-ui.log")
 	sw = sway_bottom()
 	name, tname, w, h = sw if sw else ("DSI-1", "90", 1240, 1080)
+	if not sw and not a.transform:
+		print("NOTE: sway not asked (no swaymsg or socket): DSI-1 1240x1080 at transform 90 assumed (--transform to say)")
 	if a.transform: tname = a.transform
 	if tname not in NAMES: sys.exit("unknown transform %r" % tname)
 	t = NAMES.index(tname)

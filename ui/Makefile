@@ -126,8 +126,8 @@ tests/sheet-test: tests/sheet-test.cpp src/sheet.h
 tests/presentfull-test: tests/presentfull-test.cpp src/presentfull.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/presentfull-test.cpp
 
-tests/input-test: tests/input-test.cpp src/input.cpp src/input.h
-	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/input-test.cpp src/input.cpp
+tests/input-test: tests/input-test.cpp src/input.cpp src/input.h src/panelfit.cpp src/panelfit.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/input-test.cpp src/input.cpp src/panelfit.cpp
 
 # the canvas fitted to panels of another size or way round: the AYN Thor's, every rotation (tests/run.sh runs it)
 tests/panelfit-test: tests/panelfit-test.cpp src/panelfit.cpp src/panelfit.h src/damage.h

@@ -2242,6 +2242,10 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			const std::string fifo = o.headless + "evtouch.fifo";
 			unlink(fifo.c_str());
 			mkfifo(fifo.c_str(), 0600);
+			// (the caller's own FIFO, if any, put back after)
+			const char* keep[2] = { getenv("BANANA_INPUT_FIFO"), getenv("BANANA_INPUT_FIFO_TOUCH") };
+			const std::string kept[2] = { keep[0] ? keep[0] : "", keep[1] ? keep[1] : "" };
+			const bool had[2] = { keep[0] != nullptr, keep[1] != nullptr };
 			setenv("BANANA_INPUT_FIFO", fifo.c_str(), 1);
 			setenv("BANANA_INPUT_FIFO_TOUCH", range, 1);
 			// (sway's output transforms, as kms_sdl.cpp reads them from get_outputs: here BANANA_TOUCH_TRANSFORM's, the
@@ -2270,8 +2274,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				int fds[8], n = in.fds(fds, 8);
 				for (int i = 0; i < n; i++) in.read(fds[i], [&](const InputEvent& e) { got.push_back(e); });
 			}
-			unsetenv("BANANA_INPUT_FIFO");
-			unsetenv("BANANA_INPUT_FIFO_TOUCH");
+			const char* names[2] = { "BANANA_INPUT_FIFO", "BANANA_INPUT_FIFO_TOUCH" };
+			for (int k = 0; k < 2; k++) { if (had[k]) setenv(names[k], kept[k].c_str(), 1); else unsetenv(names[k]); }
 			unlink(fifo.c_str());
 			float cx = -1, cy = -1;
 			bool used = false, down = false;
@@ -3720,6 +3724,7 @@ static void openInput(Input& input, const Display& disp, const SoftBackend& be, 
 		for (int c : homeKeyCodes()) inputHomeCode(c);
 #endif
 	input.open(touch, disp.width(), disp.height());
+	for (int s = 0; s < 2; s++) input.turnTouch(s, disp.touchTurn(s));
 	if (disp.fitted() || disp.touchTurned() || be.staged(0) || be.staged(1))
 		input.mapTouch([&disp, &be](int s, float nx, float ny, bool wide, float& x, float& y)
 		{

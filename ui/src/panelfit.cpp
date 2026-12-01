@@ -171,7 +171,8 @@ namespace banana
 		if (!e) return;
 		std::string v = e;
 		size_t c = v.find(',');
-		const std::string part[2] = { v.substr(0, c), c == std::string::npos ? std::string() : v.substr(c + 1) };
+		// (one value, no comma: both screens, as HW_WL_ROTATE)
+		const std::string part[2] = { v.substr(0, c), c == std::string::npos ? v : v.substr(c + 1) };
 		for (int s = 0; s < 2; s++)
 		{
 			const int x = outputTransform(part[s].c_str());

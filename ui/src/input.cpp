@@ -1,4 +1,5 @@
 #include "input.h"
+#include "panelfit.h"
 #include <algorithm>
 #include <cstdlib>
 #include <climits>
@@ -472,8 +473,10 @@ namespace banana
 						{
 							PadView& pv = inputPad();
 							pv.touch[dv->screen].down = dv->down;
-							pv.touch[dv->screen].x = dv->maxX > dv->minX ? (float)(dv->x - dv->minX) / (dv->maxX - dv->minX) : 0;
-							pv.touch[dv->screen].y = dv->maxY > dv->minY ? (float)(dv->y - dv->minY) / (dv->maxY - dv->minY) : 0;
+							float fx = dv->maxX > dv->minX ? (float)(dv->x - dv->minX) / (dv->maxX - dv->minX) : 0;
+							float fy = dv->maxY > dv->minY ? (float)(dv->y - dv->minY) / (dv->maxY - dv->minY) : 0;
+							if (touchTurn[dv->screen] > 0) outputTouch(touchTurn[dv->screen], fx, fy);
+							pv.touch[dv->screen].x = fx; pv.touch[dv->screen].y = fy;
 							pv.serial++;
 						}
 						InputEvent o;

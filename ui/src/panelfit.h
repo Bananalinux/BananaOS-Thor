@@ -61,8 +61,8 @@ namespace banana
 	// apply_output_transform, the same table): (nx, ny), the touch as fractions of the touchscreen's range, become the
 	// fractions of the output as it is shown. AYN Thor, DSI-1 at "90": (nx, ny) -> (1 - ny, nx)
 	void outputTouch(int transform, float& nx, float& ny);
-	// BANANA_TOUCH_TRANSFORM=<top>,<bottom> (sway's names; "-" or nothing: leave that screen's as it is): the touches'
-	// turn set by hand, over what the compositor said (a device whose touchscreen isn't mapped as its output is turned)
+	// BANANA_TOUCH_TRANSFORM=<top>,<bottom> (sway's names; "-" or nothing: leave that screen's as it is; one name alone:
+	// both screens): the touches' turn set by hand, over what the compositor said
 	void touchTransforms(int t[2]);
 	// BANANA_PANEL_ROTATE=<top>,<bottom> (degrees clockwise; the board's profile sets it: /etc/banana/hw.conf)
 	void panelRotations(int& top, int& bottom);

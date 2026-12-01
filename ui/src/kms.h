@@ -36,6 +36,7 @@ namespace banana
 		bool fitted() const { return !p[0].fit.identity() || !p[1].fit.identity(); }
 		// a screen whose touches a compositor turns (panelfit.h's touchTurn: sway's output transform)
 		bool touchTurned() const { return p[0].fit.touchTurn > 0 || p[1].fit.touchTurn > 0; }
+		int touchTurn(int s) const { return p[s & 1].fit.touchTurn; }
 		// each screen's own canvas (the composed rows present() takes): the panel upright when its shape isn't the menu's
 		// (the AYN Thor's 1920x1080 and 1240x1080; the menu's 4:3 is staged in it, soft.h's setScreens), else
 		// width() x height(). BANANA_STAGE=fit: the 4:3 canvas on every screen, fitted with black bars instead
@@ -201,6 +202,7 @@ namespace banana
 		int sdlPaced = 0;	// (the screen whose output's refresh paces the presents: the slowest one's)	// (presents wait for the outputs' refreshes: BANANA_SDL_VSYNC=0 turns it off)
 		void sdlArm(int64_t at);
 		bool openSdl(const std::string& top, std::string& err);
+		void sdlTouchTurns();	// (kms_sdl.cpp: each screen's touch turn, from sway's outputs)
 		void closeSdl();
 		bool presentSdl(const uint32_t* const screens[2], const Damage dmg[2]);
 		void handleSdl();

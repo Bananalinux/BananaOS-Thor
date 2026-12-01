@@ -127,6 +127,7 @@ namespace banana
 	// (built without SDL: the panels through KMS only, and the SDL calls are never reached)
 	bool Display::wantSdl() { return false; }
 	bool Display::openSdl(const std::string&, std::string& err) { err = "built without SDL"; return false; }
+	void Display::sdlTouchTurns() {}
 	void Display::closeSdl() {}
 	int Display::leaseSdl(int) { return -1; }
 	void Display::releaseWindows() { holdWin = false; heldWin = 0; }

@@ -47,10 +47,15 @@ quarter turn about the screen's centre (the centre itself right, the corners far
 
 **Fix.** The menu turns its touches as sway does: `PanelFit::touchTurn` + `outputTouch` (`ui/src/panelfit.*`, wlroots'
 table), set per screen from sway's `get_outputs` `transform` in the SDL display (`ui/src/kms_sdl.cpp`; banana-wl's
-`get_outputs` reports it too). `BANANA_TOUCH_TRANSFORM=<top>,<bottom>` (sway's names) overrides it by hand. KMS (the
-own image without a compositor) is unchanged.
+`get_outputs` reports it too), only where the board's touchscreens are mapped to their outputs (sway's IPC doesn't
+say): `BANANA_TOUCH_OUTPUT_TURN=1`, which `start_banana.sh` sets on the Thor. Active outputs only, read again when a
+window's size changes (an output turned after the menu's start). `BANANA_TOUCH_TRANSFORM=<top>,<bottom>` (sway's
+names; one name: both) overrides it by hand. The Controls test page's dot is turned too. KMS (the own image without a
+compositor) is unchanged.
 
 **Tests.** `ui/tests/touch-thor.sh` (in `run.sh`): Peel's eight home tiles, the hint bar's gear and an empty spot,
 tapped as raw evdev events with the Thor's range through the real reader and the device's mapping chain (headless
 `evtouch`); RG DS / RG DS Plus raw numbers stay the canvas's own. `ui/tests/panelfit-test.cpp`: the transform table,
-the names, the override. Device: `tools/thor-touch-check.py` (see its header; `--finger` checks the frame itself).
+the names, the override. `ui/tests/sway-test.sh`: a real headless sway with the Thor's outputs (1080x1920, 1080x1240,
+both `transform 90`): both screens' touches turned. Device: `tools/thor-touch-check.py` (see its header; `--finger`
+checks the frame itself).

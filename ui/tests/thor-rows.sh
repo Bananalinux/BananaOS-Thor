@@ -181,6 +181,9 @@ ts_check themes-thor "rows Display & sound: .*|Theme=Peel,Peel Light,Thor OLED[^
 ts_not themes-thor "rows Display & sound: .*Theme=[^|]*Dark"
 # ...and after Settings has opened (its list made again from the card: the Theme gallery shows it). It listed every
 # theme, and the gallery drew the others as Peel (the owner's Thor, 2026-12-01)
+# the screensaver's look: black screens by default on the Thor (the owner, 2026-12-01), bananas a choice
+ts_run saverlook "home 0; section Display & sound; rowkey screensaver_look; rowstate" BANANA_ROCKNIX=1
+ts_check saverlook "rowstate: row .*|Screensaver look|screensaver_look|.*|Black screens|"
 ts_run themes-open "home 0; press start; press b; rows Display & sound" BANANA_ROCKNIX=1
 ts_check themes-open "rows Display & sound: .*|Theme=Peel,Peel Light,Thor OLED[^|]*|"
 ts_not themes-open "rows Display & sound: .*Theme=[^|]*\\(Dark\\|Canvas\\|Sakura\\)"

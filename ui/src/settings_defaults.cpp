@@ -128,6 +128,7 @@ namespace banana
 			{ "bottom_idle_mode", "dim", ENUM, IDLE, 0, 0 },
 			{ "bottom_idle_seconds", "30", INTEGER, nullptr, 0, 3600 },
 			{ "screensaver_seconds", "0", INTEGER, nullptr, 0, 3600 },	// (60 on a Thor: boardDefault)
+			{ "screensaver_look", "bananas", TEXT, nullptr, 0, 0 },	// (black on a Thor: boardDefault)
 			{ "bottom_dim_percent", "25", INTEGER, nullptr, 0, 100 },
 			{ "wifi", "on", ENUM, ON_OFF, 0, 0 },
 			{ "bluetooth", "off", ENUM, ON_OFF, 0, 0 },
@@ -321,6 +322,9 @@ namespace banana
 			if (key == "theme" && board() == "thor") { value = "user:peel"; return true; }
 			// (the screensaver after a minute on the Thor's OLED panels; the owner, 2026-11-14)
 			if (key == "screensaver_seconds" && board() == "thor") { value = "60"; return true; }
+			// (and black screens instead of the bananas: the owner, 2026-12-01 - "disable the screensaver and let the
+			// console displays go black instead")
+			if (key == "screensaver_look" && board() == "thor") { value = "black"; return true; }
 			// (the game launch animation: the Thor OLED theme's; the owner, 2026-11-18)
 			if (key == "launch_animation" && board() == "thor") { value = "on"; return true; }
 			if (key == "oled_shift" && board() == "thor") { value = "on"; return true; }	// (stream A: OLED care, on for the Thor's OLEDs)

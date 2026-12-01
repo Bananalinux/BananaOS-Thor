@@ -3949,7 +3949,9 @@ int main(int argc, char** argv)
 	// screensaver_seconds (15 on a Thor, 0 = off elsewhere) with no button and no touch, while the menu is up and
 	// Settings closed, the menu draws its theme's saver screens (LayoutMenu::setSaver); the first press or touch only
 	// wakes it (swallowed, with its release), what's pressed after acts as usual
-	struct { double seconds = 0, last = 0; bool on = false; Key swallow = Key::NONE; bool swallowTouch = false; } saver;
+	// (black: Settings' Screensaver look Black screens - instead of the theme's saver both windows are blanked and nothing
+	// is drawn until a press; dark: that black up now)
+	struct { double seconds = 0, last = 0; bool on = false; Key swallow = Key::NONE; bool swallowTouch = false; bool black = false, dark = false; } saver;
 	double heapLooked = 0;	// (when the loop at rest last looked at the heap's free memory: heapTrim)
 	auto saverReload = [&]()
 	{
@@ -3960,6 +3962,7 @@ int main(int argc, char** argv)
 		const char* def = board == "thor" ? "60" : "0";	// (a minute on the Thor: the owner, 2026-11-14)
 		std::string v = getConfValue(o.data + "/settings.conf", "screensaver_seconds", getConfValue("/etc/banana/settings.conf", "screensaver_seconds", def));
 		saver.seconds = std::max(0.0, atof(v.c_str()));
+		saver.black = getConfValue(o.data + "/settings.conf", "screensaver_look", board == "thor" ? "black" : "bananas") == "black";
 		saver.last = nowMs();
 	};
 	saverReload();
@@ -4246,6 +4249,8 @@ int main(int argc, char** argv)
 		std::lock_guard<std::mutex> l(worker.uiLock);
 		ui->setSaver(false);
 		saver.on = false;
+		// (black: the windows were blanked behind the menu's back - drawn whole again, handed over whole)
+		if (saver.dark) { saver.dark = false; be.invalidate(); if (disp.isOpen()) disp.presentWhole(); }
 		saver.last = nowMs();
 		dirty = true;
 		logf("screensaver: off (%s)", why);
@@ -5594,6 +5599,9 @@ int main(int argc, char** argv)
 		dirty = true;
 		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
 		menuIdle.activity(nowMs());	// (and the idle timers')
+		// (a game started from the screensaver - the launch file, a resume - comes back to the menu awake: its saver,
+		// black or the theme's, ended. Left on, the menu came back to a saver that no longer moved)
+		if (saver.on) { ui->setSaver(false); saver.on = false; saver.dark = false; saver.swallow = Key::NONE; saver.swallowTouch = false; }
 		// (and the idle dim's, E10. worker.uiLock is held already, since findGame above: locking it again here hung the
 		// menu at every game's end - the owner's Thor, 2026-12-01)
 		ui->input(nowMs());
@@ -5940,7 +5948,7 @@ int main(int argc, char** argv)
 			// (the screensaver off without the wake's swallowed press, the video stopped and the caches let go, both
 			// windows black: what shows around the app - above Discord's keyboard - is nothing, not the menu)
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			if (saver.on) { ui->setSaver(false); saver.on = false; }
+			if (saver.on) { ui->setSaver(false); saver.on = false; saver.dark = false; }
 			saver.swallow = Key::NONE; saver.swallowTouch = false;
 			ui->quiet();
 			if (disp.isOpen()) disp.blank();
@@ -5969,16 +5977,27 @@ int main(int argc, char** argv)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			// (a theme with fades, the Thor's: the menu crossfades into the saver's first frame, never a cut)
-			std::vector<uint32_t> was[2];
-			const bool fade = fadeTransitions(be) && disp.isOpen();
-			if (fade) grabScreens(be, was);
-			if (ui->setSaver(true))
+			if (saver.black)
 			{
-				saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds);
-				if (fade) { std::vector<uint32_t> pic[2]; menuFrame(be, *ui, pic); crossFade(disp, be, was, pic, 900); }
+				// both screens black and nothing drawn (the video stopped, the caches let go): no theme saver at all
+				saver.on = true; saver.dark = true;
+				ui->quiet();
+				if (disp.isOpen()) disp.blank();
+				logf("screensaver: black after %.0f s untouched", saver.seconds);
 			}
-			else saver.seconds = 0;	// (a theme with no saver screens: nothing to show, the timer stops)
+			else
+			{
+				// (a theme with fades, the Thor's: the menu crossfades into the saver's first frame, never a cut)
+				std::vector<uint32_t> was[2];
+				const bool fade = fadeTransitions(be) && disp.isOpen();
+				if (fade) grabScreens(be, was);
+				if (ui->setSaver(true))
+				{
+					saver.on = true; dirty = true; logf("screensaver: on after %.0f s untouched", saver.seconds);
+					if (fade) { std::vector<uint32_t> pic[2]; menuFrame(be, *ui, pic); crossFade(disp, be, was, pic, 900); }
+				}
+				else saver.seconds = 0;	// (a theme with no saver screens: nothing to show, the timer stops)
+			}
 		}
 		if (shotNoticeAt > 0 && now >= shotNoticeAt)
 		{
@@ -6061,7 +6080,7 @@ int main(int argc, char** argv)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			// (Settings: also its idle dim's last step when its time went by unwoken, E10; its frames come with the timeout below)
-			want = !asleep && !cover.on && (dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() ||
+			want = !asleep && !cover.on && !saver.dark && (dirty || topGhost.on() || (settingsView.isOpen() ? settingsView.animating() ||
 				(ui->idleDimWake(now) < 0 && (ui->idleDim(0, now) != engineDim[0] || ui->idleDim(1, now) != engineDim[1]))
 				: (ui->animating() || ui->nextWake() == 0)));
 		}

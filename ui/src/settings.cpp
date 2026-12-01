@@ -732,6 +732,11 @@ namespace banana
 			add(D, "picture", "Screensaver", "Falling bananas on both screens when the menu is left alone, so nothing stays lit in one place (the screens are OLED). A button or a touch brings the menu back.",
 				menu, "screensaver_seconds", { "After 30 s", "After 1 minute", "After 2 minutes", "After 5 minutes", "After 10 minutes", "Off" },
 				{ "30", "60", "120", "300", "600", "0" });
+			// what it shows (main.cpp's saver.black): both screens black - the OLEDs' pixels off, nothing drawn until a
+			// press - or the theme's falling bananas (the owner, 2026-12-01: black)
+			add(D, "picture", "Screensaver look", "What the screens show when the menu is left alone. A button or a touch brings the menu back.",
+				menu, "screensaver_look", { "Black screens", "Falling bananas" }, { "black", "bananas" });
+			items.back().hints = { "Both screens go black: the OLEDs' pixels are off, nothing is drawn.", "Bananas fall across both screens." };
 			// the game launch animation (main.cpp's LaunchFx): the Thor's themes play it
 			add(D, "picture", "Launch animation", "When a game starts, its case opens and the cartridge or disc flies into the screen.",
 				menu, "launch_animation", { "On", "Off" }, { "on", "off" });

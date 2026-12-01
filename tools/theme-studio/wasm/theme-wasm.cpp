@@ -40,6 +40,8 @@ using namespace banana;
 
 // RetroAchievements (ui/src/ra_browse.cpp needs curl and threads): never set up here, as banana-ui without an account
 // (game.raState is "" and nothing arrives)
+// the Thor's wallpapers (screens.cpp, Settings > Display & sound): none in the preview; a theme's "wall.top" is ""
+namespace banana { std::string wallpaperPath[2]; }
 namespace banana { namespace ra {
 	RaGame lookup(const std::string&, const std::string&) { return RaGame(); }
 	bool changed() { return false; }

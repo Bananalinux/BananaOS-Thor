@@ -2703,7 +2703,13 @@ namespace banana
 				}
 			}
 			if (tJob > 0)
-				fprintf(stderr, "banana-ui: box: made %s in %.0f ms on cpu %d, at %.0f\n", j.src.substr(j.src.rfind('/') + 1).c_str(), monoMs() - tJob, sched_getcpu(), monoMs());
+				fprintf(stderr, "banana-ui: box: made %s in %.0f ms on cpu %d, at %.0f\n", j.src.substr(j.src.rfind('/') + 1).c_str(), monoMs() - tJob,
+#ifdef __EMSCRIPTEN__
+					0,
+#else
+					sched_getcpu(),
+#endif
+					monoMs());
 			{
 				std::lock_guard<std::mutex> l(m->jm);
 				done.emplace_back(j.key, it);

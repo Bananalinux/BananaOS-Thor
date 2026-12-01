@@ -54,6 +54,9 @@ namespace banana
 		inline void pin(const std::vector<int>& set)
 		{
 			if (set.empty()) return;
+#ifdef __EMSCRIPTEN__
+			return;	// (Theme Studio's browser engine: no cores to pin)
+#endif
 			cpu_set_t m;
 			CPU_ZERO(&m);
 			for (int c : set) CPU_SET(c, &m);

@@ -143,7 +143,10 @@ step_tools() {
 step_configure() {
     log "configure: aarch64-linux-gnu unix side, aarch64 PE side ($FLAVOUR)"
     rm -rf "$BUILD"; mkdir -p "$BUILD"
-    export PATH="$TOOLCHAIN/bin:$PATH"
+    # every aarch64 link through lld, also the ones that don't take LDFLAGS (wine-preloader): clang looks for
+    # aarch64-linux-gnu-ld on PATH first
+    mkdir -p "$WORK/bin"; ln -sfn "$(command -v ld.lld)" "$WORK/bin/aarch64-linux-gnu-ld"
+    export PATH="$WORK/bin:$TOOLCHAIN/bin:$PATH"
     export PKG_CONFIG_LIBDIR="$SYSROOT/usr/lib/aarch64-linux-gnu/pkgconfig:$SYSROOT/usr/share/pkgconfig"
     export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
     (cd "$BUILD" && "$WINE/configure" \
@@ -154,7 +157,7 @@ step_configure() {
         --with-fontconfig --with-dbus --with-udev --with-opengl --with-unwind \
         --without-ffmpeg --without-cups --without-sane --without-gphoto --without-v4l2 \
         --without-krb5 --without-netapi --without-pcap --without-capi --without-oss --without-usb --without-xshape \
-        PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT -fuse-ld=lld" \
+        PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT" \
         CFLAGS="-O2 $ARCH_CFLAGS" \
         LDFLAGS="-fuse-ld=lld -Wl,--allow-shlib-undefined" \
         WAYLAND_SCANNER="$(command -v wayland-scanner)" \
@@ -165,13 +168,13 @@ step_configure() {
 
 step_build() {
     log "build ($FLAVOUR, -j$JOBS)"
-    export PATH="$TOOLCHAIN/bin:$PATH"
+    export PATH="$WORK/bin:$TOOLCHAIN/bin:$PATH"
     make -C "$BUILD" -j"$JOBS" > "$BUILD/make.log" 2>&1 || { grep -n 'error' "$BUILD/make.log" | tail -30; exit 1; }
 }
 
 step_install() {
     log "install: GE files/ layout in $DEST/files"
-    export PATH="$TOOLCHAIN/bin:$PATH"
+    export PATH="$WORK/bin:$TOOLCHAIN/bin:$PATH"
     rm -rf "$DEST"; mkdir -p "$DEST"
     make -C "$BUILD" install DESTDIR="$DEST/stage" > "$BUILD/install.log" 2>&1
     mv "$DEST/stage/usr" "$DEST/files"; rmdir "$DEST/stage"

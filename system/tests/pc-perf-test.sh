@@ -68,8 +68,12 @@ printf 'exe = G/g.exe\ncores = prime\nserver = high\n' > "$T/start.pc"
 : > "$T/calls"; WINE=$T/wine BANANA_PC_SHELL=4242 sh "$PP" start "$T/start.pc"
 grep -q "^taskset -p -c 5-7 4242$" "$T/calls" || bad "start: taskset: $(cat "$T/calls")"
 grep -q "^modprobe ntsync$" "$T/calls" || bad "start: ntsync not loaded"
+# (Wine's server on the game's cores too: taskset -p moved the game's shell, not the server pc-perf starts)
+grep -q "^taskset -c 5-7 nice -n -5 $T/box64 $T/wine/bin/wineserver -p 30$" "$T/calls" || bad "start: Wine's server: $(cat "$T/calls")"
+printf 'exe = G/g.exe\nserver = high\n' > "$T/srv-all.pc"
+: > "$T/calls"; WINE=$T/wine BANANA_PC_SHELL=4242 sh "$PP" start "$T/srv-all.pc"
 grep -q "^nice -n -5 $T/box64 $T/wine/bin/wineserver -p 30$" "$T/calls" && grep -q "^box64 $T/wine/bin/wineserver -p 30$" "$T/calls" ||
-    bad "start: Wine's server: $(cat "$T/calls")"
+    bad "start: Wine's server on every core: $(cat "$T/calls")"
 : > "$T/dev/ntsync"; : > "$T/calls"; sh "$PP" start "$T/plain.pc"
 [ -s "$T/calls" ] && bad "start with the defaults (ntsync there): $(cat "$T/calls")"
 printf 'exe = G/g.exe\nsync = server\n' > "$T/srv.pc"; rm -f "$T/dev/ntsync"; : > "$T/calls"; sh "$PP" start "$T/srv.pc"
@@ -81,6 +85,10 @@ printf 'exe = G/g.exe\nscale = 720p\n' > "$T/scale.pc"
 : > "$T/calls"; r=$(sh "$PP" wrap "$T/scale.pc" sh -c 'echo "ran $BANANA_PC_X11 $1"' x arg)
 grep -q -- "^gamescope --backend wayland -f -W 1920 -H 1080 -w 1280 -h 720 -F fsr -- " "$T/calls" || bad "wrap: $(cat "$T/calls")"
 [ "$r" = "ran /tmp/.X11-unix/X7 arg" ] || bad "wrap: inside gamescope: $r"
+# pc-bench's overlay layer: the game's, not gamescope's (both are Vulkan programs writing the same file)
+printf '#!/bin/sh\necho "gamescope [$VK_INSTANCE_LAYERS] [$VK_LOADER_LAYERS_ENABLE]" >> "%s/calls"\nwhile [ "$1" != -- ]; do shift; done; shift\nDISPLAY=:7 exec "$@"\n' "$T" > "$T/bin/gamescope"
+: > "$T/calls"; r=$(VK_INSTANCE_LAYERS=L1 VK_LOADER_LAYERS_ENABLE=L2 sh "$PP" wrap "$T/scale.pc" sh -c 'echo "$VK_INSTANCE_LAYERS $VK_LOADER_LAYERS_ENABLE"')
+grep -q '^gamescope \[\] \[\]$' "$T/calls" && [ "$r" = "L1 L2" ] || bad "wrap: the layers: gamescope's $(cat "$T/calls"), the game's $r"
 : > "$T/calls"; r=$(sh "$PP" wrap "$T/plain.pc" echo plain)
 [ "$r" = plain ] && [ ! -s "$T/calls" ] || bad "wrap without scale: $r $(cat "$T/calls")"
 rm "$T/bin/gamescope"; r=$(sh "$PP" wrap "$T/scale.pc" echo noscope); [ "$r" = noscope ] || bad "wrap without gamescope: $r"
@@ -105,6 +113,24 @@ env -u DXVK_CONFIG BANANA_PC_ROMS="$T/roms" BANANA_PC_NOMOUNT=1 BANANA_PC_X11= B
 grep -q "^game \[dxvk.maxFrameRate=60;dxgi.maxFrameRate=60;d3d9.maxFrameRate=60\] \[45\] \[5\] \[$T/mnt/cache/box64\]$" "$T/game" 2>/dev/null ||
     bad "pc-games run: $(cat "$T/game" 2>/dev/null)"
 grep -q "^taskset -p -c 3-7 " "$T/calls" || bad "pc-games run: the cores not set: $(cat "$T/calls")"
+# ROCKNIX's folder mode, as on the Thor (no BANANA_PC_MNT: the runtime is /data/pc/runtime): Box64's code cache there
+ln -s "$T/mnt" "$T/pc/runtime"; printf 'HW_SERVICES=systemd\n' > "$T/hw-sd.conf"; : > "$T/game"
+env -u DXVK_CONFIG -u BANANA_PC_MNT BANANA_PC_NOBINFMT=1 BANANA_PC_ROMS="$T/roms" BANANA_PC_X11= BANANA_HW_CONF="$T/hw-sd.conf" BANANA_PC_MEMORY="$T/none" \
+    BANANA_PC_PERF="$PP" sh "$L/pc-games" run "$T/roms/G.pc" >/dev/null 2>&1
+grep -q "\[$T/pc/runtime/cache/box64\]$" "$T/game" 2>/dev/null || bad "folder mode: Box64's code cache: $(cat "$T/game" 2>/dev/null)"
+rm "$T/pc/runtime"
+# the dxvk.conf a game's env names (DXVK_CONFIG_FILE) keeps its keys, as its folder's would
+printf 'dxgi.maxFrameRate = 30\n' > "$T/roms/G/my.conf"
+printf 'exe = G/g.exe\nfps = 60\nenv = DXVK_CONFIG_FILE=%s/roms/G/my.conf\n' "$T" > "$T/roms/G2.pc"
+: > "$T/game"
+env -u DXVK_CONFIG BANANA_PC_ROMS="$T/roms" BANANA_PC_NOMOUNT=1 BANANA_PC_X11= BANANA_HW_CONF="$T/none" BANANA_PC_MEMORY="$T/none" \
+    BANANA_PC_PERF="$PP" sh "$L/pc-games" run "$T/roms/G2.pc" >/dev/null 2>&1
+grep -q "^game \[dxvk.maxFrameRate=60;d3d9.maxFrameRate=60\]" "$T/game" 2>/dev/null || bad "the env's DXVK_CONFIG_FILE: $(cat "$T/game" 2>/dev/null)"
+# an arm64 entry (cloud/05's mode, no Box64) gets none of it
+printf 'exe = G/g.exe\nfps = 60\narch = arm64\n' > "$T/roms/A.pc"; : > "$T/game"
+env -u DXVK_CONFIG BANANA_PC_ROMS="$T/roms" BANANA_PC_NOMOUNT=1 BANANA_PC_X11= BANANA_HW_CONF="$T/none" BANANA_PC_MEMORY="$T/none" \
+    BANANA_PC_PERF="$PP" sh "$L/pc-games" run "$T/roms/A.pc" >/dev/null 2>&1
+grep -q maxFrameRate "$T/game" && bad "an arm64 entry got pc-perf's variables"
 # with the memory mode: its keys and ours together
 : > "$T/game"
 env -u DXVK_CONFIG BANANA_PC_ROMS="$T/roms" BANANA_PC_NOMOUNT=1 BANANA_PC_X11= BANANA_HW_CONF="$T/none" BANANA_PC_MEMORY="$L/pc-memory" \

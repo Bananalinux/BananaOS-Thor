@@ -363,14 +363,6 @@ run)
     *) path=$f; e= ;;
     esac
     case $path in [Cc]:*) dir= ;; *) [ -f "$path" ] || die "no such program: $path"; dir=$(dirname "$path") ;; esac
-    # the performance levers (usr/libexec/banana/pc-perf: frame rate, cores, Wine's server, Box64's code cache...), the
-    # game's keys over /data/pc/perf.conf's; before the memory mode's variables and the game's own "env", which win.
-    # Box64's path only (A64: an arm64 mode's game, cloud/05's, runs no Box64)
-    if [ -x "$PCPERF" ] && [ -z "$A64" ]; then
-        pf=-; case $f in *.pc) pf=$f ;; esac
-        eval "$("$PCPERF" env "$pf" "${DXVK_CONFIG_FILE:-${dir:+$dir/dxvk.conf}}")"
-        WINE=$WINE BANANA_PC_SHELL=$$ "$PCPERF" start "$pf"
-    fi
     # the memory mode's variables (DXVK's reported video memory...), before the game's own "env", which wins. The game's
     # own dxvk.conf wins too: DXVK reads it before DXVK_CONFIG, so pc-memory leaves out each key it sets (PM-10). It is
     # DXVK_CONFIG_FILE's (the game's env, or Wine's), else dxvk.conf in the folder the game runs in (below)
@@ -378,6 +370,15 @@ run)
     set -f
     for kv in $e; do case $kv in DXVK_CONFIG_FILE=*) conf=${kv#*=} ;; esac; done
     set +f
+    # the performance levers (usr/libexec/banana/pc-perf: frame rate, cores, Wine's server, Box64's code cache...), the
+    # game's keys over /data/pc/perf.conf's; before the memory mode's variables and the game's own "env", which win, and
+    # leaving the keys of the game's dxvk.conf ($conf, above) to it. Box64's path only (an "arch = arm64" entry, cloud/05's
+    # mode, runs no Box64)
+    if [ -x "$PCPERF" ] && [ "$(val arch "$f")" != arm64 ]; then
+        pf=-; case $f in *.pc) pf=$f ;; esac
+        eval "$(BANANA_PC_MNT=$MNT "$PCPERF" env "$pf" "$conf")"
+        WINE=$WINE BANANA_PC_SHELL=$$ "$PCPERF" start "$pf"
+    fi
     [ -x "$PCMEM" ] && eval "$("$PCMEM" env "${mem:-auto}" "$conf")"
     # (the card's words as they are: no file names for a "*", a word that isn't NAME=value skipped instead of ending
     # the run, PATH and LD_PRELOAD not taken from a card file; BOX64_LD_LIBRARY_PATH, WINEPREFIX and the like are a

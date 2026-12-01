@@ -137,9 +137,15 @@ wrap() {
     has gamescope || { say "scale: no gamescope here, the game at the screen's size"; exec "$@"; }
     say "scale: drawn at ${w}x$h, FSR to ${BANANA_PC_SCALE_OUT:-1920x1080} (gamescope)"
     W=${BANANA_PC_SCALE_OUT:-1920x1080}
+    # (Vulkan layers asked for - pc-bench's overlay - are the game's, not gamescope's: handed past it under other names)
+    export BANANA_VK_IL="$VK_INSTANCE_LAYERS" BANANA_VK_LE="$VK_LOADER_LAYERS_ENABLE"
+    unset VK_INSTANCE_LAYERS VK_LOADER_LAYERS_ENABLE
     # shellcheck disable=SC2016
     c gamescope --backend wayland -f -W "${W%x*}" -H "${W#*x}" -w "$w" -h "$h" -F fsr -- \
-        sh -c 'd=${DISPLAY#*:}; BANANA_PC_X11=/tmp/.X11-unix/X${d%.*}; export BANANA_PC_X11; exec "$@"' sh "$@"
+        sh -c 'd=${DISPLAY#*:}; BANANA_PC_X11=/tmp/.X11-unix/X${d%.*}; export BANANA_PC_X11
+            [ -n "$BANANA_VK_IL" ] && export VK_INSTANCE_LAYERS="$BANANA_VK_IL"
+            [ -n "$BANANA_VK_LE" ] && export VK_LOADER_LAYERS_ENABLE="$BANANA_VK_LE"
+            exec "$@"' sh "$@"
 }
 
 # start <file.pc|->: the placement for the game's shell and Wine's server started ahead of it
@@ -155,9 +161,13 @@ start() {
         if c taskset -p -c "$l" "$sh" >/dev/null 2>&1; then say "cores $l"; else say "cores $l: no taskset, left to the scheduler"; fi
     fi
     if [ "$(key "$f" server)" = high ] && [ -n "$WINE" ]; then
-        # (one that is still up from the prefix's registry writes is waited out, so this one is the game's)
-        "$BOX64" "$WINE/bin/wineserver" -w 2>/dev/null
-        if c nice -n -5 "$BOX64" "$WINE/bin/wineserver" -p 30 2>/dev/null; then say "Wine's server at nice -5"
+        # (one that is still up from the prefix's registry writes is waited out, so this one is the game's; for 10 s at
+        # most: a client left running - a launcher, a game kept by pc-bench -k - would hold it for good)
+        command -v timeout >/dev/null 2>&1 && timeout 10 "$BOX64" "$WINE/bin/wineserver" -w 2>/dev/null
+        # (on the game's cores too: taskset -p above moved the game's shell, not this process)
+        set -- nice -n -5 "$BOX64" "$WINE/bin/wineserver" -p 30
+        [ -n "$l" ] && has taskset && set -- taskset -c "$l" "$@"
+        if c "$@" 2>/dev/null; then say "Wine's server at nice -5${l:+ on $l}"
         else say "Wine's server: no nice, started as it is"; fi
     fi
     return 0

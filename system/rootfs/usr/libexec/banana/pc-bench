@@ -46,6 +46,7 @@ done
 case $LABEL in *[!A-Za-z0-9._-]*) echo "pc-bench: a label of letters, digits, . _ -" >&2; exit 2 ;; esac
 F=$1; [ -f "$F" ] || F=$ROMS/$1.pc
 [ -f "$F" ] || { echo "pc-bench: no such game: $1" >&2; exit 1; }
+case $SRC in ''|overlay|wine) ;; *) usage ;; esac
 G=$(basename "$F" .pc)
 when=$(date '+%Y-%m-%d %H:%M')
 O=$DATA/logs/pc-bench/$(printf '%s' "$G" | tr -c 'A-Za-z0-9._-' '_')-$(date '+%Y%m%d-%H%M%S')${LABEL:+-$LABEL}
@@ -57,7 +58,6 @@ for d in ${BANANA_VK_LAYERS:-/usr/share/vulkan/explicit_layer.d /etc/vulkan/expl
     [ -f "$d/VkLayer_MESA_overlay.json" ] && ov=1
 done
 [ -n "$SRC" ] || { [ -n "$ov" ] && SRC=overlay || SRC=wine; }
-case $SRC in overlay|wine) ;; *) usage ;; esac
 FR=$O/frames.csv
 if [ "$SRC" = overlay ]; then
     export VK_LOADER_LAYERS_ENABLE=${VK_LOADER_LAYERS_ENABLE:+$VK_LOADER_LAYERS_ENABLE,}VK_LAYER_MESA_overlay
@@ -112,20 +112,24 @@ sample() {
 }
 printf 'second\tcpu0_mhz\tcpu3_mhz\tcpu7_mhz\tgpu_mhz\ttemp_c\trss_mb\tavail_mb\tswap_mb\tbattery_w\n' > "$O/samples.tsv"
 n=0 f0= w0= ended=
-[ "$WARM" = 0 ] && { f0=$(lines "$FR"); w0=$(lines "$GLOG"); }
+[ "$WARM" = 0 ] && { f0=$(lines "$FR"); w0=$(lines "$GLOG"); t0=$(date +%s); }
 while [ $n -lt $((WARM + SECS)) ]; do
     sleep "$TICK"
     kill -0 $R 2>/dev/null || { ended=1; break; }
     n=$((n + 1))
-    [ $n -eq "$WARM" ] && { f0=$(lines "$FR"); w0=$(lines "$GLOG"); }
+    [ $n -eq "$WARM" ] && { f0=$(lines "$FR"); w0=$(lines "$GLOG"); t0=$(date +%s); }
     [ $n -gt "$WARM" ] && sample $((n - WARM)) >> "$O/samples.tsv"
 done
-[ -n "$f0" ] || { f0=$(lines "$FR"); w0=$(lines "$GLOG"); }
+[ -n "$f0" ] || { f0=$(lines "$FR"); w0=$(lines "$GLOG"); t0=$(date +%s); }
 f1=$(lines "$FR"); w1=$(lines "$GLOG")
+# (the measured part's real length: each sample takes time of its own on top of the ticks)
+REAL=$(( $(date +%s) - t0 ))
 if [ -z "$KEEP" ] && [ -z "$ended" ]; then
     # the game ended as Quit would leave it: Wine's server and all of it, then run-pc's own clean-up (the memory mode)
     "$L/pc-games" shell sh -c 'exec "$0" "$(command -v wineserver)" -k' "${BANANA_BOX64:-/usr/bin/box64}" >/dev/null 2>&1
     i=0; while kill -0 $R 2>/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+    # (still there: run-pc asked to end, as the menu's Quit does, rather than waited on for good)
+    kill -0 $R 2>/dev/null && { echo "pc-bench: the game didn't end with Wine's server; ending run-pc"; kill -TERM $R 2>/dev/null; }
 fi
 # the frame windows in the measured part, as fps values a line
 if [ "$SRC" = overlay ]; then
@@ -148,7 +152,7 @@ ss=$(awk -F'\t' 'NR > 1 { n++; c0 += $2; c3 += $3; c7 += $4; g += $5; if ($6 > t
 set -- $ss
 {
     echo "pc-bench: $G${LABEL:+ ($LABEL)}, $when"
-    echo "measured: $SECS s after $WARM s of warm-up${ended:+ (the game ended early: after $n s)}"
+    echo "measured: $SECS s ($REAL s by the clock) after $WARM s of warm-up${ended:+ (the game ended early: after $n s)}"
     echo "ran with: $keys"
     echo "frames ($SRC, $WIN windows): average $AVG fps, 1% low $LOW fps, lowest window $MIN fps"
     echo "clocks (MHz, average): A510 $1, A715/A710 $2, X3 $3, GPU $4"
@@ -162,5 +166,6 @@ set -- $ss
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$when" "$G" "${LABEL:--}" "$SRC" "$SECS" "$AVG" "$LOW" "$MIN" \
     "$1" "$2" "$3" "$4" "$5" "$7" "$9" "${10}" "$keys" >> "$TSV"
 echo "pc-bench: $O"
-[ -n "$KEEP" ] || wait $R 2>/dev/null
+# (run-pc's own clean-up - the memory mode back, the runtime let go of - waited for, a minute at most)
+[ -n "$KEEP" ] || { i=0; while kill -0 $R 2>/dev/null && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done; }
 exit 0

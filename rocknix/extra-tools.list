@@ -2,6 +2,11 @@
 # tools/rocknix-sideload.sh copy each, beside their own list; game-hook and game.d/ are always copied)
 # (stream A: its tools)
 refresh-for
+# (PC games' performance levers and their measurement: docs/THOR-PC-PERFORMANCE.md; the memory mode run-pc starts
+# around every game, docs/review/20-pc-memory.md: its HW_PC_* keys in hw-thor.conf)
+pc-perf
+pc-bench
+pc-memory
 # (stream B: its tools)
 battery
 game-profile

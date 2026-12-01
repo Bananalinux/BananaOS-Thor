@@ -18,6 +18,8 @@ wl() {
         [ "$1" = -- ] && shift
         # (new windows open on the focused output; start_banana.sh's rules make Wine's and the terminal's full screen)
         [ -n "$BANANA_TOP" ] && swaymsg focus output "$BANANA_TOP" >/dev/null 2>&1
+        # (a game drawn smaller and upscaled: gamescope around it, usr/libexec/banana/pc-perf's "scale")
+        [ "$2" = run ] && [ -x "$L/pc-perf" ] && set -- "$L/pc-perf" wrap "$F" "$@"
         if [ -z "$BANANA_NO_SCOPE" ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
             systemd-run --scope --quiet --slice=games.slice --unit="pc-game-$$" -p TasksMax=infinity -p OOMPolicy=continue -- "$@"
         else

@@ -250,6 +250,27 @@ the list, A on "After 5 minutes" sets it and closes the list, and B closes witho
 
 **Acceptance.** `python3 -I tools/theme-studio/tests/schema.test.py` passes for every shipped theme.
 
+**Status (round 4): done.** Item 1: `input.<view>.<button>` takes `row-` / `row+` (and `row+:3`, N rows). `layout.cpp`:
+`Impl::listCols[2]` / `frameCols` record, per view, the `columns` of the list the cursor is on as last drawn (a grid's
+`columns`, 1 for any other list; a grid wins over another list of the same items; set in `renderList`, committed at
+the end of `render()`); `LayoutMenu::press` moves k rows in the same column, stopping on the first / last row (a short
+last row: its last item), wrapping rows with `behavior.wrap`; `Impl::stepOf` gives the drag in `LayoutMenu::touch`
+the same row step. Peel: `up/down: row-/row+`, `l/r: row-:3/row+:3` (no hard-coded 4 any more). Item 2: the schema
+already passed for all 24 themes and has the `video` element, `screens.saver`, `"home": "tabs"` and the `tabs` source;
+the hooks were documented nowhere, so `$defs.prop` and docs/THEMES.md (Hooks table) now list `tabs`, `videoShowing`,
+`saverTime`, `game.shot/video/artAspect/ra*`; THEMES.md also names the `video` element and `row-/row+`; the schema's
+`buttonAction` lists them. Peel's library top has its video snap back (a `video` in a group that fades it, 900 ms
+delay; the screenshot and the blurred cover hide while `videoShowing`). Theme Studio: `schema.js` BUTTON_ACTIONS
+(`row-`, `row+`, `row-:3`, `row+:3`), `optimize.js` `jump()` counts row steps, the desktop studio's `ACTIONS`;
+`templates.js` / `guide.js` regenerated. Tested: `make -C ui host` clean; schema.test 24/24, expr.test 350/350,
+optimize.test 94/94; headless Peel on the Thor: `press down` sys 0 -> 4, again unused (last row), `up` -> 0, `R`
+(row+:3) 1 -> 5, `L` back to 1; at 1024x768 `down` 0 -> 4. `setup-thor.sh` gains a `rows` check (down -> sys 4, up ->
+sys 0). The full `ui/tests/run.sh` after the change was **not run** (the round was cut short): baseline before was 3
+FAIL lines, all known environmental (ota nodns, two recorder-socket lines); run it once on the merge.
+**Left:** `tools/theme-studio/wasm/banana-engine.js` must be rebuilt (`sh tools/theme-studio/wasm/build.sh`) after the
+round's merge: the old build doesn't know `row+`, so `engine.test.js` will differ on Peel's `lib2` shot until then.
+No `setup-thor.sh` check for `row+` yet (suggested: `home 0; wait 600; frame; press down; ...` expecting `sys 4`).
+
 ## E9. Dialog, toast and confirm components (P-18, P-19)
 
 1. **Confirm dialog** for destructive actions (Shut down, Restart, Delete game, Remove from the card, Reset, Forget,
@@ -313,11 +334,51 @@ Speaker EQ and Screen colours go to `layout: "screen"` (the EQ chart under the s
 Light get `stage: "screen"` variants for 16:9 (or the Thor defaults stay Peel / Thor OLED and the gallery marks 4:3
 themes "Made for 4:3 screens").
 
+**Status (round 4): not done; analysed, no code committed** (the round was cut short). What the pages do today on the
+Thor with Peel (`section Display & sound; press down; press a` opens Speaker EQ; seven more downs from there reach
+Screen colours): both already go through `StageShift`, so the bottom is spread over the screen's width, but the top
+is the canvas moved to `settings.left`: the EQ's title (`renderEq`, `text("Speaker EQ", ..., 24, 18)`) is drawn over
+the status line's crumb, the chart (`EQ_GX/GW/GY/GH`, canvas 70..610 x 70..400) sits off-centre to the right, and the
+hint at y 446 falls under the screen's foot (the `bodyDy` shift); Screen colours' pattern (`colorsPattern`, x 0..640)
+covers only a 4:3 block of the 16:9 top, the panel being calibrated. The plan, in `settings.cpp`:
+1. `renderEq` top, when `material() && lay()`: zero `shift.bodyDy` for the page (as `groupBoard`'s `Still`), draw the
+   header through `headText` (`text("Settings", true, 17, 170, HEAD_SECTION_Y, ...)`, the section at `HEAD_VALUE_Y`,
+   `textFit("Speaker EQ", true, 30, 170, HEAD_LABEL_Y, ...)`), the profile / Off at the title's right in `mcol("ring")`,
+   and the chart from `px(420)` to `px(860)` between `HELP_X + px(96)` and the right margin `aw + 2 * ax - HELP_X`
+   (`rnds::screenArea`), the hint at `px(980)`. For that, turn the `EQ_G*` constants into a mutable box read by
+   `eqX`/`eqY` and keep the curve's sample count separate (`eqFreqs` uses `EQ_GW / 2` today).
+2. `colorsPattern` gains an x range; `renderColors` passes the whole screen's (`rnds::screenArea`) on both screens, and
+   draws its two strips across it. The bottom rows (36 units on a 40 pitch, EQ and colours) can stay as they are: they
+   are already on the screen's shape; `touchEq` / `touchColors` need no change unless the rows move.
+3. Dark / Light (the 4:3 themes): **keep the Thor's default Peel (E14) and mark them in the gallery**, rather than
+   16:9 variants. Dark and Light are the built-in Pixel look (`RndsUI.cpp`), pixel art composed for 640 x 480: a
+   `stage: "screen"` variant means re-laying out the whole Pixel look by hand for a theme nobody gets by default on
+   the Thor, while the centred 4:3 picture costs nothing on OLED (the bars are pixels off). In `renderThemes`, under
+   "In use" / "A uses it", on a board whose top isn't 4:3 (`rnds::screenArea` wider than 640), a muted line
+   "Made for 4:3 screens." for a theme whose `stage` isn't `"screen"` (the built-ins, and `readThemeDoc(themePath(v))`
+   without it); the string through `lang.cpp` and a line in `ui/assets/lang/es.tsv` ("Hecho para pantallas 4:3.").
+Test: shots of both pages with `user:peel` and `user:thor-oled` at the Thor's size and at 640x480 / 1024x768.
+
 ## E13. Palette keys the engine lacks
 
 Add `colors.warn`, `colors.info` and `colors.focus` (ring; today `ring`), plus `settings.ringWidth` / `ringGap` (dp)
 so the material look draws the token focus ring: 6 dp, 8 dp clear, radius + 14. The material `pick: "outline"` ring is
 4 dp today. **Acceptance:** Peel sets them, and Settings rows show the 6 dp ring in a shot.
+
+**Status (round 4): done.** `colors.focus` is the material look's ring colour (`Settings::mcol`, settings_v3.cpp:
+`focus`, else the old `ring`, else the accent); `colors.warn` / `colors.info` have defaults there (`#ffb020`,
+`#5ab8ff`), `palette.warn/info` reach layout themes, and a warning's notice (`Settings::banner`, sign 3) takes the
+theme's `colors.warn` when it has one. `settings.ringWidth` / `ringGap` (`ThemeFiles::setRingW/setRingGap`, parsed in
+`theme.cpp`, 0..16): `mpaint` "rowsel" draws the ring `ringWidth` wide (4 by default, as before), and "rowring" (used
+by `mbox("pick")` when a gap is set and the row is 100 dp or taller: a screen layout's 112 dp rows, 16 dp apart) draws
+it outside the row, `ringGap` clear, its corners the row's + gap + width (`paintM` grew an outer ring and a padded
+bitmap, `Cached::ox/oy`). Tighter lists keep the ring inside. Peel sets `ringWidth: 6`, `ringGap: 8`, `warn`, `info`;
+no `focus`, so its ring follows Settings > Accent colour; Peel Light's `ring` became `focus` (its ink ring) and keeps
+Peel's `warn`/`info` (the notice banner is dark on every ground). Themes that set none of these look as before.
+Schema (`settings.ringWidth/ringGap`, the colours' description), docs/THEMES.md, themes/README.txt and Theme Studio
+(`schema.js`: a "Meaning" colour group with warn / info / focus) updated. Render: `screens/thor-peel-ring-v8.png`.
+**Left:** the toast's semantic dot (E9 item 2) should read `warn`/`info`/`ok` once it exists; the list's clip
+(`renderPage`'s `pushClip`, rowY - 6) may trim the ring of the first row by a few px (check the render).
 
 ## E14. Make Peel the Thor's default theme
 
@@ -506,8 +567,8 @@ English; the rows are Spanish).
 
 | Limit | Peel's workaround |
 |---|---|
-| Input steps are static | The grid is fixed at 4 columns on every screen (`up: prev:4`) |
+| Input steps are static | (fixed by E8: `row-` / `row+` step by the grid's columns) |
 | No idle hook | Dims at the first minute tick after 20 s via `moved`/`entered` |
-| No video in the schema | Screenshot only (full-bleed in v4) |
+| No video in the schema | (fixed by E8: Peel's library plays the video snap after 900 ms) |
 | No progress hook in the library | Progress is shown only in the engine's PC sheet (as a % today) |
 | Settings top is engine-drawn | Peel supplies colours, glyphs and the status line only |

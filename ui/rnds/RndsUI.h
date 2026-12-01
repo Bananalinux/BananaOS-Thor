@@ -191,6 +191,10 @@ namespace rnds
 		float setLeft = -1;			// the top screen's text column's left edge from the screen's left (layout units); < 0: the canvas's
 		std::string setIcons;		// "tile": the top screen's pixel icons on a lit tile, "none": none
 		std::string setPick;		// "outline": the picked row the surface with an accent edge and glow (its text the ink)
+		// the material look's focus ring on the picked row, in design px of a 1080-line screen ("settings": { "ringWidth",
+		// "ringGap" }): its width (< 0: 4) and the clear space between the row and it (> 0: drawn outside the row, its
+		// corners the row's + gap + width, where the rows leave room for it; 0 or < 0: inside the row's edge)
+		float setRingW = -1, setRingGap = -1;
 		std::string setHints;		// "pill": B / A as pills with a round key, A's edge in the accent
 		std::string setHeader;		// "rule": a page's title over a hairline instead of in a box
 		std::string bodyFont;		// the help texts' font (.ttf; "" the theme's regular one)

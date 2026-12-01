@@ -52,13 +52,15 @@ namespace banana
 	Color Settings::mcol(const char* name) const
 	{
 		Color c;
+		// (E13) the focus ring's: colors.focus, else its old name colors.ring, else the accent (below)
+		if ((!strcmp(name, "ring") || !strcmp(name, "focus")) && (rnds::themeColor("focus", c) || rnds::themeColor("ring", c))) return c;
 		if (rnds::themeColor(name, c)) return c;
 		static const struct { const char* n; uint32_t rgb; float a; } D[] = {
 			{ "matTop", 0x1f1e1b, 1 }, { "matMid", 0x141311, 1 }, { "matLow", 0x100f0e, 1 }, { "selTop", 0x2a2824, 1 }, { "selLow", 0x1d1c19, 1 },
 			{ "lit", 0xfffaf0, 0.07f }, { "litLow", 0x000000, 0 }, { "hair", 0xefe9de, 0.08f }, { "hair2", 0xefe9de, 0.14f }, { "tileEdge", 0xefe9de, 0.10f },
 			{ "ink2", 0xaaa398, 1 }, { "dim", 0x8a847a, 1 }, { "surface", 0x0f0e0d, 1 }, { "raised", 0x181715, 1 }, { "raised2", 0x23211e, 1 },
 			{ "danger", 0xc93338, 1 }, { "dangerTop", 0xd84a4e, 1 }, { "dangerLow", 0xb12d32, 1 }, { "dangerText", 0xf0767c, 1 }, { "dangerInk", 0xffffff, 1 },
-			{ "fav", 0xf27fb2, 1 }, { "favTop", 0xf79ac1, 1 }, { "ok", 0x4cc38a, 1 },
+			{ "fav", 0xf27fb2, 1 }, { "favTop", 0xf79ac1, 1 }, { "ok", 0x4cc38a, 1 }, { "warn", 0xffb020, 1 }, { "info", 0x5ab8ff, 1 },
 			{ "keyTop", 0xfffaf0, 1 }, { "keyInk", 0x141312, 1 }, { "keyLip", 0x000000, 0.22f }, { "keyLit", 0xffffff, 0 },
 			{ "dots", 0xfffaf0, 0.045f }, { "track", 0x0a0a09, 1 },
 			{ "plateLit", 0xffffff, 0.4f }, { "plateLip", 0x000000, 0.16f }, { "knobTop", 0x2a2620, 1 }, { "qrGround", 0xefe9de, 1 },
@@ -66,7 +68,7 @@ namespace banana
 		};
 		for (auto& d : D) if (!strcmp(d.n, name)) return Color::hex(d.rgb, d.a);
 		const Color a = Color::hex(rnds::accent.base);
-		if (!strcmp(name, "ring") || !strcmp(name, "plateMid")) return a;
+		if (!strcmp(name, "ring") || !strcmp(name, "focus") || !strcmp(name, "plateMid")) return a;
 		if (!strcmp(name, "iconTop") || !strcmp(name, "iconLow")) return mcol("raised2");
 		if (!strcmp(name, "iconInk")) return mcol("ink2");
 		const rnds::ThemeFiles& tf = rnds::themeFiles;
@@ -105,8 +107,12 @@ namespace banana
 		{
 			float r[4] = { 0, 0, 0, 0 };	// corners: top-left, top-right, bottom-right, bottom-left (px)
 			std::vector<Stop> stops;	// top to bottom
-			Color ringC, litC, lowC, lit2C, dotsC, stepC, rimC;
+			Color ringC, litC, lowC, lit2C, dotsC, stepC, rimC, outC;
 			float ring = 0, lit = 0, low = 0, lit2 = 0, step = 0, dotPitch = 0, dotR = 0, rim = 0;	// px
+			// (E13) a ring outside the shape: `out` wide, `gap` clear of it (its corners the shape's + gap + out); the
+			// bitmap is pad() px larger each side
+			float out = 0, gap = 0;
+			int pad() const { return out > 0 ? (int)std::ceil(gap + out) : 0; }
 			const rnds::Bitmap* tex = nullptr;	// tiled over it (RGBA), a texel texQ px
 			float texQ = 1;
 		};
@@ -115,9 +121,9 @@ namespace banana
 		rnds::Bitmap paintM(const MSpec& m, int w, int h)
 		{
 			rnds::Bitmap b;
-			const int H = h + (int)std::ceil(m.step);
-			b.w = w; b.h = H; b.alpha = false;
-			b.px.assign((size_t)w * H * 4, 0);
+			const int H = h + (int)std::ceil(m.step), P = m.pad();
+			b.w = w + 2 * P; b.h = H + 2 * P; b.alpha = false;
+			b.px.assign((size_t)b.w * b.h * 4, 0);
 			const float hw = w / 2.0f, hh = h / 2.0f;
 			auto sd = [&](float px, float py)
 			{
@@ -140,12 +146,14 @@ namespace banana
 				return m.stops.back().c;
 			};
 			auto over = [](Color& c, const Color& o, float k) { const float a = o.a * k; c.r += (o.r - c.r) * a; c.g += (o.g - c.g) * a; c.b += (o.b - c.b) * a; };
-			for (int y = 0; y < H; y++)
+			for (int by = 0; by < b.h; by++)
 			{
+				const int y = by - P;
 				const float py = y + 0.5f;
 				Color row = grad(h > 1 ? (float)y / (h - 1) : 0);
-				for (int x = 0; x < w; x++)
+				for (int bx = 0; bx < b.w; bx++)
 				{
+					const int x = bx - P;
 					const float px = x + 0.5f;
 					const float d = sd(px, py), a = y < h ? cov(d) : 0;
 					float outA = a * row.a;
@@ -180,8 +188,19 @@ namespace banana
 							outA = t;
 						}
 					}
+					if (m.out > 0 && outA < 1)
+					{
+						// the ring outside it (under it: the two never meet with a gap)
+						const float ra = std::max(0.0f, cov(d - m.gap - m.out) - cov(d - m.gap)) * m.outC.a * (1 - outA);
+						if (ra > 0)
+						{
+							const float t = outA + ra;
+							c.r = (c.r * outA + m.outC.r * ra) / t; c.g = (c.g * outA + m.outC.g * ra) / t; c.b = (c.b * outA + m.outC.b * ra) / t;
+							outA = t;
+						}
+					}
 					if (outA <= 0) continue;
-					uint8_t* o = &b.px[((size_t)y * w + x) * 4];
+					uint8_t* o = &b.px[((size_t)by * b.w + bx) * 4];
 					o[0] = (uint8_t)std::lround(std::max(0.0f, std::min(1.0f, c.r)) * 255); o[1] = (uint8_t)std::lround(std::max(0.0f, std::min(1.0f, c.g)) * 255);
 					o[2] = (uint8_t)std::lround(std::max(0.0f, std::min(1.0f, c.b)) * 255); o[3] = (uint8_t)std::lround(std::min(1.0f, outA) * 255);
 				}
@@ -228,12 +247,17 @@ namespace banana
 			auto dots = [&] { if (texture()) return; m.dotPitch = 8 * q; m.dotR = 1.2f * q; m.dotsC = mcol("dots"); };
 			const bool big = dh >= 180 * q;
 			if (style == "row") { radius(24); mat(); texture(); m.ring = 2 * q; m.ringC = mcol("hair"); }
-			else if (style == "rowsel")
+			else if (style == "rowsel" || style == "rowring")
 			{
+				// the picked row: the lighter surface in the focus ring, settings.ringWidth wide (4); "rowring" with the ring
+				// outside it, settings.ringGap clear (E13: the design's 6 dp ring, 8 dp clear, its corners the row's + 14)
 				radius(big ? 32 : 24);
 				m.stops = { { 0, mcol("selTop") }, { 1, mcol("selLow") } };
 				texture();
-				m.lit = 2 * q; m.litC = mcol("lit"); m.ring = 4 * q; m.ringC = mcol("ring");
+				m.lit = 2 * q; m.litC = mcol("lit");
+				const float rw = tf.setRingW >= 0 ? tf.setRingW : 4;
+				if (style == "rowring") { m.ring = 2 * q; m.ringC = mcol("hair"); m.out = rw * q; m.gap = tf.setRingGap * q; m.outC = mcol("focus"); }
+				else { m.ring = rw * q; m.ringC = mcol("focus"); }
 			}
 			else if (style == "tile") { radius(32); mat(); texture(); m.ring = 2 * q; m.ringC = mcol("tileEdge"); }
 			else if (style == "plate") { radius(32); plate("plateTop", "plateMid", "plateLow", pAt); }
@@ -297,10 +321,11 @@ namespace banana
 			rnds::Bitmap bmp = paintM(m, dw, dh);
 			Cached c;
 			c.tex = be->upload(bmp, true);
+			c.ox = c.oy = m.pad();	// (a ring outside it: the bitmap that much larger each side)
 			it = put(key, c, bmp);
 		}
 		const Cached& c = keep(it);
-		be->draw(c.tex, X(x), X(y), c.tex->w / rk, c.tex->h / rk, Color(1, 1, 1, 1));
+		be->draw(c.tex, X(x) - c.ox / rk, X(y) - c.oy / rk, c.tex->w / rk, c.tex->h / rk, Color(1, 1, 1, 1));
 	}
 
 	// the engine's box kinds in this look. The top screen's card and a page's title box are left out (text straight on
@@ -316,7 +341,11 @@ namespace banana
 		if (kind == "hero" && x == 18 && y == 20 && w == 604 && h == 436 && shift.screen == 0) return true;
 		if (kind == "bubble" && x == 18 && y == 14 && w == 604 && h == 54) return true;
 		const bool big = h >= 100;
-		if (kind == "pick") mpaint("rowsel", x, y, w, h);
+		// (E13) the ring outside the picked row where the rows leave room for it: the 112 dp rows of a screen layout's list
+		// (16 dp between them) and taller; a tighter list keeps it inside the row's edge
+		const rnds::ThemeFiles& tf = rnds::themeFiles;
+		const bool ringOut = tf.setRingGap > 0 && tf.setRingW > 0 && h >= px(100);
+		if (kind == "pick") mpaint(ringOut ? "rowring" : "rowsel", x, y, w, h);
 		else if (kind == "slot") mpaint(on ? "rowsel" : big ? "tile" : "row", x, y, w, h);
 		else if (kind == "hero" || kind == "bubble" || kind == "osd") mpaint("card", x, y, w, h);
 		else if (kind == "face" || kind == "pill" || kind == "pillA") mpaint("pill", x, y, w, h);

@@ -129,6 +129,7 @@ menu are drawn by the engine, not from `screens`. A theme still decides how they
 | `left` | the top screen's text column's left edge, in units from the screen's own left edge (on the Thor's 16:9 top, where the 4:3 canvas would leave it in the middle) |
 | `icons` | the top screen's pixel icons: `"tile"` on a lit tile as the home screen's system, `"none"` left out |
 | `pick` | `"outline"`: the picked row stays the surface with an edge and a glow in the accent, its text the ink (default: filled with the accent) |
+| `ringWidth`, `ringGap` | the material look's focus ring on the picked row, in px of a 1080-line screen: its width (default 4), and the clear space between the row and it (default 0: the ring inside the row's edge). With a gap the ring is drawn outside the row, its corners the row's + gap + width, on rows of 100 px and taller (a screen layout's list, whose rows are 16 px apart); a tighter list keeps it inside. Peel: 6 and 8, the Banana UX System's ring |
 | `hints` | `"pill"`: the B / A hints as pills with a round key, A's edge and label in the accent |
 | `header` | `"rule"`: a page's title over a hairline instead of in a box |
 | `bodyFont` | the help texts' font: `inter`, `inter-medium`, `inter-semibold` or a `.ttf` beside the theme (default: `fonts.regular`) |
@@ -159,7 +160,8 @@ entries (all optional; Thor OLED's are the defaults):
 | `iconTop` `iconLow` `iconInk` | a row's icon tile and its icon (default `raised2`, `ink2`) |
 | `plateTop` `plateMid` `plateLow` `plateInk` `plateLit` `plateLip` | the plate: by default the accent mixed in OKLab with white (18 %) and black (14 %), its text the accent at 12 %; a theme with a fixed plate (a white key cap) gives them |
 | `stateTop` `stateMid` `stateLow` `stateInk` | what says "on" (a switch, a bar's fill, the main hint's key): the plate unless given |
-| `ring` | the focus ring, chevrons, scrub thumb and accent dot (default: the accent) |
+| `focus` | the focus ring, chevrons, scrub thumb and accent dot (default: `ring`, its old name, else the accent; leave both out for a ring that follows Settings > Accent colour) |
+| `warn` `info` | a warning's colour (the title and sign of the system's warning notices: a rolled-back update, a game short of memory; default `#ffb020`) and neutral information's (`#5ab8ff`); layout themes read them as `palette.warn`, `palette.info` |
 | `keyTop` `keyLow` `keyInk` `keyLip` `keyLit` | a hint's key: gradient, letter, the lip inside its bottom, a line along its top |
 | `keyA` `keyB` `keyX` `keyY` (+ `keyAInk` ...) | a face button's own colour (it wins over the main action's plate); with them the Theme row's page shows a key to the four beside its swatches |
 | `danger` `dangerTop` `dangerLow` `dangerText` `dangerInk` | Quit: its text, and its tile when pressed |
@@ -222,7 +224,9 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |
 | `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index`, and the theme's own `systems` words (`sys.short`) |
-| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName` |
+| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName`; `shot` and `video` its screenshot and video snap (`""` when it has none), `artAspect` its cover's width / height (0 unknown); `raState` (`"ok"`, `"none"`, `"working"`, `""`), `raEarned raTotal raPoints raPointsEarned raBadges`, `raBadge<n>` / `raBadge<n>Earned` its RetroAchievements |
+| `tabs` | 1 while the AYN Thor's tabs home is on (`"home": "tabs"`) |
+| `videoShowing`, `saverTime` | 1 while a `video` element's frames are up; ms since the screensaver came on (`screens.saver`) |
 | `item.*`, `i`, `n`, `sel`, `rel`, `pos`, `first`, `last`, `ix`, `iy` | inside a list item: its own system's or game's fields (as above; `key label` for hints), its index, the count, whether it is selected, its distance from the selection (`rel` whole, `pos` eased), and where the list put it |
 | your `vars`, a component's `with` | |
 
@@ -237,7 +241,9 @@ Pictures from hooks (`sys.icon`, `game.art`...) are full paths. A theme's own fi
 
 ## Elements
 
-An element is an object with a `type`: `rect`, `text`, `image`, `group` or `list`. Without a `type`, it is a group if
+An element is an object with a `type`: `rect`, `text`, `image`, `group`, `list` or `video` (a silent, looping clip
+cut to cover its box, played once `src` has stayed the same for `delay` ms, 700 by default; one at a time, and only on
+builds with video: elsewhere it draws nothing and what is under it shows). Without a `type`, it is a group if
 it has `children`, text if it has `text`, an image if it has `src`, a list if it has `source`, and a rect otherwise.
 An array of elements is a group of them.
 
@@ -320,7 +326,9 @@ selects it, and tapping the selected one again opens it.
 ## Buttons
 
 `input.<view>.<button>` (`home` and `library`; buttons `left right up down a b x y l r`) is one of: `prev`, `next`
-(`prev:5` moves 5: a grid's rows), `first`, `last`, `open` (home: the system, or starts an app; library: the game),
+(`prev:5` moves 5), `row-`, `row+` (a row up or down the list the cursor is on, in the same column: as many items as
+its grid's `columns`, 1 for any other list; `row+:3` three rows; past the first or last row it stops on that row),
+`first`, `last`, `open` (home: the system, or starts an app; library: the game),
 `back`, `fav`, `resume` (home: the system's last game), `prevSystem`, `nextSystem`, `none`. START (Settings) and
 SELECT (search) stay Banana's. The defaults are the Carts theme's: home left/right/up/down/L/R move, A opens, X
 resumes, Y stars; library left/right move, up/down move 10, L/R change system, A plays, B goes back, Y stars.

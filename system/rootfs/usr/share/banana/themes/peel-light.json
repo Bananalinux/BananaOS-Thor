@@ -19,7 +19,8 @@
     "lit": "#ffffff00", "hair": "#0000001a", "hair2": "#0000002e", "tileEdge": "#00000024",
     "ink2": "#4a4a50", "dim": "#66666d", "surface": "#ebeae5", "raised": "#e4e3de", "raised2": "#d0cfc8",
     "danger": "#c42b2b", "dangerText": "#c42b2b", "fav": "#c2185b", "ok": "#0f7a4a",
-    "keyTop": "#16161a", "keyInk": "#f3f2ee", "track": "#dcdbd5", "ring": "#16161a"
+    // (warn and info stay Peel's: the engine draws them on its dark notice banner whatever the ground)
+    "keyTop": "#16161a", "keyInk": "#f3f2ee", "track": "#dcdbd5", "focus": "#16161a"
   },
   "vars": {
     "bg": "#f3f2ee", "s1": "#ffffff", "s2": "#ebeae5", "s3": "#dcdbd5", "s4": "#d0cfc8",

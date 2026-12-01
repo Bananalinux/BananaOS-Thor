@@ -35,6 +35,8 @@
         "left": { "type": "number", "minimum": 0, "maximum": 400, "description": "The top screen's text column's left edge, in units from the screen's own left edge (on a wider screen than the canvas: the AYN Thor's top). Missing: where the canvas puts it." },
         "icons": { "enum": ["", "tile", "none"], "description": "The top screen's pixel icons: \"tile\" on a lit tile as the home screen's, \"none\" left out." },
         "pick": { "enum": ["", "outline"], "description": "\"outline\": the picked row stays the surface, with an edge and a glow in the accent (its text the ink)." },
+        "ringWidth": { "type": "number", "minimum": 0, "maximum": 16, "description": "The material look's focus ring on the picked row, in dp (design px on a 1080-line screen), in colors.focus (else colors.ring, else the accent). Missing: 4, drawn inside the row's edge." },
+        "ringGap": { "type": "number", "minimum": 0, "maximum": 16, "description": "The clear space between the picked row and its ring, in dp: the ring is drawn outside the row, its corners the row's + ringGap + ringWidth (the Banana UX System's ring: 6 wide, 8 clear). Missing: 0, the ring inside the row's edge." },
         "hints": { "enum": ["", "pill"], "description": "\"pill\": the B / A button hints as pills with a round key, A's edge and label in the accent." },
         "header": { "enum": ["", "rule"], "description": "\"rule\": a page's title over a hairline instead of in a box." },
         "bodyFont": { "type": "string", "description": "The help texts' font: \"inter\", \"inter-medium\", \"inter-semibold\" or a .ttf beside the theme. Missing: fonts.regular (Pixelify Sans)." },
@@ -89,7 +91,7 @@
     },
     "colors": {
       "type": "object",
-      "description": "The palette's colours by name (screenBg, ink, muted, edge, navy, panelBody, chipBand, slotOn, onPick, ...); the ones not named keep the base palette's. See system/rootfs/usr/share/banana/themes/README.txt.",
+      "description": "The palette's colours by name (screenBg, ink, muted, edge, navy, panelBody, chipBand, slotOn, onPick, ...); the ones not named keep the base palette's. The semantic ones: ok (good), warn (a warning's notice), info (neutral news), focus (the material look's focus ring; ring before it, else the accent). See system/rootfs/usr/share/banana/themes/README.txt.",
       "additionalProperties": { "$ref": "#/$defs/color" }
     },
     "font": {
@@ -171,7 +173,7 @@
   "$defs": {
     "prop": {
       "type": ["number", "string", "boolean"],
-      "description": "A leaf property: a literal number/string/boolean, an =expression, or a {template} string (expressions and templates are just strings)."
+      "description": "A leaf property: a literal number/string/boolean, an =expression, or a {template} string (expressions and templates are just strings). They read the hooks of docs/THEMES.md (Hooks), among them tabs, videoShowing, saverTime, moved, entered, palette.<name>, sys.*, and game.* with game.shot, game.video, game.artAspect, game.raState, game.raEarned, game.raTotal, game.raPoints, game.raPointsEarned, game.raBadges, game.raBadge<n> and game.raBadge<n>Earned."
     },
     "value": {
       "description": "Any property value: a number, string or boolean (including the =expression and {template} string forms), an array (of colour stops, radii, ...), or an object.",
@@ -475,8 +477,8 @@
     },
     "buttonAction": {
       "type": "string",
-      "description": "prev, next, prev:5 (move N), first, last, open, back, fav, resume, prevSystem, nextSystem, or none. START (Settings) and SELECT (search) stay Banana's.",
-      "examples": ["prev", "next", "prev:5", "first", "last", "open", "back", "fav", "resume", "prevSystem", "nextSystem", "none"]
+      "description": "prev, next, prev:5 (move N), row- / row+ (a row up or down the focused list: its grid's columns, 1 for another list; row+:3 three rows), first, last, open, back, fav, resume, prevSystem, nextSystem, or none. START (Settings) and SELECT (search) stay Banana's.",
+      "examples": ["prev", "next", "prev:5", "row-", "row+", "row+:3", "first", "last", "open", "back", "fav", "resume", "prevSystem", "nextSystem", "none"]
     },
     "hintItem": {
       "description": "A hint button: [key, label] or { \"key\", \"label\" }.",

@@ -691,7 +691,8 @@
     let j = 0;
     Object.values(m).forEach((act) => {
       const c = act.indexOf(":"), a = c >= 0 ? act.slice(0, c) : act, arg = c >= 0 ? act.slice(c + 1) : "";
-      if (a === "prev" || a === "next") j = Math.max(j, arg ? Math.max(1, num(arg)) : 1);
+      // (a free list's "row-" / "row+" step is 1 a row: the engine's row step is a grid's columns, 1 for any other list)
+      if (a === "prev" || a === "next" || a === "row-" || a === "row+") j = Math.max(j, arg ? Math.max(1, num(arg)) : 1);
       else if (a === "first" || a === "last") j = Infinity;
     });
     return j;

@@ -2777,7 +2777,9 @@ namespace banana
 			{ ".........", "........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##.....", "........." },
 			{ "##.....##", ".##...##.", "..##.##..", "...###...", "...###...", "..##.##..", ".##...##.", "##.....##", "........." },
 			{ "...##....", "...##....", "...##....", "...##....", "...##....", "...##....", ".........", "...##....", "...##...." } };
-		const Color lightText = Color::hex(0xf1ede2), acc = Color::hex(accent);
+		const Color lightText = Color::hex(0xf1ede2);
+		Color acc = Color::hex(accent);
+		if (sign == 3) rnds::themeColor("warn", acc);	// (a warning's: the theme's colors.warn when it has one, E13)
 		bool two = !body.empty() && text(body, false, 18, 0, 0, lightText, false, 0, true) > 536;
 		box("osd", false, 8, 4, 624, two ? 86 : 64);
 		float bs = 48, tx = 16, ty = 12;

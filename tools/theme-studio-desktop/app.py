@@ -30,6 +30,7 @@ TYPE_MARK = {'rect': '▭', 'text': 'T', 'image': '▣', 'group': '▤', 'list':
 # The engine's action tokens (docs/THEMES.md, "Buttons") with the words the dropdown shows, so a beginner picks
 # "back 5 items" rather than "prev:5".
 ACTIONS = [('', 'the default'), ('prev', 'the previous item'), ('next', 'the next item'),
+           ('row-', "a row up (as many items as the grid's columns)"), ('row+', 'a row down'),
            ('prev:5', 'back 5 items'), ('next:5', 'forward 5 items'), ('prev:10', 'back 10 items'),
            ('next:10', 'forward 10 items'), ('first', 'the first item'), ('last', 'the last item'),
            ('open', 'open the system / play the game'), ('back', 'leave the library'),

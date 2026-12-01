@@ -392,6 +392,13 @@ namespace banana
 		if (!kv["settings.left"].empty()) { char* end = nullptr; double v = strtod(kv["settings.left"].c_str(), &end); if (end && !*end && v >= 0 && v <= 400) f.setLeft = (float)v; }
 		f.setIcons = kv["settings.icons"] == "tile" || kv["settings.icons"] == "none" ? kv["settings.icons"] : "";
 		f.setPick = kv["settings.pick"] == "outline" ? "outline" : "";
+		for (auto rk : { std::make_pair("settings.ringWidth", &f.setRingW), std::make_pair("settings.ringGap", &f.setRingGap) })
+		{
+			const std::string& t = kv[rk.first];
+			char* end = nullptr;
+			const double v = t.empty() ? -1 : strtod(t.c_str(), &end);
+			if (!t.empty() && end && !*end && v >= 0 && v <= 16) *rk.second = (float)v;
+		}
 		f.setHints = kv["settings.hints"] == "pill" ? "pill" : "";
 		f.setHeader = kv["settings.header"] == "rule" ? "rule" : "";
 		f.setLayout = kv["settings.layout"] == "screen" ? "screen" : "";

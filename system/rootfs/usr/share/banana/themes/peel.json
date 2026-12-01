@@ -26,7 +26,8 @@
   "transitions": "fade",
   "accentLogo": false,
   "background": { "dither": false },
-  "settings": { "top": "open", "left": 71.1, "icons": "none", "pick": "outline", "hints": "pill", "bodyFont": "inter",
+  // (the picked row's focus ring as the design's: 6 dp of the accent, 8 dp clear of the row)
+  "settings": { "top": "open", "left": 71.1, "icons": "none", "pick": "outline", "ringWidth": 6, "ringGap": 8, "hints": "pill", "bodyFont": "inter",
                 "layout": "screen", "glyphs": "thor-oled/ui",
                 "help": { "theme": "Peel is the Banana UX System's reference look: true black, cover art first, one focus ring in the accent, and every action on a button with its hint on the bottom screen.",
                           "accent": "The accent is the focus ring, the primary button and progress. Peel's own is a ripe banana yellow." } },
@@ -56,6 +57,9 @@
     "lit": "#ffffff10", "hair": "#ffffff14", "hair2": "#ffffff24", "tileEdge": "#ffffff1a",
     "ink2": "#b3b3ae", "dim": "#8c8c87", "surface": "#0e0e10", "raised": "#18181b", "raised2": "#26262b",
     "danger": "#d23a3f", "dangerText": "#ff6b6b", "fav": "#ff7ab6", "ok": "#3dd68c", "dots": "#00000000",
+    // the semantic warning and information colours (a warning's notice is warn); no "focus": the ring is the accent,
+    // whichever Settings > Accent colour picks
+    "warn": "#ffb020", "info": "#5ab8ff",
     "keyTop": "#f4f4f0", "keyInk": "#121214", "track": "#26262b", "qrGround": "#ffffff"
   },
 
@@ -94,10 +98,11 @@
   },
 
   "behavior": { "scrollMs": 80, "settleMs": 400, "launchMs": 320, "cues": { "insert": 160 } },
-  // the d-pad in the grids: 4 columns everywhere (the input's row step is static: ENGINE-CHANGES E8)
+  // the d-pad in the grids: up and down a row of whatever columns the grid has ("row-" / "row+" step by the list's
+  // "columns"), L and R a screen of three rows
   "input": {
-    "home": { "left": "prev", "right": "next", "up": "prev:4", "down": "next:4", "l": "prev:12", "r": "next:12" },
-    "library": { "left": "prev", "right": "next", "up": "prev:4", "down": "next:4" }
+    "home": { "left": "prev", "right": "next", "up": "row-", "down": "row+", "l": "row-:3", "r": "row+:3" },
+    "library": { "left": "prev", "right": "next", "up": "row-", "down": "row+" }
   },
   "hints": { "home": [["X", "Resume"], ["Y", "Favourite"]], "library": [["B", "Back"], ["X", "Options"], ["Y", "Favourite"]] },
 
@@ -355,8 +360,12 @@
         { "type": "rect", "fill": "=bg" },
         { "use": "backdrop", "with": { "tint": "=sys.color" } },
         { "type": "image", "src": "{game.art}", "fit": "cover", "w": "100%", "h": "100%", "opacity": "=0.55 * (1 - lp) * dimK", "blur": "=48 * p", "saturate": 1.35,
-          "visible": "=game.art != '' && game.shot == ''" },
-        { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": "=0.9 * (1 - lp) * dimK", "visible": "=game.shot != ''" },
+          "visible": "=game.art != '' && game.shot == '' && !videoShowing" },
+        { "type": "image", "src": "{game.shot}", "fit": "cover", "w": "100%", "h": "100%", "opacity": "=0.9 * (1 - lp) * dimK", "visible": "=game.shot != '' && !videoShowing" },
+        // its video snap once the selection has rested 900 ms (silent, looping; the screenshot shows until its first
+        // frame). The video's own opacity is fixed (it is put into the frames as they are made); the group fades it
+        { "type": "group", "opacity": "=(1 - lp) * dimK", "visible": "=game.video != ''", "children": [
+          { "type": "video", "src": "{game.video}", "fit": "cover", "w": "100%", "h": "100%", "opacity": 0.9, "delay": 900 } ] },
         { "type": "rect", "gradient": { "angle": 90, "stops": [ "=alpha(bg, 0.9)", "=alpha(bg, 0.7) + ' 38%'", "=alpha(bg, 0.15) + ' 70%'", "=alpha(bg, 0.05)" ] } },
         { "type": "rect", "gradient": { "angle": 180, "stops": [ "=alpha(bg, 0.6)", "=alpha(bg, 0) + ' 16%'", "=alpha(bg, 0) + ' 80%'", "=alpha(bg, 0.7)" ] } },
         { "type": "group", "visible": "=!empty", "opacity": "=dimK", "x": "=idx * p", "y": "=idy * p",

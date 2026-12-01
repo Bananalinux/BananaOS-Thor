@@ -543,6 +543,19 @@ namespace banana
 		}
 		int count() const { return m->mView == rnds::UI::HOME ? (int)systems.size() : (int)games.size(); }
 		int cursor() const { return m->mView == rnds::UI::HOME ? m->mSys : m->mGame; }
+		// (E8) the columns of the list the cursor is on, as last drawn, per view (0 home, 1 library): the "row-" / "row+"
+		// step. A grid's "columns", 1 for any other list; frameCols is the frame's while it is drawn (0: none drawn)
+		int listCols[2] = { 0, 0 }, frameCols = 0;
+		int rowCols() const { return std::max(1, listCols[m->mView == rnds::UI::HOME ? 0 : 1]); }
+		// how many items a button's action moves the cursor along a list ("next:4" 4, "row+" a row, "row+:3" three):
+		// what a drag a row's height takes (0: not a move down a list)
+		int stepOf(const std::string& act) const
+		{
+			const size_t colon = act.find(':');
+			const std::string a = act.substr(0, colon);
+			const int k = colon == std::string::npos ? 1 : std::max(1, atoi(act.c_str() + colon + 1));
+			return a == "next" ? k : a == "row+" ? k * rowCols() : 0;
+		}
 		std::string viewName() const { return m->mView == rnds::UI::HOME ? "home" : m->mView == rnds::UI::LIBRARY ? "library" : "launch"; }
 
 		bool sysField(const rnds::SysInfo& si, int index, const std::string& f, EV& out) const
@@ -1641,6 +1654,8 @@ namespace banana
 			bool loop = flag(c, K("loop")) && n > 0;
 			// the list the cursor is on scrolls with its eased position; another one stands at its selection
 			bool active = (source == "systems" && m->mView == rnds::UI::HOME) || (source == "games" && m->mView != rnds::UI::HOME);
+			// (E8: "row-" / "row+" step by its columns; a grid's wins over another list of the same items)
+			if (active) frameCols = dirn == "grid" ? cols : frameCols > 0 ? frameCols : -1;
 			float pos0 = active ? scroll : (float)std::max(0, cur);
 			// the scroll along the list (items, or rows of a grid): "center" keeps the selection in the middle,
 			// "edge" scrolls only when it would leave the box, "none" doesn't
@@ -1790,6 +1805,7 @@ namespace banana
 			raWorking = false;
 			usedTime = false;
 			smoothMoving = false;
+			frameCols = 0;
 			Scope root;
 			root.resolve = [this](const std::string& n, EV& out) { return hook(n, out); };
 			for (int screen = 0; screen < 2; screen++)
@@ -1829,6 +1845,7 @@ namespace banana
 				m->be->endScreen();
 			}
 			s = s0; dk = 1;
+			if (frameCols != 0 && !saver) listCols[m->mView == rnds::UI::HOME ? 0 : 1] = std::max(1, frameCols);
 			lastFrame = monoMs();
 			videoAfterFrame();
 		}
@@ -2235,6 +2252,17 @@ namespace banana
 			return request(arg.empty() ? act : act + ":" + arg);
 		if (act == "prev") return move(c - k);
 		if (act == "next") return move(c + k);
+		if (act == "row-" || act == "row+")
+		{
+			// (E8) k rows up or down the list the cursor is on, in the same column: as many items as its columns (a grid's
+			// "columns", else 1). Past the first or last row: that row (a short last row: its last item); with
+			// behavior.wrap, round to the other end's row
+			if (n == 0) return false;
+			const int cols = d->rowCols(), rows = (n - 1) / cols + 1, r = c / cols;
+			int to = r + (act == "row+" ? k : -k);
+			to = d->wrap ? ((to % rows) + rows) % rows : std::min(std::max(0, to), rows - 1);
+			return move(std::min(n - 1, to * cols + c % cols));
+		}
 		if (act == "first") return move(0);
 		if (act == "last") return move(n - 1);
 		if (mView == rnds::UI::HOME)
@@ -2331,7 +2359,7 @@ namespace banana
 			int step = 1;
 			auto& map = d->input[mView == rnds::UI::HOME ? "home" : "library"];
 			auto dn = map.find("down");
-			if (dn != map.end() && dn->second.compare(0, 5, "next:") == 0) step = std::max(1, atoi(dn->second.c_str() + 5));
+			if (dn != map.end()) step = std::max(1, d->stepOf(dn->second));
 			const int rows = std::max(1, (int)std::lround(std::fabs(y - downY) / rowH));
 			const int n = d->count(), c = d->cursor();
 			if (n <= 0) return false;

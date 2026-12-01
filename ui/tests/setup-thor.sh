@@ -246,4 +246,8 @@ ts_run drag "home 0; wait 600; frame; swipe 200 200 200 40; frame; swipe 200 100
 ts_check drag "swipe 200 200 -> 200 40: used, view 0 sys 4 "
 ts_check drag "swipe 200 100 -> 200 260: used, view 0 sys 0 "
 ts_check drag "swipe 300 100 -> 300 102: used, view 0 sys 1 "
+# Peel's d-pad steps a row of its grid by the grid's own columns (E8 "row+" / "row-": 4 here)
+ts_run rows "home 0; wait 600; frame; press down; press up"
+ts_check rows "press down: used, view 0 sys 4 "
+ts_check rows "press up: used, view 0 sys 0 "
 sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"

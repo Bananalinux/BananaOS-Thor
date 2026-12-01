@@ -25,7 +25,8 @@
     rule: "#45403d", bubbleBand: "#38333b", bubbleBody: "#191820", bubbleLow: "#0f0e13",
     trackBg: "#100f14", trackHi: "#353039", trackShade: "#00000073", slotOn: "#ffffff", railBg: "#100f14", faceMuted: "#45403d",
     favBorder: "#ff3b4a", favBand: "#5a2430", favBody: "#2a1016", favInk: "#ff8a96", glint: "#ffffff47", floor: "#00000059",
-    slotDark: "#070609", slotLip: "#45403d", cartLabel: "#f1ede2", onPick: "#17161c", onPickAccent: "#7a3a00" };
+    slotDark: "#070609", slotLip: "#45403d", cartLabel: "#f1ede2", onPick: "#17161c", onPickAccent: "#7a3a00",
+    warn: "#ffb020", info: "#5ab8ff", focus: "@accent" };
   const LIGHT = { ink: "#2a2620", muted: "#7a7262", line: "#a69d8c", edge: "#3a342c", navy: "#fffaf0", red: "#e23b4a",
     shade40: "#3a2e1438", shade45: "#3a2e1440", shade35: "#3a2e1424", blackish: "#3a2e144d",
     screenBg: "#f3efe6", screenFrame: "#d4ccbd", screenBand: "#fdfcf9", ditherA: "#3a2e1412", ditherB: "#3a2e1409",
@@ -35,7 +36,8 @@
     rule: "#d6cfc0", bubbleBand: "#ffffff", bubbleBody: "#faf7f0", bubbleLow: "#ddd5c6",
     trackBg: "#e6dfd0", trackHi: "#ffffff", trackShade: "#3a2e142e", slotOn: "@accent", railBg: "#e6dfd0", faceMuted: "#d6cfc0",
     favBorder: "#e23b4a", favBand: "#fff2f3", favBody: "#ffdfe3", favInk: "#c8283a", glint: "#ffffff73", floor: "#3a2e1433",
-    slotDark: "#2a2620", slotLip: "#a69d8c", cartLabel: "#ffffff", onPick: "#17161c", onPickAccent: "#7a3a00" };
+    slotDark: "#2a2620", slotLip: "#a69d8c", cartLabel: "#ffffff", onPick: "#17161c", onPickAccent: "#7a3a00",
+    warn: "#ffb020", info: "#5ab8ff", focus: "@accent" };
   const ACCENTS = { yellow: ["#f0b429", "#ffe68a", "#8a5a00", "#ffcf5c", "#c98f12"],
     blue: ["#4a9fe0", "#b7e1ff", "#0f3f66", "#7cc0f2", "#2f7fc0"],
     red: ["#e8574d", "#ffb8b0", "#7a1a14", "#f58a80", "#c23b32"],
@@ -52,6 +54,8 @@
     ["Favourites", ["favBorder", "favBand", "favBody", "favInk"]],
     ["Other", ["meterBg", "brandBg", "kbdBg", "kbdInk", "blackish", "shade35", "shade40", "shade45"]],
     ["Settings", ["onPick", "onPickAccent"]],
+    // (what a colour means: a warning's notice, neutral news, the material look's focus ring: ui/src/settings_v3.cpp)
+    ["Meaning", ["warn", "info", "focus"]],
   ];
   const COLOR_KEYS = COLOR_GROUPS.flatMap((g) => g[1]);
   const SOUNDS = ["scroll", "select", "back", "fav", "ready", "insert"];
@@ -62,7 +66,9 @@
 
   // ---- buttons and the actions a view can bind ------------------------------------------------------------
   const BUTTONS = ["left", "right", "up", "down", "a", "b", "x", "y", "l", "r"];
-  const BUTTON_ACTIONS = [["prev", "the previous item"], ["next", "the next item"], ["prev:3", "back 3 items (a grid's row)"],
+  const BUTTON_ACTIONS = [["prev", "the previous item"], ["next", "the next item"],
+    ["row-", "a row up (as many items as the grid's columns)"], ["row+", "a row down"],
+    ["row-:3", "three rows up (a screen of a grid)"], ["row+:3", "three rows down"], ["prev:3", "back 3 items"],
     ["next:3", "forward 3 items"], ["prev:5", "back 5 items"], ["next:5", "forward 5 items"], ["prev:10", "back 10 items"], ["next:10", "forward 10 items"], ["first", "the first item"], ["last", "the last item"], ["open", "open the system / play the game"],
     ["back", "leave the library"], ["fav", "star the selection"], ["resume", "the system's last game"],
     ["prevSystem", "the previous system"], ["nextSystem", "the next system"], ["none", "nothing"]];

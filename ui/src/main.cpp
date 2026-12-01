@@ -1670,6 +1670,15 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
 		else if (screen == 0) settings.drawToast(now);	// (Settings' toasts, as the device draws them: E9)
 	};
+	// a script's system: its place on the shelf ("2"), or its id ("nds")
+	auto shelfArg = [&](const std::string& w) -> int
+	{
+		if (w.empty()) return 0;
+		if (std::isdigit((unsigned char)w[0]) || w[0] == '-') return std::atoi(w.c_str());
+		for (int i = 0; i < lib.systemCount(); i++) if (lib.shelf(i).def.id == w) return i;
+		logf("script: no system %s on the shelf", w.c_str());
+		return -1;
+	};
 	while (std::getline(ss, cmd, ';'))
 	{
 		std::stringstream cs(cmd);
@@ -1684,7 +1693,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		case 1: ui.setSaver(false); ui.quiet(); logf("cover: on (quiet)"); break;
 		case -1: be.invalidate(); idleDo(idle, idle.activity(now), ownLevel); logf("cover: off"); break;
 		}
-		if (op == "home") { int s = 0; cs >> s; ui.setHome(s); }
+		// home <system>: the home row on that system, by its place or its id ("home nds": E6's Home and Favorites tabs
+		// move the places on a tabs home; -1 an id not on the shelf)
+		if (op == "home") { std::string w; cs >> w; ui.setHome(shelfArg(w)); }
 		// running: the Running list as the quick menu has it (the apps tool asked again first)
 		// appmask: the screens an app is shown on (the menu covered, its input the app's) and the screens the menu leaves
 		// to the apps (Display::appOver: its windows there not made full screen again - an app behind it or on its way too)
@@ -1706,7 +1717,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			ui.setHome(at);
 			logf("homeid %s: tile %d", id.c_str(), at);
 		}
-		else if (op == "lib") { int s = 0, g = 0; cs >> s >> g; lib.openLibrary(s); ui.setLibrary(s, g); }
+		else if (op == "lib") { std::string w; int g = 0; cs >> w >> g; const int s = shelfArg(w); lib.openLibrary(s); ui.setLibrary(s, g); }	// (lib <system> <game>: as home's)
 		else if (op == "wait") { double ms = 0; cs >> ms; now += ms; }
 		// saver on|off: the screensaver's screens (what the main loop shows after screensaver_seconds untouched)
 		else if (op == "saver") { std::string v; cs >> v; logf("saver %s: %s", v.c_str(), ui.setSaver(v == "on") ? "shown" : "no saver screens"); }

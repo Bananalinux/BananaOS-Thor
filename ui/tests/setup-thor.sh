@@ -438,6 +438,14 @@ ts_check drag "swipe 300 100 -> 300 102: used, view 0 sys 1 "
 ts_run rows "home 0; wait 600; frame; press down; press up"
 ts_check rows "press down: used, view 0 sys 4 "
 ts_check rows "press up: used, view 0 sys 0 "
+# touch scrolling (the owner, 2026-12-01: "smoothly scroll with touch"): a slow drag up Peel's grid moves it while the
+# finger is still down (a row for each row's height), back down returns it; a short quick flick steps on release
+cp "$TS/data/settings.conf" "$TS/settings.vdrag-bak"; sed -i 's/^theme = .*/theme = user:peel/' "$TS/data/settings.conf"
+ts_run vdrag "home 0; wait 900; frame; vdrag 1 100 200 90 600; wait 500; frame; vdrag 1 100 90 200 600; wait 500; frame; vdrag 1 100 200 150 64"
+ts_check vdrag "vdrag 200 to 90 in 600 ms: 1 moves, at 4 while held, used, view 0 sys 4 "
+ts_check vdrag "vdrag 90 to 200 in 600 ms: 1 moves, at 0 while held, used, view 0 sys 0 "
+ts_check vdrag "vdrag 200 to 150 in 64 ms: 0 moves, at 0 while held, used, view 0 sys 4 "
+mv "$TS/settings.vdrag-bak" "$TS/data/settings.conf"
 # the old Menu look > Motion Off (the top screen's movement and shine, nothing else) reads as E11's Full, not Reduced:
 # Reduced also cuts every fade and steps the screensaver once in 6 s (the owner's Thor, 2026-12-01: "very laggy")
 cp "$TS/data/settings.conf" "$TS/settings.motion-bak"; sed -i '/^motion *=/d' "$TS/data/settings.conf"; echo "motion = off" >> "$TS/data/settings.conf"

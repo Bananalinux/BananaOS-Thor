@@ -2196,6 +2196,22 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			const bool ok = si >= 0 && si < lib.systemCount() && gi >= 0 && gi < (int)lib.shelf(si).games.size();
 			logf("picked: %s %s", si >= 0 && si < lib.systemCount() ? lib.shelf(si).def.id.c_str() : "-", ok ? lib.shelf(si).games[gi].path.c_str() : "-");
 		}
+		// vdrag <screen> <x> <y0> <y1> <ms>: a finger down at y0, moved to y1 in steps of 16 ms over ms, then up (px of a
+		// 640x480 panel): the list follows it as it moves, a quick one flicks on (LayoutMenu::touchMove, dragRows)
+		else if (op == "vdrag")
+		{
+			int scr = 1; float x = 0, y0 = 0, y1 = 0, ms = 200;
+			cs >> scr >> x >> y0 >> y1 >> ms;
+			const float k = o.h / 480.0f;
+			ui.touch(scr, x * k, y0 * k, true);
+			const int n = std::max(1, (int)(ms / 16));
+			int moves = 0;
+			for (int i = 1; i <= n; i++) { now += 16; ui.update(now); moves += ui.touchMove(scr, x * k, (y0 + (y1 - y0) * i / n) * k) ? 1 : 0; }
+			const int during = ui.view() == rnds::UI::HOME ? ui.systemIndex() : ui.gameIndex();
+			const bool used = ui.touch(scr, x * k, y1 * k, false);
+			logf("vdrag %.0f to %.0f in %.0f ms: %d moves, at %d while held, %s, view %d sys %d game %d", y0, y1, ms, moves, during,
+				used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
+		}
 		else if (op == "hswipe")
 		{
 			// hswipe <screen> <x0> <x1> <y> <ms>: a finger down at x0, moved to x1 in steps of 16 ms over ms, then up (px of

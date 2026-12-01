@@ -109,6 +109,13 @@ namespace banana
 		float swipeX = 0;
 		int swiped = 0;
 		double downAt = 0;
+		// a drag up or down a list on the bottom screen (the owner, 2026-12-01: "smoothly scroll with touch"): the axis it
+		// took (0 not yet, 1 across, 2 up and down, 3 not on a list), the list's row height and step under the finger,
+		// the cursor when it began, and its last two samples (y, ms) for a flick's speed
+		int dragAxis = 0, dragStep = 1, dragBase = 0;
+		float dragRowH = 0, dragY0 = 0, dragY1 = 0;
+		double dragT0 = 0, dragT1 = 0;
+		bool dragRows(float y, int extra);	// the cursor where the finger has the list (and extra rows on): true if it moved
 		std::string mRequest;	// (takeRequest's)
 		// an action the host does (open:<id>, settings, search, quick; a tap's start and select are settings and search):
 		// kept for takeRequest, true; false for any other

@@ -3037,12 +3037,29 @@ namespace banana
 	{
 		d->videoAlone = false;
 		if (d->launchAt >= 0) return false;
-		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; swipeX = x; swiped = 0; downAt = d->now; return false; }
+		if (down)
+		{
+			mDown = true; downX = x; downY = y; downScreen = screen; swipeX = x; swiped = 0; downAt = d->now;
+			dragAxis = 0; dragRowH = 0; dragY0 = dragY1 = y; dragT0 = dragT1 = d->clockNow();	// (the engine's clock: the script's in the tests)
+			return false;
+		}
 		if (!mDown) return false;
 		mDown = false;
 		// (a swipe: the selection moved with the finger, nothing tapped. A quick flick that didn't reach a game's width:
 		// one game on, the way it went)
-		if (swiped) { swiped = 0; return true; }
+		if (swiped)
+		{
+			// (a drag up or down: a flick goes on - its last 80 ms or so: about a row for each 0.5 device px per ms)
+			if (dragAxis == 2 && dragRowH > 0)
+			{
+				const double dt = std::max(1.0, d->clockNow() - dragT0);
+				const float v = (float)((dragY0 - y) / dt);	// (device px per ms; up the screen: on down the list)
+				if (d->clockNow() - dragT1 < 120 && std::fabs(v) > 0.6f * d->s)
+					dragRows(y, (int)std::lround(std::min(8.0f, std::fabs(v) * 220 / dragRowH)) * (v > 0 ? 1 : -1));
+			}
+			swiped = 0;
+			return true;
+		}
 		if (screen == downScreen && screen == 1 && (mView == rnds::UI::LIBRARY || mView == rnds::UI::HOME) && d->now - downAt < 300 &&
 			std::fabs(x - downX) > 40 * d->s && std::fabs(x - downX) > 2 * std::fabs(y - downY))
 			return press(x < downX ? rnds::UI::RIGHT : rnds::UI::LEFT);
@@ -3122,10 +3139,56 @@ namespace banana
 	// a finger moving on the bottom screen in a list (the games, the systems): the selection follows it, one entry for
 	// each shelf step it moves (left: the next one, as the shelf slides that way), as long as it moves more across than
 	// up and down. The owner's Thor, 2026-11-23: "you should be able to swipe between games on the bottom screen"
+	bool LayoutMenu::dragRows(float y, int extra)
+	{
+		const int n = d->count(), c = d->cursor();
+		if (n <= 0 || dragRowH <= 0) return false;
+		const int rows = (int)std::lround((downY - y) / dragRowH) + extra;	// (the finger up the screen: on down the list)
+		const int to = std::min(n - 1, std::max(0, dragBase + rows * dragStep));
+		if (to == c) return false;
+		if (mView == rnds::UI::HOME) { mSys = to; src->selectSystem(to); }
+		else { mGame = to; src->selectGame(to); }
+		d->moveDir = to > c ? 1 : -1;
+		d->movedAt = d->now;
+		swiped++;
+		return true;
+	}
+
 	bool LayoutMenu::touchMove(int screen, float x, float y)
 	{
 		if (!mDown || screen != downScreen || screen != 1 || d->launchAt >= 0) return false;
 		if (mView != rnds::UI::LIBRARY && mView != rnds::UI::HOME) return false;
+		// which way the drag goes, once it has gone 24 px: up and down a list it moves the list under the finger, a row for
+		// each row's height (the list's own eased scroll makes that smooth), across it is the shelf's swipe below
+		if (dragAxis == 0)
+		{
+			const float ax = std::fabs(x - downX), ay = std::fabs(y - downY);
+			if (ay > 24 * d->s && ay > ax)
+			{
+				dragAxis = 3;
+				const std::string src0 = mView == rnds::UI::HOME ? "systems" : "games";
+				for (const Impl::Hit& h : d->hits)
+					if (h.screen == screen && h.source == src0 && h.x0 <= downX && downX < h.x1 && h.y0 <= downY && downY < h.y1) { dragRowH = h.y1 - h.y0; break; }
+				if (dragRowH > 0)
+				{
+					auto& map = d->input[mView == rnds::UI::HOME ? "home" : "library"];
+					auto dn = map.find("down");
+					dragStep = dn != map.end() ? std::max(1, d->stepOf(dn->second)) : 1;
+					dragBase = d->cursor();
+					dragAxis = 2;
+				}
+			}
+			else if (ax > 24 * d->s && ax >= 2 * ay) dragAxis = 1;
+			else return false;
+		}
+		if (dragAxis == 2)
+		{
+			const double t = d->clockNow();
+			if (t - dragT1 > 40) { dragY0 = dragY1; dragT0 = dragT1; }	// (the samples for a flick: the last ~40-80 ms)
+			dragY1 = y; dragT1 = t;
+			return dragRows(y, 0);
+		}
+		if (dragAxis != 1) return false;
 		if (!swiped && std::fabs(x - downX) < 2 * std::fabs(y - downY)) return false;
 		const float step = 128 * d->s;	// (the Thor OLED shelf's tile pitch, 248 of its 1240 px, on a 640 px panel: the games move with the finger)
 		bool moved = false;

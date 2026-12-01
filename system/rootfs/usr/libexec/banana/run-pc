@@ -37,8 +37,15 @@ wl() {
         return $r
     fi
 }
-exe=$(sed -n 's/^[[:space:]]*exe[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
-steam=$(sed -n 's/^[[:space:]]*steam[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
+# one of the entry's "key = value" settings (the last, as pc-games reads them)
+val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$F" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+exe=$(val exe)
+steam=$(val steam)
+# (an entry with a launcher of its own, "launcher = <name>": usr/libexec/banana/run-<name> runs it, around pc-games
+# run, in the same place a PC game runs - WoW Forever's run-wow: its Config.wtf, the space guard, the sign-in and
+# companion hooks)
+l=$(val launcher); runner=
+case $l in ''|*[!a-z0-9-]*) ;; *) [ -x "$L/run-$l" ] && runner=$L/run-$l ;; esac
 if [ -z "$exe" ] && [ -n "$steam" ] && [ ! -x "$L/steam" ]; then
     # (the menu's Steam downloader isn't on this system - the Thor: the Steam app is the way)
     echo "run-pc: $F is a Steam game not on the card, and there's no Steam downloader here" >&2; exit 1
@@ -47,7 +54,7 @@ if [ -z "$exe" ] && [ -n "$steam" ]; then
     # a game of the Steam library that isn't on the card yet: downloaded (and the runtime fetched, the first time) in
     # a terminal that shows it happen, then started
     wl --keep-bottom -- foot -F -e sh -c "'$L/pc-games' status | head -n 1 | grep -q ready || '$L/pc-games' setup; '$L/steam' install \"\$1\" || { echo; echo 'Press B or wait...'; sleep 10; }" sh "$F"
-    exe=$(sed -n 's/^[[:space:]]*exe[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
+    exe=$(val exe)
     [ -n "$exe" ] || { "$L/pc-games" umount; exit 1; }
 fi
 # the PC game memory mode for the game's length (usr/libexec/banana/pc-memory: room made, the pressure watched, the game's
@@ -55,8 +62,9 @@ fi
 # "mem = tight" unless "ksm = off"): pc-games starts it with merging on
 mem_on() {
     [ -x "$L/pc-memory" ] || return 0
-    k=$(sed -n 's/^[[:space:]]*ksm[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
-    m=$(sed -n 's/^[[:space:]]*mem[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
+    k=$(val ksm)
+    # (the entry's own, else the default pc-games gives it: tight for an arm64 entry)
+    m=$(val mem); [ -n "$m" ] || m=$("$L/pc-games" mem "$F" 2>/dev/null)
     { [ "$k" = on ] || { [ "$m" = tight ] && [ "$k" != off ]; }; } && k=ksm || k=
     # (the menu's Quit game ends the game's process group with SIGTERM: the memory mode is put back all the same, and the
     # image let go of as after a game that ends by itself; left mounted, its loop device kept /data busy at power-off.
@@ -76,7 +84,9 @@ banana:steam)
     wl --keep-bottom -- "$L/pc-games" steam ;;
 *)
     mem_on "$(basename "$F" .pc)"
-    wl --keep-bottom -- "$L/pc-games" run "$F" ;;
+    if [ -n "$runner" ]; then wl --keep-bottom -- "$runner" "$F"
+    else wl --keep-bottom -- "$L/pc-games" run "$F"
+    fi ;;
 esac
 rc=$?
 mem_off $rc

@@ -13,7 +13,13 @@
 #   pc-games setup                 fetch and unpack the runtime, make the prefix (needs Wi-Fi; ~1 GB, a few minutes)
 #   pc-games scan                  a <Game>.pc entry for every game folder in /data/roms/pc that has none (the shelf's
 #                                  "changed" hook): its main .exe guessed (the biggest that isn't an installer or a helper)
-#   pc-games run <file.pc|.exe>    run a game (run-pc: inside run-wayland)
+#   pc-games run <file.pc|.exe> [<exe> [args...]]   run a game (run-pc: inside run-wayland); <exe> in place of the
+#                                  entry's own program, args after its own (run-wow: the sign-in's folder, -d3d11)
+#   pc-games mem <file.pc>         the memory mode it runs with ("mem", else tight for arm64, else auto: run-pc's)
+#   pc-games check <file.pc>       whether it can run now (an arm64 entry: Steam not running, its Wine and DXVK there);
+#                                  why not on stdout, exit 1 (run-wow: a notice before anything is started)
+#   pc-games stop <file.pc> [--kill]   ask a running game to close (Wine's taskkill: its windows sent WM_CLOSE), or
+#                                  with --kill end Wine's server and all of it (run-wow's space guard)
 #   pc-games list                  the shelf for the menu's PC games page, a line a game, tab-separated:
 #                                  <file.pc> <name> <installed | cloud | missing | tool> <Steam app id> <MB on the card> <cover>
 #   pc-games get <file.pc> <key>   one of a game's settings (the keys below)
@@ -42,10 +48,28 @@
 #                                        caches kept smaller, Turnip's heap capped, KSM merging; off: as the game asks)
 #   ksm  = on | off                     (optional: identical pages of the game's memory merged by the kernel; on with
 #                                        mem = tight)
+#   arch = arm64                        (optional: a native ARM64 Windows program - WoW Forever's _forever_/Wow-ARM64.exe -
+#                                        run by an aarch64 Wine, with no Box64 and no binfmt: below)
+#   wine = /path/to/files               (arm64: the aarch64 Wine tree for this game alone, GE-Proton's files/ layout)
+#   icd  = /path/to/icd.json            (arm64: a Vulkan driver for this game alone, VK_ICD_FILENAMES: a newer Turnip)
+#   launcher = wow                      (run-pc starts it through usr/libexec/banana/run-wow: its Config.wtf, the space
+#                                        guard, the sign-in and companion hooks)
+#
+# The arm64 mode: Wine is an aarch64 tree (bin/wine, lib/wine/aarch64-{unix,windows}), not fetched by setup. Which one:
+# the entry's "wine", else BANANA_PC_ARM64_WINE, else the path in /data/pc/arm64-wine (one line: the owner's setting),
+# else the patched tree unpacked in the runtime (<runtime>/wine-wow/files: guide 00's tarball, PR #8's tools/wow-wine,
+# the copied-syscall fix; <runtime> is /data/pc/runtime on ROCKNIX, the mounted pc.ext4 - /run/banana/pc - elsewhere),
+# else GE-Proton's aarch64 build that Steam installs on ROCKNIX (Steam's compatibilitytools.d/GE-Proton*aarch64*/files,
+# the newest by version). A prefix-arm64 made by another Wine is said in the log (GE's has ARM64EC and i386 parts, the
+# patched one neither): if the client then fails, remove <runtime>/prefix-arm64 and it is made again with this one.
+# DXVK from that tree's lib/wine/dxvk/aarch64-windows (else GE-Proton's; BANANA_PC_ARM64_DXVK names another)
+# into the prefix's system32, d3d11,dxgi=n,b. Its own prefix, prefix-arm64 beside the x86-64 one, made at its first run
+# with the same choices (X11 through Xwayland, the pads through SDL). The memory mode is "tight" unless the entry says.
+# Steam's gamescope (or Steam itself) running: refused - two big clients don't fit the Thor's 8 GB together.
 #
 # (host tests: BANANA_HW_CONF, BANANA_PC for /data/pc, BANANA_PC_MNT for the mount point, BANANA_PC_ROMS, BANANA_PC_NOMOUNT=1 to use
 # the mount point as a plain folder, BANANA_PC_NOBINFMT=1 to leave the kernel's binfmt alone, BANANA_PC_FETCH for the downloader, BANANA_PC_SUMS for three stand-in archives'
-# checksums, BANANA_BOX64 for box64, BANANA_PC_MEMORY for pc-memory)
+# checksums, BANANA_BOX64 for box64, BANANA_PC_MEMORY for pc-memory, BANANA_STEAM_HOME for Steam's folder, BANANA_PROC)
 PC=${BANANA_PC:-/data/pc}
 # On ROCKNIX (hw.conf's HW_SERVICES=systemd) /data is a folder of /storage, which is ext4: links and permissions are
 # there already, so the runtime and the prefix are a plain folder (/data/pc/runtime) and no image is made or mounted.
@@ -74,6 +98,8 @@ STEAM_URL=https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe
 # (tests: stand-in archives with their own checksums)
 [ -n "$BANANA_PC_SUMS" ] && { set -- $BANANA_PC_SUMS "$@"; WINE_SUM=$1; DXVK_SUM=$2; VKD3D_SUM=$3; shift 3; }
 WINE=$MNT/wine-$WINE_VER
+# the Wine that w/wsrv/run use, and what runs it: Box64's x86-64 Wine, or the arm64 mode's own tree with nothing (a64_tree)
+WB=$WINE BX=$BOX64
 export WINEPREFIX=$MNT/prefix
 say() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%H:%M:%S') pc-games: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
 die() { say "$*"; exit 1; }
@@ -112,6 +138,36 @@ binfmt() {
     [ -e /proc/sys/fs/binfmt_misc/box32 ] ||
         printf '%s' ':box32:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x03\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:'"$BOX64"':' > /proc/sys/fs/binfmt_misc/register 2>/dev/null
 }
+# the arm64 mode's Wine tree and DXVK (above): the first that has a bin/wine
+STEAMH=${BANANA_STEAM_HOME:-/storage/.local/share/Steam}
+# (the newest by version: GE-Proton11-12 after 11-9, which plain name order puts last)
+ge_tree() { for d in "$STEAMH"/compatibilitytools.d/GE-Proton*aarch64*/files; do [ -x "$d/bin/wine" ] && echo "$d"; done | sort -V | tail -n 1; }
+a64_wine() {
+    for d in "$1" "$BANANA_PC_ARM64_WINE" "$(head -n 1 "$PC/arm64-wine" 2>/dev/null | tr -d '\r')" "$MNT/wine-wow/files"; do
+        [ -n "$d" ] && [ -x "$d/bin/wine" ] && { echo "$d"; return 0; }
+    done
+    # (the patched tree there but no wine to run: copied without its links - bin/wine is one - said, not passed over)
+    [ -d "$MNT/wine-wow/files" ] && echo "pc-games: $MNT/wine-wow/files has no bin/wine (copied without its links?): not used" >&2
+    ge_tree
+}
+a64_dxvk() {
+    for d in "$BANANA_PC_ARM64_DXVK" "$1/lib/wine/dxvk/aarch64-windows" "$1/lib64/wine/dxvk/aarch64-windows"; do
+        [ -n "$d" ] && [ -f "$d/d3d11.dll" ] && { echo "$d"; return 0; }
+    done
+    # (GE-Proton's, looked for only when the tree has none of its own)
+    d=$(ge_tree)/lib/wine/dxvk/aarch64-windows
+    [ -f "$d/d3d11.dll" ] && echo "$d"
+}
+# Steam's client or its gamescope running (their process names; BANANA_PROC: the tests')
+steam_up() {
+    for c in "${BANANA_PROC:-/proc}"/[0-9]*/comm; do
+        # (the shell's own read: no process started for each of the system's few hundred)
+        { read -r n < "$c"; } 2>/dev/null || continue
+        case $n in gamescope*|steam|steamwebhelper) echo "$n"; return 0 ;; esac
+    done
+    return 1
+}
+AW=
 ready() { [ -x "$WINE/bin/wine" ] && [ -f "$MNT/dxvk-$DXVK_VER/x64/d3d11.dll" ] && [ -f "$WINEPREFIX/system.reg" ]; }
 
 # Wine's environment: Box64's switches for it, the Wayland driver (no X server in the image), Vulkan through Turnip,
@@ -143,20 +199,88 @@ wine_env() {
     # screen was a 1080x1920 portrait one to Windows - DUSK drew 1080x1080 in a corner (the owner's Thor, 2026-12-01).
     # Xwayland gives X the turned 1920x1080, and the games fill it. WAYLAND_DISPLAY left out so Wine's driver list
     # (wayland,x11) falls to X; BANANA_PC_X11: the socket (the tests)
+    x11_display
+}
+x11_display() {
     x11=${BANANA_PC_X11-/tmp/.X11-unix/X0}
     if [ -n "$x11" ] && [ -S "$x11" ]; then export DISPLAY=:${x11##*/X}; unset WAYLAND_DISPLAY; fi
+}
+# the arm64 mode's environment (a64_wine's tree in $AW): its wine on the PATH, its own prefix, no Box64's switches.
+# WINEESYNC/WINEFSYNC off and Turnip's noconform as for the others; the mailbox present mode (the client's frames not
+# held to the panel's refresh: the 2026-12-01 run on the Thor); the shader caches in the runtime, apart from Box64's
+a64_env() {
+    export PATH=$AW/bin:$PATH WINEPREFIX=$MNT/prefix-arm64
+    export WINEDEBUG=${WINEDEBUG:--all} WINEESYNC=0 WINEFSYNC=0
+    export WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree=d;mshtml=d;d3d11,dxgi=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+    export TU_DEBUG=${TU_DEBUG:-noconform} MESA_VK_WSI_PRESENT_MODE=${MESA_VK_WSI_PRESENT_MODE:-mailbox}
+    export DXVK_STATE_CACHE_PATH=$MNT/cache-arm64 DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-none}
+    export MESA_SHADER_CACHE_DIR=$MNT/cache-arm64 MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-1G}
+    mkdir -p "$MNT/cache-arm64"
+    unset DISPLAY
+    x11_display
+}
+# a64_tree <file.pc>: the entry's aarch64 Wine in use (AW, w/wsrv on it), or why not in WHY
+a64_tree() {
+    AW=$(a64_wine "$(val wine "$1")")
+    [ -n "$AW" ] || { WHY="no aarch64 Wine for $(basename "$1" .pc): unpack the patched one as $MNT/wine-wow/files, install GE-Proton (aarch64) in Steam, or put a tree's path in $PC/arm64-wine"; return 1; }
+    WB=$AW BX=
+}
+# a64_find <file.pc>: all the arm64 mode needs to run that entry now (Steam not running, AW, DX), or why not in WHY
+a64_find() {
+    st=$(steam_up) && { WHY="Steam is running ($st): close Steam first - it and this game don't fit in memory together"; return 1; }
+    a64_tree "$1" || return 1
+    DX=$(a64_dxvk "$AW") || { WHY="no aarch64 DXVK (lib/wine/dxvk/aarch64-windows) in $AW or GE-Proton's tree: install GE-Proton (aarch64) in Steam, or name one with BANANA_PC_ARM64_DXVK"; return 1; }
+}
+# arm64 <file.pc>: the mode set up for that entry (its Wine found, its prefix made, DXVK in it), or why not
+arm64() {
+    a64_find "$1" || die "$WHY"
+    a64_env
+    i=$(val icd "$1"); [ -n "$i" ] && [ -f "$i" ] && export VK_ICD_FILENAMES=$i
+    if [ ! -f "$WINEPREFIX/system.reg" ]; then
+        say "making the arm64 Windows side (prefix-arm64) with $AW"
+        w wineboot -i >> "$LOG" 2>&1
+        wsrv -w 2>/dev/null
+        [ -f "$WINEPREFIX/system.reg" ] || die "Wine didn't make prefix-arm64 (see $LOG)"
+        w reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland,x11 /f >> "$LOG" 2>&1
+        ln -sfn "$ROMS" "$WINEPREFIX/dosdevices/d:"
+        echo "$AW" > "$WINEPREFIX/.banana-wine"
+    fi
+    # (made by another Wine - GE's, before the patched one was unpacked: said once, the prefix kept)
+    pw=$(cat "$WINEPREFIX/.banana-wine" 2>/dev/null)
+    if [ -n "$pw" ] && [ "$pw" != "$AW" ]; then
+        say "prefix-arm64 was made by $pw, now run by $AW: if the client fails (c0000135), remove $WINEPREFIX and it is made again"
+        echo "$AW" > "$WINEPREFIX/.banana-wine"
+    fi
+    pads_sdl
+    # (copied when the DXVK in use or its files changed - its folder and listing kept in the prefix - not read and
+    # compared at every start)
+    sig="$DX $(ls -lnL "$DX" 2>/dev/null)"
+    if [ "$sig" != "$(cat "$WINEPREFIX/.banana-dxvk" 2>/dev/null)" ]; then
+        mkdir -p "$WINEPREFIX/drive_c/windows/system32"
+        for d in d3d11 dxgi d3d10core d3d9 d3d8; do
+            [ -f "$DX/$d.dll" ] && cp -f "$DX/$d.dll" "$WINEPREFIX/drive_c/windows/system32/"
+        done
+        printf '%s' "$sig" > "$WINEPREFIX/.banana-dxvk"
+    fi
+    say "arm64: $AW, DXVK $DX"
 }
 # the pads through SDL, not as raw HID: InputPlumber makes the Thor's pad a DualSense, which Wine handed over as Sony's
 # own HID device - games reading XInput / Unity's pads got its raw layout (the owner: "the controls are weird" in DUSK,
 # 2026-12-01); through SDL it is an XInput (Xbox-layout) pad. Written once into a prefix (at setup, and for one made
 # before this at its next run)
 pads_sdl() {
-    [ -f "$MNT/.pads-sdl" ] && return 0
+    # (the x86-64 prefix's marker beside it, as before; the arm64 prefix's in it)
+    m=$MNT/.pads-sdl; [ -n "$AW" ] && m=$WINEPREFIX/.pads-sdl
+    [ -f "$m" ] && return 0
     w reg add 'HKLM\System\CurrentControlSet\Services\winebus' /v DisableHidraw /t REG_DWORD /d 1 /f >> "$LOG" 2>&1 &&
         w reg add 'HKLM\System\CurrentControlSet\Services\winebus' /v "Enable SDL" /t REG_DWORD /d 1 /f >> "$LOG" 2>&1 &&
-        : > "$MNT/.pads-sdl"
+        : > "$m"
 }
-w() { "$BOX64" "$WINE/bin/wine" "$@"; }
+# Wine and its server: through Box64, or the arm64 mode's own
+w() { ${BX:+"$BX"} "$WB/bin/wine" "$@"; }
+wsrv() { ${BX:+"$BX"} "$WB/bin/wineserver" "$@"; }
+# the memory mode an entry runs with: its "mem", else tight for an arm64 one, else auto (run, and run-pc's pc-memory)
+eff_mem() { m=$(val mem "$1"); [ -z "$m" ] && [ "$(val arch "$1")" = arm64 ] && m=tight; echo "${m:-auto}"; }
 
 # a game folder's main program, from the roms folder: the biggest .exe that isn't an installer, an uninstaller, a crash
 # reporter or a redistributable
@@ -208,6 +332,9 @@ status)
     echo "wine: $([ -x "$WINE/bin/wine" ] && echo "$WINE_VER" || echo none)"
     echo "dxvk: $([ -d "$MNT/dxvk-$DXVK_VER" ] && echo "$DXVK_VER" || echo none)"
     echo "vkd3d-proton: $([ -d "$MNT/vkd3d-proton-$VKD3D_VER" ] && echo "$VKD3D_VER" || echo none)"
+    aw=$(a64_wine "")
+    echo "arm64 wine: ${aw:-none}"
+    echo "arm64 dxvk: $(a64_dxvk "$aw" || echo none)"
     ;;
 setup)
     [ -x "$BOX64" ] || die "this image has no box64"
@@ -258,6 +385,12 @@ scan)
         [ -d "$d" ] || continue
         name=$(basename "$d")
         [ -f "$ROMS/$name.pc" ] && continue
+        # WoW Forever's client folder (its native ARM64 program in _forever_): the arm64 mode, through run-wow
+        wow=$(find "$d" -maxdepth 3 -type f -path '*/_forever_/Wow-ARM64.exe' 2>/dev/null | head -n 1)
+        if [ -n "$wow" ]; then
+            printf 'exe = %s\narch = arm64\nlauncher = wow\nmem = tight\n' "${wow#"$ROMS"/}" > "$ROMS/$name.pc"
+            continue
+        fi
         exe=$(guess "$d")
         [ -n "$exe" ] || continue
         printf 'exe = %s\n' "$exe" > "$ROMS/$name.pc"
@@ -306,7 +439,7 @@ get)
 set)
     # set <file.pc> <key> [value]
     [ -f "$2" ] && [ -n "$3" ] || die "usage: pc-games set <file.pc> <key> [value]"
-    case $3 in exe|args|env|d3d|preset|hud|steam|keys|mem|ksm) ;; *) die "no such setting: $3" ;; esac
+    case $3 in exe|args|env|d3d|preset|hud|steam|keys|mem|ksm|arch|wine|icd|launcher) ;; *) die "no such setting: $3" ;; esac
     { grep -v "^[[:space:]]*$3[[:space:]]*=" "$2"; if [ -n "$4" ]; then printf '%s = %s\n' "$3" "$4"; fi; } > "$2.new" && mv "$2.new" "$2"
     ;;
 exes)
@@ -336,9 +469,16 @@ uninstall)
     ;;
 run)
     [ -n "$2" ] || die "run what?"
-    mount_img && ready || die "PC games aren't set up yet: open PC games > Set up PC games (Wi-Fi needed)"
-    binfmt; wine_env; pads_sdl
-    f=$2; args=; d3d=dxvk; mem=; ksm=
+    f=$2; args=; d3d=dxvk; mem=; ksm=; arch=
+    shift 2
+    case $f in *.pc) arch=$(val arch "$f") ;; esac
+    if [ "$arch" = arm64 ]; then
+        mount_img || die "couldn't mount $IMG"
+        arm64 "$f"
+    else
+        mount_img && ready || die "PC games aren't set up yet: open PC games > Set up PC games (Wi-Fi needed)"
+        binfmt; wine_env; pads_sdl
+    fi
     case $f in
     *.pc)
         exe=$(val exe "$f"); args=$(val args "$f"); d3d=$(val d3d "$f"); [ -n "$d3d" ] || d3d=dxvk
@@ -349,10 +489,13 @@ run)
         fast) export BOX64_DYNAREC_BIGBLOCK=3 BOX64_DYNAREC_STRONGMEM=0 BOX64_DYNAREC_SAFEFLAGS=0 BOX64_DYNAREC_FASTNAN=1 BOX64_DYNAREC_FASTROUND=1 BOX64_DYNAREC_CALLRET=1 BOX64_DYNAREC_FORWARD=1024 ;;
         esac
         case $(val hud "$f") in fps) export DXVK_HUD=fps ;; full) export DXVK_HUD=fps,frametimes,gpuload,memory,version ;; esac
-        mem=$(val mem "$f"); ksm=$(val ksm "$f"); e=$(val env "$f")
+        mem=$(eff_mem "$f"); ksm=$(val ksm "$f"); e=$(val env "$f")
         case $exe in [Cc]:*) path=$exe ;; /*) path=$exe ;; *) path=$ROMS/$exe ;; esac ;;
     *) path=$f; e= ;;
     esac
+    # (the caller's program in place of the entry's - run-wow's sign-in folder - and its words after the entry's)
+    [ $# -gt 0 ] && { path=$1; shift; }
+    [ "$arch" = arm64 ] && d3d=dxvk
     case $path in [Cc]:*) dir= ;; *) [ -f "$path" ] || die "no such program: $path"; dir=$(dirname "$path") ;; esac
     # the memory mode's variables (DXVK's reported video memory...), before the game's own "env", which wins. The game's
     # own dxvk.conf wins too: DXVK reads it before DXVK_CONFIG, so pc-memory leaves out each key it sets (PM-10). It is
@@ -390,11 +533,34 @@ run)
     say "run $path $args ($d3d${mem:+, mem $mem}${k:+, ksm}${BANANA_PC_VRAM_MB:+, video memory $BANANA_PC_VRAM_MB MB}${BANANA_PC_MEM_OWN:+, its dxvk.conf's own $BANANA_PC_MEM_OWN})"
     [ -n "$dir" ] && cd "$dir"
     # shellcheck disable=SC2086
-    $k "$BOX64" "$WINE/bin/wine" "$path" $args >> "$LOG" 2>&1
+    $k ${BX:+"$BX"} "$WB/bin/wine" "$path" $args "$@" >> "$LOG" 2>&1
     rc=$?
-    "$BOX64" "$WINE/bin/wineserver" -k 2>/dev/null
+    wsrv -k 2>/dev/null
     say "ended ($rc)"
     exit $rc
+    ;;
+mem)
+    eff_mem "$2"
+    ;;
+check)
+    [ -f "$2" ] || { echo "no such entry: $2"; exit 1; }
+    [ "$(val arch "$2")" = arm64 ] || exit 0
+    a64_find "$2" || { echo "$WHY"; exit 1; }
+    ;;
+stop)
+    # stop <file.pc> [--kill]: the game asked to close as a window's close button would (it saves its settings), or
+    # Wine's server and everything in its prefix ended
+    [ -f "$2" ] || die "no such entry: $2"
+    if [ "$(val arch "$2")" = arm64 ]; then
+        a64_tree "$2" || exit 1
+        a64_env
+    else
+        mount_img && ready || exit 1
+        wine_env
+    fi
+    if [ "$3" = --kill ]; then say "stop: ending Wine ($(basename "$2" .pc))"; wsrv -k 2>/dev/null
+    else exe=$(val exe "$2"); say "stop: asking ${exe##*/} to close"; w taskkill /im "${exe##*/}" >> "$LOG" 2>&1
+    fi
     ;;
 install)
     [ -f "$2" ] || die "no such installer: $2"
@@ -440,6 +606,6 @@ umount)
     # (not given up on silently: a file Wine still held a moment ago, then lazily, so /data can go at power-off)
     mounted && { umount "$MNT" 2>/dev/null || { sleep 1; umount "$MNT" 2>/dev/null; } || umount -l "$MNT"; }
     ;;
-*) echo "usage: pc-games status|setup|scan|run <file>|install <setup.exe>|steam|shell [command]|umount" >&2; exit 2 ;;
+*) echo "usage: pc-games status|setup|scan|run <file>|stop <file.pc>|install <setup.exe>|steam|shell [command]|umount" >&2; exit 2 ;;
 esac
 exit 0

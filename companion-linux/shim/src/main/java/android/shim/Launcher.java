@@ -27,6 +27,11 @@ public class Launcher {
         }
     }
 
+    public void startActivityForResult(android.app.Activity from, Intent intent, int requestCode) { startActivity(from, intent); }
+    public void setResult(android.app.Activity activity, int resultCode, Intent data) {}
+    public void activityFinished(android.app.Activity activity) {}
+    public void recreate(android.app.Activity activity) {}
+
     public ComponentName startService(Context from, Intent service) { Log.i("Launcher", "startService " + service); return service.getComponent(); }
     public boolean stopService(Context from, Intent service) { return false; }
     public Intent stickyBroadcast(IntentFilter filter) { return null; }

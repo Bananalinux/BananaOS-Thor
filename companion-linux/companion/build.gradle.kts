@@ -21,6 +21,7 @@ sourceSets["test"].apply {
 val appTest by sourceSets.creating {
     java.setSrcDirs(listOf("$up/app/src/test/java")); kotlin.setSrcDirs(listOf("$up/app/src/test/java"))
     java.include("com/jrees/**"); kotlin.include("com/jrees/**")
+    for (f in file("excluded-tests.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }) kotlin.exclude("**/$f")
     resources.setSrcDirs(listOf("$up/app/src/test/resources"))
     compileClasspath += sourceSets["main"].output
     runtimeClasspath += sourceSets["main"].output
@@ -39,3 +40,17 @@ dependencies {
     "appTestImplementation"(project(":robolectric-compat"))
 }
 tasks.test { workingDir = file("$up/dsforever"); systemProperty("dsf.fonts", rootProject.file("fonts").path); maxHeapSize = "4g"; testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT } }
+
+// upstream's Robolectric suite (app/src/test) on robolectric-compat + the shim, run as upstream runs it (from app/)
+val appTestTask = tasks.register<Test>("appTest") {
+    description = "upstream's Robolectric tests (incl. the *ShotsTest renders) on the shim"
+    group = "verification"
+    testClassesDirs = sourceSets["appTest"].output.classesDirs
+    classpath = sourceSets["appTest"].runtimeClasspath
+    workingDir = file("$up/app")
+    systemProperty("dsf.fonts", rootProject.file("fonts").path)
+    systemProperty("dsf.assets", "$up/companion/app/src/main/assets")
+    systemProperty("dsf.log", "W")
+    maxHeapSize = "3g"
+    testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT }
+}

@@ -243,6 +243,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean isHapticFeedbackEnabled() { return mHapticEnabled; }
     public boolean performHapticFeedback(int feedbackConstant) { return performHapticFeedback(feedbackConstant, 0); }
     public boolean performHapticFeedback(int feedbackConstant, int flags) { return android.shim.Haptics.perform(this, feedbackConstant); }
+    public CharSequence getAccessibilityClassName() { return View.class.getName(); }
     public void announceForAccessibility(CharSequence text) {}
     public void sendAccessibilityEvent(int eventType) {}
     public int getImportantForAccessibility() { return mImportantForAccessibility; }

@@ -438,4 +438,10 @@ ts_check drag "swipe 300 100 -> 300 102: used, view 0 sys 1 "
 ts_run rows "home 0; wait 600; frame; press down; press up"
 ts_check rows "press down: used, view 0 sys 4 "
 ts_check rows "press up: used, view 0 sys 0 "
+# the old Menu look > Motion Off (the top screen's movement and shine, nothing else) reads as E11's Full, not Reduced:
+# Reduced also cuts every fade and steps the screensaver once in 6 s (the owner's Thor, 2026-12-01: "very laggy")
+cp "$TS/data/settings.conf" "$TS/settings.motion-bak"; sed -i '/^motion *=/d' "$TS/data/settings.conf"; echo "motion = off" >> "$TS/data/settings.conf"
+ts_run motionold "home 0; section Display & sound; rowkey motion; rowstate"
+ts_check motionold "rowstate: row .*|Motion|motion|.*|Full|"
+mv "$TS/settings.motion-bak" "$TS/data/settings.conf"
 sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"

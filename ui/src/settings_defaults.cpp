@@ -195,11 +195,12 @@ namespace banana
 		}
 
 		// a value an older menu wrote, as this one names it: Menu look > Motion On / Off became Display & sound > Motion
-		// Full / Reduced (E11)
+		// Full / Reduced (E11). The old Off stopped the top screen's movement and shine and nothing else, so it reads as
+		// Full: Reduced also cuts every fade and steps the screensaver once in 6 s, which an Off never asked for (the
+		// owner's Thor, 2026-12-01: "screensaver animation is very laggy" after the update)
 		std::string migrated(const std::string& key, const std::string& value)
 		{
-			if (key == "motion" && value == "on") return "full";
-			if (key == "motion" && value == "off") return "reduced";
+			if (key == "motion" && (value == "on" || value == "off")) return "full";
 			return value;
 		}
 

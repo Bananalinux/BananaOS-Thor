@@ -10,7 +10,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 files=$(cd "$1" && pwd)
-prefix=${2:-$(mktemp -d)/pfx}
+prefix=$(realpath -m "${2:-$(mktemp -d)/pfx}")
 out=$(mktemp -d)
 cc=${MINGW_CC:-aarch64-w64-mingw32-clang}
 
@@ -24,8 +24,11 @@ fi
 export WINEPREFIX="$prefix" WINEDEBUG=-all DISPLAY= WAYLAND_DISPLAY= WINEDLLOVERRIDES="mscoree,mshtml="
 echo "wine: $("$files/bin/wine" --version 2>/dev/null)"
 [ -d "$prefix" ] || "$files/bin/wine" wineboot -i >/dev/null 2>&1 || true
+# run it from C:\ (under qemu-user, some programs started from a path outside the prefix, e.g. in /tmp, crash in qemu
+# itself on both the stock and the patched Wine)
+cp "$out/copied-syscall.exe" "$prefix/drive_c/"
 status=0
-"$files/bin/wine" "$out/copied-syscall.exe" || status=$?
+"$files/bin/wine" 'C:\copied-syscall.exe' || status=$?
 "$files/bin/wineserver" -w 2>/dev/null || true
 rm -rf "$out"
 echo "exit code: $status"

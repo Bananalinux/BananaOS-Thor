@@ -64,7 +64,7 @@ independent implementation from that description; no DS-Forever file is used or 
 
 ## Build
 
-On an x86_64 Linux host (tested: Ubuntu 24.04, 4 cores, ~2 h, ~15 GB of disk):
+On an x86_64 Linux host (tested: Ubuntu 24.04, 4 cores: about 10 minutes and 4 GB of disk):
 
 ```sh
 sudo apt-get install git curl zstd clang lld llvm flex bison autoconf automake gettext python3 pkg-config \
@@ -95,6 +95,7 @@ Configure differences from GE's own aarch64 build, and why:
 - no ffmpeg, vosk, piper, OpenXR: GE builds those from its own submodules; WoW needs none of them. Valve's `winedmo`
   (Media Foundation decoding) links ffmpeg unconditionally, so it is disabled (`--disable-winedmo`); a Debian 12
   ffmpeg wouldn't match ROCKNIX's sonames anyway.
+- no `wineopenxr` (`--disable-wineopenxr`): GE adds it and links it against its own OpenXR loader.
 - Debian 12 sysroot instead of GE's Steam Runtime 4 (Debian 13): an older glibc floor, so it loads on ROCKNIX.
 - no Wayland driver (`--without-wayland`): GE's Wayland-driver patches need libxkbcommon >= 1.8, which GE builds
   and ships itself. WoW on the Thor uses Wine's X11 driver through Xwayland (guide 00, section 1), so the Wayland
@@ -119,7 +120,41 @@ wine-GE-Proton11-12-aarch64-wow.tar.zst` gives **`/data/pc/runtime/wine-wow/file
 `run-wow` can default to). DXVK aarch64 isn't in this tree: keep using GE's (`files/lib/wine/dxvk/aarch64-windows/`
 of the GE tree, copied into the prefix's `system32` as today).
 
-BUILD-RESULTS-PLACEHOLDER
+## Results (2026-12-01)
+
+- Build: about 6 minutes for the whole Wine on 4 cores (plus about 3 minutes of fetching and GE's patch
+  preparation), 535 MB unpacked.
+- `wine-GE-Proton11-12-aarch64-wow.tar.zst`: 37 MB, SHA-256
+  `d56f7454a8fa92f7c5a00486406759109ac1e51532ddead6ea6dc449f7ef42ba`.
+- Every one of the 258 thunks in the built `ntdll.dll` is the new form (`f9417e50` = `ldr x16, [x18, #0x2f8]`); GE's
+  released `ntdll.dll` has the literal form in all of its thunks.
+- Regression test: red on GE's own GE-Proton11-12-aarch64 release and on `STOCK=1`, green with the patch, on the main
+  thread and on a new thread: [test/results.md](test/results.md). Wine's own ntdll tests: no difference between
+  stock and patched within what qemu-user runs (same file).
+- glibc floor 2.36 (Debian 12): the tree runs against the bookworm sysroot under qemu-user.
+- Shared libraries linked directly (`share/doc/wine/NEEDED` in the archive): `libc.so.6`, `libm.so.6`,
+  `libresolv.so.2`, `libX11.so.6`, `libXext.so.6` (winex11), `libudev.so.1` (winebus, mountmgr), `libasound.so.2`
+  (winealsa), `libpulse.so.0` (winepulse), `libpcsclite.so.1` (winscard), `libdrm.so.2` + `libdrm_amdgpu.so.1`
+  (amd_ags_x64 only: harmless if missing, that module just doesn't load). Loaded at run time with `dlopen` when
+  present: libvulkan, libSDL2 (winebus' SDL pad backend), Xrandr/Xi/Xcursor/Xfixes/Xinerama/Xcomposite/Xrender/Xxf86vm,
+  libGL/libEGL, freetype, fontconfig, gnutls, dbus.
+
+### What only the Thor can tell
+
+1. Unpack it (`tar -C /data/pc/runtime -xf wine-GE-Proton11-12-aarch64-wow.tar.zst`), point the 2026-12-01 launcher at
+   `/data/pc/runtime/wine-wow/files/bin/wine` instead of GE's, same environment (`WINEESYNC=0 WINEFSYNC=0
+   TU_DEBUG=noconform MESA_VK_WSI_PRESENT_MODE=mailbox DISPLAY=:0`, `WAYLAND_DISPLAY` unset).
+2. Prefix: GE's was made by a Wine that also has ARM64EC and i386 parts. Wine updates a prefix when its version
+   changes; if `wineboot` complains, use a fresh prefix (then DXVK aarch64 into `system32` and the overrides
+   `d3d11,dxgi=n,b`, and the winebus SDL keys, as before).
+3. `ldd /data/pc/runtime/wine-wow/files/lib/wine/aarch64-unix/winex11.so` and `.../ntdll.so`: nothing "not found".
+4. The client's `gx.log` gets past `<IsGPUDriverOutOfDate> No` to "Detected Graphics Defaults", the window is
+   mapped, and the login screen appears.
+5. Optional: run `tools/wow-wine/test/run-test.sh /data/pc/runtime/wine-wow/files` (needs the test exe built on a PC
+   with llvm-mingw; it is tiny) and Wine's `ntdll_test.exe virtual` natively, which qemu-user can't.
+
+If it gets past the hang and fails later, the next suspect is DS-Forever's other patch, the "NLS fallback allocation
+fix" (guide 00, section 4), not attempted here.
 
 ## Licence
 

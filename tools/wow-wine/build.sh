@@ -8,7 +8,7 @@
 #
 # Usage: tools/wow-wine/build.sh [step...]     steps: fetch sysroot prep tools configure build install package
 #                                              (none = all, in that order)
-# Env:   WORK=dir    work tree (default: ./wow-wine-work, about 15 GB)
+# Env:   WORK=dir    work tree (default: ./wow-wine-work, about 10 GB)
 #        STOCK=1     leave out patches/ (GE's Wine as shipped: the "before" side of the regression test)
 #        JOBS=n      parallel jobs (default: nproc)
 # Needs: git curl zstd clang lld llvm flex bison autoconf automake gettext python3 pkg-config mmdebstrap
@@ -155,7 +155,7 @@ step_configure() {
         --with-wine-tools="$TOOLS" \
         --with-x --without-wayland --with-vulkan --with-sdl --with-pulse --with-alsa --with-gnutls --with-freetype \
         --with-fontconfig --with-dbus --with-udev --with-opengl --with-unwind \
-        --without-ffmpeg --disable-winedmo --without-cups --without-sane --without-gphoto --without-v4l2 \
+        --without-ffmpeg --disable-winedmo --disable-wineopenxr --without-cups --without-sane --without-gphoto --without-v4l2 \
         --without-krb5 --without-netapi --without-pcap --without-capi --without-oss --without-usb --without-xshape \
         PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT" \
         CFLAGS="-O2 $ARCH_CFLAGS" \
@@ -178,6 +178,8 @@ step_install() {
     rm -rf "$DEST"; mkdir -p "$DEST"
     make -C "$BUILD" install DESTDIR="$DEST/stage" > "$BUILD/install.log" 2>&1
     mv "$DEST/stage/usr" "$DEST/files"; rmdir "$DEST/stage"
+    # a cross install leaves the loader in lib/wine/aarch64-unix only; bin/wine as in a native install and GE's tree
+    [ -e "$DEST/files/bin/wine" ] || ln -s ../lib/wine/aarch64-unix/wine "$DEST/files/bin/wine"
     rm -rf "$DEST/files/include" "$DEST/files/share/man" "$DEST/files/share/applications"
     # debug info out (GE ships stripped files too); PE files keep their export/import tables
     find "$DEST/files" -type f \( -path '*/aarch64-unix/*' -o -path '*/bin/*' \) -exec sh -c \
@@ -192,8 +194,9 @@ step_install() {
     printf '%s\n' "$VERSION" "GE: $GE_URL $GE_TAG ($GE_COMMIT)" "wine: $WINE_URL $WINE_COMMIT" \
         "wine-staging: $STAGING_URL $STAGING_COMMIT" "llvm-mingw: $LLVM_MINGW_TAG" \
         "sysroot: debian $DEBIAN_SUITE arm64 snapshot $DEBIAN_SNAPSHOT" > "$DEST/files/share/doc/wine/BUILD-INFO"
-    "$TOOLCHAIN/bin/llvm-readelf" -d "$DEST/files/bin/wine" "$DEST"/files/lib/wine/aarch64-unix/*.so 2>/dev/null |
-        awk '/NEEDED/ {gsub(/[\[\]]/,"",$5); print $5}' | sort -u > "$DEST/files/share/doc/wine/NEEDED"
+    # shared libraries the tree needs from the device (dlopen()ed ones like libvulkan, libSDL2, libXrandr are not here)
+    (cd "$DEST/files" && "$TOOLCHAIN/bin/llvm-readelf" -d bin/wineserver lib/wine/aarch64-unix/* 2>/dev/null |
+        sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort | uniq -c | sort -rn) > "$DEST/files/share/doc/wine/NEEDED"
 }
 
 step_package() {

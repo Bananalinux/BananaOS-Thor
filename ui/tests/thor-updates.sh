@@ -44,7 +44,7 @@ tu_run upd-del "home 0; section Updates; press a; press up; press y; press y; up
 ts_check upd-del 'upstate: .* packages 1 '
 # Previous version: A twice asks the update script (switch: .banana/rollback, the staged update dropped), then restarts
 # (settings result 5: REBOOT)
-tu_run upd-switch "home 0; section Updates; press down; press down; press down; rowstate; press a; press a"
+tu_run upd-switch "home 0; section Updates; press down; press down; press down; rowstate; press a; press right; press a"
 ts_check upd-switch "rowstate: row sel=[0-9]* Updates|Previous version|switch"
 ts_check upd-switch "press a: settings result 5$"
 [ -e "$SL/rollback" ] || { echo "FAIL thor updates: Previous version didn't ask for the rollback"; fail=1; }

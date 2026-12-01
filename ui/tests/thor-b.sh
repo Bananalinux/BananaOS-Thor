@@ -132,7 +132,7 @@ if [ -f "$OUT/thor-b-strip-on-bot.png" ] && [ -f "$OUT/thor-b-strip-off-bot.png"
     d=$(compare -metric AE "$OUT/thor-b-strip-on-bot.png" "$OUT/thor-b-strip-off-bot.png" null: 2>&1 | cut -d' ' -f1)
     [ "${d%.*}" -gt 2000 ] 2>/dev/null || { echo "FAIL thor-b: the strip not drawn ($d pixels differ)"; fail=1; }
 else echo "FAIL thor-b: no strip shots"; fail=1; fi
-tb_run perflog "section Sleep & power; rowkey monitor_strip; rowstate; rowkey perf_log; rowstate; press a; press a; rowstate; press a; press a; rowstate" BANANA_SYSSTAT="$Tb/libexec/sysstat"
+tb_run perflog "section Sleep & power; rowkey monitor_strip; rowstate; rowkey perf_log; rowstate; press a; rowstate; press a; rowstate" BANANA_SYSSTAT="$Tb/libexec/sysstat"
 tb_check perflog "rowstate: row .*|Monitor strip in games|monitor_strip|.*|Off|choice"
 tb_check perflog "rowstate: row .*|Performance log|perf_log||Off|action"
 tb_check perflog "rowstate: row .*|Performance log|perf_log||Recording|action"

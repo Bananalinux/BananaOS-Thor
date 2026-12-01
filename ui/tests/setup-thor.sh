@@ -289,7 +289,7 @@ grep -q '^Peel Quest.nds = powersave$' "$TS/data/per-game-perf.conf" 2>/dev/null
 # Settings > Power > Sleep under ROCKNIX (no bananad there): A twice asks the handheld tool for ROCKNIX's sleep
 # (handheld sleep-now: the power key's rocknix-fake-suspend) and closes the settings; bananad's file isn't written
 rm -f "$TS/handheld.log" "$TS/sleep-now"
-ts_run rxsleep "home 0; section Power; press a; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_SLEEP_REQUEST="$TS/sleep-now"
+ts_run rxsleep "home 0; section Power; press a; press right; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_SLEEP_REQUEST="$TS/sleep-now"
 ts_check rxsleep "press a: settings closed"
 grep -qx 'sleep-now' "$TS/handheld.log" 2>/dev/null || { echo "FAIL thor sleep: the Sleep row didn't run handheld sleep-now: $(cat "$TS/handheld.log" 2>/dev/null | tr '\n' ' ')"; fail=1; }
 [ ! -e "$TS/sleep-now" ] || { echo "FAIL thor sleep: the Sleep row asked bananad under ROCKNIX"; fail=1; }

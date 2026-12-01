@@ -175,7 +175,7 @@ rm -f "$Td/data/wireguard.conf"; sed -i '/^vpn/d' "$Td/data/settings.conf"
 # ---- D9 safe start: Restart in safe mode writes the session's one-shot flag (A twice); a safe start draws the built-in
 # theme, not the Thor's (banana-ui-session itself: system/tests/safe-start-test.sh) ----
 rm -f "$Td/data/safe-next"
-td_run safe-row "section System; rowkey safe_restart; rowstate; press a; press a" BANANA_SAFE_NORESTART=1
+td_run safe-row "section System; rowkey safe_restart; rowstate; press a; press right; press a" BANANA_SAFE_NORESTART=1
 td_check safe-row "System|Restart in safe mode|safe_restart|"
 td_check safe-row "safe-next written"
 [ -f "$Td/data/safe-next" ] || { echo "FAIL thor-d: Restart in safe mode left no flag"; fail=1; }
@@ -204,14 +204,14 @@ exit 0
 SH
 chmod +x "$Td/libexec/backup"; rm -f "$Td/backup.log"; : > "$Td/backups.list"
 printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"
-td_run restore "section System; rowkey backup_restore; rowstate; press a; press a" BANANA_SAFE_NORESTART=1
+td_run restore "section System; rowkey backup_restore; rowstate; press a; press right; press a" BANANA_SAFE_NORESTART=1
 td_check restore "System|Restore the last backup|backup_restore|"
 td_check restore "backup restore backup-20251231-120000.tar: done"
 grep -qx "restore backup-20251231-120000.tar" "$Td/backup.log" || { echo "FAIL thor-d: the newest backup wasn't restored: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
 # a backup's name is the card's to choose: one with a quote in it reaches the tool as one word, never the shell
 rm -f "$Td/backup.log" "$Td/pwned"
 printf "backup-x'; touch %s/pwned; '.tar\t1\n" "$Td" > "$Td/backups.list"
-td_run restore-quote "section System; rowkey backup_restore; press a; press a; backupoffer" BANANA_SAFE_NORESTART=1
+td_run restore-quote "section System; rowkey backup_restore; press a; press right; press a; backupoffer" BANANA_SAFE_NORESTART=1
 [ -e "$Td/pwned" ] && { echo "FAIL thor-d: a backup's name ran as a command"; fail=1; }
 grep -qxF "restore backup-x'; touch $Td/pwned; '.tar" "$Td/backup.log" || { echo "FAIL thor-d: the quoted name: $(tr '\n' '|' < "$Td/backup.log")"; fail=1; }
 printf 'backup-20251231-120000.tar\t1200\n' > "$Td/backups.list"

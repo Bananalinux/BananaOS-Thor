@@ -87,7 +87,7 @@ sed -i '/^usb_debug *=/d' "$TS/data/settings.conf"; rm -f "$TS/usbmode"
 # usr/libexec/banana/rocknix-scrape: BananaOS has no ScreenScraper developer id); A twice hands over. Not on the RG DS
 # or the Thor's own image
 mkdir -p "$TS/sslx"; printf '#!/bin/sh\necho "$*" >> "%s/scrape.log"\n' "$TS" > "$TS/sslx/rocknix-scrape"; printf '#!/bin/sh\n' > "$TS/sslx/start_es.sh"; chmod +x "$TS/sslx/"*; rm -f "$TS/scrape.log"
-ts_run ss-rx "home 0; rows Box art; section Box art; rowkey es_scrape; rowstate; press a; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_LIBEXEC="$TS/sslx" BANANA_START_ES="$TS/sslx/start_es.sh"
+ts_run ss-rx "home 0; rows Box art; section Box art; rowkey es_scrape; rowstate; press a; press right; press a; sleep 300" BANANA_ROCKNIX=1 BANANA_LIBEXEC="$TS/sslx" BANANA_START_ES="$TS/sslx/start_es.sh"
 ts_check ss-rx "rows Box art: Box art|Box art from=libretro,libretro + Twilight,Twilight first|ScreenScraper$"
 ts_check ss-rx "rowstate: row sel=[0-9]* Box art|ScreenScraper|es_scrape|"
 ts_check ss-rx "es scrape: handing over to EmulationStation"

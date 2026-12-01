@@ -7,6 +7,7 @@ in ui/assets/rnds/icons/sys/, and ui/assets/rnds/systems.cfg gets its section of
 (each system keeps the accent colour its earlier line gave it). Run again after changing map.tsv or the set.
 
     python3 -I tools/system-icons/make-icons.py <the zip, or the folder it was unpacked into> [--preview <dir>]
+    python3 -I tools/system-icons/make-icons.py --cfg      # systems.cfg's section alone (years), without the set
 
 Each card also gets its small variant, sys/small/<file>.png (the window and the picture, no words: banana-ui draws it
 wherever a card would be drawn under 64 px, where the words don't read), and its line in systems.cfg carries the
@@ -254,8 +255,34 @@ def sheet(files, dest, tile, cols):
                     "-strip", dest], check=True)
 
 
+def write_cfg(rows):
+    """systems.cfg's section of lines between BEGIN and END: each card's ids, its file, the accent the ids' earlier line
+    gave them, and year=NNNN when map.tsv has one (the menu's one table of systems' years: sys.year in the themes)"""
+    with open(CFG, encoding="utf-8") as f:
+        text = f.read()
+    acc = accents(text)
+    text = re.sub(r"\n?" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", text, flags=re.S)
+    lines = [BEGIN,
+             "# (after the lines above: a name listed twice keeps its last line. Systems the set has no picture for",
+             "# keep the icon above; map.tsv says which)"]
+    for r in rows:
+        ids = r["ids"]
+        a = next((acc[i] for i in ids if i in acc), "#3d8ec4")
+        year = f"  year={r['year']}" if r["year"] else ""
+        lines.append(f"{','.join(ids):<55} sys/{r['file']}.png  {a}{year}")
+    lines.append(END)
+    text = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
+    with open(CFG, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def main():
     args = sys.argv[1:]
+    if args == ["--cfg"]:
+        # (systems.cfg's section alone, from map.tsv: a year changed; the cards' PNGs need the set, so are left as they are)
+        write_cfg(read_map())
+        print("systems.cfg updated")
+        return 0
     preview = None
     if "--preview" in args:
         i = args.index("--preview")
@@ -320,22 +347,7 @@ def main():
             name, maker = words(r, systems)
             k = r["src"][1:] if r["src"].startswith("=") else r["file"]
             card(pics[k], name, maker, r["year"], os.path.join(OUT, r["file"] + ".png"), pixel.get(k))
-        with open(CFG, encoding="utf-8") as f:
-            text = f.read()
-        acc = accents(text)
-        text = re.sub(r"\n?" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", text, flags=re.S)
-        lines = [BEGIN,
-                 "# (after the lines above: a name listed twice keeps its last line. Systems the set has no picture for",
-                 "# keep the icon above; map.tsv says which)"]
-        for r in rows:
-            ids = r["ids"]
-            a = next((acc[i] for i in ids if i in acc), "#3d8ec4")
-            year = f"  year={r['year']}" if r["year"] else ""
-            lines.append(f"{','.join(ids):<55} sys/{r['file']}.png  {a}{year}")
-        lines.append(END)
-        text = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
-        with open(CFG, "w", encoding="utf-8") as f:
-            f.write(text)
+        write_cfg(rows)
         print(f"{len(rows)} cards in {os.path.relpath(OUT, ROOT)}, systems.cfg updated")
         if preview:
             os.makedirs(preview, exist_ok=True)

@@ -41,7 +41,7 @@ Each `shot` writes `<prefix><name>-top.png` and `-bot.png`. Theme errors are pri
   "components": { "chip": { ...an element... } },        // reusable elements ("use": "chip")
   "input": { "library": { "down": "next", "up": "prev" } },  // what the buttons do (below)
   "hints": { "home": [["A", "Open"], ["Y", "Favorite"]] }, // the "hints" list's buttons per view
-  "systems": { "nds": { "short": "DS", "year": "2004" } }, // the theme's own words for systems: sys.short, sys.year
+  "systems": { "nds": { "short": "DS" } },               // the theme's own words for systems: sys.short
   "behavior": { "launchMs": 900, "scrollMs": 70, "settleMs": 600, "fps": 30, "wrap": false,
                 "extraHints": true, "cues": { "insert": 560 } },
   "screens": {
@@ -226,7 +226,7 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `launchFx` | 1 when the game launch animation follows the launch (the theme's `launchFxMs`, the setting on) |
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |
-| `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index`, and the theme's own `systems` words (`sys.short`) |
+| `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index year`, and the theme's own `systems` words (`sys.short`) |
 | `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName box3d boxShape region desc logo logoAspect kind group dlProgress`; `shot` and `video` its screenshot and video snap (`""` when it has none), `artAspect` its cover's width / height (0 unknown); `raState` (`"ok"`, `"none"`, `"working"`, `""`), `raEarned raTotal raPoints raPointsEarned raBadges`, `raBadge<n>` / `raBadge<n>Earned` its RetroAchievements; `desc` its description (plain text, up to 400 characters), `logo` its marquee / wheel art (`""` when none) and `logoAspect` that art's width / height (E16); `kind` `game` / `app` / `system` and `group` the tabs home's row (`continue`, `recent`, `favorites`) (E6); `dlProgress` 0..1 while a PC game downloads, -1 otherwise (E5) |
 | `tabs` | 1 while the AYN Thor's tabs home is on (`"home": "tabs"`) |
 | `videoShowing`, `saverTime` | 1 while a `video` element's frames are up; ms since the screensaver came on (`screens.saver`) |
@@ -237,7 +237,15 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 `sys.recent1Art` and `sys.recent2Art` are the covers of the two games played before it (else the shelf's first ones
 with a cover), for a theme that shows more than one. The theme's `"systems": { "<id>": { "<key>": "..." } }` adds its
 own hooks by system: `sys.<key>` and, in a list, `item.<key>` (`""` for a system it doesn't name; Thor OLED's short
-names for its tab strip and the years beside the makers).
+names for its tab strip). `sys.year` is not one of them: it is the menu's one table of systems' years, the one the
+systems' cards print (`tools/system-icons/map.tsv`, written into `rnds/systems.cfg` as `year=NNNN` by
+`make-icons.py`), `""` for a system whose card has no year (Arcade, ScummVM, EasyRPG, CHIP-8) or that has no card; a
+`"year"` in a theme's `systems` is not read.
+
+A system's card (`rnds/icons/sys/<file>.png`: its name, maker and year on it) drawn under 100 px on the screen is drawn
+as its small variant (`rnds/icons/sys/small/<file>.png`: the frame and the picture, no words, which don't read that
+small): the engine picks by the drawn size, in every theme and every place (Peel's game-list badge, Thor OLED's
+"last played" box, a list row's icon), so a theme just draws `sys.icon` / `item.icon`.
 
 Pictures from hooks (`sys.icon`, `game.art`...) are full paths. A theme's own files are relative to its JSON file.
 `game.romIcon` is a DS game's own icon from its ROM. `game.boxShape` is the case a `box3d` element builds for the game

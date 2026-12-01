@@ -202,7 +202,7 @@
   // ---- hooks: everything an expression can read (layout.cpp hook(), sysField(), gameField()) ---------------
   const SYS_FIELDS = ["id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app",
     "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index",
-    "resumeWhen", "recent1Art", "recent2Art"];
+    "resumeWhen", "recent1Art", "recent2Art", "year"];
   const GAME_FIELDS = ["title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon",
     "achA", "achB", "achLabel", "achProgress", "fav", "index", "systemId", "systemName", "dlProgress",
     "achievements", "achievementsTotal", "system", "artAspect", "video", "shot",

@@ -159,7 +159,7 @@ namespace banana
 		bool dsCartIcons = false;
 
 	private:
-		struct Look { std::string icon, maker; rnds::Color accent; bool hasAccent = false, app = false; };
+		struct Look { std::string icon, maker, year; rnds::Color accent; bool hasAccent = false, app = false; };
 		std::string confPath, romRoot, dataDir, assets;
 		std::vector<SystemDef> defs;
 		std::vector<Shelf> shelves;

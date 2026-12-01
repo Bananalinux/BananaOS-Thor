@@ -80,7 +80,7 @@ namespace banana
 	}
 #define HOOK(name) (std::integral_constant<int, hookConst(name)>::value)
 	// sysField's names by number
-	static constexpr const char* const sysFieldNames[] = { "id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app", "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index", "resumeWhen", "recent1Art", "recent2Art", "kind" };
+	static constexpr const char* const sysFieldNames[] = { "id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app", "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index", "resumeWhen", "recent1Art", "recent2Art", "kind", "year" };
 	static int sysFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof sysFieldNames / sizeof sysFieldNames[0]); i++) m.emplace(sysFieldNames[i], i); return m; }();
@@ -672,6 +672,9 @@ namespace banana
 			else if (fId == SYSF("recent1Art")) out = EV(si.recentArt[0]);
 			else if (fId == SYSF("recent2Art")) out = EV(si.recentArt[1]);
 			else if (fId == SYSF("kind")) out = EV(std::string(si.app ? "app" : "system"));	// (E6)
+			// (the menu's one table of systems' years, the cards': systems.cfg's year=, "" for a system with none. A
+			// theme's own "year" in its "systems" is not read: the owner, 2026-12-01)
+			else if (fId == SYSF("year")) out = EV(si.year);
 			else if (sysDataKeys.count(f))
 			{
 				// the theme's own words for a system ("systems": { "nds": { "short": "DS" } }): "" for one it doesn't name
@@ -1446,6 +1449,26 @@ namespace banana
 			return std::ifstream(t) ? t : v;
 		}
 
+		// a system's card (rnds/icons/sys/<file>.png: its name, maker and year on it, tools/system-icons/make-icons.py)
+		// drawn smaller than this, in pixels on the screen, is drawn as its small variant instead (sys/small/<file>.png:
+		// the frame and the picture, no words): the card's maker and year are 30-36 of its 384 px, under 9 px tall
+		// below 100 px, so they don't read. By drawn size, in every theme and every place (a game list's badge, the
+		// "last played" box, a list row's icon): the owner, 2026-12-01
+		static constexpr int SMALL_CARD_PX = 100;
+		static std::string smallCard(const std::string& src)
+		{
+			static const std::string dir = "/icons/sys/";
+			const size_t at = src.rfind(dir);
+			if (at == std::string::npos || src.find('/', at + dir.size()) != std::string::npos) return src;
+			static std::unordered_map<std::string, std::string> known;	// card -> what to draw (the card when it has no small one)
+			static std::mutex lock;
+			std::lock_guard<std::mutex> hold(lock);
+			auto it = known.find(src);
+			if (it != known.end()) return it->second;
+			std::string small = src.substr(0, at + dir.size()) + "small/" + src.substr(at + dir.size());
+			return known[src] = std::ifstream(small) ? small : src;
+		}
+
 		void drawImage(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			std::string src = imageSrc(c, K("src"));
@@ -1489,6 +1512,7 @@ namespace banana
 			}
 			int iw = pxOf(w * s), ih = pxOf(h * s);
 			if (iw <= 0 || ih <= 0 || (size_t)iw * ih > 4096u * 4096u) return;	// (a picture bigger than that: as shape() refuses a box)
+			if (!box3d && std::min(iw, ih) < SMALL_CARD_PX) src = smallCard(src);
 			float radius = fx.box.empty() ? (float)num(c, K("radius"), 0, std::min(w, h)) * f.k * s : 0;
 			if (fx.box.empty() && has(c, K("blur"))) fx.blur = floatIn(num(c, K("blur"), 0) * f.k * s, 0, 1024);
 			if (fx.box.empty() && has(c, K("saturate"))) fx.sat = floatIn(num(c, K("saturate"), 1), 0, 8);

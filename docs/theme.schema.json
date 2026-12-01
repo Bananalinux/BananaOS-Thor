@@ -129,7 +129,7 @@
     "behavior": { "$ref": "#/$defs/behavior" },
     "systems": {
       "type": "object",
-      "description": "The theme's own words for systems, by id: { \"nds\": { \"short\": \"DS\", \"year\": \"2004\" } }. Each key is a hook: sys.short, sys.year, item.short in a list (\"\" for a system the theme doesn't name).",
+      "description": "The theme's own words for systems, by id: { \"nds\": { \"short\": \"DS\" } }. Each key is a hook: sys.short, item.short in a list (\"\" for a system the theme doesn't name). Not \"year\": sys.year is the menu's (the systems' cards' table, systems.cfg's year=).",
       "additionalProperties": { "type": "object", "additionalProperties": { "type": ["string", "number"] } }
     },
     "screens": {

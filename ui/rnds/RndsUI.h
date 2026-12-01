@@ -24,6 +24,7 @@ namespace rnds
 		std::string id;			// icon/accent key
 		std::string name;		// "Nintendo DS"
 		std::string maker;		// "Nintendo"
+		std::string year;		// (Banana) its first release, "2004": systems.cfg's year= (the cards' table); "" none
 		Color accent;
 		std::string icon;		// 32x32 pixel icon (PNG path)
 		int games = 0, played = 0;

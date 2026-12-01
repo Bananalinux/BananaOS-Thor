@@ -152,12 +152,12 @@ namespace banana
 	}
 
 	// a program in the background, not waited for (Wi-Fi coming up takes seconds)
-	static void spawn(const char* path, const char* arg, const char* arg2 = nullptr)
+	static void spawn(const char* path, const char* arg, const char* arg2 = nullptr, const char* arg3 = nullptr)
 	{
 		pid_t p = fork();
 		if (p == 0)
 		{
-			if (fork() == 0) { setsid(); execl(path, path, arg, arg2, (char*)nullptr); _exit(127); }
+			if (fork() == 0) { setsid(); execl(path, path, arg, arg2, arg3, (char*)nullptr); _exit(127); }
 			_exit(0);
 		}
 		if (p > 0) waitpid(p, nullptr, 0);
@@ -199,6 +199,13 @@ namespace banana
 	{
 		const char* o = getenv("BANANA_ROCKNIX_OPTIONS");	// (a stand-in for the tests)
 		return o && *o ? o : "/usr/libexec/banana/rocknix-options";
+	}
+	// usr/libexec/banana/shader-prep (BANANA_SHADER_PREP: the tests' stand-in; BANANA_LIBEXEC: another libexec)
+	static std::string shaderPrepTool()
+	{
+		const char* o = getenv("BANANA_SHADER_PREP");
+		const char* lx = getenv("BANANA_LIBEXEC");
+		return o && *o ? o : std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/shader-prep";
 	}
 	// as ROCKNIX's frontend, a row kept in ROCKNIX's global settings (system.cfg's global.<key>, which setsettings.sh
 	// turns into RetroArch's at each game's start) in place of a file of Banana's: written through rocknix-options
@@ -4221,6 +4228,7 @@ namespace banana
 		if (bs && page == BSHARE && updateBshare(t)) changed = true;
 		if (srv && updateServers(t)) changed = true;	// (also under the keyboard: a login answered; Files' row of the job)
 		if ((page == ACHIEVEMENTS || page == GAME) && ra::generation() != achGen) changed = true;	// (the list, a badge; the game page's count)
+		if (page == GAME && pgSpPoll(t)) changed = true;	// (Compile shaders now: its progress)
 		if (page == UPDATES && applying && now >= nextStatus2)
 		{
 			std::string before = ustatus;
@@ -4333,6 +4341,7 @@ namespace banana
 		if (btListJob.running() || btScanJob.running() || btActJob.running()) return 100;
 		if (pickLoading) return 150;	// (Choose games: the server's list as it comes)
 		if ((page == ACHIEVEMENTS || page == GAME) && achWaiting) return 250;	// (the list, the badges as they come; the game page's count)
+		if (page == GAME && (pgSpRunning() || t < pgSpKick)) return std::max(0, (int)(pgSpAt - t) + 1);	// (Compile shaders now: its progress, twice a second)
 if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download's progress)
 		if (page == CONTROLS) return 33;	// (stream C: the controller test's sticks as they move)
 		if (page == FANCURVE) return fanWake(t);	// (stream B: the fan curve's meters, once a second)
@@ -7279,6 +7288,18 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		// every game: its performance mode
 		pgRows.push_back(PG_PERF);
 		if (gameProfiles()) pgRows.push_back(PG_PROFILE);	// (stream B: Game profile, its own page)
+		// Compile shaders now, where shader-prep can do it without starting the game (its caps: "before,now ...", the
+		// option's help, the action's help)
+		pgSpHelp.clear(); pgSpLine.clear(); pgSpAt = 0;
+		if (!rocknixSystem.empty() && !path.empty())
+		{
+			std::istringstream caps(capture({ shaderPrepTool(), "caps", rocknixSystem }));
+			std::string modes, ln;
+			std::getline(caps, modes); std::getline(caps, ln); std::getline(caps, pgSpHelp);
+			modes = modes.substr(0, modes.find(' '));
+			if ((modes + ",").find("now,") != std::string::npos && !pgSpHelp.empty()) { pgRows.push_back(PG_SHADERS_NOW); pgSpPoll(now); }
+			else pgSpHelp.clear();
+		}
 		pgPerf = 0;
 		{
 			const std::string pf = perGame("per-game-perf.conf", romName);
@@ -7445,6 +7466,15 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		if (!n) { if (k == Key::B || k == Key::A) { close(); return CLOSED; } return NONE; }
 		PgRow row = pgRows[std::min(pgRow, n - 1)];
 		if (row == PG_PROFILE && (k == Key::A || k == Key::LEFT || k == Key::RIGHT)) { openGameProfile(pgPath, pgTitle); return MOVED; }	// (stream B)
+		if (row == PG_SHADERS_NOW && (k == Key::A || k == Key::START))
+		{
+			// A starts it (in the background: it goes on if the page is left), A again stops it
+			const std::string tool = shaderPrepTool();
+			if (pgSpRunning()) spawn(tool.c_str(), "cancel");
+			else spawn(tool.c_str(), "now", pgRxSystem.c_str(), pgPath.c_str());
+			pgSpAt = 0; pgSpKick = now + 3000;	// (looked at until its first line is there)
+			return MOVED;
+		}
 		switch (k)
 		{
 		case Key::UP: case Key::DOWN:
@@ -7548,10 +7578,61 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			float ry = 82 + (r - pgTop) * 64;
 			if (downY < ry || downY > ry + 56) continue;
 			if (r != pgRow) { pgRow = r; return MOVED; }
-			if (pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_DELETE || pgRows[r] == PG_ACH) return pressGame(Key::A);	// a tap again: the keyboard (Delete: its two steps; Achievements: the list)
+			if (pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_DELETE || pgRows[r] == PG_ACH || pgRows[r] == PG_SHADERS_NOW) return pressGame(Key::A);	// a tap again: the keyboard (Delete: its two steps; Achievements: the list; Compile shaders now: start or stop)
 			return pressGame(downX < 320 ? Key::LEFT : Key::RIGHT);	// the value's left or right half steps it
 		}
 		return NONE;
+	}
+
+	// ---- Compile shaders now (shader-prep's state line: "<state> <done> <total> <seconds> <system> <rom file>")
+	bool Settings::pgSpPoll(double t)
+	{
+		if (pgSpHelp.empty() || t < pgSpAt) return false;
+		pgSpAt = t + 500;
+		std::string ln;
+		{ std::ifstream f(runDir + "/shader-prep.state"); std::getline(f, ln); }
+		// (its work going on: the pid file's process alive - a line left "running" by one killed outright isn't)
+		int pid = 0;
+		{ std::ifstream f(runDir + "/shader-prep.pid"); f >> pid; }
+		const bool alive = pid > 0 && kill(pid, 0) == 0;
+		if (ln == pgSpLine && alive == pgSpAlive) return false;
+		pgSpLine = ln; pgSpAlive = alive;
+		return true;
+	}
+
+	bool Settings::pgSpMine() const
+	{
+		// (the system and the file are the line's fifth word and the rest)
+		size_t at = 0;
+		for (int i = 0; i < 4 && at != std::string::npos; i++) { at = pgSpLine.find(' ', at); if (at != std::string::npos) at++; }
+		return at != std::string::npos && pgSpLine.compare(at, std::string::npos, pgRxSystem + " " + pgRom) == 0;
+	}
+
+	bool Settings::pgSpRunning() const { return pgSpMine() && pgSpAlive && pgSpLine.compare(0, 8, "running ") == 0; }
+
+	std::string Settings::pgSpValue() const
+	{
+		if (!pgSpMine()) return "Compile now";
+		std::istringstream in(pgSpLine);
+		std::string st;
+		long done = 0, total = 0, secs = 0;
+		in >> st >> done >> total >> secs;
+		const std::string pct = total > 0 ? std::to_string(std::min(100L, done * 100 / total)) + " %" : "";
+		if (st == "running" && pgSpAlive) return pct.empty() ? "Compiling..." : "Compiling: " + pct;
+		if (st == "running") st = "stopped";	// (its process is gone)
+		if (st == "done") return "Done in " + std::to_string(secs) + " s";
+		if (st == "uptodate") return "Up to date";
+		if (st == "capped") return "Time limit: " + (pct.empty() ? std::string("partly done") : pct + " done");
+		if (st == "stopped") return "Stopped" + (pct.empty() ? std::string() : " at " + pct);
+		if (st == "nothing") return "Nothing recorded yet";
+		return "Didn't work (see its log)";
+	}
+
+	std::string Settings::gameShaderState() const
+	{
+		const bool row = std::find(pgRows.begin(), pgRows.end(), PG_SHADERS_NOW) != pgRows.end();
+		const bool on = row && pgRow >= 0 && pgRow < (int)pgRows.size() && pgRows[pgRow] == PG_SHADERS_NOW;
+		return std::string("row=") + (row ? (on ? "picked" : "yes") : "no") + " value=" + (row ? pgSpValue() : "-") + " line=" + pgSpLine;
 	}
 
 	static const char* GAME_SHADER_HELP = "The picture's shader for this game only, in either emulator; the others follow the Shader on the emulator's page in Settings > Nintendo DS. None scales smoothly and costs no GPU work.";
@@ -7560,6 +7641,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	{
 		const bool plus = board_() == "rgds-plus";
 		if (row == PG_PROFILE) return "The fan, the stick lights, the screens' brightness and the top screen's refresh for this game alone, in force while it plays (stream B: settings_gameprofile.cpp).";
+		if (row == PG_SHADERS_NOW) return pgSpHelp;
 		if (row == PG_SCOPE)
 			return "Whether the rows below are this game's own, or every game's of its system (a game's own wins over its "
 				   "system's). Kept in ROCKNIX's settings, as EmulationStation keeps them.";
@@ -7651,9 +7733,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (g.state == RaGame::WORKING) achValue = "Looking it up...";
 			else if (g.state == RaGame::NO_SET) achValue = g.offline ? "No connection" : "None for this game";
 		}
-		auto label = [&](PgRow r) { return r == PG_ACH ? "Achievements" : r == PG_PROFILE ? "Game profile" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
+		auto label = [&](PgRow r) { return r == PG_ACH ? "Achievements" : r == PG_PROFILE ? "Game profile" : r == PG_SHADERS_NOW ? "Compile shaders now" : r == PG_SCOPE ? "For" : r >= PG_RX ? pgRx[r - PG_RX].label.c_str() : r == PG_EMU ? "Emulator" : r == PG_SHADER ? "Shader" : r == PG_3D ? "Threaded 3D" : r == PG_RES ? "3D resolution" : r == PG_MIC ? "Microphone" : r == PG_TIMING ? "Timing" : r == PG_CPU ? "DS CPU speed"
 			: r == PG_PERF ? "Performance" : r == PG_NAME ? "Name" : r == PG_SORT ? "Sort title" : r == PG_DELETE ? "Delete game..." : "Box art"; };
-		auto value = [&](PgRow r) { return r == PG_ACH ? achValue : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
+		auto value = [&](PgRow r) { return r == PG_ACH ? achValue : r == PG_PROFILE ? std::string("Fan, lights, screens") : r == PG_SHADERS_NOW ? pgSpValue() : r == PG_SCOPE ? std::string(pgRxWhole ? "Every game of its system" : "This game")
 			: r >= PG_RX ? pgRx[r - PG_RX].names[pgRx[r - PG_RX].at] : r == PG_EMU ? emuValue : r == PG_SHADER ? shValue : r == PG_3D ? v3d : r == PG_RES ? vres : r == PG_MIC ? vmic : r == PG_TIMING ? vtiming : r == PG_CPU ? vcpu
 			: r == PG_PERF ? vperf : r == PG_NAME ? nameValue : r == PG_SORT ? sortValue
 			: r == PG_DELETE ? std::string(pgDelArmed ? (pgDelAll ? "A again: the game, saves and art" : "A again: the game (saves kept)") : pgDelAll ? "With its saves, states and art" : "Keep its saves and art")
@@ -7670,7 +7752,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			for (auto& ch : rxHead) ch = (char)tolower((unsigned char)ch);
 			rxHead = (pgRxWhole ? "Its system's " : "This game's ") + rxHead;
 		}
-		text(row >= PG_RX ? rxHead.c_str() : row == PG_ACH ? "This game's achievements" : row == PG_PROFILE ? "This game's profile" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
+		text(row >= PG_RX ? rxHead.c_str() : row == PG_ACH ? "This game's achievements" : row == PG_PROFILE ? "This game's profile" : row == PG_SHADERS_NOW ? "This game's shaders" : row == PG_SCOPE ? "Where these choices go" : row == PG_EMU ? "This game's emulator" : row == PG_SHADER ? "This game's shader" : row == PG_3D ? "This game's 3D" : row == PG_RES ? "This game's 3D resolution" : row == PG_MIC ? "This game's microphone" : row == PG_TIMING ? "This game's timing" : row == PG_CPU ? "This game's DS CPU speed" : row == PG_PERF ? "This game's performance" : row == PG_NAME ? "This game's name" : row == PG_SORT ? "This game's sort title" : row == PG_DELETE ? "Delete this game" : "This game's box art",
 			true, 17, 170, HEAD_SECTION_Y, p.muted, true, 1.4f);
 		{ AsNamed named(*this); textFit(pgTitle, true, 30, 170, HEAD_LABEL_Y, 420, p.ink, true); }
 		textFit(value(row), true, 22, 170, HEAD_VALUE_Y, 420, row == PG_DELETE && pgDelArmed ? Color::hex(0xff8a96) : p.accent, true);
@@ -7689,7 +7771,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			box(on ? "pick" : "slot", on, 18, y, 604, 56);
 			Color c = on ? p.onPick : p.muted;
 			text(label(pgRows[r]), true, 20, 38, y + 16, c);
-			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || (pgRows[r] == PG_DELETE && pgDelArmed);
+			bool typed = pgRows[r] == PG_NAME || pgRows[r] == PG_SORT || pgRows[r] == PG_ART || pgRows[r] == PG_ACH || pgRows[r] == PG_SHADERS_NOW || (pgRows[r] == PG_DELETE && pgDelArmed);
 			std::string v = fit(value(pgRows[r]), true, 19, typed ? 400 : 380);
 			float vw = text(v, true, 19, 0, 0, p.ink, false, 0, true);
 			if (typed) { text(v, true, 19, 586 - vw, y + 17, c); continue; }
@@ -7699,7 +7781,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		}
 		float bw = faceWidth("B", "Back");
 		face("B", "Back", 18, bw);
-		const char* act = row == PG_ACH ? "Open" : row == PG_NAME || row == PG_SORT ? "Type" : row == PG_ART ? "Find" : row == PG_DELETE ? (pgDelArmed ? "Delete" : "Delete...") : "Done";
+		const char* act = row == PG_SHADERS_NOW ? (pgSpRunning() ? "Stop" : "Compile") : row == PG_ACH ? "Open" : row == PG_NAME || row == PG_SORT ? "Type" : row == PG_ART ? "Find" : row == PG_DELETE ? (pgDelArmed ? "Delete" : "Delete...") : "Done";
 		float aw = faceWidth("A", act);
 		face("A", act, 622 - aw, aw);
 		be->endScreen();

@@ -10,6 +10,7 @@
 # - the top screen's refresh the menu keeps (settings.conf's top_refresh) put back after the game
 # - the emulator and core the game page chose (rocknix-options: the game's own, else its system's, both kept in
 #   ROCKNIX's settings as EmulationStation keeps them) in place of es_systems.cfg's default the run line names
+# - shaders compiled before the start, when the game's option says so (shader-prep before)
 #   run-rocknix <system> <rom> [runemu.sh's options: --core=... --emulator=... --controllers=...]
 SYSTEM=$1; ROM=$2; shift 2
 DATA=${BANANA_DATA:-/data/banana}
@@ -19,7 +20,7 @@ RUNEMU=${BANANA_RUNEMU:-/usr/bin/runemu.sh}
 conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
 
 # the emulator and core
-emu=; core=; e=
+emu=; core=; e=; c=
 for a in "$@"; do case $a in --emulator=*) emu=${a#--emulator=} ;; --core=*) core=${a#--core=} ;; esac; done
 e=$emu
 # the DS on the AYN Thor: Settings > Nintendo DS > Emulator (banana/settings.conf nds_emulator) as the default, in place
@@ -105,6 +106,11 @@ if [ -f "$RACFG" ] && ! grep -q '^ *network_cmd_bind_address *= *"127.0.0.1"' "$
     sed -i '/^ *network_cmd_bind_address *=/d' "$RACFG"
     echo 'network_cmd_bind_address = "127.0.0.1"' >> "$RACFG"
 fi
+
+# shaders compiled before the start where the work is done outside the emulator (Steam's recorded pipelines) and the
+# game's "Compile shaders before start" is on: shader-prep, capped, never keeping the game from starting (the
+# emulators that do it themselves read the same option in their start scripts)
+[ -x "$LIB/shader-prep" ] && "$LIB/shader-prep" before "$SYSTEM" "$ROM" "$e" "${c:-$core}" >/dev/null 2>&1
 
 # the top screen's refresh for this game or system (refresh-for: sway's output mode, put back after; stream A)
 hzwas=

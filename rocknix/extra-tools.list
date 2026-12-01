@@ -18,3 +18,5 @@ banana-qr
 # (the Artemis tab: BananaOS' own Artemis fork, rocknix/artemis)
 run-artemis
 artemis-tool
+# (shaders compiled before a game starts: docs/THOR-SHADER-PRECOMPILE.md)
+shader-prep

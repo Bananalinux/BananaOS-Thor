@@ -68,13 +68,16 @@ that isn't 0, the top screen's notice banner (the one the update roll-back and t
 "<game> didn't start / Its emulator stopped at once. Settings > System > Make a report keeps the reason for a bug
 report." It says nothing when:
 - the game ran 10 s or more;
-- it was quit (killed by a signal, or 143, 130, 137 from a launcher's trap);
-- the launcher posted a notice of its own while it ran (`notify`, as run-artemis does with the real reason).
+- the menu stopped it (Quit game, the lock, the battery, another game picked), whatever its exit status;
+- it was killed by a signal, or ended with 143, 130 or 137 from a launcher's trap;
+- the launcher posted a notice of its own while it ran, as run-artemis does with the real reason. `notify` called
+  from the game's processes (`BANANA_ROM` set) leaves `<run>/game-notified`, which the menu removes at each start.
 
 ![after](screens/ux12-game-didnt-start.png)
 
 **Test** (`ui/tests/thor-ux.sh`, UX-01): the script verb `gameended <s> <status> <game>` takes the same path. A
-1-second exit 1 is said; an exit 0, a 600 s run and a 143 are not; with a notice from the launcher it stays quiet.
+1-second exit 1 is said. An exit 0, a 600 s run and a 143 are not. With a notice from the launcher it stays quiet,
+and a notice from outside the game leaves no mark.
 
 ### UX-02: Settings says the DS runs DraStic; every DS game runs BananaDS (major, open: owner's decision)
 
@@ -144,15 +147,16 @@ English sentences beside translated words. The two new texts of UX-01 are Englis
 ### UX-07: Wi-Fi's help says "Wi-Fi: Off" beside a switch that is on (minor, fixed)
 
 With Wi-Fi switched on and no `wlan0` seen (radio not up yet, or not found), the help read "Wi-Fi: Off." over the
-value line "Wi-Fi on. A on Networks joins one." Now "Off" is said only when Wi-Fi is switched off, else "Not
-connected".
+value line "Wi-Fi on. A on Networks joins one." Switched off with the radio's interface still there (the usual case),
+it said "Not connected". The help now follows the switch's own value: "Off" when it is off; "Not connected" or
+"Connected: <address>" when it is on.
 
 | Before | After |
 |---|---|
 | ![](screens/ux12-wifi-help-before.png) | ![](screens/ux12-wifi-help-after.png) |
 
-**Test:** thor-ux UX-03 reads the selected row's help (script verb `rowhelp`): `Wi-Fi: Not connected.` (it was
-`Wi-Fi: Off.`).
+**Test:** thor-ux UX-03 reads the selected row's help (script verb `rowhelp`). Switched on: not `Wi-Fi: Off.` (it
+was). Switched off: `Wi-Fi: Off.`
 
 Left as is: the sentence "Network, below, joins one" and the value line's "A on Networks" (the row is "Network").
 Changing their wording drops every translation of them, so it is better done together with P-15's rename of Network >
@@ -222,13 +226,15 @@ generic pad icon. System icon cards and their table belong to guide 06 (`thor/ic
 
 ## Device checklist (owner's session on the Thor)
 
-Before and after: `dmesg | grep -cE "frame done timeout|tx failed"` stays 0 (THOR-STATUS's rule).
+Before and after: `dmesg | grep -cE "frame done timeout|tx failed"` stays 0 (THOR-STATUS's rule). The menu's log on
+ROCKNIX is `/storage/.config/banana-data/banana/logs/banana-ui.log`. In a game, a tap on Home brings up the quick menu
+(Quit game is its first tile); held 2 s it shows the whole menu over the frozen game.
 
 | Fix | What to do | What you should see |
 |---|---|---|
 | UX-01 | Put a script `/storage/roms/ports/Fail.sh` with the two lines `#!/bin/bash` and `exit 1`, rescan, start it from the Ports shelf | Back in the menu, a red banner on the top screen: "Fail didn't start / Its emulator stopped at once..." for about 10 s; any button hides it. `banana-ui.log` has `game ended after 0 s (status 256)` and the notice. If the log says status 0, ROCKNIX's runemu.sh doesn't pass the exit status on: note it (run-rocknix would then need the emulator's own status). Remove the file after |
 | UX-01 (quiet) | Start a real game, play over 10 s, quit with the quick menu's Quit game | No banner |
-| UX-01 (quiet) | Start a game and quit it at once (Home, Quit game) | No banner (a signal or 143, not a failure). If one shows, note the game and send `banana-ui.log`'s "game ended" line |
+| UX-01 (quiet) | Start a game and quit it within 10 s (tap Home, Quit game) | No banner (a signal or 143, not a failure). If one shows, note the game and send `banana-ui.log`'s "game ended" line |
 | UX-03 | With no Thor name set (Settings > Nintendo DS > Thor name: Not set), open Bshare from the home | "Seen as AYN Thor", and a phone's LocalSend lists "AYN Thor". With a name set, that name on both |
 | UX-07 | Settings > Network, Wi-Fi row, switch on, not connected | Help: "Wi-Fi: Not connected." (not "Off"). Switched off: "Wi-Fi: Off." Connected: "Wi-Fi: Connected: <address>" |
 | UX-02 (decide) | Settings > Nintendo DS > Emulator: set DraStic, start a DS game | BananaDS starts (the finding). Decide option 1 or 2 |

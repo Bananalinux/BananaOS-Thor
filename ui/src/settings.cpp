@@ -1114,7 +1114,19 @@ namespace banana
 		// (as ROCKNIX's frontend on the Thor: the 3DS's emulator and AzaharPlus' screens for every 3DS game, the page a
 		// game's own rows have, with no game; rocknix-options rows 3ds -)
 		if (getenv("BANANA_ROCKNIX") && board_() == "thor")
+		{
 			add(O, "gamepad", "Nintendo 3DS", "The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.", "", "rx_system_3ds", {}, {}, Item::PAGE);
+			// every other system with games on the card: its emulator and ROCKNIX's options for all its games, on the
+			// same page (the owner, 2026-12-01: "make sure it easy to change settings for the emulators" - GBA, N64 and
+			// PS1 had their options only on each game's own page). The DS has its own group, the 3DS its row above
+			for (const RxSystemName& sy : rxSystemNames())
+				if (sy.id != std::string("3ds") && sy.id != std::string("nds") && systemHasGames(sy.id))
+				{
+					const std::string help = std::string("The emulator and its options for every ") + sy.name +
+						" game: the core, the picture, the screen. A game's own page (X in the library) can set them for that game.";
+					add(O, "gamepad", sy.name, help.c_str(), "", (std::string("rx_system_") + sy.id).c_str(), {}, {}, Item::PAGE);
+				}
+		}
 		// L2, R2, L3 and R3 alone in RetroArch's games (the page below; run-retroarch, bananad)
 		if (!rxRa)
 		add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
@@ -2196,6 +2208,7 @@ namespace banana
 			if (it.key == "storage") { openStorage(); return MOVED; }
 			if (it.key == "lock") { openLock(false); return MOVED; }
 			if (it.key == "rx_system_3ds") { openSystemRx("3ds", "Nintendo 3DS"); return MOVED; }
+			if (it.key.compare(0, 10, "rx_system_") == 0) { openSystemRx(it.key.substr(10), it.label); return MOVED; }
 			if (it.key == "moonlight") { startEntry(ENTRY_HS_ADDR, "Moonlight: the PC", "Its address (name or IP)", LIST, readLine(std::string(getenv("BANANA_MOONLIGHT") ? getenv("BANANA_MOONLIGHT") : "/data/moonlight") + "/host")); mlEntry = true; entryHelp = "The PC running Sunshine: its name or IP address. A types the key, B deletes, L symbols, START pairs: a PIN shows, to type in Sunshine's web page."; return MOVED; }
 			if (it.key == "report") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/report").c_str(), "make"); toast("Making a report", "A notice says where it is when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
 			if (it.key == "backup") { const char* lx = getenv("BANANA_LIBEXEC"); spawn((std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/backup").c_str(), "make"); toast("Backing up", "A notice says when it's on the card.", 0x6ad07a, 1, 3000); return MOVED; }
@@ -7299,6 +7312,50 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	// Settings > Other systems > Nintendo 3DS: the game page with no game, its system's rows alone (the emulator and its
 	// options: AzaharPlus' screens), kept for every game of the system; a game's own page can still set its own
+	// ROCKNIX's systems a page can be made for (their ids in es_systems.cfg), with the name Settings shows
+	const std::vector<Settings::RxSystemName>& Settings::rxSystemNames()
+	{
+		static const std::vector<RxSystemName> v = {
+			{ "gba", "Game Boy Advance" }, { "gbc", "Game Boy Color" }, { "gb", "Game Boy" }, { "nes", "NES" }, { "snes", "Super Nintendo" },
+			{ "n64", "Nintendo 64" }, { "gamecube", "GameCube" }, { "wii", "Wii" }, { "psx", "PlayStation" }, { "ps2", "PlayStation 2" },
+			{ "psp", "PSP" }, { "psvita", "PS Vita" }, { "megadrive", "Mega Drive" }, { "mastersystem", "Master System" },
+			{ "gamegear", "Game Gear" }, { "segacd", "Sega CD" }, { "sega32x", "32X" }, { "saturn", "Saturn" }, { "dreamcast", "Dreamcast" },
+			{ "pcengine", "PC Engine" }, { "ngp", "Neo Geo Pocket" }, { "ngpc", "Neo Geo Pocket Color" }, { "neogeo", "Neo Geo" },
+			{ "arcade", "Arcade" }, { "mame", "MAME" }, { "fbneo", "FinalBurn Neo" }, { "wonderswan", "WonderSwan" },
+			{ "wonderswancolor", "WonderSwan Color" }, { "atari2600", "Atari 2600" }, { "atarilynx", "Atari Lynx" },
+			{ "virtualboy", "Virtual Boy" }, { "pokemini", "Pokemon mini" }, { "c64", "Commodore 64" }, { "amiga", "Amiga" },
+			{ "msx", "MSX" }, { "zxspectrum", "ZX Spectrum" }, { "dos", "DOS" }, { "scummvm", "ScummVM" }, { "pico-8", "PICO-8" },
+		};
+		return v;
+	}
+	// a system's folder on the card has a game: a file (not the gamelist, a hidden one or the media folders') in it or one
+	// folder down
+	bool Settings::systemHasGames(const std::string& id) const
+	{
+		const std::string root = (romRoot.empty() ? std::string("/storage/roms") : romRoot) + "/" + id;
+		DIR* d = opendir(root.c_str());
+		if (!d) return false;
+		bool found = false;
+		while (dirent* e = readdir(d))
+		{
+			const std::string n = e->d_name;
+			if (n.empty() || n[0] == '.' || n == "gamelist.xml" || n == "media" || n == "images" || n == "videos" || n == "manuals") continue;
+			struct stat st;
+			const std::string p = root + "/" + n;
+			if (stat(p.c_str(), &st) != 0) continue;
+			if (S_ISREG(st.st_mode)) { found = true; break; }
+			if (S_ISDIR(st.st_mode))
+				if (DIR* d2 = opendir(p.c_str()))
+				{
+					while (dirent* e2 = readdir(d2)) if (e2->d_name[0] != '.' && e2->d_type != DT_DIR) { found = true; break; }
+					closedir(d2);
+					if (found) break;
+				}
+		}
+		closedir(d);
+		return found;
+	}
+
 	void Settings::openSystemRx(const std::string& rocknixSystem, const std::string& title)
 	{
 		pgSystemOnly = true;

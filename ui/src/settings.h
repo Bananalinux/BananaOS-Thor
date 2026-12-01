@@ -59,7 +59,13 @@ namespace banana
 		// layout engine over each screen's background; null: none
 		std::function<void(int screen)> chrome;
 		// the library's systems.conf and ROM folder (Files: the card is the ROM folder's parent, the systems' folders stay put)
-		void setLibraryPaths(const std::string& systems, const std::string& roms) { systemsConf = systems; romRoot = roms; }
+		// (the rows made again: Other systems' pages are there for the systems with games in that folder)
+		void setLibraryPaths(const std::string& systems, const std::string& roms)
+		{
+			const bool again = roms != romRoot;
+			systemsConf = systems; romRoot = roms;
+			if (again) { items.clear(); groups.clear(); build(); sel = 0; top = 0; }
+		}
 		// the systems list, said before a Settings is made (its Emulators rows are made with it: which systems there are,
 		// and the core each one starts with)
 		static void useSystemsList(const std::string& path);
@@ -248,6 +254,9 @@ namespace banana
 		std::string playPerf(const std::string& romName, const std::string& systemPerf);
 		// a system's ROCKNIX rows on the game page's look, for every game of it (rocknix-options rows <system> -)
 		void openSystemRx(const std::string& rocknixSystem, const std::string& title);
+		struct RxSystemName { const char* id; const char* name; };
+		static const std::vector<RxSystemName>& rxSystemNames();	// (Other systems' pages: ROCKNIX ids and names)
+		bool systemHasGames(const std::string& id) const;
 		void openGame(const std::string& title, const std::string& romName, bool nds = true,
 			const std::string& key = "", const std::string& name = "", const std::string& sort = "", const std::string& path = "",
 			const std::string& scraped = "", const std::string& rocknixSystem = "", const std::string& system = "");

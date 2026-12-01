@@ -181,6 +181,13 @@ ts_check themes-thor "rows Display & sound: .*|Theme=Peel,Peel Light,Thor OLED[^
 ts_not themes-thor "rows Display & sound: .*Theme=[^|]*Dark"
 # ...and after Settings has opened (its list made again from the card: the Theme gallery shows it). It listed every
 # theme, and the gallery drew the others as Peel (the owner's Thor, 2026-12-01)
+# Other systems: a page for each system with games on the card (its emulator and ROCKNIX's options for all its games:
+# the owner, 2026-12-01, "make sure it easy to change settings for the emulators"); none for a system without games
+mkdir -p "$TS/roms/n64" "$TS/roms/psx"; : > "$TS/roms/n64/Test.z64"
+ts_run syspages "home 0; rows Other systems" BANANA_ROCKNIX=1
+ts_check syspages "rows Other systems: .*|Nintendo 64[=|]"
+ts_not syspages "rows Other systems: .*|PlayStation[=|]"
+rm -rf "$TS/roms/n64" "$TS/roms/psx"
 # the screensaver's look: black screens by default on the Thor (the owner, 2026-12-01), bananas a choice
 ts_run saverlook "home 0; section Display & sound; rowkey screensaver_look; rowstate" BANANA_ROCKNIX=1
 ts_check saverlook "rowstate: row .*|Screensaver look|screensaver_look|.*|Black screens|"

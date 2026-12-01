@@ -42,7 +42,8 @@ dt net >/dev/null; [ -s "$T/log" ] && bad "net with time_auto off ran: $(tr '\n'
 echo "time_auto = on" > "$T/data/settings.conf"; : > "$T/log"
 dt net >/dev/null; grep -q "^ntpd" "$T/log" && [ -f "$T/run/time-synced" ] || bad "net with time_auto on: $(tr '\n' '|' < "$T/log")"
 W=$HERE/rootfs/usr/libexec/banana/wifi
-[ "$(grep -c 'banana/datetime net' "$W")" = 2 ] || bad "wifi doesn't take the clock through datetime net at both places"
+# (three places: wifi test's retry, the script's own connect, banana-netd's online hook)
+[ "$(grep -c 'banana/datetime net' "$W")" = 3 ] || bad "wifi doesn't take the clock through datetime net at every place"
 grep -v '^ *#' "$W" | grep -q 'ntpd -q' && bad "wifi still runs ntpd itself"
 [ $fail = 0 ] && echo "datetime: all checks passed"
 exit $fail

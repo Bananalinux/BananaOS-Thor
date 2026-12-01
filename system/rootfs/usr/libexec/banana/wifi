@@ -137,7 +137,8 @@ wlan0)
     ;;
 online)
     # banana-netd's hook, once wlan0 has its address: as CONNECTED below, after udhcpc's
-    { ntpd -q -n -p pool.ntp.org >/dev/null 2>&1 && { hwclock -w 2>/dev/null; date +%s > /run/banana/time-synced; }; } &
+    # (the clock through datetime net, as CONNECTED's: it keeps Settings' automatic time and marks time-synced)
+    /usr/libexec/banana/datetime net >/dev/null 2>&1 &
     ( sleep 20; /usr/libexec/banana/update check --daily ) >/dev/null 2>&1 &
     ( sleep 25; [ -x /usr/bin/banana-sync ] && /usr/bin/banana-sync sync --auto wifi ) >/dev/null 2>&1 &
     ;;

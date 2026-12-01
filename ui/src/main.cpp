@@ -1307,6 +1307,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (screen == 0 && sysNotice.showing(now)) settings.banner(sysNotice.title, sysNotice.body, sysNotice.sign, sysNotice.accent);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
+		else if (screen == 0) settings.drawToast(now);	// (Settings' toasts, as the device draws them: E9)
 	};
 	while (std::getline(ss, cmd, ';'))
 	{
@@ -1439,6 +1440,18 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
+		else if (op == "toaststate") { settings.update(now); logf("toaststate: %s", settings.sayState().c_str()); }	// the toast up (E9)
+		else if (op == "say")
+		{
+			// say <good|warning|critical> <line>[|<details>]: a toast, as an event in Settings shows one (E9)
+			std::string tone, rest;
+			cs >> tone;
+			std::getline(cs >> std::ws, rest);
+			const size_t bar = rest.find('|');
+			settings.update(now);
+			settings.say(tone == "critical" ? Settings::TONE_CRITICAL : tone == "warning" ? Settings::TONE_WARNING : Settings::TONE_GOOD,
+				rest.substr(0, bar), bar == std::string::npos ? "" : rest.substr(bar + 1));
+		}
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
 		else if (op == "section") { std::string sec; std::getline(cs >> std::ws, sec); if (!settings.isOpen()) settings.open(); settings.openSection(sec); logf("section %s open", sec.c_str()); }	// section <name>: a settings page
 		else if (op == "setupstate") { settings.update(now); logf("setupstate: %s", settings.setupState().c_str()); }

@@ -2549,3 +2549,12 @@ settings		Needed %.1f GB, swapped	Necesitó %.1f GB y usó el intercambio
 settings		Needed %.1f GB, slowed down	Necesitó %.1f GB y se ralentizó
 settings		Ran out of memory at %.1f GB	Se quedó sin memoria con %.1f GB
 menu		Home	Inicio
+settings		Couldn't connect to {network}	No se pudo conectar a {network}
+settings		Saved on the card	Guardado en la tarjeta
+settings		{game} is on the card	{game} ya está en la tarjeta
+settings		Couldn't download {game}	No se pudo descargar {game}
+settings		The update is downloaded	La actualización está descargada
+settings		The update didn't download	La actualización no se descargó
+settings		Details	Detalles
+settings		Hide	Ocultar
+settings		A types the key, B deletes, X shows or hides the password, L symbols, Y a space, START joins. The Shift key types capitals. Or tap the keys. The password is kept in banana/wifi.conf on the card.	A escribe la tecla, B borra, X muestra u oculta la contraseña, L símbolos, Y un espacio, START conecta. La tecla Shift escribe mayúsculas. O toca las teclas. La contraseña se guarda en banana/wifi.conf en la tarjeta.

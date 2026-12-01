@@ -231,6 +231,22 @@ ts_check confirm "press a: settings result 5"
 [ "$(grep -c 'settings result 5' "$OUT/thor-st-confirm.log")" = 1 ] || { echo "FAIL thor confirm: Cancel (or B) restarted"; fail=1; }
 grep rowstate "$OUT/thor-st-confirm.log" | tail -1 | grep -q "action$" || { echo "FAIL thor confirm: B left the dialog up"; fail=1; }
 if grep -q 'Press A twice' "$HERE/src/settings.cpp"; then echo "FAIL: a help still says Press A twice (E9)"; fail=1; fi
+# the choice list (E7): A on Screensaver opens its list (the one set picked first), DOWN and A on "After 5 minutes" sets it
+# and closes the list; B closes it with nothing changed; a tap on the row's value opens it too
+sed -i '/^screensaver_seconds *=/d' "$TS/data/settings.conf"; printf 'screensaver_seconds = 60\n' >> "$TS/data/settings.conf"
+ts_run choice "home 0; section Display & sound; press down; press down; press down; press down; press down; press down; rowstate; press a; rowstate; shot choice; press down; press down; rowstate; press a; rowstate; press a; press down; press b; rowstate; frame; touch 1 500 310; rowstate; press b"
+ts_check choice "rowstate: row sel=[0-9]* Display & sound|Screensaver|screensaver_seconds|.*|After 1 minute|choice choices=screensaver_seconds:After 1 minute/After 1 minute"
+ts_check choice "choices=screensaver_seconds:After 5 minutes/After 1 minute"
+ts_check choice "rowstate: row sel=[0-9]* Display & sound|Screensaver|screensaver_seconds|.*|After 5 minutes|choice$"
+grep -q '^screensaver_seconds = 300' "$TS/data/settings.conf" || { echo "FAIL thor choice: After 5 minutes wasn't saved"; fail=1; }
+[ "$(grep 'rowstate' "$OUT/thor-st-choice.log" | sed -n 5p | grep -c 'After 5 minutes|choice$')" = 1 ] || { echo "FAIL thor choice: B on the list changed the value or left it up"; fail=1; }
+grep 'rowstate' "$OUT/thor-st-choice.log" | sed -n 6p | grep -q 'choices=screensaver_seconds:' || { echo "FAIL thor choice: a tap on the value didn't open the list"; fail=1; }
+# the toast (E9): one up with details; X opens them, B takes them back; gone after its 2.8 s
+ts_run toast "home 0; section Network; say critical Couldn't connect to Home-5G|Wrong password; wait 80; shot toast-in; wait 400; toaststate; shot toast; press x; toaststate; press b; say good Saved on the card; wait 3000; toaststate"
+ts_check toast "toast: critical: Couldn't connect to Home-5G (X Details: Wrong password)"
+ts_check toast "toaststate: critical|Couldn't connect to Home-5G|Wrong password$"
+ts_check toast "toaststate: critical|Couldn't connect to Home-5G|Wrong password|details"
+ts_check toast "toaststate: none"
 # what the system has to say once: an update rolled back (banana-slot's updates/.rolled-back), a PC game out of memory
 # (pc-memory's state); each said once, its file gone after
 mkdir -p "$TS/data/updates"; echo "0.6.0 b 0.5.9 a" > "$TS/data/updates/.rolled-back"; echo "oom Cyber Quest 2077 15800" > "$TS/run/pc-memory.state"

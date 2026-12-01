@@ -630,6 +630,7 @@ namespace banana
 		add(D, "music", "Volume", "The speakers or the headphones, whichever is playing. The volume keys change it anywhere.", "", "",
 			{ "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" }, Item::VOLUME);
 		add(D, "music", "Menu sounds", "The menu's clicks, and the cartridge sound when a game starts.", menu, "sounds", { "On", "Off" }, { "on", "off" });
+		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
 		// the screensaver (main.cpp's Saver): the AYN Thor's OLED panels only, whose themes have one (bananas raining)
 		if (board_() == "thor")
 		{
@@ -637,7 +638,6 @@ namespace banana
 				menu, "screensaver_seconds", { "After 30 s", "After 1 minute", "After 2 minutes", "After 5 minutes", "After 10 minutes", "Off" },
 				{ "30", "60", "120", "300", "600", "0" });
 		}
-		items.back().hints = { "The menu plays its sounds.", "The menu is silent. Games keep their sound." };
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
 		add(D, "picture", "Menu look", "The top screen's motion, battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
@@ -1424,6 +1424,7 @@ namespace banana
 		armed = -1;
 		page = LIST;
 		message.clear();
+		choicePick = -1; sayDetails = false;	// (E7, E9: a sheet left open when the menu closed Settings)
 		if (wifiOn() && !statusJob.running()) statusJob.start(wifiTool + " status", sync);	// the network's name on its row
 		btEnabled = btOn();
 		if (btEnabled && !btListJob.running()) btListJob.start(btTool + " devices", sync);	// what is connected, on its row
@@ -1827,8 +1828,12 @@ namespace banana
 	{
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
+		if (sayDetails) return pressSayDetails(k);
+		// (E9) X on a toast with details opens them, on any page but the keyboard's (X is its own there)
+		if (k == Key::X && !sayMore.empty() && saying(now) && page != KEYBOARD) { sayDetails = true; return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
 		if (actAsk >= 0) return pressActAsk(k);
+		if (choicePick >= 0) return pressChoicePick(k);	// (E7)
 		if (langPick >= 0) return pressLangPick(k);
 		if (page == NETWORKS) return pressNetworks(k);
 		if (page == BLUETOOTH) return pressBluetooth(k);
@@ -1880,7 +1885,10 @@ namespace banana
 		// an action (Restart, Shut down, Reset...) by A alone: RIGHT repeats while held, and its repeat was the second press
 		// (and Box art's and Sync now's rows: RIGHT on them started the downloads, a held RIGHT included)
 		case Key::RIGHT: return items[sel].kind == Item::ACTION || items[sel].key == "scrape" || items[sel].key == "hs_sync" ? NONE : change(1);
-		case Key::A: if (items[sel].key == "theme") { openThemes(); return MOVED; } return change(1);	// (the gallery)
+		case Key::A:
+			if (items[sel].key == "theme") { openThemes(); return MOVED; }	// (the gallery)
+			if (choiceList(items[sel])) { openChoicePick(sel); return MOVED; }	// (E7: its choices as a list)
+			return change(1);
 		case Key::B:
 			if (const Subpage* s = subpageOf(groups[g]))	// a subpage: back to the row that opened it
 			{
@@ -2022,6 +2030,8 @@ namespace banana
 			int t = askTouch(cx, cy, actYes);
 			return t < 0 ? NONE : t == 0 ? MOVED : pressActAsk(Key::A);
 		}
+		if (sayDetails) return NONE;	// (its chip only: above)
+		if (choicePick >= 0) return touchChoicePick(cx, cy);	// (E7)
 		if (langPick >= 0)
 		{
 			// a row: one tap takes it (the chips, B Back and A OK: above)
@@ -2122,6 +2132,8 @@ namespace banana
 				if (downX < 320) return MOVED;
 			}
 			if (once && (it.kind == Item::PAGE || it.key == "theme" || it.key == "language")) return press(Key::A);
+			// (E7) a choice row tapped on its value, or tapped again: its list
+			if (choiceList(it)) { openChoicePick(i); return MOVED; }
 			// the selected row: its value's left half steps back, the rest forward
 			return change(downX < 400 && it.kind != Item::ACTION ? -1 : 1);
 		}
@@ -2593,7 +2605,7 @@ namespace banana
 	// what the page shows now, so the chips of a frame drawn for another page (or sheet over it) are never pressed
 	int Settings::hitSig() const
 	{
-		return (int)page * 64 + (inGroups ? 1 : 0) + (hotAsk ? 2 : 0) + (langPick >= 0 ? 4 : 0) + (langAsk >= 0 ? 8 : 0);
+		return (int)page * 64 + (inGroups ? 1 : 0) + (hotAsk ? 2 : 0) + (langPick >= 0 ? 4 : 0) + (langAsk >= 0 ? 8 : 0) + (choicePick >= 0 ? 16 : 0) + (sayDetails ? 32 : 0);
 	}
 
 	void Settings::hitAdd(float x, float y, float w, float h, Key key, bool chip)
@@ -2866,6 +2878,7 @@ namespace banana
 	bool Settings::animating() const
 	{
 		if (mOpen && mqMoving) return true;	// a marquee scrolling
+		if (mOpen && saying(now) && sayFade(now) < 1) return true;	// (E9) a toast coming in or going
 		if (mOpen && page == SETUP && now - wAnimT0 < 430) return true;	// a slide of the setup arriving
 		if (!mOpen || page != LIST) return false;
 		if (inGroups) return aCol != gsel % 3 || aRow != gsel / 3;
@@ -3128,6 +3141,8 @@ namespace banana
 		marqueeFrame();
 		if (hotAsk) { renderHotAsk(); return; }
 		if (actAsk >= 0) { renderActAsk(); return; }
+		if (sayDetails) { renderSayDetails(); return; }	// (E9)
+		if (choicePick >= 0) { renderChoicePick(); return; }	// (E7)
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }
 		if (page == BLUETOOTH) { renderBluetooth(); return; }
@@ -3502,6 +3517,7 @@ namespace banana
 			if (!joining.empty() && st.connected && st.ssid == joining && !st.ip.empty())
 			{
 				message = wizard && page == SETUP ? "" : "Connected to " + joining + " (" + st.ip + ").";
+				if (!(wizard && page == SETUP)) say(TONE_GOOD, "Connected to " + joining);	// (E9: the setup's slide says it itself)
 				joining.clear();
 				changed = true;
 			}
@@ -3513,6 +3529,7 @@ namespace banana
 			message = assoc ? "Joined " + joining + ", but it gave the handheld no address."
 				: "Couldn't join " + joining + ". If the password was wrong, A on it types it again.";
 			if (!assoc) failed = joining;	// the next A on it opens the keyboard, saved or not
+			say(TONE_CRITICAL, "Couldn't connect to " + joining, message);	// (E9: the reason under X Details)
 			joining.clear();
 			changed = true;
 		}
@@ -3527,6 +3544,8 @@ namespace banana
 		// the account check's answer, and the pop-up going away
 		int mine = raCheck ? 200 : toastUntil > t ? std::max(0, (int)(toastUntil - t) + 1) : -1;
 		if (mine >= 0 && (w < 0 || mine < w)) w = mine;
+		// (E9) a toast: frames while it comes in and goes, else a wake when it starts to go
+		if (saying(t)) { const int go = sayFade(t) < 1 ? 0 : std::max(0, (int)(saySince + 160 + sayHold - t) + 1); if (w < 0 || go < w) w = go; }
 		if (scraping() && (w < 0 || w > 500)) w = std::max(0, (int)(scrapeNext - t));	// the box art's progress
 		int d = fm ? filesWake(t) : -1;	// a Files job's progress
 		if (d >= 0 && (w < 0 || d < w)) w = d;
@@ -3707,7 +3726,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (pw.empty()) { page = entryBack; message.clear(); return MOVED; }
 			popChar(pw);
 			return MOVED;
-		case Key::X: layer = layer == 1 ? 0 : 1; return MOVED;
+		case Key::X:
+			if (entrySecret()) { pwShown = !pwShown; return MOVED; }	// (E9: X shows the password; the Shift key capitals)
+			layer = layer == 1 ? 0 : 1; return MOVED;
 		case Key::L: layer = layer == 2 ? 0 : 2; return MOVED;	// the symbols
 		case Key::Y: if (pw.size() < entryMax) pw += ' '; return MOVED;
 		case Key::START: return keyboardKey(4, FKEYS[4].c0);
@@ -4108,7 +4129,13 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		box("screen", false, 0, 0, 640, 480);
 		box("hero", false, 18, 20, 604, 436);
 		icon(entry == ENTRY_SEARCH ? "search" : entry == ENTRY_FOLDER || entry == ENTRY_RENAME || entry == ENTRY_SERVER ? "files" : entry == ENTRY_BSHARE_PIN || entry == ENTRY_BSHARE_MYPIN ? "bshare" : "phone", 50, 56, 3);
-		if (material() && lay())
+		if (entry == ENTRY_WIFI)
+		{
+			// (E9) the title with the network's name in it, the crumb over it the page's
+			text("Wi-Fi", true, 17, 170, 62, p.muted, true, 1.4f);
+			textFit("Password for " + entrySub, true, 30, 170, 88, 420, p.ink, true);
+		}
+		else if (material() && lay())
 		{
 			// (what is being typed as the title, its note as the crumb over it)
 			text(entrySub.empty() ? "Keyboard" : entrySub, true, 17, 170, 62, p.muted, true, 1.4f);
@@ -4119,13 +4146,16 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		text(entryTitle, true, 17, 170, 62, p.muted, true, 1.4f);
 		text(fit(entrySub, true, 30, 420), true, 30, 170, 88, p.ink);
 		}
+		// (E9) a password masked, a dot a character, until X shows it
+		std::string typed = pw;
+		if (entrySecret() && !pwShown) { typed.clear(); for (size_t i = 0; i < pw.size(); i++) typed += "\xe2\x80\xa2"; }
 		box("slot", true, 50, 150, 540, 56);
 		// the end of the password when it is longer than the field
 		float w = 0;
 		if (!pw.empty())	// (what was typed, as it is)
 		{
 			AsNamed named(*this);
-			std::string shown = fitEnd(pw, true, 22, 480);
+			std::string shown = fitEnd(typed, true, 22, 480);
 			w = text(shown, true, 22, 0, 0, p.ink, false, 0, true);
 			text(shown, true, 22, 70, 165, p.ink);
 		}
@@ -4140,7 +4170,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		std::string help = !message.empty() ? message
 			: !entryHelp.empty() ? entryHelp
 			: entry == ENTRY_SEARCH ? "A types the key, B deletes, X capitals, Y a space, START searches: the games found open as a shelf of their own, first on the shelf. Part of a name is enough; an empty search takes the shelf away."
-			: entry == ENTRY_WIFI ? "A types the key, B deletes, X capitals, L symbols, Y a space, START joins. Or tap the keys. The password is kept in banana/wifi.conf on the card."
+			: entry == ENTRY_WIFI ? "A types the key, B deletes, X shows or hides the password, L symbols, Y a space, START joins. The Shift key types capitals. Or tap the keys. The password is kept in banana/wifi.conf on the card."
 			: entry == ENTRY_HS_ADDR ? "The home server's address: its name or IP, and :port when it isn't the usual (Romhost 8092, RomM 8080 or 80). A types the key, B deletes, L symbols (the dot and colon), START when it is typed."
 			: entry == ENTRY_BETA_PASS ? "The beta testers' password for BananaOS's test builds. A types the key, B deletes, X capitals, L symbols, Y a space, START checks it with bananaos-cfw.dev. It is kept on the card for the updater only."
 			: entry == ENTRY_STEAM_USER || entry == ENTRY_STEAM_PASS ? "The name and password you sign in to Steam with. The password goes to Steam and isn't kept: the handheld keeps the login token Steam gives it. A types the key, B deletes, X capitals, L symbols, START when it is typed."
@@ -4180,7 +4210,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else
 			{
 				AsNamed named(*this);	// (what was typed, as it is)
-				std::string t = fitEnd(pw, true, tz, room);
+				std::string t = fitEnd(typed, true, tz, room);
 				tw = text(t, true, tz, 0, 0, p.ink, false, 0, true);
 				text(t, true, tz, 38, 27, p.ink);
 			}
@@ -4249,7 +4279,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	// the buttons that work anywhere on the keyboard (a tap on one presses it)
 	std::vector<Settings::Chip> Settings::keyboardChips()
 	{
-		std::vector<Chip> cs = { { Key::B, "B", pw.empty() ? "Back" : "Delete" }, { Key::X, "X", "Shift" } };
+		std::vector<Chip> cs = { { Key::B, "B", pw.empty() ? "Back" : "Delete" }, { Key::X, "X", entrySecret() ? (pwShown ? "Hide" : "Show") : "Shift" } };
 		// Files' names: SELECT leaves it as it was, in Y Space's place (five chips don't fit the 640 px row; Y still types
 		// a space, as the Space key and the help say)
 		if (entry == ENTRY_FOLDER || entry == ENTRY_RENAME) cs.push_back({ Key::SELECT, "SELECT", "Cancel" });
@@ -4540,6 +4570,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			downloading = false;
 			listPkgs();
 			usel = 0; utop = 0; armed = -1;		// the online row: Install
+			say(TONE_GOOD, "The update is downloaded");	// (E9)
 		}
 		else if (ln.compare(0, 7, "failed:") == 0 || ln.compare(0, 9, "cancelled") == 0) downloading = false;
 		else if (!alive && now - dlStarted >= 5000)
@@ -4547,6 +4578,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			downloading = false;	// gone without a word (killed, or it never started)
 			dlLine = "failed: the download stopped";
 		}
+		if (!downloading && dlLine.compare(0, 7, "failed:") == 0) say(TONE_CRITICAL, "The update didn't download", trim(dlLine.substr(7)));
 	}
 
 	// the online row: its name, the tag on its right and what A does
@@ -6753,6 +6785,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		// (a server's address, a start folder, a password: up to 255)
 		entryMax = e == ENTRY_FOLDER || e == ENTRY_RENAME ? 765 : e == ENTRY_SERVER ? 255 : 63;
 		pw = start;
+		pwShown = false;	// (E9: a password masked until X shows it)
 		layer = 0; krow = 1; kcol = 0;
 		message.clear();
 		page = KEYBOARD;
@@ -6877,6 +6910,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		case ENTRY_SS_USER:
 			if (pw.empty()) { message = "The account's name, as on screenscraper.fr."; return MOVED; }
@@ -6888,6 +6922,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		case ENTRY_SMB_USER:
 		{
@@ -6908,6 +6943,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		case ENTRY_HS_ADDR:
 		{
@@ -6960,6 +6996,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		}
 		case ENTRY_ART_SEARCH:
@@ -7089,6 +7126,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	void Settings::drawToast(double t)
 	{
+		if (mOpen) drawSay(t);	// (E9: the capsule at the foot, under the pop-up's place)
 		if (!mOpen || toastUntil <= t) return;
 		drawPopup();
 	}

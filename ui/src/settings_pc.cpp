@@ -156,7 +156,15 @@ namespace banana
 			libChanged = true;
 			changed = true;
 		}
-		else if (ended) { pcLoad(); libChanged = true; if (pcLevel == 1) pcSheet(); }
+		else if (ended)
+		{
+			pcLoad(); libChanged = true; if (pcLevel == 1) pcSheet();
+			// (E9) how it ended, as a toast: the game's name, the tool's word for a failure under X Details
+			std::string name = id;
+			for (const auto& g : pcGames) if (g.appid == id && !g.name.empty()) name = g.name;
+			if (state == "done") say(TONE_GOOD, name + " is on the card");
+			else if (state != "stopped" && !state.empty()) say(TONE_CRITICAL, "Couldn't download " + name, state);
+		}
 		return changed;
 	}
 

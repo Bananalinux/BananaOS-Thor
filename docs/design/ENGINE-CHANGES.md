@@ -238,6 +238,20 @@ A on a choice row opens a **choice list** sheet on the bottom screen (radio rows
 the top screen). Left/right keep cycling in place, so the pad is no slower. **Acceptance:** A on "Screensaver" opens
 the list, A on "After 5 minutes" sets it and closes the list, and B closes without change.
 
+**Status (round 4): done, tested.** New file `ui/src/settings_choice.cpp` (`choiceList`, `openChoicePick`,
+`pressChoicePick`, `touchChoicePick`, `renderChoicePick`, `choiceBoard`); hooks in `settings.cpp` are one line each in
+`press()` (dispatch, and `Key::A` on the list page), `touch()` (dispatch, and a tap on a choice row's value or on the
+picked row opens the list), `renderPage()`, `hitSig()` and `open()`. Every CHOICE row of more than on/off opens the
+list (Language and Theme keep their own; switches still flip). A sets through `change()`, so 4x's question, Theme's
+and Accent's side effects still apply; B/LEFT close unchanged; UP/DOWN/L/R move without wrap; one tap on a choice
+takes it; a swipe pages. Bottom: radio rows on the list's own measures (112 px on 128 in Peel, so the E3 touch
+minimum holds), the set one ticked with the accent bar. Top: the row's help, the picked choice's hint, and in the
+screen layout a card of all choices (E4's "Choice" preview). `rowstate` adds ` choices=<key>:<picked>/<set>`.
+Also fixed: on the Thor the Screensaver row carried Menu sounds' two hints. Tested: `setup-thor.sh` block `choice`
+(the acceptance: A on Screensaver, "After 5 minutes" set and saved, B unchanged, a tap on the value opens it).
+Renders: `screens/thor-choice-v8.png`, `thor-choice-top-v8.png`. Not done: no RG DS (4:3) shot was checked; the full
+`run.sh` was not re-run after the change (time: see the report); timezone's long list is untested by hand.
+
 ## E8. Grid-aware input and the schema (P-20 follow-ups, constraint 7.1)
 
 1. `input.<view>.<button>` gains `row-` / `row+`, which step by the focused list's `columns`. Peel's 3-column grid
@@ -302,6 +316,27 @@ row armed, "Press A again"); `rgds-confirm-v7.png` (1024x768, the RG DS's defaul
 Not done: the action in the critical colour (the panel's picked plate is the theme's accent), "B Cancel" on the chip
 (it reads "Back", the shared panel's), and the other two-press places (Files' Delete, the servers' Save / Delete, the
 updates' install and remove, the PC sheet's Remove, the game page's Delete), which still arm.
+
+**Status (round 4), items 2 and 3: done, partly tested.** In `ui/src/settings_choice.cpp`:
+- Toast: `Settings::say(tone, line, details)`, `sayFade`, `drawSay` (drawn from `drawToast`, so the host's overlay
+  draws it; the headless overlay in `main.cpp` now calls `drawToast` too), `pressSayDetails` / `renderSayDetails`.
+  A capsule centred over the top screen's foot (96 dp, s2 pill in the material look, `osd` box in the classic ones),
+  a 16 dp dot in the tone's colour (theme colours `good`/`warning`/`critical`, else the tokens), one line; in 160 ms
+  rising 16 dp, 2.4 s, out 200 ms; `animating()` and `nextWake()` give it frames. With details it shows "X Details":
+  X (on any page but the keyboard) opens a details page, A/B/X close it. Each toast is logged (`toast: <tone>: ...`).
+  Wired events: Wi-Fi connected / couldn't connect (reason under Details), "Saved on the card" (DS name, SteamGridDB
+  key, ScreenScraper and sharing passwords), a PC (Steam) download ending (done / failed with the tool's word),
+  the system update's download (ready / failed with its reason). Headless ops: `say <tone> <line>[|<details>]`,
+  `toaststate`. Tested: `setup-thor.sh` block `toast` (log line, state, X opens details, gone after 2.8 s). Render:
+  `screens/thor-toast-v8.png`. Not done: Files' server downloads (main.cpp's FetchNotice banner) and the old
+  ROCKNIXDS pop-ups (`toast()`: RetroAchievements, resets, developer options) are unchanged; reduced motion (E11)
+  does not cut the toast's fade yet; the wired events other than the ops above have no test of their own.
+- Wi-Fi password: `entrySecret()` (the Wi-Fi entry); `renderKeyboard` draws a dot per character until X shows it
+  (`pwShown`, reset in `startEntry`), the chip reads "X Show" / "X Hide", the Shift key still types capitals, the
+  help says so; the title is "Password for <network>" (the existing `Password for {network}` translation). Not done:
+  no headless check or render of the keyboard yet (a `type` op on the Networks page with the fake Wi-Fi would do);
+  the other password fields (RetroAchievements, ScreenScraper, sharing, Steam, beta) are still shown in clear.
+Spanish lines for every new string are in `ui/assets/lang/es.tsv`.
 
 ## E10. An idle hook and a 2 s dim for burn-in (T-1, PERF-01)
 

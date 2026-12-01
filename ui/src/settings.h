@@ -74,7 +74,7 @@ namespace banana
 			static const char* const K[] = { "choice", "brightness", "volume", "info", "action", "page" };
 			// (E9: the confirm dialog up: its row and the button picked)
 			const std::string ask = actAsk >= 0 && actAsk < (int)items.size() ? " confirm=" + items[actAsk].key + (actYes ? ":do" : ":cancel") : "";
-			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind] + ask;
+			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind] + ask + choiceState();
 		}
 		void openSection(const std::string& section);	// a list with no tile (Shown systems)
 		// the systems for Shown systems (id, name): settings.conf's shelf.<id>; a change there is SHELVES
@@ -242,6 +242,14 @@ namespace banana
 		// a pop-up along the top of the top panel in ROCKNIXDS's look (the RetroAchievements account check's result);
 		// the host draws it over the top panel while Settings is open
 		void drawToast(double nowMs);
+		// (E9 item 2, settings_choice.cpp) the toast: a capsule over the foot of the top screen, a dot in the tone's colour
+		// and one line; it slides up 16 dp and fades in over 160 ms, stays 2.4 s and fades out over 200 ms, and never
+		// takes a button, except X while one with details is up (X Details: the details on a page of their own). For
+		// what happened that is good (connected, saved, a download finished), a warning, or a failure (with details)
+		enum Tone { TONE_GOOD, TONE_WARNING, TONE_CRITICAL };
+		void say(Tone tone, const std::string& line, const std::string& details = "");
+		bool saying(double nowMs) const;	// a toast up (drawn, or fading)
+		std::string sayState() const;		// (the tests) "tone|line|details", or "none"
 		// banana-ui's own arguments for drawing a theme's picture headless (--assets, --banana, --systems, --roms)
 		std::string thumbArgs;
 		// the same pop-up for the menu (Settings closed): the host's own message ("i" sign, the accent colour)
@@ -834,6 +842,31 @@ namespace banana
 		bool actYes = false;
 		Result pressActAsk(Key k);
 		void renderActAsk();
+		// (E7, settings_choice.cpp) a choice row's list: A (or a tap on the row's value) opens a sheet of its choices as
+		// radio rows, the one set marked, the picked one's help on the top screen; UP/DOWN pick, A sets it and closes, B
+		// closes with nothing changed (LEFT/RIGHT on the row itself still step in place). choicePick: the choice picked
+		// (-1: closed), choiceRow the row, choiceTop the first choice in view
+		int choicePick = -1, choiceRow = -1, choiceTop = 0;
+		bool choiceList(const Item& it) const;	// the row opens a list (a choice of more than on and off)
+		void openChoicePick(int row);
+		Result pressChoicePick(Key k);
+		Result touchChoicePick(float cx, float cy);
+		void renderChoicePick();
+		void choiceBoard(const Item& it, int pick);	// (the screen layout) the top screen's card of the choices
+		std::string choiceState() const;	// (rowstate) " choices=<key>:<picked>/<set>", or ""
+		// (E9 item 2) the toast's line, tone and details, when it came and how long it stays; sayDetails: its details'
+		// page up (X on the toast), which B or A takes back
+		std::string sayLine, sayMore;
+		Tone sayTone = TONE_GOOD;
+		double saySince = -1e18, sayHold = 2400;
+		bool sayDetails = false;
+		float sayFade(double t, float* rise = nullptr) const;	// how much of the toast shows at t (0..1), and its rise
+		void drawSay(double t);
+		Result pressSayDetails(Key k);
+		void renderSayDetails();
+		// (E9 item 3) a field that holds a password: masked, X shows it (pwShown) and hides it again
+		bool entrySecret() const;
+		bool pwShown = false;
 		// the questions' bottom panel: a line, then No and Yes (each its words in the menu's language, and a second line
 		// under it when there is one), B Back and A OK; and a tap on it: -1 nothing, 0 the other button picked, 1 OK
 		void askButtons(const std::string& title, const std::string& no1, const std::string& no2, const std::string& yes1,

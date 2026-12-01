@@ -273,28 +273,11 @@ namespace banana
 
 	Settings::Result Settings::touchPc(float cx, float cy)
 	{
-		// the chips along the foot, where renderPc draws them: B at the left (X beside it on the list), A at the right
-		// (Y beside it on the list)
-		if (downY >= 418 && downY <= 466)
-		{
-			const float bw = faceWidth("B", "Back");
-			if (downX < 18 + bw + 5) return pressPc(Key::B);
-			if (pcLevel == 0)
-			{
-				const float aw = faceWidth("A", "Open"), yw = faceWidth("Y", "Filter");
-				if (downX >= 622 - aw - 5) return pressPc(Key::A);
-				if (downX >= 622 - aw - 10 - yw - 5) return pressPc(Key::Y);
-				if (!steamTool.empty() && downX <= 18 + bw + 10 + faceWidth("X", "Steam library") + 5) return pressPc(Key::X);
-				return NONE;
-			}
-			const bool arrows = pcRow < (int)pcRows.size() && pcRows[pcRow].arrows;
-			const float aw = faceWidth("A", arrows ? "Change" : "OK");
-			return downX >= 622 - aw - 5 ? pressPc(Key::A) : NONE;
-		}
+		// (the chips along the foot: Settings::touch, where renderPc drew them)
 		const bool mat = material() && lay();
 		const Measures m = measures();
 		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41, rowH = mat ? m.rowH : 37;
-		const int VIS = mat ? 7 : 8;
+		const int VIS = mat ? listRows() : 8;
 		if (downY < rowY) return NONE;
 		const int r = (int)((downY - rowY) / pitch);
 		const bool onRow = r < VIS && downY - rowY - r * pitch <= rowH && downX >= 18 && downX <= 622;
@@ -386,7 +369,7 @@ namespace banana
 		const bool mat = material() && lay();
 		const Measures m = measures();
 		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41, rowH = mat ? m.rowH : 37;
-		const int VIS = mat ? 7 : 8;
+		const int VIS = mat ? listRows() : 8;
 		const std::string head = pcLevel == 1 && g ? g->name : std::string(PC_FILTERS[pcFilter]);
 		const std::string count = pcLevel == 1 ? std::string() : std::to_string(v.size()) + (v.size() == 1 ? " game" : " games");
 		float cw = count.empty() ? 0 : text(count, false, 17, 0, 0, p.muted, false, 0, true);

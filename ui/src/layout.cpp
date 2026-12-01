@@ -6,6 +6,7 @@
 #include "ra_browse.h"
 #include <unistd.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1081,12 +1082,69 @@ namespace banana
 					for (int x = xEnd; x < b.w; x++) memcpy(&b.px[((size_t)y * b.w + x) * 4], &b.px[((size_t)y * b.w + (b.w - 1 - x)) * 4], 4);
 				}
 			};
+			// (E18) a plain gradient over a square-cornered box with no border and no shadow (the backdrops' full-screen
+			// shades): each pixel is the gradient's colour as it is, so it is written straight, a row at a time. The
+			// general path below made the same pixels with the coverage and blending sums and cost 25-35 ms for each
+			// 1920x1080 one, on the UI thread, the frame a game with art first showed (the 75-120 ms hitch)
+			const bool plain = !stops.empty() && pad == 0 && !borderOn && rad[0] <= 0 && rad[1] <= 0 && rad[2] <= 0 && rad[3] <= 0;
+			// (each colour the gradient takes, worked out once: GRAD_STEPS along it, the same sums as gradient() below)
+			std::vector<uint32_t> lut;
+			const int GRAD_STEPS = 4096;
+			auto colourAt = [&](float tt)
+			{
+				size_t k = 0;
+				while (k + 1 < stops.size() && !(tt <= stops[k].first)) k++;
+				uint32_t fc = stops.front().second;
+				if (k > 0)
+				{
+					const float t0 = stops[k - 1].first, t1 = stops[k].first;
+					const float f = t1 > t0 ? std::min(1.0f, (tt - t0) / (t1 - t0)) : 1;
+					const uint32_t c0 = stops[k - 1].second, c1 = stops[k].second;
+					auto lp = [&](int sh) { return (uint32_t)roundHalfUp(((c0 >> sh) & 255) + ((float)((c1 >> sh) & 255) - ((c0 >> sh) & 255)) * f) << sh; };
+					fc = lp(24) | lp(16) | lp(8) | lp(0);
+				}
+				// (the general path's sums, premultiplied and back: the same bytes)
+				const float ca = ((fc >> 24) & 255) / 255.0f;
+				auto chan = [&](int sh) { const float r = ((fc >> sh) & 255) / 255.0f * ca; return (uint32_t)roundHalfUp(ca == 1.0f ? r * 255 : r / ca * 255); };
+				uint8_t o[4] = { 0, 0, 0, (uint8_t)roundHalfUp(ca * 255) };
+				if (ca > 0) { o[0] = (uint8_t)chan(16); o[1] = (uint8_t)chan(8); o[2] = (uint8_t)chan(0); }
+				uint32_t w;
+				memcpy(&w, o, 4);
+				return w;
+			};
+			if (plain)
+			{
+				lut.resize(GRAD_STEPS + 1);
+				for (int i = 0; i <= GRAD_STEPS; i++) lut[i] = colourAt((float)i / GRAD_STEPS);
+			}
+			auto plainRows = [&](int ya, int yb)
+			{
+				for (int y = ya; y < yb; y++)
+				{
+					uint8_t* row = &b.px[(size_t)y * b.w * 4];
+					// (a gradient across: every row as the first one)
+					if (y > ya && std::fabs(dy) < 1e-6f) { memcpy(row, row - (size_t)b.w * 4, (size_t)b.w * 4); continue; }
+					const float py = y + 0.5f - hh;
+					for (int x = 0; x < b.w; x++)
+					{
+						const float px = x + 0.5f - hw;
+						const float tt = span > 0 ? ((px * dx + py * dy) / span + 0.5f) : 0;
+						memcpy(row + (size_t)x * 4, &lut[(size_t)std::min(GRAD_STEPS, std::max(0, (int)std::lround(tt * GRAD_STEPS)))], 4);
+					}
+				}
+			};
+			if (plain)
+			{
+				const int parts = (size_t)b.w * b.h >= 16384 ? std::min(16, std::max(1, b.h / 8)) : 1;
+				if (parts > 1) Pool::get().run(parts, [&](int i) { plainRows(b.h * i / parts, b.h * (i + 1) / parts); });
+				else plainRows(0, b.h);
+			}
 			// a big one's rows shared out among the cores, the mirrored half after
-			int yEnd = ySym ? (b.h + 1) / 2 : b.h;
+			int yEnd = plain ? 0 : ySym ? (b.h + 1) / 2 : b.h;
 			int parts = (size_t)b.w * yEnd >= 16384 ? std::min(16, std::max(1, yEnd / 8)) : 1;
 			if (parts > 1) Pool::get().run(parts, [&](int i) { rows(yEnd * i / parts, yEnd * (i + 1) / parts); });
-			else rows(0, yEnd);
-			for (int y = yEnd; y < b.h; y++) memcpy(&b.px[(size_t)y * b.w * 4], &b.px[(size_t)(b.h - 1 - y) * b.w * 4], (size_t)b.w * 4);
+			else if (yEnd > 0) rows(0, yEnd);
+			for (int y = plain ? b.h : yEnd; y < b.h; y++) memcpy(&b.px[(size_t)y * b.w * 4], &b.px[(size_t)(b.h - 1 - y) * b.w * 4], (size_t)b.w * 4);
 			if (shadowColor == 0xffffffffu && !(fill >> 24) && stops.empty() && !(border > 0 && borderColor >> 24))
 			{
 				// a white glow drawn in its colour: kept as coverage (one byte a pixel, blended as text is)
@@ -1520,12 +1578,30 @@ namespace banana
 			std::string source = str(c, K("source"), "systems");
 			int n = 0, cur = -1;
 			std::vector<std::pair<std::string, std::string>> hl;
+			std::vector<int> appIdx;
 			if (source == "systems") { n = (int)systems.size(); cur = m->mSys; }
 			else if (source == "tabs") { n = (int)tabSrc.size(); cur = tabOf(m->mSys); }
 			else if (source == "games") { n = (int)games.size(); cur = m->mView == rnds::UI::HOME ? -1 : m->mGame; }
 			else if (source == "hints") { hl = hintsNow(); n = (int)hl.size(); }
 			else if (source == "range") n = intIn(num(c, K("count"), 0), 0, 4096);
-			else { err("list source \"" + source + "\": systems, tabs, games, hints or range"); return; }
+			else if (source == "apps")
+			{
+				// (E15) the apps on the shelf, in the order of "ids" (comma-separated system ids; those not on the shelf,
+				// not installed or hidden, left out): a dock's shortcuts. A tap opens one as A on its home tile does
+				std::string ids = str(c, K("ids"), "files,rocknixdsstore,bshare,pc,browser");
+				for (size_t a = 0; a <= ids.size(); )
+				{
+					size_t b = ids.find(',', a);
+					if (b == std::string::npos) b = ids.size();
+					std::string id = ids.substr(a, b - a);
+					while (!id.empty() && id.front() == ' ') id.erase(0, 1);
+					while (!id.empty() && id.back() == ' ') id.pop_back();
+					for (int i = 0; i < (int)systems.size(); i++) if (!id.empty() && systems[i].id == id) { appIdx.push_back(i); break; }
+					a = b + 1;
+				}
+				n = (int)appIdx.size();
+			}
+			else { err("list source \"" + source + "\": systems, tabs, games, apps, hints or range"); return; }
 			std::string dirn = str(c, K("direction"), "free");
 			float itemW = (float)num(c, K("itemW"), dirn == "column" ? w : 100), itemH = (float)num(c, K("itemH"), dirn == "row" ? h : 40);
 			float gap = (float)num(c, K("gap"), 0);
@@ -1600,6 +1676,7 @@ namespace banana
 				is.set("last", EV(i == n - 1 ? 1.0 : 0.0));
 				if (source == "hints") { is.set("item.key", EV(hl[i].first)); is.set("item.label", EV(hl[i].second)); }
 				else if (source == "tabs") { const rnds::SysInfo* si = &systems[tabSrc[i]]; int idx = tabSrc[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
+				else if (source == "apps") { const rnds::SysInfo* si = &systems[appIdx[i]]; int idx = appIdx[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
 				else if (source == "systems") { const rnds::SysInfo* si = &systems[i]; int idx = i; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
 				else if (source == "games") { const rnds::GameInfo* gi = &games[i]; int idx = i; is.resolve = [this, gi, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && gameField(*gi, idx, k.substr(5), o); }; }
 			};
@@ -1644,12 +1721,13 @@ namespace banana
 				if (source != "range" && hits.size() == before)
 				{
 					Ctx tc = ctx(tpl, &is, ik);
+					if (has(tc, K("visible")) && !flag(tc, K("visible"))) continue;	// (an item the theme hid: no target)
 					float nw, nh;
 					natural(tc, iw, ih, f.k, nw, nh);
 					Box tb = boxOf(tc, iw, ih, nw, nh);
 					float x0 = itf.x + tb.x * f.k, y0 = itf.y + tb.y * f.k;
 					hits.push_back(Hit{ f.screen, x0 * s0, y0 * s0, (x0 + tb.w * f.k) * s0, (y0 + tb.h * f.k) * s0, source, i,
-						source == "hints" ? "key:" + hl[i].first : "" });
+						source == "hints" ? "key:" + hl[i].first : source == "apps" ? "open:" + systems[appIdx[i]].id : "" });
 				}
 			}
 		}
@@ -2122,6 +2200,9 @@ namespace banana
 		};
 		int k = arg.empty() ? 1 : std::max(1, atoi(arg.c_str()));
 		if (act == "none") return false;
+		// (E15) a button mapped to what the host does: "open:files", "settings", "search", "quick"
+		if ((act == "open" && !arg.empty() && !isdigit((unsigned char)arg[0])) || act == "settings" || act == "search" || act == "quick")
+			return request(arg.empty() ? act : act + ":" + arg);
 		if (act == "prev") return move(c - k);
 		if (act == "next") return move(c + k);
 		if (act == "first") return move(0);
@@ -2207,6 +2288,31 @@ namespace banana
 		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; return false; }
 		if (!mDown) return false;
 		mDown = false;
+		// a drag up or down over the list the cursor is on (E3): the cursor a row on for each row's height dragged (a
+		// grid's row: the theme's "down" step, next:4 in Peel), so the list scrolls with the finger. Sideways or short:
+		// a tap's, or nothing
+		if (screen == downScreen && std::fabs(y - downY) > 48 * d->s && std::fabs(y - downY) > std::fabs(x - downX))
+		{
+			const std::string src0 = mView == rnds::UI::HOME ? "systems" : "games";
+			float rowH = 0;
+			for (const Impl::Hit& h : d->hits)
+				if (h.screen == screen && h.source == src0 && h.x0 <= downX && downX < h.x1 && h.y0 <= downY && downY < h.y1) { rowH = h.y1 - h.y0; break; }
+			if (rowH <= 0) return false;	// (not on the list)
+			int step = 1;
+			auto& map = d->input[mView == rnds::UI::HOME ? "home" : "library"];
+			auto dn = map.find("down");
+			if (dn != map.end() && dn->second.compare(0, 5, "next:") == 0) step = std::max(1, atoi(dn->second.c_str() + 5));
+			const int rows = std::max(1, (int)std::lround(std::fabs(y - downY) / rowH));
+			const int n = d->count(), c = d->cursor();
+			if (n <= 0) return false;
+			const int to = std::min(n - 1, std::max(0, c + (y < downY ? 1 : -1) * rows * step));
+			if (to == c) return false;
+			if (mView == rnds::UI::HOME) { mSys = to; src->selectSystem(to); }
+			else { mGame = to; src->selectGame(to); }
+			d->moveDir = to > c ? 1 : -1;
+			d->movedAt = d->now;
+			return true;
+		}
 		if (screen != downScreen || std::fabs(x - downX) > 24 * d->s || std::fabs(y - downY) > 24 * d->s) return false;
 		// the topmost thing under the finger: the last drawn
 		for (auto it = d->hits.rbegin(); it != d->hits.rend(); ++it)
@@ -2223,6 +2329,9 @@ namespace banana
 					{ "l", rnds::UI::L }, { "r", rnds::UI::R }, { "left", rnds::UI::LEFT }, { "right", rnds::UI::RIGHT }, { "up", rnds::UI::UP }, { "down", rnds::UI::DOWN } };
 				auto b = btn.find(a);
 				if (b != btn.end()) return press(b->second);
+				// (E15) what the host does: a system's page or shelf, Settings, search, the quick menu (Start and Select's
+				// taps are the menu's Settings and search: they were dead taps before)
+				if (request(a == "start" ? "settings" : a == "select" ? "search" : act)) return true;
 				continue;
 			}
 			bool homeList = h.source == "systems" && mView == rnds::UI::HOME, gameList = h.source == "games" && mView == rnds::UI::LIBRARY;
@@ -2239,6 +2348,13 @@ namespace banana
 	}
 
 	bool LayoutMenu::touchMove(int, float, float) { return false; }
+
+	bool LayoutMenu::request(const std::string& act)
+	{
+		if (act == "settings" || act == "search" || act == "quick") { mRequest = act; return true; }
+		if (act.compare(0, 5, "open:") == 0 && act.size() > 5) { mRequest = act; return true; }
+		return false;
+	}
 
 	void LayoutMenu::update(double t)
 	{

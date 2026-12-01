@@ -244,6 +244,7 @@ namespace banana
 		std::string thumbArgs;
 		// the same pop-up for the menu (Settings closed): the host's own message ("i" sign, the accent colour)
 		void popup(const std::string& l1, const std::string& l2);
+		const std::string& runPath() const { return runDir; }	// (/run/banana, BANANA_RUN in the tests)
 
 	private:
 		struct Item
@@ -331,7 +332,12 @@ namespace banana
 				}
 				else { g = 1; tx = dx; ty = 0; drop = 0; bodyFrom = 140 * k; bodyDy = 24 * k; }
 			}
-			void endScreen() override { screen = -1; fa = 1; fo = 0; real->endScreen(); }	// (the host's overlay, drawn in it, isn't moved)
+			std::function<void()> beforeBottomEnds;	// (BANANA_TOUCHDEBUG's outlines: over the bottom screen, last)
+			void endScreen() override
+			{
+				if (screen == 1 && beforeBottomEnds) { auto f = beforeBottomEnds; beforeBottomEnds = nullptr; f(); }
+				screen = -1; fa = 1; fo = 0; real->endScreen();
+			}	// (the host's overlay, drawn in it, isn't moved)
 			bool stageArea(float& x, float& y, float& w, float& h) const override
 			{
 				bool r = real->stageArea(x, y, w, h);
@@ -348,13 +354,17 @@ namespace banana
 			}
 			// a touch on the bottom screen (device px of the canvas, as the host hands it) where the page drew it: the
 			// hints' band (the screen's last 120 px of the design's 1080) back up at the canvas's chips
-			void untouch(float& x, float& y) const
+			// (true: in the hints' band. clamp: a touch above it kept above the canvas's chips, 414; Settings' own pages
+			// tell the band by the return instead, so their rows can go lower: E3's 112 px rows)
+			bool untouch(float& x, float& y, bool clamp = true) const
 			{
-				if (!lay) return;
+				if (!lay) return false;
 				const float yChips = (1080 - 120) * q / sk + ay;
-				if (y >= yChips) y = (y - ty - drop) / g;
-				else y = std::min((y - ty) / g, 414 * k);
+				const bool band = y >= yChips;
+				if (band) y = (y - ty - drop) / g;
+				else y = clamp ? std::min((y - ty) / g, 414 * k) : (y - ty) / g;
 				x = (x - tx) / g;
+				return band;
 			}
 		};
 		StageShift shift;
@@ -381,7 +391,7 @@ namespace banana
 		const Item* itemByKey(const std::string& key) const;	// the first row with that key, or none
 		Result pressGroups(Key k);
 		void renderGroups();
-		bool downOnRow = false;
+		bool downOnRow = false, downBand = false;	// downBand: in the hints' band of a screen layout (only chips there)
 		float downX = 0, downY = 0;
 		std::string about, wifiInfo, ip;
 
@@ -748,7 +758,7 @@ namespace banana
 		// pages are laid out on the screen (after the bottom screen was drawn once)
 		struct Measures { float rowY = 82, rowH = 56, rowPitch = 64, gridY = 82, gridW = 196, gridH = 158, gridPX = 204, gridPY = 166; };
 		Measures measures() const;
-		int listRows() const { return rnds::themeFiles.panels == "material" && shift.lay ? 7 : ROWS; }
+		int listRows() const { return rnds::themeFiles.panels == "material" && shift.lay ? 6 : ROWS; }	// (six 112 px rows on a 128 pitch: E3)
 		// a Settings row in the material look: an icon tile, the label, the value (a switch for on and off, a meter
 		// for a level, the accent's dot), chevrons either side of it on the picked row
 		void listRow(const Item& it, float y, float h, bool on, const std::string& value, bool arrows, bool armedNow);
@@ -1056,12 +1066,25 @@ namespace banana
 		void face(const std::string& key, const std::string& label, float x, float w, float y = 422);
 		float faceWidth(const std::string& key, const std::string& label, float most = FACE_MAX);
 		// a page's buttons along the bottom panel: B and the page's others from the left, its main one (right) at the
-		// right. Drawn and tapped from the same list, so a tap presses the chip it is on (or the nearest one).
+		// right (a tap presses the chip it is on: face() puts each in the touch targets, E3)
 		struct Chip { Key key; std::string face, label; bool right = false; };
 		void drawChips(const std::vector<Chip>& cs);
-		Key chipAt(const std::vector<Chip>& cs, float x);	// Key::NONE with no chips
 		std::vector<float> chipXs(const std::vector<Chip>& cs, std::vector<float>& ws);
 		std::vector<Chip> keyboardChips();
+		// the touch targets of the last frame drawn (E3): every chip face() put on the bottom screen, its key, and the
+		// rows the list and the groups drew (for BANANA_TOUCHDEBUG's outlines). A tap hit-tests the chips before any
+		// page's own logic, so a chip is where it is drawn (not a half of the screen). Each target's box is at least
+		// TOUCH_MIN design px (112: the Thor's 1080-line bottom screen) each way round what is drawn. Kept with the page
+		// they were drawn on: a tap after the page changed and before the next frame finds none
+		struct Hit { float x, y, w, h; Key key; bool chip, dropped; };
+		std::vector<Hit> hits;
+		bool hitsRec = false;
+		int hitsPage = -1;
+		int hitSig() const;
+		void hitAdd(float x, float y, float w, float h, Key key, bool chip);
+		Key hitChip(float x, float y) const;
+		void touchDebug();
+		static constexpr float TOUCH_MIN = 112;
 		static constexpr int ROWS = 5;
 		static constexpr float SETUP_Y = 82, SETUP_PITCH = 66, SETUP_H = 58;	// the setup's choices on the bottom panel
 	};

@@ -188,3 +188,40 @@ grep -q '^preset = compatible$' "$PCF/Alpha.pc" 2>/dev/null || [ ! -f "$PCF/Alph
 ts_run pc-none "home 0; pcgames; pcstate"
 ts_check pc-none "pcgames no hub"
 
+# touch targets on the bottom screen in Peel (E3): every one at least 112 x 112 px (BANANA_TOUCHDEBUG logs the smallest of
+# each page), a chip pressed where it is drawn (B Back on the left; between the chips nothing), and one tap acting on a
+# switch row (Quick resume flips at once, and is saved)
+sed -i 's/^theme = .*/theme = user:peel/' "$TS/data/settings.conf"
+sed -i '/^quick_resume *=/d' "$TS/data/settings.conf"
+ts_run touch "home 0; press start; press a; wait 400; frame; rowstate; touch 1 330 320; rowstate; touch 1 320 465; touch 1 60 465; rowstate; frame" BANANA_TOUCHDEBUG=1
+ts_check touch "touch 330 320: settings result 2"
+ts_check touch "rowstate: row sel=4 Nintendo DS|Quick resume|quick_resume|.*|On|choice"
+ts_check touch "touch 320 465: settings result 0"
+ts_check touch "touch 60 465: settings result 1"
+ts_check touch "rowstate: grid sel=0"
+grep -q '^quick_resume = on' "$TS/data/settings.conf" || { echo "FAIL thor touch: one tap on Quick resume wasn't saved"; fail=1; }
+grep 'touch targets:' "$OUT/thor-st-touch.log" | awk '{ if ($(NF-3) < 112 || $(NF-1) < 112) { print "FAIL thor touch: a target under 112 px: " $0; bad = 1 } } END { exit bad }' || fail=1
+grep -q 'touch targets:' "$OUT/thor-st-touch.log" || { echo "FAIL thor touch: BANANA_TOUCHDEBUG logged no targets"; fail=1; }
+# the dock's app shortcuts in Peel (E15): Files opens from the home and from a library and B goes back where it was; the
+# gear opens Settings, the Select button the search (both were dead taps)
+ts_run dock "home 0; wait 600; frame; touch 1 222 450; press b; press right; touch 1 162 450; press b; touch 1 60 450; press b; press a; wait 600; frame; touch 1 290 450; press b; press right"
+ts_check dock "touch 222 450: files open"
+ts_check dock "press right: used, view 0 "
+ts_check dock "touch 162 450: settings open"
+ts_check dock "touch 60 450: search open"
+ts_check dock "touch 290 450: files open"
+ts_check dock "press right: used, view 1 "
+# what the system has to say once: an update rolled back (banana-slot's updates/.rolled-back), a PC game out of memory
+# (pc-memory's state); each said once, its file gone after
+mkdir -p "$TS/data/updates"; echo "0.6.0 b 0.5.9 a" > "$TS/data/updates/.rolled-back"; echo "oom Cyber Quest 2077 15800" > "$TS/run/pc-memory.state"
+ts_run sysnotice "home 0; sysnotice; sysnotice; sysnotice"
+ts_check sysnotice "notice: The update didn't start: Banana 0.6.0 didn't start, so the handheld went back to 0.5.9."
+ts_check sysnotice "notice: Cyber Quest 2077 ran out of memory: It used about 15.4 GB"
+ts_check sysnotice "notice: none"
+[ ! -e "$TS/data/updates/.rolled-back" ] && [ ! -e "$TS/run/pc-memory.state" ] || { echo "FAIL thor notices: a notice's file was left (said again at the next look)"; fail=1; }
+# a drag over Peel's grid (E3): a row's height up moves the cursor a row on (4 systems), down a row back; a tap still picks
+ts_run drag "home 0; wait 600; frame; swipe 200 200 200 40; frame; swipe 200 100 200 260; frame; swipe 300 100 300 102"
+ts_check drag "swipe 200 200 -> 200 40: used, view 0 sys 4 "
+ts_check drag "swipe 200 100 -> 200 260: used, view 0 sys 0 "
+ts_check drag "swipe 300 100 -> 300 102: used, view 0 sys 1 "
+sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"

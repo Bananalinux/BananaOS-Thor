@@ -236,15 +236,24 @@ namespace banana
 			return t;
 		}
 		t->px.resize(n);
-		bool opaque = true;
-		const uint8_t* s = b.px.data();
-		for (size_t i = 0; i < n; i++, s += 4)
+		// (a big one, a full-screen shade or backdrop, in parts on the cores: E18. A call while the cores are busy
+		// with another runs on this thread alone, as before)
+		const int parts = n >= (1u << 19) ? 8 : 1;
+		std::atomic<bool> opaque{ true };
+		Pool::get().run(parts, [&](int pi)
 		{
-			uint32_t a = s[3];
-			if (a != 255) opaque = false;
-			auto m = [a](uint32_t v) { uint32_t x = v * a + 128; return (x + (x >> 8)) >> 8; };
-			t->px[i] = (a << 24) | (m(s[0]) << 16) | (m(s[1]) << 8) | m(s[2]);
-		}
+			const size_t i0 = n * pi / parts, i1 = n * (pi + 1) / parts;
+			const uint8_t* s = b.px.data() + i0 * 4;
+			bool op = true;
+			for (size_t i = i0; i < i1; i++, s += 4)
+			{
+				uint32_t a = s[3];
+				if (a != 255) op = false;
+				auto m = [a](uint32_t v) { uint32_t x = v * a + 128; return (x + (x >> 8)) >> 8; };
+				t->px[i] = (a << 24) | (m(s[0]) << 16) | (m(s[1]) << 8) | m(s[2]);
+			}
+			if (!op) opaque = false;
+		});
 		t->opaque = opaque;
 		encodeRuns(*t);
 		return t;

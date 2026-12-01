@@ -71,6 +71,12 @@ namespace banana
 			int minX = 0, maxX = 0, minY = 0, maxY = 0;
 			int x = 0, y = 0;
 			bool down = false, wasDown = false, moved = false;
+			// a type-B multitouch screen (ABS_MT_SLOT): the first finger down owns the touch, the others are left alone
+			// until it lifts (CORE-05). slot: the slot the kernel's events are about now; primary: the owner's (-1 none);
+			// sx/sy: each slot's last position (the kernel sends none that didn't change, per slot: seeded at open)
+			bool mt = false;
+			int slot = 0, primary = -1;
+			int sx[16] = {}, sy[16] = {};
 			bool outside = false;	// this touch began in the bars round a fitted picture: none of it is the menu's
 			float lastX = 0, lastY = 0;	// (a fitted picture: the touch's last place inside it, in canvas px)
 			int hatX = 0, hatY = 0;

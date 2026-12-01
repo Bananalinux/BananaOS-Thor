@@ -37,6 +37,9 @@ namespace banana
 		virtual bool setSaver(bool /*on*/) { return false; }
 		// workOnce guards what it shares with the drawing itself: the worker may run it without the UI's lock
 		virtual bool ownLocking() const { return false; }
+		// what a theme's tap or button asked of the host, once (E15), "" for nothing: "open:<system id>" (that system's
+		// page or shelf, as A on its home tile), "settings", "search", "quick"
+		virtual std::string takeRequest() { return ""; }
 	};
 
 	// ROCKNIXDS Pixel's engine, the Dark and Light themes

@@ -194,8 +194,7 @@ namespace banana
 	Settings::Result Settings::touchQuick(float cx, float cy)
 	{
 		(void)cy;
-		// B's chip closes it
-		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { close(); return CLOSED; }
+		// (B's chip, which closes it, and A's: Settings::touch, where they were drawn)
 		if (qBoard)
 		{
 			// the board: a slider's level where the finger lifted, a choice one on

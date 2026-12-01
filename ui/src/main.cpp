@@ -404,6 +404,36 @@ static bool openPage(Settings& st, const std::string& page)
 	return false;
 }
 
+// what a theme's tap or button asked of the host (Menu::takeRequest, E15: the dock's app shortcuts), done: "open:<id>"
+// as A on that system's home tile (its own page: Files, Bshare, PC games; else its shelf), "settings", "search" (the
+// keyboard, as SELECT), "quick" (the quick menu). What was done, for the log ("" nothing asked). variant: the theme, for
+// Settings' look ("" as it is)
+template <class U> static std::string uiRequest(U& ui, Settings& st, Host& lib, const std::string& variant)
+{
+	const std::string rq = ui.takeRequest();
+	if (rq.empty()) return "";
+	ui.touchCancel();
+	if (!variant.empty()) st.setVariant(variant);
+	if (rq == "settings") { st.open(); return "settings open"; }
+	if (rq == "search") { st.openSearch(lib.searchQuery()); return "search open"; }
+	if (rq == "quick") return openPage(st, "quick") ? "quick open" : "quick: none";
+	if (rq.compare(0, 5, "open:") == 0)
+	{
+		const std::string id = rq.substr(5);
+		for (int i = 0; i < lib.systemCount(); i++)
+		{
+			if (lib.shelf(i).def.id != id) continue;
+			const std::string pg = internalPage(lib.shelf(i).def);
+			if (!pg.empty() && openPage(st, pg)) return pg + " open";
+			ui.setHome(i);
+			ui.press(rnds::UI::A);
+			return id + " opened";
+		}
+		return id + ": not on the shelf";
+	}
+	return rq + ": not a request";
+}
+
 // a favourite starred or unstarred: once the shelf shows, the Favorites collection and the favourite systems are put
 // right, and the cursor stays on the system it was on
 template <class U> static bool rearrange(Host& lib, U& ui)
@@ -604,6 +634,82 @@ struct BshareNotice
 // shows, as Bshare's news is (the banner at the top, 4 s, any press hides it). The runner says so in
 // /run/banana/fetch.finished, which the launch watch hears; the finished jobs not seen yet are counted (the first look
 // only notes the ones there already: a job finished before the menu started isn't news)
+// what the system has to tell the user once, as a banner over the top screen: an update that didn't start and was rolled
+// back (banana-slot's banana/updates/.rolled-back: "<new version> <new slot> <old version> <old slot>"), a PC game that ran
+// out of memory or was short of it (pc-memory's /run/banana/pc-memory.state: "oom <game> <MB used at the peak>" or
+// "pressure <game> <MB available> <full avg10>"). Each file is read and removed: said once. Looked at every 5 s at most
+struct SystemNotice
+{
+	std::string title, body;
+	int sign = 3;
+	uint32_t accent = 0xffb020;
+	double until = 0, lookedAt = -1e9;
+	bool showing(double now) const { return until > now; }
+	bool hide(double now) { bool was = showing(now); until = 0; return was; }
+	static bool readLine(const std::string& path, std::string& line)
+	{
+		std::ifstream f(path);
+		return f && std::getline(f, line) && !line.empty();
+	}
+	// true when there is something new to say (now showing)
+	bool check(const std::string& data, const std::string& run, double now, bool force = false)
+	{
+		if (!force && now - lookedAt < 5000) return false;
+		lookedAt = now;
+		std::string line;
+		const std::string rb = data + "/updates/.rolled-back";
+		if (readLine(rb, line))
+		{
+			std::istringstream ls(line);
+			std::string nv, ns, ov, os;
+			ls >> nv >> ns >> ov >> os;
+			unlink(rb.c_str());
+			if (!nv.empty() && !ov.empty())
+			{
+				char b[256];
+				title = "The update didn't start";
+				snprintf(b, sizeof b, "Banana %s didn't start, so the handheld went back to %s.", nv.c_str(), ov.c_str());
+				body = b;
+				sign = 3; accent = 0xffb020; until = now + 10000;
+				return true;
+			}
+		}
+		const std::string pm = run + "/pc-memory.state";
+		if (readLine(pm, line))
+		{
+			unlink(pm.c_str());
+			// (the game's name may have spaces: the first word is the kind, the last one or two are numbers)
+			std::istringstream ls(line);
+			std::vector<std::string> w;
+			for (std::string x; ls >> x; ) w.push_back(x);
+			const bool oom = !w.empty() && w[0] == "oom" && w.size() >= 3, pressure = !w.empty() && w[0] == "pressure" && w.size() >= 4;
+			if (!oom && !pressure) return false;
+			std::string game;
+			for (size_t i = 1; i + (oom ? 1 : 2) < w.size(); i++) game += (game.empty() ? "" : " ") + w[i];
+			char b[256];
+			if (oom)
+			{
+				const double gb = atof(w.back().c_str()) / 1024;
+				snprintf(b, sizeof b, "%s ran out of memory", game.c_str());
+				title = b;
+				snprintf(b, sizeof b, "It used about %.1f GB, all the handheld had, and was stopped.", gb);
+				body = b;
+				sign = 2; accent = 0xff6b6b;
+			}
+			else
+			{
+				snprintf(b, sizeof b, "%s was short of memory", game.c_str());
+				title = b;
+				body = "It slowed down while the memory ran out. A lighter preset in its sheet can help.";
+				sign = 3; accent = 0xffb020;
+			}
+			until = now + 10000;
+			return true;
+		}
+		return false;
+	}
+};
+
 struct FetchNotice
 {
 	std::string title, body;
@@ -1191,11 +1297,13 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	LowBattery low;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, now);	// (the jobs finished before: not news)
+	SystemNotice sysNotice;
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
 	be.overlay = [&](int screen)
 	{
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (screen == 0 && sysNotice.showing(now)) settings.banner(sysNotice.title, sysNotice.body, sysNotice.sign, sysNotice.accent);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
 	};
@@ -1248,6 +1356,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// after this command tells its outcome
 		else if (op == "filesdone") { for (int i = 0; i < 3000 && settings.filesWorking(); i++) usleep(10000); }
 		// fetchdone: banana-fetch's runner said a job finished (fetch.finished), as the device's loop hears of it
+		else if (op == "sysnotice") { if (sysNotice.check(o.data, settings.runPath(), now, true)) logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str()); else logf("notice: none"); }	// sysnotice: a rollback's or a PC game's memory, as the menu shows it
 		else if (op == "fetchdone") { if (fetchNotice.check(o.data, now)) { logf("notice: %s: %s", fetchNotice.title.c_str(), fetchNotice.body.c_str()); settings.offerSd2Roms(); } }
 		else if (op == "online") { cs >> lib.testOnline; be.invalidate(); }	// online <0|1>: Wi-Fi connected or not, from now on
 		else if (op == "battery")
@@ -1316,6 +1425,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			}
 			if (!uiButton(it->second, btn)) { logf("unknown button %s", b.c_str()); return 2; }
 			bool used = ui.press(btn);
+			const std::string rq = uiRequest(ui, settings, lib, "");
+			if (!rq.empty()) logf("press %s: %s", b.c_str(), rq.c_str());
 			recordView(ui, lib);
 			logf("press %s: %s, view %d sys %d game %d", b.c_str(), used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
 		}
@@ -1442,6 +1553,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			float k = o.h / 480.0f;
 			if (settings.isOpen() && scr == 1)
 			{
+				// (the frame the finger sees drawn first, as the device has it after every event: its chips are the
+				// touch targets, Settings::hitChip)
+				settings.update(now); settings.render();
 				settings.touch(x * k, y * k, true);
 				logf("touch %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
 				if (settings.takeSetupFinished()) logf("setup finished: the welcome");
@@ -1450,6 +1564,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			{
 				ui.touch(scr, x * k, y * k, true);
 				logf("touch %.0f %.0f: %s", x, y, ui.touch(scr, x * k, y * k, false) ? "used" : "unused");
+				const std::string rq = uiRequest(ui, settings, lib, "");
+				if (!rq.empty()) logf("touch %.0f %.0f: %s", x, y, rq.c_str());
 			}
 		}
 		else if (op == "gamepanel")
@@ -1703,11 +1819,20 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		}
 		else if (op == "swipe")
 		{
-			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel
+			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel (or
+			// the menu's, Settings closed)
 			float x1 = 0, y1 = 0, x2 = 0, y2 = 0;
 			cs >> x1 >> y1 >> x2 >> y2;
 			float k = o.h / 480.0f;
-			if (!settings.isOpen()) { logf("swipe: the settings aren't open"); return 2; }
+			if (!settings.isOpen())
+			{
+				// (the menu's bottom screen: a drag over its list, E3)
+				ui.touch(1, x1 * k, y1 * k, true);
+				const bool used = ui.touch(1, x2 * k, y2 * k, false);
+				logf("swipe %.0f %.0f -> %.0f %.0f: %s, view %d sys %d game %d", x1, y1, x2, y2, used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
+				continue;
+			}
+			settings.update(now); settings.render();
 			settings.touch(x1 * k, y1 * k, true);
 			logf("swipe %.0f %.0f -> %.0f %.0f: settings result %d", x1, y1, x2, y2, (int)settings.touch(x2 * k, y2 * k, false));
 		}
@@ -2871,6 +2996,7 @@ int main(int argc, char** argv)
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
+	SystemNotice sysNotice;	// (a rollback at this boot: said when the menu first looks, below)
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
 	// it would hold the sleep (bananad) and the queue until a reboot
@@ -2906,6 +3032,7 @@ int main(int argc, char** argv)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (sysNotice.showing(t)) settingsView.banner(sysNotice.title, sysNotice.body, sysNotice.sign, sysNotice.accent);
 		else if (osdUntil > t) settingsView.level(osdLabel, osdPercent);
 		else if (int k = looking())
 			settingsView.popup(k == 2 ? "Reading the second SD card" : "Looking for games",
@@ -3058,8 +3185,8 @@ int main(int argc, char** argv)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
 		{
-			bool lowWas = low.hide(nowMs()), bsWas = bsNotice.hide(nowMs()), fetchWas = fetchNotice.hide(nowMs());	// (all hidden, whichever showed)
-			if (lowWas || bsWas || fetchWas) dirty = true;
+			bool lowWas = low.hide(nowMs()), bsWas = bsNotice.hide(nowMs()), fetchWas = fetchNotice.hide(nowMs()), sysWas = sysNotice.hide(nowMs());	// (all hidden, whichever showed)
+			if (lowWas || bsWas || fetchWas || sysWas) dirty = true;
 		}
 		if ((ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) && resumeLater.until > 0)
 		{
@@ -3131,7 +3258,22 @@ int main(int argc, char** argv)
 		}
 		if (ev.type == InputEvent::TOUCH_DOWN) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touch(ev.screen, ev.x, ev.y, true); return; }
 		if (ev.type == InputEvent::TOUCH_MOVE) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touchMove(ev.screen, ev.x, ev.y); return; }
-		if (ev.type == InputEvent::TOUCH_UP) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touch(ev.screen, ev.x, ev.y, false); return; }
+		if (ev.type == InputEvent::TOUCH_UP)
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			dirty |= ui->touch(ev.screen, ev.x, ev.y, false);
+			// (a dock's shortcut: an app's page, Settings, the search: E15)
+			const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
+			if (!rq.empty())
+			{
+				logf("tap: %s", rq.c_str());
+				if (settingsView.isOpen()) recordEvent("settings", "open");
+				rep.key = Key::NONE;
+				sound.play("select");
+				dirty = true;
+			}
+			return;
+		}
 		if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; return; }
 		if (ev.type == InputEvent::PRESS && (ev.key == Key::A || ev.key == Key::X))
 		{
@@ -3162,6 +3304,9 @@ int main(int argc, char** argv)
 			dirty = true;
 			if (const char* s = soundOf(ev.key, before, ui->view())) sound.play(s);
 		}
+		// (a button the theme maps to an app's page, Settings, the search or the quick menu: E15)
+		const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
+		if (!rq.empty()) { logf("press: %s", rq.c_str()); rep.key = Key::NONE; sound.play("select"); dirty = true; return; }
 		if (fstat.on) logf("press %d: view %d sys %d game %d", (int)ev.key, (int)ui->view(), ui->systemIndex(), ui->gameIndex());
 		if (ev.key == Key::LEFT || ev.key == Key::RIGHT || ev.key == Key::UP || ev.key == Key::DOWN || ev.key == Key::L || ev.key == Key::R)
 		{
@@ -4004,6 +4149,7 @@ int main(int argc, char** argv)
 			}
 			else while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 			unlink("/run/banana/game.pid");
+			sysNotice.lookedAt = -1e9;	// (a PC game's memory verdict: looked at in the menu's next turn, not 5 s on)
 			// a screen a launcher darkened for the game (run-rocknix: "backlight off 1", its marker in /run/banana) and
 			// never lit again: the game was killed with its launcher (Quit game on one that ignores SIGTERM - Artemis),
 			// so the launcher's own "on" never ran and the bottom screen stayed black under the menu
@@ -4375,6 +4521,7 @@ int main(int argc, char** argv)
 			}
 		}
 		if (bsNotice.check(now)) { logf("notice: %s", bsNotice.title.c_str()); dirty = true; }
+		if (sysNotice.check(o.data, settingsView.runPath(), now)) { logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str()); recordEvent("notice", "%s", sysNotice.title.c_str()); dirty = true; }
 		if (fetchDone)
 		{
 			fetchDone = false;
@@ -4471,6 +4618,11 @@ int main(int argc, char** argv)
 		if (fetchNotice.showing(now))
 		{
 			int left = (int)(fetchNotice.until - now) + 1;
+			if (timeout < 0 || left < timeout) timeout = left;
+		}
+		if (sysNotice.showing(now))
+		{
+			int left = (int)(sysNotice.until - now) + 1;
 			if (timeout < 0 || left < timeout) timeout = left;
 		}
 		{

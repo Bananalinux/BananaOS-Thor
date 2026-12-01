@@ -485,7 +485,8 @@ namespace banana
 		Measures m;
 		if (rnds::themeFiles.panels != "material" || !shift.lay || shift.u1 <= 0) return m;
 		const float u = shift.u1;
-		m.rowY = (128 + 14) * u; m.rowH = 96 * u; m.rowPitch = 112 * u;
+		// (rows 112 px tall on a 128 pitch: every touch target on the Thor's bottom screen at least 112 x 112, E3)
+		m.rowY = (128 + 14) * u; m.rowH = 112 * u; m.rowPitch = 128 * u;
 		m.gridY = (128 + 14) * u; m.gridH = 320 * u; m.gridW = (604 - 2 * 24 * u) / 3; m.gridPX = m.gridW + 24 * u; m.gridPY = m.gridH + 24 * u;
 		return m;
 	}
@@ -514,9 +515,9 @@ namespace banana
 		SPal p = pal(light);
 		const float left = 18, right = 622;
 		// the icon's tile: raised, or the plate on the picked row
-		const float tile = px(64), tx = left + px(16), ty = y + (h - tile) / 2;
+		const float tile = px(72), tx = left + px(16), ty = y + (h - tile) / 2;
 		mpaint(on ? "iconOn" : "icon", tx, ty, tile, tile);
-		glyph(rowGlyph(it), 32, tx + px(16), ty + px(16), on ? mcol("plateSub") : mcol("iconInk"));
+		glyph(rowGlyph(it), 32, tx + px(20), ty + px(20), on ? mcol("plateSub") : mcol("iconInk"));
 		const float lx = tx + tile + px(24), z = px(34), tyText = y + (h - z * 1.2f) / 2;
 		const Color ink2 = mcol("ink2");
 		float vright = right - px(24);

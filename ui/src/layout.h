@@ -55,6 +55,7 @@ namespace banana
 		// the theme's "home": "tabs" on an AYN Thor: system tabs over the games, no home view (the library's Apps collection
 		// goes with it: Library::setTabsHome)
 		bool tabsHome() const;
+		std::string takeRequest() override { std::string r; r.swap(mRequest); return r; }
 
 		struct Node;
 		struct Impl;
@@ -67,6 +68,10 @@ namespace banana
 		bool mDown = false;
 		float downX = 0, downY = 0;
 		int downScreen = 0;
+		std::string mRequest;	// (takeRequest's)
+		// an action the host does (open:<id>, settings, search, quick; a tap's start and select are settings and search):
+		// kept for takeRequest, true; false for any other
+		bool request(const std::string& act);
 		std::function<void()> mQueued, mFinished;
 		std::function<void(const std::string&)> mLog;
 		std::vector<std::string> mErrors;

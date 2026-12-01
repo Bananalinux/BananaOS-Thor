@@ -263,6 +263,25 @@
     },
     // ---- the dock: a rail across the bottom screen's foot, the actions as touch targets (least important left, the
     // primary at the right edge)
+    // ---- the dock's app shortcuts (E15): Settings first, then the apps on the shelf ("apps": Files, Bshare, PC games, the
+    // Store, the browser where installed), each its pixel icon 64 dp on a capsule in a 112 dp target; as many as fit in
+    // `room` (dp), the rest left out. A tap opens the app as A on its home tile does; Start still opens Settings
+    "dockapp": {
+      "type": "group", "w": "=112 * p", "h": "=112 * p", "with": { "icon": "" },
+      "children": [
+        { "type": "rect", "x": "=8 * p", "y": "=8 * p", "w": "=96 * p", "h": "=96 * p", "radius": "=28 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
+        { "type": "image", "src": "=either(icon, item.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "anchor": "center", "w": "=64 * p", "h": "=64 * p" }
+      ]
+    },
+    "dockapps": {
+      "type": "group", "layout": "row", "gap": "=4 * p", "h": "=112 * p", "with": { "gear": 1 },
+      "children": [
+        { "use": "dockapp", "onTap": "settings", "visible": "=gear && room >= 112", "with": { "icon": "peel/gear-64.png" } },
+        { "type": "list", "source": "apps", "ids": "files,bshare,pc,rocknixdsstore,browser", "direction": "row", "scrollMode": "none",
+          "w": "=max(0, room - gear * 116) * p", "h": "=112 * p", "itemW": "=112 * p", "itemH": "=112 * p", "stepX": "=116 * p",
+          "item": { "use": "dockapp", "visible": "=(i + 1 + gear) * 116 - 4 <= room" } }
+      ]
+    },
     "dockrail": { "type": "rect", "x": "=16 * p", "y": "=920 * p", "w": "=(DW - 32) * p", "h": "=144 * p", "radius": "=36 * p", "fill": "=alpha(s1, 0.9)",
                   "border": "=2 * p", "borderColor": "=hair" }
   },
@@ -319,8 +338,9 @@
         ] },
         { "use": "dockrail" },
         { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [
-          { "use": "dockbtn", "onTap": "start", "with": { "k": "Start", "label": "Settings", "prim": 0 } },
           { "use": "dockbtn", "onTap": "select", "with": { "k": "Select", "icon": "peel/search-64.png", "prim": 0 } } ] },
+        // (the shortcuts between the actions: the room the actions leave, their widths as drawn at the Thor's sizes)
+        { "use": "dockapps", "x": "=256 * p", "y": "=936 * p", "with": { "room": "=DW - 256 - 12 - (sys.hasResume ? 460 : 214) - 32" } },
         { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=32 * p", "y": "=936 * p", "children": [
           { "use": "dockbtn", "onTap": "x", "visible": "=sys.hasResume", "with": { "k": "X", "label": "Resume", "prim": 0 } },
           { "use": "dockbtn", "onTap": "a", "with": { "k": "A", "label": "Open", "prim": 1 } } ] }
@@ -433,8 +453,10 @@
         { "use": "dockrail" },
         { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [
           { "use": "dockbtn", "onTap": "b", "with": { "k": "B", "label": "Back", "prim": 0 } },
-          { "use": "dockbtn", "onTap": "l", "with": { "k": "L", "icon": "thor-oled/chevL-48.png", "prim": 0 } },
-          { "use": "dockbtn", "onTap": "r", "with": { "k": "R", "icon": "thor-oled/chevR-48.png", "prim": 0 } } ] },
+          { "use": "dockbtn", "onTap": "l", "with": { "k": "L", "prim": 0 } },
+          { "use": "dockbtn", "onTap": "r", "with": { "k": "R", "prim": 0 } } ] },
+        // (no Settings in the library's: Start is there, and the room is Files')
+        { "use": "dockapps", "x": "=500 * p", "y": "=936 * p", "with": { "gear": 0, "room": "=DW - 500 - 12 - (empty ? 0 : 506) - 32" } },
         { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=32 * p", "y": "=936 * p", "visible": "=!empty", "children": [
           { "use": "dockbtn", "onTap": "y", "with": { "k": "Y", "icon": "thor-oled/heart-32.png", "prim": "=game.fav ? 2 : 0" } },
           { "use": "dockbtn", "onTap": "x", "with": { "k": "X", "icon": "thor-oled/ui/sliders-32.png", "prim": 0 } },

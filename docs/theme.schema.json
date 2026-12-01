@@ -307,7 +307,7 @@
           "items": { "$ref": "#/$defs/state" }
         },
         "smooth": { "$ref": "#/$defs/smooth" },
-        "onTap": { "$ref": "#/$defs/prop", "description": "A button the element acts as when tapped: \"a\", \"b\", \"left\", ..." },
+        "onTap": { "$ref": "#/$defs/prop", "description": "A button the element acts as when tapped: \"a\", \"b\", \"left\", ... (\"start\" opens Settings, \"select\" the search); or what the host does: \"open:<system id>\" (that system's page or shelf, as A on its home tile), \"settings\", \"search\", \"quick\"." },
         "tap": { "$ref": "#/$defs/prop", "description": "Alias of \"onTap\"." },
         "use": { "type": "string", "description": "Instantiate a component from \"components\"." },
         "with": {
@@ -409,7 +409,7 @@
         "source": {
           "description": "A list's data.",
           "anyOf": [
-            { "enum": ["systems", "games", "hints", "range", "tabs"], "description": "\"tabs\": the systems with a tab on the AYN Thor's tabs home (\"home\": \"tabs\"), in order; item.* is a system's fields. Empty elsewhere." },
+            { "enum": ["systems", "games", "hints", "range", "tabs", "apps"], "description": "\"tabs\": the systems with a tab on the AYN Thor's tabs home (\"home\": \"tabs\"), in order; item.* is a system's fields. Empty elsewhere. \"apps\": the shelf's systems named in \"ids\", in that order, those not on the shelf left out (a dock's shortcuts); item.* is a system's fields, and a tap opens it as A on its home tile." },
             { "type": "string", "pattern": "^\\s*(=|\\{)", "description": "An =expression or {template} that yields one of the values above." }
           ]
         },
@@ -436,6 +436,7 @@
         "flow": { "$ref": "#/$defs/prop", "description": "true: each item is as wide (row) or high (column) as its own content (hint chips)." },
         "range": { "$ref": "#/$defs/prop", "description": "A free list draws this far from the selection (default 8)." },
         "count": { "$ref": "#/$defs/prop", "description": "The number of items of a \"range\" list." },
+        "ids": { "$ref": "#/$defs/prop", "description": "An \"apps\" list's systems: their ids, comma-separated, in order (default \"files,rocknixdsstore,bshare,pc,browser\")." },
         "selectedOnTop": { "$ref": "#/$defs/prop", "description": "true (default): the selected item is drawn last, over its neighbours." }
       }
     },

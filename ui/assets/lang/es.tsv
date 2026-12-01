@@ -2534,3 +2534,9 @@ menu		Games you play show up here	Aquí aparecen los juegos a los que juegas
 menu		Apps from the Store show up here	Aquí aparecen las apps de la Tienda
 settings		Quick menu	Menú rápido
 settings		Hold: Menu	Mantén: menú
+settings		The update didn't start	La actualización no arrancó
+settings		Banana %s didn't start, so the handheld went back to %s.	Banana %s no arrancó, así que la consola volvió a la %s.
+settings		%s ran out of memory	%s se quedó sin memoria
+settings		It used about %.1f GB, all the handheld had, and was stopped.	Usó unos %.1f GB, toda la que tenía la consola, y se detuvo.
+settings		%s was short of memory	%s iba justo de memoria
+settings		It slowed down while the memory ran out. A lighter preset in its sheet can help.	Se ralentizó mientras se acababa la memoria. Un ajuste más ligero en su ficha puede ayudar.

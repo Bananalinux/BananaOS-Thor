@@ -127,6 +127,9 @@ get) get "${2:-0}" ;;
 set)
     case "$3" in ''|*[!0-9]*) echo "backlight: not a level: $3" >&2; exit 2 ;; esac
     v=$3; [ $v -gt 1000 ] && v=1000
+    # (never 0 by a level: 1% at least - a screen goes dark only by "off", which marks it and is undone at the game's
+    # end; a 0 from a slider, a script or a glitch left the screen dark with no way back. The owner, 2026-12-01)
+    [ $v -lt 10 ] && v=10
     # (the owner's own choice takes the screen back from every level pushed over it: a later pop doesn't jump back
     # to a pushed level, and the two never fight)
     if [ -s "$STACK" ]; then

@@ -38,6 +38,10 @@ run pop saver; check "$(lv)" "700 400" "popped: the owner's"
 rm -f "$T/data/backlight"; echo 650 > "$T/sys/class/backlight/ae96000.dsi.0/brightness"; echo 450 > "$T/sys/class/backlight/ae94000.dsi.0/brightness"
 run push saver 100 100; run pop saver; check "$(lv)" "650 450" "with nothing kept: the screens' own levels back"
 run push 'a b' 1 1 2>/dev/null; check "$?" 2 "a name with a space refused"
+# never 0 by a level (the owner, 2026-12-01): "set" with 0 or 5 thousandths gives 1 %; only "off" darkens a screen
+run set 1 0; check "$(cat "$T/sys/class/backlight/ae94000.dsi.0/brightness")" 10 "set 0: 1 %, not dark"
+run set 1 5; check "$(cat "$T/sys/class/backlight/ae94000.dsi.0/brightness")" 10 "set 5: 1 %"
+run set 1 400
 run push x 5x 1 2>/dev/null; check "$?" 2 "a level that isn't one refused"
 # the owner's own change while a level is pushed (Settings' slider during the battery saver): shown at once and
 # the screen taken back from the push, so its pop doesn't jump; the other screen still the pushed one's

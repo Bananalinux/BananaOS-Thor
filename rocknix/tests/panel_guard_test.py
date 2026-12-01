@@ -13,7 +13,8 @@ os.chmod(T + "/bin/swaymsg", 0o755)
 os.environ["PATH"] = T + "/bin:" + os.environ.get("PATH", "")
 rt = T + "/runtime"; os.makedirs(rt)
 open(rt + "/wayland-1", "w").close(); open(rt + "/sway-ipc.0.sock", "w").close()
-os.environ.update(PANEL_GUARD_RUNTIME=rt, PANEL_GUARD_GAME_PID=T + "/game.pid", PANEL_GUARD_LOG=T + "/log")
+os.makedirs(T + "/run")
+os.environ.update(PANEL_GUARD_RUNTIME=rt, PANEL_GUARD_GAME_PID=T + "/game.pid", PANEL_GUARD_LOG=T + "/log", PANEL_GUARD_RUN=T + "/run", PANEL_GUARD_GAMES="")
 
 spec = importlib.util.spec_from_file_location("pg", GUARD)
 pg = importlib.util.module_from_spec(spec); spec.loader.exec_module(pg)
@@ -70,6 +71,30 @@ for i in range(200): pg.log("line %d with some words" % i)
 if os.path.getsize(T + "/log") > 1100: bad("log grew to %d" % os.path.getsize(T + "/log"))
 if not os.path.exists(T + "/log.1"): bad("no log.1 kept")
 
+# the bottom panel's floor: a 0 nothing keeps dark comes back after FLOOR_AFTER s; the hook's mark with a game running,
+# or the guard's own dim, keeps it dark (the owner, 2026-12-01: "never reach 0% by accident or by glitch")
+blp = T + "/bl"; os.makedirs(blp)
+def blset(v): open(blp + "/brightness", "w").write(str(v))
+open(blp + "/max_brightness", "w").write("2730")
+class FakePanel: name, bl, saved = "DSI-1", blp, None
+fp = FakePanel(); fl = pg.Floor(fp)
+blset(1500); fl.check(100.0)
+blset(0); fl.check(101.0); fl.check(102.0)
+if pg.rd(blp + "/brightness") != 0: bad("floor: put back before FLOOR_AFTER")
+fl.check(104.5)
+if pg.rd(blp + "/brightness") != 1500: bad("floor: a 0 with no game and no mark not put back to the last level (%s)" % pg.rd(blp + "/brightness"))
+# the hook's mark with a game running (game.pid alive: this test's own pid): left dark
+open(T + "/run/backlight-off-1", "w").write("500\n"); open(T + "/game.pid", "w").write(str(os.getpid()))
+blset(0); fl.check(110.0); fl.check(120.0)
+if pg.rd(blp + "/brightness") != 0: bad("floor: a game's dark bottom screen lit")
+# the game gone, the mark left behind: back to the mark's level (500/1000 of 2730), the mark removed
+os.unlink(T + "/game.pid"); fl.check(130.0); fl.check(134.0)
+if pg.rd(blp + "/brightness") != 1365: bad("floor: a mark left without a game not undone to its level (%s)" % pg.rd(blp + "/brightness"))
+if os.path.exists(T + "/run/backlight-off-1"): bad("floor: the stale mark left")
+# the guard's own dim: left dark
+fp.saved = 1200; blset(0); fl.check(140.0); fl.check(150.0)
+if pg.rd(blp + "/brightness") != 0: bad("floor: the guard's own still-picture dim undone")
+fp.saved = None
 # its loop never asks sway for the tree (sway 1.11 keeps ~90 KB of each reply: every 15 s it grew for good, 2026-12-01)
 _src = open(pg.__file__).read()
 if [l for l in _src.splitlines() if "top_is_menu()" in l and not l.lstrip().startswith(("def ", "#"))]:

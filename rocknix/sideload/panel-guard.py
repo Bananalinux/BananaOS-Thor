@@ -119,6 +119,61 @@ class Panel:
 
 panels = {n: Panel(n) for n in ("DSI-1", "DSI-2")}
 
+# The bottom panel's floor (the owner, 2026-12-01: "the screen brightness can never reach 0% by accident or by
+# glitch"): its backlight at 0 is right only while this guard dimmed it, or while a game runs that the game hook
+# darkened it for (its mark, RUN/backlight-off-1, holding the level before). Any other 0 - a launcher that ended without
+# its hook, a crash, a stalled game, a script's mistake - is undone after FLOOR_AFTER s: the level the hook kept, else
+# the last one seen, else 30 %; a mark left with no game is removed with it. The top panel is never written (above).
+RUN = os.environ.get("PANEL_GUARD_RUN", "/run/banana")
+FLOOR_AFTER = float(os.environ.get("PANEL_GUARD_FLOOR_AFTER", "3"))
+GAMES = tuple(os.environ["PANEL_GUARD_GAMES"].split()) if "PANEL_GUARD_GAMES" in os.environ else (
+    "retroarch", "retroarch32", "bananads", "drastic", "azahar", "melonDS", "PPSSPPSDL", "duckstation-qt", "dolphin-emu",
+    "flycast", "mupen64plus", "yabasanshiro", "steam", "box64", "wine", "wine64", "FEXInterpreter", "pokedaisy-linux")	# (PANEL_GUARD_GAMES: the tests')
+
+def game_running():
+    try:
+        pid = int(open(GAME_PID).read().split()[0])
+        if os.path.exists("/proc/%d" % pid): return True
+    except (OSError, ValueError, IndexError): pass
+    for g in GAMES:
+        if subprocess.run(["pidof", g], stdout=subprocess.DEVNULL).returncode == 0: return True
+    return False
+
+class Floor:
+    def __init__(self, panel):
+        self.p, self.zero_since, self.good = panel, None, None
+    def check(self, now):
+        bl = self.p.bl
+        if not bl: return
+        cur = rd(bl + "/brightness")
+        if cur is None: return
+        if cur > 0:
+            self.good, self.zero_since = cur, None
+            return
+        if self.p.saved is not None: self.zero_since = None; return	# (ours: input or a change brings it back)
+        mark = RUN + "/backlight-off-1"
+        if os.path.exists(mark) and game_running(): self.zero_since = None; return
+        if self.zero_since is None: self.zero_since = now; return
+        if now - self.zero_since < FLOOR_AFTER: return
+        level = None
+        try:
+            kept = int(open(mark).read().split()[0])	# (the hook's: thousandths of the panel's max)
+            mx = rd(bl + "/max_brightness")
+            if kept > 0 and mx: level = max(1, (mx * kept + 500) // 1000)
+        except (OSError, ValueError, IndexError): pass
+        if not level: level = self.good
+        if not level:
+            mx = rd(bl + "/max_brightness") or 255
+            level = max(1, mx * 30 // 100)
+        if wr(bl + "/brightness", level):
+            log("%s: backlight was 0 for %.0fs with nothing keeping it dark (game %s, hook mark %s): back to %d" %
+                (self.p.name, now - self.zero_since, "running" if game_running() else "none", "kept" if os.path.exists(mark) else "none", level))
+            try: os.unlink(mark)
+            except OSError: pass
+        self.zero_since = None
+
+floor = Floor(panels["DSI-1"])
+
 def restore_all(*_):
     for p in panels.values(): p.wake("panel-guard stopped")
     sys.exit(0)
@@ -157,6 +212,7 @@ def main():
     fds = open_inputs()
     last_input = time.monotonic()
     next_sample = 0.0
+    next_floor = 0.0
     next_rescan = time.monotonic() + 30
     while True:
         r, _, _ = select.select(list(fds), [], [], 1.0)
@@ -179,6 +235,9 @@ def main():
                     try: fds[os.open(e, os.O_RDONLY | os.O_NONBLOCK)] = e
                     except OSError: pass
             next_rescan = now + 30
+        if now >= next_floor:
+            next_floor = now + 2
+            floor.check(now)
         if now < next_sample: continue
         next_sample = now + SAMPLE
         sample_once(panels, now, last_input)

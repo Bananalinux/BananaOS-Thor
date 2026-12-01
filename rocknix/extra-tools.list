@@ -18,3 +18,5 @@ banana-qr
 # (the Artemis tab: BananaOS' own Artemis fork, rocknix/artemis)
 run-artemis
 artemis-tool
+# (WoW Forever: its launcher, run by run-pc for a "launcher = wow" entry; docs/cloud/05)
+run-wow

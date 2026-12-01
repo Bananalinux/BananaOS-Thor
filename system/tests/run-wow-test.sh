@@ -1,0 +1,183 @@
+#!/bin/sh
+# WoW Forever's launcher (usr/libexec/banana/run-wow) and pc-games' arm64 mode, against stand-ins: a fake aarch64 Wine
+# tree laid out as GE-Proton's files/ (bin/wine, lib/wine/dxvk/aarch64-windows), a fake client folder with an empty
+# _forever_/Wow-ARM64.exe, a made-up Config.wtf. No Blizzard file, no real Wine, no Box64.
+#   - scan makes the WoW entry (arch = arm64, launcher = wow, mem = tight); run-pc hands it to run-wow;
+#   - the arm64 mode runs the aarch64 tree's wine directly (Box64 never called), in prefix-arm64, with aarch64 DXVK in
+#     system32, d3d11,dxgi=n,b, and its environment; the Wine path is a setting (the entry, BANANA_PC_ARM64_WINE,
+#     /data/pc/arm64-wine, the patched tree in the runtime, GE-Proton's under Steam);
+#   - Steam's gamescope running: refused;
+#   - Config.wtf: the Thor's keys forced, every other line as it was (CRLF kept), none copied from elsewhere;
+#   - the space guard: not started under the threshold, stopped cleanly (taskkill, then wineserver -k) when it falls
+#     under it while playing; the sign-in and companion hooks called.
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+B=$HERE/rootfs/usr/libexec/banana
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+fail=0
+bad() { echo "FAIL run-wow: $*"; fail=1; }
+[ -f "$B/run-wow" ] || { echo "FAIL run-wow: no usr/libexec/banana/run-wow"; exit 1; }
+
+# ---- the stand-ins ----
+GE=$T/steam/compatibilitytools.d/GE-Proton11-12-aarch64/files
+mkdir -p "$GE/bin" "$GE/lib/wine/dxvk/aarch64-windows" "$T/lib" "$T/bin" "$T/proc" "$T/pc" "$T/mnt" "$T/data"
+for d in d3d11 dxgi; do echo "arm64 $d" > "$GE/lib/wine/dxvk/aarch64-windows/$d.dll"; done
+# wine: its words and environment written down; wineboot makes the prefix; the client waits until "taskkill" (or
+# exits 3 at once with BANANA_T_QUICK); taskkill marks it stopped
+cat > "$GE/bin/wine" <<EOF
+#!/bin/sh
+echo "wine \$0 \$* [WINEPREFIX=\$WINEPREFIX] [OV=\$WINEDLLOVERRIDES] [\$WINEESYNC \$WINEFSYNC \$TU_DEBUG \$MESA_VK_WSI_PRESENT_MODE] [ICD=\${VK_ICD_FILENAMES-}] [DISPLAY=\${DISPLAY-}]" >> "$T/log"
+case "\$*" in
+*wineboot*) mkdir -p "\$WINEPREFIX/drive_c/windows/system32" "\$WINEPREFIX/dosdevices"; : > "\$WINEPREFIX/system.reg" ;;
+*taskkill*) : > "$T/stopped" ;;
+*Wow-ARM64.exe*) [ -n "\$BANANA_T_QUICK" ] && exit 3; i=0; while [ ! -e "$T/stopped" ] && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i+1)); done; exit 0 ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho "wineserver $0 $*" >> "%s/log"\n' "$T" > "$GE/bin/wineserver"
+printf '#!/bin/sh\necho "BOX64 $*" >> "%s/log"\n' "$T" > "$T/box64"
+printf '#!/bin/sh\necho "notify $*" >> "%s/log"\n' "$T" > "$T/lib/notify"
+# pc-memory: only its "env" asked here (what the mode is)
+printf '#!/bin/sh\necho "pc-memory $1 $2" >> "%s/log"\n[ "$1" = exec-ksm ] && { shift; exec "$@"; }\nexit 0\n' "$T" > "$T/lib/pc-memory"
+# the hooks of guides 02 (sign-in: start prints the folder to run the client from) and 01 (the companion)
+cat > "$T/lib/wow-signin" <<EOF
+#!/bin/sh
+echo "signin \$*" >> "$T/log"
+[ "\$1" = start ] && [ -n "\$BANANA_T_SHADOW" ] && { mkdir -p "\$BANANA_T_SHADOW"; : > "\$BANANA_T_SHADOW/Wow-ARM64.exe"; echo "\$BANANA_T_SHADOW"; }
+exit 0
+EOF
+printf '#!/bin/sh\necho "companion $*" >> "%s/log"\ntrap "echo companion-stopped >> %s/log; exit 0" TERM\nwhile :; do sleep 0.1; done\n' "$T" "$T" > "$T/lib/wow-companion"
+printf '#!/bin/sh\necho "swaymsg $*" >> "%s/log"\n' "$T" > "$T/bin/swaymsg"
+chmod +x "$GE/bin/"* "$T/box64" "$T/lib/"* "$T/bin/swaymsg"
+cp "$B/pc-games" "$T/lib/pc-games"; [ -f "$B/run-wow" ] && cp "$B/run-wow" "$T/lib/run-wow"; chmod +x "$T/lib/"*
+printf 'MemTotal:       7680000 kB\n' > "$T/proc/meminfo"
+
+ROMS=$T/roms
+mkdir -p "$ROMS/World of Warcraft/_forever_/WTF" "$ROMS/World of Warcraft/_forever_/x64"
+: > "$ROMS/World of Warcraft/_forever_/Wow-ARM64.exe"; head -c 9000 /dev/zero > "$ROMS/World of Warcraft/_forever_/x64/Wow.exe"
+export BANANA_PC="$T/pc" BANANA_PC_MNT="$T/mnt" BANANA_PC_ROMS="$ROMS" BANANA_PC_NOMOUNT=1 BANANA_BOX64="$T/box64" \
+    BANANA_DATA="$T/data" BANANA_PC_NOART=1 BANANA_PC_X11= BANANA_PROC="$T/proc" BANANA_PC_MEMORY="$T/lib/pc-memory" \
+    BANANA_LIBEXEC="$T/lib" BANANA_RUN="$T/run" BANANA_HW_CONF=/nonexistent BANANA_STEAM_HOME="$T/steam" \
+    BANANA_WOW_POLL=1 BANANA_WOW_STOP_WAIT=3
+P="$T/lib/pc-games"
+W="$ROMS/World of Warcraft.pc"
+
+# ---- scan: the WoW entry ----
+sh "$P" scan
+grep -qx 'exe = World of Warcraft/_forever_/Wow-ARM64.exe' "$W" 2>/dev/null && grep -qx 'arch = arm64' "$W" &&
+    grep -qx 'launcher = wow' "$W" && grep -qx 'mem = tight' "$W" || bad "scan's WoW entry: $(tr '\n' '|' < "$W" 2>/dev/null)"
+sh "$P" set "$W" arch arm64 || bad "arch isn't a setting"
+
+# ---- the arm64 mode: GE-Proton's aarch64 tree found under Steam (the default), no Box64 ----
+: > "$T/log"
+BANANA_T_QUICK=1 sh "$P" run "$W" > "$T/out" 2>&1; rc=$?
+[ $rc = 3 ] || bad "arm64 run: the client's exit status was $rc ($(cat "$T/out"))"
+grep -q BOX64 "$T/log" && bad "arm64 run: Box64 was called: $(grep BOX64 "$T/log")"
+grep -q "^wine $GE/bin/wine .*wineboot" "$T/log" || bad "arm64 run: the prefix not made with the aarch64 tree's wine: $(cat "$T/log")"
+L=$(grep 'Wow-ARM64.exe' "$T/log" | head -n 1)
+case $L in "wine $GE/bin/wine $ROMS/World of Warcraft/_forever_/Wow-ARM64.exe "*) ;; *) bad "arm64 run: not the GE tree's wine: $L" ;; esac
+case $L in *"[WINEPREFIX=$T/mnt/prefix-arm64]"*) ;; *) bad "arm64 run: not prefix-arm64: $L" ;; esac
+case $L in *"d3d11,dxgi=n,b"*) ;; *) bad "arm64 run: no d3d11,dxgi=n,b override: $L" ;; esac
+case $L in *"[0 0 noconform mailbox]"*) ;; *) bad "arm64 run: the environment: $L" ;; esac
+case $L in *"[ICD=]"*) ;; *) bad "arm64 run: VK_ICD_FILENAMES set without a setting: $L" ;; esac
+[ "$(cat "$T/mnt/prefix-arm64/drive_c/windows/system32/d3d11.dll" 2>/dev/null)" = "arm64 d3d11" ] &&
+    [ "$(cat "$T/mnt/prefix-arm64/drive_c/windows/system32/dxgi.dll" 2>/dev/null)" = "arm64 dxgi" ] || bad "aarch64 DXVK not in prefix-arm64's system32"
+[ -e "$T/mnt/prefix" ] && bad "the arm64 run touched the x86-64 prefix"
+grep -q 'winebus /v Enable SDL' "$T/log" || bad "arm64 prefix: the pads not turned to SDL"
+grep -q "pc-memory env tight" "$T/log" || bad "arm64 run: the memory mode isn't tight: $(grep pc-memory "$T/log")"
+# a newer Turnip for WoW alone (the entry's "icd")
+printf '{}\n' > "$T/icd.json"; sh "$P" set "$W" icd "$T/icd.json"; : > "$T/log"
+BANANA_T_QUICK=1 sh "$P" run "$W" >/dev/null 2>&1
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "\[ICD=$T/icd.json\]" || bad "the entry's icd not used: $(grep Wow "$T/log")"
+sh "$P" set "$W" icd
+# X11 through Xwayland, as the other PC games
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$T/X0"
+: > "$T/log"; BANANA_T_QUICK=1 BANANA_PC_X11="$T/X0" WAYLAND_DISPLAY=wayland-1 sh "$P" run "$W" >/dev/null 2>&1
+grep 'Wow-ARM64.exe' "$T/log" | grep -q '\[DISPLAY=:0\]' || bad "arm64 run: not on X11: $(grep Wow "$T/log")"
+
+# ---- the Wine path is a setting: the patched tree (guide 00) in the runtime wins over GE's; the file; the entry ----
+PT=$T/mnt/wine-arm64; mkdir -p "$PT/bin"; cp "$GE/bin/wine" "$GE/bin/wineserver" "$PT/bin/"
+: > "$T/log"; BANANA_T_QUICK=1 sh "$P" run "$W" >/dev/null 2>&1
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $PT/bin/wine " || bad "the patched tree in the runtime not taken: $(grep Wow "$T/log")"
+# (its DXVK still GE's: the patched tree has none of its own)
+[ "$(cat "$T/mnt/prefix-arm64/drive_c/windows/system32/d3d11.dll")" = "arm64 d3d11" ] || bad "no DXVK with the patched tree"
+OT=$T/other; mkdir -p "$OT/bin" "$OT/lib/wine/dxvk/aarch64-windows"; cp "$GE/bin/wine" "$GE/bin/wineserver" "$OT/bin/"
+echo "newer d3d11" > "$OT/lib/wine/dxvk/aarch64-windows/d3d11.dll"; echo "$OT" > "$T/pc/arm64-wine"
+: > "$T/log"; BANANA_T_QUICK=1 sh "$P" run "$W" >/dev/null 2>&1
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $OT/bin/wine " || bad "/data/pc/arm64-wine not taken: $(grep Wow "$T/log")"
+[ "$(cat "$T/mnt/prefix-arm64/drive_c/windows/system32/d3d11.dll")" = "newer d3d11" ] || bad "the tree's own DXVK not put in system32"
+: > "$T/log"; BANANA_T_QUICK=1 BANANA_PC_ARM64_WINE="$GE" sh "$P" run "$W" >/dev/null 2>&1
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $GE/bin/wine " || bad "BANANA_PC_ARM64_WINE not taken"
+sh "$P" set "$W" wine "$PT"; : > "$T/log"; BANANA_T_QUICK=1 BANANA_PC_ARM64_WINE="$GE" sh "$P" run "$W" >/dev/null 2>&1
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine $PT/bin/wine " || bad "the entry's own wine not taken"
+sh "$P" set "$W" wine; rm -f "$T/pc/arm64-wine"; rm -rf "$PT"
+# no aarch64 Wine at all: said, not Box64's Wine tried
+: > "$T/log"; BANANA_T_QUICK=1 BANANA_STEAM_HOME="$T/none" sh "$P" run "$W" > "$T/out" 2>&1 && bad "ran with no aarch64 Wine"
+grep -q 'aarch64 Wine' "$T/out" || bad "no aarch64 Wine: the message: $(cat "$T/out")"
+grep -q 'BOX64' "$T/log" && bad "no aarch64 Wine: Box64 tried"
+
+# ---- Steam's gamescope running: refused ----
+mkdir -p "$T/proc/4242"; echo gamescope-wl > "$T/proc/4242/comm"; : > "$T/log"
+BANANA_T_QUICK=1 sh "$P" run "$W" > "$T/out" 2>&1 && bad "ran beside Steam's gamescope"
+grep -q 'Wow-ARM64' "$T/log" && bad "the client started beside gamescope"
+grep -qi 'steam' "$T/out" || bad "gamescope: no word of it: $(cat "$T/out")"
+rm -rf "$T/proc/4242"
+
+# ---- Config.wtf: the Thor's keys forced, the rest as it was ----
+C="$ROMS/World of Warcraft/_forever_/WTF/Config.wtf"
+CR=$(printf '\r')
+printf 'SET locale "enUS"\r\nSET gxApi "D3D12"\r\nSET hdrEnabled "1"\r\nSET gxMaximize "0"\r\nSET gxWindowedResolution "3840x2160"\r\nSET portal "eu"\r\nset GXAPI "D3D12"\r\nSET worldBaseMip "0"\r\n' > "$C"
+cp "$C" "$T/orig.wtf"
+printf '#!/bin/sh\necho "pc-games $*" >> "%s/log"\nexit 0\n' "$T" > "$T/fakepc"; chmod +x "$T/fakepc"
+: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 || bad "run-wow failed: $(cat "$T/out")"
+for kv in 'gxApi "D3D11"' 'gxMaximize "1"' 'gxWindowedResolution "1920x1080"' 'gxFullscreenResolution "1920x1080"' \
+          'GamePadEnable "1"' 'InputDeviceInterfaceStyle "1"' 'worldBaseMip "2"' 'graphicsTextureResolution "0"' 'componentTextureLevel "1"'; do
+    [ "$(grep -ci "^SET ${kv%% *} " "$C")" = 1 ] && grep -q "^SET $kv$CR\$" "$C" || bad "Config.wtf: $kv not forced once: $(tr '\r\n' '~|' < "$C")"
+done
+for l in 'SET locale "enUS"' 'SET hdrEnabled "1"' 'SET portal "eu"'; do grep -qx "$l$CR" "$C" || bad "Config.wtf: \"$l\" changed or lost"; done
+# (nothing but the forced keys differs, in the original order)
+[ "$(grep -viE '^set (gxApi|gxMaximize|gxWindowedResolution|gxFullscreenResolution|GamePadEnable|InputDeviceInterfaceStyle|worldBaseMip|graphicsTextureResolution|componentTextureLevel) ' "$C")" = \
+  "$(grep -viE '^set (gxApi|gxMaximize|gxWindowedResolution|gxFullscreenResolution|GamePadEnable|InputDeviceInterfaceStyle|worldBaseMip|graphicsTextureResolution|componentTextureLevel) ' "$T/orig.wtf")" ] ||
+    bad "Config.wtf: other lines changed"
+grep -q "^pc-games run $W $ROMS/World of Warcraft/_forever_/Wow-ARM64.exe -d3d11$" "$T/log" || bad "run-wow: the client not started with -d3d11: $(cat "$T/log")"
+# no Config.wtf yet: one with the forced keys alone
+rm -rf "$ROMS/World of Warcraft/_forever_/WTF"
+BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
+[ "$(grep -c . "$C" 2>/dev/null)" = 9 ] && grep -qx 'SET gxApi "D3D11"' "$C" || bad "a new Config.wtf: $(tr '\n' '|' < "$C" 2>/dev/null)"
+# extra keys the owner adds (/data/pc/wow-cvars: a client knob for its background download, once one is known)
+printf 'someKnob 0\n# a note\n' > "$T/pc/wow-cvars"
+BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
+grep -qx 'SET someKnob "0"' "$C" || bad "wow-cvars' keys not forced: $(tr '\n' '|' < "$C")"
+rm -f "$T/pc/wow-cvars"
+# the window on the top output, full screen (sway's rule for its X11 class)
+: > "$T/log"; PATH="$T/bin:$PATH" BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
+grep -q '^swaymsg for_window \[class=.*[Ww]ow.*\] move window to output DSI-2, fullscreen enable' "$T/log" || bad "no sway rule for the client's window: $(grep swaymsg "$T/log")"
+
+# ---- the space guard ----
+: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=5000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "started with 5 GB free"
+grep -q '^pc-games run' "$T/log" && bad "the client started under the threshold"
+grep -q '^notify ' "$T/log" || bad "under the threshold: no notice"
+: > "$T/log"; BANANA_WOW_MIN_FREE_GB=4 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=5000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1 || bad "the threshold isn't a setting"
+# falling under it while playing: stopped through Wine (taskkill), the hooks called around the run
+echo 50000 > "$T/free"; rm -f "$T/stopped"; : > "$T/log"
+( sleep 2; echo 3000 > "$T/free" ) &
+BANANA_WOW_FREE_FILE="$T/free" BANANA_T_SHADOW="$T/shadow" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1; rc=$?
+wait
+grep -q 'taskkill.*Wow-ARM64.exe' "$T/log" || bad "space guard: the client not asked to close: $(cat "$T/log")"
+grep -q "^notify .*" "$T/log" || bad "space guard: no notice"
+grep -q "^signin start $ROMS/World of Warcraft/_forever_$" "$T/log" && grep -q "^signin stop $ROMS/World of Warcraft/_forever_$" "$T/log" || bad "the sign-in hook: $(grep signin "$T/log")"
+grep 'Wow-ARM64.exe' "$T/log" | grep -v taskkill | grep -q "^wine [^ ]* $T/shadow/Wow-ARM64.exe -d3d11 " || bad "not run from the sign-in hook's folder: $(grep Wow "$T/log")"
+grep -q "^companion $ROMS/World of Warcraft/_forever_$" "$T/log" && grep -q '^companion-stopped' "$T/log" || bad "the companion hook: $(grep companion "$T/log")"
+[ $rc != 0 ] || bad "space guard: run-wow said all was well"
+
+# ---- run-pc: the WoW entry goes through run-wow ----
+mkdir -p "$T/lx"; printf '#!/bin/sh\necho "lx $(basename "$0") $*" >> "%s/log"\nexit 0\n' "$T" > "$T/lx/run-wow"
+cp "$T/lx/run-wow" "$T/lx/pc-games"; chmod +x "$T/lx/"*; printf 'HW_SERVICES=systemd\n' > "$T/hw.conf"
+: > "$T/log"; PATH="$T/bin:$PATH" BANANA_LIBEXEC="$T/lx" BANANA_HW_CONF="$T/hw.conf" BANANA_NO_SCOPE=1 sh "$B/run-pc" "$W"
+grep -q "^lx run-wow $W$" "$T/log" || bad "run-pc didn't hand WoW to run-wow: $(cat "$T/log")"
+grep -q "^lx pc-games run" "$T/log" && bad "run-pc ran WoW as a plain PC game"
+grep -q "^lx pc-games umount$" "$T/log" || bad "run-pc didn't let go after WoW"
+
+sh -n "$B/run-wow" || bad "run-wow doesn't parse"
+[ $fail = 0 ] && echo "run-wow: all passed"
+exit $fail

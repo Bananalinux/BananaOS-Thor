@@ -1,0 +1,166 @@
+#!/bin/sh
+# WoW Forever on the AYN Thor: its native ARM64 client (_forever_/Wow-ARM64.exe) through pc-games' arm64 mode (an
+# aarch64 Wine, no Box64), started from the PC games shelf like any PC game: run-pc sees the entry's "launcher = wow"
+# and runs this where it would run "pc-games run" (under ROCKNIX's sway: in games.slice, on the top output, the menu
+# getting out of the way as for every game; the menu's Quit and Home as for the others). pc-games scan makes the entry
+# for a game folder that has _forever_/Wow-ARM64.exe ("exe", "arch = arm64", "launcher = wow", "mem = tight").
+#   run-wow <file.pc>
+# Before the client starts:
+#   - Config.wtf (_forever_/WTF) gets the Thor's keys: Direct3D 11, maximized at 1920x1080, the pad on, the low-memory
+#     texture set. Only those lines are changed (added where missing); every other line stays as it is, Windows line
+#     ends included. A PC's own WTF is never copied in (D3D12, HDR, 4K there). Keys the owner adds go in
+#     /data/pc/wow-cvars, one "<key> <value>" a line (# comments): forced the same way;
+#   - the space guard: the client streams its game data in the background (~400 MB a minute, up to ~50 GB). Under
+#     BANANA_WOW_MIN_FREE_GB free (10 GB by default) on the game's file system it isn't started; while it plays, the
+#     free space is looked at every BANANA_WOW_POLL seconds (30) and under the threshold the client is asked to close
+#     (pc-games stop: Wine's taskkill, its window closed as by its close button, so it saves), then after
+#     BANANA_WOW_STOP_WAIT seconds (20) Wine is ended. A notice says why either way. (No knob of the client's own to
+#     limit its download is known yet: once one is, it goes in /data/pc/wow-cvars or .build.info, the guard stays)
+#   - its window on the top output, full screen: a sway rule for the client's X11 class (Wine draws through Xwayland),
+#     added once per boot.
+# Hooks, for the parts other work provides (each optional: nothing happens when it isn't installed):
+#   - the sign-in (docs/cloud/02): usr/libexec/banana/wow-signin (BANANA_WOW_SIGNIN)
+#       wow-signin start <_forever_ dir>   before the client: clears what a crashed run left, writes login.txt into a
+#                                          per-run folder and prints that folder's path (the client run from there);
+#                                          prints nothing to run from the game's own folder
+#       wow-signin stop <_forever_ dir>    after it: login.txt and the per-run folder gone
+#   - the bottom-screen companion (docs/cloud/01): usr/libexec/banana/wow-companion (BANANA_WOW_COMPANION)
+#       wow-companion <_forever_ dir>      started once the client is, in a session of its own (it reads
+#                                          _forever_/Logs; BANANA_BOTTOM_OUTPUT names the bottom output), and sent
+#                                          TERM, its whole group, when the client ends
+#   - the aarch64 Wine (docs/cloud/00): a setting of pc-games' arm64 mode (the entry's "wine", /data/pc/arm64-wine, or
+#     the patched tree dropped in the PC runtime as wine-arm64)
+# (host tests: BANANA_PC_GAMES for pc-games, BANANA_WOW_FREE_MB or BANANA_WOW_FREE_FILE for the free space in MB,
+# BANANA_LIBEXEC, BANANA_PC, BANANA_PC_ROMS, BANANA_DATA, BANANA_RUN)
+F=$1
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+PCG=${BANANA_PC_GAMES:-$L/pc-games}
+PC=${BANANA_PC:-/data/pc}
+ROMS=${BANANA_PC_ROMS:-/data/roms/pc}
+RUN=${BANANA_RUN:-/run/banana}
+SIGNIN=${BANANA_WOW_SIGNIN:-$L/wow-signin}
+COMP=${BANANA_WOW_COMPANION:-$L/wow-companion}
+MIN_GB=${BANANA_WOW_MIN_FREE_GB:-10}
+POLL=${BANANA_WOW_POLL:-30}
+GRACE=${BANANA_WOW_STOP_WAIT:-20}
+LOG=${BANANA_DATA:-/data/banana}/logs/run-wow.log
+mkdir -p "${LOG%/*}" 2>/dev/null
+say() { echo "$(date '+%H:%M:%S') run-wow: $*" >> "$LOG" 2>/dev/null; echo "run-wow: $*" >&2; }
+note() { say "$1: $2"; [ -x "$L/notify" ] && "$L/notify" --game "$1" "$2" >/dev/null 2>&1; }
+val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+
+[ -f "$F" ] || { say "usage: run-wow <file.pc>"; exit 2; }
+exe=$(val exe "$F")
+case $exe in '') say "$F names no exe"; exit 1 ;; /*) path=$exe ;; *) path=$ROMS/$exe ;; esac
+[ -f "$path" ] || { note "WoW didn't start" "The client isn't there: $exe"; exit 1; }
+FD=${path%/*}
+
+# the free space on the game's file system, in MB
+free_mb() {
+    if [ -n "$BANANA_WOW_FREE_MB" ]; then echo "$BANANA_WOW_FREE_MB"
+    elif [ -n "$BANANA_WOW_FREE_FILE" ]; then cat "$BANANA_WOW_FREE_FILE" 2>/dev/null || echo 0
+    else df -Pk "$FD" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }'
+    fi
+}
+low() { m=$(free_mb); [ "${m:-0}" -lt $((MIN_GB * 1024)) ]; }
+
+# Config.wtf: the keys below (and /data/pc/wow-cvars') set, each once, in place where the file has it (WoW's keys
+# aren't case-sensitive: "set GXAPI" is gxApi), at the end where it hasn't; nothing else touched
+KEYS='gxApi D3D11
+gxMaximize 1
+gxWindowedResolution 1920x1080
+gxFullscreenResolution 1920x1080
+GamePadEnable 1
+InputDeviceInterfaceStyle 1
+worldBaseMip 2
+graphicsTextureResolution 0
+componentTextureLevel 1'
+[ -f "$PC/wow-cvars" ] && KEYS="$KEYS
+$(grep -v '^[[:space:]]*#' "$PC/wow-cvars" | tr -d '\r' | awk 'NF >= 2 { print $1, $2 }')"
+wtf_force() {
+    mkdir -p "${1%/*}" || return 1
+    [ -f "$1" ] || : > "$1"
+    WOW_KEYS=$KEYS awk '
+        BEGIN {
+            n = split(ENVIRON["WOW_KEYS"], l, "\n")
+            for (i = 1; i <= n; i++) {
+                if (l[i] == "") continue
+                k = l[i]; sub(/ .*/, "", k); v = l[i]; sub(/^[^ ]* /, "", v); lk = tolower(k)
+                if (!(lk in val)) order[++m] = lk
+                name[lk] = k; val[lk] = v
+            }
+            eol = ""
+        }
+        {
+            line = $0; c = ""
+            if (sub(/\r$/, "", line)) c = "\r"
+            if (NR == 1) eol = c
+            w = line
+            if (sub(/^[ \t]*[Ss][Ee][Tt][ \t]+/, "", w)) {
+                sub(/[ \t].*/, "", w); lw = tolower(w)
+                if (lw in val) {
+                    if (!(lw in done)) printf "SET %s \"%s\"%s\n", name[lw], val[lw], c
+                    done[lw] = 1; next
+                }
+            }
+            print line c
+        }
+        END { for (j = 1; j <= m; j++) if (!(order[j] in done)) printf "SET %s \"%s\"%s\n", name[order[j]], val[order[j]], eol }
+    ' "$1" > "$1.new" && mv -f "$1.new" "$1"
+}
+
+if low; then
+    note "WoW didn't start" "Only $(( $(free_mb) / 1024 )) GB free; it needs $MIN_GB GB to download its game data"
+    exit 1
+fi
+wtf_force "$FD/WTF/Config.wtf" || say "couldn't write $FD/WTF/Config.wtf"
+
+# the client's window (Wine names its X11 class after the program) on the top output, full screen
+TOP=${BANANA_TOP:-}
+if [ -n "$TOP" ] && command -v swaymsg >/dev/null 2>&1 && [ ! -e "$RUN/wow-sway-rule" ]; then
+    swaymsg "for_window [class=\"(?i)^wow(-arm64)?\\.exe\$\"] move window to output $TOP, fullscreen enable" >/dev/null 2>&1 &&
+        { mkdir -p "$RUN" 2>/dev/null; : > "$RUN/wow-sway-rule" 2>/dev/null; }
+fi
+
+# the sign-in hook: the folder to run the client from
+from=$FD
+if [ -x "$SIGNIN" ]; then
+    s=$("$SIGNIN" start "$FD" 2>> "$LOG" | tail -n 1)
+    [ -n "$s" ] && [ -f "$s/${path##*/}" ] && from=$s
+fi
+
+rm -f "$RUN/wow-low" 2>/dev/null
+say "start $path${from:+ (from $from)}, $(free_mb) MB free"
+"$PCG" run "$F" "$from/${path##*/}" -d3d11 &
+G=$!
+C=
+[ -x "$COMP" ] && { setsid "$COMP" "$FD" >> "$LOG" 2>&1 & C=$!; }
+
+# the space guard, beside the client: under the threshold, asked to close, then ended
+(
+    while sleep "$POLL"; do
+        kill -0 $G 2>/dev/null || exit 0
+        low || continue
+        note "WoW stopped" "Less than $MIN_GB GB free on the card: the game's download filled it. Free some space to play"
+        : > "$RUN/wow-low" 2>/dev/null
+        "$PCG" stop "$F" >> "$LOG" 2>&1
+        i=0; while [ $i -lt "$GRACE" ] && kill -0 $G 2>/dev/null; do sleep 1; i=$((i + 1)); done
+        kill -0 $G 2>/dev/null && "$PCG" stop "$F" --kill >> "$LOG" 2>&1
+        exit 0
+    done
+) &
+WG=$!
+
+# the menu's Quit (TERM to the group): the client asked to close, as the guard does; the wait below goes on
+quit() { "$PCG" stop "$F" >> "$LOG" 2>&1 & }
+trap quit TERM INT HUP
+wait $G; rc=$?
+while kill -0 $G 2>/dev/null; do wait $G; rc=$?; done
+trap - TERM INT HUP
+kill $WG 2>/dev/null
+[ -n "$C" ] && { kill -TERM -"$C" 2>/dev/null || kill -TERM "$C" 2>/dev/null; }
+[ -x "$SIGNIN" ] && "$SIGNIN" stop "$FD" >> "$LOG" 2>&1
+# (stopped by the guard: not a clean end, whatever the client said)
+[ -e "$RUN/wow-low" ] && { rm -f "$RUN/wow-low"; [ "$rc" = 0 ] && rc=1; }
+say "ended ($rc)"
+exit $rc

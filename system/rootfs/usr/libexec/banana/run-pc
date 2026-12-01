@@ -39,6 +39,9 @@ wl() {
 }
 exe=$(sed -n 's/^[[:space:]]*exe[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
 steam=$(sed -n 's/^[[:space:]]*steam[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
+# (an entry with a launcher of its own: WoW Forever's, usr/libexec/banana/run-wow - its Config.wtf, the space guard,
+# the sign-in and companion hooks - around pc-games run, in the same place a PC game runs)
+launcher=$(sed -n 's/^[[:space:]]*launcher[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
 if [ -z "$exe" ] && [ -n "$steam" ] && [ ! -x "$L/steam" ]; then
     # (the menu's Steam downloader isn't on this system - the Thor: the Steam app is the way)
     echo "run-pc: $F is a Steam game not on the card, and there's no Steam downloader here" >&2; exit 1
@@ -76,7 +79,9 @@ banana:steam)
     wl --keep-bottom -- "$L/pc-games" steam ;;
 *)
     mem_on "$(basename "$F" .pc)"
-    wl --keep-bottom -- "$L/pc-games" run "$F" ;;
+    if [ "$launcher" = wow ]; then wl --keep-bottom -- "$L/run-wow" "$F"
+    else wl --keep-bottom -- "$L/pc-games" run "$F"
+    fi ;;
 esac
 rc=$?
 mem_off $rc

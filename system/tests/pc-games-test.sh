@@ -74,6 +74,11 @@ printf '#!/bin/sh\necho "box64 $* [$DXVK_HUD] [$FOO] [$PATH] [$LD_PRELOAD]" >> "
 grep -q 'game.exe \[\*\] \[bar\]' "$T/log" || bad "SYS-13: the env line wasn't taken as written (DXVK_HUD the literal '*', FOO=bar): $(cat "$T/log")"
 grep -q 'evil\|x\.so' "$T/log" && bad "SYS-13: PATH or LD_PRELOAD came from the card"
 rm -f "$T/roms/Env.pc" "$T/roms/My Game/bin/DXVK_HUD=zz-a-file"
+# Box64's own x86-64 libraries (ROCKNIX: /usr/share/box64/lib) in its library path: without them Wine's ntdll.so
+# didn't load and no PC game started (the owner's Thor, 2026-12-01)
+mkdir -p "$T/box64lib"; printf '#!/bin/sh\necho "b64path [$BOX64_LD_LIBRARY_PATH]" >> "%s/log"\n' "$T" > "$T/box64-path"; chmod +x "$T/box64-path"
+: > "$T/log"; BANANA_BOX64="$T/box64-path" BANANA_BOX64_LIBS="$T/box64lib" sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
+grep -q "b64path \[.*:$T/box64lib\]" "$T/log" || bad "Box64's x86-64 library folder not in BOX64_LD_LIBRARY_PATH: $(cat "$T/log")"
 printf 'd3d = wined3d\n' >> "$T/roms/My Game.pc"; : > "$T/log"
 sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
 grep -q "d3d11,dxgi=b" "$T/log" || bad "wined3d not asked for: $(cat "$T/log")"

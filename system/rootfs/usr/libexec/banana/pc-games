@@ -122,7 +122,12 @@ wine_env() {
     export WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree=d;mshtml=d${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
     export BOX64_LOG=${BOX64_LOG:-0} BOX64_NOBANNER=1 BOX64_DYNAREC_BIGBLOCK=${BOX64_DYNAREC_BIGBLOCK:-2}
     export BOX64_DYNAREC_STRONGMEM=${BOX64_DYNAREC_STRONGMEM:-1} BOX64_DYNAREC_CALLRET=${BOX64_DYNAREC_CALLRET:-1}
-    export BOX64_LD_LIBRARY_PATH=$WINE/lib/wine/x86_64-unix:$WINE/lib
+    # (and Box64's own x86-64 libgcc_s / libstdc++, which Wine's ntdll.so needs: ROCKNIX ships them in /usr/share/box64/lib,
+    # where Box64 doesn't look by itself - "could not load ntdll.so", every PC game and the setup failed on the owner's
+    # Thor, 2026-12-01; BANANA_BOX64_LIBS: the tests')
+    b64lib=${BANANA_BOX64_LIBS-}
+    [ -n "${BANANA_BOX64_LIBS+set}" ] || for d in /usr/share/box64/lib /usr/lib/box64-x86_64-linux-gnu; do [ -d "$d" ] && { b64lib=$d; break; }; done
+    export BOX64_LD_LIBRARY_PATH=$WINE/lib/wine/x86_64-unix:$WINE/lib${b64lib:+:$b64lib}
     export DXVK_STATE_CACHE_PATH=$MNT/cache VKD3D_SHADER_CACHE_PATH=$MNT/cache DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-none}
     export MESA_SHADER_CACHE_DIR=$MNT/cache TU_DEBUG=${TU_DEBUG:-noconform}
     # Turnip: memory the game maps uncached given as cached and coherent instead (Mesa's option for x86 code run by an

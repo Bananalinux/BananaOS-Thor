@@ -3704,14 +3704,15 @@ int main(int argc, char** argv)
 	// the palette (a user theme's colours and accent set on the way) and the accent, before anything is drawn: the
 	// splash and the menu in it
 	rnds::accentTextMode = rnds::accentTextModeOf(settings["accent_text"]);	// the text on the accent: auto, dark or light
-	// (the AYN Thor offers only its own themes, thor-*: one chosen before that, or set in the file, goes back to Thor OLED)
+	// (the AYN Thor offers only its own themes, thor-*, and Peel, its default (E14): one chosen before that, or set in
+	// the file, goes back to Peel)
 	{
 		std::string bd;
 		if (const char* e = getenv("BANANA_BOARD")) bd = e; else { std::ifstream f("/etc/banana/board"); std::getline(f, bd); }
-		if (bd == "thor" && !getenv("BANANA_SAFE") && settings["theme"].compare(0, 10, "user:thor-") != 0)	// (a safe start keeps the built-in theme it asked for)
+		if (bd == "thor" && !getenv("BANANA_SAFE") && settings["theme"].compare(0, 10, "user:thor-") != 0 && settings["theme"] != "user:peel")	// (a safe start keeps the built-in theme it asked for)
 		{
-			logf("theme: %s isn't one of the Thor's: Thor OLED", settings["theme"].c_str());
-			settings["theme"] = "user:thor-oled";
+			logf("theme: %s isn't one of the Thor's: Peel", settings["theme"].c_str());
+			settings["theme"] = "user:peel";
 		}
 	}
 	std::string themeWhy, variant = applyTheme(settings["theme"], settings["accent"], &themeWhy);

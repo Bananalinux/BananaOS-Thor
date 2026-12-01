@@ -682,7 +682,7 @@ namespace banana
 			const bool thorOnly = board_() == "thor";
 			if (thorOnly) { names.clear(); values.clear(); }
 			for (auto& t : userThemes())
-				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0) { names.push_back(t.name); values.push_back(t.value); }
+				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0 || t.value == "user:peel") { names.push_back(t.name); values.push_back(t.value); }	// (Peel: the Thor's default, E14)
 			add(D, "picture", "Theme", "How the menu looks. Your own themes go in banana/themes on the card.",
 				menu, "theme", names, values);
 		}
@@ -2288,6 +2288,9 @@ namespace banana
 				mOpen = false;
 				return CLOSED;
 			}
+			// (stream B) Performance log: one press starts or stops it (nothing is lost: not asked, E9 is for what can't be
+			// undone)
+			if (it.key == "perf_log") { armed = -1; perfLogToggle(); for (auto& x : items) if (x.key == "perf_log") x.names = { perfLogOn() ? "Recording" : "Off" }; return MOVED; }
 			// (E9) asked in the confirm dialog, Cancel first; its action's button comes back here armed
 			if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }
 			if (it.key == "switch")
@@ -2328,7 +2331,6 @@ namespace banana
 				for (auto& x : items) if (x.file.find("retroarch.cfg") != std::string::npos) load(x);
 				return MOVED;
 			}
-			if (it.key == "perf_log") { armed = -1; perfLogToggle(); for (auto& x : items) if (x.key == "perf_log") x.names = { perfLogOn() ? "Recording" : "Off" }; return MOVED; }	// (stream B)
 			if (it.key == "hs_forget")
 			{
 				armed = -1;

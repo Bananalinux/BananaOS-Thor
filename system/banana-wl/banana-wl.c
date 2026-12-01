@@ -57,6 +57,8 @@
  *   - The bottom output sits centred under the top one in the layout (sway's tests and ROCKNIX's scripts assume it).
  *   - A touch doesn't move keyboard focus (--touch-focus: it does): a tap on the menu's game panel leaves the game
  *     focused, as ROCKNIX's seat1 does under sway. --ignore-input ID leaves a device out (InputPlumber's keyboard).
+ *   - The seat's keyboard is the newest keyboard with a keymap, else the seat's own (the default keymap, no keys): a
+ *     client always gets a keymap before any enter, modifiers or key, also with no keyboard device (WL-10).
  *   - A layer surface naming no output goes to the bottom panel only when it is the keyboard (namespace "wvkbd...", or
  *     --keyboard's); others (mako's notifications) go to the top one.
  *   - --sway-ipc PATH: a sway-IPC bridge there (ROCKNIX's $SWAYSOCK), so ROCKNIX's own scripts that call swaymsg work
@@ -135,6 +137,7 @@
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_input_device.h>
+#include <wlr/interfaces/wlr_keyboard.h>	// (the seat's own keyboard: wlr_keyboard_init)
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
@@ -284,6 +287,8 @@ struct server {
 	struct wlr_tearing_control_manager_v1 *tearing;
 	struct wlr_content_type_manager_v1 *content_type;
 	struct wlr_seat *seat;
+	struct wlr_keyboard seat_kb;	// the seat's own keyboard while no other has a keymap (seat_keyboard)
+	bool seat_kb_ok;
 	struct wlr_cursor *cursor;
 #if WLR_HAS_XWAYLAND
 	struct wlr_xwayland *xwayland;
@@ -1288,22 +1293,38 @@ static void add_keyboard(struct server *s, struct wlr_keyboard *kb, bool virtual
 	seat_keyboard(s);
 }
 
-/* The seat has a keyboard only while there is one with a keymap, and only then the keyboard capability: a client
- * that binds wl_keyboard gets the keymap first (wlroots sends it at bind, and to every bound one when the seat's keyboard
- * changes), and never an enter or modifiers without one. (With the capability and no keyboard, wlroots sends enter and
- * modifiers with no keymap: SDL 2.30 crashes in xkb_state_update_mask. That was --ignore-input taking InputPlumber's
- * keyboard on the ROCKNIX Thor with no other left, or a headless run.) A virtual keyboard (wvkbd) has none until its
- * client sends it: it becomes the seat's keyboard then. */
+/* The seat's keyboard: the newest one with a keymap (a real one, or the on-screen one's virtual keyboard once its client
+ * sent its keymap: before that it has none), else the seat's own, which has the default keymap (XKB_DEFAULT_*) and no
+ * keys. A client that binds wl_keyboard gets the keymap first (wlroots sends it at bind, and to every bound one when the
+ * seat's keyboard changes), so never an enter or modifiers without one; and the keyboard capability (with it keyboard
+ * focus, which session mode's hand-off between the menu and a game is: SDL's window focus) stays with no keyboard
+ * device. Before (WL-10) the capability was there with no keyboard, and wlroots then sends enter and modifiers with no
+ * keymap: SDL 2.30 crashes in xkb_state_update_mask (--ignore-input taking InputPlumber's keyboard on the ROCKNIX Thor
+ * with no other left, or a headless run). Only if no keymap can be made (no xkeyboard-config) and there is no keyboard
+ * is the capability withdrawn. */
 static void seat_keyboard(struct server *s) {
 	struct wlr_keyboard *cur = wlr_seat_get_keyboard(s->seat);
-	if (!cur || !cur->keymap) {
+	if (!cur || !cur->keymap || cur == &s->seat_kb) {
 		struct keyboard *k;
-		cur = NULL;
+		cur = s->seat_kb_ok ? &s->seat_kb : NULL;
 		wl_list_for_each(k, &s->keyboards, link)	// (the newest first)
 			if (k->wlr_keyboard->keymap) { cur = k->wlr_keyboard; break; }
 		wlr_seat_set_keyboard(s->seat, cur);
 	}
 	update_caps(s);
+}
+
+// the seat's own keyboard (seat_keyboard)
+static const struct wlr_keyboard_impl seat_kb_impl = {.name = "banana-wl"};
+static void seat_kb_init(struct server *s) {
+	wlr_keyboard_init(&s->seat_kb, &seat_kb_impl, "banana-wl seat keyboard");
+	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *km = ctx ? xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+	if (km) s->seat_kb_ok = wlr_keyboard_set_keymap(&s->seat_kb, km);
+	else say("no keymap (xkeyboard-config?): no keyboard until one with its own comes");
+	if (km) xkb_keymap_unref(km);
+	if (ctx) xkb_context_unref(ctx);
+	wlr_keyboard_set_repeat_info(&s->seat_kb, 25, 600);
 }
 
 static void update_caps(struct server *s) {
@@ -3295,6 +3316,7 @@ int main(int argc, char **argv) {
 	wl_signal_add(&s.layer_shell->events.new_surface, &s.new_layer_surface);
 
 	s.seat = wlr_seat_create(s.display, "seat0");
+	seat_kb_init(&s);
 	s.vkbd = wlr_virtual_keyboard_manager_v1_create(s.display);
 	s.new_vkbd.notify = new_virtual_keyboard;
 	wl_signal_add(&s.vkbd->events.new_virtual_keyboard, &s.new_vkbd);
@@ -3322,7 +3344,7 @@ int main(int argc, char **argv) {
 	wl_signal_add(&s.cursor->events.touch_frame, &s.touch_frame);
 	s.new_input.notify = new_input;
 	wl_signal_add(&s.backend->events.new_input, &s.new_input);
-	update_caps(&s);
+	seat_keyboard(&s);
 
 	// (from here on a start that fails ends through the shutdown below, with status 125)
 	struct output *o;
@@ -3439,6 +3461,7 @@ shutdown:
 	wlr_allocator_destroy(s.allocator);
 	wlr_renderer_destroy(s.renderer);
 	wlr_backend_destroy(s.backend);
+	wlr_keyboard_finish(&s.seat_kb);	// (after the devices: the seat's keyboard falls back to it as they go)
 	for (size_t i = 0; i < nsigs; i++)
 		if (sigs[i]) wl_event_source_remove(sigs[i]);
 	wl_display_destroy(s.display);

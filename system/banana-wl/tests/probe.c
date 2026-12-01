@@ -23,8 +23,8 @@
  *
  * Every form: a wl_keyboard enter, key or modifiers before an XKB keymap is an error (SDL 2.30 crashes on one), the
  * probe prints "keyboard: <event> before a keymap" and ends with status 3. PROBE_SEAT=1: it also prints
- *   seat keyboard=<0|1>
- * on each wl_seat.capabilities.
+ *   seat keyboard=<0|1>          on each wl_seat.capabilities
+ *   keymap <xkb|none>            on each wl_keyboard.keymap
  *
  * PROBE_APP_ID=<id>: the windows' app_id (xdg_toplevel.set_app_id).
  * PROBE_STAY=<seconds>: (the first form) stay that long after drawing, answering configures, before ending.
@@ -102,6 +102,8 @@ static struct win *win_of(struct wl_surface *s) {
 static bool keymap;
 static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t format, int32_t fd, uint32_t size) {
 	keymap = format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0;
+	const char *e = getenv("PROBE_SEAT");
+	if (e && *e == '1') { printf("keymap %s\n", keymap ? "xkb" : "none"); fflush(stdout); }
 	close(fd);
 }
 static void need_keymap(const char *event) {

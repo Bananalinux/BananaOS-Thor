@@ -6,6 +6,7 @@
 // (usr/libexec/banana): this page only asks them and shows what they say.
 #include "settings.h"
 #include "settings_draw.h"
+#include "lang.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -36,7 +37,34 @@ namespace banana
 		{ "preset", "Compatibility", { "", "compatible", "fast", nullptr }, { "Balanced", "Careful", "Fast", nullptr } },
 		{ "hud", "Overlay", { "", "fps", "full", nullptr }, { "Off", "Frame rate", "Everything", nullptr } },
 		{ "d3d", "Direct3D", { "", "wined3d", nullptr, nullptr }, { "DXVK (Vulkan)", "Wine's own", nullptr, nullptr } },
+		// (the memory mode, usr/libexec/banana/pc-memory and docs/review/20-pc-memory.md: Auto tells the game of the
+		// video memory it can really have, Tight less and the cache trimmed, Off as on a PC; merging: KSM)
+		{ "mem", "Memory", { "", "tight", "off", nullptr }, { "Auto", "Tight", "Off", nullptr } },
+		{ "ksm", "Merge memory", { "", "on", "off", nullptr }, { "Auto", "On", "Off", nullptr } },
 	};
+
+	// the game's last run in pc-memory's record (banana/pc-memory.tsv: name, date, RAM, peak used, peak swap, the
+	// game's peak MB, PSI peak %, verdict), as a line: "" when it hasn't run with the memory mode yet
+	static std::string pcMemoryLine(const std::string& data, const std::string& file)
+	{
+		std::string name = file.substr(file.rfind('/') + 1);
+		if (name.size() > 3 && name.compare(name.size() - 3, 3, ".pc") == 0) name.resize(name.size() - 3);
+		std::ifstream f(data + "/pc-memory.tsv");
+		for (std::string ln; std::getline(f, ln);)
+		{
+			std::vector<std::string> c;
+			for (size_t a = 0, b; ; a = b + 1) { b = ln.find('\t', a); c.push_back(ln.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) break; }
+			if (c.size() < 8 || c[0] != name) continue;
+			const double gb = atof(c[5].c_str()) / 1024.0;
+			const std::string& v = c[7];
+			// (whole sentences, each its own line in a translation)
+			const char* t = v == "oom" ? "Ran out of memory at %.1f GB" : v == "pressure" ? "Needed %.1f GB, slowed down" : v == "swapped" ? "Needed %.1f GB, swapped" : "Needed %.1f GB, fit";
+			char b[160];
+			snprintf(b, sizeof b, lang::tr(t).c_str(), gb);
+			return b;
+		}
+		return "";
+	}
 
 	bool Settings::pcHub() const { return !pcTool.empty(); }
 
@@ -151,7 +179,7 @@ namespace banana
 				while (!v.empty() && (v.back() == '\n' || v.back() == ' ')) v.pop_back();
 				std::string name = v;
 				for (int i = 0; o.values[i]; i++) if (v == o.values[i]) name = o.names[i];
-				if (v == "balanced" || v == "dxvk") name = o.names[0];
+				if (v == "balanced" || v == "dxvk" || v == "auto") name = o.names[0];
 				pcRows.push_back({ o.key, o.label, name, true });
 			}
 			pcExes.clear();
@@ -161,6 +189,9 @@ namespace banana
 			while (!exe.empty() && (exe.back() == '\n' || exe.back() == ' ')) exe.pop_back();
 			pcExe = exe;
 			if (!pcExes.empty()) pcRows.push_back({ "exe", "Program", exe.empty() ? "Not chosen" : exe.substr(exe.rfind('/') + 1), pcExes.size() > 1 });
+			// (E19: what the last run needed, from the memory mode's record; a row to read, no arrows)
+			const std::string last = pcMemoryLine(data, g.file);
+			if (!last.empty()) pcRows.push_back({ "memlast", "Last run", last, false });
 			if (g.state == "installed" && g.mb > 0) pcRows.push_back({ "remove", "Remove from the card", "", false });
 		}
 		pcRow = std::max(0, std::min(pcRow, (int)pcRows.size() - 1));
@@ -298,10 +329,12 @@ namespace banana
 			if (g != pcSel) { pcSel = g; return MOVED; }
 			return pressPc(Key::A);
 		}
-		if (!onRow || r >= (int)pcRows.size()) return NONE;
-		if (r != pcRow) { pcRow = r; pcArm = false; return MOVED; }
+		// (the sheet scrolled as renderPc draws it: the picked row in view)
+		const int sr = r + std::max(0, std::min(pcRow - VIS + 1, (int)pcRows.size() - VIS));
+		if (!onRow || sr >= (int)pcRows.size()) return NONE;
+		if (sr != pcRow) { pcRow = sr; pcArm = false; return MOVED; }
 		// the picked row: a value that steps (arrows) goes back on its left half, on otherwise; anything else is A
-		if (pcRows[r].arrows) return pcStep(downX < 400 ? -1 : 1);
+		if (pcRows[sr].arrows) return pcStep(downX < 400 ? -1 : 1);
 		return pressPc(Key::A);
 	}
 
@@ -417,10 +450,12 @@ namespace banana
 		}
 		else
 		{
-			for (int r = 0; r < (int)pcRows.size() && r < VIS; r++)
+			// (more rows than fit, the memory rows added: scrolled so the picked one is in view)
+			const int top = std::max(0, std::min(pcRow - VIS + 1, (int)pcRows.size() - VIS));
+			for (int r = 0; top + r < (int)pcRows.size() && r < VIS; r++)
 			{
-				const PcRow& x = pcRows[r];
-				const bool on = r == pcRow, danger = x.id == "remove" && pcArm && on;
+				const PcRow& x = pcRows[top + r];
+				const bool on = top + r == pcRow, danger = x.id == "remove" && pcArm && on;
 				std::string value = x.value;
 				if (x.id == "stop") value = std::to_string(pcDlPct) + "%";
 				if (danger) value = "A again to remove";

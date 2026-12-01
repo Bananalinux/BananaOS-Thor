@@ -28,7 +28,14 @@ namespace banana::lang
 					size_t e = s.find('}', i);
 					bool name = e != std::string::npos && e > i + 1;
 					for (size_t k = i + 1; name && k < e; k++) name = (s[k] >= 'a' && s[k] <= 'z') || s[k] == '_';
-					if (name) { flush(); out.push_back({ s.substr(i, e - i + 1), true, true }); i = e + 1; continue; }
+					if (name)
+					{
+						// a count's name ({n}, {count}, {total}...) holds a number, as %d does: "{n} game" is not
+						// "Quit game" with n = "Quit" (that made "Quit juego", English with a word swapped: P-4)
+						static const std::set<std::string> counts = { "{n}", "{count}", "{total}", "{done}", "{p}", "{found}", "{unlocked}", "{percent}", "{mb}", "{gb}" };
+						const std::string nm = s.substr(i, e - i + 1);
+						flush(); out.push_back({ nm, true, true, counts.count(nm) ? 'f' : (char)0 }); i = e + 1; continue;
+					}
 				}
 				if (s[i] == '%' && i + 1 < s.size())
 				{
@@ -272,6 +279,22 @@ namespace banana::lang
 			if (it != inContext.end()) return it->second;
 		}
 		return tr(text);
+	}
+
+	std::vector<std::string> trAll(const std::vector<std::string>& texts)
+	{
+		std::lock_guard<std::mutex> l(mu);
+		if (cur.code == "en") return texts;
+		std::vector<std::string> out;
+		for (auto& t : texts)
+		{
+			// (a piece with no letters, "...", a number, is the same in every language)
+			if (std::none_of(t.begin(), t.end(), [](char c) { return ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') || (unsigned char)c >= 0x80; })) { out.push_back(t); continue; }
+			bool found;
+			out.push_back(lookup(t, found));
+			if (!found) { noteMissing(t); return texts; }
+		}
+		return out;
 	}
 
 	std::string trIn(const std::string& dir, const std::string& code, const std::string& text)

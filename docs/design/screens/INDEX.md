@@ -130,3 +130,12 @@ from the stock engine; `thor-settings-v4-stock-engine.png` is the same theme on 
 - `thor-lib-e18-before-v6.png`, `thor-lib-e18-v6.png`: Thor, Peel library before and after E18 (the same picture: 0.0015 % mean difference; the long first frame 84-96 -> 63-67 ms)
 - `thor-notice-rollback-v6.png`, `thor-notice-oom-v6.png`: Thor, E19's notices: an update that didn't start (rolled back), a PC game that ran out of memory
 - `rgds-notice-pressure-v6.png`: RG DS Plus 1024x768, E19's softer notice: a PC game short of memory
+
+## v7
+
+- `thor-lib-e18-before-v7.png`, `thor-lib-e18-v7.png`: Thor, Peel library before and after E18b (shades as strips; 109 pixels differ, 1.3e-7 mean; the literal bench's worst frame 68-72 -> 38-41 ms)
+- `thor-es-sleep-help-v7.png`: Thor, Spanish, Thor OLED, Sleep & power: an untranslated help sentence shown as whole English (E20), never with words of the file swapped in
+- `thor-confirm-before-v7.png`, `thor-confirm-v7.png`, `thor-confirm-top-v7.png`: Thor, Peel, Settings > Power > Restart before (armed: "Press A again") and after E9 (the confirm dialog: Cancel and Restart, the action picked; the top screen's name and help)
+- `rgds-confirm-v7.png`: RG DS Plus 1024x768, the default theme: the same dialog (Shut down, Cancel picked first)
+- `thor-update-rollback-before-v7.png`, `thor-update-rollback-v7.png`: Thor, Peel, Settings > System > Updates > Update before and after E19b: the last rolled-back update named under the version line
+- `thor-pc-memory-v7.png`: Thor, the PC game sheet with E19b's Memory, Merge memory and Last run ("Needed 6.9 GB, swapped") rows, scrolled

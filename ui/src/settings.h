@@ -72,7 +72,9 @@ namespace banana
 			const Item& it = items[sel];
 			const std::string v = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
 			static const char* const K[] = { "choice", "brightness", "volume", "info", "action", "page" };
-			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind];
+			// (E9: the confirm dialog up: its row and the button picked)
+			const std::string ask = actAsk >= 0 && actAsk < (int)items.size() ? " confirm=" + items[actAsk].key + (actYes ? ":do" : ":cancel") : "";
+			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind] + ask;
 		}
 		void openSection(const std::string& section);	// a list with no tile (Shown systems)
 		// the systems for Shown systems (id, name): settings.conf's shelf.<id>; a change there is SHELVES
@@ -826,6 +828,12 @@ namespace banana
 		std::string hotOld;
 		Result pressHotAsk(Key k);
 		void renderHotAsk();
+		// (E9) the confirm dialog of an action row (Restart, Shut down, Sleep, Reset...): actAsk the row (-1: none),
+		// actYes the button picked (Cancel first). A, or a tap, on the row asks; the action's button does it
+		int actAsk = -1;
+		bool actYes = false;
+		Result pressActAsk(Key k);
+		void renderActAsk();
 		// the questions' bottom panel: a line, then No and Yes (each its words in the menu's language, and a second line
 		// under it when there is one), B Back and A OK; and a tap on it: -1 nothing, 0 the other button picked, 1 OK
 		void askButtons(const std::string& title, const std::string& no1, const std::string& no2, const std::string& yes1,

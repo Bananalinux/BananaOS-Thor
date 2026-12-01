@@ -256,15 +256,15 @@ settings		A new version of Banana, downloaded from GitHub over Wi-Fi or from a p
 settings		Box art	Kansikuvat
 settings		Covers, title screens, genres and years for your games, from libretro's free collections (no account, Wi-Fi needed). It keeps going in the background; games that already have art are skipped, so running it again only fetches what is new.	Hakee peleille kansikuvat, aloitusruudut, lajityypit ja vuodet libretron ilmaisista kokoelmista (ei tiliä, Wi-Fi tarvitaan). Haku jatkuu taustalla ja ohittaa pelit, joilla on jo kuvat.
 settings		Previous version	Edellinen versio
-settings		Restarts into the other slot: the version that ran before the last update. Press A twice.	Käynnistyy toiseen paikkaan: versio, joka oli käytössä ennen viime päivitystä. Paina A kahdesti.
+settings		Restarts into the other slot: the version that ran before the last update.	Käynnistyy toiseen paikkaan: versio, joka oli käytössä ennen viime päivitystä.
 settings		SSH	SSH
 settings		First-time setup	Ensimmäinen käyttöönotto
 settings		The steps from the first boot again: Wi-Fi, the time zone and the RetroAchievements account (ScreenScraper: not available yet).	Ensimmäisen käynnistyksen vaiheet uudelleen: Wi-Fi, aikavyöhyke ja RetroAchievements-tili (ScreenScraper: ei vielä saatavilla).
 settings		About	Tietoja
 settings		Restart	Käynnistä uudelleen
-settings		Restarts the handheld. Press A twice.	Käynnistää käsikonsolin uudelleen. Paina A kahdesti.
+settings		Restarts the handheld.	Käynnistää käsikonsolin uudelleen.
 settings		Shut down	Sammuta
-settings		Turns the handheld off. Press A twice. (Or hold the power button.)	Sammuttaa käsikonsolin. Paina A kahdesti. (Tai pidä virtanäppäintä painettuna.)
+settings		Turns the handheld off. (Or hold the power button.)	Sammuttaa käsikonsolin. (Tai pidä virtanäppäintä painettuna.)
 settings		%.1f GB free of %.1f GB	%.1f Gt vapaana, yhteensä %.1f Gt
 settings		Connected	Yhdistetty
 settings		Not connected	Ei yhdistetty
@@ -471,14 +471,14 @@ settings		Mic sensitivity	Mikrofonin herkkyys
 settings		How far above the room's noise a word or a blow must be to reach the game. Gate off lets the game hear everything the microphone picks up, its own sound from the speaker included.	Miten paljon huoneen kohinan yläpuolella sanan tai puhalluksen on oltava, jotta se välittyy peliin. Portti pois antaa pelin kuulla kaiken, mitä mikrofoni ottaa vastaan, myös oman äänensä kaiuttimesta.
 settings		Gate off	Portti pois
 settings		Reset BananaDS	Nollaa BananaDS
-settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay. Press A twice.	BananaDS:n asetukset palautetaan Bananan asetuksiin. Tallennukset, pikatallennukset ja kunkin pelin kello säilyvät. Paina A kahdesti.
+settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay.	BananaDS:n asetukset palautetaan Bananan asetuksiin. Tallennukset, pikatallennukset ja kunkin pelin kello säilyvät.
 settings		Threaded 3D	Säikeistetty 3D
 settings		On draws the DS's 3D beside the game, the faster way. Off draws it in step with the game: for a game whose 3D shows on the wrong screen or a frame late with it on (the Dragon Quest games).	Päällä piirtää DS:n 3D:n pelin rinnalla, nopeammalla tavalla. Pois piirtää sen pelin tahdissa: pelille, jonka 3D näkyy väärällä näytöllä tai ruudun myöhässä sen ollessa päällä (Dragon Quest -pelit).
 settings		Experimental. On: no frame queue: each frame goes to the panels at the next refresh it can make, and DraStic starts each frame as late as that allows, so a press shows about two refreshes sooner (the sound a little sooner too). Uneven frames (2x, heavy scenes) can show as small stutters the queue would hide.	Kokeellinen. Päällä: ei ruutujonoa: jokainen ruutu menee näytöille seuraavassa mahdollisessa virkistyksessä, ja DraStic aloittaa jokaisen ruudun niin myöhään kuin se sallii, joten painallus näkyy noin kaksi virkistystä aiemmin (ääni myös hieman aiemmin). Epätasaiset ruudut (2x, raskaat kohtaukset) voivat näkyä pieninä nykäyksinä, jotka jono peittäisi.
 settings		Reset buttons	Nollaa näppäimet
-settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.) Press A twice.	DraSticin näppäimet palautetaan Bananan näppäimiin, jos näppäinasetukset menivät pieleen DraSticin valikossa: ohjain kuten painettu, F tai L3 valikko, R2 tallenna, L2 lataa, R3 pikakelaus. (HOME avaa aina valikon.) Paina A kahdesti.
+settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.)	DraSticin näppäimet palautetaan Bananan näppäimiin, jos näppäinasetukset menivät pieleen DraSticin valikossa: ohjain kuten painettu, F tai L3 valikko, R2 tallenna, L2 lataa, R3 pikakelaus. (HOME avaa aina valikon.)
 settings		Reset DraStic	Nollaa DraStic
-settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay. Press A twice.	Kaikki DraSticin ja SuperDrasticin asetukset palautetaan Bananan asetuksiin, myös näppäimet. Tallennukset, pikatallennukset, huijauskoodit sekä DS:n nimi ja syntymäpäivä säilyvät. Paina A kahdesti.
+settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay.	Kaikki DraSticin ja SuperDrasticin asetukset palautetaan Bananan asetuksiin, myös näppäimet. Tallennukset, pikatallennukset, huijauskoodit sekä DS:n nimi ja syntymäpäivä säilyvät.
 settings		Game panel when idle	Pelipaneeli käyttämättömänä
 settings		With a game on the top screen, what the game panel on the bottom one does when nothing has touched it or pressed a button for a while: stays on, dims, or turns off. A touch or any button lights it again.	Kun peli on ylänäytöllä, mitä alanäytön pelipaneeli tekee, kun sitä ei ole kosketettu eikä näppäimiä painettu vähään aikaan: pysyy päällä, himmenee tai sammuu. Kosketus tai mikä tahansa näppäin sytyttää sen uudelleen.
 settings		Dims	Himmenee
@@ -509,7 +509,7 @@ settings		The emulator for GBA games. gpSP: the fastest. mGBA: the most accurate
 settings		RetroArch hotkeys	RetroArchin pikanäppäimet
 settings		F + a button in a game: X the menu, Start quits, L and R load and save a state, Y the frame counter, L2 rewind, R2 fast forward. Off: only F + X and F + Start, the two needed to get out, and none bound in RetroArch's own menu either.	F + näppäin pelissä: X valikko, Start lopettaa, L ja R lataavat ja tallentavat pikatallennuksen, Y FPS-lukema, L2 kelaus taaksepäin, R2 pikakelaus. Pois: vain F + X ja F + Start, ne kaksi joilla pelistä pääsee pois; RetroArchin omassakaan valikossa ei ole näppäinsidontoja.
 settings		Reset RetroArch	Nollaa RetroArch
-settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay. Press A twice.	RetroArchin asetukset palautetaan Bananan asetuksiin: jos näppäin on sidottu muualle RetroArchin valikossa (A, joka tekee jotain muuta, pikanäppäin toimintonäppäimessä). Sen ohjaimet, uudelleenmääritykset ja ohitukset menevät kortin kansioon retroarch/backup-<date>. Tallennukset, pikatallennukset, RetroAchievements-tili ja nämä asetukset säilyvät. Paina A kahdesti.
+settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay.	RetroArchin asetukset palautetaan Bananan asetuksiin: jos näppäin on sidottu muualle RetroArchin valikossa (A, joka tekee jotain muuta, pikanäppäin toimintonäppäimessä). Sen ohjaimet, uudelleenmääritykset ja ohitukset menevät kortin kansioon retroarch/backup-<date>. Tallennukset, pikatallennukset, RetroAchievements-tili ja nämä asetukset säilyvät.
 settings		Bluetooth	Bluetooth
 settings		Controllers, headphones and speakers. Off (the default) leaves the radio unpowered, which saves battery; Bluetooth devices, below, pairs them. While Bluetooth headphones are connected the sound plays on them.	Ohjaimet, kuulokkeet ja kaiuttimet. Pois (oletus) jättää radion ilman virtaa, mikä säästää akkua; Bluetooth-laitteet-kohdassa ne paritetaan. Kun Bluetooth-kuulokkeet on yhdistetty, ääni soi niillä.
 settings		Bluetooth devices	Bluetooth-laitteet
@@ -542,9 +542,9 @@ settings		Second SD card	Toinen SD-kortti
 settings		Games on the card in the second slot (its roms folder, with the same system folders as this card) show up in the library with the others while it's in. exFAT or FAT32.	Toisessa paikassa olevan kortin pelit (sen roms-kansio, jossa samat järjestelmäkansiot kuin tällä kortilla) näkyvät kirjastossa muiden mukana, kun kortti on paikallaan. exFAT tai FAT32.
 settings		Show its games	Näytä sen pelit
 settings		Reset system settings	Nollaa järjestelmäasetukset
-settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched. Press A twice.	Palauttaa valikon, kuvan, äänen, virran ja verkon asetukset oletuksiin, myös aikavyöhykkeen (kieli pysyy). Pelisi, tallennuksesi ja emulaattorien asetukset säilyvät ennallaan. Paina A kahdesti.
+settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched.	Palauttaa valikon, kuvan, äänen, virran ja verkon asetukset oletuksiin, myös aikavyöhykkeen (kieli pysyy). Pelisi, tallennuksesi ja emulaattorien asetukset säilyvät ennallaan.
 settings		Reset emulator settings	Nollaa emulaattoriasetukset
-settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay. Press A twice.	Palauttaa emulaattorivalinnat oletuksiin: DS-emulaattori, Pikajatko, kunkin järjestelmän emulaattori (ydin) sekä RetroArchin varjostin, äänen viive, VSync ja pikanäppäimet. Valikkoasetuksesi, tallennuksesi ja pelisi säilyvät. Paina A kahdesti.
+settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay.	Palauttaa emulaattorivalinnat oletuksiin: DS-emulaattori, Pikajatko, kunkin järjestelmän emulaattori (ydin) sekä RetroArchin varjostin, äänen viive, VSync ja pikanäppäimet. Valikkoasetuksesi, tallennuksesi ja pelisi säilyvät.
 settings		Hotkeys	Pikanäppäimet
 settings		The buttons that do something everywhere, in the menu and in each emulator.	Näppäimet, jotka tekevät jotain kaikkialla, valikossa ja kussakin emulaattorissa.
 settings		Volume keys	Äänenvoimakkuuden näppäimet
@@ -818,7 +818,7 @@ settings		Leaving a game	Pelin lopettaminen
 settings		And on Wi-Fi	Wi-Fi:llä myös
 settings		Which systems sync on this handheld. A skipped system's games stay as they are on the card.	Mitkä järjestelmät synkronoidaan tällä käsikonsolilla. Ohitetun järjestelmän pelit pysyvät kortilla ennallaan.
 settings		Forget this server	Unohda tämä palvelin
-settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card. Press A twice.	Poistaa käsikonsolin parituksen: mikään ei synkronoidu ennen kuin se paritetaan uudelleen. Pelit ja tallennukset jäävät kortille. Paina A kahdesti.
+settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card.	Poistaa käsikonsolin parituksen: mikään ei synkronoidu ennen kuin se paritetaan uudelleen. Pelit ja tallennukset jäävät kortille.
 settings		Home server systems	Kotipalvelimen järjestelmät
 settings		Sync: its games and saves sync with the home server. Skip: they stay as they are on this handheld.	Synkronoi: sen pelit ja tallennukset synkronoidaan kotipalvelimen kanssa. Ohita: ne pysyvät tällä käsikonsolilla ennallaan.
 settings		Sync	Synkronoi

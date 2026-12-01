@@ -261,15 +261,15 @@ settings		A new version of Banana, downloaded from GitHub over Wi-Fi or from a p
 settings		Box art	封面
 settings		Covers, title screens, genres and years for your games, from libretro's free collections (no account, Wi-Fi needed). It keeps going in the background; games that already have art are skipped, so running it again only fetches what is new.	游戏的封面、标题画面、类型和年份，来自 libretro 的免费图库（无需账号，需 Wi-Fi）。它在后台持续运行；已有封面的游戏会被跳过，因此再次运行只会获取新增内容。
 settings		Previous version	上一版本
-settings		Restarts into the other slot: the version that ran before the last update. Press A twice.	重启进入另一个插槽：上次更新前运行的版本。按 A 两次。
+settings		Restarts into the other slot: the version that ran before the last update.	重启进入另一个插槽：上次更新前运行的版本。
 settings		SSH	SSH
 settings		First-time setup	首次设置
 settings		The steps from the first boot again: Wi-Fi, the time zone and the RetroAchievements account (ScreenScraper: not available yet).	再次执行首次启动的步骤：Wi-Fi、时区和 RetroAchievements 账号（ScreenScraper：暂不可用）。
 settings		About	关于
 settings		Restart	重启
-settings		Restarts the handheld. Press A twice.	重启主机。按 A 两次。
+settings		Restarts the handheld.	重启主机。
 settings		Shut down	关机
-settings		Turns the handheld off. Press A twice. (Or hold the power button.)	关闭主机。按 A 两次。（或长按电源键。）
+settings		Turns the handheld off. (Or hold the power button.)	关闭主机。（或长按电源键。）
 settings		%.1f GB free of %.1f GB	%.1f GB 可用（总容量：%.1f GB）
 settings		Connected	已连接
 settings		Not connected	未连接
@@ -1048,13 +1048,13 @@ settings		Mic sensitivity	麦克风灵敏度
 settings		How far above the room's noise a word or a blow must be to reach the game. Gate off lets the game hear everything the microphone picks up, its own sound from the speaker included.	说话或吹气的声音需高出环境噪声多少才能被游戏接收到。关闭门限则游戏会听到麦克风捕捉到的一切，包括扬声器传出的自身声音。
 settings		Gate off	关闭门限
 settings		Reset BananaDS	重置 BananaDS
-settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay. Press A twice.	将 BananaDS 的设置恢复为 Banana 的默认值。存档、即时存档以及每款游戏的时钟保持不变。按 A 两次。
+settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay.	将 BananaDS 的设置恢复为 Banana 的默认值。存档、即时存档以及每款游戏的时钟保持不变。
 settings		Threaded 3D	多线程 3D
 settings		On draws the DS's 3D beside the game, the faster way. Off draws it in step with the game: for a game whose 3D shows on the wrong screen or a frame late with it on (the Dragon Quest games).	开：在游戏旁并行绘制 DS 的 3D，速度更快。关：与游戏同步绘制：适用于开启后 3D 显示错屏或慢一帧的游戏（勇者斗恶龙系列）。
 settings		Reset buttons	重置按键
-settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.) Press A twice.	将 DraStic 的按键恢复为 Banana 的默认值，用于修正 DraStic 菜单中出错的按键配置：十字键按印刷标示，F 或 L3 打开菜单，R2 保存，L2 读取，R3 快进。（HOME 始终打开菜单。）按 A 两次。
+settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.)	将 DraStic 的按键恢复为 Banana 的默认值，用于修正 DraStic 菜单中出错的按键配置：十字键按印刷标示，F 或 L3 打开菜单，R2 保存，L2 读取，R3 快进。（HOME 始终打开菜单。）
 settings		Reset DraStic	重置 DraStic
-settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay. Press A twice.	将 DraStic 与 SuperDrastic 的全部设置（包括按键）恢复为 Banana 的默认值。存档、即时存档、金手指以及 DS 的名称和生日保持不变。按 A 两次。
+settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay.	将 DraStic 与 SuperDrastic 的全部设置（包括按键）恢复为 Banana 的默认值。存档、即时存档、金手指以及 DS 的名称和生日保持不变。
 settings		Softcore: achievements unlock with save states, rewind and cheats still there. Hardcore: those are locked for the game, and the unlocks count as hardcore on retroachievements.org. RetroArch's own menu changes the same setting.	Softcore：成就可在保留即时存档、回退与金手指的情况下解锁。Hardcore：这些功能对该游戏锁定，且解锁记录将在 retroachievements.org 计为 Hardcore。RetroArch 自身的菜单可更改同一设置。
 settings		Softcore	Softcore
 settings		Hardcore	Hardcore
@@ -1073,7 +1073,7 @@ settings		The emulator for GBA games. gpSP: the fastest. mGBA: the most accurate
 settings		RetroArch hotkeys	RetroArch 热键
 settings		F + a button in a game: X the menu, Start quits, L and R load and save a state, Y the frame counter, L2 rewind, R2 fast forward. Off: only F + X and F + Start, the two needed to get out, and none bound in RetroArch's own menu either.	游戏中按 F + 某按键：X 打开菜单，Start 退出，L 和 R 读取与保存即时存档，Y 帧计数器，L2 回退，R2 快进。关：仅保留 F + X 与 F + Start 这两个退出所需组合，且在 RetroArch 自身菜单中也不绑定其他组合。
 settings		Reset RetroArch	重置 RetroArch
-settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay. Press A twice.	将 RetroArch 的设置恢复为 Banana 的默认值：用于修正在 RetroArch 菜单中被改绑的按键（执行其他功能的 A、面部按键上的热键）。其控制、重映射与覆盖会保存到卡上的 retroarch/backup-<date>。存档、即时存档、RetroAchievements 账号以及这些设置保持不变。按 A 两次。
+settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay.	将 RetroArch 的设置恢复为 Banana 的默认值：用于修正在 RetroArch 菜单中被改绑的按键（执行其他功能的 A、面部按键上的热键）。其控制、重映射与覆盖会保存到卡上的 retroarch/backup-<date>。存档、即时存档、RetroAchievements 账号以及这些设置保持不变。
 settings		Controllers, headphones and speakers. Off (the default) leaves the radio unpowered, which saves battery; Bluetooth devices, below, pairs them. While Bluetooth headphones are connected the sound plays on them.	手柄、耳机与扬声器。关（默认）时不给无线模块供电，以节省电量；下方的「蓝牙设备」可与之配对。连接蓝牙耳机后，声音将通过耳机播放。
 settings		Bluetooth devices	蓝牙设备
 settings		The devices paired and the ones around: A pairs with one in pairing mode, connects a paired one or disconnects it.	已配对设备及附近设备：按 A 与处于配对模式的设备配对，或连接/断开已配对设备。
@@ -1097,9 +1097,9 @@ settings		Second SD card	第二张 SD 卡
 settings		Games on the card in the second slot (its roms folder, with the same system folders as this card) show up in the library with the others while it's in. exFAT or FAT32.	插着时，第二插槽中存储卡上的游戏（其 roms 文件夹，系统文件夹与本卡相同）会与其他游戏一同出现在游戏库中。文件系统为 exFAT 或 FAT32。
 settings		Show its games	显示其游戏
 settings		Reset system settings	重置系统设置
-settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched. Press A twice.	将菜单、显示、声音、电源与网络设置恢复为默认值（时区也会重置，语言不变）。你的游戏、存档以及模拟器的设置不受影响。按 A 两次。
+settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched.	将菜单、显示、声音、电源与网络设置恢复为默认值（时区也会重置，语言不变）。你的游戏、存档以及模拟器的设置不受影响。
 settings		Reset emulator settings	重置模拟器设置
-settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay. Press A twice.	将模拟器选项恢复为默认值：DS 模拟器、快速继续、各系统的模拟器（核心），以及 RetroArch 的着色器、音频延迟、VSync 与热键。你的菜单设置、存档与游戏保持不变。按 A 两次。
+settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay.	将模拟器选项恢复为默认值：DS 模拟器、快速继续、各系统的模拟器（核心），以及 RetroArch 的着色器、音频延迟、VSync 与热键。你的菜单设置、存档与游戏保持不变。
 settings		Search	搜索
 settings		SuperDrastic: F	SuperDrastic：F
 settings		SuperDrastic: F + START	SuperDrastic：F + START
@@ -1285,7 +1285,7 @@ settings		Leaving a game	离开游戏时
 settings		And on Wi-Fi	以及通过 Wi-Fi
 settings		Which systems sync on this handheld. A skipped system's games stay as they are on the card.	在此掌机上同步哪些系统。跳过的系统的游戏在卡上保持不变。
 settings		Forget this server	遗忘此服务器
-settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card. Press A twice.	取消掌机的配对：在重新配对前不会同步任何内容。游戏与存档保留在卡上。按 A 两次。
+settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card.	取消掌机的配对：在重新配对前不会同步任何内容。游戏与存档保留在卡上。
 settings		Home server systems	家庭服务器系统
 settings		Sync: its games and saves sync with the home server. Skip: they stay as they are on this handheld.	同步：其游戏与存档与家庭服务器同步。跳过：它们在此掌机上保持不变。
 settings		Sync	同步

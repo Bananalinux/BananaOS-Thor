@@ -1125,11 +1125,16 @@ namespace banana
 					// (a gradient across: every row as the first one)
 					if (y > ya && std::fabs(dy) < 1e-6f) { memcpy(row, row - (size_t)b.w * 4, (size_t)b.w * 4); continue; }
 					const float py = y + 0.5f - hh;
-					for (int x = 0; x < b.w; x++)
+					// (along a row the place on the gradient grows by the same step each pixel: counted in 16.16 fixed
+					// point, the LUT's index without a division or a rounding a pixel)
+					const double t0 = span > 0 ? (((0.5 - hw) * dx + py * dy) / span + 0.5) * GRAD_STEPS : 0;
+					const double st = span > 0 ? (double)dx / span * GRAD_STEPS : 0;
+					int64_t at = (int64_t)std::llround(t0 * 65536.0) + 32768;
+					const int64_t step = (int64_t)std::llround(st * 65536.0);
+					for (int x = 0; x < b.w; x++, at += step)
 					{
-						const float px = x + 0.5f - hw;
-						const float tt = span > 0 ? ((px * dx + py * dy) / span + 0.5f) : 0;
-						memcpy(row + (size_t)x * 4, &lut[(size_t)std::min(GRAD_STEPS, std::max(0, (int)std::lround(tt * GRAD_STEPS)))], 4);
+						const int64_t li = at >> 16;
+						memcpy(row + (size_t)x * 4, &lut[li < 0 ? 0 : li > GRAD_STEPS ? GRAD_STEPS : (size_t)li], 4);
 					}
 				}
 			};
@@ -1232,6 +1237,21 @@ namespace banana
 				rnds::TexPtr t = shape(iw, ih, rad, 0, stops, angle, 0, 0, blur, spread, 0xffffffffu, pad);
 				if (t) m->be->draw(t, (std::round(dx) - pad) / dk, (std::round(dy) - pad) / dk, t->w / dk, t->h / dk, colorFrom(shc, f.opacity));
 				return;
+			}
+			// (E18) a plain gradient on a square-cornered box (no border, no shadow) that runs straight across or straight
+			// down (the backdrops' full-screen shades): every row (column) is the same, so it is made one pixel high (wide)
+			// and drawn stretched, which samples it as it is. A 1920x1080 shade was 8 MB made and uploaded on the UI
+			// thread the first frame a hero showed (three of them: the 60-70 ms frame); now 1920 pixels, made at once
+			if (!stops.empty() && !(border > 0 && bc >> 24) && !(shc >> 24) && rad[0] <= 0 && rad[1] <= 0 && rad[2] <= 0 && rad[3] <= 0 && iw > 1 && ih > 1)
+			{
+				const float a = std::fmod(std::fmod(angle, 180.0f) + 180.0f, 180.0f);
+				const bool across = std::fabs(a - 90) < 1e-3f, down = a < 1e-3f || a > 180 - 1e-3f;
+				if (across || down)
+				{
+					rnds::TexPtr t = shape(across ? iw : 1, across ? 1 : ih, rad, hasFill ? fill : 0, stops, angle, 0, 0, 0, 0, 0, pad);
+					if (t) m->be->draw(t, std::round(dx) / dk, std::round(dy) / dk, iw / dk, ih / dk, tint);
+					return;
+				}
 			}
 			rnds::TexPtr t = shape(iw, ih, rad, hasFill ? fill : 0, stops, angle, border, bc, blur, spread, shc, pad);
 			if (t) m->be->draw(t, (std::round(dx) - pad) / dk, (std::round(dy) - pad) / dk, t->w / dk, t->h / dk, tint);

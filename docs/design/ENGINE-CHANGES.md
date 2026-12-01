@@ -238,6 +238,24 @@ the list, A on "After 5 minutes" sets it and closes the list, and B closes witho
 **Acceptance.** No help text contains "Press A twice" / "A again". `ux.sh` checks that Cancel is focused first on
 every confirm.
 
+**Status: patch: `E9-confirm-dialog.patch` (on top of E20), item 1 for Settings' action rows; tested:** `ui/tests/run.sh`,
+no new failures against the baseline; `setup-thor.sh` gains a `confirm` block (A on Restart asks with Cancel picked,
+A then takes it back; Right, A restarts, settings result 5 once; one tap on an action row asks at once; B takes the
+dialog back; no help in `settings.cpp` says "Press A twice"). Renders: `screens/thor-confirm-v7.png` (bottom, the
+action picked) and `thor-confirm-top-v7.png` (top: the row's name and help), before `thor-confirm-before-v7.png` (the
+row armed, "Press A again"); `rgds-confirm-v7.png` (1024x768, the RG DS's default theme). What it does:
+- Every Settings action row (Sleep, Restart, Shut down, Previous version, the Reset rows, Hide developer options,
+  Forget this server) asks in a dialog instead of arming: the top screen shows the row's name and its help, the bottom
+  Cancel and the action (the 4x question's two-button panel, `askButtons`), **Cancel picked first**. A on the action, or
+  a tap on it once picked, does it through the row's own code; B, Start or Cancel takes it back.
+- One tap on an action row opens the dialog at once (E3 item 3 finished: one tap + a confirm). The dialog's buttons
+  are hit-tested where drawn.
+- "Press A twice." is gone from the 13 helps, and from their lines in every `ui/assets/lang/*.tsv` (each language's own
+  phrase cut from the translation: es, fi, it, ru, zh-cn; none left blank). `rowstate` shows `confirm=<key>:cancel|do`.
+Not done: the action in the critical colour (the panel's picked plate is the theme's accent), "B Cancel" on the chip
+(it reads "Back", the shared panel's), and the other two-press places (Files' Delete, the servers' Save / Delete, the
+updates' install and remove, the PC sheet's Remove, the game page's Delete), which still arm.
+
 ## E10. An idle hook and a 2 s dim for burn-in (T-1, PERF-01)
 
 Peel already dims its top screen to 50 % and drifts it after 20 s idle. It does this through `moved`/`entered` and the
@@ -354,6 +372,26 @@ composite) and p95 under 10 ms (13.4-14.0 ms: every move redraws the whole 1920x
 15-18 ms on two frames a move). Next levers: make the fixed shades once at theme load (or in the worker), and fold the
 shades into the backdrop picture the worker makes, so a move composites two full-screen layers instead of six.
 
+**Round 3: patch: `E18b-shade-strips.patch` (on top of E19 and E3b), tested:** `ui/tests/run.sh`, no new failures against
+the baseline (ota nodns, the recorder socket); the library's top screen against the old path: 109 pixels differ,
+1.3e-7 mean (`compare -metric MAE`; `screens/thor-lib-e18-v7.png`, before `thor-lib-e18-before-v7.png`). Where the time
+went, frame by frame (the new `BANANA_BENCH_FRAMES=1` logs each long frame of a `bench`): the literal script never draws
+the home (`wait` draws nothing), so its frame 0 is the first frame of everything; the 135 degree backdrop gradient
+(14 ms: an 8 MB bitmap made, then 3.5 ms of page faults, 2 ms of conversion and the runs read again in `upload`), the
+cover's shadow and border at the game's aspect (4 + 2 ms) and the two hero shades. The patch:
+- A plain gradient that runs straight across or down (the hero's shades, angle 90 / 180) is made one pixel high (wide)
+  and drawn stretched: 1920 pixels instead of 8 MB. `SoftBackend::doDraw` blends such a strip a row at a time (each row
+  the strip, or one colour; a clear row skipped), faster than the full texture's runs.
+- `upload`: a solid pixel is copied without the multiplies, and an all-solid bitmap gets one solid run a row without
+  reading it again. The plain gradient's rows step through the colour table in fixed point (no division a pixel).
+Bench, this shared x86 host, Peel, the Thor's sizes (`home 0; wait 1200; press a; wait 1200; bench 120 10 right`):
+worst 68-72 → 38-41 ms, p95 13.5-14.2 → 11.4-12.9 ms, average 2.1-2.2 → 1.7-1.9 ms. With the home drawn first as on
+the handheld (`home 0; frame; ...`): worst 37 → 23 ms, p95 13.5 → 13.2 ms. **Still not met:** the literal script's
+frame 0 (38-41 ms; under 33 once the home has been drawn) and p95 under 10 ms: a move's frame composes 10-11 ms (base
+copy, the blurred cover, the shades, the words) and remakes the cover's shadow and border shapes when the next game's
+cover has another aspect (5-6 ms on the UI thread). Next levers: shadow shapes made nine-patch (corners + stretched
+edges, any size from one picture), and the hero's words cached across a move.
+
 ## E19. Say what the system did: an update rolled back, a PC game out of memory (review 16 risk 10, review 20 item 2)
 
 **Problem.** banana-slot writes `banana/updates/.rolled-back` ("<new version> <slot> <old version> <slot>") when a
@@ -373,6 +411,43 @@ screen for 10 s (the Files notices' look: a press hides it) and removes the file
 The strings are whole sentences with `%s`/`%.1f` placeholders, Spanish lines added (`es.tsv`); other languages show
 them in English until translated. A headless op `sysnotice` looks at once. Not done: Settings rows for them (an
 Update-page line naming the version gone back from, and the PC sheet's Memory rows of review 20 item 3).
+
+**Round 3: patch: `E19b-settings-rows.patch` (on top of E9), tested:** `ui/tests/run.sh`, no new failures against the
+baseline; `setup-thor.sh`: the `sysnotice` block checks the rollback is kept as `updates/last-rollback`, and a new
+`pcmem` block: the sheet's rows `mem:Auto|ksm:Auto|...|memlast:Needed 6.9 GB, swapped` from a made-up
+`pc-memory.tsv` record (7066 MB), then Memory → Tight and Merge memory → Off written to the game's `.pc`
+(`mem = tight`, `ksm = off`); the `pc` block's rows follow. Renders: `screens/thor-update-rollback-v7.png` (before:
+`thor-update-rollback-before-v7.png`, no line) and `thor-pc-memory-v7.png` (the sheet scrolled to Last run). What it
+does:
+- The notice moves `updates/.rolled-back` to `updates/last-rollback` instead of deleting it (still said once).
+  Settings > System > Updates > Update shows "Banana 0.6.0 didn't start, so the handheld went back to 0.5.9." in the
+  accent under the check's line while the version running is the one gone back to (the notice's own sentence, already
+  in `es.tsv`).
+- The PC game sheet (review 20 item 3): **Memory** (Auto / Tight / Off → `pc-games set <file.pc> mem`, Auto clears it)
+  and **Merge memory** (Auto / On / Off → `ksm`), and a **Last run** row when `banana/pc-memory.tsv` has the game
+  (matched on the `.pc` file's name, as `run-pc` names it): "Needed 6.9 GB, fit / swapped / slowed down" or "Ran out
+  of memory at 6.9 GB" (whole sentences with `%.1f`, Spanish lines added). The sheet now scrolls (more rows than fit:
+  the picked one stays in view; taps follow).
+
+## E20. Whole sentences in a partial translation (P-4)
+
+**Problem.** The UX map found half-translated sentences ("Your juego pauses", "Quit juego") wherever a language lacks a
+line. Two causes in the engine: a named placeholder held any text, so the file's `{n} game` / `{n} juego` matched
+"Quit game" with n = "Quit"; and `Settings::wrapped` looked each wrapped line up again after `layoutWrap` had looked up
+the whole text, so a line of an untranslated sentence could match a short line of the file. Pieces the code joins
+(`joinTr`'s two sentences, a Bluetooth device's kind and state, the setup's step line) were translated one by one.
+
+**Status: patch: `E20-lang-whole-sentences.patch` (on top of E18b), tested:** `ui/tests/run.sh`, no new failures;
+`lang-test` gains a partial language file: "Quit game" and "Your game pauses." stay whole English, "3 game" and
+"12 games" take `{n} juego(s)`, "Last played: {game}" still takes any name, and joined pieces are all translated or
+all English. What it does:
+- A count's placeholder (`{n}`, `{count}`, `{total}`, `{done}`, `{p}`, `{found}`, `{unlocked}`, `{percent}`, `{mb}`,
+  `{gb}`) holds a number, as `%d` does.
+- `Settings::wrapped` draws the lines `layoutWrap` made as they are (translated already, as a whole).
+- `lang::trAll(pieces)`: all translated, or all as they are when one has no line (a piece with no letters, "...", is
+  the same in every language); used by `joinTr`, the Bluetooth row's tag and the setup's step line.
+Render: `screens/thor-es-sleep-help-v7.png` (Spanish, Thor OLED, Sleep & power: the untranslated help stays whole
+English; the rows are Spanish).
 
 ---
 

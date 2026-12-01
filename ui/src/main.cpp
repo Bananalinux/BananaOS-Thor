@@ -663,7 +663,8 @@ struct SystemNotice
 			std::istringstream ls(line);
 			std::string nv, ns, ov, os;
 			ls >> nv >> ns >> ov >> os;
-			unlink(rb.c_str());
+			// (said once; kept as the last one for Settings > System > Update's line, which names it until a newer one)
+			if (rename(rb.c_str(), (data + "/updates/last-rollback").c_str()) != 0) unlink(rb.c_str());
 			if (!nv.empty() && !ov.empty())
 			{
 				char b[256];
@@ -1922,6 +1923,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			for (int i = 0; i < n; i++)
 			{
 				now += 1000.0 / 60;
+				const double comp0 = be.composeMs;
 				rnds::UI::Button btn;
 				if (every > 0 && i % every == 0 && uiButton(bk, btn)) ui.press(btn);
 				double t0 = nowMs();
@@ -1933,6 +1935,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				double t3 = nowMs(), dt = (t1 - t0) + (t3 - t2);
 				total += dt; worst = std::max(worst, dt);
 				dts.push_back(dt);
+				// (BANANA_BENCH_FRAMES=1: each long frame by number, the engine's part and the drawing's)
+				static const bool frames = getenv("BANANA_BENCH_FRAMES") != nullptr;
+				if (frames && dt > 8) logf("bench frame %d: %.2f ms (engine %.2f, drawing %.2f, composing %.2f)", i, dt, t1 - t0, t3 - t2, be.composeMs - comp0);
 				draw += t3 - t2; drawWorst = std::max(drawWorst, t3 - t2);
 				work += t2 - t1; workWorst = std::max(workWorst, t2 - t1);
 			}

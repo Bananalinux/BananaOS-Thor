@@ -433,7 +433,8 @@ namespace banana
 	// Dawn at 2x: none 0.0% missed refreshes in 6 min, the LCD grid 0.6-1%, measured 2026-10-18)
 	// two texts joined, each translated on its own: the joined text has no line of its own in a translation, so a help
 	// with a note added for one handheld (the RG DS Plus's shader note) stayed English (i18n report, 2026-10-25)
-	static std::string joinTr(const std::string& a, const std::string& b) { return lang::tr(a) + " " + lang::tr(b); }
+	// (both translated, or both English when one has no line yet: never one sentence of each, P-4)
+	static std::string joinTr(const std::string& a, const std::string& b) { auto t = lang::trAll({ a, b }); return t[0] + " " + t[1]; }
 	static const char* PLUS_SHADER_NOTE = "On the Plus a shader also heats the chip: a heavy 3D game can drop frames after a few minutes. Give such a game None on its own page (X in the library).";
 
 	// Settings > Nintendo DS > Shader's choices: Banana's shaders, then the card's own (banana/shaders/<name>.frag,
@@ -821,7 +822,7 @@ namespace banana
 				menu, "nds_challenge", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "The companion shows everything as usual.", "The companion keeps your first encounter on each route and the Pokémon you lost." };
 			add(BD, "nds", "Hotkeys", "The buttons that do something in BananaDS's games.", "", "hotkeys_bds", {}, {}, Item::PAGE);
-			add(BD, "nds", "Reset BananaDS", "BananaDS's settings back to Banana's. Saves, save states and each game's clock stay. Press A twice.",
+			add(BD, "nds", "Reset BananaDS", "BananaDS's settings back to Banana's. Saves, save states and each game's clock stay.",
 				"", "nds-reset-bananads", { "" }, { "" }, Item::ACTION);
 		}
 		// the SuperDrastic page (Nintendo DS > SuperDrastic): superdrastic.conf and DraStic's drastic.cfg
@@ -848,9 +849,9 @@ namespace banana
 				sd, "DSFLIP_LOWLAT", { "Off", "On" }, { "0", "1" });
 			items.back().hints = { "Frames queued as usual: the steadiest.", "No frame queue: a press shows about a refresh and a half sooner. Heavy scenes can stutter a little." };
 			add(SD, "nds", "Hotkeys", "The buttons that do something in SuperDrastic's games.", "", "hotkeys_sd", {}, {}, Item::PAGE);
-			add(SD, "nds", "Reset buttons", "Puts DraStic's buttons back as printed, F opening its menu. Press A twice.",
+			add(SD, "nds", "Reset buttons", "Puts DraStic's buttons back as printed, F opening its menu.",
 				"", "nds-reset-buttons", { "" }, { "" }, Item::ACTION);
-			add(SD, "nds", "Reset DraStic", "Puts all of DraStic's settings back to Banana's. Saves, states and cheats stay. Press A twice.",
+			add(SD, "nds", "Reset DraStic", "Puts all of DraStic's settings back to Banana's. Saves, states and cheats stay.",
 				"", "nds-reset-drastic", { "" }, { "" }, Item::ACTION);
 		}
 		// Other systems (RetroArch): what every game shares, then pages: Second screen (the game panel and its companions),
@@ -927,7 +928,7 @@ namespace banana
 		}
 		// L2, R2, L3 and R3 alone in RetroArch's games (the page below; run-retroarch, bananad)
 		add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
-		add(O, "gamepad", "Reset RetroArch", "Puts RetroArch's settings back to Banana's. Saves, states and your account stay. Press A twice.",
+		add(O, "gamepad", "Reset RetroArch", "Puts RetroArch's settings back to Banana's. Saves, states and your account stay.",
 			"", "ra_reset", { "" }, { "" }, Item::ACTION);
 		const char* W = "Network";
 		add(W, "phone", "Wi-Fi", "The wireless network.", menu, "wifi", { "On", "Off" }, { "on", "off" });
@@ -998,7 +999,7 @@ namespace banana
 			add(UP, "gear", "Update check", "When Banana looks for a new version. Nothing downloads without you.",
 				menu, "update_daily", { "When asked", "Daily" }, { "off", "on" });
 			items.back().hints = { "Only when you choose Check for updates.", "Also once a day, when Wi-Fi connects." };
-			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update. Press A twice.", "", "switch", { "" }, { "" }, Item::ACTION);
+			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update.", "", "switch", { "" }, { "" }, Item::ACTION);
 		}
 		// the Box art page (System > Box art)
 		{
@@ -1029,9 +1030,9 @@ namespace banana
 				"", "sgdb_key", {}, {}, Item::PAGE);
 		}
 		}
-		add(S, "gear", "Reset system settings", "Puts the menu, display, sound, power and network settings back. Games and saves stay. Press A twice.",
+		add(S, "gear", "Reset system settings", "Puts the menu, display, sound, power and network settings back. Games and saves stay.",
 			"", "reset_system", { "" }, { "" }, Item::ACTION);
-		add(S, "gear", "Reset emulator settings", "Puts every emulator setting back to its default. Your games and saves are untouched. Press A twice.",
+		add(S, "gear", "Reset emulator settings", "Puts every emulator setting back to its default. Your games and saves are untouched.",
 			"", "reset_emulator", { "" }, { "" }, Item::ACTION);
 		add(S, "gear", "About", "", "", "about", {}, {}, Item::INFO);
 		if (!readCredits().empty())
@@ -1045,7 +1046,7 @@ namespace banana
 		add("Developer options", "gear", "Flight recorder", "Records what the handheld does, in banana/logs/sessions on the card.", power, "recorder",
 			{ "Off", "On" }, { "off", "on" });
 		items.back().hints = { "Not recording.", "Recording. Hold Select for 2 seconds to mark a moment." };
-		add("Developer options", "gear", "Hide developer options", "Takes the Developer options row away again (A seven times on System > About brings it back). Press A twice.",
+		add("Developer options", "gear", "Hide developer options", "Takes the Developer options row away again (A seven times on System > About brings it back).",
 			"", "dev_hide", { "" }, { "" }, Item::ACTION);
 		// the hotkey pages: System > Hotkeys (everywhere and the menu) and one for each emulator (from Nintendo DS and
 		// Nintendo DS). What each does, from bananad, the menu, SuperDrastic's drastic.cfg and menu and BananaDS's menu.
@@ -1099,7 +1100,7 @@ namespace banana
 			add(DB, "nds", "Swap A/B and X/Y", "Swaps the face buttons in both DS emulators, for hands used to the other layout.",
 				menu, "nds_swap_ab", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "The buttons as printed.", "A presses B, B presses A, X presses Y, Y presses X." };
-			add(DB, "nds", "Reset buttons", "Puts L2, R2, L3 and R3 back to Banana's, A, B, X and Y as printed. Press A twice.",
+			add(DB, "nds", "Reset buttons", "Puts L2, R2, L3 and R3 back to Banana's, A, B, X and Y as printed.",
 				"", "nds-reset-ds-buttons", { "" }, { "" }, Item::ACTION);
 		}
 		// the other systems' buttons (Other systems > Buttons): a page for each system, its L2, R2, L3 and R3's jobs and
@@ -1136,9 +1137,9 @@ namespace banana
 			}
 		}
 		const char* PW = "Power";
-		add(PW, "moon", "Sleep", "Puts the handheld to sleep, as a press of the power button does. Your game pauses. Press A twice.", "", "sleep", { "" }, { "" }, Item::ACTION);
-		add(PW, "gear", "Restart", "Restarts the handheld. Press A twice.", "", "reboot", { "" }, { "" }, Item::ACTION);
-		add(PW, "gear", "Shut down", "Turns the handheld off. Press A twice. (Or hold the power button.)", "", "poweroff", { "" }, { "" }, Item::ACTION);
+		add(PW, "moon", "Sleep", "Puts the handheld to sleep, as a press of the power button does. Your game pauses.", "", "sleep", { "" }, { "" }, Item::ACTION);
+		add(PW, "gear", "Restart", "Restarts the handheld.", "", "reboot", { "" }, { "" }, Item::ACTION);
+		add(PW, "gear", "Shut down", "Turns the handheld off. (Or hold the power button.)", "", "poweroff", { "" }, { "" }, Item::ACTION);
 		// the Home server page (Network > Home server)
 		const char* HS = "Home server";
 		add(HS, "phone", "Server", "", "", "hs_server", {}, {}, Item::PAGE);
@@ -1167,7 +1168,7 @@ namespace banana
 		add(HS, "phone", "Check certificate", "Whether an https server's certificate is checked.",
 			menu, "homesync_tls", { "On", "Off" }, { "on", "off" });
 		items.back().hints = { "Checked, as a browser does.", "Not checked: for a server with its own certificate. Only on a network you trust." };
-		add(HS, "phone", "Forget this server", "Unpairs the handheld. Games and saves stay on the card. Press A twice.", "", "hs_forget", { "" }, { "" }, Item::ACTION);
+		add(HS, "phone", "Forget this server", "Unpairs the handheld. Games and saves stay on the card.", "", "hs_forget", { "" }, { "" }, Item::ACTION);
 		{
 			const char* HSS = "Home server systems";
 			struct { const char* id; const char* name; } sy[] = { { "nds", "Nintendo DS" }, { "gba", "Game Boy Advance" }, { "gbc", "Game Boy Color" }, { "gb", "Game Boy" },
@@ -1654,8 +1655,8 @@ namespace banana
 			}
 			if (it.key == "sleep")
 			{
-				// (two presses, like Restart and Shut down: a touch on the empty part of the row must not sleep it)
-				if (armed != sel) { armed = sel; return MOVED; }
+				// (asked first, like Restart and Shut down: a touch on the empty part of the row must not sleep it)
+				if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }
 				// bananad's sleep (the power button's): asked for with a file and SIGHUP, the settings closed first
 				armed = -1;
 				const char* req = getenv("BANANA_SLEEP_REQUEST");	// (the test's stand-in for /run/banana/sleep-now)
@@ -1664,7 +1665,8 @@ namespace banana
 				mOpen = false;
 				return CLOSED;
 			}
-			if (armed != sel) { armed = sel; return MOVED; }
+			// (E9) asked in the confirm dialog, Cancel first; its action's button comes back here armed
+			if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }
 			if (it.key == "switch")
 			{
 				// the other slot made the default, then a restart; the script says why not when it can't
@@ -1826,6 +1828,7 @@ namespace banana
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
+		if (actAsk >= 0) return pressActAsk(k);
 		if (langPick >= 0) return pressLangPick(k);
 		if (page == NETWORKS) return pressNetworks(k);
 		if (page == BLUETOOTH) return pressBluetooth(k);
@@ -2013,6 +2016,12 @@ namespace banana
 			int t = askTouch(cx, cy, hotYes);
 			return t < 0 ? NONE : t == 0 ? MOVED : pressHotAsk(Key::A);
 		}
+		if (actAsk >= 0)
+		{
+			// (Cancel or the action: a tap on the other button picks it, on the picked one presses it)
+			int t = askTouch(cx, cy, actYes);
+			return t < 0 ? NONE : t == 0 ? MOVED : pressActAsk(Key::A);
+		}
 		if (langPick >= 0)
 		{
 			// a row: one tap takes it (the chips, B Back and A OK: above)
@@ -2103,6 +2112,8 @@ namespace banana
 			{
 				sel = i; armed = -1;
 				if (it.kind == Item::INFO) refreshInfo();
+				// (an action asks at once: its confirm dialog is the second step, E9 / E3 item 3)
+				if (it.kind == Item::ACTION) return change(1);
 				if (!once) return MOVED;
 				if (it.kind == Item::PAGE || it.key == "theme" || it.key == "language") return press(Key::A);
 				const bool toggle = it.values.size() == 2 && ((it.values[0] == "on" && it.values[1] == "off") || (it.values[0] == "off" && it.values[1] == "on"));
@@ -2484,6 +2495,9 @@ namespace banana
 		}
 		std::vector<rnds::TextLine> lines = rnds::layoutWrap(rnds::utf8to32(t), st, (int)width, maxLines);
 		bodyNow = true;	// (in the theme's body font, when it has one)
+		// (each line as layoutWrap made it: translated already, as a whole. Looked up again, a line of an untranslated
+		// sentence could match a short line of the file and come out half translated: "Your juego pauses", P-4)
+		AsNamed whole(*this);
 		for (size_t i = 0; i < lines.size(); i++) text(toUtf8(lines[i].text), false, size, x, top + i * lh, c);
 		bodyNow = false;
 		wrapEnd = top + lines.size() * lh;
@@ -3111,6 +3125,7 @@ namespace banana
 	{
 		marqueeFrame();
 		if (hotAsk) { renderHotAsk(); return; }
+		if (actAsk >= 0) { renderActAsk(); return; }
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }
 		if (page == BLUETOOTH) { renderBluetooth(); return; }
@@ -4061,7 +4076,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			float right = 586;
 			std::string tag = d.mac == btBusy ? "..." : d.connected ? "Connected" : d.paired ? "Paired" : "";
 			std::string kind = bt::kindName(d.kind);
-			if (!kind.empty()) tag = tag.empty() ? kind : lang::tr(kind) + "  " + lang::tr(tag);	// (each translated: the joined line has none)
+			if (!kind.empty() && !tag.empty()) { auto t = lang::trAll({ kind, tag }); tag = t[0] + "  " + t[1]; }	// (each translated: the joined line has none; both, or neither)
+			else if (!kind.empty()) tag = kind;
 			if (!tag.empty())
 			{
 				float tw = text(tag, true, 17, 0, 0, c, false, 0, true);
@@ -5212,6 +5228,21 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (online.state == "error") found = "The check failed";
 		}
 		if (!found.empty()) text(fit(found, false, 20, 540), false, 20, 50, 176, p.ink);
+		// (E19) the last update that didn't start and was rolled back (main.cpp's notice keeps banana-slot's line as
+		// updates/last-rollback): said here until a newer version runs
+		std::string rolled;
+		if (!applying && !updated)
+		{
+			std::ifstream rf(data + "/updates/last-rollback");
+			std::string nv, ns, ov;
+			if (rf >> nv >> ns >> ov && nv != (version.empty() ? std::string("dev") : version) && (version.empty() || ov == version))
+			{
+				char b[256];
+				snprintf(b, sizeof b, lang::tr("Banana %s didn't start, so the handheld went back to %s.").c_str(), nv.c_str(), ov.c_str());
+				rolled = b;
+			}
+		}
+		if (!rolled.empty()) { AsNamed whole(*this); text(fit(rolled, false, 18, 540), false, 18, 50, found.empty() ? 176 : 204, p.accent); }
 		std::string help, notes;
 		bool failedDl = !downloading && dlLine.compare(0, 8, "failed: ") == 0;
 		if (applying) help = "The new version is being written to the other slot and checked; this one isn't touched. Don't turn the handheld off. It takes a minute or two.";
@@ -5256,7 +5287,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else help = "A on a package writes it to the other slot and checks it; the running version stays until the restart. Y deletes the package from the card" +
 				(on > 0 ? "; X removes every package not newer than this version (" + (on == 1 ? std::string("1 package, ") : std::to_string(on) + " packages, ") + mb(ob) + " MB)." : ".");
 		}
-		float hy = found.empty() ? 196 : 214;
+		float hy = (found.empty() ? 196 : 214) + (rolled.empty() ? 0 : found.empty() ? 18 : 28);
 		wrapped(help, 20, 50, hy, 540, notes.empty() ? 7 : 4, p.muted);
 		if (!notes.empty()) wrapped(notes, 18, 50, hy + 4 * 28 + 6, 540, 4, p.ink);
 		be->endScreen();
@@ -6069,6 +6100,47 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		case Key::START: hotAsk = 0; return MOVED;	// (Start closes Settings everywhere else; here it only takes the question back)
 		default: return NONE;
 		}
+	}
+
+	// ---- an action row's confirm dialog (E9) ------------------------------------------------------------------------
+	Settings::Result Settings::pressActAsk(Key k)
+	{
+		switch (k)
+		{
+		case Key::UP: case Key::DOWN: case Key::LEFT: case Key::RIGHT: case Key::L: case Key::R:
+			actYes = !actYes;
+			return MOVED;
+		case Key::A:
+		{
+			const int r = actAsk;
+			actAsk = -1;
+			if (!actYes || r < 0 || r >= (int)items.size() || items[r].kind != Item::ACTION) return MOVED;
+			sel = r;
+			armed = r;	// (the row's own code does it now)
+			Result res = change(1);
+			armed = -1;
+			return res;
+		}
+		case Key::B: case Key::START: actAsk = -1; return MOVED;	// (Start takes the question back, as 4x's)
+		default: return NONE;
+		}
+	}
+
+	// the row's name large, its help (what it does, what stays), and on the bottom Cancel and the action
+	void Settings::renderActAsk()
+	{
+		if (actAsk >= (int)items.size()) { actAsk = -1; return; }
+		const Item& it = items[actAsk];
+		SPal p = pal(light);
+		be->beginScreen(0);
+		box("screen", false, 0, 0, 640, 480);
+		box("hero", false, 18, 20, 604, 436);
+		icon(it.icon.empty() ? "gear" : it.icon, 50, 56, 3);
+		text(it.section, true, 17, 170, 62, p.muted, true, 1.4f);
+		text(it.label, true, 30, 170, 88, p.ink);
+		wrapped(it.help, 22, 50, 176, 540, 8, p.ink);
+		be->endScreen();
+		askButtons(lang::tr(it.label), lang::tr("Cancel"), "", lang::tr(it.label), "", actYes);
 	}
 
 	void Settings::renderHotAsk()
@@ -7603,7 +7675,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		setupArrive(0);
 		box("hero", false, 18, 20, 604, 436);
 		icon(icons[sl], 50, 52, 3);
-		std::string stepLine = lang::tr("First-time setup") + "  \xc2\xb7  " + lang::tr("Step {n} of {m}");
+		const auto stepParts = lang::trAll({ "First-time setup", "Step {n} of {m}" });	// (both, or neither: P-4)
+		std::string stepLine = stepParts[0] + "  \xc2\xb7  " + stepParts[1];
 		for (auto [k, v] : { std::pair<std::string, std::string>{ "{n}", std::to_string(wsel + 1) }, { "{m}", std::to_string(nSteps) } })
 			if (size_t at = stepLine.find(k); at != std::string::npos) stepLine.replace(at, k.size(), v);
 		rawText = true;	// (translated piece by piece above)

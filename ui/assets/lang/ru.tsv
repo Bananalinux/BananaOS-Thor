@@ -254,15 +254,15 @@ settings		A new version of Banana, downloaded from GitHub over Wi-Fi or from a p
 settings		Box art	Обложки
 settings		Covers, title screens, genres and years for your games, from libretro's free collections (no account, Wi-Fi needed). It keeps going in the background; games that already have art are skipped, so running it again only fetches what is new.	Обложки, титульные экраны, жанры и годы выпуска игр из открытой базы libretro (без аккаунта, нужен Wi-Fi). Загрузка идёт в фоне; игры с готовыми обложками пропускаются, поэтому повторный запуск скачивает только новые.
 settings		Previous version	Предыдущая версия
-settings		Restarts into the other slot: the version that ran before the last update. Press A twice.	Перезагрузка во второй слот: версия, работавшая до последнего обновления. Нажмите A дважды.
+settings		Restarts into the other slot: the version that ran before the last update.	Перезагрузка во второй слот: версия, работавшая до последнего обновления.
 settings		SSH	SSH
 settings		First-time setup	Начальная настройка
 settings		The steps from the first boot again: Wi-Fi, the time zone and the RetroAchievements account (ScreenScraper: not available yet).	Повтор начальной настройки: Wi-Fi, часовой пояс и аккаунт RetroAchievements (ScreenScraper пока недоступен).
 settings		About	Об устройсте
 settings		Restart	Перезагрузка
-settings		Restarts the handheld. Press A twice.	Перезагружает консоль. Нажмите A дважды.
+settings		Restarts the handheld.	Перезагружает консоль.
 settings		Shut down	Выключение
-settings		Turns the handheld off. Press A twice. (Or hold the power button.)	Выключает консоль. Нажмите A дважды. (Или удерживайте кнопку питания.)
+settings		Turns the handheld off. (Or hold the power button.)	Выключает консоль. (Или удерживайте кнопку питания.)
 settings		%.1f GB free of %.1f GB	Свободно %.1f ГБ из %.1f ГБ
 settings		Connected	Подключено
 settings		Not connected	Не подключено
@@ -466,14 +466,14 @@ settings		Mic sensitivity	Чувствительность микрофона
 settings		How far above the room's noise a word or a blow must be to reach the game. Gate off lets the game hear everything the microphone picks up, its own sound from the speaker included.	Насколько звук голоса или дуновения должен превышать фоновый шум комнаты, чтобы дойти до игры. «Без фильтра» передаёт игре абсолютно всё, включая звук из динамиков.
 settings		Gate off	Без фильтра
 settings		Reset BananaDS	Сброс BananaDS
-settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay. Press A twice.	Сброс настроек BananaDS к стандартным. Обычные и быстрые сохранения, а также часы игр сохраняются. Нажмите A дважды.
+settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay.	Сброс настроек BananaDS к стандартным. Обычные и быстрые сохранения, а также часы игр сохраняются.
 settings		Threaded 3D	Многопоточный 3D-рендеринг
 settings		On draws the DS's 3D beside the game, the faster way. Off draws it in step with the game: for a game whose 3D shows on the wrong screen or a frame late with it on (the Dragon Quest games).	«Вкл» отрисовывает 3D-графику параллельно игре (быстрее). «Выкл» отрисовывает синхронно с игрой: для игр, где при включении 3D отображается не на том экране или отстает на кадр (серия Dragon Quest).
 settings		Experimental. On: no frame queue: each frame goes to the panels at the next refresh it can make, and DraStic starts each frame as late as that allows, so a press shows about two refreshes sooner (the sound a little sooner too). Uneven frames (2x, heavy scenes) can show as small stutters the queue would hide.	Экспериментально. «Вкл»: без очереди кадров, каждый кадр выводится на дисплей при первой возможности, а DraStic начинает отрисовку как можно позже, снижая задержку ввода примерно на 2 кадра обновления (звук также опережает). При неравномерном фреймрейте (2x, тяжелые сцены) возможны микрорывки, которые очередь кадров скрыла бы.
 settings		Reset buttons	Сброс кнопок
-settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.) Press A twice.	Сброс раскладки кнопок DraStic к настройкам Banana (если раскладка сбилась в меню DraStic): кнопки как на корпусе, F или L3 — меню, R2 — сохранение, L2 — загрузка, R3 — ускорение. (HOME всегда открывает меню.) Нажмите A дважды.
+settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.)	Сброс раскладки кнопок DraStic к настройкам Banana (если раскладка сбилась в меню DraStic): кнопки как на корпусе, F или L3 — меню, R2 — сохранение, L2 — загрузка, R3 — ускорение. (HOME всегда открывает меню.)
 settings		Reset DraStic	Сброс DraStic
-settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay. Press A twice.	Сброс всех настроек DraStic и SuperDrastic к стандартным значениям Banana, включая кнопки. Сохранения, быстрые сохранения, читы, имя DS и дата рождения сохраняются. Нажмите A дважды.
+settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay.	Сброс всех настроек DraStic и SuperDrastic к стандартным значениям Banana, включая кнопки. Сохранения, быстрые сохранения, читы, имя DS и дата рождения сохраняются.
 settings		Game panel when idle	Игровая панель при бездействии
 settings		With a game on the top screen, what the game panel on the bottom one does when nothing has touched it or pressed a button for a while: stays on, dims, or turns off. A touch or any button lights it again.	Когда игра запущена на верхнем экране, определяет поведение игровой панели на нижнем экране при отсутствии нажатий и касаний: оставаться включенной, затемняться или выключаться. Касание или любая кнопка включают её обратно.
 settings		Dims	Затемняется
@@ -504,7 +504,7 @@ settings		The emulator for GBA games. gpSP: the fastest. mGBA: the most accurate
 settings		RetroArch hotkeys	Горячие клавиши RetroArch
 settings		F + a button in a game: X the menu, Start quits, L and R load and save a state, Y the frame counter, L2 rewind, R2 fast forward. Off: only F + X and F + Start, the two needed to get out, and none bound in RetroArch's own menu either.	F + кнопка в игре: X — меню, Start — выход, L и R — загрузка и сохранение, Y — счётчик FPS, L2 — перемотка назад, R2 — ускорение. «Выкл»: работают только F + X и F + Start (для выхода), остальные комбинации отключены и в меню RetroArch.
 settings		Reset RetroArch	Сброс RetroArch
-settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay. Press A twice.	Сброс настроек RetroArch к стандарту Banana: полезно, если в меню RetroArch переназначились кнопки (например, кнопка A делает другое или горячая клавиша попала на основную кнопку). Управление, ремапы и переопределения будут сохранены в retroarch/backup- на карте памяти. Обычные и быстрые сохранения, аккаунт RetroAchievements и данные настройки останутся. Нажмите A дважды.
+settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay.	Сброс настроек RetroArch к стандарту Banana: полезно, если в меню RetroArch переназначились кнопки (например, кнопка A делает другое или горячая клавиша попала на основную кнопку). Управление, ремапы и переопределения будут сохранены в retroarch/backup- на карте памяти. Обычные и быстрые сохранения, аккаунт RetroAchievements и данные настройки останутся.
 settings		Bluetooth	Bluetooth
 settings		Controllers, headphones and speakers. Off (the default) leaves the radio unpowered, which saves battery; Bluetooth devices, below, pairs them. While Bluetooth headphones are connected the sound plays on them.	Геймпады, наушники и колонки. «Выкл» (по умолчанию) обесточивает модуль Bluetooth для экономии заряда; пункт «Устройства Bluetooth» ниже служит для сопряжения. При подключении Bluetooth-наушников звук воспроизводится через них.
 settings		Bluetooth devices	Устройства Bluetooth
@@ -537,9 +537,9 @@ settings		Second SD card	Вторая карта памяти
 settings		Games on the card in the second slot (its roms folder, with the same system folders as this card) show up in the library with the others while it's in. exFAT or FAT32.	Игры на карте памяти во втором слоте (папка roms с теми же подпапками систем, что и на основной карте) отображаются в библиотеке вместе с остальными, пока карта вставлена. Поддерживаются exFAT и FAT32.
 settings		Show its games	Показывать её игры
 settings		Reset system settings	Сброс настроек системы
-settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched. Press A twice.	Сбрасывает настройки меню, дисплея, звука, питания, сети и часовой пояс на стандартные (язык сохраняется). Ваши игры, сохранения и настройки эмуляторов останутся нетронутыми. Нажмите A дважды.
+settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched.	Сбрасывает настройки меню, дисплея, звука, питания, сети и часовой пояс на стандартные (язык сохраняется). Ваши игры, сохранения и настройки эмуляторов останутся нетронутыми.
 settings		Reset emulator settings	Сброс настроек эмуляторов
-settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay. Press A twice.	Сбрасывает параметры эмуляторов на стандартные: выбор эмулятора DS, «Быстрый старт», ядра для каждой системы, а также шейдер, задержку звука, VSync и горячие клавиши RetroArch. Настройки меню, сохранения и игры останутся. Нажмите A дважды.
+settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay.	Сбрасывает параметры эмуляторов на стандартные: выбор эмулятора DS, «Быстрый старт», ядра для каждой системы, а также шейдер, задержку звука, VSync и горячие клавиши RetroArch. Настройки меню, сохранения и игры останутся.
 settings		Hotkeys	Горячие клавиши
 settings		The buttons that do something everywhere, in the menu and in each emulator.	Кнопки и сочетания, работающие повсюду: в меню и в каждом эмуляторе.
 settings		Volume keys	Кнопки громкости
@@ -813,7 +813,7 @@ settings		Leaving a game	При выходе из игры
 settings		And on Wi-Fi	И по Wi-Fi
 settings		Which systems sync on this handheld. A skipped system's games stay as they are on the card.	Какие системы синхронизировать на этой консоли. Игры пропущенных систем останутся на карте памяти без изменений.
 settings		Forget this server	Забыть этот сервер
-settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card. Press A twice.	Отвязывает консоль: синхронизация прекратится до повторного сопряжения. Игры и сохранения останутся на карте памяти. Нажмите A дважды.
+settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card.	Отвязывает консоль: синхронизация прекратится до повторного сопряжения. Игры и сохранения останутся на карте памяти.
 settings		Home server systems	Системы домашнего сервера
 settings		Sync: its games and saves sync with the home server. Skip: they stay as they are on this handheld.	«Синхр.»: игры и сохранения синхронизируются с домашним сервером. «Пропуск»: остаются без изменений на этой консоли.
 settings		Sync	Синхр.

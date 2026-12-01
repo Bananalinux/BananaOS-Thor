@@ -8,8 +8,10 @@ in ui/assets/rnds/icons/sys/, and ui/assets/rnds/systems.cfg gets its section of
 
     python3 -I tools/system-icons/make-icons.py <the zip, or the folder it was unpacked into> [--preview <dir>]
 
---preview also writes, in <dir>: sheet.png (every card), small/<file>.png (the simpler small variant: the window and
-the picture only, no words) and small-sheet.png. Nothing of them goes into the build.
+Each card also gets its small variant, sys/small/<file>.png (the window and the picture, no words: banana-ui draws it
+wherever a card would be drawn under 64 px, where the words don't read), and its line in systems.cfg carries the
+system's year (year=NNNN: sys.year in the themes, the menu's one source of systems' years). --preview also writes, in
+<dir>: sheet.png (every card) and small-sheet.png (every small variant), for a look; they don't go into the build.
 
 The card's look is our own drawing in the manner of the "SNES mini" theme's system cards (no part of that theme is
 used). Words: Creato Display (ui/assets/rnds/fonts, SIL OFL 1.1): the name in Black, the maker in Medium, the year in
@@ -54,7 +56,7 @@ NAME_INK = "#f5f4f0"
 MAKER_INK = "#aeb2b9"
 PILL, PILL_INK = "#d8dbe0", "#141518"
 FOOT_Y = 343                # the foot's middle line
-# the small variant (--preview only): square, the window and the picture
+# the small variant: square, the window and the picture
 SMALL = 160
 
 
@@ -306,9 +308,14 @@ def main():
             pics[r["file"]] = p
         os.makedirs(OUT, exist_ok=True)
         wanted = {r["file"] + ".png" for r in rows}
-        for f in sorted(os.listdir(OUT)):
-            if f.endswith(".png") and f not in wanted:
-                os.remove(os.path.join(OUT, f))
+        os.makedirs(os.path.join(OUT, "small"), exist_ok=True)
+        for d in (OUT, os.path.join(OUT, "small")):
+            for f in sorted(os.listdir(d)):
+                if f.endswith(".png") and f not in wanted:
+                    os.remove(os.path.join(d, f))
+        for r in rows:
+            k = r["src"][1:] if r["src"].startswith("=") else r["file"]
+            small_card(pics[k], os.path.join(OUT, "small", r["file"] + ".png"), pixel.get(k))
         for r in rows:
             name, maker = words(r, systems)
             k = r["src"][1:] if r["src"].startswith("=") else r["file"]
@@ -323,22 +330,18 @@ def main():
         for r in rows:
             ids = r["ids"]
             a = next((acc[i] for i in ids if i in acc), "#3d8ec4")
-            lines.append(f"{','.join(ids):<55} sys/{r['file']}.png  {a}")
+            year = f"  year={r['year']}" if r["year"] else ""
+            lines.append(f"{','.join(ids):<55} sys/{r['file']}.png  {a}{year}")
         lines.append(END)
         text = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
         with open(CFG, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"{len(rows)} cards in {os.path.relpath(OUT, ROOT)}, systems.cfg updated")
         if preview:
-            os.makedirs(os.path.join(preview, "small"), exist_ok=True)
+            os.makedirs(preview, exist_ok=True)
             cards = [os.path.join(OUT, r["file"] + ".png") for r in rows]
             sheet(cards, os.path.join(preview, "sheet.png"), f"{W // 2}x{H // 2}", 10)
-            smalls = []
-            for r in rows:
-                d = os.path.join(preview, "small", r["file"] + ".png")
-                k = r["src"][1:] if r["src"].startswith("=") else r["file"]
-                small_card(pics[k], d, pixel.get(k))
-                smalls.append(d)
+            smalls = [os.path.join(OUT, "small", r["file"] + ".png") for r in rows]
             sheet(smalls, os.path.join(preview, "small-sheet.png"), f"{SMALL}x{SMALL}", 10)
             print(f"previews in {preview}")
         return 0

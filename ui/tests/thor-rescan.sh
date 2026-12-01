@@ -7,6 +7,7 @@ Trs=$OUT/thor-rescan-fx
 rm -rf "$Trs"; "$HERE/tests/fixture.sh" "$Trs" >/dev/null
 mkdir -p "$Trs/run" "$Trs/ds"
 [ ! -f "$Trs/data/settings.conf" ] || sed -i '/^theme *=/d' "$Trs/data/settings.conf"
+echo "theme = user:thor-oled" >> "$Trs/data/settings.conf"	# (the tabs home is Thor OLED's; Peel is the default since E14)
 touch "$Trs/data/setup-done"
 printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds"\nexit 0\n' > "$Trs/handheld"; chmod +x "$Trs/handheld"
 for g in "Bravo" "Delta" "Foxtrot"; do : > "$Trs/roms/gba/$g.gba"; done
@@ -25,7 +26,7 @@ trs_run() {
 # list that kept the index and not the game would pick the game before; cardchanged: what the main loop does when its
 # watcher sees the change, the watcher not run headless)
 ( sleep 2; cp "$Trs/roms/nds/Banana Kart DS.nds" "$Trs/roms/nds/Alpha.nds" ) &
-trs_run copy "picked; where; shot before; sleep 4000; cardchanged; wait 800; picked; where; shot after"
+trs_run copy "home nds; picked; where; shot before; sleep 4000; cardchanged; wait 800; picked; where; shot after"
 wait
 grep -q 'the games on the card changed' "$OUT/thor-rescan-copy.log" || { echo "FAIL thor rescan: the tabs home didn't read the card again after a copy"; fail=1; }
 b=$(grep -m1 '^banana-ui: picked:' "$OUT/thor-rescan-copy.log" | sed 's/.*picked: //'); a=$(grep '^banana-ui: picked:' "$OUT/thor-rescan-copy.log" | tail -n 1 | sed 's/.*picked: //')

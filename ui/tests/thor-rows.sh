@@ -174,14 +174,15 @@ ts_check usb-adb2 "rowstate: row sel=[0-9]* Network|USB|usb_mode|.*|adb|choice"
 grep -q '^usb_debug' "$TS/data/settings.conf" && { echo "FAIL thor rows: adb changed usb_debug"; fail=1; }
 rm -f "$TS/usbmode"
 
-# the Thor offers only its own themes (thor-*), and a theme from before goes back to Thor OLED; the RG DS lists them all
+# the Thor offers only its own themes (Peel, its default since E14, and thor-*), and a theme from before goes back to
+# Peel; the RG DS lists them all
 ts_run themes-thor "home 0; rows Display & sound" BANANA_ROCKNIX=1
-ts_check themes-thor "rows Display & sound: .*|Theme=Thor OLED[^|]*|"
+ts_check themes-thor "rows Display & sound: .*|Theme=Peel,Thor OLED[^|]*|"
 ts_not themes-thor "rows Display & sound: .*Theme=[^|]*Dark"
 ts_not themes-thor "rows Display & sound: .*Theme=[^|]*Canvas"
 printf 'theme = user:canvas\n' >> "$TS/data/settings.conf"
 ts_run themes-back "home 0" BANANA_ROCKNIX=1
-ts_check themes-back "theme: user:canvas isn't one of the Thor's: Thor OLED"
+ts_check themes-back "theme: user:canvas isn't one of the Thor's: Peel"
 sed -i '/^theme = user:canvas$/d' "$TS/data/settings.conf"
 ts_run themes-rgds "home 0; rows Display & sound" BANANA_BOARD=rgds
 ts_check themes-rgds "rows Display & sound: .*Theme=Dark,Light,Carts"

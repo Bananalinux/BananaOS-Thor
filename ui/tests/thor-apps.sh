@@ -212,7 +212,7 @@ echo "theme = user:thor-oled" >> "$TA2/data/settings.conf"
 env BANANA_BOARD=thor BANANA_APPS="$TA/apps" BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" BANANA_RUN="$TS/run" BANANA_SCRAPE=/bin/true BANANA_RA_CHECK=0 \
     "$HERE/banana-ui" --headless "$OUT/thor-apps-fx-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" \
     --banana "$HERE/assets/banana" --systems "$TA/systems.conf" --roms "$TA/roms" --data "$TA2/data" \
-    --script "lib 0 0; wait 1200; press a; wait 300; press a; wait 1500; running" 2> "$OUT/thor-apps-fx.log" || { echo "FAIL thor apps: banana-ui exited $? (launch animation)"; fail=1; }
+    --script "lib discord 0; wait 1200; press a; wait 300; press a; wait 1500; running" 2> "$OUT/thor-apps-fx.log" || { echo "FAIL thor apps: banana-ui exited $? (launch animation)"; fail=1; }
 grep -q "launch 0: background app: " "$OUT/thor-apps-fx.log" || { echo "FAIL thor apps: Thor OLED: not started in the background: $(grep -m3 'launch' "$OUT/thor-apps-fx.log" | tr '\n' ' ')"; fail=1; }
 grep -q "launchfx:" "$OUT/thor-apps-fx.log" && { echo "FAIL thor apps: the game launch animation (or its fade) for a background app: $(grep -m1 launchfx: "$OUT/thor-apps-fx.log")"; fail=1; }
 "$TA/apps" close discord

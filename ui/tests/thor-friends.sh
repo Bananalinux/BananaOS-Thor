@@ -7,6 +7,8 @@
 # PNGs are $OUT/thor-fr-*.png
 TF=$OUT/thor-friends; rm -rf "$TF"; mkdir -p "$TF/data" "$TF/run" "$TF/pc/steam/avatars" "$TF/apps/discord"
 cp -r "$FX/roms" "$TF/"; cp -r "$FX/data/." "$TF/data/"; echo "setup 2" > "$TF/data/setup-done"
+# (the Friends button and the tabs home are Thor OLED's: pinned, Peel is the Thor's default since E14)
+sed -i '/^theme *=/d' "$TF/data/settings.conf"; echo "theme = user:thor-oled" >> "$TF/data/settings.conf"
 touch "$TF/apps/discord/Discord.app"
 # an avatar (a real JPEG, as Steam's), and the lists
 convert -size 64x64 gradient:'#3d8bff'-'#ff3d8b' "$TF/pc/steam/avatars/a1.jpg" 2>/dev/null
@@ -138,7 +140,7 @@ appsWithout=$(grep -a "shelves:" "$OUT/thor-fr-pctab-none.log" | sed -n 's/.* ap
 # 2026-11-23. Alpha: 754 minutes on Steam; Beta not in the list: the handheld's own (none here, 0m)
 mkdir -p "$TF/pc/steam"; printf '1\tAlpha\t754\n' > "$TF/pc/steam/library.tsv"
 printf 'steam = 1\n' > "$TF/roms/pc/Alpha.pc"; printf 'steam = 2\n' > "$TF/roms/pc/Beta.pc"
-tf_run steamtime "home 0; shelves; lib 4 0; gameinfo; press right; gameinfo"
+tf_run steamtime "home 0; shelves; lib pc 0; gameinfo; press right; gameinfo"
 tf_check steamtime "gameinfo: Alpha | .* | time 12h 34m"
 tf_check steamtime "gameinfo: Beta | .* | time 0m"
 rm -rf "$TF/roms/pc" "$TF/pc/steam/library.tsv"
@@ -147,10 +149,10 @@ rm -rf "$TF/roms/pc" "$TF/pc/steam/library.tsv"
 # owner's DUSK, 2026-11-23: "nothing happens when i click on play", "it brings the user to another menu with the same
 # list of games")
 mkdir -p "$TF/roms/pc"; printf 'steam = 1\nexe = Alpha/a.exe\n' > "$TF/roms/pc/Alpha.pc"; printf 'steam = 2\n' > "$TF/roms/pc/Beta.pc"
-tf_run pcplay "home 4; press a; wait 2400; wait 100; wait 100" BANANA_PCGAMES=/bin/true
+tf_run pcplay "home pc; press a; wait 2400; wait 100; wait 100" BANANA_PCGAMES=/bin/true
 tf_check pcplay "launch [0-9]*: .*/Alpha.pc (system pc)"
 grep -q "pcgames open\|press a: banana:pcgames" "$OUT/thor-fr-pcplay.log" && { echo "FAIL thor friends (pcplay): A on a downloaded Steam game opened the PC games page"; fail=1; }
-tf_run pcdl "home 4; press right; press a; wait 2400; wait 100; wait 100" BANANA_PCGAMES=/bin/true
+tf_run pcdl "home pc; press right; press a; wait 2400; wait 100; wait 100" BANANA_PCGAMES=/bin/true
 tf_check pcdl "launch 1: .* open"
 grep -q "launch [0-9]*: .*/Beta.pc (system pc)" "$OUT/thor-fr-pcdl.log" && { echo "FAIL thor friends (pcdl): a Steam game not on the card was started instead of its download page"; fail=1; }
 rm -rf "$TF/roms/pc"

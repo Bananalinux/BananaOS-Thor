@@ -25,7 +25,7 @@ tl_px() { convert "$OUT/thor-launch-$1.png" -format "%[fx:int(255*p{$2,$3}.r)] %
 tl_mean() { convert "$OUT/thor-launch-$1.png" -colorspace gray -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
 # on (the Thor's default): the press, then the animation from the menu's own frame (t 0: the case where it stood, the
 # rest as it was), the case in front on black (300 ms), the bottom screen black (400 ms), all black at its end, the game
-tl_run on "home 0; wait 2400; shot menu; press a; wait 140; shot t0; wait 300; shot t300; wait 100; shot t400; wait 300; shot t700; fxbench; wait 300; shot t1000; wait 40"
+tl_run on "home nds; wait 2400; shot menu; press a; wait 140; shot t0; wait 300; shot t300; wait 100; shot t400; wait 300; shot t700; fxbench; wait 300; shot t1000; wait 40"
 tl_check on "launchfx: start: case (ds, nds), its pictures ready"
 tl_check on "shot t300 (launchfx at 300 ms"
 tl_check on "launchfx: played (1020 ms)"
@@ -40,23 +40,23 @@ set -- $(tl_px on-t300-top 960 540); [ $(( ${1:-0} + ${2:-0} + ${3:-0} )) -gt 15
 [ "$(tl_mean on-t1000-top)" -le 2 ] || { echo "FAIL thor launch (on): not (nearly) black at its end ($(tl_mean on-t1000-top))"; fail=1; }
 tl_check on "fxbench: 123 frames"
 # A skips it (the game at once), and B; other buttons do nothing to it
-tl_run skip "home 0; wait 2400; shot menu; press a; wait 140; wait 200; press down; press a; wait 10"
+tl_run skip "home nds; wait 2400; shot menu; press a; wait 140; wait 200; press down; press a; wait 10"
 tl_check skip "press down: the launch animation plays"
 tl_check skip "launchfx: skipped at 200 ms"
 tl_not skip "launchfx: played"
 tl_check skip "launch 0: .*A Case.nds"
-tl_run skipb "home 0; wait 2400; shot menu; press a; wait 140; wait 500; press b; wait 10"
+tl_run skipb "home nds; wait 2400; shot menu; press a; wait 140; wait 500; press b; wait 10"
 tl_check skipb "launchfx: skipped at 500 ms"
 tl_check skipb "launch 0: .*A Case.nds"
 # off: today's launch (the theme's leave: the menu rises and fades; the game at 290 ms), no animation
 printf 'launch_animation = off\n' >> "$TL/data/settings.conf"
-tl_run off "home 0; wait 2400; shot menu; press a; wait 120; shot l120; wait 130; shot l250; wait 50; wait 10"
+tl_run off "home nds; wait 2400; shot menu; press a; wait 120; shot l120; wait 130; shot l250; wait 50; wait 10"
 tl_not off "launchfx"
 tl_check off "launch 0: .*A Case.nds"
 grep -A1 "shot l250" "$OUT/thor-launch-off.log" | grep -q "launch 0:" || { echo "FAIL thor launch (off): the game isn't launched at the theme's 290 ms"; fail=1; }
 [ "$(tl_mean off-l250-top)" -lt "$(tl_mean off-menu-top)" ] || { echo "FAIL thor launch (off): the menu didn't fade as it leaves ($(tl_mean off-l250-top) vs $(tl_mean off-menu-top))"; fail=1; }
 # (on, the menu stays as it is through the press: the animation takes it from there)
-tl_run onpress "home 0; wait 2400; shot menu; press a; wait 120; shot l120"
+tl_run onpress "home nds; wait 2400; shot menu; press a; wait 120; shot l120"
 [ "$(tl_mean onpress-l120-top)" -ge "$(( $(tl_mean onpress-menu-top) - 2 ))" ] || { echo "FAIL thor launch (on): the menu left during the press"; fail=1; }
 tl_not onpress "launch 0"
 # the setting: Display & sound > Launch animation on a Thor (after the Screensaver), none on the RG DS

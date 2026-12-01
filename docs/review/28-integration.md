@@ -54,6 +54,14 @@ Note on part 4: `git am` was refused by this session's permission policy, becaus
 hooks. The series was applied in order with `git apply --index` instead, which tests the same thing: each patch applies
 on top of the previous ones, nothing committed.
 
+On `feeebb4`, with the setup.sh fix and UX round 2, `ui/tests/run.sh` in the private namespace fails on three things
+only:
+- systems.history (environment);
+- ota nodns (environment);
+- the recorder (pre-existing, #6).
+
+Every setup, Thor, bench and companion check passes.
+
 ## Cross-agent failures (root cause, fix)
 
 ### 1. Theme Studio's templates.js stale after Peel edits: fixed

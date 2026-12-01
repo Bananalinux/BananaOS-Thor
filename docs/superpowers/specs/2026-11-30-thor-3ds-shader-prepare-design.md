@@ -41,3 +41,7 @@ shaders before launch to avoid shader stutter", for the 3DS. Approach 1 chosen (
 
 ## Left to the builder
 - Exact counter placement; whether wait-for-workers needs a timeout (it must never hang the start: cap it, log it).
+
+## Since
+- 2026-12-01: generalised to every target with a real mechanism, one row "Compile shaders before start" (same key and
+  setting here): [THOR-SHADER-PRECOMPILE.md](../../THOR-SHADER-PRECOMPILE.md).

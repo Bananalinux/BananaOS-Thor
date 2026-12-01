@@ -47,6 +47,12 @@ steam_launch_bigpicture() {
     game_uri="${exec_line#steam } -silent"
   fi
 
+  # "Compile shaders before start" on for this game or for Steam (the menu's Steam page; shader-prep): Steam's own shader
+  # manager on (ROCKNIX passes -noshaders, "Disable the shader manager"), so Steam records and fetches the pipelines
+  # shader-prep compiles before the next start
+  local noshaders=-noshaders
+  [ "$(get_setting prepare_shaders_before_start steam "$(basename "${1:-}")")" = "on" ] && noshaders=
+
   mkdir -p "$(dirname "$gamescope_mode_file")"
   touch "$gamescope_mode_file"
   unset MESA_LOADER_DRIVER_OVERRIDE
@@ -65,7 +71,7 @@ steam_launch_bigpicture() {
       "$@"
       printf "%s\n" "$?" >"${exit_file}"
     ' _ "${steam_exit_code_file}" \
-    /storage/.local/share/Steam/steamrtarm64/steam -deckard -steamos3 -gamepadui -noshaders ${game_uri:+"$game_uri"}
+    /storage/.local/share/Steam/steamrtarm64/steam -deckard -steamos3 -gamepadui ${noshaders} ${game_uri:+"$game_uri"}
     gamescope_exit_code=$?
     if [ -f "${steam_exit_code_file}" ]; then
       steam_exit_code=$(cat "${steam_exit_code_file}")

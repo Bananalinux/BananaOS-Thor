@@ -12,6 +12,12 @@
 #       takes "<emulator>/<core>")
 #   rocknix-options resolve <system> <rom file> <emulator> <core>   the game's emulator and core: its own, else its
 #       system's, else those given (es_systems.cfg's default, as the systems.conf "run" line has them)
+#   rocknix-options get <system> <rom file|-> <key>   the value a game starts with: its own, else its system's, else
+#       ROCKNIX's global one (get_setting's order), "" none
+#
+# "Compile shaders before start" is one row for every emulator and system that has a real way to do it: shader-prep
+# says which (shader-prep caps), with the key its start script reads (prepare_shaders_before_start; Dolphin's is
+# ROCKNIX's shader_precompile), and what it does there (the row's help).
 #
 # Emulators ROCKNIX's list hasn't got come from the menu's own list beside it (ROCKNIX_ES_EXTRA, default
 # /usr/share/banana/rocknix/emulators-extra.conf, the AYN Thor's sideload: BananaDS for the DS, AzaharPlus for the 3DS):
@@ -26,9 +32,10 @@
 # /usr/share/banana/rocknix/es_features-extra.cfg, es_features.cfg's shape: AzaharPlus' screen layout rows).
 #
 # (host tests: ROCKNIX_SETTINGS, ROCKNIX_ES_SYSTEMS, ROCKNIX_ES_FEATURES, ROCKNIX_SHADERS, ROCKNIX_LOCK, ROCKNIX_ES_EXTRA,
-# ROCKNIX_ES_FEATURES_EXTRA)
+# ROCKNIX_ES_FEATURES_EXTRA, BANANA_SHADER_PREP)
 import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -361,6 +368,35 @@ def rows(system, rom):
             inh = 'As the system\'s' if rom else 'The emulator\'s'
         helptext = f.get('help') or '%s\'s own option, as ROCKNIX sets it at the game\'s start.' % emu_name(e, c)
         row(key, label_of(name), helptext, lookup(lines, scoped(system, rom, key)), inh, choices)
+    # compiling shaders before the start, where shader-prep has a way for this emulator: its setting (the key the
+    # emulator's start script reads, its values, its default) and what it does there (the row's help)
+    sp = shader_prep(system, e, c)
+    if sp and sp['key'] not in seen:
+        choices = [('Off', sp['off']), ('On', sp['on'])]
+        up = upper(sp['key'])
+        inh = ('As the system\'s' if rom else 'Default') + ' (%s)' % named(choices, up or sp[sp['default']])
+        row(sp['key'], 'Compile shaders before start', sp['help'], lookup(lines, scoped(system, rom, sp['key'])), inh,
+            choices)
+
+
+SHADER_PREP = os.environ.get('BANANA_SHADER_PREP') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shader-prep')
+
+
+def shader_prep(system, emu, core):
+    """"Compile shaders before start" for this system's emulator and core, as shader-prep caps says it: {key, on, off,
+    default ('on'/'off'), help}, or None where there's no real way to do it"""
+    try:
+        r = subprocess.run([SHADER_PREP, 'caps', system, emu, core], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = r.stdout.splitlines()
+    if r.returncode != 0 or len(out) < 2:
+        return None
+    sp = dict(x.split('=', 1) for x in out[0].split()[1:] if '=' in x)
+    if not all(sp.get(k) for k in ('key', 'on', 'off', 'default')) or not re.match(NAME, sp['key']):
+        return None
+    sp['help'] = out[1]
+    return sp
 
 
 # the menu's names for ROCKNIX's systems where they differ (es-systems-to-banana.py: ROCKNIX's "pc", DOS, is the
@@ -384,6 +420,8 @@ def main(a):
             write({scoped(system, rom, 'emulator'): e, scoped(system, rom, 'core'): c if e else ''})
         else:
             write({scoped(system, rom, key): value})
+    elif len(a) >= 4 and a[0] == 'get':
+        print(get(read_settings(), a[3], a[1], '' if a[2] == '-' else a[2]))
     elif len(a) >= 5 and a[0] == 'resolve':
         lines = read_settings()
         listed = system_emulators(a[1])
@@ -399,8 +437,11 @@ def main(a):
             e, c = default_pair(emus)	# (a game or system set to a hidden one: the default)
         print(e, c)
     else:
-        sys.exit('usage: rocknix-options rows|set|resolve ...')
+        sys.exit('usage: rocknix-options rows|set|get|resolve ...')
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except BrokenPipeError:	# (a reader that stopped early: grep -q)
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())

@@ -1,0 +1,236 @@
+#!/bin/sh
+# Shaders compiled before a game starts, so places already seen don't stutter the first time again: one option for
+# every system that has a real way to do it ("Compile shaders before start" on the game page and its system's page,
+# off by default), and "Compile shaders now" on the game page where the work can be done without the game.
+# docs/THOR-SHADER-PRECOMPILE.md says, target by target, what is real and what isn't.
+#
+#   shader-prep caps <system> [<emulator> <core>]   what this system's emulator offers: nothing and exit 1, or three lines:
+#       "<before|before,now> key=<setting> on=<value> off=<value> default=off|on", the option's help, the action's help
+#   shader-prep before <system> <rom> <emulator> <core>   the launch hook (run-rocknix, before runemu.sh): the work that
+#       has to happen outside the emulator, when the option is on. Capped (BANANA_SHADER_PREP_CAP s, 180), logged, and
+#       always exit 0: a game is never kept from starting
+#   shader-prep now <system> <rom>   "Compile shaders now": the work without starting the game (cap
+#       BANANA_SHADER_PREP_NOW_CAP s, 1800)
+#   shader-prep cancel                the running work stopped (what is compiled stays compiled)
+#   shader-prep status                the state line
+#
+# The state, one line in $BANANA_RUN/shader-prep.state, rewritten whole as the work goes (the menu's game page shows
+# it): "<state> <done> <total> <seconds> <system> <rom file>", state running | done | uptodate | capped | stopped |
+# nothing (no cache for this game yet) | failed. Log: banana/logs/shader-prep.log.
+#
+# The targets (the option's key is the one each launcher already reads, so nothing is written at the start):
+# - steam (ROCKNIX's Steam app, its games' .desktop files): Steam's own Fossilize databases for the game
+#   (steamapps/shadercache/<app id>/fozpipelinesv*/*.foz) replayed by Steam's own aarch64 fossilize_replay into the
+#   driver's (Turnip's) disk cache, where the game finds them. Key prepare_shaders_before_start; the launch hook is here.
+#   Only pipelines Steam has recorded or downloaded for the game: Steam's shader manager must be on (its -noshaders
+#   off: start_steam_nested.sh, the Steam system's own option).
+# - 3ds AzaharPlus: the emulator waits at load until the game's cached shaders and pipelines are built (patch 0009,
+#   BANANA_PREPARE_SHADERS from start_azaharplus.sh). Key prepare_shaders_before_start.
+# - gamecube / wii, Dolphin standalone: Dolphin's "compile shaders before starting" (GFX.ini
+#   WaitForShadersBeforeStarting), which ROCKNIX's start_dolphin_*.sh sets from its own key shader_precompile
+#   (true/false; nothing set: ROCKNIX's GFX.ini, on for the SM8550).
+# Not here, and why (no placebo): PPSSPP, Vita3K, PCSX2/ARMSX2, Flycast load their caches by themselves at every start;
+# DXVK 2.7+ has no state cache to replay (pc-games); RetroArch's cores, DraStic, BananaDS have nothing to compile.
+#
+# (host tests: BANANA_RUN, BANANA_DATA, BANANA_LIBEXEC, BANANA_ROCKNIX_OPTIONS, BANANA_STEAM_HOME, BANANA_FOSSILIZE for
+# the replayer, BANANA_SHADER_PREP_TICK for the poll's seconds)
+RUN=${BANANA_RUN:-/run/banana}
+DATA=${BANANA_DATA:-/data/banana}
+LIB=${BANANA_LIBEXEC:-/usr/libexec/banana}
+OPTS=${BANANA_ROCKNIX_OPTIONS:-$LIB/rocknix-options}
+STEAM=${BANANA_STEAM_HOME:-/storage/.local/share/Steam}
+TICK=${BANANA_SHADER_PREP_TICK:-1}
+STATE=$RUN/shader-prep.state
+PIDF=$RUN/shader-prep.pid
+LOG=$DATA/logs/shader-prep.log
+KEY=prepare_shaders_before_start
+
+log() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+
+# target <system> <emulator> <core>: MODES (before,now: the work is shader-prep's, Steam's; before: the emulator's
+# own), K / ON / OFF / DEF (the option's setting), HB / HN (help)
+target() {
+    MODES=before; K=$KEY; ON=on; OFF=off; DEF=off; HN=
+    # (AzaharPlus by its name, whichever system runs it)
+    case $2/$3 in azaharplus/*|*/azaharplus-sa) set -- azaharplus "$2" "$3" ;; esac
+    case $1 in
+    steam)
+        MODES=before,now
+        HB="On: Steam records the shaders this game uses (its shader manager, off otherwise), and before each start the ones recorded are compiled into the GPU driver's cache, so places you've been don't stutter the first time again. The start takes longer, up to 3 minutes; Home > Quit stops it."
+        HN="Compiles the shaders Steam has recorded for this game now, without starting it (Steam records them while Compile shaders before start is on). A again stops it; what is done stays done." ;;
+    azaharplus)
+        HB="On: the game starts only once every shader this game has used before is built, so places you've been don't stutter the first time again. The start takes longer, more the more you've played. Shaders the game has never shown yet are still built while playing." ;;
+    gamecube|wii)
+        case $2/$3 in dolphin/dolphin-sa|dolphin-sa/*) ;; *) return 1 ;; esac
+        K=shader_precompile; ON=true; OFF=false; DEF=on
+        HB="Dolphin's own: On, the game starts once the shaders it has drawn before (and Dolphin's ubershaders) are compiled; Off, it starts at once and compiles them as they're met. Default: ROCKNIX's setting for this handheld (on)." ;;
+    *) return 1 ;;
+    esac
+}
+
+setting() {	# setting <system> <rom file>: on / off, the option's effective value at the start (game, system, global)
+    v=$("$OPTS" get "$1" "$2" "$K" 2>/dev/null)
+    [ -z "$v" ] && { [ "$DEF" = on ] && echo on || echo off; return; }
+    [ "$v" = "$ON" ] && echo on || echo off
+}
+
+state() {	# state <state> <done> <total> [<seconds>]
+    echo "$1 $2 $3 ${4:-$(($(date +%s) - T0))} $SYS $ROMF" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+}
+
+# ---- Steam: Fossilize ----------------------------------------------------------------------------------------------
+steam_appid() { sed -n 's#.*steam://rungameid/\([0-9][0-9]*\).*#\1#p' "$1" 2>/dev/null | head -n 1; }
+
+# the game's shader cache folder: in the Steam library that has the game (libraryfolders.vdf's "path"s, the Steam
+# folder first), else the first that has a folder for it
+steam_cache() {
+    libs=$STEAM
+    vdf=$STEAM/steamapps/libraryfolders.vdf
+    [ -f "$vdf" ] && libs="$libs
+$(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$vdf")"
+    first=
+    echo "$libs" | { while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        if [ -f "$l/steamapps/appmanifest_$1.acf" ]; then echo "$l/steamapps/shadercache/$1"; exit 0; fi
+        [ -z "$first" ] && [ -d "$l/steamapps/shadercache/$1" ] && first="$l/steamapps/shadercache/$1"
+    done; [ -n "$first" ] && echo "$first"; }
+}
+
+# the databases to replay: Steam's recorded and downloaded pipelines, not its own bookkeeping (indexes, white lists,
+# its replay's caches)
+steam_fozs() {
+    for f in "$1"/fozpipelinesv*/*.foz; do
+        [ -f "$f" ] || continue
+        case ${f##*/} in *_idx.foz|*whitelist*|replay_cache.*|foz_cache*|steam_cache*) continue ;; esac
+        echo "$f"
+    done
+}
+
+# progress <file>: done_ and total from the replayer's last "Overall <done> / <total>" in it, if any
+progress() {
+    l=$(grep 'Overall [0-9]* / [0-9]*' "$1" 2>/dev/null | tail -n 1 | sed 's#.*Overall \([0-9][0-9]*\) / \([0-9][0-9]*\).*#\1 \2#')
+    [ -n "$l" ] && { done_=${l% *}; total=${l#* }; }
+}
+
+# steam_compile <rom> <before|now>
+steam_compile() {
+    mode=$2
+    id=$(steam_appid "$1")
+    [ -n "$id" ] || { log "$SYS $ROMF: no Steam app id in it"; state failed 0 0; return 1; }
+    d=$(steam_cache "$id")
+    fozs=$([ -n "$d" ] && steam_fozs "$d")
+    if [ -z "$fozs" ]; then
+        log "$SYS $ROMF: app $id: nothing recorded yet (${d:-no shadercache folder}): Steam's shader manager on? played once?"
+        state nothing 0 0; return 0
+    fi
+    # the databases as the arguments, one a line (a library's path can have spaces)
+    oldifs=$IFS; IFS='
+'; set -f; set -- $fozs; set +f; IFS=$oldifs
+    # (what was compiled last: each database's size and time; a start with none of them changed skips the work)
+    sig=$(stat -c '%s %Y %n' "$@" 2>/dev/null)
+    if [ "$mode" = before ] && [ "$(cat "$d/.banana-shader-prep" 2>/dev/null)" = "$sig" ]; then
+        log "$SYS $ROMF: app $id: compiled already, nothing new since"; state uptodate 0 0; return 0
+    fi
+    fz=${BANANA_FOSSILIZE:-$STEAM/steamrtarm64/fossilize_replay}
+    [ -x "$fz" ] || { log "$SYS $ROMF: no replayer ($fz)"; state failed 0 0; return 1; }
+    # the driver's cache where the game has it: Steam's per-game folder when the game has used it, in the kind found
+    # there (single file, database, Mesa's multi-file default); else Mesa's default folder, as the game had without
+    # Steam's shader manager - not known to be the game's, so not marked compiled: the next start compiles again
+    unset MESA_SHADER_CACHE_DIR MESA_DISK_CACHE_SINGLE_FILE MESA_DISK_CACHE_DATABASE
+    sure=1
+    if [ -d "$d/mesa_shader_cache_sf" ]; then export MESA_SHADER_CACHE_DIR="$d" MESA_DISK_CACHE_SINGLE_FILE=1
+    elif [ -d "$d/mesa_shader_cache_db" ]; then export MESA_SHADER_CACHE_DIR="$d" MESA_DISK_CACHE_DATABASE=1
+    elif [ -d "$d/mesa_shader_cache" ]; then export MESA_SHADER_CACHE_DIR="$d"
+    else sure=; fi
+    out=$RUN/shader-prep.out
+    : > "$out"
+    n=$(grep -c ^processor /proc/cpuinfo 2>/dev/null); [ "${n:-0}" -gt 1 ] && n=$((n - 1)) || n=1
+    log "$SYS $ROMF: app $id: $# database(s) from $d, driver cache ${MESA_SHADER_CACHE_DIR:-Mesa's default}, cap $CAP s"
+    # (no exec: the process has to be ours to stop. Its progress, "Overall <done> / <total>" a tenth of a second, on
+    # stderr, appended so the file can be emptied under it)
+    "$fz" --progress --num-threads "$n" "$@" >> "$out" 2>&1 &
+    FP=$!
+    done_=0; total=0; why=done
+    state running 0 0
+    while kill -0 "$FP" 2>/dev/null; do
+        sleep "$TICK"
+        progress "$out"
+        : > "$out"
+        t=$(($(date +%s) - T0))
+        if [ "$t" -ge "$CAP" ]; then why=capped; kill "$FP" 2>/dev/null; break; fi
+        state running "$done_" "$total" "$t"
+    done
+    wait "$FP"; rc=$?
+    FP=
+    progress "$out"
+    rm -f "$out"
+    if [ "$why" = done ] && [ "$rc" != 0 ]; then why=failed; fi
+    [ "$why" = done ] && [ -n "$sure" ] && echo "$sig" > "$d/.banana-shader-prep" 2>/dev/null
+    log "$SYS $ROMF: app $id: $why ($done_ / $total, replayer exit $rc) in $(($(date +%s) - T0)) s"
+    state "$why" "$done_" "$total"
+    [ "$why" = done ]
+}
+
+# ---- the work, one at a time -----------------------------------------------------------------------------------
+# the running work's pid: the pid file's, when that process is alive and is a shader-prep (a pid file left by one that
+# was killed outright may name another program by now)
+running() {
+    p=$(cat "$PIDF" 2>/dev/null)
+    [ -n "$p" ] && kill -0 "$p" 2>/dev/null && tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q '\(^\|/\)shader-prep ' && echo "$p"
+}
+
+mine() { [ "$(cat "$PIDF" 2>/dev/null)" = $$ ] && rm -f "$PIDF"; }	# (the pid file let go, if it is still this one's)
+
+stop() {	# the running work: TERM, which it passes on to its replayer; KILL after 5 s
+    if ! p=$(running); then
+        # (none: a state left "running" by one killed outright says stopped now)
+        case $(cut -d' ' -f1 "$STATE" 2>/dev/null) in running) sed -i 's/^running /stopped /' "$STATE" 2>/dev/null ;; esac
+        return 0
+    fi
+    kill "$p" 2>/dev/null
+    i=0; while kill -0 "$p" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    kill -0 "$p" 2>/dev/null && { pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; }
+    return 0
+}
+
+# work <rom> <before|now>
+work() {
+    stop
+    mkdir -p "$RUN" 2>/dev/null
+    echo $$ > "$PIDF"
+    trap '[ -n "$FP" ] && { kill "$FP" 2>/dev/null; wait "$FP" 2>/dev/null; }; log "$SYS $ROMF: stopped"; state stopped "${done_:-0}" "${total:-0}"; mine; rm -f "$RUN/shader-prep.out"; exit 1' TERM INT HUP
+    steam_compile "$1" "$2"	# (the only work of shader-prep's own: MODES before,now)
+    r=$?
+    mine
+    return $r
+}
+
+cmd=$1; [ $# -gt 0 ] && shift
+case $cmd in
+caps)
+    target "$1" "$2" "$3" || exit 1
+    echo "$MODES key=$K on=$ON off=$OFF default=$DEF"
+    echo "$HB"
+    echo "$HN" ;;
+before)
+    SYS=$1; ROMF=${2##*/}
+    target "$1" "$3" "$4" || exit 0
+    case $MODES in *now*) ;; *) exit 0 ;; esac	# (the emulator does it itself: its start script reads the key)
+    [ "$(setting "$SYS" "$ROMF")" = on ] || exit 0
+    CAP=${BANANA_SHADER_PREP_CAP:-180}; T0=$(date +%s)
+    work "$2" before
+    case $(cut -d' ' -f1 "$STATE" 2>/dev/null) in
+    capped) "$LIB/notify" --icon gamepad "Shaders: stopped after $CAP s" "$ROMF started with the rest still to compile; they're built as it plays. Compile shaders now (its page) finishes them." >/dev/null 2>&1 ;;
+    failed) "$LIB/notify" --icon gamepad "Shaders weren't compiled" "$ROMF: see banana/logs/shader-prep.log" >/dev/null 2>&1 ;;
+    esac
+    exit 0 ;;
+now)
+    SYS=$1; ROMF=${2##*/}
+    target "$1" "" "" || { echo "shader-prep: nothing to compile ahead for $1" >&2; exit 1; }
+    case $MODES in *now*) ;; *) echo "shader-prep: $1's emulator compiles them itself, at its start" >&2; exit 1 ;; esac
+    CAP=${BANANA_SHADER_PREP_NOW_CAP:-1800}; T0=$(date +%s)
+    work "$2" now ;;
+cancel) stop ;;
+status) cat "$STATE" 2>/dev/null ;;
+*) echo "usage: shader-prep caps|before|now|cancel|status ..." >&2; exit 2 ;;
+esac

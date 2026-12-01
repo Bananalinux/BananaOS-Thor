@@ -547,6 +547,7 @@ namespace banana
 		// the game the menu is over (main.cpp's homeMenu, with gameRom): its ROCKNIX system, "" when none runs
 		void gameRunning(const std::string& rocknixSystem) { gRxSystem = rocknixSystem; }
 		void openAzScreen();	// the running AzaharPlus game's 3DS screen page (the quick menu's tile)
+		std::string gameShaderState() const;	// (the tests) the game page's Compile shaders now: "row=picked|yes|no value=<shown> line=<state>"
 		std::string azState() const;	// (the tests) its rows: "sel=N for=game|system key=value ... last=..."
 		bool gameProfiles() const;
 		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
@@ -704,7 +705,18 @@ namespace banana
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
 		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE,
-			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
+			PG_SHADERS_NOW, PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
+		// "Compile shaders now" (usr/libexec/banana/shader-prep now): the row where shader-prep can do it without the game
+		// (Steam's games), its help from shader-prep caps; A starts it, A again stops it. Its progress is shader-prep's
+		// state line ($BANANA_RUN/shader-prep.state), read twice a second while the page is up
+		std::string pgSpHelp, pgSpLine;
+		double pgSpAt = 0, pgSpKick = 0;
+		bool pgSpAlive = false;	// (shader-prep's pid file names a live process)
+		bool pgSpMine() const;		// the state line is this game's
+		bool pgSpRunning() const;	// ... and its work is going on
+		std::string pgSpValue() const;
+		bool pgSpPoll(double t, bool now = false);	// the state line read again (twice a second while its work goes on, or now): true when it changed
+		static std::string shaderPrepTool();	// usr/libexec/banana/shader-prep (BANANA_SHADER_PREP: the tests' stand-in)
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game
 		// or (the For row) every game of its system; at is the choice shown, 0 the next level's ("As the system's")

@@ -68,7 +68,7 @@ the same levers as the menu's PC games, not a second set.
 | `cores` | `all` \| `big` \| `prime` \| `<list>` | pc-perf start: taskset on the hook's process, which the game inherits |
 | `sync` | `ntsync` \| `server` | pc-perf start: the ntsync module loaded (Proton 10+ uses it when it is there) |
 | `mem` | `auto` \| `tight` \| `off` | `pc-memory env <mode>`: the video memory reported and the caches, as for PC games |
-| `proton` | a Steam tool name (`proton_9`, `proton_10`...) | `sync`: Steam's CompatToolMapping, only if that Proton is installed; it takes effect at Steam's next start |
+| `proton` | a Steam tool name (`proton_9`, `proton_10`, `proton_63`...) | `sync`: Steam's CompatToolMapping, only if that Proton is installed; it takes effect at Steam's next start. A mapping this tool wrote and the owner later changed in Steam becomes the owner's (`compat-ours` keeps the name written) |
 | `args` | words | added after Steam's command (and after the owner's own launch options) |
 | `env` | `NAME=value` words | exported; never `PATH` or `LD_PRELOAD` (the same rules as a `.pc` file's `env`) |
 | `fail_secs` | seconds | a run shorter than this counts as a failed start (default 20) |
@@ -118,12 +118,14 @@ Two of Steam's own settings sit above all four, and steam-profile leaves both al
 
 ## The fallback chain
 
-A start that ends within `fail_secs` counts as a failed start. The owner quitting through Steam (a TERM to the hook)
-is not counted. After a failed start, the next start goes one step down the chain. Each step adds to the one before:
+A start that ends within `fail_secs` **with an error** (a non-zero exit code) counts as a failed start. These are not
+counted: a quit from the game's own menu (exit code 0), however soon, and Steam or the owner stopping the game (a TERM
+to the hook). After a failed start, the next start goes one step down the chain. Each step adds to the one before:
 
 1. `d3d = wined3d`: WineD3D instead of DXVK. Skipped for D3D12 and Vulkan games, because WineD3D has no D3D12.
 2. `preset = compatible`: FEX's careful settings.
-3. `proton = <the next older Proton installed>`, e.g. from `proton_10` to `proton_9`. This needs Steam's mapping, so
+3. `proton = <the next older Proton installed>`, e.g. from `proton_10` to `proton_9`. The names are Steam's own:
+   "Proton 9.0" is `proton_9`, "Proton 6.3" is `proton_63`. This needs Steam's mapping, so
    it applies **from Steam's next start**. The log says so.
 
 A step that once ran longer than `fail_secs` is a "known good" step. Leaving it takes two failed starts in a row,
@@ -241,4 +243,11 @@ always.
 - **pc-bench for Steam games:** it measures `.pc` games. A Steam number comes from MangoHud or by hand
   (`steam-profile bench`).
 - **PR #15 (pc-perf) is needed on the device** for `fps`, `latency`, `present`, `compile`, `cores` and `sync`.
-  Without it those keys are shown but not put in, and the log's `export` lines show only the others.
+  Without it the page has no Frame cap row, and the log says `no pc-perf here: ... not put in`. The profile's keys go
+  to pc-perf as a game's `.pc` keys would (level 4 of pc-perf's precedence: above `perf.conf`, under a game's
+  `dxvk.conf`, the memory mode and `env`).
+- **pc-memory on the sideload:** `mem` goes in only where `pc-memory` is beside the tool. The coordinating session says
+  the memory mode now ships on ROCKNIX from another branch; until then, the log says `no pc-memory here` for a `mem`
+  other than `auto`.
+- **Uninstall** (`tools/rocknix-sideload.sh uninstall`) ends Steam if it runs, runs `unsync`, then takes any
+  `*/steam-profile run ` out of every `localconfig.vdf` with sed. A hook left behind would stop every game starting.

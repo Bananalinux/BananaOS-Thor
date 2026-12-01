@@ -143,19 +143,22 @@ engine_of() {
     echo "$e"
 }
 
-# the Proton versions installed, newest first, as Steam names them in its mapping ("Proton 9.0" -> proton_9)
+# the Proton versions installed, newest first, as Steam names them in its mapping ("Proton 9.0" -> proton_9, "Proton
+# 6.3" -> proton_63, "Proton 5.13" -> proton_513)
 protons() {
     for l in $(libraries | tr ' ' '\001'); do ls -1 "$(printf '%s' "$l" | tr '\001' ' ')/steamapps/common" 2>/dev/null; done |
-        sed -n 's/^Proton \([0-9][0-9]*\)\.[0-9].*/\1/p' | sort -run | sed 's/^/proton_/'
+        sed -n 's/^Proton \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | sort -k1,1nr -k2,2nr -u |
+        awk '{ print "proton_" $1 ($2 == "0" ? "" : $2) }'
 }
 
-# base <app id>: layers 1 and 2 and the owner's layer 4 (what the chain's steps are worked out from)
+# base <app id>: layers 1 and 2 (what the chain's steps are worked out from)
 base() {
     e=$(engine_of "$1")
+    # (the detected API under the engine's and the game's own: a Unity game that ships D3D12Core.dll still runs D3D11)
     { section "$DB/defaults.conf" default default
+      a=$(val api "$(LEARNED "$1")"); [ -n "$a" ] && printf 'api\t%s\tdetected\n' "$a"
       [ "$e" != unknown ] && section "$DB/engines.conf" "$e" "engine $e"
       section "$DB/games.conf" "$1" curated
-      a=$(val api "$(LEARNED "$1")"); [ -n "$a" ] && printf 'api\t%s\tdetected\n' "$a"
     } | last
 }
 # chain <resolved>: the fallback chain's steps, a line each, each adding to the one before:
@@ -214,8 +217,11 @@ envlines() {
     pf=$RUN/steam-profile/$2.pc
     mkdir -p "${pf%/*}" 2>/dev/null
     printf '%s\n' "$r" | awk -F '\t' -v keys=" $PERFKEYS " 'index(keys, " " $1 " ") && $3 != "default" { print $1 " = " $2 }' > "$pf"
-    [ -x "$PCPERF" ] && BANANA_PC=$PCD "$PCPERF" env "$pf" 2>/dev/null
-    m=$(pick "$r" mem); [ -n "$m" ] && [ -x "$PCMEM" ] && "$PCMEM" env "$m" 2>/dev/null
+    if [ -x "$PCPERF" ]; then BANANA_PC=$PCD "$PCPERF" env "$pf" 2>/dev/null
+    elif [ -s "$pf" ]; then say "$2: no pc-perf here: $(tr '\n' ' ' < "$pf")not put in"; fi
+    m=$(pick "$r" mem)
+    if [ -x "$PCMEM" ]; then [ -n "$m" ] && "$PCMEM" env "$m" 2>/dev/null
+    elif [ -n "$m" ] && [ "$m" != auto ]; then say "$2: no pc-memory here: mem = $m not put in"; fi
     # the profile's own variables, as pc-games takes a .pc's "env" (NAME=value words, never PATH or LD_PRELOAD)
     set -f
     for w in $(pick "$r" env); do
@@ -226,8 +232,8 @@ envlines() {
     set +f
 }
 
-# ended <app id> <seconds> <rc> <stopped>: what a run teaches. Short of fail_secs (and not stopped by the owner): a
-# failure; the first at a step that never ran (the second at one that did) steps the next start down the chain. Longer:
+# ended <app id> <seconds> <rc> <stopped>: what a run teaches. Short of fail_secs with an error (not rc 0: the owner
+# quitting from the game's menu; not stopped by Steam or the owner): a failure; the first at a step that never ran (the second at one that did) steps the next start down the chain. Longer:
 # the step ran, kept
 ended() {
     id=$1; secs=$2; rc=$3; stopped=$4; L=$(LEARNED "$id")
@@ -239,7 +245,8 @@ ended() {
         say "$id: ran ${secs}s (rc $rc) at step $STEP: kept"
         return
     fi
-    if [ "$stopped" = 1 ]; then say "$id: stopped by the owner after ${secs}s: nothing learned"; return; fi
+    if [ "$stopped" = 1 ]; then say "$id: stopped after ${secs}s: nothing learned"; return; fi
+    if [ "$rc" = 0 ]; then say "$id: quit after ${secs}s (rc 0): nothing learned"; return; fi
     n=$(val fails "$L"); num "$n" || n=0; n=$((n + 1))
     need=1; [ -n "$(val "ok.$STEP" "$L")" ] && need=2
     if [ "$n" -lt "$need" ]; then
@@ -342,12 +349,15 @@ if mode == "apps":
     for i in sorted(apps, key=int): print(i + "\t" + apps[i].replace("\t", " "))
     sys.exit(0)
 hook = sys.argv[2]
-def hooked(o):
-    if hook in o: return o
-    return o.replace("%command%", hook + " run %command%", 1) if "%command%" in o else (hook + " run %command% " + o).strip()
+import re
+# (a hook of any path: the image's, the sideload's, an older one's)
+anyhook = re.compile(r"\S*/steam-profile run ")
 def unhooked(o):
-    o = o.replace(hook + " run ", "", 1)
+    o = anyhook.sub("", o)
     return "" if o.strip() == "%command%" else o
+def hooked(o):
+    o = unhooked(o)
+    return o.replace("%command%", hook + " run %command%", 1) if "%command%" in o else (hook + " run %command% " + o).strip()
 n = 0
 for lc in glob.glob(os.path.join(steam, "userdata", "*", "config", "localconfig.vdf")):
     root = load(lc)
@@ -367,24 +377,29 @@ for lc in glob.glob(os.path.join(steam, "userdata", "*", "config", "localconfig.
 want = {}
 for l in os.environ.get("BANANA_SP_WANT", "").splitlines():
     if "\t" in l: i, t = l.split("\t", 1); want[i] = t
+# (this tool's entries, "<id> <tool>": one whose tool the owner has since changed in Steam is the owner's)
 oursf = os.path.join(sp, "compat-ours")
-try: ours = set(open(oursf).read().split())
-except OSError: ours = set()
+ours = {}
+try:
+    for l in open(oursf).read().splitlines():
+        if l.split(): ours[l.split()[0]] = (l.split() + [""])[1]
+except OSError: pass
 cf = os.path.join(steam, "config", "config.vdf")
 root = load(cf)
 if root is not None:
     m = path(root, "InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping")
-    for i in sorted(set(want) | ours):
+    for i in sorted(set(want) | set(ours), key=int):
         e, t = child(m, i, False), want.get(i)
-        if e is not None and i not in ours:
-            print("compat %s: the owner's own choice in Steam (%s) kept" % (i, get(e, "name")), file=sys.stderr); continue
+        if e is not None and (i not in ours or get(e, "name") != ours[i]):
+            print("compat %s: the owner's own choice in Steam (%s) kept" % (i, get(e, "name")), file=sys.stderr)
+            ours.pop(i, None); continue
         if t:
-            e = child(m, i); put(e, "name", t); put(e, "config", ""); put(e, "priority", "250"); ours.add(i)
+            e = child(m, i); put(e, "name", t); put(e, "config", ""); put(e, "priority", "250"); ours[i] = t
         else:
-            drop(m, i); ours.discard(i)
+            drop(m, i); ours.pop(i, None)
     save(cf, root)
     os.makedirs(sp, exist_ok=True)
-    with open(oursf + ".new", "w") as f: f.write("".join(i + "\n" for i in sorted(ours, key=int)))
+    with open(oursf + ".new", "w") as f: f.write("".join(i + " " + ours[i] + "\n" for i in sorted(ours, key=int)))
     os.replace(oursf + ".new", oursf)
 print("launch options changed: %d" % n)
 EOF
@@ -423,10 +438,11 @@ run)
     # shellcheck disable=SC2046
     set -- "$@" $(pick "$R" args)
     set +f
-    t0=$(date +%s); stopped=0
-    "$@" &
+    t0=$(date +%s); stopped=0; pid=
+    trap 'stopped=1; [ -n "$pid" ] && kill -TERM $pid 2>/dev/null' TERM INT HUP
+    # (a background command of a script starts with INT and QUIT ignored: the game's own back to the default)
+    (trap - INT QUIT; exec "$@") &
     pid=$!
-    trap 'stopped=1; kill -TERM $pid 2>/dev/null' TERM INT HUP
     wait $pid; rc=$?
     while kill -0 $pid 2>/dev/null; do wait $pid; rc=$?; done
     ended "$id" $(($(date +%s) - t0)) "$rc" "$stopped"

@@ -30,12 +30,13 @@ namespace banana
 		return c;
 	}
 
-	static std::string spTool()
+	static std::string spLib(const char* tool)
 	{
 		const char* lx = getenv("BANANA_LIBEXEC");
-		std::string p = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/steam-profile";
+		std::string p = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/" + tool;
 		return access(p.c_str(), X_OK) == 0 ? p : "";
 	}
+	static std::string spTool() { return spLib("steam-profile"); }
 
 	// a Steam tab entry's app id: ROCKNIX's .desktop file, its "Exec=steam steam://rungameid/<id>"; "" for anything else
 	std::string Settings::steamAppOf(const std::string& path)
@@ -62,6 +63,11 @@ namespace banana
 	{
 		spVal.clear(); spLayer.clear(); spWhy.clear(); spStep.clear();
 		spAt.assign(spChoices().size(), 0);
+		spDirty.assign(spChoices().size(), false);
+		// (the frame cap is pc-perf's: no row where it isn't on this system)
+		spRows.clear();
+		for (int i = 0; i < (int)spChoices().size(); i++)
+			if (std::string(spChoices()[i].key) != "fps" || !spLib("pc-perf").empty()) spRows.push_back(i);
 		const std::string tool = spTool();
 		if (tool.empty() || spApp.empty()) return;
 		std::string out;
@@ -111,7 +117,7 @@ namespace banana
 	{
 		if (page != STEAMPROFILE || !mOpen) return "closed";
 		std::string r = "app=" + spApp + " sel=" + std::to_string(spSel);
-		for (int i = 0; i < (int)spChoices().size(); i++) r += std::string(" ") + spChoices()[i].key + "=" + (spAt[i] ? spChoices()[i].values[spAt[i]] : "-");
+		for (int i : spRows) r += std::string(" ") + spChoices()[i].key + "=" + (spAt[i] ? spChoices()[i].values[spAt[i]] : "-");
 		auto f = [&](const char* k) { auto it = spVal.find(k); return it == spVal.end() ? std::string("-") : it->second; };
 		return r + " applies:d3d=" + f("d3d") + ",fps=" + f("fps") + ",preset=" + f("preset") + " step=" + spStep;
 	}
@@ -137,21 +143,24 @@ namespace banana
 		if (!spChanged || spApp.empty()) return;
 		const std::string tool = spTool();
 		if (tool.empty()) return;
+		// (only the rows changed here: an owner's key the rows have no choice for - fps=45 by hand - stays)
 		std::vector<std::string> a = { tool, "set", spApp };
-		for (int i = 0; i < (int)spChoices().size(); i++) a.push_back(std::string(spChoices()[i].key) + "=" + spChoices()[i].values[spAt[i]]);
+		for (int i : spRows) if (spDirty[i]) a.push_back(std::string(spChoices()[i].key) + "=" + spChoices()[i].values[spAt[i]]);
+		if (a.size() == 3) { spChanged = false; return; }
 		spRun(a);
 		spChanged = false;
 	}
 
 	Settings::Result Settings::pressSteamProfile(Key k)
 	{
-		const int n = (int)spChoices().size();
+		const int n = (int)spRows.size();
 		if (k != Key::Y) spResetArmed = false;
 		auto step = [&](int d)
 		{
-			const int m = (int)spChoices()[spSel].values.size();
-			spAt[spSel] = (spAt[spSel] + d + m) % m;
-			spChanged = true;
+			if (spSel >= n) return NONE;
+			const int i = spRows[spSel], m = (int)spChoices()[i].values.size();
+			spAt[i] = (spAt[i] + d + m) % m;
+			spChanged = true; spDirty[i] = true;
 			return MOVED;
 		};
 		switch (k)
@@ -181,7 +190,7 @@ namespace banana
 		const Measures m = measures();
 		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41;
 		const int r = (int)((y - rowY) / pitch);
-		if (y < rowY || r < 0 || r >= (int)spChoices().size()) return NONE;
+		if (y < rowY || r < 0 || r >= (int)spRows.size()) return NONE;
 		if (r != spSel) { spSel = r; spResetArmed = false; return MOVED; }
 		return pressSteamProfile(x < 320 ? Key::LEFT : Key::RIGHT);
 	}
@@ -205,7 +214,7 @@ namespace banana
 			: spWhy.empty() ? std::string("No profile yet.") : "Why: " + spWhy;
 		if (v("support") == "unsupported") why = "Won't play here: " + v("note") + " BananaOS never works around an anti-cheat.";
 		if (!v("args").empty()) why += " Start options: " + v("args") + ".";
-		why += " " + std::string(spChoices()[spSel].help);
+		if (spSel < (int)spRows.size()) why += " " + std::string(spChoices()[spRows[spSel]].help);
 		wrapped(why, 18, HELP_X, HELP_TOP, HELP_W, 8, p.muted);
 		be->endScreen();
 
@@ -216,10 +225,11 @@ namespace banana
 		const bool mat = material() && lay();
 		const Measures m = measures();
 		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41, rowH = mat ? m.rowH : 37;
-		for (int i = 0; i < (int)spChoices().size(); i++)
+		for (int r = 0; r < (int)spRows.size(); r++)
 		{
-			const bool on = i == spSel;
-			const float y = rowY + i * pitch;
+			const int i = spRows[r];
+			const bool on = r == spSel;
+			const float y = rowY + r * pitch;
 			const std::string value = spChoices()[i].names[spAt[i]];
 			box(on ? "pick" : "slot", on, 18, y, 604, rowH);
 			if (mat)

@@ -50,6 +50,9 @@ makeinstall_target() {
   mkdir -p ${INSTALL}/usr/share/banana/themes ${INSTALL}/usr/share/banana/companions
     cp -a ${PKG_DIR}/sources/themes/. ${INSTALL}/usr/share/banana/themes/
     cp -a ${PKG_DIR}/sources/companions/. ${INSTALL}/usr/share/banana/companions/
+  # the Steam games' profiles' database (usr/libexec/banana/steam-profile)
+  mkdir -p ${INSTALL}/usr/share/banana/steam-profiles
+    cp -a ${PKG_DIR}/sources/steam-profiles/. ${INSTALL}/usr/share/banana/steam-profiles/
   # the home row's own tiles: Files and Bshare (the menu's own pages), Activity
   mkdir -p ${INSTALL}/usr/share/banana/apps/files ${INSTALL}/usr/share/banana/apps/bshare ${INSTALL}/usr/share/banana/apps/activity \
     ${INSTALL}/usr/share/banana/apps/discord

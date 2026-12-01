@@ -279,8 +279,14 @@ rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/
       \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf \
       \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
 rm -f \$C/system.d/banana-bootsplash.service \$C/system.d/sysinit.target.wants/banana-bootsplash.service
-# the Steam games' launch options without steam-profile's hook (it goes with /storage/.banana; Steam itself not running)
-pidof steam >/dev/null 2>&1 || sh /storage/.banana/root/usr/libexec/banana/steam-profile unsync 2>/dev/null || true
+# the Steam games' launch options without steam-profile's hook (it goes with /storage/.banana: a hook left in would
+# stop every game starting), Steam ended first (it writes its files back when it ends); the profiles' Proton mapping
+# out too where Python can, the hook out by sed in any case
+if pidof steam >/dev/null 2>&1; then pkill -TERM -x steam || true; sleep 5; fi
+sh /storage/.banana/root/usr/libexec/banana/steam-profile unsync 2>/dev/null || true
+for f in /storage/.local/share/Steam/userdata/*/config/localconfig.vdf; do
+  if [ -f \"\$f\" ]; then sed -i 's|[^\" ]*/steam-profile run ||' \"\$f\" || true; fi
+done
 # the panel guard, Steam nested (its bind mount over ROCKNIX's script first), the sway-touch mask
 systemctl stop panel-guard.service banana-steam-nested.service 2>/dev/null || true
 grep -q ' /usr/bin/start_steam_arm64.sh ' /proc/mounts && umount -l /usr/bin/start_steam_arm64.sh

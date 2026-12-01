@@ -581,7 +581,8 @@ namespace banana
 		std::map<std::string, std::string> spVal, spLayer;
 		int spSel = 0;
 		bool spChanged = false, spResetArmed = false;
-		std::vector<int> spAt;
+		std::vector<int> spAt, spRows;	// (spRows: the choices shown, by index; spDirty: those the owner changed)
+		std::vector<bool> spDirty;
 		Result touchFanCurve(float x, float y);
 		void renderFanCurve();
 		bool fanPoll(double t);

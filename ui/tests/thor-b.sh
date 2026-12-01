@@ -125,6 +125,7 @@ show) printf 'd3d = wined3d (learned)\nfps = 40 (yours)\npreset = balanced (defa
 esac
 SH
 chmod +x "$Tb/libexec/steam-profile"; rm -f "$Tb/steamprofile-calls"
+printf '#!/bin/sh\n' > "$Tb/libexec/pc-perf"; chmod +x "$Tb/libexec/pc-perf"
 mkdir -p "$Tb/roms/steam"
 printf '[Desktop Entry]\nName=Hollow Knight\nExec=steam steam://rungameid/367520\n' > "$Tb/roms/steam/Hollow Knight.desktop"
 printf '[Desktop Entry]\nName=Shortcut\nExec=steam steam://rungameid/12345678901234567\n' > "$Tb/roms/steam/Shortcut.desktop"
@@ -132,7 +133,11 @@ tb_run steamprofile "steamprofile $Tb/roms/steam/Hollow Knight.desktop; shot ste
 tb_check steamprofile "steamprofile: app=367520 sel=0 d3d=- fps=40 preset=- applies:d3d=wined3d,fps=40,preset=balanced step=1 of 3"
 tb_check steamprofile "steamprofilestate: app=367520 sel=1 d3d=- fps=off preset=- "
 tb_check steamprofile "steamprofile: app= sel=0"
-grep -qx "steam-profile set 367520 d3d= fps=off preset=" "$Tb/steamprofile-calls" 2>/dev/null || { echo "FAIL thor-b: steam profile not kept ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
+# without pc-perf (PR #15) no Frame cap row: it would change nothing
+rm -f "$Tb/libexec/pc-perf"
+tb_run steamprofile-noperf "steamprofile $Tb/roms/steam/Hollow Knight.desktop"
+tb_check steamprofile-noperf "steamprofile: app=367520 sel=0 d3d=- preset=- applies"
+grep -qx "steam-profile set 367520 fps=off" "$Tb/steamprofile-calls" 2>/dev/null || { echo "FAIL thor-b: steam profile not kept ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
 grep -qx "steam-profile reset 367520" "$Tb/steamprofile-calls" 2>/dev/null || { echo "FAIL thor-b: steam profile not reset ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
 [ "$(grep -c . "$Tb/steamprofile-calls" 2>/dev/null)" = 2 ] || { echo "FAIL thor-b: steam profile calls ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
 for s in top bot; do [ -f "$OUT/thor-b-steamprofile-$s.png" ] || { echo "FAIL thor-b: no steamprofile-$s.png"; fail=1; }; done

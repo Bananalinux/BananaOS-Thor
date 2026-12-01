@@ -52,7 +52,8 @@ app 900004 "Fake Plain" "Fake Plain"; : > "$S/steamapps/common/Fake Plain/game.e
 app 1091500 "Cyberpunk 2077" "Cyberpunk 2077"
 app 578080 "PUBG" "PUBG"
 app 1493710 "Proton Experimental" "Proton - Experimental"
-mkdir -p "$S/steamapps/common/Proton 9.0 (Beta)" "$S/steamapps/common/Proton 10.0" "$S/steamapps/common/Proton 8.0"
+mkdir -p "$S/steamapps/common/Proton 9.0 (Beta)" "$S/steamapps/common/Proton 10.0" "$S/steamapps/common/Proton 8.0" "$S/steamapps/common/Proton 6.3"
+# (Steam's names: 9.0 -> proton_9, 6.3 -> proton_63: sync maps only a name that is installed)
 
 # engines told from the files
 d() { sp detect "$S/steamapps/common/$1"; }
@@ -82,7 +83,7 @@ grep -qxF 'd3d = dxvk (default)' "$T/show" || bad "curated: the default under it
 [ "$(sp get 900004 fps)" = "" ] || bad "a game with no engine has an fps: $(sp get 900004 fps)"
 
 # a launch: the profile's variables and arguments in, pc-perf asked for its keys, the cores placed
-game 900001 0 >/dev/null 2>&1
+game 900001 0 1 >/dev/null 2>&1
 [ "$(seen args)" = "-steam -force-d3d11 -screen-fullscreen 1" ] || bad "run: the args: $(seen args)"
 [ "$(seen dxvk)" = "dxvk.maxFrameRate=60" ] || bad "run: pc-perf's fps: $(seen dxvk)"
 [ -z "$(seen wined3d)" ] || bad "run: WineD3D at the first start"
@@ -95,13 +96,13 @@ sp set 900001 fail_secs=1
 [ "$(sp get 900001 step 2>/dev/null)" = "" ] || true
 game 900001 0 1 >/dev/null 2>&1   # (this start, the one before it ended at once too, but fail_secs was 20: still a crash)
 sp show 900001 | grep -qxF 'd3d = wined3d (learned)' || bad "chain: no WineD3D after a crash: $(sp show 900001)"
-game 900001 0 >/dev/null 2>&1
+game 900001 0 1 >/dev/null 2>&1
 [ "$(seen wined3d)" = 1 ] || bad "chain: PROTON_USE_WINED3D not set at step 1"
 sp show 900001 | grep -qxF 'preset = compatible (learned)' || bad "chain: no careful preset at step 2: $(sp show 900001)"
-game 900001 0 >/dev/null 2>&1
+game 900001 0 1 >/dev/null 2>&1
 [ "$(seen tso)" = 1 ] && [ "$(seen wined3d)" = 1 ] || bad "chain: step 2 not WineD3D and FEX_PARANOIDTSO: $(cat "$T/seen")"
 [ "$(sp get 900001 proton)" = proton_9 ] || bad "chain: step 3 not the older Proton: $(sp show 900001)"
-game 900001 0 >/dev/null 2>&1
+game 900001 0 1 >/dev/null 2>&1
 sp show 900001 | grep -qxF 'step = 3 of 3' || bad "chain: went past its end: $(sp show 900001 | grep step)"
 grep -q "nothing left to try" "$T/data/banana/logs/steam-profile.log" || bad "chain: its end not logged"
 # a run long enough: the step kept
@@ -109,20 +110,30 @@ game 900001 2 >/dev/null 2>&1
 grep -q '^ok.3 = 1' "$T/data/pc/steam-profiles/learned/900001.conf" || bad "chain: a step that ran not kept"
 # a D3D12 game: no WineD3D step (WineD3D has no D3D12)
 sp set 900003 fail_secs=1
-game 900003 0 >/dev/null 2>&1
+game 900003 0 1 >/dev/null 2>&1
 sp show 900003 | grep -qxF 'preset = compatible (learned)' || bad "D3D12: the first step isn't the preset: $(sp show 900003)"
 sp show 900003 | grep -q '^d3d = wined3d' && bad "D3D12: WineD3D chosen"
 # a step that ran before: one crash isn't enough to leave it, two are
 sp set 900004 fail_secs=1
-game 900004 2 >/dev/null 2>&1; game 900004 0 >/dev/null 2>&1
+game 900004 2 >/dev/null 2>&1; game 900004 0 1 >/dev/null 2>&1
 sp show 900004 | grep -qxF 'step = 0 of 3' || bad "a crash at a step that ran: stepped down at once: $(sp show 900004 | grep step)"
-game 900004 0 >/dev/null 2>&1
+game 900004 0 1 >/dev/null 2>&1
 sp show 900004 | grep -qxF 'step = 1 of 3' || bad "two crashes at a step that ran: not stepped down"
 # the owner stopping a game early isn't a crash
 sp set 900002 fail_secs=5
 SteamAppId=900002 GAME_SECS=4 sh "$L/steam-profile" run "$T/bin/game" >/dev/null 2>&1 & p=$!
 sleep 1; kill -TERM $p; wait $p
 sp show 900002 | grep -qxF 'step = 0 of 2' || bad "stopped by the owner: counted as a crash: $(sp show 900002 | grep step)"
+
+# a quit from the game's own menu (rc 0) isn't a crash, however soon
+sp set 900002 fail_secs=60
+game 900002 0 0 >/dev/null 2>&1
+sp show 900002 | grep -qxF 'step = 0 of 2' || bad "a quick quit with rc 0: counted as a crash: $(sp show 900002 | grep step)"
+# a Unity game that ships D3D12Core.dll still runs D3D11 (its engine's -force-d3d11): WineD3D stays its first step
+mkdir -p "$S/steamapps/common/Fake Unity/D3D12"; : > "$S/steamapps/common/Fake Unity/D3D12/D3D12Core.dll"
+app 900005 "Fake Unity 12" "Fake Unity/../Fake Unity"
+[ "$(sp get 900005 api)" = dx11 ] || bad "a Unity game with D3D12Core.dll: api $(sp get 900005 api)"
+sp show 900005 | grep -qxF 'step = 0 of 3' || bad "a Unity game with D3D12Core.dll: chain $(sp show 900005 | grep step)"
 
 # the frame rate: of two steps that ran, the faster
 game 900004 2 >/dev/null 2>&1                      # (step 1 ran)
@@ -137,7 +148,7 @@ sp set 1091500 fps=60 'env=MY_VAR=yes PATH=/evil'
 sp show 1091500 | grep -qxF 'fps = 60 (yours)' || bad "override: fps not the owner's: $(sp show 1091500)"
 sp set 900001 d3d=dxvk
 sp show 900001 | grep -qxF 'd3d = dxvk (yours)' || bad "override: the learned WineD3D won: $(sp show 900001)"
-game 1091500 0 >/dev/null 2>&1
+game 1091500 0 1 >/dev/null 2>&1
 [ "$(seen x)" = yes ] || bad "override: the owner's env not in"
 [ "$(seen dxvk)" = "dxvk.maxFrameRate=60" ] || bad "override: pc-perf not given the owner's fps: $(seen dxvk)"
 [ "$(seen args)" = "-steam --launcher-skip" ] || bad "curated: Cyberpunk's args: $(seen args)"
@@ -150,7 +161,7 @@ sp show 900001 | grep -qxF 'd3d = dxvk (default)' || bad "reset: the owner's key
 [ "$(sp get 900001 engine 2>/dev/null)" = "" ] && grep -q '^engine = unity' "$T/data/pc/steam-profiles/learned/900001.conf" || bad "reset: the detected engine lost"
 
 # anti-cheat: never worked around, the game runs as it is and the reason is shown
-game 578080 0 >/dev/null 2>&1
+game 578080 0 1 >/dev/null 2>&1
 [ "$(seen args)" = "-steam" ] || bad "anti-cheat: the game wasn't run as it is: $(seen args)"
 grep -q "BattlEye refuses Proton" "$T/run/steam-profile.notice" || bad "anti-cheat: no notice"
 sp show 578080 | grep -qxF 'support = unsupported (curated)' || bad "anti-cheat: not marked"
@@ -190,6 +201,10 @@ cat > "$S/userdata/42/config/localconfig.vdf" <<'EOF'
 					{
 						"LaunchOptions"		"PROTON_LOG=1 %command% -foo"
 					}
+					"900005"
+					{
+						"LaunchOptions"		"/old/libexec/steam-profile run %command% -old"
+					}
 				}
 			}
 		}
@@ -224,7 +239,7 @@ cat > "$S/config/config.vdf" <<'EOF'
 }
 EOF
 cp "$S/userdata/42/config/localconfig.vdf" "$T/lc.orig"
-sp set 900004 proton=proton_9; sp set 900003 proton=proton_10; sp set 900002 proton=proton_99
+sp set 900004 proton=proton_9; sp set 900003 proton=proton_10; sp set 900002 proton=proton_99; sp set 900005 proton=proton_63
 sp sync
 LC=$S/userdata/42/config/localconfig.vdf
 lo() { python3 -I -c 'import re, sys
@@ -234,6 +249,7 @@ print(m.group(1) if m else "")' "$LC" "$1"; }
 [ "$(lo 900002)" = "PROTON_LOG=1 /w/steam-profile run %command% -foo" ] || bad "sync: %command% options: $(lo 900002)"
 [ "$(lo 900004)" = "/w/steam-profile run %command%" ] || bad "sync: a game with none: $(lo 900004)"
 [ "$(lo 1493710)" = "" ] || bad "sync: Proton got a hook"
+[ "$(lo 900005)" = "/w/steam-profile run %command% -old" ] || bad "sync: an older path's hook not replaced: $(lo 900005)"
 grep -q '"LastPlayed"' "$LC" && grep -q '"friends"' "$LC" || bad "sync: Steam's other keys lost"
 cp "$LC" "$T/lc.1"; sp sync; cmp -s "$LC" "$T/lc.1" || bad "sync: not the same the second time"
 cf() { python3 -I -c 'import re, sys
@@ -242,6 +258,12 @@ print(m.group(1) if m else "")' "$S/config/config.vdf" "$1"; }
 [ "$(cf 900004)" = proton_9 ] || bad "sync: the profile's Proton not mapped: $(cf 900004)"
 [ "$(cf 900003)" = proton_8 ] || bad "sync: the owner's own mapping changed: $(cf 900003)"
 [ "$(cf 900002)" = "" ] || bad "sync: a Proton that isn't installed mapped"
+[ "$(cf 900005)" = proton_63 ] || bad "sync: Proton 6.3 not mapped as proton_63: $(cf 900005)"
+# the owner picks another tool in Steam for a game this tool mapped: theirs from then on
+sed -i '/"900004"/,/}/s/"proton_9"/"proton_experimental"/' "$S/config/config.vdf"
+sp sync
+[ "$(cf 900004)" = proton_experimental ] || bad "sync: the owner's later choice overwritten: $(cf 900004)"
+sed -i '/"900004"/,/}/s/"proton_experimental"/"proton_9"/' "$S/config/config.vdf"; echo "900004 proton_9" > "$T/data/pc/steam-profiles/compat-ours"
 sp set 900004 proton=; sp sync
 [ "$(cf 900004)" = "" ] || bad "sync: a Proton the profile dropped stayed mapped"
 sp set 900004 proton=proton_9; sp sync; sp unsync

@@ -109,7 +109,7 @@ grep -q 'menu: tabs home off' "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: th
 # wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows).
 # (home 2: the DS tab, after E6's Home and Favourites tabs)
 TA=$OUT/thor-art; rm -rf "$TA"; mkdir -p "$TA/data"; cp -r "$FX/roms" "$TA/"; cp -r "$FX/data/." "$TA/data/"
-echo "setup 2" > "$TA/data/setup-done"; sed -i '/^theme *=/d' "$TA/data/settings.conf"; echo "theme = user:thor-oled" >> "$TA/data/settings.conf"
+echo "setup 2" > "$TA/data/setup-done"; { [ ! -f "$TA/data/settings.conf" ] || sed -i '/^theme *=/d' "$TA/data/settings.conf"; }; echo "theme = user:thor-oled" >> "$TA/data/settings.conf"
 convert -size 140x200 xc:'#c82828' "$TA/roms/nds/media/box/Banana Kart DS.png" 2>/dev/null
 convert -size 300x200 xc:'#2828c8' -quality 90 "$TA/roms/nds/media/box/Monkey Puzzle League.jpg" 2>/dev/null
 # (and the box over a title screen: a gamelist.xml whose <thumbnail> is the title screen, in label/, and <image> the box,
@@ -162,7 +162,7 @@ set -- $(convert "$OUT/thor-shot-sel-top.png" -format "%[fx:int(255*p{1800,540}.
 # (EmulationStation's scraper's own names, before its gamelist.xml is written: images/X-image.png the screenshot,
 # images/X-marquee.png the game's logo, never taken for the box)
 TE=$OUT/thor-es; rm -rf "$TE"; mkdir -p "$TE/data"; cp -r "$FX/roms" "$TE/"; cp -r "$FX/data/." "$TE/data/"
-echo "setup 2" > "$TE/data/setup-done"; sed -i '/^theme *=/d' "$TE/data/settings.conf"; echo "theme = user:thor-oled" >> "$TE/data/settings.conf"
+echo "setup 2" > "$TE/data/setup-done"; { [ ! -f "$TE/data/settings.conf" ] || sed -i '/^theme *=/d' "$TE/data/settings.conf"; }; echo "theme = user:thor-oled" >> "$TE/data/settings.conf"
 rm -f "$TE/roms/nds/media/box/Banana Kart DS.png"; mkdir -p "$TE/roms/nds/images"
 convert -size 256x192 xc:'#20c040' "$TE/roms/nds/images/Banana Kart DS-image.png" 2>/dev/null
 convert -size 400x150 xc:'#c82828' "$TE/roms/nds/images/Banana Kart DS-marquee.png" 2>/dev/null
@@ -178,7 +178,7 @@ set -- $(convert "$OUT/thor-es-sel-bot.png" -format "%[fx:int(255*p{620,480}.r)]
 # wider than tall) on a DS case, its black plastic frame round it (a few per cent of the case's area dark grey); a
 # system with no case known (Commodore 64): the flat cover, no frame; a ready-made render (images/X-box3d.png, transparent round it) drawn as it is
 TB=$OUT/thor-box; rm -rf "$TB"; mkdir -p "$TB/data" "$TB/roms/nds/media/box" "$TB/roms/c64/media/box" "$TB/roms/nds/images"
-cp -r "$FX/data/." "$TB/data/"; echo "setup 2" > "$TB/data/setup-done"; sed -i '/^theme *=/d' "$TB/data/settings.conf"; echo "theme = user:thor-oled" >> "$TB/data/settings.conf"
+cp -r "$FX/data/." "$TB/data/"; echo "setup 2" > "$TB/data/setup-done"; { [ ! -f "$TB/data/settings.conf" ] || sed -i '/^theme *=/d' "$TB/data/settings.conf"; }; echo "theme = user:thor-oled" >> "$TB/data/settings.conf"
 head -c 4096 /dev/zero > "$TB/roms/nds/A Blue Case.nds"; head -c 4096 /dev/zero > "$TB/roms/nds/B Ready Box.nds"; head -c 1024 /dev/zero > "$TB/roms/c64/Flat Disk.d64"
 convert -size 566x500 xc:'#2828c8' "$TB/roms/nds/media/box/A Blue Case.png" 2>/dev/null
 convert -size 500x566 xc:'#2828c8' "$TB/roms/c64/media/box/Flat Disk.png" 2>/dev/null
@@ -187,7 +187,7 @@ convert -size 400x400 xc:none -fill '#20c040' -draw 'rectangle 100,60 300,340' "
 BANANA_BOARD=thor BANANA_THEMES="${THOR_BOX_THEMES:-$HERE/../system/rootfs/usr/share/banana/themes}" "$HERE/banana-ui" --headless "$OUT/thor-box-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TB/roms" --data "$TB/data" \
-    --script "home 0; wait 2400; shot case; press right; wait 1200; shot pre; wait 400; shot ready; press r; wait 1200; shot pre2; wait 400; shot flat" 2> "$OUT/thor-box.log" ||
+    --script "home nds; wait 2400; shot case; press right; wait 1200; shot pre; wait 400; shot ready; press r; wait 1200; shot pre2; wait 400; shot flat" 2> "$OUT/thor-box.log" ||
     { echo "FAIL thor-box: banana-ui exited $?"; fail=1; }
 boxgrey() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(r>0.45 && abs(r-b)<0.1) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
 boxblue() { convert "$OUT/thor-box-$1-top.png" -crop 600x616+160+176 +repage -fx "(b>0.4 && b>r+0.25) ? 1 : 0" -format '%[fx:int(1000*mean)]' info: 2>/dev/null; }
@@ -209,7 +209,7 @@ S=""; for i in $(seq 15); do S="$S wait 100; frame;"; done
 BANANA_BOARD=thor BANANA_THEMES="$SWT" "$HERE/banana-ui" --headless "$OUT/thor-sway-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$TB/roms" --data "$TB/data" \
-    --script "home 0; wait 2400; frame; $S mem; shot s1; $S shot s2; press right; wait 1200; frame; wait 1200; frame; $S mem" 2> "$OUT/thor-sway.log" ||
+    --script "home nds; wait 2400; frame; $S mem; shot s1; $S shot s2; press right; wait 1200; frame; wait 1200; frame; $S mem" 2> "$OUT/thor-sway.log" ||
     { echo "FAIL thor-sway: banana-ui exited $?"; fail=1; }
 poses=$(grep -o 'sway poses [0-9]*' "$OUT/thor-sway.log" | awk '{print $3}' | tr '\n' ' ')
 set -- $poses; [ "${1:-}" = 6 ] && [ "${2:-}" = 0 ] || { echo "FAIL thor-sway: sway poses resting on the case, then on the ready-made render: $poses (want 6, 0)"; fail=1; }
@@ -263,7 +263,7 @@ ${CXX:-g++} -O1 -I"$HERE/src" -o "$RT/ra_test" "$HERE/tests/ra_test.cpp" "$HERE/
 # DS's list of hashes with this game's, its progress, 14 badges; nothing asked over the network): 5 of 14, the earned
 # badges first (newest first: "4" orange), then the locked (grey)
 RU=$OUT/ra-ui; rm -rf "$RU"; mkdir -p "$RU/data/ra/badges"; cp -r "$FX/roms" "$RU/"; cp -r "$FX/data/." "$RU/data/"
-echo "setup 2" > "$RU/data/setup-done"; sed -i '/^theme *=/d' "$RU/data/settings.conf"; echo "theme = user:thor-oled" >> "$RU/data/settings.conf"; printf 'ra_user=tester\nra_webkey=fake\n' > "$RU/data/accounts.conf"
+echo "setup 2" > "$RU/data/setup-done"; { [ ! -f "$RU/data/settings.conf" ] || sed -i '/^theme *=/d' "$RU/data/settings.conf"; }; echo "theme = user:thor-oled" >> "$RU/data/settings.conf"; printf 'ra_user=tester\nra_webkey=fake\n' > "$RU/data/accounts.conf"
 if [ -x "$RT/ra_test" ] && HS=$("$RT/ra_test" hash "$RU/roms/nds/Banana Kart DS.nds" nds) && [ -n "$HS" ]; then
     python3 - "$RU" "$HS" <<'PY'
 import json, sys, subprocess

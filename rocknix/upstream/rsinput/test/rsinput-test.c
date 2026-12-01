@@ -345,6 +345,22 @@ static void case_long_bogus_length(void) {
     result("a wrong length in range: the frames after it held, not lost", got_seq(20));
 }
 
+static void case_bogus_length_then_quiet(void) {
+    /* the same, but the pad goes quiet after 3 frames (an MCU that only sends on change) */
+    static const uint8_t junk[] = { 0xA5, 0xD3, 0x5A, 0x3D, 0x00, 0x02, 200, 0x00 };
+    size_t n;
+    int i;
+
+    memcpy(buf, junk, sizeof(junk));
+    n = sizeof(junk);
+    seq = 0;
+    for (i = 1; i <= 3; i++)
+        n += status(buf + n, i);
+    dev_new();
+    feed(buf, n);
+    result("a wrong length in range, then the pad goes quiet", got_seq(3));
+}
+
 static void case_version_glued(void) {
     size_t n = 0;
     int ok;
@@ -429,14 +445,6 @@ static void case_fuzz(void) {
                 want[nwant++] = i;
             }
         }
-        /*
-         * The MCU never stops sending: a corrupted length field holds the frames after it
-         * until up to MCU_PKT_SIZE_MAX bytes are in, so the run ends with that much clean traffic
-         */
-        for (; i <= 2000 + 12; i++) {
-            n += status(buf + n, i);
-            want[nwant++] = i;
-        }
         dev_new();
         for (off = 0; off < n; ) {
             size_t k = 1 + rnd() % 100;
@@ -466,6 +474,7 @@ int main(void) {
     case_bad_checksum();
     case_lost_byte();
     case_long_bogus_length();
+    case_bogus_length_then_quiet();
     case_version_glued();
     case_resume();
     case_fuzz();

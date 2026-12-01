@@ -26,24 +26,28 @@ as they complete: find the header (A5 D3 5A 3D), wait until the length
 field's frame is all there, check its checksum, process it, consume it.
 On a length past MCU_PKT_SIZE_MAX or a bad checksum, drop one byte and
 search for the next header, so a corrupt frame doesn't take the good ones
-after it along. Bytes before a header are skipped. The callback always
-consumes all it is given. The buffer is 2 x MCU_PKT_SIZE_MAX (256, the
-largest frame rsinput_send_command() builds) and is emptied on resume,
-behind a mutex (receive_buf runs in process context).
+after it along. A corrupted length still in range would hold the frames
+after it until that many bytes came in, and the MCU may go quiet first:
+while waiting, a complete frame with a good checksum further on ends the
+wait. Bytes before a header are skipped. The callback always consumes all
+it is given. MCU_PKT_SIZE_MAX is 1024, what the old rx_buf held, so no
+frame the old driver took is refused; the buffer is twice that, emptied
+on resume, behind a mutex (receive_buf runs in process context).
 
 Tested in userspace: this file built against a small kernel shim, fed
 frame streams split at every offset and every pair of offsets, glued in
 groups of 2 to 5, one byte at a time, 6900 bytes in one call, garbage and
-cut-off headers between frames, bad checksums, a lost byte, a wrong length,
-a resume mid-frame, and 20 x 2000 frames cut at random with noise and
-corrupted frames. Before: 12 of 13 cases lose frames. After: no good
+cut-off headers between frames, bad checksums, a lost byte, a wrong length
+(with more traffic after it, and with the pad going quiet), a resume
+mid-frame, and 20 x 2000 frames cut at random with noise and
+corrupted frames. Before: 13 of 14 cases lose frames. After: no good
 frame lost. Also built against Linux 7.3.5 (W=1): no new warnings.
 ---
- drivers/input/joystick/rsinput.c | 152 +++++++++++++++++++++----------
- 1 file changed, 104 insertions(+), 48 deletions(-)
+ drivers/input/joystick/rsinput.c | 179 +++++++++++++++++++++++--------
+ 1 file changed, 132 insertions(+), 47 deletions(-)
 
 diff --git a/drivers/input/joystick/rsinput.c b/drivers/input/joystick/rsinput.c
-index 4d44b1d..6c93a85 100644
+index 4d44b1d..e908d81 100644
 --- a/drivers/input/joystick/rsinput.c
 +++ b/drivers/input/joystick/rsinput.c
 @@ -13,6 +13,7 @@
@@ -58,8 +62,8 @@ index 4d44b1d..6c93a85 100644
  #define FRAME_POS_DATA_14         21
  
  #define MCU_PKT_SIZE_MIN          9
-+/* The longest frame taken: the MCU's replies are short, and rsinput_send_command() builds at most this */
-+#define MCU_PKT_SIZE_MAX          256
++/* The longest frame taken: as much as the old one-buffer-one-frame rx_buf held */
++#define MCU_PKT_SIZE_MAX          1024
 +/* Room for a frame still coming in plus a whole one */
 +#define RSINPUT_RX_BUF_SIZE       (2 * MCU_PKT_SIZE_MAX)
  
@@ -77,7 +81,7 @@ index 4d44b1d..6c93a85 100644
      uint8_t sequence_number;
  };
  
-@@ -329,77 +337,120 @@ static void handle_cmd_status(struct rsinput_driver *drv, const uint8_t *data, s
+@@ -329,77 +337,149 @@ static void handle_cmd_status(struct rsinput_driver *drv, const uint8_t *data, s
      }
  }
  
@@ -88,9 +92,7 @@ index 4d44b1d..6c93a85 100644
 +static const uint8_t frame_head[] = {
 +    FRAME_HEAD_1, FRAME_HEAD_2, FRAME_HEAD_3, FRAME_HEAD_4
 +};
- 
--        if (len < frame_length) {
--            return;
++
 +static void rsinput_process_frame(struct rsinput_driver *drv, const uint8_t *frame, size_t payload_length) {
 +    switch (frame[FRAME_POS_CMD]) {
 +        case CMD_COMMOD:
@@ -128,13 +130,33 @@ index 4d44b1d..6c93a85 100644
 +    return drv->rx_len;
 +}
 +
++/* Whether a complete frame with a good checksum starts at off in the rx buffer, and its length */
++static bool rsinput_rx_frame_at(const struct rsinput_driver *drv, size_t off, size_t *frame_length) {
++    const uint8_t *f = drv->rx_buf + off;
++    size_t avail = drv->rx_len - off;
++    size_t len;
++
++    if (avail < MCU_PKT_SIZE_MIN || memcmp(f, frame_head, sizeof(frame_head)))
++        return false;
++
++    len = MCU_PKT_SIZE_MIN + (f[FRAME_POS_LEN_L] | (f[FRAME_POS_LEN_H] << 8));
++    if (len > MCU_PKT_SIZE_MAX || avail < len || compute_checksum(f, len) != f[len - 1])
++        return false;
+ 
+-        if (len < frame_length) {
++    *frame_length = len;
++    return true;
++}
++
 +/*
 + * Take every complete frame out of the rx buffer. serdev hands over the bytes as the UART
 + * delivers them: a frame can come split over several calls, or several frames in one.
 + * A frame is processed once its header, length and checksum are all there and right; on a
 + * bad length or checksum only one byte is dropped and the next header is searched for, so a
-+ * corrupt frame can't take a good one after it down with it. What's left (at most a frame
-+ * still coming in) stays at the start of the buffer.
++ * corrupt frame can't take a good one after it down with it. A corrupted length that is
++ * still in range would hold every frame after it until that many bytes came in, and the
++ * MCU may go quiet before that: a complete good frame further on ends the wait. What's
++ * left (at most a frame still coming in) stays at the start of the buffer.
 + */
 +static void rsinput_rx_frames(struct rsinput_driver *drv) {
 +    for (;;) {
@@ -144,15 +166,10 @@ index 4d44b1d..6c93a85 100644
 +        if (skip) {
 +            dev_dbg(&drv->serdev->dev, "Skipped %zu bytes before a frame header\n", skip);
 +            rsinput_rx_consume(drv, skip);
-         }
- 
--        uint8_t received_checksum = data[frame_length - 1];
--        uint8_t computed_checksum = compute_checksum(data, frame_length);
--        if (computed_checksum != received_checksum) {
--            data += frame_length;
--            len -= frame_length;
++        }
++
 +        if (drv->rx_len < MCU_PKT_SIZE_MIN)
-+            return;
+             return;
 +
 +        payload_length = drv->rx_buf[FRAME_POS_LEN_L] | (drv->rx_buf[FRAME_POS_LEN_H] << 8);
 +        frame_length = MCU_PKT_SIZE_MIN + payload_length;
@@ -160,6 +177,24 @@ index 4d44b1d..6c93a85 100644
 +        if (frame_length > MCU_PKT_SIZE_MAX) {
 +            dev_warn_ratelimited(&drv->serdev->dev, "Frame length %zu out of range\n", frame_length);
 +            rsinput_rx_consume(drv, 1);
++            continue;
+         }
+ 
+-        uint8_t received_checksum = data[frame_length - 1];
+-        uint8_t computed_checksum = compute_checksum(data, frame_length);
+-        if (computed_checksum != received_checksum) {
+-            data += frame_length;
+-            len -= frame_length;
++        if (drv->rx_len < frame_length) {
++            size_t off, len;
++
++            for (off = 1; off + MCU_PKT_SIZE_MIN <= drv->rx_len; off++)
++                if (rsinput_rx_frame_at(drv, off, &len))
++                    break;
++            if (off + MCU_PKT_SIZE_MIN > drv->rx_len)
++                return;
++            dev_warn_ratelimited(&drv->serdev->dev, "Frame length %zu wrong, resyncing\n", frame_length);
++            rsinput_rx_consume(drv, off);
              continue;
          }
  
@@ -173,9 +208,6 @@ index 4d44b1d..6c93a85 100644
 -            default:
 -                dev_warn(&drv->serdev->dev, "Unhandled command: 0x%02X\n", data[FRAME_POS_CMD]);
 -                break;
-+        if (drv->rx_len < frame_length)
-+            return;
-+
 +        if (compute_checksum(drv->rx_buf, frame_length) != drv->rx_buf[frame_length - 1]) {
 +            dev_warn_ratelimited(&drv->serdev->dev, "Checksum mismatch\n");
 +            rsinput_rx_consume(drv, 1);
@@ -206,22 +238,31 @@ index 4d44b1d..6c93a85 100644
      if (!drv || !data || count == 0) {
          dev_warn_ratelimited(&serdev->dev, "Invalid RX data\n");
 -        goto error;
-+        return count;
-     }
- 
+-    }
+-
 -    if (count > sizeof(drv->rx_buf)) {
 -        dev_warn_ratelimited(&serdev->dev, "RX buffer overflow\n");
 -        goto error;
--    }
-+    mutex_lock(&drv->rx_lock);
++        return count;
+     }
  
 -    memcpy(drv->rx_buf, data, count);
++    mutex_lock(&drv->rx_lock);
+ 
+-    if (count < MCU_PKT_SIZE_MIN) {
+-        dev_warn_ratelimited(&serdev->dev, "Frame too short for checksum validation\n");
+-        goto error;
+-    }
+-
+-    received_checksum = drv->rx_buf[count - 1];
+-
+-    computed_checksum = compute_checksum(drv->rx_buf, count);
 +    /* rsinput_rx_frames() leaves less than MCU_PKT_SIZE_MAX, so each pass takes some bytes */
 +    while (done < count) {
 +        size_t n = min(count - done, sizeof(drv->rx_buf) - drv->rx_len);
  
--    if (count < MCU_PKT_SIZE_MIN) {
--        dev_warn_ratelimited(&serdev->dev, "Frame too short for checksum validation\n");
+-    if (computed_checksum != received_checksum) {
+-        dev_warn_ratelimited(&serdev->dev, "Checksum mismatch\n");
 -        goto error;
 +        memcpy(drv->rx_buf + drv->rx_len, data + done, n);
 +        drv->rx_len += n;
@@ -229,23 +270,14 @@ index 4d44b1d..6c93a85 100644
 +        rsinput_rx_frames(drv);
      }
  
--    received_checksum = drv->rx_buf[count - 1];
+-    rsinput_process_data(drv, drv->rx_buf, count);
 +    mutex_unlock(&drv->rx_lock);
  
--    computed_checksum = compute_checksum(drv->rx_buf, count);
--
--    if (computed_checksum != received_checksum) {
--        dev_warn_ratelimited(&serdev->dev, "Checksum mismatch\n");
--        goto error;
--    }
--
--    rsinput_process_data(drv, drv->rx_buf, count);
--
 -error:
      return count;
  }
  
-@@ -458,6 +509,8 @@ static int rsinput_probe(struct serdev_device *serdev) {
+@@ -458,6 +538,8 @@ static int rsinput_probe(struct serdev_device *serdev) {
      if (!drv)
      return -ENOMEM;
  
@@ -254,7 +286,7 @@ index 4d44b1d..6c93a85 100644
      drv->invert_x = device_property_present(&serdev->dev, "invert-x");
      drv->invert_y = device_property_present(&serdev->dev, "invert-y");
      drv->invert_rx = device_property_present(&serdev->dev, "invert-rx");
-@@ -630,6 +683,9 @@ static int rsinput_resume(struct device *dev)
+@@ -630,6 +712,9 @@ static int rsinput_resume(struct device *dev)
  {
      struct rsinput_driver *drv = dev_get_drvdata(dev);
  

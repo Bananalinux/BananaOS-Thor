@@ -59,7 +59,7 @@ mkdir -p "$S/steamapps/common/Proton 9.0 (Beta)" "$S/steamapps/common/Proton 10.
 d() { sp detect "$S/steamapps/common/$1"; }
 [ "$(d "Fake Unity")" = "unity dx11" ] || bad "detect Unity: $(d "Fake Unity")"
 [ "$(d "Fake Unreal")" = "unreal5 dx12" ] || bad "detect Unreal 5: $(d "Fake Unreal")"
-printf 'MZ....++UE4+Release-4.27....' > "$T/ue4.exe"; mkdir -p "$T/ue4/G/Binaries/Win64"; cp "$T/ue4.exe" "$T/ue4/G/Binaries/Win64/G-Win64-Shipping.exe"
+mkdir -p "$T/ue4/G/Binaries/Win64"; printf 'MZ....++UE4+Release-4.27....' > "$T/ue4/G/Binaries/Win64/G-Win64-Shipping.exe"
 [ "$(sp detect "$T/ue4")" = "unreal4 dx11" ] || bad "detect Unreal 4: $(sp detect "$T/ue4")"
 [ "$(d "Fake DX12")" = "unknown dx12" ] || bad "detect D3D12: $(d "Fake DX12")"
 [ "$(d "Fake Plain")" = "unknown dx11" ] || bad "detect nothing: $(d "Fake Plain")"
@@ -71,6 +71,7 @@ done
 # the layers: the defaults, then the engine's, then the curated game's, each key saying where it came from
 sp show 900001 > "$T/show"
 grep -qxF 'd3d = dxvk (default)' "$T/show" || bad "layers: d3d not the default's: $(cat "$T/show")"
+grep -qxF 'keys = d3d preset fps' "$T/show" || bad "show: the keys offered: $(grep keys "$T/show")"
 grep -qxF 'args = -force-d3d11 -screen-fullscreen 1 (engine unity)' "$T/show" || bad "layers: Unity's args: $(cat "$T/show")"
 grep -qxF 'fps = 60 (engine unity)' "$T/show" || bad "layers: Unity's fps: $(cat "$T/show")"
 grep -q 'why = Unity: ' "$T/show" || bad "layers: no reason: $(grep why "$T/show")"
@@ -93,7 +94,6 @@ grep -q '900001 (Fake Unity)\|900001 ()' "$T/data/banana/logs/steam-profile.log"
 # the fallback chain after fake crashes (fail_secs set to 1 for the test, the owner's key): DXVK -> WineD3D, then
 # FEX's careful preset, then the next older Proton installed (10 -> 9), then nothing more
 sp set 900001 fail_secs=1
-[ "$(sp get 900001 step 2>/dev/null)" = "" ] || true
 game 900001 0 1 >/dev/null 2>&1   # (this start, the one before it ended at once too, but fail_secs was 20: still a crash)
 sp show 900001 | grep -qxF 'd3d = wined3d (learned)' || bad "chain: no WineD3D after a crash: $(sp show 900001)"
 game 900001 0 1 >/dev/null 2>&1
@@ -267,11 +267,17 @@ sed -i '/"900004"/,/}/s/"proton_experimental"/"proton_9"/' "$S/config/config.vdf
 sp set 900004 proton=; sp sync
 [ "$(cf 900004)" = "" ] || bad "sync: a Proton the profile dropped stayed mapped"
 sp set 900004 proton=proton_9; sp sync; sp unsync
-[ "$(lo 900001)" = "%command% -windowed" ] || [ "$(lo 900001)" = "-windowed" ] || bad "unsync: options: $(lo 900001)"
+[ "$(lo 900001)" = "%command% -windowed" ] || bad "unsync: options: $(lo 900001)"
 [ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo" ] || bad "unsync: the owner's options: $(lo 900002)"
 [ "$(lo 900004)" = "" ] || bad "unsync: our options stayed: $(lo 900004)"
 [ "$(cf 900004)" = "" ] && [ "$(cf 900003)" = proton_8 ] || bad "unsync: mapping $(cf 900004) / $(cf 900003)"
 grep -q '/w/steam-profile' "$LC" && bad "unsync: the hook left in"
+# ...and without Python (the uninstall's case): the hook out by sed, a "%command%" alone gone
+sp sync; mkdir -p "$T/nopy"; for c in sh sed awk grep cat mkdir mv rm date tr tail head cut ls sort find pidof wc env; do
+    p=$(command -v $c) && ln -sf "$p" "$T/nopy/$c"; done
+PATH=$T/nopy sh "$L/steam-profile" unsync
+[ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo" ] && [ "$(lo 900004)" = "" ] || bad "unsync without Python: $(lo 900002) / $(lo 900004)"
+grep -q '/w/steam-profile' "$LC" && bad "unsync without Python: the hook left in"
 
 # the menu's list of installed games
 sp games > "$T/games"

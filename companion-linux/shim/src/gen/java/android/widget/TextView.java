@@ -4,7 +4,7 @@ package android.widget;
 
 public class TextView extends android.view.View {
     protected TextView() { }
-    public TextView(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.TextView.TextView(Landroid/content/Context;)V"); }
+    public TextView(android.content.Context p0) { super(p0); }
     public void addTextChangedListener(android.text.TextWatcher p0) { throw android.shim.Shim.todo("android.widget.TextView.addTextChangedListener(Landroid/text/TextWatcher;)V"); }
     public int getCompoundDrawablePadding() { throw android.shim.Shim.todo("android.widget.TextView.getCompoundDrawablePadding()I"); }
     public android.graphics.drawable.Drawable[] getCompoundDrawables() { throw android.shim.Shim.todo("android.widget.TextView.getCompoundDrawables()[Landroid/graphics/drawable/Drawable;"); }

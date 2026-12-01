@@ -4,7 +4,7 @@ package android.view;
 
 public class SurfaceView extends android.view.View {
     protected SurfaceView() { }
-    public SurfaceView(android.content.Context p0) { throw android.shim.Shim.todo("android.view.SurfaceView.SurfaceView(Landroid/content/Context;)V"); }
+    public SurfaceView(android.content.Context p0) { super(p0); }
     protected void dispatchDraw(android.graphics.Canvas p0) { throw android.shim.Shim.todo("android.view.SurfaceView.dispatchDraw(Landroid/graphics/Canvas;)V"); }
     public void draw(android.graphics.Canvas p0) { throw android.shim.Shim.todo("android.view.SurfaceView.draw(Landroid/graphics/Canvas;)V"); }
     public android.view.SurfaceHolder getHolder() { throw android.shim.Shim.todo("android.view.SurfaceView.getHolder()Landroid/view/SurfaceHolder;"); }

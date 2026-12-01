@@ -4,7 +4,7 @@ package android.widget;
 
 public class EditText extends android.widget.TextView {
     protected EditText() { }
-    public EditText(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.EditText.EditText(Landroid/content/Context;)V"); }
+    public EditText(android.content.Context p0) { super(p0); }
     public android.text.Editable getText() { throw android.shim.Shim.todo("android.widget.EditText.getText()Landroid/text/Editable;"); }
     public void setSelection(int p0) { throw android.shim.Shim.todo("android.widget.EditText.setSelection(I)V"); }
 }

@@ -7,7 +7,7 @@ public final class KeyGenParameterSpec implements java.security.spec.AlgorithmPa
 
     public static final class Builder {
         protected Builder() { }
-        public Builder(java.lang.String p0, int p1) { throw android.shim.Shim.todo("android.security.keystore.KeyGenParameterSpec.Builder.Builder(Ljava/lang/String;I)V"); }
+        public Builder(java.lang.String p0, int p1) { }
         public android.security.keystore.KeyGenParameterSpec build() { throw android.shim.Shim.todo("android.security.keystore.KeyGenParameterSpec.Builder.build()Landroid/security/keystore/KeyGenParameterSpec;"); }
         public android.security.keystore.KeyGenParameterSpec.Builder setBlockModes(java.lang.String... p0) { throw android.shim.Shim.todo("android.security.keystore.KeyGenParameterSpec.Builder.setBlockModes([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"); }
         public android.security.keystore.KeyGenParameterSpec.Builder setEncryptionPaddings(java.lang.String... p0) { throw android.shim.Shim.todo("android.security.keystore.KeyGenParameterSpec.Builder.setEncryptionPaddings([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"); }

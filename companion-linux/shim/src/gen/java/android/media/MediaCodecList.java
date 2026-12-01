@@ -5,6 +5,6 @@ package android.media;
 public final class MediaCodecList {
     public static final int REGULAR_CODECS = 0;
     protected MediaCodecList() { }
-    public MediaCodecList(int p0) { throw android.shim.Shim.todo("android.media.MediaCodecList.MediaCodecList(I)V"); }
+    public MediaCodecList(int p0) { }
     public android.media.MediaCodecInfo[] getCodecInfos() { throw android.shim.Shim.todo("android.media.MediaCodecList.getCodecInfos()[Landroid/media/MediaCodecInfo;"); }
 }

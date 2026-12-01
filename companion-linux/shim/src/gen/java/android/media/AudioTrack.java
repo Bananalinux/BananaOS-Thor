@@ -17,7 +17,7 @@ public class AudioTrack {
     public int write(short[] p0, int p1, int p2, int p3) { throw android.shim.Shim.todo("android.media.AudioTrack.write([SIII)I"); }
 
     public static class Builder {
-        public Builder() { throw android.shim.Shim.todo("android.media.AudioTrack.Builder.Builder()V"); }
+        public Builder() { }
         public android.media.AudioTrack build() throws java.lang.UnsupportedOperationException { throw android.shim.Shim.todo("android.media.AudioTrack.Builder.build()Landroid/media/AudioTrack;"); }
         public android.media.AudioTrack.Builder setAudioAttributes(android.media.AudioAttributes p0) throws java.lang.IllegalArgumentException { throw android.shim.Shim.todo("android.media.AudioTrack.Builder.setAudioAttributes(Landroid/media/AudioAttributes;)Landroid/media/AudioTrack$Builder;"); }
         public android.media.AudioTrack.Builder setAudioFormat(android.media.AudioFormat p0) throws java.lang.IllegalArgumentException { throw android.shim.Shim.todo("android.media.AudioTrack.Builder.setAudioFormat(Landroid/media/AudioFormat;)Landroid/media/AudioTrack$Builder;"); }

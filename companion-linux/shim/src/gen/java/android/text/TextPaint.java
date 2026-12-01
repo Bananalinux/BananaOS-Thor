@@ -4,6 +4,6 @@ package android.text;
 
 public class TextPaint extends android.graphics.Paint {
     protected TextPaint() { }
-    public TextPaint(int p0) { throw android.shim.Shim.todo("android.text.TextPaint.TextPaint(I)V"); }
-    public TextPaint(android.graphics.Paint p0) { throw android.shim.Shim.todo("android.text.TextPaint.TextPaint(Landroid/graphics/Paint;)V"); }
+    public TextPaint(int p0) { super(p0); }
+    public TextPaint(android.graphics.Paint p0) { super(p0); }
 }

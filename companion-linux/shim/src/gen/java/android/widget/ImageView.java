@@ -4,7 +4,7 @@ package android.widget;
 
 public class ImageView extends android.view.View {
     protected ImageView() { }
-    public ImageView(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.ImageView.ImageView(Landroid/content/Context;)V"); }
+    public ImageView(android.content.Context p0) { super(p0); }
     public android.widget.ImageView.ScaleType getScaleType() { throw android.shim.Shim.todo("android.widget.ImageView.getScaleType()Landroid/widget/ImageView$ScaleType;"); }
     protected void onAttachedToWindow() { throw android.shim.Shim.todo("android.widget.ImageView.onAttachedToWindow()V"); }
     protected void onDetachedFromWindow() { throw android.shim.Shim.todo("android.widget.ImageView.onDetachedFromWindow()V"); }

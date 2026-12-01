@@ -4,7 +4,7 @@ package android.view;
 
 public class ScaleGestureDetector {
     protected ScaleGestureDetector() { }
-    public ScaleGestureDetector(android.content.Context p0, android.view.ScaleGestureDetector.OnScaleGestureListener p1) { throw android.shim.Shim.todo("android.view.ScaleGestureDetector.ScaleGestureDetector(Landroid/content/Context;Landroid/view/ScaleGestureDetector$OnScaleGestureListener;)V"); }
+    public ScaleGestureDetector(android.content.Context p0, android.view.ScaleGestureDetector.OnScaleGestureListener p1) { }
     public float getScaleFactor() { throw android.shim.Shim.todo("android.view.ScaleGestureDetector.getScaleFactor()F"); }
     public boolean onTouchEvent(android.view.MotionEvent p0) { throw android.shim.Shim.todo("android.view.ScaleGestureDetector.onTouchEvent(Landroid/view/MotionEvent;)Z"); }
 
@@ -13,7 +13,7 @@ public class ScaleGestureDetector {
     }
 
     public static class SimpleOnScaleGestureListener implements android.view.ScaleGestureDetector.OnScaleGestureListener {
-        public SimpleOnScaleGestureListener() { throw android.shim.Shim.todo("android.view.ScaleGestureDetector.SimpleOnScaleGestureListener.SimpleOnScaleGestureListener()V"); }
+        public SimpleOnScaleGestureListener() { }
         public boolean onScale(android.view.ScaleGestureDetector p0) { throw android.shim.Shim.todo("android.view.ScaleGestureDetector.SimpleOnScaleGestureListener.onScale(Landroid/view/ScaleGestureDetector;)Z"); }
     }
 }

@@ -19,7 +19,7 @@ public final class MediaCodec {
     public void stop() { throw android.shim.Shim.todo("android.media.MediaCodec.stop()V"); }
 
     public static final class BufferInfo {
-        public BufferInfo() { throw android.shim.Shim.todo("android.media.MediaCodec.BufferInfo.BufferInfo()V"); }
+        public BufferInfo() { }
     }
 
     public static final class CryptoException extends java.lang.RuntimeException {

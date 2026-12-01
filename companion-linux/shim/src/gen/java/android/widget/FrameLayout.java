@@ -4,14 +4,14 @@ package android.widget;
 
 public class FrameLayout extends android.view.ViewGroup {
     protected FrameLayout() { }
-    public FrameLayout(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.FrameLayout.FrameLayout(Landroid/content/Context;)V"); }
+    public FrameLayout(android.content.Context p0) { super(p0); }
     protected void onLayout(boolean p0, int p1, int p2, int p3, int p4) { throw android.shim.Shim.todo("android.widget.FrameLayout.onLayout(ZIIII)V"); }
     protected void onMeasure(int p0, int p1) { throw android.shim.Shim.todo("android.widget.FrameLayout.onMeasure(II)V"); }
 
     public static class LayoutParams extends android.view.ViewGroup.MarginLayoutParams {
         public int gravity;
         protected LayoutParams() { }
-        public LayoutParams(int p0, int p1) { throw android.shim.Shim.todo("android.widget.FrameLayout.LayoutParams.LayoutParams(II)V"); }
-        public LayoutParams(int p0, int p1, int p2) { throw android.shim.Shim.todo("android.widget.FrameLayout.LayoutParams.LayoutParams(III)V"); }
+        public LayoutParams(int p0, int p1) { super(p0, p1); }
+        public LayoutParams(int p0, int p1, int p2) { }
     }
 }

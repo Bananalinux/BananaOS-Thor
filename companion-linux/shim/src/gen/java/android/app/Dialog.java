@@ -4,7 +4,7 @@ package android.app;
 
 public class Dialog implements android.view.Window.Callback {
     protected Dialog() { }
-    public Dialog(android.content.Context p0, int p1) { throw android.shim.Shim.todo("android.app.Dialog.Dialog(Landroid/content/Context;I)V"); }
+    public Dialog(android.content.Context p0, int p1) { }
     public void addContentView(android.view.View p0, android.view.ViewGroup.LayoutParams p1) { throw android.shim.Shim.todo("android.app.Dialog.addContentView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V"); }
     public void cancel() { throw android.shim.Shim.todo("android.app.Dialog.cancel()V"); }
     public void dismiss() { throw android.shim.Shim.todo("android.app.Dialog.dismiss()V"); }

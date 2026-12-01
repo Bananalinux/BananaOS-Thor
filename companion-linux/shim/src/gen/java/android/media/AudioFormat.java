@@ -10,7 +10,7 @@ public final class AudioFormat implements android.os.Parcelable {
     protected AudioFormat() { }
 
     public static class Builder {
-        public Builder() { throw android.shim.Shim.todo("android.media.AudioFormat.Builder.Builder()V"); }
+        public Builder() { }
         public android.media.AudioFormat build() { throw android.shim.Shim.todo("android.media.AudioFormat.Builder.build()Landroid/media/AudioFormat;"); }
         public android.media.AudioFormat.Builder setChannelMask(int p0) { throw android.shim.Shim.todo("android.media.AudioFormat.Builder.setChannelMask(I)Landroid/media/AudioFormat$Builder;"); }
         public android.media.AudioFormat.Builder setEncoding(int p0) throws java.lang.IllegalArgumentException { throw android.shim.Shim.todo("android.media.AudioFormat.Builder.setEncoding(I)Landroid/media/AudioFormat$Builder;"); }

@@ -4,7 +4,7 @@ package android.widget;
 
 public class ListView extends android.widget.AbsListView {
     protected ListView() { }
-    public ListView(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.ListView.ListView(Landroid/content/Context;)V"); }
+    public ListView(android.content.Context p0) { super(p0); }
     protected void dispatchDraw(android.graphics.Canvas p0) { throw android.shim.Shim.todo("android.widget.ListView.dispatchDraw(Landroid/graphics/Canvas;)V"); }
     public boolean dispatchKeyEvent(android.view.KeyEvent p0) { throw android.shim.Shim.todo("android.widget.ListView.dispatchKeyEvent(Landroid/view/KeyEvent;)Z"); }
     protected boolean drawChild(android.graphics.Canvas p0, android.view.View p1, long p2) { throw android.shim.Shim.todo("android.widget.ListView.drawChild(Landroid/graphics/Canvas;Landroid/view/View;J)Z"); }
@@ -17,4 +17,6 @@ public class ListView extends android.widget.AbsListView {
     public void setDivider(android.graphics.drawable.Drawable p0) { throw android.shim.Shim.todo("android.widget.ListView.setDivider(Landroid/graphics/drawable/Drawable;)V"); }
     public void setSelection(int p0) { throw android.shim.Shim.todo("android.widget.ListView.setSelection(I)V"); }
     public void smoothScrollToPosition(int p0) { throw android.shim.Shim.todo("android.widget.ListView.smoothScrollToPosition(I)V"); }
+    public void onGlobalLayout() { throw android.shim.Shim.todo("android.widget.ListView.onGlobalLayout()V"); }
+    public void onTouchModeChanged(boolean p0) { throw android.shim.Shim.todo("android.widget.ListView.onTouchModeChanged(Z)V"); }
 }

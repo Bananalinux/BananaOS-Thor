@@ -6,7 +6,7 @@ public class LinearLayout extends android.view.ViewGroup {
     public static final int HORIZONTAL = 0;
     public static final int VERTICAL = 1;
     protected LinearLayout() { }
-    public LinearLayout(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.LinearLayout.LinearLayout(Landroid/content/Context;)V"); }
+    public LinearLayout(android.content.Context p0) { super(p0); }
     public int getGravity() { throw android.shim.Shim.todo("android.widget.LinearLayout.getGravity()I"); }
     public int getOrientation() { throw android.shim.Shim.todo("android.widget.LinearLayout.getOrientation()I"); }
     protected void onDraw(android.graphics.Canvas p0) { throw android.shim.Shim.todo("android.widget.LinearLayout.onDraw(Landroid/graphics/Canvas;)V"); }
@@ -19,7 +19,7 @@ public class LinearLayout extends android.view.ViewGroup {
         public int gravity;
         public float weight;
         protected LayoutParams() { }
-        public LayoutParams(int p0, int p1) { throw android.shim.Shim.todo("android.widget.LinearLayout.LayoutParams.LayoutParams(II)V"); }
-        public LayoutParams(int p0, int p1, float p2) { throw android.shim.Shim.todo("android.widget.LinearLayout.LayoutParams.LayoutParams(IIF)V"); }
+        public LayoutParams(int p0, int p1) { super(p0, p1); }
+        public LayoutParams(int p0, int p1, float p2) { }
     }
 }

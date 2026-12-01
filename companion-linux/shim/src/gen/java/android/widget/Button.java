@@ -4,5 +4,5 @@ package android.widget;
 
 public class Button extends android.widget.TextView {
     protected Button() { }
-    public Button(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.Button.Button(Landroid/content/Context;)V"); }
+    public Button(android.content.Context p0) { super(p0); }
 }

@@ -4,7 +4,7 @@ package android.text;
 
 public class SpannableString implements java.lang.CharSequence {
     protected SpannableString() { }
-    public SpannableString(java.lang.CharSequence p0) { throw android.shim.Shim.todo("android.text.SpannableString.SpannableString(Ljava/lang/CharSequence;)V"); }
+    public SpannableString(java.lang.CharSequence p0) { }
     public final char charAt(int p0) { throw android.shim.Shim.todo("android.text.SpannableString.charAt(I)C"); }
     public int getSpanEnd(java.lang.Object p0) { throw android.shim.Shim.todo("android.text.SpannableString.getSpanEnd(Ljava/lang/Object;)I"); }
     public int getSpanFlags(java.lang.Object p0) { throw android.shim.Shim.todo("android.text.SpannableString.getSpanFlags(Ljava/lang/Object;)I"); }

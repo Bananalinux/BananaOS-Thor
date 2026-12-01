@@ -1333,6 +1333,7 @@ android.view.Choreographer
 android.view.Choreographer$FrameCallback
     doFrame(J)V
 android.view.ContextThemeWrapper
+    <init>()V
     getAssets()Landroid/content/res/AssetManager;
     getResources()Landroid/content/res/Resources;
     getSystemService(Ljava/lang/String;)Ljava/lang/Object;
@@ -1705,6 +1706,7 @@ android.view.ViewGroup$LayoutParams
     height:I
     width:I
 android.view.ViewGroup$MarginLayoutParams
+    <init>(II)V
     bottomMargin:I
     leftMargin:I
     rightMargin:I
@@ -1784,6 +1786,7 @@ android.view.WindowMetrics
     getBounds()Landroid/graphics/Rect;
 android.view.accessibility.AccessibilityManager
 android.view.animation.BaseInterpolator
+    <init>()V
 android.view.animation.DecelerateInterpolator
     getInterpolation(F)F
 android.view.animation.Interpolator
@@ -1808,6 +1811,7 @@ android.view.inputmethod.InputMethodManager
     hideSoftInputFromWindow(Landroid/os/IBinder;I)Z
     showSoftInput(Landroid/view/View;I)Z
 android.widget.AbsListView
+    <init>(Landroid/content/Context;)V
     TRANSCRIPT_MODE_NORMAL:I
     afterTextChanged(Landroid/text/Editable;)V
     beforeTextChanged(Ljava/lang/CharSequence;III)V
@@ -1842,6 +1846,7 @@ android.widget.Adapter
     getItemId(I)J
     getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;
 android.widget.AdapterView
+    <init>(Landroid/content/Context;)V
     addView(Landroid/view/View;)V
     addView(Landroid/view/View;I)V
     addView(Landroid/view/View;ILandroid/view/ViewGroup$LayoutParams;)V
@@ -2025,4 +2030,4 @@ android.window.OnBackInvokedCallback
 android.window.OnBackInvokedDispatcher
     PRIORITY_DEFAULT:I
     registerOnBackInvokedCallback(ILandroid/window/OnBackInvokedCallback;)V
-# 279 classes, 1747 members
+# 279 classes, 1752 members

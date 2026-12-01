@@ -3,6 +3,6 @@
 package android.widget;
 
 public abstract class BaseAdapter implements android.widget.ListAdapter {
-    public BaseAdapter() { throw android.shim.Shim.todo("android.widget.BaseAdapter.BaseAdapter()V"); }
+    public BaseAdapter() { }
     public void notifyDataSetChanged() { throw android.shim.Shim.todo("android.widget.BaseAdapter.notifyDataSetChanged()V"); }
 }

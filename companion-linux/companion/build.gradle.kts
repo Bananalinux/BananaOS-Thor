@@ -38,4 +38,4 @@ dependencies {
     testImplementation("com.github.luben:zstd-jni:1.5.7-5")
     "appTestImplementation"(project(":robolectric-compat"))
 }
-tasks.test { workingDir = file("$up/dsforever"); maxHeapSize = "4g"; testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT } }
+tasks.test { workingDir = file("$up/dsforever"); systemProperty("dsf.fonts", rootProject.file("fonts").path); maxHeapSize = "4g"; testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT } }

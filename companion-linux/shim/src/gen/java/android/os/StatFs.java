@@ -4,7 +4,7 @@ package android.os;
 
 public class StatFs {
     protected StatFs() { }
-    public StatFs(java.lang.String p0) { throw android.shim.Shim.todo("android.os.StatFs.StatFs(Ljava/lang/String;)V"); }
+    public StatFs(java.lang.String p0) { }
     public long getAvailableBytes() { throw android.shim.Shim.todo("android.os.StatFs.getAvailableBytes()J"); }
     public long getTotalBytes() { throw android.shim.Shim.todo("android.os.StatFs.getTotalBytes()J"); }
 }

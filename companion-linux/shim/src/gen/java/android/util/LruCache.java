@@ -4,7 +4,7 @@ package android.util;
 
 public class LruCache<K, V> {
     protected LruCache() { }
-    public LruCache(int p0) { throw android.shim.Shim.todo("android.util.LruCache.LruCache(I)V"); }
+    public LruCache(int p0) { }
     public final void evictAll() { throw android.shim.Shim.todo("android.util.LruCache.evictAll()V"); }
     public final V get(K p0) { throw android.shim.Shim.todo("android.util.LruCache.get(Ljava/lang/Object;)Ljava/lang/Object;"); }
     public final V put(K p0, V p1) { throw android.shim.Shim.todo("android.util.LruCache.put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"); }

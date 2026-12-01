@@ -4,7 +4,7 @@ package android.widget;
 
 public class ScrollView extends android.widget.FrameLayout {
     protected ScrollView() { }
-    public ScrollView(android.content.Context p0) { throw android.shim.Shim.todo("android.widget.ScrollView.ScrollView(Landroid/content/Context;)V"); }
+    public ScrollView(android.content.Context p0) { super(p0); }
     public void addView(android.view.View p0) { throw android.shim.Shim.todo("android.widget.ScrollView.addView(Landroid/view/View;)V"); }
     public void addView(android.view.View p0, int p1) { throw android.shim.Shim.todo("android.widget.ScrollView.addView(Landroid/view/View;I)V"); }
     public void addView(android.view.View p0, int p1, android.view.ViewGroup.LayoutParams p2) { throw android.shim.Shim.todo("android.widget.ScrollView.addView(Landroid/view/View;ILandroid/view/ViewGroup$LayoutParams;)V"); }

@@ -4,6 +4,7 @@ package android.widget;
 
 public abstract class AdapterView<T extends android.widget.Adapter> extends android.view.ViewGroup {
     protected AdapterView() { }
+    public AdapterView(android.content.Context p0) { super(p0); }
     public void addView(android.view.View p0) { throw android.shim.Shim.todo("android.widget.AdapterView.addView(Landroid/view/View;)V"); }
     public void addView(android.view.View p0, int p1) { throw android.shim.Shim.todo("android.widget.AdapterView.addView(Landroid/view/View;I)V"); }
     public void addView(android.view.View p0, int p1, android.view.ViewGroup.LayoutParams p2) { throw android.shim.Shim.todo("android.widget.AdapterView.addView(Landroid/view/View;ILandroid/view/ViewGroup$LayoutParams;)V"); }

@@ -6,7 +6,7 @@ val androidJar = files(providers.gradleProperty("androidJar").get())
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 val mainDirs = listOf("$up/companion/app/src/main/java", "$up/dsforever/src/main/java", rootProject.file("companion/src/buildconfig").path,
-    rootProject.file("shim/src/main/java/androidx").parentFile.path)
+    rootProject.file("shim/src/androidx/java").path)
 sourceSets["main"].java.setSrcDirs(mainDirs); sourceSets["main"].java.include("com/**", "androidx/**")
 sourceSets["main"].kotlin.setSrcDirs(mainDirs)
 sourceSets["test"].java.setSrcDirs(listOf("$up/app/src/test/java"))

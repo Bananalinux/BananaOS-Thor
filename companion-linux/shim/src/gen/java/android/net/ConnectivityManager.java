@@ -13,7 +13,7 @@ public class ConnectivityManager {
     public void unregisterNetworkCallback(android.net.ConnectivityManager.NetworkCallback p0) { throw android.shim.Shim.todo("android.net.ConnectivityManager.unregisterNetworkCallback(Landroid/net/ConnectivityManager$NetworkCallback;)V"); }
 
     public static class NetworkCallback {
-        public NetworkCallback() { throw android.shim.Shim.todo("android.net.ConnectivityManager.NetworkCallback.NetworkCallback()V"); }
+        public NetworkCallback() { }
         public void onAvailable(android.net.Network p0) { throw android.shim.Shim.todo("android.net.ConnectivityManager.NetworkCallback.onAvailable(Landroid/net/Network;)V"); }
     }
 }

@@ -8,7 +8,7 @@ public final class AudioAttributes implements android.os.Parcelable {
     protected AudioAttributes() { }
 
     public static class Builder {
-        public Builder() { throw android.shim.Shim.todo("android.media.AudioAttributes.Builder.Builder()V"); }
+        public Builder() { }
         public android.media.AudioAttributes build() { throw android.shim.Shim.todo("android.media.AudioAttributes.Builder.build()Landroid/media/AudioAttributes;"); }
         public android.media.AudioAttributes.Builder setContentType(int p0) { throw android.shim.Shim.todo("android.media.AudioAttributes.Builder.setContentType(I)Landroid/media/AudioAttributes$Builder;"); }
         public android.media.AudioAttributes.Builder setUsage(int p0) { throw android.shim.Shim.todo("android.media.AudioAttributes.Builder.setUsage(I)Landroid/media/AudioAttributes$Builder;"); }

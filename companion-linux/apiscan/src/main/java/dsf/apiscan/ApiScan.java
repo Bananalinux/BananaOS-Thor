@@ -244,6 +244,14 @@ public final class ApiScan {
                 }
                 for (FieldNode f : c.fields) if (isEnum && (f.access & Opcodes.ACC_ENUM) != 0) ms.add(f.name + ":" + f.desc);
                 if (!abs && !isEnum) jdkInterfaceMethods(n, c, ms);
+                // a constructor chains to the super constructor with the same arguments: keep that one too
+                if (c.superName != null && isAndroid(c.superName) && !isEnum) {
+                    for (String m : new ArrayList<>(ms)) if (m.startsWith("<init>")) {
+                        for (MethodNode sm : android.get(c.superName).methods)
+                            if ((sm.name + sm.desc).equals(m) && (sm.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) != 0)
+                                used.computeIfAbsent(c.superName, k -> new TreeSet<>()).add(m);
+                    }
+                }
                 boolean annot = (c.access & Opcodes.ACC_ANNOTATION) != 0;
                 for (MethodNode m : c.methods) {
                     if (annot) { ms.add(m.name + m.desc); continue; }   // annotation elements (SuppressLint's value)
@@ -425,7 +433,10 @@ public final class ApiScan {
     }
 
     // ---------------------------------------------------------------- generation
+    private final Set<String> handwritten = new HashSet<>();
+
     private void generate(Path handwritten, Path gen) throws IOException {
+        for (String n : used.keySet()) if (Files.isRegularFile(handwritten.resolve(Paths.get((outerOf(n) == null ? n : n.substring(0, n.indexOf('$'))) + ".java")))) this.handwritten.add(n);
         if (Files.isDirectory(gen)) try (var w = Files.walk(gen)) {
             w.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
@@ -546,7 +557,9 @@ public final class ApiScan {
         }
         for (String s : order) {
             ClassNode sc = android.get(s);
-            for (String m : used.get(s)) {
+            Set<String> members = new TreeSet<>(used.get(s));
+            if (handwritten.contains(s)) for (MethodNode mm : sc.methods) members.add(mm.name + mm.desc);
+            for (String m : members) {
                 if (m.indexOf(':') >= 0 || m.startsWith("<")) continue;
                 MethodNode mn = method(sc, m);
                 if ((mn.access & Opcodes.ACC_STATIC) != 0) continue;
@@ -579,8 +592,11 @@ public final class ApiScan {
         }
         sb.append(f.signature != null ? typeSig(f.signature) : Type.getType(f.desc).getClassName().replace('$', '.')).append(' ').append(f.name);
         boolean fin = (f.access & Opcodes.ACC_FINAL) != 0 || itf;
+        boolean stat = (f.access & Opcodes.ACC_STATIC) != 0 || itf;
         if (f.value != null) sb.append(" = ").append(literal(f.value, f.desc));
-        else if (fin) sb.append(" = ").append(defaultValue(Type.getType(f.desc)));
+        else if (fin && itf) sb.append(" = ").append(nonConstant(Type.getType(f.desc)));
+        else if (fin && stat) sb.append("; static { ").append(f.name).append(" = ").append(defaultValue(Type.getType(f.desc))).append("; }");
+        else if (fin) sb.append(" = ").append(nonConstant(Type.getType(f.desc)));
         sb.append(";\n");
     }
 
@@ -604,6 +620,19 @@ public final class ApiScan {
             case "S": return "(short) " + v;
             default: { int i = (Integer) v; return i == Integer.MIN_VALUE ? "Integer.MIN_VALUE" : Integer.toString(i); }
         }
+    }
+
+    /** a default that is not a compile-time constant (so no compiler inlines a framework value that only exists at run time) */
+    private static String nonConstant(Type t) {
+        return switch (t.getSort()) {
+            case Type.BOOLEAN -> "Boolean.FALSE.booleanValue()";
+            case Type.CHAR -> "Character.valueOf((char) 0).charValue()";
+            case Type.BYTE, Type.SHORT, Type.INT -> "(" + t.getClassName() + ") Integer.valueOf(0).intValue()";
+            case Type.LONG -> "Long.valueOf(0L).longValue()";
+            case Type.FLOAT -> "Float.valueOf(0f).floatValue()";
+            case Type.DOUBLE -> "Double.valueOf(0.0).doubleValue()";
+            default -> "null";
+        };
     }
 
     private static String defaultValue(Type t) {
@@ -658,6 +687,23 @@ public final class ApiScan {
             sb.append(" throws ").append(String.join(", ", ex));
         }
         if (abs) { sb.append(";\n"); return; }
+        if (ctor) {   // constructing is harmless (what is used then throws); chain to the super constructor taking the same arguments
+            ClassNode oc = android.get(owner);
+            String sup = oc.superName;
+            boolean chain = false;
+            if (sup != null && isAndroid(sup) && !isEnum) {
+                ClassNode sc = android.get(sup);
+                for (MethodNode sm : sc.methods) if (sm.name.equals("<init>") && sm.desc.equals(m.desc) && (sm.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) != 0) chain = true;
+            }
+            sb.append(" { ");
+            if (chain) {
+                List<String> a = new ArrayList<>();
+                for (int i = 0; i < params.size(); i++) a.add("p" + i);
+                sb.append("super(").append(String.join(", ", a)).append("); ");
+            }
+            sb.append("}\n");
+            return;
+        }
         String what = src(owner) + "." + (ctor ? simple(owner) : m.name) + m.desc;
         sb.append(" { throw android.shim.Shim.todo(\"").append(what).append("\"); }\n");
     }

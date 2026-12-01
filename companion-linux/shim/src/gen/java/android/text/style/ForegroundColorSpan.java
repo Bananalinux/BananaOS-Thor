@@ -4,6 +4,6 @@ package android.text.style;
 
 public class ForegroundColorSpan extends android.text.style.CharacterStyle {
     protected ForegroundColorSpan() { }
-    public ForegroundColorSpan(int p0) { throw android.shim.Shim.todo("android.text.style.ForegroundColorSpan.ForegroundColorSpan(I)V"); }
+    public ForegroundColorSpan(int p0) { }
     public int getForegroundColor() { throw android.shim.Shim.todo("android.text.style.ForegroundColorSpan.getForegroundColor()I"); }
 }

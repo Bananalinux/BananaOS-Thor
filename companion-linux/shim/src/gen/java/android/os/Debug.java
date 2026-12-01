@@ -10,7 +10,7 @@ public final class Debug {
     public static long getNativeHeapSize() { throw android.shim.Shim.todo("android.os.Debug.getNativeHeapSize()J"); }
 
     public static class MemoryInfo implements android.os.Parcelable {
-        public MemoryInfo() { throw android.shim.Shim.todo("android.os.Debug.MemoryInfo.MemoryInfo()V"); }
+        public MemoryInfo() { }
         public java.lang.String getMemoryStat(java.lang.String p0) { throw android.shim.Shim.todo("android.os.Debug.MemoryInfo.getMemoryStat(Ljava/lang/String;)Ljava/lang/String;"); }
         public int getTotalPss() { throw android.shim.Shim.todo("android.os.Debug.MemoryInfo.getTotalPss()I"); }
     }

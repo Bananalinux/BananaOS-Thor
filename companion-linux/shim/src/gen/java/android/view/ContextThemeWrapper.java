@@ -3,7 +3,7 @@
 package android.view;
 
 public class ContextThemeWrapper extends android.content.ContextWrapper {
-    protected ContextThemeWrapper() { }
+    public ContextThemeWrapper() { }
     public android.content.res.AssetManager getAssets() { throw android.shim.Shim.todo("android.view.ContextThemeWrapper.getAssets()Landroid/content/res/AssetManager;"); }
     public android.content.res.Resources getResources() { throw android.shim.Shim.todo("android.view.ContextThemeWrapper.getResources()Landroid/content/res/Resources;"); }
     public java.lang.Object getSystemService(java.lang.String p0) { throw android.shim.Shim.todo("android.view.ContextThemeWrapper.getSystemService(Ljava/lang/String;)Ljava/lang/Object;"); }

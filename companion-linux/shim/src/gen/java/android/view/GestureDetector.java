@@ -4,7 +4,7 @@ package android.view;
 
 public class GestureDetector {
     protected GestureDetector() { }
-    public GestureDetector(android.content.Context p0, android.view.GestureDetector.OnGestureListener p1) { throw android.shim.Shim.todo("android.view.GestureDetector.GestureDetector(Landroid/content/Context;Landroid/view/GestureDetector$OnGestureListener;)V"); }
+    public GestureDetector(android.content.Context p0, android.view.GestureDetector.OnGestureListener p1) { }
     public boolean onTouchEvent(android.view.MotionEvent p0) { throw android.shim.Shim.todo("android.view.GestureDetector.onTouchEvent(Landroid/view/MotionEvent;)Z"); }
 
     public interface OnDoubleTapListener {
@@ -17,7 +17,7 @@ public class GestureDetector {
     }
 
     public static class SimpleOnGestureListener implements android.view.GestureDetector.OnDoubleTapListener, android.view.GestureDetector.OnGestureListener {
-        public SimpleOnGestureListener() { throw android.shim.Shim.todo("android.view.GestureDetector.SimpleOnGestureListener.SimpleOnGestureListener()V"); }
+        public SimpleOnGestureListener() { }
         public boolean onDoubleTap(android.view.MotionEvent p0) { throw android.shim.Shim.todo("android.view.GestureDetector.SimpleOnGestureListener.onDoubleTap(Landroid/view/MotionEvent;)Z"); }
         public boolean onScroll(android.view.MotionEvent p0, android.view.MotionEvent p1, float p2, float p3) { throw android.shim.Shim.todo("android.view.GestureDetector.SimpleOnGestureListener.onScroll(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z"); }
         public boolean onSingleTapConfirmed(android.view.MotionEvent p0) { throw android.shim.Shim.todo("android.view.GestureDetector.SimpleOnGestureListener.onSingleTapConfirmed(Landroid/view/MotionEvent;)Z"); }

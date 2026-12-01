@@ -5,6 +5,7 @@ package android.widget;
 public abstract class AbsListView extends android.widget.AdapterView<android.widget.ListAdapter> implements android.widget.Filter.FilterListener, android.text.TextWatcher, android.view.ViewTreeObserver.OnGlobalLayoutListener, android.view.ViewTreeObserver.OnTouchModeChangeListener {
     public static final int TRANSCRIPT_MODE_NORMAL = 1;
     protected AbsListView() { }
+    public AbsListView(android.content.Context p0) { super(p0); }
     public void afterTextChanged(android.text.Editable p0) { throw android.shim.Shim.todo("android.widget.AbsListView.afterTextChanged(Landroid/text/Editable;)V"); }
     public void beforeTextChanged(java.lang.CharSequence p0, int p1, int p2, int p3) { throw android.shim.Shim.todo("android.widget.AbsListView.beforeTextChanged(Ljava/lang/CharSequence;III)V"); }
     protected void dispatchDraw(android.graphics.Canvas p0) { throw android.shim.Shim.todo("android.widget.AbsListView.dispatchDraw(Landroid/graphics/Canvas;)V"); }
@@ -30,7 +31,7 @@ public abstract class AbsListView extends android.widget.AdapterView<android.wid
 
     public static class LayoutParams extends android.view.ViewGroup.LayoutParams {
         protected LayoutParams() { }
-        public LayoutParams(int p0, int p1) { throw android.shim.Shim.todo("android.widget.AbsListView.LayoutParams.LayoutParams(II)V"); }
+        public LayoutParams(int p0, int p1) { super(p0, p1); }
     }
 
     public interface OnScrollListener {

@@ -4,7 +4,7 @@ package android.app;
 
 public class Presentation extends android.app.Dialog {
     protected Presentation() { }
-    public Presentation(android.content.Context p0, android.view.Display p1) { throw android.shim.Shim.todo("android.app.Presentation.Presentation(Landroid/content/Context;Landroid/view/Display;)V"); }
+    public Presentation(android.content.Context p0, android.view.Display p1) { }
     public android.view.Display getDisplay() { throw android.shim.Shim.todo("android.app.Presentation.getDisplay()Landroid/view/Display;"); }
     protected void onStop() { throw android.shim.Shim.todo("android.app.Presentation.onStop()V"); }
     public void show() { throw android.shim.Shim.todo("android.app.Presentation.show()V"); }

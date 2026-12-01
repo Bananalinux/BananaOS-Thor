@@ -8,7 +8,7 @@ public abstract class FileObserver {
     public static final int DELETE = 512;
     public static final int OPEN = 32;
     protected FileObserver() { }
-    public FileObserver(java.io.File p0, int p1) { throw android.shim.Shim.todo("android.os.FileObserver.FileObserver(Ljava/io/File;I)V"); }
+    public FileObserver(java.io.File p0, int p1) { }
     public abstract void onEvent(int p0, java.lang.String p1);
     public void startWatching() { throw android.shim.Shim.todo("android.os.FileObserver.startWatching()V"); }
     public void stopWatching() { throw android.shim.Shim.todo("android.os.FileObserver.stopWatching()V"); }

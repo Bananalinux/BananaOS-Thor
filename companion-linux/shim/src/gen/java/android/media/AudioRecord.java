@@ -7,7 +7,7 @@ public class AudioRecord {
     public static final int RECORDSTATE_RECORDING = 3;
     public static final int STATE_INITIALIZED = 1;
     protected AudioRecord() { }
-    public AudioRecord(int p0, int p1, int p2, int p3, int p4) throws java.lang.IllegalArgumentException { throw android.shim.Shim.todo("android.media.AudioRecord.AudioRecord(IIIII)V"); }
+    public AudioRecord(int p0, int p1, int p2, int p3, int p4) throws java.lang.IllegalArgumentException { }
     public static int getMinBufferSize(int p0, int p1, int p2) { throw android.shim.Shim.todo("android.media.AudioRecord.getMinBufferSize(III)I"); }
     public int getRecordingState() { throw android.shim.Shim.todo("android.media.AudioRecord.getRecordingState()I"); }
     public int getState() { throw android.shim.Shim.todo("android.media.AudioRecord.getState()I"); }

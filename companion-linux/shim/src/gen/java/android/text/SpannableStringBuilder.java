@@ -3,8 +3,8 @@
 package android.text;
 
 public class SpannableStringBuilder implements java.lang.Appendable, java.lang.CharSequence, android.text.Editable {
-    public SpannableStringBuilder() { throw android.shim.Shim.todo("android.text.SpannableStringBuilder.SpannableStringBuilder()V"); }
-    public SpannableStringBuilder(java.lang.CharSequence p0) { throw android.shim.Shim.todo("android.text.SpannableStringBuilder.SpannableStringBuilder(Ljava/lang/CharSequence;)V"); }
+    public SpannableStringBuilder() { }
+    public SpannableStringBuilder(java.lang.CharSequence p0) { }
     public android.text.SpannableStringBuilder append(char p0) { throw android.shim.Shim.todo("android.text.SpannableStringBuilder.append(C)Landroid/text/SpannableStringBuilder;"); }
     public android.text.SpannableStringBuilder append(java.lang.CharSequence p0) { throw android.shim.Shim.todo("android.text.SpannableStringBuilder.append(Ljava/lang/CharSequence;)Landroid/text/SpannableStringBuilder;"); }
     public android.text.SpannableStringBuilder append(java.lang.CharSequence p0, int p1, int p2) { throw android.shim.Shim.todo("android.text.SpannableStringBuilder.append(Ljava/lang/CharSequence;II)Landroid/text/SpannableStringBuilder;"); }

@@ -4,7 +4,7 @@ package android.app;
 
 public class Activity extends android.view.ContextThemeWrapper implements android.content.ComponentCallbacks2, android.view.Window.Callback {
     public static final int RESULT_OK = -1;
-    public Activity() { throw android.shim.Shim.todo("android.app.Activity.Activity()V"); }
+    public Activity() { super(); }
     public void addContentView(android.view.View p0, android.view.ViewGroup.LayoutParams p1) { throw android.shim.Shim.todo("android.app.Activity.addContentView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V"); }
     public boolean dispatchGenericMotionEvent(android.view.MotionEvent p0) { throw android.shim.Shim.todo("android.app.Activity.dispatchGenericMotionEvent(Landroid/view/MotionEvent;)Z"); }
     public boolean dispatchKeyEvent(android.view.KeyEvent p0) { throw android.shim.Shim.todo("android.app.Activity.dispatchKeyEvent(Landroid/view/KeyEvent;)Z"); }

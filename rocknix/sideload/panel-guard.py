@@ -45,6 +45,8 @@ def log(msg):
     with open(LOG, "a") as f:
         f.write(time.strftime("%H:%M:%S ") + msg + "\n")
 
+# (not called any more: asking sway for its whole tree every 15 s, only for the log's wording, cost sway 1.11 ~90 KB of
+# memory a time that it never gave back - 2026-12-01. Kept for a look by hand)
 def top_is_menu():
     """True only when every visible window on the top output (DSI-2) is the menu's and no game is starting;
     anything unknown (sway not answering) counts as not the menu: no grab"""
@@ -139,7 +141,7 @@ def sample_once(panels, now, last_input):
     for p in panels.values():
         if p.name == "DSI-2":
             p.hash = None
-            if now - last_input >= APP_IDLE: p.dim("%s, no input for %ds" % (app_running() or ("the menu" if top_is_menu() else "an app"), now - last_input))
+            if now - last_input >= APP_IDLE: p.dim("%s, no input for %ds" % (app_running() or "no app", now - last_input))
             continue
         try: h = grab(p.name)
         except subprocess.TimeoutExpired: h = None

@@ -70,5 +70,9 @@ for i in range(200): pg.log("line %d with some words" % i)
 if os.path.getsize(T + "/log") > 1100: bad("log grew to %d" % os.path.getsize(T + "/log"))
 if not os.path.exists(T + "/log.1"): bad("no log.1 kept")
 
+# its loop never asks sway for the tree (sway 1.11 keeps ~90 KB of each reply: every 15 s it grew for good, 2026-12-01)
+_src = open(pg.__file__).read()
+if [l for l in _src.splitlines() if "top_is_menu()" in l and not l.lstrip().startswith(("def ", "#"))]:
+    bad("the guard's loop asks sway for its tree (top_is_menu) again")
 if not fails: print("panel-guard: all passed")
 sys.exit(1 if fails else 0)

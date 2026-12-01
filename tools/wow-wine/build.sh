@@ -99,19 +99,6 @@ step_sysroot() {
         --aptopt='Acquire::Check-Valid-Until "false"' \
         --include="$SYSROOT_PKGS" "$DEBIAN_SUITE" "$SYSROOT" \
         "http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/"
-    # GE's Wayland driver patches need libxkbcommon >= 1.6 (compose-table iterators); bookworm has 1.5. Overlay
-    # trixie's libxkbcommon/libxkbregistry headers and libraries (link-time only: the device uses its own libxkbcommon,
-    # and nothing else from trixie is used, so the glibc floor stays bookworm's)
-    as_root rm -rf "$SYSROOT.xkb"
-    as_root mmdebstrap --variant=extract --architectures=arm64 \
-        --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-        --aptopt='Acquire::Check-Valid-Until "false"' \
-        --include=libxkbcommon-dev,libxkbregistry-dev trixie "$SYSROOT.xkb" \
-        "http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/"
-    as_root sh -c "cp -a '$SYSROOT.xkb'/usr/include/xkbcommon '$SYSROOT/usr/include/' &&
-        cp -a '$SYSROOT.xkb'/usr/lib/aarch64-linux-gnu/libxkb* '$SYSROOT/usr/lib/aarch64-linux-gnu/' &&
-        cp -a '$SYSROOT.xkb'/usr/lib/aarch64-linux-gnu/pkgconfig/xkb*.pc '$SYSROOT/usr/lib/aarch64-linux-gnu/pkgconfig/'"
-    as_root rm -rf "$SYSROOT.xkb"
     as_root chown -R "$(id -u):$(id -g)" "$SYSROOT"
     # Debian's lib*.so dev links point at /lib/...: make them relative so they resolve inside the sysroot
     find "$SYSROOT/usr/lib" -type l -lname '/*' | while read -r l; do
@@ -163,7 +150,7 @@ step_configure() {
         --host=aarch64-linux-gnu --build=x86_64-linux-gnu \
         --prefix=/usr --enable-archs=aarch64 --with-mingw=clang --disable-tests \
         --with-wine-tools="$TOOLS" \
-        --with-x --with-wayland --with-vulkan --with-sdl --with-pulse --with-alsa --with-gnutls --with-freetype \
+        --with-x --without-wayland --with-vulkan --with-sdl --with-pulse --with-alsa --with-gnutls --with-freetype \
         --with-fontconfig --with-dbus --with-udev --with-opengl --with-unwind \
         --without-ffmpeg --without-cups --without-sane --without-gphoto --without-v4l2 \
         --without-krb5 --without-netapi --without-pcap --without-capi --without-oss --without-usb --without-xshape \

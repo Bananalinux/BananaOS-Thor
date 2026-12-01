@@ -94,9 +94,9 @@ Configure differences from GE's own aarch64 build, and why:
   emulation is needed (guide). Smaller and quicker.
 - no ffmpeg (`winedmo`), vosk, piper, OpenXR: GE builds those from its own submodules; WoW needs none of them.
 - Debian 12 sysroot instead of GE's Steam Runtime 4 (Debian 13): an older glibc floor, so it loads on ROCKNIX.
-  One exception: GE's Wayland-driver patches need libxkbcommon >= 1.6 (bookworm: 1.5), so Debian 13's
-  libxkbcommon/libxkbregistry headers and link libraries are laid over the sysroot. That only affects
-  `winewayland.so`, which links `libxkbcommon.so.0` from the device at run time (sway's own, newer).
+- no Wayland driver (`--without-wayland`): GE's Wayland-driver patches need libxkbcommon >= 1.8, which GE builds
+  and ships itself. WoW on the Thor uses Wine's X11 driver through Xwayland (guide 00, section 1), so the Wayland
+  driver is left out rather than adding another library to ship.
 - Same optimisation flags as GE (`-O2 -march=armv8.2-a -mtune=cortex-x3`), no `-Werror`, `--disable-tests` (as GE;
   some staging tests don't build).
 
@@ -106,7 +106,7 @@ Configure differences from GE's own aarch64 build, and why:
 
 ```
 wine-wow/files/bin/wine, wineserver, ...
-wine-wow/files/lib/wine/aarch64-unix/      (ntdll.so, winex11.so, winewayland.so, winevulkan.so, winebus.so, ...)
+wine-wow/files/lib/wine/aarch64-unix/      (ntdll.so, winex11.so, winevulkan.so, winebus.so, ...)
 wine-wow/files/lib/wine/aarch64-windows/   (PE DLLs and programs)
 wine-wow/files/share/wine/                 (wine.inf, NLS files, fonts)
 wine-wow/files/share/doc/wine/             (COPYING.LIB, LICENSE, AUTHORS, the patches, build.sh, BUILD-INFO, NEEDED)

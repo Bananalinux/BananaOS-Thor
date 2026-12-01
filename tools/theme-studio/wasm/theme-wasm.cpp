@@ -159,6 +159,9 @@ extern "C"
 			return lastLog.c_str();
 		}
 		ui.reset(new LayoutMenu(lib.get(), be.get(), themeFile, H / 480.0f, std::string(ASSETS) + "/fonts", std::string(BANANA) + "/fonts"));
+		// (a theme with the tabs home, Thor OLED's: the library's shelves as banana-ui lays them for it - E6's Home tab
+		// first - before anything is shown; main.cpp does the same after it loads the theme)
+		if (auto* lm = dynamic_cast<LayoutMenu*>(ui.get())) { lib->setTabsHome(lm->tabsHome()); ui->dataChanged(); }
 		be->invalidate();
 		if (sys < 0 || sys >= lib->systemCount()) sys = 0;
 		if (keep && view != (int)rnds::UI::HOME)

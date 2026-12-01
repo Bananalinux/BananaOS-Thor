@@ -156,6 +156,10 @@ function png(w, h, rgb) {
         if (fs.existsSync(bs) && fs.statSync(bs).isDirectory()) fs.cpSync(bs, path.join(nd, path.basename(bs)), { recursive: true });
       }
       execFileSync("sh", [path.join(UI, "tests/fixture.sh"), path.join(work, "fx")], { stdio: "ignore" });
+      // (the Thor's OLED pixel shift moves banana-ui's whole picture by a pixel every few minutes; the browser has none:
+      // off, so the two compare the theme and not the clock)
+      // (and the launch animation, main.cpp's LaunchFx after the theme's own launch: not the theme's, not in the browser)
+      if (thor) fs.appendFileSync(path.join(work, "fx/data/settings.conf"), "\noled_shift = off\nlaunch_animation = off\n");
       spawnSync(NATIVE, ["--headless", path.join(nd, "out-"), "--size", thor ? "1440x1080" : size].concat(thor ? ["--screens", "1920x1080,1240x1080"] : []).concat([
         "--assets", path.join(UI, "assets/rnds"), "--banana", path.join(UI, "assets/banana"),
         "--systems", path.join(ROOT, "system/rootfs/etc/banana/systems.conf"), "--roms", path.join(work, "fx/roms"),

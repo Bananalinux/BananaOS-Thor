@@ -504,6 +504,38 @@ copy, the blurred cover, the shades, the words) and remakes the cover's shadow a
 cover has another aspect (5-6 ms on the UI thread). Next levers: shadow shapes made nine-patch (corners + stretched
 edges, any size from one picture), and the hero's words cached across a move.
 
+**Round 4: not finished, no engine change committed (stopped early for the hand-over).** Only findings and a
+profiling patch, `patches/E18c-compose-profile.patch` (temporary: `BANANA_PROF=1` times each draw of a full compose in
+`SoftBackend::composeTile`/`endScreen`, `ui/src/soft.cpp`; run it with `BANANA_THREADS=1` so the times add up).
+Before numbers could not be taken: other agents' builds held the shared 4-core host at a load average of 6-18, and the
+same untouched binary gave a worst frame of 133-181 ms and a p95 of 33-65 ms (the Round 3 numbers, 38-41 / 11.4-12.9,
+came from a quiet host). Measure again on a quiet host. The RG DS 1024x768 bench was not run.
+What the profile shows, for the local agent:
+- **The background copy (`Base`, `updateBase`) is not used in the move frames.** Every top-screen recompose after a
+  move logs `base 0`, so each one draws the backdrop's 1920x1080 opaque gradient (blitRuns, 7-15 ms single-threaded
+  under load), the pattern tile (1.5-2 ms), the 90° shade strip (`overRow` over the whole screen, 6-23 ms) and the 180°
+  strip again. Rule out `updateBase`'s gates first: the prefix must be the same for 8 frames
+  (`hist`), at least 60 frames after the last build (`built + 60`), and cover at least 2 screens' area. A move every 10
+  frames never qualifies, and a full frame (`full[cur]`) drops the copy. This is probably the biggest lever. Build the
+  copy as soon as the prefix (bg fill, backdrop fill, gradient, pattern) has been stable for 2-3 frames, and keep it
+  across a move whenever the list still starts with those draws.
+- Next, fold the two static shades into one layer. Every draw is source-over, so a run of draws that stay the same,
+  over whatever lies under them, equals one premultiplied layer: A + d·Π(1 − aᵢ). The blurred cover (changes) sits
+  between the backdrop and the shades (static). So a move could be: copy the base, blend the cover, blend one folded
+  shade layer. With the cover opaque at tint t, it could even be one pass: out = K + (m·t)·C, where K is the
+  base and shades and m = Π(1 − aᵢ). Rounding differs from the step-by-step blends by about 1 level (well under 2 %).
+- The worker's covers come in 1-2 frames after a move (frames 10 → 12 in the bench), so the top is composed in full
+  twice a move. The first time, a 280x280 grid tile stands in for the cover, scaled to 640x579 (a scaled draw on every
+  tile it touches).
+- `Pool::run` waits until every helper thread has woken (`left == 0`), even those with no tile left. On a busy host,
+  that adds the scheduler's delay to each compose. Return once the items are done instead (pack a generation into
+  `next` so that a helper waking late can't take an item from the next job).
+- Still to do from Round 3: nine-patch shadow and border shapes in `LayoutMenu::Impl::shape`/`drawRect`
+  (`ui/src/layout.cpp`), and the hero's words cached across a move.
+How to test: the Round 3 bench command (Peel, `BANANA_BOARD=thor`, the Thor sizes) with `BANANA_BENCH_FRAMES=1`, at
+least 5 runs on a quiet host, and the medians. Pixels: `compare -metric MAE` of the library's top screen against the
+current path.
+
 ## E19. Say what the system did: an update rolled back, a PC game out of memory (review 16 risk 10, review 20 item 2)
 
 **Problem.** banana-slot writes `banana/updates/.rolled-back` ("<new version> <slot> <old version> <slot>") when a

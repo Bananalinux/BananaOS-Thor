@@ -92,7 +92,9 @@ Configure differences from GE's own aarch64 build, and why:
 
 - `--enable-archs=aarch64` only (GE: `arm64ec,aarch64,i386`). WoW's client is native ARM64; no ARM64EC/x86
   emulation is needed (guide). Smaller and quicker.
-- no ffmpeg (`winedmo`), vosk, piper, OpenXR: GE builds those from its own submodules; WoW needs none of them.
+- no ffmpeg, vosk, piper, OpenXR: GE builds those from its own submodules; WoW needs none of them. Valve's `winedmo`
+  (Media Foundation decoding) links ffmpeg unconditionally, so it is disabled (`--disable-winedmo`); a Debian 12
+  ffmpeg wouldn't match ROCKNIX's sonames anyway.
 - Debian 12 sysroot instead of GE's Steam Runtime 4 (Debian 13): an older glibc floor, so it loads on ROCKNIX.
 - no Wayland driver (`--without-wayland`): GE's Wayland-driver patches need libxkbcommon >= 1.8, which GE builds
   and ships itself. WoW on the Thor uses Wine's X11 driver through Xwayland (guide 00, section 1), so the Wayland

@@ -155,7 +155,7 @@ step_configure() {
         --with-wine-tools="$TOOLS" \
         --with-x --without-wayland --with-vulkan --with-sdl --with-pulse --with-alsa --with-gnutls --with-freetype \
         --with-fontconfig --with-dbus --with-udev --with-opengl --with-unwind \
-        --without-ffmpeg --without-cups --without-sane --without-gphoto --without-v4l2 \
+        --without-ffmpeg --disable-winedmo --without-cups --without-sane --without-gphoto --without-v4l2 \
         --without-krb5 --without-netapi --without-pcap --without-capi --without-oss --without-usb --without-xshape \
         PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT" \
         CFLAGS="-O2 $ARCH_CFLAGS" \

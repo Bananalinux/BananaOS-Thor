@@ -10,6 +10,7 @@
 #define STBI_ONLY_JPEG
 #include "../third_party/stb_image.h"
 #include "fonts.h"
+#include "heaprest.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../third_party/stb_image_write.h"
 
@@ -162,11 +163,14 @@ static double heapTrim()
 	return nowMs() - t0;
 }
 
+static banana::HeapRest gHeapRest;	// (the loop at rest: a trim again only when more was freed since the last, heaprest.h)
+
 static void letGoForGame(Menu& ui)
 {
 	forgetDecoded();
 	ui.trim();
 	const double ms = heapTrim();
+	gHeapRest.trimmed(mallinfo2().fordblks);
 	logf("let go for the game (the heap trimmed in %.1f ms)", ms);
 }
 
@@ -6163,9 +6167,10 @@ int main(int argc, char** argv)
 		{
 			heapLooked = nowMs();
 			struct mallinfo2 mi = mallinfo2();
-			if (mi.fordblks >= (16u << 20))
+			if (gHeapRest.due(mi.fordblks))
 			{
 				const double ms = heapTrim();
+				gHeapRest.trimmed(mallinfo2().fordblks);
 				logf("at rest: %.0f MB free in the heap given back in %.1f ms", mi.fordblks / 1048576.0, ms);
 			}
 		}

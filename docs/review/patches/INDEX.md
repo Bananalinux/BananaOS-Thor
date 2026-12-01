@@ -18,6 +18,11 @@ apply in order with `git am`, giving the tree that was tested. If the branch mov
 working tree gave the same result), each patch on its own. "needs NNNN" means it applies once that earlier patch is
 in; the whole series applies in order.
 
+**Update (round 4, 2026-12-01):** `0011` (AUX-04) and `0012` (AUX-05) are **already in the tree**: the E5 commit
+(`docs/design/ENGINE-CHANGES.md` E5) applied both to `steam` together with the menu's half. They were moved to
+`applied/` and are kept for reference only. The other 24 were checked again on the merged branch: they apply in order with
+`git am -3 docs/review/patches/00*.patch` (0020, which needs 0014, still applies).
+
 ## The patches
 
 | File | ID | What it changes | Tests (fail before, pass after unless said) | Applies |

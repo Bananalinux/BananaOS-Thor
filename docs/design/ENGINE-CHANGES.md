@@ -112,6 +112,37 @@ releases the first (CORE-05).
 review (a second finger down and lifted first: no up, no jump). One tap on a toggle row changes it. A drag of 300 px
 on Peel's grid scrolls it by one row or more.
 
+**Status: patch: `E3-touch-targets.patch`, tested:** `ui/tests/run.sh` (private namespace, tmpfs `/run/banana`): no new
+failures against a baseline run of the same tree (the same 8 environment failures: systems.history, the 1024x768 and
+640x480 box-art setup slides, OTA nodns, the recorder socket). `input-test` gains the two-thumb cases (the second thumb's
+moves and lift change nothing; the first thumb lifting first ends the touch at its own point; a retouch in a slot at
+that slot's last position comes down there, from the `EVIOCGMTSLOTS`-seeded cache, docs/review/verify-01.md).
+`setup-thor.sh` gains a Peel block: one tap on Quick resume flips and saves it, B's chip goes back, a tap between the
+chips does nothing, and `BANANA_TOUCHDEBUG=1`'s smallest target on every page drawn is at least 112 x 112 px (Settings
+list 170 x 112, groups 183 x 112). Renders: `screens/thor-settings-touch-v6.png` (before:
+`thor-settings-touch-before-v6.png`), the debug outlines `thor-settings-touch-debug-v6.png` and, on the RG DS's Dark
+theme (unchanged look, chips hit-tested), `rgds-settings-touch-debug-v6.png`.
+What it does:
+1. Material + screen layout: rows 112 px on a 128 pitch (six in view; the PC games list follows), icon tiles 72, hint
+   capsules 80 inside a 112 px hit box.
+2. The chip registry: every `face()` on the bottom screen records its rectangle and key (grown to 112 design px each
+   way), tagged with the page it was drawn for; `Settings::touch` presses the chip under the finger before any page
+   logic. The 14 half-screen tests (`downY >= 418 && downY <= 466`), `chipAt` and the quick menu's own B test are gone.
+   A tap in the hints' band between chips does nothing (the band no longer folds onto the last row: `untouch` tells it
+   apart instead of clamping, so rows below the old 4:3 limit are reachable). The headless `touch`/`swipe` ops draw the
+   frame first, as the device has.
+3. One tap: switches flip, pages (›), Theme and Language open, a choice steps when tapped on its value (on its name it
+   is only picked), groups open. Actions (Restart, Shut down, Reset...) still pick, arm and confirm (E9's dialog is not
+   done). `BANANA_TOUCHDEBUG=1` outlines the targets and logs the smallest per page.
+4. CORE-05 in `input.cpp`: type-B slots tracked, the first finger owns the touch, per-slot position cache seeded with
+   `EVIOCGMTSLOTS`; single-touch and pointer devices unchanged.
+Item 5 is the next patch, `E3b-drag-scroll.patch` (on top of E19), tested: `ui/tests/run.sh` with every patch
+applied, no new failures; `setup-thor.sh`'s drag block. A vertical drag of more than 48 px over the list the cursor is
+on (home's systems, a library's games) moves the cursor a row on for each row's height dragged (a grid row being the
+theme's `down` step: `next:4` in Peel), so the grid scrolls with the finger: on Peel's home a drag of 360 px up moves
+from DS to the next row, and back down again; a tap still picks. Not done: the 240 ms inertia (the list's own eased
+scroll carries the move instead) and following the finger while it is down.
+
 ## E4. The top screen always informs: Settings group values and live preview (P-11)
 
 **Problem.** In Settings, setup and Files, two thirds of the 1920x1080 top screen is black. The help is the only
@@ -260,6 +291,28 @@ screen. A theme can only map a tap to a button today (`onTap: "a"`). Add `onTap:
 gains a middle group of app icons (their system icons, 64 dp, in 112 dp targets) between the actions. **Acceptance:**
 a tap on the Files icon in Peel's dock opens Files from the home and from a library, and B returns where it was.
 
+**Status: patch: `E15-dock-apps.patch` (on top of E3), tested:** `ui/tests/run.sh`, no new failures against the
+baseline; `setup-thor.sh` gains a Peel dock block: the Files icon opens Files from the home and from a library and B
+returns to the same view (home, or the library with its game), the gear opens Settings, the Select button the search
+(Start and Select dock taps were dead before: `LayoutMenu::touch` only knew a b x y l r and the arrows). Pad access
+checked with a theme extending Peel (`"input": { "home": { "y": "open:files" }, "library": { "y": "settings" } }`):
+Y opens Files, then Settings. `theme.schema.json` knows the new source and actions; every shipped theme still passes.
+Renders: `screens/thor-dock-home-v6.png`, `thor-dock-lib-v6.png` (before: `*-before-v6.png`), `rgds-dock-home-v6.png`,
+`rgds-dock-lib-v6.png` (1024x768).
+What it does:
+- `onTap` (and an `input` action) may be `open:<system id>`, `settings`, `search` or `quick`; a tap's `start` and
+  `select` mean Settings and the search. `LayoutMenu` keeps the request, `Menu::takeRequest()` hands it to the host,
+  and `main.cpp`'s `uiRequest` does it: a system's own page (Files, Bshare, PC games), else its shelf as A on its home
+  tile; Settings; the search keyboard; the quick menu. Old themes are unchanged (their taps are buttons).
+- A list source `apps`: the shelf's systems named in `ids` (default `files,rocknixdsstore,bshare,pc,browser`), in
+  that order, absent ones (not installed, hidden) left out; `item.*` are the system's fields, a tap opens it. An item
+  the theme hides has no touch target.
+- Peel: the dock's middle group (`dockapps`): on the home a gear (Settings; `peel/gear-64.png`, the shelf's pixel gear
+  at 2x) and the apps, in the library the apps; each a 64 dp pixel icon on a 96 dp capsule in a 112 dp target, as many
+  as fit between the actions (`room`). To make room, Settings left the home's left group (Start still opens it) and
+  L / R lost their chevrons. On the Thor that is Settings, Files and Bshare on the home and Files in a library (more
+  where the screen is wider: the RG DS shows Files and Bshare in a library).
+
 ## E16. Game description and logo art for the hero
 
 The hero has room for a 3-4 line description and a game logo (wheel/marquee art), which ES-DE-style scrapes provide
@@ -282,6 +335,44 @@ then uploaded, which costs the one 75-120 ms frame per move in the v4 bench. For
 and blur at a quarter of the size and draw it scaled (bilinear). It is blurred anyway, so it looks the same.
 **Acceptance:** `bench 120 10 right` on Peel's library: worst frame under 33 ms, p95 under 10 ms, and a pixel
 difference against the full-size path under 2 % mean.
+
+**Status: patch: `E18-backdrop-hitch.patch` (on top of E15), partly done. Tested:** `ui/tests/run.sh`, no new failures
+against the baseline; pixel difference of the library's top screen against the old path 0.0015 % mean (0.97 of 65535,
+`compare -metric MAE`; `screens/thor-lib-e18-v6.png`, before `thor-lib-e18-before-v6.png`: the same picture).
+What the long frame really was: not the blurred cover (the picture worker already fits, blurs and uploads it off the
+UI thread), but the hero's three full-screen gradient shades (`rect` with `gradient`, 1920x1080), made on the UI thread
+by the general rounded-box path (coverage and blending sums per pixel: 21-25 ms each) and uploaded (8 ms each) the
+first time the library's hero is drawn: about 90 ms in one frame. The patch:
+- `shape()`: a square-cornered box with a gradient, no border and no shadow is written straight from a table of the
+  gradient's colours (4096 steps, the general path's sums), a row copied when the gradient runs across: 21-25 ms →
+  4-8 ms each.
+- `SoftBackend::upload`: a big bitmap's premultiply in parts on the cores.
+Bench (`home 0; wait 1200; press a; wait 1200; bench 120 10 right`, Peel, this shared x86 host): the Thor's worst frame
+84-96 → 63-67 ms, 1024x768's 41-43 → 26 ms; averages 2.3 → 2.2 and 1.3 → 1.1 ms. **Not met:** worst under 33 ms at
+the Thor's size (what is left of that frame: the three 8 MB textures' allocation and run encoding, and a full top
+composite) and p95 under 10 ms (13.4-14.0 ms: every move redraws the whole 1920x1080 top, about six full-screen layers,
+15-18 ms on two frames a move). Next levers: make the fixed shades once at theme load (or in the worker), and fold the
+shades into the backdrop picture the worker makes, so a move composites two full-screen layers instead of six.
+
+## E19. Say what the system did: an update rolled back, a PC game out of memory (review 16 risk 10, review 20 item 2)
+
+**Problem.** banana-slot writes `banana/updates/.rolled-back` ("<new version> <slot> <old version> <slot>") when a
+new version didn't reach the menu and the handheld went back, and the PC-memory guard writes
+`/run/banana/pc-memory.state` (`oom <game> <MB>` or `pressure <game> <MB available> <avg10>`). Nothing in the menu
+read either: the update silently "didn't happen", and a PC game vanished with no reason.
+
+**Status: patch: `E19-system-notices.patch` (on top of E18), tested:** `ui/tests/run.sh`, no new failures against the
+baseline; `setup-thor.sh` gains a `sysnotice` block (the rollback's notice, then the game's, then none; both files
+gone after). Renders: `screens/thor-notice-rollback-v6.png`, `thor-notice-oom-v6.png`, `rgds-notice-pressure-v6.png`
+(1024x768; before: no notice at all). What it does: `SystemNotice` in `main.cpp` looks at both files when the menu
+starts, every 5 s at most after, and at once when a game ends; it shows each as the engine's banner over the top
+screen for 10 s (the Files notices' look: a press hides it) and removes the file, so it is said once:
+- "The update didn't start" / "Banana 0.6.0 didn't start, so the handheld went back to 0.5.9." (warning colour)
+- "<game> ran out of memory" / "It used about 15.4 GB, all the handheld had, and was stopped." (critical colour)
+- "<game> was short of memory" / "It slowed down while the memory ran out. A lighter preset in its sheet can help."
+The strings are whole sentences with `%s`/`%.1f` placeholders, Spanish lines added (`es.tsv`); other languages show
+them in English until translated. A headless op `sysnotice` looks at once. Not done: Settings rows for them (an
+Update-page line naming the version gone back from, and the PC sheet's Memory rows of review 20 item 3).
 
 ---
 

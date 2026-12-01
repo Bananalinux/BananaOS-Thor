@@ -1811,11 +1811,12 @@ namespace banana
 		if (statvfs("/data", &vf) == 0)
 			snprintf(space, sizeof space, "%.1f GB free of %.1f GB", vf.f_bavail * (double)vf.f_frsize / 1e9, vf.f_blocks * (double)vf.f_frsize / 1e9);
 		// Wi-Fi: the address, if there is one
-		// ("Off" only when it is switched off: with the switch on and no wlan0 seen, the help said "Wi-Fi: Off" over its
-		// own "Wi-Fi on" line, UX-MAP P-26)
-		wifiInfo = getConfValue(data + "/settings.conf", "wifi", "on") == "off" ? "Off" : "Not connected";
+		// ("Off" exactly when the switch is off: with it on and no wlan0 seen, the help said "Wi-Fi: Off" over its own
+		// "Wi-Fi on" line, UX-MAP P-26; with it off and wlan0 down, "Not connected")
+		const bool wifiSwitchedOn = wifiOn();
+		wifiInfo = wifiSwitchedOn ? "Not connected" : "Off";
 		ip.clear();
-		std::string state = readLine("/sys/class/net/wlan0/operstate");
+		std::string state = wifiSwitchedOn ? readLine("/sys/class/net/wlan0/operstate") : "";	// (off: "Off", the link's state aside)
 		if (!state.empty())
 		{
 			wifiInfo = state == "up" ? "Connected" : "Not connected";

@@ -27,10 +27,14 @@ tux_run fail "home 0; wait 2400; gameended 1 1 Banana Kart DS; settle; shot fail
 tux_check fail "notice: Banana Kart DS didn't start"
 tux_run failok "gameended 1 0 Peel Quest; gameended 600 1 Peel Quest; gameended 2 143 Peel Quest"
 [ "$(grep -c 'notice: none' "$OUT/thor-ux-failok.log")" = 3 ] || { echo "FAIL thor-ux (failok): a game that ended well, ran 10 minutes or was quit was said not to start"; fail=1; }
-mkdir -p "$Tux/run/notices"; : > "$Tux/run/notices/0000000001.1.n"; touch "$Tux/run/notices/0000000001.1.n"
+# (the launcher's own notice: notify run from the game's processes, BANANA_ROM set, leaves the mark the menu reads; one
+# from anything else doesn't)
+BANANA_RUN="$Tux/run" BANANA_NOW=1767225600 sh "$HERE/../system/rootfs/usr/libexec/banana/notify" "Download done"
+[ ! -e "$Tux/run/game-notified" ] || { echo "FAIL thor-ux (failown): a notice from outside the game counted as the launcher's"; fail=1; }
+BANANA_ROM=/roms/x.artemis BANANA_RUN="$Tux/run" BANANA_NOW=1767225600 sh "$HERE/../system/rootfs/usr/libexec/banana/notify" "Artemis isn't installed"
 tux_run failown "gameended 1 1 Artemis"
 tux_check failown "notice: none"
-rm -rf "$Tux/run/notices"
+rm -rf "$Tux/run/notices" "$Tux/run/game-notified"
 
 # UX-02: Bshare's page calls the Thor what LocalSend's apps list it as ("AYN Thor", bshare.cpp), not "RG DS Plus";
 # a DS name the owner set still wins
@@ -41,4 +45,10 @@ tux_check bsname "bsharename: AYN Thor"
 # "Wi-Fi on" with no wlan0 seen)
 tux_run wifihelp "press start; section Network; settle; rowstate; rowhelp"
 tux_check wifihelp "rowstate: .*|Wi-Fi|wifi|"
-tux_check wifihelp "rowhelp: Wi-Fi: Not connected\."
+# (switched on: anything but "Off" - "Not connected" here, "Connected: <address>" on a PC with its own wlan0 up)
+tux_check wifihelp "rowhelp: Wi-Fi: "
+tux_not wifihelp "rowhelp: Wi-Fi: Off\."
+echo "wifi = off" >> "$Tux/data/settings.conf"
+tux_run wifioff "press start; section Network; settle; rowhelp"
+tux_check wifioff "rowhelp: Wi-Fi: Off\."
+sed -i '/^wifi *=/d' "$Tux/data/settings.conf"

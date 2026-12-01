@@ -249,7 +249,8 @@ namespace banana
 			const char* tb = getenv("BANANA_BOARD");
 			std::string b = tb ? tb : readAll("/etc/banana/board");
 			while (!b.empty() && (b.back() == '\n' || b.back() == ' ')) b.pop_back();
-			return b == "rgds" ? "RG DS" : b == "thor" ? "AYN Thor" : "RG DS Plus";
+			if (b == "thor") return "AYN Thor";
+			return b.compare(0, 9, "rgds-plus") == 0 || b.empty() ? "RG DS Plus" : "RG DS";	// (the RG DS family as before: universal too)
 		}
 		std::string receivingMark() const { return bsRun() + "/bshare-receiving"; }
 

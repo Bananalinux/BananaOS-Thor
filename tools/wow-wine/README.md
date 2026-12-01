@@ -124,9 +124,11 @@ of the GE tree, copied into the prefix's `system32` as today).
 ## Results (2026-12-01)
 
 - Build: about 6 minutes for the whole Wine on 4 cores (plus about 3 minutes of fetching and GE's patch
-  preparation), 535 MB unpacked.
-- `wine-GE-Proton11-12-aarch64-wow.tar.zst`: 37 MB, SHA-256
-  `d56f7454a8fa92f7c5a00486406759109ac1e51532ddead6ea6dc449f7ef42ba`.
+  preparation).
+- `wine-GE-Proton11-12-aarch64-wow.tar.zst`: 36 MB (523 MB unpacked), SHA-256
+  `82a3e0789bfda781fc9e7bf386ce7cce03eca8a2f884226d65ef65c832afb7a6`. **Reproducible:** two from-scratch builds
+  in different work directories gave this same file, bit for bit (the work-dir path is mapped out of the binaries,
+  the PE time stamps come from `SOURCE_DATE_EPOCH`, the archive has fixed order, owners and times).
 - Every one of the 258 thunks in the built `ntdll.dll` is the new form (`f9417e50` = `ldr x16, [x18, #0x2f8]`); GE's
   released `ntdll.dll` has the literal form in all of its thunks.
 - Regression test: red on GE's own GE-Proton11-12-aarch64 release and on `STOCK=1`, green with the patch, on the main

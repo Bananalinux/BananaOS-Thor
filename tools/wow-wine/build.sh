@@ -195,6 +195,8 @@ step_install() {
     # a cross install leaves the loader in lib/wine/aarch64-unix only; bin/wine as in a native install and GE's tree
     [ -e "$DEST/files/bin/wine" ] || ln -s ../lib/wine/aarch64-unix/wine "$DEST/files/bin/wine"
     rm -rf "$DEST/files/include" "$DEST/files/share/man" "$DEST/files/share/applications"
+    # import/static libraries are for building against Wine, not for running it (GE ships none either)
+    find "$DEST/files/lib/wine" -name '*.a' -delete
     # debug info out (GE ships stripped files too); PE files keep their export/import tables
     find "$DEST/files" -type f \( -path '*/aarch64-unix/*' -o -path '*/bin/*' \) -exec sh -c \
         'for f; do if head -c4 "$f" | grep -q ELF; then llvm-strip --strip-unneeded "$f"; fi; done' sh {} +

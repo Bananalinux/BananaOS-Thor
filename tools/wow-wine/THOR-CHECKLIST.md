@@ -17,10 +17,11 @@ ROCKNIX nightly + BananaOS's menu, sway + Xwayland, GE-Proton11-12-aarch64's DXV
    a folder of `/storage`.
 
 2. **Get the archive and check it.** Build it on a PC with `tools/wow-wine/build.sh`; it can't be published from the
-   cloud session. Its SHA-256 is in `README.md` "Results" and in the PR. Copy it to the Thor, then:
+   cloud session. It must come out as SHA-256
+   `82a3e0789bfda781fc9e7bf386ce7cce03eca8a2f884226d65ef65c832afb7a6` (the build is bit-reproducible). Copy it to the Thor, then:
 
    ```sh
-   sha256sum wine-GE-Proton11-12-aarch64-wow.tar.zst      # must match README.md / the PR
+   sha256sum wine-GE-Proton11-12-aarch64-wow.tar.zst      # 82a3e0789bfd...b7a6
    mkdir -p /data/pc/runtime
    zstd -dc wine-GE-Proton11-12-aarch64-wow.tar.zst | tar -C /data/pc/runtime -xf -
    W=/data/pc/runtime/wine-wow/files

@@ -105,6 +105,10 @@ namespace banana
 
 		// drawn over every screen just before it ends (the menu's notices), so it is part of the screen's draw list
 		std::function<void(int screen)> overlay;
+		// E10, the engine-drawn pages when untouched (the OLED panels' burn-in): each screen's brightness, 1 as drawn.
+		// Under 1, black at 1 - dim over the whole screen, under the overlay (a notice stays bright). The host sets it
+		// for a frame of Settings and puts it back to 1
+		float dim[2] = { 1, 1 };
 
 		// screens drawn this frame whose draw list matched the previous frame's (left as they were)
 		int skipped = 0;

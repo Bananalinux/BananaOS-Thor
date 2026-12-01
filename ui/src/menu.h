@@ -35,6 +35,14 @@ namespace banana
 		// the screensaver (main.cpp's Saver: the AYN Thor's OLED panels after a while untouched): on, the menu draws its
 		// theme's saver screens instead of its own; false when it has none (then the menu stays as it is)
 		virtual bool setSaver(bool /*on*/) { return false; }
+		// E10, the idle policy (the OLED panels' burn-in): a press, release or touch of any kind at t (update()'s clock).
+		// The theme's hooks "idle" and "idle.progress" count from it; true: something drawn from them changes (the
+		// menu or Settings was dimmed), so a frame is wanted even if the input itself changes nothing
+		virtual bool input(double /*t*/) { return false; }
+		// the engine-drawn pages' (Settings, the quick menu) brightness on screen s at t (1: as drawn), from the theme's
+		// behavior.idleDim, idleMs and idleFadeMs; and the ms until it changes next (-1: not before an input)
+		virtual float idleDim(int /*screen*/, double /*t*/) const { return 1; }
+		virtual int idleDimWake(double /*t*/) const { return -1; }
 		// workOnce guards what it shares with the drawing itself: the worker may run it without the UI's lock
 		virtual bool ownLocking() const { return false; }
 		// what a theme's tap or button asked of the host, once (E15), "" for nothing: "open:<system id>" (that system's

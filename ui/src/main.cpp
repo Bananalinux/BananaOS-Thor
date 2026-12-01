@@ -1276,7 +1276,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		: new RndsMenu(&lib, &be, o.assets, o.h / 480.0f, variant));
 	Menu& ui = *uiPtr;
 	// (the Thor's tabs home: the library's Apps collection with it)
-	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); }
+	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); lm->freezeClock(true); }
 	banana::ra::configure(o.data);	// (RetroAchievements while browsing: with the account's web key)
 	logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
 	double now = 100000;
@@ -1296,6 +1296,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings::useSystemsList(o.systems);
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
+	// (Settings drawn as the main loop draws it: dimmed for the theme when untouched, E10)
+	auto settingsRender = [&] { for (int s = 0; s < 2; s++) be.dim[s] = ui.idleDim(s, now); settings.render(); be.dim[0] = be.dim[1] = 1; };
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
 	settings.setSystems(shelfSystems(lib));
@@ -1388,6 +1390,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			rnds::UI::Button btn;
 			auto it = keys.find(b);
 			if (it == keys.end()) { logf("unknown button %s", b.c_str()); return 2; }
+			if (ui.input(now)) logf("press %s: the idle dim lifted", b.c_str());	// (E10: any input, whatever it does)
 			if (low.hide(now)) logf("press %s: notice hidden", b.c_str());
 			if (!settings.isOpen() && it->second == Key::SELECT) { settings.openSearch(lib.searchQuery()); logf("press select: search open"); continue; }
 			if (!settings.isOpen() && it->second == Key::X && ui.view() == rnds::UI::LIBRARY && ui.gameIndex() >= 0)
@@ -1550,8 +1553,61 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "frame")
 		{
 			// frame: the screens drawn once, as the device draws them after a press (no picture: many in a row are cheap)
-			if (settings.isOpen()) { settings.update(now); settings.update(now); settings.render(); }
+			if (settings.isOpen()) { settings.update(now); settings.update(now); settingsRender(); }
 			else { settle(); ui.render(); }
+		}
+		// wakein: the ms until the next frame the main loop would draw untouched (-1: none), as it works it out
+		else if (op == "wakein")
+		{
+			int w = settings.isOpen() ? (settings.animating() ? 0 : settings.nextWake(now)) : (ui.animating() ? 0 : ui.nextWake());
+			const int dw = settings.isOpen() ? ui.idleDimWake(now) : -1;
+			if (dw >= 0 && (w < 0 || dw < w)) w = dw;
+			logf("wakein %d", w);
+		}
+		// idlebench MS: MS ms untouched, as the main loop paces it: a frame only when the menu (or Settings, its idle dim)
+		// asks for one, none in between (the minute's redraw aside). Logs the frames by time from the start, in runs
+		// (frames under 100 ms apart), and the idle time of the first
+		else if (op == "idlebench")
+		{
+			double ms = 0; cs >> ms;
+			const double t0 = now, end = now + ms;
+			auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+			int frames = 0, changed = 0;
+			double firstIdle = -1, runAt = -1, runLast = -1;
+			int runN = 0;
+			std::string runs;
+			// (the screens as they are first, not counted: what the last command left)
+			if (settings.isOpen()) { settings.update(now); settingsRender(); }
+			else { settle(); ui.render(); }
+			auto flush = [&] { if (runN) { char b[64]; snprintf(b, sizeof b, "%s%.0f-%.0f ms (%d)", runs.empty() ? "" : ", ", runAt - t0, runLast - t0, runN); runs += b; } runN = 0; };
+			for (int guard = 0; guard < 100000; guard++)
+			{
+				int w;
+				if (settings.isOpen())
+				{
+					settings.update(now);
+					w = settings.animating() ? 0 : settings.nextWake(now);
+					const int dw = ui.idleDimWake(now);
+					if (dw >= 0 && (w < 0 || dw < w)) w = dw;
+				}
+				else { ui.update(now); ui.finishWork(); w = ui.animating() ? 0 : ui.nextWake(); }
+				if (w < 0) break;
+				const double at = now + (w > 0 ? w : 1000.0 / 60);	// (a frame due now: the next refresh)
+				if (at > end) break;
+				now = at;
+				const int skipped = be.skipped;
+				if (settings.isOpen()) { settings.update(now); settingsRender(); }
+				else { ui.update(now); ui.render(); }
+				frames++;
+				changed += 2 - (be.skipped - skipped);
+				if (firstIdle < 0 && lm) firstIdle = lm->idleFor(now);
+				if (runN && now - runLast >= 100) flush();
+				if (!runN) runAt = now;
+				runLast = now; runN++;
+			}
+			flush();
+			now = end;
+			logf("idlebench: %d frames in %.0f ms untouched (%d screens changed), the first at idle %.0f ms: %s", frames, ms, changed, firstIdle, runs.empty() ? "none" : runs.c_str());
 		}
 		else if (op == "mem")
 		{
@@ -1575,6 +1631,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			int scr = 1; float x = 0, y = 0;
 			cs >> scr >> x >> y;
 			float k = o.h / 480.0f;
+			ui.input(now);	// (E10)
 			if (settings.isOpen() && scr == 1)
 			{
 				// (the frame the finger sees drawn first, as the device has it after every event: its chips are the
@@ -1868,8 +1925,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			{
 				settings.update(now);	// what came back since the last command (a press skips the update below)
 				settings.update(now);
-				settings.render();
-				t0 = nowMs(); settings.render(); t1 = nowMs();
+				settingsRender();
+				t0 = nowMs(); settingsRender(); t1 = nowMs();
 			}
 			else
 			{
@@ -3018,6 +3075,10 @@ int main(int argc, char** argv)
 	bool shuttingDown = false;	// SIGTERM: rcK (a shutdown or a restart), so the shutdown animation plays
 	double gameEnded = -1e9;
 	double quietUntil = 0;	// no frame before this: the last one flipped nothing (see present below)
+	// E10: the idle dim of Settings and the quick menu (the theme's behavior.idleDim) its last frame was drawn with; a
+	// frame is wanted when it changes (LayoutMenu::idleDim, woken by idleDimWake)
+	float engineDim[2] = { 1, 1 };
+	ui->input(nowMs());	// (the idle time counts from here)
 	int lastMinute = -1;
 	pkmn::Companion companion;	// the game panel's Pokémon companion (pokemon.h), for the game running
 	std::string gameRomPath;	// the running game's file (the game panel's save states)
@@ -3119,6 +3180,7 @@ int main(int argc, char** argv)
 			ui->setLog([](const std::string& m) { logf("%s", m.c_str()); });
 			worker.attach(uiPtr);
 			ui->setHome(sys);
+			ui->input(nowMs());	// (its idle time from the press that chose it, E10)
 			sound.play("select");
 			break;
 		}
@@ -3185,6 +3247,11 @@ int main(int argc, char** argv)
 	};
 	auto handle = [&](const InputEvent& ev)
 	{
+		// E10: any input restores the idle dim (the theme's and Settings'), in the frame it brings
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (ui->input(nowMs())) dirty = true;
+		}
 		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
 		if (!home.on)
 		{
@@ -3475,6 +3542,7 @@ int main(int argc, char** argv)
 		rnds::pausedGame = quick ? "" : playing.title;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
+			ui->input(nowMs());	// (the Home press that brought it: the idle dim's time starts here, E10)
 			if (quick)
 			{
 				settingsView.setVariant(settings["theme"]);
@@ -4317,6 +4385,7 @@ int main(int argc, char** argv)
 			opened - ended, openTries);
 		dirty = true;
 		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
+		{ std::lock_guard<std::mutex> l(worker.uiLock); ui->input(nowMs()); }	// (and the idle dim's, E10)
 		batteryDue = true;	// a step passed during the game shows now
 	};
 
@@ -4566,6 +4635,7 @@ int main(int argc, char** argv)
 		}
 
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
+		if (rep.key != Key::NONE) { std::lock_guard<std::mutex> l(worker.uiLock); if (ui->input(nowMs())) dirty = true; }	// (a held button: input, E10)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4575,7 +4645,10 @@ int main(int argc, char** argv)
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			want = dirty || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0));
+			// (Settings: also its idle dim's last step when its time went by unwoken, E10; its frames come with the timeout below)
+			want = dirty || (settingsView.isOpen() ? settingsView.animating() ||
+				(ui->idleDimWake(now) < 0 && (ui->idleDim(0, now) != engineDim[0] || ui->idleDim(1, now) != engineDim[1]))
+				: (ui->animating() || ui->nextWake() == 0));
 		}
 		// the next frame is drawn while the last one's flips are still pending (present copies it out, so the canvas is
 		// free again at once), and handed over when both panels have flipped: drawing (~10 ms on the RG DS) and the wait
@@ -4585,7 +4658,13 @@ int main(int argc, char** argv)
 			double t0 = nowMs();
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
-				if (settingsView.isOpen()) settingsView.render();
+				if (settingsView.isOpen())
+				{
+					// (Settings and the quick menu are the engine's: dimmed for the theme when untouched, E10)
+					for (int s = 0; s < 2; s++) be.dim[s] = engineDim[s] = ui->idleDim(s, now);
+					settingsView.render();
+					be.dim[0] = be.dim[1] = 1;
+				}
 				else ui->render();
 			}
 			fstat.draw(t0, nowMs() - t0);
@@ -4612,6 +4691,9 @@ int main(int argc, char** argv)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			timeout = want || drawn ? -1 : (settingsView.isOpen() ? settingsView.nextWake(now) : ui->nextWake());	// a frame is wanted: the flip event wakes us
+			// (Settings' idle dim: its time, then its fade's frames, E10)
+			const int dw = want || drawn || !settingsView.isOpen() ? -1 : ui->idleDimWake(now);
+			if (dw >= 0 && (timeout < 0 || dw < timeout)) timeout = dw;
 		}
 		if (want && !drawn && !disp.flipPending())	// ...unless no flip is pending: then the end of the quiet refresh
 			timeout = std::max(1, (int)(quietUntil - nowMs() + 0.999));
@@ -4704,7 +4786,7 @@ int main(int argc, char** argv)
 					if (c == SIGTERM) shuttingDown = true;
 					// after a wake: the kernel has the panels showing our buffers again; a redraw brings the clock and
 					// the battery up to date (no modeset: that would run the panels' power-on sequence once more)
-					if (c == SIGUSR1) { bottomIdle.activity(nowMs()); std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); ui->dataChanged(); dirty = true; batteryDue = true; }
+					if (c == SIGUSR1) { bottomIdle.activity(nowMs()); std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); ui->dataChanged(); ui->input(nowMs()); dirty = true; batteryDue = true; }
 					if (c == SIGUSR2)
 					{
 						// "volume 85" / "brightness 40", written just now (an old one is from a key pressed in a game)

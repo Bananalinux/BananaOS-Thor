@@ -90,16 +90,20 @@
     "lp": "=view == 'launch' ? easeInOut(launch.progress) : 0",
     // burn-in: persistent chrome drifts by up to 3 px each minute (from the clock: no extra frames are drawn)
     "drift": "=mod(num(substr(clock, 3, 2)), 7) - 3",
-    // idle (burn-in): 20 s with the selection and the view unchanged. The menu redraws at each new minute (main.cpp),
-    // so this takes hold at the first minute tick after 20 s, costing no extra frames; any move restores it at once.
-    // The top screen's content dims to 50 % and drifts 2 dp a minute (up to 12 dp); the ring and the focused cover dim
-    "idle": "=view != 'launch' && moved > 20000 && entered > 20000 ? 1 : 0",
-    "dimK": "=view != 'launch' && moved > 20000 && entered > 20000 ? 0.5 : 1",
-    "idx": "=view != 'launch' && moved > 20000 && entered > 20000 ? 2 * (mod(num(substr(clock, 3, 2)), 7) - 3) : 0",
-    "idy": "=view != 'launch' && moved > 20000 && entered > 20000 ? 2 * (mod(num(substr(clock, 3, 2)) + 3, 5) - 2) : 0"
+    // idle (burn-in, E10): behavior.idleMs (20 s) after the last input of any kind, faded in over idleFadeMs (2 s) from
+    // the hook idle.progress (0..1). The engine draws a frame at 20 s and the fade's frames, nothing else; any press or
+    // touch restores it in the same frame. The top screen's content dims to 50 % and drifts 2 dp a minute (up to 12 dp);
+    // the ring and the focused cover dim. ("idle" here is this 0..1 var; the hook "idle" itself is ms since the input)
+    "idle": "=view != 'launch' ? easeOut(idle.progress) : 0",
+    "dimK": "=1 - 0.5 * idle",
+    "idx": "=round(idle * 2 * (mod(num(substr(clock, 3, 2)), 7) - 3))",
+    "idy": "=round(idle * 2 * (mod(num(substr(clock, 3, 2)) + 3, 5) - 2))"
   },
 
-  "behavior": { "scrollMs": 80, "settleMs": 400, "launchMs": 320, "cues": { "insert": 160 } },
+  // idleDim: Settings and the quick menu (engine-drawn) dim with it, top to 50 %, bottom to 70 %; the screensaver
+  // (Thor OLED's, inherited) draws at saverFps
+  "behavior": { "scrollMs": 80, "settleMs": 400, "launchMs": 320, "cues": { "insert": 160 },
+                "idleMs": 20000, "idleFadeMs": 2000, "idleDim": [0.5, 0.7], "saverFps": 10 },
   // the d-pad in the grids: up and down a row of whatever columns the grid has ("row-" / "row+" step by the list's
   // "columns"), L and R a screen of three rows
   "input": {

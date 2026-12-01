@@ -427,6 +427,7 @@ namespace banana
 		auto t0 = std::chrono::steady_clock::now();
 		struct Timed { std::chrono::steady_clock::time_point t0; double& ms; ~Timed() { ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); } } timed{ t0, composeMs };
 		frameNo++;
+		if (dim[cur] < 1) rec[cur].push_back({ Cmd::FILL, nullptr, 0, 0, (float)W, (float)H, { 0, 0, 0, 1 - std::max(0.0f, dim[cur]) } });
 		if (overlay) overlay(cur);
 		resolve();
 		std::vector<Item>& old = last[cur];

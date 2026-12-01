@@ -221,6 +221,7 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `palette.<name>` | a colour of the palette (`palette.ink`, ...) |
 | `cursor`, `count`, `scroll` | the selection's index and the count in the current list (systems at home, games in a library); `scroll` is the selection's eased position, a fraction while it moves |
 | `moved`, `entered`, `dir` | ms since the selection last moved, ms since the view changed, the last move's direction (1 / -1) |
+| `idle`, `idle.progress` | ms since the last input of any kind, and 0..1 through the idle fade (0 before `behavior.idleMs`, 20000; 1 after `idleFadeMs` more, 2000). A theme reading either gets a frame at `idleMs` and the fade's frames at `fps`, nothing else (burn-in: Peel's dim). `behavior.idleDim` (one number or `[top, bottom]`) dims Settings and the quick menu over the same fade |
 | `launch.progress`, `launch.t` | 0..1 and ms through the launch view |
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |

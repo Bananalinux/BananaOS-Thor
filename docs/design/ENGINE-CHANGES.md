@@ -352,6 +352,39 @@ menu's once-a-minute redraw, so the dim lands at the first minute tick after 20 
 **Acceptance.** `bench` idle at 0 frames between the dim frames. A shot at 20.1 s idle is dimmed, a shot at 20.1 s
 after a button press is not, and any button restores it in the same frame.
 
+**Status (round 4): done.**
+- What was done:
+  - Hooks `idle` (ms since the last input) and `idle.progress` (0..1 through the fade) in `layout.cpp`.
+  - Behavior keys `idleMs` (20000), `idleFadeMs` (2000), `idleDim` (a number or `[top, bottom]`; default 1, which means off) and `saverFps` (10). All four are in `docs/theme.schema.json` and THEMES.md.
+  - `LayoutMenu::nextWake` returns a frame at exactly `idleMs` for a theme that read either hook. It then paces the fade's frames at `fps`, puts the last one at the fade's end (`Impl::idleWake`), and then returns -1.
+  - The saver's `saverTime` frames are paced at `saverFps`.
+- Settings and the quick menu:
+  - New `Menu` virtuals: `input(t)`, `idleDim(screen, t)` and `idleDimWake(t)`. The fade's frames for these pages fall on a fixed grid of 1000/fps ms.
+  - New `SoftBackend::dim[2]`: a black fill at 1-k over the screen, drawn under the notices.
+  - Main loop (`main.cpp`): every input event calls `ui->input`. So do a held button's repeats, the game's end, SIGUSR1, a theme change and the quick menu over a game. Settings' frames set `be.dim` from `ui->idleDim` and are woken by `idleDimWake`.
+- Peel: the old `moved`/`entered` minute-tick test is gone. Peel's `idle` var is now `easeOut(idle.progress)`. `dimK`, `idx` and `idy` derive from it, and Peel sets `idleDim: [0.5, 0.7]`.
+- Headless:
+  - The LayoutMenu clock is frozen between commands (`freezeClock`), so pacing is exact.
+  - New ops `wakein` and `idlebench MS`, which simulates the main loop's pacing untouched.
+  - `press` and `touch` count as input.
+- Tested with a new `ui/tests/run.sh` block, "E10, the idle dim":
+  - idlebench gives 0 frames until idle 20000 ms, then 60 fade frames to 22000 ms, then none.
+  - A shot at 20.1 s idle is darker. B restores a frame identical to the active one.
+  - Settings is at 50 % after 22 s.
+  - The saver wakes in 100 ms.
+  - The RG DS (640x480, Dark) is unchanged: wake -1 at 25 s idle.
+  - Exception: idlebench's first frame is the press's last at +17 ms.
+  - Test counts: the baseline full `run.sh` had 3 FAIL lines (ota nodns, the recorder x2). The full run after the change was cut off because the shared scratch volume filled up. Only the E10 block was re-run, on its own (pass), so the full suite has to be run again.
+  - Renders: `screens/thor-idle-top-v8.png` and `screens/thor-idle-settings-v8.png` (each is active | idle).
+- CORE-01 (not applied) is compatible:
+  - The idle wake is only a `poll()` timeout, like the minute tick, so with CORE-01 an idle Peel menu wakes once at 20 s plus about 60 fade frames, then sleeps.
+  - Without CORE-01, the 50 ms compositor pump can't add frames. LayoutMenu paces from its last frame, and Settings uses the fixed grid plus a "final dim not drawn yet" check in `want`.
+- Left to do:
+  - E11 should turn the fade into a cut under Reduced motion. Both fades read `idleFadeMs`, so `LayoutMenu::idleProgress` and `idleDimWake` are the places.
+  - Thor OLED and its variants don't set `idleDim` yet.
+  - The theme-studio hook list (`tools/theme-studio/schema.js`) doesn't name `idle` yet.
+  - The saver's logos still fall (Thor OLED's `logorain`). Only the rate is lower.
+
 ## E11. System-wide reduced motion and text size (A-4)
 
 1. Settings > Display & sound > **Motion: Full / Reduced** (replaces Menu look > Motion). Reduced sets the hook
@@ -673,7 +706,7 @@ English; the rows are Spanish).
 | Limit | Peel's workaround |
 |---|---|
 | Input steps are static | (fixed by E8: `row-` / `row+` step by the grid's columns) |
-| No idle hook | Dims at the first minute tick after 20 s via `moved`/`entered` |
+| ~~No idle hook~~ | Done (E10): the `idle.progress` hook, exactly at 20 s with a 2 s fade |
 | No video in the schema | (fixed by E8: Peel's library plays the video snap after 900 ms) |
 | No progress hook in the library | Progress is shown only in the engine's PC sheet (as a % today) |
 | Settings top is engine-drawn | Peel supplies colours, glyphs and the status line only |

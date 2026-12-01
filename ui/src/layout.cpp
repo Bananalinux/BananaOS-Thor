@@ -56,7 +56,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "textScale" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "textScale", "idle", "idle.progress" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -187,6 +187,11 @@ namespace banana
 		std::map<std::string, std::vector<std::pair<std::string, std::string>>> hintSets;
 		bool extraHints = true;
 		double launchMs = 900, settleMs = 600, scrollMs = 70, fps = 30;
+		// E10, the idle policy (burn-in): idleMs after the last input (Menu::input) the theme gets a frame, then frames at
+		// fps for its idleFadeMs fade (the hooks "idle" and "idle.progress"), then none; the engine-drawn pages are dimmed
+		// to idleDim (top, bottom; 1: never) over the same fade. The screensaver draws at saverFps
+		double idleMs = 20000, idleFadeMs = 2000, saverFps = 10;
+		float idleDimK[2] = { 1, 1 };
 		std::vector<std::pair<std::string, double>> cues;
 		bool wrap = false, debug = false;
 		int serials = 0;
@@ -215,7 +220,32 @@ namespace banana
 		mutable bool usedTime = false;	// the last frame read "time": it moves by itself
 		mutable bool usedSaverStep = false;	// the last frame read "saverTime" with Motion Reduced: it steps (SAVER_STEP_MS)
 		static constexpr double SAVER_STEP_MS = 6000;
-		double lastFrame = 0;
+		double lastFrame = 0;			// (clockNow()'s)
+		mutable bool usedIdle = false;	// the last frame read "idle" or "idle.progress"
+		double idleDrawn = -1;			// the idle time the last frame was drawn at
+		double inputAt = -1;			// the last input (Menu::input; else the first update), update()'s clock
+		double nowMono = 0;				// monoMs() at the last update
+		bool frozen = false;			// (freezeClock)
+		// now on update()'s clock: its last time and the time since (the main loop's is the same monotonic clock)
+		double clockNow() const { return frozen ? now : now + (monoMs() - nowMono); }
+		double idleFor(double t) const { return inputAt < 0 ? 0 : std::max(0.0, t - inputAt); }
+		// 0 until idleMs, then 0..1 through the fade
+		double idleProgress(double t) const
+		{
+			const double i = idleFor(t);
+			if (i < idleMs) return 0;
+			return idleFadeMs <= 0 || rnds::reducedMotion ? 1 : std::min(1.0, (i - idleMs) / idleFadeMs);
+		}
+		// the ms from t until the idle's next frame (-1: none before an input): at idleMs, then the fade's frames paced
+		// ms apart, the last one at its very end, then none. drawn: the idle time the last frame was drawn at
+		int idleWake(double t, double drawn, double paced) const
+		{
+			const double i = idleFor(t), end = idleMs + (rnds::reducedMotion ? 0 : idleFadeMs);	// (Reduced: a cut)
+			if (i < idleMs) return (int)std::ceil(idleMs - i);
+			if (drawn >= end) return -1;	// (the fade's end is on the screens)
+			if (i >= end) return 0;
+			return std::max(0, (int)std::ceil(std::min(paced, end - i)));
+		}
 
 		// per element state: eased values and lists' first visible rows
 		struct Smoothed { double v = 0, target = 0; bool set = false; double at = 0; };
@@ -480,6 +510,16 @@ namespace banana
 				settleMs = b->num("settleMs", settleMs);
 				scrollMs = b->num("scrollMs", scrollMs);
 				fps = std::max(1.0, std::min(60.0, b->num("fps", fps)));
+				idleMs = std::max(0.0, b->num("idleMs", idleMs));
+				idleFadeMs = std::max(0.0, b->num("idleFadeMs", idleFadeMs));
+				saverFps = std::max(1.0, std::min(60.0, b->num("saverFps", saverFps)));
+				// idleDim: one brightness for both screens, or [top, bottom]
+				if (const JVal* k = b->get("idleDim"))
+				{
+					if (k->isNum()) idleDimK[0] = idleDimK[1] = (float)k->n;
+					else if (k->isArr()) for (size_t j = 0; j < 2 && j < k->arr.size(); j++) if (k->arr[j]->isNum()) idleDimK[j] = (float)k->arr[j]->n;
+					for (float& v : idleDimK) v = std::max(0.0f, std::min(1.0f, v));
+				}
 				wrap = b->flag("wrap", wrap);
 				extraHints = b->flag("extraHints", extraHints);
 				if (const JVal* c = b->get("cues")) for (auto& e : c->obj) if (e.second->isNum()) cues.emplace_back(e.first, e.second->n);
@@ -725,6 +765,9 @@ namespace banana
 			if (nId == HOOK("saverTime") && rnds::reducedMotion) { usedSaverStep = saver; out = EV(saver ? std::floor((now - saverAt) / SAVER_STEP_MS) * SAVER_STEP_MS : 0.0); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
 			if (nId == HOOK("textScale")) { out = EV((double)rnds::textScale); return true; }	// (Settings > Text size: 1, or 1.15 at Large)
+			// E10: ms since the last input of any kind, and 0..1 through the idle fade (0 before behavior.idleMs)
+			if (nId == HOOK("idle")) { usedIdle = true; out = EV(idleFor(now)); return true; }
+			if (nId == HOOK("idle.progress")) { usedIdle = true; out = EV(idleProgress(now)); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
@@ -1810,6 +1853,7 @@ namespace banana
 			raWorking = false;
 			usedTime = false;
 			usedSaverStep = false;
+			usedIdle = false;
 			smoothMoving = false;
 			frameCols = 0;
 			Scope root;
@@ -1852,7 +1896,8 @@ namespace banana
 			}
 			s = s0; dk = 1;
 			if (frameCols != 0 && !saver) listCols[m->mView == rnds::UI::HOME ? 0 : 1] = std::max(1, frameCols);
-			lastFrame = monoMs();
+			lastFrame = clockNow();
+			idleDrawn = idleFor(now);
 			videoAfterFrame();
 		}
 
@@ -2425,7 +2470,9 @@ namespace banana
 		double dt = d->last > 0 ? std::max(0.0, t - d->last) : 16;	// (a long gap: nothing moved meanwhile, it arrives)
 		d->last = t;
 		d->now = t;
+		d->nowMono = monoMs();
 		if (d->start < 0) d->start = t;
+		if (d->inputAt < 0) d->inputAt = t;	// (untouched since it started)
 		d->take();
 		d->clock = src->clockText();
 		d->date = src->dateText();
@@ -2480,19 +2527,48 @@ namespace banana
 			std::lock_guard<std::mutex> l(jm);
 			if (!d->done.empty()) return 0;
 		}
-		int vw = d->videoWake();
+		int w = d->videoWake();
 		if (ra::changed()) return 0;
-		if (d->raWorking) vw = vw >= 0 ? std::min(vw, 250) : 250;
-		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
+		auto sooner = [&w](int v) { if (v >= 0 && (w < 0 || v < w)) w = v; };
+		if (d->raWorking) sooner(250);
+		// (the screensaver at its own rate, behavior.saverFps: PERF-01)
+		const double t = d->clockNow(), paced = d->lastFrame + 1000.0 / (d->saver ? d->saverFps : d->fps) - t;
+		if (d->usedTime) sooner(std::max(0, (int)paced));
+		// E10: a frame when the idle time comes, the fade's frames, then nothing
+		if (d->usedIdle && !d->saver) sooner(d->idleWake(t, d->idleDrawn, paced));
 		if (d->usedSaverStep)
 		{
-			// (Motion Reduced: the screensaver's next step)
+			// (E11: Motion Reduced: the screensaver's next step)
 			const double since = d->now - d->saverAt;
-			int t = std::max(1, (int)std::ceil(Impl::SAVER_STEP_MS - std::fmod(std::max(0.0, since), Impl::SAVER_STEP_MS)));
-			return vw >= 0 ? std::min(t, vw) : t;
+			sooner(std::max(1, (int)std::ceil(Impl::SAVER_STEP_MS - std::fmod(std::max(0.0, since), Impl::SAVER_STEP_MS))));
 		}
-		return vw;
+		return w;
 	}
+
+	bool LayoutMenu::input(double t)
+	{
+		const bool was = (d->usedIdle || idleDim(0, t) < 1 || idleDim(1, t) < 1) && d->idleFor(t) >= d->idleMs;
+		d->inputAt = t;
+		return was;
+	}
+	double LayoutMenu::idleFor(double t) const { return d->idleFor(t); }
+	float LayoutMenu::idleDim(int screen, double t) const
+	{
+		const float k = d->idleDimK[screen & 1];
+		return k >= 1 ? 1.0f : 1.0f - (1.0f - k) * (float)d->idleProgress(t);
+	}
+	int LayoutMenu::idleDimWake(double t) const
+	{
+		if (d->idleDimK[0] >= 1 && d->idleDimK[1] >= 1) return -1;
+		const double i = d->idleFor(t), end = d->idleMs + d->idleFadeMs;
+		if (i < d->idleMs) return (int)std::ceil(d->idleMs - i);
+		if (i >= end) return -1;
+		// the fade's frames on a grid of 1000 / fps ms from idleMs, the last at its end: the same times whatever else
+		// wakes the host's loop meanwhile (it keeps no frame time of the engine's pages here)
+		const double step = 1000.0 / d->fps, next = std::min(end, d->idleMs + (std::floor((i - d->idleMs) / step) + 1) * step);
+		return std::max(1, (int)std::ceil(next - i));
+	}
+	void LayoutMenu::freezeClock(bool on) { d->frozen = on; }
 
 	bool LayoutMenu::workOnce() { return d->work(); }
 }

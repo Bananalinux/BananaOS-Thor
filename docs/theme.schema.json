@@ -506,6 +506,10 @@
         "settleMs": { "type": "number", "description": "How long the menu keeps redrawing after a move or a view change, for the theme's animations." },
         "scrollMs": { "type": "number", "description": "The list scroll's easing time constant, in ms." },
         "fps": { "type": "number", "description": "The redraw rate for a theme that reads \"time\", 1..60." },
+        "idleMs": { "type": "number", "minimum": 0, "description": "E10, burn-in: the ms after the last input of any kind when a theme reading the hooks \"idle\" (ms since the input) or \"idle.progress\" (0..1 through the fade) gets a frame (default 20000)." },
+        "idleFadeMs": { "type": "number", "minimum": 0, "description": "The idle fade's length in ms after idleMs (default 2000): frames at fps through it, then none until an input." },
+        "idleDim": { "description": "The engine-drawn pages' (Settings, the quick menu) brightness when idle, over the same fade: one number for both screens or [top, bottom], 0..1 (default 1: never dimmed).", "oneOf": [ { "type": "number", "minimum": 0, "maximum": 1 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 1, "maxItems": 2 } ] },
+        "saverFps": { "type": "number", "description": "The screensaver's redraw rate (the saver screens reading \"saverTime\"), 1..60 (default 10)." },
         "wrap": { "type": "boolean", "description": "true: the buttons wrap the selection around the ends." },
         "extraHints": { "type": "boolean", "description": "true: Banana's own hints (SELECT Search, ...) are added to the theme's." },
         "cues": {

@@ -160,6 +160,21 @@ done
 "$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"
 grep -q 'saver on: no saver screens' "$OUT/rgds-saver.log" || { echo "FAIL rgds-saver: the RG DS theme took a screensaver"; fail=1; }
+# E10, the idle dim (Peel, the Thor's default): untouched, a frame at behavior.idleMs (20 s) and the 2 s fade's, none
+# between; a shot at 20.1 s idle is dimmed, any button restores the same frame; Settings dims too; the saver at 10 fps
+idle10() { BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/idle-$1-" \
+    --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$FX/roms" --data "$TP" --script "$2" 2> "$OUT/idle-$1.log" || { echo "FAIL idle $1: banana-ui exited $?"; fail=1; }; }
+idle10 bench "home 0; wait 1200; press right; wait 1000; idlebench 30000"
+grep -qE ': (17-17 ms \(1\), )?1900[0-9]?-2100[0-9]? ms \(6[01]\)$' "$OUT/idle-bench.log" ||
+    { echo "FAIL idle: frames between the dim's ($(grep idlebench "$OUT/idle-bench.log"))"; fail=1; }
+idle10 shots "home 0; wait 1200; press right; wait 1000; shot active; wait 19100; shot dim; press b; shot back; press start; shot setactive; wait 22100; shot set; press down; shot setback; press b; wait 1000; saver on; frame; wakein"
+lum() { convert "$OUT/idle-$1-top.png" -format '%[fx:int(mean*100000)]' info: 2>/dev/null || echo 0; }
+[ "$(lum shots-dim)" -lt "$(lum shots-active)" ] || { echo "FAIL idle: the top isn't dimmed at 20.1 s idle"; fail=1; }
+[ "$(compare -metric AE "$OUT/idle-shots-active-top.png" "$OUT/idle-shots-back-top.png" null: 2>&1 | awk '{printf "%d", $1}')" = 0 ] ||
+    { echo "FAIL idle: a button didn't restore the screen in its frame"; fail=1; }
+[ "$(lum shots-set)" -lt $(( $(lum shots-setactive) * 6 / 10 )) ] && [ "$(lum shots-setback)" -gt "$(lum shots-set)" ] || { echo "FAIL idle: Settings isn't dimmed after 22 s, or a press doesn't restore it"; fail=1; }
+grep -q 'wakein 100' "$OUT/idle-shots.log" || { echo "FAIL idle: the saver doesn't draw at 10 fps ($(grep wakein "$OUT/idle-shots.log"))"; fail=1; }
 # RetroAchievements while browsing: the game identification (rcheevos' hashes, the names), on files made here
 RT=$OUT/ra-test; mkdir -p "$RT"
 ${CXX:-g++} -O1 -I"$HERE/src" -o "$RT/ra_test" "$HERE/tests/ra_test.cpp" "$HERE/src/ra_browse.cpp" "$HERE/src/json.cpp" -ldl -lpthread 2> "$RT/build.log" &&

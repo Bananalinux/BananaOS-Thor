@@ -2548,3 +2548,4 @@ settings		Needed %.1f GB, fit	Necesitó %.1f GB y cupo
 settings		Needed %.1f GB, swapped	Necesitó %.1f GB y usó el intercambio
 settings		Needed %.1f GB, slowed down	Necesitó %.1f GB y se ralentizó
 settings		Ran out of memory at %.1f GB	Se quedó sin memoria con %.1f GB
+menu		Home	Inicio

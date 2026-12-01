@@ -100,7 +100,7 @@ namespace banana
 	// the order a list is in: the sort title where there is one, else the title, without case
 	static std::string sortKey(const Game& g) { return lower(g.sort.empty() ? g.title : g.sort); }
 
-	struct GlEntry { std::string name, sortname, genre, date, image, thumb, cart, boxback, video; };
+	struct GlEntry { std::string name, sortname, genre, date, image, thumb, cart, boxback, video, desc, marquee, wheel; };
 	// The box art of a gamelist.xml entry. Scrapers disagree on which tag holds it (Skraper / ES: <thumbnail> the box,
 	// <image> a screenshot; ROCKNIX's own lists: <image> the box, <thumbnail> the title screen), so the picture's folder
 	// or name decides: one in a box folder first, a title screen or screenshot only when there's nothing else.
@@ -123,6 +123,18 @@ namespace banana
 		return t ? thumb : i ? image : "";
 	}
 
+	// a character as UTF-8 (a numeric entity's; one no text can hold: U+FFFD)
+	static void putUtf8(std::string& r, unsigned long c)
+	{
+		if (c == 0 || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) c = 0xfffd;
+		if (c < 0x80) r += (char)c;
+		else if (c < 0x800) { r += (char)(0xc0 | c >> 6); r += (char)(0x80 | (c & 0x3f)); }
+		else if (c < 0x10000) { r += (char)(0xe0 | c >> 12); r += (char)(0x80 | ((c >> 6) & 0x3f)); r += (char)(0x80 | (c & 0x3f)); }
+		else { r += (char)(0xf0 | c >> 18); r += (char)(0x80 | ((c >> 12) & 0x3f)); r += (char)(0x80 | ((c >> 6) & 0x3f)); r += (char)(0x80 | (c & 0x3f)); }
+	}
+
+	// a tag's text, its entities decoded: the five named ones and numeric ones, a CDATA section as it is; an entity it
+	// doesn't know stays as written
 	static std::string xmlText(const std::string& block, const char* tag)
 	{
 		std::string open = std::string("<") + tag + ">", close = std::string("</") + tag + ">";
@@ -131,17 +143,76 @@ namespace banana
 		a += open.size();
 		size_t b = block.find(close, a);
 		if (b == std::string::npos) return "";
-		std::string s = block.substr(a, b - a), r;
+		std::string r;
+		r.reserve(b - a);
 		static const std::pair<const char*, char> ents[] = { { "&amp;", '&' }, { "&lt;", '<' }, { "&gt;", '>' }, { "&quot;", '"' }, { "&apos;", '\'' } };
-		for (size_t i = 0; i < s.size();)
+		static const char cdata[] = "<![CDATA[";
+		for (size_t i = a; i < b;)
 		{
-			bool hit = false;
-			if (s[i] == '&')
+			const char ch = block[i];
+			if (ch == '<' && !block.compare(i, sizeof cdata - 1, cdata))
+			{
+				// a CDATA section: as it is, nothing decoded in it
+				size_t e = block.find("]]>", i + sizeof cdata - 1);
+				if (e == std::string::npos || e > b) e = b;
+				r.append(block, i + sizeof cdata - 1, e - (i + sizeof cdata - 1));
+				i = std::min(b, e + 3);
+				continue;
+			}
+			if (ch == '&')
+			{
+				bool hit = false;
 				for (auto& e : ents)
-					if (!s.compare(i, strlen(e.first), e.first)) { r += e.second; i += strlen(e.first); hit = true; break; }
-			if (!hit) r += s[i++];
+					if (!block.compare(i, strlen(e.first), e.first)) { r += e.second; i += strlen(e.first); hit = true; break; }
+				if (hit) continue;
+				// a numeric one: &#39; &#x2019; &#10; (scrapers write apostrophes, dashes and line breaks so)
+				if (i + 2 < b && block[i + 1] == '#')
+				{
+					const bool hex = block[i + 2] == 'x' || block[i + 2] == 'X';
+					size_t d = i + (hex ? 3 : 2), e = d;
+					while (e < b && e - d < 8 && (hex ? isxdigit((unsigned char)block[e]) : isdigit((unsigned char)block[e]))) e++;
+					if (e > d && e < b && block[e] == ';')
+					{
+						putUtf8(r, strtoul(block.substr(d, e - d).c_str(), nullptr, hex ? 16 : 10));
+						i = e + 1;
+						continue;
+					}
+				}
+			}
+			r += ch;
+			i++;
 		}
 		return trim(r);
+	}
+
+	// (E16) a description as the hero shows it: plain text on one line (line breaks and runs of spaces one space, control
+	// characters gone) and at most 400 characters (characters, not bytes: none is cut in two). A longer one is cut back to
+	// the end of a word (one in its last quarter) and ends in "…"
+	static std::string plainDesc(const std::string& s)
+	{
+		static const size_t most = 400;
+		std::string r;
+		r.reserve(std::min<size_t>(s.size(), most * 4));
+		std::vector<size_t> starts;	// where each character starts in r
+		bool space = false, more = false;
+		for (size_t i = 0; i < s.size(); i++)
+		{
+			const unsigned char c = (unsigned char)s[i];
+			if (c < 0x20 || c == 0x7f || c == ' ') { space = !r.empty(); continue; }
+			if ((c & 0xc0) == 0x80) { if (!r.empty()) r += (char)c; continue; }	// (the rest of a character)
+			if (starts.size() + (space ? 1 : 0) >= most) { more = true; break; }
+			if (space) { starts.push_back(r.size()); r += ' '; space = false; }
+			starts.push_back(r.size());
+			r += (char)c;
+		}
+		if (!more) return r;
+		// (a character left for the "…")
+		size_t cut = starts.size() >= most ? starts[most - 1] : r.size();
+		size_t word = r.rfind(' ', cut);
+		if (word != std::string::npos && word > cut * 3 / 4) cut = word;
+		r.resize(cut);
+		while (!r.empty() && strchr(" ,;:-", r.back())) r.pop_back();
+		return r + "…";
 	}
 
 	static std::map<std::string, GlEntry> readGamelist(const std::string& dir)
@@ -173,6 +244,8 @@ namespace banana
 			e.name = xmlText(b, "name"); e.sortname = xmlText(b, "sortname"); e.genre = xmlText(b, "genre"); e.date = xmlText(b, "releasedate");
 			e.image = rel(xmlText(b, "image")); e.thumb = rel(xmlText(b, "thumbnail")); e.video = rel(xmlText(b, "video"));
 			e.cart = rel(xmlText(b, "cartridge")); e.boxback = rel(xmlText(b, "boxback"));
+			// (E16) the description, and the game's logo (ES's, Batocera's and ROCKNIX's lists: <marquee>, or <wheel>)
+			e.desc = plainDesc(xmlText(b, "desc")); e.marquee = rel(xmlText(b, "marquee")); e.wheel = rel(xmlText(b, "wheel"));
 			out[path] = e;
 		}
 		return out;
@@ -757,6 +830,9 @@ namespace banana
 							}
 						if (exists(it->second.cart)) g.cart = it->second.cart;
 						if (exists(it->second.boxback)) g.label = it->second.boxback;
+						g.desc = it->second.desc;
+						for (const std::string* p : { &it->second.marquee, &it->second.wheel })
+							if (g.logo.empty() && exists(*p)) g.logo = svgBox(dataDir, *p);
 					}
 					if (matched.count(def.id + "/" + stem))
 					{
@@ -775,6 +851,11 @@ namespace banana
 					for (const char* k : { "screenshot", "screenshots", "snap", "snaps" })
 						if (g.shot.empty()) g.shot = media.find(dir, k, stem);
 					if (g.shot.empty()) g.shot = !titleShot.empty() ? titleShot : media.find(dir, "label", stem);
+					// (E16) the game's logo: ES-DE's media/marquees/ (its logos), media/wheel/ (Batocera's, Skraper's), then
+					// EmulationStation's own images/X-marquee.png (each folder listed once a scan, as the rest)
+					for (const char* k : { "marquees", "marquee", "wheel", "wheels" })
+						if (g.logo.empty()) g.logo = media.find(dir, k, stem);
+					if (g.logo.empty()) g.logo = media.findEs(dir, "images", stem, "-marquee", { ".png", ".jpg" });
 					std::string key = def.id + "/" + g.rel;
 					if (it != gl.end()) g.sort = it->second.sortname;
 					g.scraped = g.title;
@@ -857,6 +938,18 @@ namespace banana
 		return ids.count(id) > 0;
 	}
 
+	// (E6) an entry's kind: a tile that opens a shelf ("shelf:<id>", Apps'), an entry of an app-like system (the menu's own
+	// pages, the Store and its apps, Steam's launcher, ROCKNIX's Tools, the Banana launchers; an [app] system's one entry),
+	// else a game: Ports' scripts (PortMaster's games) and the PC games are games, with plays and play time
+	std::string Library::kindOf(const SystemDef& def, const Game& g) const
+	{
+		if (g.path.compare(0, 6, "shelf:") == 0) return "system";
+		static const std::set<std::string> apps = { "tools", "steam", "rocknixdsstore", "storeapps", "dodakvarter", "activity", "bshare",
+			"files", "banana-apps", "browser" };
+		if (apps.count(def.id) || def.run.compare(0, 7, "banana:") == 0 || lookOf(def.id).app) return "app";
+		return "game";
+	}
+
 	void Library::arrange()
 	{
 		shelves.erase(std::remove_if(shelves.begin(), shelves.end(), [](const Shelf& s) { return s.favorites; }), shelves.end());
@@ -889,9 +982,11 @@ namespace banana
 			}
 		if (!fav.games.empty())
 		{
-			// after the favourite systems when the collection is starred itself, else at the end
+			// after the favourite systems when the collection is starred itself, else at the end; on the tabs home, the
+			// first tab after Home (E6: the collections first, then the systems, then Apps)
 			size_t at = shelves.size();
-			if (favSystems.count("favorites"))
+			if (tabsHomeOn) at = 0;
+			else if (favSystems.count("favorites"))
 				for (at = 0; at < shelves.size() && favSystems.count(shelves[at].def.id); at++) {}
 			// the systems from there on move one along: sysOf follows them (else a favourite launched with the
 			// shelf before its own system's emulator, and its plays were kept under "favorites/")
@@ -911,12 +1006,43 @@ namespace banana
 					for (size_t i = 0; i < shelves[s].games.size(); i++)
 						if (shelves[s].games[i].last > 0) played.push_back({ shelves[s].games[i].last, { s, i } });
 			std::sort(played.begin(), played.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-			for (size_t k = 0; k < played.size() && k < 12; k++)
+			for (size_t k = 0; k < played.size() && rec.games.size() < 12; k++)
 			{
-				rec.games.push_back(shelves[played[k].second.first].games[played[k].second.second]);
+				const Shelf& from = shelves[played[k].second.first];
+				const Game& g = from.games[played[k].second.second];
+				if (tabsHomeOn && kindOf(from.def, g) == "app") continue;	// (Home's Continue and Recent: games, not tools)
+				rec.games.push_back(g);
 				rec.sysOf.push_back(played[k].second.first);
 			}
-			if (!rec.games.empty()) shelves.push_back(rec);
+			if (!tabsHomeOn) { if (!rec.games.empty()) shelves.push_back(rec); }
+			else
+			{
+				// (E6) the tabs home's first tab, Home: the last game played (Continue: the tab opens on it), the ones played
+				// before it (Recent), then the favourites (the first 12 by name; the Favorites tab has them all). Each says its
+				// row (item.group); a game in both rows is in both. A tab even with nothing in it: its empty text says why
+				Shelf home;
+				home.favorites = home.home = true;
+				home.order = -1;
+				home.def.id = "home"; home.def.name = "Home"; home.def.maker = "Collection"; home.def.always = true;
+				for (size_t k = 0; k < rec.games.size(); k++)
+				{
+					home.games.push_back(rec.games[k]);
+					home.games.back().group = k == 0 ? "continue" : "recent";
+					home.sysOf.push_back(rec.sysOf[k]);
+				}
+				// (the Favorites tab is at 0 now, its systems already one along)
+				const Shelf* favs = !shelves.empty() && shelves[0].favorites ? &shelves[0] : nullptr;
+				for (size_t k = 0; favs && k < favs->games.size() && k < 12; k++)
+				{
+					home.games.push_back(favs->games[k]);
+					home.games.back().group = "favorites";
+					home.sysOf.push_back(favs->sysOf[k]);
+				}
+				// first: the systems and the collections before it move one along
+				for (auto& sh : shelves) if (sh.favorites) for (int& s : sh.sysOf) s++;
+				for (int& s : home.sysOf) s++;
+				shelves.insert(shelves.begin(), home);
+			}
 		}
 		// Apps (the AYN Thor's tabs home): every entry of the app-like systems, then a tile for each media / PC shelf that
 		// holds something; after Recently played, before Search (which moves every collection's systems one along)
@@ -1109,6 +1235,8 @@ namespace banana
 		r.last = relDay(g.last);
 		r.time = fmtTime(g.seconds);
 		r.box = g.box; r.cart = g.cart; r.label = g.label; r.video = g.video; r.shot = g.shot; r.path = g.path;
+		r.desc = g.desc; r.logo = g.logo;
+		r.kind = kindOf(systemOf(i), g); r.group = g.group;
 		if (r.box.empty() && isDsRom(g.path, systemOf(i).id)) r.box = romIconCover(dataDir, g.path);	// its own icon
 		std::string ext = lower(g.path.substr(g.path.rfind('.') + 1));
 		// the DS ROM's own icon on the cartridge: when there is no art (from inside a .zip too), or on every one when the
@@ -1282,7 +1410,7 @@ namespace banana
 		const Shelf& s = shelves[lib];
 		if (s.search) return "SELECT searches again";
 		// (one text per collection: the Recent and Apps tabs said "Y on a game adds it here", UX-MAP P-13)
-		if (s.recent) return "Games you play show up here";
+		if (s.recent || s.home) return "Games you play show up here";
 		if (s.apps) return "Apps from the Store show up here";
 		if (s.favorites) return "Y on a game adds it here";
 		std::string ext = s.def.exts.empty() ? "" : "." + s.def.exts[0] + " ";

@@ -29,6 +29,9 @@ namespace banana
 		std::string sort;		// the sort title, when it isn't the title (gamelist.xml's sortname, or the game page's)
 		std::string box, cart, label;
 		std::string video, shot;	// the scraped video and a screenshot / title screen (gamelist.xml, else media/)
+		std::string desc;		// (E16) gamelist.xml's <desc> as plain text: one line, its first 400 characters
+		std::string logo;		// (E16) the game's logo (wheel / marquee art): gamelist.xml's, else media/marquees/, media/wheel/
+		std::string group;		// (E6) its row in the tabs home's Home: "continue", "recent" or "favorites" ("" elsewhere)
 		int plays = 0;
 		long seconds = 0;
 		time_t last = 0;
@@ -43,6 +46,7 @@ namespace banana
 		bool recent = false;		// the Recently played collection (also favorites = true: copies, sysOf)
 		bool search = false;		// the Search collection (also favorites = true: a collection of copies, sysOf)
 		bool apps = false;			// the Apps collection (the Thor's tabs home; also favorites = true)
+		bool home = false;			// (E6) the tabs home's Home: the last game, the recent ones, then favourites (favorites = true)
 		std::vector<Game> games;	// favourites: copies, with sysOf giving each one's own system
 		std::vector<int> sysOf;
 		int order = 0;				// its place in systems.conf
@@ -77,12 +81,16 @@ namespace banana
 		int searchShelf() const { return !shelves.empty() && shelves[0].search ? 0 : -1; }
 		// the AYN Thor's tabs home (a theme with "home": "tabs" on the Thor): an Apps collection of the app-like systems'
 		// entries (Tools' and Ports' scripts, Steam, the Store and its apps, the menu's own pages) and a tile for each of
-		// Windows, Heroic and the Media Player that holds something (its path "shelf:<id>": it opens that shelf). Off
-		// (every other handheld and theme): the shelf as before, no Apps
+		// Windows, Heroic and the Media Player that holds something (its path "shelf:<id>": it opens that shelf). (E6) The
+		// tabs in the order Home (the last game, the recent ones, then the favourites), Favorites, the systems, Apps; no
+		// Recently played tab (it is Home's). Off (every other handheld and theme): the shelf as before, no Apps or Home
 		void setTabsHome(bool on) { if (on != tabsHomeOn) { tabsHomeOn = on; arrange(); } }
 		bool tabsHome() const { return tabsHomeOn; }
 		static bool inApps(const std::string& systemId);		// its entries are Apps' tiles (no tab of its own)
 		static bool appsShelfTile(const std::string& systemId);	// one tile in Apps opens it
+		// (E6) what an entry is, for a theme (item.kind): "app" (a tool, a launcher, one of the menu's pages: no game
+		// stats), "system" (a tile that opens a shelf) or "game"
+		std::string kindOf(const SystemDef& def, const Game& g) const;
 		int pendingLaunch() const { return launchGame; }
 		void clearLaunch() { launchGame = -1; }
 		const Shelf& shelf(int i) const { return shelves[i]; }

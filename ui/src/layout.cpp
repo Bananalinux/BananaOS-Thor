@@ -75,7 +75,7 @@ namespace banana
 	}
 #define HOOK(name) (std::integral_constant<int, hookConst(name)>::value)
 	// sysField's names by number
-	static constexpr const char* const sysFieldNames[] = { "id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app", "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index", "resumeWhen", "recent1Art", "recent2Art" };
+	static constexpr const char* const sysFieldNames[] = { "id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app", "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index", "resumeWhen", "recent1Art", "recent2Art", "kind" };
 	static int sysFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof sysFieldNames / sizeof sysFieldNames[0]); i++) m.emplace(sysFieldNames[i], i); return m; }();
@@ -94,7 +94,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "desc", "logo", "logoAspect", "kind", "group" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -199,7 +199,7 @@ namespace banana
 		// data
 		std::vector<rnds::SysInfo> systems;
 		// the AYN Thor's tabs home (the theme's "home": "tabs", on a Thor only): no home view, the systems' tabs over the
-		// games (the "tabs" list source); tabSrc: the systems with a tab (games of their own, or Apps), in order
+		// games (the "tabs" list source); tabSrc: the systems with a tab (games of their own, or Apps and Home: E6), in order
 		bool tabs = false;
 		std::vector<int> tabSrc;
 		int tabOf(int sys) const { for (size_t i = 0; i < tabSrc.size(); i++) if (tabSrc[i] == sys) return (int)i; return -1; }
@@ -533,7 +533,7 @@ namespace banana
 			tabSrc.clear();
 			if (tabs)
 				for (int i = 0; i < n; i++)
-					if (!systems[i].inApps && (systems[i].games > 0 || systems[i].id == "apps")) tabSrc.push_back(i);
+					if (!systems[i].inApps && (systems[i].games > 0 || systems[i].id == "apps" || systems[i].id == "home")) tabSrc.push_back(i);
 			if (m->mView != rnds::UI::HOME)
 			{
 				int g = m->src->gameCount();
@@ -569,6 +569,7 @@ namespace banana
 			else if (fId == SYSF("resumeWhen")) out = EV(si.resumeWhen);
 			else if (fId == SYSF("recent1Art")) out = EV(si.recentArt[0]);
 			else if (fId == SYSF("recent2Art")) out = EV(si.recentArt[1]);
+			else if (fId == SYSF("kind")) out = EV(std::string(si.app ? "app" : "system"));	// (E6)
 			else if (sysDataKeys.count(f))
 			{
 				// the theme's own words for a system ("systems": { "nds": { "short": "DS" } }): "" for one it doesn't name
@@ -669,6 +670,15 @@ namespace banana
 			}
 			else if (fId == GAMEF("video")) out = EV(g.video);
 			else if (fId == GAMEF("shot")) out = EV(g.shot);
+			// (E16) the scraped description (plain text, one line, at most 400 characters) and the game's logo; both
+			// read at the scan and kept with the game, so a move costs no lookup
+			else if (fId == GAMEF("desc")) out = EV(g.desc);
+			else if (fId == GAMEF("logo")) out = EV(g.logo);
+			else if (fId == GAMEF("logoAspect")) out = EV(imageAspect(g.logo));
+			// (E6) what the entry is ("game", "app": no game stats, "system": a tile that opens a shelf) and its row in the
+			// tabs home's Home ("continue", "recent", "favorites"; "" elsewhere)
+			else if (fId == GAMEF("kind")) out = EV(g.kind.empty() ? std::string("game") : g.kind);
+			else if (fId == GAMEF("group")) out = EV(g.group);
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
 			else if (fId == GAMEF("romIcon")) out = EV(g.rom.empty() ? std::string() : "romicon:" + g.rom);
 			else if (fId == GAMEF("icon")) out = EV(g.icon);
@@ -858,7 +868,7 @@ namespace banana
 			return r;
 		}
 
-		static bool readsTitle(const std::string& n) { return n == "game.title" || n == "item.title" || n == "sys.resumeTitle" || n == "item.resumeTitle"; }
+		static bool readsTitle(const std::string& n) { return n == "game.title" || n == "item.title" || n == "sys.resumeTitle" || n == "item.resumeTitle" || n == "game.desc" || n == "item.desc"; }
 		// text's own size (layout px): the widest line and the lines' height
 		struct TextLayout { std::vector<rnds::TextLine> lines; float w = 0, h = 0, lineH = 0, asc = 0; rnds::TextStyle st; };
 		TextLayout layoutText(const Ctx& c, float k, float boxW)

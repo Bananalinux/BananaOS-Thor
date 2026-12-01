@@ -56,6 +56,10 @@ namespace rnds
 								// Settings > Display & sound > DS cartridges): before the art above on the shelf
 		std::string rom;		// a DS ROM (.nds, .zip) whose own icon goes on the bottom screen's cartridge instead
 								// of the art above (the host's opt-in setting; the art when the ROM has no icon)
+		std::string desc;		// (Banana E16) the scraped description, plain text on one line (its first 400 characters)
+		std::string logo;		// (Banana E16) the game's logo (wheel / marquee art), "" without one
+		std::string kind;		// (Banana E6) "game", "app" (no game stats) or "system" (a tile that opens a shelf)
+		std::string group;		// (Banana E6) its row in the Thor tabs home's Home: "continue", "recent", "favorites"
 		std::string icon;		// what a cartridge with none of the art above shows on a plain label instead of
 								// staying empty: a 32x32 pixel icon, its system's (a tool, an app, a game nobody scraped)
 		int achA = 0, achB = 0;	// unlocked / total

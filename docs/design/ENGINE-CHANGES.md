@@ -206,6 +206,32 @@ of A. Stop during the stand-in's 5 s "fetch" leaves no download running. `game.d
 **Acceptance.** On the Thor, `home 0; shot` shows the Home tab first. Each collection's empty text is right (three
 shots in `setup-thor.sh`). No game stats on an app's top screen in Peel (`item.kind == 'app'`).
 
+**Status (round 4): items 1-2 in the engine, untested on screen (handed over).** Done (only with `"home": "tabs"`, i.e.
+Thor OLED on a Thor; every other menu unchanged):
+- `library.cpp` `arrange()`: a first tab **Home** (`Shelf::home`, id `home`, always there): the last game played
+  (`item.group == "continue"`; the tab opens on it, `resumeIndex`), the ones before it (`"recent"`, up to 11, apps
+  left out), then the first 12 favourites by name (`"favorites"`); a game in both rows is in both. Favorites is the
+  second tab (inserted at 0 before Home); no Recently played tab in tabs mode (it is Home's). `sysOf` shifted for each
+  insert at the front, as Search does. Empty Home says "Nothing here yet" / "Games you play show up here" (existing
+  strings). B's "first tab" (E2) is now Home.
+- `Library::kindOf()` and the hooks `item.kind` / `game.kind` (`"game"`, `"app"`: Tools, Steam's launcher, the Store
+  and its apps, the menu's pages, `[app]` systems; `"system"`: an Apps tile that opens a shelf), `game.group`, and
+  `sys.kind` (`app` / `system`). `layout.cpp` `rebuild()`: `home` gets a tab like `apps`.
+- Skipped, with reasons: **PC as a tab** (the PC shelf's A opens the hub page, `main.cpp` `internalPage`, so a tab of
+  its entries would not start what it shows; it stays an Apps tile). **X resumes Continue** (X is Options in the
+  library since E2; A on the Continue item plays it). **Item 3** was applied by E2 (per-collection empty text); its
+  search text with the query is left as E2 made it.
+- Thor OLED's `systems` block names the tab (`"home": { "short": "Home" }`), es.tsv has `Home` → `Inicio`. A headless
+  run on Thor OLED at the Thor's sizes shows tabs Home, ★ Fav, DS, GBA; Home holds Banana Kart DS (Continue), Peel Quest
+  and Orchard Tactics (Recent), Peel Quest (Favourites); R goes to Fav, B back to Home; the RG DS at 640x480 runs as
+  before (no tabs home).
+- Left: Peel / Thor OLED should hide the stats row when `game.kind == 'app'` (acceptance).
+  Tests to add to `setup-thor.sh`: Thor OLED, `home 0; shot` with a `tabs` log line showing tab 0 = home; the three
+  empty texts (`home`, `favorites` with no favourites, `apps`); `ui/tests/run.sh`'s thor-oled checks must be re-run
+  because the tab order changed (Favorites and Home first: index-based scripts such as `home 0` now land on Home).
+- Tested: `make -C ui host` builds. Baseline suite (before any change) in `/tmp/e16-ad4a/base.log`; the suite after the
+  change was not run before the hand-over.
+
 ## E7. Choice lists instead of A-cycles (P-12 #7)
 
 A on a choice row opens a **choice list** sheet on the bottom screen (radio rows, the current one marked, its help on
@@ -338,6 +364,31 @@ The hero has room for a 3-4 line description and a game logo (wheel/marquee art)
 `game.logo` (a path or ""). Peel shows the logo in place of the pixel title when there is one, and the description
 under the numbers (body 36, 3 lines, ellipsis). **Acceptance:** with a gamelist `<desc>` and a marquee PNG in the
 fixture, `shot` shows both, and a game without them looks as it does now.
+
+**Status (round 4): engine half done, Peel's half not started (handed over).** Done, in `ui/src`:
+- `library.cpp` `xmlText()`: numeric entities (`&#39;` `&#x2019;` `&#10;`) decoded to UTF-8 (`putUtf8`), a CDATA
+  section kept as written; the five named entities as before (one pass, so `&amp;lt;` stays `&lt;`).
+- `plainDesc()`: `<desc>` as one line of plain text (line breaks and runs of spaces one space, control characters
+  gone), at most 400 characters (code points, never a byte cut), a longer one cut back to a word end with "…".
+- `readGamelist()` reads `<desc>`, `<marquee>`, `<wheel>`; `scan()` keeps `Game::desc` and `Game::logo` (gamelist
+  `<marquee>` / `<wheel>`, else `media/marquees|marquee|wheel|wheels/<stem>.png|jpg` through the scan's `MediaIndex`,
+  else ES's `images/<stem>-marquee.png`). Everything is worked out at the scan and copied into `GameInfo` at
+  `rebuild()`: a move costs no lookup, only the text's layout.
+- Hooks (`layout.cpp` `gameField`): `game.desc`, `game.logo`, and `game.logoAspect` (the logo's width / height from
+  its header, cached like `artAspect`, so a theme can left-align a contained logo). `game.desc` is drawn verbatim
+  (`readsTitle`: not looked up in the language table).
+- Not done: `peel.json`'s hero. Plan: in `library.top`'s words group, an image `{game.logo}` (`fit: contain`,
+  x 0, y 64, h 240 wide / 200 at 4:3, w `min(100%, h * game.logoAspect)`) with the pixel title's `visible` set to
+  `game.logo == ''`; a text `{game.desc}` (inter 36, lineHeight 44, `wrap`, `maxLines: 3`) at y 548 wide / 476 at 4:3
+  when `game.desc != ''`; at 4:3 the actions move from 600 to 636 when there is a desc; with a desc the achievements
+  bar (it would overlap) becomes a fourth stat. Every new `visible` keyed on desc/logo, so a game without them is
+  unchanged. Also left: the theme-studio hook list (`tools/theme-studio/schema.js` GAME_FIELDS) and `docs/THEMES.md`'s
+  `game.*` row (add `desc logo logoAspect kind group`), the setup-thor.sh check (a fixture gamelist with
+  `<desc>` holding `&#39;` and `&amp;`, a 600x200 PNG in `media/marquees/`; `shot` in Peel, check pixels where the logo
+  is and that the title is gone; a second game without either compared to a run before the change), and the bench
+  (`home 0; frame; press a; wait 1200; bench 120 10 right`) to confirm the 3-line wrap of a 400-character text adds
+  nothing measurable per move (`layoutText` lays it out each frame; if it shows, cache `layoutText` by text, style and width).
+- Tested: `make -C ui host` builds; the suite was not re-run after the change (see the E6 status).
 
 ## E17. Horizontal paging with a peek
 

@@ -341,16 +341,18 @@
           ]
         },
         "align": {
-          "description": "Text alignment within w (left/center/right), or a row/column's alignment across its direction (start/center/end).",
+          "description": "Text alignment within w (left/center/right), or a row/column's alignment across its direction (start/center/end); on a box3d, where the box sits across w when its shape leaves room (-1 left, 0 centre, 1 right).",
           "anyOf": [
             { "enum": ["left", "center", "right", "start", "end"] },
+            { "type": "number", "minimum": -1, "maximum": 1, "description": "box3d only: -1, 0 or 1." },
             { "type": "string", "pattern": "^\\s*(=|\\{)", "description": "An =expression or {template} that yields one of the values above." }
           ]
         },
         "valign": {
-          "description": "Text alignment within h.",
+          "description": "Text alignment within h; on a box3d, where the box sits across h when its shape leaves room (-1 top, 0 centre, 1 bottom).",
           "anyOf": [
             { "enum": ["top", "middle", "bottom"] },
+            { "type": "number", "minimum": -1, "maximum": 1, "description": "box3d only: -1, 0 or 1." },
             { "type": "string", "pattern": "^\\s*(=|\\{)", "description": "An =expression or {template} that yields one of the values above." }
           ]
         },
@@ -503,6 +505,7 @@
       "description": "The theme's timing and switches.",
       "properties": {
         "launchMs": { "type": "number", "description": "How long the launch view lasts before the game starts, in ms." },
+        "launchFxMs": { "type": "number", "description": "With the launch animation on (Settings), how long the launch view lasts instead of launchMs, in ms; without it the theme has no launch animation and launchMs is used." },
         "settleMs": { "type": "number", "description": "How long the menu keeps redrawing after a move or a view change, for the theme's animations." },
         "scrollMs": { "type": "number", "description": "The list scroll's easing time constant, in ms." },
         "fps": { "type": "number", "description": "The redraw rate for a theme that reads \"time\", 1..60." },

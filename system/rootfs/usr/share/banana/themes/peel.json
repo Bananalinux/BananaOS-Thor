@@ -227,8 +227,11 @@
           "visible": "=item.art == ''" },
         { "type": "text", "visible": "=item.art == ''", "x": "=18 * p", "w": "=(CS - 36) * p", "y": "=CS * 0.62 * p", "h": "=CS * 0.32 * p", "align": "center", "valign": "middle",
           "wrap": true, "maxLines": 2, "text": "{item.title}", "font": "pixel-medium", "size": "=36 * tp", "lineHeight": "=40 * tp", "color": "=ink" },
-        { "type": "image", "src": "=item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=20 * p", "visible": "=item.art != ''",
-          "opacity": "=(sel ? 1 : 0.86) * (1 - 0.5 * idle)", "placeholder": "#131315" },
+        // (the whole cover, centred on the tile's own ground: "cover" cut a portrait or wide box's edges off - the owner,
+        // 2026-12-01)
+        { "type": "rect", "radius": "=20 * p", "fill": "#131315", "visible": "=item.art != ''" },
+        { "type": "image", "src": "=item.art", "fit": "contain", "x": "=8 * p", "y": "=8 * p", "w": "=(CS - 16) * p", "h": "=(CS - 16) * p", "radius": "=12 * p",
+          "visible": "=item.art != ''", "opacity": "=(sel ? 1 : 0.86) * (1 - 0.5 * idle)" },
         { "type": "rect", "radius": "=20 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=item.art != ''" },
         { "type": "group", "visible": "=item.plays == '' || item.plays == '0'", "x": "=12 * p", "y": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
           "padding": "=10 * p", "radius": "=10 * p", "fill": "=a",

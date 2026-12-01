@@ -6128,6 +6128,17 @@ int main(int argc, char** argv)
 			drawn = true;
 			dirty = false;
 		}
+		// (the compositor's windows quiet for 3 s: the frame they show handed over again as the canvas has it, one pixel of
+		// it copied - SDL commits the whole window from its texture - with no frame drawn; the canvas' own damage is left
+		// for the next real frame. docs/THOR-QOL-PERF-2026-12.md Q1)
+		if (!want && !drawn && disp.takeRefresh() && disp.isOpen() && !disp.flipPending() && !asleep && !cover.on && !saver.dark)
+		{
+			const uint32_t* scr[2] = { be.pixels(0), be.pixels(1) };
+			Damage one[2];
+			for (auto& d : one) { d.x0 = d.y0 = 0; d.x1 = d.y1 = 1; }
+			disp.present(scr, one);
+			if (const char* e = getenv("BANANA_FRAME_STATS")) if (*e) logf("windows handed over again (no frame drawn)");
+		}
 		if (drawn && disp.isOpen() && !disp.flipPending())
 		{
 			const uint32_t* scr[2] = { be.pixels(0), be.pixels(1) };

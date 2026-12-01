@@ -501,8 +501,11 @@ namespace banana
 		if (sdlTimer >= 0 && read(sdlTimer, &ticks, sizeof ticks) < 0) {}
 		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
 		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
-		// back - asks for nothing, and an idle menu presents nothing: the whole of both screens again after 3 quiet s)
-		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL) { exposed = true; sdlDue = monoNs(); }
+		// back - asks for nothing, and an idle menu presents nothing: both screens handed over again after 3 quiet s -
+		// the frame the menu has, not drawn again: that was a whole render of both screens every 3 s at rest, ~40 ms of
+		// a core each time on a PC. BANANA_SDL_REFRESH_S: another period, 0 never)
+		static const int64_t every = [] { const char* e = getenv("BANANA_SDL_REFRESH_S"); return (e && *e ? atoll(e) : 3) * 1000000000LL; }();
+		if (every > 0 && !pending && sdlDue > 0 && monoNs() - sdlDue > every) { refresh = true; sdlDue = monoNs(); }
 		// (an output that went away and came back - a VT handed to a game and back - had sway move our window to the other
 		// output, where it stayed hidden behind the top one: each window back on its own output; or left on a workspace of
 		// its output that is no longer the one shown, not fullscreen: sway made a new one). Looked at every 3 s whether

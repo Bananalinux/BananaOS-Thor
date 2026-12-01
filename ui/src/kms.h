@@ -53,6 +53,9 @@ namespace banana
 		bool checkExternal(bool connected);
 		// a window was uncovered or resized (SDL): the menu draws everything again; true once per event
 		bool takeExposed() { bool e = exposed; exposed = false; return e; }
+		// the windows quiet for a while (SDL): the frame they show handed to the compositor again, as it is - presented
+		// from the canvas the menu already has, not drawn again (docs/THOR-QOL-PERF-2026-12.md Q1); true once each time
+		bool takeRefresh() { bool r = refresh; refresh = false; return r; }
 		// SDL rather than KMS for this run (BANANA_DISPLAY, WAYLAND_DISPLAY; false without SDL=1)
 		static bool wantSdl();
 		int panelWidth(int s) const { return p[s].fit.panelW() ? p[s].fit.panelW() : W; }
@@ -183,7 +186,7 @@ namespace banana
 		int lightWaiting = 0;	// lightBoth's flips still to come (a member: an event late past its wait lands here)
 		Panel p[2];
 		bool makeBuf(Buf& b, int w, int h);
-		bool sdl = false, exposed = false;
+		bool sdl = false, exposed = false, refresh = false;
 		int CW[2] = { 0, 0 }, CH[2] = { 0, 0 };
 		// the screens' canvases for panels (or windows) of upright size uw x uh each (screenWidth)
 		void screensFor(const int uw[2], const int uh[2]);

@@ -138,6 +138,23 @@ wine_env() {
     mkdir -p "$MNT/cache"
     # (the Wayland driver is chosen in the prefix's registry at setup; without a compositor there is nothing to draw on)
     unset DISPLAY
+    # ...but where the compositor has an X server (ROCKNIX's sway starts Xwayland on the first X client), the X11
+    # driver: Wine 11's Wayland driver takes a turned panel's mode as it is before the turn, so on the Thor the top
+    # screen was a 1080x1920 portrait one to Windows - DUSK drew 1080x1080 in a corner (the owner's Thor, 2026-12-01).
+    # Xwayland gives X the turned 1920x1080, and the games fill it. WAYLAND_DISPLAY left out so Wine's driver list
+    # (wayland,x11) falls to X; BANANA_PC_X11: the socket (the tests)
+    x11=${BANANA_PC_X11-/tmp/.X11-unix/X0}
+    if [ -n "$x11" ] && [ -S "$x11" ]; then export DISPLAY=:${x11##*/X}; unset WAYLAND_DISPLAY; fi
+}
+# the pads through SDL, not as raw HID: InputPlumber makes the Thor's pad a DualSense, which Wine handed over as Sony's
+# own HID device - games reading XInput / Unity's pads got its raw layout (the owner: "the controls are weird" in DUSK,
+# 2026-12-01); through SDL it is an XInput (Xbox-layout) pad. Written once into a prefix (at setup, and for one made
+# before this at its next run)
+pads_sdl() {
+    [ -f "$MNT/.pads-sdl" ] && return 0
+    w reg add 'HKLM\System\CurrentControlSet\Services\winebus' /v DisableHidraw /t REG_DWORD /d 1 /f >> "$LOG" 2>&1 &&
+        w reg add 'HKLM\System\CurrentControlSet\Services\winebus' /v "Enable SDL" /t REG_DWORD /d 1 /f >> "$LOG" 2>&1 &&
+        : > "$MNT/.pads-sdl"
 }
 w() { "$BOX64" "$WINE/bin/wine" "$@"; }
 
@@ -228,6 +245,7 @@ setup)
             w reg add 'HKCU\Software\Wine\DllOverrides' /v $d /d native,builtin /f >> "$LOG" 2>&1
         done
         ln -sfn "$ROMS" "$WINEPREFIX/dosdevices/d:"
+        pads_sdl
         "$BOX64" "$WINE/bin/wineserver" -w 2>/dev/null
     fi
     dlls
@@ -319,7 +337,7 @@ uninstall)
 run)
     [ -n "$2" ] || die "run what?"
     mount_img && ready || die "PC games aren't set up yet: open PC games > Set up PC games (Wi-Fi needed)"
-    binfmt; wine_env
+    binfmt; wine_env; pads_sdl
     f=$2; args=; d3d=dxvk; mem=; ksm=
     case $f in
     *.pc)

@@ -29,7 +29,7 @@ exit 0
 BOX
 chmod +x "$T/fetch" "$T/box64"
 export BANANA_PC="$T/pc" BANANA_PC_MNT="$T/mnt" BANANA_PC_ROMS="$T/roms" BANANA_PC_NOMOUNT=1 BANANA_PC_FETCH="$T/fetch" \
-    BANANA_BOX64="$T/box64" BANANA_DATA="$T/data" BANANA_PC_NOART=1
+    BANANA_BOX64="$T/box64" BANANA_DATA="$T/data" BANANA_PC_NOART=1 BANANA_PC_X11=
 [ "$(sh "$P" status | head -n 1)" = "not set up" ] || bad "status before setup"
 # a wrong checksum: nothing unpacked
 BANANA_PC_SUMS="0000 $(sum "$T/dxvk.tar.gz") $(sum "$T/vkd3d.tar.zst")" sh "$P" setup >/dev/null 2>&1 && bad "a wrong checksum was taken"
@@ -37,6 +37,9 @@ BANANA_PC_SUMS="0000 $(sum "$T/dxvk.tar.gz") $(sum "$T/vkd3d.tar.zst")" sh "$P" 
 export BANANA_PC_SUMS="$(sum "$T/wine.tar.xz") $(sum "$T/dxvk.tar.gz") $(sum "$T/vkd3d.tar.zst")"
 sh "$P" setup > "$T/setup.out" 2>&1 || bad "setup failed: $(tail -n 2 "$T/setup.out")"
 [ -x "$T/mnt/wine-11.0/bin/wine" ] || bad "no Wine after setup"
+# the pads through SDL, not raw HID (InputPlumber's DualSense reached games in Sony's raw layout; DUSK, 2026-12-01)
+grep -q 'winebus /v DisableHidraw /t REG_DWORD /d 1' "$T/log" && grep -q 'winebus /v Enable SDL /t REG_DWORD /d 1' "$T/log" ||
+    bad "setup didn't turn Wine's pads to SDL: $(grep -c winebus "$T/log") winebus lines"
 [ -f "$T/mnt/prefix/drive_c/windows/system32/d3d11.dll" ] && [ -f "$T/mnt/prefix/drive_c/windows/syswow64/d3d12.dll" ] || bad "DXVK's or VKD3D's DLLs not in the prefix"
 grep -q "reg add HKCU.Software.Wine.Drivers /v Graphics /d wayland,x11" "$T/log" || bad "the Wayland driver not chosen"
 [ "$(sh "$P" status | head -n 1)" = ready ] || bad "status after setup: $(sh "$P" status | head -n 1)"
@@ -74,6 +77,18 @@ printf '#!/bin/sh\necho "box64 $* [$DXVK_HUD] [$FOO] [$PATH] [$LD_PRELOAD]" >> "
 grep -q 'game.exe \[\*\] \[bar\]' "$T/log" || bad "SYS-13: the env line wasn't taken as written (DXVK_HUD the literal '*', FOO=bar): $(cat "$T/log")"
 grep -q 'evil\|x\.so' "$T/log" && bad "SYS-13: PATH or LD_PRELOAD came from the card"
 rm -f "$T/roms/Env.pc" "$T/roms/My Game/bin/DXVK_HUD=zz-a-file"
+# a prefix from before the SDL pads: turned at its next run, once
+rm -f "$T/mnt/.pads-sdl"; : > "$T/log"; sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
+grep -q 'winebus /v Enable SDL' "$T/log" || bad "an older prefix's pads not turned to SDL at its run"
+: > "$T/log"; sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
+grep -q winebus "$T/log" && bad "the SDL pads written again at every run"
+# Xwayland there: the X11 driver (DISPLAY, no WAYLAND_DISPLAY: a turned panel was portrait to Wine's Wayland driver)
+printf '#!/bin/sh\ncase "$*" in *game.exe*) echo "disp [${DISPLAY-}] [${WAYLAND_DISPLAY-}]" >> "%s/log" ;; esac\n' "$T" > "$T/box64-disp"; chmod +x "$T/box64-disp"
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$T/X7"
+: > "$T/log"; WAYLAND_DISPLAY=wayland-1 BANANA_BOX64="$T/box64-disp" BANANA_PC_X11="$T/X7" sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
+grep -q 'disp \[:7\] \[\]' "$T/log" || bad "Xwayland there, not the X11 driver: $(cat "$T/log")"
+: > "$T/log"; WAYLAND_DISPLAY=wayland-1 BANANA_BOX64="$T/box64-disp" BANANA_PC_X11="$T/none" sh "$P" run "$T/roms/My Game.pc" >/dev/null 2>&1
+grep -q 'disp \[\] \[wayland-1\]' "$T/log" || bad "no X server, the Wayland driver not kept: $(cat "$T/log")"
 # Box64's own x86-64 libraries (ROCKNIX: /usr/share/box64/lib) in its library path: without them Wine's ntdll.so
 # didn't load and no PC game started (the owner's Thor, 2026-12-01)
 mkdir -p "$T/box64lib"; printf '#!/bin/sh\necho "b64path [$BOX64_LD_LIBRARY_PATH]" >> "%s/log"\n' "$T" > "$T/box64-path"; chmod +x "$T/box64-path"

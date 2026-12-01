@@ -32,6 +32,10 @@ for f in RndsRaster.cpp RndsRaster.h RndsUI.cpp RndsUI.h; do
     [ -s "$HERE/ui/rnds/$f" ] || { echo "$f not found in $PATCH"; exit 1; }
 done
 
+# (the systems' cards, tools/system-icons/make-icons.py's: kept over the import, their systems.cfg lines written again below)
+CARDS=$(mktemp -d)
+trap 'rm -rf "$CARDS"' EXIT
+[ ! -d "$HERE/ui/assets/rnds/icons/sys" ] || mv "$HERE/ui/assets/rnds/icons/sys" "$CARDS/"
 rm -rf "$HERE/ui/assets/rnds"
 cp -r "$DARK/rnds" "$HERE/ui/assets/rnds"
 
@@ -43,6 +47,11 @@ cp "$HERE"/ui/assets/overrides/icons/*.png "$HERE/ui/assets/rnds/icons/"
 # and Banana's own systems' lines (overrides/systems.cfg: the Files and Bshare tiles) after ROCKNIXDS's (a name listed twice
 # keeps its last line)
 { echo; cat "$HERE/ui/assets/overrides/systems.cfg"; } >> "$HERE/ui/assets/rnds/systems.cfg"
+# and the systems' cards with their lines (each card's ids, picture and year: the menu's one table of systems' years)
+if [ -d "$CARDS/sys" ]; then
+    mv "$CARDS/sys" "$HERE/ui/assets/rnds/icons/"
+    python3 -I "$HERE/tools/system-icons/make-icons.py" --cfg
+fi
 
 commit=$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo unknown)
 cat > "$HERE/ui/rnds/UPSTREAM" <<EOF

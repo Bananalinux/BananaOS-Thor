@@ -115,6 +115,47 @@ BANANA_BOARD=rgds BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$TR" \
     --script "home 0; wait 1200; shot home" 2> "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: banana-ui exited $?"; fail=1; }
 grep -q 'menu: tabs home off' "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: the tabs home is on (or not logged) on an RG DS board"; fail=1; }
+# the systems' cards (tools/system-icons), the owner's 2026-12-01 decisions, on the Thor's screens and its systems.conf:
+# (1) one table of systems' years, the cards' (map.tsv -> systems.cfg's year=, sys.year): Thor OLED's top screen with the
+# tabs home off (ROCKNIX: no /etc/banana/board) prints "maker · year" from it - Master System and GameCube have one (the
+# theme's own table had them as sms and gc only), Arcade none (the theme's said 1978). (2) a card drawn under 100 px is
+# its small variant (sys/small: no words): Thor OLED's "last played" box (97 px) and Peel's game-list badge (40 px).
+# The PNGs are $OUT/cards-*.png
+CR=$OUT/cards; rm -rf "$CR"; mkdir -p "$CR/data"
+for s in nes:nes mastersystem:sms arcade:zip gamecube:iso; do mkdir -p "$CR/roms/${s%%:*}"; head -c 1024 /dev/zero > "$CR/roms/${s%%:*}/Test Game.${s##*:}"; done
+echo "setup 2" > "$CR/data/setup-done"
+cards() {	# cards <name> <theme ("" Peel)> <board> <script>
+    rm -rf "$CR/d-$1"; cp -r "$CR/data" "$CR/d-$1"; [ -z "$2" ] || echo "theme = $2" > "$CR/d-$1/settings.conf"
+    BANANA_BOARD=$3 BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+    "$HERE/banana-ui" --headless "$OUT/cards-$1-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+        --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../buildroot/board/thor/systems.conf" \
+        --roms "$CR/roms" --data "$CR/d-$1" --script "$4" 2> "$OUT/cards-$1.log" || { echo "FAIL cards-$1: banana-ui exited $?"; fail=1; }
+}
+cards oled user:thor-oled rocknix "home 0; homeid mastersystem; wait 1500; shot sms; homeid gamecube; wait 1500; shot gc; homeid arcade; wait 1500; shot arcade; homeid nes; wait 1500; shot nes"
+cards peel "" thor "home 0; homeid nes; wait 1500; press a; wait 1500; shot lib"
+grep -q 'menu: tabs home off' "$OUT/cards-oled.log" || { echo "FAIL cards-oled: the tabs home is on (ROCKNIX's Thor has it off)"; fail=1; }
+if command -v convert >/dev/null && command -v compare >/dev/null; then
+    # the "maker · year" line's ink (Inter 34 px at 160,256): its width with a year, much less without one
+    ink() { convert "$OUT/cards-oled-$1-top.png" -crop 880x41+160+256 +repage -threshold 30% -trim -format '%w' info: 2>/dev/null || echo 0; }
+    for c in "sms 150 Sega · 1985" "gc 200 Nintendo · 2001"; do
+        set -- $c; w=$(ink $1)
+        [ "$w" -gt "$2" ] || { echo "FAIL cards-oled: $1's top screen has no year from the cards' table (ink $w px wide; \"$3 $4 $5\" is wider than $2)"; fail=1; }
+    done
+    w=$(ink arcade)
+    [ "$w" -lt 130 ] || { echo "FAIL cards-oled: Arcade's top screen has a year ($w px wide): its card has none"; fail=1; }
+    # a card drawn small: its crop nearer the small variant than the card, both made the drawn size (RMSE, the middle)
+    small() {	# small <what> <shot> <size> <x> <y> <card's file>
+        k=$(( $3 * 7 / 10 )); o=$(( ($3 - k) / 2 ))
+        convert "$OUT/cards-$2.png" -crop "${k}x${k}+$(($4 + o))+$(($5 + o))" +repage "$CR/got.png"
+        for v in small/$6 $6; do
+            convert "$HERE/assets/rnds/icons/sys/$v.png" -resize "$3x$3" -background black -flatten -crop "${k}x${k}+$o+$o" +repage "$CR/want.png"
+            { compare -metric RMSE "$CR/got.png" "$CR/want.png" null: 2>&1; echo; } | sed -n 's/.*(\(.*\))/\1/p'
+        done | { read s; read c; awk -v s="$s" -v c="$c" 'BEGIN { exit !(s < c) }'; } ||
+            { echo "FAIL cards: $1 isn't the small card (no words) at $3 px"; fail=1; }
+    }
+    small "Thor OLED's last played box" oled-nes-top 97 196 722 nes
+    small "Peel's game-list badge" peel-lib-top 40 112 171 nes
+fi
 # a game's tile takes its box art's shape (item.artAspect from the file's header): a tall PNG cover a narrow window, a
 # wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows).
 # (home 2: the DS tab, after E6's Home and Favourites tabs)

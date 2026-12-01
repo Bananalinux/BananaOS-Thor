@@ -453,6 +453,16 @@ namespace banana
 			std::getline(is, maker);
 			maker = trim(maker);
 			Look look;
+			// (year=NNNN: the system's first release, from the cards' table - tools/system-icons/map.tsv - the menu's one
+			// source of systems' years: sys.year)
+			size_t yr = maker.find("year=");
+			if (yr != std::string::npos && (yr == 0 || maker[yr - 1] == ' ' || maker[yr - 1] == '\t'))
+			{
+				size_t end = maker.find_first_of(" \t", yr);
+				if (end == std::string::npos) end = maker.size();
+				look.year = maker.substr(yr + 5, end - yr - 5);
+				maker = trim(maker.substr(0, yr) + maker.substr(end));
+			}
 			look.icon = icon == "-" ? "" : assets + "/icons/" + icon;
 			if (accent.size() == 7 && accent[0] == '#')
 			{
@@ -1181,6 +1191,7 @@ namespace banana
 		r.id = s.def.id;
 		r.name = s.def.name.empty() ? s.def.id : s.def.name;
 		r.maker = !s.def.maker.empty() ? s.def.maker : look.maker;
+		r.year = look.year;
 		r.accent = look.hasAccent ? look.accent : rnds::Color::hex(0x3d8ec4);
 		if (!look.hasAccent)
 		{

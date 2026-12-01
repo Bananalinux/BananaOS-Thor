@@ -486,18 +486,19 @@ install)
     END=$RUN/steam.end.$id
     STOP=$RUN/steam.stop.$id
     rm -f "$END.rc" "$END.all" "$END.auth" "$STOP"
-    # (the downloader's own sign-in gone from its store: it would ask for a password nobody can type here, and crash -
-    # the owner's Thor, 2026-11-23. Said at once instead)
-    if [ -z "$(tokens | cut -f1 | grep -ix "$U")" ] && [ -z "$(tokens | cut -f2 | grep .)" ]; then
-        prog 0 failed Steam no longer takes the sign-in for downloads: sign in again in Settings \> System \> Accounts
-        die "no Steam sign-in for downloads: sign in again in Settings > System > Accounts"
-    fi
     prog 0 downloading
     U=$(acc steam_user)
     [ -n "$U" ] || fail "not logged in" "not logged in to Steam (Settings has the login)"
     # (the fetch without the lock: a stopped one leaves nothing behind that holds it)
     early() { rm -f "$STOP"; prog 0 stopped; die "stopped before it began"; }
     need 7>&- || { [ -e "$STOP" ] && early; fail "no internet" "the downloader couldn't be fetched (no internet?)"; }
+    # (the downloader's own sign-in gone from its store: it would ask for a password nobody can type here, and crash -
+    # the owner's Thor, 2026-11-23. Said at once instead,
+    # after the account and the downloader: not logged in and no internet are said as themselves)
+    if [ -z "$(tokens | cut -f1 | grep -ix "$U")" ] && [ -z "$(tokens | cut -f2 | grep .)" ]; then
+        prog 0 failed Steam no longer takes the sign-in for downloads: sign in again in Settings \> System \> Accounts
+        die "no Steam sign-in for downloads: sign in again in Settings > System > Accounts"
+    fi
     [ -e "$STOP" ] && early
     stem=$(basename "$F" .pc)
     dir=$ROMS/$stem

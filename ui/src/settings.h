@@ -1481,6 +1481,7 @@ namespace banana
 		bool helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const;
 		void helpText(const std::string& t, float top, float bottom, const rnds::Color& c);
 		std::string helpOf(int item);
+		std::set<std::string> dsEmulators();
 		std::string gameHelpOf(int row);
 		void icon(const std::string& name, float x, float y, int scale);
 		void iconCentred(const std::string& name, float cx, float y, int scale);

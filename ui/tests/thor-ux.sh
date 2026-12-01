@@ -52,3 +52,37 @@ echo "wifi = off" >> "$Tux/data/settings.conf"
 tux_run wifioff "press start; section Network; settle; rowhelp"
 tux_check wifioff "rowhelp: Wi-Fi: Off\."
 sed -i '/^wifi *=/d' "$Tux/data/settings.conf"
+
+# UX-02 (the owner, 2026-12-01: option a): Settings > Nintendo DS's Emulator row only when there is a choice. As
+# ROCKNIX's frontend the choices are the game page's own (rocknix-options rows nds -): the sideload's
+# emulators-extra.conf leaves BananaDS alone, so no row (it offered DraStic, showed it by default, and BananaDS started
+# all the same). With DraStic offered beside BananaDS (an extras list that doesn't hide it), and on the RG DS, the row
+# is there; with neither of the two it names (ROCKNIX's own melonDS list alone), it isn't
+RXO="BANANA_ROCKNIX_OPTIONS=$HERE/../system/rootfs/usr/libexec/banana/rocknix-options ROCKNIX_SETTINGS=$Tux/system.cfg ROCKNIX_LOCK=$Tux/rxlock ROCKNIX_ES_SYSTEMS=$HERE/../rocknix/tests/es_systems.cfg ROCKNIX_ES_FEATURES=$HERE/../rocknix/tests/es_features.cfg"
+: > "$Tux/system.cfg"
+# shellcheck disable=SC2086 # ($RXO: several VAR=value words)
+tux_run dsone "rows Nintendo DS; press start; section Nintendo DS; settle; shot dsone" $RXO ROCKNIX_ES_EXTRA="$HERE/../rocknix/sideload/emulators-extra.conf"
+tux_check dsone "rows Nintendo DS: "
+tux_not dsone "rows Nintendo DS: .*Emulator="
+# shellcheck disable=SC2086
+printf 'nds bananads bananads-sa default\nnds drastic drastic-sa\n' > "$Tux/extras-both.conf"
+tux_run dsmany "rows Nintendo DS" $RXO ROCKNIX_ES_EXTRA="$Tux/extras-both.conf"
+tux_check dsmany "rows Nintendo DS: .*Emulator="
+# shellcheck disable=SC2086
+tux_run dsnone "rows Nintendo DS" $RXO ROCKNIX_ES_EXTRA="$Tux/no-extras.conf"
+tux_not dsnone "rows Nintendo DS: .*Emulator="
+tux_run dsrgds "rows Nintendo DS" BANANA_BOARD=rgds	# (the RG DS family: SuperDrastic and BananaDS, the row as ever)
+tux_check dsrgds "rows Nintendo DS: .*Emulator="
+# (a game set to DraStic before, in ROCKNIX's settings: it starts BananaDS, as run-rocknix asks rocknix-options)
+printf 'nds["Peel Quest.nds"].emulator=drastic\nnds["Peel Quest.nds"].core=drastic-sa\n' > "$Tux/system.cfg"
+r=$(env $RXO ROCKNIX_ES_EXTRA="$HERE/../rocknix/sideload/emulators-extra.conf" python3 -I "$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" resolve nds "Peel Quest.nds" drastic drastic-sa 2>&1)
+[ "$r" = "bananads bananads-sa" ] || { echo "FAIL thor-ux (dsstale): a game set to DraStic resolves to '$r', not BananaDS"; fail=1; }
+# (and its page says so: the game's Emulator row shows what starts, not "drastic: drastic-sa (not installed)")
+r=$(env $RXO ROCKNIX_ES_EXTRA="$HERE/../rocknix/sideload/emulators-extra.conf" python3 -I "$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" rows nds "Peel Quest.nds" 2>&1 | head -n 1)
+case $r in "emulator	Emulator	"*"		As the system's (BananaDS)	"*) ;; *) echo "FAIL thor-ux (dsstale): the game's page shows a hidden emulator: $(printf '%s' "$r" | cut -c1-160)"; fail=1 ;; esac
+case $r in *"not installed"*) echo "FAIL thor-ux (dsstale): the game's page lists DraStic as not installed"; fail=1 ;; esac
+# (the same with no core saved, as some of ROCKNIX's paths write it)
+printf 'nds["Peel Quest.nds"].emulator=drastic\n' > "$Tux/system.cfg"
+r=$(env $RXO ROCKNIX_ES_EXTRA="$HERE/../rocknix/sideload/emulators-extra.conf" python3 -I "$HERE/../system/rootfs/usr/libexec/banana/rocknix-options" rows nds "Peel Quest.nds" 2>&1 | head -n 1)
+case $r in *"not installed"*) echo "FAIL thor-ux (dsstale): a game set to DraStic with no core shows it as not installed"; fail=1 ;; esac
+: > "$Tux/system.cfg"

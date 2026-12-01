@@ -6562,7 +6562,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			std::string id = bot.substr(dir.size() + 1, bot.size() - dir.size() - 1 - 17);	// (less "-<8 hex>-bot.png")
 			// (a theme with an accent of its own is shown in it)
 			const std::string ownAccent = themeOwnAccent(v);
-			cmd += "mkdir -p \"$D/x\" && printf 'theme = %s\\n" + (ownAccent.empty() ? std::string() : "accent = " + ownAccent + "\\n") + "' " + q(v) + " > \"$D/x/settings.conf\" && timeout 40 " + q(exe) +
+			cmd += "mkdir -p \"$D/x\" && printf 'theme = %s\\n" + (ownAccent.empty() ? std::string() : "accent = " + ownAccent + "\\n") + "' " + q(v) + " > \"$D/x/settings.conf\" && BANANA_NO_SVG=1 timeout 40 " + q(exe) +
 				" --headless \"$D/x/\" --size 640x480 " + thumbArgs + " --data \"$D/x\" --script 'home 0; wait 1500; shot s' >/dev/null 2>&1 && " +
 				"mkdir -p " + q(dir) + " && rm -f " + q(dir + "/" + id) + "-????????-???.png; " +
 				(ownTop ? std::string() : "mv \"$D/x/s-top.png\" " + q(top) + "; ") + "mv \"$D/x/s-bot.png\" " + q(bot) + "; rm -rf \"$D/x\"; ";

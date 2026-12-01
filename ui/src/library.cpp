@@ -258,6 +258,10 @@ namespace banana
 	static std::string svgBox(const std::string& dataDir, const std::string& pic)
 	{
 		if (pic.size() < 5 || lower(pic.substr(pic.size() - 4)) != ".svg") return pic;
+		// (BANANA_NO_SVG: a run that only takes a picture - Settings' theme thumbnails, each with a data folder of its own,
+		// whose cache starts empty: every Tools icon was converted again per theme, in the background, all at once - the
+		// Thor's load went to 24 with the Themes gallery open, 2026-12-01)
+		if (getenv("BANANA_NO_SVG")) return "";
 		struct stat ps;
 		if (stat(pic.c_str(), &ps) != 0) return "";
 		const std::string dir = dataDir + "/cache/svg";

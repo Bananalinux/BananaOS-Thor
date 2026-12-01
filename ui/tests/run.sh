@@ -1677,6 +1677,13 @@ if command -v magick >/dev/null 2>&1; then
     ls "$VX/data/cache/svg/"*.png >/dev/null 2>&1 || { echo "FAIL svg: no PNG drawn from the SVG in data/cache/svg"; fail=1; }
     reds=$(convert "$OUT/svg2-box-top.png" -fuzz 12% -fill black +opaque '#cc0033' -fill white -opaque '#cc0033' -format '%[fx:int(mean*1000)]' info: 2>/dev/null)
     [ "${reds:-0}" -gt 5 ] || { echo "FAIL svg: the SVG's picture isn't on the top screen (red share $reds/1000)"; fail=1; }
+    # a run that only takes a picture (BANANA_NO_SVG: Settings' theme thumbnails, each with a data folder of its own)
+    # draws no SVG: 24 themes each converting every Tools icon in the background put the Thor's load at 24 (2026-12-01)
+    rm -rf "$VX/data/cache/svg"
+    BANANA_NO_SVG=1 "$HERE/banana-ui" --headless "$OUT/svg3-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+        --roms "$VX/roms" --data "$VX/data" --script "home 0; search svg; press start; wait 1; shot box" 2> "$OUT/svg3.log" || { echo "FAIL svg: banana-ui (BANANA_NO_SVG) exited $?"; fail=1; }
+    sleep 3
+    ls "$VX/data/cache/svg/"*.png >/dev/null 2>&1 && { echo "FAIL svg: BANANA_NO_SVG still drew the SVG"; fail=1; }
 else
     echo "svg test skipped (no magick)"
 fi

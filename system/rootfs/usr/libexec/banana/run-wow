@@ -44,7 +44,7 @@
 #                                          the client ends
 #   - the aarch64 Wine (docs/cloud/00): a setting of pc-games' arm64 mode (the entry's "wine", /data/pc/arm64-wine, or
 #     the patched tree dropped in the PC runtime as wine-arm64)
-# (host tests: BANANA_PC_GAMES for pc-games, BANANA_WOW_FREE_MB or BANANA_WOW_FREE_FILE for the free space in MB,
+# (host tests: BANANA_PC_GAMES for pc-games, BANANA_SWAY_PID for sway's pid, BANANA_WOW_FREE_FILE: a file holding the free space in MB,
 # BANANA_LIBEXEC, BANANA_PC, BANANA_PC_ROMS, BANANA_DATA, BANANA_RUN)
 F=$1
 L=${BANANA_LIBEXEC:-/usr/libexec/banana}
@@ -77,8 +77,7 @@ FD=${path%/*}
 
 # the free space on the game's file system, in MB
 free_mb() {
-    if [ -n "$BANANA_WOW_FREE_MB" ]; then echo "$BANANA_WOW_FREE_MB"
-    elif [ -n "$BANANA_WOW_FREE_FILE" ]; then cat "$BANANA_WOW_FREE_FILE" 2>/dev/null || echo 0
+    if [ -n "$BANANA_WOW_FREE_FILE" ]; then cat "$BANANA_WOW_FREE_FILE" 2>/dev/null || echo 0
     else df -Pk "$FD" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }'
     fi
 }
@@ -141,22 +140,25 @@ if low; then
 fi
 wtf_force "$FD/WTF/Config.wtf" || say "couldn't write $FD/WTF/Config.wtf"
 
-# the client's window (Wine names its X11 class after the program) on the top output, full screen; once per sway (the
-# marker holds its socket: a sway started again has lost the rule)
+# the client's window (Wine names its X11 class after the program) on the top output, full screen; once per sway, as
+# run-artemis's rules (the marker named after sway's pid: a sway started again has lost the rule)
 TOP=${BANANA_TOP:-}
-if [ -n "$TOP" ] && command -v swaymsg >/dev/null 2>&1 && [ "$(cat "$RUN/wow-sway-rule" 2>/dev/null)" != "${SWAYSOCK:-sway}" ]; then
-    swaymsg "for_window [class=\"(?i)^wow(-arm64)?\\.exe\$\"] move window to output $TOP, fullscreen enable" >/dev/null 2>&1 &&
-        { mkdir -p "$RUN" 2>/dev/null; echo "${SWAYSOCK:-sway}" > "$RUN/wow-sway-rule" 2>/dev/null; }
+if [ -n "$TOP" ] && command -v swaymsg >/dev/null 2>&1; then
+    sp=${BANANA_SWAY_PID:-$(pidof sway 2>/dev/null | cut -d' ' -f1)}
+    mk="$RUN/wow-sway.${sp:-none}"
+    if [ ! -e "$mk" ] && swaymsg "for_window [class=\"(?i)^wow(-arm64)?\\.exe\$\"] move window to output $TOP, fullscreen enable" >/dev/null 2>&1; then
+        mkdir -p "$RUN" 2>/dev/null; rm -f "$RUN"/wow-sway.* 2>/dev/null; : > "$mk" 2>/dev/null
+    fi
 fi
 
 # the saved sign-in: the folder to run the client from (the shadow with login.txt, or the game's own)
-from=$FD; shadow=
+from=$FD
 if [ -x "$WL" ]; then
     "$WL" clear "$SH" >> "$LOG" 2>&1
     case $("$WL" status 2>> "$LOG") in
     saved|saved-pin)
         if "$WL" shadow "$FD" "$SH" >> "$LOG" 2>&1 && [ -e "$SH/${path##*/}" ]; then
-            from=$SH; shadow=1
+            from=$SH
             "$WL" write "$SH" --pid $$ < /dev/null >> "$LOG" 2>&1; w=$?
             case $w in
             0) say "the saved sign-in is ready" ;;
@@ -171,13 +173,13 @@ if [ -x "$WL" ]; then
 fi
 
 rm -f "$RUN/wow-low" "$RUN/wow-long" 2>/dev/null
-say "start $path${from:+ (from $from)}, $(free_mb) MB free"
+say "start $path (from $from), ${m:-?} MB free"
 # (in a session of its own: the menu's Quit, TERM to this launcher's group, reaches this script, which asks the
 # client to close - a TERM straight to Wine would end it without saving - not the client)
 setsid "$PCG" run "$F" "$from/${path##*/}" -d3d11 &
 G=$!
 C=
-[ -n "$shadow" ] && export BANANA_WOW_SHADOW="$SH"
+[ "$from" = "$SH" ] && export BANANA_WOW_SHADOW="$SH"
 [ -x "$COMP" ] && { setsid "$COMP" "$FD" >> "$LOG" 2>&1 & C=$!; }
 
 # the client asked to close (its window's close: it saves), then Wine ended after the grace if it hasn't
@@ -194,7 +196,7 @@ close_game() {
         # (the downloading hook: the sign-in's cap made the long one, once)
         if [ -e "$RUN/wow-long" ]; then
             rm -f "$RUN/wow-long"
-            [ -n "$shadow" ] && { say "the client is downloading before its login screen: the sign-in kept longer"; "$WL" long "$SH" >> "$LOG" 2>&1; }
+            [ "$from" = "$SH" ] && { say "the client is downloading before its login screen: the sign-in kept longer"; "$WL" long "$SH" >> "$LOG" 2>&1; }
         fi
         low || continue
         note "WoW stopped" "Less than $MIN_GB GB free on the card: the game's download filled it. Free some space to play"

@@ -69,6 +69,8 @@ printf '#!/bin/sh\necho "swaymsg $*" >> "%s/log"\n' "$T" > "$T/bin/swaymsg"
 chmod +x "$GE/bin/"* "$T/box64" "$T/lib/"* "$T/bin/swaymsg"
 cp "$B/pc-games" "$T/lib/pc-games"; [ -f "$B/run-wow" ] && cp "$B/run-wow" "$T/lib/run-wow"; chmod +x "$T/lib/"*
 printf 'MemTotal:       7680000 kB\n' > "$T/proc/meminfo"
+# the free space run-wow is told (MB), one file a value
+for v in 50000 5000 oops; do echo $v > "$T/free-$v"; done
 
 ROMS=$T/roms
 mkdir -p "$ROMS/World of Warcraft/_forever_/WTF" "$ROMS/World of Warcraft/_forever_/x64"
@@ -148,7 +150,7 @@ CR=$(printf '\r')
 printf 'SET locale "enUS"\r\nSET gxApi "D3D12"\r\nSET hdrEnabled "1"\r\nSET gxMaximize "0"\r\nSET gxWindowedResolution "3840x2160"\r\nSET portal "eu"\r\nset GXAPI "D3D12"\r\nSET worldBaseMip "0"\r\n' > "$C"
 cp "$C" "$T/orig.wtf"
 printf '#!/bin/sh\necho "pc-games $*" >> "%s/log"\nexit 0\n' "$T" > "$T/fakepc"; chmod +x "$T/fakepc"
-: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 || bad "run-wow failed: $(cat "$T/out")"
+: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 || bad "run-wow failed: $(cat "$T/out")"
 for kv in 'gxApi "D3D11"' 'gxMaximize "1"' 'gxWindowedResolution "1920x1080"' 'gxFullscreenResolution "1920x1080"' \
           'GamePadEnable "1"' 'InputDeviceInterfaceStyle "1"' 'worldBaseMip "2"' 'graphicsTextureResolution "0"' 'componentTextureLevel "1"'; do
     [ "$(grep -ci "^SET ${kv%% *} " "$C")" = 1 ] && grep -q "^SET $kv$CR\$" "$C" || bad "Config.wtf: $kv not forced once: $(tr '\r\n' '~|' < "$C")"
@@ -161,33 +163,33 @@ for l in 'SET locale "enUS"' 'SET hdrEnabled "1"' 'SET portal "eu"'; do grep -qx
 grep -q "^pc-games run $W $ROMS/World of Warcraft/_forever_/Wow-ARM64.exe -d3d11$" "$T/log" || bad "run-wow: the client not started with -d3d11: $(cat "$T/log")"
 # no Config.wtf yet: one with the forced keys alone
 rm -rf "$ROMS/World of Warcraft/_forever_/WTF"
-BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
+BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
 [ "$(grep -c . "$C" 2>/dev/null)" = 9 ] && grep -qx 'SET gxApi "D3D11"' "$C" || bad "a new Config.wtf: $(tr '\n' '|' < "$C" 2>/dev/null)"
 # extra keys the owner adds (/data/pc/wow-cvars: a client knob for its background download, once one is known)
 printf 'someKnob 0\n# a note\ntextLocale "enUS"\nspacedKey two words\n' > "$T/pc/wow-cvars"
-BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
+BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
 grep -qx 'SET someKnob "0"' "$C" && grep -qx 'SET textLocale "enUS"' "$C" && grep -qx 'SET spacedKey "two words"' "$C" ||
     bad "wow-cvars' keys not forced as written: $(tr '\n' '|' < "$C")"
 rm -f "$T/pc/wow-cvars"
 # the window on the top output, full screen (sway's rule for its X11 class)
-: > "$T/log"; PATH="$T/bin:$PATH" BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
+: > "$T/log"; PATH="$T/bin:$PATH" BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
 grep -q '^swaymsg for_window \[class=.*[Ww]ow.*\] move window to output DSI-2, fullscreen enable' "$T/log" || bad "no sway rule for the client's window: $(grep swaymsg "$T/log")"
-# (once per sway: again only for a sway that is a new one, its socket another)
-for s in a a b; do PATH="$T/bin:$PATH" SWAYSOCK="$T/sway-$s.sock" BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1; done
+# (once per sway: again only for a sway that is a new one, another pid)
+for s in 11 11 12; do PATH="$T/bin:$PATH" BANANA_SWAY_PID=$s BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" >/dev/null 2>&1; done
 [ "$(grep -c '^swaymsg for_window' "$T/log")" = 3 ] || bad "the sway rule not once per sway: $(grep -c '^swaymsg for_window' "$T/log") times"
 # a C: program isn't run-wow's: said so, not "isn't there"
 printf 'exe = C:/Games/WoW/_forever_/Wow-ARM64.exe\narch = arm64\nlauncher = wow\n' > "$T/c.pc"; : > "$T/log"
-BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$T/c.pc" > "$T/out" 2>&1 && bad "a C: entry ran"
+BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$T/c.pc" > "$T/out" 2>&1 && bad "a C: entry ran"
 grep -q 'C:' "$T/log" && ! grep -q "isn't there" "$T/log" || bad "a C: entry: $(grep notify "$T/log")"
 
 # ---- the space guard ----
 # the free space unknown (df failing): not taken for "none left" - the game starts, no shell error
-: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=oops sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 || bad "an unknown free space refused the start: $(cat "$T/out")"
+: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-oops" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 || bad "an unknown free space refused the start: $(cat "$T/out")"
 grep -q '^pc-games run' "$T/log" || bad "an unknown free space: the client not started: $(cat "$T/out")"
-: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=5000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "started with 5 GB free"
+: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-5000" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "started with 5 GB free"
 grep -q '^pc-games run' "$T/log" && bad "the client started under the threshold"
 grep -q '^notify ' "$T/log" || bad "under the threshold: no notice"
-: > "$T/log"; BANANA_WOW_MIN_FREE_GB=4 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=5000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1 || bad "the threshold isn't a setting"
+: > "$T/log"; BANANA_WOW_MIN_FREE_GB=4 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_FILE="$T/free-5000" sh "$T/lib/run-wow" "$W" >/dev/null 2>&1 || bad "the threshold isn't a setting"
 # falling under it while playing: stopped through Wine (taskkill); the downloading hook (run/wow-long) on the way
 echo 50000 > "$T/free"; rm -f "$T/stopped"; : > "$T/log"
 ( sleep 1; mkdir -p "$T/run"; : > "$T/run/wow-long"; sleep 2; echo 3000 > "$T/free" ) &
@@ -204,7 +206,7 @@ grep -q "^companion $ROMS/World of Warcraft/_forever_ \[$SH\]$" "$T/log" && grep
 # (taskkill); one that doesn't close ended (stop --kill) after the grace ----
 quit_run() {
     rm -f "$T/stopped"; : > "$T/log"; : > "$T/data/logs/pc-games.log"
-    BANANA_T_WL=none BANANA_WOW_FREE_MB=50000 setsid sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 & q=$!
+    BANANA_T_WL=none BANANA_WOW_FREE_FILE="$T/free-50000" setsid sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 & q=$!
     sleep 2; kill -TERM -$q 2>/dev/null
     i=0; while kill -0 $q 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
     kill -0 $q 2>/dev/null && { bad "Quit: run-wow still running after 15 s"; kill -KILL -$q 2>/dev/null; }
@@ -220,7 +222,7 @@ grep -q 'wine: client got TERM' "$T/log" && bad "Quit (not closing): the group's
 
 # ---- a refused start (Steam running): a notice, and nothing done before it ----
 mkdir -p "$T/proc/4242"; echo gamescope-wl > "$T/proc/4242/comm"; : > "$T/log"; cp "$C" "$T/before.wtf"
-BANANA_T_WL=saved BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "run-wow started beside gamescope"
+BANANA_T_WL=saved BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "run-wow started beside gamescope"
 grep -q '^notify .*[Ss]team' "$T/log" || bad "beside gamescope: no notice naming Steam: $(grep notify "$T/log")"
 grep -q '^wl shadow\|^wl write\|^companion\|Wow-ARM64.exe -d3d11' "$T/log" && bad "beside gamescope: the sign-in, companion or client started: $(cat "$T/log")"
 cmp -s "$C" "$T/before.wtf" || bad "beside gamescope: Config.wtf changed"
@@ -228,7 +230,7 @@ rm -rf "$T/proc/4242"
 
 # ---- the saved sign-in (guide 02's wowf-login) ----
 R="$ROMS/World of Warcraft/_forever_"
-wl_run() { : > "$T/log"; BANANA_T_QUICK=1 BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1; }
+wl_run() { : > "$T/log"; BANANA_T_QUICK=1 BANANA_WOW_FREE_FILE="$T/free-50000" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1; }
 line() { grep -n "$1" "$T/log" | head -n 1 | cut -d: -f1; }
 # saved: the stale shadow cleared, the shadow made, login.txt written (the launcher's pid, no tty) before the client
 # starts through the shadow's link (not the real folder), cleared at the end
@@ -264,7 +266,7 @@ BANANA_WOWF_LOGIN="$T/none" BANANA_T_WL=saved wl_run; rc=$?
 
 # ---- run-pc: the WoW entry goes through run-wow ----
 mkdir -p "$T/lx"; printf '#!/bin/sh\necho "lx $(basename "$0") $*" >> "%s/log"\nexit 0\n' "$T" > "$T/lx/run-wow"
-cp "$T/lx/run-wow" "$T/lx/pc-games"; chmod +x "$T/lx/"*; printf 'HW_SERVICES=systemd\n' > "$T/hw.conf"
+printf '#!/bin/sh\n[ "$1" = mem ] && exec sh "%s" "$@"\necho "lx $(basename "$0") $*" >> "%s/log"\nexit 0\n' "$B/pc-games" "$T" > "$T/lx/pc-games"; chmod +x "$T/lx/"*; printf 'HW_SERVICES=systemd\n' > "$T/hw.conf"
 : > "$T/log"; PATH="$T/bin:$PATH" BANANA_LIBEXEC="$T/lx" BANANA_HW_CONF="$T/hw.conf" BANANA_NO_SCOPE=1 sh "$B/run-pc" "$W"
 grep -q "^lx run-wow $W$" "$T/log" || bad "run-pc didn't hand WoW to run-wow: $(cat "$T/log")"
 grep -q "^lx pc-games run" "$T/log" && bad "run-pc ran WoW as a plain PC game"

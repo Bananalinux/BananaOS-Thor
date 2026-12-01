@@ -1,73 +1,91 @@
-# The systems' pictures (ui/assets/rnds/icons/sys/<file>.png), from libretro's "Systematic" icons (retroarch-assets,
-# CC BY 4.0) as the owner chose them 2026-12-01: the device itself, its cartridge or disc ("-content") only where the
-# set has no device. One line per picture: the file name here, the set's name, then the ES system ids (ROCKNIX's and
-# Banana's) that use it. tools/system-icons/make-icons.py makes the PNGs and the systems.cfg section from it.
-# Systems with no picture in the set keep their icon: psx, gamegear/ggh, virtualboy, wii, pokemini, channelf, scv,
-# pc-8800, pet, gameandwatch (its own), the collections and apps.
-nds	Nintendo - Nintendo DS Decrypted	nds,ndsiware
-3ds	Nintendo - Nintendo 3DS black	3ds
-gba	Nintendo - Game Boy Advance	gba,gbah,gbav
-gbc	Nintendo - Game Boy Color-content	gbc,gbch
-gb	Nintendo - Game Boy-content	gb,gbh,megaduck
-snes	Nintendo - Super Nintendo Entertainment System (U)	snes,sfc,snesh,snesmsu1,sufami
-satellaview	Nintendo - Satellaview-content	satellaview
-nes	Nintendo - Nintendo Entertainment System	nes,nesh,famicom
-fds	Nintendo - Family Computer Disk System	fds
-n64	Nintendo - Nintendo 64DD	n64
-n64dd	Nintendo - Nintendo 64DD-content	n64dd,64dd
-gamecube	Nintendo - GameCube	gamecube,gc,triforce
-wiiu	Nintendo - Wii U	wiiu
-megadrive	Sega - Mega Drive - Genesis	megadrive,genesis,megadrive-japan,megadriveh,genh
-megacd	Sega - Mega-CD - Sega CD-content	megacd,segacd
-sega32x	Sega - 32X	sega32x
-mastersystem	Sega - Master System - Mark III	mastersystem
-sg1000	Sega - SG-1000	sg-1000
-saturn	Sega - Saturn	saturn
-dreamcast	Sega - Dreamcast (J)	dreamcast
-pico	Sega - PICO	pico
-ps2	Sony - PlayStation 2	ps2
-ps3	Sony - PlayStation 3	ps3
-psp	Sony - PlayStation Portable-content	psp,pspminis
-psvita	Sony - PlayStation Vita	psvita
-xbox	Microsoft - XBOX	xbox
-pcengine	NEC - PC Engine - TurboGrafx 16 (E)	pcengine,tg16
-pcenginecd	NEC - PC Engine CD - TurboGrafx-CD	pcenginecd,tg16cd
-supergrafx	NEC - PC Engine SuperGrafx-content	supergrafx
-pcfx	NEC - PC-FX	pcfx
-pc98	NEC - PC-98	pc-9800,pc98
-neogeo	SNK - Neo Geo	neogeo,neocd
-ngp	SNK - Neo Geo Pocket	ngp
-ngpc	SNK - Neo Geo Pocket Color-content	ngpc
-wonderswan	Bandai - WonderSwan	wonderswan
-wonderswancolor	Bandai - WonderSwan Color	wonderswancolor
-atari2600	Atari - 2600	atari2600,atari
-atari5200	Atari - 5200	atari5200
-atari7800	Atari - 7800	atari7800
-atari800	Atari - XEGS	atari800,atarixe
-atarijaguar	Atari - Jaguar	atarijaguar
-atarilynx	Atari - Lynx	atarilynx
-atarist	Atari - ST	atarist
-amiga	Commodore - Amiga-content	amiga,amigacd32
-c64	Commodore - 64	c64,c128
-c16	Commodore - Plus-4	c16
-vic20	Commodore - VIC-20	vic20
-amstradcpc	Amstrad - CPC	amstradcpc
-msx	Microsoft - MSX-content	msx
-msx2	Microsoft - MSX2-content	msx2
-zxspectrum	Sinclair - ZX Spectrum	zxspectrum
-zx81	Sinclair - ZX 81	zx81
-x68000	Sharp - X68000-content	x68000
-colecovision	Coleco - ColecoVision	colecovision
-intellivision	Mattel - Intellivision	intellivision
-odyssey2	Magnavox - Odyssey2	odyssey2,videopac
-vectrex	GCE - Vectrex (U)	vectrex
-supervision	Watara - Supervision	supervision
-gp32	Game Park - GP32	gp32
-arcade	MAME	arcade,mame,fbn,fbneo,daphne,atomiswave,naomi,st-v,segamodel3,model2,model3
-cps1	Capcom - CP System I	cps1
-cps2	Capcom - CP System II	cps2
-cps3	Capcom - CP System III	cps3
-chip8	CHIP-8	chip-8
-scummvm	ScummVM	scummvm
-easyrpg	RPG Maker 2003	easyrpg
-dos	DOS	pc
+# The systems' cards (ui/assets/rnds/icons/sys/<file>.png): each a picture from libretro's "Systematic" icons
+# (retroarch-assets, CC BY 4.0) as the owner chose them 2026-12-01 - the device itself, its cartridge or disc ("-content")
+# only where the set has no device - framed as a card with the system's name, maker and year in Creato Display (the
+# card's look: make-icons.py). One line per card, TAB separated:
+#   file   the set's picture (or =<file>: another line's picture; @<icon>: the menu's own pixel icon, rnds/icons/<icon>,
+#          for a system the set has no picture of)   the ES system ids (ROCKNIX's and Banana's)
+#   year   the system's first release anywhere (- : no year pill; left out rather than guessed)
+#   [name  maker]   only for a card no systems.conf lists: the menu's own name and maker win where it lists one
+# tools/system-icons/make-icons.py makes the PNGs and the systems.cfg section from it.
+# Systems the menu lists with no picture in the set get a card with the menu's own pixel icon in its window (@...);
+# channelf, scv, pc-8800 and pet (no systems.conf lists them), the collections and the apps keep their icon. "pc" (the
+# Thor's PC games, Windows, also a dock shortcut) isn't DOS: it keeps its icon too.
+nds	Nintendo - Nintendo DS Decrypted	nds,ndsiware	2004
+3ds	Nintendo - Nintendo 3DS black	3ds	2011
+gba	Nintendo - Game Boy Advance	gba,gbah,gbav	2001
+gbc	Nintendo - Game Boy Color-content	gbc,gbch	1998
+gb	Nintendo - Game Boy-content	gb,gbh,megaduck	1989
+snes	Nintendo - Super Nintendo Entertainment System (U)	snes,sfc,snesh,snesmsu1,sufami	1990
+satellaview	Nintendo - Satellaview-content	satellaview	1995	Satellaview	Nintendo
+nes	Nintendo - Nintendo Entertainment System	nes,nesh,famicom	1983
+fds	Nintendo - Family Computer Disk System	fds	1986	Famicom Disk System	Nintendo
+n64	Nintendo - Nintendo 64DD	n64	1996
+n64dd	Nintendo - Nintendo 64DD-content	n64dd,64dd	1999	64DD	Nintendo
+gamecube	Nintendo - GameCube	gamecube,gc,triforce	2001
+wiiu	Nintendo - Wii U	wiiu	2012	Wii U	Nintendo
+megadrive	Sega - Mega Drive - Genesis	megadrive,genesis,megadrive-japan,megadriveh,genh	1988
+megacd	Sega - Mega-CD - Sega CD-content	megacd,segacd	1991
+sega32x	Sega - 32X	sega32x	1994
+mastersystem	Sega - Master System - Mark III	mastersystem	1985
+sg1000	Sega - SG-1000	sg-1000	1983	SG-1000	Sega
+saturn	Sega - Saturn	saturn	1994
+dreamcast	Sega - Dreamcast (J)	dreamcast	1998
+pico	Sega - PICO	pico	1993	Pico	Sega
+ps2	Sony - PlayStation 2	ps2	2000
+ps3	Sony - PlayStation 3	ps3	2006	PlayStation 3	Sony
+psp	Sony - PlayStation Portable-content	psp,pspminis	2004
+psvita	Sony - PlayStation Vita	psvita	2011
+xbox	Microsoft - XBOX	xbox	2001	Xbox	Microsoft
+pcengine	NEC - PC Engine - TurboGrafx 16 (E)	pcengine,tg16	1987
+pcenginecd	NEC - PC Engine CD - TurboGrafx-CD	pcenginecd,tg16cd	1988
+supergrafx	NEC - PC Engine SuperGrafx-content	supergrafx	1989	SuperGrafx	NEC
+pcfx	NEC - PC-FX	pcfx	1994
+pc98	NEC - PC-98	pc-9800,pc98	1982	PC-98	NEC
+neogeo	SNK - Neo Geo	neogeo	1990
+neocd	=neogeo	neocd	1994
+ngp	SNK - Neo Geo Pocket	ngp	1998	Neo Geo Pocket	SNK
+ngpc	SNK - Neo Geo Pocket Color-content	ngpc	1999
+wonderswan	Bandai - WonderSwan	wonderswan	1999	WonderSwan	Bandai
+wonderswancolor	Bandai - WonderSwan Color	wonderswancolor	2000
+atari2600	Atari - 2600	atari2600,atari	1977
+atari5200	Atari - 5200	atari5200	1982
+atari7800	Atari - 7800	atari7800	1986
+atari800	Atari - XEGS	atari800,atarixe	1979	Atari 800	Atari
+atarijaguar	Atari - Jaguar	atarijaguar	1993
+atarilynx	Atari - Lynx	atarilynx	1989
+atarist	Atari - ST	atarist	1985	Atari ST	Atari
+amiga	Commodore - Amiga-content	amiga,amigacd32	1985
+c64	Commodore - 64	c64,c128	1982
+c16	Commodore - Plus-4	c16	1984	Commodore 16	Commodore
+vic20	Commodore - VIC-20	vic20	1980	VIC-20	Commodore
+amstradcpc	Amstrad - CPC	amstradcpc	1984
+msx	Microsoft - MSX-content	msx	1983
+msx2	Microsoft - MSX2-content	msx2	1985	MSX2	MSX
+zxspectrum	Sinclair - ZX Spectrum	zxspectrum	1982
+zx81	Sinclair - ZX 81	zx81	1981	ZX81	Sinclair
+x68000	Sharp - X68000-content	x68000	1987
+colecovision	Coleco - ColecoVision	colecovision	1982
+intellivision	Mattel - Intellivision	intellivision	1979
+odyssey2	Magnavox - Odyssey2	odyssey2,videopac	1978
+vectrex	GCE - Vectrex (U)	vectrex	1982
+supervision	Watara - Supervision	supervision	1992	Supervision	Watara
+gp32	Game Park - GP32	gp32	2001	GP32	Game Park
+arcade	MAME	arcade,mame,fbn,fbneo,daphne,st-v,segamodel3,model2,model3	-
+naomi	=arcade	naomi	1998
+atomiswave	=arcade	atomiswave	2003
+cps1	Capcom - CP System I	cps1	1988	CP System	Capcom
+cps2	Capcom - CP System II	cps2	1993	CP System II	Capcom
+cps3	Capcom - CP System III	cps3	1996	CP System III	Capcom
+chip8	CHIP-8	chip-8	-	CHIP-8	RCA
+scummvm	ScummVM	scummvm	-
+easyrpg	RPG Maker 2003	easyrpg	-	EasyRPG	EasyRPG
+dos	DOS	dos	1981
+psx	@psx.png	psx	1994
+gamegear	@handheld.png	gamegear,ggh	1990
+virtualboy	@handheld.png	virtualboy	1995
+pokemini	@handheld.png	pokemini	2001
+wii	@disc.png	wii	2006
+gameandwatch	@gameandwatch.png	gameandwatch,gw	1980
+3do	@disc.png	3do	1993
+cdi	@disc.png	cdi,cdimono1	1991
+pico8	@fantasy.png	pico-8	2015

@@ -45,6 +45,14 @@ namespace banana
 		return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 	}
 
+	// until when (monoNs) the windows are looked at every 3 s (handleSdl): 20 s after anything that can have moved them -
+	// the windows opened, the screens taken back from a game or an app, the sheet closed, SDL saying a window was shown
+	// or resized - and once a minute otherwise. Every look is sway's whole tree, and sway 1.11 keeps ~90 KB of each
+	// reply: looked at every 3 s for good, sway grew ~1.7 MB a minute (600 MB after 6 h on the owner's Thor, 2026-12-01)
+	static int64_t sdlWatchUntil = 0;
+	static void sdlWatchWindows() { sdlWatchUntil = monoNs() + 20000000000LL; }
+
+
 	// the loop's wake-up: at a time (a pending present's refresh), else SDL's events pumped every 50 ms
 	void Display::sdlArm(int64_t at)
 	{
@@ -229,6 +237,7 @@ namespace banana
 		sdl = true;
 		masterAtOpen = true;
 		blank();
+		sdlWatchWindows();
 		return true;
 	}
 
@@ -288,6 +297,7 @@ namespace banana
 	// the game's views as they were (sdlRemember) on the screens in mask: fullscreen again, and the focus back
 	void Display::sdlRestore(int mask)
 	{
+		sdlWatchWindows();
 		for (int s = 0; s < 2; s++)
 			if ((mask & (1 << s)) && theirCon[s] && theirFs[s])
 				swayRun("[con_id=" + std::to_string(theirCon[s]) + "] fullscreen enable");
@@ -336,6 +346,7 @@ namespace banana
 	void Display::giveBackSdl()
 	{
 		if (!borrowMask) return;
+		sdlWatchWindows();
 		for (int s = 0; s < 2; s++)
 			if ((borrowMask & (1 << s)) && sdlWin[s]) { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
 		SDL_PumpEvents();
@@ -367,6 +378,7 @@ namespace banana
 	{
 		if (!sdlSheet) return;
 		sdlSheet = false;
+		sdlWatchWindows();
 		if (sdlWin[1]) { SDL_DestroyWindow(W_(sdlWin[1])); sdlWin[1] = nullptr; }
 		SDL_PumpEvents();
 		sdlRestore(2);
@@ -497,7 +509,7 @@ namespace banana
 		// the menu draws or not: it was only done after 3 quiet seconds, and a menu that never rests (the screensaver,
 		// a game's video behind it) left the bottom screen black (2026-11-14)
 		static int64_t windowsCheckedAt = 0;
-		if (monoNs() - windowsCheckedAt > 3000000000LL)
+		if (monoNs() - windowsCheckedAt > (monoNs() < sdlWatchUntil ? 3000000000LL : 60000000000LL))
 		{
 			windowsCheckedAt = monoNs();
 			if (leased < 0 && !sdlSheet)
@@ -532,7 +544,7 @@ namespace banana
 				redraw = true;
 				for (auto& f : sdlWhole) f.soon();	// (its surface may be made again: whole presents)
 			}
-		if (redraw) exposed = true;
+		if (redraw) { exposed = true; sdlWatchWindows(); }
 	}
 
 	void Display::blankSdl()

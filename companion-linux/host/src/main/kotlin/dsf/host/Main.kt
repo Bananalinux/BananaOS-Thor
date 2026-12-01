@@ -20,7 +20,10 @@ import kotlin.system.exitProcess
 /**
  * dsf-companion: DS-Forever's bottom-screen companion on Linux.
  *
- *   dsf-companion [--headless OUT.png] [--seconds N] [--fullscreen] [--no-input]
+ *   dsf-companion [--headless] [--shot OUT.png] [--seconds N] [--fullscreen] [--no-input]
+ *
+ * --headless renders without a window (Skia raster only); --seconds ends the run after N seconds (default: until closed;
+ * 3 when headless); --shot saves the last frame as PNG.
  *
  * Environment (all optional; see README.md "Launching"):
  *   DSF_GAME_DIR     the game folder (the one with .build.info and _forever_/Logs/General.log): the companion's "game_path"
@@ -30,26 +33,29 @@ import kotlin.system.exitProcess
  *   DSF_ON_QUIT      a command run when the companion asks to close the game (the menu's Exit game)
  */
 fun main(args: Array<String>) {
-    var headless: File? = null
-    var seconds = 3.0
+    var headless = false
+    var shot: File? = null
+    var seconds = -1.0
     var fullscreen = false
     var input = true
     var i = 0
     while (i < args.size) {
         when (args[i]) {
-            "--headless" -> headless = File(args[++i])
+            "--headless" -> headless = true
+            "--shot" -> shot = File(args[++i])
             "--seconds" -> seconds = args[++i].toDouble()
             "--fullscreen" -> fullscreen = true
             "--no-input" -> input = false
-            "-h", "--help" -> { println("usage: dsf-companion [--headless OUT.png] [--seconds N] [--fullscreen] [--no-input]"); return }
+            "-h", "--help" -> { println("usage: dsf-companion [--headless] [--shot OUT.png] [--seconds N] [--fullscreen] [--no-input]"); return }
             else -> { System.err.println("unknown argument ${args[i]}"); exitProcess(2) }
         }
         i++
     }
-    exitProcess(run(headless, seconds, fullscreen, input))
+    if (headless && seconds < 0) seconds = 3.0
+    exitProcess(run(headless, shot, seconds, fullscreen, input))
 }
 
-fun run(headless: File?, seconds: Double, fullscreen: Boolean, input: Boolean): Int {
+fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, input: Boolean): Int {
     Looper.prepareMainLooper()
     val ctx = AppContext.fromEnv()
     val app = Application()
@@ -67,13 +73,13 @@ fun run(headless: File?, seconds: Double, fullscreen: Boolean, input: Boolean): 
     LauncherHooks.quitApp = { _ -> onQuit("quit") }
     LauncherHooks.exitNow = { why -> onQuit("exit: $why") }
     Launcher.set(LinuxLauncher())
-    if (input && headless == null) {
+    if (input && !headless) {
         try { InputSink.sink = LinuxSink(System.getenv("DSF_GAME_DISPLAY") ?: System.getenv("DISPLAY")) }
         catch (t: Throwable) { Log.w("dsf-host", "no game input (XTest): ${t.message}") }
     }
 
     val width = Env.width(); val height = Env.height()
-    val sdl = if (headless == null) SdlWindow("DS Forever", width, height, fullscreen) else null
+    val sdl = if (!headless) SdlWindow("DS Forever", width, height, fullscreen) else null
     val surface = sdl?.surface ?: RasterSurface(width, height) { }
     WindowHost.set(object : WindowHost() {
         override fun windowAdded(window: PhoneWindow, root: ViewRootImpl) {
@@ -93,27 +99,30 @@ fun run(headless: File?, seconds: Double, fullscreen: Boolean, input: Boolean): 
     activity.makeVisible()
 
     val main = Looper.getMainLooper()
-    val end = if (headless != null) SystemClock.uptimeMillis() + (seconds * 1000).toLong() else Long.MAX_VALUE
+    val end = if (seconds >= 0) SystemClock.uptimeMillis() + (seconds * 1000).toLong() else Long.MAX_VALUE
     while (!(sdl?.closed ?: false) && !activity.isFinishing && SystemClock.uptimeMillis() < end && !quit) {
         main.runDue()
         val next = main.queue.nextWhen()
         val wait = if (next < 0) 100 else (next - SystemClock.uptimeMillis()).coerceIn(0, 100).toInt()
         if (sdl != null) sdl.pump(wait) else if (wait > 0) Thread.sleep(wait.toLong())
     }
-    if (headless != null) {
+    if (shot != null) {
         // the last state drawn now, whatever was invalidated
         activity.window.decorView.invalidate()
         (activity.window as PhoneWindow).root()?.doTraversal()
-        headless.absoluteFile.parentFile?.mkdirs()
-        headless.writeBytes(surface.png())
-        println("frames ${surface.frames}, ${surface.width}x${surface.height} -> $headless")
+        shot.absoluteFile.parentFile?.mkdirs()
+        shot.writeBytes(surface.png())
     }
+    println("frames ${surface.frames}, ${surface.width}x${surface.height}" + (shot?.let { " -> $it" } ?: ""))
+    lastFrames = surface.frames
     activity.performPause(); activity.performStop(); activity.performDestroy()
     sdl?.destroy()
     return 0
 }
 
 @Volatile private var quit = false
+/** frames drawn by the last [run] (for tests) */
+@Volatile var lastFrames = 0
 
 private fun onQuit(why: String) {
     Log.i("dsf-host", "the companion closes the game ($why)")

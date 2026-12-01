@@ -1,6 +1,6 @@
 # Code review and replacement systems: index and task list
 
-This folder is the output of a parallel review of BananaOS (the Thor port), done on 2026-11-30. It is written for a
+This folder is the output of a parallel review of BananaOS (the Thor port), done on 2026-11-30. **Start at `docs/HANDOVER.md`** (2026-12-01): what is in the branch, what to do first, and what was left. It is written for a
 **local agent with an AYN Thor in hand** that implements the fixes. Nothing in the reviewed code was changed by the
 reviews; the replacement systems (banana-wl and the others in "Replacement systems" below) are new code.
 
@@ -82,7 +82,7 @@ Severities are the **verified** ones. Duplicates are merged: implement only the 
 | 27 | SYS-03 | medium | BR | yes | Quitting a PC game leaves pc.ext4 mounted and wineserver running |
 | 28 | AUX-01 | medium | RX | no | Every Bluetooth pairing reports "Couldn't pair" on ROCKNIX (also ship bt-pair-bredr there) |
 | 29 | AUX-02 | medium | BR | yes | Headphones never reconnect after sleep or boot on PipeWire boards |
-| 30 | AUX-04 | medium | both | no | Steam install stuck at "downloading 0%" on a failed fetch |
+| 30 | AUX-04 | medium | both | no | **Done on this branch** (with AUX-05, through E5): Steam install stuck at "downloading 0%" on a failed fetch |
 | 31 | SETX-02, SETX-05 | medium | see verify-10 | partly | DS widescreen setting saved where no Thor route reads it; wrong DS emulator list on the Thor's own image |
 | 32 | SETX-04 | medium | both | no | Reopening Choose games / Server during a request freezes the menu up to 60 s |
 | 33 | SET-08 | medium | RX | yes | Non-ASCII SSIDs fail under NetworkManager (the ROCKNIX image's Wi-Fi) |
@@ -119,7 +119,7 @@ its doc. **None has run on a Thor yet**: those checklists are the local agent's 
 | **banana-netd** (`system/banana-netd`) | the polling `wifi` script (SYS-05) | in the Thor defconfig only (RG DS after hardware testing); bounded client calls (suspend never waits on it), recovers from wpa_supplicant restarts and lost netlink | `17-banana-netd.md`, `24-banana-netd-review.md` |
 | GPU stack | stock Mesa 26.2.6 build | Mesa 26.2.8 (Turnip autotuner fixes), shader-cache cap, overlay layer, Thor drirc, PC-game Turnip defaults; kernel msm reviewed (no change without the device) | `19-gpu-stack.md` |
 | **PC game memory mode** (`pc-memory`) | games sized for a desktop GPU on 8 GB of unified memory | VRAM cap, game-length zram/swappiness, service pausing, PSI guard with per-game records; every setting undone on every exit path; menu notice on out-of-memory | `20-pc-memory.md`, `25-pc-memory-review.md` |
-| **Banana UX System ("Peel")** | the menu's look and interaction model | **in ui/src**: E1 (SETX-01), E2, E3 (touch targets, CORE-05), E3b, E4, E14 (Peel is the Thor's default), E15 (dock), E18+E18b (hero frame time; p95 target not yet met), E19+E19b (notices and their Settings rows), E9 (confirm dialog), E20 (whole-sentence translations); remaining E-items ranked in ENGINE-CHANGES.md; browsable design system: https://claude.ai/artifact/KZGVQo8Q5SLp1TuFSnyJpc | `docs/ux/UX-MAP.md`, `docs/design/BANANA-UX-SYSTEM.md`, `docs/design/ENGINE-CHANGES.md` |
+| **Banana UX System ("Peel")** | the menu's look and interaction model | **in ui/src**: E1 (SETX-01), E2, E3 (touch targets, CORE-05), E3b, E4, E14 (Peel is the Thor's default), E15 (dock), E18+E18b (hero frame time; p95 target not yet met), E19+E19b (notices and their Settings rows), E9 (confirm dialog, toast, masked Wi-Fi password), E20 (whole-sentence translations); round 4 (2026-12-01): E5, E6, E7, E8, E10, E11, E13, the engine half of E16; E12 and E18's last step are analysed only. State per item: `docs/HANDOVER.md` section 6; browsable design system: https://claude.ai/artifact/KZGVQo8Q5SLp1TuFSnyJpc | `docs/ux/UX-MAP.md`, `docs/design/BANANA-UX-SYSTEM.md`, `docs/design/ENGINE-CHANGES.md` |
 | Ready-to-apply fix patches | writing each verified non-UI fix by hand | 26 tested patches (NET, SYS, AUX, EXT, BR); apply with `git am` in order | `patches/INDEX.md` |
 | Docs | stale docs | every claim about the new systems checked and fixed; Home button described correctly | `26-docs.md` |
 | Theme Studio | stale wasm engine, no Thor preview | rebuilt engine, Thor preview, schema fixed, security fixes | `27-theme-studio-web.md` |

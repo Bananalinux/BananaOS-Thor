@@ -106,7 +106,8 @@ BANANA_BOARD=rgds BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --script "home 0; wait 1200; shot home" 2> "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: banana-ui exited $?"; fail=1; }
 grep -q 'menu: tabs home off' "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: the tabs home is on (or not logged) on an RG DS board"; fail=1; }
 # a game's tile takes its box art's shape (item.artAspect from the file's header): a tall PNG cover a narrow window, a
-# wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows)
+# wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows).
+# (home 2: the DS tab, after E6's Home and Favourites tabs)
 TA=$OUT/thor-art; rm -rf "$TA"; mkdir -p "$TA/data"; cp -r "$FX/roms" "$TA/"; cp -r "$FX/data/." "$TA/data/"
 echo "setup 2" > "$TA/data/setup-done"; echo "theme = user:thor-oled" >> "$TA/data/settings.conf"
 convert -size 140x200 xc:'#c82828' "$TA/roms/nds/media/box/Banana Kart DS.png" 2>/dev/null
@@ -118,7 +119,7 @@ printf '<gameList><game><path>./Banana Kart DS.nds</path><name>Banana Kart DS</n
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-art-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; shot tall; press right; wait 1200; shot wide" 2> "$OUT/thor-art.log" ||
+    --roms "$TA/roms" --data "$TA/data" --script "home 2; wait 2400; shot tall; press right; wait 1200; shot wide" 2> "$OUT/thor-art.log" ||
     { echo "FAIL thor-art: banana-ui exited $?"; fail=1; }
 artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
 set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
@@ -737,7 +738,8 @@ for size in 640x480 1024x768; do
         done
     done
     # Wi-Fi: Settings > Network, the networks from a stand-in wifi script, a password typed by touch, joining,
-    # forgetting, an open network and a WPA3-only one (Settings opens on its groups: R four times is Network)
+    # forgetting, an open network and a WPA3-only one (Settings opens on its groups: R four times is Network; capitals with
+    # the Shift key, 4,0: X shows the password since E9)
     wlog=$OUT/$size-wifi.log
     rm -f "$FX/data/wifi.conf"
     key() { for rc in "$@"; do awk -v rc=$rc 'BEGIN { split(rc, a, ","); printf "touch 1 %.0f %.0f; ", 18 + a[2] * 60.4 + 27, 80 + a[1] * 66 + 29 }'; done; }
@@ -745,7 +747,7 @@ for size in 640x480 1024x768; do
         --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" \
         --script "home 0; press start; press r; press r; press r; press a; press down; shot wifi-row; press down; shot share-row; press up; press a; shot wifi-list; press a; \
             $(key 3,4 2,0 3,5) press start; shot wifi-short; $(key 2,0 3,5 2,0 0,0 0,1) shot wifi-keys; press start; wait 2500; shot wifi-joined; \
-            press y; press down; press down; press a; wait 2500; press up; press a; press x; $(key 1,0 1,1 1,2 1,3 1,4 1,5 4,0 1,6 1,7) press start; \
+            press y; press down; press down; press a; wait 2500; press up; press a; $(key 4,0 1,0 1,1 1,2 1,3 1,4 1,5 4,0 1,6 1,7) press start; \
             wait 2500; shot wifi-end" 2> "$wlog" || { echo "FAIL $size: banana-ui (Wi-Fi) exited $?"; fail=1; }
     conf=$FX/data/wifi.conf
     [ "$(sed -n 's/^[[:space:]]*ssid=//p' "$conf" | tr '\n' '|')" = '"Neighbour 5G"|"Cafe Free"|' ] || { echo "FAIL $size: wifi.conf networks: $(grep ssid= "$conf" | tr -d '\t' | tr '\n' ' ')"; fail=1; }

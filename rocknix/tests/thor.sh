@@ -304,7 +304,7 @@ grep -q '^ExecStart=-/usr/sbin/sshd -i -f /usr/share/banana/rocknix/sshd_config 
     bad "NET-03: no sshd drop-in with BananaOS's sshd_config"
 grep -q 'sources/sshd_config .*/usr/share/banana/rocknix/' "$P/package.mk" || bad "NET-03: package.mk doesn't install sshd_config"
 grep -q 'ExecStart=-/usr/sbin/sshd -i -f /storage/.config/banana/sshd_config ' "$HERE/sideload/sshd-banana.conf" &&
-    grep -q 'kit/sshd_config $C/banana/sshd_config' "$HERE/../tools/rocknix-sideload.sh" || bad "NET-03: the sideload kit doesn't install sshd's settings"
+    grep -q 'put sshd_config "$C/banana/sshd_config"' "$HERE/sideload/banana-kit-apply" || bad "NET-03: the sideload kit doesn't install sshd's settings"
 SC=$S/sshd_config
 [ "$(grep -v '^#' "$SC" | head -n 3 | tr '\n' ' ')" = "PasswordAuthentication no KbdInteractiveAuthentication no Include /etc/ssh/sshd_config " ] ||
     bad "NET-03: sshd_config doesn't turn passwords off before ROCKNIX's own"
@@ -315,12 +315,12 @@ if [ -n "$SSHD" ] && command -v ssh-keygen >/dev/null; then
     # ROCKNIX's own (openssh/package.mk): root logins, passwords left at OpenSSH's default
     printf 'PermitRootLogin yes\nStrictModes no\n' > "$T/sshd/rocknix"
     sed "s|^Include .*|Include $T/sshd/rocknix|" "$SC" > "$T/sshd/config"
-    pw() { "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=$1,addr=$2,lport=22" 2>&1 | sed -n 's/^passwordauthentication //p'; }
+    pw() { "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=$1,addr=$2,lport=22" 2>&1 | sed -n 's/^passwordauthentication //Ip'; }	# (OpenSSH 10 prints its keys capitalised)
     [ "$(pw 169.254.170.2 169.254.170.1)" = yes ] || bad "NET-03: no password on ROCKNIX's USB network: $(pw 169.254.170.2 169.254.170.1)"
     [ "$(pw 192.168.1.20 192.168.1.66)" = no ] || bad "NET-03: a password from the Wi-Fi: $(pw 192.168.1.20 192.168.1.66)"
     [ "$(pw 192.168.1.20 169.254.170.5)" = no ] || bad "NET-03: a password for a USB-network address reaching the Wi-Fi one"
     [ "$(pw 169.254.170.2 192.168.1.66)" = no ] || bad "NET-03: a password from the Wi-Fi to the USB address"
-    "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=1.2.3.4,addr=1.2.3.5,lport=22" | grep -qx 'permitrootlogin yes' ||
+    "$SSHD" -T -f "$T/sshd/config" -h "$T/sshd/hk" -C "user=root,host=x,laddr=1.2.3.4,addr=1.2.3.5,lport=22" | grep -qix 'permitrootlogin yes' ||
         bad "NET-03: ROCKNIX's own settings not read (Include)"
 fi
 grep -q '^Delegate=yes' "$P/system.d/bananasway.service" || bad "bananasway doesn't delegate its control group"

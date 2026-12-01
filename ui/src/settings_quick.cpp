@@ -695,15 +695,34 @@ namespace banana
 			for (size_t i; (i = d.find("  ")) != std::string::npos;) d.erase(i, 1);
 			const float top = 14;
 			const float tw = text(clock[0] == '0' && h12 ? clock + 1 : clock, true, 22, 38, top + 14, p.ink);
-			textWith(d, IR, "|ir", px(30), 38 + tw + px(24), top + 14 + px(6), ink2);
-			if (!gStateName.empty())
+			// on the right what the handheld is doing: the memory used of all and the processor's and graphics' heat (the
+			// sysstat tool's, once a second; the owner, 2026-12-01: "the thor button menu should also display ram usage and
+			// temps" - the meters further down don't fit under the Thor's tiles). In a game the game's name takes the
+			// date's place beside the clock
+			std::string st;
 			{
-				std::string g = gStateName;
-				float gw = textWith(g, IR, "|ir", px(30), 0, 0, ink2, false, 0, true);
-				while (gw > px(520) && g.size() > 4) { g.pop_back(); while (!g.empty() && ((unsigned char)g.back() & 0xc0) == 0x80) g.pop_back(); gw = textWith(g + "...", IR, "|ir", px(30), 0, 0, ink2, false, 0, true); }
-				if (g != gStateName) g += "...";
-				textWith(g, IR, "|ir", px(30), 602 - gw, top + 14 + px(6), ink2);
+				double used, total, c;
+				auto add = [&](const std::string& x) { if (!x.empty()) st += (st.empty() ? "" : "  \xc2\xb7  ") + x; };
+				char b[64];
+				if (num("mem_used_mb", used))
+				{
+					if (num("mem_total_mb", total) && total > 0) snprintf(b, sizeof b, "RAM %.1f / %.1f GB", used / 1024, total / 1024);
+					else snprintf(b, sizeof b, "RAM %.1f GB", used / 1024);
+					add(b);
+				}
+				if (num("cpu_c", c)) add("CPU " + std::to_string((int)std::lround(c)) + "\xc2\xb0""C");
+				if (num("gpu_c", c)) add("GPU " + std::to_string((int)std::lround(c)) + "\xc2\xb0""C");
 			}
+			const float sw = st.empty() ? 0 : textWith(st, IR, "|ir", px(28), 0, 0, ink2, false, 0, true);
+			if (!st.empty()) textWith(st, IR, "|ir", px(28), 602 - sw, top + 14 + px(7), ink2);
+			// (the date, or the game's name, in the room left between the clock and the stats)
+			std::string g = gStateName.empty() ? d : gStateName;
+			const float gx = 38 + tw + px(24), roomW = 602 - sw - px(24) - gx;
+			float gw = textWith(g, IR, "|ir", px(30), 0, 0, ink2, false, 0, true);
+			const std::string whole = g;
+			while (gw > roomW && g.size() > 4) { g.pop_back(); while (!g.empty() && ((unsigned char)g.back() & 0xc0) == 0x80) g.pop_back(); gw = textWith(g + "...", IR, "|ir", px(30), 0, 0, ink2, false, 0, true); }
+			if (g != whole) g += "...";
+			if (roomW > px(60)) textWith(g, IR, "|ir", px(30), gx, top + 14 + px(6), ink2);
 		}
 
 		// the sliders: a slot, the level as a plate in it with the name on it, the percentage and an icon at its end

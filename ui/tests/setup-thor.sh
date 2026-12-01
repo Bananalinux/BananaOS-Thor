@@ -145,6 +145,11 @@ ts_check quick "quickstate: closed"
 PS=$TS/power_supply; rm -rf "$PS"
 for i in 1 2 3 4 5; do mkdir -p "$PS/ps-controller-battery-$i"; printf 'Battery\n' > "$PS/ps-controller-battery-$i/type"; printf 'Device\n' > "$PS/ps-controller-battery-$i/scope"; printf '37\n' > "$PS/ps-controller-battery-$i/capacity"; printf 'Discharging\n' > "$PS/ps-controller-battery-$i/status"; done
 mkdir -p "$PS/battery"; printf 'Battery\n' > "$PS/battery/type"; printf '81\n' > "$PS/battery/capacity"; printf 'Discharging\n' > "$PS/battery/status"
+# the quick menu's header: the memory and the heat on the right of the clock (the owner, 2026-12-01: "the thor button
+# menu should also display ram usage and temps"); the stand-in sysstat's 2048 of 7300 MB, 50 and 44 degrees
+ts_run quickhead "home 0; quick; sleep 300; shot quickhead" BANANA_SYSSTAT="$TS/sysstat"
+qh=$(convert "$OUT/thor-st-quickhead-bot.png" -crop 560x70+620+18 +repage -threshold 40% -format '%[fx:int(mean*1000)]' info: 2>/dev/null)
+[ "${qh:-0}" -gt 20 ] || { echo "FAIL thor quick menu: no RAM and temperatures on the header's right ($qh/1000 lit)"; fail=1; }
 ts_run powerread "home 0; powerread" BANANA_POWER_SUPPLY="$PS"
 ts_check powerread "powerread: 81 discharging"
 # Power off, the last tile (the Thor's power button only sleeps it): A arms it, moving away disarms it, A twice turns it

@@ -119,12 +119,13 @@
       "with": { "cf": "=prim == 1 ? a : prim == 2 ? fav : cap", "ci": "=prim == 1 ? aInk : prim == 2 ? '#1f0713' : capInk" },
       "children": [
         { "type": "group", "visible": "=len(k) == 1 && k != 'L' && k != 'R'", "w": "=sz * p", "h": "=sz * p", "radius": "50%", "fill": "=cf",
-          "children": [ { "type": "image", "src": "thor-oled/key-{k}.png", "fit": "pixel", "x": "50%", "y": "50%", "anchor": "center",
-                          "w": "=round(sz * 0.32) * p", "h": "=round(sz * 0.32) * 1.4 * p", "tint": "=ci" } ] },
+          // (the letter in the menu's own type, Creato Display Bold - it was a pixel-art picture: the owner, 2026-12-01)
+          "children": [ { "type": "text", "text": "{k}", "font": "inter-semibold", "size": "=sz * 0.52 * p", "color": "=ci", "w": "100%", "h": "100%",
+                          "align": "center", "valign": "middle" } ] },
         { "type": "group", "visible": "=k == 'L' || k == 'R'", "w": "=sz * 1.4 * p", "h": "=sz * 0.86 * p",
           "radius": [ "=sz * 0.4 * p", "=sz * 0.4 * p", "=sz * 0.14 * p", "=sz * 0.14 * p" ], "fill": "=cf",
-          "children": [ { "type": "image", "src": "thor-oled/key-{k}.png", "fit": "pixel", "x": "50%", "y": "50%", "anchor": "center",
-                          "w": "=round(sz * 0.3) * p", "h": "=round(sz * 0.3) * 1.4 * p", "tint": "=ci" } ] },
+          "children": [ { "type": "text", "text": "{k}", "font": "inter-semibold", "size": "=sz * 0.48 * p", "color": "=ci", "w": "100%", "h": "100%",
+                          "align": "center", "valign": "middle" } ] },
         { "type": "group", "visible": "=len(k) > 1", "layout": "row", "align": "center", "padding": "=sz * 0.24 * p", "h": "=sz * 0.86 * p",
           "radius": "=sz * 0.43 * p", "fill": "=cf",
           "children": [ { "type": "text", "text": "=upper(k)", "font": "inter-semibold", "size": "=sz * 0.4 * tp", "spacing": "=1 * p", "color": "=ci" } ] }

@@ -1,0 +1,112 @@
+From 9f825b2f3c21f12b4e2b79829eea1af6969fa271 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:32:35 +0000
+Subject: [PATCH] AUX-04: steam install: a failure before the download is
+ written to the progress
+
+The menu writes "<id> 0 downloading" to steam.progress and then runs
+"steam install". Every early exit (no steam line, not logged in, the
+downloader not fetched: no internet, the card not writable) died without
+touching the progress, so the game sheet showed "downloading 0%" for good.
+A Stop pressed while the downloader was being fetched was also lost: its
+flag was removed just before the download started.
+
+steam install now checks the id is a number, defines PROG/prog/STOP first,
+clears the old flags and writes "0 downloading" before anything slow,
+writes "<id> 0 failed <why>" on every early exit (not logged in, no
+internet, the card can't be written), and checks STOP after need(). The
+later duplicate lines are gone.
+
+The script half of verify-11.md's AUX-04. NOT in this patch (ui/src is
+being redesigned): settings_pc.cpp must show the reason, since
+renderPc/pcSheet never read the text after "failed" (verify-11.md's
+diff: set message = "The download failed: <why>." when the state ends in
+"failed ", and show it as the help line). Without it the game falls back
+to "Download" with no reason shown, which is still better than a stuck 0%.
+
+Test: system/tests/steam-test.sh, 12-tests.md's AUX-04 cases plus the
+progress after a download without a login (fails before, passes after).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ system/rootfs/usr/libexec/banana/steam | 28 ++++++++++++++++----------
+ system/tests/steam-test.sh             | 11 ++++++++++
+ 2 files changed, 28 insertions(+), 11 deletions(-)
+
+diff --git a/system/rootfs/usr/libexec/banana/steam b/system/rootfs/usr/libexec/banana/steam
+index 6d4b133..fa47805 100755
+--- a/system/rootfs/usr/libexec/banana/steam
++++ b/system/rootfs/usr/libexec/banana/steam
+@@ -331,24 +331,30 @@ for g in sorted(r.get("games", []), key=lambda g: g.get("name", "").lower()):
+ install)
+     F=$2
+     id=$(val steam "$F")
+-    [ -n "$id" ] || die "not a Steam game's entry: $F"
+-    U=$(acc steam_user)
+-    [ -n "$U" ] || die "not logged in to Steam (Settings has the login)"
+-    need || die "the downloader couldn't be fetched (no internet?)"
+-    stem=$(basename "$F" .pc)
+-    dir=$ROMS/$stem
+-    mkdir -p "$dir" || die "the card can't be written"
+-    say "downloading $stem (app $id) to $dir"
+-    # (four files at once: the card's writing is the limit, not the network)
+-    # how far it is, for the menu's PC games page: "<app id> <percent> <downloading | done | failed ... | stopped>"
++    # (a number: it goes into file names and pkill's pattern)
++    case $id in ''|*[!0-9]*) die "not a Steam game's entry: $F" ;; esac
++    # how far it is, for the menu's PC games page: "<app id> <percent> <downloading | done | failed ... | stopped>".
++    # Written from the start: the menu writes "<id> 0 downloading" itself before this runs, and an end before the
++    # download (no login, no internet for the downloader, a card that can't be written) left it there for good
+     PROG=$RUN/steam.progress
+     mkdir -p "$RUN"; prog() { echo "$id $*" > "$PROG.new" && mv "$PROG.new" "$PROG"; }
++    fail() { prog 0 failed "$1"; die "$2"; }
+     # how it ended: the downloader's exit status and its last line (the loop below is the pipe's other end, and
+-    # knows neither afterwards), and "stop"'s flag (not the progress file: a line still in the pipe writes over it)
++    # knows neither afterwards), and "stop"'s flag (not the progress file: a line still in the pipe writes over it).
++    # The flags cleared before anything slow: a Stop while the downloader is fetched counts
+     END=$RUN/steam.end.$id
+     STOP=$RUN/steam.stop.$id
+     rm -f "$END.rc" "$END.all" "$STOP"
+     prog 0 downloading
++    U=$(acc steam_user)
++    [ -n "$U" ] || fail "not logged in" "not logged in to Steam (Settings has the login)"
++    need || fail "no internet" "the downloader couldn't be fetched (no internet?)"
++    [ -e "$STOP" ] && { rm -f "$STOP"; prog 0 stopped; die "stopped before it began"; }
++    stem=$(basename "$F" .pc)
++    dir=$ROMS/$stem
++    mkdir -p "$dir" || fail "the card can't be written" "the card can't be written"
++    say "downloading $stem (app $id) to $dir"
++    # (four files at once: the card's writing is the limit, not the network)
+     { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 2>&1
+       echo $? > "$END.rc"; } |
+         while IFS= read -r line; do
+diff --git a/system/tests/steam-test.sh b/system/tests/steam-test.sh
+index 244a878..3ee435b 100755
+--- a/system/tests/steam-test.sh
++++ b/system/tests/steam-test.sh
+@@ -273,11 +273,22 @@ SH
+ else
+     echo "steam: the downloader's fetch not checked (no unzip)"
+ fi
++# AUX-04: no downloader and no network: the download says why at once (not "downloading 0%" for ever)
++mkdir -p "$T/nonet"; printf '#!/bin/sh\nexit 7\n' > "$T/nonet/curl"; chmod +x "$T/nonet/curl"
++echo "620 0 downloading" > "$T/run/steam.progress"	# (what the menu writes before it starts install)
++env -u BANANA_STEAM_DD BANANA_PC="$T/pc3" PATH="$T/nonet:$PATH" sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 && bad "AUX-04: a download with no network said it worked"
++[ "$(cat "$T/run/steam.progress")" = "620 0 failed no internet" ] || bad "AUX-04: the progress: $(cat "$T/run/steam.progress")"
++# ...and a Stop pressed while the downloader is being fetched is kept
++printf '#!/bin/sh\nsleep 3; exit 7\n' > "$T/nonet/curl"
++env -u BANANA_STEAM_DD BANANA_PC="$T/pc3" PATH="$T/nonet:$PATH" sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 & IP=$!
++sleep 1; sh "$S" stop 620; wait $IP
++case $(cat "$T/run/steam.progress") in "620 0 stopped"|"620 0 failed"*) ;; *) bad "AUX-04: a Stop during the fetch: $(cat "$T/run/steam.progress")" ;; esac
+ # logout: the token and the account gone, the games stay
+ sh "$S" logout >/dev/null
+ sh "$S" status | grep -q '^user=$' || bad "still logged in after logout"
+ [ -d "$T/pc/steam/home" ] && bad "the token store is still there"
+ [ -f "$T/roms/Portal 2/bin/game.exe" ] || bad "logout took a game"
+ sh "$S" install "$T/roms/Portal.pc" >/dev/null 2>&1 && bad "a download without a login"
++case $(cat "$T/run/steam.progress") in *" 0 failed not logged in") ;; *) bad "AUX-04: the progress after a download without a login: $(cat "$T/run/steam.progress")" ;; esac
+ [ $fail = 0 ] && echo "steam: all checks passed"
+ exit $fail
+-- 
+2.43.0
+

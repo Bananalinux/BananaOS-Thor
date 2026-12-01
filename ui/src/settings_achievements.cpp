@@ -204,7 +204,7 @@ namespace banana
 		if (downY >= 418 && downY <= 466)
 		{
 			// the chips: Back, and Page (the next page of rows; from the last page, back to the first)
-			if (chipAt(achChips(n), downX) != Key::R) return pressAch(Key::B);
+			if (hitChip(downX, downY) != Key::R) return pressAch(Key::B);	// (Settings::touch takes a tap on a drawn chip first, E3)
 			if (achSel >= n - 1) { achSel = achTop = 0; return MOVED; }
 			return pressAch(Key::R);
 		}

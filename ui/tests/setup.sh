@@ -14,6 +14,9 @@ st_run() {
     n=$1; scr=$2; shift 2
     # (each run is a start of its own: /run is empty after a boot, so a box art run one of them began isn't the next's)
     rm -f "$SFX/run/scrape.status"
+    # (the box art's status is at /run/banana/scrape.status whatever BANANA_RUN says: where it can be written (root, a
+    # private /run/banana), the flow's "running" from BANANA_SCRAPE=/bin/true would make the next runs' slide a scrape)
+    rm -f /run/banana/scrape.status 2>/dev/null
     env BANANA_WIFI="$HERE/tests/fake-wifi.sh" FAKE_WIFI_CONF="$SFX/data/wifi.conf" BANANA_RUN="$SFX/run" BANANA_DS_ROOT="$SFX/ds" \
         BANANA_SCRAPE=/bin/true BANANA_RA_URL="$st_ra" "$@" "$HERE/banana-ui" --headless "$OUT/$size-" --size $size \
         --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \

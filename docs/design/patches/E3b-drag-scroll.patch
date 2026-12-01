@@ -1,0 +1,117 @@
+From a1a82afbf5a0af003de4770324167095dd514292 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 23:51:54 +0000
+Subject: [PATCH] banana-ui: E3 item 5: a drag over a layout theme's list
+ scrolls it a row a row's height
+
+A vertical drag of more than 48 px over the list the cursor is on (the home's systems, a
+library's games) moves the cursor a row on (the theme's down step: next:4 in Peel) for each
+row's height dragged; a tap still picks. The headless swipe op drags the menu when Settings is
+closed; setup-thor.sh checks it on Peel's home.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ docs/design/ENGINE-CHANGES.md |  7 ++++++-
+ ui/src/layout.cpp             | 25 +++++++++++++++++++++++++
+ ui/src/main.cpp               | 12 ++++++++++--
+ ui/tests/setup-thor.sh        |  5 +++++
+ 4 files changed, 46 insertions(+), 3 deletions(-)
+
+diff --git a/docs/design/ENGINE-CHANGES.md b/docs/design/ENGINE-CHANGES.md
+index 0222c65..2759882 100644
+--- a/docs/design/ENGINE-CHANGES.md
++++ b/docs/design/ENGINE-CHANGES.md
+@@ -136,7 +136,12 @@ What it does:
+    done). `BANANA_TOUCHDEBUG=1` outlines the targets and logs the smallest per page.
+ 4. CORE-05 in `input.cpp`: type-B slots tracked, the first finger owns the touch, per-slot position cache seeded with
+    `EVIOCGMTSLOTS`; single-touch and pointer devices unchanged.
+-Not done: item 5 (drag scrolling with inertia in layout-theme lists).
++Item 5 is the next patch, `E3b-drag-scroll.patch` (on top of E19), tested: `ui/tests/run.sh` with every patch
++applied, no new failures; `setup-thor.sh`'s drag block. A vertical drag of more than 48 px over the list the cursor is
++on (home's systems, a library's games) moves the cursor a row on for each row's height dragged (a grid row being the
++theme's `down` step: `next:4` in Peel), so the grid scrolls with the finger: on Peel's home a drag of 360 px up moves
++from DS to the next row, and back down again; a tap still picks. Not done: the 240 ms inertia (the list's own eased
++scroll carries the move instead) and following the finger while it is down.
+ 
+ ## E4. The top screen always informs: Settings group values and live preview (P-11)
+ 
+diff --git a/ui/src/layout.cpp b/ui/src/layout.cpp
+index 5c7811e..92dfcd5 100644
+--- a/ui/src/layout.cpp
++++ b/ui/src/layout.cpp
+@@ -2288,6 +2288,31 @@ namespace banana
+ 		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; return false; }
+ 		if (!mDown) return false;
+ 		mDown = false;
++		// a drag up or down over the list the cursor is on (E3): the cursor a row on for each row's height dragged (a
++		// grid's row: the theme's "down" step, next:4 in Peel), so the list scrolls with the finger. Sideways or short:
++		// a tap's, or nothing
++		if (screen == downScreen && std::fabs(y - downY) > 48 * d->s && std::fabs(y - downY) > std::fabs(x - downX))
++		{
++			const std::string src0 = mView == rnds::UI::HOME ? "systems" : "games";
++			float rowH = 0;
++			for (const Impl::Hit& h : d->hits)
++				if (h.screen == screen && h.source == src0 && h.x0 <= downX && downX < h.x1 && h.y0 <= downY && downY < h.y1) { rowH = h.y1 - h.y0; break; }
++			if (rowH <= 0) return false;	// (not on the list)
++			int step = 1;
++			auto& map = d->input[mView == rnds::UI::HOME ? "home" : "library"];
++			auto dn = map.find("down");
++			if (dn != map.end() && dn->second.compare(0, 5, "next:") == 0) step = std::max(1, atoi(dn->second.c_str() + 5));
++			const int rows = std::max(1, (int)std::lround(std::fabs(y - downY) / rowH));
++			const int n = d->count(), c = d->cursor();
++			if (n <= 0) return false;
++			const int to = std::min(n - 1, std::max(0, c + (y < downY ? 1 : -1) * rows * step));
++			if (to == c) return false;
++			if (mView == rnds::UI::HOME) { mSys = to; src->selectSystem(to); }
++			else { mGame = to; src->selectGame(to); }
++			d->moveDir = to > c ? 1 : -1;
++			d->movedAt = d->now;
++			return true;
++		}
+ 		if (screen != downScreen || std::fabs(x - downX) > 24 * d->s || std::fabs(y - downY) > 24 * d->s) return false;
+ 		// the topmost thing under the finger: the last drawn
+ 		for (auto it = d->hits.rbegin(); it != d->hits.rend(); ++it)
+diff --git a/ui/src/main.cpp b/ui/src/main.cpp
+index e6dd031..4410318 100644
+--- a/ui/src/main.cpp
++++ b/ui/src/main.cpp
+@@ -1819,11 +1819,19 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant,
+ 		}
+ 		else if (op == "swipe")
+ 		{
+-			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel
++			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel (or
++			// the menu's, Settings closed)
+ 			float x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+ 			cs >> x1 >> y1 >> x2 >> y2;
+ 			float k = o.h / 480.0f;
+-			if (!settings.isOpen()) { logf("swipe: the settings aren't open"); return 2; }
++			if (!settings.isOpen())
++			{
++				// (the menu's bottom screen: a drag over its list, E3)
++				ui.touch(1, x1 * k, y1 * k, true);
++				const bool used = ui.touch(1, x2 * k, y2 * k, false);
++				logf("swipe %.0f %.0f -> %.0f %.0f: %s, view %d sys %d game %d", x1, y1, x2, y2, used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
++				continue;
++			}
+ 			settings.update(now); settings.render();
+ 			settings.touch(x1 * k, y1 * k, true);
+ 			logf("swipe %.0f %.0f -> %.0f %.0f: settings result %d", x1, y1, x2, y2, (int)settings.touch(x2 * k, y2 * k, false));
+diff --git a/ui/tests/setup-thor.sh b/ui/tests/setup-thor.sh
+index 1f7c509..dd3ef15 100644
+--- a/ui/tests/setup-thor.sh
++++ b/ui/tests/setup-thor.sh
+@@ -219,4 +219,9 @@ ts_check sysnotice "notice: The update didn't start: Banana 0.6.0 didn't start,
+ ts_check sysnotice "notice: Cyber Quest 2077 ran out of memory: It used about 15.4 GB"
+ ts_check sysnotice "notice: none"
+ [ ! -e "$TS/data/updates/.rolled-back" ] && [ ! -e "$TS/run/pc-memory.state" ] || { echo "FAIL thor notices: a notice's file was left (said again at the next look)"; fail=1; }
++# a drag over Peel's grid (E3): a row's height up moves the cursor a row on (4 systems), down a row back; a tap still picks
++ts_run drag "home 0; wait 600; frame; swipe 200 200 200 40; frame; swipe 200 100 200 260; frame; swipe 300 100 300 102"
++ts_check drag "swipe 200 200 -> 200 40: used, view 0 sys 4 "
++ts_check drag "swipe 200 100 -> 200 260: used, view 0 sys 0 "
++ts_check drag "swipe 300 100 -> 300 102: used, view 0 sys 1 "
+ sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"
+-- 
+2.43.0
+

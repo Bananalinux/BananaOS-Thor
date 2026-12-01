@@ -28,6 +28,8 @@ namespace banana
 		// each list ends in nullptr: valid() walks it to the end
 		const char* const ON_OFF[] = { "on", "off", nullptr };
 		const char* const DS_CART_ART[] = { "box", "icon", nullptr };
+		const char* const MOTION[] = { "full", "reduced", nullptr };	// (Display & sound > Motion; "on" / "off" before E11: migrated)
+		const char* const TEXT_SIZE[] = { "standard", "large", nullptr };
 		const char* const ALL_CHOSEN[] = { "all", "chosen", nullptr };
 		const char* const BSHARE_RECEIVE[] = { "off", "ask", "auto", nullptr };
 		const char* const ACCENT_TEXT[] = { "auto", "dark", "light", nullptr };
@@ -64,7 +66,8 @@ namespace banana
 			{ "accent", "yellow", ENUM, ACCENTS, 0, 0 },
 			{ "accent_text", "auto", ENUM, ACCENT_TEXT, 0, 0 },
 			{ "theme", "dark", TEXT, nullptr, 0, 0 },
-			{ "motion", "on", ENUM, ON_OFF, 0, 0 },
+			{ "motion", "full", ENUM, MOTION, 0, 0 },
+			{ "text_size", "standard", ENUM, TEXT_SIZE, 0, 0 },
 			{ "ds_cart_art", "box", ENUM, DS_CART_ART, 0, 0 },
 			{ "homesync_games", "all", ENUM, ALL_CHOSEN, 0, 0 },
 			{ "sounds", "on", ENUM, ON_OFF, 0, 0 },
@@ -88,7 +91,7 @@ namespace banana
 			{ "wallpaper_top", "none", TEXT, nullptr, 0, 0 },
 			{ "wallpaper_bottom", "none", TEXT, nullptr, 0, 0 },
 			{ "refresh", "auto", TEXT, nullptr, 0, 0, false, true },
-			{ "text_size", "normal", TEXT, nullptr, 0, 0 },	// (refresh.<system>: the top screen's rate in its games, refresh-for)
+			// (refresh.<system>: the top screen's rate in its games, refresh-for)
 			// (stream B: its keys)
 			{ "charge_limit", "100", TEXT, nullptr, 0, 0 },
 			{ "battery_saver", "off", TEXT, nullptr, 0, 0 },
@@ -189,6 +192,15 @@ namespace banana
 		{
 			for (const auto& k : KEYS) if (key == k.key) return &k;
 			return nullptr;
+		}
+
+		// a value an older menu wrote, as this one names it: Menu look > Motion On / Off became Display & sound > Motion
+		// Full / Reduced (E11)
+		std::string migrated(const std::string& key, const std::string& value)
+		{
+			if (key == "motion" && value == "on") return "full";
+			if (key == "motion" && value == "off") return "reduced";
+			return value;
 		}
 
 		// <key>.<system> for a perSystem key (Other systems > Buttons > a system's page: ra_btn_l2.gba, ra_swap_ab.snes...;
@@ -305,7 +317,7 @@ namespace banana
 		// (its two AMOLED panels: true black around lit surfaces), the RG DS in the template's Dark
 		bool boardDefault(const std::string& key, std::string& value)
 		{
-			if (key == "theme" && board() == "thor") { value = "user:thor-oled"; return true; }
+			if (key == "theme" && board() == "thor") { value = "user:peel"; return true; }
 			// (the screensaver after a minute on the Thor's OLED panels; the owner, 2026-11-14)
 			if (key == "screensaver_seconds" && board() == "thor") { value = "60"; return true; }
 			// (the game launch animation: the Thor OLED theme's; the owner, 2026-11-18)
@@ -399,6 +411,7 @@ namespace banana
 		// (stream D) a safe start (banana-ui-session's BANANA_SAFE: the menu stopped as it started): the built-in
 		// theme and accent, whatever the card says, so a theme of one's own that breaks the menu can't do it again
 		if (getenv("BANANA_SAFE")) { r["theme"] = "dark"; r["accent"] = "yellow"; }
+		for (auto& kv : r) kv.second = migrated(kv.first, kv.second);
 		return r;
 	}
 
@@ -443,6 +456,7 @@ namespace banana
 			if (!ln.empty() && ln.back() == '\r') l.raw.pop_back();
 			if (split(ln, l.key, l.value))
 			{
+				l.value = migrated(l.key, l.value);
 				l.known = knownKey(l.key);
 				if (l.known) last[l.key] = (int)lines.size();
 			}

@@ -652,11 +652,7 @@ namespace banana
 		{
 			float dx = ui->downX, dy = ui->downY;
 			std::vector<Row> r = rows();
-			if (dy >= 418 && dy <= 466)
-			{
-				Key k = ui->chipAt(chips(r), dx);
-				return k == Key::NONE ? NONE : press(k);
-			}
+			// (the buttons: Settings::touch, where render drew them)
 			int& s = sel[sub];
 			int& t = top[sub];
 			for (int i = 0; i < ROWS && t + i < (int)r.size(); i++)

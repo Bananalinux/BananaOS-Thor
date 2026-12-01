@@ -55,3 +55,6 @@ ui/tests/nds-romfile-test
 /ui/tests/eq-test
 /ui/libasound_module_pcm_banana_eq.so
 /ui/cross/
+/ui/banana-sync
+/system/banana-thermald/banana-thermald
+/system/banana-netd/banana-netd

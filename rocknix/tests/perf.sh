@@ -21,7 +21,9 @@ mkdir -p "$T/devfreq/3d00000.gpu"; : > "$T/devfreq/3d00000.gpu/governor"
 run() { env BANANA_CPUFREQ="$T/cpufreq" BANANA_DEVFREQ="$T/devfreq" BANANA_RUN="$T/run" sh "$BP" "$1"; }
 v() { cat "$T/cpufreq/policy$1/$2"; }
 run performance
-for p in 0 3 7; do [ "$(v $p scaling_governor)" = performance ] || bad "performance: policy$p's governor $(v $p scaling_governor)"; done
+for p in 3 7; do [ "$(v $p scaling_governor)" = performance ] || bad "performance: policy$p's governor $(v $p scaling_governor)"; done
+# (the A510s keep schedutil with steady's 55% floor, as banana-thermald's table: one table, docs/review/22 TH-05)
+[ "$(v 0 scaling_governor)" = schedutil ] && [ "$(v 0 scaling_min_freq)" = 1094400 ] || bad "performance: policy0 $(v 0 scaling_governor) floor $(v 0 scaling_min_freq), want schedutil 1094400"
 [ "$(cat "$T/run/perf" 2>/dev/null)" = "performance performance" ] || bad "performance: run-rocknix not told ($(cat "$T/run/perf" 2>/dev/null))"
 [ "$(v 7 scaling_max_freq)" = 3187200 ] || bad "performance: policy7's max"
 [ "$(cat "$T/devfreq/3d00000.gpu/governor")" = performance ] || bad "performance: the GPU"

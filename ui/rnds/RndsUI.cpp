@@ -12,6 +12,8 @@ namespace rnds
 	std::string brandNote;
 	int friendsOnline = -2;
 	std::string pausedGame;
+	bool reducedMotion = false;
+	float textScale = 1;
 	Accent accent = { 0xf0b429, 0xffe68a, 0x8a5a00, 0xffcf5c, 0xc98f12 };
 	static const struct { const char* name; Accent a; } ACCENTS[] = {
 		{ "yellow", { 0xf0b429, 0xffe68a, 0x8a5a00, 0xffcf5c, 0xc98f12 } },
@@ -618,7 +620,8 @@ namespace rnds
 
 		// ---- text ----
 		struct TStyle { Font* f; float size; float ls; bool upper; };
-		TStyle ts(bool medium, float size, float ls = 0, bool up = false) { return TStyle{ medium ? M.get() : R.get(), size, ls, up }; }
+		// (Settings > Text size: every text of this look textScale times as large, its line height with it)
+		TStyle ts(bool medium, float size, float ls = 0, bool up = false) { return TStyle{ medium ? M.get() : R.get(), size * textScale, ls, up }; }
 		TextStyle tstyle(const TStyle& t) { TextStyle st; st.font = t.f == M.get() ? M : R; st.size = t.size; st.letterSpacing = t.ls; st.upper = t.upper; return st; }
 
 		float lineHeight(const TStyle& t) { return t.f->normalLineHeight(t.size); }
@@ -692,7 +695,7 @@ namespace rnds
 		{
 			TextLine full = layoutLine(t, tstyle(st));
 			if (full.width <= w) { drawLine(full, st, centre ? x + (w - full.width) / 2 : x, top, lh, c); return; }
-			if (!picked) { drawLine(layoutEllipsis(t, tstyle(st), (int)w), st, x, top, lh, c); return; }
+			if (!picked || holdStill) { drawLine(layoutEllipsis(t, tstyle(st), (int)w), st, x, top, lh, c); return; }	// (Motion Reduced: no marquee)
 			auto it = mqSince.find(t);
 			if (it == mqSince.end() || it->second.second + 1 < frame) it = mqSince.insert_or_assign(t, std::make_pair(now, frame)).first;
 			it->second.second = frame;
@@ -1106,7 +1109,7 @@ namespace rnds
 				layout(false);
 			}
 			else
-				layout(animate);
+				layout(animate && !holdStill);	// (Motion Reduced: the slots at their places at once)
 			popAt = now;
 		}
 
@@ -1531,20 +1534,20 @@ namespace rnds
 		}
 
 		// ---- animation values ----
-		bool holdStill = false;	// the source's topMotion() off: no rise, no bob (read in update)
+		bool holdStill = false;	// the source's topMotion() off (Settings > Motion: Reduced): no rise, pop, glide, shine, stripes or marquee (read in update)
 		// Banana: every motion is a smooth curve, drawn at the panels' rate (the mockup's steps() read as a low frame
 		// rate on the handheld); the looping ones wake the menu when they move a pixel (nextWake), not every refresh
 		static float easeOut3(float q) { q = std::min(1.0f, std::max(0.0f, q)); return 1 - (1 - q) * (1 - q) * (1 - q); }
 		float rise(double at) { double t = now - at; if (holdStill || t < 0 || t >= 280) return 0; return 10 * (1 - easeOut3((float)(t / 280))); }
-		float pop() { double t = now - popAt; if (t < 0 || t >= 320) return 0; return 6 * (1 - easeOut3((float)(t / 320))); }
+		float pop() { double t = now - popAt; if (holdStill || t < 0 || t >= 320) return 0; return 6 * (1 - easeOut3((float)(t / 320))); }
 		static float bobAt(double since) { double t = std::fmod(std::max(0.0, since), 2400.0) / 2400.0; return (float)(-4 * (0.5 - 0.5 * std::cos(2 * M_PI * t))); }
 		static float marchAt(double since) { return (float)(16 * std::fmod(std::max(0.0, since), 800.0) / 800.0); }
 		float bob() { return 0; }	// Banana: no bob (the home screen's icon and a game list's cover hold still: it cost CPU all the time)
-		float march() { return marchAt(now - topAt); }
+		float march() { return holdStill ? 0 : marchAt(now - topAt); }
 		float thumbValue()
 		{
 			double t = now - thumbAt;
-			if (t >= 350 || t < 0) return thumbTo;
+			if (holdStill || t >= 350 || t < 0) return thumbTo;
 			return thumbFrom + (thumbTo - thumbFrom) * easeOut3((float)(t / 350));
 		}
 
@@ -1670,10 +1673,10 @@ namespace rnds
 			if (ce)
 			{
 				drawSprite(ce->sp, x, y + b);
-				glintDrawn = true;
+				glintDrawn = !holdStill;	// (Motion Reduced: no shine)
 				// the shine: every 5 s, across the cover in 8 steps
 				double t = std::fmod(std::max(0.0, now - topAt), GLINT_PERIOD);
-				if (t < GLINT_SWEEP)
+				if (glintDrawn && t < GLINT_SWEEP)
 				{
 					Sprite gl = glint(h);
 					float k = (float)(t / GLINT_SWEEP);
@@ -1784,7 +1787,7 @@ namespace rnds
 				be->fill(l, t, r - l, bt - t, sy.accent);
 				be->pushClip(l, t, r - l, bt - t);
 				float bp = march();
-				marchDrawn = true;
+				marchDrawn = !holdStill;
 				Color w45(1, 1, 1, 0.45f);
 				for (float mx = L + 3 + bp + 6 - 16; mx < L + 3 + fillW; mx += 8)
 				{
@@ -2505,7 +2508,7 @@ namespace rnds
 	bool UI::animating() const
 	{
 		double now = d->now;
-		if (now - d->topAt < 280 || now - d->shellAt < 280 || now - d->popAt < 320 || now - d->thumbAt < 350) return true;
+		if (!d->holdStill && (now - d->topAt < 280 || now - d->shellAt < 280 || now - d->popAt < 320 || now - d->thumbAt < 350)) return true;
 		if (d->mqMoving) return true;	// a marquee scrolling
 		for (auto& st : d->slots)
 			if ((st.trans && now - st.t0 < 420) || (st.otrans && now - st.o0 < 240) || (st.ghost && now - st.g0 < 420)) return true;

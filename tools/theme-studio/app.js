@@ -234,7 +234,7 @@
     if (name === "time") return ok(0);
     if (name === "clock") return ok("13:01"); if (name === "date") return ok("10/02");
     if (name === "battery") return ok(76); if (name === "charging") return ok(0); if (name === "batteryMode") return ok("icon");
-    if (name === "online") return ok(1); if (name === "motion") return ok(1); if (name === "brand") return ok("Alpha 0.5.0");
+    if (name === "online") return ok(1); if (name === "motion") return ok(1); if (name === "textScale") return ok(1); if (name === "brand") return ok("Alpha 0.5.0");
     if (name === "accent" || name === "accent.base") return ok(a.base);
     if (name === "accent.light") return ok(a.light); if (name === "accent.dark") return ok(a.dark);
     if (name === "accent.band") return ok(a.band); if (name === "accent.low") return ok(a.low);
@@ -512,9 +512,11 @@
     return n ? n + (n === 1 ? " child" : " children") : "";
   }
   function hasKids(el) { return Array.isArray(el.children) ? el.children.length > 0 : el.item !== undefined; }
-  const VIEW_LABELS = { home: "Home", library: "Library", launch: "Launch", all: "Every view" };
+  const VIEW_LABELS = { home: "Home", library: "Library", launch: "Launch", all: "Every view", saver: "Screensaver", settings: "Settings" };
   const VIEW_TIPS = { home: "The screen you pick a system on", library: "A system's games", launch: "While a game starts",
-    all: "Drawn over every view (a status bar, a clock...)" };
+    all: "Drawn over every view (a status bar, a clock...)",
+    saver: "The screensaver: only these screens are drawn while it is on (saverTime: ms since it came on). None: no screensaver",
+    settings: "Drawn under Settings' own pages (a status bar). The preview here has no Settings, so it isn't shown" };
   function renderTree() {
     const pane = $("#pane-elements"); pane.innerHTML = "";
     const vsel = h("div", { class: "viewsel seg", title: "Which part of the menu you are editing" });
@@ -661,7 +663,7 @@
     const trow = h("div", { class: "field" }); trow.appendChild(h("label", null, "Type"));
     const tctl = h("div", { class: "ctl" });
     const cur0 = typeOf(el);
-    const sel = h("select"); ["rect", "text", "image", "group", "list"].forEach((t) => { const o = h("option", { value: t }, S.TYPE_LABELS[t] || t); if (cur0 === t) o.setAttribute("selected", ""); sel.appendChild(o); });
+    const sel = h("select"); ["rect", "text", "image", "group", "list", "video"].forEach((t) => { const o = h("option", { value: t }, S.TYPE_LABELS[t] || t); if (cur0 === t) o.setAttribute("selected", ""); sel.appendChild(o); });
     sel.title = "What this element is: a rectangle, some text, a picture, a box of children, or a list of repeats";
     sel.onchange = () => {
       // the old type's leftovers that mean nothing to the new one (a group's empty children, a list's defaults) go
@@ -875,7 +877,7 @@
     dropAssetIfUnused(old);
     markDirty(); renderIcons(); renderAssets();
   }
-  const Engine_safe = (p) => !!(ENGINE ? ENGINE.safeRel(p) : p);
+  const Engine_safe = (p) => !!relPath(p);
 
   // ---- vars ------------------------------------------------------------------------------------------
   function renderVars() {
@@ -1023,7 +1025,7 @@
     const grid = h("div", { class: "tpl-grid" });
     function thumb(t) {
       const v = (t && t.vars) || {}, c = (t && t.colors) || {};
-      const pick = (x) => (typeof x === "string" && x.charAt(0) === "#" ? x : null);
+      const pick = (x) => (typeof x === "string" && /^#[0-9a-f]{3,8}$/i.test(x) ? x : null);	// (a colour only: it goes into CSS)
       const bg = pick(v.bg) || pick(c.screenBg) || "#1b1f27", ink = pick(v.ink) || pick(c.ink) || "#ffffff";
       const ac = typeof t.accent === "string" ? (S.ACCENTS[t.accent] ? null : pick(t.accent)) : null;
       const d = h("div", { class: "thumb" });
@@ -1101,10 +1103,20 @@
     }
     return null;
   }
+  // a path beside the theme: no leading / or ~, no ".." (a zip's or a theme's "../x" would otherwise go into Export's zip
+  // and Send's request as written)
+  function relPath(p) {
+    p = String(p || "").replace(/\\/g, "/");
+    if (p.charAt(0) === "/" || p.charAt(0) === "~" || /^[a-z]:/i.test(p)) return null;
+    const parts = p.split("/").filter((x) => x !== "" && x !== ".");
+    return !parts.length || parts.some((x) => x === "..") ? null : parts.join("/");
+  }
   function putAsset(path, name, bytes) {
+    if (!relPath(path)) return false;
     const old = state.assets[path];
     if (old && old.url) URL.revokeObjectURL(old.url);
     state.assets[path] = { name: name, bytes: bytes, info: pictureInfo(bytes) };
+    return true;
   }
   function dropAssetIfUnused(path) {
     if (!path || !state.assets[path]) return;
@@ -1336,7 +1348,7 @@
     }
     const grid = h("div", { class: "pgrid" });
     const sel = h("select");
-    [["640x480", "RG DS (640 × 480)"], ["1024x768", "RG DS Plus (1024 × 768)"]].forEach(function (o) {
+    [["640x480", "RG DS (640 × 480)"], ["1024x768", "RG DS Plus (1024 × 768)"], ["thor", "AYN Thor (1920 × 1080 + 1240 × 1080)"]].forEach(function (o) {
       const op = h("option", { value: o[0] }, o[1]); if (state.size === o[0]) op.setAttribute("selected", ""); sel.appendChild(op);
     });
     sel.onchange = () => { state.size = sel.value; if (liveOk()) restartLive(); else doServerPreview(); };
@@ -1463,10 +1475,16 @@
   const live = { top: null, bot: null, imgTop: null, imgBot: null, force: true, pushed: "", errText: null, errAt: 0, raf: 0 };
   const liveOk = () => !!(ENGINE && ENGINE.ready());
   function kick() { live.force = true; }
-  function sizeWH() { const m = /^(\d+)x(\d+)$/.exec(state.size) || [0, 640, 480]; return [+m[1], +m[2]]; }
+  // the canvas the menu draws in; the AYN Thor's is 1440x1080, staged in its own two screens (as banana-ui --size
+  // 1440x1080 --screens 1920x1080,1240x1080 with BANANA_BOARD=thor: a theme's "home": "tabs" is on there)
+  const THOR = { canvas: [1440, 1080], screens: [1920, 1080, 1240, 1080], board: "thor" };
+  function sizeWH() { if (state.size === "thor") return THOR.canvas; const m = /^(\d+)x(\d+)$/.exec(state.size) || [0, 640, 480]; return [+m[1], +m[2]]; }
+  function configureEngine() {
+    const wh = sizeWH(), thor = state.size === "thor";
+    ENGINE.configure(wh[0], wh[1], state.every, thor ? THOR.screens : null, thor ? THOR.board : "");
+  }
   function restartLive() {
-    const wh = sizeWH();
-    ENGINE.configure(wh[0], wh[1], state.every);
+    configureEngine();
     live.pushed = ""; pushTheme(false); renderPreview();
   }
   function setLibrary(every) {
@@ -1485,11 +1503,12 @@
   }
   function blit() {
     if (!live.top || !live.top.isConnected) return;
-    const W = ENGINE.W, H = ENGINE.H;
-    if (!live.imgTop || live.imgTop.width !== W || live.imgTop.height !== H) {
-      [live.top, live.bot].forEach((c) => { c.width = W; c.height = H; });
-      live.imgTop = live.top.getContext("2d").createImageData(W, H);
-      live.imgBot = live.bot.getContext("2d").createImageData(W, H);
+    const t = ENGINE.size(0), b = ENGINE.size(1);
+    if (!live.imgTop || live.imgTop.width !== t[0] || live.imgTop.height !== t[1] || live.imgBot.width !== b[0] || live.imgBot.height !== b[1]) {
+      live.top.width = t[0]; live.top.height = t[1]; live.bot.width = b[0]; live.bot.height = b[1];
+      live.top.style.aspectRatio = t[0] + " / " + t[1]; live.bot.style.aspectRatio = b[0] + " / " + b[1];	// (the Thor's aren't 4:3)
+      live.imgTop = live.top.getContext("2d").createImageData(t[0], t[1]);
+      live.imgBot = live.bot.getContext("2d").createImageData(b[0], b[1]);
     }
     live.top.getContext("2d").putImageData(ENGINE.pixels(0, live.imgTop), 0, 0);
     live.bot.getContext("2d").putImageData(ENGINE.pixels(1, live.imgBot), 0, 0);
@@ -1516,6 +1535,8 @@
   function previewView(v) {
     if (!liveOk()) return;
     const w = ENGINE.where(); if (!w) return;
+    ENGINE.saver(v === "saver");				// (the screensaver: over whatever view the preview is on)
+    if (v === "saver" || v === "settings" || v === "all") { live.shown = v; kick(); return; }
     if (v === "home" && w.view !== "home") ENGINE.home(w.system);
     else if (v === "library" && w.view !== "library") ENGINE.library(w.system, w.view === "home" ? 0 : w.game);
     else if (v === "launch") { if (w.view !== "library") ENGINE.library(w.system, w.view === "home" ? 0 : w.game); now(); ENGINE.press("a"); }
@@ -1526,7 +1547,8 @@
     if (!w || w.view === live.shown) return;
     live.shown = w.view;
     // (the game start comes and goes by itself: Layers stays where it is for it)
-    if (w.view === "launch" || state.view === "all" || state.view === "launch" || state.view === w.view) return;
+    if (w.view === "launch" || state.view === "all" || state.view === "launch" || state.view === "settings" || state.view === w.view) return;
+    if (state.view === "saver" && ENGINE.saverOn()) return;
     state.view = w.view; renderTree(); renderPalette();
   }
   function renderPreview() {
@@ -1546,7 +1568,7 @@
         e.preventDefault(); press(b);
       });
       [live.top, live.bot].forEach(function (cv, screen) {
-        const at = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * ENGINE.W, (e.clientY - r.top) / r.height * ENGINE.H]; };
+        const at = (e) => { const r = cv.getBoundingClientRect(), wh = ENGINE.size(screen); return [(e.clientX - r.left) / r.width * wh[0], (e.clientY - r.top) / r.height * wh[1]]; };
         cv.addEventListener("pointerdown", (e) => { ds.focus(); const q = at(e); ENGINE.touch(screen, q[0], q[1], true); kick(); });
         cv.addEventListener("pointerup", (e) => { const q = at(e); ENGINE.touch(screen, q[0], q[1], false); kick(); });
       });
@@ -1691,7 +1713,7 @@
     if (!themes.length) {
       // files alone: attach them where the current theme names them
       const refs = detectAssets(), done = [], left = [];
-      entries.forEach((e) => { const p = refs.find((r) => r.split("/").pop() === e.name); if (p) { putAsset(p, e.name, e.bytes); done.push(p); } else left.push(e.name); });
+      entries.forEach((e) => { const p = refs.find((r) => r.split("/").pop() === e.name); if (p && putAsset(p, e.name, e.bytes)) done.push(p); else left.push(e.name); });
       if (done.length) { markDirty(); renderAssets(); renderIcons(); }
       setStatus((done.length ? "attached " + done.join(", ") : "") + (left.length ? (done.length ? "; " : "") + "the theme doesn't name " + left.join(", ") + " (Assets > attach as…)" : ""), done.length ? "ok" : "bad");
       return;
@@ -1719,12 +1741,12 @@
     entries.forEach((e) => {
       if (e === pick.e || e.loose || !e.path.startsWith(base) || /\.json$/i.test(e.path)) return;
       const rel = e.path.slice(base.length);
-      if (ASSET_EXTS.indexOf(assetExt(rel)) >= 0) assets[rel] = { name: e.name, bytes: e.bytes };
+      if (ASSET_EXTS.indexOf(assetExt(rel)) >= 0 && relPath(rel)) assets[rel] = { name: e.name, bytes: e.bytes };
     });
     loadTheme(pick.t, assets);
     // anything the theme names that came along under another folder: by its file name
     const refs = detectAssets(), loose = [];
-    refs.forEach((p) => { if (state.assets[p]) return; const e = entries.find((x) => x.name === p.split("/").pop() && x !== pick.e); if (e) { putAsset(p, e.name, e.bytes); loose.push(p); } });
+    refs.forEach((p) => { if (state.assets[p]) return; const e = entries.find((x) => x.name === p.split("/").pop() && x !== pick.e); if (e && putAsset(p, e.name, e.bytes)) loose.push(p); });
     if (loose.length) { renderAssets(); renderIcons(); live.pushed = ""; pushTheme(false); }
     const missing = refs.filter((p) => !state.assets[p]);
     setStatus("opened " + pick.e.path + (Object.keys(state.assets).length ? " with " + Object.keys(state.assets).length + " file(s)" : "") +
@@ -2116,7 +2138,7 @@
     renderPreview(); renderPreviewControls();
     ENGINE.load("wasm/banana-engine.js").then(function (ok) {
       if (ok) {
-        const wh = sizeWH(); ENGINE.configure(wh[0], wh[1], state.every);
+        configureEngine();
         live.pushed = ""; pushTheme(false);
         setStatus("the live preview is the menu's own engine", "ok");
       }

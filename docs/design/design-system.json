@@ -1,0 +1,1239 @@
+{
+ "name": "Banana UX System",
+ "description": "The interface system for BananaOS on two-screen gamepad handhelds (AYN Thor, Anbernic RG DS family). The top screen is a hero that shows the focused system or game full-bleed, and the bottom screen is an edge-to-edge 4 x 3 grid with a dock of touch targets. Cover art comes first, with one banana-yellow focus ring, the pixel face for names and numbers, and OLED-honest true black. Reference theme: Peel (+ Peel Light).",
+ "principles": [
+  "The top screen shows, the bottom screen controls.",
+  "The pad is the primary input; touch is a shortcut, never the only way.",
+  "One button grammar: A confirm, B back, X options, Y search/filter, L/R tabs, Start quick menu, Home system.",
+  "Cover art first, chrome last: art full-bleed on top and filling the tiles below; true black, graphite steps, one accent; the focus ring's soft glow is the only glow.",
+  "Focus is the signature: one accent ring that never pulses.",
+  "OLED-honest: dark pixels off, dimmed drifting chrome, 20 s idle dim, no frames at rest.",
+  "Legible at arm's length: body ≥ 16 arcmin, nothing under 12 arcmin, sized per panel."
+ ],
+ "colors": [
+  {
+   "name": "bg",
+   "value": "#000000",
+   "role": "Ground: true black, OLED pixels off",
+   "onDark": 1.0,
+   "onLight": 18.75
+  },
+  {
+   "name": "s1",
+   "value": "#131315",
+   "role": "Surface 1: cards, rows, hint capsules, tiles without art",
+   "onDark": 1.13,
+   "onLight": 16.57
+  },
+  {
+   "name": "s2",
+   "value": "#1c1c20",
+   "role": "Surface 2: raised (material top), keyboard keys",
+   "onDark": 1.24,
+   "onLight": 15.16
+  },
+  {
+   "name": "s3",
+   "value": "#26262b",
+   "role": "Surface 3: tracks, strong hairline, pressed",
+   "onDark": 1.39,
+   "onLight": 13.44
+  },
+  {
+   "name": "s4",
+   "value": "#323238",
+   "role": "Surface 4: focused surface fill (rows)",
+   "onDark": 1.65,
+   "onLight": 11.37
+  },
+  {
+   "name": "hair",
+   "value": "#ffffff14",
+   "role": "Hairline: 2 dp edge on every surface",
+   "onDark": null,
+   "onLight": null
+  },
+  {
+   "name": "hair2",
+   "value": "#ffffff24",
+   "role": "Strong hairline: switches, separators",
+   "onDark": null,
+   "onLight": null
+  },
+  {
+   "name": "ink",
+   "value": "#ececE8",
+   "role": "Primary text (never pure white: halation and wear)",
+   "onDark": 17.73,
+   "onLight": 1.06
+  },
+  {
+   "name": "ink2",
+   "value": "#b3b3ae",
+   "role": "Secondary text",
+   "onDark": 9.98,
+   "onLight": 1.88
+  },
+  {
+   "name": "ink3",
+   "value": "#8c8c87",
+   "role": "Tertiary text, inactive tabs, counters",
+   "onDark": 6.22,
+   "onLight": 3.02
+  },
+  {
+   "name": "chrome",
+   "value": "#a3a39e",
+   "role": "Persistent chrome (status line): dimmed for burn-in",
+   "onDark": 8.29,
+   "onLight": 2.26
+  },
+  {
+   "name": "accent",
+   "value": "#ffc933",
+   "role": "Focus ring, primary button, progress (Settings > Accent colour; Peel's own)",
+   "onDark": 13.65,
+   "onLight": 1.37
+  },
+  {
+   "name": "onAccent",
+   "value": "#16130a",
+   "role": "Text and glyphs on the accent",
+   "onDark": 1.13,
+   "onLight": 16.57
+  },
+  {
+   "name": "good",
+   "value": "#3dd68c",
+   "role": "Success, connected, charging",
+   "onDark": 11.2,
+   "onLight": 1.67
+  },
+  {
+   "name": "warning",
+   "value": "#ffb020",
+   "role": "Warnings, low storage, battery under 20 %",
+   "onDark": 11.48,
+   "onLight": 1.63
+  },
+  {
+   "name": "critical",
+   "value": "#ff6b6b",
+   "role": "Errors, destructive actions, battery under 15 %",
+   "onDark": 7.57,
+   "onLight": 2.48
+  },
+  {
+   "name": "info",
+   "value": "#5ab8ff",
+   "role": "Neutral information, links",
+   "onDark": 9.73,
+   "onLight": 1.93
+  },
+  {
+   "name": "fav",
+   "value": "#ff7ab6",
+   "role": "Favourite",
+   "onDark": 8.71,
+   "onLight": 2.15
+  },
+  {
+   "name": "light.bg",
+   "value": "#f3f2ee",
+   "role": "Ground",
+   "onDark": 18.75,
+   "onLight": 1.0
+  },
+  {
+   "name": "light.s1",
+   "value": "#ffffff",
+   "role": "Surface 1",
+   "onDark": 21.0,
+   "onLight": 1.12
+  },
+  {
+   "name": "light.s2",
+   "value": "#ebeae5",
+   "role": "Surface 2",
+   "onDark": 17.43,
+   "onLight": 1.08
+  },
+  {
+   "name": "light.s3",
+   "value": "#dcdbd5",
+   "role": "Surface 3",
+   "onDark": 15.14,
+   "onLight": 1.24
+  },
+  {
+   "name": "light.s4",
+   "value": "#d0cfc8",
+   "role": "Surface 4",
+   "onDark": 13.44,
+   "onLight": 1.39
+  },
+  {
+   "name": "light.hair",
+   "value": "#0000001a",
+   "role": "Hairline",
+   "onDark": null,
+   "onLight": null
+  },
+  {
+   "name": "light.hair2",
+   "value": "#0000002e",
+   "role": "Strong hairline",
+   "onDark": null,
+   "onLight": null
+  },
+  {
+   "name": "light.ink",
+   "value": "#16161a",
+   "role": "Primary text",
+   "onDark": 1.16,
+   "onLight": 16.11
+  },
+  {
+   "name": "light.ink2",
+   "value": "#4a4a50",
+   "role": "Secondary text",
+   "onDark": 2.39,
+   "onLight": 7.86
+  },
+  {
+   "name": "light.ink3",
+   "value": "#66666d",
+   "role": "Tertiary text",
+   "onDark": 3.69,
+   "onLight": 5.09
+  },
+  {
+   "name": "light.chrome",
+   "value": "#55555b",
+   "role": "Status line",
+   "onDark": 2.84,
+   "onLight": 6.61
+  },
+  {
+   "name": "light.accent",
+   "value": "#ffc933",
+   "role": "Accent fill (ring drawn 6 dp with a 2 dp ink keyline on light)",
+   "onDark": 13.65,
+   "onLight": 1.37
+  },
+  {
+   "name": "light.accentText",
+   "value": "#7a5c00",
+   "role": "Accent used as text on light",
+   "onDark": 3.36,
+   "onLight": 5.58
+  },
+  {
+   "name": "light.onAccent",
+   "value": "#16130a",
+   "role": "On accent",
+   "onDark": 1.13,
+   "onLight": 16.57
+  },
+  {
+   "name": "light.good",
+   "value": "#0f7a4a",
+   "role": "Success",
+   "onDark": 3.9,
+   "onLight": 4.8
+  },
+  {
+   "name": "light.warning",
+   "value": "#9a5800",
+   "role": "Warning",
+   "onDark": 3.77,
+   "onLight": 4.97
+  },
+  {
+   "name": "light.critical",
+   "value": "#c42b2b",
+   "role": "Critical",
+   "onDark": 3.73,
+   "onLight": 5.03
+  },
+  {
+   "name": "light.info",
+   "value": "#1f6fb8",
+   "role": "Info",
+   "onDark": 4.02,
+   "onLight": 4.66
+  },
+  {
+   "name": "light.fav",
+   "value": "#c2185b",
+   "role": "Favourite",
+   "onDark": 3.58,
+   "onLight": 5.24
+  }
+ ],
+ "type": [
+  {
+   "role": "display",
+   "font": "pixel-medium",
+   "weight": 500,
+   "sizes": {
+    "thor-top": {
+     "dp": 112,
+     "px": 112.0,
+     "capArcmin": 42.8
+    },
+    "thor-bottom": {
+     "dp": 112,
+     "px": 112.0,
+     "capArcmin": 37.5
+    },
+    "rgds": {
+     "dp": 112,
+     "px": 49.8,
+     "capArcmin": 39.9
+    },
+    "rgds-plus": {
+     "dp": 112,
+     "px": 79.6,
+     "capArcmin": 39.9
+    }
+   },
+   "use": "A system's name on the top screen (16:9); 92 at 4:3"
+  },
+  {
+   "role": "title",
+   "font": "pixel-medium",
+   "weight": 500,
+   "sizes": {
+    "thor-top": {
+     "dp": 104,
+     "px": 104.0,
+     "capArcmin": 39.8
+    },
+    "thor-bottom": {
+     "dp": 104,
+     "px": 104.0,
+     "capArcmin": 34.8
+    },
+    "rgds": {
+     "dp": 104,
+     "px": 46.2,
+     "capArcmin": 37.1
+    },
+    "rgds-plus": {
+     "dp": 104,
+     "px": 74.0,
+     "capArcmin": 37.1
+    }
+   },
+   "use": "A game's title on the top screen; steps 8 at a time down to 64 for long names (two lines max); 84 at 4:3"
+  },
+  {
+   "role": "stat",
+   "font": "pixel-medium",
+   "weight": 500,
+   "sizes": {
+    "thor-top": {
+     "dp": 64,
+     "px": 64.0,
+     "capArcmin": 24.5
+    },
+    "thor-bottom": {
+     "dp": 64,
+     "px": 64.0,
+     "capArcmin": 21.4
+    },
+    "rgds": {
+     "dp": 64,
+     "px": 28.4,
+     "capArcmin": 22.8
+    },
+    "rgds-plus": {
+     "dp": 64,
+     "px": 45.5,
+     "capArcmin": 22.8
+    }
+   },
+   "use": "Numbers: plays, play time, counts"
+  },
+  {
+   "role": "name",
+   "font": "pixel-medium",
+   "weight": 500,
+   "sizes": {
+    "thor-top": {
+     "dp": 44,
+     "px": 44.0,
+     "capArcmin": 16.8
+    },
+    "thor-bottom": {
+     "dp": 44,
+     "px": 44.0,
+     "capArcmin": 14.7
+    },
+    "rgds": {
+     "dp": 44,
+     "px": 19.6,
+     "capArcmin": 15.7
+    },
+    "rgds-plus": {
+     "dp": 44,
+     "px": 31.3,
+     "capArcmin": 15.7
+    }
+   },
+   "use": "The focused game's name under the grid; tab labels (40); a tile's short name (36); page titles on the bottom (52)"
+  },
+  {
+   "role": "emphasis",
+   "font": "inter-semibold",
+   "weight": 600,
+   "sizes": {
+    "thor-top": {
+     "dp": 40,
+     "px": 40.0,
+     "capArcmin": 17.3
+    },
+    "thor-bottom": {
+     "dp": 40,
+     "px": 40.0,
+     "capArcmin": 15.2
+    },
+    "rgds": {
+     "dp": 40,
+     "px": 17.8,
+     "capArcmin": 16.1
+    },
+    "rgds-plus": {
+     "dp": 40,
+     "px": 28.4,
+     "capArcmin": 16.1
+    }
+   },
+   "use": "The top screen's primary cue (A Play), Starting..."
+  },
+  {
+   "role": "body",
+   "font": "inter",
+   "weight": 400,
+   "sizes": {
+    "thor-top": {
+     "dp": 36,
+     "px": 36.0,
+     "capArcmin": 15.6
+    },
+    "thor-bottom": {
+     "dp": 36,
+     "px": 36.0,
+     "capArcmin": 13.7
+    },
+    "rgds": {
+     "dp": 36,
+     "px": 16.0,
+     "capArcmin": 14.5
+    },
+    "rgds-plus": {
+     "dp": 36,
+     "px": 25.6,
+     "capArcmin": 14.5
+    }
+   },
+   "use": "Help and descriptions on the top screen; a game's subtitle"
+  },
+  {
+   "role": "control",
+   "font": "inter-medium",
+   "weight": 500,
+   "sizes": {
+    "thor-top": {
+     "dp": 34,
+     "px": 34.0,
+     "capArcmin": 14.7
+    },
+    "thor-bottom": {
+     "dp": 34,
+     "px": 34.0,
+     "capArcmin": 12.9
+    },
+    "rgds": {
+     "dp": 34,
+     "px": 15.1,
+     "capArcmin": 13.7
+    },
+    "rgds-plus": {
+     "dp": 34,
+     "px": 24.2,
+     "capArcmin": 13.7
+    }
+   },
+   "use": "Row labels, values, hint verbs"
+  },
+  {
+   "role": "meta",
+   "font": "inter",
+   "weight": 400,
+   "sizes": {
+    "thor-top": {
+     "dp": 32,
+     "px": 32.0,
+     "capArcmin": 13.9
+    },
+    "thor-bottom": {
+     "dp": 32,
+     "px": 32.0,
+     "capArcmin": 12.1
+    },
+    "rgds": {
+     "dp": 32,
+     "px": 14.2,
+     "capArcmin": 12.9
+    },
+    "rgds-plus": {
+     "dp": 32,
+     "px": 22.8,
+     "capArcmin": 12.9
+    }
+   },
+   "use": "Stat labels, counters, the status line: the floor on the bottom screen"
+  },
+  {
+   "role": "caption",
+   "font": "inter-semibold",
+   "weight": 600,
+   "sizes": {
+    "thor-top": {
+     "dp": 30,
+     "px": 30.0,
+     "capArcmin": 13.0
+    },
+    "thor-bottom": {
+     "dp": 30,
+     "px": 30.0,
+     "capArcmin": 11.4
+    },
+    "rgds": {
+     "dp": 30,
+     "px": 13.3,
+     "capArcmin": 12.1
+    },
+    "rgds-plus": {
+     "dp": 30,
+     "px": 21.3,
+     "capArcmin": 12.1
+    }
+   },
+   "use": "Eyebrows (UPPERCASE, +2 tracking), achievement labels: TOP SCREEN ONLY (11.4 arcmin on the Thor's bottom)"
+  }
+ ],
+ "spacing": [
+  {
+   "name": "scale",
+   "values": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32,
+    48,
+    64,
+    96,
+    160
+   ]
+  },
+  {
+   "name": "gutter",
+   "values": {
+    "thor-top": 160,
+    "rgds-top": 72,
+    "bottom": 48
+   }
+  },
+  {
+   "name": "gap",
+   "value": 24
+  },
+  {
+   "name": "gridGap",
+   "value": 32
+  },
+  {
+   "name": "touchTargetMin",
+   "value": 112,
+   "note": "112 dp = 6.8 mm on the Thor's bottom panel (419 ppi); 6.3 mm on the RG DS"
+  },
+  {
+   "name": "grid",
+   "values": {
+    "thor-bottom": {
+     "columns": 4,
+     "tile": 248,
+     "gap": 32,
+     "rows": 2
+    },
+    "rgds-bottom": {
+     "columns": 4,
+     "tile": 248,
+     "gap": 32,
+     "rows": 2
+    },
+    "home-systems": {
+     "columns": 5,
+     "tile": "232 (200 on the Thor's bottom)",
+     "gap": 32
+    }
+   }
+  },
+  {
+   "name": "zones",
+   "values": {
+    "bottom": {
+     "tabBar": [
+      16,
+      128
+     ],
+     "content": [
+      176,
+      904
+     ],
+     "hintBar": [
+      944,
+      1056
+     ]
+    },
+    "top": {
+     "status": [
+      24,
+      88
+     ],
+     "content": [
+      176,
+      1000
+     ]
+    }
+   }
+  }
+ ],
+ "radius": [
+  {
+   "name": "bar",
+   "value": 6
+  },
+  {
+   "name": "thumb",
+   "value": 12
+  },
+  {
+   "name": "tile",
+   "value": 16
+  },
+  {
+   "name": "cover",
+   "value": 20
+  },
+  {
+   "name": "card",
+   "value": 24
+  },
+  {
+   "name": "capsule",
+   "value": "50%"
+  },
+  {
+   "name": "ring",
+   "value": "item radius + 14"
+  }
+ ],
+ "motion": [
+  {
+   "name": "instant",
+   "ms": 0
+  },
+  {
+   "name": "focus",
+   "ms": 90
+  },
+  {
+   "name": "select",
+   "ms": 120
+  },
+  {
+   "name": "scroll",
+   "ms": 80
+  },
+  {
+   "name": "view",
+   "ms": 200
+  },
+  {
+   "name": "sheet",
+   "ms": 240
+  },
+  {
+   "name": "launch",
+   "ms": 320
+  },
+  {
+   "name": "settle",
+   "ms": 400
+  },
+  {
+   "name": "easing",
+   "values": {
+    "enter": "easeOut",
+    "exit": "easeIn",
+    "launch": "easeInOut",
+    "scroll": "exponential smoothing, time constant = scroll"
+   }
+  },
+  {
+   "name": "reduced",
+   "value": "Settings > Menu look > Motion off: every duration 0 (the hook motion = 0); progress bars still fill"
+  },
+  {
+   "name": "budget",
+   "value": "the software renderer redraws only while something moves; animate position and opacity only, never blur/saturate/mask values, never the time hook in persistent chrome"
+  }
+ ],
+ "components": [
+  {
+   "name": "Focus ring",
+   "purpose": "Mark the one focused thing on every screen: the system's signature",
+   "anatomy": [
+    "6 dp accent stroke",
+    "8 dp clear gap",
+    "radius = item + 14",
+    "light theme: 2 dp ink keyline inside"
+   ],
+   "states": [
+    "focused: 100 %, fades in 90 ms",
+    "idle 20 s: 40 %",
+    "reduced motion: no fade"
+   ],
+   "sizes": {
+    "tile": "cell art box + 28",
+    "row": "engine 4 dp outline (target 6 dp, E13)"
+   },
+   "do": [
+    "Move it with the D-pad and touch alike",
+    "Keep it the brightest moving thing"
+   ],
+   "dont": [
+    "Pulse or glow",
+    "Signal focus by colour alone"
+   ]
+  },
+  {
+   "name": "Game tile / grid",
+   "purpose": "Pick a game by its art",
+   "anatomy": [
+    "square tile min(280, (DW-96)/4) dp, 4 x 3, gap 16",
+    "art fills it (cover crop)",
+    "NEW chip on unplayed",
+    "heart on favourite",
+    "system chip in collections",
+    "no art: cartridge in the system colour, pixel icon, title in pixel-medium 36"
+   ],
+   "states": [
+    "focused (ring, 100 %)",
+    "unfocused 80 %",
+    "idle 50 %",
+    "downloading: 6 dp bar (E5)",
+    "missing: 38 % + badge"
+   ],
+   "sizes": {
+    "thor-bottom": "4 x 280, rows 24..896",
+    "rgds": "4 x 280 centred in 1440 dp"
+   },
+   "do": [
+    "Fill the bottom screen edge to edge",
+    "Badge state, not decoration"
+   ],
+   "dont": [
+    "Leave an empty band",
+    "Put the title over art"
+   ]
+  },
+  {
+   "name": "List row",
+   "purpose": "A setting or an item in a list",
+   "anatomy": [
+    "112 dp (engine 96 today)",
+    "72 icon tile",
+    "label control 34",
+    "value right, ink2",
+    "chevron for pages"
+   ],
+   "states": [
+    "focused: s4 + ring",
+    "pressed",
+    "disabled 38 % but focusable",
+    "destructive: critical, opens confirm"
+   ],
+   "sizes": {
+    "thor-bottom": "1144 x 112",
+    "rgds": "1344 x 112"
+   },
+   "do": [
+    "One tap acts (non-destructive, E3)"
+   ],
+   "dont": [
+    "Repeat the page's name in a row"
+   ]
+  },
+  {
+   "name": "Section header",
+   "purpose": "Name the place",
+   "anatomy": [
+    "pixel-medium 52 title (bottom)",
+    "meta 32 counter right",
+    "top: caption eyebrow + display title"
+   ],
+   "states": [
+    "static"
+   ],
+   "sizes": {
+    "bottom": "56 tall"
+   },
+   "do": [
+    "Count where it helps (3 / 12)"
+   ],
+   "dont": [
+    "Box it in a card"
+   ]
+  },
+  {
+   "name": "Tab bar",
+   "purpose": "Switch system / collection with L and R",
+   "anatomy": [
+    "L glyph 64",
+    "5 visible tabs, current centred",
+    "pixel-medium 40 labels",
+    "current: ink + 56x6 accent bar",
+    "2 dp hairline"
+   ],
+   "states": [
+    "current",
+    "other (ink3)",
+    "pressed"
+   ],
+   "sizes": {
+    "height": "112 dp"
+   },
+   "do": [
+    "Centre the current tab",
+    "Make L/R tappable (112 hit)"
+   ],
+   "dont": [
+    "Mark the current tab by colour only"
+   ]
+  },
+  {
+   "name": "Button hint bar",
+   "purpose": "Say what each button does here; touch targets on the bottom screen",
+   "anatomy": [
+    "80 dp capsule in a 112 dp hit box",
+    "glyph 56 in the pad's own shape",
+    "verb control 34 or a 32 icon",
+    "primary action: accent glyph, rightmost"
+   ],
+   "states": [
+    "pressed s2",
+    "absent when the button does nothing"
+   ],
+   "sizes": {
+    "thor-bottom": "up to 5 (two glyph-only)",
+    "rgds": "5 with labels"
+   },
+   "do": [
+    "Least important left, primary right",
+    "onTap = the same button"
+   ],
+   "dont": [
+    "Hint a button that does something else",
+    "Hide Start/Settings (P-3)"
+   ]
+  },
+  {
+   "name": "Toggle",
+   "purpose": "On/off",
+   "anatomy": [
+    "88x48 track",
+    "40 knob",
+    "the word On/Off beside it"
+   ],
+   "states": [
+    "on (accent)",
+    "off (s3)",
+    "focused",
+    "disabled"
+   ],
+   "sizes": {
+    "all": "88x48"
+   },
+   "do": [
+    "A or a tap flips it"
+   ],
+   "dont": [
+    "Colour as the only state"
+   ]
+  },
+  {
+   "name": "Slider",
+   "purpose": "A level",
+   "anatomy": [
+    "12 dp track",
+    "accent fill",
+    "32 knob when focused",
+    "value in pixel-medium"
+   ],
+   "states": [
+    "focused",
+    "dragging",
+    "disabled"
+   ],
+   "sizes": {
+    "quick menu": "80 tall rows"
+   },
+   "do": [
+    "Left/right 5 %, L2/R2 25 %, drag to set"
+   ],
+   "dont": [
+    "Hide the number"
+   ]
+  },
+  {
+   "name": "Choice list",
+   "purpose": "Pick one of several",
+   "anatomy": [
+    "bottom sheet of 112 radio rows",
+    "check + accent bar on the current",
+    "help of the focused choice on the top screen"
+   ],
+   "states": [
+    "current",
+    "focused",
+    "disabled"
+   ],
+   "sizes": {
+    "sheet": "up to 6 rows visible"
+   },
+   "do": [
+    "Left/right still cycles in place"
+   ],
+   "dont": [
+    "Cycle on A (today, P-12 #7)"
+   ]
+  },
+  {
+   "name": "Sheet / quick menu",
+   "purpose": "Fast system controls without leaving the place",
+   "anatomy": [
+    "rises 240 ms over 70 % scrim",
+    "24 radius, s1",
+    "handle 64x6",
+    "sliders 80, tiles 3 a row",
+    "in game: Resume, Save, Load, Quit"
+   ],
+   "states": [
+    "open",
+    "closing"
+   ],
+   "sizes": {
+    "thor-bottom": "full width, up to 90 % height"
+   },
+   "do": [
+    "Start opens it in the menu; Home tap in a game",
+    "Settings is its first tile"
+   ],
+   "dont": [
+    "Quit without a confirm"
+   ]
+  },
+  {
+   "name": "Dialog",
+   "purpose": "Confirm a destructive or important action",
+   "anatomy": [
+    "960 wide, s2, 24 radius",
+    "pixel-medium 48 title",
+    "one sentence",
+    "B Cancel left, A Verb right (critical fill if destructive)"
+   ],
+   "states": [
+    "focus starts on Cancel for destructive"
+   ],
+   "sizes": {
+    "thor-bottom": "960 wide"
+   },
+   "do": [
+    "Repeat the consequence on the top screen"
+   ],
+   "dont": [
+    "Use 'press A again' (P-18)"
+   ]
+  },
+  {
+   "name": "Toast",
+   "purpose": "Passive news",
+   "anatomy": [
+    "96 capsule over the foot of the top screen",
+    "semantic dot",
+    "one line"
+   ],
+   "states": [
+    "in 160 ms",
+    "hold 2.4 s",
+    "out 200 ms"
+   ],
+   "sizes": {
+    "top": "up to 1200 wide"
+   },
+   "do": [
+    "Offer X Details when actionable"
+   ],
+   "dont": [
+    "Take focus"
+   ]
+  },
+  {
+   "name": "Progress (Steam download)",
+   "purpose": "Show a download and its failures",
+   "anatomy": [
+    "title",
+    "12 dp bar",
+    "percent · size · time left",
+    "Stop as its own row"
+   ],
+   "states": [
+    "queued",
+    "running",
+    "paused",
+    "failed (critical, reason, A Retry)",
+    "done (A Play)"
+   ],
+   "sizes": {
+    "row": "1144 wide",
+    "tile": "6 dp bar at the cover's foot"
+   },
+   "do": [
+    "Fail visibly after 20 s at 0 % with no process (AUX-04)"
+   ],
+   "dont": [
+    "Sit at 0 % forever"
+   ]
+  },
+  {
+   "name": "On-screen keyboard",
+   "purpose": "Text entry by pad or touch",
+   "anatomy": [
+    "keys as s2 tiles 88 high",
+    "focused key ringed",
+    "field large on the top screen"
+   ],
+   "states": [
+    "shift",
+    "symbols",
+    "password masked (X Show)"
+   ],
+   "sizes": {
+    "thor-bottom": "10 keys a row"
+   },
+   "do": [
+    "A type, B delete, X shift, Y space, Start done"
+   ],
+   "dont": [
+    "Show passwords by default (P-19)"
+   ]
+  },
+  {
+   "name": "Empty and error states",
+   "purpose": "Say where you are, why it's empty, what to do",
+   "anatomy": [
+    "pixel-medium 56 sentence",
+    "one line in the place's own words",
+    "the action as a hint"
+   ],
+   "states": [
+    "empty",
+    "error (critical dot, A Retry, X Details)"
+   ],
+   "sizes": {
+    "bottom": "card in the content zone"
+   },
+   "do": [
+    "One text per collection (P-13)"
+   ],
+   "dont": [
+    "Show raw logs"
+   ]
+  },
+  {
+   "name": "System tile",
+   "purpose": "Pick a system on the home",
+   "anatomy": [
+    "square tile as the game tile",
+    "3 dp outline in the system's colour",
+    "its pixel icon",
+    "short name in pixel-medium 38, tinted"
+   ],
+   "states": [
+    "focused: accent ring + glow",
+    "idle: icon 60 %"
+   ],
+   "sizes": {
+    "all": "as the game tile"
+   },
+   "do": [
+    "Use the system's own colour"
+   ],
+   "dont": [
+    "Use console trademarks or logos"
+   ]
+  },
+  {
+   "name": "Hero (top screen)",
+   "purpose": "Show the focused system or game",
+   "anatomy": [
+    "full-bleed screenshot, else softened cover, else generated backdrop (system tint + fixed gradient + pixel pattern 5 %)",
+    "left scrim",
+    "eyebrow, name in pixel-medium up to 128, numbers",
+    "action capsules A (accent) and Y/X",
+    "cover on the right in its aspect, else a cartridge",
+    "nav (banana · Home › System) and status pill"
+   ],
+   "states": [
+    "media",
+    "no media",
+    "launching (Starting… bar)",
+    "idle (50 %, drifting)"
+   ],
+   "sizes": {
+    "thor-top": "1920 x 1080 dp",
+    "rgds": "1440 x 1080 dp"
+   },
+   "do": [
+    "Never leave a dead black field",
+    "Keep words on the scrim side"
+   ],
+   "dont": [
+    "Recolour gradients per item (2.5 ms a frame)",
+    "Blur on every move without caching"
+   ]
+  },
+  {
+   "name": "Dock",
+   "purpose": "Every action as a touch target on the bottom screen",
+   "anatomy": [
+    "144 dp rail from y 920",
+    "80 dp capsules in 112 dp hit boxes",
+    "glyph + verb or icon",
+    "primary action rightmost in the accent"
+   ],
+   "states": [
+    "pressed",
+    "hidden when the button does nothing here"
+   ],
+   "sizes": {
+    "thor-bottom": "up to 6 capsules"
+   },
+   "do": [
+    "Map onTap to the same button"
+   ],
+   "dont": [
+    "Offer a shortcut that can't act (app shortcuts wait for E15)"
+   ]
+  }
+ ],
+ "screens": [
+  {
+   "name": "Thor home: systems (v4)",
+   "file": "docs/design/screens/thor-home-v4.png",
+   "notes": "Hero for the system (tint backdrop, pixel icon, Continue, A Open / X Resume); neon system tiles 4 x 3; dock."
+  },
+  {
+   "name": "Thor library: game with media (v4)",
+   "file": "docs/design/screens/thor-lib-v4.png",
+   "notes": "Full-bleed screenshot under a scrim, title in the pixel face, cover on the right, A Play / Y Favourite; 4 x 3 grid with NEW and heart badges; dock."
+  },
+  {
+   "name": "Thor library: game without media (v4)",
+   "file": "docs/design/screens/thor-noart-v4.png",
+   "notes": "Generated backdrop and a cartridge where the cover would stand: no dead zone."
+  },
+  {
+   "name": "Thor library: cover only (v4)",
+   "file": "docs/design/screens/thor-art-v4.png",
+   "notes": "Softened cover as the backdrop."
+  },
+  {
+   "name": "Thor favourites collection (v4)",
+   "file": "docs/design/screens/thor-favs-v4.png",
+   "notes": "System chips on tiles from other systems."
+  },
+  {
+   "name": "Thor Settings with the E4 board (v4)",
+   "file": "docs/design/screens/thor-settings-v4.png",
+   "notes": "Patched engine (E4): the group's rows and values fill the top screen."
+  },
+  {
+   "name": "Thor Settings, stock engine (v4 theme)",
+   "file": "docs/design/screens/thor-settings-v4-stock-engine.png",
+   "notes": "What ships today without the patches."
+  },
+  {
+   "name": "Thor quick menu (v4)",
+   "file": "docs/design/screens/thor-quick-v4.png",
+   "notes": "Engine board in Peel's palette."
+  },
+  {
+   "name": "Thor PC games (v4)",
+   "file": "docs/design/screens/thor-pc-v4.png",
+   "notes": "Engine page in Peel's palette."
+  },
+  {
+   "name": "Thor launch (v4)",
+   "file": "docs/design/screens/thor-launch-v4.png",
+   "notes": "Starting… bar; bottom fades to black."
+  },
+  {
+   "name": "RG DS Plus home (v4)",
+   "file": "docs/design/screens/rgds-home-v4.png",
+   "notes": "Same layout at 1440 x 1080 dp."
+  },
+  {
+   "name": "RG DS Plus library (v4)",
+   "file": "docs/design/screens/rgds-lib-v4.png",
+   "notes": "Real banana-ui headless render."
+  },
+  {
+   "name": "RG DS Plus, Peel Light (v4)",
+   "file": "docs/design/screens/rgds-lib-light-v4.png",
+   "notes": "Light variant: ink keyline inside the accent ring."
+  },
+  {
+   "name": "Burn-in before / after",
+   "file": "docs/design/screens/thor-burnin-v3.png",
+   "notes": "Idle policy: top static bright 11.1 % to 0.65 %, bottom 12.5 % to 2.6 % (v3 layout)."
+  },
+  {
+   "name": "Settings top target (mockup)",
+   "file": "docs/design/screens/thor-settings-top-v3-mockup.png",
+   "notes": "Live preview column still to build (E4)."
+  },
+  {
+   "name": "Overview board (mockup)",
+   "file": "docs/design/screens/overview-v2-mockup.png",
+   "notes": "Tokens, type, glyphs."
+  },
+  {
+   "name": "Before: Thor OLED",
+   "file": "docs/design/screens/thor-lib-before.png",
+   "notes": "Real banana-ui headless render."
+  },
+  {
+   "name": "Before: Dark on RG DS Plus",
+   "file": "docs/design/screens/rgds-home-before.png",
+   "notes": "Real banana-ui headless render."
+  }
+ ]
+}

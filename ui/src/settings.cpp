@@ -495,7 +495,8 @@ namespace banana
 	// Dawn at 2x: none 0.0% missed refreshes in 6 min, the LCD grid 0.6-1%, measured 2026-10-18)
 	// two texts joined, each translated on its own: the joined text has no line of its own in a translation, so a help
 	// with a note added for one handheld (the RG DS Plus's shader note) stayed English (i18n report, 2026-10-25)
-	static std::string joinTr(const std::string& a, const std::string& b) { return lang::tr(a) + " " + lang::tr(b); }
+	// (both translated, or both English when one has no line yet: never one sentence of each, P-4)
+	static std::string joinTr(const std::string& a, const std::string& b) { auto t = lang::trAll({ a, b }); return t[0] + " " + t[1]; }
 	static const char* PLUS_SHADER_NOTE = "On the Plus a shader also heats the chip: a heavy 3D game can drop frames after a few minutes. Give such a game None on its own page (X in the library).";
 
 	// Settings > Nintendo DS > Shader's choices: Banana's shaders, then the card's own (banana/shaders/<name>.frag,
@@ -737,12 +738,15 @@ namespace banana
 		if (!rxRows)
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
-		add(D, "picture", "Menu look", "The top screen's motion, battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
+		// motion and text size for the whole menu (E11: Motion was Menu look's, On / Off; settings_defaults migrates it)
+		add(D, "picture", "Motion", "How the menu moves: its fades and slides, and the top screen's movement and shine.", menu, "motion", { "Full", "Reduced" }, { "full", "reduced" });
+		items.back().hints = { "Screens fade and slide into each other, and the top screen moves and shines.", "Every change is a cut, with no fades or slides, and nothing moves by itself. Saves a little battery." };
+		add(D, "picture", "Text size", "How large the menu's words are: Settings, the quick menu, the dialogs and the themes that follow it.", menu, "text_size", { "Standard", "Large" }, { "standard", "large" });
+		items.back().hints = { "The text as the theme draws it.", "All the text 1.15 times as large." };
+		add(D, "picture", "Menu look", "The top screen's battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
 		// the Menu look page (Display & sound > Menu look)
 		{
 			const char* ML = "Menu look";
-			add(ML, "picture", "Motion", "The top screen's gentle movement and shine.", menu, "motion", { "On", "Off" }, { "on", "off" });
-			items.back().hints = { "The top screen moves and shines.", "The top screen holds still, and saves a little battery." };
 			add(ML, "picture", "Battery", "How the battery shows on the top screen.", menu, "battery", { "Icon", "Icon and %" }, { "icon", "percent" });
 			items.back().hints = { "Just the battery icon.", "The icon, and how full it is in percent." };
 			add(ML, "picture", "Clock", "How the time shows on the top screen.", menu, "clock", { "24-hour", "12-hour" }, { "24h", "12h" });
@@ -958,7 +962,7 @@ namespace banana
 				menu, "nds_challenge", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "The companion shows everything as usual.", "The companion keeps your first encounter on each route and the Pokémon you lost." };
 			add(BD, "nds", "Hotkeys", "The buttons that do something in BananaDS's games.", "", "hotkeys_bds", {}, {}, Item::PAGE);
-			add(BD, "nds", "Reset BananaDS", "BananaDS's settings back to Banana's. Saves, save states and each game's clock stay. Press A twice.",
+			add(BD, "nds", "Reset BananaDS", "BananaDS's settings back to Banana's. Saves, save states and each game's clock stay.",
 				"", "nds-reset-bananads", { "" }, { "" }, Item::ACTION);
 		}
 		// the SuperDrastic page (Nintendo DS > SuperDrastic): superdrastic.conf and DraStic's drastic.cfg
@@ -985,9 +989,9 @@ namespace banana
 				sd, "DSFLIP_LOWLAT", { "Off", "On" }, { "0", "1" });
 			items.back().hints = { "Frames queued as usual: the steadiest.", "No frame queue: a press shows about a refresh and a half sooner. Heavy scenes can stutter a little." };
 			add(SD, "nds", "Hotkeys", "The buttons that do something in SuperDrastic's games.", "", "hotkeys_sd", {}, {}, Item::PAGE);
-			add(SD, "nds", "Reset buttons", "Puts DraStic's buttons back as printed, F opening its menu. Press A twice.",
+			add(SD, "nds", "Reset buttons", "Puts DraStic's buttons back as printed, F opening its menu.",
 				"", "nds-reset-buttons", { "" }, { "" }, Item::ACTION);
-			add(SD, "nds", "Reset DraStic", "Puts all of DraStic's settings back to Banana's. Saves, states and cheats stay. Press A twice.",
+			add(SD, "nds", "Reset DraStic", "Puts all of DraStic's settings back to Banana's. Saves, states and cheats stay.",
 				"", "nds-reset-drastic", { "" }, { "" }, Item::ACTION);
 		}
 		// Other systems (RetroArch): what every game shares, then pages: Second screen (the game panel and its companions),
@@ -1106,8 +1110,8 @@ namespace banana
 			add(O, "gamepad", "Nintendo 3DS", "The 3DS emulator and its screens for every 3DS game: resolution and the two screens' layouts. A game's own page (X in the library) can set them for that game.", "", "rx_system_3ds", {}, {}, Item::PAGE);
 		// L2, R2, L3 and R3 alone in RetroArch's games (the page below; run-retroarch, bananad)
 		if (!rxRa)
-			add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
-		add(O, "gamepad", "Reset RetroArch", "Puts RetroArch's settings back to Banana's. Saves, states and your account stay. Press A twice.",
+		add(O, "gamepad", "Buttons", "Each system's buttons: what L2, R2, L3 and R3 do, and A/B and X/Y swapped.", "", "ra_buttons", {}, {}, Item::PAGE);
+		add(O, "gamepad", "Reset RetroArch", "Puts RetroArch's settings back to Banana's. Saves, states and your account stay.",
 			"", "ra_reset", { "" }, { "" }, Item::ACTION);
 		const char* W = "Network";
 		add(W, "phone", "Wi-Fi", "The wireless network.", menu, "wifi", { "On", "Off" }, { "on", "off" });
@@ -1226,14 +1230,14 @@ namespace banana
 				menu, "update_daily", { "When asked", "Daily" }, { "off", "on" });
 			items.back().hints = { "Only when you choose Check for updates.", "Also once a day, when Wi-Fi connects." };
 			if (!rxRows)
-			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update. Press A twice.", "", "switch", { "" }, { "" }, Item::ACTION);
+			add(UP, "gear", "Previous version", "Restarts into the other slot: the version that ran before the last update.", "", "switch", { "" }, { "" }, Item::ACTION);
 			// (the sideload's: there when the version before the last update is kept, /storage/.banana/prev; it takes over
 			// at the restart, and the one running now becomes the previous one)
 			else if (rxSl && isDir(sideloadDir + "/prev/root"))
 			{
 				std::string pv = readLine(sideloadDir + "/prev/root/etc/banana/version");
-				const std::string h = pv.empty() ? "Restarts into the version that ran before the last update. Press A twice."
-					: "Restarts into Banana " + pv + ", the version that ran before the last update. Press A twice.";
+				const std::string h = pv.empty() ? "Restarts into the version that ran before the last update."
+					: "Restarts into Banana " + pv + ", the version that ran before the last update.";
 				add(UP, "gear", "Previous version", h.c_str(), "", "switch", { "" }, { "" }, Item::ACTION);
 			}
 		}
@@ -1252,7 +1256,7 @@ namespace banana
 			{
 				const char* es = getenv("BANANA_START_ES");
 				if (getenv("BANANA_ROCKNIX") && access(es && *es ? es : "/usr/bin/start_es.sh", X_OK) == 0 && access(libexecTool("rocknix-scrape").c_str(), X_OK) == 0)
-					add(BA, "picture", "ScreenScraper", "Covers, videos and descriptions from screenscraper.fr, fetched by ROCKNIX's own scraper with your ScreenScraper account. The menu closes and EmulationStation opens: START, Scraper, Scrape now. Leave it with START, Quit, Restart EmulationStation, and the menu comes back. Press A twice.",
+					add(BA, "picture", "ScreenScraper", "Covers, videos and descriptions from screenscraper.fr, fetched by ROCKNIX's own scraper with your ScreenScraper account. The menu closes and EmulationStation opens: START, Scraper, Scrape now. Leave it with START, Quit, Restart EmulationStation, and the menu comes back.",
 						"", "es_scrape", { "" }, { "" }, Item::ACTION);
 			}
 		}
@@ -1276,9 +1280,9 @@ namespace banana
 				"", "sgdb_key", {}, {}, Item::PAGE);
 		}
 		}
-		add(S, "gear", "Reset system settings", "Puts the menu, display, sound, power and network settings back. Games and saves stay. Press A twice.",
+		add(S, "gear", "Reset system settings", "Puts the menu, display, sound, power and network settings back. Games and saves stay.",
 			"", "reset_system", { "" }, { "" }, Item::ACTION);
-		add(S, "gear", "Reset emulator settings", "Puts every emulator setting back to its default. Your games and saves are untouched. Press A twice.",
+		add(S, "gear", "Reset emulator settings", "Puts every emulator setting back to its default. Your games and saves are untouched.",
 			"", "reset_emulator", { "" }, { "" }, Item::ACTION);
 		add(S, "gear", "About", "", "", "about", {}, {}, Item::INFO);
 		if (!readCredits().empty())
@@ -1292,7 +1296,7 @@ namespace banana
 		add("Developer options", "gear", "Flight recorder", "Records what the handheld does, in banana/logs/sessions on the card.", power, "recorder",
 			{ "Off", "On" }, { "off", "on" });
 		items.back().hints = { "Not recording.", "Recording. Hold Select for 2 seconds to mark a moment." };
-		add("Developer options", "gear", "Hide developer options", "Takes the Developer options row away again (A seven times on System > About brings it back). Press A twice.",
+		add("Developer options", "gear", "Hide developer options", "Takes the Developer options row away again (A seven times on System > About brings it back).",
 			"", "dev_hide", { "" }, { "" }, Item::ACTION);
 		// the hotkey pages: System > Hotkeys (everywhere and the menu) and one for each emulator (from Nintendo DS and
 		// Nintendo DS). What each does, from bananad, the menu, SuperDrastic's drastic.cfg and menu and BananaDS's menu.
@@ -1367,7 +1371,7 @@ namespace banana
 			add(DB, "nds", "Swap A/B and X/Y", "Swaps the face buttons in both DS emulators, for hands used to the other layout.",
 				menu, "nds_swap_ab", { "Off", "On" }, { "off", "on" });
 			items.back().hints = { "The buttons as printed.", "A presses B, B presses A, X presses Y, Y presses X." };
-			add(DB, "nds", "Reset buttons", "Puts L2, R2, L3 and R3 back to Banana's, A, B, X and Y as printed. Press A twice.",
+			add(DB, "nds", "Reset buttons", "Puts L2, R2, L3 and R3 back to Banana's, A, B, X and Y as printed.",
 				"", "nds-reset-ds-buttons", { "" }, { "" }, Item::ACTION);
 		}
 		// the other systems' buttons (Other systems > Buttons): a page for each system, its L2, R2, L3 and R3's jobs and
@@ -1404,9 +1408,9 @@ namespace banana
 			}
 		}
 		const char* PW = "Power";
-		add(PW, "moon", "Sleep", "Puts the handheld to sleep, as a press of the power button does. Your game pauses. Press A twice.", "", "sleep", { "" }, { "" }, Item::ACTION);
-		add(PW, "gear", "Restart", "Restarts the handheld. Press A twice.", "", "reboot", { "" }, { "" }, Item::ACTION);
-		add(PW, "gear", "Shut down", "Turns the handheld off. Press A twice. (Or hold the power button.)", "", "poweroff", { "" }, { "" }, Item::ACTION);
+		add(PW, "moon", "Sleep", "Puts the handheld to sleep, as a press of the power button does. Your game pauses.", "", "sleep", { "" }, { "" }, Item::ACTION);
+		add(PW, "gear", "Restart", "Restarts the handheld.", "", "reboot", { "" }, { "" }, Item::ACTION);
+		add(PW, "gear", "Shut down", "Turns the handheld off. (Or hold the power button.)", "", "poweroff", { "" }, { "" }, Item::ACTION);
 		// the Home server page (Network > Home server)
 		const char* HS = "Home server";
 		add(HS, "phone", "Server", "", "", "hs_server", {}, {}, Item::PAGE);
@@ -1435,7 +1439,7 @@ namespace banana
 		add(HS, "phone", "Check certificate", "Whether an https server's certificate is checked.",
 			menu, "homesync_tls", { "On", "Off" }, { "on", "off" });
 		items.back().hints = { "Checked, as a browser does.", "Not checked: for a server with its own certificate. Only on a network you trust." };
-		add(HS, "phone", "Forget this server", "Unpairs the handheld. Games and saves stay on the card. Press A twice.", "", "hs_forget", { "" }, { "" }, Item::ACTION);
+		add(HS, "phone", "Forget this server", "Unpairs the handheld. Games and saves stay on the card.", "", "hs_forget", { "" }, { "" }, Item::ACTION);
 		{
 			const char* HSS = "Home server systems";
 			struct { const char* id; const char* name; } sy[] = { { "nds", "Nintendo DS" }, { "gba", "Game Boy Advance" }, { "gbc", "Game Boy Color" }, { "gb", "Game Boy" },
@@ -1508,12 +1512,8 @@ namespace banana
 				add(RG, "picture", s.name, "Its own: the rate its emulator picks. 120 Hz is smoother where the emulator runs at it; 60 Hz saves battery.", menu,
 					(std::string("refresh.") + s.id).c_str(), { "Its own", "60 Hz", "120 Hz" }, { "auto", "60", "120" });
 		}
-		if (board_() == "thor")	// (A10, partly: Text size; the explanations on the top screen, helpFit's sizes)
-		{
-			add("Display & sound", "picture", "Text size", "How large the rows and the explanations on the top screen are. Large explanations step down where a long one wouldn't fit.", menu, "text_size",
-				{ "Normal", "Large" }, { "normal", "large" });
-			textLarge = getConfValue(menu, "text_size", "normal") == "large";
-		}
+		// (A10's Thor-only Text size row: replaced by Display & sound > Text size for every handheld, E11's
+		// rnds::textScale, which scales every line; textLarge stays false so helpFit's sizes aren't scaled twice)
 		if (board_() == "thor")	// (A7: recording the menu's screens to the card, screenrec.h)
 			add("Display & sound", "picture", "Record the screens", "Starts or stops recording the menu on both screens to a video in recordings on the card. Games aren't recorded.", "", "screenrec", {}, {}, Item::PAGE);
 		if (board_() == "thor")	// (Brightness: the OLEDs' low end in ones, 1% to 10%, then in tens)
@@ -1532,7 +1532,7 @@ namespace banana
 		if (board_() == "thor")
 		{
 			add("Sleep & power", "moon", "Monitor strip in games", "The processor, graphics, fan, watts and battery along the top of the bottom screen while a game plays on the other.", menu, "monitor_strip", { "Off", "On" }, { "off", "on" });
-			add("Sleep & power", "moon", "Performance log", "The same meters every 2 seconds into banana/logs on the card, for comparing settings. Press A twice to start or stop it.", "", "perf_log", { perfLogOn() ? "Recording" : "Off" }, { "" }, Item::ACTION);
+			add("Sleep & power", "moon", "Performance log", "The same meters every 2 seconds into banana/logs on the card, for comparing settings. Starts or stops it.", "", "perf_log", { perfLogOn() ? "Recording" : "Off" }, { "" }, Item::ACTION);
 		}
 		if (itemByKey("fan")) add("Fan, lights & speed", "gear", "Fan curve", "Your own fan curve: five points, and the temperature it follows.", "", "fan_curve_page", {}, {}, Item::PAGE);
 		if (board_() == "thor")
@@ -1597,8 +1597,8 @@ namespace banana
 		if (board_() == "thor") add("System", "gear", "Make a report", "One file on the card with the logs and what the handheld is made of, for a bug report. Passwords and keys are left out.", "", "report", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "gear", "Back up now", "Your settings, saves and save states in one file on the card (banana/backups), to copy to a computer. The three newest are kept.", "", "backup", {}, {}, Item::PAGE);
 		if (board_() == "thor") add("System", "gear", "Back up every week", "On: when the menu starts and the newest backup is a week old, a new one is made.", menu, "backup_weekly", { "Off", "On" }, { "off", "on" });
-		if (board_() == "thor") add("System", "gear", "Restore the last backup", "Your settings, saves and states as the newest backup has them, over what is on the card now. Press A twice.", "", "backup_restore", { "" }, { "" }, Item::ACTION);
-		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Restart in safe mode", "The menu again with the default theme and nothing extra, the flight recorder on: for a menu that misbehaves. Press A twice.", "", "safe_restart", { "" }, { "" }, Item::ACTION);
+		if (board_() == "thor") add("System", "gear", "Restore the last backup", "Your settings, saves and states as the newest backup has them, over what is on the card now.", "", "backup_restore", { "" }, { "" }, Item::ACTION);
+		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("System", "gear", "Restart in safe mode", "The menu again with the default theme and nothing extra, the flight recorder on: for a menu that misbehaves.", "", "safe_restart", { "" }, { "" }, Item::ACTION);
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Mono sound", "On: both ears hear all of the sound, on the speakers, the jack and Bluetooth. For one ear, or one earbud.", menu, "sound_mono", { "Off", "On" }, { "off", "on" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Display & sound", "music", "Balance", "Left or right: the other side quieter, on the speakers, the jack and Bluetooth.", menu, "sound_balance", { "Left 100%", "Left 75%", "Left 50%", "Left 25%", "Centre", "Right 25%", "Right 50%", "Right 75%", "Right 100%" }, { "-100", "-75", "-50", "-25", "0", "25", "50", "75", "100" });
 		if (board_() == "thor" && !getenv("BANANA_ROCKNIX")) add("Network", "phone", "Flight mode", "On: Wi-Fi and Bluetooth off and every radio blocked. Off: what was on comes back.", menu, "flight", { "Off", "On" }, { "off", "on" });
@@ -1614,14 +1614,14 @@ namespace banana
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Nintendo 3DS", "Frontend", "RetroAchievements", "Reset RetroArch" } },
-			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Launch animation", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
+			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Top screen refresh", "Theme", "Accent colour", "Screensaver", "Launch animation", "Shown systems", "Menu sounds", "Screen colours", "Text size", "Motion", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing", "USB" } },
 			{ "Sleep & power", { "Battery", "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Controls", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
 			{ "SuperDrastic", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Threaded 3D", "Microphone", "Low latency (experimental)", "Hotkeys", "Reset buttons", "Reset DraStic" } },
 			{ "BananaDS", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Timing", "DS CPU speed", "Microphone", "Mic sensitivity", "Edge marking", "Fog", "Low latency (experimental)", "Hotkeys", "Reset BananaDS" } },
 			{ "Picture & sound", { "Shader", "Screen border", "VSync", "Audio latency" } },
-			{ "Menu look", { "Clock", "Battery", "DS cartridges", "Motion", "Boot animation" } },
+			{ "Menu look", { "Clock", "Battery", "DS cartridges", "Boot animation" } },
 		};
 		auto place = [&](const std::string& section, const std::string& name)
 		{
@@ -1912,6 +1912,7 @@ namespace banana
 		armed = -1;
 		page = LIST;
 		message.clear();
+		choicePick = -1; sayDetails = false;	// (E7, E9: a sheet left open when the menu closed Settings)
 		if (wifiOn() && !statusJob.running()) statusJob.start(wifiTool + " status", sync);	// the network's name on its row
 		childGate();	// (stream D: a child's handheld asks for the lock first)
 		btEnabled = btOn();
@@ -2058,7 +2059,6 @@ namespace banana
 		if (it.key == "fan") spawn("/usr/libexec/banana/handheld", "fan", v.c_str());
 		// (stream A: what its rows do when changed)
 		if (it.key == "screens") applyMenuScreens(data);
-		if (it.key == "text_size") textLarge = v == "large";
 		if (it.key == "wallpaper_top" || it.key == "wallpaper_bottom") loadWallpapers(data);	// (the layout's wall.top / wall.bottom)	// (Screens in the menu: the bottom one dark or lit now, screens.h)
 		// (stream B: what its rows do when changed)
 		if (it.key == "charge_limit" && !batteryToolPath().empty()) spawn(batteryToolPath().c_str(), "limit", v.c_str());
@@ -2244,24 +2244,24 @@ namespace banana
 			}
 			// (stream D) Restart in safe mode: banana-ui-session's one-shot flag, then the menu ends cleanly (init starts it
 			// again, safe); two presses, as Restart's
-			if (it.key == "es_scrape")	// (ScreenScraper through ROCKNIX's EmulationStation: A twice; the tool's unit stops the menu)
+			if (it.key == "es_scrape")	// (ScreenScraper through ROCKNIX's EmulationStation: asked first, E9; the tool's unit stops the menu)
 			{
-				if (armed != sel) { armed = sel; return MOVED; }
+				if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }	// (E9: the confirm dialog)
 				armed = -1;
 				if (log) log("es scrape: handing over to EmulationStation");
 				spawn(libexecTool("rocknix-scrape").c_str(), "start");
 				return MOVED;
 			}
-			if (it.key == "backup_restore")	// (stream D: the newest backup back, A twice)
+			if (it.key == "backup_restore")	// (stream D: the newest backup back, asked first: E9)
 			{
-				if (armed != sel) { armed = sel; return MOVED; }
+				if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }	// (E9: the confirm dialog)
 				armed = -1;
 				restoreBackup();
 				return MOVED;
 			}
 			if (it.key == "safe_restart")
 			{
-				if (armed != sel) { armed = sel; return MOVED; }
+				if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }	// (E9: the confirm dialog)
 				armed = -1;
 				std::ofstream(data + "/safe-next") << "menu\n";
 				if (log) log("safe-next written");
@@ -2270,8 +2270,8 @@ namespace banana
 			}
 			if (it.key == "sleep")
 			{
-				// (two presses, like Restart and Shut down: a touch on the empty part of the row must not sleep it)
-				if (armed != sel) { armed = sel; return MOVED; }
+				// (asked first, like Restart and Shut down: a touch on the empty part of the row must not sleep it)
+				if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }
 				// bananad's sleep (the power button's): asked for with a file and SIGHUP, the settings closed first
 				armed = -1;
 				if (getenv("BANANA_ROCKNIX"))
@@ -2288,7 +2288,8 @@ namespace banana
 				mOpen = false;
 				return CLOSED;
 			}
-			if (armed != sel) { armed = sel; return MOVED; }
+			// (E9) asked in the confirm dialog, Cancel first; its action's button comes back here armed
+			if (armed != sel) { actAsk = sel; actYes = false; return MOVED; }
 			if (it.key == "switch")
 			{
 				// the other slot made the default, then a restart; the script says why not when it can't
@@ -2379,6 +2380,8 @@ namespace banana
 			return THEME;
 		}
 		if (it.key == "accent") { setVariant(getConfValue(data + "/settings.conf", "theme", "dark")); return THEME; }	// (saved above)
+		if (it.key == "motion") rnds::reducedMotion = it.values[at] == "reduced";	// (at once: Settings' own fades and eases too)
+		if (it.key == "text_size") { rnds::textScale = it.values[at] == "large" ? rnds::TEXT_LARGE : 1; return THEME; }	// (the menu made again at it)
 		if (it.key == "accent_text") { rnds::accentTextMode = rnds::accentTextModeOf(it.values[at]); setVariant(getConfValue(data + "/settings.conf", "theme", "dark")); return THEME; }
 		return CHANGED;
 	}
@@ -2453,7 +2456,12 @@ namespace banana
 		if (lkChild && mOpen) { page = LOCK; return pressLock(k); }	// (stream D: a child's handheld: Settings behind the lock)
 		// (Accounts: the Steam app's code up, B stops that sign-in before it leaves the page)
 		if (k == Key::B && page == LIST && !inGroups && steamQrShown()) { steamCancel(); return MOVED; }
+		if (sayDetails) return pressSayDetails(k);
+		// (E9) X on a toast with details opens them, on any page but the keyboard's (X is its own there)
+		if (k == Key::X && !sayMore.empty() && saying(now) && page != KEYBOARD) { sayDetails = true; return MOVED; }
 		if (hotAsk) return pressHotAsk(k);
+		if (actAsk >= 0) return pressActAsk(k);
+		if (choicePick >= 0) return pressChoicePick(k);	// (E7)
 		if (langPick >= 0) return pressLangPick(k);
 		if (page == NETWORKS) return pressNetworks(k);
 		if (page == BLUETOOTH) return pressBluetooth(k);
@@ -2520,7 +2528,10 @@ namespace banana
 		// an action (Restart, Shut down, Reset...) by A alone: RIGHT repeats while held, and its repeat was the second press
 		// (and Box art's and Sync now's rows: RIGHT on them started the downloads, a held RIGHT included)
 		case Key::RIGHT: return items[sel].kind == Item::ACTION || items[sel].key == "scrape" || items[sel].key == "hs_sync" ? NONE : change(1);
-		case Key::A: if (items[sel].key == "theme") { openThemes(); return MOVED; } return change(1);	// (the gallery)
+		case Key::A:
+			if (items[sel].key == "theme") { openThemes(); return MOVED; }	// (the gallery)
+			if (choiceList(items[sel])) { openChoicePick(sel); return MOVED; }	// (E7: its choices as a list)
+			return change(1);
 		case Key::B:
 			if (const Subpage* s = subpageOf(groups[g]))	// a subpage: back to the row that opened it
 			{
@@ -2639,12 +2650,12 @@ namespace banana
 	Settings::Result Settings::touch(float x, float y, bool down)
 	{
 		if (lkHeld || lkChild) return NONE;	// (stream D: the lock asked takes no touch)
-		shift.untouch(x, y);
+		const bool band = shift.untouch(x, y, false);
 		if (page == CONTROLS) return MOVED;	// (stream C: the controller test shows a touch, it does nothing with it)
 		float cx = x / s, cy = y / s;
 		if (down)
 		{
-			downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true;
+			downX = cx; downY = cy; downFree = shift.freeY >= 0 ? shift.freeY / s : -1; downOnRow = true; downBand = band;
 			// the quick menu's board: a finger down on a slider takes it, and it follows the finger to the lift
 			if (page == QUICK && qBoard && mOpen && !hotAsk && langPick < 0 && !qDrop)
 			{
@@ -2662,16 +2673,30 @@ namespace banana
 		}
 		if (!downOnRow) return NONE;
 		downOnRow = false;
+		// a chip the last frame drew, where it drew it (E3): its button, on whatever page shows it
+		{
+			const Key k = hitChip(downX, downY);
+			static const bool debug = getenv("BANANA_TOUCHDEBUG") && *getenv("BANANA_TOUCHDEBUG") == '1';
+			if (debug) fprintf(stderr, "banana-ui: touch at %.0f,%.0f (canvas): %s\n", downX, downY, k == Key::NONE ? "no chip" : "a chip");
+			if (k != Key::NONE) return press(k);
+			if (downBand) return NONE;	// (between the chips: nothing under it is a row)
+		}
 		if (hotAsk)
 		{
-			if (downY >= 418 && downY <= 466) return pressHotAsk(downX < 320 ? Key::B : Key::A);
 			int t = askTouch(cx, cy, hotYes);
 			return t < 0 ? NONE : t == 0 ? MOVED : pressHotAsk(Key::A);
 		}
+		if (actAsk >= 0)
+		{
+			// (Cancel or the action: a tap on the other button picks it, on the picked one presses it)
+			int t = askTouch(cx, cy, actYes);
+			return t < 0 ? NONE : t == 0 ? MOVED : pressActAsk(Key::A);
+		}
+		if (sayDetails) return NONE;	// (its chip only: above)
+		if (choicePick >= 0) return touchChoicePick(cx, cy);	// (E7)
 		if (langPick >= 0)
 		{
-			// the chips (B Back, A OK), and a row: one tap takes it
-			if (downY >= 418 && downY <= 466) return pressLangPick(downX < 320 ? Key::B : Key::A);
+			// a row: one tap takes it (the chips, B Back and A OK: above)
 			const int r = langTop + (int)((downY - LANG_Y) / LANG_PITCH);
 			if (downY >= LANG_Y && r >= langTop && r < langTop + LANG_VIS && r < (int)langList.size() &&
 				downY - LANG_Y - (r - langTop) * LANG_PITCH <= LANG_H)
@@ -2694,13 +2719,12 @@ namespace banana
 		if (page == COLORS) return touchColors(cx, cy);
 		if (page == SPEAKEREQ) return touchEq(cx, cy);
 		if (page == THEMES) return touchThemes(cx, cy);
-		if (page == CREDITS) { if (downY >= 418 && downY <= 466 && downX < 320) return pressCredits(Key::B); return NONE; }
-		if (page == PICKGAMES) { if (downY >= 418 && downY <= 466 && downX < 320) return pressPickGames(Key::B); return NONE; }
+		if (page == CREDITS || page == PICKGAMES) return NONE;	// (their chips only: above)
 		if (page == FILES) return touchFiles(cx, cy);
+		if (page == PCGAMES) return touchPc(cx, cy);
 		if (langAsk >= 0 && page == LIST)
 		{
 			// the two buttons (askButtons): No, Yes
-			if (downY >= 418 && downY <= 466) return pressLangAsk(downX < 320 ? Key::B : Key::A);
 			int t = askTouch(cx, cy, langYes);
 			return t < 0 ? NONE : t == 0 ? MOVED : pressLangAsk(Key::A);
 		}
@@ -2708,8 +2732,7 @@ namespace banana
 		if (page == SERVERS) return touchServers(cx, cy);
 		if (page == SETUP)
 		{
-			// the chips (B Back, START Skip, A OK), and a choice: one tap does it (a value row: its left or right half)
-			if (downY >= 418 && downY <= 466) return pressSetup(downX < 220 ? Key::B : downX < 420 ? Key::START : Key::A);
+			// a choice: one tap does it (a value row: its left or right half). The chips (B Back, START Skip, A OK): above
 			auto ch = setupChoices();
 			for (int r = 0; r < (int)ch.size(); r++)
 			{
@@ -2724,7 +2747,6 @@ namespace banana
 		}
 		if (page == UPDATES)
 		{
-			if (downY >= 418 && downY <= 466) return pressUpdates(downX < 320 ? Key::B : Key::A);
 			if (installView) return NONE;
 			for (int r = 0; r < ROWS && utop + r < 2 + (int)pkgs.size(); r++)
 			{
@@ -2735,35 +2757,51 @@ namespace banana
 			}
 			return NONE;
 		}
+		// (every other page has its own handler above: a tap must never reach the Settings list it isn't showing, SETX-01)
+		if (page != LIST) return NONE;
 		if (inGroups)
 		{
-			if (downY >= 418 && downY <= 466) return pressGroups(downX < 220 ? Key::B : downX < 420 ? Key::Y : Key::A);
 			const Measures m = measures();
 			for (int g = 0; g < gridCount(); g++)
 			{
 				float x = 18 + (g % 3) * m.gridPX, y = m.gridY + (g / 3) * m.gridPY;
 				if (downX < x || downX > x + m.gridW || downY < y || downY > y + m.gridH) continue;
-				if (g != gsel) { gsel = g; return MOVED; }
+				// (one tap opens a group: nothing in it changes by opening it, E3)
+				gsel = g;
 				return pressGroups(Key::A);
 			}
 			return NONE;
 		}
 		int gEnd = groupEnd(groupOf(sel));
-		// the chips: B on the left (back to the groups), A on the right
-		if (downY >= 418 && downY <= 466)
-		{
-			if (downX < 320) return press(Key::B);
-			return change(1);
-		}
 		const Measures lm = measures();
 		for (int r = 0; r < listRows() && top + r < gEnd; r++)
 		{
 			float ry = lm.rowY + r * lm.rowPitch;
 			if (downY < ry || downY > ry + lm.rowH) continue;
 			int i = top + r;
-			if (i != sel) { sel = i; armed = -1; return MOVED; }
+			const Item& it = items[i];
+			// one tap acts on a row whose action undoes as easily (E3): a switch flips, a page opens, a choice steps on
+			// (tapped on its value: on its left half back). An action (Restart, Shut down, Reset...) is picked first,
+			// and then armed and confirmed as before; an information row is only picked
+			const bool once = it.kind == Item::PAGE || it.kind == Item::CHOICE || it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME;
+			if (i != sel)
+			{
+				sel = i; armed = -1;
+				if (it.kind == Item::INFO) refreshInfo();
+				// (an action asks at once: its confirm dialog is the second step, E9 / E3 item 3)
+				if (it.kind == Item::ACTION) return change(1);
+				if (!once) return MOVED;
+				if (it.kind == Item::PAGE || it.key == "theme" || it.key == "language") return press(Key::A);
+				const bool toggle = it.values.size() == 2 && ((it.values[0] == "on" && it.values[1] == "off") || (it.values[0] == "off" && it.values[1] == "on"));
+				if (toggle) return change(1);
+				// (a choice tapped on its name is only picked: its value is the right part of the row)
+				if (downX < 320) return MOVED;
+			}
+			if (once && (it.kind == Item::PAGE || it.key == "theme" || it.key == "language")) return press(Key::A);
+			// (E7) a choice row tapped on its value, or tapped again: its list
+			if (choiceList(it)) { openChoicePick(i); return MOVED; }
 			// the selected row: its value's left half steps back, the rest forward
-			return change(downX < 400 && items[i].kind != Item::ACTION ? -1 : 1);
+			return change(downX < 400 && it.kind != Item::ACTION ? -1 : 1);
 		}
 		// a swipe up or down scrolls (within the group)
 		if (std::fabs(cy - downY) > 40)
@@ -3038,6 +3076,7 @@ namespace banana
 	float Settings::textWith(const std::string& t, const std::shared_ptr<rnds::Font>& font, const char* tag, float size, float x, float top, const Color& c, bool upper, float ls, bool measureOnly)
 	{
 		if (t.empty()) return 0;
+		size *= rnds::textScale;	// (Settings > Text size: every line here, measured and drawn)
 		rnds::TextStyle st;
 		st.font = font; st.size = size; st.letterSpacing = ls; st.upper = upper;
 		if (!st.font) return 0;
@@ -3125,16 +3164,23 @@ namespace banana
 		rnds::TextStyle st;
 		st.font = B ? B : R; st.size = size;
 		if (!st.font) return;
-		float lh = std::round(size * 1.4f);
+		// (laid out at Text size's scale, as textWith draws the lines)
+		st.size = size * rnds::textScale;
+		float lh = std::round(st.size * 1.4f);
 		if (material())
 		{
 			// (Inter at the look's size, lines one and a half high)
 			bool up = false; float ls = 0;
+			st.size = size;
 			role(false, st.size, st.font, up, ls);
+			st.size *= rnds::textScale;
 			lh = lay() ? st.size * 1.5f : std::round(st.size * 1.5f);
 		}
 		std::vector<rnds::TextLine> lines = rnds::layoutWrap(rnds::utf8to32(t), st, (int)width, maxLines);
 		bodyNow = true;	// (in the theme's body font, when it has one)
+		// (each line as layoutWrap made it: translated already, as a whole. Looked up again, a line of an untranslated
+		// sentence could match a short line of the file and come out half translated: "Your juego pauses", P-4)
+		AsNamed whole(*this);
 		for (size_t i = 0; i < lines.size(); i++) text(toUtf8(lines[i].text), false, size, x, top + i * lh, c);
 		bodyNow = false;
 		wrapEnd = top + lines.size() * lh;
@@ -3226,19 +3272,93 @@ namespace banana
 		return std::min(most, 15 + 12 + text(key, true, 16, 0, 0, Color(), false, 0, true) + 8 + text(label, true, 19, 0, 0, Color(), false, 0, true) + 18);
 	}
 
+	// ---- touch targets (E3) ------------------------------------------------------------------------------------------
+	// what the page shows now, so the chips of a frame drawn for another page (or sheet over it) are never pressed
+	int Settings::hitSig() const
+	{
+		return (int)page * 64 + (inGroups ? 1 : 0) + (hotAsk ? 2 : 0) + (langPick >= 0 ? 4 : 0) + (langAsk >= 0 ? 8 : 0) + (choicePick >= 0 ? 16 : 0) + (sayDetails ? 32 : 0);
+	}
+
+	void Settings::hitAdd(float x, float y, float w, float h, Key key, bool chip)
+	{
+		if (!hitsRec || shift.screen != 1) return;
+		// (at least TOUCH_MIN design px each way, round the middle of what is drawn)
+		const float m = px(TOUCH_MIN);
+		if (w < m) { x -= (m - w) / 2; w = m; }
+		if (h < m) { y -= (m - h) / 2; h = m; }
+		hits.push_back(Hit{ x, y, w, h, key, chip, shift.chips });
+	}
+
+	// the chip under a tap (canvas units, as touch() has them), Key::NONE when it is on none. Two boxes that overlap
+	// (grown to the minimum): the one whose drawn middle is nearer
+	Key Settings::hitChip(float x, float y) const
+	{
+		if (hitsPage != hitSig()) return Key::NONE;
+		Key best = Key::NONE;
+		float far = 1e9f;
+		for (const Hit& h : hits)
+		{
+			if (!h.chip || x < h.x || x > h.x + h.w || y < h.y || y > h.y + h.h) continue;
+			const float d = std::fabs(x - (h.x + h.w / 2));
+			if (d < far) { far = d; best = h.key; }
+		}
+		return best;
+	}
+
+	// BANANA_TOUCHDEBUG=1: every target's box outlined on the bottom screen, and the smallest logged once a page (in
+	// design px: the Thor's bottom screen's own)
+	void Settings::touchDebug()
+	{
+		if (hits.empty()) return;
+		const float u = px(1), line = std::max(1.0f / s, px(3));
+		const Color c = Color::hex(0xff2bd6);
+		float sw = 1e9f, sh = 1e9f;
+		const bool was = shift.chips;
+		for (const Hit& h : hits)
+		{
+			shift.chips = h.dropped;
+			be->fill(X(h.x), X(h.y), X(h.w), X(line), c);
+			be->fill(X(h.x), X(h.y + h.h - line), X(h.w), X(line), c);
+			be->fill(X(h.x), X(h.y), X(line), X(h.h), c);
+			be->fill(X(h.x + h.w - line), X(h.y), X(line), X(h.h), c);
+			if (std::min(h.w, h.h) < std::min(sw, sh)) { sw = h.w; sh = h.h; }
+		}
+		shift.chips = was;
+		static int said = -1;
+		static size_t saidN = 0;
+		if (said != hitsPage || saidN != hits.size())
+		{
+			said = hitsPage; saidN = hits.size();
+			fprintf(stderr, "banana-ui: touch targets: page %d, %zu, the smallest %.0f x %.0f px\n", hitsPage, hits.size(), sw / u, sh / u);
+		}
+	}
+
+	static Key faceKey(const std::string& k)
+	{
+		static const struct { const char* name; Key key; } K[] = {
+			{ "A", Key::A }, { "B", Key::B }, { "X", Key::X }, { "Y", Key::Y }, { "L", Key::L }, { "R", Key::R },
+			{ "START", Key::START }, { "SELECT", Key::SELECT },
+		};
+		for (auto& e : K) if (k == e.name) return e.key;
+		return Key::NONE;
+	}
+
 	// the menu's B / A chips (RndsUI's drawFace)
 	void Settings::face(const std::string& key, const std::string& label, float x, float w, float y)
 	{
 		SPal p = pal(light);
 		if (material())
 		{
-			// a pill of the material 72 px high, the key shaped like its button (the main action's on the plate), the
-			// label in the ink; at the page's foot it goes to the screen's (the stage's chips)
+			// a pill of the material 72 px high (80 on a screen layout, in a 112 px target: E3), the key shaped like its
+			// button (the main action's on the plate), the label in the ink; at the page's foot it goes to the screen's
+			// (the stage's chips)
 			const bool was = shift.chips;
 			if (y >= 416) shift.chips = true;
-			const float h = px(72), kw = keycapWidth(key), ty = y >= 416 ? y : y + 2;
+			const bool big = lay();
+			const float h = px(big ? 80 : 72), kw = keycapWidth(key), ty = y >= 416 ? y - (big ? px(4) : 0) : y + 2;
 			mpaint("pill", x, ty, w, h);
-			keycap(key, x + px(12), ty + px(12), key == "A" ? 1 : 0);
+			if (Key fk = faceKey(key); fk != Key::NONE) hitAdd(x, ty, w, h, fk, true);
+			keycap(key, x + px(12), ty + (h - px(48)) / 2, key == "A" ? 1 : 0);
 			const float z = px(30) / 0.92f;
 			textFit(label, true, z, x + px(12) + kw + px(12), ty + (h - z * 1.18f) / 2, w - (px(12) + kw + px(12)) - px(24), p.ink, true);
 			shift.chips = was;
@@ -3249,6 +3369,7 @@ namespace banana
 			// (settings.hints "pill") a pill with a hairline, the key a round chip in it; A's in the accent
 			const bool a = key == "A";
 			box(a ? "pillA" : "pill", false, x, y + 2, w, 36);
+			if (Key fk = faceKey(key); fk != Key::NONE) hitAdd(x, y + 2, w, 36, fk, true);
 			float kw = std::max(24.0f, 12 + text(key, true, 15, 0, 0, p.ink, false, 0, true));
 			box(a ? "pillkeyA" : "pillkey", false, x + 7, y + 8, kw, 24);
 			float tw = text(key, true, 15, 0, 0, p.ink, false, 0, true);
@@ -3257,6 +3378,7 @@ namespace banana
 			return;
 		}
 		box("face", false, x, y, w, 40);
+		if (Key fk = faceKey(key); fk != Key::NONE) hitAdd(x, y, w, 40, fk, true);
 		float kw = 12 + text(key, true, 16, 0, 0, p.ink, false, 0, true);
 		box("kbd", false, x + 15, y + 8.5f, kw, 23);
 		text(key, true, 16, x + 21, y + 10.5f, p.kbdInk);
@@ -3283,19 +3405,6 @@ namespace banana
 	{
 		std::vector<float> ws, xs = chipXs(cs, ws);
 		for (size_t i = 0; i < cs.size(); i++) face(cs[i].face, cs[i].label, xs[i], ws[i]);
-	}
-
-	Key Settings::chipAt(const std::vector<Chip>& cs, float x)
-	{
-		std::vector<float> ws, xs = chipXs(cs, ws);
-		Key best = Key::NONE;
-		float far = 1e9f;
-		for (size_t i = 0; i < cs.size(); i++)
-		{
-			float d = x < xs[i] ? xs[i] - x : x > xs[i] + ws[i] ? x - xs[i] - ws[i] : 0;
-			if (d < far) { far = d; best = cs[i].key; }
-		}
-		return best;
 	}
 
 	// a chosen entry's tick, on the look's pixel grid
@@ -3351,7 +3460,9 @@ namespace banana
 			{ ".........", "........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##.....", "........." },
 			{ "##.....##", ".##...##.", "..##.##..", "...###...", "...###...", "..##.##..", ".##...##.", "##.....##", "........." },
 			{ "...##....", "...##....", "...##....", "...##....", "...##....", "...##....", ".........", "...##....", "...##...." } };
-		const Color lightText = Color::hex(0xf1ede2), acc = Color::hex(accent);
+		const Color lightText = Color::hex(0xf1ede2);
+		Color acc = Color::hex(accent);
+		if (sign == 3) rnds::themeColor("warn", acc);	// (a warning's: the theme's colors.warn when it has one, E13)
 		bool two = !body.empty() && text(body, false, 18, 0, 0, lightText, false, 0, true) > 536;
 		box("osd", false, 8, 4, 624, two ? 86 : 64);
 		float bs = 48, tx = 16, ty = 12;
@@ -3418,7 +3529,7 @@ namespace banana
 		if (material() && lay() && shift.screen == 0 && x == 170 && !right) return text(fit(t, medium, size, width), medium, size, x, top, c);	// (the header: headText)
 		float w = text(t, medium, size, 0, 0, c, false, 0, true);
 		if (w <= width) { text(t, medium, size, right ? x + width - w : x, top, c); return w; }
-		if (!picked) { std::string f = fit(t, medium, size, width); float fw = text(f, medium, size, 0, 0, c, false, 0, true); text(f, medium, size, right ? x + width - fw : x, top, c); return fw; }
+		if (!picked || rnds::reducedMotion) { std::string f = fit(t, medium, size, width); float fw = text(f, medium, size, 0, 0, c, false, 0, true); text(f, medium, size, right ? x + width - fw : x, top, c); return fw; }
 		double now = steadyMs();
 		auto it = mqSince.find(t);
 		if (it == mqSince.end() || it->second.second + 1 < mqFrame) it = mqSince.insert_or_assign(t, std::make_pair(now, mqFrame)).first;	// (picked anew: from the start)
@@ -3441,7 +3552,8 @@ namespace banana
 	bool Settings::animating() const
 	{
 		if (mOpen && mqMoving) return true;	// a marquee scrolling
-		if (mOpen && page == SETUP && now - wAnimT0 < 430) return true;	// a slide of the setup arriving
+		if (mOpen && saying(now) && sayFade(now) < 1) return true;	// (E9) a toast coming in or going
+		if (mOpen && page == SETUP && now - wAnimT0 < 430 && !rnds::reducedMotion) return true;	// a slide of the setup arriving
 		if (!mOpen || page != LIST) return false;
 		if (inGroups) return aCol != gsel % 3 || aRow != gsel / 3;
 		return aPick != sel || aTop != top;
@@ -3452,7 +3564,7 @@ namespace banana
 		double t = steadyMs();
 		double dt = aMoving ? std::min(50.0, t - aLast) : 1000.0 / 60;	// (a first step from rest: one refresh)
 		aLast = t;
-		float k = 1 - (float)std::exp(-dt / 55.0);
+		float k = rnds::reducedMotion ? 1 : 1 - (float)std::exp(-dt / 55.0);	// (Motion Reduced: there at once)
 		auto ease = [&](float& v, float to) { if (v < -0.5f) v = to; v += (to - v) * k; if (std::fabs(to - v) < 0.01f) v = to; };
 		if (inGroups) { ease(aCol, (float)(gsel % 3)); ease(aRow, (float)(gsel / 3)); }
 		else
@@ -3500,6 +3612,7 @@ namespace banana
 			const Measures m = measures();
 			const Color sub = mcol("dim"), onInk = mcol("plateInk");
 			for (int g = 0; g < (int)groups.size() && g < 6; g++) box("tileM", false, 18 + (g % 3) * m.gridPX, m.gridY + (g / 3) * m.gridPY, m.gridW, m.gridH);
+			for (int g = 0; g < (int)groups.size() && g < 6; g++) hitAdd(18 + (g % 3) * m.gridPX, m.gridY + (g / 3) * m.gridPY, m.gridW, m.gridH, Key::NONE, false);
 			box("plate", true, 18 + aCol * m.gridPX, m.gridY + aRow * m.gridPY, m.gridW, m.gridH);
 			for (int g = 0; g < (int)groups.size() && g < 6; g++)
 			{
@@ -3621,17 +3734,19 @@ namespace banana
 	// never cut. Returns false when it doesn't fit even at 16 (then cut with an ellipsis: ui/tests checks every row)
 	bool Settings::helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const
 	{
-		static const float NORMAL[] = { 20, 18, 16 }, LARGE[] = { 26, 23, 20, 18, 16 };	// (Large: stream A's Text size)
-		const std::vector<float> SIZES = textLarge ? std::vector<float>(LARGE, LARGE + 5) : std::vector<float>(NORMAL, NORMAL + 3);
+		const float k = rnds::textScale;
+		const float SIZES[] = { 20, 18, 16, k > 1 ? 16 / k : 0 };	// (Text size Large: 23, 21, 18, then 16 px)
 		rnds::TextStyle st;
 		st.font = B ? B : R;	// (as wrapped() draws it)
 		lines = 0;
 		for (float z : SIZES)
 		{
-			st.size = z;
+			if (z <= 0) break;
+			const float zk = z * k;	// (the size drawn: wrapped() scales it)
+			st.size = zk;
 			size = z;
 			lines = st.font ? (int)rnds::layoutWrap(rnds::utf8to32(t), st, (int)(helpWide > 0 ? helpWide : HELP_W), 0).size() : 0;
-			if ((lines - 1) * std::round(z * 1.4f) + z * 1.3f <= bottom - top) return true;
+			if ((lines - 1) * std::round(zk * 1.4f) + zk * 1.3f <= bottom - top) return true;
 		}
 		return false;
 	}
@@ -3639,7 +3754,8 @@ namespace banana
 	{
 		float z; int n;
 		bool ok = helpFit(t, top, bottom, z, n);
-		int maxLines = ok ? n : std::max(1, (int)((bottom - top - z * 1.3f) / std::round(z * 1.4f)) + 1);
+		const float zk = z * rnds::textScale;
+		int maxLines = ok ? n : std::max(1, (int)((bottom - top - zk * 1.3f) / std::round(zk * 1.4f)) + 1);
 		wrapped(t, z, HELP_X, top, helpWide > 0 ? helpWide : HELP_W, maxLines, c);
 	}
 
@@ -3689,7 +3805,12 @@ namespace banana
 		frame++;
 		loadBody();
 		shift.left = rnds::themeFiles.setLeft;	// (the pages only: the game panel and the cards keep the canvas's)
+		hits.clear(); hitsRec = true; hitsPage = hitSig();
+		static const bool debug = getenv("BANANA_TOUCHDEBUG") && *getenv("BANANA_TOUCHDEBUG") == '1';
+		if (debug) shift.beforeBottomEnds = [this] { touchDebug(); };
 		renderPage();
+		shift.beforeBottomEnds = nullptr;
+		hitsRec = false;
 		shift.left = -1;
 		evict();
 	}
@@ -3700,6 +3821,9 @@ namespace banana
 		childCheck();
 		if (lkHeld || lkChild) { page = LOCK; renderLock(); return; }	// (stream D: the lock asked, whatever page was opened over it)
 		if (hotAsk) { renderHotAsk(); return; }
+		if (actAsk >= 0) { renderActAsk(); return; }
+		if (sayDetails) { renderSayDetails(); return; }	// (E9)
+		if (choicePick >= 0) { renderChoicePick(); return; }	// (E7)
 		if (langPick >= 0) { renderLangPick(); return; }
 		if (page == NETWORKS) { renderNetworks(); return; }
 		if (page == BLUETOOTH) { renderBluetooth(); return; }
@@ -3779,10 +3903,14 @@ namespace banana
 			// (the Theme and Accent colour rows' page is split: the help in a narrower column, a small picture of the
 			// menu in the theme beside it)
 			const bool split = crumbs && (cur.key == "theme" || cur.key == "accent");
-			if (split) helpWide = px(772);	// (the design's 760 px, and the room its narrower letters leave)
+			// (any other row on the screen's own shape: the help in the same column, the group's rows and their values
+			// beside it, so the top screen says where you are and what is set; UX-MAP P-11)
+			const bool board = crumbs && !split && ge - gb > 1;
+			if (split || board) helpWide = px(772);	// (the design's 760 px, and the room its narrower letters leave)
 			helpText(help, HELP_TOP, HELP_BOTTOM, p.muted);
 			helpWide = 0;
 			if (split) listExtras(cur);
+			if (board) groupBoard(gb, ge);
 		}
 		be->endScreen();
 
@@ -3838,6 +3966,7 @@ namespace banana
 		be->pushClip(0, X(lm.rowY - 6), X(640), X(listRows() * lm.rowPitch + 4));
 		int r0 = std::max(gb, (int)std::floor(aTop)), r1 = std::min(ge, (int)std::ceil(aTop) + listRows());
 		for (int i = r0; i < r1; i++) box("slot", false, 18, lm.rowY + (i - aTop) * lm.rowPitch, 604, lm.rowH);
+		for (int r = 0; r < listRows() && top + r < ge; r++) hitAdd(18, lm.rowY + r * lm.rowPitch, 604, lm.rowH, Key::NONE, false);
 		box("pick", true, 18, lm.rowY + (aPick - aTop) * lm.rowPitch, 604, lm.rowH);
 		for (int i = r0; i < r1; i++)
 		{
@@ -4132,6 +4261,7 @@ namespace banana
 			if (!joining.empty() && st.connected && st.ssid == joining && !st.ip.empty())
 			{
 				message = wizard && page == SETUP ? "" : "Connected to " + joining + " (" + st.ip + ").";
+				if (!(wizard && page == SETUP)) say(TONE_GOOD, "Connected to " + joining);	// (E9: the setup's slide says it itself)
 				joining.clear();
 				changed = true;
 			}
@@ -4143,6 +4273,7 @@ namespace banana
 			message = assoc ? "Joined " + joining + ", but it gave the handheld no address."
 				: "Couldn't join " + joining + ". If the password was wrong, A on it types it again.";
 			if (!assoc) failed = joining;	// the next A on it opens the keyboard, saved or not
+			say(TONE_CRITICAL, "Couldn't connect to " + joining, message);	// (E9: the reason under X Details)
 			joining.clear();
 			changed = true;
 		}
@@ -4157,6 +4288,8 @@ namespace banana
 		// the account check's answer, and the pop-up going away
 		int mine = raCheck ? 200 : toastUntil > t ? std::max(0, (int)(toastUntil - t) + 1) : -1;
 		if (mine >= 0 && (w < 0 || mine < w)) w = mine;
+		// (E9) a toast: frames while it comes in and goes, else a wake when it starts to go
+		if (saying(t)) { const int go = sayFade(t) < 1 ? 0 : std::max(0, (int)(saySince + 160 + sayHold - t) + 1); if (w < 0 || go < w) w = go; }
 		if (scraping() && (w < 0 || w > 500)) w = std::max(0, (int)(scrapeNext - t));	// the box art's progress
 		int d = fm ? filesWake(t) : -1;	// a Files job's progress
 		if (d >= 0 && (w < 0 || d < w)) w = d;
@@ -4342,7 +4475,9 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			if (pw.empty()) { page = entryBack; message.clear(); return MOVED; }
 			popChar(pw);
 			return MOVED;
-		case Key::X: layer = layer == 1 ? 0 : 1; return MOVED;
+		case Key::X:
+			if (entrySecret()) { pwShown = !pwShown; return MOVED; }	// (E9: X shows the password; the Shift key capitals)
+			layer = layer == 1 ? 0 : 1; return MOVED;
 		case Key::L: layer = layer == 2 ? 0 : 2; return MOVED;	// the symbols
 		case Key::Y: if (pw.size() < entryMax) pw += ' '; return MOVED;
 		case Key::START: return keyboardKey(4, FKEYS[4].c0);
@@ -4360,11 +4495,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	Settings::Result Settings::touchNetworks(float cx, float cy)
 	{
-		if (downY >= 418 && downY <= 466)
-		{
-			if (downX < 320) return pressNetworks(Key::B);
-			return pressNetworks(Key::A);
-		}
 		for (int r = 0; r < ROWS && ntop + r < (int)nets.size(); r++)
 		{
 			float ry = 82 + r * 64;
@@ -4385,7 +4515,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	Settings::Result Settings::touchKeyboard(float cx, float cy)
 	{
 		(void)cx; (void)cy;
-		if (downY >= 418 && downY <= 466) return pressKeyboard(chipAt(keyboardChips(), downX));
+		// (the chips: Settings::touch, by what was drawn)
 		int row = (int)std::floor((downY - kbY) / kbRow);
 		if (row < 0 || row > 4 || downY - kbY - row * kbRow > kbH) return NONE;
 		int col = (int)std::floor((downX - KX) / KPITCH);
@@ -4405,6 +4535,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		rnds::TextStyle st;
 		st.font = medium ? M : R; st.size = size; st.upper = upper; st.letterSpacing = ls;
 		if (material()) role(medium, st.size, st.font, st.upper, st.letterSpacing);
+		st.size *= rnds::textScale;	// (as textWith measures it)
 		if (!st.font) return "...";
 		rnds::Verbatim vb(rawText);
 		std::u32string u = rnds::utf8to32(lang::active() && !rawText ? lang::tr(t) : t);
@@ -4428,6 +4559,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		rnds::TextStyle st;
 		st.font = medium ? M : R; st.size = size; st.upper = upper; st.letterSpacing = ls;
 		if (material()) role(medium, st.size, st.font, st.upper, st.letterSpacing);
+		st.size *= rnds::textScale;	// (as textWith measures it)
 		std::u32string u = rnds::utf8to32(t);
 		if (!st.font || u.size() < 2) return t;
 		size_t fits = 1, over = u.size();	// (the last fits characters fit, or the one; the last over don't)
@@ -4661,7 +4793,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	Settings::Result Settings::touchBluetooth(float cx, float cy)
 	{
-		if (downY >= 418 && downY <= 466) return pressBluetooth(downX < 320 ? Key::B : Key::A);
 		for (int r = 0; r < ROWS && btop + r < (int)btDevs.size(); r++)
 		{
 			float ry = 82 + r * 64;
@@ -4719,7 +4850,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			float right = 586;
 			std::string tag = d.mac == btBusy ? "..." : d.connected ? "Connected" : d.paired ? "Paired" : "";
 			std::string kind = bt::kindName(d.kind);
-			if (!kind.empty()) tag = tag.empty() ? kind : lang::tr(kind) + "  " + lang::tr(tag);	// (each translated: the joined line has none)
+			if (!kind.empty() && !tag.empty()) { auto t = lang::trAll({ kind, tag }); tag = t[0] + "  " + t[1]; }	// (each translated: the joined line has none; both, or neither)
+			else if (!kind.empty()) tag = kind;
 			if (!tag.empty())
 			{
 				float tw = text(tag, true, 17, 0, 0, c, false, 0, true);
@@ -4748,7 +4880,13 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		box("screen", false, 0, 0, 640, 480);
 		box("hero", false, 18, 20, 604, 436);
 		icon(entry == ENTRY_SEARCH ? "search" : entry == ENTRY_FOLDER || entry == ENTRY_RENAME || entry == ENTRY_SERVER ? "files" : entry == ENTRY_BSHARE_PIN || entry == ENTRY_BSHARE_MYPIN ? "bshare" : "phone", 50, 56, 3);
-		if (material() && lay())
+		if (entry == ENTRY_WIFI)
+		{
+			// (E9) the title with the network's name in it, the crumb over it the page's
+			text("Wi-Fi", true, 17, 170, 62, p.muted, true, 1.4f);
+			textFit("Password for " + entrySub, true, 30, 170, 88, 420, p.ink, true);
+		}
+		else if (material() && lay())
 		{
 			// (what is being typed as the title, its note as the crumb over it)
 			text(entrySub.empty() ? "Keyboard" : entrySub, true, 17, 170, 62, p.muted, true, 1.4f);
@@ -4759,13 +4897,16 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		text(entryTitle, true, 17, 170, 62, p.muted, true, 1.4f);
 		text(fit(entrySub, true, 30, 420), true, 30, 170, 88, p.ink);
 		}
+		// (E9) a password masked, a dot a character, until X shows it
+		std::string typed = pw;
+		if (entrySecret() && !pwShown) { typed.clear(); for (size_t i = 0; i < pw.size(); i++) typed += "\xe2\x80\xa2"; }
 		box("slot", true, 50, 150, 540, 56);
 		// the end of the password when it is longer than the field
 		float w = 0;
 		if (!pw.empty())	// (what was typed, as it is)
 		{
 			AsNamed named(*this);
-			std::string shown = fitEnd(pw, true, 22, 480);
+			std::string shown = fitEnd(typed, true, 22, 480);
 			w = text(shown, true, 22, 0, 0, p.ink, false, 0, true);
 			text(shown, true, 22, 70, 165, p.ink);
 		}
@@ -4780,7 +4921,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		std::string help = !message.empty() ? message
 			: !entryHelp.empty() ? entryHelp
 			: entry == ENTRY_SEARCH ? "A types the key, B deletes, X capitals, Y a space, START searches: the games found open as a shelf of their own, first on the shelf. Part of a name is enough; an empty search takes the shelf away."
-			: entry == ENTRY_WIFI ? "A types the key, B deletes, X capitals, L symbols, Y a space, START joins. Or tap the keys. The password is kept in banana/wifi.conf on the card."
+			: entry == ENTRY_WIFI ? "A types the key, B deletes, X shows or hides the password, L symbols, Y a space, START joins. The Shift key types capitals. Or tap the keys. The password is kept in banana/wifi.conf on the card."
 			: entry == ENTRY_HS_ADDR ? "The home server's address: its name or IP, and :port when it isn't the usual (Romhost 8092, RomM 8080 or 80). A types the key, B deletes, L symbols (the dot and colon), START when it is typed."
 			: entry == ENTRY_BETA_PASS ? "The beta testers' password for BananaOS's test builds. A types the key, B deletes, X capitals, L symbols, Y a space, START checks it with bananaos-cfw.dev. It is kept on the card for the updater only."
 			: entry == ENTRY_STEAM_USER || entry == ENTRY_STEAM_PASS ? "The name and password you sign in to Steam with. The password goes to Steam and isn't kept: the handheld keeps the login token Steam gives it. A types the key, B deletes, X capitals, L symbols, START when it is typed."
@@ -4820,7 +4961,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else
 			{
 				AsNamed named(*this);	// (what was typed, as it is)
-				std::string t = fitEnd(pw, true, tz, room);
+				std::string t = fitEnd(typed, true, tz, room);
 				tw = text(t, true, tz, 0, 0, p.ink, false, 0, true);
 				text(t, true, tz, 38, 27, p.ink);
 			}
@@ -4889,7 +5030,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	// the buttons that work anywhere on the keyboard (a tap on one presses it)
 	std::vector<Settings::Chip> Settings::keyboardChips()
 	{
-		std::vector<Chip> cs = { { Key::B, "B", pw.empty() ? "Back" : "Delete" }, { Key::X, "X", "Shift" } };
+		std::vector<Chip> cs = { { Key::B, "B", pw.empty() ? "Back" : "Delete" }, { Key::X, "X", entrySecret() ? (pwShown ? "Hide" : "Show") : "Shift" } };
 		// Files' names: SELECT leaves it as it was, in Y Space's place (five chips don't fit the 640 px row; Y still types
 		// a space, as the Space key and the help say)
 		if (entry == ENTRY_FOLDER || entry == ENTRY_RENAME) cs.push_back({ Key::SELECT, "SELECT", "Cancel" });
@@ -5198,6 +5339,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			downloading = false;
 			listPkgs();
 			usel = 0; utop = 0; armed = -1;		// the online row: Install
+			say(TONE_GOOD, "The update is downloaded");	// (E9)
 		}
 		else if (ln.compare(0, 7, "failed:") == 0 || ln.compare(0, 9, "cancelled") == 0) downloading = false;
 		else if (!alive && now - dlStarted >= 5000)
@@ -5205,6 +5347,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			downloading = false;	// gone without a word (killed, or it never started)
 			dlLine = "failed: the download stopped";
 		}
+		if (!downloading && dlLine.compare(0, 7, "failed:") == 0) say(TONE_CRITICAL, "The update didn't download", trim(dlLine.substr(7)));
 	}
 
 	// the online row: its name, the tag on its right and what A does
@@ -5741,7 +5884,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	Settings::Result Settings::touchArt(float cx, float cy)
 	{
 		(void)cx; (void)cy;
-		if (downY >= 418 && downY <= 466) return pressArt(downX < 320 ? Key::B : Key::A);
 		for (int r = 0; r < ROWS && atop + r < (int)artNames.size(); r++)
 		{
 			float ry = 82 + r * 64;
@@ -5905,6 +6047,21 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else if (online.state == "error") found = "The check failed";
 		}
 		if (!found.empty()) text(fit(found, false, 20, 540), false, 20, 50, 176, p.ink);
+		// (E19) the last update that didn't start and was rolled back (main.cpp's notice keeps banana-slot's line as
+		// updates/last-rollback): said here until a newer version runs
+		std::string rolled;
+		if (!applying && !updated)
+		{
+			std::ifstream rf(data + "/updates/last-rollback");
+			std::string nv, ns, ov;
+			if (rf >> nv >> ns >> ov && nv != (version.empty() ? std::string("dev") : version) && (version.empty() || ov == version))
+			{
+				char b[256];
+				snprintf(b, sizeof b, lang::tr("Banana %s didn't start, so the handheld went back to %s.").c_str(), nv.c_str(), ov.c_str());
+				rolled = b;
+			}
+		}
+		if (!rolled.empty()) { AsNamed whole(*this); text(fit(rolled, false, 18, 540), false, 18, 50, found.empty() ? 176 : 204, p.accent); }
 		std::string help, notes;
 		bool failedDl = !downloading && dlLine.compare(0, 8, "failed: ") == 0;
 		const bool rxSl = rxSideload();
@@ -5955,7 +6112,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			else help = "A on a package writes it to the other slot and checks it; the running version stays until the restart. Y deletes the package from the card" +
 				(on > 0 ? "; X removes every package not newer than this version (" + (on == 1 ? std::string("1 package, ") : std::to_string(on) + " packages, ") + mb(ob) + " MB)." : ".");
 		}
-		float hy = found.empty() ? 196 : 214;
+		float hy = (found.empty() ? 196 : 214) + (rolled.empty() ? 0 : found.empty() ? 18 : 28);
 		wrapped(help, 20, 50, hy, 540, notes.empty() ? 7 : 4, p.muted);
 		if (!notes.empty()) wrapped(notes, 18, 50, hy + 4 * 28 + 6, 540, 4, p.ink);
 		be->endScreen();
@@ -6449,7 +6606,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	Settings::Result Settings::touchThemes(float cx, float cy)
 	{
-		if (downY >= 418 && downY <= 466) return pressThemes(downX < 320 ? Key::B : Key::A);
 		for (int i = thTop; i < thTop + 6 && i < (int)thValues.size(); i++)
 		{
 			float x = 18 + (i % 3) * 204, y = 82 + ((i - thTop) / 3) * 166;
@@ -6768,6 +6924,47 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		case Key::START: hotAsk = 0; return MOVED;	// (Start closes Settings everywhere else; here it only takes the question back)
 		default: return NONE;
 		}
+	}
+
+	// ---- an action row's confirm dialog (E9) ------------------------------------------------------------------------
+	Settings::Result Settings::pressActAsk(Key k)
+	{
+		switch (k)
+		{
+		case Key::UP: case Key::DOWN: case Key::LEFT: case Key::RIGHT: case Key::L: case Key::R:
+			actYes = !actYes;
+			return MOVED;
+		case Key::A:
+		{
+			const int r = actAsk;
+			actAsk = -1;
+			if (!actYes || r < 0 || r >= (int)items.size() || items[r].kind != Item::ACTION) return MOVED;
+			sel = r;
+			armed = r;	// (the row's own code does it now)
+			Result res = change(1);
+			armed = -1;
+			return res;
+		}
+		case Key::B: case Key::START: actAsk = -1; return MOVED;	// (Start takes the question back, as 4x's)
+		default: return NONE;
+		}
+	}
+
+	// the row's name large, its help (what it does, what stays), and on the bottom Cancel and the action
+	void Settings::renderActAsk()
+	{
+		if (actAsk >= (int)items.size()) { actAsk = -1; return; }
+		const Item& it = items[actAsk];
+		SPal p = pal(light);
+		be->beginScreen(0);
+		box("screen", false, 0, 0, 640, 480);
+		box("hero", false, 18, 20, 604, 436);
+		icon(it.icon.empty() ? "gear" : it.icon, 50, 56, 3);
+		text(it.section, true, 17, 170, 62, p.muted, true, 1.4f);
+		text(it.label, true, 30, 170, 88, p.ink);
+		wrapped(it.help, 22, 50, 176, 540, 8, p.ink);
+		be->endScreen();
+		askButtons(lang::tr(it.label), lang::tr("Cancel"), "", lang::tr(it.label), "", actYes);
 	}
 
 	void Settings::renderHotAsk()
@@ -7275,7 +7472,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	Settings::Result Settings::touchGame(float cx, float cy)
 	{
 		(void)cx; (void)cy;
-		if (downY >= 418 && downY <= 466) return pressGame(downX < 320 ? Key::B : Key::A);
 		for (int r = pgTop; r < (int)pgRows.size() && r < pgTop + ROWS; r++)
 		{
 			float ry = 82 + (r - pgTop) * 64;
@@ -7448,6 +7644,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		// (a server's address, a start folder, a password: up to 255)
 		entryMax = e == ENTRY_FOLDER || e == ENTRY_RENAME ? 765 : e == ENTRY_SERVER ? 255 : 63;
 		pw = start;
+		pwShown = false;	// (E9: a password masked until X shows it)
 		layer = 0; krow = 1; kcol = 0;
 		message.clear();
 		page = KEYBOARD;
@@ -7573,6 +7770,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		case ENTRY_SS_USER:
 			if (pw.empty()) { message = "The account's name, as on screenscraper.fr."; return MOVED; }
@@ -7584,6 +7782,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		case ENTRY_SMB_USER:
 		{
@@ -7604,6 +7803,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		case ENTRY_HS_ADDR:
 		{
@@ -7656,6 +7856,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 			pw.clear();
 			page = entryBack;
 			message.clear();
+			say(TONE_GOOD, "Saved on the card");
 			return CHANGED;
 		}
 		case ENTRY_ART_SEARCH:
@@ -7785,6 +7986,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 
 	void Settings::drawToast(double t)
 	{
+		if (mOpen) drawSay(t);	// (E9: the capsule at the foot, under the pop-up's place)
 		if (!mOpen || toastUntil <= t) return;
 		drawPopup();
 	}
@@ -8197,7 +8399,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	void Settings::setupArrive(int screen)
 	{
 		const float t = (float)((now - wAnimT0 - screen * SETUP_IN_LAG) / SETUP_IN_MS);
-		if (t >= 1) return;
+		if (t >= 1 || rnds::reducedMotion) return;
 		const float u = std::max(0.0f, t), e = 1 - (1 - u) * (1 - u) * (1 - u);
 		shift.fa = e;
 		shift.fo = std::round((1 - e) * wAnimDir * 44 * shift.k * (shift.on() ? shift.g : 1.0f));
@@ -8373,7 +8575,8 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		setupArrive(0);
 		box("hero", false, 18, 20, 604, 436);
 		icon(icons[sl], 50, 52, 3);
-		std::string stepLine = lang::tr("First-time setup") + "  \xc2\xb7  " + lang::tr("Step {n} of {m}");
+		const auto stepParts = lang::trAll({ "First-time setup", "Step {n} of {m}" });	// (both, or neither: P-4)
+		std::string stepLine = stepParts[0] + "  \xc2\xb7  " + stepParts[1];
 		for (auto [k, v] : { std::pair<std::string, std::string>{ "{n}", std::to_string(wsel + 1) }, { "{m}", std::to_string(nSteps) } })
 			if (size_t at = stepLine.find(k); at != std::string::npos) stepLine.replace(at, k.size(), v);
 		rawText = true;	// (translated piece by piece above)

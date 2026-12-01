@@ -300,16 +300,35 @@ namespace banana
 			return t;
 		}
 		t->px.resize(n);
-		bool opaque = true;
-		const uint8_t* s = b.px.data();
-		for (size_t i = 0; i < n; i++, s += 4)
+		// (a big one, a full-screen shade or backdrop, in parts on the cores: E18. A call while the cores are busy
+		// with another runs on this thread alone, as before)
+		const int parts = n >= (1u << 19) ? 8 : 1;
+		std::atomic<bool> opaque{ true };
+		Pool::get().run(parts, [&](int pi)
 		{
-			uint32_t a = s[3];
-			if (a != 255) opaque = false;
-			auto m = [a](uint32_t v) { uint32_t x = v * a + 128; return (x + (x >> 8)) >> 8; };
-			t->px[i] = (a << 24) | (m(s[0]) << 16) | (m(s[1]) << 8) | m(s[2]);
-		}
+			const size_t i0 = n * pi / parts, i1 = n * (pi + 1) / parts;
+			const uint8_t* s = b.px.data() + i0 * 4;
+			bool op = true;
+			for (size_t i = i0; i < i1; i++, s += 4)
+			{
+				uint32_t a = s[3];
+				if (a == 255) { t->px[i] = 0xff000000u | ((uint32_t)s[0] << 16) | ((uint32_t)s[1] << 8) | s[2]; continue; }
+				op = false;
+				auto m = [a](uint32_t v) { uint32_t x = v * a + 128; return (x + (x >> 8)) >> 8; };
+				t->px[i] = (a << 24) | (m(s[0]) << 16) | (m(s[1]) << 8) | m(s[2]);
+			}
+			if (!op) opaque = false;
+		});
 		t->opaque = opaque;
+		if (opaque)
+		{
+			// (all solid, a full-screen backdrop's gradient: one solid run a row, without reading the pixels again)
+			t->rowAt.resize(t->h + 1);
+			t->runs.assign(t->h, ((uint32_t)SoftTex::SOLID << 30) | (uint32_t)t->w);
+			for (int y = 0; y <= t->h; y++) t->rowAt[y] = (uint32_t)y;
+			findInterior(*t);
+			return t;
+		}
 		encodeRuns(*t);
 		t->account();
 		return t;
@@ -505,6 +524,7 @@ namespace banana
 		auto t0 = std::chrono::steady_clock::now();
 		struct Timed { std::chrono::steady_clock::time_point t0; double& ms; ~Timed() { ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); } } timed{ t0, composeMs };
 		frameNo++;
+		if (dim[cur] < 1) rec[cur].push_back({ Cmd::FILL, nullptr, 0, 0, (float)W, (float)H, { 0, 0, 0, 1 - std::max(0.0f, dim[cur]) } });
 		drawn[cur] = rec[cur];
 		if (overlay) overlay(cur);
 		resolve();
@@ -935,6 +955,44 @@ namespace banana
 		uint32_t tr = q(tint.r), tg = q(tint.g), tb = q(tint.b), ta = q(tint.a);
 		uint32_t tintWord = premul(tint);	// what an alpha texture's coverage scales
 		if (exact) { blitRuns(t, bx0, by0, x0, y0, x1, y1, tr, tg, tb, ta, tintWord); return; }
+		// (E18) a strip, one pixel high drawn as tall as the box at its own width (or one wide, as wide at its own
+		// height): a straight gradient's shade (layout.cpp). Each row is the strip as it is, or each row one colour:
+		// blended a row at a time, and a row the colour leaves clear skipped
+		if (!t->alpha && !t->px.empty() && ((t->h == 1 && std::fabs(w - t->w) < 0.01f) || (t->w == 1 && std::fabs(h - t->h) < 0.01f)))
+		{
+			const bool plain = tr == 255 && tg == 255 && tb == 255 && ta == 255;
+			if (t->h == 1)
+			{
+				bx1 = bx0 + t->w;
+				x1 = std::min(cl.x1, bx1);
+				if (x0 >= x1) return;
+				const int n = x1 - x0;
+				const uint32_t* s = &t->px[x0 - bx0];
+				for (int yy = y0; yy < y1; yy++)
+				{
+					uint32_t* d = &tgt[(size_t)yy * W + x0];
+					if (plain) overRow(d, s, n);
+					else tintRow(d, s, tr, tg, tb, ta, n);
+				}
+				return;
+			}
+			by1 = by0 + t->h;
+			y1 = std::min(cl.y1, by1);
+			const int n = x1 - x0;
+			for (int yy = y0; yy < y1; yy++)
+			{
+				uint32_t c = t->px[yy - by0];
+				if (!plain) c = tinted(c, tr, tg, tb, ta);
+				if (c == 0) continue;
+				uint32_t* d = &tgt[(size_t)yy * W + x0];
+				if (c >> 24 == 255) { std::fill(d, d + n, c); continue; }
+				const V8 cv = (V8)(uint32_t __attribute__((vector_size(16)))){ c, c, c, c };
+				int i = 0;
+				for (; i + 4 <= n; i += 4) store4(d + i, over4(cv, load4(d + i)));
+				for (; i < n; i++) d[i] = over(c, d[i]);
+			}
+			return;
+		}
 		std::lock_guard<std::mutex> scaledHeld(scaledLock);
 
 		// scaled at a size and phase it was scaled at before: the samples kept from then (the tint is applied as

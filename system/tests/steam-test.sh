@@ -204,7 +204,18 @@ sh "$S" stop 620; wait $IP && bad "a stopped download said it worked"
 [ "$(cat "$T/run/steam.progress")" = "620 0 stopped" ] || bad "the progress of a stopped download: $(cat "$T/run/steam.progress")"
 [ "$(cat "$T/roms/Portal 2.pc")" = "steam = 620" ] || bad "a stopped download wrote the entry: $(tr '\n' '|' < "$T/roms/Portal 2.pc")"
 [ -e "$T/run/steam.stop.620" ] && bad "stop's flag was left behind"
-rm -f "$T/dl-hang"
+rm -f "$T/dl-hang" "$T/dl-hung"
+# AUX-05: one download at a time: a second install while one runs exits at once, the first's progress kept
+: > "$T/dl-hang"; sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 & IP=$!
+for i in $(seq 60); do [ -e "$T/dl-hung" ] && break; sleep 0.1; done
+out=$(sh "$S" install "$T/roms/Portal.pc" 2>&1) && bad "AUX-05: a second download started"
+echo "$out" | grep -q "another download is under way" || bad "AUX-05: $out"
+case $(cat "$T/run/steam.progress") in "620 "*) ;; *) bad "AUX-05: the progress is the second game's: $(cat "$T/run/steam.progress")" ;; esac
+# E5: the bytes with the percentage (the folder's 13000 made at full size, 42.17 % of them done), and who downloads
+# (the menu's sign that an install still runs: "<pid> <app id>")
+[ "$(cat "$T/run/steam.progress")" = "620 42 downloading 5482 13000" ] || bad "E5: the progress with its bytes: $(cat "$T/run/steam.progress")"
+read -r ip iid < "$T/run/steam.install.pid" 2>/dev/null; [ "$iid" = 620 ] && kill -0 "$ip" 2>/dev/null || bad "E5: no install pid while it downloads: $(cat "$T/run/steam.install.pid" 2>&1)"
+sh "$S" stop 620; wait $IP; rm -f "$T/dl-hang" "$T/dl-hung"
 # a download: the game's folder, its program guessed (not the uninstaller)
 sh "$S" install "$T/roms/Portal 2.pc" > "$T/inst.out" 2>&1 || bad "install failed: $(tail -n 2 "$T/inst.out")"
 [ "$(sed -n 's/^exe = //p' "$T/roms/Portal 2.pc")" = "Portal 2/bin/game.exe" ] || bad "the program after a download: $(cat "$T/roms/Portal 2.pc")"
@@ -290,11 +301,30 @@ SH
 else
     echo "steam: the downloader's fetch not checked (no unzip)"
 fi
+# AUX-04: no downloader and no network: the download says why at once (not "downloading 0%" for ever)
+mkdir -p "$T/nonet"; printf '#!/bin/sh\nexit 7\n' > "$T/nonet/curl"; chmod +x "$T/nonet/curl"
+echo "620 0 downloading" > "$T/run/steam.progress"	# (what the menu writes before it starts install)
+env -u BANANA_STEAM_DD BANANA_PC="$T/pc3" PATH="$T/nonet:$PATH" sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 && bad "AUX-04: a download with no network said it worked"
+[ "$(cat "$T/run/steam.progress")" = "620 0 failed no internet" ] || bad "AUX-04: the progress: $(cat "$T/run/steam.progress")"
+# ...and a Stop pressed while the downloader is being fetched is kept
+printf '#!/bin/sh\nsleep 3; exit 7\n' > "$T/nonet/curl"
+env -u BANANA_STEAM_DD BANANA_PC="$T/pc3" PATH="$T/nonet:$PATH" sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 & IP=$!
+sleep 1; sh "$S" stop 620; wait $IP
+case $(cat "$T/run/steam.progress") in "620 0 stopped") ;; *) bad "AUX-04: a Stop during the fetch: $(cat "$T/run/steam.progress")" ;; esac
+[ -e "$T/run/steam.install.pid" ] && bad "E5: the install pid was left behind"
+# E5: a Stop during a 5 s fetch of the downloader ends it at once (the fetch stopped, not waited for), and nothing runs on
+printf '#!/bin/sh\nsleep 5; exit 7\n' > "$T/nonet/curl"
+env -u BANANA_STEAM_DD BANANA_PC="$T/pc3" PATH="$T/nonet:$PATH" sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 & IP=$!
+sleep 1; t0=$(date +%s); sh "$S" stop 620; wait $IP; t1=$(date +%s)
+[ $((t1 - t0)) -le 2 ] || bad "E5: a Stop during the fetch took $((t1 - t0)) s"
+[ "$(cat "$T/run/steam.progress")" = "620 0 stopped" ] || bad "E5: a Stop during the 5 s fetch: $(cat "$T/run/steam.progress")"
+pgrep -f "$T/nonet/curl" >/dev/null && bad "E5: the fetch still runs after Stop"
 # logout: the token and the account gone, the games stay
 sh "$S" logout >/dev/null
 sh "$S" status | grep -q '^user=$' || bad "still logged in after logout"
 [ -d "$T/pc/steam/home" ] && bad "the token store is still there"
 [ -f "$T/roms/Portal 2/bin/game.exe" ] || bad "logout took a game"
 sh "$S" install "$T/roms/Portal.pc" >/dev/null 2>&1 && bad "a download without a login"
+case $(cat "$T/run/steam.progress") in *" 0 failed not logged in") ;; *) bad "AUX-04: the progress after a download without a login: $(cat "$T/run/steam.progress")" ;; esac
 [ $fail = 0 ] && echo "steam: all checks passed"
 exit $fail

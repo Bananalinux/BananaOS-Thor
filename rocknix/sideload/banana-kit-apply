@@ -40,6 +40,17 @@ if [ -f "$K/start_steam_nested.sh" ] && [ -f "$K/banana-steam-nested.service" ];
     put banana-steam-nested.service "$C/system.d/banana-steam-nested.service" 0644
     ln -sfn /storage/.config/system.d/banana-steam-nested.service "$C/system.d/rocknix.target.wants/banana-steam-nested.service"
 fi
+# banana-wl in place of sway, for ROCKNIX's setting banana.compositor (staged only with BANANA_COMPOSITOR=banana-wl:
+# docs/review/14; sway stays the default): the chooser in sway.service, used at sway's next start. A kit without it
+# takes the chooser away, so sway alone starts
+rm -f "$C/system.d/sway.service.d/banana-wl.conf" "$C/system.d/bananasway.service.d/banana-wl.conf"
+if [ -f "$K/banana-wl" ] && [ -f "$K/compositor" ]; then
+    mkdir -p "$C/system.d/sway.service.d" "$C/system.d/bananasway.service.d"
+    put banana-wl "$B/bin/banana-wl" 0755
+    put compositor "$B/bin/compositor" 0755
+    sed "s|/usr/libexec/banana/compositor|$B/bin/compositor|" "$K/sway-banana-wl.conf" > "$C/system.d/sway.service.d/banana-wl.conf" || rc=1
+    sed "s|/usr/libexec/banana/compositor|$B/bin/compositor|" "$K/bananasway-banana-wl.conf" > "$C/system.d/bananasway.service.d/banana-wl.conf" || rc=1
+fi
 # ROCKNIX's sway-touch.service (its script hands every touchscreen to one "swaymsg input" call, so it fails at each boot
 # on the Thor's two) masked, when the Thor's sway config maps both touchscreens itself; BANANA_SWAY_CONFIG for the tests
 SC=${BANANA_SWAY_CONFIG:-$C/sway/config}

@@ -459,13 +459,9 @@ namespace banana
 		(void)cy;
 		const int drag = qDrag;
 		qDrag = -1;
-		if (qDrop)
-		{
-			if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { dropShut(); return MOVED; }
-			return touchDrop(downX, downY);
-		}
-		// B's chip closes it
-		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { levelLiveDone(); close(); return CLOSED; }
+		// (B's chip, which closes it - or shuts the Running list while that is up: press's B - and A's: Settings::touch,
+		// where they were drawn)
+		if (qDrop) return touchDrop(downX, downY);
 		if (qBoard)
 		{
 			// the board: a slider's level where the finger lifted (dragged there, it has been live on the way), a choice

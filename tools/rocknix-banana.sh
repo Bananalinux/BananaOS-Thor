@@ -8,6 +8,8 @@
 # Run again after a change here to bring it over; idempotent.
 #
 #   tools/rocknix-banana.sh <ROCKNIX checkout> [device: SM8550]
+#   BANANA_COMPOSITOR=banana-wl tools/rocknix-banana.sh ...   also banana-wl, which ROCKNIX's setting banana.compositor
+#                                 can then choose over sway (rocknix/packages/wayland/banana-wl; sway stays the default)
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 R=${1:?usage: rocknix-banana.sh <ROCKNIX checkout> [device]}
@@ -84,6 +86,16 @@ if [ -d "$RA" ]; then
     cp "$HERE/buildroot/patches/retroarch/0005-menu-rgui-Ukrainian-with-the-Cyrillic-font.patch" "$RA/1005-banana-rgui-ukrainian.patch"
 fi
 
+# ---- banana-wl (system/banana-wl), only with BANANA_COMPOSITOR=banana-wl: its package, the chooser and the sway.service
+# drop-in (docs/review/14-rocknix-compositor.md). Without it, a package an earlier run put in goes ----
+W=$PK/wayland/banana-wl
+rm -rf "$W"
+if [ "${BANANA_COMPOSITOR:-sway}" = banana-wl ]; then
+    mkdir -p "$W/sources/banana-wl"
+    cp -r "$HERE/rocknix/packages/wayland/banana-wl/." "$W/"
+    (cd "$HERE/system/banana-wl" && tar --exclude='./build*' -cf - .) | tar -C "$W/sources/banana-wl" -xf -
+fi
+
 # ---- the ROCKNIX commit this was made and checked against (rocknix/ROCKNIX): another one may need the package changed
 pin=$(sed -n 's/^commit=//p' "$HERE/rocknix/ROCKNIX")
 have=$(git -C "$R" rev-parse HEAD 2>/dev/null) || have=
@@ -93,4 +105,7 @@ have=$(git -C "$R" rev-parse HEAD 2>/dev/null) || have=
 python3 "$HERE/tools/rocknix-register.py" "$R" "$DEV"
 grep -q 'ADDITIONAL_PACKAGES=".*banana-frontend' "$R/projects/ROCKNIX/devices/$DEV/options" ||
     { echo "couldn't add banana-frontend to the $DEV options"; exit 1; }
+O=$R/projects/ROCKNIX/devices/$DEV/options
+sed -i 's/^\([ \t]*ADDITIONAL_PACKAGES="[^"]*\)\bbanana-wl \{0,1\}/\1/' "$O"
+[ -d "$W" ] && sed -i 's/^\([ \t]*ADDITIONAL_PACKAGES="\)/\1banana-wl /' "$O"
 echo "BananaOS in $R ($DEV): build with ROCKNIX's make docker-$DEV"

@@ -58,6 +58,10 @@ namespace rnds
 								// Settings > Display & sound > DS cartridges): before the art above on the shelf
 		std::string rom;		// a DS ROM (.nds, .zip) whose own icon goes on the bottom screen's cartridge instead
 								// of the art above (the host's opt-in setting; the art when the ROM has no icon)
+		std::string desc;		// (Banana E16) the scraped description, plain text on one line (its first 400 characters)
+		std::string logo;		// (Banana E16) the game's logo (wheel / marquee art), "" without one
+		std::string kind;		// (Banana E6) "game", "app" (no game stats) or "system" (a tile that opens a shelf)
+		std::string group;		// (Banana E6) its row in the Thor tabs home's Home: "continue", "recent", "favorites"
 		std::string icon;		// what a cartridge with none of the art above shows on a plain label instead of
 								// staying empty: a 32x32 pixel icon, its system's (a tool, an app, a game nobody scraped)
 		int achA = 0, achB = 0;	// unlocked / total
@@ -179,6 +183,11 @@ namespace rnds
 	extern std::string brandNote;	// beside the logo at the top (Banana: "Alpha 0.3.0"); empty: nothing
 	extern std::string pausedGame;	// the game stopped behind the menu (the Home button): its title; empty: none
 	extern int friendsOnline;		// the Steam friends online (the theme's "friends"): -2 no Friends page, -1 no list (not signed in)
+	// Settings > Display & sound (E11): Motion Reduced, every fade, slide, iris and ease of the engine a cut (and the
+	// layout hook "motion" 0); Text size Large, the engine's text 1.15 times as large (the layout hook "textScale")
+	extern bool reducedMotion;
+	extern float textScale;
+	static constexpr float TEXT_LARGE = 1.15f;
 	struct Accent { uint32_t base, light, dark, band, low; };
 	extern Accent accent;
 	bool setAccent(const std::string& name);		// false: unknown, the yellow kept
@@ -209,6 +218,10 @@ namespace rnds
 		float setLeft = -1;			// the top screen's text column's left edge from the screen's left (layout units); < 0: the canvas's
 		std::string setIcons;		// "tile": the top screen's pixel icons on a lit tile, "none": none
 		std::string setPick;		// "outline": the picked row the surface with an accent edge and glow (its text the ink)
+		// the material look's focus ring on the picked row, in design px of a 1080-line screen ("settings": { "ringWidth",
+		// "ringGap" }): its width (< 0: 4) and the clear space between the row and it (> 0: drawn outside the row, its
+		// corners the row's + gap + width, where the rows leave room for it; 0 or < 0: inside the row's edge)
+		float setRingW = -1, setRingGap = -1;
 		std::string setHints;		// "pill": B / A as pills with a round key, A's edge in the accent
 		std::string setHeader;		// "rule": a page's title over a hairline instead of in a box
 		std::string bodyFont;		// the help texts' font (.ttf; "" the theme's regular one)

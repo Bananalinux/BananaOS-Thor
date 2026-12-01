@@ -37,7 +37,8 @@ make thor
 
 `make thor` clones Buildroot 2026.02.3 into `.buildroot`, applies `buildroot/buildroot-patches` to it (0001 and
 0002: a newer Mesa with Turnip; 0003: libxkbcommon's xkbregistry option, `BR2_PACKAGE_LIBXKBCOMMON_XKBREGISTRY`,
-which Wine's Wayland driver needs through Box64), loads `buildroot/configs/banana_thor_defconfig` into `output/thor`
+which Wine's Wayland driver needs through Box64; 0004: Mesa 26.2.8; 0005: Mesa's shader cache size and Vulkan overlay
+layer options, `docs/review/19-gpu-stack.md`), loads `buildroot/configs/banana_thor_defconfig` into `output/thor`
 and builds. The image is
 `output/thor/images/banana-thor.img.gz`, with the update package beside it.
 
@@ -57,10 +58,12 @@ Checked on a PC, with this repository's configuration and Buildroot's cross comp
 
 - the configuration loads and keeps every option; every package's dependencies resolve;
 - cross-compiled, never run: the kernel with ROCKNIX's patches (`Image`, the Thor's device tree, 209 modules), Mesa
-  26.2.6 with the Turnip patches, wlroots, sway-lite, wvkbd (the on-screen keyboard), the menu (`banana-ui`),
+  26.2.6 with the Turnip patches (the defconfig now builds 26.2.8: the patches apply to it and Turnip was built with
+  them for aarch64 outside Buildroot), wlroots, sway-lite (no longer selected), wvkbd (the on-screen keyboard), the menu (`banana-ui`),
   `bananad`, Box64, the three firmware packages, and 34 of the 35 new RetroArch cores (all but SAME_CDI). Two of
   those cores, SwanStation and Flycast, were compiled before their recipes were changed to link their own libraries
-  in, and need a rebuild. The table in `docs/THOR-EMULATORS.md` ("Build state") says for each package whether it was
+  in, and need a rebuild. banana-thermald and banana-netd were cross-compiled for aarch64 by hand (not through
+  Buildroot) and tested on a PC; banana-wl was built and tested on a PC only. The table in `docs/THOR-EMULATORS.md` ("Build state") says for each package whether it was
   compiled, and which recipes changed after they were;
 - the menu (`banana-ui`) also builds for a PC and passes its tests there.
 
@@ -84,8 +87,10 @@ Expect it. The packages are ordered here by how likely they are to need work:
 | `dolphin`, `vita3k` | `buildroot/package/...` | their bundled libraries cross-compiled; 17 ROCKNIX patches on Dolphin |
 | `flycast`, `libretro-flycast` | `buildroot/package/...` | their bundled libraries: built static now (`BUILD_SHARED_LIBS=OFF`), from reading the CMake |
 | `libretro-same-cdi`, and the rebuilds of `libretro-swanstation` and `libretro-flycast` | `buildroot/package/libretro-*` | SAME_CDI is the one core never compiled (a MAME build: long, and a compiler flag its makefile may not take); the other two must come out with no `NEEDED` library that isn't in the image |
-| `mesa3d` | `buildroot/patches/mesa3d` | cross-compiled with the five Turnip patches (4,000 lines); never run |
-| `sway-lite`, `wvkbd` | `buildroot/package/...` | written here (Buildroot's sway needs systemd); cross-compiled, never run |
+| `mesa3d` | `buildroot/patches/mesa3d`, `buildroot/buildroot-patches/0004`, `0005` | 26.2.6 cross-compiled with the five Turnip patches (4,000 lines); 26.2.8 (0004 refreshed for it) and the two new options never built by Buildroot; never run |
+| `wvkbd` | `buildroot/package/wvkbd` | written here; cross-compiled, never run |
+| `banana-wl` | `system/banana-wl`, `buildroot/package/banana-wl` | written here to replace sway-lite under `run-wayland` (`sway-lite` is still in the tree, not selected: `BR2_PACKAGE_SWAY_LITE=y` brings it back as the fallback); a meson package against Buildroot's wlroots, built and tested on a host only (`docs/review/09-compositor.md`) |
+| `banana-thermald`, `banana-netd` | `system/banana-thermald`, `system/banana-netd`, `buildroot/package/...` | local-site packages like `bananad` (plain `make`, libc only); cross-compiled by hand for aarch64, never through Buildroot |
 | `linux` | `buildroot/board/thor` | ROCKNIX's patch series on 7.2 with two config fragments on top; cross-compiled, never booted |
 
 How to deal with one:
@@ -135,6 +140,8 @@ into the Thor gets a network card (`ssh root@10.55.0.1`, no password), a serial 
 
 On the Thor:
 
+- `banana-thermald ctl status` (the fan found, its zone and speed), `banana-netd ctl state` (Wi-Fi), `/usr/libexec/banana/slot status`
+  (the slots and an update's trial), and their log lines in `/run/banana/messages`;
 - `/usr/libexec/banana/hw-probe` prints what the kernel found (panels, touchscreens, the pad, sound cards, the fan
   and the lights), to set against `etc/banana/hw/thor.conf`;
 - the menu's log is `/data/banana/logs/banana-ui.log`;

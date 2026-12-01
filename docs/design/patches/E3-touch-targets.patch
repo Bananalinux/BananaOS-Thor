@@ -1,0 +1,875 @@
+From e09dc664753798c3a1622048cd8f2984d49780d8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 23:32:34 +0000
+Subject: [PATCH] banana-ui: E3 touch targets: 112 px rows and chips, a chip
+ registry, one tap, CORE-05 multitouch
+
+- Settings' material + screen layout: rows 112 px on a 128 pitch (six in view), icon tiles 72,
+  hint capsules 80 in a 112 px hit box.
+- face() records each chip's rectangle and key on the bottom screen; Settings::touch hit-tests
+  them before any page logic. The 14 half-screen tests and chipAt are gone; a tap between chips
+  does nothing; rows below the old 4:3 limit are reachable (untouch no longer clamps there).
+- One tap acts on switches, pages, choices (on their value) and groups; actions still arm.
+- BANANA_TOUCHDEBUG=1 outlines the targets and logs the smallest per page.
+- CORE-05: type-B multitouch slots: the first finger owns the touch, a per-slot position cache
+  seeded with EVIOCGMTSLOTS (docs/review/verify-01.md).
+- Tests: input-test's two-thumb cases; setup-thor.sh's Peel touch block.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ docs/design/ENGINE-CHANGES.md |  26 ++++++
+ ui/src/input.cpp              |  47 +++++++++-
+ ui/src/input.h                |   6 ++
+ ui/src/main.cpp               |   4 +
+ ui/src/settings.cpp           | 169 ++++++++++++++++++++++++----------
+ ui/src/settings.h             |  40 ++++++--
+ ui/src/settings_bshare.cpp    |   6 +-
+ ui/src/settings_files.cpp     |   6 +-
+ ui/src/settings_pc.cpp        |  23 +----
+ ui/src/settings_quick.cpp     |   3 +-
+ ui/src/settings_servers.cpp   |   7 +-
+ ui/src/settings_v3.cpp        |   7 +-
+ ui/tests/input-test.cpp       |  83 ++++++++++++++++-
+ ui/tests/setup-thor.sh        |  15 +++
+ 14 files changed, 342 insertions(+), 100 deletions(-)
+
+diff --git a/docs/design/ENGINE-CHANGES.md b/docs/design/ENGINE-CHANGES.md
+index 85046e9..8bebf70 100644
+--- a/docs/design/ENGINE-CHANGES.md
++++ b/docs/design/ENGINE-CHANGES.md
+@@ -112,6 +112,32 @@ releases the first (CORE-05).
+ review (a second finger down and lifted first: no up, no jump). One tap on a toggle row changes it. A drag of 300 px
+ on Peel's grid scrolls it by one row or more.
+ 
++**Status: patch: `E3-touch-targets.patch`, tested:** `ui/tests/run.sh` (private namespace, tmpfs `/run/banana`): no new
++failures against a baseline run of the same tree (the same 8 environment failures: systems.history, the 1024x768 and
++640x480 box-art setup slides, OTA nodns, the recorder socket). `input-test` gains the two-thumb cases (the second thumb's
++moves and lift change nothing; the first thumb lifting first ends the touch at its own point; a retouch in a slot at
++that slot's last position comes down there, from the `EVIOCGMTSLOTS`-seeded cache, docs/review/verify-01.md).
++`setup-thor.sh` gains a Peel block: one tap on Quick resume flips and saves it, B's chip goes back, a tap between the
++chips does nothing, and `BANANA_TOUCHDEBUG=1`'s smallest target on every page drawn is at least 112 x 112 px (Settings
++list 170 x 112, groups 183 x 112). Renders: `screens/thor-settings-touch-v6.png` (before:
++`thor-settings-touch-before-v6.png`), the debug outlines `thor-settings-touch-debug-v6.png` and, on the RG DS's Dark
++theme (unchanged look, chips hit-tested), `rgds-settings-touch-debug-v6.png`.
++What it does:
++1. Material + screen layout: rows 112 px on a 128 pitch (six in view; the PC games list follows), icon tiles 72, hint
++   capsules 80 inside a 112 px hit box.
++2. The chip registry: every `face()` on the bottom screen records its rectangle and key (grown to 112 design px each
++   way), tagged with the page it was drawn for; `Settings::touch` presses the chip under the finger before any page
++   logic. The 14 half-screen tests (`downY >= 418 && downY <= 466`), `chipAt` and the quick menu's own B test are gone.
++   A tap in the hints' band between chips does nothing (the band no longer folds onto the last row: `untouch` tells it
++   apart instead of clamping, so rows below the old 4:3 limit are reachable). The headless `touch`/`swipe` ops draw the
++   frame first, as the device has.
++3. One tap: switches flip, pages (›), Theme and Language open, a choice steps when tapped on its value (on its name it
++   is only picked), groups open. Actions (Restart, Shut down, Reset...) still pick, arm and confirm (E9's dialog is not
++   done). `BANANA_TOUCHDEBUG=1` outlines the targets and logs the smallest per page.
++4. CORE-05 in `input.cpp`: type-B slots tracked, the first finger owns the touch, per-slot position cache seeded with
++   `EVIOCGMTSLOTS`; single-touch and pointer devices unchanged.
++Not done: item 5 (drag scrolling with inertia in layout-theme lists).
++
+ ## E4. The top screen always informs: Settings group values and live preview (P-11)
+ 
+ **Problem.** In Settings, setup and Files, two thirds of the 1920x1080 top screen is black. The help is the only
+diff --git a/ui/src/input.cpp b/ui/src/input.cpp
+index 5231704..3cbf38d 100644
+--- a/ui/src/input.cpp
++++ b/ui/src/input.cpp
+@@ -101,7 +101,13 @@ namespace banana
+ 		if (const char* fifo = getenv("BANANA_INPUT_FIFO"))
+ 		{
+ 			const int fd = ::open(fifo, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+-			if (fd >= 0) { Dev dv; dv.fd = fd; dv.node = fifo; dv.shared = true; devs.push_back(dv); }
++			if (fd >= 0)
++			{
++				Dev dv; dv.fd = fd; dv.node = fifo; dv.shared = true;
++				// (BANANA_INPUT_FIFO_TOUCH: a type-B touchscreen instead, its range the panel's: input-test's two thumbs)
++				if (getenv("BANANA_INPUT_FIFO_TOUCH")) { dv.touch = dv.mt = true; dv.maxX = pw - 1; dv.maxY = ph - 1; }
++				devs.push_back(dv);
++			}
+ 		}
+ 		DIR* d = opendir("/dev/input");
+ 		if (!d) return;
+@@ -155,6 +161,18 @@ namespace banana
+ 				ioctl(fd, EVIOCGABS(mt ? ABS_MT_POSITION_X : ABS_X), &ax);
+ 				ioctl(fd, EVIOCGABS(mt ? ABS_MT_POSITION_Y : ABS_Y), &ay);
+ 				dv.minX = ax.minimum; dv.maxX = ax.maximum; dv.minY = ay.minimum; dv.maxY = ay.maximum;
++				// type B (slots): the slot the next events are about, and each slot's last position (CORE-05)
++				dv.mt = mt && testBit(abs, ABS_MT_SLOT);
++				if (dv.mt)
++				{
++					input_absinfo si = {};
++					if (ioctl(fd, EVIOCGABS(ABS_MT_SLOT), &si) == 0) dv.slot = si.value;
++					struct { uint32_t code; int32_t v[16]; } q;
++					q.code = ABS_MT_POSITION_X;
++					if (ioctl(fd, EVIOCGMTSLOTS(sizeof q), &q) == 0) for (int k = 0; k < 16; k++) dv.sx[k] = q.v[k];
++					q.code = ABS_MT_POSITION_Y;
++					if (ioctl(fd, EVIOCGMTSLOTS(sizeof q), &q) == 0) for (int k = 0; k < 16; k++) dv.sy[k] = q.v[k];
++				}
+ 				// where the finger last was: a touch at the same spot again sends no position (the kernel drops a value
+ 				// that didn't change), and the devices are opened again after every game. ABS_X/Y hold it (a multitouch
+ 				// screen's pointer emulation); the ABS_MT_POSITION axes read 0 here (the kernel keeps them per slot)
+@@ -302,6 +320,33 @@ namespace banana
+ 				const input_event& e = ev[i];
+ 				if (dv->touch)
+ 				{
++					// type B: only the first finger down is followed; a second one's moves and its lift change nothing, and
++					// the touch ends when the first one's TRACKING_ID goes to -1 (CORE-05). ABS_X/Y (the kernel's pointer
++					// emulation) and BTN_TOUCH (down while any finger is) are left to the slots
++					if (dv->mt && e.type == EV_ABS)
++					{
++						const bool inSlot = dv->slot >= 0 && dv->slot < 16;
++						if (e.code == ABS_MT_SLOT) { dv->slot = e.value; continue; }
++						if (e.code == ABS_MT_TRACKING_ID)
++						{
++							if (e.value >= 0 && dv->primary < 0)
++							{
++								dv->primary = dv->slot; dv->down = true;
++								if (inSlot) { dv->x = dv->sx[dv->slot]; dv->y = dv->sy[dv->slot]; dv->moved = true; }
++							}
++							else if (e.value < 0 && dv->slot == dv->primary) { dv->primary = -1; dv->down = false; }
++							continue;
++						}
++						if (e.code == ABS_MT_POSITION_X || e.code == ABS_MT_POSITION_Y)
++						{
++							const bool isX = e.code == ABS_MT_POSITION_X;
++							if (inSlot) (isX ? dv->sx : dv->sy)[dv->slot] = e.value;
++							if (dv->slot == dv->primary) { (isX ? dv->x : dv->y) = e.value; dv->moved = true; }
++							continue;
++						}
++						if (e.code == ABS_X || e.code == ABS_Y) continue;
++					}
++					if (dv->mt && e.type == EV_KEY && e.code == BTN_TOUCH) continue;
+ 					if (e.type == EV_ABS && (e.code == ABS_MT_POSITION_X || e.code == ABS_X)) { dv->x = e.value; dv->moved = true; }
+ 					else if (e.type == EV_ABS && (e.code == ABS_MT_POSITION_Y || e.code == ABS_Y)) { dv->y = e.value; dv->moved = true; }
+ 					else if (e.type == EV_ABS && e.code == ABS_MT_TRACKING_ID && e.value < 0) dv->down = false;
+diff --git a/ui/src/input.h b/ui/src/input.h
+index 7093937..4d131e2 100644
+--- a/ui/src/input.h
++++ b/ui/src/input.h
+@@ -71,6 +71,12 @@ namespace banana
+ 			int minX = 0, maxX = 0, minY = 0, maxY = 0;
+ 			int x = 0, y = 0;
+ 			bool down = false, wasDown = false, moved = false;
++			// a type-B multitouch screen (ABS_MT_SLOT): the first finger down owns the touch, the others are left alone
++			// until it lifts (CORE-05). slot: the slot the kernel's events are about now; primary: the owner's (-1 none);
++			// sx/sy: each slot's last position (the kernel sends none that didn't change, per slot: seeded at open)
++			bool mt = false;
++			int slot = 0, primary = -1;
++			int sx[16] = {}, sy[16] = {};
+ 			bool outside = false;	// this touch began in the bars round a fitted picture: none of it is the menu's
+ 			float lastX = 0, lastY = 0;	// (a fitted picture: the touch's last place inside it, in canvas px)
+ 			int hatX = 0, hatY = 0;
+diff --git a/ui/src/main.cpp b/ui/src/main.cpp
+index 692fb6e..da49b30 100644
+--- a/ui/src/main.cpp
++++ b/ui/src/main.cpp
+@@ -1442,6 +1442,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant,
+ 			float k = o.h / 480.0f;
+ 			if (settings.isOpen() && scr == 1)
+ 			{
++				// (the frame the finger sees drawn first, as the device has it after every event: its chips are the
++				// touch targets, Settings::hitChip)
++				settings.update(now); settings.render();
+ 				settings.touch(x * k, y * k, true);
+ 				logf("touch %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
+ 				if (settings.takeSetupFinished()) logf("setup finished: the welcome");
+@@ -1708,6 +1711,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant,
+ 			cs >> x1 >> y1 >> x2 >> y2;
+ 			float k = o.h / 480.0f;
+ 			if (!settings.isOpen()) { logf("swipe: the settings aren't open"); return 2; }
++			settings.update(now); settings.render();
+ 			settings.touch(x1 * k, y1 * k, true);
+ 			logf("swipe %.0f %.0f -> %.0f %.0f: settings result %d", x1, y1, x2, y2, (int)settings.touch(x2 * k, y2 * k, false));
+ 		}
+diff --git a/ui/src/settings.cpp b/ui/src/settings.cpp
+index e03397f..5f0277a 100644
+--- a/ui/src/settings.cpp
++++ b/ui/src/settings.cpp
+@@ -1995,21 +1995,27 @@ namespace banana
+ 
+ 	Settings::Result Settings::touch(float x, float y, bool down)
+ 	{
+-		shift.untouch(x, y);
++		const bool band = shift.untouch(x, y, false);
+ 		float cx = x / s, cy = y / s;
+-		if (down) { downX = cx; downY = cy; downOnRow = true; return NONE; }
++		if (down) { downX = cx; downY = cy; downOnRow = true; downBand = band; return NONE; }
+ 		if (!downOnRow) return NONE;
+ 		downOnRow = false;
++		// a chip the last frame drew, where it drew it (E3): its button, on whatever page shows it
++		{
++			const Key k = hitChip(downX, downY);
++			static const bool debug = getenv("BANANA_TOUCHDEBUG") && *getenv("BANANA_TOUCHDEBUG") == '1';
++			if (debug) fprintf(stderr, "banana-ui: touch at %.0f,%.0f (canvas): %s\n", downX, downY, k == Key::NONE ? "no chip" : "a chip");
++			if (k != Key::NONE) return press(k);
++			if (downBand) return NONE;	// (between the chips: nothing under it is a row)
++		}
+ 		if (hotAsk)
+ 		{
+-			if (downY >= 418 && downY <= 466) return pressHotAsk(downX < 320 ? Key::B : Key::A);
+ 			int t = askTouch(cx, cy, hotYes);
+ 			return t < 0 ? NONE : t == 0 ? MOVED : pressHotAsk(Key::A);
+ 		}
+ 		if (langPick >= 0)
+ 		{
+-			// the chips (B Back, A OK), and a row: one tap takes it
+-			if (downY >= 418 && downY <= 466) return pressLangPick(downX < 320 ? Key::B : Key::A);
++			// a row: one tap takes it (the chips, B Back and A OK: above)
+ 			const int r = langTop + (int)((downY - LANG_Y) / LANG_PITCH);
+ 			if (downY >= LANG_Y && r >= langTop && r < langTop + LANG_VIS && r < (int)langList.size() &&
+ 				downY - LANG_Y - (r - langTop) * LANG_PITCH <= LANG_H)
+@@ -2028,14 +2034,12 @@ namespace banana
+ 		if (page == COLORS) return touchColors(cx, cy);
+ 		if (page == SPEAKEREQ) return touchEq(cx, cy);
+ 		if (page == THEMES) return touchThemes(cx, cy);
+-		if (page == CREDITS) { if (downY >= 418 && downY <= 466 && downX < 320) return pressCredits(Key::B); return NONE; }
+-		if (page == PICKGAMES) { if (downY >= 418 && downY <= 466 && downX < 320) return pressPickGames(Key::B); return NONE; }
++		if (page == CREDITS || page == PICKGAMES) return NONE;	// (their chips only: above)
+ 		if (page == FILES) return touchFiles(cx, cy);
+ 		if (page == PCGAMES) return touchPc(cx, cy);
+ 		if (langAsk >= 0 && page == LIST)
+ 		{
+ 			// the two buttons (askButtons): No, Yes
+-			if (downY >= 418 && downY <= 466) return pressLangAsk(downX < 320 ? Key::B : Key::A);
+ 			int t = askTouch(cx, cy, langYes);
+ 			return t < 0 ? NONE : t == 0 ? MOVED : pressLangAsk(Key::A);
+ 		}
+@@ -2043,8 +2047,7 @@ namespace banana
+ 		if (page == SERVERS) return touchServers(cx, cy);
+ 		if (page == SETUP)
+ 		{
+-			// the chips (B Back, START Skip, A OK), and a choice: one tap does it (a value row: its left or right half)
+-			if (downY >= 418 && downY <= 466) return pressSetup(downX < 220 ? Key::B : downX < 420 ? Key::START : Key::A);
++			// a choice: one tap does it (a value row: its left or right half). The chips (B Back, START Skip, A OK): above
+ 			auto ch = setupChoices();
+ 			for (int r = 0; r < (int)ch.size(); r++)
+ 			{
+@@ -2059,7 +2062,6 @@ namespace banana
+ 		}
+ 		if (page == UPDATES)
+ 		{
+-			if (downY >= 418 && downY <= 466) return pressUpdates(downX < 320 ? Key::B : Key::A);
+ 			if (installView) return NONE;
+ 			for (int r = 0; r < ROWS && utop + r < 2 + (int)pkgs.size(); r++)
+ 			{
+@@ -2074,33 +2076,43 @@ namespace banana
+ 		if (page != LIST) return NONE;
+ 		if (inGroups)
+ 		{
+-			if (downY >= 418 && downY <= 466) return pressGroups(downX < 220 ? Key::B : downX < 420 ? Key::Y : Key::A);
+ 			const Measures m = measures();
+ 			for (int g = 0; g < gridCount(); g++)
+ 			{
+ 				float x = 18 + (g % 3) * m.gridPX, y = m.gridY + (g / 3) * m.gridPY;
+ 				if (downX < x || downX > x + m.gridW || downY < y || downY > y + m.gridH) continue;
+-				if (g != gsel) { gsel = g; return MOVED; }
++				// (one tap opens a group: nothing in it changes by opening it, E3)
++				gsel = g;
+ 				return pressGroups(Key::A);
+ 			}
+ 			return NONE;
+ 		}
+ 		int gEnd = groupEnd(groupOf(sel));
+-		// the chips: B on the left (back to the groups), A on the right
+-		if (downY >= 418 && downY <= 466)
+-		{
+-			if (downX < 320) return press(Key::B);
+-			return change(1);
+-		}
+ 		const Measures lm = measures();
+ 		for (int r = 0; r < listRows() && top + r < gEnd; r++)
+ 		{
+ 			float ry = lm.rowY + r * lm.rowPitch;
+ 			if (downY < ry || downY > ry + lm.rowH) continue;
+ 			int i = top + r;
+-			if (i != sel) { sel = i; armed = -1; return MOVED; }
++			const Item& it = items[i];
++			// one tap acts on a row whose action undoes as easily (E3): a switch flips, a page opens, a choice steps on
++			// (tapped on its value: on its left half back). An action (Restart, Shut down, Reset...) is picked first,
++			// and then armed and confirmed as before; an information row is only picked
++			const bool once = it.kind == Item::PAGE || it.kind == Item::CHOICE || it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME;
++			if (i != sel)
++			{
++				sel = i; armed = -1;
++				if (it.kind == Item::INFO) refreshInfo();
++				if (!once) return MOVED;
++				if (it.kind == Item::PAGE || it.key == "theme" || it.key == "language") return press(Key::A);
++				const bool toggle = it.values.size() == 2 && ((it.values[0] == "on" && it.values[1] == "off") || (it.values[0] == "off" && it.values[1] == "on"));
++				if (toggle) return change(1);
++				// (a choice tapped on its name is only picked: its value is the right part of the row)
++				if (downX < 320) return MOVED;
++			}
++			if (once && (it.kind == Item::PAGE || it.key == "theme" || it.key == "language")) return press(Key::A);
+ 			// the selected row: its value's left half steps back, the rest forward
+-			return change(downX < 400 && items[i].kind != Item::ACTION ? -1 : 1);
++			return change(downX < 400 && it.kind != Item::ACTION ? -1 : 1);
+ 		}
+ 		// a swipe up or down scrolls (within the group)
+ 		if (std::fabs(cy - downY) > 40)
+@@ -2563,19 +2575,93 @@ namespace banana
+ 		return std::min(most, 15 + 12 + text(key, true, 16, 0, 0, Color(), false, 0, true) + 8 + text(label, true, 19, 0, 0, Color(), false, 0, true) + 18);
+ 	}
+ 
++	// ---- touch targets (E3) ------------------------------------------------------------------------------------------
++	// what the page shows now, so the chips of a frame drawn for another page (or sheet over it) are never pressed
++	int Settings::hitSig() const
++	{
++		return (int)page * 64 + (inGroups ? 1 : 0) + (hotAsk ? 2 : 0) + (langPick >= 0 ? 4 : 0) + (langAsk >= 0 ? 8 : 0);
++	}
++
++	void Settings::hitAdd(float x, float y, float w, float h, Key key, bool chip)
++	{
++		if (!hitsRec || shift.screen != 1) return;
++		// (at least TOUCH_MIN design px each way, round the middle of what is drawn)
++		const float m = px(TOUCH_MIN);
++		if (w < m) { x -= (m - w) / 2; w = m; }
++		if (h < m) { y -= (m - h) / 2; h = m; }
++		hits.push_back(Hit{ x, y, w, h, key, chip, shift.chips });
++	}
++
++	// the chip under a tap (canvas units, as touch() has them), Key::NONE when it is on none. Two boxes that overlap
++	// (grown to the minimum): the one whose drawn middle is nearer
++	Key Settings::hitChip(float x, float y) const
++	{
++		if (hitsPage != hitSig()) return Key::NONE;
++		Key best = Key::NONE;
++		float far = 1e9f;
++		for (const Hit& h : hits)
++		{
++			if (!h.chip || x < h.x || x > h.x + h.w || y < h.y || y > h.y + h.h) continue;
++			const float d = std::fabs(x - (h.x + h.w / 2));
++			if (d < far) { far = d; best = h.key; }
++		}
++		return best;
++	}
++
++	// BANANA_TOUCHDEBUG=1: every target's box outlined on the bottom screen, and the smallest logged once a page (in
++	// design px: the Thor's bottom screen's own)
++	void Settings::touchDebug()
++	{
++		if (hits.empty()) return;
++		const float u = px(1), line = std::max(1.0f / s, px(3));
++		const Color c = Color::hex(0xff2bd6);
++		float sw = 1e9f, sh = 1e9f;
++		const bool was = shift.chips;
++		for (const Hit& h : hits)
++		{
++			shift.chips = h.dropped;
++			be->fill(X(h.x), X(h.y), X(h.w), X(line), c);
++			be->fill(X(h.x), X(h.y + h.h - line), X(h.w), X(line), c);
++			be->fill(X(h.x), X(h.y), X(line), X(h.h), c);
++			be->fill(X(h.x + h.w - line), X(h.y), X(line), X(h.h), c);
++			if (std::min(h.w, h.h) < std::min(sw, sh)) { sw = h.w; sh = h.h; }
++		}
++		shift.chips = was;
++		static int said = -1;
++		static size_t saidN = 0;
++		if (said != hitsPage || saidN != hits.size())
++		{
++			said = hitsPage; saidN = hits.size();
++			fprintf(stderr, "banana-ui: touch targets: page %d, %zu, the smallest %.0f x %.0f px\n", hitsPage, hits.size(), sw / u, sh / u);
++		}
++	}
++
++	static Key faceKey(const std::string& k)
++	{
++		static const struct { const char* name; Key key; } K[] = {
++			{ "A", Key::A }, { "B", Key::B }, { "X", Key::X }, { "Y", Key::Y }, { "L", Key::L }, { "R", Key::R },
++			{ "START", Key::START }, { "SELECT", Key::SELECT },
++		};
++		for (auto& e : K) if (k == e.name) return e.key;
++		return Key::NONE;
++	}
++
+ 	// the menu's B / A chips (RndsUI's drawFace)
+ 	void Settings::face(const std::string& key, const std::string& label, float x, float w, float y)
+ 	{
+ 		SPal p = pal(light);
+ 		if (material())
+ 		{
+-			// a pill of the material 72 px high, the key shaped like its button (the main action's on the plate), the
+-			// label in the ink; at the page's foot it goes to the screen's (the stage's chips)
++			// a pill of the material 72 px high (80 on a screen layout, in a 112 px target: E3), the key shaped like its
++			// button (the main action's on the plate), the label in the ink; at the page's foot it goes to the screen's
++			// (the stage's chips)
+ 			const bool was = shift.chips;
+ 			if (y >= 416) shift.chips = true;
+-			const float h = px(72), kw = keycapWidth(key), ty = y >= 416 ? y : y + 2;
++			const bool big = lay();
++			const float h = px(big ? 80 : 72), kw = keycapWidth(key), ty = y >= 416 ? y - (big ? px(4) : 0) : y + 2;
+ 			mpaint("pill", x, ty, w, h);
+-			keycap(key, x + px(12), ty + px(12), key == "A" ? 1 : 0);
++			if (Key fk = faceKey(key); fk != Key::NONE) hitAdd(x, ty, w, h, fk, true);
++			keycap(key, x + px(12), ty + (h - px(48)) / 2, key == "A" ? 1 : 0);
+ 			const float z = px(30) / 0.92f;
+ 			textFit(label, true, z, x + px(12) + kw + px(12), ty + (h - z * 1.18f) / 2, w - (px(12) + kw + px(12)) - px(24), p.ink, true);
+ 			shift.chips = was;
+@@ -2586,6 +2672,7 @@ namespace banana
+ 			// (settings.hints "pill") a pill with a hairline, the key a round chip in it; A's in the accent
+ 			const bool a = key == "A";
+ 			box(a ? "pillA" : "pill", false, x, y + 2, w, 36);
++			if (Key fk = faceKey(key); fk != Key::NONE) hitAdd(x, y + 2, w, 36, fk, true);
+ 			float kw = std::max(24.0f, 12 + text(key, true, 15, 0, 0, p.ink, false, 0, true));
+ 			box(a ? "pillkeyA" : "pillkey", false, x + 7, y + 8, kw, 24);
+ 			float tw = text(key, true, 15, 0, 0, p.ink, false, 0, true);
+@@ -2594,6 +2681,7 @@ namespace banana
+ 			return;
+ 		}
+ 		box("face", false, x, y, w, 40);
++		if (Key fk = faceKey(key); fk != Key::NONE) hitAdd(x, y, w, 40, fk, true);
+ 		float kw = 12 + text(key, true, 16, 0, 0, p.ink, false, 0, true);
+ 		box("kbd", false, x + 15, y + 8.5f, kw, 23);
+ 		text(key, true, 16, x + 21, y + 10.5f, p.kbdInk);
+@@ -2622,19 +2710,6 @@ namespace banana
+ 		for (size_t i = 0; i < cs.size(); i++) face(cs[i].face, cs[i].label, xs[i], ws[i]);
+ 	}
+ 
+-	Key Settings::chipAt(const std::vector<Chip>& cs, float x)
+-	{
+-		std::vector<float> ws, xs = chipXs(cs, ws);
+-		Key best = Key::NONE;
+-		float far = 1e9f;
+-		for (size_t i = 0; i < cs.size(); i++)
+-		{
+-			float d = x < xs[i] ? xs[i] - x : x > xs[i] + ws[i] ? x - xs[i] - ws[i] : 0;
+-			if (d < far) { far = d; best = cs[i].key; }
+-		}
+-		return best;
+-	}
+-
+ 	// a chosen entry's tick, on the look's pixel grid
+ 	void Settings::tick(float x, float y, const Color& c)
+ 	{
+@@ -2834,6 +2909,7 @@ namespace banana
+ 			const Measures m = measures();
+ 			const Color sub = mcol("dim"), onInk = mcol("plateInk");
+ 			for (int g = 0; g < (int)groups.size() && g < 6; g++) box("tileM", false, 18 + (g % 3) * m.gridPX, m.gridY + (g / 3) * m.gridPY, m.gridW, m.gridH);
++			for (int g = 0; g < (int)groups.size() && g < 6; g++) hitAdd(18 + (g % 3) * m.gridPX, m.gridY + (g / 3) * m.gridPY, m.gridW, m.gridH, Key::NONE, false);
+ 			box("plate", true, 18 + aCol * m.gridPX, m.gridY + aRow * m.gridPY, m.gridW, m.gridH);
+ 			for (int g = 0; g < (int)groups.size() && g < 6; g++)
+ 			{
+@@ -3021,7 +3097,12 @@ namespace banana
+ 		frame++;
+ 		loadBody();
+ 		shift.left = rnds::themeFiles.setLeft;	// (the pages only: the game panel and the cards keep the canvas's)
++		hits.clear(); hitsRec = true; hitsPage = hitSig();
++		static const bool debug = getenv("BANANA_TOUCHDEBUG") && *getenv("BANANA_TOUCHDEBUG") == '1';
++		if (debug) shift.beforeBottomEnds = [this] { touchDebug(); };
+ 		renderPage();
++		shift.beforeBottomEnds = nullptr;
++		hitsRec = false;
+ 		shift.left = -1;
+ 		evict();
+ 	}
+@@ -3157,6 +3238,7 @@ namespace banana
+ 		be->pushClip(0, X(lm.rowY - 6), X(640), X(listRows() * lm.rowPitch + 4));
+ 		int r0 = std::max(gb, (int)std::floor(aTop)), r1 = std::min(ge, (int)std::ceil(aTop) + listRows());
+ 		for (int i = r0; i < r1; i++) box("slot", false, 18, lm.rowY + (i - aTop) * lm.rowPitch, 604, lm.rowH);
++		for (int r = 0; r < listRows() && top + r < ge; r++) hitAdd(18, lm.rowY + r * lm.rowPitch, 604, lm.rowH, Key::NONE, false);
+ 		box("pick", true, 18, lm.rowY + (aPick - aTop) * lm.rowPitch, 604, lm.rowH);
+ 		for (int i = r0; i < r1; i++)
+ 		{
+@@ -3626,11 +3708,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
+ 
+ 	Settings::Result Settings::touchNetworks(float cx, float cy)
+ 	{
+-		if (downY >= 418 && downY <= 466)
+-		{
+-			if (downX < 320) return pressNetworks(Key::B);
+-			return pressNetworks(Key::A);
+-		}
+ 		for (int r = 0; r < ROWS && ntop + r < (int)nets.size(); r++)
+ 		{
+ 			float ry = 82 + r * 64;
+@@ -3651,7 +3728,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
+ 	Settings::Result Settings::touchKeyboard(float cx, float cy)
+ 	{
+ 		(void)cx; (void)cy;
+-		if (downY >= 418 && downY <= 466) return pressKeyboard(chipAt(keyboardChips(), downX));
++		// (the chips: Settings::touch, by what was drawn)
+ 		int row = (int)std::floor((downY - kbY) / kbRow);
+ 		if (row < 0 || row > 4 || downY - kbY - row * kbRow > kbH) return NONE;
+ 		int col = (int)std::floor((downX - KX) / KPITCH);
+@@ -3927,7 +4004,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
+ 
+ 	Settings::Result Settings::touchBluetooth(float cx, float cy)
+ 	{
+-		if (downY >= 418 && downY <= 466) return pressBluetooth(downX < 320 ? Key::B : Key::A);
+ 		for (int r = 0; r < ROWS && btop + r < (int)btDevs.size(); r++)
+ 		{
+ 			float ry = 82 + r * 64;
+@@ -4973,7 +5049,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
+ 	Settings::Result Settings::touchArt(float cx, float cy)
+ 	{
+ 		(void)cx; (void)cy;
+-		if (downY >= 418 && downY <= 466) return pressArt(downX < 320 ? Key::B : Key::A);
+ 		for (int r = 0; r < ROWS && atop + r < (int)artNames.size(); r++)
+ 		{
+ 			float ry = 82 + r * 64;
+@@ -5676,7 +5751,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
+ 
+ 	Settings::Result Settings::touchThemes(float cx, float cy)
+ 	{
+-		if (downY >= 418 && downY <= 466) return pressThemes(downX < 320 ? Key::B : Key::A);
+ 		for (int i = thTop; i < thTop + 6 && i < (int)thValues.size(); i++)
+ 		{
+ 			float x = 18 + (i % 3) * 204, y = 82 + ((i - thTop) / 3) * 166;
+@@ -6451,7 +6525,6 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
+ 	Settings::Result Settings::touchGame(float cx, float cy)
+ 	{
+ 		(void)cx; (void)cy;
+-		if (downY >= 418 && downY <= 466) return pressGame(downX < 320 ? Key::B : Key::A);
+ 		for (int r = pgTop; r < (int)pgRows.size() && r < pgTop + ROWS; r++)
+ 		{
+ 			float ry = 82 + (r - pgTop) * 64;
+diff --git a/ui/src/settings.h b/ui/src/settings.h
+index 0241876..f34cfbf 100644
+--- a/ui/src/settings.h
++++ b/ui/src/settings.h
+@@ -331,7 +331,12 @@ namespace banana
+ 				}
+ 				else { g = 1; tx = dx; ty = 0; drop = 0; bodyFrom = 140 * k; bodyDy = 24 * k; }
+ 			}
+-			void endScreen() override { screen = -1; fa = 1; fo = 0; real->endScreen(); }	// (the host's overlay, drawn in it, isn't moved)
++			std::function<void()> beforeBottomEnds;	// (BANANA_TOUCHDEBUG's outlines: over the bottom screen, last)
++			void endScreen() override
++			{
++				if (screen == 1 && beforeBottomEnds) { auto f = beforeBottomEnds; beforeBottomEnds = nullptr; f(); }
++				screen = -1; fa = 1; fo = 0; real->endScreen();
++			}	// (the host's overlay, drawn in it, isn't moved)
+ 			bool stageArea(float& x, float& y, float& w, float& h) const override
+ 			{
+ 				bool r = real->stageArea(x, y, w, h);
+@@ -348,13 +353,17 @@ namespace banana
+ 			}
+ 			// a touch on the bottom screen (device px of the canvas, as the host hands it) where the page drew it: the
+ 			// hints' band (the screen's last 120 px of the design's 1080) back up at the canvas's chips
+-			void untouch(float& x, float& y) const
++			// (true: in the hints' band. clamp: a touch above it kept above the canvas's chips, 414; Settings' own pages
++			// tell the band by the return instead, so their rows can go lower: E3's 112 px rows)
++			bool untouch(float& x, float& y, bool clamp = true) const
+ 			{
+-				if (!lay) return;
++				if (!lay) return false;
+ 				const float yChips = (1080 - 120) * q / sk + ay;
+-				if (y >= yChips) y = (y - ty - drop) / g;
+-				else y = std::min((y - ty) / g, 414 * k);
++				const bool band = y >= yChips;
++				if (band) y = (y - ty - drop) / g;
++				else y = clamp ? std::min((y - ty) / g, 414 * k) : (y - ty) / g;
+ 				x = (x - tx) / g;
++				return band;
+ 			}
+ 		};
+ 		StageShift shift;
+@@ -381,7 +390,7 @@ namespace banana
+ 		const Item* itemByKey(const std::string& key) const;	// the first row with that key, or none
+ 		Result pressGroups(Key k);
+ 		void renderGroups();
+-		bool downOnRow = false;
++		bool downOnRow = false, downBand = false;	// downBand: in the hints' band of a screen layout (only chips there)
+ 		float downX = 0, downY = 0;
+ 		std::string about, wifiInfo, ip;
+ 
+@@ -748,7 +757,7 @@ namespace banana
+ 		// pages are laid out on the screen (after the bottom screen was drawn once)
+ 		struct Measures { float rowY = 82, rowH = 56, rowPitch = 64, gridY = 82, gridW = 196, gridH = 158, gridPX = 204, gridPY = 166; };
+ 		Measures measures() const;
+-		int listRows() const { return rnds::themeFiles.panels == "material" && shift.lay ? 7 : ROWS; }
++		int listRows() const { return rnds::themeFiles.panels == "material" && shift.lay ? 6 : ROWS; }	// (six 112 px rows on a 128 pitch: E3)
+ 		// a Settings row in the material look: an icon tile, the label, the value (a switch for on and off, a meter
+ 		// for a level, the accent's dot), chevrons either side of it on the picked row
+ 		void listRow(const Item& it, float y, float h, bool on, const std::string& value, bool arrows, bool armedNow);
+@@ -1056,12 +1065,25 @@ namespace banana
+ 		void face(const std::string& key, const std::string& label, float x, float w, float y = 422);
+ 		float faceWidth(const std::string& key, const std::string& label, float most = FACE_MAX);
+ 		// a page's buttons along the bottom panel: B and the page's others from the left, its main one (right) at the
+-		// right. Drawn and tapped from the same list, so a tap presses the chip it is on (or the nearest one).
++		// right (a tap presses the chip it is on: face() puts each in the touch targets, E3)
+ 		struct Chip { Key key; std::string face, label; bool right = false; };
+ 		void drawChips(const std::vector<Chip>& cs);
+-		Key chipAt(const std::vector<Chip>& cs, float x);	// Key::NONE with no chips
+ 		std::vector<float> chipXs(const std::vector<Chip>& cs, std::vector<float>& ws);
+ 		std::vector<Chip> keyboardChips();
++		// the touch targets of the last frame drawn (E3): every chip face() put on the bottom screen, its key, and the
++		// rows the list and the groups drew (for BANANA_TOUCHDEBUG's outlines). A tap hit-tests the chips before any
++		// page's own logic, so a chip is where it is drawn (not a half of the screen). Each target's box is at least
++		// TOUCH_MIN design px (112: the Thor's 1080-line bottom screen) each way round what is drawn. Kept with the page
++		// they were drawn on: a tap after the page changed and before the next frame finds none
++		struct Hit { float x, y, w, h; Key key; bool chip, dropped; };
++		std::vector<Hit> hits;
++		bool hitsRec = false;
++		int hitsPage = -1;
++		int hitSig() const;
++		void hitAdd(float x, float y, float w, float h, Key key, bool chip);
++		Key hitChip(float x, float y) const;
++		void touchDebug();
++		static constexpr float TOUCH_MIN = 112;
+ 		static constexpr int ROWS = 5;
+ 		static constexpr float SETUP_Y = 82, SETUP_PITCH = 66, SETUP_H = 58;	// the setup's choices on the bottom panel
+ 	};
+diff --git a/ui/src/settings_bshare.cpp b/ui/src/settings_bshare.cpp
+index e9b10b7..5706ace 100644
+--- a/ui/src/settings_bshare.cpp
++++ b/ui/src/settings_bshare.cpp
+@@ -652,11 +652,7 @@ namespace banana
+ 		{
+ 			float dx = ui->downX, dy = ui->downY;
+ 			std::vector<Row> r = rows();
+-			if (dy >= 418 && dy <= 466)
+-			{
+-				Key k = ui->chipAt(chips(r), dx);
+-				return k == Key::NONE ? NONE : press(k);
+-			}
++			// (the buttons: Settings::touch, where render drew them)
+ 			int& s = sel[sub];
+ 			int& t = top[sub];
+ 			for (int i = 0; i < ROWS && t + i < (int)r.size(); i++)
+diff --git a/ui/src/settings_files.cpp b/ui/src/settings_files.cpp
+index 5c8640f..3b63e8a 100644
+--- a/ui/src/settings_files.cpp
++++ b/ui/src/settings_files.cpp
+@@ -788,11 +788,7 @@ namespace banana
+ 			(void)cx;
+ 			float dx = ui->downX, dy = ui->downY;
+ 			std::vector<Row> r = rows();
+-			if (dy >= 418 && dy <= 466)
+-			{
+-				Key k = ui->chipAt(chips(r), dx);
+-				return k == Key::NONE ? NONE : press(k);
+-			}
++			// (the buttons: Settings::touch, where render drew them)
+ 			if (pending) return NONE;
+ 			int& s = sel[sub];
+ 			int& t = top[sub];
+diff --git a/ui/src/settings_pc.cpp b/ui/src/settings_pc.cpp
+index 48a327b..71f8cad 100644
+--- a/ui/src/settings_pc.cpp
++++ b/ui/src/settings_pc.cpp
+@@ -273,28 +273,11 @@ namespace banana
+ 
+ 	Settings::Result Settings::touchPc(float cx, float cy)
+ 	{
+-		// the chips along the foot, where renderPc draws them: B at the left (X beside it on the list), A at the right
+-		// (Y beside it on the list)
+-		if (downY >= 418 && downY <= 466)
+-		{
+-			const float bw = faceWidth("B", "Back");
+-			if (downX < 18 + bw + 5) return pressPc(Key::B);
+-			if (pcLevel == 0)
+-			{
+-				const float aw = faceWidth("A", "Open"), yw = faceWidth("Y", "Filter");
+-				if (downX >= 622 - aw - 5) return pressPc(Key::A);
+-				if (downX >= 622 - aw - 10 - yw - 5) return pressPc(Key::Y);
+-				if (!steamTool.empty() && downX <= 18 + bw + 10 + faceWidth("X", "Steam library") + 5) return pressPc(Key::X);
+-				return NONE;
+-			}
+-			const bool arrows = pcRow < (int)pcRows.size() && pcRows[pcRow].arrows;
+-			const float aw = faceWidth("A", arrows ? "Change" : "OK");
+-			return downX >= 622 - aw - 5 ? pressPc(Key::A) : NONE;
+-		}
++		// (the chips along the foot: Settings::touch, where renderPc drew them)
+ 		const bool mat = material() && lay();
+ 		const Measures m = measures();
+ 		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41, rowH = mat ? m.rowH : 37;
+-		const int VIS = mat ? 7 : 8;
++		const int VIS = mat ? listRows() : 8;
+ 		if (downY < rowY) return NONE;
+ 		const int r = (int)((downY - rowY) / pitch);
+ 		const bool onRow = r < VIS && downY - rowY - r * pitch <= rowH && downX >= 18 && downX <= 622;
+@@ -386,7 +369,7 @@ namespace banana
+ 		const bool mat = material() && lay();
+ 		const Measures m = measures();
+ 		const float rowY = mat ? m.rowY : 80, pitch = mat ? m.rowPitch : 41, rowH = mat ? m.rowH : 37;
+-		const int VIS = mat ? 7 : 8;
++		const int VIS = mat ? listRows() : 8;
+ 		const std::string head = pcLevel == 1 && g ? g->name : std::string(PC_FILTERS[pcFilter]);
+ 		const std::string count = pcLevel == 1 ? std::string() : std::to_string(v.size()) + (v.size() == 1 ? " game" : " games");
+ 		float cw = count.empty() ? 0 : text(count, false, 17, 0, 0, p.muted, false, 0, true);
+diff --git a/ui/src/settings_quick.cpp b/ui/src/settings_quick.cpp
+index a81f94f..e2c4199 100644
+--- a/ui/src/settings_quick.cpp
++++ b/ui/src/settings_quick.cpp
+@@ -194,8 +194,7 @@ namespace banana
+ 	Settings::Result Settings::touchQuick(float cx, float cy)
+ 	{
+ 		(void)cy;
+-		// B's chip closes it
+-		if (downY >= qChipY - 4 && downY <= qChipY + 44 && downX < 320) { close(); return CLOSED; }
++		// (B's chip, which closes it, and A's: Settings::touch, where they were drawn)
+ 		if (qBoard)
+ 		{
+ 			// the board: a slider's level where the finger lifted, a choice one on
+diff --git a/ui/src/settings_servers.cpp b/ui/src/settings_servers.cpp
+index 839c31d..2350022 100644
+--- a/ui/src/settings_servers.cpp
++++ b/ui/src/settings_servers.cpp
+@@ -1453,12 +1453,7 @@ namespace banana
+ 		{
+ 			float dx = ui->downX, dy = ui->downY;
+ 			std::vector<Row> r = rows();
+-			// the buttons: the one tapped (or the nearest), where render drew it
+-			if (dy >= 418 && dy <= 466)
+-			{
+-				Key k = ui->chipAt(chips(r), dx);
+-				return k == Key::NONE ? NONE : press(k);
+-			}
++			// (the buttons: Settings::touch, where render drew them)
+ 			if (waiting()) return NONE;
+ 			int& s = sel[sub];
+ 			int& t = top[sub];
+diff --git a/ui/src/settings_v3.cpp b/ui/src/settings_v3.cpp
+index 3906b3c..478e0b7 100644
+--- a/ui/src/settings_v3.cpp
++++ b/ui/src/settings_v3.cpp
+@@ -485,7 +485,8 @@ namespace banana
+ 		Measures m;
+ 		if (rnds::themeFiles.panels != "material" || !shift.lay || shift.u1 <= 0) return m;
+ 		const float u = shift.u1;
+-		m.rowY = (128 + 14) * u; m.rowH = 96 * u; m.rowPitch = 112 * u;
++		// (rows 112 px tall on a 128 pitch: every touch target on the Thor's bottom screen at least 112 x 112, E3)
++		m.rowY = (128 + 14) * u; m.rowH = 112 * u; m.rowPitch = 128 * u;
+ 		m.gridY = (128 + 14) * u; m.gridH = 320 * u; m.gridW = (604 - 2 * 24 * u) / 3; m.gridPX = m.gridW + 24 * u; m.gridPY = m.gridH + 24 * u;
+ 		return m;
+ 	}
+@@ -514,9 +515,9 @@ namespace banana
+ 		SPal p = pal(light);
+ 		const float left = 18, right = 622;
+ 		// the icon's tile: raised, or the plate on the picked row
+-		const float tile = px(64), tx = left + px(16), ty = y + (h - tile) / 2;
++		const float tile = px(72), tx = left + px(16), ty = y + (h - tile) / 2;
+ 		mpaint(on ? "iconOn" : "icon", tx, ty, tile, tile);
+-		glyph(rowGlyph(it), 32, tx + px(16), ty + px(16), on ? mcol("plateSub") : mcol("iconInk"));
++		glyph(rowGlyph(it), 32, tx + px(20), ty + px(20), on ? mcol("plateSub") : mcol("iconInk"));
+ 		const float lx = tx + tile + px(24), z = px(34), tyText = y + (h - z * 1.2f) / 2;
+ 		const Color ink2 = mcol("ink2");
+ 		float vright = right - px(24);
+diff --git a/ui/tests/input-test.cpp b/ui/tests/input-test.cpp
+index d4a6874..e8c6303 100644
+--- a/ui/tests/input-test.cpp
++++ b/ui/tests/input-test.cpp
+@@ -2,15 +2,96 @@
+ #include "input.h"
+ #include <cstdio>
+ #include <cstdlib>
+-#include <linux/input-event-codes.h>
++#include <fcntl.h>
++#include <linux/input.h>
++#include <string>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <vector>
+ using banana::stickStep;
+ using banana::inputKey;
+ using banana::absPushed;
+ using banana::Key;
+ static int fails;
+ static void expect(int got, int want, const char* what) { if (got != want) { fprintf(stderr, "FAIL %s: %d, not %d\n", what, got, want); fails++; } }
++// CORE-05: two thumbs on a type-B touchscreen (a FIFO of evdev events through the real Input::read). Only the first
++// contact is followed: the second's moves and its lift change nothing, and the touch ends when the first one lifts
++static std::vector<banana::InputEvent> feed(const std::vector<input_event>& evs)
++{
++	std::vector<banana::InputEvent> got;
++	char dir[] = "/tmp/input-test-XXXXXX";
++	if (!mkdtemp(dir)) return got;
++	std::string fifo = std::string(dir) + "/touch";
++	mkfifo(fifo.c_str(), 0600);
++	setenv("BANANA_INPUT_FIFO", fifo.c_str(), 1);
++	setenv("BANANA_INPUT_FIFO_TOUCH", "1", 1);
++	{
++		banana::Input in;
++		in.open("", 1024, 1024);
++		int w = open(fifo.c_str(), O_WRONLY | O_NONBLOCK);
++		for (const input_event& e : evs) (void)!write(w, &e, sizeof e);
++		int fds[8], n = in.fds(fds, 8);
++		for (int i = 0; i < n; i++) in.read(fds[i], [&](const banana::InputEvent& e) { got.push_back(e); });
++		close(w);
++	}
++	unlink(fifo.c_str());
++	rmdir(dir);
++	unsetenv("BANANA_INPUT_FIFO");
++	unsetenv("BANANA_INPUT_FIFO_TOUCH");
++	return got;
++}
++static void multitouch()
++{
++	std::vector<input_event> q;
++	auto ev = [&](int t, int c, int v) { input_event e = {}; e.type = t; e.code = c; e.value = v; q.push_back(e); };
++	auto syn = [&] { ev(EV_SYN, SYN_REPORT, 0); };
++	// the first thumb down at 100,100 (with the kernel's pointer emulation: ABS_X/Y, BTN_TOUCH)
++	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, 1); ev(EV_ABS, ABS_MT_POSITION_X, 100); ev(EV_ABS, ABS_MT_POSITION_Y, 100);
++	ev(EV_KEY, BTN_TOUCH, 1); ev(EV_ABS, ABS_X, 100); ev(EV_ABS, ABS_Y, 100); syn();
++	// a second thumb down at 500,500, moves, and lifts first
++	ev(EV_ABS, ABS_MT_SLOT, 1); ev(EV_ABS, ABS_MT_TRACKING_ID, 2); ev(EV_ABS, ABS_MT_POSITION_X, 500); ev(EV_ABS, ABS_MT_POSITION_Y, 500); syn();
++	ev(EV_ABS, ABS_MT_POSITION_X, 520); syn();
++	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); syn();
++	// the first one moves on, then lifts
++	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_POSITION_X, 120); ev(EV_ABS, ABS_X, 120); syn();
++	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); syn();
++	std::vector<banana::InputEvent> got = feed(q);
++	expect((int)got.size(), 3, "multitouch: a down, one move, an up");
++	if (got.size() == 3)
++	{
++		expect(got[0].type, banana::InputEvent::TOUCH_DOWN, "multitouch: first a down");
++		expect((int)got[0].x, 100, "multitouch: down at x 100");
++		expect(got[1].type, banana::InputEvent::TOUCH_MOVE, "multitouch: then a move");
++		expect((int)got[1].x, 120, "multitouch: moved to x 120 (not the second thumb's 500 or 520)");
++		expect(got[2].type, banana::InputEvent::TOUCH_UP, "multitouch: an up only when the first thumb lifts");
++	}
++	// the first thumb lifts while the second is down: the touch ends there (no jump to the second), and the second's
++	// moves and lift send nothing; then a new touch in slot 1 at the place slot 1 last had (the kernel sends no
++	// position for it): down at slot 1's point, not the first thumb's
++	q.clear();
++	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, 5); ev(EV_ABS, ABS_MT_POSITION_X, 200); ev(EV_ABS, ABS_MT_POSITION_Y, 300); ev(EV_KEY, BTN_TOUCH, 1); syn();
++	ev(EV_ABS, ABS_MT_SLOT, 1); ev(EV_ABS, ABS_MT_TRACKING_ID, 6); ev(EV_ABS, ABS_MT_POSITION_X, 700); ev(EV_ABS, ABS_MT_POSITION_Y, 600); syn();
++	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, -1); syn();
++	ev(EV_ABS, ABS_MT_SLOT, 1); ev(EV_ABS, ABS_MT_POSITION_X, 710); syn();
++	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); syn();
++	ev(EV_ABS, ABS_MT_TRACKING_ID, 7); ev(EV_KEY, BTN_TOUCH, 1); syn();
++	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); syn();
++	got = feed(q);
++	expect((int)got.size(), 4, "multitouch: the first thumb's down and up, then the retouch's");
++	if (got.size() == 4)
++	{
++		expect(got[0].type, banana::InputEvent::TOUCH_DOWN, "multitouch: down");
++		expect(got[1].type, banana::InputEvent::TOUCH_UP, "multitouch: up when the first thumb lifts, the second still down");
++		expect((int)got[1].x, 200, "multitouch: let go where the first thumb was (no jump to 700)");
++		expect(got[2].type, banana::InputEvent::TOUCH_DOWN, "multitouch: the retouch's down");
++		expect((int)got[2].x, 710, "multitouch: the retouch at slot 1's own last x");
++		expect((int)got[2].y, 600, "multitouch: the retouch at slot 1's own last y");
++		expect(got[3].type, banana::InputEvent::TOUCH_UP, "multitouch: the retouch's up");
++	}
++}
+ int main()
+ {
++	multitouch();
+ 	const int H = 1800;
+ 	expect(stickStep(0, 0, H), 0, "at rest");
+ 	expect(stickStep(0, 300, H), 0, "inside the deadzone");
+diff --git a/ui/tests/setup-thor.sh b/ui/tests/setup-thor.sh
+index 15ec338..af8ee7b 100644
+--- a/ui/tests/setup-thor.sh
++++ b/ui/tests/setup-thor.sh
+@@ -188,3 +188,18 @@ grep -q '^preset = compatible$' "$PCF/Alpha.pc" 2>/dev/null || [ ! -f "$PCF/Alph
+ ts_run pc-none "home 0; pcgames; pcstate"
+ ts_check pc-none "pcgames no hub"
+ 
++# touch targets on the bottom screen in Peel (E3): every one at least 112 x 112 px (BANANA_TOUCHDEBUG logs the smallest of
++# each page), a chip pressed where it is drawn (B Back on the left; between the chips nothing), and one tap acting on a
++# switch row (Quick resume flips at once, and is saved)
++sed -i 's/^theme = .*/theme = user:peel/' "$TS/data/settings.conf"
++sed -i '/^quick_resume *=/d' "$TS/data/settings.conf"
++ts_run touch "home 0; press start; press a; wait 400; frame; rowstate; touch 1 330 320; rowstate; touch 1 320 465; touch 1 60 465; rowstate; frame" BANANA_TOUCHDEBUG=1
++ts_check touch "touch 330 320: settings result 2"
++ts_check touch "rowstate: row sel=4 Nintendo DS|Quick resume|quick_resume|.*|On|choice"
++ts_check touch "touch 320 465: settings result 0"
++ts_check touch "touch 60 465: settings result 1"
++ts_check touch "rowstate: grid sel=0"
++grep -q '^quick_resume = on' "$TS/data/settings.conf" || { echo "FAIL thor touch: one tap on Quick resume wasn't saved"; fail=1; }
++grep 'touch targets:' "$OUT/thor-st-touch.log" | awk '{ if ($(NF-3) < 112 || $(NF-1) < 112) { print "FAIL thor touch: a target under 112 px: " $0; bad = 1 } } END { exit bad }' || fail=1
++grep -q 'touch targets:' "$OUT/thor-st-touch.log" || { echo "FAIL thor touch: BANANA_TOUCHDEBUG logged no targets"; fail=1; }
++sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"
+-- 
+2.43.0
+

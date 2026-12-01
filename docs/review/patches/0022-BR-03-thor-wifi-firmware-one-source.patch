@@ -1,0 +1,56 @@
+From e2e664acd10e2c9ceee5c96895f93e9d3f7f6a0c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:49:29 +0000
+Subject: [PATCH] BR-03: the WCN7850's Wi-Fi firmware from ROCKNIX alone
+
+Both linux-firmware's WCN7850 option and rocknix-extra-firmware install
+ath12k/WCN7850/hw2.0/{amss.bin,board-2.bin,m3.bin}; ROCKNIX's (with the
+Thor's board calibration) won only through the build order, and a
+"make linux-firmware-reinstall-thor" put linux-firmware's back.
+
+verify-06.md's corrected fix: drop BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_
+WCN7850 (a dependency would not stop the reinstall overwrite, nor order
+the rsync under per-package directories). The only ath12k files then come
+from ROCKNIX (amss.bin, board-2.bin, m3.bin, regdb.bin). The WCN7850's
+Bluetooth files still come from external.mk's LINUX_FIRMWARE_FILES,
+which needs only BR2_PACKAGE_LINUX_FIRMWARE. The comment above says so.
+
+Tested with Buildroot 2026.02.3 (+ buildroot-patches): make
+banana_thor_defconfig, then printvars LINUX_FIRMWARE_FILES is
+"qca/hmtbtfw20.tlv qca/hmtnv20.*" (before: also the three ath12k files),
+and every line of the defconfig is kept in .config (CI's check). Not
+built: after a build, amss.bin in target should equal the extra-firmware
+file.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ buildroot/configs/banana_thor_defconfig | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/buildroot/configs/banana_thor_defconfig b/buildroot/configs/banana_thor_defconfig
+index 8d0fb8a..1f422b0 100644
+--- a/buildroot/configs/banana_thor_defconfig
++++ b/buildroot/configs/banana_thor_defconfig
+@@ -59,12 +59,13 @@ BR2_PACKAGE_HOST_GENIMAGE=y
+ BR2_PACKAGE_HOST_DOSFSTOOLS=y
+ BR2_PACKAGE_HOST_MTOOLS=y
+ 
+-# firmware: the WCN7850's Wi-Fi and Bluetooth (linux-firmware; its Bluetooth files come by external.mk), the Adreno
+-# 740's three files (thor-gpu-firmware: linux-firmware's Adreno option has none of them, only other chips'), and the
+-# Thor's own: the audio DSP and compute DSP, the speaker amplifiers' tuning, the sound topology
+-# (rocknix-extra-firmware, at a later commit than the one ROCKNIX pins: that one has no topology; the package says)
++# firmware: the WCN7850's Bluetooth (linux-firmware's files, by external.mk), the Adreno 740's three files
++# (thor-gpu-firmware: linux-firmware's Adreno option has none of them, only other chips'), and the Thor's own: the
++# audio DSP and compute DSP, the speaker amplifiers' tuning, the sound topology, and the WCN7850's Wi-Fi files with the
++# Thor's board calibration (rocknix-extra-firmware, at a later commit than the one ROCKNIX pins: that one has no
++# topology; the package says). Not linux-firmware's WCN7850 option: its ath12k files are the same paths, and whichever
++# package installed last won (BR-03)
+ BR2_PACKAGE_LINUX_FIRMWARE=y
+-BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_WCN7850=y
+ BR2_PACKAGE_ROCKNIX_EXTRA_FIRMWARE=y
+ BR2_PACKAGE_THOR_GPU_FIRMWARE=y
+ # USB debugging's adb (usr/libexec/banana/usb-debug: the network and the serial console need nothing more)
+-- 
+2.43.0
+

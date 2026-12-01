@@ -4,6 +4,8 @@
 #include "lang.h"
 #include <cstdio>
 #include <string>
+#include <cstdlib>
+#include <unistd.h>
 namespace lang = banana::lang;
 static int fails;
 static void expect(const std::string& got, const std::string& want, const char* what)
@@ -29,6 +31,30 @@ int main(int argc, char** argv)
 	lang::load(argv[1], "fi", { "menu", "settings", "systems" });
 	expect(lang::tr("RESUME"), "Jatka", "fi: RESUME (capitals) as Resume");
 	expect(lang::tr("Settings"), "Asetukset", "fi: Settings");
+	// a partial translation (P-4): a sentence with no line of its own stays whole English, never English with a
+	// word of the file swapped in ("Your juego pauses", "Quit juego" through "{n} game"), and pieces shown joined
+	// are all translated or none
+	{
+		char dir[] = "/tmp/lang-partial-XXXXXX";
+		if (!mkdtemp(dir)) { fprintf(stderr, "FAIL partial: no temp dir\n"); return 1; }
+		std::string d = dir;
+		FILE* f = fopen((d + "/xp.tsv").c_str(), "w");
+		fputs("#: language = Partial\nsettings\t\tgame\tjuego\nsettings\t\t{n} game\t{n} juego\nsettings\t\t{n} games\t{n} juegos\n"
+			"settings\t\tYour game\tTu juego\nsettings\t\tLast played: {game}\tJugado: {game}\nsettings\t\tConnected\tConectado\n", f);
+		fclose(f);
+		lang::load(d, "xp", { "settings" });
+		expect(lang::tr("Quit game"), "Quit game", "partial: Quit game (no line: whole English)");
+		expect(lang::tr("Your game pauses."), "Your game pauses.", "partial: an untranslated sentence");
+		expect(lang::tr("3 game"), "3 juego", "partial: {n} game with a number");
+		expect(lang::tr("12 games"), "12 juegos", "partial: {n} games with a number");
+		expect(lang::tr("Last played: Peel Quest"), "Jugado: Peel Quest", "partial: a name's placeholder");
+		auto both = lang::trAll({ "Connected", "Controller" });
+		expect(both[0] + "|" + both[1], "Connected|Controller", "partial: joined pieces, one untranslated: both English");
+		auto all = lang::trAll({ "Connected", "game", "..." });
+		expect(all[0] + "|" + all[1] + "|" + all[2], "Conectado|juego|...", "partial: joined pieces, all translated");
+		remove((d + "/xp.tsv").c_str());
+		rmdir(dir);
+	}
 	lang::load(argv[1], "en", {});
 	expect(lang::tr("START"), "START", "en: START");
 	if (!fails) fprintf(stderr, "lang-test: all passed\n");

@@ -71,7 +71,7 @@
   // the theme's own words for the systems: the short name on the tab strip and in the bubble (else the id in
   // capitals), and the year beside the maker (sys.short, sys.year; item.short in a list)
   "systems": {
-    "favorites": { "short": "★ Fav" }, "recently-played": { "short": "Recent" }, "apps": { "short": "Apps" },
+    "home": { "short": "Home" }, "favorites": { "short": "★ Fav" }, "recently-played": { "short": "Recent" }, "apps": { "short": "Apps" },
     // ROCKNIX's sideloaded emulators' own systems (es_systems_custom.cfg): PokeDaisy's and BananaDS's
     "pokedaisy-gba": { "short": "PD GBA", "year": "2001" }, "pokedaisy-gb": { "short": "PD GB", "year": "1989" },
     "pokedaisy-gbc": { "short": "PD GBC", "year": "1998" }, "pokedaisy-nds": { "short": "PD DS", "year": "2004" },

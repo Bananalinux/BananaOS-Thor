@@ -44,13 +44,45 @@
 #   handheld refresh 60|120               (Settings > Display & sound > Top screen refresh, ROCKNIX) sway's mode for the
 #                                         top output (BANANA_TOP, else DSI-2) at that refresh, its size as it is; nothing
 #                                         when it is in that mode already, a failure where sway lists none
+# Where banana-thermald is installed and on (BananaOS's own image; hw.conf's HW_THERMALD=no turns it off), the fan, the
+# rings and the sleep are its, whether or not it answers in time: not running, it is started. The loops below are for
+# a system without it, and can't start while it (or its supervisor) holds its lock (system/banana-thermald, TH-06).
 # (host tests: BANANA_SYS for /sys, BANANA_TOOLS for ROCKNIX's tools, ROCKNIX_SETTINGS for its settings file,
-# BANANA_INPUTPLUMBER for /usr/share/inputplumber)
+# BANANA_INPUTPLUMBER for /usr/share/inputplumber, BANANA_THERMALD for the daemon's binary)
 SYS=${BANANA_SYS:-/sys}
 TOOLS=${BANANA_TOOLS:-/usr/bin}
 DATA=${BANANA_DATA:-/data/banana}
 RUN=${BANANA_RUN:-/run/banana}
 LED=$SYS/devices/platform
+THERMALD=${BANANA_THERMALD:-/usr/sbin/banana-thermald}
+# banana-thermald installed, and not turned off in hw.conf (builtins only)
+thermald_on() {
+    [ -x "$THERMALD" ] || return 1
+    { while IFS='=' read -r k v; do [ "$k" = HW_THERMALD ] && case $v in no|'"no"'|"'no'") return 1 ;; esac; done < "${BANANA_HW_CONF:-/etc/banana/hw.conf}"; } 2>/dev/null
+    return 0
+}
+# banana-thermald or its supervisor alive (not a zombie), by the pids in its lock file (builtins only: the loops look on
+# every turn)
+thermald_alive() {
+    { read -r a b < "$RUN/thermald.lock"; } 2>/dev/null || return 1
+    for p in $a $b; do
+        { read -r _ c s _ < "/proc/$p/stat"; } 2>/dev/null && [ "$c" = "(banana-thermald)" ] && [ "$s" != Z ] && return 0
+    done
+    return 1
+}
+# a shell loop may start: no banana-thermald holds the fan and the lights (its lock, and the pids in it)
+loop_ok() { ! thermald_alive && ! { [ -x "$THERMALD" ] && "$THERMALD" running; }; }
+# td <command...>: banana-thermald does it. False only where it isn't installed (or is off), or can't be started at all:
+# the caller does it itself then. Busy (4: alive, no answer in time) or refused (1) is the daemon's all the same
+td() {
+    thermald_on || return 1
+    "$THERMALD" ctl "$@" >/dev/null 2>&1; r=$?
+    [ $r -eq 3 ] || return 0
+    "$THERMALD" -d >/dev/null 2>&1      # (not running: started; it returns once up, 1 s at most)
+    "$THERMALD" ctl "$@" >/dev/null 2>&1; r=$?
+    [ $r -eq 3 ] || return 0
+    "$THERMALD" running
+}
 setting() {
     if [ -n "$ROCKNIX_SETTINGS" ]; then { grep -vF "$1=" "$ROCKNIX_SETTINGS" 2>/dev/null; echo "$1=$2"; } > "$ROCKNIX_SETTINGS.new" && mv -f "$ROCKNIX_SETTINGS.new" "$ROCKNIX_SETTINGS"
     elif [ -r /etc/profile.d/001-functions ]; then ( . /etc/profile.d/001-functions; set_setting "$1" "$2" ) >/dev/null 2>&1; fi
@@ -132,9 +164,11 @@ stop_loop() { [ -f "$RUN/$1.pid" ] && kill "$(cat "$RUN/$1.pid")" 2>/dev/null; r
 # the battery as the rings' colour: green, amber while charging, red under 20 %; looked at every half minute
 battery_loop() {
     stop_loop leds-battery
+    loop_ok || return 0
     lvl=$1
     (
         while :; do
+            thermald_alive && exit 0
             cap=$(cat "$SYS"/class/power_supply/*/capacity 2>/dev/null | head -n 1)
             if grep -qx Charging "$SYS"/class/power_supply/*/status 2>/dev/null; then rings "$lvl" 255 140 0
             elif [ "${cap:-100}" -lt 20 ]; then rings "$lvl" 255 0 0
@@ -196,6 +230,7 @@ rocknix_curve() {
 }
 fan_loop() {
     stop_loop fan
+    loop_ok || return 0
     pwm=$(ls "$SYS"/class/hwmon/hwmon*/pwm1 2>/dev/null | head -n 1)
     [ -n "$pwm" ] || return 0
     case $1 in aggressive) base=50 ;; quiet) base=60 ;; *) base=55 ;; esac
@@ -216,6 +251,7 @@ fan_loop() {
         echo 1 > "${pwm}_enable" 2>/dev/null
         last=
         while :; do
+            thermald_alive && exit 0
             s=0; n=0
             for f in $zones; do read -r c < "$f" 2>/dev/null && [ -n "$c" ] && { s=$((s + c)); n=$((n + 1)); }; done
             t=0; [ "$n" -gt 0 ] && t=$((s / n / 1000))
@@ -270,7 +306,7 @@ paint() {   # paint <colour> <brightness 0-255>: both rings
         "$TOOLS/analog_sticks_ledcontrol" "$4" "$1" "$2" "$3" "$1" "$2" "$3" >/dev/null 2>&1
         setting analogsticks.led "$4 $1 $2 $3 $1 $2 $3"
     else
-        rings "$4" "$1" "$2" "$3"
+        td leds rgb "$1" "$2" "$3" "$4" || rings "$4" "$1" "$2" "$3"
     fi
 }
 # the battery: the handheld's own (type Battery, not a controller's: their scope is Device), "battery" first
@@ -361,7 +397,7 @@ fan)
         setting cooling.profile "$2"
         ${BANANA_SYSTEMCTL:-systemctl} restart fancontrol >/dev/null 2>&1
     else
-        has_fan && fan_loop "$2"
+        td fan "$2" || { has_fan && fan_loop "$2"; }
     fi
     ;;
 fan-at)
@@ -374,9 +410,9 @@ leds)
     lvl=$(level "${3:-$(conf leds_level)}")
     case $2 in
     off) stop_effect; stop_loop leds-battery
-        if rocknix; then "$TOOLS/ledcontrol" off >/dev/null 2>&1; setting led.color off; else rings 0 0 0 0; fi ;;
+        if rocknix; then "$TOOLS/ledcontrol" off >/dev/null 2>&1; setting led.color off; else td leds off || rings 0 0 0 0; fi ;;
     battery) stop_effect
-        if rocknix; then "$TOOLS/ledcontrol" battery >/dev/null 2>&1; setting led.color battery; else battery_loop "$lvl"; fi ;;
+        if rocknix; then "$TOOLS/ledcontrol" battery >/dev/null 2>&1; setting led.color battery; else td leds battery "$lvl" || battery_loop "$lvl"; fi ;;
     # (a breathing loop is stopped first and started again below when Settings keeps it: left running, its next step
     # overwrote the new level, and Steady chosen in Settings, which runs "leds-effect none" beside this, could lose)
     system) stop_effect; stop_loop leds-battery; paint "$(system_colour "$(cat "$RUN/leds-system" 2>/dev/null)")" "$lvl"; setting led.color rgb ;;
@@ -390,12 +426,15 @@ leds-system)
     ;;
 leds-effect)
     stop_effect
+    td effect "$2" && exit 0
     [ "$2" = breathe ] || exit 0
     has_leds || exit 0
+    loop_ok || exit 0
     # a slow pulse of the rings' brightness, in the background (their colours as set)
     top=$(level "$(conf leds_level)")
     (
         while :; do
+            thermald_alive && exit 0
             for b in 8 16 32 48 64 96 128 160 192 224 255 224 192 160 128 96 64 48 32 16; do
                 v=$(( b * top / 255 ))
                 for s in l r; do for n in 1 2 3 4; do echo $v > "$LED/multi-led$s$n/leds/rgb:$s$n/brightness" 2>/dev/null; done; done
@@ -416,7 +455,7 @@ gpu)
     ;;
 boot)
     # BananaOS's own image, at its start (rcS): what Settings keeps, put in force
-    f=$(conf fan); has_fan && fan_loop "${f:-quiet}"
+    f=$(conf fan); has_fan && { td fan "${f:-quiet}" || fan_loop "${f:-quiet}"; }
     l=$(conf leds); has_leds && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" leds "${l:-system}"
     [ "$(conf gpu_boost)" = on ] && has_gpu && "${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld" gpu on
     # the charge limit (Sleep & power > Charge limit, where the kernel has one), at the start and after each sleep
@@ -441,6 +480,7 @@ sleep)
     # are what is left.) ROCKNIX's system does this in its own sleep hooks
     rocknix && exit 0
     stop_effect; stop_loop leds-battery; stop_loop fan
+    td sleep && exit 0
     has_leds && rings 0 0 0 0
     for p in "$SYS"/class/hwmon/hwmon*/pwm1; do [ -e "$p" ] && echo 0 > "$p" 2>/dev/null; done
     ;;

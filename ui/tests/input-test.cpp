@@ -2,9 +2,13 @@
 #include "input.h"
 #include <cstdio>
 #include <cstdlib>
-#include <string>
-#include <vector>
+#include <fcntl.h>
+#include <linux/input.h>
 #include <linux/input-event-codes.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
 using banana::stickStep;
 using banana::inputKey;
 using banana::absPushed;
@@ -12,8 +16,84 @@ using banana::Key;
 using banana::InputEvent;
 static int fails;
 static void expect(int got, int want, const char* what) { if (got != want) { fprintf(stderr, "FAIL %s: %d, not %d\n", what, got, want); fails++; } }
+// CORE-05: two thumbs on a type-B touchscreen (a FIFO of evdev events through the real Input::read). Only the first
+// contact is followed: the second's moves and its lift change nothing, and the touch ends when the first one lifts
+static std::vector<banana::InputEvent> feed(const std::vector<input_event>& evs)
+{
+	std::vector<banana::InputEvent> got;
+	char dir[] = "/tmp/input-test-XXXXXX";
+	if (!mkdtemp(dir)) return got;
+	std::string fifo = std::string(dir) + "/touch";
+	mkfifo(fifo.c_str(), 0600);
+	setenv("BANANA_INPUT_FIFO", fifo.c_str(), 1);
+	setenv("BANANA_INPUT_FIFO_TOUCH", "1", 1);
+	{
+		banana::Input in;
+		in.open("", 1024, 1024);
+		int w = open(fifo.c_str(), O_WRONLY | O_NONBLOCK);
+		for (const input_event& e : evs) (void)!write(w, &e, sizeof e);
+		int fds[8], n = in.fds(fds, 8);
+		for (int i = 0; i < n; i++) in.read(fds[i], [&](const banana::InputEvent& e) { got.push_back(e); });
+		close(w);
+	}
+	unlink(fifo.c_str());
+	rmdir(dir);
+	unsetenv("BANANA_INPUT_FIFO");
+	unsetenv("BANANA_INPUT_FIFO_TOUCH");
+	return got;
+}
+static void multitouch()
+{
+	std::vector<input_event> q;
+	auto ev = [&](int t, int c, int v) { input_event e = {}; e.type = t; e.code = c; e.value = v; q.push_back(e); };
+	auto syn = [&] { ev(EV_SYN, SYN_REPORT, 0); };
+	// the first thumb down at 100,100 (with the kernel's pointer emulation: ABS_X/Y, BTN_TOUCH)
+	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, 1); ev(EV_ABS, ABS_MT_POSITION_X, 100); ev(EV_ABS, ABS_MT_POSITION_Y, 100);
+	ev(EV_KEY, BTN_TOUCH, 1); ev(EV_ABS, ABS_X, 100); ev(EV_ABS, ABS_Y, 100); syn();
+	// a second thumb down at 500,500, moves, and lifts first
+	ev(EV_ABS, ABS_MT_SLOT, 1); ev(EV_ABS, ABS_MT_TRACKING_ID, 2); ev(EV_ABS, ABS_MT_POSITION_X, 500); ev(EV_ABS, ABS_MT_POSITION_Y, 500); syn();
+	ev(EV_ABS, ABS_MT_POSITION_X, 520); syn();
+	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); syn();
+	// the first one moves on, then lifts
+	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_POSITION_X, 120); ev(EV_ABS, ABS_X, 120); syn();
+	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); syn();
+	std::vector<banana::InputEvent> got = feed(q);
+	expect((int)got.size(), 3, "multitouch: a down, one move, an up");
+	if (got.size() == 3)
+	{
+		expect(got[0].type, banana::InputEvent::TOUCH_DOWN, "multitouch: first a down");
+		expect((int)got[0].x, 100, "multitouch: down at x 100");
+		expect(got[1].type, banana::InputEvent::TOUCH_MOVE, "multitouch: then a move");
+		expect((int)got[1].x, 120, "multitouch: moved to x 120 (not the second thumb's 500 or 520)");
+		expect(got[2].type, banana::InputEvent::TOUCH_UP, "multitouch: an up only when the first thumb lifts");
+	}
+	// the first thumb lifts while the second is down: the touch ends there (no jump to the second), and the second's
+	// moves and lift send nothing; then a new touch in slot 1 at the place slot 1 last had (the kernel sends no
+	// position for it): down at slot 1's point, not the first thumb's
+	q.clear();
+	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, 5); ev(EV_ABS, ABS_MT_POSITION_X, 200); ev(EV_ABS, ABS_MT_POSITION_Y, 300); ev(EV_KEY, BTN_TOUCH, 1); syn();
+	ev(EV_ABS, ABS_MT_SLOT, 1); ev(EV_ABS, ABS_MT_TRACKING_ID, 6); ev(EV_ABS, ABS_MT_POSITION_X, 700); ev(EV_ABS, ABS_MT_POSITION_Y, 600); syn();
+	ev(EV_ABS, ABS_MT_SLOT, 0); ev(EV_ABS, ABS_MT_TRACKING_ID, -1); syn();
+	ev(EV_ABS, ABS_MT_SLOT, 1); ev(EV_ABS, ABS_MT_POSITION_X, 710); syn();
+	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); syn();
+	ev(EV_ABS, ABS_MT_TRACKING_ID, 7); ev(EV_KEY, BTN_TOUCH, 1); syn();
+	ev(EV_ABS, ABS_MT_TRACKING_ID, -1); ev(EV_KEY, BTN_TOUCH, 0); syn();
+	got = feed(q);
+	expect((int)got.size(), 4, "multitouch: the first thumb's down and up, then the retouch's");
+	if (got.size() == 4)
+	{
+		expect(got[0].type, banana::InputEvent::TOUCH_DOWN, "multitouch: down");
+		expect(got[1].type, banana::InputEvent::TOUCH_UP, "multitouch: up when the first thumb lifts, the second still down");
+		expect((int)got[1].x, 200, "multitouch: let go where the first thumb was (no jump to 700)");
+		expect(got[2].type, banana::InputEvent::TOUCH_DOWN, "multitouch: the retouch's down");
+		expect((int)got[2].x, 710, "multitouch: the retouch at slot 1's own last x");
+		expect((int)got[2].y, 600, "multitouch: the retouch at slot 1's own last y");
+		expect(got[3].type, banana::InputEvent::TOUCH_UP, "multitouch: the retouch's up");
+	}
+}
 int main()
 {
+	multitouch();
 	const int H = 1800;
 	expect(stickStep(0, 0, H), 0, "at rest");
 	expect(stickStep(0, 300, H), 0, "inside the deadzone");

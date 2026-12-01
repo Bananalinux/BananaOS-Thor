@@ -98,17 +98,20 @@ ux_lt "$(ux_std "$OUT/$size-ux-noise-bot.png" 200 18 220 124)" 0.03 || { echo "F
 ux_lt "$(ux_std "$OUT/$size-ux-noise-bot.png" 50 3 566 400)" 0.12 || { echo "FAIL $size: a count beside the home rail"; fail=1; }
 
 # Settings said on the home screen (START), and Power from the groups (Y): Sleep asks bananad with its file (and
-# closes the settings) after A twice, as Shut down does; an accidental touch on the row only arms it
+# closes the settings) once its confirm dialog's Sleep is pressed (E9: A asks, Cancel picked first; Right, A), as Shut
+# down does; A, A only asks and takes it back
 ux_run settings-hint "home 0; wait 2400; shot ux-home-hints"
 ux_lt 0.02 "$(ux_std "$OUT/$size-ux-home-hints-bot.png" 120 30 250 428)" || { echo "FAIL $size: no START hint on the home screen"; fail=1; }
 rm -f "$OUT/sleep-now"
 ux_run power-arm "home 0; press start; press y; press a" BANANA_SLEEP_REQUEST="$OUT/sleep-now"
 ux_check power-arm "press a: settings result"
 [ ! -s "$OUT/sleep-now" ] || { echo "FAIL $size: one press on Sleep slept the handheld"; fail=1; }
-ux_run power "home 0; press start; press y; shot ux-power; press a; shot ux-power-armed; press a" BANANA_SLEEP_REQUEST="$OUT/sleep-now"
+ux_run power-cancel "home 0; press start; press y; press a; press a" BANANA_SLEEP_REQUEST="$OUT/sleep-now"
+[ ! -s "$OUT/sleep-now" ] || { echo "FAIL $size: A on the confirm dialog's Cancel slept the handheld"; fail=1; }
+ux_run power "home 0; press start; press y; shot ux-power; press a; shot ux-power-armed; press right; press a" BANANA_SLEEP_REQUEST="$OUT/sleep-now"
 ux_check power "press a: settings closed"
 [ -s "$OUT/sleep-now" ] || { echo "FAIL $size: Sleep didn't ask bananad"; fail=1; }
-ux_run poweroff "home 0; press start; press y; press down; press down; press a; press a"
+ux_run poweroff "home 0; press start; press y; press down; press down; press a; press right; press a"
 [ "$(grep -c 'press a: settings result' "$OUT/$size-poweroff.log")" = 2 ] && grep -q 'press a: settings result 6' "$OUT/$size-poweroff.log" \
     || { echo "FAIL $size: Shut down: $(grep 'press a' "$OUT/$size-poweroff.log" | tr '\n' ' ')"; fail=1; }
 

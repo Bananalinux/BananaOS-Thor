@@ -52,13 +52,15 @@ namespace banana
 	Color Settings::mcol(const char* name) const
 	{
 		Color c;
+		// (E13) the focus ring's: colors.focus, else its old name colors.ring, else the accent (below)
+		if ((!strcmp(name, "ring") || !strcmp(name, "focus")) && (rnds::themeColor("focus", c) || rnds::themeColor("ring", c))) return c;
 		if (rnds::themeColor(name, c)) return c;
 		static const struct { const char* n; uint32_t rgb; float a; } D[] = {
 			{ "matTop", 0x1f1e1b, 1 }, { "matMid", 0x141311, 1 }, { "matLow", 0x100f0e, 1 }, { "selTop", 0x2a2824, 1 }, { "selLow", 0x1d1c19, 1 },
 			{ "lit", 0xfffaf0, 0.07f }, { "litLow", 0x000000, 0 }, { "hair", 0xefe9de, 0.08f }, { "hair2", 0xefe9de, 0.14f }, { "tileEdge", 0xefe9de, 0.10f },
 			{ "ink2", 0xaaa398, 1 }, { "dim", 0x8a847a, 1 }, { "surface", 0x0f0e0d, 1 }, { "raised", 0x181715, 1 }, { "raised2", 0x23211e, 1 },
 			{ "danger", 0xc93338, 1 }, { "dangerTop", 0xd84a4e, 1 }, { "dangerLow", 0xb12d32, 1 }, { "dangerText", 0xf0767c, 1 }, { "dangerInk", 0xffffff, 1 },
-			{ "fav", 0xf27fb2, 1 }, { "favTop", 0xf79ac1, 1 }, { "ok", 0x4cc38a, 1 },
+			{ "fav", 0xf27fb2, 1 }, { "favTop", 0xf79ac1, 1 }, { "ok", 0x4cc38a, 1 }, { "warn", 0xffb020, 1 }, { "info", 0x5ab8ff, 1 },
 			{ "keyTop", 0xfffaf0, 1 }, { "keyInk", 0x141312, 1 }, { "keyLip", 0x000000, 0.22f }, { "keyLit", 0xffffff, 0 },
 			{ "dots", 0xfffaf0, 0.045f }, { "track", 0x0a0a09, 1 },
 			{ "plateLit", 0xffffff, 0.4f }, { "plateLip", 0x000000, 0.16f }, { "knobTop", 0x2a2620, 1 }, { "qrGround", 0xefe9de, 1 },
@@ -66,7 +68,7 @@ namespace banana
 		};
 		for (auto& d : D) if (!strcmp(d.n, name)) return Color::hex(d.rgb, d.a);
 		const Color a = Color::hex(rnds::accent.base);
-		if (!strcmp(name, "ring") || !strcmp(name, "plateMid")) return a;
+		if (!strcmp(name, "ring") || !strcmp(name, "focus") || !strcmp(name, "plateMid")) return a;
 		if (!strcmp(name, "iconTop") || !strcmp(name, "iconLow")) return mcol("raised2");
 		if (!strcmp(name, "iconInk")) return mcol("ink2");
 		const rnds::ThemeFiles& tf = rnds::themeFiles;
@@ -105,8 +107,12 @@ namespace banana
 		{
 			float r[4] = { 0, 0, 0, 0 };	// corners: top-left, top-right, bottom-right, bottom-left (px)
 			std::vector<Stop> stops;	// top to bottom
-			Color ringC, litC, lowC, lit2C, dotsC, stepC, rimC;
+			Color ringC, litC, lowC, lit2C, dotsC, stepC, rimC, outC;
 			float ring = 0, lit = 0, low = 0, lit2 = 0, step = 0, dotPitch = 0, dotR = 0, rim = 0;	// px
+			// (E13) a ring outside the shape: `out` wide, `gap` clear of it (its corners the shape's + gap + out); the
+			// bitmap is pad() px larger each side
+			float out = 0, gap = 0;
+			int pad() const { return out > 0 ? (int)std::ceil(gap + out) : 0; }
 			const rnds::Bitmap* tex = nullptr;	// tiled over it (RGBA), a texel texQ px
 			float texQ = 1;
 		};
@@ -115,9 +121,9 @@ namespace banana
 		rnds::Bitmap paintM(const MSpec& m, int w, int h)
 		{
 			rnds::Bitmap b;
-			const int H = h + (int)std::ceil(m.step);
-			b.w = w; b.h = H; b.alpha = false;
-			b.px.assign((size_t)w * H * 4, 0);
+			const int H = h + (int)std::ceil(m.step), P = m.pad();
+			b.w = w + 2 * P; b.h = H + 2 * P; b.alpha = false;
+			b.px.assign((size_t)b.w * b.h * 4, 0);
 			const float hw = w / 2.0f, hh = h / 2.0f;
 			auto sd = [&](float px, float py)
 			{
@@ -140,12 +146,14 @@ namespace banana
 				return m.stops.back().c;
 			};
 			auto over = [](Color& c, const Color& o, float k) { const float a = o.a * k; c.r += (o.r - c.r) * a; c.g += (o.g - c.g) * a; c.b += (o.b - c.b) * a; };
-			for (int y = 0; y < H; y++)
+			for (int by = 0; by < b.h; by++)
 			{
+				const int y = by - P;
 				const float py = y + 0.5f;
 				Color row = grad(h > 1 ? (float)y / (h - 1) : 0);
-				for (int x = 0; x < w; x++)
+				for (int bx = 0; bx < b.w; bx++)
 				{
+					const int x = bx - P;
 					const float px = x + 0.5f;
 					const float d = sd(px, py), a = y < h ? cov(d) : 0;
 					float outA = a * row.a;
@@ -180,8 +188,19 @@ namespace banana
 							outA = t;
 						}
 					}
+					if (m.out > 0 && outA < 1)
+					{
+						// the ring outside it (under it: the two never meet with a gap)
+						const float ra = std::max(0.0f, cov(d - m.gap - m.out) - cov(d - m.gap)) * m.outC.a * (1 - outA);
+						if (ra > 0)
+						{
+							const float t = outA + ra;
+							c.r = (c.r * outA + m.outC.r * ra) / t; c.g = (c.g * outA + m.outC.g * ra) / t; c.b = (c.b * outA + m.outC.b * ra) / t;
+							outA = t;
+						}
+					}
 					if (outA <= 0) continue;
-					uint8_t* o = &b.px[((size_t)y * w + x) * 4];
+					uint8_t* o = &b.px[((size_t)by * b.w + bx) * 4];
 					o[0] = (uint8_t)std::lround(std::max(0.0f, std::min(1.0f, c.r)) * 255); o[1] = (uint8_t)std::lround(std::max(0.0f, std::min(1.0f, c.g)) * 255);
 					o[2] = (uint8_t)std::lround(std::max(0.0f, std::min(1.0f, c.b)) * 255); o[3] = (uint8_t)std::lround(std::min(1.0f, outA) * 255);
 				}
@@ -228,12 +247,17 @@ namespace banana
 			auto dots = [&] { if (texture()) return; m.dotPitch = 8 * q; m.dotR = 1.2f * q; m.dotsC = mcol("dots"); };
 			const bool big = dh >= 180 * q;
 			if (style == "row") { radius(24); mat(); texture(); m.ring = 2 * q; m.ringC = mcol("hair"); }
-			else if (style == "rowsel")
+			else if (style == "rowsel" || style == "rowring")
 			{
+				// the picked row: the lighter surface in the focus ring, settings.ringWidth wide (4); "rowring" with the ring
+				// outside it, settings.ringGap clear (E13: the design's 6 dp ring, 8 dp clear, its corners the row's + 14)
 				radius(big ? 32 : 24);
 				m.stops = { { 0, mcol("selTop") }, { 1, mcol("selLow") } };
 				texture();
-				m.lit = 2 * q; m.litC = mcol("lit"); m.ring = 4 * q; m.ringC = mcol("ring");
+				m.lit = 2 * q; m.litC = mcol("lit");
+				const float rw = tf.setRingW >= 0 ? tf.setRingW : 4;
+				if (style == "rowring") { m.ring = 2 * q; m.ringC = mcol("hair"); m.out = rw * q; m.gap = tf.setRingGap * q; m.outC = mcol("focus"); }
+				else { m.ring = rw * q; m.ringC = mcol("focus"); }
 			}
 			else if (style == "tile") { radius(32); mat(); texture(); m.ring = 2 * q; m.ringC = mcol("tileEdge"); }
 			else if (style == "plate") { radius(32); plate("plateTop", "plateMid", "plateLow", pAt); }
@@ -265,6 +289,7 @@ namespace banana
 			else if (style == "knobOn") { radius(1000); m.stops = { { 0, mcol("knobTop") }, { 1, mcol("knobLow") } }; }
 			else if (style == "track") { radius(6); m.stops = { { 0, mcol("track") } }; }
 			else if (style == "fill") { radius(6); m.stops = { { 0, mcol("stateTop") }, { sAt, mcol("stateMid") }, { 1, mcol("stateLow") } }; }
+			else if (style == "dfill") { radius(6); m.stops = { { 0, mcol("dangerTop") }, { 0.4f, mcol("danger") }, { 1, mcol("dangerLow") } }; }	// (a failed download's bar, E5)
 			else if (style == "scrub") { radius(4); m.stops = { { 0, mcol("raised2") } }; }
 			else if (style == "thumb") { radius(4); m.stops = { { 0, mcol("ring") } }; }
 			else if (style == "dot") { radius(1000); m.stops = { { 0, mcol("ring") } }; }
@@ -297,10 +322,11 @@ namespace banana
 			rnds::Bitmap bmp = paintM(m, dw, dh);
 			Cached c;
 			c.tex = be->upload(bmp, true);
+			c.ox = c.oy = m.pad();	// (a ring outside it: the bitmap that much larger each side)
 			it = put(key, c, bmp);
 		}
 		const Cached& c = keep(it);
-		be->draw(c.tex, X(x), X(y), c.tex->w / rk, c.tex->h / rk, Color(1, 1, 1, 1));
+		be->draw(c.tex, X(x) - c.ox / rk, X(y) - c.oy / rk, c.tex->w / rk, c.tex->h / rk, Color(1, 1, 1, 1));
 	}
 
 	// the engine's box kinds in this look. The top screen's card and a page's title box are left out (text straight on
@@ -316,7 +342,11 @@ namespace banana
 		if (kind == "hero" && x == 18 && y == 20 && w == 604 && h == 436 && shift.screen == 0) return true;
 		if (kind == "bubble" && x == 18 && y == 14 && w == 604 && h == 54) return true;
 		const bool big = h >= 100;
-		if (kind == "pick") mpaint("rowsel", x, y, w, h);
+		// (E13) the ring outside the picked row where the rows leave room for it: the 112 dp rows of a screen layout's list
+		// (16 dp between them) and taller; a tighter list keeps it inside the row's edge
+		const rnds::ThemeFiles& tf = rnds::themeFiles;
+		const bool ringOut = tf.setRingGap > 0 && tf.setRingW > 0 && h >= px(100);
+		if (kind == "pick") mpaint(ringOut ? "rowring" : "rowsel", x, y, w, h);
 		else if (kind == "slot") mpaint(on ? "rowsel" : big ? "tile" : "row", x, y, w, h);
 		else if (kind == "hero" || kind == "bubble" || kind == "osd") mpaint("card", x, y, w, h);
 		else if (kind == "face" || kind == "pill" || kind == "pillA") mpaint("pill", x, y, w, h);
@@ -485,7 +515,8 @@ namespace banana
 		Measures m;
 		if (rnds::themeFiles.panels != "material" || !shift.lay || shift.u1 <= 0) return m;
 		const float u = shift.u1;
-		m.rowY = (128 + 14) * u; m.rowH = 96 * u; m.rowPitch = 112 * u;
+		// (rows 112 px tall on a 128 pitch: every touch target on the Thor's bottom screen at least 112 x 112, E3)
+		m.rowY = (128 + 14) * u; m.rowH = 112 * u; m.rowPitch = 128 * u;
 		m.gridY = (128 + 14) * u; m.gridH = 320 * u; m.gridW = (604 - 2 * 24 * u) / 3; m.gridPX = m.gridW + 24 * u; m.gridPY = m.gridH + 24 * u;
 		return m;
 	}
@@ -514,10 +545,10 @@ namespace banana
 		SPal p = pal(light);
 		const float left = 18, right = 622;
 		// the icon's tile: raised, or the plate on the picked row
-		const float tile = px(64), tx = left + px(16), ty = y + (h - tile) / 2;
+		const float tile = px(72), tx = left + px(16), ty = y + (h - tile) / 2;
 		mpaint(on ? "iconOn" : "icon", tx, ty, tile, tile);
-		glyph(rowGlyph(it), 32, tx + px(16), ty + px(16), on ? mcol("plateSub") : mcol("iconInk"));
-		const float lx = tx + tile + px(24), z = px(textLarge ? 40 : 34), tyText = y + (h - z * 1.2f) / 2;	// (Text size Large: stream A)
+		glyph(rowGlyph(it), 32, tx + px(20), ty + px(20), on ? mcol("plateSub") : mcol("iconInk"));
+		const float lx = tx + tile + px(24), z = px(34), tyText = y + (h - z * 1.2f) / 2;
 		const Color ink2 = mcol("ink2");
 		float vright = right - px(24);
 		float vleft = vright;
@@ -566,6 +597,50 @@ namespace banana
 		}
 		textFit(it.label, true, z / 0.92f, lx, tyText, vleft - px(24) - lx, p.ink, on);
 	}
+
+	// the top screen's board (the screen layout, beside the help): the group's rows with what each is set to, the
+	// picked one on a raised surface with the accent's bar, a window of eleven round it in a longer group
+	void Settings::groupBoard(int gb, int ge)
+	{
+		const int n = ge - gb;
+		if (n <= 1) return;
+		struct Still { StageShift& s; float was; ~Still() { s.bodyDy = was; } } still{ shift, shift.bodyDy };	// (its place is the screen's)
+		shift.bodyDy = 0;
+		const float x = HELP_X + px(900), y0 = px(232), w = px(700), rowH = px(72), z = px(34);
+		const int vis = std::min(n, 9);
+		const int first = std::max(gb, std::min(sel - vis / 2, ge - vis));
+		mpaint("card", x - px(28), y0 - px(28), w + px(56), vis * rowH + px(56));
+		for (int i = first; i < first + vis; i++)
+		{
+			const Item& it = items[i];
+			const float y = y0 + (i - first) * rowH;
+			const bool on = i == sel;
+			if (on)
+			{
+				mpaint("raised", x - px(12), y + px(2), w + px(24), rowH - px(4));
+				mpaint("thumb", x - px(12), y + px(12), px(6), rowH - px(24));
+			}
+			std::string v;
+			if ((it.kind == Item::CHOICE || it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME) && it.at >= 0 && it.at < (int)it.names.size()) v = it.names[it.at];
+			else if (it.kind == Item::PAGE) v = "\xe2\x80\xba";	// (a page: ›)
+			const float ty = y + (rowH - z * 1.22f) / 2;
+			const float vw = v.empty() ? 0 : std::min(px(300), textWith(v, IM, "|im", z, 0, 0, mcol("ink"), false, 0, true));
+			// (the name up to the value, cut with ... when long; the value as the row has it)
+			std::string label = it.label;
+			const float room = w - vw - px(32);
+			while (label.size() > 4 && textWith(label, IR, "|ir", z, 0, 0, mcol("ink2"), false, 0, true) > room)
+			{
+				size_t cut = label.size() - 1;
+				while (cut > 0 && ((unsigned char)label[cut] & 0xc0) == 0x80) cut--;
+				label = label.substr(0, cut);
+				while (!label.empty() && label.back() == ' ') label.pop_back();
+			}
+			if (label != it.label) label += "...";
+			textWith(label, IR, "|ir", z, x, ty, on ? mcol("ink") : mcol("ink2"));
+			if (!v.empty()) textWith(v, IM, "|im", z, x + w - vw, ty, on ? mcol("ink") : mcol("dim"));
+		}
+	}
+
 
 	// the top screen under the help: the Theme row's palette as six swatches, the Accent colour row's choices as round
 	// caps, the one in use ringed

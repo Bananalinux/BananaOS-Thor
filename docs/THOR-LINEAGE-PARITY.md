@@ -153,8 +153,10 @@ hand.
 
 ## The Home button (THOR-OS.md "The Home button")
 
-Linux: a press freezes the game (cgroup freezer) and shows the menu on both screens; again, the same frame. Held 3 s:
-the quick menu on the bottom screen over the running game.
+Linux (`ui/src/main.cpp`, `HomeTap`): a tap brings the quick menu up on the bottom screen over the running game; held
+2 s, the game is frozen (cgroup freezer) and the menu shown on both screens; a tap then goes back to the same frame.
+The Android route below was written for the earlier mapping (tap: the menu; held 3 s: the quick menu) and still uses
+it in `banana-hwd`'s events.
 
 | Part | Android route | State |
 |---|---|---|

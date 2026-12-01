@@ -65,6 +65,13 @@
 - [ ] EmulationStation as an alternative frontend
 - [x] Charging while switched off on the RG DS Plus (#34): it did charge; the gauge missed it until 0.5.0
 - [ ] Golden Sun: Dark Dawn's opening flyover at full speed in BananaDS
+- [ ] Updates on trial with an automatic rollback (banana-slot, `usr/libexec/banana/slot`): written and tested on the
+      host for both boards. Open: a good and a bad update on the units, and for a kernel that never reaches rcS a
+      boot counter in U-Boot (RG DS) and OpenABL's answer on the Thor (`docs/review/16-banana-slot.md`)
+- [ ] banana-netd, the event-driven Wi-Fi daemon, on the RG DS images once tested on them (selected only in the
+      Thor's defconfig for now; `docs/review/17-banana-netd.md`)
+- [ ] The AYN Thor: `docs/THOR-PORT.md`'s milestones M0 to M5, with the new daemons' checklists (banana-wl,
+      banana-thermald, banana-netd, banana-slot, the GPU stack, the PC game memory mode: `docs/review/README.md`)
 - [ ] Files' servers (banana-fetch): games from a NAS or a computer over SMB 2/3, SFTP and FTP/FTPS, into a folder
       guessed or chosen on either card, archives unpacked (zip, 7z, RAR); built and tested on the host
       (`ui/tests/fetch-test.sh`, the pages headless, real servers in Docker). Open: the units (Windows 11, Samba and

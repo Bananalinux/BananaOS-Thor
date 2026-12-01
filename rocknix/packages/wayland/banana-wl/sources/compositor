@@ -1,0 +1,90 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The session's compositor on ROCKNIX: sway.service's ExecStart (its drop-in, sway.service.d/banana-wl.conf), which
+# runs banana-wl --session (system/banana-wl: BananaOS's compositor, docs/review/14-rocknix-compositor.md) or ROCKNIX's
+# own sway, by ROCKNIX's setting banana.compositor:
+#   banana-wl   banana-wl, on the AYN Thor (board thor) with BananaOS's menu as the frontend
+#   sway        (or unset, for now: banana-wl isn't tested on the Thor yet) sway.sh, exactly as ROCKNIX starts it
+# sway also when the frontend is EmulationStation (banana.frontend = 0), when banana-wl isn't installed, on another
+# handheld, and after banana-wl failed 3 times this boot (/run/banana/compositor-fails; a stop that was asked for,
+# Steam's systemctl stop sway, isn't a failure). The unit stays sway.service: Steam's stop and start, essway's and
+# bananasway's Requires=, UI_SERVICE and the grep sway in ROCKNIX's scripts all keep working.
+#   compositor           the unit's start (execs the compositor chosen, written to /run/banana/compositor)
+#   compositor wait      bananasway's ExecStartPre: until the Wayland socket is there (banana-wl: and answers), 10 s at most
+#   compositor stopped   the unit's ExecStopPost: a failure of banana-wl counted (systemd's SERVICE_RESULT)
+# banana-wl's options: the panels as ROCKNIX's sway config has them (111-sway-init: WLR_CON and its turn, the second
+# output from SDL_VIDEO_DISPLAY_PRIORITY, turned 90; the touchscreens' names; InputPlumber's keyboard on a seat of its
+# own there, left out here); the hardware profile's HW_WL_ROTATE, HW_WL_TOUCH_TOP, HW_WL_TOUCH_BOTTOM and
+# HW_WL_IGNORE_INPUT (/run/banana/hw.conf) instead, where it has them. ROCKNIX's sway clients find it where they found
+# sway: WAYLAND_DISPLAY=wayland-1 and SWAYSOCK (its sway-IPC bridge, for ROCKNIX's scripts that call swaymsg).
+# (BANANA_RUN, BANANA_WL_BIN, BANANA_SWAY_START, BANANA_FUNCTIONS, BANANA_WL_LOG: other places, and BANANA_WL_ARGS more
+# options, for the host test: rocknix/tests/banana-wl-session.sh)
+R=${BANANA_RUN:-/run/banana}
+. "${BANANA_FUNCTIONS:-/etc/profile.d/001-functions}" 2>/dev/null
+type get_setting >/dev/null 2>&1 || get_setting() { :; }
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/var/run/0-runtime-dir}
+SOCK=${SWAYSOCK:-$XDG_RUNTIME_DIR/sway-ipc.0.sock}
+WL=${BANANA_WL_BIN:-}
+if [ -z "$WL" ]; then
+  # (the image's; the sideload's beside this script, outside its overlay)
+  for WL in /usr/bin/banana-wl "$(dirname "$0")/banana-wl"; do [ -x "$WL" ] && break; done
+fi
+log() { logger -t banana-compositor "$*" 2>/dev/null; echo "banana-compositor: $*" >&2; }
+
+case "$1" in
+wait)
+  i=0
+  while [ $i -lt 100 ]; do
+    if [ -S "$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-1}" ]; then
+      [ "$(cat "$R/compositor" 2>/dev/null)" != banana-wl ] && exit 0
+      "$WL" ctl ping >/dev/null 2>&1 && exit 0
+    fi
+    sleep 0.1; i=$((i + 1))
+  done
+  exit 0 ;;
+stopped)
+  [ "$(cat "$R/compositor" 2>/dev/null)" = banana-wl ] || exit 0
+  case "${SERVICE_RESULT:-success}" in success) exit 0 ;; esac
+  n=$(( $(cat "$R/compositor-fails" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$R/compositor-fails"
+  log "banana-wl ended: ${SERVICE_RESULT} (${EXIT_CODE:-?} ${EXIT_STATUS:-?}), failure $n of 3"
+  exit 0 ;;
+esac
+
+mkdir -p "$R"
+[ -f "$R/board" ] || { [ -x /usr/libexec/banana/rocknix-device ] && /usr/libexec/banana/rocknix-device >/dev/null 2>&1; }
+c=$(get_setting banana.compositor 2>/dev/null)
+why=
+if [ "$c" != banana-wl ]; then c=sway
+elif [ "$(get_setting banana.frontend 2>/dev/null)" = 0 ]; then c=sway; why="EmulationStation is the frontend"
+elif [ ! -x "$WL" ]; then c=sway; why="banana-wl isn't installed"
+elif [ "$(cat "$R/board" 2>/dev/null)" != thor ]; then c=sway; why="not the AYN Thor ($(cat "$R/board" 2>/dev/null))"
+elif [ "$(cat "$R/compositor-fails" 2>/dev/null || echo 0)" -ge 3 ]; then c=sway; why="banana-wl failed 3 times this boot"
+fi
+[ -n "$why" ] && log "sway: $why"
+echo "$c" > "$R/compositor"
+[ "$c" = banana-wl ] || exec "${BANANA_SWAY_START:-/usr/bin/sway.sh}"
+
+# ---- banana-wl ----
+hw() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" "$R/hw.conf" 2>/dev/null | tail -n 1; }
+top=${WLR_CON:-DSI-2}
+second=${SDL_VIDEO_DISPLAY_PRIORITY#*,}
+[ "$second" = "${SDL_VIDEO_DISPLAY_PRIORITY}" ] && second=
+rot=$(hw HW_WL_ROTATE)
+rtop=${rot%%,*}; rbottom=${rot#*,}
+[ -n "$rot" ] || { rtop=${WLR_CON_TRANSFORM:-0}; rbottom=90; }
+[ "$rbottom" = "$rot" ] && rbottom=90
+ttop=$(hw HW_WL_TOUCH_TOP); tbottom=$(hw HW_WL_TOUCH_BOTTOM); ignore=$(hw HW_WL_IGNORE_INPUT)
+set -- --session --socket wayland-1 --sway-ipc "$SOCK" --top "$top" ${second:+--bottom "$second"} \
+  --rotate-top "${rtop:-0}" --rotate-bottom "${rbottom:-90}" \
+  --touch-top "${ttop:-0:0:top_touchscreen}" --touch-bottom "${tbottom:-0:0:bottom_touchscreen}" \
+  --ignore-input "${ignore:-4660:22136:InputPlumber_Keyboard}" --log "${BANANA_WL_LOG:-/var/log/banana-wl.log}" \
+  ${BANANA_WL_ARGS}
+# (ROCKNIX's system.display_mode, a refresh rate for the top panel: set once the outputs are up)
+mode=$(get_setting system.display_mode 2>/dev/null | tr -cd '0-9.')
+[ -n "$mode" ] && set -- "$@" -- /bin/sh -c "m=\$('$WL' ctl outputs | sed -n 's/^output .* role=top .* mode=\([0-9]*x[0-9]*\)@.*/\1/p'); [ -n \"\$m\" ] && '$WL' ctl mode top \"\$m@${mode%.*}\""
+# (as sway.sh: a session bus for the clients, and a start with no input device yet)
+[ -S "$XDG_RUNTIME_DIR/bus" ] || { command -v dbus-daemon >/dev/null && dbus-daemon --session --address="unix:path=$XDG_RUNTIME_DIR/bus" & }
+export WLR_LIBINPUT_NO_DEVICES=1 WAYLAND_DISPLAY=wayland-1 SWAYSOCK="$SOCK"
+log "banana-wl $*"
+exec "$WL" "$@"

@@ -1,0 +1,65 @@
+From 44d0250b65e8bc2596f83958ad3ba7dec974a869 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:52:45 +0000
+Subject: [PATCH] BR-05: CI checks the Thor kernel: patches, fragments, device
+ tree
+
+CI checked the Thor's Buildroot defconfig but never its kernel: a ROCKNIX
+sync whose patches stop applying, a fragment line olddefconfig drops, or
+a device tree that doesn't compile was found only in a full image build.
+
+New step in the checks job, verify-06.md's corrected version: the
+kernel.org tarball checked against board/thor/ROCKNIX's linux_sha256,
+ROCKNIX's then Banana's patches in LC_ALL=C order (make's $(sort)), the
+two fragments merged and every Thor-fragment line checked in .config
+after olddefconfig, the device trees copied with external.mk's
+dts-patches loop mirrored, and qcs8550-ayn-thor.dtb compiled, all with
+the GCC cross compiler the Packages step already installs (Buildroot
+builds the kernel with GCC), plus flex, bison and bc.
+
+Tested: the step's run block taken from the YAML and run here with the
+same tarball (sha256 checked) and aarch64-linux-gnu-gcc: rc 0 in 22 s,
+qcs8550-ayn-thor.dtb 144500 bytes. The "not kept" loop fails (rc 1) on a
+fragment with a line olddefconfig drops. The YAML parses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .github/workflows/ci.yml | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 49d4a3d..93c59ab 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -88,6 +88,27 @@ jobs:
+               *) sh -n "$f" || { echo "parse error: $f"; exit 1; } ;;
+             esac
+           done
++      - name: The AYN Thor's kernel (ROCKNIX's patches and Banana's apply, the fragments hold, the device tree compiles)
++        run: |
++          sudo apt-get install -y flex bison bc
++          v=$(sed -n 's/^linux=//p' buildroot/board/thor/ROCKNIX); s=$(sed -n 's/^linux_sha256=//p' buildroot/board/thor/ROCKNIX)
++          curl -fsSLo /tmp/k.tar.xz https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$v.tar.xz
++          echo "$s  /tmp/k.tar.xz" | sha256sum -c
++          mkdir /tmp/k && tar -xJf /tmp/k.tar.xz -C /tmp/k --strip-components=1 && cd /tmp/k
++          B=$GITHUB_WORKSPACE/buildroot/board
++          for p in $(ls $B/thor/linux-patches/*.patch | LC_ALL=C sort) $(ls $B/thor/linux-patches-banana/*.patch | LC_ALL=C sort); do
++            patch -p1 -N --no-backup-if-mismatch -s < $p > /dev/null || { echo "FAILED $p"; exit 1; }; done
++          K="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
++          cp $B/thor/linux-rocknix.config .config
++          ARCH=arm64 scripts/kconfig/merge_config.sh -m .config $B/rgds/linux-banana.fragment $B/thor/linux-thor.fragment
++          make $K olddefconfig
++          grep -hE '^CONFIG_|^# CONFIG_.* is not set' $B/thor/linux-thor.fragment | while IFS= read -r l; do
++            grep -qxF "$l" .config || { echo "not kept: $l"; exit 1; }; done
++          cp $B/thor/dts/* arch/arm64/boot/dts/qcom/
++          for p in $(ls $B/thor/dts-patches/*.patch 2>/dev/null | LC_ALL=C sort); do
++            patch -p1 -N -d arch/arm64/boot/dts/qcom < $p || exit 1; done
++          echo 'dtb-$(CONFIG_ARCH_QCOM) += qcs8550-ayn-thor.dtb' >> arch/arm64/boot/dts/qcom/Makefile
++          make $K qcom/qcs8550-ayn-thor.dtb
+       - name: Buildroot defconfigs keep every option
+         run: |
+           git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot /tmp/br
+-- 
+2.43.0
+

@@ -13,6 +13,11 @@ on:
         type: boolean
         default: false
 
+# a new push cancels the branch's older runs (78 stale runs had queued up on one branch: docs/review README 43b)
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}   # (a dispatched image build is not cancelled by a push)
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -64,7 +69,7 @@ jobs:
           sh android/launcher/tests/run.sh
           sh android/system/hwd/tests/hwd-test.sh
       - name: Shell scripts parse
-        run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env && sh system/tests/shell-parse-test.sh
+        run: sh tools/shell-parse.sh system/rootfs/etc/init.d/* system/rootfs/usr/bin/* system/rootfs/usr/libexec/banana/* system/rootfs/usr/libexec/banana/game.d/[0-9]* system/rootfs/etc/banana/sleep.d/* buildroot/board/rgds/*.sh buildroot/board/thor/*.sh tools/*.sh system/rootfs/usr/libexec/banana/hw-env rocknix/sideload/banana-ns rocknix/sideload/099-banana rocknix/sideload/banana-kit-apply rocknix/packages/ui/banana-frontend/sources/rocknix-device rocknix/packages/ui/banana-frontend/sources/rocknix-frontend rocknix/packages/ui/banana-frontend/sources/start_banana.sh && sh system/tests/shell-parse-test.sh
       - name: Buildroot defconfigs keep every option
         run: |
           git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot /tmp/br

@@ -20,6 +20,9 @@
 #                                                   System > Updates > Update, from banana/updates on the card): a
 #                                                   manifest (version, sha256) and payload.tar.gz (root/, kit/). The
 #                                                   version: SIDELOAD_VERSION, default VERSION-sideload.<UTC time>
+#   BANANA_COMPOSITOR=banana-wl BANANA_WL_BIN=<banana-wl built by a ROCKNIX build> tools/rocknix-sideload.sh install ...
+#                                                   also banana-wl and the chooser in sway.service, for ROCKNIX's setting
+#                                                   banana.compositor (sway stays the default; docs/review/14)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$HERE/rocknix/packages/ui/banana-frontend
@@ -182,6 +185,16 @@ stage() {
     else
         echo "no Artemis bundle (ARTEMIS_BUNDLE=$ARTEMIS_BUNDLE, aarch64): staged without it" >&2
     fi
+    # banana-wl, only when asked for, and only one a ROCKNIX build made against its own patched wlroots (a Buildroot
+    # one has another struct wlr_output_state: it would corrupt memory there): beside banana-ns, outside the overlay
+    if [ "${BANANA_COMPOSITOR:-sway}" = banana-wl ]; then
+        local wl=${BANANA_WL_BIN:?BANANA_WL_BIN=<banana-wl from a ROCKNIX build>} w=$HERE/rocknix/packages/wayland/banana-wl
+        file "$wl" | grep -q 'ARM aarch64' || { echo "$wl isn't an aarch64 build"; exit 1; }
+        grep -aq "built against ROCKNIX's wlroots" "$wl" || { echo "$wl wasn't built against ROCKNIX's wlroots: not copied"; exit 1; }
+        cp "$wl" "$w/sources/compositor" "$R/../kit/"
+        cp "$w/system.d/sway.service.d/banana-wl.conf" "$R/../kit/sway-banana-wl.conf"
+        cp "$w/system.d/bananasway.service.d/banana-wl.conf" "$R/../kit/bananasway-banana-wl.conf"
+    fi
 }
 
 # package <out.tar> [<staged dir>]: the staged root/ and kit/ (stage's, or one given) as payload.tar.gz, beside a
@@ -261,7 +274,8 @@ C=/storage/.config
     sh /storage/.banana/root/usr/libexec/banana/usb-debug mode disabled || true
 systemctl stop bananasway.service 2>/dev/null || true
 rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/bananasway.service \
-      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf
+      \$C/system.d/banana-root.service \$C/system.d/rocknix.target.wants/banana-root.service \$C/system.d/essway.service.d/banana.conf \
+      \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf
 rm -f \$C/system.d/banana-bootsplash.service \$C/system.d/sysinit.target.wants/banana-bootsplash.service
 # the panel guard, Steam nested (its bind mount over ROCKNIX's script first), the sway-touch mask
 systemctl stop panel-guard.service banana-steam-nested.service 2>/dev/null || true

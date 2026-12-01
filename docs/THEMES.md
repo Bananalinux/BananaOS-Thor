@@ -129,6 +129,7 @@ menu are drawn by the engine, not from `screens`. A theme still decides how they
 | `left` | the top screen's text column's left edge, in units from the screen's own left edge (on the Thor's 16:9 top, where the 4:3 canvas would leave it in the middle) |
 | `icons` | the top screen's pixel icons: `"tile"` on a lit tile as the home screen's system, `"none"` left out |
 | `pick` | `"outline"`: the picked row stays the surface with an edge and a glow in the accent, its text the ink (default: filled with the accent) |
+| `ringWidth`, `ringGap` | the material look's focus ring on the picked row, in px of a 1080-line screen: its width (default 4), and the clear space between the row and it (default 0: the ring inside the row's edge). With a gap the ring is drawn outside the row, its corners the row's + gap + width, on rows of 100 px and taller (a screen layout's list, whose rows are 16 px apart); a tighter list keeps it inside. Peel: 6 and 8, the Banana UX System's ring |
 | `hints` | `"pill"`: the B / A hints as pills with a round key, A's edge and label in the accent |
 | `header` | `"rule"`: a page's title over a hairline instead of in a box |
 | `bodyFont` | the help texts' font: `inter`, `inter-medium`, `inter-semibold` or a `.ttf` beside the theme (default: `fonts.regular`) |
@@ -159,7 +160,8 @@ entries (all optional; Thor OLED's are the defaults):
 | `iconTop` `iconLow` `iconInk` | a row's icon tile and its icon (default `raised2`, `ink2`) |
 | `plateTop` `plateMid` `plateLow` `plateInk` `plateLit` `plateLip` | the plate: by default the accent mixed in OKLab with white (18 %) and black (14 %), its text the accent at 12 %; a theme with a fixed plate (a white key cap) gives them |
 | `stateTop` `stateMid` `stateLow` `stateInk` | what says "on" (a switch, a bar's fill, the main hint's key): the plate unless given |
-| `ring` | the focus ring, chevrons, scrub thumb and accent dot (default: the accent) |
+| `focus` | the focus ring, chevrons, scrub thumb and accent dot (default: `ring`, its old name, else the accent; leave both out for a ring that follows Settings > Accent colour) |
+| `warn` `info` | a warning's colour (the title and sign of the system's warning notices: a rolled-back update, a game short of memory; default `#ffb020`) and neutral information's (`#5ab8ff`); layout themes read them as `palette.warn`, `palette.info` |
 | `keyTop` `keyLow` `keyInk` `keyLip` `keyLit` | a hint's key: gradient, letter, the lip inside its bottom, a line along its top |
 | `keyA` `keyB` `keyX` `keyY` (+ `keyAInk` ...) | a face button's own colour (it wins over the main action's plate); with them the Theme row's page shows a key to the four beside its swatches |
 | `danger` `dangerTop` `dangerLow` `dangerText` `dangerInk` | Quit: its text, and its tile when pressed |
@@ -212,18 +214,22 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `clock`, `date`, `day` | `"13:01"` / `"01:01 PM"` (Settings' clock), `"10/02"`, `"Thu"` |
 | `monthDay`, `month` | the date's parts, for a theme that writes it its own way: `12`, `"Nov"` (`"{day} {monthDay} {month}"`) |
 | `battery`, `charging`, `batteryMode` | percent (-1 unknown), 1 on the charger, `"icon"` / `"text"` (Settings) |
-| `online`, `motion`, `brand` | Wi-Fi up, Settings' motion, `"Alpha 0.4.1"` |
+| `online`, `motion`, `brand` | Wi-Fi up, Settings' Motion (1 Full, 0 Reduced: hold still, no easing), `"Alpha 0.4.1"` |
+| `textScale` | Settings' Text size: 1 (Standard) or 1.15 (Large); multiply the type by it (Peel: `"tp": "=H / 1080 * textScale"`) |
 | `paused` | the title of the game stopped behind the menu (a handheld with a Home button, pressed in a game), `""` when there is none |
 | `accent`, `accent.light/.dark/.band/.low` | the accent colours (Settings' accent, or the theme's) |
 | `palette.<name>` | a colour of the palette (`palette.ink`, ...) |
 | `cursor`, `count`, `scroll` | the selection's index and the count in the current list (systems at home, games in a library); `scroll` is the selection's eased position, a fraction while it moves |
 | `moved`, `entered`, `dir` | ms since the selection last moved, ms since the view changed, the last move's direction (1 / -1) |
+| `idle`, `idle.progress` | ms since the last input of any kind, and 0..1 through the idle fade (0 before `behavior.idleMs`, 20000; 1 after `idleFadeMs` more, 2000). A theme reading either gets a frame at `idleMs` and the fade's frames at `fps`, nothing else (burn-in: Peel's dim). `behavior.idleDim` (one number or `[top, bottom]`) dims Settings and the quick menu over the same fade |
 | `launch.progress`, `launch.t` | 0..1 and ms through the launch view |
 | `launchFx` | 1 when the game launch animation follows the launch (the theme's `launchFxMs`, the setting on) |
 | `empty`, `empty.title`, `empty.hint` | a library with no games, and what to say about it |
 | `systems.count`, `games.count` | |
 | `sys.*` | the selected system: `id name maker color icon games played time fav app hasResume resumeTitle resumeEyebrow resumeWhen resumeArt resumeBox resumeCart resumeLabel recent1Art recent2Art index`, and the theme's own `systems` words (`sys.short`) |
-| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName box3d boxShape region` |
+| `game.*` | the selected game (library and launch): `title sub plays last time art box cart label icon rom romIcon achA achB achLabel achProgress fav index systemId systemName box3d boxShape region desc logo logoAspect kind group dlProgress`; `shot` and `video` its screenshot and video snap (`""` when it has none), `artAspect` its cover's width / height (0 unknown); `raState` (`"ok"`, `"none"`, `"working"`, `""`), `raEarned raTotal raPoints raPointsEarned raBadges`, `raBadge<n>` / `raBadge<n>Earned` its RetroAchievements; `desc` its description (plain text, up to 400 characters), `logo` its marquee / wheel art (`""` when none) and `logoAspect` that art's width / height (E16); `kind` `game` / `app` / `system` and `group` the tabs home's row (`continue`, `recent`, `favorites`) (E6); `dlProgress` 0..1 while a PC game downloads, -1 otherwise (E5) |
+| `tabs` | 1 while the AYN Thor's tabs home is on (`"home": "tabs"`) |
+| `videoShowing`, `saverTime` | 1 while a `video` element's frames are up; ms since the screensaver came on (`screens.saver`) |
 | `item.*`, `i`, `n`, `sel`, `rel`, `pos`, `first`, `last`, `ix`, `iy` | inside a list item: its own system's or game's fields (as above; `key label` for hints), its index, the count, whether it is selected, its distance from the selection (`rel` whole, `pos` eased), and where the list put it |
 | your `vars`, a component's `with` | |
 
@@ -242,7 +248,9 @@ ready-made 3D render, is there; `""` for a system with no case known, where a th
 
 ## Elements
 
-An element is an object with a `type`: `rect`, `text`, `image`, `box3d`, `group` or `list`. Without a `type`, it is a group if
+An element is an object with a `type`: `rect`, `text`, `image`, `box3d`, `group`, `list` or `video` (a silent, looping clip
+cut to cover its box, played once `src` has stayed the same for `delay` ms, 700 by default; one at a time, and only on
+builds with video: elsewhere it draws nothing and what is under it shows). Without a `type`, it is a group if
 it has `children`, text if it has `text`, an image if it has `src`, a list if it has `source`, and a rect otherwise.
 An array of elements is a group of them.
 
@@ -349,7 +357,9 @@ selects it, and tapping the selected one again opens it.
 ## Buttons
 
 `input.<view>.<button>` (`home` and `library`; buttons `left right up down a b x y l r`) is one of: `prev`, `next`
-(`prev:5` moves 5: a grid's rows), `first`, `last`, `open` (home: the system, or starts an app; library: the game),
+(`prev:5` moves 5), `row-`, `row+` (a row up or down the list the cursor is on, in the same column: as many items as
+its grid's `columns`, 1 for any other list; `row+:3` three rows; past the first or last row it stops on that row),
+`first`, `last`, `open` (home: the system, or starts an app; library: the game),
 `back`, `fav`, `resume` (home: the system's last game), `prevSystem`, `nextSystem`, `none`. START (Settings) and
 SELECT (search) stay Banana's. The defaults are the Carts theme's: home left/right/up/down/L/R move, A opens, X
 resumes, Y stars; library left/right move, up/down move 10, L/R change system, A plays, B goes back, Y stars.

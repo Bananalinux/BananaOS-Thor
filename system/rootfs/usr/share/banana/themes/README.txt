@@ -74,6 +74,8 @@ Other           meterBg (the battery and progress meters), brandBg (behind the l
                 on-screen keyboard's keys and letters), blackish, shade35, shade40, shade45 (shadows)
 Settings        onPick (text on the selected row), onPickAccent (accented text on it), and the ones above that
                 Settings uses too: ink, muted, line, edge, screen*, ditherA/B, panel*, bubble*, slotOn, kbd*
+Meaning         ok (good news), warn (a warning's notice: an update rolled back, a game short of memory), info
+                (neutral news), focus (the focus ring of a theme with "panels": "material"; the accent when unset)
 
 Layout themes
 -------------

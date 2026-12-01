@@ -1,0 +1,886 @@
+From c5775ace2d6193da18c64f5f722c4df93bc146fe Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 1 Dec 2026 00:16:54 +0000
+Subject: [PATCH] CORE-01: banana-ui under a compositor sleeps when idle
+
+The SDL display (BANANA_DISPLAY=sdl, the Thor's ROCKNIX image) woke 21 times a
+second (a 50 ms timerfd pump), asked sway for its whole tree every 3 s and drew
+both screens in full every 3 s, for good.
+
+- No fixed pump: Display::pollFds() gives the main loop (and the game panel's
+  loop) SDL's own Wayland fd, a private Wayland connection that tracks the
+  outputs (wl_output v4 + xdg-output, libwayland-client dlopen()ed: no new
+  build dependency) and, under sway, a persistent IPC subscription to
+  output/workspace/window events. The timerfd only paces pending presents;
+  a 1 s pump remains only without a Wayland fd (X11) or during recovery.
+- Recovery (verify-01's corrected fix): the 3-quiet-seconds re-commit (same
+  pixels, no render) and sway's window check run for 15 s after the menu's
+  own hand-overs (open, borrow, give back, sheet) and after any compositor
+  event (an output came, went or changed, a sway event, an SDL display or
+  window event). Without any event source it keeps running as before.
+  A window the check moves is drawn whole. Under banana-wl the check is
+  skipped (it re-places windows itself).
+- Output names come from xdg-output; sway's GET_OUTPUTS is the fallback, and
+  there only active outputs match (verify-01's side finding).
+
+Idle, 10 s under headless sway: 746 -> 2 main-thread wakeups, 399 -> 10
+polls, 4 -> 0 sway IPC connects, 214 -> 0.8 ms CPU. Same under banana-wl.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ ui/src/kms.h       |  24 ++
+ ui/src/kms_sdl.cpp | 585 +++++++++++++++++++++++++++++++++++++++------
+ ui/src/main.cpp    |  37 ++-
+ 3 files changed, 556 insertions(+), 90 deletions(-)
+
+diff --git a/ui/src/kms.h b/ui/src/kms.h
+index c0017ae..b70205f 100644
+--- a/ui/src/kms.h
++++ b/ui/src/kms.h
+@@ -46,6 +46,19 @@ namespace banana
+ 		int panelWidth(int s) const { return p[s].fit.panelW() ? p[s].fit.panelW() : W; }
+ 		int panelHeight(int s) const { return p[s].fit.panelH() ? p[s].fit.panelH() : H; }
+ 		int pollFd() const { return fd; }
++		// every fd the menu's loop sleeps on for the display, pollFd() first; handleEvents() when any is readable. Under a
++		// compositor (kms_sdl.cpp) also SDL's own Wayland connection (the windows' events: a ping, an exposure, a resize),
++		// the outputs' (wl_output and xdg-output, on a connection of the menu's own) and sway's events (a subscription):
++		// an idle menu sleeps until one of them says something, with no timer running
++		int pollFds(int out[4]) const
++		{
++			int n = 0;
++			if (fd >= 0) out[n++] = fd;
++			if (sdl)
++				for (int f : { sdlWlFd, sdlOutsFd, swayEvents })
++					if (f >= 0) out[n++] = f;
++			return n;
++		}
+ 		bool flipPending() const { return pending > 0; }
+ 		bool masterAtOpen = false;	// the master was had at open() (else another program still held it after the wait)
+ 		int failedFlips = 0, failedSets = 0;	// page flips refused, and of those not put up by a modeset either (no master)
+@@ -126,6 +139,17 @@ namespace banana
+ 		// the menu draws at the output's rate as on the panels, not as fast as it can; sdlPeriod from the top output's mode)
+ 		int64_t sdlDue = 0, sdlPeriod = 16666667;
+ 		void sdlArm(int64_t at);
++		// (what wakes an idle menu under a compositor: SDL's Wayland fd, the outputs' connection (kms_sdl.cpp's WlOutputs)
++		// and sway's events (its IPC's subscription, sway only); the 1 s pump only when one of them is missing or for a
++		// while after something changed. sdlComp: 1 sway, 2 banana-wl (its sway-IPC bridge), 0 neither)
++		int sdlWlFd = -1, sdlOutsFd = -1, swayEvents = -1, sdlComp = 0, sdlIdleArmed = -1;
++		void* sdlOuts = nullptr;
++		// (the recovery after the compositor's word, or the menu's own hand-overs: until then, every 3 s, the windows'
++		// pixels committed again and, under sway, each window put back on its output)
++		int64_t sdlRecoverUntil = 0, sdlCheckedAt = 0;
++		void sdlRecover(const char* why);
++		void sdlIdle();
++		void sdlWindowCheck();
+ 		bool openSdl(const std::string& top, std::string& err);
+ 		void closeSdl();
+ 		bool presentSdl(const uint32_t* const screens[2], const Damage dmg[2]);
+diff --git a/ui/src/kms_sdl.cpp b/ui/src/kms_sdl.cpp
+index 96f96f3..41e390b 100644
+--- a/ui/src/kms_sdl.cpp
++++ b/ui/src/kms_sdl.cpp
+@@ -15,11 +15,18 @@
+ #include "kms.h"
+ #include "json.h"
+ #include <SDL2/SDL.h>
++#include <SDL2/SDL_syswm.h>
++#include <algorithm>
++#include <cerrno>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <dlfcn.h>
+ #include <fcntl.h>
+ #include <glob.h>
++#include <memory>
++#include <poll.h>
++#include <type_traits>
+ #include <sys/socket.h>
+ #include <sys/timerfd.h>
+ #include <sys/un.h>
+@@ -45,20 +52,267 @@ namespace banana
+ 		return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+ 	}
+ 
+-	// the loop's wake-up: at a time (a pending present's refresh), else SDL's events pumped every 50 ms
++	// the loop's wake-up for a pending present: at its refresh's time, once (sdlIdle sets what an idle menu needs after)
+ 	void Display::sdlArm(int64_t at)
+ 	{
+-		if (sdlTimer < 0) return;
++		if (sdlTimer < 0 || at <= 0) return;
+ 		itimerspec its = {};
+-		its.it_interval.tv_nsec = 50 * 1000000L;
+-		if (at > 0) { its.it_value.tv_sec = at / 1000000000; its.it_value.tv_nsec = at % 1000000000; }
+-		else { const int64_t n = monoNs() + its.it_interval.tv_nsec; its.it_value.tv_sec = n / 1000000000; its.it_value.tv_nsec = n % 1000000000; }
++		its.it_value.tv_sec = at / 1000000000; its.it_value.tv_nsec = at % 1000000000;
+ 		timerfd_settime(sdlTimer, TFD_TIMER_ABSTIME, &its, nullptr);
++		sdlIdleArmed = -1;
+ 	}
+ 
++	// the idle menu's wake-up (CORE-01): none when the compositor's every word wakes the loop by itself (SDL's Wayland fd
++	// for the windows' events, and the outputs' connection or sway's events for the recovery); else, and while the
++	// recovery runs, SDL pumped and the recovery looked at once a second. It was a 50 ms pump, always: the menu woke
++	// 21 times a second for nothing
++	void Display::sdlIdle()
++	{
++		if (sdlTimer < 0 || pending) return;
++		const bool events = sdlWlFd >= 0 && (sdlOutsFd >= 0 || swayEvents >= 0);
++		const int want = !events || monoNs() < sdlRecoverUntil ? 1 : 0;
++		if (want == sdlIdleArmed) return;
++		itimerspec its = {};
++		if (want) { its.it_interval.tv_sec = 1; its.it_value.tv_sec = 1; }
++		timerfd_settime(sdlTimer, 0, &its, nullptr);
++		sdlIdleArmed = want;
++	}
++
++	// ---- the outputs as Wayland tells them (wl_output v4, xdg-output), on a connection of the menu's own ---------------
++	// libwayland-client is opened at run time (SDL's Wayland driver has it loaded already: the same library), so the
++	// build needs no Wayland headers or libraries; xdg-output's two interfaces are written out here as wayland-scanner
++	// writes them. A disabled output has no wl_output: only the active ones are in the table
++	namespace wl
++	{
++		struct Interface;
++		struct Message { const char* name; const char* signature; const Interface** types; };
++		struct Interface { const char* name; int version; int methodCount; const Message* methods; int eventCount; const Message* events; };
++		struct Proxy;
++		struct Api
++		{
++			bool ok = false;
++			Proxy* (*connect)(const char*) = nullptr;
++			void (*disconnect)(Proxy*) = nullptr;
++			int (*getFd)(Proxy*) = nullptr;
++			int (*roundtrip)(Proxy*) = nullptr;
++			int (*dispatchPending)(Proxy*) = nullptr;
++			int (*prepareRead)(Proxy*) = nullptr;
++			int (*readEvents)(Proxy*) = nullptr;
++			void (*cancelRead)(Proxy*) = nullptr;
++			int (*flush)(Proxy*) = nullptr;
++			Proxy* (*marshal)(Proxy*, uint32_t, const Interface*, uint32_t, uint32_t, ...) = nullptr;	// (wl_proxy_marshal_flags: 1.20)
++			int (*addListener)(Proxy*, void (**)(void), void*) = nullptr;
++			void (*destroy)(Proxy*) = nullptr;
++			uint32_t (*version)(Proxy*) = nullptr;
++			const Interface* registryIf = nullptr;
++			const Interface* outputIf = nullptr;
++		};
++		static const uint32_t DESTROY = 1;	// (WL_MARSHAL_FLAG_DESTROY)
++		static const Interface* noTypes[4] = { nullptr, nullptr, nullptr, nullptr };
++		static const Message xdgOutputRequests[] = { { "destroy", "", noTypes } };
++		static const Message xdgOutputEvents[] = { { "logical_position", "ii", noTypes }, { "logical_size", "ii", noTypes },
++			{ "done", "", noTypes }, { "name", "2s", noTypes }, { "description", "2s", noTypes } };
++		static const Interface xdgOutputIf = { "zxdg_output_v1", 3, 1, xdgOutputRequests, 5, xdgOutputEvents };
++		static const Interface* getXdgOutputTypes[2] = { &xdgOutputIf, nullptr };	// (the wl_output's: libwayland's, at run time)
++		static const Message xdgManagerRequests[] = { { "destroy", "", noTypes }, { "get_xdg_output", "no", getXdgOutputTypes } };
++		static const Interface xdgManagerIf = { "zxdg_output_manager_v1", 3, 2, xdgManagerRequests, 0, nullptr };
++		static Api& api()
++		{
++			static Api a;
++			static bool tried = false;
++			if (tried) return a;
++			tried = true;
++			void* h = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
++			if (!h) return a;
++			bool ok = true;
++			auto sym = [&](auto& p, const char* n) { p = (std::remove_reference_t<decltype(p)>)dlsym(h, n); if (!p) ok = false; };
++			sym(a.connect, "wl_display_connect");
++			sym(a.disconnect, "wl_display_disconnect");
++			sym(a.getFd, "wl_display_get_fd");
++			sym(a.roundtrip, "wl_display_roundtrip");
++			sym(a.dispatchPending, "wl_display_dispatch_pending");
++			sym(a.prepareRead, "wl_display_prepare_read");
++			sym(a.readEvents, "wl_display_read_events");
++			sym(a.cancelRead, "wl_display_cancel_read");
++			sym(a.flush, "wl_display_flush");
++			sym(a.marshal, "wl_proxy_marshal_flags");
++			sym(a.addListener, "wl_proxy_add_listener");
++			sym(a.destroy, "wl_proxy_destroy");
++			sym(a.version, "wl_proxy_get_version");
++			sym(a.registryIf, "wl_registry_interface");
++			sym(a.outputIf, "wl_output_interface");
++			if (ok) getXdgOutputTypes[1] = a.outputIf;
++			a.ok = ok;
++			return a;
++		}
++	}
++
++	struct WlOutputs
++	{
++		struct Out { WlOutputs* owner = nullptr; uint32_t global = 0; wl::Proxy* out = nullptr; wl::Proxy* xdg = nullptr; std::string name; int x = 0, y = 0, w = 0, h = 0; bool placed = false; };
++		wl::Proxy* dpy = nullptr;
++		wl::Proxy* reg = nullptr;
++		wl::Proxy* mgr = nullptr;
++		std::vector<std::unique_ptr<Out>> outs;
++		bool changed = false;
++
++		const Out* at(int x, int y) const
++		{
++			for (const auto& o : outs) if (o->placed && !o->name.empty() && o->x == x && o->y == y) return o.get();
++			return nullptr;
++		}
++		const Out* named(const std::string& n) const
++		{
++			for (const auto& o : outs) if (!n.empty() && o->name == n) return o.get();
++			return nullptr;
++		}
++		std::string summary() const
++		{
++			std::string s;
++			for (const auto& o : outs)
++			{
++				char b[96];
++				snprintf(b, sizeof b, "%s%s %dx%d at %d,%d", s.empty() ? "" : ", ", o->name.empty() ? "?" : o->name.c_str(), o->w, o->h, o->x, o->y);
++				s += b;
++			}
++			return s.empty() ? "none" : s;
++		}
++
++		void xdgFor(Out* o)
++		{
++			wl::Api& a = wl::api();
++			if (!mgr || o->xdg) return;
++			o->xdg = a.marshal(mgr, 1, &wl::xdgOutputIf, a.version(mgr), 0, nullptr, o->out);
++			if (o->xdg) a.addListener(o->xdg, (void (**)(void))&xdgListener, o);
++		}
++		void drop(Out* o)
++		{
++			wl::Api& a = wl::api();
++			if (o->xdg) a.marshal(o->xdg, 0, nullptr, a.version(o->xdg), wl::DESTROY);
++			if (o->out) { if (a.version(o->out) >= 3) a.marshal(o->out, 0, nullptr, a.version(o->out), wl::DESTROY); else a.destroy(o->out); }
++			o->xdg = o->out = nullptr;
++		}
++
++		// wl_registry
++		static void global(void* d, wl::Proxy* r, uint32_t name, const char* iface, uint32_t ver)
++		{
++			WlOutputs* w = (WlOutputs*)d;
++			wl::Api& a = wl::api();
++			if (!strcmp(iface, "wl_output"))
++			{
++				const uint32_t v = std::min<uint32_t>(ver, 4);
++				std::unique_ptr<Out> o(new Out);
++				o->owner = w;
++				o->global = name;
++				o->out = a.marshal(r, 0, a.outputIf, v, 0, name, a.outputIf->name, v, nullptr);
++				if (!o->out) return;
++				a.addListener(o->out, (void (**)(void))&outputListener, o.get());
++				w->xdgFor(o.get());
++				w->outs.push_back(std::move(o));
++				w->changed = true;
++			}
++			else if (!strcmp(iface, "zxdg_output_manager_v1") && !w->mgr)
++			{
++				const uint32_t v = std::min<uint32_t>(ver, 3);
++				w->mgr = a.marshal(r, 0, &wl::xdgManagerIf, v, 0, name, wl::xdgManagerIf.name, v, nullptr);
++				for (auto& o : w->outs) w->xdgFor(o.get());
++			}
++		}
++		static void globalRemove(void* d, wl::Proxy*, uint32_t name)
++		{
++			WlOutputs* w = (WlOutputs*)d;
++			for (size_t i = 0; i < w->outs.size(); i++)
++				if (w->outs[i]->global == name) { w->drop(w->outs[i].get()); w->outs.erase(w->outs.begin() + (long)i); w->changed = true; return; }
++		}
++		struct RegistryListener { void (*global)(void*, wl::Proxy*, uint32_t, const char*, uint32_t); void (*remove)(void*, wl::Proxy*, uint32_t); };
++		static const RegistryListener registryListener;
++		// wl_output (the name from v4; the place is xdg-output's: wlroots' wl_output.geometry says 0,0 for every output)
++		static void geometry(void*, wl::Proxy*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
++		static void mode(void* d, wl::Proxy*, uint32_t flags, int32_t w, int32_t h, int32_t)
++		{
++			Out* o = (Out*)d;
++			if ((flags & 1) && !o->placed) { o->w = w; o->h = h; }	// (the current mode: the size until xdg-output says the logical one)
++		}
++		static void done(void* d, wl::Proxy*) { ((Out*)d)->owner->changed = true; }
++		static void scale(void*, wl::Proxy*, int32_t) {}
++		static void name(void* d, wl::Proxy*, const char* n) { if (n) ((Out*)d)->name = n; }
++		static void description(void*, wl::Proxy*, const char*) {}
++		struct OutputListener
++		{
++			void (*geometry)(void*, wl::Proxy*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t);
++			void (*mode)(void*, wl::Proxy*, uint32_t, int32_t, int32_t, int32_t);
++			void (*done)(void*, wl::Proxy*);
++			void (*scale)(void*, wl::Proxy*, int32_t);
++			void (*name)(void*, wl::Proxy*, const char*);
++			void (*description)(void*, wl::Proxy*, const char*);
++		};
++		static const OutputListener outputListener;
++		// zxdg_output_v1
++		static void logicalPosition(void* d, wl::Proxy*, int32_t x, int32_t y) { Out* o = (Out*)d; o->x = x; o->y = y; o->placed = true; o->owner->changed = true; }
++		static void logicalSize(void* d, wl::Proxy*, int32_t w, int32_t h) { Out* o = (Out*)d; o->w = w; o->h = h; o->owner->changed = true; }
++		static void xdgDone(void* d, wl::Proxy*) { ((Out*)d)->owner->changed = true; }
++		static void xdgName(void* d, wl::Proxy*, const char* n) { Out* o = (Out*)d; if (n && o->name.empty()) o->name = n; }
++		struct XdgListener
++		{
++			void (*position)(void*, wl::Proxy*, int32_t, int32_t);
++			void (*size)(void*, wl::Proxy*, int32_t, int32_t);
++			void (*done)(void*, wl::Proxy*);
++			void (*name)(void*, wl::Proxy*, const char*);
++			void (*description)(void*, wl::Proxy*, const char*);
++		};
++		static const XdgListener xdgListener;
++		// (every event of an output's ends with a done: wl_output's, and xdg-output's before version 3. Something changed
++		// for the menu when any came after the first round trips: noted on each event, as the outputs' table changes)
++		static WlOutputs* open()
++		{
++			wl::Api& a = wl::api();
++			if (!a.ok) return nullptr;
++			WlOutputs* w = new WlOutputs;
++			w->dpy = a.connect(nullptr);
++			if (!w->dpy) { delete w; return nullptr; }
++			w->reg = a.marshal(w->dpy, 1, a.registryIf, a.version(w->dpy), 0, nullptr);	// (wl_display.get_registry)
++			if (w->reg) a.addListener(w->reg, (void (**)(void))&registryListener, w);
++			// the globals, then each output's first events (and its xdg-output's, asked for in the first)
++			if (!w->reg || a.roundtrip(w->dpy) < 0 || a.roundtrip(w->dpy) < 0) { close(w); return nullptr; }
++			w->changed = false;
++			return w;
++		}
++		static void close(WlOutputs* w)
++		{
++			if (!w) return;
++			wl::Api& a = wl::api();
++			for (auto& o : w->outs) w->drop(o.get());
++			if (w->mgr) a.marshal(w->mgr, 0, nullptr, a.version(w->mgr), wl::DESTROY);
++			if (w->reg) a.destroy(w->reg);
++			if (w->dpy) a.disconnect(w->dpy);
++			delete w;
++		}
++		int fd() const { return wl::api().getFd(dpy); }
++		// what came on the connection, without blocking: -1 when the compositor went away, 1 when the outputs changed
++		int dispatch()
++		{
++			wl::Api& a = wl::api();
++			while (a.prepareRead(dpy) != 0)
++				if (a.dispatchPending(dpy) < 0) return -1;
++			a.flush(dpy);
++			pollfd p = { a.getFd(dpy), POLLIN, 0 };
++			if (poll(&p, 1, 0) > 0) { if (a.readEvents(dpy) < 0) return -1; }
++			else a.cancelRead(dpy);
++			if (a.dispatchPending(dpy) < 0) return -1;
++			const bool c = changed;
++			changed = false;
++			return c ? 1 : 0;
++		}
++	};
++	const WlOutputs::RegistryListener WlOutputs::registryListener = { WlOutputs::global, WlOutputs::globalRemove };
++	const WlOutputs::OutputListener WlOutputs::outputListener = { WlOutputs::geometry, WlOutputs::mode, WlOutputs::done, WlOutputs::scale,
++		WlOutputs::name, WlOutputs::description };
++	const WlOutputs::XdgListener WlOutputs::xdgListener = { WlOutputs::logicalPosition, WlOutputs::logicalSize, WlOutputs::xdgDone,
++		WlOutputs::xdgName, WlOutputs::description };
++
+ 	// sway's IPC (i3's protocol: "i3-ipc", the payload's length, the message type, the payload): SWAYSOCK, else the
+-	// socket sway made in XDG_RUNTIME_DIR. The reply's payload, or "" when there is no sway to ask
+-	static std::string swayAsk(uint32_t type, const std::string& msg)
++	// socket sway made in XDG_RUNTIME_DIR. A connected socket, or -1 when there is no sway to ask
++	static int swayConnect()
+ 	{
+ 		std::string path;
+ 		if (const char* e = getenv("SWAYSOCK")) path = e;
+@@ -69,40 +323,62 @@ namespace banana
+ 			if (rt && glob((std::string(rt) + "/sway-ipc.*.sock").c_str(), 0, nullptr, &g) == 0 && g.gl_pathc) path = g.gl_pathv[0];
+ 			globfree(&g);
+ 		}
+-		if (path.empty() || path.size() >= sizeof(sockaddr_un::sun_path)) return "";
++		if (path.empty() || path.size() >= sizeof(sockaddr_un::sun_path)) return -1;
+ 		const int f = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+-		if (f < 0) return "";
++		if (f < 0) return -1;
+ 		sockaddr_un a = {};
+ 		a.sun_family = AF_UNIX;
+ 		memcpy(a.sun_path, path.c_str(), path.size() + 1);
+ 		timeval tv = { 1, 0 };	// (a sway that doesn't answer: the menu goes on without it)
+ 		setsockopt(f, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+ 		setsockopt(f, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
++		if (connect(f, (sockaddr*)&a, sizeof a) != 0) { ::close(f); return -1; }
++		return f;
++	}
++	// one message on a connected socket, and the reply's payload ("" when none came)
++	static std::string swayTalk(int f, uint32_t type, const std::string& msg)
++	{
++		std::string m("i3-ipc");
++		const uint32_t hdr[2] = { (uint32_t)msg.size(), type };
++		m.append((const char*)hdr, sizeof hdr);
++		m += msg;
++		char h[14];
++		size_t got = 0;
+ 		std::string out;
+-		if (connect(f, (sockaddr*)&a, sizeof a) == 0)
+-		{
+-			std::string m("i3-ipc");
+-			const uint32_t hdr[2] = { (uint32_t)msg.size(), type };
+-			m.append((const char*)hdr, sizeof hdr);
+-			m += msg;
+-			char h[14];
+-			size_t got = 0;
+-			if (send(f, m.data(), m.size(), MSG_NOSIGNAL) == (ssize_t)m.size())
+-				for (ssize_t n; got < sizeof h && (n = recv(f, h + got, sizeof h - got, 0)) > 0;) got += (size_t)n;
+-			if (got == sizeof h && !memcmp(h, "i3-ipc", 6))
+-			{
+-				uint32_t len;
+-				memcpy(&len, h + 6, 4);
+-				out.resize(len);
+-				size_t at = 0;
+-				for (ssize_t n; at < len && (n = recv(f, &out[at], len - at, 0)) > 0;) at += (size_t)n;
+-				out.resize(at);
+-			}
++		if (send(f, m.data(), m.size(), MSG_NOSIGNAL) == (ssize_t)m.size())
++			for (ssize_t n; got < sizeof h && (n = recv(f, h + got, sizeof h - got, 0)) > 0;) got += (size_t)n;
++		if (got == sizeof h && !memcmp(h, "i3-ipc", 6))
++		{
++			uint32_t len;
++			memcpy(&len, h + 6, 4);
++			out.resize(len);
++			size_t at = 0;
++			for (ssize_t n; at < len && (n = recv(f, &out[at], len - at, 0)) > 0;) at += (size_t)n;
++			out.resize(at);
+ 		}
++		return out;
++	}
++	// the reply's payload, or "" when there is no sway to ask
++	static std::string swayAsk(uint32_t type, const std::string& msg)
++	{
++		const int f = swayConnect();
++		if (f < 0) return "";
++		std::string out = swayTalk(f, type, msg);
+ 		::close(f);
+ 		return out;
+ 	}
+-	static const uint32_t SWAY_COMMAND = 0, SWAY_OUTPUTS = 3, SWAY_TREE = 4;
++	// a socket subscribed to sway's output, workspace and window events, read without blocking (handleSdl); -1 without
++	// sway. The events themselves aren't read: that one came is the recovery's trigger (verify-01's CORE-01)
++	static int swaySubscribe()
++	{
++		const int f = swayConnect();
++		if (f < 0) return -1;
++		JPtr r = parseJson(swayTalk(f, 2, "[\"output\",\"workspace\",\"window\"]"));
++		if (!r || !r->isObj() || !r->flag("success")) { ::close(f); return -1; }
++		fcntl(f, F_SETFL, fcntl(f, F_GETFL) | O_NONBLOCK);
++		return f;
++	}
++	static const uint32_t SWAY_COMMAND = 0, SWAY_WORKSPACES = 1, SWAY_OUTPUTS = 3, SWAY_TREE = 4, SWAY_VERSION = 7;
+ 	static void swayRun(const std::string& cmd)
+ 	{
+ 		const std::string r = swayAsk(SWAY_COMMAND, cmd);
+@@ -138,20 +414,48 @@ namespace banana
+ 		if (!SDL_WasInit(SDL_INIT_VIDEO) && SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) { err = std::string("SDL: ") + SDL_GetError(); return false; }
+ 		int n = SDL_GetNumVideoDisplays();
+ 		if (n < 1) { err = "SDL: no display"; return false; }
++		// the compositor: sway, or banana-wl (whose sway-IPC bridge says so in get_version's "variant"), or neither
++		{
++			const std::string v = swayAsk(SWAY_VERSION, "");
++			JPtr j = v.empty() ? nullptr : parseJson(v);
++			sdlComp = !j || !j->isObj() ? 0 : j->str("variant") == "banana-wl" ? 2 : 1;
++		}
+ 		// the top screen's display: asked for, named like the top connector, else the widest
+-		// (each display's output by sway's name for it, found by its place: SDL's name is the output's description, which
+-		// on a panel holds the name in brackets, "... (DSI-2)", and on a headless output doesn't)
++		// (each display's output by the compositor's name for it, found by its place: SDL's name is the output's
++		// description, which on a panel holds the name in brackets, "... (DSI-2)", and on a headless output doesn't. The
++		// names and places from Wayland itself (xdg-output, on a connection of the menu's own that stays open: its events
++		// say when an output comes, goes or changes), else from sway's IPC; there only the active outputs: a disabled one
++		// keeps its name and place in GET_OUTPUTS, and the screens were matched to it, verify-01's CORE-03 side finding)
+ 		std::vector<std::string> swayName(n);
+-		if (JPtr outs = parseJson(swayAsk(SWAY_OUTPUTS, "")))
+-			if (outs->isArr())
++		const char* namesFrom = "nowhere";
++		WlOutputs::close((WlOutputs*)sdlOuts);	// (one left by an open that failed after it: closeSdl never ran)
++		sdlOuts = nullptr;
++		sdlOutsFd = -1;
++		if (!strcmp(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "", "wayland"))
++			if (WlOutputs* wo = WlOutputs::open())
++			{
++				sdlOuts = wo;
++				sdlOutsFd = wo->fd();
+ 				for (int i = 0; i < n; i++)
+ 				{
+ 					SDL_Rect b;
+-					if (SDL_GetDisplayBounds(i, &b) != 0) continue;
+-					for (const JPtr& o : outs->arr)
+-						if (const JVal* r = o->get("rect"))
+-							if ((int)r->num("x") == b.x && (int)r->num("y") == b.y) swayName[i] = o->str("name");
++					if (SDL_GetDisplayBounds(i, &b) == 0)
++						if (const WlOutputs::Out* o = wo->at(b.x, b.y)) { swayName[i] = o->name; namesFrom = "Wayland (xdg-output)"; }
+ 				}
++				fprintf(stderr, "banana-ui: display (SDL): the outputs from Wayland: %s\n", wo->summary().c_str());
++			}
++		if (!strcmp(namesFrom, "nowhere") && sdlComp)
++			if (JPtr outs = parseJson(swayAsk(SWAY_OUTPUTS, "")))
++				if (outs->isArr())
++					for (int i = 0; i < n; i++)
++					{
++						SDL_Rect b;
++						if (SDL_GetDisplayBounds(i, &b) != 0) continue;
++						for (const JPtr& o : outs->arr)
++							if (const JVal* r = o->get("rect"))
++								if (o->flag("active", true) && (int)r->num("x") == b.x && (int)r->num("y") == b.y)
++									{ swayName[i] = o->str("name"); namesFrom = "sway's IPC"; }
++					}
+ 		int ti = -1;
+ 		if (const char* e = getenv("BANANA_SDL_TOP")) ti = atoi(e);
+ 		for (int i = 0; ti < 0 && i < n; i++)
+@@ -189,20 +493,37 @@ namespace banana
+ 			if (!swayName[sdlIdx[s]].empty())
+ 			{
+ 				sdlOut[s] = swayName[sdlIdx[s]];
+-				fprintf(stderr, "banana-ui: display (SDL): screen %d is sway's output %s\n", s, sdlOut[s].c_str());
++				fprintf(stderr, "banana-ui: display (SDL): screen %d is the output %s (its name from %s)\n", s, sdlOut[s].c_str(), namesFrom);
+ 			}
+ 		canvasFor(pw[0], ph[0], 0, pw[1], ph[1], 0, W, H);
+ 		screensFor(pw, ph);
+ 		for (int s = 0; s < 2; s++) p[s].fit.set(screenWidth(s), screenHeight(s), pw[s], ph[s], 0);
+-		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms, and a present's
+-		// refresh ends at the top output's rate
++		// the loop's wake-up: a present's refresh ends at the top output's rate; SDL's events (the compositor's pings, an
++		// exposure, a resize) are pumped when its Wayland connection has something, the outputs' and sway's events open the
++		// recovery (handleSdl), and an idle menu sleeps on all of them with no timer (sdlIdle)
+ 		SDL_DisplayMode dm;
+ 		if (SDL_GetCurrentDisplayMode(sdlIdx[0], &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240)
+ 			sdlPeriod = 1000000000LL / dm.refresh_rate;
+ 		fprintf(stderr, "banana-ui: display (SDL): frames paced at %.2f Hz\n", 1e9 / (double)sdlPeriod);
+ 		sdlTimer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+ 		sdlDue = 0;
+-		sdlArm(0);
++		sdlIdleArmed = -1;
++		sdlCheckedAt = 0;
++		{
++			SDL_SysWMinfo info;
++			SDL_VERSION(&info.version);
++#if defined(SDL_VIDEO_DRIVER_WAYLAND)
++			if (SDL_GetWindowWMInfo(W_(sdlWin[0]), &info) && info.subsystem == SDL_SYSWM_WAYLAND && info.info.wl.display && wl::api().ok)
++				sdlWlFd = wl::api().getFd((wl::Proxy*)info.info.wl.display);
++#endif
++		}
++		if (sdlComp == 1) swayEvents = swaySubscribe();
++		fprintf(stderr, "banana-ui: display (SDL): compositor %s; an idle menu wakes on %s\n",
++			sdlComp == 2 ? "banana-wl" : sdlComp == 1 ? "sway" : "unknown",
++			sdlWlFd >= 0 && (sdlOutsFd >= 0 || swayEvents >= 0) ?
++				(sdlOutsFd >= 0 && swayEvents >= 0 ? "its events only (SDL's, the outputs', sway's)" : sdlOutsFd >= 0 ? "its events only (SDL's, the outputs')" : "its events only (SDL's, sway's)") :
++				"a 1 s pump (no Wayland fd to sleep on)");
++		sdlRecover(nullptr);	// (the windows just opened: looked after for a while, as after any hand-over)
+ 		fd = sdlTimer >= 0 ? sdlTimer : 0;	// (isOpen() is fd >= 0)
+ 		sdl = true;
+ 		masterAtOpen = true;
+@@ -298,7 +619,7 @@ namespace banana
+ 			borrowMask |= 1 << s;
+ 			any = true;
+ 		}
+-		if (any) exposed = true;
++		if (any) { exposed = true; sdlRecover(nullptr); }
+ 		return any;
+ 	}
+ 
+@@ -310,6 +631,7 @@ namespace banana
+ 		SDL_PumpEvents();
+ 		sdlRestore(borrowMask);
+ 		borrowMask = 0;
++		sdlRecover(nullptr);
+ 	}
+ 
+ 	// the quick menu's sheet over a game that has both outputs: the bottom window alone, over the game's bottom one
+@@ -329,6 +651,7 @@ namespace banana
+ 		}
+ 		sdlRaise(1);
+ 		sdlSheet = true;
++		sdlRecover(nullptr);
+ 		return true;
+ 	}
+ 
+@@ -339,6 +662,7 @@ namespace banana
+ 		if (sdlWin[1]) { SDL_DestroyWindow(W_(sdlWin[1])); sdlWin[1] = nullptr; }
+ 		SDL_PumpEvents();
+ 		sdlRestore(2);
++		sdlRecover(nullptr);
+ 	}
+ 
+ 	// what the game shows on the bottom output, for the sheet to slide over: a screenshot of it (grim, through sway's
+@@ -386,6 +710,15 @@ namespace banana
+ 		for (auto& w : sdlWin) { if (w) SDL_DestroyWindow(W_(w)); w = nullptr; }
+ 		if (sdlTimer >= 0) ::close(sdlTimer);
+ 		sdlTimer = -1;
++		if (swayEvents >= 0) ::close(swayEvents);
++		swayEvents = -1;
++		WlOutputs::close((WlOutputs*)sdlOuts);
++		sdlOuts = nullptr;
++		sdlOutsFd = -1;
++		sdlWlFd = -1;	// (SDL's: closed with it)
++		sdlComp = 0;
++		sdlIdleArmed = -1;
++		sdlRecoverUntil = 0;
+ 		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+ 		sdl = false;
+ 		fd = -1;
+@@ -430,51 +763,149 @@ namespace banana
+ 		return any;
+ 	}
+ 
++	// the recovery's while (15 s) from now: after the menu's own hand-overs (the windows opened, given back), and on the
++	// compositor's word (why: logged when it opens one)
++	void Display::sdlRecover(const char* why)
++	{
++		const int64_t now = monoNs();
++		if (why && now >= sdlRecoverUntil) fprintf(stderr, "banana-ui: display (SDL): %s: the windows looked after for 15 s\n", why);
++		sdlRecoverUntil = now + 15000000000LL;
++		sdlIdle();
++	}
++
++	// (an output that went away and came back - a VT handed to a game and back - had sway move our window to the other
++	// output, where it stayed hidden behind the top one: each window back on its own output; or left on a workspace of its
++	// output that is no longer the one shown, not fullscreen: sway made a new one). Looked at every 3 s while the recovery
++	// runs, whether the menu draws or not: it was only done after 3 quiet seconds, and a menu that never rests (the
++	// screensaver, a game's video behind it) left the bottom screen black (2026-11-14). Under banana-wl not at all: it puts
++	// the windows back on their outputs itself when one returns. An output that isn't on (disabled: no wl_output, or not
++	// "active" in sway's list) isn't one to move a window to
++	void Display::sdlWindowCheck()
++	{
++		if (leased >= 0 || sdlSheet) return;
++		if (!sdlComp)
++		{
++			const std::string v = swayAsk(SWAY_VERSION, "");	// (no compositor's IPC when the windows opened: again now)
++			JPtr j = v.empty() ? nullptr : parseJson(v);
++			if (j && j->isObj()) sdlComp = j->str("variant") == "banana-wl" ? 2 : 1;
++		}
++		if (sdlComp != 1) return;
++		std::vector<SwayView> views = swayTree();
++		JPtr outs;
++		for (const SwayView& v : views)
++			for (int sc = 0; sc < 2; sc++)
++			{
++				if (v.pid != (long)getpid() || !sdlWin[sc] || v.name != (sc == 0 ? "banana-ui top" : "banana-ui bottom") ||
++					sdlOut[sc].empty() || (v.output == sdlOut[sc] && v.visible && v.fs))
++					continue;
++				// (its output on: in Wayland's list, else active in sway's)
++				bool on = false;
++				if (sdlOuts) on = ((WlOutputs*)sdlOuts)->named(sdlOut[sc]) != nullptr;
++				else
++				{
++					if (!outs) outs = parseJson(swayAsk(SWAY_OUTPUTS, ""));
++					if (outs && outs->isArr())
++						for (const JPtr& o : outs->arr) if (o->str("name") == sdlOut[sc] && o->flag("active", true)) on = true;
++				}
++				if (!on) continue;
++				// the workspace its output shows now
++				std::string ws;
++				if (JPtr w = parseJson(swayAsk(SWAY_WORKSPACES, "")))
++					if (w->isArr())
++						for (const JPtr& e : w->arr)
++							if (e->str("output") == sdlOut[sc] && e->flag("visible")) ws = e->str("name");
++				fprintf(stderr, "banana-ui: display (SDL): screen %d's window was %s on %s: back to %s%s\n", sc,
++					v.visible ? "shown" : "hidden", v.output.c_str(), sdlOut[sc].c_str(), ws.empty() ? "" : (" workspace " + ws).c_str());
++				swayRun("[con_id=" + std::to_string(v.id) + "] " + (ws.empty() ? "move window to output " + sdlOut[sc] :
++					"move container to workspace \"" + ws + "\"") + ", fullscreen enable");
++				exposed = true;	// (moved: drawn whole on its output)
++			}
++	}
++
++	// the loop's wake-up (pollFds): a present's refresh over, SDL's Wayland connection, the outputs' connection or sway's
++	// events readable, or the 1 s pump
+ 	void Display::handleSdl()
+ 	{
+ 		uint64_t ticks;
+ 		if (sdlTimer >= 0 && read(sdlTimer, &ticks, sizeof ticks) < 0) {}
+-		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
+-		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
+-		// back - asks for nothing, and an idle menu presents nothing: the whole of both screens again after 3 quiet s)
+-		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL) { exposed = true; sdlDue = monoNs(); }
+-		// (an output that went away and came back - a VT handed to a game and back - had sway move our window to the other
+-		// output, where it stayed hidden behind the top one: each window back on its own output; or left on a workspace of
+-		// its output that is no longer the one shown, not fullscreen: sway made a new one). Looked at every 3 s whether
+-		// the menu draws or not: it was only done after 3 quiet seconds, and a menu that never rests (the screensaver,
+-		// a game's video behind it) left the bottom screen black (2026-11-14)
+-		static int64_t windowsCheckedAt = 0;
+-		if (monoNs() - windowsCheckedAt > 3000000000LL)
+-		{
+-			windowsCheckedAt = monoNs();
+-			if (leased < 0 && !sdlSheet)
++		if (pending && monoNs() >= sdlDue - 200000) pending = 0;
++		// the outputs as Wayland tells them: one came, went or changed (a lid closed and opened, an output turned off and
++		// on, a mode or a place changed)
++		if (sdlOuts)
++		{
++			WlOutputs* wo = (WlOutputs*)sdlOuts;
++			const int r = wo->dispatch();
++			if (r < 0)
+ 			{
+-				std::vector<SwayView> views = swayTree();
+-				for (const SwayView& v : views)
+-					for (int sc = 0; sc < 2; sc++)
+-					{
+-						if (v.pid != (long)getpid() || !sdlWin[sc] || v.name != (sc == 0 ? "banana-ui top" : "banana-ui bottom") ||
+-							sdlOut[sc].empty() || (v.output == sdlOut[sc] && v.visible && v.fs))
+-							continue;
+-						// the workspace its output shows now
+-						std::string ws;
+-						if (JPtr w = parseJson(swayAsk(1, "")))
+-							if (w->isArr())
+-								for (const JPtr& e : w->arr)
+-									if (e->str("output") == sdlOut[sc] && e->flag("visible")) ws = e->str("name");
+-						fprintf(stderr, "banana-ui: display (SDL): screen %d's window was %s on %s: back to %s%s\n", sc,
+-							v.visible ? "shown" : "hidden", v.output.c_str(), sdlOut[sc].c_str(), ws.empty() ? "" : (" workspace " + ws).c_str());
+-						swayRun("[con_id=" + std::to_string(v.id) + "] " + (ws.empty() ? "move window to output " + sdlOut[sc] :
+-							"move container to workspace \"" + ws + "\"") + ", fullscreen enable");
+-					}
++				fprintf(stderr, "banana-ui: display (SDL): the outputs' Wayland connection was lost\n");
++				WlOutputs::close(wo);
++				sdlOuts = nullptr;
++				sdlOutsFd = -1;
++				sdlIdleArmed = -1;
++			}
++			else if (r > 0)
++			{
++				for (int s = 0; s < 2; s++)
++					if (const WlOutputs::Out* o = wo->named(sdlOut[s])) { sdlRect[s][0] = o->x; sdlRect[s][1] = o->y; }
++				sdlRecover(("the outputs changed (" + wo->summary() + ")").c_str());
++			}
++		}
++		// sway's events (output, workspace, window): whatever they say, the recovery looks
++		if (swayEvents >= 0)
++		{
++			char b[4096];
++			ssize_t n;
++			bool any = false;
++			while ((n = recv(swayEvents, b, sizeof b, MSG_DONTWAIT)) > 0) any = true;
++			if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
++			{
++				fprintf(stderr, "banana-ui: display (SDL): sway's events: the subscription ended\n");
++				::close(swayEvents);
++				swayEvents = -1;
++				sdlIdleArmed = -1;
++			}
++			if (any) sdlRecover("sway's outputs, workspaces or windows changed");
++		}
++		// (SDL's connection hung up: the compositor went away. Not slept on any more, or every poll() would return at once)
++		if (sdlWlFd >= 0)
++		{
++			pollfd p = { sdlWlFd, POLLIN, 0 };
++			if (poll(&p, 1, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL)))
++			{
++				fprintf(stderr, "banana-ui: display (SDL): the compositor's connection hung up\n");
++				sdlWlFd = -1;
++				sdlIdleArmed = -1;
+ 			}
+ 		}
+ 		SDL_Event ev;
+-		bool redraw = false;
+-		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' own events matter here)
++		bool redraw = false, moved = false;
++		while (SDL_PollEvent(&ev))	// (input is evdev's: only the windows' and displays' own events matter here)
++		{
+ 			if (ev.type == SDL_WINDOWEVENT && (ev.window.event == SDL_WINDOWEVENT_EXPOSED || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED))
+ 				redraw = true;
+-		if (redraw) exposed = true;
++			if (ev.type == SDL_DISPLAYEVENT || (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED))
++				moved = true;
++		}
++		if (redraw) { exposed = true; sdlRecover(nullptr); }
++		if (moved) sdlRecover("a display came, went or turned, or a window changed displays (SDL)");
++		// the recovery, while it runs (and always when nothing would say that something changed: no Wayland outputs'
++		// connection, no sway subscription)
++		const int64_t now = monoNs();
++		const bool recover = (!sdlOuts && swayEvents < 0) || now < sdlRecoverUntil;
++		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
++		// back - asks for nothing, and an idle menu presents nothing: after 3 quiet s the windows' pixels committed again,
++		// the same ones, nothing drawn; it was the whole of both screens drawn again, every 3 s, for good)
++		if (recover && !pending && sdlDue > 0 && now - sdlDue > 3000000000LL)
++		{
++			for (int s = 0; s < 2; s++) if (sdlWin[s]) SDL_UpdateWindowSurface(W_(sdlWin[s]));
++			sdlDue = now;
++		}
++		if (recover && now - sdlCheckedAt > 3000000000LL)
++		{
++			sdlCheckedAt = now;
++			sdlWindowCheck();
++		}
++		sdlIdle();
+ 	}
+ 
+ 	void Display::blankSdl()
+diff --git a/ui/src/main.cpp b/ui/src/main.cpp
+index 692fb6e..1a33d08 100644
+--- a/ui/src/main.cpp
++++ b/ui/src/main.cpp
+@@ -3557,16 +3557,19 @@ int main(int argc, char** argv)
+ 				want = true;
+ 				logf("panel tap %s %.0f %.0f", w.c_str(), tx, ty);
+ 			}
+-			pollfd fds[40];
++			pollfd fds[44];
+ 			int in[32], ni = input.fds(in, 32), nf = 0;
+ 			int outAt = -1, pidAt = -1;
+-			fds[nf++] = { disp.pollFd(), POLLIN, 0 };
++			// (the display's fds first: under a compositor the panel's window is pumped when the compositor says something,
++			// with no timer running while the panel is still)
++			int dfd[4], nd = disp.pollFds(dfd);
++			for (int i = 0; i < nd; i++) fds[nf++] = { dfd[i], POLLIN, 0 };
+ 			for (int i = 0; i < ni; i++) fds[nf++] = { in[i], POLLIN, 0 };
+ 			if (outFd >= 0) { outAt = nf; fds[nf++] = { outFd, POLLIN, 0 }; }
+ 			if (pidFd >= 0) { pidAt = nf; fds[nf++] = { pidFd, POLLIN, 0 }; }
+ 			if (poll(fds, nf, compLink.waiting() ? 10 : homeTap.down > 0 ? 50 : 100) <= 0) continue;	// (an export's answer is looked for, not signalled)
+ 			if (pidAt >= 0 && (fds[pidAt].revents & POLLIN)) continue;	// it ended: waitpid above
+-			if (fds[0].revents & POLLIN) disp.handleEvents();
++			for (int i = 0; i < nd; i++) if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) { disp.handleEvents(); break; }
+ 			if (outAt >= 0 && (fds[outAt].revents & POLLIN))
+ 			{
+ 				// (drained every time: RetroArch would wait on a full pipe)
+@@ -3582,7 +3585,7 @@ int main(int argc, char** argv)
+ 					}
+ 				}
+ 			}
+-			for (int i = 1; i <= ni; i++)
++			for (int i = nd; i < nd + ni; i++)
+ 				if (fds[i].revents & POLLIN)
+ 					input.read(fds[i].fd, [&](const InputEvent& ev)
+ 					{
+@@ -4483,14 +4486,17 @@ int main(int argc, char** argv)
+ 			if (timeout < 0 || left < timeout) timeout = left;
+ 		}
+ 
+-		pollfd fds[40];
++		pollfd fds[44];
+ 		int in[32], ni = input.fds(in, 32), nf = 0;
+ 		fds[nf++] = { sigPipe[0], POLLIN, 0 };
+ 		fds[nf++] = { worker.wakeFd, POLLIN, 0 };
+ 		if (roms.fd >= 0) fds[nf++] = { roms.fd, POLLIN, 0 };
+ 		if (launchWatch >= 0) fds[nf++] = { launchWatch, POLLIN, 0 };
+ 		if (uevent >= 0) fds[nf++] = { uevent, POLLIN, 0 };
+-		if (disp.isOpen()) fds[nf++] = { disp.pollFd(), POLLIN, 0 };
++		// (the display's: the panels' flip events; under a compositor its timer and the compositor's own connections)
++		int dfd[4], nd = disp.isOpen() ? disp.pollFds(dfd) : 0;
++		for (int i = 0; i < nd; i++) fds[nf++] = { dfd[i], POLLIN, 0 };
++		bool dispHandled = false;
+ 		for (int i = 0; i < ni; i++) fds[nf++] = { in[i], POLLIN, 0 };
+ 		if (mountsFd >= 0) fds[nf++] = { mountsFd, POLLPRI, 0 };
+ 		int n = poll(fds, nf, timeout);
+@@ -4499,6 +4505,18 @@ int main(int argc, char** argv)
+ 		for (int i = 0; i < nf; i++)
+ 		{
+ 			auto& p = fds[i];
++			if (std::find(dfd, dfd + nd, p.fd) != dfd + nd)
++			{
++				// (a hang-up too: the display drops a connection that ended, else poll() would return at once for good)
++				if (!(p.revents & (POLLIN | POLLHUP | POLLERR)) || dispHandled || !disp.isOpen()) continue;
++				dispHandled = true;	// (one look for all of its fds)
++				disp.handleEvents();
++				// (a compositor's windows: a refresh's time, or the compositor said something; an uncovered or moved window is
++				// drawn whole again)
++				if (disp.compositor()) { if (disp.takeExposed()) { be.invalidate(); dirty = true; } }
++				else if (!disp.flipPending()) fstat.flipped(nowMs());
++				continue;
++			}
+ 			if (p.fd == mountsFd)
+ 			{
+ 				if (!(p.revents & (POLLPRI | POLLERR))) continue;
+@@ -4575,13 +4593,6 @@ int main(int argc, char** argv)
+ 				if (read(worker.wakeFd, &v, 8) < 0) {}
+ 				dirty = true;
+ 			}
+-			else if (disp.isOpen() && p.fd == disp.pollFd())
+-			{
+-				disp.handleEvents();
+-				// (a compositor's windows: this is the 50 ms pump, not a flip; an uncovered window is drawn whole again)
+-				if (disp.compositor()) { if (disp.takeExposed()) { be.invalidate(); dirty = true; } }
+-				else if (!disp.flipPending()) fstat.flipped(nowMs());
+-			}
+ 			else
+ 				input.read(p.fd, handle);
+ 		}
+-- 
+2.43.0
+

@@ -788,11 +788,7 @@ namespace banana
 			(void)cx;
 			float dx = ui->downX, dy = ui->downY;
 			std::vector<Row> r = rows();
-			if (dy >= 418 && dy <= 466)
-			{
-				Key k = ui->chipAt(chips(r), dx);
-				return k == Key::NONE ? NONE : press(k);
-			}
+			// (the buttons: Settings::touch, where render drew them)
 			if (pending) return NONE;
 			int& s = sel[sub];
 			int& t = top[sub];
@@ -1115,7 +1111,7 @@ namespace banana
 				float lx = 38;
 				if (sub == FOLDER) { if (row.mark) ui->tick(38, y + 21, on ? p.onPick : p.accent); lx = 62; }
 				if (row.glyph >= 0) { glyph(row.glyph, lx, y + 19, c); lx += 30; }
-				const float lz = ui->textLarge ? 23 : 20, vz = ui->textLarge ? 22 : 19;	// (Text size Large: the rows' letters, in the same 56 px rows)
+				const float lz = 20, vz = 19;	// (Text size Large: rnds::textScale, in the text calls)
 				std::string v = row.value.empty() ? "" : ui->fit(row.value, true, vz, 300);
 				float vw = v.empty() ? 0 : ui->text(v, true, vz, 0, 0, vc, false, 0, true);
 				{ Settings::AsNamed named(*ui, row.kind == R_ENTRY || row.kind == R_SERVER); ui->text(ui->fit(row.label, true, lz, 586 - vw - 16 - lx), true, lz, lx, y + 16 - (lz - 20) / 2, c); }	// (names as they are)

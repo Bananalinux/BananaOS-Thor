@@ -21,6 +21,9 @@ namespace banana::lang
 	// the translation meant for one place, when a part has the same English line twice (the file's context column)
 	std::string tr(const std::string& context, const std::string& text);
 	std::u32string tr32(const std::u32string& text);	// (the hook)
+	// pieces the code shows joined (two sentences, a step line's parts): all translated, or all as they are when one has
+	// no translation, so a line is never half one language and half another (P-4)
+	std::vector<std::string> trAll(const std::vector<std::string>& texts);
 	// text in another language than the one loaded (its file in dir, read once): the line's translation there, else
 	// text (English: text). For a question that must be readable in the language being switched to
 	std::string trIn(const std::string& dir, const std::string& code, const std::string& text);

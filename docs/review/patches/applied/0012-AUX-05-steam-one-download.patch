@@ -1,0 +1,78 @@
+From 5477adab5d52d4b38e7b749f71581c965d249818 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:33:42 +0000
+Subject: [PATCH] AUX-05: steam install: one download at a time
+
+Two "steam install" runs could go at once: two DepotDownloaders with the
+same login, both writing steam.progress, and the first could no longer be
+stopped from the sheet. install now takes $RUN/steam-install.lock with
+flock -n right after the id check (before it writes any progress, as
+verify-11.md asks, so a refused run leaves the running one's line alone)
+and exits with "another download is under way". The downloader is started
+with 7>&- so it never holds the lock.
+
+Script half of 11-python-bluetooth-steam.md AUX-05 (confirmed in
+verify-11.md). NOT in this patch (ui/src): pcSheet should show a cloud
+game's row as { "busy", "Another game is downloading", "", false } while
+another id is downloading, instead of "get" (the UI writes "<id> 0
+downloading" itself before the script refuses, so the stale line can show
+for a moment without that gate). Depends on the AUX-04 patch.
+
+Test: system/tests/steam-test.sh, 12-tests.md's AUX-05 case (fails
+before, passes after).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ system/rootfs/usr/libexec/banana/steam | 7 ++++++-
+ system/tests/steam-test.sh             | 9 ++++++++-
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/system/rootfs/usr/libexec/banana/steam b/system/rootfs/usr/libexec/banana/steam
+index fa47805..5db66dc 100755
+--- a/system/rootfs/usr/libexec/banana/steam
++++ b/system/rootfs/usr/libexec/banana/steam
+@@ -333,6 +333,11 @@ install)
+     id=$(val steam "$F")
+     # (a number: it goes into file names and pkill's pattern)
+     case $id in ''|*[!0-9]*) die "not a Steam game's entry: $F" ;; esac
++    # one download at a time: two downloaders with the same login wrote the same progress line, and the first could
++    # no longer be stopped. A second one leaves the running one's progress alone (the lock's descriptor isn't given
++    # to the downloader: 7>&-)
++    mkdir -p "$RUN"; exec 7>"$RUN/steam-install.lock"
++    flock -n 7 || die "another download is under way"
+     # how far it is, for the menu's PC games page: "<app id> <percent> <downloading | done | failed ... | stopped>".
+     # Written from the start: the menu writes "<id> 0 downloading" itself before this runs, and an end before the
+     # download (no login, no internet for the downloader, a card that can't be written) left it there for good
+@@ -355,7 +360,7 @@ install)
+     mkdir -p "$dir" || fail "the card can't be written" "the card can't be written"
+     say "downloading $stem (app $id) to $dir"
+     # (four files at once: the card's writing is the limit, not the network)
+-    { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 2>&1
++    { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 7>&- 2>&1
+       echo $? > "$END.rc"; } |
+         while IFS= read -r line; do
+             printf '%s\n' "$line" >> "$LOG"
+diff --git a/system/tests/steam-test.sh b/system/tests/steam-test.sh
+index 3ee435b..6246a8d 100755
+--- a/system/tests/steam-test.sh
++++ b/system/tests/steam-test.sh
+@@ -178,7 +178,14 @@ sh "$S" stop 620; wait $IP && bad "a stopped download said it worked"
+ [ "$(cat "$T/run/steam.progress")" = "620 0 stopped" ] || bad "the progress of a stopped download: $(cat "$T/run/steam.progress")"
+ [ "$(cat "$T/roms/Portal 2.pc")" = "steam = 620" ] || bad "a stopped download wrote the entry: $(tr '\n' '|' < "$T/roms/Portal 2.pc")"
+ [ -e "$T/run/steam.stop.620" ] && bad "stop's flag was left behind"
+-rm -f "$T/dl-hang"
++rm -f "$T/dl-hang" "$T/dl-hung"
++# AUX-05: one download at a time: a second install while one runs exits at once, the first's progress kept
++: > "$T/dl-hang"; sh "$S" install "$T/roms/Portal 2.pc" >/dev/null 2>&1 & IP=$!
++for i in $(seq 60); do [ -e "$T/dl-hung" ] && break; sleep 0.1; done
++out=$(sh "$S" install "$T/roms/Portal.pc" 2>&1) && bad "AUX-05: a second download started"
++echo "$out" | grep -q "another download is under way" || bad "AUX-05: $out"
++case $(cat "$T/run/steam.progress") in "620 "*) ;; *) bad "AUX-05: the progress is the second game's: $(cat "$T/run/steam.progress")" ;; esac
++sh "$S" stop 620; wait $IP; rm -f "$T/dl-hang" "$T/dl-hung"
+ # a download: the game's folder, its program guessed (not the uninstaller)
+ sh "$S" install "$T/roms/Portal 2.pc" > "$T/inst.out" 2>&1 || bad "install failed: $(tail -n 2 "$T/inst.out")"
+ [ "$(sed -n 's/^exe = //p' "$T/roms/Portal 2.pc")" = "Portal 2/bin/game.exe" ] || bad "the program after a download: $(cat "$T/roms/Portal 2.pc")"
+-- 
+2.43.0
+

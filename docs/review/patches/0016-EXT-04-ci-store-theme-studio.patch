@@ -1,0 +1,57 @@
+From 960952eaf8ab91625f2bba160ee2b8971fe3a975 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:38:38 +0000
+Subject: [PATCH] EXT-04: CI runs the Store's test and Theme Studio's tests
+
+CI ran "make test" without ROCKNIXDS_STORE, so the patched Store package
+manager that ships on every image was never tested, and Theme Studio's
+tests (the expression port against ui/src/expr.cpp, Optimize, the themes
+against docs/theme.schema.json) never ran.
+
+Two steps after "banana-ui and its helpers": the Store step as
+07-rocknix-store-tools.md proposes (download the pinned file, git apply
+every buildroot/patches/rocknixds-store/*.patch, store/test-banana.py),
+and verify-02-07.md's corrected Theme Studio step: the JS tests, plus
+schema.test.py now that this branch's docs/theme.schema.json passes it
+(verify-02-07.md held it back while thor-oled.json failed), with
+jsonschema from apt (pip is refused on ubuntu-24.04, PEP 668).
+engine.test.js (needs a fresh wasm build) and the browser tests are not
+added.
+
+Tested: both steps' run blocks extracted from the YAML and run here with
+RUNNER_TEMP/GITHUB_WORKSPACE set: "banana store: OK" (0001-0004 applied:
+the 0004 file comes from the EXT-02 patch), expr 350/350, optimize 90/90,
+schema.test ok (24 themes). The YAML parses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .github/workflows/ci.yml | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index df858a7..2235bc8 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -43,6 +43,18 @@ jobs:
+           pkg-config --modversion libsmb2
+       - name: banana-ui and its helpers (headless test, both panel sizes; Files' servers; archives, the session, the runner)
+         run: make test
++      - name: The Store's package manager in BananaOS mode (the pinned ROCKNIXDS file with BananaOS's patches)
++        run: |
++          c=$(sed -n 's/^ROCKNIXDS_STORE_VERSION = //p' buildroot/package/rocknixds-store/rocknixds-store.mk)
++          d="$RUNNER_TEMP/rnds" && mkdir -p "$d/store/device" && cd "$d" && git init -q
++          curl -fsSL -o store/device/rocknixds-store "https://raw.githubusercontent.com/JorreFog/ROCKNIXDS/$c/store/device/rocknixds-store"
++          for p in "$GITHUB_WORKSPACE"/buildroot/patches/rocknixds-store/*.patch; do git apply --include='store/device/*' "$p"; done
++          python3 "$GITHUB_WORKSPACE/store/test-banana.py" "$d/store/device/rocknixds-store"
++      # (jsonschema from Ubuntu: pip is refused on the runner's system Python, PEP 668)
++      - name: Theme Studio (the expression port vs the engine, Optimize, the themes against docs/theme.schema.json)
++        run: |
++          sudo apt-get install -y python3-jsonschema
++          node tools/theme-studio/tests/expr.test.js && node tools/theme-studio/tests/optimize.test.js && python3 tools/theme-studio/tests/schema.test.py
+       - name: banana-ui with ALSA
+         run: make -C ui clean && make -C ui
+       - name: banana-ui with SDL (the screens as a compositor's windows, ROCKNIX's frontend)
+-- 
+2.43.0
+

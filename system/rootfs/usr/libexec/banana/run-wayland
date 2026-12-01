@@ -14,12 +14,16 @@
 #     wvkbd, if installed).
 # The program gets WAYLAND_DISPLAY, XDG_RUNTIME_DIR, SDL_VIDEODRIVER=wayland, QT_QPA_PLATFORM=wayland and friends; this
 # script ends when it does, with its exit status. SIGTERM (the menu's Quit) is passed on to it.
+# The compositor is banana-wl (system/banana-wl: all of the above built in, the program started by it, nothing else);
+# sway, from a configuration written here, where an image has no banana-wl (sway-lite instead), or where banana-wl
+# didn't come up (its status 125: no display, renderer or socket) and the image has sway too.
 #
 #   run-wayland [--two-screens] [--keep-bottom] [--keyboard] [--x11] -- <command> [arguments...]
 #     --two-screens   the program opens a window for each screen (the rule above is always on; this only says so in the log)
 #     --x11           the program is an X11 one: Xwayland is started for it (DISPLAY set)
-# (host tests: BANANA_SWAY for the compositor, BANANA_WL_OUTPUTS="TOP BOTTOM" for the outputs' names, BANANA_FBCON_ROTATE
-# for the kernel's word on how the panel is turned, WLR_BACKENDS)
+# (host tests: BANANA_WL and BANANA_SWAY for the compositors, BANANA_WL_OUTPUTS="TOP BOTTOM" for the outputs' names,
+# BANANA_FBCON_ROTATE for the kernel's word on how the panel is turned, WLR_BACKENDS; BANANA_WL_MODES="NAME=WxH ..."
+# gives banana-wl's headless outputs the panels' sizes)
 two=; keepbottom=; keyboard=; x11=
 while [ $# -gt 0 ]; do
     case $1 in
@@ -34,6 +38,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || { echo "usage: run-wayland [--two-screens] [--keep-bottom] [--keyboard] [--x11] -- <command...>" >&2; exit 2; }
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+WL=${BANANA_WL:-/usr/bin/banana-wl}
 SWAY=${BANANA_SWAY:-/usr/bin/sway}
 RUN=${BANANA_RUN:-/run/banana}
 LOG=${BANANA_DATA:-/data/banana}/logs/run-wayland.log
@@ -41,7 +46,7 @@ mkdir -p "$RUN/wl" "${LOG%/*}" 2>/dev/null
 chmod 700 "$RUN/wl" 2>/dev/null
 [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 262144 ] && mv -f "$LOG" "$LOG.1"
 say() { echo "$(date '+%H:%M:%S') run-wayland: $*" >> "$LOG" 2>/dev/null; }
-[ -x "$SWAY" ] || { say "no compositor ($SWAY)"; echo "run-wayland: no compositor in this image" >&2; exit 127; }
+[ -x "$WL" ] || [ -x "$SWAY" ] || { say "no compositor ($WL, $SWAY)"; echo "run-wayland: no compositor in this image" >&2; exit 127; }
 
 # the outputs: the top one by name, the bottom the other connected panel
 if [ -n "$BANANA_WL_OUTPUTS" ]; then
@@ -71,6 +76,72 @@ case $HW_WL_ROTATE in *,*) RB=$(rot "${HW_WL_ROTATE#*,}") ;; *) RB=$RT ;; esac
 RF=${BANANA_LIBEXEC:-/usr/libexec/banana}/refresh-for
 HZM=
 [ -x "$RF" ] && [ -n "$BANANA_SYSTEM" ] && HZM=$("$RF" mode "$TOP" "$("$RF" "$BANANA_SYSTEM" "$BANANA_ROM")")
+export XDG_RUNTIME_DIR=$RUN/wl
+# (the menu runs as root with no seat daemon: libseat's own backend)
+export LIBSEAT_BACKEND=${LIBSEAT_BACKEND:-builtin} SEATD_VTBOUND=0
+
+# banana-wl: the rules above are its own, the outputs, turns and touchscreens are told to it here. It starts the
+# program (through the small script below: the toolkits' environment, the lease shim left out), passes the Quit on
+# to it and ends with its status. (A function: its "set --" leaves the program's words to the sway branch below)
+quitted=
+run_banana_wl() {
+    {
+        echo '#!/bin/sh'
+        echo "export SDL_VIDEODRIVER=wayland QT_QPA_PLATFORM=wayland GDK_BACKEND=wayland CLUTTER_BACKEND=wayland"
+        echo "export QT_WAYLAND_DISABLE_WINDOWDECORATION=1 MOZ_ENABLE_WAYLAND=1 _JAVA_AWT_WM_NONREPARENTING=1"
+        [ -n "$BOT" ] && [ -z "$keepbottom" ] && echo "export SDL_VIDEO_DISPLAY_PRIORITY=$TOP,$BOT"
+        # (the menu's lease shim is the compositor's, which opens the display device; a program in it has no use for
+        # it, and Box64 would try to load it into a Windows game as an x86 library)
+        echo 'case "$LD_PRELOAD" in */banana-leaseshim.so) unset LD_PRELOAD ;; esac'
+        # (and the lease itself: banana-wl keeps its fd from the program, its number is no use to it)
+        echo 'unset BANANA_DRM_LEASE_FD BANANA_HOME_LEASE'
+        echo 'exec "$@"'
+    } > "$RUN/wl/child"
+    chmod +x "$RUN/wl/child"
+    set -- --top "$TOP" ${BOT:+--bottom "$BOT"} ${keepbottom:+--keep-bottom} ${RT:+--rotate-top "$RT"} \
+        ${RB:+--rotate-bottom "$RB"} ${x11:+--x11} ${two:+--two-screens} -- "$RUN/wl/child" "$@"
+    [ -n "$HW_WL_TOUCH_TOP" ] && set -- --touch-top "$HW_WL_TOUCH_TOP" "$@"
+    [ -n "$HW_WL_TOUCH_BOTTOM" ] && set -- --touch-bottom "$HW_WL_TOUCH_BOTTOM" "$@"
+    # the keyboard, shown from the start (nothing would bring a hidden one up): banana-wl puts it on the bottom panel
+    [ -n "$keyboard" ] && command -v wvkbd-mobintl >/dev/null && set -- --keyboard="wvkbd-mobintl -L 300" "$@"
+    for m in $BANANA_WL_MODES; do set -- --mode "$m" "$@"; done
+    say "$* (banana-wl: top $TOP ${RT:-as the panel}, bottom ${BOT:-none} ${keepbottom:+off}${two:+ two-screens})"
+    # Quit from the menu: to banana-wl, which passes it on to the program (it saves) and ends after it; one that comes
+    # before the program is there ends banana-wl, and the program is never started
+    SP=; got=
+    quit() { got=1; quitted=1; [ -n "$SP" ] && kill -TERM "$SP" 2>/dev/null; }
+    trap quit TERM INT HUP
+    # (in a session of its own: the menu's Quit signals the launcher's whole process group, and the compositor must
+    # not end on it before the program has saved; the trap above is what the group's signal does here. BANANA_WL_PARENT:
+    # this script killed outright (SIGKILL, the OOM killer) is a Quit to banana-wl, not a compositor left on the panels)
+    BANANA_WL_PARENT=$$ setsid "$WL" "$@" >> "$LOG" 2>&1 &
+    SP=$!
+    # (a Quit that came between the line above and this one found no pid to pass on to: it is passed on now)
+    [ -n "$got" ] && kill -TERM "$SP" 2>/dev/null
+    # its status, which is the program's: a wait the Quit cut short is waited again
+    while :; do
+        got=; wait $SP; rc=$?
+        [ -z "$got" ] && break
+        kill -0 $SP 2>/dev/null && continue
+        # (it ended as the Quit came: its status is still to be collected, unless that wait already had it)
+        wait $SP; r=$?; [ $r != 127 ] && rc=$r
+        break
+    done
+    return "$rc"
+}
+if [ -x "$WL" ]; then
+    run_banana_wl "$@"; rc=$?
+    # (125: banana-wl itself didn't come up, the program was never started: sway, where the image has it)
+    if [ "$rc" = 125 ] && [ -z "$quitted" ] && [ -x "$SWAY" ]; then
+        say "banana-wl didn't come up (125): sway"
+        trap - TERM INT HUP
+    else
+        say "ended ($rc)"
+        exit "$rc"
+    fi
+fi
+
+# sway (an image with sway-lite instead of banana-wl): the same, from a configuration written for it
 CFG=$RUN/wl/sway.conf
 {
     echo "# written by run-wayland for: $1"
@@ -139,9 +210,6 @@ ST=$RUN/wl/status; rm -f "$ST" "$RUN/wl/pid" "$RUN/wl/quit"
 } > "$RUN/wl/child"
 chmod +x "$RUN/wl/child"
 
-export XDG_RUNTIME_DIR=$RUN/wl
-# (the menu runs as root with no seat daemon: libseat's own backend)
-export LIBSEAT_BACKEND=${LIBSEAT_BACKEND:-builtin} SEATD_VTBOUND=0
 # (no bar, no wallpaper program, no D-Bus session; Xwayland only when asked for: the configuration says so)
 export WLR_NO_HARDWARE_CURSORS=1
 # Quit from the menu: the program first (it saves), the compositor follows it out. A Quit before the program is

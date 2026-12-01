@@ -663,7 +663,7 @@ namespace banana
 		while (carts.size() > 64 && !cartOrder.empty()) { carts.erase(cartOrder.front()); cartOrder.pop_front(); }
 		if (!mDown)
 		{
-			float k = 1 - (float)std::exp(-dt / 70.0);
+			float k = rnds::reducedMotion ? 1 : 1 - (float)std::exp(-dt / 70.0);	// (Motion Reduced: there at once)
 			float to = (float)cursor();
 			pos += (to - pos) * k;
 			if (std::fabs(to - pos) < 0.002f) pos = to;
@@ -694,6 +694,7 @@ namespace banana
 		float alpha, float maxW, int align, float spacing, bool upper, bool measure)
 	{
 		if (t.empty() || !f) return 0;
+		size *= rnds::textScale;	// (Settings > Text size)
 		std::string key = std::to_string((uintptr_t)f.get()) + "|" + std::to_string(size) + "|" + std::to_string(maxW) + "|" +
 			std::to_string(spacing) + (upper ? "U" : "") + "|" + t;
 		auto it = texts.find(key);
@@ -965,7 +966,7 @@ namespace banana
 			if (chosen)
 			{
 				float t = (float)((now - movedAt) / 1000.0);
-				lift = 14 + (t < 0.7f ? std::exp(-t * 9) * std::sin(t * 34) * 7 : 0);
+				lift = 14 + (t < 0.7f && !rnds::reducedMotion ? std::exp(-t * 9) * std::sin(t * 34) * 7 : 0);
 			}
 			float fade = launching && !chosen ? std::max(0.0f, 1 - lt * 3) : 1;
 			float a = (chosen ? 1.0f : std::max(0.25f, 0.9f - 0.16f * std::fabs(d))) * fade;

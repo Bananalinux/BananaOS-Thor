@@ -50,6 +50,14 @@ namespace banana
 		void setNotifiers(std::function<void()> queued, std::function<void()> finished) override { mQueued = queued; mFinished = finished; }
 		bool animating() const override;
 		bool setSaver(bool on) override;
+		bool input(double t) override;
+		float idleDim(int screen, double t) const override;
+		int idleDimWake(double t) const override;
+		// the ms since the last input at t (E10's hook "idle")
+		double idleFor(double t) const;
+		// the headless renderer's time: the clock stands still between update()s (nextWake's frame pacing and idle wake
+		// are then exact in its simulated ms); the main loop's runs on between them
+		void freezeClock(bool on);
 		void setLog(std::function<void(const std::string&)> log) override;
 		bool ownLocking() const override { return true; }	// (the jobs share only the queue, under jm)
 		// what was wrong with the theme (shown on the top screen with "debug": true, and logged)
@@ -83,6 +91,7 @@ namespace banana
 		void renderLaunchEnd(bool withBox);
 		// the pictures it keeps, for the headless "mem" op: the fitted pictures, boxes, texts and held ones (count, MB)
 		std::string memReport() const;
+		std::string takeRequest() override { std::string r; r.swap(mRequest); return r; }
 
 		struct Node;
 		struct Impl;
@@ -100,6 +109,10 @@ namespace banana
 		float swipeX = 0;
 		int swiped = 0;
 		double downAt = 0;
+		std::string mRequest;	// (takeRequest's)
+		// an action the host does (open:<id>, settings, search, quick; a tap's start and select are settings and search):
+		// kept for takeRequest, true; false for any other
+		bool request(const std::string& act);
 		std::function<void()> mQueued, mFinished;
 		std::function<void(const std::string&)> mLog;
 		std::vector<std::string> mErrors;

@@ -191,6 +191,50 @@ with no reason, and Stop is ignored during the fetch.
 of A. Stop during the stand-in's 5 s "fetch" leaves no download running. `game.dlProgress` renders in Peel's cover
 (add a bar child to `cover`).
 
+**Status (round 4, handed over before its UI checks ran).**
+- **Script, done and tested.** `system/rootfs/usr/libexec/banana/steam` has review patches 0011 (AUX-04) and 0012
+  (AUX-05) applied, plus E5's additions:
+  - `install` writes `steam.install.pid` ("<pid> <app id>", removed on exit) after the lock.
+  - A download's line carries its bytes: `<id> <pct> downloading <done> <total>`. The total is the game folder's size,
+    taken by `bytes()` (python3) at the first percentage line and again after each `Pre-allocating`. Done is total ×
+    the downloader's hundredths. Other states are unchanged.
+  - `need` runs with the lock's fd closed. `stop` also kills the install's `curl` (`pkill -P`), so a Stop during the
+    downloader's fetch ends the install at once ("stopped").
+  - `system/tests/steam-test.sh` passes. It has 12-tests.md's AUX-04/05 cases and new E5 cases: the bytes line
+    `620 42 downloading 5482 13000`, the pid file during and after, and a Stop during a 5 s fetch ending in ≤ 2 s.
+- **UI: builds, and the acceptance was checked headless by hand. `ui/tests/run.sh` was not run** (hand-over; a
+  baseline run broke off when /tmp filled).
+  - The check: a stand-in steam whose `install` logs "no internet (test)" and exits 1. After A and 21 s of `wait`,
+    `pcstate` gives `rows=retry:no internet (test)| dl=4242:0:failed no internet (test)`.
+  - A line `4242 37 downloading 1288490188 3650722201` gives `rows=dl:37 % · 1.2 of 3.4 GB|stop|` at 1440x1080 and
+    at 640x480.
+  - Renders: `screens/thor-pc-dl-v8.png`, `thor-pc-failed-v8.png`, `rgds-pc-dl-v8.png`. The before is
+    `thor-pc-dl-v3.png`.
+  - The top screen's bar is drawn only on the 4:3 layout. On the Thor's screen layout it overlapped the help, so there
+    the status line carries the meta and the sheet's row the bar.
+  - `ui/src/settings_pc.cpp`:
+    - `pollPc` parses the bytes. If a line stays `downloading` for 20 s and `pcInstallAlive` is false, it writes
+      `<id> <pct> failed <reason>` to `steam.progress`. The reason comes from `pcLastLog`: the last line of
+      `logs/steam.log`, used only if the log changed after the download began.
+    - `pcDlMeta` builds "37 % · 1.2 of 3.4 GB · 2 min left", with the speed eased over the byte steps.
+    - `pcSheet` rows: `dl` (the progress component) + `stop`; `retry` ("Couldn't download", the reason in the
+      critical colour, A Retry); `busy` ("Another game is downloading", AUX-05).
+    - `pcBar` draws the 12 dp bar, using the new `dfill` style in `settings_v3.cpp` `mpaint` for the failed state.
+    - The top screen's status is the meta line, or "Couldn't download: <reason>" in critical.
+    - `pcState` adds `dlbytes=` and `dlmeta=`.
+  - `ui/src/layout.cpp`: the game field `dlProgress` (game./item.) reads `steam.progress` at most once a second, and
+    the `.pc` file's `steam =` id. `nextWake` polls each second while one is drawn.
+  - `peel.json`: a `bar` at the library cover's foot and a 6 dp bar in `gtile`.
+  - Spanish lines are in `es.tsv`. `THEMES.md` and the Theme Studio's `schema.js` list `dlProgress`.
+- **Left.**
+  - Run `ui/tests/run.sh` (no new failures allowed). The existing `pc` case in `setup-thor.sh` should still pass: its rows after A on
+    Cloudy are now `dl:…|stop|`.
+  - Put the hand check into `setup-thor.sh` as a case: a stand-in steam whose `install` writes "HH:MM:SS steam: no internet (test)"
+    to `$data/logs/steam.log` and exits 1. Then `pcgames; press y; press y; press a; press a; wait 21000; sleep 1100;
+    pcstate`, and expect `rows=retry:no internet (test)|` and `dl=4242:0:failed no internet (test)`.
+  - Not checked: Peel's library cover and tile bars (`game.dlProgress`) in a render with a .pc shelf, the ETA on a
+    live download, and the RG DS's flat-row bar position.
+
 ## E6. A Home tab and honest collections on the Thor (P-3, P-13, P-22)
 
 **Changes.**

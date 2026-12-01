@@ -995,6 +995,15 @@ namespace banana
 		int pcSel = 0, pcTop = 0, pcFilter = 0, pcLevel = 0, pcRow = 0, pcDlPct = 0;
 		bool pcArm = false, pcRefreshing = false;
 		double pcPollAt = 0;
+		// (E5) the download's bytes ("<id> <pct> downloading <done> <total>"; 0 when the tool doesn't say), when its line
+		// last changed (a download still "downloading" 20 s on with no steam install running has failed), and its speed
+		// (bytes a ms, eased) for the time left
+		long long pcDlDone = 0, pcDlTotal = 0, pcDlRateDone = 0;
+		double pcDlMoved = 0, pcDlRateAt = 0, pcDlRate = 0;
+		time_t pcDlWall = 0;	// (the clock when it began: a log line older than that isn't its reason)
+		bool pcInstallAlive(const std::string& id) const;
+		std::string pcDlMeta() const;	// "37 % · 1.2 of 3.4 GB · 2 min left"
+		std::string pcDlReason() const;	// a failed download's reason ("" when it has none)
 		void pcLoad();
 		void pcSheet();
 		std::vector<int> pcShown() const;
@@ -1004,6 +1013,7 @@ namespace banana
 		// a tap on the PC games hub (its rows and its chips; SETX-01: taps fell through to the hidden Settings list)
 		Result touchPc(float cx, float cy);
 		void renderPc();
+		void pcBar(float x, float y, float w, double fraction, bool failed);	// the progress component's bar (E5)
 		// (the board of the material look: its sliders, the handheld's state from the sysstat tool, its drawing)
 		int quickSliders() const;
 		bool quickPoll(double t);

@@ -13,7 +13,11 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <cerrno>
+#include <csignal>
+#include <ctime>
 #include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace banana
@@ -79,6 +83,7 @@ namespace banana
 			for (const PcRow& x : pcRows) r += x.id + (x.value.empty() ? "" : ":" + x.value) + "|";
 		}
 		if (!pcDlId.empty()) r += " dl=" + pcDlId + ":" + std::to_string(pcDlPct) + ":" + pcDlState;
+		if (pcDlTotal > 0) r += " dlbytes=" + std::to_string(pcDlDone) + "/" + std::to_string(pcDlTotal) + " dlmeta=" + pcDlMeta();
 		return r;
 	}
 
@@ -134,20 +139,91 @@ namespace banana
 		return v;
 	}
 
-	// a download's progress (the steam tool's file: "<app id> <percent> <state...>"), and a library being read again
+	// is the steam tool's install running for this game? (it writes "<pid> <app id>" in steam.install.pid while it runs)
+	bool Settings::pcInstallAlive(const std::string& id) const
+	{
+		std::ifstream f(runDir + "/steam.install.pid");
+		long pid = 0;
+		std::string of;
+		if (!(f >> pid) || pid <= 0) return false;
+		f >> of;
+		if (!of.empty() && of != id) return false;
+		return kill((pid_t)pid, 0) == 0 || errno == EPERM;
+	}
+
+	// the last thing the steam tool wrote in its log, as the reason a download failed: its line without the time and
+	// "steam: ", and only when the log changed after the download began (an older line is about something else)
+	static std::string pcLastLog(const std::string& path, time_t since)
+	{
+		struct stat st;
+		if (stat(path.c_str(), &st) != 0 || st.st_mtime + 1 < since) return "";
+		std::ifstream f(path, std::ios::binary);
+		if (st.st_size > 4096) f.seekg(st.st_size - 4096);
+		std::string last;
+		for (std::string ln; std::getline(f, ln);)
+		{
+			while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ' || ln.back() == '\t')) ln.pop_back();
+			if (!ln.empty()) last = ln;
+		}
+		const size_t at = last.find(" steam: ");
+		if (at != std::string::npos && at <= 8) last = last.substr(at + 8);
+		if (last.size() > 200) { last.resize(200); while (!last.empty() && ((unsigned char)last.back() & 0xc0) == 0x80) last.pop_back(); }
+		return last;
+	}
+
+	// a download's progress (the steam tool's file: "<app id> <percent> <state...>", a download's with its bytes:
+	// "downloading <done> <total>"), and a library being read again
 	bool Settings::pollPc(double t)
 	{
 		if (page != PCGAMES || !mOpen || t < pcPollAt) return false;
 		pcPollAt = t + 1000;
 		std::string id, state; int pct = 0;
+		long long done = 0, total = 0;
 		{
 			std::ifstream f(runDir + "/steam.progress");
 			std::string rest;
 			if (f >> id >> pct) { std::getline(f >> std::ws, rest); state = rest; }
+			while (!state.empty() && (state.back() == '\r' || state.back() == ' ')) state.pop_back();
+			if (state.compare(0, 11, "downloading") == 0 && (state.size() == 11 || state[11] == ' '))
+			{
+				if (sscanf(state.c_str() + 11, "%lld %lld", &done, &total) != 2 || done < 0 || total <= 0) done = total = 0;
+				state = "downloading";
+			}
 		}
-		bool changed = id != pcDlId || pct != pcDlPct || state != pcDlState;
+		bool changed = id != pcDlId || pct != pcDlPct || state != pcDlState || done != pcDlDone || total != pcDlTotal;
+		if (state == "downloading")
+		{
+			const bool same = id == pcDlId && pcDlState == "downloading";
+			if (!same) pcDlWall = time(nullptr);
+			if (changed) pcDlMoved = t;
+			// the speed from the bytes' steps (eased), from the first line with bytes on
+			if (same && total > 0 && pcDlTotal > 0 && pcDlRateAt > 0 && done >= pcDlRateDone)
+			{
+				if (done > pcDlRateDone && t > pcDlRateAt)
+				{
+					const double step = (double)(done - pcDlRateDone) / (t - pcDlRateAt);
+					pcDlRate = pcDlRate > 0 ? pcDlRate * 0.7 + step * 0.3 : step;
+					pcDlRateDone = done; pcDlRateAt = t;
+				}
+			}
+			else { pcDlRate = 0; pcDlRateDone = done; pcDlRateAt = total > 0 ? t : 0; }
+			// AUX-04 / E5: a line that stayed as it was for 20 s with no install running for the game is a download that
+			// ended without a word (the tool failed before it wrote one, or was killed): failed, the log's last line its
+			// reason, written to the file so the library's tile and the next menu see it too
+			if (!changed && t - pcDlMoved >= 20000 && !pcInstallAlive(id))
+			{
+				const std::string why = pcLastLog(data + "/logs/steam.log", pcDlWall);
+				state = why.empty() ? "failed" : "failed " + why;
+				const std::string prog = runDir + "/steam.progress";
+				{ std::ofstream o(prog + ".new"); o << id << " " << pct << " " << state << "\n"; }
+				if (rename((prog + ".new").c_str(), prog.c_str()) != 0) unlink((prog + ".new").c_str());
+				done = total = 0;
+				changed = true;
+			}
+		}
 		const bool ended = changed && pcDlState == "downloading" && state != "downloading";
-		pcDlId = id; pcDlPct = pct; pcDlState = state;
+		pcDlId = id; pcDlPct = pct; pcDlState = state; pcDlDone = done; pcDlTotal = total;
+		if (changed) for (PcRow& r : pcRows) if (r.id == "dl") r.value = pcDlMeta();
 		if (pcRefreshing && access((runDir + "/pc-refresh.done").c_str(), F_OK) == 0)
 		{
 			unlink((runDir + "/pc-refresh.done").c_str());
@@ -168,6 +244,39 @@ namespace banana
 		return changed;
 	}
 
+	// "37 % · 1.2 of 3.4 GB · 2 min left": how far, the bytes when the tool says them, and the time left once the speed
+	// is known and the line moved in the last 30 s. Each part a line of its own in a translation, both translated or
+	// neither (P-4)
+	std::string Settings::pcDlMeta() const
+	{
+		char a[96], b[64] = "";
+		if (pcDlTotal > 0)
+		{
+			const double d = (double)std::min(pcDlDone, pcDlTotal), all = (double)pcDlTotal;
+			if (pcDlTotal >= (1LL << 30)) snprintf(a, sizeof a, "%d %% \xc2\xb7 %.1f of %.1f GB", pcDlPct, d / (1 << 30), all / (1 << 30));
+			else snprintf(a, sizeof a, "%d %% \xc2\xb7 %.0f of %.0f MB", pcDlPct, d / (1 << 20), all / (1 << 20));
+		}
+		else snprintf(a, sizeof a, "%d %%", pcDlPct);
+		if (pcDlRate > 0 && pcDlTotal > pcDlDone && now - pcDlMoved < 30000)
+		{
+			const double s = (double)(pcDlTotal - pcDlDone) / pcDlRate / 1000;
+			if (s < 60) snprintf(b, sizeof b, "Under a minute left");
+			else if (s < 3600) snprintf(b, sizeof b, "%d min left", (int)std::ceil(s / 60));
+			else snprintf(b, sizeof b, "%d h %d min left", (int)(s / 3600), (int)std::fmod(s / 60, 60));
+		}
+		if (!*b) return a;
+		const auto t = lang::trAll({ a, b });
+		return t[0] + " \xc2\xb7 " + t[1];
+	}
+
+	// a failed download's reason: what the tool wrote after "failed" (or the log's last line, pollPc); the tool's own
+	// words are lines in a translation
+	std::string Settings::pcDlReason() const
+	{
+		if (pcDlState.compare(0, 7, "failed ") != 0) return "";
+		return lang::tr(pcDlState.substr(7));
+	}
+
 	// the picked game's sheet: its rows, from what it is and what its .pc says
 	void Settings::pcSheet()
 	{
@@ -176,7 +285,14 @@ namespace banana
 		if (pcSel < 0 || pcSel >= (int)pcGames.size()) { pcLevel = 0; return; }
 		const PcGame& g = pcGames[pcSel];
 		const bool loading = !g.appid.empty() && g.appid == pcDlId && pcDlState == "downloading";
-		if (loading) pcRows.push_back({ "stop", "Stop the download", "", false });
+		// (E5) a download is the progress component's row (how far, the bytes, the time left) and Stop a row of its own;
+		// one that failed is its reason in the critical colour, A trying again (going on from what is on the card); and
+		// one download at a time (AUX-05): another game's cloud row says so instead of offering Download
+		const bool failed = !loading && g.state == "cloud" && !g.appid.empty() && g.appid == pcDlId && pcDlState.compare(0, 6, "failed") == 0;
+		const bool busy = !loading && !pcDlId.empty() && pcDlState == "downloading";
+		if (loading) { pcRows.push_back({ "dl", "Downloading", pcDlMeta(), false }); pcRows.push_back({ "stop", "Stop the download", "", false }); }
+		else if (failed) pcRows.push_back({ "retry", "Couldn't download", pcDlReason(), false });
+		else if (g.state == "cloud" && busy) pcRows.push_back({ "busy", "Another game is downloading", "", false });
 		else if (g.state == "cloud") pcRows.push_back({ "get", "Download", "", false });
 		else if (g.state != "missing") pcRows.push_back({ "play", "Play", "", false });
 		if (g.state == "installed" || g.state == "missing")
@@ -280,9 +396,10 @@ namespace banana
 			const PcGame g = pcGames[pcSel];
 			const std::string id = pcRows[pcRow].id;
 			if (id == "play") { pcLaunch = g.file; close(); return CLOSED; }
-			if (id == "get" && !steamTool.empty())
+			if ((id == "get" || id == "retry") && !steamTool.empty())
 			{
 				pcDlId = g.appid; pcDlPct = 0; pcDlState = "downloading";
+				pcDlDone = pcDlTotal = 0; pcDlRate = 0; pcDlRateAt = 0; pcDlMoved = now; pcDlWall = time(nullptr);
 				{ std::ofstream f(runDir + "/steam.progress"); f << g.appid << " 0 downloading\n"; }
 				if (system((pcQuote(steamTool) + " install " + pcQuote(g.file) + " >/dev/null 2>&1 &").c_str()) != 0) {}
 				pcSheet();
@@ -346,6 +463,23 @@ namespace banana
 		return pressPc(Key::A);
 	}
 
+	// the progress component's bar (BANANA-UX-SYSTEM.md §5.12): a 12 dp track and the accent's fill in the material look,
+	// the critical colour for a download that failed (as far as it got, a sliver at least); a thin one in the others
+	void Settings::pcBar(float x, float y, float w, double fraction, bool failed)
+	{
+		fraction = std::max(0.0, std::min(1.0, fraction));
+		if (material() && lay())
+		{
+			mpaint("track", x, y, w, px(12));
+			mpaint(failed ? "dfill" : "fill", x, y, std::max(px(12), w * (float)std::max(fraction, failed ? 0.02 : 0.0)), px(12));
+			return;
+		}
+		SPal p = pal(light);
+		be->fill(X(x), X(y), X(w), X(3), p.line);
+		const float f = w * (float)std::max(fraction, 0.012);
+		be->fill(X(x), X(y), X(f), X(3), failed ? mcol("danger") : p.accent);
+	}
+
 	void Settings::renderPc()
 	{
 		SPal p = pal(light);
@@ -353,9 +487,11 @@ namespace banana
 		const PcGame* g = pcSel >= 0 && pcSel < (int)pcGames.size() && !v.empty() ? &pcGames[pcSel] : nullptr;
 		auto size = [](long mb) { char t[32]; if (mb >= 1024) snprintf(t, sizeof t, "%.1f GB", mb / 1024.0); else snprintf(t, sizeof t, "%ld MB", mb); return std::string(t); };
 		auto loading = [&](const PcGame& x) { return !x.appid.empty() && x.appid == pcDlId && pcDlState == "downloading"; };
+		auto failedDl = [&](const PcGame& x) { return x.state == "cloud" && !x.appid.empty() && x.appid == pcDlId && pcDlState.compare(0, 6, "failed") == 0; };
 		auto tag = [&](const PcGame& x) -> std::string
 		{
 			if (loading(x)) return "Downloading " + std::to_string(pcDlPct) + "%";
+			if (failedDl(x)) return "Couldn't download";
 			if (x.state == "cloud") return "Download";
 			if (x.state == "missing") return "No program";
 			if (x.state == "tool") return "App";
@@ -372,15 +508,26 @@ namespace banana
 		std::string status, help;
 		if (!g) help = steamTool.empty() ? "Copy a game's folder into roms/pc on the card and it shows here."
 			: "Copy a game's folder into roms/pc on the card, or sign in to Steam (Settings > System > Accounts) and press X: your library shows here, ready to download.";
-		else if (loading(*g)) { status = "Downloading " + std::to_string(pcDlPct) + "%"; help = "It goes on while you play something else. Stopping keeps what is on the card: Download carries on from there."; }
+		else if (loading(*g)) { status = pcDlMeta(); help = "It goes on while you play something else. Stopping keeps what is on the card: Download carries on from there."; }
+		else if (failedDl(*g))
+		{
+			const std::string why = pcDlReason();
+			status = why.empty() ? std::string("Couldn't download") : "Couldn't download: " + why;
+			help = "Retry goes on from what is already on the card. The steam tool's log is banana/logs/steam.log.";
+		}
+		else if (g->state == "cloud" && !pcDlId.empty() && pcDlState == "downloading") { status = "In your Steam library"; help = "Another game is downloading. One download at a time: this one can start when that one ends or is stopped."; }
 		else if (g->state == "cloud") { status = "In your Steam library"; help = "Not on the card yet. Download fetches its Windows build straight to the card; it starts from here when it is done."; }
 		else if (g->state == "missing") { status = "No program chosen"; help = "Its folder is on the card but no program to start is set. Pick one under Program."; }
 		else if (g->state == "tool") { status = "App"; help = "Steam's own client, for games that need it running (their copy protection, their multiplayer)."; }
 		else { status = "On the card" + (g->mb > 0 ? " \xc2\xb7 " + size(g->mb) : std::string()); help = "A starts it. Its sheet has what to try when a game misbehaves: Careful for crashes, Fast for speed, Wine's own Direct3D when the picture is wrong."; }
 		if (pcRefreshing) status = "Reading your Steam library...";
-		if (!status.empty()) text(fit(status, true, 22, 420), true, 22, 170, 130, p.accent);
 		const bool cover = g && !g->cover.empty();
 		const bool wide = material() && lay();	// (the screen's own shape: room beside the text for the cover)
+		const bool critical = g && failedDl(*g) && !pcRefreshing;
+		if (!status.empty()) text(fit(status, true, 22, 420), true, 22, 170, 130, critical ? mcol("dangerText") : p.accent);
+		// (E5) the progress component's bar under the status (4:3 only: on the screen layout the help starts there, and the sheet's row has the bar): the accent's fill while it downloads, the critical colour
+		// (as far as it got) when it failed
+		if (!wide && g && (loading(*g) || critical) && !pcRefreshing) pcBar(170, 158, 420, pcDlPct / 100.0, critical);
 		wrapped(help, 20, 50, wide ? HELP_TOP : 196, cover ? (wide ? 480 : 360) : 540, 7, p.muted);
 		if (cover)
 		{
@@ -465,16 +612,29 @@ namespace banana
 				const PcRow& x = pcRows[top + r];
 				const bool on = top + r == pcRow, danger = x.id == "remove" && pcArm && on;
 				std::string value = x.value;
-				if (x.id == "stop") value = std::to_string(pcDlPct) + "%";
+				if (x.id == "dl") value = pcDlMeta();
 				if (danger) value = "A again to remove";
-				row(r, on, x.label, value, x.arrows, danger, x.id == "play" ? "pcplay" : x.id == "get" ? "update" : x.id == "remove" || x.id == "stop" ? "poweroff" : "sliders");
+				const bool dl = x.id == "dl" || x.id == "retry";
+				row(r, on, x.label, value, x.arrows, danger || x.id == "retry",
+					x.id == "play" ? "pcplay" : x.id == "get" || dl || x.id == "busy" ? "update" : x.id == "remove" || x.id == "stop" ? "poweroff" : "sliders");
+				// (E5) the progress component: its bar along the row's foot, under the words
+				if (dl)
+				{
+					const float y = rowY + r * pitch, l = mat ? 18 + px(16 + 72 + 24) : 34, rt = mat ? 622 - px(24) : 606;
+					pcBar(l, y + rowH - (mat ? px(22) : 6), rt - l, pcDlPct / 100.0, x.id == "retry");
+				}
 			}
 			float bw = faceWidth("B", "Back");
 			face("B", "Back", 18, bw, 422);
+			// (A's word for the row: nothing on a row A does nothing on, a hint is shown only where it works)
+			const std::string rid = pcRow < (int)pcRows.size() ? pcRows[pcRow].id : std::string();
 			const bool arrows = pcRow < (int)pcRows.size() && pcRows[pcRow].arrows;
-			const char* al = arrows ? "Change" : "OK";
-			float aw = faceWidth("A", al);
-			face("A", al, 622 - aw, aw, 422);
+			const char* al = arrows ? "Change" : rid == "retry" ? "Retry" : rid == "stop" ? "Stop" : rid == "dl" || rid == "busy" ? nullptr : "OK";
+			if (al)
+			{
+				float aw = faceWidth("A", al);
+				face("A", al, 622 - aw, aw, 422);
+			}
 		}
 		be->endScreen();
 	}

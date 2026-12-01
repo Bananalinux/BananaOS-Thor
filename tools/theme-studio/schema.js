@@ -204,7 +204,7 @@
     "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index",
     "resumeWhen", "recent1Art", "recent2Art"];
   const GAME_FIELDS = ["title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon",
-    "achA", "achB", "achLabel", "achProgress", "fav", "index", "systemId", "systemName",
+    "achA", "achB", "achLabel", "achProgress", "fav", "index", "systemId", "systemName", "dlProgress",
     "achievements", "achievementsTotal", "system", "artAspect", "video", "shot",
     "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "raBadge<n>", "raBadge<n>Earned"];
   const HOOKS = [

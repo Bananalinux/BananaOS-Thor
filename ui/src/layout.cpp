@@ -94,7 +94,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "desc", "logo", "logoAspect", "kind", "group" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "desc", "logo", "logoAspect", "kind", "group", "dlProgress" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -742,6 +742,7 @@ namespace banana
 			else if (fId == GAMEF("achLabel")) out = EV(g.achLabel);
 			else if (fId == GAMEF("achProgress")) out = EV(g.achB > 0 ? (double)g.achA / g.achB : 0.0);
 			else if (fId == GAMEF("fav")) out = EV(g.fav ? 1.0 : 0.0);
+			else if (fId == GAMEF("dlProgress")) out = EV(dlProgress(g.path));
 			else if (fId == GAMEF("index")) out = EV((double)index);
 			else if (fId == GAMEF("system") || fId == GAMEF("systemName") || fId == GAMEF("systemId"))
 			{
@@ -1439,6 +1440,64 @@ namespace banana
 		std::string videoTexSrc;
 		bool videoDrawn = false, videoShowing = false;
 		mutable bool raWorking = false;	// a RetroAchievements answer is awaited (the menu looks again a few times a second)
+
+		// (E5) a PC game's download, for the hook game.dlProgress (item.dlProgress in a list): 0..1 while the steam tool
+		// downloads that .pc's game, -1 otherwise. The tool's one-line steam.progress ("<app id> <percent> <state> ...") is
+		// read at most once a second, each .pc's "steam = <app id>" once. While a frame drew a game with a download under
+		// way, nextWake looks at the file each second and draws again when it changed
+		mutable std::mutex dlMu;
+		mutable double dlReadAt = -1e9;
+		mutable std::string dlLine, dlId;
+		mutable double dlFrac = -1;
+		mutable std::unordered_map<std::string, std::string> pcIds;
+		mutable bool dlWatch = false;
+		static std::string dlFile() { const char* r = getenv("BANANA_RUN"); return std::string(r && *r ? r : "/run/banana") + "/steam.progress"; }
+		static std::string dlRead() { std::ifstream f(dlFile()); std::string l; std::getline(f, l); return l; }
+		double dlProgress(const std::string& path) const
+		{
+			if (path.size() < 4 || path.compare(path.size() - 3, 3, ".pc") != 0) return -1;
+			std::lock_guard<std::mutex> l(dlMu);
+			const double t = monoMs();
+			if (t - dlReadAt >= 1000)
+			{
+				dlReadAt = t;
+				dlLine = dlRead();
+				char id[32] = "", st[16] = "";
+				int pct = 0;
+				const bool on = sscanf(dlLine.c_str(), "%31s %d %15s", id, &pct, st) == 3 && !strcmp(st, "downloading");
+				dlId = on ? id : "";
+				dlFrac = std::max(0, std::min(100, pct)) / 100.0;
+			}
+			if (dlId.empty()) return -1;
+			dlWatch = true;
+			auto it = pcIds.find(path);
+			if (it == pcIds.end())
+			{
+				if (pcIds.size() > 4096) pcIds.clear();
+				std::string v;
+				std::ifstream f(path);
+				for (std::string ln; std::getline(f, ln);)
+				{
+					size_t a = ln.find_first_not_of(" \t");
+					if (a == std::string::npos || ln.compare(a, 5, "steam") != 0) continue;
+					size_t e = ln.find_first_not_of(" \t", a + 5);
+					if (e == std::string::npos || ln[e] != '=') continue;
+					v = ln.substr(e + 1);
+					v.erase(0, v.find_first_not_of(" \t"));
+					while (!v.empty() && (v.back() == ' ' || v.back() == '\r' || v.back() == '\t')) v.pop_back();
+				}
+				it = pcIds.emplace(path, v).first;
+			}
+			return !it->second.empty() && it->second == dlId ? dlFrac : -1;
+		}
+		// (nextWake's look: the file changed since the frame read it, the next frame reads it again)
+		bool dlChanged() const
+		{
+			std::lock_guard<std::mutex> l(dlMu);
+			if (dlRead() == dlLine) return false;
+			dlReadAt = -1e9;
+			return true;
+		}
 		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			std::string src = imageSrc(c, K("src"));
@@ -1851,6 +1910,7 @@ namespace banana
 		{
 			hits.clear();
 			raWorking = false;
+			dlWatch = false;
 			usedTime = false;
 			usedSaverStep = false;
 			usedIdle = false;
@@ -2533,6 +2593,7 @@ namespace banana
 		if (d->raWorking) sooner(250);
 		// (the screensaver at its own rate, behavior.saverFps: PERF-01)
 		const double t = d->clockNow(), paced = d->lastFrame + 1000.0 / (d->saver ? d->saverFps : d->fps) - t;
+		if (d->dlWatch) { if (d->dlChanged()) return 0; sooner(1000); }	// (a download's bar, E5)
 		if (d->usedTime) sooner(std::max(0, (int)paced));
 		// E10: a frame when the idle time comes, the fade's frames, then nothing
 		if (d->usedIdle && !d->saver) sooner(d->idleWake(t, d->idleDrawn, paced));

@@ -2569,3 +2569,21 @@ settings		Large	Grande
 settings		The text as the theme draws it.	El texto tal como lo dibuja el tema.
 settings		All the text 1.15 times as large.	Todo el texto 1,15 veces más grande.
 settings		The top screen's battery and clock, the boot animation, and the DS cartridges.	La batería y el reloj de la pantalla superior, la animación de arranque y los cartuchos DS.
+settings		%d %%	%d %%
+settings		%d %% · %.1f of %.1f GB	%d %% · %.1f de %.1f GB
+settings		%d %% · %.0f of %.0f MB	%d %% · %.0f de %.0f MB
+settings		Under a minute left	Queda menos de un minuto
+settings		%d min left	Quedan %d min
+settings		%d h %d min left	Quedan %d h %d min
+settings		Couldn't download	No se pudo descargar
+settings		Couldn't download: %s	No se pudo descargar: %s
+settings		Retry	Reintentar
+settings		Another game is downloading	Se está descargando otro juego
+settings		Retry goes on from what is already on the card. The steam tool's log is banana/logs/steam.log.	Reintentar sigue desde lo que ya está en la tarjeta. El registro de la herramienta de Steam es banana/logs/steam.log.
+settings		Another game is downloading. One download at a time: this one can start when that one ends or is stopped.	Se está descargando otro juego. Una descarga cada vez: esta puede empezar cuando aquella termine o se detenga.
+settings		no internet	sin internet
+settings		not logged in	sin sesión iniciada
+settings		the card can't be written	no se puede escribir en la tarjeta
+settings		the download did not finish	la descarga no terminó
+settings		nothing was downloaded	no se descargó nada
+settings		its program was not found	no se encontró su programa

@@ -289,6 +289,7 @@ namespace banana
 			else if (style == "knobOn") { radius(1000); m.stops = { { 0, mcol("knobTop") }, { 1, mcol("knobLow") } }; }
 			else if (style == "track") { radius(6); m.stops = { { 0, mcol("track") } }; }
 			else if (style == "fill") { radius(6); m.stops = { { 0, mcol("stateTop") }, { sAt, mcol("stateMid") }, { 1, mcol("stateLow") } }; }
+			else if (style == "dfill") { radius(6); m.stops = { { 0, mcol("dangerTop") }, { 0.4f, mcol("danger") }, { 1, mcol("dangerLow") } }; }	// (a failed download's bar, E5)
 			else if (style == "scrub") { radius(4); m.stops = { { 0, mcol("raised2") } }; }
 			else if (style == "thumb") { radius(4); m.stops = { { 0, mcol("ring") } }; }
 			else if (style == "dot") { radius(1000); m.stops = { { 0, mcol("ring") } }; }

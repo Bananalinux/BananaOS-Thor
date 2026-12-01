@@ -238,6 +238,10 @@
         { "type": "group", "visible": "=item.systemId != sys.id && item.systemId != ''", "x": "=12 * p", "bottom": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
           "padding": "=10 * p", "radius": "=10 * p", "fill": "#000000c0",
           "children": [ { "type": "text", "text": "=upper(item.systemId)", "font": "pixel-medium", "size": "=26 * tp", "color": "#f3f2ee" } ] },
+        // (E5) a PC game downloading: a 6 dp bar along the tile's foot
+        { "type": "group", "x": "=16 * p", "bottom": "=14 * p", "w": "=(CS - 32) * p", "h": "=6 * p", "visible": "=item.dlProgress >= 0", "children": [
+          { "type": "rect", "radius": "=3 * p", "fill": "#000000b3" },
+          { "type": "rect", "w": "=max(0.02, clamp(item.dlProgress, 0, 1)) * 100 + '%'", "radius": "=3 * p", "fill": "=a" } ] },
         { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
       ]
     },
@@ -385,6 +389,9 @@
               "visible": "=game.art != ''", "scale": "=1 - 0.03 * lp" },
             { "type": "rect", "x": "=(DW - M - cw) * p", "y": "=(948 - ch) * p", "w": "=cw * p", "h": "=ch * p", "radius": "=20 * p", "border": "=2 * p",
               "borderColor": "#ffffff26", "visible": "=game.art != ''" },
+            // a PC game downloading (E5: game.dlProgress, -1 when none): the progress bar along the cover's foot
+            { "use": "bar", "x": "=(DW - M - cw + 24) * p", "y": "=(948 - 36) * p", "w": "=(cw - 48) * p", "visible": "=game.dlProgress >= 0 && game.art != ''",
+              "with": { "v": "=game.dlProgress" } },
             // no cover: a large cartridge in the system's colour where the cover would stand (no dead zone)
             { "type": "group", "x": "=(DW - M - (wide ? 500 : 390)) * p", "y": "=(948 - (wide ? 640 : 500)) * p", "w": "=(wide ? 500 : 390) * p", "h": "=(wide ? 640 : 500) * p",
               "visible": "=game.art == ''", "children": [

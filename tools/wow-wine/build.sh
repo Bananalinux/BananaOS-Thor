@@ -16,7 +16,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-WORK=${WORK:-$PWD/wow-wine-work}
+WORK=$(realpath -m "${WORK:-$PWD/wow-wine-work}")
 STOCK=${STOCK:-0}
 JOBS=${JOBS:-$(nproc)}
 
@@ -41,6 +41,10 @@ libudev-dev,libwayland-dev,libxkbcommon-dev,libegl-dev,libgl-dev,libunwind-dev,l
 
 # GE's own aarch64 flags (proton-ge-custom Makefile.in: aarch64_CFLAGS)
 ARCH_CFLAGS="-march=armv8.2-a -mtune=cortex-x3"
+# reproducible output: no work-dir paths in the binaries (assert strings), PE time stamps from SOURCE_DATE_EPOCH
+# (lld), here GE_COMMIT's commit time
+PREFIX_MAP="-ffile-prefix-map=$WORK=/wow-wine-work"
+export SOURCE_DATE_EPOCH=1793686751
 
 SRC=$WORK/proton-ge-custom
 WINE=$SRC/wine
@@ -73,10 +77,12 @@ step_fetch() {
     [ "$(git -C "$SRC" ls-tree HEAD wine | awk '{print $3}')" = "$WINE_COMMIT" ]
     [ "$(git -C "$SRC" ls-tree HEAD wine-staging | awk '{print $3}')" = "$STAGING_COMMIT" ]
     git_at "$SRC/wine-staging" "$STAGING_URL" "$STAGING_COMMIT"
-    if [ "$(git -C "$WINE" rev-parse 'HEAD^{commit}' 2>/dev/null)" != "$WINE_COMMIT" ] &&
-       ! git -C "$WINE" cat-file -e "$WINE_COMMIT^{commit}" 2>/dev/null; then
+    if git -C "$WINE" cat-file -e "$WINE_COMMIT^{commit}" 2>/dev/null; then
+        git -C "$WINE" checkout -q --detach "$WINE_COMMIT"
+    else
         git_at "$WINE" "$WINE_URL" "$WINE_COMMIT"
     fi
+    [ "$(git -C "$WINE" rev-parse HEAD)" = "$WINE_COMMIT" ]
     git -C "$WINE" cat-file -e "$WINE_REVERTED^" 2>/dev/null ||
         git -C "$WINE" fetch -q --depth 2 "$WINE_URL" "$WINE_REVERTED"
 
@@ -91,37 +97,45 @@ step_fetch() {
 }
 
 step_sysroot() {
-    [ -e "$SYSROOT/usr/lib/aarch64-linux-gnu/libc.so" ] && return 0
+    [ -e "$SYSROOT/.complete" ] && return 0
     log "sysroot: Debian $DEBIAN_SUITE arm64 from snapshot $DEBIAN_SNAPSHOT"
-    as_root rm -rf "$SYSROOT"
+    # built aside and moved into place when complete, so an interrupted run is never taken for a finished one
+    local tmp=$SYSROOT.tmp
+    as_root rm -rf "$SYSROOT" "$tmp"
     as_root mmdebstrap --variant=extract --architectures=arm64 \
         --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
         --aptopt='Acquire::Check-Valid-Until "false"' \
-        --include="$SYSROOT_PKGS" "$DEBIAN_SUITE" "$SYSROOT" \
+        --include="$SYSROOT_PKGS" "$DEBIAN_SUITE" "$tmp" \
         "http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/"
-    as_root chown -R "$(id -u):$(id -g)" "$SYSROOT"
+    as_root chown -R "$(id -u):$(id -g)" "$tmp"
     # Debian's lib*.so dev links point at /lib/...: make them relative so they resolve inside the sysroot
-    find "$SYSROOT/usr/lib" -type l -lname '/*' | while read -r l; do
-        ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$SYSROOT$(readlink "$l")")" "$l"
+    find "$tmp/usr/lib" -type l -lname '/*' | while read -r l; do
+        ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$tmp$(readlink "$l")")" "$l"
     done
+    touch "$tmp/.complete"
+    mv "$tmp" "$SYSROOT"
 }
 
 step_prep() {
     log "prep: GE's protonprep wine section, then patches/ (STOCK=$STOCK)"
     # GE's script: the patch helpers (lines before the first section) and section "(2) WINE PATCHING", which starts by
     # resetting and cleaning the wine tree, so this step can be run again.
-    local prep=$WORK/ge-wine-prep.sh script=$SRC/patches/protonprep-valve-staging.sh
+    local prep=$WORK/ge-wine-prep.sh script=$SRC/patches/protonprep-valve-staging.sh marker
+    for marker in '### (1) PREP SECTION ###' '### (2) WINE PATCHING ###' '### END WINE PATCHING ###'; do
+        grep -qxF "$marker" "$script" || { echo "GE's prep script has no '$marker' line" >&2; exit 1; }
+    done
     { sed -n '1,/^### (1) PREP SECTION ###/p' "$script" | sed '$d'
       sed -n '/^### (2) WINE PATCHING ###/,/^### END WINE PATCHING ###/p' "$script"; } > "$prep"
     grep -q 'git reset --hard HEAD' "$prep"
     (cd "$SRC" && bash "$prep") > "$WORK/ge-wine-prep.log" 2>&1 ||
         { tail -30 "$WORK/ge-wine-prep.log"; exit 1; }
-    if grep -E 'FAILED|^Reversed|malformed patch' "$WORK/ge-wine-prep.log"; then
+    # patch, git apply and wine-staging's patchinstall.py each word a failure differently
+    if grep -Ei 'failed|^reversed|malformed patch|no file to patch|can.t find file|^error' "$WORK/ge-wine-prep.log"; then
         echo "GE's patches did not apply cleanly (see $WORK/ge-wine-prep.log)" >&2; exit 1
     fi
     # GE's Makefile.in (.wine-post-source): generate the Vulkan thunks and the spec-derived files (syscall tables)
     (cd "$WINE" && XDG_CACHE_HOME="$WORK/cache" dlls/winevulkan/make_vulkan -x vk.xml -X video.xml &&
-     { tools/make_specfiles || true; }) >> "$WORK/ge-wine-prep.log" 2>&1
+     tools/make_specfiles) >> "$WORK/ge-wine-prep.log" 2>&1 || { tail -30 "$WORK/ge-wine-prep.log"; exit 1; }
     if [ "$STOCK" != 1 ]; then
         for p in "$HERE"/patches/*.patch; do
             echo "applying $(basename "$p")" >&2
@@ -158,10 +172,10 @@ step_configure() {
         --without-ffmpeg --disable-winedmo --disable-wineopenxr --without-cups --without-sane --without-gphoto --without-v4l2 \
         --without-krb5 --without-netapi --without-pcap --without-capi --without-oss --without-usb --without-xshape \
         PKG_CONFIG=pkg-config CC="clang --target=aarch64-linux-gnu --sysroot=$SYSROOT" \
-        CFLAGS="-O2 $ARCH_CFLAGS" \
+        CFLAGS="-O2 $ARCH_CFLAGS $PREFIX_MAP" \
         LDFLAGS="-fuse-ld=lld -Wl,--allow-shlib-undefined" \
         WAYLAND_SCANNER="$(command -v wayland-scanner)" \
-        CROSSCFLAGS="-O2 $ARCH_CFLAGS" \
+        CROSSCFLAGS="-O2 $ARCH_CFLAGS $PREFIX_MAP" \
         > configure.log 2>&1) || { tail -40 "$BUILD/configure.log"; exit 1; }
     grep -E '^configure: (WARNING|.* not found|Finished)' "$BUILD/configure.log" >&2 || true
 }
@@ -183,7 +197,7 @@ step_install() {
     rm -rf "$DEST/files/include" "$DEST/files/share/man" "$DEST/files/share/applications"
     # debug info out (GE ships stripped files too); PE files keep their export/import tables
     find "$DEST/files" -type f \( -path '*/aarch64-unix/*' -o -path '*/bin/*' \) -exec sh -c \
-        'for f; do head -c4 "$f" | grep -q ELF && llvm-strip --strip-unneeded "$f"; done' sh {} +
+        'for f; do if head -c4 "$f" | grep -q ELF; then llvm-strip --strip-unneeded "$f"; fi; done' sh {} +
     find "$DEST/files/lib/wine/aarch64-windows" -type f -exec llvm-strip --strip-debug {} + 2>/dev/null || true
     # licences (LGPL-2.1+: the source is the pinned revisions + patches above; see tools/wow-wine/README.md)
     mkdir -p "$DEST/files/share/doc/wine"

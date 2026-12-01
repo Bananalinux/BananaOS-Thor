@@ -13,6 +13,7 @@ same Wine the Thor runs, plus one patch that makes copied thunks work, and tests
 | `test/copied-syscall.c` | regression test: a Windows ARM64 program that copies `Nt*` thunks and calls the copies |
 | `test/run-test.sh` | builds the test and runs it under one Wine tree (natively on aarch64, or through qemu-user) |
 | `test/results.md` | the red (before) and green (after) runs |
+| `THOR-CHECKLIST.md` | what the owner's session runs on the Thor |
 
 ## The bug and the fix
 
@@ -53,8 +54,8 @@ and the unix side (`dlls/ntdll/unix/signal_arm64.c`, `signal_alloc_thread`, whic
 Windows applications don't use `GdiTebBatch` on ARM64; Wine's i386/x86_64 backends are untouched; the ARM64EC
 thunks (`__arm64ec__`) were already position-independent (`adrp`) and are unchanged.
 
-Other code that knows the thunk layout, checked: `dlls/ntdll/tests/virtual.c` (`get_syscall_id`, updated to the
-new layout), `dlls/ntdll/loader.c` (its `ldr x16` is the delay-import stub, not a syscall thunk), winebuild (doesn't
+Other code that knows the thunk layout, checked: `dlls/ntdll/tests/virtual.c` (`get_syscall_id`) and
+`tools/winedump/pe.c` (its `[syscall=...]` annotation), both updated to the new layout; `dlls/ntdll/loader.c` (its `ldr x16` is the delay-import stub, not a syscall thunk), winebuild (doesn't
 generate aarch64 syscall thunks in Wine 11), the unix dispatcher (gets the caller in x9 as before; the thunk's size
 isn't assumed anywhere).
 
@@ -139,22 +140,9 @@ of the GE tree, copied into the prefix's `system32` as today).
   present: libvulkan, libSDL2 (winebus' SDL pad backend), Xrandr/Xi/Xcursor/Xfixes/Xinerama/Xcomposite/Xrender/Xxf86vm,
   libGL/libEGL, freetype, fontconfig, gnutls, dbus.
 
-### What only the Thor can tell
+### On the Thor
 
-1. Unpack it (`tar -C /data/pc/runtime -xf wine-GE-Proton11-12-aarch64-wow.tar.zst`), point the 2026-12-01 launcher at
-   `/data/pc/runtime/wine-wow/files/bin/wine` instead of GE's, same environment (`WINEESYNC=0 WINEFSYNC=0
-   TU_DEBUG=noconform MESA_VK_WSI_PRESENT_MODE=mailbox DISPLAY=:0`, `WAYLAND_DISPLAY` unset).
-2. Prefix: GE's was made by a Wine that also has ARM64EC and i386 parts. Wine updates a prefix when its version
-   changes; if `wineboot` complains, use a fresh prefix (then DXVK aarch64 into `system32` and the overrides
-   `d3d11,dxgi=n,b`, and the winebus SDL keys, as before).
-3. `ldd /data/pc/runtime/wine-wow/files/lib/wine/aarch64-unix/winex11.so` and `.../ntdll.so`: nothing "not found".
-4. The client's `gx.log` gets past `<IsGPUDriverOutOfDate> No` to "Detected Graphics Defaults", the window is
-   mapped, and the login screen appears.
-5. Optional: run `tools/wow-wine/test/run-test.sh /data/pc/runtime/wine-wow/files` (needs the test exe built on a PC
-   with llvm-mingw; it is tiny) and Wine's `ntdll_test.exe virtual` natively, which qemu-user can't.
-
-If it gets past the hang and fails later, the next suspect is DS-Forever's other patch, the "NLS fallback allocation
-fix" (guide 00, section 4), not attempted here.
+The device checklist, in the `thor-bringup` skill's form: [THOR-CHECKLIST.md](THOR-CHECKLIST.md).
 
 ## Licence
 

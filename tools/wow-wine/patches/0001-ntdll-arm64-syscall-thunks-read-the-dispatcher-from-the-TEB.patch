@@ -17,13 +17,13 @@ The approach is DS-Forever's "ARM64 copied-syscall fix" (Jreese702/DS-Forever,
 whose patch source is not published), traced by disassembly of its Wine package;
 this is an independent implementation from that description.
 
-Also update the thunk pattern in ntdll's virtual tests.
+Also update the two other places that match the thunk: get_syscall_id() in
+ntdll's virtual tests and winedump's syscall annotation.
 ---
 diff --git a/dlls/ntdll/tests/virtual.c b/dlls/ntdll/tests/virtual.c
-index 6730315d..116d4d44 100644
 --- a/dlls/ntdll/tests/virtual.c
 +++ b/dlls/ntdll/tests/virtual.c
-@@ -2420,7 +2420,7 @@ static int get_syscall_id( void *code )
+@@ -2420,7 +2420,7 @@
      if ((instr[0] & 0xffe0001f) == 0xd4000001 && instr[1] == 0xd65f03c0)  /* windows */
          return (instr[0] >> 5) & 0xffff;
      if ((instr[0] & 0xffe0001f) == 0xd2800008 && instr[1] == 0xaa1e03e9 &&
@@ -33,10 +33,9 @@ index 6730315d..116d4d44 100644
  #elif defined __arm__
      const USHORT *instr = code;
 diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
-index a7b5e227..40b91731 100644
 --- a/dlls/ntdll/unix/signal_arm64.c
 +++ b/dlls/ntdll/unix/signal_arm64.c
-@@ -67,10 +67,13 @@ WINE_DEFAULT_DEBUG_CHANNEL(seh);
+@@ -67,10 +67,13 @@
  
  struct arm64_thread_data
  {
@@ -51,7 +50,7 @@ index a7b5e227..40b91731 100644
  
  static inline struct arm64_thread_data *arm64_thread_data(void)
  {
-@@ -1535,6 +1538,11 @@ void signal_init_threading(void)
+@@ -1535,6 +1538,11 @@
   */
  NTSTATUS signal_alloc_thread( TEB *teb )
  {
@@ -64,7 +63,6 @@ index a7b5e227..40b91731 100644
  }
  
 diff --git a/include/wine/asm.h b/include/wine/asm.h
-index 172d7c8a..c2e2e15b 100644
 --- a/include/wine/asm.h
 +++ b/include/wine/asm.h
 @@ -244,16 +244,19 @@
@@ -91,3 +89,15 @@ index 172d7c8a..c2e2e15b 100644
  #elif defined __arm64ec__
  # define __ASM_SYSCALL_FUNC(id,name) \
      asm( ".seh_proc \"#" #name "$hp_target\"\n\t" \
+diff --git a/tools/winedump/pe.c b/tools/winedump/pe.c
+--- a/tools/winedump/pe.c
++++ b/tools/winedump/pe.c
+@@ -847,7 +847,7 @@
+         if (!instr) break;
+         if (((instr[0] & 0xffe0001f) == 0xd4000001 && instr[1] == 0xd65f03c0) || /* windows */
+             ((instr[0] & 0xffe0001f) == 0xd2800008 && instr[1] == 0xaa1e03e9 && /* wine */
+-             instr[3] == 0xf9400210 && instr[4] == 0xd63f0200 && instr[5] == 0xd65f03c0))
++             instr[2] == 0xf9417e50 && instr[3] == 0xd63f0200 && instr[4] == 0xd65f03c0))
+             printf( "  [syscall=%04x]", (instr[0] >> 5) & 0xffff );
+         break;
+     }

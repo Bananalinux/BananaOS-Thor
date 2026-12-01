@@ -94,6 +94,9 @@ Configure differences from GE's own aarch64 build, and why:
   emulation is needed (guide). Smaller and quicker.
 - no ffmpeg (`winedmo`), vosk, piper, OpenXR: GE builds those from its own submodules; WoW needs none of them.
 - Debian 12 sysroot instead of GE's Steam Runtime 4 (Debian 13): an older glibc floor, so it loads on ROCKNIX.
+  One exception: GE's Wayland-driver patches need libxkbcommon >= 1.6 (bookworm: 1.5), so Debian 13's
+  libxkbcommon/libxkbregistry headers and link libraries are laid over the sysroot. That only affects
+  `winewayland.so`, which links `libxkbcommon.so.0` from the device at run time (sway's own, newer).
 - Same optimisation flags as GE (`-O2 -march=armv8.2-a -mtune=cortex-x3`), no `-Werror`, `--disable-tests` (as GE;
   some staging tests don't build).
 

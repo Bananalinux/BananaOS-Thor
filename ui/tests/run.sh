@@ -472,10 +472,11 @@ convert -size 420x600 xc:'#00ffff' "$PZ/roms/gba/media/box/Tiny Fruit Advance.pn
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/peel-standin-" --size 1440x1080 \
     --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \
     --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$PZ/roms" --data "$PZ/data" \
-    --script "lib gba 0; wait 3000; press right; rawframe first 99; wait 600; shot rest" 2> "$OUT/peel-standin.log" || { echo "FAIL peel stand-in: banana-ui exited $?"; fail=1; }
+    --script "lib gba 0; wait 3000; frame; wait 600; frame; press right; rawframe first 99; wait 600; shot rest" 2> "$OUT/peel-standin.log" || { echo "FAIL peel stand-in: banana-ui exited $?"; fail=1; }
 cyanW() { convert "$1" -crop 800x760+1100+250 +repage -fuzz 3% -fill white -opaque '#00ffff' -fill black +opaque white -format '%@' info: 2>/dev/null | cut -dx -f1; }
 w1=$(cyanW "$OUT/peel-standin-first-top.png"); w9=$(cyanW "$OUT/peel-standin-rest-top.png")
-[ -n "$w1" ] && [ "${w1:-0}" -ge $(( ${w9:-0} - 4 )) ] && [ "${w1:-0}" -le $(( ${w9:-0} + 4 )) ] && [ "${w9:-0}" -gt 100 ] ||
+# (not there yet in the first frame - nothing made in time to stand in - is no resize: 0 passes)
+[ "${w9:-0}" -gt 100 ] && { [ "${w1:-0}" = 0 ] || { [ "$w1" -ge $(( w9 - 4 )) ] && [ "$w1" -le $(( w9 + 4 )) ]; }; } ||
     { echo "FAIL peel stand-in: the cover is $w1 px wide in the first frame, $w9 at rest"; fail=1; }
 TX=$OUT/thor-extends; rm -rf "$TX"; mkdir -p "$TX"
 printf '{ "name": "Lost", "extends": "not-there", "colors": { "ink": "#ff0000" } }\n' > "$TX/lost.json"

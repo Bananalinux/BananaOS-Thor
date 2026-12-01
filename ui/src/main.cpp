@@ -3725,7 +3725,7 @@ int main(int argc, char** argv)
 	{
 		std::string bd;
 		if (const char* e = getenv("BANANA_BOARD")) bd = e; else { std::ifstream f("/etc/banana/board"); std::getline(f, bd); }
-		if (bd == "thor" && !getenv("BANANA_SAFE") && settings["theme"].compare(0, 10, "user:thor-") != 0 && settings["theme"] != "user:peel" &&
+		if (bd == "thor" && !getenv("BANANA_SAFE") && settings["theme"].compare(0, 10, "user:thor-") != 0 && settings["theme"].compare(0, 9, "user:peel") != 0 &&
 			settings["theme"].compare(0, 5, "file:") != 0)	// (file: a tool's own theme file - Theme Studio's preview - as asked)	// (a safe start keeps the built-in theme it asked for)
 		{
 			logf("theme: %s isn't one of the Thor's: Peel", settings["theme"].c_str());

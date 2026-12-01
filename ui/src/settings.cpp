@@ -684,7 +684,7 @@ namespace banana
 			const bool thorOnly = board_() == "thor";
 			if (thorOnly) { names.clear(); values.clear(); }
 			for (auto& t : userThemes())
-				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0 || t.value == "user:peel") { names.push_back(t.name); values.push_back(t.value); }	// (Peel: the Thor's default, E14)
+				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0 || t.value.compare(0, 9, "user:peel") == 0) { names.push_back(t.name); values.push_back(t.value); }	// (Peel: the Thor's default, E14)
 			add(D, "picture", "Theme", "How the menu looks. Your own themes go in banana/themes on the card.",
 				menu, "theme", names, values);
 		}
@@ -1658,8 +1658,13 @@ namespace banana
 		{
 			// the themes as they are on the card now: one copied over file sharing while the menu runs is listed the
 			// next time Settings opens (the list was made once, when banana-ui started)
-			it.names = { "Dark", "Light", "Carts" }; it.values = { "dark", "light", "carts" };
-			for (auto& t : userThemes()) { it.names.push_back(t.name); it.values.push_back(t.value); }
+			// (the AYN Thor: only its own themes and Peel, as the row was first made below - the gallery shows this list, and
+			// its pictures of other themes came out as Peel, the guard's: the owner's Thor, 2026-12-01)
+			const bool thorOnly = board_() == "thor";
+			it.names.clear(); it.values.clear();
+			if (!thorOnly) { it.names = { "Dark", "Light", "Carts" }; it.values = { "dark", "light", "carts" }; }
+			for (auto& t : userThemes())
+				if (!thorOnly || t.value.compare(0, 10, "user:thor-") == 0 || t.value.compare(0, 9, "user:peel") == 0) { it.names.push_back(t.name); it.values.push_back(t.value); }
 		}
 		if (it.key == "DSFLIP_SHADER" || it.key == "kms.shader")
 			shaderChoices(data, it.names, it.values);

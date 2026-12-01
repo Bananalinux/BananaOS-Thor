@@ -177,8 +177,13 @@ rm -f "$TS/usbmode"
 # the Thor offers only its own themes (Peel, its default since E14, and thor-*), and a theme from before goes back to
 # Peel; the RG DS lists them all
 ts_run themes-thor "home 0; rows Display & sound" BANANA_ROCKNIX=1
-ts_check themes-thor "rows Display & sound: .*|Theme=Peel,Thor OLED[^|]*|"
+ts_check themes-thor "rows Display & sound: .*|Theme=Peel,Peel Light,Thor OLED[^|]*|"
 ts_not themes-thor "rows Display & sound: .*Theme=[^|]*Dark"
+# ...and after Settings has opened (its list made again from the card: the Theme gallery shows it). It listed every
+# theme, and the gallery drew the others as Peel (the owner's Thor, 2026-12-01)
+ts_run themes-open "home 0; press start; press b; rows Display & sound" BANANA_ROCKNIX=1
+ts_check themes-open "rows Display & sound: .*|Theme=Peel,Peel Light,Thor OLED[^|]*|"
+ts_not themes-open "rows Display & sound: .*Theme=[^|]*\\(Dark\\|Canvas\\|Sakura\\)"
 ts_not themes-thor "rows Display & sound: .*Theme=[^|]*Canvas"
 printf 'theme = user:canvas\n' >> "$TS/data/settings.conf"
 ts_run themes-back "home 0" BANANA_ROCKNIX=1

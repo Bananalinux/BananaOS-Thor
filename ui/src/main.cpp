@@ -5594,7 +5594,9 @@ int main(int argc, char** argv)
 		dirty = true;
 		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
 		menuIdle.activity(nowMs());	// (and the idle timers')
-		{ std::lock_guard<std::mutex> l(worker.uiLock); ui->input(nowMs()); }	// (and the idle dim's, E10)
+		// (and the idle dim's, E10. worker.uiLock is held already, since findGame above: locking it again here hung the
+		// menu at every game's end - the owner's Thor, 2026-12-01)
+		ui->input(nowMs());
 		batteryDue = true;	// a step passed during the game shows now
 	};
 

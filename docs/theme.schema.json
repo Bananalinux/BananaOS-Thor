@@ -96,7 +96,7 @@
     },
     "font": {
       "type": "string",
-      "description": "The default font of text elements. A built-in name (pixel, pixel-medium, inter, inter-medium, inter-semibold, inter-bold) or a name given in \"fonts\"."
+      "description": "The default font of text elements. A built-in name (pixel, pixel-medium, inter, inter-medium, inter-semibold, inter-bold, creato, creato-light, creato-medium, creato-bold, creato-extrabold, creato-black, logo: all Creato Display) or a name given in \"fonts\"."
     },
     "vars": {
       "type": "object",

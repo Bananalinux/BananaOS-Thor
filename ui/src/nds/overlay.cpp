@@ -1,5 +1,6 @@
 // banana-ui: the DS companion's overlay (overlay.h).
 #include "overlay.h"
+#include "../fonts.h"
 #include "../lang.h"
 #include "../settings_draw.h"
 #include <algorithm>
@@ -114,7 +115,7 @@ namespace banana::nds
 	}
 	static std::shared_ptr<rnds::Font> font(bool medium)
 	{
-		if (!fonts[medium]) fonts[medium] = rnds::Font::load(assetsDir + (medium ? "/fonts/PixelifySans-Medium.ttf" : "/fonts/PixelifySans-Regular.ttf"));
+		if (!fonts[medium]) fonts[medium] = rnds::Font::load(banana::fonts::rnds(assetsDir, medium ? banana::fonts::MEDIUM : banana::fonts::REGULAR));
 		return fonts[medium];
 	}
 

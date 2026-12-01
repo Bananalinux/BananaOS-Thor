@@ -451,6 +451,18 @@ namespace rnds
 			sFallback = std::move(f); sFallbackPx = pixelSize; sDeviceScale = deviceScale > 0 ? deviceScale : 1;
 		}
 	}
+	// Banana: the fallback drawn at the text's own size, before the pixel one (Inter beside Creato Display: Cyrillic,
+	// arrows, stars; ui/src/fonts.h). Characters neither font has still go to the pixel fallback (CJK)
+	static std::shared_ptr<Font> sScaled;
+	void setScaledFallbackFont(std::shared_ptr<Font> f)
+	{
+		std::shared_ptr<Font> old;
+		{
+			std::lock_guard<std::mutex> lock(sFtLock);
+			old = std::move(sScaled);
+			sScaled = std::move(f);
+		}
+	}
 	// the fallback's device size for text of `device` px: the whole multiple of its pixel size nearest the text's em (as
 	// a CJK typeface is set at the same size as the Latin beside it), never under one pixel per pixel
 	static float fallbackSize(float device)
@@ -515,14 +527,18 @@ namespace rnds
 	bool Font::hasGlyph(uint32_t cp)
 	{
 		std::lock_guard<std::mutex> lock(sFtLock);
-		return glyphIndex(cp) != 0 || (sFallback && sFallback.get() != this && sFallback->glyphIndex(cp) != 0);
+		return glyphIndex(cp) != 0 || (sScaled && sScaled.get() != this && sScaled->glyphIndex(cp) != 0) ||
+			(sFallback && sFallback.get() != this && sFallback->glyphIndex(cp) != 0);
 	}
 
 	// the font that draws cp: this one, or the fallback when only it has the character
 	Font* Font::faceFor(uint32_t cp, unsigned& gi)
 	{
 		gi = glyphIndex(cp);
-		if (gi || !sFallback || sFallback.get() == this) return this;
+		if (gi) return this;
+		if (sScaled && sScaled.get() != this)
+			if (unsigned f = sScaled->glyphIndex(cp)) { gi = f; return sScaled.get(); }
+		if (!sFallback || sFallback.get() == this) return this;
 		unsigned f = sFallback->glyphIndex(cp);
 		if (!f) return this;
 		gi = f;
@@ -549,7 +565,8 @@ namespace rnds
 			// the fallback's advance at its device size, in CSS px (whole ones, as the layout keeps them)
 			FT_Fixed adv = 0;
 			FT_Get_Advance(fb->mFace, gi, FT_LOAD_NO_SCALE, &adv);
-			memo = roundi(adv * fallbackSize(size * sDeviceScale) / fb->mUpm / sDeviceScale);
+			memo = fb == sScaled.get() ? roundi(adv * size / fb->mUpm)	// (the scaled fallback: at the text's size)
+				: roundi(adv * fallbackSize(size * sDeviceScale) / fb->mUpm / sDeviceScale);
 			return memo;
 		}
 		FT_Fixed adv = 0;
@@ -770,6 +787,7 @@ namespace rnds
 		FT_Int32 flags = (gTextMode & 2) ? (FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) : FT_LOAD_TARGET_LIGHT;
 		// (Banana: a fallback character is drawn with its own face, at its own size: fallbackSize)
 		int fbSize64 = 0;
+		const Font* fbSized = nullptr;	// (the fallback face fbSize64 was set on)
 		for (size_t i = 0; i < line.text.size(); i++)
 		{
 			unsigned gi;
@@ -777,8 +795,8 @@ namespace rnds
 			int glyphSize64 = size64;
 			if (fnt != st.font.get())
 			{
-				glyphSize64 = roundi(fallbackSize(size) * 64);
-				if (fbSize64 != glyphSize64) { FT_Set_Char_Size(fnt->mFace, 0, (FT_F26Dot6)glyphSize64, 72, 72); fbSize64 = glyphSize64; }
+				glyphSize64 = fnt == sScaled.get() ? size64 : roundi(fallbackSize(size) * 64);
+				if (fbSize64 != glyphSize64 || fbSized != fnt) { FT_Set_Char_Size(fnt->mFace, 0, (FT_F26Dot6)glyphSize64, 72, 72); fbSize64 = glyphSize64; fbSized = fnt; }
 			}
 			FT_Face face = fnt->mFace;
 			float penX = pad + leftFrac + line.x[i] * scale;

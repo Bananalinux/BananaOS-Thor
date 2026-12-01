@@ -1,4 +1,5 @@
 #include "splash.h"
+#include "fonts.h"
 #include "../rnds/RndsUI.h"
 #include <algorithm>
 #include <cmath>
@@ -393,11 +394,11 @@ namespace banana
 		muted = 0xff6a655du;
 		// (the word in the theme's own ink: a variant's is another white)
 		if (rnds::Color c; rnds::themeColor("ink", c)) ink = 0xff000000u | (uint32_t)std::lround(c.r * 255) << 16 | (uint32_t)std::lround(c.g * 255) << 8 | (uint32_t)std::lround(c.b * 255);
-		// BananaOS in Pixelify Sans, 72 px of a 1080-line screen; the device's name in Inter (beside the banana's
-		// picture: <banana>/fonts), 34 px of the bottom screen's 1240 across (the canvas is drawn on it narrower)
+		// BananaOS in the wordmark's font (Creato Display Black Italic, fonts.h), 72 px of a 1080-line screen; the device's
+		// name in Creato Regular, 34 px of the bottom screen's 1240 across (the canvas is drawn on it narrower)
 		word = Mask(); device = Mask();
 		textMask(font, U"BananaOS", 72.0f * H / 1080, word.w, word.h, word.a);
-		const std::string inter = banana.substr(0, banana.rfind('/') + 1) + "fonts/Inter-Regular.ttf";
+		const std::string inter = fonts::fromBanana(banana.substr(0, banana.rfind('/')), fonts::REGULAR);
 		if (!textMask(inter, U"AYN Thor", 34.0f * W / 1240, device.w, device.h, device.a)) textMask(font, U"AYN Thor", 34.0f * W / 1240, device.w, device.h, device.a);
 		return true;
 	}

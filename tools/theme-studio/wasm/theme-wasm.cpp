@@ -130,6 +130,8 @@ extern "C"
 		// the fallback font for the characters the theme's fonts lack, as banana-ui reads it (build.sh keeps its
 		// non-CJK part)
 		if (auto f = rnds::Font::load(std::string(ASSETS) + "/fonts/fusion-pixel-12px-proportional-zh_hans.ttf")) rnds::setFallbackFont(f, 12, H / 480.0f);
+		// (and Inter at the text's size first, for what Creato Display lacks: Cyrillic, arrows, stars; ui/src/fonts.h)
+		if (auto f = rnds::Font::load(std::string(BANANA) + "/fonts/Inter-Regular.ttf")) rnds::setScaledFallbackFont(f);
 		makeLibrary();
 		return 1;
 	}

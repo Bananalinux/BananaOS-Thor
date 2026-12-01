@@ -282,13 +282,16 @@ bottom); `radius` (a number, `"50%"` for a pill or a circle, or `[tl, tr, br, bl
 within `h`), `upper`, `spacing` (letter spacing), `wrap`, `maxLines`, `lineHeight`, `ellipsis` (default on: a line
 longer than `w` ends in ...), `shadow: { "x", "y", "color" }`, `outline: { "width", "color" }`.
 
-Fonts are named in the theme's `fonts` (`"title": "mine/Title.ttf"`) or are built in: `pixel`, `pixel-medium`
-(Pixelify Sans), `inter`, `inter-medium`, `inter-semibold`, `inter-bold`.
+Fonts are named in the theme's `fonts` (`"title": "mine/Title.ttf"`) or are built in. Every built-in name is Creato
+Display (since 2026-12-01; Pixelify Sans and Inter before): `pixel`, `inter`, `creato` Regular; `pixel-medium`,
+`inter-medium`, `creato-medium` Medium; `inter-semibold`, `creato-bold` Bold; `inter-bold`, `creato-extrabold`
+ExtraBold; `creato-light`, `creato-black`; and `logo`, the BANANAOS wordmark's Black Italic. Creato has Latin only:
+Inter draws Cyrillic and the symbols it lacks at the text's size, Fusion Pixel Chinese.
 
 ### image
 
 `src`, `fallback` (another source when `src` is empty or doesn't load), `fit` (`cover`, `contain`, `fill`, `coverTop`,
-`pixel` stretched without smoothing, `pixelContain` whole multiples of its pixels, `tile` repeated at its own pixel
+`pixel` stretched without smoothing, `pixelContain` whole multiples of its pixels (a picture larger than its box is made smaller smoothly, as `contain`), `tile` repeated at its own pixel
 size: a texture), `radius`, `tint` (multiplied),
 `crop` (`cardLabel`: a real DS card scan's artwork, `noStrip`: a DS box without its white strip), `placeholder` (a
 colour shown while it loads or when there is nothing). Pictures are decoded and fitted off the main thread.

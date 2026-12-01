@@ -1,4 +1,5 @@
 #include "layout.h"
+#include "fonts.h"
 #include "cores.h"
 #include <sched.h>
 #include "screens.h"
@@ -512,12 +513,17 @@ namespace banana
 
 		void load(const std::string& pixelFonts, const std::string& interFonts)
 		{
-			fontFiles["pixel"] = pixelFonts + "/PixelifySans-Regular.ttf";
-			fontFiles["pixel-medium"] = pixelFonts + "/PixelifySans-Medium.ttf";
-			fontFiles["inter"] = interFonts + "/Inter-Regular.ttf";
-			fontFiles["inter-medium"] = interFonts + "/Inter-Medium.ttf";
-			fontFiles["inter-semibold"] = interFonts + "/Inter-SemiBold.ttf";
-			fontFiles["inter-bold"] = interFonts + "/Inter-Bold.ttf";
+			// Creato Display behind the names the themes have always used (fonts.h), "creato-*" for each weight, and
+			// "logo" for the BANANAOS wordmark (pixelFonts: rnds/fonts, where Creato is)
+			(void)interFonts;
+			const std::string cr = pixelFonts + "/";
+			fontFiles["pixel"] = fontFiles["inter"] = fontFiles["creato"] = cr + fonts::REGULAR;
+			fontFiles["pixel-medium"] = fontFiles["inter-medium"] = fontFiles["creato-medium"] = cr + fonts::MEDIUM;
+			fontFiles["inter-semibold"] = fontFiles["creato-bold"] = cr + fonts::BOLD;
+			fontFiles["inter-bold"] = fontFiles["creato-extrabold"] = cr + fonts::EXTRABOLD;
+			fontFiles["creato-light"] = cr + fonts::LIGHT;
+			fontFiles["creato-black"] = cr + fonts::BLACK;
+			fontFiles["logo"] = cr + fonts::LOGO;
 			std::string why;
 			doc = readThemeDoc(path, &why, &dirs);
 			if (!doc) { err(why); return; }
@@ -2659,13 +2665,15 @@ namespace banana
 					float fw, fh;
 					rnds::containSize(src.w, src.h, j.w, j.h, fw, fh);
 					int iw = std::max(1, (int)std::lround(fw)), ih = std::max(1, (int)std::lround(fh));
-					if (j.fit == "pixelContain")
+					if (j.fit == "pixelContain" && src.w <= j.w && src.h <= j.h)
 					{
-						// whole multiples of the pixels when it's grown
+						// whole multiples of the pixels when it's grown (pixel art kept sharp)
 						int k = std::max(1, std::min(j.w / std::max(1, src.w), j.h / std::max(1, src.h)));
 						if (k >= 1 && src.w * k <= j.w && src.h * k <= j.h) { iw = src.w * k; ih = src.h * k; }
 						out = rnds::resizeNearest(src, iw, ih);
 					}
+					// (a picture larger than its box - the 256 px system pictures, 2026-12-01 - is made smaller smoothly, as
+					// "contain": dropped pixels would leave it ragged)
 					else out = rnds::resize(src, iw, ih);
 					ox = (j.w - iw) / 2.0f; oy = (j.h - ih) / 2.0f;
 				}

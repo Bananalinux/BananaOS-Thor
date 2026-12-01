@@ -141,6 +141,8 @@ namespace rnds
 	// multiples of it), and the host's device px per CSS px; and the menu's language: every text laid out goes through
 	// translate first (nullptr: as it is)
 	void setFallbackFont(std::shared_ptr<Font> f, float pixelSize, float deviceScale);
+	// Banana: a second fallback, drawn at the text's own size and tried first (Inter beside Creato: Cyrillic, symbols)
+	void setScaledFallbackFont(std::shared_ptr<Font> f);
 	void setTranslator(std::u32string (*translate)(const std::u32string&));
 	using Translator = std::u32string (*)(const std::u32string&);
 	Translator translator();	// (the one set: a text drawn as it is sets nullptr around it)

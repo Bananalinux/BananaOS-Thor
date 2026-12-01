@@ -13,6 +13,11 @@ on:
         type: boolean
         default: false
 
+# a new push cancels the branch's older runs (78 stale runs had queued up on one branch: docs/review README 43b)
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}   # (a dispatched image build is not cancelled by a push)
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: ubuntu-24.04

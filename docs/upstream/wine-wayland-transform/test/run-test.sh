@@ -7,7 +7,7 @@
 # Xwayland, pixman renderer) is started with one output, modes.exe is run under winewayland.drv and its view is
 # compared with sway's logical output size (1920x1080 in every case):
 #   - GetSystemMetrics(SM_CXSCREEN/SM_CYSCREEN) and the current mode (EnumDisplaySettings) are 1920x1080,
-#   - no listed mode is the panel's own 1080x1920,
+#   - no listed mode is portrait (taller than wide),
 #   - a game-style fullscreen window (ChangeDisplaySettings to the current mode + a monitor-sized popup) is laid
 #     out by sway as 1920x1080 at 0,0, i.e. it covers the whole output.
 # Exit status 0 = every case passes. Needs: sway, swaymsg, python3, a wine built with the Wayland driver.
@@ -52,25 +52,28 @@ check() { # <what> <got> <want>
     if [ "$2" = "$3" ]; then echo "  ok   $1: $2"; else echo "  FAIL $1: got '$2', want '$3'"; fails=$((fails + 1)); fi
 }
 
-first=1
+# One prefix made without any display, copied for every case.
+(unset WAYLAND_DISPLAY DISPLAY
+ "$WINE" wineboot -i > "$RT/wineboot.log" 2>&1
+ "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f > /dev/null 2>&1
+ "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null)
+mv "$WINEPREFIX" "$RT/pristine"
+
 for c in $CASES; do
     tf=${c%%:*} mode=${c#*:}
     echo "== output $mode transform $tf (sway logical size 1920x1080)"
     start_sway "$tf" "$mode"
     check "sway logical output" "$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; r=json.load(sys.stdin)[0]["rect"]; print("%dx%d" % (r["width"], r["height"]))')" 1920x1080
-    if [ $first = 1 ]; then
-        "$WINE" wineboot -i > "$RT/wineboot.log" 2>&1
-        "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f > /dev/null 2>&1
-        first=0
-    fi
+    # A fresh prefix per case: win32u keeps the last display settings in the registry.
+    rm -rf "$WINEPREFIX"; cp -a "$RT/pristine" "$WINEPREFIX"
 
     out=$("$WINE" "$EXE" 2>/dev/null | tr -d '\r')
-    printf '%s\n' "$out" | sed 's/^/  | /' | head -4
+    printf '%s\n' "$out" | sed 's/^/  | /' | head -3
     check "GetSystemMetrics" "$(printf '%s\n' "$out" | sed -n 's/^screen //p')" 1920x1080
     check "current mode" "$(printf '%s\n' "$out" | sed -n 's/^current \([0-9x]*\).*/\1/p')" 1920x1080
-    check "portrait 1080x1920 listed" "$(printf '%s\n' "$out" | grep -c '^mode 1080x1920 ')" 0
+    check "portrait modes listed" "$(printf '%s\n' "$out" | awk -F'[ x]' '/^mode / && $3 > $2' | wc -l)" 0
 
-    "$WINE" "$EXE" fullscreen 5000 2>/dev/null | tr -d '\r' > "$RT/fs.out" &
+    "$WINE" "$EXE" fullscreen 5000 > "$RT/fs.out" 2>/dev/null &
     fs_pid=$!
     rect=
     for _ in $(seq 60); do
@@ -86,11 +89,39 @@ walk(json.load(sys.stdin))')
         [ -n "$rect" ] && break
     done
     wait $fs_pid
-    sed 's/^/  | /' "$RT/fs.out"
+    tr -d '\r' < "$RT/fs.out" | grep -v '^mode ' | sed 's/^/  | /'
     check "fullscreen window in sway" "$rect" "1920x1080+0+0"
     "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null
     stop_sway
 done
+
+# The output turned while Wine runs: sway resends wl_output geometry (transform) + mode + done to the running
+# process, whose driver must swap the modes it already holds, in both directions. Checked in that process's
+# +waylanddrv trace (the driver's own view). A new process gets the new state from scratch and doesn't test this;
+# what win32u then reports also depends on the display settings it keeps (a previously set mode stays when it is
+# still valid), which is not the driver's business.
+if [ -z "${SKIP_LIVE:-}" ]; then
+    echo "== output 1080x1920, transform changed live: 90 -> normal -> 90 (driver trace of a running process)"
+    start_sway 90 1080x1920
+    rm -rf "$WINEPREFIX"; cp -a "$RT/pristine" "$WINEPREFIX"
+    WINEDEBUG=+waylanddrv "$WINE" "$EXE" wait 30000 > /dev/null 2> "$RT/live.err" &
+    keep_pid=$!
+    sleep 3
+    for step in normal:1080x1920 90:1920x1080; do
+        swaymsg output HEADLESS-1 transform "${step%%:*}" > /dev/null
+        sleep 2
+        # The driver's modes after its last done (sway offers one mode), '*' = current. Wine's desktop process
+        # inherits stderr, so the trace lines are kept apart by their thread id prefix.
+        got=$(awk '{ t = substr($1, 1, index($1, ":") - 1) }
+            /wayland_output_done name=/ { m[t] = ""; last = t }
+            /wayland_output_done mode / { m[t] = m[t] $3 ($NF == "*" ? "*" : "") " " }
+            END { print m[last] }' "$RT/live.err")
+        check "after transform ${step%%:*}: driver's modes" "$got" "${step#*:}* "
+    done
+    kill $keep_pid 2>/dev/null; wait $keep_pid 2>/dev/null
+    "$WINE"server -k 2>/dev/null || "$(dirname "$WINE")/server/wineserver" -k 2>/dev/null
+    stop_sway
+fi
 
 if [ $fails = 0 ]; then echo "PASS"; else echo "FAIL ($fails checks)"; fi
 [ $fails = 0 ]

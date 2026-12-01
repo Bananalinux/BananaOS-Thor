@@ -1,0 +1,69 @@
+== output 1920x1080 transform normal (sway logical size 1920x1080)
+  ok   sway logical output: 1920x1080
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | mode 640x480 @ 60
+  ok   GetSystemMetrics: 1920x1080
+  ok   current mode: 1920x1080
+  ok   portrait modes listed: 0
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | set 1920x1080 ret=0 screen 1920x1080
+  | window 1920x1080
+  ok   fullscreen window in sway: 1920x1080+0+0
+== output 1080x1920 transform 90 (sway logical size 1920x1080)
+  ok   sway logical output: 1920x1080
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | mode 640x480 @ 60
+  ok   GetSystemMetrics: 1920x1080
+  ok   current mode: 1920x1080
+  ok   portrait modes listed: 0
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | set 1920x1080 ret=0 screen 1920x1080
+  | window 1920x1080
+  ok   fullscreen window in sway: 1920x1080+0+0
+== output 1080x1920 transform 270 (sway logical size 1920x1080)
+  ok   sway logical output: 1920x1080
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | mode 640x480 @ 60
+  ok   GetSystemMetrics: 1920x1080
+  ok   current mode: 1920x1080
+  ok   portrait modes listed: 0
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | set 1920x1080 ret=0 screen 1920x1080
+  | window 1920x1080
+  ok   fullscreen window in sway: 1920x1080+0+0
+== output 1080x1920 transform flipped-90 (sway logical size 1920x1080)
+  ok   sway logical output: 1920x1080
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | mode 640x480 @ 60
+  ok   GetSystemMetrics: 1920x1080
+  ok   current mode: 1920x1080
+  ok   portrait modes listed: 0
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | set 1920x1080 ret=0 screen 1920x1080
+  | window 1920x1080
+  ok   fullscreen window in sway: 1920x1080+0+0
+== output 1920x1080 transform 180 (sway logical size 1920x1080)
+  ok   sway logical output: 1920x1080
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | mode 640x480 @ 60
+  ok   GetSystemMetrics: 1920x1080
+  ok   current mode: 1920x1080
+  ok   portrait modes listed: 0
+  | screen 1920x1080
+  | current 1920x1080 @ 60
+  | set 1920x1080 ret=0 screen 1920x1080
+  | window 1920x1080
+  ok   fullscreen window in sway: 1920x1080+0+0
+== output 1080x1920, transform changed live: 90 -> normal -> 90 (driver trace of a running process)
+  ok   after transform normal: driver's modes: 1080x1920* 
+  ok   after transform 90: driver's modes: 1920x1080* 
+PASS

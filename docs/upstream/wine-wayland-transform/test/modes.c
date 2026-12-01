@@ -6,6 +6,7 @@
  * sets the current mode again with ChangeDisplaySettings(CDS_FULLSCREEN), as a
  * game does, and shows a borderless window covering the monitor for a few
  * seconds so the compositor's view of it can be checked from outside.
+ * "wait <ms>" only keeps the process (and so Wine's desktop) running.
  *
  * Build: x86_64-w64-mingw32-gcc -O2 -o modes.exe modes.c -luser32 -lgdi32
  * Licence: LGPL-2.1-or-later, like Wine.
@@ -73,7 +74,13 @@ int main(int argc, char **argv)
         printf("mode %lux%lu @ %lu\n", m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
     }
 
-    if (argc > 1 && !strcmp(argv[1], "fullscreen"))
+    if (argc > 2 && !strcmp(argv[1], "wait"))
+    {
+        /* Only keep Wine's desktop process up (no mode change). */
+        fflush(stdout);
+        pump(atoi(argv[2]));
+    }
+    else if (argc > 1 && !strcmp(argv[1], "fullscreen"))
     {
         WNDCLASSA wc = {0};
         LONG ret;

@@ -180,7 +180,7 @@ if command -v convert >/dev/null 2>&1; then
     mkdir -p "$TS/roms/gba/media/box"
     convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
     convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
-    ts_run tilesize "lib 1 0; wait 1500; shot tile0; press right; wait 1500; shot tile1"
+    ts_run tilesize "lib gba 0; wait 1500; shot tile0; press right; wait 1500; shot tile1"
     tsz() { convert "$OUT/thor-st-$1-bot.png" -crop 400x460+420+380 +repage -fill black +opaque "$2" -trim -format '%wx%h' info: 2>/dev/null; }
     t0=$(tsz tile0 '#ff00ff'); t1=$(tsz tile1 '#00ffff')
     [ -n "$t0" ] && [ "$t0" = "$t1" ] || { echo "FAIL thor shelf: the selected tile's picture is $t0 for a square cover and $t1 for a wide one"; fail=1; }
@@ -188,9 +188,9 @@ if command -v convert >/dev/null 2>&1; then
     # shelf step it moves (left: on to the next), back the other way; a quick flick one game; a mostly up-and-down move
     # nothing; nothing launched by any of them. Five GBA games
     for g in "Swipe A" "Swipe B" "Swipe C" "Swipe D" "Swipe E"; do : > "$TS/roms/gba/$g.gba"; done
-    ts_run swipe "lib 1 0; wait 1500; where; hswipe 1 520 120 300 600; wait 800; where; hswipe 1 120 340 300 400; wait 800; where; hswipe 1 400 300 300 120; wait 800; where; hswipe 1 320 330 100 400; wait 800; where"
+    ts_run swipe "lib gba 0; wait 1500; where; hswipe 1 520 120 300 600; wait 800; where; hswipe 1 120 340 300 400; wait 800; where; hswipe 1 400 300 300 120; wait 800; where; hswipe 1 320 330 100 400; wait 800; where"
     grep -a "where\|hswipe" "$OUT/thor-st-swipe.log" > "$OUT/thor-st-swipe.trace"
-    ts_check swipe "where: view 1 sys 1 game 0"
+    ts_check swipe "where: view 1 sys [0-9]* game 0"
     ts_check swipe "hswipe 520 to 120: 3 moves, used, view 1 game 3"
     ts_check swipe "hswipe 120 to 340: 1 moves, used, view 1 game 2"
     ts_check swipe "hswipe 400 to 300: 0 moves, used, view 1 game 3"	# (a flick: no step during it, one on release)
@@ -203,7 +203,7 @@ if command -v convert >/dev/null 2>&1; then
     # cyan; the box's columns (saturated, bright) at rest and in the fade's frames, the background's glow left out
     convert -size 600x600 xc:'#ff00ff' "$TS/roms/gba/media/box/Orchard Tactics.png"
     convert -size 900x600 xc:'#00ffff' "$TS/roms/gba/media/box/Tiny Fruit Advance.png"
-    ts_run fadewidth "lib 1 0; wait 3000; shot fw0; press right; wait 16; rawframe fw1 99; wait 33; rawframe fw2 99; wait 33; rawframe fw3 99; wait 400; shot fw4"
+    ts_run fadewidth "lib gba 0; wait 3000; shot fw0; press right; wait 16; rawframe fw1 99; wait 33; rawframe fw2 99; wait 33; rawframe fw3 99; wait 400; shot fw4"
     boxw() { convert "$OUT/thor-st-$1-top.png" -crop 760x760+100+120 +repage -colorspace HSL -channel B -separate +channel -threshold 55% -morphology Open Disk:4 -trim -format '%w' info: 2>/dev/null; }
     w0=$(boxw fw0); w4=$(boxw fw4)
     for f in fw1 fw2 fw3; do
@@ -219,7 +219,7 @@ if command -v convert >/dev/null 2>&1; then
     mkdir -p "$TS/roms/nds/media/box"; for b in "$TS/roms/nds/media/box/"*.png; do [ -f "$b" ] && cp "$b" "$b.kept"; done
     for r in "$TS/roms/nds/"*.nds; do n=${r##*/}; convert -size 560x500 xc:'#ffff00' "$TS/roms/nds/media/box/${n%.*}.png"; done
     : > "$TS/roms/gba/Aaa Plain.gba"
-    ts_run stalebox "lib 0 0; wait 3000; shot sb0; lib 1 0; wait 3000; rawframe sbm; press right; wait 16; rawframe sb1; wait 16; rawframe sb2; wait 33; rawframe sb3"
+    ts_run stalebox "lib nds 0; wait 3000; shot sb0; lib gba 0; wait 3000; rawframe sbm; press right; wait 16; rawframe sb1; wait 16; rawframe sb2; wait 33; rawframe sb3"
     for f in sb1 sb2 sb3; do
         n=$(convert "$OUT/thor-st-$f-top.png" -fuzz 15% -fill black +opaque '#ffff00' -fill white -opaque '#ffff00' -format '%[fx:int(mean*w*h)]' info: 2>/dev/null)
         [ "${n:-1}" -lt 50 ] || { echo "FAIL thor shelf: $f, a GBA game after one with no cover, shows the DS game's box from before ($n px)"; fail=1; }
@@ -342,10 +342,10 @@ rm -f "$TS/run/steam.progress"
 # the memory mode's rows (E19, review 20 item 3): Memory and Merge memory written to the game's .pc, and the last run's
 # record from pc-memory.tsv as a line (7066 MB: 6.9 GB, swapped)
 printf 'Alpha\t2026-11-30\t7500\t7100\t1200\t7066\t3\tswapped\nOther\t2026-11-29\t7500\t3000\t0\t2900\t0\tfits\n' > "$TS/data/pc-memory.tsv"
-ts_run pcmem "home 0; pcgames; press a; pcstate; frame; shot pc-mem; press down; press down; press down; press down; press right; press down; press right; press right; pcstate" \
+ts_run pcmem "home 0; pcgames; press a; pcstate; frame; shot pc-mem; press down; press down; press down; press down; press down; press right; press down; press right; press right; pcstate" \
     BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$PCF" BANANA_STEAM="$TS/pcsteam"
 ts_check pcmem "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|keys:The pad|mem:Auto|ksm:Auto|exe:alpha.exe|memlast:Needed 6.9 GB, swapped|remove|"
-ts_check pcmem "pcstate: level=1 .* row=5 rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|mem:Tight|ksm:Off|"
+ts_check pcmem "pcstate: level=1 .* row=6 rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|keys:The pad|mem:Tight|ksm:Off|"
 grep -q '^mem = tight$' "$PCF/Alpha.pc" && grep -q '^ksm = off$' "$PCF/Alpha.pc" || { echo "FAIL thor pc games: Memory / Merge memory weren't written to the game's .pc: $(cat "$PCF/Alpha.pc")"; fail=1; }
 printf 'exe = Alpha/bin/alpha.exe\n' > "$PCF/Alpha.pc"
 ts_run pc "home 0; pcgames; pcstate; shot pc; press a; pcstate; press down; press right; pcstate; shot pc-sheet; press up; press up; press a; pcstate; press a; pcstate; press y; press y; pcstate; press a; press a; sleep 100; wait 1100; pcstate; sleep 600; wait 1100; pcstate; press b; press b; pcstate" \
@@ -404,7 +404,7 @@ if grep -q 'Press A twice' "$HERE/src/settings.cpp"; then echo "FAIL: a help sti
 # the choice list (E7): A on Screensaver opens its list (the one set picked first), DOWN and A on "After 5 minutes" sets it
 # and closes the list; B closes it with nothing changed; a tap on the row's value opens it too
 sed -i '/^screensaver_seconds *=/d' "$TS/data/settings.conf"; printf 'screensaver_seconds = 60\n' >> "$TS/data/settings.conf"
-ts_run choice "home 0; section Display & sound; press down; press down; press down; press down; press down; press down; rowstate; press a; rowstate; shot choice; press down; press down; rowstate; press a; rowstate; press a; press down; press b; rowstate; frame; touch 1 500 310; rowstate; press b"
+ts_run choice "home 0; section Display & sound; rowkey screensaver_seconds; rowstate; press a; rowstate; shot choice; press down; press down; rowstate; press a; rowstate; press a; press down; press b; rowstate; frame; touch 1 500 310; rowstate; press b"
 ts_check choice "rowstate: row sel=[0-9]* Display & sound|Screensaver|screensaver_seconds|.*|After 1 minute|choice choices=screensaver_seconds:After 1 minute/After 1 minute"
 ts_check choice "choices=screensaver_seconds:After 5 minutes/After 1 minute"
 ts_check choice "rowstate: row sel=[0-9]* Display & sound|Screensaver|screensaver_seconds|.*|After 5 minutes|choice$"

@@ -18,7 +18,8 @@ mk() {
     S=$T/sys P=$T/proc
     mkdir -p "$P/sys/vm" "$S/kernel/mm/lru_gen" "$S/kernel/mm/transparent_hugepage" "$S/module/zswap/parameters" \
         "$S/devices/system/cpu/cpu0/cpuidle/state1" "$S/block/mmcblk0/queue" "$S/block/mmcblk0p1" "$S/block/sda/queue" \
-        "$S/block/zram0" "$T/run"
+        "$S/block/zram0" "$T/run" "$S/module/rsinput/parameters"
+    echo 0 > "$S/module/rsinput/parameters/trigger_left_deadzone"; echo 0 > "$S/module/rsinput/parameters/trigger_right_deadzone"
     printf 'MemTotal:       %s kB\nMemFree:        100 kB\n' "$1" > "$P/meminfo"
     for f in watermark_scale_factor vfs_cache_pressure dirty_background_bytes dirty_bytes overcommit_memory swappiness page-cluster; do
         echo 0 > "$P/sys/vm/$f"
@@ -45,7 +46,7 @@ chmod +x "$T/bin/timeout" "$T/bin/losetup"
 v() { cat "$1"; }
 # the Thor's profile, as shipped (the keys tune reads)
 HW=$T/thor.conf
-grep -E '^HW_(ZRAM|SYSCTL|MGLRU_TTL_MS|THP_DEFRAG|CPUIDLE_OFF|IO|OOM_PROTECT)' system/rootfs/etc/banana/hw/thor.conf > "$HW"
+grep -E '^HW_(ZRAM|SYSCTL|MGLRU_TTL_MS|THP_DEFRAG|CPUIDLE_OFF|IO|OOM_PROTECT|PAD_TRIGGER_DEADZONE)' system/rootfs/etc/banana/hw/thor.conf > "$HW"
 
 echo "tune boot: the Thor's profile"
 mk 7680000
@@ -56,6 +57,7 @@ check "$(v "$S/kernel/mm/lru_gen/min_ttl_ms")" 1000 "MGLRU's min_ttl_ms"
 check "$(v "$S/kernel/mm/transparent_hugepage/defrag")" defer "THP defrag"
 check "$(v "$S/devices/system/cpu/cpu0/cpuidle/state1/disable")" 1 "cpu0's state1 off"
 check "$(v "$S/module/zswap/parameters/enabled")" N "zswap off in front of zram"
+check "$(v "$S/module/rsinput/parameters/trigger_left_deadzone") $(v "$S/module/rsinput/parameters/trigger_right_deadzone")" "64 64" "the triggers' dead zone (R2 let go kept firing at 1..16)"
 check "$(v "$S/block/mmcblk0/queue/scheduler") $(v "$S/block/mmcblk0/queue/read_ahead_kb")" "mq-deadline 1024" "the card's scheduler and read-ahead"
 check "$(v "$S/block/sda/queue/scheduler") $(v "$S/block/sda/queue/read_ahead_kb")" "[none] mq-deadline kyber bfq 128" "the UFS (no rule) left alone"
 

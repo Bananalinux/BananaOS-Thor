@@ -122,6 +122,11 @@ boot)
     # zswap would compress every page twice in front of zram
     [ -n "$HW_ZRAM" ] && [ -w "$SYS/module/zswap/parameters/enabled" ] && put "$SYS/module/zswap/parameters/enabled" N
     for d in "$SYS"/block/*; do [ -d "$d/queue" ] && io "${d##*/}"; done
+    # the pad's triggers: HW_PAD_TRIGGER_DEADZONE as the driver's dead zone (rsinput's parameters, read at each report;
+    # a trigger let go that rested at 1..16 kept a game firing)
+    num "$HW_PAD_TRIGGER_DEADZONE" && for t in left right; do
+        put "$SYS/module/rsinput/parameters/trigger_${t}_deadzone" "$HW_PAD_TRIGGER_DEADZONE"
+    done
     ;;
 zram)
     mb=$(size "$HW_ZRAM") && [ "$mb" -gt 0 ] || exit 0

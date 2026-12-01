@@ -9,7 +9,12 @@
 #   - Steam's gamescope running: refused;
 #   - Config.wtf: the Thor's keys forced, every other line as it was (CRLF kept), none copied from elsewhere;
 #   - the space guard: not started under the threshold, stopped cleanly (taskkill, then wineserver -k) when it falls
-#     under it while playing; the sign-in and companion hooks called.
+#     under it while playing;
+#   - the saved sign-in through guide 02's wowf-login (a stand-in here: its CLI as docs/WOWF-LOGIN.md gives it): the
+#     stale shadow cleared at every start, then with a saved sign-in a shadow _forever_ made, login.txt written (the
+#     launcher's pid, stdin not a tty: no PIN wait) before the client starts through the shadow's link, "clear" at the
+#     end; a PIN store without its PIN (exit 5) or nothing saved: the client started all the same; "long" on the
+#     downloading hook; the companion hook (guide 01) told the shadow.
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 B=$HERE/rootfs/usr/libexec/banana
 T=$(mktemp -d)
@@ -39,14 +44,22 @@ printf '#!/bin/sh\necho "BOX64 $*" >> "%s/log"\n' "$T" > "$T/box64"
 printf '#!/bin/sh\necho "notify $*" >> "%s/log"\n' "$T" > "$T/lib/notify"
 # pc-memory: only its "env" asked here (what the mode is)
 printf '#!/bin/sh\necho "pc-memory $1 $2" >> "%s/log"\n[ "$1" = exec-ksm ] && { shift; exec "$@"; }\nexit 0\n' "$T" > "$T/lib/pc-memory"
-# the hooks of guides 02 (sign-in: start prints the folder to run the client from) and 01 (the companion)
-cat > "$T/lib/wow-signin" <<EOF
+# guide 02's wowf-login (its CLI and exit codes: 0 ok, 1 error, 3 nothing saved, 4 refused, 5 PIN needed): what it
+# was asked written down; BANANA_T_WL the store's state, BANANA_T_WL_WRITE write's exit status
+cat > "$T/lib/wowf-login" <<EOF
 #!/bin/sh
-echo "signin \$*" >> "$T/log"
-[ "\$1" = start ] && [ -n "\$BANANA_T_SHADOW" ] && { mkdir -p "\$BANANA_T_SHADOW"; : > "\$BANANA_T_SHADOW/Wow-ARM64.exe"; echo "\$BANANA_T_SHADOW"; }
+echo "wl \$*" >> "$T/log"
+case \$1 in
+status) s=\${BANANA_T_WL:-none}; echo "\$s"; [ "\$s" = none ] && exit 3; exit 0 ;;
+shadow) mkdir -p "\$3" && ln -sfn "\$2/Wow-ARM64.exe" "\$3/Wow-ARM64.exe" ;;
+write)  [ -t 0 ] && echo "wl write: stdin a tty" >> "$T/log"
+        IFS= read -r l && echo "wl write: got a stdin line" >> "$T/log"
+        exit \${BANANA_T_WL_WRITE:-0} ;;
+esac
 exit 0
 EOF
-printf '#!/bin/sh\necho "companion $*" >> "%s/log"\ntrap "echo companion-stopped >> %s/log; exit 0" TERM\nwhile :; do sleep 0.1; done\n' "$T" "$T" > "$T/lib/wow-companion"
+# guide 01's companion: its words and the shadow it is told of
+printf '#!/bin/sh\necho "companion $* [$BANANA_WOW_SHADOW]" >> "%s/log"\ntrap "echo companion-stopped >> %s/log; exit 0" TERM\nwhile :; do sleep 0.1; done\n' "$T" "$T" > "$T/lib/wow-companion"
 printf '#!/bin/sh\necho "swaymsg $*" >> "%s/log"\n' "$T" > "$T/bin/swaymsg"
 chmod +x "$GE/bin/"* "$T/box64" "$T/lib/"* "$T/bin/swaymsg"
 cp "$B/pc-games" "$T/lib/pc-games"; [ -f "$B/run-wow" ] && cp "$B/run-wow" "$T/lib/run-wow"; chmod +x "$T/lib/"*
@@ -58,7 +71,8 @@ mkdir -p "$ROMS/World of Warcraft/_forever_/WTF" "$ROMS/World of Warcraft/_forev
 export BANANA_PC="$T/pc" BANANA_PC_MNT="$T/mnt" BANANA_PC_ROMS="$ROMS" BANANA_PC_NOMOUNT=1 BANANA_BOX64="$T/box64" \
     BANANA_DATA="$T/data" BANANA_PC_NOART=1 BANANA_PC_X11= BANANA_PROC="$T/proc" BANANA_PC_MEMORY="$T/lib/pc-memory" \
     BANANA_LIBEXEC="$T/lib" BANANA_RUN="$T/run" BANANA_HW_CONF=/nonexistent BANANA_STEAM_HOME="$T/steam" \
-    BANANA_WOW_POLL=1 BANANA_WOW_STOP_WAIT=3
+    BANANA_WOW_POLL=1 BANANA_WOW_STOP_WAIT=3 BANANA_WOW_SHADOW="$T/wsh/_forever_"
+SH=$T/wsh/_forever_
 P="$T/lib/pc-games"
 W="$ROMS/World of Warcraft.pc"
 
@@ -158,17 +172,53 @@ grep -q '^swaymsg for_window \[class=.*[Ww]ow.*\] move window to output DSI-2, f
 grep -q '^pc-games run' "$T/log" && bad "the client started under the threshold"
 grep -q '^notify ' "$T/log" || bad "under the threshold: no notice"
 : > "$T/log"; BANANA_WOW_MIN_FREE_GB=4 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=5000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1 || bad "the threshold isn't a setting"
-# falling under it while playing: stopped through Wine (taskkill), the hooks called around the run
+# falling under it while playing: stopped through Wine (taskkill); the downloading hook (run/wow-long) on the way
 echo 50000 > "$T/free"; rm -f "$T/stopped"; : > "$T/log"
-( sleep 2; echo 3000 > "$T/free" ) &
-BANANA_WOW_FREE_FILE="$T/free" BANANA_T_SHADOW="$T/shadow" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1; rc=$?
+( sleep 1; mkdir -p "$T/run"; : > "$T/run/wow-long"; sleep 2; echo 3000 > "$T/free" ) &
+BANANA_T_WL=saved BANANA_WOW_FREE_FILE="$T/free" sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1; rc=$?
 wait
 grep -q 'taskkill.*Wow-ARM64.exe' "$T/log" || bad "space guard: the client not asked to close: $(cat "$T/log")"
 grep -q "^notify .*" "$T/log" || bad "space guard: no notice"
-grep -q "^signin start $ROMS/World of Warcraft/_forever_$" "$T/log" && grep -q "^signin stop $ROMS/World of Warcraft/_forever_$" "$T/log" || bad "the sign-in hook: $(grep signin "$T/log")"
-grep 'Wow-ARM64.exe' "$T/log" | grep -v taskkill | grep -q "^wine [^ ]* $T/shadow/Wow-ARM64.exe -d3d11 " || bad "not run from the sign-in hook's folder: $(grep Wow "$T/log")"
-grep -q "^companion $ROMS/World of Warcraft/_forever_$" "$T/log" && grep -q '^companion-stopped' "$T/log" || bad "the companion hook: $(grep companion "$T/log")"
 [ $rc != 0 ] || bad "space guard: run-wow said all was well"
+[ "$(grep -c "^wl long $SH$" "$T/log")" = 1 ] || bad "the downloading hook: wowf-login long not called once: $(grep '^wl' "$T/log")"
+[ -e "$T/run/wow-long" ] && bad "the downloading hook's marker left for the next run"
+grep -q "^companion $ROMS/World of Warcraft/_forever_ \[$SH\]$" "$T/log" && grep -q '^companion-stopped' "$T/log" || bad "the companion hook: $(grep companion "$T/log")"
+
+# ---- the saved sign-in (guide 02's wowf-login) ----
+R="$ROMS/World of Warcraft/_forever_"
+wl_run() { : > "$T/log"; BANANA_T_QUICK=1 BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1; }
+line() { grep -n "$1" "$T/log" | head -n 1 | cut -d: -f1; }
+# saved: the stale shadow cleared, the shadow made, login.txt written (the launcher's pid, no tty) before the client
+# starts through the shadow's link (not the real folder), cleared at the end
+BANANA_T_WL=saved wl_run; rc=$?
+[ $rc = 3 ] || bad "sign-in: the client's exit status was $rc ($(cat "$T/out"))"
+grep -q "^wl clear $SH$" "$T/log" && grep -q "^wl shadow $R $SH$" "$T/log" || bad "sign-in: no clear or shadow: $(grep '^wl' "$T/log")"
+grep -q "^wl write $SH --pid [0-9][0-9]*$" "$T/log" || bad "sign-in: login.txt not written with the launcher's pid: $(grep '^wl' "$T/log")"
+grep -q 'stdin a tty\|got a stdin line' "$T/log" && bad "sign-in: write's stdin wasn't empty (a PIN prompt would wait)"
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine [^ ]* $SH/Wow-ARM64.exe -d3d11 " || bad "sign-in: not started through the shadow's link: $(grep Wow "$T/log")"
+c1=$(line "^wl clear"); s1=$(line "^wl shadow"); w1=$(line "^wl write"); g1=$(line "Wow-ARM64.exe -d3d11")
+[ -n "$g1" ] && [ "${c1:-99}" -lt "${s1:-0}" ] && [ "${s1:-99}" -lt "${w1:-0}" ] && [ "${w1:-99}" -lt "$g1" ] || bad "sign-in: not clear, shadow, write, then the client: $(cat "$T/log")"
+[ "$(tail -n 4 "$T/log" | grep -c "^wl clear $SH$")" = 1 ] || bad "sign-in: not cleared at the game's end: $(tail -n 4 "$T/log")"
+# nothing saved: no shadow, no write, the real folder; the stale shadow cleared all the same
+BANANA_T_WL=none wl_run
+grep -q "^wl clear $SH$" "$T/log" || bad "nothing saved: the stale shadow not cleared"
+grep -q '^wl shadow\|^wl write' "$T/log" && bad "nothing saved: a shadow or write: $(grep '^wl' "$T/log")"
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine [^ ]* $R/Wow-ARM64.exe -d3d11 " || bad "nothing saved: not the real folder: $(grep Wow "$T/log")"
+# a PIN store with no PIN to give (exit 5): started without the sign-in, said in the log, no wait
+BANANA_T_WL=saved-pin BANANA_T_WL_WRITE=5 wl_run; rc=$?
+[ $rc = 3 ] && grep -q 'Wow-ARM64.exe -d3d11' "$T/log" || bad "PIN needed: the client not started ($rc)"
+grep -qi 'pin' "$T/data/logs/run-wow.log" || bad "PIN needed: not in run-wow's log"
+# refused (4) or an error: started all the same
+BANANA_T_WL=saved BANANA_T_WL_WRITE=4 wl_run; rc=$?
+[ $rc = 3 ] || bad "write refused: the client not started ($rc)"
+# a shadow that can't be made: the real folder
+printf '#!/bin/sh\necho "wl $*" >> "%s/log"\ncase $1 in status) echo saved ;; shadow) exit 1 ;; esac\nexit 0\n' "$T" > "$T/wl-bad"; chmod +x "$T/wl-bad"
+BANANA_WOWF_LOGIN="$T/wl-bad" BANANA_T_WL=saved wl_run
+grep -q '^wl write' "$T/log" && bad "no shadow, but login.txt written"
+grep 'Wow-ARM64.exe' "$T/log" | grep -q "^wine [^ ]* $R/Wow-ARM64.exe -d3d11 " || bad "no shadow: not the real folder: $(grep Wow "$T/log")"
+# no wowf-login installed: as before
+BANANA_WOWF_LOGIN="$T/none" BANANA_T_WL=saved wl_run; rc=$?
+[ $rc = 3 ] || bad "no wowf-login: the client not started ($rc)"
 
 # ---- run-pc: the WoW entry goes through run-wow ----
 mkdir -p "$T/lx"; printf '#!/bin/sh\necho "lx $(basename "$0") $*" >> "%s/log"\nexit 0\n' "$T" > "$T/lx/run-wow"

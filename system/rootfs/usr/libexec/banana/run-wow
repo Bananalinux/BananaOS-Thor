@@ -19,15 +19,29 @@
 #   - its window on the top output, full screen: a sway rule for the client's X11 class (Wine draws through Xwayland),
 #     added once per boot.
 # Hooks, for the parts other work provides (each optional: nothing happens when it isn't installed):
-#   - the sign-in (docs/cloud/02): usr/libexec/banana/wow-signin (BANANA_WOW_SIGNIN)
-#       wow-signin start <_forever_ dir>   before the client: clears what a crashed run left, writes login.txt into a
-#                                          per-run folder and prints that folder's path (the client run from there);
-#                                          prints nothing to run from the game's own folder
-#       wow-signin stop <_forever_ dir>    after it: login.txt and the per-run folder gone
+#   - the saved sign-in (docs/cloud/02, docs/WOWF-LOGIN.md): usr/libexec/banana/wowf-login (BANANA_WOWF_LOGIN). Its
+#     per-run shadow of _forever_ is BANANA_WOW_SHADOW (/storage/wow-forever/run/_forever_: ext4, outside the game).
+#       wowf-login clear <shadow>          at every start (what a crashed run left) and at the game's end
+#       wowf-login status                  "saved" or "saved-pin": then
+#       wowf-login shadow <_forever_> <shadow>   the shadow made (links into the real folder; WTF, Logs... are the real
+#                                          ones), and the client started through the shadow's Wow-ARM64.exe link, so
+#                                          the exe's folder Wine sees is the shadow, where login.txt is
+#       wowf-login write <shadow> --pid $$ </dev/null   login.txt written before the client starts; its watcher
+#                                          deletes it 20 s after the client's first read, at this launcher's end, or at
+#                                          the 5-minute cap. stdin is empty: a PIN store (no PIN prompt at Play yet)
+#                                          exits 5 at once and the client starts without the sign-in, as with nothing
+#                                          saved (3), refused (4) or an error. run-wow never sees a secret: none is an
+#                                          argument, a variable or in its log
+#       wowf-login long <shadow>           the client downloading before its login screen (the cap 30 minutes): when
+#                                          $BANANA_RUN/wow-long appears while it plays (the downloading hook: nothing
+#                                          in the client says so cleanly yet; the companion or a later detector touches
+#                                          it), once
 #   - the bottom-screen companion (docs/cloud/01): usr/libexec/banana/wow-companion (BANANA_WOW_COMPANION)
 #       wow-companion <_forever_ dir>      started once the client is, in a session of its own (it reads
-#                                          _forever_/Logs; BANANA_BOTTOM_OUTPUT names the bottom output), and sent
-#                                          TERM, its whole group, when the client ends
+#                                          _forever_/Logs; BANANA_BOTTOM_OUTPUT names the bottom output; with a saved
+#                                          sign-in BANANA_WOW_SHADOW names the shadow, to "wowf-login clear" at its
+#                                          first "full" document, in the world), and sent TERM, its whole group, when
+#                                          the client ends
 #   - the aarch64 Wine (docs/cloud/00): a setting of pc-games' arm64 mode (the entry's "wine", /data/pc/arm64-wine, or
 #     the patched tree dropped in the PC runtime as wine-arm64)
 # (host tests: BANANA_PC_GAMES for pc-games, BANANA_WOW_FREE_MB or BANANA_WOW_FREE_FILE for the free space in MB,
@@ -38,7 +52,8 @@ PCG=${BANANA_PC_GAMES:-$L/pc-games}
 PC=${BANANA_PC:-/data/pc}
 ROMS=${BANANA_PC_ROMS:-/data/roms/pc}
 RUN=${BANANA_RUN:-/run/banana}
-SIGNIN=${BANANA_WOW_SIGNIN:-$L/wow-signin}
+WL=${BANANA_WOWF_LOGIN:-$L/wowf-login}
+SH=${BANANA_WOW_SHADOW:-/storage/wow-forever/run/_forever_}
 COMP=${BANANA_WOW_COMPANION:-$L/wow-companion}
 MIN_GB=${BANANA_WOW_MIN_FREE_GB:-10}
 POLL=${BANANA_WOW_POLL:-30}
@@ -122,24 +137,44 @@ if [ -n "$TOP" ] && command -v swaymsg >/dev/null 2>&1 && [ ! -e "$RUN/wow-sway-
         { mkdir -p "$RUN" 2>/dev/null; : > "$RUN/wow-sway-rule" 2>/dev/null; }
 fi
 
-# the sign-in hook: the folder to run the client from
-from=$FD
-if [ -x "$SIGNIN" ]; then
-    s=$("$SIGNIN" start "$FD" 2>> "$LOG" | tail -n 1)
-    [ -n "$s" ] && [ -f "$s/${path##*/}" ] && from=$s
+# the saved sign-in: the folder to run the client from (the shadow with login.txt, or the game's own)
+from=$FD; shadow=
+if [ -x "$WL" ]; then
+    "$WL" clear "$SH" >> "$LOG" 2>&1
+    case $("$WL" status 2>> "$LOG") in
+    saved|saved-pin)
+        if "$WL" shadow "$FD" "$SH" >> "$LOG" 2>&1 && [ -e "$SH/${path##*/}" ]; then
+            from=$SH; shadow=1
+            "$WL" write "$SH" --pid $$ < /dev/null >> "$LOG" 2>&1; w=$?
+            case $w in
+            0) say "the saved sign-in is ready" ;;
+            5) say "the saved sign-in needs its PIN (no PIN prompt at Play yet): started without it" ;;
+            3) say "no saved sign-in" ;;
+            *) say "the saved sign-in wasn't used (wowf-login write: $w)" ;;
+            esac
+        else
+            say "couldn't make the sign-in's shadow ($SH): started without it"
+        fi ;;
+    esac
 fi
 
-rm -f "$RUN/wow-low" 2>/dev/null
+rm -f "$RUN/wow-low" "$RUN/wow-long" 2>/dev/null
 say "start $path${from:+ (from $from)}, $(free_mb) MB free"
 "$PCG" run "$F" "$from/${path##*/}" -d3d11 &
 G=$!
 C=
+[ -n "$shadow" ] && export BANANA_WOW_SHADOW="$SH"
 [ -x "$COMP" ] && { setsid "$COMP" "$FD" >> "$LOG" 2>&1 & C=$!; }
 
 # the space guard, beside the client: under the threshold, asked to close, then ended
 (
     while sleep "$POLL"; do
         kill -0 $G 2>/dev/null || exit 0
+        # (the downloading hook: the sign-in's cap made the long one, once)
+        if [ -e "$RUN/wow-long" ]; then
+            rm -f "$RUN/wow-long"
+            [ -n "$shadow" ] && { say "the client is downloading before its login screen: the sign-in kept longer"; "$WL" long "$SH" >> "$LOG" 2>&1; }
+        fi
         low || continue
         note "WoW stopped" "Less than $MIN_GB GB free on the card: the game's download filled it. Free some space to play"
         : > "$RUN/wow-low" 2>/dev/null
@@ -159,7 +194,8 @@ while kill -0 $G 2>/dev/null; do wait $G; rc=$?; done
 trap - TERM INT HUP
 kill $WG 2>/dev/null
 [ -n "$C" ] && { kill -TERM -"$C" 2>/dev/null || kill -TERM "$C" 2>/dev/null; }
-[ -x "$SIGNIN" ] && "$SIGNIN" stop "$FD" >> "$LOG" 2>&1
+[ -x "$WL" ] && "$WL" clear "$SH" >> "$LOG" 2>&1
+rm -f "$RUN/wow-long" 2>/dev/null
 # (stopped by the guard: not a clean end, whatever the client said)
 [ -e "$RUN/wow-low" ] && { rm -f "$RUN/wow-low"; [ "$rc" = 0 ] && rc=1; }
 say "ended ($rc)"

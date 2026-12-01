@@ -27,6 +27,40 @@ game, both on the same evidence as the code they fix:
 `sync = ntsync` only loads a kernel module that Wine 11 would use anyway if it were loaded. Everything else waits for
 the owner's numbers. Once a lever wins, one line in `/data/pc/perf.conf` turns it on for every game.
 
+## The keys and their precedence (a stable interface)
+
+Other tools write these keys and should not need a parallel set. Per-game profiles (cloud/12-steam-profiles) are one
+of them. The names and the order below stay fixed; a new lever adds a key and renames none.
+
+| Key | Values | Built-in default | What it sets |
+|---|---|---|---|
+| `cores` | `all`, `big` (3-7), `prime` (5-7), a taskset list | `all` | taskset of the game's shell, `BOX64_MAXCPU` |
+| `server` | `normal`, `high` | `normal` | Wine's server at nice -5 on the game's cores |
+| `sync` | `ntsync`, `server` | `ntsync` | `modprobe ntsync` (or not) |
+| `fps` | a number, `off` | `off` | `dxvk/dxgi/d3d9.maxFrameRate`, `VKD3D_FRAME_RATE` |
+| `latency` | 1-16 | DXVK's | `dxgi/d3d9.maxFrameLatency`, `VKD3D_SWAPCHAIN_LATENCY_FRAMES` |
+| `present` | `fifo`, `mailbox`, `immediate`, `relaxed` | Mesa's | `MESA_VK_WSI_PRESENT_MODE` |
+| `compile` | a number (0: all cores) | DXVK's | `dxvk.numCompilerThreads` |
+| `dynacache` | `on`, `off`, `ro` | `on` | `BOX64_DYNACACHE` (1/0/2), its folder in the runtime |
+| `box64rc` | `system`, `none`, a file | `system` | `BOX64_NORCFILES` / `BOX64_RCFILE` |
+| `scale` | `off`, `540p`, `720p`, `900p` | `off` | gamescope with FSR around the game (run-pc) |
+
+pc-games' own keys sit beside these and keep their meaning: `preset`, `mem`, `ksm`, `d3d`, `hud`, `env` and `args`.
+
+**Precedence, from the strongest to the weakest:**
+
+1. The game's own `env =` line in its `.pc`. Its variables are exported last and win over everything.
+2. A key that the game's own `dxvk.conf` sets (its folder's, or the one `DXVK_CONFIG_FILE` names). It is never
+   overridden by `fps`, `latency` or `compile`, nor by the memory mode.
+3. The memory mode's variables (`mem`, pc-memory). They set other DXVK keys than pc-perf does. On the same key, the
+   one exported or placed later wins: pc-perf's `DXVK_CONFIG` entries go after pc-memory's.
+4. **The game's `.pc` key** (`pc-games set <file.pc> <key> [value]`; no value takes it away).
+5. **`/data/pc/perf.conf`**: the defaults for every game, as `key = value` lines.
+6. The built-in default (the table).
+
+`pc-perf get <file.pc> <key>` prints the value as it applies after 4-6. `pc-bench` writes every key's value into its
+record, so a learned profile can be read back from `banana/pc-bench.tsv`.
+
 ## First, on the Thor: what the system offers
 
 ```sh

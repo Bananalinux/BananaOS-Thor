@@ -34,6 +34,8 @@
 #   env  = DXVK_HUD=fps                 (optional: variables for this game, space separated)
 #   steam = 620                         (a game of the owner's Steam library: usr/libexec/banana/steam downloads it)
 #   preset = compatible | balanced | fast   (optional: how careful Box64's recompiler is; default balanced)
+#   cores, server, sync, fps, latency, present, compile, dynacache, box64rc, scale   (optional: the performance levers,
+#                                        usr/libexec/banana/pc-perf; /data/pc/perf.conf for every game's defaults)
 #   hud  = fps | full                   (optional: DXVK's overlay)
 #   d3d  = dxvk | wined3d               (optional: wined3d for a game DXVK draws wrong; default dxvk)
 #   keys = wasd | arrows                (optional: the pad as a keyboard and the stick as a mouse, game.d/42-mouse)
@@ -58,6 +60,7 @@ IMG=$PC/pc.ext4
 IMG_MB=${BANANA_PC_IMG_MB:-6144}
 BOX64=${BANANA_BOX64:-/usr/bin/box64}
 PCMEM=${BANANA_PC_MEMORY:-${0%/*}/pc-memory}
+PCPERF=${BANANA_PC_PERF:-${0%/*}/pc-perf}
 LOG=${BANANA_DATA:-/data/banana}/logs/pc-games.log
 # the runtime: what, where from, its SHA-256
 WINE_VER=11.0
@@ -129,6 +132,8 @@ wine_env() {
     [ -n "${BANANA_BOX64_LIBS+set}" ] || for d in /usr/share/box64/lib /usr/lib/box64-x86_64-linux-gnu; do [ -d "$d" ] && { b64lib=$d; break; }; done
     export BOX64_LD_LIBRARY_PATH=$WINE/lib/wine/x86_64-unix:$WINE/lib${b64lib:+:$b64lib}
     export DXVK_STATE_CACHE_PATH=$MNT/cache VKD3D_SHADER_CACHE_PATH=$MNT/cache DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-none}
+    # (DXVK 2.7 on has no state cache: its shader cache instead, with the others in the runtime - docs/THOR-PC-PERFORMANCE.md)
+    export DXVK_SHADER_CACHE_PATH=${DXVK_SHADER_CACHE_PATH:-$MNT/cache}
     export MESA_SHADER_CACHE_DIR=$MNT/cache TU_DEBUG=${TU_DEBUG:-noconform}
     # Turnip: memory the game maps uncached given as cached and coherent instead (Mesa's option for x86 code run by an
     # emulator, whose reads of uncached memory crawl), and room for a big game's shaders in the image's ext4
@@ -305,6 +310,10 @@ get)
     ;;
 set)
     # set <file.pc> <key> [value]
+    # (pc-perf's keys)
+    case $3 in cores|server|sync|fps|latency|present|compile|dynacache|box64rc|scale) [ -f "$2" ] || die "no such entry: $2"
+        { grep -v "^[[:space:]]*$3[[:space:]]*=" "$2"; if [ -n "$4" ]; then printf '%s = %s\n' "$3" "$4"; fi; } > "$2.new" && mv "$2.new" "$2"; exit 0 ;;
+    esac
     [ -f "$2" ] && [ -n "$3" ] || die "usage: pc-games set <file.pc> <key> [value]"
     case $3 in exe|args|env|d3d|preset|hud|steam|keys|mem|ksm) ;; *) die "no such setting: $3" ;; esac
     { grep -v "^[[:space:]]*$3[[:space:]]*=" "$2"; if [ -n "$4" ]; then printf '%s = %s\n' "$3" "$4"; fi; } > "$2.new" && mv "$2.new" "$2"
@@ -354,6 +363,14 @@ run)
     *) path=$f; e= ;;
     esac
     case $path in [Cc]:*) dir= ;; *) [ -f "$path" ] || die "no such program: $path"; dir=$(dirname "$path") ;; esac
+    # the performance levers (usr/libexec/banana/pc-perf: frame rate, cores, Wine's server, Box64's code cache...), the
+    # game's keys over /data/pc/perf.conf's; before the memory mode's variables and the game's own "env", which win.
+    # Box64's path only (A64: an arm64 mode's game, cloud/05's, runs no Box64)
+    if [ -x "$PCPERF" ] && [ -z "$A64" ]; then
+        pf=-; case $f in *.pc) pf=$f ;; esac
+        eval "$("$PCPERF" env "$pf" "${DXVK_CONFIG_FILE:-${dir:+$dir/dxvk.conf}}")"
+        WINE=$WINE BANANA_PC_SHELL=$$ "$PCPERF" start "$pf"
+    fi
     # the memory mode's variables (DXVK's reported video memory...), before the game's own "env", which wins. The game's
     # own dxvk.conf wins too: DXVK reads it before DXVK_CONFIG, so pc-memory leaves out each key it sets (PM-10). It is
     # DXVK_CONFIG_FILE's (the game's env, or Wine's), else dxvk.conf in the folder the game runs in (below)

@@ -2,6 +2,9 @@
 # tools/rocknix-sideload.sh copy each, beside their own list; game-hook and game.d/ are always copied)
 # (stream A: its tools)
 refresh-for
+# (PC games' performance levers and their measurement: docs/THOR-PC-PERFORMANCE.md)
+pc-perf
+pc-bench
 # (stream B: its tools)
 battery
 game-profile

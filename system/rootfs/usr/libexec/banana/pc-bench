@@ -1,0 +1,166 @@
+#!/bin/sh
+# A PC game measured on the AYN Thor, so that a change (a pc-perf key, a preset, a Mesa or Box64 update) can be set
+# against the run before it: the game started as the menu starts it (run-pc: the memory mode, the scope, the compositor),
+# a warm-up left out, then N seconds of frame rate, clocks, temperature and memory, and the game ended.
+#   pc-bench [-t seconds] [-w warm-up seconds] [-l label] [-s overlay|wine] [-k] <game.pc | game name>
+#   pc-bench report [game]     every run so far, a line each (banana/pc-bench.tsv)
+# -t: the measured part (default 60); -w: seconds left out first, for the start and the loading (default 45: put the
+# game where the run should start - a benchmark mode in its "args", a save next to the scene - before it ends); -l: a
+# word for the run ("before", "fps40"...); -k: the game left running at the end.
+# The frame rate comes from Mesa's Vulkan overlay layer (VK_LAYER_MESA_overlay, nothing drawn: no_display) where it is
+# installed, a line every 250 ms; else from Wine's own "fps" channel, a line a second. Each line is a window's average;
+# "1% low" is the mean of the slowest 1% of those windows (at least one), so a single hitch shorter than a window is
+# diluted: the two sources' figures are comparable with themselves only (the summary says which one it used).
+# Written: banana/logs/pc-bench/<game>-<date>[-label]/ (summary.txt, samples.tsv, the raw frames) and a line in
+# banana/pc-bench.tsv. The game's pc-perf keys and preset are in both, so the runs say what they ran with.
+# (host tests: BANANA_LIBEXEC, BANANA_DATA, BANANA_PC_ROMS, BANANA_SYS, BANANA_PROC, BANANA_VK_LAYERS for the layers'
+# folder, BANANA_BENCH_TICK for the seconds between samples)
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+DATA=${BANANA_DATA:-/data/banana}
+ROMS=${BANANA_PC_ROMS:-/data/roms/pc}
+SYS=${BANANA_SYS:-/sys}
+PROC=${BANANA_PROC:-/proc}
+TICK=${BANANA_BENCH_TICK:-1}
+TSV=$DATA/pc-bench.tsv
+GLOG=$DATA/logs/pc-games.log
+usage() { echo "usage: pc-bench [-t seconds] [-w warm-up] [-l label] [-s overlay|wine] [-k] <game.pc | name> | report [game]" >&2; exit 2; }
+num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+rd() { v=; [ -r "$1" ] && read -r v < "$1" 2>/dev/null; echo "${v:-0}"; }
+lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+
+if [ "$1" = report ]; then
+    [ -f "$TSV" ] || { echo "no run yet"; exit 0; }
+    if [ -n "$2" ]; then { head -n 1 "$TSV"; awk -F'\t' -v g="$2" 'NR > 1 && $2 == g' "$TSV"; }; else cat "$TSV"; fi |
+        { if command -v column >/dev/null 2>&1; then column -t -s "$(printf '\t')"; else cat; fi; }
+    exit 0
+fi
+
+SECS=60 WARM=45 LABEL= SRC= KEEP=
+while [ $# -gt 0 ]; do
+    case $1 in
+    -t) SECS=$2; shift 2 ;; -w) WARM=$2; shift 2 ;; -l) LABEL=$2; shift 2 ;; -s) SRC=$2; shift 2 ;; -k) KEEP=1; shift ;;
+    -*) usage ;; *) break ;;
+    esac
+done
+[ $# -eq 1 ] && num "$SECS" && num "$WARM" && [ "$SECS" -gt 0 ] || usage
+case $LABEL in *[!A-Za-z0-9._-]*) echo "pc-bench: a label of letters, digits, . _ -" >&2; exit 2 ;; esac
+F=$1; [ -f "$F" ] || F=$ROMS/$1.pc
+[ -f "$F" ] || { echo "pc-bench: no such game: $1" >&2; exit 1; }
+G=$(basename "$F" .pc)
+when=$(date '+%Y-%m-%d %H:%M')
+O=$DATA/logs/pc-bench/$(printf '%s' "$G" | tr -c 'A-Za-z0-9._-' '_')-$(date '+%Y%m%d-%H%M%S')${LABEL:+-$LABEL}
+mkdir -p "$O" || exit 1
+
+# the frame source
+ov=
+for d in ${BANANA_VK_LAYERS:-/usr/share/vulkan/explicit_layer.d /etc/vulkan/explicit_layer.d}; do
+    [ -f "$d/VkLayer_MESA_overlay.json" ] && ov=1
+done
+[ -n "$SRC" ] || { [ -n "$ov" ] && SRC=overlay || SRC=wine; }
+case $SRC in overlay|wine) ;; *) usage ;; esac
+FR=$O/frames.csv
+if [ "$SRC" = overlay ]; then
+    export VK_LOADER_LAYERS_ENABLE=${VK_LOADER_LAYERS_ENABLE:+$VK_LOADER_LAYERS_ENABLE,}VK_LAYER_MESA_overlay
+    export VK_INSTANCE_LAYERS=${VK_INSTANCE_LAYERS:+$VK_INSTANCE_LAYERS:}VK_LAYER_MESA_overlay
+    export VK_LAYER_MESA_OVERLAY_CONFIG="no_display,fps,frame,frame_timing,fps_sampling_period=250,output_file=$FR"
+fi
+# Wine's own frame rate in every case (a line a second in pc-games.log: cheap, and a cross-check)
+export WINEDEBUG=${WINEDEBUG:--all},+fps
+
+# what the run ran with
+keys="preset=$("$L/pc-games" get "$F" preset 2>/dev/null)"
+for k in cores server sync fps latency present compile dynacache box64rc scale; do
+    keys="$keys $k=$("$L/pc-perf" get "$F" $k 2>/dev/null)"
+done
+keys="$keys mem=$("$L/pc-games" get "$F" mem 2>/dev/null)"
+
+l0=$(lines "$GLOG")
+"$L/run-pc" "$F" > "$O/run.out" 2>&1 &
+R=$!
+echo "pc-bench: $G started (frames from $SRC); $WARM s of warm-up, then $SECS s measured"
+
+# a sample a tick: the clusters' clocks (MHz), the GPU's, the hottest CPU/GPU zone (°C), the game's resident memory (all
+# its Wine and Box64 processes, MB), the free memory and the swap in use (MB), the battery's draw (W)
+gpu=; for g in "$SYS"/class/devfreq/*.gpu "$SYS"/class/devfreq/*kgsl*; do [ -r "$g/cur_freq" ] && { gpu=$g; break; }; done
+bat=; for b in "$SYS"/class/power_supply/*; do [ "$(cat "$b/type" 2>/dev/null)" = Battery ] && { bat=$b; break; }; done
+sample() {
+    s="$1"
+    for p in 0 3 7; do s="$s	$(( $(rd "$SYS/devices/system/cpu/cpufreq/policy$p/scaling_cur_freq") / 1000 ))"; done
+    s="$s	$(( $(rd "${gpu:-/none}/cur_freq") / 1000000 ))"
+    t=0
+    for z in "$SYS"/class/thermal/thermal_zone*; do
+        case $(cat "$z/type" 2>/dev/null) in *cpu*|*gpu*) v=$(rd "$z/temp"); [ "$v" -gt "$t" ] && t=$v ;; esac
+    done
+    s="$s	$((t / 1000))"
+    rss=0
+    for p in "$PROC"/[0-9]*; do
+        case $(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) in
+        *wine*|*box64*|*.exe*|*.EXE*) v=$(sed -n 's/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p' "$p/status" 2>/dev/null); rss=$((rss + ${v:-0})) ;;
+        esac
+    done
+    s="$s	$((rss / 1024))"
+    ma=$(sed -n 's/^MemAvailable:[[:space:]]*\([0-9]*\).*/\1/p' "$PROC/meminfo" 2>/dev/null)
+    st=$(sed -n 's/^SwapTotal:[[:space:]]*\([0-9]*\).*/\1/p' "$PROC/meminfo" 2>/dev/null)
+    sf=$(sed -n 's/^SwapFree:[[:space:]]*\([0-9]*\).*/\1/p' "$PROC/meminfo" 2>/dev/null)
+    s="$s	$((${ma:-0} / 1024))	$(( (${st:-0} - ${sf:-0}) / 1024 ))"
+    w=0
+    if [ -n "$bat" ]; then
+        i=$(rd "$bat/current_now"); u=$(rd "$bat/voltage_now"); i=${i#-}
+        w=$(awk -v i="$i" -v u="$u" 'BEGIN { printf "%.2f", i * u / 1e12 }')
+    fi
+    echo "$s	$w"
+}
+printf 'second\tcpu0_mhz\tcpu3_mhz\tcpu7_mhz\tgpu_mhz\ttemp_c\trss_mb\tavail_mb\tswap_mb\tbattery_w\n' > "$O/samples.tsv"
+n=0 f0= w0= ended=
+[ "$WARM" = 0 ] && { f0=$(lines "$FR"); w0=$(lines "$GLOG"); }
+while [ $n -lt $((WARM + SECS)) ]; do
+    sleep "$TICK"
+    kill -0 $R 2>/dev/null || { ended=1; break; }
+    n=$((n + 1))
+    [ $n -eq "$WARM" ] && { f0=$(lines "$FR"); w0=$(lines "$GLOG"); }
+    [ $n -gt "$WARM" ] && sample $((n - WARM)) >> "$O/samples.tsv"
+done
+[ -n "$f0" ] || { f0=$(lines "$FR"); w0=$(lines "$GLOG"); }
+f1=$(lines "$FR"); w1=$(lines "$GLOG")
+if [ -z "$KEEP" ] && [ -z "$ended" ]; then
+    # the game ended as Quit would leave it: Wine's server and all of it, then run-pc's own clean-up (the memory mode)
+    "$L/pc-games" shell sh -c 'exec "$0" "$(command -v wineserver)" -k' "${BANANA_BOX64:-/usr/bin/box64}" >/dev/null 2>&1
+    i=0; while kill -0 $R 2>/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+fi
+# the frame windows in the measured part, as fps values a line
+if [ "$SRC" = overlay ]; then
+    awk -v a="$f0" -v b="$f1" -F',' 'NR == 1 { for (i = 1; i <= NF; i++) { h = $i; gsub(/ /, "", h); if (h ~ /^fps/) c = i } next }
+        NR > a && NR <= b && c { v = $c; gsub(/ /, "", v); if (v + 0 > 0) print v + 0 }' "$FR" 2>/dev/null > "$O/fps.txt"
+else
+    sed -n "$((w0 + 1)),${w1}p" "$GLOG" 2>/dev/null | sed -n 's/.*approx \([0-9.]*\)fps.*/\1/p' > "$O/fps.txt"
+fi
+[ -s "$O/fps.txt" ] || [ "$SRC" = wine ] ||
+    { sed -n "$((w0 + 1)),${w1}p" "$GLOG" 2>/dev/null | sed -n 's/.*approx \([0-9.]*\)fps.*/\1/p' > "$O/fps.txt"; [ -s "$O/fps.txt" ] && SRC=wine; }
+fs=$(sort -n "$O/fps.txt" | awk '{ v[NR] = $1; s += $1 } END {
+    if (NR == 0) { print "- - - 0"; exit }
+    k = int(NR / 100); if (k < 1) k = 1; for (i = 1; i <= k; i++) l += v[i]
+    printf "%.1f %.1f %.1f %d", s / NR, l / k, v[1], NR }')
+set -- $fs; AVG=$1 LOW=$2 MIN=$3 WIN=$4
+ss=$(awk -F'\t' 'NR > 1 { n++; c0 += $2; c3 += $3; c7 += $4; g += $5; if ($6 > t) t = $6; tt += $6; if ($7 > r) r = $7
+        if (m == "" || $8 < m) m = $8; if ($9 > sw) sw = $9; w += $10 }
+    END { if (!n) { print "- - - - - - - - - -"; exit }
+        printf "%d %d %d %d %d %.0f %d %d %d %.2f", c0 / n, c3 / n, c7 / n, g / n, t, tt / n, r, m, sw, w / n }' "$O/samples.tsv")
+set -- $ss
+{
+    echo "pc-bench: $G${LABEL:+ ($LABEL)}, $when"
+    echo "measured: $SECS s after $WARM s of warm-up${ended:+ (the game ended early: after $n s)}"
+    echo "ran with: $keys"
+    echo "frames ($SRC, $WIN windows): average $AVG fps, 1% low $LOW fps, lowest window $MIN fps"
+    echo "clocks (MHz, average): A510 $1, A715/A710 $2, X3 $3, GPU $4"
+    echo "temperature (°C): hottest $5, average of the hottest $6"
+    echo "memory (MB): the game's peak RSS $7, least available $8, most swap in use $9"
+    shift 9; echo "battery: $1 W on average (on the charger: not the game's)"
+} > "$O/summary.txt"
+cat "$O/summary.txt"
+[ -f "$TSV" ] || printf 'date\tgame\tlabel\tsource\tseconds\tfps_avg\tfps_1pct_low\tfps_min\ta510_mhz\ta7xx_mhz\tx3_mhz\tgpu_mhz\ttemp_max\trss_peak_mb\tswap_max_mb\tbattery_w\tkeys\n' > "$TSV"
+set -- $ss
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$when" "$G" "${LABEL:--}" "$SRC" "$SECS" "$AVG" "$LOW" "$MIN" \
+    "$1" "$2" "$3" "$4" "$5" "$7" "$9" "${10}" "$keys" >> "$TSV"
+echo "pc-bench: $O"
+[ -n "$KEEP" ] || wait $R 2>/dev/null
+exit 0

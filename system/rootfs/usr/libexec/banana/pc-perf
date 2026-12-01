@@ -1,0 +1,188 @@
+#!/bin/sh
+# The PC games' performance levers (the AYN Thor: Box64 running x86-64 Wine, DXVK and VKD3D-Proton on Turnip), each one
+# a key of a game's .pc file, with the owner's own defaults for every game in /data/pc/perf.conf (the same "key =
+# value" lines), and the built-in default after that. What each is for, its source, its risk and how to measure it on
+# the Thor: docs/THOR-PC-PERFORMANCE.md. pc-games runs "pc-perf env" for every x86-64 game, just before the memory
+# mode's variables (pc-memory env) and the game's own "env" line, which both win over these.
+#   pc-perf env <file.pc|-> [dxvk.conf]   shell lines for Wine's environment (pc-games evals them). A key the game's
+#                                         own dxvk.conf sets is left to it, as pc-memory does (PM-10)
+#   pc-perf start <file.pc|->             (pc-games, after env) the CPU placement for the calling shell ($PPID) and
+#                                         Wine's server started with its priority, before the game
+#   pc-perf wrap <file.pc> <command...>   (run-pc) the game's command, in gamescope when it asks for "scale"
+#   pc-perf get <file.pc|-> <key>         a key's value as it applies (the game's, else perf.conf's, else the default)
+#   pc-perf status                        what this system offers: ntsync, taskset, gamescope, the overlay layer,
+#                                         Box64's version and rc files, the clusters
+#
+# The keys (each "default" is what runs when neither the .pc nor perf.conf says):
+#   cores  = all | big | prime | <list>   the CPUs the game, Wine's server and their threads run on (taskset): big is
+#                                         the A715/A710s and the X3 (3-7: ROCKNIX's FAST_CORES), prime the X3 and the
+#                                         A715s (5-7), a list as taskset takes it. Box64 then reports that many CPUs to
+#                                         the game (BOX64_MAXCPU), so its worker threads match. Default all
+#   server = normal | high                Wine's server at nice -5 (high), started before the game. Default normal
+#   sync   = ntsync | server              ntsync: the kernel's NT sync driver loaded if it's a module (Wine 11 uses
+#                                         /dev/ntsync by itself when it opens). Default ntsync
+#   fps    = <n> | off                    the frame rate held to n by DXVK (D3D8-11) and VKD3D-Proton (D3D12): 30, 40
+#                                         or 60 divide the top panel's 120 Hz evenly. Default off
+#   latency = <1-16>                      frames DXGI/D3D9 queue ahead (dxgi/d3d9.maxFrameLatency) and VKD3D-Proton's
+#                                         swapchain latency. Default DXVK's own
+#   present = fifo | mailbox | immediate | relaxed   Mesa's present mode (MESA_VK_WSI_PRESENT_MODE). Default Mesa's
+#   compile = <n>                         DXVK's shader compiler threads (dxvk.numCompilerThreads; 0 all). Default DXVK's
+#   dynacache = on | off | ro             Box64's cache of recompiled code on disk (v0.4.4 on: on by default; ro: read
+#                                         what's there, write nothing), kept in the runtime's cache folder. Default on
+#   box64rc = system | none | <file>      Box64's rc files, which win over the presets' variables: the system's
+#                                         (/etc/box64.box64rc and ~/.box64rc), none (BOX64_NORCFILES), or a file of the
+#                                         owner's (BOX64_RCFILE). Default system
+#   scale  = off | 540p | 720p | 900p     the game drawn at that size in gamescope, upscaled to the top screen with
+#                                         FSR (gamescope's -F fsr); only where gamescope is installed (run-pc: wrap).
+#                                         Default off
+# (host tests: BANANA_PC for /data/pc, BANANA_PC_MNT for the runtime, BANANA_DEV for /dev, BANANA_SYS for /sys,
+# BANANA_BIN for stand-ins of taskset, modprobe, nice and gamescope, BANANA_BOX64, BANANA_PC_RCSYS for the system's rc)
+PC=${BANANA_PC:-/data/pc}
+MNT=${BANANA_PC_MNT:-}
+DEV=${BANANA_DEV:-/dev}
+SYS=${BANANA_SYS:-/sys}
+BOX64=${BANANA_BOX64:-/usr/bin/box64}
+LOG=${BANANA_DATA:-/data/banana}/logs/pc-games.log
+say() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%H:%M:%S') pc-perf: $*" >> "$LOG" 2>/dev/null; }
+# c <command...>: a system command, or its stand-in under BANANA_BIN (the tests); 127 when neither is there
+c() {
+    if [ -n "$BANANA_BIN" ]; then [ -x "$BANANA_BIN/$1" ] || return 127; n=$1; shift; "$BANANA_BIN/$n" "$@"; return; fi
+    command -v "$1" >/dev/null 2>&1 || return 127; "$@"
+}
+has() { if [ -n "$BANANA_BIN" ]; then [ -x "$BANANA_BIN/$1" ]; else command -v "$1" >/dev/null 2>&1; fi; }
+num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+# key <file.pc|-> <name>: the game's value, else perf.conf's, else the default
+key() {
+    v=; [ "$1" != - ] && v=$(val "$2" "$1")
+    [ -n "$v" ] || v=$(val "$2" "$PC/perf.conf")
+    [ -n "$v" ] || case $2 in
+        cores) v=all ;; server) v=normal ;; sync) v=ntsync ;; fps) v=off ;; dynacache) v=on ;; box64rc) v=system ;;
+        scale) v=off ;;
+    esac
+    printf '%s\n' "$v"
+}
+# cpus <cores value>: a taskset list (empty: all of them)
+cpus() {
+    case $1 in
+    all|'') ;;
+    big) echo 3-7 ;;
+    prime) echo 5-7 ;;
+    *[!0-9,-]*) ;;
+    *) echo "$1" ;;
+    esac
+}
+# count <list>: how many CPUs a list such as 3-7 or 0,5-7 names
+count() {
+    n=0
+    for r in $(echo "$1" | tr ',' ' '); do
+        case $r in *-*) a=${r%-*}; b=${r#*-}; num "$a" && num "$b" && [ "$b" -ge "$a" ] && n=$((n + b - a + 1)) ;; *) num "$r" && n=$((n + 1)) ;; esac
+    done
+    echo $n
+}
+# q <text>: single-quoted for an eval
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+envlines() {
+    f=$1; cf=$2
+    # the keys the game's own dxvk.conf sets: left to it
+    own=; [ -n "$cf" ] && [ -r "$cf" ] && own=" $(sed -n 's/^[[:space:]]*\([A-Za-z0-9_]*\.[A-Za-z0-9_.]*\)[[:space:]]*=.*/\1/p' "$cf" 2>/dev/null | tr '\n' ' ')"
+    d=
+    dx() { case "$own " in *" ${1%%=*} "*) ;; *) d="${d:+$d;}$1" ;; esac; }
+    fps=$(key "$f" fps)
+    if num "$fps" && [ "$fps" -gt 0 ]; then
+        # (DXVK 3.x: no DXVK_FRAME_RATE any more; its config's limits, the new common one and each API's)
+        dx "dxvk.maxFrameRate=$fps"; dx "dxgi.maxFrameRate=$fps"; dx "d3d9.maxFrameRate=$fps"
+        echo "export VKD3D_FRAME_RATE=\${VKD3D_FRAME_RATE:-$fps}"
+    fi
+    l=$(key "$f" latency)
+    if num "$l" && [ "$l" -ge 1 ] && [ "$l" -le 16 ]; then
+        dx "dxgi.maxFrameLatency=$l"; dx "d3d9.maxFrameLatency=$l"
+        echo "export VKD3D_SWAPCHAIN_LATENCY_FRAMES=\${VKD3D_SWAPCHAIN_LATENCY_FRAMES:-$l}"
+    fi
+    t=$(key "$f" compile); num "$t" && dx "dxvk.numCompilerThreads=$t"
+    # (before what is in DXVK_CONFIG already: a later entry wins in DXVK, so the caller's stays on top)
+    if [ -n "$d" ]; then
+        echo "export DXVK_CONFIG=$(q "$d${DXVK_CONFIG:+;$DXVK_CONFIG}")"
+    fi
+    case $(key "$f" present) in
+    fifo|mailbox|immediate|relaxed) echo "export MESA_VK_WSI_PRESENT_MODE=\${MESA_VK_WSI_PRESENT_MODE:-$(key "$f" present)}" ;;
+    esac
+    n=$(count "$(cpus "$(key "$f" cores)")")
+    [ "$n" -gt 0 ] && echo "export BOX64_MAXCPU=\${BOX64_MAXCPU:-$n}"
+    # Box64's recompiled code kept on disk with the game's other caches (its default folder is HOME's, the root's
+    # read-only one on BananaOS's own image)
+    case $(key "$f" dynacache) in
+    off) echo "export BOX64_DYNACACHE=0" ;;
+    ro) echo "export BOX64_DYNACACHE=2" ;;
+    *) echo "export BOX64_DYNACACHE=\${BOX64_DYNACACHE:-1}" ;;
+    esac
+    [ -n "$MNT" ] && echo "export BOX64_DYNACACHE_FOLDER=\${BOX64_DYNACACHE_FOLDER:-$(q "$MNT/cache/box64")}"
+    r=$(key "$f" box64rc)
+    case $r in
+    system|'') ;;
+    none) echo "export BOX64_NORCFILES=1" ;;
+    *) [ -r "$r" ] && echo "export BOX64_RCFILE=$(q "$r")" ;;
+    esac
+    return 0
+}
+
+# wrap <file.pc> <command...>: the command in gamescope when the game asks for a smaller size (scale), else as it is.
+# Wine draws on gamescope's own Xwayland: its socket handed to pc-games (BANANA_PC_X11), which otherwise takes sway's
+wrap() {
+    f=$1; shift
+    case $(key "$f" scale) in
+    540p) w=960; h=540 ;; 720p) w=1280; h=720 ;; 900p) w=1600; h=900 ;; *) exec "$@" ;;
+    esac
+    has gamescope || { say "scale: no gamescope here, the game at the screen's size"; exec "$@"; }
+    say "scale: drawn at ${w}x$h, FSR to ${BANANA_PC_SCALE_OUT:-1920x1080} (gamescope)"
+    W=${BANANA_PC_SCALE_OUT:-1920x1080}
+    # shellcheck disable=SC2016
+    c gamescope --backend wayland -f -W "${W%x*}" -H "${W#*x}" -w "$w" -h "$h" -F fsr -- \
+        sh -c 'd=${DISPLAY#*:}; BANANA_PC_X11=/tmp/.X11-unix/X${d%.*}; export BANANA_PC_X11; exec "$@"' sh "$@"
+}
+
+# start <file.pc|->: the placement for the game's shell and Wine's server started ahead of it
+start() {
+    f=$1; sh=${BANANA_PC_SHELL:-$PPID}
+    # ntsync: loaded when it is a module and not there yet (Wine opens /dev/ntsync by itself)
+    if [ "$(key "$f" sync)" = ntsync ] && [ ! -e "$DEV/ntsync" ]; then
+        c modprobe ntsync 2>/dev/null && say "ntsync loaded"
+    fi
+    [ -e "$DEV/ntsync" ] && say "ntsync: $DEV/ntsync there (Wine 11 uses it)"
+    l=$(cpus "$(key "$f" cores)")
+    if [ -n "$l" ]; then
+        if c taskset -p -c "$l" "$sh" >/dev/null 2>&1; then say "cores $l"; else say "cores $l: no taskset, left to the scheduler"; fi
+    fi
+    if [ "$(key "$f" server)" = high ] && [ -n "$WINE" ]; then
+        # (one that is still up from the prefix's registry writes is waited out, so this one is the game's)
+        "$BOX64" "$WINE/bin/wineserver" -w 2>/dev/null
+        if c nice -n -5 "$BOX64" "$WINE/bin/wineserver" -p 30 2>/dev/null; then say "Wine's server at nice -5"
+        else say "Wine's server: no nice, started as it is"; fi
+    fi
+    return 0
+}
+
+status() {
+    echo "ntsync: $([ -e "$DEV/ntsync" ] && echo yes || { [ -n "$(find "${BANANA_MODULES:-/lib/modules}" -name 'ntsync.ko*' 2>/dev/null | head -n 1)" ] && echo "module, not loaded" || echo no; })"
+    echo "taskset: $(has taskset && echo yes || echo no)"
+    echo "gamescope: $(has gamescope && echo yes || echo no)"
+    o=no; for j in /usr/share/vulkan/explicit_layer.d/VkLayer_MESA_overlay.json /etc/vulkan/explicit_layer.d/VkLayer_MESA_overlay.json; do [ -f "$j" ] && o=yes; done
+    echo "overlay layer: $o"
+    echo "box64: $([ -x "$BOX64" ] && "$BOX64" --version 2>/dev/null | head -n 1 || echo missing)"
+    rs=${BANANA_PC_RCSYS:-/etc/box64.box64rc}
+    echo "box64 rc: $([ -r "$rs" ] && echo "$rs ($(grep -c '^\[' "$rs") sections; wine's: $(grep -ciE '^\[(wine|wine64|wineserver|wine64-preloader)\]' "$rs"))" || echo none)"
+    for p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$p" ] && echo "${p##*/}: cpus $(cat "$p/related_cpus" 2>/dev/null) $(cat "$p/scaling_governor" 2>/dev/null) max $(cat "$p/scaling_max_freq" 2>/dev/null)"
+    done
+    echo "perf.conf: $([ -f "$PC/perf.conf" ] && grep -v '^[[:space:]]*#' "$PC/perf.conf" | tr '\n' ' ' || echo none)"
+}
+
+case $1 in
+env) envlines "${2:--}" "$3" ;;
+start) start "${2:--}" ;;
+wrap) shift; [ $# -ge 2 ] || { echo "usage: pc-perf wrap <file.pc> <command...>" >&2; exit 2; }; wrap "$@" ;;
+get) [ -n "$3" ] || { echo "usage: pc-perf get <file.pc|-> <key>" >&2; exit 2; }; key "$2" "$3" ;;
+status) status ;;
+*) echo "usage: pc-perf env <file.pc|-> [dxvk.conf] | start <file.pc|-> | wrap <file.pc> <command...> | get <file.pc|-> <key> | status" >&2; exit 2 ;;
+esac

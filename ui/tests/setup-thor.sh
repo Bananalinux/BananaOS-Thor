@@ -1,12 +1,13 @@
 # The AYN Thor's first-time setup, its accounts, its quick menu and its theme's fades (sourced by run.sh once: $OUT,
-# $HERE and $fail are its). At the Thor's screens (1920x1080 top, 1240x1080 bottom) with BANANA_BOARD=thor and its
-# default theme, Thor OLED; stand-ins for the Steam tool (fake-steam.sh), the home server (fake-sync.sh), the handheld
+# $HERE and $fail are its). At the Thor's screens (1920x1080 top, 1240x1080 bottom) with BANANA_BOARD=thor and the
+# Thor OLED theme, chosen (Peel is the Thor's default now; these checks read Thor OLED's colours); stand-ins for the Steam tool (fake-steam.sh), the home server (fake-sync.sh), the handheld
 # tool's capabilities (a fan and stick lights) and Wi-Fi. The PNGs are $OUT/thor-st-*.png
 TS=$OUT/thor-setup
 rm -rf "$TS"; "$HERE/tests/fixture.sh" "$TS" >/dev/null
 mkdir -p "$TS/run" "$TS/ds"
 rm -f "$TS/data/setup-done" "$TS/data/setup-step" "$TS/data/accounts.conf" "$TS/data/wifi.conf"
 [ ! -f "$TS/data/settings.conf" ] || sed -i '/^theme *=/d' "$TS/data/settings.conf"
+printf 'theme = user:thor-oled\n' >> "$TS/data/settings.conf"
 printf 'wifi = on\n' >> "$TS/data/settings.conf"
 printf '#!/bin/sh\n[ "$1" = caps ] && echo "fan leds gpuboost"\nexit 0\n' > "$TS/handheld"; chmod +x "$TS/handheld"
 # ts_run <name> <script>: the log in $OUT/thor-st-<name>.log
@@ -168,13 +169,22 @@ head -c 300000 /dev/zero > "$PCF/Alpha/bin/alpha.exe"; head -c 2000 /dev/zero > 
 printf 'exe = Alpha/bin/alpha.exe\n' > "$PCF/Alpha.pc"; printf 'exe = Beta/beta.exe\n' > "$PCF/Beta.pc"; printf 'steam = 4242\n' > "$PCF/Cloudy.pc"
 printf '#!/bin/sh\nRUN=${BANANA_RUN:-/run/banana}\ncase $1 in\nstatus) echo ready=yes; echo user=tester ;;\ninstall) echo "4242 40 downloading" > "$RUN/steam.progress"; sleep 0.3; echo "4242 100 done" > "$RUN/steam.progress" ;;\nstop) echo "$2 0 stopped" > "$RUN/steam.progress" ;;\nesac\n' > "$TS/pcsteam"; chmod +x "$TS/pcsteam"
 rm -f "$TS/run/steam.progress"
+# the memory mode's rows (E19, review 20 item 3): Memory and Merge memory written to the game's .pc, and the last run's
+# record from pc-memory.tsv as a line (7066 MB: 6.9 GB, swapped)
+printf 'Alpha\t2026-11-30\t7500\t7100\t1200\t7066\t3\tswapped\nOther\t2026-11-29\t7500\t3000\t0\t2900\t0\tfits\n' > "$TS/data/pc-memory.tsv"
+ts_run pcmem "home 0; pcgames; press a; pcstate; frame; shot pc-mem; press down; press down; press down; press down; press right; press down; press right; press right; pcstate" \
+    BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$PCF" BANANA_STEAM="$TS/pcsteam"
+ts_check pcmem "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|mem:Auto|ksm:Auto|exe:alpha.exe|memlast:Needed 6.9 GB, swapped|remove|"
+ts_check pcmem "pcstate: level=1 .* row=5 rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|mem:Tight|ksm:Off|"
+grep -q '^mem = tight$' "$PCF/Alpha.pc" && grep -q '^ksm = off$' "$PCF/Alpha.pc" || { echo "FAIL thor pc games: Memory / Merge memory weren't written to the game's .pc: $(cat "$PCF/Alpha.pc")"; fail=1; }
+printf 'exe = Alpha/bin/alpha.exe\n' > "$PCF/Alpha.pc"
 ts_run pc "home 0; pcgames; pcstate; shot pc; press a; pcstate; press down; press right; pcstate; shot pc-sheet; press up; press up; press a; pcstate; press a; pcstate; press y; press y; pcstate; press a; press a; sleep 100; wait 1100; pcstate; sleep 600; wait 1100; pcstate; press b; press b; pcstate" \
     BANANA_PCGAMES="$HERE/../system/rootfs/usr/libexec/banana/pc-games" BANANA_PC_ROMS="$PCF" BANANA_STEAM="$TS/pcsteam"
 ts_check pc "pcgames open"
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=installed"
-ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|exe:alpha.exe|remove|"
+ts_check pc "pcstate: level=1 .* rows=play|preset:Balanced|hud:Off|d3d:DXVK (Vulkan)|mem:Auto|ksm:Auto|exe:alpha.exe|memlast:Needed 6.9 GB, swapped|remove|"
 ts_check pc "pcstate: level=1 .* row=1 rows=play|preset:Careful|"
-ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=5 "
+ts_check pc "pcstate: level=1 .* game=Alpha state=installed row=8 "
 ts_check pc "pcstate: level=0 filter=0 shown=3 game=Alpha state=cloud\|pcstate: level=0 filter=0 shown=2 "
 ts_check pc "pcstate: level=0 filter=2 shown=[12] game=Cloudy state=cloud"
 ts_check pc "dl=4242:40:downloading"
@@ -187,3 +197,73 @@ grep -q '^preset = compatible$' "$PCF/Alpha.pc" 2>/dev/null || [ ! -f "$PCF/Alph
 ts_run pc-none "home 0; pcgames; pcstate"
 ts_check pc-none "pcgames no hub"
 
+# touch targets on the bottom screen in Peel (E3): every one at least 112 x 112 px (BANANA_TOUCHDEBUG logs the smallest of
+# each page), a chip pressed where it is drawn (B Back on the left; between the chips nothing), and one tap acting on a
+# switch row (Quick resume flips at once, and is saved)
+sed -i 's/^theme = .*/theme = user:peel/' "$TS/data/settings.conf"
+sed -i '/^quick_resume *=/d' "$TS/data/settings.conf"
+ts_run touch "home 0; press start; press a; wait 400; frame; rowstate; touch 1 330 320; rowstate; touch 1 320 465; touch 1 60 465; rowstate; frame" BANANA_TOUCHDEBUG=1
+ts_check touch "touch 330 320: settings result 2"
+ts_check touch "rowstate: row sel=4 Nintendo DS|Quick resume|quick_resume|.*|On|choice"
+ts_check touch "touch 320 465: settings result 0"
+ts_check touch "touch 60 465: settings result 1"
+ts_check touch "rowstate: grid sel=0"
+grep -q '^quick_resume = on' "$TS/data/settings.conf" || { echo "FAIL thor touch: one tap on Quick resume wasn't saved"; fail=1; }
+grep 'touch targets:' "$OUT/thor-st-touch.log" | awk '{ if ($(NF-3) < 112 || $(NF-1) < 112) { print "FAIL thor touch: a target under 112 px: " $0; bad = 1 } } END { exit bad }' || fail=1
+grep -q 'touch targets:' "$OUT/thor-st-touch.log" || { echo "FAIL thor touch: BANANA_TOUCHDEBUG logged no targets"; fail=1; }
+# the dock's app shortcuts in Peel (E15): Files opens from the home and from a library and B goes back where it was; the
+# gear opens Settings, the Select button the search (both were dead taps)
+ts_run dock "home 0; wait 600; frame; touch 1 222 450; press b; press right; touch 1 162 450; press b; touch 1 60 450; press b; press a; wait 600; frame; touch 1 290 450; press b; press right"
+ts_check dock "touch 222 450: files open"
+ts_check dock "press right: used, view 0 "
+ts_check dock "touch 162 450: settings open"
+ts_check dock "touch 60 450: search open"
+ts_check dock "touch 290 450: files open"
+ts_check dock "press right: used, view 1 "
+# the confirm dialog (E9): A on an action row asks (Cancel picked first: A again takes it back), the action's button
+# does it (Restart: settings result 5, REBOOT); one tap on an action row asks at once, B takes it back; no help says
+# "Press A twice" any more
+ts_run confirm "home 0; section Power; press down; press a; rowstate; press a; rowstate; press a; press right; rowstate; press a; frame; touch 1 300 140; rowstate; press b; rowstate"
+ts_check confirm "rowstate: row sel=[0-9]* Power|Restart|reboot|||action confirm=reboot:cancel"
+ts_check confirm "rowstate: row sel=[0-9]* Power|Restart|reboot|||action confirm=reboot:do"
+ts_check confirm "press a: settings result 5"
+[ "$(grep -c 'confirm=reboot:cancel' "$OUT/thor-st-confirm.log")" = 2 ] || { echo "FAIL thor confirm: a tap on Restart didn't ask at once"; fail=1; }
+[ "$(grep -c 'settings result 5' "$OUT/thor-st-confirm.log")" = 1 ] || { echo "FAIL thor confirm: Cancel (or B) restarted"; fail=1; }
+grep rowstate "$OUT/thor-st-confirm.log" | tail -1 | grep -q "action$" || { echo "FAIL thor confirm: B left the dialog up"; fail=1; }
+if grep -q 'Press A twice' "$HERE/src/settings.cpp"; then echo "FAIL: a help still says Press A twice (E9)"; fail=1; fi
+# the choice list (E7): A on Screensaver opens its list (the one set picked first), DOWN and A on "After 5 minutes" sets it
+# and closes the list; B closes it with nothing changed; a tap on the row's value opens it too
+sed -i '/^screensaver_seconds *=/d' "$TS/data/settings.conf"; printf 'screensaver_seconds = 60\n' >> "$TS/data/settings.conf"
+ts_run choice "home 0; section Display & sound; press down; press down; press down; press down; press down; press down; rowstate; press a; rowstate; shot choice; press down; press down; rowstate; press a; rowstate; press a; press down; press b; rowstate; frame; touch 1 500 310; rowstate; press b"
+ts_check choice "rowstate: row sel=[0-9]* Display & sound|Screensaver|screensaver_seconds|.*|After 1 minute|choice choices=screensaver_seconds:After 1 minute/After 1 minute"
+ts_check choice "choices=screensaver_seconds:After 5 minutes/After 1 minute"
+ts_check choice "rowstate: row sel=[0-9]* Display & sound|Screensaver|screensaver_seconds|.*|After 5 minutes|choice$"
+grep -q '^screensaver_seconds = 300' "$TS/data/settings.conf" || { echo "FAIL thor choice: After 5 minutes wasn't saved"; fail=1; }
+[ "$(grep 'rowstate' "$OUT/thor-st-choice.log" | sed -n 5p | grep -c 'After 5 minutes|choice$')" = 1 ] || { echo "FAIL thor choice: B on the list changed the value or left it up"; fail=1; }
+grep 'rowstate' "$OUT/thor-st-choice.log" | sed -n 6p | grep -q 'choices=screensaver_seconds:' || { echo "FAIL thor choice: a tap on the value didn't open the list"; fail=1; }
+# the toast (E9): one up with details; X opens them, B takes them back; gone after its 2.8 s
+ts_run toast "home 0; section Network; say critical Couldn't connect to Home-5G|Wrong password; wait 80; shot toast-in; wait 400; toaststate; shot toast; press x; toaststate; press b; say good Saved on the card; wait 3000; toaststate"
+ts_check toast "toast: critical: Couldn't connect to Home-5G (X Details: Wrong password)"
+ts_check toast "toaststate: critical|Couldn't connect to Home-5G|Wrong password$"
+ts_check toast "toaststate: critical|Couldn't connect to Home-5G|Wrong password|details"
+ts_check toast "toaststate: none"
+# what the system has to say once: an update rolled back (banana-slot's updates/.rolled-back), a PC game out of memory
+# (pc-memory's state); each said once, its file gone after
+mkdir -p "$TS/data/updates"; echo "0.6.0 b 0.5.9 a" > "$TS/data/updates/.rolled-back"; echo "oom Cyber Quest 2077 15800" > "$TS/run/pc-memory.state"
+ts_run sysnotice "home 0; sysnotice; sysnotice; sysnotice"
+ts_check sysnotice "notice: The update didn't start: Banana 0.6.0 didn't start, so the handheld went back to 0.5.9."
+ts_check sysnotice "notice: Cyber Quest 2077 ran out of memory: It used about 15.4 GB"
+ts_check sysnotice "notice: none"
+[ ! -e "$TS/data/updates/.rolled-back" ] && [ ! -e "$TS/run/pc-memory.state" ] || { echo "FAIL thor notices: a notice's file was left (said again at the next look)"; fail=1; }
+# (the rollback kept as the last one, for Settings > System > Updates > Update's line)
+grep -q '^0.6.0 b 0.5.9 a' "$TS/data/updates/last-rollback" 2>/dev/null || { echo "FAIL thor notices: the rollback wasn't kept as updates/last-rollback"; fail=1; }
+# a drag over Peel's grid (E3): a row's height up moves the cursor a row on (4 systems), down a row back; a tap still picks
+ts_run drag "home 0; wait 600; frame; swipe 200 200 200 40; frame; swipe 200 100 200 260; frame; swipe 300 100 300 102"
+ts_check drag "swipe 200 200 -> 200 40: used, view 0 sys 4 "
+ts_check drag "swipe 200 100 -> 200 260: used, view 0 sys 0 "
+ts_check drag "swipe 300 100 -> 300 102: used, view 0 sys 1 "
+# Peel's d-pad steps a row of its grid by the grid's own columns (E8 "row+" / "row-": 4 here)
+ts_run rows "home 0; wait 600; frame; press down; press up"
+ts_check rows "press down: used, view 0 sys 4 "
+ts_check rows "press up: used, view 0 sys 0 "
+sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"

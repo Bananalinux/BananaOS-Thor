@@ -1,0 +1,88 @@
+From 4d7cd0e688e27aa5f879890009faaef45b56457e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:45:53 +0000
+Subject: [PATCH] EXT-08: PKG_SHA256 for banana-apps and mame-gnw (the hashes
+ Buildroot has)
+
+None of Banana's ROCKNIX packages set PKG_SHA256, so ROCKNIX's build
+didn't check the downloads (the Buildroot side does). This sets it for the
+two whose GitHub archive already has a hash in Buildroot (verify-02-07.md:
+Buildroot's github helper downloads the same archive):
+- banana-apps (ROCKNIXDS ed9e3b5): rocknixds-store.hash's 1997711...ada0
+- mame-gnw (tag mame0289, which can move): mame-gnw.hash's 0929cc7...9f84
+
+PARTIAL: bananagba-lr, banananes-lr, bananasnes-lr, bananads-sa and
+bananafront-sa still have none. Their archives
+(github.com/JorreFog/<repo>/archive/<sha>.tar.gz) were refused by this
+session's network proxy (403), and Buildroot has no hash for them either
+(BR-02). Compute each with `curl -fsSL <PKG_URL> | sha256sum` and add
+PKG_SHA256 (and the same value to the Buildroot .hash file).
+
+Test: rocknix/tests/run.sh checks every PKG_SHA256 is a whole sha256 and
+matches the Buildroot .hash for the same version, and that the two
+packages above have one (fails before, passes after). Once the other five
+have hashes, tighten it to 12-tests.md's "every PKG_URL package pins its
+hash" loop (a comment in the test says so).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ rocknix/packages/apps/banana-apps/package.mk       |  2 ++
+ .../emulators/standalone/mame-gnw/package.mk       |  2 ++
+ rocknix/tests/run.sh                               | 14 ++++++++++++++
+ 3 files changed, 18 insertions(+)
+
+diff --git a/rocknix/packages/apps/banana-apps/package.mk b/rocknix/packages/apps/banana-apps/package.mk
+index 5b5f353..ddd7c34 100644
+--- a/rocknix/packages/apps/banana-apps/package.mk
++++ b/rocknix/packages/apps/banana-apps/package.mk
+@@ -11,6 +11,8 @@ PKG_VERSION="ed9e3b543e6891ec4d75ceb490f73d37ebe84002"
+ PKG_LICENSE="MIT"
+ PKG_SITE="https://github.com/JorreFog/ROCKNIXDS"
+ PKG_URL="${PKG_SITE}/archive/${PKG_VERSION}.tar.gz"
++# (the same GitHub archive as buildroot/package/rocknixds-store/rocknixds-store.hash)
++PKG_SHA256="199771104a4853fd26bd51ad0b1282a5c4be8d29e45e844573180e37d5f2ada0"
+ PKG_DEPENDS_TARGET="toolchain SDL2 libdrm"
+ PKG_LONGDESC="BananaOS's Store and Döda Kvarter"
+ PKG_TOOLCHAIN="manual"
+diff --git a/rocknix/packages/emulators/standalone/mame-gnw/package.mk b/rocknix/packages/emulators/standalone/mame-gnw/package.mk
+index 448ad5c..2263bed 100644
+--- a/rocknix/packages/emulators/standalone/mame-gnw/package.mk
++++ b/rocknix/packages/emulators/standalone/mame-gnw/package.mk
+@@ -10,6 +10,8 @@ PKG_VERSION="mame0289"
+ PKG_LICENSE="GPL-2.0-or-later"
+ PKG_SITE="https://github.com/mamedev/mame"
+ PKG_URL="${PKG_SITE}/archive/${PKG_VERSION}.tar.gz"
++# (a tag, which upstream can move: the same GitHub archive as buildroot/package/mame-gnw/mame-gnw.hash)
++PKG_SHA256="0929cc749afabcef892900e10dd90bd8b05f94a7dde8f367ac6a5d2082589f84"
+ PKG_DEPENDS_TARGET="toolchain SDL2 SDL2_ttf Python3:host"
+ PKG_LONGDESC="MAME's Game & Watch driver (hh_sm510), BananaOS's build"
+ PKG_TOOLCHAIN="manual"
+diff --git a/rocknix/tests/run.sh b/rocknix/tests/run.sh
+index dbc08c0..cf1ce50 100755
+--- a/rocknix/tests/run.sh
++++ b/rocknix/tests/run.sh
+@@ -59,6 +59,20 @@ sh "$HERE/tests/register.sh" || fail=1
+ sh "$HERE/tests/thor.sh" || fail=1
+ sh "$HERE/tests/banana-wl-session.sh" || fail=1
+ sh "$HERE/tests/steam-thorbtn.sh" || fail=1
++# EXT-08: a Banana package's PKG_SHA256 is a whole sha256, and the same as the Buildroot package's hash for the same
++# archive (one pin, two builds). (bananagba-lr, banananes-lr, bananasnes-lr, bananads-sa and bananafront-sa have none
++# yet: their archives couldn't be fetched to hash; when they get one, make every PKG_URL package need it:
++# grep -q '^PKG_SHA256="[0-9a-f]\{64\}"' for each package.mk with a PKG_URL)
++for mk in "$HERE"/packages/*/*/package.mk "$HERE"/packages/*/*/*/package.mk; do
++    h=$(sed -n 's/^PKG_SHA256="\(.*\)"$/\1/p' "$mk"); [ -n "$h" ] || continue
++    echo "$h" | grep -qx '[0-9a-f]\{64\}' || { echo "FAIL rocknix: EXT-08: a bad PKG_SHA256 in ${mk#$HERE/}"; fail=1; }
++    v=$(sed -n 's/^PKG_VERSION="\(.*\)"$/\1/p' "$mk")
++    br=$(grep -l "$v" "$HERE"/../buildroot/package/*/*.hash 2>/dev/null | head -n 1)
++    [ -z "$br" ] || grep -q "$h" "$br" || { echo "FAIL rocknix: EXT-08: ${mk#$HERE/}'s PKG_SHA256 isn't ${br##*/}'s"; fail=1; }
++done
++for p in apps/banana-apps emulators/standalone/mame-gnw; do
++    grep -q '^PKG_SHA256="[0-9a-f]\{64\}"' "$HERE/packages/$p/package.mk" || { echo "FAIL rocknix: EXT-08: no PKG_SHA256 in $p"; fail=1; }
++done
+ for f in "$HERE"/packages/emulators/standalone/*/scripts/*.sh; do bash -n "$f" || { echo "FAIL rocknix: $f"; fail=1; }; done
+ sh "$HERE/tests/bananads-sway.sh" || fail=1
+ sh "$HERE/tests/gamepanel-sway.sh" || fail=1
+-- 
+2.43.0
+

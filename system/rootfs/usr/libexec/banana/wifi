@@ -15,6 +15,19 @@
 # a system whose services own the network (hw.conf's HW_SERVICES=systemd: ROCKNIX): NetworkManager, through wifi-nm
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
 [ "$HW_SERVICES" = systemd ] && exec "${BANANA_LIBEXEC:-/usr/libexec/banana}/wifi-nm" "$@"
+# banana-netd (system/banana-netd), where the image has it: the daemon owns wpa_supplicant and DHCP, waits for a late
+# wlan0 (netlink) and reconnects by itself; this script forwards to it, started on the first up (test and online stay
+# here). BANANA_NETD=0: the script alone, as before.
+# Whether it runs is its lock ("alive"), not whether it answers: a daemon that is slow or stopped gets a ctl that
+# gives up after 2 s, never this script's own wpa_supplicant and udhcpc beside its own.
+N=${BANANA_NETD_BIN:-/usr/bin/banana-netd}
+if [ "${BANANA_NETD:-1}" != 0 ] && [ -x "$N" ]; then
+    case $1 in
+    up|restart|scan) "$N" alive || { exec 9>/run/banana/wifi.lock; flock 9; "$N" alive || "$N" -d 9>&-; flock -u 9; }; exec "$N" ctl "$@" ;;
+    down|status) "$N" alive && exec "$N" ctl "$@" ;;
+    wlan0) "$N" alive && exit 0 ;;	# a wpa_cli left from before the daemon: it owns DHCP now
+    esac
+fi
 CONF=/data/banana/wifi.conf
 CTRL=/run/wpa_supplicant
 W="wpa_cli -p $CTRL -i wlan0"
@@ -120,6 +133,12 @@ wlan0)
         stop /run/banana/udhcpc.pid
         ;;
     esac
+    ;;
+online)
+    # banana-netd's hook, once wlan0 has its address: as CONNECTED below, after udhcpc's
+    { ntpd -q -n -p pool.ntp.org >/dev/null 2>&1 && { hwclock -w 2>/dev/null; date +%s > /run/banana/time-synced; }; } &
+    ( sleep 20; /usr/libexec/banana/update check --daily ) >/dev/null 2>&1 &
+    ( sleep 25; [ -x /usr/bin/banana-sync ] && /usr/bin/banana-sync sync --auto wifi ) >/dev/null 2>&1 &
     ;;
 *) echo "usage: wifi up|down|restart|scan|status|test" >&2; exit 1 ;;
 esac

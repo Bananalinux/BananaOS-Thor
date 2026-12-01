@@ -1,0 +1,81 @@
+--- a/ui/src/settings.h
++++ b/ui/src/settings.h
+@@ -755,6 +755,7 @@
+ 		std::string rowGlyph(const Item& it) const;
+ 		std::vector<ThemeAccent> accentChoices;	// the Accent colour row's, as the theme in use has them (theme.h)
+ 		void themeAccent(const std::string& theme);
++		void groupBoard(int gb, int ge);	// the top screen's board: the group's rows and their values (screen layout, E4)
+ 		void listExtras(const Item& it);	// the top screen's swatches (Theme) and caps (Accent colour)
+ 		int iconPx = 0;		// (iconCentred: screen px an icon pixel, when a page says)
+ 		float helpWide = 0, wrapEnd = 0;	// (the help's column when not HELP_W; where wrapped()'s last line ended)
+--- a/ui/src/settings.cpp
++++ b/ui/src/settings.cpp
+@@ -3094,10 +3094,14 @@
+ 			// (the Theme and Accent colour rows' page is split: the help in a narrower column, a small picture of the
+ 			// menu in the theme beside it)
+ 			const bool split = crumbs && (cur.key == "theme" || cur.key == "accent");
+-			if (split) helpWide = px(772);	// (the design's 760 px, and the room its narrower letters leave)
++			// (any other row on the screen's own shape: the help in the same column, the group's rows and their values
++			// beside it, so the top screen says where you are and what is set; UX-MAP P-11)
++			const bool board = crumbs && !split && ge - gb > 1;
++			if (split || board) helpWide = px(772);	// (the design's 760 px, and the room its narrower letters leave)
+ 			helpText(help, HELP_TOP, HELP_BOTTOM, p.muted);
+ 			helpWide = 0;
+ 			if (split) listExtras(cur);
++			if (board) groupBoard(gb, ge);
+ 		}
+ 		be->endScreen();
+ 
+--- a/ui/src/settings_v3.cpp
++++ b/ui/src/settings_v3.cpp
+@@ -567,6 +567,50 @@
+ 		textFit(it.label, true, z / 0.92f, lx, tyText, vleft - px(24) - lx, p.ink, on);
+ 	}
+ 
++	// the top screen's board (the screen layout, beside the help): the group's rows with what each is set to, the
++	// picked one on a raised surface with the accent's bar, a window of eleven round it in a longer group
++	void Settings::groupBoard(int gb, int ge)
++	{
++		const int n = ge - gb;
++		if (n <= 1) return;
++		struct Still { StageShift& s; float was; ~Still() { s.bodyDy = was; } } still{ shift, shift.bodyDy };	// (its place is the screen's)
++		shift.bodyDy = 0;
++		const float x = HELP_X + px(900), y0 = px(232), w = px(700), rowH = px(72), z = px(34);
++		const int vis = std::min(n, 9);
++		const int first = std::max(gb, std::min(sel - vis / 2, ge - vis));
++		mpaint("card", x - px(28), y0 - px(28), w + px(56), vis * rowH + px(56));
++		for (int i = first; i < first + vis; i++)
++		{
++			const Item& it = items[i];
++			const float y = y0 + (i - first) * rowH;
++			const bool on = i == sel;
++			if (on)
++			{
++				mpaint("raised", x - px(12), y + px(2), w + px(24), rowH - px(4));
++				mpaint("thumb", x - px(12), y + px(12), px(6), rowH - px(24));
++			}
++			std::string v;
++			if ((it.kind == Item::CHOICE || it.kind == Item::BRIGHTNESS || it.kind == Item::VOLUME) && it.at >= 0 && it.at < (int)it.names.size()) v = it.names[it.at];
++			else if (it.kind == Item::PAGE) v = "\xe2\x80\xba";	// (a page: ›)
++			const float ty = y + (rowH - z * 1.22f) / 2;
++			const float vw = v.empty() ? 0 : std::min(px(300), textWith(v, IM, "|im", z, 0, 0, mcol("ink"), false, 0, true));
++			// (the name up to the value, cut with ... when long; the value as the row has it)
++			std::string label = it.label;
++			const float room = w - vw - px(32);
++			while (label.size() > 4 && textWith(label, IR, "|ir", z, 0, 0, mcol("ink2"), false, 0, true) > room)
++			{
++				size_t cut = label.size() - 1;
++				while (cut > 0 && ((unsigned char)label[cut] & 0xc0) == 0x80) cut--;
++				label = label.substr(0, cut);
++				while (!label.empty() && label.back() == ' ') label.pop_back();
++			}
++			if (label != it.label) label += "...";
++			textWith(label, IR, "|ir", z, x, ty, on ? mcol("ink") : mcol("ink2"));
++			if (!v.empty()) textWith(v, IM, "|im", z, x + w - vw, ty, on ? mcol("ink") : mcol("dim"));
++		}
++	}
++
++
+ 	// the top screen under the help: the Theme row's palette as six swatches, the Accent colour row's choices as round
+ 	// caps, the one in use ringed
+ 	void Settings::listExtras(const Item& it)

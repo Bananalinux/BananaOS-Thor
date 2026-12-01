@@ -32,6 +32,13 @@ makes for SM8550 reaches it with no porting.
 | Input | evdev via libinput (sway), SDL's for the games | banana-ui reads evdev itself, as on the RG DS (sway doesn't grab the devices) |
 | Data | `/storage` | the menu's in `/storage/.config/banana-data/banana` (`/data/banana`), games in `/storage/roms` |
 
+The Buildroot image's own daemons (banana-wl, banana-thermald, banana-netd) are not used on this image: ROCKNIX's
+sway, `fancontrol` and NetworkManager (`wifi-nm`) stay. Of the PC game memory mode, `pc-games`' video memory caps and
+KSM apply here and the guard records each game, but its system part does nothing: ROCKNIX's memory manager owns zram,
+swappiness and KSM, and its hw.conf sets no `HW_PC_*` keys (`docs/review/20-pc-memory.md`, "The ROCKNIX image"). Replacing
+sway here with banana-wl in session mode is a plan, not done: `docs/review/14-rocknix-compositor.md`. banana-slot is
+not used either: ROCKNIX's own updater updates this image.
+
 In code:
 
 - **`ui/src/kms_sdl.cpp`**: the menu's screens as a compositor's windows (SDL2 on Wayland), beside the KMS path.
@@ -100,7 +107,7 @@ profile are per handheld. So they are written at boot and at the menu's start by
 | PC games: Box64 + Wine + DXVK + VKD3D-Proton, the hub | added | `pc-games`, `run-pc` and the hub (`[pc]`): ROCKNIX's Box64 (`/usr/bin/box64`, its box32 and binfmt entries); Wine 11.0 WoW64, DXVK 3.1.1 and VKD3D-Proton 3.0.1 fetched by "Set up PC games" as on BananaOS; the runtime and prefix in a plain folder (`/data/pc/runtime`: `/storage` is ext4, so no image file); games run in ROCKNIX's sway (no compositor of their own) and in ROCKNIX's `games.slice`. The games are in `roms/windows` (ROCKNIX's `roms/pc` is DOS's, now the menu's "dos" shelf) |
 | ROCKNIX's own Windows and Steam | ROCKNIX's | its Windows shelf (scripts in `roms/windows` that call its Wine) and its Steam shelf (Steam's ARM64 client in Big Picture, through FEX and gamescope) stay; after Steam, ROCKNIX's script starts `essway`, which now runs the menu (`essway.service.d/banana.conf`) |
 | Your Steam library (QR or password sign-in, the library, downloads) | added | `steam` as on BananaOS: DepotDownloader's linux-arm64 build (glibc, as ROCKNIX), fetched once and checked; python3, curl, unzip are in ROCKNIX's image |
-| The Thor button (a press: the menu over a frozen game; held: the quick menu) | hooks | `hw-thor.conf`: `HW_HOME=yes`, `HW_HOME_KEY=316,102,194` (BTN_MODE through InputPlumber's pad, the AYN key as InputPlumber's KEY_HOME, or its own KEY_F24); both units delegate their control group; `HW_GAME_CGROUP` names ROCKNIX's `games.slice`, where `runemu.sh` puts each game's processes (in their own scope, out of the menu's unit). The menu's behaviour under sway is the menu's own work (`ui/src`, `rocknix/tests/*-sway.sh`) |
+| The Thor button (a tap: the quick menu over the running game; held 2 s: the menu over a frozen game) | hooks | `hw-thor.conf`: `HW_HOME=yes`, `HW_HOME_KEY=316,102,194` (BTN_MODE through InputPlumber's pad, the AYN key as InputPlumber's KEY_HOME, or its own KEY_F24); both units delegate their control group; `HW_GAME_CGROUP` names ROCKNIX's `games.slice`, where `runemu.sh` puts each game's processes (in their own scope, out of the menu's unit). The menu's behaviour under sway is the menu's own work (`ui/src`, `rocknix/tests/*-sway.sh`) |
 | The quick menu's live tiles | added | `sysstat` (CPU, GPU, temperatures, memory, battery, fan from `/proc` and `/sys`: the same kernel interfaces) |
 | First-time setup: Wi-Fi, time zone, RetroAchievements, home server, Steam, the fan and lights, box art | added / before | the services mode for Wi-Fi and time zone; board `thor` gives the Controls and Steam slides (the home server one shows on any non-RG DS board) |
 | Tuning (`docs/THOR-TUNING.md`) | ROCKNIX's / added | above (zram row) |
@@ -420,7 +427,7 @@ in `es_features.cfg`).
 | # | What | How | Status |
 |---|---|---|---|
 | 8.1 | Banana's game panel on the bottom while a game plays on the top | The menu closes its top window for the game and keeps the bottom one (`leaseSdl`); RetroArch is kept on the top output; the panel's commands go to RetroArch's network command port (`ra-netcmd`), BananaFront reads them itself. `rocknix/tests/gamepanel-sway.sh` | done; on the Thor |
-| 8.3 | The Thor button over a game | Tap: the game frozen (the menu's own `banana-game` group under its unit, plus ROCKNIX's `games.slice`, where `runemu.sh` puts each game; SIGSTOP as a fallback), the menu's windows reopened over it, fullscreen and focused through sway's IPC; a second tap closes them, gives the game back its fullscreen views and focus, and thaws it. Hold 3 s: the quick menu slides up on the bottom output while the game keeps running (over the game panel, the menu's own bottom window; over a two-screen game, a window raised over it, sliding over a `grim` picture of the game's bottom screen). `rocknix/tests/home-sway.sh` (headless sway at the Thor's sizes, a stand-in game whose frames are counted, the key injected) | done; on the Thor |
+| 8.3 | The Thor button over a game | Held 2 s: the game frozen (the menu's own `banana-game` group under its unit, plus ROCKNIX's `games.slice`, where `runemu.sh` puts each game; SIGSTOP as a fallback), the menu's windows reopened over it, fullscreen and focused through sway's IPC; a tap closes them, gives the game back its fullscreen views and focus, and thaws it. A tap: the quick menu slides up on the bottom output while the game keeps running (over the game panel, the menu's own bottom window; over a two-screen game, a window raised over it, sliding over a `grim` picture of the game's bottom screen). `rocknix/tests/home-sway.sh` (headless sway at the Thor's sizes, a stand-in game whose frames are counted, the key injected) | done; on the Thor |
 | 8.2 | The menu's views filling the Thor's shapes | Done so far: every screen filled, the status bar and the sheet spanning the top screen. Still to do, view by view: the bottom screen's extra rows (557 grid units high instead of 480: Settings' lists, the shelf), the game list's top screen, Settings' top panel. Each view lays its rows, footer and touch areas out on fixed coordinates, so this is a per-view reflow, done carefully to keep the RG DS pixel-identical | partly |
 
 ### What only the Thor can tell

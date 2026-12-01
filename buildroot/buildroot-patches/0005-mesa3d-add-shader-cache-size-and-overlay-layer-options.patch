@@ -1,0 +1,52 @@
+diff --git a/package/mesa3d/Config.in b/package/mesa3d/Config.in
+index 07735e0d..95c8414c 100644
+--- a/package/mesa3d/Config.in
++++ b/package/mesa3d/Config.in
+@@ -393,6 +393,27 @@ config BR2_PACKAGE_MESA3D_VULKAN_DRIVER_VIRTIO
+ 	help
+ 	  Vulkan VirtIO (venus) driver.
+ 
++config BR2_PACKAGE_MESA3D_VULKAN_LAYER_OVERLAY
++	bool "Vulkan overlay layer"
++	depends on BR2_PACKAGE_MESA3D_VULKAN_DRIVER
++	help
++	  Mesa's VK_LAYER_MESA_overlay: frame time, fps and GPU
++	  timings drawn over a Vulkan program's frames, turned on
++	  per program with VK_INSTANCE_LAYERS=VK_LAYER_MESA_overlay
++	  (VK_LAYER_MESA_OVERLAY_CONFIG sets what it shows, e.g.
++	  "fps,frame_timing,gpu_timing", and output_file=<path> logs
++	  it to a file).
++
++config BR2_PACKAGE_MESA3D_SHADER_CACHE_MAX_SIZE
++	string "shader cache default maximum size"
++	depends on BR2_PACKAGE_MESA3D_DRIVER
++	help
++	  The default for MESA_SHADER_CACHE_MAX_SIZE: how large each
++	  on-disk cache of compiled shaders may grow before its least
++	  recently used entries are dropped, e.g. "512M" (K, M and G
++	  suffixes). The environment variable still overrides it.
++	  Empty: Mesa's own default (1G).
++
+ if BR2_PACKAGE_MESA3D_DRIVER
+ 
+ comment "OpenGL API Support"
+diff --git a/package/mesa3d/mesa3d.mk b/package/mesa3d/mesa3d.mk
+index 5c131f08..ad395482 100644
+--- a/package/mesa3d/mesa3d.mk
++++ b/package/mesa3d/mesa3d.mk
+@@ -178,6 +178,15 @@ MESA3D_CONF_OPTS += -Ddisplay-info=disabled
+ endif
+ endif
+ 
++ifeq ($(BR2_PACKAGE_MESA3D_VULKAN_LAYER_OVERLAY),y)
++MESA3D_CONF_OPTS += -Dvulkan-layers=overlay
++endif
++
++ifneq ($(call qstrip,$(BR2_PACKAGE_MESA3D_SHADER_CACHE_MAX_SIZE)),)
++MESA3D_CONF_OPTS += \
++	-Dshader-cache-max-size=$(call qstrip,$(BR2_PACKAGE_MESA3D_SHADER_CACHE_MAX_SIZE))
++endif
++
+ # APIs
+ 
+ # Always enable OpenGL:

@@ -59,6 +59,36 @@ def strip_comments(s):
     return "".join(out)
 
 
+def merge(base, over):
+    """The engine's "extends" merge (ui/src/theme.cpp mergeJson): objects member by member, anything else replaced,
+    a null takes the member away."""
+    if not isinstance(base, dict) or not isinstance(over, dict):
+        return over
+    r = dict(base)
+    for k, v in over.items():
+        if k == "extends":
+            continue
+        if v is None:
+            r.pop(k, None)
+        elif k in r:
+            r[k] = merge(r[k], v)
+        else:
+            r[k] = v
+    return r
+
+
+def resolved(f, theme, depth=0):
+    """The theme as the engine loads it: with what it extends (beside it) merged under it; None if that is missing."""
+    ex = theme.get("extends") if isinstance(theme, dict) else None
+    if not ex:
+        return theme
+    base = f.parent / (ex + ".json")
+    if depth >= 4 or "/" in ex or not base.exists():
+        return None
+    b = resolved(base, json.loads(strip_comments(base.read_text())), depth + 1)
+    return None if b is None else merge(b, theme)
+
+
 def main():
     try:
         import jsonschema
@@ -84,6 +114,16 @@ def main():
             fails += 1
             continue
         errs = sorted(validator.iter_errors(theme), key=lambda e: list(e.path))
+        if not errs and isinstance(theme, dict) and theme.get("extends"):
+            # and as the engine sees it, merged over the theme it extends (Peel over Thor OLED)
+            whole = resolved(f, theme)
+            if whole is None:
+                print("  FAIL %s: the theme it extends, %r, isn't beside it" % (f.name, theme["extends"]))
+                fails += 1
+                continue
+            errs = sorted(validator.iter_errors(whole), key=lambda e: list(e.path))
+            for e in errs:
+                e.message = "(merged with %s) %s" % (theme["extends"], e.message)
         if errs:
             fails += 1
             for e in errs[:5]:

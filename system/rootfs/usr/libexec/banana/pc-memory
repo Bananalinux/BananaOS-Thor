@@ -1,0 +1,430 @@
+#!/bin/sh
+# The PC game memory mode (the AYN Thor: Adreno 740 on unified memory, so every "video memory" allocation is the same
+# RAM the game, Wine and Box64 live in; 8 GB on the Base). Around a PC game (run-pc) it makes room, watches the memory
+# pressure, and writes down how much the game needed, so the owner knows which games fit. Everything reads its own
+# hw.conf keys (HW_PC_*) and does nothing without them, so a board that sets none (the RG DS; ROCKNIX, whose own
+# memory manager owns zram and KSM there) only gets the guard's record. What each value is for, its expected saving
+# and its risk: docs/review/20-pc-memory.md.
+#   pc-memory on <name> [ksm]   (run-pc, before the game) HW_PC_SYSCTL's values, memory compacted, a second zram swap
+#                               for the game's length (HW_PC_ZRAM), the services in HW_PC_STOP stopped when nobody uses
+#                               them, KSM's daemon on for a game that asked for merging, and the guard started
+#   pc-memory off [exit status] (run-pc, after) all of it back as it was; the guard writes its record
+#   pc-memory env <profile> [dxvk.conf]  shell lines for Wine's environment (pc-games evals them): what DXVK reports as
+#                               video memory, scaled to the RAM (profile auto | tight | off; the .pc's "mem" key); a
+#                               key the game's own dxvk.conf sets is left to it
+#   pc-memory vram <profile>    the video memory the game is told of, in MB (0: not capped)
+#   pc-memory exec-ksm <cmd...> run <cmd> with KSM merging on for all its memory and its children's (prctl
+#                               PR_SET_MEMORY_MERGE, Linux 6.4 on; kept across exec since 6.7); without it, just <cmd>
+#   pc-memory loop-dio <dev>    a loop device's reads and writes straight to its file (no second copy of pc.ext4's
+#                               pages in the card's page cache)
+#   pc-memory backing make [MB] the file zram writes idle pages to when settings.conf has zram_writeback = on
+#                               (tune zram, from the next boot); "backing status" says what is set up
+#   pc-memory report            the games' records: name, date, RAM, peak used, peak swap, the game's peak, PSI, verdict
+#   pc-memory guard <name>      (internal: the watcher on/off start and stop)
+#   pc-memory zram-drop         (internal: the games' zram devices taken away, off's background)
+# (host tests: BANANA_SYS, BANANA_PROC, BANANA_RUN, BANANA_DATA, BANANA_PC, BANANA_HW_CONF, BANANA_LIBEXEC,
+# BANANA_PC_MEM_TICK for the guard's period in seconds, BANANA_PC_ZRAM_RETRY for the seconds between tries at taking a
+# game's zram away, BANANA_BIN for stand-ins of the commands that touch the real swap: with BANANA_SYS set, they never
+# run, and only a stand-in there does)
+SYS=${BANANA_SYS:-/sys}
+PROC=${BANANA_PROC:-/proc}
+RUN=${BANANA_RUN:-/run/banana}
+DATA=${BANANA_DATA:-/data/banana}
+L=${BANANA_LIBEXEC:-/usr/libexec/banana}
+ST=$RUN/pc-memory
+LOG=$DATA/logs/pc-memory.log
+TSV=$DATA/pc-memory.tsv
+[ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
+put() { [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+# x <command...>: a command that acts on the real swap (mkswap, swapon, swapoff, timeout around them); with BANANA_SYS
+# (the host tests) only BANANA_BIN's stand-in for it, or nothing
+x() { if [ -z "$BANANA_SYS" ]; then "$@"; elif [ -n "$BANANA_BIN" ] && [ -x "$BANANA_BIN/$1" ]; then c=$1; shift; "$BANANA_BIN/$c" "$@"; fi; }
+say() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null; }
+# a /proc/meminfo field in MB
+mi() { sed -n "s/^$1: *\([0-9]*\) kB/\1/p" "$PROC/meminfo" 2>/dev/null | awk '{ printf "%d", $1 / 1024 }'; }
+ram_mb() { mi MemTotal; }
+# size <MB or N%>: in MB
+size() { case $1 in *%) p=${1%\%}; num "$p" || return 1; echo $(( $(ram_mb) * p / 100 )) ;; *) num "$1" || return 1; echo "$1" ;; esac; }
+# a setting of the card's settings.conf (the menu's), as the scripts read it
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$DATA/settings.conf" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+# is anything of <comm> running (the processes' names, as tune protect finds them)
+running() { for c in "$PROC"/[0-9]*/comm; do [ -r "$c" ] && read -r n < "$c" && [ "$n" = "$1" ] && return 0; done 2>/dev/null; return 1; }
+# an established TCP connection to our <port> (hex, e.g. 01BD for 445): someone using the service right now
+connected() {
+    for t in "$PROC/net/tcp" "$PROC/net/tcp6"; do
+        [ -r "$t" ] || continue
+        # (fields: sl local remote st; st 01 is ESTABLISHED)
+        while read -r _ loc _ st _; do
+            [ "$st" = 01 ] && [ "${loc##*:}" = "$1" ] && return 0
+        done < "$t"
+    done
+    return 1
+}
+
+# vram <profile>: the video memory reported to the game, MB. HW_PC_VRAM: a share of the RAM (30% by default: the Base's
+# 7.5 GB seen gives 2048, 11.5 GB 3328, the Max's 15 GB 4352) or MB, or off. "tight" two thirds of it. Rounded down to
+# 256 MB, between 1024 and 6144. Without a cap DXVK reports Turnip's heap, three quarters of the RAM (5.6 GB on the
+# Base), and a game picks textures for a 6 GB graphics card on top of its own memory
+vram() {
+    [ "$1" = off ] && { echo 0; return; }
+    v=${HW_PC_VRAM:-30%}; [ "$v" = off ] && { echo 0; return; }
+    mb=$(size "$v") || { echo 0; return; }
+    [ "$1" = tight ] && mb=$((mb * 2 / 3))
+    mb=$((mb / 256 * 256))
+    [ "$mb" -lt 1024 ] && mb=1024
+    [ "$mb" -gt 6144 ] && mb=6144
+    echo "$mb"
+}
+
+envlines() {
+    p=${1:-auto}
+    case $p in auto|tight|off) ;; *) p=auto ;; esac
+    mb=$(vram "$p")
+    [ "$mb" -gt 0 ] || return 0
+    # shared system memory: a quarter of the RAM (games add it to the dedicated memory for their total)
+    sh=$(( $(ram_mb) / 4 / 256 * 256 )); [ "$sh" -lt 512 ] && sh=512
+    d9=$mb; [ "$d9" -gt 4096 ] && d9=4096
+    c="dxgi.maxDeviceMemory=$mb;dxgi.maxSharedMemory=$sh;d3d9.maxAvailableMemory=$d9"
+    # tight: DXVK frees its pipeline libraries once linked (64-bit games too; Auto does it for 32-bit ones), Turnip's heap
+    # half the RAM (a hard limit: an allocation past it fails, and with it the game, instead of swapping; it also
+    # lowers the budget DXGI reports to D3D12 and recent D3D11 engines), Box64 drops recompiled blocks not run lately
+    [ "$p" = tight ] && c="$c;dxvk.trackPipelineLifetime=True"
+    # the game's own dxvk.conf (its folder's, or DXVK_CONFIG_FILE's: pc-games passes it) wins (PM-10): DXVK reads
+    # DXVK_CONFIG after it, so a key of ours would silently replace the owner's, e.g. dxgi.maxDeviceMemory = 4096 set
+    # for a game that won't start under 4 GB. Each key the file sets (in any [section]) is left out of ours
+    own= cf=$2
+    if [ -n "$cf" ] && [ -r "$cf" ]; then
+        set -- $(sed -n 's/^[[:space:]]*\([A-Za-z0-9_]*\.[A-Za-z0-9_.]*\)[[:space:]]*=.*/\1/p' "$cf" 2>/dev/null)
+        k=$c; c=
+        for kv in $(echo "$k" | tr ';' ' '); do
+            case " $* " in *" ${kv%%=*} "*) own="$own ${kv%%=*}" ;; *) c="${c:+$c;}$kv" ;; esac
+        done
+        # (what the game is told of, for the log and wined3d: the file's own figure)
+        case " $* " in *" dxgi.maxDeviceMemory "*)
+            m=$(sed -n 's/^[[:space:]]*dxgi\.maxDeviceMemory[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$cf" | tail -n 1)
+            num "$m" && mb=$m ;;
+        esac
+    fi
+    # (DXVK reads DXVK_CONFIG after its dxvk.conf, and a later entry wins: what is already in DXVK_CONFIG, the game's or
+    # another part's, goes after ours and wins over it)
+    # (single-quoted for pc-games' eval: a quote in what was there before closed, escaped and reopened)
+    x=$(printf '%s' "$DXVK_CONFIG" | sed "s/'/'\\\\''/g")
+    c=$c${c:+${x:+;}}$x
+    [ -n "$c" ] && echo "export DXVK_CONFIG='$c'"
+    [ -n "$own" ] && echo "export BANANA_PC_MEM_OWN='${own# }'"
+    echo "export BANANA_PC_VRAM_MB=$mb"
+    if [ "$p" = tight ]; then
+        echo "export heap_memory_percent=\${heap_memory_percent:-0.5}"
+        echo "export BOX64_DYNAREC_PURGE=\${BOX64_DYNAREC_PURGE:-1}"
+    fi
+}
+
+# ---- the guard: the memory pressure (PSI) and the footprint, every tick, while the game runs ----
+# psi: "some avg10=1.23 avg60=... total=..." and "full avg10=...": the avg10 values in hundredths (123), into ps and pf
+psi() {
+    ps=0 pf=0
+    [ -r "$PROC/pressure/memory" ] || return 1
+    while read -r k a _; do
+        a=${a#avg10=}; i=${a%%.*}; f=${a#*.}; f=${f%"${f#??}"}
+        num "$i" && num "$f" || continue
+        case $k in some) ps=$((i * 100 + ${f#0})) ;; full) pf=$((i * 100 + ${f#0})) ;; esac
+    done < "$PROC/pressure/memory"
+}
+# meminfo: total, available, swap used (MB)
+mem() {
+    mt=0 ma=0 st=0 sf=0
+    while read -r k v _; do
+        case $k in MemTotal:) mt=$v ;; MemAvailable:) ma=$v ;; SwapTotal:) st=$v ;; SwapFree:) sf=$v ;; esac
+    done < "$PROC/meminfo"
+    mt=$((mt / 1024)); ma=$((ma / 1024)); su=$(((st - sf) / 1024)); st=$((st / 1024))
+}
+vms() { v=$(sed -n "s/^$1 //p" "$PROC/vmstat" 2>/dev/null); echo "${v:-0}"; }
+# the game's processes: those of the control group the guard was started in (the menu puts a game's launcher in one
+# of its own on a board with a Home button), or of every group under HW_GAME_CGROUP (ROCKNIX: games.slice, where
+# run-pc's scope is); their resident and swapped memory, MB, and the biggest
+gamemem() {
+    gm=0 gbig=
+    [ -n "$CG" ] && [ -d "$CG" ] || return 0
+    set --
+    for p in $(find "$CG" -name cgroup.procs -exec cat {} + 2>/dev/null); do [ -r "$PROC/$p/status" ] && set -- "$@" "$PROC/$p/status"; done
+    [ $# -gt 0 ] || return 0
+    set -- $(awk '/^Name:/ { n = $2 } /^VmRSS:|^VmSwap:/ { m[n] += $2; t += $2 } END { b = ""; for (k in m) if (b == "" || m[k] > m[b]) b = k; printf "%d %s", t / 1024, b }' "$@" 2>/dev/null)
+    gm=${1:-0} gbig=$2
+}
+guard() {
+    name=$1 owner=$2
+    # (in a session of its own, PM-12: the menu's Quit TERMs run-pc's process group, and a guard in it wrote its record
+    # before "off" had written the exit status. Its pid written by itself: setsid forks when its caller leads a group)
+    echo $$ > "$ST/guard.pid"
+    # (an "off" that has come and gone meanwhile, a game that ended at once: nothing to watch)
+    [ -f "$ST/on" ] || { rm -f "$ST/guard.pid"; return 0; }
+    tick=${BANANA_PC_MEM_TICK:-2}
+    warn=${HW_PC_GUARD:-10}; num "$warn" || warn=10
+    # (the control group: /proc/self/cgroup's "0::/path"; the root is everything, not the game)
+    CG=; cg=$(sed -n 's/^0:://p' "$PROC/self/cgroup" 2>/dev/null)
+    [ -n "$cg" ] && [ "$cg" != / ] && CG=$SYS/fs/cgroup$cg
+    [ -n "$HW_GAME_CGROUP" ] && CG=$SYS${HW_GAME_CGROUP#/sys}
+    oom0=$(vms oom_kill); stall0=$(vms allocstall_normal); in0=$(vms pswpin)
+    pu=0 pswap=0 pgame=0 pbig='' pfull=0 psome=0 warned=0 t0=$(date +%s)
+    stop=
+    trap 'stop=1' TERM INT
+    orphan=
+    while [ -z "$stop" ]; do
+        # (run-pc gone without its "off": killed outright. The mode is put back from here, below)
+        [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && { orphan=1; break; }
+        mem; psi
+        u=$((mt - ma)); [ $u -gt $pu ] && pu=$u
+        [ $su -gt $pswap ] && pswap=$su
+        [ $pf -gt $pfull ] && pfull=$pf
+        [ $ps -gt $psome ] && psome=$ps
+        gamemem; [ "$gm" -gt "$pgame" ] && { pgame=$gm; pbig=$gbig; }
+        # the warning: every task stalled on memory a tenth of the time (full avg10 >= HW_PC_GUARD %), or less than 2% of
+        # the RAM available with the swap 90% full: the next step is the OOM killer. Said once a minute at most, in the
+        # log and in /run/banana/pc-memory.state for the menu
+        now=$(date +%s)
+        if { [ $pf -ge $((warn * 100)) ] || { [ $ma -lt $((mt / 50)) ] && [ $su -ge $((st * 9 / 10)) ]; }; } && [ $((now - warned)) -ge 60 ]; then
+            warned=$now
+            echo "pressure $name $ma $((pf / 100)).$((pf % 100 / 10))" > "$RUN/pc-memory.state"
+            say "$name: short of memory: ${ma} MB available, swap ${su} MB used, PSI full avg10 $((pf / 100))%"
+        fi
+        sleep "$tick" & wait $! 2>/dev/null
+    done
+    rc=$(cat "$ST/rc" 2>/dev/null)
+    oom=$(( $(vms oom_kill) - ${oom0:-0} )); [ "$oom" -lt 0 ] && oom=0
+    stalls=$(( $(vms allocstall_normal) - ${stall0:-0} ))
+    swapin=$(( ($(vms pswpin) - ${in0:-0}) * 4 / 1024 ))
+    v=fits
+    [ $pswap -gt $((mt / 8)) ] && v=swapped
+    [ $pfull -ge $((warn * 100)) ] && v=pressure
+    { [ "$oom" -gt 0 ] || [ "$rc" = 137 ]; } && v=oom
+    secs=$(( $(date +%s) - t0 ))
+    say "$name: ended after ${secs} s ($v): RAM $mt MB, peak used $pu MB, peak swap $pswap MB, the game's processes $pgame MB (biggest: ${pbig:-?}), PSI some/full avg10 peak $((psome / 100))%/$((pfull / 100))%, $swapin MB read back from swap, $stalls direct reclaims, OOM kills $oom, exit ${rc:-?}"
+    # one line a game, the last run's, for the menu's PC games page (tab-separated)
+    mkdir -p "${TSV%/*}" 2>/dev/null
+    # (the name compared as it is: a grep pattern made of it kept the old line of a game called "Game [v2]")
+    { awk -F '\t' -v n="$name" '$1 != n' "$TSV" 2>/dev/null
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$(date '+%Y-%m-%d')" "$mt" "$pu" "$pswap" "$pgame" "$((pfull / 100))" "$v"
+    } > "$TSV.new" && mv -f "$TSV.new" "$TSV"
+    if [ "$v" = oom ]; then echo "oom $name $pu" > "$RUN/pc-memory.state"; elif [ "$v" = fits ]; then rm -f "$RUN/pc-memory.state"; fi
+    # an orphan (its run-pc killed): everything put back, unless a new game's "on" has taken over meanwhile
+    if [ -n "$orphan" ] && [ "$(cat "$ST/guard.pid" 2>/dev/null)" = "$$" ]; then
+        say "$name: its launcher went without putting the memory mode back: done by the guard"
+        rm -f "$ST/guard.pid"; off
+    fi
+}
+
+# ---- on and off ----
+# zram_drop [try]: the games' zram devices taken away (PM-11; each one is $ST/zram-left.<n> until it is). Its pages come
+# back into RAM first, so only while the RAM has room for them and a tenth of it to spare (a swapoff past that would
+# wake the OOM killer, on the menu or on the next game), and for 60 s at most: swapoff stops cleanly at timeout's
+# signal and the device stays swap as it was. What is left is tried again every BANANA_PC_ZRAM_RETRY s (120), five
+# times, while no game runs; a game started meanwhile gets no new zram (that one is still swap of the same size) and
+# its "off" tries again. In the background: the menu never waits for it
+zram_drop() {
+    try=${1:-0}
+    # (one at a time; a holder that is gone, killed, doesn't count)
+    if ! mkdir "$ST/zram-drop.lock" 2>/dev/null; then
+        kill -0 "$(cat "$ST/zram-drop.lock/pid" 2>/dev/null)" 2>/dev/null && return 0
+    fi
+    echo $$ > "$ST/zram-drop.lock/pid"
+    for f in "$ST"/zram-left.*; do
+        [ -f "$f" ] || continue
+        n=${f##*.}; z=$SYS/block/zram$n
+        num "$n" && [ -e "$z" ] || { rm -f "$f"; continue; }
+        # (mm_stat's first field: what it holds, as the pages were before compression, in bytes)
+        set -- $(cat "$z/mm_stat" 2>/dev/null); held=$(( ${1:-0} / 1048576 )); avail=$(mi MemAvailable)
+        if [ "${avail:-0}" -le $((held + $(ram_mb) / 10)) ]; then
+            say "zram$n: not taken away yet: $held MB in it, ${avail:-0} MB available"
+        elif x timeout 60 swapoff "/dev/zram$n" 2>/dev/null; then
+            put "$z/reset" 1; put "$SYS/class/zram-control/hot_remove" "$n"; rm -f "$f"
+        else
+            say "zram$n: not taken away yet: swapoff didn't finish in 60 s"
+        fi
+    done
+    rm -rf "$ST/zram-drop.lock"
+    # (a game on by then: its own "off" tries again)
+    if ls "$ST"/zram-left.* >/dev/null 2>&1 && [ "$try" -lt 5 ]; then
+        ( sleep "${BANANA_PC_ZRAM_RETRY:-120}"; [ -f "$ST/on" ] || exec "$0" zram-drop $((try + 1)) ) </dev/null >/dev/null 2>&1 &
+    fi
+    return 0
+}
+on() {
+    name=${1:-game}
+    [ -f "$ST/on" ] && off
+    mkdir -p "$ST" || return 0
+    echo "$name" > "$ST/on"
+    # sysctls for the game's length (HW_PC_SYSCTL "vm.swappiness=150"), the values before kept
+    : > "$ST/sysctl"
+    for kv in $HW_PC_SYSCTL; do
+        k=${kv%%=*}; v=${kv#*=}; f=$PROC/sys/$(echo "$k" | tr . /)
+        [ "$k" != "$kv" ] && [ -w "$f" ] || continue
+        # (kept: the file, the game's value, the value before; HW_PC_SYSCTL's values have no spaces)
+        echo "$f $v $(cat "$f")" >> "$ST/sysctl"; put "$f" "$v"
+    done
+    # free memory in large blocks for huge pages (glibc's hugetlb=1 heaps, Box64's), before the game asks; in the
+    # background: Wine starts meanwhile
+    [ "$HW_PC_COMPACT" = yes ] && [ -w "$PROC/sys/vm/compact_memory" ] && { put "$PROC/sys/vm/compact_memory" 1 & }
+    # a second zram swap for the game's length (HW_PC_ZRAM, MB or a share of the RAM; its RAM limit HW_PC_ZRAM_LIMIT),
+    # at zram0's priority. Taken away after the game, when it is nearly empty: what was in it comes back cheaply
+    zmb=$(size "$HW_PC_ZRAM" 2>/dev/null)
+    # (a game's zram an earlier "off" couldn't take away yet, PM-11: still swap of the same size, so it serves this game
+    # too, and no other is added; each one more would hold its table and up to its limit until a reboot)
+    ls "$ST"/zram-left.* >/dev/null 2>&1 && zmb=
+    if [ -n "$zmb" ] && [ "$zmb" -gt 0 ] && [ -r "$SYS/class/zram-control/hot_add" ]; then
+        n=$(cat "$SYS/class/zram-control/hot_add" 2>/dev/null)
+        z=$SYS/block/zram$n
+        if num "$n" && [ -e "$z/disksize" ]; then
+            have=" $(tr -d '[]' < "$z/comp_algorithm" 2>/dev/null) "
+            a=${HW_ZRAM_ALGO:-lz4}; case $have in *" $a "*) put "$z/comp_algorithm" "$a" ;; esac
+            if put "$z/disksize" "${zmb}M"; then
+                l=$(size "$HW_PC_ZRAM_LIMIT" 2>/dev/null) && [ "$l" -gt 0 ] && put "$z/mem_limit" "${l}M"
+                ok=1
+                if [ -z "$BANANA_SYS" ]; then mkswap "/dev/zram$n" >/dev/null 2>&1 && swapon -p 100 "/dev/zram$n" 2>/dev/null || ok=; fi
+                [ -n "$ok" ] && echo "$n" > "$ST/zram"
+            fi
+            [ -f "$ST/zram" ] || { put "$z/reset" 1; put "$SYS/class/zram-control/hot_remove" "$n"; }
+        fi
+    fi
+    # services nobody is using right now, stopped for the game's length (HW_PC_STOP: share, ssh): file sharing when no
+    # computer is connected to it, SSH when no session is open and USB debugging isn't up
+    : > "$ST/stopped"
+    # (PM-15: on a systemd profile, ROCKNIX's, "share down" and "ssh down" switch the service off in its own settings,
+    # which last: a power loss mid-game would leave the owner's sharing or SSH off for good. Never stopped there)
+    [ "$HW_SERVICES" = systemd ] && HW_PC_STOP=
+    for s in $HW_PC_STOP; do
+        case $s in
+        share) running ksmbd.mountd && ! connected 01BD && echo share >> "$ST/stopped" ;;
+        ssh) [ -f "$RUN/dropbear.pid" ] && running dropbear && ! connected 0016 &&
+                 ! { [ -f "$RUN/usb-debug.dropbear.pid" ] && kill -0 "$(cat "$RUN/usb-debug.dropbear.pid")" 2>/dev/null; } &&
+                 echo ssh >> "$ST/stopped" ;;
+        esac
+    done
+    rm -f "$ST/stopping.pid"
+    [ -s "$ST/stopped" ] && { for s in $(cat "$ST/stopped"); do "$L/$s" down >/dev/null 2>&1; done & echo $! > "$ST/stopping.pid"; }
+    # KSM's daemon, for a game that asked for merging (exec-ksm), as HW_PC_KSM says ("<pages>:<ms>", 1000:200 on the
+    # Thor: 20 MB/s, a pass over 6 GB in about five minutes, a few percent of one small core); only if it was off
+    # (ROCKNIX runs it already, and its profile has no HW_PC_KSM)
+    k=$SYS/kernel/mm/ksm
+    kp=${HW_PC_KSM%%:*}; km=${HW_PC_KSM#*:}
+    if [ "$2" = ksm ] && num "$kp" && num "$km" && [ -e "$k/run" ] && [ "$(cat "$k/run" 2>/dev/null)" = 0 ]; then
+        echo "$(cat "$k/pages_to_scan" 2>/dev/null) $(cat "$k/sleep_millisecs" 2>/dev/null)" > "$ST/ksm"
+        put "$k/pages_to_scan" "$kp"; put "$k/sleep_millisecs" "$km"; put "$k/run" 1
+    fi
+    # the guard (HW_PC_GUARD=off: none)
+    if [ "$HW_PC_GUARD" != off ] && [ -r "$PROC/pressure/memory" ]; then
+        rm -f "$ST/rc" "$ST/guard.pid"
+        : > "$ST/guard.want"
+        if command -v setsid >/dev/null 2>&1; then setsid "$0" guard "$name" "$PPID" </dev/null >/dev/null 2>&1 &
+        else "$0" guard "$name" "$PPID" </dev/null >/dev/null 2>&1 & fi
+    fi
+    say "$name: memory mode on (RAM $(ram_mb) MB, $(mi MemAvailable) MB available)"
+    return 0
+}
+
+off() {
+    [ -f "$ST/on" ] || return 0
+    name=$(cat "$ST/on")
+    [ -n "$1" ] && echo "$1" > "$ST/rc"
+    # (a game that ended at once: its guard, just started, may not have written its pid yet; a second at most)
+    if [ -f "$ST/guard.want" ]; then
+        i=0; while [ ! -s "$ST/guard.pid" ] && [ $i -lt 10 ]; do sleep 0.1; i=$((i + 1)); done
+        rm -f "$ST/guard.want"
+    fi
+    if [ -s "$ST/guard.pid" ]; then
+        g=$(cat "$ST/guard.pid")
+        kill "$g" 2>/dev/null
+        # (its record written before the next game's guard starts: at most a second or two)
+        i=0; while kill -0 "$g" 2>/dev/null && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+        rm -f "$ST/guard.pid"
+    fi
+    k=$SYS/kernel/mm/ksm
+    if [ -f "$ST/ksm" ]; then
+        # (run=0 stops the scan and keeps what is merged: the game's memory is gone anyway; run=2 would unmerge everything)
+        put "$k/run" 0
+        read -r p m < "$ST/ksm"; num "$p" && put "$k/pages_to_scan" "$p"; num "$m" && put "$k/sleep_millisecs" "$m"
+        rm -f "$ST/ksm"
+    fi
+    # (only where the game's value is still there: one set meanwhile stays, e.g. tune zram's swappiness when a game was
+    # started before the end of the boot, which "off" turned back into the kernel's 60)
+    while read -r f g v; do [ "$(echo $(cat "$f" 2>/dev/null))" = "$g" ] && put "$f" "$v"; done < "$ST/sysctl" 2>/dev/null
+    rm -f "$ST/sysctl"
+    s=$(cat "$ST/stopped" 2>/dev/null); rm -f "$ST/stopped"
+    sp=$(cat "$ST/stopping.pid" 2>/dev/null); rm -f "$ST/stopping.pid"
+    n=$(cat "$ST/zram" 2>/dev/null); rm -f "$ST/zram"
+    # the services and the game's zram in the background: the menu is back meanwhile. (A game that ended at once: "on"'s
+    # stopping, still under way, would land after the "up" and leave the service off; waited for, 15 s at most: share's
+    # down takes 2 s or so. Not a service the owner switched off in Settings meanwhile: "share = off", "ssh = off"; and
+    # none while the handheld powers off (rcK's powering-off: a game TERMed by rcK ends here, and a share started again
+    # after rcK's "share down" would hold /data open at its unmount)
+    ( if num "$sp"; then i=0; while kill -0 "$sp" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done; fi
+      for x in $s; do [ -e "$RUN/powering-off" ] || [ "$(setting "$x")" = off ] || "$L/$x" up >/dev/null 2>&1; done
+      num "$n" && : > "$ST/zram-left.$n"
+      "$0" zram-drop ) </dev/null >/dev/null 2>&1 &
+    [ -n "$BANANA_SYS" ] && wait
+    rm -f "$ST/on"
+    return 0
+}
+
+case $1 in
+on) shift; on "$@" ;;
+off) shift; off "$@" ;;
+guard) shift; guard "$@" ;;
+zram-drop) mkdir -p "$ST" && zram_drop "${2:-0}" ;;
+env) envlines "$2" "$3" ;;
+vram) vram "${2:-auto}" ;;
+exec-ksm)
+    shift
+    [ $# -gt 0 ] || exit 2
+    # PR_SET_MEMORY_MERGE (67): every anonymous page of this process and of what it starts may be merged by ksmd. Wine
+    # and Box64 never mark their memory mergeable themselves. Through Python's ctypes (no C here); without Python or
+    # with a kernel that refuses, the program runs all the same
+    if command -v python3 >/dev/null 2>&1; then
+        exec python3 -I -c 'import ctypes, os, sys
+try:
+    if ctypes.CDLL(None, use_errno=True).prctl(67, 1, 0, 0, 0) != 0: sys.stderr.write("pc-memory: no KSM merging (errno %d)\n" % ctypes.get_errno())
+except Exception as e: sys.stderr.write("pc-memory: no KSM merging (%s)\n" % e)
+os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+    fi
+    exec "$@"
+    ;;
+loop-dio)
+    # LOOP_SET_DIRECT_IO (0x4C08): the image's blocks read from the card without a copy in the page cache (exFAT's) under
+    # the copy ext4 keeps; checked in /sys/block/loopN/loop/dio
+    case $2 in /dev/loop[0-9]*) ;; *) exit 1 ;; esac
+    [ "$(cat "$SYS/block/${2#/dev/}/loop/dio" 2>/dev/null)" = 1 ] && exit 0
+    command -v python3 >/dev/null 2>&1 || exit 1
+    python3 -I -c 'import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+fcntl.ioctl(fd, 0x4C08, 1)' "$2" 2>/dev/null
+    ;;
+backing)
+    PC=${BANANA_PC:-/data/pc}; B=$PC/zram-backing.img
+    case $2 in
+    make)
+        mb=${3:-${HW_ZRAM_BACKING_MB:-2048}}; num "$mb" && [ "$mb" -gt 0 ] || { echo "a size in MB, please" >&2; exit 2; }
+        [ -f "$B" ] && { echo "$B is there already"; exit 0; }
+        mkdir -p "$PC"
+        free=$(df -m "$PC" 2>/dev/null | awk 'NR==2 { print $4 }')
+        [ "${free:-0}" -gt $((mb + 1024)) ] || { echo "not enough room on the card: $mb MB and 1 GB to spare needed, ${free:-0} MB free" >&2; exit 1; }
+        # (exFAT has no sparse files: the whole size is written once, a minute or so a GB)
+        dd if=/dev/zero of="$B.new" bs=1M count="$mb" 2>/dev/null && mv -f "$B.new" "$B" || { rm -f "$B.new"; echo "couldn't write $B" >&2; exit 1; }
+        echo "made $B ($mb MB); with zram_writeback = on in banana/settings.conf it is used from the next start"
+        ;;
+    status|'')
+        echo "file: $([ -f "$B" ] && echo "$B ($(du -m "$B" | cut -f1) MB)" || echo none)"
+        echo "setting: zram_writeback = $(setting zram_writeback)"
+        echo "in use: $(cat "$SYS/block/zram0/backing_dev" 2>/dev/null || echo no)"
+        [ -r "$SYS/block/zram0/bd_stat" ] && echo "bd_stat (pages on the card, read back, written): $(cat "$SYS/block/zram0/bd_stat")"
+        ;;
+    *) echo "usage: pc-memory backing make [MB] | status" >&2; exit 2 ;;
+    esac
+    ;;
+report)
+    [ -f "$TSV" ] || { echo "no PC game has run yet"; exit 0; }
+    printf '%-32s %-10s %6s %9s %9s %9s %5s %s\n' game date RAM used swap game PSI verdict
+    while IFS='	' read -r n d r u s g p v; do printf '%-32.32s %-10s %6s %9s %9s %9s %4s%% %s\n' "$n" "$d" "$r" "$u" "$s" "$g" "$p" "$v"; done < "$TSV"
+    ;;
+*) echo "usage: pc-memory on <name> [ksm] | off [status] | env <profile> | vram <profile> | exec-ksm <cmd...> | loop-dio <dev> | backing make [MB]|status | report" >&2; exit 2 ;;
+esac
+exit 0

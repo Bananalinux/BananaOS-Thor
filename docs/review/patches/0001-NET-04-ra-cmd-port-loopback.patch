@@ -1,0 +1,66 @@
+From 20ada53894b0c4da7ef51e3f03e0f0db63dd3200 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:19:10 +0000
+Subject: [PATCH] NET-04: bind RetroArch's command port to 127.0.0.1 in
+ run-rocknix
+
+On a dual-screen device ROCKNIX's runemu.sh turns on RetroArch's network
+commands (UDP 55355) for the game panel, and RetroArch binds them on every
+interface when network_cmd_bind_address is empty. run-rocknix now sets the
+bind address to 127.0.0.1 in RetroArch's main config before each game
+(ra-netcmd only talks to 127.0.0.1). BANANA_RA_CONF points the config at a
+test file.
+
+Fix: docs/review/13-network-surface.md NET-04 (confirmed as written in
+verify-13.md). Test: rocknix/tests/options.sh (fails before, passes after).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ rocknix/tests/options.sh                     | 7 ++++++-
+ system/rootfs/usr/libexec/banana/run-rocknix | 9 +++++++++
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/rocknix/tests/options.sh b/rocknix/tests/options.sh
+index c56b58b..2769a58 100644
+--- a/rocknix/tests/options.sh
++++ b/rocknix/tests/options.sh
+@@ -45,9 +45,14 @@ printf '#!/bin/sh\necho "runemu $*" >> "%s/log"\n' "$T" > "$T/bin/runemu.sh"; ch
+ for s in rocknix-options; do ln -s "$L/$s" "$T/lib/$s"; done
+ printf '#!/bin/sh\n:\n' > "$T/lib/backlight"; cp "$T/lib/backlight" "$T/lib/handheld"; chmod +x "$T/lib/backlight" "$T/lib/handheld"
+ printf 'ra_user=player1\nra_password=secret\n' > "$T/accounts.conf"
+-env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu.sh" BANANA_RUN="$T/run" BANANA_DATA="$T" \
++printf 'video_driver = "gl"\nnetwork_cmd_bind_address = ""\nnetwork_cmd_bind_address = "0.0.0.0"\n' > "$T/retroarch.cfg"
++env BANANA_LIBEXEC="$T/lib" BANANA_RUNEMU="$T/bin/runemu.sh" BANANA_RUN="$T/run" BANANA_DATA="$T" BANANA_RA_CONF="$T/retroarch.cfg" \
+     sh "$L/run-rocknix" gba "/roms/gba/Other.gba" --core=mgba --emulator=retroarch --controllers=""
+ grep -qF 'runemu /roms/gba/Other.gba -Pgba --core=gpsp --emulator=retroarch --controllers=' "$T/log" || bad "run-rocknix: $(cat "$T/log")"
++# NET-04: RetroArch's command port (UDP 55355) bound to this handheld only, not every interface; the rest of its config kept
++[ "$(grep -c '^ *network_cmd_bind_address' "$T/retroarch.cfg")" = 1 ] && grep -qx 'network_cmd_bind_address = "127.0.0.1"' "$T/retroarch.cfg" ||
++    bad "NET-04: RetroArch's command port isn't bound to 127.0.0.1: $(grep network_cmd "$T/retroarch.cfg" | tr '\n' ' ')"
++grep -qx 'video_driver = "gl"' "$T/retroarch.cfg" || bad "NET-04: another RetroArch setting was lost"
+ grep -qx 'global.retroachievements.username=player1' "$T/system.cfg" && grep -qx 'global.retroachievements=1' "$T/system.cfg" ||
+     bad "the RetroAchievements account not given to ROCKNIX"
+ # the menu's own emulators (emulators-extra.conf, the Thor's sideload: BananaDS for the DS): listed after ROCKNIX's,
+diff --git a/system/rootfs/usr/libexec/banana/run-rocknix b/system/rootfs/usr/libexec/banana/run-rocknix
+index cb19065..35d8d77 100755
+--- a/system/rootfs/usr/libexec/banana/run-rocknix
++++ b/system/rootfs/usr/libexec/banana/run-rocknix
+@@ -94,6 +94,15 @@ if [ -n "$BANANA_RA_CMD" ] && [ "$e" = retroarch ]; then
+     bridge=$!
+ fi
+ 
++# RetroArch's network commands (runemu.sh turns them on for the game panel) from this handheld only: by default it
++# listens on every interface, and anyone on the Wi-Fi could send QUIT, SAVE_STATE_SLOT or LOAD_CORE (NET-04). The
++# append file runemu.sh writes sets no bind address, so the main config's is used (and RetroArch keeps it on exit)
++RACFG=${BANANA_RA_CONF:-/storage/.config/retroarch/retroarch.cfg}
++if [ -f "$RACFG" ] && ! grep -q '^ *network_cmd_bind_address *= *"127.0.0.1"' "$RACFG"; then
++    sed -i '/^ *network_cmd_bind_address *=/d' "$RACFG"
++    echo 'network_cmd_bind_address = "127.0.0.1"' >> "$RACFG"
++fi
++
+ "$RUNEMU" "$ROM" -P"$SYSTEM" "$@"
+ rc=$?
+ [ -n "$bridge" ] && kill "$bridge" 2>/dev/null
+-- 
+2.43.0
+

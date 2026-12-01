@@ -258,15 +258,15 @@ settings		A new version of Banana, downloaded from GitHub over Wi-Fi or from a p
 settings		Box art	Carátulas
 settings		Covers, title screens, genres and years for your games, from libretro's free collections (no account, Wi-Fi needed). It keeps going in the background; games that already have art are skipped, so running it again only fetches what is new.	Portadas, pantallas de título, géneros y años de tus juegos, de las colecciones gratuitas de libretro (sin cuenta, hace falta Wi-Fi). Sigue en segundo plano; se saltan los que ya tienen arte, así que al correrlo de nuevo solo trae lo nuevo.
 settings		Previous version	Versión anterior
-settings		Restarts into the other slot: the version that ran before the last update. Press A twice.	Reinicia en la otra ranura: la versión que corría antes de la última actualización. Pulsa A dos veces.
+settings		Restarts into the other slot: the version that ran before the last update.	Reinicia en la otra ranura: la versión que corría antes de la última actualización.
 settings		SSH	SSH
 settings		First-time setup	Configuración inicial
 settings		The steps from the first boot again: Wi-Fi, the time zone and the RetroAchievements account (ScreenScraper: not available yet).	Los pasos del primer arranque otra vez: Wi-Fi, la zona horaria y la cuenta de RetroAchievements (ScreenScraper: aún no disponible).
 settings		About	Acerca de
 settings		Restart	Reiniciar
-settings		Restarts the handheld. Press A twice.	Reinicia la consola. Pulsa A dos veces.
+settings		Restarts the handheld.	Reinicia la consola.
 settings		Shut down	Apagar
-settings		Turns the handheld off. Press A twice. (Or hold the power button.)	Apaga la consola. Pulsa A dos veces. (O mantén el botón de encendido.)
+settings		Turns the handheld off. (Or hold the power button.)	Apaga la consola. (O mantén el botón de encendido.)
 settings		%.1f GB free of %.1f GB	%.1f GB libres de %.1f GB
 settings		Connected	Conectado
 settings		Not connected	Sin conexión
@@ -1016,13 +1016,13 @@ settings		Mic sensitivity	Sensibilidad del mic
 settings		How far above the room's noise a word or a blow must be to reach the game. Gate off lets the game hear everything the microphone picks up, its own sound from the speaker included.	Cuánto por encima del ruido de la habitación debe estar una palabra o un soplo para llegar al juego. Sin umbral deja oír todo lo que capta el micrófono, incluido el sonido propio del altavoz.
 settings		Gate off	Sin umbral
 settings		Reset BananaDS	Restablecer BananaDS
-settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay. Press A twice.	Los ajustes de BananaDS vuelven a los de Banana. Partidas, estados de guardado y el reloj de cada juego se quedan. Pulsa A dos veces.
+settings		BananaDS's settings back to Banana's. Saves, save states and each game's clock stay.	Los ajustes de BananaDS vuelven a los de Banana. Partidas, estados de guardado y el reloj de cada juego se quedan.
 settings		Threaded 3D	3D en hilo
 settings		On draws the DS's 3D beside the game, the faster way. Off draws it in step with the game: for a game whose 3D shows on the wrong screen or a frame late with it on (the Dragon Quest games).	Encendido dibuja el 3D del DS aparte del juego, la forma más rápida. Apagado lo dibuja al ritmo del juego: para un juego cuyo 3D sale en la pantalla equivocada o un fotograma tarde con esto encendido (los Dragon Quest).
 settings		Reset buttons	Restablecer botones
-settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.) Press A twice.	Los botones de DraStic vuelven a los de Banana, si un mapeo salió mal en el menú de DraStic: el pad como está impreso, F o L3 el menú, R2 guardar, L2 cargar, R3 avance rápido. (HOME siempre abre el menú.) Pulsa A dos veces.
+settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F or L3 the menu, R2 save, L2 load, R3 fast forward. (HOME always opens the menu.)	Los botones de DraStic vuelven a los de Banana, si un mapeo salió mal en el menú de DraStic: el pad como está impreso, F o L3 el menú, R2 guardar, L2 cargar, R3 avance rápido. (HOME siempre abre el menú.)
 settings		Reset DraStic	Restablecer DraStic
-settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay. Press A twice.	Todos los ajustes de DraStic y SuperDrastic vuelven a los de Banana, también los botones. Partidas, estados, trucos y el nombre y cumpleaños del DS se quedan. Pulsa A dos veces.
+settings		All of DraStic's and SuperDrastic's settings back to Banana's, the buttons too. Saves, save states, cheats and the DS's name and birthday stay.	Todos los ajustes de DraStic y SuperDrastic vuelven a los de Banana, también los botones. Partidas, estados, trucos y el nombre y cumpleaños del DS se quedan.
 settings		Softcore: achievements unlock with save states, rewind and cheats still there. Hardcore: those are locked for the game, and the unlocks count as hardcore on retroachievements.org. RetroArch's own menu changes the same setting.	Softcore: los logros se desbloquean con estados de guardado, rebobinado y trucos aún disponibles. Hardcore: eso queda bloqueado para el juego, y los desbloqueos cuentan como hardcore en retroachievements.org. El propio menú de RetroArch cambia el mismo ajuste.
 settings		Softcore	Softcore
 settings		Hardcore	Hardcore
@@ -1041,7 +1041,7 @@ settings		The emulator for GBA games. gpSP: the fastest. mGBA: the most accurate
 settings		RetroArch hotkeys	Atajos de RetroArch
 settings		F + a button in a game: X the menu, Start quits, L and R load and save a state, Y the frame counter, L2 rewind, R2 fast forward. Off: only F + X and F + Start, the two needed to get out, and none bound in RetroArch's own menu either.	F + un botón en un juego: X el menú, Start sale, L y R cargan y guardan un estado, Y el contador de fotogramas, L2 rebobinar, R2 avance rápido. Apagado: solo F + X y F + Start, los dos necesarios para salir, y ninguno asignado en el menú de RetroArch.
 settings		Reset RetroArch	Restablecer RetroArch
-settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay. Press A twice.	Los ajustes de RetroArch vuelven a los de Banana: si un botón quedó mal en el menú de RetroArch (una A que hace otra cosa, un atajo en un botón frontal). Sus controles, remapeos y overrides van a retroarch/backup-<date> de la tarjeta. Partidas, estados, la cuenta de RetroAchievements y estos ajustes se quedan. Pulsa A dos veces.
+settings		RetroArch's settings back to Banana's: for a button bound away in RetroArch's menu (an A that does something else, a hotkey on a face button). Its controls, remaps and overrides go to retroarch/backup-<date> on the card. Saves, states, the RetroAchievements account and these settings stay.	Los ajustes de RetroArch vuelven a los de Banana: si un botón quedó mal en el menú de RetroArch (una A que hace otra cosa, un atajo en un botón frontal). Sus controles, remapeos y overrides van a retroarch/backup-<date> de la tarjeta. Partidas, estados, la cuenta de RetroAchievements y estos ajustes se quedan.
 settings		Controllers, headphones and speakers. Off (the default) leaves the radio unpowered, which saves battery; Bluetooth devices, below, pairs them. While Bluetooth headphones are connected the sound plays on them.	Mandos, auriculares y altavoces. Apagado (lo predeterminado) deja la radio sin alimentación, lo que ahorra batería; Dispositivos Bluetooth, abajo, los empareja. Con auriculares Bluetooth conectados el sonido sale por ellos.
 settings		Bluetooth devices	Dispositivos Bluetooth
 settings		The devices paired and the ones around: A pairs with one in pairing mode, connects a paired one or disconnects it.	Los dispositivos emparejados y los de alrededor: A empareja uno en modo emparejamiento, conecta uno emparejado o lo desconecta.
@@ -1065,9 +1065,9 @@ settings		Second SD card	Segunda tarjeta SD
 settings		Games on the card in the second slot (its roms folder, with the same system folders as this card) show up in the library with the others while it's in. exFAT or FAT32.	Los juegos de la tarjeta del segundo slot (su carpeta roms, con las mismas carpetas de sistema que esta) aparecen en la biblioteca con los demás mientras esté puesta. exFAT o FAT32.
 settings		Show its games	Mostrar sus juegos
 settings		Reset system settings	Restablecer ajustes del sistema
-settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched. Press A twice.	Devuelve el menú, pantalla, sonido, energía y red a sus valores predeterminados, también la zona horaria (el idioma se queda). Tus juegos, partidas y ajustes de emuladores no se tocan. Pulsa A dos veces.
+settings		Puts the menu, display, sound, power and network settings back to their defaults, the time zone too (the language stays). Your games, saves and the emulators' settings are untouched.	Devuelve el menú, pantalla, sonido, energía y red a sus valores predeterminados, también la zona horaria (el idioma se queda). Tus juegos, partidas y ajustes de emuladores no se tocan.
 settings		Reset emulator settings	Restablecer ajustes de emulador
-settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay. Press A twice.	Devuelve las opciones de emulador a lo predeterminado: el emulador DS, Reanudar rápido, el emulador (núcleo) de cada sistema, y el shader, latencia de audio, VSync y atajos de RetroArch. Tus ajustes de menú, partidas y juegos se quedan. Pulsa A dos veces.
+settings		Puts the emulator choices back to their defaults: the DS emulator, Quick resume, each system's emulator (core), and RetroArch's shader, audio latency, VSync and hotkeys. Your menu settings, saves and games stay.	Devuelve las opciones de emulador a lo predeterminado: el emulador DS, Reanudar rápido, el emulador (núcleo) de cada sistema, y el shader, latencia de audio, VSync y atajos de RetroArch. Tus ajustes de menú, partidas y juegos se quedan.
 settings		Search	Buscar
 settings		SuperDrastic: F	SuperDrastic: F
 settings		SuperDrastic: F + START	SuperDrastic: F + START
@@ -1253,7 +1253,7 @@ settings		Leaving a game	Al salir de un juego
 settings		And on Wi-Fi	Y con Wi-Fi
 settings		Which systems sync on this handheld. A skipped system's games stay as they are on the card.	Qué sistemas se sincronizan en esta consola. Los juegos de un sistema omitido se quedan como están en la tarjeta.
 settings		Forget this server	Olvidar este servidor
-settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card. Press A twice.	Desempareja la consola: no se sincroniza nada hasta emparejar de nuevo. Los juegos y partidas se quedan en la tarjeta. Pulsa A dos veces.
+settings		Unpairs the handheld: nothing syncs until it is paired again. The games and saves stay on the card.	Desempareja la consola: no se sincroniza nada hasta emparejar de nuevo. Los juegos y partidas se quedan en la tarjeta.
 settings		Home server systems	Sistemas del servidor de casa
 settings		Sync: its games and saves sync with the home server. Skip: they stay as they are on this handheld.	Sincronizar: sus juegos y partidas se sincronizan con el servidor de casa. Omitir: se quedan como están en esta consola.
 settings		Sync	Sincronizar
@@ -1862,7 +1862,7 @@ settings		For a Nuzlocke-style run: the companion keeps your first encounter on 
 settings		The buttons that do something in a DS game in BananaDS: its menu, quitting, swapping the screens, save states, and L2, R2, L3 and R3 as Buttons has them.	Los botones que hacen algo en un juego DS en BananaDS: su menú, salir, intercambiar las pantallas, los estados guardados, y L2, R2, L3 y R3 según Botones.
 settings		Experimental. On: no frame queue: each frame goes to the panels at the next refresh it can make, so a press shows about a refresh and a half (20-25 ms) sooner, the sound a little sooner too. Uneven frames (2x, heavy scenes) can show as small stutters the queue would hide, more on the RG DS Plus.	Experimental. Encendido: sin cola de fotogramas: cada fotograma va a las pantallas en el siguiente refresco posible, así una pulsación se ve como un refresco y medio (20-25 ms) antes, y el sonido también un poco antes. Los fotogramas irregulares (2x, escenas pesadas) pueden verse como pequeños tirones que la cola ocultaría, más en el RG DS Plus.
 settings		The buttons that do something in a DS game in SuperDrastic: its menu, quitting, swapping the screens, save states, and L2, R2, L3 and R3 as Buttons has them.	Los botones que hacen algo en un juego DS en SuperDrastic: su menú, salir, intercambiar las pantallas, los estados guardados, y L2, R2, L3 y R3 según Botones.
-settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F the menu, and L2, R2, L3 and R3 as Nintendo DS > Buttons has them. (HOME always opens the menu.) Press A twice.	Los botones de DraStic de vuelta a los de Banana, para cuando la configuración de botones salió mal en el menú de DraStic: la cruceta y los botones como están impresos, F el menú, y L2, R2, L3 y R3 según Nintendo DS > Botones. (HOME siempre abre el menú.) Pulsa A dos veces.
+settings		DraStic's buttons back to Banana's, for a button setup gone wrong in DraStic's menu: the pad as printed, F the menu, and L2, R2, L3 and R3 as Nintendo DS > Buttons has them. (HOME always opens the menu.)	Los botones de DraStic de vuelta a los de Banana, para cuando la configuración de botones salió mal en el menú de DraStic: la cruceta y los botones como están impresos, F el menú, y L2, R2, L3 y R3 según Nintendo DS > Botones. (HOME siempre abre el menú.)
 settings		Frontend	Frontend
 settings		What runs the systems other than the DS, N64 and PlayStation. BananaFront: BananaOS's own, lighter on the battery and quicker to start, with the same saves, states and settings as RetroArch. Auto: BananaFront for the systems tested on it, RetroArch for the rest. RetroArch: always RetroArch (its own menu, its Core Downloader).	Lo que ejecuta los sistemas aparte del DS, N64 y PlayStation. BananaFront: el propio de BananaOS, más ligero con la batería y más rápido al iniciar, con las mismas partidas, estados y ajustes que RetroArch. Auto: BananaFront para los sistemas probados con él, RetroArch para el resto. RetroArch: siempre RetroArch (su propio menú, su Core Downloader).
 settings		BananaFront	BananaFront
@@ -1888,7 +1888,7 @@ settings		Tools for finding what went wrong: a recording of everything the handh
 settings		Flight recorder	Caja negra
 settings		Records what the handheld does: buttons, touches, the lid, the screens, sleep, the battery and Wi-Fi, in banana/logs/sessions on the card, even after a restart. Hold Select for 2 seconds to mark a moment (the light blinks twice).	Registra lo que hace la consola: botones, toques, la tapa, las pantallas, la suspensión, la batería y el Wi-Fi, en banana/logs/sessions de la tarjeta, incluso tras un reinicio. Mantén Select 2 segundos para marcar un momento (la luz parpadea dos veces).
 settings		Hide developer options	Ocultar opciones de desarrollador
-settings		Takes the Developer options row away again (A seven times on System > About brings it back). Press A twice.	Quita otra vez la fila Opciones de desarrollador (A siete veces en Sistema > Acerca de la trae de vuelta). Pulsa A dos veces.
+settings		Takes the Developer options row away again (A seven times on System > About brings it back).	Quita otra vez la fila Opciones de desarrollador (A siete veces en Sistema > Acerca de la trae de vuelta).
 settings		In a DS game, in both emulators, as Nintendo DS > Buttons has it now; that page gives it another job.	En un juego DS, en ambos emuladores, según lo tiene ahora Nintendo DS > Botones; esa página le da otra función.
 settings		SuperDrastic hotkeys	Atajos de SuperDrastic
 settings		In SuperDrastic: save, load, quick settings (volume, brightness), quit.	En SuperDrastic: guardar, cargar, ajustes rápidos (volumen, brillo), salir.
@@ -1919,7 +1919,7 @@ settings		Nothing	Nada
 settings		In a DS game, in both emulators. Swap screens: as F + SELECT. Fast-forward: on, and off again. Blow on the mic: the game hears a blow while it is held, the microphone on or off. Save and load state: as F + R and F + L. F + a button and HOME keep their own (the Hotkeys page).	En un juego DS, en ambos emuladores. Intercambiar pantallas: como F + SELECT. Avance rápido: se activa, y se desactiva otra vez. Sopla en el mic: el juego oye un soplo mientras lo mantienes, con el micrófono encendido o apagado. Guardar y cargar estado: como F + R y F + L. F + un botón y HOME conservan los suyos (la página Atajos).
 settings		Swap A/B and X/Y	Intercambiar A/B y X/Y
 settings		On: the A button presses the DS's B and B its A, X its Y and Y its X, in both emulators: for hands used to the other layout. L2, R2, L3 and R3 keep their jobs; F + a button and the emulators' menus are as printed.	Encendido: el botón A pulsa la B del DS y B su A, X su Y e Y su X, en ambos emuladores: para manos acostumbradas a la otra disposición. L2, R2, L3 y R3 conservan sus funciones; F + un botón y los menús de los emuladores quedan como están impresos.
-settings		L2, R2, L3 and R3 back to Banana's: L2 swaps the screens, R2 fast-forwards, L3 blows on the mic, R3 does nothing; A, B, X and Y as printed. Press A twice.	L2, R2, L3 y R3 de vuelta a los de Banana: L2 intercambia las pantallas, R2 avanza rápido, L3 sopla en el mic, R3 no hace nada; A, B, X e Y como están impresos. Pulsa A dos veces.
+settings		L2, R2, L3 and R3 back to Banana's: L2 swaps the screens, R2 fast-forwards, L3 blows on the mic, R3 does nothing; A, B, X and Y as printed.	L2, R2, L3 y R3 de vuelta a los de Banana: L2 intercambia las pantallas, R2 avanza rápido, L3 sopla en el mic, R3 no hace nada; A, B, X e Y como están impresos.
 settings		Other systems buttons	Botones de otros sistemas
 settings		This system's buttons: what L2, R2, L3 and R3 do alone in its games, and A/B and X/Y swapped or not.	Los botones de este sistema: lo que hacen L2, R2, L3 y R3 solos en sus juegos, y A/B y X/Y intercambiados o no.
 settings		Game's own	Propio del juego
@@ -1927,7 +1927,7 @@ settings		Pause	Pausa
 settings		Screenshot	Captura de pantalla
 settings		Alone, in this system's games. Game's own: the game's button. Fast-forward: on, and off again (as F + R2). Save and load state: the current slot (as F + R and F + L). Menu: RetroArch's (as F + X). With F held, the button is RetroArch's hotkey.	Solos, en los juegos de este sistema. Propio del juego: el botón del juego. Avance rápido: se activa, y se desactiva otra vez (como F + R2). Guardar y cargar estado: la ranura actual (como F + R y F + L). Menú: el de RetroArch (como F + X). Con F mantenido, el botón es el atajo de RetroArch.
 settings		On: A and B swap places, and X and Y, in this system's games and in RetroArch's own menu while one runs: for hands used to the other layout. F + a button stays as printed.	Encendido: A y B cambian de lugar, y X e Y, en los juegos de este sistema y en el propio menú de RetroArch mientras corre uno: para manos acostumbradas a la otra disposición. F + un botón queda como está impreso.
-settings		The handheld sleeps, as with a press of the power button; a game running is paused. Press the power button to wake it. Press A twice.	La consola se suspende, como al pulsar el botón de encendido; un juego en marcha queda en pausa. Pulsa el botón de encendido para despertarla. Pulsa A dos veces.
+settings		The handheld sleeps, as with a press of the power button; a game running is paused. Press the power button to wake it.	La consola se suspende, como al pulsar el botón de encendido; un juego en marcha queda en pausa. Pulsa el botón de encendido para despertarla.
 settings		Games	Juegos
 settings		Systems	Sistemas
 settings		Games to sync	Juegos a sincronizar
@@ -2530,3 +2530,60 @@ menu		Last played: {sys.resumeTitle}	Último jugado: {sys.resumeTitle}
 settings		In a DS game, in both emulators. Swap screens: as F + SELECT. Fast-forward: on, and off again. Blow on the mic: the game hears a blow while it is held, the microphone on or off. Save and load state: as F + R and F + L. F + a button and HOME keep their own (the Hotkeys page). (The RG DS Plus has no R3.)	En un juego DS, en ambos emuladores. Intercambiar pantallas: como F + SELECT. Avance rápido: se activa, y se desactiva otra vez. Sopla en el mic: el juego oye un soplo mientras lo mantienes, con el micrófono encendido o apagado. Guardar y cargar estado: como F + R y F + L. F + un botón y HOME conservan los suyos (la página Atajos). (El RG DS Plus no tiene R3.)
 settings		Alone, in this system's games. Game's own: the game's button. Fast-forward: on, and off again (as F + R2). Save and load state: the current slot (as F + R and F + L). Menu: RetroArch's (as F + X). With F held, the button is RetroArch's hotkey. (The RG DS Plus has no R3.)	Solos, en los juegos de este sistema. Propio del juego: el botón del juego. Avance rápido: se activa, y se desactiva otra vez (como F + R2). Guardar y cargar estado: la ranura actual (como F + R y F + L). Menú: el de RetroArch (como F + X). Con F mantenido, el botón es el atajo de RetroArch. (El RG DS Plus no tiene R3.)
 settings		In a DS game, in both emulators, as Nintendo DS > Buttons has it now; that page gives it another job. (The RG DS Plus has no R3.)	En un juego DS, en ambos emuladores, según lo tiene ahora Nintendo DS > Botones; esa página le da otra función. (El RG DS Plus no tiene R3.)
+menu		Games you play show up here	Aquí aparecen los juegos a los que juegas
+menu		Apps from the Store show up here	Aquí aparecen las apps de la Tienda
+settings		Quick menu	Menú rápido
+settings		Hold: Menu	Mantén: menú
+settings		The update didn't start	La actualización no arrancó
+settings		Banana %s didn't start, so the handheld went back to %s.	Banana %s no arrancó, así que la consola volvió a la %s.
+settings		%s ran out of memory	%s se quedó sin memoria
+settings		It used about %.1f GB, all the handheld had, and was stopped.	Usó unos %.1f GB, toda la que tenía la consola, y se detuvo.
+settings		%s was short of memory	%s iba justo de memoria
+settings		It slowed down while the memory ran out. A lighter preset in its sheet can help.	Se ralentizó mientras se acababa la memoria. Un ajuste más ligero en su ficha puede ayudar.
+settings		Memory	Memoria
+settings		Merge memory	Unir memoria
+settings		Tight	Ajustada
+settings		Last run	Última partida
+settings		Needed %.1f GB, fit	Necesitó %.1f GB y cupo
+settings		Needed %.1f GB, swapped	Necesitó %.1f GB y usó el intercambio
+settings		Needed %.1f GB, slowed down	Necesitó %.1f GB y se ralentizó
+settings		Ran out of memory at %.1f GB	Se quedó sin memoria con %.1f GB
+menu		Home	Inicio
+settings		Couldn't connect to {network}	No se pudo conectar a {network}
+settings		Saved on the card	Guardado en la tarjeta
+settings		{game} is on the card	{game} ya está en la tarjeta
+settings		Couldn't download {game}	No se pudo descargar {game}
+settings		The update is downloaded	La actualización está descargada
+settings		The update didn't download	La actualización no se descargó
+settings		Details	Detalles
+settings		Hide	Ocultar
+settings		A types the key, B deletes, X shows or hides the password, L symbols, Y a space, START joins. The Shift key types capitals. Or tap the keys. The password is kept in banana/wifi.conf on the card.	A escribe la tecla, B borra, X muestra u oculta la contraseña, L símbolos, Y un espacio, START conecta. La tecla Shift escribe mayúsculas. O toca las teclas. La contraseña se guarda en banana/wifi.conf en la tarjeta.
+settings		How the menu moves: its fades and slides, and the top screen's movement and shine.	Cómo se mueve el menú: sus fundidos y deslizamientos, y el movimiento y el brillo de la pantalla superior.
+settings		Reduced	Reducido
+settings		Screens fade and slide into each other, and the top screen moves and shines.	Las pantallas se funden y se deslizan entre sí, y la pantalla superior se mueve y brilla.
+settings		Every change is a cut, with no fades or slides, and nothing moves by itself. Saves a little battery.	Cada cambio es un corte, sin fundidos ni deslizamientos, y nada se mueve por sí solo. Ahorra un poco de batería.
+settings		Text size	Tamaño del texto
+settings		How large the menu's words are: Settings, the quick menu, the dialogs and the themes that follow it.	Qué tan grandes son las palabras del menú: Ajustes, el menú rápido, los diálogos y los temas que lo siguen.
+settings		Standard	Estándar
+settings		Large	Grande
+settings		The text as the theme draws it.	El texto tal como lo dibuja el tema.
+settings		All the text 1.15 times as large.	Todo el texto 1,15 veces más grande.
+settings		The top screen's battery and clock, the boot animation, and the DS cartridges.	La batería y el reloj de la pantalla superior, la animación de arranque y los cartuchos DS.
+settings		%d %%	%d %%
+settings		%d %% · %.1f of %.1f GB	%d %% · %.1f de %.1f GB
+settings		%d %% · %.0f of %.0f MB	%d %% · %.0f de %.0f MB
+settings		Under a minute left	Queda menos de un minuto
+settings		%d min left	Quedan %d min
+settings		%d h %d min left	Quedan %d h %d min
+settings		Couldn't download	No se pudo descargar
+settings		Couldn't download: %s	No se pudo descargar: %s
+settings		Retry	Reintentar
+settings		Another game is downloading	Se está descargando otro juego
+settings		Retry goes on from what is already on the card. The steam tool's log is banana/logs/steam.log.	Reintentar sigue desde lo que ya está en la tarjeta. El registro de la herramienta de Steam es banana/logs/steam.log.
+settings		Another game is downloading. One download at a time: this one can start when that one ends or is stopped.	Se está descargando otro juego. Una descarga cada vez: esta puede empezar cuando aquella termine o se detenga.
+settings		no internet	sin internet
+settings		not logged in	sin sesión iniciada
+settings		the card can't be written	no se puede escribir en la tarjeta
+settings		the download did not finish	la descarga no terminó
+settings		nothing was downloaded	no se descargó nada
+settings		its program was not found	no se encontró su programa

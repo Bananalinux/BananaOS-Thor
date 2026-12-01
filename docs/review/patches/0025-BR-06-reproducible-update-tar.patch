@@ -1,0 +1,144 @@
+From 57466f3777952fa56ae52093efe62af4ce5faf0b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 22:53:32 +0000
+Subject: [PATCH] BR-06: post-image: the update package the same for the same
+ commit
+
+post-image (Thor and RG DS) wrote the card image's .gz with its name and
+mtime, and the update package with the build user's uid/gid, the files'
+mtimes and directory order, so two builds of one commit never gave the
+same files, and the update tar unpacked with the builder's uid.
+
+Both post-image.sh: gzip -n, and tar --sort=name --owner=0 --group=0
+--numeric-owner --mtime=@T, T = SOURCE_DATE_EPOCH (BR2_REPRODUCIBLE) or
+the commit's time. T is computed before the cd into BINARIES_DIR.
+
+verify-06.md's correction: this makes the update tar reproducible; the
+.img.gz still differs between real builds until BR2_REPRODUCIBLE fixes
+genimage's FAT volume id and times, and Image and the squashfs. Not
+turned on here (try it on a build first: it affects ccache and some
+packages).
+
+Test: new system/tests/post-image-test.sh (stand-in genimage and lz4;
+both boards; two runs 1 s apart give the same .update.tar and .img.gz,
+and every member is 0/0), added to CI's "AYN Thor's launchers" step.
+Fails before, passes after.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ .github/workflows/ci.yml           |  2 +-
+ buildroot/board/rgds/post-image.sh |  7 +++++--
+ buildroot/board/thor/post-image.sh |  7 +++++--
+ system/tests/post-image-test.sh    | 26 ++++++++++++++++++++++++++
+ 4 files changed, 37 insertions(+), 5 deletions(-)
+ create mode 100644 system/tests/post-image-test.sh
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 93c59ab..17c5bea 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -73,7 +73,7 @@ jobs:
+       - name: The PC game memory mode (pc-memory against a made-up /sys and /proc; the RG DS's profile touches nothing)
+         run: sh system/tests/pc-memory-test.sh
+       - name: The AYN Thor's launchers (PC games' setup and runs and the Steam login, library and box art against stand-ins; the compositor wrapper, where sway is)
+-        run: sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/share-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/sysstat-test.sh
++        run: sh system/tests/pc-games-test.sh && sh system/tests/steam-test.sh && sh system/tests/data-link-test.sh && sh system/tests/usb-debug-test.sh && sh system/tests/share-test.sh && sh system/tests/ra-standalone-test.sh && sh system/tests/run-wayland-test.sh && sh system/tests/post-build-test.sh && sh system/tests/post-image-test.sh && sh system/tests/sysstat-test.sh
+       - name: The Thor image job's ROCKNIX checkout isn't this repository's own rocknix/
+         run: "! grep -nE 'clone .*ROCKNIX/distribution rocknix$|rocknix-banana.sh rocknix |cd rocknix &&|path: rocknix/(sources|release)' .github/workflows/ci.yml | grep -v 'grep -nE'"
+       - name: Shell scripts parse
+diff --git a/buildroot/board/rgds/post-image.sh b/buildroot/board/rgds/post-image.sh
+index 0e7f02a..480af0c 100755
+--- a/buildroot/board/rgds/post-image.sh
++++ b/buildroot/board/rgds/post-image.sh
+@@ -12,6 +12,9 @@ universal) DTBS="rk3568-anbernic-rg-ds rk3568-anbernic-rg-ds-plus" ;;
+ *) echo "unknown board $BOARD"; exit 1 ;;
+ esac
+ HERE=$(dirname "$0")
++# (the update package the same for the same commit, wherever it is built: its files' times the commit's, or Buildroot's
++# SOURCE_DATE_EPOCH with BR2_REPRODUCIBLE; owner root; names in order. The card image also needs BR2_REPRODUCIBLE)
++T=${SOURCE_DATE_EPOCH:-$(git -C "$HERE" log -1 --format=%ct 2>/dev/null || echo 0)}
+ cd "$BINARIES_DIR"
+ # the kernel on the card LZ4-compressed, still named Image: U-Boot's booti finds the LZ4 frame and unpacks it
+ # (kernel_comp_addr_r), and U-Boot read the 21 MB of the plain one at ~10 MB/s (2.1 s of the RG DS's boot; 10.5 MB
+@@ -32,13 +35,13 @@ sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.
+ rm -rf "$BUILD_DIR/genimage.tmp"
+ genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \
+     --outputpath "$BINARIES_DIR" --config genimage.cfg
+-gzip -kf9 "banana-$BOARD.img"
++gzip -nkf9 "banana-$BOARD.img"
+ # the same system as an update package (Settings > System > Update reads it from banana/updates/ on the card)
+ U=banana-$BOARD-$VERSION.update
+ rm -rf "$U"; mkdir "$U"
+ cp Image.lz4 "$U/Image"; cp rootfs.squashfs "$U/"; for d in $DTBS; do cp "$d.dtb" "$U/"; done
+ echo "$VERSION" > "$U/VERSION"; echo "$BOARD" > "$U/board"
+ (cd "$U" && sha256sum Image *.dtb rootfs.squashfs > sha256sums)
+-tar -cf "$U.tar" "$U"
++tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$T -cf "$U.tar" "$U"
+ rm -rf "$U"
+ echo "SD card image: $BINARIES_DIR/banana-$BOARD.img(.gz); update package: $BINARIES_DIR/$U.tar"
+diff --git a/buildroot/board/thor/post-image.sh b/buildroot/board/thor/post-image.sh
+index d473a52..42add06 100755
+--- a/buildroot/board/thor/post-image.sh
++++ b/buildroot/board/thor/post-image.sh
+@@ -12,6 +12,9 @@ set -e
+ BOARD=${2:-thor}
+ DTB=qcs8550-ayn-thor
+ HERE=$(dirname "$0")
++# (the update package the same for the same commit, wherever it is built: its files' times the commit's, or Buildroot's
++# SOURCE_DATE_EPOCH with BR2_REPRODUCIBLE; owner root; names in order. The card image also needs BR2_REPRODUCIBLE)
++T=${SOURCE_DATE_EPOCH:-$(git -C "$HERE" log -1 --format=%ct 2>/dev/null || echo 0)}
+ VERSION=$(cat "$HERE/../../../VERSION")
+ cd "$BINARIES_DIR"
+ [ -f "$DTB.dtb" ] || { echo "post-image: no $DTB.dtb in $BINARIES_DIR"; exit 1; }
+@@ -27,13 +30,13 @@ sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.
+ rm -rf "$BUILD_DIR/genimage.tmp"
+ genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \
+     --outputpath "$BINARIES_DIR" --config genimage.cfg
+-gzip -kf9 "banana-$BOARD.img"
++gzip -nkf9 "banana-$BOARD.img"
+ # the update package: the same files as the RG DS's (update apply copies Image and the .dtb to the other slot)
+ U=banana-$BOARD-$VERSION.update
+ rm -rf "$U"; mkdir "$U"
+ cp Image rootfs.squashfs "$DTB.dtb" "$U/"
+ echo "$VERSION" > "$U/VERSION"; echo "$BOARD" > "$U/board"
+ (cd "$U" && sha256sum Image *.dtb rootfs.squashfs > sha256sums)
+-tar -cf "$U.tar" "$U"
++tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$T -cf "$U.tar" "$U"
+ rm -rf "$U"
+ echo "SD card image: $BINARIES_DIR/banana-$BOARD.img(.gz); update package: $BINARIES_DIR/$U.tar"
+diff --git a/system/tests/post-image-test.sh b/system/tests/post-image-test.sh
+new file mode 100644
+index 0000000..c426f36
+--- /dev/null
++++ b/system/tests/post-image-test.sh
+@@ -0,0 +1,26 @@
++#!/bin/sh
++# buildroot/board/{thor,rgds}/post-image.sh against a made-up images folder (a stand-in genimage and lz4): run twice, a
++# while apart, the update package is the same file (BR-06: tar's owners, times and order; gzip's name and time), its
++# members root's
++HERE=$(cd "$(dirname "$0")/.." && pwd)
++T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; fail=0
++bad() { echo "FAIL post-image: $*"; fail=1; }
++tar --version 2>/dev/null | grep -q 'GNU tar' || { echo "post-image test skipped (no GNU tar)"; exit 0; }
++mkdir -p "$T/bin" "$T/host/bin"
++printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --outputpath ] && o=$2; shift; done\necho image > "$o/banana-$(cat "$o/.board").img"\n' > "$T/bin/genimage"
++printf '#!/bin/sh\nfor a; do f=$a; done; cp Image "$f"\n' > "$T/host/bin/lz4"; chmod +x "$T/bin/genimage" "$T/host/bin/lz4"
++run() {	# run <board dir> <board> <dtb...>
++    I=$T/img-$2; rm -rf "$I"; mkdir -p "$I/openabl"; echo "$2" > "$I/.board"
++    for d in $3; do echo dtb > "$I/$d.dtb"; done; echo kernel > "$I/Image"; echo root > "$I/rootfs.squashfs"; : > "$I/openabl/abl_signed-SM8550.elf"
++    env -u SOURCE_DATE_EPOCH PATH="$T/bin:$PATH" BINARIES_DIR="$I" BUILD_DIR="$T/build" HOST_DIR="$T/host" TARGET_DIR="$T/target" \
++        sh "$HERE/../buildroot/board/$1/post-image.sh" "$I" "$2" >/dev/null 2>&1 || bad "$2: post-image failed"
++}
++for b in "thor thor qcs8550-ayn-thor" "rgds rgds rk3568-anbernic-rg-ds"; do
++    set -- $b
++    run "$1" "$2" "$3"; a=$(sha256sum "$T/img-$2"/*.update.tar "$T/img-$2/banana-$2.img.gz" | cut -d' ' -f1 | tr '\n' ' ')
++    sleep 1.1; run "$1" "$2" "$3"; b2=$(sha256sum "$T/img-$2"/*.update.tar "$T/img-$2/banana-$2.img.gz" | cut -d' ' -f1 | tr '\n' ' ')
++    [ -n "$a" ] && [ "$a" = "$b2" ] || bad "BR-06: $2: two runs gave different files ($a / $b2)"
++    tar --numeric-owner -tvf "$T/img-$2"/*.update.tar | awk '{ print $2 }' | grep -vqx '0/0' && bad "BR-06: $2: the update package has members not root's"
++done
++[ $fail = 0 ] && echo "post-image: all passed"
++exit $fail
+-- 
+2.43.0
+

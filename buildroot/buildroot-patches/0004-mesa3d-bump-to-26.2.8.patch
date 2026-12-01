@@ -1,0 +1,40 @@
+diff --git a/package/mesa3d-headers/mesa3d-headers.mk b/package/mesa3d-headers/mesa3d-headers.mk
+index a58314c0..b1d17271 100644
+--- a/package/mesa3d-headers/mesa3d-headers.mk
++++ b/package/mesa3d-headers/mesa3d-headers.mk
+@@ -25,6 +25,9 @@ MESA3D_HEADERS_CPE_ID_PRODUCT = mesa
+ MESA3D_HEADERS_INSTALL_STAGING = YES
+ MESA3D_HEADERS_INSTALL_TARGET = NO
+ 
++# BananaOS: the same Mesa as mesa3d (buildroot-patches/0004)
++MESA3D_HEADERS_VERSION = 26.2.8
++
+ MESA3D_HEADERS_DIRS = KHR
+ 
+ ifeq ($(BR2_PACKAGE_HAS_LIBGL),y)
+diff --git a/package/mesa3d/mesa3d.hash b/package/mesa3d/mesa3d.hash
+index cf01d6f8..11e1d451 100644
+--- a/package/mesa3d/mesa3d.hash
++++ b/package/mesa3d/mesa3d.hash
+@@ -5,3 +5,6 @@ sha512  0959679a8e9560a36d63bfc67357c73fde6fd98b00c29859ab30b31454b9ef8c8def38c7
+ sha256  0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615  docs/license.rst
+ sha256  323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f  licenses/MIT
+ sha256  686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7  licenses/SGI-B-2.0
++# From https://docs.mesa3d.org/relnotes/26.2.8.html (BananaOS: buildroot-patches/0004)
++sha256  58878dbad3a4bf7ec29639f5db8e2905631a52169729282a2f2614adf3cecbcf  mesa-26.2.8.tar.xz
++sha512  5161492b96fcc2085a50d8a62db4e0ff5c2aeb9d50fdf9ffb4950052078dbea3d1e1bd0e17dd692dc93ec9645e18d0949fec52b2d5c6a0d1fe4ed39f813b409b  mesa-26.2.8.tar.xz
+diff --git a/package/mesa3d/mesa3d.mk b/package/mesa3d/mesa3d.mk
+index 9447f58e..5c131f08 100644
+--- a/package/mesa3d/mesa3d.mk
++++ b/package/mesa3d/mesa3d.mk
+@@ -18,6 +18,10 @@ MESA3D_CPE_ID_PRODUCT = mesa
+ 
+ MESA3D_INSTALL_STAGING = YES
+ 
++# BananaOS: 26.2.8, the 26.2 branch's fixes since 26.2.6 (Turnip's autotuner lifetimes among them). Set again here
++# rather than on the line above so the patch that brought 26.2.6 (buildroot-patches/0002) still checks as applied.
++MESA3D_VERSION = 26.2.8
++
+ MESA3D_PROVIDES =
+ 
+ MESA3D_DEPENDENCIES = \

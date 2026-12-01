@@ -75,6 +75,15 @@ BR2_PACKAGE_WIRELESS_REGDB=y
 # Banana
 BR2_PACKAGE_BANANA_UI=y
 BR2_PACKAGE_BANANAD=y
+# the fan, the stick lights and the clock profiles: one event-driven daemon instead of shell loops (system/banana-thermald,
+# docs/review/15-banana-thermald.md); without it handheld and banana-perf keep their own code
+BR2_PACKAGE_BANANA_THERMALD=y
+# Wi-Fi: one event-driven daemon driving wpa_supplicant (a late ath12k still connects; no polling while connected):
+# system/banana-netd, docs/review/17-banana-netd.md; without it the wifi script keeps its own code
+BR2_PACKAGE_BANANA_NETD=y
+# fsck.fat for the boot partition before rcS mounts it (banana-slot: a FAT rename cut by a power loss; docs/review/23)
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
 BR2_PACKAGE_SUPERDRASTIC=y
 BR2_PACKAGE_DRASTIC=y
 BR2_PACKAGE_BANANADS=y
@@ -105,11 +114,15 @@ BR2_PACKAGE_LIBDRM=y
 # bring-up: modetest (the connectors, their modes and panel orientation; usr/libexec/banana/hw-probe runs it)
 BR2_PACKAGE_LIBDRM_INSTALL_TESTS=y
 # the GPU: Buildroot's Mesa with freedreno for the Adreno 740 (no LLVM): GLES, and Vulkan through Turnip (the option
-# and Mesa 26.2.6 come from buildroot/buildroot-patches, applied by the Makefile, as Banana Pocket has them)
+# and Mesa 26.2.8 come from buildroot/buildroot-patches, applied by the Makefile, as Banana Pocket has them;
+# docs/review/19-gpu-stack.md)
 BR2_PACKAGE_MESA3D=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_FREEDRENO=y
 BR2_PACKAGE_MESA3D_VULKAN_DRIVER_FREEDRENO=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
+# a cap on the shader cache on the card, and Mesa's Vulkan overlay layer (fps and frame times, for measuring)
+BR2_PACKAGE_MESA3D_SHADER_CACHE_MAX_SIZE="512M"
+BR2_PACKAGE_MESA3D_VULKAN_LAYER_OVERLAY=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
 BR2_PACKAGE_MESA3D_GBM=y
 BR2_PACKAGE_SDL2=y
@@ -173,15 +186,18 @@ BR2_PACKAGE_MPG123=y
 
 # ---- the AYN Thor's own additions over the RG DS's build ----
 # A compositor only around a program that needs one (usr/libexec/banana/run-wayland: the standalone emulators with a
-# window of their own, the browser, Wine): sway with no bar or tray (package/sway-lite), libseat's own backend (the
-# menu runs as root: no seat daemon), and it is gone when the program ends. The menu itself and RetroArch draw on the
-# panels with no compositor.
+# window of their own, the browser, Wine): banana-wl (system/banana-wl: wlroots' scene graph with run-wayland's rules
+# built in, no configuration, bar or IPC), libseat's own backend (the menu runs as root: no seat daemon), and it is
+# gone when the program ends. The menu itself and RetroArch draw on the panels with no compositor.
+# (sway instead, as before: BR2_PACKAGE_SWAY_LITE=y and the BANANA_WL line out; run-wayland uses sway where there is
+# no /usr/bin/banana-wl. Both can be in the image: banana-wl is the one used, sway the fallback.)
 BR2_PACKAGE_WAYLAND=y
 BR2_PACKAGE_WLROOTS=y
 BR2_PACKAGE_SEATD=y
 BR2_PACKAGE_SEATD_BUILTIN=y
 # BR2_PACKAGE_SEATD_DAEMON is not set
-BR2_PACKAGE_SWAY_LITE=y
+BR2_PACKAGE_BANANA_WL=y
+# BR2_PACKAGE_SWAY_LITE is not set
 BR2_PACKAGE_SDL2_WAYLAND=y
 # the web browser (usr/libexec/banana/run-browser): WPE WebKit with Cog, its small launcher, on Wayland; an on-screen
 # keyboard for it on the bottom screen (package/wvkbd); fonts for the web

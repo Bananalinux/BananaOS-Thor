@@ -3,13 +3,14 @@
 # in the boot partition (a/, b/); extlinux.conf's DEFAULT names the one that boots. An update package (the
 # banana-<board>-<version>.update.tar the build makes: Image, the device tree (both, for the universal board: U-Boot
 # picks one, extlinux.conf's FDTDIR), rootfs.squashfs, VERSION, board, sha256sums) is written to the slot not in use, checked against its hashes as written, and only then made the
-# default: the running system is never touched, and a failure leaves everything as it was. Settings > System >
+# default, on trial (banana-slot, usr/libexec/banana/slot: kept once its menu is up, else back to this slot by itself
+# after two boots without it): the running system is never touched, and a failure leaves everything as it was. Settings > System >
 # Update runs this and shows its progress (/run/banana/update-status: one line, "writing 42%", "done <version>",
 # "failed: <why>"...).
 #   update list                     the packages in banana/updates/ on the card: path, version, board
-#   update apply <package>          write it to the other slot and make it the default (then restart)
-#   update switch [a|b]             make the other slot (or the one named) the default, when it holds a system
-#   update status                   which slot is running, which is the default, what each holds
+#   update apply <package>          write it to the other slot and make it the default on trial (then restart)
+#   update switch [a|b]             make the other slot (or the one named) the default on trial, when it holds a system
+#   update status                   which slot is running, which is the default, the trial, what each holds (slot status)
 # Over the air (#69): the newest release on GitHub for this handheld, downloaded to the card and then applied as above.
 #   update check [--daily]          ask GitHub's releases for a newer version for this board; the answer is kept in
 #                                   banana/updates/.check (key=value lines, also printed). --daily: only when
@@ -33,7 +34,8 @@
 # A password the beta server refuses (401 on a check) is forgotten too.
 # (The host test points these elsewhere: BANANA_DATA, BANANA_RUN, BANANA_BOARD, BANANA_VERSION, BANANA_UPDATE_FEED
 # (the releases' JSON: any URL curl reads, file:// too), BANANA_UPDATE_BETA_FEED (the beta channel's), BANANA_UPDATE_CURL
-# (more curl options), BANANA_UPDATE_FREE_KB, BANANA_UPDATE_REUSE (seconds a fetched list is used again).)
+# (more curl options), BANANA_UPDATE_FREE_KB, BANANA_UPDATE_REUSE (seconds a fetched list is used again),
+# BANANA_SLOT_CMD (banana-slot).)
 RUN=${BANANA_RUN:-/run/banana}
 DATA=${BANANA_DATA:-/data/banana}
 DISK=$(cat $RUN/disk 2>/dev/null || echo /dev/mmcblk0)
@@ -55,49 +57,29 @@ DL=$RUN/update-download
 other() { [ "$1" = a ] && echo b || echo a; }
 partition() { [ "$1" = a ] && echo ${DISK}p2 || echo ${DISK}p3; }
 status() { echo "$*" > $STATUS.new && mv -f $STATUS.new $STATUS; }
-fail() { status "failed: $*"; echo "update: $*" >&2; rm -rf "$UPDATES/.unpack"; mount -o remount,ro /boot 2>/dev/null; exit 1; }
+fail() { status "failed: $*"; echo "update: $*" >&2; rm -rf "$UPDATES/.unpack"; boot_ro; exit 1; }
 # what was just written, read back from the card and not from memory (the page cache holds what was written, so a
 # card that dropped the writes would still hash right)
 uncache() { sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; }
-boot_rw() { mount -o remount,rw /boot || fail "the boot partition can't be written"; }
-boot_ro() { sync; mount -o remount,ro /boot 2>/dev/null; }
+# /boot writable under banana-slot's lock (/run/banana/boot-rw.lock, which the panel tuner takes too): a slot confirm or
+# the panel tuner's remount,ro under this one's kernel copy would fail it, and this one's under theirs. Never held while
+# banana-slot runs (it takes the lock itself)
+BRW=
+boot_rw() {
+    mkdir -p $RUN 2>/dev/null; exec 7> $RUN/boot-rw.lock; flock -w 60 7 2>/dev/null
+    BRW=1; mount -o remount,rw /boot || fail "the boot partition can't be written"
+}
+boot_ro() { [ -n "$BRW" ] || return 0; BRW=; sync; mount -o remount,ro /boot 2>/dev/null; exec 7>&-; }
 default_slot() { sed -n 's/^DEFAULT *//p' /boot/extlinux/extlinux.conf 2>/dev/null | head -n 1; }
-# extlinux.conf with <slot> the default, on stdout. The kernel options for a faster boot (0.4.2: RCU grace periods
-# expedited, the CPU's top clock until the menu sets its own, the touchscreens probed beside the rest) added to every
-# APPEND line that lacks them: a card made before 0.4.2 never had them, as an update only changed DEFAULT
-extlinux_for() {
-    sed -e "s/^DEFAULT .*/DEFAULT $1/" \
-        -e '/^[[:space:]]*APPEND /{
-/rcupdate\.rcu_expedited=/!s/[[:space:]]*$/ rcupdate.rcu_expedited=1/
-/cpufreq\.default_governor=/!s/[[:space:]]*$/ cpufreq.default_governor=performance/
-/driver_async_probe=/!s/[[:space:]]*$/ driver_async_probe=Goodix-TS/
-}' "$2"
-}
-# the new extlinux.conf looks whole: <slot> the default, as many LABEL and APPEND lines as before, each APPEND still with
-# its root= (a short or empty file would leave the handheld unbootable)
-extlinux_ok() {   # extlinux_ok <slot> <new> <old>
-    [ -s "$2" ] && grep -q "^DEFAULT $1\$" "$2" &&
-        [ "$(grep -c '^LABEL ' "$2")" = "$(grep -c '^LABEL ' "$3")" ] &&
-        [ "$(grep -c 'APPEND .*root=' "$2")" = "$(grep -c 'APPEND .*root=' "$3")" ]
-}
-set_default() {   # set_default <slot>: extlinux.conf rewritten, the small file renamed over the old one
-    boot_rw
-    E=/boot/extlinux/extlinux.conf
-    extlinux_for "$1" $E > $E.new && sync && extlinux_ok "$1" $E.new $E || {
-        # (the options' edit is what could go wrong: DEFAULT alone as before)
-        sed "s/^DEFAULT .*/DEFAULT $1/" $E > $E.new && sync && extlinux_ok "$1" $E.new $E
-    } || { rm -f $E.new; fail "can't write extlinux.conf"; }
-    mv -f $E.new $E || fail "can't write extlinux.conf"
-    # a Boot Loader Specification entry beside it (the AYN Thor's card: OpenABL may read this one instead): the same
-    # slot's kernel, device tree and root
-    L=/boot/loader/entries/banana.conf
-    if [ -f $L ]; then
-        sed -e "s|^\(linux *\)/[ab]/|\1/$1/|" -e "s|^\(devicetree *\)/[ab]/|\1/$1/|" \
-            -e "s|root=PARTLABEL=banana-root-[ab]|root=PARTLABEL=banana-root-$1|" $L > $L.new && sync &&
-            grep -q "root=PARTLABEL=banana-root-$1" $L.new && mv -f $L.new $L || { rm -f $L.new; fail "can't write $L"; }
-    fi
-    boot_ro
-}
+# <slot> is what some boot entry boots: extlinux.conf's DEFAULT, or the AYN Thor's BLS entry (the one OpenABL boots;
+# a switch cut between the two leaves them apart)
+entry_names() { [ "$(default_slot)" = "$1" ] || grep -q "^options.*root=PARTLABEL=banana-root-$1" /boot/loader/entries/banana.conf 2>/dev/null; }
+# the boot entries (extlinux.conf, the Thor's BLS entry) are banana-slot's to write:
+# set_default <slot> for good, trial <slot> on trial (the running slot, or a board without trial boots: for good)
+SLOTCMD=${BANANA_SLOT_CMD:-/usr/libexec/banana/slot}
+slot() { _o=$("$SLOTCMD" "$@" 2>&1) || fail "${_o#slot: }"; }
+set_default() { slot set "$1"; }
+trial() { slot trial "$1"; }
 hash_of() { sha256sum "$1" | cut -d' ' -f1; }
 # ---- over the air: helpers -------------------------------------------------------------------------------------
 # Settings' value of a key (banana/settings.conf: "key = value"), or the default
@@ -195,15 +177,14 @@ list)
     done
     ;;
 status)
-    echo "running: $SLOT, default: $(default_slot)"
-    for s in a b; do
-        if [ -f /boot/$s/Image ]; then echo "slot $s: a system (kernel $(wc -c < /boot/$s/Image) bytes)"; else echo "slot $s: empty"; fi
-    done
+    exec "$SLOTCMD" status
     ;;
 switch)
     to=${2:-$(other $SLOT)}
+    case $to in a|b) ;; *) fail "no slot $to" ;; esac
     [ -f /boot/$to/Image ] || fail "slot $to holds no system"
-    set_default $to
+    # Previous version on trial too (the running slot itself: for good)
+    trial $to
     status "switched $to"
     echo "the next boot runs slot $to"
     ;;
@@ -247,6 +228,12 @@ apply)
         fail "$bad is damaged (its hash is wrong)"
     fi
     ROOT_HASH=$(sed -n 's/ \+rootfs.squashfs$//p' "$DIR/sha256sums")
+    # everything about to be written is one sha256sums vouches for (a hand-made package's list without the root would
+    # wipe the other slot, the Previous version, only to fail at the read-back)
+    [ ${#ROOT_HASH} = 64 ] || fail "the package's sha256sums doesn't list rootfs.squashfs"
+    for f in Image $(cd "$DIR" && ls *.dtb); do
+        grep -q "  $f\$" "$DIR/sha256sums" || fail "the package's sha256sums doesn't list $f"
+    done
     TO=$(other $SLOT); PART=$(partition $TO)
     [ -b "$PART" ] || fail "no partition for slot $TO ($PART)"
     SIZE=$(wc -c < "$DIR/rootfs.squashfs")
@@ -256,8 +243,14 @@ apply)
     # default (a second apply before the restart writes the slot the first one made the default: cut off, the next
     # boot ran half a system, with no menu to pick another) and no kernel (Previous version, update switch, only goes to
     # a slot with one: after a cut-off write it went to the half-written root)
-    [ "$(default_slot)" = "$TO" ] && set_default $SLOT
-    boot_rw; rm -f /boot/$TO/Image; boot_ro
+    entry_names $TO && set_default $SLOT
+    # the slot that came from (this one) is the one a failed trial goes back to: running an update from it says it
+    # works, so a trial of it still open ends here (kept), before the other slot, its way back, is overwritten
+    slot confirm
+    # (with them, whatever a cut-off write left beside them, before anything new is written: a .new kept and truncated
+    # by the copy below, once other files had been given the clusters it shared with the old kernel after a rename
+    # cut half way, would free theirs)
+    boot_rw; rm -f /boot/$TO/Image /boot/$TO/VERSION /boot/$TO/*.new; boot_ro
     # the root, in 16 MB pieces so the progress can be told
     CHUNK=16
     pieces=$(( (SIZE + CHUNK * 1048576 - 1) / (CHUNK * 1048576) ))
@@ -273,20 +266,32 @@ apply)
     # the kernel and device tree beside it, then the switch
     boot_rw
     mkdir -p /boot/$TO
-    for f in Image $(cd "$DIR" && ls *.dtb); do
-        cp "$DIR/$f" "/boot/$TO/$f.new" && mv -f "/boot/$TO/$f.new" "/boot/$TO/$f" || fail "can't write /boot/$TO/$f"
+    # the device trees first and the kernel last: a slot with an Image is one Previous version, update switch and a
+    # rollback may boot, so it is there only once everything beside it is (cut off after the kernel, the slot booted
+    # the new kernel with the release before's device tree). Each written whole before it is renamed in (FAT: the
+    # rename can reach the card before the data)
+    # the version beside them (banana-slot status, the Thor's BLS entry's version line), before the kernel too
+    cp "$DIR/VERSION" "/boot/$TO/VERSION.new" && sync && mv -f "/boot/$TO/VERSION.new" "/boot/$TO/VERSION" || fail "can't write /boot/$TO/VERSION"
+    for f in $(cd "$DIR" && ls *.dtb) Image; do
+        # device trees the package doesn't have would be old ones: they go, before the kernel comes
+        [ "$f" = Image ] && for o in /boot/$TO/*.dtb; do [ -f "$DIR/$(basename "$o")" ] || rm -f "$o"; done
+        cp "$DIR/$f" "/boot/$TO/$f.new" && sync && mv -f "/boot/$TO/$f.new" "/boot/$TO/$f" ||
+            { rm -f "/boot/$TO/$f.new"; fail "can't write /boot/$TO/$f"; }
         uncache
-        [ "$(hash_of "/boot/$TO/$f")" = "$(hash_of "$DIR/$f")" ] || fail "/boot/$TO/$f reads back wrong"
+        # (a kernel that reads back wrong doesn't stay: the slot would look whole)
+        [ "$(hash_of "/boot/$TO/$f")" = "$(hash_of "$DIR/$f")" ] || { rm -f "/boot/$TO/$f"; fail "/boot/$TO/$f reads back wrong"; }
     done
-    # device trees the package doesn't have would be old ones: they go
-    for f in /boot/$TO/*.dtb; do [ -f "$DIR/$(basename "$f")" ] || rm -f "$f"; done
+    # all of them once more, now that every write is done (a later file's allocation can't have spoilt an earlier one)
+    for f in VERSION $(cd "$DIR" && ls *.dtb) Image; do
+        [ "$(hash_of "/boot/$TO/$f")" = "$(hash_of "$DIR/$f")" ] || { rm -f "/boot/$TO/Image"; fail "/boot/$TO/$f reads back wrong"; }
+    done
     boot_ro
-    set_default $TO
+    trial $TO
     rm -f $DATA/panel-tune.txt      # the new device tree is tuned on its first boot
     [ -d "$UPDATES/.unpack" ] && rm -rf "$UPDATES/.unpack"
     mkdir -p $DATA/logs; echo "$(date '+%Y-%m-%d %H:%M:%S') $PV to slot $TO from $(basename "$P")" >> $DATA/logs/updates.log
     status "done $PV"
-    echo "update $PV written to slot $TO; restart to run it"
+    echo "update $PV written to slot $TO; restart to run it (on trial: back to slot $SLOT by itself if its menu never comes up)"
     ;;
 check)
     if [ "$2" = --daily ]; then
@@ -445,7 +450,9 @@ download)
     exec 9> $RUN/update-download.lock
     flock -n 9 || { echo "update: a download is already running" >&2; exit 1; }
     echo $$ > $DL.pid
-    cpid=
+    cpid=; T=; TOTAL=0
+    # a cancel (update cancel: TERM) from here on says so and cleans up, the checksum's fetch included
+    trap 'trap - TERM INT HUP; [ -n "$cpid" ] && kill $cpid 2>/dev/null; _g=0; [ -n "$T" ] && _g=$(size_of "$T"); rm -f "$RUN/update-sums.$$"; dl "cancelled ${_g:-0} $TOTAL"; rm -f $DL.pid; unawake; exit 130' TERM INT HUP
     F=$(field file); URL=$(field url); SUMS=$(field sums); TOTAL=$(field size); TOTAL=${TOTAL:-0}
     [ "$(field state)" = newer ] || [ "$(field last_state)" = newer ] || dfail "there is no newer version to download: Check for updates first"
     [ "$(field board)" = "$BOARD" ] || dfail "that check was for the $(field board), this is the $BOARD"
@@ -465,10 +472,17 @@ download)
     dl "downloading $have $TOTAL"
     # the release's checksum first (small): the package isn't fetched if it can't be checked
     [ "$(lastchan)" = $CHANNEL ] || dfail "the update channel changed since the check: Check for updates again"
-    sum=$(net $CURL -fL $AUTH $BANANA_UPDATE_CURL "$SUMS") || dfail "$(net_error $? "$SRC") (fetching SHA256SUMS-$BOARD.txt)"
-    sum=$(printf '%s\n' "$sum" | awk -v f="$F" '$2 == f || $2 == "*" f { print $1; exit }')
+    # (in the background, as the package is: a cancel isn't held up until a slow server answers)
+    S=$RUN/update-sums.$$
+    for again in 1 2; do
+        $CURL -fL $AUTH $BANANA_UPDATE_CURL -o "$S" "$SUMS" &
+        cpid=$!; wait $cpid; rc=$?; cpid=
+        case $rc in 6|7|28) [ $again = 1 ] && { sleep 3; continue; } ;; esac
+        break
+    done
+    [ $rc = 0 ] || { rm -f "$S"; dfail "$(net_error $rc "$SRC") (fetching SHA256SUMS-$BOARD.txt)"; }
+    sum=$(awk -v f="$F" '$2 == f || $2 == "*" f { print $1; exit }' "$S"); rm -f "$S"
     [ ${#sum} = 64 ] || dfail "the release's SHA256SUMS-$BOARD.txt doesn't list $F"
-    trap 'trap - TERM INT HUP; [ -n "$cpid" ] && kill $cpid 2>/dev/null; dl "cancelled $(size_of "$T") $TOTAL"; rm -f $DL.pid; unawake; exit 130' TERM INT HUP
     if [ "$TOTAL" = 0 ] || [ "$have" -lt "$TOTAL" ]; then
         for again in 1 2; do
             # resumed from what is there (-C -): GitHub's file host answers ranges
@@ -537,7 +551,9 @@ beta-forget)
     ;;
 cancel)
     p=$(cat $DL.pid 2>/dev/null)
-    if [ -n "$p" ] && grep -q update /proc/$p/cmdline 2>/dev/null && kill "$p" 2>/dev/null; then echo "cancelled"; else echo "no download running"; fi
+    # (the pid a download left: only an update download's, not whatever has the number now)
+    if [ -n "$p" ] && tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q 'update download' && kill "$p" 2>/dev/null; then echo "cancelled"
+    else rm -f $DL.pid; echo "no download running"; fi
     ;;
 *) echo "usage: update list | apply <package> | switch [a|b] | status | check [--daily] | download | cancel | beta-login | beta-on | beta-off | beta-forget" >&2; exit 2 ;;
 esac

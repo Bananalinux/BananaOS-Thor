@@ -1,0 +1,7 @@
+config BR2_PACKAGE_BANANA_THERMALD
+	bool "banana-thermald"
+	help
+	  The fan, the stick lights and the CPU/GPU clock profiles of a handheld that has them (the AYN Thor), in one
+	  event-driven daemon: a fan curve by the hottest CPU/GPU zone with hysteresis and a fail-safe speed, the lights
+	  without shell loops, per-cluster profiles by name, sleep and resume. handheld, the sleep hook and banana-perf
+	  use it when its socket (/run/banana/thermald.sock) is there. system/banana-thermald.

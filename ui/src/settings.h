@@ -72,7 +72,9 @@ namespace banana
 			const Item& it = items[sel];
 			const std::string v = it.at >= 0 && it.at < (int)it.names.size() ? it.names[it.at] : "";
 			static const char* const K[] = { "choice", "brightness", "volume", "info", "action", "page" };
-			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind];
+			// (E9: the confirm dialog up: its row and the button picked)
+			const std::string ask = actAsk >= 0 && actAsk < (int)items.size() ? " confirm=" + items[actAsk].key + (actYes ? ":do" : ":cancel") : "";
+			return "row sel=" + std::to_string(sel) + " " + it.section + "|" + it.label + "|" + it.key + "|" + it.file + "|" + v + "|" + K[it.kind] + ask + choiceState();
 		}
 		void openSection(const std::string& section);	// a list with no tile (Shown systems)
 		// the systems for Shown systems (id, name): settings.conf's shelf.<id>; a change there is SHELVES
@@ -240,10 +242,19 @@ namespace banana
 		// a pop-up along the top of the top panel in ROCKNIXDS's look (the RetroAchievements account check's result);
 		// the host draws it over the top panel while Settings is open
 		void drawToast(double nowMs);
+		// (E9 item 2, settings_choice.cpp) the toast: a capsule over the foot of the top screen, a dot in the tone's colour
+		// and one line; it slides up 16 dp and fades in over 160 ms, stays 2.4 s and fades out over 200 ms, and never
+		// takes a button, except X while one with details is up (X Details: the details on a page of their own). For
+		// what happened that is good (connected, saved, a download finished), a warning, or a failure (with details)
+		enum Tone { TONE_GOOD, TONE_WARNING, TONE_CRITICAL };
+		void say(Tone tone, const std::string& line, const std::string& details = "");
+		bool saying(double nowMs) const;	// a toast up (drawn, or fading)
+		std::string sayState() const;		// (the tests) "tone|line|details", or "none"
 		// banana-ui's own arguments for drawing a theme's picture headless (--assets, --banana, --systems, --roms)
 		std::string thumbArgs;
 		// the same pop-up for the menu (Settings closed): the host's own message ("i" sign, the accent colour)
 		void popup(const std::string& l1, const std::string& l2);
+		const std::string& runPath() const { return runDir; }	// (/run/banana, BANANA_RUN in the tests)
 
 	private:
 		struct Item
@@ -331,7 +342,12 @@ namespace banana
 				}
 				else { g = 1; tx = dx; ty = 0; drop = 0; bodyFrom = 140 * k; bodyDy = 24 * k; }
 			}
-			void endScreen() override { screen = -1; fa = 1; fo = 0; real->endScreen(); }	// (the host's overlay, drawn in it, isn't moved)
+			std::function<void()> beforeBottomEnds;	// (BANANA_TOUCHDEBUG's outlines: over the bottom screen, last)
+			void endScreen() override
+			{
+				if (screen == 1 && beforeBottomEnds) { auto f = beforeBottomEnds; beforeBottomEnds = nullptr; f(); }
+				screen = -1; fa = 1; fo = 0; real->endScreen();
+			}	// (the host's overlay, drawn in it, isn't moved)
 			bool stageArea(float& x, float& y, float& w, float& h) const override
 			{
 				bool r = real->stageArea(x, y, w, h);
@@ -348,13 +364,17 @@ namespace banana
 			}
 			// a touch on the bottom screen (device px of the canvas, as the host hands it) where the page drew it: the
 			// hints' band (the screen's last 120 px of the design's 1080) back up at the canvas's chips
-			void untouch(float& x, float& y) const
+			// (true: in the hints' band. clamp: a touch above it kept above the canvas's chips, 414; Settings' own pages
+			// tell the band by the return instead, so their rows can go lower: E3's 112 px rows)
+			bool untouch(float& x, float& y, bool clamp = true) const
 			{
-				if (!lay) return;
+				if (!lay) return false;
 				const float yChips = (1080 - 120) * q / sk + ay;
-				if (y >= yChips) y = (y - ty - drop) / g;
-				else y = std::min((y - ty) / g, 414 * k);
+				const bool band = y >= yChips;
+				if (band) y = (y - ty - drop) / g;
+				else y = clamp ? std::min((y - ty) / g, 414 * k) : (y - ty) / g;
 				x = (x - tx) / g;
+				return band;
 			}
 		};
 		StageShift shift;
@@ -381,7 +401,7 @@ namespace banana
 		const Item* itemByKey(const std::string& key) const;	// the first row with that key, or none
 		Result pressGroups(Key k);
 		void renderGroups();
-		bool downOnRow = false;
+		bool downOnRow = false, downBand = false;	// downBand: in the hints' band of a screen layout (only chips there)
 		float downX = 0, downY = 0;
 		std::string about, wifiInfo, ip;
 
@@ -748,13 +768,14 @@ namespace banana
 		// pages are laid out on the screen (after the bottom screen was drawn once)
 		struct Measures { float rowY = 82, rowH = 56, rowPitch = 64, gridY = 82, gridW = 196, gridH = 158, gridPX = 204, gridPY = 166; };
 		Measures measures() const;
-		int listRows() const { return rnds::themeFiles.panels == "material" && shift.lay ? 7 : ROWS; }
+		int listRows() const { return rnds::themeFiles.panels == "material" && shift.lay ? 6 : ROWS; }	// (six 112 px rows on a 128 pitch: E3)
 		// a Settings row in the material look: an icon tile, the label, the value (a switch for on and off, a meter
 		// for a level, the accent's dot), chevrons either side of it on the picked row
 		void listRow(const Item& it, float y, float h, bool on, const std::string& value, bool arrows, bool armedNow);
 		std::string rowGlyph(const Item& it) const;
 		std::vector<ThemeAccent> accentChoices;	// the Accent colour row's, as the theme in use has them (theme.h)
 		void themeAccent(const std::string& theme);
+		void groupBoard(int gb, int ge);	// the top screen's board: the group's rows and their values (screen layout, E4)
 		void listExtras(const Item& it);	// the top screen's swatches (Theme) and caps (Accent colour)
 		int iconPx = 0;		// (iconCentred: screen px an icon pixel, when a page says)
 		float helpWide = 0, wrapEnd = 0;	// (the help's column when not HELP_W; where wrapped()'s last line ended)
@@ -815,6 +836,37 @@ namespace banana
 		std::string hotOld;
 		Result pressHotAsk(Key k);
 		void renderHotAsk();
+		// (E9) the confirm dialog of an action row (Restart, Shut down, Sleep, Reset...): actAsk the row (-1: none),
+		// actYes the button picked (Cancel first). A, or a tap, on the row asks; the action's button does it
+		int actAsk = -1;
+		bool actYes = false;
+		Result pressActAsk(Key k);
+		void renderActAsk();
+		// (E7, settings_choice.cpp) a choice row's list: A (or a tap on the row's value) opens a sheet of its choices as
+		// radio rows, the one set marked, the picked one's help on the top screen; UP/DOWN pick, A sets it and closes, B
+		// closes with nothing changed (LEFT/RIGHT on the row itself still step in place). choicePick: the choice picked
+		// (-1: closed), choiceRow the row, choiceTop the first choice in view
+		int choicePick = -1, choiceRow = -1, choiceTop = 0;
+		bool choiceList(const Item& it) const;	// the row opens a list (a choice of more than on and off)
+		void openChoicePick(int row);
+		Result pressChoicePick(Key k);
+		Result touchChoicePick(float cx, float cy);
+		void renderChoicePick();
+		void choiceBoard(const Item& it, int pick);	// (the screen layout) the top screen's card of the choices
+		std::string choiceState() const;	// (rowstate) " choices=<key>:<picked>/<set>", or ""
+		// (E9 item 2) the toast's line, tone and details, when it came and how long it stays; sayDetails: its details'
+		// page up (X on the toast), which B or A takes back
+		std::string sayLine, sayMore;
+		Tone sayTone = TONE_GOOD;
+		double saySince = -1e18, sayHold = 2400;
+		bool sayDetails = false;
+		float sayFade(double t, float* rise = nullptr) const;	// how much of the toast shows at t (0..1), and its rise
+		void drawSay(double t);
+		Result pressSayDetails(Key k);
+		void renderSayDetails();
+		// (E9 item 3) a field that holds a password: masked, X shows it (pwShown) and hides it again
+		bool entrySecret() const;
+		bool pwShown = false;
 		// the questions' bottom panel: a line, then No and Yes (each its words in the menu's language, and a second line
 		// under it when there is one), B Back and A OK; and a tap on it: -1 nothing, 0 the other button picked, 1 OK
 		void askButtons(const std::string& title, const std::string& no1, const std::string& no2, const std::string& yes1,
@@ -943,13 +995,25 @@ namespace banana
 		int pcSel = 0, pcTop = 0, pcFilter = 0, pcLevel = 0, pcRow = 0, pcDlPct = 0;
 		bool pcArm = false, pcRefreshing = false;
 		double pcPollAt = 0;
+		// (E5) the download's bytes ("<id> <pct> downloading <done> <total>"; 0 when the tool doesn't say), when its line
+		// last changed (a download still "downloading" 20 s on with no steam install running has failed), and its speed
+		// (bytes a ms, eased) for the time left
+		long long pcDlDone = 0, pcDlTotal = 0, pcDlRateDone = 0;
+		double pcDlMoved = 0, pcDlRateAt = 0, pcDlRate = 0;
+		time_t pcDlWall = 0;	// (the clock when it began: a log line older than that isn't its reason)
+		bool pcInstallAlive(const std::string& id) const;
+		std::string pcDlMeta() const;	// "37 % · 1.2 of 3.4 GB · 2 min left"
+		std::string pcDlReason() const;	// a failed download's reason ("" when it has none)
 		void pcLoad();
 		void pcSheet();
 		std::vector<int> pcShown() const;
 		bool pollPc(double t);
 		Result pcStep(int dir);
 		Result pressPc(Key k);
+		// a tap on the PC games hub (its rows and its chips; SETX-01: taps fell through to the hidden Settings list)
+		Result touchPc(float cx, float cy);
 		void renderPc();
+		void pcBar(float x, float y, float w, double fraction, bool failed);	// the progress component's bar (E5)
 		// (the board of the material look: its sliders, the handheld's state from the sysstat tool, its drawing)
 		int quickSliders() const;
 		bool quickPoll(double t);
@@ -1053,12 +1117,25 @@ namespace banana
 		void face(const std::string& key, const std::string& label, float x, float w, float y = 422);
 		float faceWidth(const std::string& key, const std::string& label, float most = FACE_MAX);
 		// a page's buttons along the bottom panel: B and the page's others from the left, its main one (right) at the
-		// right. Drawn and tapped from the same list, so a tap presses the chip it is on (or the nearest one).
+		// right (a tap presses the chip it is on: face() puts each in the touch targets, E3)
 		struct Chip { Key key; std::string face, label; bool right = false; };
 		void drawChips(const std::vector<Chip>& cs);
-		Key chipAt(const std::vector<Chip>& cs, float x);	// Key::NONE with no chips
 		std::vector<float> chipXs(const std::vector<Chip>& cs, std::vector<float>& ws);
 		std::vector<Chip> keyboardChips();
+		// the touch targets of the last frame drawn (E3): every chip face() put on the bottom screen, its key, and the
+		// rows the list and the groups drew (for BANANA_TOUCHDEBUG's outlines). A tap hit-tests the chips before any
+		// page's own logic, so a chip is where it is drawn (not a half of the screen). Each target's box is at least
+		// TOUCH_MIN design px (112: the Thor's 1080-line bottom screen) each way round what is drawn. Kept with the page
+		// they were drawn on: a tap after the page changed and before the next frame finds none
+		struct Hit { float x, y, w, h; Key key; bool chip, dropped; };
+		std::vector<Hit> hits;
+		bool hitsRec = false;
+		int hitsPage = -1;
+		int hitSig() const;
+		void hitAdd(float x, float y, float w, float h, Key key, bool chip);
+		Key hitChip(float x, float y) const;
+		void touchDebug();
+		static constexpr float TOUCH_MIN = 112;
 		static constexpr int ROWS = 5;
 		static constexpr float SETUP_Y = 82, SETUP_PITCH = 66, SETUP_H = 58;	// the setup's choices on the bottom panel
 	};

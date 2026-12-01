@@ -26,10 +26,11 @@
   const HOOKS = new Set(["time", "view", "W", "H", "screen", "clock", "date", "battery", "charging", "batteryMode", "online", "motion",
     "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "cursor", "scroll",
     "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t",
-    "launch.progress", "empty", "empty.title", "empty.hint"]);
+    "launch.progress", "empty", "empty.title", "empty.hint", "accent.ink", "accent.inkSub", "screenX", "screenY", "screenW",
+    "screenH", "day", "paused", "month", "monthDay", "tabs", "videoShowing", "saverTime", "textScale"]);	// (layout.cpp hookNames)
   const HOOK_PREFIXES = ["palette.", "sys.", "game."];
   const ITEM_NAMES = ["i", "n", "sel", "rel", "pos", "first", "last", "ix", "iy", "item.key", "item.label"];
-  const MOTION = new Set(["time", "moved", "entered", "launch.t", "launch.progress", "scroll", "pos"]);
+  const MOTION = new Set(["time", "moved", "entered", "launch.t", "launch.progress", "scroll", "pos", "saverTime"]);
   const NOT_PROPS = new Set(["type", "id", "comment", "//", "children", "item", "states", "smooth", "use", "with", "props"]);
   const SHAPE_KEYS = ["w", "h", "radius", "fill", "color", "gradient", "border", "borderColor", "shadow", "scale"];
   const IMAGE_SIZE_KEYS = ["w", "h", "scale"];
@@ -115,7 +116,11 @@
       this.withNames = new Set(); collectWith(doc, this.withNames);
       this.shadowable = union(this.withNames, ITEM_NAMES, ["screen"]);
       this.fixed = {};
-      [["W", W], ["H", H]].forEach((kv) => { if (!this.varIndex.has(kv[0]) && !this.withNames.has(kv[0])) this.fixed[kv[0]] = kv[1]; });
+      // W and H are the canvas's 640 x 480 on every handheld, but a "stage": "screen" theme reads each screen's own
+      // size (the AYN Thor's 853 x 480 top and 640 x 557 bottom, in the units of thor-oled.json): not constants there.
+      // A theme that "extends" another may inherit that stage, so they aren't fixed for it either
+      const ownSize = doc.stage === "screen" || (typeof doc.extends === "string" && doc.extends !== "" && doc.stage !== "canvas");
+      if (!ownSize) [["W", W], ["H", H]].forEach((kv) => { if (!this.varIndex.has(kv[0]) && !this.withNames.has(kv[0])) this.fixed[kv[0]] = kv[1]; });
       this.fixedNames = new Set(Object.keys(this.fixed));
       this.timeVars = new Set();
       this.motionVars = new Map();
@@ -686,7 +691,8 @@
     let j = 0;
     Object.values(m).forEach((act) => {
       const c = act.indexOf(":"), a = c >= 0 ? act.slice(0, c) : act, arg = c >= 0 ? act.slice(c + 1) : "";
-      if (a === "prev" || a === "next") j = Math.max(j, arg ? Math.max(1, num(arg)) : 1);
+      // (a free list's "row-" / "row+" step is 1 a row: the engine's row step is a grid's columns, 1 for any other list)
+      if (a === "prev" || a === "next" || a === "row-" || a === "row+") j = Math.max(j, arg ? Math.max(1, num(arg)) : 1);
       else if (a === "first" || a === "last") j = Infinity;
     });
     return j;

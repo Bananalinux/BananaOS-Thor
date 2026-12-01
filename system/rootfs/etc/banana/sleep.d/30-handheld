@@ -3,9 +3,14 @@
 # fan stopped before a sleep (usr/libexec/banana/handheld sleep: ROCKNIX does the same, lit LEDs keep the SM8550 from
 # sleeping), both back as Settings keeps them after ("post" runs in the background already).
 [ -r "${BANANA_HW_CONF:-/etc/banana/hw.conf}" ] && . "${BANANA_HW_CONF:-/etc/banana/hw.conf}"
-[ "$HW_HANDHELD" = yes ] && [ -x /usr/libexec/banana/handheld ] || exit 0
+H=${BANANA_LIBEXEC:-/usr/libexec/banana}/handheld
+[ "$HW_HANDHELD" = yes ] && [ -x "$H" ] || exit 0
+# banana-thermald, where it is installed and on, is told directly (it puts back what it had before the sleep). Only when
+# it isn't running at all (3) does handheld do it (and start it); a daemon that is busy (4) gets no loop beside it (TH-06)
+T=${BANANA_THERMALD:-/usr/sbin/banana-thermald}
+td() { [ -x "$T" ] && [ "$HW_THERMALD" != no ] || return 1; "$T" ctl "$1" >/dev/null 2>&1; [ $? -ne 3 ]; }
 case $1 in
-pre) /usr/libexec/banana/handheld sleep ;;
-post) /usr/libexec/banana/handheld boot >/dev/null 2>&1 ;;
+pre) td sleep || "$H" sleep ;;
+post) td resume || "$H" boot >/dev/null 2>&1 ;;
 esac
 exit 0

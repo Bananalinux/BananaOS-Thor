@@ -1,0 +1,57 @@
+diff --git a/ui/src/soft.cpp b/ui/src/soft.cpp
+index 4a106ae..3d389b5 100644
+--- a/ui/src/soft.cpp
++++ b/ui/src/soft.cpp
+@@ -4,6 +4,7 @@
+ #include <cmath>
+ #include <cstring>
+ #include <chrono>
++#include <cstdio>
+ 
+ namespace banana
+ {
+@@ -365,6 +366,7 @@ namespace banana
+ 
+ 	// the first n draws over a tile of the pixels px (rows of W), from black, or from the background kept if those
+ 	// draws start with its draws (from = their count)
++	static bool PROF = getenv("BANANA_PROF") != nullptr; static std::vector<double> PROFT; static double PROFBASE = 0;
+ 	void SoftBackend::composeTile(const Clip& t, uint32_t* px, size_t n, size_t fromBase)
+ 	{
+ 		size_t from = n;
+@@ -379,6 +381,8 @@ namespace banana
+ 			for (int y = t.y0; y < t.y1; y++) std::fill(px + (size_t)y * W + t.x0, px + (size_t)y * W + t.x1, 0xff000000u);
+ 		if (fromBase && from < fromBase)
+ 		{
++			auto pt0 = std::chrono::steady_clock::now();
++			struct PT { std::chrono::steady_clock::time_point t; ~PT() { if (PROF) PROFBASE += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); } } ptx{ pt0 };
+ 			const uint32_t* b = base[cur].px.data();
+ 			for (int y = t.y0; y < t.y1; y++) memcpy(px + (size_t)y * W + t.x0, b + (size_t)y * W + t.x0, (size_t)(t.x1 - t.x0) * 4);
+ 			from = fromBase;
+@@ -391,8 +395,10 @@ namespace banana
+ 			Clip cl = { std::max(b.x0, t.x0), std::max(b.y0, t.y0), std::min(b.x1, t.x1), std::min(b.y1, t.y1) };
+ 			const Cmd& c = it.c;
+ 			rnds::Color col(c.c[0], c.c[1], c.c[2], c.c[3]);
++			auto pt0 = std::chrono::steady_clock::now();
+ 			if (c.op == Cmd::DRAW) doDraw((SoftTex*)c.tex.get(), c.x, c.y, c.w, c.h, col, cl);
+ 			else doFill(c.x, c.y, c.w, c.h, col, cl);
++			if (PROF) { if (PROFT.size() < items.size()) PROFT.resize(items.size()); PROFT[i] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pt0).count(); }
+ 		}
+ 	}
+ 
+@@ -481,7 +487,16 @@ namespace banana
+ 				}
+ 		tgt = scr[cur].data();
+ 		size_t fromBase = base[cur].n;
++		PROFT.assign(items.size(), 0); PROFBASE = 0;
++		auto pq0 = std::chrono::steady_clock::now();
+ 		Pool::get().run((int)tiles.size(), [&](int i) { composeTile(tiles[i], scr[cur].data(), items.size(), fromBase); });
++		double pq = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pq0).count();
++		if (PROF && pq > 3)
++		{
++			fprintf(stderr, "PROF screen %d: %zu tiles, %.2f ms, base %zu (%.2f ms)\n", cur, tiles.size(), pq, fromBase, PROFBASE);
++			for (size_t i = 0; i < items.size(); i++) if (PROFT[i] > 0.3) { auto& c = items[i].c; auto t = (const SoftTex*)c.tex.get();
++				fprintf(stderr, "   item %zu op %d tex %dx%d%s at %.0f,%.0f %.0fx%.0f tint a %.2f: %.2f ms\n", i, (int)c.op, t ? t->w : 0, t ? t->h : 0, t && t->alpha ? " a8" : t && t->opaque ? " opaque" : "", c.x, c.y, c.w, c.h, c.c[3], PROFT[i]); }
++		}
+ 		std::swap(items, old);
+ 	}
+ 

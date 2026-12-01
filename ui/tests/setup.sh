@@ -12,6 +12,9 @@ st_ra="http://127.0.0.1:$(head -n 1 "$SFX/port")/dorequest.php"
 # st_run <name> <script> [env...]: the log in $OUT/$size-st-<name>.log
 st_run() {
     n=$1; scr=$2; shift 2
+    # (the box art's status is at /run/banana/scrape.status whatever BANANA_RUN says: where it can be written (root, a
+    # private /run/banana), the flow's "running" from BANANA_SCRAPE=/bin/true would make the next runs' slide a scrape)
+    rm -f /run/banana/scrape.status 2>/dev/null
     env BANANA_WIFI="$HERE/tests/fake-wifi.sh" FAKE_WIFI_CONF="$SFX/data/wifi.conf" BANANA_RUN="$SFX/run" BANANA_DS_ROOT="$SFX/ds" \
         BANANA_SCRAPE=/bin/true BANANA_RA_URL="$st_ra" "$@" "$HERE/banana-ui" --headless "$OUT/$size-" --size $size \
         --assets "$HERE/assets/rnds" --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" \

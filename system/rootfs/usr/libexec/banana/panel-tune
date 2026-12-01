@@ -21,7 +21,10 @@ esac
 [ -f "$DTB" ] || DTB=$(ls /boot/$S/*.dtb 2>/dev/null | head -n 1)
 # a card it can't tune says why, once (delete the report to try again)
 [ -f "$DTB" ] || { { date; echo "no boot DTB found (is /boot mounted?)"; } > $REPORT; exit 1; }
+# (under banana-slot's lock: on an update's first boot it ends the trial on /boot beside this)
+exec 7> /run/banana/boot-rw.lock; flock -w 60 7 2>/dev/null
 mount -o remount,rw /boot || { { date; echo "/boot can't be written"; } > $REPORT; exit 1; }
 { date; banana-panel-tune "$DTB"; } > $REPORT.new 2>&1 && mv $REPORT.new $REPORT
 sync
 mount -o remount,ro /boot
+exec 7>&-

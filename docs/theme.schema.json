@@ -35,6 +35,8 @@
         "left": { "type": "number", "minimum": 0, "maximum": 400, "description": "The top screen's text column's left edge, in units from the screen's own left edge (on a wider screen than the canvas: the AYN Thor's top). Missing: where the canvas puts it." },
         "icons": { "enum": ["", "tile", "none"], "description": "The top screen's pixel icons: \"tile\" on a lit tile as the home screen's, \"none\" left out." },
         "pick": { "enum": ["", "outline"], "description": "\"outline\": the picked row stays the surface, with an edge and a glow in the accent (its text the ink)." },
+        "ringWidth": { "type": "number", "minimum": 0, "maximum": 16, "description": "The material look's focus ring on the picked row, in dp (design px on a 1080-line screen), in colors.focus (else colors.ring, else the accent). Missing: 4, drawn inside the row's edge." },
+        "ringGap": { "type": "number", "minimum": 0, "maximum": 16, "description": "The clear space between the picked row and its ring, in dp: the ring is drawn outside the row, its corners the row's + ringGap + ringWidth (the Banana UX System's ring: 6 wide, 8 clear). Missing: 0, the ring inside the row's edge." },
         "hints": { "enum": ["", "pill"], "description": "\"pill\": the B / A button hints as pills with a round key, A's edge and label in the accent." },
         "header": { "enum": ["", "rule"], "description": "\"rule\": a page's title over a hairline instead of in a box." },
         "bodyFont": { "type": "string", "description": "The help texts' font: \"inter\", \"inter-medium\", \"inter-semibold\" or a .ttf beside the theme. Missing: fonts.regular (Pixelify Sans)." },
@@ -50,6 +52,11 @@
       "enum": ["", "fade"],
       "description": "\"fade\": smooth, eased fades between the boot animation and the menu, a game and the menu, the first boot's arrival and the setup, and into the shutdown, instead of the iris and the stepped fades. Screens of another shape than the canvas (the AYN Thor's) always fade."
     },
+    "home": {
+      "enum": ["tabs", null],
+      "description": "\"tabs\": the AYN Thor's home of system tabs over the games (no home view; the \"tabs\" list source and the \"tabs\" hook). Only on a Thor (its board, BANANA_BOARD or /etc/banana/board); every other handheld keeps the theme's home view. null takes an extended theme's \"tabs\" away."
+    },
+    "preview": { "type": "string", "description": "A picture of the theme (beside its JSON), shown in Settings > Display & sound > Theme." },
     "extends": {"type": "string", "pattern": "^[^/]+$", "description": "Another theme's file name without .json (beside this one, else on the card, else the image's): this theme's members go over that one's, objects member by member, anything else whole, null takes a member away. Up to four deep. Files are looked for in this theme's folder first, then that one's."},
     "accents": {"type": "object", "additionalProperties": false, "description": "Settings > Accent colour in this theme: its names, colours and inks for Banana's six, in this order, and the theme's own before them (\"own\": the setting's value \"theme\", set when the theme is chosen; it needs a color).", "properties": {"own": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}, "yellow": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}, "blue": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}, "red": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}, "green": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}, "purple": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}, "pink": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "description": "The choice's name in the row."}, "color": {"$ref": "#/$defs/color", "description": "Its colour (the lighter and darker shades are worked out)."}, "ink": {"$ref": "#/$defs/color", "description": "Text on it (accent.ink, the plate's text) while Text on accent is Auto."}}}}},
     "accentLogo": {"type": "boolean", "description": "false: the boot animation's banana stays yellow whatever the accent. Default true."},
@@ -84,7 +91,7 @@
     },
     "colors": {
       "type": "object",
-      "description": "The palette's colours by name (screenBg, ink, muted, edge, navy, panelBody, chipBand, slotOn, onPick, ...); the ones not named keep the base palette's. See system/rootfs/usr/share/banana/themes/README.txt.",
+      "description": "The palette's colours by name (screenBg, ink, muted, edge, navy, panelBody, chipBand, slotOn, onPick, ...); the ones not named keep the base palette's. The semantic ones: ok (good), warn (a warning's notice), info (neutral news), focus (the material look's focus ring; ring before it, else the accent). See system/rootfs/usr/share/banana/themes/README.txt.",
       "additionalProperties": { "$ref": "#/$defs/color" }
     },
     "font": {
@@ -133,7 +140,8 @@
         "library": { "$ref": "#/$defs/screen" },
         "launch": { "$ref": "#/$defs/screen" },
         "all": { "$ref": "#/$defs/screen" },
-        "settings": { "$ref": "#/$defs/screen" }
+        "settings": { "$ref": "#/$defs/screen" },
+        "saver": { "$ref": "#/$defs/screen", "description": "The screensaver: when it is on, only these screens are drawn (the hook \"saverTime\" is the ms since it came on; with Settings > Motion: Reduced it steps every 6000 ms, so the saver moves in cuts). Without saver screens there is no screensaver." }
       },
       "additionalProperties": false
     },
@@ -165,7 +173,7 @@
   "$defs": {
     "prop": {
       "type": ["number", "string", "boolean"],
-      "description": "A leaf property: a literal number/string/boolean, an =expression, or a {template} string (expressions and templates are just strings)."
+      "description": "A leaf property: a literal number/string/boolean, an =expression, or a {template} string (expressions and templates are just strings). They read the hooks of docs/THEMES.md (Hooks), among them tabs, videoShowing, saverTime, moved, entered, palette.<name>, sys.*, and game.* with game.shot, game.video, game.artAspect, game.raState, game.raEarned, game.raTotal, game.raPoints, game.raPointsEarned, game.raBadges, game.raBadge<n> and game.raBadge<n>Earned."
     },
     "value": {
       "description": "Any property value: a number, string or boolean (including the =expression and {template} string forms), an array (of colour stops, radii, ...), or an object.",
@@ -277,7 +285,7 @@
       "additionalProperties": true,
       "properties": {
         "type": {
-          "enum": ["rect", "text", "image", "group", "list"],
+          "enum": ["rect", "text", "image", "group", "list", "video"],
           "description": "The element's kind. Inferred from its other members when absent."
         },
         "id": { "type": "string", "description": "A name for the element (for the error messages)." },
@@ -301,7 +309,7 @@
           "items": { "$ref": "#/$defs/state" }
         },
         "smooth": { "$ref": "#/$defs/smooth" },
-        "onTap": { "$ref": "#/$defs/prop", "description": "A button the element acts as when tapped: \"a\", \"b\", \"left\", ..." },
+        "onTap": { "$ref": "#/$defs/prop", "description": "A button the element acts as when tapped: \"a\", \"b\", \"left\", ... (\"start\" opens Settings, \"select\" the search); or what the host does: \"open:<system id>\" (that system's page or shelf, as A on its home tile), \"settings\", \"search\", \"quick\"." },
         "tap": { "$ref": "#/$defs/prop", "description": "Alias of \"onTap\"." },
         "use": { "type": "string", "description": "Instantiate a component from \"components\"." },
         "with": {
@@ -363,7 +371,8 @@
         "lineHeight": { "$ref": "#/$defs/prop", "description": "The distance between lines." },
         "ellipsis": { "$ref": "#/$defs/prop", "description": "A line longer than w ends in ... (default on)." },
         "outline": { "$ref": "#/$defs/outline" },
-        "src": { "type": "string", "description": "An image's source: a hook (\"{game.art}\"), a file next to the theme's JSON, or a full path." },
+        "delay": { "$ref": "#/$defs/prop", "description": "A video's wait, in ms, before it plays a new src (default 700: not while the selection runs past). A video is silent, loops and covers its box; the hook \"videoShowing\" is 1 while its frames are up. One video plays at a time." },
+        "src": { "type": "string", "description": "An image's or a video's source: a hook (\"{game.art}\"), a file next to the theme's JSON, or a full path." },
         "fallback": { "type": "string", "description": "Another source to use when src is empty or doesn't load." },
         "fit": {
           "description": "How the picture fits its box.",
@@ -402,7 +411,7 @@
         "source": {
           "description": "A list's data.",
           "anyOf": [
-            { "enum": ["systems", "games", "hints", "range"] },
+            { "enum": ["systems", "games", "hints", "range", "tabs", "apps"], "description": "\"tabs\": the systems with a tab on the AYN Thor's tabs home (\"home\": \"tabs\"), in order; item.* is a system's fields. Empty elsewhere. \"apps\": the shelf's systems named in \"ids\", in that order, those not on the shelf left out (a dock's shortcuts); item.* is a system's fields, and a tap opens it as A on its home tile." },
             { "type": "string", "pattern": "^\\s*(=|\\{)", "description": "An =expression or {template} that yields one of the values above." }
           ]
         },
@@ -429,6 +438,7 @@
         "flow": { "$ref": "#/$defs/prop", "description": "true: each item is as wide (row) or high (column) as its own content (hint chips)." },
         "range": { "$ref": "#/$defs/prop", "description": "A free list draws this far from the selection (default 8)." },
         "count": { "$ref": "#/$defs/prop", "description": "The number of items of a \"range\" list." },
+        "ids": { "$ref": "#/$defs/prop", "description": "An \"apps\" list's systems: their ids, comma-separated, in order (default \"files,rocknixdsstore,bshare,pc,browser\")." },
         "selectedOnTop": { "$ref": "#/$defs/prop", "description": "true (default): the selected item is drawn last, over its neighbours." }
       }
     },
@@ -467,8 +477,8 @@
     },
     "buttonAction": {
       "type": "string",
-      "description": "prev, next, prev:5 (move N), first, last, open, back, fav, resume, prevSystem, nextSystem, or none. START (Settings) and SELECT (search) stay Banana's.",
-      "examples": ["prev", "next", "prev:5", "first", "last", "open", "back", "fav", "resume", "prevSystem", "nextSystem", "none"]
+      "description": "prev, next, prev:5 (move N), row- / row+ (a row up or down the focused list: its grid's columns, 1 for another list; row+:3 three rows), first, last, open, back, fav, resume, prevSystem, nextSystem, or none. START (Settings) and SELECT (search) stay Banana's.",
+      "examples": ["prev", "next", "prev:5", "row-", "row+", "row+:3", "first", "last", "open", "back", "fav", "resume", "prevSystem", "nextSystem", "none"]
     },
     "hintItem": {
       "description": "A hint button: [key, label] or { \"key\", \"label\" }.",
@@ -496,6 +506,10 @@
         "settleMs": { "type": "number", "description": "How long the menu keeps redrawing after a move or a view change, for the theme's animations." },
         "scrollMs": { "type": "number", "description": "The list scroll's easing time constant, in ms." },
         "fps": { "type": "number", "description": "The redraw rate for a theme that reads \"time\", 1..60." },
+        "idleMs": { "type": "number", "minimum": 0, "description": "E10, burn-in: the ms after the last input of any kind when a theme reading the hooks \"idle\" (ms since the input) or \"idle.progress\" (0..1 through the fade) gets a frame (default 20000)." },
+        "idleFadeMs": { "type": "number", "minimum": 0, "description": "The idle fade's length in ms after idleMs (default 2000): frames at fps through it, then none until an input." },
+        "idleDim": { "description": "The engine-drawn pages' (Settings, the quick menu) brightness when idle, over the same fade: one number for both screens or [top, bottom], 0..1 (default 1: never dimmed).", "oneOf": [ { "type": "number", "minimum": 0, "maximum": 1 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 1, "maxItems": 2 } ] },
+        "saverFps": { "type": "number", "description": "The screensaver's redraw rate (the saver screens reading \"saverTime\"), 1..60 (default 10)." },
         "wrap": { "type": "boolean", "description": "true: the buttons wrap the selection around the ends." },
         "extraHints": { "type": "boolean", "description": "true: Banana's own hints (SELECT Search, ...) are added to the theme's." },
         "cues": {

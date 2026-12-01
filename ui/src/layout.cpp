@@ -6,6 +6,7 @@
 #include "ra_browse.h"
 #include <unistd.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -55,7 +56,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "textScale", "idle", "idle.progress" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -74,7 +75,7 @@ namespace banana
 	}
 #define HOOK(name) (std::integral_constant<int, hookConst(name)>::value)
 	// sysField's names by number
-	static constexpr const char* const sysFieldNames[] = { "id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app", "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index", "resumeWhen", "recent1Art", "recent2Art" };
+	static constexpr const char* const sysFieldNames[] = { "id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app", "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index", "resumeWhen", "recent1Art", "recent2Art", "kind" };
 	static int sysFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof sysFieldNames / sizeof sysFieldNames[0]); i++) m.emplace(sysFieldNames[i], i); return m; }();
@@ -93,7 +94,7 @@ namespace banana
 	}
 #define SYSF(name) (std::integral_constant<int, sysFieldConst(name)>::value)
 	// gameField's names by number
-	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges" };
+	static constexpr const char* const gameFieldNames[] = { "title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon", "achA", "achievements", "achB", "achievementsTotal", "achLabel", "achProgress", "fav", "index", "system", "systemName", "systemId", "artAspect", "video", "shot", "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "desc", "logo", "logoAspect", "kind", "group", "dlProgress" };
 	static int gameFieldIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof gameFieldNames / sizeof gameFieldNames[0]); i++) m.emplace(gameFieldNames[i], i); return m; }();
@@ -186,6 +187,11 @@ namespace banana
 		std::map<std::string, std::vector<std::pair<std::string, std::string>>> hintSets;
 		bool extraHints = true;
 		double launchMs = 900, settleMs = 600, scrollMs = 70, fps = 30;
+		// E10, the idle policy (burn-in): idleMs after the last input (Menu::input) the theme gets a frame, then frames at
+		// fps for its idleFadeMs fade (the hooks "idle" and "idle.progress"), then none; the engine-drawn pages are dimmed
+		// to idleDim (top, bottom; 1: never) over the same fade. The screensaver draws at saverFps
+		double idleMs = 20000, idleFadeMs = 2000, saverFps = 10;
+		float idleDimK[2] = { 1, 1 };
 		std::vector<std::pair<std::string, double>> cues;
 		bool wrap = false, debug = false;
 		int serials = 0;
@@ -198,7 +204,7 @@ namespace banana
 		// data
 		std::vector<rnds::SysInfo> systems;
 		// the AYN Thor's tabs home (the theme's "home": "tabs", on a Thor only): no home view, the systems' tabs over the
-		// games (the "tabs" list source); tabSrc: the systems with a tab (games of their own, or Apps), in order
+		// games (the "tabs" list source); tabSrc: the systems with a tab (games of their own, or Apps and Home: E6), in order
 		bool tabs = false;
 		std::vector<int> tabSrc;
 		int tabOf(int sys) const { for (size_t i = 0; i < tabSrc.size(); i++) if (tabSrc[i] == sys) return (int)i; return -1; }
@@ -212,7 +218,34 @@ namespace banana
 		int launchGame = -1;
 		size_t cuesDone = 0;
 		mutable bool usedTime = false;	// the last frame read "time": it moves by itself
-		double lastFrame = 0;
+		mutable bool usedSaverStep = false;	// the last frame read "saverTime" with Motion Reduced: it steps (SAVER_STEP_MS)
+		static constexpr double SAVER_STEP_MS = 6000;
+		double lastFrame = 0;			// (clockNow()'s)
+		mutable bool usedIdle = false;	// the last frame read "idle" or "idle.progress"
+		double idleDrawn = -1;			// the idle time the last frame was drawn at
+		double inputAt = -1;			// the last input (Menu::input; else the first update), update()'s clock
+		double nowMono = 0;				// monoMs() at the last update
+		bool frozen = false;			// (freezeClock)
+		// now on update()'s clock: its last time and the time since (the main loop's is the same monotonic clock)
+		double clockNow() const { return frozen ? now : now + (monoMs() - nowMono); }
+		double idleFor(double t) const { return inputAt < 0 ? 0 : std::max(0.0, t - inputAt); }
+		// 0 until idleMs, then 0..1 through the fade
+		double idleProgress(double t) const
+		{
+			const double i = idleFor(t);
+			if (i < idleMs) return 0;
+			return idleFadeMs <= 0 || rnds::reducedMotion ? 1 : std::min(1.0, (i - idleMs) / idleFadeMs);
+		}
+		// the ms from t until the idle's next frame (-1: none before an input): at idleMs, then the fade's frames paced
+		// ms apart, the last one at its very end, then none. drawn: the idle time the last frame was drawn at
+		int idleWake(double t, double drawn, double paced) const
+		{
+			const double i = idleFor(t), end = idleMs + (rnds::reducedMotion ? 0 : idleFadeMs);	// (Reduced: a cut)
+			if (i < idleMs) return (int)std::ceil(idleMs - i);
+			if (drawn >= end) return -1;	// (the fade's end is on the screens)
+			if (i >= end) return 0;
+			return std::max(0, (int)std::ceil(std::min(paced, end - i)));
+		}
 
 		// per element state: eased values and lists' first visible rows
 		struct Smoothed { double v = 0, target = 0; bool set = false; double at = 0; };
@@ -477,6 +510,16 @@ namespace banana
 				settleMs = b->num("settleMs", settleMs);
 				scrollMs = b->num("scrollMs", scrollMs);
 				fps = std::max(1.0, std::min(60.0, b->num("fps", fps)));
+				idleMs = std::max(0.0, b->num("idleMs", idleMs));
+				idleFadeMs = std::max(0.0, b->num("idleFadeMs", idleFadeMs));
+				saverFps = std::max(1.0, std::min(60.0, b->num("saverFps", saverFps)));
+				// idleDim: one brightness for both screens, or [top, bottom]
+				if (const JVal* k = b->get("idleDim"))
+				{
+					if (k->isNum()) idleDimK[0] = idleDimK[1] = (float)k->n;
+					else if (k->isArr()) for (size_t j = 0; j < 2 && j < k->arr.size(); j++) if (k->arr[j]->isNum()) idleDimK[j] = (float)k->arr[j]->n;
+					for (float& v : idleDimK) v = std::max(0.0f, std::min(1.0f, v));
+				}
 				wrap = b->flag("wrap", wrap);
 				extraHints = b->flag("extraHints", extraHints);
 				if (const JVal* c = b->get("cues")) for (auto& e : c->obj) if (e.second->isNum()) cues.emplace_back(e.first, e.second->n);
@@ -532,7 +575,7 @@ namespace banana
 			tabSrc.clear();
 			if (tabs)
 				for (int i = 0; i < n; i++)
-					if (!systems[i].inApps && (systems[i].games > 0 || systems[i].id == "apps")) tabSrc.push_back(i);
+					if (!systems[i].inApps && (systems[i].games > 0 || systems[i].id == "apps" || systems[i].id == "home")) tabSrc.push_back(i);
 			if (m->mView != rnds::UI::HOME)
 			{
 				int g = m->src->gameCount();
@@ -542,6 +585,19 @@ namespace banana
 		}
 		int count() const { return m->mView == rnds::UI::HOME ? (int)systems.size() : (int)games.size(); }
 		int cursor() const { return m->mView == rnds::UI::HOME ? m->mSys : m->mGame; }
+		// (E8) the columns of the list the cursor is on, as last drawn, per view (0 home, 1 library): the "row-" / "row+"
+		// step. A grid's "columns", 1 for any other list; frameCols is the frame's while it is drawn (0: none drawn)
+		int listCols[2] = { 0, 0 }, frameCols = 0;
+		int rowCols() const { return std::max(1, listCols[m->mView == rnds::UI::HOME ? 0 : 1]); }
+		// how many items a button's action moves the cursor along a list ("next:4" 4, "row+" a row, "row+:3" three):
+		// what a drag a row's height takes (0: not a move down a list)
+		int stepOf(const std::string& act) const
+		{
+			const size_t colon = act.find(':');
+			const std::string a = act.substr(0, colon);
+			const int k = colon == std::string::npos ? 1 : std::max(1, atoi(act.c_str() + colon + 1));
+			return a == "next" ? k : a == "row+" ? k * rowCols() : 0;
+		}
 		std::string viewName() const { return m->mView == rnds::UI::HOME ? "home" : m->mView == rnds::UI::LIBRARY ? "library" : "launch"; }
 
 		bool sysField(const rnds::SysInfo& si, int index, const std::string& f, EV& out) const
@@ -568,6 +624,7 @@ namespace banana
 			else if (fId == SYSF("resumeWhen")) out = EV(si.resumeWhen);
 			else if (fId == SYSF("recent1Art")) out = EV(si.recentArt[0]);
 			else if (fId == SYSF("recent2Art")) out = EV(si.recentArt[1]);
+			else if (fId == SYSF("kind")) out = EV(std::string(si.app ? "app" : "system"));	// (E6)
 			else if (sysDataKeys.count(f))
 			{
 				// the theme's own words for a system ("systems": { "nds": { "short": "DS" } }): "" for one it doesn't name
@@ -668,6 +725,15 @@ namespace banana
 			}
 			else if (fId == GAMEF("video")) out = EV(g.video);
 			else if (fId == GAMEF("shot")) out = EV(g.shot);
+			// (E16) the scraped description (plain text, one line, at most 400 characters) and the game's logo; both
+			// read at the scan and kept with the game, so a move costs no lookup
+			else if (fId == GAMEF("desc")) out = EV(g.desc);
+			else if (fId == GAMEF("logo")) out = EV(g.logo);
+			else if (fId == GAMEF("logoAspect")) out = EV(imageAspect(g.logo));
+			// (E6) what the entry is ("game", "app": no game stats, "system": a tile that opens a shelf) and its row in the
+			// tabs home's Home ("continue", "recent", "favorites"; "" elsewhere)
+			else if (fId == GAMEF("kind")) out = EV(g.kind.empty() ? std::string("game") : g.kind);
+			else if (fId == GAMEF("group")) out = EV(g.group);
 			else if (fId == GAMEF("rom")) out = EV(g.rom);
 			else if (fId == GAMEF("romIcon")) out = EV(g.rom.empty() ? std::string() : "romicon:" + g.rom);
 			else if (fId == GAMEF("icon")) out = EV(g.icon);
@@ -676,6 +742,7 @@ namespace banana
 			else if (fId == GAMEF("achLabel")) out = EV(g.achLabel);
 			else if (fId == GAMEF("achProgress")) out = EV(g.achB > 0 ? (double)g.achA / g.achB : 0.0);
 			else if (fId == GAMEF("fav")) out = EV(g.fav ? 1.0 : 0.0);
+			else if (fId == GAMEF("dlProgress")) out = EV(dlProgress(g.path));
 			else if (fId == GAMEF("index")) out = EV((double)index);
 			else if (fId == GAMEF("system") || fId == GAMEF("systemName") || fId == GAMEF("systemId"))
 			{
@@ -695,7 +762,13 @@ namespace banana
 			std::string rest;
 			if (nId == HOOK("time")) { usedTime = true; out = EV(now - start); return true; }
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
+			// (Motion Reduced: the screensaver's time in steps of SAVER_STEP_MS, so what it draws moves in cuts, a frame a step)
+			if (nId == HOOK("saverTime") && rnds::reducedMotion) { usedSaverStep = saver; out = EV(saver ? std::floor((now - saverAt) / SAVER_STEP_MS) * SAVER_STEP_MS : 0.0); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
+			if (nId == HOOK("textScale")) { out = EV((double)rnds::textScale); return true; }	// (Settings > Text size: 1, or 1.15 at Large)
+			// E10: ms since the last input of any kind, and 0..1 through the idle fade (0 before behavior.idleMs)
+			if (nId == HOOK("idle")) { usedIdle = true; out = EV(idleFor(now)); return true; }
+			if (nId == HOOK("idle.progress")) { usedIdle = true; out = EV(idleProgress(now)); return true; }
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
@@ -739,7 +812,7 @@ namespace banana
 			if (nId == HOOK("systems.count") || nId == HOOK("systemCount")) { out = EV((double)systems.size()); return true; }
 			if (nId == HOOK("games.count") || nId == HOOK("gameCount")) { out = EV((double)games.size()); return true; }
 			if (nId == HOOK("launch.t")) { out = EV(launchAt < 0 ? 0.0 : now - launchAt); return true; }
-			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchMs))); return true; }
+			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : rnds::reducedMotion ? 1.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchMs))); return true; }
 			if (nId == HOOK("empty")) { out = EV(m->mView != rnds::UI::HOME && games.empty() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("empty.title")) { out = EV(m->src->emptyTitle()); return true; }
 			if (nId == HOOK("empty.hint")) { out = EV(m->src->emptyHint()); return true; }
@@ -814,7 +887,7 @@ namespace banana
 			auto sm = c.n->smooth.find(k.name);
 			if (sm == c.n->smooth.end() || sm->second <= 0) return target;
 			Smoothed& st = smoothed[*c.key + "." + std::string(k.name)];
-			if (!st.set) { st.set = true; st.v = target; st.target = target; st.at = now; return target; }
+			if (!st.set || rnds::reducedMotion) { st.set = true; st.v = target; st.target = target; st.at = now; return target; }	// (Motion Reduced: there at once)
 			st.target = target;
 			double dt = std::max(0.0, now - st.at);
 			st.at = now;
@@ -857,7 +930,7 @@ namespace banana
 			return r;
 		}
 
-		static bool readsTitle(const std::string& n) { return n == "game.title" || n == "item.title" || n == "sys.resumeTitle" || n == "item.resumeTitle"; }
+		static bool readsTitle(const std::string& n) { return n == "game.title" || n == "item.title" || n == "sys.resumeTitle" || n == "item.resumeTitle" || n == "game.desc" || n == "item.desc"; }
 		// text's own size (layout px): the widest line and the lines' height
 		struct TextLayout { std::vector<rnds::TextLine> lines; float w = 0, h = 0, lineH = 0, asc = 0; rnds::TextStyle st; };
 		TextLayout layoutText(const Ctx& c, float k, float boxW)
@@ -1081,12 +1154,74 @@ namespace banana
 					for (int x = xEnd; x < b.w; x++) memcpy(&b.px[((size_t)y * b.w + x) * 4], &b.px[((size_t)y * b.w + (b.w - 1 - x)) * 4], 4);
 				}
 			};
+			// (E18) a plain gradient over a square-cornered box with no border and no shadow (the backdrops' full-screen
+			// shades): each pixel is the gradient's colour as it is, so it is written straight, a row at a time. The
+			// general path below made the same pixels with the coverage and blending sums and cost 25-35 ms for each
+			// 1920x1080 one, on the UI thread, the frame a game with art first showed (the 75-120 ms hitch)
+			const bool plain = !stops.empty() && pad == 0 && !borderOn && rad[0] <= 0 && rad[1] <= 0 && rad[2] <= 0 && rad[3] <= 0;
+			// (each colour the gradient takes, worked out once: GRAD_STEPS along it, the same sums as gradient() below)
+			std::vector<uint32_t> lut;
+			const int GRAD_STEPS = 4096;
+			auto colourAt = [&](float tt)
+			{
+				size_t k = 0;
+				while (k + 1 < stops.size() && !(tt <= stops[k].first)) k++;
+				uint32_t fc = stops.front().second;
+				if (k > 0)
+				{
+					const float t0 = stops[k - 1].first, t1 = stops[k].first;
+					const float f = t1 > t0 ? std::min(1.0f, (tt - t0) / (t1 - t0)) : 1;
+					const uint32_t c0 = stops[k - 1].second, c1 = stops[k].second;
+					auto lp = [&](int sh) { return (uint32_t)roundHalfUp(((c0 >> sh) & 255) + ((float)((c1 >> sh) & 255) - ((c0 >> sh) & 255)) * f) << sh; };
+					fc = lp(24) | lp(16) | lp(8) | lp(0);
+				}
+				// (the general path's sums, premultiplied and back: the same bytes)
+				const float ca = ((fc >> 24) & 255) / 255.0f;
+				auto chan = [&](int sh) { const float r = ((fc >> sh) & 255) / 255.0f * ca; return (uint32_t)roundHalfUp(ca == 1.0f ? r * 255 : r / ca * 255); };
+				uint8_t o[4] = { 0, 0, 0, (uint8_t)roundHalfUp(ca * 255) };
+				if (ca > 0) { o[0] = (uint8_t)chan(16); o[1] = (uint8_t)chan(8); o[2] = (uint8_t)chan(0); }
+				uint32_t w;
+				memcpy(&w, o, 4);
+				return w;
+			};
+			if (plain)
+			{
+				lut.resize(GRAD_STEPS + 1);
+				for (int i = 0; i <= GRAD_STEPS; i++) lut[i] = colourAt((float)i / GRAD_STEPS);
+			}
+			auto plainRows = [&](int ya, int yb)
+			{
+				for (int y = ya; y < yb; y++)
+				{
+					uint8_t* row = &b.px[(size_t)y * b.w * 4];
+					// (a gradient across: every row as the first one)
+					if (y > ya && std::fabs(dy) < 1e-6f) { memcpy(row, row - (size_t)b.w * 4, (size_t)b.w * 4); continue; }
+					const float py = y + 0.5f - hh;
+					// (along a row the place on the gradient grows by the same step each pixel: counted in 16.16 fixed
+					// point, the LUT's index without a division or a rounding a pixel)
+					const double t0 = span > 0 ? (((0.5 - hw) * dx + py * dy) / span + 0.5) * GRAD_STEPS : 0;
+					const double st = span > 0 ? (double)dx / span * GRAD_STEPS : 0;
+					int64_t at = (int64_t)std::llround(t0 * 65536.0) + 32768;
+					const int64_t step = (int64_t)std::llround(st * 65536.0);
+					for (int x = 0; x < b.w; x++, at += step)
+					{
+						const int64_t li = at >> 16;
+						memcpy(row + (size_t)x * 4, &lut[li < 0 ? 0 : li > GRAD_STEPS ? GRAD_STEPS : (size_t)li], 4);
+					}
+				}
+			};
+			if (plain)
+			{
+				const int parts = (size_t)b.w * b.h >= 16384 ? std::min(16, std::max(1, b.h / 8)) : 1;
+				if (parts > 1) Pool::get().run(parts, [&](int i) { plainRows(b.h * i / parts, b.h * (i + 1) / parts); });
+				else plainRows(0, b.h);
+			}
 			// a big one's rows shared out among the cores, the mirrored half after
-			int yEnd = ySym ? (b.h + 1) / 2 : b.h;
+			int yEnd = plain ? 0 : ySym ? (b.h + 1) / 2 : b.h;
 			int parts = (size_t)b.w * yEnd >= 16384 ? std::min(16, std::max(1, yEnd / 8)) : 1;
 			if (parts > 1) Pool::get().run(parts, [&](int i) { rows(yEnd * i / parts, yEnd * (i + 1) / parts); });
-			else rows(0, yEnd);
-			for (int y = yEnd; y < b.h; y++) memcpy(&b.px[(size_t)y * b.w * 4], &b.px[(size_t)(b.h - 1 - y) * b.w * 4], (size_t)b.w * 4);
+			else if (yEnd > 0) rows(0, yEnd);
+			for (int y = plain ? b.h : yEnd; y < b.h; y++) memcpy(&b.px[(size_t)y * b.w * 4], &b.px[(size_t)(b.h - 1 - y) * b.w * 4], (size_t)b.w * 4);
 			if (shadowColor == 0xffffffffu && !(fill >> 24) && stops.empty() && !(border > 0 && borderColor >> 24))
 			{
 				// a white glow drawn in its colour: kept as coverage (one byte a pixel, blended as text is)
@@ -1174,6 +1309,21 @@ namespace banana
 				rnds::TexPtr t = shape(iw, ih, rad, 0, stops, angle, 0, 0, blur, spread, 0xffffffffu, pad);
 				if (t) m->be->draw(t, (std::round(dx) - pad) / dk, (std::round(dy) - pad) / dk, t->w / dk, t->h / dk, colorFrom(shc, f.opacity));
 				return;
+			}
+			// (E18) a plain gradient on a square-cornered box (no border, no shadow) that runs straight across or straight
+			// down (the backdrops' full-screen shades): every row (column) is the same, so it is made one pixel high (wide)
+			// and drawn stretched, which samples it as it is. A 1920x1080 shade was 8 MB made and uploaded on the UI
+			// thread the first frame a hero showed (three of them: the 60-70 ms frame); now 1920 pixels, made at once
+			if (!stops.empty() && !(border > 0 && bc >> 24) && !(shc >> 24) && rad[0] <= 0 && rad[1] <= 0 && rad[2] <= 0 && rad[3] <= 0 && iw > 1 && ih > 1)
+			{
+				const float a = std::fmod(std::fmod(angle, 180.0f) + 180.0f, 180.0f);
+				const bool across = std::fabs(a - 90) < 1e-3f, down = a < 1e-3f || a > 180 - 1e-3f;
+				if (across || down)
+				{
+					rnds::TexPtr t = shape(across ? iw : 1, across ? 1 : ih, rad, hasFill ? fill : 0, stops, angle, 0, 0, 0, 0, 0, pad);
+					if (t) m->be->draw(t, std::round(dx) / dk, std::round(dy) / dk, iw / dk, ih / dk, tint);
+					return;
+				}
 			}
 			rnds::TexPtr t = shape(iw, ih, rad, hasFill ? fill : 0, stops, angle, border, bc, blur, spread, shc, pad);
 			if (t) m->be->draw(t, (std::round(dx) - pad) / dk, (std::round(dy) - pad) / dk, t->w / dk, t->h / dk, tint);
@@ -1290,6 +1440,64 @@ namespace banana
 		std::string videoTexSrc;
 		bool videoDrawn = false, videoShowing = false;
 		mutable bool raWorking = false;	// a RetroAchievements answer is awaited (the menu looks again a few times a second)
+
+		// (E5) a PC game's download, for the hook game.dlProgress (item.dlProgress in a list): 0..1 while the steam tool
+		// downloads that .pc's game, -1 otherwise. The tool's one-line steam.progress ("<app id> <percent> <state> ...") is
+		// read at most once a second, each .pc's "steam = <app id>" once. While a frame drew a game with a download under
+		// way, nextWake looks at the file each second and draws again when it changed
+		mutable std::mutex dlMu;
+		mutable double dlReadAt = -1e9;
+		mutable std::string dlLine, dlId;
+		mutable double dlFrac = -1;
+		mutable std::unordered_map<std::string, std::string> pcIds;
+		mutable bool dlWatch = false;
+		static std::string dlFile() { const char* r = getenv("BANANA_RUN"); return std::string(r && *r ? r : "/run/banana") + "/steam.progress"; }
+		static std::string dlRead() { std::ifstream f(dlFile()); std::string l; std::getline(f, l); return l; }
+		double dlProgress(const std::string& path) const
+		{
+			if (path.size() < 4 || path.compare(path.size() - 3, 3, ".pc") != 0) return -1;
+			std::lock_guard<std::mutex> l(dlMu);
+			const double t = monoMs();
+			if (t - dlReadAt >= 1000)
+			{
+				dlReadAt = t;
+				dlLine = dlRead();
+				char id[32] = "", st[16] = "";
+				int pct = 0;
+				const bool on = sscanf(dlLine.c_str(), "%31s %d %15s", id, &pct, st) == 3 && !strcmp(st, "downloading");
+				dlId = on ? id : "";
+				dlFrac = std::max(0, std::min(100, pct)) / 100.0;
+			}
+			if (dlId.empty()) return -1;
+			dlWatch = true;
+			auto it = pcIds.find(path);
+			if (it == pcIds.end())
+			{
+				if (pcIds.size() > 4096) pcIds.clear();
+				std::string v;
+				std::ifstream f(path);
+				for (std::string ln; std::getline(f, ln);)
+				{
+					size_t a = ln.find_first_not_of(" \t");
+					if (a == std::string::npos || ln.compare(a, 5, "steam") != 0) continue;
+					size_t e = ln.find_first_not_of(" \t", a + 5);
+					if (e == std::string::npos || ln[e] != '=') continue;
+					v = ln.substr(e + 1);
+					v.erase(0, v.find_first_not_of(" \t"));
+					while (!v.empty() && (v.back() == ' ' || v.back() == '\r' || v.back() == '\t')) v.pop_back();
+				}
+				it = pcIds.emplace(path, v).first;
+			}
+			return !it->second.empty() && it->second == dlId ? dlFrac : -1;
+		}
+		// (nextWake's look: the file changed since the frame read it, the next frame reads it again)
+		bool dlChanged() const
+		{
+			std::lock_guard<std::mutex> l(dlMu);
+			if (dlRead() == dlLine) return false;
+			dlReadAt = -1e9;
+			return true;
+		}
 		void drawVideo(const Ctx& c, float x, float y, float w, float h, const Frame& f)
 		{
 			std::string src = imageSrc(c, K("src"));
@@ -1520,12 +1728,30 @@ namespace banana
 			std::string source = str(c, K("source"), "systems");
 			int n = 0, cur = -1;
 			std::vector<std::pair<std::string, std::string>> hl;
+			std::vector<int> appIdx;
 			if (source == "systems") { n = (int)systems.size(); cur = m->mSys; }
 			else if (source == "tabs") { n = (int)tabSrc.size(); cur = tabOf(m->mSys); }
 			else if (source == "games") { n = (int)games.size(); cur = m->mView == rnds::UI::HOME ? -1 : m->mGame; }
 			else if (source == "hints") { hl = hintsNow(); n = (int)hl.size(); }
 			else if (source == "range") n = intIn(num(c, K("count"), 0), 0, 4096);
-			else { err("list source \"" + source + "\": systems, tabs, games, hints or range"); return; }
+			else if (source == "apps")
+			{
+				// (E15) the apps on the shelf, in the order of "ids" (comma-separated system ids; those not on the shelf,
+				// not installed or hidden, left out): a dock's shortcuts. A tap opens one as A on its home tile does
+				std::string ids = str(c, K("ids"), "files,rocknixdsstore,bshare,pc,browser");
+				for (size_t a = 0; a <= ids.size(); )
+				{
+					size_t b = ids.find(',', a);
+					if (b == std::string::npos) b = ids.size();
+					std::string id = ids.substr(a, b - a);
+					while (!id.empty() && id.front() == ' ') id.erase(0, 1);
+					while (!id.empty() && id.back() == ' ') id.pop_back();
+					for (int i = 0; i < (int)systems.size(); i++) if (!id.empty() && systems[i].id == id) { appIdx.push_back(i); break; }
+					a = b + 1;
+				}
+				n = (int)appIdx.size();
+			}
+			else { err("list source \"" + source + "\": systems, tabs, games, apps, hints or range"); return; }
 			std::string dirn = str(c, K("direction"), "free");
 			float itemW = (float)num(c, K("itemW"), dirn == "column" ? w : 100), itemH = (float)num(c, K("itemH"), dirn == "row" ? h : 40);
 			float gap = (float)num(c, K("gap"), 0);
@@ -1535,6 +1761,8 @@ namespace banana
 			bool loop = flag(c, K("loop")) && n > 0;
 			// the list the cursor is on scrolls with its eased position; another one stands at its selection
 			bool active = (source == "systems" && m->mView == rnds::UI::HOME) || (source == "games" && m->mView != rnds::UI::HOME);
+			// (E8: "row-" / "row+" step by its columns; a grid's wins over another list of the same items)
+			if (active) frameCols = dirn == "grid" ? cols : frameCols > 0 ? frameCols : -1;
 			float pos0 = active ? scroll : (float)std::max(0, cur);
 			// the scroll along the list (items, or rows of a grid): "center" keeps the selection in the middle,
 			// "edge" scrolls only when it would leave the box, "none" doesn't
@@ -1554,7 +1782,7 @@ namespace banana
 				if (!st.set) { st.set = true; st.v = target; }
 				st.target = target;
 				st.at = now;
-				st.v += (st.target - st.v) * (1 - std::exp(-dt / std::max(1.0, scrollMs)));
+				st.v += (st.target - st.v) * (rnds::reducedMotion ? 1 : 1 - std::exp(-dt / std::max(1.0, scrollMs)));
 				if (std::fabs(st.v - st.target) < 0.002) st.v = st.target; else smoothMoving = true;
 				first = (float)st.v;
 			}
@@ -1600,6 +1828,7 @@ namespace banana
 				is.set("last", EV(i == n - 1 ? 1.0 : 0.0));
 				if (source == "hints") { is.set("item.key", EV(hl[i].first)); is.set("item.label", EV(hl[i].second)); }
 				else if (source == "tabs") { const rnds::SysInfo* si = &systems[tabSrc[i]]; int idx = tabSrc[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
+				else if (source == "apps") { const rnds::SysInfo* si = &systems[appIdx[i]]; int idx = appIdx[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
 				else if (source == "systems") { const rnds::SysInfo* si = &systems[i]; int idx = i; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
 				else if (source == "games") { const rnds::GameInfo* gi = &games[i]; int idx = i; is.resolve = [this, gi, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && gameField(*gi, idx, k.substr(5), o); }; }
 			};
@@ -1644,12 +1873,13 @@ namespace banana
 				if (source != "range" && hits.size() == before)
 				{
 					Ctx tc = ctx(tpl, &is, ik);
+					if (has(tc, K("visible")) && !flag(tc, K("visible"))) continue;	// (an item the theme hid: no target)
 					float nw, nh;
 					natural(tc, iw, ih, f.k, nw, nh);
 					Box tb = boxOf(tc, iw, ih, nw, nh);
 					float x0 = itf.x + tb.x * f.k, y0 = itf.y + tb.y * f.k;
 					hits.push_back(Hit{ f.screen, x0 * s0, y0 * s0, (x0 + tb.w * f.k) * s0, (y0 + tb.h * f.k) * s0, source, i,
-						source == "hints" ? "key:" + hl[i].first : "" });
+						source == "hints" ? "key:" + hl[i].first : source == "apps" ? "open:" + systems[appIdx[i]].id : "" });
 				}
 			}
 		}
@@ -1680,8 +1910,12 @@ namespace banana
 		{
 			hits.clear();
 			raWorking = false;
+			dlWatch = false;
 			usedTime = false;
+			usedSaverStep = false;
+			usedIdle = false;
 			smoothMoving = false;
+			frameCols = 0;
 			Scope root;
 			root.resolve = [this](const std::string& n, EV& out) { return hook(n, out); };
 			for (int screen = 0; screen < 2; screen++)
@@ -1721,7 +1955,9 @@ namespace banana
 				m->be->endScreen();
 			}
 			s = s0; dk = 1;
-			lastFrame = monoMs();
+			if (frameCols != 0 && !saver) listCols[m->mView == rnds::UI::HOME ? 0 : 1] = std::max(1, frameCols);
+			lastFrame = clockNow();
+			idleDrawn = idleFor(now);
 			videoAfterFrame();
 		}
 
@@ -2122,8 +2358,22 @@ namespace banana
 		};
 		int k = arg.empty() ? 1 : std::max(1, atoi(arg.c_str()));
 		if (act == "none") return false;
+		// (E15) a button mapped to what the host does: "open:files", "settings", "search", "quick"
+		if ((act == "open" && !arg.empty() && !isdigit((unsigned char)arg[0])) || act == "settings" || act == "search" || act == "quick")
+			return request(arg.empty() ? act : act + ":" + arg);
 		if (act == "prev") return move(c - k);
 		if (act == "next") return move(c + k);
+		if (act == "row-" || act == "row+")
+		{
+			// (E8) k rows up or down the list the cursor is on, in the same column: as many items as its columns (a grid's
+			// "columns", else 1). Past the first or last row: that row (a short last row: its last item); with
+			// behavior.wrap, round to the other end's row
+			if (n == 0) return false;
+			const int cols = d->rowCols(), rows = (n - 1) / cols + 1, r = c / cols;
+			int to = r + (act == "row+" ? k : -k);
+			to = d->wrap ? ((to % rows) + rows) % rows : std::min(std::max(0, to), rows - 1);
+			return move(std::min(n - 1, to * cols + c % cols));
+		}
 		if (act == "first") return move(0);
 		if (act == "last") return move(n - 1);
 		if (mView == rnds::UI::HOME)
@@ -2154,7 +2404,22 @@ namespace banana
 			return false;
 		}
 		if (act == "open" || act == "launch") { if (n == 0) return false; launch(c); return true; }
-		if (act == "back" && d->tabs) return false;	// (no home view to go back to)
+		if (act == "back" && d->tabs)
+		{
+			// (no home view to go back to) B is never a dead key on the tabs home (UX-MAP P-3): to this tab's first game,
+			// then to the first tab
+			if (n > 0 && c > 0) return move(0);
+			if (d->tabSrc.empty() || d->tabSrc[0] == mSys) return false;
+			const int to = d->tabSrc[0];
+			src->backToHome();
+			mSys = to;
+			src->selectSystem(to);
+			mGame = src->openLibrary(to);
+			d->rebuild();
+			d->scroll = (float)mGame;
+			d->enteredAt = d->now; d->moveDir = -1;
+			return true;
+		}
 		if (act == "back")
 		{
 			src->backToHome();
@@ -2192,6 +2457,31 @@ namespace banana
 		if (down) { mDown = true; downX = x; downY = y; downScreen = screen; return false; }
 		if (!mDown) return false;
 		mDown = false;
+		// a drag up or down over the list the cursor is on (E3): the cursor a row on for each row's height dragged (a
+		// grid's row: the theme's "down" step, next:4 in Peel), so the list scrolls with the finger. Sideways or short:
+		// a tap's, or nothing
+		if (screen == downScreen && std::fabs(y - downY) > 48 * d->s && std::fabs(y - downY) > std::fabs(x - downX))
+		{
+			const std::string src0 = mView == rnds::UI::HOME ? "systems" : "games";
+			float rowH = 0;
+			for (const Impl::Hit& h : d->hits)
+				if (h.screen == screen && h.source == src0 && h.x0 <= downX && downX < h.x1 && h.y0 <= downY && downY < h.y1) { rowH = h.y1 - h.y0; break; }
+			if (rowH <= 0) return false;	// (not on the list)
+			int step = 1;
+			auto& map = d->input[mView == rnds::UI::HOME ? "home" : "library"];
+			auto dn = map.find("down");
+			if (dn != map.end()) step = std::max(1, d->stepOf(dn->second));
+			const int rows = std::max(1, (int)std::lround(std::fabs(y - downY) / rowH));
+			const int n = d->count(), c = d->cursor();
+			if (n <= 0) return false;
+			const int to = std::min(n - 1, std::max(0, c + (y < downY ? 1 : -1) * rows * step));
+			if (to == c) return false;
+			if (mView == rnds::UI::HOME) { mSys = to; src->selectSystem(to); }
+			else { mGame = to; src->selectGame(to); }
+			d->moveDir = to > c ? 1 : -1;
+			d->movedAt = d->now;
+			return true;
+		}
 		if (screen != downScreen || std::fabs(x - downX) > 24 * d->s || std::fabs(y - downY) > 24 * d->s) return false;
 		// the topmost thing under the finger: the last drawn
 		for (auto it = d->hits.rbegin(); it != d->hits.rend(); ++it)
@@ -2208,6 +2498,9 @@ namespace banana
 					{ "l", rnds::UI::L }, { "r", rnds::UI::R }, { "left", rnds::UI::LEFT }, { "right", rnds::UI::RIGHT }, { "up", rnds::UI::UP }, { "down", rnds::UI::DOWN } };
 				auto b = btn.find(a);
 				if (b != btn.end()) return press(b->second);
+				// (E15) what the host does: a system's page or shelf, Settings, search, the quick menu (Start and Select's
+				// taps are the menu's Settings and search: they were dead taps before)
+				if (request(a == "start" ? "settings" : a == "select" ? "search" : act)) return true;
 				continue;
 			}
 			bool homeList = h.source == "systems" && mView == rnds::UI::HOME, gameList = h.source == "games" && mView == rnds::UI::LIBRARY;
@@ -2225,12 +2518,21 @@ namespace banana
 
 	bool LayoutMenu::touchMove(int, float, float) { return false; }
 
+	bool LayoutMenu::request(const std::string& act)
+	{
+		if (act == "settings" || act == "search" || act == "quick") { mRequest = act; return true; }
+		if (act.compare(0, 5, "open:") == 0 && act.size() > 5) { mRequest = act; return true; }
+		return false;
+	}
+
 	void LayoutMenu::update(double t)
 	{
 		double dt = d->last > 0 ? std::max(0.0, t - d->last) : 16;	// (a long gap: nothing moved meanwhile, it arrives)
 		d->last = t;
 		d->now = t;
+		d->nowMono = monoMs();
 		if (d->start < 0) d->start = t;
+		if (d->inputAt < 0) d->inputAt = t;	// (untouched since it started)
 		d->take();
 		d->clock = src->clockText();
 		d->date = src->dateText();
@@ -2247,7 +2549,7 @@ namespace banana
 			d->monthDay = ok ? lt.tm_mday : 0;
 		}
 		float to = (float)d->cursor();
-		float k = 1 - (float)std::exp(-dt / std::max(1.0, d->scrollMs));
+		float k = rnds::reducedMotion ? 1 : 1 - (float)std::exp(-dt / std::max(1.0, d->scrollMs));	// (Motion Reduced: the list there at once)
 		d->scroll += (to - d->scroll) * k;
 		if (std::fabs(to - d->scroll) < 0.002f) d->scroll = to;
 		if (d->launchAt >= 0)
@@ -2285,12 +2587,49 @@ namespace banana
 			std::lock_guard<std::mutex> l(jm);
 			if (!d->done.empty()) return 0;
 		}
-		int vw = d->videoWake();
+		int w = d->videoWake();
 		if (ra::changed()) return 0;
-		if (d->raWorking) vw = vw >= 0 ? std::min(vw, 250) : 250;
-		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
-		return vw;
+		auto sooner = [&w](int v) { if (v >= 0 && (w < 0 || v < w)) w = v; };
+		if (d->raWorking) sooner(250);
+		// (the screensaver at its own rate, behavior.saverFps: PERF-01)
+		const double t = d->clockNow(), paced = d->lastFrame + 1000.0 / (d->saver ? d->saverFps : d->fps) - t;
+		if (d->dlWatch) { if (d->dlChanged()) return 0; sooner(1000); }	// (a download's bar, E5)
+		if (d->usedTime) sooner(std::max(0, (int)paced));
+		// E10: a frame when the idle time comes, the fade's frames, then nothing
+		if (d->usedIdle && !d->saver) sooner(d->idleWake(t, d->idleDrawn, paced));
+		if (d->usedSaverStep)
+		{
+			// (E11: Motion Reduced: the screensaver's next step)
+			const double since = d->now - d->saverAt;
+			sooner(std::max(1, (int)std::ceil(Impl::SAVER_STEP_MS - std::fmod(std::max(0.0, since), Impl::SAVER_STEP_MS))));
+		}
+		return w;
 	}
+
+	bool LayoutMenu::input(double t)
+	{
+		const bool was = (d->usedIdle || idleDim(0, t) < 1 || idleDim(1, t) < 1) && d->idleFor(t) >= d->idleMs;
+		d->inputAt = t;
+		return was;
+	}
+	double LayoutMenu::idleFor(double t) const { return d->idleFor(t); }
+	float LayoutMenu::idleDim(int screen, double t) const
+	{
+		const float k = d->idleDimK[screen & 1];
+		return k >= 1 ? 1.0f : 1.0f - (1.0f - k) * (float)d->idleProgress(t);
+	}
+	int LayoutMenu::idleDimWake(double t) const
+	{
+		if (d->idleDimK[0] >= 1 && d->idleDimK[1] >= 1) return -1;
+		const double i = d->idleFor(t), end = d->idleMs + d->idleFadeMs;
+		if (i < d->idleMs) return (int)std::ceil(d->idleMs - i);
+		if (i >= end) return -1;
+		// the fade's frames on a grid of 1000 / fps ms from idleMs, the last at its end: the same times whatever else
+		// wakes the host's loop meanwhile (it keeps no frame time of the engine's pages here)
+		const double step = 1000.0 / d->fps, next = std::min(end, d->idleMs + (std::floor((i - d->idleMs) / step) + 1) * step);
+		return std::max(1, (int)std::ceil(next - i));
+	}
+	void LayoutMenu::freezeClock(bool on) { d->frozen = on; }
 
 	bool LayoutMenu::workOnce() { return d->work(); }
 }

@@ -83,6 +83,12 @@ need() {
     [ -x "$DD" ]
 }
 
+# the bytes of the files in a folder (a game's size on the card)
+bytes() {
+    python3 -c 'import os, sys
+print(sum(os.lstat(os.path.join(d, f)).st_size for d, _, fs in os.walk(sys.argv[1]) for f in fs))' "$1" 2>/dev/null || echo 0
+}
+
 # the downloader's token store: "<account><tab><token>" lines. The file is a raw-deflated protocol-buffers message
 # whose field 4 is the accounts' tokens (DepotDownloader's AccountSettingsStore.LoginTokens: an entry per account,
 # its name in field 1 and its token in field 2); a store that doesn't read that way gives its longest token alone.
@@ -325,34 +331,60 @@ for g in sorted(r.get("games", []), key=lambda g: g.get("name", "").lower()):
 install)
     F=$2
     id=$(val steam "$F")
-    [ -n "$id" ] || die "not a Steam game's entry: $F"
-    U=$(acc steam_user)
-    [ -n "$U" ] || die "not logged in to Steam (Settings has the login)"
-    need || die "the downloader couldn't be fetched (no internet?)"
-    stem=$(basename "$F" .pc)
-    dir=$ROMS/$stem
-    mkdir -p "$dir" || die "the card can't be written"
-    say "downloading $stem (app $id) to $dir"
-    # (four files at once: the card's writing is the limit, not the network)
-    # how far it is, for the menu's PC games page: "<app id> <percent> <downloading | done | failed ... | stopped>"
+    # (a number: it goes into file names and pkill's pattern)
+    case $id in ''|*[!0-9]*) die "not a Steam game's entry: $F" ;; esac
+    # one download at a time: two downloaders with the same login wrote the same progress line, and the first could
+    # no longer be stopped. A second one leaves the running one's progress alone (the lock's descriptor isn't given
+    # to the downloader: 7>&-)
+    mkdir -p "$RUN"; exec 7>"$RUN/steam-install.lock"
+    flock -n 7 || die "another download is under way"
+    # who is downloading, for the menu (a download still "downloading" with no install running for it has ended
+    # without a word: the menu says it failed) and for "stop" (a fetch of the downloader stopped too)
+    echo "$$ $id" > "$RUN/steam.install.pid"; trap 'rm -f "$RUN/steam.install.pid"' EXIT
+    # how far it is, for the menu's PC games page: "<app id> <percent> <downloading | done | failed ... | stopped>",
+    # a download's line with its bytes once they are known: "<app id> <percent> downloading <done> <total>".
+    # Written from the start: the menu writes "<id> 0 downloading" itself before this runs, and an end before the
+    # download (no login, no internet for the downloader, a card that can't be written) left it there for good
     PROG=$RUN/steam.progress
     mkdir -p "$RUN"; prog() { echo "$id $*" > "$PROG.new" && mv "$PROG.new" "$PROG"; }
+    fail() { prog 0 failed "$1"; die "$2"; }
     # how it ended: the downloader's exit status and its last line (the loop below is the pipe's other end, and
-    # knows neither afterwards), and "stop"'s flag (not the progress file: a line still in the pipe writes over it)
+    # knows neither afterwards), and "stop"'s flag (not the progress file: a line still in the pipe writes over it).
+    # The flags cleared before anything slow: a Stop while the downloader is fetched counts
     END=$RUN/steam.end.$id
     STOP=$RUN/steam.stop.$id
     rm -f "$END.rc" "$END.all" "$STOP"
     prog 0 downloading
-    { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 2>&1
+    U=$(acc steam_user)
+    [ -n "$U" ] || fail "not logged in" "not logged in to Steam (Settings has the login)"
+    # (the fetch without the lock: a stopped one leaves nothing behind that holds it)
+    early() { rm -f "$STOP"; prog 0 stopped; die "stopped before it began"; }
+    need 7>&- || { [ -e "$STOP" ] && early; fail "no internet" "the downloader couldn't be fetched (no internet?)"; }
+    [ -e "$STOP" ] && early
+    stem=$(basename "$F" .pc)
+    dir=$ROMS/$stem
+    mkdir -p "$dir" || fail "the card can't be written" "the card can't be written"
+    say "downloading $stem (app $id) to $dir"
+    # (four files at once: the card's writing is the limit, not the network)
+    { "$DD" -app "$id" -os windows -osarch 64 -username "$U" -remember-password -dir "$dir" -max-downloads 4 < /dev/null 7>&- 2>&1
       echo $? > "$END.rc"; } |
+        { fresh=1; total=0
         while IFS= read -r line; do
             printf '%s\n' "$line" >> "$LOG"
             case $line in
-            *[0-9].[0-9][0-9]%\ *) p=${line%%.*}; p=${p##* }; prog "${p:-0}" downloading ;;	# (" 42.17% <file>")
+            Pre-allocating\ *) fresh=1 ;;
+            *[0-9].[0-9][0-9]%\ *)
+                # (" 42.17% <file>": in hundredths, without the zeros before it, or sh reads it in octal)
+                c=${line%%%*}; c=${c##* }; c=${c%.*}${c#*.}; c=${c#"${c%%[!0]*}"}; c=${c:-0}
+                # the bytes: the game's size is its folder's once the downloader has made its files at their full
+                # size (a depot's are all made before any is fetched), and done is the downloader's share of it
+                [ $fresh = 1 ] && { total=$(bytes "$dir"); fresh=0; }
+                if [ "${total:-0}" -gt 0 ]; then prog $((c / 100)) downloading $((total * c / 10000)) "$total"
+                else prog $((c / 100)) downloading; fi ;;
             Total\ downloaded:*) : > "$END.all" ;;
             esac
             case $line in Got\ *|Using\ *|Pre-allocating\ *|Validating\ *) ;; *) printf '%s\n' "$line" ;; esac
-        done
+        done; }
     rc=$(cat "$END.rc" 2>/dev/null); [ -f "$END.all" ] && all=1 || all=0
     p=$(cut -d' ' -f2 "$PROG" 2>/dev/null)
     rm -f "$END.rc" "$END.all"
@@ -385,6 +417,9 @@ stop)
     mkdir -p "$RUN"; : > "$RUN/steam.stop.$2"
     echo "$2 0 stopped" > "$RUN/steam.progress"
     pkill -f -- "-app $2 -os windows" 2>/dev/null
+    # (an install still fetching the downloader: that fetch stopped too, and install sees the flag and stops)
+    { read -r ipid iid < "$RUN/steam.install.pid"; } 2>/dev/null && [ "$iid" = "$2" ] && pkill -P "$ipid" curl 2>/dev/null
+    :
     ;;
 art)
     mkdir -p "$ROMS/media/box" 2>/dev/null || exit 0

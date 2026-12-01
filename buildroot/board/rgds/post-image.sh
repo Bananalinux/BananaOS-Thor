@@ -24,14 +24,16 @@ if [ $BOARD = universal ]; then
 else
     sed "s/@DTB@/$DTBS/g" "$HERE/extlinux.conf.in" > extlinux.conf
 fi
-FILES=; for d in $DTBS; do FILES="$FILES\t\tfile a/$d.dtb { image = \"$d.dtb\" }\n"; done
+VERSION=$(cat "$HERE/../../../VERSION")
+# (a/VERSION: the slot's version beside its kernel, as update apply writes it for the other slot: banana-slot's status)
+echo "$VERSION" > slot-VERSION
+FILES="\t\tfile a/VERSION { image = \"slot-VERSION\" }\n"; for d in $DTBS; do FILES="$FILES\t\tfile a/$d.dtb { image = \"$d.dtb\" }\n"; done
 sed -e "s|^.*@DTBFILES@.*$|$FILES|" -e "s/@BOARD@/$BOARD/g" "$HERE/genimage.cfg.in" > genimage.cfg
 rm -rf "$BUILD_DIR/genimage.tmp"
 genimage --rootpath "$TARGET_DIR" --tmppath "$BUILD_DIR/genimage.tmp" --inputpath "$BINARIES_DIR" \
     --outputpath "$BINARIES_DIR" --config genimage.cfg
 gzip -kf9 "banana-$BOARD.img"
 # the same system as an update package (Settings > System > Update reads it from banana/updates/ on the card)
-VERSION=$(cat "$HERE/../../../VERSION")
 U=banana-$BOARD-$VERSION.update
 rm -rf "$U"; mkdir "$U"
 cp Image.lz4 "$U/Image"; cp rootfs.squashfs "$U/"; for d in $DTBS; do cp "$d.dtb" "$U/"; done

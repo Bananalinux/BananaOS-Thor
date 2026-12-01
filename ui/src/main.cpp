@@ -404,6 +404,36 @@ static bool openPage(Settings& st, const std::string& page)
 	return false;
 }
 
+// what a theme's tap or button asked of the host (Menu::takeRequest, E15: the dock's app shortcuts), done: "open:<id>"
+// as A on that system's home tile (its own page: Files, Bshare, PC games; else its shelf), "settings", "search" (the
+// keyboard, as SELECT), "quick" (the quick menu). What was done, for the log ("" nothing asked). variant: the theme, for
+// Settings' look ("" as it is)
+template <class U> static std::string uiRequest(U& ui, Settings& st, Host& lib, const std::string& variant)
+{
+	const std::string rq = ui.takeRequest();
+	if (rq.empty()) return "";
+	ui.touchCancel();
+	if (!variant.empty()) st.setVariant(variant);
+	if (rq == "settings") { st.open(); return "settings open"; }
+	if (rq == "search") { st.openSearch(lib.searchQuery()); return "search open"; }
+	if (rq == "quick") return openPage(st, "quick") ? "quick open" : "quick: none";
+	if (rq.compare(0, 5, "open:") == 0)
+	{
+		const std::string id = rq.substr(5);
+		for (int i = 0; i < lib.systemCount(); i++)
+		{
+			if (lib.shelf(i).def.id != id) continue;
+			const std::string pg = internalPage(lib.shelf(i).def);
+			if (!pg.empty() && openPage(st, pg)) return pg + " open";
+			ui.setHome(i);
+			ui.press(rnds::UI::A);
+			return id + " opened";
+		}
+		return id + ": not on the shelf";
+	}
+	return rq + ": not a request";
+}
+
 // a favourite starred or unstarred: once the shelf shows, the Favorites collection and the favourite systems are put
 // right, and the cursor stays on the system it was on
 template <class U> static bool rearrange(Host& lib, U& ui)
@@ -604,6 +634,83 @@ struct BshareNotice
 // shows, as Bshare's news is (the banner at the top, 4 s, any press hides it). The runner says so in
 // /run/banana/fetch.finished, which the launch watch hears; the finished jobs not seen yet are counted (the first look
 // only notes the ones there already: a job finished before the menu started isn't news)
+// what the system has to tell the user once, as a banner over the top screen: an update that didn't start and was rolled
+// back (banana-slot's banana/updates/.rolled-back: "<new version> <new slot> <old version> <old slot>"), a PC game that ran
+// out of memory or was short of it (pc-memory's /run/banana/pc-memory.state: "oom <game> <MB used at the peak>" or
+// "pressure <game> <MB available> <full avg10>"). Each file is read and removed: said once. Looked at every 5 s at most
+struct SystemNotice
+{
+	std::string title, body;
+	int sign = 3;
+	uint32_t accent = 0xffb020;
+	double until = 0, lookedAt = -1e9;
+	bool showing(double now) const { return until > now; }
+	bool hide(double now) { bool was = showing(now); until = 0; return was; }
+	static bool readLine(const std::string& path, std::string& line)
+	{
+		std::ifstream f(path);
+		return f && std::getline(f, line) && !line.empty();
+	}
+	// true when there is something new to say (now showing)
+	bool check(const std::string& data, const std::string& run, double now, bool force = false)
+	{
+		if (!force && now - lookedAt < 5000) return false;
+		lookedAt = now;
+		std::string line;
+		const std::string rb = data + "/updates/.rolled-back";
+		if (readLine(rb, line))
+		{
+			std::istringstream ls(line);
+			std::string nv, ns, ov, os;
+			ls >> nv >> ns >> ov >> os;
+			// (said once; kept as the last one for Settings > System > Update's line, which names it until a newer one)
+			if (rename(rb.c_str(), (data + "/updates/last-rollback").c_str()) != 0) unlink(rb.c_str());
+			if (!nv.empty() && !ov.empty())
+			{
+				char b[256];
+				title = "The update didn't start";
+				snprintf(b, sizeof b, "Banana %s didn't start, so the handheld went back to %s.", nv.c_str(), ov.c_str());
+				body = b;
+				sign = 3; accent = 0xffb020; until = now + 10000;
+				return true;
+			}
+		}
+		const std::string pm = run + "/pc-memory.state";
+		if (readLine(pm, line))
+		{
+			unlink(pm.c_str());
+			// (the game's name may have spaces: the first word is the kind, the last one or two are numbers)
+			std::istringstream ls(line);
+			std::vector<std::string> w;
+			for (std::string x; ls >> x; ) w.push_back(x);
+			const bool oom = !w.empty() && w[0] == "oom" && w.size() >= 3, pressure = !w.empty() && w[0] == "pressure" && w.size() >= 4;
+			if (!oom && !pressure) return false;
+			std::string game;
+			for (size_t i = 1; i + (oom ? 1 : 2) < w.size(); i++) game += (game.empty() ? "" : " ") + w[i];
+			char b[256];
+			if (oom)
+			{
+				const double gb = atof(w.back().c_str()) / 1024;
+				snprintf(b, sizeof b, "%s ran out of memory", game.c_str());
+				title = b;
+				snprintf(b, sizeof b, "It used about %.1f GB, all the handheld had, and was stopped.", gb);
+				body = b;
+				sign = 2; accent = 0xff6b6b;
+			}
+			else
+			{
+				snprintf(b, sizeof b, "%s was short of memory", game.c_str());
+				title = b;
+				body = "It slowed down while the memory ran out. A lighter preset in its sheet can help.";
+				sign = 3; accent = 0xffb020;
+			}
+			until = now + 10000;
+			return true;
+		}
+		return false;
+	}
+};
+
 struct FetchNotice
 {
 	std::string title, body;
@@ -953,6 +1060,16 @@ static std::vector<int> homeKeyCodes()
 
 static bool fadeTransitions(SoftBackend& be) { return be.staged(0) || be.staged(1) || rnds::themeFiles.transitions == "fade"; }
 
+// Settings > Display & sound > Motion and Text size (E11) for the whole engine: Reduced makes every fade, the iris, the
+// quick menu's slide, the arrival and the screensaver's movement cuts (and the layout hook "motion" 0); Large the
+// engine's text x1.15 (the layout hook "textScale"). Returns whether the motion is full (the source's topMotion)
+static bool applyMotionText(std::map<std::string, std::string>& settings)
+{
+	rnds::reducedMotion = settings["motion"] == "reduced";
+	rnds::textScale = settings["text_size"] == "large" ? rnds::TEXT_LARGE : 1;
+	return !rnds::reducedMotion;
+}
+
 static void grabScreens(SoftBackend& be, std::vector<uint32_t>* pic)
 {
 	for (int sc = 0; sc < 2; sc++) pic[sc].assign(be.pixels(sc), be.pixels(sc) + (size_t)be.screenWidth(sc) * be.screenHeight(sc));
@@ -1159,7 +1276,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		: new RndsMenu(&lib, &be, o.assets, o.h / 480.0f, variant));
 	Menu& ui = *uiPtr;
 	// (the Thor's tabs home: the library's Apps collection with it)
-	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); }
+	if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) { lib.setTabsHome(lm->tabsHome()); ui.dataChanged(); lm->freezeClock(true); }
 	banana::ra::configure(o.data);	// (RetroAchievements while browsing: with the account's web key)
 	logf("menu: tabs home %s", lib.tabsHome() ? "on" : "off");
 	double now = 100000;
@@ -1179,6 +1296,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	Settings::useSystemsList(o.systems);
 	Settings settings(&be, o.assets, o.data, o.h / 480.0f, variant);
 	settings.chrome = [&ui](int sc) { if (auto* lm = dynamic_cast<LayoutMenu*>(&ui)) lm->renderChrome("settings", sc); };
+	// (Settings drawn as the main loop draws it: dimmed for the theme when untouched, E10)
+	auto settingsRender = [&] { for (int s = 0; s < 2; s++) be.dim[s] = ui.idleDim(s, now); settings.render(); be.dim[0] = be.dim[1] = 1; };
 	settings.thumbArgs = "--assets " + shellQuote(o.assets) + " --splash " + shellQuote(o.splash) + " --banana " + shellQuote(o.banana) +
 		" --systems " + shellQuote(o.systems) + " --roms " + shellQuote(o.roms);
 	settings.setSystems(shelfSystems(lib));
@@ -1191,13 +1310,16 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 	LowBattery low;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, now);	// (the jobs finished before: not news)
+	SystemNotice sysNotice;
 	int looking = 0;	// "looking 1|2|0": the games-being-read pop-up as the device shows it (a change waiting, the second card)
 	be.overlay = [&](int screen)
 	{
 		if (screen == 0 && low.showing(now)) settings.notice(low.title, low.body, low.percent);
 		else if (screen == 0 && fetchNotice.showing(now)) settings.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (screen == 0 && sysNotice.showing(now)) settings.banner(sysNotice.title, sysNotice.body, sysNotice.sign, sysNotice.accent);
 		else if (screen == 0 && looking) settings.popup(looking == 2 ? "Reading the second SD card" : "Looking for games",
 			looking == 2 ? "Its games join the list in a moment" : "The game list is updated in a moment");
+		else if (screen == 0) settings.drawToast(now);	// (Settings' toasts, as the device draws them: E9)
 	};
 	while (std::getline(ss, cmd, ';'))
 	{
@@ -1248,6 +1370,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		// after this command tells its outcome
 		else if (op == "filesdone") { for (int i = 0; i < 3000 && settings.filesWorking(); i++) usleep(10000); }
 		// fetchdone: banana-fetch's runner said a job finished (fetch.finished), as the device's loop hears of it
+		else if (op == "sysnotice") { if (sysNotice.check(o.data, settings.runPath(), now, true)) logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str()); else logf("notice: none"); }	// sysnotice: a rollback's or a PC game's memory, as the menu shows it
 		else if (op == "fetchdone") { if (fetchNotice.check(o.data, now)) { logf("notice: %s: %s", fetchNotice.title.c_str(), fetchNotice.body.c_str()); settings.offerSd2Roms(); } }
 		else if (op == "online") { cs >> lib.testOnline; be.invalidate(); }	// online <0|1>: Wi-Fi connected or not, from now on
 		else if (op == "battery")
@@ -1267,6 +1390,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			rnds::UI::Button btn;
 			auto it = keys.find(b);
 			if (it == keys.end()) { logf("unknown button %s", b.c_str()); return 2; }
+			if (ui.input(now)) logf("press %s: the idle dim lifted", b.c_str());	// (E10: any input, whatever it does)
 			if (low.hide(now)) logf("press %s: notice hidden", b.c_str());
 			if (!settings.isOpen() && it->second == Key::SELECT) { settings.openSearch(lib.searchQuery()); logf("press select: search open"); continue; }
 			if (!settings.isOpen() && it->second == Key::X && ui.view() == rnds::UI::LIBRARY && ui.gameIndex() >= 0)
@@ -1316,6 +1440,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			}
 			if (!uiButton(it->second, btn)) { logf("unknown button %s", b.c_str()); return 2; }
 			bool used = ui.press(btn);
+			const std::string rq = uiRequest(ui, settings, lib, "");
+			if (!rq.empty()) logf("press %s: %s", b.c_str(), rq.c_str());
 			recordView(ui, lib);
 			logf("press %s: %s, view %d sys %d game %d", b.c_str(), used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
 		}
@@ -1327,6 +1453,18 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "pcstate") logf("pcstate: %s", settings.pcState().c_str());
 		else if (op == "quickstate") logf("quickstate: %s", settings.quickState().c_str());
 		else if (op == "rowstate") logf("rowstate: %s", settings.rowState().c_str());	// rowstate: Settings' selected row
+		else if (op == "toaststate") { settings.update(now); logf("toaststate: %s", settings.sayState().c_str()); }	// the toast up (E9)
+		else if (op == "say")
+		{
+			// say <good|warning|critical> <line>[|<details>]: a toast, as an event in Settings shows one (E9)
+			std::string tone, rest;
+			cs >> tone;
+			std::getline(cs >> std::ws, rest);
+			const size_t bar = rest.find('|');
+			settings.update(now);
+			settings.say(tone == "critical" ? Settings::TONE_CRITICAL : tone == "warning" ? Settings::TONE_WARNING : Settings::TONE_GOOD,
+				rest.substr(0, bar), bar == std::string::npos ? "" : rest.substr(bar + 1));
+		}
 		else if (op == "paused") { std::getline(cs >> std::ws, rnds::pausedGame); be.invalidate(); }	// paused [title]: a game behind the menu
 		else if (op == "section") { std::string sec; std::getline(cs >> std::ws, sec); if (!settings.isOpen()) settings.open(); settings.openSection(sec); logf("section %s open", sec.c_str()); }	// section <name>: a settings page
 		else if (op == "setupstate") { settings.update(now); logf("setupstate: %s", settings.setupState().c_str()); }
@@ -1415,8 +1553,61 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "frame")
 		{
 			// frame: the screens drawn once, as the device draws them after a press (no picture: many in a row are cheap)
-			if (settings.isOpen()) { settings.update(now); settings.update(now); settings.render(); }
+			if (settings.isOpen()) { settings.update(now); settings.update(now); settingsRender(); }
 			else { settle(); ui.render(); }
+		}
+		// wakein: the ms until the next frame the main loop would draw untouched (-1: none), as it works it out
+		else if (op == "wakein")
+		{
+			int w = settings.isOpen() ? (settings.animating() ? 0 : settings.nextWake(now)) : (ui.animating() ? 0 : ui.nextWake());
+			const int dw = settings.isOpen() ? ui.idleDimWake(now) : -1;
+			if (dw >= 0 && (w < 0 || dw < w)) w = dw;
+			logf("wakein %d", w);
+		}
+		// idlebench MS: MS ms untouched, as the main loop paces it: a frame only when the menu (or Settings, its idle dim)
+		// asks for one, none in between (the minute's redraw aside). Logs the frames by time from the start, in runs
+		// (frames under 100 ms apart), and the idle time of the first
+		else if (op == "idlebench")
+		{
+			double ms = 0; cs >> ms;
+			const double t0 = now, end = now + ms;
+			auto* lm = dynamic_cast<LayoutMenu*>(&ui);
+			int frames = 0, changed = 0;
+			double firstIdle = -1, runAt = -1, runLast = -1;
+			int runN = 0;
+			std::string runs;
+			// (the screens as they are first, not counted: what the last command left)
+			if (settings.isOpen()) { settings.update(now); settingsRender(); }
+			else { settle(); ui.render(); }
+			auto flush = [&] { if (runN) { char b[64]; snprintf(b, sizeof b, "%s%.0f-%.0f ms (%d)", runs.empty() ? "" : ", ", runAt - t0, runLast - t0, runN); runs += b; } runN = 0; };
+			for (int guard = 0; guard < 100000; guard++)
+			{
+				int w;
+				if (settings.isOpen())
+				{
+					settings.update(now);
+					w = settings.animating() ? 0 : settings.nextWake(now);
+					const int dw = ui.idleDimWake(now);
+					if (dw >= 0 && (w < 0 || dw < w)) w = dw;
+				}
+				else { ui.update(now); ui.finishWork(); w = ui.animating() ? 0 : ui.nextWake(); }
+				if (w < 0) break;
+				const double at = now + (w > 0 ? w : 1000.0 / 60);	// (a frame due now: the next refresh)
+				if (at > end) break;
+				now = at;
+				const int skipped = be.skipped;
+				if (settings.isOpen()) { settings.update(now); settingsRender(); }
+				else { ui.update(now); ui.render(); }
+				frames++;
+				changed += 2 - (be.skipped - skipped);
+				if (firstIdle < 0 && lm) firstIdle = lm->idleFor(now);
+				if (runN && now - runLast >= 100) flush();
+				if (!runN) runAt = now;
+				runLast = now; runN++;
+			}
+			flush();
+			now = end;
+			logf("idlebench: %d frames in %.0f ms untouched (%d screens changed), the first at idle %.0f ms: %s", frames, ms, changed, firstIdle, runs.empty() ? "none" : runs.c_str());
 		}
 		else if (op == "mem")
 		{
@@ -1440,8 +1631,12 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			int scr = 1; float x = 0, y = 0;
 			cs >> scr >> x >> y;
 			float k = o.h / 480.0f;
+			ui.input(now);	// (E10)
 			if (settings.isOpen() && scr == 1)
 			{
+				// (the frame the finger sees drawn first, as the device has it after every event: its chips are the
+				// touch targets, Settings::hitChip)
+				settings.update(now); settings.render();
 				settings.touch(x * k, y * k, true);
 				logf("touch %.0f %.0f: settings result %d", x, y, (int)settings.touch(x * k, y * k, false));
 				if (settings.takeSetupFinished()) logf("setup finished: the welcome");
@@ -1450,6 +1645,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			{
 				ui.touch(scr, x * k, y * k, true);
 				logf("touch %.0f %.0f: %s", x, y, ui.touch(scr, x * k, y * k, false) ? "used" : "unused");
+				const std::string rq = uiRequest(ui, settings, lib, "");
+				if (!rq.empty()) logf("touch %.0f %.0f: %s", x, y, rq.c_str());
 			}
 		}
 		else if (op == "gamepanel")
@@ -1703,11 +1900,20 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		}
 		else if (op == "swipe")
 		{
-			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel
+			// swipe <x1> <y1> <x2> <y2>: a finger down at one point and up at the other, on the settings' bottom panel (or
+			// the menu's, Settings closed)
 			float x1 = 0, y1 = 0, x2 = 0, y2 = 0;
 			cs >> x1 >> y1 >> x2 >> y2;
 			float k = o.h / 480.0f;
-			if (!settings.isOpen()) { logf("swipe: the settings aren't open"); return 2; }
+			if (!settings.isOpen())
+			{
+				// (the menu's bottom screen: a drag over its list, E3)
+				ui.touch(1, x1 * k, y1 * k, true);
+				const bool used = ui.touch(1, x2 * k, y2 * k, false);
+				logf("swipe %.0f %.0f -> %.0f %.0f: %s, view %d sys %d game %d", x1, y1, x2, y2, used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
+				continue;
+			}
+			settings.update(now); settings.render();
 			settings.touch(x1 * k, y1 * k, true);
 			logf("swipe %.0f %.0f -> %.0f %.0f: settings result %d", x1, y1, x2, y2, (int)settings.touch(x2 * k, y2 * k, false));
 		}
@@ -1719,8 +1925,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			{
 				settings.update(now);	// what came back since the last command (a press skips the update below)
 				settings.update(now);
-				settings.render();
-				t0 = nowMs(); settings.render(); t1 = nowMs();
+				settingsRender();
+				t0 = nowMs(); settingsRender(); t1 = nowMs();
 			}
 			else
 			{
@@ -1797,6 +2003,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			for (int i = 0; i < n; i++)
 			{
 				now += 1000.0 / 60;
+				const double comp0 = be.composeMs;
 				rnds::UI::Button btn;
 				if (every > 0 && i % every == 0 && uiButton(bk, btn)) ui.press(btn);
 				double t0 = nowMs();
@@ -1808,6 +2015,9 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				double t3 = nowMs(), dt = (t1 - t0) + (t3 - t2);
 				total += dt; worst = std::max(worst, dt);
 				dts.push_back(dt);
+				// (BANANA_BENCH_FRAMES=1: each long frame by number, the engine's part and the drawing's)
+				static const bool frames = getenv("BANANA_BENCH_FRAMES") != nullptr;
+				if (frames && dt > 8) logf("bench frame %d: %.2f ms (engine %.2f, drawing %.2f, composing %.2f)", i, dt, t1 - t0, t3 - t2, be.composeMs - comp0);
 				draw += t3 - t2; drawWorst = std::max(drawWorst, t3 - t2);
 				work += t2 - t1; workWorst = std::max(workWorst, t2 - t1);
 			}
@@ -1979,6 +2189,7 @@ struct Iris
 	// circle)
 	void close(const std::vector<uint32_t>* pic, double dur)
 	{
+		if (rnds::reducedMotion) return;	// (Motion Reduced: what opens next is cut to)
 		const double t0 = nowMs();
 		for (;;)
 		{
@@ -1994,9 +2205,9 @@ struct Iris
 	{
 		for (int sc = 0; sc < 2; sc++) std::fill(be.canvas(sc), be.canvas(sc) + n, 0xff000000u);
 		be.invalidate();
-		while (nowMs() < holdUntil) showFrame(disp, be, -1);
+		while (nowMs() < holdUntil && !rnds::reducedMotion) showFrame(disp, be, -1);
 		const double t2 = nowMs();
-		for (;;)
+		for (; !rnds::reducedMotion;)
 		{
 			double p = (nowMs() - t2) / dur;
 			if (p >= 1) break;
@@ -2029,7 +2240,7 @@ static void fadeSteps(Display& disp, SoftBackend& be, const std::vector<uint32_t
 static void crossFade(Display& disp, SoftBackend& be, const std::vector<uint32_t>* a, const std::vector<uint32_t>* b, double ms)
 {
 	const double t0 = nowMs();
-	for (;;)
+	for (; !rnds::reducedMotion;)	// (Motion Reduced: b at once)
 	{
 		double p = (nowMs() - t0) / ms;
 		if (p >= 1) break;
@@ -2096,6 +2307,7 @@ static inline uint32_t mulPx(uint32_t p, uint32_t k)
 // the arrival's (an old console's palette fade)
 static void fadeSteps(Display& disp, SoftBackend& be, const std::vector<uint32_t>* pic, int from, int to, double ms)
 {
+	if (rnds::reducedMotion && from != to) { from = to + (to > from ? -1 : 1); ms = 1; }	// (Motion Reduced: the last step alone, at once: a cut)
 	const int steps = std::abs(to - from), dir = to > from ? 1 : -1;
 	if (!steps) return;
 	const size_t n = (size_t)be.width() * be.height();
@@ -2141,14 +2353,17 @@ static void playArrivalFade(Display& disp, SoftBackend& be, Input& input, Sound&
 	Intro intro;
 	introLoad(intro, be, sv, logoPng);
 	sound.play("ready");
-	const double t0 = nowMs();
+	// (Motion Reduced: its still card at once, held, then cut to black)
+	const bool cut = rnds::reducedMotion;
+	const double t0 = nowMs() - (cut ? ARRIVAL_STILL : 0);
 	bool skip = false, interrupted = false;
 	std::string held;
 	int frames = 0;
+	if (cut) { frameTick(); arrivalFrame(be, boot, intro, ARRIVAL_STILL); showFrame(disp, be, -1); frames++; }
 	while (!skip && !interrupted)
 	{
 		double t = nowMs() - t0;
-		if (t >= ARRIVAL_END) break;
+		if (t >= (cut ? ARRIVAL_HOLD : ARRIVAL_END)) break;
 		pollfd fds[40];
 		int in[32], ni = input.fds(in, 32), nf = 0;
 		fds[nf++] = { sig, POLLIN, 0 };
@@ -2169,8 +2384,8 @@ static void playArrivalFade(Display& disp, SoftBackend& be, Input& input, Sound&
 		frames++;
 	}
 	if (!held.empty() && write(sigPipe[1], held.data(), held.size()) < 0) {}
-	logf("arrival (fades): %s after %.0f ms, %d frames", skip ? "skipped" : interrupted ? "interrupted" : "played", nowMs() - t0, frames);
-	if (skip || interrupted)
+	logf("arrival (fades): %s after %.0f ms, %d frames%s", skip ? "skipped" : interrupted ? "interrupted" : "played", nowMs() - t0, frames, cut ? " (motion reduced: its still card)" : "");
+	if (skip || interrupted || cut)
 	{
 		std::vector<uint32_t> pic[2];
 		grabScreens(be, pic);
@@ -2183,6 +2398,8 @@ static void playArrival(Display& disp, SoftBackend& be, const Options& o, Input&
 	const std::function<void()>& frameTick)
 {
 	if (fadeTransitions(be)) { playArrivalFade(disp, be, input, sound, sv, sig, frameTick, o.banana + "/banana-48.png"); return; }
+	// (Motion Reduced: the pixel arrival is all movement, zooms and bursts: left out, the setup cut to)
+	if (rnds::reducedMotion) { logf("arrival: left out (motion reduced)"); return; }
 	Arrival a;
 	if (!a.load(o.splash, be.width(), be.height())) { logf("arrival: no pictures in %s", o.splash.c_str()); return; }
 	a.setStart(be.pixels(0), be.pixels(1));
@@ -2648,7 +2865,7 @@ int main(int argc, char** argv)
 		if (!v.empty()) rnds::brandNote = stage + " " + v.substr(0, v.find('-'));
 	}
 	Host lib(o.systems, o.roms, o.data, o.assets);
-	lib.motion = settings["motion"] != "off";
+	lib.motion = applyMotionText(settings);
 	lib.dsCartIcons = settings["ds_cart_art"] == "icon";
 	lib.twelveHour = settings["clock"] == "12h";
 	lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
@@ -2858,6 +3075,10 @@ int main(int argc, char** argv)
 	bool shuttingDown = false;	// SIGTERM: rcK (a shutdown or a restart), so the shutdown animation plays
 	double gameEnded = -1e9;
 	double quietUntil = 0;	// no frame before this: the last one flipped nothing (see present below)
+	// E10: the idle dim of Settings and the quick menu (the theme's behavior.idleDim) its last frame was drawn with; a
+	// frame is wanted when it changes (LayoutMenu::idleDim, woken by idleDimWake)
+	float engineDim[2] = { 1, 1 };
+	ui->input(nowMs());	// (the idle time counts from here)
 	int lastMinute = -1;
 	pkmn::Companion companion;	// the game panel's Pokémon companion (pokemon.h), for the game running
 	std::string gameRomPath;	// the running game's file (the game panel's save states)
@@ -2871,6 +3092,7 @@ int main(int argc, char** argv)
 	BshareNotice bsNotice;
 	FetchNotice fetchNotice;
 	fetchNotice.check(o.data, nowMs());	// (the jobs finished before the menu started: not news)
+	SystemNotice sysNotice;	// (a rollback at this boot: said when the menu first looks, below)
 	bool fetchDone = false;				// /run/banana/fetch.finished written: a Files job finished
 	// a job of Files' the last menu paused for a game and never let go on (it went away during the game): on again, or
 	// it would hold the sleep (bananad) and the queue until a reboot
@@ -2906,6 +3128,7 @@ int main(int argc, char** argv)
 		if (low.showing(t)) settingsView.notice(low.title, low.body, low.percent);
 		else if (bsNotice.showing(t)) settingsView.banner(bsNotice.title, bsNotice.body, bsNotice.sign, bsNotice.accent);
 		else if (fetchNotice.showing(t)) settingsView.banner(fetchNotice.title, fetchNotice.body, fetchNotice.sign, fetchNotice.accent);
+		else if (sysNotice.showing(t)) settingsView.banner(sysNotice.title, sysNotice.body, sysNotice.sign, sysNotice.accent);
 		else if (osdUntil > t) settingsView.level(osdLabel, osdPercent);
 		else if (int k = looking())
 			settingsView.popup(k == 2 ? "Reading the second SD card" : "Looking for games",
@@ -2931,7 +3154,7 @@ int main(int argc, char** argv)
 		case Settings::CHANGED:
 		{
 			settings = readSettings(o.data);
-			lib.motion = settings["motion"] != "off";
+			lib.motion = applyMotionText(settings);
 			lib.dsCartIcons = settings["ds_cart_art"] == "icon";
 			lib.twelveHour = settings["clock"] == "12h";
 			lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
@@ -2947,6 +3170,7 @@ int main(int argc, char** argv)
 		{
 			// the menu again in the other palette, on the system it was showing
 			settings = readSettings(o.data);
+			lib.motion = applyMotionText(settings);	// (Text size: the menu made again at it)
 			rnds::accentTextMode = rnds::accentTextModeOf(settings["accent_text"]);
 			variant = applyTheme(settings["theme"], settings["accent"]);
 			if (variant == "carts") variant = "dark";
@@ -2956,6 +3180,7 @@ int main(int argc, char** argv)
 			ui->setLog([](const std::string& m) { logf("%s", m.c_str()); });
 			worker.attach(uiPtr);
 			ui->setHome(sys);
+			ui->input(nowMs());	// (its idle time from the press that chose it, E10)
 			sound.play("select");
 			break;
 		}
@@ -3022,6 +3247,11 @@ int main(int argc, char** argv)
 	};
 	auto handle = [&](const InputEvent& ev)
 	{
+		// E10: any input restores the idle dim (the theme's and Settings'), in the frame it brings
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			if (ui->input(nowMs())) dirty = true;
+		}
 		// the screensaver: a press or touch wakes the menu and goes no further (nor does its release)
 		if (!home.on)
 		{
@@ -3058,8 +3288,8 @@ int main(int argc, char** argv)
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) { boost.frame(nowMs()); fstat.press(ev.t); }	// what it starts drawn fast
 		if (ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN)
 		{
-			bool lowWas = low.hide(nowMs()), bsWas = bsNotice.hide(nowMs()), fetchWas = fetchNotice.hide(nowMs());	// (all hidden, whichever showed)
-			if (lowWas || bsWas || fetchWas) dirty = true;
+			bool lowWas = low.hide(nowMs()), bsWas = bsNotice.hide(nowMs()), fetchWas = fetchNotice.hide(nowMs()), sysWas = sysNotice.hide(nowMs());	// (all hidden, whichever showed)
+			if (lowWas || bsWas || fetchWas || sysWas) dirty = true;
 		}
 		if ((ev.type == InputEvent::PRESS || ev.type == InputEvent::TOUCH_DOWN) && resumeLater.until > 0)
 		{
@@ -3131,7 +3361,22 @@ int main(int argc, char** argv)
 		}
 		if (ev.type == InputEvent::TOUCH_DOWN) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touch(ev.screen, ev.x, ev.y, true); return; }
 		if (ev.type == InputEvent::TOUCH_MOVE) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touchMove(ev.screen, ev.x, ev.y); return; }
-		if (ev.type == InputEvent::TOUCH_UP) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touch(ev.screen, ev.x, ev.y, false); return; }
+		if (ev.type == InputEvent::TOUCH_UP)
+		{
+			std::lock_guard<std::mutex> l(worker.uiLock);
+			dirty |= ui->touch(ev.screen, ev.x, ev.y, false);
+			// (a dock's shortcut: an app's page, Settings, the search: E15)
+			const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
+			if (!rq.empty())
+			{
+				logf("tap: %s", rq.c_str());
+				if (settingsView.isOpen()) recordEvent("settings", "open");
+				rep.key = Key::NONE;
+				sound.play("select");
+				dirty = true;
+			}
+			return;
+		}
 		if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; return; }
 		if (ev.type == InputEvent::PRESS && (ev.key == Key::A || ev.key == Key::X))
 		{
@@ -3162,6 +3407,9 @@ int main(int argc, char** argv)
 			dirty = true;
 			if (const char* s = soundOf(ev.key, before, ui->view())) sound.play(s);
 		}
+		// (a button the theme maps to an app's page, Settings, the search or the quick menu: E15)
+		const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
+		if (!rq.empty()) { logf("press: %s", rq.c_str()); rep.key = Key::NONE; sound.play("select"); dirty = true; return; }
 		if (fstat.on) logf("press %d: view %d sys %d game %d", (int)ev.key, (int)ui->view(), ui->systemIndex(), ui->gameIndex());
 		if (ev.key == Key::LEFT || ev.key == Key::RIGHT || ev.key == Key::UP || ev.key == Key::DOWN || ev.key == Key::L || ev.key == Key::R)
 		{
@@ -3273,7 +3521,7 @@ int main(int argc, char** argv)
 			const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
 			for (;;)
 			{
-				const double t = std::min(1.0, (nowMs() - s0) / dur);
+				const double t = rnds::reducedMotion ? 1.0 : std::min(1.0, (nowMs() - s0) / dur);	// (Motion Reduced: no bounce, a cut)
 				const float shown = up ? sheetUpAt(t) : sheetDownAt(t);
 				if (sheet == 1) { disp.sheetAt(shown); usleep(6000); }
 				else
@@ -3294,6 +3542,7 @@ int main(int argc, char** argv)
 		rnds::pausedGame = quick ? "" : playing.title;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
+			ui->input(nowMs());	// (the Home press that brought it: the idle dim's time starts here, E10)
 			if (quick)
 			{
 				settingsView.setVariant(settings["theme"]);
@@ -4004,6 +4253,7 @@ int main(int argc, char** argv)
 			}
 			else while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 			unlink("/run/banana/game.pid");
+			sysNotice.lookedAt = -1e9;	// (a PC game's memory verdict: looked at in the menu's next turn, not 5 s on)
 			// a screen a launcher darkened for the game (run-rocknix: "backlight off 1", its marker in /run/banana) and
 			// never lit again: the game was killed with its launcher (Quit game on one that ignores SIGTERM - Artemis),
 			// so the launcher's own "on" never ran and the bottom screen stayed black under the menu
@@ -4135,6 +4385,7 @@ int main(int argc, char** argv)
 			opened - ended, openTries);
 		dirty = true;
 		saver.last = nowMs();	// (the screensaver's time starts again: the game was the last thing touched)
+		{ std::lock_guard<std::mutex> l(worker.uiLock); ui->input(nowMs()); }	// (and the idle dim's, E10)
 		batteryDue = true;	// a step passed during the game shows now
 	};
 
@@ -4375,6 +4626,7 @@ int main(int argc, char** argv)
 			}
 		}
 		if (bsNotice.check(now)) { logf("notice: %s", bsNotice.title.c_str()); dirty = true; }
+		if (sysNotice.check(o.data, settingsView.runPath(), now)) { logf("notice: %s: %s", sysNotice.title.c_str(), sysNotice.body.c_str()); recordEvent("notice", "%s", sysNotice.title.c_str()); dirty = true; }
 		if (fetchDone)
 		{
 			fetchDone = false;
@@ -4383,6 +4635,7 @@ int main(int argc, char** argv)
 		}
 
 		if (settingsView.isOpen() || rep.key != Key::NONE) saver.last = nowMs();	// (Settings up, or a button held: not untouched)
+		if (rep.key != Key::NONE) { std::lock_guard<std::mutex> l(worker.uiLock); if (ui->input(nowMs())) dirty = true; }	// (a held button: input, E10)
 		if (!saver.on && saver.seconds > 0 && !settingsView.isOpen() && nowMs() - saver.last >= saver.seconds * 1000)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
@@ -4392,7 +4645,10 @@ int main(int argc, char** argv)
 		bool want;
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			want = dirty || (settingsView.isOpen() ? settingsView.animating() : (ui->animating() || ui->nextWake() == 0));
+			// (Settings: also its idle dim's last step when its time went by unwoken, E10; its frames come with the timeout below)
+			want = dirty || (settingsView.isOpen() ? settingsView.animating() ||
+				(ui->idleDimWake(now) < 0 && (ui->idleDim(0, now) != engineDim[0] || ui->idleDim(1, now) != engineDim[1]))
+				: (ui->animating() || ui->nextWake() == 0));
 		}
 		// the next frame is drawn while the last one's flips are still pending (present copies it out, so the canvas is
 		// free again at once), and handed over when both panels have flipped: drawing (~10 ms on the RG DS) and the wait
@@ -4402,7 +4658,13 @@ int main(int argc, char** argv)
 			double t0 = nowMs();
 			{
 				std::lock_guard<std::mutex> l(worker.uiLock);
-				if (settingsView.isOpen()) settingsView.render();
+				if (settingsView.isOpen())
+				{
+					// (Settings and the quick menu are the engine's: dimmed for the theme when untouched, E10)
+					for (int s = 0; s < 2; s++) be.dim[s] = engineDim[s] = ui->idleDim(s, now);
+					settingsView.render();
+					be.dim[0] = be.dim[1] = 1;
+				}
 				else ui->render();
 			}
 			fstat.draw(t0, nowMs() - t0);
@@ -4429,6 +4691,9 @@ int main(int argc, char** argv)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			timeout = want || drawn ? -1 : (settingsView.isOpen() ? settingsView.nextWake(now) : ui->nextWake());	// a frame is wanted: the flip event wakes us
+			// (Settings' idle dim: its time, then its fade's frames, E10)
+			const int dw = want || drawn || !settingsView.isOpen() ? -1 : ui->idleDimWake(now);
+			if (dw >= 0 && (timeout < 0 || dw < timeout)) timeout = dw;
 		}
 		if (want && !drawn && !disp.flipPending())	// ...unless no flip is pending: then the end of the quiet refresh
 			timeout = std::max(1, (int)(quietUntil - nowMs() + 0.999));
@@ -4471,6 +4736,11 @@ int main(int argc, char** argv)
 		if (fetchNotice.showing(now))
 		{
 			int left = (int)(fetchNotice.until - now) + 1;
+			if (timeout < 0 || left < timeout) timeout = left;
+		}
+		if (sysNotice.showing(now))
+		{
+			int left = (int)(sysNotice.until - now) + 1;
 			if (timeout < 0 || left < timeout) timeout = left;
 		}
 		{
@@ -4516,7 +4786,7 @@ int main(int argc, char** argv)
 					if (c == SIGTERM) shuttingDown = true;
 					// after a wake: the kernel has the panels showing our buffers again; a redraw brings the clock and
 					// the battery up to date (no modeset: that would run the panels' power-on sequence once more)
-					if (c == SIGUSR1) { bottomIdle.activity(nowMs()); std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); ui->dataChanged(); dirty = true; batteryDue = true; }
+					if (c == SIGUSR1) { bottomIdle.activity(nowMs()); std::lock_guard<std::mutex> l(worker.uiLock); be.invalidate(); ui->dataChanged(); ui->input(nowMs()); dirty = true; batteryDue = true; }
 					if (c == SIGUSR2)
 					{
 						// "volume 85" / "brightness 40", written just now (an old one is from a key pressed in a game)

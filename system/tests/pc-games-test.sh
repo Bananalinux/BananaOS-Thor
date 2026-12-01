@@ -81,5 +81,49 @@ sh "$P" uninstall "$T/roms/My Game.pc" >/dev/null
 [ ! -e "$T/roms/My Game" ] && [ ! -e "$T/roms/My Game.pc" ] && [ ! -e "$T/roms/media/box/My Game.jpg" ] || bad "uninstall, a copied game: $(ls "$T/roms" "$T/roms/media/box")"
 sh "$P" uninstall "$T/roms/Steam.pc" >/dev/null 2>&1 && bad "the shelf's own entry was uninstalled"
 [ -d "$T/roms/media" ] || bad "uninstall took more than the game"
+# the memory mode (pc-memory): the video memory DXVK reports scaled to the RAM (a made-up 8 GB Thor), less of it and
+# merging for "mem = tight", none for "mem = off", the game's own env winning; Wine's registry for wined3d
+mkdir -p "$T/proc"; printf 'MemTotal:       7680000 kB\n' > "$T/proc/meminfo"
+mkdir -p "$T/roms/Big Game"; : > "$T/roms/Big Game/big.exe"; printf 'exe = Big Game/big.exe\n' > "$T/roms/Big Game.pc"
+cat > "$T/box64" <<BOX
+#!/bin/sh
+echo "box64 \$* [\$DXVK_CONFIG] [\${heap_memory_percent:-}] [\${BOX64_DYNAREC_PURGE:-}]" >> "$T/log"
+exit 0
+BOX
+chmod +x "$T/box64"
+export BANANA_PROC="$T/proc"
+: > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[dxgi.maxDeviceMemory=2048;dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048\] \[\] \[\]" "$T/log" || bad "mem auto: $(cat "$T/log")"
+sh "$P" set "$T/roms/Big Game.pc" mem tight || bad "mem isn't a setting"
+: > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "^box64 .*big.exe \[dxgi.maxDeviceMemory=1280;.*;dxvk.trackPipelineLifetime=True\] \[0.5\] \[1\]" "$T/log" || bad "mem tight: $(cat "$T/log")"
+grep -q "mem tight, ksm, video memory 1280 MB" "$T/data/logs/pc-games.log" || bad "mem tight: the log: $(tail -n 2 "$T/data/logs/pc-games.log")"
+sh "$P" set "$T/roms/Big Game.pc" ksm off; : > "$T/data/logs/pc-games.log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "ksm" "$T/data/logs/pc-games.log" && bad "ksm = off still merged: $(cat "$T/data/logs/pc-games.log")"
+sh "$P" set "$T/roms/Big Game.pc" mem off; : > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[\]" "$T/log" || bad "mem off: $(cat "$T/log")"
+# the game's own dxvk.conf (PM-10): a memory key it sets is its own, not overridden by mem = auto's; the others still capped
+sh "$P" set "$T/roms/Big Game.pc" mem; printf '# the owner'"'"'s\n[big.exe]\ndxgi.maxDeviceMemory = 4096\ndxvk.hud = fps\n' > "$T/roms/Big Game/dxvk.conf"
+: > "$T/log"; : > "$T/data/logs/pc-games.log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[dxgi.maxSharedMemory=1792;d3d9.maxAvailableMemory=2048\]" "$T/log" || bad "the game's dxvk.conf overridden: $(cat "$T/log")"
+grep -q "video memory 4096 MB, its dxvk.conf's own dxgi.maxDeviceMemory" "$T/data/logs/pc-games.log" || bad "the game's dxvk.conf: the log: $(cat "$T/data/logs/pc-games.log")"
+# ... or the one DXVK_CONFIG_FILE names (the game's env), with all three keys: nothing of ours left
+mv "$T/roms/Big Game/dxvk.conf" "$T/own.conf"; printf 'dxgi.maxSharedMemory=512\nd3d9.maxAvailableMemory = 1024\ndxgi.maxDeviceMemory=3072\n' >> "$T/own.conf"
+printf 'env = DXVK_CONFIG_FILE=%s\n' "$T/own.conf" >> "$T/roms/Big Game.pc"; : > "$T/log"
+sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[\]" "$T/log" || bad "DXVK_CONFIG_FILE's keys overridden: $(cat "$T/log")"
+grep -v '^env' "$T/roms/Big Game.pc" > "$T/x" && mv "$T/x" "$T/roms/Big Game.pc"; rm -f "$T/own.conf"
+sh "$P" set "$T/roms/Big Game.pc" mem; printf 'env = DXVK_CONFIG=dxgi.maxDeviceMemory=512\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
+sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+grep -q "big.exe \[dxgi.maxDeviceMemory=512\]" "$T/log" || bad "the game's own env: $(cat "$T/log")"
+grep -v '^env' "$T/roms/Big Game.pc" > "$T/x" && mv "$T/x" "$T/roms/Big Game.pc"; printf 'd3d = wined3d\n' >> "$T/roms/Big Game.pc"; : > "$T/log"
+sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+[ "$(grep -c 'reg add HKCU.Software.Wine.Direct3D /v VideoMemorySize /d 2048 /f' "$T/log")" = 1 ] || bad "wined3d's video memory (once): $(cat "$T/log")"
+# Wine failing to write the registry: tried again at the next start, not marked done
+rm -f "$T/mnt/prefix/.banana-vram"; cp "$T/box64" "$T/box64.ok"
+printf '#!/bin/sh\necho "box64 $*" >> "%s/log"\ncase "$*" in *" reg "*) exit 1 ;; esac\nexit 0\n' "$T" > "$T/box64"
+: > "$T/log"; sh "$P" run "$T/roms/Big Game.pc" >/dev/null 2>&1
+[ -e "$T/mnt/prefix/.banana-vram" ] && bad "wined3d: a failed registry write was marked done"
+mv "$T/box64.ok" "$T/box64"
 [ $fail = 0 ] && echo "pc-games: all passed"
 exit $fail

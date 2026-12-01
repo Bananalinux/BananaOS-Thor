@@ -68,12 +68,22 @@ if command -v identify >/dev/null; then
         done
     done
 fi
-# the Thor OLED theme, the AYN Thor's default (BANANA_BOARD=thor and no theme chosen: settings.conf without its line),
+# the AYN Thor's default theme is Peel (BANANA_BOARD=thor and no theme chosen: settings.conf without its line): it loads
+# (not Dark instead) and, unlike Thor OLED, keeps the systems home rather than the tabs home (docs/design, E14)
+TP=$OUT/thor-peel-data; rm -rf "$TP"; cp -r "$FX/data" "$TP"; echo "setup 2" > "$TP/setup-done"
+[ ! -f "$TP/settings.conf" ] || sed -i '/^theme *=/d' "$TP/settings.conf"
+BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
+"$HERE/banana-ui" --headless "$OUT/thor-peel-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
+    --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$FX/roms" --data "$TP" --script "home 0; wait 1200; shot home" 2> "$OUT/thor-peel.log" || { echo "FAIL thor-peel: banana-ui exited $?"; fail=1; }
+grep -q 'dark instead' "$OUT/thor-peel.log" && { echo "FAIL thor-peel: the Thor's default theme fell back to Dark"; fail=1; }
+grep -q 'menu: tabs home off' "$OUT/thor-peel.log" || { echo "FAIL thor-peel: the Thor's default isn't Peel (the tabs home is on, or not logged)"; fail=1; }
+# the Thor OLED theme on a Thor, chosen in Settings (theme = user:thor-oled),
 # laid out on the screens' own sizes ("stage": "screen"): it loads (no theme errors, not Dark instead: its black corner),
 # both screens drawn (the accent's plate under the selected system), Settings and the game panel black, and the OLED
 # boot animation drawn at these shapes (no pictures for them). The PNGs are $OUT/thor-oled-*.png
 TO=$OUT/thor-oled-data; rm -rf "$TO"; cp -r "$FX/data" "$TO"; echo "setup 2" > "$TO/setup-done"
-[ ! -f "$TO/settings.conf" ] || sed -i '/^theme *=/d' "$TO/settings.conf"
+[ ! -f "$TO/settings.conf" ] || sed -i '/^theme *=/d' "$TO/settings.conf"; echo "theme = user:thor-oled" >> "$TO/settings.conf"
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-oled-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
@@ -89,7 +99,8 @@ BANANA_BOARD=rgds BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --script "home 0; wait 1200; shot home" 2> "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: banana-ui exited $?"; fail=1; }
 grep -q 'menu: tabs home off' "$OUT/thor-rgds.log" || { echo "FAIL thor-rgds: the tabs home is on (or not logged) on an RG DS board"; fail=1; }
 # a game's tile takes its box art's shape (item.artAspect from the file's header): a tall PNG cover a narrow window, a
-# wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows)
+# wide JPEG one a lower window, on the same plate (where a square window would show the cover, the plate shows).
+# (home 2: the DS tab, after E6's Home and Favourites tabs)
 TA=$OUT/thor-art; rm -rf "$TA"; mkdir -p "$TA/data"; cp -r "$FX/roms" "$TA/"; cp -r "$FX/data/." "$TA/data/"
 echo "setup 2" > "$TA/data/setup-done"; echo "theme = user:thor-oled" >> "$TA/data/settings.conf"
 convert -size 140x200 xc:'#c82828' "$TA/roms/nds/media/box/Banana Kart DS.png" 2>/dev/null
@@ -101,7 +112,7 @@ printf '<gameList><game><path>./Banana Kart DS.nds</path><name>Banana Kart DS</n
 BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" \
 "$HERE/banana-ui" --headless "$OUT/thor-art-" --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" \
     --splash "$HERE/assets/splash" --banana "$HERE/assets/banana" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
-    --roms "$TA/roms" --data "$TA/data" --script "home 0; wait 2400; shot tall; press right; wait 1200; shot wide" 2> "$OUT/thor-art.log" ||
+    --roms "$TA/roms" --data "$TA/data" --script "home 2; wait 2400; shot tall; press right; wait 1200; shot wide" 2> "$OUT/thor-art.log" ||
     { echo "FAIL thor-art: banana-ui exited $?"; fail=1; }
 artpx() { convert "$OUT/thor-art-$1-bot.png" -format "%[fx:int(255*p{$2,$3}.r)] %[fx:int(255*p{$2,$3}.b)]" info: 2>/dev/null; }
 set -- $(artpx tall 620 540); [ "${1:-0}" -gt 150 ] && [ "${2:-255}" -lt 90 ] || { echo "FAIL thor-art: the tall cover isn't in the tile's middle ($*)"; fail=1; }
@@ -140,16 +151,31 @@ BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes"
     --script "home 0; wait 300; saver on; wait 16; shot a; wait 1500; shot b; saver off; wait 16; shot c" 2> "$OUT/thor-saver.log" || { echo "FAIL thor-saver: banana-ui exited $?"; fail=1; }
 grep -q 'saver on: shown' "$OUT/thor-saver.log" || { echo "FAIL thor-saver: Thor OLED's saver screens weren't shown"; fail=1; }
 for sc in top bot; do
-    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+    [ "$(compare -metric AE "$OUT/thor-saver-a-$sc.png" "$OUT/thor-saver-b-$sc.png" null: 2>&1 | awk '{printf "%d", $1}')" -gt 5000 ] 2>/dev/null ||
         { echo "FAIL thor-saver: the $sc screen's logos don't move"; fail=1; }
     awk "BEGIN { exit !($(convert "$OUT/thor-saver-a-$sc.png" -fill white +opaque black -format '%[fx:mean]' info: 2>/dev/null || echo 0) > 0.01) }" ||
         { echo "FAIL thor-saver: the $sc screen has no logos"; fail=1; }
 done
-[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)" -gt 5000 ] 2>/dev/null ||
+[ "$(compare -metric AE "$OUT/thor-saver-c-top.png" "$OUT/thor-saver-a-top.png" null: 2>&1 | awk '{printf "%d", $1}')" -gt 5000 ] 2>/dev/null ||
     { echo "FAIL thor-saver: the menu didn't come back after it"; fail=1; }
 "$HERE/banana-ui" --headless "$OUT/rgds-saver-" --size 640x480 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
     --roms "$FX/roms" --data "$FX/data" --script "home 0; saver on" 2> "$OUT/rgds-saver.log"
 grep -q 'saver on: no saver screens' "$OUT/rgds-saver.log" || { echo "FAIL rgds-saver: the RG DS theme took a screensaver"; fail=1; }
+# E10, the idle dim (Peel, the Thor's default): untouched, a frame at behavior.idleMs (20 s) and the 2 s fade's, none
+# between; a shot at 20.1 s idle is dimmed, any button restores the same frame; Settings dims too; the saver at 10 fps
+idle10() { BANANA_BOARD=thor BANANA_THEMES="$HERE/../system/rootfs/usr/share/banana/themes" "$HERE/banana-ui" --headless "$OUT/idle-$1-" \
+    --size 1440x1080 --screens 1920x1080,1240x1080 --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+    --roms "$FX/roms" --data "$TP" --script "$2" 2> "$OUT/idle-$1.log" || { echo "FAIL idle $1: banana-ui exited $?"; fail=1; }; }
+idle10 bench "home 0; wait 1200; press right; wait 1000; idlebench 30000"
+grep -qE ': (17-17 ms \(1\), )?1900[0-9]?-2100[0-9]? ms \(6[01]\)$' "$OUT/idle-bench.log" ||
+    { echo "FAIL idle: frames between the dim's ($(grep idlebench "$OUT/idle-bench.log"))"; fail=1; }
+idle10 shots "home 0; wait 1200; press right; wait 1000; shot active; wait 19100; shot dim; press b; shot back; press start; shot setactive; wait 22100; shot set; press down; shot setback; press b; wait 1000; saver on; frame; wakein"
+lum() { convert "$OUT/idle-$1-top.png" -format '%[fx:int(mean*100000)]' info: 2>/dev/null || echo 0; }
+[ "$(lum shots-dim)" -lt "$(lum shots-active)" ] || { echo "FAIL idle: the top isn't dimmed at 20.1 s idle"; fail=1; }
+[ "$(compare -metric AE "$OUT/idle-shots-active-top.png" "$OUT/idle-shots-back-top.png" null: 2>&1 | awk '{printf "%d", $1}')" = 0 ] ||
+    { echo "FAIL idle: a button didn't restore the screen in its frame"; fail=1; }
+[ "$(lum shots-set)" -lt $(( $(lum shots-setactive) * 6 / 10 )) ] && [ "$(lum shots-setback)" -gt "$(lum shots-set)" ] || { echo "FAIL idle: Settings isn't dimmed after 22 s, or a press doesn't restore it"; fail=1; }
+grep -q 'wakein 100' "$OUT/idle-shots.log" || { echo "FAIL idle: the saver doesn't draw at 10 fps ($(grep wakein "$OUT/idle-shots.log"))"; fail=1; }
 # RetroAchievements while browsing: the game identification (rcheevos' hashes, the names), on files made here
 RT=$OUT/ra-test; mkdir -p "$RT"
 ${CXX:-g++} -O1 -I"$HERE/src" -o "$RT/ra_test" "$HERE/tests/ra_test.cpp" "$HERE/src/ra_browse.cpp" "$HERE/src/json.cpp" -ldl -lpthread 2> "$RT/build.log" &&
@@ -400,7 +426,8 @@ for size in 640x480 1024x768; do
         done
     done
     # Wi-Fi: Settings > Network, the networks from a stand-in wifi script, a password typed by touch, joining,
-    # forgetting, an open network and a WPA3-only one (Settings opens on its groups: R four times is Network)
+    # forgetting, an open network and a WPA3-only one (Settings opens on its groups: R four times is Network; capitals with
+    # the Shift key, 4,0: X shows the password since E9)
     wlog=$OUT/$size-wifi.log
     rm -f "$FX/data/wifi.conf"
     key() { for rc in "$@"; do awk -v rc=$rc 'BEGIN { split(rc, a, ","); printf "touch 1 %.0f %.0f; ", 18 + a[2] * 60.4 + 27, 80 + a[1] * 66 + 29 }'; done; }
@@ -408,7 +435,7 @@ for size in 640x480 1024x768; do
         --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" \
         --script "home 0; press start; press r; press r; press r; press a; press down; shot wifi-row; press down; shot share-row; press up; press a; shot wifi-list; press a; \
             $(key 3,4 2,0 3,5) press start; shot wifi-short; $(key 2,0 3,5 2,0 0,0 0,1) shot wifi-keys; press start; wait 2500; shot wifi-joined; \
-            press y; press down; press down; press a; wait 2500; press up; press a; press x; $(key 1,0 1,1 1,2 1,3 1,4 1,5 4,0 1,6 1,7) press start; \
+            press y; press down; press down; press a; wait 2500; press up; press a; $(key 4,0 1,0 1,1 1,2 1,3 1,4 1,5 4,0 1,6 1,7) press start; \
             wait 2500; shot wifi-end" 2> "$wlog" || { echo "FAIL $size: banana-ui (Wi-Fi) exited $?"; fail=1; }
     conf=$FX/data/wifi.conf
     [ "$(sed -n 's/^[[:space:]]*ssid=//p' "$conf" | tr '\n' '|')" = '"Neighbour 5G"|"Cafe Free"|' ] || { echo "FAIL $size: wifi.conf networks: $(grep ssid= "$conf" | tr -d '\t' | tr '\n' ' ')"; fail=1; }
@@ -657,11 +684,11 @@ for size in 640x480 1024x768; do
         grep -q "^$k = " "$FX/data/settings.conf" && sed -i "s/^$k = .*/$kv/" "$FX/data/settings.conf" || printf '%s\n' "$kv" >> "$FX/data/settings.conf"
     done
     # groups: Nintendo DS, Other systems, Display & sound, Network, Sleep & power, System (five R's); System's rows
-    # from the first (Language, Time zone, Updates, Box art, First-time setup): down five to Reset system settings, A twice
+    # from the first (Language, Time zone, Updates, Box art, First-time setup): down five to Reset system settings, A, Right, A (E9)
     run_reset() { "$HERE/banana-ui" --headless "$OUT/$size-" --size $size --assets "$HERE/assets/rnds" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" --script "$1" 2>> "$rlog" ||
         { echo "FAIL $size: banana-ui (reset) exited $?"; fail=1; }; }
-    run_reset "home 0; press start; press r; press r; press r; press r; press r; press a; press up; press up; press a; press a; wait 300; shot reset-system"
+    run_reset "home 0; press start; press r; press r; press r; press r; press r; press a; press up; press up; press a; press right; press a; wait 300; shot reset-system"
     grep -q '^theme = dark' "$FX/data/settings.conf" || { echo "FAIL $size: system reset didn't restore theme: $(grep '^theme' "$FX/data/settings.conf")"; fail=1; }
     grep -q '^sounds = on' "$FX/data/settings.conf" || { echo "FAIL $size: system reset didn't restore sounds"; fail=1; }
     grep -q '^ra_vsync = on' "$FX/data/settings.conf" || { echo "FAIL $size: an invalid ra_vsync was kept: $(grep '^ra_vsync' "$FX/data/settings.conf")"; fail=1; }
@@ -669,8 +696,8 @@ for size in 640x480 1024x768; do
     grep -q '^ra_shader = crt' "$FX/data/settings.conf" || { echo "FAIL $size: system reset wiped ra_shader"; fail=1; }
     grep -q '^ra_btn_l2.snes = load' "$FX/data/settings.conf" || { echo "FAIL $size: a system's own RetroArch button was lost: $(grep '^ra_btn_l2' "$FX/data/settings.conf" | tr '\n' ' ')"; fail=1; }
     grep -q '^ra_btn_r3.gba' "$FX/data/settings.conf" && { echo "FAIL $size: an invalid ra_btn_r3.gba was kept"; fail=1; }
-    # down six from the first row to Reset emulator settings, A twice (theme and sounds are already back)
-    run_reset "home 0; press start; press r; press r; press r; press r; press r; press a; press up; press a; press a; wait 300; shot reset-emulator"
+    # down six from the first row to Reset emulator settings, A, Right, A (theme and sounds are already back)
+    run_reset "home 0; press start; press r; press r; press r; press r; press r; press a; press up; press a; press right; press a; wait 300; shot reset-emulator"
     grep -q '^core.gba = gpsp' "$FX/data/settings.conf" || { echo "FAIL $size: emulator reset didn't restore core.gba: $(grep '^core.gba' "$FX/data/settings.conf")"; fail=1; }
     grep -q '^ra_shader = off' "$FX/data/settings.conf" || { echo "FAIL $size: emulator reset didn't restore ra_shader"; fail=1; }
     grep -q '^ra_btn_l2.snes' "$FX/data/settings.conf" && { echo "FAIL $size: emulator reset left a system's own RetroArch button"; fail=1; }
@@ -679,11 +706,11 @@ for size in 640x480 1024x768; do
         [ -s "$OUT/$size-$s-top.png" ] && [ -s "$OUT/$size-$s-bot.png" ] || { echo "FAIL $size: no $s shot"; fail=1; }
     done
     # an action is A's alone: on Shut down (Power, Y on the groups: up from Sleep, its first row), RIGHT twice (as a held
-    # RIGHT repeats) isn't the second press; A twice then is (result 6: POWEROFF)
+    # RIGHT repeats) does nothing; A asks (E9's confirm dialog, Cancel picked), Right picks Shut down, A does it (result 6)
     alog=$OUT/$size-action.log
     "$HERE/banana-ui" --headless "$OUT/$size-" --size $size --assets "$HERE/assets/rnds" \
         --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$FX/data" \
-        --script "home 0; press start; press y; press up; press right; press right; press a; press a" \
+        --script "home 0; press start; press y; press up; press right; press right; press a; press right; press a" \
         2> "$alog" || { echo "FAIL $size: banana-ui (action) exited $?"; fail=1; }
     [ "$(grep -c 'press right: settings result 0' "$alog")" = 2 ] && grep -q 'press a: settings result 6' "$alog" ||
         { echo "FAIL $size: Shut down by RIGHT, or not by A: $(grep 'press [ar]' "$alog" | tail -4 | tr '\n' ' ')"; fail=1; }

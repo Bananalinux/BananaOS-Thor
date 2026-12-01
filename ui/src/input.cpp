@@ -101,7 +101,13 @@ namespace banana
 		if (const char* fifo = getenv("BANANA_INPUT_FIFO"))
 		{
 			const int fd = ::open(fifo, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-			if (fd >= 0) { Dev dv; dv.fd = fd; dv.node = fifo; dv.shared = true; devs.push_back(dv); }
+			if (fd >= 0)
+			{
+				Dev dv; dv.fd = fd; dv.node = fifo; dv.shared = true;
+				// (BANANA_INPUT_FIFO_TOUCH: a type-B touchscreen instead, its range the panel's: input-test's two thumbs)
+				if (getenv("BANANA_INPUT_FIFO_TOUCH")) { dv.touch = dv.mt = true; dv.maxX = pw - 1; dv.maxY = ph - 1; }
+				devs.push_back(dv);
+			}
 		}
 		DIR* d = opendir("/dev/input");
 		if (!d) return;
@@ -155,6 +161,18 @@ namespace banana
 				ioctl(fd, EVIOCGABS(mt ? ABS_MT_POSITION_X : ABS_X), &ax);
 				ioctl(fd, EVIOCGABS(mt ? ABS_MT_POSITION_Y : ABS_Y), &ay);
 				dv.minX = ax.minimum; dv.maxX = ax.maximum; dv.minY = ay.minimum; dv.maxY = ay.maximum;
+				// type B (slots): the slot the next events are about, and each slot's last position (CORE-05)
+				dv.mt = mt && testBit(abs, ABS_MT_SLOT);
+				if (dv.mt)
+				{
+					input_absinfo si = {};
+					if (ioctl(fd, EVIOCGABS(ABS_MT_SLOT), &si) == 0) dv.slot = si.value;
+					struct { uint32_t code; int32_t v[16]; } q;
+					q.code = ABS_MT_POSITION_X;
+					if (ioctl(fd, EVIOCGMTSLOTS(sizeof q), &q) == 0) for (int k = 0; k < 16; k++) dv.sx[k] = q.v[k];
+					q.code = ABS_MT_POSITION_Y;
+					if (ioctl(fd, EVIOCGMTSLOTS(sizeof q), &q) == 0) for (int k = 0; k < 16; k++) dv.sy[k] = q.v[k];
+				}
 				// where the finger last was: a touch at the same spot again sends no position (the kernel drops a value
 				// that didn't change), and the devices are opened again after every game. ABS_X/Y hold it (a multitouch
 				// screen's pointer emulation); the ABS_MT_POSITION axes read 0 here (the kernel keeps them per slot)
@@ -302,6 +320,33 @@ namespace banana
 				const input_event& e = ev[i];
 				if (dv->touch)
 				{
+					// type B: only the first finger down is followed; a second one's moves and its lift change nothing, and
+					// the touch ends when the first one's TRACKING_ID goes to -1 (CORE-05). ABS_X/Y (the kernel's pointer
+					// emulation) and BTN_TOUCH (down while any finger is) are left to the slots
+					if (dv->mt && e.type == EV_ABS)
+					{
+						const bool inSlot = dv->slot >= 0 && dv->slot < 16;
+						if (e.code == ABS_MT_SLOT) { dv->slot = e.value; continue; }
+						if (e.code == ABS_MT_TRACKING_ID)
+						{
+							if (e.value >= 0 && dv->primary < 0)
+							{
+								dv->primary = dv->slot; dv->down = true;
+								if (inSlot) { dv->x = dv->sx[dv->slot]; dv->y = dv->sy[dv->slot]; dv->moved = true; }
+							}
+							else if (e.value < 0 && dv->slot == dv->primary) { dv->primary = -1; dv->down = false; }
+							continue;
+						}
+						if (e.code == ABS_MT_POSITION_X || e.code == ABS_MT_POSITION_Y)
+						{
+							const bool isX = e.code == ABS_MT_POSITION_X;
+							if (inSlot) (isX ? dv->sx : dv->sy)[dv->slot] = e.value;
+							if (dv->slot == dv->primary) { (isX ? dv->x : dv->y) = e.value; dv->moved = true; }
+							continue;
+						}
+						if (e.code == ABS_X || e.code == ABS_Y) continue;
+					}
+					if (dv->mt && e.type == EV_KEY && e.code == BTN_TOUCH) continue;
 					if (e.type == EV_ABS && (e.code == ABS_MT_POSITION_X || e.code == ABS_X)) { dv->x = e.value; dv->moved = true; }
 					else if (e.type == EV_ABS && (e.code == ABS_MT_POSITION_Y || e.code == ABS_Y)) { dv->y = e.value; dv->moved = true; }
 					else if (e.type == EV_ABS && e.code == ABS_MT_TRACKING_ID && e.value < 0) dv->down = false;

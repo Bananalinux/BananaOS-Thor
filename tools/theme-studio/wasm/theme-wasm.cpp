@@ -16,10 +16,12 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../../../ui/third_party/stb_image_write.h"
 
+#include "../../../ui/rnds/RndsRaster.h"
 #include "../../../ui/rnds/RndsUI.h"
 #include "../../../ui/src/expr.h"
 #include "../../../ui/src/layout.h"
 #include "../../../ui/src/library.h"
+#include "../../../ui/src/ra_browse.h"
 #include "../../../ui/src/soft.h"
 #include "../../../ui/src/theme.h"
 #include "../../../ui/src/zip.h"
@@ -35,6 +37,13 @@
 #include <sys/stat.h>
 
 using namespace banana;
+
+// RetroAchievements (ui/src/ra_browse.cpp needs curl and threads): never set up here, as banana-ui without an account
+// (game.raState is "" and nothing arrives)
+namespace banana { namespace ra {
+	RaGame lookup(const std::string&, const std::string&) { return RaGame(); }
+	bool changed() { return false; }
+} }
 
 namespace
 {
@@ -118,6 +127,9 @@ extern "C"
 		ui.reset();
 		W = w; H = h;
 		be.reset(new SoftBackend(W, H));
+		// the fallback font for the characters the theme's fonts lack, as banana-ui reads it (build.sh keeps its
+		// non-CJK part)
+		if (auto f = rnds::Font::load(std::string(ASSETS) + "/fonts/fusion-pixel-12px-proportional-zh_hans.ttf")) rnds::setFallbackFont(f, 12, H / 480.0f);
 		makeLibrary();
 		return 1;
 	}
@@ -174,10 +186,30 @@ extern "C"
 	EMSCRIPTEN_KEEPALIVE int bt_wake() { return ui ? ui->nextWake() : -1; }
 	EMSCRIPTEN_KEEPALIVE int bt_animating() { return ui && ui->animating() ? 1 : 0; }
 
-	// a screen's pixels: W x H words 0xXXRRGGBB
+	// a screen's pixels: bt_screenWidth x bt_screenHeight words 0xXXRRGGBB
 	EMSCRIPTEN_KEEPALIVE const uint32_t* bt_pixels(int screen) { return be ? be->pixels(screen ? 1 : 0) : nullptr; }
 	EMSCRIPTEN_KEEPALIVE int bt_width() { return W; }
 	EMSCRIPTEN_KEEPALIVE int bt_height() { return H; }
+	// each screen its own shape, as banana-ui --screens (the AYN Thor: 1920x1080 top, 1240x1080 bottom, the 1440x1080
+	// canvas of bt_init staged in each): call after bt_init, which puts both back to the canvas. 0 when unusable
+	EMSCRIPTEN_KEEPALIVE int bt_screens(int w0, int h0, int w1, int h1)
+	{
+		if (!be || w0 < 64 || h0 < 48 || w1 < 64 || h1 < 48 || w0 > 4096 || h0 > 4096 || w1 > 4096 || h1 > 4096) return 0;
+		be->setScreens(w0, h0, w1, h1);
+		be->invalidate();
+		drawn = false;
+		return 1;
+	}
+	// a screen's pixels are screenWidth x screenHeight words (the canvas's size unless bt_screens set another)
+	EMSCRIPTEN_KEEPALIVE int bt_screenWidth(int s) { return be ? be->screenWidth(s ? 1 : 0) : W; }
+	EMSCRIPTEN_KEEPALIVE int bt_screenHeight(int s) { return be ? be->screenHeight(s ? 1 : 0) : H; }
+	// the handheld the theme is loaded for, as /etc/banana/board says it ("thor": a theme's "home": "tabs" is on);
+	// "" for none. Read when the theme loads (bt_load)
+	EMSCRIPTEN_KEEPALIVE void bt_board(const char* board)
+	{
+		if (board && *board) setenv("BANANA_BOARD", board, 1);
+		else unsetenv("BANANA_BOARD");
+	}
 
 	// a button: rnds::UI::Button's order (0 left, 1 right, 2 up, 3 down, 4 a, 5 b, 6 x, 7 y, 8 l, 9 r). 1 when used
 	EMSCRIPTEN_KEEPALIVE int bt_press(int b)
@@ -188,11 +220,29 @@ extern "C"
 		return ui->press(order[b]) ? 1 : 0;
 	}
 
-	// a touch on a screen, in panel pixels: down, then up (a tap acts on the release, as on the device)
+	// a touch on a screen, in panel pixels: down, then up (a tap acts on the release, as on the device). A staged
+	// screen's point goes to the canvas as main.cpp's openInput maps it (outside the canvas only for a theme that lays
+	// its pages out on the whole screen)
 	EMSCRIPTEN_KEEPALIVE int bt_touch(int screen, float x, float y, int down)
 	{
 		if (!ui) return 0;
+		screen = screen ? 1 : 0;
+		if (be->staged(screen))
+		{
+			float cx, cy;
+			if (!be->screenToCanvas(screen, x, y, cx, cy) && rnds::themeFiles.setLayout != "screen") return 0;
+			x = cx; y = cy;
+		}
 		return ui->touch(screen, x, y, down != 0) ? 1 : 0;
+	}
+
+	// the screensaver on or off, as the main loop sets it after screensaver_seconds untouched (only the theme's
+	// "saver" screens are drawn). 0 when the theme has no saver screens
+	EMSCRIPTEN_KEEPALIVE int bt_saver(int on)
+	{
+		if (!ui) return 0;
+		drawn = false;
+		return ui->setSaver(on != 0) ? 1 : 0;
 	}
 
 	// 0 home, 1 library, 2 launch; the selection
@@ -256,7 +306,7 @@ extern "C"
 		return out.c_str();
 	}
 	// banana-ui --headless's script, as runHeadless runs it (home, lib, wait, press, touch, shot; the time starting at
-	// 100000 ms): each shot's screens are written to /out/<name>-top.rgb and -bot.rgb (W x H x 3 bytes). For stills
+	// 100000 ms): each shot's screens are written to /out/<name>-top.rgb and -bot.rgb (each screen's width x height x 3 bytes). For stills
 	// the same as serve.py's, and for tests/engine.test.js, which compares them with the native build's PNGs. Returns
 	// the shots' names, one a line, or "error: ..."
 	EMSCRIPTEN_KEEPALIVE const char* bt_script(const char* script)
@@ -269,9 +319,10 @@ extern "C"
 		auto settle = [&] { ui->update(now); ui->finishWork(); ui->update(now); };
 		auto save = [&](int s, const std::string& path)
 		{
-			std::vector<uint8_t> rgb((size_t)W * H * 3);
+			const size_t n = (size_t)be->screenWidth(s) * be->screenHeight(s);
+			std::vector<uint8_t> rgb(n * 3);
 			const uint32_t* p = be->pixels(s);
-			for (size_t i = 0; i < (size_t)W * H; i++) { rgb[i * 3] = (p[i] >> 16) & 255; rgb[i * 3 + 1] = (p[i] >> 8) & 255; rgb[i * 3 + 2] = p[i] & 255; }
+			for (size_t i = 0; i < n; i++) { rgb[i * 3] = (p[i] >> 16) & 255; rgb[i * 3 + 1] = (p[i] >> 8) & 255; rgb[i * 3 + 2] = p[i] & 255; }
 			FILE* f = fopen(path.c_str(), "wb");
 			if (!f) return false;
 			bool ok = fwrite(rgb.data(), 1, rgb.size(), f) == rgb.size();

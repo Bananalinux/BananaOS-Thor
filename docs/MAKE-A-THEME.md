@@ -20,8 +20,9 @@ Windows' File Explorer, or `smb://<address>/banana` on a Mac.
 the normal look. If a theme file cannot be read, the menu quietly uses Dark and writes down why in
 `banana/logs/banana-ui.log`.
 
-**Work on a copy.** A new card already has the themes BananaOS ships in `banana/themes/` — `ocean.json`,
-`sakura.json`, `terminal.json`, `sunset.json` and the layout theme `canvas.json` — and the originals live in
+**Work on a copy.** A new card already has every theme BananaOS ships in `banana/themes/` (the menu copies them
+there the first time it finds no such folder): colour themes such as `ocean.json`, `sakura.json`, `terminal.json` and
+`sunset.json`, the layout theme `canvas.json`, and the others with their picture folders. The originals live in
 `/usr/share/banana/themes` on the handheld. Copy one, rename it, and edit that. A file on the card with an
 example's name replaces that example.
 

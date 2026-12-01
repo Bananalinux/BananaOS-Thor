@@ -1,0 +1,419 @@
+From 76caeb00831cc086eed3260578ef15f1cd4b7d48 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 23:38:19 +0000
+Subject: [PATCH] banana-ui: E15 the dock's app shortcuts: open:<id>, settings,
+ search, quick taps; an apps list source; Peel's dock
+
+- onTap and input actions may ask the host: open:<system id> (its page or shelf, as A on its
+  home tile), settings, search, quick; a tap's start/select (dead before) mean Settings and search.
+  Menu::takeRequest hands them to main.cpp's uiRequest.
+- List source "apps": the shelf's systems named in "ids", absent ones left out; hidden items
+  have no touch target.
+- Peel: the dock's app shortcuts (gear + Files, Bshare, PC, Store, browser as fit), 64 dp icons
+  in 112 dp targets; theme.schema.json updated.
+- setup-thor.sh: Files from the home and a library, B back to the same view; gear and search taps.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01StxwK3ZimSroZMBvReoiqq
+---
+ docs/design/ENGINE-CHANGES.md                 |  22 +++++++
+ docs/theme.schema.json                        |   5 +-
+ .../rootfs/usr/share/banana/themes/peel.json  |  28 ++++++++-
+ .../usr/share/banana/themes/peel/gear-64.png  | Bin 0 -> 542 bytes
+ ui/src/layout.cpp                             |  38 +++++++++++-
+ ui/src/layout.h                               |   5 ++
+ ui/src/main.cpp                               |  54 +++++++++++++++++-
+ ui/src/menu.h                                 |   3 +
+ ui/tests/setup-thor.sh                        |   9 +++
+ 9 files changed, 156 insertions(+), 8 deletions(-)
+ create mode 100644 system/rootfs/usr/share/banana/themes/peel/gear-64.png
+
+diff --git a/docs/design/ENGINE-CHANGES.md b/docs/design/ENGINE-CHANGES.md
+index 8bebf70..9efe88d 100644
+--- a/docs/design/ENGINE-CHANGES.md
++++ b/docs/design/ENGINE-CHANGES.md
+@@ -286,6 +286,28 @@ screen. A theme can only map a tap to a button today (`onTap: "a"`). Add `onTap:
+ gains a middle group of app icons (their system icons, 64 dp, in 112 dp targets) between the actions. **Acceptance:**
+ a tap on the Files icon in Peel's dock opens Files from the home and from a library, and B returns where it was.
+ 
++**Status: patch: `E15-dock-apps.patch` (on top of E3), tested:** `ui/tests/run.sh`, no new failures against the
++baseline; `setup-thor.sh` gains a Peel dock block: the Files icon opens Files from the home and from a library and B
++returns to the same view (home, or the library with its game), the gear opens Settings, the Select button the search
++(Start and Select dock taps were dead before: `LayoutMenu::touch` only knew a b x y l r and the arrows). Pad access
++checked with a theme extending Peel (`"input": { "home": { "y": "open:files" }, "library": { "y": "settings" } }`):
++Y opens Files, then Settings. `theme.schema.json` knows the new source and actions; every shipped theme still passes.
++Renders: `screens/thor-dock-home-v6.png`, `thor-dock-lib-v6.png` (before: `*-before-v6.png`), `rgds-dock-home-v6.png`,
++`rgds-dock-lib-v6.png` (1024x768).
++What it does:
++- `onTap` (and an `input` action) may be `open:<system id>`, `settings`, `search` or `quick`; a tap's `start` and
++  `select` mean Settings and the search. `LayoutMenu` keeps the request, `Menu::takeRequest()` hands it to the host,
++  and `main.cpp`'s `uiRequest` does it: a system's own page (Files, Bshare, PC games), else its shelf as A on its home
++  tile; Settings; the search keyboard; the quick menu. Old themes are unchanged (their taps are buttons).
++- A list source `apps`: the shelf's systems named in `ids` (default `files,rocknixdsstore,bshare,pc,browser`), in
++  that order, absent ones (not installed, hidden) left out; `item.*` are the system's fields, a tap opens it. An item
++  the theme hides has no touch target.
++- Peel: the dock's middle group (`dockapps`): on the home a gear (Settings; `peel/gear-64.png`, the shelf's pixel gear
++  at 2x) and the apps, in the library the apps; each a 64 dp pixel icon on a 96 dp capsule in a 112 dp target, as many
++  as fit between the actions (`room`). To make room, Settings left the home's left group (Start still opens it) and
++  L / R lost their chevrons. On the Thor that is Settings, Files and Bshare on the home and Files in a library (more
++  where the screen is wider: the RG DS shows Files and Bshare in a library).
++
+ ## E16. Game description and logo art for the hero
+ 
+ The hero has room for a 3-4 line description and a game logo (wheel/marquee art), which ES-DE-style scrapes provide
+diff --git a/docs/theme.schema.json b/docs/theme.schema.json
+index 6afc798..c4687c2 100644
+--- a/docs/theme.schema.json
++++ b/docs/theme.schema.json
+@@ -307,7 +307,7 @@
+           "items": { "$ref": "#/$defs/state" }
+         },
+         "smooth": { "$ref": "#/$defs/smooth" },
+-        "onTap": { "$ref": "#/$defs/prop", "description": "A button the element acts as when tapped: \"a\", \"b\", \"left\", ..." },
++        "onTap": { "$ref": "#/$defs/prop", "description": "A button the element acts as when tapped: \"a\", \"b\", \"left\", ... (\"start\" opens Settings, \"select\" the search); or what the host does: \"open:<system id>\" (that system's page or shelf, as A on its home tile), \"settings\", \"search\", \"quick\"." },
+         "tap": { "$ref": "#/$defs/prop", "description": "Alias of \"onTap\"." },
+         "use": { "type": "string", "description": "Instantiate a component from \"components\"." },
+         "with": {
+@@ -409,7 +409,7 @@
+         "source": {
+           "description": "A list's data.",
+           "anyOf": [
+-            { "enum": ["systems", "games", "hints", "range", "tabs"], "description": "\"tabs\": the systems with a tab on the AYN Thor's tabs home (\"home\": \"tabs\"), in order; item.* is a system's fields. Empty elsewhere." },
++            { "enum": ["systems", "games", "hints", "range", "tabs", "apps"], "description": "\"tabs\": the systems with a tab on the AYN Thor's tabs home (\"home\": \"tabs\"), in order; item.* is a system's fields. Empty elsewhere. \"apps\": the shelf's systems named in \"ids\", in that order, those not on the shelf left out (a dock's shortcuts); item.* is a system's fields, and a tap opens it as A on its home tile." },
+             { "type": "string", "pattern": "^\\s*(=|\\{)", "description": "An =expression or {template} that yields one of the values above." }
+           ]
+         },
+@@ -436,6 +436,7 @@
+         "flow": { "$ref": "#/$defs/prop", "description": "true: each item is as wide (row) or high (column) as its own content (hint chips)." },
+         "range": { "$ref": "#/$defs/prop", "description": "A free list draws this far from the selection (default 8)." },
+         "count": { "$ref": "#/$defs/prop", "description": "The number of items of a \"range\" list." },
++        "ids": { "$ref": "#/$defs/prop", "description": "An \"apps\" list's systems: their ids, comma-separated, in order (default \"files,rocknixdsstore,bshare,pc,browser\")." },
+         "selectedOnTop": { "$ref": "#/$defs/prop", "description": "true (default): the selected item is drawn last, over its neighbours." }
+       }
+     },
+diff --git a/system/rootfs/usr/share/banana/themes/peel.json b/system/rootfs/usr/share/banana/themes/peel.json
+index 083866a..64fa535 100644
+--- a/system/rootfs/usr/share/banana/themes/peel.json
++++ b/system/rootfs/usr/share/banana/themes/peel.json
+@@ -263,6 +263,25 @@
+     },
+     // ---- the dock: a rail across the bottom screen's foot, the actions as touch targets (least important left, the
+     // primary at the right edge)
++    // ---- the dock's app shortcuts (E15): Settings first, then the apps on the shelf ("apps": Files, Bshare, PC games, the
++    // Store, the browser where installed), each its pixel icon 64 dp on a capsule in a 112 dp target; as many as fit in
++    // `room` (dp), the rest left out. A tap opens the app as A on its home tile does; Start still opens Settings
++    "dockapp": {
++      "type": "group", "w": "=112 * p", "h": "=112 * p", "with": { "icon": "" },
++      "children": [
++        { "type": "rect", "x": "=8 * p", "y": "=8 * p", "w": "=96 * p", "h": "=96 * p", "radius": "=28 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
++        { "type": "image", "src": "=either(icon, item.icon)", "fit": "pixelContain", "x": "50%", "y": "50%", "anchor": "center", "w": "=64 * p", "h": "=64 * p" }
++      ]
++    },
++    "dockapps": {
++      "type": "group", "layout": "row", "gap": "=4 * p", "h": "=112 * p", "with": { "gear": 1 },
++      "children": [
++        { "use": "dockapp", "onTap": "settings", "visible": "=gear && room >= 112", "with": { "icon": "peel/gear-64.png" } },
++        { "type": "list", "source": "apps", "ids": "files,bshare,pc,rocknixdsstore,browser", "direction": "row", "scrollMode": "none",
++          "w": "=max(0, room - gear * 116) * p", "h": "=112 * p", "itemW": "=112 * p", "itemH": "=112 * p", "stepX": "=116 * p",
++          "item": { "use": "dockapp", "visible": "=(i + 1 + gear) * 116 - 4 <= room" } }
++      ]
++    },
+     "dockrail": { "type": "rect", "x": "=16 * p", "y": "=920 * p", "w": "=(DW - 32) * p", "h": "=144 * p", "radius": "=36 * p", "fill": "=alpha(s1, 0.9)",
+                   "border": "=2 * p", "borderColor": "=hair" }
+   },
+@@ -319,8 +338,9 @@
+         ] },
+         { "use": "dockrail" },
+         { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [
+-          { "use": "dockbtn", "onTap": "start", "with": { "k": "Start", "label": "Settings", "prim": 0 } },
+           { "use": "dockbtn", "onTap": "select", "with": { "k": "Select", "icon": "peel/search-64.png", "prim": 0 } } ] },
++        // (the shortcuts between the actions: the room the actions leave, their widths as drawn at the Thor's sizes)
++        { "use": "dockapps", "x": "=256 * p", "y": "=936 * p", "with": { "room": "=DW - 256 - 12 - (sys.hasResume ? 460 : 214) - 32" } },
+         { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=32 * p", "y": "=936 * p", "children": [
+           { "use": "dockbtn", "onTap": "x", "visible": "=sys.hasResume", "with": { "k": "X", "label": "Resume", "prim": 0 } },
+           { "use": "dockbtn", "onTap": "a", "with": { "k": "A", "label": "Open", "prim": 1 } } ] }
+@@ -433,8 +453,10 @@
+         { "use": "dockrail" },
+         { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [
+           { "use": "dockbtn", "onTap": "b", "with": { "k": "B", "label": "Back", "prim": 0 } },
+-          { "use": "dockbtn", "onTap": "l", "with": { "k": "L", "icon": "thor-oled/chevL-48.png", "prim": 0 } },
+-          { "use": "dockbtn", "onTap": "r", "with": { "k": "R", "icon": "thor-oled/chevR-48.png", "prim": 0 } } ] },
++          { "use": "dockbtn", "onTap": "l", "with": { "k": "L", "prim": 0 } },
++          { "use": "dockbtn", "onTap": "r", "with": { "k": "R", "prim": 0 } } ] },
++        // (no Settings in the library's: Start is there, and the room is Files')
++        { "use": "dockapps", "x": "=500 * p", "y": "=936 * p", "with": { "gear": 0, "room": "=DW - 500 - 12 - (empty ? 0 : 506) - 32" } },
+         { "type": "group", "layout": "row", "gap": "=12 * p", "right": "=32 * p", "y": "=936 * p", "visible": "=!empty", "children": [
+           { "use": "dockbtn", "onTap": "y", "with": { "k": "Y", "icon": "thor-oled/heart-32.png", "prim": "=game.fav ? 2 : 0" } },
+           { "use": "dockbtn", "onTap": "x", "with": { "k": "X", "icon": "thor-oled/ui/sliders-32.png", "prim": 0 } },
+diff --git a/system/rootfs/usr/share/banana/themes/peel/gear-64.png b/system/rootfs/usr/share/banana/themes/peel/gear-64.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7c529d05de16e81e7eda0b39bcf5ac921919bba
+GIT binary patch
+literal 542
+zcmV+(0^$9MP)<h;3K|Lk000e1NJLTq002M$002M;1^@s6s%dfF0000WV@Og>004R>
+z004l5008;`004mK004C`008P>0026e000+ooVrmw00006VoOIv0RI600RN!9r;`8x
+z00(qQO+^Rl3mz9EBq!dbyZ`_Jlu1NERCwC$n_W%=F${!V#CZ@LASXg_7!W7g1GMUe
+z%2T9jl^@#)JE5NMvDzly@g#AQR)i1|nG>MT+e$G#0R&izBh|i%h-}-|d?=-KXl&sf
+zKmpJJpcxrwwb}esdagJ2_cZ1LZNDnQJK)*zon}T;O1*X7)n7)@ugMAF9bi$*HI|RY
+zT1SL;00lq?fac!{a6Mn-dcMRJU>2V03A!5Wv;Ok-DkA<}WOxU7DnSUf@jf~a&;f>L
+zr_}g&W3@<aZpmX^k#W<WAiM)wDyep1S`4$aYL%%up|C16`=tX4pG{ro2TpmLar7LZ
+zjU&7RC;&PDG!y_G02&H_4gd`+!J)T$0L=FS8LuO}yTME?^Y5P@u6GOX0LytmR&?lG
+z!0Q~t$q&y2E&SP;V9r==cV=y;#%TND9WecN*t$=*w$p2ux5GxJ%>liP&A7+AXLRgm
+z=zv)b?K84!#`lDG!1UYUTCM-{^=;~;P}_^LUsi$^_)F0N0UiSWU*JFimV^SJ13<%n
+gjR6E8gpg(U1@}#m?6M$IssI2007*qoM6N<$f`~2TBLDyZ
+
+literal 0
+HcmV?d00001
+
+diff --git a/ui/src/layout.cpp b/ui/src/layout.cpp
+index db27662..652f554 100644
+--- a/ui/src/layout.cpp
++++ b/ui/src/layout.cpp
+@@ -6,6 +6,7 @@
+ #include "ra_browse.h"
+ #include <unistd.h>
+ #include <algorithm>
++#include <cctype>
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -1520,12 +1521,30 @@ namespace banana
+ 			std::string source = str(c, K("source"), "systems");
+ 			int n = 0, cur = -1;
+ 			std::vector<std::pair<std::string, std::string>> hl;
++			std::vector<int> appIdx;
+ 			if (source == "systems") { n = (int)systems.size(); cur = m->mSys; }
+ 			else if (source == "tabs") { n = (int)tabSrc.size(); cur = tabOf(m->mSys); }
+ 			else if (source == "games") { n = (int)games.size(); cur = m->mView == rnds::UI::HOME ? -1 : m->mGame; }
+ 			else if (source == "hints") { hl = hintsNow(); n = (int)hl.size(); }
+ 			else if (source == "range") n = intIn(num(c, K("count"), 0), 0, 4096);
+-			else { err("list source \"" + source + "\": systems, tabs, games, hints or range"); return; }
++			else if (source == "apps")
++			{
++				// (E15) the apps on the shelf, in the order of "ids" (comma-separated system ids; those not on the shelf,
++				// not installed or hidden, left out): a dock's shortcuts. A tap opens one as A on its home tile does
++				std::string ids = str(c, K("ids"), "files,rocknixdsstore,bshare,pc,browser");
++				for (size_t a = 0; a <= ids.size(); )
++				{
++					size_t b = ids.find(',', a);
++					if (b == std::string::npos) b = ids.size();
++					std::string id = ids.substr(a, b - a);
++					while (!id.empty() && id.front() == ' ') id.erase(0, 1);
++					while (!id.empty() && id.back() == ' ') id.pop_back();
++					for (int i = 0; i < (int)systems.size(); i++) if (!id.empty() && systems[i].id == id) { appIdx.push_back(i); break; }
++					a = b + 1;
++				}
++				n = (int)appIdx.size();
++			}
++			else { err("list source \"" + source + "\": systems, tabs, games, apps, hints or range"); return; }
+ 			std::string dirn = str(c, K("direction"), "free");
+ 			float itemW = (float)num(c, K("itemW"), dirn == "column" ? w : 100), itemH = (float)num(c, K("itemH"), dirn == "row" ? h : 40);
+ 			float gap = (float)num(c, K("gap"), 0);
+@@ -1600,6 +1619,7 @@ namespace banana
+ 				is.set("last", EV(i == n - 1 ? 1.0 : 0.0));
+ 				if (source == "hints") { is.set("item.key", EV(hl[i].first)); is.set("item.label", EV(hl[i].second)); }
+ 				else if (source == "tabs") { const rnds::SysInfo* si = &systems[tabSrc[i]]; int idx = tabSrc[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
++				else if (source == "apps") { const rnds::SysInfo* si = &systems[appIdx[i]]; int idx = appIdx[i]; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
+ 				else if (source == "systems") { const rnds::SysInfo* si = &systems[i]; int idx = i; is.resolve = [this, si, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && sysField(*si, idx, k.substr(5), o); }; }
+ 				else if (source == "games") { const rnds::GameInfo* gi = &games[i]; int idx = i; is.resolve = [this, gi, idx](const std::string& k, EV& o) { return k.compare(0, 5, "item.") == 0 && gameField(*gi, idx, k.substr(5), o); }; }
+ 			};
+@@ -1644,12 +1664,13 @@ namespace banana
+ 				if (source != "range" && hits.size() == before)
+ 				{
+ 					Ctx tc = ctx(tpl, &is, ik);
++					if (has(tc, K("visible")) && !flag(tc, K("visible"))) continue;	// (an item the theme hid: no target)
+ 					float nw, nh;
+ 					natural(tc, iw, ih, f.k, nw, nh);
+ 					Box tb = boxOf(tc, iw, ih, nw, nh);
+ 					float x0 = itf.x + tb.x * f.k, y0 = itf.y + tb.y * f.k;
+ 					hits.push_back(Hit{ f.screen, x0 * s0, y0 * s0, (x0 + tb.w * f.k) * s0, (y0 + tb.h * f.k) * s0, source, i,
+-						source == "hints" ? "key:" + hl[i].first : "" });
++						source == "hints" ? "key:" + hl[i].first : source == "apps" ? "open:" + systems[appIdx[i]].id : "" });
+ 				}
+ 			}
+ 		}
+@@ -2122,6 +2143,9 @@ namespace banana
+ 		};
+ 		int k = arg.empty() ? 1 : std::max(1, atoi(arg.c_str()));
+ 		if (act == "none") return false;
++		// (E15) a button mapped to what the host does: "open:files", "settings", "search", "quick"
++		if ((act == "open" && !arg.empty() && !isdigit((unsigned char)arg[0])) || act == "settings" || act == "search" || act == "quick")
++			return request(arg.empty() ? act : act + ":" + arg);
+ 		if (act == "prev") return move(c - k);
+ 		if (act == "next") return move(c + k);
+ 		if (act == "first") return move(0);
+@@ -2223,6 +2247,9 @@ namespace banana
+ 					{ "l", rnds::UI::L }, { "r", rnds::UI::R }, { "left", rnds::UI::LEFT }, { "right", rnds::UI::RIGHT }, { "up", rnds::UI::UP }, { "down", rnds::UI::DOWN } };
+ 				auto b = btn.find(a);
+ 				if (b != btn.end()) return press(b->second);
++				// (E15) what the host does: a system's page or shelf, Settings, search, the quick menu (Start and Select's
++				// taps are the menu's Settings and search: they were dead taps before)
++				if (request(a == "start" ? "settings" : a == "select" ? "search" : act)) return true;
+ 				continue;
+ 			}
+ 			bool homeList = h.source == "systems" && mView == rnds::UI::HOME, gameList = h.source == "games" && mView == rnds::UI::LIBRARY;
+@@ -2240,6 +2267,13 @@ namespace banana
+ 
+ 	bool LayoutMenu::touchMove(int, float, float) { return false; }
+ 
++	bool LayoutMenu::request(const std::string& act)
++	{
++		if (act == "settings" || act == "search" || act == "quick") { mRequest = act; return true; }
++		if (act.compare(0, 5, "open:") == 0 && act.size() > 5) { mRequest = act; return true; }
++		return false;
++	}
++
+ 	void LayoutMenu::update(double t)
+ 	{
+ 		double dt = d->last > 0 ? std::max(0.0, t - d->last) : 16;	// (a long gap: nothing moved meanwhile, it arrives)
+diff --git a/ui/src/layout.h b/ui/src/layout.h
+index 425c22d..a2343b4 100644
+--- a/ui/src/layout.h
++++ b/ui/src/layout.h
+@@ -55,6 +55,7 @@ namespace banana
+ 		// the theme's "home": "tabs" on an AYN Thor: system tabs over the games, no home view (the library's Apps collection
+ 		// goes with it: Library::setTabsHome)
+ 		bool tabsHome() const;
++		std::string takeRequest() override { std::string r; r.swap(mRequest); return r; }
+ 
+ 		struct Node;
+ 		struct Impl;
+@@ -67,6 +68,10 @@ namespace banana
+ 		bool mDown = false;
+ 		float downX = 0, downY = 0;
+ 		int downScreen = 0;
++		std::string mRequest;	// (takeRequest's)
++		// an action the host does (open:<id>, settings, search, quick; a tap's start and select are settings and search):
++		// kept for takeRequest, true; false for any other
++		bool request(const std::string& act);
+ 		std::function<void()> mQueued, mFinished;
+ 		std::function<void(const std::string&)> mLog;
+ 		std::vector<std::string> mErrors;
+diff --git a/ui/src/main.cpp b/ui/src/main.cpp
+index da49b30..986c75b 100644
+--- a/ui/src/main.cpp
++++ b/ui/src/main.cpp
+@@ -404,6 +404,36 @@ static bool openPage(Settings& st, const std::string& page)
+ 	return false;
+ }
+ 
++// what a theme's tap or button asked of the host (Menu::takeRequest, E15: the dock's app shortcuts), done: "open:<id>"
++// as A on that system's home tile (its own page: Files, Bshare, PC games; else its shelf), "settings", "search" (the
++// keyboard, as SELECT), "quick" (the quick menu). What was done, for the log ("" nothing asked). variant: the theme, for
++// Settings' look ("" as it is)
++template <class U> static std::string uiRequest(U& ui, Settings& st, Host& lib, const std::string& variant)
++{
++	const std::string rq = ui.takeRequest();
++	if (rq.empty()) return "";
++	ui.touchCancel();
++	if (!variant.empty()) st.setVariant(variant);
++	if (rq == "settings") { st.open(); return "settings open"; }
++	if (rq == "search") { st.openSearch(lib.searchQuery()); return "search open"; }
++	if (rq == "quick") return openPage(st, "quick") ? "quick open" : "quick: none";
++	if (rq.compare(0, 5, "open:") == 0)
++	{
++		const std::string id = rq.substr(5);
++		for (int i = 0; i < lib.systemCount(); i++)
++		{
++			if (lib.shelf(i).def.id != id) continue;
++			const std::string pg = internalPage(lib.shelf(i).def);
++			if (!pg.empty() && openPage(st, pg)) return pg + " open";
++			ui.setHome(i);
++			ui.press(rnds::UI::A);
++			return id + " opened";
++		}
++		return id + ": not on the shelf";
++	}
++	return rq + ": not a request";
++}
++
+ // a favourite starred or unstarred: once the shelf shows, the Favorites collection and the favourite systems are put
+ // right, and the cursor stays on the system it was on
+ template <class U> static bool rearrange(Host& lib, U& ui)
+@@ -1316,6 +1346,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant,
+ 			}
+ 			if (!uiButton(it->second, btn)) { logf("unknown button %s", b.c_str()); return 2; }
+ 			bool used = ui.press(btn);
++			const std::string rq = uiRequest(ui, settings, lib, "");
++			if (!rq.empty()) logf("press %s: %s", b.c_str(), rq.c_str());
+ 			recordView(ui, lib);
+ 			logf("press %s: %s, view %d sys %d game %d", b.c_str(), used ? "used" : "unused", (int)ui.view(), ui.systemIndex(), ui.gameIndex());
+ 		}
+@@ -1453,6 +1485,8 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant,
+ 			{
+ 				ui.touch(scr, x * k, y * k, true);
+ 				logf("touch %.0f %.0f: %s", x, y, ui.touch(scr, x * k, y * k, false) ? "used" : "unused");
++				const std::string rq = uiRequest(ui, settings, lib, "");
++				if (!rq.empty()) logf("touch %.0f %.0f: %s", x, y, rq.c_str());
+ 			}
+ 		}
+ 		else if (op == "gamepanel")
+@@ -3135,7 +3169,22 @@ int main(int argc, char** argv)
+ 		}
+ 		if (ev.type == InputEvent::TOUCH_DOWN) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touch(ev.screen, ev.x, ev.y, true); return; }
+ 		if (ev.type == InputEvent::TOUCH_MOVE) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touchMove(ev.screen, ev.x, ev.y); return; }
+-		if (ev.type == InputEvent::TOUCH_UP) { std::lock_guard<std::mutex> l(worker.uiLock); dirty |= ui->touch(ev.screen, ev.x, ev.y, false); return; }
++		if (ev.type == InputEvent::TOUCH_UP)
++		{
++			std::lock_guard<std::mutex> l(worker.uiLock);
++			dirty |= ui->touch(ev.screen, ev.x, ev.y, false);
++			// (a dock's shortcut: an app's page, Settings, the search: E15)
++			const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
++			if (!rq.empty())
++			{
++				logf("tap: %s", rq.c_str());
++				if (settingsView.isOpen()) recordEvent("settings", "open");
++				rep.key = Key::NONE;
++				sound.play("select");
++				dirty = true;
++			}
++			return;
++		}
+ 		if (ev.type == InputEvent::RELEASE) { if (rep.key == ev.key) rep.key = Key::NONE; return; }
+ 		if (ev.type == InputEvent::PRESS && (ev.key == Key::A || ev.key == Key::X))
+ 		{
+@@ -3166,6 +3215,9 @@ int main(int argc, char** argv)
+ 			dirty = true;
+ 			if (const char* s = soundOf(ev.key, before, ui->view())) sound.play(s);
+ 		}
++		// (a button the theme maps to an app's page, Settings, the search or the quick menu: E15)
++		const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
++		if (!rq.empty()) { logf("press: %s", rq.c_str()); rep.key = Key::NONE; sound.play("select"); dirty = true; return; }
+ 		if (fstat.on) logf("press %d: view %d sys %d game %d", (int)ev.key, (int)ui->view(), ui->systemIndex(), ui->gameIndex());
+ 		if (ev.key == Key::LEFT || ev.key == Key::RIGHT || ev.key == Key::UP || ev.key == Key::DOWN || ev.key == Key::L || ev.key == Key::R)
+ 		{
+diff --git a/ui/src/menu.h b/ui/src/menu.h
+index dc39d8e..d1daea8 100644
+--- a/ui/src/menu.h
++++ b/ui/src/menu.h
+@@ -37,6 +37,9 @@ namespace banana
+ 		virtual bool setSaver(bool /*on*/) { return false; }
+ 		// workOnce guards what it shares with the drawing itself: the worker may run it without the UI's lock
+ 		virtual bool ownLocking() const { return false; }
++		// what a theme's tap or button asked of the host, once (E15), "" for nothing: "open:<system id>" (that system's
++		// page or shelf, as A on its home tile), "settings", "search", "quick"
++		virtual std::string takeRequest() { return ""; }
+ 	};
+ 
+ 	// ROCKNIXDS Pixel's engine, the Dark and Light themes
+diff --git a/ui/tests/setup-thor.sh b/ui/tests/setup-thor.sh
+index af8ee7b..9375702 100644
+--- a/ui/tests/setup-thor.sh
++++ b/ui/tests/setup-thor.sh
+@@ -202,4 +202,13 @@ ts_check touch "rowstate: grid sel=0"
+ grep -q '^quick_resume = on' "$TS/data/settings.conf" || { echo "FAIL thor touch: one tap on Quick resume wasn't saved"; fail=1; }
+ grep 'touch targets:' "$OUT/thor-st-touch.log" | awk '{ if ($(NF-3) < 112 || $(NF-1) < 112) { print "FAIL thor touch: a target under 112 px: " $0; bad = 1 } } END { exit bad }' || fail=1
+ grep -q 'touch targets:' "$OUT/thor-st-touch.log" || { echo "FAIL thor touch: BANANA_TOUCHDEBUG logged no targets"; fail=1; }
++# the dock's app shortcuts in Peel (E15): Files opens from the home and from a library and B goes back where it was; the
++# gear opens Settings, the Select button the search (both were dead taps)
++ts_run dock "home 0; wait 600; frame; touch 1 222 450; press b; press right; touch 1 162 450; press b; touch 1 60 450; press b; press a; wait 600; frame; touch 1 290 450; press b; press right"
++ts_check dock "touch 222 450: files open"
++ts_check dock "press right: used, view 0 "
++ts_check dock "touch 162 450: settings open"
++ts_check dock "touch 60 450: search open"
++ts_check dock "touch 290 450: files open"
++ts_check dock "press right: used, view 1 "
+ sed -i 's/^theme = .*/theme = user:thor-oled/' "$TS/data/settings.conf"
+-- 
+2.43.0
+

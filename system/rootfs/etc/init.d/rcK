@@ -6,6 +6,10 @@
 # save and the card is unmounted can't put the handheld to sleep instead of off (bananad itself still runs: it TERMs
 # a game on its own shutdown and waits for it)
 touch /run/banana/powering-off 2>/dev/null
+# an update on trial whose menu came up, shut down from (or switched off) before the trial's 10 s were over, worked:
+# kept. A boot shut down before its menu came isn't counted (once a trial); the trial's own restart, a menu that
+# never came, is (banana-slot: docs/review/23-banana-slot-review.md SL-05)
+/usr/libexec/banana/slot shutdown >/dev/null 2>&1
 # the game's process group first (banana-ui starts each game in its own session; a poweroff over SSH reaches
 # BananaDS, SuperDrastic and the ports too, and they write their saves), then the menu; waited for until they are
 # gone, up to 3 s, instead of a second whatever happened
@@ -53,8 +57,19 @@ else
     [ -n "$t" ] && [ "$t $b" != "$old_t $old_b" ] && echo "$t $b" > /data/banana/backlight
 fi
 /usr/libexec/banana/boot-log off   # the boot's log, complete, whenever the handheld is turned off; the battery noted
+# what holds a file on the card open for writing, let go of, or /data can't be unmounted (or even made read-only): a PC
+# game's image (pc-games) and zram's backing file (tune zram-off, with zram_writeback = on; docs/review/25 PM-09)
+# (the PC game memory mode first: its guard, in a session of its own, writes its record to /data until "off" stops it,
+# and "off" puts the game's sysctls back; with powering-off set it starts no service again. docs/review/28)
+[ -x /usr/libexec/banana/pc-memory ] && /usr/libexec/banana/pc-memory off 143 >/dev/null 2>&1
+[ -x /usr/libexec/banana/pc-games ] && /usr/libexec/banana/pc-games umount >/dev/null 2>&1
+[ -n "$HW_ZRAM_WRITEBACK" ] && /usr/libexec/banana/tune zram-off 2>/dev/null
 sync
 umount /data 2>/dev/null || mount -o remount,ro /data
 sync
+# banana-thermald (the AYN Thor's fan and stick lights) stopped first: its breathing and battery lights would light the
+# LEDs again after the loop below, and its worker leaves them as they are when init's TERM comes (the fan at its safe
+# speed meanwhile)
+killall banana-thermald 2>/dev/null && for i in 1 2 3 4 5 6 7 8 9 10; do pidof banana-thermald >/dev/null || break; sleep 0.1; done
 # the LEDs off: switched off, the handheld shows nothing (bananad stopped above, so it doesn't put them back)
 for l in /sys/class/leds/*; do echo none > "$l/trigger"; echo 0 > "$l/brightness"; done 2>/dev/null

@@ -10,7 +10,9 @@
 (function (global) {
   "use strict";
 
-  const VIEWS = ["home", "library", "launch", "all"];
+  // (the engine's screens: the three views, "all" over every view, "saver" for the screensaver, "settings" under
+  // Settings' own pages; layout.cpp renderChrome / the saver)
+  const VIEWS = ["home", "library", "launch", "all", "saver", "settings"];
   const SCREENS = ["top", "bottom"];
 
   // ---- the palettes (ui/rnds/RndsUI.cpp) and the accents, as theme-builder.html has them -----------------
@@ -23,7 +25,8 @@
     rule: "#45403d", bubbleBand: "#38333b", bubbleBody: "#191820", bubbleLow: "#0f0e13",
     trackBg: "#100f14", trackHi: "#353039", trackShade: "#00000073", slotOn: "#ffffff", railBg: "#100f14", faceMuted: "#45403d",
     favBorder: "#ff3b4a", favBand: "#5a2430", favBody: "#2a1016", favInk: "#ff8a96", glint: "#ffffff47", floor: "#00000059",
-    slotDark: "#070609", slotLip: "#45403d", cartLabel: "#f1ede2", onPick: "#17161c", onPickAccent: "#7a3a00" };
+    slotDark: "#070609", slotLip: "#45403d", cartLabel: "#f1ede2", onPick: "#17161c", onPickAccent: "#7a3a00",
+    warn: "#ffb020", info: "#5ab8ff", focus: "@accent" };
   const LIGHT = { ink: "#2a2620", muted: "#7a7262", line: "#a69d8c", edge: "#3a342c", navy: "#fffaf0", red: "#e23b4a",
     shade40: "#3a2e1438", shade45: "#3a2e1440", shade35: "#3a2e1424", blackish: "#3a2e144d",
     screenBg: "#f3efe6", screenFrame: "#d4ccbd", screenBand: "#fdfcf9", ditherA: "#3a2e1412", ditherB: "#3a2e1409",
@@ -33,7 +36,8 @@
     rule: "#d6cfc0", bubbleBand: "#ffffff", bubbleBody: "#faf7f0", bubbleLow: "#ddd5c6",
     trackBg: "#e6dfd0", trackHi: "#ffffff", trackShade: "#3a2e142e", slotOn: "@accent", railBg: "#e6dfd0", faceMuted: "#d6cfc0",
     favBorder: "#e23b4a", favBand: "#fff2f3", favBody: "#ffdfe3", favInk: "#c8283a", glint: "#ffffff73", floor: "#3a2e1433",
-    slotDark: "#2a2620", slotLip: "#a69d8c", cartLabel: "#ffffff", onPick: "#17161c", onPickAccent: "#7a3a00" };
+    slotDark: "#2a2620", slotLip: "#a69d8c", cartLabel: "#ffffff", onPick: "#17161c", onPickAccent: "#7a3a00",
+    warn: "#ffb020", info: "#5ab8ff", focus: "@accent" };
   const ACCENTS = { yellow: ["#f0b429", "#ffe68a", "#8a5a00", "#ffcf5c", "#c98f12"],
     blue: ["#4a9fe0", "#b7e1ff", "#0f3f66", "#7cc0f2", "#2f7fc0"],
     red: ["#e8574d", "#ffb8b0", "#7a1a14", "#f58a80", "#c23b32"],
@@ -50,6 +54,8 @@
     ["Favourites", ["favBorder", "favBand", "favBody", "favInk"]],
     ["Other", ["meterBg", "brandBg", "kbdBg", "kbdInk", "blackish", "shade35", "shade40", "shade45"]],
     ["Settings", ["onPick", "onPickAccent"]],
+    // (what a colour means: a warning's notice, neutral news, the material look's focus ring: ui/src/settings_v3.cpp)
+    ["Meaning", ["warn", "info", "focus"]],
   ];
   const COLOR_KEYS = COLOR_GROUPS.flatMap((g) => g[1]);
   const SOUNDS = ["scroll", "select", "back", "fav", "ready", "insert"];
@@ -60,7 +66,9 @@
 
   // ---- buttons and the actions a view can bind ------------------------------------------------------------
   const BUTTONS = ["left", "right", "up", "down", "a", "b", "x", "y", "l", "r"];
-  const BUTTON_ACTIONS = [["prev", "the previous item"], ["next", "the next item"], ["prev:3", "back 3 items (a grid's row)"],
+  const BUTTON_ACTIONS = [["prev", "the previous item"], ["next", "the next item"],
+    ["row-", "a row up (as many items as the grid's columns)"], ["row+", "a row down"],
+    ["row-:3", "three rows up (a screen of a grid)"], ["row+:3", "three rows down"], ["prev:3", "back 3 items"],
     ["next:3", "forward 3 items"], ["prev:5", "back 5 items"], ["next:5", "forward 5 items"], ["prev:10", "back 10 items"], ["next:10", "forward 10 items"], ["first", "the first item"], ["last", "the last item"], ["open", "open the system / play the game"],
     ["back", "leave the library"], ["fav", "star the selection"], ["resume", "the system's last game"],
     ["prevSystem", "the previous system"], ["nextSystem", "the next system"], ["none", "nothing"]];
@@ -91,12 +99,15 @@
     group: [["children", "tree"], ["layout", "enum", ["row", "column"]], ["gap", "number"], ["padding", "number"],
       ["justify", "enum", ["start", "center", "end", "between"]], ["align", "enum", ["start", "center", "end"]],
       ["fill", "color"], ["gradient", "object"], ["radius", "length"], ["border", "any"], ["borderColor", "color"], ["shadow", "object"]],
-    list: [["source", "enum", ["systems", "games", "hints", "range"]], ["direction", "enum", ["row", "column", "grid", "free"]],
+    list: [["source", "enum", ["systems", "games", "hints", "range", "tabs"]], ["direction", "enum", ["row", "column", "grid", "free"]],
       ["columns", "number"], ["itemW", "number"], ["itemH", "number"], ["gap", "number"], ["stepX", "number"], ["stepY", "number"],
       ["scrollMode", "enum", ["center", "edge", "none"]], ["loop", "bool"], ["flow", "bool"], ["range", "number"], ["count", "number"],
       ["selectedOnTop", "bool"], ["item", "tree"]],
+    // a video (layout.cpp drawVideo): silent, looping, cut to cover its box, after "delay" ms on the same src. Only the
+    // AYN Thor's build plays it (FFmpeg); elsewhere, and in this page's preview, it draws nothing
+    video: [["src", "text"], ["delay", "number"]],
   };
-  const TYPE_LABELS = { rect: "Rectangle", text: "Text", image: "Picture", group: "Group", list: "List" };
+  const TYPE_LABELS = { rect: "Rectangle", text: "Text", image: "Picture", group: "Group", list: "List", video: "Video" };
 
   // ---- what the inspector calls each property, and a plain-words explanation ---------------------------------
   // Keyed by the JSON property name, so every field gets a readable label and a hint without the tables above
@@ -117,7 +128,7 @@
     justify: "Justify", source: "Shows", direction: "Direction", columns: "Columns",
     itemW: "Item width", itemH: "Item height", stepX: "Step X", stepY: "Step Y",
     scrollMode: "Scroll", loop: "Loop", flow: "Flow", range: "Range", count: "Count",
-    selectedOnTop: "Selected on top", item: "Item",
+    selectedOnTop: "Selected on top", item: "Item", delay: "Delay",
     name: "Name", author: "Author", debug: "Show problems on screen",
     use: "Use a component", with: "Values to pass in",
   };
@@ -180,6 +191,7 @@
     range: "A free list draws this many items either side of the selection.",
     count: "How many items a \"range\" list makes.",
     selectedOnTop: "Draw the selected one last, over its neighbours.",
+    delay: "How long the same video must stay selected before it plays, in ms (700: not while scrolling past).",
     item: "The element that is repeated: write it once and the menu repeats it for every system or game.",
     name: "What Settings shows in the theme list.",
     author: "Your name. Kept in the file so people know who made it.",
@@ -189,15 +201,18 @@
 
   // ---- hooks: everything an expression can read (layout.cpp hook(), sysField(), gameField()) ---------------
   const SYS_FIELDS = ["id", "name", "maker", "color", "accent", "icon", "games", "played", "time", "fav", "app",
-    "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index"];
+    "hasResume", "resumeTitle", "resumeEyebrow", "resumeBox", "resumeCart", "resumeLabel", "resumeArt", "index",
+    "resumeWhen", "recent1Art", "recent2Art"];
   const GAME_FIELDS = ["title", "sub", "plays", "last", "time", "box", "cart", "label", "art", "rom", "romIcon", "icon",
-    "achA", "achB", "achLabel", "achProgress", "fav", "index", "systemId", "systemName"];
+    "achA", "achB", "achLabel", "achProgress", "fav", "index", "systemId", "systemName", "dlProgress",
+    "achievements", "achievementsTotal", "system", "artAspect", "video", "shot",
+    "raState", "raEarned", "raTotal", "raPoints", "raPointsEarned", "raBadges", "raBadge<n>", "raBadge<n>Earned"];
   const HOOKS = [
-    { group: "The view", names: ["view", "W", "H", "screen"] },
-    { group: "Time", names: ["time", "clock", "date", "moved", "entered", "dir"] },
-    { group: "Status", names: ["battery", "charging", "batteryMode", "online", "motion", "brand"] },
-    { group: "Colour", names: ["accent", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "palette.<name>"] },
-    { group: "The list", names: ["cursor", "count", "scroll", "systems.count", "games.count"] },
+    { group: "The view", names: ["view", "W", "H", "screen", "screenX", "screenY", "screenW", "screenH", "tabs"] },
+    { group: "Time", names: ["time", "clock", "date", "day", "month", "monthDay", "moved", "entered", "dir", "paused", "saverTime"] },
+    { group: "Status", names: ["battery", "charging", "batteryMode", "online", "motion", "textScale", "brand", "videoShowing"] },
+    { group: "Colour", names: ["accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "palette.<name>"] },
+    { group: "The list", names: ["cursor", "count", "scroll", "systems.count", "systemCount", "games.count", "gameCount"] },
     { group: "The launch view", names: ["launch.progress", "launch.t"] },
     { group: "An empty library", names: ["empty", "empty.title", "empty.hint"] },
     { group: "The selected system (sys.*)", names: SYS_FIELDS.map((f) => "sys." + f) },

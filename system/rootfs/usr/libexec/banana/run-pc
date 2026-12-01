@@ -60,6 +60,8 @@ mem_on() {
     [ -x "$L/pc-memory" ] || return 0
     k=$(sed -n 's/^[[:space:]]*ksm[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
     m=$(sed -n 's/^[[:space:]]*mem[[:space:]]*=[[:space:]]*//p' "$F" 2>/dev/null | tail -n 1 | tr -d '\r')
+    # (an arm64 entry is "tight" unless it says: pc-games' own default for it)
+    [ -z "$m" ] && grep -q '^[[:space:]]*arch[[:space:]]*=[[:space:]]*arm64' "$F" 2>/dev/null && m=tight
     { [ "$k" = on ] || { [ "$m" = tight ] && [ "$k" != off ]; }; } && k=ksm || k=
     # (the menu's Quit game ends the game's process group with SIGTERM: the memory mode is put back all the same, and the
     # image let go of as after a game that ends by itself; left mounted, its loop device kept /data busy at power-off.

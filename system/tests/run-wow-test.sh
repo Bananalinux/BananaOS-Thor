@@ -27,19 +27,24 @@ bad() { echo "FAIL run-wow: $*"; fail=1; }
 GE=$T/steam/compatibilitytools.d/GE-Proton11-12-aarch64/files
 mkdir -p "$GE/bin" "$GE/lib/wine/dxvk/aarch64-windows" "$T/lib" "$T/bin" "$T/proc" "$T/pc" "$T/mnt" "$T/data"
 for d in d3d11 dxgi; do echo "arm64 $d" > "$GE/lib/wine/dxvk/aarch64-windows/$d.dll"; done
+# (an older GE-Proton beside it, later by plain name order: 11-9 after 11-12; the newest by version must win)
+OLDGE=$T/steam/compatibilitytools.d/GE-Proton11-9-aarch64/files; mkdir -p "$OLDGE/bin"
+printf '#!/bin/sh\necho "OLD GE $*" >> "%s/log"\n' "$T" > "$OLDGE/bin/wine"; chmod +x "$OLDGE/bin/wine"
 # wine: its words and environment written down; wineboot makes the prefix; the client waits until "taskkill" (or
-# exits 3 at once with BANANA_T_QUICK); taskkill marks it stopped
+# exits 3 at once with BANANA_T_QUICK); taskkill marks it stopped (not with BANANA_T_IGNORE_CLOSE: a client that doesn't
+# close); a TERM straight to the client written down (the menu's Quit must not reach it: it wouldn't save)
 cat > "$GE/bin/wine" <<EOF
 #!/bin/sh
 echo "wine \$0 \$* [WINEPREFIX=\$WINEPREFIX] [OV=\$WINEDLLOVERRIDES] [\$WINEESYNC \$WINEFSYNC \$TU_DEBUG \$MESA_VK_WSI_PRESENT_MODE] [ICD=\${VK_ICD_FILENAMES-}] [DISPLAY=\${DISPLAY-}]" >> "$T/log"
 case "\$*" in
 *wineboot*) mkdir -p "\$WINEPREFIX/drive_c/windows/system32" "\$WINEPREFIX/dosdevices"; : > "\$WINEPREFIX/system.reg" ;;
-*taskkill*) : > "$T/stopped" ;;
-*Wow-ARM64.exe*) [ -n "\$BANANA_T_QUICK" ] && exit 3; i=0; while [ ! -e "$T/stopped" ] && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i+1)); done; exit 0 ;;
+*taskkill*) [ -z "\$BANANA_T_IGNORE_CLOSE" ] && : > "$T/stopped" ;;
+*Wow-ARM64.exe*) [ -n "\$BANANA_T_QUICK" ] && exit 3; trap 'echo "wine: client got TERM" >> "$T/log"; exit 143' TERM; i=0; while [ ! -e "$T/stopped" ] && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i+1)); done; exit 0 ;;
 esac
 exit 0
 EOF
-printf '#!/bin/sh\necho "wineserver $0 $*" >> "%s/log"\n' "$T" > "$GE/bin/wineserver"
+# wineserver: -k ends everything (the client stand-in too)
+printf '#!/bin/sh\necho "wineserver $0 $*" >> "%s/log"\n[ "$1" = -k ] && : > "%s/stopped"\nexit 0\n' "$T" "$T" > "$GE/bin/wineserver"
 printf '#!/bin/sh\necho "BOX64 $*" >> "%s/log"\n' "$T" > "$T/box64"
 printf '#!/bin/sh\necho "notify $*" >> "%s/log"\n' "$T" > "$T/lib/notify"
 # pc-memory: only its "env" asked here (what the mode is)
@@ -159,15 +164,26 @@ rm -rf "$ROMS/World of Warcraft/_forever_/WTF"
 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
 [ "$(grep -c . "$C" 2>/dev/null)" = 9 ] && grep -qx 'SET gxApi "D3D11"' "$C" || bad "a new Config.wtf: $(tr '\n' '|' < "$C" 2>/dev/null)"
 # extra keys the owner adds (/data/pc/wow-cvars: a client knob for its background download, once one is known)
-printf 'someKnob 0\n# a note\n' > "$T/pc/wow-cvars"
+printf 'someKnob 0\n# a note\ntextLocale "enUS"\nspacedKey two words\n' > "$T/pc/wow-cvars"
 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
-grep -qx 'SET someKnob "0"' "$C" || bad "wow-cvars' keys not forced: $(tr '\n' '|' < "$C")"
+grep -qx 'SET someKnob "0"' "$C" && grep -qx 'SET textLocale "enUS"' "$C" && grep -qx 'SET spacedKey "two words"' "$C" ||
+    bad "wow-cvars' keys not forced as written: $(tr '\n' '|' < "$C")"
 rm -f "$T/pc/wow-cvars"
 # the window on the top output, full screen (sway's rule for its X11 class)
 : > "$T/log"; PATH="$T/bin:$PATH" BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1
 grep -q '^swaymsg for_window \[class=.*[Ww]ow.*\] move window to output DSI-2, fullscreen enable' "$T/log" || bad "no sway rule for the client's window: $(grep swaymsg "$T/log")"
+# (once per sway: again only for a sway that is a new one, its socket another)
+for s in a a b; do PATH="$T/bin:$PATH" SWAYSOCK="$T/sway-$s.sock" BANANA_TOP=DSI-2 BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" >/dev/null 2>&1; done
+[ "$(grep -c '^swaymsg for_window' "$T/log")" = 3 ] || bad "the sway rule not once per sway: $(grep -c '^swaymsg for_window' "$T/log") times"
+# a C: program isn't run-wow's: said so, not "isn't there"
+printf 'exe = C:/Games/WoW/_forever_/Wow-ARM64.exe\narch = arm64\nlauncher = wow\n' > "$T/c.pc"; : > "$T/log"
+BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$T/c.pc" > "$T/out" 2>&1 && bad "a C: entry ran"
+grep -q 'C:' "$T/log" && ! grep -q "isn't there" "$T/log" || bad "a C: entry: $(grep notify "$T/log")"
 
 # ---- the space guard ----
+# the free space unknown (df failing): not taken for "none left" - the game starts, no shell error
+: > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=oops sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 || bad "an unknown free space refused the start: $(cat "$T/out")"
+grep -q '^pc-games run' "$T/log" || bad "an unknown free space: the client not started: $(cat "$T/out")"
 : > "$T/log"; BANANA_PC_GAMES="$T/fakepc" BANANA_WOW_FREE_MB=5000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "started with 5 GB free"
 grep -q '^pc-games run' "$T/log" && bad "the client started under the threshold"
 grep -q '^notify ' "$T/log" || bad "under the threshold: no notice"
@@ -183,6 +199,32 @@ grep -q "^notify .*" "$T/log" || bad "space guard: no notice"
 [ "$(grep -c "^wl long $SH$" "$T/log")" = 1 ] || bad "the downloading hook: wowf-login long not called once: $(grep '^wl' "$T/log")"
 [ -e "$T/run/wow-long" ] && bad "the downloading hook's marker left for the next run"
 grep -q "^companion $ROMS/World of Warcraft/_forever_ \[$SH\]$" "$T/log" && grep -q '^companion-stopped' "$T/log" || bad "the companion hook: $(grep companion "$T/log")"
+
+# ---- the menu's Quit: TERM to run-wow's group. The client (in a session of its own) not TERMed, asked to close
+# (taskkill); one that doesn't close ended (stop --kill) after the grace ----
+quit_run() {
+    rm -f "$T/stopped"; : > "$T/log"; : > "$T/data/logs/pc-games.log"
+    BANANA_T_WL=none BANANA_WOW_FREE_MB=50000 setsid sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 & q=$!
+    sleep 2; kill -TERM -$q 2>/dev/null
+    i=0; while kill -0 $q 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+    kill -0 $q 2>/dev/null && { bad "Quit: run-wow still running after 15 s"; kill -KILL -$q 2>/dev/null; }
+    wait $q 2>/dev/null
+}
+quit_run
+grep -q 'wine: client got TERM' "$T/log" && bad "Quit: the group's TERM reached the client (it wouldn't save)"
+grep -q 'taskkill.*Wow-ARM64.exe' "$T/log" || bad "Quit: the client not asked to close: $(cat "$T/log")"
+grep -q 'stop: ending Wine' "$T/data/logs/pc-games.log" && bad "Quit: Wine ended though the client closed"
+BANANA_T_IGNORE_CLOSE=1 quit_run
+grep -q 'stop: ending Wine' "$T/data/logs/pc-games.log" || bad "Quit: a client that doesn't close not ended: $(cat "$T/log")"
+grep -q 'wine: client got TERM' "$T/log" && bad "Quit (not closing): the group's TERM reached the client"
+
+# ---- a refused start (Steam running): a notice, and nothing done before it ----
+mkdir -p "$T/proc/4242"; echo gamescope-wl > "$T/proc/4242/comm"; : > "$T/log"; cp "$C" "$T/before.wtf"
+BANANA_T_WL=saved BANANA_WOW_FREE_MB=50000 sh "$T/lib/run-wow" "$W" > "$T/out" 2>&1 && bad "run-wow started beside gamescope"
+grep -q '^notify .*[Ss]team' "$T/log" || bad "beside gamescope: no notice naming Steam: $(grep notify "$T/log")"
+grep -q '^wl shadow\|^wl write\|^companion\|Wow-ARM64.exe -d3d11' "$T/log" && bad "beside gamescope: the sign-in, companion or client started: $(cat "$T/log")"
+cmp -s "$C" "$T/before.wtf" || bad "beside gamescope: Config.wtf changed"
+rm -rf "$T/proc/4242"
 
 # ---- the saved sign-in (guide 02's wowf-login) ----
 R="$ROMS/World of Warcraft/_forever_"
@@ -227,6 +269,11 @@ cp "$T/lx/run-wow" "$T/lx/pc-games"; chmod +x "$T/lx/"*; printf 'HW_SERVICES=sys
 grep -q "^lx run-wow $W$" "$T/log" || bad "run-pc didn't hand WoW to run-wow: $(cat "$T/log")"
 grep -q "^lx pc-games run" "$T/log" && bad "run-pc ran WoW as a plain PC game"
 grep -q "^lx pc-games umount$" "$T/log" || bad "run-pc didn't let go after WoW"
+# an arm64 entry with no "mem": run as tight (pc-games' default for it), so run-pc's memory mode merges (KSM) too
+printf '#!/bin/sh\necho "lx pc-memory $*" >> "%s/log"\nexit 0\n' "$T" > "$T/lx/pc-memory"; chmod +x "$T/lx/pc-memory"
+printf 'exe = A/a.exe\narch = arm64\n' > "$T/a64.pc"; : > "$T/log"
+PATH="$T/bin:$PATH" BANANA_LIBEXEC="$T/lx" BANANA_HW_CONF="$T/hw.conf" BANANA_NO_SCOPE=1 sh "$B/run-pc" "$T/a64.pc"
+grep -q "^lx pc-memory on a64 ksm$" "$T/log" || bad "run-pc: an arm64 entry's memory mode not tight: $(grep pc-memory "$T/log")"
 
 sh -n "$B/run-wow" || bad "run-wow doesn't parse"
 [ $fail = 0 ] && echo "run-wow: all passed"

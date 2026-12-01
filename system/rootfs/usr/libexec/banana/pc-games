@@ -15,6 +15,8 @@
 #                                  "changed" hook): its main .exe guessed (the biggest that isn't an installer or a helper)
 #   pc-games run <file.pc|.exe> [<exe> [args...]]   run a game (run-pc: inside run-wayland); <exe> in place of the
 #                                  entry's own program, args after its own (run-wow: the sign-in's folder, -d3d11)
+#   pc-games check <file.pc>       whether it can run now (an arm64 entry: Steam not running, its Wine and DXVK there);
+#                                  why not on stdout, exit 1 (run-wow: a notice before anything is started)
 #   pc-games stop <file.pc> [--kill]   ask a running game to close (Wine's taskkill: its windows sent WM_CLOSE), or
 #                                  with --kill end Wine's server and all of it (run-wow's space guard)
 #   pc-games list                  the shelf for the menu's PC games page, a line a game, tab-separated:
@@ -132,7 +134,8 @@ binfmt() {
 }
 # the arm64 mode's Wine tree and DXVK (above): the first that has a bin/wine
 STEAMH=${BANANA_STEAM_HOME:-/storage/.local/share/Steam}
-ge_tree() { g=; for d in "$STEAMH"/compatibilitytools.d/GE-Proton*aarch64*/files; do [ -x "$d/bin/wine" ] && g=$d; done; [ -n "$g" ] && echo "$g"; }
+# (the newest by version: GE-Proton11-12 after 11-9, which plain name order puts last)
+ge_tree() { for d in "$STEAMH"/compatibilitytools.d/GE-Proton*aarch64*/files; do [ -x "$d/bin/wine" ] && echo "$d"; done | sort -V | tail -n 1; }
 a64_wine() {
     for d in "$1" "$BANANA_PC_ARM64_WINE" "$(head -n 1 "$PC/arm64-wine" 2>/dev/null | tr -d '\r')" "$MNT/wine-arm64"; do
         [ -n "$d" ] && [ -x "$d/bin/wine" ] && { echo "$d"; return 0; }
@@ -206,12 +209,16 @@ a64_env() {
     unset DISPLAY
     x11_display
 }
+# a64_find <file.pc>: what the arm64 mode needs for that entry (AW, DX), or why it can't run in WHY
+a64_find() {
+    st=$(steam_up) && { WHY="Steam is running ($st): close Steam first - it and this game don't fit in memory together"; return 1; }
+    AW=$(a64_wine "$(val wine "$1")")
+    [ -n "$AW" ] || { WHY="no aarch64 Wine for $(basename "$1" .pc): install GE-Proton (aarch64) in Steam, or put the tree's path in $PC/arm64-wine"; return 1; }
+    DX=$(a64_dxvk "$AW") || { WHY="no aarch64 DXVK (lib/wine/dxvk/aarch64-windows) in $AW or GE-Proton's tree"; return 1; }
+}
 # arm64 <file.pc>: the mode set up for that entry (its Wine found, its prefix made, DXVK in it), or why not
 arm64() {
-    st=$(steam_up) && die "Steam is running ($st): close Steam first - it and this game don't fit in memory together"
-    AW=$(a64_wine "$(val wine "$1")")
-    [ -n "$AW" ] || die "no aarch64 Wine for $(basename "$1" .pc): install GE-Proton (aarch64) in Steam, or put the tree's path in $PC/arm64-wine"
-    dx=$(a64_dxvk "$AW") || die "no aarch64 DXVK (lib/wine/dxvk/aarch64-windows) in $AW or GE-Proton's tree"
+    a64_find "$1" || die "$WHY"
     A64=1; a64_env
     i=$(val icd "$1"); [ -n "$i" ] && [ -f "$i" ] && export VK_ICD_FILENAMES=$i
     if [ ! -f "$WINEPREFIX/system.reg" ]; then
@@ -225,10 +232,10 @@ arm64() {
     pads_sdl
     mkdir -p "$WINEPREFIX/drive_c/windows/system32"
     for d in d3d11 dxgi d3d10core d3d9 d3d8; do
-        [ -f "$dx/$d.dll" ] && ! cmp -s "$dx/$d.dll" "$WINEPREFIX/drive_c/windows/system32/$d.dll" &&
-            cp -f "$dx/$d.dll" "$WINEPREFIX/drive_c/windows/system32/"
+        [ -f "$DX/$d.dll" ] && ! cmp -s "$DX/$d.dll" "$WINEPREFIX/drive_c/windows/system32/$d.dll" &&
+            cp -f "$DX/$d.dll" "$WINEPREFIX/drive_c/windows/system32/"
     done
-    say "arm64: $AW, DXVK $dx"
+    say "arm64: $AW, DXVK $DX"
 }
 # the pads through SDL, not as raw HID: InputPlumber makes the Thor's pad a DualSense, which Wine handed over as Sony's
 # own HID device - games reading XInput / Unity's pads got its raw layout (the owner: "the controls are weird" in DUSK,
@@ -502,6 +509,11 @@ run)
     wsrv -k 2>/dev/null
     say "ended ($rc)"
     exit $rc
+    ;;
+check)
+    [ -f "$2" ] || { echo "no such entry: $2"; exit 1; }
+    [ "$(val arch "$2")" = arm64 ] || exit 0
+    a64_find "$2" || { echo "$WHY"; exit 1; }
     ;;
 stop)
     # stop <file.pc> [--kill]: the game asked to close as a window's close button would (it saves its settings), or

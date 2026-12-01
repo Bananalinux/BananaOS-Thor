@@ -66,7 +66,12 @@ val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" 2>/dev/null 
 
 [ -f "$F" ] || { say "usage: run-wow <file.pc>"; exit 2; }
 exe=$(val exe "$F")
-case $exe in '') say "$F names no exe"; exit 1 ;; /*) path=$exe ;; *) path=$ROMS/$exe ;; esac
+case $exe in
+'') say "$F names no exe"; exit 1 ;;
+[Cc]:*) note "WoW didn't start" "Its client must be a folder on the card, not in Wine's C: ($exe)"; exit 1 ;;
+/*) path=$exe ;;
+*) path=$ROMS/$exe ;;
+esac
 [ -f "$path" ] || { note "WoW didn't start" "The client isn't there: $exe"; exit 1; }
 FD=${path%/*}
 
@@ -77,7 +82,8 @@ free_mb() {
     else df -Pk "$FD" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }'
     fi
 }
-low() { m=$(free_mb); [ "${m:-0}" -lt $((MIN_GB * 1024)) ]; }
+# (under the threshold; an unknown free space - df failing - is not taken for none left)
+low() { m=$(free_mb); case $m in ''|*[!0-9]*) return 1 ;; esac; [ "$m" -lt $((MIN_GB * 1024)) ]; }
 
 # Config.wtf: the keys below (and /data/pc/wow-cvars') set, each once, in place where the file has it (WoW's keys
 # aren't case-sensitive: "set GXAPI" is gxApi), at the end where it hasn't; nothing else touched
@@ -91,7 +97,10 @@ worldBaseMip 2
 graphicsTextureResolution 0
 componentTextureLevel 1'
 [ -f "$PC/wow-cvars" ] && KEYS="$KEYS
-$(grep -v '^[[:space:]]*#' "$PC/wow-cvars" | tr -d '\r' | awk 'NF >= 2 { print $1, $2 }')"
+$(grep -v '^[[:space:]]*#' "$PC/wow-cvars" | tr -d '\r' | awk 'NF >= 2 {
+    v = $0; sub(/^[ \t]*[^ \t]+[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+    if (v ~ /^".*"$/) v = substr(v, 2, length(v) - 2)
+    print $1, v }')"
 wtf_force() {
     mkdir -p "${1%/*}" || return 1
     [ -f "$1" ] || : > "$1"
@@ -124,17 +133,20 @@ wtf_force() {
     ' "$1" > "$1.new" && mv -f "$1.new" "$1"
 }
 
+# what pc-games would refuse (Steam running, no aarch64 Wine): said before anything is touched
+why=$("$PCG" check "$F" 2>/dev/null) || { note "WoW didn't start" "${why:-pc-games can't run it}"; exit 1; }
 if low; then
-    note "WoW didn't start" "Only $(( $(free_mb) / 1024 )) GB free; it needs $MIN_GB GB to download its game data"
+    note "WoW didn't start" "Only $((m / 1024)) GB free; it needs $MIN_GB GB to download its game data"
     exit 1
 fi
 wtf_force "$FD/WTF/Config.wtf" || say "couldn't write $FD/WTF/Config.wtf"
 
-# the client's window (Wine names its X11 class after the program) on the top output, full screen
+# the client's window (Wine names its X11 class after the program) on the top output, full screen; once per sway (the
+# marker holds its socket: a sway started again has lost the rule)
 TOP=${BANANA_TOP:-}
-if [ -n "$TOP" ] && command -v swaymsg >/dev/null 2>&1 && [ ! -e "$RUN/wow-sway-rule" ]; then
+if [ -n "$TOP" ] && command -v swaymsg >/dev/null 2>&1 && [ "$(cat "$RUN/wow-sway-rule" 2>/dev/null)" != "${SWAYSOCK:-sway}" ]; then
     swaymsg "for_window [class=\"(?i)^wow(-arm64)?\\.exe\$\"] move window to output $TOP, fullscreen enable" >/dev/null 2>&1 &&
-        { mkdir -p "$RUN" 2>/dev/null; : > "$RUN/wow-sway-rule" 2>/dev/null; }
+        { mkdir -p "$RUN" 2>/dev/null; echo "${SWAYSOCK:-sway}" > "$RUN/wow-sway-rule" 2>/dev/null; }
 fi
 
 # the saved sign-in: the folder to run the client from (the shadow with login.txt, or the game's own)
@@ -160,13 +172,22 @@ fi
 
 rm -f "$RUN/wow-low" "$RUN/wow-long" 2>/dev/null
 say "start $path${from:+ (from $from)}, $(free_mb) MB free"
-"$PCG" run "$F" "$from/${path##*/}" -d3d11 &
+# (in a session of its own: the menu's Quit, TERM to this launcher's group, reaches this script, which asks the
+# client to close - a TERM straight to Wine would end it without saving - not the client)
+setsid "$PCG" run "$F" "$from/${path##*/}" -d3d11 &
 G=$!
 C=
 [ -n "$shadow" ] && export BANANA_WOW_SHADOW="$SH"
 [ -x "$COMP" ] && { setsid "$COMP" "$FD" >> "$LOG" 2>&1 & C=$!; }
 
-# the space guard, beside the client: under the threshold, asked to close, then ended
+# the client asked to close (its window's close: it saves), then Wine ended after the grace if it hasn't
+close_game() {
+    "$PCG" stop "$F" >> "$LOG" 2>&1
+    i=0; while [ $i -lt "$GRACE" ] && kill -0 $G 2>/dev/null; do sleep 1; i=$((i + 1)); done
+    kill -0 $G 2>/dev/null && "$PCG" stop "$F" --kill >> "$LOG" 2>&1
+}
+
+# the space guard, beside the client: under the threshold, the client closed
 (
     while sleep "$POLL"; do
         kill -0 $G 2>/dev/null || exit 0
@@ -178,16 +199,16 @@ C=
         low || continue
         note "WoW stopped" "Less than $MIN_GB GB free on the card: the game's download filled it. Free some space to play"
         : > "$RUN/wow-low" 2>/dev/null
-        "$PCG" stop "$F" >> "$LOG" 2>&1
-        i=0; while [ $i -lt "$GRACE" ] && kill -0 $G 2>/dev/null; do sleep 1; i=$((i + 1)); done
-        kill -0 $G 2>/dev/null && "$PCG" stop "$F" --kill >> "$LOG" 2>&1
+        close_game
         exit 0
     done
 ) &
 WG=$!
 
-# the menu's Quit (TERM to the group): the client asked to close, as the guard does; the wait below goes on
-quit() { "$PCG" stop "$F" >> "$LOG" 2>&1 & }
+# the menu's Quit (TERM to the group): the client closed as the guard does, once (that closing deaf to a second
+# TERM); the wait below goes on until it has
+QP=
+quit() { [ -n "$QP" ] && return; say "quit"; ( trap '' TERM INT HUP; close_game ) & QP=$!; }
 trap quit TERM INT HUP
 wait $G; rc=$?
 while kill -0 $G 2>/dev/null; do wait $G; rc=$?; done

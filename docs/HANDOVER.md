@@ -84,7 +84,7 @@ Round 4 (2026-12-01) ran seven agents in parallel, then merged them on this bran
 | E5 Steam/PC download progress, failure states, `game.dlProgress` | in code | a `setup-thor.sh` check for the failure path (the script is in its Status); Peel's tile and cover bars not seen in a render; bytes total is approximate with several depots |
 | E6 Home tab, `item.kind` (Thor OLED's tabs home only) | in code | Peel and Thor OLED should hide game stats when `game.kind == 'app'`; checks in `setup-thor.sh` |
 | E7 choice lists (A on a choice row opens a list) | in code, tested | A on a multi-choice row no longer steps the value (left/right still do): a script that pressed A to step a choice now opens the list |
-| E8 `row-` / `row+` input, Peel's video snap | in code | **rebuild Theme Studio's engine** (`tools/theme-studio/wasm/build.sh`, needs emsdk) or `engine.test.js` differs on Peel's library |
+| E8 `row-` / `row+` input, Peel's video snap | in code | **rebuild Theme Studio's engine** with emsdk (`source ~/emsdk/emsdk_env.sh && sh tools/theme-studio/wasm/build.sh`; it failed in the cloud sandbox on a toolchain mismatch). Until then `engine.test.js` says the engine is stale and differs on Peel's library |
 | E9 toast, masked Wi-Fi password | in code | the other password fields (RetroAchievements, ScreenScraper, share, Steam, beta) are still in clear; the Wi-Fi keyboard has no render/test |
 | E10 idle hook, exact 20 s dim, saver at 10 fps | in code, suite run | Thor OLED doesn't set `idleDim`; Theme Studio's hook list lacks `idle` |
 | E11 Motion Reduced / Text size Large | in code | Peel at Large not checked by eye; Spanish "Full" shows as the battery's "Llena" (the lookup takes the first line with that English); `ux.sh` checks |
@@ -127,13 +127,18 @@ Results on the merged head at handover are in section 8.
 
 ## 8. Test results at handover
 
-Interim (the final run's numbers replace this paragraph when it ends):
-- Every `system/tests/*-test.sh` passes on the merged head: launchers, tune, pc-memory, pc-games, steam, data-link, usb-debug, ra-standalone, post-build, sysstat and slot.
-- `schema.test.py` passes for all 24 themes.
-- The first full `ui/tests/run.sh` on the merged head had 9 FAIL lines:
-  - 3 known sandbox failures: `systems.history`, and the recorder twice;
-  - 6 from tests that predate round 4: Wi-Fi capitals now use the Shift key, Settings has 14 rows, and the DS tab moved. These are fixed in `ui/tests` and are being re-run.
-- Every new `setup-thor.sh` block passed: choice, toast, rows, pcmem, pc and idle.
+On the merged head (`318b1ed`, x86 sandbox, as root in a private mount namespace, proxy variables unset):
+- **`ui/tests/run.sh`: 3 FAIL lines, all known sandbox ones:** `systems.history` (shallow clone) and the recorder socket case twice. Everything else passes. That includes every round 4 block in `setup-thor.sh` (choice, toast, rows, pcmem, pc, idle) and both panel sizes of `ux.sh`.
+  - The first run on the merged head had 6 more. They came from tests written before round 4's behaviour changes, and the tests were updated in `318b1ed`:
+    - Wi-Fi capitals are typed with the Shift key now that X shows the password;
+    - Display & sound has 14 rows;
+    - the DS tab is `home 2` behind the new Home and Favourites tabs.
+- **`system/tests/*-test.sh`:** all pass (launchers, tune, pc-memory, pc-games, steam, data-link, usb-debug, ra-standalone, post-build, sysstat, slot).
+- **`schema.test.py`:** passes for all 24 themes.
+- **Not run here:**
+  - Theme Studio's engine test: `banana-engine.js` needs a rebuild with emsdk. This sandbox's Debian Emscripten links a mismatched FreeType port (`ft_sdf_renderer_class` undefined), so use emsdk as `tools/theme-studio/README.md` says.
+  - `banana-wl-test.sh` (needs wlroots 0.19.2).
+  - Anything on hardware.
 
 ## 9. Where things are
 

@@ -6,32 +6,38 @@ sign-in encrypted on the Thor and writes `login.txt` for one start only, into a 
 real game folder. The owner types the secret on the device; it never passes through an agent, a log or the PC.
 (Guide: `docs/cloud/02-wow-encrypted-signin.md`.)
 
-Source `system/wowf-login/wowf-login.c` (C, OpenSSL's libcrypto); on the Thor `/usr/libexec/banana/wowf-login`
-(the sideload's overlay: `tools/rocknix-sideload.sh build` cross-builds it, `stage` copies it).
+Source `system/wowf-login/wowf-login.c` (C, OpenSSL's libcrypto). On the Thor it is `/usr/bin/wowf-login` in the
+sideload's overlay, where `banana-libcheck` checks its libraries at every boot, and `/usr/libexec/banana/wowf-login`
+(the path launchers call) is a link to it. `tools/rocknix-sideload.sh build` cross-builds it and `stage` installs it.
 
 ## Why C against libcrypto (not Python)
 
 ROCKNIX's root has OpenSSL's `libcrypto.so.3` (`rocknix/tests/real-image.sh` checks for it; the frontend package
 depends on `openssl`) and `python3`, but not Python's `cryptography` package (no `_cffi_backend` or its Rust module in
 `rocknix/artemis/device-libs.txt`). `openssl enc` can't do AES-GCM. So: a small C program against libcrypto, the
-library already on the device, checked at every boot by `banana-libcheck` like the sideload's other ELF files. C also
+library already on the device, checked at every boot by `banana-libcheck` like the sideload's other ELF files in
+`usr/bin`. C also
 gives what Python can't promise: the secrets in one locked page (`mlock`, `MADV_DONTDUMP`) wiped with
-`OPENSSL_cleanse`, the process not dumpable (`PR_SET_DUMPABLE 0`, no core file).
+`OPENSSL_cleanse`, the process not dumpable (`PR_SET_DUMPABLE 0`, no core file). Ctrl-C, a hang-up or a kill at a
+prompt puts the tty's echo back and wipes the secrets before the process ends.
 
 ## Command line (stable; guide 05's `run-wow` calls it)
 
 | Command | Does | Exit |
 |---|---|---|
-| `wowf-login save [--pin]` | Asks for the e-mail, the password (echo off, typed twice) and with `--pin` a PIN (echo off, twice) on the tty; when stdin isn't a tty (the menu's prompt later) reads them as lines from stdin: `email`, `password`[, `PIN`]. Replaces a saved one | 0, 1 |
+| `wowf-login save [--pin]` | Asks for the e-mail, the password (echo off, typed twice) and with `--pin` a PIN (echo off, twice) on the tty; when stdin isn't a tty (the menu's prompt later) reads them as lines from stdin: `email`, `password`[, `PIN`]. Replaces a saved one | 0, 1, 4 (a damaged device key: `forget` first) |
 | `wowf-login forget` | Deletes the store **and** the device key (a copy of the store kept anywhere opens nothing afterwards) | 0, 1 |
-| `wowf-login status` | Prints `none`, `saved` or `saved-pin` (the menu asks for the PIN at Play when `saved-pin`) | 0 saved, 3 none |
+| `wowf-login status` | Prints `none`, `saved` or `saved-pin` (the menu asks for the PIN at Play when `saved-pin`) | 0 saved, 3 none; a damaged store prints nothing, 4; an unreadable one or loose modes, 1 |
 | `wowf-login shadow REAL SHADOW` | Makes `SHADOW` (0700) a folder of symlinks to each entry of the real `_forever_` (not its `login.txt`: a warning, delete it). Run again: the old links are replaced, files the client made in `SHADOW` itself stay | 0, 1 |
 | `wowf-login write SHADOW [--pid P] [--grace S] [--cap S] [--long-cap S] [--no-watch]` | Decrypts into memory, writes `SHADOW/login.txt` (0600, `O_CREAT\|O_EXCL\|O_NOFOLLOW`; a stale one from a crash goes first), and leaves a watcher (below). With a PIN store the PIN is read from the tty or one stdin line | 0, 1, 3, 4, 5 |
 | `wowf-login long SHADOW` | The client is downloading before its login screen: the watcher's cap becomes `--long-cap` | 0, 1 |
-| `wowf-login clear SHADOW` | Deletes `SHADOW/login.txt` now (the watcher then ends) | 0 |
+| `wowf-login clear SHADOW` | Deletes `SHADOW/login.txt` now (the watcher then ends) | 0 (also when `SHADOW` doesn't exist); 1 when it is a link or not a folder |
 
 Exit status: 0 done; 1 usage or I/O error; 3 nothing saved (start the game without it); 4 refused: wrong PIN, another
-device's key, a tampered, truncated or foreign store (nothing written); 5 a PIN is needed and none was given.
+device's key, a tampered, truncated or foreign store, a PIN over 512 bytes (nothing written); 5 a PIN is needed and
+none was given. `--pid` takes a process number (1 and up); `--grace`, `--cap` and `--long-cap` take seconds, 0 to
+86400 (digits and a fraction only): anything else is a usage error (1), so an unset variable can't switch a trigger
+off.
 Messages go to stderr and never hold a secret. Nothing secret is ever an argument or an environment variable.
 
 ### The watcher (deletion)
@@ -41,9 +47,13 @@ detached process (holding no secret: the plaintext is wiped before the fork) del
 first, on the first of:
 
 - `--grace` seconds (default **20**) after the client's first read (`IN_CLOSE_NOWRITE`; a stat or a write doesn't count);
-- `--pid P` gone (pass the launcher's own `$$`: a launcher killed or crashed takes the file with it);
+- `--pid P` gone, or a zombie its parent hasn't reaped yet (pass the launcher's own `$$`: a launcher killed or crashed
+  takes the file with it);
 - `--cap` seconds (default **300**) after writing, or `--long-cap` (default **1800**) once `long` was called;
 - `clear` (or anything else) removed it.
+
+Times are on `CLOCK_BOOTTIME`: the time the Thor sleeps counts, so a sleep can't stretch the 5 minutes. The watcher
+runs in `/` (it holds no mount busy) and checks four times a second.
 
 ### Guide 05's hook (`run-wow`)
 
@@ -98,9 +108,11 @@ others can read → refused with nothing written; a PIN (missing → 5, wrong �
 modes (store 0600, folder 0700, key 0600 32 bytes, `login.txt` 0600); a planted symlink as `login.txt` not written
 through; a world-writable or linked shadow refused; the shadow's links, its warning about a stray `login.txt`, a
 second run; deletion on each trigger (read + grace, not before; a stat doesn't count; `--pid` exit; cap; long cap;
-`clear` with the watcher ending); no secret in stdout/stderr, the store's bytes, the watcher's `/proc/<pid>/cmdline`,
+`clear` with the watcher ending; a zombie `--pid`; bad numbers refused; a too-long PIN); Ctrl-C at the password prompt
+(echo back, store untouched); no secret in stdout/stderr, the store's bytes, the watcher's `/proc/<pid>/cmdline`,
 `environ`, `maps`, or `save`'s while it waits on a pipe; the password not echoed on a pty.
-`make -C system/wowf-login check` runs it too.
+`make -C system/wowf-login check` runs it too; the test builds
+its own host copy in its temporary folder, so a cross build in `system/wowf-login` is left alone.
 
 Only the Thor can confirm: the aarch64 build against ROCKNIX's `libcrypto.so.3` (`banana-libcheck`), the paths under
-`/storage`, inotify on its ext4, scrypt's 32 MB at Play, and the WoW client really reading the shadow's `login.txt`.
+`/storage`, inotify on its ext4, the cap across a sleep (`CLOCK_BOOTTIME`), scrypt's 32 MB at Play, and the WoW client really reading the shadow's `login.txt`.

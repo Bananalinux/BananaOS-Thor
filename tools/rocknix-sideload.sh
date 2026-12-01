@@ -67,7 +67,7 @@ cmd_build() {
     make -C "$HERE/ui" banana-bootsplash "${common[@]}"
     "$cxx" -O2 -std=c++17 -o "$HERE/ui/banana-activity" "$HERE/store/apps/activity/banana-activity.cpp" -ldl
     # wowf-login (the WoW Forever sign-in, encrypted: docs/WOWF-LOGIN.md): C against the sysroot's libcrypto (ROCKNIX's
-    # root has libcrypto.so.3; banana-libcheck checks it at boot)
+    # root has libcrypto.so.3; staged in usr/bin, where banana-libcheck checks it at boot)
     rm -f "$HERE/system/wowf-login/wowf-login"
     make -C "$HERE/system/wowf-login" wowf-login CC="$CROSS/bin/aarch64-linux-gcc" PKG_CONFIG="$pc"
     file "$HERE/ui/banana-ui" | grep -q 'ARM aarch64' || { echo "banana-ui isn't an aarch64 build"; exit 1; }
@@ -132,7 +132,9 @@ stage() {
     done
     mkdir -p "$R/usr/libexec/banana/game.d"; cp "$HERE"/system/rootfs/usr/libexec/banana/game.d/[0-9]* "$R/usr/libexec/banana/game.d/" 2>/dev/null || true
     file "$HERE/system/wowf-login/wowf-login" | grep -q 'ARM aarch64' || { echo "system/wowf-login/wowf-login missing or not aarch64: run build first"; exit 1; }
-    cp "$HERE/system/wowf-login/wowf-login" "$R/usr/libexec/banana/"
+    # (in usr/bin, which banana-libcheck checks at boot; the path guide 05's run-wow calls is a link to it)
+    install -m 0755 "$HERE/system/wowf-login/wowf-login" "$R/usr/bin/wowf-login"
+    ln -sf ../../bin/wowf-login "$R/usr/libexec/banana/wowf-login"
     cp "$PKG/sources/rocknix-device" "$PKG/sources/rocknix-frontend" "$R/usr/libexec/banana/"
     chmod 0755 "$R"/usr/libexec/banana/*
     cp "$HERE/system/rootfs/etc/banana/sleep.d/20-sound" "$R/etc/banana/sleep.d/"

@@ -23,6 +23,7 @@
  * Store: magic "WOWFLOGN" | version 1 | flags (1: PIN) | salt (16) | nonce (12) | AES-256-GCM(ciphertext) | tag (16),
  * AAD = magic + version + flags. Key = HKDF-SHA256(device key [|| scrypt(PIN, salt, N=2^15, r=8, p=1)], salt,
  * "wowf-login-v1"). Device key: 32 random bytes, a file of its own (0600) outside the game folder.
+ * Times: CLOCK_BOOTTIME (a sleep counts).
  * Host tests: WOWF_LOGIN_STORE, WOWF_LOGIN_KEY (paths, never secrets). system/tests/wowf-login-test.sh.
  */
 #define _GNU_SOURCE
@@ -85,6 +86,8 @@ static void msg(const char *s) { fprintf(stderr, "wowf-login: %s\n", s); }
 static const char *store_path(void) { const char *p = getenv("WOWF_LOGIN_STORE"); return p && *p ? p : STORE_DEFAULT; }
 static const char *key_path(void) { const char *p = getenv("WOWF_LOGIN_KEY"); return p && *p ? p : KEY_DEFAULT; }
 
+static void on_signal(int sig);
+
 static void harden(void)
 {
     struct rlimit r = { 0, 0 };
@@ -96,6 +99,12 @@ static void harden(void)
     mlock(S, sizeof *S);                       /* (best effort: kept out of swap when the limit allows it) */
     madvise(S, sizeof *S, MADV_DONTDUMP);
     atexit(wipe);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    int sigs[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };
+    for (unsigned i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &sa, NULL);
 }
 
 /* ---- input: the tty with echo off, or stdin lines ---- */
@@ -118,19 +127,32 @@ static int read_line(int fd, char *buf, size_t max)
     return (int)n;
 }
 
+/* Ctrl-C, a hang-up or a kill at a prompt: the tty's echo back, the secrets wiped, then the signal's own end */
+static struct termios saved_tty;
+static volatile sig_atomic_t tty_quiet;
+static void on_signal(int sig)
+{
+    if (tty_quiet) tcsetattr(0, TCSANOW, &saved_tty);
+    if (S) OPENSSL_cleanse(S, sizeof *S);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
 static int prompt(const char *what, char *buf, int echo)
 {
     int tty = isatty(0), r;
-    struct termios old, quiet;
+    struct termios quiet;
     if (tty) {
         fprintf(stderr, "%s: ", what);
         fflush(stderr);
-        if (!echo && tcgetattr(0, &old) == 0) {
-            quiet = old;
+        if (!echo && tcgetattr(0, &saved_tty) == 0) {
+            quiet = saved_tty;
             quiet.c_lflag &= ~(ECHO | ECHOE | ECHOK | ECHONL);
+            tty_quiet = 1;
             tcsetattr(0, TCSAFLUSH, &quiet);
             r = read_line(0, buf, FIELD_MAX);
-            tcsetattr(0, TCSAFLUSH, &old);
+            tcsetattr(0, TCSAFLUSH, &saved_tty);
+            tty_quiet = 0;
             fputc('\n', stderr);
             return r;
         }
@@ -401,7 +423,24 @@ static int cmd_long(const char *dir)
     return E_OK;
 }
 
-static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+/* (CLOCK_BOOTTIME: the time the handheld sleeps counts toward the cap and the grace) */
+static double now(void) { struct timespec t; clock_gettime(CLOCK_BOOTTIME, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+
+/* the launcher gone: no such process, or a zombie its parent hasn't reaped yet */
+static int gone(pid_t pid)
+{
+    char path[64], buf[512];
+    if (kill(pid, 0) != 0 && errno == ESRCH) return 1;
+    snprintf(path, sizeof path, "/proc/%ld/stat", (long)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    char *p = strrchr(buf, ')');
+    return p && p[1] == ' ' && (p[2] == 'Z' || p[2] == 'X');
+}
 
 static void watch(int dfd, int ino, ino_t inode, pid_t pid, double grace, double cap, double long_cap)
 {
@@ -413,7 +452,7 @@ static void watch(int dfd, int ino, ino_t inode, pid_t pid, double grace, double
         double t = now();
         int is_long = faccessat(dfd, LONG_MARK, F_OK, AT_SYMLINK_NOFOLLOW) == 0;
         if ((deadline >= 0 && t >= deadline) || t - start >= (is_long ? long_cap : cap) ||
-            (pid > 0 && kill(pid, 0) != 0 && errno == ESRCH))
+            (pid > 0 && gone(pid)))
             break;
         if (poll(&pf, 1, 250) > 0) {
             char ev[4096] __attribute__((aligned(8)));
@@ -440,7 +479,11 @@ static int cmd_write(const char *dir, pid_t pid, double grace, double cap, doubl
     unlinkat(dfd, LONG_MARK, 0);
     if ((r = load(buf, &len)) != E_OK) { close(dfd); return r; }
     int with_pin = buf[MAGIC_LEN + 1] & FLAG_PIN;
-    if (with_pin && (prompt("PIN", S->pin, 0) < 0 || !*S->pin)) { close(dfd); msg("a PIN is needed"); return E_NOPIN; }
+    if (with_pin) {
+        r = prompt("PIN", S->pin, 0);
+        if (r == -2) { close(dfd); msg("refused: the PIN is too long"); return E_REFUSED; }
+        if (r < 0 || !*S->pin) { close(dfd); msg("a PIN is needed"); return E_NOPIN; }
+    }
     if ((r = device_key(0)) != E_OK) { close(dfd); if (r == E_NONE) { msg("no device key: the store can't be opened"); return E_REFUSED; } return r; }
     unsigned char *salt = buf + HDR_LEN, *nonce = salt + SALT_LEN, *ct = nonce + NONCE_LEN;
     int ctlen = (int)(len - (size_t)(ct - buf) - TAG_LEN);
@@ -478,6 +521,7 @@ static int cmd_write(const char *dir, pid_t pid, double grace, double cap, doubl
     if (w > 0) { close(ino); close(dfd); return E_OK; }
     /* the watcher: on its own, holding no secret (the plaintext was wiped above) */
     setsid();
+    if (chdir("/") != 0) _exit(0);
     signal(SIGHUP, SIG_IGN);
     int nul = open("/dev/null", O_RDWR);
     if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); if (nul > 2) close(nul); }
@@ -541,12 +585,23 @@ static void usage(void)
     exit(E_ERR);
 }
 
+/* a number of seconds: plain digits (and a fraction), 0 to 86400; nothing empty, nan or inf */
 static double num(const char *s)
 {
     char *end;
-    double v = s ? strtod(s, &end) : -1;
-    if (!s || *end || v < 0) usage();
+    if (!s || !*s || strspn(s, "0123456789.") != strlen(s)) usage();
+    double v = strtod(s, &end);
+    if (end == s || *end || !(v >= 0 && v <= 86400)) usage();
     return v;
+}
+
+static pid_t pid_arg(const char *s)
+{
+    char *end;
+    if (!s || !*s || strspn(s, "0123456789") != strlen(s)) usage();
+    long v = strtol(s, &end, 10);
+    if (*end || v < 1 || v > 4194304) usage();
+    return (pid_t)v;
 }
 
 int main(int argc, char **argv)
@@ -568,7 +623,7 @@ int main(int argc, char **argv)
         double grace = 20, cap = 300, long_cap = 1800;
         int no_watch = 0;
         for (int i = 3; i < argc; i++) {
-            if (!strcmp(argv[i], "--pid")) pid = (pid_t)num(i + 1 < argc ? argv[++i] : NULL);
+            if (!strcmp(argv[i], "--pid")) pid = pid_arg(i + 1 < argc ? argv[++i] : NULL);
             else if (!strcmp(argv[i], "--grace")) grace = num(i + 1 < argc ? argv[++i] : NULL);
             else if (!strcmp(argv[i], "--cap")) cap = num(i + 1 < argc ? argv[++i] : NULL);
             else if (!strcmp(argv[i], "--long-cap")) long_cap = num(i + 1 < argc ? argv[++i] : NULL);

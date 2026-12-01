@@ -4,15 +4,16 @@
 # login.txt written, file modes, O_EXCL and no writing through a planted link, the shadow _forever_, deletion on each
 # trigger (the client's first read + grace, the launcher's exit, the cap, the long cap, clear), and the secrets never
 # in stdout/stderr, the store's bytes, or any process's argv/environment. Needs a C compiler and OpenSSL's libcrypto.
-# WOWF_LOGIN_BIN: a binary built elsewhere; else system/wowf-login's, rebuilt when the source is newer.
+# WOWF_LOGIN_BIN: a binary built elsewhere; else a host build of system/wowf-login made here, in the test's own
+# folder (a cross build in system/wowf-login, from tools/rocknix-sideload.sh, is neither run nor overwritten).
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-B=${WOWF_LOGIN_BIN:-$HERE/wowf-login/wowf-login}
+T=$(mktemp -d)
+B=${WOWF_LOGIN_BIN:-$T/wowf-login}
 if [ -z "$WOWF_LOGIN_BIN" ]; then
     { command -v "${CC:-cc}" >/dev/null && { pkg-config --exists libcrypto 2>/dev/null || [ -f /usr/include/openssl/evp.h ]; }; } ||
-        { echo "wowf-login test skipped (no C compiler or libcrypto headers)"; exit 0; }
-    make -s -C "$HERE/wowf-login" wowf-login >/dev/null || { echo "FAIL wowf-login: build"; exit 1; }
+        { echo "wowf-login test skipped (no C compiler or libcrypto headers)"; rm -rf "$T"; exit 0; }
+    make -s -C "$HERE/wowf-login" OUT="$B" >/dev/null || { echo "FAIL wowf-login: build"; rm -rf "$T"; exit 1; }
 fi
-T=$(mktemp -d)
 PIDS=
 cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
@@ -116,6 +117,8 @@ printf '%s\n%s\n%s\n' "$EMAIL" "$PASS" "$PIN" | run save --pin || bad "save --pi
 refused 5 "no PIN given"
 printf '1234\n' | "$B" write "$S" --no-watch >>"$OUT.1" 2>>"$OUT.2"; [ $? = 4 ] || bad "a wrong PIN isn't refused (4)"
 [ -e "$S/login.txt" ] && bad "a wrong PIN wrote login.txt"
+head -c 600 /dev/zero | tr '\0' 7 | "$B" write "$S" --no-watch >>"$OUT.1" 2>>"$OUT.2"; [ $? = 4 ] || bad "a too-long PIN isn't refused (4)"
+grep -q 'PIN is too long' "$OUT.2" || bad "a too-long PIN isn't reported as too long"
 printf '%s\n' "$PIN" | run write "$S" --no-watch || bad "the right PIN failed"
 [ "$(cat "$S/login.txt" 2>/dev/null)" = "$(printf '%s\n%s' "$EMAIL" "$PASS")" ] || bad "PIN round trip"
 run clear "$S"
@@ -133,8 +136,8 @@ cat "$S/login.txt" >/dev/null       # the fake client
 sleep 1; [ -e "$S/login.txt" ] || bad "login.txt gone before the grace ran out"
 gone_within 3 "$S/login.txt" || bad "login.txt still there after the client's read + grace"
 # a write (not a read) doesn't start the grace; nor does a stat
-run write "$S" --grace 1 --cap 60; stat "$S/login.txt" >/dev/null; sleep 2
-[ -e "$S/login.txt" ] || bad "a stat started the grace"
+run write "$S" --grace 1 --cap 60; stat "$S/login.txt" >/dev/null; : >> "$S/login.txt"; sleep 2
+[ -e "$S/login.txt" ] || bad "a stat or a write started the grace"
 run clear "$S"; gone_within 1 "$S/login.txt" || bad "clear"
 # the launcher (--pid) exits
 sleep 60 & L=$!; PIDS="$PIDS $L"
@@ -142,6 +145,28 @@ run write "$S" --pid $L --cap 60
 sleep 0.5; [ -e "$S/login.txt" ] || bad "login.txt gone while --pid runs"
 kill $L; wait $L 2>/dev/null
 gone_within 2 "$S/login.txt" || bad "login.txt still there after --pid exited"
+# the launcher dead but not yet reaped (a zombie) counts as gone
+sh -c 'exec 0<&-; sleep 60 & exec sh -c "kill -STOP \$\$"' & PARENT=$!; PIDS="$PIDS $PARENT"
+sleep 0.3
+Z=$(for p in /proc/[0-9]*; do [ "$(sed -n 's/^PPid:\t//p' "$p/status" 2>/dev/null)" = "$PARENT" ] && echo "${p#/proc/}"; done | head -1)
+if [ -n "$Z" ]; then
+    PIDS="$PIDS $Z"
+    run write "$S" --pid "$Z" --cap 60
+    sleep 0.5; [ -e "$S/login.txt" ] || bad "login.txt gone while the zombie test's --pid still runs"
+    kill "$Z"; sleep 0.3
+    grep -q '^State:.*Z' "/proc/$Z/status" 2>/dev/null || bad "the zombie test's process isn't a zombie"
+    gone_within 2 "$S/login.txt" || bad "login.txt still there after --pid died (a zombie, not yet reaped)"
+    run clear "$S"
+else
+    bad "the zombie test found no child"
+fi
+kill -CONT "$PARENT" 2>/dev/null; kill "$PARENT" 2>/dev/null
+# bad numbers: a usage error, nothing written
+for a in "--pid ''" "--pid 0" "--pid x1" "--cap nan" "--cap inf" "--cap ''" "--cap -1" "--grace 1e9" "--long-cap 999999"; do
+    eval "\"\$B\" write \"\$S\" $a" >/dev/null 2>&1; rc=$?
+    [ $rc = 1 ] || bad "write $a: exit $rc, not a usage error"
+    [ -e "$S/login.txt" ] && { bad "write $a wrote login.txt"; run clear "$S"; }
+done
 # the cap, nothing read
 run write "$S" --cap 1
 gone_within 3 "$S/login.txt" || bad "login.txt still there after the cap"
@@ -165,6 +190,7 @@ if [ -n "$W" ]; then
     done
     grep -qF -e "$EMAIL" -e "$PASS" -e "$PIN" "$T/proc.cmdline" "$T/proc.environ" 2>/dev/null && bad "a secret in the watcher's argv/env"
     grep -qF -e "$EMAIL" -e "$PASS" "/proc/$W/maps" 2>/dev/null && bad "the watcher maps a secret"
+    [ "$(readlink "/proc/$W/cwd")" = / ] || bad "the watcher holds the caller's folder ($(readlink "/proc/$W/cwd"))"
 fi
 run clear "$S"; gone_within 1 "$S/login.txt" || bad "clear with a watcher"
 [ -n "$W" ] && { i=0; while kill -0 "$W" 2>/dev/null && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done; kill -0 "$W" 2>/dev/null && bad "the watcher outlived clear"; }
@@ -209,6 +235,31 @@ PY
     grep -qF "$EMAIL" "$T/tty" || bad "the e-mail wasn't echoed on the tty (it's typed visibly)"
     [ "$("$B" status 2>/dev/null)" = saved ] || bad "status after a tty save"
     cat "$T/tty" >> "$OUT.tty"
+    # Ctrl-C at the password prompt: the tty's echo comes back, the store isn't touched
+    cp "$WOWF_LOGIN_STORE" "$T/before-int"
+    python3 -I - "$B" "$EMAIL" <<'PY' > "$T/tty-int" 2>&1
+import os, pty, select, signal, sys, termios, time
+b, email = sys.argv[1:3]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(b, [b, "save"])
+def wait_for(text, t=3.0):
+    out, end = b"", time.time() + t
+    while time.time() < end and text not in out:
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r: out += os.read(fd, 4096)
+    return text in out
+wait_for(b"E-mail"); os.write(fd, (email + "\n").encode())
+wait_for(b"Password")
+time.sleep(0.2)
+quiet = not (termios.tcgetattr(fd)[3] & termios.ECHO)
+os.kill(pid, signal.SIGINT)
+_, st = os.waitpid(pid, 0)
+echo = bool(termios.tcgetattr(fd)[3] & termios.ECHO)
+print("quiet-at-prompt=%d echo-after=%d signaled=%d" % (quiet, echo, os.WIFSIGNALED(st)))
+PY
+    grep -q 'quiet-at-prompt=1 echo-after=1 signaled=1' "$T/tty-int" || bad "Ctrl-C at the password prompt: $(tail -1 "$T/tty-int")"
+    cmp -s "$WOWF_LOGIN_STORE" "$T/before-int" || bad "Ctrl-C at the password prompt changed the store"
 fi
 
 # ---- forget ----

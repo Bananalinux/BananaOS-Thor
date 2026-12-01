@@ -105,7 +105,7 @@ stage() {
     for d in rnds splash banana lang speaker-eq; do
         mkdir -p "$R/usr/share/banana/$d"; cp -a "$HERE/ui/assets/$d/." "$R/usr/share/banana/$d/"
     done
-    cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$HERE/system/rootfs/usr/share/banana/cursors" "$R/usr/share/banana/"
+    cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$HERE/system/rootfs/usr/share/banana/cursors" "$HERE/system/rootfs/usr/share/banana/steam-profiles" "$R/usr/share/banana/"
     for d in files/Files bshare/Bshare activity/Activity discord/Discord; do
         mkdir -p "$R/usr/share/banana/apps/${d%/*}"; touch "$R/usr/share/banana/apps/$d.app"
     done
@@ -279,6 +279,8 @@ rm -f \$C/profile.d/099-banana-ui_service \$C/autostart/099-banana \$C/system.d/
       \$C/system.d/sway.service.d/banana-wl.conf \$C/system.d/bananasway.service.d/banana-wl.conf \
       \$C/system.d/sshd@.service.d/banana.conf \$C/banana/sshd_config
 rm -f \$C/system.d/banana-bootsplash.service \$C/system.d/sysinit.target.wants/banana-bootsplash.service
+# the Steam games' launch options without steam-profile's hook (it goes with /storage/.banana; Steam itself not running)
+pidof steam >/dev/null 2>&1 || sh /storage/.banana/root/usr/libexec/banana/steam-profile unsync 2>/dev/null || true
 # the panel guard, Steam nested (its bind mount over ROCKNIX's script first), the sway-touch mask
 systemctl stop panel-guard.service banana-steam-nested.service 2>/dev/null || true
 grep -q ' /usr/bin/start_steam_arm64.sh ' /proc/mounts && umount -l /usr/bin/start_steam_arm64.sh

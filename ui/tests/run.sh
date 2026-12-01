@@ -528,6 +528,8 @@ sh "$HERE/tests/apps-test.sh" "$OUT" || fail=1
 . "$HERE/tests/thor-rescan.sh"
 # the Thor against Android (docs/THOR-VS-ANDROID.md): each stream's checks in a script of its own
 for thorx in a b c d smoke; do . "$HERE/tests/thor-$thorx.sh"; done
+# the UX pass of 2026-12 (docs/ux/UX-REVIEW-2026-12.md): its fixes
+. "$HERE/tests/thor-ux.sh"
 # a 3DS game in AzaharPlus: its screen rows changed while it plays (the quick menu's 3DS screen, the running game's page)
 . "$HERE/tests/thor-azahar.sh"
 # a ROCKNIX game's page (BANANA_ROCKNIX, its run line through run-rocknix): the For row, the emulator and the options

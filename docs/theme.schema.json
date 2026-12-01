@@ -141,7 +141,7 @@
         "launch": { "$ref": "#/$defs/screen" },
         "all": { "$ref": "#/$defs/screen" },
         "settings": { "$ref": "#/$defs/screen" },
-        "saver": { "$ref": "#/$defs/screen", "description": "The screensaver: when it is on, only these screens are drawn (the hook \"saverTime\" is the ms since it came on). Without saver screens there is no screensaver." }
+        "saver": { "$ref": "#/$defs/screen", "description": "The screensaver: when it is on, only these screens are drawn (the hook \"saverTime\" is the ms since it came on; with Settings > Motion: Reduced it steps every 6000 ms, so the saver moves in cuts). Without saver screens there is no screensaver." }
       },
       "additionalProperties": false
     },

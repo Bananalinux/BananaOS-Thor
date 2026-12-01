@@ -1250,7 +1250,7 @@ namespace banana
 	{
 		if (!R || t.empty()) return 0;
 		rnds::TextStyle st;
-		st.font = R; st.size = size;
+		st.font = R; st.size = size * rnds::textScale;	// (as wrapped() lays it out)
 		return std::max(1, (int)rnds::layoutWrap(rnds::utf8to32(t), st, (int)width).size());
 	}
 

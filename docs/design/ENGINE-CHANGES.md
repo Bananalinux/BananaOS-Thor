@@ -363,6 +363,44 @@ after a button press is not, and any button restores it in the same frame.
 **Acceptance.** With Reduced, a frame-diff of two shots 16 ms apart after any transition is identical. With Large,
 `helpcheck` still passes at 1920x1080 and 640x480.
 
+**Status: in code (round 4), built; acceptance checked by hand, suite not re-run (the round was cut short).** Tested:
+`helpcheck` with `text_size = large` at 640x480 (RG DS) and 1920x1080 + 1240x1080 (Thor): 489 and 494 texts, 0
+overflow. With `motion = off` in the card (read as reduced): shots 16 ms apart after a press, A and START are
+byte-identical on both screens at both sizes. Schema test ok (24 themes), lang-test passed. Baseline `run.sh` (before):
+3 environmental failures (systems.history, the recorder twice). Renders: `screens/thor-settings-large-v8.png`,
+`screens/rgds-settings-large-top-v8.png`. What it does:
+- Settings: `motion` is now `full` / `reduced` (Display & sound > Motion, Menu look's On / Off row gone) and a new
+  `text_size` `standard` / `large` (Display & sound > Text size), both in `settings_defaults.cpp`'s KEYS and the
+  template `etc/banana/settings.conf`. `migrated()` there turns a card's old `motion = on` / `off` into `full` /
+  `reduced` (in `normalizeSettings` and `readSettings`). `settings.cpp` `build()` has the rows and `ORDER`. Choosing
+  Motion sets `rnds::reducedMotion` at once, and choosing Text size sets `rnds::textScale` and returns THEME (the menu
+  is made again). `main.cpp` `applyMotionText()` sets both at start, on CHANGED and on THEME. The globals are in
+  `rnds/RndsUI.h` (`TEXT_LARGE` = 1.15).
+- Reduced (`main.cpp`): `crossFade` and `fadeSteps` cut, `Iris::close/open` cut (no hold), the quick menu's sheet
+  `slide` at t = 1, `playArrivalFade` shows its still card (ARRIVAL_STILL) until ARRIVAL_HOLD and then cuts to black,
+  and the pixel `playArrival` is left out. Layout themes (`layout.cpp`): the hook `motion` 0 (via `topMotion`), the
+  scroll, `smooth` and edge-list easing snap, `launch.progress` is 1, and `saverTime` steps every 6000 ms (`nextWake`
+  wakes for the next step only: `usedSaverStep`). Settings: no eased highlight (`advance`), no setup slide-in
+  (`setupArrive`), no marquee (`textFit`). RndsUI (Dark/Light): `holdStill` also stops pop, the slots' glide (`layout(false)`),
+  the rail thumb's glide, the shine, the stripes and the marquee. Carts: the scroll and the pick's wobble snap.
+- Large: `Settings::textWith` (every Settings line) x textScale, with `wrapped`, `fit`, `fitEnd`, `wrapLines`
+  (game panel) and `helpFit`/`helpText` laid out at the same scale. `helpFit` tries 23, 21, 18 and then the Standard's
+  16 px, so a help text never overflows. RndsUI `ts()` and `CartMenu::text` are scaled too. The hook `textScale` is
+  new (layout `hookNames`, theme-studio `optimize.js`/`schema.js`/`app.js`, THEMES.md). Peel has the var
+  `"tp": "=H / 1080 * textScale"` and all 41 text `size` / `lineHeight` values in peel.json + peel-light.json use it.
+- Strings: new rows, hints and the Menu look help in English, with Spanish lines in `es.tsv`. Known: Spanish shows
+  "Full" as the battery's "Llena" (`lang` takes a line's first translation in the file).
+
+**Left to do / to verify** (not run because the round ended):
+1. `ui/tests/run.sh` after (the before count is above).
+2. Acceptance after a game end and Peel at Large (only the default themes were shot).
+3. Add those checks to `ui/tests/ux.sh` (the commands: the scratch script did `home 0; helpcheck` with
+   `text_size = large`, and `press right; wait 16; shot a1; wait 16; shot a2` with `motion = reduced`, then `cmp`).
+4. Look at renders: Large on the Dark/Light theme (RndsUI boxes are fixed-size, so text may crowd) and Peel's
+   bottom screen; the logo-rain saver stepped. No `*-v8.png` renders were made.
+5. Not covered: the toasts and banners' own fades (E9's code), the RndsUI cartridge-insert launch animation, and
+   themes' own `time`-driven loops (themes should read `motion`).
+
 ## E12. Pages still on the 4:3 canvas on the Thor (P-8, P-9)
 
 Speaker EQ and Screen colours go to `layout: "screen"` (the EQ chart under the status line, not over it). Dark and

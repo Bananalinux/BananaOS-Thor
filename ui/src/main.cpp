@@ -1060,6 +1060,16 @@ static std::vector<int> homeKeyCodes()
 
 static bool fadeTransitions(SoftBackend& be) { return be.staged(0) || be.staged(1) || rnds::themeFiles.transitions == "fade"; }
 
+// Settings > Display & sound > Motion and Text size (E11) for the whole engine: Reduced makes every fade, the iris, the
+// quick menu's slide, the arrival and the screensaver's movement cuts (and the layout hook "motion" 0); Large the
+// engine's text x1.15 (the layout hook "textScale"). Returns whether the motion is full (the source's topMotion)
+static bool applyMotionText(std::map<std::string, std::string>& settings)
+{
+	rnds::reducedMotion = settings["motion"] == "reduced";
+	rnds::textScale = settings["text_size"] == "large" ? rnds::TEXT_LARGE : 1;
+	return !rnds::reducedMotion;
+}
+
 static void grabScreens(SoftBackend& be, std::vector<uint32_t>* pic)
 {
 	for (int sc = 0; sc < 2; sc++) pic[sc].assign(be.pixels(sc), be.pixels(sc) + (size_t)be.screenWidth(sc) * be.screenHeight(sc));
@@ -2122,6 +2132,7 @@ struct Iris
 	// circle)
 	void close(const std::vector<uint32_t>* pic, double dur)
 	{
+		if (rnds::reducedMotion) return;	// (Motion Reduced: what opens next is cut to)
 		const double t0 = nowMs();
 		for (;;)
 		{
@@ -2137,9 +2148,9 @@ struct Iris
 	{
 		for (int sc = 0; sc < 2; sc++) std::fill(be.canvas(sc), be.canvas(sc) + n, 0xff000000u);
 		be.invalidate();
-		while (nowMs() < holdUntil) showFrame(disp, be, -1);
+		while (nowMs() < holdUntil && !rnds::reducedMotion) showFrame(disp, be, -1);
 		const double t2 = nowMs();
-		for (;;)
+		for (; !rnds::reducedMotion;)
 		{
 			double p = (nowMs() - t2) / dur;
 			if (p >= 1) break;
@@ -2172,7 +2183,7 @@ static void fadeSteps(Display& disp, SoftBackend& be, const std::vector<uint32_t
 static void crossFade(Display& disp, SoftBackend& be, const std::vector<uint32_t>* a, const std::vector<uint32_t>* b, double ms)
 {
 	const double t0 = nowMs();
-	for (;;)
+	for (; !rnds::reducedMotion;)	// (Motion Reduced: b at once)
 	{
 		double p = (nowMs() - t0) / ms;
 		if (p >= 1) break;
@@ -2239,6 +2250,7 @@ static inline uint32_t mulPx(uint32_t p, uint32_t k)
 // the arrival's (an old console's palette fade)
 static void fadeSteps(Display& disp, SoftBackend& be, const std::vector<uint32_t>* pic, int from, int to, double ms)
 {
+	if (rnds::reducedMotion && from != to) { from = to + (to > from ? -1 : 1); ms = 1; }	// (Motion Reduced: the last step alone, at once: a cut)
 	const int steps = std::abs(to - from), dir = to > from ? 1 : -1;
 	if (!steps) return;
 	const size_t n = (size_t)be.width() * be.height();
@@ -2284,14 +2296,17 @@ static void playArrivalFade(Display& disp, SoftBackend& be, Input& input, Sound&
 	Intro intro;
 	introLoad(intro, be, sv, logoPng);
 	sound.play("ready");
-	const double t0 = nowMs();
+	// (Motion Reduced: its still card at once, held, then cut to black)
+	const bool cut = rnds::reducedMotion;
+	const double t0 = nowMs() - (cut ? ARRIVAL_STILL : 0);
 	bool skip = false, interrupted = false;
 	std::string held;
 	int frames = 0;
+	if (cut) { frameTick(); arrivalFrame(be, boot, intro, ARRIVAL_STILL); showFrame(disp, be, -1); frames++; }
 	while (!skip && !interrupted)
 	{
 		double t = nowMs() - t0;
-		if (t >= ARRIVAL_END) break;
+		if (t >= (cut ? ARRIVAL_HOLD : ARRIVAL_END)) break;
 		pollfd fds[40];
 		int in[32], ni = input.fds(in, 32), nf = 0;
 		fds[nf++] = { sig, POLLIN, 0 };
@@ -2312,8 +2327,8 @@ static void playArrivalFade(Display& disp, SoftBackend& be, Input& input, Sound&
 		frames++;
 	}
 	if (!held.empty() && write(sigPipe[1], held.data(), held.size()) < 0) {}
-	logf("arrival (fades): %s after %.0f ms, %d frames", skip ? "skipped" : interrupted ? "interrupted" : "played", nowMs() - t0, frames);
-	if (skip || interrupted)
+	logf("arrival (fades): %s after %.0f ms, %d frames%s", skip ? "skipped" : interrupted ? "interrupted" : "played", nowMs() - t0, frames, cut ? " (motion reduced: its still card)" : "");
+	if (skip || interrupted || cut)
 	{
 		std::vector<uint32_t> pic[2];
 		grabScreens(be, pic);
@@ -2326,6 +2341,8 @@ static void playArrival(Display& disp, SoftBackend& be, const Options& o, Input&
 	const std::function<void()>& frameTick)
 {
 	if (fadeTransitions(be)) { playArrivalFade(disp, be, input, sound, sv, sig, frameTick, o.banana + "/banana-48.png"); return; }
+	// (Motion Reduced: the pixel arrival is all movement, zooms and bursts: left out, the setup cut to)
+	if (rnds::reducedMotion) { logf("arrival: left out (motion reduced)"); return; }
 	Arrival a;
 	if (!a.load(o.splash, be.width(), be.height())) { logf("arrival: no pictures in %s", o.splash.c_str()); return; }
 	a.setStart(be.pixels(0), be.pixels(1));
@@ -2791,7 +2808,7 @@ int main(int argc, char** argv)
 		if (!v.empty()) rnds::brandNote = stage + " " + v.substr(0, v.find('-'));
 	}
 	Host lib(o.systems, o.roms, o.data, o.assets);
-	lib.motion = settings["motion"] != "off";
+	lib.motion = applyMotionText(settings);
 	lib.dsCartIcons = settings["ds_cart_art"] == "icon";
 	lib.twelveHour = settings["clock"] == "12h";
 	lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
@@ -3076,7 +3093,7 @@ int main(int argc, char** argv)
 		case Settings::CHANGED:
 		{
 			settings = readSettings(o.data);
-			lib.motion = settings["motion"] != "off";
+			lib.motion = applyMotionText(settings);
 			lib.dsCartIcons = settings["ds_cart_art"] == "icon";
 			lib.twelveHour = settings["clock"] == "12h";
 			lib.batteryShown = settings["battery"] == "percent" ? "text" : "icon";
@@ -3092,6 +3109,7 @@ int main(int argc, char** argv)
 		{
 			// the menu again in the other palette, on the system it was showing
 			settings = readSettings(o.data);
+			lib.motion = applyMotionText(settings);	// (Text size: the menu made again at it)
 			rnds::accentTextMode = rnds::accentTextModeOf(settings["accent_text"]);
 			variant = applyTheme(settings["theme"], settings["accent"]);
 			if (variant == "carts") variant = "dark";
@@ -3436,7 +3454,7 @@ int main(int argc, char** argv)
 			const double dur = up ? SHEET_UP_MS : SHEET_DOWN_MS, s0 = nowMs();
 			for (;;)
 			{
-				const double t = std::min(1.0, (nowMs() - s0) / dur);
+				const double t = rnds::reducedMotion ? 1.0 : std::min(1.0, (nowMs() - s0) / dur);	// (Motion Reduced: no bounce, a cut)
 				const float shown = up ? sheetUpAt(t) : sheetDownAt(t);
 				if (sheet == 1) { disp.sheetAt(shown); usleep(6000); }
 				else

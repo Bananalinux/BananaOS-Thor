@@ -161,6 +161,11 @@ namespace rnds
 	// pink)
 	extern std::string brandNote;	// beside the logo at the top (Banana: "Alpha 0.3.0"); empty: nothing
 	extern std::string pausedGame;	// the game stopped behind the menu (the Home button): its title; empty: none
+	// Settings > Display & sound (E11): Motion Reduced, every fade, slide, iris and ease of the engine a cut (and the
+	// layout hook "motion" 0); Text size Large, the engine's text 1.15 times as large (the layout hook "textScale")
+	extern bool reducedMotion;
+	extern float textScale;
+	static constexpr float TEXT_LARGE = 1.15f;
 	struct Accent { uint32_t base, light, dark, band, low; };
 	extern Accent accent;
 	bool setAccent(const std::string& name);		// false: unknown, the yellow kept

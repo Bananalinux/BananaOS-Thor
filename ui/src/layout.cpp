@@ -56,7 +56,7 @@ namespace banana
 
 	// ---- the compiled theme ------------------------------------------------------------------------------------------
 	// hook's names by number
-	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" };
+	static constexpr const char* const hookNames[] = { "time", "view", "W", "H", "clock", "date", "battery", "charging", "batteryMode", "online", "motion", "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "cursor", "scroll", "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t", "launch.progress", "empty", "empty.title", "empty.hint", "screenX", "screenY", "screenW", "screenH", "day", "paused", "month", "monthDay", "tabs" , "videoShowing" , "saverTime" , "textScale" };
 	static int hookIndex(const std::string& v)
 	{
 		static const std::unordered_map<std::string, int> ids = [] { std::unordered_map<std::string, int> m; for (int i = 0; i < (int)(sizeof hookNames / sizeof hookNames[0]); i++) m.emplace(hookNames[i], i); return m; }();
@@ -213,6 +213,8 @@ namespace banana
 		int launchGame = -1;
 		size_t cuesDone = 0;
 		mutable bool usedTime = false;	// the last frame read "time": it moves by itself
+		mutable bool usedSaverStep = false;	// the last frame read "saverTime" with Motion Reduced: it steps (SAVER_STEP_MS)
+		static constexpr double SAVER_STEP_MS = 6000;
 		double lastFrame = 0;
 
 		// per element state: eased values and lists' first visible rows
@@ -719,7 +721,10 @@ namespace banana
 			std::string rest;
 			if (nId == HOOK("time")) { usedTime = true; out = EV(now - start); return true; }
 			if (nId == HOOK("view")) { out = EV(viewName()); return true; }
+			// (Motion Reduced: the screensaver's time in steps of SAVER_STEP_MS, so what it draws moves in cuts, a frame a step)
+			if (nId == HOOK("saverTime") && rnds::reducedMotion) { usedSaverStep = saver; out = EV(saver ? std::floor((now - saverAt) / SAVER_STEP_MS) * SAVER_STEP_MS : 0.0); return true; }
 			if (nId == HOOK("saverTime")) { usedTime = true; out = EV(saver ? now - saverAt : 0.0); return true; }
+			if (nId == HOOK("textScale")) { out = EV((double)rnds::textScale); return true; }	// (Settings > Text size: 1, or 1.15 at Large)
 			if (nId == HOOK("videoShowing")) { out = EV(videoShowing ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("W")) { out = EV((double)scrW); return true; }
 			if (nId == HOOK("H")) { out = EV((double)scrH); return true; }
@@ -763,7 +768,7 @@ namespace banana
 			if (nId == HOOK("systems.count") || nId == HOOK("systemCount")) { out = EV((double)systems.size()); return true; }
 			if (nId == HOOK("games.count") || nId == HOOK("gameCount")) { out = EV((double)games.size()); return true; }
 			if (nId == HOOK("launch.t")) { out = EV(launchAt < 0 ? 0.0 : now - launchAt); return true; }
-			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchMs))); return true; }
+			if (nId == HOOK("launch.progress")) { out = EV(launchAt < 0 ? 0.0 : rnds::reducedMotion ? 1.0 : std::min(1.0, (now - launchAt) / std::max(1.0, launchMs))); return true; }
 			if (nId == HOOK("empty")) { out = EV(m->mView != rnds::UI::HOME && games.empty() ? 1.0 : 0.0); return true; }
 			if (nId == HOOK("empty.title")) { out = EV(m->src->emptyTitle()); return true; }
 			if (nId == HOOK("empty.hint")) { out = EV(m->src->emptyHint()); return true; }
@@ -838,7 +843,7 @@ namespace banana
 			auto sm = c.n->smooth.find(k.name);
 			if (sm == c.n->smooth.end() || sm->second <= 0) return target;
 			Smoothed& st = smoothed[*c.key + "." + std::string(k.name)];
-			if (!st.set) { st.set = true; st.v = target; st.target = target; st.at = now; return target; }
+			if (!st.set || rnds::reducedMotion) { st.set = true; st.v = target; st.target = target; st.at = now; return target; }	// (Motion Reduced: there at once)
 			st.target = target;
 			double dt = std::max(0.0, now - st.at);
 			st.at = now;
@@ -1675,7 +1680,7 @@ namespace banana
 				if (!st.set) { st.set = true; st.v = target; }
 				st.target = target;
 				st.at = now;
-				st.v += (st.target - st.v) * (1 - std::exp(-dt / std::max(1.0, scrollMs)));
+				st.v += (st.target - st.v) * (rnds::reducedMotion ? 1 : 1 - std::exp(-dt / std::max(1.0, scrollMs)));
 				if (std::fabs(st.v - st.target) < 0.002) st.v = st.target; else smoothMoving = true;
 				first = (float)st.v;
 			}
@@ -1804,6 +1809,7 @@ namespace banana
 			hits.clear();
 			raWorking = false;
 			usedTime = false;
+			usedSaverStep = false;
 			smoothMoving = false;
 			frameCols = 0;
 			Scope root;
@@ -2436,7 +2442,7 @@ namespace banana
 			d->monthDay = ok ? lt.tm_mday : 0;
 		}
 		float to = (float)d->cursor();
-		float k = 1 - (float)std::exp(-dt / std::max(1.0, d->scrollMs));
+		float k = rnds::reducedMotion ? 1 : 1 - (float)std::exp(-dt / std::max(1.0, d->scrollMs));	// (Motion Reduced: the list there at once)
 		d->scroll += (to - d->scroll) * k;
 		if (std::fabs(to - d->scroll) < 0.002f) d->scroll = to;
 		if (d->launchAt >= 0)
@@ -2478,6 +2484,13 @@ namespace banana
 		if (ra::changed()) return 0;
 		if (d->raWorking) vw = vw >= 0 ? std::min(vw, 250) : 250;
 		if (d->usedTime) { int t = std::max(0, (int)(d->lastFrame + 1000.0 / d->fps - monoMs())); return vw >= 0 ? std::min(t, vw) : t; }
+		if (d->usedSaverStep)
+		{
+			// (Motion Reduced: the screensaver's next step)
+			const double since = d->now - d->saverAt;
+			int t = std::max(1, (int)std::ceil(Impl::SAVER_STEP_MS - std::fmod(std::max(0.0, since), Impl::SAVER_STEP_MS)));
+			return vw >= 0 ? std::min(t, vw) : t;
+		}
 		return vw;
 	}
 

@@ -27,7 +27,7 @@
     "brand", "accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "cursor", "scroll",
     "count", "moved", "entered", "dir", "systems.count", "systemCount", "games.count", "gameCount", "launch.t",
     "launch.progress", "empty", "empty.title", "empty.hint", "accent.ink", "accent.inkSub", "screenX", "screenY", "screenW",
-    "screenH", "day", "paused", "month", "monthDay", "tabs", "videoShowing", "saverTime"]);	// (layout.cpp hookNames)
+    "screenH", "day", "paused", "month", "monthDay", "tabs", "videoShowing", "saverTime", "textScale"]);	// (layout.cpp hookNames)
   const HOOK_PREFIXES = ["palette.", "sys.", "game."];
   const ITEM_NAMES = ["i", "n", "sel", "rel", "pos", "first", "last", "ix", "iy", "item.key", "item.label"];
   const MOTION = new Set(["time", "moved", "entered", "launch.t", "launch.progress", "scroll", "pos", "saverTime"]);

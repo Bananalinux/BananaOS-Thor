@@ -218,6 +218,8 @@ namespace banana
 		if (rise) *rise = 0;
 		const double d = t - saySince;
 		if (sayLine.empty() || d < 0 || d >= SAY_IN + sayHold + SAY_OUT) return 0;
+		// (E11: Reduced motion: shown and gone as cuts, over the same time)
+		if (rnds::reducedMotion) return d < SAY_IN + sayHold ? 1 : 0;
 		if (d < SAY_IN)
 		{
 			// (in: eased out, rising the last 16 dp)

@@ -66,6 +66,8 @@
   "vars": {
     // ---- the grid: design px on a 1080-line screen ------------------------------------------------------------
     "p": "=H / 1080", "DW": "=W / (H / 1080)",
+    // type: design px times Settings > Text size (the hook "textScale": 1, or 1.15 at Large)
+    "tp": "=H / 1080 * textScale",
     // the screen's shape: the Thor's 16:9 top (1920), the RG DS's 4:3 (1440), the Thor's near-square bottom (1240)
     "wide": "=W / H > 1.6", "narrow": "=W / H < 1.25",
     // margins: the outer gutter and the gap between items (tokens space.gutter, space.gap)
@@ -80,7 +82,7 @@
     "a": "=accent", "aInk": "=accent.ink",
     // persistent chrome is dimmed (burn-in): the status line's ink
     "chrome": "#a3a39e",
-    // ---- motion (tokens motion.*): nothing moves with Settings > Menu look > Motion off -----------------------
+    // ---- motion (tokens motion.*): nothing moves with Settings > Display & sound > Motion: Reduced -----------
     "mo": "=motion ? 1 : 0",
     "in": "=motion ? easeOut(progress(view == 'launch' ? 9999 : entered, 200)) : 1",
     // (the top screen swaps its detail at once when the selection moves: a crossfade redrew the whole 1920 x 1080
@@ -121,7 +123,7 @@
                           "w": "=round(sz * 0.3) * p", "h": "=round(sz * 0.3) * 1.4 * p", "tint": "=ci" } ] },
         { "type": "group", "visible": "=len(k) > 1", "layout": "row", "align": "center", "padding": "=sz * 0.24 * p", "h": "=sz * 0.86 * p",
           "radius": "=sz * 0.43 * p", "fill": "=cf",
-          "children": [ { "type": "text", "text": "=upper(k)", "font": "inter-semibold", "size": "=sz * 0.4 * p", "spacing": "=1 * p", "color": "=ci" } ] }
+          "children": [ { "type": "text", "text": "=upper(k)", "font": "inter-semibold", "size": "=sz * 0.4 * tp", "spacing": "=1 * p", "color": "=ci" } ] }
       ]
     },
     // ---- a dock button (bottom screen): a 112 dp touch target round an 80 dp capsule: the glyph and its verb, or an
@@ -134,7 +136,7 @@
           "children": [
             { "type": "rect", "w": "=6 * p", "h": 1 },
             { "use": "glyph", "with": { "sz": 56 } },
-            { "type": "text", "text": "{label}", "font": "inter-medium", "size": "=34 * p", "color": "=prim == 1 ? ink : ink2", "visible": "=label != ''" },
+            { "type": "text", "text": "{label}", "font": "inter-medium", "size": "=34 * tp", "color": "=prim == 1 ? ink : ink2", "visible": "=label != ''" },
             { "type": "image", "src": "=icon", "fit": "fill", "w": "=36 * p", "h": "=36 * p", "tint": "=prim == 2 ? fav : ink2", "visible": "=icon != ''" },
             { "type": "rect", "w": "=12 * p", "h": 1 }
           ] }
@@ -147,7 +149,7 @@
       "children": [
         { "type": "rect", "w": "=4 * p", "h": 1 },
         { "use": "glyph", "with": { "sz": 60, "prim": "=prim == 1 ? 3 : 0", "cf": "=prim == 1 ? aInk : cap", "ci": "=prim == 1 ? a : capInk" } },
-        { "type": "text", "text": "{label}", "font": "inter-semibold", "size": "=38 * p", "color": "=prim == 1 ? aInk : ink" },
+        { "type": "text", "text": "{label}", "font": "inter-semibold", "size": "=38 * tp", "color": "=prim == 1 ? aInk : ink" },
         { "type": "rect", "w": "=20 * p", "h": 1 }
       ]
     },
@@ -171,8 +173,8 @@
               { "type": "rect", "x": "=6 * p", "y": "=6 * p", "w": "=max(2, 32 * battery / 100) * p", "h": "=14 * p", "radius": "=2 * p",
                 "fill": "=battery < 15 && !charging ? crit : charging ? good : chrome" },
               { "type": "rect", "x": "=44 * p", "y": "=8 * p", "w": "=4 * p", "h": "=10 * p", "radius": [ 0, "=2 * p", "=2 * p", 0 ], "fill": "=chrome" } ] },
-            { "type": "text", "text": "{battery}%", "font": "inter-semibold", "size": "=32 * p", "color": "=battery < 15 && !charging ? crit : chrome" } ] },
-        { "type": "text", "text": "{clock}", "font": "inter-semibold", "size": "=34 * p", "color": "=chrome" }
+            { "type": "text", "text": "{battery}%", "font": "inter-semibold", "size": "=32 * tp", "color": "=battery < 15 && !charging ? crit : chrome" } ] },
+        { "type": "text", "text": "{clock}", "font": "inter-semibold", "size": "=34 * tp", "color": "=chrome" }
       ]
     },
     // ---- the top screen's nav: the banana, Home › the system (or Settings), and the game paused behind the menu
@@ -180,13 +182,13 @@
       "type": "group", "layout": "row", "align": "center", "gap": "=18 * p", "h": "=72 * p", "with": { "where": "" },
       "children": [
         { "type": "image", "src": "thor-oled/banana-site-32.png", "fit": "pixel", "w": "=40 * p", "h": "=40 * p", "opacity": 0.9 },
-        { "type": "text", "text": "Home", "font": "inter-semibold", "size": "=32 * p", "color": "=view == 'home' && where == '' ? ink : chrome" },
-        { "type": "text", "text": "›", "font": "inter-semibold", "size": "=32 * p", "color": "=ink3", "visible": "=view != 'home' || where != ''" },
-        { "type": "text", "text": "=where != '' ? where : sys.name", "font": "inter-semibold", "size": "=32 * p", "color": "=ink", "visible": "=view != 'home' || where != ''" },
+        { "type": "text", "text": "Home", "font": "inter-semibold", "size": "=32 * tp", "color": "=view == 'home' && where == '' ? ink : chrome" },
+        { "type": "text", "text": "›", "font": "inter-semibold", "size": "=32 * tp", "color": "=ink3", "visible": "=view != 'home' || where != ''" },
+        { "type": "text", "text": "=where != '' ? where : sys.name", "font": "inter-semibold", "size": "=32 * tp", "color": "=ink", "visible": "=view != 'home' || where != ''" },
         { "type": "group", "layout": "row", "align": "center", "gap": "=12 * p", "visible": "=paused != ''", "children": [
           { "type": "rect", "w": "=24 * p", "h": 1 },
           { "type": "rect", "w": "=12 * p", "h": "=12 * p", "radius": "50%", "fill": "=a" },
-          { "type": "text", "text": "{paused} · Home returns to it", "font": "inter", "size": "=32 * p", "color": "=ink2" } ] }
+          { "type": "text", "text": "{paused} · Home returns to it", "font": "inter", "size": "=32 * tp", "color": "=ink2" } ] }
       ]
     },
     "statusbar": {
@@ -220,18 +222,18 @@
         { "type": "image", "src": "=either(item.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "36%", "anchor": "center", "w": "=CS * 0.4 * p", "h": "=CS * 0.4 * p",
           "visible": "=item.art == ''" },
         { "type": "text", "visible": "=item.art == ''", "x": "=18 * p", "w": "=(CS - 36) * p", "y": "=CS * 0.62 * p", "h": "=CS * 0.32 * p", "align": "center", "valign": "middle",
-          "wrap": true, "maxLines": 2, "text": "{item.title}", "font": "pixel-medium", "size": "=36 * p", "lineHeight": "=40 * p", "color": "=ink" },
+          "wrap": true, "maxLines": 2, "text": "{item.title}", "font": "pixel-medium", "size": "=36 * tp", "lineHeight": "=40 * tp", "color": "=ink" },
         { "type": "image", "src": "=item.art", "fit": "cover", "w": "100%", "h": "100%", "radius": "=20 * p", "visible": "=item.art != ''",
           "opacity": "=(sel ? 1 : 0.86) * (1 - 0.5 * idle)", "placeholder": "#131315" },
         { "type": "rect", "radius": "=20 * p", "border": "=2 * p", "borderColor": "#ffffff1f", "visible": "=item.art != ''" },
         { "type": "group", "visible": "=item.plays == '' || item.plays == '0'", "x": "=12 * p", "y": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
           "padding": "=10 * p", "radius": "=10 * p", "fill": "=a",
-          "children": [ { "type": "text", "text": "NEW", "font": "inter-bold", "size": "=24 * p", "spacing": "=1 * p", "color": "=aInk" } ] },
+          "children": [ { "type": "text", "text": "NEW", "font": "inter-bold", "size": "=24 * tp", "spacing": "=1 * p", "color": "=aInk" } ] },
         { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=48 * p", "h": "=48 * p", "radius": "50%", "fill": "#000000b3",
           "children": [ { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "x": "50%", "y": "50%", "anchor": "center", "w": "=32 * p", "h": "=32 * p", "tint": "=fav" } ] },
         { "type": "group", "visible": "=item.systemId != sys.id && item.systemId != ''", "x": "=12 * p", "bottom": "=12 * p", "h": "=40 * p", "layout": "row", "align": "center",
           "padding": "=10 * p", "radius": "=10 * p", "fill": "#000000c0",
-          "children": [ { "type": "text", "text": "=upper(item.systemId)", "font": "pixel-medium", "size": "=26 * p", "color": "#f3f2ee" } ] },
+          "children": [ { "type": "text", "text": "=upper(item.systemId)", "font": "pixel-medium", "size": "=26 * tp", "color": "#f3f2ee" } ] },
         { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
       ]
     },
@@ -244,7 +246,7 @@
         { "type": "image", "src": "{item.icon}", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center", "w": "=CS * 0.44 * p", "h": "=CS * 0.44 * p",
           "opacity": "=1 - 0.4 * idle" },
         { "type": "text", "x": "=8 * p", "w": "=(CS - 16) * p", "y": "=CS * 0.72 * p", "h": "=48 * p", "align": "center", "valign": "middle", "ellipsis": false,
-          "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=38 * p", "color": "=lighten(item.color, 0.45)" },
+          "text": "=either(item.short, upper(item.id))", "font": "pixel-medium", "size": "=38 * tp", "color": "=lighten(item.color, 0.45)" },
         { "type": "group", "visible": "=item.fav", "right": "=12 * p", "y": "=12 * p", "w": "=40 * p", "h": "=40 * p", "children": [
           { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "100%", "h": "100%", "tint": "=fav" } ] },
         { "use": "ring", "visible": "=sel", "with": { "iw": "=CS", "ih": "=CS", "rr": 20 } }
@@ -254,8 +256,8 @@
     "stat": {
       "type": "group", "layout": "column", "gap": "=4 * p",
       "children": [
-        { "type": "text", "text": "{n}", "font": "pixel-medium", "size": "=60 * p", "color": "=ink", "shadow": { "y": "=2 * p", "color": "#000000b3" } },
-        { "type": "text", "text": "{l}", "font": "inter", "size": "=30 * p", "color": "=ink2", "shadow": { "y": "=2 * p", "color": "#000000b3" } }
+        { "type": "text", "text": "{n}", "font": "pixel-medium", "size": "=60 * tp", "color": "=ink", "shadow": { "y": "=2 * p", "color": "#000000b3" } },
+        { "type": "text", "text": "{l}", "font": "inter", "size": "=30 * tp", "color": "=ink2", "shadow": { "y": "=2 * p", "color": "#000000b3" } }
       ]
     },
     // ---- progress: a 12 dp track and the accent's fill
@@ -310,10 +312,10 @@
           // (no blurred glow behind it: a 180 dp blur redrawn on every move cost 20+ ms a frame; the backdrop's colour does it)
           { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "=(DW - (wide ? 470 : 330)) * p", "y": "=(wide ? 540 : 420) * p",
             "w": "=(wide ? 448 : 320) * p", "h": "=(wide ? 448 : 320) * p", "anchor": "center" },
-          { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * p",
+          { "type": "text", "x": "=M * p", "y": "=176 * p", "w": "=(DW * 0.56) * p", "h": "=44 * p", "valign": "middle", "font": "inter-semibold", "size": "=32 * tp",
             "spacing": "=2 * p", "upper": true, "color": "=ink2", "text": "=sys.year != '' ? sys.maker + ' · ' + sys.year : sys.maker" },
           { "type": "text", "x": "=M * p", "y": "=230 * p", "w": "=(DW * 0.6) * p", "text": "{sys.name}", "font": "pixel-medium", "wrap": true, "maxLines": 2,
-            "size": "=(wide ? 128 : 100) * p", "lineHeight": "=(wide ? 132 : 104) * p", "color": "=ink", "shadow": { "y": "=4 * p", "color": "#000000b3" } },
+            "size": "=(wide ? 128 : 100) * tp", "lineHeight": "=(wide ? 132 : 104) * tp", "color": "=ink", "shadow": { "y": "=4 * p", "color": "#000000b3" } },
           { "type": "group", "layout": "row", "gap": "=56 * p", "x": "=M * p", "y": "=(wide ? 500 : 470) * p", "children": [
             { "use": "stat", "with": { "n": "{sys.games}", "l": "=sys.games == 1 ? 'Game' : 'Games'" } },
             { "use": "stat", "with": { "n": "{sys.played}", "l": "Played" } },
@@ -323,9 +325,9 @@
             { "type": "rect", "radius": "=24 * p", "fill": "=alpha(s1, 0.86)", "border": "=2 * p", "borderColor": "=hair" },
             { "type": "image", "src": "{sys.resumeArt}", "fit": "cover", "x": "=16 * p", "y": "=16 * p", "w": "=104 * p", "h": "=104 * p", "radius": "=12 * p",
               "visible": "=sys.resumeArt != ''" },
-            { "type": "text", "x": "=144 * p", "right": "=24 * p", "y": "=26 * p", "h": "=40 * p", "valign": "middle", "font": "inter", "size": "=30 * p", "color": "=ink2",
+            { "type": "text", "x": "=144 * p", "right": "=24 * p", "y": "=26 * p", "h": "=40 * p", "valign": "middle", "font": "inter", "size": "=30 * tp", "color": "=ink2",
               "text": "=sys.resumeWhen != '' ? 'Continue · ' + lower(sys.resumeWhen) : 'Continue'" },
-            { "type": "text", "x": "=144 * p", "right": "=24 * p", "y": "=68 * p", "h": "=48 * p", "valign": "middle", "font": "pixel-medium", "size": "=40 * p",
+            { "type": "text", "x": "=144 * p", "right": "=24 * p", "y": "=68 * p", "h": "=48 * p", "valign": "middle", "font": "pixel-medium", "size": "=40 * tp",
               "color": "=ink", "text": "{sys.resumeTitle}" } ] },
           { "type": "group", "layout": "row", "gap": "=20 * p", "x": "=M * p", "y": "=(wide ? 860 : 830) * p", "children": [
             { "use": "action", "with": { "k": "A", "label": "=sys.app ? 'Start' : 'Open'", "prim": 1 } },
@@ -390,41 +392,41 @@
               { "type": "image", "src": "=either(game.icon, sys.icon)", "fit": "pixelContain", "x": "50%", "y": "40%", "anchor": "center",
                 "w": "=(wide ? 256 : 192) * p", "h": "=(wide ? 256 : 192) * p" },
               { "type": "text", "x": "=32 * p", "w": "=((wide ? 500 : 390) - 64) * p", "y": "=(wide ? 420 : 330) * p", "h": "=(wide ? 180 : 140) * p", "align": "center", "valign": "middle",
-                "wrap": true, "maxLines": 3, "text": "{game.title}", "font": "pixel-medium", "size": "=(wide ? 52 : 42) * p", "lineHeight": "=(wide ? 56 : 46) * p", "color": "=ink" } ] },
+                "wrap": true, "maxLines": 3, "text": "{game.title}", "font": "pixel-medium", "size": "=(wide ? 52 : 42) * tp", "lineHeight": "=(wide ? 56 : 46) * tp", "color": "=ink" } ] },
             // the words: system · plays, the title huge, what it is, the numbers, achievements, the actions
             { "type": "group", "x": "=M * p", "w": "=(DW - 2 * M - (game.art != '' ? cw + 64 : (wide ? 564 : 454))) * p", "y": "=168 * p", "h": "=800 * p", "children": [
               { "type": "group", "layout": "row", "align": "center", "gap": "=16 * p", "y": 0, "h": "=44 * p", "children": [
                 { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "w": "=40 * p", "h": "=40 * p" },
-                { "type": "text", "text": "=upper(game.systemName)", "font": "inter-semibold", "size": "=30 * p", "spacing": "=2 * p", "color": "=ink2" },
+                { "type": "text", "text": "=upper(game.systemName)", "font": "inter-semibold", "size": "=30 * tp", "spacing": "=2 * p", "color": "=ink2" },
                 { "type": "group", "layout": "row", "align": "center", "gap": "=8 * p", "visible": "=game.fav", "children": [
                   { "type": "image", "src": "thor-oled/heart-32.png", "fit": "fill", "w": "=28 * p", "h": "=28 * p", "tint": "=fav" },
-                  { "type": "text", "text": "Favourite", "font": "inter-semibold", "size": "=30 * p", "color": "=fav" } ] } ] },
+                  { "type": "text", "text": "Favourite", "font": "inter-semibold", "size": "=30 * tp", "color": "=fav" } ] } ] },
               { "type": "text", "x": 0, "w": "100%", "y": "=64 * p", "text": "{game.title}", "font": "pixel-medium", "wrap": true, "maxLines": 2, "color": "=ink",
                 "shadow": { "y": "=4 * p", "color": "#000000b3" },
-                "size": "=max(72, min(wide ? 128 : 96, floor((wide ? 128 : 96) * 15 / max(1, len(game.title)) / 8) * 8)) * p",
-                "lineHeight": "=max(72, min(wide ? 128 : 96, floor((wide ? 128 : 96) * 15 / max(1, len(game.title)) / 8) * 8)) * 1.04 * p" },
-              { "type": "text", "x": 0, "w": "100%", "y": "=(wide ? 340 : 290) * p", "h": "=48 * p", "valign": "middle", "text": "{game.sub}", "font": "inter", "size": "=36 * p",
+                "size": "=max(72, min(wide ? 128 : 96, floor((wide ? 128 : 96) * 15 / max(1, len(game.title)) / 8) * 8)) * tp",
+                "lineHeight": "=max(72, min(wide ? 128 : 96, floor((wide ? 128 : 96) * 15 / max(1, len(game.title)) / 8) * 8)) * 1.04 * tp" },
+              { "type": "text", "x": 0, "w": "100%", "y": "=(wide ? 340 : 290) * p", "h": "=48 * p", "valign": "middle", "text": "{game.sub}", "font": "inter", "size": "=36 * tp",
                 "color": "=ink2", "visible": "=game.sub != game.systemName && view != 'launch'", "shadow": { "y": "=2 * p", "color": "#000000b3" } },
               { "type": "group", "layout": "row", "gap": "=(wide ? 64 : 40) * p", "y": "=(wide ? 420 : 360) * p", "visible": "=view != 'launch'", "children": [
                 { "use": "stat", "with": { "n": "=either(game.plays, '0')", "l": "=game.plays == '1' ? 'Play' : 'Plays'" } },
                 { "use": "stat", "with": { "n": "=either(game.last, 'Never')", "l": "Last played" } },
                 { "use": "stat", "with": { "n": "=either(game.time, '0m')", "l": "Play time" } } ] },
               { "type": "group", "x": 0, "w": "=min(720, DW * 0.4) * p", "y": "=(wide ? 580 : 500) * p", "h": "=80 * p", "visible": "=game.achB > 0 && view != 'launch'", "children": [
-                { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements · {game.achA} of {game.achB}", "font": "inter", "size": "=30 * p", "color": "=ink2" },
+                { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements · {game.achA} of {game.achB}", "font": "inter", "size": "=30 * tp", "color": "=ink2" },
                 { "use": "bar", "x": 0, "right": 0, "y": "=52 * p", "with": { "v": "=game.achProgress" } } ] },
               { "type": "group", "layout": "row", "gap": "=20 * p", "x": 0, "y": "=(wide ? 692 : 600) * p", "visible": "=view != 'launch'", "children": [
                 { "use": "action", "with": { "k": "A", "label": "Play", "prim": 1 } },
                 { "use": "action", "with": { "k": "Y", "label": "=game.fav ? 'Unfavourite' : 'Favourite'", "prim": 0 } } ] },
               { "type": "group", "x": 0, "w": "=min(640, DW * 0.4) * p", "y": "=(wide ? 420 : 360) * p", "h": "=120 * p", "visible": "=view == 'launch'", "children": [
-                { "type": "text", "x": 0, "y": 0, "h": "=52 * p", "valign": "middle", "text": "Starting…", "font": "inter-semibold", "size": "=40 * p", "color": "=ink" },
+                { "type": "text", "x": 0, "y": 0, "h": "=52 * p", "valign": "middle", "text": "Starting…", "font": "inter-semibold", "size": "=40 * tp", "color": "=ink" },
                 { "use": "bar", "x": 0, "right": 0, "y": "=84 * p", "with": { "v": "=lp" } } ] }
             ] }
           ] }
         ] },
         { "type": "group", "visible": "=empty", "x": "=M * p", "right": "=M * p", "y": "=300 * p", "h": "=500 * p", "children": [
-          { "type": "text", "x": 0, "y": 0, "w": "100%", "text": "{empty.title}", "font": "pixel-medium", "size": "=104 * p", "color": "=ink" },
-          { "type": "text", "x": 0, "y": "=140 * p", "w": "=min(1200, DW - 2 * M) * p", "wrap": true, "text": "{empty.hint}", "font": "inter", "size": "=38 * p",
-            "lineHeight": "=56 * p", "color": "=ink2" } ] }
+          { "type": "text", "x": 0, "y": 0, "w": "100%", "text": "{empty.title}", "font": "pixel-medium", "size": "=104 * tp", "color": "=ink" },
+          { "type": "text", "x": 0, "y": "=140 * p", "w": "=min(1200, DW - 2 * M) * p", "wrap": true, "text": "{empty.hint}", "font": "inter", "size": "=38 * tp",
+            "lineHeight": "=56 * tp", "color": "=ink2" } ] }
       ],
       // bottom: the games edge to edge, 4 a row, three rows; the dock with L / R between systems
       "bottom": [
@@ -441,23 +443,23 @@
             { "type": "rect", "radius": "=24 * p", "fill": "=s1", "border": "=2 * p", "borderColor": "=hair" },
             { "type": "image", "src": "peel/pattern-32.png", "fit": "tile", "w": "100%", "h": "100%", "radius": "=24 * p", "tint": "=ink", "opacity": 0.04 },
             { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=36 * p", "h": "=64 * p", "valign": "middle", "text": "{game.title}", "font": "pixel-medium",
-              "size": "=52 * p", "color": "=ink" },
-            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=108 * p", "h": "=44 * p", "valign": "middle", "font": "inter", "size": "=34 * p", "color": "=ink2",
+              "size": "=52 * tp", "color": "=ink" },
+            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=108 * p", "h": "=44 * p", "valign": "middle", "font": "inter", "size": "=34 * tp", "color": "=ink2",
               "text": "=(game.plays == '' || game.plays == '0' ? 'Not played yet' : 'Played ' + game.plays + (game.plays == '1' ? ' time' : ' times') + ' · last ' + lower(either(game.last, 'never'))) + (game.time != '' ? ' · ' + game.time : '')",
               "visible": "=ceil(count / 4) * (CS + GX) < 600" },
-            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=164 * p", "h": "=44 * p", "valign": "middle", "font": "inter", "size": "=32 * p", "color": "=ink3",
+            { "type": "text", "x": "=40 * p", "right": "=40 * p", "y": "=164 * p", "h": "=44 * p", "valign": "middle", "font": "inter", "size": "=32 * tp", "color": "=ink3",
               "text": "{cursor + 1} of {count} · {sys.name}", "visible": "=ceil(count / 4) * (CS + GX) < 600" },
             { "type": "group", "x": "=40 * p", "right": "=40 * p", "y": "=228 * p", "h": "=80 * p", "visible": "=game.achB > 0 && ceil(count / 4) * (CS + GX) < 600", "children": [
-              { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements · {game.achA} of {game.achB}", "font": "inter", "size": "=32 * p", "color": "=ink2" },
+              { "type": "text", "x": 0, "y": 0, "h": "=40 * p", "valign": "middle", "text": "Achievements · {game.achA} of {game.achB}", "font": "inter", "size": "=32 * tp", "color": "=ink2" },
               { "use": "bar", "x": 0, "right": 0, "y": "=52 * p", "with": { "v": "=game.achProgress" } } ] }
           ] },
           { "type": "group", "visible": "=empty", "x": "=32 * p", "right": "=32 * p", "y": "=24 * p", "h": "=872 * p", "children": [
             { "use": "backdrop", "with": { "tint": "=sys.color" } },
             { "type": "rect", "radius": "=24 * p", "border": "=2 * p", "borderColor": "=hair" },
             { "type": "image", "src": "{sys.icon}", "fit": "pixelContain", "x": "50%", "y": "=260 * p", "anchor": "center", "w": "=256 * p", "h": "=256 * p" },
-            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=440 * p", "align": "center", "text": "No games here yet", "font": "pixel-medium", "size": "=56 * p", "color": "=ink" },
-            { "type": "text", "x": "=64 * p", "right": "=64 * p", "y": "=530 * p", "align": "center", "wrap": true, "maxLines": 3, "text": "{empty.hint}", "font": "inter", "size": "=34 * p",
-              "lineHeight": "=48 * p", "color": "=ink2" } ] }
+            { "type": "text", "x": "=48 * p", "right": "=48 * p", "y": "=440 * p", "align": "center", "text": "No games here yet", "font": "pixel-medium", "size": "=56 * tp", "color": "=ink" },
+            { "type": "text", "x": "=64 * p", "right": "=64 * p", "y": "=530 * p", "align": "center", "wrap": true, "maxLines": 3, "text": "{empty.hint}", "font": "inter", "size": "=34 * tp",
+              "lineHeight": "=48 * tp", "color": "=ink2" } ] }
         ] },
         { "use": "dockrail" },
         { "type": "group", "layout": "row", "gap": "=12 * p", "x": "=32 * p", "y": "=936 * p", "children": [

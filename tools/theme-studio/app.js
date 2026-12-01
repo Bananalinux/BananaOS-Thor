@@ -234,7 +234,7 @@
     if (name === "time") return ok(0);
     if (name === "clock") return ok("13:01"); if (name === "date") return ok("10/02");
     if (name === "battery") return ok(76); if (name === "charging") return ok(0); if (name === "batteryMode") return ok("icon");
-    if (name === "online") return ok(1); if (name === "motion") return ok(1); if (name === "brand") return ok("Alpha 0.5.0");
+    if (name === "online") return ok(1); if (name === "motion") return ok(1); if (name === "textScale") return ok(1); if (name === "brand") return ok("Alpha 0.5.0");
     if (name === "accent" || name === "accent.base") return ok(a.base);
     if (name === "accent.light") return ok(a.light); if (name === "accent.dark") return ok(a.dark);
     if (name === "accent.band") return ok(a.band); if (name === "accent.low") return ok(a.low);

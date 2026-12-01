@@ -28,6 +28,8 @@ namespace banana
 		// each list ends in nullptr: valid() walks it to the end
 		const char* const ON_OFF[] = { "on", "off", nullptr };
 		const char* const DS_CART_ART[] = { "box", "icon", nullptr };
+		const char* const MOTION[] = { "full", "reduced", nullptr };	// (Display & sound > Motion; "on" / "off" before E11: migrated)
+		const char* const TEXT_SIZE[] = { "standard", "large", nullptr };
 		const char* const ALL_CHOSEN[] = { "all", "chosen", nullptr };
 		const char* const BSHARE_RECEIVE[] = { "off", "ask", "auto", nullptr };
 		const char* const ACCENT_TEXT[] = { "auto", "dark", "light", nullptr };
@@ -64,7 +66,8 @@ namespace banana
 			{ "accent", "yellow", ENUM, ACCENTS, 0, 0 },
 			{ "accent_text", "auto", ENUM, ACCENT_TEXT, 0, 0 },
 			{ "theme", "dark", TEXT, nullptr, 0, 0 },
-			{ "motion", "on", ENUM, ON_OFF, 0, 0 },
+			{ "motion", "full", ENUM, MOTION, 0, 0 },
+			{ "text_size", "standard", ENUM, TEXT_SIZE, 0, 0 },
 			{ "ds_cart_art", "box", ENUM, DS_CART_ART, 0, 0 },
 			{ "homesync_games", "all", ENUM, ALL_CHOSEN, 0, 0 },
 			{ "sounds", "on", ENUM, ON_OFF, 0, 0 },
@@ -141,6 +144,15 @@ namespace banana
 		{
 			for (const auto& k : KEYS) if (key == k.key) return &k;
 			return nullptr;
+		}
+
+		// a value an older menu wrote, as this one names it: Menu look > Motion On / Off became Display & sound > Motion
+		// Full / Reduced (E11)
+		std::string migrated(const std::string& key, const std::string& value)
+		{
+			if (key == "motion" && value == "on") return "full";
+			if (key == "motion" && value == "off") return "reduced";
+			return value;
 		}
 
 		// <key>.<system> for a perSystem key (Other systems > Buttons > a system's page: ra_btn_l2.gba, ra_swap_ab.snes...;
@@ -345,6 +357,7 @@ namespace banana
 		readConf("/etc/banana/settings.conf", r);
 		for (auto& kv : r) boardDefault(kv.first, kv.second);
 		readConf(dataDir + "/settings.conf", r);
+		for (auto& kv : r) kv.second = migrated(kv.first, kv.second);
 		return r;
 	}
 
@@ -389,6 +402,7 @@ namespace banana
 			if (!ln.empty() && ln.back() == '\r') l.raw.pop_back();
 			if (split(ln, l.key, l.value))
 			{
+				l.value = migrated(l.key, l.value);
 				l.known = knownKey(l.key);
 				if (l.known) last[l.key] = (int)lines.size();
 			}

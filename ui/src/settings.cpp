@@ -640,12 +640,15 @@ namespace banana
 		}
 		add(D, "music", "Speaker EQ", "", "", "speaker_eq_page", {}, {}, Item::PAGE);
 		add(D, "picture", "Shown systems", "Which systems are on the home row. A opens the list.", "", "shelves", {}, {}, Item::PAGE);
-		add(D, "picture", "Menu look", "The top screen's motion, battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
+		// motion and text size for the whole menu (E11: Motion was Menu look's, On / Off; settings_defaults migrates it)
+		add(D, "picture", "Motion", "How the menu moves: its fades and slides, and the top screen's movement and shine.", menu, "motion", { "Full", "Reduced" }, { "full", "reduced" });
+		items.back().hints = { "Screens fade and slide into each other, and the top screen moves and shines.", "Every change is a cut, with no fades or slides, and nothing moves by itself. Saves a little battery." };
+		add(D, "picture", "Text size", "How large the menu's words are: Settings, the quick menu, the dialogs and the themes that follow it.", menu, "text_size", { "Standard", "Large" }, { "standard", "large" });
+		items.back().hints = { "The text as the theme draws it.", "All the text 1.15 times as large." };
+		add(D, "picture", "Menu look", "The top screen's battery and clock, the boot animation, and the DS cartridges.", "", "menu_look", {}, {}, Item::PAGE);
 		// the Menu look page (Display & sound > Menu look)
 		{
 			const char* ML = "Menu look";
-			add(ML, "picture", "Motion", "The top screen's gentle movement and shine.", menu, "motion", { "On", "Off" }, { "on", "off" });
-			items.back().hints = { "The top screen moves and shines.", "The top screen holds still, and saves a little battery." };
 			add(ML, "picture", "Battery", "How the battery shows on the top screen.", menu, "battery", { "Icon", "Icon and %" }, { "icon", "percent" });
 			items.back().hints = { "Just the battery icon.", "The icon, and how full it is in percent." };
 			add(ML, "picture", "Clock", "How the time shows on the top screen.", menu, "clock", { "24-hour", "12-hour" }, { "24h", "12h" });
@@ -1184,14 +1187,14 @@ namespace banana
 			{ "", { "Nintendo DS", "Other systems", "Display & sound", "Network", "Sleep & power", "System" } },	// the tiles
 			{ "Nintendo DS", { "Emulator", "Widescreen", "Buttons", "SuperDrastic", "BananaDS", "Quick resume", "DS language", "DS name", "Thor name" } },
 			{ "Other systems", { "Buttons", "Picture & sound", "Quick resume", "Screen", "Second screen", "Emulators", "Frontend", "RetroAchievements", "Reset RetroArch" } },
-			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Menu look", "Text on accent" } },
+			{ "Display & sound", { "Volume", "Speaker EQ", "Top brightness", "Bottom brightness", "Theme", "Accent colour", "Screensaver", "Shown systems", "Menu sounds", "Screen colours", "Text size", "Motion", "Menu look", "Text on accent" } },
 			{ "Network", { "Wi-Fi", "Network", "Bluetooth", "Home server", "File sharing" } },
 			{ "Sleep & power", { "Sleep when idle", "Closing the lid", "Dim when idle", "Power off after sleeping", "LEDs", "Waking up" } },
 			{ "System", { "Updates", "Language", "Time zone", "Box art", "Accounts", "Hotkeys", "About", "Credits", "First-time setup", "Reset system settings", "Reset emulator settings" } },
 			{ "SuperDrastic", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Threaded 3D", "Microphone", "Low latency (experimental)", "Hotkeys", "Reset buttons", "Reset DraStic" } },
 			{ "BananaDS", { "Shader", "3D resolution", "CPU clock", "Frame pacing", "Timing", "DS CPU speed", "Microphone", "Mic sensitivity", "Edge marking", "Fog", "Low latency (experimental)", "Hotkeys", "Reset BananaDS" } },
 			{ "Picture & sound", { "Shader", "Screen border", "VSync", "Audio latency" } },
-			{ "Menu look", { "Clock", "Battery", "DS cartridges", "Motion", "Boot animation" } },
+			{ "Menu look", { "Clock", "Battery", "DS cartridges", "Boot animation" } },
 		};
 		auto place = [&](const std::string& section, const std::string& name)
 		{
@@ -1757,6 +1760,8 @@ namespace banana
 			return THEME;
 		}
 		if (it.key == "accent") { setVariant(getConfValue(data + "/settings.conf", "theme", "dark")); return THEME; }	// (saved above)
+		if (it.key == "motion") rnds::reducedMotion = it.values[at] == "reduced";	// (at once: Settings' own fades and eases too)
+		if (it.key == "text_size") { rnds::textScale = it.values[at] == "large" ? rnds::TEXT_LARGE : 1; return THEME; }	// (the menu made again at it)
 		if (it.key == "accent_text") { rnds::accentTextMode = rnds::accentTextModeOf(it.values[at]); setVariant(getConfValue(data + "/settings.conf", "theme", "dark")); return THEME; }
 		return CHANGED;
 	}
@@ -2410,6 +2415,7 @@ namespace banana
 	float Settings::textWith(const std::string& t, const std::shared_ptr<rnds::Font>& font, const char* tag, float size, float x, float top, const Color& c, bool upper, float ls, bool measureOnly)
 	{
 		if (t.empty()) return 0;
+		size *= rnds::textScale;	// (Settings > Text size: every line here, measured and drawn)
 		rnds::TextStyle st;
 		st.font = font; st.size = size; st.letterSpacing = ls; st.upper = upper;
 		if (!st.font) return 0;
@@ -2497,12 +2503,16 @@ namespace banana
 		rnds::TextStyle st;
 		st.font = B ? B : R; st.size = size;
 		if (!st.font) return;
-		float lh = std::round(size * 1.4f);
+		// (laid out at Text size's scale, as textWith draws the lines)
+		st.size = size * rnds::textScale;
+		float lh = std::round(st.size * 1.4f);
 		if (material())
 		{
 			// (Inter at the look's size, lines one and a half high)
 			bool up = false; float ls = 0;
+			st.size = size;
 			role(false, st.size, st.font, up, ls);
+			st.size *= rnds::textScale;
 			lh = lay() ? st.size * 1.5f : std::round(st.size * 1.5f);
 		}
 		std::vector<rnds::TextLine> lines = rnds::layoutWrap(rnds::utf8to32(t), st, (int)width, maxLines);
@@ -2855,7 +2865,7 @@ namespace banana
 		if (material() && lay() && shift.screen == 0 && x == 170 && !right) return text(fit(t, medium, size, width), medium, size, x, top, c);	// (the header: headText)
 		float w = text(t, medium, size, 0, 0, c, false, 0, true);
 		if (w <= width) { text(t, medium, size, right ? x + width - w : x, top, c); return w; }
-		if (!picked) { std::string f = fit(t, medium, size, width); float fw = text(f, medium, size, 0, 0, c, false, 0, true); text(f, medium, size, right ? x + width - fw : x, top, c); return fw; }
+		if (!picked || rnds::reducedMotion) { std::string f = fit(t, medium, size, width); float fw = text(f, medium, size, 0, 0, c, false, 0, true); text(f, medium, size, right ? x + width - fw : x, top, c); return fw; }
 		double now = steadyMs();
 		auto it = mqSince.find(t);
 		if (it == mqSince.end() || it->second.second + 1 < mqFrame) it = mqSince.insert_or_assign(t, std::make_pair(now, mqFrame)).first;	// (picked anew: from the start)
@@ -2879,7 +2889,7 @@ namespace banana
 	{
 		if (mOpen && mqMoving) return true;	// a marquee scrolling
 		if (mOpen && saying(now) && sayFade(now) < 1) return true;	// (E9) a toast coming in or going
-		if (mOpen && page == SETUP && now - wAnimT0 < 430) return true;	// a slide of the setup arriving
+		if (mOpen && page == SETUP && now - wAnimT0 < 430 && !rnds::reducedMotion) return true;	// a slide of the setup arriving
 		if (!mOpen || page != LIST) return false;
 		if (inGroups) return aCol != gsel % 3 || aRow != gsel / 3;
 		return aPick != sel || aTop != top;
@@ -2890,7 +2900,7 @@ namespace banana
 		double t = steadyMs();
 		double dt = aMoving ? std::min(50.0, t - aLast) : 1000.0 / 60;	// (a first step from rest: one refresh)
 		aLast = t;
-		float k = 1 - (float)std::exp(-dt / 55.0);
+		float k = rnds::reducedMotion ? 1 : 1 - (float)std::exp(-dt / 55.0);	// (Motion Reduced: there at once)
 		auto ease = [&](float& v, float to) { if (v < -0.5f) v = to; v += (to - v) * k; if (std::fabs(to - v) < 0.01f) v = to; };
 		if (inGroups) { ease(aCol, (float)(gsel % 3)); ease(aRow, (float)(gsel / 3)); }
 		else
@@ -3060,16 +3070,19 @@ namespace banana
 	// never cut. Returns false when it doesn't fit even at 16 (then cut with an ellipsis: ui/tests checks every row)
 	bool Settings::helpFit(const std::string& t, float top, float bottom, float& size, int& lines) const
 	{
-		static const float SIZES[] = { 20, 18, 16 };
+		const float k = rnds::textScale;
+		const float SIZES[] = { 20, 18, 16, k > 1 ? 16 / k : 0 };	// (Text size Large: 23, 21, 18, then 16 px)
 		rnds::TextStyle st;
 		st.font = B ? B : R;	// (as wrapped() draws it)
 		lines = 0;
 		for (float z : SIZES)
 		{
-			st.size = z;
+			if (z <= 0) break;
+			const float zk = z * k;	// (the size drawn: wrapped() scales it)
+			st.size = zk;
 			size = z;
 			lines = st.font ? (int)rnds::layoutWrap(rnds::utf8to32(t), st, (int)(helpWide > 0 ? helpWide : HELP_W), 0).size() : 0;
-			if ((lines - 1) * std::round(z * 1.4f) + z * 1.3f <= bottom - top) return true;
+			if ((lines - 1) * std::round(zk * 1.4f) + zk * 1.3f <= bottom - top) return true;
 		}
 		return false;
 	}
@@ -3077,7 +3090,8 @@ namespace banana
 	{
 		float z; int n;
 		bool ok = helpFit(t, top, bottom, z, n);
-		int maxLines = ok ? n : std::max(1, (int)((bottom - top - z * 1.3f) / std::round(z * 1.4f)) + 1);
+		const float zk = z * rnds::textScale;
+		int maxLines = ok ? n : std::max(1, (int)((bottom - top - zk * 1.3f) / std::round(zk * 1.4f)) + 1);
 		wrapped(t, z, HELP_X, top, helpWide > 0 ? helpWide : HELP_W, maxLines, c);
 	}
 
@@ -3786,6 +3800,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		rnds::TextStyle st;
 		st.font = medium ? M : R; st.size = size; st.upper = upper; st.letterSpacing = ls;
 		if (material()) role(medium, st.size, st.font, st.upper, st.letterSpacing);
+		st.size *= rnds::textScale;	// (as textWith measures it)
 		if (!st.font) return "...";
 		rnds::Verbatim vb(rawText);
 		std::u32string u = rnds::utf8to32(lang::active() && !rawText ? lang::tr(t) : t);
@@ -3809,6 +3824,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 		rnds::TextStyle st;
 		st.font = medium ? M : R; st.size = size; st.upper = upper; st.letterSpacing = ls;
 		if (material()) role(medium, st.size, st.font, st.upper, st.letterSpacing);
+		st.size *= rnds::textScale;	// (as textWith measures it)
 		std::u32string u = rnds::utf8to32(t);
 		if (!st.font || u.size() < 2) return t;
 		size_t fits = 1, over = u.size();	// (the last fits characters fit, or the one; the last over don't)
@@ -7539,7 +7555,7 @@ if (page == PCGAMES) return std::max(0, (int)(pcPollAt - t) + 1);	// (a download
 	void Settings::setupArrive(int screen)
 	{
 		const float t = (float)((now - wAnimT0 - screen * SETUP_IN_LAG) / SETUP_IN_MS);
-		if (t >= 1) return;
+		if (t >= 1 || rnds::reducedMotion) return;
 		const float u = std::max(0.0f, t), e = 1 - (1 - u) * (1 - u) * (1 - u);
 		shift.fa = e;
 		shift.fo = std::round((1 - e) * wAnimDir * 44 * shift.k * (shift.on() ? shift.g : 1.0f));

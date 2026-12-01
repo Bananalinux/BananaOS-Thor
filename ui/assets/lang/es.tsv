@@ -2558,3 +2558,14 @@ settings		The update didn't download	La actualización no se descargó
 settings		Details	Detalles
 settings		Hide	Ocultar
 settings		A types the key, B deletes, X shows or hides the password, L symbols, Y a space, START joins. The Shift key types capitals. Or tap the keys. The password is kept in banana/wifi.conf on the card.	A escribe la tecla, B borra, X muestra u oculta la contraseña, L símbolos, Y un espacio, START conecta. La tecla Shift escribe mayúsculas. O toca las teclas. La contraseña se guarda en banana/wifi.conf en la tarjeta.
+settings		How the menu moves: its fades and slides, and the top screen's movement and shine.	Cómo se mueve el menú: sus fundidos y deslizamientos, y el movimiento y el brillo de la pantalla superior.
+settings		Reduced	Reducido
+settings		Screens fade and slide into each other, and the top screen moves and shines.	Las pantallas se funden y se deslizan entre sí, y la pantalla superior se mueve y brilla.
+settings		Every change is a cut, with no fades or slides, and nothing moves by itself. Saves a little battery.	Cada cambio es un corte, sin fundidos ni deslizamientos, y nada se mueve por sí solo. Ahorra un poco de batería.
+settings		Text size	Tamaño del texto
+settings		How large the menu's words are: Settings, the quick menu, the dialogs and the themes that follow it.	Qué tan grandes son las palabras del menú: Ajustes, el menú rápido, los diálogos y los temas que lo siguen.
+settings		Standard	Estándar
+settings		Large	Grande
+settings		The text as the theme draws it.	El texto tal como lo dibuja el tema.
+settings		All the text 1.15 times as large.	Todo el texto 1,15 veces más grande.
+settings		The top screen's battery and clock, the boot animation, and the DS cartridges.	La batería y el reloj de la pantalla superior, la animación de arranque y los cartuchos DS.

@@ -214,7 +214,8 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, `t
 | `clock`, `date`, `day` | `"13:01"` / `"01:01 PM"` (Settings' clock), `"10/02"`, `"Thu"` |
 | `monthDay`, `month` | the date's parts, for a theme that writes it its own way: `12`, `"Nov"` (`"{day} {monthDay} {month}"`) |
 | `battery`, `charging`, `batteryMode` | percent (-1 unknown), 1 on the charger, `"icon"` / `"text"` (Settings) |
-| `online`, `motion`, `brand` | Wi-Fi up, Settings' motion, `"Alpha 0.4.1"` |
+| `online`, `motion`, `brand` | Wi-Fi up, Settings' Motion (1 Full, 0 Reduced: hold still, no easing), `"Alpha 0.4.1"` |
+| `textScale` | Settings' Text size: 1 (Standard) or 1.15 (Large); multiply the type by it (Peel: `"tp": "=H / 1080 * textScale"`) |
 | `paused` | the title of the game stopped behind the menu (a handheld with a Home button, pressed in a game), `""` when there is none |
 | `accent`, `accent.light/.dark/.band/.low` | the accent colours (Settings' accent, or the theme's) |
 | `palette.<name>` | a colour of the palette (`palette.ink`, ...) |

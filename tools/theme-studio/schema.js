@@ -210,7 +210,7 @@
   const HOOKS = [
     { group: "The view", names: ["view", "W", "H", "screen", "screenX", "screenY", "screenW", "screenH", "tabs"] },
     { group: "Time", names: ["time", "clock", "date", "day", "month", "monthDay", "moved", "entered", "dir", "paused", "saverTime"] },
-    { group: "Status", names: ["battery", "charging", "batteryMode", "online", "motion", "brand", "videoShowing"] },
+    { group: "Status", names: ["battery", "charging", "batteryMode", "online", "motion", "textScale", "brand", "videoShowing"] },
     { group: "Colour", names: ["accent", "accent.base", "accent.light", "accent.dark", "accent.band", "accent.low", "accent.ink", "accent.inkSub", "palette.<name>"] },
     { group: "The list", names: ["cursor", "count", "scroll", "systems.count", "systemCount", "games.count", "gameCount"] },
     { group: "The launch view", names: ["launch.progress", "launch.t"] },

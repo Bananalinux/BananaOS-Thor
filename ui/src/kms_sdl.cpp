@@ -160,6 +160,7 @@ namespace banana
 		// (each display's output by sway's name for it, found by its place: SDL's name is the output's description, which
 		// on a panel holds the name in brackets, "... (DSI-2)", and on a headless output doesn't)
 		std::vector<std::string> swayName(n);
+		std::vector<int> swayTurn(n, 0);	// (each output's transform: its touchscreen's touches are turned by it, panelfit.h)
 		if (JPtr outs = parseJson(swayAsk(SWAY_OUTPUTS, "")))
 			if (outs->isArr())
 				for (int i = 0; i < n; i++)
@@ -168,7 +169,11 @@ namespace banana
 					if (SDL_GetDisplayBounds(i, &b) != 0) continue;
 					for (const JPtr& o : outs->arr)
 						if (const JVal* r = o->get("rect"))
-							if ((int)r->num("x") == b.x && (int)r->num("y") == b.y) swayName[i] = o->str("name");
+							if ((int)r->num("x") == b.x && (int)r->num("y") == b.y)
+							{
+								swayName[i] = o->str("name");
+								swayTurn[i] = std::max(0, outputTransform(o->str("transform").c_str()));
+							}
 				}
 		int ti = -1;
 		if (const char* e = getenv("BANANA_SDL_TOP")) ti = atoi(e);
@@ -212,6 +217,18 @@ namespace banana
 		canvasFor(pw[0], ph[0], 0, pw[1], ph[1], 0, W, H);
 		screensFor(pw, ph);
 		for (int s = 0; s < 2; s++) p[s].fit.set(screenWidth(s), screenHeight(s), pw[s], ph[s], 0);
+		// the touches on each screen turned as sway turns them (the AYN Thor's bottom_touchscreen, mapped to DSI-1 at
+		// "transform 90": the owner's Thor, 2026-12-01, every tap on the bottom screen landed a quarter turn away);
+		// BANANA_TOUCH_TRANSFORM sets them by hand
+		{
+			int turn[2] = { swayTurn[sdlIdx[0]], swayTurn[sdlIdx[1]] };
+			touchTransforms(turn);
+			for (int s = 0; s < 2; s++)
+			{
+				p[s].fit.touchTurn = turn[s];
+				if (turn[s]) fprintf(stderr, "banana-ui: display (SDL): screen %d's touches turned as the output's transform %d (wl_output)\n", s, turn[s]);
+			}
+		}
 		// the loop's wake-up: SDL's events (the compositor's pings, a resize) are pumped every 50 ms, and a present's
 		// refresh ends at the top output's rate
 		// (with vsync the slowest output paces the presents - the bottom panel's 60 Hz on the Thor: the timer only keeps

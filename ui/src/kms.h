@@ -34,6 +34,8 @@ namespace banana
 		// a touch as a fraction of its touchscreen's range (panelfit.h's touchToCanvas)
 		bool touchToCanvas(int s, float nx, float ny, bool wide, float& x, float& y) const { return p[s].fit.touchToCanvas(nx, ny, wide, x, y); }
 		bool fitted() const { return !p[0].fit.identity() || !p[1].fit.identity(); }
+		// a screen whose touches a compositor turns (panelfit.h's touchTurn: sway's output transform)
+		bool touchTurned() const { return p[0].fit.touchTurn > 0 || p[1].fit.touchTurn > 0; }
 		// each screen's own canvas (the composed rows present() takes): the panel upright when its shape isn't the menu's
 		// (the AYN Thor's 1920x1080 and 1240x1080; the menu's 4:3 is staged in it, soft.h's setScreens), else
 		// width() x height(). BANANA_STAGE=fit: the 4:3 canvas on every screen, fitted with black bars instead

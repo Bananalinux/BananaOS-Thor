@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 namespace banana
 {
@@ -86,6 +87,11 @@ namespace banana
 
 	bool PanelFit::touchToCanvas(float nx, float ny, bool wide, float& lx, float& ly) const
 	{
+		if (touchTurn > 0)
+		{
+			outputTouch(touchTurn, nx, ny);
+			if (touchTurn & 1) wide = !wide;	// (a quarter turn: the range's shape turned with it)
+		}
 		bool panelWide = pw > ph, uprightWide = uw > uh;
 		if (panelWide == uprightWide || wide == panelWide) return toCanvas(nx * pw, ny * ph, lx, ly);
 		// the touchscreen is turned already: its range is the upright panel's
@@ -133,6 +139,44 @@ namespace banana
 		lh -= lh % 2;
 		lw = lh * 4 / 3;
 		lw -= lw % 2;
+	}
+
+	int outputTransform(const char* name)
+	{
+		static const char* const names[8] = { "normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270" };
+		if (!name) return -1;
+		for (int i = 0; i < 8; i++) if (!strcmp(name, names[i])) return i;
+		return -1;
+	}
+
+	void outputTouch(int transform, float& nx, float& ny)
+	{
+		const float x = nx, y = ny;
+		switch (transform)
+		{
+		case 1: nx = 1 - y; ny = x; break;		// 90
+		case 2: nx = 1 - x; ny = 1 - y; break;	// 180
+		case 3: nx = y; ny = 1 - x; break;		// 270
+		case 4: nx = 1 - x; ny = y; break;		// flipped
+		case 5: nx = y; ny = x; break;			// flipped-90
+		case 6: nx = x; ny = 1 - y; break;		// flipped-180
+		case 7: nx = 1 - y; ny = 1 - x; break;	// flipped-270
+		default: break;
+		}
+	}
+
+	void touchTransforms(int t[2])
+	{
+		const char* e = getenv("BANANA_TOUCH_TRANSFORM");
+		if (!e) return;
+		std::string v = e;
+		size_t c = v.find(',');
+		const std::string part[2] = { v.substr(0, c), c == std::string::npos ? std::string() : v.substr(c + 1) };
+		for (int s = 0; s < 2; s++)
+		{
+			const int x = outputTransform(part[s].c_str());
+			if (x >= 0) t[s] = x;
+		}
 	}
 
 	void panelRotations(int& top, int& bottom)

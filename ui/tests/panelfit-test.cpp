@@ -133,6 +133,36 @@ int main()
 		geometry(1024, 768, rot, 640, 480);
 	}
 	geometry(640, 480, 0, 640, 480);
+	// a compositor's turn of the touches (sway, wlroots' apply_output_transform): the names get_outputs gives, and the
+	// table's every entry on one point
+	{
+		CHECK(outputTransform("normal") == 0 && outputTransform("90") == 1 && outputTransform("270") == 3 && outputTransform("flipped-270") == 7,
+			"sway's transform names");
+		CHECK(outputTransform("sideways") == -1 && outputTransform(nullptr) == -1, "an unknown transform isn't -1");
+		const float want[8][2] = { { 0.2f, 0.7f }, { 0.3f, 0.2f }, { 0.8f, 0.3f }, { 0.7f, 0.8f }, { 0.8f, 0.7f }, { 0.7f, 0.2f }, { 0.2f, 0.3f }, { 0.3f, 0.8f } };
+		for (int t = 0; t < 8; t++)
+		{
+			float x = 0.2f, y = 0.7f;
+			outputTouch(t, x, y);
+			CHECK(std::fabs(x - want[t][0]) < 1e-5f && std::fabs(y - want[t][1]) < 1e-5f, "transform %d: 0.2,0.7 to %.2f,%.2f", t, x, y);
+		}
+		// the AYN Thor under ROCKNIX: the bottom screen a 1240x1080 window, upright (no fit), its touches turned as DSI-1's
+		// "transform 90". The DS tile's centre (175, 163) as bottom_touchscreen reports it (0..1239 x 0..1079):
+		// (163.5 / 1080 * 1240, (1 - 175.5 / 1240) * 1080)
+		PanelFit f;
+		f.set(1240, 1080, 1240, 1080, 0);
+		f.touchTurn = outputTransform("90");
+		float x, y;
+		CHECK(f.touchToCanvas(187.7f / 1240, 927.1f / 1080, true, x, y), "the Thor's DS tile fell in the bars");
+		CHECK(std::fabs(x - 175.5f) < 1 && std::fabs(y - 163.5f) < 1, "the Thor's DS tile touched at %.1f,%.1f, not 175,163", x, y);
+		// BANANA_TOUCH_TRANSFORM: by hand, a screen at a time ("-": left as it is)
+		int t[2] = { 1, 1 };
+		setenv("BANANA_TOUCH_TRANSFORM", "normal,270", 1); touchTransforms(t);
+		CHECK(t[0] == 0 && t[1] == 3, "BANANA_TOUCH_TRANSFORM=normal,270 read as %d,%d", t[0], t[1]);
+		setenv("BANANA_TOUCH_TRANSFORM", "-,90", 1); t[0] = 2; touchTransforms(t);
+		CHECK(t[0] == 2 && t[1] == 1, "BANANA_TOUCH_TRANSFORM=-,90 read as %d,%d", t[0], t[1]);
+		unsetenv("BANANA_TOUCH_TRANSFORM");
+	}
 	if (fails) { fprintf(stderr, "panelfit-test: %d failures\n", fails); return 1; }
 	fprintf(stderr, "panelfit-test: ok\n");
 	return 0;

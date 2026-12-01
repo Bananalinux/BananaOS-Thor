@@ -2244,13 +2244,17 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			mkfifo(fifo.c_str(), 0600);
 			setenv("BANANA_INPUT_FIFO", fifo.c_str(), 1);
 			setenv("BANANA_INPUT_FIFO_TOUCH", range, 1);
+			// (sway's output transforms, as kms_sdl.cpp reads them from get_outputs: here BANANA_TOUCH_TRANSFORM's, the
+			// device's override - ROCKNIX's Thor: 90,90)
 			PanelFit pf[2];
-			for (int s = 0; s < 2; s++) pf[s].set(be.screenWidth(s), be.screenHeight(s), be.screenWidth(s), be.screenHeight(s), 0);
+			int turn[2] = { 0, 0 };
+			touchTransforms(turn);
+			for (int s = 0; s < 2; s++) { pf[s].set(be.screenWidth(s), be.screenHeight(s), be.screenWidth(s), be.screenHeight(s), 0); pf[s].touchTurn = turn[s]; }
 			std::vector<InputEvent> got;
 			{
 				Input in;
 				in.open("", be.width(), be.height());
-				if (be.staged(0) || be.staged(1))
+				if (turn[0] || turn[1] || be.staged(0) || be.staged(1))
 					in.mapTouch([&pf, &be](int s, float nx, float ny, bool wide, float& x, float& y)
 					{
 						return touchToMenu([&pf](int s1, float nx1, float ny1, bool w1, float& cx, float& cy) { return pf[s1 & 1].touchToCanvas(nx1, ny1, w1, cx, cy); },
@@ -3716,7 +3720,7 @@ static void openInput(Input& input, const Display& disp, const SoftBackend& be, 
 		for (int c : homeKeyCodes()) inputHomeCode(c);
 #endif
 	input.open(touch, disp.width(), disp.height());
-	if (disp.fitted() || be.staged(0) || be.staged(1))
+	if (disp.fitted() || disp.touchTurned() || be.staged(0) || be.staged(1))
 		input.mapTouch([&disp, &be](int s, float nx, float ny, bool wide, float& x, float& y)
 		{
 			return touchToMenu([&disp](int s1, float nx1, float ny1, bool w1, float& cx, float& cy) { return disp.touchToCanvas(s1, nx1, ny1, w1, cx, cy); },
@@ -4539,6 +4543,10 @@ int main(int argc, char** argv)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			dirty |= ui->touch(ev.screen, ev.x, ev.y, false);
+			// (the device's touch check, tools/thor-touch-check.py: while /tmp/banana-touch-log is there, each tap's place
+			// on the menu's canvas and what is selected after it, as the headless evtouch logs them)
+			if (access("/tmp/banana-touch-log", F_OK) == 0)
+				logf("touch-log: screen %d at canvas %.0f %.0f: view %d sys %d game %d", ev.screen, ev.x, ev.y, (int)ui->view(), ui->systemIndex(), ui->gameIndex());
 			// (a dock's shortcut: an app's page, Settings, the search: E15)
 			const std::string rq = uiRequest(*ui, settingsView, lib, settings["theme"]);
 			if (!rq.empty())

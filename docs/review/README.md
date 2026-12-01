@@ -107,16 +107,20 @@ Severities are the **verified** ones. Duplicates are merged: implement only the 
 ## Replacement systems
 
 New code written in this session to replace generic or shell-script subsystems on the Thor. Each keeps the old path
-as a fallback and has a Thor test checklist in its doc.
+as a fallback, was independently reviewed (the open findings fixed in a follow-up), and has a Thor test checklist in
+its doc. **None has run on a Thor yet**: those checklists are the local agent's next job after the P0 fixes.
 
-| System | Replaces | Status | Doc |
+| System | Replaces | Status | Docs |
 |---|---|---|---|
-| **banana-wl** (`system/banana-wl`) | sway under `run-wayland` (Buildroot image) | written, host-tested on two headless outputs at the Thor's panel sizes; defconfig switched; not yet cross-compiled or run on a Thor | `09-compositor.md`, review in `18-banana-wl-review.md` |
-| banana-wl on ROCKNIX | sway for the whole ROCKNIX session | plan | `14-rocknix-compositor.md` |
-| **banana-thermald** (`system/banana-thermald`) | fan, stick-LED and clock-profile shell loops | written, host-tested incl. ASan/UBSan; **selected in the Thor defconfig**; not run on a Thor | `15-banana-thermald.md`, review in `22-banana-thermald-review.md` |
-| **banana-slot** (`usr/libexec/banana/slot`) | A/B update without trial boot or rollback (SYS-01, SYS-04/BR-01, SYS-10, SYS-11) | written, 53 host checks; used by `update` on both boards; a kernel that dies before rcS still needs the U-Boot counter (RG DS) / OpenABL support (Thor) | `16-banana-slot.md`, review in `23-banana-slot-review.md` |
-| **banana-netd** (`system/banana-netd`) | the polling `wifi` script (SYS-05) | written, host-tested with a fake wpa_supplicant; **selected in the Thor defconfig only** (RG DS after hardware testing) | `17-banana-netd.md`, review in `24-banana-netd-review.md` |
+| **banana-wl** (`system/banana-wl`) | sway under `run-wayland` (Buildroot image) | in the Thor defconfig (sway is the fallback when it can't start: exit 125); reviewed, WL-01..09 fixed; zero syscalls idle; frame pacing (wp_fifo_v1, commit-timing) built in | `09-compositor.md`, `18-banana-wl-review.md` |
+| banana-wl on ROCKNIX | sway for the whole ROCKNIX session | session mode, control socket, sway-IPC bridge, ROCKNIX package and chooser written and host-tested; **off by default** (`banana.compositor` setting, falls back to sway after 3 failures) | `14-rocknix-compositor.md`, `09-compositor.md` "Phase 2" |
+| **banana-thermald** (`system/banana-thermald`) | fan, stick-LED and clock-profile shell loops | in the Thor defconfig; supervised (a dead worker sets the fan to the safe speed and is restarted); one fan writer, one profile table | `15-banana-thermald.md`, `22-banana-thermald-review.md` |
+| **banana-slot** (`usr/libexec/banana/slot`) | A/B update without trial boot or rollback (SYS-01, SYS-04/BR-01, SYS-10, SYS-11) | used by `update` on both boards; early/late boot halves, power-cut-safe trial file, fsck.fat (Thor defconfig); 97 host checks. A kernel that dies before rcS still needs the U-Boot counter (RG DS) / OpenABL support (Thor) | `16-banana-slot.md`, `23-banana-slot-review.md` |
+| **banana-netd** (`system/banana-netd`) | the polling `wifi` script (SYS-05) | in the Thor defconfig only (RG DS after hardware testing); bounded client calls (suspend never waits on it), recovers from wpa_supplicant restarts and lost netlink | `17-banana-netd.md`, `24-banana-netd-review.md` |
 | GPU stack | stock Mesa 26.2.6 build | Mesa 26.2.8 (Turnip autotuner fixes), shader-cache cap, overlay layer, Thor drirc, PC-game Turnip defaults; kernel msm reviewed (no change without the device) | `19-gpu-stack.md` |
-| **PC game memory mode** (`pc-memory`) | games sized for a desktop GPU on 8 GB of unified memory | written, host-tested (`system/tests/pc-memory-test.sh`); not run on a Thor; UI hooks proposed | `20-pc-memory.md`, review in `25-pc-memory-review.md` |
-| **New UX/UI system ("Peel")** | the menu's look and interaction model | in progress: map in `docs/ux/UX-MAP.md`, spec and renders in `docs/design/` | `docs/design/BANANA-UX-SYSTEM.md` |
-| Ready-to-apply fix patches | writing each verified non-UI fix by hand | in progress | `patches/INDEX.md` |
+| **PC game memory mode** (`pc-memory`) | games sized for a desktop GPU on 8 GB of unified memory | VRAM cap, game-length zram/swappiness, service pausing, PSI guard with per-game records; every setting undone on every exit path; menu notice on out-of-memory | `20-pc-memory.md`, `25-pc-memory-review.md` |
+| **Banana UX System ("Peel")** | the menu's look and interaction model | **in ui/src**: E1 (SETX-01), E2, E3 (touch targets, CORE-05), E3b, E4, E14 (Peel is the Thor's default), E15 (dock), E18 (partial), E19 (notices); remaining E-items ranked in ENGINE-CHANGES.md; browsable design system: https://claude.ai/artifact/KZGVQo8Q5SLp1TuFSnyJpc | `docs/ux/UX-MAP.md`, `docs/design/BANANA-UX-SYSTEM.md`, `docs/design/ENGINE-CHANGES.md` |
+| Ready-to-apply fix patches | writing each verified non-UI fix by hand | 26 tested patches (NET, SYS, AUX, EXT, BR); apply with `git am` in order | `patches/INDEX.md` |
+| Docs | stale docs | every claim about the new systems checked and fixed; Home button described correctly | `26-docs.md` |
+| Theme Studio | stale wasm engine, no Thor preview | rebuilt engine, Thor preview, schema fixed, security fixes | `27-theme-studio-web.md` |
+| Integration | — | a full cross-agent build and test run | `28-integration.md` |

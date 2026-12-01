@@ -207,6 +207,19 @@ def sample_once(panels, now, last_input):
         elif now - p.since >= STILL and now - last_input >= STILL:
             p.dim("still for %ds" % (now - p.since))
 
+# Input only has to be seen once a second: a pad held in a game sends its sticks and the virtual DualSense its motion
+# sensors hundreds of times a second, and the guard woke (and ran Python) for every one of them. After an input the
+# devices aren't watched for INPUT_QUIET s, then what came meanwhile is read in one go (docs/THOR-QOL-PERF-2026-12.md
+# Q5). A dimmed panel has had no input for STILL s, so its wake on a press is as quick as before.
+INPUT_QUIET = float(os.environ.get("PANEL_GUARD_INPUT_QUIET", "1"))
+
+def watch(fds, now, last_input):
+    """what the next select waits on: the input devices and 1 s, or, within INPUT_QUIET of the last input, none of
+    them and the rest of that time"""
+    quiet = last_input + INPUT_QUIET - now
+    if quiet > 0: return [], min(1.0, quiet)
+    return list(fds), 1.0
+
 def main():
     log("started: sample %gs, still %gs, app idle %gs; backlights %s" % (SAMPLE, STILL, APP_IDLE, {n: p.bl for n, p in panels.items()}))
     fds = open_inputs()
@@ -215,7 +228,8 @@ def main():
     next_floor = 0.0
     next_rescan = time.monotonic() + 30
     while True:
-        r, _, _ = select.select(list(fds), [], [], 1.0)
+        wait_on, timeout = watch(fds, time.monotonic(), last_input)
+        r, _, _ = select.select(wait_on, [], [], timeout)
         now = time.monotonic()
         if r:
             for fd in r:

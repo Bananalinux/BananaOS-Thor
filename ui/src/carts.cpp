@@ -1,4 +1,5 @@
 #include "carts.h"
+#include "fonts.h"
 #include "cart3d.h"
 #include <algorithm>
 #include <cmath>
@@ -261,10 +262,10 @@ namespace banana
 	CartMenu::CartMenu(rnds::Source* src_, rnds::Backend* be_, const std::string& fontDir, float scale)
 		: src(src_), be(be_), s(scale)
 	{
-		fReg = rnds::Font::load(fontDir + "/Inter-Regular.ttf");
-		fMed = rnds::Font::load(fontDir + "/Inter-Medium.ttf");
-		fSemi = rnds::Font::load(fontDir + "/Inter-SemiBold.ttf");
-		fBold = rnds::Font::load(fontDir + "/Inter-Bold.ttf");
+		fReg = rnds::Font::load(fonts::fromBanana(fontDir, fonts::REGULAR));
+		fMed = rnds::Font::load(fonts::fromBanana(fontDir, fonts::MEDIUM));
+		fSemi = rnds::Font::load(fonts::fromBanana(fontDir, fonts::BOLD));
+		fBold = rnds::Font::load(fonts::fromBanana(fontDir, fonts::EXTRABOLD));
 		if (!fMed) fMed = fReg;
 		if (!fSemi) fSemi = fMed;
 		if (!fBold) fBold = fSemi;

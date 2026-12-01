@@ -1,4 +1,5 @@
 #include <ctime>
+#include "fonts.h"
 #include "settings.h"
 #include "sheet.h"
 #include "screens.h"
@@ -324,8 +325,8 @@ namespace banana
 		budget = (size_t)(CACHE_1X * (double)s * s);
 		shift.real = b; shift.cw = 640 * s; shift.ch = 480 * s; shift.k = s;
 		be = &shift;
-		R = rnds::Font::load(assets + "/fonts/PixelifySans-Regular.ttf");
-		M = rnds::Font::load(assets + "/fonts/PixelifySans-Medium.ttf");
+		R = rnds::Font::load(fonts::rnds(assets, fonts::REGULAR));
+		M = rnds::Font::load(fonts::rnds(assets, fonts::MEDIUM));
 		const char* tool = getenv("BANANA_WIFI");	// the test's stand-in
 		wifiTool = tool ? tool : "/usr/libexec/banana/wifi";
 		wifiConf = data + "/wifi.conf";
@@ -399,12 +400,12 @@ namespace banana
 			fontsLoaded = fonts;
 			// a user theme's fonts (rnds::themeFiles) on its Pixel palettes; one that doesn't load: the theme's
 			const std::string& ownR = rnds::themeFiles.fontRegular, &ownM = rnds::themeFiles.fontMedium;
-			R = rnds::Font::load(clean ? fontDir + "/Inter-Regular.ttf" : !ownR.empty() ? ownR : assets + "/fonts/PixelifySans-Regular.ttf");
-			M = rnds::Font::load(clean ? fontDir + "/Inter-Medium.ttf" : !ownM.empty() ? ownM : assets + "/fonts/PixelifySans-Medium.ttf");
+			R = rnds::Font::load(!clean && !ownR.empty() ? ownR : fonts::rnds(assets, fonts::REGULAR));
+			M = rnds::Font::load(!clean && !ownM.empty() ? ownM : fonts::rnds(assets, fonts::MEDIUM));
 			if (!R || !M)
 			{
-				R = rnds::Font::load(assets + "/fonts/PixelifySans-Regular.ttf");
-				M = rnds::Font::load(assets + "/fonts/PixelifySans-Medium.ttf");
+				R = rnds::Font::load(fonts::rnds(assets, fonts::REGULAR));
+				M = rnds::Font::load(fonts::rnds(assets, fonts::MEDIUM));
 				cleanFonts = false;
 			}
 		}
@@ -418,8 +419,8 @@ namespace banana
 		if (rnds::themeFiles.panels == "material" && (!IM || !IR))
 		{
 			const std::string dir = fontDir.empty() ? assets + "/../banana/fonts" : fontDir;
-			IM = rnds::Font::load(dir + "/Inter-Medium.ttf");
-			IR = rnds::Font::load(dir + "/Inter-Regular.ttf");
+			IM = rnds::Font::load(fonts::fromBanana(dir, fonts::MEDIUM));
+			IR = rnds::Font::load(fonts::fromBanana(dir, fonts::REGULAR));
 		}
 		// the help texts' own font (a theme's settings.bodyFont: Inter by name, or a .ttf of the theme's)
 		const std::string& bf = rnds::themeFiles.bodyFont;
@@ -429,8 +430,9 @@ namespace banana
 			B.reset();
 			if (bf.compare(0, 8, "builtin:") == 0)
 			{
-				std::string name = bf.substr(8), file = name == "inter-medium" ? "Inter-Medium.ttf" : name == "inter-semibold" ? "Inter-SemiBold.ttf" : "Inter-Regular.ttf";
-				B = rnds::Font::load((fontDir.empty() ? assets + "/../banana/fonts" : fontDir) + "/" + file);
+				const std::string name = bf.substr(8);
+				const char* file = name == "inter-medium" ? fonts::MEDIUM : name == "inter-semibold" ? fonts::BOLD : name == "inter-bold" ? fonts::EXTRABOLD : fonts::REGULAR;
+				B = rnds::Font::load(fonts::rnds(assets, file));
 			}
 			else if (!bf.empty()) B = rnds::Font::load(bf);
 		}

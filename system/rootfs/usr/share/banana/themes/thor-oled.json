@@ -339,14 +339,14 @@
         { "type": "group", "layout": "row", "align": "center", "gap": "=24 * v", "x": "=64 * v", "y": 0, "h": "=96 * v",
           "children": [
             // the website's logo chip (bananaos-cfw.dev's .logo-chip: its banana-32.png, BANANA in #f0b429 and OS in
-            // #f4f1e8, Pixelify Sans, on a #262219 box with 7 px corners), its 18 px type grown to the bar's 34
+            // #f4f1e8, in the BANANAOS wordmark's Creato Display Black Italic ("logo", fonts.h), on a #262219 box with 7 px corners), its 18 px type grown to the bar's 34
             { "type": "group", "layout": "row", "align": "center", "gap": "=11 * v", "padding": "=8 * v", "fill": "#262219", "radius": "=13 * v",
               "children": [
                 { "type": "image", "src": "thor-oled/banana-site-32.png", "fit": "pixel", "w": "=42 * v", "h": "=42 * v" },
                 { "type": "group", "layout": "row", "align": "center", "gap": 0,
                   "children": [
-                    { "type": "text", "text": "BANANA", "size": "=34 * v", "color": "#f0b429" },
-                    { "type": "text", "text": "OS", "size": "=34 * v", "color": "#f4f1e8" }
+                    { "type": "text", "text": "BANANA", "font": "logo", "size": "=34 * v", "color": "#f0b429" },
+                    { "type": "text", "text": "OS", "font": "logo", "size": "=34 * v", "color": "#f4f1e8" }
                   ] },
                 { "type": "rect", "w": "=4 * v", "h": "=1 * v" }
               ] },

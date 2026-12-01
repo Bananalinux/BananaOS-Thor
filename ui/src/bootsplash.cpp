@@ -14,6 +14,7 @@
 //   banana-bootsplash --test <out.raw> <ms>   one frame at <ms> into a 1080x1240 XRGB file, as the panel's memory
 //                                             would hold it (tests)
 #include "splash.h"
+#include "fonts.h"
 #include "../rnds/RndsRaster.h"
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -123,7 +124,7 @@ int main(int argc, char** argv)
 	const int LW = 1240, LH = 1080;	// the bottom screen, as it is seen (landscape)
 	rnds::setDecoder(decodePng);
 	banana::Splash sp;
-	if (!sp.load("", root + "/banana/banana-48.png", "dark", LW, LH, root + "/rnds/fonts/PixelifySans-Regular.ttf"))
+	if (!sp.load("", root + "/banana/banana-48.png", "dark", LW, LH, banana::fonts::rnds(root + "/rnds", banana::fonts::LOGO)))
 	{
 		fprintf(stderr, "banana-bootsplash: no pictures in %s\n", root.c_str());
 		return 1;

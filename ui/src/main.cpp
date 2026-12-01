@@ -9,6 +9,7 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #include "../third_party/stb_image.h"
+#include "fonts.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../third_party/stb_image_write.h"
 
@@ -1979,7 +1980,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (!loaded)
 			{
 				Splash sp;
-				if (!sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, o.assets + "/fonts/PixelifySans-Regular.ttf") || !ar.load(o.splash, o.w, o.h)) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
+				if (!sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, fonts::rnds(o.assets, fonts::LOGO)) || !ar.load(o.splash, o.w, o.h)) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
 				sp.draw(be.canvas(0), be.canvas(1), Splash::INTRO_END, true);
 				ar.setStart(be.pixels(0), be.pixels(1));
 				settings.renderCard("Welcome to", "", 174, 26);
@@ -2551,7 +2552,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			cs >> name >> t >> ready;
 			static Splash sp;
 			static bool loaded = false;
-			if (!loaded && !(loaded = sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, o.assets + "/fonts/PixelifySans-Regular.ttf"))) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
+			if (!loaded && !(loaded = sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, fonts::rnds(o.assets, fonts::LOGO)))) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
 			sp.draw(be.canvas(0), be.canvas(1), t, ready != 0);
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) return 1;
 			logf("splash %s at %.0f ms", name.c_str(), t);
@@ -2567,7 +2568,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (kind == "boot" || kind == "arrival")
 			{
 				Splash sp;
-				if (!sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, o.assets + "/fonts/PixelifySans-Regular.ttf")) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
+				if (!sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, fonts::rnds(o.assets, fonts::LOGO))) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
 				sp.draw(be.canvas(0), be.canvas(1), Splash::INTRO_END, true);
 				grabScreens(be, other);
 			}
@@ -2586,7 +2587,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			cs >> name >> t;
 			static Splash sp;
 			static bool loaded = false;
-			if (!loaded && !(loaded = sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, o.assets + "/fonts/PixelifySans-Regular.ttf"))) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
+			if (!loaded && !(loaded = sp.load(o.splash, o.banana + "/banana-48.png", variant, o.w, o.h, fonts::rnds(o.assets, fonts::LOGO)))) { logf("no splash assets in %s", o.splash.c_str()); return 1; }
 			sp.onCue = [](const std::string& n) { logf("outro cue %s", n.c_str()); };
 			sp.drawOutro(be.canvas(0), be.canvas(1), t);
 			if (!save(0, o.headless + name + "-top.png") || !save(1, o.headless + name + "-bot.png")) return 1;
@@ -2888,7 +2889,7 @@ static Splash gSplash;
 static void playSplash(Display& disp, SoftBackend& be, const Options& o, const std::string& variant, bool on,
 	std::atomic<bool>& ready, Sound& sound, int sig)
 {
-	if (!on || !gSplash.load(o.splash, o.banana + "/banana-48.png", variant, be.width(), be.height(), o.assets + "/fonts/PixelifySans-Regular.ttf"))
+	if (!on || !gSplash.load(o.splash, o.banana + "/banana-48.png", variant, be.width(), be.height(), fonts::rnds(o.assets, fonts::LOGO)))
 	{
 		while (!ready) usleep(2000);
 		return;
@@ -3362,7 +3363,7 @@ static int initSignal(bool reboot)
 static void playOutro(Display& disp, SoftBackend& be, const Options& o, const std::string& variant, Sound& sound)
 {
 	Splash sp;
-	if (!sp.load(o.splash, o.banana + "/banana-48.png", variant, be.width(), be.height(), o.assets + "/fonts/PixelifySans-Regular.ttf")) return;
+	if (!sp.load(o.splash, o.banana + "/banana-48.png", variant, be.width(), be.height(), fonts::rnds(o.assets, fonts::LOGO))) return;
 	sp.onCue = [&sound](const std::string& n) { if (n == "eject") sound.play("back"); };
 	Iris iris(disp, be);
 	if (fadeTransitions(be))
@@ -3672,6 +3673,10 @@ int main(int argc, char** argv)
 	}
 
 	rnds::setDecoder(stbDecode);
+	// Creato Display has Latin only: Inter (beside it in banana/fonts) draws what it lacks at the text's size - Cyrillic,
+	// arrows, stars - before the CJK pixel fallback (fonts.h)
+	if (auto f = rnds::Font::load(o.banana + "/fonts/" + fonts::FALLBACK)) rnds::setScaledFallbackFont(f);
+	else logf("fonts: no %s in %s/fonts: Cyrillic and some symbols won't show", fonts::FALLBACK, o.banana.c_str());
 	rnds::setSizer(stbSize);
 	rnds::setZipReader(readZip);	// the icon of a DS ROM kept in a .zip
 	// the card's settings.conf made whole (missing keys added, invalid values put back): first boot and after an update

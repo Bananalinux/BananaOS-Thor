@@ -508,8 +508,8 @@ namespace rnds
 			// a user theme's fonts (themeFiles), else the theme's own; one that doesn't load falls back
 			R = themeFiles.fontRegular.empty() ? nullptr : Font::load(themeFiles.fontRegular);
 			M = themeFiles.fontMedium.empty() ? nullptr : Font::load(themeFiles.fontMedium);
-			if (!R) R = Font::load(dir + "/fonts/PixelifySans-Regular.ttf");
-			if (!M) M = Font::load(dir + "/fonts/PixelifySans-Medium.ttf");
+			if (!R) R = Font::load(dir + "/fonts/CreatoDisplay-Regular.otf");	// (Creato Display: ui/src/fonts.h)
+			if (!M) M = Font::load(dir + "/fonts/CreatoDisplay-Medium.otf");
 			shell = std::make_shared<const Bitmap>(loadPng("game_slot.png"));
 			std::string sfx = s > 1.3f ? "@1.6x.png" : "@1x.png";
 			logo = loadPng("logo" + sfx);

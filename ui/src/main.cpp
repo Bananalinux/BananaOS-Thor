@@ -4914,6 +4914,7 @@ int main(int argc, char** argv)
 		bool linkSeen = false, pipeWarned = false;
 		double panelDrawn = nowMs();	// (the panel's last frame, and whether rows it made may still be held: Q6)
 		bool keptHeld = true;
+		double stillMs = 10000;	// (how long still before they go: doubled after each let-go)
 		for (;;)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
@@ -4983,13 +4984,25 @@ int main(int argc, char** argv)
 					keptHeld = true;
 				}
 				// (the panel untouched for 10 s: the blended rows and scaled samples its last frames made let go - 36 MB at
-				// the AYN Thor's sizes, held for the rest of the game; made again by the panel's next frame. Q6)
-				else if (keptHeld && t - panelDrawn > 10000)
+				// the AYN Thor's sizes, held for the rest of the game; made again by the panel's next frame. Q6. A panel that
+				// draws now and then would make them and let them go each time: the wait doubles after each let-go, up to 5
+				// minutes, so one that changes every half minute keeps them after the second time)
+				else if (keptHeld && t - panelDrawn > stillMs)
 				{
 					be.letGoKept();
 					keptHeld = false;
-					logf("game panel: still for 10 s, its kept rows let go (the heap trimmed in %.1f ms)", heapTrim());
+					const double ms = heapTrim();
+					gHeapRest.trimmed(mallinfo2().fordblks);
+					if (stillMs == 10000) logf("game panel: still for 10 s, its kept rows let go (the heap trimmed in %.1f ms)", ms);
+					stillMs = std::min(stillMs * 2, 300000.0);
 				}
+			}
+			// (/run/banana/mem-report during a game: the menu's memory in its log now, as the main loop does - Q6)
+			if (access("/run/banana/mem-report", F_OK) == 0)
+			{
+				unlink("/run/banana/mem-report");
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				memReport(*ui, be, settingsView);
 			}
 			// for testing over SSH (as /run/banana/launch): "x y" in /run/banana/panel-tap, a tap on the game panel at
 			// that place of a 640x480 panel (the companion's tabs and pages, with no hands on the handheld)
@@ -6346,9 +6359,9 @@ int main(int argc, char** argv)
 						if (e->len && strcmp(e->name, "mem-report") == 0) memAsked = true;
 						q += sizeof(inotify_event) + e->len;
 					}
-				if (memAsked)
+				// (still there: one written during a game was answered by the game panel's loop, its event left queued here)
+				if (memAsked && unlink("/run/banana/mem-report") == 0)
 				{
-					unlink("/run/banana/mem-report");
 					std::lock_guard<std::mutex> l(worker.uiLock);
 					memReport(*ui, be, settingsView);
 				}

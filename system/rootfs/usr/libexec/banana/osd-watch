@@ -90,19 +90,20 @@ SP=
 trap 'volume_stop; bl_stop; [ -n "$SP" ] && kill "$SP" 2>/dev/null; exit 0' TERM INT HUP
 # (a poke: the wait below ends at once, and the levels are looked at; one that came while they were being read: no wait)
 poked=0
-trap 'poked=1' USR1
+trap 'poked=1; [ -n "$SP" ] && kill "$SP" 2>/dev/null' USR1
 
 TOP=${BANANA_BACKLIGHT_TOP}; BOT=${BANANA_BACKLIGHT_BOTTOM}
 rd "$TOP"; t=$v; rd "$BOT"; b=$v
 volume_start
 bl_start
-k=0; ends=0
+k=0; ends=0; bl_k=0
 while kill -0 "$UI" 2>/dev/null; do
     if [ -n "$UM" ]; then
         if [ "$poked" = 0 ]; then
             sleep "$ALIVE" &
             SP=$!
-            wait "$SP"
+            # (a poke between the look at poked and this: no wait)
+            [ "$poked" = 0 ] && wait "$SP"
             kill "$SP" 2>/dev/null
             SP=
         fi
@@ -120,10 +121,12 @@ while kill -0 "$UI" 2>/dev/null; do
     k=$((k + 1))
     if [ -n "$UM" ] || [ $((k % 8)) = 0 ]; then
         if [ -z "$PA" ] || ! kill -0 "$PA" 2>/dev/null; then volume_stop; volume_start; fi
-        # (udevadm that can't run here - no netlink in this view: after its third quick end, the levels are polled)
+        # (udevadm that can't run here - no netlink in this view: after its third quick end - within 10 looks of its
+        # start - the levels are polled; one that ran longer, ended by a udev restart, only counts as a first)
         if [ -n "$UM" ] && ! kill -0 "$UM" 2>/dev/null; then
-            bl_stop; ends=$((ends + 1))
-            [ "$ends" -lt 3 ] && bl_start
+            bl_stop
+            if [ $((k - bl_k)) -gt 10 ]; then ends=1; else ends=$((ends + 1)); fi
+            [ "$ends" -lt 3 ] && { bl_start; bl_k=$k; }
         fi
     fi
 done

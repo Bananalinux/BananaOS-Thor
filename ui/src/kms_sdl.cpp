@@ -252,6 +252,7 @@ namespace banana
 		masterAtOpen = true;
 		blank();
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		return true;
 	}
 
@@ -312,6 +313,7 @@ namespace banana
 	void Display::sdlRestore(int mask)
 	{
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		for (int s = 0; s < 2; s++)
 			if ((mask & (1 << s)) && theirCon[s] && theirFs[s])
 				swayRun("[con_id=" + std::to_string(theirCon[s]) + "] fullscreen enable");
@@ -361,6 +363,7 @@ namespace banana
 	{
 		if (!borrowMask) return;
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		for (int s = 0; s < 2; s++)
 			if ((borrowMask & (1 << s)) && sdlWin[s]) { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
 		SDL_PumpEvents();
@@ -393,6 +396,7 @@ namespace banana
 		if (!sdlSheet) return;
 		sdlSheet = false;
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		if (sdlWin[1]) { SDL_DestroyWindow(W_(sdlWin[1])); sdlWin[1] = nullptr; }
 		SDL_PumpEvents();
 		sdlRestore(2);

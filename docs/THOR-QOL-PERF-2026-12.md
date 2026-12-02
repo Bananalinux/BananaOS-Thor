@@ -52,7 +52,7 @@ before and after anything that touches the display (THOR-STATUS.md's rule).
 | Q3 | The heap "given back" and logged every 10 s for good | 15 log lines in 2.5 min | 1 | none |
 | Q4 | SDL's events pumped every 50 ms, idle or not | ~20 wake-ups/s (main thread) at rest, 20 under a game's panel | ~4 at rest, 10 under the panel | low |
 | Q5 | `panel-guard.py` woke for every input event | 465 wakes/s under a 500 Hz pad | 2 | low |
-| Q6 | 36 MB of the backend's kept rows held through every RetroArch game | rows 36.1 MB, heap in use 245.6 MB in game | 0.0 MB, 209.5 MB | low |
+| Q6 | 36 MB of the backend's kept rows held through every RetroArch game | rows 36.1 MB, heap in use 121.1 MB in game | 0.0 MB, 84.9 MB | low |
 
 All of it together (`perf-rig.sh idle` and `game`, `thor/integ-pr3` at 9d398ac against this branch, the same run):
 
@@ -188,14 +188,19 @@ screens' worth (50 MB at the Thor's 1440x1080 canvas), so redrawing them is chea
 MB of them, held for the whole game.
 
 **Changed.** `letGoForGame` drops them all (`SoftBackend::letGoKept`); the game panel drops them again, with a heap
-trim, once it has drawn no frame for 10 s (its next frame makes what it needs again). Test: `ui/tests/soft-keep-test`
-(red with `letGoKept` doing nothing; checks the redrawn frame is the same pixels).
+trim, once it has drawn no frame for 10 s (its next frame makes what it needs again). A panel that draws now and then
+would make them and drop them each time, so the wait doubles after each drop (up to 5 minutes) and only the first is
+logged. Test: `ui/tests/soft-keep-test` (red with `letGoKept` doing nothing; checks the redrawn frame is the same
+pixels).
 
 **Also new:** `touch /run/banana/mem-report` makes the running menu write the headless `mem` op's report to its log
-(heap, textures, rows, layout images...). It rides on the launch file's inotify watch: no cost otherwise.
+(heap, textures, rows, layout images...): from the menu's loop through the launch file's inotify watch, and during a
+game from the game panel's loop (a look at the file each 100 ms tick, beside its `panel-tap`).
 
-**Measured** (`perf-rig.sh mem`, 14 s into a stand-in RetroArch game): rows 36.1 -> 0.0 MB, heap in use 245.6 -> 209.5
-MB, the process' anonymous memory 272 -> 222 MB, its peak 386 -> 341 MB. The second game alike.
+**Measured** (`perf-rig.sh mem`, 14 s into each of two stand-in RetroArch games, this branch against the same build
+with `letGoKept` doing nothing): rows 36.1 -> 0.0 MB in both games; heap in use 121.1 -> 84.9 MB (first game) and
+160.6 -> 122.7 MB (second); the process' anonymous memory 155 -> 118 MB (first); its peak by the second game 375 ->
+332 MB.
 
 **On the Thor.** A RetroArch game, the panel untouched for 15 s:
 

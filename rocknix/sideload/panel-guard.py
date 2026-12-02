@@ -211,7 +211,8 @@ def sample_once(panels, now, last_input):
 # sensors hundreds of times a second, and the guard woke (and ran Python) for every one of them. After an input the
 # devices aren't watched for INPUT_QUIET s, then what came meanwhile is read in one go (docs/THOR-QOL-PERF-2026-12.md
 # Q5). A dimmed panel has had no input for STILL s, so its wake on a press is as quick as before.
-INPUT_QUIET = float(os.environ.get("PANEL_GUARD_INPUT_QUIET", "1"))
+try: INPUT_QUIET = float(os.environ.get("PANEL_GUARD_INPUT_QUIET", "1"))
+except ValueError: INPUT_QUIET = 1.0	# (a bad value must not stop the guard: the panels' floor is its job too)
 
 def watch(fds, now, last_input):
     """what the next select waits on: the input devices and 1 s, or, within INPUT_QUIET of the last input, none of

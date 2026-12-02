@@ -73,6 +73,17 @@ int main()
 	frame(be, { fresh }, 10.37f);
 	std::vector<uint32_t> b(be.pixels(0), be.pixels(0) + 160 * 120);
 	CHECK(a == b);
+	// a game is starting (letGoKept): every texture's rows and samples go, the one on the screen's too; drawn again,
+	// the same pixels
+	CHECK(texMem.rows.load() + texMem.samples.load() > 0);
+	be.invalidate(); frame(be, { pic }, 10 + 5 * 0.37f);
+	std::vector<uint32_t> before(be.pixels(0), be.pixels(0) + 160 * 120);
+	be.letGoKept();
+	CHECK(texMem.rows.load() == 0 && texMem.samples.load() == 0);
+	CHECK(!hasRows(pic));
+	be.invalidate(); frame(be, { pic }, 10 + 5 * 0.37f);
+	std::vector<uint32_t> after(be.pixels(0), be.pixels(0) + 160 * 120);
+	CHECK(before == after);
 	if (fails) { fprintf(stderr, "soft-keep-test: %d failed\n", fails); return 1; }
 	fprintf(stderr, "soft-keep-test: all checks passed\n");
 	return 0;

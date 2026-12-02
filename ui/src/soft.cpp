@@ -220,6 +220,13 @@ namespace banana
 		}
 	}
 
+	void SoftBackend::letGoKept()
+	{
+		std::lock_guard<std::mutex> l(keptLock);
+		for (SoftTex* t : kept) { t->dropKept(); t->keeps = false; }
+		kept.clear();
+	}
+
 	SoftBackend::SoftBackend(int w, int h) : W(w), H(h), DW(w), DH(h)
 	{
 		for (int s = 0; s < 2; s++)

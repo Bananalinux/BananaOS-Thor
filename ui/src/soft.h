@@ -103,6 +103,10 @@ namespace banana
 		// everything again (new scanout buffers): the next frame is drawn in full
 		// (the background copy goes too: it is another screen's draws now - a game's panel, 2026-11-03)
 		void invalidate() { for (int s = 0; s < 2; s++) { dmg[s] = { 0, 0, SW[s], SH[s] }; last[s].clear(); full[s] = true; dropBase(s); } }
+		// a game is starting: every texture's blended rows and scaled samples let go, the screens' too (made again when
+		// drawn scaled again). Kept up to eight screens' worth for quick redraws - 36 MB at the AYN Thor's canvas after a
+		// game's return - they were held for the length of every game after it (docs/THOR-QOL-PERF-2026-12.md Q6)
+		void letGoKept();
 		// a screen's pixels to draw on directly (the boot animation): all of it counts as changed, and the engine's
 		// next frame is drawn over all of it
 		// (a staged screen: a canvas-sized buffer, fitted onto the screen when the frame is taken)

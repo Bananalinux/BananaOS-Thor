@@ -490,6 +490,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         outLocation[1] = (int) (p[1] + 0.5f);
     }
     void transformFromViewToWindowSpace(float[] p) {
+        // AOSP: "when the view is not attached to a window, this method does not make sense": a detached view is at (0, 0)
+        if (mAttachInfo == null) { p[0] = p[1] = 0f; return; }
         if (!hasIdentityMatrix()) getMatrix().mapPoints(p);
         p[0] += mLeft; p[1] += mTop;
         ViewParent vp = mParent;

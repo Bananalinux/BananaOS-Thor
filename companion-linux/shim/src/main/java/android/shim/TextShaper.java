@@ -52,10 +52,8 @@ public final class TextShaper {
     private record LineKey(Font font, String text) {}
 
     private static final Map<LineKey, TextLine> lines = new LinkedHashMap<>(1024, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<LineKey, TextLine> e) {
-            if (size() > 4096) { e.getValue().close(); return true; }
-            return false;
-        }
+        // (dropped, not closed: a cached Run may still hold the line; Skia's cleaner frees it once nothing does)
+        @Override protected boolean removeEldestEntry(Map.Entry<LineKey, TextLine> e) { return size() > 4096; }
     };
 
     public static synchronized Font font(Paint p) {

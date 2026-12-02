@@ -39,7 +39,7 @@ dependencies {
     testImplementation("com.github.luben:zstd-jni:1.5.7-5")
     "appTestImplementation"(project(":robolectric-compat"))
 }
-tasks.test { workingDir = file("$up/dsforever"); systemProperty("dsf.fonts", rootProject.file("fonts").path); maxHeapSize = "4g"; testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT } }
+tasks.test { workingDir = file("$up/dsforever"); jvmArgs("-XX:ErrorFile=${layout.buildDirectory.get().asFile}/hs_err_pid%p.log"); systemProperty("dsf.fonts", rootProject.file("fonts").path); maxHeapSize = "4g"; testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT } }
 
 // upstream's Robolectric suite (app/src/test) on robolectric-compat + the shim, run as upstream runs it (from app/)
 val appTestTask = tasks.register<Test>("appTest") {
@@ -51,6 +51,7 @@ val appTestTask = tasks.register<Test>("appTest") {
     systemProperty("dsf.fonts", rootProject.file("fonts").path)
     systemProperty("dsf.assets", "$up/companion/app/src/main/assets")
     systemProperty("dsf.log", "W")
+    jvmArgs("-XX:ErrorFile=${layout.buildDirectory.get().asFile}/hs_err_pid%p.log")   // a JVM crash log never lands in upstream/
     // Skia's native memory goes only when the heap's cleaners run: a small heap collects often, and a fresh JVM every 10 classes
     // lets the rest go (single-JVM runs with a 3 GB heap were ended by the OOM killer)
     forkEvery = (findProperty("forkEvery") as String?)?.toLong() ?: 10L   // -PforkEvery=0: one JVM (to chase order-dependent tests)

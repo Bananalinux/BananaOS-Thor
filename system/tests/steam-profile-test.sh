@@ -13,6 +13,7 @@ fail=0; bad() { echo "FAIL steam-profile: $*"; fail=1; }
 S=$T/Steam
 export BANANA_DATA="$T/data/banana" BANANA_PC="$T/data/pc" BANANA_RUN="$T/run" BANANA_STEAM_ROOT="$S"
 export BANANA_PC_PERF="$T/bin/pc-perf" BANANA_PC_MEMORY="$T/none" BANANA_STEAM_WRAP=/w/steam-profile
+export BANANA_ROCKNIX_OPTIONS="$T/bin/rocknix-options" BANANA_SHADER_PREP="$T/bin/shader-prep" BANANA_STEAM_DESKTOPS="$T/desktops"
 unset SteamAppId SteamGameId STEAM_COMPAT_INSTALL_PATH VKD3D_CONFIG
 sp() { sh "$L/steam-profile" "$@"; }
 mkdir -p "$T/bin" "$S/steamapps/common" "$S/userdata/42/config" "$S/config"
@@ -25,6 +26,25 @@ start) echo start >> "${BANANA_RUN:-/x}/perf-calls" ;;
 esac
 EOF
 chmod +x "$T/bin/pc-perf"
+# stand-ins for cloud/11's rocknix-options (its settings: "<system>|<rom>|<key>=<value>" lines) and shader-prep (its
+# calls, and the state line it leaves)
+cat > "$T/bin/rocknix-options" <<'SH'
+#!/bin/sh
+f=${BANANA_RUN:-/x}/../rx.cfg
+case $1 in
+get) sed -n "s/^$2|$3|$4=//p" "$f" 2>/dev/null | tail -n 1 ;;
+set) { grep -v "^$2|$3|$4=" "$f" 2>/dev/null; [ -n "$5" ] && echo "$2|$3|$4=$5"; } > "$f.new"; mv "$f.new" "$f" ;;
+esac
+SH
+cat > "$T/bin/shader-prep" <<'SH'
+#!/bin/sh
+echo "shader-prep $*" >> "$BANANA_RUN/../prep-calls"
+echo "done 1 1 0 $2 ${3##*/}" > "$BANANA_RUN/shader-prep.state"
+SH
+chmod +x "$T/bin/rocknix-options" "$T/bin/shader-prep"; mkdir -p "$T/desktops" "$T/run"
+printf '[Desktop Entry]\nName=Fake Unity\nExec=steam steam://rungameid/900001\n' > "$T/desktops/Fake Unity.desktop"
+printf '[Desktop Entry]\nName=Other\nExec=steam steam://rungameid/9000011\n' > "$T/desktops/Other.desktop"
+
 # the stand-in game: what it was started with in $T/seen, then ended after GAME_SECS with GAME_RC
 cat > "$T/bin/game" <<'EOF'
 #!/bin/sh
@@ -160,6 +180,24 @@ sp show 900001 | grep -qxF 'step = 0 of 3' || bad "reset: what was learned staye
 sp show 900001 | grep -qxF 'd3d = dxvk (default)' || bad "reset: the owner's key stayed"
 [ "$(sp get 900001 engine 2>/dev/null)" = "" ] && grep -q '^engine = unity' "$T/data/pc/steam-profiles/learned/900001.conf" || bad "reset: the detected engine lost"
 
+# precompile is cloud/11's own setting (rocknix-options' prepare_shaders_before_start for the game's Steam tab entry):
+# written and read there, not in the profile; on, shader-prep compiles before a start from Steam's screens, but not
+# twice when the menu's run-rocknix has just done it
+sp set 900001 precompile=on
+grep -qxF "steam|Fake Unity.desktop|prepare_shaders_before_start=on" "$T/rx.cfg" || bad "precompile: not written to the shader option: $(cat "$T/rx.cfg" 2>/dev/null)"
+grep -q precompile "$T/data/pc/steam-profiles/override/900001.conf" 2>/dev/null && bad "precompile: a second copy in the profile"
+sp show 900001 | grep -qxF 'precompile = on (shader option)' || bad "precompile: not shown from the shader option: $(sp show 900001 | grep precompile)"
+sp set 900004 precompile=on 2>/dev/null && bad "precompile: taken for a game with no Steam tab entry"
+rm -f "$T/prep-calls" "$T/run/shader-prep.state"
+game 900001 0 >/dev/null 2>&1
+grep -qxF "shader-prep before steam $T/desktops/Fake Unity.desktop  " "$T/prep-calls" 2>/dev/null || bad "precompile: shader-prep not run before the start: $(cat "$T/prep-calls" 2>/dev/null)"
+game 900001 0 >/dev/null 2>&1
+[ "$(grep -c . "$T/prep-calls")" = 1 ] || bad "precompile: compiled twice in a row: $(cat "$T/prep-calls")"
+sp set 900001 precompile=
+rm -f "$T/prep-calls"; game 900001 0 >/dev/null 2>&1
+[ -f "$T/prep-calls" ] && bad "precompile: shader-prep ran with the option off"
+sp reset 900001
+
 # anti-cheat: never worked around, the game runs as it is and the reason is shown
 game 578080 0 1 >/dev/null 2>&1
 [ "$(seen args)" = "-steam" ] || bad "anti-cheat: the game wasn't run as it is: $(seen args)"
@@ -266,9 +304,22 @@ sp sync
 sed -i '/"900004"/,/}/s/"proton_experimental"/"proton_9"/' "$S/config/config.vdf"; echo "900004 proton_9" > "$T/data/pc/steam-profiles/compat-ours"
 sp set 900004 proton=; sp sync
 [ "$(cf 900004)" = "" ] || bad "sync: a Proton the profile dropped stayed mapped"
-sp set 900004 proton=proton_9; sp sync; sp unsync
-[ "$(lo 900001)" = "%command% -windowed" ] || bad "unsync: options: $(lo 900001)"
-[ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo" ] || bad "unsync: the owner's options: $(lo 900002)"
+sp set 900004 proton=proton_9; sp sync
+# Steam rewrites the file while it runs and when it ends (its own layout, keys added, the apps in its order); the owner
+# changes one game's options in Steam around the hook. unsync: the owner's originals back exactly, the changed one as
+# the owner left it without the hook
+python3 -I - "$LC" <<'PY'
+import sys, re
+p = sys.argv[1]; s = open(p).read()
+s = s.replace('"LastPlayed"\t\t"1700000000"', '"LastPlayed"\t\t"1700009999"\n\t\t\t\t\t\t"Playtime"\t\t"42"')
+s = s.replace("\t\t\"", " \"")
+s = re.sub(r'(/w/steam-profile run %command% -foo)', r'/w/steam-profile run %command% -foo -bar', s)
+open(p, "w").write(s)
+PY
+sp unsync
+[ "$(lo 900001)" = "-windowed" ] || bad "unsync: the owner's original options not back exactly: $(lo 900001)"
+grep -q '"Playtime"' "$LC" || bad "unsync: what Steam added lost"
+[ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo -bar" ] || bad "unsync: the owner's options changed in Steam since: $(lo 900002)"
 [ "$(lo 900004)" = "" ] || bad "unsync: our options stayed: $(lo 900004)"
 [ "$(cf 900004)" = "" ] && [ "$(cf 900003)" = proton_8 ] || bad "unsync: mapping $(cf 900004) / $(cf 900003)"
 grep -q '/w/steam-profile' "$LC" && bad "unsync: the hook left in"
@@ -276,7 +327,7 @@ grep -q '/w/steam-profile' "$LC" && bad "unsync: the hook left in"
 sp sync; mkdir -p "$T/nopy"; for c in sh sed awk grep cat mkdir mv rm date tr tail head cut ls sort find pidof wc env; do
     p=$(command -v $c) && ln -sf "$p" "$T/nopy/$c"; done
 PATH=$T/nopy sh "$L/steam-profile" unsync
-[ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo" ] && [ "$(lo 900004)" = "" ] || bad "unsync without Python: $(lo 900002) / $(lo 900004)"
+[ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo -bar" ] && [ "$(lo 900004)" = "" ] || bad "unsync without Python: $(lo 900002) / $(lo 900004)"
 grep -q '/w/steam-profile' "$LC" && bad "unsync without Python: the hook left in"
 
 # the menu's list of installed games

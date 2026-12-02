@@ -25,7 +25,11 @@ the Steam tab:
    system, and starts **gamescope nested in sway** (`--backend wayland`, on the top screen, `--mangoapp`). Inside
    gamescope runs **Steam's ARM64 client** (`steamrtarm64/steam -gamepadui`). **New:** just before that, it runs
    `steam-profile sync`.
-3. Steam starts the game with its launch options. After `sync`, these are `<steam-profile> run %command%`, so
+3. Steam starts the game with its launch options. **`sync` rewrites every installed game's launch options**: after
+   it they are `<steam-profile> run %command%`, with the owner's own options kept around the hook. It records each
+   game's original text first (`/data/pc/steam-profiles/launch-options-orig.json`), and `steam-profile unsync` puts
+   it back exactly. Even after Steam has rewritten the file, the restore works; a game whose options the owner changed
+   in Steam since keeps them as changed, with only the hook taken out. Uninstalling the sideload runs `unsync`. So
    **`steam-profile run` is the first thing in the game's process tree**. It puts the profile's variables and
    arguments in, then runs Steam's own command: the reaper, the Steam Linux Runtime and **Proton**.
 4. **FEX** translates Proton's x86-64 code to ARM64. That covers Wine, the game, and the runtime's tools; FEX is the
@@ -72,7 +76,7 @@ the same levers as the menu's PC games, not a second set.
 | `args` | words | added after Steam's command (and after the owner's own launch options) |
 | `env` | `NAME=value` words | exported; never `PATH` or `LD_PRELOAD` (the same rules as a `.pc` file's `env`) |
 | `fail_secs` | seconds | a run shorter than this counts as a failed start (default 20) |
-| `precompile` | reserved | for cloud/11's shader pre-compile option (Fossilize's pre-caching); stored and shown, but this tool doesn't act on it |
+| `precompile` | `on` \| `off` | **not a profile key**: it is cloud/11's "Compile shaders before start" for the game's Steam tab entry (ROCKNIX's `prepare_shaders_before_start`, read and written through `rocknix-options`), shown as `(shader option)`. One setting, one place. When it is on, the hook runs `shader-prep before` (below) |
 | `engine`, `api`, `name`, `note`, `anticheat`, `support` | words | facts about the game, shown on the page and in the log; `support = unsupported` means a game that won't play (below) |
 
 pc-perf's `scale`, `server`, `dynacache` and `box64rc` keys don't apply here. Steam's gamescope is already around the
@@ -177,7 +181,23 @@ Two third-party sources apply **by themselves, without anything copied**. FEX's 
   (Unity's `-screen-width 1280 -screen-height 720`) does that job.
 - **The shelf's `.pc` Steam games** (`pc-games run` of an entry with `steam = <id>`). That route is gone from the Thor
   (THOR-STATUS). `pc-games` and `run-pc` are unchanged, and the tests check that they don't call this tool.
-- **Steam's per-game shader pre-caching (Fossilize):** cloud/11's. A profile has room for its key (`precompile`).
+- **Steam's per-game shader pre-caching (Fossilize)** is cloud/11's (`shader-prep`, docs/THOR-SHADER-PRECOMPILE.md).
+  This tool only reads and writes its setting (`precompile`).
+
+## With cloud/11 (shaders): how the two hooks compose
+
+- **A game started from the menu's Steam tab** goes through `run-rocknix`. It runs `shader-prep before` (when the
+  game's option is on), then `runemu.sh`, then `start_steam_nested.sh`. That script runs `steam-profile sync` and
+  starts Steam with `-noshaders` dropped when the option is on (cloud/11's change, beside this one's `sync` line; the
+  two merge without a conflict). Steam then starts the game through the launch-options hook. Both hooks run, in that
+  order. The hook sees that `shader-prep`'s state file is less than 10 minutes old and names this game's entry, so it
+  doesn't compile a second time.
+- **A game started from Steam's own screens** (the library inside Big Picture) never passes through `run-rocknix`.
+  Only the launch-options hook runs, and it calls `shader-prep before steam <the game's .desktop>` when the option is
+  on. That is capped at 180 s and never keeps the game from starting, as in run-rocknix.
+- The game's `.desktop` entry is found in ROCKNIX's Steam folder (`BANANA_STEAM_DESKTOPS`, `/storage/roms/steam` by
+  default) by its `steam://rungameid/<id>`. Without one, `precompile` can't be set, and nothing is compiled from the
+  hook.
 
 ## Test plan
 
@@ -204,6 +224,8 @@ The menu page: `ui/tests/thor-b.sh`'s "steamprofile" run, with screenshots.
 Before anything, check the panel: `dmesg | grep -cE "frame done timeout|tx failed"` must be 0. Steam runs nested, as
 always.
 
+0. Note each game's launch options as Steam shows them (Properties > General > Launch options) for one or two games
+   that have some. `sync` will rewrite every installed game's launch options.
 1. Install the sideload and open the Steam app once, then quit it. Check
    `grep LaunchOptions /storage/.local/share/Steam/userdata/*/config/localconfig.vdf`. Each installed game must have
    `/storage/.banana/root/usr/libexec/banana/steam-profile run %command%`, and any launch options you had must still
@@ -223,12 +245,22 @@ always.
    top screen must say what applies (DXVK, the frame cap, the translation) and why. Change Frame cap to 40 and go
    back, start the game, and check that the log says `fps=40 (yours)`. Then press Y twice on the
    page (its button says "Recommended": reset to recommended), and check that the next start is back to the recommended values.
-5. The fallback chain. On a game that already ran, use `steam-profile set <id> fail_secs=600`, start it, and quit
-   within a minute, twice. The log must say `next start at step 1: d3d=wined3d` (or `preset=compatible` for a D3D12
+5. The fallback chain. A quit, from the game's menu or through Steam, doesn't count as a crash, so make one. On a game
+   that already ran, use `steam-profile set <id> fail_secs=600`, start it, and within a minute end it with
+   `pkill -9 -f '<its program>.exe'`; do that twice. The log must say `next start at step 1: d3d=wined3d` (or `preset=compatible` for a D3D12
    game), and the page must show it. Start it once more and check `PROTON_USE_WINED3D=1` in its environ (step 3
    above). Undo with Y twice on the page.
 6. A non-Steam shortcut in Steam, if there is one: the log must say `not a Steam game (no app id): run as it is`.
-7. Tell us any game that didn't start the first time and what the log's step lines say: that is what the next
+7. Shaders (with cloud/11). Check `ls /storage/roms/steam/*.desktop`; if ROCKNIX keeps the entries elsewhere, tell us.
+   Turn "Compile shaders before start" on for one game. `steam-profile show <id>` must say `precompile = on (shader
+   option)`. Start it from Steam's own library: `steam-profile.log` must have a `shader-prep:` line. Start it from
+   the menu's Steam tab: the log must say `shaders compiled before this start already`.
+8. Putting the launch options back. Run `steam-profile unsync` with Steam closed. Every game's launch options must be
+   exactly what step 0 noted, and there must be no `steam-profile` in
+   `grep -c steam-profile /storage/.local/share/Steam/userdata/*/config/localconfig.vdf`. Then open Steam, play a game
+   for a minute and close it (Steam rewrites the file). Run `unsync` again: still exactly the originals. Open Steam
+   once more to put the hook back (start_steam_nested.sh's `sync`).
+9. Tell us any game that didn't start the first time and what the log's step lines say: that is what the next
    `games.conf` entries are made from.
 
 ## Open

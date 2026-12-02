@@ -118,6 +118,12 @@ between hosts. `host/src/test/kotlin/dsf/host/ReplayTest.kt` checks the three pa
 
 See `parity/memory.md` (about 200 MB PSS on the start screen with `bin/dsf-companion`'s JVM options; the guide's limit is 400 MB).
 
+## Results
+
+`parity/results.md` (the latest run): upstream's plain-JVM suite all green (3973); upstream's Robolectric suite 866 of 889,
+the rest failing on Robolectric itself or order-dependent there too; 484 of 2801 shots within the guide's pixel bar, the
+rest off mostly in glyph-edge anti-aliasing (text placed and shaped as Android's, smoothed by a different rasterizer).
+
 ## Progress
 
 The progress list lives in the PR description (what is ported, what is left) and `parity/report.md`.

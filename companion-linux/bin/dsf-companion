@@ -1,0 +1,22 @@
+#!/bin/sh
+# Starts DS-Forever's companion on Linux (the installed host: gradle :host:installDist, or a release tree with the same layout).
+# What run-wow (guide 05) calls once the game's session is up. Every DSF_* variable of README.md "Launching" passes through.
+# Memory: Serial GC, a 192 MB heap cap and an AppCDS archive under the app's data (made on the first run) keep the companion
+# near 200 MB PSS (parity/memory.md); DSF_JAVA_OPTS replaces these.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+install=${DSF_INSTALL:-$here/host/build/install/dsf-companion}
+data=${DSF_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/dsf-companion}
+mkdir -p "$data"
+export DSF_DATA="$data"
+export DSF_FONTS="${DSF_FONTS:-$here/fonts}"
+export DSF_ASSETS="${DSF_ASSETS:-$here/upstream/companion/app/src/main/assets}"
+opts="-Xmx192m -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+# AppCDS (JDK 19+; a path without spaces, as the start script splits JAVA_OPTS on them): faster start, less memory
+case $data in
+*" "*) ;;
+*) java -XX:+PrintFlagsFinal -version 2>/dev/null | grep -q AutoCreateSharedArchive &&
+       opts="$opts -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=$data/dsf-companion.jsa" ;;
+esac
+export JAVA_OPTS="${DSF_JAVA_OPTS:-$opts}"
+exec "$install/bin/dsf-companion" "$@"

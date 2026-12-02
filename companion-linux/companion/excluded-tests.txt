@@ -1,0 +1,9 @@
+# Upstream tests not hosted on the shim, with why. Every other upstream test runs unchanged.
+# The Android launcher's own lifecycle: DS Forever on Android parks its bottom-screen Presentation on a second display and
+# survives minimize / sleep / task switches through Android's ActivityManager and DisplayManager (Robolectric internals:
+# DisplayConfig, ShadowAppTask). The Linux host replaces that glue (host/), so these test Android-only code.
+BottomParkLifecycleTest.kt
+BottomRound2LifecycleTest.kt
+BottomRound3LifecycleTest.kt
+BottomRound4LifecycleTest.kt
+HostsReleasedTest.kt

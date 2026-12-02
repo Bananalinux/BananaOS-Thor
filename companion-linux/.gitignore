@@ -1,0 +1,6 @@
+upstream/
+build/
+.gradle/
+.kotlin/
+*/build/
+out/

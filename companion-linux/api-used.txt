@@ -1,0 +1,2033 @@
+# Android API used by DS-Forever's companion and its tests (apiscan; regenerate after an upstream bump)
+android.Manifest
+android.Manifest$permission
+    ACCESS_FINE_LOCATION:Ljava/lang/String;
+    ACCESS_NETWORK_STATE:Ljava/lang/String;
+    ACCESS_WIFI_STATE:Ljava/lang/String;
+    CAMERA:Ljava/lang/String;
+    DIAGNOSTIC:Ljava/lang/String;
+    DUMP:Ljava/lang/String;
+    FOREGROUND_SERVICE:Ljava/lang/String;
+    FOREGROUND_SERVICE_SPECIAL_USE:Ljava/lang/String;
+    INTERNET:Ljava/lang/String;
+    KILL_BACKGROUND_PROCESSES:Ljava/lang/String;
+    MANAGE_EXTERNAL_STORAGE:Ljava/lang/String;
+    MODIFY_AUDIO_SETTINGS:Ljava/lang/String;
+    NEARBY_WIFI_DEVICES:Ljava/lang/String;
+    RECORD_AUDIO:Ljava/lang/String;
+    REORDER_TASKS:Ljava/lang/String;
+    SYSTEM_ALERT_WINDOW:Ljava/lang/String;
+    WAKE_LOCK:Ljava/lang/String;
+android.R
+android.R$style
+    Theme:I
+    Theme_Translucent_NoTitleBar_Fullscreen:I
+android.animation.Animator
+    addListener(Landroid/animation/Animator$AnimatorListener;)V
+    getListeners()Ljava/util/ArrayList;
+android.animation.Animator$AnimatorListener
+    onAnimationCancel(Landroid/animation/Animator;)V
+    onAnimationEnd(Landroid/animation/Animator;)V
+android.animation.AnimatorListenerAdapter
+    <init>()V
+    onAnimationCancel(Landroid/animation/Animator;)V
+    onAnimationEnd(Landroid/animation/Animator;)V
+android.animation.TimeInterpolator
+    getInterpolation(F)F
+android.animation.ValueAnimator
+    RESTART:I
+    REVERSE:I
+    addUpdateListener(Landroid/animation/ValueAnimator$AnimatorUpdateListener;)V
+    cancel()V
+    end()V
+    getAnimatedFraction()F
+    getAnimatedValue()Ljava/lang/Object;
+    getDuration()J
+    getDurationScale()F
+    getInterpolator()Landroid/animation/TimeInterpolator;
+    isRunning()Z
+    ofFloat([F)Landroid/animation/ValueAnimator;
+    setCurrentFraction(F)V
+    setDuration(J)Landroid/animation/ValueAnimator;
+    setInterpolator(Landroid/animation/TimeInterpolator;)V
+    start()V
+android.animation.ValueAnimator$AnimatorUpdateListener
+    onAnimationUpdate(Landroid/animation/ValueAnimator;)V
+android.annotation.SuppressLint
+    value()[Ljava/lang/String;
+android.app.Activity
+    <init>()V
+    RESULT_OK:I
+    addContentView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    dispatchGenericMotionEvent(Landroid/view/MotionEvent;)Z
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+    finish()V
+    finishAndRemoveTask()V
+    getChangingConfigurations()I
+    getIntent()Landroid/content/Intent;
+    getOnBackInvokedDispatcher()Landroid/window/OnBackInvokedDispatcher;
+    getSystemService(Ljava/lang/String;)Ljava/lang/Object;
+    getTaskId()I
+    getWindow()Landroid/view/Window;
+    getWindowManager()Landroid/view/WindowManager;
+    hasWindowFocus()Z
+    isChangingConfigurations()Z
+    isDestroyed()Z
+    isFinishing()Z
+    onActivityResult(IILandroid/content/Intent;)V
+    onBackPressed()V
+    onConfigurationChanged(Landroid/content/res/Configuration;)V
+    onCreate(Landroid/os/Bundle;)V
+    onDestroy()V
+    onLowMemory()V
+    onPause()V
+    onRequestPermissionsResult(I[Ljava/lang/String;[I)V
+    onResume()V
+    onStart()V
+    onStop()V
+    onTopResumedActivityChanged(Z)V
+    onTrimMemory(I)V
+    onUserLeaveHint()V
+    recreate()V
+    registerComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+    requestPermissions([Ljava/lang/String;I)V
+    setContentView(I)V
+    setContentView(Landroid/view/View;)V
+    setContentView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    setIntent(Landroid/content/Intent;)V
+    shouldShowRequestPermissionRationale(Ljava/lang/String;)Z
+    startActivity(Landroid/content/Intent;)V
+    startActivity(Landroid/content/Intent;Landroid/os/Bundle;)V
+    startActivityForResult(Landroid/content/Intent;I)V
+    unregisterComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+android.app.ActivityManager
+    MOVE_TASK_NO_USER_ACTION:I
+    getAppTasks()Ljava/util/List;
+    getHistoricalProcessExitReasons(Ljava/lang/String;II)Ljava/util/List;
+    getMemoryInfo(Landroid/app/ActivityManager$MemoryInfo;)V
+    getMyMemoryState(Landroid/app/ActivityManager$RunningAppProcessInfo;)V
+    moveTaskToFront(II)V
+    setProcessStateSummary([B)V
+android.app.ActivityManager$AppTask
+    getTaskInfo()Landroid/app/ActivityManager$RecentTaskInfo;
+android.app.ActivityManager$MemoryInfo
+    <init>()V
+    availMem:J
+    lowMemory:Z
+    threshold:J
+    totalMem:J
+android.app.ActivityManager$RecentTaskInfo
+    <init>()V
+android.app.ActivityManager$RunningAppProcessInfo
+    <init>()V
+    <init>(Ljava/lang/String;I[Ljava/lang/String;)V
+    IMPORTANCE_CACHED:I
+    lastTrimLevel:I
+android.app.ActivityOptions
+    getLaunchDisplayId()I
+    makeBasic()Landroid/app/ActivityOptions;
+    setLaunchDisplayId(I)Landroid/app/ActivityOptions;
+    toBundle()Landroid/os/Bundle;
+android.app.Application
+    onConfigurationChanged(Landroid/content/res/Configuration;)V
+    onLowMemory()V
+    onTrimMemory(I)V
+    registerActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
+    registerComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+    unregisterComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+android.app.Application$ActivityLifecycleCallbacks
+    onActivityCreated(Landroid/app/Activity;Landroid/os/Bundle;)V
+    onActivityDestroyed(Landroid/app/Activity;)V
+    onActivityPaused(Landroid/app/Activity;)V
+    onActivityResumed(Landroid/app/Activity;)V
+    onActivitySaveInstanceState(Landroid/app/Activity;Landroid/os/Bundle;)V
+    onActivityStarted(Landroid/app/Activity;)V
+    onActivityStopped(Landroid/app/Activity;)V
+android.app.ApplicationExitInfo
+    REASON_ANR:I
+    REASON_CRASH:I
+    REASON_CRASH_NATIVE:I
+    REASON_EXIT_SELF:I
+    REASON_INITIALIZATION_FAILURE:I
+    REASON_LOW_MEMORY:I
+    REASON_SIGNALED:I
+    REASON_USER_REQUESTED:I
+    getDescription()Ljava/lang/String;
+    getImportance()I
+    getProcessName()Ljava/lang/String;
+    getProcessStateSummary()[B
+    getPss()J
+    getReason()I
+    getStatus()I
+    getTimestamp()J
+android.app.Dialog
+    <init>(Landroid/content/Context;I)V
+    addContentView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    cancel()V
+    dismiss()V
+    dispatchGenericMotionEvent(Landroid/view/MotionEvent;)Z
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+    getContext()Landroid/content/Context;
+    getWindow()Landroid/view/Window;
+    isShowing()Z
+    onCreate(Landroid/os/Bundle;)V
+    onStop()V
+    setCancelable(Z)V
+    setContentView(I)V
+    setContentView(Landroid/view/View;)V
+    setContentView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    show()V
+android.app.Presentation
+    <init>(Landroid/content/Context;Landroid/view/Display;)V
+    getDisplay()Landroid/view/Display;
+    onStop()V
+    show()V
+android.app.Service
+    onConfigurationChanged(Landroid/content/res/Configuration;)V
+    onLowMemory()V
+    onTrimMemory(I)V
+android.app.TaskInfo
+    isVisible()Z
+    taskId:I
+android.content.BroadcastReceiver
+    <init>()V
+    onReceive(Landroid/content/Context;Landroid/content/Intent;)V
+android.content.ClipData
+    getItemAt(I)Landroid/content/ClipData$Item;
+    getItemCount()I
+android.content.ClipData$Item
+    getUri()Landroid/net/Uri;
+android.content.ComponentCallbacks
+    onConfigurationChanged(Landroid/content/res/Configuration;)V
+    onLowMemory()V
+android.content.ComponentCallbacks2
+    TRIM_MEMORY_BACKGROUND:I
+    TRIM_MEMORY_COMPLETE:I
+    TRIM_MEMORY_MODERATE:I
+    TRIM_MEMORY_RUNNING_CRITICAL:I
+    TRIM_MEMORY_RUNNING_LOW:I
+    TRIM_MEMORY_RUNNING_MODERATE:I
+    TRIM_MEMORY_UI_HIDDEN:I
+    onTrimMemory(I)V
+android.content.ComponentName
+    <init>(Ljava/lang/String;Ljava/lang/String;)V
+    compareTo(Landroid/content/ComponentName;)I
+android.content.ContentResolver
+    openInputStream(Landroid/net/Uri;)Ljava/io/InputStream;
+    query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;
+android.content.Context
+    ACTIVITY_SERVICE:Ljava/lang/String;
+    CONNECTIVITY_SERVICE:Ljava/lang/String;
+    INPUT_METHOD_SERVICE:Ljava/lang/String;
+    MODE_PRIVATE:I
+    POWER_SERVICE:Ljava/lang/String;
+    RECEIVER_EXPORTED:I
+    WINDOW_SERVICE:Ljava/lang/String;
+    checkSelfPermission(Ljava/lang/String;)I
+    getApplicationContext()Landroid/content/Context;
+    getApplicationInfo()Landroid/content/pm/ApplicationInfo;
+    getAssets()Landroid/content/res/AssetManager;
+    getCacheDir()Ljava/io/File;
+    getContentResolver()Landroid/content/ContentResolver;
+    getDataDir()Ljava/io/File;
+    getDisplay()Landroid/view/Display;
+    getExternalFilesDir(Ljava/lang/String;)Ljava/io/File;
+    getFilesDir()Ljava/io/File;
+    getNoBackupFilesDir()Ljava/io/File;
+    getPackageManager()Landroid/content/pm/PackageManager;
+    getPackageName()Ljava/lang/String;
+    getResources()Landroid/content/res/Resources;
+    getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;
+    getSystemService(Ljava/lang/Class;)Ljava/lang/Object;
+    getSystemService(Ljava/lang/String;)Ljava/lang/Object;
+    registerComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+    registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;
+    registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;
+    startActivity(Landroid/content/Intent;)V
+    startActivity(Landroid/content/Intent;Landroid/os/Bundle;)V
+    unregisterComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+    unregisterReceiver(Landroid/content/BroadcastReceiver;)V
+android.content.ContextWrapper
+    <init>(Landroid/content/Context;)V
+    checkSelfPermission(Ljava/lang/String;)I
+    createDisplayContext(Landroid/view/Display;)Landroid/content/Context;
+    getApplicationContext()Landroid/content/Context;
+    getApplicationInfo()Landroid/content/pm/ApplicationInfo;
+    getAssets()Landroid/content/res/AssetManager;
+    getBaseContext()Landroid/content/Context;
+    getCacheDir()Ljava/io/File;
+    getContentResolver()Landroid/content/ContentResolver;
+    getDataDir()Ljava/io/File;
+    getDisplay()Landroid/view/Display;
+    getExternalFilesDir(Ljava/lang/String;)Ljava/io/File;
+    getFilesDir()Ljava/io/File;
+    getNoBackupFilesDir()Ljava/io/File;
+    getPackageManager()Landroid/content/pm/PackageManager;
+    getPackageName()Ljava/lang/String;
+    getResources()Landroid/content/res/Resources;
+    getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;
+    getSystemService(Ljava/lang/String;)Ljava/lang/Object;
+    registerComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+    registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;
+    registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;
+    startActivity(Landroid/content/Intent;)V
+    startActivity(Landroid/content/Intent;Landroid/os/Bundle;)V
+    unregisterComponentCallbacks(Landroid/content/ComponentCallbacks;)V
+    unregisterReceiver(Landroid/content/BroadcastReceiver;)V
+android.content.Intent
+    <init>()V
+    <init>(Landroid/content/Context;Ljava/lang/Class;)V
+    <init>(Landroid/content/Intent;)V
+    <init>(Ljava/lang/String;)V
+    <init>(Ljava/lang/String;Landroid/net/Uri;)V
+    ACTION_MAIN:Ljava/lang/String;
+    ACTION_OPEN_DOCUMENT:Ljava/lang/String;
+    ACTION_OPEN_DOCUMENT_TREE:Ljava/lang/String;
+    ACTION_VIEW:Ljava/lang/String;
+    CATEGORY_OPENABLE:Ljava/lang/String;
+    EXTRA_ALLOW_MULTIPLE:Ljava/lang/String;
+    EXTRA_MIME_TYPES:Ljava/lang/String;
+    FLAG_ACTIVITY_MULTIPLE_TASK:I
+    FLAG_ACTIVITY_NEW_TASK:I
+    FLAG_ACTIVITY_NO_ANIMATION:I
+    FLAG_ACTIVITY_NO_USER_ACTION:I
+    FLAG_ACTIVITY_REORDER_TO_FRONT:I
+    FLAG_ACTIVITY_SINGLE_TOP:I
+    addCategory(Ljava/lang/String;)Landroid/content/Intent;
+    addFlags(I)Landroid/content/Intent;
+    getAction()Ljava/lang/String;
+    getBooleanExtra(Ljava/lang/String;Z)Z
+    getClipData()Landroid/content/ClipData;
+    getData()Landroid/net/Uri;
+    getPackage()Ljava/lang/String;
+    getStringExtra(Ljava/lang/String;)Ljava/lang/String;
+    getType()Ljava/lang/String;
+    putExtra(Ljava/lang/String;I)Landroid/content/Intent;
+    putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    putExtra(Ljava/lang/String;Z)Landroid/content/Intent;
+    putExtra(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;
+    putStringArrayListExtra(Ljava/lang/String;Ljava/util/ArrayList;)Landroid/content/Intent;
+    removeExtra(Ljava/lang/String;)V
+    setAction(Ljava/lang/String;)Landroid/content/Intent;
+    setClipData(Landroid/content/ClipData;)V
+    setData(Landroid/net/Uri;)Landroid/content/Intent;
+    setPackage(Ljava/lang/String;)Landroid/content/Intent;
+    setType(Ljava/lang/String;)Landroid/content/Intent;
+android.content.IntentFilter
+    <init>(Ljava/lang/String;)V
+android.content.IntentSender
+android.content.SharedPreferences
+    contains(Ljava/lang/String;)Z
+    edit()Landroid/content/SharedPreferences$Editor;
+    getAll()Ljava/util/Map;
+    getBoolean(Ljava/lang/String;Z)Z
+    getFloat(Ljava/lang/String;F)F
+    getInt(Ljava/lang/String;I)I
+    getLong(Ljava/lang/String;J)J
+    getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    getStringSet(Ljava/lang/String;Ljava/util/Set;)Ljava/util/Set;
+    registerOnSharedPreferenceChangeListener(Landroid/content/SharedPreferences$OnSharedPreferenceChangeListener;)V
+    unregisterOnSharedPreferenceChangeListener(Landroid/content/SharedPreferences$OnSharedPreferenceChangeListener;)V
+android.content.SharedPreferences$Editor
+    apply()V
+    clear()Landroid/content/SharedPreferences$Editor;
+    commit()Z
+    putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;
+    putFloat(Ljava/lang/String;F)Landroid/content/SharedPreferences$Editor;
+    putInt(Ljava/lang/String;I)Landroid/content/SharedPreferences$Editor;
+    putLong(Ljava/lang/String;J)Landroid/content/SharedPreferences$Editor;
+    putString(Ljava/lang/String;Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;
+    putStringSet(Ljava/lang/String;Ljava/util/Set;)Landroid/content/SharedPreferences$Editor;
+    remove(Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;
+android.content.SharedPreferences$OnSharedPreferenceChangeListener
+    onSharedPreferenceChanged(Landroid/content/SharedPreferences;Ljava/lang/String;)V
+android.content.pm.ApplicationInfo
+    FLAG_EXTERNAL_STORAGE:I
+    FLAG_SYSTEM:I
+    FLAG_UPDATED_SYSTEM_APP:I
+    flags:I
+    nativeLibraryDir:Ljava/lang/String;
+android.content.pm.ComponentInfo
+    applicationInfo:Landroid/content/pm/ApplicationInfo;
+android.content.pm.PackageInfo
+    firstInstallTime:J
+    getLongVersionCode()J
+    lastUpdateTime:J
+    setLongVersionCode(J)V
+    versionCode:I
+    versionName:Ljava/lang/String;
+android.content.pm.PackageItemInfo
+    icon:I
+    name:Ljava/lang/String;
+    packageName:Ljava/lang/String;
+android.content.pm.PackageManager
+    FEATURE_MICROPHONE:Ljava/lang/String;
+    PERMISSION_GRANTED:I
+    getApplicationInfo(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;
+    getApplicationLabel(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;
+    getLaunchIntentForPackage(Ljava/lang/String;)Landroid/content/Intent;
+    getPackageInfo(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;
+    hasSystemFeature(Ljava/lang/String;)Z
+    queryIntentServices(Landroid/content/Intent;I)Ljava/util/List;
+android.content.pm.PackageManager$NameNotFoundException
+android.content.pm.ResolveInfo
+    serviceInfo:Landroid/content/pm/ServiceInfo;
+android.content.pm.ServiceInfo
+android.content.res.AssetFileDescriptor
+    close()V
+    getLength()J
+android.content.res.AssetManager
+    close()V
+    list(Ljava/lang/String;)[Ljava/lang/String;
+    open(Ljava/lang/String;)Ljava/io/InputStream;
+    openFd(Ljava/lang/String;)Landroid/content/res/AssetFileDescriptor;
+android.content.res.ColorStateList
+android.content.res.Configuration
+    compareTo(Landroid/content/res/Configuration;)I
+android.content.res.Resources
+    getDisplayMetrics()Landroid/util/DisplayMetrics;
+android.database.Cursor
+    getLong(I)J
+    getString(I)Ljava/lang/String;
+    isNull(I)Z
+    moveToFirst()Z
+android.graphics.Bitmap
+    compress(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z
+    copy(Landroid/graphics/Bitmap$Config;Z)Landroid/graphics/Bitmap;
+    createBitmap(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;
+    createBitmap(Landroid/graphics/Bitmap;IIII)Landroid/graphics/Bitmap;
+    createBitmap(Landroid/graphics/Bitmap;IIIILandroid/graphics/Matrix;Z)Landroid/graphics/Bitmap;
+    createBitmap([IIILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;
+    createScaledBitmap(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;
+    eraseColor(I)V
+    getByteCount()I
+    getConfig()Landroid/graphics/Bitmap$Config;
+    getHeight()I
+    getPixel(II)I
+    getPixels([IIIIIII)V
+    getWidth()I
+    isMutable()Z
+    isRecycled()Z
+    recycle()V
+    sameAs(Landroid/graphics/Bitmap;)Z
+    setConfig(Landroid/graphics/Bitmap$Config;)V
+    setHasAlpha(Z)V
+    setHeight(I)V
+    setPixel(III)V
+    setPixels([IIIIIII)V
+    setWidth(I)V
+android.graphics.Bitmap$CompressFormat
+    JPEG:Landroid/graphics/Bitmap$CompressFormat;
+    PNG:Landroid/graphics/Bitmap$CompressFormat;
+    WEBP:Landroid/graphics/Bitmap$CompressFormat;
+    WEBP_LOSSLESS:Landroid/graphics/Bitmap$CompressFormat;
+    WEBP_LOSSY:Landroid/graphics/Bitmap$CompressFormat;
+android.graphics.Bitmap$Config
+    ALPHA_8:Landroid/graphics/Bitmap$Config;
+    ARGB_4444:Landroid/graphics/Bitmap$Config;
+    ARGB_8888:Landroid/graphics/Bitmap$Config;
+    HARDWARE:Landroid/graphics/Bitmap$Config;
+    RGBA_1010102:Landroid/graphics/Bitmap$Config;
+    RGBA_F16:Landroid/graphics/Bitmap$Config;
+    RGB_565:Landroid/graphics/Bitmap$Config;
+android.graphics.BitmapFactory
+    decodeByteArray([BII)Landroid/graphics/Bitmap;
+    decodeFile(Ljava/lang/String;)Landroid/graphics/Bitmap;
+    decodeFile(Ljava/lang/String;Landroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;
+android.graphics.BitmapFactory$Options
+    <init>()V
+    inJustDecodeBounds:Z
+    inMutable:Z
+    inPreferredConfig:Landroid/graphics/Bitmap$Config;
+    inSampleSize:I
+    outHeight:I
+    outWidth:I
+android.graphics.BitmapShader
+    <init>(Landroid/graphics/Bitmap;Landroid/graphics/Shader$TileMode;Landroid/graphics/Shader$TileMode;)V
+android.graphics.BlurMaskFilter
+    <init>(FLandroid/graphics/BlurMaskFilter$Blur;)V
+android.graphics.BlurMaskFilter$Blur
+    INNER:Landroid/graphics/BlurMaskFilter$Blur;
+    NORMAL:Landroid/graphics/BlurMaskFilter$Blur;
+    OUTER:Landroid/graphics/BlurMaskFilter$Blur;
+    SOLID:Landroid/graphics/BlurMaskFilter$Blur;
+android.graphics.Canvas
+    <init>(Landroid/graphics/Bitmap;)V
+    clipOutPath(Landroid/graphics/Path;)Z
+    clipOutRect(Landroid/graphics/RectF;)Z
+    clipPath(Landroid/graphics/Path;)Z
+    clipRect(FFFF)Z
+    clipRect(IIII)Z
+    clipRect(Landroid/graphics/RectF;)Z
+    concat(Landroid/graphics/Matrix;)V
+    drawArc(FFFFFFZLandroid/graphics/Paint;)V
+    drawArc(Landroid/graphics/RectF;FFZLandroid/graphics/Paint;)V
+    drawBitmap(Landroid/graphics/Bitmap;FFLandroid/graphics/Paint;)V
+    drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Matrix;Landroid/graphics/Paint;)V
+    drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/Rect;Landroid/graphics/Paint;)V
+    drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/RectF;Landroid/graphics/Paint;)V
+    drawCircle(FFFLandroid/graphics/Paint;)V
+    drawColor(I)V
+    drawColor(ILandroid/graphics/PorterDuff$Mode;)V
+    drawLine(FFFFLandroid/graphics/Paint;)V
+    drawOval(FFFFLandroid/graphics/Paint;)V
+    drawOval(Landroid/graphics/RectF;Landroid/graphics/Paint;)V
+    drawPaint(Landroid/graphics/Paint;)V
+    drawPath(Landroid/graphics/Path;Landroid/graphics/Paint;)V
+    drawPicture(Landroid/graphics/Picture;)V
+    drawRect(FFFFLandroid/graphics/Paint;)V
+    drawRect(Landroid/graphics/Rect;Landroid/graphics/Paint;)V
+    drawRect(Landroid/graphics/RectF;Landroid/graphics/Paint;)V
+    drawRoundRect(FFFFFFLandroid/graphics/Paint;)V
+    drawRoundRect(Landroid/graphics/RectF;FFLandroid/graphics/Paint;)V
+    drawText(Ljava/lang/String;FFLandroid/graphics/Paint;)V
+    getMatrix()Landroid/graphics/Matrix;
+    restore()V
+    restoreToCount(I)V
+    rotate(F)V
+    rotate(FFF)V
+    save()I
+    saveLayer(FFFFLandroid/graphics/Paint;)I
+    saveLayer(Landroid/graphics/RectF;Landroid/graphics/Paint;)I
+    saveLayerAlpha(FFFFI)I
+    saveLayerAlpha(Landroid/graphics/RectF;I)I
+    scale(FF)V
+    scale(FFFF)V
+    setMatrix(Landroid/graphics/Matrix;)V
+    translate(FF)V
+android.graphics.Color
+    BLACK:I
+    BLUE:I
+    CYAN:I
+    DKGRAY:I
+    GRAY:I
+    GREEN:I
+    HSVToColor([F)I
+    MAGENTA:I
+    RED:I
+    TRANSPARENT:I
+    WHITE:I
+    YELLOW:I
+    alpha(I)I
+    argb(IIII)I
+    blue(I)I
+    colorToHSV(I[F)V
+    green(I)I
+    parseColor(Ljava/lang/String;)I
+    red(I)I
+    rgb(III)I
+android.graphics.ColorFilter
+android.graphics.ColorMatrix
+    <init>()V
+    <init>([F)V
+    postConcat(Landroid/graphics/ColorMatrix;)V
+    reset()V
+    setSaturation(F)V
+    setScale(FFFF)V
+android.graphics.ColorMatrixColorFilter
+    <init>(Landroid/graphics/ColorMatrix;)V
+    <init>([F)V
+android.graphics.ComposeShader
+    <init>(Landroid/graphics/Shader;Landroid/graphics/Shader;Landroid/graphics/PorterDuff$Mode;)V
+android.graphics.CornerPathEffect
+    <init>(F)V
+android.graphics.DashPathEffect
+    <init>([FF)V
+android.graphics.LightingColorFilter
+    <init>(II)V
+android.graphics.LinearGradient
+    <init>(FFFFIILandroid/graphics/Shader$TileMode;)V
+    <init>(FFFF[I[FLandroid/graphics/Shader$TileMode;)V
+android.graphics.MaskFilter
+android.graphics.Matrix
+    <init>()V
+    getValues([F)V
+    invert(Landroid/graphics/Matrix;)Z
+    mapPoints([F)V
+    mapPoints([FI[FII)V
+    mapRect(Landroid/graphics/RectF;)Z
+    postRotate(F)Z
+    postRotate(FFF)Z
+    postScale(FF)Z
+    postScale(FFFF)Z
+    postTranslate(FF)Z
+    preRotate(FFF)Z
+    preTranslate(FF)Z
+    reset()V
+    setPolyToPoly([FI[FII)Z
+    setScale(FF)V
+    setTranslate(FF)V
+    setValues([F)V
+android.graphics.Outline
+    setRect(IIII)V
+    setRect(Landroid/graphics/Rect;)V
+    setRoundRect(IIIIF)V
+android.graphics.Paint
+    <init>()V
+    <init>(I)V
+    <init>(Landroid/graphics/Paint;)V
+    ANTI_ALIAS_FLAG:I
+    FILTER_BITMAP_FLAG:I
+    SUBPIXEL_TEXT_FLAG:I
+    ascent()F
+    breakText(Ljava/lang/String;ZF[F)I
+    clearShadowLayer()V
+    descent()F
+    getAlpha()I
+    getColor()I
+    getColorFilter()Landroid/graphics/ColorFilter;
+    getFontFeatureSettings()Ljava/lang/String;
+    getFontSpacing()F
+    getLetterSpacing()F
+    getMaskFilter()Landroid/graphics/MaskFilter;
+    getPathEffect()Landroid/graphics/PathEffect;
+    getShader()Landroid/graphics/Shader;
+    getStrokeCap()Landroid/graphics/Paint$Cap;
+    getStrokeJoin()Landroid/graphics/Paint$Join;
+    getStrokeWidth()F
+    getStyle()Landroid/graphics/Paint$Style;
+    getTextAlign()Landroid/graphics/Paint$Align;
+    getTextSize()F
+    getTypeface()Landroid/graphics/Typeface;
+    getXfermode()Landroid/graphics/Xfermode;
+    isAntiAlias()Z
+    isFakeBoldText()Z
+    isFilterBitmap()Z
+    isUnderlineText()Z
+    measureText(Ljava/lang/String;)F
+    measureText(Ljava/lang/String;II)F
+    set(Landroid/graphics/Paint;)V
+    setAlpha(I)V
+    setAntiAlias(Z)V
+    setColor(I)V
+    setColor(J)V
+    setColorFilter(Landroid/graphics/ColorFilter;)Landroid/graphics/ColorFilter;
+    setFakeBoldText(Z)V
+    setFilterBitmap(Z)V
+    setFontFeatureSettings(Ljava/lang/String;)V
+    setLetterSpacing(F)V
+    setMaskFilter(Landroid/graphics/MaskFilter;)Landroid/graphics/MaskFilter;
+    setPathEffect(Landroid/graphics/PathEffect;)Landroid/graphics/PathEffect;
+    setShader(Landroid/graphics/Shader;)Landroid/graphics/Shader;
+    setShadowLayer(FFFI)V
+    setStrokeCap(Landroid/graphics/Paint$Cap;)V
+    setStrokeJoin(Landroid/graphics/Paint$Join;)V
+    setStrokeWidth(F)V
+    setStyle(Landroid/graphics/Paint$Style;)V
+    setTextAlign(Landroid/graphics/Paint$Align;)V
+    setTextSize(F)V
+    setTypeface(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;
+    setUnderlineText(Z)V
+    setXfermode(Landroid/graphics/Xfermode;)Landroid/graphics/Xfermode;
+android.graphics.Paint$Align
+    CENTER:Landroid/graphics/Paint$Align;
+    LEFT:Landroid/graphics/Paint$Align;
+    RIGHT:Landroid/graphics/Paint$Align;
+    values()[Landroid/graphics/Paint$Align;
+android.graphics.Paint$Cap
+    BUTT:Landroid/graphics/Paint$Cap;
+    ROUND:Landroid/graphics/Paint$Cap;
+    SQUARE:Landroid/graphics/Paint$Cap;
+android.graphics.Paint$Join
+    BEVEL:Landroid/graphics/Paint$Join;
+    MITER:Landroid/graphics/Paint$Join;
+    ROUND:Landroid/graphics/Paint$Join;
+android.graphics.Paint$Style
+    FILL:Landroid/graphics/Paint$Style;
+    FILL_AND_STROKE:Landroid/graphics/Paint$Style;
+    STROKE:Landroid/graphics/Paint$Style;
+android.graphics.Path
+    <init>()V
+    addArc(Landroid/graphics/RectF;FF)V
+    addCircle(FFFLandroid/graphics/Path$Direction;)V
+    addOval(FFFFLandroid/graphics/Path$Direction;)V
+    addOval(Landroid/graphics/RectF;Landroid/graphics/Path$Direction;)V
+    addRect(FFFFLandroid/graphics/Path$Direction;)V
+    addRect(Landroid/graphics/RectF;Landroid/graphics/Path$Direction;)V
+    addRoundRect(FFFFFFLandroid/graphics/Path$Direction;)V
+    addRoundRect(Landroid/graphics/RectF;FFLandroid/graphics/Path$Direction;)V
+    arcTo(Landroid/graphics/RectF;FF)V
+    arcTo(Landroid/graphics/RectF;FFZ)V
+    close()V
+    cubicTo(FFFFFF)V
+    getFillType()Landroid/graphics/Path$FillType;
+    lineTo(FF)V
+    moveTo(FF)V
+    quadTo(FFFF)V
+    reset()V
+    rewind()V
+    setFillType(Landroid/graphics/Path$FillType;)V
+android.graphics.Path$Direction
+    CCW:Landroid/graphics/Path$Direction;
+    CW:Landroid/graphics/Path$Direction;
+android.graphics.Path$FillType
+    EVEN_ODD:Landroid/graphics/Path$FillType;
+    INVERSE_EVEN_ODD:Landroid/graphics/Path$FillType;
+    INVERSE_WINDING:Landroid/graphics/Path$FillType;
+    WINDING:Landroid/graphics/Path$FillType;
+android.graphics.PathEffect
+android.graphics.PathMeasure
+    <init>()V
+    <init>(Landroid/graphics/Path;Z)V
+    getLength()F
+    getPosTan(F[F[F)Z
+    getSegment(FFLandroid/graphics/Path;Z)Z
+    nextContour()Z
+    setPath(Landroid/graphics/Path;Z)V
+android.graphics.Picture
+    <init>()V
+    beginRecording(II)Landroid/graphics/Canvas;
+    endRecording()V
+android.graphics.PixelFormat
+    JPEG:I
+    OPAQUE:I
+    RGB_565:I
+    TRANSLUCENT:I
+    TRANSPARENT:I
+    UNKNOWN:I
+android.graphics.Point
+    <init>()V
+    <init>(II)V
+    x:I
+    y:I
+android.graphics.PointF
+    <init>(FF)V
+    x:F
+    y:F
+android.graphics.PorterDuff
+android.graphics.PorterDuff$Mode
+    ADD:Landroid/graphics/PorterDuff$Mode;
+    CLEAR:Landroid/graphics/PorterDuff$Mode;
+    DARKEN:Landroid/graphics/PorterDuff$Mode;
+    DST:Landroid/graphics/PorterDuff$Mode;
+    DST_ATOP:Landroid/graphics/PorterDuff$Mode;
+    DST_IN:Landroid/graphics/PorterDuff$Mode;
+    DST_OUT:Landroid/graphics/PorterDuff$Mode;
+    DST_OVER:Landroid/graphics/PorterDuff$Mode;
+    LIGHTEN:Landroid/graphics/PorterDuff$Mode;
+    MULTIPLY:Landroid/graphics/PorterDuff$Mode;
+    OVERLAY:Landroid/graphics/PorterDuff$Mode;
+    SCREEN:Landroid/graphics/PorterDuff$Mode;
+    SRC:Landroid/graphics/PorterDuff$Mode;
+    SRC_ATOP:Landroid/graphics/PorterDuff$Mode;
+    SRC_IN:Landroid/graphics/PorterDuff$Mode;
+    SRC_OUT:Landroid/graphics/PorterDuff$Mode;
+    SRC_OVER:Landroid/graphics/PorterDuff$Mode;
+    XOR:Landroid/graphics/PorterDuff$Mode;
+android.graphics.PorterDuffColorFilter
+    <init>(ILandroid/graphics/PorterDuff$Mode;)V
+android.graphics.PorterDuffXfermode
+    <init>(Landroid/graphics/PorterDuff$Mode;)V
+android.graphics.RadialGradient
+    <init>(FFFIILandroid/graphics/Shader$TileMode;)V
+    <init>(FFF[I[FLandroid/graphics/Shader$TileMode;)V
+android.graphics.Rect
+    <init>()V
+    <init>(IIII)V
+    <init>(Landroid/graphics/Rect;)V
+    bottom:I
+    centerX()I
+    centerY()I
+    exactCenterX()F
+    exactCenterY()F
+    flattenToString()Ljava/lang/String;
+    height()I
+    intersect(IIII)Z
+    isEmpty()Z
+    left:I
+    right:I
+    set(IIII)V
+    toShortString()Ljava/lang/String;
+    top:I
+    union(Landroid/graphics/Rect;)V
+    width()I
+android.graphics.RectF
+    <init>()V
+    <init>(FFFF)V
+    <init>(Landroid/graphics/Rect;)V
+    <init>(Landroid/graphics/RectF;)V
+    bottom:F
+    centerX()F
+    centerY()F
+    contains(FF)Z
+    contains(Landroid/graphics/RectF;)Z
+    hashCode()I
+    height()F
+    inset(FF)V
+    intersect(FFFF)Z
+    intersect(Landroid/graphics/RectF;)Z
+    intersects(Landroid/graphics/RectF;Landroid/graphics/RectF;)Z
+    isEmpty()Z
+    left:F
+    offset(FF)V
+    right:F
+    set(FFFF)V
+    set(Landroid/graphics/Rect;)V
+    set(Landroid/graphics/RectF;)V
+    setEmpty()V
+    sort()V
+    toShortString()Ljava/lang/String;
+    top:F
+    union(FFFF)V
+    union(Landroid/graphics/RectF;)V
+    width()F
+android.graphics.Shader
+    setLocalMatrix(Landroid/graphics/Matrix;)V
+android.graphics.Shader$TileMode
+    CLAMP:Landroid/graphics/Shader$TileMode;
+    DECAL:Landroid/graphics/Shader$TileMode;
+    MIRROR:Landroid/graphics/Shader$TileMode;
+    REPEAT:Landroid/graphics/Shader$TileMode;
+android.graphics.Typeface
+    BOLD:I
+    BOLD_ITALIC:I
+    DEFAULT:Landroid/graphics/Typeface;
+    DEFAULT_BOLD:Landroid/graphics/Typeface;
+    MONOSPACE:Landroid/graphics/Typeface;
+    NORMAL:I
+    SANS_SERIF:Landroid/graphics/Typeface;
+    SERIF:Landroid/graphics/Typeface;
+    create(Landroid/graphics/Typeface;I)Landroid/graphics/Typeface;
+    create(Ljava/lang/String;I)Landroid/graphics/Typeface;
+    createFromFile(Ljava/io/File;)Landroid/graphics/Typeface;
+android.graphics.Xfermode
+android.graphics.drawable.BitmapDrawable
+    <init>(Landroid/content/res/Resources;Landroid/graphics/Bitmap;)V
+    draw(Landroid/graphics/Canvas;)V
+    getAlpha()I
+    getColorFilter()Landroid/graphics/ColorFilter;
+    getIntrinsicHeight()I
+    getIntrinsicWidth()I
+    getOpacity()I
+    setAlpha(I)V
+    setColorFilter(Landroid/graphics/ColorFilter;)V
+android.graphics.drawable.ColorDrawable
+    <init>(I)V
+    draw(Landroid/graphics/Canvas;)V
+    getAlpha()I
+    getColor()I
+    getColorFilter()Landroid/graphics/ColorFilter;
+    getOpacity()I
+    setAlpha(I)V
+    setColor(I)V
+    setColorFilter(Landroid/graphics/ColorFilter;)V
+android.graphics.drawable.Drawable
+    <init>()V
+    draw(Landroid/graphics/Canvas;)V
+    getAlpha()I
+    getBounds()Landroid/graphics/Rect;
+    getColorFilter()Landroid/graphics/ColorFilter;
+    getIntrinsicHeight()I
+    getIntrinsicWidth()I
+    getOpacity()I
+    setAlpha(I)V
+    setBounds(IIII)V
+    setBounds(Landroid/graphics/Rect;)V
+    setColorFilter(Landroid/graphics/ColorFilter;)V
+android.graphics.drawable.GradientDrawable
+    <init>()V
+    LINE:I
+    RING:I
+    draw(Landroid/graphics/Canvas;)V
+    getAlpha()I
+    getColor()Landroid/content/res/ColorStateList;
+    getColorFilter()Landroid/graphics/ColorFilter;
+    getCornerRadius()F
+    getIntrinsicHeight()I
+    getIntrinsicWidth()I
+    getOpacity()I
+    setAlpha(I)V
+    setColor(I)V
+    setColor(Landroid/content/res/ColorStateList;)V
+    setColorFilter(Landroid/graphics/ColorFilter;)V
+    setCornerRadius(F)V
+    setStroke(II)V
+android.hardware.display.DisplayManager
+    DISPLAY_CATEGORY_PRESENTATION:Ljava/lang/String;
+    getDisplay(I)Landroid/view/Display;
+    getDisplays()[Landroid/view/Display;
+    getDisplays(Ljava/lang/String;)[Landroid/view/Display;
+    registerDisplayListener(Landroid/hardware/display/DisplayManager$DisplayListener;Landroid/os/Handler;)V
+    unregisterDisplayListener(Landroid/hardware/display/DisplayManager$DisplayListener;)V
+android.hardware.display.DisplayManager$DisplayListener
+    onDisplayAdded(I)V
+    onDisplayChanged(I)V
+    onDisplayRemoved(I)V
+android.media.AudioAttributes
+    CONTENT_TYPE_MOVIE:I
+    USAGE_GAME:I
+android.media.AudioAttributes$Builder
+    <init>()V
+    build()Landroid/media/AudioAttributes;
+    setContentType(I)Landroid/media/AudioAttributes$Builder;
+    setUsage(I)Landroid/media/AudioAttributes$Builder;
+android.media.AudioFormat
+    CHANNEL_IN_MONO:I
+    CHANNEL_OUT_5POINT1:I
+    CHANNEL_OUT_STEREO:I
+    ENCODING_PCM_16BIT:I
+android.media.AudioFormat$Builder
+    <init>()V
+    build()Landroid/media/AudioFormat;
+    setChannelMask(I)Landroid/media/AudioFormat$Builder;
+    setEncoding(I)Landroid/media/AudioFormat$Builder;
+    setSampleRate(I)Landroid/media/AudioFormat$Builder;
+android.media.AudioRecord
+    <init>(IIIII)V
+    ERROR:I
+    RECORDSTATE_RECORDING:I
+    STATE_INITIALIZED:I
+    getMinBufferSize(III)I
+    getRecordingState()I
+    getState()I
+    read([SII)I
+    release()V
+    startRecording()V
+    stop()V
+android.media.AudioTrack
+    ERROR:I
+    MODE_STREAM:I
+    PERFORMANCE_MODE_LOW_LATENCY:I
+    STATE_INITIALIZED:I
+    WRITE_NON_BLOCKING:I
+    flush()V
+    getMinBufferSize(III)I
+    pause()V
+    play()V
+    release()V
+    write([SIII)I
+android.media.AudioTrack$Builder
+    <init>()V
+    build()Landroid/media/AudioTrack;
+    setAudioAttributes(Landroid/media/AudioAttributes;)Landroid/media/AudioTrack$Builder;
+    setAudioFormat(Landroid/media/AudioFormat;)Landroid/media/AudioTrack$Builder;
+    setBufferSizeInBytes(I)Landroid/media/AudioTrack$Builder;
+    setPerformanceMode(I)Landroid/media/AudioTrack$Builder;
+    setTransferMode(I)Landroid/media/AudioTrack$Builder;
+android.media.MediaCodec
+    BUFFER_FLAG_CODEC_CONFIG:I
+    BUFFER_FLAG_KEY_FRAME:I
+    configure(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V
+    createByCodecName(Ljava/lang/String;)Landroid/media/MediaCodec;
+    dequeueInputBuffer(J)I
+    dequeueOutputBuffer(Landroid/media/MediaCodec$BufferInfo;J)I
+    getInputBuffer(I)Ljava/nio/ByteBuffer;
+    queueInputBuffer(IIIJI)V
+    release()V
+    releaseOutputBuffer(IZ)V
+    reset()V
+    start()V
+    stop()V
+android.media.MediaCodec$BufferInfo
+    <init>()V
+android.media.MediaCodec$CryptoException
+android.media.MediaCodecInfo
+    getCapabilitiesForType(Ljava/lang/String;)Landroid/media/MediaCodecInfo$CodecCapabilities;
+    getName()Ljava/lang/String;
+    getSupportedTypes()[Ljava/lang/String;
+    isEncoder()Z
+    isHardwareAccelerated()Z
+android.media.MediaCodecInfo$CodecCapabilities
+    FEATURE_LowLatency:Ljava/lang/String;
+    getVideoCapabilities()Landroid/media/MediaCodecInfo$VideoCapabilities;
+    isFeatureSupported(Ljava/lang/String;)Z
+android.media.MediaCodecInfo$VideoCapabilities
+    areSizeAndRateSupported(IID)Z
+android.media.MediaCodecList
+    <init>(I)V
+    REGULAR_CODECS:I
+    getCodecInfos()[Landroid/media/MediaCodecInfo;
+android.media.MediaCrypto
+android.media.MediaFormat
+    COLOR_RANGE_LIMITED:I
+    KEY_LOW_LATENCY:Ljava/lang/String;
+    KEY_MAX_INPUT_SIZE:Ljava/lang/String;
+    KEY_OPERATING_RATE:Ljava/lang/String;
+    KEY_PRIORITY:Ljava/lang/String;
+    MIMETYPE_VIDEO_AV1:Ljava/lang/String;
+    MIMETYPE_VIDEO_AVC:Ljava/lang/String;
+    MIMETYPE_VIDEO_HEVC:Ljava/lang/String;
+    createVideoFormat(Ljava/lang/String;II)Landroid/media/MediaFormat;
+    setInteger(Ljava/lang/String;I)V
+android.media.MediaRecorder
+android.media.MediaRecorder$AudioSource
+    DEFAULT:I
+    VOICE_RECOGNITION:I
+android.net.ConnectivityManager
+    getActiveNetwork()Landroid/net/Network;
+    getAllNetworks()[Landroid/net/Network;
+    getLinkProperties(Landroid/net/Network;)Landroid/net/LinkProperties;
+    getNetworkCapabilities(Landroid/net/Network;)Landroid/net/NetworkCapabilities;
+    isActiveNetworkMetered()Z
+    registerDefaultNetworkCallback(Landroid/net/ConnectivityManager$NetworkCallback;)V
+    unregisterNetworkCallback(Landroid/net/ConnectivityManager$NetworkCallback;)V
+android.net.ConnectivityManager$NetworkCallback
+    <init>()V
+    onAvailable(Landroid/net/Network;)V
+android.net.LinkAddress
+    getAddress()Ljava/net/InetAddress;
+android.net.LinkProperties
+    getLinkAddresses()Ljava/util/List;
+    setLinkAddresses(Ljava/util/Collection;)V
+android.net.Network
+android.net.NetworkCapabilities
+    NET_CAPABILITY_NOT_METERED:I
+    TRANSPORT_CELLULAR:I
+    TRANSPORT_ETHERNET:I
+    TRANSPORT_VPN:I
+    TRANSPORT_WIFI:I
+    getSignalStrength()I
+    getTransportInfo()Landroid/net/TransportInfo;
+    hasCapability(I)Z
+    hasTransport(I)Z
+android.net.TrafficStats
+    UNSUPPORTED:I
+    getUidRxBytes(I)J
+    getUidTxBytes(I)J
+android.net.TransportInfo
+android.net.Uri
+    getLastPathSegment()Ljava/lang/String;
+    parse(Ljava/lang/String;)Landroid/net/Uri;
+android.net.nsd.NsdManager
+    FAILURE_ALREADY_ACTIVE:I
+    PROTOCOL_DNS_SD:I
+    discoverServices(Ljava/lang/String;ILandroid/net/nsd/NsdManager$DiscoveryListener;)V
+    resolveService(Landroid/net/nsd/NsdServiceInfo;Landroid/net/nsd/NsdManager$ResolveListener;)V
+    stopServiceDiscovery(Landroid/net/nsd/NsdManager$DiscoveryListener;)V
+android.net.nsd.NsdManager$DiscoveryListener
+    onDiscoveryStarted(Ljava/lang/String;)V
+    onDiscoveryStopped(Ljava/lang/String;)V
+    onServiceFound(Landroid/net/nsd/NsdServiceInfo;)V
+    onServiceLost(Landroid/net/nsd/NsdServiceInfo;)V
+    onStartDiscoveryFailed(Ljava/lang/String;I)V
+    onStopDiscoveryFailed(Ljava/lang/String;I)V
+android.net.nsd.NsdManager$ResolveListener
+    onResolveFailed(Landroid/net/nsd/NsdServiceInfo;I)V
+    onServiceResolved(Landroid/net/nsd/NsdServiceInfo;)V
+android.net.nsd.NsdServiceInfo
+    getAttributes()Ljava/util/Map;
+    getHost()Ljava/net/InetAddress;
+    getHostAddresses()Ljava/util/List;
+    getPort()I
+    getServiceName()Ljava/lang/String;
+    getServiceType()Ljava/lang/String;
+    setHost(Ljava/net/InetAddress;)V
+    setHostAddresses(Ljava/util/List;)V
+    setPort(I)V
+    setServiceName(Ljava/lang/String;)V
+    setServiceType(Ljava/lang/String;)V
+android.net.wifi.WifiInfo
+    getFrequency()I
+    getLinkSpeed()I
+    getRssi()I
+android.net.wifi.WifiManager
+    WIFI_MODE_FULL_HIGH_PERF:I
+    WIFI_MODE_FULL_LOW_LATENCY:I
+    createWifiLock(ILjava/lang/String;)Landroid/net/wifi/WifiManager$WifiLock;
+    getConnectionInfo()Landroid/net/wifi/WifiInfo;
+android.net.wifi.WifiManager$WifiLock
+    acquire()V
+    isHeld()Z
+    release()V
+    setReferenceCounted(Z)V
+android.os.BaseBundle
+android.os.BatteryManager
+    BATTERY_PROPERTY_CAPACITY:I
+    getIntProperty(I)I
+    isCharging()Z
+android.os.Build
+    BOARD:Ljava/lang/String;
+    DEVICE:Ljava/lang/String;
+    DISPLAY:Ljava/lang/String;
+    HARDWARE:Ljava/lang/String;
+    MANUFACTURER:Ljava/lang/String;
+    MODEL:Ljava/lang/String;
+    SOC_MANUFACTURER:Ljava/lang/String;
+    SOC_MODEL:Ljava/lang/String;
+    SUPPORTED_ABIS:[Ljava/lang/String;
+    UNKNOWN:Ljava/lang/String;
+android.os.Build$VERSION
+    RELEASE:Ljava/lang/String;
+    SDK_INT:I
+    SECURITY_PATCH:Ljava/lang/String;
+android.os.Build$VERSION_CODES
+    BASE:I
+    M:I
+    N:I
+    O:I
+    P:I
+    Q:I
+    R:I
+    S:I
+    TIRAMISU:I
+android.os.Bundle
+    getStringArrayList(Ljava/lang/String;)Ljava/util/ArrayList;
+android.os.Debug
+    dumpHprofData(Ljava/lang/String;)V
+    getMemoryInfo(Landroid/os/Debug$MemoryInfo;)V
+    getNativeHeapAllocatedSize()J
+    getNativeHeapSize()J
+android.os.Debug$MemoryInfo
+    <init>()V
+    getMemoryStat(Ljava/lang/String;)Ljava/lang/String;
+    getTotalPss()I
+android.os.Environment
+    DIRECTORY_DOCUMENTS:Ljava/lang/String;
+    MEDIA_MOUNTED:Ljava/lang/String;
+    getExternalStorageDirectory()Ljava/io/File;
+    getExternalStoragePublicDirectory(Ljava/lang/String;)Ljava/io/File;
+    isExternalStorageManager()Z
+android.os.FileObserver
+    <init>(Ljava/io/File;I)V
+    CLOSE_NOWRITE:I
+    CREATE:I
+    DELETE:I
+    OPEN:I
+    onEvent(ILjava/lang/String;)V
+    startWatching()V
+    stopWatching()V
+android.os.Handler
+    <init>(Landroid/os/Looper;)V
+    hasCallbacks(Ljava/lang/Runnable;)Z
+    post(Ljava/lang/Runnable;)Z
+    postAtTime(Ljava/lang/Runnable;J)Z
+    postDelayed(Ljava/lang/Runnable;J)Z
+    removeCallbacks(Ljava/lang/Runnable;)V
+    removeCallbacksAndMessages(Ljava/lang/Object;)V
+android.os.HandlerThread
+    <init>(Ljava/lang/String;)V
+    getLooper()Landroid/os/Looper;
+    quitSafely()Z
+android.os.IBinder
+android.os.Looper
+    getMainLooper()Landroid/os/Looper;
+    getQueue()Landroid/os/MessageQueue;
+    getThread()Ljava/lang/Thread;
+    myLooper()Landroid/os/Looper;
+android.os.Message
+    getCallback()Ljava/lang/Runnable;
+    getWhen()J
+android.os.MessageQueue
+android.os.Parcelable
+android.os.PowerManager
+    PARTIAL_WAKE_LOCK:I
+    THERMAL_STATUS_LIGHT:I
+    THERMAL_STATUS_MODERATE:I
+    THERMAL_STATUS_NONE:I
+    getCurrentThermalStatus()I
+    getThermalHeadroom(I)F
+    isPowerSaveMode()Z
+    newWakeLock(ILjava/lang/String;)Landroid/os/PowerManager$WakeLock;
+android.os.PowerManager$WakeLock
+    acquire(J)V
+    isHeld()Z
+    release()V
+    setReferenceCounted(Z)V
+android.os.Process
+    THREAD_PRIORITY_BACKGROUND:I
+    THREAD_PRIORITY_LOWEST:I
+    getStartElapsedRealtime()J
+    getThreadPriority(I)I
+    myPid()I
+    myTid()I
+    myUid()I
+    setThreadPriority(I)V
+android.os.StatFs
+    <init>(Ljava/lang/String;)V
+    getAvailableBytes()J
+    getTotalBytes()J
+android.os.StrictMode
+android.os.StrictMode$ThreadPolicy
+android.os.StrictMode$ThreadPolicy$Builder
+android.os.SystemClock
+    elapsedRealtime()J
+    uptimeMillis()J
+android.provider.OpenableColumns
+    DISPLAY_NAME:Ljava/lang/String;
+    SIZE:Ljava/lang/String;
+android.provider.Settings
+    ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION:Ljava/lang/String;
+android.provider.Settings$Global
+    ANIMATOR_DURATION_SCALE:Ljava/lang/String;
+    getFloat(Landroid/content/ContentResolver;Ljava/lang/String;F)F
+android.provider.Settings$NameValueTable
+    NAME:Ljava/lang/String;
+    VALUE:Ljava/lang/String;
+android.security.keystore.KeyGenParameterSpec
+android.security.keystore.KeyGenParameterSpec$Builder
+    <init>(Ljava/lang/String;I)V
+    build()Landroid/security/keystore/KeyGenParameterSpec;
+    setBlockModes([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;
+    setEncryptionPaddings([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;
+    setKeySize(I)Landroid/security/keystore/KeyGenParameterSpec$Builder;
+android.security.keystore.KeyProperties
+    BLOCK_MODE_GCM:Ljava/lang/String;
+    ENCRYPTION_PADDING_NONE:Ljava/lang/String;
+    KEY_ALGORITHM_AES:Ljava/lang/String;
+    PURPOSE_DECRYPT:I
+    PURPOSE_ENCRYPT:I
+android.speech.RecognitionListener
+    onBeginningOfSpeech()V
+    onBufferReceived([B)V
+    onEndOfSpeech()V
+    onError(I)V
+    onEvent(ILandroid/os/Bundle;)V
+    onPartialResults(Landroid/os/Bundle;)V
+    onReadyForSpeech(Landroid/os/Bundle;)V
+    onResults(Landroid/os/Bundle;)V
+    onRmsChanged(F)V
+android.speech.RecognitionService
+    SERVICE_INTERFACE:Ljava/lang/String;
+android.speech.RecognizerIntent
+    ACTION_RECOGNIZE_SPEECH:Ljava/lang/String;
+    EXTRA_BIASING_STRINGS:Ljava/lang/String;
+    EXTRA_CALLING_PACKAGE:Ljava/lang/String;
+    EXTRA_LANGUAGE:Ljava/lang/String;
+    EXTRA_LANGUAGE_MODEL:Ljava/lang/String;
+    EXTRA_MASK_OFFENSIVE_WORDS:Ljava/lang/String;
+    EXTRA_MAX_RESULTS:Ljava/lang/String;
+    EXTRA_PARTIAL_RESULTS:Ljava/lang/String;
+    EXTRA_PREFER_OFFLINE:Ljava/lang/String;
+    LANGUAGE_MODEL_FREE_FORM:Ljava/lang/String;
+android.speech.SpeechRecognizer
+    RESULTS_RECOGNITION:Ljava/lang/String;
+    cancel()V
+    createOnDeviceSpeechRecognizer(Landroid/content/Context;)Landroid/speech/SpeechRecognizer;
+    createSpeechRecognizer(Landroid/content/Context;Landroid/content/ComponentName;)Landroid/speech/SpeechRecognizer;
+    destroy()V
+    isOnDeviceRecognitionAvailable(Landroid/content/Context;)Z
+    setRecognitionListener(Landroid/speech/RecognitionListener;)V
+    startListening(Landroid/content/Intent;)V
+    stopListening()V
+    triggerModelDownload(Landroid/content/Intent;)V
+android.system.ErrnoException
+android.system.Os
+    chmod(Ljava/lang/String;I)V
+    symlink(Ljava/lang/String;Ljava/lang/String;)V
+android.text.Editable
+android.text.InputType
+    TYPE_CLASS_TEXT:I
+    TYPE_TEXT_VARIATION_EMAIL_ADDRESS:I
+    TYPE_TEXT_VARIATION_PASSWORD:I
+    TYPE_TEXT_VARIATION_VISIBLE_PASSWORD:I
+android.text.Layout
+    draw(Landroid/graphics/Canvas;)V
+    getHeight()I
+    getLineBaseline(I)I
+    getLineBottom(I)I
+    getLineForOffset(I)I
+    getLineRight(I)F
+    getLineTop(I)I
+    getLineWidth(I)F
+    getPrimaryHorizontal(I)F
+android.text.Layout$Alignment
+    ALIGN_CENTER:Landroid/text/Layout$Alignment;
+    ALIGN_NORMAL:Landroid/text/Layout$Alignment;
+    ALIGN_OPPOSITE:Landroid/text/Layout$Alignment;
+android.text.SpannableString
+    <init>(Ljava/lang/CharSequence;)V
+    charAt(I)C
+    getSpanEnd(Ljava/lang/Object;)I
+    getSpanFlags(Ljava/lang/Object;)I
+    getSpanStart(Ljava/lang/Object;)I
+    getSpans(IILjava/lang/Class;)[Ljava/lang/Object;
+    length()I
+    nextSpanTransition(IILjava/lang/Class;)I
+    setSpan(Ljava/lang/Object;III)V
+    subSequence(II)Ljava/lang/CharSequence;
+    toString()Ljava/lang/String;
+android.text.SpannableStringBuilder
+    <init>()V
+    <init>(Ljava/lang/CharSequence;)V
+    append(C)Landroid/text/SpannableStringBuilder;
+    append(Ljava/lang/CharSequence;)Landroid/text/SpannableStringBuilder;
+    append(Ljava/lang/CharSequence;II)Landroid/text/SpannableStringBuilder;
+    append(Ljava/lang/CharSequence;Ljava/lang/Object;I)Landroid/text/SpannableStringBuilder;
+    charAt(I)C
+    getSpanEnd(Ljava/lang/Object;)I
+    getSpanFlags(Ljava/lang/Object;)I
+    getSpanStart(Ljava/lang/Object;)I
+    getSpans(IILjava/lang/Class;)[Ljava/lang/Object;
+    length()I
+    nextSpanTransition(IILjava/lang/Class;)I
+    setSpan(Ljava/lang/Object;III)V
+    subSequence(II)Ljava/lang/CharSequence;
+    toString()Ljava/lang/String;
+android.text.Spanned
+    getSpanEnd(Ljava/lang/Object;)I
+    getSpanFlags(Ljava/lang/Object;)I
+    getSpanStart(Ljava/lang/Object;)I
+    getSpans(IILjava/lang/Class;)[Ljava/lang/Object;
+    nextSpanTransition(IILjava/lang/Class;)I
+android.text.StaticLayout
+    getLineCount()I
+    getLineTop(I)I
+android.text.StaticLayout$Builder
+    build()Landroid/text/StaticLayout;
+    obtain(Ljava/lang/CharSequence;IILandroid/text/TextPaint;I)Landroid/text/StaticLayout$Builder;
+    setAlignment(Landroid/text/Layout$Alignment;)Landroid/text/StaticLayout$Builder;
+    setEllipsize(Landroid/text/TextUtils$TruncateAt;)Landroid/text/StaticLayout$Builder;
+    setIncludePad(Z)Landroid/text/StaticLayout$Builder;
+    setLineSpacing(FF)Landroid/text/StaticLayout$Builder;
+    setMaxLines(I)Landroid/text/StaticLayout$Builder;
+android.text.TextPaint
+    <init>(I)V
+    <init>(Landroid/graphics/Paint;)V
+android.text.TextUtils
+    ellipsize(Ljava/lang/CharSequence;Landroid/text/TextPaint;FLandroid/text/TextUtils$TruncateAt;)Ljava/lang/CharSequence;
+android.text.TextUtils$TruncateAt
+    END:Landroid/text/TextUtils$TruncateAt;
+    MARQUEE:Landroid/text/TextUtils$TruncateAt;
+    MIDDLE:Landroid/text/TextUtils$TruncateAt;
+    START:Landroid/text/TextUtils$TruncateAt;
+android.text.TextWatcher
+    afterTextChanged(Landroid/text/Editable;)V
+    beforeTextChanged(Ljava/lang/CharSequence;III)V
+    onTextChanged(Ljava/lang/CharSequence;III)V
+android.text.format.DateFormat
+    getTimeFormat(Landroid/content/Context;)Ljava/text/DateFormat;
+android.text.style.CharacterStyle
+android.text.style.ForegroundColorSpan
+    <init>(I)V
+    getForegroundColor()I
+android.util.AndroidException
+android.util.Base64
+    CRLF:I
+    DEFAULT:I
+    decode(Ljava/lang/String;I)[B
+android.util.DisplayMetrics
+    density:F
+    densityDpi:I
+    heightPixels:I
+    widthPixels:I
+android.util.Log
+    DEBUG:I
+    ERROR:I
+    INFO:I
+    WARN:I
+    d(Ljava/lang/String;Ljava/lang/String;)I
+    i(Ljava/lang/String;Ljava/lang/String;)I
+    isLoggable(Ljava/lang/String;I)Z
+    w(Ljava/lang/String;Ljava/lang/String;)I
+    w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+android.util.LruCache
+    <init>(I)V
+    evictAll()V
+    get(Ljava/lang/Object;)Ljava/lang/Object;
+    put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    resize(I)V
+    size()I
+    sizeOf(Ljava/lang/Object;Ljava/lang/Object;)I
+    snapshot()Ljava/util/Map;
+android.util.TypedValue
+    COMPLEX_UNIT_DIP:I
+    COMPLEX_UNIT_PX:I
+    COMPLEX_UNIT_SP:I
+    applyDimension(IFLandroid/util/DisplayMetrics;)F
+android.view.Choreographer
+    getInstance()Landroid/view/Choreographer;
+    postFrameCallback(Landroid/view/Choreographer$FrameCallback;)V
+    removeFrameCallback(Landroid/view/Choreographer$FrameCallback;)V
+android.view.Choreographer$FrameCallback
+    doFrame(J)V
+android.view.ContextThemeWrapper
+    <init>()V
+    getAssets()Landroid/content/res/AssetManager;
+    getResources()Landroid/content/res/Resources;
+    getSystemService(Ljava/lang/String;)Ljava/lang/Object;
+android.view.Display
+    DEFAULT_DISPLAY:I
+    FLAG_PRESENTATION:I
+    FLAG_SECURE:I
+    INVALID_DISPLAY:I
+    STATE_DOZE:I
+    STATE_DOZE_SUSPEND:I
+    STATE_OFF:I
+    STATE_ON:I
+    STATE_ON_SUSPEND:I
+    STATE_VR:I
+    getDisplayId()I
+    getMode()Landroid/view/Display$Mode;
+    getName()Ljava/lang/String;
+    getRealSize(Landroid/graphics/Point;)V
+    getRefreshRate()F
+    getState()I
+    getSupportedModes()[Landroid/view/Display$Mode;
+    isValid()Z
+android.view.Display$Mode
+    getModeId()I
+    getPhysicalHeight()I
+    getPhysicalWidth()I
+    getRefreshRate()F
+android.view.GestureDetector
+    <init>(Landroid/content/Context;Landroid/view/GestureDetector$OnGestureListener;)V
+    onTouchEvent(Landroid/view/MotionEvent;)Z
+android.view.GestureDetector$OnDoubleTapListener
+    onDoubleTap(Landroid/view/MotionEvent;)Z
+    onSingleTapConfirmed(Landroid/view/MotionEvent;)Z
+android.view.GestureDetector$OnGestureListener
+    onScroll(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z
+android.view.GestureDetector$SimpleOnGestureListener
+    <init>()V
+    onDoubleTap(Landroid/view/MotionEvent;)Z
+    onScroll(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z
+    onSingleTapConfirmed(Landroid/view/MotionEvent;)Z
+android.view.Gravity
+    BOTTOM:I
+    CENTER:I
+    CENTER_HORIZONTAL:I
+    CENTER_VERTICAL:I
+    END:I
+    FILL:I
+    LEFT:I
+    RIGHT:I
+    START:I
+    TOP:I
+android.view.HapticFeedbackConstants
+    CONFIRM:I
+    LONG_PRESS:I
+android.view.InputDevice
+    SOURCE_DPAD:I
+    SOURCE_GAMEPAD:I
+    SOURCE_JOYSTICK:I
+    SOURCE_KEYBOARD:I
+    getId()I
+    getName()Ljava/lang/String;
+    getProductId()I
+    getSources()I
+    getVendorId()I
+android.view.InputEvent
+    getDevice()Landroid/view/InputDevice;
+android.view.KeyEvent
+    <init>(JJIIIIIIII)V
+    ACTION_DOWN:I
+    ACTION_UP:I
+    FLAG_CANCELED:I
+    KEYCODE_0:I
+    KEYCODE_9:I
+    KEYCODE_BACK:I
+    KEYCODE_BUTTON_16:I
+    KEYCODE_BUTTON_1:I
+    KEYCODE_BUTTON_A:I
+    KEYCODE_BUTTON_B:I
+    KEYCODE_BUTTON_L1:I
+    KEYCODE_BUTTON_L2:I
+    KEYCODE_BUTTON_MODE:I
+    KEYCODE_BUTTON_R1:I
+    KEYCODE_BUTTON_R2:I
+    KEYCODE_BUTTON_SELECT:I
+    KEYCODE_BUTTON_START:I
+    KEYCODE_BUTTON_THUMBL:I
+    KEYCODE_BUTTON_THUMBR:I
+    KEYCODE_BUTTON_X:I
+    KEYCODE_BUTTON_Y:I
+    KEYCODE_DPAD_CENTER:I
+    KEYCODE_DPAD_DOWN:I
+    KEYCODE_DPAD_LEFT:I
+    KEYCODE_DPAD_RIGHT:I
+    KEYCODE_DPAD_UP:I
+    KEYCODE_ESCAPE:I
+    KEYCODE_F1:I
+    KEYCODE_MEDIA_RECORD:I
+    getAction()I
+    getEventTime()J
+    getKeyCode()I
+    getRepeatCount()I
+    getSource()I
+    isCanceled()Z
+    isGamepadButton(I)Z
+    setSource(I)V
+android.view.MotionEvent
+    ACTION_CANCEL:I
+    ACTION_DOWN:I
+    ACTION_MOVE:I
+    ACTION_POINTER_DOWN:I
+    ACTION_POINTER_UP:I
+    ACTION_UP:I
+    AXIS_BRAKE:I
+    AXIS_GAS:I
+    AXIS_HAT_X:I
+    AXIS_HAT_Y:I
+    AXIS_LTRIGGER:I
+    AXIS_RTRIGGER:I
+    AXIS_RX:I
+    AXIS_RY:I
+    AXIS_RZ:I
+    AXIS_X:I
+    AXIS_Y:I
+    AXIS_Z:I
+    FLAG_CANCELED:I
+    findPointerIndex(I)I
+    getAction()I
+    getActionIndex()I
+    getActionMasked()I
+    getAxisValue(I)F
+    getDownTime()J
+    getEventTime()J
+    getPointerCount()I
+    getPointerId(I)I
+    getRawX()F
+    getRawY()F
+    getSource()I
+    getX()F
+    getX(I)F
+    getY()F
+    getY(I)F
+    obtain(JJIFFI)Landroid/view/MotionEvent;
+    obtain(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;
+    offsetLocation(FF)V
+    recycle()V
+    setAction(I)V
+    setSource(I)V
+    transform(Landroid/graphics/Matrix;)V
+android.view.ScaleGestureDetector
+    <init>(Landroid/content/Context;Landroid/view/ScaleGestureDetector$OnScaleGestureListener;)V
+    getScaleFactor()F
+    onTouchEvent(Landroid/view/MotionEvent;)Z
+android.view.ScaleGestureDetector$OnScaleGestureListener
+    onScale(Landroid/view/ScaleGestureDetector;)Z
+android.view.ScaleGestureDetector$SimpleOnScaleGestureListener
+    <init>()V
+    onScale(Landroid/view/ScaleGestureDetector;)Z
+android.view.Surface
+    FRAME_RATE_COMPATIBILITY_DEFAULT:I
+    FRAME_RATE_COMPATIBILITY_FIXED_SOURCE:I
+    isValid()Z
+    setFrameRate(FI)V
+android.view.SurfaceHolder
+    addCallback(Landroid/view/SurfaceHolder$Callback;)V
+    getSurface()Landroid/view/Surface;
+android.view.SurfaceHolder$Callback
+    surfaceChanged(Landroid/view/SurfaceHolder;III)V
+    surfaceCreated(Landroid/view/SurfaceHolder;)V
+    surfaceDestroyed(Landroid/view/SurfaceHolder;)V
+android.view.SurfaceView
+    <init>(Landroid/content/Context;)V
+    dispatchDraw(Landroid/graphics/Canvas;)V
+    draw(Landroid/graphics/Canvas;)V
+    getHolder()Landroid/view/SurfaceHolder;
+    getImportantForAccessibility()I
+    onAttachedToWindow()V
+    onDetachedFromWindow()V
+    onMeasure(II)V
+    onWindowVisibilityChanged(I)V
+    setAlpha(F)V
+    setClipBounds(Landroid/graphics/Rect;)V
+    setVisibility(I)V
+android.view.View
+    <init>(Landroid/content/Context;)V
+    FOCUSABLE:I
+    GONE:I
+    IMPORTANT_FOR_ACCESSIBILITY_NO:I
+    IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS:I
+    INVISIBLE:I
+    LAYER_TYPE_HARDWARE:I
+    LAYER_TYPE_NONE:I
+    VISIBLE:I
+    addOnLayoutChangeListener(Landroid/view/View$OnLayoutChangeListener;)V
+    animate()Landroid/view/ViewPropertyAnimator;
+    bringToFront()V
+    clearFocus()V
+    dispatchDraw(Landroid/graphics/Canvas;)V
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+    draw(Landroid/graphics/Canvas;)V
+    getAlpha()F
+    getBackground()Landroid/graphics/drawable/Drawable;
+    getBottom()I
+    getClipBounds()Landroid/graphics/Rect;
+    getClipToOutline()Z
+    getContentDescription()Ljava/lang/CharSequence;
+    getContext()Landroid/content/Context;
+    getDefaultSize(II)I
+    getDisplay()Landroid/view/Display;
+    getDrawingRect(Landroid/graphics/Rect;)V
+    getDrawingTime()J
+    getFocusable()I
+    getGlobalVisibleRect(Landroid/graphics/Rect;)Z
+    getHeight()I
+    getImportantForAccessibility()I
+    getImportantForAutofill()I
+    getLayerType()I
+    getLayoutParams()Landroid/view/ViewGroup$LayoutParams;
+    getLeft()I
+    getLocationInWindow([I)V
+    getLocationOnScreen([I)V
+    getMeasuredHeight()I
+    getMeasuredWidth()I
+    getMinimumHeight()I
+    getOutlineProvider()Landroid/view/ViewOutlineProvider;
+    getPaddingBottom()I
+    getPaddingLeft()I
+    getPaddingRight()I
+    getParent()Landroid/view/ViewParent;
+    getPivotX()F
+    getPivotY()F
+    getResources()Landroid/content/res/Resources;
+    getRight()I
+    getRootView()Landroid/view/View;
+    getRotation()F
+    getScaleX()F
+    getScaleY()F
+    getScrollX()I
+    getScrollY()I
+    getSuggestedMinimumWidth()I
+    getTop()I
+    getTranslationX()F
+    getTranslationY()F
+    getTranslationZ()F
+    getVisibility()I
+    getWidth()I
+    getWindowToken()Landroid/os/IBinder;
+    getWindowVisibility()I
+    hasFocus()Z
+    invalidate()V
+    invalidateOutline()V
+    isAttachedToWindow()Z
+    isClickable()Z
+    isEnabled()Z
+    isFocusable()Z
+    isFocusableInTouchMode()Z
+    isImportantForAccessibility()Z
+    isImportantForAutofill()Z
+    isLayoutRequested()Z
+    isShown()Z
+    layout(IIII)V
+    measure(II)V
+    onAttachedToWindow()V
+    onDetachedFromWindow()V
+    onDraw(Landroid/graphics/Canvas;)V
+    onLayout(ZIIII)V
+    onMeasure(II)V
+    onSizeChanged(IIII)V
+    onTouchEvent(Landroid/view/MotionEvent;)Z
+    onVisibilityAggregated(Z)V
+    onVisibilityChanged(Landroid/view/View;I)V
+    onWindowVisibilityChanged(I)V
+    performClick()Z
+    performHapticFeedback(I)Z
+    post(Ljava/lang/Runnable;)Z
+    postDelayed(Ljava/lang/Runnable;J)Z
+    postInvalidate()V
+    postInvalidateDelayed(J)V
+    postInvalidateOnAnimation()V
+    postOnAnimation(Ljava/lang/Runnable;)V
+    removeCallbacks(Ljava/lang/Runnable;)Z
+    requestFocus()Z
+    requestLayout()V
+    requestRectangleOnScreen(Landroid/graphics/Rect;Z)Z
+    resolveSize(II)I
+    setAlpha(F)V
+    setBackground(Landroid/graphics/drawable/Drawable;)V
+    setBackgroundColor(I)V
+    setBottom(I)V
+    setClickable(Z)V
+    setClipBounds(Landroid/graphics/Rect;)V
+    setClipToOutline(Z)V
+    setContentDescription(Ljava/lang/CharSequence;)V
+    setEnabled(Z)V
+    setFocusable(I)V
+    setFocusable(Z)V
+    setFocusableInTouchMode(Z)V
+    setImportantForAccessibility(I)V
+    setImportantForAutofill(I)V
+    setLayerType(ILandroid/graphics/Paint;)V
+    setLayoutParams(Landroid/view/ViewGroup$LayoutParams;)V
+    setLeft(I)V
+    setMeasuredDimension(II)V
+    setMinimumHeight(I)V
+    setOnClickListener(Landroid/view/View$OnClickListener;)V
+    setOnScrollChangeListener(Landroid/view/View$OnScrollChangeListener;)V
+    setOnTouchListener(Landroid/view/View$OnTouchListener;)V
+    setOutlineProvider(Landroid/view/ViewOutlineProvider;)V
+    setPadding(IIII)V
+    setPivotX(F)V
+    setPivotY(F)V
+    setRight(I)V
+    setRotation(F)V
+    setScaleX(F)V
+    setScaleY(F)V
+    setScrollX(I)V
+    setScrollY(I)V
+    setTop(I)V
+    setTranslationX(F)V
+    setTranslationY(F)V
+    setTranslationZ(F)V
+    setVisibility(I)V
+    setWillNotDraw(Z)V
+android.view.View$MeasureSpec
+    EXACTLY:I
+    UNSPECIFIED:I
+    getSize(I)I
+    makeMeasureSpec(II)I
+android.view.View$OnClickListener
+    onClick(Landroid/view/View;)V
+android.view.View$OnLayoutChangeListener
+    onLayoutChange(Landroid/view/View;IIIIIIII)V
+android.view.View$OnScrollChangeListener
+    onScrollChange(Landroid/view/View;IIII)V
+android.view.View$OnTouchListener
+    onTouch(Landroid/view/View;Landroid/view/MotionEvent;)Z
+android.view.ViewConfiguration
+    get(Landroid/content/Context;)Landroid/view/ViewConfiguration;
+    getScaledTouchSlop()I
+android.view.ViewGroup
+    <init>(Landroid/content/Context;)V
+    addView(Landroid/view/View;)V
+    addView(Landroid/view/View;I)V
+    addView(Landroid/view/View;ILandroid/view/ViewGroup$LayoutParams;)V
+    addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    clearFocus()V
+    dispatchDraw(Landroid/graphics/Canvas;)V
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+    drawChild(Landroid/graphics/Canvas;Landroid/view/View;J)Z
+    getChildAt(I)Landroid/view/View;
+    getChildCount()I
+    getClipChildren()Z
+    hasFocus()Z
+    indexOfChild(Landroid/view/View;)I
+    layout(IIII)V
+    offsetDescendantRectToMyCoords(Landroid/view/View;Landroid/graphics/Rect;)V
+    onAttachedToWindow()V
+    onDetachedFromWindow()V
+    onInterceptTouchEvent(Landroid/view/MotionEvent;)Z
+    onLayout(ZIIII)V
+    removeAllViews()V
+    removeView(Landroid/view/View;)V
+    requestDisallowInterceptTouchEvent(Z)V
+    setClipChildren(Z)V
+android.view.ViewGroup$LayoutParams
+    <init>(II)V
+    MATCH_PARENT:I
+    WRAP_CONTENT:I
+    height:I
+    width:I
+android.view.ViewGroup$MarginLayoutParams
+    <init>(II)V
+    bottomMargin:I
+    leftMargin:I
+    rightMargin:I
+    setMargins(IIII)V
+    topMargin:I
+android.view.ViewOutlineProvider
+    <init>()V
+    BACKGROUND:Landroid/view/ViewOutlineProvider;
+    getOutline(Landroid/view/View;Landroid/graphics/Outline;)V
+android.view.ViewParent
+    requestDisallowInterceptTouchEvent(Z)V
+android.view.ViewPropertyAnimator
+    alpha(F)Landroid/view/ViewPropertyAnimator;
+    cancel()V
+    getDuration()J
+    getInterpolator()Landroid/animation/TimeInterpolator;
+    setDuration(J)Landroid/view/ViewPropertyAnimator;
+    setInterpolator(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;
+    setListener(Landroid/animation/Animator$AnimatorListener;)Landroid/view/ViewPropertyAnimator;
+    setUpdateListener(Landroid/animation/ValueAnimator$AnimatorUpdateListener;)Landroid/view/ViewPropertyAnimator;
+    start()V
+    translationX(F)Landroid/view/ViewPropertyAnimator;
+    translationY(F)Landroid/view/ViewPropertyAnimator;
+    withEndAction(Ljava/lang/Runnable;)Landroid/view/ViewPropertyAnimator;
+    withLayer()Landroid/view/ViewPropertyAnimator;
+android.view.ViewTreeObserver
+android.view.ViewTreeObserver$OnGlobalLayoutListener
+android.view.ViewTreeObserver$OnTouchModeChangeListener
+android.view.Window
+    addFlags(I)V
+    clearFlags(I)V
+    getAttributes()Landroid/view/WindowManager$LayoutParams;
+    getCurrentFocus()Landroid/view/View;
+    getDecorView()Landroid/view/View;
+    getInsetsController()Landroid/view/WindowInsetsController;
+    setAttributes(Landroid/view/WindowManager$LayoutParams;)V
+    setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V
+    setDecorFitsSystemWindows(Z)V
+    setDimAmount(F)V
+    setFlags(II)V
+    setLayout(II)V
+android.view.Window$Callback
+    dispatchGenericMotionEvent(Landroid/view/MotionEvent;)Z
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+android.view.WindowInsets
+android.view.WindowInsets$Type
+    systemBars()I
+android.view.WindowInsetsController
+    BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE:I
+    getSystemBarsBehavior()I
+    hide(I)V
+    setSystemBarsBehavior(I)V
+android.view.WindowManager
+    getCurrentWindowMetrics()Landroid/view/WindowMetrics;
+    getDefaultDisplay()Landroid/view/Display;
+android.view.WindowManager$LayoutParams
+    FLAG_DIM_BEHIND:I
+    FLAG_KEEP_SCREEN_ON:I
+    FLAG_LAYOUT_NO_LIMITS:I
+    FLAG_NOT_FOCUSABLE:I
+    FLAG_NOT_TOUCHABLE:I
+    FLAG_NOT_TOUCH_MODAL:I
+    FLAG_SECURE:I
+    LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES:I
+    TYPE_APPLICATION_OVERLAY:I
+    flags:I
+    getTitle()Ljava/lang/CharSequence;
+    gravity:I
+    layoutInDisplayCutoutMode:I
+    preferredDisplayModeId:I
+    setTitle(Ljava/lang/CharSequence;)V
+    windowAnimations:I
+    x:I
+    y:I
+android.view.WindowMetrics
+    getBounds()Landroid/graphics/Rect;
+android.view.accessibility.AccessibilityManager
+android.view.animation.BaseInterpolator
+    <init>()V
+android.view.animation.DecelerateInterpolator
+    getInterpolation(F)F
+android.view.animation.Interpolator
+android.view.animation.LinearInterpolator
+    <init>()V
+    getInterpolation(F)F
+android.view.animation.PathInterpolator
+    <init>(FFFF)V
+    getInterpolation(F)F
+android.view.inputmethod.EditorInfo
+    IME_ACTION_DONE:I
+    IME_ACTION_NEXT:I
+    IME_FLAG_NO_EXTRACT_UI:I
+    IME_FLAG_NO_FULLSCREEN:I
+    IME_FLAG_NO_PERSONALIZED_LEARNING:I
+android.view.inputmethod.InputMethodManager
+    RESULT_HIDDEN:I
+    RESULT_SHOWN:I
+    RESULT_UNCHANGED_HIDDEN:I
+    RESULT_UNCHANGED_SHOWN:I
+    SHOW_IMPLICIT:I
+    hideSoftInputFromWindow(Landroid/os/IBinder;I)Z
+    showSoftInput(Landroid/view/View;I)Z
+android.widget.AbsListView
+    <init>(Landroid/content/Context;)V
+    TRANSCRIPT_MODE_NORMAL:I
+    afterTextChanged(Landroid/text/Editable;)V
+    beforeTextChanged(Ljava/lang/CharSequence;III)V
+    dispatchDraw(Landroid/graphics/Canvas;)V
+    draw(Landroid/graphics/Canvas;)V
+    getSelector()Landroid/graphics/drawable/Drawable;
+    getTranscriptMode()I
+    isStackFromBottom()Z
+    onAttachedToWindow()V
+    onDetachedFromWindow()V
+    onInterceptTouchEvent(Landroid/view/MotionEvent;)Z
+    onLayout(ZIIII)V
+    onMeasure(II)V
+    onSizeChanged(IIII)V
+    onTextChanged(Ljava/lang/CharSequence;III)V
+    onTouchEvent(Landroid/view/MotionEvent;)Z
+    requestDisallowInterceptTouchEvent(Z)V
+    requestLayout()V
+    setOnScrollListener(Landroid/widget/AbsListView$OnScrollListener;)V
+    setSelector(I)V
+    setSelector(Landroid/graphics/drawable/Drawable;)V
+    setStackFromBottom(Z)V
+    setTranscriptMode(I)V
+android.widget.AbsListView$LayoutParams
+    <init>(II)V
+android.widget.AbsListView$OnScrollListener
+    onScroll(Landroid/widget/AbsListView;III)V
+    onScrollStateChanged(Landroid/widget/AbsListView;I)V
+android.widget.Adapter
+    getCount()I
+    getItem(I)Ljava/lang/Object;
+    getItemId(I)J
+    getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;
+android.widget.AdapterView
+    <init>(Landroid/content/Context;)V
+    addView(Landroid/view/View;)V
+    addView(Landroid/view/View;I)V
+    addView(Landroid/view/View;ILandroid/view/ViewGroup$LayoutParams;)V
+    addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    getFirstVisiblePosition()I
+    getLastVisiblePosition()I
+    getOnItemClickListener()Landroid/widget/AdapterView$OnItemClickListener;
+    onDetachedFromWindow()V
+    onLayout(ZIIII)V
+    removeAllViews()V
+    removeView(Landroid/view/View;)V
+    setFocusable(I)V
+    setFocusableInTouchMode(Z)V
+    setOnClickListener(Landroid/view/View$OnClickListener;)V
+    setOnItemClickListener(Landroid/widget/AdapterView$OnItemClickListener;)V
+android.widget.AdapterView$OnItemClickListener
+    onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V
+android.widget.BaseAdapter
+    <init>()V
+    notifyDataSetChanged()V
+android.widget.Button
+    <init>(Landroid/content/Context;)V
+android.widget.EditText
+    <init>(Landroid/content/Context;)V
+    getText()Landroid/text/Editable;
+    setSelection(I)V
+android.widget.Filter
+android.widget.Filter$FilterListener
+android.widget.FrameLayout
+    <init>(Landroid/content/Context;)V
+    onLayout(ZIIII)V
+    onMeasure(II)V
+android.widget.FrameLayout$LayoutParams
+    <init>(II)V
+    <init>(III)V
+    gravity:I
+android.widget.ImageView
+    <init>(Landroid/content/Context;)V
+    getScaleType()Landroid/widget/ImageView$ScaleType;
+    onAttachedToWindow()V
+    onDetachedFromWindow()V
+    onDraw(Landroid/graphics/Canvas;)V
+    onMeasure(II)V
+    onVisibilityAggregated(Z)V
+    setImageBitmap(Landroid/graphics/Bitmap;)V
+    setScaleType(Landroid/widget/ImageView$ScaleType;)V
+    setVisibility(I)V
+android.widget.ImageView$ScaleType
+    CENTER:Landroid/widget/ImageView$ScaleType;
+    CENTER_CROP:Landroid/widget/ImageView$ScaleType;
+    CENTER_INSIDE:Landroid/widget/ImageView$ScaleType;
+    FIT_CENTER:Landroid/widget/ImageView$ScaleType;
+    FIT_END:Landroid/widget/ImageView$ScaleType;
+    FIT_START:Landroid/widget/ImageView$ScaleType;
+    FIT_XY:Landroid/widget/ImageView$ScaleType;
+    MATRIX:Landroid/widget/ImageView$ScaleType;
+android.widget.LinearLayout
+    <init>(Landroid/content/Context;)V
+    HORIZONTAL:I
+    VERTICAL:I
+    getGravity()I
+    getOrientation()I
+    onDraw(Landroid/graphics/Canvas;)V
+    onLayout(ZIIII)V
+    onMeasure(II)V
+    setGravity(I)V
+    setOrientation(I)V
+android.widget.LinearLayout$LayoutParams
+    <init>(II)V
+    <init>(IIF)V
+    gravity:I
+    weight:F
+android.widget.ListAdapter
+android.widget.ListView
+    <init>(Landroid/content/Context;)V
+    dispatchDraw(Landroid/graphics/Canvas;)V
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    drawChild(Landroid/graphics/Canvas;Landroid/view/View;J)Z
+    getAdapter()Landroid/widget/ListAdapter;
+    getDivider()Landroid/graphics/drawable/Drawable;
+    onDetachedFromWindow()V
+    onMeasure(II)V
+    onSizeChanged(IIII)V
+    setAdapter(Landroid/widget/ListAdapter;)V
+    setDivider(Landroid/graphics/drawable/Drawable;)V
+    setSelection(I)V
+    smoothScrollToPosition(I)V
+android.widget.ScrollView
+    <init>(Landroid/content/Context;)V
+    addView(Landroid/view/View;)V
+    addView(Landroid/view/View;I)V
+    addView(Landroid/view/View;ILandroid/view/ViewGroup$LayoutParams;)V
+    addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    draw(Landroid/graphics/Canvas;)V
+    isFillViewport()Z
+    onDetachedFromWindow()V
+    onInterceptTouchEvent(Landroid/view/MotionEvent;)Z
+    onLayout(ZIIII)V
+    onMeasure(II)V
+    onSizeChanged(IIII)V
+    onTouchEvent(Landroid/view/MotionEvent;)Z
+    requestDisallowInterceptTouchEvent(Z)V
+    requestLayout()V
+    scrollTo(II)V
+    setFillViewport(Z)V
+    smoothScrollBy(II)V
+    smoothScrollTo(II)V
+android.widget.Space
+    draw(Landroid/graphics/Canvas;)V
+    onMeasure(II)V
+android.widget.TextView
+    <init>(Landroid/content/Context;)V
+    addTextChangedListener(Landroid/text/TextWatcher;)V
+    getCompoundDrawablePadding()I
+    getCompoundDrawables()[Landroid/graphics/drawable/Drawable;
+    getCurrentHintTextColor()I
+    getCurrentTextColor()I
+    getGravity()I
+    getHint()Ljava/lang/CharSequence;
+    getImeOptions()I
+    getIncludeFontPadding()Z
+    getInputType()I
+    getLayout()Landroid/text/Layout;
+    getLineCount()I
+    getLineHeight()I
+    getMaxLines()I
+    getOffsetForPosition(FF)I
+    getPaint()Landroid/text/TextPaint;
+    getSelectionEnd()I
+    getText()Ljava/lang/CharSequence;
+    getTextSize()F
+    getTotalPaddingLeft()I
+    getTotalPaddingRight()I
+    getTotalPaddingTop()I
+    getTypeface()Landroid/graphics/Typeface;
+    isAllCaps()Z
+    isCursorVisible()Z
+    isSingleLine()Z
+    onAttachedToWindow()V
+    onDraw(Landroid/graphics/Canvas;)V
+    onLayout(ZIIII)V
+    onMeasure(II)V
+    onTouchEvent(Landroid/view/MotionEvent;)Z
+    onVisibilityAggregated(Z)V
+    onVisibilityChanged(Landroid/view/View;I)V
+    setAllCaps(Z)V
+    setCompoundDrawablePadding(I)V
+    setCompoundDrawables(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V
+    setCompoundDrawablesRelativeWithIntrinsicBounds(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V
+    setCursorVisible(Z)V
+    setEnabled(Z)V
+    setGravity(I)V
+    setHint(I)V
+    setHint(Ljava/lang/CharSequence;)V
+    setHintTextColor(I)V
+    setHintTextColor(Landroid/content/res/ColorStateList;)V
+    setImeOptions(I)V
+    setIncludeFontPadding(Z)V
+    setInputType(I)V
+    setLineHeight(I)V
+    setLineSpacing(FF)V
+    setMaxLines(I)V
+    setOnEditorActionListener(Landroid/widget/TextView$OnEditorActionListener;)V
+    setPadding(IIII)V
+    setShadowLayer(FFFI)V
+    setSingleLine()V
+    setSingleLine(Z)V
+    setText(I)V
+    setText(Ljava/lang/CharSequence;)V
+    setTextColor(I)V
+    setTextColor(Landroid/content/res/ColorStateList;)V
+    setTextSize(F)V
+    setTextSize(IF)V
+    setTypeface(Landroid/graphics/Typeface;)V
+    setTypeface(Landroid/graphics/Typeface;I)V
+android.widget.TextView$OnEditorActionListener
+    onEditorAction(Landroid/widget/TextView;ILandroid/view/KeyEvent;)Z
+android.window.OnBackInvokedCallback
+    onBackInvoked()V
+android.window.OnBackInvokedDispatcher
+    PRIORITY_DEFAULT:I
+    registerOnBackInvokedCallback(ILandroid/window/OnBackInvokedCallback;)V
+# 279 classes, 1752 members

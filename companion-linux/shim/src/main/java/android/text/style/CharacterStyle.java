@@ -1,0 +1,9 @@
+package android.text.style;
+
+import android.text.TextPaint;
+
+public abstract class CharacterStyle {
+    public CharacterStyle() {}
+    public abstract void updateDrawState(TextPaint tp);
+    public CharacterStyle getUnderlying() { return this; }
+}

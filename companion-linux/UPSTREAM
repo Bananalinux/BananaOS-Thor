@@ -1,0 +1,4 @@
+# DS-Forever, pinned. fetch-upstream.sh checks this exact commit out into ./upstream (git-ignored, never edited).
+url=https://github.com/Jreese702/DS-Forever.git
+commit=2b52b0eaa9c63162b68a6b3b0b4e5b03b287dd01
+# 1.0.44 (versionCode 1547), committed 2026-11-30

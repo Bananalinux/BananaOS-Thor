@@ -56,6 +56,13 @@ class ReplayTest {
         Clock.advanceNanos(800_000_000); main.runDue()  // 1.33 s = 2.66 s of log: all of it
         assertEquals(5, lines())
         assertTrue(p.done)
+        // written as the game writes now: the current time in place of the recorded one, the rest as recorded
+        val first = target.readLines()[0]
+        assertTrue(first, first.endsWith("  [N][Lua] WCB1|1|1/1|{\"t\":\"state\",\"hp\":100}"))
+        val t = Replay.stampMs(first)!!
+        val c = java.util.Calendar.getInstance()
+        val now = ((c.get(java.util.Calendar.HOUR_OF_DAY) * 60L + c.get(java.util.Calendar.MINUTE)) * 60 + c.get(java.util.Calendar.SECOND)) * 1000
+        assertTrue("the stamp is current: $first", kotlin.math.abs(now - t) < 5000 || kotlin.math.abs(now - t) > 86_390_000)
     }
 
     @Test fun aLogPastMidnightKeepsItsPace() {

@@ -92,7 +92,7 @@ fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, in
     // no su on Linux (as in the fork): LogTail reads plainly, the pad comes from SDL (LinuxPad), taps and keys from LinuxSink
     com.jrees.wowcompanion.RootPolicy.allowed = false
     LauncherHooks.pkg = "dsf-companion-linux"
-    LauncherHooks.gameUp = { GameProcess.running() }
+    LauncherHooks.gameUp = if (replay.log != null) ({ true }) else ({ GameProcess.running() })   // a replay stands in for the game
     LauncherHooks.inFront = { true }
     LauncherHooks.flavorRoot = { gameDir?.let { File(it, "_forever_").takeIf { f -> f.isDirectory } ?: File(it, "_classic_beta_").takeIf { f -> f.isDirectory } } }
     LauncherHooks.quitApp = { _ -> onQuit("quit") }

@@ -47,7 +47,19 @@ object Replay {
         }
     }
 
-    /** writes [source]'s lines into [target] as time passes on the main looper (from now), [speed] times faster */
+    /** the line as the game would write it now: its stamp replaced by the current one (the companion reads stale lines as old) */
+    fun restamp(line: String, nowMs: Long = System.currentTimeMillis()): String {
+        val m = STAMP.find(line) ?: return line
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+        val stamp = String.format(Locale.ROOT, "%d/%d %02d:%02d:%02d.%03d", c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH),
+            c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), c.get(java.util.Calendar.SECOND), c.get(java.util.Calendar.MILLISECOND))
+        return stamp + line.substring(m.range.last + 1)
+    }
+
+    /**
+     * writes [source]'s lines into [target] as time passes on the main looper (from now), [speed] times faster, each stamped
+     * with the wall clock's time as it is written (as the live game does: upstream waits for the game's first CURRENT line)
+     */
     class LogPlayer(private val source: File, private val target: File, private val speed: Double = 1.0) {
         private val lines = source.readLines()
         private val times = timeline(lines)
@@ -69,7 +81,7 @@ object Replay {
                     val due = start + ((t - first!!) / speed).toLong()
                     if (due > now) break
                 }
-                sb.append(lines[i]).append("\r\n")
+                sb.append(restamp(lines[i])).append("\r\n")
                 i++
             }
             if (sb.isNotEmpty()) target.appendText(sb.toString())

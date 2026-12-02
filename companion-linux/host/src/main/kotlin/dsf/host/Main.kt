@@ -81,6 +81,8 @@ fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, in
     if (!gameDir.isNullOrEmpty()) {
         ctx.getSharedPreferences(GameFiles.PREFS, 0).edit().putString(GameFiles.KEY_GAME_PATH, gameDir).apply()
     }
+    // no su on Linux (as in the fork): LogTail reads plainly, the pad comes from SDL (LinuxPad), taps and keys from LinuxSink
+    com.jrees.wowcompanion.RootPolicy.allowed = false
     LauncherHooks.pkg = "dsf-companion-linux"
     LauncherHooks.gameUp = { GameProcess.running() }
     LauncherHooks.inFront = { true }

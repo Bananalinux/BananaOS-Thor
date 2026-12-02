@@ -33,7 +33,8 @@ class SdlWindow(private val title: String, width: Int, height: Int, fullscreen: 
         SDL_SetHint(SDL_HINT_APP_ID, "dsf-companion")
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0")
         SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0")
-        check(SDL_Init(SDL_INIT_VIDEO)) { "SDL_Init: ${org.lwjgl.sdl.SDLError.SDL_GetError()}" }
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1")   // the game's window has the focus while the pad is used
+        check(SDL_Init(SDL_INIT_VIDEO or SDL_INIT_GAMEPAD)) { "SDL_Init: ${org.lwjgl.sdl.SDLError.SDL_GetError()}" }
         var flags = SDL_WINDOW_BORDERLESS or SDL_WINDOW_RESIZABLE
         if (fullscreen) flags = flags or SDL_WINDOW_FULLSCREEN
         window = SDL_CreateWindow(title, width, height, flags)
@@ -98,6 +99,13 @@ class SdlWindow(private val title: String, width: Int, height: Int, fullscreen: 
         val (w, h) = surface.width.toFloat() to surface.height.toFloat()
         when (ev.type()) {
             SDL_EVENT_QUIT, SDL_EVENT_WINDOW_CLOSE_REQUESTED -> closed = true
+            SDL_EVENT_GAMEPAD_ADDED -> {
+                val g = org.lwjgl.sdl.SDLGamepad.SDL_OpenGamepad(ev.gdevice().which())
+                if (g != 0L) android.util.Log.i("dsf-host", "controller: ${org.lwjgl.sdl.SDLGamepad.SDL_GetGamepadName(g)}")
+            }
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP ->
+                padButton(ev.gbutton().button().toInt())?.let { pad.button(it, ev.type() == SDL_EVENT_GAMEPAD_BUTTON_DOWN) }
+            SDL_EVENT_GAMEPAD_AXIS_MOTION -> padAxis(ev.gaxis().axis().toInt())?.let { pad.axis(it, ev.gaxis().value().toInt()) }
             SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_RESIZED -> {
                 val (pw, ph) = pixelSize()
                 surface.resize(pw, ph); texture = null
@@ -142,6 +150,38 @@ class SdlWindow(private val title: String, width: Int, height: Int, fullscreen: 
                 }
             }
         }
+    }
+
+    private val pad = LinuxPad()
+
+    private fun padButton(b: Int): LinuxPad.Button? {
+        return when (b) {
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_SOUTH -> LinuxPad.Button.SOUTH
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_EAST -> LinuxPad.Button.EAST
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_WEST -> LinuxPad.Button.WEST
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_NORTH -> LinuxPad.Button.NORTH
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_BACK -> LinuxPad.Button.BACK
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_START -> LinuxPad.Button.START
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_LEFT_STICK -> LinuxPad.Button.LEFT_STICK
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_RIGHT_STICK -> LinuxPad.Button.RIGHT_STICK
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_LEFT_SHOULDER -> LinuxPad.Button.LEFT_SHOULDER
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER -> LinuxPad.Button.RIGHT_SHOULDER
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_DPAD_UP -> LinuxPad.Button.DPAD_UP
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_DPAD_DOWN -> LinuxPad.Button.DPAD_DOWN
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_DPAD_LEFT -> LinuxPad.Button.DPAD_LEFT
+            org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_DPAD_RIGHT -> LinuxPad.Button.DPAD_RIGHT
+            else -> null
+        }
+    }
+
+    private fun padAxis(a: Int): LinuxPad.Axis? = when (a) {
+        org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_LEFTX -> LinuxPad.Axis.LEFTX
+        org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_LEFTY -> LinuxPad.Axis.LEFTY
+        org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_RIGHTX -> LinuxPad.Axis.RIGHTX
+        org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_RIGHTY -> LinuxPad.Axis.RIGHTY
+        org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_LEFT_TRIGGER -> LinuxPad.Axis.LEFT_TRIGGER
+        org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_RIGHT_TRIGGER -> LinuxPad.Axis.RIGHT_TRIGGER
+        else -> null
     }
 
     /** SDL scancodes to Android keycodes for the keys a desktop and the companion's text fields need */

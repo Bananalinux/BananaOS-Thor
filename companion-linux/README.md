@@ -89,6 +89,10 @@ for_window [title="^DS Forever$"] move to output DSI-1, fullscreen enable
 (`app_id` under Wayland, the title under XWayland.) Touch on the bottom panel reaches the window as SDL finger events
 (multi-touch); the touch-to-panel mapping is the compositor's (guide 07).
 
+The controller: the companion never asks for root (as in DS-Forever's no-root fork). It reads the pad through SDL3's gamepad
+API without grabbing it (the game gets every press too, and the companion reads it while the game has the focus) and hands each
+change to upstream's own `PadFeed`, the fork's launcher-pad path, so the wheels, Home's keys and Cast's layers work unchanged.
+
 Headless (no display; renders the companion for N seconds and saves the last frame): `dsf-companion --headless out.png --seconds 3`.
 
 ## Replay harness

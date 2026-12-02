@@ -11,7 +11,8 @@ import java.util.List;
  * android.view.Choreographer: frame callbacks run together at the next frame. Frames come every frameDelay (the display's
  * refresh, 16.67 ms at 60 Hz). Under robolectric-compat the vsync is Robolectric 4.14's (ShadowDisplayEventReceiver):
  * unpaused (its default), scheduling a frame moves the manual clock on by the frame delay (1 ms) and the frame is due at
- * once; paused, the frame waits for the next vsync time (now + the delay once that time has passed). Animation callbacks
+ * once; paused, a frame only sets the next vsync time (now + the delay, unless one is pending) and the vsync comes when the
+ * test moves the clock past it (one vsync per pending time, its frame run by the next idle). Animation callbacks
  * run before traversals (the view root's measure/layout/draw).
  */
 public final class Choreographer {
@@ -24,7 +25,21 @@ public final class Choreographer {
     private static volatile boolean aligned = true;
     /** robolectric-compat's vsync: null on a device; else whether Robolectric's ShadowChoreographer is paused */
     private static volatile Boolean testPaused;
-    private static volatile long nextVsyncMillis;
+    private static long nextVsyncMillis;   // paused: the pending vsync's time, 0 = none (guarded by Choreographer.class)
+    private static final java.util.Set<Choreographer> waiting = new java.util.LinkedHashSet<>();
+    static { android.shim.Clock.addListener(Choreographer::onClockAdvanced); }
+
+    /** Robolectric's NativeDisplayEventReceiver.onClockAdvanced: the pending vsync once the clock reaches it */
+    private static void onClockAdvanced() {
+        java.util.List<Choreographer> due;
+        synchronized (Choreographer.class) {
+            if (nextVsyncMillis == 0 || SystemClock.uptimeMillis() < nextVsyncMillis) return;
+            nextVsyncMillis = 0;
+            due = new ArrayList<>(waiting);
+            waiting.clear();
+        }
+        for (Choreographer c : due) c.handler.postAtTime(c.frame, SystemClock.uptimeMillis());
+    }
 
     private final Handler handler;
     private final List<List<Object>> queues = new ArrayList<>();
@@ -51,7 +66,7 @@ public final class Choreographer {
     /** robolectric-compat: frames 1 ms after posting (ShadowChoreographer's default), not aligned to vsync */
     public static void setFrameDelay(long nanos, boolean alignToVsync) { frameDelayNanos = nanos; aligned = alignToVsync; }
     public static long getFrameDelay() { return frameDelayNanos / 1_000_000L; }
-    public static void resetForTest() { instances.remove(); nextVsyncMillis = 0; }
+    public static void resetForTest() { instances.remove(); synchronized (Choreographer.class) { nextVsyncMillis = 0; waiting.clear(); } }
     /** robolectric-compat: Robolectric's vsync (paused or not); null = a device's */
     public static void setTestVsync(Boolean paused) { testPaused = paused; }
 
@@ -85,9 +100,11 @@ public final class Choreographer {
                 handler.postAtTime(frame, SystemClock.uptimeMillis());
                 return;
             } else if (test != null) {
-                long ms = SystemClock.uptimeMillis();
-                if (nextVsyncMillis < ms) nextVsyncMillis = ms + frameDelayNanos / 1_000_000L;
-                handler.postAtTime(frame, nextVsyncMillis);
+                synchronized (Choreographer.class) {
+                    long ms = SystemClock.uptimeMillis();
+                    if (nextVsyncMillis < ms) nextVsyncMillis = ms + frameDelayNanos / 1_000_000L;
+                    waiting.add(this);
+                }
                 return;
             } else if (aligned) {
                 long base = lastFrameNanos == 0 ? now : lastFrameNanos;

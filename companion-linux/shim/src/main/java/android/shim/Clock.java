@@ -22,9 +22,16 @@ public final class Clock {
 
     public static synchronized void useReal() { manual = false; }
 
-    public static synchronized void advanceNanos(long nanos) {
-        if (!manual) throw new IllegalStateException("the clock is real");
-        manualUptimeNanos += nanos;
+    /** told after each manual advance (Robolectric's ShadowPausedSystemClock listeners: the paused vsync) */
+    private static final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public static void addListener(Runnable r) { listeners.add(r); }
+
+    public static void advanceNanos(long nanos) {
+        synchronized (Clock.class) {
+            if (!manual) throw new IllegalStateException("the clock is real");
+            manualUptimeNanos += nanos;
+        }
+        for (Runnable r : listeners) r.run();
     }
 
     public static long uptimeNanos() { return manual ? manualUptimeNanos : System.nanoTime() - START_NANOS + 100_000_000L; }

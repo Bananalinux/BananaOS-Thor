@@ -94,7 +94,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     // private flags (AOSP's PFLAG_*)
     static final int PFLAG_FORCE_LAYOUT = 0x1000, PFLAG_LAYOUT_REQUIRED = 0x2000, PFLAG_MEASURED_DIMENSION_SET = 0x800, PFLAG_PRESSED = 0x4000,
         PFLAG_PREPRESSED = 0x2000000, PFLAG_INVALIDATED = 0x80000000, PFLAG_DIRTY = 0x200000, PFLAG_SELECTED = 0x4, PFLAG_ACTIVATED = 0x40000000,
-        PFLAG_FOCUSED = 0x2, PFLAG_IS_LAID_OUT = 0x4;
+        PFLAG_FOCUSED = 0x2, PFLAG_IS_LAID_OUT = 0x4,
+        PFLAG_HAS_BOUNDS = 0x10, PFLAG_DRAWN = 0x20;
 
     protected Context mContext;
     ViewParent mParent;
@@ -262,6 +263,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         if (old == visibility) return;
         mVisibility = visibility;
         if (old == GONE || visibility == GONE) requestLayout();
+        if (visibility == VISIBLE) { mPrivateFlags |= PFLAG_DRAWN; invalidate(); }   // AOSP: shown again, drawn again
         invalidateParent();
         if (mParent instanceof ViewGroup vg) vg.onChildVisibilityChanged(this, old, visibility);
         dispatchVisibilityChanged(this, visibility);
@@ -699,11 +701,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
             int oldWidth = mRight - mLeft, oldHeight = mBottom - mTop;
             int newWidth = right - left, newHeight = bottom - top;
             boolean sizeChanged = newWidth != oldWidth || newHeight != oldHeight;
-            invalidateParent();
+            int drawn = mPrivateFlags & PFLAG_DRAWN;
+            invalidate();   // the old place (AOSP setFrame)
             mLeft = left; mTop = top; mRight = right; mBottom = bottom;
             mMatrixDirty = true;
+            mPrivateFlags |= PFLAG_HAS_BOUNDS;
             if (sizeChanged) sizeChange(newWidth, newHeight, oldWidth, oldHeight);
-            invalidate();
+            if (mVisibility == VISIBLE) { mPrivateFlags |= PFLAG_DRAWN; invalidate(); }   // the new place
+            mPrivateFlags |= drawn;
         }
         return changed;
     }
@@ -731,9 +736,23 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     }
 
     // ------------------------------------------------------------------ invalidate
+    /**
+     * Android's software invalidate (View.invalidateInternal, ViewGroup.invalidateChildInParent): it reaches the window only if
+     * this view was drawn since its last invalidate (or never invalidated), and each parent on the way was drawn. A window that
+     * never draws (no surface: robolectric-compat, as under Robolectric) so gets no frame from an invalidate.
+     */
     public void invalidate() {
+        if (mVisibility != VISIBLE) return;   // skipInvalidate (the shim has no view Animations)
+        boolean drawnWithBounds = (mPrivateFlags & (PFLAG_DRAWN | PFLAG_HAS_BOUNDS)) == (PFLAG_DRAWN | PFLAG_HAS_BOUNDS);
+        if (!drawnWithBounds && (mPrivateFlags & PFLAG_INVALIDATED) != 0) return;
+        mPrivateFlags &= ~PFLAG_DRAWN;
         mPrivateFlags |= PFLAG_DIRTY | PFLAG_INVALIDATED;
-        if (mAttachInfo != null) mAttachInfo.root.scheduleDraw();
+        if (mAttachInfo == null) return;
+        for (ViewParent p = mParent; p instanceof View pv; p = pv.mParent) {
+            if ((pv.mPrivateFlags & PFLAG_DRAWN) == 0) return;
+            pv.mPrivateFlags |= PFLAG_DIRTY;
+        }
+        mAttachInfo.root.scheduleDraw();
     }
     public void invalidate(Rect dirty) { invalidate(); }
     public void invalidate(int l, int t, int r, int b) { invalidate(); }
@@ -813,11 +832,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
     // ------------------------------------------------------------------ draw
     public void draw(Canvas canvas) {
+        mPrivateFlags = (mPrivateFlags & ~(PFLAG_DIRTY | PFLAG_INVALIDATED)) | PFLAG_DRAWN;
         drawBackground(canvas);
         onDraw(canvas);
         dispatchDraw(canvas);
         onDrawForeground(canvas);
-        mPrivateFlags &= ~PFLAG_DIRTY;
     }
     private void drawBackground(Canvas canvas) {
         Drawable bg = mBackground;
@@ -862,7 +881,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         if (mLayerType == LAYER_TYPE_SOFTWARE || mLayerType == LAYER_TYPE_HARDWARE) {
             if (mLayerPaint != null) canvas.saveLayer(sx, sy, sx + getWidth(), sy + getHeight(), mLayerPaint);
         }
-        if (skipDraw()) { dispatchDraw(canvas); mPrivateFlags &= ~PFLAG_DIRTY; }
+        if (skipDraw()) { mPrivateFlags = (mPrivateFlags & ~(PFLAG_DIRTY | PFLAG_INVALIDATED)) | PFLAG_DRAWN; dispatchDraw(canvas); }
         else draw(canvas);
         canvas.restoreToCount(restoreTo);
         return false;

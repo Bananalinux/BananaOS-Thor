@@ -17,7 +17,8 @@ class HeadlessHostTest {
         System.setProperty("dsf.data", data.path)
         val shot = File(data, "start.png")
         run(headless = true, shot = shot, seconds = 2.0, fullscreen = false, input = false)
-        assertTrue("frames drawn: $lastFrames", lastFrames > 0)
+        // the start screen animates (its spark): invalidates reach the window and frames keep coming
+        assertTrue("frames drawn: $lastFrames", lastFrames > 20)
         val img = Image.makeFromEncoded(shot.readBytes())
         val bmp = Bitmap.makeFromImage(img)
         assertTrue("1240 x 1080", img.width == 1240 && img.height == 1080)

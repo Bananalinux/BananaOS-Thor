@@ -53,7 +53,7 @@ val appTestTask = tasks.register<Test>("appTest") {
     systemProperty("dsf.log", "W")
     // Skia's native memory goes only when the heap's cleaners run: a small heap collects often, and a fresh JVM every 10 classes
     // lets the rest go (single-JVM runs with a 3 GB heap were ended by the OOM killer)
-    forkEvery = 10
+    forkEvery = (findProperty("forkEvery") as String?)?.toLong() ?: 10L   // -PforkEvery=0: one JVM (to chase order-dependent tests)
     maxHeapSize = "1536m"
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT }
 }

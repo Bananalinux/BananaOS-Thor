@@ -11,5 +11,12 @@ mkdir -p "$data"
 export DSF_DATA="$data"
 export DSF_FONTS="${DSF_FONTS:-$here/fonts}"
 export DSF_ASSETS="${DSF_ASSETS:-$here/upstream/companion/app/src/main/assets}"
-export JAVA_OPTS="${DSF_JAVA_OPTS:--Xmx192m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=$data/dsf-companion.jsa}"
+opts="-Xmx192m -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+# AppCDS (JDK 19+; a path without spaces, as the start script splits JAVA_OPTS on them): faster start, less memory
+case $data in
+*" "*) ;;
+*) java -XX:+PrintFlagsFinal -version 2>/dev/null | grep -q AutoCreateSharedArchive &&
+       opts="$opts -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=$data/dsf-companion.jsa" ;;
+esac
+export JAVA_OPTS="${DSF_JAVA_OPTS:-$opts}"
 exec "$install/bin/dsf-companion" "$@"

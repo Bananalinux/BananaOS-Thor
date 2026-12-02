@@ -37,5 +37,10 @@ class LinuxPadTest {
         assertEquals("the right stick pushed right: eighth 2", 2, right)
         pad.axis(LinuxPad.Axis.LEFTY, -32767); main.runDue()
         assertEquals(-1f, leftVec[1], 0.001f)
+        pad.release(); main.runDue()   // the pad went away mid-press
+        assertEquals("nothing held", 0, held)
+        assertEquals("false false false false", layers)
+        assertEquals(-1, right)
+        assertEquals(0f, leftVec[1], 0.001f)
     }
 }

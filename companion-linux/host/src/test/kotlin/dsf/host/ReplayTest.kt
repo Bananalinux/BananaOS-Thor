@@ -17,7 +17,8 @@ import java.nio.file.Files
  */
 class ReplayTest {
     private val dir = Files.createTempDirectory("dsf-replay").toFile()
-    @After fun down() { Clock.useReal(); dir.deleteRecursively() }
+    private val locale = java.util.Locale.getDefault()
+    @After fun down() { Clock.useReal(); java.util.Locale.setDefault(locale); dir.deleteRecursively() }
 
     private fun log(): File {
         val f = File(dir, "General.log")
@@ -57,7 +58,14 @@ class ReplayTest {
         assertTrue(p.done)
     }
 
+    @Test fun aLogPastMidnightKeepsItsPace() {
+        val t = Replay.timeline(listOf("11/30 23:59:58.000  a", "no stamp", "12/1 00:00:05.000  b"))
+        assertEquals(7000L, t[2]!! - t[0]!!)
+        assertEquals(null, t[1])
+    }
+
     @Test fun theSinkRecordsTheCommandsInOrder() {
+        java.util.Locale.setDefault(java.util.Locale.GERMANY)   // a decimal comma must not change the record
         Clock.useManual(100)
         val out = File(dir, "input.txt")
         val s = Replay.RecordingSink(out)

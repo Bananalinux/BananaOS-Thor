@@ -21,8 +21,10 @@ class LinuxPad(private val feedKey: (KeyEvent) -> Unit = PadFeed::key, private v
     enum class Axis { LEFTX, LEFTY, RIGHTX, RIGHTY, LEFT_TRIGGER, RIGHT_TRIGGER }
 
     private val axes = FloatArray(Axis.values().size)
+    private val held = HashSet<Button>()
 
     fun button(b: Button, down: Boolean) {
+        if (down) held.add(b) else held.remove(b)
         val code = keycode(b)
         val now = SystemClock.uptimeMillis()
         feedKey(KeyEvent(now, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, 0, 0, -1, 0, 0,
@@ -43,6 +45,12 @@ class LinuxPad(private val feedKey: (KeyEvent) -> Unit = PadFeed::key, private v
         val now = SystemClock.uptimeMillis()
         val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 1, arrayOf(p), arrayOf(c), 0, 0, 1f, 1f, -1, 0, InputDevice.SOURCE_JOYSTICK, 0)
         try { feedMotion(e) } finally { e.recycle() }
+    }
+
+    /** the pad went away: every held button up and both sticks and triggers at rest */
+    fun release() {
+        for (b in held.toList()) button(b, false)
+        if (axes.any { it != 0f }) { axes.fill(0f); axis(Axis.LEFTX, 0) }
     }
 
     companion object {

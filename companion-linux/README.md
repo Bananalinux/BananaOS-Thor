@@ -93,18 +93,23 @@ The controller: the companion never asks for root (as in DS-Forever's no-root fo
 API without grabbing it (the game gets every press too, and the companion reads it while the game has the focus) and hands each
 change to upstream's own `PadFeed`, the fork's launcher-pad path, so the wheels, Home's keys and Cast's layers work unchanged.
 
-Headless (no display; renders the companion for N seconds and saves the last frame): `dsf-companion --headless out.png --seconds 3`.
+Headless (no display; renders the companion for N seconds and saves the last frame): `dsf-companion --headless --shot out.png --seconds 3`.
 
 ## Replay harness
 
 The same recorded session can be played into the companion on any host and compared:
 
 ```sh
-dsf-companion --headless out.png --seconds 30 \
-  --replay General.log --replay-speed 4 \        # a recorded game log, played into a game folder of its own at its own pace
-  --touch-trace touches.jsonl \                  # {"t":ms,"a":"down|move|up","x":px,"y":px,"id":n} per line
-  --record-input commands.txt                     # the game-input commands the companion sends ("<ms> key 36 down", "<ms> tap fx fy"...)
+dsf-companion --headless --shot out.png --seconds 30 \
+  --replay General.log --replay-speed 4 \
+  --touch-trace touches.jsonl \
+  --record-input commands.txt
 ```
+
+- `--replay`: a recorded game log, played into a game folder of its own at its own pace (`--replay-speed` times faster); a
+  replay runs on fresh app data of its own (`$DSF_DATA/replay`), so the real install's settings are never touched;
+- `--touch-trace`: `{"t":ms,"a":"down|move|up","x":px,"y":px,"id":n}` per line;
+- `--record-input`: the game-input commands the companion sends (`<ms> key 36 down`, `<ms> tap fx fy`, ...).
 
 `Replay.documents(log)` gives what upstream's own `Wcb1Assembler` makes of a log (one JSON document per line), to diff
 between hosts. `host/src/test/kotlin/dsf/host/ReplayTest.kt` checks the three parts.

@@ -10,6 +10,7 @@ import com.jrees.wowcompanion.Wcb1Assembler
 import org.json.JSONObject
 import java.io.File
 import java.io.PrintWriter
+import java.util.Locale
 
 /**
  * THE REPLAY HARNESS (acceptance 3): a recorded session played into the companion the same way on every host.
@@ -30,6 +31,7 @@ object Replay {
     }
 
     private val STAMP = Regex("""^(\d+)/(\d+) (\d+):(\d+):(\d+)\.(\d+)""")
+    private const val DAY = 24L * 3600 * 1000
 
     /** ms of a log line's stamp within its day, null when it has none */
     fun stampMs(line: String): Long? = STAMP.find(line)?.let { m ->
@@ -37,9 +39,18 @@ object Replay {
         ((h * 60 + mi) * 60 + s) * 1000 + ms
     }
 
+    /** the stamps of a log's lines as one rising time line: a day is added each time the clock goes past midnight */
+    fun timeline(lines: List<String>): List<Long?> {
+        var days = 0L; var last = -1L
+        return lines.map { l ->
+            stampMs(l)?.let { t -> if (last >= 0 && t + DAY / 2 < last) days++; last = t; t + days * DAY }
+        }
+    }
+
     /** writes [source]'s lines into [target] as time passes on the main looper (from now), [speed] times faster */
     class LogPlayer(private val source: File, private val target: File, private val speed: Double = 1.0) {
         private val lines = source.readLines()
+        private val times = timeline(lines)
         private var i = 0
         private var first: Long? = null
         private val start = SystemClock.uptimeMillis()
@@ -52,7 +63,7 @@ object Replay {
             val now = SystemClock.uptimeMillis()
             val sb = StringBuilder()
             while (i < lines.size) {
-                val t = stampMs(lines[i])
+                val t = times[i]
                 if (t != null) {
                     if (first == null) first = t
                     val due = start + ((t - first!!) / speed).toLong()
@@ -79,8 +90,9 @@ object Replay {
         }
 
         private fun dispatch(e: JSONObject) {
-            val r = root() ?: return
+            val r = root() ?: throw IllegalStateException("touch trace: no window yet at t=${e.getLong("t")}")
             val id = e.optInt("id", 0)
+            require(e.getString("a") == "down" || id in down) { "touch trace: ${e.getString("a")} of pointer $id that is not down (t=${e.getLong("t")})" }
             val x = e.getDouble("x").toFloat(); val y = e.getDouble("y").toFloat()
             val action = when (e.getString("a")) {
                 "down" -> { down[id] = floatArrayOf(x, y); if (down.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN }
@@ -105,9 +117,9 @@ object Replay {
         private val t0 = SystemClock.uptimeMillis()
         private fun rec(s: String) = synchronized(w) { w.println("${SystemClock.uptimeMillis() - t0} $s") }
         override fun key(xKeycode: Int, down: Boolean) { rec("key $xKeycode ${if (down) "down" else "up"}"); next?.key(xKeycode, down) }
-        override fun tap(fx: Float, fy: Float) { rec("tap %.4f %.4f".format(fx, fy)); next?.tap(fx, fy) }
+        override fun tap(fx: Float, fy: Float) { rec(String.format(Locale.ROOT, "tap %.4f %.4f", fx, fy)); next?.tap(fx, fy) }
         override fun moveBy(dx: Int, dy: Int) { rec("move $dx $dy"); next?.moveBy(dx, dy) }
-        override fun moveTo(fx: Float, fy: Float) { rec("moveto %.4f %.4f".format(fx, fy)); next?.moveTo(fx, fy) }
+        override fun moveTo(fx: Float, fy: Float) { rec(String.format(Locale.ROOT, "moveto %.4f %.4f", fx, fy)); next?.moveTo(fx, fy) }
         override fun button(right: Boolean, down: Boolean) { rec("button ${if (right) "right" else "left"} ${if (down) "down" else "up"}"); next?.button(right, down) }
         override fun showPointer(on: Boolean) { rec("pointer $on"); next?.showPointer(on) }
         override fun pointerNote(): String? = next?.pointerNote()

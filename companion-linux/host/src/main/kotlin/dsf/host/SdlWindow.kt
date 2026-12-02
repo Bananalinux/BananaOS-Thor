@@ -34,7 +34,9 @@ class SdlWindow(private val title: String, width: Int, height: Int, fullscreen: 
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0")
         SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0")
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1")   // the game's window has the focus while the pad is used
-        check(SDL_Init(SDL_INIT_VIDEO or SDL_INIT_GAMEPAD)) { "SDL_Init: ${org.lwjgl.sdl.SDLError.SDL_GetError()}" }
+        check(SDL_Init(SDL_INIT_VIDEO)) { "SDL_Init: ${org.lwjgl.sdl.SDLError.SDL_GetError()}" }
+        // the controller is optional: no pad access (a sandbox, no udev) leaves the window working without one
+        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) android.util.Log.w("dsf-host", "no controller: ${org.lwjgl.sdl.SDLError.SDL_GetError()}")
         var flags = SDL_WINDOW_BORDERLESS or SDL_WINDOW_RESIZABLE
         if (fullscreen) flags = flags or SDL_WINDOW_FULLSCREEN
         window = SDL_CreateWindow(title, width, height, flags)
@@ -100,8 +102,13 @@ class SdlWindow(private val title: String, width: Int, height: Int, fullscreen: 
         when (ev.type()) {
             SDL_EVENT_QUIT, SDL_EVENT_WINDOW_CLOSE_REQUESTED -> closed = true
             SDL_EVENT_GAMEPAD_ADDED -> {
-                val g = org.lwjgl.sdl.SDLGamepad.SDL_OpenGamepad(ev.gdevice().which())
-                if (g != 0L) android.util.Log.i("dsf-host", "controller: ${org.lwjgl.sdl.SDLGamepad.SDL_GetGamepadName(g)}")
+                val id = ev.gdevice().which()
+                val g = org.lwjgl.sdl.SDLGamepad.SDL_OpenGamepad(id)
+                if (g != 0L) { pads[id] = g; android.util.Log.i("dsf-host", "controller: ${org.lwjgl.sdl.SDLGamepad.SDL_GetGamepadName(g)}") }
+            }
+            SDL_EVENT_GAMEPAD_REMOVED -> {
+                pads.remove(ev.gdevice().which())?.let { org.lwjgl.sdl.SDLGamepad.SDL_CloseGamepad(it) }
+                pad.release()   // nothing stays held when the pad goes away mid-press
             }
             SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP ->
                 padButton(ev.gbutton().button().toInt())?.let { pad.button(it, ev.type() == SDL_EVENT_GAMEPAD_BUTTON_DOWN) }
@@ -153,6 +160,7 @@ class SdlWindow(private val title: String, width: Int, height: Int, fullscreen: 
     }
 
     private val pad = LinuxPad()
+    private val pads = HashMap<Int, Long>()
 
     private fun padButton(b: Int): LinuxPad.Button? {
         return when (b) {

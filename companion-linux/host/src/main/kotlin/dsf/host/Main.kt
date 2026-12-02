@@ -21,9 +21,11 @@ import kotlin.system.exitProcess
  * dsf-companion: DS-Forever's bottom-screen companion on Linux.
  *
  *   dsf-companion [--headless] [--shot OUT.png] [--seconds N] [--fullscreen] [--no-input]
+ *                 [--replay General.log] [--replay-speed X] [--touch-trace T.jsonl] [--record-input OUT.txt]
  *
  * --headless renders without a window (Skia raster only); --seconds ends the run after N seconds (default: until closed;
- * 3 when headless); --shot saves the last frame as PNG.
+ * 3 when headless); --shot saves the last frame as PNG. The --replay options are the replay harness ([Replay]): a replay runs
+ * on an app data folder of its own (DSF_DATA/replay), so it never changes the real install's settings.
  *
  * Environment (all optional; see README.md "Launching"):
  *   DSF_GAME_DIR     the game folder (the one with .build.info and _forever_/Logs/General.log): the companion's "game_path"
@@ -54,7 +56,11 @@ fun main(args: Array<String>) {
             "--replay-speed" -> replaySpeed = args[++i].toDouble()
             "--touch-trace" -> touchTrace = File(args[++i])
             "--record-input" -> record = File(args[++i])
-            "-h", "--help" -> { println("usage: dsf-companion [--headless] [--shot OUT.png] [--seconds N] [--fullscreen] [--no-input]"); return }
+            "-h", "--help" -> {
+                println("usage: dsf-companion [--headless] [--shot OUT.png] [--seconds N] [--fullscreen] [--no-input]\n" +
+                    "                     [--replay General.log] [--replay-speed X] [--touch-trace T.jsonl] [--record-input OUT.txt]")
+                return
+            }
             else -> { System.err.println("unknown argument ${args[i]}"); exitProcess(2) }
         }
         i++
@@ -68,6 +74,8 @@ data class ReplayOptions(val log: File? = null, val speed: Double = 1.0, val tou
 
 fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, input: Boolean, replay: ReplayOptions = ReplayOptions()): Int {
     Looper.prepareMainLooper()
+    // a replay gets fresh app data of its own: the same start on every host, and the real install's game_path stays as it is
+    if (replay.log != null) Env.setDataDir(File(Env.dataDir(), "replay").also { it.deleteRecursively(); it.mkdirs() })
     val ctx = AppContext.fromEnv()
     val app = Application()
     app.attach(ctx); ctx.setApplication(app); app.onCreate()

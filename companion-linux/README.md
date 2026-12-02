@@ -91,6 +91,24 @@ for_window [title="^DS Forever$"] move to output DSI-1, fullscreen enable
 
 Headless (no display; renders the companion for N seconds and saves the last frame): `dsf-companion --headless out.png --seconds 3`.
 
+## Replay harness
+
+The same recorded session can be played into the companion on any host and compared:
+
+```sh
+dsf-companion --headless out.png --seconds 30 \
+  --replay General.log --replay-speed 4 \        # a recorded game log, played into a game folder of its own at its own pace
+  --touch-trace touches.jsonl \                  # {"t":ms,"a":"down|move|up","x":px,"y":px,"id":n} per line
+  --record-input commands.txt                     # the game-input commands the companion sends ("<ms> key 36 down", "<ms> tap fx fy"...)
+```
+
+`Replay.documents(log)` gives what upstream's own `Wcb1Assembler` makes of a log (one JSON document per line), to diff
+between hosts. `host/src/test/kotlin/dsf/host/ReplayTest.kt` checks the three parts.
+
+## Memory
+
+See `parity/memory.md` (about 200 MB PSS on the start screen with `bin/dsf-companion`'s JVM options; the guide's limit is 400 MB).
+
 ## Progress
 
 The progress list lives in the PR description (what is ported, what is left) and `parity/report.md`.

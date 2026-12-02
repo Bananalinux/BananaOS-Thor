@@ -38,6 +38,10 @@ fun main(args: Array<String>) {
     var seconds = -1.0
     var fullscreen = false
     var input = true
+    var replayLog: File? = null
+    var replaySpeed = 1.0
+    var touchTrace: File? = null
+    var record: File? = null
     var i = 0
     while (i < args.size) {
         when (args[i]) {
@@ -46,23 +50,34 @@ fun main(args: Array<String>) {
             "--seconds" -> seconds = args[++i].toDouble()
             "--fullscreen" -> fullscreen = true
             "--no-input" -> input = false
+            "--replay" -> replayLog = File(args[++i])
+            "--replay-speed" -> replaySpeed = args[++i].toDouble()
+            "--touch-trace" -> touchTrace = File(args[++i])
+            "--record-input" -> record = File(args[++i])
             "-h", "--help" -> { println("usage: dsf-companion [--headless] [--shot OUT.png] [--seconds N] [--fullscreen] [--no-input]"); return }
             else -> { System.err.println("unknown argument ${args[i]}"); exitProcess(2) }
         }
         i++
     }
     if (headless && seconds < 0) seconds = 3.0
-    exitProcess(run(headless, shot, seconds, fullscreen, input))
+    exitProcess(run(headless, shot, seconds, fullscreen, input, ReplayOptions(replayLog, replaySpeed, touchTrace, record)))
 }
 
-fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, input: Boolean): Int {
+/** the replay harness's inputs ([Replay]) */
+data class ReplayOptions(val log: File? = null, val speed: Double = 1.0, val touches: File? = null, val record: File? = null)
+
+fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, input: Boolean, replay: ReplayOptions = ReplayOptions()): Int {
     Looper.prepareMainLooper()
     val ctx = AppContext.fromEnv()
     val app = Application()
     app.attach(ctx); ctx.setApplication(app); app.onCreate()
 
     // what upstream's launcher tells the companion about its own game (LauncherHooks), from the environment
-    val gameDir = System.getenv("DSF_GAME_DIR")
+    // a replay plays its log into a game folder of its own (an empty client of the current flavour)
+    val gameDir = if (replay.log != null) File(ctx.dataDir, "replay-game").also { g ->
+        File(g, "_forever_/Logs").mkdirs()
+        File(g, ".build.info").takeIf { !it.exists() }?.writeText("Branch!STRING:0|Active!DEC:1|Build Key!HEX:16|CDN Key!HEX:16|Install Key!HEX:16|IM Size!DEC:4|CDN Path!STRING:0|CDN Hosts!STRING:0|CDN Servers!STRING:0|Tags!STRING:0|Armadillo!STRING:0|Last Activated!STRING:0|Version!STRING:0|KeyRing!HEX:16|Product!STRING:0\n")
+    }.path else System.getenv("DSF_GAME_DIR")
     if (!gameDir.isNullOrEmpty()) {
         ctx.getSharedPreferences(GameFiles.PREFS, 0).edit().putString(GameFiles.KEY_GAME_PATH, gameDir).apply()
     }
@@ -73,10 +88,13 @@ fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, in
     LauncherHooks.quitApp = { _ -> onQuit("quit") }
     LauncherHooks.exitNow = { why -> onQuit("exit: $why") }
     Launcher.set(LinuxLauncher())
+    var sink: InputSink.Sink? = null
     if (input && !headless) {
-        try { InputSink.sink = LinuxSink(System.getenv("DSF_GAME_DISPLAY") ?: System.getenv("DISPLAY")) }
+        try { sink = LinuxSink(System.getenv("DSF_GAME_DISPLAY") ?: System.getenv("DISPLAY")) }
         catch (t: Throwable) { Log.w("dsf-host", "no game input (XTest): ${t.message}") }
     }
+    if (replay.record != null) sink = Replay.RecordingSink(replay.record, sink)
+    InputSink.sink = sink
 
     val width = Env.width(); val height = Env.height()
     val sdl = if (!headless) SdlWindow("DS Forever", width, height, fullscreen) else null
@@ -97,6 +115,9 @@ fun run(headless: Boolean, shot: File?, seconds: Double, fullscreen: Boolean, in
     activity.performPostCreate(null)
     activity.performResume()
     activity.makeVisible()
+
+    replay.log?.let { Replay.LogPlayer(it, File(gameDir, "_forever_/Logs/General.log"), replay.speed).start() }
+    replay.touches?.let { Replay.TouchTrace(it) { (activity.window as PhoneWindow).root() }.start() }
 
     val main = Looper.getMainLooper()
     val end = if (seconds >= 0) SystemClock.uptimeMillis() + (seconds * 1000).toLong() else Long.MAX_VALUE

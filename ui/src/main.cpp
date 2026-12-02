@@ -1889,7 +1889,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 		else if (op == "stripstate") { settings.gameUpdate(now); logf("stripstate: %s %s", settings.stripOn() ? "on" : "off", settings.stripText().c_str()); }
 		else if (op == "gamesys") { std::string sy, rm; cs >> sy; std::getline(cs >> std::ws, rm); settings.gameRunning(sy); if (!rm.empty()) settings.gameRom(rm); logf("gamesys %s %s", sy.c_str(), rm.c_str()); }	// gamesys <rocknix system> [rom]: the game under the menu, as homeMenu says it
 		else if (op == "azstate") logf("azstate: %s", settings.azState().c_str());	// the 3DS screen page (settings_azahar.cpp)
-		else if (op == "steamprofile") { std::string g; std::getline(cs >> std::ws, g); settings.openSteamProfile(g, g.substr(g.rfind('/') + 1)); logf("steamprofile: %s", settings.steamProfileState().c_str()); }	// a Steam game's profile page
+		else if (op == "steamprofile") { std::string g; std::getline(cs >> std::ws, g); std::string t = g.substr(g.rfind('/') + 1); t = t.substr(0, t.rfind('.')); settings.openSteamProfile(g, t); logf("steamprofile: %s", settings.steamProfileState().c_str()); }	// a Steam game's profile page
 		else if (op == "steamprofilestate") logf("steamprofilestate: %s", settings.steamProfileState().c_str());
 		else if (op == "profilestate") logf("profilestate: %s", settings.gameProfileState().c_str());
 		else if (op == "fanstate") logf("fanstate: %s", settings.fanCurveState().c_str());	// the fan curve's page

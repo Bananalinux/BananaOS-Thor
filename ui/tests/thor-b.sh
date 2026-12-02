@@ -120,7 +120,7 @@ for s in top bot; do [ -f "$OUT/thor-b-profile-$s.png" ] || { echo "FAIL thor-b:
 cat > "$Tb/libexec/steam-profile" <<SH
 #!/bin/sh
 case \$1 in
-show) printf 'd3d = wined3d (learned)\nfps = 40 (yours)\npreset = balanced (default)\nargs = -force-d3d11 -screen-fullscreen 1 (engine unity)\nengine = unity (curated)\nstep = 1 of 3\nkeys = d3d preset '"\$SP_FPS"'\nwhy = Unity: D3D11 through DXVK, held to 60 fps. stepped down 1 time(s) after starts that ended early: d3d=wined3d; your own keys over it\n' ;;
+show) printf 'd3d = wined3d (learned)\nfps = 40 (yours)\npreset = balanced (default)\nargs = -force-d3d11 -screen-fullscreen 1 (engine unity)\nengine = unity (curated)\nstep = 1 of 3\nkeys = d3d preset '"\$SP_FPS"'\nwhy = Unity: D3D11 through DXVK, held to 60 fps. Stepped down 1 time(s) after starts that ended early: d3d=wined3d. Your own choices over it.\n' ;;
 *) echo "steam-profile \$*" >> "$Tb/steamprofile-calls" ;;
 esac
 SH

@@ -214,7 +214,7 @@ namespace banana
 		std::string why = spApp.empty() ? std::string("Not a Steam game: nothing is changed for it.")
 			: spWhy.empty() ? std::string("No profile yet.") : "Why: " + spWhy;
 		if (v("support") == "unsupported") why = "Won't play here: " + v("note") + " BananaOS never works around an anti-cheat.";
-		if (!v("args").empty()) why += " Start options: " + v("args") + ".";
+		if (!v("args").empty()) why += " Started with " + v("args") + ".";
 		if (spSel < (int)spRows.size()) why += " " + std::string(spChoices()[spRows[spSel]].help);
 		wrapped(why, 18, HELP_X, HELP_TOP, HELP_W, 8, p.muted);
 		be->endScreen();
@@ -247,7 +247,7 @@ namespace banana
 		}
 		float bw = faceWidth("B", "Back");
 		face("B", "Back", 18, bw, 422);
-		const char* reset = spResetArmed ? "Y again: reset" : "Reset to recommended";
+		const char* reset = spResetArmed ? "Y again: reset" : "Recommended";
 		float yw = faceWidth("Y", reset);
 		face("Y", reset, 320 - yw / 2, yw, 422);
 		float aw = faceWidth("A", "Change");

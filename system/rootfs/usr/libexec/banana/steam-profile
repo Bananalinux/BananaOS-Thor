@@ -193,11 +193,11 @@ resolve() {
           for w in $over; do printf '%s\t%s\tlearned\n' "${w%%=*}" "${w#*=}"; done
           plain "$(OVERRIDE "$1")" yours; } | last)
     L=$(LEARNED "$1")
-    if [ "$STEP" -gt 0 ]; then WHY="stepped down $STEP time(s) after starts that ended early: $over"
-    elif [ -n "$(val ok.0 "$L")" ]; then WHY="ran as recommended"
-    else WHY="recommended, not yet run"; fi
-    [ -s "$(OVERRIDE "$1")" ] && WHY="$WHY; your own keys over it"
-    b=$(val "bench.$STEP" "$L"); [ -n "$b" ] && WHY="$WHY; measured $b fps"
+    if [ "$STEP" -gt 0 ]; then WHY="Stepped down $STEP time(s) after starts that ended early: $over."
+    elif [ -n "$(val ok.0 "$L")" ]; then WHY="Ran as recommended."
+    else WHY="Recommended, not yet run."; fi
+    [ -s "$(OVERRIDE "$1")" ] && WHY="$WHY Your own choices over it."
+    b=$(val "bench.$STEP" "$L"); [ -n "$b" ] && WHY="$WHY Measured $b fps."
     s=$(pick "$R" note); [ -n "$s" ] && WHY="$s. $WHY"
     return 0
 }

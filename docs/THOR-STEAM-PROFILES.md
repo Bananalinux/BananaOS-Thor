@@ -221,12 +221,12 @@ always.
    shows what it got.
 4. Open each game's page on the Steam tab (X on the game): **Steam profile** must show "Picked for this game". Its
    top screen must say what applies (DXVK, the frame cap, the translation) and why. Change Frame cap to 40 and go
-   back, start the game, and check that the log says `fps=40 (yours)`. Then Y twice on the page ("Reset to
-   recommended"), and check that the next start is back to the recommended values.
+   back, start the game, and check that the log says `fps=40 (yours)`. Then press Y twice on the
+   page (its button says "Recommended": reset to recommended), and check that the next start is back to the recommended values.
 5. The fallback chain. On a game that already ran, use `steam-profile set <id> fail_secs=600`, start it, and quit
    within a minute, twice. The log must say `next start at step 1: d3d=wined3d` (or `preset=compatible` for a D3D12
    game), and the page must show it. Start it once more and check `PROTON_USE_WINED3D=1` in its environ (step 3
-   above). Undo with Reset to recommended.
+   above). Undo with Y twice on the page.
 6. A non-Steam shortcut in Steam, if there is one: the log must say `not a Steam game (no app id): run as it is`.
 7. Tell us any game that didn't start the first time and what the log's step lines say: that is what the next
    `games.conf` entries are made from.

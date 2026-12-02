@@ -82,6 +82,8 @@ public class RobolectricTestRunner extends BlockJUnit4ClassRunner {
         Looper.resetMainLooperForTest();
         Choreographer.resetForTest();
         org.robolectric.shadows.ShadowChoreographer.reset();
+        android.animation.ValueAnimator.robolectricRepeats = true;   // ShadowValueAnimator: an INFINITE animator repeats once
+        android.animation.ValueAnimator.setDurationScale(1f);
         Prefs.reset();
         File dir = Files.createTempDirectory("robolectric-compat").toFile();
         Env.setDataDir(dir);

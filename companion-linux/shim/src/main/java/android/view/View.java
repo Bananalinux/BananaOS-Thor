@@ -829,8 +829,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     void dispatchConfigurationChanged(android.content.res.Configuration c) { onConfigurationChanged(c); }
 
     // ------------------------------------------------------------------ draw
+    /** drawn: an invalidate reaches the window again (see invalidate()) */
+    private void markDrawn() { mPrivateFlags = (mPrivateFlags & ~(PFLAG_DIRTY | PFLAG_INVALIDATED)) | PFLAG_DRAWN; }
+
     public void draw(Canvas canvas) {
-        mPrivateFlags = (mPrivateFlags & ~(PFLAG_DIRTY | PFLAG_INVALIDATED)) | PFLAG_DRAWN;
+        markDrawn();
         drawBackground(canvas);
         onDraw(canvas);
         dispatchDraw(canvas);
@@ -879,7 +882,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         if (mLayerType == LAYER_TYPE_SOFTWARE || mLayerType == LAYER_TYPE_HARDWARE) {
             if (mLayerPaint != null) canvas.saveLayer(sx, sy, sx + getWidth(), sy + getHeight(), mLayerPaint);
         }
-        if (skipDraw()) { mPrivateFlags = (mPrivateFlags & ~(PFLAG_DIRTY | PFLAG_INVALIDATED)) | PFLAG_DRAWN; dispatchDraw(canvas); }
+        if (skipDraw()) { markDrawn(); dispatchDraw(canvas); }
         else draw(canvas);
         canvas.restoreToCount(restoreTo);
         return false;

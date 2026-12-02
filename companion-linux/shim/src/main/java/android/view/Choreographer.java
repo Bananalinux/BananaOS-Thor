@@ -89,30 +89,30 @@ public final class Choreographer {
 
     private synchronized void post(int type, Object cb) {
         queues.get(type).add(cb);
-        if (!scheduled) {
-            scheduled = true;
-            long now = SystemClock.uptimeNanos();
-            long next;
-            Boolean test = testPaused;
-            if (test != null && !test) {
+        if (scheduled) return;
+        scheduled = true;
+        Boolean test = testPaused;
+        if (test != null) {
+            if (!test) {
                 // Robolectric unpaused: the clock moves on by the frame delay and the vsync comes now
                 android.shim.Clock.advanceNanos(frameDelayNanos);
                 handler.postAtTime(frame, SystemClock.uptimeMillis());
-                return;
-            } else if (test != null) {
-                synchronized (Choreographer.class) {
-                    long ms = SystemClock.uptimeMillis();
-                    if (nextVsyncMillis < ms) nextVsyncMillis = ms + frameDelayNanos / 1_000_000L;
-                    waiting.add(this);
-                }
-                return;
-            } else if (aligned) {
-                long base = lastFrameNanos == 0 ? now : lastFrameNanos;
-                next = base + frameDelayNanos;
-                while (next <= now) next += frameDelayNanos;
-            } else next = now + frameDelayNanos;
-            handler.postAtTime(frame, (next + 999_999L) / 1_000_000L);
+            } else synchronized (Choreographer.class) {
+                // Robolectric paused: the next vsync time is set (unless one is pending); onClockAdvanced delivers it
+                long ms = SystemClock.uptimeMillis();
+                if (nextVsyncMillis < ms) nextVsyncMillis = ms + getFrameDelay();
+                waiting.add(this);
+            }
+            return;
         }
+        long now = SystemClock.uptimeNanos();
+        long next;
+        if (aligned) {
+            long base = lastFrameNanos == 0 ? now : lastFrameNanos;
+            next = base + frameDelayNanos;
+            while (next <= now) next += frameDelayNanos;
+        } else next = now + frameDelayNanos;
+        handler.postAtTime(frame, (next + 999_999L) / 1_000_000L);
     }
 
     private synchronized void remove(int type, Object cb) { queues.get(type).remove(cb); }

@@ -56,13 +56,6 @@ public final class TextShaper {
         @Override protected boolean removeEldestEntry(Map.Entry<FontKey, Font> e) { return size() > 256; }
     };
 
-    private record LineKey(Font font, String text) {}
-
-    private static final Map<LineKey, TextLine> lines = new LinkedHashMap<>(1024, 0.75f, true) {
-        // (dropped, not closed: a cached Run may still hold the line; Skia's cleaner frees it once nothing does)
-        @Override protected boolean removeEldestEntry(Map.Entry<LineKey, TextLine> e) { return size() > 4096; }
-    };
-
     public static synchronized Font font(Paint p) {
         Typeface t = p.getTypeface() == null ? Typeface.DEFAULT : p.getTypeface();
         FontKey k = new FontKey(t.skia(), p.getTextSize(), p.getFlags(), p.getHinting(), p.getTextSkewX(), p.getTextScaleX(), t.isBold() && t.skia().getFontStyle().getWeight() < 600, t.isItalic());
@@ -77,28 +70,58 @@ public final class TextShaper {
 
     public static FontMetrics metrics(Paint p) { return font(p).getMetrics(); }
 
-    /** placed glyphs: their ids, x of each glyph's start (and y), the advance of the whole, the font they're drawn with */
-    public record Run(short[] glyphs, float[] xs, float[] ys, float width, Font drawFont, TextLine line, float[] lineStarts, boolean hinted) {}
+    /**
+     * placed glyphs: their ids, x of each glyph's start (and y), the advance of the whole, the font they're drawn with, and the
+     * shaped line they came from (its glyph starts are where the shaper put them; [hinted] runs moved them onto Android's)
+     */
+    public static final class Run {
+        final short[] glyphs; final float[] xs, ys; final float width; final Font drawFont; final TextLine line; final float[] lineStarts;
+        final boolean hinted;
+        private org.jetbrains.skia.TextBlob blob;   // built at the first draw or bounds, kept with the run (Skia's cleaner frees it)
+
+        Run(short[] glyphs, float[] xs, float[] ys, float width, Font drawFont, TextLine line, float[] lineStarts, boolean hinted) {
+            this.glyphs = glyphs; this.xs = xs; this.ys = ys; this.width = width; this.drawFont = drawFont; this.line = line;
+            this.lineStarts = lineStarts; this.hinted = hinted;
+        }
+        public float width() { return width; }
+
+        /** the glyphs at their places, as one blob (null for no glyphs) */
+        synchronized org.jetbrains.skia.TextBlob blob() {
+            if (blob == null && glyphs.length > 0) {
+                org.jetbrains.skia.Point[] pts = new org.jetbrains.skia.Point[glyphs.length];
+                for (int i = 0; i < pts.length; i++) pts[i] = new org.jetbrains.skia.Point(xs[i], ys[i]);
+                blob = org.jetbrains.skia.TextBlob.Companion.makeFromPos(glyphs, pts, drawFont);
+            }
+            return blob;
+        }
+    }
+
+    private static <K, V> Map<K, V> lru(int max) {
+        return new LinkedHashMap<>(Math.min(max, 1024), 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<K, V> e) { return size() > max; }
+        };
+    }
 
     private record RunKey(Font font, String text) {}
-    private static final Map<RunKey, Run> runs = new LinkedHashMap<>(1024, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<RunKey, Run> e) { return size() > 4096; }
-    };
-    private static final Map<Font, Font[]> hintedFonts = new java.util.IdentityHashMap<>();
+    private static final Map<RunKey, Run> runs = lru(4096);
 
-    /** [0] the advances' font (whole pixels down, unhinted outline advances), [1] the drawing font (whole pixels, nearest) */
-    private static Font[] hinted(Font f) {
-        Font[] h = hintedFonts.get(f);
+    /** a hinted paint's two fonts: [adv] for the advances (whole pixels down, unhinted outline advances), [draw] to draw with */
+    private record Hinted(Font adv, Font draw) {}
+    private static final Map<Font, Hinted> hintedFonts = lru(256);   // as many as [fonts]: keyed by its fonts
+
+    private static float drawSize(float size) {
+        return switch (DRAW_SIZE) { case "floor" -> (float) Math.floor(size); case "exact" -> size; default -> (float) Math.floor(size + 0.5f); };
+    }
+
+    private static Hinted hinted(Paint p, Font f) {
+        Hinted h = hintedFonts.get(f);
         if (h == null) {
-            float size = f.getSize();
-            Font adv = new Font(f.getTypeface(), (float) Math.floor(size));
+            Font adv = new Font(f.getTypeface(), (float) Math.floor(f.getSize()));
             adv.setHinting(FontHinting.NONE); adv.setSubpixel(true); adv.setLinearMetrics(true);
             adv.setScaleX(f.getScaleX()); adv.setSkewX(f.getSkewX());
-            float drawSize = switch (DRAW_SIZE) { case "floor" -> (float) Math.floor(size); case "exact" -> size; default -> (float) Math.floor(size + 0.5f); };
-            Font draw = new Font(f.getTypeface(), drawSize);
-            draw.setEdging(f.getEdging()); draw.setSubpixel(f.isSubpixel()); draw.setLinearMetrics(f.isLinearMetrics());
-            draw.setHinting(f.getHinting()); draw.setEmboldened(f.isEmboldened()); draw.setSkewX(f.getSkewX()); draw.setScaleX(f.getScaleX());
-            h = new Font[]{adv, draw};
+            Font draw = new Font(f.getTypeface(), drawSize(f.getSize()));
+            try { APPLY.invoke(p, draw); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }   // as font(p)
+            h = new Hinted(adv, draw);
             hintedFonts.put(f, h);
         }
         return h;
@@ -110,22 +133,21 @@ public final class TextShaper {
         RunKey k = new RunKey(f, text);
         Run r = runs.get(k);
         if (r != null) return r;
-        TextLine l = line(f, text);
+        // (the shaped line is held by its run only: it goes when the run does)
+        TextLine l = TextLine.Companion.make(text, f);
         short[] g = l.getGlyphs();
         float[] pos = l.getPositions();
         float[] starts = new float[g.length], ys = new float[g.length];
         boolean rising = true;
         for (int i = 0; i < g.length; i++) { starts[i] = pos[i * 2]; ys[i] = pos[i * 2 + 1]; if (i > 0 && starts[i] < starts[i - 1]) rising = false; }
         boolean wantHinted = p.getHinting() != Paint.HINTING_OFF && !p.isLinearText() && f.getSize() >= 1f;
-        boolean covered = true;
-        for (short x : f.getStringGlyphs(text)) if (x == 0) { covered = false; break; }
-        if (wantHinted && covered && rising) {
-            Font[] h = hinted(f);
-            float[] adv = h[0].getWidths(g);
+        if (wantHinted && rising && (text.isEmpty() || hasGlyph(p, text))) {
+            Font adv = hinted(p, f).adv();
+            float[] w = adv.getWidths(g);
             float[] xs = new float[g.length];
             float pen = 0f;
-            for (int i = 0; i < g.length; i++) { xs[i] = pen; pen += (float) Math.floor(adv[i] + 0.5f); }
-            r = new Run(g, xs, ys, pen, h[1], l, starts, true);
+            for (int i = 0; i < g.length; i++) { xs[i] = pen; pen += (float) Math.floor(w[i] + 0.5f); }
+            r = new Run(g, xs, ys, pen, hinted(p, f).draw(), l, starts, true);
         } else {
             r = new Run(g, starts, ys, l.getWidth(), f, l, starts, false);
         }
@@ -136,36 +158,21 @@ public final class TextShaper {
     /** x of the char offset [off] in the run (the shaper's coordinate moved onto the run's own glyph starts) */
     static float coord(Run r, int off, int length) {
         if (off <= 0) return 0f;
-        if (off >= length) return r.width();
-        float c = r.line().getCoordAtOffset(off);
-        if (!r.hinted()) return c;
-        float[] st = r.lineStarts();
-        float lineW = r.line().getWidth();
-        for (int i = 0; i < st.length; i++) {
-            float end = i + 1 < st.length ? st[i + 1] : lineW;
-            if (c < end || i == st.length - 1) {
-                float gEnd = i + 1 < st.length ? r.xs()[i + 1] : r.width();
-                if (end <= st[i]) return r.xs()[i];
-                float t = Math.max(0f, Math.min(1f, (c - st[i]) / (end - st[i])));
-                return r.xs()[i] + t * (gEnd - r.xs()[i]);
-            }
-        }
-        return r.width();
-    }
-
-    private static org.jetbrains.skia.TextBlob blob(Run r) {
-        if (r.glyphs().length == 0) return null;
-        org.jetbrains.skia.Point[] pts = new org.jetbrains.skia.Point[r.glyphs().length];
-        for (int i = 0; i < pts.length; i++) pts[i] = new org.jetbrains.skia.Point(r.xs()[i], r.ys()[i]);
-        return org.jetbrains.skia.TextBlob.Companion.makeFromPos(r.glyphs(), pts, r.drawFont());
-    }
-
-    /** one shaped run (cached) */
-    public static synchronized TextLine line(Font f, String text) {
-        LineKey k = new LineKey(f, text);
-        TextLine l = lines.get(k);
-        if (l == null) { l = TextLine.Companion.make(text, f); lines.put(k, l); }
-        return l;
+        if (off >= length) return r.width;
+        float c = r.line.getCoordAtOffset(off);
+        if (!r.hinted) return c;
+        float[] st = r.lineStarts;
+        int n = st.length;
+        if (n == 0) return r.width;
+        // the glyph the coordinate falls in: the first whose next start is past it (starts rise in a hinted run), else the last
+        int lo = 0, hi = n - 1;
+        while (lo < hi) { int mid = (lo + hi) >>> 1; if (c < st[mid + 1]) hi = mid; else lo = mid + 1; }
+        int i = lo;
+        float end = i + 1 < n ? st[i + 1] : r.line.getWidth();
+        if (end <= st[i]) return r.xs[i];
+        float gEnd = i + 1 < n ? r.xs[i + 1] : r.width;
+        float t = Math.max(0f, Math.min(1f, (c - st[i]) / (end - st[i])));
+        return r.xs[i] + t * (gEnd - r.xs[i]);
     }
 
     /** grapheme-ish clusters: a code point and the combining marks after it */
@@ -205,9 +212,8 @@ public final class TextShaper {
 
     public static void bounds(Paint p, String s, Rect out) {
         if (s.isEmpty()) { out.set(0, 0, 0, 0); return; }
-        org.jetbrains.skia.TextBlob b = blob(run(p, s));
+        org.jetbrains.skia.TextBlob b = run(p, s).blob();
         org.jetbrains.skia.Rect r = b == null ? null : b.getTightBounds();
-        if (b != null) b.close();
         if (r == null) { out.set(0, 0, 0, 0); return; }
         out.set((int) Math.floor(r.getLeft()), (int) Math.floor(r.getTop()), (int) Math.ceil(r.getRight()), (int) Math.ceil(r.getBottom()));
     }
@@ -215,11 +221,10 @@ public final class TextShaper {
     public static void path(Paint p, String s, float x, float y, Path out) {
         out.reset();
         Run r = run(p, s);
-        short[] glyphs = r.glyphs();
-        org.jetbrains.skia.Path[] paths = r.drawFont().getPaths(glyphs);
-        for (int i = 0; i < glyphs.length; i++) {
+        org.jetbrains.skia.Path[] paths = r.drawFont.getPaths(r.glyphs);
+        for (int i = 0; i < r.glyphs.length; i++) {
             if (paths[i] == null) continue;
-            out.toSkia().addPath(paths[i], x + r.xs()[i], y + r.ys()[i], false);
+            out.toSkia().addPath(paths[i], x + r.xs[i], y + r.ys[i], false);
         }
     }
 
@@ -230,11 +235,9 @@ public final class TextShaper {
     }
 
     private static void drawRun(org.jetbrains.skia.Canvas c, Run r, float x, float y, org.jetbrains.skia.Paint sp) {
-        if (!r.hinted()) { c.drawTextLine(r.line(), x, y, sp); return; }
-        org.jetbrains.skia.TextBlob b = blob(r);
-        if (b == null) return;
-        c.drawTextBlob(b, x, y, sp);
-        b.close();
+        if (!r.hinted) { c.drawTextLine(r.line, x, y, sp); return; }
+        org.jetbrains.skia.TextBlob b = r.blob();
+        if (b != null) c.drawTextBlob(b, x, y, sp);
     }
 
     /** draws text with its baseline at y, starting at x (alignment already applied by the caller) */

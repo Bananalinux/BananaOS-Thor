@@ -14,7 +14,5 @@ public class ShadowChoreographer {
     /** each test starts as Robolectric's do: unpaused, 1 ms */
     public static void reset() {
         setPaused(false); Choreographer.setFrameDelay(1_000_000L, false);
-        android.animation.ValueAnimator.robolectricRepeats = true;   // ShadowValueAnimator: INFINITE repeats once
-        android.animation.ValueAnimator.setDurationScale(1f);
     }
 }

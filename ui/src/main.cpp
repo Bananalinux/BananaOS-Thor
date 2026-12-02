@@ -10,6 +10,7 @@
 #define STBI_ONLY_JPEG
 #include "../third_party/stb_image.h"
 #include "fonts.h"
+#include "heaprest.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../third_party/stb_image_write.h"
 
@@ -162,11 +163,15 @@ static double heapTrim()
 	return nowMs() - t0;
 }
 
-static void letGoForGame(Menu& ui)
+static banana::HeapRest gHeapRest;	// (the loop at rest: a trim again only when more was freed since the last, heaprest.h)
+
+static void letGoForGame(Menu& ui, SoftBackend& be)
 {
 	forgetDecoded();
 	ui.trim();
+	be.letGoKept();
 	const double ms = heapTrim();
+	gHeapRest.trimmed(mallinfo2().fordblks);
 	logf("let go for the game (the heap trimmed in %.1f ms)", ms);
 }
 
@@ -1592,6 +1597,39 @@ static void arrivalFrame(SoftBackend& be, const std::vector<uint32_t>* boot, con
 	}
 }
 
+// what the process holds now (RSS) and the texture caches' shares of it (the menu's, the settings'), two log lines:
+// the headless "mem" op, and the live menu when /run/banana/mem-report is written (docs/THOR-QOL-PERF-2026-12.md: the
+// menu's memory before and after games, on the device)
+static void memReport(Menu& ui, SoftBackend& be, Settings& settings)
+{
+	std::ifstream st("/proc/self/status");
+	std::string ln, rss;
+	auto kb = [](const std::string& l) { return std::to_string(atol(l.c_str() + l.find(':') + 1) / 1024) + " MB"; };
+	std::string hwm, anon;
+	while (std::getline(st, ln))
+	{
+		if (ln.compare(0, 6, "VmRSS:") == 0) rss = ln.substr(6);
+		else if (ln.compare(0, 6, "VmHWM:") == 0) hwm = kb(ln);
+		else if (ln.compare(0, 8, "RssAnon:") == 0) anon = kb(ln);
+	}
+	// (the heap: in use, free in its arenas - kept by the allocator, counted in RSS once touched - and mapped on its own)
+	struct mallinfo2 mi = mallinfo2();
+	auto mb = [](double b) { return b / 1048576; };
+	logf("mem: HWM %s, anon %s; heap %.1f MB used, %.1f MB free in arenas, %.1f MB mapped; textures %d, %.1f MB pictures, %.1f MB scaled samples, %.1f MB rows; backend buffers %.1f MB%s%s",
+		hwm.c_str(), anon.c_str(), mb((double)mi.uordblks), mb((double)mi.fordblks), mb((double)mi.hblkhd), texMem.count.load(), mb((double)texMem.pixels.load()),
+		mb((double)texMem.samples.load()), mb((double)texMem.rows.load()), mb((double)be.bufferBytes()),
+		dynamic_cast<LayoutMenu*>(&ui) ? "; layout " : "", dynamic_cast<LayoutMenu*>(&ui) ? dynamic_cast<LayoutMenu*>(&ui)->memReport().c_str() : "");
+	Settings::CacheStats ss = settings.cacheStats();
+	char sc[96];
+	snprintf(sc, sizeof sc, "; settings cache %zu entries, %.1f MB of a %.1f MB budget", ss.entries, ss.bytes / 1048576.0, ss.budget / 1048576.0);
+	if (auto* rm = dynamic_cast<RndsMenu*>(&ui))
+	{
+		rnds::UI::CacheStats cs = rm->engine().cacheStats();
+		logf("mem: RSS%s; texture cache %zu entries, %.1f MB of a %.1f MB budget%s", rss.c_str(), cs.entries, cs.bytes / 1048576.0, cs.budget / 1048576.0, sc);
+	}
+	else logf("mem: RSS%s%s", rss.c_str(), sc);
+}
+
 static int runHeadless(const Options& o, Host& lib, const std::string& variant, const std::string& theme)
 {
 	SoftBackend be(o.w, o.h);
@@ -2060,7 +2098,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			if (settings.isOpen()) { settings.update(now); settings.update(now); settingsRender(); }
 			else { settle(); ui.render(); }
 		}
-		else if (op == "trim") { letGoForGame(ui); logf("trim"); }	// trim: what a game's start lets go of
+		else if (op == "trim") { letGoForGame(ui, be); logf("trim"); }	// trim: what a game's start lets go of
 		else if (op == "heaptrim") logf("heaptrim: %.1f ms", heapTrim());	// heaptrim: the menu at rest gives the heap's free memory back
 		// wakein: the ms until the next frame the main loop would draw untouched (-1: none), as it works it out
 		else if (op == "wakein")
@@ -2115,36 +2153,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 			now = end;
 			logf("idlebench: %d frames in %.0f ms untouched (%d screens changed), the first at idle %.0f ms: %s", frames, ms, changed, firstIdle, runs.empty() ? "none" : runs.c_str());
 		}
-		else if (op == "mem")
-		{
-			// mem: what the process holds now (RSS) and the texture caches' shares of it (the menu's, the settings')
-			std::ifstream st("/proc/self/status");
-			std::string ln, rss;
-			auto kb = [](const std::string& l) { return std::to_string(atol(l.c_str() + l.find(':') + 1) / 1024) + " MB"; };
-			std::string hwm, anon;
-			while (std::getline(st, ln))
-			{
-				if (ln.compare(0, 6, "VmRSS:") == 0) rss = ln.substr(6);
-				else if (ln.compare(0, 6, "VmHWM:") == 0) hwm = kb(ln);
-				else if (ln.compare(0, 8, "RssAnon:") == 0) anon = kb(ln);
-			}
-			// (the heap: in use, free in its arenas - kept by the allocator, counted in RSS once touched - and mapped on its own)
-			struct mallinfo2 mi = mallinfo2();
-			auto mb = [](double b) { return b / 1048576; };
-			logf("mem: HWM %s, anon %s; heap %.1f MB used, %.1f MB free in arenas, %.1f MB mapped; textures %d, %.1f MB pictures, %.1f MB scaled samples, %.1f MB rows; backend buffers %.1f MB%s%s",
-				hwm.c_str(), anon.c_str(), mb((double)mi.uordblks), mb((double)mi.fordblks), mb((double)mi.hblkhd), texMem.count.load(), mb((double)texMem.pixels.load()),
-				mb((double)texMem.samples.load()), mb((double)texMem.rows.load()), mb((double)be.bufferBytes()),
-				dynamic_cast<LayoutMenu*>(&ui) ? "; layout " : "", dynamic_cast<LayoutMenu*>(&ui) ? dynamic_cast<LayoutMenu*>(&ui)->memReport().c_str() : "");
-			Settings::CacheStats ss = settings.cacheStats();
-			char sc[96];
-			snprintf(sc, sizeof sc, "; settings cache %zu entries, %.1f MB of a %.1f MB budget", ss.entries, ss.bytes / 1048576.0, ss.budget / 1048576.0);
-			if (auto* rm = dynamic_cast<RndsMenu*>(&ui))
-			{
-				rnds::UI::CacheStats cs = rm->engine().cacheStats();
-				logf("mem: RSS%s; texture cache %zu entries, %.1f MB of a %.1f MB budget%s", rss.c_str(), cs.entries, cs.bytes / 1048576.0, cs.budget / 1048576.0, sc);
-			}
-			else logf("mem: RSS%s%s", rss.c_str(), sc);
-		}
+		else if (op == "mem") memReport(ui, be, settings);	// mem: what the process holds now (RSS) and the texture caches' shares of it
 		else if (op == "touch")
 		{
 			// touch <screen> <x> <y>: a tap, in px of a 640x480 panel
@@ -4903,6 +4912,9 @@ int main(int argc, char** argv)
 		// much longer before it saw it
 		const int pidFd = (int)syscall(SYS_pidfd_open, pid, 0);
 		bool linkSeen = false, pipeWarned = false;
+		double panelDrawn = nowMs();	// (the panel's last frame, and whether rows it made may still be held: Q6)
+		bool keptHeld = true;
+		double stillMs = 10000;	// (how long still before they go: doubled after each let-go)
 		for (;;)
 		{
 			pid_t w = waitpid(pid, &status, WNOHANG);
@@ -4968,7 +4980,29 @@ int main(int argc, char** argv)
 					Damage dmg[2] = { be.takeDamage(0), be.takeDamage(1) };
 					disp.present(scr, dmg);
 					want = false;
+					panelDrawn = t;
+					keptHeld = true;
 				}
+				// (the panel untouched for 10 s: the blended rows and scaled samples its last frames made let go - 36 MB at
+				// the AYN Thor's sizes, held for the rest of the game; made again by the panel's next frame. Q6. A panel that
+				// draws now and then would make them and let them go each time: the wait doubles after each let-go, up to 5
+				// minutes, so one that changes every half minute keeps them after the second time)
+				else if (keptHeld && t - panelDrawn > stillMs)
+				{
+					be.letGoKept();
+					keptHeld = false;
+					const double ms = heapTrim();
+					gHeapRest.trimmed(mallinfo2().fordblks);
+					if (stillMs == 10000) logf("game panel: still for 10 s, its kept rows let go (the heap trimmed in %.1f ms)", ms);
+					stillMs = std::min(stillMs * 2, 300000.0);
+				}
+			}
+			// (/run/banana/mem-report during a game: the menu's memory in its log now, as the main loop does - Q6)
+			if (access("/run/banana/mem-report", F_OK) == 0)
+			{
+				unlink("/run/banana/mem-report");
+				std::lock_guard<std::mutex> l(worker.uiLock);
+				memReport(*ui, be, settingsView);
 			}
 			// for testing over SSH (as /run/banana/launch): "x y" in /run/banana/panel-tap, a tap on the game panel at
 			// that place of a 640x480 panel (the companion's tabs and pages, with no hands on the handheld)
@@ -5173,7 +5207,7 @@ int main(int argc, char** argv)
 		boost.release();
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
-			letGoForGame(*ui);
+			letGoForGame(*ui, be);
 		}
 		if (tail) disp.holdWindows();
 		const char* FIFO = "/run/banana/retroarch.cmd";
@@ -6128,6 +6162,17 @@ int main(int argc, char** argv)
 			drawn = true;
 			dirty = false;
 		}
+		// (the compositor's windows quiet for 3 s: the frame they show handed over again as the canvas has it, one pixel of
+		// it copied - SDL commits the whole window from its texture - with no frame drawn; the canvas' own damage is left
+		// for the next real frame. docs/THOR-QOL-PERF-2026-12.md Q1)
+		if (!want && !drawn && disp.takeRefresh() && disp.isOpen() && !disp.flipPending() && !asleep && !cover.on && !saver.dark)
+		{
+			const uint32_t* scr[2] = { be.pixels(0), be.pixels(1) };
+			Damage one[2];
+			for (auto& d : one) { d.x0 = d.y0 = 0; d.x1 = d.y1 = 1; }
+			disp.present(scr, one);
+			if (const char* e = getenv("BANANA_FRAME_STATS")) if (*e) logf("windows handed over again (no frame drawn)");
+		}
 		if (drawn && disp.isOpen() && !disp.flipPending())
 		{
 			const uint32_t* scr[2] = { be.pixels(0), be.pixels(1) };
@@ -6152,9 +6197,10 @@ int main(int argc, char** argv)
 		{
 			heapLooked = nowMs();
 			struct mallinfo2 mi = mallinfo2();
-			if (mi.fordblks >= (16u << 20))
+			if (gHeapRest.due(mi.fordblks))
 			{
 				const double ms = heapTrim();
+				gHeapRest.trimmed(mallinfo2().fordblks);
 				logf("at rest: %.0f MB free in the heap given back in %.1f ms", mi.fordblks / 1048576.0, ms);
 			}
 		}
@@ -6301,14 +6347,24 @@ int main(int argc, char** argv)
 			{
 				// (the loop's next pass looks for the launch file); banana-fetch's runner's word that a job finished: said over
 				// the top panel, whatever the menu shows (its progress is in a folder of its own, not watched)
+				// ...and /run/banana/mem-report written: the menu's memory in its log (memReport), for measuring it on the
+				// device before and after games
 				alignas(inotify_event) char buf[1024];
+				bool memAsked = false;
 				for (ssize_t n; (n = read(launchWatch, buf, sizeof buf)) > 0;)
 					for (char* q = buf; q < buf + n;)
 					{
 						auto* e = (inotify_event*)q;
 						if (e->len && strcmp(e->name, "fetch.finished") == 0) fetchDone = true;
+						if (e->len && strcmp(e->name, "mem-report") == 0) memAsked = true;
 						q += sizeof(inotify_event) + e->len;
 					}
+				// (still there: one written during a game was answered by the game panel's loop, its event left queued here)
+				if (memAsked && unlink("/run/banana/mem-report") == 0)
+				{
+					std::lock_guard<std::mutex> l(worker.uiLock);
+					memReport(*ui, be, settingsView);
+				}
 			}
 			else if (p.fd == uevent)
 			{

@@ -99,5 +99,32 @@ fp.saved = None
 _src = open(pg.__file__).read()
 if [l for l in _src.splitlines() if "top_is_menu()" in l and not l.lstrip().startswith(("def ", "#"))]:
     bad("the guard's loop asks sway for its tree (top_is_menu) again")
+# input seen once a second, not woken for every event: within INPUT_QUIET of an input the devices aren't watched
+if not hasattr(pg, "watch"): bad("no watch(): every input event wakes the guard")
+else:
+    w, t = pg.watch({3: "e3"}, 100.0, 99.6)
+    if w or not 0.59 < t < 0.61: bad("input watched again 0.4 s after the last one (%r, %.2f)" % (w, t))
+    w, t = pg.watch({3: "e3"}, 100.0, 98.0)
+    if w != [3] or t != 1.0: bad("input not watched 2 s after the last one (%r, %.2f)" % (w, t))
+# ...and the loop itself under a pad streaming 500 events a second (a held DualSense's motion sensors): its wakes counted
+import threading, time as _t, select as _sel
+rfd, wfd = os.pipe()
+os.set_blocking(rfd, False)
+pg.open_inputs = lambda: {rfd: "/dev/input/event99"}
+wakes = [0]
+_real = _sel.select
+def counted(r, w_, x, t=None):
+    wakes[0] += 1
+    return _real(r, w_, x, t)
+pg.select.select = counted
+def feed():
+    while True:
+        try: os.write(wfd, b"x" * 24)
+        except BlockingIOError: pass
+        _t.sleep(0.002)
+threading.Thread(target=feed, daemon=True).start()
+threading.Thread(target=pg.main, daemon=True).start()
+_t.sleep(1.5); w0 = wakes[0]; _t.sleep(3.0); n = wakes[0] - w0
+if n > 12: bad("the loop woke %d times in 3 s of a streaming pad (once an event)" % n)
 if not fails: print("panel-guard: all passed")
 sys.exit(1 if fails else 0)

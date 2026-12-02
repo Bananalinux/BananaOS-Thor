@@ -14,6 +14,7 @@
 /ui/tests/friends-test
 /ui/tests/input-test
 /ui/tests/sheet-test
+/ui/tests/heaprest-test
 /ui/tests/presentfull-test
 /ui/tests/video-test
 /ui/tests/themesync-test

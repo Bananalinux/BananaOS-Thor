@@ -53,12 +53,26 @@ namespace banana
 	static void sdlWatchWindows() { sdlWatchUntil = monoNs() + 20000000000LL; }
 
 
-	// the loop's wake-up: at a time (a pending present's refresh), else SDL's events pumped every 50 ms
+	// until when (monoNs) SDL's events are pumped every 50 ms: half a second after a present or a window's event, and while the
+	// windows are watched (sdlWatchUntil); at rest every BANANA_SDL_PUMP_MS (500) instead. Every 50 ms for good was 20
+	// wake-ups a second of an idle menu and under a game's panel (docs/THOR-QOL-PERF-2026-12.md Q4)
+	static int64_t sdlBusyUntil = 0;
+	static void sdlBusy() { sdlBusyUntil = monoNs() + 500000000LL; }
+	static bool sdlSlowArmed = false;
+	static bool sdlQuiet() { const int64_t n = monoNs(); return n >= sdlBusyUntil && n >= sdlWatchUntil; }
+	static long sdlSlowNs()
+	{
+		static const long ms = [] { const char* e = getenv("BANANA_SDL_PUMP_MS"); const long v = e && *e ? atol(e) : 500; return v < 50 ? 50 : v > 999 ? 999 : v; }();
+		return ms * 1000000L;
+	}
+
+	// the loop's wake-up: at a time (a pending present's refresh), else SDL's events pumped every 50 ms (sdlQuiet: slower)
 	void Display::sdlArm(int64_t at)
 	{
 		if (sdlTimer < 0) return;
 		itimerspec its = {};
-		its.it_interval.tv_nsec = 50 * 1000000L;
+		sdlSlowArmed = sdlQuiet();
+		its.it_interval.tv_nsec = sdlSlowArmed ? sdlSlowNs() : 50 * 1000000L;
 		if (at > 0) { its.it_value.tv_sec = at / 1000000000; its.it_value.tv_nsec = at % 1000000000; }
 		else { const int64_t n = monoNs() + its.it_interval.tv_nsec; its.it_value.tv_sec = n / 1000000000; its.it_value.tv_nsec = n % 1000000000; }
 		timerfd_settime(sdlTimer, TFD_TIMER_ABSTIME, &its, nullptr);
@@ -238,6 +252,7 @@ namespace banana
 		masterAtOpen = true;
 		blank();
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		return true;
 	}
 
@@ -298,6 +313,7 @@ namespace banana
 	void Display::sdlRestore(int mask)
 	{
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		for (int s = 0; s < 2; s++)
 			if ((mask & (1 << s)) && theirCon[s] && theirFs[s])
 				swayRun("[con_id=" + std::to_string(theirCon[s]) + "] fullscreen enable");
@@ -347,6 +363,7 @@ namespace banana
 	{
 		if (!borrowMask) return;
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		for (int s = 0; s < 2; s++)
 			if ((borrowMask & (1 << s)) && sdlWin[s]) { SDL_DestroyWindow(W_(sdlWin[s])); sdlWin[s] = nullptr; }
 		SDL_PumpEvents();
@@ -379,6 +396,7 @@ namespace banana
 		if (!sdlSheet) return;
 		sdlSheet = false;
 		sdlWatchWindows();
+		if (!pending) sdlArm(0);	// (the pump fast again at once, not at the slow tick: Q4)
 		if (sdlWin[1]) { SDL_DestroyWindow(W_(sdlWin[1])); sdlWin[1] = nullptr; }
 		SDL_PumpEvents();
 		sdlRestore(2);
@@ -487,6 +505,7 @@ namespace banana
 		// a flip pending until the next refresh: one after the last, or now when the menu was idle longer than that
 		if (any && sdlTimer >= 0)
 		{
+			sdlBusy();
 			const int64_t now = monoNs();
 			sdlDue = std::max(now + 500000, sdlDue + sdlPeriod);
 			pending = 1;
@@ -501,8 +520,11 @@ namespace banana
 		if (sdlTimer >= 0 && read(sdlTimer, &ticks, sizeof ticks) < 0) {}
 		if (pending && monoNs() >= sdlDue - 200000) { pending = 0; sdlArm(0); }
 		// (a compositor that lost its picture of the windows - an output turned off and on, a VT handed to a game and
-		// back - asks for nothing, and an idle menu presents nothing: the whole of both screens again after 3 quiet s)
-		if (!pending && sdlDue > 0 && monoNs() - sdlDue > 3000000000LL) { exposed = true; sdlDue = monoNs(); }
+		// back - asks for nothing, and an idle menu presents nothing: both screens handed over again after 3 quiet s -
+		// the frame the menu has, not drawn again: that was a whole render of both screens every 3 s at rest, ~40 ms of
+		// a core each time on a PC. BANANA_SDL_REFRESH_S: another period, 0 never)
+		static const int64_t every = [] { const char* e = getenv("BANANA_SDL_REFRESH_S"); return (e && *e ? atoll(e) : 3) * 1000000000LL; }();
+		if (every > 0 && !pending && sdlDue > 0 && monoNs() - sdlDue > every) { refresh = true; sdlDue = monoNs(); }
 		// (an output that went away and came back - a VT handed to a game and back - had sway move our window to the other
 		// output, where it stayed hidden behind the top one: each window back on its own output; or left on a workspace of
 		// its output that is no longer the one shown, not fullscreen: sway made a new one). Looked at every 3 s whether
@@ -545,6 +567,8 @@ namespace banana
 				for (auto& f : sdlWhole) f.soon();	// (its surface may be made again: whole presents)
 			}
 		if (redraw) { exposed = true; sdlWatchWindows(); }
+		// (busy again - a present, an event, the windows watched - or quiet now: the pump's period changed)
+		if (!pending && sdlSlowArmed != sdlQuiet()) sdlArm(0);
 	}
 
 	void Display::blankSdl()

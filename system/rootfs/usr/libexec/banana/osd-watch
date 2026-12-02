@@ -2,19 +2,24 @@
 # The menu's level card for the volume and the brightness where no bananad says so (ROCKNIX, the AYN Thor: its own
 # input_sense changes them, by its volume and brightness scripts). Follows the sound server's default sink (pactl
 # subscribe: an event when a sink changes, its level then read as the menu's volume script reads it) and the two
-# screens' backlights (BANANA_BACKLIGHT_TOP / _BOTTOM, start_banana.sh's; sysfs has no event for a brightness, so they
-# are read 4 times a second, with the shell's own read). A new level is written as bananad's osd() writes it,
+# screens' backlights (BANANA_BACKLIGHT_TOP / _BOTTOM, start_banana.sh's). A brightness written to sysfs is a kernel
+# uevent (the backlight class's "change", SOURCE=sysfs): udevadm monitor's line wakes the watcher, which then reads both
+# levels with the shell's own read, and it looks once every 2 s besides (one missed event: the card 2 s late). Without
+# udevadm, the levels are read 4 times a second as before. (It was 4 times a second always, 8-11 processes a second
+# for the menu's whole life, games included: docs/THOR-QOL-PERF-2026-12.md Q2.) A new level is written as bananad's osd() writes it,
 # "volume 85" / "brightness 40" in /run/banana/osd, and banana-ui gets SIGUSR2. Nothing at the start, for a panel
 # switched off or back on (a game's unused screen, backlight off/on), or for an unchanged level.
 #   osd-watch <banana-ui's pid>          until that process is gone (start_banana.sh: its own pid, before its exec)
-# (host tests: BANANA_SYS, BANANA_RUN, BANANA_PACTL, BANANA_VOLUME, BANANA_OSD_INTERVAL)
+# (host tests: BANANA_SYS, BANANA_RUN, BANANA_PACTL, BANANA_VOLUME, BANANA_UDEVADM, BANANA_OSD_INTERVAL, BANANA_OSD_ALIVE)
 UI=$1
 case $UI in ''|*[!0-9]*) echo "osd-watch <banana-ui's pid>" >&2; exit 2 ;; esac
 SYS=${BANANA_SYS:-/sys}
 RUN=${BANANA_RUN:-/run/banana}
 PACTL=${BANANA_PACTL:-pactl}
 VOLUME=${BANANA_VOLUME:-/usr/libexec/banana/volume}
+UDEVADM=${BANANA_UDEVADM:-udevadm}
 EVERY=${BANANA_OSD_INTERVAL:-0.25}
+ALIVE=${BANANA_OSD_ALIVE:-2}
 B=$SYS/class/backlight
 # (pactl's socket: ROCKNIX's sound server's, under its runtime dir)
 [ -z "$XDG_RUNTIME_DIR" ] && [ -d /var/run/0-runtime-dir ] && export XDG_RUNTIME_DIR=/var/run/0-runtime-dir
@@ -29,7 +34,8 @@ pct() {
     read -r m < "$B/$1/max_brightness" 2>/dev/null && read -r c < "$B/$1/brightness" 2>/dev/null || return 0
     [ "$m" -gt 0 ] 2>/dev/null && echo $(( (c * 100 + m / 2) / m ))
 }
-raw() { [ -n "$1" ] && read -r c < "$B/$1/brightness" 2>/dev/null && echo "$c"; }
+# a panel's raw level into v ("" when it has none), with no process started
+rd() { v=; [ -n "$1" ] && { read -r v < "$B/$1/brightness"; } 2>/dev/null; return 0; }
 
 # the volume: pactl subscribe into a fifo, read by a child of this one; both started again if the server goes away
 FIFO=$RUN/osd-watch.fifo.$$
@@ -57,23 +63,73 @@ volume_stop() {
     PA=; RD=
     rm -f "$FIFO"
 }
-trap 'volume_stop; exit 0' TERM INT HUP
+# the backlights' events: udevadm monitor into a fifo, each line a poke (SIGUSR1) to this shell, which looks at the
+# levels; started again with the volume's if it goes away. "" when there's no udevadm: then the levels are polled
+FIFO2=$RUN/osd-watch.bl.$$
+UM=; UR=
+bl_start() {
+    command -v "$UDEVADM" >/dev/null 2>&1 || return 0
+    rm -f "$FIFO2"; mkfifo "$FIFO2" 2>/dev/null || return 0
+    "$UDEVADM" monitor --kernel --subsystem-match=backlight > "$FIFO2" 2>/dev/null &
+    UM=$!
+    me=$$
+    (
+        while IFS= read -r l; do
+            case $l in *change*) kill -USR1 "$me" 2>/dev/null ;; esac
+        done
+    ) < "$FIFO2" &
+    UR=$!
+}
+bl_stop() {
+    [ -n "$UM" ] && kill "$UM" 2>/dev/null
+    [ -n "$UR" ] && kill "$UR" 2>/dev/null
+    UM=; UR=
+    rm -f "$FIFO2"
+}
+SP=
+trap 'volume_stop; bl_stop; [ -n "$SP" ] && kill "$SP" 2>/dev/null; exit 0' TERM INT HUP
+# (a poke: the wait below ends at once, and the levels are looked at; one that came while they were being read: no wait)
+poked=0
+trap 'poked=1; [ -n "$SP" ] && kill "$SP" 2>/dev/null' USR1
 
 TOP=${BANANA_BACKLIGHT_TOP}; BOT=${BANANA_BACKLIGHT_BOTTOM}
-t=$(raw "$TOP"); b=$(raw "$BOT")
+rd "$TOP"; t=$v; rd "$BOT"; b=$v
 volume_start
-k=0
+bl_start
+k=0; ends=0; bl_k=0
 while kill -0 "$UI" 2>/dev/null; do
-    sleep "$EVERY"
-    nt=$(raw "$TOP"); nb=$(raw "$BOT")
+    if [ -n "$UM" ]; then
+        if [ "$poked" = 0 ]; then
+            sleep "$ALIVE" &
+            SP=$!
+            # (a poke between the look at poked and this: no wait)
+            [ "$poked" = 0 ] && wait "$SP"
+            kill "$SP" 2>/dev/null
+            SP=
+        fi
+        poked=0
+    else
+        sleep "$EVERY"
+    fi
+    rd "$TOP"; nt=$v; rd "$BOT"; nb=$v
     # (a change to or from 0 is a screen switched off or on, not a level picked)
     if [ "$nt" != "$t" ] && [ "${nt:-0}" != 0 ] && [ "${t:-0}" != 0 ]; then osd brightness "$(pct "$TOP")"
     elif [ "$nb" != "$b" ] && [ "${nb:-0}" != 0 ] && [ "${b:-0}" != 0 ]; then osd brightness "$(pct "$BOT")"
     fi
     t=$nt; b=$nb
-    # pactl gone (the server restarted): again, every 2 s or so
+    # pactl or udevadm gone (the server restarted): again, every 2 s or so
     k=$((k + 1))
-    if [ $((k % 8)) = 0 ] && { [ -z "$PA" ] || ! kill -0 "$PA" 2>/dev/null; }; then volume_stop; volume_start; fi
+    if [ -n "$UM" ] || [ $((k % 8)) = 0 ]; then
+        if [ -z "$PA" ] || ! kill -0 "$PA" 2>/dev/null; then volume_stop; volume_start; fi
+        # (udevadm that can't run here - no netlink in this view: after its third quick end - within 10 looks of its
+        # start - the levels are polled; one that ran longer, ended by a udev restart, only counts as a first)
+        if [ -n "$UM" ] && ! kill -0 "$UM" 2>/dev/null; then
+            bl_stop
+            if [ $((k - bl_k)) -gt 10 ]; then ends=1; else ends=$((ends + 1)); fi
+            [ "$ends" -lt 3 ] && { bl_start; bl_k=$k; }
+        fi
+    fi
 done
 volume_stop
+bl_stop
 exit 0

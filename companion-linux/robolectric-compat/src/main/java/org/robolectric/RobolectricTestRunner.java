@@ -32,10 +32,15 @@ public class RobolectricTestRunner extends BlockJUnit4ClassRunner {
     public RobolectricTestRunner(Class<?> testClass) throws InitializationError { super(testClass); }
 
     @Override protected Statement methodBlock(FrameworkMethod method) {
-        Statement inner = super.methodBlock(method);
+        // the app first: JUnit makes the test object inside methodBlock, and field initializers read the Application
+        // (private val ctx = RuntimeEnvironment.getApplication()), as under Robolectric
+        File dir;
+        try { dir = setUp(method); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+        Statement inner;
+        try { inner = super.methodBlock(method); }
+        catch (RuntimeException | Error e) { try { tearDown(dir); } catch (IOException ignored) { } throw e; }
         return new Statement() {
             @Override public void evaluate() throws Throwable {
-                File dir = setUp(method);
                 try { inner.evaluate(); }
                 finally { tearDown(dir); }
             }

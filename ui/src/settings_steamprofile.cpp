@@ -30,13 +30,11 @@ namespace banana
 		return c;
 	}
 
-	static std::string spLib(const char* tool)
+	std::string Settings::spTool()
 	{
-		const char* lx = getenv("BANANA_LIBEXEC");
-		std::string p = std::string(lx && *lx ? lx : "/usr/libexec/banana") + "/" + tool;
+		const std::string p = libexecTool("steam-profile");
 		return access(p.c_str(), X_OK) == 0 ? p : "";
 	}
-	static std::string spTool() { return spLib("steam-profile"); }
 
 	// a Steam tab entry's app id: ROCKNIX's .desktop file, its "Exec=steam steam://rungameid/<id>"; "" for anything else
 	std::string Settings::steamAppOf(const std::string& path)
@@ -64,10 +62,7 @@ namespace banana
 		spVal.clear(); spLayer.clear(); spWhy.clear(); spStep.clear();
 		spAt.assign(spChoices().size(), 0);
 		spDirty.assign(spChoices().size(), false);
-		// (the frame cap is pc-perf's: no row where it isn't on this system)
 		spRows.clear();
-		for (int i = 0; i < (int)spChoices().size(); i++)
-			if (std::string(spChoices()[i].key) != "fps" || !spLib("pc-perf").empty()) spRows.push_back(i);
 		const std::string tool = spTool();
 		if (tool.empty() || spApp.empty()) return;
 		std::string out;
@@ -84,6 +79,14 @@ namespace banana
 			std::string v = l.substr(eq + 3), layer;
 			if (k == "why") { spWhy = v; continue; }
 			if (k == "step") { spStep = v; continue; }
+			// (the keys the tool can put in on this system - the frame cap only with pc-perf: a row for each)
+			if (k == "keys")
+			{
+				const std::string keys = " " + v + " ";
+				for (int i = 0; i < (int)spChoices().size(); i++)
+					if (keys.find(std::string(" ") + spChoices()[i].key + " ") != std::string::npos) spRows.push_back(i);
+				continue;
+			}
 			const size_t par = v.rfind(" (");
 			if (par != std::string::npos && v.back() == ')') { layer = v.substr(par + 2, v.size() - par - 3); v.erase(par); }
 			spVal[k] = v; spLayer[k] = layer;
@@ -108,17 +111,18 @@ namespace banana
 		spApp = steamAppOf(path);
 		spTitle = title;
 		spSel = 0;
-		spChanged = false;
 		spResetArmed = false;
 		spLoad();
 	}
+
+	std::string Settings::spGet(const char* k) const { auto it = spVal.find(k); return it == spVal.end() ? std::string() : it->second; }
 
 	std::string Settings::steamProfileState() const
 	{
 		if (page != STEAMPROFILE || !mOpen) return "closed";
 		std::string r = "app=" + spApp + " sel=" + std::to_string(spSel);
 		for (int i : spRows) r += std::string(" ") + spChoices()[i].key + "=" + (spAt[i] ? spChoices()[i].values[spAt[i]] : "-");
-		auto f = [&](const char* k) { auto it = spVal.find(k); return it == spVal.end() ? std::string("-") : it->second; };
+		auto f = [&](const char* k) { const std::string v = spGet(k); return v.empty() ? std::string("-") : v; };
 		return r + " applies:d3d=" + f("d3d") + ",fps=" + f("fps") + ",preset=" + f("preset") + " step=" + spStep;
 	}
 
@@ -140,15 +144,13 @@ namespace banana
 	// the rows as the owner's keys (steam-profile set: an empty value drops one, the recommended applies again)
 	void Settings::steamProfileSave()
 	{
-		if (!spChanged || spApp.empty()) return;
 		const std::string tool = spTool();
-		if (tool.empty()) return;
+		if (tool.empty() || spApp.empty()) return;
 		// (only the rows changed here: an owner's key the rows have no choice for - fps=45 by hand - stays)
 		std::vector<std::string> a = { tool, "set", spApp };
 		for (int i : spRows) if (spDirty[i]) a.push_back(std::string(spChoices()[i].key) + "=" + spChoices()[i].values[spAt[i]]);
-		if (a.size() == 3) { spChanged = false; return; }
-		spRun(a);
-		spChanged = false;
+		if (a.size() > 3) spRun(a);
+		spDirty.assign(spDirty.size(), false);
 	}
 
 	Settings::Result Settings::pressSteamProfile(Key k)
@@ -160,7 +162,7 @@ namespace banana
 			if (spSel >= n) return NONE;
 			const int i = spRows[spSel], m = (int)spChoices()[i].values.size();
 			spAt[i] = (spAt[i] + d + m) % m;
-			spChanged = true; spDirty[i] = true;
+			spDirty[i] = true;
 			return MOVED;
 		};
 		switch (k)
@@ -174,7 +176,6 @@ namespace banana
 			if (!spResetArmed) { spResetArmed = true; return MOVED; }
 			spResetArmed = false;
 			if (!spTool().empty() && !spApp.empty()) spRun({ spTool(), "reset", spApp });
-			spChanged = false;
 			spLoad();
 			return MOVED;
 		case Key::B: steamProfileSave(); page = spBack; message.clear(); return MOVED;
@@ -198,7 +199,7 @@ namespace banana
 	void Settings::renderSteamProfile()
 	{
 		SPal p = pal(light);
-		auto v = [&](const char* k) { auto it = spVal.find(k); return it == spVal.end() ? std::string() : it->second; };
+		auto v = [&](const char* k) { return spGet(k); };
 		be->beginScreen(0);
 		box("screen", false, 0, 0, 640, 480);
 		box("hero", false, 18, 20, 604, 436);

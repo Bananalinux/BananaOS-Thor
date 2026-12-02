@@ -576,11 +576,13 @@ namespace banana
 		void renderSteamProfile();
 		void steamProfileSave();
 		void spLoad();
+		std::string spGet(const char* k) const;
+		static std::string spTool();
 		Page spBack = LIST;
 		std::string spApp, spTitle, spWhy, spStep;
 		std::map<std::string, std::string> spVal, spLayer;
 		int spSel = 0;
-		bool spChanged = false, spResetArmed = false;
+		bool spResetArmed = false;
 		std::vector<int> spAt, spRows;	// (spRows: the choices shown, by index; spDirty: those the owner changed)
 		std::vector<bool> spDirty;
 		Result touchFanCurve(float x, float y);

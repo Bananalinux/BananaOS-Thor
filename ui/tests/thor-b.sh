@@ -120,21 +120,19 @@ for s in top bot; do [ -f "$OUT/thor-b-profile-$s.png" ] || { echo "FAIL thor-b:
 cat > "$Tb/libexec/steam-profile" <<SH
 #!/bin/sh
 case \$1 in
-show) printf 'd3d = wined3d (learned)\nfps = 40 (yours)\npreset = balanced (default)\nargs = -force-d3d11 -screen-fullscreen 1 (engine unity)\nengine = unity (curated)\nstep = 1 of 3\nwhy = Unity: D3D11 through DXVK, held to 60 fps. stepped down 1 time(s) after starts that ended early: d3d=wined3d; your own keys over it\n' ;;
+show) printf 'd3d = wined3d (learned)\nfps = 40 (yours)\npreset = balanced (default)\nargs = -force-d3d11 -screen-fullscreen 1 (engine unity)\nengine = unity (curated)\nstep = 1 of 3\nkeys = d3d preset '"\$SP_FPS"'\nwhy = Unity: D3D11 through DXVK, held to 60 fps. stepped down 1 time(s) after starts that ended early: d3d=wined3d; your own keys over it\n' ;;
 *) echo "steam-profile \$*" >> "$Tb/steamprofile-calls" ;;
 esac
 SH
 chmod +x "$Tb/libexec/steam-profile"; rm -f "$Tb/steamprofile-calls"
-printf '#!/bin/sh\n' > "$Tb/libexec/pc-perf"; chmod +x "$Tb/libexec/pc-perf"
 mkdir -p "$Tb/roms/steam"
 printf '[Desktop Entry]\nName=Hollow Knight\nExec=steam steam://rungameid/367520\n' > "$Tb/roms/steam/Hollow Knight.desktop"
 printf '[Desktop Entry]\nName=Shortcut\nExec=steam steam://rungameid/12345678901234567\n' > "$Tb/roms/steam/Shortcut.desktop"
-tb_run steamprofile "steamprofile $Tb/roms/steam/Hollow Knight.desktop; shot steamprofile; press down; press right; press right; steamprofilestate; press b; steamprofile $Tb/roms/steam/Hollow Knight.desktop; press y; steamprofilestate; press y; steamprofile $Tb/roms/steam/Shortcut.desktop"
+tb_run steamprofile "steamprofile $Tb/roms/steam/Hollow Knight.desktop; shot steamprofile; press down; press right; press right; steamprofilestate; press b; steamprofile $Tb/roms/steam/Hollow Knight.desktop; press y; steamprofilestate; press y; steamprofile $Tb/roms/steam/Shortcut.desktop" SP_FPS=fps
 tb_check steamprofile "steamprofile: app=367520 sel=0 d3d=- fps=40 preset=- applies:d3d=wined3d,fps=40,preset=balanced step=1 of 3"
 tb_check steamprofile "steamprofilestate: app=367520 sel=1 d3d=- fps=off preset=- "
 tb_check steamprofile "steamprofile: app= sel=0"
-# without pc-perf (PR #15) no Frame cap row: it would change nothing
-rm -f "$Tb/libexec/pc-perf"
+# the tool offers no fps (no pc-perf, PR #15): no Frame cap row, it would change nothing
 tb_run steamprofile-noperf "steamprofile $Tb/roms/steam/Hollow Knight.desktop"
 tb_check steamprofile-noperf "steamprofile: app=367520 sel=0 d3d=- preset=- applies"
 grep -qx "steam-profile set 367520 fps=off" "$Tb/steamprofile-calls" 2>/dev/null || { echo "FAIL thor-b: steam profile not kept ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }

@@ -120,9 +120,10 @@ See `parity/memory.md` (about 200 MB PSS on the start screen with `bin/dsf-compa
 
 ## Results
 
-`parity/results.md` (the latest run): upstream's plain-JVM suite all green (3973); upstream's Robolectric suite 866 of 889,
-the rest failing on Robolectric itself or order-dependent there too; 484 of 2801 shots within the guide's pixel bar, the
-rest off mostly in glyph-edge anti-aliasing (text placed and shaped as Android's, smoothed by a different rasterizer).
+`parity/results.md` (the latest run, every test class in a JVM of its own on both sides): upstream's plain-JVM suite all
+green (3973); upstream's Robolectric suite 873 of 889 pass, every one of the 889 with the same outcome as on Android's
+Robolectric; 532 of 2871 shots within the guide's pixel bar, the median shot 1.39 % off, mostly glyph-edge anti-aliasing (text
+placed and shaped as Android's, smoothed by a different rasterizer).
 
 ## Progress
 

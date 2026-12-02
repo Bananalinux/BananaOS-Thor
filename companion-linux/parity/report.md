@@ -1,4 +1,4 @@
-# Pixel parity: 484 of 2801 shots pass (a pixel differs when a channel is off by > 8/255; a shot passes at <= 0.5 % differing pixels)
+# Pixel parity: 532 of 2871 shots pass (a pixel differs when a channel is off by > 8/255; a shot passes at <= 0.5 % differing pixels)
 
 | shot | result | differing pixels | max channel delta | count |
 |---|---|---|---|---|
@@ -121,20 +121,20 @@
 | BADGES_CAST_SHOTS/after_row_midcast_long_band.png | FAIL | 1.095 % | 77 | 6729 |
 | BADGES_CAST_SHOTS/after_row_rest.png | pass | 0.151 % | 128 | 2026 |
 | BADGES_CAST_SHOTS/after_row_rest_band.png | pass | 0.271 % | 77 | 1663 |
-| BAGS_SHOTS_DIR/1_bags_open_clam.png | FAIL | 15.731 % | 255 | 210674 |
-| BAGS_SHOTS_DIR/2_bags_locked_box.png | FAIL | 14.983 % | 255 | 200655 |
-| BAGS_SHOTS_DIR/3_bags_loot_inside.png | FAIL | 0.627 % | 239 | 8395 |
+| BAGS_SHOTS_DIR/1_bags_open_clam.png | pass | 0.480 % | 168 | 6434 |
+| BAGS_SHOTS_DIR/2_bags_locked_box.png | pass | 0.328 % | 189 | 4392 |
+| BAGS_SHOTS_DIR/3_bags_loot_inside.png | FAIL | 0.738 % | 255 | 9887 |
 | BAGS_SHOTS_DIR/4_bags_after_loot.png | pass | 0.174 % | 116 | 2336 |
 | BAGS_SHOTS_DIR/compare_2h_i158.png | FAIL | 2.067 % | 254 | 25813 |
 | BAGS_SHOTS_DIR/compare_2h_i159.png | FAIL | 2.067 % | 254 | 25813 |
 | BAGS_SHOTS_DIR/compare_rings_i158.png | FAIL | 1.205 % | 210 | 15043 |
 | BAGS_SHOTS_DIR/compare_rings_i159.png | FAIL | 1.205 % | 210 | 15043 |
-| BAGS_SHOTS_DIR/hover_2h_i158.png | FAIL | 14.342 % | 255 | 179090 |
-| BAGS_SHOTS_DIR/hover_2h_i159.png | FAIL | 14.342 % | 255 | 179090 |
-| BAGS_SHOTS_DIR/hover_chest_i158.png | FAIL | 13.531 % | 255 | 168964 |
-| BAGS_SHOTS_DIR/hover_chest_i159.png | FAIL | 13.531 % | 255 | 168964 |
-| BAGS_SHOTS_DIR/hover_rings_i158.png | FAIL | 13.419 % | 255 | 167558 |
-| BAGS_SHOTS_DIR/hover_rings_i159.png | FAIL | 13.419 % | 255 | 167558 |
+| BAGS_SHOTS_DIR/hover_2h_i158.png | FAIL | 1.510 % | 253 | 18851 |
+| BAGS_SHOTS_DIR/hover_2h_i159.png | FAIL | 1.510 % | 253 | 18851 |
+| BAGS_SHOTS_DIR/hover_chest_i158.png | FAIL | 1.152 % | 243 | 14389 |
+| BAGS_SHOTS_DIR/hover_chest_i159.png | FAIL | 1.152 % | 243 | 14389 |
+| BAGS_SHOTS_DIR/hover_rings_i158.png | FAIL | 0.994 % | 210 | 12415 |
+| BAGS_SHOTS_DIR/hover_rings_i159.png | FAIL | 0.994 % | 210 | 12415 |
 | BOTTOM_DEBUG_DIR/home_stage.png | FAIL | 1.770 % | 243 | 20519 |
 | BOTTOM_DEBUG_DIR/home_stage_fight.png | FAIL | 1.723 % | 243 | 19982 |
 | BOTTOM_SHOTS_DIR/bot_1_no_game.png | FAIL | 1.989 % | 248 | 23065 |
@@ -158,14 +158,14 @@
 | CASTBAR_MACRO_SHOTS_DIR/macro_bind_tab.png | FAIL | 0.737 % | 232 | 8541 |
 | CASTBAR_MACRO_SHOTS_DIR/macro_home_both.png | pass | 0.190 % | 103 | 2550 |
 | CASTBAR_MACRO_SHOTS_DIR/macro_home_both_bar.png | pass | 0.000 % | 4 | 0 |
-| CASTBAR_SHOTS_DIR/ask_picture_full_hidden.png | FAIL | 2.915 % | 243 | 39036 |
-| CASTBAR_SHOTS_DIR/ask_picture_full_rest.png | FAIL | 2.974 % | 243 | 39823 |
-| CASTBAR_SHOTS_DIR/ask_prompt.png | FAIL | 1.060 % | 234 | 12288 |
-| CASTBAR_SHOTS_DIR/ask_prompt_back.png | FAIL | 1.111 % | 234 | 12881 |
-| CASTBAR_SHOTS_DIR/ask_prompt_fight.png | FAIL | 1.068 % | 235 | 12379 |
-| CASTBAR_SHOTS_DIR/ask_prompt_hidden.png | FAIL | 1.163 % | 234 | 13483 |
-| CASTBAR_SHOTS_DIR/ask_prompt_mid.png | FAIL | 1.130 % | 234 | 13104 |
-| CASTBAR_SHOTS_DIR/ask_prompt_rest.png | FAIL | 1.060 % | 234 | 12288 |
+| CASTBAR_SHOTS_DIR/ask_picture_full_hidden.png | FAIL | 1.192 % | 243 | 15968 |
+| CASTBAR_SHOTS_DIR/ask_picture_full_rest.png | FAIL | 1.232 % | 243 | 16505 |
+| CASTBAR_SHOTS_DIR/ask_prompt.png | FAIL | 0.725 % | 219 | 8411 |
+| CASTBAR_SHOTS_DIR/ask_prompt_back.png | FAIL | 0.775 % | 219 | 8991 |
+| CASTBAR_SHOTS_DIR/ask_prompt_fight.png | FAIL | 0.734 % | 219 | 8510 |
+| CASTBAR_SHOTS_DIR/ask_prompt_hidden.png | FAIL | 0.813 % | 219 | 9421 |
+| CASTBAR_SHOTS_DIR/ask_prompt_mid.png | FAIL | 0.789 % | 219 | 9147 |
+| CASTBAR_SHOTS_DIR/ask_prompt_rest.png | FAIL | 0.725 % | 219 | 8411 |
 | CASTBAR_SHOTS_DIR/combat_both_hidden.png | pass | 0.188 % | 133 | 2522 |
 | CASTBAR_SHOTS_DIR/combat_both_mid.png | pass | 0.174 % | 125 | 2336 |
 | CASTBAR_SHOTS_DIR/combat_both_rest.png | pass | 0.160 % | 103 | 2143 |
@@ -247,35 +247,43 @@
 | CHAT_SHOTS_DIR/chat_log_whisper.png | FAIL | 4.085 % | 247 | 54708 |
 | CHAT_SHOTS_DIR/chat_quick_filled.png | FAIL | 1.009 % | 199 | 13517 |
 | CHAT_SHOTS_DIR/chat_quick_open.png | FAIL | 0.958 % | 199 | 12833 |
-| CHAT_SHOTS_DIR/home_chat_all.png | FAIL | 2.334 % | 243 | 31256 |
-| CHAT_SHOTS_DIR/home_chat_filtered.png | FAIL | 2.028 % | 243 | 27156 |
-| CHOOSER_SHOTS_DIR/t1_spells.png | FAIL | 0.847 % | 214 | 10087 |
-| CHOOSER_SHOTS_DIR/t1_spells_es.png | FAIL | 1.012 % | 242 | 12042 |
-| CHOOSER_SHOTS_DIR/t1b_spells_on_tabs.png | FAIL | 0.758 % | 200 | 9027 |
-| CHOOSER_SHOTS_DIR/t1b_spells_on_tabs_es.png | FAIL | 0.933 % | 242 | 11111 |
-| CHOOSER_SHOTS_DIR/t1c_spells_rank_badges_off.png | FAIL | 0.778 % | 200 | 9262 |
-| CHOOSER_SHOTS_DIR/t1c_spells_rank_badges_off_es.png | FAIL | 0.942 % | 242 | 11217 |
-| CHOOSER_SHOTS_DIR/t2_general.png | FAIL | 0.802 % | 212 | 9543 |
-| CHOOSER_SHOTS_DIR/t2_general_es.png | FAIL | 0.966 % | 242 | 11498 |
-| CHOOSER_SHOTS_DIR/t3_professions.png | FAIL | 0.753 % | 200 | 8959 |
-| CHOOSER_SHOTS_DIR/t3_professions_es.png | FAIL | 0.917 % | 242 | 10914 |
-| CHOOSER_SHOTS_DIR/t4_extra_folded.png | FAIL | 0.996 % | 239 | 11851 |
-| CHOOSER_SHOTS_DIR/t4_extra_folded_es.png | FAIL | 1.172 % | 242 | 13950 |
-| CHOOSER_SHOTS_DIR/t4b_extra_open.png | FAIL | 1.432 % | 255 | 17047 |
-| CHOOSER_SHOTS_DIR/t4b_extra_open_es.png | FAIL | 1.595 % | 255 | 18986 |
-| CHOOSER_SHOTS_DIR/t5_extra_ds_forever.png | FAIL | 1.060 % | 234 | 12613 |
-| CHOOSER_SHOTS_DIR/t5_extra_ds_forever_es.png | FAIL | 1.240 % | 242 | 14765 |
-| CHOOSER_SHOTS_DIR/t6_macros.png | FAIL | 0.869 % | 255 | 10347 |
-| CHOOSER_SHOTS_DIR/t6_macros_es.png | FAIL | 1.033 % | 255 | 12302 |
-| CHOOSER_SHOTS_DIR/t7_in_combat_spells.png | FAIL | 1.089 % | 218 | 12965 |
-| CHOOSER_SHOTS_DIR/t7_in_combat_spells_es.png | FAIL | 1.106 % | 201 | 13165 |
-| CHOOSER_SHOTS_DIR/t8_castbar_extra.png | FAIL | 1.045 % | 234 | 12439 |
-| CHOOSER_SHOTS_DIR/t8_castbar_extra_es.png | FAIL | 1.253 % | 234 | 14914 |
-| CHOOSER_SHOTS_DIR/t9_spells_on_clear.png | FAIL | 0.853 % | 200 | 10150 |
-| CHOOSER_SHOTS_DIR/t9_spells_on_clear_es.png | FAIL | 1.075 % | 242 | 12801 |
-| CLOCK_SHOTS_DIR/gold_off.png | pass | 0.416 % | 136 | 5569 |
+| CHAT_SHOTS_DIR/home_chat_all.png | FAIL | 2.942 % | 243 | 39400 |
+| CHAT_SHOTS_DIR/home_chat_filtered.png | FAIL | 1.948 % | 243 | 26085 |
+| CHOOSER_SHOTS_DIR/t1_spells.png | FAIL | 0.680 % | 214 | 8092 |
+| CHOOSER_SHOTS_DIR/t1_spells_es.png | FAIL | 0.812 % | 242 | 9669 |
+| CHOOSER_SHOTS_DIR/t1b_spells_on_tabs.png | FAIL | 0.591 % | 200 | 7032 |
+| CHOOSER_SHOTS_DIR/t1b_spells_on_tabs_es.png | FAIL | 0.734 % | 242 | 8738 |
+| CHOOSER_SHOTS_DIR/t1c_spells_rank_badges_off.png | FAIL | 0.610 % | 200 | 7267 |
+| CHOOSER_SHOTS_DIR/t1c_spells_rank_badges_off_es.png | FAIL | 0.743 % | 242 | 8844 |
+| CHOOSER_SHOTS_DIR/t2_general.png | FAIL | 0.634 % | 212 | 7548 |
+| CHOOSER_SHOTS_DIR/t2_general_es.png | FAIL | 0.767 % | 242 | 9125 |
+| CHOOSER_SHOTS_DIR/t3_professions.png | FAIL | 0.585 % | 200 | 6964 |
+| CHOOSER_SHOTS_DIR/t3_professions_es.png | FAIL | 0.717 % | 242 | 8541 |
+| CHOOSER_SHOTS_DIR/t4_extra_folded.png | FAIL | 0.828 % | 239 | 9856 |
+| CHOOSER_SHOTS_DIR/t4_extra_folded_es.png | FAIL | 0.973 % | 242 | 11577 |
+| CHOOSER_SHOTS_DIR/t4b_extra_open.png | FAIL | 1.264 % | 255 | 15052 |
+| CHOOSER_SHOTS_DIR/t4b_extra_open_es.png | FAIL | 1.396 % | 255 | 16613 |
+| CHOOSER_SHOTS_DIR/t5_extra_ds_forever.png | FAIL | 0.892 % | 234 | 10618 |
+| CHOOSER_SHOTS_DIR/t5_extra_ds_forever_es.png | FAIL | 1.041 % | 242 | 12392 |
+| CHOOSER_SHOTS_DIR/t6_macros.png | FAIL | 0.702 % | 255 | 8352 |
+| CHOOSER_SHOTS_DIR/t6_macros_es.png | FAIL | 0.834 % | 255 | 9929 |
+| CHOOSER_SHOTS_DIR/t7_in_combat_spells.png | FAIL | 0.715 % | 200 | 8513 |
+| CHOOSER_SHOTS_DIR/t7_in_combat_spells_es.png | FAIL | 0.725 % | 201 | 8633 |
+| CHOOSER_SHOTS_DIR/t8_castbar_extra.png | FAIL | 0.914 % | 234 | 10884 |
+| CHOOSER_SHOTS_DIR/t8_castbar_extra_es.png | FAIL | 0.969 % | 234 | 11539 |
+| CHOOSER_SHOTS_DIR/t9_spells_on_clear.png | FAIL | 0.685 % | 200 | 8155 |
+| CHOOSER_SHOTS_DIR/t9_spells_on_clear_es.png | FAIL | 0.876 % | 242 | 10428 |
+| CLOCK_SHOTS_DIR/fix_n1.png | pass | 0.309 % | 103 | 4138 |
+| CLOCK_SHOTS_DIR/fix_n1_band.png | FAIL | 1.035 % | 78 | 13342 |
+| CLOCK_SHOTS_DIR/fix_n3.png | pass | 0.353 % | 103 | 4726 |
+| CLOCK_SHOTS_DIR/fix_n3_band.png | FAIL | 1.253 % | 78 | 16163 |
+| CLOCK_SHOTS_DIR/fix_n4_ready.png | pass | 0.348 % | 103 | 4664 |
+| CLOCK_SHOTS_DIR/fix_n4_ready_band.png | FAIL | 1.195 % | 78 | 15405 |
+| CLOCK_SHOTS_DIR/fix_n4_zlzr_held.png | pass | 0.240 % | 103 | 3211 |
+| CLOCK_SHOTS_DIR/fix_n4_zlzr_held_band.png | FAIL | 0.650 % | 78 | 8376 |
+| CLOCK_SHOTS_DIR/gold_off.png | pass | 0.336 % | 136 | 4498 |
 | CLOCK_SHOTS_DIR/gold_off_band.png | FAIL | 1.208 % | 101 | 15575 |
-| CLOCK_SHOTS_DIR/gold_on.png | pass | 0.429 % | 109 | 5740 |
+| CLOCK_SHOTS_DIR/gold_on.png | pass | 0.349 % | 103 | 4669 |
 | CLOCK_SHOTS_DIR/gold_on_band.png | FAIL | 1.250 % | 78 | 16120 |
 | CLOCK_SHOTS_DIR/gold_preview_off.png | FAIL | 0.856 % | 101 | 2487 |
 | CLOCK_SHOTS_DIR/gold_preview_on.png | FAIL | 0.906 % | 101 | 2632 |
@@ -291,49 +299,49 @@
 | CLOCK_SHOTS_DIR/info_small_cast_band.png | FAIL | 1.173 % | 220 | 15130 |
 | CLOCK_SHOTS_DIR/info_small_lr.png | pass | 0.263 % | 103 | 3524 |
 | CLOCK_SHOTS_DIR/info_small_lr_band.png | FAIL | 0.838 % | 78 | 10809 |
-| CTL_SHOTS_DIR/ctl_10_band_pause.png | FAIL | 2.082 % | 248 | 24143 |
-| CTL_SHOTS_DIR/ctl_11_band_item_wheel.png | FAIL | 2.007 % | 248 | 23271 |
-| CTL_SHOTS_DIR/ctl_12_band_left_class.png | FAIL | 2.179 % | 248 | 25258 |
-| CTL_SHOTS_DIR/ctl_13_band_party_mode.png | FAIL | 2.166 % | 248 | 25107 |
-| CTL_SHOTS_DIR/ctl_14_band_start_attack_sent.png | FAIL | 2.149 % | 248 | 24919 |
-| CTL_SHOTS_DIR/ctl_15_band_attack_on_cast.png | FAIL | 2.142 % | 248 | 24838 |
-| CTL_SHOTS_DIR/ctl_16_band_auto_shot.png | FAIL | 2.147 % | 248 | 24891 |
-| CTL_SHOTS_DIR/ctl_17_band_smart_res.png | FAIL | 2.157 % | 248 | 25006 |
-| CTL_SHOTS_DIR/ctl_18_cursor_on_open_tile.png | FAIL | 2.797 % | 248 | 32425 |
-| CTL_SHOTS_DIR/ctl_19_cursor_in_band.png | FAIL | 2.797 % | 248 | 32432 |
-| CTL_SHOTS_DIR/ctl_1_no_game.png | FAIL | 2.167 % | 248 | 25120 |
-| CTL_SHOTS_DIR/ctl_20_b_back_on_tile.png | FAIL | 2.581 % | 248 | 29924 |
-| CTL_SHOTS_DIR/ctl_21_es.png | FAIL | 2.711 % | 226 | 31434 |
-| CTL_SHOTS_DIR/ctl_21_fr.png | FAIL | 3.062 % | 250 | 35504 |
-| CTL_SHOTS_DIR/ctl_22_es_band.png | FAIL | 1.995 % | 228 | 23126 |
-| CTL_SHOTS_DIR/ctl_22_fr_band.png | FAIL | 2.463 % | 250 | 28557 |
-| CTL_SHOTS_DIR/ctl_23_no_kit.png | FAIL | 2.384 % | 248 | 27644 |
-| CTL_SHOTS_DIR/ctl_24_no_kit_band.png | FAIL | 2.082 % | 248 | 24143 |
-| CTL_SHOTS_DIR/ctl_25_theme_classic.png | FAIL | 2.581 % | 248 | 29924 |
-| CTL_SHOTS_DIR/ctl_25_theme_dark_silver.png | FAIL | 2.612 % | 248 | 30279 |
-| CTL_SHOTS_DIR/ctl_25_theme_oled_bronze.png | FAIL | 2.588 % | 249 | 30008 |
-| CTL_SHOTS_DIR/ctl_25_theme_oled_rose.png | FAIL | 2.551 % | 248 | 29577 |
-| CTL_SHOTS_DIR/ctl_26_theme_classic_band_smart_y.png | FAIL | 2.466 % | 248 | 28595 |
-| CTL_SHOTS_DIR/ctl_26_theme_dark_silver_band_smart_y.png | FAIL | 2.505 % | 248 | 29044 |
-| CTL_SHOTS_DIR/ctl_26_theme_oled_bronze_band_smart_y.png | FAIL | 2.470 % | 249 | 28641 |
-| CTL_SHOTS_DIR/ctl_26_theme_oled_rose_band_smart_y.png | FAIL | 2.452 % | 248 | 28431 |
-| CTL_SHOTS_DIR/ctl_27_theme_classic_band_pause.png | FAIL | 2.082 % | 248 | 24136 |
-| CTL_SHOTS_DIR/ctl_27_theme_dark_silver_band_pause.png | FAIL | 2.110 % | 248 | 24469 |
-| CTL_SHOTS_DIR/ctl_27_theme_oled_bronze_band_pause.png | FAIL | 2.088 % | 249 | 24208 |
-| CTL_SHOTS_DIR/ctl_27_theme_oled_rose_band_pause.png | FAIL | 2.075 % | 248 | 24057 |
-| CTL_SHOTS_DIR/ctl_28_shaman_no_auto_shot.png | FAIL | 2.025 % | 248 | 23482 |
-| CTL_SHOTS_DIR/ctl_2_all_groups_no_game.png | FAIL | 2.167 % | 248 | 25120 |
-| CTL_SHOTS_DIR/ctl_3_reported.png | FAIL | 2.384 % | 248 | 27644 |
-| CTL_SHOTS_DIR/ctl_4_reported_lower.png | FAIL | 2.485 % | 248 | 28815 |
-| CTL_SHOTS_DIR/ctl_5_band_abxy.png | FAIL | 1.868 % | 248 | 21656 |
-| CTL_SHOTS_DIR/ctl_6_band_glyphs.png | FAIL | 1.939 % | 248 | 22481 |
-| CTL_SHOTS_DIR/ctl_7_band_pet_recall.png | FAIL | 1.821 % | 248 | 21111 |
-| CTL_SHOTS_DIR/ctl_8_band_smart_y.png | FAIL | 2.467 % | 248 | 28602 |
-| CTL_SHOTS_DIR/ctl_9_smart_y_list_subpage.png | FAIL | 2.067 % | 248 | 23964 |
-| CTL_SHOTS_DIR/ctl_9b_subpage_b_back_on_smart_y.png | FAIL | 2.581 % | 248 | 29924 |
-| CTL_SHOTS_DIR/ctl_pictures.png | FAIL | 1.987 % | 227 | 43812 |
-| CTL_SHOTS_DIR/ctl_pictures_nokit.png | FAIL | 1.987 % | 227 | 43812 |
-| CTL_SHOTS_DIR/ctl_sheet.png | FAIL | 2.795 % | 231 | 383689 |
+| CTL_SHOTS_DIR/ctl_10_band_pause.png | FAIL | 1.966 % | 248 | 22792 |
+| CTL_SHOTS_DIR/ctl_11_band_item_wheel.png | FAIL | 1.701 % | 248 | 19725 |
+| CTL_SHOTS_DIR/ctl_12_band_left_class.png | FAIL | 1.718 % | 248 | 19922 |
+| CTL_SHOTS_DIR/ctl_13_band_party_mode.png | FAIL | 2.049 % | 248 | 23756 |
+| CTL_SHOTS_DIR/ctl_14_band_start_attack_sent.png | FAIL | 2.033 % | 248 | 23568 |
+| CTL_SHOTS_DIR/ctl_15_band_attack_on_cast.png | FAIL | 2.026 % | 248 | 23487 |
+| CTL_SHOTS_DIR/ctl_16_band_auto_shot.png | FAIL | 2.030 % | 248 | 23540 |
+| CTL_SHOTS_DIR/ctl_17_band_smart_res.png | FAIL | 2.040 % | 248 | 23655 |
+| CTL_SHOTS_DIR/ctl_18_cursor_on_open_tile.png | FAIL | 1.519 % | 248 | 17606 |
+| CTL_SHOTS_DIR/ctl_19_cursor_in_band.png | FAIL | 1.519 % | 248 | 17613 |
+| CTL_SHOTS_DIR/ctl_1_no_game.png | FAIL | 1.850 % | 248 | 21451 |
+| CTL_SHOTS_DIR/ctl_20_b_back_on_tile.png | FAIL | 2.044 % | 248 | 23693 |
+| CTL_SHOTS_DIR/ctl_21_es.png | FAIL | 2.174 % | 226 | 25203 |
+| CTL_SHOTS_DIR/ctl_21_fr.png | FAIL | 2.525 % | 250 | 29273 |
+| CTL_SHOTS_DIR/ctl_22_es_band.png | FAIL | 1.878 % | 228 | 21775 |
+| CTL_SHOTS_DIR/ctl_22_fr_band.png | FAIL | 2.347 % | 250 | 27206 |
+| CTL_SHOTS_DIR/ctl_23_no_kit.png | FAIL | 1.847 % | 248 | 21413 |
+| CTL_SHOTS_DIR/ctl_24_no_kit_band.png | FAIL | 1.966 % | 248 | 22792 |
+| CTL_SHOTS_DIR/ctl_25_theme_classic.png | FAIL | 2.044 % | 248 | 23693 |
+| CTL_SHOTS_DIR/ctl_25_theme_dark_silver.png | FAIL | 2.074 % | 248 | 24048 |
+| CTL_SHOTS_DIR/ctl_25_theme_oled_bronze.png | FAIL | 2.051 % | 249 | 23777 |
+| CTL_SHOTS_DIR/ctl_25_theme_oled_rose.png | FAIL | 2.014 % | 248 | 23346 |
+| CTL_SHOTS_DIR/ctl_26_theme_classic_band_smart_y.png | FAIL | 1.423 % | 248 | 16501 |
+| CTL_SHOTS_DIR/ctl_26_theme_dark_silver_band_smart_y.png | FAIL | 1.462 % | 248 | 16950 |
+| CTL_SHOTS_DIR/ctl_26_theme_oled_bronze_band_smart_y.png | FAIL | 1.427 % | 249 | 16547 |
+| CTL_SHOTS_DIR/ctl_26_theme_oled_rose_band_smart_y.png | FAIL | 1.409 % | 248 | 16337 |
+| CTL_SHOTS_DIR/ctl_27_theme_classic_band_pause.png | FAIL | 1.965 % | 248 | 22785 |
+| CTL_SHOTS_DIR/ctl_27_theme_dark_silver_band_pause.png | FAIL | 1.994 % | 248 | 23118 |
+| CTL_SHOTS_DIR/ctl_27_theme_oled_bronze_band_pause.png | FAIL | 1.971 % | 249 | 22857 |
+| CTL_SHOTS_DIR/ctl_27_theme_oled_rose_band_pause.png | FAIL | 1.958 % | 248 | 22706 |
+| CTL_SHOTS_DIR/ctl_28_shaman_no_auto_shot.png | FAIL | 1.789 % | 248 | 20739 |
+| CTL_SHOTS_DIR/ctl_2_all_groups_no_game.png | FAIL | 1.850 % | 248 | 21451 |
+| CTL_SHOTS_DIR/ctl_3_reported.png | FAIL | 1.847 % | 248 | 21413 |
+| CTL_SHOTS_DIR/ctl_4_reported_lower.png | FAIL | 2.169 % | 248 | 25146 |
+| CTL_SHOTS_DIR/ctl_5_band_abxy.png | FAIL | 1.447 % | 248 | 16776 |
+| CTL_SHOTS_DIR/ctl_6_band_glyphs.png | FAIL | 1.518 % | 248 | 17601 |
+| CTL_SHOTS_DIR/ctl_7_band_pet_recall.png | FAIL | 1.400 % | 248 | 16231 |
+| CTL_SHOTS_DIR/ctl_8_band_smart_y.png | FAIL | 1.424 % | 248 | 16508 |
+| CTL_SHOTS_DIR/ctl_9_smart_y_list_subpage.png | FAIL | 1.691 % | 248 | 19608 |
+| CTL_SHOTS_DIR/ctl_9b_subpage_b_back_on_smart_y.png | FAIL | 2.044 % | 248 | 23693 |
+| CTL_SHOTS_DIR/ctl_pictures.png | FAIL | 1.304 % | 227 | 28749 |
+| CTL_SHOTS_DIR/ctl_pictures_nokit.png | FAIL | 1.304 % | 227 | 28749 |
+| CTL_SHOTS_DIR/ctl_sheet.png | FAIL | 2.398 % | 231 | 329126 |
 | DE_SHOTS_DIR/bulk_ask.png | pass | 0.393 % | 168 | 4906 |
 | DE_SHOTS_DIR/bulk_casting.png | pass | 0.187 % | 109 | 2330 |
 | DE_SHOTS_DIR/bulk_cursor.png | FAIL | 1.372 % | 179 | 17134 |
@@ -341,8 +349,8 @@
 | DE_SHOTS_DIR/bulk_empty.png | pass | 0.150 % | 44 | 1873 |
 | DE_SHOTS_DIR/bulk_fight.png | FAIL | 1.249 % | 179 | 15594 |
 | DE_SHOTS_DIR/bulk_got.png | FAIL | 1.310 % | 166 | 16357 |
-| DE_SHOTS_DIR/strip_icon.png | FAIL | 11.092 % | 247 | 138508 |
-| DE_SHOTS_DIR/strip_icon_cursor.png | FAIL | 5.255 % | 255 | 65614 |
+| DE_SHOTS_DIR/strip_icon.png | pass | 0.277 % | 220 | 3461 |
+| DE_SHOTS_DIR/strip_icon_cursor.png | pass | 0.222 % | 44 | 2767 |
 | DS_MENU_SHOTS/01_down_rise_070ms.png | pass | 0.145 % | 37 | 1337 |
 | DS_MENU_SHOTS/02_row_on_the_swirl.png | pass | 0.062 % | 29 | 568 |
 | DS_MENU_SHOTS/03_row_cursor_bags.png | pass | 0.086 % | 31 | 788 |
@@ -435,6 +443,48 @@
 | EQUIP_SHOTS_DIR/ring_mid_finger2.png | FAIL | 0.951 % | 210 | 11881 |
 | EQUIP_SHOTS_DIR/twohand_plain.png | FAIL | 0.957 % | 247 | 11953 |
 | EQUIP_SHOTS_DIR/ymenu_trinket_enchant_bind.png | FAIL | 0.559 % | 254 | 6981 |
+| EXTRAS_SHOTS_DIR/after_edit_00_rest.png | FAIL | 2.273 % | 78 | 13968 |
+| EXTRAS_SHOTS_DIR/after_edit_01_open.png | FAIL | 2.469 % | 92 | 15170 |
+| EXTRAS_SHOTS_DIR/after_edit_02_ctl_lifted.png | FAIL | 2.486 % | 100 | 15274 |
+| EXTRAS_SHOTS_DIR/after_edit_03_ctl_step_gliding.png | FAIL | 2.590 % | 95 | 15916 |
+| EXTRAS_SHOTS_DIR/after_edit_04_ctl_carried.png | FAIL | 2.562 % | 98 | 15739 |
+| EXTRAS_SHOTS_DIR/after_edit_05_ctl_dropped.png | FAIL | 2.576 % | 106 | 15824 |
+| EXTRAS_SHOTS_DIR/after_edit_06_drag_mid.png | FAIL | 2.529 % | 100 | 15538 |
+| EXTRAS_SHOTS_DIR/after_edit_07_drag_dropped.png | FAIL | 2.596 % | 93 | 15948 |
+| EXTRAS_SHOTS_DIR/after_edit_08_done.png | FAIL | 2.273 % | 78 | 13965 |
+| EXTRAS_SHOTS_DIR/after_edit_09_reset_classic.png | FAIL | 2.273 % | 78 | 13968 |
+| EXTRAS_SHOTS_DIR/after_edit_10_no_pet.png | FAIL | 2.207 % | 78 | 13561 |
+| EXTRAS_SHOTS_DIR/after_edit_11_pet_called.png | FAIL | 2.174 % | 78 | 13355 |
+| EXTRAS_SHOTS_DIR/after_n1_ammo.png | pass | 0.331 % | 103 | 4432 |
+| EXTRAS_SHOTS_DIR/after_n1_ammo_band.png | FAIL | 1.975 % | 78 | 12133 |
+| EXTRAS_SHOTS_DIR/after_n1_hearth.png | pass | 0.298 % | 103 | 3991 |
+| EXTRAS_SHOTS_DIR/after_n1_hearth_band.png | FAIL | 1.620 % | 78 | 9952 |
+| EXTRAS_SHOTS_DIR/after_n2_bags_ammo.png | pass | 0.349 % | 103 | 4678 |
+| EXTRAS_SHOTS_DIR/after_n2_bags_ammo_band.png | FAIL | 2.214 % | 78 | 13604 |
+| EXTRAS_SHOTS_DIR/after_n2_hearth_ammo.png | pass | 0.334 % | 103 | 4469 |
+| EXTRAS_SHOTS_DIR/after_n2_hearth_ammo_band.png | FAIL | 2.014 % | 78 | 12376 |
+| EXTRAS_SHOTS_DIR/after_n2_pet_unhappy.png | pass | 0.295 % | 103 | 3952 |
+| EXTRAS_SHOTS_DIR/after_n2_pet_unhappy_band.png | FAIL | 1.585 % | 78 | 9740 |
+| EXTRAS_SHOTS_DIR/after_n4_all.png | pass | 0.329 % | 103 | 4409 |
+| EXTRAS_SHOTS_DIR/after_n4_all_band.png | FAIL | 1.978 % | 78 | 12152 |
+| EXTRAS_SHOTS_DIR/after_n4_all_hearth_cooling.png | pass | 0.343 % | 103 | 4591 |
+| EXTRAS_SHOTS_DIR/after_n4_all_hearth_cooling_band.png | FAIL | 2.154 % | 78 | 13235 |
+| EXTRAS_SHOTS_DIR/after_n4_all_small.png | pass | 0.283 % | 226 | 3792 |
+| EXTRAS_SHOTS_DIR/after_n4_all_small_band.png | FAIL | 1.858 % | 215 | 11413 |
+| EXTRAS_SHOTS_DIR/after_n4_pet_content.png | pass | 0.350 % | 106 | 4691 |
+| EXTRAS_SHOTS_DIR/after_n4_pet_content_band.png | FAIL | 2.273 % | 78 | 13968 |
+| EXTRAS_SHOTS_DIR/after_n5_pet_happy.png | pass | 0.337 % | 103 | 4511 |
+| EXTRAS_SHOTS_DIR/after_n5_pet_happy_band.png | FAIL | 2.031 % | 78 | 12477 |
+| EXTRAS_SHOTS_DIR/after_n5_pet_happy_small.png | pass | 0.292 % | 226 | 3907 |
+| EXTRAS_SHOTS_DIR/after_n5_pet_happy_small_band.png | FAIL | 1.910 % | 214 | 11737 |
+| EXTRAS_SHOTS_DIR/after_pet_on_no_pet.png | pass | 0.348 % | 103 | 4655 |
+| EXTRAS_SHOTS_DIR/after_pet_on_no_pet_band.png | FAIL | 2.050 % | 78 | 12595 |
+| EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo.png | pass | 0.348 % | 103 | 4655 |
+| EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_band.png | FAIL | 2.050 % | 78 | 12595 |
+| EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_small.png | pass | 0.274 % | 103 | 3663 |
+| EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_small_band.png | FAIL | 1.734 % | 78 | 10654 |
+| EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_swapped.png | pass | 0.348 % | 103 | 4655 |
+| EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_swapped_band.png | FAIL | 2.050 % | 78 | 12595 |
 | FIGHT_CASTBAR_SHOTS/fight_bottom_classic_casting.png | FAIL | 1.492 % | 204 | 19987 |
 | FIGHT_CASTBAR_SHOTS/fight_bottom_classic_casting_top.png | FAIL | 1.595 % | 124 | 4748 |
 | FIGHT_CASTBAR_SHOTS/fight_bottom_classic_idle.png | FAIL | 1.394 % | 204 | 18672 |
@@ -459,8 +509,8 @@
 | FIGHT_CASTBAR_SHOTS/fight_top_setting_casting_top.png | FAIL | 0.705 % | 89 | 2097 |
 | FIGHT_CASTBAR_SHOTS/fight_top_setting_swing.png | FAIL | 1.394 % | 204 | 18672 |
 | FIGHT_CASTBAR_SHOTS/fight_top_setting_swing_top.png | FAIL | 0.705 % | 89 | 2097 |
-| FIGHT_CASTBAR_SHOTS/out_of_fight_top_setting_disenchant.png | FAIL | 1.971 % | 222 | 26393 |
-| FIGHT_CASTBAR_SHOTS/out_of_fight_top_setting_disenchant_top.png | FAIL | 1.680 % | 89 | 5001 |
+| FIGHT_CASTBAR_SHOTS/out_of_fight_top_setting_disenchant.png | FAIL | 1.634 % | 204 | 21889 |
+| FIGHT_CASTBAR_SHOTS/out_of_fight_top_setting_disenchant_top.png | FAIL | 1.445 % | 89 | 4301 |
 | FORM636_SHOTS_DIR/bear_bare_casts.png | pass | 0.406 % | 123 | 1781 |
 | FORM636_SHOTS_DIR/bear_bare_home.png | pass | 0.406 % | 123 | 1781 |
 | FORM636_SHOTS_DIR/bear_zr_casts.png | pass | 0.387 % | 123 | 1699 |
@@ -489,14 +539,14 @@
 | GENERAL_SHOTS_DIR/gen_13_nokit.png | FAIL | 2.122 % | 248 | 24598 |
 | GENERAL_SHOTS_DIR/gen_14_nokit_band.png | FAIL | 1.509 % | 248 | 17501 |
 | GENERAL_SHOTS_DIR/gen_15_saved_report.png | FAIL | 1.925 % | 249 | 22316 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_classic.png | FAIL | 2.259 % | 248 | 26189 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_classic_2x.png | FAIL | 3.054 % | 200 | 12019 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_dark_silver.png | FAIL | 2.312 % | 248 | 26810 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_dark_silver_2x.png | FAIL | 2.826 % | 194 | 11123 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_bronze.png | FAIL | 2.267 % | 255 | 26284 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_bronze_2x.png | FAIL | 2.952 % | 212 | 11618 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_rose.png | FAIL | 2.289 % | 255 | 26534 |
-| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_rose_2x.png | FAIL | 2.714 % | 215 | 10681 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_classic.png | FAIL | 2.149 % | 248 | 24915 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_classic_2x.png | FAIL | 1.529 % | 51 | 6017 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_dark_silver.png | FAIL | 2.202 % | 248 | 25532 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_dark_silver_2x.png | FAIL | 1.293 % | 51 | 5091 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_bronze.png | FAIL | 2.157 % | 255 | 25003 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_bronze_2x.png | FAIL | 1.418 % | 51 | 5580 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_rose.png | FAIL | 2.178 % | 255 | 25251 |
+| GENERAL_SHOTS_DIR/gen_16_theme_tile_live_home_oled_rose_2x.png | FAIL | 1.183 % | 51 | 4657 |
 | GENERAL_SHOTS_DIR/gen_1_no_game.png | FAIL | 2.122 % | 248 | 24598 |
 | GENERAL_SHOTS_DIR/gen_2_account_help.png | FAIL | 1.687 % | 249 | 19558 |
 | GENERAL_SHOTS_DIR/gen_3_band_swap_on_restart.png | FAIL | 1.746 % | 248 | 20238 |
@@ -546,7 +596,7 @@
 | GROUNDS_SHOTS_DIR/room_professions_oled_rose.png | pass | 0.101 % | 26 | 1168 |
 | GROUNDS_SHOTS_DIR/room_settings_classic.png | FAIL | 0.943 % | 251 | 10935 |
 | GROUNDS_SHOTS_DIR/room_settings_dark_silver.png | FAIL | 0.994 % | 244 | 11524 |
-| GROUNDS_SHOTS_DIR/room_settings_oled_bronze.png | FAIL | 0.954 % | 255 | 11056 |
+| GROUNDS_SHOTS_DIR/room_settings_oled_bronze.png | FAIL | 0.943 % | 251 | 10935 |
 | GROUNDS_SHOTS_DIR/room_settings_oled_rose.png | FAIL | 0.956 % | 255 | 11084 |
 | GROUNDS_SHOTS_DIR/room_social_classic.png | pass | 0.067 % | 44 | 774 |
 | GROUNDS_SHOTS_DIR/room_social_dark_silver.png | pass | 0.070 % | 45 | 813 |
@@ -561,6 +611,8 @@
 | GROUNDS_SHOTS_DIR/room_vendor_oled_bronze.png | FAIL | 0.855 % | 253 | 11452 |
 | GROUNDS_SHOTS_DIR/room_vendor_oled_rose.png | FAIL | 0.858 % | 251 | 11486 |
 | HMC_SHOTS_DIR/home_map_buffs.png | FAIL | 0.933 % | 235 | 12490 |
+| HMC_SHOTS_DIR/home_map_controls_in.png | FAIL | 0.749 % | 252 | 10025 |
+| HMC_SHOTS_DIR/home_map_controls_world.png | pass | 0.494 % | 245 | 6619 |
 | HMC_SHOTS_DIR/home_map_quests.png | FAIL | 0.905 % | 235 | 12122 |
 | HOLDTALK_SHOTS_DIR/line_sent.png | pass | 0.304 % | 245 | 4071 |
 | HOLDTALK_SHOTS_DIR/line_show_then_a.png | FAIL | 0.533 % | 245 | 7138 |
@@ -603,8 +655,8 @@
 | HOLD_SHOTS_DIR/app_morph_out_075.png | FAIL | size 314x314 vs 322x322 |  |  |
 | HOLD_SHOTS_DIR/app_morph_out_100.png | FAIL | size 314x314 vs 322x322 |  |  |
 | HOLD_SHOTS_DIR/app_morph_sheet.png | FAIL | size 3188x1280 vs 3268x1312 |  |  |
-| HOLD_SHOTS_DIR/b1_bindbox_hold_a_button_place_as_hold.png | FAIL | 2.100 % | 220 | 24345 |
-| HOLD_SHOTS_DIR/b2_bindbox_addon_says_off_no_hold_line.png | FAIL | 1.950 % | 220 | 22603 |
+| HOLD_SHOTS_DIR/b1_bindbox_hold_a_button_place_as_hold.png | FAIL | 0.757 % | 212 | 8779 |
+| HOLD_SHOTS_DIR/b2_bindbox_addon_says_off_no_hold_line.png | FAIL | 0.607 % | 212 | 7037 |
 | HOLD_SHOTS_DIR/b3_bindbox_out_of_combat_hold_badges_select_hint.png | FAIL | 1.167 % | 218 | 13531 |
 | HOLD_SHOTS_DIR/b3n_bindbox_no_holds.png | FAIL | 1.161 % | 218 | 13459 |
 | HOLD_SHOTS_DIR/b3s_bindbox_controller_selected_select_on_the_bar.png | FAIL | 1.167 % | 218 | 13531 |
@@ -926,15 +978,15 @@
 | HQC_SHOTS_DIR/1_home_rewards_in_doc.png | FAIL | 0.508 % | 254 | 5890 |
 | HQC_SHOTS_DIR/2_home_card_quest_item.png | FAIL | 4.827 % | 254 | 3372 |
 | HQC_SHOTS_DIR/2_home_quest_item.png | FAIL | 0.513 % | 254 | 5950 |
-| HQC_SHOTS_DIR/3_home_card_quest_item_cooldown.png | FAIL | 4.943 % | 254 | 3453 |
-| HQC_SHOTS_DIR/3_home_quest_item_cooldown.png | FAIL | 0.520 % | 254 | 6031 |
+| HQC_SHOTS_DIR/3_home_card_quest_item_cooldown.png | FAIL | 4.942 % | 254 | 3452 |
+| HQC_SHOTS_DIR/3_home_quest_item_cooldown.png | FAIL | 0.520 % | 254 | 6030 |
 | HQC_SHOTS_DIR/4_quests_detail_item.png | FAIL | 1.360 % | 243 | 15764 |
 | IA_SEAM_SHOTS/fullsize_openmap.png | pass | 0.168 % | 204 | 2078 |
 | IA_SEAM_SHOTS/seam_home.png | pass | 0.000 % | 1 | 0 |
 | IA_SEAM_SHOTS/seam_openmap.png | pass | 0.169 % | 204 | 2101 |
 | IA_SEAM_SHOTS/shape_openmap.png | pass | 0.178 % | 204 | 2203 |
 | IA_SEAM_SHOTS/shop_home.png | pass | 0.000 % | 1 | 0 |
-| IA_SEAM_SHOTS/shop_openmap.png | FAIL | 5.337 % | 204 | 66173 |
+| IA_SEAM_SHOTS/shop_openmap.png | FAIL | 2.763 % | 204 | 34257 |
 | IA_SEAM_SHOTS/wide_ironforge.png | pass | 0.181 % | 204 | 2243 |
 | IA_SEAM_SHOTS/wide_undercity.png | pass | 0.180 % | 190 | 2233 |
 | INDOOR_BUILD_SHOTS_DIR/S10_not_in_game_no_button.png | FAIL | 1.329 % | 248 | 15410 |
@@ -993,13 +1045,13 @@
 | LAYOUT_SHOTS_DIR/layout_target.png | FAIL | 1.079 % | 253 | 14453 |
 | LAYOUT_SHOTS_DIR/layout_unsaved.png | FAIL | 0.813 % | 126 | 10888 |
 | LAYOUT_SHOTS_DIR/settings_top_layout.png | FAIL | 0.855 % | 251 | 11451 |
-| LOADING_SHOTS_DIR/L0_nothing_published_loading.png | FAIL | 42.419 % | 255 | 468309 |
-| LOADING_SHOTS_DIR/L1_start_checking.png | FAIL | 34.970 % | 255 | 386069 |
-| LOADING_SHOTS_DIR/L2_spark_travels.png | FAIL | 64.502 % | 255 | 712098 |
-| LOADING_SHOTS_DIR/L3_checks_passed_chooser.png | FAIL | 63.580 % | 255 | 701925 |
-| LOADING_SHOTS_DIR/L4_handover.png | FAIL | 68.808 % | 255 | 759637 |
-| LOADING_SHOTS_DIR/L5_next_picture.png | FAIL | 66.263 % | 255 | 731543 |
-| LOADING_SHOTS_DIR/L6_folder_missing.png | FAIL | 69.480 % | 255 | 767057 |
+| LOADING_SHOTS_DIR/L0_nothing_published_loading.png | pass | 0.356 % | 255 | 3927 |
+| LOADING_SHOTS_DIR/L1_start_checking.png | FAIL | 0.764 % | 255 | 8435 |
+| LOADING_SHOTS_DIR/L2_spark_travels.png | FAIL | 0.764 % | 255 | 8435 |
+| LOADING_SHOTS_DIR/L3_checks_passed_chooser.png | FAIL | 1.066 % | 255 | 11774 |
+| LOADING_SHOTS_DIR/L4_handover.png | FAIL | 1.066 % | 255 | 11774 |
+| LOADING_SHOTS_DIR/L5_next_picture.png | FAIL | 1.066 % | 255 | 11774 |
+| LOADING_SHOTS_DIR/L6_folder_missing.png | FAIL | 1.041 % | 255 | 11490 |
 | LOADING_SHOTS_DIR/S0_connecting.png | FAIL | 0.711 % | 255 | 3687 |
 | LOADING_SHOTS_DIR/S1_battlenet_starting.png | FAIL | 0.889 % | 255 | 4607 |
 | LOADING_SHOTS_DIR/S2_battlenet_signin_lifted.png | FAIL | 0.720 % | 255 | 3731 |
@@ -1009,32 +1061,32 @@
 | LOADING_SHOTS_DIR/S6_needs_you_lifted.png | FAIL | 0.735 % | 255 | 3811 |
 | LOADING_SHOTS_DIR/S7_signed_in_stream.png | pass | 0.184 % | 99 | 956 |
 | LOADING_SHOTS_DIR/S8_pc_busy.png | FAIL | 0.785 % | 255 | 4069 |
-| LOADING_SHOTS_DIR/V1_bars_art_icons.png | FAIL | 62.493 % | 255 | 689925 |
-| LOADING_SHOTS_DIR/V2_bar_game_update.png | FAIL | 64.956 % | 255 | 717109 |
-| LOADING_SHOTS_DIR/V3_update_pressed_down.png | FAIL | 64.873 % | 255 | 716197 |
-| LOADING_SHOTS_DIR/V4_update_waiting_queued.png | FAIL | 69.099 % | 255 | 762857 |
-| LOADING_SHOTS_DIR/V5_chooser_local_boxed.png | FAIL | 69.408 % | 255 | 766261 |
-| LOADING_SHOTS_DIR/V6_chooser_streaming_boxed.png | FAIL | 66.068 % | 255 | 729389 |
-| LOADING_SHOTS_DIR/V7_reveal_0_1.0s.png | FAIL | 46.695 % | 255 | 515516 |
-| LOADING_SHOTS_DIR/V7_reveal_1_3.0s.png | FAIL | 69.165 % | 255 | 763587 |
-| LOADING_SHOTS_DIR/V7_reveal_2_5.0s.png | FAIL | 70.033 % | 255 | 773164 |
-| LOADING_SHOTS_DIR/V7_reveal_3_7.5s.png | FAIL | 70.625 % | 255 | 779703 |
-| LOADING_SHOTS_DIR/V7_reveal_4_9.0s.png | FAIL | 70.382 % | 255 | 777014 |
-| LOOT_SHOTS_DIR/10_fight_compact_cast_bar_right.png | FAIL | 2.613 % | 243 | 34995 |
+| LOADING_SHOTS_DIR/V1_bars_art_icons.png | FAIL | 0.767 % | 255 | 8465 |
+| LOADING_SHOTS_DIR/V2_bar_game_update.png | FAIL | 0.766 % | 255 | 8452 |
+| LOADING_SHOTS_DIR/V3_update_pressed_down.png | FAIL | 0.693 % | 255 | 7651 |
+| LOADING_SHOTS_DIR/V4_update_waiting_queued.png | FAIL | 0.745 % | 255 | 8227 |
+| LOADING_SHOTS_DIR/V5_chooser_local_boxed.png | FAIL | 1.067 % | 255 | 11775 |
+| LOADING_SHOTS_DIR/V6_chooser_streaming_boxed.png | FAIL | 1.065 % | 255 | 11758 |
+| LOADING_SHOTS_DIR/V7_reveal_0_1.0s.png | FAIL | 0.767 % | 255 | 8465 |
+| LOADING_SHOTS_DIR/V7_reveal_1_3.0s.png | FAIL | 0.767 % | 255 | 8465 |
+| LOADING_SHOTS_DIR/V7_reveal_2_5.0s.png | FAIL | 0.767 % | 255 | 8465 |
+| LOADING_SHOTS_DIR/V7_reveal_3_7.5s.png | FAIL | 0.767 % | 255 | 8465 |
+| LOADING_SHOTS_DIR/V7_reveal_4_9.0s.png | FAIL | 0.767 % | 255 | 8465 |
+| LOOT_SHOTS_DIR/10_fight_compact_cast_bar_right.png | pass | 0.189 % | 133 | 2528 |
 | LOOT_SHOTS_DIR/1_loot_centered.png | pass | 0.036 % | 44 | 487 |
 | LOOT_SHOTS_DIR/2_loot_sliding.png | pass | 0.070 % | 44 | 940 |
 | LOOT_SHOTS_DIR/3_loot_aside_tooltip.png | pass | 0.036 % | 44 | 478 |
-| LOOT_SHOTS_DIR/4_loot_aside_over_bags.png | FAIL | 1.007 % | 230 | 13484 |
-| LOOT_SHOTS_DIR/5_fight_compact_1_roll.png | FAIL | 2.613 % | 243 | 34989 |
-| LOOT_SHOTS_DIR/6_fight_compact_3_rolls.png | FAIL | 2.613 % | 243 | 34989 |
-| LOOT_SHOTS_DIR/7_fight_compact_bop_confirm.png | FAIL | 2.613 % | 243 | 34989 |
+| LOOT_SHOTS_DIR/4_loot_aside_over_bags.png | FAIL | 1.280 % | 240 | 17144 |
+| LOOT_SHOTS_DIR/5_fight_compact_1_roll.png | pass | 0.188 % | 133 | 2522 |
+| LOOT_SHOTS_DIR/6_fight_compact_3_rolls.png | pass | 0.188 % | 133 | 2522 |
+| LOOT_SHOTS_DIR/7_fight_compact_bop_confirm.png | pass | 0.188 % | 133 | 2522 |
 | LOOT_SHOTS_DIR/8_fight_end_grow_mid.png | pass | 0.041 % | 48 | 547 |
 | LOOT_SHOTS_DIR/9_full_roll_window.png | pass | 0.059 % | 71 | 794 |
-| MACRO_SHOTS_DIR/home_calendar_fight.png | FAIL | 2.687 % | 243 | 35989 |
-| MACRO_SHOTS_DIR/home_calendar_long_name.png | FAIL | 2.682 % | 243 | 35914 |
-| MACRO_SHOTS_DIR/home_calendar_pause_mid.png | FAIL | 2.192 % | 245 | 29350 |
-| MACRO_SHOTS_DIR/home_calendar_pause_start.png | FAIL | 2.607 % | 243 | 34907 |
-| MACRO_SHOTS_DIR/home_calendar_rest.png | FAIL | 2.564 % | 243 | 34332 |
+| MACRO_SHOTS_DIR/home_calendar_fight.png | pass | 0.263 % | 133 | 3516 |
+| MACRO_SHOTS_DIR/home_calendar_long_name.png | pass | 0.410 % | 241 | 5497 |
+| MACRO_SHOTS_DIR/home_calendar_pause_mid.png | FAIL | 0.916 % | 245 | 12270 |
+| MACRO_SHOTS_DIR/home_calendar_pause_start.png | FAIL | 0.609 % | 145 | 8152 |
+| MACRO_SHOTS_DIR/home_calendar_rest.png | pass | 0.292 % | 155 | 3915 |
 | MACRO_SHOTS_DIR/m10_home_band_lt_layer.png | FAIL | 0.602 % | 102 | 1921 |
 | MACRO_SHOTS_DIR/m1_room_defaults_lt_y_fight_over_macro.png | FAIL | 0.978 % | 200 | 11642 |
 | MACRO_SHOTS_DIR/m1_room_defaults_lt_y_fight_over_macro_es.png | FAIL | 1.014 % | 205 | 12071 |
@@ -1053,25 +1105,25 @@
 | MACRO_SHOTS_DIR/m7_home_bars_rt_layer.png | FAIL | 1.282 % | 92 | 4091 |
 | MACRO_SHOTS_DIR/m8_home_band_bare_layer.png | FAIL | 0.603 % | 102 | 1926 |
 | MACRO_SHOTS_DIR/m9_home_band_bare_room_bar_no_mark.png | FAIL | 0.640 % | 102 | 2044 |
-| MAIL_SHOTS_DIR/home_mail_buffs.png | FAIL | 4.613 % | 248 | 61771 |
-| MAIL_SHOTS_DIR/home_mail_buffs_card.png | FAIL | 4.666 % | 248 | 62485 |
-| MAIL_SHOTS_DIR/home_mail_card_long.png | FAIL | 4.373 % | 241 | 58564 |
-| MAIL_SHOTS_DIR/home_mail_card_nobody.png | FAIL | 4.043 % | 241 | 54142 |
-| MAIL_SHOTS_DIR/home_mail_card_one.png | FAIL | 4.108 % | 241 | 55011 |
-| MAIL_SHOTS_DIR/home_mail_card_three.png | FAIL | 4.244 % | 241 | 56833 |
-| MAIL_SHOTS_DIR/home_mail_fight.png | FAIL | 4.018 % | 241 | 53815 |
-| MAIL_SHOTS_DIR/home_mail_fight_card.png | FAIL | 4.058 % | 241 | 54341 |
-| MAIL_SHOTS_DIR/home_mail_long_zone.png | FAIL | 4.075 % | 241 | 54579 |
-| MAIL_SHOTS_DIR/home_mail_long_zone_no_mail.png | FAIL | 4.070 % | 241 | 54505 |
+| MAIL_SHOTS_DIR/home_mail_buffs.png | FAIL | 0.617 % | 199 | 8260 |
+| MAIL_SHOTS_DIR/home_mail_buffs_card.png | FAIL | 0.670 % | 187 | 8974 |
+| MAIL_SHOTS_DIR/home_mail_card_long.png | FAIL | 0.621 % | 157 | 8316 |
+| MAIL_SHOTS_DIR/home_mail_card_nobody.png | pass | 0.291 % | 103 | 3894 |
+| MAIL_SHOTS_DIR/home_mail_card_one.png | pass | 0.356 % | 157 | 4763 |
+| MAIL_SHOTS_DIR/home_mail_card_three.png | pass | 0.492 % | 157 | 6585 |
+| MAIL_SHOTS_DIR/home_mail_fight.png | pass | 0.266 % | 133 | 3567 |
+| MAIL_SHOTS_DIR/home_mail_fight_card.png | pass | 0.383 % | 157 | 5131 |
+| MAIL_SHOTS_DIR/home_mail_long_zone.png | pass | 0.323 % | 103 | 4331 |
+| MAIL_SHOTS_DIR/home_mail_long_zone_no_mail.png | pass | 0.318 % | 103 | 4257 |
 | MAIL_SHOTS_DIR/home_mail_map_card.png | pass | 0.484 % | 241 | 6487 |
 | MAIL_SHOTS_DIR/home_mail_map_cursor.png | pass | 0.232 % | 241 | 3101 |
-| MAIL_SHOTS_DIR/home_mail_none.png | FAIL | 3.985 % | 241 | 53373 |
-| MAIL_SHOTS_DIR/home_mail_one.png | FAIL | 3.991 % | 241 | 53447 |
-| MAIL_SHOTS_DIR/home_mail_pause_mid.png | FAIL | 4.401 % | 241 | 58937 |
-| MAIL_SHOTS_DIR/home_mail_pause_start.png | FAIL | 4.207 % | 241 | 56345 |
+| MAIL_SHOTS_DIR/home_mail_none.png | pass | 0.233 % | 103 | 3125 |
+| MAIL_SHOTS_DIR/home_mail_one.png | pass | 0.239 % | 103 | 3199 |
+| MAIL_SHOTS_DIR/home_mail_pause_mid.png | FAIL | 0.800 % | 145 | 10712 |
+| MAIL_SHOTS_DIR/home_mail_pause_start.png | pass | 0.455 % | 157 | 6097 |
 | MAIL_SHOTS_DIR/home_mail_standin_2x.png | pass | 0.000 % | 4 | 0 |
-| MAIL_SHOTS_DIR/home_mail_three.png | FAIL | 3.991 % | 241 | 53447 |
-| MAIL_SHOTS_DIR/home_mail_very_long_zone.png | FAIL | 4.054 % | 241 | 54292 |
+| MAIL_SHOTS_DIR/home_mail_three.png | pass | 0.239 % | 103 | 3199 |
+| MAIL_SHOTS_DIR/home_mail_very_long_zone.png | pass | 0.302 % | 103 | 4044 |
 | MAKER_SHOTS_DIR/gallery_classic.png | FAIL | 1.050 % | 248 | 14066 |
 | MAKER_SHOTS_DIR/gallery_custom.png | FAIL | 1.129 % | 249 | 15125 |
 | MAKER_SHOTS_DIR/gallery_nokit.png | FAIL | 1.079 % | 248 | 14446 |
@@ -2017,52 +2069,54 @@
 | MENUS_FIT_SHOTS/top_without_wings_across__fight.png | FAIL | 0.914 % | 182 | 7572 |
 | MENUS_FIT_SHOTS/top_without_wings_under_chat__fight.png | FAIL | 1.011 % | 182 | 8377 |
 | MENUS_FIT_SHOTS/top_without_wings_under_map__fight.png | FAIL | 1.051 % | 182 | 8708 |
-| MK_SHOTS_DIR/home_buffs_no_quest_cursor.png | FAIL | 2.657 % | 234 | 35587 |
+| MK_SHOTS_DIR/home_buffs_no_quest_cursor.png | FAIL | 1.323 % | 234 | 17715 |
 | MK_SHOTS_DIR/home_controls_compact_list.png | FAIL | 0.553 % | 224 | 7402 |
 | MK_SHOTS_DIR/home_ek_player_over_kalimdor_painted.png | pass | 0.485 % | 222 | 6491 |
 | MK_SHOTS_DIR/home_kalimdor_no_terrain_fallback.png | pass | 0.498 % | 222 | 6663 |
 | MK_SHOTS_DIR/home_kalimdor_painted_east_coast.png | FAIL | 0.509 % | 222 | 6817 |
 | MK_SHOTS_DIR/home_quests_full_list.png | FAIL | 0.588 % | 223 | 7870 |
 | MK_SHOTS_DIR/home_terrain_world.png | pass | 0.415 % | 229 | 5559 |
-| MK_SHOTS_DIR/home_terrain_zoom_0.4.png | FAIL | 1.004 % | 254 | 13446 |
+| MK_SHOTS_DIR/home_terrain_zoom_0.4.png | FAIL | 0.888 % | 254 | 11898 |
 | MK_SHOTS_DIR/home_untracked_discs_filtered.png | FAIL | 0.917 % | 224 | 12277 |
 | MK_SHOTS_DIR/home_untracked_discs_shown.png | FAIL | 0.588 % | 223 | 7870 |
-| MK_SHOTS_DIR/home_untracked_equal_zoom_0.4.png | FAIL | 0.788 % | 230 | 10554 |
-| MK_SHOTS_DIR/home_untracked_equal_zoom_1.png | FAIL | 0.784 % | 233 | 10493 |
+| MK_SHOTS_DIR/home_untracked_equal_zoom_0.4.png | FAIL | 0.674 % | 230 | 9029 |
+| MK_SHOTS_DIR/home_untracked_equal_zoom_1.png | FAIL | 0.827 % | 233 | 11078 |
 | MK_SHOTS_DIR/home_untracked_equal_zoom_floor.png | FAIL | 0.652 % | 230 | 8726 |
 | MK_SHOTS_DIR/home_untracked_tap_list.png | FAIL | 1.733 % | 247 | 23206 |
-| MK_SHOTS_DIR/moc_coast_k_terrain_z1.png | pass | 0.495 % | 234 | 6629 |
+| MK_SHOTS_DIR/moc_coast_k_terrain_z1.png | pass | 0.494 % | 234 | 6619 |
 | MK_SHOTS_DIR/moc_coast_nok_terrain_z1.png | pass | 0.459 % | 210 | 6142 |
 | MK_SHOTS_DIR/moc_ek_isle_painted_z1.png | FAIL | 0.521 % | 191 | 6978 |
 | MK_SHOTS_DIR/moc_ek_isle_terrain_z1.png | FAIL | 0.521 % | 191 | 6978 |
 | MK_SHOTS_DIR/moc_ek_painted_z0.9.png | pass | 0.443 % | 207 | 5932 |
-| MK_SHOTS_DIR/moc_ek_painted_z1.png | FAIL | 0.505 % | 234 | 6768 |
+| MK_SHOTS_DIR/moc_ek_painted_z1.png | FAIL | 0.505 % | 234 | 6762 |
 | MK_SHOTS_DIR/moc_ek_terrain_nok_z0.5.png | pass | 0.484 % | 222 | 6485 |
 | MK_SHOTS_DIR/moc_ek_terrain_nok_z1.0.png | pass | 0.458 % | 207 | 6127 |
-| MK_SHOTS_DIR/moc_ek_terrain_z1.0.png | FAIL | 3.180 % | 234 | 42587 |
-| MK_SHOTS_DIR/moc_ek_terrain_z3.0.png | FAIL | 0.721 % | 234 | 9650 |
-| MK_SHOTS_DIR/moc_free_home.png | FAIL | 0.556 % | 195 | 7451 |
-| MK_SHOTS_DIR/moc_free_other.png | FAIL | 0.505 % | 234 | 6768 |
-| MK_SHOTS_DIR/moc_isle_1411_painted_z1.png | pass | 0.487 % | 227 | 6523 |
-| MK_SHOTS_DIR/moc_isle_1411_terrain_z1.png | pass | 0.487 % | 227 | 6519 |
+| MK_SHOTS_DIR/moc_ek_terrain_z1.0.png | FAIL | 0.506 % | 234 | 6774 |
+| MK_SHOTS_DIR/moc_ek_terrain_z3.0.png | FAIL | 0.504 % | 234 | 6752 |
+| MK_SHOTS_DIR/moc_free_home.png | FAIL | 0.555 % | 193 | 7431 |
+| MK_SHOTS_DIR/moc_free_other.png | FAIL | 0.505 % | 234 | 6757 |
+| MK_SHOTS_DIR/moc_isle_1411_painted_z1.png | pass | 0.487 % | 227 | 6516 |
+| MK_SHOTS_DIR/moc_isle_1411_terrain_z1.png | pass | 0.487 % | 227 | 6516 |
 | MK_SHOTS_DIR/moc_isle_1429_painted_z1.png | FAIL | 0.541 % | 241 | 7240 |
-| MK_SHOTS_DIR/moc_isle_1429_terrain_z1.png | FAIL | 0.541 % | 241 | 7251 |
+| MK_SHOTS_DIR/moc_isle_1429_terrain_z1.png | FAIL | 0.541 % | 241 | 7240 |
 | MK_SHOTS_DIR/moc_k_painted_z0.9.png | FAIL | 0.528 % | 197 | 7074 |
-| MK_SHOTS_DIR/moc_k_painted_z1.png | FAIL | 0.544 % | 193 | 7284 |
-| MK_SHOTS_DIR/moc_k_terrain_z1.png | FAIL | 0.547 % | 193 | 7330 |
+| MK_SHOTS_DIR/moc_k_painted_z1.png | FAIL | 0.545 % | 193 | 7298 |
+| MK_SHOTS_DIR/moc_k_terrain_z1.png | FAIL | 0.545 % | 193 | 7299 |
 | MK_SHOTS_DIR/moc_no_art.png | pass | 0.438 % | 228 | 5867 |
 | MK_SHOTS_DIR/moc_room_ek_player_back_on_elwynn.png | FAIL | 0.846 % | 204 | 9811 |
 | MK_SHOTS_DIR/moc_room_ek_player_on_durotar.png | FAIL | 0.868 % | 216 | 10064 |
-| MK_SHOTS_DIR/moc_sea_painted_z1.png | FAIL | 0.529 % | 197 | 7090 |
-| MK_SHOTS_DIR/moc_sea_terrain_z1.png | pass | 0.414 % | 229 | 5549 |
+| MK_SHOTS_DIR/moc_sea_painted_z1.png | FAIL | 0.528 % | 197 | 7072 |
+| MK_SHOTS_DIR/moc_sea_terrain_z1.png | pass | 0.412 % | 229 | 5522 |
 | MK_SHOTS_DIR/quest_panel_abandon_question.png | FAIL | 3.267 % | 167 | 15053 |
 | MK_SHOTS_DIR/quest_panel_axy_nintendo.png | FAIL | 2.972 % | 247 | 13694 |
 | MK_SHOTS_DIR/quest_panel_axy_xbox.png | FAIL | 2.972 % | 247 | 13694 |
-| MK_SHOTS_DIR/room_kalimdor_zoomed.png | FAIL | 1.156 % | 216 | 13402 |
+| MK_SHOTS_DIR/room_kalimdor_zoomed.png | FAIL | 1.167 % | 216 | 13531 |
 | MK_SHOTS_DIR/room_untracked_a_row.png | FAIL | 1.353 % | 216 | 15684 |
 | MK_SHOTS_DIR/room_untracked_filtered.png | FAIL | 0.916 % | 216 | 10624 |
 | MK_SHOTS_DIR/room_untracked_grey.png | FAIL | 0.916 % | 216 | 10624 |
-| MK_SHOTS_DIR/room_untracked_touch_row.png | FAIL | 1.353 % | 216 | 15684 |
+| MK_SHOTS_DIR/room_untracked_touch_row.png | FAIL | 1.368 % | 216 | 15857 |
+| MMTURNIN_SHOTS_DIR/after_just_accepted.png | pass | 0.163 % | 179 | 355 |
+| MMTURNIN_SHOTS_DIR/after_untracked_turnin.png | pass | 0.076 % | 45 | 165 |
 | NOTICE_FLASH_DIR/chat_bnet_flash_mid.png | FAIL | 1.986 % | 243 | 8367 |
 | NOTICE_FLASH_DIR/chat_bnet_flash_settled.png | FAIL | 2.008 % | 243 | 8461 |
 | NOTICE_FLASH_DIR/chat_refresh_flash_mid.png | FAIL | 2.496 % | 251 | 10515 |
@@ -2091,16 +2145,16 @@
 | NOTICE_SHOTS_DIR/home_notice_refresh_friend_request.png | FAIL | 1.096 % | 251 | 14682 |
 | NOTICE_SHOTS_DIR/home_notice_refresh_seconds_pressed.png | FAIL | 1.094 % | 251 | 14654 |
 | NOTICE_SHOTS_DIR/home_notice_refresh_seconds_red.png | FAIL | 1.021 % | 251 | 13671 |
-| PAIRING_SHOTS_DIR/T10_not_reachable.png | FAIL | 27.267 % | 236 | 565410 |
-| PAIRING_SHOTS_DIR/T1_empty.png | FAIL | 23.552 % | 222 | 488370 |
-| PAIRING_SHOTS_DIR/T2_typing.png | FAIL | 23.850 % | 222 | 494545 |
-| PAIRING_SHOTS_DIR/T3_filled.png | FAIL | 24.077 % | 222 | 499269 |
-| PAIRING_SHOTS_DIR/T4_dpad_down_other_network.png | FAIL | 24.230 % | 222 | 502428 |
-| PAIRING_SHOTS_DIR/T5_other_network_open.png | FAIL | 24.012 % | 222 | 497915 |
-| PAIRING_SHOTS_DIR/T6_other_home_filled.png | FAIL | 24.132 % | 223 | 500403 |
-| PAIRING_SHOTS_DIR/T7_auto_open_pc_not_found.png | FAIL | 24.153 % | 236 | 500845 |
-| PAIRING_SHOTS_DIR/T8_other_tailscale_typing.png | FAIL | 26.472 % | 223 | 548933 |
-| PAIRING_SHOTS_DIR/T9_other_tailscale_filled.png | FAIL | 26.646 % | 223 | 552528 |
+| PAIRING_SHOTS_DIR/T10_not_reachable.png | FAIL | 2.467 % | 236 | 51164 |
+| PAIRING_SHOTS_DIR/T1_empty.png | FAIL | 2.208 % | 213 | 45785 |
+| PAIRING_SHOTS_DIR/T2_typing.png | FAIL | 2.472 % | 213 | 51259 |
+| PAIRING_SHOTS_DIR/T3_filled.png | FAIL | 2.497 % | 213 | 51771 |
+| PAIRING_SHOTS_DIR/T4_dpad_down_other_network.png | FAIL | 2.493 % | 213 | 51700 |
+| PAIRING_SHOTS_DIR/T5_other_network_open.png | FAIL | 1.960 % | 213 | 40638 |
+| PAIRING_SHOTS_DIR/T6_other_home_filled.png | FAIL | 1.992 % | 213 | 41310 |
+| PAIRING_SHOTS_DIR/T7_auto_open_pc_not_found.png | FAIL | 1.998 % | 213 | 41424 |
+| PAIRING_SHOTS_DIR/T8_other_tailscale_typing.png | FAIL | 2.036 % | 213 | 42226 |
+| PAIRING_SHOTS_DIR/T9_other_tailscale_filled.png | FAIL | 2.080 % | 213 | 43138 |
 | PARTY_DROP_SHOTS/1_rest.png | FAIL | 1.484 % | 204 | 19870 |
 | PARTY_DROP_SHOTS/2_middle_wheel.png | FAIL | 0.924 % | 204 | 12375 |
 | PARTY_DROP_SHOTS/3_class_lb_lt.png | pass | 0.365 % | 142 | 4888 |
@@ -2153,40 +2207,40 @@
 | PARTY_SHOTS_DIR/partyfill_50.png | pass | 0.338 % | 212 | 4523 |
 | PARTY_SHOTS_DIR/strip_party3_on.png | pass | 0.186 % | 120 | 2491 |
 | PARTY_SHOTS_DIR/strip_party5_on_boxed_dead.png | pass | 0.186 % | 120 | 2491 |
-| PARTY_SIZING_SHOTS/column_under_chat_bar_under_chat.png | FAIL | 1.819 % | 251 | 24355 |
-| PARTY_SIZING_SHOTS/column_under_chat_bar_under_chat_fight.png | FAIL | 1.496 % | 253 | 20037 |
-| PARTY_SIZING_SHOTS/column_under_chat_bar_under_map.png | FAIL | 1.819 % | 251 | 24357 |
-| PARTY_SIZING_SHOTS/column_under_chat_bar_under_map_fight.png | FAIL | 1.846 % | 253 | 24723 |
-| PARTY_SIZING_SHOTS/column_under_map_bar_under_chat.png | FAIL | 1.819 % | 251 | 24355 |
-| PARTY_SIZING_SHOTS/column_under_map_bar_under_chat_fight.png | FAIL | 1.846 % | 253 | 24721 |
-| PARTY_SIZING_SHOTS/column_under_map_bar_under_map.png | FAIL | 1.819 % | 251 | 24357 |
-| PARTY_SIZING_SHOTS/column_under_map_bar_under_map_fight.png | FAIL | 1.842 % | 253 | 24671 |
-| PARTY_SIZING_SHOTS/edit_party_bubble.png | FAIL | 1.923 % | 248 | 25752 |
-| PARTY_SIZING_SHOTS/edit_party_bubble_fight_preview_grow.png | FAIL | 1.795 % | 248 | 24042 |
-| PARTY_SIZING_SHOTS/edit_party_bubble_fight_preview_same_size.png | FAIL | 1.945 % | 248 | 26053 |
+| PARTY_SIZING_SHOTS/column_under_chat_bar_under_chat.png | FAIL | 1.807 % | 251 | 24199 |
+| PARTY_SIZING_SHOTS/column_under_chat_bar_under_chat_fight.png | FAIL | 1.486 % | 253 | 19899 |
+| PARTY_SIZING_SHOTS/column_under_chat_bar_under_map.png | FAIL | 1.807 % | 251 | 24201 |
+| PARTY_SIZING_SHOTS/column_under_chat_bar_under_map_fight.png | FAIL | 1.836 % | 253 | 24585 |
+| PARTY_SIZING_SHOTS/column_under_map_bar_under_chat.png | FAIL | 1.807 % | 251 | 24199 |
+| PARTY_SIZING_SHOTS/column_under_map_bar_under_chat_fight.png | FAIL | 1.836 % | 253 | 24583 |
+| PARTY_SIZING_SHOTS/column_under_map_bar_under_map.png | FAIL | 1.807 % | 251 | 24201 |
+| PARTY_SIZING_SHOTS/column_under_map_bar_under_map_fight.png | FAIL | 1.832 % | 253 | 24533 |
+| PARTY_SIZING_SHOTS/edit_party_bubble.png | FAIL | 1.911 % | 248 | 25596 |
+| PARTY_SIZING_SHOTS/edit_party_bubble_fight_preview_grow.png | FAIL | 1.784 % | 248 | 23886 |
+| PARTY_SIZING_SHOTS/edit_party_bubble_fight_preview_same_size.png | FAIL | 1.934 % | 248 | 25897 |
 | PARTY_SIZING_SHOTS/edit_party_bubble_fight_preview_top_grow.png | FAIL | 1.615 % | 248 | 21628 |
 | PARTY_SIZING_SHOTS/edit_party_bubble_fight_preview_top_same_size.png | FAIL | 2.098 % | 248 | 28097 |
-| PARTY_SIZING_SHOTS/edit_party_bubble_foot_list.png | FAIL | 1.864 % | 248 | 24967 |
-| PARTY_SIZING_SHOTS/edit_party_bubble_grows_off.png | FAIL | 1.940 % | 246 | 25978 |
-| PARTY_SIZING_SHOTS/edit_party_bubble_grows_whenever.png | FAIL | 1.696 % | 230 | 22719 |
+| PARTY_SIZING_SHOTS/edit_party_bubble_foot_list.png | FAIL | 1.853 % | 248 | 24811 |
+| PARTY_SIZING_SHOTS/edit_party_bubble_grows_off.png | FAIL | 1.928 % | 246 | 25822 |
+| PARTY_SIZING_SHOTS/edit_party_bubble_grows_whenever.png | FAIL | 1.685 % | 230 | 22563 |
 | PARTY_SIZING_SHOTS/edit_party_bubble_party_mode_off.png | FAIL | 2.051 % | 229 | 27469 |
-| PARTY_SIZING_SHOTS/edit_party_bubble_same_size.png | FAIL | 1.932 % | 248 | 25878 |
-| PARTY_SIZING_SHOTS/fight_bottom_grow.png | FAIL | 1.496 % | 253 | 20037 |
-| PARTY_SIZING_SHOTS/fight_bottom_grows_off.png | FAIL | 1.817 % | 251 | 24337 |
-| PARTY_SIZING_SHOTS/fight_bottom_same_size.png | FAIL | 1.817 % | 251 | 24337 |
+| PARTY_SIZING_SHOTS/edit_party_bubble_same_size.png | FAIL | 1.921 % | 248 | 25722 |
+| PARTY_SIZING_SHOTS/fight_bottom_grow.png | FAIL | 1.486 % | 253 | 19899 |
+| PARTY_SIZING_SHOTS/fight_bottom_grows_off.png | FAIL | 1.807 % | 251 | 24199 |
+| PARTY_SIZING_SHOTS/fight_bottom_same_size.png | FAIL | 1.807 % | 251 | 24199 |
 | PARTY_SIZING_SHOTS/fight_top_grow.png | FAIL | 1.315 % | 253 | 17617 |
 | PARTY_SIZING_SHOTS/fight_top_same_size.png | FAIL | 1.602 % | 251 | 21450 |
 | PARTY_SIZING_SHOTS/narrow_party_mode_off.png | FAIL | 1.830 % | 251 | 24507 |
-| PARTY_SIZING_SHOTS/rest_grows_whenever_party_mode.png | FAIL | 1.498 % | 253 | 20055 |
-| PARTY_SIZING_SHOTS/wide_above_chat_bar_above_map.png | FAIL | 1.819 % | 251 | 24357 |
-| PARTY_SIZING_SHOTS/wide_above_chat_chat_left.png | FAIL | 1.819 % | 251 | 24355 |
-| PARTY_SIZING_SHOTS/wide_above_chat_chat_right.png | FAIL | 1.819 % | 251 | 24357 |
-| PARTY_SIZING_SHOTS/wide_above_map_chat_left.png | FAIL | 1.819 % | 251 | 24355 |
-| PARTY_SIZING_SHOTS/wide_above_map_chat_right.png | FAIL | 1.819 % | 251 | 24357 |
-| PARTY_SIZING_SHOTS/wide_under_chat_chat_left.png | FAIL | 1.818 % | 251 | 24351 |
-| PARTY_SIZING_SHOTS/wide_under_chat_chat_right.png | FAIL | 1.818 % | 251 | 24351 |
-| PARTY_SIZING_SHOTS/wide_under_map_chat_left.png | FAIL | 1.818 % | 251 | 24351 |
-| PARTY_SIZING_SHOTS/wide_under_map_chat_right.png | FAIL | 1.818 % | 251 | 24351 |
+| PARTY_SIZING_SHOTS/rest_grows_whenever_party_mode.png | FAIL | 1.486 % | 253 | 19899 |
+| PARTY_SIZING_SHOTS/wide_above_chat_bar_above_map.png | FAIL | 1.807 % | 251 | 24201 |
+| PARTY_SIZING_SHOTS/wide_above_chat_chat_left.png | FAIL | 1.807 % | 251 | 24199 |
+| PARTY_SIZING_SHOTS/wide_above_chat_chat_right.png | FAIL | 1.807 % | 251 | 24201 |
+| PARTY_SIZING_SHOTS/wide_above_map_chat_left.png | FAIL | 1.807 % | 251 | 24199 |
+| PARTY_SIZING_SHOTS/wide_above_map_chat_right.png | FAIL | 1.807 % | 251 | 24201 |
+| PARTY_SIZING_SHOTS/wide_under_chat_chat_left.png | FAIL | 1.807 % | 251 | 24195 |
+| PARTY_SIZING_SHOTS/wide_under_chat_chat_right.png | FAIL | 1.807 % | 251 | 24195 |
+| PARTY_SIZING_SHOTS/wide_under_map_chat_left.png | FAIL | 1.807 % | 251 | 24195 |
+| PARTY_SIZING_SHOTS/wide_under_map_chat_right.png | FAIL | 1.807 % | 251 | 24195 |
 | PATCH_SHOTS_DIR/F1_no_answer.png | FAIL | 0.652 % | 255 | 3380 |
 | PATCH_SHOTS_DIR/F2_not_enough_space.png | FAIL | 0.653 % | 255 | 3385 |
 | PATCH_SHOTS_DIR/F3_cancelled.png | FAIL | 0.650 % | 255 | 3371 |
@@ -2271,8 +2325,8 @@
 | PETAUTO_SHOTS_DIR/pet_wheel_toggle_2_after_x.png | pass | 0.322 % | 204 | 4316 |
 | PETAUTO_SHOTS_DIR/pet_wheel_toggle_3_x_again_1s.png | pass | 0.331 % | 204 | 4439 |
 | PETAUTO_SHOTS_DIR/pet_wheel_warlock_imp.png | pass | 0.238 % | 91 | 3187 |
-| PET_SHOTS_DIR/pet_bind_box_in_combat.png | FAIL | 0.683 % | 212 | 8129 |
-| PET_SHOTS_DIR/pet_bind_box_normal.png | FAIL | 0.787 % | 218 | 9373 |
+| PET_SHOTS_DIR/pet_bind_box_in_combat.png | pass | 0.495 % | 212 | 5895 |
+| PET_SHOTS_DIR/pet_bind_box_normal.png | pass | 0.495 % | 212 | 5892 |
 | PET_SHOTS_DIR/pet_tab_attack_command.png | pass | 0.360 % | 98 | 4287 |
 | PET_SHOTS_DIR/pet_tab_bite_unbound.png | pass | 0.414 % | 98 | 4925 |
 | PET_SHOTS_DIR/pet_tab_growl_bound.png | pass | 0.387 % | 98 | 4610 |
@@ -2285,7 +2339,7 @@
 | POWER_SHOTS_DIR/3-after-opening.png | FAIL | 0.637 % | 161 | 8534 |
 | POWER_SHOTS_DIR/4-prompt-local.png | FAIL | 0.660 % | 175 | 8833 |
 | POWER_SHOTS_DIR/5-prompt-streaming.png | FAIL | 0.820 % | 175 | 10979 |
-| POWER_SHOTS_DIR/6-closing-streaming.png | FAIL | 0.673 % | 219 | 9018 |
+| POWER_SHOTS_DIR/6-closing-streaming.png | FAIL | 0.673 % | 189 | 9007 |
 | POWER_SHOTS_DIR/7-prompt-in-a-fight.png | FAIL | 0.660 % | 175 | 8833 |
 | PSMAP_SHOTS_DIR/01_map_room_polestar_row.png | FAIL | 1.487 % | 214 | 17242 |
 | PSMAP_SHOTS_DIR/02_polestar_menu.png | FAIL | 2.091 % | 233 | 24245 |
@@ -2298,13 +2352,13 @@
 | PSMAP_SHOTS_DIR/08_skip_choice_previous_dim.png | FAIL | 1.389 % | 214 | 16109 |
 | PSMAP_SHOTS_DIR/09_skip_choice_es.png | FAIL | 1.410 % | 214 | 16351 |
 | PSMAP_SHOTS_DIR/10_skip_choice_fr.png | FAIL | 1.384 % | 214 | 16047 |
-| PSMAP_SHOTS_DIR/11_home_polestar_row.png | FAIL | 1.604 % | 235 | 18591 |
-| PSMAP_SHOTS_DIR/12_home_step_choice.png | FAIL | 1.357 % | 235 | 15730 |
-| PSMAP_SHOTS_DIR/13_home_step_choice_previous.png | FAIL | 1.358 % | 235 | 15746 |
-| PSMAP_SHOTS_DIR/14_home_after_one_press.png | FAIL | 1.797 % | 235 | 20830 |
-| PSMAP_SHOTS_DIR/15_home_step_choice_es.png | FAIL | 1.572 % | 235 | 18220 |
-| PSMAP_SHOTS_DIR/16_home_step_choice_fr.png | FAIL | 1.831 % | 254 | 21226 |
-| PSMAP_SHOTS_DIR/17_home_step_choice_previous_dim.png | FAIL | 1.429 % | 235 | 16566 |
+| PSMAP_SHOTS_DIR/11_home_polestar_row.png | FAIL | 1.845 % | 235 | 21387 |
+| PSMAP_SHOTS_DIR/12_home_step_choice.png | FAIL | 1.598 % | 235 | 18526 |
+| PSMAP_SHOTS_DIR/13_home_step_choice_previous.png | FAIL | 1.599 % | 235 | 18542 |
+| PSMAP_SHOTS_DIR/14_home_after_one_press.png | FAIL | 2.038 % | 235 | 23626 |
+| PSMAP_SHOTS_DIR/15_home_step_choice_es.png | FAIL | 1.766 % | 235 | 20473 |
+| PSMAP_SHOTS_DIR/16_home_step_choice_fr.png | FAIL | 2.063 % | 254 | 23922 |
+| PSMAP_SHOTS_DIR/17_home_step_choice_previous_dim.png | FAIL | 1.670 % | 235 | 19362 |
 | PSMAP_SHOTS_DIR/18_polestar_menu_undo_skip.png | FAIL | 2.091 % | 233 | 24245 |
 | PSMAP_SHOTS_DIR/19_polestar_menu_undo_skip_es.png | FAIL | 2.197 % | 233 | 25468 |
 | PSMAP_SHOTS_DIR/20_polestar_menu_undo_skip_fr.png | FAIL | 2.367 % | 233 | 27439 |
@@ -2513,12 +2567,12 @@
 | SINGLE_SHOTS_DIR/npc_01_vendor.png | FAIL | 0.756 % | 251 | 15681 |
 | SINGLE_SHOTS_DIR/npc_02_quest_giver.png | FAIL | 0.764 % | 251 | 15841 |
 | SINGLE_SHOTS_DIR/npc_05_bank.png | pass | 0.230 % | 248 | 4767 |
-| SINGLE_SHOTS_DIR/npc_10_lb_party.png | pass | 0.118 % | 245 | 2440 |
+| SINGLE_SHOTS_DIR/npc_10_lb_party.png | pass | 0.014 % | 12 | 296 |
 | SINGLE_SHOTS_DIR/npc_12_keyboard_strip.png | pass | 0.500 % | 213 | 10360 |
 | SINGLE_SHOTS_DIR/npc_13_trackpad_strip.png | pass | 0.091 % | 216 | 1892 |
-| SINGLE_SHOTS_DIR/npc_14_rooms_sheet.png | FAIL | 0.622 % | 232 | 9681 |
-| SINGLE_SHOTS_DIR/npc_14b_settings_set_by_one_screen.png | FAIL | 1.367 % | 251 | 28356 |
-| SINGLE_SHOTS_DIR/npc_loot_1533_dim.png | FAIL | 12.605 % | 248 | 261383 |
+| SINGLE_SHOTS_DIR/npc_14_rooms_sheet.png | FAIL | 5.934 % | 246 | 92287 |
+| SINGLE_SHOTS_DIR/npc_14b_settings_set_by_one_screen.png | FAIL | 16.417 % | 252 | 340433 |
+| SINGLE_SHOTS_DIR/npc_loot_1533_dim.png | FAIL | 11.380 % | 253 | 235980 |
 | SINGLE_SHOTS_DIR/npc_loot_1535_no_dim.png | pass | 0.141 % | 44 | 2917 |
 | SINGLE_TABS_SHOTS_DIR/rooms_single_01_character.png | pass | 0.220 % | 101 | 4570 |
 | SINGLE_TABS_SHOTS_DIR/rooms_single_02_character_R_reputation.png | pass | 0.136 % | 48 | 2826 |
@@ -2541,10 +2595,10 @@
 | SKY_SHOTS_DIR/home_island.png | FAIL | 0.554 % | 195 | 6419 |
 | SKY_SHOTS_DIR/home_island_in.png | FAIL | 0.532 % | 210 | 6163 |
 | SKY_SHOTS_DIR/home_world.png | pass | 0.302 % | 195 | 3500 |
-| SKY_SHOTS_DIR/maproom_island.png | FAIL | 0.669 % | 212 | 7761 |
+| SKY_SHOTS_DIR/maproom_island.png | FAIL | 0.669 % | 212 | 7757 |
 | SKY_SHOTS_DIR/maproom_world.png | pass | 0.096 % | 113 | 1118 |
-| SKY_SHOTS_DIR/maproom_world_player.png | pass | 0.335 % | 168 | 3884 |
-| SKY_SHOTS_DIR/maproom_world_player_mid.png | pass | 0.266 % | 169 | 3082 |
+| SKY_SHOTS_DIR/maproom_world_player.png | pass | 0.335 % | 168 | 3879 |
+| SKY_SHOTS_DIR/maproom_world_player_mid.png | pass | 0.269 % | 169 | 3115 |
 | SLIDES_SHOTS_DIR/class_lb_l2_both.png | pass | 0.160 % | 103 | 2143 |
 | SLIDES_SHOTS_DIR/class_rb_l2_both.png | pass | 0.230 % | 109 | 3084 |
 | SLIDES_SHOTS_DIR/class_rb_l2_right.png | pass | 0.230 % | 109 | 3084 |
@@ -2602,12 +2656,12 @@
 | SWING_SHOTS_DIR/fight_one_top.png | pass | 0.366 % | 89 | 1452 |
 | SWING_SHOTS_DIR/same_size_dual.png | pass | 0.139 % | 103 | 1608 |
 | SWING_SHOTS_DIR/same_size_dual_top.png | FAIL | 0.648 % | 99 | 2573 |
-| TALKROWS_SHOTS_DIR/ctl_chat_talk_off.png | FAIL | 7.586 % | 215 | 90303 |
-| TALKROWS_SHOTS_DIR/ctl_chat_talk_on.png | FAIL | 7.766 % | 231 | 92452 |
-| TALKROWS_SHOTS_DIR/ctl_chat_talk_sendnow.png | FAIL | 7.681 % | 215 | 91438 |
-| TALKROWS_SHOTS_DIR/ctl_dschat_left_talk.png | FAIL | 7.309 % | 231 | 87012 |
-| TALKROWS_SHOTS_DIR/ctl_psmenu_button.png | FAIL | 8.410 % | 215 | 100108 |
-| TALKROWS_SHOTS_DIR/ctl_ptt_button.png | FAIL | 7.241 % | 238 | 86194 |
+| TALKROWS_SHOTS_DIR/ctl_chat_talk_off.png | FAIL | 1.122 % | 200 | 13356 |
+| TALKROWS_SHOTS_DIR/ctl_chat_talk_on.png | FAIL | 1.303 % | 231 | 15505 |
+| TALKROWS_SHOTS_DIR/ctl_chat_talk_sendnow.png | FAIL | 1.217 % | 200 | 14491 |
+| TALKROWS_SHOTS_DIR/ctl_dschat_left_talk.png | FAIL | 0.846 % | 231 | 10065 |
+| TALKROWS_SHOTS_DIR/ctl_psmenu_button.png | FAIL | 0.880 % | 200 | 10481 |
+| TALKROWS_SHOTS_DIR/ctl_ptt_button.png | FAIL | 0.777 % | 238 | 9247 |
 | THEME_SHOTS_DIR/classic_bags.png | pass | 0.223 % | 116 | 2582 |
 | THEME_SHOTS_DIR/classic_dialog.png | pass | 0.358 % | 219 | 4151 |
 | THEME_SHOTS_DIR/classic_home.png | pass | 0.113 % | 125 | 1518 |
@@ -2763,6 +2817,22 @@
 | UIMENUS_SHOTS_DIR/top_8_band_controller_bars.png | FAIL | 2.245 % | 251 | 26034 |
 | UIMENUS_SHOTS_DIR/top_9_cursor_on_open_tile.png | FAIL | 1.649 % | 251 | 19123 |
 | UIMENUS_SHOTS_DIR/top_sheet.png | FAIL | 2.174 % | 241 | 277146 |
+| VENDOR_SHOTS_DIR/vendor_10_full_refused.png | FAIL | 1.289 % | 251 | 17262 |
+| VENDOR_SHOTS_DIR/vendor_11a_live_before_buy.png | FAIL | 1.424 % | 251 | 19067 |
+| VENDOR_SHOTS_DIR/vendor_11b_live_after_buy.png | FAIL | 1.420 % | 251 | 19010 |
+| VENDOR_SHOTS_DIR/vendor_12_french_widest_counts.png | FAIL | 0.885 % | 229 | 11854 |
+| VENDOR_SHOTS_DIR/vendor_12b_widest_counts_english.png | FAIL | 1.416 % | 251 | 18967 |
+| VENDOR_SHOTS_DIR/vendor_13_thousand_stacks.png | FAIL | 1.410 % | 251 | 18881 |
+| VENDOR_SHOTS_DIR/vendor_14_bags_only_no_extras.png | FAIL | 1.276 % | 251 | 17085 |
+| VENDOR_SHOTS_DIR/vendor_1_buy_no_ammo_bag.png | FAIL | 1.371 % | 251 | 18365 |
+| VENDOR_SHOTS_DIR/vendor_2_buy_quiver.png | FAIL | 1.425 % | 251 | 19078 |
+| VENDOR_SHOTS_DIR/vendor_3_buy_nearly_full.png | FAIL | 1.428 % | 251 | 19127 |
+| VENDOR_SHOTS_DIR/vendor_4_buy_ammo_pouch_full_bags.png | FAIL | 1.364 % | 251 | 18271 |
+| VENDOR_SHOTS_DIR/vendor_5_sell_quiver.png | FAIL | 0.711 % | 186 | 9527 |
+| VENDOR_SHOTS_DIR/vendor_6_buyback_quiver.png | FAIL | 0.520 % | 159 | 6958 |
+| VENDOR_SHOTS_DIR/vendor_7_no_bags_doc.png | FAIL | 1.341 % | 251 | 17963 |
+| VENDOR_SHOTS_DIR/vendor_8_small_purse_no_strip_extras.png | FAIL | 1.308 % | 251 | 17522 |
+| VENDOR_SHOTS_DIR/vendor_9_spanish_quiver.png | FAIL | 1.600 % | 251 | 21431 |
 | VOICE_SHOTS_DIR/bags_0_search_glyphs.png | pass | 0.301 % | 117 | 4031 |
 | VOICE_SHOTS_DIR/bags_1_listening_grid_dims.png | pass | 0.313 % | 205 | 4188 |
 | VOICE_SHOTS_DIR/bags_2_result.png | pass | 0.346 % | 205 | 4627 |
@@ -2771,7 +2841,7 @@
 | VOICE_SHOTS_DIR/chat_1_ask.png | pass | 0.257 % | 228 | 3438 |
 | VOICE_SHOTS_DIR/chat_1b_ask_in_a_fight.png | pass | 0.265 % | 228 | 3552 |
 | VOICE_SHOTS_DIR/chat_2_listening.png | pass | 0.355 % | 152 | 4760 |
-| VOICE_SHOTS_DIR/chat_3_result.png | pass | 0.460 % | 182 | 6159 |
+| VOICE_SHOTS_DIR/chat_3_result.png | pass | 0.460 % | 182 | 6158 |
 | VOICE_SHOTS_DIR/chat_4_didnt_hear.png | pass | 0.244 % | 228 | 3264 |
 | VOICE_SHOTS_DIR/chat_5_pack_needed.png | pass | 0.255 % | 228 | 3413 |
 | VOICE_SHOTS_DIR/chat_6_mic_off_settings_path.png | pass | 0.283 % | 228 | 3791 |
@@ -2779,8 +2849,8 @@
 | VOICE_SHOTS_DIR/chat_8_listening_spanish.png | pass | 0.452 % | 172 | 6055 |
 | VOICE_SHOTS_DIR/chat_9_online_listening.png | pass | 0.329 % | 174 | 4403 |
 | VOICE_SHOTS_DIR/mail_0_subject_glyphs.png | FAIL | 0.786 % | 247 | 10523 |
-| VOICE_SHOTS_DIR/mail_1_listening.png | FAIL | 0.706 % | 247 | 9452 |
-| VOICE_SHOTS_DIR/mail_2_result.png | FAIL | 0.829 % | 247 | 11102 |
+| VOICE_SHOTS_DIR/mail_1_listening.png | FAIL | 0.691 % | 247 | 9251 |
+| VOICE_SHOTS_DIR/mail_2_result.png | FAIL | 0.844 % | 247 | 11303 |
 | VOICE_SHOTS_DIR/mail_3_voice_busy.png | FAIL | 0.636 % | 247 | 8524 |
 | VOICE_SHOTS_DIR/mail_4_letter_glyphs.png | FAIL | 0.770 % | 247 | 10316 |
 | VOICE_SHOTS_DIR/radial_0_name_mic.png | FAIL | 0.651 % | 217 | 8719 |
@@ -2803,82 +2873,3 @@
 | WINID_SHOTS_DIR/winid_3_general_original_restart.png | FAIL | 2.052 % | 249 | 23786 |
 | WINID_SHOTS_DIR/winid_4_general_restart_es.png | FAIL | 1.689 % | 238 | 19578 |
 | WINID_SHOTS_DIR/winid_4_general_restart_fr.png | FAIL | 2.057 % | 250 | 23844 |
-
-## Only in the reference (5): the shim did not render these
-
-- HMC_SHOTS_DIR/home_map_controls_in.png
-- HMC_SHOTS_DIR/home_map_controls_world.png
-- breath/breath_20_red_edges.png
-- breath/breath_full.png
-- breath/breath_half_fight.png
-
-## Only on the shim (68)
-
-- CLOCK_SHOTS_DIR/fix_n1.png
-- CLOCK_SHOTS_DIR/fix_n1_band.png
-- CLOCK_SHOTS_DIR/fix_n3.png
-- CLOCK_SHOTS_DIR/fix_n3_band.png
-- CLOCK_SHOTS_DIR/fix_n4_ready.png
-- CLOCK_SHOTS_DIR/fix_n4_ready_band.png
-- CLOCK_SHOTS_DIR/fix_n4_zlzr_held.png
-- CLOCK_SHOTS_DIR/fix_n4_zlzr_held_band.png
-- EXTRAS_SHOTS_DIR/after_edit_00_rest.png
-- EXTRAS_SHOTS_DIR/after_edit_01_open.png
-- EXTRAS_SHOTS_DIR/after_edit_02_ctl_lifted.png
-- EXTRAS_SHOTS_DIR/after_edit_03_ctl_step_gliding.png
-- EXTRAS_SHOTS_DIR/after_edit_04_ctl_carried.png
-- EXTRAS_SHOTS_DIR/after_edit_05_ctl_dropped.png
-- EXTRAS_SHOTS_DIR/after_edit_06_drag_mid.png
-- EXTRAS_SHOTS_DIR/after_edit_07_drag_dropped.png
-- EXTRAS_SHOTS_DIR/after_edit_08_done.png
-- EXTRAS_SHOTS_DIR/after_edit_09_reset_classic.png
-- EXTRAS_SHOTS_DIR/after_edit_10_no_pet.png
-- EXTRAS_SHOTS_DIR/after_edit_11_pet_called.png
-- EXTRAS_SHOTS_DIR/after_n1_ammo.png
-- EXTRAS_SHOTS_DIR/after_n1_ammo_band.png
-- EXTRAS_SHOTS_DIR/after_n1_hearth.png
-- EXTRAS_SHOTS_DIR/after_n1_hearth_band.png
-- EXTRAS_SHOTS_DIR/after_n2_bags_ammo.png
-- EXTRAS_SHOTS_DIR/after_n2_bags_ammo_band.png
-- EXTRAS_SHOTS_DIR/after_n2_hearth_ammo.png
-- EXTRAS_SHOTS_DIR/after_n2_hearth_ammo_band.png
-- EXTRAS_SHOTS_DIR/after_n2_pet_unhappy.png
-- EXTRAS_SHOTS_DIR/after_n2_pet_unhappy_band.png
-- EXTRAS_SHOTS_DIR/after_n4_all.png
-- EXTRAS_SHOTS_DIR/after_n4_all_band.png
-- EXTRAS_SHOTS_DIR/after_n4_all_hearth_cooling.png
-- EXTRAS_SHOTS_DIR/after_n4_all_hearth_cooling_band.png
-- EXTRAS_SHOTS_DIR/after_n4_all_small.png
-- EXTRAS_SHOTS_DIR/after_n4_all_small_band.png
-- EXTRAS_SHOTS_DIR/after_n4_pet_content.png
-- EXTRAS_SHOTS_DIR/after_n4_pet_content_band.png
-- EXTRAS_SHOTS_DIR/after_n5_pet_happy.png
-- EXTRAS_SHOTS_DIR/after_n5_pet_happy_band.png
-- EXTRAS_SHOTS_DIR/after_n5_pet_happy_small.png
-- EXTRAS_SHOTS_DIR/after_n5_pet_happy_small_band.png
-- EXTRAS_SHOTS_DIR/after_pet_on_no_pet.png
-- EXTRAS_SHOTS_DIR/after_pet_on_no_pet_band.png
-- EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo.png
-- EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_band.png
-- EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_small.png
-- EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_small_band.png
-- EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_swapped.png
-- EXTRAS_SHOTS_DIR/after_user_hearth_bags_ammo_swapped_band.png
-- MMTURNIN_SHOTS_DIR/after_just_accepted.png
-- MMTURNIN_SHOTS_DIR/after_untracked_turnin.png
-- VENDOR_SHOTS_DIR/vendor_10_full_refused.png
-- VENDOR_SHOTS_DIR/vendor_11a_live_before_buy.png
-- VENDOR_SHOTS_DIR/vendor_11b_live_after_buy.png
-- VENDOR_SHOTS_DIR/vendor_12_french_widest_counts.png
-- VENDOR_SHOTS_DIR/vendor_12b_widest_counts_english.png
-- VENDOR_SHOTS_DIR/vendor_13_thousand_stacks.png
-- VENDOR_SHOTS_DIR/vendor_14_bags_only_no_extras.png
-- VENDOR_SHOTS_DIR/vendor_1_buy_no_ammo_bag.png
-- VENDOR_SHOTS_DIR/vendor_2_buy_quiver.png
-- VENDOR_SHOTS_DIR/vendor_3_buy_nearly_full.png
-- VENDOR_SHOTS_DIR/vendor_4_buy_ammo_pouch_full_bags.png
-- VENDOR_SHOTS_DIR/vendor_5_sell_quiver.png
-- VENDOR_SHOTS_DIR/vendor_6_buyback_quiver.png
-- VENDOR_SHOTS_DIR/vendor_7_no_bags_doc.png
-- VENDOR_SHOTS_DIR/vendor_8_small_purse_no_strip_extras.png
-- VENDOR_SHOTS_DIR/vendor_9_spanish_quiver.png

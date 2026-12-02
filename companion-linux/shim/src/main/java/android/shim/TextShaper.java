@@ -35,6 +35,9 @@ public final class TextShaper {
         default -> FontHinting.NORMAL;
     };
 
+    /** the size hinted glyphs are drawn at: round (default), floor or exact (-Ddsf.text.draw, to compare with Android) */
+    static final String DRAW_SIZE = System.getProperty("dsf.text.draw", "round");
+
     private static final Method APPLY;
     static {
         try {
@@ -87,7 +90,8 @@ public final class TextShaper {
             Font adv = new Font(f.getTypeface(), (float) Math.floor(size));
             adv.setHinting(FontHinting.NONE); adv.setSubpixel(true); adv.setLinearMetrics(true);
             adv.setScaleX(f.getScaleX()); adv.setSkewX(f.getSkewX());
-            Font draw = new Font(f.getTypeface(), (float) Math.floor(size + 0.5f));
+            float drawSize = switch (DRAW_SIZE) { case "floor" -> (float) Math.floor(size); case "exact" -> size; default -> (float) Math.floor(size + 0.5f); };
+            Font draw = new Font(f.getTypeface(), drawSize);
             draw.setEdging(f.getEdging()); draw.setSubpixel(f.isSubpixel()); draw.setLinearMetrics(f.isLinearMetrics());
             draw.setHinting(f.getHinting()); draw.setEmboldened(f.isEmboldened()); draw.setSkewX(f.getSkewX()); draw.setScaleX(f.getScaleX());
             h = new Font[]{adv, draw};

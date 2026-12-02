@@ -51,6 +51,7 @@ val appTestTask = tasks.register<Test>("appTest") {
     systemProperty("dsf.fonts", rootProject.file("fonts").path)
     systemProperty("dsf.assets", "$up/companion/app/src/main/assets")
     systemProperty("dsf.log", "W")
+    for (k in listOf("dsf.text.draw", "dsf.text.hinting")) (findProperty(k) as String?)?.let { systemProperty(k, it) }   // -Pdsf.text.draw=floor etc.
     jvmArgs("-XX:ErrorFile=${layout.buildDirectory.get().asFile}/hs_err_pid%p.log")   // a JVM crash log never lands in upstream/
     // Skia's native memory goes only when the heap's cleaners run: a small heap collects often, and a fresh JVM every 10 classes
     // lets the rest go (single-JVM runs with a 3 GB heap were ended by the OOM killer)

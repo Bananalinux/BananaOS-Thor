@@ -737,9 +737,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
     // ------------------------------------------------------------------ invalidate
     /**
-     * Android's software invalidate (View.invalidateInternal, ViewGroup.invalidateChildInParent): it reaches the window only if
-     * this view was drawn since its last invalidate (or never invalidated), and each parent on the way was drawn. A window that
-     * never draws (no surface: robolectric-compat, as under Robolectric) so gets no frame from an invalidate.
+     * Android's invalidate on a hardware-accelerated window (View.invalidateInternal, then ViewGroup.onDescendantInvalidated up
+     * to the root): it reaches the window only if this view was drawn since its last invalidate (or was never invalidated). A
+     * view nobody drew (robolectric-compat's windows never draw, as under Robolectric) so gets no frame from an invalidate; one
+     * a test drew by hand does.
      */
     public void invalidate() {
         if (mVisibility != VISIBLE) return;   // skipInvalidate (the shim has no view Animations)
@@ -748,10 +749,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         mPrivateFlags &= ~PFLAG_DRAWN;
         mPrivateFlags |= PFLAG_DIRTY | PFLAG_INVALIDATED;
         if (mAttachInfo == null) return;
-        for (ViewParent p = mParent; p instanceof View pv; p = pv.mParent) {
-            if ((pv.mPrivateFlags & PFLAG_DRAWN) == 0) return;
-            pv.mPrivateFlags |= PFLAG_DIRTY;
-        }
+        for (ViewParent p = mParent; p instanceof View pv; p = pv.mParent) pv.mPrivateFlags |= PFLAG_DIRTY;
         mAttachInfo.root.scheduleDraw();
     }
     public void invalidate(Rect dirty) { invalidate(); }

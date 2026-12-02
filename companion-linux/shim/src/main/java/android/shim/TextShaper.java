@@ -27,12 +27,16 @@ import java.util.Map;
 public final class TextShaper {
     private TextShaper() {}
 
-    /** the hinting Android's Paint uses (HINTING_ON); -Ddsf.text.hinting=none|slight|normal|full to try others */
-    public static final FontHinting HINTING = switch (System.getProperty("dsf.text.hinting", "normal")) {
-        case "none" -> FontHinting.NONE;
+    /**
+     * the hinting the glyphs are DRAWN with (their places follow Android's hinted advances whatever this is). Unhinted outlines
+     * come closest to Android's FreeType renders (the add-on screens against Android's: 1.38 % of pixels differing unhinted,
+     * 1.55 slight, 1.75 normal); -Ddsf.text.hinting=none|slight|normal|full to compare.
+     */
+    public static final FontHinting HINTING = switch (System.getProperty("dsf.text.hinting", "none")) {
         case "slight" -> FontHinting.SLIGHT;
+        case "normal" -> FontHinting.NORMAL;
         case "full" -> FontHinting.FULL;
-        default -> FontHinting.NORMAL;
+        default -> FontHinting.NONE;
     };
 
     /** the size hinted glyphs are drawn at: round (default), floor or exact (-Ddsf.text.draw, to compare with Android) */

@@ -51,7 +51,9 @@ val appTestTask = tasks.register<Test>("appTest") {
     systemProperty("dsf.fonts", rootProject.file("fonts").path)
     systemProperty("dsf.assets", "$up/companion/app/src/main/assets")
     systemProperty("dsf.log", "W")
-    forkEvery = 25   // a fresh JVM every 25 classes: Skia's native memory from the renders is let go (the OOM killer ended a single-JVM run)
-    maxHeapSize = "3g"
+    // Skia's native memory goes only when the heap's cleaners run: a small heap collects often, and a fresh JVM every 10 classes
+    // lets the rest go (single-JVM runs with a 3 GB heap were ended by the OOM killer)
+    forkEvery = 10
+    maxHeapSize = "1536m"
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT }
 }

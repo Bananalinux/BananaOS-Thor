@@ -90,6 +90,11 @@ steam_debug_print
 
 steam_arm64_binfmt_and_proton_prep
 steam_read_sway_geometry
+# each Steam game's profile (BananaOS's steam-profile: the settings made for the game, applied at its start): the hook
+# into the games' launch options and the profiles' Proton into Steam's mapping, while Steam isn't running (it writes
+# both files back when it ends). docs/THOR-STEAM-PROFILES.md
+SP=/storage/.banana/root/usr/libexec/banana/steam-profile
+[ -x "$SP" ] && "$SP" sync >/dev/null 2>&1
 steam_setup_environment
 steam_scope_reexec_if_needed "$@"
 steam_launch_bigpicture "$@"

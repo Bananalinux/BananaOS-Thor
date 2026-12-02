@@ -114,6 +114,32 @@ grep -qx "game-profile set /roms/psx/Peel Quest.chd fan=moderate leds=red leds_l
     { echo "FAIL thor-b: profile not kept ($(cat "$Tb/profile-calls" 2>/dev/null))"; fail=1; }
 for s in top bot; do [ -f "$OUT/thor-b-profile-$s.png" ] || { echo "FAIL thor-b: no profile-$s.png"; fail=1; }; done
 
+# A Steam game's profile (settings_steamprofile.cpp; the tool itself: system/tests/steam-profile-test.sh): from a Steam
+# tab entry (ROCKNIX's .desktop), what applies and why from "steam-profile show", every row "Recommended" but the
+# owner's own; Back keeps the rows through "set", Y twice resets. A shortcut (id above 2^31) has no profile
+cat > "$Tb/libexec/steam-profile" <<SH
+#!/bin/sh
+case \$1 in
+show) printf 'd3d = wined3d (learned)\nfps = 40 (yours)\npreset = balanced (default)\nargs = -force-d3d11 -screen-fullscreen 1 (engine unity)\nengine = unity (curated)\nstep = 1 of 3\nkeys = d3d preset '"\$SP_FPS"'\nwhy = Unity: D3D11 through DXVK, held to 60 fps. Stepped down 1 time(s) after starts that ended early: d3d=wined3d. Your own choices over it.\n' ;;
+*) echo "steam-profile \$*" >> "$Tb/steamprofile-calls" ;;
+esac
+SH
+chmod +x "$Tb/libexec/steam-profile"; rm -f "$Tb/steamprofile-calls"
+mkdir -p "$Tb/roms/steam"
+printf '[Desktop Entry]\nName=Hollow Knight\nExec=steam steam://rungameid/367520\n' > "$Tb/roms/steam/Hollow Knight.desktop"
+printf '[Desktop Entry]\nName=Shortcut\nExec=steam steam://rungameid/12345678901234567\n' > "$Tb/roms/steam/Shortcut.desktop"
+tb_run steamprofile "steamprofile $Tb/roms/steam/Hollow Knight.desktop; shot steamprofile; press down; press right; press right; steamprofilestate; press b; steamprofile $Tb/roms/steam/Hollow Knight.desktop; press y; steamprofilestate; press y; steamprofile $Tb/roms/steam/Shortcut.desktop" SP_FPS=fps
+tb_check steamprofile "steamprofile: app=367520 sel=0 d3d=- fps=40 preset=- applies:d3d=wined3d,fps=40,preset=balanced step=1 of 3"
+tb_check steamprofile "steamprofilestate: app=367520 sel=1 d3d=- fps=off preset=- "
+tb_check steamprofile "steamprofile: app= sel=0"
+# the tool offers no fps (no pc-perf, PR #15): no Frame cap row, it would change nothing
+tb_run steamprofile-noperf "steamprofile $Tb/roms/steam/Hollow Knight.desktop"
+tb_check steamprofile-noperf "steamprofile: app=367520 sel=0 d3d=- preset=- applies"
+grep -qx "steam-profile set 367520 fps=off" "$Tb/steamprofile-calls" 2>/dev/null || { echo "FAIL thor-b: steam profile not kept ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
+grep -qx "steam-profile reset 367520" "$Tb/steamprofile-calls" 2>/dev/null || { echo "FAIL thor-b: steam profile not reset ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
+[ "$(grep -c . "$Tb/steamprofile-calls" 2>/dev/null)" = 2 ] || { echo "FAIL thor-b: steam profile calls ($(cat "$Tb/steamprofile-calls" 2>/dev/null))"; fail=1; }
+for s in top bot; do [ -f "$OUT/thor-b-steamprofile-$s.png" ] || { echo "FAIL thor-b: no steamprofile-$s.png"; fail=1; }; done
+
 # B6: the monitor strip on the game panel (toggleMonitorStrip(), the verb togglestrip; Settings' row keeps the same
 # key), the meters from a stand-in sysstat in the header's place; and the Performance log row (sysstat --log)
 cat > "$Tb/libexec/sysstat" <<SH

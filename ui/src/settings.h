@@ -492,6 +492,7 @@ namespace banana
 			BATTERY,
 			FANCURVE,
 			GAMEPROFILE,
+			STEAMPROFILE,	// (a Steam game's profile: settings_steamprofile.cpp)
 			AZSCREEN,	// (a running AzaharPlus game's screen rows: settings_azahar.cpp)
 			// (stream C: its pages, each "NAME,")
 			REMAP,
@@ -549,6 +550,11 @@ namespace banana
 		void openAzScreen();	// the running AzaharPlus game's 3DS screen page (the quick menu's tile)
 		std::string azState() const;	// (the tests) its rows: "sel=N for=game|system key=value ... last=..."
 		bool gameProfiles() const;
+		// a Steam game's profile (settings_steamprofile.cpp): from the game page of a Steam tab entry
+		void openSteamProfile(const std::string& path, const std::string& title);
+		std::string steamProfileState() const;
+		bool steamProfiles(const std::string& path) const;
+		static std::string steamAppOf(const std::string& path);
 		std::string gRomPath;	// (gameRom: the game's whole path, game-profile's key)
 		// Fan, lights & speed > Fan curve (settings_fancurve.cpp)
 		void openFanCurve();
@@ -565,6 +571,20 @@ namespace banana
 		int gpSel = 0;
 		bool gpChanged = false;
 		std::vector<int> gpAt, gpRows;
+		Result pressSteamProfile(Key k);
+		Result touchSteamProfile(float x, float y);
+		void renderSteamProfile();
+		void steamProfileSave();
+		void spLoad();
+		std::string spGet(const char* k) const;
+		static std::string spTool();
+		Page spBack = LIST;
+		std::string spApp, spTitle, spWhy, spStep;
+		std::map<std::string, std::string> spVal, spLayer;
+		int spSel = 0;
+		bool spResetArmed = false;
+		std::vector<int> spAt, spRows;	// (spRows: the choices shown, by index; spDirty: those the owner changed)
+		std::vector<bool> spDirty;
 		Result touchFanCurve(float x, float y);
 		void renderFanCurve();
 		bool fanPoll(double t);
@@ -703,7 +723,7 @@ namespace banana
 		std::string pgTitle, pgRom;
 		int pgRow = 0, pgTop = 0, pgEmu = 0, pgShader = 0, pg3d = 0, pgMic = 0, pgRes = 0, pgTiming = 0, pgCpu = 0, pgPerf = 0;	// (pg3d, pgMic, pgRes, pgTiming, pgCpu: 0 as in Settings)
 		bool pgNds = true;
-		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE,
+		enum PgRow { PG_EMU, PG_SHADER, PG_3D, PG_MIC, PG_NAME, PG_SORT, PG_ART, PG_DELETE, PG_RES, PG_TIMING, PG_CPU, PG_PERF, PG_SCOPE, PG_ACH, PG_PROFILE, PG_STEAMPROF,
 			PG_RX = 100, PG_RX_END = 255 };	// (PG_RX + i: pgRx[i])
 		// a ROCKNIX game (its system's run line through run-rocknix): its emulator and core and the options they have, as
 		// usr/libexec/banana/rocknix-options lists them from ROCKNIX's es_systems.cfg and es_features.cfg, for this game

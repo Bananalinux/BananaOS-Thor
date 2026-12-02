@@ -53,7 +53,7 @@ cp "$HERE/system/rootfs/etc/banana/sleep.d/20-sound" "$P/sources/sleep.d/"
 rm -rf "$P/sources/bin"; mkdir -p "$P/sources/bin"
 cp "$HERE/system/rootfs/usr/bin/banana-perf" "$P/sources/bin/"
 # the menu's themes (Thor OLED and its White, Clear Purple and Rainbow, and the others) and the GBA/DS companions' data
-cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$P/sources/"
+cp -r "$HERE/system/rootfs/usr/share/banana/themes" "$HERE/system/rootfs/usr/share/banana/companions" "$HERE/system/rootfs/usr/share/banana/steam-profiles" "$P/sources/"
 # the Thor button in Steam's Big Picture (the menu's Steam.sh starts it; the sideload kit installs its own copy)
 cp "$HERE/rocknix/sideload/steam-thorbtn.py" "$P/sources/"
 

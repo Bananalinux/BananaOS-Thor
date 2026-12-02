@@ -1,0 +1,578 @@
+#!/bin/sh
+# Settings picked for each Steam game by itself, on the AYN Thor: a Steam game is chosen in the Steam app (ROCKNIX's
+# ARM64 client, nested in sway), started, and runs with a profile made for it, without the owner editing anything.
+# docs/THOR-STEAM-PROFILES.md has the launch chain, every key and where it goes in, and the test plan.
+#
+# A game's profile is four layers, the later winning key by key:
+#   1. BananaOS's defaults      usr/share/banana/steam-profiles/defaults.conf (and, for pc-perf's keys, the owner's
+#                               /data/pc/perf.conf and pc-perf's own defaults)
+#   2. curated                  engines.conf's section for the game's engine (detected from its files when games.conf
+#                               doesn't name it), then games.conf's section for its app id
+#   3. learned                  what the handheld found: a start that ended within fail_secs steps the next start down
+#                               the fallback chain (DXVK -> WineD3D, then FEX's careful preset, then an older Proton);
+#                               a step that ran is kept, and of two that ran, the faster by "bench"
+#   4. yours                    the owner's own keys for the game (the menu's page, or "set")
+#
+#   steam-profile run <command...>     the launch hook: Steam's launch options are "<this> run %command%" ("sync"
+#                                      writes them). The game's app id from Steam's SteamAppId (or its AppId=<id>
+#                                      argument); none (a non-Steam shortcut) runs the command untouched. The profile's
+#                                      variables and arguments put in, the game run, how it ended learned from
+#   steam-profile show <app id>        the profile as it applies: "key = value (layer)" lines, then "step = <n> of <m>"
+#                                      and "why = ..." (what the menu's page shows)
+#   steam-profile get <app id> <key>   one key's value as it applies
+#   steam-profile set <app id> <key=value>...   the owner's own keys (an empty value drops one)
+#   steam-profile reset <app id>       "Reset to recommended": the owner's keys and what was learned, gone
+#   steam-profile bench <app id> <fps> a measured frame rate for the step the game is on (pc-bench, by hand)
+#   steam-profile detect <folder>      "<engine> <api>" of a game's files (unknown / dx11 when nothing says)
+#   steam-profile games                the installed Steam games: <app id> TAB <name> TAB <engine> TAB <step> TAB <support>
+#   steam-profile sync                 (start_steam_nested.sh, before Steam starts) the hook into every installed game's
+#                                      launch options (the owner's own options kept around it) and each profile's
+#                                      Proton into Steam's compatibility tool mapping; Steam writes both files back
+#                                      when it ends, so this is done while it isn't running
+#   steam-profile unsync               the hook and this tool's Proton choices out of Steam's files again
+# No network: nothing is asked of any site, at a launch or ever (the database is the image's; an update comes with one).
+# (host tests: BANANA_DATA, BANANA_PC, BANANA_RUN, BANANA_STEAM_ROOT for Steam's folder, BANANA_STEAM_PROFILES for the
+# database, BANANA_PC_PERF, BANANA_PC_MEMORY, BANANA_STEAM_WRAP for the hook's path in the launch options)
+LX=$(cd "${0%/*}" 2>/dev/null && pwd)
+DB=${BANANA_STEAM_PROFILES:-$LX/../../share/banana/steam-profiles}
+# (Steam runs in ROCKNIX's own view, where the menu's /data is /storage/.config/banana-data)
+DATA=${BANANA_DATA:-/data/banana}
+[ -z "$BANANA_DATA" ] && [ ! -d /data/banana ] && [ -d /storage/.config/banana-data/banana ] && DATA=/storage/.config/banana-data/banana
+PCD=${BANANA_PC:-${DATA%/banana}/pc}
+SP=$PCD/steam-profiles
+RUN=${BANANA_RUN:-/run/banana}
+STEAM=${BANANA_STEAM_ROOT:-/storage/.local/share/Steam}
+PCPERF=${BANANA_PC_PERF:-$LX/pc-perf}
+PCMEM=${BANANA_PC_MEMORY:-$LX/pc-memory}
+# cloud/11's "Compile shaders before start" (shader-prep): one setting, ROCKNIX's prepare_shaders_before_start for the
+# game's Steam tab entry, read and written through rocknix-options; the entries are ROCKNIX's .desktop files
+OPTS=${BANANA_ROCKNIX_OPTIONS:-$LX/rocknix-options}
+SPREP=${BANANA_SHADER_PREP:-$LX/shader-prep}
+DESKTOPS=${BANANA_STEAM_DESKTOPS:-/storage/roms/steam}
+LOG=$DATA/logs/steam-profile.log
+# the hook's path as Steam (ROCKNIX's view) sees it: the sideload's files are in /storage/.banana/root
+WRAP=${BANANA_STEAM_WRAP:-$LX/steam-profile}
+[ -z "$BANANA_STEAM_WRAP" ] && case $LX in /usr/libexec/*) [ -x "/storage/.banana/root$LX/steam-profile" ] && WRAP=/storage/.banana/root$LX/steam-profile ;; esac
+TAB=$(printf '\t')
+# pc-perf's keys: a profile says them, pc-perf puts them in (one set of levers for every PC game)
+PERFKEYS="fps latency present compile cores sync"
+
+say() { mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date '+%Y-%m-%d %H:%M:%S') steam-profile: $*" >> "$LOG" 2>/dev/null; }
+die() { echo "steam-profile: $*" >&2; exit 1; }
+num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+# an app id of a Steam game: digits, not 0, under 2^31 (a non-Steam shortcut's id is above it)
+appid_ok() { num "$1" && [ ${#1} -le 10 ] && [ "$1" -gt 0 ] && [ "$1" -lt 2147483648 ]; }
+val() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" 2>/dev/null | tail -n 1 | tr -d '\r'; }
+
+# section <file> <name> <layer>: the section's "key = value" lines as "key TAB value TAB layer" (name "": a file with
+# no sections, all of it)
+section() {
+    [ -r "$1" ] || return 0
+    awk -v want="$2" -v layer="$3" '
+        BEGIN { on = (want == "") }
+        { sub(/\r$/, "") }
+        /^[[:space:]]*(#|$)/ { next }
+        /^[[:space:]]*\[/ { s = $0; gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", s); on = (s == want); next }
+        on && /=/ { k = $0; sub(/[[:space:]]*=.*/, "", k); gsub(/^[[:space:]]+/, "", k); v = $0; sub(/^[^=]*=[[:space:]]*/, "", v)
+                    sub(/[[:space:]]+$/, "", v); if (k ~ /^[a-z_0-9.]+$/) print k "\t" v "\t" layer }' "$1"
+}
+plain() { section "$1" "" "$2"; }
+# last <lines>: each key's last line (the layers in order: the later wins); a key whose last value is empty is gone
+last() { awk -F '\t' '{ if (!($1 in v)) o[n++] = $1; v[$1] = $2; l[$1] = $3 } END { for (i = 0; i < n; i++) if (v[o[i]] != "") print o[i] "\t" v[o[i]] "\t" l[o[i]] }'; }
+pick() { printf '%s\n' "$1" | awk -F '\t' -v k="$2" '$1 == k { print $2 }'; }
+
+# Steam's library folders (the main one first), each with a steamapps folder
+libraries() {
+    echo "$STEAM"
+    sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$STEAM/steamapps/libraryfolders.vdf" 2>/dev/null | sed 's/\\\\/\\/g' | grep -vxF "$STEAM"
+}
+# manifest <app id>: its appmanifest_<id>.acf, "" when it isn't installed
+manifest() { for l in $(libraries | tr ' ' '\001'); do l=$(printf '%s' "$l" | tr '\001' ' '); [ -f "$l/steamapps/appmanifest_$1.acf" ] && { echo "$l/steamapps/appmanifest_$1.acf"; return; }; done; }
+acf() { sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*\"\(.*\)\"[[:space:]]*$/\1/p" "$2" 2>/dev/null | head -n 1; }
+# installdir <app id>: the game's folder (Proton's STEAM_COMPAT_INSTALL_PATH at a launch, else from its manifest)
+installdir() {
+    [ -n "$STEAM_COMPAT_INSTALL_PATH" ] && [ -d "$STEAM_COMPAT_INSTALL_PATH" ] && { echo "$STEAM_COMPAT_INSTALL_PATH"; return; }
+    m=$(manifest "$1"); [ -n "$m" ] || return 0
+    d=$(acf installdir "$m"); [ -n "$d" ] && [ -d "${m%/*}/common/$d" ] && echo "${m%/*}/common/$d"
+}
+
+# detect <folder>: "<engine> <api>", from the files every build of an engine carries
+detect() {
+    d=$1; e=unknown; a=dx11
+    [ -d "$d" ] || { echo "$e $a"; return; }
+    # (the folder walked once, 4 deep: "<depth> TAB <lower-case name> TAB <path>"; f <max depth> <glob> looks in that)
+    W=$(find "$d" -maxdepth 4 2>/dev/null | awk -v d="$d" '{ r = substr($0, length(d) + 2); n = split(r, p, "/")
+        print n "\t" tolower(p[n]) "\t" $0 }')
+    f() { g=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+          printf '%s\n' "$W" | while IFS="$TAB" read -r n b p; do
+              [ -n "$n" ] && [ "$n" -le "$1" ] && case $b in $g) echo "$p"; break ;; esac
+          done; }
+    if s=$(f 4 '*-Win64-Shipping.exe'); [ -n "$s" ] || [ -d "$d/Engine/Binaries" ]; then
+        e=unreal4
+        { [ -n "$s" ] && grep -qa 'UE5+Release' "$s" 2>/dev/null; } && e=unreal5
+    elif [ -n "$(f 2 UnityPlayer.dll)" ] || [ -n "$(f 2 globalgamemanagers)" ] || [ -n "$(f 2 data.unity3d)" ]; then e=unity
+    elif [ -n "$(f 4 engine2.dll)" ]; then e=source2
+    elif [ -n "$(f 1 hl2.exe)" ] || { [ -f "$d/bin/engine.dll" ] && [ -n "$(f 2 '*_dir.vpk')" ]; }; then e=source
+    elif [ -n "$(f 2 data.win)" ]; then e=gamemaker
+    elif [ -n "$(f 3 rpg_core.js)" ] || [ -n "$(f 3 rmmz_core.js)" ]; then e=rpgmaker-mv
+    elif [ -n "$(f 2 'Game.rgss*')" ] || [ -n "$(f 2 'RGSS*.dll')" ]; then e=rpgmaker
+    elif [ -d "$d/renpy" ] || [ -n "$(f 2 renpy)" ]; then e=renpy
+    elif [ -n "$(f 2 FNA.dll)" ] || [ -n "$(f 2 'Microsoft.Xna.Framework*.dll')" ] || [ -n "$(f 2 MonoGame.Framework.dll)" ]; then e=xna
+    elif [ -n "$(f 1 '*.pck')" ]; then e=godot
+    fi
+    # (D3D12's Agility SDK beside the game: a D3D12 game; Unreal 5 is one)
+    { [ -n "$(f 4 D3D12Core.dll)" ] || [ "$e" = unreal5 ]; } && a=dx12
+    echo "$e $a"
+}
+
+LEARNED() { echo "$SP/learned/$1.conf"; }
+OVERRIDE() { echo "$SP/override/$1.conf"; }
+# lput <file> <key> [value]: a key of a learned or override file set, or dropped with no value
+lput() {
+    mkdir -p "${1%/*}" || return 1
+    { [ -f "$1" ] && grep -v "^[[:space:]]*$2[[:space:]]*=" "$1"; [ -n "$3" ] && printf '%s = %s\n' "$2" "$3"; } > "$1.new"
+    if [ -s "$1.new" ]; then mv "$1.new" "$1"; else rm -f "$1.new" "$1"; fi
+}
+
+# the engine of a game: games.conf's, else what was detected (kept in its learned file: the files looked at once)
+engine_of() {
+    e=$(section "$DB/games.conf" "$1" curated | awk -F '\t' '$1 == "engine" { print $2 }' | tail -n 1)
+    [ -n "$e" ] && { echo "$e"; return; }
+    e=$(val engine "$(LEARNED "$1")")
+    if [ -z "$e" ]; then
+        d=$(installdir "$1"); [ -n "$d" ] || { echo unknown; return; }
+        set -- "$1" $(detect "$d")
+        e=$2; lput "$(LEARNED "$1")" engine "$e"; lput "$(LEARNED "$1")" api "$3"
+        say "$1: engine $e, $3 (detected from $d)"
+    fi
+    echo "$e"
+}
+
+# the Proton versions installed, newest first, as Steam names them in its mapping ("Proton 9.0" -> proton_9, "Proton
+# 6.3" -> proton_63, "Proton 5.13" -> proton_513)
+protons() {
+    [ -n "${PROTONS+set}" ] && { printf '%s\n' "$PROTONS"; return; }
+    for l in $(libraries | tr ' ' '\001'); do ls -1 "$(printf '%s' "$l" | tr '\001' ' ')/steamapps/common" 2>/dev/null; done |
+        sed -n 's/^Proton \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | sort -k1,1nr -k2,2nr -u |
+        awk '{ print "proton_" $1 ($2 == "0" ? "" : $2) }'
+}
+
+# base <app id>: layers 1 and 2 (what the chain's steps are worked out from)
+base() {
+    e=$(engine_of "$1")
+    # (the detected API under the engine's and the game's own: a Unity game that ships D3D12Core.dll still runs D3D11)
+    { section "$DB/defaults.conf" default default
+      a=$(val api "$(LEARNED "$1")"); [ -n "$a" ] && printf 'api\t%s\tdetected\n' "$a"
+      [ "$e" != unknown ] && section "$DB/engines.conf" "$e" "engine $e"
+      section "$DB/games.conf" "$1" curated
+    } | last
+}
+# chain <resolved>: the fallback chain's steps, a line each, each adding to the one before:
+#   WineD3D for Direct3D 9-11 (not for D3D12 or Vulkan games: WineD3D has no D3D12), FEX's careful preset, the next
+#   older Proton installed
+chain() {
+    a=$(pick "$1" api); acc=
+    case $a in dx12|vulkan) ;; *) acc="d3d=wined3d"; echo "$acc" ;; esac
+    acc="${acc:+$acc }preset=compatible"; echo "$acc"
+    p=$(pick "$1" proton); all=$(protons)
+    [ -n "$p" ] || p=$(printf '%s\n' "$all" | head -n 1)
+    older=$(printf '%s\n' "$all" | awk -v p="$p" 'f { print; exit } $0 == p { f = 1 }')
+    [ -n "$older" ] && echo "$acc proton=$older"
+}
+# step <app id> <steps>: the step in force: the learned one, or of the steps that ran with a frame rate measured, the
+# fastest
+step() {
+    L=$(LEARNED "$1"); s=$(val step "$L"); num "$s" || s=0
+    [ "$s" -gt "$2" ] && s=$2
+    b=$(awk -F '[[:space:]]*=[[:space:]]*' '$1 ~ /^ok\.[0-9]+$/ && $2 == 1 { ok[substr($1, 4)] = 1 }
+        $1 ~ /^bench\.[0-9]+$/ { b[substr($1, 7)] = $2 + 0 }
+        END { n = 0; for (k in ok) if (k in b) { n++; if (best == "" || b[k] > b[best]) best = k } if (n > 1) print best }' "$L" 2>/dev/null)
+    [ -n "$b" ] && [ "$b" -le "$2" ] && s=$b
+    echo "$s"
+}
+# resolve <app id>: the profile, "key TAB value TAB layer" lines, and STEP / STEPS / WHY set
+resolve() {
+    B=$(base "$1"); C=$(chain "$B"); STEPS=$(printf '%s\n' "$C" | grep -c .); STEP=$(step "$1" "$STEPS")
+    over=; [ "$STEP" -gt 0 ] && over=$(printf '%s\n' "$C" | sed -n "${STEP}p")
+    R=$({ printf '%s\n' "$B"
+          for w in $over; do printf '%s\t%s\tlearned\n' "${w%%=*}" "${w#*=}"; done
+          plain "$(OVERRIDE "$1")" yours; } | last)
+    L=$(LEARNED "$1")
+    if [ "$STEP" -gt 0 ]; then WHY="Stepped down $STEP time(s) after starts that ended early: $over."
+    elif [ -n "$(val ok.0 "$L")" ]; then WHY="Ran as recommended."
+    else WHY="Recommended, not yet run."; fi
+    [ -s "$(OVERRIDE "$1")" ] && WHY="$WHY Your own choices over it."
+    b=$(val "bench.$STEP" "$L"); [ -n "$b" ] && WHY="$WHY Measured $b fps."
+    s=$(pick "$R" note); [ -n "$s" ] && WHY="$s. $WHY"
+    return 0
+}
+
+# desktop_of <app id>: the game's Steam tab entry (ROCKNIX's .desktop, "steam://rungameid/<id>"), "" when none
+desktop_of() { grep -lE "steam://rungameid/$1([^0-9]|\$)" "$DESKTOPS"/*.desktop 2>/dev/null | head -n 1; }
+# precompile <app id>: shader-prep's setting for the game into R, over any profile layer (it is that setting, not a
+# copy: "set precompile=" writes it there). Only where rocknix-options and the game's entry are
+precompile() {
+    # (never from a profile layer: an older version's "precompile" in the owner's file counts for nothing)
+    R=$(printf '%s\n' "$R" | awk -F '\t' '$1 != "precompile"')
+    DESK=$(desktop_of "$1"); [ -n "$DESK" ] && [ -x "$OPTS" ] || { DESK=; return 0; }
+    v=$("$OPTS" get steam "${DESK##*/}" prepare_shaders_before_start 2>/dev/null)
+    [ -n "$v" ] && R=$(printf '%s\n%s\t%s\tshader option\n' "$R" precompile "$v" | last)
+    return 0
+}
+
+# envlines <resolved> <app id>: the shell lines for the game's environment (each a single export, quoted)
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+envlines() {
+    r=$1
+    [ "$(pick "$r" d3d)" = wined3d ] && echo "export PROTON_USE_WINED3D=1"
+    v=$(pick "$r" vkd3d); case $v in *[!a-z0-9_,]*|'') ;; *) echo "export VKD3D_CONFIG=$(q "${VKD3D_CONFIG:+$VKD3D_CONFIG,}$v")" ;; esac
+    # FEX's own switches (its options as FEX_<NAME> variables): compatible is the careful one - strict memory order on
+    # every access, x87 at full precision, one block at a time; fast takes x87 at double precision
+    case $(pick "$r" preset) in
+    compatible) echo "export FEX_PARANOIDTSO=1 FEX_X87REDUCEDPRECISION=0 FEX_MULTIBLOCK=0" ;;
+    fast) echo "export FEX_X87REDUCEDPRECISION=1" ;;
+    esac
+    # (pc-perf's keys: what a curated, learned or owner's layer said; its own defaults and perf.conf otherwise)
+    pf=$RUN/steam-profile/$2.pc
+    mkdir -p "${pf%/*}" 2>/dev/null
+    printf '%s\n' "$r" | awk -F '\t' -v keys=" $PERFKEYS " 'index(keys, " " $1 " ") && $3 != "default" { print $1 " = " $2 }' > "$pf"
+    if [ -x "$PCPERF" ]; then BANANA_PC=$PCD "$PCPERF" env "$pf" 2>/dev/null
+    elif [ -s "$pf" ]; then say "$2: no pc-perf here: $(tr '\n' ' ' < "$pf")not put in"; fi
+    m=$(pick "$r" mem)
+    if [ -x "$PCMEM" ]; then [ -n "$m" ] && "$PCMEM" env "$m" 2>/dev/null
+    elif [ -n "$m" ] && [ "$m" != auto ]; then say "$2: no pc-memory here: mem = $m not put in"; fi
+    # the profile's own variables, as pc-games takes a .pc's "env" (NAME=value words, never PATH or LD_PRELOAD)
+    set -f
+    for w in $(pick "$r" env); do
+        case $w in *=*) ;; *) continue ;; esac
+        case ${w%%=*} in ''|[0-9]*|*[!A-Za-z0-9_]*|PATH|LD_PRELOAD) continue ;; esac
+        echo "export ${w%%=*}=$(q "${w#*=}")"
+    done
+    set +f
+}
+
+# ended <app id> <seconds> <rc> <stopped> (after resolve, run's own): what a run teaches. Short of fail_secs with an error (not rc 0: the owner
+# quitting from the game's menu; not stopped by Steam or the owner): a failure; the first at a step that never ran (the second at one that did) steps the next start down the chain. Longer:
+# the step ran, kept
+ended() {
+    id=$1; secs=$2; rc=$3; stopped=$4; L=$(LEARNED "$id")
+    fs=$(pick "$R" fail_secs); num "$fs" || fs=20
+    if [ "$secs" -ge "$fs" ]; then
+        lput "$L" "ok.$STEP" 1; lput "$L" fails
+        lput "$L" last "$(date '+%Y-%m-%d') ran ${secs}s at step $STEP"
+        say "$id: ran ${secs}s (rc $rc) at step $STEP: kept"
+        return
+    fi
+    if [ "$stopped" = 1 ]; then say "$id: stopped after ${secs}s: nothing learned"; return; fi
+    if [ "$rc" = 0 ]; then say "$id: quit after ${secs}s (rc 0): nothing learned"; return; fi
+    n=$(val fails "$L"); num "$n" || n=0; n=$((n + 1))
+    need=1; [ -n "$(val "ok.$STEP" "$L")" ] && need=2
+    if [ "$n" -lt "$need" ]; then
+        lput "$L" fails "$n"; say "$id: ended after ${secs}s (rc $rc) at step $STEP, which ran before: once more before a step down"
+    elif [ "$STEP" -lt "$STEPS" ]; then
+        lput "$L" fails; lput "$L" step $((STEP + 1))
+        # (a step that crashed isn't one the frame rate can choose)
+        lput "$L" "ok.$STEP"; lput "$L" "bench.$STEP"
+        lput "$L" last "$(date '+%Y-%m-%d') ended after ${secs}s at step $STEP"
+        say "$id: ended after ${secs}s (rc $rc) at step $STEP: next start at step $((STEP + 1)): $(printf '%s\n' "$C" | sed -n "$((STEP + 1))p")"
+    else
+        lput "$L" fails "$n"
+        lput "$L" last "$(date '+%Y-%m-%d') ended after ${secs}s at the chain's last step"
+        say "$id: ended after ${secs}s (rc $rc) at the chain's last step ($STEP): nothing left to try - see this log and Proton's"
+    fi
+}
+
+# shown: the profile resolve set, as "show" prints it; "keys" the ones the owner can choose here (fps only where
+# pc-perf puts it in)
+shown() {
+    printf '%s\n' "$R" | awk -F '\t' '{ print $1 " = " $2 " (" $3 ")" }'
+    echo "step = $STEP of $STEPS"
+    echo "why = $WHY"
+    echo "keys = d3d preset$([ -x "$PCPERF" ] && echo " fps")"
+}
+
+# the Steam files' side (Python: Valve's KeyValues text). vdf <mode> [args]: "apps" lists the installed games
+# (<id> TAB <name>), "sync <hook>" and "unsync <hook>" rewrite the launch options and the compatibility tool mapping
+# (the wanted mapping in BANANA_SP_WANT, "<id> TAB <tool>" lines; this tool's own entries listed in compat-ours)
+vdf() {
+    BANANA_STEAM_ROOT=$STEAM BANANA_SP=$SP python3 -I - "$@" <<'EOF'
+import sys, os, glob, re
+steam, sp, mode = os.environ["BANANA_STEAM_ROOT"], os.environ["BANANA_SP"], sys.argv[1]
+def lex(s):
+    i, n = 0, len(s)
+    while i < n:
+        c = s[i]
+        if c in " \t\r\n": i += 1
+        elif s.startswith("//", i):
+            j = s.find("\n", i); i = n if j < 0 else j
+        elif c in "{}": yield c; i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n and s[j] != '"': j += 2 if s[j] == "\\" else 1
+            yield ("s", s[i + 1:j]); i = j + 1
+        else:
+            j = i
+            while j < n and s[j] not in ' \t\r\n{}"': j += 1
+            yield ("s", s[i:j]); i = j
+def parse(t):
+    out = []
+    for k in t:
+        if k == "}": return out
+        if k == "{": continue
+        v = next(t)
+        out.append([k[1], parse(t) if v == "{" else v[1]])
+    return out
+def load(p):
+    try:
+        with open(p, encoding="utf-8", errors="surrogateescape") as f: return parse(lex(f.read()))
+    except FileNotFoundError: return None
+def dump(node, d=0):
+    r = ""
+    for k, v in node:
+        if isinstance(v, list): r += "\t" * d + '"%s"\n' % k + "\t" * d + "{\n" + dump(v, d + 1) + "\t" * d + "}\n"
+        else: r += "\t" * d + '"%s"\t\t"%s"\n' % (k, v)
+    return r
+def save(p, node):
+    with open(p + ".new", "w", encoding="utf-8", errors="surrogateescape") as f: f.write(dump(node))
+    os.replace(p + ".new", p)
+def child(node, k, make=True):
+    for kv in node:
+        if kv[0].lower() == k.lower() and isinstance(kv[1], list): return kv[1]
+    if not make: return None
+    n = []; node.append([k, n]); return n
+def get(node, k):
+    for kv in node:
+        if kv[0].lower() == k.lower() and not isinstance(kv[1], list): return kv[1]
+    return None
+def put(node, k, v):
+    for kv in node:
+        if kv[0].lower() == k.lower(): kv[1] = v; return
+    node.append([k, v])
+def drop(node, k): node[:] = [kv for kv in node if kv[0].lower() != k.lower()]
+def path(node, *ks, make=True):
+    for k in ks:
+        node = child(node, k, make)
+        if node is None: return None
+    return node
+libs = [steam]
+lf = load(os.path.join(steam, "steamapps", "libraryfolders.vdf")) or []
+for _, v in (child(lf, "libraryfolders", False) or []):
+    if isinstance(v, list) and get(v, "path"): libs.append(get(v, "path").replace("\\\\", "\\"))
+apps = {}
+for l in dict.fromkeys(libs):
+    for m in glob.glob(os.path.join(l, "steamapps", "appmanifest_*.acf")):
+        st = child(load(m) or [], "AppState", False) or []
+        i, name = get(st, "appid"), get(st, "name") or ""
+        # (Steam's own tools aren't games: Proton, its runtimes, the redistributables)
+        if i and i.isdigit() and not name.startswith(("Proton", "Steam Linux Runtime", "Steamworks Common")): apps[i] = name
+if mode == "apps":
+    for i in sorted(apps, key=int): print(i + "\t" + apps[i].replace("\t", " "))
+    sys.exit(0)
+hook = sys.argv[2]
+# (a hook of any path: the image's, the sideload's, an older one's)
+anyhook = re.compile(r"\S*/steam-profile run ")
+def unhooked(o):
+    o = anyhook.sub("", o)
+    return "" if o.strip() == "%command%" else o
+def bare(o):
+    # (the hook's own "%command% " in front of options that had none: what the owner wrote, as the hook found it)
+    return o[10:] if o.startswith("%command% ") and o.count("%command%") == 1 else ("" if o.strip() == "%command%" else o)
+def hooked(o):
+    o = unhooked(o)
+    return o.replace("%command%", hook + " run %command%", 1) if "%command%" in o else (hook + " run %command% " + o).strip()
+# the owner's own launch options as they were before the hook went in ("<user>/<id>": the text), so unsync gives them
+# back exactly; a game whose options the owner changed in Steam since (around the hook) gets those, hook taken out
+import json
+origf = os.path.join(sp, "launch-options-orig.json")
+try: orig = json.load(open(origf))
+except (OSError, ValueError): orig = {}
+n = 0
+for lc in glob.glob(os.path.join(steam, "userdata", "*", "config", "localconfig.vdf")):
+    user = lc.split(os.sep)[-3]
+    root = load(lc)
+    if root is None: continue
+    a = path(root, "UserLocalConfigStore", "Software", "Valve", "Steam", "apps", make=mode == "sync")
+    if a is None: continue
+    for i in (apps if mode == "sync" else [k for k, _ in a]):
+        e = child(a, i, mode == "sync")
+        if e is None: continue
+        o = get(e, "LaunchOptions") or ""
+        key = user + "/" + i
+        if mode == "sync":
+            if not anyhook.search(o): orig[key] = o
+            # (hooked by a version that recorded nothing: the owner's text as best it can be told)
+            elif key not in orig: orig[key] = bare(unhooked(o))
+            w = hooked(o)
+        else:
+            was = orig.pop(key, None)
+            w = was if was is not None and unhooked(o) == unhooked(hooked(was)) else unhooked(o)
+        if w != o:
+            n += 1
+            if w: put(e, "LaunchOptions", w)
+            else: drop(e, "LaunchOptions")
+    save(lc, root)
+os.makedirs(sp, exist_ok=True)
+with open(origf + ".new", "w") as f: json.dump(orig, f, indent=0, sort_keys=True)
+os.replace(origf + ".new", origf)
+want = {}
+for l in os.environ.get("BANANA_SP_WANT", "").splitlines():
+    if "\t" in l: i, t = l.split("\t", 1); want[i] = t
+# (this tool's entries, "<id> <tool>": one whose tool the owner has since changed in Steam is the owner's)
+oursf = os.path.join(sp, "compat-ours")
+ours = {}
+try:
+    for l in open(oursf).read().splitlines():
+        p = l.split()
+        if p: ours[p[0]] = (p + [""])[1]
+except OSError: pass
+cf = os.path.join(steam, "config", "config.vdf")
+root = load(cf)
+if root is not None:
+    m = path(root, "InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping")
+    for i in sorted(set(want) | set(ours), key=int):
+        e, t = child(m, i, False), want.get(i)
+        if e is not None and (i not in ours or get(e, "name") != ours[i]):
+            print("compat %s: the owner's own choice in Steam (%s) kept" % (i, get(e, "name")), file=sys.stderr)
+            ours.pop(i, None); continue
+        if t:
+            e = child(m, i); put(e, "name", t); put(e, "config", ""); put(e, "priority", "250"); ours[i] = t
+        else:
+            drop(m, i); ours.pop(i, None)
+    save(cf, root)
+    os.makedirs(sp, exist_ok=True)
+    with open(oursf + ".new", "w") as f: f.write("".join(i + " " + ours[i] + "\n" for i in sorted(ours, key=int)))
+    os.replace(oursf + ".new", oursf)
+print("launch options changed: %d" % n)
+EOF
+}
+
+# appid <command...>: the game's app id at a launch: Steam's SteamAppId, else its reaper's AppId=<id> argument
+appid() {
+    a=${SteamAppId:-}
+    if ! appid_ok "$a"; then
+        a=
+        for w in "$@"; do case $w in AppId=*) a=${w#AppId=}; break ;; esac; done
+    fi
+    appid_ok "$a" && echo "$a"
+}
+
+case $1 in
+run)
+    shift
+    [ $# -gt 0 ] || die "usage: steam-profile run <command...>"
+    id=$(appid "$@")
+    if [ -z "$id" ]; then say "not a Steam game (no app id): run as it is: $1"; exec "$@"; fi
+    resolve "$id"; precompile "$id"
+    say "$id ($(pick "$R" name)): step $STEP of $STEPS: $(printf '%s\n' "$R" | awk -F '\t' '$1 != "note" && $1 != "name" { printf "%s%s=%s (%s)", s, $1, $2, $3; s = ", " }')"
+    if [ "$(pick "$R" support)" = unsupported ]; then
+        # (never worked around: the game runs as it is, the reason in the log and on its page)
+        say "$id: unsupported: $(pick "$R" note)"
+        mkdir -p "$RUN" 2>/dev/null; printf '%s\n' "$(pick "$R" note)" > "$RUN/steam-profile.notice" 2>/dev/null
+    fi
+    mkdir -p "$SP/last" 2>/dev/null; shown > "$SP/last/$id.txt" 2>/dev/null
+    e=$(envlines "$R" "$id")
+    printf '%s\n' "$e" | grep . | sed "s/^/  /" >> "$LOG" 2>/dev/null
+    eval "$e"
+    # the cores (pc-perf start: this shell's, which the game inherits)
+    [ -x "$PCPERF" ] && BANANA_PC=$PCD BANANA_PC_SHELL=$$ "$PCPERF" start "$RUN/steam-profile/$id.pc" 2>/dev/null
+    # shaders compiled before the start when the game's option is on (shader-prep: capped, never keeps the game from
+    # starting) - for a start from Steam's own screens; one from the menu's Steam tab had it from run-rocknix moments ago
+    if [ "$(pick "$R" precompile)" = on ] && [ -n "$DESK" ] && [ -x "$SPREP" ]; then
+        st=$RUN/shader-prep.state
+        # (its state names this game, is under 10 minutes old and says the work ended: done, nothing new, or capped)
+        fresh() { [ -f "$st" ] && [ $(($(date +%s) - $(date -r "$st" +%s 2>/dev/null || echo 0))) -lt 600 ] &&
+            [ "$(cut -d' ' -f6- "$st")" = "${DESK##*/}" ]; }
+        if fresh && case $(cut -d' ' -f1 "$st") in done|uptodate|capped) true ;; *) false ;; esac; then
+            say "$id: shaders compiled before this start already"
+        else
+            # (shader-prep in this view - ROCKNIX's, where the sideload is under /storage/.banana/root - with its tools,
+            # settings and log where they are here)
+            BANANA_RUN=$RUN BANANA_LIBEXEC=$LX BANANA_ROCKNIX_OPTIONS=$OPTS BANANA_DATA=$DATA "$SPREP" before steam "$DESK" "" "" >/dev/null 2>&1
+            if fresh; then say "$id: shader-prep: $(cat "$st")"; else say "$id: shader-prep: nothing compiled"; fi
+        fi
+    fi
+    set -f
+    # shellcheck disable=SC2046
+    set -- "$@" $(pick "$R" args)
+    set +f
+    t0=$(date +%s); stopped=0; pid=
+    trap 'stopped=1; [ -n "$pid" ] && kill -TERM $pid 2>/dev/null' TERM INT HUP
+    # (a background command of a script starts with INT and QUIT ignored: the game's own back to the default)
+    (trap - INT QUIT; exec "$@") &
+    pid=$!
+    wait $pid; rc=$?
+    while kill -0 $pid 2>/dev/null; do wait $pid; rc=$?; done
+    ended "$id" $(($(date +%s) - t0)) "$rc" "$stopped"
+    exit $rc
+    ;;
+show)
+    appid_ok "$2" || die "usage: steam-profile show <app id>"
+    resolve "$2"; precompile "$2"; shown ;;
+get)
+    appid_ok "$2" && [ -n "$3" ] || die "usage: steam-profile get <app id> <key>"
+    resolve "$2"; precompile "$2"; pick "$R" "$3" ;;
+set)
+    appid_ok "$2" || die "usage: steam-profile set <app id> <key=value>..."
+    id=$2; shift 2
+    for w in "$@"; do
+        k=${w%%=*}
+        case $w in *=*) ;; *) die "not key=value: $w" ;; esac
+        case $k in
+        d3d) case ${w#*=} in dxvk|wined3d|'') ;; *) die "d3d: dxvk or wined3d" ;; esac ;;
+        preset) case ${w#*=} in compatible|balanced|fast|'') ;; *) die "preset: compatible, balanced or fast" ;; esac ;;
+        fps|latency|compile|fail_secs) case ${w#*=} in off|'') ;; *) num "${w#*=}" || die "$k: a number" ;; esac ;;
+        precompile)
+            # (shader-prep's own setting for the game's entry, not a profile key: one place for it)
+            case ${w#*=} in on|off|'') ;; *) die "precompile: on or off" ;; esac
+            DESK=$(desktop_of "$id"); [ -n "$DESK" ] && [ -x "$OPTS" ] || die "precompile: no Steam tab entry or no rocknix-options for $id"
+            "$OPTS" set steam "${DESK##*/}" prepare_shaders_before_start ${w#*=} || die "precompile: rocknix-options refused it"
+            lput "$(OVERRIDE "$id")" precompile
+            continue ;;
+        present|cores|sync|vkd3d|proton|mem|args|env) ;;
+        *) die "no such key: $k" ;;
+        esac
+        lput "$(OVERRIDE "$id")" "$k" "${w#*=}"
+    done
+    say "$id: the owner's keys now: $(cat "$(OVERRIDE "$id")" 2>/dev/null | tr '\n' ' ')" ;;
+reset)
+    appid_ok "$2" || die "usage: steam-profile reset <app id>"
+    # (the detected engine stays: it is the game's files', not a choice)
+    L=$(LEARNED "$2"); e=$(val engine "$L"); a=$(val api "$L")
+    rm -f "$(OVERRIDE "$2")" "$L"
+    [ -n "$e" ] && { lput "$L" engine "$e"; lput "$L" api "$a"; }
+    say "$2: reset to recommended" ;;
+bench)
+    appid_ok "$2" && num "${3%%.*}" || die "usage: steam-profile bench <app id> <fps>"
+    resolve "$2"; lput "$(LEARNED "$2")" "bench.$STEP" "${3%%.*}"; say "$2: step $STEP measured ${3%%.*} fps" ;;
+detect)
+    detect "$2" ;;
+games)
+    vdf apps | while IFS="$TAB" read -r id name; do
+        resolve "$id"; printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$(engine_of "$id")" "$STEP" "$(pick "$R" support)"
+    done ;;
+sync|unsync)
+    # (Steam writes both files back when it ends: what is done while it runs is undone)
+    pidof steam >/dev/null 2>&1 && say "$1: Steam is running: its files will be written over when it ends"
+    if ! command -v python3 >/dev/null 2>&1; then
+        [ "$1" = unsync ] || die "no python3"
+        # (the hook out without Python, the same pattern as vdf's; the mapping stays: Steam starts with it all the same)
+        for f in "$STEAM"/userdata/*/config/localconfig.vdf; do
+            [ -f "$f" ] && sed -i 's|[^" ]*/steam-profile run ||; s|"LaunchOptions"\([[:space:]]*\)"%command% \([^%"]*\)"|"LaunchOptions"\1"\2"|; s|"LaunchOptions"\([[:space:]]*\)"%command%"|"LaunchOptions"\1""|' "$f"
+        done
+        exit 0
+    fi
+    if [ "$1" = sync ]; then
+        PROTONS=$(protons)
+        w=$(vdf apps | while IFS="$TAB" read -r id name; do
+            resolve "$id"; p=$(pick "$R" proton)
+            # (only a Proton that is installed: a name Steam doesn't know would leave the game unable to start)
+            [ -n "$p" ] && protons | grep -qxF "$p" && printf '%s\t%s\n' "$id" "$p"
+        done)
+    else w=; fi
+    BANANA_SP_WANT=$w vdf "$1" "$WRAP" 2>> "$LOG" | while read -r l; do say "$1: $l"; done
+    ;;
+*)
+    sed -n '2,/^[^#]/p' "$0" | grep '^#' | cut -c3-
+    exit 2 ;;
+esac
+exit 0

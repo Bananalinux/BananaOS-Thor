@@ -81,7 +81,7 @@ public class RobolectricTestRunner extends BlockJUnit4ClassRunner {
         Clock.useManual(100);
         Looper.resetMainLooperForTest();
         Choreographer.resetForTest();
-        Choreographer.setFrameDelay(1_000_000L, false);
+        org.robolectric.shadows.ShadowChoreographer.reset();
         Prefs.reset();
         File dir = Files.createTempDirectory("robolectric-compat").toFile();
         Env.setDataDir(dir);

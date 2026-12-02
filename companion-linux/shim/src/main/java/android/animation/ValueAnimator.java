@@ -50,7 +50,9 @@ public class ValueAnimator extends Animator {
     @Override public void setStartDelay(long d) { startDelay = Math.max(0, d); }
     @Override public void setInterpolator(TimeInterpolator value) { interpolator = value == null ? new android.view.animation.LinearInterpolator() : value; }
     @Override public TimeInterpolator getInterpolator() { return interpolator; }
-    public void setRepeatCount(int value) { repeatCount = value; }
+    /** robolectric-compat: Robolectric's ShadowValueAnimator, which repeats an INFINITE animator once (an idle would never end) */
+    public static volatile boolean robolectricRepeats;
+    public void setRepeatCount(int value) { repeatCount = robolectricRepeats && value == INFINITE ? 1 : value; }
     public int getRepeatCount() { return repeatCount; }
     public void setRepeatMode(int value) { repeatMode = value; }
     public int getRepeatMode() { return repeatMode; }

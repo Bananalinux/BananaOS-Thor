@@ -9,8 +9,10 @@ import java.util.List;
 
 /**
  * android.view.Choreographer: frame callbacks run together at the next frame. Frames come every frameDelay (the display's
- * refresh, 16.67 ms at 60 Hz) or, under robolectric-compat, 1 ms after a callback is posted, as Robolectric's paused
- * Choreographer. Animation callbacks run before traversals (the view root's measure/layout/draw).
+ * refresh, 16.67 ms at 60 Hz). Under robolectric-compat the vsync is Robolectric 4.14's (ShadowDisplayEventReceiver):
+ * unpaused (its default), scheduling a frame moves the manual clock on by the frame delay (1 ms) and the frame is due at
+ * once; paused, the frame waits for the next vsync time (now + the delay once that time has passed). Animation callbacks
+ * run before traversals (the view root's measure/layout/draw).
  */
 public final class Choreographer {
     public interface FrameCallback { void doFrame(long frameTimeNanos); }
@@ -20,6 +22,9 @@ public final class Choreographer {
     private static final ThreadLocal<Choreographer> instances = new ThreadLocal<>();
     private static volatile long frameDelayNanos = 16_666_667L;
     private static volatile boolean aligned = true;
+    /** robolectric-compat's vsync: null on a device; else whether Robolectric's ShadowChoreographer is paused */
+    private static volatile Boolean testPaused;
+    private static volatile long nextVsyncMillis;
 
     private final Handler handler;
     private final List<List<Object>> queues = new ArrayList<>();
@@ -46,7 +51,9 @@ public final class Choreographer {
     /** robolectric-compat: frames 1 ms after posting (ShadowChoreographer's default), not aligned to vsync */
     public static void setFrameDelay(long nanos, boolean alignToVsync) { frameDelayNanos = nanos; aligned = alignToVsync; }
     public static long getFrameDelay() { return frameDelayNanos / 1_000_000L; }
-    public static void resetForTest() { instances.remove(); }
+    public static void resetForTest() { instances.remove(); nextVsyncMillis = 0; }
+    /** robolectric-compat: Robolectric's vsync (paused or not); null = a device's */
+    public static void setTestVsync(Boolean paused) { testPaused = paused; }
 
     public long getFrameTimeNanos() { return lastFrameNanos; }
     public long getFrameTime() { return lastFrameNanos / 1_000_000L; }
@@ -71,7 +78,18 @@ public final class Choreographer {
             scheduled = true;
             long now = SystemClock.uptimeNanos();
             long next;
-            if (aligned) {
+            Boolean test = testPaused;
+            if (test != null && !test) {
+                // Robolectric unpaused: the clock moves on by the frame delay and the vsync comes now
+                android.shim.Clock.advanceNanos(frameDelayNanos);
+                handler.postAtTime(frame, SystemClock.uptimeMillis());
+                return;
+            } else if (test != null) {
+                long ms = SystemClock.uptimeMillis();
+                if (nextVsyncMillis < ms) nextVsyncMillis = ms + frameDelayNanos / 1_000_000L;
+                handler.postAtTime(frame, nextVsyncMillis);
+                return;
+            } else if (aligned) {
                 long base = lastFrameNanos == 0 ? now : lastFrameNanos;
                 next = base + frameDelayNanos;
                 while (next <= now) next += frameDelayNanos;

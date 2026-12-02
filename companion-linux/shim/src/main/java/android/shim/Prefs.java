@@ -34,7 +34,7 @@ public final class Prefs implements SharedPreferences {
         if (file.isFile()) {
             try {
                 JSONObject o = new JSONObject(Files.readString(file.toPath()));
-                for (String k : o.keySet()) {
+                for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) { String k = it.next();
                     JSONObject v = o.getJSONObject(k);
                     String t = v.getString("t");
                     switch (t) {
@@ -47,13 +47,26 @@ public final class Prefs implements SharedPreferences {
                         default -> { }
                     }
                 }
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | org.json.JSONException | RuntimeException e) {
                 android.util.Log.w("Prefs", "unreadable " + file + ": " + e.getMessage());
             }
         }
     }
 
     private synchronized void save() {
+        JSONObject o;
+        try { o = json(); } catch (org.json.JSONException e) { android.util.Log.w("Prefs", "can't save " + file + ": " + e.getMessage()); return; }
+        try {
+            file.getParentFile().mkdirs();
+            File tmp = new File(file.getPath() + ".tmp");
+            Files.writeString(tmp.toPath(), o.toString(), StandardCharsets.UTF_8);
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException ex) {
+            android.util.Log.w("Prefs", "can't save " + file + ": " + ex.getMessage());
+        }
+    }
+
+    private JSONObject json() throws org.json.JSONException {
         JSONObject o = new JSONObject();
         for (Map.Entry<String, Object> e : map.entrySet()) {
             Object v = e.getValue();
@@ -67,14 +80,7 @@ public final class Prefs implements SharedPreferences {
             j.put("v", v);
             o.put(e.getKey(), j);
         }
-        try {
-            file.getParentFile().mkdirs();
-            File tmp = new File(file.getPath() + ".tmp");
-            Files.writeString(tmp.toPath(), o.toString(), StandardCharsets.UTF_8);
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException ex) {
-            android.util.Log.w("Prefs", "can't save " + file + ": " + ex.getMessage());
-        }
+        return o;
     }
 
     @Override public synchronized Map<String, ?> getAll() { return new HashMap<>(map); }

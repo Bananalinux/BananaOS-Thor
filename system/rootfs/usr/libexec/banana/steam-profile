@@ -208,11 +208,13 @@ resolve() {
 }
 
 # desktop_of <app id>: the game's Steam tab entry (ROCKNIX's .desktop, "steam://rungameid/<id>"), "" when none
-desktop_of() { grep -l "steam://rungameid/$1\([^0-9]\|\$\)" "$DESKTOPS"/*.desktop 2>/dev/null | head -n 1; }
+desktop_of() { grep -lE "steam://rungameid/$1([^0-9]|\$)" "$DESKTOPS"/*.desktop 2>/dev/null | head -n 1; }
 # precompile <app id>: shader-prep's setting for the game into R, over any profile layer (it is that setting, not a
 # copy: "set precompile=" writes it there). Only where rocknix-options and the game's entry are
 precompile() {
-    DESK=$(desktop_of "$1"); [ -n "$DESK" ] && [ -x "$OPTS" ] || return 0
+    # (never from a profile layer: an older version's "precompile" in the owner's file counts for nothing)
+    R=$(printf '%s\n' "$R" | awk -F '\t' '$1 != "precompile"')
+    DESK=$(desktop_of "$1"); [ -n "$DESK" ] && [ -x "$OPTS" ] || { DESK=; return 0; }
     v=$("$OPTS" get steam "${DESK##*/}" prepare_shaders_before_start 2>/dev/null)
     [ -n "$v" ] && R=$(printf '%s\n%s\t%s\tshader option\n' "$R" precompile "$v" | last)
     return 0
@@ -372,6 +374,9 @@ anyhook = re.compile(r"\S*/steam-profile run ")
 def unhooked(o):
     o = anyhook.sub("", o)
     return "" if o.strip() == "%command%" else o
+def bare(o):
+    # (the hook's own "%command% " in front of options that had none: what the owner wrote, as the hook found it)
+    return o[10:] if o.startswith("%command% ") and o.count("%command%") == 1 else ("" if o.strip() == "%command%" else o)
 def hooked(o):
     o = unhooked(o)
     return o.replace("%command%", hook + " run %command%", 1) if "%command%" in o else (hook + " run %command% " + o).strip()
@@ -395,10 +400,12 @@ for lc in glob.glob(os.path.join(steam, "userdata", "*", "config", "localconfig.
         key = user + "/" + i
         if mode == "sync":
             if not anyhook.search(o): orig[key] = o
+            # (hooked by a version that recorded nothing: the owner's text as best it can be told)
+            elif key not in orig: orig[key] = bare(unhooked(o))
             w = hooked(o)
         else:
             was = orig.pop(key, None)
-            w = was if was is not None and o == hooked(was) else unhooked(o)
+            w = was if was is not None and unhooked(o) == unhooked(hooked(was)) else unhooked(o)
         if w != o:
             n += 1
             if w: put(e, "LaunchOptions", w)
@@ -470,11 +477,19 @@ run)
     [ -x "$PCPERF" ] && BANANA_PC=$PCD BANANA_PC_SHELL=$$ "$PCPERF" start "$RUN/steam-profile/$id.pc" 2>/dev/null
     # shaders compiled before the start when the game's option is on (shader-prep: capped, never keeps the game from
     # starting) - for a start from Steam's own screens; one from the menu's Steam tab had it from run-rocknix moments ago
-    if [ "$(pick "$R" precompile)" = on ] && [ -x "$SPREP" ]; then
+    if [ "$(pick "$R" precompile)" = on ] && [ -n "$DESK" ] && [ -x "$SPREP" ]; then
         st=$RUN/shader-prep.state
-        if [ -f "$st" ] && [ $(($(date +%s) - $(date -r "$st" +%s 2>/dev/null || echo 0))) -lt 600 ] &&
-            [ "$(cut -d' ' -f6- "$st")" = "${DESK##*/}" ]; then say "$id: shaders compiled before this start already"
-        else BANANA_RUN=$RUN "$SPREP" before steam "$DESK" "" "" >/dev/null 2>&1; say "$id: shader-prep: $(cat "$st" 2>/dev/null)"; fi
+        # (its state names this game, is under 10 minutes old and says the work ended: done, nothing new, or capped)
+        fresh() { [ -f "$st" ] && [ $(($(date +%s) - $(date -r "$st" +%s 2>/dev/null || echo 0))) -lt 600 ] &&
+            [ "$(cut -d' ' -f6- "$st")" = "${DESK##*/}" ]; }
+        if fresh && case $(cut -d' ' -f1 "$st") in done|uptodate|capped) true ;; *) false ;; esac; then
+            say "$id: shaders compiled before this start already"
+        else
+            # (shader-prep in this view - ROCKNIX's, where the sideload is under /storage/.banana/root - with its tools,
+            # settings and log where they are here)
+            BANANA_RUN=$RUN BANANA_LIBEXEC=$LX BANANA_ROCKNIX_OPTIONS=$OPTS BANANA_DATA=$DATA "$SPREP" before steam "$DESK" "" "" >/dev/null 2>&1
+            if fresh; then say "$id: shader-prep: $(cat "$st")"; else say "$id: shader-prep: nothing compiled"; fi
+        fi
     fi
     set -f
     # shellcheck disable=SC2046
@@ -511,6 +526,7 @@ set)
             case ${w#*=} in on|off|'') ;; *) die "precompile: on or off" ;; esac
             DESK=$(desktop_of "$id"); [ -n "$DESK" ] && [ -x "$OPTS" ] || die "precompile: no Steam tab entry or no rocknix-options for $id"
             "$OPTS" set steam "${DESK##*/}" prepare_shaders_before_start ${w#*=} || die "precompile: rocknix-options refused it"
+            lput "$(OVERRIDE "$id")" precompile
             continue ;;
         present|cores|sync|vkd3d|proton|mem|args|env) ;;
         *) die "no such key: $k" ;;
@@ -541,7 +557,7 @@ sync|unsync)
         [ "$1" = unsync ] || die "no python3"
         # (the hook out without Python, the same pattern as vdf's; the mapping stays: Steam starts with it all the same)
         for f in "$STEAM"/userdata/*/config/localconfig.vdf; do
-            [ -f "$f" ] && sed -i 's|[^" ]*/steam-profile run ||; s|"LaunchOptions"\([[:space:]]*\)"%command%"|"LaunchOptions"\1""|' "$f"
+            [ -f "$f" ] && sed -i 's|[^" ]*/steam-profile run ||; s|"LaunchOptions"\([[:space:]]*\)"%command% \([^%"]*\)"|"LaunchOptions"\1"\2"|; s|"LaunchOptions"\([[:space:]]*\)"%command%"|"LaunchOptions"\1""|' "$f"
         done
         exit 0
     fi

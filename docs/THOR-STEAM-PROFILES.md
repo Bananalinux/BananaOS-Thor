@@ -29,7 +29,8 @@ the Steam tab:
    it they are `<steam-profile> run %command%`, with the owner's own options kept around the hook. It records each
    game's original text first (`/data/pc/steam-profiles/launch-options-orig.json`), and `steam-profile unsync` puts
    it back exactly. Even after Steam has rewritten the file, the restore works; a game whose options the owner changed
-   in Steam since keeps them as changed, with only the hook taken out. Uninstalling the sideload runs `unsync`. So
+   in Steam since keeps them as changed, with only the hook taken out. Where there is no Python, `unsync` takes
+   the hook (and the `%command% ` it put in front) out with sed. Uninstalling the sideload runs `unsync`. So
    **`steam-profile run` is the first thing in the game's process tree**. It puts the profile's variables and
    arguments in, then runs Steam's own command: the reaper, the Steam Linux Runtime and **Proton**.
 4. **FEX** translates Proton's x86-64 code to ARM64. That covers Wine, the game, and the runtime's tools; FEX is the

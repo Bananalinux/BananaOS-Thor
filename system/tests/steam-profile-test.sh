@@ -39,6 +39,7 @@ SH
 cat > "$T/bin/shader-prep" <<'SH'
 #!/bin/sh
 echo "shader-prep $*" >> "$BANANA_RUN/../prep-calls"
+echo "BANANA_LIBEXEC=$BANANA_LIBEXEC BANANA_ROCKNIX_OPTIONS=$BANANA_ROCKNIX_OPTIONS" > "$BANANA_RUN/../prep-env"
 echo "done 1 1 0 $2 ${3##*/}" > "$BANANA_RUN/shader-prep.state"
 SH
 chmod +x "$T/bin/rocknix-options" "$T/bin/shader-prep"; mkdir -p "$T/desktops" "$T/run"
@@ -188,11 +189,19 @@ grep -qxF "steam|Fake Unity.desktop|prepare_shaders_before_start=on" "$T/rx.cfg"
 grep -q precompile "$T/data/pc/steam-profiles/override/900001.conf" 2>/dev/null && bad "precompile: a second copy in the profile"
 sp show 900001 | grep -qxF 'precompile = on (shader option)' || bad "precompile: not shown from the shader option: $(sp show 900001 | grep precompile)"
 sp set 900004 precompile=on 2>/dev/null && bad "precompile: taken for a game with no Steam tab entry"
+# (an older version's "precompile" in the owner's file: shown nowhere, never runs shader-prep, gone at the next set)
+echo "precompile = on" >> "$T/data/pc/steam-profiles/override/900004.conf"
+sp show 900004 | grep -q '^precompile' && bad "precompile: an old profile key shown"
 rm -f "$T/prep-calls" "$T/run/shader-prep.state"
 game 900001 0 >/dev/null 2>&1
 grep -qxF "shader-prep before steam $T/desktops/Fake Unity.desktop  " "$T/prep-calls" 2>/dev/null || bad "precompile: shader-prep not run before the start: $(cat "$T/prep-calls" 2>/dev/null)"
 game 900001 0 >/dev/null 2>&1
 [ "$(grep -c . "$T/prep-calls")" = 1 ] || bad "precompile: compiled twice in a row: $(cat "$T/prep-calls")"
+grep -q "BANANA_LIBEXEC=$L " "$T/prep-env" 2>/dev/null || bad "precompile: shader-prep not given this view's tools: $(cat "$T/prep-env" 2>/dev/null)"
+# a "Compile shaders now" stopped moments ago isn't a compile: done again at the start
+sed -i 's/^done /stopped /' "$T/run/shader-prep.state"
+game 900001 0 >/dev/null 2>&1
+[ "$(grep -c . "$T/prep-calls")" = 2 ] || bad "precompile: a stopped compile counted as done: $(cat "$T/prep-calls")"
 sp set 900001 precompile=
 rm -f "$T/prep-calls"; game 900001 0 >/dev/null 2>&1
 [ -f "$T/prep-calls" ] && bad "precompile: shader-prep ran with the option off"
@@ -327,8 +336,14 @@ grep -q '/w/steam-profile' "$LC" && bad "unsync: the hook left in"
 sp sync; mkdir -p "$T/nopy"; for c in sh sed awk grep cat mkdir mv rm date tr tail head cut ls sort find pidof wc env; do
     p=$(command -v $c) && ln -sf "$p" "$T/nopy/$c"; done
 PATH=$T/nopy sh "$L/steam-profile" unsync
-[ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo -bar" ] && [ "$(lo 900004)" = "" ] || bad "unsync without Python: $(lo 900002) / $(lo 900004)"
+[ "$(lo 900001)" = "-windowed" ] && [ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo -bar" ] && [ "$(lo 900004)" = "" ] || bad "unsync without Python: $(lo 900001) /: $(lo 900002) / $(lo 900004)"
 grep -q '/w/steam-profile' "$LC" && bad "unsync without Python: the hook left in"
+# a hook of another path at unsync (sync from the sideload, unsync from the image), and games an older version hooked
+# without recording their originals: the owner's text back all the same
+sp sync; BANANA_STEAM_WRAP=/other/steam-profile sh "$L/steam-profile" unsync
+[ "$(lo 900001)" = "-windowed" ] || bad "unsync from another path: $(lo 900001)"
+sp sync; rm -f "$T/data/pc/steam-profiles/launch-options-orig.json"; sp sync; sp unsync
+[ "$(lo 900001)" = "-windowed" ] && [ "$(lo 900002)" = "PROTON_LOG=1 %command% -foo -bar" ] || bad "unsync with no originals recorded: $(lo 900001) / $(lo 900002)"
 
 # the menu's list of installed games
 sp games > "$T/games"

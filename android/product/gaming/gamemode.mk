@@ -51,6 +51,13 @@ PRODUCT_PACKAGES += \
     banana-retroarch.cfg \
     banana-seed-retroarch.sh
 
+# --- The other emulators' Thor settings -------------------------------------------------------------------------
+# pad mapping, MODE hotkeys, Vulkan and resolution for PPSSPP, Dolphin, Flycast and Azahar (Azahar's bottom screen
+# on the bottom panel), put in place from a PC with seed-emulators.sh (android/gaming/emulators). A few KB, so
+# installed whatever BANANA_EMULATORS says: they serve emulators the owner installs too.
+PRODUCT_PACKAGES += \
+    banana-emulator-settings
+
 # --- Shipped emulators: installed at first boot, not system apps ------------------------------------------------
 # Most emulator APKs keep their native libraries compressed, which a system app can't load, and rewriting them
 # breaks their signatures (android/system/emulators/Android.bp). So the image carries the APK files in

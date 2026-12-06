@@ -69,7 +69,7 @@ check 'grep -q "(0 key(s) added" "$T/out3"'
 # RetroArch --merge on settings whose last line has no newline: that line stays whole, ours go on lines of their own
 RA=$T/sd/Android/data/com.retroarch.aarch64/files/retroarch.cfg
 printf 'video_driver = "gl"\nmenu_driver = "rgui"' >"$RA"
-HYPNOS_RA_DIR=$(dirname "$RA") sh "$EMU/../retroarch/seed-retroarch.sh" --merge >"$T/out5" 2>&1
+HYPNOS_RA_DIR=$(dirname "$RA") ${SEED_SHELL:-sh} "$EMU/../retroarch/seed-retroarch.sh" --merge >"$T/out5" 2>&1
 check 'grep -qx "menu_driver = \"rgui\"" "$RA"'
 check 'grep -qx "video_driver = \"gl\"" "$RA"'
 check '[ $(grep -c "^menu_driver" "$RA") -eq 1 ]'

@@ -282,7 +282,7 @@ Notes on the choices, read in each emulator's source at the pinned version:
     to `sdmc` or `nand`, or uses `HYPNOS_AZAHAR_DIR`.
 - **Merging:** with `--merge` the script adds our keys to an existing file and fills keys that exist but are empty.
   It never changes a value the owner set, and it keeps a copy of the old file (`<file>.before-hypnos`).
-- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 24 checks, under dash and under mksh (Android's
+- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 28 checks, under dash and under mksh (Android's
   shell, `SEED_SHELL=mksh`).
 - **Unverified:** that adb's shell may still write to Android/data on Android 17, as it has since Android 11.
 
@@ -361,7 +361,7 @@ shipped values are starting points (heavy emulators `performance`), **not measur
 | `PROFILE CLEAR <pkg>` | `OK` |
 | `PROFILE LIST [<from>]` | `OK <pkg> <pkg> ... [next=<n>]` (pages) |
 
-Errors: `ERR badarg profile`, `ERR failed profile` (the file could not be written). Subscribers get
+Errors: `ERR badarg profile`, `ERR failed profile` (the file could not be written; nothing was changed). Subscribers get
 `EVENT profile <pkg> <keys>` when a profile is applied and `EVENT profile none` when the owner's settings are back.
 
 Behaviour: applied at once when the game comes in front (only what differs is written); the owner's settings come
@@ -392,7 +392,7 @@ through `gameprof_hwd_state_save` in `save()`, calls `gameprof_hwd_init` after `
 
 ### Tests
 
-- `sh android/gaming/profiles/tests/run.sh`: the logic (146 checks) and the glue against stand-ins for hw.c
+- `sh android/gaming/profiles/tests/run.sh`: the logic (151 checks) and the glue against stand-ins for hw.c
   (34), with AddressSanitizer and UBSan, gcc and clang; and the shipped file parses without a skipped line.
 - `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: HypnosGameSetup compiled against the Android 37 SDK
   (system calls stood in), and its decisions and the shipped allowlist (26 checks).
@@ -415,8 +415,9 @@ gamemode.mk.
 
 ## Needs a Thor (unverified)
 
-- The whole Android build: Android.bp files (selects, `enabled:` select, include_dirs) were not parsed by Soong here,
-  and gamemode.mk was evaluated by GNU make with stand-ins, not by the build's Kati.
+- The whole Android build: the Android.bp files are parsed with Blueprint's own parser and checked against Soong's
+  module types by tools/gaming-lineage/validate, but not built by Soong (selects resolved, include_dirs found), and
+  gamemode.mk was evaluated by GNU make with stand-ins, not by the build's Kati.
 - HypnosGameSetup at runtime: session installs, grants, the job's timing, the status provider.
 - Vulkan 1.3 from the vendor driver (before `HYPNOS_VULKAN_1_3=true`).
 - The pad's MODE button as keycode 110 in RetroArch; RetroArch's hotkeys.

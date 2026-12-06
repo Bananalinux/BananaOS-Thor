@@ -1,0 +1,29 @@
+package org.bananaos.launcher;
+
+import android.graphics.Bitmap;
+
+/**
+ * One thing on a screen: a game, an app, a running task. The views draw only these (no model classes), which keeps
+ * them renderable on a PC (tools/launcher-render: the same onDraw on Java2D stand-ins).
+ */
+public final class Tile {
+    public String title, subtitle;
+    /** box art, an app's icon or a task's thumbnail; null: a tonal plate with the title */
+    public Bitmap image;
+    /** 0, 1, 2: which tonal container a plate without art takes (primary, secondary, tertiary) */
+    public int tone;
+    /** what pressing it does: a Library.Game, an Apps entry, a Switcher task id... (the activity knows) */
+    public Object payload;
+    /** the average color of the image (stick lights in mode "screen"), 0 until computed */
+    public int average;
+    /** the title cut to the width it was last drawn at (cached: no measuring or allocation per frame) */
+    String cut;
+    float cutFor = -1;
+
+    public Tile(String title, String subtitle, Object payload) {
+        this.title = title;
+        this.subtitle = subtitle;
+        this.payload = payload;
+        this.tone = title == null ? 0 : (title.hashCode() & 0x7fffffff) % 3;
+    }
+}

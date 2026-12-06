@@ -204,7 +204,8 @@ public class BottomActivity extends Activity {
             closeSearch(true);
             return true;
         }
-        return Keys.key(e) || super.dispatchKeyEvent(e);
+        // (Select: over to the top screen's games; not on a TV, which is the only screen then)
+        return Keys.key(e) || (tv == null && Keys.select(this, e)) || super.dispatchKeyEvent(e);
     }
 
     @SuppressWarnings("deprecation")

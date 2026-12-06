@@ -130,7 +130,7 @@ public class BottomView extends View {
     // (on the 8dp grid; a running card: 8 around its picture, the picture, a foot with the name and the close button)
     private static final float SIDE = 24, TABS_TOP = 52, TABS_H = 44, SEARCH_TOP = 112, SEARCH_H = 52,
             GRID_TOP = 200, CELL_H = 112, ICON = 64, RUN_TOP = 104, RUN_W = 264, RUN_THUMB = 144, RUN_FOOT = 56,
-            RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 44;
+            RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 44, FOOT = 44;	// (FOOT: the line of button hints at the bottom)
 
     private int cols() { return Math.max(3, (int) ((getWidth() / d.dp - 2 * SIDE) / 112)); }
     private float cellW() { return (getWidth() - 2 * SIDE * d.dp) / cols(); }
@@ -190,7 +190,7 @@ public class BottomView extends View {
         clampFocus();
         float dp = d.dp;
         if (area == ITEMS && tab == APPS && count() > 0) {
-            float rowTop = (index / cols()) * CELL_H * dp, view = getHeight() - GRID_TOP * dp;
+            float rowTop = (index / cols()) * CELL_H * dp, view = getHeight() - (GRID_TOP + FOOT) * dp;
             float want = scroll.target;
             if (rowTop - want < 0) want = rowTop;
             if (rowTop + CELL_H * dp - want > view) want = rowTop + CELL_H * dp - view;
@@ -301,7 +301,7 @@ public class BottomView extends View {
         if (Math.abs(dx) > 16 * dp || Math.abs(dy) > 16 * dp) {
             if (tab == APPS) {
                 int rows = (shown.size() + cols() - 1) / cols();
-                float max = Math.max(0, rows * CELL_H * dp - (getHeight() - GRID_TOP * dp));
+                float max = Math.max(0, rows * CELL_H * dp - (getHeight() - (GRID_TOP + FOOT) * dp));
                 scroll.to(Math.max(0, Math.min(max, scroll.target - dy)));
             } else {
                 float max = Math.max(0, running.size() * (RUN_W + 16) * dp - (getWidth() - 2 * SIDE * dp));
@@ -527,7 +527,9 @@ public class BottomView extends View {
         d.fill.setColor(t.surfaceContainerLowest);
         c.drawRect(-W, 0, 2 * W, edge, d.fill);
         d.unit(c, fade, -W, edge + 12 * dp, 2 * W, edge);
-        d.unit(c, fade, -W, H - 24 * dp, 2 * W, H);
+        // and at the foot: the grid fades out above the line that says what the buttons do
+        d.unit(c, fade, -W, H - (FOOT + 24) * dp, 2 * W, H - FOOT * dp);
+        c.drawRect(-W, H - FOOT * dp, 2 * W, H, d.fill);
         if (in.playing() && current) {
             // (the entrance's black, again over the edges just drawn)
             d.fill.setColor(Draw.withAlpha(0xFF000000, 1f - in.background()));
@@ -538,7 +540,33 @@ public class BottomView extends View {
         c.translate(0, in.rise(ENTER_SEARCH) * ENTER_RISE * dp);
         drawSearch(c);
         c.restoreToCount(save);
+        if (area == ITEMS && !shown.isEmpty()) hints(c, "A", "Open", "X", "Pin to dock", "Select", "Games");
+        else hints(c, null, null, null, null, "Select", "Games");
         d.fade = 1f;
+    }
+
+    /** what the buttons do here, centred on the foot: up to three pairs of a button and a word (null: none) */
+    private void hints(Canvas c, String b1, String w1, String b2, String w2, String b3, String w3) {
+        Tokens t = d.t;
+        float dp = d.dp, cy = getHeight() - FOOT * dp / 2, total = hintW(b1, w1) + hintW(b2, w2) + hintW(b3, w3) - 24 * dp;
+        float x = (getWidth() - total) / 2;
+        x = hint(c, b1, w1, x, cy);
+        x = hint(c, b2, w2, x, cy);
+        hint(c, b3, w3, x, cy);
+    }
+
+    private float hintW(String button, String word) {
+        if (button == null) return 0;
+        float bw = button.length() > 1 ? d.width(button, Tokens.LABEL_MEDIUM, d.medium) + 14 * d.dp : 24 * d.dp;
+        return bw + 8 * d.dp + d.width(word, Tokens.LABEL_LARGE, d.regular) + 24 * d.dp;
+    }
+
+    private float hint(Canvas c, String button, String word, float x, float cy) {
+        if (button == null) return x;
+        Tokens t = d.t;
+        float bw = d.button(c, button, x, cy, 24 * d.dp, t.surfaceContainerHighest, t.onSurface);
+        d.label(c, word, x + bw + 8 * d.dp, cy + 5 * d.dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
+        return x + hintW(button, word);
     }
 
     /** the Running tab: a card per task and Close all. current: the tab shown; a: its opacity */
@@ -593,13 +621,8 @@ public class BottomView extends View {
         d.round(c, x, y, x + w, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
         float lw = d.width("Close all", Tokens.LABEL_LARGE, d.medium);
         d.label(c, "Close all", x + (w - lw) / 2, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
-        float hy = H - 36 * dp, wa = d.width("Go back to it", Tokens.LABEL_LARGE, d.regular), wx = d.width("Close", Tokens.LABEL_LARGE, d.regular);
-        float hx = (W - (24 + 8 + 24 + 24 + 8) * dp - wa - wx) / 2;
-        d.button(c, "A", hx, hy, 24 * dp, t.surfaceContainerHighest, t.onSurface);
-        d.label(c, "Go back to it", hx + 32 * dp, hy + 5 * dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
-        hx += 32 * dp + wa + 24 * dp;
-        d.button(c, "X", hx, hy, 24 * dp, t.surfaceContainerHighest, t.onSurface);
-        d.label(c, "Close", hx + 32 * dp, hy + 5 * dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
+        if (area == ITEMS) hints(c, "A", "Resume", "X", "Close", "Select", "Games");
+        else hints(c, null, null, null, null, "Select", "Games");
         d.fade = 1f;
     }
 }

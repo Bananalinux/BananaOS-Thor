@@ -78,6 +78,7 @@ public class TopView extends View {
     private Tile heroTile;
     private int tintFrom, tintTo;
     private float actionRight;	// (the action pill's right edge, for a tap)
+    private boolean other;	// (there is a bottom screen: Select goes to it, and the hero says so)
     private String place = "";	// ("3 / 12": where the focus is in its row; made when it moves, not per frame)
     private final Paint glowAcross, glowDown, fadeDown;
     // the hero's picture: the focused game's screenshot and the one it replaces, crossfading (never more than two)
@@ -106,6 +107,9 @@ public class TopView extends View {
     }
 
     public void setListener(Listener l) { listener = l; }
+
+    /** is there another screen of the launcher (the bottom one, with the apps) for Select to go to */
+    public void setOther(boolean has) { if (has != other) { other = has; invalidate(); } }
 
     public void setData(List<Row> newRows, List<Tile> newDock) {
         rows.clear();
@@ -687,9 +691,24 @@ public class TopView extends View {
         // where the focus is in its row, at the right (it changes with every move: no fade, or it would blink)
         d.fade = enter;
         String place = this.place;
-        d.label(c, place, getWidth() - SIDE * dp - d.width(place, Tokens.LABEL_LARGE, d.medium), y + h / 2 + 5 * dp,
-                Tokens.LABEL_LARGE, d.medium, t.onSurfaceVariant);
+        float px = getWidth() - SIDE * dp - d.width(place, Tokens.LABEL_LARGE, d.medium);
+        d.label(c, place, px, y + h / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurfaceVariant);
+        // what the other buttons do, left of it: they are the same wherever the focus is, so they do not fade with it
+        float hx = px - (place.isEmpty() ? 0 : 28 * dp);
+        if (other) hx = hint(c, "Select", "Apps", hx, y + h / 2);
+        if (!dock.isEmpty()) hx = hint(c, "R1", "Dock", hx, y + h / 2);
+        if (rows.size() > 1) hint(c, "L1", "First row", hx, y + h / 2);
         d.fade = 1f;
+    }
+
+    /** a button and what it does, ending at right, centred on cy; returns where the next one (to its left) ends */
+    private float hint(Canvas c, String button, String does, float right, float cy) {
+        Tokens t = d.t;
+        float dp = d.dp, lw = d.width(does, Tokens.LABEL_LARGE, d.regular);
+        float bw = d.width(button, Tokens.LABEL_MEDIUM, d.medium) + 14 * dp, x = right - lw - 8 * dp - bw;
+        d.button(c, button, x, cy, 24 * dp, Draw.withAlpha(t.onSurface, 0.12f), t.onSurface);
+        d.label(c, does, x + bw + 8 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
+        return x - 20 * dp;
     }
 
     /** no games yet: a quiet panel where the shelves will be, saying where games go */

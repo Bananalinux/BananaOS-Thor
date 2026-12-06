@@ -1,5 +1,8 @@
 package org.hypnos.launcher;
 
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.util.Log;
 import android.view.KeyEvent;
 
 /**
@@ -19,6 +22,26 @@ final class Keys {
         if (e.getRepeatCount() > 0) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN) HomeButton.event(true, HomeButton.FROM_KEYS);
         else if (e.getAction() == KeyEvent.ACTION_UP) HomeButton.event(false, HomeButton.FROM_KEYS);
+        return true;
+    }
+
+    /**
+     * Select: the pad goes over to the launcher's other screen (the games on top, the apps on the bottom). The two
+     * screens are two activities on two displays, and the pad's keys go to the display that has the focus; bringing
+     * the other activity's task to the front moves the focus to its display (the way ThorMenu gives a game its focus
+     * back). Before this a player who never touches the screen had no way from one screen to the other
+     * (docs/gaming-lineage/structure.md, finding L1). True: the key was Select (taken). Not seen on a Thor.
+     */
+    static boolean select(Activity from, KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BUTTON_SELECT) return false;
+        if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() > 0) return true;
+        Activity to = from instanceof HomeActivity ? BottomActivity.current : HomeActivity.current;
+        if (to == null || to == from) return true;
+        try {
+            from.getSystemService(ActivityManager.class).moveTaskToFront(to.getTaskId(), 0);
+        } catch (RuntimeException x) {
+            Log.w(Core.TAG, "Select: the other screen didn't take the focus", x);
+        }
         return true;
     }
 

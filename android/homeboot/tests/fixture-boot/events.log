@@ -1,0 +1,11 @@
+--------- beginning of events
+    6.101   612   612 I boot_progress_start: 6101
+    7.402   612   612 I boot_progress_preload_start: 7402
+    8.950   612   612 I boot_progress_preload_end: 8950
+    9.210  1290  1290 I boot_progress_system_run: 9210
+    9.811  1290  1290 I boot_progress_pms_start: 9811
+   11.020  1290  1290 I boot_progress_pms_ready: 11020
+   13.330  1290  1316 I boot_progress_ams_ready: 13330
+   14.874  1290  1316 I wm_activity_launch_time: [0,174612,com.cocoon.shell/.MainActivity,612]
+   14.901  1290  1316 I boot_progress_enable_screen: 14901
+   15.012  1290  1330 I wm_boot_animation_done: 15012

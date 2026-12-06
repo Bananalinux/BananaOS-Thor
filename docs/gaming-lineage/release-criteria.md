@@ -153,8 +153,13 @@ $B all      --profile tools/gaming-lineage/bench/configs/stock.ini   # ram, timi
 $B all      --profile tools/gaming-lineage/bench/configs/ours.ini
 $B boot     --profile ...                        # optional, each firmware
 $B report --stock tools/gaming-lineage/bench/results/stock-* --ours tools/gaming-lineage/bench/results/ours-* \
-          -o release-report.md                   # exit 0 PASS, 1 FAIL, 2 INCOMPLETE
+          -o release-report.md --html release-report.html   # exit 0 PASS, 1 FAIL, 2 INCOMPLETE
 ```
+
+`--html` writes one self-contained page (inline SVG, no network): system RAM and PSS by process as paired bars,
+the timings as median and range per side, the frame-time distribution of each panel in each scenario (share of
+frames at or under each frame time, vsync marked), then the tables. `python3 tests/make_sample.py DIR` makes a
+sample of it from the test fixtures, marked "SAMPLE DATA FROM FIXTURES, NOT MEASUREMENTS" on the page.
 
 Each command writes `results/<label>-<time>/`: `metrics.jsonl` (one value per line, with its run and how it was
 taken), `meta.json` (build fingerprint, edition, packages), `raw/` (every dump the figures came from), and
@@ -212,7 +217,7 @@ Checked on a PC (no Thor):
   (`toolbox/getevent.c`). The Android 13 variants the parsers also accept (no "for user" in Displayed, no RSS
   sections, fewer framestats columns, a bare layer name per `--list` line) are from memory of that release, not
   read in its source: the first stock run's `raw/` dumps settle them;
-- 64 host tests (`bench test`): the parsers against fixtures in those formats (`tests/gen_fixtures.py` makes
+- 66 host tests (`bench test`): the parsers against fixtures in those formats (`tests/gen_fixtures.py` makes
   them; they are synthesized, not recorded), the statistics, the action compiler (generated device scripts pass
   `dash -n`), the parity runner, targets and report, the protocol steps against a scripted device (`FakeAdb`),
   and the command line end to end through the sh entry point with `tests/fake-adb`;

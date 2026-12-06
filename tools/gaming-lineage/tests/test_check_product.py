@@ -240,6 +240,19 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run()
         self.assertIn("needs the HOME app BananaLauncher installed (defined but not in PRODUCT_PACKAGES)", out)
 
+    def test_comment_markers_inside_strings(self):
+        # "/*" in a glob, "//" in a URL and `/*` in a raw string are not comments: the module after them is seen.
+        write(f"{self.fx.banana}/android/testapp/Android.bp",
+              'filegroup {\n    name: "banana-test-frames",\n    srcs: ["part0/*.png", `part1/*.png`],\n'
+              '    // a real comment\n    url: "https://example.org/x",\n}\n'
+              'android_app {\n    name: "BananaTestApp",\n}\n'
+              'filegroup {\n    name: "banana-test-more",\n    srcs: ["part2/*/frame.png"],\n}\n'
+              '/* a real\n   block comment */\n')
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += BananaTestApp\n")
+        rc, out = self.fx.run()
+        self.assertNotIn("undefined module: BananaTestApp", out)
+        self.assertEqual(rc, 0, out)
+
     def test_soong_namespace_must_be_listed(self):
         write(f"{self.fx.banana}/android/testapp/Android.bp",
               'soong_namespace {}\nandroid_app {\n    name: "BananaTestApp",\n}\n')

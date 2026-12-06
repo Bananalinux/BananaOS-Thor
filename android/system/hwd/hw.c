@@ -875,7 +875,8 @@ int hwd_parse_color(const char *spec, unsigned *rgb)
         }
     if (*spec == '#')
         spec++;
-    if (strlen(spec) != 6)
+    /* exactly six hex digits: strtoul alone would take "-00001", " 1234f" or "0x1234" */
+    if (strlen(spec) != 6 || strspn(spec, "0123456789abcdefABCDEF") != 6)
         return -1;
     v = strtoul(spec, &end, 16);
     if (*end)

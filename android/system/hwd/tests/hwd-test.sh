@@ -196,6 +196,9 @@ check "leds battery" "OK" LEDS MODE battery
 file_is "leds: battery under 20 % is red" "$R/sys/class/leds/left:stick:1/multi_intensity" "255 0 0"
 check "leds get" "mode=battery color=ff8000 level=255 effect=none system=psx rings=8" LEDS
 check "bad colour" "ERR badarg" LEDS COLOR nope
+check "colour with a sign" "ERR badarg" LEDS COLOR -00001
+check "colour with a 0x" "ERR badarg" LEDS COLOR 0x1234
+check "leds get: colour unchanged" "color=ff8000" LEDS
 # clocks (docs/gaming-lineage/perf.md): walt kept on every cluster, only limits and floors move
 file_is "performance: walt kept" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_governor" walt
 file_is "performance: floor at hispeed_freq" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_min_freq" 1400000
@@ -408,6 +411,8 @@ check "fan aggressive" "OK" FAN MODE aggressive
 file_is "pwm curve: aggressive at 70 C (> base+15)" "$R/sys/class/hwmon/hwmon2/pwm1" 119
 check "fan manual" "OK" FAN SET 40
 file_is "manual 40 %" "$R/sys/class/hwmon/hwmon2/pwm1" 102
+check "fan set wrapping past int" "ERR badarg" FAN SET 4294967346
+check "fan set negative" "ERR badarg" FAN SET -1
 check "leds color" "OK" LEDS COLOR ff8000
 file_is "leds: B G R on rgb:l1" "$R/sys/class/leds/rgb:l1/multi_intensity" "0 128 255"
 check "gpu boost" "OK" GPUBOOST on

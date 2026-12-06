@@ -336,7 +336,8 @@ static void command(struct client *c, char *line)
         } else if (eq(a1, "SET") && a2) {
             char *end;
             long v = strtol(a2, &end, 10);
-            result(c, *end ? -1 : hwd_fan_manual(&H, (int)v), "fan set");
+            /* range-checked before the cast: (int)4294967346 would be 50 */
+            result(c, *end || v < 0 || v > 100 ? -1 : hwd_fan_manual(&H, (int)v), "fan set");
         } else if (eq(a1, "CURVE") && a2) {
             result(c, hwd_fan_curve(&H, a2), "fan curve");
         } else if (eq(a1, "TRIPS")) {

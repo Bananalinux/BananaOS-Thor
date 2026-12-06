@@ -343,9 +343,13 @@ public class HomeActivity extends Activity {
     /** the launcher is what the player sees on the top screen now */
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent e) { return Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e); }
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        // (B after the views: they have no use for it today, but one that does, a sheet or a page, comes first)
+        return Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e) || Keys.back(e);
+    }
 
-    // (HOME has nowhere to go back to)
+    // (B and Back are Keys.back's; this is only reached by a Back the window didn't send through dispatchKeyEvent)
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { }
+    @Override public void onBackPressed() { if (Games.running()) Games.backToGame(this); }
 }

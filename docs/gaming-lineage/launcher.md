@@ -210,7 +210,12 @@ present, then `banana/launch.conf` on the card, with later entries winning.
   250 ms (a quicker move is sent when the 250 ms are up, so the lights end on the focused card; one thread
   sends them and keeps only the newest request). It follows the launcher's picture, not a game's. `LEDS FOLLOW` is
   ThorMenu's, since the launcher never changes brightness.
-- The Home key: a tap brings the launcher back (`HomeButton`). A hold and APP_SWITCH are ThorMenu's.
+- The buttons: the pad's Home key is Android's HOME (the launcher comes forward; pressed again at Home, back to the
+  game). B at Home's root goes back to the running game too, and does nothing without one (`Keys.back`). The Thor
+  button (the AYN key, `KEY_F24`; hwd's `EVENT home`) is ThorMenu's: with ThorMenu installed the launcher neither
+  takes the key nor subscribes to hwd, so one tap never both opens the menu and brings the launcher over the game.
+  Only without ThorMenu does `ThorButton` act on it (a tap: the launcher, or back to the game); the pad's mode
+  button does the same while the launcher has the focus. A hold and APP_SWITCH are ThorMenu's. Unverified on device.
 - `SUSPEND`/`RESUME` for the lights: **not done**. They are not sent by the launcher.
 
 No SELinux change is needed: it runs as `platform_app` and talks to hypnos-hwd through the socket that

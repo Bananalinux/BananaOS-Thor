@@ -9,8 +9,9 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 
 /**
- * hypnos-hwd's events for the launcher (android/system/hwd/PROTOCOL.md): the Home button's presses while a game has
- * the focus. The daemon reads the button's input device itself (without grabbing it), times the hold (3 s) and tells
+ * hypnos-hwd's events for the launcher (android/system/hwd/PROTOCOL.md): the Thor button's presses while a game has
+ * the focus (the daemon's "home" is the AYN key under the bottom screen, not the pad's Home key). Only in an image
+ * without ThorMenu, which otherwise owns the button (ThorButton, Core.thorMenu). The daemon reads the button's input device itself (without grabbing it), times the hold (3 s) and tells
  * its subscribers:
  *
  *   > SUBSCRIBE
@@ -36,12 +37,12 @@ final class Hwd {
                     out.write("SUBSCRIBE\n".getBytes());
                     out.flush();
                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
-                    Log.i(Core.TAG, "hwd: subscribed to the Home button");
+                    Log.i(Core.TAG, "hwd: subscribed to the Thor button");
                     for (String l; (l = in.readLine()) != null;) {
                         switch (l.trim()) {
-                            case "EVENT home down": HomeButton.event(true, HomeButton.FROM_HWD); break;
-                            case "EVENT home hold": HomeButton.held(); break;
-                            case "EVENT home tap": case "EVENT home release": HomeButton.event(false, HomeButton.FROM_HWD); break;
+                            case "EVENT home down": ThorButton.event(true, ThorButton.FROM_HWD); break;
+                            case "EVENT home hold": ThorButton.held(); break;
+                            case "EVENT home tap": case "EVENT home release": ThorButton.event(false, ThorButton.FROM_HWD); break;
                         }
                     }
                 } catch (Exception e) {

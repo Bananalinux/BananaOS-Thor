@@ -35,6 +35,9 @@ public final class Core {
     static volatile LaunchTable table = new LaunchTable();
     static volatile Library library = new Library();
     static Tokens tokens;
+    /** ThorMenu is installed: the Thor button is its (ThorButton), and the launcher doesn't listen to it */
+    static boolean thorMenu;
+    static final String THORMENU = "org.hypnos.thormenu";
 
     private static final List<Runnable> listeners = new ArrayList<>();
     private static final ExecutorService loader = Executors.newSingleThreadExecutor(r -> {
@@ -52,7 +55,9 @@ public final class Core {
         pickStorage();
         watchStorage();
         Apps.init(app);
-        Hwd.listen();
+        try { app.getPackageManager().getPackageInfo(THORMENU, 0); thorMenu = true; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { thorMenu = false; }
+        if (!thorMenu) Hwd.listen();
         reload();
     }
 

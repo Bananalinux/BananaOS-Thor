@@ -6,22 +6,38 @@ import android.util.Log;
 import android.view.KeyEvent;
 
 /**
- * The keys the activities take before their views: the Thor's Home button (LineageOS's GPIO key sends KEY_F24, which
- * has no Android key code, so it comes by scan code; the pad's mode button too). Everything else goes to the views as
- * Android key codes; the sticks and the hat reach them as D-pad keys (ViewRootImpl turns joystick motion into DPAD
- * events for views that don't take it).
+ * The keys the activities take before their views: the Thor button (the AYN key under the bottom screen: gpio-keys'
+ * KEY_F24, taken by scan code) and the pad's mode button, both handed to ThorButton; B at Home's root; Select. The
+ * pad's Home key is not here: it is Android's HOME and comes as an intent (HomeActivity.onNewIntent). Everything else
+ * goes to the views as Android key codes; the sticks and the hat reach them as D-pad keys (ViewRootImpl turns joystick
+ * motion into DPAD events for views that don't take it).
  */
 final class Keys {
     static final int KEY_F24 = 194, BTN_MODE = 316;
 
-    /** true: taken (the Home button, handed to HomeButton) */
+    /** true: taken (the Thor button or the mode button, handed to ThorButton) */
     static boolean key(KeyEvent e) {
         int sc = e.getScanCode();
-        boolean home = sc == KEY_F24 || sc == BTN_MODE || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_MODE;
-        if (!home) return false;
+        // (the Thor button is ThorMenu's when it is installed: passed on; its key handler takes it before any window)
+        boolean thor = sc == KEY_F24 && !Core.thorMenu;
+        boolean mode = sc == BTN_MODE || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_MODE;
+        if (!thor && !mode) return false;
         if (e.getRepeatCount() > 0) return true;
-        if (e.getAction() == KeyEvent.ACTION_DOWN) HomeButton.event(true, HomeButton.FROM_KEYS);
-        else if (e.getAction() == KeyEvent.ACTION_UP) HomeButton.event(false, HomeButton.FROM_KEYS);
+        if (e.getAction() == KeyEvent.ACTION_DOWN) ThorButton.event(true, ThorButton.FROM_KEYS);
+        else if (e.getAction() == KeyEvent.ACTION_UP) ThorButton.event(false, ThorButton.FROM_KEYS);
+        return true;
+    }
+
+    /**
+     * B (or Back) at Home's root, where the views had no use for it: back to the game running behind the launcher, as
+     * the pad's Home key does when pressed again at Home (docs/gaming-lineage/structure.md, finding L9). No game: B
+     * does nothing (Home has nowhere to go back to). Acts on the release, so the game never gets a stray up of a key
+     * whose down the launcher took. True: the key was B or Back (taken).
+     */
+    static boolean back(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (k != KeyEvent.KEYCODE_BUTTON_B && k != KeyEvent.KEYCODE_BACK) return false;
+        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && Games.running()) Games.backToGame(Core.app);
         return true;
     }
 

@@ -18,7 +18,7 @@ and there are no libraries. Design, performance rules, permissions and what is n
 | `Android.bp` | Soong: the app, the manifest genrule, the privapp xml, the frameworks overlay (`config_secondaryHomePackage`) |
 | `../../Android.bp` | filegroups that put `systems.conf` and `launch.conf` at the top of the APK's assets |
 | `build.gradle` | the same app with Gradle, for a sideloaded copy |
-| `src/main/java/org/hypnos/launcher/` | `HomeActivity`/`TopView` (top), `BottomActivity`/`BottomView` (bottom), `Tokens`/`Spring`/`Draw`/`Shapes`/`Entrance` (the look and its motion: springs, shape morphing, the entrance), `Core`/`Library`/`LaunchTable`/`Games`/`Art` (games), `Apps`/`Switcher`/`Lru`/`TaskRules` (apps and running tasks), `Hwd`/`Status`/`Keys`/`HomeButton` |
+| `src/main/java/org/hypnos/launcher/` | `HomeActivity`/`TopView` (top), `BottomActivity`/`BottomView` (bottom), `Tokens`/`Spring`/`Draw`/`Shapes`/`Entrance` (the look and its motion: springs, shape morphing, the entrance), `Core`/`Library`/`LaunchTable`/`Games`/`Art` (games), `Apps`/`Switcher`/`Lru`/`TaskRules` (apps and running tasks), `Hwd`/`Status`/`Keys`/`ThorButton` |
 | `overlay/Frameworks/` | the runtime resource overlay on `android` |
 | `privapp-permissions-org.hypnos.launcher.xml` | its privileged permissions |
 | `tests/` | `run.sh`: the launch-table and library tests (`java/ModelTest.java`), the apps and switcher tests (`java/run.sh`), and, with `ANDROID_JAR` set, a compile of every source. `preview.sh`: the two views on a PC through Java2D stand-ins (`preview/`): the per-frame allocation check, the contrast check and, with `PREVIEW_OUT=<dir>`, preview PNGs; with `PREVIEW_FILM=<dir>`, the motion as 60 fps PNG frames of both screens |

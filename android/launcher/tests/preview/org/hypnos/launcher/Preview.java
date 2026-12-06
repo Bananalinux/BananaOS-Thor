@@ -306,6 +306,11 @@ public final class Preview {
         List<Tile> dock = new ArrayList<>();
         for (String a : DOCK) dock.add(app(a, 88, pictures));
         v.setData(rows, dock);
+        // as HomeActivity's listener: what is opened shows the loading indicator until the launcher is hidden
+        v.setListener(new TopView.Listener() {
+            @Override public void open(Tile t, int row) { v.launching(t); }
+            @Override public void focused(Tile t) { }
+        });
         v.setStatus("9:41", "Sunday, December 6", 82, false, 3);
         v.hostLayout(TOP_W, TOP_H);
         return v;
@@ -385,6 +390,7 @@ public final class Preview {
         if (mode.equals("render")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); render(a[1]); }
         else if (mode.equals("contrast")) contrast();
         else if (mode.equals("compose")) compose(a[1], a[2], a[3]);
+        else if (mode.equals("film")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); film(a[1]); }
         else alloc(mode.equals("control"));
     }
 
@@ -436,6 +442,119 @@ public final class Preview {
         b = bottom(violet, true, false);
         settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-empty");
+    }
+
+    // ---- the film: both screens as the Thor is held, at 60 fps -------------------------------------------------------
+    static final int FILM_FPS = 60, HINGE = 24, LEAD = 12;
+    static final long FILM_FRAME = 1_000_000_000L / FILM_FPS;
+
+    /** one step of the film's script: at ms after the entrance starts, a key on the top (true) or bottom screen */
+    static final class Cue {
+        final int ms, code; final boolean top;
+        Cue(int ms, boolean top, int code) { this.ms = ms; this.top = top; this.code = code; }
+    }
+
+    /**
+     * The film's script (ms from the entrance's start): the entrance and a rest, then along "Jump back in", down a
+     * shelf and along it, down again, R1 to the dock and along it, back up and up again; on the bottom screen the
+     * apps grid, the Running tab and back; then up to the first row, along it, and a game chosen: its card squeezes
+     * and the loading indicator morphs on it until the film ends. A key every 350 to 600 ms, with rests.
+     */
+    static Cue[] script() {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A;
+        return new Cue[] {
+            new Cue(1500, true, R), new Cue(1950, true, R), new Cue(2400, true, R),
+            new Cue(3000, true, D), new Cue(3450, true, R), new Cue(3900, true, R),
+            new Cue(4550, true, D), new Cue(5000, true, R),
+            new Cue(5600, true, R1), new Cue(6050, true, R), new Cue(6450, true, R), new Cue(6850, true, R),
+            new Cue(7450, true, U), new Cue(7950, true, U),
+            new Cue(8600, false, R), new Cue(9000, false, R), new Cue(9400, false, D), new Cue(9850, false, R),
+            new Cue(10250, false, D), new Cue(10800, false, R1), new Cue(11300, false, R), new Cue(11750, false, R),
+            new Cue(12300, false, L1), new Cue(12800, false, D),
+            new Cue(13300, true, L1), new Cue(13750, true, R), new Cue(14250, true, A) };
+    }
+    static final int FILM_END_MS = 15800;
+
+    /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */
+    static final class Screen {
+        final View v; final BufferedImage img; int inv = -1; boolean wants = true;
+        Screen(View v, int w, int h) { this.v = v; img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB); }
+        /** a frame: drawn if the view asked for one (a moving spring) or was invalidated (a key, a picture) */
+        void frame() {
+            if (!wants && inv == v.invalidations) return;
+            int before = v.animationFrames;
+            Graphics2D g = img.createGraphics();
+            v.hostDraw(new Canvas(g, img.getWidth(), img.getHeight()));
+            g.dispose();
+            wants = v.animationFrames > before;
+            inv = v.invalidations;
+        }
+    }
+
+    /**
+     * FILM <dir>: the script above rendered at 60 fps as numbered PNGs of both screens composed the way the Thor is
+     * held (the top screen above the bottom one, centred, at their real sizes, a thin dark hinge between), from the
+     * entrance after a boot (LEAD frames of black first: the boot animation's end). Writes screens.txt beside them
+     * (the sizes, where each screen is in the frame, fps, frame count, the entrance's first frame).
+     */
+    static void film(String dir) throws Exception {
+        File out = new File(dir);
+        out.mkdirs();
+        for (File f : out.listFiles()) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
+        Tokens tk = tokens(null);
+        TopView tv = top(tk, true, true);
+        BottomView bv = bottom(tk, true, true);
+        Screen top = new Screen(tv, TOP_W, TOP_H), bottom = new Screen(bv, BOTTOM_W, BOTTOM_H);
+        tv.enterWait();
+        bv.enterWait();
+        int fw = TOP_W, fh = TOP_H + HINGE + BOTTOM_H, bx = (TOP_W - BOTTOM_W) / 2, by = TOP_H + HINGE;
+        int frames = LEAD + (int) ((long) FILM_END_MS * FILM_FPS / 1000);
+        Cue[] cues = script();
+        int next = 0;
+        long backdropAt = 140;	// (HomeActivity asks for the hero's screenshot once the focus rests)
+        java.util.concurrent.ExecutorService png = java.util.concurrent.Executors.newFixedThreadPool(3);
+        java.util.concurrent.Semaphore queued = new java.util.concurrent.Semaphore(6);
+        for (int f = 0; f < frames; f++) {
+            SystemClock.now += FILM_FRAME;
+            long ms = (long) (f - LEAD) * 1000 / FILM_FPS;
+            if (f == LEAD) { tv.enterPlay(); bv.enterPlay(); }
+            while (next < cues.length && f >= LEAD && cues[next].ms <= ms) {
+                Cue q = cues[next++];
+                key(q.top ? tv : bv, q.code);
+                if (q.top) backdropAt = ms + Tokens.BACKDROP_DELAY_MS;
+            }
+            if (f >= LEAD && backdropAt >= 0 && ms >= backdropAt) { backdrop(tv); backdropAt = -1; }
+            top.frame();
+            bottom.frame();
+            BufferedImage img = new BufferedImage(fw, fh, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            g.setColor(new Color(0x0C0C0E));	// (the Thor's body: the hinge and the bottom screen's sides)
+            g.fillRect(0, 0, fw, fh);
+            g.drawImage(top.img, 0, 0, null);
+            g.drawImage(bottom.img, bx, by, null);
+            g.dispose();
+            final File file = new File(out, String.format("frame-%04d.png", f));
+            queued.acquire();
+            png.execute(() -> {
+                try { javax.imageio.ImageIO.write(img, "png", file); } catch (Exception e) { e.printStackTrace(); }
+                finally { queued.release(); }
+            });
+            if (f % 60 == 0) System.out.println("frame " + f + " / " + frames);
+        }
+        png.shutdown();
+        png.awaitTermination(10, java.util.concurrent.TimeUnit.MINUTES);
+        try (java.io.PrintWriter w = new java.io.PrintWriter(new File(out, "screens.txt"))) {
+            w.println("fps " + FILM_FPS);
+            w.println("frames " + frames + " (frame-0000.png to frame-" + String.format("%04d", frames - 1) + ".png)");
+            w.println("frame " + fw + "x" + fh);
+            w.println("top " + TOP_W + "x" + TOP_H + " at 0,0");
+            w.println("bottom " + BOTTOM_W + "x" + BOTTOM_H + " at " + bx + "," + by);
+            w.println("hinge " + HINGE + " px between them");
+            w.println("entrance starts at frame " + LEAD + " (black before it: the boot animation's end)");
+            w.println("density " + DENSITY);
+        }
+        System.out.println(frames + " frames at " + FILM_FPS + " fps in " + out + " (entrance from frame " + LEAD + ")");
     }
 
     /** two PNGs side by side (before, after), each under its caption */
@@ -513,13 +632,29 @@ public final class Preview {
      * onDraw allocates nothing while the springs move, and a settled view asks for no frame. The keys are run once
      * first: a tile's title is cut the first time it is drawn (kept in the tile), which is not a per-frame cost.
      */
+    /**
+     * The keys of the allocation check: moves (the ring, growth and shrink, the dock's morph, scrolling, tabs and their
+     * crossfade) and A (the press's squeeze; on the top screen also the loading indicator, which the check then
+     * ends as a failed start would: fading out). Before them, the entrance.
+     */
     static void alloc(boolean control) {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
-            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1;
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A;
         Tokens t = tokens(null);
-        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, D, R, R, D, L, R1, R, L1, L, L, D, D, D, U, U, U }, control);
-        ok &= measure("BottomView", bottom(t, true, true), new int[] { D, R, D, D, D, D, U, U, U, U, R1, R, R, D, U, L, L, L1 }, control);
+        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, A, D, R, R, D, L, R1, R, A, L1, L, L, D, D, D, U, U, U }, control);
+        ok &= measure("BottomView", bottom(t, true, true), new int[] { D, R, A, D, D, D, D, U, U, U, U, R1, R, A, R, D, U, L, L, L1 }, control);
         if (!control && !ok) { System.out.println("FAIL: allocation check"); System.exit(1); }
+    }
+
+    /** the entrance from its start: black until the boot animation is gone, then the choreography */
+    static void enter(View v, boolean play) {
+        if (v instanceof TopView) { if (play) ((TopView) v).enterPlay(); else ((TopView) v).enterWait(); }
+        else if (play) ((BottomView) v).enterPlay(); else ((BottomView) v).enterWait();
+    }
+
+    /** after a key's frames: a start the loading indicator is shown for fails (the indicator fades out) */
+    static void after(View v, int code) {
+        if (code == KeyEvent.KEYCODE_BUTTON_A && v instanceof TopView) ((TopView) v).loaded(true);
     }
 
     static boolean measure(String name, View v, int[] codes, boolean control) {
@@ -527,19 +662,34 @@ public final class Preview {
         com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         long id = Thread.currentThread().getId();
         Paint.realMetrics = false;
-        // warm up: every key once (class loading, the tiles' titles cut and kept)
-        for (int pass = 0; pass < 2; pass++)
-            for (int code : codes) { key(v, code); backdrop(v); for (int f = 0; f < 40; f++) { SystemClock.now += FRAME; v.hostDraw(counting); } }
+        // warm up: the entrance and every key once (class loading, the tiles' titles cut and kept)
+        for (int pass = 0; pass < 2; pass++) {
+            enter(v, false);
+            for (int f = 0; f < 3; f++) { SystemClock.now += FRAME; v.hostDraw(counting); }
+            enter(v, true);
+            for (int f = 0; f < 120; f++) { SystemClock.now += FRAME; v.hostDraw(counting); }
+            for (int code : codes) { key(v, code); backdrop(v); for (int f = 0; f < 40; f++) { SystemClock.now += FRAME; v.hostDraw(counting); } after(v, code); }
+        }
         settle(v);
         Paint.realMetrics = !control ? false : true;
         long b0 = mx.getThreadAllocatedBytes(id), b1 = mx.getThreadAllocatedBytes(id), probe = b1 - b0;
         int frames = 0, animated = 0;
         long total = 0, worst = 0;
         counting.calls = 0;
-        for (int code : codes) {
-            key(v, code);	// (a key: outside the measured frames, as on the device)
-            backdrop(v);	// (and a decoded screenshot arriving: the crossfade is in the measured frames)
-            for (int f = 0; f < 40; f++) {	// 40 frames at 120 Hz, the springs moving through most of them
+        // the entrance: waiting (black, no frame asked for), then 1 s of it at 120 Hz (it settles in under 0.9 s)
+        enter(v, false);
+        SystemClock.now += FRAME;
+        int waiting = v.animationFrames;
+        v.hostDraw(counting);
+        if (v.animationFrames != waiting) { System.out.println("FAIL: " + name + " asks for frames while its entrance waits"); return false; }
+        enter(v, true);
+        for (int code = -1; code < codes.length; code++) {
+            if (code >= 0) {
+                key(v, codes[code]);	// (a key: outside the measured frames, as on the device)
+                backdrop(v);	// (and a decoded screenshot arriving: the crossfade is in the measured frames)
+            }
+            // 40 frames at 120 Hz after a key, the springs moving through most of them (120 for the entrance)
+            for (int f = 0; f < (code < 0 ? 120 : 40); f++) {
                 SystemClock.now += FRAME;
                 int before = v.animationFrames;
                 long s = mx.getThreadAllocatedBytes(id);
@@ -551,6 +701,7 @@ public final class Preview {
                 frames++;
                 if (v.animationFrames > before) animated++;
             }
+            if (code >= 0) after(v, codes[code]);
         }
         Paint.realMetrics = false;
         settle(v);

@@ -113,6 +113,17 @@ public final class Tokens {
     // ---- motion: the Material 3 Expressive spring scheme (damping ratio, stiffness) --------------------------------
     /** spatial: position, size, scale, corner (may overshoot a little) */
     public static final float[] SPATIAL_FAST = {0.6f, 800f}, SPATIAL_DEFAULT = {0.8f, 380f}, SPATIAL_SLOW = {0.8f, 200f};
+    /** standard spatial: calmer movement that barely overshoots (content rising into place, the entrance) */
+    public static final float[] STANDARD_FAST = {0.9f, 1400f}, STANDARD_DEFAULT = {0.9f, 700f}, STANDARD_SLOW = {0.9f, 300f};
     /** effects: color, opacity (no overshoot) */
     public static final float[] EFFECTS_FAST = {1f, 3800f}, EFFECTS_DEFAULT = {1f, 1600f}, EFFECTS_SLOW = {1f, 800f};
+    /**
+     * Shape morphing: the loading indicator's morph spring (bouncy: a morph's progress overshoots past 1, so the shape
+     * goes a little beyond the next one and comes back), its rhythm (a new shape every MORPH_MS, a quarter turn with
+     * each) and its slow global turn (one turn every TURN_MS). The values of Material 3's loading indicator.
+     */
+    public static final float[] MORPH = {0.6f, 200f};
+    public static final int MORPH_MS = 650, TURN_MS = 4666;
+    /** a pressed card or icon squeezes to this scale on SPATIAL_FAST and springs back */
+    public static final float PRESS_SCALE = 0.94f;
 }

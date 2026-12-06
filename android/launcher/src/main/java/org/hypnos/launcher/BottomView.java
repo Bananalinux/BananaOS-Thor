@@ -48,6 +48,16 @@ public class BottomView extends View {
             ringY = new Spring(0, Tokens.SPATIAL_FAST), ringW = new Spring(0, Tokens.SPATIAL_FAST),
             ringH = new Spring(0, Tokens.SPATIAL_FAST), ringR = new Spring(0, Tokens.SPATIAL_FAST),
             grow = new Spring(0, Tokens.SPATIAL_FAST), ringAlpha = new Spring(0, Tokens.EFFECTS_DEFAULT);
+    // the item the focus left shrinks back on its own spring (litArea/litIndex: the item grow is for)
+    private final Spring growOut = new Spring(0, Tokens.SPATIAL_FAST);
+    private int litArea = -1, litIndex = -1, litTab = -1, prevArea = -1, prevIndex = -1, prevTab = -1;
+    // a press: the focused item squeezes to Tokens.PRESS_SCALE and springs back
+    private final Spring press = new Spring(0, Tokens.SPATIAL_FAST);
+    // switching tabs: the new tab's content fades in (effects) and slides in from the side it is on (standard
+    // spatial) while the one before fades out
+    private final Spring tabIn = new Spring(1, Tokens.EFFECTS_DEFAULT), tabSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
+    private int tabBefore = -1;
+    private final Entrance in = new Entrance();
     private boolean ringPlaced;
     private long lastFrame;
     private String time = "";
@@ -94,8 +104,13 @@ public class BottomView extends View {
 
     public void setTab(int t) {
         if (t == tab) return;
+        tabBefore = tab;
         tab = t;
         tabPos.to(t);
+        tabIn.snap(0);
+        tabIn.to(1);
+        tabSlide.snap(t > tabBefore ? 1 : -1);
+        tabSlide.to(0);
         area = ITEMS; index = 0;
         focusChanged(true);
         if (listener != null) listener.tabChanged(t);
@@ -194,10 +209,33 @@ public class BottomView extends View {
             } else {
                 ringX.to(fr[0]); ringY.to(fr[1]); ringW.to(fr[2] - fr[0]); ringH.to(fr[3] - fr[1]); ringR.to(fr[4]);
             }
-            grow.snap(0); grow.to(1); ringAlpha.to(1);
+            if (area != litArea || index != litIndex || tab != litTab) {
+                // the item left shrinks back from where it was, the new one grows (each on its own spring)
+                prevArea = litArea; prevIndex = litIndex; prevTab = litTab;
+                growOut.snap(grow.value); growOut.to(0);
+                grow.snap(0); grow.to(1);
+                press.snap(0);
+                litArea = area; litIndex = index; litTab = tab;
+            }
+            ringAlpha.to(1);
         } else ringAlpha.to(0);
         invalidate();
     }
+
+    /** the entrance (the first appearance after the process starts): black until enterPlay() (TopView's) */
+    public void enterWait() { in.await(); invalidate(); }
+
+    /** the content first (search, then the grid row by row and icon by icon, or the cards), the tabs and status last */
+    public void enterPlay() { in.play(ENTER_CHROME + ENTER_SETTLE); invalidate(); }
+
+    // the entrance's timing (s) and rises (dp), as TopView's
+    private static final float ENTER_SEARCH = 0.08f, ENTER_ITEMS = 0.14f, ENTER_ROW_STEP = 0.06f, ENTER_ITEM_STEP = 0.03f,
+            ENTER_CHROME = 0.42f, ENTER_SETTLE = 0.45f, ENTER_RISE = 24, ENTER_CHROME_RISE = 8;
+
+    /** the focused item squeezes (press to 1; onDraw sends it back once it is nearly there) */
+    private void squeeze() { press.to(1); invalidate(); }
+
+    private float pressScale() { return 1f - (1f - Tokens.PRESS_SCALE) * press.value; }
 
     // ---- input -------------------------------------------------------------------------------------------------
     @Override
@@ -242,6 +280,7 @@ public class BottomView extends View {
     }
 
     private void press() {
+        if (area == ITEMS && index < count()) squeeze();
         if (listener == null) return;
         if (area == TABS) setTab(index);
         else if (area == SEARCH) listener.search();
@@ -308,24 +347,47 @@ public class BottomView extends View {
     @Override
     protected void onDraw(Canvas c) {
         long now = SystemClock.elapsedRealtimeNanos();
+        if (in.waiting()) {
+            // the entrance waits for the boot animation to be gone: black, and no frame asked for
+            c.drawColor(0xFF000000);
+            lastFrame = 0;
+            return;
+        }
         float dt = lastFrame == 0 ? 0f : (now - lastFrame) / 1e9f;
         lastFrame = now;
-        boolean moving = scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
-                | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | ringAlpha.step(dt);
+        boolean moving = in.frame(now);
+        press.step(dt);
+        if (press.target == 1 && press.value >= 0.8f) press.to(0);	// (the squeeze's bottom: it springs back out)
+        moving |= press.moving();
+        moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
+                | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | growOut.step(dt) | ringAlpha.step(dt)
+                | tabIn.step(dt) | tabSlide.step(dt);
         Tokens t = d.t;
-        float dp = d.dp, W = getWidth(), H = getHeight();
+        float dp = d.dp, W = getWidth();
         c.drawColor(t.surfaceContainerLowest);
-
-        if (tab == APPS) drawApps(c); else drawRunning(c);
-
-        // status row and tabs over the content (drawn last: the grid scrolls under them and fades out at both ends)
-        if (tab == APPS) {
-            float edge = (SEARCH_TOP + SEARCH_H + 12) * dp;
-            d.fill.setColor(t.surfaceContainerLowest);
-            c.drawRect(0, 0, W, edge, d.fill);
-            d.unit(c, fade, 0, edge + 12 * dp, W, edge);
-            d.unit(c, fade, 0, H - 24 * dp, W, H);
+        if (in.playing()) {
+            // the entrance: the background comes out of black first, the rest over it
+            d.fill.setColor(Draw.withAlpha(0xFF000000, 1f - in.background()));
+            c.drawRect(0, 0, W, getHeight(), d.fill);
         }
+
+        // the tabs' contents: the one shown fading in and sliding from its side, the one before fading out (twice as
+        // fast: they barely overlap). The apps grid first: its top edge hides only the grid scrolling under it.
+        float v = tabIn.value, before = tabBefore >= 0 && tabBefore != tab ? Math.max(0f, 1f - 2f * v) : 0f;
+        for (int which = APPS; which <= RUNNING; which++) {
+            float a = which == tab ? v : which == tabBefore ? before : 0f;
+            if (a <= 0.01f) continue;
+            int save = c.save();
+            if (which == tab) c.translate(tabSlide.value * 32 * dp, 0);
+            if (which == APPS) drawApps(c, which == tab, a); else drawRunning(c, which == tab, a);
+            c.restoreToCount(save);
+        }
+        d.fade = 1f;
+
+        // status row and tabs over the content (last at the entrance)
+        d.fade = in.alpha(ENTER_CHROME);
+        int save = c.save();
+        c.translate(0, in.rise(ENTER_CHROME) * ENTER_CHROME_RISE * dp);
         d.label(c, time, SIDE * dp, 30 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
         String pct = this.pct;
         float pw = d.width(pct, Tokens.LABEL_LARGE, d.medium);
@@ -333,20 +395,37 @@ public class BottomView extends View {
         d.battery(c, W - SIDE * dp - pw - 32 * dp, 25 * dp, 11 * dp, Math.max(0, battery), charging, t.onSurface);
         d.wifi(c, W - SIDE * dp - pw - 52 * dp, 33 * dp, 16 * dp, wifi, t.onSurface);
         drawTabs(c);
-        if (tab == APPS) drawSearch(c);
+        c.restoreToCount(save);
+        d.fade = 1f;
 
         // the focus ring, gliding between things
         if (ringPlaced && ringAlpha.value > 0.01f) {
-            float g = grow.value, k = area == ITEMS ? (Tokens.FOCUS_SCALE - 1) * g : 0f;
-            float w = ringW.value * (1 + k), h = ringH.value * (1 + k);
+            float g = grow.value, k = area == ITEMS ? (Tokens.FOCUS_SCALE - 1) * g : 0f, ps = area == ITEMS ? pressScale() : 1f;
+            float w = ringW.value * (1 + k) * ps, h = ringH.value * (1 + k) * ps;
             float cx = ringX.value + ringW.value / 2, cy = ringY.value + ringH.value / 2;
             float sy = area == ITEMS && tab == APPS ? scroll.target - scroll.value : 0;
             float sx = area == ITEMS && tab == RUNNING ? runScroll.target - runScroll.value : 0;
-            float rad = ringR.value * (1 + k);
+            float rad = ringR.value * (1 + k) * ps;
             if (area == ITEMS && tab == RUNNING) rad = (Tokens.CORNER_LARGE + (Tokens.CONTAINER - Tokens.CORNER_LARGE) * g) * dp;
-            d.focusRing(c, cx - w / 2 + sx, cy - h / 2 + sy, cx + w / 2 + sx, cy + h / 2 + sy, rad, ringAlpha.value);
+            // (it comes in with what it is on: the focused item at the entrance, the tab's content when switching)
+            float delay = area == ITEMS ? itemDelay(index) : area == SEARCH ? ENTER_SEARCH : ENTER_CHROME;
+            float lift = in.rise(delay) * (area == TABS ? ENTER_CHROME_RISE : ENTER_RISE) * dp;
+            d.fade = in.alpha(delay) * (area == TABS ? 1f : v);
+            if (area != TABS) sx += tabSlide.value * 32 * dp;
+            d.focusRing(c, cx - w / 2 + sx, cy - h / 2 + sy + lift, cx + w / 2 + sx, cy + h / 2 + sy + lift, rad, ringAlpha.value);
+            d.fade = 1f;
         }
         if (moving) postInvalidateOnAnimation(); else lastFrame = 0;
+    }
+
+    /** the entrance: when item i of the shown tab comes in (s): row by row, item by item, from the first in view */
+    private float itemDelay(int i) {
+        if (tab == RUNNING) {
+            int first = (int) (runScroll.value / ((RUN_W + 16) * d.dp));
+            return ENTER_ITEMS + ENTER_ROW_STEP * Math.min(Math.max(0, i - first), 6);
+        }
+        int cols = cols(), first = (int) (scroll.value / (CELL_H * d.dp));
+        return ENTER_ITEMS + ENTER_ROW_STEP * Math.min(Math.max(0, i / cols - first), 8) + ENTER_ITEM_STEP * (i % cols);
     }
 
     private void drawTabs(Canvas c) {
@@ -390,94 +469,130 @@ public class BottomView extends View {
         d.button(c, "Y", W - SIDE * dp - 40 * dp, y + h / 2, 24 * dp, t.surfaceContainerHighest, t.onSurfaceVariant);
     }
 
-    private void drawApps(Canvas c) {
+    /** the Apps tab: the grid, its edges, the search pill. current: the tab shown (the focus is in it); a: its opacity */
+    private void drawApps(Canvas c, boolean current, float a) {
         Tokens t = d.t;
         float dp = d.dp, top = GRID_TOP * dp, cw = cellW(), W = getWidth(), H = getHeight();
         int cols = cols();
         int first = Math.max(0, (int) (scroll.value / (CELL_H * dp)) * cols - cols);
         if (shown.isEmpty()) {
             // nothing to show: say why, with the stack glyph on a tonal disc
+            d.fade = a * in.alpha(ENTER_ITEMS);
             boolean loading = apps.isEmpty();
-            String a = loading ? "Loading apps…" : "No apps match", b = loading ? "One moment" : "Try another name, or clear the search";
+            String s1 = loading ? "Loading apps…" : "No apps match", s2 = loading ? "One moment" : "Try another name, or clear the search";
             float cy = top + 72 * dp;
-            d.fill.setColor(t.surfaceContainerHigh);
+            d.fill.setColor(d.f(t.surfaceContainerHigh));
             c.drawCircle(W / 2, cy, 40 * dp, d.fill);
             d.search(c, W / 2, cy, 32 * dp, t.primary);
-            d.label(c, a, (W - d.width(a, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
-            d.label(c, b, (W - d.width(b, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
-            return;
+            d.label(c, s1, (W - d.width(s1, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
+            d.label(c, s2, (W - d.width(s2, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
+        } else {
+            boolean lit = current && area == ITEMS && ringAlpha.target > 0;
+            if (lit && ringPlaced) {
+                // the focused cell's plate: it glides with the ring, under the icons
+                d.fade = a * in.alpha(itemDelay(index));
+                float cx = ringX.value + ringW.value / 2, y = ringY.value + scroll.target - scroll.value + in.rise(itemDelay(index)) * ENTER_RISE * dp;
+                d.round(c, cx - cw / 2 + 4 * dp, y - 12 * dp, cx + cw / 2 - 4 * dp, y + (CELL_H - 12) * dp, Tokens.CONTAINER * dp,
+                        Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value));
+            }
+            boolean leftHere = prevTab == APPS && prevArea == ITEMS && growOut.value > 0.001f;
+            for (int i = first; i < shown.size(); i++) {
+                int col = i % cols, row = i / cols;
+                float delay = current ? itemDelay(i) : 0f;
+                float y = top + row * CELL_H * dp - scroll.value + in.rise(delay) * ENTER_RISE * dp;
+                if (y > H) break;
+                d.fade = a * in.alpha(delay);
+                Tile tile = shown.get(i);
+                float cx = SIDE * dp + col * cw + cw / 2, s = ICON * dp;
+                boolean focused = lit && index == i, leaving = !focused && leftHere && prevIndex == i;
+                // focused: it grows and morphs from a circle into the 9-sided cookie (a lobe's turn as it does),
+                // on the focus's spatial spring; the one left goes back to a circle on its own
+                float g = focused ? grow.value : leaving ? growOut.value : 0f;
+                float rad = s / 2 * (1 + (Tokens.FOCUS_SCALE - 1) * g) * (focused ? pressScale() : 1f);
+                d.shaped(c, tile, cx, y + s / 2, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g);
+                // the label, centered on up to two lines: broken for the medium weight (the wider), lit with the focus
+                float lw = cw - 16 * dp, on = Math.max(0f, Math.min(1f, g));
+                d.text.setTypeface(d.medium);
+                d.text.setTextSize(Tokens.LABEL_LARGE * d.sp);
+                d.lines(tile, lw);
+                if (on <= 0.5f) d.text.setTypeface(d.regular);
+                d.text.setColor(d.f(Draw.mix(t.onSurfaceVariant, t.onSurface, on)));
+                c.drawText(tile.line1, cx - d.text.measureText(tile.line1) / 2, y + s + 22 * dp, d.text);
+                if (tile.line2 != null) c.drawText(tile.line2, cx - d.text.measureText(tile.line2) / 2, y + s + 40 * dp, d.text);
+            }
         }
-        boolean lit = area == ITEMS && ringAlpha.target > 0;
-        if (lit && ringPlaced) {
-            // the focused cell's plate: it glides with the ring, under the icons
-            float cx = ringX.value + ringW.value / 2, y = ringY.value + scroll.target - scroll.value;
-            d.round(c, cx - cw / 2 + 4 * dp, y - 12 * dp, cx + cw / 2 - 4 * dp, y + (CELL_H - 12) * dp, Tokens.CONTAINER * dp,
-                    Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value));
+        // the grid's ends: solid under the status, the tabs and the search, then fading (it scrolls under them)
+        d.fade = 1f;
+        float edge = (SEARCH_TOP + SEARCH_H + 12) * dp;
+        d.fill.setColor(t.surfaceContainerLowest);
+        c.drawRect(-W, 0, 2 * W, edge, d.fill);
+        d.unit(c, fade, -W, edge + 12 * dp, 2 * W, edge);
+        d.unit(c, fade, -W, H - 24 * dp, 2 * W, H);
+        if (in.playing() && current) {
+            // (the entrance's black, again over the edges just drawn)
+            d.fill.setColor(Draw.withAlpha(0xFF000000, 1f - in.background()));
+            c.drawRect(-W, 0, 2 * W, edge + 12 * dp, d.fill);
         }
-        for (int i = first; i < shown.size(); i++) {
-            int col = i % cols, row = i / cols;
-            float y = top + row * CELL_H * dp - scroll.value;
-            if (y > H) break;
-            Tile tile = shown.get(i);
-            float cx = SIDE * dp + col * cw + cw / 2, s = ICON * dp;
-            boolean focused = lit && index == i;
-            float g = focused ? grow.value : 0, grown = s * (1 + (Tokens.FOCUS_SCALE - 1) * g), off = (grown - s) / 2;
-            if (tile.image != null) d.art(c, tile, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, grown / 2, 0);
-            else d.plate(c, tile, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, grown / 2, cx, y + s / 2, grown);
-            // the label, centered on up to two lines: broken for the medium weight (the wider), drawn medium when focused
-            float lw = cw - 16 * dp;
-            d.text.setTypeface(d.medium);
-            d.text.setTextSize(Tokens.LABEL_LARGE * d.sp);
-            d.lines(tile, lw);
-            if (!focused) d.text.setTypeface(d.regular);
-            d.text.setColor(focused ? t.onSurface : t.onSurfaceVariant);
-            c.drawText(tile.line1, cx - d.text.measureText(tile.line1) / 2, y + s + 22 * dp, d.text);
-            if (tile.line2 != null) c.drawText(tile.line2, cx - d.text.measureText(tile.line2) / 2, y + s + 40 * dp, d.text);
-        }
+        d.fade = a * in.alpha(ENTER_SEARCH);
+        int save = c.save();
+        c.translate(0, in.rise(ENTER_SEARCH) * ENTER_RISE * dp);
+        drawSearch(c);
+        c.restoreToCount(save);
+        d.fade = 1f;
     }
 
-    private void drawRunning(Canvas c) {
+    /** the Running tab: a card per task and Close all. current: the tab shown; a: its opacity */
+    private void drawRunning(Canvas c, boolean current, float a) {
         Tokens t = d.t;
         float dp = d.dp, top = (RUN_TOP + 16) * dp, W = getWidth(), H = getHeight();
         if (running.isEmpty()) {
-            String a = "Nothing running", b = "Games and apps you open show up here, ready to go back to";
+            d.fade = a * in.alpha(ENTER_ITEMS);
+            String s1 = "Nothing running", s2 = "Games and apps you open show up here, ready to go back to";
             float cy = top + 88 * dp;
-            d.fill.setColor(t.surfaceContainerHigh);
+            d.fill.setColor(d.f(t.surfaceContainerHigh));
             c.drawCircle(W / 2, cy, 40 * dp, d.fill);
             d.stack(c, W / 2, cy, 52 * dp, t.primary);
-            d.label(c, a, (W - d.width(a, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
-            d.label(c, b, (W - d.width(b, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
+            d.label(c, s1, (W - d.width(s1, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
+            d.label(c, s2, (W - d.width(s2, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
+            d.fade = 1f;
             return;
         }
+        boolean leftHere = prevTab == RUNNING && prevArea == ITEMS && growOut.value > 0.001f;
         for (int i = 0; i < running.size(); i++) {
             Tile tile = running.get(i);
             float x = SIDE * dp + i * (RUN_W + 16) * dp - runScroll.value;
             if (x > W || x + RUN_W * dp < 0) continue;
-            boolean focused = area == ITEMS && index == i && ringAlpha.target > 0;
-            float g = focused ? grow.value : 0, k = 1 + (Tokens.FOCUS_SCALE - 1) * g;
-            float w = RUN_W * dp * k, h = RUN_H * dp * k, cx = x + RUN_W * dp / 2, cy = top + RUN_H * dp / 2;
+            float delay = current ? itemDelay(i) : 0f, lift = in.rise(delay) * ENTER_RISE * dp;
+            d.fade = a * in.alpha(delay);
+            boolean focused = current && area == ITEMS && index == i && ringAlpha.target > 0;
+            boolean leaving = !focused && leftHere && prevIndex == i;
+            float g = focused ? grow.value : leaving ? growOut.value : 0f, k = (1 + (Tokens.FOCUS_SCALE - 1) * g) * (focused ? pressScale() : 1f);
+            float w = RUN_W * dp * k, h = RUN_H * dp * k, cx = x + RUN_W * dp / 2, cy = top + lift + RUN_H * dp / 2;
             float l = cx - w / 2, tp = cy - h / 2, rad = (Tokens.CORNER_LARGE + (Tokens.CONTAINER - Tokens.CORNER_LARGE) * g) * dp;
+            float on = Math.max(0f, Math.min(1f, g));
             d.shadow(c, l, tp, l + w, tp + h, rad, g);
-            d.round(c, l, tp, l + w, tp + h, rad, focused ? t.secondaryContainer : t.surfaceContainerHigh);
+            d.round(c, l, tp, l + w, tp + h, rad, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
             // the task's last picture (or its plate), then a foot with its name and the close button
             float pad = 8 * dp * k, thumbH = RUN_THUMB * dp * k, foot = tp + pad + thumbH + RUN_FOOT * dp * k / 2;
             if (tile.image != null) d.art(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, 0);
             else d.plate(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, cx, tp + pad + thumbH / 2, 72 * dp);
+            int ink = Draw.mix(t.onSurface, t.onSecondaryContainer, on);
             d.text.setTypeface(d.medium);
             d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
-            d.text.setColor(focused ? t.onSecondaryContainer : t.onSurface);
+            d.text.setColor(d.f(ink));
             d.textIn(c, tile, l + 20 * dp, foot + 2 * dp, RUN_W * dp - 84 * dp);
             float bx = l + w - 32 * dp * k, by = foot - 4 * dp;
-            d.fill.setColor(focused ? Draw.withAlpha(t.onSecondaryContainer, 0.14f) : t.surfaceContainerHighest);
+            d.fill.setColor(d.f(Draw.mix(t.surfaceContainerHighest, Draw.withAlpha(t.onSecondaryContainer, 0.14f), on)));
             c.drawCircle(bx, by, 16 * dp, d.fill);
-            d.cross(c, bx, by, 10 * dp, focused ? t.onSecondaryContainer : t.onSurface);
+            d.cross(c, bx, by, 10 * dp, ink);
         }
-        // Close all: a tonal pill under the cards
-        float w = 136 * dp, x = (W - w) / 2f, y = top + RUN_H * dp + 28 * dp;
+        // Close all: a tonal pill under the cards; what the buttons do here, at the foot (they come in after the cards)
+        float rest = current ? ENTER_ITEMS + ENTER_ROW_STEP * Math.min(running.size(), 4) : 0f;
+        d.fade = a * in.alpha(rest);
+        float w = 136 * dp, x = (W - w) / 2f, y = top + RUN_H * dp + 28 * dp + in.rise(rest) * ENTER_RISE * dp;
         d.round(c, x, y, x + w, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
         float lw = d.width("Close all", Tokens.LABEL_LARGE, d.medium);
         d.label(c, "Close all", x + (w - lw) / 2, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
-        // what the buttons do here, at the foot
         float hy = H - 36 * dp, wa = d.width("Go back to it", Tokens.LABEL_LARGE, d.regular), wx = d.width("Close", Tokens.LABEL_LARGE, d.regular);
         float hx = (W - (24 + 8 + 24 + 24 + 8) * dp - wa - wx) / 2;
         d.button(c, "A", hx, hy, 24 * dp, t.surfaceContainerHighest, t.onSurface);
@@ -485,5 +600,6 @@ public class BottomView extends View {
         hx += 32 * dp + wa + 24 * dp;
         d.button(c, "X", hx, hy, 24 * dp, t.surfaceContainerHighest, t.onSurface);
         d.label(c, "Close", hx + 32 * dp, hy + 5 * dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
+        d.fade = 1f;
     }
 }

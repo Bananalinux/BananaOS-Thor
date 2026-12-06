@@ -98,10 +98,10 @@ final class Games {
         return null;
     }
 
-    /** an installed app from the drawer or the dock */
-    static void app(Context c, Apps.Entry e, int displayId) {
-        if (resumePackage(c, e.pkg, displayId)) return;
-        if (!e.start(on(displayId).toBundle())) fail(c, e.label + " didn't start");
+    /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */
+    static String app(Context c, Apps.Entry e, int displayId) {
+        if (resumePackage(c, e.pkg, displayId)) return null;
+        return e.start(on(displayId).toBundle()) ? null : fail(c, e.label + " didn't start");
     }
 
     /** a running task back to the front (the switcher) */

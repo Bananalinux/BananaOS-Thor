@@ -17,6 +17,20 @@ public final class Spring {
 
     public Spring(float v, float[] params) { value = target = v; set(params); }
 
+    /**
+     * A spring {damping ratio, stiffness} released at rest from 0 towards 1, t seconds after its release: the closed
+     * form of what step() integrates. For motion that is a pure function of time (staggered entrances, the loading
+     * indicator's morphs), so that a group of items each on its own spring needs no object per item. t is real time:
+     * the caller divides it by durationScale. Before the release (t <= 0) it is 0.
+     */
+    public static float at(float t, float[] params) {
+        if (t <= 0f) return 0f;
+        double z = params[0], w = Math.sqrt(params[1]);
+        if (z >= 1) return (float) (1 - Math.exp(-w * t) * (1 + w * t));
+        double wd = w * Math.sqrt(1 - z * z);
+        return (float) (1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t)));
+    }
+
     public void set(float[] params) { damping = params[0]; stiffness = params[1]; }
 
     public void to(float t) { target = t; }

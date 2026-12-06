@@ -1,5 +1,6 @@
 package org.hypnos.launcher;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.Context;
@@ -9,6 +10,7 @@ import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
@@ -18,7 +20,9 @@ import android.view.WindowInsetsController;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * HOME, on display 0 (the top screen): TopView with the games. It also starts the bottom screen's activity on display
@@ -40,11 +44,68 @@ public class HomeActivity extends Activity {
         setContentView(view);
         view.requestFocus();
         immersive(this);
+        motionScale();
+        if (firstAppearance(this)) { view.enterWait(); afterBootAnimation(view::enterPlay); }
         fill();
         Core.listen(libraryChanged);
         Apps.setListener(() -> { fill(); if (BottomActivity.current != null) BottomActivity.current.appsChanged(); });
         startBottom();
         askFilesAccess();
+    }
+
+    // ---- motion -----------------------------------------------------------------------------------------------------
+
+    /** the springs follow Developer options' animator duration scale (0: nothing animates), read when shown */
+    static void motionScale() { Spring.durationScale = ValueAnimator.getDurationScale(); }
+
+    private static final Set<String> appeared = new HashSet<>();
+
+    /**
+     * True once per screen kind ("top", "bottom", "tv") in the process's life: the entrance is for the launcher's
+     * first appearance after the process starts (after a boot, or a restart), never for coming back Home.
+     */
+    static boolean firstAppearance(Activity a) {
+        return appeared.add(a.getClass().getSimpleName() + (a instanceof HomeActivity ? "" : a.getDisplay() == null ? "" : a.getDisplay().getDisplayId()));
+    }
+
+    private static final List<Runnable> afterBoot = new ArrayList<>();
+    private static long bootWaitFrom;
+
+    /**
+     * r once the boot animation is gone: at a boot the launcher's first window is drawn (black, Entrance waiting)
+     * under the boot animation, which only then is told to end; it fades to black over 133 ms and its service stops.
+     * Read from system properties (service.bootanim.completed set when it has ended; init.svc.bootanim "stopped";
+     * after sys.boot_completed, nothing to wait for), polled every 50 ms, for 8 s at most. Unreadable (a sideloaded
+     * copy without the platform signature): at once.
+     */
+    static void afterBootAnimation(Runnable r) {
+        afterBoot.add(r);
+        if (afterBoot.size() > 1) return;	// (already waiting)
+        bootWaitFrom = SystemClock.uptimeMillis();
+        Core.ui.post(bootPoll);
+    }
+
+    private static final Runnable bootPoll = new Runnable() {
+        @Override public void run() {
+            if (!bootAnimationGone() && SystemClock.uptimeMillis() - bootWaitFrom < 8000) { Core.ui.postDelayed(this, 50); return; }
+            List<Runnable> l = new ArrayList<>(afterBoot);
+            afterBoot.clear();
+            for (Runnable x : l) x.run();
+        }
+    };
+
+    private static boolean bootAnimationGone() {
+        try {
+            java.lang.reflect.Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+            if ("1".equals(get.invoke(null, "service.bootanim.completed", ""))) return true;
+            String svc = (String) get.invoke(null, "init.svc.bootanim", "");
+            if ("running".equals(svc)) return false;
+            if ("stopped".equals(svc)) return true;
+            // (the service's state unreadable: the animation is gone once the boot has completed)
+            return "1".equals(get.invoke(null, "sys.boot_completed", ""));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return true;
+        }
     }
 
     static void immersive(Activity a) {
@@ -73,8 +134,12 @@ public class HomeActivity extends Activity {
             };
             @Override public void open(Tile t, int row) {
                 int display = a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
-                if (t.payload instanceof Library.Game) Games.launch(a, (Library.Game) t.payload, display);
-                else if (t.payload instanceof Apps.Entry) Games.app(a, (Apps.Entry) t.payload, display);
+                // the loading indicator on the card from now until the launcher is hidden (onStop) or it fails
+                v.launching(t);
+                String failed = null;
+                if (t.payload instanceof Library.Game) failed = Games.launch(a, (Library.Game) t.payload, display);
+                else if (t.payload instanceof Apps.Entry) failed = Games.app(a, (Apps.Entry) t.payload, display);
+                if (failed != null) v.loaded(true);
             }
             @Override public void focused(Tile t) {
                 want = t;
@@ -210,12 +275,19 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         immersive(this);
+        motionScale();
         startBottom();
         Games.launcherBack();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }
 
-    @Override protected void onStop() { super.onStop(); stopped = true; Status.unlisten(this, statusChanged); }
+    @Override
+    protected void onStop() {
+        super.onStop();
+        stopped = true;
+        Status.unlisten(this, statusChanged);
+        view.loaded(false);	// (what was starting is in front now: no indicator when Home comes back)
+    }
 
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
 

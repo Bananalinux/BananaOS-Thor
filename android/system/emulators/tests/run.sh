@@ -28,6 +28,13 @@ if cmp -s "$WORK/fetch" "$WORK/gen"; then ok "gen-android-bp.py matches fetch.sh
     no "gen-android-bp.py matches fetch.sh"; diff "$WORK/fetch" "$WORK/gen" || true; fi
 if cmp -s "$WORK/fetch" "$WORK/mk"; then ok "gamemode.mk matches fetch.sh"; else
     no "gamemode.mk matches fetch.sh"; diff "$WORK/fetch" "$WORK/mk" || true; fi
+# every emulator shipped by default (gen-android-bp.py's hypnos_emulators) is one the launch table starts: its
+# package (fetch.sh's last field, first word) is a "package =" of android/system/launch.conf
+missing=
+for pkg in $(sed -n "/^LIST='/,/^'/p" "$HERE/fetch.sh" | awk -F'|' 'NF > 3 && $1 != "winlator" && $1 != "aurorastore" { split($5, w, " "); print w[1] }'); do
+    grep -Eq "^package *= *$pkg\$" "$HERE/../launch.conf" || missing="$missing $pkg"
+done
+[ -z "$missing" ] && ok "launch.conf starts every shipped emulator" || no "launch.conf lacks:$missing"
 python3 "$HERE/gen-android-bp.py" "$WORK/Android.bp" >/dev/null
 cmp -s "$WORK/Android.bp" "$HERE/Android.bp" && ok "Android.bp is what gen-android-bp.py writes" \
     || no "Android.bp is what gen-android-bp.py writes (run: python3 gen-android-bp.py Android.bp)"

@@ -53,7 +53,8 @@ violet scheme (`branding/hypnos/make-palette.py`). On the device the default wal
   an app in the bottom screen's Apps grid (held 0.4 s, taking effect when let go) pins or unpins it. A seventh pin
   is refused with a toast (it used to be kept but never shown), and the list kept holds only installed apps
   (`TaskRules.dockShown`, `togglePin`, host-tested).
-- With no games at all, a panel where the shelves would be says where games go.
+- With no games at all, a panel where the shelves would be says where games go; games copied there appear on their
+  own (the folders are looked at every 5 s while Home shows no games).
 - Keys: the D-pad moves (the left stick too, through the framework's joystick-to-D-pad translation), L1 jumps to the
   first row and R1 to the dock, A opens. Touch: tap, and swipe a shelf sideways or the page up and down.
 
@@ -192,7 +193,10 @@ What was kept of it: the launch table format (`android/system/launch.conf`, its 
 `Library` reads the systems list and the card's roms folders (depth 2 unless a system is flat; `media`, `images`,
 `videos` and `manuals` are skipped), on a worker thread, together with the card's `settings.conf`. The storage is
 picked again (and everything read again) when a volume is mounted or removed, since the persistent launcher often
-starts before the card is mounted, and when all-files access is granted after the first start. `LaunchTable` finds
+starts before the card is mounted, and when all-files access is granted after the first start. Games copied while
+the launcher runs (over USB, with a file manager) are found when Home comes to the front again, and every 5 s while
+it shows no games: `Core.rescan` compares the times of the folders the last read listed (one stat each,
+`Library.stamp`, host-tested) and reads the library again only if one changed. `LaunchTable` finds
 the system's entry (with a variant, if `settings.conf` sets one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and
 `%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and flags) and starts it with
 `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed

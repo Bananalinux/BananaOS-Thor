@@ -42,6 +42,11 @@ final class Library {
     }
 
     final List<Sys> systems = new ArrayList<>();
+    /** the roms folder scanned (null: not scanned yet) and the folders the scan read, for stamp() */
+    File scanned;
+    final List<File> dirs = new ArrayList<>();
+    /** the folders' times as the scan found them (each read before its folder was listed) */
+    long stamped;
     final Map<String, long[]> stats = new HashMap<>();	// "<system>/<rel>" -> {plays, seconds, last}
 
     // ---- systems.conf --------------------------------------------------------------------------------------------
@@ -98,10 +103,26 @@ final class Library {
         }
     }
 
+    /**
+     * The scanned folders' times now: different from stamped once a game was added to or taken from any folder the
+     * scan read (a file or a folder made or removed changes its parent folder's time), so the launcher can look for new
+     * games cheaply, one stat per folder, and read the library again only when something changed. Covers added under
+     * media/ are not seen (those folders aren't read); they come with the next read.
+     */
+    long stamp() {
+        long h = 0;
+        for (File d : dirs) h = h * 31 + d.lastModified();
+        return h;
+    }
+
     // ---- the games -----------------------------------------------------------------------------------------------
 
     /** each system's games under roms (2 folders deep unless flat), sorted by title; covers and play stats joined */
     void scan(File roms) {
+        scanned = roms;
+        dirs.clear();
+        dirs.add(roms);
+        stamped = roms.lastModified();
         for (Sys s : systems) {
             s.games.clear();
             File dir = new File(roms, s.folder);
@@ -111,6 +132,9 @@ final class Library {
     }
 
     private void list(Sys s, File dir, String rel, int depth, int max) {
+        // (a folder that isn't there is kept too: making it changes its time from 0)
+        dirs.add(dir);
+        stamped = stamped * 31 + dir.lastModified();
         String[] names = dir.list();
         if (names == null) return;
         Arrays.sort(names);

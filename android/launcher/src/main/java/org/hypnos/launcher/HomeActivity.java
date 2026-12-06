@@ -333,6 +333,8 @@ public class HomeActivity extends Activity {
         view.setOther(Core.bottomDisplay(getSystemService(DisplayManager.class)) != null);
         Games.earlyExitCheck(this);
         Games.launcherBack();
+        Core.rescan();
+        emptyCheck();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }
 
@@ -347,6 +349,20 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
 
     /** the launcher is what the player sees on the top screen now */
+    // no games yet: the folders looked at again every few seconds while Home is in front, so games copied over USB
+    // appear without leaving Home (a stat per folder: roms/ and each system's folder)
+    private final Runnable emptyTick = this::emptyCheck;
+    private void emptyCheck() {
+        Core.ui.removeCallbacks(emptyTick);
+        if (stopped || !hasNoGames()) return;
+        Core.rescan();
+        Core.ui.postDelayed(emptyTick, 5000);
+    }
+    private static boolean hasNoGames() {
+        for (Library.Sys s : Core.library.systems) if (!s.games.isEmpty()) return false;
+        return true;
+    }
+
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }
 
     @Override

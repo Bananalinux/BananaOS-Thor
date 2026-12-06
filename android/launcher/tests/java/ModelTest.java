@@ -96,6 +96,23 @@ public final class ModelTest {
         check(snap != null && snap.getPath().endsWith("gba/media/snap/Monkey Puzzle League (USA).jpg"), "the backdrop: media/snap by the file's name, before media/title");
         check(title != null && title.getPath().endsWith("gba/sub/media/title/Fruit Fighters [!].png"), "the backdrop: media/title when there is no snap");
         check(Library.snap(l.system("psp").games.get(0)) == null, "the backdrop: none (the color tint alone)");
+        // the rescan's stamp: unchanged folders say so; a game added in a subfolder, or a system's folder made, doesn't
+        check(l.stamp() == l.stamped, "the stamp: unchanged folders, no read");
+        File sub = new File(roms, "gba/sub");
+        long was = sub.lastModified();
+        write(new File(sub, "New Game.gba"), "x");
+        sub.setLastModified(was + 2000);	// (a file system's time may be coarse: the copy is seconds later)
+        check(l.stamp() != l.stamped, "the stamp: a game added one folder down is seen");
+        l.scan(roms);
+        check(l.system("gba").games.size() == 3 && l.stamp() == l.stamped, "the stamp: read again, settled");
+        new File(roms, "psp").setLastModified(new File(roms, "psp").lastModified() - 5000);
+        check(l.stamp() != l.stamped, "the stamp: a system folder's change is seen");
+        l.scan(roms);
+        new File(sub, "New Game.gba").delete();
+        sub.setLastModified(was + 4000);
+        check(l.stamp() != l.stamped, "the stamp: a game removed is seen");
+        l.scan(roms);
+        check(l.system("gba").games.size() == 2, "the stamp: and gone after the read");
         Library.record(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba", 1, 0, 1800000000L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 0, 1800000001L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, 120, 1800000100L);

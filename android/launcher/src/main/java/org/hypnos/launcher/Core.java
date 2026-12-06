@@ -100,6 +100,21 @@ public final class Core {
     private static volatile Properties settings = new Properties();
 
     /**
+     * The launcher is in front again (or still shows no games): the games read again if any folder the library was
+     * read from changed since (games copied over USB or with a file manager), else nothing more than a stat per folder.
+     * The card coming or going is watchStorage's.
+     */
+    static void rescan() {
+        final Library lib = library;
+        final File roms = Core.roms;
+        loader.execute(() -> {
+            if (lib.scanned == null || !lib.scanned.equals(roms) || lib.stamp() == lib.stamped) return;
+            Log.i(TAG, "the games' folders changed: the games read again");
+            reload();
+        });
+    }
+
+    /**
      * settings.conf on the card: one key (launch.<id>, core.<id>, backdrop), or "". Read with the library (on the
      * loader thread, at each reload), not from the card on the main thread at each launch.
      */

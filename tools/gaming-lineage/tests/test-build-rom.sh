@@ -122,6 +122,12 @@ RC=$?
 status 2
 has "no such file"
 
+CASE="tree path with a space"
+"$SCRIPT" --dry-run --dir "$WORK/my tree" --keys "$KEYS" > "$WORK/out" 2>&1
+RC=$?
+status 0
+has "WOULD STOP: the tree's path has a space in it"
+
 CASE=help
 "$SCRIPT" --help > "$WORK/out" 2>&1
 RC=$?

@@ -183,6 +183,10 @@ preflight() {
     [ "$(uname -m)" = x86_64 ] || problem "LineageOS's prebuilt toolchains are x86_64 only (this is $(uname -m))"
     if [ -r /etc/os-release ]; then note "OS: $(. /etc/os-release; echo "${PRETTY_NAME:-unknown}") (Ubuntu 22.04/24.04 LTS is what LineageOS documents)"; fi
 
+    # The build refuses a tree whose path has a space (build/soong/ui/build/config.go: "You are building in a
+    # directory whose absolute path contains a space character").
+    case "$TOP" in *[[:space:]]*) problem "the tree's path has a space in it, which the Android build refuses: $TOP" ;; esac
+
     # Disk: a lineage-24.0 checkout plus one build of this product is ~300 GB.
     local probe=$TOP need_gb=300
     while [ ! -d "$probe" ]; do probe=$(dirname "$probe"); done
@@ -479,7 +483,7 @@ step_collect() {
     run_script "$dest" "sha256sum *.zip *.img > SHA256SUMS"
     # Which keys signed what (LineageOS's check_keys.py from the template); a report, never fatal.
     if [ -x "$TOP/vendor/lineage-priv/keys/check_keys.py" ] || $DRY; then
-        run_script "$TOP" "python3 vendor/lineage-priv/keys/check_keys.py $OUT_DIR > $(printf '%q' "$dest/check_keys.txt") 2>&1 || echo 'check_keys.py reported problems or needs: pip3 install -r vendor/lineage-priv/keys/requirements.txt (see check_keys.txt)'"
+        run_script "$TOP" "python3 vendor/lineage-priv/keys/check_keys.py $(printf '%q' "$OUT_DIR") > $(printf '%q' "$dest/check_keys.txt") 2>&1 || echo 'check_keys.py reported problems or needs: pip3 install -r vendor/lineage-priv/keys/requirements.txt (see check_keys.txt)'"
     fi
     COLLECTED="$dest"
     COLLECTED_ZIP="$(basename "$zip")"

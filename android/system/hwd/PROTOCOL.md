@@ -233,11 +233,13 @@ Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` 
 | `/data/misc/hypnos/hwd.state.trips` | the fan trips' boot values, for this boot |
 | `/data/misc/hypnos/hwd.state.parity` | the stock-parity settings (PAD, BYPASS) |
 | `/dev/socket/hypnos-hwd` | the socket |
+| `adb logcat -s hypnos-hwd` | its log: what it found at start, the Home device it watches, a failed save, a client turned away |
 
 ## Testing without a Thor
 
 `sh android/system/hwd/tests/hwd-test.sh` builds the daemon and the client with the host's compiler and runs every
 command above against two made-up `/sys` trees (AYN's kernel and mainline) and a pipe standing in for the button's
-input device, the stock-parity commands on made-up pad, charger and digitiser nodes, and `tests/padmap-test.c`
-(the remap transform, under ASan and UBSan). `HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell
-tools' tests do.
+input device, the stock-parity commands on made-up pad, charger and digitiser nodes, `tests/padmap-test.c` and
+`tests/padff-test.c` (the remap transform and its rumble, under ASan and UBSan), and `tests/hwd-fuzz.py` (the line
+parser fuzzed against a sanitizer build: every sub-command with every extreme argument, then random lines).
+`HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell tools' tests do.

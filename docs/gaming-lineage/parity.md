@@ -263,7 +263,7 @@ adb shell cmd device_state state 0             # back
 - `init`: create and write `system_data_file` in `/data/system/{devicestate,displayconfig}`.
 - The pad nodes (`vendor_sysfs_joystick_type`), `/sys/class/qcom-battery` (`vendor_sysfs_battery_supply`) and the LEDs
   are already in the README's table.
-- `hypnos-hwd.rc` has no capabilities. It runs as root, groups `system input uhid`, and an `on boot` block chowns the
+- `hypnos-hwd.rc` drops every capability (an empty `capabilities` line). It runs as root, groups `system input uhid`, and an `on boot` block chowns the
   nodes it writes. Validator: see the report.
 
 ## Appendix: rows for parity.tsv (agent 7's file)

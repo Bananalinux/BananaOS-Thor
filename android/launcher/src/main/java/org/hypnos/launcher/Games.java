@@ -201,7 +201,7 @@ final class Games {
         final long secs = (SystemClock.elapsedRealtime() - started) / 1000;
         new Thread(() -> {
             Library.record(new File(Core.data, "playstats.tsv"), key, 0, secs, System.currentTimeMillis() / 1000);
-            Core.reload();
+            Core.played();
         }, "hypnos-play").start();
     }
 

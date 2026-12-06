@@ -351,7 +351,7 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
 
     // no games yet: the folders looked at again every few seconds while Home is in front, so games copied over USB
-    // appear without leaving Home (a stat per folder: roms/ and each system's folder)
+    // appear without leaving Home (two stats per folder the last read listed)
     private final Runnable emptyTick = this::emptyCheck;
     private void emptyCheck() {
         Core.ui.removeCallbacks(emptyTick);

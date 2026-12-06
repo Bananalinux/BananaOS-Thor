@@ -106,8 +106,8 @@ final class Library {
     /**
      * The scanned folders' times now: different from stamped once a game was added to or taken from any folder the
      * scan read (a file or a folder made or removed changes its parent folder's time), so the launcher can look for new
-     * games cheaply, one stat per folder, and read the library again only when something changed. Covers added under
-     * media/ are not seen (those folders aren't read); they come with the next read.
+     * games cheaply, two stats per folder (it and its media/box), and read the library again only when something
+     * changed: a game, or a cover. Screenshots (media/snap, media/title) are looked for when a game is focused.
      */
     long stamp() {
         long h = 0;
@@ -132,9 +132,12 @@ final class Library {
     }
 
     private void list(Sys s, File dir, String rel, int depth, int max) {
-        // (a folder that isn't there is kept too: making it changes its time from 0)
+        // (a folder that isn't there is kept too: making it changes its time from 0; its media/box too, where the
+        // covers are looked for, so covers added later are seen)
+        File box = new File(dir, "media/box");
         dirs.add(dir);
-        stamped = stamped * 31 + dir.lastModified();
+        dirs.add(box);
+        stamped = (stamped * 31 + dir.lastModified()) * 31 + box.lastModified();
         String[] names = dir.list();
         if (names == null) return;
         Arrays.sort(names);
@@ -198,6 +201,33 @@ final class Library {
             if (f.isFile()) return f;
         }
         return null;
+    }
+
+    /**
+     * This library with the play stats read again and nothing else: the same systems and games (copied, so the one
+     * the screens show is never changed under them), each game's counters from the file. After a game, when no folder
+     * changed (stamp), instead of a whole scan of the card for three numbers.
+     */
+    Library withStats(File statsFile) {
+        Library l = new Library();
+        l.scanned = scanned;
+        l.dirs.addAll(dirs);
+        l.stamped = stamped;
+        l.loadStats(statsFile);
+        for (Sys s : systems) {
+            Sys c = new Sys();
+            c.id = s.id; c.name = s.name; c.maker = s.maker; c.folder = s.folder; c.run = s.run; c.perf = s.perf;
+            c.exts = s.exts; c.always = s.always; c.flat = s.flat;
+            for (Game g : s.games) {
+                Game n = new Game();
+                n.sys = c; n.file = g.file; n.rel = g.rel; n.title = g.title; n.cover = g.cover;
+                long[] st = l.stats.get(s.id + "/" + g.rel);
+                if (st != null) { n.plays = (int) st[0]; n.seconds = st[1]; n.last = st[2]; }
+                c.games.add(n);
+            }
+            l.systems.add(c);
+        }
+        return l;
     }
 
     /** the games played last, newest first */

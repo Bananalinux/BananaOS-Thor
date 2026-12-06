@@ -195,20 +195,22 @@ What was kept of it: the launch table format (`android/system/launch.conf`, its 
 `Library` reads the systems list and the card's roms folders (depth 2 unless a system is flat; `media`, `images`,
 `videos` and `manuals` are skipped), on a worker thread, together with the card's `settings.conf`. The storage is
 picked again (and everything read again) when a volume is mounted or removed, since the persistent launcher often
-starts before the card is mounted, and when all-files access is granted after the first start. Games copied while
-the launcher runs (over USB, with a file manager) are found when Home comes to the front again, and every 5 s while
-it shows no games: `Core.rescan` compares the times of the folders the last read listed (one stat each,
-`Library.stamp`, host-tested) and reads the library again only if one changed. `LaunchTable` finds
-the system's entry (with a variant, if `settings.conf` sets one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and
-`%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and flags) and starts it with
-`ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed
-instead. It then sends `GAME START <system> <perf>` (the system's `perf` from systems.conf, else `balanced`) to
-hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the monotonic clock, is added when
-the launcher comes back, and again for each stretch after the game is brought back with B, Home or its card). When
-the launcher comes back and the game's task is gone (closed from the Thor menu, quit from the emulator, killed),
-`Games.endCheck` sends `GAME END`, so the clock profile returns to the menu's instead of staying at the game's
-(hwd keeps it across reboots). Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if
-present, then `banana/launch.conf` on the card, with later entries winning.
+starts before the card is mounted, and when all-files access is granted after the first start. Games copied while the
+launcher runs (over USB, with a file manager) are found when Home comes to the front again, and every 5 s while it
+shows no games: `Core.rescan` compares the times of the folders the last read listed and of their `media/box` (two
+stats a folder, `Library.stamp`, host-tested) and reads the library again only if one changed (a game or a cover).
+After a game only the play stats are read again (`Core.played`, `Library.withStats`: the same games with new
+counters), unless a folder changed. `LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets
+one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and `%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and
+flags) and starts it with `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is
+still running it is resumed instead. It then sends `GAME START <system> <perf>` (the system's `perf` from
+systems.conf, else `balanced`) to hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the
+monotonic clock, is added when the launcher comes back, and again for each stretch after the game is brought back with
+B, Home or its card). When the launcher comes back and the game's task is gone (closed from the Thor menu, quit from
+the emulator, killed), `Games.endCheck` sends `GAME END`, so the clock profile returns to the menu's instead of
+staying at the game's (hwd keeps it across reboots). Unverified on device. The table is read from the APK's assets,
+then `/vendor/etc` and `/system_ext/etc` if present, then `banana/launch.conf` on the card, with later entries
+winning.
 
 A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is
 read again), the emulator not installed, or installed without a screen that takes the game. A game whose task is

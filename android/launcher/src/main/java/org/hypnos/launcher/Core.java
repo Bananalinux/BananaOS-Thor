@@ -100,8 +100,28 @@ public final class Core {
     private static volatile Properties settings = new Properties();
 
     /**
+     * A game's play was recorded: the stats read again, on the loader. The whole library only if a folder changed
+     * (or the storage moved); else the same games with their new counters (Library.withStats), so coming back from a
+     * game doesn't scan the whole card (and look for every game's cover) again.
+     */
+    static void played() {
+        final File data = Core.data, roms = Core.roms;
+        loader.execute(() -> {
+            final Library old = library;
+            if (old.scanned == null || !old.scanned.equals(roms) || old.stamp() != old.stamped) { reload(); return; }
+            final Library lib = old.withStats(new File(data, "playstats.tsv"));
+            ui.post(() -> {
+                // (a whole read published meanwhile may have read the file before this play was written: again)
+                if (library != old) { reload(); return; }
+                library = lib;
+                for (Runnable r : new ArrayList<>(listeners)) r.run();
+            });
+        });
+    }
+
+    /**
      * The launcher is in front again (or still shows no games): the games read again if any folder the library was
-     * read from changed since (games copied over USB or with a file manager), else nothing more than a stat per folder.
+     * read from changed since (games copied over USB or with a file manager), else nothing more than two stats per folder.
      * The card coming or going is watchStorage's.
      */
     static void rescan() {

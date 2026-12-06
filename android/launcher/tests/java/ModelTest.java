@@ -113,6 +113,11 @@ public final class ModelTest {
         check(l.stamp() != l.stamped, "the stamp: a game removed is seen");
         l.scan(roms);
         check(l.system("gba").games.size() == 2, "the stamp: and gone after the read");
+        File box = new File(roms, "psp/media/box");
+        write(new File(box, "Peel Quest.png"), "x");
+        check(l.stamp() != l.stamped, "the stamp: a cover added (its media/box made) is seen");
+        l.scan(roms);
+        check(l.system("psp").games.get(0).cover != null, "the stamp: and the cover joined after the read");
         Library.record(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba", 1, 0, 1800000000L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 0, 1800000001L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, 120, 1800000100L);
@@ -122,6 +127,17 @@ public final class ModelTest {
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, -5000, 1800000200L);
         stats = new String(Files.readAllBytes(new File(data, "playstats.tsv").toPath()));
         check(stats.contains("psp/Peel Quest.iso\t1\t120\t1800000001"), "negative seconds (a clock gone back) add nothing");
+        // after a game: the stats alone read again, the games kept (copied: the one on screen is never changed)
+        Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 30, 1800000300L);
+        Library.Game before = l.system("psp").games.get(0);
+        Library ws2 = l.withStats(new File(data, "playstats.tsv"));
+        Library.Game after = ws2.system("psp").games.get(0);
+        check(after != before && after.plays == 2 && after.seconds == 150 && after.last == 1800000300L && before.plays != 2,
+                "withStats: the new counters on a copy (" + after.plays + ", " + after.seconds + ")");
+        check(ws2.system("gba").games.size() == 2 && after.sys == ws2.system("psp") && after.file.equals(before.file),
+                "withStats: the same games, in their own systems");
+        check(ws2.stamp() == ws2.stamped && ws2.scanned.equals(l.scanned), "withStats: the folders' stamp carried over");
+        check(ws2.recent(5).get(0).title.equals("Peel Quest"), "withStats: the recent row follows the new play");
         // two threads recording at once (a start and the last game's play time): every play counted, no line lost
         File race = new File(data, "race.tsv");
         Thread[] ws = new Thread[4];

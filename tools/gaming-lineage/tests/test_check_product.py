@@ -131,7 +131,8 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run()
         self.assertEqual(self.errors(out), [], out)
         self.assertEqual(rc, 0)
-        self.assertIn("Launcher3QuickStep is overridden by BananaStrip", out)
+        # BananaStrip and (in banana mode) BananaLauncher both override it; the checker names the first it finds
+        self.assertRegex(out, r"Launcher3QuickStep is overridden by (BananaStrip|BananaLauncher)")
         # gamemode.mk's $(or $(BANANA_EMULATORS),core) is evaluated, so no $(error) and core = RetroArch;
         # its APK is not fetched, but banana-apk-retroarch has an enabled: guard, so that is no warning.
         self.assertNotIn("APK not fetched", out)

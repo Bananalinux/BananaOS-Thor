@@ -11,13 +11,11 @@
 ifeq ($(BANANA_LAUNCHER),banana)
 
 # BananaLauncher                     the HOME of both screens (its module overrides Launcher3/QuickStep/Trebuchet)
-# privapp-permissions-...xml         its privileged permissions, allowed by name (recent tasks, resume from recents)
-# default-permissions-...xml         runtime permissions granted at first boot (Wi-Fi scan's location, Bluetooth)
+# privapp-permissions-...xml         its privileged permissions, allowed by name (recent tasks, resume from recents, start from the background)
 # BananaLauncherFrameworksOverlay    config_secondaryHomePackage = org.bananaos.launcher, for the bottom screen
 PRODUCT_PACKAGES += \
     BananaLauncher \
     privapp-permissions-org.bananaos.launcher.xml \
-    default-permissions-org.bananaos.launcher.xml \
     BananaLauncherFrameworksOverlay
 
 # Compiled ahead of time with "speed", as LineageOS does for its own launcher (vendor/lineage

@@ -1,5 +1,4 @@
-// BananaLauncher: banana-ui as Android's HOME app (README.md). Gradle 8.13 or newer, the Android SDK (platform 35,
-// build-tools 35) and NDK r28 (sdk.dir / ndk.dir in local.properties, or ANDROID_HOME)
+// BananaLauncher (README.md): Gradle 8.13 or newer and the Android SDK (platform 35) in local.properties or ANDROID_HOME
 pluginManagement {
     repositories {
         google()

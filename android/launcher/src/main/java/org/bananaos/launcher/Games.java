@@ -1,7 +1,7 @@
 package org.bananaos.launcher;
 
-import android.app.ActivityManager;
 import android.app.ActivityOptions;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -12,132 +12,138 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.lang.reflect.Field;
-import java.util.List;
 
 /**
- * Games as other apps. The core finds a system's entry in the launch table (ui/src/android_launch.h) and hands it here
- * as "key=value" lines; this makes the Intent and starts it on the top display. The game's task stays behind the
- * launcher when the Home button brings the menu forward, and is brought back to the front by the next tap (or by picking
- * the same game again).
+ * Starting things, always on a given display (the top screen, or the TV when docked):
+ *   a game     through the launch table's entry for its system (LaunchTable), as an Intent to its emulator;
+ *   an app     through its launcher activity (Apps.Entry.start);
+ *   a task     back to the front as it was (Switcher.resume: never a fresh start while it runs).
+ * Picking a game that is still running brings its task back instead of starting it again.
  */
 final class Games {
-    private static String pkg, rom;
+    private static String pkg, rom, statKey;
     private static long started;
-    private static boolean told;	// (the launcher back over this game told to the core once: its play time)
+    private static boolean told;
 
     static boolean running() { return pkg != null; }
 
-    /** null when started, else why not (shown to the player too) */
-    static String launch(Context c, String[] spec) {
-        String system = "", action = Intent.ACTION_VIEW, data = "none", mime = null, activity = null, flags = "", romPath = "", error = null;
-        String p = null;
-        Intent i = new Intent();
-        for (String kv : spec) {
-            int eq = kv.indexOf('=');
-            if (eq < 0) continue;
-            String k = kv.substring(0, eq), v = kv.substring(eq + 1);
-            switch (k) {
-                case "error": error = v; break;
-                case "system": system = v; break;
-                case "package": p = v; break;
-                case "activity": activity = v; break;
-                case "action": action = v; break;
-                case "data": data = v; break;
-                case "mime": mime = v; break;
-                case "flags": flags = v; break;
-                case "rom": romPath = v; break;
-                default:
-                    if (k.startsWith("extra.")) i.putExtra(k.substring(6), v.replace("%ROMURI%", RomProvider.uriFor(c, romPath).toString()));
-            }
-        }
-        if (error != null) { Toast.makeText(c, error, Toast.LENGTH_LONG).show(); return error; }
-        if (p == null) return "no package";
-        // (launch.conf's package = banana:browser: the web browser is Android's own here)
-        if (p.equals("banana:browser")) {
+    static ActivityOptions on(int displayId) { return ActivityOptions.makeBasic().setLaunchDisplayId(displayId); }
+
+    /** a game: null when started, else why not (also shown as a toast) */
+    static String launch(Context c, Library.Game g, int displayId) {
+        LaunchTable t = Core.table;
+        Library.Sys sys = g.sys;
+        LaunchTable.Entry e = t.find(sys.id, Core.setting("launch." + sys.id));
+        if (e == null) return fail(c, "No emulator is set up for " + sys.name + " (launch.conf)");
+        String romPath = g.file.getPath();
+        // the same game, still running: back into it
+        if (e.pkg.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) return null;
+        if (e.page().equals("browser")) {
             try {
-                c.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onTop().toBundle());
+                c.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), on(displayId).toBundle());
                 return null;
-            } catch (Exception e) { return "no web browser: " + e.getMessage(); }
+            } catch (Exception ex) { return fail(c, "No web browser: " + ex.getMessage()); }
         }
-        // the same game again, still running behind the menu: back into it, not started over
-        if (p.equals(pkg) && romPath.equals(rom)) { backToGame(c); return null; }
-        i.setAction(action);
-        if (activity != null) i.setComponent(new ComponentName(p, activity.startsWith(".") ? p + activity : activity));
-        else i.setPackage(p);
-        Uri u = null;
+        if (!e.page().isEmpty()) return fail(c, sys.name + " is one of BananaOS's own pages, not on Android yet");
+        String core = LaunchTable.coreOf(sys.run, Core.setting("core." + sys.id), e.core);
         Uri romUri = RomProvider.uriFor(c, romPath);
-        if (data.equals("file")) u = Uri.fromFile(new File(romPath));
-        else if (data.equals("content")) u = romUri;
-        // (a URI template, its placeholders filled in by the core but %ROMURI%: scummvm:<id>, gamenative://run?appid=...)
-        else if (!data.equals("none") && !data.isEmpty()) u = Uri.parse(data.replace("%ROMURI%", romUri.toString()));
-        boolean grant = data.equals("content") || data.contains("%ROMURI%");
-        for (String kv : spec) grant |= kv.startsWith("extra.") && kv.contains("%ROMURI%");
+        Intent i = new Intent(e.action);
+        String p = LaunchTable.expand(e.pkg, romPath, core);
+        if (!e.activity.isEmpty()) {
+            String a = LaunchTable.expand(e.activity, romPath, core);
+            i.setComponent(new ComponentName(p, a.startsWith(".") ? p + a : a));
+        } else i.setPackage(p);
+        Uri u = null;
+        if (e.data.equals("file")) u = Uri.fromFile(new File(romPath));
+        else if (e.data.equals("content")) u = romUri;
+        else if (!e.data.equals("none")) u = Uri.parse(LaunchTable.expand(e.data, romPath, core).replace("%ROMURI%", romUri.toString()));
+        boolean grant = e.data.equals("content") || e.data.contains("%ROMURI%");
+        for (String[] x : e.extras) {
+            String v = LaunchTable.expand(x[1], romPath, core);
+            grant |= v.contains("%ROMURI%");
+            i.putExtra(x[0], v.replace("%ROMURI%", romUri.toString()));
+        }
         if (grant) {
-            // (the emulator reads the game through the launcher's provider: the grant on the intent, its ClipData too)
+            // (the emulator reads the game through the launcher's provider: the grant on the intent and its ClipData)
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            i.setClipData(android.content.ClipData.newRawUri("", romUri));
+            i.setClipData(ClipData.newRawUri("", romUri));
             c.grantUriPermission(p, romUri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }
-        if (u != null && mime != null) i.setDataAndType(u, mime);
+        if (u != null && !e.mime.isEmpty()) i.setDataAndType(u, e.mime);
         else if (u != null) i.setData(u);
-        else if (mime != null) i.setType(mime);
+        else if (!e.mime.isEmpty()) i.setType(e.mime);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        for (String f : flags.trim().split("\\s+")) {
-            if (f.isEmpty()) continue;
-            try {
-                Field fl = Intent.class.getField(f);
-                i.addFlags(fl.getInt(null));
-            } catch (Exception e) { Log.w(Core.TAG, "launch.conf: no Intent flag " + f); }
+        for (String f : e.flags) {
+            try { Field fl = Intent.class.getField(f); i.addFlags(fl.getInt(null)); }
+            catch (Exception ex) { Log.w(Core.TAG, "launch.conf: no Intent flag " + f); }
         }
         try {
-            c.startActivity(i, onTop().toBundle());
-        } catch (Exception e) {
-            String why = "The emulator for " + system + " (" + p + ") didn't start: " + e.getMessage();
-            Toast.makeText(c, why, Toast.LENGTH_LONG).show();
-            return why;
+            c.startActivity(i, on(displayId).toBundle());
+        } catch (Exception ex) {
+            return fail(c, "The emulator for " + sys.name + " (" + p + ") didn't start: " + ex.getMessage());
         }
         pkg = p;
         rom = romPath;
+        statKey = sys.id + "/" + g.rel;
         started = System.currentTimeMillis();
         told = false;
-        Log.i(Core.TAG, "game: " + i);
+        Log.i(Core.TAG, "game on display " + displayId + ": " + i);
+        // the play recorded on the card (the Linux image's menu reads the same file), the clock profile and lights
+        final String key = statKey;
+        new Thread(() -> {
+            Library.record(new File(Core.data, "playstats.tsv"), key, 1, 0, System.currentTimeMillis() / 1000);
+            Hwd.request("GAME START " + sys.id + " " + (sys.perf.isEmpty() ? "balanced" : sys.perf));
+        }, "banana-play").start();
         return null;
     }
 
-    private static ActivityOptions onTop() { return ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY); }
-
-    /** the running game's task to the front again (REAL_GET_TASKS lets a privileged app see it; else its launch intent) */
-    @SuppressWarnings("deprecation")
-    static void backToGame(Context c) {
-        if (pkg == null) return;
-        ActivityManager am = c.getSystemService(ActivityManager.class);
-        try {
-            List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(16);
-            for (ActivityManager.RunningTaskInfo t : tasks)
-                if (t.baseActivity != null && pkg.equals(t.baseActivity.getPackageName())) {
-                    am.moveTaskToFront(t.taskId, 0, onTop().toBundle());
-                    return;
-                }
-        } catch (SecurityException e) { Log.w(Core.TAG, "no task list: " + e.getMessage()); }
-        Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null) { pkg = null; return; }	// (gone: uninstalled)
-        // (an existing task with the package's affinity comes forward as it was, with no new intent)
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        try { c.startActivity(i, onTop().toBundle()); } catch (Exception e) { Log.w(Core.TAG, "back to the game", e); }
+    /** an installed app from the drawer or the dock */
+    static void app(Context c, Apps.Entry e, int displayId) {
+        if (resumePackage(c, e.pkg, displayId)) return;
+        if (!e.start(on(displayId).toBundle())) fail(c, e.label + " didn't start");
     }
 
-    /** the menu over whatever is in front (the Home button's tap over a game) */
+    /** a running task back to the front (the switcher) */
+    static void resume(Context c, Switcher.Task t, int displayId) {
+        if (!Switcher.resume(c, t.taskId, displayId)) fail(c, t.label + " can't be brought back");
+    }
+
+    /** the package's newest running task brought forward, if it has one */
+    private static boolean resumePackage(Context c, String p, int displayId) {
+        for (Switcher.Task t : Switcher.list(16))
+            if (t.pkg.equals(p) && t.running) return Switcher.resume(c, t.taskId, displayId);
+        return false;
+    }
+
+    /** the running game's task to the front again (the Home button's tap in the launcher) */
+    static void backToGame(Context c) {
+        if (pkg != null && !resumePackage(c, pkg, Display.DEFAULT_DISPLAY)) pkg = null;
+    }
+
+    /** the launcher over whatever is in front (the Home button's tap over a game) */
     static void toLauncher(Context c) {
         Intent i = new Intent(c, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-        try { c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()); }
+        try { c.startActivity(i, on(Display.DEFAULT_DISPLAY).toBundle()); }
         catch (Exception e) { Log.w(Core.TAG, "to the launcher", e); }
     }
 
-    /** the launcher came back to the front: the game's play time so far, once a start (the core records it) */
+    /** the launcher came back to the front: the game's play time so far, recorded once a start */
     static void launcherBack() {
-        if (pkg == null || told) return;
+        if (pkg == null || told || statKey == null) return;
         told = true;
-        Core.nativeGameBack(rom, (System.currentTimeMillis() - started) / 1000);
+        final String key = statKey;
+        final long secs = (System.currentTimeMillis() - started) / 1000;
+        new Thread(() -> {
+            Library.record(new File(Core.data, "playstats.tsv"), key, 0, secs, System.currentTimeMillis() / 1000);
+            Core.reload();
+        }, "banana-play").start();
+    }
+
+    private static String fail(Context c, String why) {
+        Log.w(Core.TAG, why);
+        Toast.makeText(c, why, Toast.LENGTH_LONG).show();
+        return why;
     }
 
     private Games() { }

@@ -1,0 +1,116 @@
+package org.bananaos.launcher;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+
+/**
+ * The launcher's model on a PC: the launch table (LaunchTable, the Java port of ui/src/android_launch.cpp, with the
+ * checks the C++ reader's launch-test had), the library (Library: systems.conf merged with the card's, the scan,
+ * covers, play stats), against fixtures and against the repository's real android/system/launch.conf and
+ * buildroot/board/thor/systems.conf.  java ... org.bananaos.launcher.ModelTest <tests dir> <repo>
+ */
+public final class ModelTest {
+    private static int failed;
+
+    private static void check(boolean ok, String what) {
+        System.out.println((ok ? "ok   " : "FAIL ") + what);
+        if (!ok) failed++;
+    }
+
+    private static void write(File f, String s) throws IOException {
+        f.getParentFile().mkdirs();
+        try (FileWriter w = new FileWriter(f)) { w.write(s); }
+    }
+
+    public static void main(String[] a) throws Exception {
+        File dir = new File(a[0]), repo = new File(a[1]);
+
+        // ---- the launch table ----
+        LaunchTable t = new LaunchTable();
+        check(t.load(new File(dir, "sample-launch.conf")) & t.load(new File(dir, "card-launch.conf")), "two layers read");
+        check(t.entries.size() == 8, "eight sections ([broken] has no package and is left out)");
+        boolean warnedPkg = false, warnedData = false;
+        for (String w : t.warnings) { warnedPkg |= w.contains("[broken] has no package"); warnedData |= w.contains("bogus"); }
+        check(warnedPkg, "a section with no package is warned about");
+        check(warnedData, "a bad data value is warned about");
+        LaunchTable.Entry gba = t.find("gba", "");
+        check(gba != null && gba.pkg.equals("com.retroarch.aarch64") && gba.action.equals("android.intent.action.MAIN"), "gba: package and action");
+        check(gba != null && gba.flags.size() == 2 && gba.flags.get(1).equals("FLAG_ACTIVITY_CLEAR_TASK"), "gba: flags split");
+        check(gba != null && gba.extras.size() == 3 && gba.extras.get(0)[0].equals("ROM"), "gba: extras in the file's order");
+        String core = LaunchTable.coreOf("/usr/libexec/banana/run-retroarch mgba %ROM%", "", "");
+        check(core.equals("mgba"), "the core from the run line");
+        check(LaunchTable.coreOf("/usr/libexec/banana/run-retroarch mgba %ROM%", "gpsp", "").equals("gpsp"), "the card's core.<id> wins");
+        check(LaunchTable.coreOf("/usr/libexec/banana/run-ppsspp %ROM%", "", "").isEmpty(), "no core for a standalone emulator");
+        String rom = "/storage/ABCD-1234/roms/gba/Game (USA).gba";
+        check(LaunchTable.expand(gba.extras.get(0)[1], rom, core).equals(rom), "%ROM% put in");
+        boolean lib = false;
+        for (String[] x : gba.extras) lib |= LaunchTable.expand(x[1], rom, core).equals("/data/data/com.retroarch.aarch64/cores/mgba_libretro_android.so");
+        check(lib, "%CORE% put in");
+        LaunchTable.Entry psp = t.find("psp", "");
+        check(psp != null && psp.pkg.equals("org.ppsspp.ppssppgold") && psp.activity.isEmpty(), "the card's [psp] replaces the ROM's whole");
+        check(psp != null && psp.data.equals("none"), "a bad data value leaves the default");
+        check(t.find("snes", "") == null, "a system with no entry: none");
+        File tmp = Files.createTempDirectory("launcher-model").toFile();
+        File pc = new File(tmp, "Game.pc"), sv = new File(tmp, "monkey.scummvm");
+        write(pc, "exe = Game.exe\nsteam = 1145360\n");
+        write(sv, "\n  monkey1  \n");
+        check(LaunchTable.expand(t.find("pc", "").data, pc.getPath(), "").equals("gamenative://run?appid=1145360&gamesource=STEAM"), "%ROMKEY:steam% from a .pc file");
+        LaunchTable.Entry st = t.find("scummvm", "standalone");
+        check(st != null && st.pkg.equals("org.scummvm.scummvm"), "a variant: [scummvm.standalone]");
+        check(t.find("scummvm", "nope") == t.find("scummvm", ""), "an unknown variant: the plain section");
+        check(LaunchTable.expand(st.data, sv.getPath(), "").equals("scummvm:monkey1"), "%ROMTEXT%: the first non-empty line, trimmed");
+        check(t.find("files", "").page().equals("files") && t.find("scummvm", "").page().isEmpty(), "banana:<page>");
+        check(t.find("ports", "") == null && t.hidden("ports") && !t.hidden("files"), "package = none: hidden, no entry");
+
+        // ---- the library on a made-up card ----
+        File roms = new File(tmp, "roms"), data = new File(tmp, "banana");
+        write(new File(roms, "gba/Monkey Puzzle League (USA).gba"), "x");
+        write(new File(roms, "gba/sub/Fruit Fighters [!].gba"), "x");
+        write(new File(roms, "gba/readme.txt"), "x");
+        write(new File(roms, "gba/media/box/Monkey Puzzle League (USA).png"), "x");
+        write(new File(roms, "psp/Peel Quest.iso"), "x");
+        write(new File(data, "systems.conf"), "[psp]\nname = PSP (card)\n[gba]\next = gba\n");
+        write(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba\t3\t600\t1700000000\t1\t9\n");
+        String sys = "[gba]\nname = Game Boy Advance\next = gba zip\n[psp]\nname = PSP\next = iso cso\nperf = performance\n"
+                + "[ports]\nname = Ports\next = sh\n[files]\nname = Files\nfolder = /usr/share/banana/apps/files\next = app\n";
+        Library l = new Library();
+        try (InputStream in = new java.io.ByteArrayInputStream(sys.getBytes())) { l.loadSystems(in, new File(data, "systems.conf"), t); }
+        check(l.systems.size() == 2 && l.systems.get(0).id.equals("gba"), "systems in order; hidden ports and the image's own apps left out");
+        check(l.system("psp").name.equals("PSP (card)") && l.system("psp").perf.equals("performance"), "the card's systems.conf changes only its keys");
+        check(l.system("gba").exts.length == 1, "the card's ext replaces the image's");
+        l.loadStats(new File(data, "playstats.tsv"));
+        l.scan(roms);
+        Library.Sys g = l.system("gba");
+        check(g.games.size() == 2, "games found by extension, one folder down too; other files left out");
+        check(g.games.get(0).title.equals("Fruit Fighters") && g.games.get(1).title.equals("Monkey Puzzle League"), "titles without tags, sorted");
+        check(g.games.get(1).cover != null && g.games.get(0).cover == null, "the box art in media/box by the file's name");
+        check(l.recent(5).size() == 1 && l.recent(5).get(0).plays == 3, "the recent games from playstats.tsv");
+        Library.record(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba", 1, 0, 1800000000L);
+        Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 0, 1800000001L);
+        Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, 120, 1800000100L);
+        String stats = new String(Files.readAllBytes(new File(data, "playstats.tsv").toPath()));
+        check(stats.contains("gba/Monkey Puzzle League (USA).gba\t4\t600\t1800000000\t1\t9"), "a play recorded; the achievements columns kept");
+        check(stats.contains("psp/Peel Quest.iso\t1\t120\t1800000001"), "a new game's line; its play time added later");
+
+        // ---- the repository's real files ----
+        LaunchTable real = new LaunchTable();
+        File lc = new File(repo, "android/system/launch.conf"), sc = new File(repo, "buildroot/board/thor/systems.conf");
+        if (real.load(lc) && sc.isFile()) {
+            for (String w : real.warnings) System.out.println("     warning: " + w);
+            check(real.warnings.isEmpty(), "android/system/launch.conf reads with no warnings");
+            Library rl = new Library();
+            try (InputStream in = new FileInputStream(sc)) { rl.loadSystems(in, null, real); }
+            StringBuilder none = new StringBuilder();
+            for (Library.Sys s : rl.systems) if (real.find(s.id, "") == null) none.append(' ').append(s.id);
+            System.out.println("     " + rl.systems.size() + " systems on Android's shelves" + (none.length() > 0 ? ", with no entry:" + none : ""));
+            check(rl.systems.size() > 40 && none.length() == 0, "every system on the shelves has an entry");
+        } else System.out.println("     (the repository's launch.conf or systems.conf not there: skipped)");
+
+        System.out.println(failed > 0 ? "ModelTest: " + failed + " FAILED" : "ModelTest: all passed");
+        System.exit(failed > 0 ? 1 : 0);
+    }
+}

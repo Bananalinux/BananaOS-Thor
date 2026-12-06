@@ -6,8 +6,8 @@
 #   boot-markers.sh --from DIR [--home PACKAGE]    print from a capture made earlier (DIR/events.log, DIR/main.log,
 #                                                  DIR/bootstat.txt; the live mode saves exactly these, in ./boot-<time>)
 #
-# PACKAGE is the HOME app (Cocoon's package name, from its module) whose first "Displayed" line marks "Cocoon on
-# screen". Without --home the first "Displayed" line of any app is printed instead.
+# PACKAGE is the HOME app (org.bananaos.launcher for BananaLauncher, rip.moth.cocoonshell for Cocoon) whose first
+# "Displayed" line marks "the launcher on screen". Without --home the first "Displayed" line of any app is printed.
 #
 # Sources (frameworks/base at lineage-24.0):
 #   events log  boot_progress_* (am/EventLogTags.logtags and EventLogTags.logtags, value = uptime ms),

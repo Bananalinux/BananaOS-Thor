@@ -1,7 +1,7 @@
 # BananaOS home/boot: boot-time switches (installed as /product/etc/init/init.banana-homeboot.rc by
 # android/homeboot/Android.bp; init reads /product/etc/init on its own).
 #
-# The top screen's navigation bar. Games and Cocoon get the whole top panel; the controller's own Home and Back keys
+# The top screen's navigation bar. Games and the launcher get the whole top panel; the controller's own Home and Back keys
 # (hardware/ayn keylayout: 102 HOME, 158 BACK) do what the bar's buttons do, and the bottom panel keeps its bar
 # (a secondary display with system decorations always gets one: DisplayPolicy, mHasNavigationBar =
 # isSystemDecorationsSupported()). The status bar is untouched: a swipe from the top edge still opens it, and the

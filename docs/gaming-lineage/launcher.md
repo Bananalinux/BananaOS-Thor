@@ -206,8 +206,9 @@ winning.
   `config_recentsComponentName` is not set: recents stay with the system.
 - Games are launched on the display they were picked on.
 - Stick lights: on focus change, `LEDS SCREEN <rrggbb>` with the focused card's average art color, at most every
-  250 ms. It follows the launcher's picture, not a game's. `LEDS FOLLOW` is ThorMenu's, since the launcher never
-  changes brightness.
+  250 ms (a quicker move is sent when the 250 ms are up, so the lights end on the focused card; one thread
+  sends them and keeps only the newest request). It follows the launcher's picture, not a game's. `LEDS FOLLOW` is
+  ThorMenu's, since the launcher never changes brightness.
 - The Home key: a tap brings the launcher back (`HomeButton`). A hold and APP_SWITCH are ThorMenu's.
 - `SUSPEND`/`RESUME` for the lights: **not done**. They are not sent by the launcher.
 

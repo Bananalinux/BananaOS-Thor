@@ -54,6 +54,24 @@ final class Hwd {
         t.start();
     }
 
+    // the stick lights: one thread for every request, and only the newest one waiting (focus moves faster than the
+    // daemon may answer: the colours in between are skipped, and no thread is made per move)
+    private static final java.util.concurrent.atomic.AtomicReference<String> lightsNext = new java.util.concurrent.atomic.AtomicReference<>();
+    private static final java.util.concurrent.ExecutorService lightsThread = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "hypnos-leds");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** a request whose newer copy replaces it while it waits (the stick lights' colour), off the main thread */
+    static void latest(String line) {
+        if (lightsNext.getAndSet(line) != null) return;	// (one is queued already: it sends this line)
+        lightsThread.execute(() -> {
+            String l = lightsNext.getAndSet(null);
+            if (l != null) request(l);
+        });
+    }
+
     /** one request on a connection of its own: the daemon's answer after "OK", or null (ERR, or no daemon) */
     static String request(String line) {
         try (LocalSocket s = new LocalSocket()) {

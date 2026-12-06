@@ -18,6 +18,7 @@ import android.view.KeyEvent;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -121,17 +122,28 @@ public class HomeActivity extends Activity {
     static TopView.Listener listener(Activity a, TopView v) {
         return new TopView.Listener() {
             private long lastLeds;
+            private Tile lights;	// (the tile the stick lights are to show, sent at most every 250 ms)
+            private final Runnable lightsLater = this::lights;
             // the hero's backdrop: the focused game's screenshot, asked for once the focus has rested
             private Tile want;
+            private File shown;	// (the game whose screenshot is up: a reload's new tile for it decodes nothing again)
             private final Runnable load = () -> {
                 final Tile t = want;
-                if (!backdrops || t == null || !(t.payload instanceof Library.Game)) { v.setBackdrop(null); return; }
+                if (!backdrops || t == null || !(t.payload instanceof Library.Game)) { shown = null; v.setBackdrop(null); return; }
+                final File game = ((Library.Game) t.payload).file;
+                if (game.equals(shown)) return;	// (the same game after a reload: no decode, no crossfade to itself)
                 float dp = a.getResources().getDisplayMetrics().density;
                 Art.backdrop((Library.Game) t.payload, v.getWidth(), (int) (TopView.BACKDROP_H * dp), b -> {
-                    if (want == t) v.setBackdrop(b);
+                    if (want == t) { shown = game; v.setBackdrop(b); }
                     else if (b != null) b.recycle();	// (the focus moved on while it was decoded)
                 });
             };
+            private void lights() {
+                Tile t = lights;
+                if (t == null || t.average == 0) return;
+                lastLeds = SystemClock.uptimeMillis();
+                Hwd.latest("LEDS SCREEN " + String.format("%06x", t.average & 0xffffff));
+            }
             @Override public void open(Tile t, int row) {
                 int display = a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
                 // the loading indicator on the card from now until the launcher is hidden (onStop) or it fails
@@ -145,12 +157,13 @@ public class HomeActivity extends Activity {
                 want = t;
                 Core.ui.removeCallbacks(load);
                 Core.ui.postDelayed(load, Tokens.BACKDROP_DELAY_MS);
-                // the stick lights in mode "screen": the focused picture's colour, at most 4 times a second
-                long now = System.currentTimeMillis();
-                if (t.average == 0 || now - lastLeds < 250) return;
-                lastLeds = now;
-                final String rgb = String.format("%06x", t.average & 0xffffff);
-                new Thread(() -> Hwd.request("LEDS SCREEN " + rgb), "hypnos-leds").start();
+                // the stick lights in mode "screen": the focused picture's colour, at most 4 times a second, and the
+                // last one always (a move within 250 ms of the one before is sent when the 250 ms are up)
+                lights = t;
+                Core.ui.removeCallbacks(lightsLater);
+                long wait = lastLeds + 250 - SystemClock.uptimeMillis();
+                if (wait > 0) Core.ui.postDelayed(lightsLater, wait);
+                else lights();
             }
         };
     }

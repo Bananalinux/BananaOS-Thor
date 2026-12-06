@@ -267,7 +267,7 @@ What the validator does (details in the header comment of each script in `tools/
 | initrc | lineage-24.0 system/core/init (builtins, service options), android_filesystem_config.h | unknown commands and options, argument counts, unknown users, groups and capabilities, duplicate services |
 | sepolicy | AOSP + LineageOS + Qualcomm sm8550 + AYN + qcs8550-common + ours, compiled whole with checkpolicy 3.7, user and userdebug | syntax, undeclared types, every neverallow, unlabelled service binaries, unwired policy directories, HypnOS properties without contexts |
 | xml, scripts, names | | XML that doesn't parse, privapp/default-permission entries, shell/Python syntax, forbidden names |
-| tests | every host test under `android/` and `tools/gaming-lineage/`, plus the validator's own self-test (a tree of known mistakes) | |
+| tests | every host test under `android/` and `tools/gaming-lineage/` (in a `tests/` or `test/` folder, named `run.sh`, `run-tests.sh`, `*-test.sh`, `*_test.sh`, `test-*.sh`, `test_*.py` or `*_test.py`), side by side, plus the validator's own self-test (a tree of known mistakes) | a test that fails; none found at all |
 
 **What only a real build or a Thor can find:**
 

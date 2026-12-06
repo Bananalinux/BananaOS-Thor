@@ -125,9 +125,10 @@ run_one_test() {   # run_one_test TEST LOG: run TEST from the repository root; "
 tests_check() {
     local rc=0 t list i=0 st secs n=$jobs
     list=$(list_files android tools/gaming-lineage |
-        grep -E '(^|/)tests?/(run\.sh|[^/]*-test\.sh|test-[^/]*\.sh|test_[^/]*\.py|[^/]*_test\.py)$' |
+        grep -E '(^|/)tests?/(run\.sh|run-tests\.sh|[^/]*[-_]test\.sh|test-[^/]*\.sh|test_[^/]*\.py|[^/]*_test\.py)$' |
         grep -v '^tools/gaming-lineage/validate/tests/fixtures/' | sort)
-    [ -n "$list" ] || { echo "no host tests found"; return 0; }
+    # none at all means the search broke (the repository has many): fail rather than pass with nothing run
+    [ -n "$list" ] || { echo "no host tests found"; return 1; }
     if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
         n=1
     fi

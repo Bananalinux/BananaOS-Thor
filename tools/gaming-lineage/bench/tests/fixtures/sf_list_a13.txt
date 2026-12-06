@@ -1,0 +1,4 @@
+Display 4630946441858561667 HWC layers:
+com.android.launcher3/com.android.launcher3.uioverlays.QuickstepLauncher#120
+SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302
+StatusBar#88

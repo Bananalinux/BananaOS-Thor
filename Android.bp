@@ -1,0 +1,165 @@
+//
+// BananaOS in a LineageOS tree (this repository is synced at vendor/banana, android/manifest/banana.xml).
+//
+// Only what android/launcher/Android.bp (BananaLauncher, the ROM's own launcher) needs from outside its directory.
+// Soong takes a module's files from its own directory down only, and the launcher is built from the menu's core in
+// ui/ and from files the Buildroot image also uses (the themes, the Thor's systems list, the launch table). Each
+// filegroup's "path" is the prefix taken off its files' names, which decides where they land among the APK's assets
+// (android/launcher/src/main/java/org/bananaos/launcher/Core.java, ASSET_ROOTS, maps them to the menu's folders).
+// Owner: the launcher (docs/gaming-lineage/launcher.md). Nothing here is installed by itself.
+//
+
+// The menu's core: the sources ui/Makefile builds into banana-ui, with the Android backends (android_*.cpp) in place
+// of kms.cpp, kms_sdl.cpp and input.cpp. Same list as android/launcher/native/CMakeLists.txt (the Gradle build).
+// main.cpp is apart: it is built with main renamed (banana_main), which Soong can't do for one file of a list.
+filegroup {
+    name: "banana_ui_core_srcs",
+    srcs: [
+        "ui/src/recorder.cpp",
+        "ui/src/lang.cpp",
+        "ui/src/soft.cpp",
+        "ui/src/panelfit.cpp",
+        "ui/src/colors.cpp",
+        "ui/src/library.cpp",
+        "ui/src/sound.cpp",
+        "ui/src/splash.cpp",
+        "ui/src/arrival.cpp",
+        "ui/src/settings.cpp",
+        "ui/src/speaker_eq.cpp",
+        "ui/src/settings_pal.cpp",
+        "ui/src/settings_defaults.cpp",
+        "ui/src/wifi.cpp",
+        "ui/src/bluetooth.cpp",
+        "ui/src/zip.cpp",
+        "ui/src/zipdir.cpp",
+        "ui/src/carts.cpp",
+        "ui/src/cart3d.cpp",
+        "ui/src/theme.cpp",
+        "ui/src/pokemon.cpp",
+        "ui/src/pokemap.cpp",
+        "ui/src/gamecomp.cpp",
+        "ui/src/vkbd.cpp",
+        "ui/src/json.cpp",
+        "ui/src/expr.cpp",
+        "ui/src/layout.cpp",
+        "ui/src/fileops.cpp",
+        "ui/src/settings_files.cpp",
+        "ui/src/complink.cpp",
+        "ui/src/bcomp.c",
+        "ui/rnds/RndsRaster.cpp",
+        "ui/rnds/RndsUI.cpp",
+        "ui/src/settings_gamepanel.cpp",
+        "ui/src/settings_quick.cpp",
+        "ui/src/settings_pc.cpp",
+        "ui/src/settings_v3.cpp",
+        "ui/src/bovl.c",
+        "ui/src/nds/overlay.cpp",
+        "ui/src/nds/pages.cpp",
+        "ui/src/nds/model.cpp",
+        "ui/src/nds/nitro.cpp",
+        "ui/src/nds/rom.cpp",
+        "ui/src/nds/townmap.cpp",
+        "ui/src/nds/guide.cpp",
+        "ui/src/nds/ram.cpp",
+        "ui/src/nds/logic.cpp",
+        "ui/src/nds/session.cpp",
+        "ui/src/nds/romfile.cpp",
+        "ui/src/gba/gen3live.cpp",
+        "ui/src/gba/host.cpp",
+        "ui/src/gba/panel.cpp",
+        "ui/src/gba/gen3rom.cpp",
+        "ui/src/gba/hacks.cpp",
+        "ui/src/gba/gen3map.cpp",
+        "ui/src/gba/expansion.cpp",
+        "ui/src/settings_bshare.cpp",
+        "ui/src/ra_browse.cpp",
+        // the theme video element: without BANANA_VIDEO (no FFmpeg in the ROM), the stub that draws nothing
+        "ui/src/video.cpp",
+        "ui/src/settings_servers.cpp",
+        "ui/src/nas.cpp",
+        "ui/src/sysfolders.cpp",
+        "ui/src/fetch/names.cpp",
+        "ui/src/fetch/jobfile.cpp",
+        "ui/src/fetch/servers.cpp",
+        "ui/src/android_display.cpp",
+        "ui/src/android_input.cpp",
+        "ui/src/android_jni.cpp",
+        "ui/src/android_launch.cpp",
+        "ui/src/android_platform.cpp",
+        "ui/src/android_tools.cpp",
+    ],
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+filegroup {
+    name: "banana_ui_main_src",
+    srcs: ["ui/src/main.cpp"],
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+// the core's headers (its sources include each other by paths relative to ui/src, and ../third_party, ../rnds)
+cc_library_headers {
+    name: "banana_ui_headers",
+    export_include_dirs: ["ui/src"],
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+// ---- the menu's files, as the APK's assets (Core.java's ASSET_ROOTS says where each top folder goes) --------------
+
+// ui/assets/{rnds,splash,banana,lang,speaker-eq}/...  ->  assets rnds/..., splash/..., ...  ->  share/banana/<same>
+filegroup {
+    name: "banana_launcher_assets_ui",
+    srcs: [
+        "ui/assets/rnds/**/*",
+        "ui/assets/splash/**/*",
+        "ui/assets/banana/**/*",
+        "ui/assets/lang/**/*",
+        "ui/assets/speaker-eq/**/*",
+    ],
+    path: "ui/assets",
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+// system/rootfs/usr/share/banana/themes/...  ->  assets themes/...  ->  share/banana/themes
+filegroup {
+    name: "banana_launcher_assets_themes",
+    srcs: ["system/rootfs/usr/share/banana/themes/**/*"],
+    path: "system/rootfs/usr/share/banana",
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+// the defaults of /etc/banana that the menu reads  ->  assets etc/banana/...  ->  etc/banana
+filegroup {
+    name: "banana_launcher_assets_etc",
+    srcs: [
+        "system/rootfs/etc/banana/settings.conf",
+        "system/rootfs/etc/banana/bananad.conf",
+        "system/rootfs/etc/banana/credits.txt",
+        "system/rootfs/etc/banana/stage",
+        "system/rootfs/etc/banana/README.txt",
+    ],
+    path: "system/rootfs",
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+// the AYN Thor's systems and how each starts on Android  ->  assets systems.conf, launch.conf  ->  etc/banana
+filegroup {
+    name: "banana_launcher_assets_systems",
+    srcs: ["buildroot/board/thor/systems.conf"],
+    path: "buildroot/board/thor",
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+filegroup {
+    name: "banana_launcher_assets_launch",
+    srcs: ["android/system/launch.conf"],
+    path: "android/system",
+    visibility: ["//vendor/banana/android/launcher"],
+}
+
+// the version shown in Settings > About  ->  asset version  ->  etc/banana/version
+filegroup {
+    name: "banana_version_file",
+    srcs: ["VERSION"],
+    visibility: ["//vendor/banana/android/launcher"],
+}

@@ -122,6 +122,36 @@ not fetched.
 - Fragments test the edition with `ifeq ($(BANANA_EDITION),full)`: unset means lite, and nothing sets a default
   outside strip.mk.
 
+## build-rom.sh: empty folder to a signed, flashable build
+
+`tools/gaming-lineage/build-rom.sh` runs these steps in order: preflight, repo init lineage-24.0 --git-lfs, local
+manifests (banana.xml; banana-gapps.xml for `--edition full`), sync with 3 tries, links, the LFS pointer check, the
+APK fetch scripts, the release keys, `breakfast banana_thor` + `m bacon`, collecting the zip, boot, dtbo, vbmeta,
+vendor_boot and recovery images with SHA256SUMS into `--dist`, and printing the flashing steps.
+
+- Re-runs resume: each finished step leaves a stamp in `TOP/.banana-build` keyed by its inputs, and a re-run skips
+  that step; `--force` runs every step again.
+- By default vendor/banana is a symlink to this checkout, and the manifest's vendor/banana project is filtered out
+  (`--banana-from github` keeps it).
+- Keys follow the wiki's recommended path: the lineage-priv template copied to vendor/lineage-priv/keys, then
+  `./keys.sh`. Upstream's `-include vendor/lineage-priv/keys/keys.mk` picks them up. They are backed up to `--keys`,
+  restored from there, and a mismatch stops the build.
+- keys.sh is non-interactive: make_key.sh deletes the password prompt with sed (read in LineageOS/scripts main,
+  not run).
+- `--dry-run` prints every command and writes nothing.
+- `tools/gaming-lineage/tests/test-build-rom.sh`: 84 checks, all pass. They cover the dry-run output for 5 option
+  sets, 15 bad-option cases (exit 2), `--help`, and stamp skip, `--force` and a changed key.
+- After the merge, check_product evaluates `$(or)`/`$(and)` and knows external/exfatprogs (fsck.exfat,
+  mkfs.exfat). 24/24 tests pass.
+
+Unverified for build-rom.sh:
+- no sync, build, signing or flash was run;
+- the image names in `$OUT` for odin2thor (vendor_boot.img and recovery.img are assumed from the wiki's boot-stack
+  list);
+- whether the recovery accepts the owner-signed zip on a first install;
+- whether flashing vbmeta needs `--disable-verity`/`--disable-verification` (the steps flash it as built);
+- whether the 300 GB disk check is enough with ccache.
+
 ## Unverified
 
 - No `lunch`/Kati/Soong run. The checker is a model: it doesn't evaluate `$(shell)`, Android.mk "required",

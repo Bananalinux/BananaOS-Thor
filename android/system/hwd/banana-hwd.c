@@ -1,7 +1,8 @@
 /*
  * banana-hwd: BananaOS's hardware daemon for the AYN Thor on Android. One line-based Unix socket for the launcher
  * (PROTOCOL.md): the fan, the stick lights, the clock profiles, both panels' backlights, statistics, and the Home
- * (AYN) button, which it reads from its input device and reports to subscribed clients as events.
+ * (AYN) button, which it reads from its input device and reports to subscribed clients as events; and the stock
+ * Thor's own settings LineageOS leaves out (parity.c: the pad, touch off, bypass charging).
  *
  *   banana-hwd [-c <hwd.conf>] [-s <socket path>]
  *
@@ -10,6 +11,8 @@
  * BANANA_SYS, BANANA_PROC, BANANA_DEV, BANANA_HWD_STATE.
  */
 #include "hw.h"
+#include "parity.h"
+#include "gameprof_hwd.h"   /* android/gaming/profiles: the per-game profiles (PROFILE) */
 
 #include <ctype.h>
 #include <dirent.h>
@@ -51,6 +54,7 @@ struct input {
 };
 
 static struct hwd H;
+static struct parity P;
 static struct client clients[MAX_CLIENTS];
 static struct input inputs[MAX_INPUTS];
 static int listen_fd = -1, inotify_fd = -1;
@@ -266,7 +270,7 @@ static int eq(const char *a, const char *b)
 
 static void save(void)
 {
-    if (hwd_state_save(&H))
+    if (gameprof_hwd_state_save(&H))   /* the owner's settings, never a game profile's */
         logf_("could not keep the settings in %s: %s", H.cfg.state_file, strerror(errno));
 }
 
@@ -285,23 +289,35 @@ static void result(struct client *c, int r, const char *what)
 
 static void command(struct client *c, char *line)
 {
-    char *argv[8], *save_p = NULL, out[OUT_MAX];
+    char *argv[16], *save_p = NULL, out[OUT_MAX], raw[LINE_MAX_LEN];
     int argc = 0;
-    for (char *t = strtok_r(line, " \t", &save_p); t && argc < 8; t = strtok_r(NULL, " \t", &save_p))
+    snprintf(raw, sizeof raw, "%s", line);
+    for (char *t = strtok_r(line, " \t", &save_p); t && argc < 15; t = strtok_r(NULL, " \t", &save_p))
         argv[argc++] = t;
     if (!argc)
         return;
-    for (int i = argc; i < 8; i++)
+    for (int i = argc; i < 16; i++)
         argv[i] = NULL;
     const char *cmd = argv[0], *a1 = argv[1], *a2 = argv[2];
 
-    if (eq(cmd, "PING")) {
+    if (parity_command(&P, &H, argc, argv, raw, out, sizeof out)) {   /* PAD, TOUCH, BYPASS */
+        reply(c, "%s", out);
+    } else if (eq(cmd, "PROFILE")) {
+        /* per-game profiles (android/gaming/profiles, docs/gaming-lineage/gaming.md) */
+        int r = gameprof_hwd_command(argc, argv, out, sizeof out, now_ms());
+        if (r == 0)
+            reply(c, out[0] ? "OK %s" : "OK", out);
+        else
+            reply(c, r == -3 ? "ERR failed profile" : "ERR badarg profile");
+    } else if (eq(cmd, "PING")) {
         reply(c, "OK pong " HWD_VERSION);
     } else if (eq(cmd, "VERSION")) {
         reply(c, "OK " HWD_VERSION);
     } else if (eq(cmd, "CAPS")) {
+        char more[256];
         hwd_caps(&H, out, sizeof out);
-        reply(c, "OK %s home", out);
+        parity_caps(&P, &H, more, sizeof more);
+        reply(c, "OK %s home %s", out, more);
     } else if (eq(cmd, "STATS")) {
         hwd_stats(&H, out, sizeof out);
         reply(c, "OK %s", out);
@@ -321,6 +337,8 @@ static void command(struct client *c, char *line)
             char *end;
             long v = strtol(a2, &end, 10);
             result(c, *end ? -1 : hwd_fan_manual(&H, (int)v), "fan set");
+        } else if (eq(a1, "CURVE") && a2) {
+            result(c, hwd_fan_curve(&H, a2), "fan curve");
         } else if (eq(a1, "TRIPS")) {
             hwd_fan_trips(&H, out, sizeof out);
             reply(c, "OK %s", out);
@@ -342,6 +360,10 @@ static void command(struct client *c, char *line)
             result(c, hwd_leds_effect(&H, a2), "leds effect");
         else if (eq(a1, "SYSTEM"))
             result(c, hwd_leds_system(&H, a2), "leds system");
+        else if (eq(a1, "SCREEN"))
+            result(c, hwd_leds_screen(&H, a2), "leds screen");
+        else if (eq(a1, "FOLLOW"))
+            result(c, hwd_leds_follow(&H, a2), "leds follow");
         else
             reply(c, "ERR badarg leds");
     } else if (eq(cmd, "PERF")) {
@@ -499,7 +521,7 @@ int main(int argc, char **argv)
     const char *conf = getenv("BANANA_HWD_CONF"), *sock = getenv("BANANA_HWD_SOCKET");
     char dir[HWD_PATH];
     int opt;
-    long long next_fan = 0, next_breathe = 0, next_battery = 0;
+    long long next_fan = 0, next_breathe = 0, next_battery = 0, last_pad_tick = 0;
 
     if (!conf || !*conf)
         conf = "/system_ext/etc/banana/hwd.conf";
@@ -520,6 +542,7 @@ int main(int argc, char **argv)
     hwd_probe(&H);
     hwd_state_defaults(&H.st);
     hwd_state_load(&H);
+    parity_init(&P, &H, conf);
     parse_home_keys();
     {
         char caps[256];
@@ -528,6 +551,8 @@ int main(int argc, char **argv)
               H.nrings, H.npolicies, H.gpu[0] ? H.gpu : "-");
     }
     hwd_apply_all(&H);
+    parity_apply(&P, &H);
+    gameprof_hwd_init(&H, broadcast);
 
     listen_fd = socket_from_init();
     if (listen_fd < 0) {
@@ -559,8 +584,8 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
 
     while (!quit) {
-        struct pollfd pf[2 + MAX_CLIENTS + MAX_INPUTS];
-        int kind[2 + MAX_CLIENTS + MAX_INPUTS], idx[2 + MAX_CLIENTS + MAX_INPUTS], n = 0;
+        struct pollfd pf[3 + MAX_CLIENTS + MAX_INPUTS];
+        int kind[3 + MAX_CLIENTS + MAX_INPUTS], idx[3 + MAX_CLIENTS + MAX_INPUTS], n = 0;
         long long t = now_ms(), deadline = t + 60000;
         int timeout;
 
@@ -593,6 +618,22 @@ int main(int argc, char **argv)
             } else if (home_since + H.cfg.home_hold_ms < deadline)
                 deadline = home_since + H.cfg.home_hold_ms;
         }
+        {   /* the stock-parity timers (bypass floor, a remap waiting for its pad), and the remap layer's 10 ms */
+            long long pt = t + parity_tick(&P, &H, t);
+            if (pt < deadline)
+                deadline = pt;
+            if (pad_remap_tick(&P, t, last_pad_tick ? (int)(t - last_pad_tick) : 0) && t + 10 < deadline)
+                deadline = t + 10;
+            last_pad_tick = t;
+        }
+        {
+            /* per-game profiles: the owner's settings back after a game, the fallback poller if enabled */
+            long long d = gameprof_hwd_deadline();
+            if (d >= 0 && t >= d)
+                d = gameprof_hwd_tick(t);
+            if (d >= 0 && d < deadline)
+                deadline = d;
+        }
         timeout = deadline > t ? (int)(deadline - t) : 0;
 
         pf[n] = (struct pollfd){.fd = listen_fd, .events = POLLIN};
@@ -607,6 +648,10 @@ int main(int argc, char **argv)
                 kind[n] = 2;
                 idx[n++] = i;
             }
+        if (P.pad_fd >= 0) {
+            pf[n] = (struct pollfd){.fd = P.pad_fd, .events = POLLIN};
+            kind[n++] = 4;
+        }
         for (int i = 0; i < MAX_INPUTS; i++)
             if (inputs[i].fd >= 0) {
                 pf[n] = (struct pollfd){.fd = inputs[i].fd, .events = POLLIN};
@@ -639,10 +684,15 @@ int main(int argc, char **argv)
             case 3:
                 input_read(&inputs[idx[i]]);
                 break;
+            case 4:
+                pad_remap_read(&P, now_ms());
+                break;
             }
         }
     }
     logf_("stopping");
+    parity_stop(&P);   /* touch given back, the pad's grab let go */
+    gameprof_hwd_restore_now();
     save();
     return 0;
 }

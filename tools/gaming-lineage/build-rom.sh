@@ -1,0 +1,502 @@
+#!/usr/bin/env bash
+# build-rom.sh: from an empty folder to a flashable, owner-signed BananaOS gaming LineageOS for the AYN Thor.
+#
+#   tools/gaming-lineage/build-rom.sh [options]          run from this repository's checkout, on the build PC
+#
+# What it does, in order (each step is skipped when it is already done; re-run after any failure to resume):
+#   preflight   Linux x86_64, free disk, RAM, the host tools (git, git-lfs, repo, python3, openssl, ...)
+#   init        repo init LineageOS lineage-24.0 with Git LFS, in --dir
+#   manifests   .repo/local_manifests/banana.xml (+ banana-gapps.xml for --edition full); by default vendor/banana
+#               is THIS checkout (a symlink), not a second copy from GitHub (--banana-from github for that)
+#   sync        repo sync, retried
+#   lfs         the Thor's firmware images (Git LFS) are real files, not 130-byte pointers; pulled if they are
+#   fetch       the APKs the image takes from outside git: emulators (android/system/emulators/fetch.sh) and,
+#               for --launcher cocoon, Cocoon (android/cocoon/fetch.sh, --cocoon-apk passed through)
+#   keys        the owner's release keys in vendor/lineage-priv/keys (LineageOS's lineage-priv template and its
+#               keys.sh, "Signing Builds" on the LineageOS wiki); generated once, backed up to --keys
+#   build       breakfast banana_thor + m bacon, with the BANANA_* switches from the options
+#   collect     the signed OTA zip and the boot, dtbo, vbmeta, vendor_boot and recovery images the install needs,
+#               with SHA256SUMS, into --dist
+#   flash       prints the flashing steps (nothing is flashed by this script)
+#
+# Options:
+#   --dir DIR               the LineageOS tree (default ~/android/banana-thor; ~300 GB)
+#   --dist DIR              where the finished files go (default DIR/banana-dist)
+#   --keys DIR              backup/source of the owner's signing keys (default ~/.banana-thor-keys). Keep it private
+#                           and backed up: losing it means the next build can't update this one without a wipe.
+#   --edition lite|full     lite (default, no Google) or full (Google apps, MindTheGapps)
+#   --launcher banana|cocoon  BananaOS's launcher (default) or Cocoon (needs its APK: see --cocoon-apk)
+#   --cocoon-apk FILE       use this Cocoon APK instead of downloading the pinned release (needs --launcher cocoon)
+#   --emulators core|all|none  which emulator APKs go in the image (default core = RetroArch)
+#   --aurora-store          add Aurora Store (sensible with --edition lite)
+#   --strip-aggressive      also remove the telephony stack, print spooler, ... (BANANA_STRIP_AGGRESSIVE)
+#   --strip-extras          also remove calculator, clock, gallery, image editor (BANANA_STRIP_EXTRAS)
+#   --ota-uri URL           keep LineageOS's Updater, pointed at your own OTA feed (https only)
+#   --set NAME=VALUE        any other BANANA_* switch (repeatable), e.g. --set BANANA_PERF_MGLRU=true
+#   --variant userdebug|user  build variant (default userdebug, LineageOS's)
+#   --jobs N                parallel jobs (default: number of CPUs)
+#   --banana-from local|github  vendor/banana from this checkout (default) or from the manifest's GitHub repository
+#   --force                 ignore the "already done" stamps and run every step again
+#   --dry-run               print every command instead of running it; preflight problems are reported, not fatal
+#   -h, --help              this text
+#
+# Exit status: 0 done, 1 a step failed (re-run to resume), 2 bad options.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+BRANCH=lineage-24.0
+MANIFEST_URL=https://github.com/LineageOS/android.git
+PRODUCT=banana_thor
+DEVICE=odin2thor
+
+TOP="$HOME/android/banana-thor"
+DIST=""
+KEYS="$HOME/.banana-thor-keys"
+EDITION=lite
+LAUNCHER=banana
+COCOON_APK=""
+EMULATORS=core
+AURORA=false
+STRIP_AGGRESSIVE=false
+STRIP_EXTRAS=false
+OTA_URI=""
+VARIANT=userdebug
+JOBS=$(nproc 2>/dev/null || echo 8)
+BANANA_FROM=local
+FORCE=false
+DRY=false
+declare -a EXTRA_SETS=()
+
+die_usage() { echo "build-rom.sh: $*" >&2; echo "build-rom.sh: see --help" >&2; exit 2; }
+need_arg() { [ $# -ge 2 ] && [ -n "$2" ] || die_usage "$1 needs a value"; }
+one_of() { local v=$1; shift; local x; for x in "$@"; do [ "$v" = "$x" ] && return 0; done; return 1; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dir) need_arg "$@"; TOP=$2; shift 2 ;;
+        --dist) need_arg "$@"; DIST=$2; shift 2 ;;
+        --keys) need_arg "$@"; KEYS=$2; shift 2 ;;
+        --edition) need_arg "$@"; one_of "$2" lite full || die_usage "--edition must be lite or full"; EDITION=$2; shift 2 ;;
+        --launcher) need_arg "$@"; one_of "$2" banana cocoon || die_usage "--launcher must be banana or cocoon"; LAUNCHER=$2; shift 2 ;;
+        --cocoon-apk) need_arg "$@"; COCOON_APK=$2; shift 2 ;;
+        --emulators) need_arg "$@"; one_of "$2" core all none || die_usage "--emulators must be core, all or none"; EMULATORS=$2; shift 2 ;;
+        --aurora-store) AURORA=true; shift ;;
+        --strip-aggressive) STRIP_AGGRESSIVE=true; shift ;;
+        --strip-extras) STRIP_EXTRAS=true; shift ;;
+        --ota-uri) need_arg "$@"; case "$2" in https://*) ;; *) die_usage "--ota-uri must start with https://" ;; esac; OTA_URI=$2; shift 2 ;;
+        --set) need_arg "$@"
+               [[ "$2" =~ ^BANANA_[A-Z0-9_]+=.*$ ]] || die_usage "--set takes BANANA_NAME=VALUE, not \"$2\""
+               EXTRA_SETS+=("$2"); shift 2 ;;
+        --variant) need_arg "$@"; one_of "$2" userdebug user || die_usage "--variant must be userdebug or user"; VARIANT=$2; shift 2 ;;
+        --jobs) need_arg "$@"; [[ "$2" =~ ^[1-9][0-9]*$ ]] || die_usage "--jobs must be a positive number"; JOBS=$2; shift 2 ;;
+        --banana-from) need_arg "$@"; one_of "$2" local github || die_usage "--banana-from must be local or github"; BANANA_FROM=$2; shift 2 ;;
+        --force) FORCE=true; shift ;;
+        --dry-run) DRY=true; shift ;;
+        -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die_usage "unknown option $1" ;;
+    esac
+done
+if [ -n "$COCOON_APK" ] && [ "$LAUNCHER" != cocoon ]; then
+    die_usage "--cocoon-apk only makes sense with --launcher cocoon"
+fi
+if [ -n "$COCOON_APK" ] && ! $DRY && [ ! -f "$COCOON_APK" ]; then
+    die_usage "--cocoon-apk $COCOON_APK: no such file"
+fi
+case "$TOP" in /*) ;; *) TOP="$PWD/$TOP" ;; esac
+[ -n "$DIST" ] || DIST="$TOP/banana-dist"
+case "$COCOON_APK" in ""|/*) ;; *) COCOON_APK="$PWD/$COCOON_APK" ;; esac
+STAMPS="$TOP/.banana-build"
+OUT_DIR="$TOP/out/target/product/$DEVICE"
+
+# The BANANA_* switches, in the form the product reads them (android/product/lineage_banana_thor.mk lists them).
+SWITCHES=(
+    "BANANA_EDITION=$EDITION"
+    "BANANA_LAUNCHER=$LAUNCHER"
+    "BANANA_EMULATORS=$EMULATORS"
+)
+$AURORA && SWITCHES+=("BANANA_AURORA_STORE=true")
+$STRIP_AGGRESSIVE && SWITCHES+=("BANANA_STRIP_AGGRESSIVE=true")
+$STRIP_EXTRAS && SWITCHES+=("BANANA_STRIP_EXTRAS=true")
+[ -n "$OTA_URI" ] && SWITCHES+=("BANANA_OTA_URI=$OTA_URI")
+[ ${#EXTRA_SETS[@]} -gt 0 ] && SWITCHES+=("${EXTRA_SETS[@]}")
+CONFIG="variant=$VARIANT ${SWITCHES[*]}"
+
+# --- helpers ------------------------------------------------------------------------------------------------------
+
+say() { printf '\n== %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+fail() { printf '\nbuild-rom.sh: %s\n' "$*" >&2; exit 1; }
+
+# run CMD...: print it, and run it unless --dry-run.
+run() {
+    printf '+ %s\n' "$(printf '%q ' "$@" | sed 's/ $//')"
+    $DRY || "$@"
+}
+# run_script DIR SCRIPT: a shell script run with bash in DIR (printed verbatim).
+run_script() {
+    local dir=$1 script=$2
+    printf '+ (cd %q && bash -euo pipefail -c ...)\n' "$dir"
+    printf '%s\n' "$script" | sed 's/^/|   /'
+    $DRY || (cd "$dir" && bash -euo pipefail -c "$script")
+}
+stamp_ok() {   # stamp_ok STEP KEY: the step finished before with the same key
+    $FORCE && return 1
+    [ -f "$STAMPS/$1" ] && [ "$(cat "$STAMPS/$1")" = "$2" ]
+}
+stamp_set() {
+    $DRY && { printf '+ (stamp %s)\n' "$1"; return 0; }
+    mkdir -p "$STAMPS"
+    printf '%s' "$2" > "$STAMPS/$1"
+}
+sha() { sha256sum | cut -c1-16; }
+
+# --- preflight ----------------------------------------------------------------------------------------------------
+
+PROBLEMS=0
+problem() {
+    PROBLEMS=$((PROBLEMS + 1))
+    if $DRY; then note "WOULD STOP: $*"; else printf '   PROBLEM: %s\n' "$*" >&2; fi
+}
+
+preflight() {
+    say "preflight"
+    [ "$(uname -s)" = Linux ] || problem "LineageOS builds on Linux only (this is $(uname -s))"
+    [ "$(uname -m)" = x86_64 ] || problem "LineageOS's prebuilt toolchains are x86_64 only (this is $(uname -m))"
+    if [ -r /etc/os-release ]; then note "OS: $(. /etc/os-release; echo "${PRETTY_NAME:-unknown}") (Ubuntu 22.04/24.04 LTS is what LineageOS documents)"; fi
+
+    # Disk: a lineage-24.0 checkout plus one build of this product is ~300 GB.
+    local probe=$TOP need_gb=300
+    while [ ! -d "$probe" ]; do probe=$(dirname "$probe"); done
+    [ -d "$TOP/.repo" ] && need_gb=150   # already synced: the build and the output still need room
+    local free_gb
+    free_gb=$(df -Pk "$probe" | awk 'NR==2 {print int($4/1024/1024)}')
+    note "free disk at $probe: ${free_gb} GB (need ${need_gb} GB)"
+    [ "$free_gb" -ge "$need_gb" ] || problem "not enough disk: ${free_gb} GB free at $probe, ${need_gb} GB needed"
+
+    # RAM: 32 GB is LineageOS's recommendation; below 16 GB Soong/metalava runs out of memory.
+    local mem_gb swap_gb
+    mem_gb=$(awk '/MemTotal/ {print int($2/1024/1024 + 0.5)}' /proc/meminfo 2>/dev/null || echo 0)
+    swap_gb=$(awk '/SwapTotal/ {print int($2/1024/1024 + 0.5)}' /proc/meminfo 2>/dev/null || echo 0)
+    note "RAM: ${mem_gb} GB, swap: ${swap_gb} GB"
+    if [ "$mem_gb" -lt 16 ]; then
+        problem "${mem_gb} GB of RAM: the build needs at least 16 GB (32 GB recommended)"
+    elif [ "$mem_gb" -lt 30 ]; then
+        note "warning: under 32 GB of RAM; add swap (${swap_gb} GB now) and expect a slower build, or use --jobs 4"
+    fi
+
+    # Host tools (LineageOS's build guide: bc bison build-essential ccache curl flex g++-multilib gcc-multilib git
+    # git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool lz4 libsdl1.2-dev
+    # libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev).
+    local missing=() t
+    for t in git python3 curl openssl bc bison flex gperf lz4 lzop rsync xsltproc zip unzip make gcc; do
+        command -v "$t" >/dev/null 2>&1 || missing+=("$t")
+    done
+    [ ${#missing[@]} -eq 0 ] || problem "missing tools: ${missing[*]} (Ubuntu: sudo apt install bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool lz4 libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev)"
+    if ! git lfs version >/dev/null 2>&1; then
+        problem "git-lfs is missing: the Thor's firmware images are Git LFS files (sudo apt install git-lfs; git lfs install)"
+    fi
+    if ! command -v repo >/dev/null 2>&1; then
+        problem "repo is missing: mkdir -p ~/bin && curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo && chmod a+x ~/bin/repo, then add ~/bin to PATH"
+    fi
+    # Java: the tree brings its own JDK (prebuilts/jdk); a host one is not needed and is only reported.
+    if command -v java >/dev/null 2>&1; then
+        note "host java: $(java -version 2>&1 | grep -m1 -i version) (not used: the build uses prebuilts/jdk)"
+    else
+        note "host java: none (fine: the build uses the tree's prebuilts/jdk)"
+    fi
+    for t in adb fastboot; do
+        command -v "$t" >/dev/null 2>&1 || note "note: $t not found; it is only needed to flash (sudo apt install adb fastboot, or the tree's out/host/linux-x86/bin after the build)"
+    done
+    if ! git config --global user.email >/dev/null 2>&1; then
+        problem "git has no identity, which repo needs: git config --global user.name \"Your Name\"; git config --global user.email you@example.com"
+    fi
+    [ -f "$REPO/android/manifest/banana.xml" ] || problem "run this script from a BananaOS checkout (no android/manifest/banana.xml under $REPO)"
+    if [ "$PROBLEMS" -gt 0 ] && ! $DRY; then
+        fail "preflight found $PROBLEMS problem(s) above; fix them and run again"
+    fi
+    note "configuration: $CONFIG"
+}
+
+# --- init, manifests, sync ----------------------------------------------------------------------------------------
+
+step_init() {
+    say "init: LineageOS $BRANCH in $TOP"
+    local key="$MANIFEST_URL $BRANCH lfs"
+    if [ -d "$TOP/.repo/manifests" ] && stamp_ok init "$key"; then note "done before; skipped"; return; fi
+    run mkdir -p "$TOP"
+    run_script "$TOP" "repo init -u $MANIFEST_URL -b $BRANCH --git-lfs --no-clone-bundle"
+    stamp_set init "$key"
+}
+
+step_manifests() {
+    say "manifests: .repo/local_manifests"
+    local lm="$TOP/.repo/local_manifests"
+    run mkdir -p "$lm"
+    if [ "$BANANA_FROM" = local ]; then
+        # The same manifest without its vendor/banana project: vendor/banana is this checkout (step links).
+        note "vendor/banana = this checkout ($REPO), linked after the sync"
+        run_script "$TOP" "python3 -I - '$REPO/android/manifest/banana.xml' '$lm/banana.xml' <<'PY'
+import sys, xml.etree.ElementTree as ET
+src, dst = sys.argv[1], sys.argv[2]
+tree = ET.parse(src)
+root = tree.getroot()
+for p in root.findall('project'):
+    if p.get('path') == 'vendor/banana':
+        root.remove(p)
+tree.write(dst, encoding='UTF-8', xml_declaration=True)
+PY"
+    else
+        run cp "$REPO/android/manifest/banana.xml" "$lm/banana.xml"
+    fi
+    if [ "$EDITION" = full ]; then
+        run cp "$REPO/android/manifest/banana-gapps.xml" "$lm/banana-gapps.xml"
+    else
+        note "lite edition: banana-gapps.xml not needed (left in place if an earlier full build added it)"
+    fi
+}
+
+step_sync() {
+    say "sync"
+    local key
+    key=$({ cat "$TOP"/.repo/local_manifests/*.xml 2>/dev/null; echo "$BRANCH"; } | sha)
+    if stamp_ok sync "$key"; then note "done before with the same manifests; skipped (--force to sync again)"; return; fi
+    local try
+    for try in 1 2 3; do
+        if run_script "$TOP" "repo sync -c -j$JOBS --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune"; then
+            stamp_set sync "$key"
+            return
+        fi
+        note "repo sync failed (try $try of 3); retrying in 60 s with fewer jobs"
+        $DRY || sleep 60
+        JOBS=$(( JOBS > 4 ? JOBS / 2 : JOBS ))
+    done
+    fail "repo sync failed three times; check the network and run again (it resumes)"
+}
+
+step_links() {
+    [ "$BANANA_FROM" = local ] || return 0
+    say "links: vendor/banana -> this checkout"
+    if [ -e "$TOP/vendor/banana" ] && [ ! -L "$TOP/vendor/banana" ]; then
+        fail "$TOP/vendor/banana is a real directory (an earlier --banana-from github sync?); remove it or use --banana-from github"
+    fi
+    run mkdir -p "$TOP/vendor" "$TOP/vendor/extra"
+    run ln -sfn "$REPO" "$TOP/vendor/banana"
+    # banana.xml's linkfile, done by hand: LineageOS's board hook (build/make/core/board_config.mk
+    # "-include vendor/extra/BoardConfigExtra.mk") reaches BananaOS's board additions.
+    local extra="$TOP/vendor/extra/BoardConfigExtra.mk"
+    if [ -e "$extra" ] && [ ! -L "$extra" ]; then
+        fail "$extra exists and is not BananaOS's link; include vendor/banana/android/product/BoardConfigBanana.mk from it yourself"
+    fi
+    run ln -sfn ../banana/android/product/BoardConfigBanana.mk "$extra"
+}
+
+# --- LFS firmware -------------------------------------------------------------------------------------------------
+
+lfs_pointers() {   # lfs_pointers DIR: print the LFS-tracked files of DIR that are still pointer files
+    local dir=$1 f
+    git -C "$dir" lfs ls-files -n 2>/dev/null | while read -r f; do
+        if [ ! -s "$dir/$f" ] || head -c 64 "$dir/$f" | grep -q '^version https://git-lfs'; then
+            echo "$f"
+        fi
+    done
+}
+
+step_lfs() {
+    say "lfs: firmware images are real files"
+    local d bad
+    for d in vendor/ayn/odin2thor vendor/ayn/qcs8550-common; do
+        if $DRY; then
+            printf '+ check %s: every "git lfs ls-files" entry is a real file; else: git -C %s lfs pull\n' "$d" "$TOP/$d"
+            continue
+        fi
+        [ -d "$TOP/$d/.git" ] || [ -f "$TOP/$d/.git" ] || fail "$d is missing: the sync did not finish; run again"
+        bad=$(lfs_pointers "$TOP/$d" | wc -l)
+        if [ "$bad" -gt 0 ]; then
+            note "$d: $bad Git LFS pointer file(s); pulling the real files"
+            run git -C "$TOP/$d" lfs install --local
+            run git -C "$TOP/$d" lfs pull
+            bad=$(lfs_pointers "$TOP/$d" | wc -l)
+            [ "$bad" -eq 0 ] || fail "$d still has $bad LFS pointer file(s): $(lfs_pointers "$TOP/$d" | head -3 | tr '\n' ' ')"
+        fi
+        note "$d: firmware files present ($(git -C "$TOP/$d" lfs ls-files -n 2>/dev/null | wc -l) LFS files)"
+    done
+}
+
+# --- APKs from outside git ----------------------------------------------------------------------------------------
+
+step_fetch() {
+    say "fetch: APKs the image takes from outside git"
+    local names=()
+    case "$EMULATORS" in
+        core) names=(retroarch) ;;
+        all) names=(retroarch dolphin ppsspp scummvm flycast azahar melonds vita3k armsx2 gamenative winlator) ;;
+        none) names=() ;;
+    esac
+    $AURORA && names+=(aurorastore)
+    if [ ${#names[@]} -gt 0 ]; then
+        # fetch.sh keeps a file that already has the right SHA-256, so this is cheap on a re-run.
+        run_script "$TOP" "sh vendor/banana/android/system/emulators/fetch.sh ${names[*]}"
+    else
+        note "--emulators none: no emulator APKs"
+    fi
+    if [ "$LAUNCHER" = cocoon ]; then
+        note "Cocoon is free but not redistributable: an image with it is for your own Thor only (android/cocoon/README.md)"
+        if [ -n "$COCOON_APK" ]; then
+            run_script "$TOP" "sh vendor/banana/android/cocoon/fetch.sh --apk $(printf '%q' "$COCOON_APK")"
+        else
+            run_script "$TOP" "sh vendor/banana/android/cocoon/fetch.sh"
+        fi
+    fi
+}
+
+# --- the owner's keys ---------------------------------------------------------------------------------------------
+
+step_keys() {
+    say "keys: your release keys (vendor/lineage-priv/keys)"
+    local tk="$TOP/vendor/lineage-priv/keys"
+    if [ -f "$tk/testkey.pk8" ] && [ ! -L "$tk/testkey.pk8" ] && [ -f "$tk/keys.mk" ]; then
+        note "keys present in the tree"
+    elif [ -f "$KEYS/testkey.pk8" ] && [ -f "$KEYS/keys.mk" ]; then
+        note "restoring your keys from $KEYS"
+        run mkdir -p "$TOP/vendor/lineage-priv"
+        run rsync -a "$KEYS/" "$tk/"
+    else
+        note "no keys yet: generating them with LineageOS's template (lineage/scripts/lineage-priv-template, keys.sh)"
+        note "they have NO password; keep $KEYS private and backed up"
+        [ -d "$TOP/lineage/scripts/lineage-priv-template" ] || $DRY || fail "lineage/scripts/lineage-priv-template is missing: the sync did not finish"
+        run mkdir -p "$TOP/vendor/lineage-priv"
+        run rm -rf "$tk"
+        run cp -r "$TOP/lineage/scripts/lineage-priv-template" "$tk"
+        run_script "$tk" "./keys.sh"
+    fi
+    # Back up (or refresh the backup); never overwrite a backup made from different keys.
+    if [ -f "$KEYS/testkey.x509.pem" ] && ! $DRY && ! cmp -s "$KEYS/testkey.x509.pem" "$tk/testkey.x509.pem"; then
+        fail "$KEYS holds different keys from $tk; decide which to keep (see LineageOS's \"Changing keys\") and remove the other"
+    fi
+    run mkdir -p "$KEYS"
+    run chmod 700 "$KEYS"
+    run rsync -a "$tk/" "$KEYS/"
+}
+
+# --- build --------------------------------------------------------------------------------------------------------
+
+source_key() {   # what the build depends on: the synced revisions, this checkout and the configuration
+    {
+        echo "$CONFIG"
+        (cd "$TOP" && repo manifest -r -o - 2>/dev/null) || true
+        git -C "$REPO" rev-parse HEAD 2>/dev/null || true
+        git -C "$REPO" status --porcelain 2>/dev/null || true
+        ls -l "$TOP/vendor/banana/android/system/emulators/apks" "$TOP/vendor/banana/android/cocoon/prebuilt" 2>/dev/null || true
+        cat "$TOP/vendor/lineage-priv/keys/testkey.x509.pem" 2>/dev/null || true
+    } | sha
+}
+
+newest_zip() { ls -t "$OUT_DIR"/lineage-*-"$PRODUCT".zip 2>/dev/null | head -1; }
+
+step_build() {
+    say "build: breakfast $PRODUCT $VARIANT, m bacon"
+    local key=""
+    $DRY || key=$(source_key)
+    if ! $DRY && [ -n "$(newest_zip)" ] && stamp_ok build "$key"; then
+        note "done before with the same sources, configuration and keys; skipped ($(basename "$(newest_zip)"))"
+        return
+    fi
+    local exports="" s
+    for s in "${SWITCHES[@]}"; do exports+="export $(printf '%q' "$s")"$'\n'; done
+    run_script "$TOP" "${exports}source build/envsetup.sh
+breakfast $PRODUCT $VARIANT
+m -j$JOBS bacon"
+    if ! $DRY; then
+        [ -n "$(newest_zip)" ] || fail "the build finished without $OUT_DIR/lineage-*-$PRODUCT.zip"
+        stamp_set build "$key"
+    else
+        stamp_set build x
+    fi
+}
+
+# --- collect and print the flashing steps -------------------------------------------------------------------------
+
+IMAGES=(boot dtbo vbmeta vendor_boot recovery)
+
+step_collect() {
+    say "collect: signed OTA zip and install images into $DIST"
+    local zip name dest
+    if $DRY; then
+        zip="$OUT_DIR/lineage-24.0-YYYYMMDD-UNOFFICIAL-$PRODUCT.zip"
+    else
+        zip=$(newest_zip)
+        [ -n "$zip" ] || fail "no OTA zip in $OUT_DIR; run the build step"
+    fi
+    name=$(basename "$zip" .zip)
+    dest="$DIST/$name"
+    run mkdir -p "$dest"
+    run cp -f "$zip" "$dest/"
+    local img
+    for img in "${IMAGES[@]}"; do
+        if $DRY || [ -f "$OUT_DIR/$img.img" ]; then
+            run cp -f "$OUT_DIR/$img.img" "$dest/$img.img"
+        else
+            fail "$OUT_DIR/$img.img is missing (the install needs it)"
+        fi
+    done
+    run_script "$dest" "sha256sum *.zip *.img > SHA256SUMS"
+    # Which keys signed what (LineageOS's check_keys.py from the template); a report, never fatal.
+    if [ -x "$TOP/vendor/lineage-priv/keys/check_keys.py" ] || $DRY; then
+        run_script "$TOP" "python3 vendor/lineage-priv/keys/check_keys.py $OUT_DIR > $(printf '%q' "$dest/check_keys.txt") 2>&1 || echo 'check_keys.py reported problems or needs: pip3 install -r vendor/lineage-priv/keys/requirements.txt (see check_keys.txt)'"
+    fi
+    COLLECTED="$dest"
+    COLLECTED_ZIP="$(basename "$zip")"
+}
+
+print_flashing() {
+    local d=${COLLECTED:-$DIST/<build>} z=${COLLECTED_ZIP:-lineage-24.0-<date>-UNOFFICIAL-$PRODUCT.zip}
+    cat <<EOF
+
+== flash: installing on the Thor (nothing above flashed anything)
+
+Files: $d
+  $z  the signed OTA (install package)
+  boot.img dtbo.img vbmeta.img vendor_boot.img recovery.img   SHA256SUMS
+
+Before the first install (LineageOS's odin2thor instructions; read them too: https://wiki.lineageos.org/devices/odin2thor/install):
+  * The Thor must be on AYN's stock Android 13 firmware, with its bootloader unlocked. This build carries the Thor's
+    firmware itself (abl, xbl, tz, ...: TheMuppets' Thor.20260112.215904) and installs it with the system.
+  * That replaces the bootloader: if you use OpenABL (BananaOS's Linux image), you must flash it again afterwards.
+  * Back up everything: the first install wipes the data partition.
+
+1. Boot into fastboot: power off, hold Volume Down + Power. Connect USB. Check: fastboot devices
+2. Flash the boot stack and the recovery:
+     fastboot flash boot $d/boot.img
+     fastboot flash dtbo $d/dtbo.img
+     fastboot flash vbmeta $d/vbmeta.img
+     fastboot flash vendor_boot $d/vendor_boot.img
+     fastboot flash recovery $d/recovery.img
+3. Boot the recovery: from the fastboot menu, pick Recovery Mode (Volume keys, Power to select).
+4. In the recovery: Factory reset > Format data / factory reset (first install only).
+5. Apply update > Apply from ADB, then on the PC:
+     adb sideload $d/$z
+   (The recovery flashed in step 2 comes from this same build and trusts your keys. A recovery from another
+   build, such as LineageOS's own, shows "signature verification failed" for your zip.)
+6. Reboot system now. The first boot takes a few minutes and lands on the launcher.
+
+Later builds: flash only the new zip with adb sideload from the recovery (step 5, no factory reset), as long as
+they were signed with the same keys ($KEYS).
+EOF
+}
+
+# --- main ---------------------------------------------------------------------------------------------------------
+
+echo "build-rom.sh: BananaOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
+echo "  tree: $TOP   dist: $DIST   keys: $KEYS$($DRY && echo '   (dry run: nothing is executed)')"
+preflight
+step_init
+step_manifests
+step_sync
+step_links
+step_lfs
+step_fetch
+step_keys
+step_build
+step_collect
+print_flashing

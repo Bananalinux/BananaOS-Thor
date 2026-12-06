@@ -59,3 +59,25 @@ of Cocoon. The design, with upstream citations, is in `docs/gaming-lineage/cocoo
 - Whether the pad has the APP_SWITCH key at all.
 - Cocoon on a docked display, and Cocoon's resume and launch-display behaviour.
 - RAM and timing measurements.
+
+## Addendum: BananaLauncher's app list and switcher models (commit e277ac3)
+
+These were written for agent 6's launcher. Agent 6 merges them into the launcher branch.
+
+- **New files** in `android/launcher/src/main/java/org/bananaos/launcher/`:
+  - `Apps.java` lists apps through LauncherApps.
+    - It provides adaptive-icon drawables, and bitmaps in the system shape or a mask of our own.
+    - The list is kept fresh by package-change callbacks.
+  - `Switcher.java` lists recent tasks newest first, with filters.
+    - `resume` tries `startActivityFromRecents`, then `moveTaskToFront`, then the launch intent. It never clears a
+      live task.
+    - `close` is `removeTask`.
+    - The thumbnail is the low-resolution task snapshot.
+    - Hidden APIs are reached by reflection, checked against lineage-24.0 frameworks/base.
+  - `Lru.java` and `TaskRules.java` are the plain-Java parts.
+- **Verified:**
+  - `android/launcher/tests/java/run.sh` passes its 28 host checks.
+  - With `ANDROID_JAR` pointing at the API 37 android.jar, it compiles Apps and Switcher with `-Werror`.
+- **Unverified:**
+  - Nothing has run on a device: permissions, snapshot access and resume on the docked display are untested.
+  - The Gradle build (compileSdk 35) was not tried.

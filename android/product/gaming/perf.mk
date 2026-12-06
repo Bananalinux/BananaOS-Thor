@@ -25,7 +25,8 @@
 #   BANANA_PERF_KEEP_BLUR=true  keep SystemUI's window blurs. Default: blurs off.
 #   BANANA_PERF_LMKD_STOCK=true  leave lmkd on AOSP's defaults (only kill_heaviest_task from banana.mk). Default:
 #                            the gaming values below.
-#   BANANA_PERF_SPEED_APPS   module names compiled with "speed" at build time. Default: Cocoon ThorMenu.
+#   BANANA_PERF_SPEED_APPS   module names compiled with "speed" at build time. Default: the HOME app of the
+#                            BANANA_LAUNCHER mode (BananaLauncher or Cocoon) and ThorMenu.
 #
 
 # --- What this adds to the image ------------------------------------------------------------------------------------
@@ -44,7 +45,7 @@ PRODUCT_PACKAGES += \
 # one. Only the compressor is chosen (android/perf/init/init.banana.perf.rc).
 BANANA_PERF_ZRAM_COMP ?= lz4
 ifneq ($(BANANA_PERF_ZRAM_COMP),none)
-# Reason: lz4 swaps pages back in faster than the kernel's default lzo-rle; that speeds up resuming a game or Cocoon.
+# Reason: lz4 swaps pages back in faster than the kernel's default lzo-rle; that speeds up resuming a game or the launcher.
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.banana.perf.zram_comp=$(BANANA_PERF_ZRAM_COMP)
 endif
@@ -60,9 +61,9 @@ endif
 # lmkd reads ro.lmk.* (system/memory/lmkd lmkd.cpp, android-17.0.0_r1, update_props(); a
 # persist.device_config.lmkd_native.* value overrides each one). The device sets none of them
 # (qcs8550-common properties/*.prop), and init.qcom.rc sets lmkd.reinit=1 at boot completion, which re-reads them.
-# The game is the foreground app (adj 0) and Cocoon is HOME (adj 600). lmkd kills from the highest adj down, and
+# The game is the foreground app (adj 0) and the launcher is HOME (adj 600). lmkd kills from the highest adj down, and
 # none of the kill reasons below goes under adj 201 unless memory is critical. So these values bring the kills of
-# cached apps forward and leave the game and Cocoon where they were.
+# cached apps forward and leave the game and the launcher where they were.
 ifneq ($(BANANA_PERF_LMKD_STOCK),true)
 # Reason: kill cached apps once the page cache thrashes at 50 % of the file LRU, not 100 %. A game streaming assets
 # stutters while its file pages are evicted and read back, long before free memory runs out. (Default 100; 30 on
@@ -101,13 +102,18 @@ PRODUCT_PRODUCT_PROPERTIES += \
 # --- Speed: compiled code ------------------------------------------------------------------------------------------
 #
 # PRODUCT_DEXPREOPT_SPEED_APPS (build/make core/product.mk, dex_preopt_config.mk "SpeedApps") compiles these modules
-# fully ahead of time at build time. Reason: no JIT warm-up the first time Cocoon or the menu is opened, and no JIT
+# fully ahead of time at build time. Reason: no JIT warm-up the first time the launcher or the menu is opened, and no JIT
 # code cache. That cache is anonymous memory in each process; AOT code is clean file pages the kernel can drop.
 # On-device dexopt keeps a "speed" odex: ART service only replaces compiled code that is worse than its target, and
 # its target for the HOME app is speed-profile (art libartservice Dexopter.java, adjustCompilerFilter).
-# If the user updates Cocoon from outside the image, Android compiles the update with speed-profile (still good).
-# The module names must match agents 3 (Cocoon) and 4 (ThorMenu); a name that matches no module is ignored.
+# If the launcher is updated from outside the image, Android compiles the update with speed-profile (still good).
+# The HOME app follows BANANA_LAUNCHER (lineage_banana_thor.mk, read before this file): BananaLauncher (banana, the
+# default; android/launcher) or Cocoon (cocoon; android/cocoon). ThorMenu is the quick menu over games, both modes.
+ifeq ($(BANANA_LAUNCHER),cocoon)
 BANANA_PERF_SPEED_APPS ?= Cocoon ThorMenu
+else
+BANANA_PERF_SPEED_APPS ?= BananaLauncher ThorMenu
+endif
 PRODUCT_DEXPREOPT_SPEED_APPS += \
     $(BANANA_PERF_SPEED_APPS)
 

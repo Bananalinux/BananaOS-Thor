@@ -8,3 +8,4 @@ LineageSetupWizard                                               # packages/apps
 Provision                                                        # packages/apps/Provision/Android.bp
 Updater                                                          # packages/apps/Updater (LineageOS)
 SystemUI SettingsProvider Settings framework-res                 # frameworks/base, packages/apps/Settings
+fsck.exfat mkfs.exfat                                            # external/exfatprogs {fsck,mkfs}/Android.bp, lineage-24.0 40f9699 (LineageOS snippets/lineage.xml)

@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Release-criteria harness: the same protocol on the stock Thor firmware and on ours, then a comparison.
+
+  bench doctor   --profile configs/ours.ini          what works on the attached device (tools, permissions)
+  bench discover --profile configs/ours.ini          HOME package, input devices, displays: fills a profile
+  bench ram      --profile P [--out DIR]             RAM idle and in play, K boots
+  bench boot     --profile P                         boot milestones over K boots (boot-markers.sh)
+  bench timing   --profile P [--only home,resume]    launches, Home, resume, switches, menu
+  bench frames   --profile P [--only scroll,menu]    frame pacing: the launcher on both panels, the menu
+  bench parity   --profile P [--non-interactive]     parity.tsv checks (and questions)
+  bench all      --profile P                         ram, timing, frames, parity into one results directory
+  bench report   --stock DIR [DIR...] --ours DIR [DIR...] [--targets configs/targets.ini] [-o report.md]
+  bench check-parity [parity.tsv]                    validate the checklist file (no device)
+
+Results go to results/<label>-<YYYYmmdd-HHMMSS>/ (metrics.jsonl, meta.json, raw/, parity-results.tsv).
+docs/gaming-lineage/release-criteria.md is the manual.
+"""
+
+import argparse
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from benchlib import parse as P  # noqa: E402
+from benchlib.adb import Adb  # noqa: E402
+from benchlib.config import Profile, load_targets  # noqa: E402
+from benchlib import htmlreport, measure, parity, report  # noqa: E402
+
+
+def _session(args, adb=None):
+    prof = Profile(args.profile)
+    serial = args.serial or prof.get("device", "serial") or None
+    adb = adb or Adb(serial, log=(lambda s: sys.stderr.write(s + "\n")) if args.verbose else None)
+    out = args.out or os.path.join(HERE, "results", "%s-%s" % (prof.label, time.strftime("%Y%m%d-%H%M%S")))
+    s = measure.Session(adb, prof, out)
+    s.log("results: " + out)
+    s.meta()
+    return s
+
+
+def cmd_doctor(args):
+    prof = Profile(args.profile)
+    adb = Adb(args.serial or prof.get("device", "serial") or None)
+    ok = True
+
+    def check(name, good, detail=""):
+        nonlocal ok
+        ok = ok and good
+        print("%-4s %-44s %s" % ("ok" if good else "FAIL", name, detail))
+
+    devs = adb.devices()
+    check("adb sees a device", bool(devs), " ".join(devs))
+    if not devs:
+        return 1
+    print("     build: " + adb.getprop("ro.build.fingerprint"))
+    d = adb.shell("date +%s%N").strip()
+    check("date prints nanoseconds (toybox %N)", d.isdigit() and len(d) >= 18, d)
+    gp = adb.shell("getevent -p 2>&1 | head -50")
+    check("getevent can open input devices", "add device" in gp and "Permission denied" not in gp,
+          "" if "add device" in gp else gp.strip()[:120])
+    rc, out = adb.shell_rc("ls -l /dev/input/ | head -3")
+    check("/dev/input listable", rc == 0, out.strip().splitlines()[0] if out.strip() else "")
+    mi = adb.shell("dumpsys meminfo | grep -E '^Total PSS by|Used RAM' ")
+    check("dumpsys meminfo summary", "Total PSS by" in mi)
+    ui = prof.get("packages", "systemui")
+    g = adb.shell("dumpsys gfxinfo %s framestats | grep -c PROFILEDATA" % ui).strip()
+    check("gfxinfo framestats", g.isdigit() and int(g) >= 2, "PROFILEDATA markers: " + g)
+    sf = adb.shell("dumpsys SurfaceFlinger --latency | head -1").strip()
+    check("SurfaceFlinger --latency", sf.isdigit(), "vsync period %s ns" % sf)
+    lst = adb.shell("dumpsys SurfaceFlinger --list | head -3")
+    check("SurfaceFlinger --list", bool(lst.strip()))
+    alarm = adb.shell("dumpsys alarm | grep -m1 nowRTC=")
+    hdr = adb.shell("dumpsys gfxinfo %s | grep -m1 Uptime:" % ui)
+    off = P.wall_minus_mono_ms(alarm, hdr)
+    check("wall/monotonic clock offset", off is not None, "%s ms" % off)
+    pf = adb.shell("command -v perfetto").strip()
+    check("perfetto present", bool(pf), pf)
+    tp = measure.find_trace_processor()
+    print("%-4s %-44s %s" % ("ok" if tp else "info", "trace_processor_shell on this PC", tp or
+                             "not found: perfetto traces are kept but not analysed (set TRACE_PROCESSOR)"))
+    home = P.parse_resolve_activity_brief(adb.shell(
+        "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"))
+    check("HOME activity resolves", bool(home), home or "")
+    for sec, key in (("game", "package"), ("packages", "menu")):
+        pkg = prof.get(sec, key)
+        if pkg:
+            present = pkg in adb.shell("pm list packages %s" % pkg)
+            check("%s.%s installed" % (sec, key), present, pkg)
+    return 0 if ok else 1
+
+
+def cmd_discover(args):
+    prof = Profile(args.profile) if args.profile else Profile()
+    adb = Adb(args.serial or prof.get("device", "serial") or None)
+    home = P.parse_resolve_activity_brief(adb.shell(
+        "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"))
+    bottom = P.parse_resolve_activity_brief(adb.shell(
+        "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME"))
+    print("[packages]")
+    print("; HOME %s, SECONDARY_HOME %s" % (home or "none", bottom or "none"))
+    print("launcher = %s" % (home or "auto"))
+    print("launcher_bottom = %s" % (bottom or "auto"))
+    pk = adb.shell("pm list packages").split()
+    cands = sorted(p[8:] for p in pk if any(w in p.lower() for w in ("ayn", "odin", "thor", "menu", "cocoon",
+                                                                      "launcher", "banana", "game")))
+    print("; candidates (menu, launchers, AYN apps): " + " ".join(cands))
+    print()
+    print("[input]")
+    devs = P.parse_getevent_p(adb.shell("getevent -p"))
+    for d in devs:
+        keys = sorted(d["caps"].get(1, set()))
+        absx = sorted(d["caps"].get(3, set()))
+        role = []
+        if 102 in keys:
+            role.append("KEY_HOME")
+        if 194 in keys:
+            role.append("KEY_F24 (AYN key)")
+        if 304 in keys:
+            role.append("gamepad")
+        if 0x35 in absx:
+            role.append("touchscreen")
+        print("; %s  %r  %s" % (d["path"], d["name"], ", ".join(role)))
+    print("; set pad/gpio/touch_top/touch_bottom to a regex of the right name above")
+    print()
+    print("[displays]")
+    print("; " + " | ".join(l.strip() for l in adb.shell(
+        "dumpsys display | grep -E 'mDisplayId=|refreshRate|renderFrameRate' | head -12").splitlines()))
+    print("; SurfaceFlinger pacesetter vsync (ns): " + adb.shell("dumpsys SurfaceFlinger --latency | head -1").strip())
+    return 0
+
+
+def cmd_ram(args):
+    s = _session(args)
+    s.ram()
+    s.close()
+    return 0
+
+
+def cmd_boot(args):
+    s = _session(args)
+    s.boot()
+    s.close()
+    return 0
+
+
+def cmd_timing(args):
+    s = _session(args)
+    s.timing(args.only.split(",") if args.only else None)
+    s.close()
+    return 0
+
+
+def cmd_frames(args):
+    s = _session(args)
+    s.frames(args.only.split(",") if args.only else None)
+    s.close()
+    return 0
+
+
+def cmd_parity(args, session=None):
+    s = session or _session(args)
+    rows = parity.load_parity(args.checklist)
+    variables = s.p.vars()
+    variables["launcher"] = s.launcher()
+    ask = None if args.non_interactive else parity.interactive_ask()
+    res = parity.run_parity(rows, s.adb, variables, ask=ask, log=s.log,
+                            only=args.only.split(",") if args.only else None)
+    path = os.path.join(s.outdir, "parity-results.tsv")
+    parity.write_results(res, path)
+    s.log("parity results: " + path)
+    if session is None:
+        s.close()
+    return 0
+
+
+def cmd_all(args):
+    s = _session(args)
+    s.ram()
+    s.timing()
+    s.frames()
+    cmd_parity(args, s)
+    s.close()
+    return 0
+
+
+def cmd_report(args):
+    targets = load_targets(args.targets)
+    md, verdict = report.build(args.stock, args.ours, targets)
+    if args.html:
+        with open(args.html, "w") as f:
+            f.write(htmlreport.build_html(args.stock, args.ours, md, sample=args.sample))
+        print("html report: %s" % args.html)
+    if args.o:
+        with open(args.o, "w") as f:
+            f.write(md)
+        print("report: %s  verdict: %s" % (args.o, verdict["verdict"]))
+    elif not args.html:
+        sys.stdout.write(md)
+    else:
+        print("verdict: %s" % verdict["verdict"])
+    return {"PASS": 0, "INCOMPLETE": 2}.get(verdict["verdict"], 1)
+
+
+def cmd_check_parity(args):
+    rows = parity.load_parity(args.checklist)
+    by = {}
+    for r in rows:
+        by[(r["scope"], r["mode"])] = by.get((r["scope"], r["mode"]), 0) + 1
+    print("%d rows OK: " % len(rows) + ", ".join("%s/%s %d" % (k[0], k[1], v) for k, v in sorted(by.items())))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="bench", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    sub.required = True
+
+    def dev(p, profile_required=True):
+        p.add_argument("--profile", required=profile_required, help="configs/stock.ini or configs/ours.ini")
+        p.add_argument("--serial", help="adb serial (default: the profile's, then ANDROID_SERIAL)")
+        p.add_argument("--out", help="results directory (default results/<label>-<time>)")
+        p.add_argument("-v", "--verbose", action="store_true", help="print every adb command")
+        return p
+
+    dev(sub.add_parser("doctor")).set_defaults(fn=cmd_doctor)
+    dev(sub.add_parser("discover"), profile_required=False).set_defaults(fn=cmd_discover)
+    dev(sub.add_parser("ram")).set_defaults(fn=cmd_ram)
+    dev(sub.add_parser("boot")).set_defaults(fn=cmd_boot)
+    p = dev(sub.add_parser("timing"))
+    p.add_argument("--only", help="launch_cold,launch_warm,tap_launch,home,resume,switch_intent,switch_menu,menu_open")
+    p.set_defaults(fn=cmd_timing)
+    p = dev(sub.add_parser("frames"))
+    p.add_argument("--only", help="scroll,scroll_bottom,menu")
+    p.set_defaults(fn=cmd_frames)
+    for name, fn in (("parity", cmd_parity), ("all", cmd_all)):
+        p = dev(sub.add_parser(name))
+        p.add_argument("--checklist", default=os.path.join(HERE, "parity.tsv"))
+        p.add_argument("--non-interactive", action="store_true", help="manual rows stay pending")
+        p.add_argument("--only", help="parity ids (globs with *), comma separated")
+        p.set_defaults(fn=fn)
+    p = sub.add_parser("report")
+    p.add_argument("--stock", nargs="+", required=True)
+    p.add_argument("--ours", nargs="+", required=True)
+    p.add_argument("--targets", default=os.path.join(HERE, "configs", "targets.ini"))
+    p.add_argument("-o", help="write the Markdown report here")
+    p.add_argument("--html", help="also write a self-contained HTML report with charts here")
+    p.add_argument("--sample", action="store_true", help="mark the HTML as sample data (for fixture-made results)")
+    p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("check-parity")
+    p.add_argument("checklist", nargs="?", default=os.path.join(HERE, "parity.tsv"))
+    p.set_defaults(fn=cmd_check_parity)
+    args = ap.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

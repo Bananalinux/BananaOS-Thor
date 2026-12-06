@@ -1,4 +1,4 @@
-# Report: boot straight into Cocoon, Home button, first run
+# Report: boot straight into the launcher, Home button, first run
 
 Design and every upstream citation: [../home-boot.md](../home-boot.md). Nothing here was built, flashed or measured.
 
@@ -70,3 +70,29 @@ Design and every upstream citation: [../home-boot.md](../home-boot.md). Nothing 
   - The Home key on an external display is rejected.
   - A device-state layout can't make an arbitrary TV the default display.
   - Details are in home-boot.md, "Dock".
+
+## Phase 3 (after merging the integration branch with ThorMenu, Cocoon, the gaming add-back)
+
+- **Boot-path audit** (home-boot.md, "Boot-path audit of the merged product"): 15 steps listed with where, when and
+  whether they sit before the launcher's first frame. Ours on the path cost ~0 ms (navbar setprop) or remove waits
+  (boot animation, ThemeHomeDelay pin, wallpaper wait, keyguard, wizard). CocoonSetup and BananaGameSetup run after
+  Home (LOCKED_BOOT_COMPLETED / BOOT_COMPLETED come after the boot animation stops). banana-hwd starts in parallel.
+- **Blocking, not my area:** the default `BANANA_LAUNCHER=banana` installs no HOME app (gaming/launcher.mk is the
+  empty placeholder, android/launcher/Android.bp is still `.disabled`); a default build would sit in FallbackHome.
+- **Risks reported, not my area:** perf's `on boot` zram `comp_algorithm` write may come after the vendor's swapon
+  (then lz4 is silently not applied); BananaLauncher is not dexpreopted and not in `BANANA_PERF_SPEED_APPS`; the
+  first boot's background APK installs compete with the first game; Cocoon can draw before its grants on the first
+  boot; `tools/gaming-lineage/check_product.py` strips `/* ... */` comments inside quoted strings (a glob such as
+  `"part0/*.png"` or `"src/**/*.java"` hides the rest of the file's modules); its tests currently fail on gamemode.mk
+  (`mkfs.exfat`/`fsck.exfat` not defined in the fixture, `BANANA_EMULATORS=` empty).
+- **Fixed in my area:** home-boot.mk, the doc, the overlays' comments and boot-markers.sh no longer assume Cocoon is
+  the launcher; Android.bp avoids `/*` in strings (the checker then sees `banana-bootanimation.zip` again).
+- **Optional lean first run** (`BANANA_FIRSTRUN=true`, default off): `android/homeboot/firstrun`, module
+  `BananaFirstRun`, a platform-signed call()-only provider (`content://org.bananaos.firstrun`, permission
+  `org.bananaos.permission.FIRSTRUN`) with `state`, `locales`, `setLocale`, `wifiState`, `setWifiEnabled`,
+  `wifiScan`, `wifiConnect`, `setTimeZone`, `setAutoTime`, `card`, `formatCard`, `finish`. The launcher draws the
+  pages; the interface is in home-boot.md. **Not compiled.**
+- **Home-return latency** (home-boot.md, "Home-return latency"): the path from key up to the launcher's first frame
+  with source references, the settings that act on it, and a budget per stage: ~30-70 ms to the first launcher frame
+  (warm), +250 ms slide-in at our 50% transition scale. Suggested targets: <= 80 ms p90 to first pixel, <= 350 ms to
+  settled. **Estimates, not measured.**

@@ -1,4 +1,4 @@
-# Boot straight into Cocoon, the Home button, the first run
+# Boot straight into the launcher, the Home button, the first run
 
 **Status: written and host-tested, not built, not booted.** Nothing here has run on a Thor or been through a
 LineageOS build. Upstream facts were read from shallow clones of the lineage-24.0 branches on 2026-12-06:
@@ -17,25 +17,62 @@ What this part adds (all under `android/homeboot/`, pulled in by `android/produc
 | `BananaHomeBootLineageSettingsOverlay` | LineageOS stats off (nobody is asked, there is no wizard) |
 | `banana-bootanimation.zip` + `ro.product.bootanim.file` | a boot animation that stops within 100 ms of the system being ready |
 | `release/` (release-config contribution) | `enable_home_delay` pinned off, read-only: Home never waits for SystemUI's theme |
-| `BANANA_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), Cocoon's secondary home appears on it |
+| `BANANA_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), the launcher's secondary home appears on it |
 | `init.banana-homeboot.rc` + `sepolicy/private` | `persist.banana.navbar`: the top screen's navigation bar, hidden by default |
+| `BananaFirstRun` (only with `BANANA_FIRSTRUN=true`, default off) | the platform half of the lean first run the launcher draws: locale, time zone, Wi-Fi, card format (section 1, "Optional lean first run") |
 | `tools/boot-markers.sh` | prints the boot's milestones from a Thor's logs (for the measurements) |
 | `tests/test-homeboot.sh` | host tests for the above |
 
+"The launcher" below is whichever HOME app the build has (`BANANA_LAUNCHER`, lineage_banana_thor.mk): BananaLauncher
+(`org.bananaos.launcher`, the default, gaming/launcher.mk) or Cocoon (`rip.moth.cocoonshell`, gaming/cocoon.mk).
+Nothing in this part depends on which.
+
 ## 1. The boot path
 
-What happens from power-on to Cocoon, and what each step needs:
+What happens from power-on to the launcher, and what each step needs:
 
 1. Bootloader splash, kernel, init, zygote, system_server. Our boot animation runs from SurfaceFlinger start.
 2. system_server starts HOME on every display. Since user 0 has no lock credential, its storage unlocks immediately;
    until then Settings' `FallbackHome` (a blank, direct-boot-aware HOME of priority -1000) is shown for a moment
-   unless Cocoon itself is direct-boot aware (the Cocoon module's call).
+   unless the launcher itself is direct-boot aware (the launcher module's call).
 3. `DEVICE_PROVISIONED` and `USER_SETUP_COMPLETE` are already 1 (seeded into the fresh settings database by
    `BananaProvisionOverlay`), so nothing setup-related runs.
-4. Cocoon is the only HOME left: it opens on the top display with no chooser. The bottom display, which supports a HOME
-   (`isHomeSupported="true"` in odin2thor `configs/display/display_settings.xml`), gets Cocoon's `SECONDARY_HOME`.
+4. The launcher is the only HOME left: it opens on the top display with no chooser. The bottom display, which supports a HOME
+   (`isHomeSupported="true"` in odin2thor `configs/display/display_settings.xml`), gets the launcher's `SECONDARY_HOME`.
 5. WindowManager waits for the windows to draw, asks the boot animation to stop, enables the screen and input
    (`wm_boot_animation_done`), then ActivityManager sets `sys.boot_completed`.
+
+### Boot-path audit of the merged product (every step BananaOS adds or removes)
+
+Read from the merged tree (banana.mk inherits gaming/{launcher,cocoon,navkeys,strip,home-boot,thormenu,parity,perf,
+gamemode,bench}.mk). "Critical" = between init and the launcher's first frame on the top panel (and the bottom panel's
+SECONDARY_HOME, which starts in the same `startHomeOnAllDisplays` pass).
+
+| # | Step | Where | When it runs | Critical? |
+|---|---|---|---|---|
+| 1 | `on property:persist.banana.navbar=*` -> `setprop qemu.hw.mainkeys` | init.banana-homeboot.rc | when init queues property triggers (late-init) and when the value changes; before zygote | on the path, ~0 ms (one setprop) |
+| 2 | `on boot`: zram `comp_algorithm` from `ro.banana.perf.zram_comp`; MGLRU on `persist.banana.perf.mglru` | android/perf/init/init.banana.perf.rc | `boot` trigger | on the path, ~0 ms. Ordering risk (perf area): `comp_algorithm` can only be written before the zram device is sized; if the vendor's `swapon_all` ran earlier the write fails harmlessly and lz4 is not applied. **Unverified** |
+| 3 | `banana-hwd` (class main, priority -4) | android/system/hwd/banana-hwd.rc | `class_start main`, in parallel with zygote | not waited for by anything; competes for CPU only (small) |
+| 4 | `stop vendor.diag-router` | android/product/strip/vendor (only with `BANANA_STRIP_VENDOR`) | `sys.boot_completed=1` | after Home: no |
+| 5 | Removed: LineageSetupWizard, Launcher3*, Provision (strip) | strip | - | removes the wizard and the chooser from the path |
+| 6 | Provisioned by default (`BananaProvisionOverlay`) | strip | settings DB creation on first boot | removes the "setup in progress" block on Home |
+| 7 | Boot animation `banana-bootanimation.zip` | homeboot | from SurfaceFlinger start until WM asks it to stop | on the path; stops within one 100 ms frame instead of LineageOS's ~3.5 s `c` part |
+| 8 | `enable_home_delay` DISABLED, READ_ONLY (release config) | homeboot/release | build time | removes a possible 15 s hold before the first Home |
+| 9 | `config_checkWallpaperAtBoot` false, no keyguard | homeboot overlays | screen enable | removes two waits |
+| 10 | FallbackHome (Settings) until user 0 unlocks | AOSP | first HOME start | on the path for one or two frames: neither launcher is `directBootAware`; with no credential the unlock follows at once |
+| 11 | The launcher starts (process + first frame of both activities) | launcher / cocoon | after unlock | **the** critical step. BananaLauncher is `android:persistent="true"` (privileged, so honoured), which also makes AMS start its process at unlock; it is not dexpreopted (`dex_preopt: enabled: false` in its Android.bp) and mostly native. Cocoon is speed-compiled (cocoon.mk and `BANANA_PERF_SPEED_APPS`) |
+| 12 | `CocoonSetup` grants (Cocoon mode only) | android/cocoon/setup | `LOCKED_BOOT_COMPLETED`, again at `BOOT_COMPLETED` | after Home: both broadcasts are sent from `finishBooting` / unlock, after the boot animation has stopped. The first Cocoon frame can therefore run before its grants on the very first boot (Cocoon's area; its receiver comment says so) |
+| 13 | `BananaGameSetup` emulator installs | android/gaming/setup | `BOOT_COMPLETED` -> a low-priority job a minute later | after Home: no. On the first boot it installs and dexopts APKs in the background for a while, which competes with the first game launch (and with the optional first run) |
+| 14 | PinnerService pins the HOME app's APK (60 MB, `config_pinnerHomePinBytes`) and ThorMenu / SystemUI (perf overlay) | AOSP + perf | async on PinnerService's thread at start / unlock | not waited for; some I/O during boot |
+| 15 | ThorMenu, navkeys overlays, parity/bench | thormenu, navkeys, parity, bench | ThorMenu has no boot receiver; RROs are resolved at package scan | no |
+
+**Blocking finding (not my area: launcher / integration).** The default `BANANA_LAUNCHER=banana` installs no HOME
+app at all in the merged tree: `gaming/launcher.mk` is still the empty placeholder, and `android/launcher/Android.bp`
+is renamed `Android.bp.disabled` (its README still says Cocoon is the ROM's only launcher). With Launcher3 and the
+wizard stripped, a default build would boot to Settings' FallbackHome and stay there (a blank screen that waits for a
+real HOME). Until launcher.mk adds `BananaLauncher` (with its Android.bp re-enabled and the APK in `prebuilt/`), only
+`BANANA_LAUNCHER=cocoon` boots to a launcher. `tools/gaming-lineage/check-product.sh` reports this as
+"BANANA_LAUNCHER=banana needs the HOME app BananaLauncher installed".
 
 ### First run: none, and why
 
@@ -52,22 +89,78 @@ not come back with it (the build collects overrides from the unfiltered package 
   fix from a computer is `adb shell settings put global device_provisioned 1; adb shell settings put secure
   user_setup_complete 1`. Check both on the first boot of every new build.
 - What the user loses compared with LineageOS's wizard: the guided language / Wi-Fi / time zone / theme / stats
-  screens. Language, Wi-Fi and time zone stay one tap away in Settings; Cocoon or the Thor menu should link to them
-  (the Cocoon and Thor-menu parts). LineageOS's stats default is switched back off because nobody would be asked
+  screens. Language, Wi-Fi and time zone stay one tap away in Settings; the launcher or the Thor menu should link to them
+  (the launcher and Thor-menu parts). LineageOS's stats default is switched back off because nobody would be asked
   (`vendor/lineage` sets `def_stats_collection` true, its wizard asks; `SetupWizardUtils.handleEnableMetrics`).
 - Stock parity: AYN's firmware has a first run (Google's). On the **full** edition, Google's setup wizard may come with
   the GApps package set; with `ro.setupwizard.mode=DISABLED` (banana.mk) and the device already provisioned it should
   step aside, and the account is added from Settings > Accounts or Play Store. **Unverified** until a full-edition
   build boots. If the owner wants a guided first run back, the switch is to keep LineageSetupWizard (drop it from
   the strip) and drop `BananaProvisionOverlay`: the wizard
-  (HOME priority 9, `packages/apps/SetupWizard/app/src/main/AndroidManifest.xml`) then runs first and ends in Cocoon.
+  (HOME priority 9, `packages/apps/SetupWizard/app/src/main/AndroidManifest.xml`) then runs first and ends in the launcher.
+
+### Optional lean first run (`BANANA_FIRSTRUN=true`, default off)
+
+For the owner's question "can we have a first run without a wizard". Off by default; the default stays "none".
+
+- **Shape.** No separate wizard and nothing before Home: the device is provisioned exactly as above, the launcher
+  starts as usual, and on its own first start it draws four pages in its own style, driven by the pad: language,
+  Wi-Fi, time zone, storage card. Then it is the normal launcher. Boot time is unchanged; the helper process only
+  starts on the launcher's first call.
+- **Split.** The launcher owns the UI and the order. The settings writes that need platform permissions are in a
+  tiny helper, `BananaFirstRun` (`android/homeboot/firstrun`): a platform-signed, call()-only ContentProvider on
+  /system_ext, with no activity, no boot receiver and no UI. `BANANA_FIRSTRUN=true` only adds that module
+  (home-boot.mk). The launcher needs no build switch of its own: the helper's presence is the switch.
+- **Why a helper, not the launcher itself.** Changing the system locale (`CHANGE_CONFIGURATION`), the time settings
+  (`WRITE_SECURE_SETTINGS`) and formatting a card (`MOUNT_FORMAT_FILESYSTEMS`) are signature/privileged
+  permissions, and the locale needs the hidden `LocalePicker`. Keeping them in a 300-line helper keeps them out of a
+  launcher that also runs a native core and parses files from the card, and lets Cocoon use the same flow.
+
+#### The interface BananaLauncher calls
+
+All calls are `ContentResolver.call(Uri.parse("content://org.bananaos.firstrun"), method, arg, extras)` from a
+background thread (they are binder calls; `formatCard` and `wifiScan` return at once). Every result Bundle has
+`ok` (boolean) and, if false, `error` (String). The caller needs the permission `org.bananaos.permission.FIRSTRUN`
+(`signature|privileged`): add `<uses-permission android:name="org.bananaos.permission.FIRSTRUN"/>` to the launcher's
+manifest. BananaLauncher gets it from its platform signature; Cocoon would get it as a privileged app (add it to its
+privapp-permissions file). For package visibility add `<queries><provider android:authorities="org.bananaos.firstrun"/></queries>`
+(BananaLauncher already has `QUERY_ALL_PACKAGES`).
+
+| Method | arg / extras | Returns | Notes |
+|---|---|---|---|
+| `state` | - | `version` (int, 1), `done` (boolean) | Call on first start. If `acquireUnstableContentProviderClient` returns null (helper not built) or `done` is true: no first run |
+| `locales` | - | `locales` (String[], BCP 47 tags the build ships), `current` (String) | The system's own list (`LocalePicker.getSupportedLocales`). Show names with `Locale.forLanguageTag(t).getDisplayName(locale)` |
+| `setLocale` | arg = tag, e.g. `de-DE` | - | System locale for every app. The launcher's activity gets a configuration change (`locale` is not in BananaLauncher's `configChanges`, so it is recreated: save the page index in `onSaveInstanceState`, or add `locale\|layoutDirection` to `configChanges` and reload strings) |
+| `wifiState` | - | `enabled` (boolean), `ssid` (String, "" if none) | Poll every 1-2 s on the Wi-Fi page to show "connected" |
+| `setWifiEnabled` | arg = `true`/`false` | - | |
+| `wifiScan` | - | `ssid` (String[]), `security` (String[]: `open`, `psk`, `sae`, `eap`, `wep`), `level` (int[], 0-4) | Starts a scan and returns the last results; call every ~5 s. Works with location off. Results may repeat an SSID (one per access point): group by SSID, keep the best level |
+| `wifiConnect` | extras: `ssid`, `security` (`open`/`psk`/`sae`), `password` | - | Saves and joins like Settings does. `eap`/`wep`: answer `unsupported security`; offer `Settings.Panel.ACTION_WIFI` instead. Then poll `wifiState` |
+| `setTimeZone` | arg = Olson id, e.g. `Europe/Berlin` | - | Also turns automatic time zone off (no SIM, so it would not detect one anyway). The list to show: `TimeZone.getAvailableIDs()` or ICU's `TimeZoneNames`; suggest from the chosen locale's country |
+| `setAutoTime` | arg = `true`/`false` | - | Network time is on by default; a toggle for players without Wi-Fi |
+| `card` | - | `state` = `none` / `mounted` / `checking` / `unmountable` / `unsupported` / `formatting`; with a card: `diskId`, `description`, `size` (bytes); when mounted: `path`, `label`, `fsType`, `uuid` | `mounted`: show the label and free space, nothing to do. `unmountable`/`unsupported`: offer "Erase and format". `none`: "insert a card or skip" |
+| `formatCard` | extras: `diskId` (from `card`), `confirm` = true | `state` = `formatting` | ERASES the card, as portable storage (exFAT/FAT, readable by a PC). Set `confirm` only after a screen that names the card (`description`, size) and needs a deliberate press. Poll `card` until `mounted` (seconds to a minute) |
+| `finish` | - | - | Marks the first run done (device-protected prefs of the helper). Call last, also when the player skips |
+
+Order the launcher should use: `state` -> language (`locales`, `setLocale`) -> Wi-Fi (`wifiState`, `wifiScan`,
+`wifiConnect`; skippable) -> time zone (`setTimeZone`, `setAutoTime`; preselect from the locale) -> card (`card`,
+`formatCard` only on an unreadable card) -> `finish`. Every page has Skip; Back goes to the previous page. If any call
+throws (helper updated away, permission missing), skip the first run rather than block the launcher.
+
+Testing without the launcher: on a userdebug build, `adb root`, then `adb shell content call --uri
+content://org.bananaos.firstrun --method state` (and `--method card`, `--method setTimeZone --arg Europe/Berlin`).
+Start the first run again: `adb shell pm clear org.bananaos.firstrun`.
+
+**Unverified:** the helper was written against lineage-24.0's APIs and never compiled (`LocalePicker`,
+`StorageManager.getDisks/getVolumes/partitionPublic`, `DiskInfo`/`VolumeInfo` hidden fields, `WifiManager.connect`).
+Whether vold formats a large card as exFAT (needs exfat support in the kernel and `mkfs.exfat`, which gamemode.mk adds)
+or vfat is vold's choice.
 
 ### No launcher chooser, ever
 
 The chooser (ResolverActivity) only appears when two HOME activities tie for best match with no default. In this
-image: Cocoon (priority 0) and Settings' FallbackHome (-1000). Launcher3, Launcher3QuickStep, Launcher3QuickStepGo,
-LineageSetupWizard and Provision are not installed (the strip, gaming/strip.mk). Cocoon's HOME role default
-is the Cocoon module's. Risk: any app the user installs later that declares HOME brings the chooser back, as on stock Android.
+image: the launcher (BananaLauncher's HOME has priority 2, Cocoon's 0) and Settings' FallbackHome (-1000). Launcher3, Launcher3QuickStep, Launcher3QuickStepGo,
+LineageSetupWizard and Provision are not installed (the strip, gaming/strip.mk). The launcher's HOME role default
+is the launcher module's. Risk: any app the user installs later that declares HOME brings the chooser back, as on stock Android.
 
 ### No lock screen, sleep returns to the game
 
@@ -121,7 +214,7 @@ default display, so the same switch applies to it.
 | Back on the controller | `KEY_BACK` (158) | `BACK` | Android's Back |
 | also mapped | 580 / 583 / 591 / 99 | `APP_SWITCH` / `ASSIST` / `DO_NOT_DISTURB` / `SYSRQ` (screenshot) | **unverified** whether physical buttons send these |
 
-The system Home key is deliberately never routed into a game: that is what makes "Home always returns to Cocoon"
+The system Home key is deliberately never routed into a game: that is what makes "Home always returns to the launcher"
 true in every app. A game or emulator that wants a "menu" button gets `BUTTON_MODE` or `F24`.
 
 ### Short press
@@ -129,7 +222,7 @@ true in every app. A game or emulator that wants a "menu" button gets `BUTTON_MO
 `DisplayHomeButtonHandler.handleHomeButton` -> `handleShortPressOnHome` -> `launchHomeFromHotKey` ->
 `startDockOrHome(displayId)` -> `ActivityTaskManagerInternal.startHomeOnDisplay` (fwb `PhoneWindowManager.java`,
 `RootWindowContainer.startHomeOnTaskDisplayArea`). Home is started **on the display the key event belongs to**:
-the default display gets Cocoon's HOME, the bottom display gets the secondary home (`resolveSecondaryHomeActivity`:
+the default display gets the launcher's HOME, the bottom display gets the secondary home (`resolveSecondaryHomeActivity`:
 the `SECONDARY_HOME` activity in the *same package* as the current HOME first, else `config_secondaryHomePackage`;
 `config_useSystemProvidedLauncherForSecondary` = true forces the config package).
 
@@ -137,10 +230,10 @@ Which display a controller key belongs to: the device has per-display focus (`co
 hardware/ayn DualScreenFrameworksResCommon; fwb config.xml:2813 default false), so a key without a display goes to the
 display that was last touched or focused. LineageOS's AynParts has **Settings > AYN > Display focus** (Free / Primary /
 Secondary, `DisplayFocusListPreference` -> `InputManager.addUniqueIdAssociationByDescriptor` for the controller):
-- Free (AynParts' default): Home goes home on whichever screen was used last. Touching Cocoon's bottom screen and
+- Free (AynParts' default): Home goes home on whichever screen was used last. Touching the launcher's bottom screen and
   pressing Home goes home on the bottom screen and leaves the top game where it is.
 - Primary: the controller, Home included, always acts on the top screen. The natural choice while a game is on top.
-Keep AynParts in the image (the strip) for this; Cocoon can also point users to it (the Cocoon module).
+Keep AynParts in the image (the strip) for this; the launcher can also point users to it (the launcher module).
 
 Home in the bottom screen's own navigation bar always acts on the bottom screen.
 
@@ -156,7 +249,7 @@ user's `LineageSettings.System.KEY_HOME_LONG_PRESS_ACTION` / `KEY_HOME_DOUBLE_TA
 longer read anywhere in the policy code; overlaying them would do nothing.
 
 - Hold Home = **8, LAST_APP** (lineage-sdk default 3, SEARCH = assistant). `ActionUtils.switchToLastApp` brings the most
-  recent task that is not the HOME package or SystemUI to the front with `moveTaskToFront`: from Cocoon, back into the
+  recent task that is not the HOME package or SystemUI to the front with `moveTaskToFront`: from the launcher, back into the
   game just left; from a game, to the app before it. No recents UI is involved (Launcher3QuickStep, the recents
   provider, is gone).
 - Double tap = **0, NOTHING**, and it must stay so: with any double-tap action, every single Home press waits
@@ -165,24 +258,93 @@ longer read anywhere in the policy code; overlaying them would do nothing.
 - `config_deviceHardwareKeys` = 67 (Home + Back + volume; LineageOS default 64) so Settings > System > Buttons shows
   the Home options and the user can change the above. Wake keys unchanged (64): no controller key wakes the screen.
 
-### The game stays alive behind Cocoon
+### The game stays alive behind the launcher
 
-Home starts Cocoon's existing task with `FLAG_ACTIVITY_NEW_TASK` (`startHomeOnTaskDisplayArea`); the game's activity is
+Home starts the launcher's existing task with `FLAG_ACTIVITY_NEW_TASK` (`startHomeOnTaskDisplayArea`); the game's activity is
 paused and stopped, never finished, and its process becomes the "previous" app, which lmkd kills only after cached
-apps. Resume is instant when Cocoon brings the game's task back instead of starting a new one. Conditions:
+apps. Resume is instant when the launcher brings the game's task back instead of starting a new one. Conditions:
 - "Don't keep activities" stays off (`always_finish_activities`, default 0).
-- Cocoon relaunches a running game by bringing its task forward (a launch intent with `FLAG_ACTIVITY_NEW_TASK`, no
-  `CLEAR_TASK`/`CLEAR_TOP`; the Cocoon module), and on the top display (`ActivityOptions.setLaunchDisplayId`) when launched from
+- The launcher relaunches a running game by bringing its task forward (a launch intent with `FLAG_ACTIVITY_NEW_TASK`, no
+  `CLEAR_TASK`/`CLEAR_TOP`; the launcher module), and on the top display (`ActivityOptions.setLaunchDisplayId`) when launched from
   the bottom screen, else the game opens on the bottom one.
 - Memory pressure is the strip and performance fragments (lmkd tuning, what runs in the background).
 - A game that saves and quits in its own `onStop()` will still do so: that is the game, not the system.
+
+### Home-return latency: the path and the budget (targets for the performance part)
+
+The path at lineage-24.0, from the controller's Home button to the launcher's first frame (fwb sources; line
+numbers at the commit read on 2026-12-06):
+
+1. **Input.** evdev -> InputReader -> InputDispatcher -> `PhoneWindowManager.interceptKeyBeforeDispatching` ->
+   `DisplayHomeButtonHandler.handleHomeButton` (PhoneWindowManager.java:2434). Home acts on **key up**, not key down:
+   the time the button is held is part of what the player feels (typically 50-120 ms) and no setting changes it.
+2. **Double-tap wait.** Skipped: with `config_doubleTapOnHomeBehavior` = 0 (our lineage-sdk overlay) the handler
+   posts at once (:2475 "Delay handling home if a double-tap is possible" -> `postDelayed(..., getDoubleTapTimeout())`,
+   300 ms, only when a double-tap action is set). A user who sets one in Settings > Buttons adds 300 ms to every Home.
+3. **Policy.** `handleShortPressOnHome` (:2155; dream check, no dreams here) -> `launchHomeFromHotKey` (:4846; keyguard
+   check, nothing to do without a keyguard; the Recents branch is never taken, there is no recents UI) ->
+   `startDockOrHome` (:7083): `stopAppSwitches()`, `sendCloseSystemWindows("homekey")` (collapses the shade or a
+   dialog), `isUserSetupComplete()` (1, provisioned), no dock intent, then
+   `ActivityTaskManagerInternal.startHomeOnDisplay` for the key's display. An external display gets
+   `KEY_GESTURE_TYPE_REJECT_HOME_ON_EXTERNAL_DISPLAY` instead.
+4. **WindowManager.** `RootWindowContainer.startHomeOnTaskDisplayArea` (:1442): resolve the HOME activity,
+   `shouldDelayHomeLaunch` (false: flag pinned off), `ActivityStartController.startHomeActivity` (:167):
+   `ACTIVITY_TYPE_HOME`, fullscreen, `FLAG_ACTIVITY_NEW_TASK`. The launcher's task already exists (singleTask), so this
+   is a **move to front plus `onNewIntent`**, a `TRANSIT_TO_FRONT` shell transition, not a new activity.
+5. **Pause and resume.** The game's activity is paused, then stopped. BananaLauncher's HomeActivity has
+   `resumeWhilePausing="true"`, so it resumes without waiting for the game's `onPause` (otherwise up to
+   `PAUSE_TIMEOUT` = 500 ms, ActivityRecord.java:411, behind a slow game). Then `onRestart`/`onStart`/`onNewIntent`/
+   `onResume` in the launcher's process, which is already running (warm).
+6. **First frame.** The launcher's window becomes visible; its SurfaceView gets a surface again and the core draws a
+   full frame. The transition starts once the launcher's window has drawn.
+7. **Animation.** Shell's DefaultTransitionHandler plays `taskToFrontEnterAnimation` = `@anim/task_open_enter`
+   (styles.xml:110; TransitionAnimationHelper `type == TRANSIT_TO_FRONT`): the launcher slides in from the right
+   (`translateX` 105% -> 0, 500 ms, `fast_out_extra_slow_in`), scaled by `transition_animation_scale`.
+
+Our settings on this path:
+
+| Setting | Where | Effect on Home |
+|---|---|---|
+| Double tap on Home = nothing | homeboot LineageSDK overlay | removes a 300 ms wait on every press |
+| `def_window_transition_scale` = 50% (AOSP 100%), `def_window_animation_scale` = 50% | android/product/overlay/BananaSettingsProvider | the slide-in takes 250 ms instead of 500 ms. Scale 0 (Developer options) removes it: the launcher is shown settled in its first frame |
+| `config_enableAppLaunchBlur` = false | perf overlay (BananaPerfFrameworks) | no blur rendered during app launches. Expected 0 ms on Home: the Home return is a plain task-to-front transition, not an app-launch animation. Its gain is GPU headroom while launching a game. Where exactly the flag is read was not traced (**unverified**) |
+| `persist.sysui.disableBlur=true` | perf.mk | no blur behind the shade; only matters if the shade is open when Home is pressed (`sendCloseSystemWindows` collapses it) |
+| Launcher kept alive | BananaLauncher `android:persistent="true"` (privileged app); Cocoon: HOME adj, never cached | the launcher is always warm; a cold start (process killed) would add 300-800 ms |
+| PinnerService pins the HOME APK (`config_pinnerHomePinBytes`, 60 MB, default) | AOSP, kept by the perf overlay | its pages never leave RAM; BananaLauncher's `libbanana.so` is mapped from the APK (`extractNativeLibs=false`), so the native core is pinned too |
+| `ThemeHomeDelay` off | homeboot release config | affects only the first Home after boot (holds of up to 15 s), not later returns |
+| `config_perDisplayFocusEnabled` / AynParts display focus | hardware/ayn, AynParts | which display's Home runs; no latency effect |
+
+Expected budget from **key up** (estimates from the path above, for a warm launcher on SM8550 at 120 Hz; **not
+measured**):
+
+| Stage | Budget (ms) | What would break it |
+|---|---|---|
+| 1. Input dispatch to the policy | 1-3 | a stuck input pipeline (an app not consuming keys does not matter: Home is handled before dispatch) |
+| 2. Double-tap wait | 0 | a double-tap action set by the user (+300) |
+| 3. Policy to `startHomeOnDisplay` (binder, settings read, close system windows) | 2-5 | |
+| 4. Start/move-to-front in WindowManager (global lock) | 3-10 | lock contention from a game starting activities |
+| 5. Launcher resume (`onNewIntent`, `onResume`) | 5-15 | work done in `onNewIntent`/`onResume` on the main thread; without `resumeWhilePausing`, a slow game `onPause` (up to 500) |
+| 6. First frame drawn and presented (surface back, one full core frame, SurfaceFlinger latch) | 15-35 | a full re-layout or texture upload on resume; the GPU still busy with the game's last frames |
+| **Key up to first launcher frame** | **~30-70** | cold process: +300-800 |
+| 7. Slide-in animation to settled (at our 50% scale) | +250 | 0 with animations off; 500 at the AOSP default |
+
+Targets I suggest for the performance part: key up -> first launcher pixel <= 80 ms (p90), key up -> settled <=
+350 ms with our animation scale. How to measure: a Perfetto trace with `input`, `wm`, `view` and `gfx` categories
+(InputDispatcher's HOME key-up event to the first SurfaceFlinger frame that contains the launcher's layer), or
+`adb shell getevent -lt` next to `logcat -b events` (`wm_set_resumed_activity`, `wm_on_resume_called`). A hot
+task-to-front does not always produce an `ActivityTaskManager: Displayed` line, so `boot-markers.sh` is for the boot,
+not for Home.
+
+Possible further cut (not done; the performance part's call): a faster or cross-fade `task_open_enter` /
+`task_open_exit` through a framework RRO (anim resources can be overlaid), or `transition_animation_scale` 0 by
+default.
 
 ## 3. Boot time
 
 | Change | Effect |
 |---|---|
 | Boot animation: one looping `p` part at 10 fps (`ro.product.bootanim.file=banana-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
-| `BANANA_BOOTANIMATION=none` | `debug.sf.nobootanimation=1`: bootanimation exits at once (`BootAnimationUtil.cpp bootAnimationDisabled`); black screens until Cocoon draws. Saves the animation's own CPU/GPU time (small) |
+| `BANANA_BOOTANIMATION=none` | `debug.sf.nobootanimation=1`: bootanimation exits at once (`BootAnimationUtil.cpp bootAnimationDisabled`); black screens until the launcher draws. Saves the animation's own CPU/GPU time (small) |
 | `config_checkWallpaperAtBoot` = false (config.xml:2052) | WindowManager doesn't hold the first frame for a wallpaper window (`DisplayContent.shouldWaitForSystemDecorWindowsOnBoot`) |
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
 | No keyguard | no keyguard window to draw before the screen is enabled |
@@ -236,7 +398,7 @@ Android 17 can hold the first Home launch until SystemUI has applied its colour 
   with `printflags | grep enable_home_delay` on a build. On the Thor, `boot-markers.sh` must print
   "ThemeHomeDelay off".
 
-### Dock (HDMI/DP): what puts Cocoon on the external display
+### Dock (HDMI/DP): what puts the launcher on the external display
 
 Read at lineage-24.0 (fwb `services/core/java/com/android/server/display` and `.../wm`). Release values come from
 build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
@@ -257,7 +419,7 @@ build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
    - `DisplayContent.updateContentMode` then calls `DisplayWindowSettings.setShouldShowSystemDecorsLocked(true)`.
      That starts system decorations and the secondary home on the display, through
      `RootWindowContainer.startSystemDecorations`.
-   - The home comes from `resolveSecondaryHomeActivity`, i.e. Cocoon's `SECONDARY_HOME`, so Cocoon appears on the TV
+   - The home comes from `resolveSecondaryHomeActivity`, i.e. the launcher's `SECONDARY_HOME`, so the launcher appears on the TV
      with no overlay at all.
    - `mirror_built_in_display` has no SettingsProvider default: it is `@SuppressLint("NoSettingsProvider")` in
      `Settings.java`, and 0 when unset.
@@ -270,8 +432,8 @@ build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
    - `display_settings.xml` entries (`shouldShowSystemDecors`, `isHomeSupported`) are keyed by display unique id (EDID)
      or by port. A product copy at `/product/etc/display_settings.xml` replaces the vendor one entirely
      (`DisplayWindowSettingsProvider.getVendorSettingsFile`), so it isn't needed for this and isn't shipped.
-4. **The Home key on the external display.** It is rejected (see "Short press"). In dock mode, "Home" has to be Cocoon's
-   own button, or the Thor menu starting Cocoon's `SECONDARY_HOME` with `ActivityOptions.setLaunchDisplayId(<external id>)`.
+4. **The Home key on the external display.** It is rejected (see "Short press"). In dock mode, "Home" has to be the launcher's
+   own button, or the Thor menu starting the launcher's `SECONDARY_HOME` with `ActivityOptions.setLaunchDisplayId(<external id>)`.
 5. **Making the TV the main display with the internal panels off.** A device-state layout can't name an arbitrary TV.
    - Layout `<display>` entries take an `<address>`, a physical display id that includes the monitor's EDID, or a
      `<port>`. For a port alone, `DeviceStateToLayoutMap` builds an address from the port number only, which its own
@@ -279,22 +441,22 @@ build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
    - So a DOCKED state can't reliably make the external display the default display, and every layout must keep one
      internal panel as `defaultDisplay`.
    - Practical design: in DOCKED, keep the top panel as the (logical) default display but powered down, or let the
-     external display be extended with Cocoon's secondary home and launch games there.
+     external display be extended with the launcher's secondary home and launch games there.
 
 ### Measuring the boot (for the measurement harness)
 
-`android/homeboot/tools/boot-markers.sh [-s SERIAL] --home <cocoon package>` right after a boot prints, in ms since
+`android/homeboot/tools/boot-markers.sh [-s SERIAL] --home <launcher package: org.bananaos.launcher or rip.moth.cocoonshell>` right after a boot prints, in ms since
 the kernel started:
 
 | Marker | Source |
 |---|---|
 | `boot_progress_start`, `_preload_*`, `_system_run`, `_pms_*`, `_ams_ready`, `_enable_screen` | events log (`logcat -b events`); value is uptime ms |
 | `ThemeHomeDelay off / released / TIMEOUT` | main log: ActivityManagerService "not delayable" (expected with the pinned flag), SystemUI "ThemeOverlayController ready", or "not responding" (the 15 s hold happened) |
-| `home first frame (<cocoon>/...)` | main log `ActivityTaskManager: Displayed <component> for user 0: +...` (`ActivityMetricsLogger.logAppDisplayed`); the line's uptime stamp; the secondary home's line follows |
+| `home first frame (<launcher>/...)` | main log `ActivityTaskManager: Displayed <component> for user 0: +...` (`ActivityMetricsLogger.logAppDisplayed`); the line's uptime stamp; the secondary home's line follows |
 | `wm_boot_animation_done` | events log 31007: animation stopped, screen and input enabled. **This is "usable"** |
 | `sys.boot_completed` | `bootstat -p` `boot_complete` (seconds) |
 
-The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment a button works) and Cocoon's first
+The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment a button works) and the launcher's first
 `Displayed` line. A capture is saved in `./boot-<time>/` and can be re-read with `--from`.
 
 ## Verified here, and how
@@ -314,20 +476,24 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
 - Nothing was built: the four RROs, the genrule (`soong_zip -C/-f/-D`), `prebuilt_media` with `filename`, and the
   product sepolicy (types declared in `PRODUCT_PRIVATE_SEPOLICY_DIRS`) have not been through Soong or the policy
   compiler. aapt2 was not run.
-- On a Thor: no keyguard after power off/on; Cocoon first with no chooser; the bottom panel's secondary home; Home
+- On a Thor: no keyguard after power off/on; the launcher first with no chooser; the bottom panel's secondary home; Home
   hold = last app; the navigation bar switch; the animation's orientation (and whether the bottom panel shows it); the boot-time saving.
 - Which controller buttons physically send 580/583/591/99.
+- `BananaFirstRun`: not compiled; its hidden-API calls and permissions are as read at lineage-24.0.
+- The Home-return budget: estimates from the code path, no trace from a device.
 - The full edition's Google setup wizard stepping aside on a provisioned device.
 
 ## Agreements with other parts
 
-- Cocoon (its module): `SECONDARY_HOME` activity in Cocoon's own package; `config_secondaryHomePackage` = Cocoon's package
-  (the existing BananaFrameworks overlay still has a placeholder); relaunch running games by bringing their task
-  forward; launch on the top display from the bottom screen; optionally `directBootAware` to skip FallbackHome;
-  links to Settings' language / Wi-Fi / date screens for the first run.
+- The launcher (BananaLauncher or Cocoon, its module): `SECONDARY_HOME` activity in its own package and
+  `config_secondaryHomePackage` set by its own overlay (CocoonFrameworksOverlay does this for Cocoon; BananaLauncher
+  still needs one, and gaming/launcher.mk is still empty: see the boot-path audit); relaunch running games by bringing
+  their task forward; launch on the top display from the bottom screen; keep `onNewIntent`/`onResume` light (Home
+  budget); optionally `directBootAware` to skip FallbackHome; with `BANANA_FIRSTRUN=true`, the first run through
+  `org.bananaos.firstrun` (interface above), otherwise links to Settings' language / Wi-Fi / date screens.
 - Thor menu: the AYN key (`F24`) is never intercepted by the system; the menu may offer
   `persist.banana.navbar` (needs `platform_app` signing) and the display-focus choice.
 - Strip (gaming/strip.mk): owns provisioning (`BananaProvisionOverlay`, the only mechanism); keep AynParts (display focus);
   LineageSetupWizard stays removed unless the guided first run is wanted.
-- Measurements: the markers above; `boot-markers.sh`.
+- Measurements: the boot markers above (`boot-markers.sh`); the Home-return budget and targets in section 2.
 - RetroArch defaults: bind the menu toggle to `BUTTON_MODE` (or `F24`), never to Home.

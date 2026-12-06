@@ -1,14 +1,13 @@
 #
-# BananaOS gaming fragment: boot straight into Cocoon, the Home button, the first run, sleep without a lock screen.
-# docs/gaming-lineage/home-boot.md explains every choice; android/homeboot holds the modules.
+# BananaOS gaming fragment: boot straight into the launcher, the Home button, the first run, sleep without a lock
+# screen. docs/gaming-lineage/home-boot.md explains every choice; android/homeboot holds the modules.
 #
-# Included by: the product, after banana.mk, with
-#     $(call inherit-product, vendor/banana/android/product/gaming/home-boot.mk)
-# (wired by the integration agent / lead; this file does not edit banana.mk or lineage_banana_thor.mk).
+# Included by: android/product/banana.mk, with the other gaming fragments.
 #
 # Depends on (owned elsewhere, not set here):
-#   - Cocoon as the only HOME and the bottom panel's SECONDARY_HOME, config_secondaryHomePackage pointing at it
-#     (the Cocoon module: Cocoon's module and role defaults; today android/product/overlay/BananaFrameworks).
+#   - Exactly one HOME app, chosen by BANANA_LAUNCHER (lineage_banana_thor.mk): BananaLauncher (gaming/launcher.mk)
+#     or Cocoon (gaming/cocoon.mk), each with its own overlay for the bottom panel's SECONDARY_HOME
+#     (config_secondaryHomePackage). "The launcher" below means whichever one is built.
 #   - Launcher3* and LineageSetupWizard removed (android/product/strip). Provision does NOT come back: main.mk
 #     collects overrides from the unfiltered package list, so LineageSetupWizard's "overrides: Provision"
 #     (packages/apps/SetupWizard/app/Android.bp) still applies (found by the strip work).
@@ -20,22 +19,34 @@
 # Switches (set in the environment before "breakfast", like BANANA_STRIP_AGGRESSIVE):
 #   BANANA_BOOTANIMATION  short (default) | lineage | none
 #   BANANA_NAVBAR         hidden (default) | shown     first-boot value of persist.banana.navbar (top screen)
+#   BANANA_FIRSTRUN       false (default) | true       the lean first run inside the launcher (BananaFirstRun)
+#   BANANA_DOCK_HOME      false (default) | true       an external display turns on without asking (userdebug only)
 #
 
 BANANA_HOMEBOOT_DIR := vendor/banana/android/homeboot
 
-# --- First run: none. Provisioned from the first boot -----------------------------------------------------------
-# With BananaProvisionOverlay (above) and no wizard or Provision installed, the first HOME after boot is Cocoon
+# --- First run: none by default. Provisioned from the first boot ------------------------------------------------
+# With BananaProvisionOverlay (above) and no wizard or Provision installed, the first HOME after boot is the launcher
 # (after Settings' FallbackHome for the moment user 0's storage takes to unlock). Language, Wi-Fi, time zone and (full
-# edition) the Google account are reached from Cocoon or the Thor menu through Settings' own screens. Our overlays:
-# no keyguard and no wallpaper wait (Frameworks), rotation (SettingsProvider), Home key (LineageSDK), stats off
-# (LineageSettingsProvider: LineageOS turns them on because its wizard asks; nobody asks here).
+# edition) the Google account are reached from the launcher or the Thor menu through Settings' own screens. Our
+# overlays: no keyguard and no wallpaper wait (Frameworks), rotation (SettingsProvider), Home key (LineageSDK), stats
+# off (LineageSettingsProvider: LineageOS turns them on because its wizard asks; nobody asks here).
 PRODUCT_PACKAGES += \
     BananaHomeBootFrameworksOverlay \
     BananaHomeBootSettingsProviderOverlay \
     BananaHomeBootLineageSDKOverlay \
     BananaHomeBootLineageSettingsOverlay
 
+# BANANA_FIRSTRUN=true: the lean first run (language, Wi-Fi, time zone, the storage card), drawn by the launcher on
+# its own first start, not a wizard before it. This adds only its platform half, BananaFirstRun: a call()-only
+# provider on /system_ext that does the settings writes (no UI, no boot receiver, nothing on the boot path). The
+# launcher finds it by its authority, org.bananaos.firstrun; absent (the default), the launcher shows no first run.
+# The interface is in docs/gaming-lineage/home-boot.md, "Optional lean first run".
+BANANA_FIRSTRUN ?= false
+ifeq ($(BANANA_FIRSTRUN),true)
+PRODUCT_PACKAGES += \
+    BananaFirstRun
+endif
 # --- Boot animation -----------------------------------------------------------------------------------------------
 # LineageOS's (vendor/lineage/bootanimation) ends with a "c" part of 210 frames at 60 fps: 3.5 s played to the end
 # AFTER the system is ready, during which WindowManager keeps input off and sys.boot_completed waits
@@ -50,7 +61,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
 endif
 ifeq ($(BANANA_BOOTANIMATION),none)
 # No animation at all: bootanimation exits at once (cmds/bootanimation/BootAnimationUtil.cpp bootAnimationDisabled).
-# The panels show the bootloader's splash, then black, until Cocoon draws. Saves the animation's GPU/CPU time
+# The panels show the bootloader's splash, then black, until the launcher draws. Saves the animation's GPU/CPU time
 # during boot (small) at the cost of no sign of life for several seconds.
 PRODUCT_SYSTEM_PROPERTIES += \
     debug.sf.nobootanimation=1
@@ -78,15 +89,15 @@ PRODUCT_RELEASE_CONFIG_MAPS += \
 # SystemUI's "connected display" prompt (ExternalDisplayPolicy.handleExternalDisplayConnectedLocked). This property
 # skips the prompt, but only on userdebug and eng builds (ExternalDisplayPolicy.shouldAutoEnable). Once on, the
 # display is "extended" by default (Settings.Secure.mirror_built_in_display = 0), so WindowManager gives it system
-# decorations and starts the secondary home on it: Cocoon's SECONDARY_HOME (docs/gaming-lineage/home-boot.md, "Dock").
+# decorations and starts the secondary home on it: the launcher's SECONDARY_HOME (docs/gaming-lineage/home-boot.md, "Dock").
 BANANA_DOCK_HOME ?= false
 ifeq ($(BANANA_DOCK_HOME),true)
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.sys.display.enable_on_connect.external=true
 endif
 
-# --- Keeping a game alive behind Cocoon -------------------------------------------------------------------------
-# Home only moves Cocoon's task to the front (RootWindowContainer.startHomeOnTaskDisplayArea); the game is paused
+# --- Keeping a game alive behind the launcher ---------------------------------------------------------------------
+# Home only moves the launcher's task to the front (RootWindowContainer.startHomeOnTaskDisplayArea); the game is paused
 # and stopped, not finished. These make sure nothing turns that into a kill:
 #   - "Don't keep activities" off (Settings.Global.ALWAYS_FINISH_ACTIVITIES; AOSP default 0, not changed).
 #   - lmkd: ro.lmk.kill_heaviest_task (banana.mk); the PREVIOUS app adj protects the game just left. Further lmkd

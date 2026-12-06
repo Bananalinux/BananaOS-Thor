@@ -61,7 +61,7 @@ if command -v zip >/dev/null && command -v unzip >/dev/null; then
 fi
 
 # 3 ---------------------------------------------------------------------------------------------------------------
-for x in $(find "$top/overlay" -name '*.xml'); do
+for x in $(find "$top/overlay" "$top/firstrun" -name '*.xml'); do
     python3 -I -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' "$x" && ok "parses $x" \
         || bad "parses $x"
 done

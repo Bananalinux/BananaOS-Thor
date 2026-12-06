@@ -1,0 +1,92 @@
+"""The command line end to end, through the POSIX sh entry point, with tests/fake-adb standing in for adb."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BENCH = os.path.dirname(HERE)
+sys.path.insert(0, BENCH)
+
+from tests.test_logic import write_run  # noqa: E402
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def bench(*args):
+    env = dict(os.environ, ADB=os.path.join(HERE, "fake-adb"))
+    p = subprocess.run(["sh", os.path.join(BENCH, "bench")] + list(args), stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, env=env, timeout=120)
+    return p.returncode, p.stdout.decode()
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def test_check_parity(self):
+        rc, out = bench("check-parity")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("rows OK", out)
+
+    def test_doctor(self):
+        rc, out = bench("doctor", "--profile", os.path.join(BENCH, "configs", "ours.ini"))
+        self.assertIn("ok   adb sees a device", out)
+        self.assertIn("ok   wall/monotonic clock offset", out)
+        self.assertIn("org.bananaos.launcher/.HomeActivity", out)
+        self.assertIn("ok   packages.menu installed", out)
+        self.assertEqual(rc, 0, out)
+
+    def test_discover(self):
+        rc, out = bench("discover")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("launcher = org.bananaos.launcher/.HomeActivity", out)
+        self.assertIn("launcher_bottom = org.bananaos.launcher/.BottomActivity", out)
+        self.assertIn("KEY_F24 (AYN key)", out)
+        self.assertIn("touchscreen", out)
+
+    def test_parity_non_interactive(self):
+        out_dir = os.path.join(self.d, "ours")
+        rc, out = bench("parity", "--profile", os.path.join(BENCH, "configs", "ours.ini"), "--out", out_dir,
+                        "--non-interactive")
+        self.assertEqual(rc, 0, out)
+        res = read(os.path.join(out_dir, "parity-results.tsv"))
+        self.assertIn("menu.installed\tparity\tmenu\tThe menu's app is installed\tpass", res)
+        self.assertIn("display.two_panels\tparity\tdisplay\tBoth panels are displays Android drives\tpass", res)
+        self.assertIn("home.no_stock_launcher\taddition", res)
+        self.assertIn("\tpending\t", res)
+        self.assertTrue(os.path.exists(os.path.join(out_dir, "meta.json")))
+
+    def test_report(self):
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        write_run(s, {"ram.idle.dumpsys_used_ram_kb": [2600000] * 3})
+        write_run(o, {"ram.idle.dumpsys_used_ram_kb": [2100000] * 3}, {"edition": "lite"})
+        rc, out = bench("report", "--stock", s, "--ours", o, "-o", os.path.join(self.d, "r.md"))
+        self.assertEqual(rc, 2, out)  # INCOMPLETE: most criteria not measured in this made-up pair
+        md = read(os.path.join(self.d, "r.md"))
+        self.assertIn("ram.idle.dumpsys_used_ram_kb", md)
+        self.assertIn("Not measured on one or both sides", md)
+
+    def test_sample_html(self):
+        p = subprocess.run([sys.executable, os.path.join(HERE, "make_sample.py"), self.d], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=300)
+        self.assertEqual(p.returncode, 0, p.stdout.decode())
+        page = read(os.path.join(self.d, "bench-sample.html"))
+        self.assertIn("SAMPLE DATA FROM FIXTURES, NOT MEASUREMENTS", page)
+        self.assertEqual(page.count("<svg"), 6)  # 2 RAM, 1 timings, 3 frame-time distributions
+        self.assertIn("frames on the bottom panel (60 Hz)", page)
+        self.assertIn("<table>", page)
+        md = read(os.path.join(self.d, "bench-sample.md"))
+        self.assertTrue(md.startswith("> SAMPLE DATA FROM FIXTURES"))
+
+
+if __name__ == "__main__":
+    unittest.main()

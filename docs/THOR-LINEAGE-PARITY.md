@@ -188,7 +188,8 @@ write to `pwm1` is undone at the next evaluation. So `banana-hwd` moves the trip
 and safety rules of thor-features' `fanctl` (Apache-2.0): profiles `stock`, `quiet` (the default: only `usb-therm`'s
 43 °C trip, which spun the fan at idle while charging, moved to 60 °C), `moderate` (-5 °C), `aggressive` (-10 °C),
 `max` (from 40 °C). Never above a boot value, never a trip removed. No "off" and no fixed speed on this kernel: those
-were Linux-only (the kernel's protection stays).
+were Linux-only (the kernel's protection stays). Stock's own names `smart` and `sports` are accepted, and stock's
+curve editor is `FAN CURVE` (mode `custom`; docs/gaming-lineage/parity.md).
 
 **done here** (tested against a stand-in `/sys` built from fanctl's description); on a Thor: **unverified**.
 
@@ -198,6 +199,9 @@ Off, battery colour, the system's colour, one colour, three levels, breathing: a
 AYN's nodes `left:stick:0`-`3` and `right:stick:0`-`3` (`multi_intensity` "R G B", from LineageOS's hardware/ayn), with
 SELinux through the attribute hardware/ayn exports for its own AynParts. **done here**; on a Thor **unverified**.
 
+The lights can also follow the screen: `LEDS MODE screen` with `LEDS SCREEN <rrggbb>` from the launcher or ThorMenu,
+and `LEDS FOLLOW <brightness>` (docs/gaming-lineage/parity.md).
+
 Conflict: LineageOS's **AynParts** (Settings > AYN, RGB lighting) writes the same nodes when its switch is on, and
 at boot. **needs ROM**: leave its RGB switch off (its default) or take AynParts out (it also holds the stick
 calibration and button mapping pages, which are worth keeping). LineageOS's `charger_rgb` lights them in off-mode
@@ -205,10 +209,10 @@ charging only, which doesn't conflict.
 
 ## Performance modes (THOR-OS.md, `banana-perf`)
 
-Per-system and per-game profiles (`ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic`), each a share
-of each cluster's top clock: `PERF SET` and `GAME START <system> <profile>` in `banana-hwd`. AYN's kernel has
-`walt`, not `schedutil`, so a cluster keeps `walt` where the Linux image set `schedutil` (the caps still apply).
-**done here**. Qualcomm's power HAL also moves these limits for its boosts; whether it undoes the caps during a game:
+Per-system and per-game profiles (`ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic`):
+`PERF SET` and `GAME START <system> <profile>` in `banana-hwd`. On AYN's kernel every cluster stays on `walt`; only
+limits, floors and top-app's `uclamp.min` move, never under the vendor's floors (docs/gaming-lineage/perf.md is the
+specification). **done here**. Qualcomm's power HAL also moves these limits for its boosts; whether it undoes the caps during a game:
 **unverified** (if it does: **needs ROM**, its `perfconfigstore.xml`/boost hints). The GPU boost row: offered only if
 the kernel's table has the higher clock (AYN's kgsl table not read here): **unverified**.
 
@@ -219,8 +223,8 @@ the kernel's table has the higher clock (AYN's kgsl table not read here): **unve
 | the menu on both panels through KMS | the launcher as HOME on the top display and SECONDARY_HOME on the bottom one (ROM overlay) | **needs launcher** / ROM agent's overlay |
 | RetroArch on one panel, the menu's game panel (save/load/companions) on the other | RetroArch on the top display; the launcher's game panel on the bottom display while the game runs (two apps resumed at once: Android's multi-resume) | **needs launcher**; RetroArch's commands from our panel (save/load state) need RetroArch's network command interface (UDP 55355, `network_cmd_enable` in the config we pass): **unverified** |
 | a "second screen" window (melonDS, Azahar) to the bottom panel | each app's own handling of a second display (Azahar and melonDS have dual-screen options; none was tried on two displays) | **unverified** |
-| a PC game's bottom screen switched off | the launcher can dim the bottom display (`BACKLIGHT bottom 0`, or Android's per-display brightness) | **needs launcher** |
-| both panels' brightness separately | `banana-hwd BACKLIGHT top|bottom` (raw), and Android's own per-display brightness | **done here** (raw) / **needs launcher** |
+| a PC game's bottom screen switched off | the device state `TOP_SCREEN_ONLY` (device/ayn/odin2thor's device_state_configuration.xml), requested by ThorMenu; touch alone off with `banana-hwd TOUCH bottom off` | **needs ThorMenu** (docs/gaming-lineage/parity.md, "Screens") |
+| both panels' brightness separately | Android's per-display brightness: the device tree no longer leads the bottom panel's brightness from the top one (no `leadDisplayAddress`). `banana-hwd BACKLIGHT` is off on LineageOS (SELinux keeps the backlight nodes from it) | **needs ThorMenu** |
 
 ## Web browser (THOR-OS.md "The web browser")
 
@@ -281,7 +285,7 @@ Updater app is removed by the ROM (it would offer LineageOS's builds). Applying 
 |---|---|---|
 | PipeWire over AudioReach | Qualcomm's audio HAL | as LineageOS (**needs ROM**: nothing) |
 | wpa_supplicant, ath12k; BlueZ | qcacld ("kiwi"), Qualcomm's BT stack | as LineageOS; 6 GHz WPA3 known issue (`docs/THOR-LINEAGE.md`) |
-| zram at half the RAM, LZ4 + zstd recompression | no zram in the device's fstab | **needs ROM** (one fstab line, `docs/THOR-LINEAGE.md`) |
+| zram at half the RAM, LZ4 + zstd recompression | zram already: the vendor's `init.kernel.post_boot.sh` sizes zram0 at 50 % of RAM capped at 4 GB at `sys.boot_completed`, swappiness 100 (docs/gaming-lineage/perf.md); `android/product/gaming/perf.mk` sets lz4. No fstab line needed; no zstd recompression | **done** (vendor + perf.mk); on a Thor **unverified** |
 | `tune`: sysctls, MGLRU TTL, THP defer, cpu0 idle quirk, card I/O scheduler, OOM protection | LineageOS/vendor init scripts set their own; none of the Linux values applied | **needs ROM** (init `write`s in the device's .rc, each to be measured as THOR-TUNING.md says); the cpu0 idle quirk is mainline-specific (GMU), not for the vendor kernel |
 | Mesa Turnip with autotune patches | Qualcomm's Adreno driver (blobs); emulators that bundle Turnip (Dolphin, Azahar, ARMSX2, Vita3K with custom drivers) can load their own | as each app |
 

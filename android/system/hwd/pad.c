@@ -1,0 +1,229 @@
+/*
+ * The device side of parity.h: input nodes found by name, the remap layer's grab of the built-in pad and its two
+ * uinput devices ("Banana Pad", "Banana Pad Mouse"), and the transform (padmap.c) between them.
+ *
+ * The virtual pad keeps the built-in pad's bus, vendor, product and version (045e:028e v1234 on AYN's moorechip
+ * driver), so Android picks the same key layout for it (hardware/ayn keylayout Vendor_045e_Product_028e_Version_1234.kl)
+ * and games see the same controller. The remap layer only runs when PAD REMAP holds something other than the
+ * identity: with nothing to change, the pad is never grabbed.
+ *
+ * Not on a Thor yet: whether the grabbed original still shows in Android's input device list (it sends nothing
+ * while grabbed), and rumble: the virtual pad has no force feedback, so a game's rumble on the pad is lost while the
+ * layer runs (docs/gaming-lineage/parity.md).
+ */
+#include "parity.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <linux/uinput.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#define BITS_LONG (sizeof(long) * 8)
+#define NLONGS(x) (((x) + BITS_LONG - 1) / BITS_LONG)
+#define TEST_BIT(b, a) (((a)[(b) / BITS_LONG] >> ((b) % BITS_LONG)) & 1UL)
+
+/* the first /dev/input/event* whose EVIOCGNAME is exactly name; a plain file named <name> under dev/input/by-name
+ * stands in for it in the tests (no ioctls there) */
+int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
+{
+    char dir[HWD_PATH], p[HWD_PATH + 300], got[128];
+    DIR *d;
+    struct dirent *e;
+    int fd = -1;
+    if (!name || !*name)
+        return -1;
+    hwd_join(dir, sizeof dir, h->cfg.dev, "input");
+    snprintf(p, sizeof p, "%s/by-name/%s", dir, name);
+    if (access(p, F_OK) == 0 && (fd = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) >= 0) {
+        snprintf(path, n, "%s", p);
+        return fd;
+    }
+    if (!(d = opendir(dir)))
+        return -1;
+    while ((e = readdir(d)) && fd < 0) {
+        int f;
+        if (strncmp(e->d_name, "event", 5))
+            continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if ((f = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
+            continue;
+        memset(got, 0, sizeof got);
+        if (ioctl(f, EVIOCGNAME(sizeof got - 1), got) >= 0 && !strcmp(got, name)) {
+            fd = f;
+            snprintf(path, n, "%s", p);
+        } else
+            close(f);
+    }
+    closedir(d);
+    return fd;
+}
+
+static void emit_cb(void *ctx, int dev, int type, int code, int value)
+{
+    struct parity *p = ctx;
+    struct input_event ev;
+    int fd = dev == PADMAP_MOUSE ? p->ui_mouse_fd : p->ui_pad_fd;
+    if (fd < 0)
+        return;
+    memset(&ev, 0, sizeof ev);
+    ev.type = (unsigned short)type;
+    ev.code = (unsigned short)code;
+    ev.value = value;
+    if (write(fd, &ev, sizeof ev) < 0) {}   /* a full queue drops the event, as the kernel would */
+}
+
+static int uinput_open(struct hwd *h)
+{
+    char path[HWD_PATH];
+    hwd_join(path, sizeof path, h->cfg.dev, "uinput");
+    return open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
+static int make_mouse(struct hwd *h)
+{
+    struct uinput_setup us;
+    int fd = uinput_open(h);
+    if (fd < 0)
+        return -1;
+    ioctl(fd, UI_SET_EVBIT, EV_KEY);
+    ioctl(fd, UI_SET_EVBIT, EV_REL);
+    ioctl(fd, UI_SET_EVBIT, EV_SYN);
+    ioctl(fd, UI_SET_KEYBIT, BTN_LEFT);
+    ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
+    ioctl(fd, UI_SET_RELBIT, REL_X);
+    ioctl(fd, UI_SET_RELBIT, REL_Y);
+    memset(&us, 0, sizeof us);
+    us.id.bustype = BUS_VIRTUAL;
+    us.id.vendor = 0x1209;   /* pid.codes' test vendor: no layout file matches it */
+    us.id.product = 0x0001;
+    snprintf(us.name, sizeof us.name, "Banana Pad Mouse");
+    if (ioctl(fd, UI_DEV_SETUP, &us) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+int pad_remap_start(struct parity *p, struct hwd *h)
+{
+    unsigned long evbits[NLONGS(EV_CNT)], keybits[NLONGS(KEY_CNT)], absbits[NLONGS(ABS_CNT)];
+    struct input_id id;
+    struct uinput_setup us;
+    struct padmap_cfg c;
+    int fd, ui;
+    if (p->ui_pad_fd >= 0)
+        return 0;
+    padmap_cfg_defaults(&c);
+    if (padmap_cfg_parse(&c, p->st.remap) || padmap_cfg_is_identity(&c))
+        return -1;
+    if ((fd = input_open_by_name(h, p->cfg.pad_name, p->pad_path, sizeof p->pad_path)) < 0)
+        return -1;
+    memset(evbits, 0, sizeof evbits);
+    memset(keybits, 0, sizeof keybits);
+    memset(absbits, 0, sizeof absbits);
+    memset(&id, 0, sizeof id);
+    if (ioctl(fd, EVIOCGBIT(0, sizeof evbits), evbits) < 0 || ioctl(fd, EVIOCGID, &id) < 0) {
+        close(fd);       /* not an evdev node (the tests' stand-in): the layer can't run here */
+        return -1;
+    }
+    ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keybits), keybits);
+    ioctl(fd, EVIOCGBIT(EV_ABS, sizeof absbits), absbits);
+    if ((ui = uinput_open(h)) < 0) {
+        close(fd);
+        return -1;
+    }
+    padmap_init(&p->map, &c);
+    ioctl(ui, UI_SET_EVBIT, EV_SYN);
+    ioctl(ui, UI_SET_EVBIT, EV_KEY);
+    for (int k = 0; k < KEY_CNT; k++)
+        if (TEST_BIT(k, keybits))
+            ioctl(ui, UI_SET_KEYBIT, k);
+    for (int i = 0; i < c.nremap; i++)   /* a key the pad doesn't have, mapped to */
+        if (c.remap_to[i] > 0 && c.remap_to[i] < KEY_CNT)
+            ioctl(ui, UI_SET_KEYBIT, c.remap_to[i]);
+    if (TEST_BIT(EV_ABS, evbits)) {
+        ioctl(ui, UI_SET_EVBIT, EV_ABS);
+        for (int a = 0; a < ABS_CNT; a++) {
+            struct input_absinfo ai;
+            struct uinput_abs_setup as;
+            if (!TEST_BIT(a, absbits) || ioctl(fd, EVIOCGABS(a), &ai) < 0)
+                continue;
+            ioctl(ui, UI_SET_ABSBIT, a);
+            memset(&as, 0, sizeof as);
+            as.code = (unsigned short)a;
+            as.absinfo = ai;
+            ioctl(ui, UI_ABS_SETUP, &as);
+            padmap_set_range(&p->map, a, ai.minimum, ai.maximum);
+            p->map.raw[a] = p->map.out[a] = ai.value;
+        }
+    }
+    memset(&us, 0, sizeof us);
+    us.id = id;      /* the same ids: the same .kl and the same controller to a game */
+    snprintf(us.name, sizeof us.name, "Banana Pad");
+    if (ioctl(ui, UI_DEV_SETUP, &us) < 0 || ioctl(ui, UI_DEV_CREATE) < 0) {
+        close(ui);
+        close(fd);
+        return -1;
+    }
+    if (ioctl(fd, EVIOCGRAB, 1) < 0) {   /* someone else has it: give up rather than send every press twice */
+        ioctl(ui, UI_DEV_DESTROY);
+        close(ui);
+        close(fd);
+        return -1;
+    }
+    p->pad_fd = fd;
+    p->ui_pad_fd = ui;
+    p->ui_mouse_fd = c.mouse_enabled ? make_mouse(h) : -1;
+    p->map.emit = emit_cb;
+    p->map.ctx = p;
+    return 0;
+}
+
+void pad_remap_stop(struct parity *p)
+{
+    if (p->pad_fd >= 0) {
+        ioctl(p->pad_fd, EVIOCGRAB, 0);
+        close(p->pad_fd);
+    }
+    if (p->ui_pad_fd >= 0) {
+        ioctl(p->ui_pad_fd, UI_DEV_DESTROY);
+        close(p->ui_pad_fd);
+    }
+    if (p->ui_mouse_fd >= 0) {
+        ioctl(p->ui_mouse_fd, UI_DEV_DESTROY);
+        close(p->ui_mouse_fd);
+    }
+    p->pad_fd = p->ui_pad_fd = p->ui_mouse_fd = -1;
+    p->map.mouse = 0;
+}
+
+void pad_remap_read(struct parity *p, long long now_ms)
+{
+    struct input_event ev[64];
+    for (;;) {
+        ssize_t r = read(p->pad_fd, ev, sizeof ev);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r < 0 && errno == EAGAIN)
+            return;
+        if (r <= 0) {    /* the pad went away (ENODEV): the layer waits for it to come back (parity_tick) */
+            pad_remap_stop(p);
+            return;
+        }
+        for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++)
+            padmap_event(&p->map, now_ms, ev[i].type, ev[i].code, ev[i].value);
+    }
+}
+
+int pad_remap_tick(struct parity *p, long long now_ms, int elapsed_ms)
+{
+    if (p->ui_pad_fd < 0)
+        return 0;
+    return padmap_tick(&p->map, now_ms, elapsed_ms);
+}

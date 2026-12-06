@@ -54,7 +54,8 @@ if [ ! -x "$bin/checkpolicy" ] || [ ! -x "$bin/secilc" ] || [ "$(cat "$bin/.se.s
     cp -r "$b/libsepol/cil/include/cil" "$b/inc/sepol/cil"
     inc="-I$b/libsepol/include -I$b/inc"
     make -s -C "$b/checkpolicy" -j"$j" checkpolicy CFLAGS="-O2 -w $inc" LIBSEPOLA="$b/libsepol/src/libsepol.a" >/dev/null
-    make -s -C "$b/secilc" -j"$j" secilc CFLAGS="-O2 -w $inc" LIBSEPOLA="$b/libsepol/src/libsepol.a" >/dev/null
+    # secilc's Makefile links with -lsepol: -L makes that the libsepol.a built above, not a distribution's
+    make -s -C "$b/secilc" -j"$j" secilc CFLAGS="-O2 -w $inc" LDFLAGS="-L$b/libsepol/src" LIBSEPOLA="$b/libsepol/src/libsepol.a" >/dev/null
     cp "$b/checkpolicy/checkpolicy" "$b/secilc/secilc" "$bin/"
     rm -rf "$b"
     echo "$se_stamp" > "$bin/.se.stamp"

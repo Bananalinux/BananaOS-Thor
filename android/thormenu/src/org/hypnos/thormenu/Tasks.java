@@ -42,7 +42,7 @@ final class Tasks {
     private final Context context;
     private final ActivityManager am;
     private final PackageManager pm;
-    private Set<String> homes;
+    private volatile Set<String> homes;	// (made once; read on the main thread (game) and the worker (recents))
 
     Tasks(Context context) {
         this.context = context;

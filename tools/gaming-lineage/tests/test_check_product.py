@@ -88,6 +88,8 @@ class Fixture:
         # The fake BananaOS repository: the real product files, plus stand-ins for modules other areas define.
         shutil.copytree(os.path.join(REPO, "android", "product"), f"{b}/android/product")
         shutil.copytree(os.path.join(REPO, "android", "manifest"), f"{b}/android/manifest")
+        with open(f"{b}/android/product/gaming/strip.mk", "a") as f:   # what the strip area's fragment adds
+            f.write("PRODUCT_PACKAGES += BananaStrip\n")
         write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
         write(f"{b}/android/cocoon/Cocoon.apk", "")
         write(f"{b}/android/system/Android.bp", 'cc_binary {\n    name: "banana-hwd",\n}\n'
@@ -128,7 +130,15 @@ class CheckProductTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("Launcher3QuickStep is overridden by BananaStrip", out)
         # banana_emulators' required: pulls banana-retroarch in, whose apk is missing.
-        self.assertIn("WARN  missing module source: banana-retroarch", out)
+        self.assertIn("WARN  APK not fetched: banana-retroarch", out)
+
+    def test_missing_non_apk_source_is_a_different_warning(self):
+        write(f"{self.fx.banana}/android/system/etc/Android.bp",
+              'prebuilt_etc {\n    name: "banana-thing.conf",\n    src: "thing.conf",\n}\n')
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("WARN  missing module source: banana-thing.conf", out)
+        self.assertIn("not installed (Soong still parses it)", out)
 
     def test_read_order_is_alphabetical_after_the_parent(self):
         rc, out = self.fx.run()
@@ -213,6 +223,10 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)   # lite: GmsCore not added, so not reported
         rc, out = self.fx.run("-D", "BANANA_EDITION=full")
+        self.assertIn("needs vendor/gapps", out)          # banana-gapps.xml not synced
+        write(f"{self.fx.top}/vendor/gapps/arm64/arm64-vendor.mk", "PRODUCT_PACKAGES += Phonesky\n")
+        rc, out = self.fx.run("-D", "BANANA_EDITION=full")
+        self.assertNotIn("needs vendor/gapps", out)
         self.assertIn("ERROR undefined module: GmsCore", out)
         rc, out = self.fx.run("-D", "BANANA_EDITION=bogus")
         self.assertIn("BANANA_EDITION must be lite or full", out)
@@ -233,10 +247,11 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("ERROR undefined module: SeenEditionLite", out)
 
     def test_stock_launcher_without_override_is_forbidden(self):
-        with open(f"{self.fx.banana}/android/product/banana.mk") as f:
+        p = f"{self.fx.banana}/android/product/gaming/strip.mk"
+        with open(p) as f:
             text = f.read()
-        with open(f"{self.fx.banana}/android/product/banana.mk", "w") as f:
-            f.write(text.replace("    BananaStrip\n", "    banana-hwd\n"))
+        with open(p, "w") as f:
+            f.write(text.replace("PRODUCT_PACKAGES += BananaStrip\n", ""))
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
         self.assertIn("ERROR forbidden module: Launcher3QuickStep would be installed", out)

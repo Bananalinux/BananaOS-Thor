@@ -2,7 +2,7 @@
 
 `lineage_banana_thor` is LineageOS's own Thor product (`device/ayn/odin2thor/lineage_odin2thor.mk`) on LineageOS's
 mini wifi-only tablet base, plus `android/product/banana.mk`. `banana.mk` holds what the whole product depends on
-(Cocoon as the only launcher, `banana-hwd`, the emulators, the `BANANA_EDITION` switch) and then inherits one
+(Cocoon as the only launcher, `banana-hwd`, the emulators, the overlays, `ro.banana.*` properties) and then inherits one
 fragment per area from this directory, always in this order:
 
 | # | Fragment | Area |
@@ -27,20 +27,29 @@ Each file's header names its area. The area that owns a fragment is the only one
   lives in a Soong namespace (an `Android.bp` with `soong_namespace {}`), add the directory to
   `PRODUCT_SOONG_NAMESPACES` too.
 - **Removals** never filter `PRODUCT_PACKAGES` (it cannot shrink across inherited products); they go through the
-  override modules in `android/product/strip/` and are owned by `strip.mk`.
+  override modules in `android/product/strip/` and are owned by `strip.mk`, which also adds `BananaStrip` (until it
+  does, check-product.sh reports Launcher3QuickStep as installed).
+- **Prebuilt APKs** fetched by a script (not kept in git) must be guarded so a tree without them still parses:
+  Soong parses every Android.bp, installed or not. check-product.sh reports them as "APK not fetched".
 - **Properties**: two layers assigning the same property in the same partition with `=` and different values is a
   build error (`found duplicate sysprop assignments`, `build/make/tools/post_process_props.py`). Use `prop?=value`
   for a default another layer may override, and never set in a fragment what an earlier one sets.
-- **Read order is not line order.** The build reads a product makefile in full, then the files it inherits,
+- **Fragments are independent.** No fragment reads a variable another fragment sets, and none relies on another
+  having been read first. Reason: the build reads a product makefile in full, then the files it inherits,
   depth-first, each once, **alphabetically by path** (`build/make/core/node_fns.mk`, `_import-node` and
-  `get-inherited-nodes`); only the `PRODUCT_*` lists are assembled in `inherit-product` line order. So the
-  fragments are read as bench, cocoon, gamemode, home-boot, parity, perf, strip, thormenu, all after `banana.mk`
-  (they all see `BANANA_EDITION`), but a plain variable set in one fragment is not reliably seen by another, and
-  `device/ayn/*` and `build/make/*` are read before `vendor/banana/*`. Switches that steer LineageOS's, AOSP's or
-  the device's makefiles (`TARGET_EXCLUDES_*`, `WITH_*`, ...) go in `lineage_banana_thor.mk` itself; ask for them
-  there.
+  `get-inherited-nodes`), not in `inherit-product` line order; only the `PRODUCT_*` lists are assembled in line
+  order. The fragments are therefore read bench, cocoon, gamemode, home-boot, parity, perf, strip, thormenu, after
+  all of `banana.mk` and `lineage_banana_thor.mk`. Shared values are defined in `lineage_banana_thor.mk`.
+- **Switches go in `lineage_banana_thor.mk`, before its inherits.** Anything that steers an inherited makefile
+  (LineageOS's `TARGET_EXCLUDES_*`, `WITH_GMS`, `WITH_*`, a device or AOSP switch, and BananaOS's own
+  `BANANA_EDITION` and `BANANA_STRIP_AGGRESSIVE`) is set there: it is the only file read before every other one.
+  Set in `banana.mk` or a fragment it is too late for `build/make/*` and `device/ayn/*`, which are read earlier. A
+  fragment that needs a new switch asks for it there, with its reason.
 - **Editions**: `BANANA_EDITION` is `lite` (default: no Google apps; the build every measurement is taken on) or
-  `full` (adds Google apps for parity with the stock Thor's Play Store). Test it with `ifeq ($(BANANA_EDITION),full)`.
+  `full` (Google apps from MindTheGapps for parity with the stock Thor's Play Store). `lineage_banana_thor.mk`
+  checks the value, sets `WITH_GMS := true` for full and stops if `vendor/gapps` is missing (the optional manifest
+  `android/manifest/banana-gapps.xml` syncs it). Fragments test it with `ifeq ($(BANANA_EDITION),full)`; `strip.mk`
+  inherits `vendor/gapps/arm64/arm64-vendor.mk` for full.
 - Every package, removal and property gets a one-line reason next to it.
 
 ## Checking without a LineageOS tree

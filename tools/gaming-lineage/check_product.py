@@ -14,7 +14,8 @@ and mapped to vendor/banana. Then it reports:
   ERROR  an $(error ...) reached in an active branch
   ERROR  a device line of lineage_banana_thor.mk that differs from lineage_odin2thor.mk
   ERROR  a manifest project whose clone is at a different commit than the pin, or a missing linkfile source
-  WARN   our own module whose source file (apk:, src:, srcs:, LOCAL_SRC_FILES) is missing
+  WARN   "APK not fetched": our own android_app_import whose prebuilt .apk isn't there (fetched by a script)
+  WARN   our own module whose other source file (src:, srcs:, LOCAL_SRC_FILES) is missing
   WARN   a module upstream makefiles add that no tree you have defines (expected for repositories not cloned)
   INFO   makefiles in repositories you don't have (skipped, listed with -v)
 
@@ -667,6 +668,8 @@ def check_device_lines(top, ours_rel, upstream_rel, report):
         out = set()
         for _, line in logical_lines(path):
             line = " ".join(line.split())
+            if not (line.startswith("PRODUCT_") or line.startswith("$(call inherit-product")):
+                continue   # BananaOS's own switches and conditionals are not device lines
             if "vendor/lineage/config/common" in line or "vendor/banana/" in line or line.startswith("PRODUCT_NAME"):
                 continue
             out.add(line)
@@ -775,16 +778,16 @@ def check_packages(prod, index, report, expect_external):
             installed.add(mod)
             todo += sorted(index.required.get(mod, ()))
     for module, bpfile, src in index.sources:
-        if bpfile.startswith(prod.banana_prefix + "/") and module in installed and \
-                not os.path.exists(os.path.join(prod.top, src)):
-            hint = " (android/system/emulators/fetch.sh downloads it)" if "/emulators/" in bpfile else ""
-            report.add("WARN", "missing module source", f"{module} ({bpfile}) needs {src}, which is not present{hint}")
-    for module, bpfile, src in index.sources:
-        if bpfile.startswith(prod.banana_prefix + "/") and module not in installed and \
-                not os.path.exists(os.path.join(prod.top, src)):
-            report.add("WARN", "missing module source",
-                       f"{module} ({bpfile}) is not installed but its source {src} is missing: Soong may still "
-                       f"reject the module at parse time")
+        if not bpfile.startswith(prod.banana_prefix + "/") or os.path.exists(os.path.join(prod.top, src)):
+            continue
+        state = "installed" if module in installed else "not installed (Soong still parses it)"
+        if src.endswith(".apk"):
+            # A prebuilt APK fetched by a script, not kept in git: expected on a fresh clone. The module must be
+            # guarded so that a tree without it still parses; a build that installs it needs it fetched first.
+            hint = "android/system/emulators/fetch.sh" if "/emulators/" in bpfile else "its area's fetch step"
+            report.add("WARN", "APK not fetched", f"{module} ({bpfile}, {state}) needs {src}; run {hint}")
+        else:
+            report.add("WARN", "missing module source", f"{module} ({bpfile}, {state}) needs {src}, which is not present")
     return ours
 
 

@@ -18,22 +18,16 @@
 # in the order of the inherit-product lines. So a plain switch variable (TARGET_EXCLUDES_*, BANANA_*) is seen by
 # every inherited file only when it is set in lineage_banana_thor.mk itself; set here, it reaches vendor/lineage/*
 # (read after vendor/banana/...) but not build/make/* or device/ayn/* (read before).
-# Switches meant for LineageOS's, AOSP's or the device's makefiles therefore belong in lineage_banana_thor.mk.
-# The fragments below are read after this whole file (so they all see BANANA_EDITION), alphabetically among
-# themselves: a plain variable set in one fragment is not reliably visible in another.
+# Switches (LineageOS's, AOSP's, the device's and BananaOS's own) therefore belong in lineage_banana_thor.mk, before
+# its inherits. The fragments below are read after this whole file, alphabetically among themselves, so they must be
+# independent: no fragment reads a variable another one sets (android/product/gaming/README.md).
 #
 
 BANANA_PRODUCT_DIR := vendor/banana/android/product
 
 # --- Edition -------------------------------------------------------------------------------------------------------
-# lite: no Google apps; the RAM-minimum build and the one every measurement against stock is taken on.
-# full: adds a Google apps package set (Play Store, Play Services), because the stock Thor ships Google Play and the
-#       release promises feature parity. gaming/strip.mk and the build tooling decide what "full" adds.
-# Set BANANA_EDITION=full in the environment before "breakfast" for the full edition.
-BANANA_EDITION ?= lite
-ifeq ($(filter lite full,$(BANANA_EDITION)),)
-$(error BANANA_EDITION must be lite or full, not "$(BANANA_EDITION)")
-endif
+# BANANA_EDITION (lite or full) is chosen and checked in lineage_banana_thor.mk, which every file sees; gaming/strip.mk
+# adds what "full" means. Recorded on the device for bug reports and the bench tools:
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.banana.edition=$(BANANA_EDITION)
 
@@ -53,17 +47,8 @@ PRODUCT_PACKAGES += \
     banana-hwd \
     banana_emulators
 
-# What is removed (strip/Android.mk). BananaStrip is the baseline; gaming/strip.mk owns the policy from here on and
-# may add to or replace this. Set BANANA_STRIP_AGGRESSIVE=true in the environment before "breakfast" for the second
-# list too (telephony stack, print spooler, ...): lighter, less tested. See docs/THOR-LINEAGE.md.
-PRODUCT_PACKAGES += \
-    BananaStrip
-
-ifeq ($(BANANA_STRIP_AGGRESSIVE),true)
-PRODUCT_PACKAGES += \
-    BananaStripAggressive \
-    BananaFrameworksOverlayAggressive
-endif
+# What is removed (strip/Android.mk's override modules, BananaStrip and BananaStripAggressive) is added by
+# gaming/strip.mk, the one place that decides removals.
 
 # Resource overlays (overlay/): secondary-display HOME, no screensavers, no lock screen by default, shorter
 # animations, a short quick settings panel.

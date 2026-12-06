@@ -1,0 +1,488 @@
+package org.hypnos.launcher;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.SystemClock;
+import android.view.View;
+
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The window gestures' feedback (GestureView, driven through EdgeGesture as Gestures.java drives them on a device) on a
+ * PC, through the same Java2D stand-ins as Preview (tests/preview/shim, never packaged). docs/gaming-lineage/gestures.md.
+ *   alloc            GestureView.onDraw allocates 0 bytes per frame through a pull, a carry, a throw out and in, a
+ *                    minimize into the tray, the tray coming out, the pad's selection and a cancel; and asks for no
+ *                    frame once idle. Run with -Xint.
+ *   control          the same with an allocating text measure: the count sees allocations.
+ *   contrast         the chips' and the TV hint's text on their surfaces, 4.5:1 or more in both palettes.
+ *   render <dir> [<media>]   gestures-*.png: both screens composed as the Thor is held (top above bottom, a 24 px
+ *                    hinge): the handle, an app carried towards the other screen (it glows), mid-throw, mid-minimize,
+ *                    the tray with the pad's selection, heading for the TV. With <media>, the apps' pictures come
+ *                    from that folder (<System>/<Title>.snap.png) and the files are named -media.
+ *   film <dir> [<media>]     a throw from the bottom screen to the top one, at 60 fps, numbered PNGs.
+ * Host renders of the real onDraw with made-up or your own pictures: not device screenshots.
+ */
+public final class GesturePreview {
+    static final int TOP_W = Preview.TOP_W, TOP_H = Preview.TOP_H, BOT_W = Preview.BOTTOM_W, BOT_H = Preview.BOTTOM_H;
+    static final float DP = Preview.DENSITY;
+    static final int HINGE = 24, FPS = 60;
+    static final long FRAME60 = 1_000_000_000L / FPS;
+    /** the bottom screen's navigation bar (48dp) */
+    static final float NAV = 48 * DP;
+
+    static File media;
+    static String suffix = "";
+
+    // ---- the scene: the two screens, what is under the overlays, the overlays ------------------------------------------
+    static final class Scene {
+        final Tokens tk;
+        final GestureView top, bottom;
+        final EdgeGesture gTop, gBottom;
+        BufferedImage underTop, underBottom;
+        final List<Tile> apps = new ArrayList<>(), icons = new ArrayList<>();
+        final Tray tray = new Tray();
+        final Tile[] chips = new Tile[Tray.MAX];
+
+        Scene(Tokens tk) {
+            this.tk = tk;
+            top = new GestureView(new Context(), tk, DP, EdgeGesture.HINGE_BOTTOM);
+            bottom = new GestureView(new Context(), tk, DP, EdgeGesture.HINGE_TOP);
+            top.hostLayout(TOP_W, TOP_H);
+            bottom.hostLayout(BOT_W, BOT_H);
+            bottom.insets(0, NAV);
+            gTop = new EdgeGesture(DP).size(TOP_W, TOP_H, EdgeGesture.HINGE_BOTTOM);
+            gBottom = new EdgeGesture(DP).size(BOT_W, BOT_H, EdgeGesture.HINGE_TOP);
+            gBottom.sides = true;
+            gBottom.farInset = NAV;
+            String[][] made = { { "Peel Quest: The Golden Bunch", "Disc Station" }, { "Mango Kart Turbo", "Pocket Dual" },
+                { "Monkey Puzzle League", "Super 16" }, { "Canopy Tactics", "Pocket Dual" }, { "Starfruit Racer", "Disc Station" },
+                { "Browser", null }, { "Files", null } };
+            if (media != null) {
+                for (String s : Preview.sorted(media, true))
+                    for (String g : Preview.sorted(new File(media, s), false)) {
+                        File snap = new File(new File(media, s), g + ".snap.png");
+                        if (!snap.isFile() || apps.size() >= 5 || countSystem(s) >= 2) continue;
+                        Tile t = new Tile(g, s, null);
+                        t.image = Preview.load(snap, BOT_W, BOT_H);
+                        apps.add(t);
+                        Tile i = new Tile(g, null, null);
+                        i.image = Preview.load(new File(new File(media, s), g + ".png"), 96, 96);
+                        icons.add(i);
+                    }
+            }
+            for (String[] m : made) {
+                if (apps.size() >= 7) break;
+                Tile t = new Tile(m[0], m[1], null);
+                t.image = Preview.art(m[0] + " snap", 1240, 1080);
+                apps.add(t);
+                Tile i = new Tile(m[0], null, null);
+                i.image = m[1] == null ? Preview.icon(m[0], 96) : Preview.art(m[0], 96, 96);
+                icons.add(i);
+            }
+        }
+
+        int countSystem(String s) { int n = 0; for (Tile t : apps) if (s.equals(t.subtitle)) n++; return n; }
+
+        /** the chips' tiles by task, kept as Gestures keeps them (a name is cut once, at its first frame) */
+        final java.util.Map<Integer, Tile> chipTiles = new java.util.HashMap<>();
+
+        /** the tray's chips from the model, as Gestures makes them */
+        void chips() {
+            for (int i = 0; i < tray.size(); i++) {
+                Tray.Chip c = tray.get(i);
+                String where = c.display == 0 ? "Top screen" : "Bottom screen";
+                Tile t = chipTiles.get(c.taskId);
+                if (t == null || !where.equals(t.subtitle)) {
+                    t = new Tile(c.label, where, null);
+                    t.image = icons.get(c.taskId).image;
+                    chipTiles.put(c.taskId, t);
+                }
+                chips[i] = t;
+            }
+            bottom.chips(chips, tray.size());
+        }
+
+        void frame(Canvas topC, Canvas botC) {
+            SystemClock.now += FRAME60;
+            top.hostDraw(topC);
+            bottom.hostDraw(botC);
+        }
+    }
+
+    /** an app's picture as the screen under the overlay */
+    static BufferedImage under(Tile app, int w, int h) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        Canvas c = new Canvas(g, w, h);
+        Draw d = new Draw(Tokens.fallback(), DP, 1f);
+        d.art(c, app, 0, 0, w, h, 0, 0);
+        g.dispose();
+        return img;
+    }
+
+    /** the launcher's own screens (the real TopView and BottomView, settled) as what is under the overlays */
+    static BufferedImage launcher(Tokens tk, boolean topScreen) {
+        View v = topScreen ? Preview.top(tk, true, true) : Preview.bottom(tk, true, false);
+        Preview.settle(v);
+        int w = topScreen ? TOP_W : BOT_W, h = topScreen ? TOP_H : BOT_H;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        SystemClock.now += FRAME60;
+        v.hostDraw(new Canvas(g, w, h));
+        g.dispose();
+        return img;
+    }
+
+    /** both screens as the Thor is held: the top above the bottom, centred, a thin dark hinge between */
+    static BufferedImage compose(Scene s) {
+        int fw = TOP_W, fh = TOP_H + HINGE + BOT_H, bx = (TOP_W - BOT_W) / 2, by = TOP_H + HINGE;
+        BufferedImage img = new BufferedImage(fw, fh, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(new Color(0x0C0C0E));
+        g.fillRect(0, 0, fw, fh);
+        BufferedImage t = screen(s.top, s.underTop, TOP_W, TOP_H), b = screen(s.bottom, s.underBottom, BOT_W, BOT_H);
+        g.drawImage(t, 0, 0, null);
+        g.drawImage(b, bx, by, null);
+        g.dispose();
+        return img;
+    }
+
+    static BufferedImage screen(GestureView v, BufferedImage under, int w, int h) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        if (under != null) g.drawImage(under, 0, 0, null);
+        v.hostDraw(new Canvas(g, w, h));
+        g.dispose();
+        return img;
+    }
+
+    static void save(BufferedImage img, String dir, String name) throws Exception {
+        File f = new File(dir, "gestures-" + name + suffix + ".png");
+        javax.imageio.ImageIO.write(img, "png", f);
+        System.out.println(f);
+    }
+
+    // ---- driving it as Gestures.java does ------------------------------------------------------------------------------
+    static final Canvas NONE = new Canvas(null, 0, 0);
+    static long ms;		// the gesture clock (ms)
+
+    static void frames(Scene s, int n) { for (int i = 0; i < n; i++) { ms += 1000 / FPS; s.frame(NONE, NONE); } }
+
+    /** a finger lands on the bottom screen's hinge strip */
+    static void land(Scene s, float x, float y) {
+        s.gBottom.down(x, y, ms);
+        s.bottom.touch(x);
+    }
+
+    /** the finger moves; returns what EdgeGesture said (and does what Gestures does with it) */
+    static int moveTo(Scene s, Tile app, Tile icon, float x, float y) {
+        EdgeGesture g = s.gBottom;
+        int r = g.move(x, y, ms);
+        if (r == EdgeGesture.GRABBED) s.bottom.lift(app, icon, g.x0, g.depth(g.y0));
+        if (g.state == EdgeGesture.CARRY) {
+            int heading = g.heading(ms);
+            s.bottom.carry(x, y, g.lift(), heading);
+            s.top.glow(heading == EdgeGesture.THROW);
+        } else s.bottom.pull(x, Math.max(0f, g.depth(y) - g.depth(g.y0)) / (EdgeGesture.GRAB * DP));
+        return r;
+    }
+
+    /** a straight finger path over a time, a frame per sample */
+    static void path(Scene s, Tile app, Tile icon, float x0, float y0, float x1, float y1, int durMs) {
+        int n = Math.max(1, durMs * FPS / 1000);
+        for (int i = 1; i <= n; i++) {
+            float f = i / (float) n;
+            ms += 1000 / FPS;
+            moveTo(s, app, icon, x0 + (x1 - x0) * f, y0 + (y1 - y0) * f);
+            s.frame(NONE, NONE);
+        }
+    }
+
+    /** the finger lets go: the outcome, done as Gestures does it (the move itself is the system's) */
+    static int letGo(Scene s, Tile app, Tile icon, float x, float y) {
+        EdgeGesture g = s.gBottom;
+        float vy = -g.vAway(ms), vx = g.vSide(ms);
+        int r = g.up(x, y, ms);
+        s.top.glow(false);
+        switch (r) {
+            case EdgeGesture.THROW:
+                float sc = s.bottom.cardScale(), fx = s.bottom.cardX() + (TOP_W - BOT_W) / 2f;
+                s.bottom.throwOut(vx, vy);
+                s.top.throwIn(app, icon, sc, fx);
+                break;
+            case EdgeGesture.MINIMIZE:
+                s.tray.add(s.apps.indexOf(app), app.title, app.title, 1, ms);
+                s.chips();
+                s.bottom.showTray(0);
+                s.bottom.minimize();
+                break;
+            default:
+                s.bottom.cancelCarry();
+        }
+        return r;
+    }
+
+    // ---- render ----------------------------------------------------------------------------------------------------------
+    static void render(String dir) throws Exception {
+        new File(dir).mkdirs();
+        Tokens tk = Preview.tokens(null);
+        BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
+
+        // 1. the handle: a finger has just landed on the bottom screen's hinge edge and starts to pull
+        Scene s = new Scene(tk);
+        Tile game = s.apps.get(0), icon = s.icons.get(0);
+        s.underTop = home;
+        s.underBottom = under(game, BOT_W, BOT_H);
+        land(s, 700, 18);
+        frames(s, 6);
+        path(s, game, game, 700, 18, 704, 18 + 16 * DP, 90);
+        save(compose(s), dir, "handle");
+
+        // 2. carried towards the top screen: lifted, then heading back to the hinge (the top screen glows)
+        s = new Scene(tk);
+        game = s.apps.get(0); icon = s.icons.get(0);
+        s.underTop = home;
+        s.underBottom = under(game, BOT_W, BOT_H);
+        land(s, 620, 18);
+        path(s, game, icon, 620, 18, 640, 560, 420);
+        frames(s, 12);
+        path(s, game, icon, 640, 560, 660, 300, 130);
+        save(compose(s), dir, "carry");
+
+        // 3. mid-throw: let go flicking up; the card leaves the bottom screen and enters the top one
+        letGo(s, game, icon, 660, 300);
+        frames(s, 5);
+        save(compose(s), dir, "throw");
+
+        // 4. mid-minimize: two apps already in the tray, a third pulled past half and let go
+        s = new Scene(tk);
+        s.tray.add(2, s.apps.get(2).title, s.apps.get(2).title, 0, 1);
+        s.tray.add(3, s.apps.get(3).title, s.apps.get(3).title, 1, 2);
+        s.chips();
+        game = s.apps.get(1); icon = s.icons.get(1);
+        s.underTop = under(s.apps.get(4), TOP_W, TOP_H);
+        s.underBottom = under(game, BOT_W, BOT_H);
+        land(s, 600, 18);
+        path(s, game, icon, 600, 18, 610, 760, 450);
+        frames(s, 4);
+        s.underBottom = homeBottom;		// (the system brings the bottom screen's home forward at the release)
+        letGo(s, game, icon, 610, 760);
+        frames(s, 5);
+        save(compose(s), dir, "minimize");
+
+        // 5. the tray, pulled up with Thor + R1, R1 again: the pad's selection on the second chip
+        s = new Scene(tk);
+        for (int i = 5; i >= 1; i--) s.tray.add(i, s.apps.get(i).title, s.apps.get(i).title, i % 2, i);
+        s.chips();
+        s.underTop = under(s.apps.get(0), TOP_W, TOP_H);
+        s.underBottom = homeBottom;
+        s.tray.open();
+        s.bottom.showTray(0);
+        s.bottom.select(0);
+        frames(s, 30);
+        s.tray.next();
+        s.bottom.select(s.tray.selectedIndex());
+        frames(s, 40);
+        save(compose(s), dir, "tray");
+
+        // 6. a TV is connected: the app carried sideways heads for it
+        s = new Scene(tk);
+        s.gBottom.tv = true;
+        game = s.apps.get(3); icon = s.icons.get(3);
+        s.underTop = home;
+        s.underBottom = under(game, BOT_W, BOT_H);
+        land(s, 500, 18);
+        path(s, game, icon, 500, 18, 520, 520, 380);
+        path(s, game, icon, 520, 520, 980, 540, 110);
+        frames(s, 12); // (the finger rests there: the hint settles)
+        save(compose(s), dir, "tv");
+    }
+
+    // ---- film: a throw from the bottom screen to the top one, at 60 fps ---------------------------------------------------
+    static void film(String dir) throws Exception {
+        File out = new File(dir);
+        out.mkdirs();
+        File[] old = out.listFiles();
+        if (old != null) for (File f : old) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
+        Tokens tk = Preview.tokens(null);
+        BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
+        Scene s = new Scene(tk);
+        Tile game = s.apps.get(0), icon = s.icons.get(0);
+        s.underTop = home;
+        BufferedImage gameBottom = under(game, BOT_W, BOT_H), gameTop = under(game, TOP_W, TOP_H);
+        s.underBottom = gameBottom;
+        int[] n = { 0 };
+        Runnable shot = () -> {
+            try { javax.imageio.ImageIO.write(compose(s), "png", new File(out, String.format("frame-%04d.png", n[0]++))); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        };
+        // rest, land, pull down slowly, hold, flick back up, let go, the throw, the app now on top
+        for (int i = 0; i < 20; i++) { ms += 1000 / FPS; shot.run(); }
+        land(s, 620, 18);
+        for (int i = 0; i < 6; i++) { ms += 1000 / FPS; shot.run(); }
+        float x = 620, y = 18;
+        int pull = 30;
+        for (int i = 1; i <= pull; i++) {
+            float f = i / (float) pull, e = 1f - (1f - f) * (1f - f);
+            ms += 1000 / FPS;
+            moveTo(s, game, icon, 620 + 30 * e, 18 + 560 * e);
+            shot.run();
+        }
+        x = 650; y = 578;
+        for (int i = 0; i < 14; i++) { ms += 1000 / FPS; moveTo(s, game, icon, x, y); shot.run(); }
+        int flick = 8;
+        for (int i = 1; i <= flick; i++) {
+            ms += 1000 / FPS;
+            moveTo(s, game, icon, x + 10 * i / (float) flick, y - 300 * i / (float) flick);
+            shot.run();
+        }
+        letGo(s, game, icon, x + 10, y - 300);
+        boolean swapped = false;
+        for (int i = 0; i < 80; i++) {
+            ms += 1000 / FPS;
+            if (!swapped && i == 24) { s.underBottom = homeBottom; swapped = true; }	// (the system has moved the task)
+            if (i == 46) s.underTop = gameTop;
+            shot.run();
+        }
+        System.out.println(n[0] + " frames at " + FPS + " fps in " + out);
+    }
+
+    // ---- the checks ----------------------------------------------------------------------------------------------------------
+    static boolean bad;
+
+    static void pair(String what, int fg, int bg) {
+        float c = Draw.contrast(fg | 0xFF000000, bg | 0xFF000000);
+        System.out.printf("  %-58s %5.2f:1%s%n", what, c, c < 4.5f ? "  FAIL" : "");
+        if (c < 4.5f) bad = true;
+    }
+
+    static void contrast() {
+        String[] names = { "fallback (violet)", "blue" };
+        Tokens[] sets = { Preview.tokens(null), Preview.tokens(Preview.BLUE) };
+        for (int i = 0; i < sets.length; i++) {
+            Tokens t = sets[i];
+            System.out.println("gestures, " + names[i]);
+            pair("tray title: onSurface / surfaceContainer", t.onSurface, t.surfaceContainer);
+            pair("tray count: onSurfaceVariant / surfaceContainer", t.onSurfaceVariant, t.surfaceContainer);
+            pair("chip name: onSurface / surfaceContainerHighest", t.onSurface, t.surfaceContainerHighest);
+            pair("chip screen: onSurfaceVariant / surfaceContainerHighest", t.onSurfaceVariant, t.surfaceContainerHighest);
+            pair("selected chip: onSecondaryContainer / secondaryContainer", t.onSecondaryContainer, t.secondaryContainer);
+            pair("TV hint: onPrimary / primary", t.onPrimary, t.primary);
+            // a chip half-way into its focus (the colours mix on the ring's spring)
+            int bg = Draw.mix(t.surfaceContainerHighest, t.secondaryContainer, 0.5f);
+            pair("chip mid-focus: mixed text / mixed fill", Draw.mix(t.onSurface, t.onSecondaryContainer, 0.5f), bg);
+            pair("chip mid-focus: mixed screen / mixed fill", Draw.mix(t.onSurfaceVariant, t.onSecondaryContainer, 0.5f), bg);
+        }
+        if (bad) { System.out.println("FAIL: contrast under 4.5:1"); System.exit(1); }
+    }
+
+    /** the allocation check over the whole vocabulary of feedback */
+    static void alloc(boolean control) {
+        Tokens tk = Preview.tokens(null);
+        com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long id = Thread.currentThread().getId();
+        Paint.realMetrics = false;
+        Scene s = new Scene(tk);
+        // warm up: the whole script once (class loading, the chips' names cut and kept)
+        script(s, null, mx, id);
+        settle(s);
+        Paint.realMetrics = control;
+        long[] totals = new long[3];
+        script(s, totals, mx, id);
+        Paint.realMetrics = false;
+        settle(s);
+        int before = s.top.animationFrames + s.bottom.animationFrames;
+        SystemClock.now += 2_000_000_000L;
+        s.frame(NONE, NONE);
+        boolean stops = s.top.animationFrames + s.bottom.animationFrames == before && s.top.idle() && s.bottom.idle();
+        System.out.println("GestureView.onDraw: " + totals[1] + " frames (" + totals[2] + " mid-animation), " + totals[0]
+            + " bytes allocated, idle and no frame asked for once settled: " + stops);
+        if (control) {
+            if (totals[0] == 0) { System.out.println("FAIL: the control saw no allocation: the check is blind"); System.exit(1); }
+            System.out.println("(control: allocations are seen when there are some)");
+            return;
+        }
+        if (totals[0] != 0 || totals[2] < 100 || !stops) { System.out.println("FAIL: gestures allocation check"); System.exit(1); }
+    }
+
+    static void settle(Scene s) {
+        for (int i = 0; i < 600; i++) {
+            int before = s.top.animationFrames + s.bottom.animationFrames;
+            s.frame(NONE, NONE);
+            if (s.top.animationFrames + s.bottom.animationFrames == before) return;
+        }
+        throw new IllegalStateException("the gesture views never settle");
+    }
+
+    /** measured frames: the input (outside the frames, as on a device) then frames counted one by one */
+    static void measured(Scene s, int n, long[] totals, com.sun.management.ThreadMXBean mx, long id) {
+        for (int i = 0; i < n; i++) {
+            SystemClock.now += FRAME60;
+            ms += 1000 / FPS;
+            int before = s.top.animationFrames + s.bottom.animationFrames;
+            long a = totals == null ? 0 : mx.getThreadAllocatedBytes(id);
+            s.top.hostDraw(NONE);
+            s.bottom.hostDraw(NONE);
+            if (totals == null) continue;
+            long b = mx.getThreadAllocatedBytes(id), probe = mx.getThreadAllocatedBytes(id) - b;
+            if (b - a - probe > 0 && System.getenv("GESTURES_DEBUG") != null) System.out.println("frame " + totals[1] + ": " + (b - a - probe) + " bytes");
+            totals[0] += Math.max(0, b - a - probe);
+            totals[1]++;
+            if (s.top.animationFrames + s.bottom.animationFrames > before) totals[2]++;
+        }
+    }
+
+    static void script(Scene s, long[] totals, com.sun.management.ThreadMXBean mx, long id) {
+        Tile game = s.apps.get(0), icon = s.icons.get(0);
+        // a pull, a carry, a throw out (and in above)
+        land(s, 620, 18);
+        measured(s, 4, totals, mx, id);
+        for (int i = 1; i <= 30; i++) { moveTo(s, game, icon, 620 + i, 18 + 18 * i); measured(s, 1, totals, mx, id); }
+        for (int i = 1; i <= 8; i++) { moveTo(s, game, icon, 650, 558 - 35 * i); measured(s, 1, totals, mx, id); }
+        letGo(s, game, icon, 650, 278);
+        measured(s, 60, totals, mx, id);
+        // a minimize into the tray
+        land(s, 600, 18);
+        for (int i = 1; i <= 30; i++) { moveTo(s, game, icon, 600, 18 + 25 * i); measured(s, 1, totals, mx, id); }
+        letGo(s, game, icon, 600, 768);
+        measured(s, 60, totals, mx, id);
+        // the tray with the pad: open, next, next, prev; then away
+        for (int i = 1; i <= 4; i++) s.tray.add(i, s.apps.get(i).title, s.apps.get(i).title, i % 2, i);
+        s.chips();
+        s.tray.open();
+        s.bottom.showTray(-1);
+        s.bottom.select(0);
+        measured(s, 40, totals, mx, id);
+        s.tray.next(); s.bottom.select(s.tray.selectedIndex()); measured(s, 20, totals, mx, id);
+        s.tray.next(); s.bottom.select(s.tray.selectedIndex()); measured(s, 20, totals, mx, id);
+        s.tray.prev(); s.bottom.select(s.tray.selectedIndex()); measured(s, 20, totals, mx, id);
+        s.bottom.hideTray();
+        measured(s, 40, totals, mx, id);
+        // a pull let go short: back in place; a TV hint
+        s.gBottom.tv = true;
+        land(s, 500, 18);
+        for (int i = 1; i <= 20; i++) { moveTo(s, game, icon, 500 + (i > 12 ? 50 * (i - 12) : 0), 18 + 20 * Math.min(i, 12)); measured(s, 1, totals, mx, id); }
+        s.gBottom.tv = false;
+        letGo(s, game, icon, 900, 258);
+        measured(s, 60, totals, mx, id);
+        s.tray.prune(new int[0], 0);
+        s.chips();
+    }
+
+    public static void main(String[] a) throws Exception {
+        SystemClock.now = 1_000_000_000L;
+        String mode = a.length > 0 ? a[0] : "alloc";
+        if (a.length > 2 && !a[2].isEmpty()) { media = new File(a[2]); Preview.media = media; suffix = "-media"; }
+        if (mode.equals("render")) render(a[1]);
+        else if (mode.equals("film")) film(a[1]);
+        else if (mode.equals("contrast")) contrast();
+        else alloc(mode.equals("control"));
+    }
+}

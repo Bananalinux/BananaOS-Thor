@@ -8,7 +8,9 @@
  * type cgroup) and to apps' /proc/<pid>/cmdline (proc is mounted hidepid=invisible, gid=readproc, so the daemon
  * needs the readproc group; SELinux: r_dir_file(banana_hwd, appdomain)).
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "gameprof.h"
 
 #include <stdio.h>

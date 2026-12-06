@@ -1,7 +1,9 @@
 /*
  * Per-game performance profiles: the list, its file, and what happens when the foreground changes (gameprof.h).
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "gameprof.h"
 
 #include <ctype.h>

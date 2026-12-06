@@ -2,7 +2,9 @@
  * The per-game profiles inside banana-hwd (gameprof_hwd.h): struct gp_ops on banana-hwd's own functions (hw.h),
  * the fallback poller's timer, and keeping the owner's settings (never a game's) across boots.
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "gameprof_hwd.h"
 
 #include <stdio.h>

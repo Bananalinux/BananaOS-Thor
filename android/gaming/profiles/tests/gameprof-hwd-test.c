@@ -3,7 +3,9 @@
  * them): a profile reaches hwd_perf/hwd_gpu_boost/hwd_fan_mode/hwd_leds_system, events reach the broadcast, and the
  * state kept across boots is the owner's, never the game's.
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "gameprof_hwd.h"
 #include "hw.h"
 

@@ -2,7 +2,9 @@
  * Host tests for the per-game profiles (gameprof.c, topapp.c). Run by tests/run-tests.sh.
  * The hardware is a fake that records every write, so the tests check what the daemon would write, and when.
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "../gameprof.h"
 
 #include <stdio.h>

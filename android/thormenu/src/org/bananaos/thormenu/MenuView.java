@@ -46,15 +46,18 @@ final class MenuView extends View {
 
     private final Paint bg = new Paint(), panel = new Paint(), selP = new Paint(), track = new Paint(), fill = new Paint();
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG), dim = new Paint(Paint.ANTI_ALIAS_FLAG), head = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint info = new Paint(Paint.ANTI_ALIAS_FLAG), btn = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final float headerH, footerH, rowH, pad;
+    private final float tabH, headerH, footerH, rowH, pad;
     private int dragRow = -1;
 
     MenuView(Context c, Callbacks cb) {
         super(c);
         this.cb = cb;
         dp = c.getResources().getDisplayMetrics().density;
-        headerH = 64 * dp; footerH = 72 * dp; rowH = 56 * dp; pad = 16 * dp;
+        // the header: the tabs (tabH), then a line with the game's name (left) and the statistics (right); on the
+        // bottom panel (1240x1080 at density 320: 620x540 dp) the statistics don't fit beside the tabs
+        tabH = 60 * dp; headerH = 92 * dp; footerH = 72 * dp; rowH = 56 * dp; pad = 16 * dp;
         bg.setColor(0xF0101216);
         panel.setColor(0xFF1C1F26);
         selP.setColor(0xFF3A4150);
@@ -63,6 +66,8 @@ final class MenuView extends View {
         text.setColor(0xFFF2F2F2); text.setTextSize(20 * dp);
         dim.setColor(0xFFA8ADB8); dim.setTextSize(17 * dp);
         head.setColor(0xFFF2F2F2); head.setTextSize(22 * dp); head.setTypeface(Typeface.DEFAULT_BOLD);
+        info.setColor(0xFFA8ADB8); info.setTextSize(15 * dp);
+        btn.setColor(0xFFF2F2F2); btn.setTextSize(17 * dp); // ("Return to game" fits a quarter of 620 dp)
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
@@ -95,17 +100,20 @@ final class MenuView extends View {
 
         // tabs, left; the game's name and the statistics, right
         float x = pad;
-        final float ty = headerH / 2 + head.getTextSize() / 3;
+        final float ty = tabH / 2 + head.getTextSize() / 3;
         for (int i = 0; i < tabs.length; i++) {
             float tw = head.measureText(tabs[i]);
-            if (i == tab) { rect.set(x - 10 * dp, 10 * dp, x + tw + 10 * dp, headerH - 10 * dp); c.drawRoundRect(rect, 10 * dp, 10 * dp, selP); }
+            if (i == tab) { rect.set(x - 10 * dp, 8 * dp, x + tw + 10 * dp, tabH - 8 * dp); c.drawRoundRect(rect, 10 * dp, 10 * dp, selP); }
             c.drawText(tabs[i], x, ty, i == tab ? head : dim);
             x += tw + 32 * dp;
         }
-        float sw = dim.measureText(stats);
-        c.drawText(stats, w - pad - sw, headerH / 2 - 2 * dp, dim);
-        float gw = dim.measureText(title);
-        c.drawText(title, w - pad - gw, headerH / 2 + dim.getTextSize(), dim);
+        final float iy = tabH + (headerH - tabH) / 2 + info.getTextSize() / 3;
+        float sx = w - pad - info.measureText(stats);
+        c.drawText(stats, sx, iy, info);
+        c.save();
+        c.clipRect(0, tabH, Math.max(pad, sx - 16 * dp), headerH); // a long name is cut short, not drawn under them
+        c.drawText(title, pad, iy, info);
+        c.restore();
 
         // the rows
         final float top = headerH, bottom = h - footerH;
@@ -131,7 +139,7 @@ final class MenuView extends View {
             if (!r.hint.isEmpty()) c.drawText(r.hint, lx + text.measureText(r.label) + 12 * dp, by, dim); // (the profiled game)
             float vw = dim.measureText(r.valueText);
             if (r.kind == Row.SLIDER) {
-                float tx0 = w * 0.42f, tx1 = w - pad - 16 * dp - vw - 16 * dp;
+                float tx0 = trackLeft(w), tx1 = w - pad - 16 * dp - vw - 16 * dp;
                 rect.set(tx0, y + rowH / 2 - 5 * dp, tx1, y + rowH / 2 + 5 * dp);
                 c.drawRoundRect(rect, 5 * dp, 5 * dp, track);
                 if (r.value > 0) { rect.right = tx0 + (tx1 - tx0) * r.value; c.drawRoundRect(rect, 5 * dp, 5 * dp, fill); }
@@ -146,12 +154,14 @@ final class MenuView extends View {
             float bx = pad + i * (bw + pad);
             rect.set(bx, bottom + 10 * dp, bx + bw, h - 10 * dp);
             c.drawRoundRect(rect, 14 * dp, 14 * dp, sel == rs.size() + i ? fill : panel);
-            float lw = text.measureText(FOOTER[i]);
-            if (sel == rs.size() + i) text.setColor(0xFF101216);
-            c.drawText(FOOTER[i], bx + (bw - lw) / 2, (bottom + h) / 2 + text.getTextSize() / 3, text);
-            text.setColor(0xFFF2F2F2);
+            float lw = btn.measureText(FOOTER[i]);
+            btn.setColor(sel == rs.size() + i ? 0xFF101216 : 0xFFF2F2F2);
+            c.drawText(FOOTER[i], bx + (bw - lw) / 2, (bottom + h) / 2 + btn.getTextSize() / 3, btn);
         }
     }
+
+    /** where a slider's track starts: past the longest label ("Bottom screen brightness") on a 620 dp panel */
+    private static float trackLeft(int w) { return w * 0.5f; }
 
     private void keepVisible() {
         if (sel >= nRows()) return;
@@ -244,7 +254,8 @@ final class MenuView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 dragRow = -1;
-                if (y < headerH) { tabAt(x); return true; }
+                if (y < tabH) { tabAt(x); return true; }
+                if (y < headerH) return true;
                 if (y > h - footerH) {
                     float bw = (w - pad * (FOOTER.length + 1)) / FOOTER.length;
                     int i = (int) ((x - pad / 2) / (bw + pad));
@@ -277,7 +288,7 @@ final class MenuView extends View {
     }
 
     private void slide(Row r, float x) {
-        float tx0 = getWidth() * 0.42f, tx1 = getWidth() - pad - 16 * dp - dim.measureText("100%") - 16 * dp;
+        float tx0 = trackLeft(getWidth()), tx1 = getWidth() - pad - 16 * dp - dim.measureText("100%") - 16 * dp;
         if (r.setFraction((x - tx0) / Math.max(1f, tx1 - tx0))) { cb.changed(r); invalidate(); }
     }
 

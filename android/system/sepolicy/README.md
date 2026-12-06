@@ -54,7 +54,9 @@ needs no new HAL.
 
 ## hypnos-hwd.rc
 
-- **No `capabilities DAC_OVERRIDE`** (see above). Run as `user root`, `group system input`, with no capabilities.
+- **No `capabilities DAC_OVERRIDE`** (see above). Run as `user root`, `group system input uhid`, with an empty
+  `capabilities` line: init then drops every capability, the bounding set included, so the daemon has none even
+  where SELinux is permissive.
 - Root-owned thermal trips are writable by their owner.
 - Give any system-owned node it must write group write in an `on boot` block, for example
   `chmod 0664 <node>` / `chown system system <node>`. The validator checks that each `service` has a labelled

@@ -37,6 +37,10 @@ service hypnos-hwd /system_ext/bin/hypnos-hwd
     class main
     user root
     group system input uhid
+    # no capabilities at all (an empty list: init drops the bounding set too), so "root without capabilities" holds
+    # in the kernel and not only in SELinux: a permissive bring-up build gives it nothing more, and a refused DAC
+    # check is a plain EACCES, not an avc denial for a capability it never uses
+    capabilities
     socket hypnos-hwd stream 0666 system system
     # the Home button's events are latency-sensitive; everything else is a few file writes
     priority -4

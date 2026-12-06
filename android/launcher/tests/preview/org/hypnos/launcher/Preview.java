@@ -484,6 +484,30 @@ public final class Preview {
             check(true, "no games, the dock: a tap on its handle");
         } catch (RuntimeException e) { check(false, "no games, the dock: a tap on its handle: " + e); }
 
+        // a library of thousands: only the cards near the view are reported for their covers
+        List<TopView.Row> big = new ArrayList<>();
+        for (int s = 0; s < 20; s++) {
+            List<Tile> l = new ArrayList<>();
+            for (int i = 0; i < 200; i++) l.add(game("Game " + s + "-" + i, "System " + s, "", 192, 256, false));
+            big.add(new TopView.Row("System " + s, false, l));
+        }
+        java.util.Set<Tile> asked = new java.util.HashSet<>();
+        v = new TopView(new Context(), tokens(null), DENSITY);
+        v.setListener(new TopView.Listener() {
+            @Override public void open(Tile t, int row) { }
+            @Override public void focused(Tile t) { }
+            @Override public void showing(TopView.Row r, int first, int last) { for (int k = first; k <= last; k++) asked.add(r.tiles.get(k)); }
+        });
+        v.setData(big, dock());
+        v.hostLayout(TOP_W, TOP_H);
+        int atStart = asked.size();
+        check(atStart > 0 && atStart < 200, "4000 games: covers asked for " + atStart + " cards near the view, not all");
+        for (int i = 0; i < 30; i++) key(v, R);
+        key(v, D); key(v, D);
+        check(asked.contains(big.get(0).tiles.get(30)) && asked.contains(big.get(2).tiles.get(0)) && asked.size() < 600,
+                "moving: the cards it reaches are asked for (" + asked.size() + " in all)");
+        settle(v);
+
         // the bottom screen: the Running tab's list made again (newest first: a task brought back moves to the front)
         BottomView b = new BottomView(new Context(), tokens(null), DENSITY);
         List<Tile> apps = new ArrayList<>();

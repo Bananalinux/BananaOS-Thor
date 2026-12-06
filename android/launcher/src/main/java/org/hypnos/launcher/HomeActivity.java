@@ -153,6 +153,28 @@ public class HomeActivity extends Activity {
                 else if (t.payload instanceof Apps.Entry) failed = Games.app(a, (Apps.Entry) t.payload, display);
                 if (failed != null) v.loaded(true);
             }
+            // the cards holding a cover, the least recently near the view first: past COVERS_HELD the oldest lets go
+            // of its picture (Art's cache may still have it), so a library's size never sets the memory used
+            private final java.util.LinkedHashMap<Tile, Boolean> held = new java.util.LinkedHashMap<Tile, Boolean>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<Tile, Boolean> e) {
+                    if (size() <= COVERS_HELD) return false;
+                    Tile old = e.getKey();
+                    if (old.payload instanceof Library.Game) { old.image = null; old.average = 0; }
+                    return true;
+                }
+            };
+            @Override public void showing(TopView.Row row, int first, int last) {
+                float dp = a.getResources().getDisplayMetrics().density;
+                int w = (int) ((row.big ? 256 : 96) * dp), h = (int) (128 * dp);
+                for (int k = first; k <= last && k < row.tiles.size(); k++) {
+                    Tile t = row.tiles.get(k);
+                    if (!(t.payload instanceof Library.Game)) continue;
+                    File cover = ((Library.Game) t.payload).cover;
+                    if (cover == null) continue;
+                    held.put(t, Boolean.TRUE);
+                    if (t.image == null) Art.cover(t, cover, w, h, v::invalidate);
+                }
+            }
             @Override public void focused(Tile t) {
                 want = t;
                 Core.ui.removeCallbacks(load);
@@ -192,26 +214,31 @@ public class HomeActivity extends Activity {
         Library lib = Core.library;
         List<TopView.Row> rows = new ArrayList<>();
         List<Tile> recent = new ArrayList<>();
-        for (Library.Game g : lib.recent(10)) recent.add(tile(g, (int) (256 * dp), (int) (128 * dp), v));
+        for (Library.Game g : lib.recent(10)) recent.add(tile(g));
         rows.add(new TopView.Row("Jump back in", true, recent));
         for (Library.Sys s : lib.systems) {
             if (s.games.isEmpty()) continue;
             List<Tile> l = new ArrayList<>();
-            for (Library.Game g : s.games) l.add(tile(g, (int) (96 * dp), (int) (128 * dp), v));
+            for (Library.Game g : s.games) l.add(tile(g));
             rows.add(new TopView.Row(s.name, false, l));
         }
         v.setData(rows, dock(a, (int) (44 * dp), v));
     }
 
-    /** a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone */
-    private static Tile tile(Library.Game g, int w, int h, TopView v) {
+    /**
+     * a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone. Its cover
+     * is decoded once the card comes near the view (the listener's showing), not here for every game of the library.
+     */
+    private static Tile tile(Library.Game g) {
         Tile t = new Tile(g.title, g.sys.name, g);
         // (a game with a last-played time was played, whatever its counters say: never "Not played yet" in the recent row)
         t.meta = played(g.seconds, Math.max(g.plays, g.last > 0 ? 1 : 0));
         if (g.sys.name != null) t.tone = (g.sys.name.hashCode() & 0x7fffffff) % 3;
-        Art.cover(t, g.cover, w, h, v::invalidate);
         return t;
     }
+
+    /** how many cards keep their covers at most (the ones near the view; Art's cache keeps recent ones decoded) */
+    static final int COVERS_HELD = 160;
 
     /** "12 h played", "40 min played", "Played once", or "Not played yet" */
     static String played(long seconds, int plays) {

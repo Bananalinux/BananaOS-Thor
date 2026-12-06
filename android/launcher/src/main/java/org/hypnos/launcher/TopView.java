@@ -30,6 +30,12 @@ public class TopView extends View {
         void open(Tile t, int row);
         /** the focused tile changed (the stick lights' colour in mode "screen") */
         void focused(Tile t);
+        /**
+         * Cards first..last of a row are on screen or about to be (the focus or a swipe moved, the data changed): the
+         * pictures to have ready. Rows and cards far from the view are not reported, so a library of thousands of
+         * games never has thousands of covers decoded. Not called from onDraw.
+         */
+        default void showing(Row row, int first, int last) { }
     }
 
     public static final class Row {
@@ -250,6 +256,24 @@ public class TopView extends View {
 
     private final float[] fr = new float[4];
 
+    /**
+     * The cards in view where the scroll springs are going, and a screen's width more on each side (a row above and
+     * below too), told to the listener: what is drawn soon has its picture asked for in time.
+     */
+    private void showing() {
+        if (listener == null || getWidth() == 0) return;
+        float dp = d.dp, viewW = getWidth() - 2 * SIDE * dp, top = HEADER * dp, bottom = getHeight();
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            float y = rowTop(i) - scrollY.target, h = rowHeight(r);
+            if (y + h < top - h || y > bottom + h) continue;
+            float step = cardW(r) + GAP * dp;
+            int n = r.tiles.size(), per = (int) Math.ceil(viewW / step);
+            int first = (int) (rowScroll[i].target / step) - per, last = first + 3 * per + 1;
+            listener.showing(r, Math.max(0, first), Math.min(n - 1, last));
+        }
+    }
+
     private void clampFocus() {
         int n = rows.size();
         if (row > n || (row == n && dock.isEmpty())) row = Math.max(0, n - 1);
@@ -314,6 +338,7 @@ public class TopView extends View {
             heroRise.to(0);
         }
         if (listener != null) { Tile t = focusedTile(); if (t != null) listener.focused(t); }
+        showing();
         invalidate();
     }
 
@@ -402,6 +427,7 @@ public class TopView extends View {
             float max = Math.max(0, r.tiles.size() * (cardW(r) + GAP * d.dp) - (getWidth() - 2 * SIDE * d.dp));
             rowScroll[h[0]].to(Math.max(0, Math.min(max, rowScroll[h[0]].target - dx)));
         }
+        showing();
         ringAlpha.to(0);	// (touch: no focus ring until a key moves it again)
         touchHid = true;
         invalidate();

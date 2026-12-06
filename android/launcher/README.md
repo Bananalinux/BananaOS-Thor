@@ -9,6 +9,11 @@ SECONDARY_HOME activity `org.bananaos.launcher/.BottomActivity` (display 1, the 
 
 **State: built and checked on a PC, never run on a Thor or any Android device.** What was checked is at the end.
 
+**Not part of the gaming LineageOS ROM.** Cocoon is that ROM's only launcher, so this module's `Android.bp` is
+renamed `Android.bp.disabled` and Soong never reads it (no prebuilt APK needed for the ROM to parse). To build
+BananaLauncher into a ROM again, rename it back to `Android.bp`, put the APK at `prebuilt/BananaLauncher.apk` and
+add `BananaLauncher` to a product's `PRODUCT_PACKAGES` (not lineage_banana_thor, which forbids a second HOME app).
+
 ## How it is put together
 
 ```
@@ -123,8 +128,8 @@ ANDROID_HOME=<sdk> gradle assembleDebug        # a debug-signed one to sideload:
 ```
 
 Into the ROM: copy the release APK (unsigned: the build signs it with the platform key) to
-`android/launcher/prebuilt/BananaLauncher.apk` (the module `BananaLauncher` of Android.bp, which
-`android/product/banana.mk` adds) and build the ROM.
+`android/launcher/prebuilt/BananaLauncher.apk` (the module `BananaLauncher` of Android.bp.disabled; see the note
+at the top) and build the ROM.
 
 Sideloaded on an ordinary Android device it starts too (it asks for all-files access once); the quick sheet, the
 task switching and Wi-Fi's joining then lack their permissions.

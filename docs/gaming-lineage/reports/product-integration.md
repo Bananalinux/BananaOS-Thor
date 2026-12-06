@@ -1,0 +1,110 @@
+# Product integration and manifest: report
+
+Area: the gaming LineageOS product for the AYN Thor (`lineage_banana_thor`), its local manifests, the fragment
+skeleton, and the host-side product checker. Nothing here was built, booted or measured: no LineageOS tree, no
+Thor. Everything below was checked against shallow clones of the pinned repositories, on 2026-12-06.
+
+## What was made
+
+| Path | What |
+|------|------|
+| `android/manifest/banana.xml` | Every Thor tree re-pinned to its `lineage-24.0` tip of 2026-12-06; `vendor/banana` now syncs `JorreFog/BananaOS-Thor` |
+| `android/manifest/banana-gapps.xml` | New, optional: MindTheGapps `vendor_gapps` (`cinnamonbun`, 68db0aa) for the full edition only |
+| `android/product/lineage_banana_thor.mk` | The switches block before the inherits: `BANANA_EDITION` (lite default, full), checked; full sets `WITH_GMS := true` and stops if `vendor/gapps` is missing |
+| `android/product/banana.mk` | Cocoon replaces BananaLauncher as the only launcher; `ro.banana.edition`; BananaStrip lines moved out (strip.mk owns removals); a dead `TARGET_EXCLUDES_AUDIOFX` removed; inherits the 8 gaming fragments, in literal lines |
+| `android/product/gaming/{cocoon,strip,home-boot,thormenu,parity,perf,gamemode,bench}.mk` | Placeholders naming their area; the owners replace them |
+| `android/product/gaming/README.md` | The fragment rules |
+| `android/product/AndroidProducts.mk` | Comments: how the product is found, `breakfast` = `lunch lineage_banana_thor-cp2a-userdebug`, naming |
+| `android/launcher/Android.bp` → `Android.bp.disabled` | BananaLauncher, plus its two permission-xml modules, out of Soong's parse (README says how to re-enable) |
+| `tools/gaming-lineage/fetch-clones.sh` | Lays out the manifest's pinned trees + build/make, vendor/lineage, hardware/qcom-caf/common as shallow, partly sparse clones (~160 MB) |
+| `tools/gaming-lineage/check-product.sh`, `check_product.py` | The product checker, a stand-in for `lunch` |
+| `tools/gaming-lineage/tests/test_check_product.py` | 17 tests on a fake tree, using the real product files |
+
+## Pins (git ls-remote, then fetched by commit with fetch-clones.sh)
+
+| Tree | Old pin (2026-11-14) | New pin | What moved |
+|------|---------|---------|------------|
+| device/ayn/odin2thor | 239aa70 | ebbd45d (2026-11-30) | inherits `hardware/ayn/overlay/dualscreen/dualscreen.mk`; no longer copies `mcuapp_firmware.txt`; sensor fixup removed; displays' brightness unlinked |
+| device/ayn/qcs8550-common | de86751 | 9223cd8 (2026-11-22) | SSC sensors through `sensors.ayn`; no software Codec2; QTI BT audio policy module |
+| hardware/ayn | 73eedc7 | 3f7b4c7 (2026-12-01) | dualscreen overlays, sensors sub-HAL, mcuapp txt generator |
+| kernel/ayn/qcs8550 | 5646ff2 | 5646ff2 | unchanged |
+| kernel/ayn/qcs8550-devicetrees | 9b2d195 | e6b822d (2026-12-06) | Thor speaker L/R swap |
+| kernel/ayn/qcs8550-modules | efe02f6 | 263cce3 (2026-12-01) | hynitron touch fixes |
+| kernel/ayn/common-modules | 8a706e5 | 1a6f0aa (2026-11-24) | moorechip-joystick: trigger/center defaults from dtsi, probe deferred until the 2nd panel |
+| TheMuppets odin2thor | 556875d | 8577753 (2026-12-01) | ships `mcuapp_firmware.txt` itself; same stock firmware Thor.20260112.215904 |
+| TheMuppets qcs8550-common | 00fa869 | 72d467d (2026-12-01) | follows the common tree |
+
+**The pins must move together.** The new device tree needs hardware/ayn's dualscreen.mk (missing at the old
+hardware pin: the build would stop) and relies on the new vendor tree for the MCU firmware note.
+
+## Verified (how)
+
+- Every manifest project exists at its pin and every inherit path resolves: `fetch-clones.sh` fetched each pinned
+  commit; `check-product.sh` followed the product's whole inherit chain (55 makefiles, list in `-v` output) with
+  one unresolved makefile, `frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk`, whose repository was not cloned.
+- `lineage_banana_thor.mk`'s device lines match `lineage_odin2thor.mk` at ebbd45d (checker's device-line check).
+- `vendor/lineage/config/common_mini_tablet_wifionly.mk` exists on lineage-24.0 (1696e9a) and chains
+  `common_mobile_mini.mk` → `common_mobile.mk`, `tablet.mk`, `wifionly.mk`. The full variant adds Camelot, Etar,
+  Profiles, Recorder, Seedvault, Twelve, AudioFX and the GoogleSansFlex font (`common_mobile_full.mk`).
+- `TARGET_EXCLUDES_AUDIOFX` is read only in `common_mobile_full.mk`, so it was dead under mini.
+- `build/make/core/board_config.mk` still has `-include vendor/extra/BoardConfigExtra.mk`, so the linkfile hook works.
+- Products are found through `out/.module_paths/AndroidProducts.mk.list` (`build/make/core/product_config.mk`), so
+  the depth of `vendor/banana/android/product` doesn't matter.
+- Only `android/` holds Android.bp/Android.mk files in this repository, so syncing the whole repository to
+  vendor/banana adds no stray modules.
+- **Read order** (`build/make/core/node_fns.mk`): `_import-node` includes a file in full, then imports its
+  inherited files sorted by `get-inherited-nodes` (`$(sort ...)`), depth-first, once each; only the PRODUCT_* values
+  keep line order (`_expand-inherited-values`). The checker models this and shows the order
+  (device/* < vendor/banana/* < vendor/lineage/*; fragments alphabetical).
+- **Duplicate sysprops**: `build/make/tools/post_process_props.py` (`override_optional_props`) fails the build on
+  two `=` assignments with different values unless `BUILD_BROKEN_DUP_SYSPROP`; LineageOS and the Thor trees don't set it.
+- `BananaLauncher` is the only module that referenced the launcher package; no sepolicy or init rc names it.
+- `ro.lmk.kill_heaviest_task` exists in lmkd (AOSP `system/memory/lmkd` main, `lmkd.cpp`); not checked on LineageOS's branch.
+- MindTheGapps `cinnamonbun` exists (ls-remote) and has `arm64/arm64-vendor.mk` (shallow treeless clone at 68db0aa).
+
+Current checker result on the real clones: **1 error until the Cocoon module lands** (`Cocoon` undefined) and
+**1 error until strip.mk adds BananaStrip** (Launcher3QuickStep would be installed: added by AOSP's
+`handheld_system_ext.mk` and LineageOS's `common_mobile.mk`). Warnings: the 11 emulator APKs not fetched.
+
+## Unverified
+
+- No `lunch`/Kati/Soong run. The checker is a model: it doesn't evaluate `$(shell)`, Android.mk "required",
+  override chains of overridden modules, or modules in repositories that weren't cloned (569 upstream modules
+  are listed as INFO only).
+- That `BANANA_EDITION` from the environment reaches Kati's product config (as `BANANA_STRIP_AGGRESSIVE` already
+  assumed).
+- That `WITH_GMS` set in the product makefile is seen by `BoardConfigReservedSize.mk` at board-config time (both run
+  in the same Kati evaluation, as far as the build code read shows).
+- That cinnamonbun is MindTheGapps' Android 17 branch: inferred from the dessert name (baklava = 16) and its
+  2026-11-27 commit.
+
+## Risks
+
+- **Product naming.** `LINEAGE_BUILD` becomes `banana_thor`: the zip is `lineage-24.0-*-UNOFFICIAL-banana_thor.zip`,
+  and `breakfast banana_thor` runs roomservice in dependencies-only mode, which looks for a project named
+  `android_device_*_banana_thor`, finds none and only prints a notice (vendor/lineage/build/tools/roomservice.py).
+  `vendor/lineage/build/envsetup.sh`'s `eat`/`dopush` compare the device's `ro.lineage.device` with
+  `banana_thor`; where that property is set, and so what LineageOS's Updater asks its server for, was not found in
+  the clones (unverified). `ro.product.device` stays odin2thor, from `PRODUCT_DEVICE`.
+- **64-bit only.** `core_64_bit_only.mk` (LineageOS's choice for the Thor): no 32-bit zygote, so 32-bit-only APKs
+  (older games and emulators) will not install. Turning it off costs a second zygote (~100-150 MB idle, against
+  the RAM goal).
+- **ships_fw.** TheMuppets' vendor tree puts abl, xbl, tz, modem... in `AB_OTA_PARTITIONS`: every install writes
+  AYN's stock firmware of Thor.20260112.215904 on both slots (and removes OpenABL). LineageOS requires stock Android
+  13 firmware underneath before the first install. The radio images are Git LFS: git-lfs must be installed before
+  syncing.
+- **Stale secondary-HOME overlay.** `android/product/overlay/BananaFrameworks` still sets
+  `config_secondaryHomePackage` to `org.bananaos.launcher`, which is no longer installed. It must be changed to
+  Cocoon's package by the overlay's owner (Cocoon / home-boot area).
+- **DualScreenLauncher3ResCommon** (new in hardware/ayn, added by the device tree) is a static overlay for
+  `com.android.launcher3`. With Launcher3 gone it is inert but installed; strip may override it.
+- **Google SetupWizard** comes with MindTheGapps' full set; `ro.setupwizard.mode=DISABLED` (banana.mk) should make it
+  skip, which is unverified.
+- **Prebuilt APKs**: Soong parses every Android.bp. A module whose APK isn't fetched can fail the parse even if not
+  installed, so the emulator and Cocoon imports must be guarded by their areas.
+
+## Needs the owner's PC / Thor
+
+- A real sync (`repo init` lineage-24.0 + banana.xml, plus banana-gapps.xml for full) and `breakfast banana_thor`
+  on a 300 GB / 32 GB machine; then `m bacon` for both editions.
+- On a Thor: Cocoon as the default HOME on both screens, first boot without a wizard, adb on first boot.

@@ -459,6 +459,24 @@ public final class Preview {
         v.setData(new ArrayList<>(), new ArrayList<>());
         check(v.focusedTile() == null, "nothing at all: no focus, no crash");
         settle(v);
+
+        // no games yet (a first boot), only the dock: every key and a tap on the dock's handle (no crash, the dock)
+        for (int code : new int[] { R1, KeyEvent.KEYCODE_BUTTON_L1, D, KeyEvent.KEYCODE_DPAD_UP, R, KeyEvent.KEYCODE_DPAD_LEFT }) {
+            v = new TopView(new Context(), tokens(null), DENSITY);
+            v.setData(new ArrayList<>(), dock());
+            v.hostLayout(TOP_W, TOP_H);
+            String what = "no games, the dock: key " + code;
+            try { key(v, code); check(v.focusedTile() != null && v.focusedTile().subtitle == null, what + " (focus in the dock)"); }
+            catch (RuntimeException e) { check(false, what + ": " + e); }
+        }
+        v = new TopView(new Context(), tokens(null), DENSITY);
+        v.setData(new ArrayList<>(), dock());
+        v.hostLayout(TOP_W, TOP_H);
+        try {
+            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, TOP_W / 2f, TOP_H - 4));
+            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, TOP_W / 2f, TOP_H - 4));
+            check(true, "no games, the dock: a tap on its handle");
+        } catch (RuntimeException e) { check(false, "no games, the dock: a tap on its handle: " + e); }
         System.out.println("focus: " + focusFailed + " failed");
         if (focusFailed > 0) System.exit(1);
     }

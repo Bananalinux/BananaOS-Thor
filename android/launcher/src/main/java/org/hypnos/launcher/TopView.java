@@ -117,7 +117,7 @@ public class TopView extends View {
         for (Row r : newRows) if (!r.tiles.isEmpty()) rows.add(r);
         dock.clear();
         dock.addAll(newDock);
-        if (rowScroll.length != rows.size()) {
+        if (rowScroll.length != rows.size() || colOf.length != rows.size() + 1) {	// (colOf: one more, the dock)
             Spring[] s = new Spring[rows.size()], lit = new Spring[rows.size()];
             for (int i = 0; i < s.length; i++) {
                 s[i] = i < rowScroll.length ? rowScroll[i] : new Spring(0, Tokens.SPATIAL_DEFAULT);

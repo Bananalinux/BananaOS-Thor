@@ -1,0 +1,20 @@
+//
+// BananaOS on LineageOS: memory and responsiveness tuning (docs/gaming-lineage/perf.md).
+// Added to the product by android/product/gaming/perf.mk.
+//
+
+// /product/etc/init/init.banana.perf.rc: the zram compressor, optional MGLRU.
+prebuilt_etc {
+    name: "init.banana.perf.rc",
+    src: "init/init.banana.perf.rc",
+    sub_dir: "init",
+    product_specific: true,
+}
+
+// Framework values: pinned files, cached-process limit, no launch blur.
+runtime_resource_overlay {
+    name: "BananaPerfFrameworksOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/BananaPerfFrameworks/res"],
+    manifest: "overlay/BananaPerfFrameworks/AndroidManifest.xml",
+}

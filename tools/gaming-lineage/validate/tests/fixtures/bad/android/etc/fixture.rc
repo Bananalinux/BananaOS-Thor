@@ -1,0 +1,8 @@
+# fixture: an unknown command, an unknown option, a bad capability, an unlabelled binary
+on boot
+    chmood 0664 /sys/foo
+
+service banana-fixture /system_ext/bin/banana-fixture
+    class main
+    usr root
+    capabilities SYS_NICER

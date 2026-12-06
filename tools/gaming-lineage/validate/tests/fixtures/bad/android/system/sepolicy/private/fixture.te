@@ -1,0 +1,5 @@
+# fixture: violates system/sepolicy's "neverallow coredomain sysfs_leds:file *"
+typeattribute fixture_daemon coredomain;
+type fixture_daemon_exec, system_file_type, exec_type, file_type;
+init_daemon_domain(fixture_daemon)
+allow fixture_daemon sysfs_leds:file r_file_perms;

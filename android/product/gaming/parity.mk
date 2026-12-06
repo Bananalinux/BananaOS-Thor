@@ -2,8 +2,9 @@
 # BananaOS: what the stock AYN Thor ROM has that LineageOS 24.0 for odin2thor lacks, as far as a product makefile
 # can add it. docs/gaming-lineage/parity.md is the checklist (each row: stock, ours, how to test).
 #
-# Included from android/product/banana.mk (the gaming layer's include list). Inherited after
-# device/ayn/odin2thor/device.mk, so a PRODUCT_COPY_FILES here can never replace a file the device tree installs to
+# Included by android/product/banana.mk, in this fixed order:
+#   launcher.mk, cocoon.mk, navkeys.mk, strip.mk, home-boot.mk, thormenu.mk, parity.mk, perf.mk, gamemode.mk, bench.mk
+# banana.mk is inherited after device/ayn/odin2thor/device.mk (lineage_banana_thor.mk), so a PRODUCT_COPY_FILES here can never replace a file the device tree installs to
 # the same path: build/make core/Makefile keeps the first copy of each destination (product_copy_files_ignored).
 # The device-state files therefore go to /system_ext and are copied to the /data paths the framework reads first.
 #

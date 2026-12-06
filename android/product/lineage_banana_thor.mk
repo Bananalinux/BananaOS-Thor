@@ -1,16 +1,55 @@
 #
-# BananaOS for the AYN Thor, on LineageOS 24.0 (Android 17).
+# BananaOS gaming LineageOS for the AYN Thor, on LineageOS 24.0 (Android 17).
 #
-# This is LineageOS's own product for the Thor (device/ayn/odin2thor/lineage_odin2thor.mk) with two changes:
-#   1. LineageOS's "mini" wifi-only tablet configuration instead of the "full" one: the full one adds Etar
-#      (calendar), Twelve (music), Recorder, Camelot (PDF), Seedvault (backup), Profiles and AudioFX, none of which
-#      this handheld runs. The mini one keeps everything LineageOS's framework, Settings and SystemUI need.
-#   2. BananaOS on top (banana.mk): the launcher, the hardware daemon, the emulators, and the removal of what is
-#      left that a game handheld doesn't need.
+# This is LineageOS's own product for the Thor (device/ayn/odin2thor/lineage_odin2thor.mk at ebbd45d) with two
+# changes:
+#   1. LineageOS's "mini" wifi-only tablet configuration instead of the "full" one: the full one
+#      (vendor/lineage/config/common_mobile_full.mk) adds Camelot (PDF), Etar (calendar), Profiles, Recorder,
+#      Seedvault (backup), Twelve (music), AudioFX and the Google Sans Flex font, none of which this handheld
+#      needs. The mini one (common_mobile_mini.mk -> common_mobile.mk) keeps everything LineageOS's framework,
+#      Settings and SystemUI need; tablet.mk and wifionly.mk are inherited by both.
+#   2. BananaOS's gaming layer on top (banana.mk): one launcher (BananaOS's own, or Cocoon as an option), the hardware daemon, the emulators,
+#      the strip, and the gaming fragments in android/product/gaming/.
 #
-# Keep the device lines identical to lineage_odin2thor.mk (check it after every sync): the device tree, the
-# proprietary files and LineageOS's updater all key on PRODUCT_DEVICE odin2thor.
+# Keep the device lines identical to lineage_odin2thor.mk (check it after every sync; tools/gaming-lineage/
+# check-product.sh compares them): the device tree, the proprietary files and LineageOS's updater all key on
+# PRODUCT_DEVICE odin2thor.
 #
+# Switches that steer LineageOS's, AOSP's or the device's makefiles (TARGET_EXCLUDES_*, WITH_*, ...) go in THIS
+# file: the build reads this file in full before any file it inherits (build/make/core/node_fns.mk, _import-node),
+# and reads the inherited ones alphabetically by path, so this is the only place every one of them sees.
+#
+
+# --- Switches (before the inherits) --------------------------------------------------------------------------------
+# Everything that steers an inherited makefile is set here, each with its reason.
+
+# BananaOS's switches, all optional, from the environment before "breakfast" (each is read only by the fragment
+# named; defaults live there; listed here so one file names them all):
+#   BANANA_EDITION=lite|full        gaming/strip.mk: lite (default, no Google, the edition RAM is measured on) or
+#                                   full (MindTheGapps: also sync android/manifest/banana-gapps.xml). strip.mk
+#                                   checks the value, inherits vendor/gapps and sets ro.banana.edition.
+#   BANANA_STRIP_AGGRESSIVE=true    gaming/strip.mk (+ banana.mk's aggressive overlay): telephony, print, ... too
+#   BANANA_STRIP_EXTRAS=true        gaming/strip.mk: calculator, clock, gallery, image editor too
+#   BANANA_OTA_URI=https://...      gaming/strip.mk: keep LineageOS's Updater, pointed at BananaOS's feed
+#   BANANA_BOOTANIMATION=short|lineage|none, BANANA_NAVBAR=hidden|shown   gaming/home-boot.mk
+#   BANANA_PERF_*                   gaming/perf.mk (zram compressor, MGLRU, USAP, blur, lmkd, speed-compiled apps)
+#   BANANA_LAUNCHER=banana|cocoon   set and checked below; gaming/launcher.mk and gaming/cocoon.mk gate on it
+#   BANANA_COCOON_ALLOW_MISSING     gaming/cocoon.mk: build without Cocoon's APK (a tree that hasn't fetched it)
+
+# The HOME app: exactly one. banana (default): BananaOS's own launcher (gaming/launcher.mk). cocoon: Cocoon
+# (gaming/cocoon.mk), an option for builds that obtain it themselves: it is not shipped by default (no licence to
+# redistribute it). Checked here because both fragments, read later and independently, gate themselves on it.
+BANANA_LAUNCHER ?= banana
+ifeq ($(filter banana cocoon,$(BANANA_LAUNCHER)),)
+$(error BANANA_LAUNCHER must be banana or cocoon, not "$(BANANA_LAUNCHER)")
+endif
+
+# LineageOS's GMS switch, for the full edition. It must be set here, not in strip.mk: it is also read by
+# vendor/lineage/config/BoardConfigReservedSize.mk (without it, /product keeps 1188036608 bytes, ~1.1 GB, empty for a GApps zip,
+# the Virtual A/B value; with the apps built in that space is waste) and telephony.mk; partner_gms.mk only acts on a vendor/partner_gms tree, absent here.
+ifeq ($(BANANA_EDITION),full)
+WITH_GMS := true
+endif
 
 # Inherit from those products. Most specific first. (As lineage_odin2thor.mk.)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)

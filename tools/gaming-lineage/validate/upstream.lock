@@ -1,0 +1,24 @@
+# Upstream trees the validator reads (shallow, mostly sparse clones into the cache; about 400 MB in all).
+# Format: name  url  ref  [sparse path ...]     (no sparse path = the whole tree at depth 1)
+# The refs are the ones LineageOS 24.0's manifest uses (github.com/LineageOS/android, branch lineage-24.0,
+# default.xml + snippets/lineage.xml): build/blueprint comes from AOSP at android-17.0.0_r1, the rest from
+# LineageOS's lineage-24.0 branches (device/qcom/sepolicy_vndr/sm8550 from lineage-24.0-caf-sm8550).
+# Changing a line here invalidates the CI cache (the workflow keys it on this file's hash).
+
+blueprint        https://android.googlesource.com/platform/build/blueprint          android-17.0.0_r1
+soong            https://github.com/LineageOS/android_build_soong.git               lineage-24.0
+frameworks_base  https://github.com/LineageOS/android_frameworks_base.git           lineage-24.0  core/res/AndroidManifest.xml core/res/res/values packages/SystemUI/AndroidManifest.xml packages/SystemUI/res/values packages/SystemUI/res-keyguard/values packages/SettingsProvider/AndroidManifest.xml packages/SettingsProvider/res/values
+settings         https://github.com/LineageOS/android_packages_apps_Settings.git    lineage-24.0  AndroidManifest.xml res/values
+lineage_sdk      https://github.com/LineageOS/android_lineage-sdk.git               lineage-24.0  lineage/res/AndroidManifest.xml lineage/res/res/values packages/LineageSettingsProvider/AndroidManifest.xml packages/LineageSettingsProvider/res/values
+wifi             https://github.com/LineageOS/android_packages_modules_Wifi.git     lineage-24.0  service/ServiceWifiResources/AndroidManifest.xml service/ServiceWifiResources/res/values
+system_core      https://github.com/LineageOS/android_system_core.git               lineage-24.0  init libcutils/include/private/android_filesystem_config.h
+system_sepolicy  https://github.com/LineageOS/android_system_sepolicy.git           lineage-24.0  public private reqd_mask vendor flagging build/soong
+lineage_sepolicy https://github.com/LineageOS/android_device_lineage_sepolicy.git   lineage-24.0  common
+qcom_sepolicy    https://github.com/LineageOS/android_device_qcom_sepolicy.git      lineage-24.0
+sepolicy_vndr    https://github.com/LineageOS/android_device_qcom_sepolicy_vndr.git lineage-24.0-caf-sm8550
+hardware_ayn     https://github.com/LineageOS/android_hardware_ayn.git              lineage-24.0
+qcs8550_common   https://github.com/LineageOS/android_device_ayn_qcs8550-common.git lineage-24.0
+odin2thor        https://github.com/LineageOS/android_device_ayn_odin2thor.git      lineage-24.0
+selinux          https://github.com/LineageOS/android_external_selinux.git          lineage-24.0  libsepol checkpolicy secilc
+vendor_lineage   https://github.com/LineageOS/android_vendor_lineage.git            lineage-24.0  config build/tasks overlay
+build_make       https://github.com/LineageOS/android_build.git                     lineage-24.0  tools/post_process_props.py core/sysprop.mk core/product.mk core/board_config.mk core/config.mk target/product

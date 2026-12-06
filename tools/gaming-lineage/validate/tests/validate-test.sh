@@ -7,6 +7,18 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 v=$here/..
 cache=${GL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gaming-lineage-validate}
+
+# options that would validate nothing must stop with status 2, not pass (no cache needed: checked first)
+e=$(mktemp -d "${TMPDIR:-/tmp}/gl-selftest-empty.XXXXXX")
+for args in "--repo $e/missing" "--repo $e" "--jobs 0" "--jobs x" "--repo" "--bogus"; do
+    # shellcheck disable=SC2086
+    bash "$v/run.sh" --offline --cache "$e/cache" $args > /dev/null 2>&1
+    st=$?
+    [ $st = 2 ] || { rm -rf "$e"; echo "FAIL run.sh $args exited $st, not 2"; exit 1; }
+done
+rm -rf "$e"
+echo "ok   bad run.sh options stop with status 2"
+
 if [ ! -d "$cache/src/system_sepolicy" ] || [ ! -x "$cache/bin/bpcheck" ]; then
     echo "SKIP validator self-test: no validator cache at $cache (run tools/gaming-lineage/validate/run.sh first)"
     exit 0

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The gaming LineageOS validator: the cheap, device-free checks every change under android/, tools/gaming-lineage/,
 # docs/gaming-lineage/ and .github/ must pass. A full LineageOS build needs ~300 GB and 32 GB RAM; this runs in a
-# few minutes on a laptop or a GitHub runner and checks what can be checked without one (README.md here).
+# few minutes on a laptop or a GitHub runner and checks what can be checked without one (docs/gaming-lineage/BUILD.md,
+# "What CI checks, and what it cannot").
 #
 #   tools/gaming-lineage/validate/run.sh [options]
 #     --repo DIR       validate another checkout (e.g. a worktree) instead of the one this script is in
@@ -11,6 +12,7 @@
 #     --only a,b       run only these checks: names scripts xml bp mk props overlays aapt2 initrc sepolicy tests
 #     --skip a,b       skip these checks
 #     --no-tests       same as --skip tests
+#     --jobs N         run the host tests N at a time (default: the number of CPUs)
 #
 # Exit status 0 = every check passed (warnings allowed), 1 = at least one check failed.
 # Needs: git, go, a C compiler, make, flex, bison, m4, python3, curl, unzip (Ubuntu: see .github/workflows/gaming-lineage.yml).
@@ -19,20 +21,30 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 cache=${GL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gaming-lineage-validate}
 offline=0
+jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 only=""
 skip=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --repo) repo=$(cd "$2" && pwd); shift 2 ;;
+        --repo|--cache|--only|--skip|--jobs)
+            [ $# -ge 2 ] || { echo "run.sh: $1 needs a value" >&2; exit 2; } ;;
+    esac
+    case "$1" in
+        # a --repo that is not a directory must stop the run: validating nothing would pass
+        --repo) repo=$(cd "$2" 2>/dev/null && pwd) || { echo "run.sh: --repo $2: no such directory" >&2; exit 2; }
+                shift 2 ;;
         --cache) cache=$2; shift 2 ;;
         --offline) offline=1; shift ;;
         --only) only=",$2,"; shift 2 ;;
         --skip) skip="$skip,$2,"; shift 2 ;;
         --no-tests) skip="$skip,tests,"; shift ;;
-        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+        --jobs) case "${2:-}" in ''|*[!0-9]*|0) echo "run.sh: --jobs takes a positive number" >&2; exit 2 ;; esac
+                jobs=$2; shift 2 ;;
+        -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
         *) echo "run.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
+[ -d "$repo/android" ] || { echo "run.sh: $repo has no android/ folder: not a checkout to validate" >&2; exit 2; }
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 out=$(mktemp -d "${TMPDIR:-/tmp}/gl-validate.XXXXXX")
@@ -94,29 +106,51 @@ aapt2_check() {
 }
 run_check aapt2 aapt2_check
 
-# host tests: every repo test of the LineageOS route, found by name (README.md: "Host tests")
+# host tests: every repo test of the LineageOS route, found by name (docs/gaming-lineage/BUILD.md, "What CI checks").
+# They run side by side (--jobs, default the CPU count; one at a time on bash before 4.3, which has no wait -n);
+# the results are printed in name order once all are done, with the last lines of the log of any that failed.
+run_one_test() {   # run_one_test TEST LOG: run TEST from the repository root; "status seconds" in LOG.st
+    local t=$1 log=$2 t0=$SECONDS st
+    case $t in
+        *.py) (cd "$repo" && timeout 900 python3 "$t") > "$log" 2>&1 ;;
+        *) if head -n1 "$repo/$t" | grep -q bash; then
+               (cd "$repo" && timeout 900 bash "$t") > "$log" 2>&1
+           else
+               (cd "$repo" && timeout 900 sh "$t") > "$log" 2>&1
+           fi ;;
+    esac
+    st=$?
+    echo "$st $((SECONDS - t0))" > "$log.st"
+}
 tests_check() {
-    local rc=0 t list
+    local rc=0 t list i=0 st secs n=$jobs
     list=$(list_files android tools/gaming-lineage |
         grep -E '(^|/)tests?/(run\.sh|[^/]*-test\.sh|test-[^/]*\.sh|test_[^/]*\.py|[^/]*_test\.py)$' |
         grep -v '^tools/gaming-lineage/validate/tests/fixtures/' | sort)
     [ -n "$list" ] || { echo "no host tests found"; return 0; }
+    if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
+        n=1
+    fi
+    mkdir -p "$out/tests"
     for t in $list; do
-        local log=$out/test.log t0=$SECONDS st
-        case $t in
-            *.py) (cd "$repo" && timeout 900 python3 "$t") > "$log" 2>&1 ;;
-            *) if head -n1 "$repo/$t" | grep -q bash; then
-                   (cd "$repo" && timeout 900 bash "$t") > "$log" 2>&1
-               else
-                   (cd "$repo" && timeout 900 sh "$t") > "$log" 2>&1
-               fi ;;
-        esac
-        st=$?
-        if [ $st = 0 ]; then
-            echo "PASS  $t ($((SECONDS - t0))s)"
+        i=$((i + 1))
+        if [ "$n" -gt 1 ]; then
+            while [ "$(jobs -rp | wc -l)" -ge "$n" ]; do wait -n 2>/dev/null || true; done
+            run_one_test "$t" "$out/tests/$i.log" &
+        else
+            run_one_test "$t" "$out/tests/$i.log"
+        fi
+    done
+    wait
+    i=0
+    for t in $list; do
+        i=$((i + 1))
+        read -r st secs < "$out/tests/$i.log.st" || { st=1; secs=0; }
+        if [ "$st" = 0 ]; then
+            echo "PASS  $t (${secs}s)"
         else
             echo "FAIL  $t (exit $st); last lines:"
-            tail -n 25 "$log" | sed 's/^/      /'
+            tail -n 25 "$out/tests/$i.log" | sed 's/^/      /'
             rc=1
         fi
     done

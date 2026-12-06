@@ -14,6 +14,11 @@ on:
       - "docs/gaming-lineage/**"
       - ".github/workflows/gaming-lineage.yml"
       - "ui/src/android_*"
+      # Soong reads every Android.bp of vendor/hypnos, not only android/'s (the bp check does too), and the root
+      # one takes the launcher's systems list from buildroot/board/thor
+      - "**/Android.bp"
+      - "**/.find-ignore"
+      - "buildroot/board/thor/systems.conf"
   pull_request:
     paths:
       - "android/**"
@@ -21,7 +26,17 @@ on:
       - "docs/gaming-lineage/**"
       - ".github/workflows/gaming-lineage.yml"
       - "ui/src/android_*"
+      # Soong reads every Android.bp of vendor/hypnos, not only android/'s (the bp check does too), and the root
+      # one takes the launcher's systems list from buildroot/board/thor
+      - "**/Android.bp"
+      - "**/.find-ignore"
+      - "buildroot/board/thor/systems.conf"
   workflow_dispatch:
+
+# a newer push to the same branch or pull request supersedes a run still going
+concurrency:
+  group: gaming-lineage-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:

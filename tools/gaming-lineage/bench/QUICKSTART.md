@@ -6,7 +6,7 @@ Background and targets: [release-criteria.md](../../../docs/gaming-lineage/relea
 
 ```sh
 cd tools/gaming-lineage/bench
-./bench test                                   # host tests, no device (about a minute)
+./bench test                                   # host tests, no device (a few seconds)
 
 # 1. stock firmware, USB debugging on
 ./bench discover --profile configs/stock.ini   # fill configs/stock.ini's blanks (menu, actions) from this

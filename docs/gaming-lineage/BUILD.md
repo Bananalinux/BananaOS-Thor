@@ -249,12 +249,14 @@ signed target files directly.
 ## What CI checks, and what it cannot
 
 `.github/workflows/gaming-lineage.yml` runs `tools/gaming-lineage/validate/run.sh` on every push that touches
-`android/`, `tools/gaming-lineage/` or these docs. The upstream clones and built tools are cached. It **does not build
+`android/`, `tools/gaming-lineage/`, these docs or any `Android.bp`. The upstream clones and built tools are cached,
+and a newer push to the same branch cancels a run still going. It **does not build
 the ROM**: a hosted runner has about 14 GB of free disk and 16 GB of RAM, against the 300 GB and 32 GB above. There
 is no supported way to shrink a LineageOS build below that. A self-hosted runner on the owner's PC could run
 `m bacon`, but that is not set up.
 
-What the validator does (details in `tools/gaming-lineage/validate/README.md`):
+What the validator does (details in the header comment of each script in `tools/gaming-lineage/validate/`: `run.sh`,
+`lint.py`, `sepolicy_check.py`):
 
 | Check | Against | Catches |
 |---|---|---|

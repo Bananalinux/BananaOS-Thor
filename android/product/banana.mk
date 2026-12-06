@@ -35,10 +35,11 @@ BANANA_PRODUCT_DIR := vendor/banana/android/product
 # --- BananaOS ------------------------------------------------------------------------------------------------------
 # Defined in android/system:
 #   banana-hwd        the hardware daemon (fan, stick lights, the AYN button, sleep), with its init .rc
-#   banana_emulators  phony: the emulator APKs
+# The emulators are not installed as system apps: their native libraries are compressed, and Android never
+# extracts those for a bundled system app. gaming/gamemode.mk ships them as files and BananaGameSetup installs
+# them as normal apps after the first boot (docs/gaming-lineage/gaming.md).
 PRODUCT_PACKAGES += \
-    banana-hwd \
-    banana_emulators
+    banana-hwd
 
 # What is removed (strip/Android.mk's override modules) and the edition (ro.banana.edition) come from
 # gaming/strip.mk, the one place for both. The aggressive strip's framework overlay is a resource overlay, so it is

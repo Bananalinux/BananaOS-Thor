@@ -227,5 +227,29 @@ class InputAndClocks(unittest.TestCase):
         self.assertEqual(p["ro.build.version.release"], "13")
 
 
+
+class LineEndings(unittest.TestCase):
+    """An adb without the shell protocol (old platform-tools, some Windows setups) turns the device's \n into
+    \r\n. Every parser must read both the same."""
+
+    CASES = [("parse_proc_meminfo", "proc_meminfo_ours.txt"), ("parse_proc_meminfo", "proc_meminfo_stock.txt"),
+             ("parse_dumpsys_meminfo", "dumpsys_meminfo_a13.txt"), ("parse_dumpsys_meminfo", "dumpsys_meminfo_a17.txt"),
+             ("parse_gfxinfo", "gfxinfo_framestats_a13.txt"), ("parse_gfxinfo", "gfxinfo_framestats_a17.txt"),
+             ("parse_sf_latency", "sf_latency.txt"), ("parse_sf_latency", "sf_latency_a17.txt"),
+             ("parse_sf_list", "sf_list_a13.txt"), ("parse_sf_list", "sf_list_a17.txt"),
+             ("parse_am_start_w", "am_start_w_cold.txt"), ("parse_am_start_w", "am_start_w_hot_a13.txt"),
+             ("parse_logcat_epoch", "logcat_epoch.txt"), ("parse_getevent_t", "getevent_t.txt"),
+             ("parse_getevent_p", "getevent_p.txt"), ("parse_getprop", "getprop.txt"),
+             ("parse_alarm_now", "dumpsys_alarm_head.txt"), ("parse_resolve_activity_brief", "resolve_home.txt")]
+
+    def test_crlf_parses_like_lf(self):
+        for fn, name in self.CASES:
+            text = fx(name)
+            with self.subTest(parser=fn, fixture=name):
+                parsed = getattr(P, fn)(text)
+                self.assertTrue(parsed, "the fixture parses to nothing")
+                self.assertEqual(getattr(P, fn)(text.replace("\n", "\r\n")), parsed)
+
+
 if __name__ == "__main__":
     unittest.main()

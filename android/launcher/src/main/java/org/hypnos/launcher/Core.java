@@ -29,7 +29,8 @@ public final class Core {
 
     static Context app;
     static final Handler ui = new Handler(Looper.getMainLooper());
-    static File roms, data;
+    /** roms/ and banana/ (picked again when the card comes or goes: read them once per use) */
+    static volatile File roms, data;
     /** the latest table and library (replaced whole by each reload, read on the main thread) */
     static volatile LaunchTable table = new LaunchTable();
     static volatile Library library = new Library();
@@ -49,6 +50,7 @@ public final class Core {
         app = ctx.getApplicationContext();
         tokens = Tokens.from(app);
         pickStorage();
+        watchStorage();
         Apps.init(app);
         Hwd.listen();
         reload();
@@ -60,6 +62,7 @@ public final class Core {
 
     /** the table and the games read again (start, the card mounted, a game's play time recorded) */
     static void reload() {
+        final File data = Core.data, roms = Core.roms;	// (the storage this read is for, whatever is picked meanwhile)
         loader.execute(() -> {
             long t0 = System.currentTimeMillis();
             LaunchTable t = new LaunchTable();
@@ -75,24 +78,28 @@ public final class Core {
             } catch (IOException e) { Log.w(TAG, "no systems.conf in the APK", e); }
             lib.loadStats(new File(data, "playstats.tsv"));
             lib.scan(roms);
+            Properties set = new Properties();
+            try (InputStream in = new FileInputStream(new File(data, "settings.conf"))) { set.load(in); }
+            catch (IOException | IllegalArgumentException e) { set.clear(); }
             int games = 0;
             for (Library.Sys s : lib.systems) games += s.games.size();
             Log.i(TAG, "library: " + lib.systems.size() + " systems, " + games + " games in " + (System.currentTimeMillis() - t0) + " ms");
             ui.post(() -> {
                 table = t;
                 library = lib;
+                settings = set;
                 for (Runnable r : new ArrayList<>(listeners)) r.run();
             });
         });
     }
 
-    /** settings.conf on the card: one key (launch.<id>, core.<id>), or "" */
-    static String setting(String key) {
-        Properties p = new Properties();
-        try (InputStream in = new FileInputStream(new File(data, "settings.conf"))) { p.load(in); }
-        catch (IOException e) { return ""; }
-        return p.getProperty(key, "").trim();
-    }
+    private static volatile Properties settings = new Properties();
+
+    /**
+     * settings.conf on the card: one key (launch.<id>, core.<id>, backdrop), or "". Read with the library (on the
+     * loader thread, at each reload), not from the card on the main thread at each launch.
+     */
+    static String setting(String key) { return settings.getProperty(key, "").trim(); }
 
     /** the second built-in display (the Thor's bottom screen), or null */
     static Display bottomDisplay(DisplayManager dm) {
@@ -103,12 +110,51 @@ public final class Core {
         return null;
     }
 
+    // ---- the card coming and going -----------------------------------------------------------------------------
+
+    private static boolean granted;	// (all-files access when the storage was picked)
+    private static final Runnable repick = Core::storageChanged;
+
+    /**
+     * The launcher is persistent: it starts early in the boot, often before vold has mounted the card, and stays up
+     * while a card is put in or taken out. Each volume's change (and all-files access granted later: storageCheck)
+     * picks the storage again and, if anything moved, reads the games again. Debounced: a card goes through several
+     * states (checking, mounted) in a row.
+     */
+    private static void watchStorage() {
+        try {
+            app.getSystemService(StorageManager.class).registerStorageVolumeCallback(app.getMainExecutor(),
+                    new StorageManager.StorageVolumeCallback() {
+                        @Override public void onStateChanged(StorageVolume v) {
+                            ui.removeCallbacks(repick);
+                            ui.postDelayed(repick, 500);
+                        }
+                    });
+        } catch (RuntimeException e) { Log.w(TAG, "no storage volume callback", e); }
+    }
+
+    /** a screen came to the front: all-files access may have been granted since the storage was picked */
+    static void storageCheck() {
+        if (!granted && Environment.isExternalStorageManager()) storageChanged();
+    }
+
+    private static void storageChanged() {
+        File r = roms, d = data;
+        boolean g = granted;
+        pickStorage();
+        if (!r.equals(roms) || !d.equals(data) || g != granted) {
+            Log.i(TAG, "storage changed: the games read again");
+            reload();
+        }
+    }
+
     /**
      * Where the games are: roms/ on a removable card that has one (/storage/<uuid>/roms), else on the shared storage
      * (/sdcard/roms). banana/ beside it holds settings.conf, playstats.tsv and the card's launch.conf, as on
      * BananaOS's card. Needs all-files access (MANAGE_EXTERNAL_STORAGE: the platform signature grants it).
      */
     private static void pickStorage() {
+        granted = Environment.isExternalStorageManager();
         File base = null;
         StorageManager sm = app.getSystemService(StorageManager.class);
         for (StorageVolume v : sm.getStorageVolumes()) {

@@ -283,6 +283,7 @@ public class HomeActivity extends Activity {
         immersive(this);
         motionScale();
         startBottom();
+        Core.storageCheck();
         Games.launcherBack();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }

@@ -148,6 +148,8 @@ public class BottomActivity extends Activity {
 
     /** the drawer's list (on start and when packages change); icons come in as they are made */
     void appsChanged() {
+        // (on a TV this screen is Home's games and dock: an app installed or removed changes the dock)
+        if (tv != null) { fillTv(); return; }
         if (view == null) return;
         int icon = (int) (64 * getResources().getDisplayMetrics().density);
         List<Tile> tiles = new ArrayList<>();
@@ -234,6 +236,11 @@ public class BottomActivity extends Activity {
         return Keys.key(e) || (tv == null && Keys.select(this, e)) || super.dispatchKeyEvent(e);
     }
 
+    // B: the search closes; with none open, back to the game behind Home, as on the top screen (Keys.back). Not on a
+    // TV: the game is resumed on the built-in display, which would take it off the TV
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { closeSearch(true); }
+    @Override public void onBackPressed() {
+        if (search != null && search.getVisibility() == View.VISIBLE) closeSearch(true);
+        else if (tv == null && Games.running()) Games.backToGame(this);
+    }
 }

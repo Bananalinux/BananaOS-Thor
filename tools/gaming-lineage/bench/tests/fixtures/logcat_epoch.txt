@@ -1,0 +1,5 @@
+--------- beginning of main
+1765000000.101  1402  1500 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW cmp=org.ppsspp.ppsspp/.PpssppActivity} with LAUNCH_SINGLE_TOP from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+1765000000.250  1402  1420 I ActivityManager: Start proc 4321:org.ppsspp.ppsspp/u0a150 for next-top-activity {org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity}
+1765000000.913  1402  1460 I ActivityTaskManager: Displayed org.ppsspp.ppsspp/.PpssppActivity for user 0: +812ms
+1765000005.000  1523  1560 I ActivityTaskManager: Displayed com.android.launcher3/.uioverlays.QuickstepLauncher: +1s34ms

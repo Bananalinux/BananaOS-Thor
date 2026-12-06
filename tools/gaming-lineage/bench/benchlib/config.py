@@ -1,0 +1,223 @@
+"""Profiles (one per firmware: configs/stock.ini, configs/ours.ini) and the release targets (configs/targets.ini).
+
+A profile is an INI file. Values may use ${section.key} to refer to other values of the same profile (e.g.
+${game.package}); configparser's own % interpolation is off, so % is literal (am start arguments use it)."""
+
+import configparser
+import os
+import re
+
+DEFAULTS = {
+    "device": {"label": "", "serial": "", "edition": "", "notes": ""},
+    "packages": {"launcher": "auto", "launcher_bottom": "auto", "menu": "", "systemui": "com.android.systemui"},
+    "processes": {
+        "system_server": "system",
+        "systemui": "com\\.android\\.systemui",
+        "surfaceflinger": "surfaceflinger",
+        # HAL services: AOSP names (android.hardware.*), Qualcomm's (vendor.qti.*), and hwbinder-style
+        # name@version-service; each line one regex, matched against the whole process name
+        "hals": "android\\.hardware\\..*\n(vendor\\.)?qti\\..*\nvendor\\..*-service.*\n.*@\\d+\\.\\d+-service.*",
+    },
+    "displays": {"top_period_ns": "8333333", "bottom_period_ns": "16666667", "expected_on": "2"},
+    "input": {"pad": "", "gpio": "gpio-keys", "touch_top": "", "touch_bottom": ""},
+    "game": {"package": "", "start": "", "name": ""},
+    "app_b": {"package": "", "start": ""},
+    "actions": {
+        "wake": "keyevent:KEYCODE_WAKEUP; sh:wm dismiss-keyguard",
+        "home": "keyevent:KEYCODE_HOME",
+        "home_settle_s": "3",
+        "tap_game_prepare": "",
+        "tap_game": "",
+        "resume": "",
+        "menu_open": "",
+        "menu_close": "keyevent:KEYCODE_BACK",
+        "menu_switch_to_b": "",
+        "scroll": "keyevent:KEYCODE_DPAD_RIGHT*20/0.15",
+        "scroll_bottom": "",
+        "scroll_display": "top",
+        "menu_display": "bottom",
+    },
+    "protocol": {
+        "ram_runs": "3", "idle_settle_min": "5", "kill_all_before_idle": "yes", "kill_all_settle_s": "5", "play_min": "10", "reboot_between_ram_runs": "yes",
+        "timing_runs": "10", "frame_runs": "5", "first_frame_timeout_s": "20", "after_action_s": "3",
+        "poll_interval_s": "0.3", "perfetto": "no",
+    },
+}
+
+
+class Profile:
+    def __init__(self, path=None, text=None):
+        self.cp = configparser.ConfigParser(interpolation=None)  # comments only on their own lines: ";" separates action steps
+        self.cp.optionxform = str
+        self.cp.read_dict(DEFAULTS)
+        self.path = None
+        if path:
+            # [device] include = other.ini (relative to this file) is read first, so this file overrides it
+            probe = configparser.ConfigParser(interpolation=None)
+            with open(path) as f:
+                probe.read_file(f)
+            for inc in probe.get("device", "include", fallback="").split():
+                with open(os.path.join(os.path.dirname(os.path.abspath(path)), inc)) as f:
+                    self.cp.read_file(f)
+            with open(path) as f:
+                self.cp.read_file(f)
+            self.path = path
+        elif text is not None:
+            self.cp.read_string(text)
+            self.path = "<string>"
+        self.overrides = {}
+
+    def set(self, section, key, value):
+        if not self.cp.has_section(section):
+            self.cp.add_section(section)
+        self.cp.set(section, key, str(value))
+
+    def get(self, section, key, default=""):
+        if not self.cp.has_option(section, key):
+            return default
+        return self.expand(self.cp.get(section, key))
+
+    def getint(self, section, key, default=0):
+        v = self.get(section, key, "")
+        return int(v) if v.strip() else default
+
+    def getfloat(self, section, key, default=0.0):
+        v = self.get(section, key, "")
+        return float(v) if v.strip() else default
+
+    def getbool(self, section, key, default=False):
+        v = self.get(section, key, "").strip().lower()
+        if not v:
+            return default
+        return v in ("1", "yes", "true", "on")
+
+    def getlist(self, section, key):
+        return [l.strip() for l in self.get(section, key, "").splitlines() if l.strip()]
+
+    def expand(self, value, depth=0):
+        if depth > 10:
+            raise ValueError("${} references too deep in: " + value)
+
+        def rep(m):
+            sec, _, key = m.group(1).partition(".")
+            return self.get(sec, key) if key else m.group(0)
+
+        new = re.sub(r"\$\{([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\}", rep, value)
+        return new if new == value else self.expand(new, depth + 1)
+
+    def vars(self):
+        """Every value as SECTION_KEY (upper case) for the parity checks' ${...} placeholders."""
+        out = {}
+        for sec in self.cp.sections():
+            for key in self.cp.options(sec):
+                out["%s_%s" % (sec.upper(), key.upper())] = self.get(sec, key)
+                out["%s.%s" % (sec, key)] = self.get(sec, key)
+        return out
+
+    @property
+    def label(self):
+        return self.get("device", "label") or os.path.splitext(os.path.basename(self.path or "device"))[0]
+
+
+# ------------------------------------------------------------------------------------------------------ targets
+
+
+class Target:
+    """One release criterion. rule is one of:
+      reduce_pct N    ours <= stock * (1 - N/100)   (lower is better: RAM, times)
+      increase_pct N  ours >= stock * (1 + N/100)   (higher is better: MemAvailable)
+      not_worse N     ours <= stock * (1 + N/100)   (N = tolerance %, 0 = must not be worse)
+      not_lower N     ours >= stock * (1 - N/100)
+      reduce_by N     ours <= stock - N             (an absolute saving, in the metric's unit)
+      max N           ours <= N  (absolute, in the metric's unit)
+      min N           ours >= N
+    stat: which statistic is compared (median by default; p90 etc. of the K runs also allowed)
+    gate: yes = a failure fails the release; no = reported only
+    level: limit (the hard line; gate yes) or goal (what we aim for; gate no, reported as met / not met)
+    edition, variant_gb: the target applies only when ours' edition (meta.json) / RAM variant (MemTotal
+      rounded up to 8, 12, 16 or 24 GB) is that; empty = always"""
+
+    def __init__(self, pattern, rule, value, stat="median", gate=True, note="", level="limit", edition="",
+                 variant_gb=""):
+        self.pattern, self.rule, self.value, self.stat, self.gate, self.note = pattern, rule, value, stat, gate, note
+        self.level, self.edition, self.variant_gb = level, edition, variant_gb
+        if level == "goal":
+            self.gate = False
+
+    def applies(self, ctx):
+        """ctx: {'edition': str, 'variant_gb': int or None}"""
+        if self.edition and (ctx.get("edition") or "") != self.edition:
+            return False
+        if self.variant_gb and str(ctx.get("variant_gb") or "") != str(self.variant_gb):
+            return False
+        return True
+
+    def matches(self, metric):
+        import fnmatch
+        return fnmatch.fnmatchcase(metric, self.pattern)
+
+    def evaluate(self, stock, ours):
+        """(passed: bool or None, the bound ours was held to). None when a needed side is missing."""
+        v = self.value
+        if ours is None:
+            return None, None
+        if self.rule == "max":
+            return ours <= v, v
+        if self.rule == "min":
+            return ours >= v, v
+        if stock is None:
+            return None, None
+        if self.rule == "reduce_by":
+            bound = stock - v
+            return ours <= bound, bound
+        if self.rule == "reduce_pct":
+            bound = stock * (1 - v / 100.0)
+            return ours <= bound, bound
+        if self.rule == "increase_pct":
+            bound = stock * (1 + v / 100.0)
+            return ours >= bound, bound
+        if self.rule == "not_worse":
+            bound = stock * (1 + v / 100.0)
+            return ours <= bound, bound
+        if self.rule == "not_lower":
+            bound = stock * (1 - v / 100.0)
+            return ours >= bound, bound
+        raise ValueError("unknown rule " + self.rule)
+
+
+RULES = ("reduce_pct", "reduce_by", "increase_pct", "not_worse", "not_lower", "max", "min")
+
+
+def ram_variant_gb(mem_total_kb):
+    """The Thor's RAM variant from MemTotal (the kernel reserves some, so 12 GB reads about 11.1 GiB)."""
+    if not mem_total_kb:
+        return None
+    gib = mem_total_kb / 1024.0 / 1024.0
+    for v in (8, 12, 16, 24):
+        if gib <= v:
+            return v
+    return int(round(gib))
+
+
+def load_targets(path):
+    cp = configparser.ConfigParser(interpolation=None)  # comments only on their own lines: ";" separates action steps
+    cp.optionxform = str
+    with open(path) as f:
+        cp.read_file(f)
+    out = []
+    for sec in cp.sections():
+        if not sec.startswith("target "):
+            continue
+        pattern = re.sub(r"\s+#\d+$", "", sec[len("target "):].strip())
+        rule, _, val = cp.get(sec, "rule").strip().partition(" ")
+        if rule not in RULES:
+            raise ValueError("[%s]: unknown rule %r" % (sec, rule))
+        level = cp.get(sec, "level", fallback="limit").strip()
+        if level not in ("limit", "goal"):
+            raise ValueError("[%s]: level must be limit or goal" % sec)
+        out.append(Target(pattern, rule, float(val or 0), cp.get(sec, "stat", fallback="median").strip(),
+                          cp.get(sec, "gate", fallback="yes").strip().lower() in ("yes", "true", "1"),
+                          cp.get(sec, "note", fallback="").strip(), level,
+                          cp.get(sec, "edition", fallback="").strip(),
+                          cp.get(sec, "variant_gb", fallback="").strip()))
+    return out

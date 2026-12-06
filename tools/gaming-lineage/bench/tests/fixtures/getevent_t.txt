@@ -1,0 +1,7 @@
+add device 1: /dev/input/event4
+  name:     "Odin Controller"
+[    1234.500000] /dev/input/event4: 0001 0066 00000001
+[    1234.500001] /dev/input/event4: 0000 0000 00000000
+[    1234.560000] /dev/input/event4: 0001 0066 00000000
+[    1234.560001] /dev/input/event4: 0000 0000 00000000
+[    1235.000000] /dev/input/event4: 0003 0010 ffffffff

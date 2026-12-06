@@ -1,0 +1,34 @@
+add device 1: /dev/input/event2
+  bus:      0019
+  vendor    0001
+  product   0001
+  version   0100
+  name:     "gpio-keys"
+  location: "gpio-keys/input0"
+  id:       ""
+  version:  1.0.1
+  events:
+    KEY (0001): 0072  0073  00c2
+    SW  (0005): 0000
+  input props:
+    <none>
+add device 2: /dev/input/event4
+  name:     "Odin Controller"
+  events:
+    KEY (0001): 0066  009e  0130  0131  0133  0134  0136  0137  013a  013b
+                013c  013d  013e
+    ABS (0003): 0000  : value 0, min -32768, max 32767, fuzz 0, flat 0, resolution 0
+                0001  : value 0, min -32768, max 32767, fuzz 0, flat 0, resolution 0
+                0010  : value 0, min -1, max 1, fuzz 0, flat 0, resolution 0
+                0011  : value 0, min -1, max 1, fuzz 0, flat 0, resolution 0
+  input props:
+    <none>
+add device 3: /dev/input/event1
+  name:     "goodix_ts"
+  events:
+    KEY (0001): 014a
+    ABS (0003): 0035  : value 0, min 0, max 1079, fuzz 0, flat 0, resolution 0
+                0036  : value 0, min 0, max 1919, fuzz 0, flat 0, resolution 0
+                0039  : value 0, min 0, max 65535, fuzz 0, flat 0, resolution 0
+  input props:
+    INPUT_PROP_DIRECT

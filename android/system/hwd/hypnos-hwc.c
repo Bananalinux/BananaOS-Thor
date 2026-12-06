@@ -88,7 +88,8 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    for (int i = optind; i < argc; i++)
+    /* (len checked before each word: past the end, "sizeof line - len" would wrap and the next one overflow) */
+    for (int i = optind; i < argc && len < sizeof line; i++)
         len += (size_t)snprintf(line + len, sizeof line - len, "%s%s", i > optind ? " " : "", argv[i]);
     if (len >= sizeof line - 1)
         return 2;

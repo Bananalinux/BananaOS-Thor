@@ -165,6 +165,11 @@ R=$T/vendor
 printf '# test\nhome_devices =\nhome_hold_ms = 300\nreassert_ms = 600000\n' > "$R/hwd.conf"
 start "$R" "$R/hwd.conf"
 check "ping" "OK pong 1" PING
+# the client with more words than its line holds: refused (exit 2), not written past its buffer
+words=$(printf 'word%.0s ' $(seq 1 1500))
+# shellcheck disable=SC2086
+"$T/hypnos-hwc" -s "$SOCK" PING $words >/dev/null 2>&1; rc=$?
+[ $rc -eq 2 ] && ok "client: an over-long request refused" || no "client: an over-long request refused" "exit $rc"
 check "caps" "fan fan_trips leds perf backlight_top backlight_bottom temps home" CAPS
 check "caps: parity" "home pad pad_m1 pad_m2 touch_top touch_bottom bypass remap" CAPS
 # the boot default, quiet: the CPU/GPU ladder as at boot, usb-therm's 43/45 C moved to 60/62 C

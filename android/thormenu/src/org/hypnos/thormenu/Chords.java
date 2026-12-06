@@ -4,7 +4,7 @@ package org.hypnos.thormenu;
  * The pad's window chords (docs/gaming-lineage/gestures.md, "Pad"): Thor or the controller's Home held, then a D-pad
  * direction or a shoulder button. Decided in system_server, in our DeviceKeyHandler (KeyHandler.java), the only place
  * that sees every key before any window and can consume one, so no key of a chord ever reaches the game. The action
- * goes to the launcher, which does the window work (org.hypnos.launcher's Gestures/Windows).
+ * goes to the launcher, which does the window work (org.hypnos.launcher's Gestures/Moves).
  *
  *   modifier + L1           minimize the focused app
  *   modifier + R1           the tray, alt-tab style: R1 (or Right) steps to older chips, L1 (or Left) back, A restores

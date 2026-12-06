@@ -49,6 +49,7 @@ public class TopView extends View {
     private String time = "", date = "";
     private int battery = -1, wifi = -1;
     private boolean charging;
+    private String pct = "";	// (made when the status changes, not per frame)
 
     public TopView(Context c, Tokens t, float density) {
         super(c);
@@ -78,6 +79,7 @@ public class TopView extends View {
 
     public void setStatus(String time, String date, int battery, boolean charging, int wifi) {
         this.time = time; this.date = date; this.battery = battery; this.charging = charging; this.wifi = wifi;
+        pct = battery >= 0 ? battery + "%" : "";
         invalidate();
     }
 
@@ -330,7 +332,7 @@ public class TopView extends View {
         float tw = d.width(time, Tokens.DISPLAY_SMALL, d.regular);
         d.label(c, date, SIDE * dp + tw + 16 * dp, 54 * dp, Tokens.TITLE_MEDIUM, d.regular, t.onSurfaceVariant);
         // the status pill: Wi-Fi, battery glyph and percent
-        String pct = battery >= 0 ? battery + "%" : "";
+        String pct = this.pct;
         float pw = (20 + 22 + 12 + 34 + 8) * dp + d.width(pct, Tokens.LABEL_LARGE, d.medium) + 16 * dp;
         float px = W - SIDE * dp - pw, py = 22 * dp, ph = 40 * dp;
         d.round(c, px, py, px + pw, py + ph, Tokens.PILL, t.surfaceContainerHigh);
@@ -353,7 +355,7 @@ public class TopView extends View {
                 d.card(c, tile, ix - off, iy - off, ix + s + off, iy + s + off, grown / 2, false);
             } else {
                 d.round(c, ix - off, iy - off, ix + s + off, iy + s + off, Tokens.PILL, t.secondaryContainer);
-                String l = tile.title == null || tile.title.isEmpty() ? "?" : tile.title.substring(0, 1);
+                String l = tile.initial;
                 float lw = d.width(l, Tokens.TITLE_LARGE, d.medium);
                 d.label(c, l, ix + s / 2 - lw / 2, iy + s / 2 + 8 * dp, Tokens.TITLE_LARGE, d.medium, t.onSecondaryContainer);
             }

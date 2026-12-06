@@ -16,6 +16,8 @@ public final class Tile {
     public Object payload;
     /** the average color of the image (stick lights in mode "screen"), 0 until computed */
     public int average;
+    /** the title's first letter, upper case (an icon's stand-in until the picture comes) */
+    public final String initial;
     /** the title cut to the width it was last drawn at (cached: no measuring or allocation per frame) */
     String cut;
     float cutFor = -1;
@@ -25,5 +27,6 @@ public final class Tile {
         this.subtitle = subtitle;
         this.payload = payload;
         this.tone = title == null ? 0 : (title.hashCode() & 0x7fffffff) % 3;
+        this.initial = title == null || title.isEmpty() ? "?" : title.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
     }
 }

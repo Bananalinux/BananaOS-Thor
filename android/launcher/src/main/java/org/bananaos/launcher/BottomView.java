@@ -51,6 +51,7 @@ public class BottomView extends View {
     private String time = "";
     private int battery = -1, wifi = -1;
     private boolean charging;
+    private String pct = "";	// (made when the status changes, not per frame)
     private final String[] runningLabel = new String[1];
 
     public BottomView(Context c, Tokens t, float density) {
@@ -83,6 +84,7 @@ public class BottomView extends View {
 
     public void setStatus(String time, int battery, boolean charging, int wifi) {
         this.time = time; this.battery = battery; this.charging = charging; this.wifi = wifi;
+        pct = battery >= 0 ? battery + "%" : "";
         invalidate();
     }
 
@@ -317,7 +319,7 @@ public class BottomView extends View {
         c.drawColor(t.surfaceContainerLowest);
         c.restore();
         d.label(c, time, SIDE * dp, 30 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
-        String pct = battery >= 0 ? battery + "%" : "";
+        String pct = this.pct;
         float pw = d.width(pct, Tokens.LABEL_LARGE, d.medium);
         d.label(c, pct, W - SIDE * dp - pw, 30 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
         d.battery(c, W - SIDE * dp - pw - 32 * dp, 25 * dp, 11 * dp, Math.max(0, battery), charging, t.onSurface);
@@ -348,9 +350,8 @@ public class BottomView extends View {
             float bx = x + i * (w + 4 * dp);
             float on = 1f - Math.min(1f, Math.abs(sel - i));
             d.round(c, bx, y, bx + w, y + h, Tokens.PILL, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
-            String label = i == 0 ? "Apps" : running.isEmpty() ? "Running" : "Running · " + running.size();
-            if (i == 1 && runningLabel[0] == null) runningLabel[0] = label;
-            String l = i == 1 ? runningLabel[0] : label;
+            if (runningLabel[0] == null) runningLabel[0] = running.isEmpty() ? "Running" : "Running \u00b7 " + running.size();
+            String l = i == 0 ? "Apps" : runningLabel[0];
             float lw = d.width(l, Tokens.LABEL_LARGE, d.medium);
             d.label(c, l, bx + (w - lw) / 2, y + h / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium,
                     Draw.mix(t.onSurfaceVariant, t.onSecondaryContainer, on));
@@ -391,7 +392,7 @@ public class BottomView extends View {
                 int bg = tile.tone == 0 ? t.primaryContainer : tile.tone == 1 ? t.secondaryContainer : t.tertiaryContainer;
                 int fg = tile.tone == 0 ? t.onPrimaryContainer : tile.tone == 1 ? t.onSecondaryContainer : t.onTertiaryContainer;
                 d.round(c, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, Tokens.PILL, bg);
-                String l = tile.title == null || tile.title.isEmpty() ? "?" : tile.title.substring(0, 1).toUpperCase(Locale.ROOT);
+                String l = tile.initial;
                 float lw = d.width(l, Tokens.HEADLINE_SMALL, d.medium);
                 d.label(c, l, cx - lw / 2, y + s / 2 + 9 * dp, Tokens.HEADLINE_SMALL, d.medium, fg);
             }

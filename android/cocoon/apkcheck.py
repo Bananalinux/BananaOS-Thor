@@ -145,20 +145,36 @@ def _lp(buf, p):
 
 
 def signer_certs(path):
-    """SHA-256 of each signer's first certificate, from the v3 block if there is one, else v2; [] if neither."""
+    """SHA-256 of each signer's first certificate, from the v3 block if there is one, else v2; [] if neither.
+
+    Reads only the zip's tail and the signing block (seeks): the APK itself (over 200 MB) is never read whole."""
     with open(path, "rb") as f:
-        data = f.read()
-    eocd = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
-    if eocd < 0:
-        raise ApkError("no zip end of central directory")
-    cd_off = struct.unpack_from("<I", data, eocd + 16)[0]
-    if data[cd_off - 16:cd_off] != b"APK Sig Block 42":
-        return []
-    bsize = struct.unpack_from("<Q", data, cd_off - 24)[0]
-    start = cd_off - bsize - 8
-    pairs, p = {}, start + 8
-    while p < cd_off - 24:
+        f.seek(0, 2)
+        size = f.tell()
+        tail_at = max(0, size - 65557)
+        f.seek(tail_at)
+        tail = f.read()
+        eocd = tail.rfind(b"PK\x05\x06")
+        if eocd < 0 or eocd + 20 > len(tail):
+            raise ApkError("no zip end of central directory")
+        cd_off = struct.unpack_from("<I", tail, eocd + 16)[0]
+        if cd_off < 32 or cd_off > size:
+            return []
+        f.seek(cd_off - 24)
+        footer = f.read(24)
+        if footer[8:] != b"APK Sig Block 42":
+            return []
+        bsize = struct.unpack_from("<Q", footer, 0)[0]
+        start = cd_off - bsize - 8
+        if bsize < 24 or start < 0:
+            raise ApkError("corrupt APK Signing Block")
+        f.seek(start)
+        data = f.read(bsize + 8)
+    pairs, p, end = {}, 8, len(data) - 24
+    while p < end:
         n = struct.unpack_from("<Q", data, p)[0]
+        if n < 4:
+            raise ApkError("corrupt APK Signing Block pair at %d" % p)
         pid = struct.unpack_from("<I", data, p + 8)[0]
         pairs[pid] = data[p + 12:p + 8 + n]
         p += 8 + n
@@ -300,14 +316,21 @@ def main(argv):
     opts, args, i = {}, [], 2
     while i < len(argv):
         if argv[i].startswith("--"):
-            opts[argv[i][2:].replace("-", "_")] = argv[i + 1]
+            key = argv[i][2:].replace("-", "_")
+            if key not in ("package", "cert", "privapp", "framework_manifest") or i + 1 >= len(argv):
+                sys.stderr.write("unknown option, or no value: %s\n\n%s" % (argv[i], __doc__))
+                return 2
+            opts[key] = argv[i + 1]
             i += 2
         else:
             args.append(argv[i])
             i += 1
+    if len(args) != 1:
+        sys.stderr.write(__doc__)
+        return 2
     try:
         info = inspect(args[0])
-    except (ApkError, zipfile.BadZipFile, KeyError, struct.error) as e:
+    except (ApkError, zipfile.BadZipFile, KeyError, IndexError, ValueError, struct.error, OSError) as e:
         print("%s: cannot read: %s" % (args[0], e), file=sys.stderr)
         return 1
     _print_info(info)

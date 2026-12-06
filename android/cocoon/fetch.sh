@@ -63,6 +63,8 @@ install_apk() {  # $1: a checked file in prebuilt/
 }
 
 mkdir -p "$HERE/prebuilt"
+# (a download cut off or refused never leaves its part behind: a 200 MB file in the tree)
+trap 'rm -f "$OUT.part"' EXIT
 case "${1:-}" in
 --check)
     [ -f "$OUT" ] || { echo "no $OUT: run this script without --check first" >&2; exit 1; }

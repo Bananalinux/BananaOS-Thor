@@ -131,8 +131,18 @@ final class Tasks {
         }
     }
 
-    /** bring a task to the front (where it was); a task with no live activity starts again from its intent */
+    /**
+     * Bring a task back where it was, as recents does: IActivityTaskManager.startActivityFromRecents (frameworks/base
+     * ActivityTaskManagerService, START_TASKS_FROM_RECENTS), which also restores a task whose process was killed
+     * (moveTaskToFront doesn't); moveTaskToFront, then the task's own intent, if that fails.
+     */
     void switchTo(Entry e) {
+        try {
+            ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ActivityOptions.makeBasic().toBundle());
+            return;
+        } catch (Throwable x) {
+            Log.w(TAG, "startActivityFromRecents", x);
+        }
         if (e.running) {
             try { am.moveTaskToFront(e.taskId, 0); return; } catch (RuntimeException x) { Log.w(TAG, "moveTaskToFront", x); }
         }
@@ -141,6 +151,16 @@ final class Tasks {
         ActivityOptions o = ActivityOptions.makeBasic();
         if (e.displayId >= 0) o.setLaunchDisplayId(e.displayId);
         try { context.startActivity(i, o.toBundle()); } catch (RuntimeException x) { Log.w(TAG, "relaunch", x); }
+    }
+
+    /** the last app: the newest recent task that isn't the one in front now (the pad's APP_SWITCH held) */
+    void lastApp() {
+        Entry now = game();
+        for (Entry e : recents(4)) {
+            if (now != null && e.taskId == now.taskId) continue;
+            switchTo(e);
+            return;
+        }
     }
 
     /** Home: Cocoon on the top screen (its SECONDARY_HOME stays on the bottom one) */

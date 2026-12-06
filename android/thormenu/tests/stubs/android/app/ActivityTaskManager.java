@@ -5,6 +5,7 @@ package android.app;
 
 public class ActivityTaskManager {
     public static ActivityTaskManager getInstance() { throw new RuntimeException("stub"); }
+    public static IActivityTaskManager getService() { throw new RuntimeException("stub"); }
     public boolean removeTask(int taskId) { throw new RuntimeException("stub"); }
     public void registerTaskStackListener(TaskStackListener listener) { throw new RuntimeException("stub"); }
     public void unregisterTaskStackListener(TaskStackListener listener) { throw new RuntimeException("stub"); }

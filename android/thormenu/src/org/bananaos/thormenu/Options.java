@@ -85,6 +85,15 @@ public final class Options {
         return dockState >= 0 && state == dockState ? 3 : -1;
     }
 
+    /**
+     * Which digitisers take touch in a device state, {top, bottom}: a dark panel must not (thor-features measured 24
+     * stray touches on a dark bottom panel). The dock state has both internal panels off.
+     */
+    public static boolean[] touchFor(int state, int dockState) {
+        if (dockState >= 0 && state == dockState) return new boolean[] { false, false };
+        return new boolean[] { state != STATE_BOTTOM_ONLY, state != STATE_TOP_ONLY };
+    }
+
     /** the Thor key held: the bottom screen off, or both on again (stock's long press) */
     public static int stateAfterHold(int state) {
         return state == STATE_DUAL ? STATE_TOP_ONLY : STATE_DUAL;
@@ -110,7 +119,7 @@ public final class Options {
 
     /** the PAD reply as an index of PAD_STYLE: an ignore mask of everything is "Ban on use" whatever the layout */
     public static int padStyleIndex(Map<String, String> pad) {
-        String mask = pad.get("ignore_mask");
+        String mask = pad.containsKey("ignore") ? pad.get("ignore") : pad.get("ignore_mask"); // (hwd's PAD says "ignore")
         if (mask != null && mask.equalsIgnoreCase(PAD_IGNORE_ALL)) return indexOf(PAD_STYLE, "ban");
         return indexOf(PAD_STYLE, pad.get("layout"));
     }

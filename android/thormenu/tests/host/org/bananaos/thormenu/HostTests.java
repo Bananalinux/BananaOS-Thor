@@ -101,6 +101,12 @@ public final class HostTests {
         eq(4, Options.screenChoices(true).length, "four with dock");
         eq(3, Options.screenIndex(7, 7), "docked state as index 3");
         eq(-1, Options.screenIndex(7, -1), "unknown state");
+        eq("[true, true]", Arrays.toString(Options.touchFor(0, -1)), "dual: both touch");
+        eq("[true, false]", Arrays.toString(Options.touchFor(1, -1)), "top only: bottom touch off");
+        eq("[false, true]", Arrays.toString(Options.touchFor(2, -1)), "bottom only: top touch off");
+        eq("[false, false]", Arrays.toString(Options.touchFor(3, 3)), "docked: both off");
+        eq("[true, true]", Arrays.toString(Options.touchFor(3, -1)), "an unknown state never darkens touch");
+        eq(2, Options.padStyleIndex(Options.kv("layout=xbox ignore=fffff remap=off")), "hwd's PAD reply: ignore=");
 
         Map<String, String> m = Options.kv("profile=balanced gpu_boost=0 policy0=walt:2016/2016 junk = =x y=");
         eq("balanced", m.get("profile"), "kv profile");

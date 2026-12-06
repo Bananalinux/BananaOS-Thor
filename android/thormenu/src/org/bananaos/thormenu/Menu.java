@@ -44,6 +44,7 @@ import java.util.Map;
 final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     static final String TAG = "ThorMenu";
     static final long HOLD_MS = 2000; // (stock's long press time isn't published; thor-features measured users' liking)
+    static final long APP_SWITCH_HOLD_MS = 500; // (Android's own long press is 400-500 ms)
     private static final String[] TABS = { "Mode", "Task", "Settings" };
     private static final int TAB_MODE = 0, TAB_TASK = 1, TAB_SETTINGS = 2;
 
@@ -55,6 +56,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     final Foreground foreground;
     final Profiles profiles;
     final ThorKey key;
+    final ThorKey appSwitch;        // the pad's APP_SWITCH (cocoon mode): tap the switcher, hold the last app
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private final List<Row>[] rows = new List[] { new ArrayList<Row>(), new ArrayList<Row>(), new ArrayList<Row>() };
@@ -68,6 +70,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     private MenuActivity activity;
     private Tasks.Entry game;        // the game behind the menu, at open
     private long closeArmedAt;
+    private int firstTab;
     private final Runnable tick = this::tick;
 
     Menu(Context app) {
@@ -83,6 +86,13 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             @Override public void schedule(Runnable r, long ms) { ui.postDelayed(r, ms); }
             @Override public void cancel(Runnable r) { ui.removeCallbacks(r); }
         }, this, HOLD_MS);
+        appSwitch = new ThorKey(new ThorKey.Scheduler() {
+            @Override public void schedule(Runnable r, long ms) { ui.postDelayed(r, ms); }
+            @Override public void cancel(Runnable r) { ui.removeCallbacks(r); }
+        }, new ThorKey.Listener() {
+            @Override public void onTap() { if (shown) dismiss(true); else open(TAB_TASK); }
+            @Override public void onHold() { if (shown) dismiss(false); worker.post(tasks::lastApp); }
+        }, APP_SWITCH_HOLD_MS);
         buildRows();
     }
 
@@ -91,7 +101,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         IntentFilter f = new IntentFilter(KeyHandler.ACTION_KEY);
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
-                key.edge(i.getBooleanExtra(KeyHandler.EXTRA_DOWN, false), ThorKey.KEY_HANDLER);
+                boolean down = i.getBooleanExtra(KeyHandler.EXTRA_DOWN, false);
+                if (KeyHandler.KEY_APP_SWITCH.equals(i.getStringExtra(KeyHandler.EXTRA_KEY))) appSwitch.edge(down, ThorKey.KEY_HANDLER);
+                else key.edge(down, ThorKey.KEY_HANDLER);
             }
         }, f, KeyHandler.SENDER_PERMISSION, ui, Context.RECEIVER_EXPORTED);
         // the key from banana-hwd, where the key handler isn't loaded
@@ -128,7 +140,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     }
 
     // ---- open and close ----------------------------------------------------------------------------------------------
-    void open() {
+    void open() { open(TAB_MODE); }
+
+    /** open on a tab (the Task tab for the pad's APP_SWITCH) */
+    void open(int firstTab) {
         if (shown) return;
         shown = true;
         game = tasks.game();
@@ -136,7 +151,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         Display bottom = controls.bottomDisplay();
         Display target = Options.menuOnBottom(controls.screenState()) && bottom != null ? bottom : dm.getDisplay(Display.DEFAULT_DISPLAY);
         boolean sameScreen = game != null && (game.displayId == target.getDisplayId() || game.displayId < 0);
-        refresh(TAB_MODE);
+        this.firstTab = firstTab;
+        refresh(firstTab);
         if (sameScreen) showOverlay(target);
         else showActivity(target);
         ui.removeCallbacks(tick);
@@ -200,7 +216,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     private void attach(MenuView v) {
         view = v;
         v.setModel(TABS, rows);
-        v.setTab(TAB_MODE);
+        v.setTab(firstTab);
+        if (firstTab == TAB_TASK) loadTasks();
         v.setTitle(game == null ? "" : game.label);
         v.setStats("");
         v.setAlpha(0f);

@@ -94,17 +94,30 @@ final class Controls {
      * display_layout_configuration.xml, which enable and disable each display per state), so the framework moves
      * the apps and powers the panel down itself. DeviceStateManager.requestBaseStateOverride (CONTROL_DEVICE_STATE)
      * holds while ThorMenu's process lives (it is persistent); both screens = the override cancelled.
+     *
+     * A dark panel's digitiser is let go of by banana-hwd (agent 5's TOUCH top|bottom ON|OFF: the device grabbed, no
+     * driver node written), in thor-features' order: touch off before the panel goes dark, back after it is lit.
+     * Each screen's digitiser is tied to its display (device/ayn/odin2thor configs/idc: touch.displayId), so the
+     * framework may already drop a disabled display's touches; the grab doesn't rely on that (unverified on a Thor).
      */
     boolean setScreenState(int state) {
         if (states == null) return false;
+        final int dock = dockState();
+        final boolean[] touch = Options.touchFor(state, dock);
+        final String[] names = { "top", "bottom" };
+        for (int w = 0; w < 2; w++) if (!touch[w]) Hwd.ok("TOUCH " + names[w] + " OFF");
+        boolean ok;
         try {
             if (state == Options.STATE_DUAL) states.cancelBaseStateOverride();
             else states.requestBaseStateOverride(DeviceStateRequest.newBuilder(state).build(), Runnable::run, null);
-            return true;
+            ok = true;
         } catch (Throwable e) {
             Log.w(TAG, "screen state " + state, e);
-            return false;
+            ok = false;
         }
+        // (on failure every digitiser is given back: never a lit panel that ignores touch)
+        for (int w = 0; w < 2; w++) if (touch[w] || !ok) Hwd.ok("TOUCH " + names[w] + " ON");
+        return ok;
     }
 
     /**

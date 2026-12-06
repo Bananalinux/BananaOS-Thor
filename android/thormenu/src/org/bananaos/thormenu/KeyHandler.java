@@ -28,7 +28,10 @@ import com.android.internal.os.DeviceKeyHandler;
  */
 public final class KeyHandler implements DeviceKeyHandler {
     static final String ACTION_KEY = "org.bananaos.thormenu.action.THOR_KEY";
-    static final String EXTRA_DOWN = "down", EXTRA_TIME = "time";
+    static final String EXTRA_DOWN = "down", EXTRA_TIME = "time", EXTRA_KEY = "key";
+    static final String KEY_THOR = "thor", KEY_APP_SWITCH = "app_switch";
+    /** BananaLauncher: with it as HOME, the pad's APP_SWITCH is left to it (banana mode) */
+    static final String BANANA_LAUNCHER = "org.bananaos.launcher";
     static final String PACKAGE = "org.bananaos.thormenu";
     /** who may send ACTION_KEY: system_server holds it; ordinary apps can't (signature) */
     static final String SENDER_PERMISSION = "android.permission.INJECT_EVENTS";
@@ -40,6 +43,7 @@ public final class KeyHandler implements DeviceKeyHandler {
     private final Handler handler;
     private final PowerManager power;
     private boolean swallowUntilUp;
+    private volatile boolean passAppSwitch;
 
     public KeyHandler(Context context) {
         this.context = context;
@@ -47,6 +51,22 @@ public final class KeyHandler implements DeviceKeyHandler {
         t.start();
         handler = new Handler(t.getLooper());
         power = context.getSystemService(PowerManager.class);
+        handler.post(this::lookAtHome);
+    }
+
+    /**
+     * Whether APP_SWITCH is ours: not when BananaLauncher is HOME. Looked up on the handler thread, at start and after
+     * each APP_SWITCH press, never on the input thread (the answer used is the last one: a change of launcher takes
+     * effect from the press after it).
+     */
+    private void lookAtHome() {
+        try {
+            android.content.pm.ResolveInfo r = context.getPackageManager().resolveActivity(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0);
+            passAppSwitch = r != null && r.activityInfo != null && BANANA_LAUNCHER.equals(r.activityInfo.packageName);
+        } catch (Throwable t) {
+            passAppSwitch = false;
+        }
     }
 
     static boolean isThorKey(KeyEvent e) {
@@ -55,6 +75,7 @@ public final class KeyHandler implements DeviceKeyHandler {
 
     @Override
     public KeyEvent handleKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_APP_SWITCH) return appSwitch(event);
         if (!isThorKey(event)) return event;
         final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (down && event.getRepeatCount() > 0) return null;
@@ -65,15 +86,31 @@ public final class KeyHandler implements DeviceKeyHandler {
         }
         if (!down && swallowUntilUp) { swallowUntilUp = false; return null; }
         final long time = event.getEventTime();
-        handler.post(() -> send(down, time));
+        handler.post(() -> send(KEY_THOR, down, time));
         return null;
     }
 
-    private void send(boolean down, long time) {
+    /**
+     * The pad's APP_SWITCH (moorechip key 580, hardware/ayn keylayout): in cocoon mode ThorMenu's switcher (a tap) and
+     * the last app (held), both done by ThorMenu, so the key is consumed here; with BananaLauncher as HOME it is
+     * passed on untouched. With the screen off it is passed on too (the framework's own rules apply).
+     */
+    private KeyEvent appSwitch(KeyEvent event) {
+        if (passAppSwitch || (power != null && !power.isInteractive())) return event;
+        final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (down && event.getRepeatCount() > 0) return null;
+        final long time = event.getEventTime();
+        handler.post(() -> send(KEY_APP_SWITCH, down, time));
+        if (!down) handler.post(this::lookAtHome);
+        return null;
+    }
+
+    private void send(String key, boolean down, long time) {
         try {
             Intent i = new Intent(ACTION_KEY)
                 .setPackage(PACKAGE)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra(EXTRA_KEY, key)
                 .putExtra(EXTRA_DOWN, down)
                 .putExtra(EXTRA_TIME, time);
             context.sendBroadcastAsUser(i, Process.myUserHandle());

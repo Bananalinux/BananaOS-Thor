@@ -108,6 +108,11 @@ public class TopView extends View {
     public void setListener(Listener l) { listener = l; }
 
     public void setData(List<Row> newRows, List<Tile> newDock) {
+        // what the focus is on, to keep it there: a reload after a game reorders the games played last (and the row
+        // of games played last appears with the first play, moving every shelf down one)
+        Tile was = focusedTile();
+        String wasRow = row < rows.size() ? rows.get(row).title : null;
+        boolean wasDock = row == rows.size() && was != null;
         rows.clear();
         for (Row r : newRows) if (!r.tiles.isEmpty()) rows.add(r);
         dock.clear();
@@ -124,8 +129,29 @@ public class TopView extends View {
             System.arraycopy(colOf, 0, cs, 0, Math.min(colOf.length, cs.length));
             colOf = cs;
         }
+        if (was != null) {
+            int r = -1;
+            if (wasDock) r = rows.size();
+            else for (int i = 0; i < rows.size(); i++) if (rows.get(i).title.equals(wasRow)) { r = i; break; }
+            List<Tile> l = r < 0 ? null : r < rows.size() ? rows.get(r).tiles : dock;
+            if (l != null) {
+                row = r;
+                // (where it was first: two games of a system can have the same title)
+                if (col >= l.size() || !same(l.get(col), was))
+                    for (int i = 0; i < l.size(); i++) if (same(l.get(i), was)) { col = i; break; }
+            }
+        }
         clampFocus();
-        invalidate();
+        if (!ringPlaced) { invalidate(); return; }	// (not laid out yet: onSizeChanged places everything)
+        // the same game under the focus (a new Tile of the reload): the hero stays as it is, with the new tile's facts
+        Tile now = focusedTile();
+        if (now != null && heroTile != null && same(now, heroTile)) heroTile = now;
+        focusChanged(true);
+    }
+
+    /** the same game or app in two lists (each reload makes new tiles) */
+    private static boolean same(Tile a, Tile b) {
+        return a == b || (a.title != null && a.title.equals(b.title) && java.util.Objects.equals(a.subtitle, b.subtitle));
     }
 
     /**

@@ -391,7 +391,76 @@ public final class Preview {
         else if (mode.equals("contrast")) contrast();
         else if (mode.equals("compose")) compose(a[1], a[2], a[3]);
         else if (mode.equals("film")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); film(a[1]); }
+        else if (mode.equals("focus")) focus();
         else alloc(mode.equals("control"));
+    }
+
+    // ---- behaviour: where the focus goes when the data changes under it ---------------------------------------------
+    static int focusFailed;
+
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "ok   " : "FAIL ") + what);
+        if (!ok) focusFailed++;
+    }
+
+    static List<TopView.Row> rows(boolean recent, int rotate) {
+        List<TopView.Row> rows = new ArrayList<>();
+        if (recent) {
+            List<Tile> l = new ArrayList<>();
+            for (int i = 0; i < RECENT.length; i++) { String[] g = RECENT[(i + rotate) % RECENT.length]; l.add(game(g[0], g[1], g[2], 512, 256, false)); }
+            rows.add(new TopView.Row("Jump back in", true, l));
+        }
+        for (int s = 0; s < SYSTEMS.length; s++) {
+            List<Tile> l = new ArrayList<>();
+            for (String g : GAMES[s]) l.add(game(g, SYSTEMS[s], "", 192, 256, false));
+            rows.add(new TopView.Row(SYSTEMS[s], false, l));
+        }
+        return rows;
+    }
+
+    static List<Tile> dock() {
+        List<Tile> dock = new ArrayList<>();
+        for (String a : DOCK) dock.add(app(a, 88, false));
+        return dock;
+    }
+
+    /** a reload (new tiles, the games played last reordered, a row added) keeps the focus on what it was on */
+    static void focus() {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN, R1 = KeyEvent.KEYCODE_BUTTON_R1;
+        TopView v = new TopView(new Context(), tokens(null), DENSITY);
+        Tile[] told = new Tile[1];
+        v.setListener(new TopView.Listener() {
+            @Override public void open(Tile t, int row) { }
+            @Override public void focused(Tile t) { told[0] = t; }
+        });
+        v.setData(rows(true, 0), dock());
+        v.hostLayout(TOP_W, TOP_H);
+        key(v, R); key(v, R);
+        String title = v.focusedTile().title;
+        v.setData(rows(true, 2), dock());	// (that game is first now)
+        check(title.equals(v.focusedTile().title), "the games played last reordered: the focus follows the game");
+        check(told[0] == v.focusedTile(), "the listener hears of the new tile (its backdrop, its lights)");
+        settle(v);
+
+        v = new TopView(new Context(), tokens(null), DENSITY);
+        v.setData(rows(false, 0), dock());
+        v.hostLayout(TOP_W, TOP_H);
+        key(v, D); key(v, R); key(v, R); key(v, R);
+        Tile was = v.focusedTile();
+        v.setData(rows(true, 0), dock());	// (the first play: the row of games played last appears above)
+        Tile now = v.focusedTile();
+        check(now != was && now.title.equals(was.title) && now.subtitle.equals(was.subtitle), "a row added above: the focus stays on its shelf and game");
+        key(v, R1); key(v, R);
+        was = v.focusedTile();
+        v.setData(rows(true, 1), dock());
+        check(v.focusedTile().title.equals(was.title), "in the dock: it stays in the dock");
+        v.setData(rows(true, 1), new ArrayList<>());
+        check(v.focusedTile() != null && v.focusedTile().subtitle != null, "the dock emptied: the focus goes to a shelf");
+        v.setData(new ArrayList<>(), new ArrayList<>());
+        check(v.focusedTile() == null, "nothing at all: no focus, no crash");
+        settle(v);
+        System.out.println("focus: " + focusFailed + " failed");
+        if (focusFailed > 0) System.exit(1);
     }
 
     static void render(String dir) throws Exception {

@@ -47,7 +47,12 @@ if [ ! -x "$bin/checkpolicy" ] || [ ! -x "$bin/secilc" ] || [ "$(cat "$bin/.se.s
     rm -rf "$b/.git"
     j=$(nproc 2>/dev/null || echo 4)
     make -s -C "$b/libsepol/src" -j"$j" libsepol.a CFLAGS="-O2 -w" >/dev/null
-    inc="-I$b/libsepol/include"
+    # libsepol's own headers, never a distribution's older libsepol-dev: sepol/*.h from libsepol/include, and
+    # sepol/cil/cil.h, which the source tree keeps at libsepol/cil/include/cil/ (libsepol's "make install" puts it
+    # under sepol/cil/; without this, secilc.c finds no header on a clean machine, or the system's 3.5 one)
+    mkdir -p "$b/inc/sepol"
+    cp -r "$b/libsepol/cil/include/cil" "$b/inc/sepol/cil"
+    inc="-I$b/libsepol/include -I$b/inc"
     make -s -C "$b/checkpolicy" -j"$j" checkpolicy CFLAGS="-O2 -w $inc" LIBSEPOLA="$b/libsepol/src/libsepol.a" >/dev/null
     make -s -C "$b/secilc" -j"$j" secilc CFLAGS="-O2 -w $inc" LIBSEPOLA="$b/libsepol/src/libsepol.a" >/dev/null
     cp "$b/checkpolicy/checkpolicy" "$b/secilc/secilc" "$bin/"

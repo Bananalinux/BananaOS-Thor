@@ -1,0 +1,310 @@
+"""Statistics, action recipes, the parity runner, targets and the report: no device."""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BENCH = os.path.dirname(HERE)
+sys.path.insert(0, BENCH)
+
+from benchlib import actions as A  # noqa: E402
+from benchlib import parse as P  # noqa: E402
+from benchlib import parity as PY  # noqa: E402
+from benchlib import report  # noqa: E402
+from benchlib.adb import FakeAdb  # noqa: E402
+from benchlib.config import Profile, Target, load_targets, ram_variant_gb  # noqa: E402
+from benchlib.stats import describe, mann_whitney, percentile  # noqa: E402
+
+
+def fx(name):
+    with open(os.path.join(HERE, "fixtures", name)) as f:
+        return f.read()
+
+
+class Stats(unittest.TestCase):
+    def test_percentile(self):
+        self.assertEqual(percentile([1, 2, 3, 4], 50), 2.5)
+        self.assertEqual(percentile([5], 99), 5.0)
+        self.assertIsNone(percentile([], 50))
+        self.assertAlmostEqual(percentile(list(range(101)), 90), 90.0)
+
+    def test_describe(self):
+        d = describe([10, 12, 11, 30])
+        self.assertEqual(d["median"], 11.5)
+        self.assertAlmostEqual(d["spread_pct"], 100 * 20 / 11.5)
+        self.assertEqual(describe([])["n"], 0)
+
+    def test_mann_whitney_exact(self):
+        # complete separation with 5 vs 5: p = 2 / C(10,5) = 2/252
+        u, p = mann_whitney([1, 2, 3, 4, 5], [6, 7, 8, 9, 10])
+        self.assertEqual(u, 0)
+        self.assertAlmostEqual(p, 2 / 252.0)
+        _, p = mann_whitney([1, 3, 5, 7, 9], [2, 4, 6, 8, 10])
+        self.assertGreater(p, 0.5)
+        # 3 vs 3 can never reach p < 0.05 (2/20 = 0.1): the report then says "add runs"
+        _, p = mann_whitney([1, 2, 3], [4, 5, 6])
+        self.assertAlmostEqual(p, 0.1)
+
+    def test_mann_whitney_large_uses_normal(self):
+        _, p = mann_whitney(list(range(30)), list(range(100, 130)))
+        self.assertLess(p, 1e-6)
+
+
+DEVICES = P.parse_getevent_p(fx("getevent_p.txt"))
+ALIASES = {"pad": "Odin Controller", "gpio": "gpio-keys", "touch_top": "goodix"}
+
+
+class Actions(unittest.TestCase):
+    def test_parse_and_anchor(self):
+        st = A.parse_action("key:KEY_F24@gpio; sleep:0.6; hat:down@pad*2/0.2; !key:BTN_A@pad")
+        self.assertEqual([s.kind for s in st], ["key", "sleep", "hat", "key"])
+        self.assertEqual((st[2].repeat, st[2].gap), (2, 0.2))
+        self.assertTrue(st[3].anchor)
+        self.assertFalse(st[0].anchor)
+        st = A.parse_action("sleep:1; keyevent:KEYCODE_HOME")
+        self.assertTrue(st[1].anchor)  # first non-sleep step by default
+
+    def test_sh_keeps_star(self):
+        st = A.parse_action("sh:ls /sdcard/*2")
+        self.assertEqual((st[0].arg, st[0].repeat), ("ls /sdcard/*2", 1))
+
+    def test_compile_key(self):
+        script, anchor = A.compile_action(A.parse_action("key:KEY_HOME@pad"), ALIASES, DEVICES)
+        self.assertIn("sendevent /dev/input/event4 1 102 1", script)
+        self.assertIn("sendevent /dev/input/event4 1 102 0", script)
+        self.assertIn('echo "BENCH_MARK $(date +%s%N) 0"', script)
+        self.assertEqual(anchor, {"index": 0, "kind": "key", "path": "/dev/input/event4", "type": 1, "code": 102,
+                                  "value": 1})
+
+    def test_compile_hat_tap_repeat(self):
+        script, anchor = A.compile_action(A.parse_action("hat:right@pad*3/0.1; tap:100,200"), ALIASES, DEVICES)
+        self.assertEqual(script.count("sendevent /dev/input/event4 3 16 1"), 3)
+        self.assertEqual(script.count("sleep 0.1"), 2)
+        self.assertIn("sendevent /dev/input/event1 3 53 100", script)
+        self.assertEqual((anchor["type"], anchor["code"], anchor["value"]), (3, 0x10, 1))
+
+    def test_compile_java_steps(self):
+        script, anchor = A.compile_action(A.parse_action("keyevent:KEYCODE_HOME; am:-W -n a/.B"), {}, [])
+        self.assertIn("input keyevent KEYCODE_HOME", script)
+        self.assertIn("am start -W -n a/.B", script)
+        self.assertIsNone(anchor["type"])
+
+    def test_errors(self):
+        with self.assertRaises(A.ActionError):
+            A.compile_action(A.parse_action("key:KEY_HOME@nosuch"), ALIASES, DEVICES)
+        with self.assertRaises(A.ActionError):
+            A.parse_action("bogus:1")
+        with self.assertRaises(A.ActionError):
+            A.key_code("KEY_NOPE")
+
+    def test_find_anchor_event(self):
+        ev = P.parse_getevent_t(fx("getevent_t.txt"))
+        anchor = {"index": 0, "kind": "key", "path": "/dev/input/event4", "type": 1, "code": 102, "value": 1}
+        offset_ms = 1765048800123 - 701000  # wall - mono
+        mark = 1234490000000 + int(offset_ms * 1e6)  # the mark 10 ms before the event, on the wall clock
+        self.assertEqual(A.find_anchor_event(ev, anchor, mark, offset_ms), 1234500000000)
+        far = 1234000000000 + int(offset_ms * 1e6) - 5 * 10 ** 9  # 5 s too early: outside the window
+        self.assertIsNone(A.find_anchor_event(ev, anchor, far, offset_ms))
+        manual = {"kind": "manual", "path": None, "type": 1, "code": None, "value": 1}
+        self.assertEqual(A.find_anchor_event(ev, manual, None, None), 1234500000000)
+
+    def test_marks(self):
+        self.assertEqual(A.parse_marks("BENCH_MARK 5 0\nx\nBENCH_MARK 7 0\nBENCH_MARK 9 2\n"), {0: [5, 7], 2: [9]})
+
+
+class Parity(unittest.TestCase):
+    def test_shipped_checklist_is_valid(self):
+        rows = PY.load_parity(os.path.join(BENCH, "parity.tsv"))
+        self.assertGreater(len(rows), 40)
+        self.assertTrue(all(r["scope"] in PY.SCOPES for r in rows))
+
+    def test_format_errors(self):
+        hdr = "\t".join(PY.COLUMNS) + "\n"
+        for bad in ("x\tparity\ta\tf\tadb\t\t\t\n",  # adb without a check
+                    "x\tnope\ta\tf\tmanual\t\t\t\n",  # scope
+                    "X\tparity\ta\tf\tmanual\t\t\t\n",  # id
+                    "x\tparity\ta\tf\tadb\ttrue\tregex:(\t\n"):  # regex
+            with self.assertRaises(PY.ParityFormatError):
+                PY.load_parity(hdr + bad, is_text=True)
+        with self.assertRaises(PY.ParityFormatError):
+            PY.load_parity(hdr + "a\tparity\ta\tf\tmanual\t\t\t\n" * 2, is_text=True)
+
+    def test_judge(self):
+        self.assertTrue(PY.judge("", 0, ""))
+        self.assertFalse(PY.judge("rc0", 1, "x"))
+        self.assertTrue(PY.judge("contains:mtp", 0, "mtp,adb"))
+        self.assertTrue(PY.judge("not:contains:package:", 1, ""))
+        self.assertTrue(PY.judge("lines>=2", 0, "a\nb\n\n"))
+        self.assertTrue(PY.judge("regex:^[2-9]", 0, "2\n"))
+
+    def test_run_and_compare(self):
+        text = "\t".join(PY.COLUMNS) + "\n" + "\n".join([
+            "menu.installed\tparity\tmenu\tmenu app\tadb\tpm path ${packages.menu}\tcontains:package:\t",
+            "net.wifi\tparity\tnet\twifi\tadb\tcmd wifi status\tregex:Wifi is enabled\t",
+            "audio.spk\tparity\taudio\tspeakers\tmanual\t\t\t",
+            "home.x\tinfo\thome\tx\tadb\techo ${launcher}\tcontains:org.bananaos.launcher\t",
+            "add.y\taddition\tx\ty\tmanual\t\t\t"]) + "\n"
+        rows = PY.load_parity(text, is_text=True)
+        prof = Profile(text="[packages]\nmenu = org.bananaos.thormenu\n")
+        v = prof.vars()
+        v["launcher"] = "org.bananaos.launcher"
+        ours = FakeAdb([(r"pm path org\.bananaos\.thormenu", "FAIL"), (r"cmd wifi status", "Wifi is enabled\n"),
+                        (r"echo org.bananaos.launcher", "org.bananaos.launcher\n")])
+        res_o = PY.run_parity(rows, ours, v, ask=lambda r, o: "pass", log=lambda s: None)
+        st = {r["id"]: r["status"] for r in res_o}
+        self.assertEqual(st, {"menu.installed": "fail", "net.wifi": "pass", "audio.spk": "pass", "home.x": "pass",
+                              "add.y": "pass"})
+        self.assertIn("pm path org.bananaos.thormenu", ours.calls)
+        stock = FakeAdb([(r"pm path", "package:/system/app/M/M.apk\n"), (r"cmd wifi status", "Wifi is enabled\n")])
+        res_s = PY.run_parity(rows, stock, v, ask=None, log=lambda s: None)  # non-interactive
+        self.assertEqual({r["id"]: r["status"] for r in res_s}["audio.spk"], "pending")
+        rows_c, regressions, unknown = PY.compare(res_s, res_o)
+        self.assertEqual(regressions, ["menu.installed"])
+        self.assertEqual(unknown, [])  # stock pending, ours pass: nothing to settle
+        self.assertEqual(len(rows_c), 5)
+
+    def test_missing_variable_skips(self):
+        rows = PY.load_parity("\t".join(PY.COLUMNS) + "\nz\tparity\ta\tf\tadb\techo ${nope.x}\t\t\n", is_text=True)
+        res = PY.run_parity(rows, FakeAdb(), {}, log=lambda s: None)
+        self.assertEqual(res[0]["status"], "skip")
+
+    def test_results_roundtrip(self):
+        d = tempfile.mkdtemp()
+        try:
+            res = [{"id": "a", "scope": "parity", "area": "x", "feature": "f", "status": "pass", "detail": "rc=0"}]
+            PY.write_results(res, os.path.join(d, "r.tsv"))
+            self.assertEqual(PY.read_results(os.path.join(d, "r.tsv"))[0]["status"], "pass")
+        finally:
+            shutil.rmtree(d)
+
+
+class Targets(unittest.TestCase):
+    def test_rules(self):
+        self.assertEqual(Target("m", "reduce_pct", 25).evaluate(1000, 750), (True, 750))
+        self.assertEqual(Target("m", "reduce_pct", 25).evaluate(1000, 751)[0], False)
+        self.assertEqual(Target("m", "reduce_by", 300).evaluate(1000, 700), (True, 700))
+        self.assertEqual(Target("m", "not_worse", 0).evaluate(10, 10.0)[0], True)
+        self.assertEqual(Target("m", "max", 150).evaluate(None, 151)[0], False)
+        self.assertEqual(Target("m", "reduce_pct", 25).evaluate(None, 1), (None, None))
+        self.assertEqual(Target("m", "max", 1).evaluate(5, None), (None, None))
+
+    def test_conditions(self):
+        t = Target("m", "max", 1, edition="lite", variant_gb="12")
+        self.assertTrue(t.applies({"edition": "lite", "variant_gb": 12}))
+        self.assertFalse(t.applies({"edition": "full", "variant_gb": 12}))
+        self.assertFalse(t.applies({"edition": "lite", "variant_gb": 16}))
+        self.assertFalse(Target("m", "max", 1, level="goal").gate)
+
+    def test_variant(self):
+        self.assertEqual(ram_variant_gb(11633384), 12)
+        self.assertEqual(ram_variant_gb(7500000), 8)
+        self.assertEqual(ram_variant_gb(15500000), 16)
+        self.assertIsNone(ram_variant_gb(None))
+
+    def test_shipped_targets_load(self):
+        ts = load_targets(os.path.join(BENCH, "configs", "targets.ini"))
+        pats = [t.pattern for t in ts]
+        self.assertIn("ram.idle.dumpsys_used_ram_kb", pats)
+        self.assertEqual(pats.count("timing.home.frame_ms"), 2)
+        lim = [t for t in ts if t.pattern == "ram.idle.dumpsys_used_ram_kb" and t.level == "limit"
+               and t.edition == "lite" and t.rule == "reduce_by"][0]
+        self.assertEqual(lim.value, 350 * 1024)
+
+
+class Profiles(unittest.TestCase):
+    def test_shipped_profiles(self):
+        for name in ("stock", "ours"):
+            p = Profile(os.path.join(BENCH, "configs", name + ".ini"))
+            self.assertEqual(p.label, name)
+            self.assertEqual(p.get("game", "package"), "org.ppsspp.ppsspp")  # from common.ini
+            self.assertEqual(p.getint("protocol", "ram_runs"), 3)
+            A.parse_action(p.get("actions", "menu_open"))
+            A.parse_action(p.get("actions", "scroll"))
+        self.assertEqual(Profile(os.path.join(BENCH, "configs", "ours.ini")).get("device", "edition"), "lite")
+
+    def test_expand(self):
+        p = Profile(text="[game]\npackage = a.b\n[actions]\nresume = am:-n ${game.package}/.X\n")
+        self.assertEqual(p.get("actions", "resume"), "am:-n a.b/.X")
+
+
+def write_run(d, metrics, meta=None, parity=None):
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "metrics.jsonl"), "w") as f:
+        for m, vals in metrics.items():
+            for i, v in enumerate(vals, 1):
+                f.write(json.dumps({"metric": m, "value": v, "unit": "", "run": i, "info": {}}) + "\n")
+    with open(os.path.join(d, "meta.json"), "w") as f:
+        json.dump(meta or {}, f)
+    if parity:
+        PY.write_results(parity, os.path.join(d, "parity-results.tsv"))
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def _parity(self, statuses):
+        return [{"id": i, "scope": "parity", "area": "a", "feature": i, "status": s, "detail": ""}
+                for i, s in statuses.items()]
+
+    def test_pass_fail_and_regression(self):
+        targets = [Target("ram.idle.dumpsys_used_ram_kb", "reduce_by", 358400, edition="lite"),
+                   Target("ram.idle.dumpsys_used_ram_kb", "reduce_by", 614400, level="goal", edition="lite"),
+                   Target("ram.idle.dumpsys_used_ram_kb", "max", 2516582, edition="lite", variant_gb="12"),
+                   Target("ram.idle.dumpsys_used_ram_kb", "not_worse", 0, edition="full"),
+                   Target("timing.home.frame_ms", "max", 150)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        write_run(s, {"ram.idle.dumpsys_used_ram_kb": [2600000, 2650000, 2620000],
+                      "ram.idle.mem_total_kb": [11633384] * 3, "timing.home.frame_ms": [180, 190, 200]},
+                  {"profile": "stock"}, self._parity({"net.wifi": "pass", "menu.x": "pass"}))
+        write_run(o, {"ram.idle.dumpsys_used_ram_kb": [2150000, 2160000, 2140000],
+                      "ram.idle.mem_total_kb": [11633384] * 3, "timing.home.frame_ms": [120, 130, 125]},
+                  {"profile": "ours", "edition": "lite"}, self._parity({"net.wifi": "pass", "menu.x": "fail"}))
+        md, v = report.build([s], [o], targets)
+        # 2620000 - 2150000 = 470000 kB saved: limit (350 MB) met, goal (600 MB) not; 2.15 GB under 2.4 GB
+        self.assertIn("goal not met", md)
+        self.assertEqual(v["failed"], [])
+        self.assertEqual(v["regressions"], ["menu.x"])
+        self.assertEqual(v["verdict"], "FAIL")
+        self.assertIn("| RAM variant | 12 GB | 12 GB |", md)
+        self.assertNotIn("not_worse 0", md)  # the full-edition target does not apply to a lite run
+
+    def test_incomplete_without_parity_and_noise_note(self):
+        targets = [Target("timing.launch_cold.am_total_ms", "reduce_pct", 15)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        write_run(s, {"timing.launch_cold.am_total_ms": [1000, 1010, 990]})
+        write_run(o, {"timing.launch_cold.am_total_ms": [800, 810, 790]})
+        md, v = report.build([s], [o], targets)
+        self.assertEqual(v["verdict"], "INCOMPLETE")  # no parity results
+        self.assertEqual(v["noisy"], ["timing.launch_cold.am_total_ms"])  # 3 vs 3 can't reach p < 0.05
+        self.assertIn("-20.0%", md)
+
+    def test_missing_metric_is_incomplete(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        write_run(s, {"x": [1]}, parity=p)
+        write_run(o, {"x": [1]}, parity=p)
+        _, v = report.build([s], [o], targets)
+        self.assertEqual(v["verdict"], "INCOMPLETE")
+        self.assertEqual(v["missing"], ["frames.*.janky_pct"])
+
+    def test_pass(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]}, parity=p)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, parity=p)
+        md, v = report.build([s], [o], targets)
+        self.assertEqual(v["verdict"], "PASS", md)
+
+
+if __name__ == "__main__":
+    unittest.main()

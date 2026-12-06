@@ -1,0 +1,4 @@
+[ro.build.fingerprint]: [AYN/Thor/Thor:13/TKQ1.221114.001/20260112.215904:user/release-keys]
+[ro.product.model]: [AYN Thor]
+[ro.build.version.release]: [13]
+[sys.boot_completed]: [1]

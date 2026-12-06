@@ -1,0 +1,12 @@
+#!/bin/sh
+# Release-criteria harness entry point (POSIX sh). Needs python3 (stdlib only) and adb on the PATH.
+# Usage: tools/gaming-lineage/bench/bench <command> ...   (bench.py --help lists the commands)
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+command -v python3 >/dev/null 2>&1 || { echo "bench: python3 is needed" >&2; exit 127; }
+case "${1:-}" in
+	report|check-parity|-h|--help|"") ;;
+	test) shift; exec python3 -m unittest discover -s "$here/tests" -t "$here" "$@" ;;
+	*) command -v "${ADB:-adb}" >/dev/null 2>&1 || { echo "bench: adb is needed (platform-tools)" >&2; exit 127; } ;;
+esac
+exec python3 "$here/bench.py" "$@"

@@ -12,6 +12,40 @@ The background is in [`docs/THOR-LINEAGE.md`](../THOR-LINEAGE.md) and is not rep
 memory, hardware notes, risks and moving the pins. This page is the current procedure. Where the two differ, this
 page wins, because the product has gained fragments, editions and signing since that page was written.
 
+## The short way: one script
+
+`tools/gaming-lineage/build-rom.sh` runs sections 2 to 6 for you:
+- preflight
+- `repo init` (lineage-24.0, Git LFS)
+- the local manifests (gapps only for `--edition full`)
+- sync with retries and the LFS firmware check
+- the APK fetches
+- your release keys, made once from LineageOS's lineage-priv template and backed up to `--keys`
+- `breakfast banana_thor` and `m bacon`
+
+```
+tools/gaming-lineage/build-rom.sh --help           # every option
+tools/gaming-lineage/build-rom.sh --dry-run        # prints each command, runs none: read it first
+tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher banana|cocoon [--cocoon-apk FILE]] \
+    [--emulators core|all|none] [--aurora-store] [--set BANANA_X=V] [--dir DIR]
+```
+
+- **Where things go.**
+  - The tree goes in `DIR`, default `~/android/banana-thor`. Give it the 300 GB and 32 GB of RAM from section 1.
+  - The result goes in `DIR/banana-dist/<build>/`:
+    - the signed OTA zip
+    - `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`, `recovery.img`
+    - `SHA256SUMS`
+  - At the end it prints the fastboot and sideload steps.
+- **Resuming.** It resumes where it stopped. `--force` runs every step again.
+- **Keys.** The key backup (default `~/.banana-thor-keys`) is the one thing you must keep (section 4).
+- **Tests.** Its host tests are `tools/gaming-lineage/tests/test-build-rom.sh`.
+- **Unverified.** Like everything here, the script has not run a real sync, build or flash.
+
+The manual sections below are what the script does, step by step. Use them to understand a failure, or to do one
+step by hand. Section 6's renaming (the `bananaos-thor-lineage-<version>-lite.zip` release name) is not done by the
+script. Do it when the build becomes a release ([RELEASE.md](RELEASE.md)).
+
 ## Contents
 
 1. [The PC](#1-the-pc)

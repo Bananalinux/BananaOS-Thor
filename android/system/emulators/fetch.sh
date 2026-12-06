@@ -1,9 +1,12 @@
 #!/bin/sh
-# Downloads the emulator APKs that android/system/emulators/Android.bp puts in the image, each from its project's
-# own release page, at a pinned version, and checks each against the SHA-256 recorded here (every one was
-# downloaded and hashed to write this list: on 2026-11-14, the newer releases on 2026-12-06). Run it once before building the ROM:
+# Downloads the APKs that android/system/emulators/Android.bp puts in the image (as files, installed at first boot
+# by BananaGameSetup), each from its project's own release page, at a pinned version, and checks each against the
+# SHA-256 recorded here (every one was downloaded and hashed to write this list: on 2026-11-14, the newer releases
+# and Aurora Store on 2026-12-06). Only what was fetched goes in the image (android/product/gaming/gamemode.mk).
+# Run it once before building the ROM:
 #   sh vendor/banana/android/system/emulators/fetch.sh            all of them, into apks/ beside this script
-#   sh vendor/banana/android/system/emulators/fetch.sh retroarch  one (or several) by name
+#   sh vendor/banana/android/system/emulators/fetch.sh retroarch  one (or several) by name (RetroArch alone is
+#                                                                  the default image: BANANA_EMULATORS=core)
 # A file already there with the right hash is kept; a wrong hash is deleted and the script fails.
 # Only open-source apps whose licences allow redistribution are listed (docs/THOR-LINEAGE-PARITY.md has the rest).
 set -eu
@@ -24,6 +27,7 @@ vita3k|vita3k-4539-android.apk|https://github.com/Vita3K/Vita3K-builds/releases/
 armsx2|ARMSX2-3.0.2-a15-armv8.2-sdk35.apk|https://github.com/ARMSX2/ARMSX2/releases/download/3.0.2/ARMSX2-3.0.2-a15-armv8.2-sdk35.apk|4d39609f49cc650f6878fcdd1fec9e469b8124886fef7b8fe298d9282039430d|com.armsx2 3.0.2, GPL-3.0-or-later (the Android 15+ build)
 gamenative|gamenative-v1.4.1.apk|https://github.com/utkarshdalal/GameNative/releases/download/v1.4.1/gamenative-v1.4.1.apk|4bd5ea979a38afd65a2eb076793b3d3435ecbeb301006d7d91580d7334dccad6|app.gamenative 1.4.1, GPL-3.0
 winlator|Winlator_11.2.apk|https://github.com/brunodev85/winlator/releases/download/v11.2.0/Winlator_11.2.apk|ea5c81bf0e5b90a6b9ccb8007121ab6738c8646a5a60b341ce0ac2b33f1d100a|com.winlator 11.2, LGPL-2.1
+aurorastore|com.aurora.store_76.apk|https://f-droid.org/repo/com.aurora.store_76.apk|fd9c75d90d0f4a7c132b9b4a5a2cf1992a45e03b8d8ff988b7dcfbc0db2c4d11|com.aurora.store 4.8.4 (the F-Droid build, versionCode 76), GPL-3.0-or-later: the optional store of the lite edition
 '
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }

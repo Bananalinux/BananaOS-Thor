@@ -393,7 +393,7 @@ sepolicy `allow hypnos_hwd cgroup:dir r_dir_perms; allow hypnos_hwd cgroup:file 
 
 ### Tests
 
-- `sh android/gaming/profiles/tests/run-tests.sh`: the logic (143 checks) and the glue against stand-ins for hw.c
+- `sh android/gaming/profiles/tests/run.sh`: the logic (146 checks) and the glue against stand-ins for hw.c
   (34), with AddressSanitizer and UBSan, gcc and clang; and the shipped file parses without a skipped line.
 - `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: HypnosGameSetup compiled against the Android 37 SDK
   (system calls stood in), and its decisions and the shipped allowlist (26 checks).

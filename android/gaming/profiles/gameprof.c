@@ -587,9 +587,9 @@ int gp_command(struct gameprof *g, const struct gp_ops *ops, int argc, char **ar
         if (pkg) {
             char *end;
             long v = strtol(pkg, &end, 10);
-            if (*end || v < 0)
+            if (*end || end == pkg || v < 0)
                 return -1;
-            from = (int)v;
+            from = v > g->n ? g->n : (int)v;   /* (cast unclamped, 2147483648 became a negative index) */
         }
         size_t o = 0;
         int i;

@@ -345,6 +345,10 @@ static void test_commands(void)
     }
     CHECK(seen == g.n);
     CHECK(rounds > 1);
+    /* a start past the end, or past an int: an empty page, never an index outside the list */
+    CHECK(cmd(&g, "PROFILE LIST 2147483648", small, sizeof small, 0) == 0 && !small[0]);
+    CHECK(cmd(&g, "PROFILE LIST 99999", small, sizeof small, 0) == 0 && !small[0]);
+    CHECK(cmd(&g, "PROFILE LIST -1", small, sizeof small, 0) == -1);
 
     /* an unwritable file: the request fails, the daemon carries on */
     snprintf(g.user_file, sizeof g.user_file, "%s/no/such/dir/user.conf", TMP);

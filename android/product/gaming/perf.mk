@@ -1,10 +1,8 @@
 #
 # HypnOS gaming LineageOS: memory and responsiveness tuning for the AYN Thor (owner: agent 6).
 #
-# Included by: the integration agent / lead adds
-#     $(call inherit-product, vendor/hypnos/android/product/gaming/perf.mk)
-# to android/product/hypnos.mk (this fragment edits nothing else). Full rationale, expected effect, how each item
-# is measured and its risk: docs/gaming-lineage/perf.md.
+# Included by android/product/hypnos.mk (inherit-product, in its fixed list of gaming fragments); this fragment edits
+# nothing else. Full rationale, expected effect, how each item is measured and its risk: docs/gaming-lineage/perf.md.
 #
 # Rules kept here:
 #   * every line has a one-line reason, every upstream claim names the repo and path it was read from;

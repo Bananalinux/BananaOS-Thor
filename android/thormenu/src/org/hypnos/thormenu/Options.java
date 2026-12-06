@@ -225,7 +225,6 @@ public final class Options {
         return m;
     }
 
-    /** CAPS' words: does the daemon have this one */
     // ---- why a row is dimmed (docs/gaming-lineage/structure.md, finding T11): said at the foot while it has the focus
     public static final String OFF_HWD = "Needs the hardware service (hypnos-hwd), which isn't answering",
         OFF_DEVICE = "This device doesn't offer it", OFF_SCREEN = "That screen is off or not found",
@@ -248,6 +247,7 @@ public final class Options {
         }
     }
 
+    /** CAPS' words: does the daemon have this one */
     public static boolean hasCap(String caps, String word) {
         if (caps == null) return false;
         for (String w : caps.trim().split("\\s+")) if (w.equals(word)) return true;

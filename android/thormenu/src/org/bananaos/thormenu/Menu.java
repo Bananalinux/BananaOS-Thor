@@ -1,0 +1,479 @@
+package org.bananaos.thormenu;
+
+import android.app.ActivityManager;
+import android.app.ActivityOptions;
+import android.app.Instrumentation;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.Drawable;
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
+import android.util.LruCache;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ThorMenu's heart: the Thor key's presses, the menu's model and its two ways onto the screen, and every control's
+ * change sent to its backend on the worker thread.
+ *
+ * Where the menu is drawn: the bottom screen, as on the stock Thor (the top screen when the bottom one is off). How:
+ *   - the game on another screen (the usual case: the game on top, the menu on the bottom): an activity on the
+ *     bottom display (MenuActivity). Android resumes the top activity of each display at once (multi-resume), so the
+ *     game is neither paused nor stopped, and launching it moves the key focus to the bottom display, which is what
+ *     gives the menu the pad. Back to the game: the game's task brought to the front again, which moves the focus
+ *     back to its display.
+ *   - the game on the same screen (bottom-only mode, or a game the owner put on the bottom): an overlay window
+ *     (TYPE_APPLICATION_OVERLAY) over it. The game's activity keeps running; only its window loses the key focus
+ *     while the menu is up, and gets it back when the window goes.
+ */
+final class Menu implements MenuView.Callbacks, ThorKey.Listener {
+    static final String TAG = "ThorMenu";
+    static final long HOLD_MS = 2000; // (stock's long press time isn't published; thor-features measured users' liking)
+    private static final String[] TABS = { "Mode", "Task", "Settings" };
+    private static final int TAB_MODE = 0, TAB_TASK = 1, TAB_SETTINGS = 2;
+
+    final Context app;
+    final Handler ui = new Handler(Looper.getMainLooper());
+    final Handler worker;
+    final Controls controls;
+    final Tasks tasks;
+    final Foreground foreground;
+    final Profiles profiles;
+    final ThorKey key;
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private final List<Row>[] rows = new List[] { new ArrayList<Row>(), new ArrayList<Row>(), new ArrayList<Row>() };
+    private Controls.Snapshot snap = new Controls.Snapshot();
+    private final LruCache<String, Drawable> iconCache = new LruCache<>(24);
+
+    // what is on screen
+    private boolean shown;
+    private MenuView view;           // the overlay's view, or the activity's
+    private WindowManager overlayWm;
+    private MenuActivity activity;
+    private Tasks.Entry game;        // the game behind the menu, at open
+    private long closeArmedAt;
+    private final Runnable tick = this::tick;
+
+    Menu(Context app) {
+        this.app = app;
+        HandlerThread t = new HandlerThread("thormenu-worker", Process.THREAD_PRIORITY_DEFAULT);
+        t.start();
+        worker = new Handler(t.getLooper());
+        controls = new Controls(app);
+        tasks = new Tasks(app);
+        foreground = new Foreground(tasks, worker);
+        profiles = new Profiles(app);
+        key = new ThorKey(new ThorKey.Scheduler() {
+            @Override public void schedule(Runnable r, long ms) { ui.postDelayed(r, ms); }
+            @Override public void cancel(Runnable r) { ui.removeCallbacks(r); }
+        }, this, HOLD_MS);
+        buildRows();
+    }
+
+    void start() {
+        // the key from our DeviceKeyHandler in system_server (KeyHandler.java); only a sender holding INJECT_EVENTS
+        IntentFilter f = new IntentFilter(KeyHandler.ACTION_KEY);
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                key.edge(i.getBooleanExtra(KeyHandler.EXTRA_DOWN, false), ThorKey.KEY_HANDLER);
+            }
+        }, f, KeyHandler.SENDER_PERMISSION, ui, Context.RECEIVER_EXPORTED);
+        // the key from banana-hwd, where the key handler isn't loaded
+        // and per-game profiles' events (fps, dnd: Profiles); a daemon that (re)starts gets the foreground again
+        Hwd.subscribe(line -> {
+            Profiles.Event pe = Profiles.parse(line);
+            if (pe != null) worker.post(() -> profiles.apply(pe));
+            else ui.post(() -> key.hwdLine(line));
+        }, foreground::resend);
+        // the screen going off: the menu goes too
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { if (shown) dismiss(false); }
+        }, new IntentFilter(Intent.ACTION_SCREEN_OFF), null, ui, Context.RECEIVER_NOT_EXPORTED);
+        foreground.start();
+        worker.post(() -> {
+            controls.applyAutoLock();
+            if (controls.load().landscape == Boolean.TRUE) controls.applyLandscape();
+            Controls.Snapshot s = controls.load();
+            ui.post(() -> bind(s));
+        });
+    }
+
+    // ---- the key ----------------------------------------------------------------------------------------------------
+    @Override public void onTap() {
+        if (shown) dismiss(true); else open();
+    }
+
+    /** held: the bottom screen off, or both screens on again (stock's long press) */
+    @Override public void onHold() {
+        final int next = Options.stateAfterHold(controls.screenState());
+        Log.i(TAG, "Thor key held: screen state " + controls.screenState() + " -> " + next);
+        if (shown) dismiss(false);
+        worker.post(() -> controls.setScreenState(next));
+    }
+
+    // ---- open and close ----------------------------------------------------------------------------------------------
+    void open() {
+        if (shown) return;
+        shown = true;
+        game = tasks.game();
+        DisplayManager dm = app.getSystemService(DisplayManager.class);
+        Display bottom = controls.bottomDisplay();
+        Display target = Options.menuOnBottom(controls.screenState()) && bottom != null ? bottom : dm.getDisplay(Display.DEFAULT_DISPLAY);
+        boolean sameScreen = game != null && (game.displayId == target.getDisplayId() || game.displayId < 0);
+        refresh(TAB_MODE);
+        if (sameScreen) showOverlay(target);
+        else showActivity(target);
+        ui.removeCallbacks(tick);
+        ui.post(tick);
+    }
+
+    private void showOverlay(Display d) {
+        Context c = app.createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        overlayWm = c.getSystemService(WindowManager.class);
+        MenuView v = new MenuView(c, this);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.setTitle("ThorMenu");
+        lp.setFitInsetsTypes(0);
+        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        try {
+            overlayWm.addView(v, lp);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "overlay refused; the activity instead", e);
+            overlayWm = null;
+            showActivity(d);
+            return;
+        }
+        attach(v);
+        v.requestFocus();
+    }
+
+    private void showActivity(Display d) {
+        ActivityOptions o = ActivityOptions.makeBasic();
+        o.setLaunchDisplayId(d.getDisplayId());
+        Intent i = new Intent(app, MenuActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        try {
+            app.startActivity(i, o.toBundle());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "menu activity", e);
+            shown = false;
+        }
+    }
+
+    /** MenuActivity is up: its view is the menu */
+    void attached(MenuActivity a, MenuView v) {
+        if (!shown) { a.finish(); return; }
+        activity = a;
+        attach(v);
+    }
+
+    /** MenuActivity went away by itself (another app over it, Home): the menu is closed */
+    void detached(MenuActivity a) {
+        if (activity != a) return;
+        activity = null;
+        view = null;
+        shown = false;
+        ui.removeCallbacks(tick);
+    }
+
+    private void attach(MenuView v) {
+        view = v;
+        v.setModel(TABS, rows);
+        v.setTab(TAB_MODE);
+        v.setTitle(game == null ? "" : game.label);
+        v.setStats("");
+        v.setAlpha(0f);
+        v.setTranslationY(24 * app.getResources().getDisplayMetrics().density);
+        // (the slide-in on a hardware layer: the view is drawn once into it, then only the layer moves)
+        v.animate().alpha(1f).translationY(0).setDuration(120).withLayer().start();
+    }
+
+    /** close the menu; toGame: and give the key focus back to the game (its task to the front where it is) */
+    void dismiss(boolean toGame) {
+        if (!shown) return;
+        shown = false;
+        ui.removeCallbacks(tick);
+        closeArmedAt = 0;
+        if (view != null && overlayWm != null) {
+            try { overlayWm.removeView(view); } catch (RuntimeException e) { Log.w(TAG, "overlay", e); }
+        }
+        overlayWm = null;
+        view = null;
+        boolean wasActivity = activity != null;
+        if (activity != null) { activity.finishQuietly(); activity = null; }
+        if (toGame && wasActivity && game != null) {
+            final int id = game.taskId;
+            try { app.getSystemService(ActivityManager.class).moveTaskToFront(id, 0); } catch (RuntimeException e) { Log.w(TAG, "back to game", e); }
+        }
+    }
+
+    boolean shown() { return shown; }
+
+    // ---- statistics, once a second while the menu is up ------------------------------------------------------------
+    private void tick() {
+        if (!shown) return;
+        worker.post(() -> {
+            String s = statsLine(controls.stats());
+            ui.post(() -> { if (view != null) view.setStats(s); });
+        });
+        ui.postDelayed(tick, 1000);
+    }
+
+    static String statsLine(Map<String, String> m) {
+        StringBuilder b = new StringBuilder();
+        String v;
+        if ((v = m.get("cpu")) != null) b.append("CPU ").append(v).append('%');
+        if ((v = m.get("cpu_c")) != null) b.append(' ').append(v).append("°C");
+        if ((v = m.get("gpu")) != null) sep(b).append("GPU ").append(v).append('%');
+        double used = num(m.get("mem_used_mb")), total = num(m.get("mem_total_mb")), mw = num(m.get("power_mw"));
+        if (!Double.isNaN(used)) {
+            sep(b).append("RAM ").append(String.format(java.util.Locale.ROOT, "%.1f", used / 1024.0));
+            if (!Double.isNaN(total)) b.append('/').append(String.format(java.util.Locale.ROOT, "%.0f", total / 1024.0));
+            b.append(" GB");
+        }
+        if ((v = m.get("fan_pct")) != null) sep(b).append("Fan ").append(v).append('%');
+        if (!Double.isNaN(mw)) sep(b).append(String.format(java.util.Locale.ROOT, "%+.1f W", mw / 1000.0));
+        if ((v = m.get("battery")) != null) sep(b).append(v).append('%');
+        return b.toString();
+    }
+
+    /** a number from the daemon, or NaN (missing or not a number: left out, never a crash) */
+    private static double num(String s) {
+        if (s == null) return Double.NaN;
+        try { return Double.parseDouble(s); } catch (NumberFormatException e) { return Double.NaN; }
+    }
+
+    private static StringBuilder sep(StringBuilder b) { return b.length() > 0 ? b.append(" · ") : b; }
+
+    // ---- the model -------------------------------------------------------------------------------------------------
+    private static String[] labels(Options.Choice[] cs) {
+        String[] s = new String[cs.length];
+        for (int i = 0; i < cs.length; i++) s[i] = cs[i].label;
+        return s;
+    }
+
+    private void buildRows() {
+        List<Row> m = rows[TAB_MODE];
+        m.add(Row.choice("screen", "Screens", Options.SCREEN_MODE, 0));
+        m.add(Row.slider("top", "Top screen brightness", -1, 0.05f));
+        m.add(Row.slider("bottom", "Bottom screen brightness", -1, 0.05f));
+        m.add(Row.slider("volume", "Volume", -1, 0.1f));
+        m.get(0).apply = r -> controls.setScreenState(r.index < 3 ? r.index : snap.dock);
+        m.get(1).apply = r -> controls.setBrightness(app.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY), r.value);
+        m.get(2).apply = r -> controls.setBrightness(controls.bottomDisplay(), r.value);
+        m.get(3).apply = r -> { controls.setVolume(r.value); return true; };
+
+        List<Row> s = rows[TAB_SETTINGS];
+        add(s, Row.choice("perf", "Performance mode", labels(Options.PERF), -1), r -> controls.setPerf(r.index, profiles.active()));
+        add(s, Row.choice("fan", "Fan", labels(Options.FAN), -1), r -> controls.setFan(r.index));
+        add(s, Row.choice("pad", "Handle style", labels(Options.PAD_STYLE), -1), r -> controls.setPadStyle(r.index));
+        add(s, Row.choice("triggers", "L2/R2 mode", labels(Options.TRIGGERS), -1), r -> controls.setTriggers(r.index));
+        add(s, Row.choice("autolock", "Auto-lock (controller screen)", labels(Options.AUTO_LOCK), 0), r -> controls.setAutoLock(r.index));
+        add(s, Row.toggle("bypass", "Direct power supply", null), r -> controls.setBypass(snap.caps, r.on));
+        add(s, Row.toggle("haptics", "Vibration", null), r -> controls.setHaptics(r.on));
+        add(s, Row.choice("leds", "Ambient LED", labels(Options.LEDS), -1), r -> controls.setLeds(r.index));
+        add(s, Row.choice("ledlevel", "LED brightness", Controls.LED_LEVELS, -1), r -> controls.setLedLevel(r.index));
+        add(s, Row.toggle("landscape", "Force landscape", null), r -> controls.setLandscape(r.on));
+        add(s, Row.choice("rate", "Frame rate (top screen)", new String[0], -1), r -> { profiles.ownRate(snap.rates[r.index]); return controls.setRate(snap.rates[r.index]); });
+        add(s, Row.toggle("wifi", "Wi-Fi", null), r -> controls.setWifi(r.on));
+        add(s, Row.toggle("bt", "Bluetooth", null), r -> controls.setBluetooth(r.on));
+        add(s, Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, -1), r -> controls.setUsb(r.index));
+        Row clean = Row.action("clean", "Clean memory", "");
+        s.add(clean);
+    }
+
+    private static void add(List<Row> l, Row r, Row.Apply a) {
+        r.apply = a;
+        l.add(r);
+    }
+
+    private Row find(int tab, String key) {
+        for (Row r : rows[tab]) if (r.key.equals(key)) return r;
+        return null;
+    }
+
+    /** the snapshot's values into the rows (UI thread) */
+    private void bind(Controls.Snapshot s) {
+        snap = s;
+        Row r;
+        r = find(TAB_MODE, "screen");
+        r.choices = Options.screenChoices(s.dock >= 0);
+        r.index = Options.screenIndex(s.screen, s.dock);
+        r.text();
+        r = find(TAB_SETTINGS, "perf");
+        r.hint = s.profiled == null ? "" : s.profiled;
+        set(find(TAB_MODE, "top"), s.top);
+        set(find(TAB_MODE, "bottom"), s.bottom);
+        set(find(TAB_MODE, "volume"), s.volume);
+        find(TAB_MODE, "volume").step = controls.volumeStep();
+        choose(find(TAB_SETTINGS, "perf"), s.perf, true);
+        r = find(TAB_SETTINGS, "fan"); choose(r, s.fan, true);
+        if (s.fan < 0 && s.fanRaw != null) r.valueText = s.fanRaw;
+        choose(find(TAB_SETTINGS, "pad"), s.padStyle, s.padStyle >= 0 || Options.hasCap(s.caps, "pad"));
+        choose(find(TAB_SETTINGS, "triggers"), s.triggers, s.triggers >= 0);
+        choose(find(TAB_SETTINGS, "autolock"), s.autoLock, true);
+        flag(find(TAB_SETTINGS, "bypass"), s.bypass);
+        flag(find(TAB_SETTINGS, "haptics"), s.haptics);
+        choose(find(TAB_SETTINGS, "leds"), s.leds, Options.hasCap(s.caps, "leds") || s.leds >= 0);
+        choose(find(TAB_SETTINGS, "ledlevel"), s.ledLevel, Options.hasCap(s.caps, "leds") || s.ledLevel >= 0);
+        flag(find(TAB_SETTINGS, "landscape"), s.landscape);
+        r = find(TAB_SETTINGS, "rate");
+        r.choices = Controls.rateLabels(s.rates).toArray(new String[0]);
+        choose(r, s.rate, s.rates.length > 1);
+        flag(find(TAB_SETTINGS, "wifi"), s.wifi);
+        flag(find(TAB_SETTINGS, "bt"), s.bluetooth);
+        choose(find(TAB_SETTINGS, "usb"), s.usb, s.usb >= 0);
+        if (view != null) { view.setStats(statsLine(s.stats)); view.invalidate(); }
+    }
+
+    private static void set(Row r, float v) { r.value = v; r.enabled = v >= 0; r.text(); }
+    private static void choose(Row r, int i, boolean enabled) { r.index = i; r.enabled = enabled && r.choices.length > 0; r.text(); }
+    private static void flag(Row r, Boolean b) { r.on = b != null && b; r.enabled = b != null; r.text(); }
+
+    /** read every backend again (worker), then show it; the switcher's list too when on the Task tab */
+    private void refresh(int tab) {
+        worker.post(() -> {
+            Controls.Snapshot s = controls.load();
+            ui.post(() -> bind(s));
+        });
+        if (tab == TAB_TASK) loadTasks();
+    }
+
+    private void loadTasks() {
+        worker.post(() -> {
+            List<Tasks.Entry> es = tasks.recents(10);
+            final Drawable[] icons = new Drawable[es.size() + 1];
+            final List<Row> rs = new ArrayList<>();
+            for (int i = 0; i < es.size(); i++) {
+                Tasks.Entry e = es.get(i);
+                String where = e.displayId == Display.DEFAULT_DISPLAY ? "Top screen" : e.displayId > 0 ? "Bottom screen" : "";
+                if (game != null && e.taskId == game.taskId) where = where.isEmpty() ? "Playing" : "Playing · " + where;
+                Row r = Row.action("task", e.label, where);
+                r.tag = e;
+                rs.add(r);
+                icons[i] = icon(e.packageName);
+            }
+            Row clean = Row.action("clean", "Clean memory", "Closes every app but the game");
+            rs.add(clean);
+            ui.post(() -> {
+                rows[TAB_TASK].clear();
+                rows[TAB_TASK].addAll(rs);
+                if (view != null) { view.setModel(TABS, rows); if (view.tab() == TAB_TASK) view.setIcons(icons); }
+            });
+        });
+    }
+
+    private Drawable icon(String pkg) {
+        Drawable d = iconCache.get(pkg);
+        if (d != null) return d;
+        try { d = app.getPackageManager().getApplicationIcon(pkg); } catch (Exception e) { return null; }
+        iconCache.put(pkg, d);
+        return d;
+    }
+
+    // ---- MenuView's callbacks (UI thread) --------------------------------------------------------------------------
+    @Override public void changed(Row r) {
+        if (r.apply == null) return;
+        // (a slider dragged sends many: only the last is applied; each row is its own token)
+        worker.removeCallbacksAndMessages(r);
+        worker.postAtTime(() -> {
+            boolean ok;
+            try { ok = r.apply.apply(r); } catch (RuntimeException e) { Log.w(TAG, r.key, e); ok = false; }
+            if (!ok) {
+                Log.i(TAG, "didn't take: " + r.key);
+                Controls.Snapshot s = controls.load();
+                ui.post(() -> bind(s));
+            }
+        }, r, SystemClock.uptimeMillis());
+        if (r.key.equals("screen")) dismiss(false); // (a display may go away under the menu)
+    }
+
+    @Override public void action(Row r) {
+        if (r.key.equals("task") && r.tag instanceof Tasks.Entry) {
+            Tasks.Entry e = (Tasks.Entry) r.tag;
+            dismiss(false);
+            worker.post(() -> tasks.switchTo(e));
+        } else if (r.key.equals("clean")) {
+            r.valueText = "Cleaning…";
+            if (view != null) view.invalidate();
+            final Tasks.Entry keep = game;
+            worker.post(() -> {
+                long mb = tasks.cleanMemory(keep);
+                ui.post(() -> {
+                    r.valueText = mb > 0 ? mb + " MB freed" : "Done";
+                    if (view != null) { view.invalidate(); if (view.tab() == TAB_TASK) loadTasks(); }
+                });
+            });
+        }
+    }
+
+    @Override public void footer(int i) {
+        switch (i) {
+            case 0: dismiss(true); break;                                   // Return to game
+            case 1: dismiss(false); worker.post(tasks::home); break;        // Home (Cocoon)
+            case 2: screenshot(); break;
+            case 3: closeGame(); break;
+            default: break;
+        }
+    }
+
+    @Override public void tab(int t) {
+        if (t == TAB_TASK) loadTasks();
+        else refresh(t);
+    }
+
+    @Override public void close() { dismiss(true); }
+
+    /** Screenshot: the menu goes, then the screenshot key (KEYCODE_SYSRQ, which PhoneWindowManager takes as one) */
+    private void screenshot() {
+        dismiss(true);
+        worker.postDelayed(() -> {
+            try { new Instrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_SYSRQ); } catch (RuntimeException e) { Log.w(TAG, "screenshot", e); }
+        }, 400);
+    }
+
+    /** Close game: asks once (a second press within 3 s), then the game's task is removed and Home shown */
+    private void closeGame() {
+        if (game == null) { if (view != null) view.setTitle("No game is running"); return; }
+        long now = SystemClock.uptimeMillis();
+        if (now - closeArmedAt > 3000) {
+            closeArmedAt = now;
+            if (view != null) view.setTitle("Press Close game again to close " + game.label);
+            return;
+        }
+        final Tasks.Entry g = game;
+        game = null;
+        dismiss(false);
+        worker.post(() -> { tasks.close(g); tasks.home(); });
+    }
+
+    /** for MenuActivity: the key events its window gets that are the Thor key itself (when no key handler ran) */
+    boolean thorKey(KeyEvent e) {
+        if (!KeyHandler.isThorKey(e)) return false;
+        if (e.getRepeatCount() == 0) key.edge(e.getAction() == KeyEvent.ACTION_DOWN, ThorKey.HWD);
+        return true;
+    }
+
+    View view() { return view; }
+}

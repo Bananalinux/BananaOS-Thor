@@ -1,0 +1,195 @@
+package org.bananaos.thormenu;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ThorMenu's logic without a Thor or an emulator: the key's tap/hold machine with both sources, the backend name
+ * tables, hwd's reply parsing, the rows' stepping, the per-game profile events, the PROFILE FOREGROUND line and the
+ * statistics line. Run by tests/build.sh on the host JVM (android.jar on the classpath only so the classes resolve;
+ * nothing here calls into it). No test framework: a failed check prints and exits 1.
+ */
+public final class HostTests {
+    private static int checks, failed;
+
+    static void check(boolean ok, String what) {
+        checks++;
+        if (!ok) { failed++; System.out.println("FAIL: " + what); }
+    }
+
+    static void eq(Object want, Object got, String what) {
+        check(want == null ? got == null : want.equals(got), what + ": want <" + want + "> got <" + got + ">");
+    }
+
+    /** a clock and a timer list that the test moves by hand */
+    static final class FakeTime implements ThorKey.Scheduler {
+        long now;
+        final List<long[]> due = new ArrayList<>();
+        final List<Runnable> runs = new ArrayList<>();
+        @Override public void schedule(Runnable r, long ms) { runs.add(r); due.add(new long[] { now + ms }); }
+        @Override public void cancel(Runnable r) {
+            for (int i = runs.size() - 1; i >= 0; i--) if (runs.get(i) == r) { runs.remove(i); due.remove(i); }
+        }
+        void advance(long ms) {
+            now += ms;
+            for (int i = 0; i < runs.size();) {
+                if (due.get(i)[0] <= now) { Runnable r = runs.remove(i); due.remove(i); r.run(); } else i++;
+            }
+        }
+    }
+
+    static final class Log implements ThorKey.Listener {
+        final List<String> got = new ArrayList<>();
+        @Override public void onTap() { got.add("tap"); }
+        @Override public void onHold() { got.add("hold"); }
+    }
+
+    static void thorKey() {
+        // a tap from the key handler
+        FakeTime t = new FakeTime(); Log l = new Log();
+        ThorKey k = new ThorKey(t, l, 2000);
+        k.edge(true, ThorKey.KEY_HANDLER); t.advance(150); k.edge(false, ThorKey.KEY_HANDLER);
+        eq(Arrays.asList("tap"), l.got, "key handler tap");
+
+        // a hold fires at 2 s while still down; the release afterwards is nothing
+        l.got.clear();
+        k.edge(true, ThorKey.KEY_HANDLER); t.advance(1999);
+        eq(0, l.got.size(), "nothing before the hold time");
+        t.advance(1);
+        eq(Arrays.asList("hold"), l.got, "hold at 2 s, held");
+        t.advance(3000); k.edge(false, ThorKey.KEY_HANDLER);
+        eq(Arrays.asList("hold"), l.got, "release after a hold is not a tap");
+
+        // both sources for one press before the key handler has spoken: one tap
+        t = new FakeTime(); l = new Log(); k = new ThorKey(t, l, 2000);
+        check(k.hwdLine("EVENT home down"), "hwd down taken");
+        check(!k.edge(true, ThorKey.KEY_HANDLER), "key handler's down is the same press");
+        t.advance(100);
+        check(k.edge(false, ThorKey.KEY_HANDLER), "key handler's up ends it");
+        check(!k.hwdLine("EVENT home tap"), "hwd's tap is the echo");
+        eq(Arrays.asList("tap"), l.got, "two sources, one tap");
+
+        // once the key handler has spoken, hwd is ignored: a late hwd pair after a short press is no second tap
+        l.got.clear();
+        k.edge(true, ThorKey.KEY_HANDLER); t.advance(40); k.edge(false, ThorKey.KEY_HANDLER);
+        check(!k.hwdLine("EVENT home down"), "late hwd down ignored");
+        check(!k.hwdLine("EVENT home tap"), "late hwd tap ignored");
+        eq(Arrays.asList("tap"), l.got, "short press with late echoes: one tap");
+
+        // hwd alone (no key handler in the ROM): tap and hold; hwd's own 3 s "hold" line is not ours
+        t = new FakeTime(); l = new Log(); k = new ThorKey(t, l, 2000);
+        k.hwdLine("EVENT home down"); t.advance(300); k.hwdLine("EVENT home tap");
+        k.hwdLine("EVENT home down"); t.advance(2500);
+        check(!k.hwdLine("EVENT home hold"), "hwd's hold line ignored");
+        t.advance(600); k.hwdLine("EVENT home release");
+        eq(Arrays.asList("tap", "hold"), l.got, "hwd only: tap then hold");
+        check(!k.hwdLine("EVENT leds whatever"), "other events aren't the key's");
+        check(!k.keyHandlerSeen(), "no key handler seen");
+    }
+
+    static void options() {
+        eq(1, Options.stateAfterHold(Options.STATE_DUAL), "hold from dual: top only");
+        eq(0, Options.stateAfterHold(Options.STATE_TOP_ONLY), "hold from top only: dual");
+        eq(0, Options.stateAfterHold(Options.STATE_BOTTOM_ONLY), "hold from bottom only: dual");
+        eq(0, Options.stateAfterHold(3), "hold from docked: dual");
+        check(Options.menuOnBottom(Options.STATE_DUAL) && Options.menuOnBottom(Options.STATE_BOTTOM_ONLY), "menu on the bottom");
+        check(!Options.menuOnBottom(Options.STATE_TOP_ONLY), "menu on top when the bottom is off");
+        eq(3, Options.screenChoices(false).length, "three screen modes");
+        eq(4, Options.screenChoices(true).length, "four with dock");
+        eq(3, Options.screenIndex(7, 7), "docked state as index 3");
+        eq(-1, Options.screenIndex(7, -1), "unknown state");
+
+        Map<String, String> m = Options.kv("profile=balanced gpu_boost=0 policy0=walt:2016/2016 junk = =x y=");
+        eq("balanced", m.get("profile"), "kv profile");
+        eq("walt:2016/2016", m.get("policy0"), "kv value with colon and slash");
+        check(!m.containsKey("y") && !m.containsKey(""), "kv: empty keys/values left out");
+        eq(0, Options.kv(null).size(), "kv of null");
+        eq(1, Options.perfIndex(Options.kv("profile=ui")), "hwd's ui profile shows as Standard");
+        eq(3, Options.perfIndex(Options.kv("profile=superdrastic")), "superdrastic is High");
+        check(Options.PERF[3].extra && !Options.PERF[1].extra, "High raises the GPU");
+        eq(-1, Options.perfIndex(Options.kv("profile=steady")), "a profile the menu doesn't name");
+        eq(1, Options.indexOf(Options.FAN, "stock"), "Smart is the kernel's own curve");
+        eq(2, Options.padStyleIndex(Options.kv("layout=xbox ignore_mask=fffff")), "everything ignored is Ban on use");
+        eq(1, Options.padStyleIndex(Options.kv("layout=nintendo ignore_mask=0")), "nintendo is Standard layout");
+        check(Options.hasCap("fan fan_trips leds perf home", "leds") && !Options.hasCap("fan_trips", "fan") && !Options.hasCap(null, "x"), "caps");
+        eq(0, Options.step(-1, 1, 4), "unknown, right: first");
+        eq(3, Options.step(-1, -1, 4), "unknown, left: last");
+        eq(0, Options.step(3, 1, 4), "wraps right");
+        eq(3, Options.step(0, -1, 4), "wraps left");
+        eq(-1, Options.step(0, 1, 0), "no choices");
+        eq(50, Options.pct(0.5f), "pct");
+        eq(100, Options.pct(1.7f), "pct clamps");
+    }
+
+    static void rows() {
+        Row s = Row.slider("v", "Volume", 0.5f, 0.1f);
+        check(s.nudge(1), "slider up");
+        eq("60%", s.valueText, "slider text");
+        for (int i = 0; i < 10; i++) s.nudge(1);
+        eq(1.0f, s.value, "slider stops at 100%");
+        check(!s.nudge(1), "no change past the top");
+        check(s.setFraction(0.04f) || s.value == 0f, "touch near 0");
+        eq("0%", s.valueText, "slider bottom");
+        Row u = Row.slider("b", "Bottom", -1, 0.05f);
+        check(!u.enabled && !u.nudge(1), "unknown slider is unavailable");
+        eq("—", u.valueText, "unavailable shows a dash");
+
+        Row c = Row.choice("fan", "Fan", new String[] { "Quiet", "Smart", "Sports" }, -1);
+        eq("—", c.valueText, "unknown choice");
+        check(c.press(), "A moves a choice on");
+        eq("Quiet", c.valueText, "first");
+        c.nudge(-1);
+        eq("Sports", c.valueText, "left wraps");
+
+        Row t = Row.toggle("wifi", "Wi-Fi", Boolean.FALSE);
+        check(t.press(), "A flips a switch");
+        eq("On", t.valueText, "on");
+        Row na = Row.toggle("bt", "Bluetooth", null);
+        check(!na.enabled && !na.press(), "no adapter: unavailable");
+        Row a = Row.action("clean", "Clean memory", "");
+        check(!a.press() && !a.nudge(1), "an action has no value");
+    }
+
+    static void profiles() {
+        Profiles.Event e = Profiles.parse("EVENT profile com.retroarch.aarch64 perf=performance fps=60 dnd=on");
+        check(e != null, "profile event parsed");
+        eq("com.retroarch.aarch64", e.pkg, "its package");
+        eq(60, Profiles.fps(e.keys), "fps");
+        eq("on", e.keys.get("dnd"), "dnd");
+        Profiles.Event n = Profiles.parse("EVENT profile none");
+        check(n != null && n.pkg == null && n.keys.isEmpty(), "none");
+        check(Profiles.parse("EVENT home down") == null, "not a profile event");
+        check(Profiles.parse("EVENT profile ") == null, "empty profile event");
+        Map<String, String> bad = new HashMap<>();
+        bad.put("fps", "500");
+        eq(-1, Profiles.fps(bad), "fps out of range");
+        bad.put("fps", "x");
+        eq(-1, Profiles.fps(bad), "fps not a number");
+        eq(-1, Profiles.fps(new HashMap<>()), "no fps");
+
+        eq("PROFILE FOREGROUND", Foreground.line(new ArrayList<>()), "nothing resumed");
+        eq("PROFILE FOREGROUND org.dolphinemu.dolphinemu com.example.launcher",
+            Foreground.line(Arrays.asList("org.dolphinemu.dolphinemu", "com.example.launcher")), "top screen first");
+    }
+
+    static void stats() {
+        Map<String, String> m = Options.kv("cpu=34 cpu_mhz=2016 cpu_c=52 gpu=20 mem_used_mb=3174 mem_total_mb=11873 fan_pct=30 power_mw=-6200 battery=82");
+        eq("CPU 34% 52°C · GPU 20% · RAM 3.1/12 GB · Fan 30% · -6.2 W · 82%", Menu.statsLine(m), "stats line");
+        eq("", Menu.statsLine(new HashMap<>()), "no stats");
+        eq("82%", Menu.statsLine(Options.kv("battery=82")), "battery only");
+        eq("Fan 3%", Menu.statsLine(Options.kv("mem_used_mb=lots power_mw=? fan_pct=3")), "garbage numbers left out");
+    }
+
+    public static void main(String[] args) {
+        thorKey();
+        options();
+        rows();
+        profiles();
+        stats();
+        System.out.println(checks + " checks, " + failed + " failed");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+}

@@ -70,6 +70,18 @@ are merged. Launcher3, Launcher3QuickStep and DualScreenLauncher3ResCommon are o
 BananaStrip. No duplicate sysprops: `ro.banana.edition` is set only by strip.mk. Warnings: the 11 emulator APKs
 not fetched.
 
+## navkeys.mk and Cocoon merged (lead branch at bfd1a3a)
+
+- `gaming/navkeys.mk` (Cocoon area, launcher-neutral: nav bar without recents, long-press APP_SWITCH = last app):
+  placeholder here, inherited by banana.mk after cocoon.mk; read order now bench, cocoon, gamemode, home-boot,
+  launcher, navkeys, parity, perf, strip, thormenu.
+- check-product treats a module with a top-level `enabled:` (Cocoon's `select(soong_config_variable(...))`) as
+  guarded: a missing source of a guarded, uninstalled module is INFO, not a warning.
+- Result on the clones: `BANANA_LAUNCHER=banana`: 1 error, BananaLauncher not defined (agent 6's module not merged
+  yet). `BANANA_LAUNCHER=cocoon`: cocoon.mk's own `$(error)` because `prebuilt/Cocoon.apk` isn't fetched (as
+  designed); with `BANANA_COCOON_ALLOW_MISSING=true` 1 error, Cocoon not installed (expected without the APK).
+  Warnings: 11 emulator APKs not fetched.
+
 ## Launcher choice (owner decision: Cocoon can't ship without a licence)
 
 - `BANANA_LAUNCHER ?= banana` (banana or cocoon, anything else stops with an error) in `lineage_banana_thor.mk`.

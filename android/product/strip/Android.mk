@@ -35,6 +35,13 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_SRC_FILES := /dev/null
+# Removing LineageSetupWizard (below) also removes Provision (see the header), so whatever installs BananaStrip must
+# install BananaProvisionOverlay too, or the device is never marked set up. REQUIRED makes that hold even where a
+# product lists BananaStrip without gaming/strip.mk (as banana.mk does): base_rules.mk records LOCAL_REQUIRED_MODULES
+# for uninstallable modules as well, and main.mk's expand-required-modules installs them. Product module, like the
+# overlay it requires, so no cross-partition requirement.
+LOCAL_PRODUCT_MODULE := true
+LOCAL_REQUIRED_MODULES := BananaProvisionOverlay
 LOCAL_OVERRIDES_PACKAGES := \
     Launcher3QuickStep \
     Launcher3 \

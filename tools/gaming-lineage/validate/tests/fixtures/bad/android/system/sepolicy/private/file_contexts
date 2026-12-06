@@ -1,0 +1,2 @@
+/system_ext/bin/fixture-daemon      u:object_r:fixture_daemon_exec:s0
+/system_ext/bin/fixture-undeclared  u:object_r:fixture_no_such_type:s0

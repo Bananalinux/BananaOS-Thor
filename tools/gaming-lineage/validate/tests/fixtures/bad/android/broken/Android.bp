@@ -1,0 +1,5 @@
+// fixture: a parse error (missing comma)
+cc_binary {
+    name: "fixture-parse"
+    srcs: ["x.c"],
+}

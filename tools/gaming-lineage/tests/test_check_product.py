@@ -89,10 +89,12 @@ class Fixture:
         shutil.copytree(os.path.join(REPO, "android"), f"{b}/android")   # all areas' real modules and fragments
         # Stand-ins for the two HOME apps and their gated fragments, until the owners' versions are merged.
         write(f"{b}/android/launcher-standin/Android.bp", 'android_app {\n    name: "BananaLauncher",\n}\n')
-        with open(f"{b}/android/product/gaming/launcher.mk", "a") as f:
-            f.write("ifeq ($(BANANA_LAUNCHER),banana)\nPRODUCT_PACKAGES += BananaLauncher\nendif\n")
-        with open(f"{b}/android/product/gaming/cocoon.mk", "a") as f:
-            f.write("ifeq ($(BANANA_LAUNCHER),cocoon)\nPRODUCT_PACKAGES += Cocoon\nendif\n")
+        for frag, value, module in (("launcher.mk", "banana", "BananaLauncher"), ("cocoon.mk", "cocoon", "Cocoon")):
+            with open(f"{b}/android/product/gaming/{frag}") as f:
+                gated = "BANANA_LAUNCHER" in "".join(l for l in f if not l.startswith("#"))
+            if not gated:   # still the placeholder
+                with open(f"{b}/android/product/gaming/{frag}", "a") as f:
+                    f.write(f"ifeq ($(BANANA_LAUNCHER),{value})\nPRODUCT_PACKAGES += {module}\nendif\n")
         if not os.path.exists(f"{b}/android/cocoon"):   # until the Cocoon area's module is merged
             write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
             write(f"{b}/android/cocoon/Cocoon.apk", "")
@@ -141,12 +143,21 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("WARN  missing module source: banana-thing.conf", out)
         self.assertIn("not installed (Soong still parses it)", out)
 
+    def test_guarded_module_without_source_is_only_info(self):
+        write(f"{self.fx.banana}/android/system/etc/Android.bp",
+              'android_app_import {\n    name: "banana-guarded",\n    apk: "x.apk",\n'
+              '    enabled: select(soong_config_variable("banana", "have"), {\n        true: true,\n'
+              '        default: false,\n    }),\n}\n')
+        rc, out = self.fx.run()
+        self.assertNotIn("WARN  APK not fetched: banana-guarded", out)
+        self.assertIn("INFO  guarded module: banana-guarded", out)
+
     def test_read_order_is_alphabetical_after_the_parent(self):
         rc, out = self.fx.run()
         order = [l for l in out.splitlines() if "read order" in l][0].split("read order: ", 1)[1].split(" -> ")
         frags = [os.path.basename(p) for p in order if "/gaming/" in p]
         self.assertEqual(frags, sorted(frags))
-        self.assertEqual(len(frags), 9)
+        self.assertEqual(len(frags), 10)
         self.assertLess(order.index("device/ayn/odin2thor/device.mk"),
                         order.index("vendor/banana/android/product/banana.mk"))
         self.assertLess(order.index("vendor/banana/android/product/banana.mk"),
@@ -185,12 +196,14 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("BANANA_LAUNCHER=banana: BananaLauncher installed", out)
 
     def test_launcher_cocoon(self):
+        write(f"{self.fx.banana}/android/cocoon/prebuilt/Cocoon.apk", "")   # what fetch.sh puts there
         rc, out = self.fx.run("-D", "BANANA_LAUNCHER=cocoon")
         self.assertEqual(rc, 0, out)
         self.assertIn("BANANA_LAUNCHER=cocoon: Cocoon installed", out)
         shutil.rmtree(f"{self.fx.banana}/android/cocoon")
         rc, out = self.fx.run("-D", "BANANA_LAUNCHER=cocoon")
-        self.assertIn("ERROR undefined module: Cocoon", out)
+        self.assertEqual(rc, 1)
+        self.assertIn("Cocoon", "".join(l for l in out.splitlines() if l.startswith("ERROR")))
 
     def test_launcher_bad_value(self):
         rc, out = self.fx.run("-D", "BANANA_LAUNCHER=launcher3")

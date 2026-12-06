@@ -20,7 +20,16 @@ echo "$out" | grep -q '^ *14874  home first frame (com.cocoon.shell/.MainActivit
     || bad "home first frame"
 echo "$out" | grep -q 'FallbackHome' && bad "FallbackHome must not count as home" || ok "FallbackHome ignored"
 echo "$out" | grep -q '^ *16000  sys.boot_completed' && ok "boot_completed from bootstat" || bad "boot_completed"
-echo "$out" | grep -q '^ *13400  ThemeHomeDelay' && ok "ThemeHomeDelay" || bad "ThemeHomeDelay"
+echo "$out" | grep -q "^ *13400  ThemeHomeDelay released" && ok "ThemeHomeDelay released" || bad "ThemeHomeDelay released"
+td=$(mktemp -d); : > "$td/events.log"
+printf '%s\n' \
+  '   12.000  1290  1316 D ActivityManager: ThemeHomeDelay: Home launch is not delayable, skipping timeout creation' \
+  '   27.500  1290  1316 D ActivityManager: ThemeHomeDelay: ThemeOverlayController not responding, launching Home after 15000ms with user 0' \
+  > "$td/main.log"
+tout=$("$top/tools/boot-markers.sh" --from "$td")
+echo "$tout" | grep -q '^ *12000  ThemeHomeDelay off' && ok "ThemeHomeDelay off" || bad "ThemeHomeDelay off"
+echo "$tout" | grep -q '^ *27500  ThemeHomeDelay TIMEOUT' && ok "ThemeHomeDelay timeout" || bad "ThemeHomeDelay timeout"
+rm -rf "$td"
 first=$(echo "$out" | sed -n 2p)
 echo "$first" | grep -q 'boot_progress_start' && ok "sorted by time" || bad "sorted by time: $first"
 anyout=$("$top/tools/boot-markers.sh" --from "$here/fixture-boot")

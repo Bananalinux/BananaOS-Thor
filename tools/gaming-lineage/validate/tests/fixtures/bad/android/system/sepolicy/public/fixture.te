@@ -1,0 +1,2 @@
+# fixture: a core domain
+type fixture_daemon, domain;

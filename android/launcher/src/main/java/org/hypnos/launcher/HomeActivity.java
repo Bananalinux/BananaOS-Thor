@@ -172,7 +172,7 @@ public class HomeActivity extends Activity {
                     File cover = ((Library.Game) t.payload).cover;
                     if (cover == null) continue;
                     held.put(t, Boolean.TRUE);
-                    if (t.image == null) Art.cover(t, cover, w, h, v::invalidate);
+                    if (t.image == null) Art.cover(t, cover, w, h, held::containsKey, v::invalidate);
                 }
             }
             @Override public void focused(Tile t) {

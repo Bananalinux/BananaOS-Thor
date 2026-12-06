@@ -359,6 +359,12 @@ static void test_commands(void)
     /* an unwritable file: the request fails, the daemon carries on */
     snprintf(g.user_file, sizeof g.user_file, "%s/no/such/dir/user.conf", TMP);
     CHECK(cmd(&g, "PROFILE SET com.x.y perf=balanced", out, sizeof out, 0) == -3);
+    CHECK(gp_find(&g, "com.x.y") == NULL);   /* not kept, so not made either */
+    {
+        int before = g.n;
+        CHECK(cmd(&g, "PROFILE CLEAR com.armsx2", out, sizeof out, 0) == -3);
+        CHECK(g.n == before && gp_find(&g, "com.armsx2") != NULL);
+    }
 }
 
 static void test_topapp(void)

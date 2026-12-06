@@ -545,11 +545,14 @@ int gp_command(struct gameprof *g, const struct gp_ops *ops, int argc, char **ar
                 return -1;
             }
         }
+        /* written first: a change that could not be kept is not made either ("ERR failed" means nothing changed) */
+        if (gp_save(trial)) {
+            free(trial);
+            return -3;
+        }
         memcpy(g->p, trial->p, sizeof g->p);
         g->n = trial->n;
         free(trial);
-        if (gp_save(g))
-            return -3;
         /* the game being played now: the change is felt at once */
         if (!strcmp(pkg, g->active)) {
             if (choose(g)) {
@@ -569,10 +572,21 @@ int gp_command(struct gameprof *g, const struct gp_ops *ops, int argc, char **ar
         return 0;
     }
     if (eq(sub, "CLEAR")) {
-        if (!gp_valid_pkg(pkg) || gp_clear(g, pkg))
+        if (!gp_valid_pkg(pkg) || !gp_find(g, pkg))
             return -1;
-        if (gp_save(g))
-            return -3;
+        {   /* as SET: kept first, then made */
+            struct gameprof *trial = malloc(sizeof *trial);
+            if (!trial)
+                return -3;
+            *trial = *g;
+            gp_clear(trial, pkg);
+            if (gp_save(trial)) {
+                free(trial);
+                return -3;
+            }
+            free(trial);
+        }
+        gp_clear(g, pkg);
         if (!strcmp(pkg, g->active)) {
             const struct gp_profile *next = choose(g);
             if (next)

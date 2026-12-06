@@ -12,9 +12,7 @@
  */
 #include "hw.h"
 #include "parity.h"
-#ifdef BANANA_GAMEPROF
 #include "gameprof_hwd.h"   /* android/gaming/profiles: the per-game profiles (PROFILE) */
-#endif
 
 #include <ctype.h>
 #include <dirent.h>
@@ -272,11 +270,7 @@ static int eq(const char *a, const char *b)
 
 static void save(void)
 {
-#ifdef BANANA_GAMEPROF
     if (gameprof_hwd_state_save(&H))   /* the owner's settings, never a game profile's */
-#else
-    if (hwd_state_save(&H))
-#endif
         logf_("could not keep the settings in %s: %s", H.cfg.state_file, strerror(errno));
 }
 
@@ -308,14 +302,13 @@ static void command(struct client *c, char *line)
 
     if (parity_command(&P, &H, argc, argv, raw, out, sizeof out)) {   /* PAD, TOUCH, BYPASS */
         reply(c, "%s", out);
-#ifdef BANANA_GAMEPROF
     } else if (eq(cmd, "PROFILE")) {
+        /* per-game profiles (android/gaming/profiles, docs/gaming-lineage/gaming.md) */
         int r = gameprof_hwd_command(argc, argv, out, sizeof out, now_ms());
         if (r == 0)
             reply(c, out[0] ? "OK %s" : "OK", out);
         else
             reply(c, r == -3 ? "ERR failed profile" : "ERR badarg profile");
-#endif
     } else if (eq(cmd, "PING")) {
         reply(c, "OK pong " HWD_VERSION);
     } else if (eq(cmd, "VERSION")) {
@@ -559,9 +552,7 @@ int main(int argc, char **argv)
     }
     hwd_apply_all(&H);
     parity_apply(&P, &H);
-#ifdef BANANA_GAMEPROF
     gameprof_hwd_init(&H, broadcast);
-#endif
 
     listen_fd = socket_from_init();
     if (listen_fd < 0) {
@@ -635,13 +626,14 @@ int main(int argc, char **argv)
                 deadline = t + 10;
             last_pad_tick = t;
         }
-#ifdef BANANA_GAMEPROF
         {
-            long long gt = gameprof_hwd_tick(t);
-            if (gt >= 0 && gt < deadline)
-                deadline = gt;
+            /* per-game profiles: the owner's settings back after a game, the fallback poller if enabled */
+            long long d = gameprof_hwd_deadline();
+            if (d >= 0 && t >= d)
+                d = gameprof_hwd_tick(t);
+            if (d >= 0 && d < deadline)
+                deadline = d;
         }
-#endif
         timeout = deadline > t ? (int)(deadline - t) : 0;
 
         pf[n] = (struct pollfd){.fd = listen_fd, .events = POLLIN};
@@ -700,9 +692,7 @@ int main(int argc, char **argv)
     }
     logf_("stopping");
     parity_stop(&P);   /* touch given back, the pad's grab let go */
-#ifdef BANANA_GAMEPROF
     gameprof_hwd_restore_now();
-#endif
     save();
     return 0;
 }

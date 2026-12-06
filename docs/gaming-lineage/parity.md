@@ -6,7 +6,7 @@ This lists everything the stock AYN Thor ROM (Android 13) does, and for each ite
 not in that file yet: the appendix lists those rows in its format.
 
 **Nothing here has run on a Thor.** "done" means implemented and tested on a PC against a stand-in `/sys`
-(`sh android/system/hwd/tests/hwd-test.sh`: 160 checks, with gcc, clang, and gcc with ASan/UBSan, plus
+(`sh android/system/hwd/tests/hwd-test.sh`: 200 checks, with gcc, clang, and gcc with ASan/UBSan, plus
 `tests/padmap-test.c`). Every behaviour on hardware is **unverified** until the "test" column has been done on a
 Thor.
 

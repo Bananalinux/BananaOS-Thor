@@ -24,9 +24,8 @@ cc_binary {
         "padmap.c",
         "parity.c",
     ],
-    // The per-game profiles (android/gaming/profiles, PROFILE) are wired in banana-hwd.c behind BANANA_GAMEPROF.
-    // When that directory has a filegroup for its sources (gameprof.c, gameprof_hwd.c, topapp.c), add it here with
-    // its include directory and cflags: ["-DBANANA_GAMEPROF"].
+    // the per-game profiles (PROFILE): android/gaming/Android.bp
+    static_libs: ["libbanana-gameprof"],
     init_rc: ["banana-hwd.rc"],
     required: [
         "banana-hwd.conf",

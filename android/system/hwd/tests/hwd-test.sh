@@ -35,7 +35,11 @@ file_is() {
 put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
 
 F="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-format-truncation"
-$CC $F -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" "$HERE/parity.c" "$HERE/pad.c" "$HERE/padmap.c" -lm || { echo "FAIL build"; exit 1; }
+GP=$HERE/../../gaming/profiles
+$CC $F -I"$GP" -I"$HERE" -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" "$HERE/parity.c" "$HERE/pad.c" \
+    "$HERE/padmap.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" -lm || { echo "FAIL build"; exit 1; }
+printf "[@settings]\nrestore_delay_ms = 0\n[com.armsx2]\nperf = performance\nfan = max\nsystem = ps2\n" > "$T/gp-sys.conf"
+export BANANA_GAMEPROF_SYS=$T/gp-sys.conf BANANA_GAMEPROF_USER=$T/gp-user.conf
 $CC $F -o "$T/banana-hwc" "$HERE/banana-hwc.c" || { echo "FAIL build"; exit 1; }
 # (with ASan and UBSan where the compiler has their runtimes, else plain)
 SAN="ASan, UBSan"
@@ -278,6 +282,37 @@ check "bypass on, under the floor" "OK" BYPASS ON
 file_is "bypass: the battery charges under the floor" "$R/sys/class/qcom-battery/charging_enabled" 1
 check "bypass held" "held=1" BYPASS
 check "bypass off" "OK" BYPASS OFF
+file_is "bypass off: charging back on" "$R/sys/class/qcom-battery/charging_enabled" 1
+check "bypass bad" "ERR badarg" BYPASS MAYBE
+# the remaining command paths
+check "pad threshold number" "OK" PAD THRESHOLD 200
+file_is "pad: threshold 200" "$j/digital_trigger_threshold" 200
+check "pad threshold too high" "ERR badarg" PAD THRESHOLD 256
+check "pad triggers bad" "ERR badarg" PAD TRIGGERS sometimes
+check "pad ignore by name: none" "OK" PAD IGNORE none
+check "pad no value" "ERR badarg" PAD LAYOUT
+check "pad unknown setting" "ERR badarg" PAD WOBBLE 1
+check "pad remap merged" "OK waiting" PAD REMAP SET invert=rx
+check "pad remap keeps earlier words" "abxy=1" PAD REMAP
+check "pad remap off" "OK" PAD REMAP OFF
+check "pad remap get: off" "OK off active=0" PAD REMAP
+check "pad remap identity is off" "OK" PAD REMAP SET deadzone=0
+check "pad get: remap off" "remap=off" PAD
+check "pad remap set again" "OK waiting" PAD REMAP SET abxy=1
+check "pad remap bad sub" "ERR badarg" PAD REMAP FLIP
+check "touch top off" "OK" TOUCH top off
+check "touch top off twice" "OK" TOUCH top off
+check "touch get: top off" "OK top=off bottom=on" TOUCH
+check "touch top on" "OK" TOUCH top on
+check "touch on when on" "OK" TOUCH bottom on
+check "touch no state" "ERR badarg" TOUCH top
+check "leds screen bad" "ERR badarg" LEDS SCREEN purple-ish
+check "fan curve too hot" "ERR badarg" FAN CURVE 40:0,120:100
+check "fan curve falling speed" "ERR badarg" FAN CURVE 40:50,60:20
+# a node the driver refuses (here a directory where the file should be): ERR failed, nothing kept
+rm -f "$j/m1_function"; mkdir "$j/m1_function"
+check "pad M2 refused by the node" "ERR failed" PAD M2 home
+rmdir "$j/m1_function"; put "$j/m1_function" none
 put "$R/sys/class/power_supply/battery/capacity" 15
 # statistics
 "$T/banana-hwc" -s "$SOCK" STATS >/dev/null
@@ -315,13 +350,13 @@ grep -q 'thermal_zone9/trip_point_2_temp 43000' "$R/data/hwd.state.trips" && ok 
 grep -q '^pad_layout=nintendo$' "$R/data/hwd.state.parity" && grep -q '^pad_remap=.*abxy=1' "$R/data/hwd.state.parity" \
     && ok "pad settings kept" || no "pad settings kept" "$(cat "$R/data/hwd.state.parity")"
 # a kernel (or AynParts) that put the pad back to its defaults: the kept settings come back at start
-put "$j/layout" xbox; put "$j/ignore_mask" 0
+put "$j/layout" xbox; put "$j/ignore_mask" fffff
 # a restart in the same boot: the moved trips are not taken for the boot values; the mode comes back
 start "$R" "$R/hwd.conf"
 check "restart keeps boot trips" "cpu-0-0-0:trip_point_2_temp=40000/50000" FAN TRIPS
 file_is "restart: max back on" "$R/sys/class/thermal/thermal_zone1/trip_point_2_temp" 40000
 file_is "restart: pad layout back" "$j/layout" nintendo
-file_is "restart: ignore mask back" "$j/ignore_mask" c0000
+file_is "restart: ignore mask back" "$j/ignore_mask" 0
 stop
 # the vendor's CPU floors (hwd.conf cpu_floor_khz): no profile goes under them
 printf 'home_devices =\ncpu_floor_khz = policy0:600000 policy7:1000000\n' > "$R/hwd.conf"
@@ -360,6 +395,19 @@ check "no bottom backlight node" "ERR unsupported" BACKLIGHT bottom
 check "no pad driver here" "ERR unsupported" PAD LAYOUT xbox
 check "no bypass node here" "ERR unsupported" BYPASS ON
 check "no digitiser here" "ERR unsupported" TOUCH top off
+check "resume" "OK" RESUME
+check "profile: none active" "OK active=none" PROFILE
+check "profile: game in front" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2 rip.moth.cocoonshell
+check "profile: perf applied" "profile=performance" PERF
+check "profile: fan applied" "mode=max" FAN
+check "profile: owner's settings kept" "OK" LEDS LEVEL high
+grep -q '^perf=balanced$' "$R/data/hwd.state" && ok "profile: state file keeps the owner's perf" || no "state perf" "$(grep perf "$R/data/hwd.state")"
+check "profile: game gone" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "profile: perf back" "profile=balanced" PERF
+check "profile: fan back" "mode=manual" FAN
+check "profile: set" "OK pkg=org.ppsspp.ppsspp perf=powersave" PROFILE SET org.ppsspp.ppsspp perf=powersave
+check "profile: bad value" "ERR badarg profile" PROFILE SET org.ppsspp.ppsspp perf=turbo
+check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST
 stop
 # LineageOS's hwd.conf: the backlights are the framework's ("none")
 printf 'backlight_top = none\nbacklight_bottom = none\n' > "$R/hwd.conf"

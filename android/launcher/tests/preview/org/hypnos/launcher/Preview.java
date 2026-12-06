@@ -290,6 +290,7 @@ public final class Preview {
 
     static TopView top(Tokens tk, boolean pictures, boolean games) {
         TopView v = new TopView(new Context(), tk, DENSITY);
+        v.setOther(true);	// (as on the Thor: the bottom screen is there, Select goes to it)
         List<TopView.Row> rows = new ArrayList<>();
         if (games && media != null) rows = mediaRows();
         else if (games) {

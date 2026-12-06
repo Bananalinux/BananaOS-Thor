@@ -19,6 +19,10 @@ public final class Row {
     public boolean on;              // TOGGLE
     public boolean enabled = true;
     public String valueText = "", hint = "";
+    /** a heading drawn above this row: it opens a group ("Controller", "Display", ...); "" none */
+    public String section = "";
+    /** one plain line on what the row does, shown at the foot of the menu while it has the focus; "" none */
+    public String help = "";
     public Apply apply;
     public Object tag;              // (the task of a switcher row)
 

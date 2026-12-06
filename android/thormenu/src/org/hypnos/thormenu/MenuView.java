@@ -42,8 +42,12 @@ import java.util.List;
  * Time is animator time (ValueAnimator.getDurationScale(); 0: every spring at rest at once, the indicator still).
  * Input never waits on an animation: keys act on the model from the first frame.
  *
- * The pad: up and down move through the rows and on to the bar; left and right change a row (or move along the
- * bar); A changes a choice or a switch, or runs an action; B closes (back to the game); L1 and R1 change the tab.
+ * The pad: up and down move through the rows and on to the bar, and round again (up from the first row is the bar,
+ * down from the bar the first row); left and right change a row (or move along the bar); A changes a choice or a
+ * switch, or runs an action; B closes (back to the game); L1 and R1 change the tab; Y takes a screenshot and X closes
+ * the game (asked once), from anywhere in the menu. Every button that does something is drawn where it acts: L1 and
+ * R1 beside the tabs, B, Y and X in the bar's buttons, and what the d-pad and A do to the focused item in the line
+ * at the foot, beside one plain sentence on what the item is (Row.help).
  * The sticks and the d-pad's hat arrive as d-pad keys (ViewRootImpl turns joystick motion into them). Touch: tap a
  * tab, a row (a choice moves on) or a button; drag a slider.
  */
@@ -56,7 +60,17 @@ final class MenuView extends View {
         void close();            // B, back to the game
     }
 
-    static final String[] FOOTER = { "Return to game", "Home", "Screenshot", "Close game" };
+    static final String[] FOOTER = { "Resume", "Home", "Screenshot", "Close game" };
+    /** the button that does the same from anywhere in the menu ("": none; Home is the Home button's) */
+    static final String[] FOOTER_KEY = { "B", "", "Y", "X" };
+    static final String[] FOOTER_HELP = { "Back to the game", "The game keeps running behind Home",
+        "A picture of the game, without this menu", "Unsaved progress is lost" };
+    static final int RESUME = 0, SCREENSHOT = 2, CLOSE_GAME = 3;
+    /** with no game behind the menu, and Close game asking */
+    static final String NO_GAME = "Close menu", NO_GAME_HELP = "Nothing is running behind this menu", CONFIRM = "Press again",
+        CONFIRM_HELP = "Press X or A once more to close the game";
+    // what the pad does to the focused item, for the line at the foot
+    static final String HINT_ADJUST = "Adjust", HINT_CHANGE = "Change", HINT_SWITCH = "On / off", HINT_SELECT = "Select";
 
     // the entrance's choreography (ms after the first frame): what comes in when
     static final long TABS_AT = 30, HEADER_AT = 60, ROWS_AT = 90, FOOTER_AT = 120;
@@ -71,17 +85,21 @@ final class MenuView extends View {
     private int tab, sel;           // sel: a row index, or rows.size() + i for bar button i
     private float scroll;
     private String stats = "", title = "";
+    private boolean hasGame = true, confirm;
     private Drawable[] icons;       // per row of the current tab, or null
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG), value = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tabP = new Paint(Paint.ANTI_ALIAS_FLAG), titleP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hintP = new Paint(Paint.ANTI_ALIAS_FLAG), helpP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path(), box = new Path(), shape = new Path();
     private final float[] radii = new float[8];
 
     // layout (px)
     private final float pad, tabTop, tabH, segW, chipTop, chipH, headerH, footerH, btnH, rowH, gap, inset, trackH;
+    /** a group heading's height above its first row; the foot line's height; a shoulder badge's width and its gap */
+    private final float secH, hintH, keyW, keyGap;
 
     // motion (uptime ms; -1: not yet / none)
     private long openAt = -1, closeAt = -1, tabAt = -1, focusAt = -1, rowsAt = -1, titleAt = -1, statsAt = -1,
@@ -105,9 +123,10 @@ final class MenuView extends View {
         dp = c.getResources().getDisplayMetrics().density;
         sp = dp * c.getResources().getConfiguration().fontScale;
         pad = 16 * dp;
-        tabTop = 12 * dp; tabH = 44 * dp; segW = 104 * dp;
+        tabTop = 12 * dp; tabH = 44 * dp; segW = 96 * dp;
         chipTop = 64 * dp; chipH = 28 * dp; headerH = 100 * dp;
-        btnH = 44 * dp; footerH = btnH + 22 * dp;
+        hintH = 24 * dp; secH = 28 * dp; keyW = 28 * dp; keyGap = 6 * dp;
+        btnH = 44 * dp; footerH = btnH + 22 * dp + hintH;
         rowH = 52 * dp; gap = 4 * dp; inset = 8 * dp; trackH = 16 * dp;
         Typeface medium = Typeface.create(Theme17.FAMILY_MEDIUM, Typeface.NORMAL);
         fill.setStyle(Paint.Style.FILL);
@@ -116,6 +135,8 @@ final class MenuView extends View {
         value.setTextSize(Theme17.LABEL_LARGE * sp); value.setTypeface(medium);
         tabP.setTextSize(Theme17.LABEL_LARGE * sp); tabP.setTypeface(medium);
         titleP.setTextSize(Theme17.TITLE_MEDIUM * sp); titleP.setTypeface(medium);
+        hintP.setTextSize(Theme17.LABEL_MEDIUM * sp); hintP.setTypeface(medium);
+        helpP.setTextSize(Theme17.BODY_MEDIUM * sp); helpP.setTypeface(Typeface.DEFAULT);
         setFocusable(true);
         setFocusableInTouchMode(true);
         Shapes.outline(shape, Shapes.CIRCLE, Shapes.CIRCLE, 0, 0, 0, 1, 0); // (sizes the morph path's storage now)
@@ -159,6 +180,12 @@ final class MenuView extends View {
         invalidate();
     }
     void setIcons(Drawable[] d) { icons = d; invalidate(); }
+
+    /** is a game behind the menu: without one the first button closes the menu and Close game is off */
+    void setGame(boolean has) { hasGame = has; if (!has) confirm = false; invalidate(); }
+
+    /** Close game asks ("Press again", in the error color) or no longer does */
+    void setConfirm(boolean on) { confirm = on && hasGame; invalidate(); }
     void reset() { sel = 0; scroll = 0; }
 
     /**
@@ -264,13 +291,22 @@ final class MenuView extends View {
     // ---- geometry ---------------------------------------------------------------------------------------------------
     private float boxTop() { return headerH; }
     private float boxBottom() { return getHeight() - footerH; }
-    private float rowTop(int i) { return boxTop() + inset + i * (rowH + gap) - scroll; }
+    private float rowTop(int i) { return boxTop() + inset + rowY(i) - scroll; }
+    /** row i's place in its list (px from the list's top): the rows before it, and every group heading down to its own */
+    private float rowY(int i) {
+        float y = i * (rowH + gap);
+        final List<Row> rs = cur();
+        for (int j = 0; j <= i && j < rs.size(); j++) if (!rs.get(j).section.isEmpty()) y += secH;
+        return y;
+    }
     private float rowLeft() { return pad + inset; }
     private float rowRight() { return getWidth() - pad - inset; }
     private float btnW() { return (getWidth() - pad * (FOOTER.length + 1)) / FOOTER.length; }
     private float btnLeft(int i) { return pad + i * (btnW() + pad); }
     private float btnTop() { return getHeight() - footerH + 10 * dp; }
-    private float tabLeft(float i) { return pad + i * segW; }
+    private float tabLeft(float i) { return pad + keyW + keyGap + i * segW; }
+    /** where the header's free part starts: past the tabs and the R1 badge */
+    private float tabsRight() { return tabLeft(tabs.length) + keyGap + keyW; }
     /** where a slider's track starts: past the longest label ("Bottom screen brightness") on a 620 dp panel */
     private static float trackLeft(int w) { return w * 0.5f; }
 
@@ -341,6 +377,9 @@ final class MenuView extends View {
             tabP.setColor(ink(Theme17.blend(k[Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], on)));
             c.drawText(tabs[i], tabLeft(i) + (segW - tabP.measureText(tabs[i])) / 2, tabTop + tabH / 2 + tabP.getTextSize() / 3, tabP);
         }
+        // the shoulder buttons that change the tab, beside the tabs (as on the launcher's bottom screen)
+        badge(c, "L1", pad + keyW / 2, tabTop + tabH / 2, ink(k[Theme17.SURFACE_CONTAINER_HIGH]), ink(k[Theme17.ON_SURFACE_VARIANT]));
+        badge(c, "R1", tabLeft(tabs.length) + keyGap + keyW / 2, tabTop + tabH / 2, ink(k[Theme17.SURFACE_CONTAINER_HIGH]), ink(k[Theme17.ON_SURFACE_VARIANT]));
         c.restore();
 
         dy = enter(openAt + HEADER_AT, 12 * dp);
@@ -349,9 +388,9 @@ final class MenuView extends View {
         a = ha * spring(Theme17.EFFECTS_DEFAULT, nt);
         final float titleY = tabTop + tabH / 2 + titleP.getTextSize() / 3 + dy + (1 - spring(Theme17.STANDARD_SPATIAL_DEFAULT, nt)) * 8 * dp;
         titleP.setColor(ink(k[Theme17.ON_SURFACE]));
-        final float titleX = Math.max(tabLeft(tabs.length) + pad, w - pad - titleP.measureText(title));
+        final float titleX = Math.max(tabsRight() + pad, w - pad - titleP.measureText(title));
         c.save();
-        c.clipRect(tabLeft(tabs.length) + pad, 0, w - pad, headerH);
+        c.clipRect(tabsRight() + pad, 0, w - pad, headerH);
         c.drawText(title, titleX, titleY, titleP);
         c.restore();
         c.save();
@@ -412,7 +451,7 @@ final class MenuView extends View {
         c.clipPath(box);
         for (int i = 0; i < rs.size(); i++) {
             float y = rowTop(i);
-            if (y + rowH < top || y > bottom) continue;
+            if (y + rowH < top || y - secH > bottom) continue;
             rowMotion(i);
             float sq = squeeze(i);
             c.save();
@@ -422,6 +461,12 @@ final class MenuView extends View {
             fill.setColor(ink(k[Theme17.SURFACE_CONTAINER_HIGH]));
             c.drawRoundRect(rect, Theme17.CARD_REST * dp, Theme17.CARD_REST * dp, fill);
             c.restore();
+            // the group this row opens: its heading above it, with the row (not squeezed with it)
+            final String sec = rs.get(i).section;
+            if (!sec.isEmpty()) {
+                value.setColor(ink(k[Theme17.PRIMARY]));
+                c.drawText(sec, rowLeft() + 16 * dp + ox, y - secH / 2 + value.getTextSize() / 3 + oy, value);
+            }
         }
         c.restore();
         if (onRow) {
@@ -451,25 +496,88 @@ final class MenuView extends View {
         // an empty page is one still loading (the switcher's list): the loading indicator in its middle
         if (rs.isEmpty()) drawLoading(c, boxCx, boxCy, 19 * dp, rowsAt, k[Theme17.PRIMARY], out * waitAlpha(rowsAt, -1));
 
-        // the bar: full pills; Return to game filled (primary), the rest tonal; each in on its own spring
+        // the bar: full pills; the way back filled (primary), the rest tonal; each in on its own spring. Each shows
+        // the button that does the same from anywhere in the menu (B, Y, X). Close game asking is the error color.
         for (int i = 0; i < FOOTER.length; i++) {
             final int item = rs.size() + i;
             final float by = enter(openAt + FOOTER_AT + i * Theme17.STAGGER_MS, 16 * dp);
             final float sq = squeeze(item);
+            final boolean asks = i == CLOSE_GAME && confirm, off = i == CLOSE_GAME && !hasGame;
+            final String text = footerLabel(i), key = FOOTER_KEY[i];
+            if (off) a *= 0.38f;
             c.save();
             c.translate(0, by);
             c.scale(sq, sq, btnLeft(i) + btnW() / 2, btnTop() + btnH / 2);
             rect.set(btnLeft(i), btnTop(), btnLeft(i) + btnW(), btnTop() + btnH);
-            fill.setColor(ink(k[i == 0 ? Theme17.PRIMARY : Theme17.SURFACE_CONTAINER_HIGH]));
+            fill.setColor(ink(k[asks ? Theme17.ERROR : i == RESUME ? Theme17.PRIMARY : Theme17.SURFACE_CONTAINER_HIGH]));
             c.drawRoundRect(rect, btnH / 2, btnH / 2, fill);
             if (sel == item) drawHighlight(c, k, fe);
-            float f = sel == item ? fe : 0;
-            tabP.setColor(ink(Theme17.blend(k[i == 0 ? Theme17.ON_PRIMARY : Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], f)));
-            c.drawText(FOOTER[i], btnLeft(i) + (btnW() - tabP.measureText(FOOTER[i])) / 2, btnTop() + btnH / 2 + tabP.getTextSize() / 3, tabP);
+            if (sel == item && asks) { fill.setColor(ink(k[Theme17.ERROR], fe)); c.drawRoundRect(hl, hlRadius, hlRadius, fill); }
+            final float f = sel == item && !asks ? fe : 0;
+            final int on = asks ? k[Theme17.SURFACE_DIM] : Theme17.blend(k[i == RESUME ? Theme17.ON_PRIMARY : Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], f);
+            final int under = asks ? k[Theme17.ERROR] : Theme17.blend(k[i == RESUME ? Theme17.PRIMARY : Theme17.SURFACE_CONTAINER_HIGH], k[Theme17.SECONDARY_CONTAINER], f);
+            final float tw = tabP.measureText(text), kw = key.isEmpty() ? 0 : 20 * dp + 6 * dp;
+            final float tx = btnLeft(i) + (btnW() - tw - kw) / 2, bcy = btnTop() + btnH / 2;
+            if (kw > 0) badge(c, key, tx + 10 * dp, bcy, ink(on), ink(under));
+            tabP.setColor(ink(on));
+            c.drawText(text, tx + kw, bcy + tabP.getTextSize() / 3, tabP);
             c.restore();
         }
+
+        // the line at the foot: what the focused item is (its help), and what the pad does to it
+        final float ly = h - hintH / 2 - 6 * dp + enter(openAt + FOOTER_AT + FOOTER.length * Theme17.STAGGER_MS, 8 * dp);
+        final int n = rs.size();
+        final Row fr = sel < n ? rs.get(sel) : null;
+        final String help = fr != null ? fr.help : sel - n == CLOSE_GAME && confirm ? CONFIRM_HELP
+            : sel - n == RESUME && !hasGame ? NO_GAME_HELP : FOOTER_HELP[sel - n];
+        final boolean arrows = fr == null || fr.kind == Row.SLIDER || fr.kind == Row.CHOICE;
+        final boolean usable = fr == null || fr.enabled;
+        final String does = fr == null ? HINT_SELECT : fr.kind == Row.SLIDER ? HINT_ADJUST : fr.kind == Row.CHOICE ? HINT_CHANGE
+            : fr.kind == Row.TOGGLE ? HINT_SWITCH : HINT_SELECT;
+        float hx = w - pad - 8 * dp;
+        if (usable) {
+            // right to left: the word, then the button (A for a row that A acts on; the d-pad's sides for the others)
+            helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
+            final boolean both = fr == null; // (the bar: the sides move along it, A presses)
+            final String word = both ? HINT_SELECT : does;
+            hx -= helpP.measureText(word);
+            c.drawText(word, hx, ly + helpP.getTextSize() / 3, helpP);
+            hx -= 6 * dp + 10 * dp;
+            if (arrows && !both) sides(c, hx, ly, ink(k[Theme17.ON_SURFACE]));
+            else badge(c, "A", hx, ly, ink(k[Theme17.SURFACE_CONTAINER_HIGHEST]), ink(k[Theme17.ON_SURFACE]));
+            hx -= 10 * dp + 12 * dp;
+        }
+        helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
+        c.save();
+        c.clipRect(pad + 8 * dp, ly - hintH / 2, hx, ly + hintH / 2);
+        c.drawText(help, pad + 8 * dp, ly + helpP.getTextSize() / 3, helpP);
+        c.restore();
         c.restore();
         if (moving) postInvalidateOnAnimation();
+    }
+
+    private String footerLabel(int i) {
+        return i == RESUME && !hasGame ? NO_GAME : i == CLOSE_GAME && confirm ? CONFIRM : FOOTER[i];
+    }
+
+    /** a pad button's badge centred on (cx, cy): its name on a disc (A, B, X, Y) or a short pill (L1, R1) */
+    private void badge(Canvas c, String name, float cx, float cy, int bg, int fg) {
+        final float hh = 10 * dp, hw = name.length() > 1 ? keyW / 2 : hh;
+        rect.set(cx - hw, cy - hh, cx + hw, cy + hh);
+        fill.setColor(bg);
+        c.drawRoundRect(rect, hh, hh, fill);
+        hintP.setColor(fg);
+        c.drawText(name, cx - hintP.measureText(name) / 2, cy + hintP.getTextSize() * 0.36f, hintP);
+    }
+
+    /** the d-pad's left and right, as two small triangles centred on (cx, cy) */
+    private void sides(Canvas c, float cx, float cy, int color) {
+        final float r = 5 * dp, g = 2 * dp;
+        fill.setColor(color);
+        path.rewind();
+        path.moveTo(cx - g - 1.6f * r, cy); path.lineTo(cx - g, cy - r); path.lineTo(cx - g, cy + r); path.close();
+        path.moveTo(cx + g + 1.6f * r, cy); path.lineTo(cx + g, cy - r); path.lineTo(cx + g, cy + r); path.close();
+        c.drawPath(path, fill);
     }
 
     private void drawHighlight(Canvas c, int[] k, float fe) {
@@ -615,8 +723,9 @@ final class MenuView extends View {
     private void keepVisible() {
         if (sel >= nRows()) return;
         float area = boxBottom() - boxTop() - 2 * inset;
-        float y = sel * (rowH + gap);
-        if (y < scroll) scroll = y;
+        // (a group's first row brings its heading into view with it)
+        float y = rowY(sel), head = cur().get(sel).section.isEmpty() ? 0 : secH;
+        if (y - head < scroll) scroll = y - head;
         else if (y + rowH > scroll + area) scroll = y + rowH - area;
     }
 
@@ -657,10 +766,11 @@ final class MenuView extends View {
         final int was = sel;
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_UP:
-                if (sel >= n) sel = Math.max(0, n - 1); else if (sel > 0) sel--;
+                // (up from the first row is the bar: one press from where the menu opens)
+                if (sel >= n) sel = Math.max(0, n - 1); else if (sel > 0) sel--; else sel = n;
                 break;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (sel < n - 1) sel++; else if (sel < n) sel = n;
+                if (sel < n - 1) sel++; else if (sel < n) sel = n; else sel = 0;
                 break;
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT: {
@@ -683,6 +793,13 @@ final class MenuView extends View {
             case KeyEvent.KEYCODE_ESCAPE:
                 cb.close();
                 return true;
+            case KeyEvent.KEYCODE_BUTTON_X: // Close game, from anywhere (it asks once: the button says so)
+                if (hasGame) { press(n + CLOSE_GAME); cb.footer(CLOSE_GAME); }
+                break;
+            case KeyEvent.KEYCODE_BUTTON_Y: // Screenshot, from anywhere
+                press(n + SCREENSHOT);
+                cb.footer(SCREENSHOT);
+                break;
             case KeyEvent.KEYCODE_BUTTON_L1:
                 switchTab(-1);
                 break;
@@ -699,7 +816,8 @@ final class MenuView extends View {
     }
 
     private static boolean isPress(int code) {
-        return code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER;
+        return code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+            || code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_Y;
     }
 
     private static boolean isOurs(int code) {
@@ -708,6 +826,7 @@ final class MenuView extends View {
             case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK:
             case KeyEvent.KEYCODE_ESCAPE: case KeyEvent.KEYCODE_BUTTON_L1: case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_X: case KeyEvent.KEYCODE_BUTTON_Y:
                 return true;
             default:
                 return false;
@@ -721,7 +840,7 @@ final class MenuView extends View {
 
     private void activate() {
         final int n = nRows();
-        if (sel >= n) { cb.footer(sel - n); return; }
+        if (sel >= n) { if (sel - n != CLOSE_GAME || hasGame) cb.footer(sel - n); return; }
         Row r = cur().get(sel);
         if (!r.enabled) return;
         if (r.kind == Row.ACTION) { cb.action(r); return; }
@@ -733,10 +852,12 @@ final class MenuView extends View {
     private int dragRow = -1;
 
     private int rowAt(float y) {
-        float rel = y - boxTop() - inset + scroll;
-        if (rel < 0) return -1;
-        int i = (int) (rel / (rowH + gap));
-        return i < nRows() ? i : -1;
+        final float rel = y - boxTop() - inset + scroll;
+        for (int i = 0; i < nRows(); i++) {
+            final float t = rowY(i);
+            if (rel >= t && rel < t + rowH + gap) return i;
+        }
+        return -1;
     }
 
     @Override
@@ -756,7 +877,7 @@ final class MenuView extends View {
                 }
                 if (y > h - footerH) {
                     int i = (int) ((x - pad / 2) / (btnW() + pad));
-                    if (i >= 0 && i < FOOTER.length) { moveFocus(nRows() + i); press(nRows() + i); cb.footer(i); }
+                    if (y < h - hintH && i >= 0 && i < FOOTER.length && (i != CLOSE_GAME || hasGame)) { moveFocus(nRows() + i); press(nRows() + i); cb.footer(i); }
                     return true;
                 }
                 int i = rowAt(y);

@@ -44,6 +44,8 @@ final class Controls {
         int screen = Options.STATE_DUAL;
         float top = -1, bottom = -1, volume = -1;  // 0..1
         int perf = -1, fan = -1, leds = -1, ledLevel = -1, padStyle = -1, triggers = -1, autoLock = 0, usb = -1;
+        int padLayout = -1;          // the pad's layout whatever its lock (Options.padLayoutIndex)
+        Boolean padLocked;           // every input ignored ("Lock controller"); null: no pad settings here
         String fanRaw, profiled;   // profiled: the game whose profile holds (agent 9), or null
         int dock = -1;             // the DOCKED device state's id, where the ROM has one (agent 5), or -1
         boolean external;          // an external display (USB-C DisplayPort) is connected and lit
@@ -279,6 +281,8 @@ final class Controls {
         if (pad != null) {
             Map<String, String> p = Options.kv(pad);
             s.padStyle = Options.padStyleIndex(p);
+            s.padLayout = Options.padLayoutIndex(p);
+            s.padLocked = Options.padLocked(p);
             s.triggers = Options.indexOf(Options.TRIGGERS, p.get("triggers"));
         }
         s.autoLock = Math.max(0, Options.indexOf(Options.AUTO_LOCK, prefs.getString("auto_lock", "free")));
@@ -345,6 +349,16 @@ final class Controls {
     boolean setLeds(int i) { return Hwd.ok("LEDS MODE " + Options.LEDS[i].value); }
 
     boolean setLedLevel(int i) { return Hwd.ok("LEDS LEVEL " + LED_LEVEL_WORDS[i]); }
+
+    /** "Lock controller": every input of the built-in pad ignored, or none (the layout stays as it is) */
+    boolean setPadLock(boolean on) {
+        return Hwd.ok("PAD IGNORE " + (on ? Options.PAD_IGNORE_ALL : Options.PAD_IGNORE_NONE));
+    }
+
+    /** the pad's layout alone (Options.PAD_STYLE below PAD_LAYOUTS); the lock stays as it is */
+    boolean setPadLayout(int i) {
+        return i >= 0 && i < Options.PAD_LAYOUTS && Hwd.ok("PAD LAYOUT " + Options.PAD_STYLE[i].value);
+    }
 
     /** controller style through hwd's PAD (agent 5): a layout, or every input ignored ("Ban on use") */
     boolean setPadStyle(int i) {

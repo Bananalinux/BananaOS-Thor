@@ -324,6 +324,8 @@ public class HomeActivity extends Activity {
         motionScale();
         startBottom();
         Core.storageCheck();
+        // (the hint for Select, only where there is a bottom screen to go to)
+        view.setOther(Core.bottomDisplay(getSystemService(DisplayManager.class)) != null);
         Games.launcherBack();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }
@@ -341,7 +343,7 @@ public class HomeActivity extends Activity {
     /** the launcher is what the player sees on the top screen now */
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent e) { return Keys.key(e) || super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { return Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e); }
 
     // (HOME has nowhere to go back to)
     @SuppressWarnings("deprecation")

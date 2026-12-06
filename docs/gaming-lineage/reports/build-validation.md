@@ -67,8 +67,10 @@
   its compat mapping. A vendor-policy rule that needs a public type could pass here and fail `treble_sepolicy_tests`.
 - **The fan's genfs path is a guess.** The hwmon path in `vendor/genfs_contexts` comes from the device tree
   naming, not from a running Thor's sysfs. Check it with `ls -Z` on the device.
-- **The CI workflow has never run on GitHub.** Nothing was pushed. Its first run will take a while to fill the
-  cache (clones about 1.5 GB, tool builds).
+- **CI has not passed on GitHub yet.** Its first run on PR #20 fetched the clones and built bpcheck, then failed
+  building secilc: `sepol/cil/cil.h` was only found here through the system's libsepol-dev. That is fixed in
+  b772d86, and the fix was reproduced from an empty cache with the system headers hidden. No green run on GitHub has
+  been seen yet.
 - **The way back to stock is unverified.** It rests on community material: a full OTA zip from an XDA thread, and
   the stock "Run script as root" for partition dumps. No official image or firehose was found.
 - **build-rom.sh and the bench** are other agents' work, described as their authors reported them.

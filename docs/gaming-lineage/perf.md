@@ -56,7 +56,7 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   script sets `disksize` at boot completion; after that, the compressor can no longer change. The size (50 %,
   max 4 GB) is the vendor's and is kept: 50 % on an 8 GB Thor, 25 % on 16 GB. Least invasive: qcs8550-common is not
   forked, the fstab gets no zram line, and the vendor script is not overridden.
-- **Expected effect.** Faster swap-in when resuming a game or Cocoon after their pages were compressed (lz4
+- **Expected effect.** Faster swap-in when resuming a game or the launcher after their pages were compressed (lz4
   decompresses several times faster than lzo-rle), at a slightly lower compression ratio (somewhat less effective
   swap).
 - **Measure.** `cat /sys/block/zram0/comp_algorithm` should show `[lz4]`. `cat /sys/block/zram0/mm_stat` gives
@@ -71,9 +71,9 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   Together with hypnos.mk's existing `ro.lmk.kill_heaviest_task=true`. lmkd reads them in `update_props()`
   (system/memory/lmkd `lmkd.cpp`, android-17.0.0_r1), and `lmkd.reinit` at boot completion (`init.qcom.rc`)
   re-reads them.
-- **Why this protects the game and Cocoon.** lmkd kills from the highest oom adj down. The thrashing and low-swap
+- **Why this protects the game and the launcher.** lmkd kills from the highest oom adj down. The thrashing and low-swap
   paths stop at adj 201 (`PERCEPTIBLE_APP_ADJ + 1`) unless thrashing passes `thrashing_limit_critical` or memory
-  falls below the min watermark. The game is foreground (adj 0) and Cocoon is HOME (adj 600, below every cached app
+  falls below the min watermark. The game is foreground (adj 0) and the launcher is HOME (adj 600, below every cached app
   at 900+ and the previous app at 700). So cached apps and the previous app die first.
 - **Expected effect.** Fewer hitches from file-cache thrashing in asset-streaming games (PS2/Switch/PC emulation)
   and from a nearly full zram. Cached apps are killed sooner, so they cold-start more often.
@@ -180,9 +180,9 @@ build, and the Thor menu.
 - **Dalvik heap.** It is a per-app ceiling, not a reservation; the 6144 profile is the largest frameworks/native
   ships, and one image serves 8/12/16 GB. Emulators allocate mostly native memory. A bigger growth limit would let
   every app grow its Java heap before GC (more RAM, no speed). Unchanged.
-- **Cocoon as a persistent app.** Not possible and not needed. `android:persistent` is honoured only for system apps
-  that declare it in their own manifest, and Cocoon is a third-party APK whose manifest we don't edit. As the HOME
-  app it already sits at adj 600 while a game runs: never cached, never frozen (the freezer only takes adj 900+),
+- **The launcher as a persistent app.** Not needed (and not possible for Cocoon: `android:persistent` is honoured
+  only for system apps that declare it in their own manifest, and Cocoon is a third-party APK whose manifest we
+  don't edit). As the HOME app it already sits at adj 600 while a game runs: never cached, never frozen (the freezer only takes adj 900+),
   and killed only after every cached and previous app. It is also pinned (HOME pin) and speed-compiled.
 - **Ambient display / doze.** AOD is off by default on the device (`config_dozeAlwaysOnEnabled=false`, hardware/ayn).
   Removing the doze component would remove a stock capability. Unchanged.
@@ -279,7 +279,7 @@ Run every comparison on the same Thor, same apps, same settings, release-keys bu
 
 | What | Command |
 |---|---|
-| idle RAM | `adb shell dumpsys meminfo` (Total/Free/Used RAM, ZRAM), 5 min after boot, screen on in Cocoon |
+| idle RAM | `adb shell dumpsys meminfo` (Total/Free/Used RAM, ZRAM), 5 min after boot, screen on in the launcher |
 | zram state | `adb shell cat /sys/block/zram0/comp_algorithm /sys/block/zram0/disksize /sys/block/zram0/mm_stat` |
 | lmkd kills | `adb logcat -b events | grep -E 'killinfo|lmk'` |
 | cached apps | `adb shell dumpsys activity lru` |

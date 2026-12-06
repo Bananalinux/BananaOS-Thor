@@ -16,7 +16,7 @@
 
     <!-- config.xml:2052. Don't hold the first frame of boot until a wallpaper has drawn
          (DisplayContent.shouldWaitForSystemDecorWindowsOnBoot waits for a TYPE_WALLPAPER window when this and
-         config_enableWallpaperService are true). Cocoon draws its own background; waiting for SystemUI's
+         config_enableWallpaperService are true). The launcher draws its own background; waiting for SystemUI's
          ImageWallpaper only delays the moment input is enabled. With the aggressive strip the wallpaper service is
          off anyway (BananaFrameworksAggressive). -->
     <bool name="config_checkWallpaperAtBoot">false</bool>

@@ -1,5 +1,5 @@
 //
-// BananaOS on LineageOS: boot straight into Cocoon, the Home button, the first run (docs/gaming-lineage/home-boot.md).
+// BananaOS on LineageOS: boot straight into the launcher, the Home button, the first run (docs/gaming-lineage/home-boot.md).
 // In the Android tree this repository is vendor/banana, so this is vendor/banana/android/homeboot. The product adds
 // these modules through android/product/gaming/home-boot.mk.
 //
@@ -49,7 +49,7 @@ genrule {
     tools: ["soong_zip"],
     tool_files: [
         "bootanimation/zip/desc.txt",
-        "bootanimation/zip/part0/*.png",
+        "bootanimation/zip/part0/0*.png",
     ],
     out: ["banana-bootanimation.zip"],
     cmd: "d=$$(dirname $(location bootanimation/zip/desc.txt)) && " +
@@ -73,4 +73,21 @@ prebuilt_etc {
     src: "init/init.banana-homeboot.rc",
     sub_dir: "init",
     product_specific: true,
+}
+
+// The platform half of the optional lean first run (BANANA_FIRSTRUN=true; docs/gaming-lineage/home-boot.md,
+// "Optional lean first run"). A call()-only ContentProvider, no UI and nothing at boot. Platform-signed for its
+// signature permissions (locale, time zone, Wi-Fi connect, card format); hidden APIs (LocalePicker, DiskInfo,
+// VolumeInfo, partitionPublic), so platform_apis on /system_ext, like CocoonSetup. Not privileged: every permission
+// it uses is granted by the platform signature.
+android_app {
+    name: "BananaFirstRun",
+    srcs: ["firstrun/src/org/bananaos/firstrun/FirstRunProvider.java"],
+    manifest: "firstrun/AndroidManifest.xml",
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
 }

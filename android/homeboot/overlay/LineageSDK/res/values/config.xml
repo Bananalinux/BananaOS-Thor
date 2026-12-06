@@ -8,7 +8,7 @@
      per user. -->
 <resources>
     <!-- Hold Home: back to the last app that isn't the launcher (ActionUtils.switchToLastApp: moveTaskToFront of the
-         most recent task that is neither the HOME package nor SystemUI). From Cocoon it resumes the game just left,
+         most recent task that is neither the HOME package nor SystemUI). From the launcher it resumes the game just left,
          from a game it flips to the app before it (a guide, a chat). It needs no recents UI, which matters here:
          Launcher3QuickStep, Android's recents provider, is removed (android/product/strip). LineageOS's default is
          3 (SEARCH: the assistant), which on the lite edition has nothing to open and on the full one would put

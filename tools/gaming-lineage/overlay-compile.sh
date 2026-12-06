@@ -35,8 +35,8 @@ keep=""
 dirs=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --target) target="$2"; shift 2 ;;
-        --keep) keep="$2"; shift 2 ;;
+        --target|--keep) [ $# -ge 2 ] || die "$1 needs a value"
+                         if [ "$1" = --target ]; then target=$2; else keep=$2; fi; shift 2 ;;
         -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
         *) dirs+=("$1"); shift ;;
     esac
@@ -65,9 +65,12 @@ ANDROID_JAR=${ANDROID_JAR:-$(fetch "$PLATFORM_ZIP" android.jar)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# "type/name" of every resource in an APK or jar, from aapt2's dump
+# "type/name" of every resource in an APK or jar, from aapt2's dump. A dump that fails or lists nothing stops the
+# run with a message: an empty list would otherwise read as "names not checked" for every overlay.
 names_of() {
-    "$AAPT2" dump resources "$1" 2>/dev/null | awk '$1 == "resource" { print $3 }' | sort -u
+    local dump
+    dump=$("$AAPT2" dump resources "$1" 2>&1) || die "aapt2 dump resources $1 failed: $(echo "$dump" | tail -n 1)"
+    echo "$dump" | awk '$1 == "resource" { print $3 }' | sort -u | grep . || die "aapt2 found no resources in $1"
 }
 android_names=""
 

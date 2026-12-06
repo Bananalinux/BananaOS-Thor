@@ -538,8 +538,9 @@ int gp_command(struct gameprof *g, const struct gp_ops *ops, int argc, char **ar
         *trial = *g;
         for (int i = 3; i < argc; i++) {
             char kv[128], *e;
-            copy(kv, sizeof kv, argv[i]);
-            if (!(e = strchr(kv, '=')) || (*e = 0, gp_set(trial, pkg, kv, e + 1))) {
+            /* (one that doesn't fit is refused: cut short, "fps=0...0600" would read as fps=60) */
+            if (strlen(argv[i]) >= sizeof kv || (copy(kv, sizeof kv, argv[i]), !(e = strchr(kv, '='))) ||
+                (*e = 0, gp_set(trial, pkg, kv, e + 1))) {
                 free(trial);
                 return -1;
             }

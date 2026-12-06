@@ -290,6 +290,12 @@ static void test_commands(void)
     CHECK_STR(LOG, "");
     CHECK(cmd(&g, "PROFILE SET com.armsx2 perf", out, sizeof out, 300) == -1);
     CHECK(cmd(&g, "PROFILE SET com.armsx2", out, sizeof out, 300) == -1);
+    {   /* a key=value too long to keep whole is refused, not read cut short (fps=600 as fps=60) */
+        char line[300];
+        snprintf(line, sizeof line, "PROFILE SET com.armsx2 fps=%0*d", 124, 600);   /* 127 bytes kept: ...060 */
+        CHECK(cmd(&g, line, out, sizeof out, 300) == -1);
+        CHECK(gp_find(&g, "com.armsx2")->fps == 60);
+    }
 
     /* a package already in front gets its first profile: applied at once */
     CHECK(cmd(&g, "PROFILE FOREGROUND com.new.game", out, sizeof out, 400) == 0);

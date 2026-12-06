@@ -61,6 +61,8 @@ done
 has "SHA256SUMS"
 has "check_keys.py"
 has "adb sideload"
+has "fastboot getvar unlocked"
+has "fastboot reboot bootloader"
 has "Volume Down + Power"
 [ -e "$TREE" ] && bad "defaults: a dry run created $TREE" || ok
 [ -e "$KEYS" ] && bad "defaults: a dry run created $KEYS" || ok

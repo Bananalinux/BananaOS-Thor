@@ -502,11 +502,14 @@ Before the first install (LineageOS's odin2thor instructions; read them too: htt
   * Back up everything: the first install wipes the data partition.
 
 1. Boot into fastboot: power off, hold Volume Down + Power. Connect USB. Check: fastboot devices
-2. Flash the boot stack and the recovery:
+   and fastboot getvar unlocked (must say yes; "fastboot flashing unlock" erases the Thor)
+2. Check the files, then flash the boot stack and the recovery (RELEASE.md section 3):
+     (cd $d && sha256sum -c SHA256SUMS)
      fastboot flash boot $d/boot.img
      fastboot flash dtbo $d/dtbo.img
      fastboot flash vbmeta $d/vbmeta.img
      fastboot flash vendor_boot $d/vendor_boot.img
+     fastboot reboot bootloader
      fastboot flash recovery $d/recovery.img
 3. Boot the recovery: from the fastboot menu, pick Recovery Mode (Volume keys, Power to select).
 4. In the recovery: Factory reset > Format data / factory reset (first install only).

@@ -206,6 +206,10 @@ preflight() {
     elif [ "$mem_gb" -lt 30 ]; then
         note "warning: under 32 GB of RAM; add swap (${swap_gb} GB now) and expect a slower build, or use --jobs 4"
     fi
+    # about 2 GB per compile job; more jobs than that is how a build gets OOM-killed hours in
+    if [ "$mem_gb" -ge 16 ] && [ $((JOBS * 2)) -gt $((mem_gb + swap_gb)) ]; then
+        note "warning: --jobs $JOBS wants about $((JOBS * 2)) GB; with ${mem_gb} GB RAM + ${swap_gb} GB swap, if the build is killed for memory, run again with --jobs $(( (mem_gb + swap_gb) / 2 ))"
+    fi
 
     # Host tools (LineageOS's build guide: bc bison build-essential ccache curl flex g++-multilib gcc-multilib git
     # git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool lz4 libsdl1.2-dev

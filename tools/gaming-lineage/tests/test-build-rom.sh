@@ -128,6 +128,13 @@ RC=$?
 status 0
 has "WOULD STOP: the tree's path has a space in it"
 
+CASE="too many jobs for the RAM"
+dry --jobs 1000
+status 0
+if [ "$(awk '/MemTotal/ {print int($2/1024/1024 + 0.5)}' /proc/meminfo)" -ge 16 ]; then
+    has "--jobs 1000 wants about 2000 GB"   # (below 16 GB preflight already says the RAM is too small)
+fi
+
 CASE=help
 "$SCRIPT" --help > "$WORK/out" 2>&1
 RC=$?

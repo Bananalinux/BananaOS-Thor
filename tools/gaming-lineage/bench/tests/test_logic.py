@@ -57,6 +57,41 @@ class Stats(unittest.TestCase):
         # sd 1.58 each side, n 5: (2.306 + 0.889) * sqrt(2.5/5 * 2) = 3.195
         self.assertAlmostEqual(S.min_detectable([1, 2, 3, 4, 5], [2, 3, 4, 5, 6]), 3.195, places=3)
 
+    def test_mann_whitney_matches_brute_force_permutations(self):
+        # the reference: every split of the pooled values into n1 and n2, U recounted, two-sided by distance from
+        # n1 * n2 / 2. With ties the tie-free table gives too small a p (e.g. [4, 2] vs [1, 2]: 1/3 instead of 2/3).
+        import itertools
+        import random
+
+        def u_of(a, b):
+            return sum(1 if x > y else 0.5 if x == y else 0 for x in a for y in b)
+
+        def reference(xs, ys):
+            pool, n1 = xs + ys, len(xs)
+            mu = n1 * len(ys) / 2.0
+            far = abs(u_of(xs, ys) - mu)
+            hit = total = 0
+            for idx in itertools.combinations(range(len(pool)), n1):
+                a = [pool[i] for i in idx]
+                b = [pool[i] for i in range(len(pool)) if i not in idx]
+                total += 1
+                hit += abs(u_of(a, b) - mu) >= far - 1e-9
+            return hit / float(total)
+
+        self.assertAlmostEqual(mann_whitney([4, 2], [1, 2])[1], 2 / 3.0)
+        rnd = random.Random(7)
+        for _ in range(150):
+            xs = [rnd.choice([rnd.randint(0, 4), rnd.uniform(0, 5)]) for _ in range(rnd.randint(1, 6))]
+            ys = [rnd.choice([rnd.randint(1, 5), rnd.uniform(0, 5)]) for _ in range(rnd.randint(1, 6))]
+            u, p = mann_whitney(xs, ys)
+            self.assertEqual(u, u_of(xs, ys))
+            self.assertAlmostEqual(p, reference(xs, ys), msg="%r vs %r" % (xs, ys))
+        # all values equal: nothing to tell apart
+        self.assertEqual(mann_whitney([3, 3, 3], [3, 3, 3])[1], 1.0)
+        # None (a run that did not measure) is ignored, also by min_detectable's counts
+        self.assertEqual(mann_whitney([1, None, 2], [5, 6]), mann_whitney([1, 2], [5, 6]))
+        self.assertIsNone(S.min_detectable([1, 2, None, None, None], [4, 5, 6, 7, 8]))
+
     def test_mann_whitney_large_uses_normal(self):
         _, p = mann_whitney(list(range(30)), list(range(100, 130)))
         self.assertLess(p, 1e-6)

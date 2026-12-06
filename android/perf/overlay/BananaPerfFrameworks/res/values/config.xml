@@ -11,8 +11,8 @@
          Also added: the Thor menu, so opening it over a game never waits on storage.
          The ThorMenu paths assume a privileged system_ext app named ThorMenu. If agent 4's module is named or
          placed differently, fix these lines (a wrong path only costs a log line).
-         Cocoon is not listed: it is the HOME app, which PinnerService already pins by itself
-         (config_pinnerHomePinBytes, 60 MB, default kept) once HOME resolves to Cocoon without a chooser. -->
+         The launcher (BananaLauncher or Cocoon) is not listed: it is the HOME app, which PinnerService already pins by itself
+         (config_pinnerHomePinBytes, 60 MB, default kept) once HOME resolves to it without a chooser. -->
     <string-array name="config_defaultPinnerServiceFiles" translatable="false">
         <item>"/apex/com.android.art/javalib/core-oj.jar"</item>
         <item>"/apex/com.android.art/javalib/core-libart.jar"</item>
@@ -28,9 +28,9 @@
     </string-array>
 
     <!-- At most 32 cached processes (default 1024, which means no limit; ActivityManagerConstants reads this into
-         CUR_MAX_CACHED_PROCESSES). Reason: a handheld switches between a game, Cocoon and a few tools. Every
+         CUR_MAX_CACHED_PROCESSES). Reason: a handheld switches between a game, the launcher and a few tools. Every
          cached process beyond that holds frozen RAM or zram that a game could use. AOSP used 32 as its own
-         default for years. Only cached processes (adj 900+) count. The game (foreground), Cocoon (HOME, adj 600)
+         default for years. Only cached processes (adj 900+) count. The game (foreground), the launcher (HOME, adj 600)
          and the previous app are not cached, so this limit never kills them. Risk: an app not used for a while
          starts cold. -->
     <integer name="config_customizedMaxCachedProcesses">32</integer>

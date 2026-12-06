@@ -1,11 +1,29 @@
 #
 # BananaOS gaming product fragment: launcher.mk
-# Area: BananaOS's own launcher (module BananaLauncher, built from source in android/launcher), the default HOME
-# on both screens. Active only when BANANA_LAUNCHER=banana (the default, set and checked in lineage_banana_thor.mk);
-# gate everything here with ifeq ($(BANANA_LAUNCHER),banana). cocoon.mk covers BANANA_LAUNCHER=cocoon.
+# BananaOS's own launcher, BananaLauncher (org.bananaos.launcher), built from source (android/launcher/Android.bp):
+# the HOME of the top screen (HomeActivity) and of the bottom one (BottomActivity, SECONDARY_HOME).
+# docs/gaming-lineage/launcher.md.
 #
-# Included by android/product/banana.mk, with the other gaming fragments (see android/product/gaming/README.md).
-# This is a placeholder created with the inclusion skeleton; the area's owner replaces it. It must stay a valid
-# product makefile, because banana.mk inherits it unconditionally. Every package or property added here gets a
-# one-line reason.
+# Active only with BANANA_LAUNCHER=banana, the default (set and checked in lineage_banana_thor.mk); with
+# BANANA_LAUNCHER=cocoon this file adds nothing and cocoon.mk adds Cocoon. Included by android/product/banana.mk.
 #
+
+ifeq ($(BANANA_LAUNCHER),banana)
+
+# BananaLauncher                     the HOME of both screens (its module overrides Launcher3/QuickStep/Trebuchet)
+# privapp-permissions-...xml         its privileged permissions, allowed by name (recent tasks, resume from recents)
+# default-permissions-...xml         runtime permissions granted at first boot (Wi-Fi scan's location, Bluetooth)
+# BananaLauncherFrameworksOverlay    config_secondaryHomePackage = org.bananaos.launcher, for the bottom screen
+PRODUCT_PACKAGES += \
+    BananaLauncher \
+    privapp-permissions-org.bananaos.launcher.xml \
+    default-permissions-org.bananaos.launcher.xml \
+    BananaLauncherFrameworksOverlay
+
+# Compiled ahead of time with "speed", as LineageOS does for its own launcher (vendor/lineage
+# config/common_mobile.mk: PRODUCT_DEXPREOPT_SPEED_APPS += Launcher3QuickStep): HOME starts at every boot and every
+# Home press. (perf.mk's BANANA_PERF_SPEED_APPS follows BANANA_LAUNCHER too; the list is de-duplicated by the build.)
+PRODUCT_DEXPREOPT_SPEED_APPS += \
+    BananaLauncher
+
+endif

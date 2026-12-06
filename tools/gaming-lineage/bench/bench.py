@@ -32,6 +32,12 @@ from benchlib import htmlreport, measure, parity, report  # noqa: E402
 
 def _session(args, adb=None):
     prof = Profile(args.profile)
+    if getattr(args, "quick", False):
+        # quick mode: 3 runs per side. Enough to see a large change, never enough for a verdict at p < 0.05
+        # (an exact Mann-Whitney test of 3 against 3 cannot go below p = 0.1); the report says so.
+        for k in ("ram_runs", "timing_runs", "frame_runs"):
+            prof.set("protocol", k, 3)
+        prof.set("protocol", "quick", "yes")
     serial = args.serial or prof.get("device", "serial") or None
     adb = adb or Adb(serial, log=(lambda s: sys.stderr.write(s + "\n")) if args.verbose else None)
     out = args.out or os.path.join(HERE, "results", "%s-%s" % (prof.label, time.strftime("%Y%m%d-%H%M%S")))
@@ -79,8 +85,14 @@ def cmd_doctor(args):
     pf = adb.shell("command -v perfetto").strip()
     check("perfetto present", bool(pf), pf)
     tp = measure.find_trace_processor()
-    print("%-4s %-44s %s" % ("ok" if tp else "info", "trace_processor_shell on this PC", tp or
-                             "not found: perfetto traces are kept but not analysed (set TRACE_PROCESSOR)"))
+    fsrc = measure.pick_frame_source(prof, adb)
+    print("     frame source: %s (SDK %s)" % (fsrc, adb.getprop("ro.build.version.sdk")))
+    if fsrc == "perfetto":
+        check("trace_processor_shell on this PC (frame timings)", bool(tp),
+              tp or "needed for frame timings on Android 14+: put it on PATH or set TRACE_PROCESSOR")
+    else:
+        print("%-4s %-44s %s" % ("ok" if tp else "info", "trace_processor_shell on this PC", tp or
+                                 "not found: perfetto traces are kept but not analysed (set TRACE_PROCESSOR)"))
     home = P.parse_resolve_activity_brief(adb.shell(
         "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"))
     check("HOME activity resolves", bool(home), home or "")
@@ -223,6 +235,8 @@ def main(argv=None):
         p.add_argument("--serial", help="adb serial (default: the profile's, then ANDROID_SERIAL)")
         p.add_argument("--out", help="results directory (default results/<label>-<time>)")
         p.add_argument("-v", "--verbose", action="store_true", help="print every adb command")
+        p.add_argument("--quick", action="store_true", help="3 runs per measurement instead of the profile's (5+): "
+                       "a first look, not a release verdict")
         return p
 
     dev(sub.add_parser("doctor")).set_defaults(fn=cmd_doctor)

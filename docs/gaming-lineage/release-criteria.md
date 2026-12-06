@@ -14,10 +14,14 @@ on a Thor yet**: it was written and tested on a PC against outputs synthesized f
 print them (see "What was checked"). Every target below is a **proposal**; the owner sets the final numbers in
 `tools/gaming-lineage/bench/configs/targets.ini`.
 
+**To run it:** [`tools/gaming-lineage/bench/QUICKSTART.md`](../../tools/gaming-lineage/bench/QUICKSTART.md), the
+command sequence for stock, then ours, on one screen.
+
 ## Proposed targets
 
 Two kinds: a **limit** fails the release; a **goal** is what we aim for and is reported as met or not met.
-"Median" is over the runs (3 boots for RAM, 10 runs for timings, 5 for frame pacing). 1 MB = 1024 kB.
+"Median" is over the runs (5 boots for RAM, 10 runs for timings, 5 for frame pacing; see "Runs and
+statistics"). 1 MB = 1024 kB.
 
 ### RAM
 
@@ -48,12 +52,17 @@ HAL PSS (not more than stock + 5 %: we keep every HAL), cached-process PSS, Lost
 | Warm game launch (game process alive), same (`timing.launch_warm.am_total_ms`) | median ≥ 15 % faster |
 | Launch to the emulator's first frame (`timing.launch_*.first_surface_frame_ms`) | not slower |
 | A press in the launcher to the game's first frame (`timing.tap_to_game.frame_ms`) | median ≥ 15 % faster |
-| Home key to the launcher's first new frame (`timing.home.frame_ms`) | ≤ 150 ms and not slower than stock |
-| Home key to the end of the launcher's transition (`timing.home.settled_ms`) | ≤ 450 ms |
+| Home key to the launcher's first new frame (`timing.home.frame_ms`) | p90 ≤ 80 ms (estimate) and median not slower than stock |
+| Home key to the end of the launcher's transition (`timing.home.settled_ms`) | ≤ 350 ms (estimate) |
 | Home to the game drawing again (`timing.resume.frame_ms`) | ≤ 250 ms and not slower |
 | Switch to another running app by intent (`timing.switch_intent.am_total_ms`) | median ≥ 15 % faster |
 | Switch through the Thor menu, from the select press (`timing.switch_menu.frame_ms`) | not slower |
 | Thor menu's first frame after its button (`timing.menu_open.frame_ms`) | ≤ 120 ms and not slower |
+
+The two Home thresholds come from the code-path estimate in `docs/gaming-lineage/home-boot.md` ("Home-return
+latency": about 30-70 ms from the key to the launcher's first frame on a warm return, plus a 250 ms slide-in at our
+50 % transition scale). They are **estimates, not measurements**: confirm them against stock's first run before
+they gate a release. The harness's t0 is the key-down event (the press and release are injected together).
 
 ### Frame pacing
 
@@ -75,8 +84,25 @@ is not settled on both sides (pending, skipped, error) keeps the verdict at INCO
 
 **PASS** when every limit holds and there is no feature regression; **FAIL** when a limit fails or a feature
 regresses; **INCOMPLETE** when a limit has no data on a side or a parity row is open. The report also lists goals
-not met, and limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05:
-with 3 runs per side no difference can reach that, so RAM differences close to a limit want `ram_runs = 5`).
+not met, limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05),
+and metrics with too few runs to detect any difference.
+
+### Runs and statistics
+
+Every measurement with a target runs **at least 5 times per side** by default (`ram_runs = 5`, `timing_runs = 10`,
+`frame_runs = 5` in `configs/common.ini`). The reason: an exact two-sided Mann-Whitney test of n against m runs
+cannot give a p below 2 / C(n+m, n). With 3 against 3 that floor is 0.100, so no difference, however large, can
+count as real at 0.05; with 5 against 5 it is 0.008; with 10 against 10, 0.00001.
+
+The report states, for every metric, the **smallest difference these runs could detect** (column *detectable*):
+(t(0.975, df) + t(0.80, df)) × √(s₁²/n₁ + s₂²/n₂), df = n₁ + n₂ − 2, from each side's own standard deviation
+(two-sided 0.05 with 80 % power; the rank test needs slightly more, so read it as a lower bound). Example: launch
+times of 1000 ± 8 ms over 5 runs per side can show a change of about 16 ms (2 %), so a 15 % target is well inside
+what the runs settle; a RAM figure that varies by ±40 MB between boots can show about 80 MB at 5 boots, so a
+350 MB target is settled, a 50 MB one is not. When *detectable* is "-", the counts cannot reach 0.05 at all.
+
+`--quick` on any measuring command runs 3 of everything instead: a first look (about 40 % of the time for RAM),
+never a release verdict; `meta.json` records it and the report says so at the top.
 
 ## The protocol
 
@@ -92,7 +118,7 @@ Google Play, and has its own RAM targets.
 screens on (`svc power stayon true`), Wi-Fi and Bluetooth on; Home; 5 minutes on Home; `am kill-all`
 (drops cached background apps so neither side is judged by its app cache), 30 s; then `/proc/meminfo` and
 `dumpsys meminfo`. Then the game (cold start), 10 minutes, the same two dumps, and whether the game's process
-survived (same pid, no lmkd or ActivityManager kill line naming it in logcat). 3 runs, median.
+survived (same pid, no lmkd or ActivityManager kill line naming it in logcat). 5 runs, median.
 
 **Timings** (`bench timing`), 10 runs each:
 
@@ -120,11 +146,12 @@ action; both panels' frames are measured in each), and the menu opening over a r
   button, and `getevent -t`, running during the action, prints the event's kernel timestamp in
   `CLOCK_MONOTONIC` (toolbox's getevent sets `EVIOCSCLOCKID` to it). A `manual:` step lets a person press the real
   button instead; getevent times that too.
-- **The end is a present time.** `dumpsys SurfaceFlinger --latency <layer>` gives each frame's actual present
-  time in `CLOCK_MONOTONIC`, the same clock. The harness polls it every 0.3 s during the scenario (a layer keeps
-  only its last 127 frames, about 1 s at 120 Hz) and merges the polls. "First frame" is the first present after
-  t0 on a layer of the target app that presented nothing in the 300 ms before t0 (so a window already on screen,
-  such as the bottom panel's launcher, doesn't count); for Home, the top panel's HOME activity's layer only.
+- **The end is a present time**, in `CLOCK_MONOTONIC`, the same clock, from one of two sources (see "Frame
+  sources"): on stock's Android 13, `dumpsys SurfaceFlinger --latency <layer>`, polled every 0.3 s during the
+  scenario (a layer keeps only its last 127 frames, about 1 s at 120 Hz) and merged; on ours, a perfetto
+  frame-timeline trace around the action. "First frame" is the first present after t0 on a layer of the target
+  app that presented nothing in the 300 ms before t0 (so a window already on screen, such as the bottom panel's
+  launcher, doesn't count); for Home, the top panel's HOME activity's layer only.
 - **When there is no input event** (an `am` or `input keyevent` step), t0 is the device's wall clock right before
   the step, mapped to `CLOCK_MONOTONIC` with the offset read from `dumpsys alarm` (`nowRTC`, `nowELAPSED`) and a
   dump header (`Uptime`, `Realtime`): ±2 ms, but it includes the start-up of the `am`/`input` tool (an
@@ -137,7 +164,33 @@ action; both panels' frames are measured in each), and the menu opening over a r
   panel by its activity's class name (`.HomeActivity` top, `.BottomActivity` bottom for BananaLauncher, whatever
   `SECONDARY_HOME` resolves to elsewhere) and judged against that panel's period. With `perfetto = yes` the
   harness also records SurfaceFlinger's frame timeline (`configs/perfetto-frametimeline.pbtxt`) and, when
-  `trace_processor_shell` is on the PC, adds `frames.*.ft.*` from its jank and present types.
+  `trace_processor_shell` is on the PC, adds `frames.*.ft.*` from its jank and present types (on Android 14+
+  this comes from the trace every timed action records anyway).
+
+### Frame sources
+
+`dumpsys SurfaceFlinger --latency <layer>` is not the same thing on the two firmwares (read in
+`frameworks/native` at AOSP `android-13.0.0_r1` and at LineageOS `lineage-24.0`):
+
+- **Android 13 (stock):** each layer has its own `FrameTracker`; `--latency` prints its 127 most recent frames
+  (desired, actual present, ready), zeros where unused and INT64_MAX while a fence is pending. Polling it works.
+- **lineage-24.0 (ours):** `--latency` still exists, but `Layer::getFrameStats` now asks
+  `FrameTimeline::generateFrameStats`, which walks the frame timeline's display frames **oldest first** (64 kept
+  by default, about half a second at 120 Hz) and stops after as many display frames as the layer has latched
+  buffers since `--latency-clear`, printing only that layer's presented frames among them. A window that has
+  just appeared has latched few buffers, so the walk ends inside older display frames that don't contain it: its
+  first frames can be missing. Not usable for "first frame".
+
+So `[protocol] frame_source = auto` (the default) uses `--latency` on SDK 33 and below, and on SDK 34 and up
+records a perfetto trace around each timed action (`configs/perfetto-frames.pbtxt`: SurfaceFlinger's frame
+timeline only, so the tracing itself costs little; `primary_trace_clock` set to MONOTONIC, because SurfaceFlinger
+stamps these packets in BOOTTIME and trace_processor converts them with the trace's clock snapshots). Each app
+frame's actual-timeline slice ends at its present, so ts + dur is the present time; dropped frames are left out.
+This needs `trace_processor_shell` on the PC (`bench doctor` checks; put it on PATH or set `TRACE_PROCESSOR`):
+without it the frame timings are recorded empty with the reason. With no new layer to wait for (the launcher
+coming back), each trace runs `frame_window_s` (4 s) past the action. `frame_source = latency` or `perfetto`
+forces one. SDK 34 to 36 were not checked; auto treats them like 17. hwui's `framestats` (used for frame pacing)
+is unaffected: it is the app's own record, the same on both (columns differ, and are read from the header).
 
 ## Running it
 
@@ -148,7 +201,7 @@ B=tools/gaming-lineage/bench/bench
 $B test                                          # the host tests (no device)
 $B discover --profile tools/gaming-lineage/bench/configs/stock.ini   # HOME, SECONDARY_HOME, input devices, displays
 $B doctor   --profile tools/gaming-lineage/bench/configs/stock.ini   # what works on this firmware
-$B all      --profile tools/gaming-lineage/bench/configs/stock.ini   # ram, timing, frames, parity (hours: RAM is 3 x ~17 min)
+$B all      --profile tools/gaming-lineage/bench/configs/stock.ini   # ram, timing, frames, parity (hours: RAM is 5 x ~17 min; --quick: 3 runs)
 # flash ours, set it up the same way, then:
 $B all      --profile tools/gaming-lineage/bench/configs/ours.ini
 $B boot     --profile ...                        # optional, each firmware
@@ -208,16 +261,19 @@ row for every control of AYN's menu and settings that is missing.
 
 Checked on a PC (no Thor):
 
-- every dump format the parsers read, in the source that prints it at lineage-24.0: `dumpsys meminfo` and the
+- every dump format the parsers read, in the source that prints it, at lineage-24.0 and again at AOSP
+  android-13.0.0_r1 (stock's base; AYN's changes to it are not public): `dumpsys meminfo` and the
   `Uptime/Realtime` header (`ActivityManagerService`), `am start -W` (`ActivityManagerShellCommand`), the
   Displayed line (`ActivityMetricsLogger`), `dumpsys alarm`'s `nowRTC/nowELAPSED` (`AlarmManagerService`),
   framestats and the gfxinfo summary (`libs/hwui` `FrameInfo`, `JankTracker`, `ProfileData`; columns are read
   from the header line because Android 13 has fewer), SurfaceFlinger's `--latency`, `--latency-clear` and
-  `--list` (`SurfaceFlinger.cpp`, `FrameTracker.cpp`, `RequestedLayerState::getDebugString`), getevent's clock
-  (`toolbox/getevent.c`). The Android 13 variants the parsers also accept (no "for user" in Displayed, no RSS
-  sections, fewer framestats columns, a bare layer name per `--list` line) are from memory of that release, not
-  read in its source: the first stock run's `raw/` dumps settle them;
-- 66 host tests (`bench test`): the parsers against fixtures in those formats (`tests/gen_fixtures.py` makes
+  `--list` (`SurfaceFlinger.cpp`, `FrameTracker.cpp`, `FrameTimeline.cpp`, `RequestedLayerState::getDebugString`),
+  getevent's clock (`toolbox/getevent.c`). Differences between the two, all handled: no "for user" in Displayed
+  on 13; framestats 23 columns on 13 (FrameInterval before FrameStartTime) and 25 on 17; the same meminfo
+  summary apart from lines not parsed (13: ION; 17: Global Mapped Bitmaps, Kernel CMA); `--list` a bare
+  `name#seq` per line on 13; `--latency` as in "Frame sources". The comparison caught one fixture error (the
+  13 framestats column order, which had been written from memory);
+- 73 host tests (`bench test`): the parsers against fixtures in those formats (`tests/gen_fixtures.py` makes
   them; they are synthesized, not recorded), the statistics, the action compiler (generated device scripts pass
   `dash -n`), the parity runner, targets and report, the protocol steps against a scripted device (`FakeAdb`),
   and the command line end to end through the sh entry point with `tests/fake-adb`;
@@ -230,9 +286,10 @@ Not checked (needs a Thor, on both firmwares):
 - that AYN's menu reacts to an injected `KEY_F24` (or which key it listens to);
 - the layer names each launcher, emulator and menu gets, and so the first-frame matching; the 300 ms "newly shown"
   rule for launchers that animate while hidden;
-- that `--latency <name>` still returns records on lineage-24.0's new SurfaceFlinger front end
-  (`traverseLegacyLayers`); if it doesn't, the SurfaceFlinger half of the timings is empty and only the perfetto
-  frame timeline remains;
-- perfetto `--background` printing its pid, the config accepted on both firmwares, and the SQL against a real
-  trace (no `trace_processor_shell` here);
-- the targets themselves: the RAM ones come from an estimate, the timing ones from judgement.
+- the perfetto path on a device: `--background` printing its pid, both configs accepted, `primary_trace_clock`
+  honoured, the SQL against a real trace, and the actual-timeline slice ending at the present (perfetto's
+  documentation says so; no `trace_processor_shell` or trace here). The first run of ours should compare one
+  timed action's trace with `--latency` on a window that has been on screen for a while;
+- what AYN changed in stock's SurfaceFlinger, hwui and ActivityManager (stock was checked against AOSP 13);
+- the targets themselves: the RAM ones and the Home ones come from estimates, the other timing ones from
+  judgement.

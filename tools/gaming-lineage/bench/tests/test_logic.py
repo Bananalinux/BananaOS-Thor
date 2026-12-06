@@ -17,6 +17,7 @@ from benchlib import parity as PY  # noqa: E402
 from benchlib import report  # noqa: E402
 from benchlib.adb import FakeAdb  # noqa: E402
 from benchlib.config import Profile, Target, load_targets, ram_variant_gb  # noqa: E402
+from benchlib import stats as S  # noqa: E402
 from benchlib.stats import describe, mann_whitney, percentile  # noqa: E402
 
 
@@ -48,6 +49,13 @@ class Stats(unittest.TestCase):
         # 3 vs 3 can never reach p < 0.05 (2/20 = 0.1): the report then says "add runs"
         _, p = mann_whitney([1, 2, 3], [4, 5, 6])
         self.assertAlmostEqual(p, 0.1)
+
+    def test_min_p_and_detectable(self):
+        self.assertAlmostEqual(S.mw_min_p(3, 3), 0.1)
+        self.assertAlmostEqual(S.mw_min_p(5, 5), 2 / 252.0)
+        self.assertIsNone(S.min_detectable([1, 2, 3], [1, 2, 3]))  # 3 vs 3 can never reach 0.05
+        # sd 1.58 each side, n 5: (2.306 + 0.889) * sqrt(2.5/5 * 2) = 3.195
+        self.assertAlmostEqual(S.min_detectable([1, 2, 3, 4, 5], [2, 3, 4, 5, 6]), 3.195, places=3)
 
     def test_mann_whitney_large_uses_normal(self):
         _, p = mann_whitney(list(range(30)), list(range(100, 130)))
@@ -221,7 +229,7 @@ class Profiles(unittest.TestCase):
             p = Profile(os.path.join(BENCH, "configs", name + ".ini"))
             self.assertEqual(p.label, name)
             self.assertEqual(p.get("game", "package"), "org.ppsspp.ppsspp")  # from common.ini
-            self.assertEqual(p.getint("protocol", "ram_runs"), 3)
+            self.assertEqual(p.getint("protocol", "ram_runs"), 5)
             A.parse_action(p.get("actions", "menu_open"))
             A.parse_action(p.get("actions", "scroll"))
         self.assertEqual(Profile(os.path.join(BENCH, "configs", "ours.ini")).get("device", "edition"), "lite")
@@ -285,6 +293,20 @@ class Report(unittest.TestCase):
         self.assertEqual(v["verdict"], "INCOMPLETE")  # no parity results
         self.assertEqual(v["noisy"], ["timing.launch_cold.am_total_ms"])  # 3 vs 3 can't reach p < 0.05
         self.assertIn("-20.0%", md)
+        self.assertEqual(v["too_few_runs"], ["timing.launch_cold.am_total_ms"])
+        self.assertIn("Too few runs to detect any difference", md)
+
+    def test_detectable_with_five_runs(self):
+        targets = [Target("timing.launch_cold.am_total_ms", "reduce_pct", 15)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        write_run(s, {"timing.launch_cold.am_total_ms": [1000, 1010, 990, 1005, 995]}, {"quick": False})
+        write_run(o, {"timing.launch_cold.am_total_ms": [800, 810, 790, 805, 795]}, {"quick": True})
+        md, v = report.build([s], [o], targets)
+        self.assertEqual(v["noisy"], [])  # 5 vs 5, fully separated: p = 0.008
+        self.assertEqual(v["too_few_runs"], [])
+        # sd 7.9 each side: (2.306 + 0.889) * sqrt(2 * 62.5 / 5) = 15.975 -> "16.0 (2%)"
+        self.assertIn("| 16.0 (2%) |", md)
+        self.assertIn("Quick mode (3 runs) on ours", md)
 
     def test_missing_metric_is_incomplete(self):
         targets = [Target("frames.*.janky_pct", "not_worse", 0)]

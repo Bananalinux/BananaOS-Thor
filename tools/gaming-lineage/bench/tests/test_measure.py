@@ -160,6 +160,78 @@ class Timed(Base):
         self.assertEqual(r["info"]["t0_source"], "wall")
 
 
+class PerfettoSource(Base):
+    """Android 14+ (ours): present times from a frame-timeline trace, not from --latency."""
+
+    def test_first_frame_from_frametimeline(self):
+        class PullingAdb(FakeAdb):
+            def pull(self, remote, local):
+                FakeAdb.pull(self, remote, local)
+                with open(local, "w") as f:
+                    f.write("trace")
+                return ""
+
+        tp = os.path.join(self.d, "fake-tp")
+        with open(tp, "w") as f:
+            f.write("#!/bin/sh\ncat '%s'\n" % os.path.join(HERE, "fixtures", "tp_frametimeline.csv"))
+        os.chmod(tp, 0o755)
+        a = PullingAdb(props={"ro.build.version.sdk": "37"})
+        a.rules = base_device().rules
+        a.add(r"^getevent -t$", "")
+        t0 = 1000000000000
+        a.add(r"BENCH_MARK", "BENCH_MARK %d 0\n" % mono_to_wall_ns(t0))
+        a.add(r"SurfaceFlinger --list", fx("sf_list_a17.txt"))
+        p = Profile(text=PROFILE)
+        p.set("protocol", "frame_window_s", 0.05)
+        real_sleep, old_env = measure.time.sleep, os.environ.get("TRACE_PROCESSOR")
+        measure.time.sleep = lambda x: real_sleep(min(x, 0.005))
+        os.environ["TRACE_PROCESSOR"] = tp
+        try:
+            s = measure.Session(a, p, self.d, log=lambda x: None)
+            self.assertEqual(s.frame_source(), "perfetto")
+            s.action_to_frame("timing.resume", 1, "keyevent:KEYCODE_HOME", "org.ppsspp.ppsspp")
+            s.close()
+        finally:
+            measure.time.sleep = real_sleep
+            if old_env is None:
+                del os.environ["TRACE_PROCESSOR"]
+            else:
+                os.environ["TRACE_PROCESSOR"] = old_env
+        m = self.metrics()
+        r = m["timing.resume.frame_ms"][0]
+        self.assertAlmostEqual(r["value"], 180.0)  # 160 ms start + 20 ms to present
+        self.assertEqual(r["info"]["frame_source"], "perfetto")
+        self.assertEqual(r["info"]["layer"],
+                         "SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302")
+        # the last of 8 frames (the dropped 7th is left out) presents at 160 + 7 * 8.33 + 20 ms
+        self.assertAlmostEqual(m["timing.resume.settled_ms"][0]["value"], 238.333331, places=3)
+        self.assertFalse([c for c in a.calls if "--latency" in c])
+        self.assertTrue([c for c in a.calls if "perfetto --txt" in c])
+
+    def test_without_trace_processor_says_why(self):
+        a = FakeAdb(props={"ro.build.version.sdk": "37"})
+        a.rules = base_device().rules
+        a.add(r"BENCH_MARK", "BENCH_MARK %d 0\n" % mono_to_wall_ns(1000000000000))
+        p = Profile(text=PROFILE)
+        p.set("protocol", "frame_window_s", 0.05)
+        real_sleep, old_env, old_path = measure.time.sleep, os.environ.get("TRACE_PROCESSOR"), os.environ["PATH"]
+        measure.time.sleep = lambda x: real_sleep(min(x, 0.005))
+        os.environ.pop("TRACE_PROCESSOR", None)
+        os.environ["PATH"] = self.d
+        try:
+            s = measure.Session(a, p, self.d, log=lambda x: None)
+            s.action_to_frame("timing.home", 1, "keyevent:KEYCODE_HOME", HOME)
+            s.close()
+        finally:
+            measure.time.sleep = real_sleep
+            os.environ["PATH"] = old_path
+            if old_env is not None:
+                os.environ["TRACE_PROCESSOR"] = old_env
+        r = self.metrics()["timing.home.frame_ms"][0]
+        self.assertIsNone(r["value"])
+        self.assertIn("trace_processor_shell", r["info"]["why"])
+
+
 class Frames(Base):
     def test_both_panels_measured_separately(self):
         a = base_device()
@@ -235,7 +307,8 @@ class FullProtocol(Base):
         self.assertEqual(m["timing.launch_cold.am_total_ms"][0]["value"], 812)
         self.assertIn("am kill-all", a.calls)
         self.assertIn("reboot", a.calls)
-        meta = json.load(open(os.path.join(self.d, "meta.json")))
+        with open(os.path.join(self.d, "meta.json")) as f:
+            meta = json.load(f)
         self.assertEqual(meta["launcher_bottom"], HOME + "/" + HOME + ".BottomActivity")
 
 
@@ -261,6 +334,14 @@ class Helpers(unittest.TestCase):
         self.assertEqual(measure.first_new_present(layers, "a.b", 1000, quiet_ns=950), (1100, "a.b/a.b.Y#2"))
         self.assertIsNone(measure.first_new_present(layers, "a.b", 1000, quiet_ns=950, name_has="X"))
         self.assertEqual(measure.settle_time([(0, t, 0) for t in (10, 20, 30, 500)], 0, quiet_ns=100), 30)
+
+    def test_layers_from_frametimeline(self):
+        rows = measure.parse_tp_csv(fx("tp_frametimeline.csv"))
+        L = measure.layers_from_frametimeline(rows)
+        sv = "SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302"
+        self.assertEqual(sorted(L), sorted(["org.bananaos.launcher/org.bananaos.launcher.HomeActivity#245", sv]))
+        self.assertEqual(len(L[sv]), 7)  # 8 frames, one dropped
+        self.assertEqual(L[sv][0][1], 1000180000000)
 
     def test_frametimeline_rows(self):
         rows = measure.parse_tp_csv('"ts","dur","layer_name","jank_type","present_type"\n'

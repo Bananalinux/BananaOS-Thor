@@ -16,15 +16,23 @@
 | `configs/targets.ini` | proposed targets (RAM ones from `docs/gaming-lineage/ram-budget.md`'s model, as goal/limit pairs with edition and RAM-variant conditions) |
 | `configs/perfetto-frametimeline.pbtxt`, `configs/frametimeline.sql` | frame-timeline trace and its query |
 | `parity.tsv` | seed checklist, 57 rows (parity / addition / info) |
-| `tests/` | 66 tests, fixtures and their generator, `fake-adb`, `make_sample.py` |
+| `tests/` | 73 tests, fixtures and their generator, `fake-adb`, `make_sample.py` |
+| `QUICKSTART.md` | the command sequence for stock, then ours, on one screen |
 | `docs/gaming-lineage/release-criteria.md` | the proposed targets, the protocol, how time is measured, the manual |
 | `android/product/gaming/bench.mk` | intentionally empty: the harness adds nothing to the image |
 
 ## Verified, and how
 
 - The output formats of every dump the parsers read, in lineage-24.0's sources (frameworks/base, frameworks/native,
-  system/core; shallow sparse clones, deleted): see release-criteria.md "What was checked".
-- 66 host tests pass (`bench test`, Python 3.13): parsers on fixtures, statistics, actions, parity, targets, the
+  system/core) and again in AOSP android-13.0.0_r1's (stock's base), from shallow sparse clones that were then
+  deleted: see release-criteria.md "What was checked". The Android 13 check found one fixture error: the
+  framestats column order had been written from memory. It also showed that the Android 13 meminfo, Displayed,
+  `am start -W`, `--list` and `--latency` handling was right.
+- `dumpsys SurfaceFlinger --latency` on lineage-24.0: it still exists, but it is now answered from FrameTimeline,
+  the oldest n of the last 64 display frames, so it can miss a new window's first frames. Timings on Android 14+
+  now come from a perfetto frame-timeline trace around each timed action (`[protocol] frame_source = auto`).
+  Android 13 keeps `--latency`, whose per-layer 127-frame tracker was confirmed in the 13 source.
+- 73 host tests pass (`bench test`, Python 3.13): parsers on fixtures, statistics, actions, parity, targets, the
   report, the protocol against a scripted device (including one full ram + timing + frames run), the command line
   through the sh entry point with a fake adb, and the HTML sample. Generated device scripts and the sh files pass
   `dash -n`.
@@ -34,22 +42,25 @@
 
 ## Not verified
 
-Nothing ran on a Thor. The fixtures are synthesized, not recorded. The Android 13 variants of the formats are
-from memory. It is open whether the shell user may use getevent/sendevent on each firmware, and whether AYN's
-menu reacts to an injected key. Real layer names on both firmwares are unknown. It is also unknown whether
-SurfaceFlinger `--latency <layer>` returns records on lineage-24.0's new front end, and how perfetto
-`--background` and the SQL behave on a real trace. The targets are proposals: the RAM ones come from an
+Nothing ran on a Thor. The fixtures are synthesized, not recorded. Stock was checked against AOSP 13; AYN's own
+changes are unknown. It is open whether the shell user may use getevent/sendevent on each firmware, and whether AYN's
+menu reacts to an injected key. Real layer names on both firmwares are unknown. It is also unknown how perfetto
+`--background`, `primary_trace_clock` and the SQL behave on a real trace. Unverified as well: that the
+actual-timeline slice ends at the present time (perfetto's documentation says it does). The targets are proposals: the RAM ones come from an
 estimate, the timing ones from judgement.
 
 ## Open risks
 
-- If `--latency` per layer is empty on lineage-24.0, the SurfaceFlinger half of the timings goes empty. Ours
-  would then rely on the perfetto frame timeline while stock has SurfaceFlinger data. Check this first, with
-  `bench doctor` and one `timing --only home`.
+- The two firmwares' first-frame times come from different sources: stock from `--latency`, ours from the
+  frame timeline. Both report SurfaceFlinger's present time on CLOCK_MONOTONIC, so they should agree; that is
+  unverified. On the first run of ours, compare one action's trace with `--latency` on a window that has been on
+  screen for a while. Ours' frame timings need `trace_processor_shell` on the PC (`bench doctor` checks).
+- The Home thresholds (p90 ≤ 80 ms, settled ≤ 350 ms) come from agent 8's code-path estimate, not from
+  measurements; confirm them against stock.
 - The parity seed is written without a stock Thor. Every "confirm" row and every missing AYN menu control must be
   settled on the stock Thor before the first release run; agent 5's parity.md should cite the row ids.
-- With 3 RAM runs per side, no difference can reach p < 0.05. The report flags that; raise `ram_runs` to 5 when a
-  figure sits near a limit.
+- Runs now default to 5 or more per side (with 3, no difference can reach p < 0.05). The report prints, per
+  metric, the smallest difference the runs can detect. `--quick` (3 runs) is for a first look only.
 
 ## Needs the owner's PC and Thor
 

@@ -138,11 +138,13 @@ A17_COLS = ["Flags", "FrameTimelineVsyncId", "IntendedVsync", "Vsync", "InputEve
             "IssueDrawCommandsStart", "SwapBuffers", "FrameCompleted", "DequeueBufferDuration",
             "QueueBufferDuration", "GpuCompleted", "SwapBuffersCompleted", "DisplayPresentTime",
             "CommandSubmissionCompleted"]
+# libs/hwui/FrameInfo.cpp FrameInfoNames at android-13.0.0_r1 (23 columns; note FrameInterval before
+# FrameStartTime there, the other way round at lineage-24.0, which also adds WorkloadTarget and AnimationTime)
 A13_COLS = ["Flags", "FrameTimelineVsyncId", "IntendedVsync", "Vsync", "InputEventId", "HandleInputStart",
-            "AnimationStart", "PerformTraversalsStart", "DrawStart", "FrameDeadline", "FrameStartTime",
-            "FrameInterval", "SyncQueued", "SyncStart", "IssueDrawCommandsStart", "SwapBuffers", "FrameCompleted",
+            "AnimationStart", "PerformTraversalsStart", "DrawStart", "FrameDeadline", "FrameInterval",
+            "FrameStartTime", "SyncQueued", "SyncStart", "IssueDrawCommandsStart", "SwapBuffers", "FrameCompleted",
             "DequeueBufferDuration", "QueueBufferDuration", "GpuCompleted", "SwapBuffersCompleted",
-            "DisplayPresentTime"]
+            "DisplayPresentTime", "CommandSubmissionCompleted"]
 
 
 def frames(cols, durations_ms, period_ns, start_ns, flags_first=True):
@@ -221,10 +223,27 @@ def gen_sf():
     for g in gaps:
         t += g * period
         recs.append((t - 2000000, t, t - 4000000))
-    # the tracker prints 127 rows; unused ones are zeros, a pending one is INT64_MAX
+    # Android 13 (frameworks/native android-13.0.0_r1, FrameTracker::dumpStats): the layer's own tracker prints 127
+    # rows, oldest first; unused ones are zeros, a frame whose fences are pending is INT64_MAX
     rows = ["0\t0\t0"] * (126 - len(recs)) + ["%d\t%d\t%d" % r for r in recs] + \
            ["%d\t9223372036854775807\t%d" % (t + period, t)]
     write("sf_latency.txt", "\n".join(lines + rows) + "\n\n")
+    # LineageOS 24.0 (FrameTimeline::generateFrameStats): only the layer's presented surface frames found in the
+    # oldest <frames latched since --latency-clear> of the last 64 display frames; desired, actual, ready
+    write("sf_latency_a17.txt", "\n".join(lines + ["%d\t%d\t%d" % r for r in recs[:12]]) + "\n\n")
+    # trace_processor_shell -q configs/frametimeline.sql: a quoted CSV. The emulator's SurfaceView starts
+    # presenting 180 ms after 1,000,000,000,000 ns; the launcher's window presented before and after.
+    ft = ['"ts","dur","layer_name","jank_type","present_type","on_time_finish","gpu_composition"']
+    lay = "TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302"
+    home = "TX - org.bananaos.launcher/org.bananaos.launcher.HomeActivity#245"
+    for i in range(6):
+        ft.append('%d,%d,"%s","None","On-time Present",1,0' % (999700000000 + i * 8333333, 12000000, home))
+    for i, (j, pt) in enumerate([("None", "On-time Present")] * 5 + [("App Deadline Missed", "Late Present"),
+                                                                       ("None", "Dropped Frame"),
+                                                                       ("None", "On-time Present")]):
+        ts = 1000000000000 + 160000000 + i * 8333333
+        ft.append('%d,%d,"%s","%s","%s",%d,0' % (ts, 20000000 if i else 20000000, lay, j, pt, 0 if j != "None" else 1))
+    write("tp_frametimeline.csv", "\n".join(ft) + "\n")
     write("sf_list_a17.txt", "\n".join([
         "RequestedLayerState{Display 0 name=\"Built-in Screen\"#1}",
         "RequestedLayerState{cocoon.placeholder/cocoon.placeholder.MainActivity#245 parentId=244}",
@@ -234,7 +253,6 @@ def gen_sf():
         "RequestedLayerState{StatusBar#88 parentId=87 layerStack=1}",
     ]) + "\n")
     write("sf_list_a13.txt", "\n".join([
-        "Display 4630946441858561667 HWC layers:",
         "com.android.launcher3/com.android.launcher3.uioverlays.QuickstepLauncher#120",
         "SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302",
         "StatusBar#88",

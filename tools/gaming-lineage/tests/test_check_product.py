@@ -175,7 +175,7 @@ class CheckProductTest(unittest.TestCase):
         order = [l for l in out.splitlines() if "read order" in l][0].split("read order: ", 1)[1].split(" -> ")
         frags = [os.path.basename(p) for p in order if "/gaming/" in p]
         self.assertEqual(frags, sorted(frags))
-        self.assertEqual(len(frags), 10)
+        self.assertEqual(len(frags), 11)
         self.assertLess(order.index("device/ayn/odin2thor/device.mk"),
                         order.index("vendor/banana/android/product/banana.mk"))
         self.assertLess(order.index("vendor/banana/android/product/banana.mk"),

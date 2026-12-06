@@ -349,9 +349,12 @@ default.
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
 | No keyguard | no keyguard window to draw before the screen is enabled |
 
-The animation itself: no name or wordmark (the OS is not named yet), only a warm-yellow bar sweeping along a dim track,
-720x160, 10 frames, a few KB in all (`android/homeboot/bootanimation/make-bootanimation.py` regenerates them; `--logo
-FILE` adds a wordmark above the bar once there is a name).
+The animation itself: the HypnOS mark on black with the wordmark under it; the spiral turns inside the cookie, one
+turn in 2 s. 240x240, 16 frames at 8 fps, 12-colour palette PNGs of about 4 KB each, 64 KB in all (the nameless bar it
+replaced was 720x160, 10 frames, 2.5 KB). The extra 62 KB is one read from /product; a frame has half the pixels of
+the bar's, and decoding stays far below a millisecond a frame. `android/homeboot/bootanimation/make-bootanimation.py
+--hypnos` regenerates the frames from `branding/hypnos/make-logo.py`; without `--hypnos` it still draws the plain bar
+(now violet), and `--logo FILE` puts a picture above it.
 Orientation follows SurfaceFlinger's panel rotation (as LineageOS's landscape-shaped animation does). Whether it also
 shows on the bottom panel depends on `com.android.graphics.bootanimation.flags.multidisplay`, which LineageOS enables
 only when the device sets the Soong variable `bootanimation.multidisplay` (vendor/lineage

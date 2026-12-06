@@ -23,7 +23,7 @@ import java.util.List;
  *     focus move) on a canvas that only counts calls; the bytes this thread allocates must be 0. Run it with -Xint
  *     (no JIT, so no escape analysis hides an allocation).
  *   - "render <dir>": preview PNGs at the bottom panel's 1240x1080, density 2 (320 dpi: odin2thor configs/display),
- *     with Theme17's host fallback colors (the launcher's warm yellow seed) and sample values. Fonts: the
+ *     with Theme17's host fallback colors (the HypnOS violet, as the launcher) and sample values. Fonts: the
  *     font.regular and font.medium properties (Roboto files). These are previews, not device screenshots.
  * The rows are built as Menu.buildRows/bind and loadTasks build them.
  */
@@ -58,7 +58,7 @@ public final class Preview {
     static final String[][] TASKS = {
         { "Dolphin", "Playing · Top screen" }, { "RetroArch", "Top screen" }, { "Cocoon", "Bottom screen" },
         { "Chrome", "" }, { "Files", "" } };
-    static final int[] TASK_COLORS = { 0xFFF0C048, 0xFFAFCFA9, 0xFFD7C5A0, 0xFFFFB4AB, 0xFFCFC5B4 };
+    static final int[] TASK_COLORS = { 0xFFD2BCFD, 0xFFF0B7C5, 0xFFCDC2DB, 0xFFFFB4AB, 0xFFCBC4CF };
 
     @SuppressWarnings("unchecked")
     static List<Row>[] model() {

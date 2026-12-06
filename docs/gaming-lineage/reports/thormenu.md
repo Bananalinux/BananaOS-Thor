@@ -65,7 +65,7 @@ Thor.
   - Both RROs link.
 - Host preview renders of the real `MenuView.onDraw` (`tests/build.sh` with `PREVIEW_OUT`):
   - 1240x1080, density 2 (320 dpi, from odin2thor's display config).
-  - Theme17's host fallback colors (the launcher's warm yellow seed); Roboto from Debian's fonts-roboto-unhinted
+  - Theme17's host fallback colors (then the launcher's warm yellow seed; since the HypnOS violet); Roboto from Debian's fonts-roboto-unhinted
     (host only); sample values.
   - They are **not device screenshots**. The PNGs are outside the repo (scratchpad `shots/thormenu17-*.png`; the
     older `thormenu-*.png` show the first style).

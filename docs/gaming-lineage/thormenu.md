@@ -116,7 +116,7 @@ small pure-Java class with the same values as the launcher's `android/launcher/s
   tertiary with their containers and on-colors, surface, surface_dim, the five surface containers, on_surface,
   on_surface_variant, outline, outline_variant, error, scrim), so the menu follows the wallpaper or theme colors.
   Always dark. Read by `Palette.java` when the menu opens and on a configuration change (a theme change is one),
-  never per frame. Host fallback: the launcher's warm yellow seed (primary `F0C048`).
+  never per frame. Host fallback: the HypnOS violet, as the launcher (primary `D2BCFD`; `branding/hypnos/make-palette.py`).
 - **Shape**: corners 4/8/12/16/20/28/32 dp; the rows' container 28; full-pill buttons and chips; rows are 16 dp
   tonal cards (surfaceContainerHigh) that morph to 28 when focused; tabs are a segmented button whose selection
   slides; Material 3 sliders (16 dp track, rounded active part, 4 dp handle, stop dot) and switches.

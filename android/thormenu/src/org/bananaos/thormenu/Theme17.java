@@ -27,16 +27,16 @@ public final class Theme17 {
     };
 
     /**
-     * The host fallback, from a warm yellow seed (the launcher's values). surface_dim isn't in the launcher's list:
-     * Material 3's dark surface_dim is the same tone as surface, so it is surface here.
+     * The host fallback: the HypnOS violet (seed #8A58EA, Material 3 SchemeTonalSpot dark), the launcher's values
+     * (Tokens.fallback()). branding/hypnos/make-palette.py generates both and --check compares them.
      */
     public static final int[] FALLBACK = {
-        0xFFF0C048, 0xFF3F2E00, 0xFF5B4300, 0xFFFFDF9B,
-        0xFFD7C5A0, 0xFF50462F, 0xFFF4E1BB,
-        0xFFAFCFA9, 0xFF314D2F, 0xFFCBEBC4,
-        0xFF16130B, 0xFF16130B, 0xFF110E07, 0xFF1F1B13,
-        0xFF231F17, 0xFF2E2921, 0xFF39342B,
-        0xFFEAE1D4, 0xFFCFC5B4, 0xFF989080, 0xFF4D4639, 0xFFFFB4AB, 0xFF000000,
+        0xFFD2BCFD, 0xFF38265C, 0xFF4F3D74, 0xFFEADDFF,
+        0xFFCDC2DB, 0xFF4B4358, 0xFFE9DEF8,
+        0xFFF0B7C5, 0xFF643B46, 0xFFFFD9E1,
+        0xFF151218, 0xFF151218, 0xFF0F0D13, 0xFF1D1B20,
+        0xFF211F24, 0xFF2B292F, 0xFF36343A,
+        0xFFE7E0E8, 0xFFCBC4CF, 0xFF948F99, 0xFF49454E, 0xFFFFB4AB, 0xFF000000,
     };
 
     // ---- shape (dp) -------------------------------------------------------------------------------------------------

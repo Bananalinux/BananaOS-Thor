@@ -17,6 +17,7 @@ fragment per area from this directory, always in this order:
 | 6 | `perf.mk` | Performance profiles (Max / Normal / Power save) and their backends, memory tuning |
 | 7 | `gamemode.mk` | What changes while a game runs; emulator and RetroArch defaults, storage access for ROMs |
 | 8 | `bench.mk` | On-device measurement tools for the stock-versus-ours release criteria |
+| 9 | `branding.mk` | The HypnOS brand: the default wallpaper, which also makes the system colours violet |
 
 Each file's header names its area. The area that owns a fragment is the only one that edits it.
 

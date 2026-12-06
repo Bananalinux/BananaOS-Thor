@@ -27,7 +27,7 @@ import java.util.Random;
  * or logos).
  *   render <dir> [<media>]
  *                  preview PNGs at the panels' sizes (top 1920x1080, bottom 1240x1080), density 2 (320 dpi), in the
- *                  host fallback palette (warm yellow) and one made-up "system palette" (a blue seed) read through
+ *                  host fallback palette (HypnOS violet) and one made-up "system palette" (a blue seed) read through
  *                  Tokens.from as on a device. Fonts: the font.regular and font.medium properties (Roboto files).
  *                  These are previews, not device screenshots: Android's text and antialiasing differ.
  *                  With <media> (a folder <System>/<Title>.png of box art, <Title>.snap.png screenshots) the games
@@ -390,11 +390,11 @@ public final class Preview {
 
     static void render(String dir) throws Exception {
         new File(dir).mkdirs();
-        Tokens yellow = tokens(null), blue = tokens(BLUE);
+        Tokens violet = tokens(null), blue = tokens(BLUE);
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN;
 
         // the top screen as it comes up: the last game played is focused and fills the hero
-        TopView v = top(yellow, true, true);
+        TopView v = top(violet, true, true);
         settle(v);
         save(v, TOP_W, TOP_H, dir, "top");
         // focus on a shelf card (two rows down, a long title: the hero has it whole, the card on two lines)
@@ -418,14 +418,14 @@ public final class Preview {
         key(v, R); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-blue");
         // no covers at all, and no games at all
-        v = top(yellow, false, true);
+        v = top(violet, false, true);
         settle(v); key(v, D); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-no-art");
-        v = top(yellow, true, false);
+        v = top(violet, true, false);
         settle(v);
         save(v, TOP_W, TOP_H, dir, "top-empty");
 
-        BottomView b = bottom(yellow, true, true);
+        BottomView b = bottom(violet, true, true);
         settle(b); key(b, R); settle(b); key(b, D); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps");
         key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
@@ -433,7 +433,7 @@ public final class Preview {
         b = bottom(blue, true, true);
         settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b); key(b, R); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-blue");
-        b = bottom(yellow, true, false);
+        b = bottom(violet, true, false);
         settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-empty");
     }
@@ -469,7 +469,7 @@ public final class Preview {
 
     /** the text and surface pairs the views draw. A translucent layer is flattened onto what is under it first. */
     static void contrast() {
-        String[] names = { "fallback (yellow)", "blue" };
+        String[] names = { "fallback (violet)", "blue" };
         Tokens[] sets = { tokens(null), tokens(BLUE) };
         for (int i = 0; i < sets.length; i++) {
             Tokens t = sets[i];

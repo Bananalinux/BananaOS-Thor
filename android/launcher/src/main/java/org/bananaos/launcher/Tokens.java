@@ -57,16 +57,20 @@ public final class Tokens {
         return t;
     }
 
-    /** a fixed dark scheme (warm yellow seed), for where there is no system palette: host renders only */
+    /**
+     * A fixed dark scheme, for where there is no system palette (the host renders): the HypnOS violet, seed #8A58EA,
+     * Material 3 SchemeTonalSpot dark at standard contrast. branding/hypnos/make-palette.py generates it and
+     * --check compares; the Thor menu's Theme17.FALLBACK holds the same values.
+     */
     public static Tokens fallback() {
         Tokens t = new Tokens();
-        t.primary = 0xFFF0C048; t.onPrimary = 0xFF3F2E00; t.primaryContainer = 0xFF5B4300; t.onPrimaryContainer = 0xFFFFDF9B;
-        t.secondary = 0xFFD7C5A0; t.secondaryContainer = 0xFF50462F; t.onSecondaryContainer = 0xFFF4E1BB;
-        t.tertiary = 0xFFAFCFA9; t.tertiaryContainer = 0xFF314D2F; t.onTertiaryContainer = 0xFFCBEBC4;
-        t.surface = 0xFF16130B; t.surfaceDim = 0xFF16130B; t.surfaceContainerLowest = 0xFF110E07;
-        t.surfaceContainerLow = 0xFF1F1B13; t.surfaceContainer = 0xFF231F17; t.surfaceContainerHigh = 0xFF2E2921;
-        t.surfaceContainerHighest = 0xFF39342B; t.onSurface = 0xFFEAE1D4; t.onSurfaceVariant = 0xFFCFC5B4;
-        t.outline = 0xFF989080; t.outlineVariant = 0xFF4D4639; t.error = 0xFFFFB4AB; t.scrim = 0xFF000000;
+        t.primary = 0xFFD2BCFD; t.onPrimary = 0xFF38265C; t.primaryContainer = 0xFF4F3D74; t.onPrimaryContainer = 0xFFEADDFF;
+        t.secondary = 0xFFCDC2DB; t.secondaryContainer = 0xFF4B4358; t.onSecondaryContainer = 0xFFE9DEF8;
+        t.tertiary = 0xFFF0B7C5; t.tertiaryContainer = 0xFF643B46; t.onTertiaryContainer = 0xFFFFD9E1;
+        t.surface = 0xFF151218; t.surfaceDim = 0xFF151218; t.surfaceContainerLowest = 0xFF0F0D13;
+        t.surfaceContainerLow = 0xFF1D1B20; t.surfaceContainer = 0xFF211F24; t.surfaceContainerHigh = 0xFF2B292F;
+        t.surfaceContainerHighest = 0xFF36343A; t.onSurface = 0xFFE7E0E8; t.onSurfaceVariant = 0xFFCBC4CF;
+        t.outline = 0xFF948F99; t.outlineVariant = 0xFF49454E; t.error = 0xFFFFB4AB; t.scrim = 0xFF000000;
         return t;
     }
 

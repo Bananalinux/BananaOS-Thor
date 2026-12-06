@@ -21,8 +21,9 @@ installs `BananaLauncher`, its privapp xml and `BananaLauncherFrameworksOverlay`
 Both screens are dark by default and take their colors from the system's dynamic palettes
 (`android.R.color.system_*_dark`, API 34 and later: the wallpaper's or the theme's seed). `Tokens.java` maps them to the
 Material 3 roles: primary, on-primary, primary/secondary/tertiary containers, surface and the five surface-container
-levels, on-surface, on-surface-variant, outline. On a PC, or with no palette, a fixed fallback with a banana-yellow
-primary is used.
+levels, on-surface, on-surface-variant, outline. On a PC, or with no palette, a fixed fallback is used: the HypnOS
+violet scheme (`branding/hypnos/make-palette.py`). On the device the default wallpaper gives the same violet
+(`android/product/gaming/branding.mk`).
 
 - Shapes: 28dp containers, full pills for buttons, the dock and the search field, 8dp chips. Cards are 16dp and grow
   to 28dp when focused (the expressive "shape morph").

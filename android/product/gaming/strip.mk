@@ -18,6 +18,8 @@
 #                                 parity with the stock Thor, which ships with Google Play.
 #   BANANA_STRIP_AGGRESSIVE=true  also remove the telephony stack, print spooler, cameraserver, ... (riskier).
 #   BANANA_STRIP_EXTRAS=true      also remove calculator, clock, gallery, image editor (storage only, no RAM).
+#   BANANA_STRIP_VENDOR=true      after boot, stop QTI vendor daemons that are idle weight on the Thor (only the
+#                                 ones found safe: docs/gaming-lineage/vendor-services.md). Off by default.
 #   BANANA_OTA_URI=https://...    keep LineageOS's Updater and point it at BananaOS's OTA feed
 #                                 ({device}, {type}, {incr} are substituted by Updater). Unset: Updater removed.
 #   For the full edition also set WITH_GMS=true in the environment: LineageOS's BoardConfigReservedSize.mk then
@@ -72,6 +74,12 @@ endif
 ifeq ($(BANANA_STRIP_AGGRESSIVE),true)
 PRODUCT_PACKAGES += \
     BananaStripAggressive
+endif
+
+# Vendor daemons (strip/vendor/init.banana.strip-vendor.rc, installed to /product/etc/init).
+ifeq ($(BANANA_STRIP_VENDOR),true)
+PRODUCT_PACKAGES += \
+    init.banana.strip-vendor.rc
 endif
 
 # --- Lite edition ----------------------------------------------------------------------------------------------------

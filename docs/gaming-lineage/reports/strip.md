@@ -71,3 +71,24 @@ A full build (confirms the override pattern, the RRO and the MindTheGapps integr
 it lands set up in Cocoon. `dumpsys meminfo` at idle on stock vs lite vs lite+aggressive vs full, to replace the
 estimates. And the ASK-OWNER list in strip.md: first-run wizard, OTA feed, extras, EQ/printing/accent colours,
 Seedvault, which Google apps to keep.
+
+## Follow-up (second round)
+
+* `docs/gaming-lineage/vendor-services.md`: every vendor init service in TheMuppets' qcs8550-common and odin2thor blobs
+  and the device tree's init scripts, checked against the blob list: what starts on every boot, what it does, and
+  KEEP/STOP. Result: almost no modem baggage actually runs. The modem services are either `disabled` or not shipped.
+* `android/product/strip/vendor/`: opt-in `BANANA_STRIP_VENDOR=true` installs `/product/etc/init/
+  init.banana.strip-vendor.rc`, which stops `vendor.diag-router` at `sys.boot_completed`. Why a /product script
+  may do this is cited from system/core init (no subcontext for /product, `stop` is never subcontexted) and
+  system/sepolicy (`allow init domain:process sigkill`). Expected gain: a few MB at most.
+* `BananaProvisionOverlay` was compiled and linked with aapt2 (agent 6's overlay-compile.sh). Its two names were
+  checked against a stand-in SettingsProvider APK built from lineage-24.0's res/values. A deliberate misspelling
+  is caught.
+* The Android.bp files were parsed with agent 10's bpcheck (Blueprint's parser): they parse and are formatted the way
+  bpfmt would print them. Both makefiles pass mk.py's continuation check. The `strip.mk` switch matrix was re-run
+  with `BANANA_STRIP_VENDOR`.
+* `docs/THOR-LINEAGE.md`: the strip section, build switches, first boot and updates, and Memory section are
+  updated. The Thor *does* have zram: the vendor `init.kernel.post_boot.sh` sets half the RAM, capped at 4 GB, at
+  `sys.boot_completed`, with swappiness 100. Links to `docs/gaming-lineage/` are added.
+* Unverified: that the rc file passes host_init_verifier in a real build, and that stopping diag-router has no
+  side effect on a Thor.

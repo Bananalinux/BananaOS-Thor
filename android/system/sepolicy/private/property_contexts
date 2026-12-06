@@ -1,0 +1,3 @@
+# BananaOS's properties (banana_prop.te here)
+ro.banana.         u:object_r:banana_prop:s0 prefix string
+persist.banana.    u:object_r:banana_settings_prop:s0 prefix string

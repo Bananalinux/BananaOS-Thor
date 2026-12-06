@@ -27,9 +27,17 @@ unix_socket_connect(shell, banana_hwd, banana_hwd)
 allow banana_hwd banana_hwd_data_file:dir create_dir_perms;
 allow banana_hwd banana_hwd_data_file:file create_file_perms;
 
-# the Home button: the input devices, watched for new ones
+# the Home button: the input devices, watched for new ones. The remap layer and touch-off grab an evdev
+# (EVIOCGRAB, an ioctl): r_file_perms includes ioctl, and no allowxperm or neverallowxperm in system/sepolicy, LineageOS,
+# QCOM or the device's policy names input_device, so every ioctl command is allowed with the ioctl permission (an
+# allowxperm rule for banana_hwd/input_device/chr_file would narrow that to its list). Spelled out for clarity.
 allow banana_hwd input_device:dir r_dir_perms;
-allow banana_hwd input_device:chr_file r_file_perms;
+allow banana_hwd input_device:chr_file { r_file_perms ioctl };
+
+# the button-remap layer: a virtual pad through /dev/uinput, labelled uhid_device (system/sepolicy
+# private/file_contexts:216). No neverallow names uhid_device (shell, bluetooth and system_server hold the same
+# rule). The node is 0660 uhid:uhid (ueventd.rc), so banana-hwd.rc needs "uhid" in its group line.
+allow banana_hwd uhid_device:chr_file rw_file_perms;
 
 # CPU clusters (scaling_min/max_freq, scaling_governor) and their statistics
 allow banana_hwd sysfs_devices_system_cpu:dir r_dir_perms;

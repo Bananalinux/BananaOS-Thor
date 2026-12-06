@@ -212,6 +212,10 @@ public final class HostTests {
         eq(B, Options.panelKind("local:4630946482288158084"), "the bottom panel by its physical address (display 0 in bottom-only)");
         eq(-1, Options.panelKind("local:1234"), "another display");
         eq(-1, Options.panelKind(null), "no unique id");
+        check(Options.dockOffered(3, true, 0), "dock offered: the state and a TV");
+        check(!Options.dockOffered(3, false, 0), "no TV: no dock");
+        check(Options.dockOffered(3, false, 3), "docked, the TV gone a moment: still shown (to leave)");
+        check(!Options.dockOffered(-1, true, 0), "no DOCKED state in the ROM: no dock");
     }
 
     public static void main(String[] args) {

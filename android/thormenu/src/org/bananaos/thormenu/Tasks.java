@@ -136,9 +136,15 @@ final class Tasks {
      * ActivityTaskManagerService, START_TASKS_FROM_RECENTS), which also restores a task whose process was killed
      * (moveTaskToFront doesn't); moveTaskToFront, then the task's own intent, if that fails.
      */
+    /** dock mode: where apps are brought back to (the TV), or -1 (where each was) */
+    volatile int launchDisplay = -1;
+
     void switchTo(Entry e) {
+        final int to = launchDisplay;
+        ActivityOptions ro = ActivityOptions.makeBasic();
+        if (to >= 0) ro.setLaunchDisplayId(to);
         try {
-            ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ActivityOptions.makeBasic().toBundle());
+            ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ro.toBundle());
             return;
         } catch (Throwable x) {
             Log.w(TAG, "startActivityFromRecents", x);
@@ -149,7 +155,8 @@ final class Tasks {
         if (e.baseIntent == null) return;
         Intent i = new Intent(e.baseIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ActivityOptions o = ActivityOptions.makeBasic();
-        if (e.displayId >= 0) o.setLaunchDisplayId(e.displayId);
+        if (to >= 0) o.setLaunchDisplayId(to);
+        else if (e.displayId >= 0) o.setLaunchDisplayId(e.displayId);
         try { context.startActivity(i, o.toBundle()); } catch (RuntimeException x) { Log.w(TAG, "relaunch", x); }
     }
 

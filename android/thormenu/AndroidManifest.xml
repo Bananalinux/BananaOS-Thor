@@ -66,6 +66,17 @@
             android:directBootAware="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
+        <!-- dock mode's dark top panel (Dock.java) -->
+        <activity
+            android:name=".DockActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:taskAffinity="org.bananaos.thormenu.dock"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
         <!-- the performance mode as a Quick Settings tile (the same backend as the menu's row) -->
         <service
             android:name=".PerfTile"

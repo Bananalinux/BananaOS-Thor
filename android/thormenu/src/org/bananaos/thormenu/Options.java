@@ -151,6 +151,11 @@ public final class Options {
         return any >= 0 ? any : 0;
     }
 
+    /** the Screens row offers Dock while the ROM has the state and a TV is connected, and while docked */
+    public static boolean dockOffered(int dockState, boolean external, int state) {
+        return dockState >= 0 && (external || state == dockState);
+    }
+
     public static int indexOf(Choice[] cs, String value) {
         if (value == null) return -1;
         for (int i = 0; i < cs.length; i++) if (cs[i].value.equals(value)) return i;

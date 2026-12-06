@@ -55,6 +55,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     final Tasks tasks;
     final Foreground foreground;
     final Profiles profiles;
+    final Dock dock;
     final ThorKey key;
     final ThorKey appSwitch;        // the pad's APP_SWITCH (cocoon mode): tap the switcher, hold the last app
 
@@ -83,6 +84,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         tasks = new Tasks(app);
         foreground = new Foreground(tasks, worker);
         profiles = new Profiles(app);
+        dock = new Dock(app, controls, tasks, worker);
         key = new ThorKey(new ThorKey.Scheduler() {
             @Override public void schedule(Runnable r, long ms) { ui.postDelayed(r, ms); }
             @Override public void cancel(Runnable r) { ui.removeCallbacks(r); }
@@ -144,7 +146,14 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         final int next = Options.stateAfterHold(controls.screenState());
         Log.i(TAG, "Thor key held: screen state " + controls.screenState() + " -> " + next);
         if (shown) dismiss(false);
-        worker.post(() -> controls.setScreenState(next));
+        worker.post(() -> applyScreen(next));
+    }
+
+    /** (worker) a screen state from the Screens row or the held key: dock mode in and out through Dock */
+    private boolean applyScreen(int state) {
+        final int d = controls.dockState();
+        if (d >= 0 && state == d) return dock.enter();
+        return dock.leave(state);
     }
 
     // ---- open and close ----------------------------------------------------------------------------------------------
@@ -328,7 +337,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         m.add(Row.slider("top", "Top screen brightness", -1, 0.05f));
         m.add(Row.slider("bottom", "Bottom screen brightness", -1, 0.05f));
         m.add(Row.slider("volume", "Volume", -1, 0.1f));
-        m.get(0).apply = r -> controls.setScreenState(r.index < 3 ? r.index : snap.dock);
+        m.get(0).apply = r -> applyScreen(r.index < 3 ? r.index : snap.dock);
         m.get(1).apply = r -> controls.setBrightness(controls.topDisplay(), r.value);
         m.get(2).apply = r -> controls.setBrightness(controls.bottomDisplay(), r.value);
         m.get(3).apply = r -> { controls.setVolume(r.value); return true; };
@@ -367,7 +376,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         snap = s;
         Row r;
         r = find(TAB_MODE, "screen");
-        r.choices = Options.screenChoices(s.dock >= 0);
+        r.choices = Options.screenChoices(Options.dockOffered(s.dock, s.external, s.screen));
         r.index = Options.screenIndex(s.screen, s.dock);
         r.text();
         r = find(TAB_SETTINGS, "perf");
@@ -489,7 +498,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     @Override public void footer(int i) {
         switch (i) {
             case 0: dismiss(true); break;                                   // Return to game
-            case 1: dismiss(false); worker.post(tasks::home); break;        // Home (Cocoon)
+            case 1: dismiss(false); worker.post(() -> { if (dock.active()) dock.home(); else tasks.home(); }); break;        // Home (Cocoon)
             case 2: screenshot(); break;
             case 3: closeGame(); break;
             default: break;

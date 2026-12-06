@@ -48,7 +48,7 @@ public class HomeActivity extends Activity {
         if (firstAppearance(this)) { view.enterWait(); afterBootAnimation(view::enterPlay); }
         fill();
         Core.listen(libraryChanged);
-        Apps.setListener(() -> { fill(); if (BottomActivity.current != null) BottomActivity.current.appsChanged(); });
+        Apps.setListener(HomeActivity::appsChanged);
         startBottom();
         askFilesAccess();
     }
@@ -153,6 +153,12 @@ public class HomeActivity extends Activity {
                 new Thread(() -> Hwd.request("LEDS SCREEN " + rgb), "hypnos-leds").start();
             }
         };
+    }
+
+    // (static: the process-wide listener must not keep this activity once a new one replaced it)
+    private static void appsChanged() {
+        refresh();
+        if (BottomActivity.current != null) BottomActivity.current.appsChanged();
     }
 
     /** the rows: the games played last, then each system with games; the dock: the pinned apps */

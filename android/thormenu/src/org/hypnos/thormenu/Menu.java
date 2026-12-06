@@ -362,8 +362,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
 
     /**
      * The rows, in the order of how often they are wanted (structure.md, "Thor menu"). Quick: the performance mode
-     * first (it has the focus when the menu opens: one press changes it), then both brightnesses, the volume, the
-     * fan and the screens; six fit without scrolling, the recording is the seventh. Device: grouped under headings.
+     * first (it has the focus when the menu opens: one press changes it), then both brightnesses, the fan, the
+     * volume (the Thor has volume keys, so its row is the least needed) and the screens; six fit without scrolling,
+     * the recording is the seventh. Device: grouped under headings.
      */
     private void buildRows() {
         List<Row> m = rows[TAB_MODE];
@@ -371,8 +372,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             r -> controls.setPerf(r.index, profiles.active()));
         add(m, Row.slider("top", "Top screen brightness", -1, 0.05f), r -> controls.setBrightness(controls.topDisplay(), r.value));
         add(m, Row.slider("bottom", "Bottom screen brightness", -1, 0.05f), r -> controls.setBrightness(controls.bottomDisplay(), r.value));
-        add(m, Row.slider("volume", "Volume", -1, 0.1f), r -> { controls.setVolume(r.value); return true; });
         add(m, help(Row.choice("fan", "Fan", labels(Options.FAN), -1), "Quiet runs warmer; Max is loud"), r -> controls.setFan(r.index));
+        add(m, Row.slider("volume", "Volume", -1, 0.1f), r -> { controls.setVolume(r.value); return true; });
         add(m, help(Row.choice("screen", "Screens", Options.SCREEN_MODE, 0), "Hold the Thor button to turn the bottom screen off or on"),
             r -> applyScreen(r.index < 3 ? r.index : snap.dock));
         m.add(help(Row.action("record", "Screen recording", "Start"), "Video only, saved to Movies/ThorMenu"));

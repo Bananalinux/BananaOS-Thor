@@ -69,8 +69,8 @@ public final class Preview {
         rows[0].add(perf);
         rows[0].add(Row.slider("top", "Top screen brightness", 0.65f, 0.05f));
         rows[0].add(Row.slider("bottom", "Bottom screen brightness", 0.40f, 0.05f));
-        rows[0].add(Row.slider("volume", "Volume", 0.5f, 1f / 15));
         rows[0].add(help(Row.choice("fan", "Fan", labels(Options.FAN), 1), "Quiet runs warmer; Max is loud"));
+        rows[0].add(Row.slider("volume", "Volume", 0.5f, 1f / 15));
         rows[0].add(help(Row.choice("screen", "Screens", Options.screenChoices(false), 0), "Hold the Thor button to turn the bottom screen off or on"));
         rows[0].add(help(Row.action("record", "Screen recording", "Start"), "Video only, saved to Movies/ThorMenu"));
         for (String[] t : TASKS) rows[1].add(help(Row.action("task", t[0], t[1]), "Go to this app, on the screen it is on"));

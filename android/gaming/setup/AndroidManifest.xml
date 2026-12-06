@@ -25,7 +25,7 @@
         android:protectionLevel="signature" />
 
     <application
-        android:label="Banana game setup"
+        android:label="Game setup"
         android:allowBackup="false">
 
         <receiver android:name=".BootReceiver" android:exported="true">

@@ -349,8 +349,9 @@ default.
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
 | No keyguard | no keyguard window to draw before the screen is enabled |
 
-The animation itself: the BANANAOS wordmark (`ui/assets/overrides/logo@1.6x.png`, scaled 3x) with a sweeping bar,
-720x160, 10 frames, 10 KB in all (`android/homeboot/bootanimation/make-bootanimation.py` regenerates them).
+The animation itself: no name or wordmark (the OS is not named yet), only a warm-yellow bar sweeping along a dim track,
+720x160, 10 frames, a few KB in all (`android/homeboot/bootanimation/make-bootanimation.py` regenerates them; `--logo
+FILE` adds a wordmark above the bar once there is a name).
 Orientation follows SurfaceFlinger's panel rotation (as LineageOS's landscape-shaped animation does). Whether it also
 shows on the bottom panel depends on `com.android.graphics.bootanimation.flags.multidisplay`, which LineageOS enables
 only when the device sets the Soong variable `bootanimation.multidisplay` (vendor/lineage

@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 from benchlib import parse as P  # noqa: E402
 from benchlib.adb import Adb  # noqa: E402
 from benchlib.config import Profile, load_targets  # noqa: E402
-from benchlib import measure, parity, report  # noqa: E402
+from benchlib import htmlreport, measure, parity, report  # noqa: E402
 
 
 def _session(args, adb=None):
@@ -189,12 +189,18 @@ def cmd_all(args):
 def cmd_report(args):
     targets = load_targets(args.targets)
     md, verdict = report.build(args.stock, args.ours, targets)
+    if args.html:
+        with open(args.html, "w") as f:
+            f.write(htmlreport.build_html(args.stock, args.ours, md, sample=args.sample))
+        print("html report: %s" % args.html)
     if args.o:
         with open(args.o, "w") as f:
             f.write(md)
         print("report: %s  verdict: %s" % (args.o, verdict["verdict"]))
-    else:
+    elif not args.html:
         sys.stdout.write(md)
+    else:
+        print("verdict: %s" % verdict["verdict"])
     return {"PASS": 0, "INCOMPLETE": 2}.get(verdict["verdict"], 1)
 
 
@@ -240,6 +246,8 @@ def main(argv=None):
     p.add_argument("--ours", nargs="+", required=True)
     p.add_argument("--targets", default=os.path.join(HERE, "configs", "targets.ini"))
     p.add_argument("-o", help="write the Markdown report here")
+    p.add_argument("--html", help="also write a self-contained HTML report with charts here")
+    p.add_argument("--sample", action="store_true", help="mark the HTML as sample data (for fixture-made results)")
     p.set_defaults(fn=cmd_report)
     p = sub.add_parser("check-parity")
     p.add_argument("checklist", nargs="?", default=os.path.join(HERE, "parity.tsv"))

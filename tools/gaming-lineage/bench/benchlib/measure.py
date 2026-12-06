@@ -463,7 +463,7 @@ class Session:
                             launch_state=am.get("launch_state"))
                 fp = first_new_present(res["layers"], b, res["t0"]) if res["t0"] else None
                 self.record("timing.switch_intent.frame_ms", (fp[0] - res["t0"]) / 1e6 if fp else None, "ms", run,
-                            t0_source=res["t0_source"] + " (includes am's start-up)")
+                            t0_source="%s (includes am's start-up)" % res["t0_source"])
             if b and want("switch_menu"):
                 self.start_game()
                 time.sleep(3)
@@ -503,6 +503,10 @@ class Session:
         for screen, rows, layers, period in split_by_screen(windows, res["layers"], screens):
             base = "frames.%s.%s" % (name, screen)
             fm = P.frame_metrics_from_framestats(rows, period)
+            # the frame times themselves, per panel, for the HTML report's distribution charts
+            self.raw("%s-run%d-frametimes-%s.json" % (name, run, screen), json.dumps({
+                "period_ns": period, "ms": [(r["FrameCompleted"] - r["IntendedVsync"]) / 1e6 for r in rows
+                                            if r.get("FrameCompleted", 0) > r.get("IntendedVsync", 0) > 0]}))
             for k in ("p50_ms", "p90_ms", "p99_ms", "janky_pct", "missed_vsyncs", "frames"):
                 self.record("%s.hwui.%s" % (base, k), fm[k], _unit(k), run, period_ns=period)
             # SurfaceFlinger: the screen's layer that presented most during the scenario

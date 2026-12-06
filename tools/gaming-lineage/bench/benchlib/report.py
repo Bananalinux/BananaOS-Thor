@@ -33,6 +33,8 @@ def _fmt(v, unit=""):
         return "-"
     if unit == "kB" or (isinstance(v, (int, float)) and abs(v) >= 10000):
         return "{:,.0f}".format(v)
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
     if isinstance(v, float):
         return "%.1f" % v
     return str(v)
@@ -118,7 +120,7 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
             for t in [t for t in targets if t.matches(m)]:
                 sv, ov = _stat(S.get(m, []), t.stat), _stat(O.get(m, []), t.stat)
                 ok, bound = t.evaluate(sv, ov)
-                txt = "%s%s %g%s" % ("goal: " if t.level == "goal" else "", t.rule, t.value,
+                txt = "%s%s %s%s" % ("goal: " if t.level == "goal" else "", t.rule, _fmt(t.value),
                                      "" if t.stat == "median" else " (%s)" % t.stat)
                 if bound is not None and t.rule not in ("max", "min"):
                     txt += (" (<= %s)" if t.rule in ("reduce_pct", "reduce_by", "not_worse") else " (>= %s)") % \

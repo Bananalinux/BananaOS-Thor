@@ -189,6 +189,56 @@ class Frames(Base):
         self.assertEqual(sum(1 for c in a.calls if c == "dumpsys gfxinfo %s reset" % HOME), 1)  # once per package
 
 
+class FullProtocol(Base):
+    """ram, timing and frames end to end against the scripted device: every scenario runs, nothing raises, the
+    expected metric names come out (values here are the fixtures', not meaningful)."""
+
+    def test_all_scenarios_run(self):
+        real_sleep = measure.time.sleep
+        measure.time.sleep = lambda s: real_sleep(min(s, 0.005))
+        try:
+            a = base_device()
+            a.add(r"cat /proc/meminfo", fx("proc_meminfo_ours.txt"))
+            a.add(r"^dumpsys meminfo$", fx("dumpsys_meminfo_a17.txt"))
+            a.add(r"SurfaceFlinger --list", fx("sf_list_a17.txt"))
+            a.add(r"--latency ", fx("sf_latency.txt"))
+            a.add(r"am start -W", fx("am_start_w_cold.txt"))
+            a.add(r"logcat -d", fx("logcat_epoch.txt"))
+            a.add(r"dumpsys gfxinfo \S+ framestats", fx("gfxinfo_framestats_a17.txt"))
+            a.add(r"^date \+%s%N$", "1765000000000000000\n")
+            a.add(r"pidof", "4321\n")
+            p = Profile(text=PROFILE)
+            for sec, k, v in [("app_b", "package", "com.retroarch.aarch64"), ("app_b", "start", "-n x/.X"),
+                              ("protocol", "timing_runs", 1), ("protocol", "frame_runs", 1),
+                              ("protocol", "ram_runs", 1), ("protocol", "idle_settle_min", 0),
+                              ("protocol", "play_min", 0), ("protocol", "kill_all_settle_s", 0),
+                              ("actions", "menu_open", "key:KEY_F24@gpio"),
+                              ("actions", "menu_switch_to_b", "key:KEY_F24@gpio; !key:BTN_A@pad"),
+                              ("actions", "tap_game", "key:BTN_A@pad"), ("actions", "scroll_bottom", "hat:down@pad")]:
+                p.set(sec, k, v)
+            s = measure.Session(a, p, self.d, log=lambda x: None)
+            s.meta()
+            s.ram()
+            s.timing()
+            s.frames()
+            s.close()
+        finally:
+            measure.time.sleep = real_sleep
+        m = self.metrics()
+        for name in ("ram.idle.dumpsys_used_ram_kb", "ram.play.system_overhead_kb", "ram.play.game_killed",
+                     "timing.launch_cold.am_total_ms", "timing.launch_warm.am_total_ms", "timing.home.frame_ms",
+                     "timing.resume.frame_ms", "timing.switch_intent.am_total_ms", "timing.switch_menu.frame_ms",
+                     "timing.menu_open.frame_ms", "timing.tap_to_game.frame_ms",
+                     "frames.launcher_scroll.top.hwui.janky_pct", "frames.launcher_scroll_bottom.top.hwui.p90_ms",
+                     "frames.menu_open.bottom.hwui.frames"):
+            self.assertIn(name, m)
+        self.assertEqual(m["timing.launch_cold.am_total_ms"][0]["value"], 812)
+        self.assertIn("am kill-all", a.calls)
+        self.assertIn("reboot", a.calls)
+        meta = json.load(open(os.path.join(self.d, "meta.json")))
+        self.assertEqual(meta["launcher_bottom"], HOME + "/" + HOME + ".BottomActivity")
+
+
 class Helpers(unittest.TestCase):
     def test_boot_markers_table(self):
         out = ("        ms  marker\n      4012  boot_progress_start\n      9876  boot_progress_enable_screen\n"

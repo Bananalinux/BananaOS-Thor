@@ -75,6 +75,18 @@ class Cli(unittest.TestCase):
         self.assertIn("ram.idle.dumpsys_used_ram_kb", md)
         self.assertIn("Not measured on one or both sides", md)
 
+    def test_sample_html(self):
+        p = subprocess.run([sys.executable, os.path.join(HERE, "make_sample.py"), self.d], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=300)
+        self.assertEqual(p.returncode, 0, p.stdout.decode())
+        page = read(os.path.join(self.d, "bench-sample.html"))
+        self.assertIn("SAMPLE DATA FROM FIXTURES, NOT MEASUREMENTS", page)
+        self.assertEqual(page.count("<svg"), 6)  # 2 RAM, 1 timings, 3 frame-time distributions
+        self.assertIn("frames on the bottom panel (60 Hz)", page)
+        self.assertIn("<table>", page)
+        md = read(os.path.join(self.d, "bench-sample.md"))
+        self.assertTrue(md.startswith("> SAMPLE DATA FROM FIXTURES"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,8 +14,9 @@
 #               wm_boot_animation_done (wm/EventLogTags.logtags 31007, written when the animation has stopped and
 #               WindowManager enables the screen and input), wm_activity_launch_time (30009)
 #   main log    "ActivityTaskManager: Displayed <component> for user 0: +XmsYms" (ActivityMetricsLogger.logAppDisplayed;
-#               the line's own uptime stamp is when the first frame was drawn), "ThemeHomeDelay" lines
-#               (ActivityManagerService: Home waits for SystemUI's theme, 15 s at most)
+#               the line's own uptime stamp is when the first frame was drawn), "ThemeHomeDelay" lines:
+#               "not delayable" (ActivityManagerService: the wait is off, the normal case here), "ThemeOverlayController
+#               ready" (SystemUI released Home), "not responding" (Home waited the full 15 s: a bug to fix)
 #   bootstat    boot_complete (sys.boot_completed, set by ActivityManagerService.finishBooting), in seconds
 #
 # The logs must be read soon after boot: the ring buffers are small. Exit status 2 when no marker was found.
@@ -66,7 +67,10 @@ awk -v home="$home" '
         next
     }
     FILENAME ~ /main\.log$/ && /ThemeHomeDelay/ {
-        put("ThemeHomeDelay (Home waited for SystemUI theme)", stamp_ms($1)); next
+        if (/not delayable/) put("ThemeHomeDelay off (Home not held)", stamp_ms($1))
+        else if (/not responding/) put("ThemeHomeDelay TIMEOUT (Home held 15 s for SystemUI theme)", stamp_ms($1))
+        else if (/ready with user|notified ThemeOverlayController/) put("ThemeHomeDelay released (SystemUI theme ready)", stamp_ms($1))
+        next
     }
     FILENAME ~ /main\.log$/ && / Displayed / {
         for (i = 1; i <= NF; i++) if ($i == "Displayed") comp = $(i + 1)

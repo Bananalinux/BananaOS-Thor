@@ -41,6 +41,8 @@ static int parse_list(const char *s, int *out, int max, int *n)
 {
     char buf[256], *save = NULL;
     *n = 0;
+    if (strlen(s) >= sizeof buf)   /* (cut short, its last number could still parse, as another one) */
+        return -1;
     snprintf(buf, sizeof buf, "%s", s);
     if (!strcmp(buf, "none"))
         return 0;
@@ -56,6 +58,8 @@ int padmap_cfg_parse(struct padmap_cfg *c, const char *spec)
 {
     char buf[1024], *save = NULL;
     struct padmap_cfg t = *c;
+    if (strlen(spec) >= sizeof buf)
+        return -1;
     snprintf(buf, sizeof buf, "%s", spec);
     for (char *w = strtok_r(buf, " \t", &save); w; w = strtok_r(NULL, " \t", &save)) {
         char *v = strchr(w, '=');
@@ -74,6 +78,8 @@ int padmap_cfg_parse(struct padmap_cfg *c, const char *spec)
         } else if (!strcmp(w, "invert")) {
             char ib[64], *s2 = NULL;
             t.invert_lx = t.invert_ly = t.invert_rx = t.invert_ry = 0;
+            if (strlen(v) >= sizeof ib)   /* (cut short, the axes after the cut would be dropped, not refused) */
+                return -1;
             snprintf(ib, sizeof ib, "%s", v);
             for (char *a = strtok_r(ib, ",", &s2); a; a = strtok_r(NULL, ",", &s2)) {
                 if (!strcmp(a, "lx")) t.invert_lx = 1;
@@ -96,6 +102,8 @@ int padmap_cfg_parse(struct padmap_cfg *c, const char *spec)
         } else if (!strcmp(w, "remap")) {
             char rb[512], *s2 = NULL;
             t.nremap = 0;
+            if (strlen(v) >= sizeof rb)
+                return -1;
             snprintf(rb, sizeof rb, "%s", v);
             if (strcmp(rb, "none"))
                 for (char *p = strtok_r(rb, ",", &s2); p; p = strtok_r(NULL, ",", &s2)) {

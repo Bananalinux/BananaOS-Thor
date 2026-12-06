@@ -78,6 +78,19 @@ int main(void)
     CHECK(padmap_cfg_parse(&c, "abxy=1") == 0 && !padmap_cfg_is_identity(&c), "abxy is not identity");
     CHECK(padmap_cfg_parse(&c, "frob=1") == -1, "unknown word refused");
     CHECK(padmap_cfg_parse(&c, "deadzone=90") == -1, "deadzone out of range refused");
+    /* a value too long to read whole is refused, not read cut short: the axes or keys past the cut would be lost
+     * (invert=...,ry as no ry), or a number cut into another one */
+    {
+        char spec[400];
+        int o = snprintf(spec, sizeof spec, "invert=");
+        for (int i = 0; i < 21; i++)   /* 63 bytes: all a 64-byte buffer kept */
+            o += snprintf(spec + o, sizeof spec - o, "lx,");
+        snprintf(spec + o, sizeof spec - o, "ry");
+        padmap_cfg_defaults(&c);
+        CHECK(padmap_cfg_parse(&c, spec) == -1 && !c.invert_lx, "invert too long refused");
+        snprintf(spec, sizeof spec, "mouse_combo=%0*d", 256, 310);   /* 255 kept: ...031 */
+        CHECK(padmap_cfg_parse(&c, spec) == -1 && c.ncombo == 2, "mouse_combo too long refused");
+    }
 
     /* format, then parse what it wrote: the same configuration */
     padmap_cfg_defaults(&c);

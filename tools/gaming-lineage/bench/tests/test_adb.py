@@ -100,6 +100,9 @@ class Reboot(unittest.TestCase):
         # the device command's own failure (grep found nothing, am's "Error: ...") is output, not an adb error
         self.assertEqual(run_with(1, "").shell("dumpsys meminfo | grep nothing"), "")
         self.assertIn("Error: Activity", run_with(1, "Error: Activity not started\n").shell("am start x/.Y"))
+        with self.assertRaises(AdbError):
+            run_with(1, "error: device offline\n").shell_rc("getprop ro.x")
+        self.assertEqual(run_with(1, "").shell_rc("pm path x"), (1, ""))
         # status 0 never raises, whatever the text
         self.assertIn("error: closed", run_with(0, "error: closed\n").shell("cat /sdcard/log.txt"))
 

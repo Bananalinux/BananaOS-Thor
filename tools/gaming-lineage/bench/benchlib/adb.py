@@ -59,7 +59,11 @@ class Adb:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
             return 124, "timeout"
-        return p.returncode, p.stdout.decode("utf-8", "replace")
+        out = p.stdout.decode("utf-8", "replace")
+        lost = _ADB_LOST.search(out[:500]) if p.returncode != 0 else None
+        if lost:   # adb's error, not the command's status: a parity check must not read it as "fails on ours"
+            raise AdbError("%s (%s)" % (lost.group(0), " ".join(cmd)))
+        return p.returncode, out
 
     def popen_shell(self, command, stdout):
         cmd = self._base() + ["shell", command]

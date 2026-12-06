@@ -29,6 +29,8 @@ if [ "$mode" != "--merge" ]; then
     exit 0
 fi
 cp "$CFG" "$CFG.before-hypnos"
+# a file that doesn't end in a newline: one first, or the first key added would run on from its last line
+[ -z "$(tail -c 1 "$CFG")" ] || echo >>"$CFG"
 added=0
 while IFS= read -r line; do
     case $line in ''|'#'*) continue ;; esac

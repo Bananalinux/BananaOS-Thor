@@ -66,6 +66,15 @@ check '[ $(grep -c "^\[Layout\]" "$A") -eq 1 ]'
 run --merge ppsspp >"$T/out3" 2>&1
 check 'grep -q "(0 key(s) added" "$T/out3"'
 
+# RetroArch --merge on settings whose last line has no newline: that line stays whole, ours go on lines of their own
+RA=$T/sd/Android/data/com.retroarch.aarch64/files/retroarch.cfg
+printf 'video_driver = "gl"\nmenu_driver = "rgui"' >"$RA"
+HYPNOS_RA_DIR=$(dirname "$RA") sh "$EMU/../retroarch/seed-retroarch.sh" --merge >"$T/out5" 2>&1
+check 'grep -qx "menu_driver = \"rgui\"" "$RA"'
+check 'grep -qx "video_driver = \"gl\"" "$RA"'
+check '[ $(grep -c "^menu_driver" "$RA") -eq 1 ]'
+check 'grep -q "key(s) added" "$T/out5" && ! grep -q "(0 key(s)" "$T/out5"'
+
 # no pad found: Dolphin's pad file is not written, the rest is
 rm -rf "$T/sd/Android/data/org.dolphinemu.dolphinemu"
 printf '#!/bin/sh\necho none\n' >"$T/bin/dumpsys"

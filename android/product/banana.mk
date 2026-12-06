@@ -101,6 +101,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
 # default another layer may override; check-product.sh reports such clashes.
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/launcher.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/cocoon.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/navkeys.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/strip.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/home-boot.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/thormenu.mk)

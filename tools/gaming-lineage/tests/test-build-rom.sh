@@ -48,6 +48,9 @@ has "export HYPNOS_EDITION=lite"
 has "export HYPNOS_LAUNCHER=hypnos"
 has "export HYPNOS_EMULATORS=core"
 hasnt "HYPNOS_STRIP_AGGRESSIVE"
+hasnt "WITH_GMS"
+has "set +e +u +o pipefail"   # envsetup.sh is not set -eu safe
+has "breakfast hypnos_thor userdebug || exit 1"
 has "source build/envsetup.sh"
 has "breakfast hypnos_thor userdebug"
 has "m -j4 bacon"
@@ -71,6 +74,7 @@ dry --edition full --launcher cocoon --cocoon-apk "$WORK/Cocoon.apk" --emulators
 status 0
 has "android/manifest/hypnos-gapps.xml"
 has "export HYPNOS_EDITION=full"
+has "export WITH_GMS=true"
 has "export HYPNOS_LAUNCHER=cocoon"
 has "export HYPNOS_EMULATORS=all"
 has "export HYPNOS_AURORA_STORE=true"
@@ -223,6 +227,39 @@ ls -d "$tk".unfinished-* >/dev/null 2>&1 && ok || bad "$CASE: the unfinished key
 CASE=collect-no-zip
 out="$TREE/out/target/product/odin2thor"
 mkdir -p "$out"
+step -- step_collect
+status 1
+has "no OTA zip in"
+
+# a stand-in envsetup.sh written the way the real one is: unset variables, tests that fail on purpose
+mkdir -p "$TREE/build"
+cat > "$TREE/build/envsetup.sh" <<'SH'
+if [ -n "$TOP" ] && [ -f "$TOP/x" ]; then :; fi
+false
+breakfast() { [ -z "$TARGET_PRODUCT" ] && echo "breakfast $*"; [ "$1" = hypnos_thor ]; }
+m() {
+    [ -n "$FAIL_M" ] && return 2
+    echo "m $* HYPNOS_EDITION=$HYPNOS_EDITION"
+    echo zip > out/target/product/odin2thor/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor.zip
+}
+SH
+CASE=build-envsetup-not-set-eu-safe
+step -- step_build
+status 0
+has "breakfast hypnos_thor userdebug"
+has "m -j4 bacon HYPNOS_EDITION=lite"
+[ -f "$TREE/.hypnos-build/build" ] && ok || bad "$CASE: no build stamp"
+CASE=build-skipped-when-unchanged
+step -- step_build
+status 0
+has "done before with the same sources"
+CASE=build-failure-stops
+rm -f "$out"/*.zip
+FAIL_M=1 step --force -- step_build
+status 1
+[ -e "$out/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor.zip" ] && bad "$CASE: m ran past its failure" || ok
+
+CASE=collect-no-zip-again
 step -- step_collect
 status 1
 has "no OTA zip in"

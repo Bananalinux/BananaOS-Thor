@@ -131,6 +131,8 @@ SWITCHES=(
     "HYPNOS_LAUNCHER=$LAUNCHER"
     "HYPNOS_EMULATORS=$EMULATORS"
 )
+# LineageOS's own switch for a build with Google apps (BUILD.md section 5; strip.mk)
+[ "$EDITION" = full ] && SWITCHES+=("WITH_GMS=true")
 $AURORA && SWITCHES+=("HYPNOS_AURORA_STORE=true")
 $STRIP_AGGRESSIVE && SWITCHES+=("HYPNOS_STRIP_AGGRESSIVE=true")
 $STRIP_EXTRAS && SWITCHES+=("HYPNOS_STRIP_EXTRAS=true")
@@ -435,9 +437,12 @@ step_build() {
     fi
     local exports="" s
     for s in "${SWITCHES[@]}"; do exports+="export $(printf '%q' "$s")"$'\n'; done
-    run_script "$TOP" "${exports}source build/envsetup.sh
-breakfast $PRODUCT $VARIANT
-m -j$JOBS bacon"
+    # envsetup.sh and its functions are not written for set -u or set -e (unset variables such as TOP, tests
+    # that fail on purpose), so they run without them and each step's status is checked by hand
+    run_script "$TOP" "set +e +u +o pipefail
+${exports}source build/envsetup.sh || exit 1
+breakfast $PRODUCT $VARIANT || exit 1
+m -j$JOBS bacon || exit 1"
     if ! $DRY; then
         [ -n "$(newest_zip)" ] || fail "the build finished without $OUT_DIR/lineage-*-$PRODUCT.zip"
         stamp_set build "$key"
@@ -524,6 +529,12 @@ EOF
 echo "build-rom.sh: HypnOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
 echo "  tree: $TOP   dist: $DIST   keys: $KEYS$($DRY && echo '   (dry run: nothing is executed)')"
 preflight
+# one run at a time per tree: two syncs or builds in one tree corrupt each other
+if ! $DRY && command -v flock >/dev/null 2>&1; then
+    mkdir -p "$TOP"
+    exec 9> "$TOP/.hypnos-build.lock"
+    flock -n 9 || fail "another build-rom.sh is already running in $TOP"
+fi
 step_init
 step_manifests
 step_sync

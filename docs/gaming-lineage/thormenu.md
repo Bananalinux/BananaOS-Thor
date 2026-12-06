@@ -80,7 +80,11 @@ app's rate (not checked).
 
 - **Pad**: up/down through the rows and on to the bar of four buttons (Return to game, Home, Screenshot, Close
   game); left/right change a row; A changes a choice/switch or runs an action; B closes (back to the game); L1/R1
-  change tab. The sticks and the hat arrive as d-pad keys (ViewRootImpl's joystick-to-d-pad synthesis).
+  change tab. The sticks and the hat arrive as d-pad keys (ViewRootImpl's joystick-to-d-pad synthesis). X is Close
+  game from anywhere, except on an app's row of the Apps tab, where it closes that app (`Menu.closeRow`, as the
+  bottom screen's Running tab; the game's own row stays Close game, which asks once). A dimmed row says why at the
+  foot while it has the focus (`Options.offReason`: the hardware service not answering, the device without the
+  part, a screen off, one refresh rate, or a setting Android didn't report). Unverified on device.
 - **Touch**: tap a tab, a row, a button; drag a slider.
 - **Light**: no libraries. The menu is one canvas-drawn view (`MenuView`): nothing is inflated or laid out when it
   opens; every string is made when its value changes, never in `onDraw`. The process is persistent (always warm).

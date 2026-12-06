@@ -226,6 +226,28 @@ public final class Options {
     }
 
     /** CAPS' words: does the daemon have this one */
+    // ---- why a row is dimmed (docs/gaming-lineage/structure.md, finding T11): said at the foot while it has the focus
+    public static final String OFF_HWD = "Needs the hardware service (hypnos-hwd), which isn't answering",
+        OFF_DEVICE = "This device doesn't offer it", OFF_SCREEN = "That screen is off or not found",
+        OFF_RATE = "This screen has only one refresh rate", OFF_SYSTEM = "Android didn't report this setting";
+
+    /**
+     * Why the row with this key is dimmed. caps: hypnos-hwd's CAPS answer ("" when the daemon didn't answer). The rows
+     * the daemon backs say whether the daemon is missing or the device lacks the part; the others name their source.
+     */
+    public static String offReason(String key, String caps) {
+        switch (key) {
+            case "perf": case "fan": case "pad": case "triggers": case "padlock": case "leds": case "ledlevel": case "bypass":
+                return caps == null || caps.trim().isEmpty() ? OFF_HWD : OFF_DEVICE;
+            case "top": case "bottom":
+                return OFF_SCREEN;
+            case "rate":
+                return OFF_RATE;
+            default:
+                return OFF_SYSTEM;
+        }
+    }
+
     public static boolean hasCap(String caps, String word) {
         if (caps == null) return false;
         for (String w : caps.trim().split("\\s+")) if (w.equals(word)) return true;

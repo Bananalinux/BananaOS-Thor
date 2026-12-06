@@ -58,6 +58,8 @@ final class MenuView extends View {
         void footer(int i);      // a bar button
         void tab(int i);         // the tab changed (the switcher reloads)
         void close();            // B, back to the game
+        /** X on a row: true if the row has a close of its own (an app on the Apps tab), else X is Close game */
+        default boolean closeRow(Row r) { return false; }
     }
 
     static final String[] FOOTER = { "Resume", "Home", "Screenshot", "Close game" };
@@ -528,7 +530,7 @@ final class MenuView extends View {
         final float ly = h - hintH / 2 - 6 * dp + enter(openAt + FOOTER_AT + FOOTER.length * Theme17.STAGGER_MS, 8 * dp);
         final int n = rs.size();
         final Row fr = sel < n ? rs.get(sel) : null;
-        final String help = fr != null ? fr.help : sel - n == CLOSE_GAME && confirm ? CONFIRM_HELP
+        final String help = fr != null ? fr.footLine() : sel - n == CLOSE_GAME && confirm ? CONFIRM_HELP
             : sel - n == RESUME && !hasGame ? NO_GAME_HELP : FOOTER_HELP[sel - n];
         final boolean arrows = fr == null || fr.kind == Row.SLIDER || fr.kind == Row.CHOICE;
         final boolean usable = fr == null || fr.enabled;
@@ -794,6 +796,8 @@ final class MenuView extends View {
                 cb.close();
                 return true;
             case KeyEvent.KEYCODE_BUTTON_X: // Close game, from anywhere (it asks once: the button says so)
+                // (on an app's row of the Apps tab, X closes that app: the focused thing's second action)
+                if (sel < n && cb.closeRow(cur().get(sel))) { press(sel); break; }
                 if (hasGame) { press(n + CLOSE_GAME); cb.footer(CLOSE_GAME); }
                 break;
             case KeyEvent.KEYCODE_BUTTON_Y: // Screenshot, from anywhere

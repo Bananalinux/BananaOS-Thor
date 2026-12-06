@@ -471,6 +471,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         flag(find(TAB_SETTINGS, "wifi"), s.wifi);
         flag(find(TAB_SETTINGS, "bt"), s.bluetooth);
         choose(find(TAB_SETTINGS, "usb"), s.usb, s.usb >= 0);
+        // (a dimmed row says why at the foot: T11)
+        for (int t = 0; t < rows.length; t++)
+            if (t != TAB_TASK) for (Row x : rows[t]) x.off = x.enabled ? "" : Options.offReason(x.key, s.caps);
         if (view != null) { view.setStats(statsLine(s.stats)); view.invalidate(); }
     }
 
@@ -496,7 +499,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 Tasks.Entry e = es.get(i);
                 String where = where(e.displayId);
                 if (game != null && e.taskId == game.taskId) where = where.isEmpty() ? "Playing" : "Playing · " + where;
-                Row r = help(Row.action("task", e.label, where), "Go to this app, on the screen it is on");
+                boolean playing = game != null && e.taskId == game.taskId;
+                // (X closes an app from its row; on the game's row X stays Close game, which asks once)
+                Row r = help(Row.action("task", e.label, where), playing ? "Go to this app, on the screen it is on"
+                        : "A goes to this app, on the screen it is on; X closes it");
                 if (i == 0) r.section = "Running";
                 r.tag = e;
                 rs.add(r);
@@ -550,6 +556,29 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             if (wait) ui.post(() -> idle(r));
         }, r, SystemClock.uptimeMillis());
         if (r.key.equals("screen")) dismiss(false); // (a display may go away under the menu)
+    }
+
+    /**
+     * X on an app's row (the Apps tab): that app's task closed, as the bottom screen's Running tab does, and the list
+     * read again. The game's own row is left to Close game (asked once), so X never ends a game without asking.
+     */
+    @Override public boolean closeRow(Row r) {
+        if (!r.key.equals("task") || !(r.tag instanceof Tasks.Entry)) return false;
+        final Tasks.Entry e = (Tasks.Entry) r.tag;
+        if (game != null && e.taskId == game.taskId) return false;
+        if (r.busy()) return true;
+        r.valueText = "Closing…";
+        r.busyAt = SystemClock.uptimeMillis();
+        if (view != null) view.invalidate();
+        worker.post(() -> {
+            boolean ok = tasks.close(e);
+            ui.post(() -> {
+                if (!ok) r.valueText = "Didn't close";
+                idle(r);
+                if (view != null && view.tab() == TAB_TASK) loadTasks();
+            });
+        });
+        return true;
     }
 
     /** r's wait is over (UI thread): its loading indicator fades out */

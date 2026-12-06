@@ -81,19 +81,3 @@ runtime_resource_overlay {
     resource_dirs: ["overlay/CocoonFrameworks/res"],
     manifest: "overlay/CocoonFrameworks/AndroidManifest.xml",
 }
-
-// No dead Recents button in the three-button bar (overlay/CocoonSystemUI/res/values/config.xml).
-runtime_resource_overlay {
-    name: "CocoonSystemUIOverlay",
-    product_specific: true,
-    resource_dirs: ["overlay/CocoonSystemUI/res"],
-    manifest: "overlay/CocoonSystemUI/AndroidManifest.xml",
-}
-
-// Long press of the pad's app-switch key: back to the previous game (overlay/CocoonLineageSDK/res/values/config.xml).
-runtime_resource_overlay {
-    name: "CocoonLineageSDKOverlay",
-    product_specific: true,
-    resource_dirs: ["overlay/CocoonLineageSDK/res"],
-    manifest: "overlay/CocoonLineageSDK/AndroidManifest.xml",
-}

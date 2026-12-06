@@ -27,14 +27,11 @@ $(call soong_config_set_bool,banana_cocoon,have_apk,true)
 # xmls and CocoonSetup come in through its "required"; listed here too so the package list says what ships.
 #   CocoonFrameworksOverlay   Cocoon is the HOME of the bottom screen as well (config_secondaryHomePackage; priority
 #                             950 wins over BananaFrameworksOverlay's org.bananaos.launcher)
-#   CocoonSystemUIOverlay     no Recents button in the three-button bar (nothing provides Overview)
-#   CocoonLineageSDKOverlay   holding the pad's app-switch key returns to the previous game
+# The Recents button and the app-switch key are handled for both launchers by navkeys.mk.
 PRODUCT_PACKAGES += \
     Cocoon \
     CocoonSetup \
-    CocoonFrameworksOverlay \
-    CocoonSystemUIOverlay \
-    CocoonLineageSDKOverlay
+    CocoonFrameworksOverlay
 
 # Compiled ahead of time with the "speed" filter, like LineageOS does for its own launcher
 # (vendor/lineage config/common_mobile.mk: PRODUCT_DEXPREOPT_SPEED_APPS += Launcher3QuickStep): the HOME is started

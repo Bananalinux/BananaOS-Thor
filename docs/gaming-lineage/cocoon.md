@@ -154,7 +154,7 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
 
 **No dead Overview key.**
 
-- Nav bar: `CocoonSystemUIOverlay` replaces the Recents button with empty space. `config_navBarLayout` is
+- Nav bar: `BananaNoRecentsSystemUIOverlay` (android/navkeys, installed in both launcher modes by gaming/navkeys.mk) replaces the Recents button with empty space. `config_navBarLayout` is
   `left[.5W],back[1WC];home;space[1WC],right[.5W]`. `NavigationBarInflaterView.getDefaultLayout` (lines 159-166)
   uses that string when the proxy is disabled and the bar is not gestural; `space` is one of its button types
   (line 63).
@@ -162,12 +162,12 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
   `key 580 APP_SWITCH`; that the Thor's pad has this physical key is **unverified**) goes to
   PhoneWindowManager's `AppSwitchKeyRule` (registered unconditionally, line 3341).
   - Its **long press** reads lineage-sdk `config_longPressOnAppSwitchBehavior` (PhoneWindowManager.java:3373-3375).
-    `CocoonLineageSDKOverlay` sets it to 8 = `LAST_APP`. `performKeyAction` (lines 2350-2351) then calls lineage-sdk
+    `BananaAppSwitchLineageSDKOverlay` (android/navkeys, both modes) sets it to 8 = `LAST_APP`. `performKeyAction` (lines 2350-2351) then calls lineage-sdk
     `ActionUtils.switchToLastApp` (ActionUtils.java:84-134). That reads the recent tasks and moves the newest one
     that is neither the HOME package nor SystemUI to the front. It runs in system_server and needs no launcher.
   - Its **short press** stays `Action.APP_SWITCH` = toggleRecentApps, a no-op here. The Lineage setting for it is
-    read only when `config_deviceHardwareKeys` has the app-switch bit (lines 3350, 3404-3407), and the Thor's does
-    not. Setting that bit would also change LineageOS's hardware-key and navigation-bar settings, so it is not done.
+    read only when `config_deviceHardwareKeys` has the app-switch bit (lines 3350, 3404-3407), and the ROM's
+    value (67 = Home, Back, volume; android/homeboot's overlay) does not. Setting that bit would also change LineageOS's hardware-key and navigation-bar settings, so it is not done.
     The short press is for the Thor menu's switcher, read by banana-hwd from the input device (interface below).
 - Holding the AYN Home key is LAST_APP and double-tap Home is off (agent 8). Nothing here adds a double-tap
   action: one would delay every Home press by the double-tap timeout.

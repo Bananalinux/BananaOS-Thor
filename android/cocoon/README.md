@@ -36,14 +36,12 @@ one more permission is caught here, not on the Thor. Run from inside the source 
 
 | path | what |
 | --- | --- |
-| `Android.bp` | `Cocoon` (android_app_import: presigned, preprocessed, privileged on /product, overrides every Launcher3 variant), its permission xmls, `CocoonSetup`, three overlays |
+| `Android.bp` | `Cocoon` (android_app_import: presigned, preprocessed, privileged on /product, overrides every Launcher3 variant), its permission xmls, `CocoonSetup`, the bottom-screen overlay |
 | `fetch.sh` | puts a checked APK at `prebuilt/Cocoon.apk` |
 | `apkcheck.py` | reads an APK's manifest and v2/v3 signer; `info` and `check` |
 | `permissions/` | privileged permissions (usage stats, widgets) and first-boot runtime permissions (notifications, Bluetooth) |
 | `setup/` | CocoonSetup: platform-signed, no UI, grants Cocoon's special app accesses once per install |
 | `overlay/CocoonFrameworks` | Cocoon is the bottom screen's HOME (`config_secondaryHomePackage`) |
-| `overlay/CocoonSystemUI` | three-button bar without the Recents button (nothing provides Overview) |
-| `overlay/CocoonLineageSDK` | holding the pad's app-switch key returns to the previous game |
 | `tests/test_apkcheck.py` | host tests (`python3 -I android/cocoon/tests/test_apkcheck.py`; set `COCOON_APK` to also test a real APK) |
 | `tests/cocoon_mk_test.sh` | evaluates `cocoon.mk` with GNU make for each `BANANA_LAUNCHER` / APK case |
 

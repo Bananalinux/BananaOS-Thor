@@ -25,7 +25,7 @@ run() {  # $1 expect-substring, rest: make args
 }
 run "packages=[] have_apk=[]"
 run "packages=[] have_apk=[]" BANANA_LAUNCHER=banana
-run "packages=[Cocoon CocoonSetup CocoonFrameworksOverlay CocoonSystemUIOverlay CocoonLineageSDKOverlay] have_apk=[true]" BANANA_LAUNCHER=cocoon
+run "packages=[Cocoon CocoonSetup CocoonFrameworksOverlay] have_apk=[true]" BANANA_LAUNCHER=cocoon
 [ -n "$made_apk" ] && rm -f "$APK"
 if [ ! -e "$APK" ]; then
     run "Cocoon.apk is missing" BANANA_LAUNCHER=cocoon

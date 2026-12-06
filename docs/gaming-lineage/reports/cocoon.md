@@ -11,14 +11,13 @@ of Cocoon. The design, with upstream citations, is in `docs/gaming-lineage/cocoo
 
 | path | what |
 | --- | --- |
-| `android/cocoon/Android.bp` | Cocoon (`android_app_import`: presigned, preprocessed, privileged, /product, enabled only when the APK was fetched), its permission xmls, CocoonSetup, three RROs |
+| `android/cocoon/Android.bp` | Cocoon (`android_app_import`: presigned, preprocessed, privileged, /product, enabled only when the APK was fetched), its permission xmls, CocoonSetup, the bottom-screen RRO |
 | `android/cocoon/fetch.sh` | pinned 3.12 download (SHA-256 + signer pinned) or `--apk FILE`, then `apkcheck.py check` |
 | `android/cocoon/apkcheck.py` | stdlib-only reader of binary AndroidManifest.xml and the v2/v3 signing block; refuses a wrong package, wrong signer, no HOME, an unusable SECONDARY_HOME, no arm64, or a privileged permission missing from the privapp xml (which would stop the boot) |
 | `android/cocoon/permissions/` | privapp (PACKAGE_USAGE_STATS, BIND_APPWIDGET) and default runtime permissions (POST_NOTIFICATIONS, BLUETOOTH_CONNECT) |
 | `android/cocoon/setup/` | CocoonSetup: platform-signed, no UI. Sets Cocoon's app-ops (all files, overlay, write settings, usage, install updates) once per install, only for the pinned signer; off with `persist.banana.cocoon.autogrant=false` |
 | `android/cocoon/overlay/CocoonFrameworks` | `config_secondaryHomePackage=rip.moth.cocoonshell`, `config_useSystemProvidedLauncherForSecondary=true` |
-| `android/cocoon/overlay/CocoonSystemUI` | nav bar without the dead Recents button |
-| `android/cocoon/overlay/CocoonLineageSDK` | long-pressing the pad's app-switch key runs LAST_APP |
+| `android/navkeys/` + `android/product/gaming/navkeys.mk` | launcher-neutral, both modes: `BananaNoRecentsSystemUIOverlay` (nav bar without the dead Recents button), `BananaAppSwitchLineageSDKOverlay` (long-pressing the pad's app-switch key runs LAST_APP); priority 930, resource names disjoint from home-boot's (910) |
 | `android/cocoon/tests/` | `test_apkcheck.py` (12 tests), `cocoon_mk_test.sh` (6 make cases) |
 | `android/product/gaming/cocoon.mk` | everything gated on `BANANA_LAUNCHER=cocoon`; stops the build with an error if the APK is missing in that mode (unless `BANANA_COCOON_ALLOW_MISSING=true`) |
 | `android/product/overlay/BananaFrameworks` | the secondary-HOME values removed (each launcher's own overlay sets them) |

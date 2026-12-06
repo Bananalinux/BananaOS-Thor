@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BananaNoRecentsSystemUIOverlay (android/navkeys/Android.bp): the three-button bar without the Recents button,
+     in both launcher modes (neither BananaLauncher nor Cocoon provides Android's Overview).
+     Priority 930: distinct from every other static overlay on com.android.systemui in this repository
+     (BananaSystemUIOverlay 900), and no resource is set by both (that one sets quick_settings_tiles_default). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.bananaos.overlay.navkeys.systemui">
+    <overlay android:targetPackage="com.android.systemui"
+             android:isStatic="true"
+             android:priority="930" />
+</manifest>

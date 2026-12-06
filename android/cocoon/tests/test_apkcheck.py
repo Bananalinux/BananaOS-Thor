@@ -240,7 +240,7 @@ class Xmls(unittest.TestCase):
         self.assertNotIn("config_recentsComponentName", vals)
 
     def test_navbar_has_no_dead_recents_button(self):
-        root = ET.parse(os.path.join(COCOON, "overlay/CocoonSystemUI/res/values/config.xml")).getroot()
+        root = ET.parse(os.path.join(COCOON, "..", "navkeys", "overlay/SystemUI/res/values/config.xml")).getroot()
         vals = {e.get("name"): e.text for e in root}
         self.assertNotIn("recent", vals["config_navBarLayout"])
         self.assertIn("home", vals["config_navBarLayout"])

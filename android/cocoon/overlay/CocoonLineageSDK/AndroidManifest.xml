@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Lineage platform settings for a ROM without Launcher3QuickStep (target: lineageos.platform, the lineage-sdk
-     resources PhoneWindowManager reads its key actions from). Above hardware/ayn's LineageSDKOverlayCommon (100). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          package="org.bananaos.overlay.cocoon.lineagesdk">
-    <overlay android:targetPackage="lineageos.platform"
-             android:isStatic="true"
-             android:priority="950" />
-</manifest>

@@ -127,7 +127,10 @@ public class BottomActivity extends Activity {
         @Override public void pin(Tile t) {
             if (!(t.payload instanceof Apps.Entry)) return;
             Apps.Entry e = (Apps.Entry) t.payload;
-            HomeActivity.togglePin(BottomActivity.this, e.pkg);
+            if (!HomeActivity.togglePin(BottomActivity.this, e.pkg)) {
+                Toast.makeText(BottomActivity.this, "The dock is full (" + TaskRules.DOCK_MAX + " apps): take one off first", Toast.LENGTH_SHORT).show();
+                return;
+            }
             boolean pinned = HomeActivity.pins(BottomActivity.this).contains(e.pkg);
             Toast.makeText(BottomActivity.this, e.label + (pinned ? " pinned to the dock" : " taken off the dock"), Toast.LENGTH_SHORT).show();
             HomeActivity.refresh();

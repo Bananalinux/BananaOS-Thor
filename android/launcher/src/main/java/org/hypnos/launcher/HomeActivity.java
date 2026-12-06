@@ -260,24 +260,29 @@ public class HomeActivity extends Activity {
         return l;
     }
 
-    static void togglePin(Context c, String pkg) {
-        List<String> l = pins(c);
-        if (!l.remove(pkg)) l.add(pkg);
+    /** pkg pinned or unpinned; false: the dock is full and nothing changed */
+    static boolean togglePin(Context c, String pkg) {
+        List<Apps.Entry> apps = Apps.list();
+        List<String> l = TaskRules.togglePin(pins(c), pkg, p -> entry(apps, p) != null);
+        if (l == null) return false;
         c.getSharedPreferences("hypnos", MODE_PRIVATE).edit().putString("dock", String.join("\n", l)).apply();
+        return true;
     }
 
+    private static Apps.Entry entry(List<Apps.Entry> apps, String pkg) {
+        for (Apps.Entry e : apps) if (e.pkg.equals(pkg)) return e;
+        return null;
+    }
+
+    // (the default dock names apps an image may leave out: only the installed ones are shown)
     private static List<Tile> dock(Context c, int iconPx, TopView v) {
         List<Tile> out = new ArrayList<>();
-        List<String> pins = pins(c);
-        for (String p : pins) {
-            for (Apps.Entry e : Apps.list()) {
-                if (!e.pkg.equals(p)) continue;
-                Tile t = new Tile(e.label, null, e);
-                Art.icon(t, e, iconPx, v::invalidate);
-                out.add(t);
-                break;
-            }
-            if (out.size() == 6) break;
+        List<Apps.Entry> apps = Apps.list();
+        for (String p : TaskRules.dockShown(pins(c), x -> entry(apps, x) != null)) {
+            Apps.Entry e = entry(apps, p);
+            Tile t = new Tile(e.label, null, e);
+            Art.icon(t, e, iconPx, v::invalidate);
+            out.add(t);
         }
         return out;
     }

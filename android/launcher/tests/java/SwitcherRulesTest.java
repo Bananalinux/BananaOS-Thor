@@ -24,6 +24,7 @@ public final class SwitcherRulesTest {
         order();
         started();
         labels();
+        dock();
         System.out.println(run + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -78,6 +79,26 @@ public final class SwitcherRulesTest {
         check(TaskRules.started(3), "START_DELIVERED_TO_TOP");
         check(!TaskRules.started(-96), "START_CLASS_NOT_FOUND-style errors");
         check(!TaskRules.started(-1), "negative: not started");
+    }
+
+    static void dock() {
+        List<String> installed = Arrays.asList("set", "files", "store", "ra", "a", "b", "c", "d");
+        List<String> defaults = Arrays.asList("set", "files", "camera", "music", "store", "ra");
+        check(TaskRules.dockShown(defaults, installed::contains).equals(Arrays.asList("set", "files", "store", "ra")),
+                "dock: only the installed defaults are shown");
+        List<String> l = TaskRules.togglePin(defaults, "a", installed::contains);
+        check(l != null && l.equals(Arrays.asList("set", "files", "store", "ra", "a")),
+                "dock: a pin is added after the shown ones, the missing defaults dropped (" + l + ")");
+        l = TaskRules.togglePin(l, "b", installed::contains);
+        check(l != null && l.size() == TaskRules.DOCK_MAX, "dock: the sixth pin fits");
+        check(TaskRules.togglePin(l, "c", installed::contains) == null, "dock: a seventh is refused, not kept unseen");
+        List<String> off = TaskRules.togglePin(l, "files", installed::contains);
+        check(off != null && !off.contains("files") && off.size() == TaskRules.DOCK_MAX - 1, "dock: unpinned");
+        List<String> many = Arrays.asList("a", "b", "c", "d", "set", "files", "store", "ra");
+        check(TaskRules.dockShown(many, installed::contains).size() == TaskRules.DOCK_MAX, "dock: at most six shown");
+        check(TaskRules.togglePin(many, "ra", installed::contains) == null,
+                "dock: one kept past the shown six (an older list) counts as not pinned, and the dock is full");
+        check(TaskRules.dockShown(Arrays.asList("a", "a", "b"), installed::contains).equals(Arrays.asList("a", "b")), "dock: a duplicate shown once");
     }
 
     static void labels() {

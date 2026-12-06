@@ -92,15 +92,22 @@ final class Apps {
 
         /**
          * The icon in a shape of our own: mask is a Path in a 100 x 100 box (as config_icon_mask is written), scaled to
-         * sizePx; null for the system's shape. Cached (the last size and mask asked for, per entry). Off the main thread.
+         * sizePx; null for the system's shape. Cached per size (the dock and the drawer ask for different sizes of the
+         * same app; one mask per size, the last asked for). Off the main thread.
          */
         Bitmap icon(int sizePx, Path mask) {
             if (sizePx <= 0) return null;
-            Icon c = icons.get(key);
+            Icon c = icons.get(key + "@" + sizePx);
             if (c != null && c.size == sizePx && c.mask == mask) return c.bitmap;
             Bitmap b = render(drawable(densityFor(sizePx)), sizePx, mask);
-            if (b != null) icons.put(key, new Icon(b, sizePx, mask));
+            if (b != null) icons.put(key + "@" + sizePx, new Icon(b, sizePx, mask));
             return b;
+        }
+
+        /** the system-shaped icon at sizePx if it is cached already, else null: no rendering, so any thread may ask */
+        Bitmap cachedIcon(int sizePx) {
+            Icon c = icons.get(key + "@" + sizePx);
+            return c != null && c.mask == null ? c.bitmap : null;
         }
 
         /** starts the app as the drawer does (its launch activity, its profile); false if it could not */

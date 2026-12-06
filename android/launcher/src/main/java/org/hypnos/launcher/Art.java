@@ -91,6 +91,16 @@ final class Art {
         });
     }
 
+    /**
+     * An app's icon on its tile: at once when Apps has it at that size (a list made again, after a game or a package
+     * change, shows its icons in its first frame instead of their stand-ins), else made on the worker.
+     */
+    static void icon(Tile tile, Apps.Entry e, int sizePx, Done done) {
+        Bitmap hit = e.cachedIcon(sizePx);
+        if (hit != null) { tile.image = hit; tile.average = average(hit); return; }
+        later(tile, () -> e.icon(sizePx), done);
+    }
+
     /** the picture's average color from a 4x4 grid of samples (the stick lights' colour in mode "screen") */
     static int average(Bitmap b) {
         if (b.getConfig() == Bitmap.Config.HARDWARE) return 0;

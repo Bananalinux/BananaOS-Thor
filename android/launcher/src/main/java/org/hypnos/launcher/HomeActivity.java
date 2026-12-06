@@ -246,7 +246,7 @@ public class HomeActivity extends Activity {
             for (Apps.Entry e : Apps.list()) {
                 if (!e.pkg.equals(p)) continue;
                 Tile t = new Tile(e.label, null, e);
-                Art.later(t, () -> e.icon(iconPx), v::invalidate);
+                Art.icon(t, e, iconPx, v::invalidate);
                 out.add(t);
                 break;
             }

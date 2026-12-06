@@ -151,7 +151,7 @@ public class BottomActivity extends Activity {
         for (Apps.Entry e : Apps.list()) {
             if (e.pkg.equals(getPackageName())) continue;
             Tile t = new Tile(e.label, null, e);
-            Art.later(t, () -> e.icon(icon), view::invalidate);
+            Art.icon(t, e, icon, view::invalidate);
             tiles.add(t);
         }
         view.setApps(tiles);

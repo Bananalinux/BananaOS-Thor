@@ -43,8 +43,7 @@ def bp_modules():
     """Every module in the repository's Android.bp files, from bpcheck's JSON (errors reported by the bp check)."""
     global _bp_cache
     if _bp_cache is None:
-        files = files_named(lambda p: os.path.basename(p) == "Android.bp", top="")
-        files = [f for f in files if "/validate/tests/" not in f]
+        files = soong_visible("Android.bp")
         _bp_cache = []
         if files:
             r = subprocess.run([os.path.join(os.environ["GL_CACHE"], "bin", "bpcheck")] + files,
@@ -57,9 +56,40 @@ def bp_modules():
     return _bp_cache
 
 
+def find_ignored(path):
+    """Soong's finder skips a directory holding a .find-ignore file, and everything below it
+    (build/soong/finder: "Android.bp files in directories with .find-ignore are not read")."""
+    root = repo_root()
+    d = os.path.dirname(path)
+    while len(d) >= len(root):
+        if os.path.exists(os.path.join(d, ".find-ignore")):
+            return True
+        if d == root:
+            break
+        d = os.path.dirname(d)
+    return False
+
+
+def soong_visible(basename):
+    """Every file with this name in the WHOLE repository that the build would read. The repository is synced to
+    vendor/banana, so Soong parses each Android.bp in it (also outside android/), and one that does not parse
+    stops the build."""
+    root = repo_root()
+    try:
+        out = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard"],
+                             check=True, capture_output=True, text=True).stdout.splitlines()
+        files = [os.path.join(root, f) for f in out if os.path.basename(f) == basename]
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        files = []
+        for d, dirs, names in os.walk(root):
+            dirs[:] = [x for x in dirs if x != ".git"]
+            files += [os.path.join(d, n) for n in names if n == basename]
+    return sorted(f for f in files if os.path.isfile(f) and not find_ignored(f))
+
+
 def mk_modules():
     names = {}
-    for f in files_named(lambda p: os.path.basename(p) == "Android.mk", top=""):
+    for f in soong_visible("Android.mk"):
         if "/validate/tests/" in f:
             continue
         assigns, _ = mk.parse(f)
@@ -130,6 +160,11 @@ def check_bp():
     if not os.access(binp, os.X_OK):
         error(C, "-", 0, "bpcheck not built (run build-tools.sh)")
         return
+    # the validator's deliberately broken fixtures must stay invisible to Soong
+    fx = os.path.join(repo_root(), "tools", "gaming-lineage", "validate", "tests", "fixtures")
+    if os.path.isdir(fx) and not os.path.exists(os.path.join(fx, ".find-ignore")):
+        error(C, rel(fx), 0, "no .find-ignore: Soong would parse the broken fixture Android.bp files and stop the "
+              "real build (the repository is synced to vendor/banana)")
     types = soong_module_types()
     if len(types) < 100:
         error(C, "-", 0, "could not read Soong's module types from the cache (%d found)" % len(types))
@@ -202,7 +237,7 @@ def check_bp():
                         warn(C, f, line, "%s: %r is not in this repository or the upstream trees the validator "
                              "reads (add it to known-modules.txt with where it is defined)" % (prop, s2))
         # privileged apps: the platform's privapp allowlist must name their privileged permissions
-        if m["type"] in ("android_app", "android_app_import") and p.get("privileged") is True:
+        if m["type"] in ("android_app", "android_app_import"):
             check_privapp(m, names)
 
 
@@ -262,16 +297,28 @@ def check_privapp(m, names):
             mm = re.match(r"privapp-permissions-(.+)\.xml$", r) if isinstance(r, str) else None
             if mm:
                 pkg = mm.group(1)
-    if not pkg:
+    if not pkg and p.get("privileged") is True:
         warn(C, f, m["line"], "privileged app %s: no package= in %s (set by the build?); the privapp "
              "allowlist could not be checked" % (p.get("name"), rel(path)))
         return
     perms = privileged_permissions()
     allow = privapp_entries().get(pkg, set())
     platform = p.get("certificate") == "platform"
+    privileged = p.get("privileged") is True
     for up in root.iter("uses-permission"):
         n = up.get(ANDROID_NS + "name")
         level = perms.get(n, "")
+        flags = set(level.split("|"))
+        if not privileged:
+            # not on priv-app: the privapp allowlist is never consulted; a signature permission is granted only
+            # if the app is signed with the platform key, a privileged-only one never
+            if "signature" in flags and not platform:
+                error("bp", f, m["line"], "%s uses %s (%s) but is neither platform-signed nor privileged: never "
+                      "granted" % (p.get("name"), n, level))
+            elif "privileged" in flags and "signature" not in flags:
+                error("bp", f, m["line"], "%s uses %s (%s), which only a privileged app gets"
+                      % (p.get("name"), n, level))
+            continue
         if "privileged" in level and n not in allow:
             msg = ("%s uses %s (protectionLevel %s) but no privapp-permissions XML here grants it for %s: with "
                    "ro.control_privapp_permissions=enforce the device does not boot" % (p.get("name"), n, level,

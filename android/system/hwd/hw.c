@@ -179,7 +179,7 @@ int hwd_config_load(struct hwd_config *c, const char *file)
 #define NUM(name) else if (!strcmp(k, #name)) c->name = atol(v)
         if (0) {}
         STR(fan_pwm); STR(backlight_top); STR(backlight_bottom); STR(gpu_devfreq); STR(led_nodes); STR(led_order); STR(fan_backend);
-        STR(home_keys); STR(home_devices); STR(state_file);
+        STR(home_keys); STR(home_devices); STR(state_file); STR(cpu_floor_khz);
         NUM(home_hold_ms); NUM(fan_interval_ms); NUM(gpu_boost_hz); NUM(gpu_stock_hz);
 #undef STR
 #undef NUM
@@ -461,6 +461,7 @@ void hwd_state_defaults(struct hwd_state *s)
     copy(s->leds_mode, sizeof s->leds_mode, "system");   /* ${l:-system} */
     s->leds_rgb = 0xffbe00;                              /* the banana's yellow */
     s->leds_level = 140;                                 /* medium */
+    s->leds_screen_level = 255;                          /* until the launcher says otherwise */
     copy(s->leds_effect, sizeof s->leds_effect, "none");
     copy(s->perf, sizeof s->perf, "balanced");
 }
@@ -486,6 +487,8 @@ int hwd_state_load(struct hwd *h)
         else if (!strcmp(line, "leds_effect")) copy(s->leds_effect, sizeof s->leds_effect, v);
         else if (!strcmp(line, "perf")) copy(s->perf, sizeof s->perf, v);
         else if (!strcmp(line, "gpu_boost")) s->gpu_boost = atoi(v) ? 1 : 0;
+        else if (!strcmp(line, "fan_curve")) copy(s->fan_curve, sizeof s->fan_curve, v);
+        else if (!strcmp(line, "leds_follow")) s->leds_follow = atoi(v) ? 1 : 0;
     }
     fclose(f);
     return 0;
@@ -506,9 +509,9 @@ int hwd_state_save(const struct hwd *h)
     if (!(f = fopen(tmp, "we")))
         return -1;
     fprintf(f, "fan_mode=%s\nfan_manual_pct=%d\nleds_mode=%s\nleds_rgb=%06x\nleds_level=%d\nleds_effect=%s\n"
-               "perf=%s\ngpu_boost=%d\n",
+               "perf=%s\ngpu_boost=%d\nfan_curve=%s\nleds_follow=%d\n",
             s->fan_mode, s->fan_manual_pct, s->leds_mode, s->leds_rgb, s->leds_level, s->leds_effect, s->perf,
-            s->gpu_boost);
+            s->gpu_boost, s->fan_curve, s->leds_follow);
     if (fclose(f))
         return -1;
     return rename(tmp, h->cfg.state_file);
@@ -582,6 +585,55 @@ static int is_pwm(const struct hwd *h)
     return !strcmp(h->fan_backend, "pwm") && h->fan_pwm[0];
 }
 
+/* ---- the custom curve ("FAN CURVE"): 2-8 points "<C>:<%>", temperatures rising (30-100 C), speeds never
+ * falling (0-100 %). AYN's stock ROM has the same in its fan settings (Smart, then Edit: temperature-to-speed
+ * points). Flat beyond the first and the last point. */
+int hwd_fan_curve_parse(const char *spec, int *temp_c, int *pct, int max)
+{
+    char buf[160], *save = NULL;
+    int n = 0;
+    snprintf(buf, sizeof buf, "%s", spec);
+    for (char *t = strtok_r(buf, ",", &save); t; t = strtok_r(NULL, ",", &save)) {
+        int a, b;
+        char extra;
+        if (n >= max || sscanf(t, "%d:%d%c", &a, &b, &extra) != 2 || a < 30 || a > 100 || b < 0 || b > 100)
+            return -1;
+        if (n && (a <= temp_c[n - 1] || b < pct[n - 1]))
+            return -1;
+        temp_c[n] = a;
+        pct[n++] = b;
+    }
+    return n >= 2 ? n : -1;
+}
+
+/* the curve's speed at t C */
+static int curve_pct_at(const char *spec, int t)
+{
+    int tc[8], pc[8], n = hwd_fan_curve_parse(spec, tc, pc, 8);
+    if (n < 2)
+        return 0;
+    if (t <= tc[0])
+        return pc[0];
+    for (int i = 1; i < n; i++)
+        if (t <= tc[i])
+            return pc[i - 1] + (pc[i] - pc[i - 1]) * (t - tc[i - 1]) / (tc[i] - tc[i - 1]);
+    return pc[n - 1];
+}
+
+/* the lowest temperature (millidegrees) at which the curve reaches pct, or -1 if it never does */
+static long curve_temp_for(const char *spec, int pct)
+{
+    int tc[8], pc[8], n = hwd_fan_curve_parse(spec, tc, pc, 8);
+    if (n < 2 || pc[n - 1] < pct)
+        return -1;
+    if (pc[0] >= pct)
+        return tc[0] * 1000L;
+    for (int i = 1; i < n; i++)
+        if (pc[i] >= pct)
+            return tc[i - 1] * 1000L + (long)(tc[i] - tc[i - 1]) * 1000L * (pct - pc[i - 1]) / (pc[i] - pc[i - 1]);
+    return -1;
+}
+
 /* the "pwm" backend (a kernel where nothing else drives the fan: mainline with ROCKNIX's device tree), every
  * fan_interval_ms */
 void hwd_fan_tick(struct hwd *h)
@@ -596,6 +648,8 @@ void hwd_fan_tick(struct hwd *h)
         v = 0;
     else if (!strcmp(h->st.fan_mode, "manual"))
         v = h->st.fan_manual_pct * 255 / 100;
+    else if (!strcmp(h->st.fan_mode, "custom") && h->st.fan_curve[0])
+        v = curve_pct_at(h->st.fan_curve, t) * 255 / 100;
     else
         v = fan_curve(h->st.fan_mode, t);
     /* off and manual still give way to heat: on this backend this loop is all that spins the fan */
@@ -639,10 +693,67 @@ static long trip_target(const struct hwd *h, int i, const char *mode, long usb_f
     return v;
 }
 
+/* custom on the "trips" backend: a zone's fan trips, in the order of their boot values, stand for the fan's steps
+ * up its cooling states; the k-th of n moves to where the curve reaches k/n of full speed. The profiles' invariants
+ * hold: never above the boot value, never under 40 C, and a zone's trips keep their order (1 C apart where the
+ * boot values allow). So a curve can only bring the fan in sooner than LineageOS's ladder, never later: the
+ * kernel's protection stays. A step the curve never reaches keeps its boot value. usb-therm is planned as quiet. */
+static void custom_plan(const struct hwd *h, long *target)
+{
+    int done[HWD_MAX_TRIPS] = {0};
+    for (int i = 0; i < h->ntrips; i++) {
+        char zone[HWD_PATH], z2[HWD_PATH];
+        int idx[HWD_MAX_TRIPS], n = 0;
+        long prev = -1;
+        if (done[i] || !strcmp(h->trip_zone[i], "usb-therm"))
+            continue;
+        copy(zone, sizeof zone, h->trip_path[i]);
+        *strrchr(zone, '/') = 0;
+        for (int j = 0; j < h->ntrips; j++) {
+            copy(z2, sizeof z2, h->trip_path[j]);
+            *strrchr(z2, '/') = 0;
+            if (strcmp(zone, z2))
+                continue;
+            done[j] = 1;
+            idx[n++] = j;
+        }
+        /* by boot value (insertion sort: a zone has a handful) */
+        for (int a = 1; a < n; a++)
+            for (int b = a; b > 0 && h->trip_orig[idx[b]] < h->trip_orig[idx[b - 1]]; b--) {
+                int t = idx[b];
+                idx[b] = idx[b - 1];
+                idx[b - 1] = t;
+            }
+        for (int k = 0, rank = 0; k < n; k++) {
+            int j = idx[k], same = 0;
+            long orig = h->trip_orig[j], v;
+            /* the same trip bound twice (two cooling ranges on one trip) is one step */
+            for (int d = 0; d < k; d++)
+                if (!strcmp(h->trip_path[idx[d]], h->trip_path[j])) {
+                    target[j] = target[idx[d]];
+                    same = 1;
+                }
+            if (same)
+                continue;
+            rank++;
+            v = curve_temp_for(h->st.fan_curve, rank * 100 / n);
+            if (v < 0 || v > orig)
+                v = orig;
+            if (v < 40000)
+                v = 40000;
+            if (prev >= 0 && v < prev + 1000)
+                v = prev + 1000 > orig ? orig : prev + 1000;
+            target[j] = prev = v;
+        }
+    }
+}
+
 static int trips_apply(struct hwd *h, const char *mode)
 {
-    long usb_first_orig = 0;
-    int usb_seen = 0, bad = 0;
+    long usb_first_orig = 0, custom[HWD_MAX_TRIPS];
+    int usb_seen = 0, bad = 0, is_custom = !strcmp(mode, "custom");
+    if (is_custom)
+        custom_plan(h, custom);
     for (int i = 0; i < h->ntrips; i++) {
         int first = 0;
         long v, back;
@@ -650,7 +761,10 @@ static int trips_apply(struct hwd *h, const char *mode)
             usb_seen = first = 1;
             usb_first_orig = h->trip_orig[i];
         }
-        v = trip_target(h, i, mode, usb_first_orig, first);
+        if (is_custom && strcmp(h->trip_zone[i], "usb-therm"))
+            v = custom[i];
+        else
+            v = trip_target(h, i, is_custom ? "quiet" : mode, usb_first_orig, first);
         /* verified by reading it back, not by the write's status (thor-fanctl) */
         if (hwd_write_long(h->trip_path[i], v) || hwd_read_long(h->trip_path[i], &back) || back != v)
             bad++;
@@ -661,14 +775,19 @@ static int trips_apply(struct hwd *h, const char *mode)
 int hwd_fan_mode(struct hwd *h, const char *mode)
 {
     static const char *modes[] = {"quiet", "moderate", "aggressive", "max", "off", "manual", "stock", "custom", NULL};
+    /* the stock ROM's names: Smart is its automatic curve (the kernel's ladder: our quiet), Sports full cooling */
+    if (!strcmp(mode, "smart"))
+        mode = "quiet";
+    else if (!strcmp(mode, "sports"))
+        mode = "max";
     char en[HWD_PATH + 16];
     int ok = 0;
     for (int i = 0; modes[i]; i++)
         ok |= !strcmp(mode, modes[i]);
     if (!ok)
         return -1;
-    /* (handheld's "custom" is ROCKNIX's own curve file; here it is moderate's) */
-    if (!strcmp(mode, "custom"))
+    /* custom without points is moderate (handheld's "custom" was ROCKNIX's own curve file) */
+    if (!strcmp(mode, "custom") && !h->st.fan_curve[0])
         mode = "moderate";
     if (is_trips(h)) {
         /* the kernel keeps the fan: no "off", and no fixed speed */
@@ -687,6 +806,15 @@ int hwd_fan_mode(struct hwd *h, const char *mode)
     h->fan_last = -1;
     hwd_fan_tick(h);
     return 0;
+}
+
+int hwd_fan_curve(struct hwd *h, const char *spec)
+{
+    int tc[8], pc[8];
+    if (hwd_fan_curve_parse(spec, tc, pc, 8) < 0)
+        return -1;
+    copy(h->st.fan_curve, sizeof h->st.fan_curve, spec);
+    return hwd_fan_mode(h, "custom");
 }
 
 int hwd_fan_manual(struct hwd *h, int pct)
@@ -711,9 +839,10 @@ void hwd_fan_get(struct hwd *h, char *out, size_t n)
         snprintf(p, sizeof p, "%s/max_state", h->fan_cdev);
         hwd_read_long(p, &max);
     }
-    snprintf(out, n, "mode=%s backend=%s pwm=%ld pct=%ld state=%ld max_state=%ld trips=%d manual_pct=%d soc_c=%d",
+    snprintf(out, n, "mode=%s backend=%s pwm=%ld pct=%ld state=%ld max_state=%ld trips=%d manual_pct=%d soc_c=%d "
+                     "curve=%s",
              h->st.fan_mode, h->fan_backend, v, v < 0 ? -1 : v * 100 / 255, cur, max, h->ntrips,
-             h->st.fan_manual_pct, hwd_soc_temp_mc(h) / 1000);
+             h->st.fan_manual_pct, hwd_soc_temp_mc(h) / 1000, h->st.fan_curve[0] ? h->st.fan_curve : "-");
 }
 
 void hwd_fan_trips(struct hwd *h, char *out, size_t n)
@@ -833,7 +962,23 @@ static unsigned current_colour(struct hwd *h)
         return battery_colour(h);
     if (!strcmp(h->st.leds_mode, "system"))
         hwd_parse_color(hwd_system_colour(h->st.leds_system), &rgb);
+    if (!strcmp(h->st.leds_mode, "screen"))
+        rgb = h->st.leds_screen_rgb;
     return rgb;
+}
+
+/* the lights' level, scaled by the screen's brightness while following it (not under 8: lit stays visible). The
+ * brightness comes from the launcher (LEDS FOLLOW <0-255>), which has it from the framework: the panels'
+ * backlight nodes are the framework's, and banana-hwd's SELinux domain doesn't read them. */
+static int effective_level(struct hwd *h)
+{
+    int l = h->st.leds_level;
+    if (h->st.leds_follow) {
+        l = l * h->st.leds_screen_level / 255;
+        if (l < 8 && h->st.leds_level)
+            l = 8;
+    }
+    return l;
 }
 
 void hwd_leds_apply(struct hwd *h)
@@ -844,12 +989,13 @@ void hwd_leds_apply(struct hwd *h)
     if (h->st.suspended || !strcmp(h->st.leds_mode, "off"))
         rings(h, 0, 0);
     else
-        rings(h, h->st.leds_level, current_colour(h));
+        rings(h, effective_level(h), current_colour(h));
 }
 
 int hwd_leds_mode(struct hwd *h, const char *mode)
 {
-    if (strcmp(mode, "off") && strcmp(mode, "battery") && strcmp(mode, "system") && strcmp(mode, "color"))
+    if (strcmp(mode, "off") && strcmp(mode, "battery") && strcmp(mode, "system") && strcmp(mode, "color") &&
+        strcmp(mode, "screen"))
         return -1;
     copy(h->st.leds_mode, sizeof h->st.leds_mode, mode);
     hwd_leds_apply(h);
@@ -901,37 +1047,112 @@ int hwd_leds_system(struct hwd *h, const char *system)
     return 0;
 }
 
+/* "LEDS SCREEN": the launcher samples the screen's colour (it can, the daemon can't) and sends it a few times a
+ * second; this switches to mode screen. The colour itself is never written to the state (no flash wear). */
+int hwd_leds_screen(struct hwd *h, const char *spec)
+{
+    unsigned rgb;
+    if (hwd_parse_color(spec, &rgb))
+        return -1;
+    h->st.leds_screen_rgb = rgb;
+    if (strcmp(h->st.leds_mode, "screen")) {
+        copy(h->st.leds_mode, sizeof h->st.leds_mode, "screen");
+        hwd_leds_apply(h);
+    } else if (h->nrings && !h->st.suspended)
+        rings(h, effective_level(h), rgb);
+    return 0;
+}
+
+/* "LEDS FOLLOW off" or "LEDS FOLLOW <0-255>": the screen's brightness now (the launcher sends it when it changes);
+ * the lights' level is scaled by it */
+int hwd_leds_follow(struct hwd *h, const char *spec)
+{
+    char *end;
+    long v;
+    if (!strcmp(spec, "off")) {
+        h->st.leds_follow = 0;
+    } else {
+        v = strtol(spec, &end, 10);
+        if (*end || end == spec || v < 0 || v > 255)
+            return -1;
+        h->st.leds_follow = 1;
+        h->st.leds_screen_level = (int)v;
+    }
+    if (h->nrings && !h->st.suspended && strcmp(h->st.leds_mode, "off")) {
+        if (strcmp(h->st.leds_effect, "breathe"))
+            rings_level(h, effective_level(h));
+    }
+    return 0;
+}
+
 /* a slow pulse of the brightness (handheld's leds-effect breathe): 20 steps of 100 ms */
 void hwd_leds_tick_breathe(struct hwd *h)
 {
     static const int steps[] = {8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255, 224, 192, 160, 128, 96, 64, 48, 32, 16};
     if (!h->nrings || h->st.suspended || !strcmp(h->st.leds_mode, "off") || !strcmp(h->st.leds_mode, "battery"))
         return;
-    rings_level(h, steps[h->breathe_step] * h->st.leds_level / 255);
+    rings_level(h, steps[h->breathe_step] * effective_level(h) / 255);
     h->breathe_step = (h->breathe_step + 1) % (int)(sizeof steps / sizeof steps[0]);
 }
 
 void hwd_leds_tick_battery(struct hwd *h)
 {
     if (h->nrings && !h->st.suspended && !strcmp(h->st.leds_mode, "battery"))
-        rings(h, h->st.leds_level, battery_colour(h));
+        rings(h, effective_level(h), battery_colour(h));
 }
 
 void hwd_leds_get(struct hwd *h, char *out, size_t n)
 {
-    snprintf(out, n, "mode=%s color=%06x level=%d effect=%s system=%s rings=%d", h->st.leds_mode, h->st.leds_rgb,
-             h->st.leds_level, h->st.leds_effect, h->st.leds_system[0] ? h->st.leds_system : "-", h->nrings);
+    snprintf(out, n, "mode=%s color=%06x level=%d effect=%s system=%s rings=%d follow=%d", h->st.leds_mode,
+             h->st.leds_rgb, h->st.leds_level, h->st.leds_effect, h->st.leds_system[0] ? h->st.leds_system : "-",
+             h->nrings, h->st.leds_follow);
 }
 
-/* ---- clocks ----------------------------------------------------------------------------------------------- */
+/* The profiles (docs/gaming-lineage/perf.md, "Performance profiles: SM8550 backend for banana-hwd"). On AYN's
+ * kernel every cluster stays on the vendor's walt governor, which its input boost, colocation and the perf HAL's
+ * boosts are tuned for (Qualcomm's init.kernel.post_boot-kalama_default_3_4_1.sh sets walt on all three); only the
+ * limits and floors move, and no profile goes under the vendor's floors (hwd.conf cpu_floor_khz, the same script's
+ * 556800 / 537600 / 748800 kHz). Where the kernel has no walt (mainline), schedutil.
+ *   profile       policy0 (A510)      policy3 (A715/A710)   policy7 (X3)          GPU                 top-app uclamp.min
+ *   ui, balanced  full range          full range            full range            own governor, full  0
+ *   powersave     full range          max ~70 %             max ~60 %             max ~70 %           0
+ *   steady        floor 55 %          floor 55 %            floor 55 %            full                0
+ *   performance   floor hispeed       floor hispeed         floor hispeed         min ~50 %           10
+ *   superdrastic  floor hispeed       performance governor  performance governor  performance gov.    20
+ * "hispeed" is the cluster's walt/hispeed_freq (the vendor script sets it per SoC revision); 55 % where there is none.
+ * Every share is the nearest clock in the cluster's own table at or under it. */
+static const char *base_governor(struct hwd *h, int idx)
+{
+    char p[HWD_PATH + 40], govs[256];
+    snprintf(p, sizeof p, "%s/scaling_available_governors", h->policies[idx]);
+    if (hwd_read_line(p, govs, sizeof govs))
+        govs[0] = 0;
+    return has_word(govs, "walt") ? "walt" : "schedutil";
+}
 
-/* cluster <policy> <governor> <max share %> [min share %]: banana-perf's, the nearest available clocks at or under
- * the shares of the cluster's own top clock */
+/* the nearest clock at or under cap in a table (a space-separated list), never under lo; cap itself without a table */
+static long nearest_under(const char *table, long cap, long lo)
+{
+    char buf[1024], *save = NULL;
+    long best = lo;
+    if (!*table)
+        return cap > lo ? cap : lo;
+    copy(buf, sizeof buf, table);
+    for (char *t = strtok_r(buf, " ", &save); t; t = strtok_r(NULL, " ", &save)) {
+        long f = atol(t);
+        if (f <= cap && f > best)
+            best = f;
+    }
+    return best;
+}
+
+/* cluster <policy> <governor> <max share %> <min share %, or -1 for hispeed>: written min first to the floor, then
+ * max, then min (a new max under the old min would be refused) */
 static void cluster(struct hwd *h, int idx, const char *gov, int maxpct, int minpct)
 {
     const char *pol = h->policies[idx];
     char p[HWD_PATH + 40], fs[1024], govs[256];
-    long lo = 0, hi = 0, mx, mn;
+    long lo = 0, hi = 0, mx, mn, hs = 0;
     snprintf(p, sizeof p, "%s/cpuinfo_min_freq", pol);
     hwd_read_long(p, &lo);
     snprintf(p, sizeof p, "%s/cpuinfo_max_freq", pol);
@@ -941,27 +1162,29 @@ static void cluster(struct hwd *h, int idx, const char *gov, int maxpct, int min
     snprintf(p, sizeof p, "%s/scaling_available_frequencies", pol);
     if (hwd_read_line(p, fs, sizeof fs))
         fs[0] = 0;
-    mx = hi;
-    mn = lo;
-    for (int pass = 0; pass < 2; pass++) {
-        int pct = pass ? minpct : maxpct;
-        long best = lo, cap = hi / 100 * pct;
-        char *save = NULL, buf[1024];
-        if (pct <= 0 || pct >= 100)
-            continue;
-        copy(buf, sizeof buf, fs);
-        for (char *t = strtok_r(buf, " ", &save); t; t = strtok_r(NULL, " ", &save)) {
-            long f = atol(t);
-            if (f <= cap && f > best)
-                best = f;
-        }
-        if (!*fs)
-            best = cap;   /* a driver without a table (qcom-cpufreq-hw always has one) */
-        if (pass)
-            mn = best;
-        else
-            mx = best;
+    /* the vendor's floor for this cluster: no profile goes under it */
+    {
+        char want[16], buf[sizeof h->cfg.cpu_floor_khz], *save = NULL;
+        snprintf(want, sizeof want, "%s:", strrchr(pol, '/') + 1);
+        copy(buf, sizeof buf, h->cfg.cpu_floor_khz);
+        for (char *t = strtok_r(buf, " ,", &save); t; t = strtok_r(NULL, " ,", &save))
+            if (!strncmp(t, want, strlen(want))) {
+                long f = atol(t + strlen(want));
+                if (f > lo && f < hi)
+                    lo = f;
+            }
     }
+    mx = maxpct > 0 && maxpct < 100 ? nearest_under(fs, hi / 100 * maxpct, lo) : hi;
+    if (minpct < 0) {
+        snprintf(p, sizeof p, "%s/walt/hispeed_freq", pol);
+        if (hwd_read_long(p, &hs) || hs <= 0)
+            minpct = 55;
+    }
+    mn = minpct < 0 ? hs : minpct > 0 ? nearest_under(fs, hi / 100 * minpct, lo) : lo;
+    if (mn < lo)
+        mn = lo;
+    if (mn > mx)
+        mn = mx;
     snprintf(p, sizeof p, "%s/scaling_min_freq", pol);
     hwd_write_long(p, lo);
     snprintf(p, sizeof p, "%s/scaling_max_freq", pol);
@@ -971,7 +1194,7 @@ static void cluster(struct hwd *h, int idx, const char *gov, int maxpct, int min
     snprintf(p, sizeof p, "%s/scaling_available_governors", pol);
     if (hwd_read_line(p, govs, sizeof govs))
         govs[0] = 0;
-    /* a governor this kernel doesn't offer (schedutil on a vendor kernel that has walt): its own default */
+    /* a governor this kernel doesn't offer: the one it booted with */
     if (!has_word(govs, gov))
         gov = default_cpu_gov[idx];
     if (*gov) {
@@ -994,20 +1217,69 @@ static void gpu_governor(struct hwd *h, const char *gov)
     }
 }
 
+/* the GPU's limits: max and min as shares of its top clock (100 / 0: its full range). GPUBOOST's raised top is
+ * left alone when it is on. */
+static void gpu_limits(struct hwd *h, int maxpct, int minpct)
+{
+    char p[HWD_PATH + 32], fs[1024], buf[1024], *save = NULL;
+    long top = 0, bottom = 0, mx, mn;
+    if (!h->gpu[0])
+        return;
+    snprintf(p, sizeof p, "%s/available_frequencies", h->gpu);
+    if (hwd_read_line(p, fs, sizeof fs))
+        return;
+    copy(buf, sizeof buf, fs);
+    for (char *t = strtok_r(buf, " ", &save); t; t = strtok_r(NULL, " ", &save)) {
+        long f = atol(t);
+        if (f == h->cfg.gpu_boost_hz && !h->st.gpu_boost && f > h->cfg.gpu_stock_hz)
+            continue;   /* the boost clock counts only while GPUBOOST is on */
+        if (f > top)
+            top = f;
+        if (!bottom || f < bottom)
+            bottom = f;
+    }
+    if (!top)
+        return;
+    mx = maxpct < 100 ? nearest_under(fs, top / 100 * maxpct, bottom) : top;
+    mn = minpct > 0 ? nearest_under(fs, top / 100 * minpct, bottom) : bottom;
+    if (mn > mx)
+        mn = mx;
+    snprintf(p, sizeof p, "%s/min_freq", h->gpu);
+    hwd_write_long(p, bottom);
+    snprintf(p, sizeof p, "%s/max_freq", h->gpu);
+    hwd_write_long(p, mx);
+    snprintf(p, sizeof p, "%s/min_freq", h->gpu);
+    hwd_write_long(p, mn);
+}
+
+/* top-app's cpu.uclamp.min (the cpu cgroup v1 controller Android mounts at /dev/cpuctl), where it exists */
+static void uclamp_top_app(struct hwd *h, int pct)
+{
+    char p[HWD_PATH + 64], v[8];
+    hwd_join(p, sizeof p, h->cfg.dev, "cpuctl/top-app/cpu.uclamp.min");
+    if (!exists(p))
+        return;
+    snprintf(v, sizeof v, "%d", pct);
+    hwd_write_str(p, v);
+}
+
 int hwd_perf(struct hwd *h, const char *mode)
 {
-    int maxpct = 100, minpct = 0;
-    const char *gov = "schedutil";
+    int cap3 = 100, cap7 = 100, floor = 0, gmax = 100, gmin = 0, uclamp = 0, maxgov = 0;
     if (!strcmp(mode, "ui") || !strcmp(mode, "balanced")) {}
-    else if (!strcmp(mode, "powersave")) maxpct = 71;
-    else if (!strcmp(mode, "steady")) minpct = 55;
-    else if (!strcmp(mode, "performance") || !strcmp(mode, "superdrastic")) gov = "performance";
+    else if (!strcmp(mode, "powersave")) { cap3 = 70; cap7 = 60; gmax = 70; }
+    else if (!strcmp(mode, "steady")) floor = 55;
+    else if (!strcmp(mode, "performance")) { floor = -1; gmin = 50; uclamp = 10; }
+    else if (!strcmp(mode, "superdrastic")) { floor = -1; maxgov = 1; uclamp = 20; }
     else return -1;
-    for (int i = 0; i < h->npolicies; i++)
-        cluster(h, i, gov, maxpct, minpct);
-    /* the GPU: performance only for "performance"; otherwise the kernel's own governor. (The Linux image put the
-     * GPU on powersave for its software-drawn menu; Android's launcher is composited by the GPU, so it isn't) */
-    gpu_governor(h, !strcmp(mode, "performance") ? "performance" : "");
+    for (int i = 0; i < h->npolicies; i++) {
+        /* policy0 is the efficient cluster (never capped: capping it slows the UI), the last one the prime core */
+        int cap = i == 0 ? 100 : i == h->npolicies - 1 ? cap7 : cap3;
+        cluster(h, i, maxgov && i > 0 ? "performance" : base_governor(h, i), cap, floor);
+    }
+    gpu_governor(h, maxgov ? "performance" : "");
+    gpu_limits(h, gmax, gmin);
+    uclamp_top_app(h, uclamp);
     copy(h->st.perf, sizeof h->st.perf, mode);
     return 0;
 }
@@ -1057,7 +1329,7 @@ void hwd_perf_get(struct hwd *h, char *out, size_t n)
 
 /* the panels' backlights: hwd.conf's names, else the mainline names (the DSI panel drivers name their backlight
  * "<host>.<channel>": top on dsi@ae96000, bottom on dsi@ae94000), else a Qualcomm vendor kernel's panelN-backlight */
-static int backlight_dir(struct hwd *h, const char *which, char *out, size_t n)
+int hwd_backlight_dir(struct hwd *h, const char *which, char *out, size_t n)
 {
     const char *conf = !strcmp(which, "top") ? h->cfg.backlight_top : !strcmp(which, "bottom") ? h->cfg.backlight_bottom : NULL;
     /* (panel0 is the top 6" panel, panel1 the bottom 3.92" one: thor-screenblank confirmed the pairing on hardware) */
@@ -1065,7 +1337,9 @@ static int backlight_dir(struct hwd *h, const char *which, char *out, size_t n)
     const char *cand_bot[] = {"panel1-backlight", "ae94000.dsi.0", NULL};
     const char **cand = !strcmp(which, "top") ? cand_top : cand_bot;
     char rel[200];
-    if (!conf)
+    /* "none": not this daemon's (Android: the panels' brightness is the framework's, and their backlight nodes are
+     * sysfs_leds, which SELinux keeps from a core domain: android/system/sepolicy/README.md) */
+    if (!conf || !strcmp(conf, "none"))
         return -1;
     if (*conf) {
         snprintf(rel, sizeof rel, "class/backlight/%s", conf);
@@ -1084,7 +1358,7 @@ static int backlight_dir(struct hwd *h, const char *which, char *out, size_t n)
 int hwd_backlight_get(struct hwd *h, const char *which, long *val, long *max)
 {
     char d[HWD_PATH], p[HWD_PATH + 32];
-    if (backlight_dir(h, which, d, sizeof d))
+    if (hwd_backlight_dir(h, which, d, sizeof d))
         return -1;
     snprintf(p, sizeof p, "%s/max_brightness", d);
     if (hwd_read_long(p, max))
@@ -1097,7 +1371,7 @@ int hwd_backlight_set(struct hwd *h, const char *which, long val)
 {
     char d[HWD_PATH], p[HWD_PATH + 32];
     long max;
-    if (backlight_dir(h, which, d, sizeof d))
+    if (hwd_backlight_dir(h, which, d, sizeof d))
         return -1;
     snprintf(p, sizeof p, "%s/max_brightness", d);
     if (hwd_read_long(p, &max) || val < 0 || val > max)

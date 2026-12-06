@@ -1,0 +1,7 @@
+Current Alarm Manager state:
+  Settings:
+    min_futurity=+5s0ms
+
+  Current time: 2026-12-06 19:20:00.123
+nowRTC=1765048800123=2026-12-06 19:20:00.123 nowELAPSED=702500
+mLastTimeChangeClockTime=1765040000000=2026-12-06 16:53:20.000

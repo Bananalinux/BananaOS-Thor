@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ThorMenu: the Thor (AYN) button's menu over a game (docs/gaming-lineage/thormenu.md). A privileged app on
+     /system_ext signed with the platform key (Android.bp): every permission below that isn't "normal" is a signature
+     permission the platform key grants (protection levels read in frameworks/base lineage-24.0
+     core/res/AndroidManifest.xml); the privileged ones are also listed in privapp-permissions-org.bananaos.thormenu.xml.
+     It runs as platform_app (no shared user id, no SELinux domain of its own: it writes no sysfs node; banana-hwd does). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.bananaos.thormenu">
+
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="37" />
+
+    <!-- the menu over a game on its own screen (TYPE_APPLICATION_OVERLAY) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- the menu activity on the bottom screen from the background (a key press, not a tap on ThorMenu) -->
+    <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+    <!-- the game: which task is in front, back to it, the switcher, closing it (removeTask), the task callbacks -->
+    <uses-permission android:name="android.permission.REAL_GET_TASKS" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
+    <uses-permission android:name="android.permission.START_TASKS_FROM_RECENTS" />
+    <uses-permission android:name="android.permission.REMOVE_TASKS" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- screen mode: device states (CONTROL_DEVICE_STATE); brightness of each screen; refresh rate and haptics -->
+    <uses-permission android:name="android.permission.CONTROL_DEVICE_STATE" />
+    <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- the controller tied to a screen ("Auto-lock"), force landscape, the screenshot key -->
+    <uses-permission android:name="android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY" />
+    <uses-permission android:name="android.permission.SET_ORIENTATION" />
+    <uses-permission android:name="android.permission.INJECT_EVENTS" />
+    <!-- volume, Wi-Fi, Bluetooth, USB, Do Not Disturb (per-game profiles), LineageOS charging control -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
+    <uses-permission android:name="android.permission.MANAGE_USB" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="lineageos.permission.WRITE_SETTINGS" />
+
+    <!-- persistent: started at boot, restarted if it dies, so the key never waits for a process (App.java).
+         directBootAware: it is up before the first unlock (the key works on the lock screen's side too). -->
+    <application
+        android:name=".App"
+        android:label="@string/app_name"
+        android:persistent="true"
+        android:directBootAware="true"
+        android:defaultToDeviceProtectedStorage="true"
+        android:allowBackup="false"
+        android:hasCode="true"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".MenuActivity"
+            android:exported="false"
+            android:theme="@style/Menu"
+            android:taskAffinity="org.bananaos.thormenu.menu"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:resizeableActivity="true"
+            android:screenOrientation="unspecified"
+            android:directBootAware="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <!-- the performance mode as a Quick Settings tile (the same backend as the menu's row) -->
+        <service
+            android:name=".PerfTile"
+            android:exported="true"
+            android:label="Performance"
+            android:icon="@android:drawable/ic_menu_manage"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

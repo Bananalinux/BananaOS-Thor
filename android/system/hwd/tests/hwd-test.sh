@@ -5,7 +5,9 @@
 #             left:stick:N lights (R G B), panel0/panel1-backlight, kgsl, walt
 #   mainline  ROCKNIX's device tree: a pwm-fan hwmon nothing else drives, rgb:l1-r4 lights (B G R), the DSI
 #             backlights, devfreq 3d00000.gpu with a 1 GHz clock, schedutil
-# and the Home button through a pipe standing in for the input device (tap, then a hold).
+# and the Home button through a pipe standing in for the input device (tap, then a hold); and the stock-parity
+# commands (parity.c): PAD on a made-up moorechip-joystick node set, TOUCH on stand-in digitisers, BYPASS on a
+# made-up qcom-battery class. tests/padmap-test.c covers the remap layer's transform.
 #   sh android/system/hwd/tests/hwd-test.sh        (CC=clang to use another compiler; KEEP=1 keeps the trees)
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,9 +35,19 @@ file_is() {
 put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
 
 F="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-format-truncation"
-$CC $F -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" || { echo "FAIL build"; exit 1; }
+GP=$HERE/../../gaming/profiles
+$CC $F -I"$GP" -I"$HERE" -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" "$HERE/parity.c" "$HERE/pad.c" \
+    "$HERE/padmap.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" -lm || { echo "FAIL build"; exit 1; }
+printf "[@settings]\nrestore_delay_ms = 0\n[com.armsx2]\nperf = performance\nfan = max\nsystem = ps2\n" > "$T/gp-sys.conf"
+export BANANA_GAMEPROF_SYS=$T/gp-sys.conf BANANA_GAMEPROF_USER=$T/gp-user.conf
 $CC $F -o "$T/banana-hwc" "$HERE/banana-hwc.c" || { echo "FAIL build"; exit 1; }
+# (with ASan and UBSan where the compiler has their runtimes, else plain)
+SAN="ASan, UBSan"
+$CC $F -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/padmap-test" "$HERE/tests/padmap-test.c" \
+    "$HERE/padmap.c" -lm 2>/dev/null || { SAN="no sanitizers here"
+    $CC $F -o "$T/padmap-test" "$HERE/tests/padmap-test.c" "$HERE/padmap.c" -lm || { echo "FAIL build padmap-test"; exit 1; }; }
 ok "builds with $CC -Werror"
+"$T/padmap-test" && ok "padmap-test ($SAN)" || no "padmap-test"
 
 common_tree() {   # common_tree <root>: CPUs, memory, battery
     R=$1
@@ -63,7 +75,17 @@ vendor_tree() {
     for p in 0 3 7; do
         d=$R/sys/devices/system/cpu/cpufreq/policy$p
         put "$d/scaling_available_governors" "walt performance"; put "$d/scaling_governor" walt
+        put "$d/walt/hispeed_freq" 1400000
     done
+    put "$R/dev/cpuctl/top-app/cpu.uclamp.min" 0
+    # AYN's pad driver (moorechip-joystick.c's attributes), the charger's bypass node, two stand-in digitisers
+    j=$R/sys/class/moorechip-joystick/joystick
+    put "$j/layout" xbox; put "$j/triggers" both; put "$j/digital_trigger_threshold" 127; put "$j/ignore_mask" 0
+    put "$j/m0_function" none; put "$j/m1_function" none; put "$j/firmware_version" 0x0105
+    put "$j/calibration" "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"
+    put "$R/sys/class/qcom-battery/charging_enabled" 1
+    put "$R/dev/input/by-name/fts_ts" ""
+    put "$R/dev/input/by-name/fts_ts_secondary" ""
     th=$R/sys/class/thermal
     put "$th/cooling_device35/type" pwm-fan; put "$th/cooling_device35/cur_state" 2; put "$th/cooling_device35/max_state" 8
     put "$th/cooling_device3/type" thermal-cpufreq-0
@@ -137,6 +159,7 @@ printf '# test\nhome_devices =\nhome_hold_ms = 300\n' > "$R/hwd.conf"
 start "$R" "$R/hwd.conf"
 check "ping" "OK pong 1" PING
 check "caps" "fan fan_trips leds perf backlight_top backlight_bottom temps home" CAPS
+check "caps: parity" "home pad pad_m1 pad_m2 touch_top touch_bottom bypass remap" CAPS
 # the boot default, quiet: the CPU/GPU ladder as at boot, usb-therm's 43/45 C moved to 60/62 C
 file_is "quiet: usb-therm first trip 60 C" "$R/sys/class/thermal/thermal_zone9/trip_point_2_temp" 60000
 file_is "quiet: usb-therm keeps its gap" "$R/sys/class/thermal/thermal_zone9/trip_point_3_temp" 62000
@@ -171,23 +194,126 @@ check "leds battery" "OK" LEDS MODE battery
 file_is "leds: battery under 20 % is red" "$R/sys/class/leds/left:stick:1/multi_intensity" "255 0 0"
 check "leds get" "mode=battery color=ff8000 level=255 effect=none system=psx rings=8" LEDS
 check "bad colour" "ERR badarg" LEDS COLOR nope
-# clocks: walt kept (no schedutil on this kernel), performance where asked
-file_is "perf: performance governor" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_governor" performance
-file_is "perf: gpu performance" "$R/sys/class/kgsl/kgsl-3d0/devfreq/governor" performance
+# clocks (docs/gaming-lineage/perf.md): walt kept on every cluster, only limits and floors move
+file_is "performance: walt kept" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_governor" walt
+file_is "performance: floor at hispeed_freq" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_min_freq" 1400000
+file_is "performance: gpu's own governor" "$R/sys/class/kgsl/kgsl-3d0/devfreq/governor" msm-adreno-tz
+file_is "performance: top-app uclamp.min 10" "$R/dev/cpuctl/top-app/cpu.uclamp.min" 10
+check "perf superdrastic" "OK" PERF SET superdrastic
+file_is "superdrastic: performance governor on the big clusters" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_governor" performance
+file_is "superdrastic: walt on the little cluster" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_governor" walt
+file_is "superdrastic: gpu performance" "$R/sys/class/kgsl/kgsl-3d0/devfreq/governor" performance
+file_is "superdrastic: uclamp.min 20" "$R/dev/cpuctl/top-app/cpu.uclamp.min" 20
 check "perf powersave" "OK" PERF SET powersave
 file_is "powersave: walt kept" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_governor" walt
 file_is "powersave: 71 % cap" "$R/sys/devices/system/cpu/cpufreq/policy3/scaling_max_freq" 1400000
 file_is "powersave: gpu back to its own" "$R/sys/class/kgsl/kgsl-3d0/devfreq/governor" msm-adreno-tz
+file_is "powersave: prime cluster at 60 %" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq" 1000000
+file_is "powersave: little cluster never capped" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq" 2000000
+file_is "powersave: gpu at 70 %" "$R/sys/class/kgsl/kgsl-3d0/devfreq/max_freq" 220000000
+file_is "powersave: uclamp.min back to 0" "$R/dev/cpuctl/top-app/cpu.uclamp.min" 0
 check "perf steady" "OK" PERF SET steady
 file_is "steady: 55 % floor" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq" 1000000
 check "game end" "OK" GAME END
 check "perf get" "profile=ui" PERF
 check "no gpu boost here" "ERR unsupported" GPUBOOST on
+# the custom fan curve: on the trips backend the k-th of a zone's n fan trips goes where the curve reaches k/n
+check "fan curve" "OK" FAN CURVE 30:0,40:50,44:100
+file_is "curve: cpu's first trip at 50 %" "$R/sys/class/thermal/thermal_zone1/trip_point_2_temp" 40000
+file_is "curve: cpu's second trip at 100 %" "$R/sys/class/thermal/thermal_zone1/trip_point_3_temp" 44000
+file_is "curve: usb-therm kept quiet" "$R/sys/class/thermal/thermal_zone9/trip_point_2_temp" 60000
+check "fan get: custom" "mode=custom" FAN
+check "fan get: the curve" "curve=30:0,40:50,44:100" FAN
+check "curve must rise" "ERR badarg" FAN CURVE 40:50,30:60
+check "curve needs two points" "ERR badarg" FAN CURVE 40:50
+check "fan modes stock names" "OK" FAN MODE smart
+check "fan mode max back" "OK" FAN MODE max
+# the lights follow the screen: its sampled colour, and its brightness
+check "leds screen colour" "OK" LEDS SCREEN 00ff00
+check "leds mode screen" "OK" LEDS MODE screen
+file_is "leds: the screen's colour" "$R/sys/class/leds/left:stick:0/multi_intensity" "0 255 0"
+check "leds follow" "OK" LEDS FOLLOW 128
+file_is "leds: half the screen's brightness" "$R/sys/class/leds/left:stick:0/brightness" 128
+check "leds follow off" "OK" LEDS FOLLOW off
+file_is "leds: own level again" "$R/sys/class/leds/left:stick:0/brightness" 255
+check "leds follow bad" "ERR badarg" LEDS FOLLOW 300
 # panels
 check "backlight top" "OK 100 4095" BACKLIGHT top
 check "backlight bottom set" "OK" BACKLIGHT bottom 2000
 file_is "bottom is panel1" "$R/sys/class/backlight/panel1-backlight/brightness" 2000
 check "backlight out of range" "ERR failed" BACKLIGHT top 5000
+# stock parity: the pad's own settings (AynParts' names and values), kept and put back at start
+j=$R/sys/class/moorechip-joystick/joystick
+check "pad get" "layout=xbox triggers=both threshold=127 m1=none m2=none ignore=0 firmware=0x0105 remap=off" PAD
+check "pad layout" "OK" PAD LAYOUT nintendo
+file_is "pad: layout node" "$j/layout" nintendo
+check "pad layout bad" "ERR badarg" PAD LAYOUT sega
+check "pad triggers" "OK" PAD TRIGGERS digital
+check "pad threshold by name" "OK" PAD THRESHOLD three_quarters
+file_is "pad: threshold 189" "$j/digital_trigger_threshold" 189
+check "pad M1" "OK" PAD M1 screenshot
+file_is "pad: m0_function" "$j/m0_function" screenshot
+check "pad M2 bad" "ERR badarg" PAD M2 fly
+check "pad ignore (ban on use) triggers" "OK" PAD IGNORE triggers
+file_is "pad: ignore mask" "$j/ignore_mask" 30000
+check "pad ignore hex" "OK" PAD IGNORE c0000
+check "pad ignore too wide" "ERR badarg" PAD IGNORE 100000
+check "pad calibration" "OK" PAD CALIBRATION 1:2:3:4:5:6:7:8:9:10:11:12:13:14:15:16:17:18:19:20
+check "pad calibration short" "ERR badarg" PAD CALIBRATION 1:2:3
+check "pad remap kept, waiting for a pad" "OK waiting" PAD REMAP SET deadzone=8 abxy=1
+check "pad remap get" "OK on active=0" PAD REMAP
+check "pad remap words" "deadzone=8" PAD REMAP
+check "pad remap bad word" "ERR badarg" PAD REMAP SET wobble=3
+check "pad mouse without the layer" "ERR unsupported" PAD MOUSE on
+# touch off: the digitiser grabbed (here a stand-in file: no ioctl, taken as grabbed)
+check "touch get" "OK top=on bottom=on" TOUCH
+check "touch bottom off" "OK" TOUCH bottom off
+check "touch get: bottom off" "OK top=on bottom=off" TOUCH
+check "touch restore" "OK" TOUCH RESTORE
+check "touch get: both on" "OK top=on bottom=on" TOUCH
+check "touch bad" "ERR badarg" TOUCH left off
+# bypass: charging_enabled 0 while asked for, back to 1 under the floor (the battery here is at 15 %)
+put "$R/sys/class/power_supply/battery/capacity" 50
+check "bypass on" "OK" BYPASS ON
+file_is "bypass: charging off" "$R/sys/class/qcom-battery/charging_enabled" 0
+check "bypass get" "OK on held=0 charging_enabled=0 battery=50" BYPASS
+put "$R/sys/class/power_supply/battery/capacity" 10
+check "bypass on, under the floor" "OK" BYPASS ON
+file_is "bypass: the battery charges under the floor" "$R/sys/class/qcom-battery/charging_enabled" 1
+check "bypass held" "held=1" BYPASS
+check "bypass off" "OK" BYPASS OFF
+file_is "bypass off: charging back on" "$R/sys/class/qcom-battery/charging_enabled" 1
+check "bypass bad" "ERR badarg" BYPASS MAYBE
+# the remaining command paths
+check "pad threshold number" "OK" PAD THRESHOLD 200
+file_is "pad: threshold 200" "$j/digital_trigger_threshold" 200
+check "pad threshold too high" "ERR badarg" PAD THRESHOLD 256
+check "pad triggers bad" "ERR badarg" PAD TRIGGERS sometimes
+check "pad ignore by name: none" "OK" PAD IGNORE none
+check "pad no value" "ERR badarg" PAD LAYOUT
+check "pad unknown setting" "ERR badarg" PAD WOBBLE 1
+check "pad remap merged" "OK waiting" PAD REMAP SET invert=rx
+check "pad remap keeps earlier words" "abxy=1" PAD REMAP
+check "pad remap off" "OK" PAD REMAP OFF
+check "pad remap get: off" "OK off active=0" PAD REMAP
+check "pad remap identity is off" "OK" PAD REMAP SET deadzone=0
+check "pad get: remap off" "remap=off" PAD
+check "pad remap set again" "OK waiting" PAD REMAP SET abxy=1
+check "pad remap bad sub" "ERR badarg" PAD REMAP FLIP
+check "touch top off" "OK" TOUCH top off
+check "touch top off twice" "OK" TOUCH top off
+check "touch get: top off" "OK top=off bottom=on" TOUCH
+check "touch top on" "OK" TOUCH top on
+check "touch on when on" "OK" TOUCH bottom on
+check "touch no state" "ERR badarg" TOUCH top
+check "leds screen bad" "ERR badarg" LEDS SCREEN purple-ish
+check "fan curve too hot" "ERR badarg" FAN CURVE 40:0,120:100
+check "fan curve falling speed" "ERR badarg" FAN CURVE 40:50,60:20
+# a node the driver refuses (here a directory where the file should be): ERR failed, nothing kept
+rm -f "$j/m1_function"; mkdir "$j/m1_function"
+check "pad M2 refused by the node" "ERR failed" PAD M2 home
+rmdir "$j/m1_function"; put "$j/m1_function" none
+put "$R/sys/class/power_supply/battery/capacity" 15
 # statistics
 "$T/banana-hwc" -s "$SOCK" STATS >/dev/null
 printf 'cpu  1500 0 1500 8500 0 0 0 0 0 0\n' > "$R/proc/stat"
@@ -219,12 +345,26 @@ EVENT home hold
 EVENT home release"
 [ "$(cat "$R/events")" = "$want" ] && ok "home: tap, then hold mid-press and release" || no "home events" "$(cat "$R/events" | tr '\n' '|')"
 stop
-grep -q '^fan_mode=max$' "$R/data/hwd.state" && grep -q '^leds_mode=battery$' "$R/data/hwd.state" && ok "settings kept" || no "settings kept" "$(cat "$R/data/hwd.state")"
+grep -q '^fan_mode=max$' "$R/data/hwd.state" && grep -q '^leds_mode=screen$' "$R/data/hwd.state" && grep -q '^fan_curve=30:0,40:50,44:100$' "$R/data/hwd.state" && ok "settings kept" || no "settings kept" "$(cat "$R/data/hwd.state")"
 grep -q 'thermal_zone9/trip_point_2_temp 43000' "$R/data/hwd.state.trips" && ok "boot trips recorded" || no "boot trips recorded"
+grep -q '^pad_layout=nintendo$' "$R/data/hwd.state.parity" && grep -q '^pad_remap=.*abxy=1' "$R/data/hwd.state.parity" \
+    && ok "pad settings kept" || no "pad settings kept" "$(cat "$R/data/hwd.state.parity")"
+# a kernel (or AynParts) that put the pad back to its defaults: the kept settings come back at start
+put "$j/layout" xbox; put "$j/ignore_mask" fffff
 # a restart in the same boot: the moved trips are not taken for the boot values; the mode comes back
 start "$R" "$R/hwd.conf"
 check "restart keeps boot trips" "cpu-0-0-0:trip_point_2_temp=40000/50000" FAN TRIPS
 file_is "restart: max back on" "$R/sys/class/thermal/thermal_zone1/trip_point_2_temp" 40000
+file_is "restart: pad layout back" "$j/layout" nintendo
+file_is "restart: ignore mask back" "$j/ignore_mask" 0
+stop
+# the vendor's CPU floors (hwd.conf cpu_floor_khz): no profile goes under them
+printf 'home_devices =\ncpu_floor_khz = policy0:600000 policy7:1000000\n' > "$R/hwd.conf"
+start "$R" "$R/hwd.conf"
+check "perf balanced" "OK" PERF SET balanced
+file_is "balanced: vendor floor on policy0" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq" 600000
+file_is "balanced: vendor floor on policy7" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_min_freq" 1000000
+file_is "balanced: no floor where none is given" "$R/sys/devices/system/cpu/cpufreq/policy3/scaling_min_freq" 300000
 stop
 
 # ---------------------------------------------------------------- mainline (ROCKNIX's device tree)
@@ -252,6 +392,27 @@ check "suspend" "OK" SUSPEND
 file_is "asleep: fan stopped" "$R/sys/class/hwmon/hwmon2/pwm1" 0
 check "backlight top" "OK 10 255" BACKLIGHT top
 check "no bottom backlight node" "ERR unsupported" BACKLIGHT bottom
+check "no pad driver here" "ERR unsupported" PAD LAYOUT xbox
+check "no bypass node here" "ERR unsupported" BYPASS ON
+check "no digitiser here" "ERR unsupported" TOUCH top off
+check "resume" "OK" RESUME
+check "profile: none active" "OK active=none" PROFILE
+check "profile: game in front" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2 rip.moth.cocoonshell
+check "profile: perf applied" "profile=performance" PERF
+check "profile: fan applied" "mode=max" FAN
+check "profile: owner's settings kept" "OK" LEDS LEVEL high
+grep -q '^perf=balanced$' "$R/data/hwd.state" && ok "profile: state file keeps the owner's perf" || no "state perf" "$(grep perf "$R/data/hwd.state")"
+check "profile: game gone" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "profile: perf back" "profile=balanced" PERF
+check "profile: fan back" "mode=manual" FAN
+check "profile: set" "OK pkg=org.ppsspp.ppsspp perf=powersave" PROFILE SET org.ppsspp.ppsspp perf=powersave
+check "profile: bad value" "ERR badarg profile" PROFILE SET org.ppsspp.ppsspp perf=turbo
+check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST
+stop
+# LineageOS's hwd.conf: the backlights are the framework's ("none")
+printf 'backlight_top = none\nbacklight_bottom = none\n' > "$R/hwd.conf"
+start "$R" "$R/hwd.conf"
+check "backlight none" "ERR unsupported" BACKLIGHT top
 stop
 
 echo "$PASS passed, $FAIL failed"

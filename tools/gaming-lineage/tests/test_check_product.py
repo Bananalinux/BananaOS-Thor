@@ -152,6 +152,20 @@ class CheckProductTest(unittest.TestCase):
         self.assertNotIn("WARN  APK not fetched: banana-guarded", out)
         self.assertIn("INFO  guarded module: banana-guarded", out)
 
+    def test_board_variable_in_a_fragment(self):
+        self.fx.append("android/product/gaming/perf.mk", "PRODUCT_PRIVATE_SEPOLICY_DIRS += vendor/banana/x\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR board variable in a product makefile", out)
+
+    def test_find_ignore_prunes_like_soong(self):
+        write(f"{self.fx.banana}/tools/x/fixtures/bad/Android.bp", 'cc_binary {\n    name: "fx",\n    srcs: ["no.c"],\n}\n')
+        rc, out = self.fx.run()
+        self.assertIn("missing module source: fx", out)
+        write(f"{self.fx.banana}/tools/x/fixtures/.find-ignore", "")
+        rc, out = self.fx.run()
+        self.assertNotIn("missing module source: fx", out)
+
     def test_read_order_is_alphabetical_after_the_parent(self):
         rc, out = self.fx.run()
         order = [l for l in out.splitlines() if "read order" in l][0].split("read order: ", 1)[1].split(" -> ")

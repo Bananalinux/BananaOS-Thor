@@ -12,9 +12,15 @@
 # product-installed-modules / module-overrides). strip/Android.mk defines such modules (BananaStrip,
 # BananaStripAggressive) that install nothing and only override; gaming/strip.mk owns the removal policy.
 #
-# Variables that steer LineageOS's or AOSP's own makefiles (TARGET_EXCLUDES_AUDIOFX, PRODUCT_NO_CAMERA, ...) do
-# nothing here: those makefiles were inherited, and their ifeq's evaluated, before this file. Such switches belong in
-# lineage_banana_thor.mk, above the inherit-product lines.
+# How the build reads product makefiles (build/make/core/node_fns.mk, _import-node): a file is read in FULL first,
+# then the files it inherits, depth-first, each only once, in ALPHABETICAL order of their paths (get-inherited-nodes
+# sorts them), not in the order of the inherit-product lines. The PRODUCT_* lists, on the other hand, are assembled
+# in the order of the inherit-product lines. So a plain switch variable (TARGET_EXCLUDES_*, BANANA_*) is seen by
+# every inherited file only when it is set in lineage_banana_thor.mk itself; set here, it reaches vendor/lineage/*
+# (read after vendor/banana/...) but not build/make/* or device/ayn/* (read before).
+# Switches meant for LineageOS's, AOSP's or the device's makefiles therefore belong in lineage_banana_thor.mk.
+# The fragments below are read after this whole file (so they all see BANANA_EDITION), alphabetically among
+# themselves: a plain variable set in one fragment is not reliably visible in another.
 #
 
 BANANA_PRODUCT_DIR := vendor/banana/android/product
@@ -97,14 +103,14 @@ PRODUCT_SYSTEM_PROPERTIES += \
 # The device's dalvik heap (phone-xhdpi-6144-dalvik-heap.mk from qcs8550-common) is kept: it is a per-app ceiling,
 # not a reservation, and the emulators' Java front ends and Cocoon may need it.
 #
-# (TARGET_EXCLUDES_AUDIOFX was set here before: it was dead, because LineageOS reads it in common_mobile_full.mk,
-# which this product does not inherit and which would have been evaluated before this file anyway.)
+# (TARGET_EXCLUDES_AUDIOFX was set here before: it was dead, because LineageOS reads it only in
+# vendor/lineage/config/common_mobile_full.mk, which the mini configuration this product uses does not inherit.)
 
 # --- Gaming fragments ----------------------------------------------------------------------------------------------
 # Fixed order; each one is owned by one area (header of each file). inherit-product, not include: a fragment may
 # itself inherit products, and the build stops with "does not exist" on a missing fragment instead of skipping it.
 # The lines are literal (no $(foreach)) so that grep, LineageOS's tools and tools/gaming-lineage/check-product.sh
-# can follow them. Values are expanded in this order.
+# can follow them. PRODUCT_* values are assembled in this order (the files are READ alphabetically, see the top).
 #
 # Properties: two fragments (or a fragment and LineageOS/the device) assigning the same property in the same
 # partition with "=" and different values is a BUILD ERROR ("found duplicate sysprop assignments",

@@ -31,9 +31,14 @@ Each file's header names its area. The area that owns a fragment is the only one
 - **Properties**: two layers assigning the same property in the same partition with `=` and different values is a
   build error (`found duplicate sysprop assignments`, `build/make/tools/post_process_props.py`). Use `prop?=value`
   for a default another layer may override, and never set in a fragment what an earlier one sets.
-- **Switches that steer LineageOS's or AOSP's makefiles** (`TARGET_EXCLUDES_*`, `PRODUCT_NO_CAMERA`, ...) do nothing
-  here: those makefiles were evaluated before `banana.mk`. Ask for them in `lineage_banana_thor.mk`, above its
-  `inherit-product` lines.
+- **Read order is not line order.** The build reads a product makefile in full, then the files it inherits,
+  depth-first, each once, **alphabetically by path** (`build/make/core/node_fns.mk`, `_import-node` and
+  `get-inherited-nodes`); only the `PRODUCT_*` lists are assembled in `inherit-product` line order. So the
+  fragments are read as bench, cocoon, gamemode, home-boot, parity, perf, strip, thormenu, all after `banana.mk`
+  (they all see `BANANA_EDITION`), but a plain variable set in one fragment is not reliably seen by another, and
+  `device/ayn/*` and `build/make/*` are read before `vendor/banana/*`. Switches that steer LineageOS's, AOSP's or
+  the device's makefiles (`TARGET_EXCLUDES_*`, `WITH_*`, ...) go in `lineage_banana_thor.mk` itself; ask for them
+  there.
 - **Editions**: `BANANA_EDITION` is `lite` (default: no Google apps; the build every measurement is taken on) or
   `full` (adds Google apps for parity with the stock Thor's Play Store). Test it with `ifeq ($(BANANA_EDITION),full)`.
 - Every package, removal and property gets a one-line reason next to it.

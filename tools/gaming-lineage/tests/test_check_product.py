@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Tests for tools/gaming-lineage/check_product.py.
+
+Builds a tiny fake LineageOS tree (build/make, device/ayn/odin2thor, vendor/lineage) in a temporary directory and a
+fake BananaOS repository holding a COPY of this repository's real android/product (so the real banana.mk,
+lineage_banana_thor.mk and gaming fragments are what gets evaluated), then breaks things one at a time.
+
+    python3 -I tools/gaming-lineage/tests/test_check_product.py
+"""
+
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from contextlib import redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.dirname(HERE))
+import check_product  # noqa: E402
+
+FAKE_LINEAGE_ODIN2THOR = """\
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
+
+# Inherit from odin2thor device
+$(call inherit-product, device/ayn/odin2thor/device.mk)
+
+# Inherit some common Lineage stuff.
+$(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)
+
+PRODUCT_NAME := lineage_odin2thor
+PRODUCT_DEVICE := odin2thor
+PRODUCT_MANUFACTURER := AYN
+PRODUCT_BRAND := AYN
+PRODUCT_MODEL := Thor
+PRODUCT_SYSTEM_DEVICE := thor
+PRODUCT_SYSTEM_NAME := Thor
+
+PRODUCT_BUILD_PROP_OVERRIDES += \\
+    SystemDevice=Thor \\
+    SystemName=thor \\
+    DeviceProduct=odin2thor
+"""
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(textwrap.dedent(text))
+
+
+class Fixture:
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(prefix="check-product-test-")
+        self.top = os.path.join(self.dir, "top")
+        self.banana = os.path.join(self.dir, "banana")
+        t, b = self.top, self.banana
+        write(f"{t}/build/make/target/product/core_64_bit_only.mk", "PRODUCT_VENDOR_PROPERTIES += ro.zygote=zygote64\n")
+        write(f"{t}/build/make/target/product/full_base.mk", "PRODUCT_PACKAGES += Settings\n")
+        write(f"{t}/build/make/core/envsetup.mk", "ART_APEX_JARS := com.android.art:core-oj\n")
+        write(f"{t}/device/ayn/odin2thor/lineage_odin2thor.mk", FAKE_LINEAGE_ODIN2THOR)
+        write(f"{t}/device/ayn/odin2thor/device.mk", """\
+            PRODUCT_PACKAGES += charger_rgb
+            PRODUCT_SOONG_NAMESPACES += $(LOCAL_PATH)
+            $(call inherit-product, hardware/ayn/overlay/dualscreen/dualscreen.mk)
+            """)
+        write(f"{t}/device/ayn/odin2thor/Android.bp", 'soong_namespace {}\ncc_binary {\n    name: "charger_rgb",\n}\n')
+        write(f"{t}/hardware/ayn/overlay/dualscreen/dualscreen.mk", """\
+            PRODUCT_PACKAGES += DualScreenFrameworksResCommon
+            PRODUCT_SOONG_NAMESPACES += $(LOCAL_PATH)
+            """)
+        write(f"{t}/hardware/ayn/overlay/dualscreen/Android.bp",
+              'soong_namespace {}\nruntime_resource_overlay {\n    name: "DualScreenFrameworksResCommon",\n}\n')
+        write(f"{t}/vendor/lineage/config/common_mini_tablet_wifionly.mk", """\
+            PRODUCT_PACKAGES += Launcher3QuickStep
+            ifneq ($(TARGET_EXCLUDES_AUDIOFX),true)
+            PRODUCT_PACKAGES += AudioFX
+            endif
+            """)
+        write(f"{t}/vendor/lineage/config/common_full_tablet_wifionly.mk", "PRODUCT_PACKAGES += Etar\n")
+        write(f"{t}/packages/apps/Launcher3/Android.bp",
+              'android_app {\n    name: "Launcher3QuickStep",\n    overrides: ["Launcher3"],\n}\n')
+        # The fake BananaOS repository: the real product files, plus stand-ins for modules other areas define.
+        shutil.copytree(os.path.join(REPO, "android", "product"), f"{b}/android/product")
+        shutil.copytree(os.path.join(REPO, "android", "manifest"), f"{b}/android/manifest")
+        write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
+        write(f"{b}/android/cocoon/Cocoon.apk", "")
+        write(f"{b}/android/system/Android.bp", 'cc_binary {\n    name: "banana-hwd",\n}\n'
+              'phony {\n    name: "banana_emulators",\n    required: ["banana-retroarch"],\n}\n'
+              'android_app_import {\n    name: "banana-retroarch",\n    apk: "apks/RetroArch.apk",\n}\n')
+
+    def run(self, *extra, manifest=False):
+        argv = ["--top", self.top, "--banana", self.banana, "--require", "Cocoon",
+                "--forbid", "BananaLauncher,Launcher3,Launcher3QuickStep", "-v"]
+        if manifest:
+            argv += ["--manifest", f"{self.banana}/android/manifest/banana.xml"]
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = check_product.main(argv + list(extra))
+        return rc, buf.getvalue()
+
+    def append(self, rel, text):
+        with open(os.path.join(self.banana, rel), "a") as f:
+            f.write(textwrap.dedent(text))
+
+    def cleanup(self):
+        shutil.rmtree(self.dir)
+
+
+class CheckProductTest(unittest.TestCase):
+    def setUp(self):
+        self.fx = Fixture()
+
+    def tearDown(self):
+        self.fx.cleanup()
+
+    def errors(self, out):
+        return [l for l in out.splitlines() if l.startswith("ERROR")]
+
+    def test_real_product_files_are_clean(self):
+        rc, out = self.fx.run()
+        self.assertEqual(self.errors(out), [], out)
+        self.assertEqual(rc, 0)
+        self.assertIn("Launcher3QuickStep is overridden by BananaStrip", out)
+        # banana_emulators' required: pulls banana-retroarch in, whose apk is missing.
+        self.assertIn("WARN  missing module source: banana-retroarch", out)
+
+    def test_read_order_is_alphabetical_after_the_parent(self):
+        rc, out = self.fx.run()
+        order = [l for l in out.splitlines() if "read order" in l][0].split("read order: ", 1)[1].split(" -> ")
+        frags = [os.path.basename(p) for p in order if "/gaming/" in p]
+        self.assertEqual(frags, sorted(frags))
+        self.assertEqual(len(frags), 8)
+        self.assertLess(order.index("device/ayn/odin2thor/device.mk"),
+                        order.index("vendor/banana/android/product/banana.mk"))
+        self.assertLess(order.index("vendor/banana/android/product/banana.mk"),
+                        order.index("vendor/lineage/config/common_mini_tablet_wifionly.mk"))
+
+    def test_missing_fragment_is_an_error(self):
+        os.remove(f"{self.fx.banana}/android/product/gaming/perf.mk")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("inherit-product vendor/banana/android/product/gaming/perf.mk does not exist", out)
+
+    def test_missing_upstream_makefile_in_a_present_repo_is_an_error(self):
+        os.remove(f"{self.fx.top}/hardware/ayn/overlay/dualscreen/dualscreen.mk")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("hardware/ayn/overlay/dualscreen/dualscreen.mk does not exist", out)
+
+    def test_makefile_in_an_absent_repo_is_only_info(self):
+        self.fx.append("android/product/gaming/bench.mk",
+                       "$(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("INFO  not in the clones", out)
+
+    def test_undefined_own_module(self):
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += ThorMenu\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR undefined module: ThorMenu", out)
+        rc, out = self.fx.run("--expect-external", "ThorMenu")
+        self.assertEqual(rc, 0, out)
+
+    def test_cocoon_required(self):
+        shutil.rmtree(f"{self.fx.banana}/android/cocoon")
+        rc, out = self.fx.run()
+        self.assertIn("ERROR undefined module: Cocoon", out)
+
+    def test_soong_namespace_must_be_listed(self):
+        write(f"{self.fx.banana}/android/menu/Android.bp",
+              'soong_namespace {}\nandroid_app {\n    name: "ThorMenu",\n}\n')
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += ThorMenu\n")
+        rc, out = self.fx.run()
+        self.assertIn("ERROR namespace: ThorMenu", out)
+        self.fx.append("android/product/gaming/thormenu.mk",
+                       "PRODUCT_SOONG_NAMESPACES += vendor/banana/android/menu\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+
+    def test_duplicate_sysprops(self):
+        self.fx.append("android/product/gaming/perf.mk", "PRODUCT_PRODUCT_PROPERTIES += ro.lmk.kill_heaviest_task=false\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR duplicate sysprop: [product]", out)
+
+    def test_same_value_or_optional_sysprop_is_fine(self):
+        self.fx.append("android/product/gaming/perf.mk", """\
+            PRODUCT_PRODUCT_PROPERTIES += ro.lmk.kill_heaviest_task=true
+            PRODUCT_PRODUCT_PROPERTIES += ro.banana.thing?=1
+            """)
+        self.fx.append("android/product/gaming/parity.mk", "PRODUCT_PRODUCT_PROPERTIES += ro.banana.thing=2\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+
+    def test_same_prop_in_different_partitions_is_fine(self):
+        self.fx.append("android/product/gaming/perf.mk", "PRODUCT_VENDOR_PROPERTIES += ro.lmk.kill_heaviest_task=false\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+
+    def test_edition_switch(self):
+        self.fx.append("android/product/gaming/strip.mk", """\
+            ifeq ($(BANANA_EDITION),full)
+            PRODUCT_PACKAGES += GmsCore
+            endif
+            """)
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)   # lite: GmsCore not added, so not reported
+        rc, out = self.fx.run("-D", "BANANA_EDITION=full")
+        self.assertIn("ERROR undefined module: GmsCore", out)
+        rc, out = self.fx.run("-D", "BANANA_EDITION=bogus")
+        self.assertIn("BANANA_EDITION must be lite or full", out)
+
+    def test_fragment_sees_banana_mk_variables_but_not_a_later_fragment(self):
+        # strip.mk is read after cocoon.mk (alphabetical), so cocoon.mk can't see a variable strip.mk sets.
+        self.fx.append("android/product/gaming/strip.mk", "BANANA_FROM_STRIP := yes\n")
+        self.fx.append("android/product/gaming/cocoon.mk", """\
+            ifeq ($(BANANA_FROM_STRIP),yes)
+            PRODUCT_PACKAGES += SeenTooEarly
+            endif
+            ifeq ($(BANANA_EDITION),lite)
+            PRODUCT_PACKAGES += SeenEditionLite
+            endif
+            """)
+        rc, out = self.fx.run()
+        self.assertNotIn("SeenTooEarly", out)
+        self.assertIn("ERROR undefined module: SeenEditionLite", out)
+
+    def test_stock_launcher_without_override_is_forbidden(self):
+        with open(f"{self.fx.banana}/android/product/banana.mk") as f:
+            text = f.read()
+        with open(f"{self.fx.banana}/android/product/banana.mk", "w") as f:
+            f.write(text.replace("    BananaStrip\n", "    banana-hwd\n"))
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR forbidden module: Launcher3QuickStep would be installed", out)
+
+    def test_device_line_drift(self):
+        p = f"{self.fx.top}/device/ayn/odin2thor/lineage_odin2thor.mk"
+        with open(p, "a") as f:
+            f.write("PRODUCT_CHARACTERISTICS := tablet,nosdcard\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR device lines", out)
+
+    def test_manifest_pins(self):
+        d = f"{self.fx.top}/device/ayn/odin2thor"
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@t")
+        for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+            subprocess.run(["git", *cmd], cwd=d, check=True, env=env, capture_output=True)
+        rc, out = self.fx.run(manifest=True)
+        self.assertIn("ERROR manifest: device/ayn/odin2thor: clone is at", out)
+        self.assertIn("WARN  manifest: kernel/ayn/qcs8550", out)   # no clone: not checked, not an error
+        self.assertNotIn("linkfile src android/product/BoardConfigBanana.mk missing", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,8 +15,9 @@
 # check-product.sh compares them): the device tree, the proprietary files and LineageOS's updater all key on
 # PRODUCT_DEVICE odin2thor.
 #
-# Switches that steer LineageOS's or AOSP's makefiles must be set ABOVE the inherit-product lines below, because
-# those makefiles evaluate their ifeq's when inherited (banana.mk comes last and is too late for them).
+# Switches that steer LineageOS's, AOSP's or the device's makefiles (TARGET_EXCLUDES_*, WITH_*, ...) go in THIS
+# file: the build reads this file in full before any file it inherits (build/make/core/node_fns.mk, _import-node),
+# and reads the inherited ones alphabetically by path, so this is the only place every one of them sees.
 #
 
 # Inherit from those products. Most specific first. (As lineage_odin2thor.mk.)

@@ -802,6 +802,8 @@ def main(argv=None):
     ap.add_argument("--expect-external", default="", help="comma-separated modules allowed to be undefined")
     ap.add_argument("--require", default="", help="comma-separated modules the product must install")
     ap.add_argument("--forbid", default="", help="comma-separated modules the product must not install")
+    ap.add_argument("--launchers", default="banana=BananaLauncher,cocoon=Cocoon",
+                    help="BANANA_LAUNCHER value=HOME module pairs: exactly the chosen one must be installed")
     ap.add_argument("-D", action="append", default=[], help="NAME=VALUE make variable (e.g. BANANA_EDITION=full)")
     ap.add_argument("-v", action="store_true", help="also print informational lines")
     args = ap.parse_args(argv)
@@ -822,9 +824,9 @@ def main(argv=None):
     for d in args.D:
         k, _, v = d.partition("=")
         variables[k] = v
-    for k in ("BANANA_EDITION", "BANANA_STRIP_AGGRESSIVE"):
-        if k in os.environ and k not in variables:
-            variables[k] = os.environ[k]
+    for k, v in os.environ.items():   # BananaOS's switches come from the environment, as with "breakfast"
+        if k.startswith("BANANA_") and k not in variables:
+            variables[k] = v
 
     # Variables build/make/core/envsetup.mk defines before product config (ART_APEX_JARS, ...): its plain literal
     # assignments, read without the rest of that file.
@@ -877,6 +879,22 @@ def main(argv=None):
                                                     f"module overrides it)")
         elif mod in overridden:
             report.add("INFO", "forbidden module", f"{mod} is overridden by {overridden[mod]}")
+
+    # The HOME app: exactly the one BANANA_LAUNCHER chooses (value after the product's own ?= default).
+    launchers = dict(p.split("=", 1) for p in args.launchers.split(",") if "=" in p)
+    if launchers:
+        chosen = prod.make.get("BANANA_LAUNCHER").strip()
+        if chosen not in launchers:
+            report.add("ERROR", "launcher", f"BANANA_LAUNCHER is \"{chosen}\"; expected one of {', '.join(launchers)}")
+        for value, module in sorted(launchers.items()):
+            if value == chosen and module not in installed:
+                why = "not defined anywhere" if module not in index.defs else "defined but not in PRODUCT_PACKAGES"
+                report.add("ERROR", "launcher", f"BANANA_LAUNCHER={chosen} needs the HOME app {module} installed ({why})")
+            elif value != chosen and module in installed:
+                report.add("ERROR", "launcher", f"{module} is installed although BANANA_LAUNCHER={chosen}: two HOME "
+                                                f"apps bring back the launcher chooser")
+            elif value == chosen:
+                report.add("INFO", "launcher", f"BANANA_LAUNCHER={chosen}: {module} installed")
 
     report.add("INFO", "read order", " -> ".join(prod.order))
     report.print()

@@ -8,7 +8,7 @@
 #      Seedvault (backup), Twelve (music), AudioFX and the Google Sans Flex font, none of which this handheld
 #      needs. The mini one (common_mobile_mini.mk -> common_mobile.mk) keeps everything LineageOS's framework,
 #      Settings and SystemUI need; tablet.mk and wifionly.mk are inherited by both.
-#   2. BananaOS's gaming layer on top (banana.mk): Cocoon as the only launcher, the hardware daemon, the emulators,
+#   2. BananaOS's gaming layer on top (banana.mk): one launcher (BananaOS's own, or Cocoon as an option), the hardware daemon, the emulators,
 #      the strip, and the gaming fragments in android/product/gaming/.
 #
 # Keep the device lines identical to lineage_odin2thor.mk (check it after every sync; tools/gaming-lineage/
@@ -33,7 +33,16 @@
 #   BANANA_OTA_URI=https://...      gaming/strip.mk: keep LineageOS's Updater, pointed at BananaOS's feed
 #   BANANA_BOOTANIMATION=short|lineage|none, BANANA_NAVBAR=hidden|shown   gaming/home-boot.mk
 #   BANANA_PERF_*                   gaming/perf.mk (zram compressor, MGLRU, USAP, blur, lmkd, speed-compiled apps)
+#   BANANA_LAUNCHER=banana|cocoon   set and checked below; gaming/launcher.mk and gaming/cocoon.mk gate on it
 #   BANANA_COCOON_ALLOW_MISSING     gaming/cocoon.mk: build without Cocoon's APK (a tree that hasn't fetched it)
+
+# The HOME app: exactly one. banana (default): BananaOS's own launcher (gaming/launcher.mk). cocoon: Cocoon
+# (gaming/cocoon.mk), an option for builds that obtain it themselves: it is not shipped by default (no licence to
+# redistribute it). Checked here because both fragments, read later and independently, gate themselves on it.
+BANANA_LAUNCHER ?= banana
+ifeq ($(filter banana cocoon,$(BANANA_LAUNCHER)),)
+$(error BANANA_LAUNCHER must be banana or cocoon, not "$(BANANA_LAUNCHER)")
+endif
 
 # LineageOS's GMS switch, for the full edition. It must be set here, not in strip.mk: it is also read by
 # vendor/lineage/config/BoardConfigReservedSize.mk (without it, /product keeps 1188036608 bytes, ~1.1 GB, empty for a GApps zip,

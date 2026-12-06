@@ -2,14 +2,15 @@
 
 `lineage_banana_thor` is LineageOS's own Thor product (`device/ayn/odin2thor/lineage_odin2thor.mk`) on LineageOS's
 mini wifi-only tablet base, plus `android/product/banana.mk`. `banana.mk` holds what the whole product depends on
-(Cocoon as the only launcher, `banana-hwd`, the emulators, the overlays, `ro.banana.*` properties) and then inherits one
+(`banana-hwd`, the emulators, the overlays, `ro.banana.*` properties) and then inherits one
 fragment per area from this directory, always in this order:
 
 | # | Fragment | Area |
 |---|----------|------|
-| 1 | `cocoon.mk` | Cocoon, the only launcher: the `Cocoon` module's companions, default HOME, second-screen HOME |
+| 1a | `launcher.mk` | BananaOS's own launcher (`BananaLauncher`), the default HOME on both screens, when `BANANA_LAUNCHER=banana` (default) |
+| 1b | `cocoon.mk` | Cocoon as the HOME app when `BANANA_LAUNCHER=cocoon` (an option: not shipped by default, no licence) |
 | 2 | `strip.mk` | What is removed from the LineageOS base (override modules), the lite/full edition package sets |
-| 3 | `home-boot.mk` | Boot straight into Cocoon, the Home key on both screens, immersive and rotation defaults |
+| 3 | `home-boot.mk` | Boot straight into the launcher, the Home key on both screens, immersive and rotation defaults |
 | 4 | `thormenu.mk` | The Thor button menu (AYN's quick menu): in-game, back to play; its Quick Settings tiles |
 | 5 | `parity.mk` | Every capability of the stock Thor: controller, sticks, fan, lights, both screens, docking |
 | 6 | `perf.mk` | Performance profiles (Max / Normal / Power save) and their backends, memory tuning |
@@ -38,13 +39,16 @@ Each file's header names its area. The area that owns a fragment is the only one
   having been read first. Reason: the build reads a product makefile in full, then the files it inherits,
   depth-first, each once, **alphabetically by path** (`build/make/core/node_fns.mk`, `_import-node` and
   `get-inherited-nodes`), not in `inherit-product` line order; only the `PRODUCT_*` lists are assembled in line
-  order. The fragments are therefore read bench, cocoon, gamemode, home-boot, parity, perf, strip, thormenu, after
+  order. The fragments are therefore read bench, cocoon, gamemode, home-boot, launcher, parity, perf, strip, thormenu, after
   all of `banana.mk` and `lineage_banana_thor.mk`. Shared values are defined in `lineage_banana_thor.mk`.
 - **Switches go in `lineage_banana_thor.mk`, before its inherits.** Anything that steers an inherited makefile
   (LineageOS's `TARGET_EXCLUDES_*`, `WITH_GMS`, `WITH_*`, a device or AOSP switch, and BananaOS's own
   `BANANA_*` switches are listed there) is set there: it is the only file read before every other one.
   Set in `banana.mk` or a fragment it is too late for `build/make/*` and `device/ayn/*`, which are read earlier. A
   fragment that needs a new switch asks for it there, with its reason.
+- **Launcher**: `BANANA_LAUNCHER` (`banana` default, or `cocoon`) is set and checked in `lineage_banana_thor.mk`.
+  `launcher.mk` adds its HOME app only for `banana`, `cocoon.mk` only for `cocoon`; nothing else adds a HOME
+  activity. check-product.sh requires exactly the chosen one installed and the stock launchers overridden.
 - **Editions**: `BANANA_EDITION` is `lite` (default: no Google apps; the build every measurement is taken on) or
   `full` (Google apps from MindTheGapps for parity with the stock Thor's Play Store). `strip.mk` is its one source:
   it checks the value, sets `ro.banana.edition`, stops if `vendor/gapps` is missing (the optional manifest

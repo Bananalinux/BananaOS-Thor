@@ -2,7 +2,7 @@
 # BananaOS's gaming layer on LineageOS for the AYN Thor: what it adds, what it takes out, and how it is tuned.
 # Inherited by lineage_banana_thor.mk after the device and LineageOS's common configuration.
 #
-# This file holds what the whole product depends on (the launcher choice, the hardware daemon, the edition switch)
+# This file holds what the whole product depends on (the hardware daemon, the emulators, the overlays, properties)
 # and then inherits the gaming fragments in android/product/gaming/, one per area, in a FIXED order (see below and
 # android/product/gaming/README.md). Each area owns its fragment; this file only wires them in.
 #
@@ -26,12 +26,11 @@
 BANANA_PRODUCT_DIR := vendor/banana/android/product
 
 # --- The launcher --------------------------------------------------------------------------------------------------
-# Cocoon is the ONLY launcher: once Launcher3/Trebuchet/QuickStep are overridden away (strip), it is the only HOME
-# activity, so Android makes it the default HOME without asking. The module is defined in this repository by the
-# Cocoon area (gaming/cocoon.mk adds what goes with it). BananaLauncher, the earlier menu-as-an-app, is no longer
-# installed: two HOME apps would bring back the "choose a launcher" dialog on first boot.
-PRODUCT_PACKAGES += \
-    Cocoon
+# Exactly one HOME app, chosen by BANANA_LAUNCHER in lineage_banana_thor.mk: "banana" (default) installs BananaOS's
+# own launcher (gaming/launcher.mk), "cocoon" installs Cocoon (gaming/cocoon.mk; not shipped by default: no licence
+# to redistribute it). Each of the two fragments gates itself on the switch, so only one adds a HOME activity; with
+# Launcher3/Trebuchet/QuickStep overridden away (strip.mk) it is the only HOME, and Android makes it the default
+# without asking. Two HOME apps would bring back the "choose a launcher" dialog on first boot.
 
 # --- BananaOS ------------------------------------------------------------------------------------------------------
 # Defined in android/system:
@@ -85,7 +84,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
     persist.sys.usb.config=mtp,adb
 
 # The device's dalvik heap (phone-xhdpi-6144-dalvik-heap.mk from qcs8550-common) is kept: it is a per-app ceiling,
-# not a reservation, and the emulators' Java front ends and Cocoon may need it.
+# not a reservation, and the emulators' Java front ends and the launcher may need it.
 #
 # (TARGET_EXCLUDES_AUDIOFX was set here before: it was dead, because LineageOS reads it only in
 # vendor/lineage/config/common_mobile_full.mk, which the mini configuration this product uses does not inherit.)
@@ -100,6 +99,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
 # partition with "=" and different values is a BUILD ERROR ("found duplicate sysprop assignments",
 # build/make/tools/post_process_props.py; LineageOS does not set BUILD_BROKEN_DUP_SYSPROP). Use "prop?=value" for a
 # default another layer may override; check-product.sh reports such clashes.
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/launcher.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/cocoon.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/strip.mk)
 $(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/home-boot.mk)

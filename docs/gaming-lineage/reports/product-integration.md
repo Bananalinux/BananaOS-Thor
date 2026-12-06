@@ -11,8 +11,8 @@ Thor. Everything below was checked against shallow clones of the pinned reposito
 | `android/manifest/banana.xml` | Every Thor tree re-pinned to its `lineage-24.0` tip of 2026-12-06; `vendor/banana` now syncs `JorreFog/BananaOS-Thor` |
 | `android/manifest/banana-gapps.xml` | New, optional: MindTheGapps `vendor_gapps` (`cinnamonbun`, 68db0aa) for the full edition only |
 | `android/product/lineage_banana_thor.mk` | The switches block before the inherits: lists every `BANANA_*` switch; full edition sets `WITH_GMS := true` |
-| `android/product/banana.mk` | Cocoon replaces BananaLauncher as the only launcher; BananaStrip lines and `ro.banana.edition` moved out (strip.mk owns removals); a dead `TARGET_EXCLUDES_AUDIOFX` removed; inherits the 8 gaming fragments, in literal lines |
-| `android/product/gaming/{cocoon,strip,home-boot,thormenu,parity,perf,gamemode,bench}.mk` | Placeholders naming their area; the owners replace them |
+| `android/product/banana.mk` | No launcher of its own: launcher.mk or cocoon.mk per `BANANA_LAUNCHER`; BananaStrip lines and `ro.banana.edition` moved out (strip.mk owns removals); a dead `TARGET_EXCLUDES_AUDIOFX` removed; inherits the 8 gaming fragments, in literal lines |
+| `android/product/gaming/{launcher,cocoon,strip,home-boot,thormenu,parity,perf,gamemode,bench}.mk` | Placeholders naming their area (strip, perf, home-boot now the owners'); the owners replace them |
 | `android/product/gaming/README.md` | The fragment rules |
 | `android/product/AndroidProducts.mk` | Comments: how the product is found, `breakfast` = `lunch lineage_banana_thor-cp2a-userdebug`, naming |
 | `android/launcher/Android.bp` → `Android.bp.disabled` | BananaLauncher, plus its two permission-xml modules, out of Soong's parse (README says how to re-enable) |
@@ -63,10 +63,22 @@ hardware pin: the build would stop) and relies on the new vendor tree for the MC
 - MindTheGapps `cinnamonbun` exists (ls-remote) and has `arm64/arm64-vendor.mk` (shallow treeless clone at 68db0aa).
 
 Current checker result on the real clones, after merging the lead branch (agent 2's strip.mk, agent 6's perf.mk,
-agent 8's home-boot.mk), with default switches and with the aggressive/extras/bootanimation/perf switches on:
-**1 error, `Cocoon` undefined**, until the Cocoon area's module is merged. Launcher3, Launcher3QuickStep and
-DualScreenLauncher3ResCommon are overridden by strip.mk's BananaStrip. No duplicate sysprops: `ro.banana.edition` is
-set only by strip.mk. Warnings: the 11 emulator APKs not fetched.
+agent 8's home-boot.mk), for both launcher choices and with the aggressive/extras/bootanimation/perf switches on:
+**1 error, the chosen HOME app is not installed** (`BananaLauncher` for `BANANA_LAUNCHER=banana`, `Cocoon` for
+`cocoon`), until agent 6's `launcher.mk` plus the from-source `android/launcher/Android.bp` and agent 3's `cocoon.mk`
+are merged. Launcher3, Launcher3QuickStep and DualScreenLauncher3ResCommon are overridden by strip.mk's
+BananaStrip. No duplicate sysprops: `ro.banana.edition` is set only by strip.mk. Warnings: the 11 emulator APKs
+not fetched.
+
+## Launcher choice (owner decision: Cocoon can't ship without a licence)
+
+- `BANANA_LAUNCHER ?= banana` (banana or cocoon, anything else stops with an error) in `lineage_banana_thor.mk`.
+- `banana.mk` no longer adds a launcher itself; it inherits `gaming/launcher.mk` (BananaOS's launcher, agent 6;
+  placeholder here) and `gaming/cocoon.mk` (agent 3), each gated on the switch.
+- `check-product.sh` requires exactly the chosen HOME module installed, errors if the other one is installed too,
+  and still forbids the stock launchers unless overridden.
+- `android/launcher/Android.bp.disabled` is left as is for agent 6 to replace.
+- perf.mk's `BANANA_PERF_SPEED_APPS` default is still `Cocoon ThorMenu`; it should name `BananaLauncher` (agent 6).
 
 ## After the merge
 
@@ -107,9 +119,10 @@ set only by strip.mk. Warnings: the 11 emulator APKs not fetched.
   AYN's stock firmware of Thor.20260112.215904 on both slots (and removes OpenABL). LineageOS requires stock Android
   13 firmware underneath before the first install. The radio images are Git LFS: git-lfs must be installed before
   syncing.
-- **Stale secondary-HOME overlay.** `android/product/overlay/BananaFrameworks` still sets
-  `config_secondaryHomePackage` to `org.bananaos.launcher`, which is no longer installed. It must be changed to
-  Cocoon's package by the overlay's owner (Cocoon / home-boot area).
+- **Secondary-HOME overlay follows the launcher.** `android/product/overlay/BananaFrameworks` sets
+  `config_secondaryHomePackage` to one fixed package (`org.bananaos.launcher` when last read). With a launcher
+  switch, the value must come from per-launcher overlays (one in launcher.mk, one in cocoon.mk), or the bottom
+  screen's HOME is wrong for one of the two choices. Owners: the launcher and Cocoon areas.
 - **Google SetupWizard** comes with MindTheGapps' full set; strip.mk's BananaProvisionOverlay and
   `ro.setupwizard.mode=DISABLED` (banana.mk) should make it skip, which is unverified.
 - **Prebuilt APKs**: Soong parses every Android.bp. A module whose APK isn't fetched can fail the parse even if not
@@ -119,4 +132,4 @@ set only by strip.mk. Warnings: the 11 emulator APKs not fetched.
 
 - A real sync (`repo init` lineage-24.0 + banana.xml, plus banana-gapps.xml for full) and `breakfast banana_thor`
   on a 300 GB / 32 GB machine; then `m bacon` for both editions.
-- On a Thor: Cocoon as the default HOME on both screens, first boot without a wizard, adb on first boot.
+- On a Thor: the chosen launcher (BananaLauncher by default) as the default HOME on both screens, first boot without a wizard, adb on first boot.

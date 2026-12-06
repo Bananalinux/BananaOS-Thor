@@ -7,9 +7,10 @@
 #
 # TOP is laid out like a LineageOS checkout (device/ayn/odin2thor, vendor/lineage, build/make, ...); any subset
 # works, and a real checkout works too. This repository is linked in as TOP/vendor/banana. Defaults: the product
-# lineage_banana_thor, the manifest android/manifest/banana.xml, Cocoon required as an installed module, and the
-# stock launchers (Launcher3, Launcher3QuickStep, Trebuchet...) and BananaLauncher forbidden: LineageOS still adds
-# Launcher3QuickStep, so an installed module must override it (the strip's BananaStrip does).
+# lineage_banana_thor, the manifest android/manifest/banana.xml, exactly one HOME app (BananaLauncher when
+# BANANA_LAUNCHER=banana, the default; Cocoon when BANANA_LAUNCHER=cocoon), and the stock launchers (Launcher3,
+# Launcher3QuickStep, Trebuchet...) forbidden: LineageOS still adds Launcher3QuickStep, so an installed module must
+# override it (strip.mk's BananaStrip does). BANANA_* switches are taken from the environment or -D NAME=VALUE.
 #
 # Options are passed to check_product.py: -D BANANA_EDITION=full, --expect-external A,B, --require, --forbid, -v.
 # Exit status: 0 no errors, 1 errors, 2 usage.
@@ -21,4 +22,4 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 exec python3 -I "$HERE/check_product.py" --top "$TOP" --banana "$REPO" \
     --manifest "$REPO/android/manifest/banana.xml" \
-    --require Cocoon --forbid BananaLauncher,Launcher3,Launcher3QuickStep,Launcher3QuickStepGo,Trebuchet,TrebuchetQuickStep "$@"
+    --forbid Launcher3,Launcher3QuickStep,Launcher3QuickStepGo,Trebuchet,TrebuchetQuickStep "$@"

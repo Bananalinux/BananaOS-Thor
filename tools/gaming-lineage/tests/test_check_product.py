@@ -87,13 +87,19 @@ class Fixture:
               'android_app {\n    name: "Launcher3QuickStep",\n    overrides: ["Launcher3"],\n}\n')
         # The fake BananaOS repository: the real product files, plus stand-ins for modules other areas define.
         shutil.copytree(os.path.join(REPO, "android"), f"{b}/android")   # all areas' real modules and fragments
+        # Stand-ins for the two HOME apps and their gated fragments, until the owners' versions are merged.
+        write(f"{b}/android/launcher-standin/Android.bp", 'android_app {\n    name: "BananaLauncher",\n}\n')
+        with open(f"{b}/android/product/gaming/launcher.mk", "a") as f:
+            f.write("ifeq ($(BANANA_LAUNCHER),banana)\nPRODUCT_PACKAGES += BananaLauncher\nendif\n")
+        with open(f"{b}/android/product/gaming/cocoon.mk", "a") as f:
+            f.write("ifeq ($(BANANA_LAUNCHER),cocoon)\nPRODUCT_PACKAGES += Cocoon\nendif\n")
         if not os.path.exists(f"{b}/android/cocoon"):   # until the Cocoon area's module is merged
             write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
             write(f"{b}/android/cocoon/Cocoon.apk", "")
 
     def run(self, *extra, manifest=False):
-        argv = ["--top", self.top, "--banana", self.banana, "--require", "Cocoon",
-                "--forbid", "BananaLauncher,Launcher3,Launcher3QuickStep", "-v"]
+        argv = ["--top", self.top, "--banana", self.banana,
+                "--forbid", "Launcher3,Launcher3QuickStep", "-v"]
         if manifest:
             argv += ["--manifest", f"{self.banana}/android/manifest/banana.xml"]
         buf = io.StringIO()
@@ -140,7 +146,7 @@ class CheckProductTest(unittest.TestCase):
         order = [l for l in out.splitlines() if "read order" in l][0].split("read order: ", 1)[1].split(" -> ")
         frags = [os.path.basename(p) for p in order if "/gaming/" in p]
         self.assertEqual(frags, sorted(frags))
-        self.assertEqual(len(frags), 8)
+        self.assertEqual(len(frags), 9)
         self.assertLess(order.index("device/ayn/odin2thor/device.mk"),
                         order.index("vendor/banana/android/product/banana.mk"))
         self.assertLess(order.index("vendor/banana/android/product/banana.mk"),
@@ -173,10 +179,36 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run("--expect-external", "ThorMenu")
         self.assertEqual(rc, 0, out)
 
-    def test_cocoon_required(self):
-        shutil.rmtree(f"{self.fx.banana}/android/cocoon")
+    def test_launcher_default_is_banana(self):
         rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("BANANA_LAUNCHER=banana: BananaLauncher installed", out)
+
+    def test_launcher_cocoon(self):
+        rc, out = self.fx.run("-D", "BANANA_LAUNCHER=cocoon")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("BANANA_LAUNCHER=cocoon: Cocoon installed", out)
+        shutil.rmtree(f"{self.fx.banana}/android/cocoon")
+        rc, out = self.fx.run("-D", "BANANA_LAUNCHER=cocoon")
         self.assertIn("ERROR undefined module: Cocoon", out)
+
+    def test_launcher_bad_value(self):
+        rc, out = self.fx.run("-D", "BANANA_LAUNCHER=launcher3")
+        self.assertEqual(rc, 1)
+        self.assertIn("BANANA_LAUNCHER must be banana or cocoon", out)
+
+    def test_two_home_apps(self):
+        self.fx.append("android/product/gaming/gamemode.mk", "PRODUCT_PACKAGES += Cocoon\n")
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("Cocoon is installed although BANANA_LAUNCHER=banana", out)
+
+    def test_launcher_not_installed(self):
+        p = f"{self.fx.banana}/android/product/gaming/launcher.mk"
+        with open(p, "w") as f:
+            f.write("# empty\n")
+        rc, out = self.fx.run()
+        self.assertIn("needs the HOME app BananaLauncher installed (defined but not in PRODUCT_PACKAGES)", out)
 
     def test_soong_namespace_must_be_listed(self):
         write(f"{self.fx.banana}/android/menu/Android.bp",

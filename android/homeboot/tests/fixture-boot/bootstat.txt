@@ -1,0 +1,4 @@
+Boot events:
+------------
+boot_complete: 16
+boot_complete_no_encryption: 16

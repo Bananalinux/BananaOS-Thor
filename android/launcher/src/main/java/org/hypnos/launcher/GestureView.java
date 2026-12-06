@@ -148,6 +148,19 @@ public final class GestureView extends View {
         invalidate();
     }
 
+    /** sent to the TV: out through a side edge (side -1 left, 1 right), keeping the finger's velocity */
+    public void throwSide(int side, float vx, float vy) {
+        if (card == CARD_OFF) return;
+        card = CARD_OUT;
+        cx.set(Tokens.SPATIAL_DEFAULT); cy.set(Tokens.SPATIAL_DEFAULT);
+        cx.velocity = vx; cy.velocity = vy;
+        float w = getWidth(), s = scale.value;
+        cx.to(side < 0 ? -w * s / 2 - 48 * d.dp : w + w * s / 2 + 48 * d.dp);
+        tvHint.to(0);
+        release();
+        invalidate();
+    }
+
     /** a thrown app arriving on this screen: in from the hinge at fromScale, growing to fill it, then gone */
     public void throwIn(Tile app, Tile icon, float fromScale, float fromX) {
         this.app = app;
@@ -310,7 +323,7 @@ public final class GestureView extends View {
         moving |= stagger;
 
         // a card's journey ends: out of sight, at full size again, inside its chip
-        if (card == CARD_OUT && (!cy.moving() || outOfSight())) { card = CARD_OFF; scrim.to(0); moving = true; }
+        if (card == CARD_OUT && ((!cy.moving() && !cx.moving()) || outOfSight())) { card = CARD_OFF; scrim.to(0); moving = true; }
         if (card == CARD_BACK && !scale.moving() && !cx.moving() && !cy.moving()) card = CARD_OFF;
         if (card == CARD_IN && !scale.moving() && !cy.moving()) { if (cardIn.target != 0) { cardIn.set(Tokens.EFFECTS_DEFAULT); cardIn.to(0); moving = true; } else if (!cardIn.moving()) card = CARD_OFF; }
         if (card == CARD_CHIP && !toChip.moving()) card = CARD_OFF;
@@ -332,7 +345,8 @@ public final class GestureView extends View {
 
     /** the thrown card has left this screen entirely */
     private boolean outOfSight() {
-        float half = getHeight() * scale.value / 2;
+        float half = getHeight() * scale.value / 2, halfW = getWidth() * scale.value / 2;
+        if (cx.value + halfW < 0 || cx.value - halfW > getWidth()) return true;	// (out through a side: the TV)
         return hinge == EdgeGesture.HINGE_TOP ? cy.value + half < 0 : cy.value - half > getHeight();
     }
 

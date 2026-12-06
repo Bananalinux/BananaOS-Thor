@@ -208,7 +208,7 @@ public final class GesturePreview {
     /** the finger lets go: the outcome, done as Gestures does it (the move itself is the system's) */
     static int letGo(Scene s, Tile app, Tile icon, float x, float y) {
         EdgeGesture g = s.gBottom;
-        float vy = -g.vAway(ms), vx = g.vSide(ms);
+        float va = g.vAway(ms), vx = g.vSide(ms), vy = g.hinge == EdgeGesture.HINGE_TOP ? va : -va;	// (screen pixels/s)
         int r = g.up(x, y, ms);
         s.top.glow(false);
         switch (r) {

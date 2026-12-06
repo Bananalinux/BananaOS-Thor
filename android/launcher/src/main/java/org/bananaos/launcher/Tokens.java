@@ -82,8 +82,27 @@ public final class Tokens {
     /** focus: the item's scale, its outline (primary) and the outline's gap from the item */
     public static final float FOCUS_SCALE = 1.06f, FOCUS_OUTLINE = 3, FOCUS_GAP = 3;
 
+    // ---- layout (dp): everything sits on an 8dp grid (4dp for the gaps inside a component) -------------------------
+    public static final float GRID = 8;
+    /**
+     * The hero's backdrop: how much of the focused picture's colour is mixed into the surface behind the hero, and
+     * the most relative luminance that mix may have, so onSurface text over it keeps a contrast of 4.5:1 or more
+     * (Draw.tint lowers the mix for bright pictures).
+     */
+    public static final float HERO_TINT = 0.5f, HERO_TINT_MAX_LUMINANCE = 0.085f;
+    /**
+     * The hero's picture backdrop (the focused game's screenshot, when it has one): the most opaque it is drawn
+     * (a white screenshot at this over the surface still leaves on-surface text 4.5:1), where its left edge is as
+     * a part of the width, and how much of its own width it takes to rise from nothing to that.
+     */
+    public static final float BACKDROP_ALPHA = 0.32f, BACKDROP_LEFT = 0.3f, BACKDROP_RAMP = 0.5f;
+    /** how long the focus must rest before a backdrop is decoded (ms): fast D-pad scrolling decodes nothing */
+    public static final int BACKDROP_DELAY_MS = 140;
+    /** the scrim at the foot of a picture with white text on it (black, this opaque where the text is) */
+    public static final float ART_SCRIM = 0.80f;
+
     // ---- type scale (sp: size, line height; weight 400 unless named) -----------------------------------------------
-    public static final float DISPLAY_SMALL = 36, HEADLINE_LARGE = 32, HEADLINE_MEDIUM = 28, HEADLINE_SMALL = 24,
+    public static final float DISPLAY_MEDIUM = 45, DISPLAY_SMALL = 36, HEADLINE_LARGE = 32, HEADLINE_MEDIUM = 28, HEADLINE_SMALL = 24,
             TITLE_LARGE = 22, TITLE_MEDIUM = 16 /* 500 */, TITLE_SMALL = 14 /* 500 */, BODY_LARGE = 16,
             BODY_MEDIUM = 14, LABEL_LARGE = 14 /* 500 */, LABEL_MEDIUM = 12 /* 500 */, LABEL_SMALL = 11 /* 500 */;
 

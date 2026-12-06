@@ -2,25 +2,32 @@ package org.bananaos.launcher;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 
 /**
- * The drawing both screens share: cards, pills, the focus state, text cut to a width, the status glyphs. Every object
- * it draws with is made once here; nothing is allocated while drawing a frame.
+ * The drawing both screens share: pictures and tonal plates, pills and chips, the focus state, scrims and fades
+ * (gradients: never a blur), text cut to a width or onto two lines, the status and gamepad glyphs. Every object it
+ * draws with is made once here; nothing is allocated while drawing a frame (a title's cut is made the first time the
+ * tile is drawn and kept in the tile).
  */
 final class Draw {
     final Tokens t;
     final float dp, sp;
     final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG), image = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    /** black from clear to Tokens.ART_SCRIM, top to bottom of a unit square: the scrim under text on a picture */
+    final Paint scrim;
     final Typeface regular, medium;
     private final Path path = new Path();
     private final RectF r = new RectF();
     private final Rect src = new Rect();
+    private final float[] radii = new float[8];
 
     Draw(Tokens t, float density, float fontScale) {
         this.t = t;
@@ -31,6 +38,24 @@ final class Draw {
         Typeface m;
         try { m = Typeface.create("sans-serif-medium", Typeface.NORMAL); } catch (RuntimeException e) { m = null; }
         medium = m != null ? m : Typeface.DEFAULT_BOLD;
+        scrim = gradient(0, 1, new int[] { 0x00000000, withAlpha(0xFF000000, Tokens.ART_SCRIM * 0.55f), withAlpha(0xFF000000, Tokens.ART_SCRIM) },
+                new float[] { 0f, 0.45f, 1f });
+    }
+
+    /** a paint that fills a unit square with a gradient from (0, 0) to (x, y); drawn stretched with unit() */
+    static Paint gradient(float x, float y, int[] colors, float[] stops) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(0, 0, x, y, colors, stops, Shader.TileMode.CLAMP));
+        return p;
+    }
+
+    /** a gradient paint (gradient()) stretched over a rectangle; tp below b flips it */
+    void unit(Canvas c, Paint p, float l, float tp, float rt, float b) {
+        int save = c.save();
+        c.translate(l, tp);
+        c.scale(rt - l, b - tp);
+        c.drawRect(0, 0, 1, 1, p);
+        c.restoreToCount(save);
     }
 
     /** a rounded rectangle; radius < 0: a pill */
@@ -39,6 +64,26 @@ final class Draw {
         float rad = radius < 0 ? (b - tp) / 2f : radius;
         fill.setColor(color);
         c.drawRoundRect(r, rad, rad, fill);
+    }
+
+    /** a rounded rectangle's outline, drawn inside its edge */
+    void outline(Canvas c, float l, float tp, float rt, float b, float radius, float width, int color) {
+        r.set(l + width / 2, tp + width / 2, rt - width / 2, b - width / 2);
+        float rad = radius < 0 ? (b - tp) / 2f : radius;
+        line.setStrokeWidth(width);
+        line.setColor(color);
+        c.drawRoundRect(r, rad, rad, line);
+    }
+
+    /** a rectangle with its left and its right corners rounded apart (a connected button group's buttons) */
+    void round(Canvas c, float l, float tp, float rt, float b, float left, float right, int color) {
+        r.set(l, tp, rt, b);
+        radii[0] = radii[1] = radii[6] = radii[7] = left;
+        radii[2] = radii[3] = radii[4] = radii[5] = right;
+        path.reset();
+        path.addRoundRect(r, radii, Path.Direction.CW);
+        fill.setColor(color);
+        c.drawPath(path, fill);
     }
 
     /** the Material 3 focus ring: an outline in primary, a gap outside the item */
@@ -52,47 +97,108 @@ final class Draw {
         c.drawRoundRect(r, rad, rad, line);
     }
 
-    /** a card: the image center-cropped into a rounded rectangle, or a tonal plate with the title */
-    void card(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius, boolean titleOnPlate) {
-        r.set(l, tp, rt, b);
-        if (tile.image != null) {
-            Bitmap bm = tile.image;
-            float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
-            float s = Math.max(w / bw, h / bh);
-            int cw = (int) (w / s), ch = (int) (h / s);
-            int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
-            src.set(x, y, x + cw, y + ch);
-            path.reset();
-            path.addRoundRect(r, radius, radius, Path.Direction.CW);
-            int save = c.save();
-            c.clipPath(path);
-            c.drawBitmap(bm, src, r, image);
-            c.restoreToCount(save);
-            return;
-        }
-        int bg = tile.tone == 0 ? t.primaryContainer : tile.tone == 1 ? t.secondaryContainer : t.tertiaryContainer;
-        int fg = tile.tone == 0 ? t.onPrimaryContainer : tile.tone == 1 ? t.onSecondaryContainer : t.onTertiaryContainer;
-        round(c, l, tp, rt, b, radius, bg);
-        if (titleOnPlate && tile.title != null) {
-            text.setTypeface(medium);
-            text.setTextSize(Tokens.TITLE_MEDIUM * sp);
-            text.setColor(fg);
-            float pad = 12 * dp;
-            textIn(c, tile, l + pad, b - pad, rt - l - 2 * pad);
+    /** a focused item's lift off the surface: three soft steps of the scrim color under it (no blur) */
+    void shadow(Canvas c, float l, float tp, float rt, float b, float radius, float amount) {
+        if (amount <= 0.01f) return;
+        int color = withAlpha(t.scrim, 0.14f * Math.min(1f, amount));
+        for (int i = 3; i >= 1; i--) {
+            float e = i * 3 * dp;
+            round(c, l - e, tp - e + 6 * dp, rt + e, b + e + 6 * dp, radius + e, color);
         }
     }
 
-    /** a strip of color across the foot of a rounded card (a title's scrim), inside the card's corners */
-    void foot(Canvas c, float l, float tp, float rt, float b, float radius, float h, int color) {
+    /** the tile's picture center-cropped into a rounded rectangle, with the text scrim over its foot if scrimH > 0 */
+    void art(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius, float scrimH) {
+        Bitmap bm = tile.image;
         r.set(l, tp, rt, b);
+        float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
+        float s = Math.max(w / bw, h / bh);
+        int cw = Math.max(1, (int) (w / s)), ch = Math.max(1, (int) (h / s));
+        int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
+        src.set(x, y, x + cw, y + ch);
         path.reset();
         path.addRoundRect(r, radius, radius, Path.Direction.CW);
         int save = c.save();
         c.clipPath(path);
-        fill.setColor(color);
-        c.drawRect(l, b - h, rt, b, fill);
+        c.drawBitmap(bm, src, r, image);
+        if (scrimH > 0) unit(c, scrim, l, b - scrimH, rt, b);
         c.restoreToCount(save);
     }
+
+    /**
+     * A picture center-cropped into a rectangle at an opacity that rises from nothing at its left edge over the
+     * first `ramp` of its width (the hero's backdrop: it comes out of whatever is under it, with no edge). The rise
+     * is 24 whole-pixel strips of the same picture through a clip, each a step more opaque: no shader per picture,
+     * nothing allocated.
+     */
+    void picture(Canvas c, Bitmap bm, float l, float tp, float rt, float b, float alpha, float ramp) {
+        if (alpha <= 0.004f) return;
+        float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
+        float s = Math.max(w / bw, h / bh);
+        int cw = Math.max(1, (int) (w / s)), ch = Math.max(1, (int) (h / s));
+        int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
+        src.set(x, y, x + cw, y + ch);
+        r.set(l, tp, rt, b);
+        final int steps = 24;
+        float edge = Math.round(l);
+        for (int i = 0; i <= steps; i++) {
+            float next = i == steps ? rt : Math.round(l + w * ramp * (i + 1) / steps);
+            image.setAlpha(Math.round(255 * Math.min(1f, alpha) * (i == steps ? 1f : (i + 0.5f) / steps)));
+            int save = c.save();
+            c.clipRect(edge, tp, next, b);
+            c.drawBitmap(bm, src, r, image);
+            c.restoreToCount(save);
+            edge = next;
+        }
+        image.setAlpha(255);
+    }
+
+    /**
+     * A cover in a card of another shape. Box art comes in every proportion (tall cases, square ones, wide boxes):
+     * one within 15% of the card's is cropped to it; any other is shown whole, centered, on its own dark tone.
+     */
+    void cover(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius) {
+        Bitmap bm = tile.image;
+        float w = rt - l, h = b - tp, ba = bm.getWidth() / (float) bm.getHeight(), ratio = ba / (w / h);
+        if (ratio > 0.87f && ratio < 1.15f) { art(c, tile, l, tp, rt, b, radius, 0); return; }
+        round(c, l, tp, rt, b, radius, around(tile));
+        float iw = ratio > 1 ? w : h * ba, ih = ratio > 1 ? w / ba : h;
+        src.set(0, 0, bm.getWidth(), bm.getHeight());
+        path.reset();
+        r.set(l, tp, rt, b);
+        path.addRoundRect(r, radius, radius, Path.Direction.CW);
+        int save = c.save();
+        c.clipPath(path);
+        r.set(l + (w - iw) / 2, tp + (h - ih) / 2, l + (w + iw) / 2, tp + (h + ih) / 2);
+        c.drawBitmap(bm, src, r, image);
+        c.restoreToCount(save);
+    }
+
+    /** the dark tone of the tile's picture (kept in the tile: worked out once, not per frame) */
+    int around(Tile tile) {
+        if (tile.around == 0) tile.around = tint(t.surfaceContainerHighest, tile.average != 0 ? tile.average : t.surfaceContainerHighest);
+        return tile.around;
+    }
+
+    /**
+     * A tile without a picture: a plate in the tile's tonal container with an emblem (a disc a tone lighter and the
+     * title's first letter), so a missing cover reads as a design and not as a hole. (cx, cy): the emblem's center.
+     */
+    void plate(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius, float cx, float cy, float emblem) {
+        int bg = container(tile), fg = onContainer(tile);
+        round(c, l, tp, rt, b, radius, bg);
+        fill.setColor(withAlpha(fg, 0.12f));
+        c.drawCircle(cx, cy, emblem / 2, fill);
+        float size = emblem * 0.5f;
+        text.setTypeface(medium);
+        text.setTextSize(size);
+        text.setColor(fg);
+        c.drawText(tile.initial, cx - text.measureText(tile.initial) / 2, cy + size * 0.36f, text);
+    }
+
+    int container(Tile tile) { return tile.tone == 0 ? t.primaryContainer : tile.tone == 1 ? t.secondaryContainer : t.tertiaryContainer; }
+
+    int onContainer(Tile tile) { return tile.tone == 0 ? t.onPrimaryContainer : tile.tone == 1 ? t.onSecondaryContainer : t.onTertiaryContainer; }
 
     /** the tile's title at (x, baseline), cut with an ellipsis to width (the cut is kept in the tile) */
     void textIn(Canvas c, Tile tile, float x, float baseline, float width) {
@@ -101,6 +207,23 @@ final class Draw {
             tile.cutFor = width;
         }
         c.drawText(tile.cut, x, baseline, text);
+    }
+
+    /**
+     * The tile's title on up to two lines of a width, broken between words, the second cut with an ellipsis: into
+     * tile.line1 and line2 (kept in the tile). Measured with the text paint as it is set.
+     */
+    void lines(Tile tile, float width) {
+        if (tile.linesFor == width && tile.line1 != null) return;
+        tile.linesFor = width;
+        String s = tile.title == null ? "" : tile.title;
+        tile.line2 = null;
+        if (text.measureText(s) <= width) { tile.line1 = s; return; }
+        int n = Math.max(1, text.breakText(s, true, width, null));
+        int space = s.lastIndexOf(' ', n);
+        int at = space > 0 ? space : n;
+        tile.line1 = s.substring(0, at).trim();
+        tile.line2 = cut(s.substring(at).trim(), width);
     }
 
     String cut(String s, float width) {
@@ -123,7 +246,24 @@ final class Draw {
         return text.measureText(s);
     }
 
+    /** a chip: a small tonal rectangle (corner small) with a label; returns its width */
+    float chip(Canvas c, String s, float x, float tp, float h, int bg, int fg) {
+        float w = width(s, Tokens.LABEL_LARGE, medium) + 24 * dp;
+        round(c, x, tp, x + w, tp + h, Tokens.CORNER_SMALL * dp, bg);
+        label(c, s, x + 12 * dp, tp + h / 2 + 5 * dp, Tokens.LABEL_LARGE, medium, fg);
+        return w;
+    }
+
     // ---- glyphs (drawn, not fonts or vector assets: a few lines each) ------------------------------------------------
+
+    /** a gamepad button: a disc with its letter (A, X, Y), or a pill for a longer name (L1, R1); returns its width */
+    float button(Canvas c, String name, float x, float cy, float h, int bg, int fg) {
+        float tw = width(name, Tokens.LABEL_MEDIUM, medium);
+        float w = name.length() > 1 ? tw + 14 * dp : h;
+        round(c, x, cy - h / 2, x + w, cy + h / 2, Tokens.PILL, bg);
+        label(c, name, x + (w - tw) / 2, cy + 4.3f * dp, Tokens.LABEL_MEDIUM, medium, fg);
+        return w;
+    }
 
     /** battery: a rounded body with the level filled, a tip; charging adds a bolt-like notch */
     void battery(Canvas c, float x, float cy, float h, int percent, boolean charging, int color) {
@@ -170,6 +310,13 @@ final class Draw {
         c.drawLine(cx - h, cy + h, cx + h, cy - h, line);
     }
 
+    /** two stacked cards (the empty states' glyph): outlines in color */
+    void stack(Canvas c, float cx, float cy, float size, int color) {
+        float w = size * 0.62f, h = size * 0.44f, o = size * 0.12f, rad = size * 0.09f, sw = 2 * dp;
+        outline(c, cx - w / 2 + o, cy - h / 2 - o, cx + w / 2 + o, cy + h / 2 - o, rad, sw, withAlpha(color, 0.45f));
+        outline(c, cx - w / 2 - o, cy - h / 2 + o, cx + w / 2 - o, cy + h / 2 + o, rad, sw, color);
+    }
+
     static int withAlpha(int color, float a) {
         int al = Math.round(((color >>> 24) & 0xff) * Math.max(0f, Math.min(1f, a)));
         return (al << 24) | (color & 0xffffff);
@@ -182,5 +329,36 @@ final class Draw {
         int br = (b >> 16) & 0xff, bg = (b >> 8) & 0xff, bb = b & 0xff, ba = (b >>> 24);
         return ((int) (aa + (ba - aa) * f) << 24) | ((int) (ar + (br - ar) * f) << 16)
                 | ((int) (ag + (bg - ag) * f) << 8) | (int) (ab + (bb - ab) * f);
+    }
+
+    /** relative luminance (WCAG 2), 0 to 1 */
+    static float luminance(int color) {
+        return 0.2126f * linear((color >> 16) & 0xff) + 0.7152f * linear((color >> 8) & 0xff) + 0.0722f * linear(color & 0xff);
+    }
+
+    private static float linear(int v) {
+        float s = v / 255f;
+        return s <= 0.04045f ? s / 12.92f : (float) Math.pow((s + 0.055f) / 1.055f, 2.4f);
+    }
+
+    /** the contrast of two opaque colors (WCAG 2), 1 to 21 */
+    static float contrast(int a, int b) {
+        float la = luminance(a), lb = luminance(b);
+        return (Math.max(la, lb) + 0.05f) / (Math.min(la, lb) + 0.05f);
+    }
+
+    /**
+     * The hero's backdrop color for a picture's color: Tokens.HERO_TINT of it over the surface, less for a bright
+     * picture so the result stays under HERO_TINT_MAX_LUMINANCE (text on it keeps its contrast). Not for a frame:
+     * called when the focus moves.
+     */
+    static int tint(int surface, int color) {
+        float f = Tokens.HERO_TINT;
+        int out = mix(surface, color | 0xFF000000, f);
+        for (int i = 0; i < 6 && luminance(out) > Tokens.HERO_TINT_MAX_LUMINANCE; i++) {
+            f *= 0.8f;
+            out = mix(surface, color | 0xFF000000, f);
+        }
+        return out;
     }
 }

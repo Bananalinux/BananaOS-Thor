@@ -60,12 +60,26 @@ public class HomeActivity extends Activity {
     static TopView.Listener listener(Activity a, TopView v) {
         return new TopView.Listener() {
             private long lastLeds;
+            // the hero's backdrop: the focused game's screenshot, asked for once the focus has rested
+            private Tile want;
+            private final Runnable load = () -> {
+                final Tile t = want;
+                if (!backdrops || t == null || !(t.payload instanceof Library.Game)) { v.setBackdrop(null); return; }
+                float dp = a.getResources().getDisplayMetrics().density;
+                Art.backdrop((Library.Game) t.payload, v.getWidth(), (int) (TopView.BACKDROP_H * dp), b -> {
+                    if (want == t) v.setBackdrop(b);
+                    else if (b != null) b.recycle();	// (the focus moved on while it was decoded)
+                });
+            };
             @Override public void open(Tile t, int row) {
                 int display = a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
                 if (t.payload instanceof Library.Game) Games.launch(a, (Library.Game) t.payload, display);
                 else if (t.payload instanceof Apps.Entry) Games.app(a, (Apps.Entry) t.payload, display);
             }
             @Override public void focused(Tile t) {
+                want = t;
+                Core.ui.removeCallbacks(load);
+                Core.ui.postDelayed(load, Tokens.BACKDROP_DELAY_MS);
                 // the stick lights in mode "screen": the focused picture's colour, at most 4 times a second
                 long now = System.currentTimeMillis();
                 if (t.average == 0 || now - lastLeds < 250) return;
@@ -82,26 +96,44 @@ public class HomeActivity extends Activity {
     /** the dock or the library changed outside this activity (a pin from the bottom screen) */
     static void refresh() { if (current != null) current.fill(); }
 
+    /**
+     * Screenshot backdrops in the hero: on unless the preference "backdrop" is false or the card's settings.conf
+     * says "backdrop = off" (a device short of memory: each is up to width x 320dp x 2 bytes, two while they fade).
+     */
+    static boolean backdrops = true;
+
     static void fill(Activity a, TopView v) {
+        backdrops = a.getSharedPreferences("banana", MODE_PRIVATE).getBoolean("backdrop", true) && !"off".equals(Core.setting("backdrop"));
         float dp = a.getResources().getDisplayMetrics().density;
         Library lib = Core.library;
         List<TopView.Row> rows = new ArrayList<>();
         List<Tile> recent = new ArrayList<>();
-        for (Library.Game g : lib.recent(10)) recent.add(tile(g, g.sys.name, (int) (228 * dp), (int) (128 * dp), v));
+        for (Library.Game g : lib.recent(10)) recent.add(tile(g, (int) (256 * dp), (int) (128 * dp), v));
         rows.add(new TopView.Row("Jump back in", true, recent));
         for (Library.Sys s : lib.systems) {
             if (s.games.isEmpty()) continue;
             List<Tile> l = new ArrayList<>();
-            for (Library.Game g : s.games) l.add(tile(g, null, (int) (96 * dp), (int) (128 * dp), v));
+            for (Library.Game g : s.games) l.add(tile(g, (int) (96 * dp), (int) (128 * dp), v));
             rows.add(new TopView.Row(s.name, false, l));
         }
         v.setData(rows, dock(a, (int) (44 * dp), v));
     }
 
-    private static Tile tile(Library.Game g, String sub, int w, int h, TopView v) {
-        Tile t = new Tile(g.title, sub, g);
+    /** a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone */
+    private static Tile tile(Library.Game g, int w, int h, TopView v) {
+        Tile t = new Tile(g.title, g.sys.name, g);
+        // (a game with a last-played time was played, whatever its counters say: never "Not played yet" in the recent row)
+        t.meta = played(g.seconds, Math.max(g.plays, g.last > 0 ? 1 : 0));
+        if (g.sys.name != null) t.tone = (g.sys.name.hashCode() & 0x7fffffff) % 3;
         Art.cover(t, g.cover, w, h, v::invalidate);
         return t;
+    }
+
+    /** "12 h played", "40 min played", "Played once", or "Not played yet" */
+    static String played(long seconds, int plays) {
+        if (seconds >= 3600) return seconds / 3600 + " h played";
+        if (seconds >= 60) return seconds / 60 + " min played";
+        return plays > 1 ? "Played " + plays + " times" : plays == 1 ? "Played once" : "Not played yet";
     }
 
     // ---- the dock: pinned apps (BottomActivity's Apps tab pins and unpins with X or a long press) -----------------

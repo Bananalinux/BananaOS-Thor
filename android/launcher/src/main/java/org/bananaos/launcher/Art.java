@@ -50,6 +50,33 @@ final class Art {
         });
     }
 
+    interface Got { void got(Bitmap b); }
+
+    /**
+     * The game's screenshot for the hero's backdrop, on the worker: found (Library.snap), then decoded in RGB_565 and
+     * sampled down until it is at most maxW x maxH, so one is never more than maxW * maxH * 2 bytes. got() on the
+     * main thread with it, or with null when the game has none. Not cached: the view keeps the one it shows.
+     */
+    static void backdrop(Library.Game g, int maxW, int maxH, Got got) {
+        worker.execute(() -> {
+            Bitmap b = null;
+            File f = Library.snap(g);
+            if (f != null && maxW > 0 && maxH > 0) {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(f.getPath(), o);
+                int s = 1;
+                while (o.outWidth / s > maxW || o.outHeight / s > maxH) s *= 2;
+                o = new BitmapFactory.Options();
+                o.inSampleSize = s;
+                o.inPreferredConfig = Bitmap.Config.RGB_565;
+                try { b = BitmapFactory.decodeFile(f.getPath(), o); } catch (RuntimeException | OutOfMemoryError e) { b = null; }
+            }
+            final Bitmap fb = b;
+            Core.ui.post(() -> got.got(fb));
+        });
+    }
+
     /** any picture made off the main thread (an icon, a thumbnail) */
     interface Make { Bitmap make(); }
 

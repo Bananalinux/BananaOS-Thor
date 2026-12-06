@@ -45,7 +45,7 @@ final class Games {
                 return null;
             } catch (Exception ex) { return fail(c, "No web browser: " + ex.getMessage()); }
         }
-        if (!e.page().isEmpty()) return fail(c, sys.name + " is one of BananaOS's own pages, not on Android yet");
+        if (!e.page().isEmpty()) return fail(c, sys.name + " isn't available on Android yet");
         String core = LaunchTable.coreOf(sys.run, Core.setting("core." + sys.id), e.core);
         Uri romUri = RomProvider.uriFor(c, romPath);
         Intent i = new Intent(e.action);

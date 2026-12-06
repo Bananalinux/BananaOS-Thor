@@ -359,10 +359,30 @@ check "restart keeps boot trips" "cpu-0-0-0:trip_point_2_temp=40000/50000" FAN T
 file_is "restart: max back on" "$R/sys/class/thermal/thermal_zone1/trip_point_2_temp" 40000
 file_is "restart: pad layout back" "$j/layout" nintendo
 file_is "restart: ignore mask back" "$j/ignore_mask" 0
+# another writer (AynParts' settings page or its boot restore): a kept setting is put back at once (inotify)
+printf 'xbox\n' > "$j/layout"
+sleep 0.5
+file_is "another writer's layout: put back" "$j/layout" nintendo
+printf '5\n' > "$j/digital_trigger_threshold"
+sleep 0.5
+file_is "another writer's threshold: put back" "$j/digital_trigger_threshold" 200
+# its calibration wizard: a new calibration is taken in and kept
+printf '9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9\n' > "$j/calibration"
+sleep 0.5
+grep -q '^pad_calibration=9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9$' "$R/data/hwd.state.parity" \
+    && ok "a new calibration from the wizard is kept" || no "calibration taken in" "$(grep calibration "$R/data/hwd.state.parity")"
+printf 'garbage\n' > "$j/calibration"
+sleep 0.5
+grep -q '^pad_calibration=9:9:9' "$R/data/hwd.state.parity" && ok "a malformed calibration is not kept" || no "bad calibration kept"
 stop
 # the vendor's CPU floors (hwd.conf cpu_floor_khz): no profile goes under them
-printf 'home_devices =\ncpu_floor_khz = policy0:600000 policy7:1000000\n' > "$R/hwd.conf"
+printf 'home_devices =\ncpu_floor_khz = policy0:600000 policy7:1000000\nreassert_ms = 600\n' > "$R/hwd.conf"
 start "$R" "$R/hwd.conf"
+# AynParts' RGB restore after banana-hwd started: the lights are put back at reassert_ms
+check "leds colour before the other writer" "OK" LEDS COLOR ff8000
+put "$R/sys/class/leds/left:stick:0/multi_intensity" "1 2 3"
+sleep 1
+file_is "lights put back after another writer" "$R/sys/class/leds/left:stick:0/multi_intensity" "255 128 0"
 check "perf balanced" "OK" PERF SET balanced
 file_is "balanced: vendor floor on policy0" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq" 600000
 file_is "balanced: vendor floor on policy7" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_min_freq" 1000000

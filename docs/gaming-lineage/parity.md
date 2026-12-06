@@ -88,11 +88,33 @@ same key layout and games see the same controller. Unverified on a Thor:
   list two pads, ThorMenu can disable the original through InputManager.
 - the SELinux rule for `/dev/uinput` (`uhid_device`), asked of agent 10.
 
-**One writer.** hardware/ayn's AynParts writes the same driver nodes, and its BootCompletedReceiver puts its own
-values back at boot. With both, the last writer wins. Remove AynParts from the product (keep its calibration wizard's
-logic in ThorMenu), or never use its pad pages. banana-hwd writes its kept values at every start and again when the
-vendor's post-boot script finishes (`banana-hwd.rc` restarts it on `vendor.post_boot.parsed=1`), which is after
-`BOOT_COMPLETED`. The order against AynParts' receiver is unverified.
+**One writer: banana-hwd and AynParts.** hardware/ayn's AynParts (lineage-24.0 `3f7b4c7`, packages/AynParts) writes
+the same pad nodes and the stick LEDs, from three places:
+
+- its settings pages: `NodeListPreference` keys `gamepad_layout`, `gamepad_trigger_mode`,
+  `gamepad_digital_trigger_threshold`, `gamepad_mappable_0` and `_1`, `gamepad_ignore_mask` (res/xml/ayn_panel.xml)
+- its calibration wizard (`CalibrationPersistence.save`)
+- its `BootCompletedReceiver`, at `LOCKED_BOOT_COMPLETED`
+
+The receiver writes back what AynParts keeps in its own preferences. It is a directBootAware, device-protected,
+system-uid app, so they live in
+`/data/user_de/0/org.lineageos.settings.ayn/shared_prefs/org.lineageos.settings.ayn_preferences.xml`. They hold each
+key and a `<key>:node` path, plus `joystick_calibration` and the RGB settings. A `<key>:node` is only written once its
+page has been opened.
+
+That restore races banana-hwd's start. banana-hwd resolves it and stays the one writer:
+
+- **Pad nodes.** banana-hwd watches them with inotify. When another writer changes a setting banana-hwd keeps
+  (layout, triggers, threshold, M1, M2, ignore mask), banana-hwd writes its own value back at once.
+- **Calibration.** A new, valid calibration (AynParts' wizard is the tool for it) is taken in and kept instead.
+- **Settings banana-hwd never set** are left alone.
+- **Fallback.** sysfs inotify on a Thor is unverified. As a fallback, and for AynParts' RGB restore, banana-hwd also
+  checks the pad and re-applies its lights at `reassert_ms` after start (hwd.conf; 10, 30, 60 and 120 s).
+
+ThorMenu is where the owner changes these settings. AynParts' pages still open, but a change there to a setting
+banana-hwd keeps is undone. Removing AynParts from the product, or hiding its pad and RGB pages, would avoid that
+confusion; its calibration wizard is worth keeping. Host tests cover all of this: another writer's layout and
+threshold put back, a wizard calibration kept, a malformed one ignored, and the lights restored.
 
 ### Performance, fan, lights
 

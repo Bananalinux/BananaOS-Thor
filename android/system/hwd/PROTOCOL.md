@@ -79,9 +79,11 @@ requests.
 ### Stock parity (parity.c)
 
 The stock Thor ROM's own settings LineageOS leaves out or leaves to AynParts. banana-hwd is the **only writer** of
-these nodes: ThorMenu and the launcher go through it, and AynParts (hardware/ayn, which writes the same nodes and
-restores its own values at boot from its BootCompletedReceiver) should be removed from the product or left untouched;
-otherwise the last writer wins. Kept in `/data/misc/banana/hwd.state.parity` and written again at every start.
+these nodes: ThorMenu and the launcher go through it. AynParts (hardware/ayn) writes the same nodes from its pages
+and restores its own values at boot. banana-hwd watches the nodes (inotify) and writes a setting it keeps back as soon
+as another writer changes it. A new valid `calibration` (AynParts' wizard) is the exception: it is taken in and kept.
+It also re-checks the nodes and re-applies the lights at `reassert_ms` after start (docs/gaming-lineage/parity.md,
+"One writer"). Kept in `/data/misc/banana/hwd.state.parity` and written again at every start.
 Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on this kernel), `ERR failed <what>`.
 
 | Request | Reply | What it does |

@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -61,6 +62,7 @@ static void config_defaults(struct parity_config *c)
     copy(c->pad_name, sizeof c->pad_name, "Xbox Wireless Controller");
     c->bypass_floor_pct = 15;
     c->bypass_resume_pct = 20;
+    copy(c->reassert_ms, sizeof c->reassert_ms, "10000,30000,60000,120000");
 }
 
 static void trim(char *s)
@@ -99,6 +101,7 @@ static void config_load(struct parity_config *c, const char *file)
         else if (!strcmp(k, "pad_name")) copy(c->pad_name, sizeof c->pad_name, v);
         else if (!strcmp(k, "bypass_floor_pct")) c->bypass_floor_pct = atoi(v);
         else if (!strcmp(k, "bypass_resume_pct")) c->bypass_resume_pct = atoi(v);
+        else if (!strcmp(k, "reassert_ms")) copy(c->reassert_ms, sizeof c->reassert_ms, v);
     }
     fclose(f);
 }
@@ -168,6 +171,12 @@ static int pad_node(struct parity *p, struct hwd *h, const char *attr, char *out
     return exists(out) ? 0 : -1;
 }
 
+/* a node's value as read against one as written: case-blind, and any run of zeros is zero (hex masks) */
+static int same_value(const char *a, const char *b)
+{
+    return !strcasecmp(a, b) || (*a && *b && strspn(a, "0") == strlen(a) && strspn(b, "0") == strlen(b));
+}
+
 static int pad_write(struct parity *p, struct hwd *h, const char *attr, const char *v)
 {
     char path[HWD_PATH + 128], back[192];
@@ -175,9 +184,8 @@ static int pad_write(struct parity *p, struct hwd *h, const char *attr, const ch
         return -2;
     if (hwd_write_str(path, v))
         return -3;
-    /* read back where the node can be read (left_stick_axis_swap can't); hex and numbers compared as written */
-    if (!hwd_read_line(path, back, sizeof back) && strcasecmp(back, v) &&
-        !(strspn(v, "0") == strlen(v) && strspn(back, "0") == strlen(back)))
+    /* read back where the node can be read (left_stick_axis_swap can't) */
+    if (!hwd_read_line(path, back, sizeof back) && !same_value(back, v))
         return -3;
     return 0;
 }
@@ -255,6 +263,80 @@ static void pad_apply(struct parity *p, struct hwd *h)
     if (*s->m2) pad_write(p, h, "m1_function", s->m2);
     if (*s->ignore) pad_write(p, h, "ignore_mask", s->ignore);
     if (*s->calibration) pad_write(p, h, "calibration", s->calibration);
+}
+
+/* ---- one writer ---------------------------------------------------------------------------------------------
+ * LineageOS's AynParts (hardware/ayn packages/AynParts) writes the same nodes: from its settings pages
+ * (NodeListPreference: gamepad_layout, gamepad_trigger_mode, gamepad_digital_trigger_threshold, gamepad_mappable_0/1,
+ * gamepad_ignore_mask), from its calibration wizard (CalibrationPersistence), and at every boot from its
+ * BootCompletedReceiver (LOCKED_BOOT_COMPLETED), which writes back what it keeps in its own preferences
+ * (/data/user_de/0/org.lineageos.settings.ayn/shared_prefs/org.lineageos.settings.ayn_preferences.xml: each key and
+ * "<key>:node", and joystick_calibration). That restore races banana-hwd's start. So banana-hwd answers any other
+ * write: a setting it keeps is written back (it stays the one writer; ThorMenu is where the owner changes them),
+ * except the calibration, which AynParts' wizard is the tool for: a new valid calibration is taken in and kept.
+ * Settings banana-hwd never set are left to whoever sets them. */
+static const struct { const char *attr; size_t off, size; } KEPT[] = {
+    {"layout", offsetof(struct parity_state, layout), sizeof ((struct parity_state *)0)->layout},
+    {"triggers", offsetof(struct parity_state, triggers), sizeof ((struct parity_state *)0)->triggers},
+    {"m0_function", offsetof(struct parity_state, m1), sizeof ((struct parity_state *)0)->m1},
+    {"m1_function", offsetof(struct parity_state, m2), sizeof ((struct parity_state *)0)->m2},
+    {"ignore_mask", offsetof(struct parity_state, ignore), sizeof ((struct parity_state *)0)->ignore},
+};
+
+int parity_reconcile(struct parity *p, struct hwd *h)
+{
+    char path[HWD_PATH + 128], now[192], want[16];
+    int changed = 0, taken = 0;
+    for (size_t i = 0; i < sizeof KEPT / sizeof KEPT[0]; i++) {
+        const char *kept = (const char *)&p->st + KEPT[i].off;
+        if (!*kept || pad_node(p, h, KEPT[i].attr, path, sizeof path) || hwd_read_line(path, now, sizeof now))
+            continue;
+        if (!same_value(now, kept) && !pad_write(p, h, KEPT[i].attr, kept))
+            changed++;
+    }
+    if (p->st.threshold >= 0 && !pad_node(p, h, "digital_trigger_threshold", path, sizeof path) &&
+        !hwd_read_line(path, now, sizeof now) && atoi(now) != p->st.threshold) {
+        snprintf(want, sizeof want, "%d", p->st.threshold);
+        if (!pad_write(p, h, "digital_trigger_threshold", want))
+            changed++;
+    }
+    if (!pad_node(p, h, "calibration", path, sizeof path) && !hwd_read_line(path, now, sizeof now) &&
+        valid_calibration(now) && strcmp(now, p->st.calibration)) {
+        copy(p->st.calibration, sizeof p->st.calibration, now);   /* AynParts' wizard ran: its result is kept */
+        taken = 1;
+    }
+    if (taken)
+        parity_save(p);
+    return changed + taken;
+}
+
+static void watch_start(struct parity *p, struct hwd *h)
+{
+    static const char *attrs[] = {"layout", "triggers", "digital_trigger_threshold", "m0_function", "m1_function",
+                                  "ignore_mask", "calibration", NULL};
+    char path[HWD_PATH + 128];
+    int n = 0;
+    if (p->watch_fd < 0)
+        p->watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (p->watch_fd < 0)
+        return;
+    for (int i = 0; attrs[i]; i++)
+        if (!pad_node(p, h, attrs[i], path, sizeof path) &&
+            inotify_add_watch(p->watch_fd, path, IN_MODIFY | IN_CLOSE_WRITE) >= 0)
+            n++;
+    if (!n) {
+        close(p->watch_fd);
+        p->watch_fd = -1;
+    }
+}
+
+void parity_watch_read(struct parity *p, struct hwd *h)
+{
+    char b[4096];
+    while (read(p->watch_fd, b, sizeof b) > 0) {}
+    /* (its own writes come back here too: they match what is kept, so nothing is written again) */
+    if (parity_reconcile(p, h) > 0)
+        fprintf(stderr, "banana-hwd: the pad's settings were changed by another writer: kept ones put back\n");
 }
 
 static void pad_get(struct parity *p, struct hwd *h, char *out, size_t n)
@@ -380,6 +462,7 @@ void parity_init(struct parity *p, struct hwd *h, const char *conf)
     memset(p, 0, sizeof *p);
     p->pad_fd = p->ui_pad_fd = p->ui_mouse_fd = -1;
     p->touch_fd[0] = p->touch_fd[1] = -1;
+    p->watch_fd = -1;
     config_defaults(&p->cfg);
     if (conf)
         config_load(&p->cfg, conf);
@@ -395,10 +478,16 @@ void parity_apply(struct parity *p, struct hwd *h)
         bypass_apply(p, h);
     if (*p->st.remap)
         pad_remap_start(p, h);
+    watch_start(p, h);
+    p->started_ms = -1;   /* parity_tick's first call sets it */
 }
 
 void parity_stop(struct parity *p)
 {
+    if (p->watch_fd >= 0) {
+        close(p->watch_fd);
+        p->watch_fd = -1;
+    }
     for (int w = 0; w < 2; w++)
         if (p->touch_fd[w] >= 0) {
             ioctl(p->touch_fd[w], EVIOCGRAB, 0);
@@ -618,9 +707,34 @@ int parity_command(struct parity *p, struct hwd *h, int argc, char **argv, const
     return 0;
 }
 
+/* the reassert_ms'th point after start, or -1 past the last */
+static long long reassert_at(const struct parity *p, int k)
+{
+    char buf[sizeof p->cfg.reassert_ms], *save = NULL;
+    int i = 0;
+    copy(buf, sizeof buf, p->cfg.reassert_ms);
+    for (char *t = strtok_r(buf, " ,", &save); t; t = strtok_r(NULL, " ,", &save), i++)
+        if (i == k)
+            return atol(t);
+    return -1;
+}
+
 int parity_tick(struct parity *p, struct hwd *h, long long now_ms)
 {
     int wait = 60000;
+    long long at;
+    if (p->started_ms < 0)
+        p->started_ms = now_ms;
+    /* for the first minutes the pad's kept settings and the lights are checked and put back at set times: AynParts'
+     * boot restore (above) may come after this start, and the sysfs inotify may not fire (unverified on a Thor) */
+    while ((at = reassert_at(p, p->reassert_done)) >= 0 && now_ms - p->started_ms >= at) {
+        parity_reconcile(p, h);
+        if (h->nrings)
+            hwd_leds_apply(h);
+        p->reassert_done++;
+    }
+    if (at >= 0 && p->started_ms + at - now_ms < wait)
+        wait = (int)(p->started_ms + at - now_ms);
     if (p->st.bypass && now_ms >= p->next_bypass) {
         bypass_apply(p, h);
         p->next_bypass = now_ms + 30000;

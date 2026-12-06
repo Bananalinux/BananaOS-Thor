@@ -43,7 +43,7 @@ run "exfat tools always"         'PACKAGES=.*fsck.exfat.*mkfs.exfat'
 run "fetched apks enabled"       'SOONG=banana_apks.dolphin=true banana_apks.retroarch=true$'
 run "missing wanted apk warns"   'gamemode.mk.*vita3k-4539-android.apk not fetched' BANANA_EMULATORS=all
 run "all: phonies"               'PACKAGES=.*banana_emulators .*banana_emulators_extra' BANANA_EMULATORS=all
-run "none: no installer"         'PACKAGES=banana-game-profiles.conf banana-retroarch.cfg banana-seed-retroarch.sh fsck.exfat mkfs.exfat$' BANANA_EMULATORS=none
+run "none: no installer"         'PACKAGES=banana-emulator-settings banana-game-profiles.conf banana-retroarch.cfg banana-seed-retroarch.sh fsck.exfat mkfs.exfat$' BANANA_EMULATORS=none
 run "none: no warning"           '^PACKAGES' BANANA_EMULATORS=none
 run "bad value fails"            'want core, all or none' BANANA_EMULATORS=everything
 run "aurora on request"          'PACKAGES=.*banana_aurora_store' BANANA_AURORA_STORE=true

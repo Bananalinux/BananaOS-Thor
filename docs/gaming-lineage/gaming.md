@@ -228,6 +228,99 @@ which no app can write. So once, from a PC:
 `--merge` adds the missing keys to existing ones and keeps a backup). Unverified: that the Thor pad reports MODE as
 110 under Android (check with `getevent -l` and RetroArch's input test).
 
+## Emulator settings
+
+Every emulator in `core` and `all` gets the Thor's controls and screens wherever it can be set up without root.
+"Without root" means: a settings file the emulator reads from shared storage (its Android/data folder or a folder the
+owner picked), written once from a PC over adb (`seed-emulators.sh`). No app can write another app's Android/data,
+system apps included, and none of these emulators imports settings through an intent. So settings kept in an app's
+private storage (`/data/data`: SharedPreferences, files under filesDir) can't be set from outside.
+
+The pad (hardware/ayn `configs/keylayout/Vendor_045e_Product_028e_Version_1234.kl`) reports Android keycodes:
+
+- A 96, B 97, X 99, Y 100 (Xbox layout by default; AynParts can switch it to Nintendo)
+- L1 102, R1 103, L2 104, R2 105, L3 106, R3 107
+- Start 108, Select 109, MODE 110
+- sticks as axes X/Y and Z/RZ, analog triggers LTRIGGER/RTRIGGER, the d-pad as HAT_X/HAT_Y
+
+The face buttons are mapped by position everywhere: the bottom button confirms, as the stock firmware's layout.
+
+| Emulator | Set up | How | Pad | MODE hotkeys | Picture |
+|---|---|---|---|---|---|
+| RetroArch | yes | `retroarch/retroarch-banana.cfg` | autoconfig | see above | as RetroArch |
+| PPSSPP | yes | `emulators/ppsspp/controls.ini`, `ppsspp.ini` | all buttons, sticks, hat | MODE+R1 save, MODE+L1 load, MODE+Select screenshot, MODE+Start quit; L2 or L3+R3 menu, R2 fast-forward | Vulkan, 4x (1920x1088), no touch buttons |
+| Dolphin | yes | `emulators/dolphin/GCPadNew.ini`, `Dolphin.ini`, `GFX.ini` | GameCube pad on port 1 | none: Dolphin's Android build has no hotkeys (its menu is the Back key) | Vulkan, 3x, asynchronous ubershaders |
+| Flycast | yes | `emulators/flycast/emu.cfg` | Flycast's own default (any Android pad; Select opens its menu) | none (Flycast has none on Android) | Vulkan, 1440 lines, state saved on exit and loaded on start |
+| Azahar | yes | `emulators/azahar/config.ini` | all buttons, sticks, hat | hold MODE: R1 save, L1 load, Start close, Select pause, L3 swap screens, R3 cycle layout | Vulkan, 3x, top screen on the top panel, bottom screen on the bottom panel |
+| melonDS | no | its mapping is `controller_config.json` in its private filesDir, its layout in SharedPreferences | map once in melonDS (Settings, Input) | in melonDS | its default landscape layout, both screens side by side |
+| Vita3K | no | not checked against its source | SDL's controller database knows 045e:028e (Xbox 360), so the pad should work without mapping (unverified) | none needed (Vita3K has no save states) | as Vita3K |
+| ARMSX2 | no need | its Android mapping defaults to the matching Android keycodes (`platforms/android/.../input/ControllerMappings.kt`): Cross is A, and so on | works as is | in ARMSX2 | in ARMSX2 |
+| ScummVM | no | its scummvm.ini is in private storage (`ScummVMActivity.java`: getFilesDir) | ScummVM's own gamepad defaults | n/a | n/a |
+| GameNative, Winlator | no | settings and containers in private storage | Xbox-style pads go to Windows games as XInput controllers, through each app's own handling (not checked) | n/a | per container |
+
+Notes on the choices, read in each emulator's source at the pinned version:
+
+- **PPSSPP:**
+  - A `controls.ini` that names a button replaces PPSSPP's default for it (`Core/KeyMap.cpp` LoadFromIni), so the
+    file lists every button.
+  - Combos use PPSSPP's `a:b` multi-key mappings.
+  - MODE alone is not bound, so a MODE combo doesn't also open the menu.
+  - Unverified: whether R1 also reaches the game for a moment during MODE+R1.
+  - PPSSPP asks where its memory stick is at first start (Android 11 and later, `UI/NativeApp.cpp`). Choose its app
+    storage; the script writes there, or to `/sdcard/PSP` if that exists, or to `BANANA_PPSSPP_DIR`.
+- **Dolphin:**
+  - Its controller device is "Android/0/<the pad's name>". The pad's input name comes from the kernel driver and
+    isn't in the device tree.
+  - The script reads it from `dumpsys input` (the device with vendor 045e, product 028e) or from `BANANA_PAD_NAME`.
+    If it finds neither, it skips the pad file and says so.
+  - Dolphin's Android build has no hotkeys at all (no HotkeyManager in `Source/Android`). Save states are in its
+    menu, which the Back key opens.
+- **Azahar:**
+  - With `hotkey_enable` bound, a hotkey's button goes to the game unless MODE is held
+    (`features/input/GamepadEventHandler.kt`).
+  - Its user folder is the one the owner picks at first start. The script finds it by its `config/config.ini` next
+    to `sdmc` or `nand`, or uses `BANANA_AZAHAR_DIR`.
+- **Merging:** with `--merge` the script adds our keys to an existing file and fills keys that exist but are empty.
+  It never changes a value the owner set, and it keeps a copy of the old file (`<file>.before-banana`).
+- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 24 checks, under dash and under mksh (Android's
+  shell, `SEED_SHELL=mksh`).
+- **Unverified:** that adb's shell may still write to Android/data on Android 17, as it has since Android 11.
+
+### 120 Hz and 60 Hz
+
+GameManager sets games to 120 Hz on this device (`game_default_frame_rate_override`, above). Every emulator here
+targets about 60 frames a second, which divides 120 evenly: each frame is shown for exactly two refreshes, so
+pacing is as even as at 60 Hz. A late frame then waits 8.3 ms instead of 16.7 ms. So the default stays 120 Hz.
+
+- PAL games at 50 frames judder at 120 Hz and at 60 Hz alike.
+- To save power, a game's profile can say `fps = 60` (the Thor menu applies it). Not measured.
+- Emulator-side vsync is left as each emulator has it, except Dolphin's (off, its Android default), so it doesn't add
+  latency at 120 Hz.
+
+### DS and 3DS on the two screens
+
+- **3DS (Azahar 2127.1):** yes, both screens.
+  - Azahar draws a 3DS screen on any second display that takes an Android Presentation
+    (`src/android/.../display/SecondaryDisplay.kt`). It uses the first presentation display that isn't its own,
+    skipping a hidden virtual display of its own.
+  - The Thor's bottom panel accepts one: device/ayn/odin2thor `device.mk` inherits hardware/ayn's
+    `overlay/dualscreen`, which sets `config_allowPresentationOnInternalDisplay`. frameworks/base
+    `LocalDisplayAdapter.java` then gives internal displays `FLAG_PRESENTATION`.
+  - Azahar's defaults turn the feature on and show there the screen the main window doesn't. The seeded
+    `layout_option = 1` makes the main window the top screen alone, so the top panel has the top screen and the
+    bottom panel has the bottom screen with touch.
+  - `launch.conf`'s `[3ds]` (already Azahar) now says so. The launcher starts Azahar on the top panel, as for every
+    game.
+  - Unverified on a Thor: that Android 17 lets an app's Presentation cover the bottom panel while the launcher is
+    Home there. If it doesn't, Azahar falls back to its hidden virtual display and the bottom screen isn't shown; the
+    fallback is then `layout_option = 2` (large top screen with a small bottom screen) in Azahar's settings.
+- **DS (melonDS 1.10.0):** no. melonDS draws both screens in one window and uses no Presentation or DisplayManager
+  at all. Its best single-screen layout on the 1920x1080 top panel is its default landscape layout: the two 4:3
+  screens side by side across the width, touch on the right one. melonDS keeps layouts and mappings in private
+  storage, so the owner sets them once. RetroArch's DS cores also have no second-display support. `[nds]` stays
+  melonDS, with the reason noted in launch.conf.
+- **Aside:** GameNative 1.4.1 has its own second-display support (`app/.../externaldisplay/`). Not studied here.
+
 ## Per-game hardware profiles
 
 A profile is keyed by package and says what the Thor's hardware does while that app is in front. banana-hwd applies

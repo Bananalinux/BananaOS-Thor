@@ -80,3 +80,26 @@ delivered, how each part was checked, and what is still open.
   1.3 GB with `all`. `none` ships none.
 - ARMSX2 3.0.2 is a week-old major release.
 - Building Vulkan 1.3 in without checking `vkjson` first would mislead games.
+
+## Follow-up: emulator settings and the two screens
+
+- `android/gaming/emulators/` holds Thor settings files and `seed-emulators.sh`. They are installed to
+  `/product/etc/banana/emulators/` by the `banana-emulator-settings` phony, which gamemode.mk always adds.
+  - Covered: PPSSPP, Dolphin, Flycast and Azahar (pad mapping, MODE hotkeys, Vulkan, resolution for the 1080p top
+    panel). RetroArch keeps its own file.
+  - The settings go in place from a PC with `adb shell sh /product/etc/banana/emulators/seed-emulators.sh
+    [--merge]`.
+  - Not set up, with the reason in gaming.md: melonDS, ScummVM, GameNative and Winlator keep their settings in
+    private storage; Vita3K was not checked; ARMSX2 already maps the pad by keycode.
+  - Tests: 24 seed checks pass under dash and mksh. 15 gamemode checks pass.
+- 3DS (Azahar 2127.1): its own Presentation support puts the bottom screen on the Thor's bottom panel. The panel
+  accepts it because the device's dualscreen overlay sets `config_allowPresentationOnInternalDisplay`. The seeded
+  config makes the top panel show the top screen only. `launch.conf` `[3ds]` stays Azahar, and its note is updated.
+- DS (melonDS 1.10.0): it has no second-display support. Its default side-by-side layout is the best fit, and
+  `launch.conf` `[nds]` notes the reason.
+- Not verified:
+  - Nothing here ran on a Thor.
+  - Whether Android 17 lets the Presentation cover the launcher's panel.
+  - Whether adb's shell can still write to Android/data.
+  - The pad's input name, which Dolphin needs; the script reads it from `dumpsys input`.
+  - Whether PPSSPP passes R1 through during MODE+R1.

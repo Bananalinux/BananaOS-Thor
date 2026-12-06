@@ -72,3 +72,84 @@ prebuilt_etc {
     filename: "seed-retroarch.sh",
     relative_install_path: "banana/retroarch",
 }
+
+// Thor settings for the emulators that can take a settings file, and the adb script that puts them in place
+// (emulators/seed-emulators.sh; docs/gaming-lineage/gaming.md, "Emulator settings"):
+// /product/etc/banana/emulators/<emulator>/<file>. A few KB; installed with RetroArch's (gamemode.mk).
+prebuilt_etc {
+    name: "banana-seed-emulators.sh",
+    product_specific: true,
+    src: "emulators/seed-emulators.sh",
+    filename: "seed-emulators.sh",
+    relative_install_path: "banana/emulators",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-ppsspp-controls.ini",
+    product_specific: true,
+    src: "emulators/ppsspp/controls.ini",
+    filename: "controls.ini",
+    relative_install_path: "banana/emulators/ppsspp",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-ppsspp-ppsspp.ini",
+    product_specific: true,
+    src: "emulators/ppsspp/ppsspp.ini",
+    filename: "ppsspp.ini",
+    relative_install_path: "banana/emulators/ppsspp",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-dolphin-Dolphin.ini",
+    product_specific: true,
+    src: "emulators/dolphin/Dolphin.ini",
+    filename: "Dolphin.ini",
+    relative_install_path: "banana/emulators/dolphin",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-dolphin-GCPadNew.ini",
+    product_specific: true,
+    src: "emulators/dolphin/GCPadNew.ini",
+    filename: "GCPadNew.ini",
+    relative_install_path: "banana/emulators/dolphin",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-dolphin-GFX.ini",
+    product_specific: true,
+    src: "emulators/dolphin/GFX.ini",
+    filename: "GFX.ini",
+    relative_install_path: "banana/emulators/dolphin",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-flycast-emu.cfg",
+    product_specific: true,
+    src: "emulators/flycast/emu.cfg",
+    filename: "emu.cfg",
+    relative_install_path: "banana/emulators/flycast",
+}
+
+prebuilt_etc {
+    name: "banana-emulator-settings-azahar-config.ini",
+    product_specific: true,
+    src: "emulators/azahar/config.ini",
+    filename: "config.ini",
+    relative_install_path: "banana/emulators/azahar",
+}
+
+phony {
+    name: "banana-emulator-settings",
+    required: [
+        "banana-seed-emulators.sh",
+        "banana-emulator-settings-ppsspp-controls.ini",
+        "banana-emulator-settings-ppsspp-ppsspp.ini",
+        "banana-emulator-settings-dolphin-Dolphin.ini",
+        "banana-emulator-settings-dolphin-GCPadNew.ini",
+        "banana-emulator-settings-dolphin-GFX.ini",
+        "banana-emulator-settings-flycast-emu.cfg",
+        "banana-emulator-settings-azahar-config.ini",
+    ],
+}

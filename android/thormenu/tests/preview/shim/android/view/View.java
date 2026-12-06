@@ -13,6 +13,9 @@ public class View {
     public void invalidate() { invalidations++; }
     public void postInvalidateOnAnimation() { animationFrames++; }
     public boolean post(Runnable r) { r.run(); return true; }
+    /** (the host never runs delayed work: the preview drives frames by hand) */
+    public boolean postDelayed(Runnable r, long ms) { return true; }
+    public boolean removeCallbacks(Runnable r) { return true; }
     public boolean dispatchKeyEvent(KeyEvent e) { return false; }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     protected void onDraw(android.graphics.Canvas c) {}

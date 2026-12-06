@@ -225,6 +225,62 @@ public final class HostTests {
         eq(20000000, Options.recordBitrate(3840, 2160), "record: capped at 20 Mbit/s");
     }
 
+    /** the motion tokens' rules (Theme17) and the shape library (Shapes) */
+    static void motion() {
+        // effects springs never overshoot; spatial ones may, a little; the standard spatial set barely
+        Theme17.Spring[] effects = { Theme17.EFFECTS_FAST, Theme17.EFFECTS_DEFAULT, Theme17.EFFECTS_SLOW };
+        Theme17.Spring[] spatial = { Theme17.SPATIAL_FAST, Theme17.SPATIAL_DEFAULT, Theme17.SPATIAL_SLOW };
+        Theme17.Spring[] standard = { Theme17.STANDARD_SPATIAL_FAST, Theme17.STANDARD_SPATIAL_DEFAULT, Theme17.STANDARD_SPATIAL_SLOW };
+        for (Theme17.Spring sp : effects) check(peak(sp) <= 1f, "effects spring (" + sp.damping + ", " + sp.stiffness + ") never overshoots: " + peak(sp));
+        for (Theme17.Spring sp : spatial) check(peak(sp) > 1f && peak(sp) < 1.2f, "spatial spring (" + sp.damping + ", " + sp.stiffness + ") overshoots a little: " + peak(sp));
+        for (Theme17.Spring sp : standard) check(peak(sp) < 1.005f, "standard spatial spring (" + sp.damping + ", " + sp.stiffness + ") has no visible overshoot: " + peak(sp));
+        check(peak(Theme17.MORPH) > 1.05f, "the morph spring's progress passes 1: " + peak(Theme17.MORPH));
+        eq(0.6f, Theme17.MORPH.damping, "morph spring damping (LoadingIndicator)");
+        eq(200f, Theme17.MORPH.stiffness, "morph spring stiffness");
+        eq(650L, Theme17.MORPH_MS, "a morph every 650 ms");
+        eq(4666L, Theme17.TURN_MS, "a global turn every 4666 ms");
+        long exit = Theme17.EFFECTS_DEFAULT.settleMs;
+        check(exit >= 200 && exit <= 250, "the exit's spring (effects default) rests in 200 to 250 ms: " + exit);
+        check(Theme17.STANDARD_SPATIAL_FAST.settleMs <= exit, "the exit's movement rests before its fade: " + Theme17.STANDARD_SPATIAL_FAST.settleMs);
+
+        // shapes: the largest radius 1, nothing inside out, the cookie the logo's, the morph's ends its shapes
+        for (int sh = 0; sh < Shapes.NAMES.length; sh++) {
+            float max = 0, min = 2;
+            for (int i = 0; i < Shapes.N; i++) { max = Math.max(max, Shapes.radius(sh, i)); min = Math.min(min, Shapes.radius(sh, i)); }
+            check(Math.abs(max - 1) < 1e-4, Shapes.NAMES[sh] + ": largest radius 1 (" + max + ")");
+            check(min > 0.45f, Shapes.NAMES[sh] + ": smallest radius " + min);
+        }
+        int up = Shapes.N * 3 / 4; // (-90 degrees, screen y down: straight up)
+        check(Math.abs(Shapes.radius(Shapes.COOKIE9, up) - 1) < 1e-4, "cookie9: a tip points up (make-logo.py COOKIE_ROT)");
+        int valley = up + Shapes.N / 18; // (20 degrees on: between two of nine tips)
+        float want = (float) (1 - 0.11 * (1 - Math.sqrt(0.06 / 1.06)));
+        check(Math.abs(Shapes.radius(Shapes.COOKIE9, valley) - want) < 1e-3, "cookie9: valleys at 1 - 0.11 (rounded by 0.06): " + Shapes.radius(Shapes.COOKIE9, valley));
+        float rmin = 2, rmax = 0;
+        for (int i = 0; i < Shapes.N; i++) { rmin = Math.min(rmin, Shapes.radius(Shapes.CIRCLE, i)); rmax = Math.max(rmax, Shapes.radius(Shapes.CIRCLE, i)); }
+        check(rmin == 1 && rmax == 1, "circle: radius 1 all round");
+        check(Shapes.radius(Shapes.PENTAGON, up) > 0.95f && Shapes.radius(Shapes.PENTAGON, up + Shapes.N / 10) < 0.9f, "pentagon: a corner up, an edge 36 degrees on");
+        boolean ends = true, over = false;
+        for (int i = 0; i < Shapes.N; i++) {
+            ends &= Shapes.mix(Shapes.COOKIE9, Shapes.SOFTBURST, 0, i) == Shapes.radius(Shapes.COOKIE9, i);
+            ends &= Math.abs(Shapes.mix(Shapes.COOKIE9, Shapes.SOFTBURST, 1, i) - Shapes.radius(Shapes.SOFTBURST, i)) < 1e-6;
+            float b = Shapes.radius(Shapes.SOFTBURST, i), a0 = Shapes.radius(Shapes.COOKIE9, i);
+            if (b != a0) over |= Math.abs(Shapes.mix(Shapes.COOKIE9, Shapes.SOFTBURST, 1.1f, i) - (b + 0.1f * (b - a0))) < 1e-5;
+        }
+        check(ends, "morph: progress 0 is the first shape, 1 the second");
+        check(over, "morph: progress past 1 goes on past the second shape (overshoot)");
+        eq(7, Shapes.LOADING.length, "the loading indicator's seven shapes");
+        eq(Shapes.SOFTBURST, Shapes.LOADING[0], "loading: soft burst first");
+        eq(Shapes.COOKIE9, Shapes.LOADING[1], "loading: then the 9-sided cookie");
+        eq(Shapes.OVAL, Shapes.LOADING[6], "loading: oval last");
+    }
+
+    /** a spring's highest value, ms by ms */
+    static float peak(Theme17.Spring s) {
+        float p = 0;
+        for (int t = 0; t <= 3000; t++) p = Math.max(p, s.value(t));
+        return p;
+    }
+
     public static void main(String[] args) {
         thorKey();
         options();
@@ -232,6 +288,7 @@ public final class HostTests {
         rows();
         profiles();
         stats();
+        motion();
         System.out.println(checks + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }

@@ -26,18 +26,27 @@ javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$h
 java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.HostTests
 
 echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android classes it draws with)"
-# onDraw must allocate nothing while its springs move: counted per frame with -Xint (no JIT escape analysis), and a
-# control run with an allocating text measure proves the count isn't blind. With PREVIEW_OUT (and FONT_REGULAR,
-# FONT_MEDIUM: Roboto files) it also renders the preview PNGs there.
+# onDraw must allocate nothing while it moves (the entrance, focus, presses, tabs, a switch's morph, a slider, the
+# loading indicators, the exit): counted per frame with -Xint (no JIT escape analysis), and a control run with an
+# allocating text measure proves the count isn't blind. "motion" checks the motion's rules on the real onDraw (the
+# entrance settles, the exit lets go in about 215 ms, frames stop at rest, the animator duration scale is obeyed).
+# With PREVIEW_OUT (and FONT_REGULAR, FONT_MEDIUM: Roboto files) it also renders the preview PNGs there (the
+# thormenu-motion-* ones mid-motion); with PREVIEW_FILM, a film of the menu at 60 fps as numbered PNGs.
 mkdir -p "$OUT/preview"
 javac -nowarn --release 17 -d "$OUT/preview" $(find "$here/tests/preview" -name '*.java') \
     "$here/src/org/hypnos/thormenu/MenuView.java" "$here/src/org/hypnos/thormenu/Row.java" \
-    "$here/src/org/hypnos/thormenu/Options.java" "$here/src/org/hypnos/thormenu/Theme17.java" 2>&1 | grep -v '^Note:' || true
+    "$here/src/org/hypnos/thormenu/Options.java" "$here/src/org/hypnos/thormenu/Theme17.java" \
+    "$here/src/org/hypnos/thormenu/Shapes.java" 2>&1 | grep -v '^Note:' || true
 java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview control
+java -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview motion
 if [ -n "${PREVIEW_OUT:-}" ]; then
     java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
         -cp "$OUT/preview" org.hypnos.thormenu.Preview render "$PREVIEW_OUT"
+fi
+if [ -n "${PREVIEW_FILM:-}" ]; then
+    java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
+        -cp "$OUT/preview" org.hypnos.thormenu.Preview film "$PREVIEW_FILM"
 fi
 
 [ -n "${BUILD_TOOLS:-}" ] || { echo "(no BUILD_TOOLS: not packaged)"; exit 0; }

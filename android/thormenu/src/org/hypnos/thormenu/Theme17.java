@@ -62,15 +62,32 @@ public final class Theme17 {
     public static final String FAMILY_MEDIUM = "sans-serif-medium";
 
     // ---- motion: springs {damping ratio, stiffness} ----------------------------------------------------------------
-    /** focus moves */
+    // Material 3 Expressive's motion scheme: everything that moves is a spring, never a duration and a curve. Spatial
+    // springs (position, size, rotation, shape) may overshoot a little; effects springs (opacity, color) are
+    // critically damped and never do. Text and content fade (effects) and rise (standard spatial): they never bounce.
+    /** focus moves, a press's squeeze, a switch's thumb */
     public static final Spring SPATIAL_FAST = new Spring(0.6f, 800);
-    /** page changes, open */
+    /** the panel opening, the tab selection */
     public static final Spring SPATIAL_DEFAULT = new Spring(0.8f, 380);
     public static final Spring SPATIAL_SLOW = new Spring(0.8f, 200);
+    /** the calmer spatial set (no visible overshoot): content rising in, pages, a slider's handle, the panel leaving */
+    public static final Spring STANDARD_SPATIAL_FAST = new Spring(0.9f, 1400);
+    public static final Spring STANDARD_SPATIAL_DEFAULT = new Spring(0.9f, 700);
+    public static final Spring STANDARD_SPATIAL_SLOW = new Spring(0.9f, 300);
     public static final Spring EFFECTS_FAST = new Spring(1f, 3800);
-    /** color fades */
+    /** color fades, the scrim, content appearing; the exit (about 215 ms to rest) */
     public static final Spring EFFECTS_DEFAULT = new Spring(1f, 1600);
     public static final Spring EFFECTS_SLOW = new Spring(1f, 800);
+    /** shape morphs (the loading indicator's spring; its progress overshoots past 1 and comes back) */
+    public static final Spring MORPH = new Spring(0.6f, 200);
+    /** the loading indicator: a morph (and a quarter turn) every MORPH_MS, the whole turning once in TURN_MS */
+    public static final long MORPH_MS = 650, TURN_MS = 4666;
+    /** a pressed item squeezes to this on SPATIAL_FAST, then back */
+    public static final float PRESS_SCALE = 0.94f;
+    /** staggered entrances: one item after another, this far apart (ms) */
+    public static final long STAGGER_MS = 35;
+    /** a wait shorter than this shows no loading indicator (no flash for a quick reply) */
+    public static final long WAIT_SHOWN_AFTER_MS = 150;
 
     /** the colors by role (index: the constants above) */
     public final int[] c;

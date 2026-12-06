@@ -43,6 +43,12 @@ public class Canvas {
         if (g != null) { g.setTransform(xf[depth]); g.setClip(clips[depth]); }
     }
     public void translate(float dx, float dy) { if (g != null) g.translate(dx, dy); }
+    public void scale(float sx, float sy, float px, float py) {
+        if (g == null) return;
+        g.translate(px, py);
+        g.scale(sx, sy);
+        g.translate(-px, -py);
+    }
     public boolean clipPath(Path path) { if (g != null) g.clip(path.p); return true; }
     public boolean clipRect(float l, float t, float r, float b) { if (g != null) g.clip(new Rectangle2D.Float(l, t, r - l, b - t)); return true; }
 }

@@ -22,6 +22,18 @@ public final class Row {
     public Apply apply;
     public Object tag;              // (the task of a switcher row)
 
+    // motion (uptime ms, UI thread; -1: none). MenuView springs from these; nothing here is per frame.
+    /** a switch flipped by hand at flipAt: its thumb moves and morphs (circle off, the 9-sided cookie on) */
+    public long flipAt = -1;
+    /** a slider or choice stepped at movedAt, in direction dir; a slider's handle springs on from `from` */
+    public long movedAt = -1;
+    public int dir;
+    public float from;
+    /** waiting on its backend since busyAt (a loading indicator once it lasts), done at idleAt */
+    public long busyAt = -1, idleAt = -1;
+
+    public boolean busy() { return busyAt >= 0 && idleAt < busyAt; }
+
     public Row(int kind, String key, String label) {
         this.kind = kind;
         this.key = key;

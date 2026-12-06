@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- MenuActivity: a see-through window the menu view fills; no title, no dim, no open/close animation (the view
-         slides in by itself, on a hardware layer), drawn under the system bars -->
+    <!-- MenuActivity: a see-through window the menu view fills; no title, no dim, no window animation (MenuView
+         draws its own entrance and exit on springs, so nothing animates twice), drawn under the system bars -->
     <style name="Menu" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

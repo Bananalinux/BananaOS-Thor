@@ -6,6 +6,11 @@ public class Path {
     public enum Direction { CW, CCW }
     final Path2D.Float p = new Path2D.Float();
     public void reset() { p.reset(); }
+    public void rewind() { p.reset(); }
+    public void moveTo(float x, float y) { p.moveTo(x, y); }
+    public void lineTo(float x, float y) { p.lineTo(x, y); }
+    public void quadTo(float x1, float y1, float x2, float y2) { p.quadTo(x1, y1, x2, y2); }
+    public void close() { p.closePath(); }
     /** radii: x/y pairs for top-left, top-right, bottom-right, bottom-left (circular corners here) */
     public void addRoundRect(RectF r, float[] radii, Direction d) {
         float tl = radii[0], tr = radii[2], br = radii[4], bl = radii[6];

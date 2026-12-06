@@ -38,9 +38,9 @@ public final class Preview {
             Graphics2D g = c.g;
             if (g == null) return;
             int s = r - l;
-            g.setColor(new Color(color, true));
+            g.setColor(new Color((color & 0xFFFFFF) | (alpha << 24), true));
             g.fillOval(l, t, s, s);
-            g.setColor(new Color(0xFF1F1B13, true));
+            g.setColor(new Color(0x1F1B13 | (alpha << 24), true));
             g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, s / 2));
             int tw = g.getFontMetrics().stringWidth(letter);
             g.drawString(letter, l + (s - tw) / 2, t + s * 2 / 3);
@@ -94,11 +94,29 @@ public final class Preview {
         return rows;
     }
 
-    static MenuView view(List<Row>[] rows, int tab, Drawable[] icons) {
-        MenuView v = new MenuView(new Context(2f), new MenuView.Callbacks() {
-            public void changed(Row r) {} public void action(Row r) {} public void footer(int i) {}
-            public void tab(int i) {} public void close() {}
-        }, Theme17.fallback());
+    /** MenuView's host, as Menu: a changed switch or choice waits on its backend (busy) for WAIT_MS */
+    static final class Host implements MenuView.Callbacks {
+        static final long WAIT_MS = 600;
+        MenuView v;
+        Row waiting;
+        boolean closed;
+        long closedAt = -1;
+        public void changed(Row r) { if (r.kind != Row.SLIDER) { r.busyAt = SystemClock.now; r.idleAt = -1; waiting = r; } }
+        public void action(Row r) {}
+        public void footer(int i) {}
+        public void tab(int i) {}
+        public void close() { v.animateOut(() -> { closed = true; closedAt = SystemClock.now; }); }
+        /** (each frame) the backend answers */
+        void tick() {
+            if (waiting != null && SystemClock.now - waiting.busyAt >= WAIT_MS) { waiting.idleAt = SystemClock.now; waiting = null; }
+        }
+    }
+
+    static MenuView view(List<Row>[] rows, int tab, Drawable[] icons) { return view(rows, tab, icons, new Host()); }
+
+    static MenuView view(List<Row>[] rows, int tab, Drawable[] icons, Host host) {
+        MenuView v = new MenuView(new Context(2f), host, Theme17.fallback());
+        host.v = v;
         v.hostLayout(W, H);
         v.setModel(TABS, rows);
         v.setTab(tab);
@@ -109,11 +127,16 @@ public final class Preview {
     }
 
     static void key(MenuView v, int code, int times) {
-        for (int i = 0; i < times; i++) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        for (int i = 0; i < times; i++) {
+            v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+            v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        }
     }
 
     public static void main(String[] a) throws Exception {
-        if (a.length > 0 && a[0].equals("render")) render(a[1]);
+        if (a.length > 0 && a[0].equals("render")) { render(a[1]); motion(a[1]); }
+        else if (a.length > 0 && a[0].equals("film")) film(a[1]);
+        else if (a.length > 0 && a[0].equals("motion")) motionChecks();
         else if (a.length > 0 && a[0].equals("control")) alloc(true);
         else alloc(false);
     }
@@ -154,57 +177,397 @@ public final class Preview {
         System.out.println(f);
     }
 
+
+    // ---- the allocation check ----------------------------------------------------------------------------------------
+    /** the frames' allocation, counted around each onDraw */
+    static final class Meter {
+        final com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        final long id = Thread.currentThread().getId();
+        long probe, total;
+        int frames, animated, worst;
+        Meter() {
+            long b0 = mx.getThreadAllocatedBytes(id);
+            long b1 = mx.getThreadAllocatedBytes(id);
+            probe = b1 - b0;
+        }
+    }
+
     /**
-     * onDraw allocates nothing, even while every spring is moving. control: the same with Java2D's text measuring
-     * on (it allocates), to show the check does see allocations.
+     * Every kind of motion the menu has, frame by frame (8 ms apart, 120 Hz): the entrance (scrim, panel, the staggered
+     * rows and buttons), focus moves, a press's squeeze, a tab change's page, a choice's value and the loading
+     * indicator of its wait, a switch's thumb morphing, a slider's handle, the statistics' and an empty page's loading
+     * indicators, the rows coming in when the page loads, and the exit. With a meter, each onDraw's allocation is
+     * counted (the keys and model changes between frames are not: they happen outside frames on the device too).
+     */
+    static void scenario(MenuView v, Host host, List<Row>[] rows, Canvas canvas, Meter m) {
+        int[][] steps = { // { key (0: none), frames }; negative keys: model events below
+            { 0, 60 },                                                      // the entrance
+            { KeyEvent.KEYCODE_DPAD_DOWN, 30 }, { KeyEvent.KEYCODE_DPAD_DOWN, 30 }, // focus moves (Mode tab)
+            { KeyEvent.KEYCODE_DPAD_RIGHT, 40 },                            // a slider's handle springs on
+            { KeyEvent.KEYCODE_BUTTON_A, 30 },                              // a press (squeeze)
+            { KeyEvent.KEYCODE_BUTTON_R1, 30 },                             // the Task tab
+            { KeyEvent.KEYCODE_BUTTON_R1, 40 },                             // the Settings tab: its page staggers in
+            { KeyEvent.KEYCODE_DPAD_RIGHT, 90 },                            // perf: a choice, and its wait (loading)
+            { KeyEvent.KEYCODE_DPAD_DOWN, 10 }, { KeyEvent.KEYCODE_DPAD_DOWN, 10 }, { KeyEvent.KEYCODE_DPAD_DOWN, 10 },
+            { KeyEvent.KEYCODE_DPAD_DOWN, 10 }, { KeyEvent.KEYCODE_DPAD_DOWN, 30 },
+            { KeyEvent.KEYCODE_BUTTON_A, 100 },                             // the switch turns on: thumb morphs; wait
+            { -1, 40 },                                                     // statistics awaited: loading indicator
+            { -2, 30 },                                                     // statistics arrive: the chip fades in
+            { -3, 40 },                                                     // the Task tab, empty: loading indicator
+            { -4, 40 },                                                     // its rows arrive: staggered in
+            { KeyEvent.KEYCODE_BUTTON_B, 60 },                              // the exit
+        };
+        for (int[] st : steps) {
+            switch (st[0]) {
+                case 0: break;
+                case -1: v.setStats(""); break;
+                case -2: v.setStats(STATS); break;
+                case -3: rows[1].clear(); v.setModel(TABS, rows); key(v, KeyEvent.KEYCODE_BUTTON_L1, 1); break;
+                case -4: rows[1].addAll(model()[1]); v.setModel(TABS, rows); break;
+                default: key(v, st[0], 1);
+            }
+            for (int f = 0; f < st[1]; f++) {
+                SystemClock.now += 8;
+                host.tick();
+                int before = v.animationFrames;
+                if (m == null) { v.hostDraw(canvas); continue; }
+                long s = m.mx.getThreadAllocatedBytes(m.id);
+                v.hostDraw(canvas);
+                long e = m.mx.getThreadAllocatedBytes(m.id);
+                long d = Math.max(0, e - s - m.probe);
+                m.total += d;
+                m.worst = (int) Math.max(m.worst, d);
+                m.frames++;
+                if (v.animationFrames > before) m.animated++;
+            }
+        }
+    }
+
+    /**
+     * onDraw allocates nothing, even while every spring is moving and every shape morphing. control: the same with
+     * Java2D's text measuring on (it allocates), to show the check does see allocations.
      */
     static void alloc(boolean control) {
         Paint.realMetrics = control;
         Drawable icon = new Drawable() { @Override public void draw(Canvas c) { } };
         Drawable[] icons = { icon, icon, icon, icon, icon, icon };
-        List<Row>[] rows = model();
-        SystemClock.now = 1_000_000;
-        MenuView v = view(rows, 1, icons);
         Canvas counting = new Canvas(null);
-        com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        long id = Thread.currentThread().getId();
-        // warm up (class loading, the first frame) and the cost of asking
-        for (int i = 0; i < 50; i++) { SystemClock.now += 8; v.hostDraw(counting); }
-        long b0 = mx.getThreadAllocatedBytes(id);
-        long b1 = mx.getThreadAllocatedBytes(id);
-        long probe = b1 - b0;
+        // warm up: the whole scenario once on another view (class loading, the paths' arrays reaching their size)
+        SystemClock.now = 1_000_000;
+        List<Row>[] warm = model();
+        Host wh = new Host();
+        scenario(view(warm, 0, icons, wh), wh, warm, counting, null);
 
-        int frames = 0, animated = 0, worst = 0;
-        long total = 0;
-        int[] codes = { KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN };
-        for (int code : codes) {
-            key(v, code, 1); // (a key: outside the measured frames, as on the device)
-            for (int f = 0; f < 40; f++) { // 40 frames at 120 Hz, the springs moving through most of them
-                SystemClock.now += 8;
-                int before = v.animationFrames;
-                long s = mx.getThreadAllocatedBytes(id);
-                v.hostDraw(counting);
-                long e = mx.getThreadAllocatedBytes(id);
-                long d = Math.max(0, e - s - probe);
-                total += d;
-                worst = (int) Math.max(worst, d);
-                frames++;
-                if (v.animationFrames > before) animated++;
-            }
-        }
-        // settled: no more frames are asked for
+        SystemClock.now = 2_000_000;
+        List<Row>[] rows = model();
+        Host host = new Host();
+        MenuView v = view(rows, 0, icons, host);
+        Meter m = new Meter();
+        scenario(v, host, rows, counting, m);
+        // closed, and settled: no more frames are asked for
         int before = v.animationFrames;
         SystemClock.now += 2000;
         v.hostDraw(counting);
         boolean stops = v.animationFrames == before;
-        System.out.println("onDraw: " + frames + " frames (" + animated + " mid-animation), " + counting.calls + " draw calls, "
-            + total + " bytes allocated (worst frame " + worst + "), stops asking for frames once settled: " + stops);
+        System.out.println("onDraw: " + m.frames + " frames (" + m.animated + " mid-animation: entrance, focus, press, "
+            + "tabs, choice, switch morph, slider, loading indicators, exit), " + counting.calls + " draw calls, "
+            + m.total + " bytes allocated (worst frame " + m.worst + "), closed: " + host.closed
+            + ", stops asking for frames once settled: " + stops);
         if (control) {
-            if (total == 0) { System.out.println("FAIL: the control saw no allocation: the check is blind"); System.exit(1); }
+            if (m.total == 0) { System.out.println("FAIL: the control saw no allocation: the check is blind"); System.exit(1); }
             System.out.println("(control: allocations are seen when there are some)");
             return;
         }
-        if (total != 0 || animated == 0 || !stops) { System.out.println("FAIL: allocation check"); System.exit(1); }
+        if (m.total != 0 || m.animated < m.frames / 2 || !stops || !host.closed) { System.out.println("FAIL: allocation check"); System.exit(1); }
+    }
+
+    // ---- the motion checks -------------------------------------------------------------------------------------------
+    static int checks, failed;
+
+    static void check(boolean ok, String what) {
+        checks++;
+        if (!ok) { failed++; System.out.println("FAIL: " + what); }
+    }
+
+    /** the menu drawn at now on a canvas that only counts; returns whether it asked for another frame */
+    static boolean frame(MenuView v) {
+        int before = v.animationFrames;
+        v.hostDraw(new Canvas(null));
+        return v.animationFrames > before;
+    }
+
+    /** how long (ms) the view keeps asking for frames from now on, 8 ms a frame (to 5 s; -1: longer) */
+    static long runs(MenuView v, Host host) {
+        long t0 = SystemClock.now;
+        while (SystemClock.now - t0 < 5000) {
+            SystemClock.now += 8;
+            host.tick();
+            if (!frame(v)) return SystemClock.now - t0;
+        }
+        return -1;
+    }
+
+    /** The motion's rules, measured on the real onDraw (the springs' and shapes' own rules are in HostTests). */
+    static void motionChecks() {
+        Paint.realMetrics = false;
+        // the entrance: it settles (every staggered item at rest) within a second; keys act from the first frame
+        SystemClock.now = 1_000_000;
+        Host host = new Host();
+        MenuView v = view(model(), 0, null, host);
+        check(frame(v), "entrance: the first frame asks for more");
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        long in = runs(v, host);
+        check(in > 300 && in < 1000, "entrance settles in 0.3 to 1 s (" + in + " ms)");
+
+        // the exit: effects-led, the window let go at about 200 to 250 ms, and no frame asked for after
+        long at = SystemClock.now;
+        host.close();
+        long out = runs(v, host);
+        check(host.closed, "exit: the host is told when the exit has played");
+        check(host.closedAt - at >= 180 && host.closedAt - at <= 260, "exit: done in 180 to 260 ms (" + (host.closedAt - at) + ")");
+        check(out >= 0 && out <= 300, "exit: frames stop once done (" + out + " ms)");
+        check(!v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)), "exit: keys are no longer the menu's");
+
+        // a switch turning on: its thumb morphs (frames for the morph spring), then rests
+        host = new Host();
+        v = view(model(), 2, null, host);
+        frame(v);
+        SystemClock.now += 2000;
+        frame(v);
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 5);
+        SystemClock.now += 2000;
+        frame(v);
+        key(v, KeyEvent.KEYCODE_BUTTON_A, 1);
+        long morph = runs(v, host);
+        check(morph >= Theme17.MORPH.settleMs - 16 && morph < 2000, "switch: frames while its thumb morphs (" + morph + " ms)");
+
+        // a wait: the indicator turns for as long as it lasts, then fades, and frames stop
+        SystemClock.now += 2000;
+        frame(v);
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 5);
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1); // (perf: a choice; the host waits WAIT_MS)
+        long wait = runs(v, host);
+        check(wait >= Host.WAIT_MS && wait < Host.WAIT_MS + 600, "wait: frames while waiting, then the fade (" + wait + " ms)");
+
+        // animations off (animator duration scale 0): nothing moves, the first frame is at rest, closing is at once
+        ValueAnimator.scale = 0;
+        host = new Host();
+        v = view(model(), 0, null, host);
+        check(!frame(v), "scale 0: the first frame is the end, no more frames");
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        check(!frame(v), "scale 0: a focus move is at once");
+        v.setStats("");
+        SystemClock.now += 1000;
+        check(!frame(v), "scale 0: a loading indicator stands still");
+        host.close();
+        frame(v);
+        check(host.closed, "scale 0: closed on the next frame");
+        ValueAnimator.scale = 1;
+
+        // a slower animator (scale 2): the exit takes twice as long
+        ValueAnimator.scale = 2;
+        host = new Host();
+        v = view(model(), 0, null, host);
+        frame(v);
+        SystemClock.now += 3000;
+        frame(v);
+        at = SystemClock.now;
+        host.close();
+        runs(v, host);
+        check(host.closedAt - at >= 360 && host.closedAt - at <= 520, "scale 2: the exit doubles (" + (host.closedAt - at) + " ms)");
+        ValueAnimator.scale = 1;
+
+        System.out.println("motion: " + checks + " checks, " + failed + " failed");
+        if (failed > 0) System.exit(1);
+    }
+
+    // ---- motion renders ----------------------------------------------------------------------------------------------
+    /** a stand-in game under the menu (so the scrim and the fades show): a dusk gradient and some shapes */
+    static void game(Graphics2D g) {
+        g.setPaint(new java.awt.GradientPaint(0, 0, new Color(0x2B5876), W, H, new Color(0x4E4376)));
+        g.fillRect(0, 0, W, H);
+        g.setColor(new Color(0x40FFD27F, true));
+        g.fillOval(860, 90, 260, 260);
+        g.setColor(new Color(0x30000000, true));
+        for (int i = 0; i < 6; i++) g.fillRect(i * 230 - 40, 760 - (i % 3) * 60, 200, 400);
+    }
+
+    static void save(BufferedImage img, String dir, String name) throws Exception {
+        File f = new File(dir, name + ".png");
+        javax.imageio.ImageIO.write(img, "png", f);
+        System.out.println(f);
+    }
+
+    /** the menu now, over the stand-in game */
+    static BufferedImage grab(MenuView v) {
+        BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        game(g);
+        v.hostDraw(new Canvas(g));
+        g.dispose();
+        return img;
+    }
+
+    /** a part of an image, enlarged */
+    static BufferedImage zoom(BufferedImage src, int x, int y, int w, int h, int z) {
+        BufferedImage out = new BufferedImage(w * z, h * z, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.drawImage(src.getSubimage(x, y, w, h), 0, 0, w * z, h * z, null);
+        g.dispose();
+        return out;
+    }
+
+    /** a view on tab, its first frame drawn at now (the entrance starts), with icons on the Task tab */
+    static MenuView opened(int tab, Host host) {
+        Drawable[] icons = new Drawable[TASKS.length + 1];
+        for (int i = 0; i < TASKS.length; i++) icons[i] = new Icon(TASK_COLORS[i], TASKS[i][0].substring(0, 1));
+        MenuView v = view(model(), tab, tab == 1 ? icons : null, host);
+        grab(v);
+        return v;
+    }
+
+    static void motion(String out) throws Exception {
+        Host host;
+        MenuView v;
+        // the entrance, at 40, 100, 180 and 320 ms: scrim, panel, then the staggered header, rows and bar
+        for (int ms : new int[] { 40, 100, 180, 320 }) {
+            SystemClock.now = 1_000_000;
+            v = opened(1, new Host());
+            SystemClock.now += ms;
+            save(grab(v), out, String.format("thormenu-motion-enter-%03dms", ms));
+        }
+        // the exit, 90 ms in
+        SystemClock.now = 1_000_000;
+        v = opened(0, host = new Host());
+        SystemClock.now += 2000;
+        grab(v);
+        host.close();
+        SystemClock.now += 90;
+        save(grab(v), out, "thormenu-motion-exit-090ms");
+        // a tab change, 90 ms in: the Settings page's rows coming in from the right, staggered
+        SystemClock.now = 1_000_000;
+        v = opened(1, new Host());
+        SystemClock.now += 2000;
+        grab(v);
+        key(v, KeyEvent.KEYCODE_BUTTON_R1, 1);
+        SystemClock.now += 90;
+        save(grab(v), out, "thormenu-motion-tab-090ms");
+        // a switch turning on: mid-morph (circle to cookie) at 110 ms, the whole menu; and its switch enlarged
+        SystemClock.now = 1_000_000;
+        v = opened(2, new Host());
+        SystemClock.now += 2000;
+        grab(v);
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 5);
+        SystemClock.now += 1500;
+        grab(v);
+        key(v, KeyEvent.KEYCODE_BUTTON_A, 1);
+        long pressed = SystemClock.now;
+        for (int ms : new int[] { 0, 60, 110, 200, 700 }) {
+            SystemClock.now = pressed + ms;
+            BufferedImage img = grab(v);
+            if (ms == 110) save(img, out, "thormenu-motion-switch-morph");
+            save(zoom(img, 1000, 770, 240, 110, 4), out, String.format("thormenu-motion-switch-zoom-%03dms", ms));
+        }
+        // waits: the statistics on their way and the switcher's list loading (Task tab, empty), 900 ms in
+        SystemClock.now = 1_000_000;
+        List<Row>[] rows = model();
+        rows[1].clear();
+        v = view(rows, 1, null, new Host());
+        v.setStats("");
+        grab(v);
+        SystemClock.now += 900;
+        save(grab(v), out, "thormenu-motion-loading");
+        // a choice applied (the performance mode), its wait shown, 400 ms in
+        SystemClock.now = 1_000_000;
+        v = opened(2, new Host());
+        SystemClock.now += 2000;
+        grab(v);
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+        SystemClock.now += 400;
+        BufferedImage busy = grab(v);
+        save(busy, out, "thormenu-motion-busy");
+        save(zoom(busy, 780, 210, 460, 110, 3), out, "thormenu-motion-busy-zoom");
+        // a press, 45 ms in: the bar's Home button squeezed
+        SystemClock.now = 1_000_000;
+        v = opened(0, new Host());
+        SystemClock.now += 2000;
+        grab(v);
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 6);
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+        SystemClock.now += 1000;
+        grab(v);
+        v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_A));
+        SystemClock.now += 45;
+        save(grab(v), out, "thormenu-motion-press");
+        shapes(out);
+    }
+
+    /** the shape library: each shape, then a morph (9-sided cookie to soft burst) at 0, 0.25 ... 1 and 1.15 */
+    static void shapes(String out) throws Exception {
+        int[] k = Theme17.FALLBACK;
+        BufferedImage img = new BufferedImage(W, 520, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(new Color(k[Theme17.SURFACE]));
+        g.fillRect(0, 0, W, 520);
+        Canvas c = new Canvas(g);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        android.graphics.Path path = new android.graphics.Path();
+        g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 20));
+        for (int s = 0; s < Shapes.NAMES.length; s++) {
+            float cx = 80 + s * 154, cy = 120;
+            Shapes.outline(path, s, s, 0, cx, cy, 60, 0);
+            p.setColor(k[s == Shapes.COOKIE9 ? Theme17.PRIMARY : Theme17.SECONDARY]);
+            c.drawPath(path, p);
+            g.setColor(new Color(k[Theme17.ON_SURFACE_VARIANT]));
+            g.drawString(Shapes.NAMES[s], (int) cx - g.getFontMetrics().stringWidth(Shapes.NAMES[s]) / 2, 215);
+        }
+        float[] ps = { 0, 0.25f, 0.5f, 0.75f, 1, 1.15f };
+        for (int i = 0; i < ps.length; i++) {
+            float cx = 110 + i * 204, cy = 360;
+            Shapes.outline(path, Shapes.COOKIE9, Shapes.SOFTBURST, ps[i], cx, cy, 70, 90 * ps[i]);
+            p.setColor(k[Theme17.PRIMARY]);
+            c.drawPath(path, p);
+            g.setColor(new Color(k[Theme17.ON_SURFACE_VARIANT]));
+            String t = "p = " + ps[i];
+            g.drawString(t, (int) cx - g.getFontMetrics().stringWidth(t) / 2, 470);
+        }
+        g.dispose();
+        save(img, out, "thormenu-motion-shapes");
+    }
+
+    // ---- the film: the menu opening, focus moving, a slider stepped, a tab change, a choice applied (its wait),
+    // ---- a switch turned on, closing; 60 frames a second, numbered PNGs ---------------------------------------------
+    static void film(String out) throws Exception {
+        new File(out).mkdirs();
+        SystemClock.now = 1_000_000;
+        final long t0 = SystemClock.now;
+        Host host = new Host();
+        MenuView v = view(model(), 0, null, host);
+        long[][] events = { // { ms, key, 0: down and up, 1: down, 2: up }
+            { 650, KeyEvent.KEYCODE_DPAD_DOWN, 0 }, { 880, KeyEvent.KEYCODE_DPAD_DOWN, 0 },
+            { 1100, KeyEvent.KEYCODE_DPAD_RIGHT, 0 }, { 1250, KeyEvent.KEYCODE_DPAD_RIGHT, 0 },
+            { 1550, KeyEvent.KEYCODE_BUTTON_L1, 0 },
+            { 2050, KeyEvent.KEYCODE_DPAD_RIGHT, 0 },
+            { 2900, KeyEvent.KEYCODE_DPAD_DOWN, 0 }, { 3050, KeyEvent.KEYCODE_DPAD_DOWN, 0 },
+            { 3200, KeyEvent.KEYCODE_DPAD_DOWN, 0 }, { 3350, KeyEvent.KEYCODE_DPAD_DOWN, 0 },
+            { 3500, KeyEvent.KEYCODE_DPAD_DOWN, 0 },
+            { 3800, KeyEvent.KEYCODE_BUTTON_A, 1 }, { 3900, KeyEvent.KEYCODE_BUTTON_A, 2 },
+            { 4800, KeyEvent.KEYCODE_BUTTON_B, 1 },
+        };
+        int next = 0, n = 0;
+        for (int i = 0; ; i++) {
+            long ms = Math.round(i * 1000.0 / 60);
+            SystemClock.now = t0 + ms;
+            while (next < events.length && events[next][0] <= ms) {
+                long[] e = events[next++];
+                if (e[2] != 2) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, (int) e[1]));
+                if (e[2] != 1) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, (int) e[1]));
+            }
+            host.tick();
+            javax.imageio.ImageIO.write(grab(v), "png", new File(out, String.format("frame-%04d.png", n++)));
+            if (host.closed && SystemClock.now - host.closedAt > 150) break;
+        }
+        System.out.println(n + " frames at 60 fps (" + (n * 1000 / 60) + " ms) in " + out);
     }
 }

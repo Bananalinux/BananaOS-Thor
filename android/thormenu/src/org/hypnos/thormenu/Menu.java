@@ -256,7 +256,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (firstTab == TAB_TASK) loadTasks();
         v.setTitle(game == null ? "" : game.label);
         v.setStats("");
-        // (the view springs itself in; it takes keys from its first frame)
+        // (the view draws its own entrance on springs from its first frame, and takes keys from it)
     }
 
     /**
@@ -493,6 +493,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (r.apply == null) return;
         // (a slider dragged sends many: only the last is applied; each row is its own token)
         worker.removeCallbacksAndMessages(r);
+        // a switch or a choice waits on its backend (a profile applied, hwd, a radio): the row shows the loading
+        // indicator if that lasts (MenuView: after 150 ms), until it is done
+        final boolean wait = r.kind != Row.SLIDER;
+        if (wait) r.busyAt = SystemClock.uptimeMillis();
         worker.postAtTime(() -> {
             boolean ok;
             try { ok = r.apply.apply(r); } catch (RuntimeException e) { Log.w(TAG, r.key, e); ok = false; }
@@ -501,8 +505,15 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 Controls.Snapshot s = controls.load();
                 ui.post(() -> bind(s));
             }
+            if (wait) ui.post(() -> idle(r));
         }, r, SystemClock.uptimeMillis());
         if (r.key.equals("screen")) dismiss(false); // (a display may go away under the menu)
+    }
+
+    /** r's wait is over (UI thread): its loading indicator fades out */
+    private void idle(Row r) {
+        r.idleAt = SystemClock.uptimeMillis();
+        if (view != null) view.invalidate();
     }
 
     @Override public void action(Row r) {
@@ -524,13 +535,15 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             }
         } else if (r.key.equals("clean")) {
             r.valueText = "Cleaning…";
+            r.busyAt = SystemClock.uptimeMillis();
             if (view != null) view.invalidate();
             final Tasks.Entry keep = game;
             worker.post(() -> {
                 long mb = tasks.cleanMemory(keep);
                 ui.post(() -> {
                     r.valueText = mb > 0 ? mb + " MB freed" : "Done";
-                    if (view != null) { view.invalidate(); if (view.tab() == TAB_TASK) loadTasks(); }
+                    idle(r);
+                    if (view != null && view.tab() == TAB_TASK) loadTasks();
                 });
             });
         }

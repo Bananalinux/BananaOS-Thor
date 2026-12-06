@@ -24,12 +24,23 @@ import java.util.List;
  *   - the bar: four full-pill buttons (Return to game, Home, Screenshot, Close game).
  * Gamepad focus is one highlight that moves between rows and buttons on a spring: the focused item grows to 1.06,
  * its card morphs from 16 to 28 dp, it fills with secondaryContainer (a color fade) and gets a 3 dp primary outline
- * 3 dp outside it. Open, close and tab changes are springs too.
+ * 3 dp outside it.
+ *
+ * Motion (Material 3 Expressive: springs only, Theme17): the view draws its own way in and out, so the window has no
+ * animation of its own. In: the scrim fades in (effects); the panel rises from the bottom edge (the Thor key's
+ * edge) and grows from 0.92 (spatial default); then the tabs, the title and chip, each visible row and each bar
+ * button fade in and rise, one after another (Theme17.STAGGER_MS apart, each on its own spring). Out (about 215 ms,
+ * effects-led): everything fades on effects default while the panel sinks and shrinks a little (standard spatial
+ * fast); the host's window goes when the fade is at rest. A tab change brings the new page's rows in from the side,
+ * staggered. A press squeezes the item to 0.94 and back (spatial fast); a switch's thumb moves and morphs from a
+ * circle to the HypnOS cookie when it turns on (Shapes, the morph spring); a stepped slider's handle springs to its
+ * new place; a wait shows Material 3's loading indicator (Shapes.loading) once it lasts 150 ms.
  *
  * Frame pacing: one view and a canvas (nothing to inflate or lay out); onDraw allocates nothing (strings are made
- * when values change; Paint, RectF, Path and the radii are fields; springs are closed-form, Theme17.Spring). It
- * invalidates per frame only while a spring is moving. Input never waits on an animation: keys act on the model at
- * once, and the first frame already shows the menu (opening starts half-way, not from nothing).
+ * when values change; Paint, RectF, Path and the radii are fields; springs are closed-form, Theme17.Spring; shapes
+ * are precomputed tables). It invalidates per frame only while a spring is moving or a loading indicator turns.
+ * Time is animator time (ValueAnimator.getDurationScale(); 0: every spring at rest at once, the indicator still).
+ * Input never waits on an animation: keys act on the model from the first frame.
  *
  * The pad: up and down move through the rows and on to the bar; left and right change a row (or move along the
  * bar); A changes a choice or a switch, or runs an action; B closes (back to the game); L1 and R1 change the tab.
@@ -47,6 +58,11 @@ final class MenuView extends View {
 
     static final String[] FOOTER = { "Return to game", "Home", "Screenshot", "Close game" };
 
+    // the entrance's choreography (ms after the first frame): what comes in when
+    static final long TABS_AT = 30, HEADER_AT = 60, ROWS_AT = 90, FOOTER_AT = 120;
+    /** the visible rows that stagger (any below them come in with the last) */
+    static final int STAGGERED = 9;
+
     private final Callbacks cb;
     private final float dp, sp;
     private Theme17 theme;
@@ -61,19 +77,26 @@ final class MenuView extends View {
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG), value = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tabP = new Paint(Paint.ANTI_ALIAS_FLAG), titleP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final Path path = new Path(), box = new Path();
+    private final Path path = new Path(), box = new Path(), shape = new Path();
     private final float[] radii = new float[8];
 
     // layout (px)
     private final float pad, tabTop, tabH, segW, chipTop, chipH, headerH, footerH, btnH, rowH, gap, inset, trackH;
 
-    // motion (uptime ms): open/close, tab change, focus (where the highlight came from, and when)
-    private long openAt, closeAt = -1, tabAt = -1, focusAt = -1;
+    // motion (uptime ms; -1: not yet / none)
+    private long openAt = -1, closeAt = -1, tabAt = -1, focusAt = -1, rowsAt = -1, titleAt = -1, statsAt = -1,
+        statsWaitAt = -1, pressAt = -1, releaseAt = -1;
     private Runnable onClosed;
-    private int tabFrom;
+    private final Runnable closeFallback = this::finishClose;
+    private int tabFrom, selFrom = -1, rowsDir, pressed = -1, lastCount = -1;
     private final RectF hl = new RectF(), hlFrom = new RectF();
     private float hlRadius, hlFromRadius;
     private boolean hlValid;
+    // per frame: the time, whether anything still moves, the menu's opacity (the exit), and the item being drawn's
+    // opacity and offset
+    private long now;
+    private boolean moving;
+    private float out = 1, a = 1, ox, oy;
 
     MenuView(Context c, Callbacks cb, Theme17 theme) {
         super(c);
@@ -93,9 +116,9 @@ final class MenuView extends View {
         value.setTextSize(Theme17.LABEL_LARGE * sp); value.setTypeface(medium);
         tabP.setTextSize(Theme17.LABEL_LARGE * sp); tabP.setTypeface(medium);
         titleP.setTextSize(Theme17.TITLE_MEDIUM * sp); titleP.setTypeface(medium);
-        openAt = SystemClock.uptimeMillis();
         setFocusable(true);
         setFocusableInTouchMode(true);
+        Shapes.outline(shape, Shapes.CIRCLE, Shapes.CIRCLE, 0, 0, 0, 1, 0); // (sizes the morph path's storage now)
     }
 
     void setTheme(Theme17 t) { theme = t; invalidate(); }
@@ -105,29 +128,62 @@ final class MenuView extends View {
         this.rows = rows;
         if (tab >= tabs.length) tab = 0;
         clampSel();
+        // a page that was empty (loading) and now has rows: they come in, staggered
+        if (lastCount == 0 && nRows() > 0 && closeAt < 0) { rowsAt = SystemClock.uptimeMillis(); rowsDir = 0; }
         invalidate();
     }
 
     void setTab(int t) {
-        if (t != tab && hlValid) { tabFrom = tab; tabAt = SystemClock.uptimeMillis(); } else tabFrom = t;
+        if (t != tab && hlValid) {
+            tabFrom = tab;
+            tabAt = SystemClock.uptimeMillis();
+            rowsAt = tabAt;
+            rowsDir = t > tab ? 1 : -1;
+        } else tabFrom = t;
         tab = t; sel = 0; scroll = 0; icons = null; focusMoved();
         invalidate();
     }
     int tab() { return tab; }
-    void setStats(String s) { stats = s; invalidate(); }
-    void setTitle(String s) { title = s == null ? "" : s; invalidate(); }
+
+    void setStats(String s) {
+        if (s.isEmpty()) { if (!stats.isEmpty() || statsWaitAt < 0) statsWaitAt = SystemClock.uptimeMillis(); }
+        else if (stats.isEmpty()) statsAt = SystemClock.uptimeMillis();
+        stats = s;
+        invalidate();
+    }
+
+    void setTitle(String s) {
+        s = s == null ? "" : s;
+        if (hlValid && !s.equals(title)) titleAt = SystemClock.uptimeMillis();
+        title = s;
+        invalidate();
+    }
     void setIcons(Drawable[] d) { icons = d; invalidate(); }
     void reset() { sel = 0; scroll = 0; }
 
-    /** close on a spring, then run done (the host takes the window away); keys are no longer ours meanwhile */
+    /**
+     * Close: the exit plays (effects-led, about 215 ms in animator time), then done runs (the host takes the window
+     * away); keys are no longer ours meanwhile. If no frame is drawn (the screen went off), done runs anyway, a
+     * little after the exit would have ended.
+     */
     void animateOut(Runnable done) {
         if (closeAt >= 0) return;
         onClosed = done;
         closeAt = SystemClock.uptimeMillis();
+        float s = Math.max(0f, ValueAnimator.getDurationScale());
+        postDelayed(closeFallback, (long) (Theme17.EFFECTS_DEFAULT.settleMs * s) + 300);
         invalidate();
     }
 
     boolean closing() { return closeAt >= 0; }
+
+    private void finishClose() {
+        if (onClosed == null) return;
+        Runnable r = onClosed;
+        onClosed = null;
+        removeCallbacks(closeFallback);
+        post(r);
+    }
 
     private List<Row> cur() { return rows[tab]; }
     private int nRows() { return rows == null ? 0 : cur().size(); }
@@ -144,6 +200,65 @@ final class MenuView extends View {
         float s = ValueAnimator.getDurationScale();
         if (start < 0 || s <= 0) return Float.MAX_VALUE;
         return (now - start) / s;
+    }
+
+    /** a spring at t: notes whether it still moves (another frame), returns its value */
+    private float spring(Theme17.Spring s, float t) {
+        if (!s.settled(t)) moving = true;
+        return s.value(t);
+    }
+
+    /** an item coming in at start: its opacity into a (with the exit's), its rise (px, rise at most) returned */
+    private float enter(long start, float rise) {
+        final float t = since(start, now);
+        a = out * spring(Theme17.EFFECTS_DEFAULT, t);
+        return (1 - spring(Theme17.STANDARD_SPATIAL_DEFAULT, t)) * rise;
+    }
+
+    /** row i's opacity and offset (a, ox, oy): the entrance (rising) or a tab change (from the side), staggered */
+    private void rowMotion(int i) {
+        final int j = Math.max(0, Math.min(STAGGERED, i - (int) (scroll / (rowH + gap))));
+        final float off = enter(rowsAt + j * (rowsDir == 0 ? Theme17.STAGGER_MS : 25), 1);
+        ox = rowsDir * off * 32 * dp;
+        oy = rowsDir == 0 ? off * 16 * dp : 0;
+    }
+
+    /** item's press squeeze: down at pressAt, up at releaseAt (at least 80 ms later), on spatial fast */
+    private float squeeze(int item) {
+        if (item != pressed) return 1;
+        float in = spring(Theme17.SPATIAL_FAST, since(pressAt, now)), back = 0;
+        if (releaseAt >= 0) back = spring(Theme17.SPATIAL_FAST, since(Math.max(releaseAt, pressAt + 80), now));
+        return 1 - (1 - Theme17.PRESS_SCALE) * (in - back);
+    }
+
+    /** how much row i has the focus, on spatial fast (for its round control's emphasis) */
+    private float emphasis(int i) {
+        if (i != sel && i != selFrom) return 0;
+        float f = hlValid ? spring(Theme17.SPATIAL_FAST, since(focusAt, now)) : 1;
+        return i == sel ? f : 1 - f;
+    }
+
+    /** a loading indicator's opacity: in once a wait (busyAt) lasts WAIT_SHOWN_AFTER_MS, out once done (idleAt) */
+    private float waitAlpha(long busyAt, long idleAt) {
+        if (busyAt < 0) return 0;
+        final long shownAt = busyAt + Theme17.WAIT_SHOWN_AFTER_MS;
+        if (idleAt < busyAt) return spring(Theme17.EFFECTS_DEFAULT, since(shownAt, now));
+        final float s = ValueAnimator.getDurationScale();
+        if (s <= 0 || idleAt <= shownAt) return 0;
+        final float reached = Theme17.EFFECTS_DEFAULT.value((idleAt - shownAt) / s);
+        return reached * (1 - spring(Theme17.EFFECTS_DEFAULT, since(idleAt, now)));
+    }
+
+    /** a color at the current item's opacity (a), times its own */
+    private int ink(int color) { return Theme17.alpha(color, a); }
+    private int ink(int color, float own) { return Theme17.alpha(color, a * own); }
+
+    /** a slider's handle where it is drawn: springing from where it was to its value after a step */
+    private float shownValue(Row r, long at) {
+        if (r.movedAt < 0 || r.value < 0) return r.value;
+        float t = since(r.movedAt, at);
+        if (at == now) return r.from + (r.value - r.from) * spring(Theme17.STANDARD_SPATIAL_FAST, t);
+        return r.from + (r.value - r.from) * Theme17.STANDARD_SPATIAL_FAST.value(t);
     }
 
     // ---- geometry ---------------------------------------------------------------------------------------------------
@@ -177,145 +292,210 @@ final class MenuView extends View {
     protected void onDraw(Canvas c) {
         final int[] k = theme.c;
         final int w = getWidth(), h = getHeight();
-        final long now = SystemClock.uptimeMillis();
-        boolean moving = false;
+        now = SystemClock.uptimeMillis();
+        moving = false;
+        if (openAt < 0) { openAt = now; rowsAt = now + ROWS_AT; rowsDir = 0; } // (the entrance starts with its first frame)
 
-        // open / close: the panel slides up on spatial default and fades in on effects fast (both from half-way, so
-        // the first frame shows the menu); closing: down and out on spatial fast
-        float slide, fade;
+        // in: the scrim fades in (effects default); the panel rises from the bottom edge and grows (spatial default)
+        // out: everything fades (effects default) while the panel sinks and shrinks a little (standard spatial fast)
+        final float ot = since(openAt, now);
+        final float scrimIn = spring(Theme17.EFFECTS_DEFAULT, ot);
+        final float rise = spring(Theme17.SPATIAL_DEFAULT, ot);
+        float drop = 0, shrink = 0;
+        out = 1;
         if (closeAt >= 0) {
-            float t = since(closeAt, now);
-            slide = Theme17.SPATIAL_FAST.value(t);
-            fade = 1 - Theme17.EFFECTS_FAST.value(t);
-            if (Theme17.SPATIAL_FAST.settled(t) && Theme17.EFFECTS_FAST.settled(t)) {
-                if (onClosed != null) { Runnable r = onClosed; onClosed = null; post(r); }
-            } else moving = true;
-        } else {
-            float t = since(openAt, now);
-            slide = 1 - Theme17.SPATIAL_DEFAULT.value(t);
-            fade = 0.5f + 0.5f * Theme17.EFFECTS_FAST.value(t);
-            moving |= !Theme17.SPATIAL_DEFAULT.settled(t) || !Theme17.EFFECTS_FAST.settled(t);
+            final float ct = since(closeAt, now);
+            out = 1 - Theme17.EFFECTS_DEFAULT.value(ct);
+            final float q = Theme17.STANDARD_SPATIAL_FAST.value(ct);
+            drop = q * 24 * dp;
+            shrink = q * 0.04f;
+            if (Theme17.EFFECTS_DEFAULT.settled(ct)) finishClose(); else moving = true;
         }
-        fill.setColor(Theme17.alpha(k[Theme17.SURFACE_DIM], 0.96f * fade));
+        fill.setColor(Theme17.alpha(k[Theme17.SURFACE_DIM], 0.96f * scrimIn * out));
         c.drawRect(0, 0, w, h, fill);
-        if (rows == null) return;
+        if (rows == null) { if (moving) postInvalidateOnAnimation(); return; }
         c.save();
-        c.translate(0, slide * 24 * dp);
+        final float scale = 0.92f + 0.08f * rise - shrink;
+        c.translate(0, (1 - rise) * 64 * dp + drop);
+        c.scale(scale, scale, w / 2f, h);
 
-        // header: the segmented tabs (the selection slides on spatial default), the game, the statistics chip
+        // header: the segmented tabs (the selection slides on spatial default, the labels' colors fade), the game,
+        // the statistics chip (a loading indicator while the first statistics are on their way)
+        float dy = enter(openAt + TABS_AT, 12 * dp);
+        c.save();
+        c.translate(0, dy);
         final float tt = since(tabAt, now);
-        final float tp = Theme17.SPATIAL_DEFAULT.value(tt);
-        moving |= !Theme17.SPATIAL_DEFAULT.settled(tt);
+        final float tp = spring(Theme17.SPATIAL_DEFAULT, tt);
+        final float te = spring(Theme17.EFFECTS_DEFAULT, tt);
         final float segX = tabLeft(tabFrom + (tab - tabFrom) * tp);
         rect.set(segX + 4 * dp, tabTop + 4 * dp, segX + segW - 4 * dp, tabTop + tabH - 4 * dp);
-        fill.setColor(k[Theme17.SECONDARY_CONTAINER]);
+        fill.setColor(ink(k[Theme17.SECONDARY_CONTAINER]));
         c.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, fill);
         rect.set(tabLeft(0), tabTop, tabLeft(tabs.length), tabTop + tabH);
-        stroke.setColor(k[Theme17.OUTLINE]);
+        stroke.setColor(ink(k[Theme17.OUTLINE]));
         stroke.setStrokeWidth(dp);
         c.drawRoundRect(rect, tabH / 2, tabH / 2, stroke);
         for (int i = 0; i < tabs.length; i++) {
-            if (i > 0) { stroke.setColor(k[Theme17.OUTLINE_VARIANT]); c.drawLine(tabLeft(i), tabTop + 10 * dp, tabLeft(i), tabTop + tabH - 10 * dp, stroke); }
-            float near = 1 - Math.min(1f, Math.abs(tabFrom + (tab - tabFrom) * tp - i));
-            tabP.setColor(Theme17.blend(k[Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], near));
+            if (i > 0) { stroke.setColor(ink(k[Theme17.OUTLINE_VARIANT])); c.drawLine(tabLeft(i), tabTop + 10 * dp, tabLeft(i), tabTop + tabH - 10 * dp, stroke); }
+            float on = i == tab ? te : i == tabFrom ? 1 - te : 0;
+            tabP.setColor(ink(Theme17.blend(k[Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], on)));
             c.drawText(tabs[i], tabLeft(i) + (segW - tabP.measureText(tabs[i])) / 2, tabTop + tabH / 2 + tabP.getTextSize() / 3, tabP);
         }
-        titleP.setColor(k[Theme17.ON_SURFACE]);
+        c.restore();
+
+        dy = enter(openAt + HEADER_AT, 12 * dp);
+        final float ha = a;
+        final float nt = since(titleAt, now); // (a new title fades and rises in)
+        a = ha * spring(Theme17.EFFECTS_DEFAULT, nt);
+        final float titleY = tabTop + tabH / 2 + titleP.getTextSize() / 3 + dy + (1 - spring(Theme17.STANDARD_SPATIAL_DEFAULT, nt)) * 8 * dp;
+        titleP.setColor(ink(k[Theme17.ON_SURFACE]));
         final float titleX = Math.max(tabLeft(tabs.length) + pad, w - pad - titleP.measureText(title));
         c.save();
         c.clipRect(tabLeft(tabs.length) + pad, 0, w - pad, headerH);
-        c.drawText(title, titleX, tabTop + tabH / 2 + titleP.getTextSize() / 3, titleP);
+        c.drawText(title, titleX, titleY, titleP);
         c.restore();
+        c.save();
+        c.translate(0, dy);
         if (!stats.isEmpty()) {
+            a = ha * spring(Theme17.EFFECTS_DEFAULT, since(statsAt, now));
             float cw = Math.min(w - 2 * pad, value.measureText(stats) + 24 * dp);
             rect.set(pad, chipTop, pad + cw, chipTop + chipH);
-            fill.setColor(k[Theme17.SURFACE_CONTAINER_HIGH]);
+            fill.setColor(ink(k[Theme17.SURFACE_CONTAINER_HIGH]));
             c.drawRoundRect(rect, chipH / 2, chipH / 2, fill);
-            value.setColor(k[Theme17.ON_SURFACE_VARIANT]);
+            value.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
             c.save();
             c.clipRect(rect.left, rect.top, rect.right - 12 * dp, rect.bottom);
             c.drawText(stats, pad + 12 * dp, chipTop + chipH / 2 + value.getTextSize() / 3, value);
             c.restore();
         }
+        drawLoading(c, pad + chipH / 2, chipTop + chipH / 2, 11 * dp, statsWaitAt, k[Theme17.PRIMARY],
+            ha * waitAlpha(statsWaitAt, stats.isEmpty() ? -1 : statsAt));
+        c.restore();
 
-        // the rows' container (28 dp), and the page slid in sideways on a tab change
+        // the rows' container (28 dp): the panel itself, fading in with the scrim
+        a = out * scrimIn;
         final float top = boxTop(), bottom = boxBottom();
         rect.set(pad, top, w - pad, bottom);
-        fill.setColor(k[Theme17.SURFACE_CONTAINER]);
+        fill.setColor(ink(k[Theme17.SURFACE_CONTAINER]));
         c.drawRoundRect(rect, Theme17.CONTAINER * dp, Theme17.CONTAINER * dp, fill);
         // (rows scrolled part-way out are cut by the container's own rounded shape)
         corners(Theme17.CONTAINER * dp, Theme17.CONTAINER * dp, Theme17.CONTAINER * dp, Theme17.CONTAINER * dp);
         box.reset();
         box.addRoundRect(rect, radii, Path.Direction.CW);
+        final float boxCx = (rect.left + rect.right) / 2, boxCy = (rect.top + rect.bottom) / 2;
 
         // the focus highlight: from where it was to the focused item, on spatial fast; its fill a color fade
         final float rest = focusRect();
         final float ft = since(focusAt, now);
-        final float fp = hlValid ? Theme17.SPATIAL_FAST.value(ft) : 1;
-        final float fe = Theme17.EFFECTS_DEFAULT.value(ft);
-        moving |= !Theme17.SPATIAL_FAST.settled(ft) || !Theme17.EFFECTS_DEFAULT.settled(ft);
+        final float fp = hlValid ? spring(Theme17.SPATIAL_FAST, ft) : 1;
+        final float fe = spring(Theme17.EFFECTS_DEFAULT, ft);
         final boolean onRow = sel < nRows();
         final float morph = onRow ? Theme17.CARD_FOCUSED * dp - rest : 0; // (a pill stays a pill)
         final float cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
         final float hw = (rect.right - rect.left) / 2 * Theme17.FOCUS_SCALE, hh = (rect.bottom - rect.top) / 2 * Theme17.FOCUS_SCALE;
         final float toRadius = (rest + morph) * (onRow ? 1 : Theme17.FOCUS_SCALE);
-        if (hlValid && fp < 1) {
+        if (hlValid && fp != 1) {
             hl.set(lerp(hlFrom.left, cx - hw, fp), lerp(hlFrom.top, cy - hh, fp), lerp(hlFrom.right, cx + hw, fp), lerp(hlFrom.bottom, cy + hh, fp));
-            hlRadius = lerp(hlFromRadius, toRadius, fp);
+            hlRadius = Math.max(0, lerp(hlFromRadius, toRadius, fp));
         } else {
             hl.set(cx - hw, cy - hh, cx + hw, cy + hh);
             hlRadius = toRadius;
+            if (!hlValid) { hlFrom.set(hl.left, hl.top, hl.right, hl.bottom); hlFromRadius = hlRadius; } // (placed: no move)
         }
         hlValid = true;
 
-        final float pageX = tt < Float.MAX_VALUE ? (1 - tp) * (tab > tabFrom ? 40 : -40) * dp : 0;
-        c.save();
-        c.clipPath(box);
-        c.translate(pageX, 0);
+        // the rows: cards, the highlight, then their content; each row on its own entrance (or page) spring, and
+        // squeezed while pressed
         final List<Row> rs = cur();
-        for (int i = 0; i < rs.size(); i++) {
-            float y = rowTop(i);
-            if (y + rowH < top || y > bottom) continue;
-            rect.set(rowLeft(), y, rowRight(), y + rowH);
-            fill.setColor(k[Theme17.SURFACE_CONTAINER_HIGH]);
-            c.drawRoundRect(rect, Theme17.CARD_REST * dp, Theme17.CARD_REST * dp, fill);
-        }
-        c.restore();
-        if (onRow) drawHighlight(c, k, fe);
+        final float rowCx = (rowLeft() + rowRight()) / 2;
         c.save();
         c.clipPath(box);
-        c.translate(pageX, 0);
         for (int i = 0; i < rs.size(); i++) {
             float y = rowTop(i);
             if (y + rowH < top || y > bottom) continue;
-            drawRow(c, k, rs.get(i), i, y, w, i == sel ? fe : 0);
+            rowMotion(i);
+            float sq = squeeze(i);
+            c.save();
+            c.translate(ox, oy);
+            c.scale(sq, sq, rowCx, y + rowH / 2);
+            rect.set(rowLeft(), y, rowRight(), y + rowH);
+            fill.setColor(ink(k[Theme17.SURFACE_CONTAINER_HIGH]));
+            c.drawRoundRect(rect, Theme17.CARD_REST * dp, Theme17.CARD_REST * dp, fill);
+            c.restore();
         }
         c.restore();
-
-        // the bar: full pills; Return to game filled (primary), the rest tonal
-        for (int i = 0; i < FOOTER.length; i++) {
-            rect.set(btnLeft(i), btnTop(), btnLeft(i) + btnW(), btnTop() + btnH);
-            fill.setColor(k[i == 0 ? Theme17.PRIMARY : Theme17.SURFACE_CONTAINER_HIGH]);
-            c.drawRoundRect(rect, btnH / 2, btnH / 2, fill);
+        if (onRow) {
+            rowMotion(sel);
+            float sq = squeeze(sel);
+            c.save();
+            c.translate(ox, oy);
+            c.scale(sq, sq, (hl.left + hl.right) / 2, (hl.top + hl.bottom) / 2);
+            drawHighlight(c, k, fe);
+            c.restore();
         }
-        if (!onRow) drawHighlight(c, k, fe);
+        c.save();
+        c.clipPath(box);
+        for (int i = 0; i < rs.size(); i++) {
+            float y = rowTop(i);
+            if (y + rowH < top || y > bottom) continue;
+            rowMotion(i);
+            float sq = squeeze(i);
+            c.save();
+            c.translate(ox, oy);
+            c.scale(sq, sq, rowCx, y + rowH / 2);
+            drawRow(c, k, rs.get(i), i, y, w, i == sel ? fe : 0);
+            c.restore();
+        }
+        c.restore();
+        lastCount = rs.size();
+        // an empty page is one still loading (the switcher's list): the loading indicator in its middle
+        if (rs.isEmpty()) drawLoading(c, boxCx, boxCy, 19 * dp, rowsAt, k[Theme17.PRIMARY], out * waitAlpha(rowsAt, -1));
+
+        // the bar: full pills; Return to game filled (primary), the rest tonal; each in on its own spring
         for (int i = 0; i < FOOTER.length; i++) {
-            float f = sel == rs.size() + i ? fe : 0;
-            tabP.setColor(Theme17.blend(k[i == 0 ? Theme17.ON_PRIMARY : Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], f));
+            final int item = rs.size() + i;
+            final float by = enter(openAt + FOOTER_AT + i * Theme17.STAGGER_MS, 16 * dp);
+            final float sq = squeeze(item);
+            c.save();
+            c.translate(0, by);
+            c.scale(sq, sq, btnLeft(i) + btnW() / 2, btnTop() + btnH / 2);
+            rect.set(btnLeft(i), btnTop(), btnLeft(i) + btnW(), btnTop() + btnH);
+            fill.setColor(ink(k[i == 0 ? Theme17.PRIMARY : Theme17.SURFACE_CONTAINER_HIGH]));
+            c.drawRoundRect(rect, btnH / 2, btnH / 2, fill);
+            if (sel == item) drawHighlight(c, k, fe);
+            float f = sel == item ? fe : 0;
+            tabP.setColor(ink(Theme17.blend(k[i == 0 ? Theme17.ON_PRIMARY : Theme17.ON_SURFACE], k[Theme17.ON_SECONDARY_CONTAINER], f)));
             c.drawText(FOOTER[i], btnLeft(i) + (btnW() - tabP.measureText(FOOTER[i])) / 2, btnTop() + btnH / 2 + tabP.getTextSize() / 3, tabP);
+            c.restore();
         }
         c.restore();
         if (moving) postInvalidateOnAnimation();
     }
 
     private void drawHighlight(Canvas c, int[] k, float fe) {
-        fill.setColor(Theme17.alpha(k[Theme17.SECONDARY_CONTAINER], fe));
+        fill.setColor(ink(k[Theme17.SECONDARY_CONTAINER], fe));
         c.drawRoundRect(hl, hlRadius, hlRadius, fill);
         final float off = (Theme17.FOCUS_GAP + Theme17.FOCUS_OUTLINE / 2) * dp;
         rect.set(hl.left - off, hl.top - off, hl.right + off, hl.bottom + off);
-        stroke.setColor(Theme17.alpha(k[Theme17.PRIMARY], fe));
+        stroke.setColor(ink(k[Theme17.PRIMARY], fe));
         stroke.setStrokeWidth(Theme17.FOCUS_OUTLINE * dp);
         c.drawRoundRect(rect, hlRadius + off, hlRadius + off, stroke);
+    }
+
+    /**
+     * Material 3's loading indicator (Shapes.loading) centred on (x, y), radius px, running since start; alpha 0:
+     * nothing. With animations off it is the HypnOS cookie, still.
+     */
+    private void drawLoading(Canvas c, float x, float y, float radius, long start, int color, float alpha) {
+        if (alpha <= 0.004f) return;
+        final float s = ValueAnimator.getDurationScale();
+        if (s <= 0) Shapes.outline(shape, Shapes.COOKIE9, Shapes.COOKIE9, 1, x, y, radius, 0);
+        else {
+            Shapes.loading(shape, Math.max(0, now - start) / s, x, y, radius);
+            moving = true;
+        }
+        fill.setColor(Theme17.alpha(color, alpha));
+        c.drawPath(shape, fill);
     }
 
     /** a row's content (its card is drawn already); f: how focused (the text's color fade) */
@@ -329,37 +509,63 @@ final class MenuView extends View {
         if (icon != null) {
             int s = (int) (36 * dp);
             icon.setBounds((int) lx, (int) (cy - s / 2f), (int) lx + s, (int) (cy - s / 2f) + s);
+            icon.setAlpha(Math.round(255 * Math.max(0f, Math.min(1f, a))));
             icon.draw(c);
             lx += s + 16 * dp;
         }
         final float by = cy + label.getTextSize() / 3;
-        label.setColor(Theme17.alpha(on, alpha));
+        label.setColor(ink(on, alpha));
         c.drawText(r.label, lx, by, label);
         if (!r.hint.isEmpty()) { // (the profiled game)
-            value.setColor(Theme17.alpha(onVar, alpha));
+            value.setColor(ink(onVar, alpha));
             c.drawText(r.hint, lx + label.measureText(r.label) + 12 * dp, by, value);
         }
         final float right = rowRight() - 16 * dp;
+        // waiting on the backend (applying, cleaning): the loading indicator left of the value, once it lasts
+        final float wait = a * waitAlpha(r.busyAt, r.idleAt);
         if (r.kind == Row.TOGGLE && r.enabled) {
-            // the Material 3 switch: 52x32 track; on: primary with a 24 dp onPrimary thumb; off: an outlined
-            // surfaceContainerHighest track with a 16 dp outline thumb
-            rect.set(right - 52 * dp, cy - 16 * dp, right, cy + 16 * dp);
-            fill.setColor(k[r.on ? Theme17.PRIMARY : Theme17.SURFACE_CONTAINER_HIGHEST]);
-            c.drawRoundRect(rect, 16 * dp, 16 * dp, fill);
-            if (!r.on) {
-                stroke.setColor(k[Theme17.OUTLINE]);
-                stroke.setStrokeWidth(2 * dp);
-                rect.set(rect.left + dp, rect.top + dp, rect.right - dp, rect.bottom - dp);
-                c.drawRoundRect(rect, 15 * dp, 15 * dp, stroke);
-            }
-            fill.setColor(k[r.on ? Theme17.ON_PRIMARY : Theme17.OUTLINE]);
-            c.drawCircle(r.on ? right - 16 * dp : right - 36 * dp, cy, (r.on ? 12 : 8) * dp, fill);
+            drawSwitch(c, k, r, right, cy, emphasis(i));
+            drawLoading(c, right - 52 * dp - 20 * dp, cy, 10 * dp, r.busyAt, k[Theme17.PRIMARY], wait);
             return;
         }
         final float vw = value.measureText(r.valueText);
-        value.setColor(Theme17.alpha(onVar, alpha));
-        c.drawText(r.valueText, right - vw, cy + value.getTextSize() / 3, value);
-        if (r.kind == Row.SLIDER) drawSlider(c, k, r.value, trackLeft(w), right - vw - 16 * dp, cy, alpha, f);
+        // a choice stepped: its new value fades in and slides in from the side it came from
+        float va = 1, vx = 0;
+        if (r.kind == Row.CHOICE && r.movedAt >= 0) {
+            float t = since(r.movedAt, now);
+            va = spring(Theme17.EFFECTS_FAST, t);
+            vx = r.dir * (1 - spring(Theme17.STANDARD_SPATIAL_FAST, t)) * 12 * dp;
+        }
+        value.setColor(ink(onVar, alpha * va));
+        c.drawText(r.valueText, right - vw + vx, cy + value.getTextSize() / 3, value);
+        drawLoading(c, right - vw - 20 * dp, cy, 10 * dp, r.busyAt, k[Theme17.PRIMARY], wait);
+        if (r.kind == Row.SLIDER) drawSlider(c, k, shownValue(r, now), trackLeft(w), right - vw - 16 * dp, cy, alpha, f);
+    }
+
+    /**
+     * The Material 3 switch, 52x32: on, a primary track and an onPrimary thumb of 24 dp; off, an outlined
+     * surfaceContainerHighest track and an outline thumb of 16 dp. Flipped, the thumb moves and grows on spatial
+     * fast, the colors fade on effects default, and the thumb's shape morphs from a circle to the HypnOS cookie (on)
+     * or back (off) on the morph spring, turning a quarter turn as it does. Focused (emphasis), the thumb grows 2 dp.
+     */
+    private void drawSwitch(Canvas c, int[] k, Row r, float right, float cy, float emphasis) {
+        final float t = since(r.flipAt, now);
+        float q = spring(Theme17.SPATIAL_FAST, t), e = spring(Theme17.EFFECTS_DEFAULT, t), m = spring(Theme17.MORPH, t);
+        if (!r.on) { q = 1 - q; e = 1 - e; m = 1 - m; }
+        rect.set(right - 52 * dp, cy - 16 * dp, right, cy + 16 * dp);
+        fill.setColor(ink(Theme17.blend(k[Theme17.SURFACE_CONTAINER_HIGHEST], k[Theme17.PRIMARY], e)));
+        c.drawRoundRect(rect, 16 * dp, 16 * dp, fill);
+        if (e < 1) {
+            stroke.setColor(ink(k[Theme17.OUTLINE], 1 - e));
+            stroke.setStrokeWidth(2 * dp);
+            rect.set(rect.left + dp, rect.top + dp, rect.right - dp, rect.bottom - dp);
+            c.drawRoundRect(rect, 15 * dp, 15 * dp, stroke);
+        }
+        final float x = lerp(right - 36 * dp, right - 16 * dp, q);
+        final float radius = (lerp(8, 12, q) + 2 * emphasis) * dp;
+        Shapes.outline(shape, Shapes.CIRCLE, Shapes.COOKIE9, m, x, cy, radius, 90 * m);
+        fill.setColor(ink(Theme17.blend(k[Theme17.OUTLINE], k[Theme17.ON_PRIMARY], e)));
+        c.drawPath(shape, fill);
     }
 
     /**
@@ -373,7 +579,7 @@ final class MenuView extends View {
         if (v >= 0 && hx - g > x0) {
             rect.set(x0, cy - half, hx - g, cy + half);
             corners(half, 2 * dp, 2 * dp, half);
-            fill.setColor(Theme17.alpha(k[Theme17.PRIMARY], alpha));
+            fill.setColor(ink(k[Theme17.PRIMARY], alpha));
             drawCorners(c);
         }
         float ix0 = v < 0 ? x0 : hx + g;
@@ -381,14 +587,14 @@ final class MenuView extends View {
             rect.set(ix0, cy - half, x1, cy + half);
             corners(v < 0 ? half : 2 * dp, half, half, v < 0 ? half : 2 * dp);
             // (on a focused row, itself secondaryContainer, the inactive part darkens to stay visible)
-            fill.setColor(Theme17.alpha(Theme17.blend(k[Theme17.SECONDARY_CONTAINER], k[Theme17.SURFACE_CONTAINER_HIGHEST], f), alpha));
+            fill.setColor(ink(Theme17.blend(k[Theme17.SECONDARY_CONTAINER], k[Theme17.SURFACE_CONTAINER_HIGHEST], f), alpha));
             drawCorners(c);
-            fill.setColor(Theme17.alpha(k[Theme17.PRIMARY], alpha));
+            fill.setColor(ink(k[Theme17.PRIMARY], alpha));
             c.drawCircle(x1 - half, cy, 2 * dp, fill);
         }
         if (v >= 0) {
             rect.set(hx - hw, cy - 18 * dp, hx + hw, cy + 18 * dp);
-            fill.setColor(Theme17.alpha(k[Theme17.PRIMARY], alpha));
+            fill.setColor(ink(k[Theme17.PRIMARY], alpha));
             c.drawRoundRect(rect, hw, hw, fill);
         }
     }
@@ -414,12 +620,37 @@ final class MenuView extends View {
         else if (y + rowH > scroll + area) scroll = y + rowH - area;
     }
 
+    // ---- presses and steps: what the springs start from ------------------------------------------------------------
+    private void press(int item) {
+        pressed = item;
+        pressAt = SystemClock.uptimeMillis();
+        releaseAt = -1;
+    }
+
+    private void release() {
+        if (pressed >= 0 && releaseAt < 0) { releaseAt = SystemClock.uptimeMillis(); invalidate(); }
+    }
+
+    /** r is about to be stepped: note where its motion starts */
+    private void stepping(Row r) {
+        long t = SystemClock.uptimeMillis();
+        if (r.kind == Row.SLIDER) r.from = r.value < 0 ? 0.5f : shownValue(r, t);
+    }
+
+    /** r was stepped (by the pad or a tap): its motion starts now */
+    private static void stepped(Row r, int dir) {
+        long t = SystemClock.uptimeMillis();
+        if (r.kind == Row.TOGGLE) r.flipAt = t;
+        else { r.movedAt = t; r.dir = dir; }
+    }
+
     // ---- the pad ----------------------------------------------------------------------------------------------------
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (rows == null || closing()) return super.dispatchKeyEvent(e);
         final int code = e.getKeyCode();
         if (e.getAction() == KeyEvent.ACTION_UP) {
+            if (isPress(code)) release();
             return isOurs(code) || super.dispatchKeyEvent(e);
         }
         final int n = nRows();
@@ -436,12 +667,15 @@ final class MenuView extends View {
                 int dir = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
                 if (sel >= n) { sel = n + Math.max(0, Math.min(FOOTER.length - 1, sel - n + dir)); break; }
                 Row r = cur().get(sel);
-                if (r.kind != Row.ACTION && r.nudge(dir)) cb.changed(r);
+                if (r.kind == Row.ACTION) break;
+                stepping(r);
+                if (r.nudge(dir)) { stepped(r, dir); cb.changed(r); }
                 break;
             }
             case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
+                press(sel);
                 activate();
                 break;
             case KeyEvent.KEYCODE_BUTTON_B:
@@ -458,10 +692,14 @@ final class MenuView extends View {
             default:
                 return super.dispatchKeyEvent(e);
         }
-        if (sel != was) focusMoved();
+        if (sel != was) { selFrom = was; focusMoved(); }
         keepVisible();
         invalidate();
         return true;
+    }
+
+    private static boolean isPress(int code) {
+        return code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER;
     }
 
     private static boolean isOurs(int code) {
@@ -486,8 +724,9 @@ final class MenuView extends View {
         if (sel >= n) { cb.footer(sel - n); return; }
         Row r = cur().get(sel);
         if (!r.enabled) return;
-        if (r.kind == Row.ACTION) cb.action(r);
-        else if (r.press()) cb.changed(r);
+        if (r.kind == Row.ACTION) { cb.action(r); return; }
+        stepping(r);
+        if (r.press()) { stepped(r, 1); cb.changed(r); }
     }
 
     // ---- touch ------------------------------------------------------------------------------------------------------
@@ -517,20 +756,21 @@ final class MenuView extends View {
                 }
                 if (y > h - footerH) {
                     int i = (int) ((x - pad / 2) / (btnW() + pad));
-                    if (i >= 0 && i < FOOTER.length) { moveFocus(nRows() + i); cb.footer(i); }
+                    if (i >= 0 && i < FOOTER.length) { moveFocus(nRows() + i); press(nRows() + i); cb.footer(i); }
                     return true;
                 }
                 int i = rowAt(y);
                 if (i < 0) return true;
                 moveFocus(i);
                 Row r = cur().get(i);
-                if (r.kind == Row.SLIDER) { dragRow = i; slide(r, x); }
+                if (r.kind == Row.SLIDER) { dragRow = i; r.movedAt = -1; slide(r, x); } else press(i);
                 return true;
             }
             case MotionEvent.ACTION_MOVE:
                 if (dragRow >= 0 && dragRow < nRows()) slide(cur().get(dragRow), x);
                 return true;
             case MotionEvent.ACTION_UP: {
+                release();
                 if (dragRow < 0 && y >= headerH && y <= h - footerH) {
                     int i = rowAt(y);
                     if (i >= 0 && i == sel) activate();
@@ -545,10 +785,11 @@ final class MenuView extends View {
     }
 
     private void moveFocus(int i) {
-        if (i != sel) { sel = i; focusMoved(); }
+        if (i != sel) { selFrom = sel; sel = i; focusMoved(); }
         invalidate();
     }
 
+    /** a slider dragged: the handle follows the finger itself (no spring between them) */
     private void slide(Row r, float x) {
         float tx0 = trackLeft(getWidth()), tx1 = rowRight() - 16 * dp - value.measureText("100%") - 16 * dp;
         if (r.setFraction((x - tx0) / Math.max(1f, tx1 - tx0))) { cb.changed(r); invalidate(); }

@@ -87,20 +87,20 @@ app's rate (not checked).
   Backend reads and writes run on a worker thread; a dragged slider's writes are coalesced (only the last is
   applied). Statistics: one hwd round trip a second, only while the menu is open.
 - **No allocation per frame, checked**: `tests/build.sh` runs the unchanged `onDraw` on the host (`tests/preview`,
-  Java2D stand-ins for Canvas/Paint/Path) for 320 frames while every spring moves (open, tab change, focus moves),
-  under `-Xint` so no JIT escape analysis can hide an allocation, and counts the thread's allocated bytes per frame:
-  **0**. A control run with an allocating text measure reports about 700 KB, so the count isn't blind. It also checks
-  that the view stops asking for frames once its springs settle.
-- **Motion**: springs (Theme17), closed-form, so no state or allocation per frame; time is divided by the animator
-  duration scale (0: straight to the end). Opening starts half-way (the first frame already shows the menu), and
-  keys act on the model from that first frame. Closing gives the game its focus back first (the overlay is made
-  `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, or the game's task comes to the front), then springs out. Not measured:
-  the time from the key to the first frame; the bottom-screen activity path pays an activity start.
+  Java2D stand-ins for Canvas/Paint/Path) for 730 frames covering every kind of motion (the entrance, focus moves, a
+  press, tab changes, a choice and its wait, a switch's morph, a slider, the loading indicators, a page loading in,
+  the exit), under `-Xint` so no JIT escape analysis can hide an allocation, and counts the thread's allocated bytes
+  per frame: **0**. A control run with an allocating text measure reports about 1.5 MB, so the count isn't blind. It
+  also checks that the view stops asking for frames once everything is at rest.
+- **Motion**: below ("Motion"). Keys act on the model from the first frame; closing gives the game its focus back
+  first (the overlay is made `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, or the game's task comes to the front), then
+  the exit plays. Not measured: the time from the key to the first frame; the bottom-screen activity path pays an
+  activity start.
 - **The game's window is never relaid out**: the overlay is `MATCH_PARENT`, provides no insets
   (`setFitInsetsTypes(0)`), `FLAG_ALT_FOCUSABLE_IM` with `SOFT_INPUT_STATE_ALWAYS_HIDDEN | SOFT_INPUT_ADJUST_NOTHING`
   (no input method, no resize), hardware-accelerated in its own surface. It is only added when the menu opens, and it
   must be focusable then (the pad has to reach it); the game's window only loses focus.
-- **Size**: 65.9 KB APK (108 KB `classes.dex`) built here with d8, unshrunk; the ROM's build runs R8 on it
+- **Size**: 68.4 KB APK (116 KB `classes.dex`) built here with d8, unshrunk; the ROM's build runs R8 on it
   (`Android.bp`), which only shrinks it.
 - **The game keeps running**: on another screen, Android resumes the top activity of every display (multi-resume),
   so the game is neither paused nor stopped while the menu is up. On the same screen, the menu is an overlay window:
@@ -123,11 +123,81 @@ small pure-Java class with the same values as the launcher's `android/launcher/s
 - **Focus** (the pad): one highlight that springs between items. The focused item scales to 1.06, fills with
   secondaryContainer, its text becomes onSecondaryContainer, and a 3 dp primary outline sits 3 dp outside it.
 - **Type**: the M3 type scale in sp, `Typeface.DEFAULT` (400) and `sans-serif-medium` (500).
-- **Motion**: springs {damping, stiffness}: spatial fast {0.6, 800} for focus moves, spatial default {0.8, 380} for
-  tab changes and opening, effects fast {1, 3800} for the backdrop, effects default {1, 1600} for color fades.
+- **Motion**: Material 3 Expressive springs only (next section).
 
 Previews: `tests/build.sh` with `PREVIEW_OUT` (and Roboto files in `FONT_REGULAR`/`FONT_MEDIUM`) renders the menu at
 1240x1080 with the host fallback colors. They are host renders of the real `onDraw`, not device screenshots.
+
+## Motion
+
+One motion philosophy for the whole OS (the boot animation, `android/homeboot/bootanimation/make-bootanimation.py`,
+and the launcher use the same): Android 17's Material 3 Expressive motion. Everything that moves is a spring
+{damping ratio, stiffness}, never a duration and a curve. The tokens are in `Theme17.java`:
+
+| Spring | {damping, stiffness} | Used for |
+|---|---|---|
+| spatial fast | {0.6, 800} | focus moves, a press's squeeze, a switch's thumb, focus emphasis |
+| spatial default | {0.8, 380} | the panel rising in, the tab selection sliding |
+| spatial slow | {0.8, 200} | (token) |
+| standard spatial fast / default / slow | {0.9, 1400 / 700 / 300} | content rising in, a page's rows, a stepped slider's handle, the panel sinking out |
+| effects fast / default / slow | {1, 3800 / 1600 / 800} | opacity and color: the scrim, fades, colors, the exit |
+| morph | {0.6, 200} | shape morphs (Material 3's loading indicator spring) |
+
+Spatial springs (position, size, rotation, shape) may overshoot a little; effects springs are critically damped and
+never do (both checked in `HostTests`). Text and content fade (effects) and rise (standard spatial): they never hop or
+bounce. The springs are evaluated in closed form (no state, no allocation per frame), and time is animator time: it
+is divided by `ValueAnimator.getDurationScale()`, and with animations off (scale 0) every spring is at its end at once
+and the loading indicator stands still.
+
+- **Entrance** (drawn by `MenuView`, starting with its first frame): the scrim fades in (effects default); the panel
+  rises 64 dp from the bottom edge, the Thor key's edge, and grows from 0.92 (spatial default, scaled about the bottom
+  centre); then, staggered, each on its own spring: the tabs (30 ms), the title and statistics chip (60 ms), each
+  visible row 35 ms after the one above (from 90 ms), the bar's buttons 35 ms apart (from 120 ms). Each fades in
+  (effects default) and rises 12 to 16 dp (standard spatial default). At rest in about 0.6 s; keys work throughout.
+- **Exit** (effects-led, about 215 ms): everything fades out on effects default while the panel sinks 24 dp and
+  shrinks to 0.96 (standard spatial fast, at rest first). The window goes when the fade is at rest (`animateOut`'s
+  callback), or 300 ms after it would have if no frame is drawn (the screen went off).
+- **The window never animates**: `MenuActivity` is started with `FLAG_ACTIVITY_NO_ANIMATION`, its theme has no
+  window animations (`windowAnimationStyle @null`), it overrides its open and close transitions to none and finishes
+  with `overridePendingTransition(0, 0)`; the overlay window has none either. So nothing animates twice.
+- **Tabs**: the selection slides (spatial default), the labels' colors fade (effects default); the new page's rows
+  come in from the side they are on (32 dp, standard spatial default), fading in, 25 ms apart.
+- **Focus**: the highlight springs from where it is drawn to the new item (spatial fast), its card corner morphs from
+  16 to 28 dp; its fill and the text's color fade (effects default). A focused switch's thumb grows 2 dp.
+- **Press**: A, or a finger on a row or button, squeezes the item to 0.94 and back on spatial fast (a press at its
+  down, a release at its up but at least 80 ms later; the two springs added are exactly a spring retargeted).
+- **Switches**: turned on, the thumb moves and grows from 16 to 24 dp (spatial fast), the track and thumb colors fade
+  (effects default), and the thumb's shape morphs from a circle to the HypnOS 9-sided cookie on the morph spring,
+  turning a quarter turn as it does; off, back to the circle. **Sliders**: a step by the pad springs the handle to its
+  new place (standard spatial fast); a finger drags it directly. **Choices**: the new value fades in and slides in
+  from the side it came from.
+- **Loading indicator** (`Shapes.loading`, Material 3's): it morphs soft burst, 9-sided cookie, pentagon, pill,
+  sunny, 4-sided cookie, oval, every 650 ms on the morph spring (progress overshooting past 1), a quarter turn per
+  morph, and the whole turns once every 4666 ms. Shown wherever the menu waits, once the wait lasts 150 ms (so a quick
+  answer shows nothing), fading in and out on effects default: a switch or choice being applied (a game's profile,
+  hwd, a radio) beside its value; Clean memory while it cleans; the statistics chip before the first statistics; the
+  switcher's page while its list loads (its rows then come in staggered).
+
+**Shapes** (`Shapes.java`, the same design as the launcher's): Material 3's shapes as outline radius functions
+r(theta) normalised to a largest radius of 1, the same definitions as the boot animation's: circle, the 9-sided cookie
+(`branding/hypnos/make-logo.py` cookie_radius: 9 lobes, 0.11 deep, valleys rounded by 0.06, a tip up), soft burst
+(a 10-point star, inner 0.78, rounded), pentagon (rounded), sunny (an 8-point star, inner 0.86), the 4-sided cookie,
+and pill and oval on the diagonal. Worked out once (180 samples); a morph mixes two shapes' radii by its progress (past
+1 allowed) into a Path the caller keeps (`rewind`, so its storage is reused): no allocation per frame.
+
+**Checked** (`tests/build.sh`): `HostTests` checks the springs (effects never overshoot, spatial a little, standard
+no visibly, the morph spring passes 1, the exit's spring rests in 200 to 250 ms) and the shapes (largest radius 1,
+the cookie's tips and valleys as the logo's, a morph's ends and overshoot, the indicator's order); `Preview motion`
+runs the real `onDraw`: the entrance at rest in 0.3 to 1 s, the exit letting go at 180 to 260 ms and asking for no
+frame after, keys no longer taken while leaving, frames while a switch morphs and while a wait lasts, nothing moving
+at duration scale 0 (closed on the next frame), and the exit twice as long at scale 2. `PREVIEW_OUT` renders
+`thormenu-motion-*` PNGs mid-motion (the entrance at 40/100/180/320 ms, the exit, a tab change, a switch mid-morph and
+enlarged, the loading indicators, a busy row, a press, the shape library); `PREVIEW_FILM=<dir>` renders the menu
+opening, focus moving, a slider stepped, a tab change, a choice applied with its wait, a switch turned on, and closing,
+at 60 fps as numbered PNGs. Host renders, not device recordings.
+
+Not ours to animate: the Quick Settings tile (`PerfTile`: SystemUI draws it), dock mode's black panel
+(`DockActivity`) and the apps the switcher, Home and Close game bring to the front (the system's own transitions).
 
 ## How the key reaches ThorMenu
 
@@ -242,10 +312,10 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  111 host checks (`tests/host`: the tap/hold machine with both key sources and their echoes, the backend name
+  153 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources and their echoes, the backend name
   tables, hwd replies, rows, profile events, the PROFILE FOREGROUND line, the stats line, touch per screen state,
   the menu's display per state, the panels by address, dock offering, recording sizes); runs the no-allocation
-  check of `onDraw` (above); packages a real APK with aapt2, d8, zipalign and apksigner (build-tools 37); links both
+  and motion checks of `onDraw` (above, and "Motion"); packages a real APK with aapt2, d8, zipalign and apksigner (build-tools 37); links both
   overlays.
 - Every framework call, permission and protection level was read in frameworks/base lineage-24.0; the device
   states, keylayout and AynParts in device/ayn and hardware/ayn; hwd's commands in agent 5's and agent 9's code.

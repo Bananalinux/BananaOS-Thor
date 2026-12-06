@@ -19,6 +19,10 @@ public final class MenuActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+        // the window itself never animates (the theme has no window animations, it is started with
+        // FLAG_ACTIVITY_NO_ANIMATION): MenuView draws the entrance and the exit on springs, so nothing moves twice
+        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0);
+        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
         Menu m = App.menu();
         view = new MenuView(this, m, Palette.read(this));
         setContentView(view);
@@ -45,7 +49,7 @@ public final class MenuActivity extends Activity {
         App.menu().detached(this);
     }
 
-    /** finish without the system's closing animation (the menu has its own way out: none, it is just gone) */
+    /** finish without the system's closing animation: MenuView's exit has played already (MenuView.animateOut) */
     void finishQuietly() {
         if (quiet) return;
         quiet = true;

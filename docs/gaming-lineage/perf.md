@@ -94,29 +94,34 @@ means the change is opt-in or can be reverted at build time (set it in the envir
 ### 4. Pinned files (overlay `config_defaultPinnerServiceFiles`)
 
 - **What.** AYN's six files, plus SystemUI's odex and vdex (its compiled code; SystemUI is speed-compiled), plus the
-  Thor menu's APK, odex and vdex (assumed path `/system_ext/priv-app/ThorMenu/`). Cocoon is pinned already as the HOME
-  app.
+  Thor menu's APK, odex and vdex (`/system_ext/priv-app/ThorMenu/`: android/thormenu/Android.bp builds it as a
+  privileged system_ext app named ThorMenu). The HOME app (HypnosLauncher, or Cocoon) is pinned already, as
+  HOME.
 - **Expected effect.** The shade and the Thor menu open without page faults to storage even after a game has pushed
   the page cache out. Pinned memory comes out of free RAM (estimate: SystemUI odex is a few tens of MB; check
   `dumpsys pinner`).
 - **Measure.** `dumpsys pinner` (files and sizes). Thor-menu open latency (input event to first frame, perfetto)
   after a 10-minute heavy game, with and without the overlay.
 - **Risk.** Low. Pinned bytes are capped at 10 % of RAM (`config_pinnerMaxPinnedMemoryPercentage`). A wrong path is
-  skipped. **Must match agent 4's module path**; fix the three ThorMenu lines if they differ.
+  skipped. If the ThorMenu module is renamed or moved, fix its three lines.
 
-### 5. Cocoon and ThorMenu compiled with `speed` (`HYPNOS_PERF_SPEED_APPS`, default `Cocoon ThorMenu`)
+### 5. The launcher and ThorMenu compiled with `speed` (`HYPNOS_PERF_SPEED_APPS`)
+
+The default is `HypnosLauncher ThorMenu`, or `Cocoon ThorMenu` when `HYPNOS_LAUNCHER=cocoon`: the HOME app of the
+build, and the Thor menu.
+
 
 - **What.** `PRODUCT_DEXPREOPT_SPEED_APPS` (build/make `core/product.mk`, `dex_preopt_config.mk`). SystemUI is
   already on LineageOS's list.
 - **Expected effect.** First open after boot without JIT warm-up. No JIT code cache, which is anonymous, unshared
   memory in each process; AOT code is clean, file-backed pages.
 - **Measure.** `adb shell pm art dump <pkg>` (or `dumpsys package dexopt`) shows `[status=speed]`. Cold start of
-  Cocoon after reboot (`am start -W`, TotalTime). PSS of Cocoon (`dumpsys meminfo <pkg>`, the "Other dev / .oat /
+  the launcher after reboot (`am start -W`, TotalTime). Its PSS (`dumpsys meminfo <pkg>`, the "Other dev / .oat /
   JIT" lines).
 - **Risk.** Larger odex on /system_ext or /product. ART service keeps `speed` code: it only re-compiles when the
   current code is worse than its target, and its target for the HOME app is speed-profile (art
-  `libartservice/.../Dexopter.java`). An update of Cocoon from outside the image is compiled speed-profile, which is
-  fine. **Module names must match agents 3 and 4.**
+  `libartservice/.../Dexopter.java`). An update of the launcher from outside the image is compiled speed-profile,
+  which is fine. A module name that is not in the build is ignored, so a renamed module silently loses `speed`.
 
 ### 6. No blur (`HYPNOS_PERF_KEEP_BLUR=true` keeps it)
 
@@ -197,17 +202,20 @@ writes the nodes. This section is the specification of what each should write on
 All node names come from the vendor post-boot script quoted above; frequency tables are not known here, so every
 value is "the nearest available step at or under/over", as `hw.c`'s `cluster()` already computes.
 
-Two problems in the current `android/system/hwd/hw.c` (agent 5's file, not changed here):
+`android/system/hwd/hw.c` (`hwd_perf()`, `cluster()`) implements this, with two more profiles: `ui` (= balanced,
+between games) and `steady` (55 % floors); android/system/hwd/PROTOCOL.md has its table. Two points of the
+specification are how it is built:
 
-1. **`balanced` switches WALT to schedutil.** `hwd_perf()` asks for `schedutil`. The GKI kernel offers it, so the
-   check "governor not offered → keep the boot one" never triggers, and the Thor leaves `walt`. The vendor's input
-   boost, colocation and perf-HAL boosts are tuned for `walt` (`init.kernel.post_boot-kalama_default_3_4_1.sh` sets it
-   on all three policies). **Fix:** on a kernel that offers `walt`, every profile except superdrastic uses `walt`.
-2. **Floors are reset to `cpuinfo_min_freq`.** `cluster()` writes `scaling_min_freq = cpuinfo_min` and then the
-   profile minimum. That drops the vendor floors (556800 / 537600 / 748800 kHz) on every profile. Also, hypnos-hwd
-   starts in `class main`, before the vendor script runs at boot completion, so the "boot" governor and floors it
-   records are the kernel's (schedutil), not the vendor's. **Fix:** record defaults after `vendor.post_boot.parsed=1`,
-   or use the vendor values above as balanced's floors.
+1. **The governor stays `walt`.** A profile asks for `walt` wherever the kernel offers it (`base_governor()`), and
+   only superdrastic puts policy3 and policy7 on `performance`. The vendor's input boost, colocation and perf-HAL
+   boosts are tuned for `walt` (`init.kernel.post_boot-kalama_default_3_4_1.sh` sets it on all three policies).
+   Mainline kernels without `walt` get `schedutil`.
+2. **The vendor floors are kept.** hypnos-hwd starts in `class main`, before the vendor script runs at boot
+   completion, so it cannot read the vendor's floors from the kernel. They are in `hwd.conf` instead
+   (`cpu_floor_khz = policy0:556800 policy3:537600 policy7:748800`), and no profile writes a `scaling_min_freq`
+   under them.
+
+The table below is the specification as first written (the "~" shares are what `hw.c` uses):
 
 | Profile | CPU (policy0 / policy3 / policy7) | GPU (`/sys/class/kgsl/kgsl-3d0/devfreq`) | top-app `cpu.uclamp.min` (`/dev/cpuctl/top-app/`) | Intent |
 |---|---|---|---|---|
@@ -225,15 +233,14 @@ touch these labelled types: no unlabelled `sysfs`, no DAC_OVERRIDE):
 | `/sys/class/kgsl/kgsl-3d0/devfreq/{governor,min_freq,max_freq,available_*}` (real path `/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/`) | `vendor_sysfs_kgsl` | LineageOS android_device_qcom_sepolicy_vndr, branch lineage-24.0-caf-sm8550, `generic/vendor/kalama/file_contexts` |
 | `/sys/class/kgsl/kgsl-3d0/*` (kgsl's own nodes, e.g. `max_gpuclk`, `min_pwrlevel`) | `vendor_sysfs_kgsl`, except `gpuclk` = `vendor_sysfs_kgsl_gpuclk`, `gpubusy` = `vendor_sysfs_kgsl_gpubusy`, `gpu_model` = `vendor_sysfs_kgsl_gpu_model` | same file |
 | `/sys/class/kgsl` itself (the symlink directory) | `vendor_sysfs_kgsl` | same repo, `generic/vendor/common/genfs_contexts` |
-| `/dev/cpuctl/top-app/cpu.uclamp.min` | `cgroup` (the v1 cpu controller AOSP mounts at /dev/cpuctl) | system/sepolicy (cgroup fs); needs `allow hypnos_hwd cgroup:file w_file_perms` + `cgroup:dir search`; leave the column at 0 if agent 10's validator rejects it |
+| `/dev/cpuctl/top-app/cpu.uclamp.min` | `cgroup` (the v1 cpu controller AOSP mounts at /dev/cpuctl) | system/sepolicy (cgroup fs); every non-app domain may write it (`private/domain.te`: `cgroup:dir w_dir_perms`, `cgroup:file w_file_perms`), so no Hypnos rule is needed |
 
-**SELinux types needed** by hypnos_hwd for this spec, beyond what agent 10's policy already grants
-(`sysfs_devices_system_cpu`, `vendor_sysfs_kgsl` via `hypnos_hwd_sysfs_r/rw`):
+**SELinux types** hypnos_hwd needs for this spec: `sysfs_devices_system_cpu` and `vendor_sysfs_kgsl`, which
+android/system/sepolicy grants (`vendor_sysfs_kgsl` through the `hypnos_hwd_sysfs_rw` attribute), and `cgroup`,
+which system/sepolicy grants every non-app domain.
 
-- `cgroup`: `file w_file_perms` and `dir search`, for `/dev/cpuctl/top-app/cpu.uclamp.min` (performance and
-  superdrastic only). If it is not granted, write 0 and skip it.
-- `vendor_sysfs_kgsl_gpuclk`: `file r_file_perms`, only if hypnos-hwd reports the current GPU clock from
-  `kgsl-3d0/gpuclk`. The profiles themselves write only devfreq nodes, which are `vendor_sysfs_kgsl`.
+- `vendor_sysfs_kgsl_gpuclk` is not needed: STATS reads the GPU clock from devfreq's `cur_freq`
+  (`vendor_sysfs_kgsl`) and falls back to `kgsl-3d0/gpuclk` only on a kernel without devfreq.
 - Nothing else. `max_gpuclk`, `min_pwrlevel` and `max_pwrlevel` are `vendor_sysfs_kgsl` but are not needed:
   devfreq `min_freq`/`max_freq` cover them.
 
@@ -248,9 +255,7 @@ Notes for the implementation:
 
 - The perf HAL's boosts go through freq-QoS (msm_performance) and so stack with these floors and caps. A boost can
   lift a cap for its duration, as PROTOCOL.md already says.
-- `cpu.uclamp.min` takes a percentage (`"10"` or `"10.00"`). hypnos_hwd's SELinux domain needs write access to the
-  cpuctl cgroup files (`cgroup` type) for that column. Without the rule, keep the column at 0; the floors do most of
-  the work.
+- `cpu.uclamp.min` takes a percentage (`"10"` or `"10.00"`); hw.c writes it only where the file exists.
 - Values marked "~" are not measured. Agent 7's harness should log `PERF` output, temperatures and frame times per
   profile.
 
@@ -287,11 +292,12 @@ Run every comparison on the same Thor, same apps, same settings, release-keys bu
 
 ## Unverified
 
-- Nothing was built: `perf.mk` was parsed by GNU make with every switch combination; the overlay XML was checked
-  for well-formedness only (no aapt2 here). `init.hypnos.perf.rc` was not run through `host_init_verifier`.
+- Nothing was built into an image: `perf.mk` was parsed by GNU make with every switch combination;
+  tools/gaming-lineage/validate compiles and links the overlay with the SDK's aapt2 and checks
+  `init.hypnos.perf.rc` against init's own keyword tables (not `host_init_verifier`).
 - That the vendor zram setup actually runs on a Thor (it depends on the proprietary script being shipped and on
   `/sys/block/zram0` existing). Check `cat /proc/swaps` on a device; if it is empty, the fallback is a zram line in
   a product-side fstab, which this tree doesn't do.
 - The kernel's default zram compressor (assumed lzo-rle).
-- ThorMenu's and Cocoon's module names and install paths (agents 3 and 4).
+- Cocoon's install path (it is a prebuilt; ThorMenu's is android/thormenu/Android.bp's).
 - All profile frequency fractions.

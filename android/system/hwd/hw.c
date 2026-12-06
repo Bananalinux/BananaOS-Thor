@@ -15,9 +15,29 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <stdarg.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 /* ---- helpers ---------------------------------------------------------------------------------------------- */
+
+/* (init's stdio_to_kmsg is no use for this: /dev/kmsg_debug exists only on debuggable builds, and a core domain
+ * needs a policy rule to keep the descriptor across exec, so on a user build stderr is /dev/null) */
+void hwd_log(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+#ifdef __ANDROID__
+    __android_log_vprint(ANDROID_LOG_INFO, "hypnos-hwd", fmt, ap);
+#else
+    fputs("hypnos-hwd: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+#endif
+    va_end(ap);
+}
 
 void hwd_join(char *out, size_t n, const char *root, const char *rel)
 {

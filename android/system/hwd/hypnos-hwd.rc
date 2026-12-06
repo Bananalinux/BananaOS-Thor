@@ -8,7 +8,7 @@
 # /dev/uinput (the remap layer's virtual pad and mouse; ueventd.rc: /dev/uinput 0660 uhid uhid).
 # The socket is 0666 so the launcher's uid needs no group; SELinux decides who may connect (platform_app, priv_app,
 # system_app, shell).
-# Its messages (stderr) go to the kernel log: adb shell dmesg | grep hypnos-hwd
+# Its messages go to Android's log (liblog): adb logcat -s hypnos-hwd
 
 on post-fs-data
     mkdir /data/misc/hypnos 0770 root system
@@ -44,7 +44,6 @@ service hypnos-hwd /system_ext/bin/hypnos-hwd
     socket hypnos-hwd stream 0666 system system
     # the Home button's events are latency-sensitive; everything else is a few file writes
     priority -4
-    stdio_to_kmsg
 
 # Qualcomm's post-boot script (init.kernel.post_boot-kalama_default_3_4_1.sh, run from the vendor's init) sets the
 # CPU governors, hispeed clocks and floors, then this property. hypnos-hwd may have started before it and had its

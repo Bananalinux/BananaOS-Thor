@@ -142,6 +142,10 @@ void hwd_resume(struct hwd *h);
 /* statistics, sysstat's keys: "cpu=12 cpu_mhz=1996 ..." */
 void hwd_stats(struct hwd *h, char *out, size_t n);
 
+/* the daemon's log: Android's log buffer under the tag "hypnos-hwd" (adb logcat -s hypnos-hwd) on the device,
+ * stderr elsewhere (tests, a PC). A line, without the newline. */
+void hwd_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
 /* helpers */
 int hwd_read_long(const char *path, long *v);
 int hwd_read_line(const char *path, char *buf, size_t n);

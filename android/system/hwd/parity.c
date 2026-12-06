@@ -336,7 +336,7 @@ void parity_watch_read(struct parity *p, struct hwd *h)
     while (read(p->watch_fd, b, sizeof b) > 0) {}
     /* (its own writes come back here too: they match what is kept, so nothing is written again) */
     if (parity_reconcile(p, h) > 0)
-        fprintf(stderr, "hypnos-hwd: the pad's settings were changed by another writer: kept ones put back\n");
+        hwd_log("the pad's settings were changed by another writer: kept ones put back");
 }
 
 static void pad_get(struct parity *p, struct hwd *h, char *out, size_t n)

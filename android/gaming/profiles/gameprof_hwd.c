@@ -73,7 +73,7 @@ void gameprof_hwd_init(struct hwd *h, void (*broadcast)(const char *line))
     gp_init(&G, sys ? sys : GAMEPROF_SYS_FILE, user ? user : GAMEPROF_USER_FILE);
     int bad = gp_load(&G);
     if (bad)
-        fprintf(stderr, "hypnos-hwd: game-profiles: %d line(s) skipped\n", bad);
+        hwd_log("game-profiles: %d line(s) skipped", bad);
     next_poll = 0;
 }
 

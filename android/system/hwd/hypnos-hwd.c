@@ -71,16 +71,6 @@ static long long now_ms(void)
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-static void logf_(const char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    fputs("hypnos-hwd: ", stderr);
-    vfprintf(stderr, fmt, ap);
-    fputc('\n', stderr);
-    va_end(ap);
-}
-
 static void on_signal(int s)
 {
     (void)s;
@@ -205,7 +195,7 @@ static void input_add(const char *path)
     inputs[slot].fd = fd;
     snprintf(inputs[slot].path, sizeof inputs[slot].path, "%s", path);
     snprintf(inputs[slot].name, sizeof inputs[slot].name, "%s", name);
-    logf_("watching %s (%s) for the Home button", path, name[0] ? name : "?");
+    hwd_log("watching %s (%s) for the Home button", path, name[0] ? name : "?");
 }
 
 static void input_scan(void)
@@ -271,7 +261,7 @@ static int eq(const char *a, const char *b)
 static void save(void)
 {
     if (gameprof_hwd_state_save(&H))   /* the owner's settings, never a game profile's */
-        logf_("could not keep the settings in %s: %s", H.cfg.state_file, strerror(errno));
+        hwd_log("could not keep the settings in %s: %s", H.cfg.state_file, strerror(errno));
 }
 
 static void result(struct client *c, int r, const char *what)
@@ -471,7 +461,7 @@ static void client_accept(void)
             clients[i].subscribed = 0;
             clients[i].inlen = 0;
             if (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &l))
-                logf_("client uid %d pid %d", (int)cr.uid, (int)cr.pid);
+                hwd_log("client uid %d pid %d", (int)cr.uid, (int)cr.pid);
             return;
         }
     send(fd, "ERR busy\n", 9, MSG_NOSIGNAL);
@@ -540,7 +530,7 @@ int main(int argc, char **argv)
 
     hwd_config_defaults(&H.cfg);
     if (hwd_config_load(&H.cfg, conf))
-        logf_("no %s, the defaults", conf);
+        hwd_log("no %s, the defaults", conf);
     hwd_probe(&H);
     hwd_state_defaults(&H.st);
     hwd_state_load(&H);
@@ -549,7 +539,7 @@ int main(int argc, char **argv)
     {
         char caps[256];
         hwd_caps(&H, caps, sizeof caps);
-        logf_("started: %s; fan %s (%d trips), %d lights, %d clusters, gpu %s", caps, H.fan_backend, H.ntrips,
+        hwd_log("started: %s; fan %s (%d trips), %d lights, %d clusters, gpu %s", caps, H.fan_backend, H.ntrips,
               H.nrings, H.npolicies, H.gpu[0] ? H.gpu : "-");
     }
     hwd_apply_all(&H);
@@ -562,11 +552,11 @@ int main(int argc, char **argv)
             sock = "/dev/socket/hypnos-hwd";
         listen_fd = socket_bind(sock);
         if (listen_fd < 0) {
-            logf_("cannot listen on %s: %s", sock, strerror(errno));
+            hwd_log("cannot listen on %s: %s", sock, strerror(errno));
             return 1;
         }
     } else if (listen(listen_fd, 8)) {
-        logf_("cannot listen on init's socket: %s", strerror(errno));
+        hwd_log("cannot listen on init's socket: %s", strerror(errno));
         return 1;
     }
     fcntl(listen_fd, F_SETFL, O_NONBLOCK);
@@ -673,7 +663,7 @@ int main(int argc, char **argv)
         if (poll(pf, (nfds_t)n, timeout) < 0) {
             if (errno == EINTR)
                 continue;
-            logf_("poll: %s", strerror(errno));
+            hwd_log("poll: %s", strerror(errno));
             break;
         }
         for (int i = 0; i < n; i++) {
@@ -709,7 +699,7 @@ int main(int argc, char **argv)
             }
         }
     }
-    logf_("stopping");
+    hwd_log("stopping");
     parity_stop(&P);   /* touch given back, the pad's grab let go */
     gameprof_hwd_restore_now();
     save();

@@ -45,7 +45,7 @@ stand-in `/sys` trees.
 **Per-game profiles** (agent 9) are on in every build. Agent 9's hwd-integration.patch is applied in merged form, and
 `static_libs: ["libbanana-gameprof"]` is in Android.bp.
 
-**Tests:** `tests/hwd-test.sh` passes 200 checks with gcc, with clang, and with gcc under ASan/UBSan (no reports).
+**Tests:** `tests/hwd-test.sh` passes 207 checks with gcc, with clang, and with gcc under ASan/UBSan (no reports).
 That includes agent 9's PROFILE checks and every error path of the new commands. `tests/padmap-test.c` also passes.
 
 ### Dock and screens

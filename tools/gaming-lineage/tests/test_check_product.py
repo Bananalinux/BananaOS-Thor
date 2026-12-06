@@ -16,7 +16,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -109,6 +109,12 @@ class Fixture:
             rc = check_product.main(argv + list(extra))
         return rc, buf.getvalue()
 
+    def run_raw(self, argv):
+        buf, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(buf), redirect_stderr(err):
+            rc = check_product.main(argv)
+        return rc, buf.getvalue() + err.getvalue()
+
     def append(self, rel, text):
         with open(os.path.join(self.hypnos, rel), "a") as f:
             f.write(textwrap.dedent(text))
@@ -126,6 +132,20 @@ class CheckProductTest(unittest.TestCase):
 
     def errors(self, out):
         return [l for l in out.splitlines() if l.startswith("ERROR")]
+
+    def test_mistyped_top_or_hypnos_is_a_usage_error(self):
+        rc, _ = self.fx.run_raw(["--top", self.fx.top + "-typo", "--hypnos", self.fx.hypnos])
+        self.assertEqual(rc, 2)
+        self.assertFalse(os.path.exists(self.fx.top + "-typo"))   # and nothing is created there
+        rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.dir])
+        self.assertEqual(rc, 2)
+
+    def test_tree_without_any_lineage_repository_is_an_error(self):
+        empty = os.path.join(self.fx.dir, "empty-top")
+        os.makedirs(empty)
+        rc, out = self.fx.run_raw(["--top", empty, "--hypnos", self.fx.hypnos])
+        self.assertEqual(rc, 1)
+        self.assertIn("nothing to check the product against", out)
 
     def test_real_product_files_are_clean(self):
         rc, out = self.fx.run()

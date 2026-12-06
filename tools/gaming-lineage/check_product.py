@@ -15,6 +15,7 @@ and mapped to vendor/hypnos. Then it reports:
   ERROR  a board variable (BOARD_*, *_SEPOLICY_DIRS, TARGET_KERNEL_*) set in one of HypnOS's product makefiles
   ERROR  a device line of lineage_hypnos_thor.mk that differs from lineage_odin2thor.mk
   ERROR  a manifest project whose clone is at a different commit than the pin, or a missing linkfile source
+  ERROR  a TOP with none of build/make, vendor/lineage, device/ayn/odin2thor (nothing to check against)
   WARN   "APK not fetched": our own android_app_import whose prebuilt .apk isn't there (fetched by a script)
   WARN   our own module whose other source file (src:, srcs:, LOCAL_SRC_FILES) is missing
   WARN   a module upstream makefiles add that no tree you have defines (expected for repositories not cloned)
@@ -859,6 +860,14 @@ def main(argv=None):
 
     top = os.path.abspath(args.top)
     hypnos = os.path.abspath(args.hypnos)
+    # a mistyped --top must not pass: with nothing to compare against, every upstream makefile is "not cloned"
+    if not os.path.isdir(top):
+        print(f"check-product: --top {top} is not a directory (fetch-clones.sh makes one)", file=sys.stderr)
+        return 2
+    ours = args.product_mk[len("vendor/hypnos/"):] if args.product_mk.startswith("vendor/hypnos/") else None
+    if ours and not os.path.isfile(os.path.join(hypnos, ours)):
+        print(f"check-product: --hypnos {hypnos} is not a HypnOS checkout (no {ours})", file=sys.stderr)
+        return 2
     link = os.path.join(top, "vendor", "hypnos")
     if not os.path.exists(link):
         os.makedirs(os.path.dirname(link), exist_ok=True)
@@ -886,6 +895,11 @@ def main(argv=None):
             if mm and mm.group(2) == ":=" and "$" not in line and mm.group(1) not in variables:
                 variables[mm.group(1)] = " ".join(mm.group(3).split())
 
+    core = [d for d in ("build/make", "vendor/lineage", os.path.dirname(args.upstream_mk))
+            if os.path.isdir(os.path.join(top, d))]
+    if not core:
+        report.add("ERROR", "tree", f"{top} has none of build/make, vendor/lineage, "
+                                    f"{os.path.dirname(args.upstream_mk)}: nothing to check the product against")
     prod = Product(top, report, variables)
     if not prod.exists(args.product_mk):
         report.add("ERROR", "missing makefile", f"{args.product_mk} does not exist")

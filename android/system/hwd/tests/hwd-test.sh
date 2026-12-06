@@ -7,7 +7,8 @@
 #             backlights, devfreq 3d00000.gpu with a 1 GHz clock, schedutil
 # and the Home button through a pipe standing in for the input device (tap, then a hold); and the stock-parity
 # commands (parity.c): PAD on a made-up moorechip-joystick node set, TOUCH on stand-in digitisers, BYPASS on a
-# made-up qcom-battery class. tests/padmap-test.c covers the remap layer's transform.
+# made-up qcom-battery class. tests/padmap-test.c covers the remap layer's transform, tests/hwd-fuzz.py fuzzes the
+# line parser (FUZZ_LINES, FUZZ_SEED).
 #   sh android/system/hwd/tests/hwd-test.sh        (CC=clang to use another compiler; KEEP=1 keeps the trees)
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -446,6 +447,29 @@ printf 'backlight_top = none\nbacklight_bottom = none\n' > "$R/hwd.conf"
 start "$R" "$R/hwd.conf"
 check "backlight none" "ERR unsupported" BACKLIGHT top
 stop
+
+# the line parser fuzzed (tests/hwd-fuzz.py): random bytes and random protocol words at a sanitizer build on the
+# vendor tree; it must still answer, and ASan/UBSan must have nothing to say
+if [ -n "$SANF" ] && $CC $F $SANF -I"$GP" -I"$HERE" -o "$T/hypnos-hwd-san" "$HERE/hypnos-hwd.c" "$HERE/hw.c" \
+        "$HERE/parity.c" "$HERE/pad.c" "$HERE/padff.c" "$HERE/padmap.c" "$GP/gameprof.c" "$GP/topapp.c" \
+        "$GP/gameprof_hwd.c" -lm; then
+    R=$T/vendor
+    printf 'home_devices =\n' > "$R/hwd.conf"
+    SOCK=$R/hwd.sock
+    HYPNOS_SYS=$R/sys HYPNOS_PROC=$R/proc HYPNOS_DEV=$R/dev HYPNOS_HWD_STATE=$R/data/hwd.state \
+        "$T/hypnos-hwd-san" -c "$R/hwd.conf" -s "$SOCK" 2>"$R/fuzz.log" &
+    DPID=$!
+    i=0; while [ ! -S "$SOCK" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    if python3 -I "$HERE/tests/hwd-fuzz.py" "$SOCK" "${FUZZ_LINES:-3000}" "${FUZZ_SEED:-1}" &&
+            ! grep -q 'AddressSanitizer\|runtime error\|LeakSanitizer' "$R/fuzz.log"; then
+        ok "fuzzed protocol lines ($SAN)"
+    else
+        no "fuzzed protocol lines" "$(grep -m3 'ERROR\|runtime error' "$R/fuzz.log")"
+    fi
+    stop
+else
+    ok "fuzzed protocol lines (skipped: no sanitizers here)"
+fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

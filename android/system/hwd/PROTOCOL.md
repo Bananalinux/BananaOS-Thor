@@ -49,15 +49,18 @@ requests.
 |---|---|---|
 | `PING` | `OK pong 1` | the protocol version is the last word (1) |
 | `VERSION` | `OK 1` | |
-| `CAPS` | `OK <words>` | what this handheld has: `fan`, `fan_trips` or `fan_pwm` (which fan control, below), `leds`, `perf`, `gpuboost`, `backlight_top`, `backlight_bottom`, `temps`, `home` |
+| `CAPS` | `OK <words>` | what this handheld has: `fan`, `fan_trips` or `fan_pwm` (which fan control, below), `leds`, `perf`, `gpuboost`, `backlight_top`, `backlight_bottom`, `temps`, `home`; then the stock-parity ones: `pad` (and `pad_m1`, `pad_m2` where the device tree gives M1/M2), `touch_top`, `touch_bottom`, `bypass`, `remap` |
 | `SUBSCRIBE` / `UNSUBSCRIBE` | `OK` | events on this connection, or not |
 | `STATS` | `OK cpu=.. cpu_mhz=..` | sysstat's values (below). The first call after start has no `cpu=` (nothing to compare with). Cheap enough once a second |
 | `FAN` (or `FAN GET`) | `OK mode=quiet backend=trips pwm=60 pct=23 state=2 max_state=8 trips=32 manual_pct=50 soc_c=47` | the profile, the fan's drive (pwm 0-255, pct 0-100), the cooling device's state, the mean CPU/GPU temperature |
-| `FAN MODE <profile>` | `OK` | `stock`, `quiet`, `moderate`, `aggressive`, `max`; on `fan_pwm` also `off` and `manual`. Kept across boots |
+| `FAN MODE <profile>` | `OK` | `stock`, `quiet`, `moderate`, `aggressive`, `max`, `custom` (the curve below; moderate's ladder without one); stock's names `smart` (= `quiet`) and `sports` (= `max`); on `fan_pwm` also `off` and `manual`. Kept across boots. `FAN` shows `curve=` |
+| `FAN CURVE <t:p,...>` | `OK` | stock's "Smart" curve editor: 2-8 points `°C:%`, 30-100 °C rising, 0-100 % never falling (`40:0,55:30,70:60,85:100`). Mode becomes `custom`; kept. On `fan_pwm` the daemon follows the curve; on `fan_trips` a zone's k-th of n fan trips goes where the curve reaches k/n (never later than at boot, never under 40 °C; usb-therm as in `quiet`) |
 | `FAN SET <0-100>` | `OK` | a fixed speed (`fan_pwm` only: `ERR unsupported` on `fan_trips`). Mode becomes `manual` |
 | `FAN TRIPS` | `OK <zone>:<trip>=<now>/<boot> ...` | the trips bound to the fan (`fan_trips`): for a details page and for debugging |
 | `LEDS` (or `LEDS GET`) | `OK mode=system color=ffbe00 level=140 effect=none system=psx rings=8` | |
-| `LEDS MODE <mode>` | `OK` | `off`, `battery` (green; amber while charging; red under 20 %), `system` (the playing system's colour, below), `color` |
+| `LEDS MODE <mode>` | `OK` | `off`, `battery` (green; amber while charging; red under 20 %), `system` (the playing system's colour, below), `color`, `screen` (the colour `LEDS SCREEN` last gave) |
+| `LEDS SCREEN <rrggbb>` | `OK` | the screen's colour, sampled by the launcher or ThorMenu (for example the average of a downscaled frame, a few times a second); shown in mode `screen`; not kept |
+| `LEDS FOLLOW <0-255>\|off` | `OK` | the lights' brightness follows the screen's: the screen brightness the caller last sent scales the lights' level (never under 8); `off` stops. The daemon reads no backlight node for this (SELinux keeps them from it): the caller sends the value when brightness changes. Kept (on/off) |
 | `LEDS COLOR <c>` | `OK` | `rrggbb` (or `#rrggbb`) or a name: yellow red green blue purple pink cyan white amber. Sets mode `color` |
 | `LEDS LEVEL <l>` | `OK` | `low` (64), `medium` (140), `high` (255) or 0-255 |
 | `LEDS EFFECT <e>` | `OK` | `none` or `breathe` (a 2 s pulse, done by the daemon) |
@@ -66,12 +69,42 @@ requests.
 | `PERF SET <profile>` | `OK` | `ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic` (below). Kept across boots |
 | `GPUBOOST` | `OK off available=0` | |
 | `GPUBOOST on\|off` | `OK` | the GPU's top clock raised (where the kernel's table has it, else `ERR unsupported`) |
-| `BACKLIGHT top\|bottom` | `OK <value> <max>` | a panel's backlight, raw |
+| `BACKLIGHT top\|bottom` | `OK <value> <max>` | a panel's backlight, raw. `ERR unsupported` on LineageOS (hwd.conf `none`, below) |
 | `BACKLIGHT top\|bottom <value>` | `OK` | written raw, not kept (below) |
 | `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one |
 | `GAME END` | `OK` | at its end: `PERF SET ui` |
 | `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm`; back after |
 | `QUIT` | `OK bye` | closes the connection |
+
+### Stock parity (parity.c)
+
+The stock Thor ROM's own settings LineageOS leaves out or leaves to AynParts. banana-hwd is the **only writer** of
+these nodes: ThorMenu and the launcher go through it, and AynParts (hardware/ayn, which writes the same nodes and
+restores its own values at boot from its BootCompletedReceiver) should be removed from the product or left untouched;
+otherwise the last writer wins. Kept in `/data/misc/banana/hwd.state.parity` and written again at every start.
+Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on this kernel), `ERR failed <what>`.
+
+| Request | Reply | What it does |
+|---|---|---|
+| `PAD` (or `PAD GET`) | `OK layout=xbox triggers=both threshold=127 m1=none m2=none ignore=0 firmware=.. remap=off` | the pad driver's settings as it has them now (moorechip-joystick sysfs); `remap` is `on`, `waiting` (kept, the pad or uinput not there yet) or `off` |
+| `PAD LAYOUT xbox\|nintendo` | `OK` | stock's "Style": the driver's own A/B X/Y positions |
+| `PAD TRIGGERS both\|analog\|digital` | `OK` | L2/R2 as axes, as buttons, or both |
+| `PAD THRESHOLD <0-255>\|quarter\|half\|three_quarters\|full` | `OK` | where a digital trigger fires (AynParts' names: 63, 127, 189, 230) |
+| `PAD M1\|M2 <function>` | `OK` | the back buttons (L4/R4): `none home select start back a b x y l1 l2 l3 r1 r2 r3 down up left right c z mode assist app_switch dnd brightness_down brightness_up volume_down volume_up screenshot power` (the driver's function map). `ERR unsupported` where the device tree gives no m0/m1 |
+| `PAD IGNORE <mask>` | `OK` | stock's "Ban on use": `none all buttons triggers sticks triggers_sticks` or the driver's hex mask (bits 0-15 buttons, 16-17 triggers, 18-19 sticks) |
+| `PAD CALIBRATION <20 ints a:b:...>` | `OK` | the driver's stick calibration, as AynParts' wizard writes it |
+| `PAD REMAP` | `OK on\|off active=0\|1 mouse=0\|1 <words>` | the remap layer's settings |
+| `PAD REMAP SET <words>` | `OK` or `OK waiting` | merged into the kept words: `deadzone=0-50` (radial, %), `outer=50-100` (radius read as full), `curve=50-300` (exponent x100), `invert=lx,ly,rx,ry`, `dpad=none\|swap\|to_stick\|from_stick`, `abxy=0\|1` (A/B and X/Y swapped in software), `remap=<from>:<to>,...` (Linux key codes; to 0 drops), `home_guard=<ms>` (Home only after a hold: stock's "prevent accidental Home"), `mouse=0\|1`, `mouse_combo=<codes>` (held together: mouse mode on/off), `mouse_speed=<px/s>`. With anything set, the daemon grabs the pad (EVIOCGRAB) and sends through a uinput pad "Banana Pad" with the same ids (045e:028e v1234, so the same key layout) and, with `mouse=1`, a "Banana Pad Mouse" (right stick moves, R1 left click, L1 right click). Words that change nothing: the pad is let go |
+| `PAD REMAP OFF\|RESET` | `OK` | the layer off, the words cleared |
+| `PAD MOUSE [on\|off]` | `OK` | mouse mode now (the combination does the same); `ERR unsupported` unless the layer runs with `mouse=1` |
+| `TOUCH` | `OK top=on\|off\|none bottom=..` | each digitiser (`fts_ts` top, `fts_ts_secondary` bottom) |
+| `TOUCH top\|bottom on\|off` | `OK` | off: the digitiser's evdev node grabbed, so Android gets no touches from it (a pocketed or covered screen). Not kept: a restart gives touch back |
+| `TOUCH RESTORE` | `OK` | both digitisers given back |
+| `BYPASS` | `OK on\|off held=0\|1 charging_enabled=1 battery=80 floor=15` | |
+| `BYPASS ON\|OFF` | `OK` | stock's "direct power supply": with a charger in, the battery is not charged (`/sys/class/qcom-battery/charging_enabled` 0) and the charger runs the handheld. Under `bypass_floor_pct` (15) the battery charges again until `bypass_resume_pct` (20). Kept. LineageOS's charging control (Settings > Battery > Charging control) writes the same node: use one or the other |
+
+Panels off, dock mode and per-screen brightness are not commands here: the framework does them (device states and
+DisplayManager), driven by ThorMenu. docs/gaming-lineage/parity.md, "Screens" and "Dock".
 
 ### Events
 
@@ -152,12 +185,21 @@ should be the only place the lights are set (the ROM can remove AynParts, or lea
 
 ### Clock profiles
 
-`banana-perf`'s profiles, per cluster (policy0: 3x A510, policy3: 2x A715 + 2x A710, policy7: X3), each capped at a
-share of its own top clock: `powersave` 71 %, `steady` a 55 % floor, `performance`/`superdrastic` the
-`performance` governor, the others the full range. Where a governor isn't offered (AYN's kernel has `walt`, not
-`schedutil`), the cluster keeps the governor it booted with. The GPU gets `performance` for `performance` and its own
-governor otherwise (the Linux image's `powersave` GPU for the menu is not carried over: Android's launcher is drawn
-by the GPU).
+docs/gaming-lineage/perf.md is the specification. On AYN's kernel every cluster stays on the vendor's `walt` (its
+input boost and the perf HAL are tuned for it; mainline: `schedutil`); only limits and floors move, each the nearest
+clock in the cluster's own table at or under the share:
+
+| Profile | policy0 (A510) | policy3 (A715/A710) | policy7 (X3) | GPU | top-app `cpu.uclamp.min` |
+|---|---|---|---|---|---|
+| `ui`, `balanced` | full range | full range | full range | own governor, full | 0 |
+| `powersave` | full range | max ~70 % | max ~60 % | max ~70 % | 0 |
+| `steady` | floor 55 % | floor 55 % | floor 55 % | full | 0 |
+| `performance` | floor `walt/hispeed_freq` | floor hispeed | floor hispeed | min ~50 % | 10 |
+| `superdrastic` | floor hispeed | `performance` governor | `performance` governor | `performance` governor | 20 |
+
+No profile goes under the vendor's floors (`hwd.conf` `cpu_floor_khz`: 556800 / 537600 / 748800 kHz, from Qualcomm's
+`init.kernel.post_boot-kalama_default_3_4_1.sh`). That script runs at boot and sets `vendor.post_boot.parsed=1` when
+done; `banana-hwd.rc` restarts the daemon then, so its profile is the one in force.
 
 On a Qualcomm Android build the vendor power HAL (`vendor.qti.hardware.perf`) also moves these limits for its boosts
 (app launch, touch). The daemon's caps are what it sets last; a boost may lift them for its duration.
@@ -170,6 +212,9 @@ is a raw override that the framework's next change replaces, and it isn't kept. 
 the Android way (the `Settings.System.SCREEN_BRIGHTNESS` of the default display, and per-display brightness through
 `DisplayManager` where the build allows), and use the daemon to read the raw levels or where that way doesn't reach
 the bottom panel.
+
+On LineageOS `hwd.conf` sets both to `none`: the backlight nodes are `sysfs_leds`, which SELinux keeps from
+banana-hwd's core domain (android/system/sepolicy/README.md), and `BACKLIGHT` answers `ERR unsupported`.
 
 ### Sleep
 
@@ -184,11 +229,13 @@ Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` 
 | `/system_ext/etc/banana/hwd.conf` | node overrides (`hwd.conf` here lists every node, measured or not) |
 | `/data/misc/banana/hwd.state` | the settings kept across boots |
 | `/data/misc/banana/hwd.state.trips` | the fan trips' boot values, for this boot |
+| `/data/misc/banana/hwd.state.parity` | the stock-parity settings (PAD, BYPASS) |
 | `/dev/socket/banana-hwd` | the socket |
 
 ## Testing without a Thor
 
 `sh android/system/hwd/tests/hwd-test.sh` builds the daemon and the client with the host's compiler and runs every
 command above against two made-up `/sys` trees (AYN's kernel and mainline) and a pipe standing in for the button's
-input device. `BANANA_SYS`, `BANANA_PROC`, `BANANA_DEV` and `BANANA_HWD_STATE` move the roots, as BananaOS's shell
+input device, the stock-parity commands on made-up pad, charger and digitiser nodes, and `tests/padmap-test.c`
+(the remap transform, under ASan and UBSan). `BANANA_SYS`, `BANANA_PROC`, `BANANA_DEV` and `BANANA_HWD_STATE` move the roots, as BananaOS's shell
 tools' tests do.

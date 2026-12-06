@@ -240,7 +240,33 @@ static int valid_calibration(const char *s)
         else if (*q)
             return 0;
     }
-    return n == 20 && s[strlen(s) - 1] != ':';
+    /* (and short enough to keep whole: a calibration cut short would be another one, written back at each start) */
+    return n == 20 && s[strlen(s) - 1] != ':' && strlen(s) < sizeof ((struct parity_state *)0)->calibration;
+}
+
+/* a stored value none of the commands would take (a damaged or hand-edited file) is dropped: not set, so not
+ * written to the pad at start, rather than handed to the driver */
+static void state_check(struct parity_state *s)
+{
+    char v[16];
+    struct padmap_cfg c;
+    if (strcmp(s->layout, "xbox") && strcmp(s->layout, "nintendo"))
+        s->layout[0] = 0;
+    if (strcmp(s->triggers, "both") && strcmp(s->triggers, "analog") && strcmp(s->triggers, "digital"))
+        s->triggers[0] = 0;
+    if (s->threshold < -1 || s->threshold > 255)
+        s->threshold = -1;
+    if (!valid_function(s->m1))
+        s->m1[0] = 0;
+    if (!valid_function(s->m2))
+        s->m2[0] = 0;
+    if (*s->ignore && ignore_mask(s->ignore, v, sizeof v))
+        s->ignore[0] = 0;
+    if (*s->calibration && !valid_calibration(s->calibration))
+        s->calibration[0] = 0;
+    padmap_cfg_defaults(&c);
+    if (*s->remap && padmap_cfg_parse(&c, s->remap))
+        s->remap[0] = 0;
 }
 
 static void pad_apply(struct parity *p, struct hwd *h)
@@ -463,6 +489,7 @@ void parity_init(struct parity *p, struct hwd *h, const char *conf)
     state_defaults(&p->st);
     snprintf(p->state_file, sizeof p->state_file, "%s.parity", h->cfg.state_file);
     state_load(p);
+    state_check(&p->st);
 }
 
 void parity_apply(struct parity *p, struct hwd *h)

@@ -287,6 +287,9 @@ check "pad ignore hex" "OK" PAD IGNORE c0000
 check "pad ignore too wide" "ERR badarg" PAD IGNORE 100000
 check "pad calibration" "OK" PAD CALIBRATION 1:2:3:4:5:6:7:8:9:10:11:12:13:14:15:16:17:18:19:20
 check "pad calibration short" "ERR badarg" PAD CALIBRATION 1:2:3
+# twenty valid zero-padded numbers, too long to keep whole (it would be kept cut short, and written back so)
+c8=00000009; long=$c8; for i in 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do long=$long:$c8; done
+check "pad calibration too long to keep" "ERR badarg" PAD CALIBRATION "$long"
 check "pad remap kept, waiting for a pad" "OK waiting" PAD REMAP SET deadzone=8 abxy=1
 check "pad remap get" "OK on active=0" PAD REMAP
 check "pad remap words" "deadzone=8" PAD REMAP
@@ -404,10 +407,24 @@ grep -q '^pad_calibration=9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9$' "$R/data/hwd
 printf 'garbage\n' > "$j/calibration"
 sleep 0.5
 grep -q '^pad_calibration=9:9:9' "$R/data/hwd.state.parity" && ok "a malformed calibration is not kept" || no "bad calibration kept"
+printf '%s\n' "$long" > "$j/calibration"
+sleep 0.5
+grep -q '^pad_calibration=9:9:9' "$R/data/hwd.state.parity" && ok "a calibration too long to keep is not taken in" \
+    || no "long calibration taken in" "$(grep calibration "$R/data/hwd.state.parity")"
 stop
 # the vendor's CPU floors (hwd.conf cpu_floor_khz): no profile goes under them
 printf 'home_devices =\ncpu_floor_khz = policy0:600000 policy7:1000000\nreassert_ms = 600\n' > "$R/hwd.conf"
+# and a damaged pad state: values no command would take are not written to the driver
+printf 'pad_layout=snes\npad_triggers=both\npad_m1=rocket\npad_ignore=zz\npad_calibration=1:2\npad_remap=bogus\n' \
+    > "$R/data/hwd.state.parity"
+put "$j/layout" xbox; put "$j/m0_function" none; put "$j/ignore_mask" 0; put "$j/calibration" 0; put "$j/triggers" analog
 start "$R" "$R/hwd.conf"
+file_is "damaged pad state: no layout written" "$j/layout" xbox
+file_is "damaged pad state: no M1 written" "$j/m0_function" none
+file_is "damaged pad state: no ignore mask written" "$j/ignore_mask" 0
+file_is "damaged pad state: no calibration written" "$j/calibration" 0
+file_is "damaged pad state: a valid value still written" "$j/triggers" both
+check "damaged pad state: no remap" "remap=off" PAD
 # AynParts' RGB restore after hypnos-hwd started: the lights are put back at reassert_ms
 check "leds colour before the other writer" "OK" LEDS COLOR ff8000
 put "$R/sys/class/leds/left:stick:0/multi_intensity" "1 2 3"

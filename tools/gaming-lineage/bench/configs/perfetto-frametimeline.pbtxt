@@ -9,6 +9,9 @@
 buffers { size_kb: 65536 fill_policy: RING_BUFFER }
 buffers { size_kb: 4096 fill_policy: RING_BUFFER }
 
+# timestamps on CLOCK_MONOTONIC, like getevent -t and hwui's framestats (see perfetto-frames.pbtxt)
+builtin_data_sources { primary_trace_clock: BUILTIN_CLOCK_MONOTONIC }
+
 data_sources {
   config { name: "android.surfaceflinger.frametimeline" target_buffer: 0 }
 }

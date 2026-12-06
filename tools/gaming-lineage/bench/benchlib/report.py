@@ -7,7 +7,7 @@ import os
 from . import measure
 from . import parity as PY
 from .config import ram_variant_gb
-from .stats import describe, mann_whitney, median
+from .stats import describe, mann_whitney, median, min_detectable, mw_min_p
 
 SECTIONS = [
     ("RAM at idle (Home, screens on, after settling)", "ram.idle.*"),
@@ -101,6 +101,16 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
                  "Mann-Whitney U test of stock against ours (below %.2f: the difference is not run-to-run noise)."
                  % alpha)
     lines.append("")
+    lines.append("Runs and what they can show: an exact rank test of n stock against m ours runs cannot give a p "
+                 "below 2 / C(n+m, n): 3 vs 3: 0.100 (no difference can ever count as real), 5 vs 5: 0.008. "
+                 "*detectable* is an estimate of the smallest difference of typical values these runs could tell "
+                 "from noise (two-sided 0.05, 80 % power, from the runs' own spread); a change smaller than it "
+                 "that a target needs is not settled by these runs. '-': not detectable at all with these counts.")
+    lines.append("")
+    if ms.get("quick") or mo.get("quick"):
+        lines.append("**Quick mode (3 runs) on %s: a first look, not a release verdict.**" %
+                     " and ".join(k for k, m in (("stock", ms), ("ours", mo)) if m.get("quick")))
+        lines.append("")
 
     results = []  # per target evaluation
     used = set()
@@ -110,8 +120,8 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
         if not ms_:
             continue
         lines += ["## " + title, "",
-                  "| metric | stock median | ours median | change | stock spread | ours spread | n | p | target | result |",
-                  "|---|---:|---:|---:|---:|---:|---|---:|---|---|"]
+                  "| metric | stock median | ours median | change | stock spread | ours spread | n | p | detectable | target | result |",
+                  "|---|---:|---:|---:|---:|---:|---|---:|---:|---|---|"]
         for m in ms_:
             used.add(m)
             ds, do = describe(S.get(m, [])), describe(O.get(m, []))
@@ -137,9 +147,16 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
             if ds.get("n") and do.get("n") and ds["median"]:
                 ch = "%+.1f%%" % (100.0 * (do["median"] - ds["median"]) / abs(ds["median"]))
             sp = lambda d: ("%.0f%%" % d["spread_pct"]) if d.get("spread_pct") is not None else "-"
-            lines.append("| `%s` | %s | %s | %s | %s | %s | %s/%s | %s | %s | %s |" % (
+            mdd = min_detectable(S.get(m, []), O.get(m, []), alpha)
+            det = "-"
+            if mdd is not None:
+                det = _fmt(mdd, _unit(m)) + (" (%.0f%%)" % (100.0 * mdd / abs(ds["median"])) if ds.get("median") else "")
+            lines.append("| `%s` | %s | %s | %s | %s | %s | %s/%s | %s | %s | %s | %s |" % (
                 m, _fmt(ds.get("median"), _unit(m)), _fmt(do.get("median"), _unit(m)), ch, sp(ds), sp(do),
-                ds.get("n", 0), do.get("n", 0), ("%.3f" % p) if p is not None else "-", tgt_txt, res_txt))
+                ds.get("n", 0), do.get("n", 0), ("%.3f" % p) if p is not None else "-", det, tgt_txt, res_txt))
+            for r in results:
+                if r["metric"] == m and "mdd" not in r:
+                    r["mdd"] = mdd
         lines.append("")
 
     # targets with no metric at all on either side: the criterion was not measured
@@ -170,6 +187,8 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     goals_missed = [r for r in results if r["target"].level == "goal" and r["ok"] is False]
     noisy = [r for r in gated if r["ok"] and r["target"].rule in ("reduce_pct", "reduce_by", "increase_pct")
              and (r["p"] is None or r["p"] >= alpha)]
+    small_n = sorted({r["metric"] for r in results if r["stock"] is not None and r["ours"] is not None and
+                      r.get("mdd") is None})
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
@@ -191,7 +210,10 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     if noisy:
         lines.append("Passed, but not separable from noise at p < %.2f with these runs (add runs): %s." % (
             alpha, ", ".join("`%s`" % r["metric"] for r in noisy)))
+    if small_n:
+        lines.append("Too few runs to detect any difference (fewer than 5 a side, or a side with one value): %s." %
+                     ", ".join("`%s`" % m for m in small_n))
     lines.append("")
     return "\n".join(lines) + "\n", {"verdict": verdict, "failed": [r["metric"] for r in failed],
                                      "missing": [r["metric"] for r in missing], "regressions": regressions,
-                                     "unknown": unknown, "noisy": [r["metric"] for r in noisy]}
+                                     "unknown": unknown, "noisy": [r["metric"] for r in noisy], "too_few_runs": small_n}

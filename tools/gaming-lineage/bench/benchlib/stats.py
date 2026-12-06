@@ -80,3 +80,38 @@ def mann_whitney(xs, ys):
     z = (abs(u - mu) - 0.5) / sigma
     p = math.erfc(z / math.sqrt(2))
     return u, min(1.0, p)
+
+
+def mw_min_p(n1, n2):
+    """The smallest two-sided p an exact Mann-Whitney test of n1 against n2 values can give (every value of one
+    side below every value of the other): 2 / C(n1 + n2, n1). 3 vs 3: 0.1, so never below 0.05; 5 vs 5: 0.008."""
+    if n1 < 1 or n2 < 1:
+        return None
+    return min(1.0, 2.0 / math.comb(n1 + n2, n1))
+
+
+# Student t quantiles (0.975 and 0.80) by degrees of freedom, for min_detectable
+_T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+         12: 2.179, 14: 2.145, 16: 2.120, 18: 2.101, 20: 2.086, 25: 2.060, 30: 2.042, 60: 2.000, 10 ** 9: 1.960}
+_T80 = {1: 1.376, 2: 1.061, 3: 0.978, 4: 0.941, 5: 0.920, 6: 0.906, 7: 0.896, 8: 0.889, 9: 0.883, 10: 0.879,
+        12: 0.873, 14: 0.868, 16: 0.865, 18: 0.862, 20: 0.860, 25: 0.856, 30: 0.854, 60: 0.848, 10 ** 9: 0.842}
+
+
+def _tq(table, df):
+    return table[max(k for k in table if k <= max(df, 1))]
+
+
+def min_detectable(xs, ys, alpha=0.05):
+    """The smallest difference between the two sides' typical values these runs could show, as an estimate:
+    (t(0.975, df) + t(0.80, df)) * sqrt(s1^2/n1 + s2^2/n2) with df = n1 + n2 - 2 (a two-sided test at 0.05 with
+    80 % power, from the runs' own standard deviations; the rank test needs a little more). None when the
+    exact rank test cannot reach alpha at all with these counts (then no difference is detectable), or when a
+    side has fewer than 2 values."""
+    n1, n2 = len(xs), len(ys)
+    if n1 < 2 or n2 < 2:
+        return None
+    if mw_min_p(n1, n2) >= alpha:
+        return None
+    s1, s2 = describe(xs)["stdev"] or 0.0, describe(ys)["stdev"] or 0.0
+    df = n1 + n2 - 2
+    return (_tq(_T975, df) + _tq(_T80, df)) * math.sqrt(s1 * s1 / n1 + s2 * s2 / n2)

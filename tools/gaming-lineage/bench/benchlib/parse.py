@@ -1,8 +1,11 @@
 """Parsers for the text that adb shell commands print. Pure functions: text in, data out.
 
-Every format below was read in the source that prints it (lineage-24.0, the tip of 2026-12-06), and the parsers
-also accept the Android 13 variants the stock Thor firmware prints (no "for user N" in Displayed, no RSS sections in
-dumpsys meminfo, fewer framestats columns). Sources:
+Every format below was read in the source that prints it, twice: at lineage-24.0 (the tip of 2026-12-06; ours) and
+at AOSP android-13.0.0_r1 (the stock Thor's Android 13; AYN's own changes to it are not public and unchecked).
+Differences found and handled: Displayed has no "for user N" on 13; framestats has 23 columns on 13 (FrameInterval
+before FrameStartTime) and 25 on 17 (FrameStartTime first, plus WorkloadTarget and AnimationTime); dumpsys meminfo's
+summary is the same apart from extra lines (13: ION; 17: Global Mapped Bitmaps, Kernel CMA) that are not parsed;
+--list and --latency differ as below. Sources:
   /proc/meminfo                     the kernel's fs/proc/meminfo.c ("Name:   1234 kB")
   dumpsys meminfo                   frameworks/base services/core/java/com/android/server/am/ActivityManagerService.java
                                     (dumpApplicationMemoryUsage*, dumpMemItems, stringifySize "%,9dK")
@@ -10,9 +13,15 @@ dumpsys meminfo, fewer framestats columns). Sources:
                                     (---PROFILEDATA--- block), FrameInfo.cpp (column names; the header line is
                                     read, never assumed, because the column set differs between releases)
   dumpsys SurfaceFlinger --latency  frameworks/native services/surfaceflinger/SurfaceFlinger.cpp (dumpStats: the
-                                    vsync period in ns) and FrameTracker.cpp (desired, actual, ready, tab-separated)
-  dumpsys SurfaceFlinger --list     SurfaceFlinger.cpp listLayers: one RequestedLayerState{name ...} per line
-                                    (lineage-24.0); a bare layer name per line on Android 13
+                                    vsync period in ns, then desired, actual, ready, tab-separated). Android 13:
+                                    the layer's FrameTracker, always 127 rows oldest first, zeros where unused and
+                                    INT64_MAX while fences are pending. lineage-24.0: Layer::getFrameStats ->
+                                    FrameTimeline::generateFrameStats, only the layer's presented frames within
+                                    the OLDEST n of the last 64 display frames (n = frames the layer latched since
+                                    --latency-clear), so a window that just appeared may show none: Android 14+
+                                    timings use a perfetto frame-timeline trace instead (measure.frame_source)
+  dumpsys SurfaceFlinger --list     SurfaceFlinger.cpp: one RequestedLayerState{name ...} per line (lineage-24.0);
+                                    Layer::getDebugName, a bare "name#sequence" per line, on Android 13
   am start -W                       frameworks/base .../am/ActivityManagerShellCommand.java (Status, LaunchState,
                                     Activity, TotalTime, WaitTime, Complete)
   logcat Displayed                  frameworks/base .../wm/ActivityMetricsLogger.java logAppDisplayed
@@ -111,7 +120,8 @@ def parse_dumpsys_meminfo(text):
             if top_indent is None:
                 top_indent = col
             kb = _kb(sm.group(2))
-            label = sm.group(3)
+            # with -a (dumpSwapPss) each line also ends in "(<n>K in swap)" after a 60-column label
+            label = re.sub(r"\s*\(\s*[\d,]+K in swap\)$", "", sm.group(3))
             is_top = col <= top_indent
             if section.endswith("_by_process"):
                 if is_top:

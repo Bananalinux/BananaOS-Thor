@@ -103,8 +103,9 @@ class Gfxinfo(unittest.TestCase):
 
     def test_a13_fewer_columns(self):
         g = P.parse_gfxinfo(fx("gfxinfo_framestats_a13.txt"))
-        self.assertEqual(len(g["columns"]), 22)
+        self.assertEqual(len(g["columns"]), 23)  # FrameInfoNames at android-13.0.0_r1
         self.assertNotIn("WorkloadTarget", g["columns"])
+        self.assertLess(g["columns"].index("FrameInterval"), g["columns"].index("FrameStartTime"))
         m = P.frame_metrics_from_framestats(P.framestats_rows(g), 16666666)
         # [12.5, 15, 18, 35, 11, 14, 16] at 60 Hz: 18 and 35 late; 35 ms overran two vsyncs
         self.assertEqual(m["frames"], 7)
@@ -128,6 +129,18 @@ class SurfaceFlinger(unittest.TestCase):
         self.assertEqual(m["frames"], 29)
         self.assertEqual(m["missed_vsyncs"], 3 * (1 + 2))
         self.assertAlmostEqual(m["janky_pct"], 100.0 * 6 / 29)
+
+    def test_latency_a17(self):
+        # LineageOS 24.0: no zero or pending rows, only the surface frames found
+        period, recs = P.parse_sf_latency(fx("sf_latency_a17.txt"))
+        self.assertEqual((period, len(recs)), (8333333, 12))
+
+    def test_meminfo_swap_column_is_not_part_of_the_name(self):
+        text = fx("dumpsys_meminfo_a13.txt").replace("system (pid 1523)",
+                                                     "system (pid 1523)" + " " * 43 + "(    1,234K in swap)")
+        d = P.parse_dumpsys_meminfo(text)
+        self.assertEqual(d["pss_by_process"][0]["name"], "system")
+        self.assertEqual(d["pss_by_process"][0]["pid"], 1523)
 
     def test_merge_dedupes(self):
         _, recs = P.parse_sf_latency(fx("sf_latency.txt"))

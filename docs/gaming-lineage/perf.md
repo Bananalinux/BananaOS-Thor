@@ -227,6 +227,16 @@ touch these labelled types: no unlabelled `sysfs`, no DAC_OVERRIDE):
 | `/sys/class/kgsl` itself (the symlink directory) | `vendor_sysfs_kgsl` | same repo, `generic/vendor/common/genfs_contexts` |
 | `/dev/cpuctl/top-app/cpu.uclamp.min` | `cgroup` (the v1 cpu controller AOSP mounts at /dev/cpuctl) | system/sepolicy (cgroup fs); needs `allow banana_hwd cgroup:file w_file_perms` + `cgroup:dir search`; leave the column at 0 if agent 10's validator rejects it |
 
+**SELinux types needed** by banana_hwd for this spec, beyond what agent 10's policy already grants
+(`sysfs_devices_system_cpu`, `vendor_sysfs_kgsl` via `banana_hwd_sysfs_r/rw`):
+
+- `cgroup`: `file w_file_perms` and `dir search`, for `/dev/cpuctl/top-app/cpu.uclamp.min` (performance and
+  superdrastic only). If it is not granted, write 0 and skip it.
+- `vendor_sysfs_kgsl_gpuclk`: `file r_file_perms`, only if banana-hwd reports the current GPU clock from
+  `kgsl-3d0/gpuclk`. The profiles themselves write only devfreq nodes, which are `vendor_sysfs_kgsl`.
+- Nothing else. `max_gpuclk`, `min_pwrlevel` and `max_pwrlevel` are `vendor_sysfs_kgsl` but are not needed:
+  devfreq `min_freq`/`max_freq` cover them.
+
 The kgsl labels come from file_contexts, not genfs, so ueventd applies them when the device appears. Read the
 node's real label on a Thor with `ls -Z` before trusting this table.
 

@@ -9,7 +9,7 @@ blueprint        https://android.googlesource.com/platform/build/blueprint      
 soong            https://github.com/LineageOS/android_build_soong.git               lineage-24.0
 frameworks_base  https://github.com/LineageOS/android_frameworks_base.git           lineage-24.0  core/res/AndroidManifest.xml core/res/res/values packages/SystemUI/AndroidManifest.xml packages/SystemUI/res/values packages/SystemUI/res-keyguard/values packages/SettingsProvider/AndroidManifest.xml packages/SettingsProvider/res/values
 settings         https://github.com/LineageOS/android_packages_apps_Settings.git    lineage-24.0  AndroidManifest.xml res/values
-lineage_sdk      https://github.com/LineageOS/android_lineage-sdk.git               lineage-24.0  lineage/res/AndroidManifest.xml lineage/res/res/values
+lineage_sdk      https://github.com/LineageOS/android_lineage-sdk.git               lineage-24.0  lineage/res/AndroidManifest.xml lineage/res/res/values packages/LineageSettingsProvider/AndroidManifest.xml packages/LineageSettingsProvider/res/values
 wifi             https://github.com/LineageOS/android_packages_modules_Wifi.git     lineage-24.0  service/ServiceWifiResources/AndroidManifest.xml service/ServiceWifiResources/res/values
 system_core      https://github.com/LineageOS/android_system_core.git               lineage-24.0  init libcutils/include/private/android_filesystem_config.h
 system_sepolicy  https://github.com/LineageOS/android_system_sepolicy.git           lineage-24.0  public private reqd_mask vendor flagging build/soong

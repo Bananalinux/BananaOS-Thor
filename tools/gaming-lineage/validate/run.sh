@@ -49,6 +49,15 @@ fi
 "$here/build-tools.sh" "$cache" || { echo "run.sh: building the host tools failed"; exit 1; }
 for f in "$cache"/src/*.rev; do printf '   %-18s %s\n' "$(basename "$f" .rev)" "$(cut -c1-12,41- "$f")"; done
 
+# the repository's files under the given paths (git's view; a plain walk for an exported tree)
+list_files() {
+    if git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        (cd "$repo" && git ls-files -co --exclude-standard -- "$@")
+    else
+        (cd "$repo" && find "$@" -type f -not -path '*/.git/*' 2>/dev/null)
+    fi
+}
+
 results=()
 run_check() {   # name, command...
     local name=$1; shift
@@ -79,7 +88,7 @@ aapt2_check() {
     local dirs=() m
     while IFS= read -r m; do
         grep -q '<overlay' "$m" && dirs+=("$(dirname "$m")")
-    done < <(cd "$repo" && git ls-files -co --exclude-standard -- 'android/*AndroidManifest.xml' | sed "s|^|$repo/|")
+    done < <(list_files android | grep 'AndroidManifest.xml$' | sed "s|^|$repo/|")
     [ ${#dirs[@]} -gt 0 ] || { echo "no overlays"; return 0; }
     BANANA_SDK_DIR=${BANANA_SDK_DIR:-$cache/sdk} bash "$tool" "${dirs[@]}"
 }
@@ -88,7 +97,7 @@ run_check aapt2 aapt2_check
 # host tests: every repo test of the LineageOS route, found by name (README.md: "Host tests")
 tests_check() {
     local rc=0 t list
-    list=$(cd "$repo" && git ls-files -co --exclude-standard -- android tools/gaming-lineage |
+    list=$(list_files android tools/gaming-lineage |
         grep -E '(^|/)tests?/(run\.sh|[^/]*-test\.sh|test-[^/]*\.sh|test_[^/]*\.py|[^/]*_test\.py)$' |
         grep -v '^tools/gaming-lineage/validate/tests/fixtures/' | sort)
     [ -n "$list" ] || { echo "no host tests found"; return 0; }

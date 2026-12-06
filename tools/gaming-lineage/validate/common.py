@@ -72,4 +72,26 @@ def files_named(pred, top="android"):
 
 def is_ignored(path):
     r = subprocess.run(["git", "-C", repo_root(), "check-ignore", "-q", path], capture_output=True)
-    return r.returncode == 0
+    if r.returncode in (0, 1):
+        return r.returncode == 0
+    # not a git checkout (an exported tree): read the .gitignore files on the way down, simply
+    import fnmatch
+    root = repo_root()
+    relp = os.path.relpath(path, root)
+    d = os.path.dirname(path)
+    while True:
+        gi = os.path.join(d, ".gitignore")
+        if os.path.isfile(gi):
+            sub = os.path.relpath(path, d)
+            for pat in open(gi, errors="replace").read().split("\n"):
+                pat = pat.strip()
+                if not pat or pat.startswith("#") or pat.startswith("!"):
+                    continue
+                p = pat.strip("/")
+                if fnmatch.fnmatch(sub, p) or fnmatch.fnmatch(sub, p + "/*") or \
+                        fnmatch.fnmatch(os.path.basename(path), p) or sub.startswith(p + "/"):
+                    return True
+        if os.path.normpath(d) == os.path.normpath(root) or len(d) <= len(root):
+            break
+        d = os.path.dirname(d)
+    return relp.startswith(".git/")

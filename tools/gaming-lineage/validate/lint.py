@@ -549,6 +549,7 @@ def target_res_dirs():
         ("frameworks_base", "packages/SettingsProvider", "res"),
         ("settings", "", "res"),
         ("lineage_sdk", "lineage/res", "res"),
+        ("lineage_sdk", "packages/LineageSettingsProvider", "res"),
         ("wifi", "service/ServiceWifiResources", "res"),
     ]
     out = {}

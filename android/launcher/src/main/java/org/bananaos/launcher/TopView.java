@@ -82,8 +82,8 @@ public class TopView extends View {
     }
 
     // ---- geometry (dp) -------------------------------------------------------------------------------------------
-    private static final float SIDE = 48, HEADER = 92, ROW_TITLE = 40, ROW_GAP = 20, BIG_W = 256, BIG_H = 144,
-            SHELF_W = 108, SHELF_H = 144, GAP = 16, DOCK_H = 72, DOCK_ICON = 48, DOCK_BOTTOM = 20;
+    private static final float SIDE = 48, HEADER = 84, ROW_TITLE = 40, ROW_GAP = 16, BIG_W = 228, BIG_H = 128,
+            SHELF_W = 96, SHELF_H = 128, GAP = 16, DOCK_H = 64, DOCK_ICON = 44, DOCK_BOTTOM = 16;
 
     private float cardW(Row r) { return (r.big ? BIG_W : SHELF_W) * d.dp; }
     private float cardH(Row r) { return (r.big ? BIG_H : SHELF_H) * d.dp; }
@@ -304,14 +304,11 @@ public class TopView extends View {
         d.card(c, tile, cx - hw, cy - hh, cx + hw, cy + hh, rad, true);
         if (r.big && tile.image != null) {
             // the title on a scrim strip at the card's foot, as Android's media cards
-            d.round(c, cx - hw, cy + hh - 44 * dp, cx + hw, cy + hh, 0, Draw.withAlpha(d.t.scrim, 0.55f));
+            d.foot(c, cx - hw, cy - hh, cx + hw, cy + hh, rad, 44 * dp, Draw.withAlpha(d.t.scrim, 0.55f));
             d.text.setTypeface(d.medium);
             d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
             d.text.setColor(0xFFFFFFFF);
             d.textIn(c, tile, cx - hw + 14 * dp, cy + hh - 16 * dp, 2 * hw - 28 * dp);
-        }
-        if (r.big && tile.subtitle != null) {
-            d.label(c, tile.subtitle, x, y + h + 0, 0, d.regular, 0);	// (no-op size 0: subtitle below big cards is not drawn)
         }
         if (!r.big) {
             // the game's name under its box, in the label style
@@ -329,13 +326,13 @@ public class TopView extends View {
         c.clipRect(0, 0, W, HEADER * dp - 8 * dp);
         c.drawColor(t.surface);
         c.restore();
-        d.label(c, time, SIDE * dp, 58 * dp, Tokens.DISPLAY_SMALL, d.regular, t.onSurface);
+        d.label(c, time, SIDE * dp, 54 * dp, Tokens.DISPLAY_SMALL, d.regular, t.onSurface);
         float tw = d.width(time, Tokens.DISPLAY_SMALL, d.regular);
-        d.label(c, date, SIDE * dp + tw + 16 * dp, 58 * dp, Tokens.TITLE_MEDIUM, d.regular, t.onSurfaceVariant);
+        d.label(c, date, SIDE * dp + tw + 16 * dp, 54 * dp, Tokens.TITLE_MEDIUM, d.regular, t.onSurfaceVariant);
         // the status pill: Wi-Fi, battery glyph and percent
         String pct = battery >= 0 ? battery + "%" : "";
         float pw = (20 + 22 + 12 + 34 + 8) * dp + d.width(pct, Tokens.LABEL_LARGE, d.medium) + 16 * dp;
-        float px = W - SIDE * dp - pw, py = 28 * dp, ph = 40 * dp;
+        float px = W - SIDE * dp - pw, py = 22 * dp, ph = 40 * dp;
         d.round(c, px, py, px + pw, py + ph, Tokens.PILL, t.surfaceContainerHigh);
         d.wifi(c, px + 28 * dp, py + 29 * dp, 18 * dp, wifi, t.onSurface);
         d.battery(c, px + 52 * dp, py + ph / 2, 13 * dp, Math.max(battery, 0), charging, t.onSurface);

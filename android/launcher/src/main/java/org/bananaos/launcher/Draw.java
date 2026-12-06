@@ -82,6 +82,18 @@ final class Draw {
         }
     }
 
+    /** a strip of color across the foot of a rounded card (a title's scrim), inside the card's corners */
+    void foot(Canvas c, float l, float tp, float rt, float b, float radius, float h, int color) {
+        r.set(l, tp, rt, b);
+        path.reset();
+        path.addRoundRect(r, radius, radius, Path.Direction.CW);
+        int save = c.save();
+        c.clipPath(path);
+        fill.setColor(color);
+        c.drawRect(l, b - h, rt, b, fill);
+        c.restoreToCount(save);
+    }
+
     /** the tile's title at (x, baseline), cut with an ellipsis to width (the cut is kept in the tile) */
     void textIn(Canvas c, Tile tile, float x, float baseline, float width) {
         if (tile.cutFor != width || tile.cut == null) {

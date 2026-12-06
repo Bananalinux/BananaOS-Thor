@@ -22,7 +22,7 @@ prebuilt_etc {
 cc_binary {
     name: "fixture-bad-ref",
     srcs: ["main.c"],
-    required: ["banana-not-defined-anywhere"],
+    required: ["hypnos-not-defined-anywhere"],
 }
 
 runtime_resource_overlay {

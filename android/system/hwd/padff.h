@@ -1,6 +1,6 @@
 /*
  * padff: force feedback through the remap layer (pad.c). A game uploads, plays and erases effects on the virtual pad
- * ("Banana Pad", uinput); the kernel hands each upload and erase to banana-hwd (EV_UINPUT UI_FF_UPLOAD/UI_FF_ERASE),
+ * ("Hypnos Pad", uinput); the kernel hands each upload and erase to hypnos-hwd (EV_UINPUT UI_FF_UPLOAD/UI_FF_ERASE),
  * and each play arrives as an EV_FF event. This passes them to the real pad: an effect id on the virtual pad maps
  * to the id the real pad gave the same effect. Pure (the real pad is behind ops), so tests/padff-test.c runs it on
  * a PC.
@@ -8,8 +8,8 @@
  * AYN's built-in pad (kernel/ayn common-modules moorechip-joystick.c) has no force feedback: the Thor's rumble is
  * the system vibrator, which the remap layer does not touch. This is for a pad that has it.
  */
-#ifndef BANANA_PADFF_H
-#define BANANA_PADFF_H
+#ifndef HYPNOS_PADFF_H
+#define HYPNOS_PADFF_H
 
 #include <linux/input.h>
 

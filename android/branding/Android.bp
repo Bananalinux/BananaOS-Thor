@@ -1,6 +1,6 @@
 //
 // HypnOS branding in the ROM (docs/gaming-lineage/NAMING.md, branding/hypnos/README.md). In the Android tree this
-// repository is vendor/banana, so this is vendor/banana/android/branding. The product adds the module through
+// repository is vendor/hypnos, so this is vendor/hypnos/android/branding. The product adds the module through
 // android/product/gaming/branding.mk.
 //
 

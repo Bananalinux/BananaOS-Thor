@@ -253,7 +253,7 @@ class Xmls(unittest.TestCase):
         self.assertIn("dc2d5fb822d66b18204a967feb7ebbec60e5d35070833438ebb9a9f76f48bd18", text)
 
     def test_setup_trusts_the_same_certificate(self):
-        with open(os.path.join(COCOON, "setup/src/org/bananaos/cocoonsetup/Grants.java")) as f:
+        with open(os.path.join(COCOON, "setup/src/org/hypnos/cocoonsetup/Grants.java")) as f:
             self.assertIn(PINNED_CERT, f.read())
 
 

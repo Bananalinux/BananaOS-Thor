@@ -21,17 +21,17 @@ APPS = [
      "edition's optional app store"),
 ]
 PHONIES = [
-    ("banana_emulators", ["retroarch", "dolphin", "ppsspp", "scummvm", "flycast", "azahar", "melonds", "vita3k",
+    ("hypnos_emulators", ["retroarch", "dolphin", "ppsspp", "scummvm", "flycast", "azahar", "melonds", "vita3k",
                           "armsx2", "gamenative"],
      "every emulator the launch table (android/system/launch.conf) uses by default"),
-    ("banana_emulators_core", ["retroarch"],
-     "RetroArch alone: the default (android/product/gaming/gamemode.mk, BANANA_EMULATORS)"),
-    ("banana_emulators_extra", ["winlator"], "Winlator, which a frontend can only open, not start a game in"),
-    ("banana_aurora_store", ["aurorastore"], "Aurora Store (gamemode.mk, BANANA_AURORA_STORE=true)"),
+    ("hypnos_emulators_core", ["retroarch"],
+     "RetroArch alone: the default (android/product/gaming/gamemode.mk, HYPNOS_EMULATORS)"),
+    ("hypnos_emulators_extra", ["winlator"], "Winlator, which a frontend can only open, not start a game in"),
+    ("hypnos_aurora_store", ["aurorastore"], "Aurora Store (gamemode.mk, HYPNOS_AURORA_STORE=true)"),
 ]
 
 HEAD = """\
-// The prebuilt apps BananaOS can ship for its first boot: the open-source, redistributable emulators (and Aurora
+// The prebuilt apps HypnOS can ship for its first boot: the open-source, redistributable emulators (and Aurora
 // Store), as their projects publish them, signed by them. Written by gen-android-bp.py from its list, which must match fetch.sh's.
 //
 // They are NOT installed as system apps. Every one of these APKs but melonDS and Aurora Store keeps its JNI
@@ -41,13 +41,13 @@ HEAD = """\
 // (build/soong java/app_import.go, uncompressEmbeddedJniLibs), which breaks the projects' v2/v3 signatures (RetroArch
 // and GameNative even mark their v1 signature "X-Android-APK-Signed: 2", so the stripped APK is rejected), and
 // preprocessed: true copies it untouched with the libraries still compressed. So each APK is copied as a plain
-// file to /product/etc/banana/apks/, and BananaGameSetup (android/gaming/setup) installs it once, at first boot, as
+// file to /product/etc/hypnos/apks/, and HypnosGameSetup (android/gaming/setup) installs it once, at first boot, as
 // an ordinary app in /data: libraries extracted as usual, updates from the project's own channel replace it with
 // nothing left behind on /product's side, the owner can uninstall it.
 //
 // The APKs are not in git: fetch.sh downloads them into apks/ at pinned versions and checks their SHA-256. So that
 // the tree parses and builds without them, each module is enabled, and its src set, only by a soong config bool
-// (namespace "banana_apks", named as in fetch.sh) that android/product/gaming/gamemode.mk sets only when the file
+// (namespace "hypnos_apks", named as in fetch.sh) that android/product/gaming/gamemode.mk sets only when the file
 // is there; the phonies below require only what is enabled. gamemode.mk warns about a wanted APK that is missing.
 //
 // Not here: DraStic (paid, closed), MAME4droid 2024 (no pinnable release asset found), and everything
@@ -59,25 +59,25 @@ def app(name, apk, comment):
     return f"""
 // {comment}
 prebuilt_etc {{
-    name: "banana-apk-{name}",
-    enabled: select(soong_config_variable("banana_apks", "{name}"), {{
+    name: "hypnos-apk-{name}",
+    enabled: select(soong_config_variable("hypnos_apks", "{name}"), {{
         true: true,
         default: false,
     }}),
-    src: select(soong_config_variable("banana_apks", "{name}"), {{
+    src: select(soong_config_variable("hypnos_apks", "{name}"), {{
         true: "apks/{apk}",
         default: unset,
     }}),
     filename: "{name}.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }}
 """
 
 
 def phony(name, members, comment):
-    parts = [f"""select(soong_config_variable("banana_apks", "{m}"), {{
-        true: ["banana-apk-{m}"],
+    parts = [f"""select(soong_config_variable("hypnos_apks", "{m}"), {{
+        true: ["hypnos-apk-{m}"],
         default: [],
     }})""" for m in members]
     req = " + ".join(parts)

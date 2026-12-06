@@ -1,9 +1,9 @@
 /*
- * Stand-in for ../src/org/bananaos/gamesetup/SystemCalls.java on a PC, where only the public SDK's android.jar
+ * Stand-in for ../src/org/hypnos/gamesetup/SystemCalls.java on a PC, where only the public SDK's android.jar
  * exists: same class, same methods, no system API. run-tests.sh compiles the app with this in place of the real
  * one, so everything else is checked against the real SDK.
  */
-package org.bananaos.gamesetup;
+package org.hypnos.gamesetup;
 
 import android.content.Context;
 import android.os.UserHandle;

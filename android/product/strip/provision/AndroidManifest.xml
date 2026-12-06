@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BananaOS: device set up on first boot without a wizard (see Android.bp). -->
+<!-- HypnOS: device set up on first boot without a wizard (see Android.bp). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          package="org.bananaos.overlay.provision">
+          package="org.hypnos.overlay.provision">
     <overlay android:targetPackage="com.android.providers.settings"
              android:isStatic="true"
              android:priority="910" />

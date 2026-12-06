@@ -2,10 +2,10 @@
 <!-- ThorMenu: the Thor (AYN) button's menu over a game (docs/gaming-lineage/thormenu.md). A privileged app on
      /system_ext signed with the platform key (Android.bp): every permission below that isn't "normal" is a signature
      permission the platform key grants (protection levels read in frameworks/base lineage-24.0
-     core/res/AndroidManifest.xml); the privileged ones are also listed in privapp-permissions-org.bananaos.thormenu.xml.
-     It runs as platform_app (no shared user id, no SELinux domain of its own: it writes no sysfs node; banana-hwd does). -->
+     core/res/AndroidManifest.xml); the privileged ones are also listed in privapp-permissions-org.hypnos.thormenu.xml.
+     It runs as platform_app (no shared user id, no SELinux domain of its own: it writes no sysfs node; hypnos-hwd does). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bananaos.thormenu">
+    package="org.hypnos.thormenu">
 
     <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="37" />
 
@@ -62,7 +62,7 @@
             android:name=".MenuActivity"
             android:exported="false"
             android:theme="@style/Menu"
-            android:taskAffinity="org.bananaos.thormenu.menu"
+            android:taskAffinity="org.hypnos.thormenu.menu"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -76,7 +76,7 @@
             android:name=".DockActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
-            android:taskAffinity="org.bananaos.thormenu.dock"
+            android:taskAffinity="org.hypnos.thormenu.dock"
             android:launchMode="singleInstance"
             android:excludeFromRecents="true"
             android:resizeableActivity="true"

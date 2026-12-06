@@ -1,17 +1,17 @@
 # The minimized base: what is in the Thor image, what goes, and why
 
-What LineageOS 24.0 (Android 17) puts in the AYN Thor's image, package by package, and BananaOS's verdict on
+What LineageOS 24.0 (Android 17) puts in the AYN Thor's image, package by package, and HypnOS's verdict on
 each: **KEEP**, **REMOVE**, or **ASK-OWNER** (a parity question only the owner can settle against a stock Thor).
 
 Files:
 
 | File | What it is |
 |---|---|
-| `android/product/strip/Android.mk` | the removal modules (`BananaStrip`, `BananaStripUpdater`, `BananaStripExtras`, `BananaStripAggressive`, `BananaStripAggressiveLite`, `BananaStripGapps`), one reason per removed package |
-| `android/product/strip/provision/` | `BananaProvisionOverlay`: the device starts already set up (needed because the setup wizard goes, see below) |
+| `android/product/strip/Android.mk` | the removal modules (`HypnosStrip`, `HypnosStripUpdater`, `HypnosStripExtras`, `HypnosStripAggressive`, `HypnosStripAggressiveLite`, `HypnosStripGapps`), one reason per removed package |
+| `android/product/strip/provision/` | `HypnosProvisionOverlay`: the device starts already set up (needed because the setup wizard goes, see below) |
 | `android/product/strip/check-overrides.sh` | run after each sync: lists override names no makefile defines (a renamed module would quietly come back) |
-| `android/product/strip/vendor/` | opt-in (`BANANA_STRIP_VENDOR=true`) init script stopping idle QTI vendor daemons; see [`vendor-services.md`](vendor-services.md) |
-| `android/product/gaming/strip.mk` | the product fragment: the edition switch and which removal modules are installed. Inherited by `banana.mk` |
+| `android/product/strip/vendor/` | opt-in (`HYPNOS_STRIP_VENDOR=true`) init script stopping idle QTI vendor daemons; see [`vendor-services.md`](vendor-services.md) |
+| `android/product/gaming/strip.mk` | the product fragment: the edition switch and which removal modules are installed. Inherited by `hypnos.mk` |
 
 **Nothing here has been built or run.** The inventory comes from reading the lineage-24.0 makefiles (listed
 below); the RAM figures are estimates from typical Android 14 to 16 devices, not measurements on a Thor. They
@@ -22,13 +22,13 @@ quotes them.
 
 | Switch | Default | Effect |
 |---|---|---|
-| `BANANA_EDITION=lite` | yes | No Google. The lightest image. **Idle RAM and in-game RAM are measured on this edition.** |
-| `BANANA_EDITION=full` | | Adds Google Play and Play Services (MindTheGapps, see below), as on the stock Thor, which ships Google Play. Also set `WITH_GMS=true` so LineageOS does not reserve ~1.9 GB of empty /product space for a GApps zip |
-| `BANANA_STRIP_AGGRESSIVE=true` | off | Also removes the telephony stack (the persistent `com.android.phone`), print spooler, cameraserver, work-profile setup, ... Lighter, untested |
-| `BANANA_STRIP_EXTRAS=true` | off | Also removes calculator, clock, gallery, image editor. Saves storage only: none of them runs at idle |
-| `BANANA_OTA_URI=https://...` | unset | Keeps LineageOS's Updater and points it at BananaOS's OTA feed (`lineage.updater.uri`). Unset: Updater is removed |
+| `HYPNOS_EDITION=lite` | yes | No Google. The lightest image. **Idle RAM and in-game RAM are measured on this edition.** |
+| `HYPNOS_EDITION=full` | | Adds Google Play and Play Services (MindTheGapps, see below), as on the stock Thor, which ships Google Play. Also set `WITH_GMS=true` so LineageOS does not reserve ~1.9 GB of empty /product space for a GApps zip |
+| `HYPNOS_STRIP_AGGRESSIVE=true` | off | Also removes the telephony stack (the persistent `com.android.phone`), print spooler, cameraserver, work-profile setup, ... Lighter, untested |
+| `HYPNOS_STRIP_EXTRAS=true` | off | Also removes calculator, clock, gallery, image editor. Saves storage only: none of them runs at idle |
+| `HYPNOS_OTA_URI=https://...` | unset | Keeps LineageOS's Updater and points it at HypnOS's OTA feed (`lineage.updater.uri`). Unset: Updater is removed |
 
-`ro.banana.edition` (lite or full) is set in the image so the launcher, menu and tests can tell which they are on.
+`ro.hypnos.edition` (lite or full) is set in the image so the launcher, menu and tests can tell which they are on.
 
 The lite edition keeps LineageOS's reserved space in /product (`BoardConfigReservedSize.mk`), so an owner can
 still flash a GApps zip onto a lite build later.
@@ -37,25 +37,25 @@ still flash a GApps zip onto a lite build later.
 
 * Repository: `github.com/MindTheGapps/vendor_gapps`, branch **`cinnamonbun`** (the branch after `baklava`,
   Android 16; CinnamonBun is Android 17's codename; last commit 2026-11-27 when checked). It must be synced at
-  `vendor/gapps`. That is a manifest entry for whoever owns `android/manifest/banana.xml`.
+  `vendor/gapps`. That is a manifest entry for whoever owns `android/manifest/hypnos.xml`.
 * Included as its README says: `vendor/gapps/arm64/arm64-vendor.mk`, which inherits
   `common/common-vendor.mk`. It adds Phonesky (Play Store), the GMS system APEX
   (`com.google.android.gmssystem.*`), GoogleServicesFramework, Google's SetupWizard (which `overrides` Provision),
   SpeechServicesByGoogle (TTS), talkback, Velvet (the Google app), Wellbeing, FamilyLinkParentalControls,
   AndroidAutoStub, GoogleRestore, calendar/contacts sync adapters and four Gms\*Overlay RROs.
-* `BananaStripGapps` drops **Velvet/VelvetTitan** (the Google app: search, Assistant, hotword; it keeps background
+* `HypnosStripGapps` drops **Velvet/VelvetTitan** (the Google app: search, Assistant, hotword; it keeps background
   services alive after boot; anyone can install it from Play) and **AndroidAutoStub** (no car use on a
   handheld). Everything else stays.
 * `gaming/strip.mk` stops with an error if the full edition is asked for and `vendor/gapps` is missing.
 * Unverified: that the cinnamonbun blobs match lineage-24.0's exact platform build (MindTheGapps tracks AOSP
   releases, so it is expected to), and how Google's SetupWizard behaves with the device already provisioned.
-  With `BananaProvisionOverlay` and `ro.setupwizard.mode=DISABLED` it should finish without showing anything. The
+  With `HypnosProvisionOverlay` and `ro.setupwizard.mode=DISABLED` it should finish without showing anything. The
   Google account is then added from the Play Store or Settings > Accounts.
 
 ## How the removal works and two traps found in the build code
 
 `PRODUCT_PACKAGES` only grows as products inherit each other, so a fragment can't take out what AOSP or LineageOS
-added. Instead each `BananaStrip*` module installs nothing and lists packages in `LOCAL_OVERRIDES_PACKAGES`.
+added. Instead each `HypnosStrip*` module installs nothing and lists packages in `LOCAL_OVERRIDES_PACKAGES`.
 `build/make/core/main.mk` (`product-installed-modules`) collects the overrides of every module in
 `PRODUCT_PACKAGES` and filters those names out, and `expand-required-modules` keeps them from coming back as
 REQUIRED dependencies. The filter works on names, so it removes apps, RROs and native executables alike.
@@ -65,22 +65,22 @@ REQUIRED dependencies. The filter works on names, so it removes apps, RROs and n
    `app/Android.bp`). So removing the wizard does **not** bring AOSP's Provision back. With neither one installed,
    nothing sets `DEVICE_PROVISIONED` or `USER_SETUP_COMPLETE`, and Android keeps HOME, the notification shade and
    quick settings in "setup" mode. The previous `strip/Android.mk` said Provision would return. It would not have.
-   Fix: `BananaProvisionOverlay` sets SettingsProvider's `def_device_provisioned` and `def_user_setup_complete`
+   Fix: `HypnosProvisionOverlay` sets SettingsProvider's `def_device_provisioned` and `def_user_setup_complete`
    to true. `DatabaseHelper` loads both when the settings database is first created (frameworks/base
    `packages/SettingsProvider`). Compiled and linked with aapt2 (tools/gaming-lineage/overlay-compile.sh, from the
    performance work). Both names exist as bools in SettingsProvider's lineage-24.0 resources: checked against a stand-in APK
    built from `packages/SettingsProvider/res/values`. A misspelt copy fails the same check.
 2. **Plain variables set in an inherited fragment are read too late.** `inherit-product` only records the
    inherited file. `node_fns.mk` includes it later, depth first, after the parent and its earlier siblings. So
-   `TARGET_EXCLUDES_AUDIOFX := true` in `banana.mk` takes effect only after `common_mobile_full.mk` has already
+   `TARGET_EXCLUDES_AUDIOFX := true` in `hypnos.mk` takes effect only after `common_mobile_full.mk` has already
    tested it. That is harmless today (the product uses the "mini" config, which has no AudioFX), and `AudioFX` is
-   in `BananaStrip`'s overrides anyway. The same applies to any other `TARGET_*`/`PRODUCT_NO_*` switch a fragment
-   sets for an upstream makefile: such switches belong in `lineage_banana_thor.mk` before the inherits, or in
-   `BoardConfigBanana.mk`.
+   in `HypnosStrip`'s overrides anyway. The same applies to any other `TARGET_*`/`PRODUCT_NO_*` switch a fragment
+   sets for an upstream makefile: such switches belong in `lineage_hypnos_thor.mk` before the inherits, or in
+   `BoardConfigHypnos.mk`.
 
 ## Where the image's contents come from (lineage-24.0, read in shallow clones)
 
-* `device/ayn/odin2thor`: `lineage_odin2thor.mk` and `device.mk`. Our `lineage_banana_thor.mk` copies it, but
+* `device/ayn/odin2thor`: `lineage_odin2thor.mk` and `device.mk`. Our `lineage_hypnos_thor.mk` copies it, but
   inherits LineageOS's **mini** tablet wifi-only config instead of the full one.
 * `device/ayn/qcs8550-common`: `common.mk` and `proprietary-files.txt` (QTI blobs from `Thor.20260112.215904`),
   `vintf/manifest_kalama.xml`.
@@ -110,18 +110,18 @@ daemon init starts at boot). **C** = started at boot but only *cached* afterward
 holds RAM until then). **–** = runs only when used. RAM figures are typical PSS on comparable Android 14 to 16
 devices: **estimates, unmeasured**.
 
-### Removed in every build (`BananaStrip`)
+### Removed in every build (`HypnosStrip`)
 
 | Package | Added by | At idle | RAM saved (est.) | Storage (est.) | Why |
 |---|---|---|---|---|---|
 | Launcher3QuickStep (+ Launcher3, Launcher3Go, Launcher3QuickStepGo, QuickSearchBox) | common_mobile.mk, handheld_system_ext.mk, handheld_product.mk | **R** (HOME, and SystemUI keeps its TouchInteractionService bound) | 100–200 MB, offset by Cocoon's own footprint | ~60 MB with its speed-compiled odex (it is in `PRODUCT_DEXPREOPT_SPEED_APPS`) | Cocoon is the only launcher (agent 3). See "Dependencies": recents |
 | Launcher3Overlay, Launcher3ResCommon, DualScreenLauncher3ResCommon | vendor/lineage rro_packages; hardware/ayn overlay/lineage; overlay/dualscreen (via odin2thor device.mk) | – | idmap work at boot | < 1 MB | RROs on `com.android.launcher3`, which is gone |
-| LineageSetupWizard (and Provision, which it overrides) | common.mk | – (disables itself after setup) | 0 at idle | ~15 MB | Boot lands in Cocoon. `BananaProvisionOverlay` marks the device set up. **ASK-OWNER**: the stock Thor shows a first-run wizard |
+| LineageSetupWizard (and Provision, which it overrides) | common.mk | – (disables itself after setup) | 0 at idle | ~15 MB | Boot lands in Cocoon. `HypnosProvisionOverlay` marks the device set up. **ASK-OWNER**: the stock Thor shows a first-run wizard |
 | SecureElement (`com.android.se`) | base_system.mk | **R**: `android:persistent="true"`, unconditional | 8–15 MB | ~1 MB | No secure element on the Thor: no `android.hardware.secure_element` in the vintf manifest or in either proprietary-files.txt, and no NFC |
 | EmergencyInfo | wifionly.mk | – | 0 | ~5 MB | Phone emergency info, and there is no modem |
 | Backgrounds, ThemePicker, LiveWallpapersPicker | common_mobile.mk, full_base.mk | – | 0 | ~25 MB | Cocoon draws its own background. Dark theme stays in Settings. Accent-colour picking goes with ThemePicker (**ASK-OWNER** if wanted) |
 | QuickAccessWallet | common_mobile.mk | – | 0 | ~3 MB | NFC payments; no NFC |
-| BasicDreams, PhotoTable | handheld_system.mk, full_base.mk | – | 0 (a running dream also keeps the SoC awake) | ~3 MB | Screensavers; dreams are off (overlay/BananaFrameworks) |
+| BasicDreams, PhotoTable | handheld_system.mk, full_base.mk | – | 0 (a running dream also keeps the SoC awake) | ~3 MB | Screensavers; dreams are off (overlay/HypnosFrameworks) |
 | WAPPushManager, SimAppDialog | full_base.mk, handheld_system.mk | – | 0 | < 1 MB | SMS/SIM; no modem |
 | DeviceAsWebcam, CameraExtensionsProxy | handheld_system.mk | – | 0 | ~2 MB | No camera (`PRODUCT_NO_CAMERA := true`, qcs8550-common) |
 | MusicFX, AudioFX | handheld_system.mk; common_mobile_full.mk (not in mini) | – | 0 | ~2 MB | Equalizer panels. **ASK-OWNER** if the stock Thor has a system EQ |
@@ -129,13 +129,13 @@ devices: **estimates, unmeasured**.
 | BookmarkProvider | handheld_system.mk | – | 0 | < 1 MB | AOSP browser bookmarks; Jelly keeps its own |
 | EasterEgg | handheld_system.mk | – | 0 | ~2 MB | |
 
-### Removed unless `BANANA_OTA_URI` is set (`BananaStripUpdater`)
+### Removed unless `HYPNOS_OTA_URI` is set (`HypnosStripUpdater`)
 
 | Package | At idle | Why |
 |---|---|---|
-| Updater | – (daily WorkManager check) | By default it would offer LineageOS's own odin2thor builds, not BananaOS. With `BANANA_OTA_URI=https://...` it stays and reads BananaOS's feed (`lineage.updater.uri`; Updater substitutes `{device}`, `{type}`, `{incr}`; HTTPS only). That gives the same feature as the stock Thor's OTA updater. **ASK-OWNER**: will BananaOS host an OTA feed? |
+| Updater | – (daily WorkManager check) | By default it would offer LineageOS's own odin2thor builds, not HypnOS. With `HYPNOS_OTA_URI=https://...` it stays and reads HypnOS's feed (`lineage.updater.uri`; Updater substitutes `{device}`, `{type}`, `{incr}`; HTTPS only). That gives the same feature as the stock Thor's OTA updater. **ASK-OWNER**: will HypnOS host an OTA feed? |
 
-### Kept by default, removable with `BANANA_STRIP_EXTRAS=true` (`BananaStripExtras`), ASK-OWNER
+### Kept by default, removable with `HYPNOS_STRIP_EXTRAS=true` (`HypnosStripExtras`), ASK-OWNER
 
 None runs at idle, so removing them saves storage (~30 MB in all) and first-boot dexopt time, not RAM. They are
 kept so the image keeps the capabilities a stock handheld has.
@@ -147,7 +147,7 @@ kept so the image keeps the capabilities a stock handheld has.
 | Glimpse | viewing a screenshot from its notification, and photos in general |
 | Canvas | the screenshot "Edit" action |
 
-### Removed only with `BANANA_STRIP_AGGRESSIVE=true` (`BananaStripAggressive`, `BananaStripAggressiveLite`)
+### Removed only with `HYPNOS_STRIP_AGGRESSIVE=true` (`HypnosStripAggressive`, `HypnosStripAggressiveLite`)
 
 | Package | At idle | RAM saved (est.) | Risk |
 |---|---|---|---|
@@ -205,8 +205,8 @@ Google-free backup, normally added only by the full LineageOS config. It runs no
   `config_recentsComponentName` at a Cocoon activity, or show running tasks from the menu.
 * **Default HOME.** With Launcher3 and the setup wizard gone, Cocoon is the only HOME activity apart from
   Settings' FallbackHome (priority -1000), so Android picks it without asking. The secondary-display HOME
-  (`config_secondaryHomePackage`) is in overlay/BananaFrameworks (agent 3).
-* **Setup.** See trap 1 above. `BananaProvisionOverlay` must be installed whenever LineageSetupWizard is removed.
+  (`config_secondaryHomePackage`) is in overlay/HypnosFrameworks (agent 3).
+* **Setup.** See trap 1 above. `HypnosProvisionOverlay` must be installed whenever LineageSetupWizard is removed.
   `gaming/strip.mk` installs both together.
 * **Telephony (aggressive only).** Removing TeleService also removes TelephonyProvider's process
   (`com.android.phone`). Watch Settings > Network & internet and SystemUI.
@@ -223,7 +223,7 @@ starts. Apps that run only when opened cost storage, not idle RAM.
 |---|---|---|---|---|
 | `com.android.launcher3` (Launcher3QuickStep) | all | HOME + bound TouchInteractionService | 100–200 MB (offset by Cocoon) | replaced, not just removed: the net effect is Cocoon vs Launcher3, to be measured |
 | `com.android.se` (SecureElement) | all | persistent | 8–15 MB | manifest `persistent="true"` |
-| Google app (`com.google.android.googlequicksearchbox`) | full | boot-started services | 50–150 MB | MindTheGapps Velvet, removed by BananaStripGapps |
+| Google app (`com.google.android.googlequicksearchbox`) | full | boot-started services | 50–150 MB | MindTheGapps Velvet, removed by HypnosStripGapps |
 | `com.android.phone` (TeleService + TelephonyProvider) | aggressive | persistent | 25–50 MB | manifest `persistent="true"` |
 | `cameraserver` | aggressive | native daemon, class main | 3–8 MB | `cameraserver.rc` |
 | `com.android.printspooler` | aggressive | bound at user unlock, then cached | 5–15 MB until reclaimed | PrintManagerService |
@@ -232,15 +232,15 @@ starts. Apps that run only when opened cost storage, not idle RAM.
 Everything else on the REMOVE lists runs only when opened, so it saves storage (~150 MB in total in the default
 build, more with Extras) and first-boot dexopt time, not idle RAM.
 
-How to measure on a Thor (stock vs BananaOS, same settings, after boot plus 5 minutes idle):
+How to measure on a Thor (stock vs HypnOS, same settings, after boot plus 5 minutes idle):
 `adb shell dumpsys meminfo` (the "Total PSS by process" and "Used RAM" lines), `adb shell cat /proc/meminfo`,
 and `adb shell ps -A -o rss,name | sort -n` for the resident list. Compare lite with and without
-`BANANA_STRIP_AGGRESSIVE` to put a number on each row above.
+`HYPNOS_STRIP_AGGRESSIVE` to put a number on each row above.
 
 ## Owner decisions (ASK-OWNER)
 
 1. First-run wizard: none (current) or keep LineageSetupWizard, as the stock Thor has one?
-2. OTA: will BananaOS host an update feed (`BANANA_OTA_URI`), for parity with the stock OTA updater?
+2. OTA: will HypnOS host an update feed (`HYPNOS_OTA_URI`), for parity with the stock OTA updater?
 3. Extras (calculator, clock, gallery, image editor): which ones does the stock Thor have? They are kept for now.
 4. Equalizer (MusicFX), accent-colour picker (ThemePicker), printing (PrintSpooler, aggressive only): were they
    on the stock Thor?

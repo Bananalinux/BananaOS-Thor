@@ -1,4 +1,4 @@
-From: BananaOS <noreply@banana.invalid>
+From: HypnOS <noreply@hypnos.invalid>
 Subject: [PATCH] vold: exFAT check gets 180 s, not 45 s
 
 fsck.exfat on a large, full exFAT card can run past the 45 s vold allows an untrusted

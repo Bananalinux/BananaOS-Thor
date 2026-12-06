@@ -1,5 +1,5 @@
 //
-// BananaOS: marks the device set up on first boot, in place of a setup wizard.
+// HypnOS: marks the device set up on first boot, in place of a setup wizard.
 //
 // android/product/strip/Android.mk removes LineageSetupWizard, and because build/make/core/main.mk computes
 // overrides over the unfiltered PRODUCT_PACKAGES list, LineageSetupWizard's own "overrides: [Provision]" still
@@ -13,7 +13,7 @@
 //
 
 runtime_resource_overlay {
-    name: "BananaProvisionOverlay",
+    name: "HypnosProvisionOverlay",
     product_specific: true,
     resource_dirs: ["res"],
     manifest: "AndroidManifest.xml",

@@ -11,6 +11,6 @@
          The SHORT press is not configurable this way: it is read from LineageSettings only when
          config_deviceHardwareKeys has the app-switch bit (16), and home-boot's value (67: Home, Back, volume)
          deliberately leaves it out. So a short press stays Recents, a no-op here; it is for the Thor menu's
-         switcher, read by banana-hwd from the input device (docs/gaming-lineage/cocoon.md). -->
+         switcher, read by hypnos-hwd from the input device (docs/gaming-lineage/cocoon.md). -->
     <integer name="config_longPressOnAppSwitchBehavior">8</integer>
 </resources>

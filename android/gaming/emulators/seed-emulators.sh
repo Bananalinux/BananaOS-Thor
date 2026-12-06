@@ -1,25 +1,25 @@
 #!/system/bin/sh
-# Puts BananaOS's Thor settings for the emulators (the files beside this script, /product/etc/banana/emulators/)
+# Puts HypnOS's Thor settings for the emulators (the files beside this script, /product/etc/hypnos/emulators/)
 # where each emulator reads them: the pad mapped, MODE hotkeys, Vulkan and a resolution for the 1920x1080 top panel,
 # and Azahar's bottom screen on the bottom panel. docs/gaming-lineage/gaming.md, "Emulator settings", says what each
 # file sets and why, and which emulators can't be set up this way.
 #
 # The settings live in each emulator's own Android/data folder (or a folder the owner picked), which no app may
 # write, a system one included; adb's shell may. So, from a PC, once the emulators are installed:
-#   adb shell sh /product/etc/banana/emulators/seed-emulators.sh             all of them, only where the
+#   adb shell sh /product/etc/hypnos/emulators/seed-emulators.sh             all of them, only where the
 #                                                                           emulator has no settings file yet
-#   adb shell sh /product/etc/banana/emulators/seed-emulators.sh --merge     also add our keys to existing files
+#   adb shell sh /product/etc/hypnos/emulators/seed-emulators.sh --merge     also add our keys to existing files
 #                                                                           (a key the owner already set is kept)
-#   adb shell sh /product/etc/banana/emulators/seed-emulators.sh ppsspp ...  only those
+#   adb shell sh /product/etc/hypnos/emulators/seed-emulators.sh ppsspp ...  only those
 # Each emulator is stopped first (they write their settings back when they quit); a merged file keeps a copy of
-# what was there as <file>.before-banana. RetroArch has its own script (../retroarch/seed-retroarch.sh), run too.
+# what was there as <file>.before-hypnos. RetroArch has its own script (../retroarch/seed-retroarch.sh), run too.
 #
 # Emulators that pick their folder at first start (PPSSPP's memory stick, Azahar's user folder): start each once
-# and choose, then run this. PPSSPP: choose its app storage; or set BANANA_PPSSPP_DIR to the PSP folder you chose.
-# Azahar: the folder is found by its config/config.ini; or set BANANA_AZAHAR_DIR.
+# and choose, then run this. PPSSPP: choose its app storage; or set HYPNOS_PPSSPP_DIR to the PSP folder you chose.
+# Azahar: the folder is found by its config/config.ini; or set HYPNOS_AZAHAR_DIR.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-STORAGE=${BANANA_STORAGE:-/storage/emulated/0}
+STORAGE=${HYPNOS_STORAGE:-/storage/emulated/0}
 DATA=$STORAGE/Android/data
 merge=0
 names=
@@ -31,7 +31,7 @@ for a in "$@"; do
     esac
 done
 [ -n "$names" ] || names="retroarch ppsspp dolphin flycast azahar"
-TMP=${TMPDIR:-/data/local/tmp}/banana-seed.$$
+TMP=${TMPDIR:-/data/local/tmp}/hypnos-seed.$$
 mkdir -p "$TMP" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 status=0
@@ -109,7 +109,7 @@ $l"
                 printf '\n%s\n' "$l" >>"$out"; flush "$l" ;;
         esac
     done <"$TMP/seed"
-    cp "$target" "$target.before-banana" && cp "$out" "$target"
+    cp "$target" "$target.before-hypnos" && cp "$out" "$target"
     echo "$added"
 }
 
@@ -121,7 +121,7 @@ put() {
     if [ ! -s "$target" ]; then
         strip "$seed" >"$target" && echo "  written: $target"
     elif [ $merge = 1 ]; then
-        n=$(ini_merge "$seed" "$target") && echo "  merged: $target ($n key(s) added; the old file: $target.before-banana)"
+        n=$(ini_merge "$seed" "$target") && echo "  merged: $target ($n key(s) added; the old file: $target.before-hypnos)"
     else
         echo "  kept: $target (has settings; --merge adds ours)"
     fi
@@ -129,7 +129,7 @@ put() {
 
 # the built-in pad's name as Android reports it (vendor 045e, product 028e: hardware/ayn's key layout)
 pad_name() {
-    [ -n "${BANANA_PAD_NAME:-}" ] && { printf '%s' "$BANANA_PAD_NAME"; return 0; }
+    [ -n "${HYPNOS_PAD_NAME:-}" ] && { printf '%s' "$HYPNOS_PAD_NAME"; return 0; }
     command -v dumpsys >/dev/null 2>&1 || return 1
     name=
     dumpsys input 2>/dev/null | while IFS= read -r l; do
@@ -142,7 +142,7 @@ pad_name() {
 
 with_pad() {
     p=$(pad_name)
-    [ -n "$p" ] || { echo "  the built-in pad was not found in dumpsys input; set BANANA_PAD_NAME" >&2; return 1; }
+    [ -n "$p" ] || { echo "  the built-in pad was not found in dumpsys input; set HYPNOS_PAD_NAME" >&2; return 1; }
     while IFS= read -r l; do
         case $l in
             *@PAD@*) printf '%s%s%s\n' "${l%%@PAD@*}" "$p" "${l#*@PAD@}" ;;
@@ -159,7 +159,7 @@ for n in $names; do
         ppsspp)
             echo "PPSSPP:"
             stop org.ppsspp.ppsspp
-            dir=${BANANA_PPSSPP_DIR:-}
+            dir=${HYPNOS_PPSSPP_DIR:-}
             [ -n "$dir" ] || { [ -d "$STORAGE/PSP/SYSTEM" ] && dir=$STORAGE/PSP; }
             [ -n "$dir" ] || dir=$DATA/org.ppsspp.ppsspp/files/PSP
             put "$HERE/ppsspp/ppsspp.ini" "$dir/SYSTEM/ppsspp.ini" || status=1
@@ -179,7 +179,7 @@ for n in $names; do
         azahar)
             echo "Azahar:"
             stop org.azahar_emu.azahar
-            dir=${BANANA_AZAHAR_DIR:-}
+            dir=${HYPNOS_AZAHAR_DIR:-}
             if [ -z "$dir" ]; then
                 for c in "$STORAGE"/*/config/config.ini "$STORAGE"/*/*/config/config.ini "$DATA"/org.azahar_emu.azahar/files/config/config.ini; do
                     [ -f "$c" ] || continue
@@ -189,7 +189,7 @@ for n in $names; do
                 done
             fi
             if [ -z "$dir" ]; then
-                echo "  Azahar's user folder not found: start Azahar once and pick it, or set BANANA_AZAHAR_DIR" >&2
+                echo "  Azahar's user folder not found: start Azahar once and pick it, or set HYPNOS_AZAHAR_DIR" >&2
                 status=1
             else
                 put "$HERE/azahar/config.ini" "$dir/config/config.ini" || status=1

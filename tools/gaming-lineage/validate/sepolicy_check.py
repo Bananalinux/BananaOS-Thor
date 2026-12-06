@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compiles this repository's SELinux policy together with the policy a lineage_banana_thor build compiles
+"""Compiles this repository's SELinux policy together with the policy a lineage_hypnos_thor build compiles
 (sepolicy-dirs.txt), as one monolithic policy.conf: m4 with the defines Soong passes
 (system/sepolicy/build/soong/policy.go), then checkpolicy -M -c 30. That catches syntax errors, undeclared types and
 attributes, macro misuse, duplicate declarations and every neverallow in the platform, LineageOS, Qualcomm and AYN
@@ -66,7 +66,7 @@ SEPOLICY_VARS = re.compile(r"^(SYSTEM_EXT|PRODUCT)_(PUBLIC|PRIVATE)_SEPOLICY_DIR
 def wired_repo_dirs():
     """Policy directories of this repository that its makefiles add (e.g. PRODUCT_PRIVATE_SEPOLICY_DIRS in a
     gaming/*.mk fragment), with simple variables of the same file substituted. sepolicy-dirs.txt carries the ones
-    BoardConfigBanana.mk adds through its own variable."""
+    BoardConfigHypnos.mk adds through its own variable."""
     import mk
     out = []
     for f in files_named(lambda p: p.endswith(".mk")):
@@ -80,8 +80,8 @@ def wired_repo_dirs():
             for w in a.words():
                 for _ in range(3):
                     w = re.sub(r"\$\(([A-Za-z0-9_]+)\)", lambda x: env.get(x.group(1), x.group(0)), w)
-                if w.startswith("vendor/banana/"):
-                    out.append((part, os.path.normpath(os.path.join(repo_root(), w[len("vendor/banana/"):]))))
+                if w.startswith("vendor/hypnos/"):
+                    out.append((part, os.path.normpath(os.path.join(repo_root(), w[len("vendor/hypnos/"):]))))
     return out
 
 
@@ -94,7 +94,7 @@ def unwired_dirs(dirs):
         if os.path.basename(d) in ("public", "private", "vendor") or "/sepolicy/" in d + "/":
             found.add(d)
     for d in sorted(found - wired):
-        error(CHECK, rel(d), 0, "policy directory no makefile adds (BoardConfigBanana.mk, or a *_SEPOLICY_DIRS line "
+        error(CHECK, rel(d), 0, "policy directory no makefile adds (BoardConfigHypnos.mk, or a *_SEPOLICY_DIRS line "
               "in a product fragment): the build ignores it")
 
 
@@ -281,7 +281,7 @@ def check_services(labels, transitions):
                     pass
             if hit is None:
                 # might be labelled upstream (a binary of the platform); only our own paths must be ours
-                if re.match(r"/(system_ext|product|vendor|odm|system)/bin/(banana|thor|gaming|cocoon)", path):
+                if re.match(r"/(system_ext|product|vendor|odm|system)/bin/(hypnos|thor|gaming|cocoon)", path):
                     error(CHECK, rel(rc), n, "service %s runs %s, which no file_contexts here labels: init will "
                           "refuse to start it" % (name, path))
                 else:
@@ -294,11 +294,11 @@ def check_services(labels, transitions):
                       "init_daemon_domain() for it (no type_transition init %s:process)" % (name, path, t, f, ln, t))
 
 
-OWN_PROP = re.compile(r"\b((?:ro|persist|sys|vendor|debug)\.(?:banana|thor|bananaos)\.[A-Za-z0-9_.\-]*[A-Za-z0-9_])")
+OWN_PROP = re.compile(r"\b((?:ro|persist|sys|vendor|debug)\.(?:hypnos|thor|hypnos)\.[A-Za-z0-9_.\-]*[A-Za-z0-9_])")
 
 
 def check_own_properties():
-    """Every BananaOS property the repository sets or reads (makefiles, .prop, .rc, Java, C) has a
+    """Every HypnOS property the repository sets or reads (makefiles, .prop, .rc, Java, C) has a
     property_contexts entry here; otherwise it is default_prop and the apps that read it get nothing."""
     entries = []
     for f in files_named(lambda p: os.path.basename(p) == "property_contexts"):

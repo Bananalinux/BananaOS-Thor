@@ -2,11 +2,11 @@
 # Puts the Cocoon APK where android/cocoon/Android.bp takes it from (prebuilt/Cocoon.apk), checked. Run it once
 # before building the ROM; the build stops with a message pointing here if the APK is missing (product/gaming/cocoon.mk).
 #
-#   sh vendor/banana/android/cocoon/fetch.sh               the pinned release, downloaded from Cocoon's own GitHub
+#   sh vendor/hypnos/android/cocoon/fetch.sh               the pinned release, downloaded from Cocoon's own GitHub
 #                                                          releases and checked against the SHA-256 below
-#   sh vendor/banana/android/cocoon/fetch.sh --apk FILE    an APK you already have (another version): accepted if it
+#   sh vendor/hypnos/android/cocoon/fetch.sh --apk FILE    an APK you already have (another version): accepted if it
 #                                                          is Cocoon, signed by Cocoon's release key, and fits the ROM
-#   sh vendor/banana/android/cocoon/fetch.sh --check       only check the APK already in prebuilt/
+#   sh vendor/hypnos/android/cocoon/fetch.sh --check       only check the APK already in prebuilt/
 #
 # LICENCE: Cocoon is free but NOT open source. Its repository (github.com/inssekt/CocoonFE) holds the platform list,
 # the update feed and the release APKs, no application source and no licence file, and its site says only
@@ -31,7 +31,7 @@ COCOON_URL=https://github.com/inssekt/CocoonFE/releases/download/beta-3.12/cocoo
 COCOON_SHA256=dc2d5fb822d66b18204a967feb7ebbec60e5d35070833438ebb9a9f76f48bd18
 COCOON_SIZE=218509596
 # SHA-256 of the release signing certificate (apksigner verify --print-certs: "certificate SHA-256 digest");
-# the same value is in setup/src/org/bananaos/cocoonsetup/Grants.java
+# the same value is in setup/src/org/hypnos/cocoonsetup/Grants.java
 COCOON_CERT=5936c7368e9f17b8087dad9b3678524a4e51b90187097b4b9dc86f4407b8e218
 COCOON_PACKAGE=rip.moth.cocoonshell
 
@@ -39,7 +39,7 @@ sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' '
 
 framework_manifest() {
     if [ -n "${FRAMEWORK_MANIFEST:-}" ]; then echo "$FRAMEWORK_MANIFEST"; return; fi
-    # vendor/banana/android/cocoon -> the tree's top
+    # vendor/hypnos/android/cocoon -> the tree's top
     f=$HERE/../../../../frameworks/base/core/res/AndroidManifest.xml
     [ -f "$f" ] && echo "$f" || echo ""
 }

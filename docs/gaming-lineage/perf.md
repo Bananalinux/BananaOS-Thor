@@ -1,18 +1,18 @@
 # Memory and responsiveness on the gaming LineageOS (AYN Thor)
 
-This page covers what BananaOS changes on top of LineageOS 24.0 to make the Thor use less RAM and feel faster: Home,
+This page covers what HypnOS changes on top of LineageOS 24.0 to make the Thor use less RAM and feel faster: Home,
 game launches, app switches, resuming play, and the Thor menu over a game. It also lists what was checked and left
 alone, and why. The files:
 
 | Path | What it is |
 |---|---|
-| `android/product/gaming/perf.mk` | the fragment: packages, properties, dexpreopt list, the `BANANA_PERF_*` switches |
-| `android/perf/Android.bp` | defines `init.banana.perf.rc` and `BananaPerfFrameworksOverlay` |
-| `android/perf/init/init.banana.perf.rc` | `/product/etc/init/`: the zram compressor, optional MGLRU |
-| `android/perf/overlay/BananaPerfFrameworks/` | framework values: pinned files, cached-process limit, launch blur |
+| `android/product/gaming/perf.mk` | the fragment: packages, properties, dexpreopt list, the `HYPNOS_PERF_*` switches |
+| `android/perf/Android.bp` | defines `init.hypnos.perf.rc` and `HypnosPerfFrameworksOverlay` |
+| `android/perf/init/init.hypnos.perf.rc` | `/product/etc/init/`: the zram compressor, optional MGLRU |
+| `android/perf/overlay/HypnosPerfFrameworks/` | framework values: pinned files, cached-process limit, launch blur |
 
 `perf.mk` is not yet included by the product. The lead adds
-`$(call inherit-product, vendor/banana/android/product/gaming/perf.mk)` to `banana.mk`.
+`$(call inherit-product, vendor/hypnos/android/product/gaming/perf.mk)` to `hypnos.mk`.
 
 **Status: nothing on this page has been built, booted or measured.** All of it was written against the
 lineage-24.0 sources named in each section (shallow clones), and every number about the device comes from those
@@ -23,7 +23,7 @@ sources, not from a Thor. "Expected effect" is a prediction for agent 7's harnes
 - [What the Thor already does (sources read)](#what-the-thor-already-does-sources-read)
 - [Changes](#changes)
 - [Checked and left alone](#checked-and-left-alone)
-- [Performance profiles: SM8550 backend for banana-hwd](#performance-profiles-sm8550-backend-for-banana-hwd)
+- [Performance profiles: SM8550 backend for hypnos-hwd](#performance-profiles-sm8550-backend-for-hypnos-hwd)
 - [Deep sleep (opt-in, not built)](#deep-sleep-opt-in-not-built)
 - [How to measure (for agent 7)](#how-to-measure-for-agent-7)
 - [Unverified](#unverified)
@@ -50,9 +50,9 @@ duplicate them or make them fight each other.
 Each change lists what it does, the expected effect, how agent 7's harness measures it, and the risk. A switch name
 means the change is opt-in or can be reverted at build time (set it in the environment before `breakfast`).
 
-### 1. zram compressor: lz4 (`BANANA_PERF_ZRAM_COMP`, default `lz4`, `none` = kernel default)
+### 1. zram compressor: lz4 (`HYPNOS_PERF_ZRAM_COMP`, default `lz4`, `none` = kernel default)
 
-- **What.** `init.banana.perf.rc` writes `/sys/block/zram0/comp_algorithm` `on boot`. That is before the vendor
+- **What.** `init.hypnos.perf.rc` writes `/sys/block/zram0/comp_algorithm` `on boot`. That is before the vendor
   script sets `disksize` at boot completion; after that, the compressor can no longer change. The size (50 %,
   max 4 GB) is the vendor's and is kept: 50 % on an 8 GB Thor, 25 % on 16 GB. Least invasive: qcs8550-common is not
   forked, the fstab gets no zram line, and the vendor script is not overridden.
@@ -61,14 +61,14 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   swap).
 - **Measure.** `cat /sys/block/zram0/comp_algorithm` should show `[lz4]`. `cat /sys/block/zram0/mm_stat` gives
   orig/compr size (ratio). Resume time of a game after N other apps were opened (see the harness), lz4 vs
-  `BANANA_PERF_ZRAM_COMP=none`.
+  `HYPNOS_PERF_ZRAM_COMP=none`.
 - **Risk.** Low. If the kernel rejected the algorithm, init logs the failed write and the default stays. SELinux:
   init may write `sysfs_zram` (system/sepolicy `private/init.te`).
 
-### 2. lmkd: kill cached apps earlier (`BANANA_PERF_LMKD_STOCK=true` reverts)
+### 2. lmkd: kill cached apps earlier (`HYPNOS_PERF_LMKD_STOCK=true` reverts)
 
 - **What.** `ro.lmk.thrashing_limit=50` (default 100) and `ro.lmk.swap_free_low_percentage=15` (default 10).
-  Together with banana.mk's existing `ro.lmk.kill_heaviest_task=true`. lmkd reads them in `update_props()`
+  Together with hypnos.mk's existing `ro.lmk.kill_heaviest_task=true`. lmkd reads them in `update_props()`
   (system/memory/lmkd `lmkd.cpp`, android-17.0.0_r1), and `lmkd.reinit` at boot completion (`init.qcom.rc`)
   re-reads them.
 - **Why this protects the game and Cocoon.** lmkd kills from the highest oom adj down. The thrashing and low-swap
@@ -79,7 +79,7 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   and from a nearly full zram. Cached apps are killed sooner, so they cold-start more often.
 - **Measure.** `adb logcat -b events -s lmkd:*` / `killinfo` (kill reasons and counts). Frame pacing (jank % and
   99th-percentile frame time) over a 10-minute play session in a heavy game with 5+ apps in the background. Compare
-  with `BANANA_PERF_LMKD_STOCK=true`.
+  with `HYPNOS_PERF_LMKD_STOCK=true`.
 - **Risk.** Low to medium: more cold starts of background apps. Neither value can kill the foreground app sooner.
 
 ### 3. At most 32 cached processes (overlay `config_customizedMaxCachedProcesses`)
@@ -104,7 +104,7 @@ means the change is opt-in or can be reverted at build time (set it in the envir
 - **Risk.** Low. Pinned bytes are capped at 10 % of RAM (`config_pinnerMaxPinnedMemoryPercentage`). A wrong path is
   skipped. **Must match agent 4's module path**; fix the three ThorMenu lines if they differ.
 
-### 5. Cocoon and ThorMenu compiled with `speed` (`BANANA_PERF_SPEED_APPS`, default `Cocoon ThorMenu`)
+### 5. Cocoon and ThorMenu compiled with `speed` (`HYPNOS_PERF_SPEED_APPS`, default `Cocoon ThorMenu`)
 
 - **What.** `PRODUCT_DEXPREOPT_SPEED_APPS` (build/make `core/product.mk`, `dex_preopt_config.mk`). SystemUI is
   already on LineageOS's list.
@@ -118,7 +118,7 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   `libartservice/.../Dexopter.java`). An update of Cocoon from outside the image is compiled speed-profile, which is
   fine. **Module names must match agents 3 and 4.**
 
-### 6. No blur (`BANANA_PERF_KEEP_BLUR=true` keeps it)
+### 6. No blur (`HYPNOS_PERF_KEEP_BLUR=true` keeps it)
 
 - **What.** `persist.sysui.disableBlur=true` (read in SystemUI `BlurUtils.kt`) and `config_enableAppLaunchBlur=false`
   (overlay).
@@ -139,19 +139,19 @@ means the change is opt-in or can be reverted at build time (set it in the envir
 - **Measure.** Run a Wine-based launcher for 30 minutes and check `logcat | grep -i phantom` (no "Kill" lines).
 - **Risk.** Low. A misbehaving app can keep more child processes; lmkd still accounts for their memory.
 
-### 8. MGLRU (`BANANA_PERF_MGLRU=true`, default off)
+### 8. MGLRU (`HYPNOS_PERF_MGLRU=true`, default off)
 
-- **What.** `persist.banana.perf.mglru=1` makes init write `y` to `/sys/kernel/mm/lru_gen/enabled`. The kernel
+- **What.** `persist.hypnos.perf.mglru=1` makes init write `y` to `/sys/kernel/mm/lru_gen/enabled`. The kernel
   feature is built in but off. init may write that node (`sysfs_lru_gen_enabled`, `private/init.te`).
 - **Expected effect.** Less kswapd CPU under memory pressure and better working-set protection. Possibly fewer
   hitches when a game streams assets.
 - **Measure.** kswapd CPU time (`/proc/<kswapd pid>/stat`) and `pgscan`/`pgsteal` in `/proc/vmstat` during the
   heavy-game session; frame pacing. On a userdebug build, A/B with
-  `adb root; adb shell setprop persist.banana.perf.mglru 1` (or `0`), then reboot.
+  `adb root; adb shell setprop persist.hypnos.perf.mglru 1` (or `0`), then reboot.
 - **Risk.** Medium-unknown. It changes the kernel's reclaim on a vendor kernel not tested with it. That is why it is
   off.
 
-### 9. USAP pool (`BANANA_PERF_USAP=true`, default off)
+### 9. USAP pool (`HYPNOS_PERF_USAP=true`, default off)
 
 - **What.** `dalvik.vm.usap_pool_enabled=true` (frameworks_base `ZygoteConfig.java`): Zygote keeps pre-forked
   processes.
@@ -181,7 +181,7 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   and killed only after every cached and previous app. It is also pinned (HOME pin) and speed-compiled.
 - **Ambient display / doze.** AOD is off by default on the device (`config_dozeAlwaysOnEnabled=false`, hardware/ayn).
   Removing the doze component would remove a stock capability. Unchanged.
-- **Animation scales.** Already at 50 % in `android/product/overlay/BananaSettingsProvider` (window, transition).
+- **Animation scales.** Already at 50 % in `android/product/overlay/HypnosSettingsProvider` (window, transition).
   There is no SettingsProvider default for the animator scale to overlay.
 - **Lock screen and wallpaper.** Already handled by `android/product/overlay` (lock screen off; wallpaper service off
   in the aggressive set).
@@ -189,10 +189,10 @@ means the change is opt-in or can be reverted at build time (set it in the envir
   `perfconfigstore.xml` (qcs8550-common) already turns off the perf HAL's memory daemons (`vendor.debug.enable.lm`,
   `memperfd`).
 
-## Performance profiles: SM8550 backend for banana-hwd
+## Performance profiles: SM8550 backend for hypnos-hwd
 
-The Thor menu (agent 4) maps the stock modes onto banana-hwd's `PERF SET` names: **powersave**, **balanced**
-(Standard), **performance** (Medium/High), **superdrastic** (+ `GPUBOOST`; the "Max" profile). banana-hwd (agent 5)
+The Thor menu (agent 4) maps the stock modes onto hypnos-hwd's `PERF SET` names: **powersave**, **balanced**
+(Standard), **performance** (Medium/High), **superdrastic** (+ `GPUBOOST`; the "Max" profile). hypnos-hwd (agent 5)
 writes the nodes. This section is the specification of what each should write on the Thor's vendor kernel.
 All node names come from the vendor post-boot script quoted above; frequency tables are not known here, so every
 value is "the nearest available step at or under/over", as `hw.c`'s `cluster()` already computes.
@@ -204,7 +204,7 @@ Two problems in the current `android/system/hwd/hw.c` (agent 5's file, not chang
    boost, colocation and perf-HAL boosts are tuned for `walt` (`init.kernel.post_boot-kalama_default_3_4_1.sh` sets it
    on all three policies). **Fix:** on a kernel that offers `walt`, every profile except superdrastic uses `walt`.
 2. **Floors are reset to `cpuinfo_min_freq`.** `cluster()` writes `scaling_min_freq = cpuinfo_min` and then the
-   profile minimum. That drops the vendor floors (556800 / 537600 / 748800 kHz) on every profile. Also, banana-hwd
+   profile minimum. That drops the vendor floors (556800 / 537600 / 748800 kHz) on every profile. Also, hypnos-hwd
    starts in `class main`, before the vendor script runs at boot completion, so the "boot" governor and floors it
    records are the kernel's (schedutil), not the vendor's. **Fix:** record defaults after `vendor.post_boot.parsed=1`,
    or use the vendor values above as balanced's floors.
@@ -216,7 +216,7 @@ Two problems in the current `android/system/hwd/hw.c` (agent 5's file, not chang
 | performance | `walt`, full range. Floors at the vendor's `hispeed_freq` (1267200-1344000 / 1536000-1555200 / 1593600-1728000 depending on SoC revision, from the same script). | `msm-adreno-tz`, `min_freq` ~ 50 % of top | 10 | sustained 3D: GameCube/PS2/Switch |
 | superdrastic | governor `performance` on policy3 and policy7, `walt` with hispeed floors on policy0 | governor `performance` (+ `GPUBOOST`: `max_freq` 1 GHz where offered) | 20 | max clocks while the fan keeps up; thermal-engine still throttles |
 
-SELinux types of every node the table writes, on lineage-24.0 (banana_hwd is a coredomain on system_ext and may only
+SELinux types of every node the table writes, on lineage-24.0 (hypnos_hwd is a coredomain on system_ext and may only
 touch these labelled types: no unlabelled `sysfs`, no DAC_OVERRIDE):
 
 | Node | Type | Source |
@@ -225,14 +225,14 @@ touch these labelled types: no unlabelled `sysfs`, no DAC_OVERRIDE):
 | `/sys/class/kgsl/kgsl-3d0/devfreq/{governor,min_freq,max_freq,available_*}` (real path `/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/`) | `vendor_sysfs_kgsl` | LineageOS android_device_qcom_sepolicy_vndr, branch lineage-24.0-caf-sm8550, `generic/vendor/kalama/file_contexts` |
 | `/sys/class/kgsl/kgsl-3d0/*` (kgsl's own nodes, e.g. `max_gpuclk`, `min_pwrlevel`) | `vendor_sysfs_kgsl`, except `gpuclk` = `vendor_sysfs_kgsl_gpuclk`, `gpubusy` = `vendor_sysfs_kgsl_gpubusy`, `gpu_model` = `vendor_sysfs_kgsl_gpu_model` | same file |
 | `/sys/class/kgsl` itself (the symlink directory) | `vendor_sysfs_kgsl` | same repo, `generic/vendor/common/genfs_contexts` |
-| `/dev/cpuctl/top-app/cpu.uclamp.min` | `cgroup` (the v1 cpu controller AOSP mounts at /dev/cpuctl) | system/sepolicy (cgroup fs); needs `allow banana_hwd cgroup:file w_file_perms` + `cgroup:dir search`; leave the column at 0 if agent 10's validator rejects it |
+| `/dev/cpuctl/top-app/cpu.uclamp.min` | `cgroup` (the v1 cpu controller AOSP mounts at /dev/cpuctl) | system/sepolicy (cgroup fs); needs `allow hypnos_hwd cgroup:file w_file_perms` + `cgroup:dir search`; leave the column at 0 if agent 10's validator rejects it |
 
-**SELinux types needed** by banana_hwd for this spec, beyond what agent 10's policy already grants
-(`sysfs_devices_system_cpu`, `vendor_sysfs_kgsl` via `banana_hwd_sysfs_r/rw`):
+**SELinux types needed** by hypnos_hwd for this spec, beyond what agent 10's policy already grants
+(`sysfs_devices_system_cpu`, `vendor_sysfs_kgsl` via `hypnos_hwd_sysfs_r/rw`):
 
 - `cgroup`: `file w_file_perms` and `dir search`, for `/dev/cpuctl/top-app/cpu.uclamp.min` (performance and
   superdrastic only). If it is not granted, write 0 and skip it.
-- `vendor_sysfs_kgsl_gpuclk`: `file r_file_perms`, only if banana-hwd reports the current GPU clock from
+- `vendor_sysfs_kgsl_gpuclk`: `file r_file_perms`, only if hypnos-hwd reports the current GPU clock from
   `kgsl-3d0/gpuclk`. The profiles themselves write only devfreq nodes, which are `vendor_sysfs_kgsl`.
 - Nothing else. `max_gpuclk`, `min_pwrlevel` and `max_pwrlevel` are `vendor_sysfs_kgsl` but are not needed:
   devfreq `min_freq`/`max_freq` cover them.
@@ -240,7 +240,7 @@ touch these labelled types: no unlabelled `sysfs`, no DAC_OVERRIDE):
 The kgsl labels come from file_contexts, not genfs, so ueventd applies them when the device appears. Read the
 node's real label on a Thor with `ls -Z` before trusting this table.
 
-The nodes `init.banana.perf.rc` writes are allowed for init: `sysfs_zram` (rw) and `sysfs_lru_gen_enabled` (w), in
+The nodes `init.hypnos.perf.rc` writes are allowed for init: `sysfs_zram` (rw) and `sysfs_lru_gen_enabled` (w), in
 system/sepolicy android-17.0.0_r1 `private/init.te`; labels from `private/genfs_contexts` (`/devices/virtual/block/zram0`,
 `/kernel/mm/lru_gen/enabled`). `/sys/block/zram0` is a symlink into the former.
 
@@ -248,7 +248,7 @@ Notes for the implementation:
 
 - The perf HAL's boosts go through freq-QoS (msm_performance) and so stack with these floors and caps. A boost can
   lift a cap for its duration, as PROTOCOL.md already says.
-- `cpu.uclamp.min` takes a percentage (`"10"` or `"10.00"`). banana_hwd's SELinux domain needs write access to the
+- `cpu.uclamp.min` takes a percentage (`"10"` or `"10.00"`). hypnos_hwd's SELinux domain needs write access to the
   cpuctl cgroup files (`cgroup` type) for that column. Without the rule, keep the column at 0; the floors do most of
   the work.
 - Values marked "~" are not measured. Agent 7's harness should log `PERF` output, temperatures and frame times per
@@ -262,10 +262,10 @@ wakelocks of every non-exempt app, without hand-made cgroup freezes. Cached apps
 framework's freezer. Proposed interface, for agents 4 and 5. **Off by default; risky: messengers and downloads stop
 until wake.**
 
-- Setting `deep_sleep=0|1` in banana-hwd's settings file, a toggle in the Thor menu or a Quick Settings tile.
-- On screen off (banana-hwd's SUSPEND path) with `deep_sleep=1`: `cmd deviceidle force-idle deep`. On wake:
+- Setting `deep_sleep=0|1` in hypnos-hwd's settings file, a toggle in the Thor menu or a Quick Settings tile.
+- On screen off (hypnos-hwd's SUSPEND path) with `deep_sleep=1`: `cmd deviceidle force-idle deep`. On wake:
   `cmd deviceidle unforce`.
-- This needs binder access from banana-hwd to system_server's `deviceidle` service, or the menu app (privileged,
+- This needs binder access from hypnos-hwd to system_server's `deviceidle` service, or the menu app (privileged,
   `DEVICE_POWER`) doing it. Neither is built.
 
 ## How to measure (for agent 7)
@@ -283,12 +283,12 @@ Run every comparison on the same Thor, same apps, same settings, release-keys bu
 | compile state | `adb shell pm art dump <package>` |
 | launch time | `adb shell am start -W -n <component>` (TotalTime), 10 runs, cold (`am force-stop`) and warm |
 | frame pacing | `adb shell dumpsys gfxinfo <package> framestats`; perfetto with `gfx`, `view`, `sched`, `freq` |
-| profiles | `banana-hwc PERF`, `/sys/devices/system/cpu/cpufreq/policy*/scaling_{governor,min_freq,max_freq}` |
+| profiles | `hypnos-hwc PERF`, `/sys/devices/system/cpu/cpufreq/policy*/scaling_{governor,min_freq,max_freq}` |
 
 ## Unverified
 
 - Nothing was built: `perf.mk` was parsed by GNU make with every switch combination; the overlay XML was checked
-  for well-formedness only (no aapt2 here). `init.banana.perf.rc` was not run through `host_init_verifier`.
+  for well-formedness only (no aapt2 here). `init.hypnos.perf.rc` was not run through `host_init_verifier`.
 - That the vendor zram setup actually runs on a Thor (it depends on the proprietary script being shipped and on
   `/sys/block/zram0` existing). Check `cat /proc/swaps` on a device; if it is empty, the fallback is a zram line in
   a product-side fstab, which this tree doesn't do.

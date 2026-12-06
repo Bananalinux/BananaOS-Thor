@@ -90,7 +90,7 @@ aapt2_check() {
         grep -q '<overlay' "$m" && dirs+=("$(dirname "$m")")
     done < <(list_files android | grep 'AndroidManifest.xml$' | sed "s|^|$repo/|")
     [ ${#dirs[@]} -gt 0 ] || { echo "no overlays"; return 0; }
-    BANANA_SDK_DIR=${BANANA_SDK_DIR:-$cache/sdk} bash "$tool" "${dirs[@]}"
+    HYPNOS_SDK_DIR=${HYPNOS_SDK_DIR:-$cache/sdk} bash "$tool" "${dirs[@]}"
 }
 run_check aapt2 aapt2_check
 

@@ -1,9 +1,9 @@
 //
-// Cocoon (rip.moth.cocoonshell), the owner-supplied launcher option (BANANA_LAUNCHER=cocoon), and what it needs. README.md explains the
+// Cocoon (rip.moth.cocoonshell), the owner-supplied launcher option (HYPNOS_LAUNCHER=cocoon), and what it needs. README.md explains the
 // design; android/product/gaming/cocoon.mk adds these modules to the product.
 //
 // The APK is not in git (it is not redistributable): fetch.sh puts it at prebuilt/Cocoon.apk. cocoon.mk sets the
-// soong config variable banana_cocoon.have_apk only when that file exists, and the module is disabled otherwise,
+// soong config variable hypnos_cocoon.have_apk only when that file exists, and the module is disabled otherwise,
 // so the tree still parses without it (Soong reports a missing prebuilt source only for enabled modules:
 // build/soong android/prebuilt.go SingleSourcePathFromSupplier, called from GenerateAndroidBuildActions).
 //
@@ -16,14 +16,14 @@
 //  - skip_preprocessed_apk_checks: a privileged prebuilt must normally carry uncompressed dex
 //    (--uncompress-priv-app-dex in that script); Cocoon's classes*.dex are deflated, and uncompressing them would
 //    change the signed APK. Its native libraries are stored and page-aligned (16 KiB) as required (checked).
-//  - no overrides: the stock launchers and their overlays are removed in both launcher modes by BananaStrip
-//    (android/product/strip/Android.mk), and BananaLauncher is installed only with BANANA_LAUNCHER=banana
+//  - no overrides: the stock launchers and their overlays are removed in both launcher modes by HypnosStrip
+//    (android/product/strip/Android.mk), and HypnosLauncher is installed only with HYPNOS_LAUNCHER=hypnos
 //    (android/product/gaming/launcher.mk), so Cocoon is the only HOME in Cocoon mode. Two HOMEs would leave
 //    HomeRoleBehavior.getFallbackHolderAsUser with no single highest-priority HOME, i.e. a chooser.
 android_app_import {
     name: "Cocoon",
     apk: "prebuilt/Cocoon.apk",
-    enabled: select(soong_config_variable("banana_cocoon", "have_apk"), {
+    enabled: select(soong_config_variable("hypnos_cocoon", "have_apk"), {
         true: true,
         default: false,
     }),
@@ -59,7 +59,7 @@ prebuilt_etc {
     product_specific: true,
 }
 
-// Gives Cocoon its special app accesses once per install (setup/src/org/bananaos/cocoonsetup/Grants.java).
+// Gives Cocoon its special app accesses once per install (setup/src/org/hypnos/cocoonsetup/Grants.java).
 // Platform key for MANAGE_APP_OPS_MODES; platform_apis for AppOpsManager.setMode/setUidMode (@SystemApi) and
 // SystemProperties (hidden).
 android_app {

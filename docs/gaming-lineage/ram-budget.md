@@ -1,4 +1,4 @@
-# Idle RAM model: stock Thor firmware vs BananaOS gaming LineageOS
+# Idle RAM model: stock Thor firmware vs HypnOS gaming LineageOS
 
 This model predicts which processes stay resident at idle and how much memory each typically takes, for:
 
@@ -40,7 +40,7 @@ started at boot and kept above cached, **H** the HOME app. The columns are estim
 | surfaceflinger | P | 40-80 | 40-80 | two panels, 120 Hz top (odin2thor overlay, vendor.prop) |
 | com.android.systemui | P | 130-220 | 120-200 | both panels have system decorations (odin2thor display_settings.xml); ours without blur (perf.md) |
 | zygote64 (+ webview_zygote when used) | P | 30-60 | 30-60 | core_64_bit_only on both (lineage_odin2thor.mk; stock is a 64-bit-only SM8550 build) |
-| com.android.phone (TeleService) | P | 30-60 | 25-50 | persistent in AOSP; removed only with BANANA_STRIP_AGGRESSIVE (strip.md) |
+| com.android.phone (TeleService) | P | 30-60 | 25-50 | persistent in AOSP; removed only with HYPNOS_STRIP_AGGRESSIVE (strip.md) |
 | com.android.bluetooth | P when BT on | 25-50 | 25-50 | `def_bluetooth_on` true (frameworks_base SettingsProvider defaults) |
 | NetworkStack, MediaProvider, ExtServices, PermissionController (bound) | B | 60-120 | 60-120 | Mainline modules, the same on both |
 | IME (keyboard) | B | Gboard 60-120 | LatinIME 30-60 | stock ships GMS apps; MindTheGapps does not add Gboard |
@@ -65,8 +65,8 @@ started at boot and kept above cached, **H** the HOME app. The columns are estim
 | Cocoon (HOME, both panels) | H | 80-200 | agent 3; unknown until measured. Pinned and speed-compiled (perf.md) |
 | ThorMenu (if it keeps a service for the hot button) | B | 20-50 | agent 4 |
 | LineageParts, LineageSettingsProvider, `org.lineageos.platform` services, AynParts (hardware/ayn) | B | 20-50 | LineageOS platform; AynParts is in qcs8550-common `common.mk` |
-| banana-hwd | P | 1-3 | native C daemon (android/system/hwd) |
-| Full edition only: GMS core, GSF, Play Store (no Google app: BananaStripGapps) | P/B | 250-450 | MindTheGapps arm64-vendor.mk (strip.md) |
+| hypnos-hwd | P | 1-3 | native C daemon (android/system/hwd) |
+| Full edition only: GMS core, GSF, Play Store (no Google app: HypnosStripGapps) | P/B | 250-450 | MindTheGapps arm64-vendor.mk (strip.md) |
 
 ## Totals (midpoints, MB)
 

@@ -1,6 +1,6 @@
 /*
  * The device side of parity.h: input nodes found by name, the remap layer's grab of the built-in pad and its two
- * uinput devices ("Banana Pad", "Banana Pad Mouse"), and the transform (padmap.c) between them.
+ * uinput devices ("Hypnos Pad", "Hypnos Pad Mouse"), and the transform (padmap.c) between them.
  *
  * The virtual pad keeps the built-in pad's bus, vendor, product and version (045e:028e v1234 on AYN's moorechip
  * driver), so Android picks the same key layout for it (hardware/ayn keylayout Vendor_045e_Product_028e_Version_1234.kl)
@@ -131,7 +131,7 @@ static int make_mouse(struct hwd *h)
     us.id.bustype = BUS_VIRTUAL;
     us.id.vendor = 0x1209;   /* pid.codes' test vendor: no layout file matches it */
     us.id.product = 0x0001;
-    snprintf(us.name, sizeof us.name, "Banana Pad Mouse");
+    snprintf(us.name, sizeof us.name, "Hypnos Pad Mouse");
     if (ioctl(fd, UI_DEV_SETUP, &us) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
         close(fd);
         return -1;
@@ -217,7 +217,7 @@ int pad_remap_start(struct parity *p, struct hwd *h)
     memset(&us, 0, sizeof us);
     us.id = id;      /* the same ids: the same .kl and the same controller to a game */
     us.ff_effects_max = (unsigned)(neffects > PADFF_MAX ? PADFF_MAX : neffects);
-    snprintf(us.name, sizeof us.name, "Banana Pad");
+    snprintf(us.name, sizeof us.name, "Hypnos Pad");
     if (ioctl(ui, UI_DEV_SETUP, &us) < 0 || ioctl(ui, UI_DEV_CREATE) < 0) {
         close(ui);
         close(fd);

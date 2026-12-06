@@ -1,5 +1,5 @@
 #!/bin/sh
-# BananaOS: list the names in strip/Android.mk's LOCAL_OVERRIDES_PACKAGES that no makefile in a synced LineageOS
+# HypnOS: list the names in strip/Android.mk's LOCAL_OVERRIDES_PACKAGES that no makefile in a synced LineageOS
 # tree defines. An override of an undefined name is silently ignored by the build (build/make/core/main.mk filters
 # by name), so a module renamed upstream would quietly come back into the image. Run after every sync:
 #

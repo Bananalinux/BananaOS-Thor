@@ -4,7 +4,7 @@
   bp        Android.bp: Blueprint's parser (bpcheck), bpfmt formatting, module types Soong registers, duplicate
             module names, files a module names exist, defaults/required/overrides resolve
   mk        Android.mk and product makefiles: conditionals and define blocks balance, continuations, every
-            include/inherit-product of vendor/banana exists, PRODUCT_PACKAGES resolve, Android.mk module blocks
+            include/inherit-product of vendor/hypnos exists, PRODUCT_PACKAGES resolve, Android.mk module blocks
   props     system properties: syntax; one property set twice with different values in the same partition (the
             build's post_process_props.py fails on that, build/make/tools/post_process_props.py) between our
             makefiles and what the product inherits from LineageOS, AOSP and the device trees, or between two of
@@ -72,7 +72,7 @@ def find_ignored(path):
 
 def soong_visible(basename):
     """Every file with this name in the WHOLE repository that the build would read. The repository is synced to
-    vendor/banana, so Soong parses each Android.bp in it (also outside android/), and one that does not parse
+    vendor/hypnos, so Soong parses each Android.bp in it (also outside android/), and one that does not parse
     stops the build."""
     root = repo_root()
     try:
@@ -132,7 +132,7 @@ def upstream_names():
     return _up_names
 
 
-OURS = re.compile(r"^(banana|Banana|thor|Thor|cocoon|Cocoon|gaming|Gaming)")
+OURS = re.compile(r"^(hypnos|Hypnos|thor|Thor|cocoon|Cocoon|gaming|Gaming)")
 
 
 # ------------------------------------------------------------------------------------------------------------- bp
@@ -164,7 +164,7 @@ def check_bp():
     fx = os.path.join(repo_root(), "tools", "gaming-lineage", "validate", "tests", "fixtures")
     if os.path.isdir(fx) and not os.path.exists(os.path.join(fx, ".find-ignore")):
         error(C, rel(fx), 0, "no .find-ignore: Soong would parse the broken fixture Android.bp files and stop the "
-              "real build (the repository is synced to vendor/banana)")
+              "real build (the repository is synced to vendor/hypnos)")
     types = soong_module_types()
     if len(types) < 100:
         error(C, "-", 0, "could not read Soong's module types from the cache (%d found)" % len(types))
@@ -342,8 +342,8 @@ def resolve_mk_path(arg, from_file):
     """A makefile path as written in include/inherit-product -> (local path or None, is_ours)."""
     a = arg.strip()
     a = a.replace("$(LOCAL_PATH)", os.path.dirname(from_file)).replace("$(call my-dir)", os.path.dirname(from_file))
-    if a.startswith("vendor/banana/"):
-        return os.path.join(repo_root(), a[len("vendor/banana/"):]), True
+    if a.startswith("vendor/hypnos/"):
+        return os.path.join(repo_root(), a[len("vendor/hypnos/"):]), True
     if a.startswith(repo_root()):
         return a, True
     for prefix, (tree, sub) in PATH_MAP:
@@ -394,7 +394,7 @@ def check_mk():
             if a.var == "PRODUCT_COPY_FILES":
                 for w in a.words():
                     src = w.split(":")[0]
-                    if src.startswith("vendor/banana/") or src.startswith("$(LOCAL_PATH)"):
+                    if src.startswith("vendor/hypnos/") or src.startswith("$(LOCAL_PATH)"):
                         path, _ = resolve_mk_path(src, f)
                         if path and not os.path.exists(path):
                             error(C, r, a.line, "PRODUCT_COPY_FILES source %s does not exist" % src)
@@ -512,7 +512,7 @@ def check_props():
     C = "props"
     root = repo_root()
     ours_mk = files_named(lambda p: p.endswith(".mk"), top="android")
-    product = os.path.join(root, "android", "product", "lineage_banana_thor.mk")
+    product = os.path.join(root, "android", "product", "lineage_hypnos_thor.mk")
     graph = walk_product([product] + ours_mk)
     props, speed = [], []
     for f in graph:

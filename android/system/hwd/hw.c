@@ -1,5 +1,5 @@
 /*
- * banana-hwd's hardware layer: what BananaOS's Linux tools did with sysfs (usr/libexec/banana/handheld, sysstat,
+ * hypnos-hwd's hardware layer: what BananaOS's Linux tools did with sysfs (usr/libexec/banana/handheld, sysstat,
  * usr/bin/banana-perf), in one process. Every write checks its file first; a node the kernel doesn't have is skipped,
  * so the same binary runs on the mainline kernel (ROCKNIX's device tree) and on a Qualcomm vendor kernel, where the
  * names differ (hwd.conf overrides each one; PROTOCOL.md lists them).
@@ -137,11 +137,11 @@ void hwd_config_defaults(struct hwd_config *c)
 {
     const char *e;
     memset(c, 0, sizeof *c);
-    copy(c->sys, sizeof c->sys, (e = getenv("BANANA_SYS")) && *e ? e : "/sys");
-    copy(c->proc, sizeof c->proc, (e = getenv("BANANA_PROC")) && *e ? e : "/proc");
-    copy(c->dev, sizeof c->dev, (e = getenv("BANANA_DEV")) && *e ? e : "/dev");
+    copy(c->sys, sizeof c->sys, (e = getenv("HYPNOS_SYS")) && *e ? e : "/sys");
+    copy(c->proc, sizeof c->proc, (e = getenv("HYPNOS_PROC")) && *e ? e : "/proc");
+    copy(c->dev, sizeof c->dev, (e = getenv("HYPNOS_DEV")) && *e ? e : "/dev");
     copy(c->state_file, sizeof c->state_file,
-         (e = getenv("BANANA_HWD_STATE")) && *e ? e : "/data/misc/banana/hwd.state");
+         (e = getenv("HYPNOS_HWD_STATE")) && *e ? e : "/data/misc/hypnos/hwd.state");
     copy(c->led_order, sizeof c->led_order, "auto");
     copy(c->fan_backend, sizeof c->fan_backend, "auto");
     /* the AYN button under the bottom screen: KEY_F24 on gpio-keys (thor-aynkey measured it on LineageOS) */
@@ -459,7 +459,7 @@ void hwd_state_defaults(struct hwd_state *s)
     copy(s->fan_mode, sizeof s->fan_mode, "quiet");      /* handheld boot: ${f:-quiet} */
     s->fan_manual_pct = 50;
     copy(s->leds_mode, sizeof s->leds_mode, "system");   /* ${l:-system} */
-    s->leds_rgb = 0xffbe00;                              /* the banana's yellow */
+    s->leds_rgb = 0x8a58ea;                              /* HypnOS violet (branding/hypnos) */
     s->leds_level = 140;                                 /* medium */
     s->leds_screen_level = 255;                          /* until the launcher says otherwise */
     copy(s->leds_effect, sizeof s->leds_effect, "none");
@@ -860,7 +860,7 @@ void hwd_fan_trips(struct hwd *h, char *out, size_t n)
 /* ---- lights ----------------------------------------------------------------------------------------------- */
 
 static const struct { const char *name; unsigned rgb; } colours[] = {
-    {"yellow", 0xffbe00}, {"red", 0xff0000}, {"green", 0x00ff00}, {"blue", 0x0000ff}, {"purple", 0xa000ff},
+    {"violet", 0x8a58ea}, {"yellow", 0xffbe00}, {"red", 0xff0000}, {"green", 0x00ff00}, {"blue", 0x0000ff}, {"purple", 0xa000ff},
     {"pink", 0xff3c96}, {"cyan", 0x00dcff}, {"white", 0xffffff}, {"amber", 0xff8c00}, {NULL, 0},
 };
 
@@ -901,7 +901,7 @@ const char *hwd_system_colour(const char *s)
         for (int i = 0; t[k].ids[i]; i++)
             if (!strcmp(s, t[k].ids[i]))
                 return t[k].c;
-    return "yellow";
+    return "violet";
 }
 
 /* rings <brightness> <rgb>: every light, its channels in its own order */
@@ -969,7 +969,7 @@ static unsigned current_colour(struct hwd *h)
 
 /* the lights' level, scaled by the screen's brightness while following it (not under 8: lit stays visible). The
  * brightness comes from the launcher (LEDS FOLLOW <0-255>), which has it from the framework: the panels'
- * backlight nodes are the framework's, and banana-hwd's SELinux domain doesn't read them. */
+ * backlight nodes are the framework's, and hypnos-hwd's SELinux domain doesn't read them. */
 static int effective_level(struct hwd *h)
 {
     int l = h->st.leds_level;
@@ -1108,7 +1108,7 @@ void hwd_leds_get(struct hwd *h, char *out, size_t n)
              h->nrings, h->st.leds_follow);
 }
 
-/* The profiles (docs/gaming-lineage/perf.md, "Performance profiles: SM8550 backend for banana-hwd"). On AYN's
+/* The profiles (docs/gaming-lineage/perf.md, "Performance profiles: SM8550 backend for hypnos-hwd"). On AYN's
  * kernel every cluster stays on the vendor's walt governor, which its input boost, colocation and the perf HAL's
  * boosts are tuned for (Qualcomm's init.kernel.post_boot-kalama_default_3_4_1.sh sets walt on all three); only the
  * limits and floors move, and no profile goes under the vendor's floors (hwd.conf cpu_floor_khz, the same script's

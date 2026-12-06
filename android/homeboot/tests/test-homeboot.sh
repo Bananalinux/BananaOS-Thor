@@ -1,5 +1,5 @@
 #!/bin/sh
-# BananaOS home/boot: host checks that need no Android tree. Run from anywhere:
+# HypnOS home/boot: host checks that need no Android tree. Run from anywhere:
 #   android/homeboot/tests/test-homeboot.sh
 # 1. boot-markers.sh on a fixture capture (synthetic logs in the formats frameworks/base writes; not from a Thor).
 # 2. the committed boot animation: desc.txt grammar, frame files, and a stored (uncompressed) zip like the build's.

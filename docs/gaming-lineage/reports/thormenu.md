@@ -13,7 +13,7 @@ Thor.
   - `overlay/lineage`: an RRO on `lineageos.platform` that adds this handler in front of LineageParts' gesture
     handler. It appends rather than replaces, so the existing handler keeps working.
   - `ThorKey.java`: decides tap (open or close the menu) vs hold (2 s: bottom screen off, or both screens on again).
-    banana-hwd's `EVENT home` is the fallback key source, with no double presses.
+    hypnos-hwd's `EVENT home` is the fallback key source, with no double presses.
   - Two hosts for the menu, depending on where the game is:
     - Game on the other screen (the usual case): `MenuActivity` on the bottom display. Multi-resume keeps the game
       running, and `moveTaskToFront` gives it the pad back.
@@ -25,7 +25,7 @@ Thor.
     - **Settings**: performance, fan, handle style, L2/R2, auto-lock, direct power supply, vibration, ambient LED and
       its level, force landscape, frame rate, Wi-Fi, Bluetooth, USB, Clean memory.
   - Bar: Return to game, Home, Screenshot, Close game (asks for a second press to confirm).
-  - Backends: banana-hwd for PERF/GPUBOOST/FAN/LED/PAD/TOUCH/BYPASS/stats/PROFILE; framework APIs for everything else.
+  - Backends: hypnos-hwd for PERF/GPUBOOST/FAN/LED/PAD/TOUCH/BYPASS/stats/PROFILE; framework APIs for everything else.
     ThorMenu writes no sysfs node.
   - `Foreground.java`: a TaskStackListener that sends `PROFILE FOREGROUND` to hwd. No polling.
   - `Profiles.java`: applies per-game fps and DND, and restores the user's own values afterwards.
@@ -34,7 +34,7 @@ Thor.
 - Follow-up work (second round):
   - **Look**: restyled to the launcher's Material 3 (Android 17) style. All tokens (dark color roles from
     `android.R.color.system_*_dark`, shapes, focus, type, springs) are in
-    **`android/thormenu/src/org/bananaos/thormenu/Theme17.java`**, with the same values as agent 6's `Tokens.java`;
+    **`android/thormenu/src/org/hypnos/thormenu/Theme17.java`**, with the same values as agent 6's `Tokens.java`;
     `Palette.java` reads the colors on open and on a configuration change.
   - **Where it opens**: always a lit display (`Options.menuDisplay`): the top panel when the bottom one is off, the
     TV when docked. The panels are identified by physical address, because in "Only bottom screen" the bottom panel
@@ -92,7 +92,7 @@ Thor.
 - The hold time and the stock details that only reviews give (marked S7 in the doc).
 - The DOCKED device state: it only appears once agent 5's state exists. ThorMenu looks it up by name.
 - Frame pacing under load on the device: no allocation per frame is checked on the host, but frame times aren't
-  measured. Measure with `dumpsys gfxinfo org.bananaos.thormenu` and the game's frame times while the menu is open,
+  measured. Measure with `dumpsys gfxinfo org.hypnos.thormenu` and the game's frame times while the menu is open,
   plus the time from the key press to the first frame (the bottom-screen activity path pays an activity start).
 - The system palette's real colors on the menu.
 - Dock end to end (agent 5's state, a TV, the launcher's SECONDARY_HOME); that `startActivityFromRecents` with a
@@ -103,7 +103,7 @@ Thor.
 
 ## Open risks
 
-- **The APP_SWITCH key is now always ThorMenu's while the screen is on.** If BananaLauncher expects to receive it
+- **The APP_SWITCH key is now always ThorMenu's while the screen is on.** If HypnosLauncher expects to receive it
   during play, it won't. Per the lead, its own switcher stays reachable from inside it.
 - **Hidden APIs are used through reflection**: `TaskInfo.displayId`, input↔display association,
   `freezeDisplayRotation`, USB functions, `PowerManager.wakeUp`, LineageSettings via `call`. A LineageOS update that
@@ -121,7 +121,7 @@ Thor.
 
 ## Needs the owner's PC or Thor
 
-- Building the ROM with `thormenu.mk` included, with BananaLauncher not in the same image (the lead handles that).
+- Building the ROM with `thormenu.mk` included, with HypnosLauncher not in the same image (the lead handles that).
 - On the Thor:
   - `logcat | grep -i -E "thormenu|device key handler"`
   - Press, hold and APP_SWITCH while a game runs on the top screen.

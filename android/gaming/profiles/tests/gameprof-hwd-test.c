@@ -1,5 +1,5 @@
 /*
- * The glue (gameprof_hwd.c) against stand-ins for banana-hwd's hardware functions (hw.h, as android/system/hwd has
+ * The glue (gameprof_hwd.c) against stand-ins for hypnos-hwd's hardware functions (hw.h, as android/system/hwd has
  * them): a profile reaches hwd_perf/hwd_gpu_boost/hwd_fan_mode/hwd_leds_system, events reach the broadcast, and the
  * state kept across boots is the owner's, never the game's.
  */
@@ -55,8 +55,8 @@ int main(void)
     fputs("[@settings]\nrestore_delay_ms = 1000\n[org.vita3k.emulator]\nperf = performance\ngpuboost = on\n"
           "fan = aggressive\nsystem = psvita\n", f);
     fclose(f);
-    setenv("BANANA_GAMEPROF_SYS", sys, 1);
-    setenv("BANANA_GAMEPROF_USER", user, 1);
+    setenv("HYPNOS_GAMEPROF_SYS", sys, 1);
+    setenv("HYPNOS_GAMEPROF_USER", user, 1);
 
     strcpy(H.st.perf, "balanced");
     strcpy(H.st.fan_mode, "quiet");

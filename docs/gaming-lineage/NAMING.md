@@ -15,29 +15,31 @@ This gaming ROM for the AYN Thor is called **HypnOS**.
     wallpaper; the default wallpaper makes it violet from the first boot, and it follows the user's wallpaper after.
   - Where there is no system palette (the host previews), both use the same fixed violet scheme
     (`branding/hypnos/make-palette.py`).
-  - The edition built with `BANANA_STRIP_AGGRESSIVE=true` has no wallpaper service, so its system palette is
+  - The edition built with `HYPNOS_STRIP_AGGRESSIVE=true` has no wallpaper service, so its system palette is
     SystemUI's built-in default, not violet. **Open.**
 - **Still to rename for users:** the launcher's label is "Home", and the helpers are labelled "Game setup" and "First
   run". Settings' About screen shows the device as AYN Thor and the LineageOS version, as LineageOS does. Whether any
   of these should say HypnOS is the owner's call.
-- **"Banana" is only an internal working codename**, kept for:
-  - package names (`org.bananaos.*`)
-  - module and class names (`BananaLauncher`, `banana-hwd`)
-  - build switches (`BANANA_*`)
-  - properties (`ro.banana.*`, `persist.banana.*`)
-  - SELinux types
-  - paths (`vendor/banana`, `/product/etc/banana`)
-  - the product name `lineage_banana_thor`
-
-  Renaming these is a separate pass (below); nothing a user sees depends on it.
+- **The internal names are HypnOS's too:**
+  - package names (`org.hypnos.*`)
+  - module and class names (`HypnosLauncher`, `hypnos-hwd`)
+  - build switches (`HYPNOS_*`)
+  - properties (`ro.hypnos.*`, `persist.hypnos.*`)
+  - SELinux types (`hypnos_*`)
+  - paths (`vendor/hypnos`, `/product/etc/hypnos`)
+  - the product name `lineage_hypnos_thor`
+- **Kept as "banana" on purpose**, because the Linux image and the Android build share them:
+  - the card's `banana/` folder (settings.conf, playstats.tsv, the card's launch.conf)
+  - the `banana:<page>` values in `launch.conf` and `systems.conf`
+  - the Linux runners, paths and cores that `systems.conf` names (`run-bananafront`, `/usr/libexec/banana`,
+    `/usr/share/banana`, BananaNES, BananaSNES, BananaGBA)
+  - the repository's own name
 
 ## Still to do with the name
 
 1. **User-visible strings**, if any should carry the name: the `android:label` values in the `AndroidManifest.xml`
    files under `android/`, and any text the launcher and Thor menu draw.
-2. **Optionally the codename**, in one pass:
-   - package names (this changes app identity, so do it before the first public release, never after)
-   - `BANANA_*` switches, properties and SELinux types
-   - the product name
+2. **The shared card formats**, if the Linux image is renamed too: rename both sides in one release, so a card
+   works with either.
 
    The validator (`tools/gaming-lineage/validate/run.sh`) and `check-product.sh` catch most leftovers.

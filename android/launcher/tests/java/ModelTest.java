@@ -1,4 +1,4 @@
-package org.bananaos.launcher;
+package org.hypnos.launcher;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -11,7 +11,7 @@ import java.nio.file.Files;
  * The launcher's model on a PC: the launch table (LaunchTable, the Java port of ui/src/android_launch.cpp, with the
  * checks the C++ reader's launch-test had), the library (Library: systems.conf merged with the card's, the scan,
  * covers, play stats), against fixtures and against the repository's real android/system/launch.conf and
- * buildroot/board/thor/systems.conf.  java ... org.bananaos.launcher.ModelTest <tests dir> <repo>
+ * buildroot/board/thor/systems.conf.  java ... org.hypnos.launcher.ModelTest <tests dir> <repo>
  */
 public final class ModelTest {
     private static int failed;

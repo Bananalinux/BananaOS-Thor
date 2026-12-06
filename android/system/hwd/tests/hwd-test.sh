@@ -1,5 +1,5 @@
 #!/bin/sh
-# banana-hwd against made-up /sys, /proc and /dev trees (no handheld, no Android): builds the daemon and its client
+# hypnos-hwd against made-up /sys, /proc and /dev trees (no handheld, no Android): builds the daemon and its client
 # with the host's compiler, then checks the protocol (PROTOCOL.md) on two kernels' worth of nodes:
 #   vendor    AYN's Qualcomm 5.15 kernel as LineageOS runs it: fan trips bound to a pwm-fan cooling device,
 #             left:stick:N lights (R G B), panel0/panel1-backlight, kgsl, walt
@@ -24,7 +24,7 @@ no() { FAIL=$((FAIL + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && echo "     got: $2
 # check <name> <expected substring> <command words...>
 check() {
     n=$1; want=$2; shift 2
-    got=$("$T/banana-hwc" -s "$SOCK" "$@" 2>&1)
+    got=$("$T/hypnos-hwc" -s "$SOCK" "$@" 2>&1)
     case $got in *"$want"*) ok "$n" ;; *) no "$n" "$got" ;; esac
 }
 # file <name> <path> <expected content>
@@ -36,11 +36,11 @@ put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
 
 F="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-format-truncation"
 GP=$HERE/../../gaming/profiles
-$CC $F -I"$GP" -I"$HERE" -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" "$HERE/parity.c" "$HERE/pad.c" \
+$CC $F -I"$GP" -I"$HERE" -o "$T/hypnos-hwd" "$HERE/hypnos-hwd.c" "$HERE/hw.c" "$HERE/parity.c" "$HERE/pad.c" \
     "$HERE/padff.c" "$HERE/padmap.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" -lm || { echo "FAIL build"; exit 1; }
 printf "[@settings]\nrestore_delay_ms = 0\n[com.armsx2]\nperf = performance\nfan = max\nsystem = ps2\n" > "$T/gp-sys.conf"
-export BANANA_GAMEPROF_SYS=$T/gp-sys.conf BANANA_GAMEPROF_USER=$T/gp-user.conf
-$CC $F -o "$T/banana-hwc" "$HERE/banana-hwc.c" || { echo "FAIL build"; exit 1; }
+export HYPNOS_GAMEPROF_SYS=$T/gp-sys.conf HYPNOS_GAMEPROF_USER=$T/gp-user.conf
+$CC $F -o "$T/hypnos-hwc" "$HERE/hypnos-hwc.c" || { echo "FAIL build"; exit 1; }
 # (with ASan and UBSan where the compiler has their runtimes, else plain)
 SAN="ASan, UBSan"
 SANF="-fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -146,8 +146,8 @@ mainline_tree() {
 
 start() {   # start <root> <conf>
     SOCK=$1/hwd.sock
-    BANANA_SYS=$1/sys BANANA_PROC=$1/proc BANANA_DEV=$1/dev BANANA_HWD_STATE=$1/data/hwd.state \
-        "$T/banana-hwd" -c "$2" -s "$SOCK" 2>"$1/hwd.log" &
+    HYPNOS_SYS=$1/sys HYPNOS_PROC=$1/proc HYPNOS_DEV=$1/dev HYPNOS_HWD_STATE=$1/data/hwd.state \
+        "$T/hypnos-hwd" -c "$2" -s "$SOCK" 2>"$1/hwd.log" &
     DPID=$!
     i=0; while [ ! -S "$SOCK" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     [ -S "$SOCK" ] && ok "starts ($(basename "$1"))" || { no "starts"; cat "$1/hwd.log"; exit 1; }
@@ -317,7 +317,7 @@ check "pad M2 refused by the node" "ERR failed" PAD M2 home
 rmdir "$j/m1_function"; put "$j/m1_function" none
 put "$R/sys/class/power_supply/battery/capacity" 15
 # statistics
-"$T/banana-hwc" -s "$SOCK" STATS >/dev/null
+"$T/hypnos-hwc" -s "$SOCK" STATS >/dev/null
 printf 'cpu  1500 0 1500 8500 0 0 0 0 0 0\n' > "$R/proc/stat"
 check "stats" "OK cpu=67 cpu_mhz=1600 cpu_c=52 gpu_c=48 gpu_mhz=680 gpu=37 mem_used_mb=1953 mem_total_mb=7812 mem_pct=25 power_state=Discharging battery=15 power_mw=-2000 fan_pct=23" STATS
 # sleep: lights off, back after
@@ -327,7 +327,7 @@ check "resume" "OK" RESUME
 file_is "awake: lights back" "$R/sys/class/leds/left:stick:0/brightness" 255
 check "unknown command" "ERR unknown" FROB
 # the Home button: a tap, then a hold of 0.6 s (hold_ms 300 here): down, tap, down, hold, release
-"$T/banana-hwc" -s "$SOCK" -e 6 -t 4000 > "$R/events" 2>&1 &
+"$T/hypnos-hwc" -s "$SOCK" -e 6 -t 4000 > "$R/events" 2>&1 &
 EPID=$!
 sleep 0.3
 python3 -I -c '
@@ -378,7 +378,7 @@ stop
 # the vendor's CPU floors (hwd.conf cpu_floor_khz): no profile goes under them
 printf 'home_devices =\ncpu_floor_khz = policy0:600000 policy7:1000000\nreassert_ms = 600\n' > "$R/hwd.conf"
 start "$R" "$R/hwd.conf"
-# AynParts' RGB restore after banana-hwd started: the lights are put back at reassert_ms
+# AynParts' RGB restore after hypnos-hwd started: the lights are put back at reassert_ms
 check "leds colour before the other writer" "OK" LEDS COLOR ff8000
 put "$R/sys/class/leds/left:stick:0/multi_intensity" "1 2 3"
 sleep 1

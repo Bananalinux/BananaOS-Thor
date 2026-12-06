@@ -1,6 +1,6 @@
-# BananaLauncher
+# HypnosLauncher
 
-The gaming LineageOS ROM's own launcher for the AYN Thor. Package `org.bananaos.launcher`:
+The gaming LineageOS ROM's own launcher for the AYN Thor. Package `org.hypnos.launcher`:
 
 - `.HomeActivity` is HOME on the top screen (display 0).
 - `.BottomActivity` is SECONDARY_HOME on the bottom screen (display 1), and on a TV.
@@ -18,14 +18,14 @@ and there are no libraries. Design, performance rules, permissions and what is n
 | `Android.bp` | Soong: the app, the manifest genrule, the privapp xml, the frameworks overlay (`config_secondaryHomePackage`) |
 | `../../Android.bp` | filegroups that put `systems.conf` and `launch.conf` at the top of the APK's assets |
 | `build.gradle` | the same app with Gradle, for a sideloaded copy |
-| `src/main/java/org/bananaos/launcher/` | `HomeActivity`/`TopView` (top), `BottomActivity`/`BottomView` (bottom), `Tokens`/`Spring`/`Draw` (the look), `Core`/`Library`/`LaunchTable`/`Games`/`Art` (games), `Apps`/`Switcher`/`Lru`/`TaskRules` (apps and running tasks), `Hwd`/`Status`/`Keys`/`HomeButton` |
+| `src/main/java/org/hypnos/launcher/` | `HomeActivity`/`TopView` (top), `BottomActivity`/`BottomView` (bottom), `Tokens`/`Spring`/`Draw` (the look), `Core`/`Library`/`LaunchTable`/`Games`/`Art` (games), `Apps`/`Switcher`/`Lru`/`TaskRules` (apps and running tasks), `Hwd`/`Status`/`Keys`/`HomeButton` |
 | `overlay/Frameworks/` | the runtime resource overlay on `android` |
-| `privapp-permissions-org.bananaos.launcher.xml` | its privileged permissions |
+| `privapp-permissions-org.hypnos.launcher.xml` | its privileged permissions |
 | `tests/` | `run.sh`: the launch-table and library tests (`java/ModelTest.java`), the apps and switcher tests (`java/run.sh`), and, with `ANDROID_JAR` set, a compile of every source. `preview.sh`: the two views on a PC through Java2D stand-ins (`preview/`): the per-frame allocation check, the contrast check and, with `PREVIEW_OUT=<dir>`, preview PNGs |
 
 ## Building
 
-In the ROM: `BANANA_LAUNCHER=banana` (the default in `lineage_banana_thor.mk`) installs it through
+In the ROM: `HYPNOS_LAUNCHER=hypnos` (the default in `lineage_hypnos_thor.mk`) installs it through
 `android/product/gaming/launcher.mk`. With Gradle: `gradle assembleRelease` here (compileSdk 35); it copies the two
 data files into its assets first.
 

@@ -23,7 +23,7 @@ github.com/Wingdom/thor-features). Sources:
 | S5 | thor-features: `thor-screenpanel/README.md`, `thor-aynkey/aynkeyd` (read in its repository) |
 | S6 | LineageOS `hardware/ayn` lineage-24.0: AynParts (`res/xml/ayn_panel.xml`, `res/values/arrays.xml`, `utils/DisplayUtils.kt`) |
 | S7 | DROIX and Notebookcheck reviews, as quoted by a web search summary (the pages themselves timed out: weaker) |
-| S8 | BananaOS's own Linux quick menu (`ui/src/settings_quick.cpp`) |
+| S8 | HypnOS's own Linux quick menu (`ui/src/settings_quick.cpp`) |
 
 ### The button
 
@@ -62,7 +62,7 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 | 120 FPS mode (top screen 60/120 Hz) | Settings | S2, S3, S5 | Settings: Frame rate (every rate the top display offers) | `peak_refresh_rate` and `min_refresh_rate` both, so the rate is held |
 | Back to the game | (the button again) | S5 | the button, B, or "Return to game" | the game's task to the front (focus back to its screen) |
 | Home | (Android's Home) | | "Home" | HOME intent on the top display: Cocoon |
-| Close the game | (Clean memory, the task list) | S8 (BananaOS's "Quit game") | "Close game" (asks once: press again within 3 s) | `removeTask` |
+| Close the game | (Clean memory, the task list) | S8 (HypnOS's "Quit game") | "Close game" (asks once: press again within 3 s) | `removeTask` |
 | Screenshot | not in stock's menu (an AynParts button mapping: S6) | S6 | "Screenshot" | the menu closes, then `KEYCODE_SYSRQ` injected (the framework's screenshot key) |
 | Screen recording | not found in stock's menu | | Mode: Screen recording (ours): Start, or the time and Stop; a notification with Stop while recording | an auto-mirroring virtual display (CAPTURE_VIDEO_OUTPUT) into `MediaRecorder`; below |
 | Wi-Fi, Bluetooth | not found in stock's menu (Android's shade) | | Settings: Wi-Fi, Bluetooth (ours) | `WifiManager`, `BluetoothAdapter` |
@@ -73,7 +73,7 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 **FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (thor-features reads its frame timestamps
 with root, S5). A platform app has no public or hidden API for another app's frame times short of `dumpsys
 SurfaceFlinger --latency`, which needs the `dumpsys` binary and a shell domain. Route for later: a small
-SurfaceFlinger-reading helper in banana-hwd, or Android 17's `GameManager` frame-rate data if it exposes another
+SurfaceFlinger-reading helper in hypnos-hwd, or Android 17's `GameManager` frame-rate data if it exposes another
 app's rate (not checked).
 
 ## The pad, touch and frame pacing
@@ -109,8 +109,8 @@ app's rate (not checked).
 ## The look: Material 3 (Android 17), the launcher's tokens
 
 The menu matches the launcher (agent 6), which follows Material 3 Expressive as AOSP Android 17 ships it; nothing
-comes from Pixel assets or fonts. Every value is in **`android/thormenu/src/org/bananaos/thormenu/Theme17.java`**, a
-small pure-Java class with the same values as the launcher's `android/launcher/src/main/java/org/bananaos/launcher/Tokens.java`:
+comes from Pixel assets or fonts. Every value is in **`android/thormenu/src/org/hypnos/thormenu/Theme17.java`**, a
+small pure-Java class with the same values as the launcher's `android/launcher/src/main/java/org/hypnos/launcher/Tokens.java`:
 
 - **Color**: the Material 3 dark roles from `android.R.color.system_<role>_dark` (API 34+: primary, secondary and
   tertiary with their containers and on-colors, surface, surface_dim, the five surface containers, on_surface,
@@ -142,10 +142,10 @@ Previews: `tests/build.sh` with `PREVIEW_OUT` (and Roboto files in `FONT_REGULAR
    gesture HAL, so it passes `F24` on either way. The handler consumes `KEYCODE_F24` (the game never sees it), and
    sends each edge as a broadcast to ThorMenu's persistent process, receivable only from a sender holding
    `INJECT_EVENTS` (system_server). With the screen off it wakes the screen instead.
-2. **banana-hwd** (fallback): `EVENT home down|tap|release` (PROTOCOL.md), for a ROM without the overlay. Once the
+2. **hypnos-hwd** (fallback): `EVENT home down|tap|release` (PROTOCOL.md), for a ROM without the overlay. Once the
    key handler has spoken, hwd's edges are ignored, so one press is never two (`ThorKey.java`, tested).
 3. **The pad's APP_SWITCH** (moorechip key 580): the key handler takes it too, whichever launcher is HOME (Cocoon or
-   BananaLauncher): a tap opens the menu on its Task tab (the switcher), a hold (500 ms) goes to the last app.
+   HypnosLauncher): a tap opens the menu on its Task tab (the switcher), a hold (500 ms) goes to the last app.
    Passed on, it would do nothing during play (PhoneWindowManager treats it as the recents key, and a launcher isn't
    focused while a game runs). A launcher's own switcher is still reachable from inside that launcher; agent 3's
    long-press overlay stays as a harmless fallback. With the screen off the key is passed on.
@@ -161,7 +161,7 @@ translucent activity on the bottom display: launching it moves key focus to that
 menu; leaving brings the game's task to the front, which moves focus back. Game on the same screen: a
 `TYPE_APPLICATION_OVERLAY` window over it, which takes that display's focus while up.
 
-## banana-hwd commands ThorMenu sends
+## hypnos-hwd commands ThorMenu sends
 
 From `android/system/hwd/PROTOCOL.md`: `CAPS`, `STATS`, `PERF`, `PERF SET <p>`, `GPUBOOST on|off`, `FAN`,
 `FAN MODE <m>`, `LEDS`, `LEDS MODE <m>`, `LEDS LEVEL low|medium|high`, `SUBSCRIBE`.
@@ -185,7 +185,7 @@ id: it runs as `platform_app`. Agent 10 checked the compiled policy: `platform_a
 and `system_server` may read `ThorMenu.apk` (the key handler's class loader). It writes no sysfs node. Signature
 permissions it uses (levels read in frameworks/base `core/res/AndroidManifest.xml`): CONTROL_DEVICE_STATE,
 CONTROL_DISPLAY_BRIGHTNESS, ASSOCIATE_INPUT_DEVICE_TO_DISPLAY, INJECT_EVENTS, SET_ORIENTATION, MANAGE_ACTIVITY_TASKS,
-REMOVE_TASKS, NETWORK_SETTINGS; privileged ones are in `privapp-permissions-org.bananaos.thormenu.xml`.
+REMOVE_TASKS, NETWORK_SETTINGS; privileged ones are in `privapp-permissions-org.hypnos.thormenu.xml`.
 
 ## Dock mode
 
@@ -221,7 +221,7 @@ closes first. Recording stops when the screen goes off.
   MediaCodec/MediaMuxer pipeline. Not done. (`REMOTE_SUBMIX` with CAPTURE_AUDIO_OUTPUT was not used: it can divert
   the speaker's audio.)
 - **Indicator**: no system privacy chip shows for this path, so ThorMenu posts an ongoing "Recording the screen"
-  notification with Stop (`POST_NOTIFICATIONS`, granted by `default-permissions-org.bananaos.thormenu.xml`).
+  notification with Stop (`POST_NOTIFICATIONS`, granted by `default-permissions-org.hypnos.thormenu.xml`).
 - Windows marked `FLAG_SECURE` record black, as in any capture.
 
 ## Deep sleep (opt-in, risky)

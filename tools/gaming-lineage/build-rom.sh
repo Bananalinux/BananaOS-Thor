@@ -1,41 +1,41 @@
 #!/usr/bin/env bash
-# build-rom.sh: from an empty folder to a flashable, owner-signed BananaOS gaming LineageOS for the AYN Thor.
+# build-rom.sh: from an empty folder to a flashable, owner-signed HypnOS gaming LineageOS for the AYN Thor.
 #
 #   tools/gaming-lineage/build-rom.sh [options]          run from this repository's checkout, on the build PC
 #
 # What it does, in order (each step is skipped when it is already done; re-run after any failure to resume):
 #   preflight   Linux x86_64, free disk, RAM, the host tools (git, git-lfs, repo, python3, openssl, ...)
 #   init        repo init LineageOS lineage-24.0 with Git LFS, in --dir
-#   manifests   .repo/local_manifests/banana.xml (+ banana-gapps.xml for --edition full); by default vendor/banana
-#               is THIS checkout (a symlink), not a second copy from GitHub (--banana-from github for that)
+#   manifests   .repo/local_manifests/hypnos.xml (+ hypnos-gapps.xml for --edition full); by default vendor/hypnos
+#               is THIS checkout (a symlink), not a second copy from GitHub (--hypnos-from github for that)
 #   sync        repo sync, retried
 #   lfs         the Thor's firmware images (Git LFS) are real files, not 130-byte pointers; pulled if they are
 #   fetch       the APKs the image takes from outside git: emulators (android/system/emulators/fetch.sh) and,
 #               for --launcher cocoon, Cocoon (android/cocoon/fetch.sh, --cocoon-apk passed through)
 #   keys        the owner's release keys in vendor/lineage-priv/keys (LineageOS's lineage-priv template and its
 #               keys.sh, "Signing Builds" on the LineageOS wiki); generated once, backed up to --keys
-#   build       breakfast banana_thor + m bacon, with the BANANA_* switches from the options
+#   build       breakfast hypnos_thor + m bacon, with the HYPNOS_* switches from the options
 #   collect     the signed OTA zip and the boot, dtbo, vbmeta, vendor_boot and recovery images the install needs,
 #               with SHA256SUMS, into --dist
 #   flash       prints the flashing steps (nothing is flashed by this script)
 #
 # Options:
-#   --dir DIR               the LineageOS tree (default ~/android/banana-thor; ~300 GB)
-#   --dist DIR              where the finished files go (default DIR/banana-dist)
-#   --keys DIR              backup/source of the owner's signing keys (default ~/.banana-thor-keys). Keep it private
+#   --dir DIR               the LineageOS tree (default ~/android/hypnos-thor; ~300 GB)
+#   --dist DIR              where the finished files go (default DIR/hypnos-dist)
+#   --keys DIR              backup/source of the owner's signing keys (default ~/.hypnos-thor-keys). Keep it private
 #                           and backed up: losing it means the next build can't update this one without a wipe.
 #   --edition lite|full     lite (default, no Google) or full (Google apps, MindTheGapps)
-#   --launcher banana|cocoon  BananaOS's launcher (default) or Cocoon (needs its APK: see --cocoon-apk)
+#   --launcher hypnos|cocoon  HypnOS's launcher (default) or Cocoon (needs its APK: see --cocoon-apk)
 #   --cocoon-apk FILE       use this Cocoon APK instead of downloading the pinned release (needs --launcher cocoon)
 #   --emulators core|all|none  which emulator APKs go in the image (default core = RetroArch)
 #   --aurora-store          add Aurora Store (sensible with --edition lite)
-#   --strip-aggressive      also remove the telephony stack, print spooler, ... (BANANA_STRIP_AGGRESSIVE)
-#   --strip-extras          also remove calculator, clock, gallery, image editor (BANANA_STRIP_EXTRAS)
+#   --strip-aggressive      also remove the telephony stack, print spooler, ... (HYPNOS_STRIP_AGGRESSIVE)
+#   --strip-extras          also remove calculator, clock, gallery, image editor (HYPNOS_STRIP_EXTRAS)
 #   --ota-uri URL           keep LineageOS's Updater, pointed at your own OTA feed (https only)
-#   --set NAME=VALUE        any other BANANA_* switch (repeatable), e.g. --set BANANA_PERF_MGLRU=true
+#   --set NAME=VALUE        any other HYPNOS_* switch (repeatable), e.g. --set HYPNOS_PERF_MGLRU=true
 #   --variant userdebug|user  build variant (default userdebug, LineageOS's)
 #   --jobs N                parallel jobs (default: number of CPUs)
-#   --banana-from local|github  vendor/banana from this checkout (default) or from the manifest's GitHub repository
+#   --hypnos-from local|github  vendor/hypnos from this checkout (default) or from the manifest's GitHub repository
 #   --force                 ignore the "already done" stamps and run every step again
 #   --dry-run               print every command instead of running it; preflight problems are reported, not fatal
 #   -h, --help              this text
@@ -47,14 +47,14 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 BRANCH=lineage-24.0
 MANIFEST_URL=https://github.com/LineageOS/android.git
-PRODUCT=banana_thor
+PRODUCT=hypnos_thor
 DEVICE=odin2thor
 
-TOP="$HOME/android/banana-thor"
+TOP="$HOME/android/hypnos-thor"
 DIST=""
-KEYS="$HOME/.banana-thor-keys"
+KEYS="$HOME/.hypnos-thor-keys"
 EDITION=lite
-LAUNCHER=banana
+LAUNCHER=hypnos
 COCOON_APK=""
 EMULATORS=core
 AURORA=false
@@ -63,7 +63,7 @@ STRIP_EXTRAS=false
 OTA_URI=""
 VARIANT=userdebug
 JOBS=$(nproc 2>/dev/null || echo 8)
-BANANA_FROM=local
+HYPNOS_FROM=local
 FORCE=false
 DRY=false
 declare -a EXTRA_SETS=()
@@ -78,7 +78,7 @@ while [ $# -gt 0 ]; do
         --dist) need_arg "$@"; DIST=$2; shift 2 ;;
         --keys) need_arg "$@"; KEYS=$2; shift 2 ;;
         --edition) need_arg "$@"; one_of "$2" lite full || die_usage "--edition must be lite or full"; EDITION=$2; shift 2 ;;
-        --launcher) need_arg "$@"; one_of "$2" banana cocoon || die_usage "--launcher must be banana or cocoon"; LAUNCHER=$2; shift 2 ;;
+        --launcher) need_arg "$@"; one_of "$2" hypnos cocoon || die_usage "--launcher must be hypnos or cocoon"; LAUNCHER=$2; shift 2 ;;
         --cocoon-apk) need_arg "$@"; COCOON_APK=$2; shift 2 ;;
         --emulators) need_arg "$@"; one_of "$2" core all none || die_usage "--emulators must be core, all or none"; EMULATORS=$2; shift 2 ;;
         --aurora-store) AURORA=true; shift ;;
@@ -86,11 +86,11 @@ while [ $# -gt 0 ]; do
         --strip-extras) STRIP_EXTRAS=true; shift ;;
         --ota-uri) need_arg "$@"; case "$2" in https://*) ;; *) die_usage "--ota-uri must start with https://" ;; esac; OTA_URI=$2; shift 2 ;;
         --set) need_arg "$@"
-               [[ "$2" =~ ^BANANA_[A-Z0-9_]+=.*$ ]] || die_usage "--set takes BANANA_NAME=VALUE, not \"$2\""
+               [[ "$2" =~ ^HYPNOS_[A-Z0-9_]+=.*$ ]] || die_usage "--set takes HYPNOS_NAME=VALUE, not \"$2\""
                EXTRA_SETS+=("$2"); shift 2 ;;
         --variant) need_arg "$@"; one_of "$2" userdebug user || die_usage "--variant must be userdebug or user"; VARIANT=$2; shift 2 ;;
         --jobs) need_arg "$@"; [[ "$2" =~ ^[1-9][0-9]*$ ]] || die_usage "--jobs must be a positive number"; JOBS=$2; shift 2 ;;
-        --banana-from) need_arg "$@"; one_of "$2" local github || die_usage "--banana-from must be local or github"; BANANA_FROM=$2; shift 2 ;;
+        --hypnos-from) need_arg "$@"; one_of "$2" local github || die_usage "--hypnos-from must be local or github"; HYPNOS_FROM=$2; shift 2 ;;
         --force) FORCE=true; shift ;;
         --dry-run) DRY=true; shift ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -104,21 +104,21 @@ if [ -n "$COCOON_APK" ] && ! $DRY && [ ! -f "$COCOON_APK" ]; then
     die_usage "--cocoon-apk $COCOON_APK: no such file"
 fi
 case "$TOP" in /*) ;; *) TOP="$PWD/$TOP" ;; esac
-[ -n "$DIST" ] || DIST="$TOP/banana-dist"
+[ -n "$DIST" ] || DIST="$TOP/hypnos-dist"
 case "$COCOON_APK" in ""|/*) ;; *) COCOON_APK="$PWD/$COCOON_APK" ;; esac
-STAMPS="$TOP/.banana-build"
+STAMPS="$TOP/.hypnos-build"
 OUT_DIR="$TOP/out/target/product/$DEVICE"
 
-# The BANANA_* switches, in the form the product reads them (android/product/lineage_banana_thor.mk lists them).
+# The HYPNOS_* switches, in the form the product reads them (android/product/lineage_hypnos_thor.mk lists them).
 SWITCHES=(
-    "BANANA_EDITION=$EDITION"
-    "BANANA_LAUNCHER=$LAUNCHER"
-    "BANANA_EMULATORS=$EMULATORS"
+    "HYPNOS_EDITION=$EDITION"
+    "HYPNOS_LAUNCHER=$LAUNCHER"
+    "HYPNOS_EMULATORS=$EMULATORS"
 )
-$AURORA && SWITCHES+=("BANANA_AURORA_STORE=true")
-$STRIP_AGGRESSIVE && SWITCHES+=("BANANA_STRIP_AGGRESSIVE=true")
-$STRIP_EXTRAS && SWITCHES+=("BANANA_STRIP_EXTRAS=true")
-[ -n "$OTA_URI" ] && SWITCHES+=("BANANA_OTA_URI=$OTA_URI")
+$AURORA && SWITCHES+=("HYPNOS_AURORA_STORE=true")
+$STRIP_AGGRESSIVE && SWITCHES+=("HYPNOS_STRIP_AGGRESSIVE=true")
+$STRIP_EXTRAS && SWITCHES+=("HYPNOS_STRIP_EXTRAS=true")
+[ -n "$OTA_URI" ] && SWITCHES+=("HYPNOS_OTA_URI=$OTA_URI")
 [ ${#EXTRA_SETS[@]} -gt 0 ] && SWITCHES+=("${EXTRA_SETS[@]}")
 CONFIG="variant=$VARIANT ${SWITCHES[*]}"
 
@@ -211,7 +211,7 @@ preflight() {
     if ! git config --global user.email >/dev/null 2>&1; then
         problem "git has no identity, which repo needs: git config --global user.name \"Your Name\"; git config --global user.email you@example.com"
     fi
-    [ -f "$REPO/android/manifest/banana.xml" ] || problem "run this script from a BananaOS checkout (no android/manifest/banana.xml under $REPO)"
+    [ -f "$REPO/android/manifest/hypnos.xml" ] || problem "run this script from a HypnOS checkout (no android/manifest/hypnos.xml under $REPO)"
     if [ "$PROBLEMS" -gt 0 ] && ! $DRY; then
         fail "preflight found $PROBLEMS problem(s) above; fix them and run again"
     fi
@@ -233,26 +233,26 @@ step_manifests() {
     say "manifests: .repo/local_manifests"
     local lm="$TOP/.repo/local_manifests"
     run mkdir -p "$lm"
-    if [ "$BANANA_FROM" = local ]; then
-        # The same manifest without its vendor/banana project: vendor/banana is this checkout (step links).
-        note "vendor/banana = this checkout ($REPO), linked after the sync"
-        run_script "$TOP" "python3 -I - '$REPO/android/manifest/banana.xml' '$lm/banana.xml' <<'PY'
+    if [ "$HYPNOS_FROM" = local ]; then
+        # The same manifest without its vendor/hypnos project: vendor/hypnos is this checkout (step links).
+        note "vendor/hypnos = this checkout ($REPO), linked after the sync"
+        run_script "$TOP" "python3 -I - '$REPO/android/manifest/hypnos.xml' '$lm/hypnos.xml' <<'PY'
 import sys, xml.etree.ElementTree as ET
 src, dst = sys.argv[1], sys.argv[2]
 tree = ET.parse(src)
 root = tree.getroot()
 for p in root.findall('project'):
-    if p.get('path') == 'vendor/banana':
+    if p.get('path') == 'vendor/hypnos':
         root.remove(p)
 tree.write(dst, encoding='UTF-8', xml_declaration=True)
 PY"
     else
-        run cp "$REPO/android/manifest/banana.xml" "$lm/banana.xml"
+        run cp "$REPO/android/manifest/hypnos.xml" "$lm/hypnos.xml"
     fi
     if [ "$EDITION" = full ]; then
-        run cp "$REPO/android/manifest/banana-gapps.xml" "$lm/banana-gapps.xml"
+        run cp "$REPO/android/manifest/hypnos-gapps.xml" "$lm/hypnos-gapps.xml"
     else
-        note "lite edition: banana-gapps.xml not needed (left in place if an earlier full build added it)"
+        note "lite edition: hypnos-gapps.xml not needed (left in place if an earlier full build added it)"
     fi
 }
 
@@ -275,20 +275,20 @@ step_sync() {
 }
 
 step_links() {
-    [ "$BANANA_FROM" = local ] || return 0
-    say "links: vendor/banana -> this checkout"
-    if [ -e "$TOP/vendor/banana" ] && [ ! -L "$TOP/vendor/banana" ]; then
-        fail "$TOP/vendor/banana is a real directory (an earlier --banana-from github sync?); remove it or use --banana-from github"
+    [ "$HYPNOS_FROM" = local ] || return 0
+    say "links: vendor/hypnos -> this checkout"
+    if [ -e "$TOP/vendor/hypnos" ] && [ ! -L "$TOP/vendor/hypnos" ]; then
+        fail "$TOP/vendor/hypnos is a real directory (an earlier --hypnos-from github sync?); remove it or use --hypnos-from github"
     fi
     run mkdir -p "$TOP/vendor" "$TOP/vendor/extra"
-    run ln -sfn "$REPO" "$TOP/vendor/banana"
-    # banana.xml's linkfile, done by hand: LineageOS's board hook (build/make/core/board_config.mk
-    # "-include vendor/extra/BoardConfigExtra.mk") reaches BananaOS's board additions.
+    run ln -sfn "$REPO" "$TOP/vendor/hypnos"
+    # hypnos.xml's linkfile, done by hand: LineageOS's board hook (build/make/core/board_config.mk
+    # "-include vendor/extra/BoardConfigExtra.mk") reaches HypnOS's board additions.
     local extra="$TOP/vendor/extra/BoardConfigExtra.mk"
     if [ -e "$extra" ] && [ ! -L "$extra" ]; then
-        fail "$extra exists and is not BananaOS's link; include vendor/banana/android/product/BoardConfigBanana.mk from it yourself"
+        fail "$extra exists and is not HypnOS's link; include vendor/hypnos/android/product/BoardConfigHypnos.mk from it yourself"
     fi
-    run ln -sfn ../banana/android/product/BoardConfigBanana.mk "$extra"
+    run ln -sfn ../hypnos/android/product/BoardConfigHypnos.mk "$extra"
 }
 
 # --- LFS firmware -------------------------------------------------------------------------------------------------
@@ -336,16 +336,16 @@ step_fetch() {
     $AURORA && names+=(aurorastore)
     if [ ${#names[@]} -gt 0 ]; then
         # fetch.sh keeps a file that already has the right SHA-256, so this is cheap on a re-run.
-        run_script "$TOP" "sh vendor/banana/android/system/emulators/fetch.sh ${names[*]}"
+        run_script "$TOP" "sh vendor/hypnos/android/system/emulators/fetch.sh ${names[*]}"
     else
         note "--emulators none: no emulator APKs"
     fi
     if [ "$LAUNCHER" = cocoon ]; then
         note "Cocoon is free but not redistributable: an image with it is for your own Thor only (android/cocoon/README.md)"
         if [ -n "$COCOON_APK" ]; then
-            run_script "$TOP" "sh vendor/banana/android/cocoon/fetch.sh --apk $(printf '%q' "$COCOON_APK")"
+            run_script "$TOP" "sh vendor/hypnos/android/cocoon/fetch.sh --apk $(printf '%q' "$COCOON_APK")"
         else
-            run_script "$TOP" "sh vendor/banana/android/cocoon/fetch.sh"
+            run_script "$TOP" "sh vendor/hypnos/android/cocoon/fetch.sh"
         fi
     fi
 }
@@ -387,7 +387,7 @@ source_key() {   # what the build depends on: the synced revisions, this checkou
         (cd "$TOP" && repo manifest -r -o - 2>/dev/null) || true
         git -C "$REPO" rev-parse HEAD 2>/dev/null || true
         git -C "$REPO" status --porcelain 2>/dev/null || true
-        ls -l "$TOP/vendor/banana/android/system/emulators/apks" "$TOP/vendor/banana/android/cocoon/prebuilt" 2>/dev/null || true
+        ls -l "$TOP/vendor/hypnos/android/system/emulators/apks" "$TOP/vendor/hypnos/android/cocoon/prebuilt" 2>/dev/null || true
         cat "$TOP/vendor/lineage-priv/keys/testkey.x509.pem" 2>/dev/null || true
     } | sha
 }
@@ -487,7 +487,7 @@ EOF
 
 # --- main ---------------------------------------------------------------------------------------------------------
 
-echo "build-rom.sh: BananaOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
+echo "build-rom.sh: HypnOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
 echo "  tree: $TOP   dist: $DIST   keys: $KEYS$($DRY && echo '   (dry run: nothing is executed)')"
 preflight
 step_init

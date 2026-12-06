@@ -8,7 +8,7 @@
 # Usage:
 #   tools/gaming-lineage/overlay-compile.sh [--target <apk|jar>] [--keep <dir>] <overlay dir> [<overlay dir>...]
 #
-# <overlay dir> holds AndroidManifest.xml and res/ (android/product/overlay/BananaFrameworks), or is a directory
+# <overlay dir> holds AndroidManifest.xml and res/ (android/product/overlay/HypnosFrameworks), or is a directory
 # whose res/ and AndroidManifest.xml sit in it under other names: pass the directory containing both.
 #
 # --target  the resource table to check names against. Default: the SDK's android.jar when the manifest's
@@ -19,7 +19,7 @@
 # --keep    keep the linked overlay APKs in this directory.
 #
 # Tools: $AAPT2 and $ANDROID_JAR if set. Otherwise they are downloaded once from dl.google.com (Android SDK
-# build-tools r37 and platform 37.2, about 135 MB) into $BANANA_SDK_DIR (default: ~/.cache/banana-sdk).
+# build-tools r37 and platform 37.2, about 135 MB) into $HYPNOS_SDK_DIR (default: ~/.cache/hypnos-sdk).
 # Exit status: 0 = all overlays OK, 1 = a compile/link error or a name or type the target doesn't have.
 #
 set -euo pipefail
@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
 done
 [ ${#dirs[@]} -gt 0 ] || die "no overlay directory given (--help)"
 
-sdk_dir=${BANANA_SDK_DIR:-$HOME/.cache/banana-sdk}
+sdk_dir=${HYPNOS_SDK_DIR:-$HOME/.cache/hypnos-sdk}
 fetch() {   # zip name, then the file to find in it
     local zip=$1 want=$2 found
     found=$(find "$sdk_dir" -name "$want" -type f 2>/dev/null | head -n1)

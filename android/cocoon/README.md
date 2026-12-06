@@ -1,9 +1,9 @@
 # Cocoon in the image
 
 Cocoon (Cocoon Shell, package `rip.moth.cocoonshell`, github.com/inssekt/CocoonFE) is an **owner-supplied launcher
-option**: built with `BANANA_LAUNCHER=cocoon`, it replaces every other launcher (BananaLauncher included). Boot
-lands in it, Home returns to it, and it is the HOME of both screens. The default build (`BANANA_LAUNCHER` unset or
-`banana`) uses BananaOS's own launcher, contains nothing of Cocoon, and needs no APK. The design, the sources it rests on and
+option**: built with `HYPNOS_LAUNCHER=cocoon`, it replaces every other launcher (HypnosLauncher included). Boot
+lands in it, Home returns to it, and it is the HOME of both screens. The default build (`HYPNOS_LAUNCHER` unset or
+`hypnos`) uses HypnOS's own launcher, contains nothing of Cocoon, and needs no APK. The design, the sources it rests on and
 what is still unverified are in `docs/gaming-lineage/cocoon.md`. This file is the how-to.
 
 ## Before the first build: get the APK
@@ -12,15 +12,15 @@ Cocoon is free but **not open source and not licensed for redistribution** (its 
 source and no licence; the site says only "(c) 2026 Cocoon Shell"). So the APK is never in this repository. You
 fetch it on your own build machine, from the developer's own release:
 
-    sh vendor/banana/android/cocoon/fetch.sh               # the pinned 3.12, SHA-256 checked
-    sh vendor/banana/android/cocoon/fetch.sh --apk FILE    # a Cocoon APK you have (any version signed by Cocoon's key)
-    sh vendor/banana/android/cocoon/fetch.sh --check       # re-check what is in prebuilt/
+    sh vendor/hypnos/android/cocoon/fetch.sh               # the pinned 3.12, SHA-256 checked
+    sh vendor/hypnos/android/cocoon/fetch.sh --apk FILE    # a Cocoon APK you have (any version signed by Cocoon's key)
+    sh vendor/hypnos/android/cocoon/fetch.sh --check       # re-check what is in prebuilt/
 
 **An image built with Cocoon in it is for your own Thor.** Don't publish it or give it to others without the
 Cocoon developer's permission. Public builds use the default launcher; a user of one can still install Cocoon
 themselves and pick it as Home (Android asks, as on stock).
 
-With `BANANA_LAUNCHER=cocoon` but no APK (and no `BANANA_COCOON_ALLOW_MISSING=true`),
+With `HYPNOS_LAUNCHER=cocoon` but no APK (and no `HYPNOS_COCOON_ALLOW_MISSING=true`),
 `android/product/gaming/cocoon.mk` stops the build with a message pointing here, because Cocoon's module is what
 removes the other launchers and an image with no launcher stays on Settings' blank "FallbackHome".
 
@@ -43,7 +43,7 @@ one more permission is caught here, not on the Thor. Run from inside the source 
 | `setup/` | CocoonSetup: platform-signed, no UI, grants Cocoon's special app accesses once per install |
 | `overlay/CocoonFrameworks` | Cocoon is the bottom screen's HOME (`config_secondaryHomePackage`) |
 | `tests/test_apkcheck.py` | host tests (`python3 -I android/cocoon/tests/test_apkcheck.py`; set `COCOON_APK` to also test a real APK) |
-| `tests/cocoon_mk_test.sh` | evaluates `cocoon.mk` with GNU make for each `BANANA_LAUNCHER` / APK case |
+| `tests/cocoon_mk_test.sh` | evaluates `cocoon.mk` with GNU make for each `HYPNOS_LAUNCHER` / APK case |
 
 ## Updating Cocoon
 

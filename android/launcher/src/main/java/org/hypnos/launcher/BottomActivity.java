@@ -1,0 +1,207 @@
+package org.hypnos.launcher;
+
+import android.app.Activity;
+import android.graphics.Point;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * SECONDARY_HOME: the bottom screen (display 1) as the companion (BottomView: the app drawer, the running-games
+ * switcher, the status). On any other display that asks for a secondary home (a TV when docked: wide, not the
+ * Thor's near-square bottom panel) it shows the games instead, as the top screen does, and starts them there.
+ */
+public class BottomActivity extends Activity {
+    static BottomActivity current;
+    private BottomView view;
+    private TopView tv;
+    private EditText search;
+    private final Runnable statusChanged = this::status, libraryChanged = this::fillTv;
+    private final Runnable poll = this::pollTasks;
+    private boolean resumed;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Core.start(this);
+        float dp = getResources().getDisplayMetrics().density;
+        HomeActivity.immersive(this);
+        if (isTv()) {
+            // docked: the games on the TV, started on the TV (docs/gaming-lineage/parity.md, "Dock")
+            tv = new TopView(this, Core.tokens, dp);
+            tv.setListener(HomeActivity.listener(this, tv));
+            setContentView(tv);
+            tv.requestFocus();
+            fillTv();
+            Core.listen(libraryChanged);
+            return;
+        }
+        current = this;
+        view = new BottomView(this, Core.tokens, dp);
+        view.setListener(listener);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(view);
+        search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Search apps");
+        search.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        search.setTextColor(Core.tokens.onSurface);
+        search.setHintTextColor(Core.tokens.onSurfaceVariant);
+        search.setBackground(null);
+        search.setVisibility(View.GONE);
+        // over the drawn search bar's text (BottomView: SEARCH_TOP 112dp, height 52dp, text from 80dp)
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (52 * dp), Gravity.TOP);
+        lp.topMargin = (int) (112 * dp);
+        lp.leftMargin = (int) (76 * dp);
+        lp.rightMargin = (int) (32 * dp);
+        root.addView(search, lp);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b2, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b2, int c) { view.setQuery(s.toString()); }
+            @Override public void afterTextChanged(Editable e) { }
+        });
+        search.setOnEditorActionListener((v, id, ev) -> { closeSearch(false); return true; });
+        setContentView(root);
+        view.requestFocus();
+        appsChanged();
+    }
+
+    /** a wide display (a TV): not the Thor's bottom panel (1240x1080) */
+    private boolean isTv() {
+        Display d = getDisplay();
+        if (d == null) return false;
+        Point p = new Point();
+        d.getRealSize(p);
+        return Math.max(p.x, p.y) > 1.5f * Math.min(p.x, p.y);
+    }
+
+    private void fillTv() { if (tv != null) HomeActivity.fill(this, tv); }
+
+    private final BottomView.Listener listener = new BottomView.Listener() {
+        @Override public void openApp(Tile t) {
+            closeSearch(true);
+            // apps open on the top screen (the bottom one stays the companion)
+            if (t.payload instanceof Apps.Entry) Games.app(BottomActivity.this, (Apps.Entry) t.payload, Display.DEFAULT_DISPLAY);
+        }
+        @Override public void resume(Tile t) {
+            if (t.payload instanceof Switcher.Task) {
+                Switcher.Task task = (Switcher.Task) t.payload;
+                Games.resume(BottomActivity.this, task, task.displayId >= 0 && task.displayId != getDisplay().getDisplayId()
+                        ? task.displayId : Display.DEFAULT_DISPLAY);
+            }
+        }
+        @Override public void close(Tile t) {
+            if (t.payload instanceof Switcher.Task) { Switcher.close(((Switcher.Task) t.payload).taskId); tasksChanged(); }
+        }
+        @Override public void closeAll() {
+            new Thread(() -> {
+                for (Switcher.Task task : Switcher.list(32)) Switcher.close(task.taskId);
+                Core.ui.post(BottomActivity.this::tasksChanged);
+            }, "hypnos-close").start();
+        }
+        @Override public void search() {
+            search.setVisibility(View.VISIBLE);
+            search.requestFocus();
+            getSystemService(InputMethodManager.class).showSoftInput(search, 0);
+        }
+        @Override public void pin(Tile t) {
+            if (!(t.payload instanceof Apps.Entry)) return;
+            Apps.Entry e = (Apps.Entry) t.payload;
+            HomeActivity.togglePin(BottomActivity.this, e.pkg);
+            boolean pinned = HomeActivity.pins(BottomActivity.this).contains(e.pkg);
+            Toast.makeText(BottomActivity.this, e.label + (pinned ? " pinned to the dock" : " taken off the dock"), Toast.LENGTH_SHORT).show();
+            HomeActivity.refresh();
+        }
+        @Override public void tabChanged(int tab) { if (tab == BottomView.RUNNING) pollTasks(); }
+    };
+
+    private void closeSearch(boolean clear) {
+        if (search == null || search.getVisibility() != View.VISIBLE) return;
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+        if (clear) search.setText("");
+        search.setVisibility(View.GONE);
+        view.requestFocus();
+    }
+
+    /** the drawer's list (on start and when packages change); icons come in as they are made */
+    void appsChanged() {
+        if (view == null) return;
+        int icon = (int) (64 * getResources().getDisplayMetrics().density);
+        List<Tile> tiles = new ArrayList<>();
+        for (Apps.Entry e : Apps.list()) {
+            if (e.pkg.equals(getPackageName())) continue;
+            Tile t = new Tile(e.label, null, e);
+            Art.later(t, () -> e.icon(icon), view::invalidate);
+            tiles.add(t);
+        }
+        view.setApps(tiles);
+    }
+
+    /** the running tasks again (a game started or ended, the tab opened); thumbnails come in as they are made */
+    void tasksChanged() {
+        if (view == null) return;
+        new Thread(() -> {
+            List<Switcher.Task> tasks = Switcher.list(12);
+            Core.ui.post(() -> {
+                List<Tile> tiles = new ArrayList<>();
+                for (Switcher.Task task : tasks) {
+                    Tile t = new Tile(task.label, null, task);
+                    Art.later(t, task::thumbnail, view::invalidate);
+                    tiles.add(t);
+                }
+                view.setRunning(tiles);
+            });
+        }, "hypnos-tasks").start();
+    }
+
+    /** while the Running tab shows and this screen is up: the list every 3 s (tasks end without telling anyone) */
+    private void pollTasks() {
+        Core.ui.removeCallbacks(poll);
+        if (!resumed || view == null || view.tab() != BottomView.RUNNING) return;
+        tasksChanged();
+        Core.ui.postDelayed(poll, 3000);
+    }
+
+    private void status() {
+        if (view != null) view.setStatus(Status.time, Status.battery, Status.charging, Status.wifi);
+        if (tv != null) tv.setStatus(Status.time, Status.date, Status.battery, Status.charging, Status.wifi);
+    }
+
+    @Override protected void onStart() { super.onStart(); Status.listen(this, statusChanged); }
+    @Override protected void onResume() { super.onResume(); resumed = true; tasksChanged(); pollTasks(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; Core.ui.removeCallbacks(poll); }
+    @Override protected void onStop() { super.onStop(); Status.unlisten(this, statusChanged); }
+
+    @Override
+    protected void onDestroy() {
+        Core.unlisten(libraryChanged);
+        if (current == this) current = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (search != null && search.getVisibility() == View.VISIBLE && e.getAction() == KeyEvent.ACTION_DOWN
+                && (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B || e.getKeyCode() == KeyEvent.KEYCODE_BACK)) {
+            closeSearch(true);
+            return true;
+        }
+        return Keys.key(e) || super.dispatchKeyEvent(e);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() { closeSearch(true); }
+}

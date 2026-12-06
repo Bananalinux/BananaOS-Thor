@@ -1,4 +1,4 @@
-// The prebuilt apps BananaOS can ship for its first boot: the open-source, redistributable emulators (and Aurora
+// The prebuilt apps HypnOS can ship for its first boot: the open-source, redistributable emulators (and Aurora
 // Store), as their projects publish them, signed by them. Written by gen-android-bp.py from its list, which must match fetch.sh's.
 //
 // They are NOT installed as system apps. Every one of these APKs but melonDS and Aurora Store keeps its JNI
@@ -8,13 +8,13 @@
 // (build/soong java/app_import.go, uncompressEmbeddedJniLibs), which breaks the projects' v2/v3 signatures (RetroArch
 // and GameNative even mark their v1 signature "X-Android-APK-Signed: 2", so the stripped APK is rejected), and
 // preprocessed: true copies it untouched with the libraries still compressed. So each APK is copied as a plain
-// file to /product/etc/banana/apks/, and BananaGameSetup (android/gaming/setup) installs it once, at first boot, as
+// file to /product/etc/hypnos/apks/, and HypnosGameSetup (android/gaming/setup) installs it once, at first boot, as
 // an ordinary app in /data: libraries extracted as usual, updates from the project's own channel replace it with
 // nothing left behind on /product's side, the owner can uninstall it.
 //
 // The APKs are not in git: fetch.sh downloads them into apks/ at pinned versions and checks their SHA-256. So that
 // the tree parses and builds without them, each module is enabled, and its src set, only by a soong config bool
-// (namespace "banana_apks", named as in fetch.sh) that android/product/gaming/gamemode.mk sets only when the file
+// (namespace "hypnos_apks", named as in fetch.sh) that android/product/gaming/gamemode.mk sets only when the file
 // is there; the phonies below require only what is enabled. gamemode.mk warns about a wanted APK that is missing.
 //
 // Not here: DraStic (paid, closed), MAME4droid 2024 (no pinnable release asset found), and everything
@@ -22,255 +22,255 @@
 
 // RetroArch 1.22.2 (com.retroarch.aarch64), GPL-3.0
 prebuilt_etc {
-    name: "banana-apk-retroarch",
-    enabled: select(soong_config_variable("banana_apks", "retroarch"), {
+    name: "hypnos-apk-retroarch",
+    enabled: select(soong_config_variable("hypnos_apks", "retroarch"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "retroarch"), {
+    src: select(soong_config_variable("hypnos_apks", "retroarch"), {
         true: "apks/RetroArch_aarch64.apk",
         default: unset,
     }),
     filename: "retroarch.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // Dolphin 2609b (org.dolphinemu.dolphinemu), GPL-2.0-or-later
 prebuilt_etc {
-    name: "banana-apk-dolphin",
-    enabled: select(soong_config_variable("banana_apks", "dolphin"), {
+    name: "hypnos-apk-dolphin",
+    enabled: select(soong_config_variable("hypnos_apks", "dolphin"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "dolphin"), {
+    src: select(soong_config_variable("hypnos_apks", "dolphin"), {
         true: "apks/dolphin-2609b.apk",
         default: unset,
     }),
     filename: "dolphin.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // PPSSPP 1.20.4 (org.ppsspp.ppsspp), GPL-2.0-or-later
 prebuilt_etc {
-    name: "banana-apk-ppsspp",
-    enabled: select(soong_config_variable("banana_apks", "ppsspp"), {
+    name: "hypnos-apk-ppsspp",
+    enabled: select(soong_config_variable("hypnos_apks", "ppsspp"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "ppsspp"), {
+    src: select(soong_config_variable("hypnos_apks", "ppsspp"), {
         true: "apks/ppsspp-1.20.4.apk",
         default: unset,
     }),
     filename: "ppsspp.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // ScummVM 2026.4.1, release 2026.4.0's Android build (org.scummvm.scummvm), GPL-3.0-or-later
 prebuilt_etc {
-    name: "banana-apk-scummvm",
-    enabled: select(soong_config_variable("banana_apks", "scummvm"), {
+    name: "hypnos-apk-scummvm",
+    enabled: select(soong_config_variable("hypnos_apks", "scummvm"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "scummvm"), {
+    src: select(soong_config_variable("hypnos_apks", "scummvm"), {
         true: "apks/scummvm-2026.4.1-android-arm64-v8a.apk",
         default: unset,
     }),
     filename: "scummvm.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // Flycast 2.7 (com.flycast.emulator), GPL-2.0
 prebuilt_etc {
-    name: "banana-apk-flycast",
-    enabled: select(soong_config_variable("banana_apks", "flycast"), {
+    name: "hypnos-apk-flycast",
+    enabled: select(soong_config_variable("hypnos_apks", "flycast"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "flycast"), {
+    src: select(soong_config_variable("hypnos_apks", "flycast"), {
         true: "apks/flycast-2.7.apk",
         default: unset,
     }),
     filename: "flycast.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // Azahar 2127.1 (org.azahar_emu.azahar), GPL-2.0-or-later
 prebuilt_etc {
-    name: "banana-apk-azahar",
-    enabled: select(soong_config_variable("banana_apks", "azahar"), {
+    name: "hypnos-apk-azahar",
+    enabled: select(soong_config_variable("hypnos_apks", "azahar"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "azahar"), {
+    src: select(soong_config_variable("hypnos_apks", "azahar"), {
         true: "apks/azahar-android-vanilla-2127.1.apk",
         default: unset,
     }),
     filename: "azahar.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // melonDS 1.10.0 beta (me.magnum.melonds), GPL-3.0
 prebuilt_etc {
-    name: "banana-apk-melonds",
-    enabled: select(soong_config_variable("banana_apks", "melonds"), {
+    name: "hypnos-apk-melonds",
+    enabled: select(soong_config_variable("hypnos_apks", "melonds"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "melonds"), {
+    src: select(soong_config_variable("hypnos_apks", "melonds"), {
         true: "apks/melonDS-android-1.10.0.apk",
         default: unset,
     }),
     filename: "melonds.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // Vita3K build 4539 (org.vita3k.emulator), GPL-2.0
 prebuilt_etc {
-    name: "banana-apk-vita3k",
-    enabled: select(soong_config_variable("banana_apks", "vita3k"), {
+    name: "hypnos-apk-vita3k",
+    enabled: select(soong_config_variable("hypnos_apks", "vita3k"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "vita3k"), {
+    src: select(soong_config_variable("hypnos_apks", "vita3k"), {
         true: "apks/vita3k-4539-android.apk",
         default: unset,
     }),
     filename: "vita3k.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // ARMSX2 3.0.2 (com.armsx2), GPL-3.0-or-later
 prebuilt_etc {
-    name: "banana-apk-armsx2",
-    enabled: select(soong_config_variable("banana_apks", "armsx2"), {
+    name: "hypnos-apk-armsx2",
+    enabled: select(soong_config_variable("hypnos_apks", "armsx2"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "armsx2"), {
+    src: select(soong_config_variable("hypnos_apks", "armsx2"), {
         true: "apks/ARMSX2-3.0.2-a15-armv8.2-sdk35.apk",
         default: unset,
     }),
     filename: "armsx2.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // GameNative 1.4.1 (app.gamenative), GPL-3.0; 576 MB
 prebuilt_etc {
-    name: "banana-apk-gamenative",
-    enabled: select(soong_config_variable("banana_apks", "gamenative"), {
+    name: "hypnos-apk-gamenative",
+    enabled: select(soong_config_variable("hypnos_apks", "gamenative"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "gamenative"), {
+    src: select(soong_config_variable("hypnos_apks", "gamenative"), {
         true: "apks/gamenative-v1.4.1.apk",
         default: unset,
     }),
     filename: "gamenative.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // Winlator 11.2 (com.winlator), LGPL-2.1; 158 MB
 prebuilt_etc {
-    name: "banana-apk-winlator",
-    enabled: select(soong_config_variable("banana_apks", "winlator"), {
+    name: "hypnos-apk-winlator",
+    enabled: select(soong_config_variable("hypnos_apks", "winlator"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "winlator"), {
+    src: select(soong_config_variable("hypnos_apks", "winlator"), {
         true: "apks/Winlator_11.2.apk",
         default: unset,
     }),
     filename: "winlator.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // Aurora Store 4.8.4 (com.aurora.store), GPL-3.0-or-later, F-Droid's build: not an emulator, the lite edition's optional app store
 prebuilt_etc {
-    name: "banana-apk-aurorastore",
-    enabled: select(soong_config_variable("banana_apks", "aurorastore"), {
+    name: "hypnos-apk-aurorastore",
+    enabled: select(soong_config_variable("hypnos_apks", "aurorastore"), {
         true: true,
         default: false,
     }),
-    src: select(soong_config_variable("banana_apks", "aurorastore"), {
+    src: select(soong_config_variable("hypnos_apks", "aurorastore"), {
         true: "apks/com.aurora.store_76.apk",
         default: unset,
     }),
     filename: "aurorastore.apk",
-    sub_dir: "banana/apks",
+    sub_dir: "hypnos/apks",
     product_specific: true,
 }
 
 // every emulator the launch table (android/system/launch.conf) uses by default
 phony {
-    name: "banana_emulators",
-    required: select(soong_config_variable("banana_apks", "retroarch"), {
-        true: ["banana-apk-retroarch"],
+    name: "hypnos_emulators",
+    required: select(soong_config_variable("hypnos_apks", "retroarch"), {
+        true: ["hypnos-apk-retroarch"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "dolphin"), {
-        true: ["banana-apk-dolphin"],
+    }) + select(soong_config_variable("hypnos_apks", "dolphin"), {
+        true: ["hypnos-apk-dolphin"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "ppsspp"), {
-        true: ["banana-apk-ppsspp"],
+    }) + select(soong_config_variable("hypnos_apks", "ppsspp"), {
+        true: ["hypnos-apk-ppsspp"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "scummvm"), {
-        true: ["banana-apk-scummvm"],
+    }) + select(soong_config_variable("hypnos_apks", "scummvm"), {
+        true: ["hypnos-apk-scummvm"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "flycast"), {
-        true: ["banana-apk-flycast"],
+    }) + select(soong_config_variable("hypnos_apks", "flycast"), {
+        true: ["hypnos-apk-flycast"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "azahar"), {
-        true: ["banana-apk-azahar"],
+    }) + select(soong_config_variable("hypnos_apks", "azahar"), {
+        true: ["hypnos-apk-azahar"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "melonds"), {
-        true: ["banana-apk-melonds"],
+    }) + select(soong_config_variable("hypnos_apks", "melonds"), {
+        true: ["hypnos-apk-melonds"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "vita3k"), {
-        true: ["banana-apk-vita3k"],
+    }) + select(soong_config_variable("hypnos_apks", "vita3k"), {
+        true: ["hypnos-apk-vita3k"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "armsx2"), {
-        true: ["banana-apk-armsx2"],
+    }) + select(soong_config_variable("hypnos_apks", "armsx2"), {
+        true: ["hypnos-apk-armsx2"],
         default: [],
-    }) + select(soong_config_variable("banana_apks", "gamenative"), {
-        true: ["banana-apk-gamenative"],
+    }) + select(soong_config_variable("hypnos_apks", "gamenative"), {
+        true: ["hypnos-apk-gamenative"],
         default: [],
     }),
 }
 
-// RetroArch alone: the default (android/product/gaming/gamemode.mk, BANANA_EMULATORS)
+// RetroArch alone: the default (android/product/gaming/gamemode.mk, HYPNOS_EMULATORS)
 phony {
-    name: "banana_emulators_core",
-    required: select(soong_config_variable("banana_apks", "retroarch"), {
-        true: ["banana-apk-retroarch"],
+    name: "hypnos_emulators_core",
+    required: select(soong_config_variable("hypnos_apks", "retroarch"), {
+        true: ["hypnos-apk-retroarch"],
         default: [],
     }),
 }
 
 // Winlator, which a frontend can only open, not start a game in
 phony {
-    name: "banana_emulators_extra",
-    required: select(soong_config_variable("banana_apks", "winlator"), {
-        true: ["banana-apk-winlator"],
+    name: "hypnos_emulators_extra",
+    required: select(soong_config_variable("hypnos_apks", "winlator"), {
+        true: ["hypnos-apk-winlator"],
         default: [],
     }),
 }
 
-// Aurora Store (gamemode.mk, BANANA_AURORA_STORE=true)
+// Aurora Store (gamemode.mk, HYPNOS_AURORA_STORE=true)
 phony {
-    name: "banana_aurora_store",
-    required: select(soong_config_variable("banana_apks", "aurorastore"), {
-        true: ["banana-apk-aurorastore"],
+    name: "hypnos_aurora_store",
+    required: select(soong_config_variable("hypnos_apks", "aurorastore"), {
+        true: ["hypnos-apk-aurorastore"],
         default: [],
     }),
 }

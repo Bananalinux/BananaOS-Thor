@@ -8,18 +8,18 @@ stand-in `/sys` trees.
 
 ## Done
 
-### banana-hwd (android/system/hwd)
+### hypnos-hwd (android/system/hwd)
 
 **New commands.** All are documented in PROTOCOL.md under "Stock parity".
 
 - **PAD**
   - Sets the moorechip driver's nodes: layout, triggers, threshold, M1/M2, ignore mask ("Ban on use") and
     calibration.
-  - Keeps them in `hwd.state.parity` and writes them again at start. banana-hwd is the single writer.
+  - Keeps them in `hwd.state.parity` and writes them again at start. hypnos-hwd is the single writer.
   - Node names and value sets come from kernel/ayn common-modules `moorechip-joystick.c` and hardware/ayn AynParts.
 - **PAD REMAP**, the remap layer.
-  - `padmap.c` is pure. `pad.c` grabs the pad (EVIOCGRAB) and makes the uinput "Banana Pad" with the same ids, plus an
-    optional "Banana Pad Mouse".
+  - `padmap.c` is pure. `pad.c` grabs the pad (EVIOCGRAB) and makes the uinput "Hypnos Pad" with the same ids, plus an
+    optional "Hypnos Pad Mouse".
   - Features: radial dead zone, outer radius, response curve, axis inversion, D-pad/stick swap, ABXY swap, key remap
     and drop, Home guard, and mouse mode on a key combination.
 - **TOUCH**: turns a digitiser off with EVIOCGRAB of its evdev node.
@@ -33,17 +33,17 @@ stand-in `/sys` trees.
 
 - walt is kept; only limits, floors and top-app `uclamp.min` change.
 - Vendor floors come from `cpu_floor_khz`.
-- `banana-hwd.rc` restarts the daemon on `vendor.post_boot.parsed=1`.
+- `hypnos-hwd.rc` restarts the daemon on `vendor.post_boot.parsed=1`.
 
 **SELinux design** (agent 10):
 
-- `banana-hwd.rc` has no capabilities. It runs with groups `system input uhid`, and an `on boot` block chowns the
+- `hypnos-hwd.rc` has no capabilities. It runs with groups `system input uhid`, and an `on boot` block chowns the
   nodes it writes.
 - `hwd.conf` sets the backlights to `none`, so `BACKLIGHT` answers `ERR unsupported` on LineageOS.
 - Panels off, dock and brightness are left to the framework.
 
 **Per-game profiles** (agent 9) are on in every build. Agent 9's hwd-integration.patch is applied in merged form, and
-`static_libs: ["libbanana-gameprof"]` is in Android.bp.
+`static_libs: ["libhypnos-gameprof"]` is in Android.bp.
 
 **Tests:** `tests/hwd-test.sh` passes 207 checks with gcc, with clang, and with gcc under ASan/UBSan (no reports).
 That includes agent 9's PROFILE checks and every error path of the new commands. `tests/padmap-test.c` also passes.
@@ -53,7 +53,7 @@ That includes agent 9's PROFILE checks and every error path of the new commands.
 - **Device state 3 `DOCKED`** and its layout (top panel on as default, bottom off, the TV extended), in
   `android/product/gaming/thor-parity/`.
 - **Why not PRODUCT_COPY_FILES:** device.mk comes first in the product's read order, and build/make keeps the first
-  copy of each destination. So `banana-parity.rc` copies the files `on post-fs-data` to `/data/system/devicestate/`
+  copy of each destination. So `hypnos-parity.rc` copies the files `on post-fs-data` to `/data/system/devicestate/`
   and `/data/system/displayconfig/`.
 - **The framework reads those before `/vendor`, once, at system_server start.** This was read in frameworks/base
   lineage-24.0 `a50a09ec`: `DeviceStateProviderImpl.java` lines 104-106, 166-167 and 818-833, and
@@ -80,22 +80,22 @@ That includes agent 9's PROFILE checks and every error path of the new commands.
 fails on two things that are not mine:
 
 - android/homeboot sepolicy `property_contexts:1` "malformed context 'shown'" (agent 8)
-- `test_check_product.py`, which fails on gamemode.mk's `BANANA_EMULATORS` / fsck.exfat (agent 9)
+- `test_check_product.py`, which fails on gamemode.mk's `HYPNOS_EMULATORS` / fsck.exfat (agent 9)
 
 ## Not done, or gaps
 
 - DC dimming, OLED protection and app auto-launch: gaps, with proposals in parity.md. No overlay was added; nothing
   was verified that would justify one.
 - Rumble and the remap layer: the built-in pad has no force feedback (moorechip-joystick.c registers no EV_FF); the Thor's rumble is the system vibrator, which the layer doesn't touch. For a pad with force feedback, the uinput pad now passes effects through (padff.c, follow-up below).
-- Whether games list both the grabbed original pad and "Banana Pad" is unverified.
-- AynParts writes the same nodes and restores its own at boot. Resolved (follow-up below): banana-hwd puts back what it
+- Whether games list both the grabbed original pad and "Hypnos Pad" is unverified.
+- AynParts writes the same nodes and restores its own at boot. Resolved (follow-up below): hypnos-hwd puts back what it
   keeps, takes in a new calibration, and re-applies the lights after start.
 - BYPASS and LineageOS Charging control write the same node: use one or the other.
 
 ## Needs from others
 
 - **Agent 10** (SELinux):
-  - `banana_hwd` → `uhid_device:chr_file rw_file_perms` (/dev/uinput)
+  - `hypnos_hwd` → `uhid_device:chr_file rw_file_perms` (/dev/uinput)
   - `input_device` ioctl for EVIOCGRAB (`r_file_perms` has ioctl; check for allowxperm)
   - init writing `system_data_file` under `/data/system/{devicestate,displayconfig}`
 - **Agent 7:** add the rows in parity.md's appendix to `tools/gaming-lineage/bench/parity.tsv`.
@@ -112,7 +112,7 @@ No memory facts were used.
    device-protected preferences:
    `/data/user_de/0/org.lineageos.settings.ayn/shared_prefs/org.lineageos.settings.ayn_preferences.xml`. It holds
    `<key>` plus `<key>:node` for each pad page, `joystick_calibration`, and the RGB settings. Its
-   `LOCKED_BOOT_COMPLETED` receiver writes them back at boot, which races banana-hwd's start. What banana-hwd does now:
+   `LOCKED_BOOT_COMPLETED` receiver writes them back at boot, which races hypnos-hwd's start. What hypnos-hwd does now:
    - It watches the pad nodes with inotify and writes back at once any setting it keeps that another writer changed.
    - A new valid calibration from AynParts' wizard is taken in and kept instead.
    - At `reassert_ms` after start (10, 30, 60 and 120 s) it re-checks the pad and re-applies the lights. This covers

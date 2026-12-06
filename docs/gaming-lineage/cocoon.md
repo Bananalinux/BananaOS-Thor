@@ -1,10 +1,10 @@
 # Cocoon as the only launcher
 
-Cocoon (Cocoon Shell) is an **owner-supplied launcher option** of BananaOS's LineageOS build for the AYN Thor,
-chosen with `BANANA_LAUNCHER=cocoon` (owner decision, 2026-12-06: Cocoon has no licence, so it cannot ship in a
-public release; the default is BananaOS's own launcher, android/launcher). With the option, boot lands in Cocoon,
+Cocoon (Cocoon Shell) is an **owner-supplied launcher option** of HypnOS's LineageOS build for the AYN Thor,
+chosen with `HYPNOS_LAUNCHER=cocoon` (owner decision, 2026-12-06: Cocoon has no licence, so it cannot ship in a
+public release; the default is HypnOS's own launcher, android/launcher). With the option, boot lands in Cocoon,
 Home returns to it, and it is the HOME of both screens; the stock launcher (Launcher3 / Launcher3QuickStep) and
-BananaLauncher are not in the image. Without it nothing of Cocoon is built and no APK is needed
+HypnosLauncher are not in the image. Without it nothing of Cocoon is built and no APK is needed
 (`android/product/gaming/cocoon.mk`, tested by `android/cocoon/tests/cocoon_mk_test.sh`). This document records what Cocoon is, how it is put in the image, and how app switching works without
 Launcher3QuickStep. Every claim about the platform cites the upstream file it was read from. The how-to is in
 `android/cocoon/README.md`.
@@ -25,7 +25,7 @@ the end.
 | Project | Cocoon Shell, "a customisable Android frontend for retro gaming handhelds". Releases at github.com/inssekt/CocoonFE |
 | Source | **Not published.** The repository holds the platform/emulator definitions (`android/*.yaml`), tools for those, the update feed (`updates.json`), banners and the README. No application source. |
 | Licence | **None.** No LICENSE file; the README states none; cocoon-shell.com shows only "(c) 2026 Cocoon Shell". Coverage that calls it "open source" is wrong about the app. Free of charge, no ads. |
-| Redistribution | **Not permitted** by default (all rights reserved). So the ROM uses the **owner-supplies-the-APK** path: `android/cocoon/fetch.sh` downloads the developer's own release on the owner's build machine, or takes an APK the owner has. The APK is never committed, and an image containing it is for the owner's own Thor. A shareable image is built with `BANANA_COCOON_ALLOW_MISSING=true` and users install Cocoon themselves. Asking the developer for permission to bundle is the way to change this. |
+| Redistribution | **Not permitted** by default (all rights reserved). So the ROM uses the **owner-supplies-the-APK** path: `android/cocoon/fetch.sh` downloads the developer's own release on the owner's build machine, or takes an APK the owner has. The APK is never committed, and an image containing it is for the owner's own Thor. A shareable image is built with `HYPNOS_COCOON_ALLOW_MISSING=true` and users install Cocoon themselves. Asking the developer for permission to bundle is the way to change this. |
 | Pinned release | 3.12 (`beta-3.12`, 2026-11-26): `https://github.com/inssekt/CocoonFE/releases/download/beta-3.12/cocoon-312.apk`, 218 509 596 bytes, SHA-256 `dc2d5fb822d66b18204a967feb7ebbec60e5d35070833438ebb9a9f76f48bd18` (the value Cocoon's feed `updates.json` lists; downloaded and re-hashed here). The 3.1 line is what the October 2026 "3.1 beta" coverage describes. |
 | Package | `rip.moth.cocoonshell`, versionName 3.12, **versionCode 1** (all releases), minSdk 24, targetSdk 36 |
 | Signing | APK Signature Scheme v2 only; certificate SHA-256 `5936c7368e9f17b8087dad9b3678524a4e51b90187097b4b9dc86f4407b8e218` |
@@ -68,13 +68,13 @@ permission only to an app that asks for it, so the ROM cannot give Cocoon more t
   uncompressing it would change the signed file. Cost: the dex is extracted at preopt time instead of mapped from
   the APK. If the product ever sets `DONT_UNCOMPRESS_PRIV_APPS_DEXS=true`, remove this property: the script then
   finds no issue and refuses a pointless skip.
-- No `overrides`. BananaStrip (android/product/strip/Android.mk) removes the stock launchers in both launcher
+- No `overrides`. HypnosStrip (android/product/strip/Android.mk) removes the stock launchers in both launcher
   modes: Launcher3, Launcher3QuickStep, Launcher3Go and Launcher3QuickStepGo, which are the only launcher modules
   in packages/apps/Launcher3's Android.bp on lineage-24.0. There is **no Trebuchet module** on this branch, and
-  vendor/lineage `config/common_mobile.mk` adds `Launcher3QuickStep`. BananaStrip also removes the launcher-only
-  overlays Launcher3Overlay, Launcher3ResCommon and DualScreenLauncher3ResCommon. BananaLauncher is installed only
+  vendor/lineage `config/common_mobile.mk` adds `Launcher3QuickStep`. HypnosStrip also removes the launcher-only
+  overlays Launcher3Overlay, Launcher3ResCommon and DualScreenLauncher3ResCommon. HypnosLauncher is installed only
   in the default mode (gaming/launcher.mk).
-- `enabled` only when the soong config variable `banana_cocoon.have_apk` is true, which
+- `enabled` only when the soong config variable `hypnos_cocoon.have_apk` is true, which
   `android/product/gaming/cocoon.mk` sets only when `prebuilt/Cocoon.apk` exists. A missing prebuilt source is an
   error for an *enabled* module only (build/soong `android/prebuilt.go` `SingleSourcePathFromSupplier`, reached from
   `GenerateAndroidBuildActions`), so the tree parses without the APK.
@@ -89,7 +89,7 @@ Android 17 picks the HOME through the HOME role. The role has no `defaultHolders
 `res/xml/roles.xml:455-475`). When it has no holder, `RoleControllerServiceImpl.grantDefaultRoles` (lines 149-200)
 asks `HomeRoleBehavior.getFallbackHolderAsUser` (HomeRoleBehavior.java:82-116). That method takes the single
 highest-priority MAIN/HOME activity that is not Settings' FallbackHome, and none if two tie. So the rule is
-simply **one HOME app in the image**: in Cocoon mode BananaStrip and the launcher switch leave only Cocoon (agent 1's product checker fails the build if two HOME apps are installed). A holder that stops qualifying
+simply **one HOME app in the image**: in Cocoon mode HypnosStrip and the launcher switch leave only Cocoon (agent 1's product checker fails the build if two HOME apps are installed). A holder that stops qualifying
 is removed and the fallback chosen again (lines 149-170). So AOSP's Provision, whose HOME has a higher priority,
 can hold the role during setup, and Cocoon takes over once Provision disables itself. Agent 8 owns provisioning.
 
@@ -106,7 +106,7 @@ singleTask and singleInstance). `ActivityTaskManagerService.getSecondaryHomeInte
 `config_secondaryHomePackage` instead whenever `config_useSystemProvidedLauncherForSecondary` is true. The Cocoon
 overlay sets both: `rip.moth.cocoonshell` and true. The bottom screen is then Cocoon's even if a user picks another
 primary HOME, and never Launcher3's (the framework default is `com.android.launcher3`, config.xml:5722). The shared
-BananaFrameworksOverlay no longer sets them: each launcher's own overlay does, installed only in its mode.
+HypnosFrameworksOverlay no longer sets them: each launcher's own overlay does, installed only in its mode.
 
 hardware/ayn's dual-screen overlay (`overlay/dualscreen`, inherited by the device) sets per-display focus, no
 mirroring of the default display, and presentations allowed on internal displays. This is what Cocoon's
@@ -154,7 +154,7 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
 
 **No dead Overview key.**
 
-- Nav bar: `BananaNoRecentsSystemUIOverlay` (android/navkeys, installed in both launcher modes by gaming/navkeys.mk) replaces the Recents button with empty space. `config_navBarLayout` is
+- Nav bar: `HypnosNoRecentsSystemUIOverlay` (android/navkeys, installed in both launcher modes by gaming/navkeys.mk) replaces the Recents button with empty space. `config_navBarLayout` is
   `left[.5W],back[1WC];home;space[1WC],right[.5W]`. `NavigationBarInflaterView.getDefaultLayout` (lines 159-166)
   uses that string when the proxy is disabled and the bar is not gestural; `space` is one of its button types
   (line 63).
@@ -162,13 +162,13 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
   `key 580 APP_SWITCH`; that the Thor's pad has this physical key is **unverified**) goes to
   PhoneWindowManager's `AppSwitchKeyRule` (registered unconditionally, line 3341).
   - Its **long press** reads lineage-sdk `config_longPressOnAppSwitchBehavior` (PhoneWindowManager.java:3373-3375).
-    `BananaAppSwitchLineageSDKOverlay` (android/navkeys, both modes) sets it to 8 = `LAST_APP`. `performKeyAction` (lines 2350-2351) then calls lineage-sdk
+    `HypnosAppSwitchLineageSDKOverlay` (android/navkeys, both modes) sets it to 8 = `LAST_APP`. `performKeyAction` (lines 2350-2351) then calls lineage-sdk
     `ActionUtils.switchToLastApp` (ActionUtils.java:84-134). That reads the recent tasks and moves the newest one
     that is neither the HOME package nor SystemUI to the front. It runs in system_server and needs no launcher.
   - Its **short press** stays `Action.APP_SWITCH` = toggleRecentApps, a no-op here. The Lineage setting for it is
     read only when `config_deviceHardwareKeys` has the app-switch bit (lines 3350, 3404-3407), and the ROM's
     value (67 = Home, Back, volume; android/homeboot's overlay) does not. Setting that bit would also change LineageOS's hardware-key and navigation-bar settings, so it is not done.
-    The short press is for the Thor menu's switcher, read by banana-hwd from the input device (interface below).
+    The short press is for the Thor menu's switcher, read by hypnos-hwd from the input device (interface below).
 - Holding the AYN Home key is LAST_APP and double-tap Home is off (agent 8). Nothing here adds a double-tap
   action: one would delay every Home press by the double-tap timeout.
 
@@ -187,7 +187,7 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
    runs without Enhanced Device Access**. Basic play tracking still works through usage stats, which is granted. Not
    replicated on purpose: AYN's service runs commands as root for its callers, its protocol is AYN's and
    unpublished, and a lookalike would be a root shell for any app that finds it. The way forward is to ask the
-   Cocoon developer to support a narrow, documented interface (for example a BananaOS service, guarded by a
+   Cocoon developer to support a narrow, documented interface (for example a HypnOS service, guarded by a
    permission that only the signed Cocoon is given, offering "list game tasks / bring to front / close"), or the
    permissions Cocoon would then request (REAL_GET_TASKS; the ROM can grant those as privileged). Until then,
    switcher 2 covers suspend, resume and close.
@@ -203,9 +203,9 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
      (signature|privileged|recents). `ActivityManager.moveTaskToFront` (REORDER_TASKS) works only while the task is
      alive.
    - close: `ActivityTaskManager.getService().removeTask(taskId)`, needs REMOVE_TASKS (signature|recents|role).
-   - opened by banana-hwd's event for a short press of the pad's app-switch key (keycode 580 on the pad's input
-     device), read without a grab the same way banana-hwd already reads the AYN key. A short press means released
-     before Android's long-press timeout, so the long press stays LAST_APP. **To implement** in banana-hwd and the
+   - opened by hypnos-hwd's event for a short press of the pad's app-switch key (keycode 580 on the pad's input
+     device), read without a grab the same way hypnos-hwd already reads the AYN key. A short press means released
+     before Android's long-press timeout, so the long press stays LAST_APP. **To implement** in hypnos-hwd and the
      Thor menu; the event name is theirs to choose.
 3. **LAST_APP** on the long press of the app-switch key and on holding Home (above): the one-button way back
    to the game.
@@ -229,7 +229,7 @@ signature|installer|verifier|role, so it needs the platform key, not privileged)
   Grants.java and fetch.sh), so another app installed under that name gets nothing.
 - Once per install (keyed by Cocoon's firstInstallTime, in device-protected storage). If the user turns an access
   off, it stays off, across reboots and Cocoon updates (app-op modes survive updates).
-- Off with `persist.banana.cocoon.autogrant=false`.
+- Off with `persist.hypnos.cocoon.autogrant=false`.
 - Covers a Cocoon the owner installs by hand too, at the next boot.
 
 Notification access, the microphone and accessibility are never granted.
@@ -257,7 +257,7 @@ Notification access, the microphone and accessibility are never granted.
 - `fetch.sh --apk` with the real APK accepted it and installed it; a non-APK was refused; the "already here" path ran.
 - CocoonSetup compiled with javac against the API 37 android.jar, with stubs for the two @SystemApi methods and
   SystemProperties. The manifest was linked with aapt2.
-- The three overlays and BananaFrameworks were compiled and linked with tools/gaming-lineage/overlay-compile.sh. The
+- The three overlays and HypnosFrameworks were compiled and linked with tools/gaming-lineage/overlay-compile.sh. The
   framework names were checked against android.jar. The SystemUI and lineage-sdk names were checked by reading
   their `res/values/config.xml`.
 

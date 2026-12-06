@@ -1,4 +1,4 @@
-# BananaOS on LineageOS: what the Linux image does, and how the Android build does it
+# HypnOS on LineageOS: what the Linux image does, and how the Android build does it
 
 The owner's aim: a stripped LineageOS for the AYN Thor with exactly the features of BananaOS's own Linux image
 (`docs/THOR-OS.md`) and BananaOS's menu as the launcher. This page goes through the Linux image feature by feature
@@ -23,8 +23,8 @@ States:
 | Piece | Where | What it is |
 |---|---|---|
 | Launch table | `android/system/launch.conf` | how the launcher starts a game of each of the 63 entries of `buildroot/board/thor/systems.conf` (and 4 alternatives): package, activity, action, data, extras, each read in the emulator's source |
-| Emulators | `android/system/emulators/` | `Android.bp`: 11 `android_app_import` modules (`banana-<emu>`), the phony `banana_emulators` (10 of them) and `banana_emulators_extra` (Winlator); `fetch.sh`: the APKs at pinned versions with SHA-256 |
-| Hardware daemon | `android/system/hwd/` | `banana-hwd` (C, `cc_binary` on /system_ext, `banana-hwd.rc` as its `init_rc`), its client `banana-hwc`, `hwd.conf`, `PROTOCOL.md`, `tests/hwd-test.sh` |
+| Emulators | `android/system/emulators/` | `Android.bp`: 11 `android_app_import` modules (`banana-<emu>`), the phony `hypnos_emulators` (10 of them) and `hypnos_emulators_extra` (Winlator); `fetch.sh`: the APKs at pinned versions with SHA-256 |
+| Hardware daemon | `android/system/hwd/` | `hypnos-hwd` (C, `cc_binary` on /system_ext, `hypnos-hwd.rc` as its `init_rc`), its client `hypnos-hwc`, `hwd.conf`, `PROTOCOL.md`, `tests/hwd-test.sh` |
 | SELinux | `android/system/sepolicy/` | `public/` (the domain type), `private/` (the rules, file contexts), `vendor/` (vendor-labelled nodes) |
 | Properties | `android/system/props/banana.prop` | USB debugging on by default |
 
@@ -33,7 +33,7 @@ States:
 Linux: RetroArch with 49 cores, and Dolphin, ARMSX2, Azahar, PPSSPP, Vita3K, Flycast and ScummVM standalone, DraStic
 or BananaDS for the DS; 54 systems. Android: the same emulators' Android builds, from their projects.
 
-### In the image (`banana_emulators`, `fetch.sh`)
+### In the image (`hypnos_emulators`, `fetch.sh`)
 
 Each APK was downloaded from the URL in `fetch.sh` on 2026-11-14, hashed, its manifest read (package, version, ABIs),
 and deleted.
@@ -52,7 +52,7 @@ and deleted.
 | banana-gamenative | GameNative | 1.4.0 | app.gamenative | GPL-3.0 | `51e7edc667a352c664f7da274d15b973cd054ec04e0b828e2039fb40c334224d` | 571 MB |
 | banana-winlator (extra) | Winlator | 11.2 | com.winlator | LGPL-2.1 | `ea5c81bf0e5b90a6b9ccb8007121ab6738c8646a5a60b341ce0ac2b33f1d100a` | 158 MB |
 
-About 1.2 GB on /product for `banana_emulators` (GameNative is half of it), 1.3 GB with Winlator. All are 64-bit
+About 1.2 GB on /product for `hypnos_emulators` (GameNative is half of it), 1.3 GB with Winlator. All are 64-bit
 (arm64-v8a present in every APK), which the ROM's 64-bit-only zygote needs. They keep their projects' signatures,
 so each updates from its own channel.
 
@@ -131,7 +131,7 @@ already carry.
   (`utils/IntentLaunchManager.kt`, v1.4.0). `launch.conf`'s `[pc]` uses the URI form, the app id read from the
   `.pc` file's `steam = <id>` line, the Linux image's own format. A game not yet downloaded: GameNative's own
   flow takes over (**unverified** what it shows: likely its download page).
-- Redistributable: yes (GPL-3.0 APK from its releases), so it is in `banana_emulators`. It is 571 MB.
+- Redistributable: yes (GPL-3.0 APK from its releases), so it is in `hypnos_emulators`. It is 571 MB.
 
 What maps how:
 
@@ -144,7 +144,7 @@ What maps how:
 | Games copied to the card by hand | imported as custom games in GameNative (or Winlator shortcuts) from their own menus | **not possible** from the shelf by intent alone (GameNative's `exe=` matches only a container it already has; Winlator's game activity isn't exported) |
 | Steam's own Windows client in the prefix | GameNative runs games without it; a game needing Steam's DRM uses GameNative's Steam emulation options | as GameNative does |
 
-**Winlator** (11.2, LGPL-2.1, `banana_emulators_extra`): upstream Winlator's `XServerDisplayActivity` is not
+**Winlator** (11.2, LGPL-2.1, `hypnos_emulators_extra`): upstream Winlator's `XServerDisplayActivity` is not
 exported, so our launcher can only open Winlator, not a game in it. It is the owner's tool for setting up games by
 hand.
 
@@ -156,18 +156,18 @@ the quick menu on the bottom screen over the running game.
 | Part | Android route | State |
 |---|---|---|
 | Which button | `KEY_F24` on `gpio-keys` (the "AYN key" under the bottom screen; measured by thor-features' `thor-aynkey`). The Linux profile's `HW_HOME_KEY=316` was the pad's `BTN_MODE`, a different key | **done here** (`hwd.conf`) |
-| Reading it while a game has focus | `banana-hwd` reads the input device itself (no grab) and sends `EVENT home tap` / `EVENT home hold` (at 3 s, while held) to subscribed clients | **done here** (tested with a stand-in device) |
+| Reading it while a game has focus | `hypnos-hwd` reads the input device itself (no grab) and sends `EVENT home tap` / `EVENT home hold` (at 3 s, while held) to subscribed clients | **done here** (tested with a stand-in device) |
 | Tap: the menu over the game | the launcher brings its activity to the front; the game's activity is paused (`onPause`/`onStop`) and stays in memory. No freezer: an emulator keeps running while paused unless it pauses itself (RetroArch, Dolphin, PPSSPP, Azahar, Flycast pause in `onPause`; **unverified** each) | **needs launcher** |
 | Tap again or the same game: back to the same frame | the launcher moves the game's task to the front (`ActivityManager.moveTaskToFront` or relaunching with `FLAG_ACTIVITY_REORDER_TO_FRONT`); RetroArch with the same ROM and core just comes forward (`onNewIntent`) | **needs launcher** |
 | Another game: the frozen one ends first, saving | the launcher asks the old one to finish (each emulator saves on `onDestroy`/its own quit; Android can kill a stopped app at any time, which the Linux freezer prevented) | **needs launcher**; save-on-kill **unverified** per emulator |
-| Held 3 s: quick menu on the bottom screen over a running game | the launcher draws an overlay window on the bottom display (`TYPE_APPLICATION_OVERLAY`, needs `SYSTEM_ALERT_WINDOW`, a privileged/pre-granted permission) with brightness, profile, fan, lights from `banana-hwd` | **needs launcher**; that the top-screen game keeps running and focused: **unverified** |
+| Held 3 s: quick menu on the bottom screen over a running game | the launcher draws an overlay window on the bottom display (`TYPE_APPLICATION_OVERLAY`, needs `SYSTEM_ALERT_WINDOW`, a privileged/pre-granted permission) with brightness, profile, fan, lights from `hypnos-hwd` | **needs launcher**; that the top-screen game keeps running and focused: **unverified** |
 | The pad's own Home key (`KEY_HOME`) | Android's HOME already (hardware/ayn's keylayout): brings the launcher forward on its own | as Android |
 
 ## Quick menu tiles (THOR-OS.md, `sysstat`)
 
-CPU/GPU load, clocks, temperatures, memory, battery power, fan: `banana-hwd`'s `STATS` with sysstat's keys
+CPU/GPU load, clocks, temperatures, memory, battery power, fan: `hypnos-hwd`'s `STATS` with sysstat's keys
 (**done here**). Under SELinux, the GPU's kgsl nodes are vendor-labelled and not granted until their type is read on a
-Thor (`sepolicy/vendor/banana_hwd.te`): `gpu`/`gpu_mhz` missing until then (**needs ROM**, one line each). Battery and
+Thor (`sepolicy/vendor/hypnos_hwd.te`): `gpu`/`gpu_mhz` missing until then (**needs ROM**, one line each). Battery and
 memory also come from Android's own APIs (`PROTOCOL.md`).
 
 ## Sleep (THOR-OS.md, `bananad`, `handheld sleep`)
@@ -184,7 +184,7 @@ memory also come from Android's own APIs (`PROTOCOL.md`).
 
 Linux: ROCKNIX's curve on `pwm1` in a loop (mainline's device tree maps no zone to the fan). AYN's kernel, which
 LineageOS uses, **does** map it: `pwm-fan` is a cooling device that `step_wise` drives from several zones, and a
-write to `pwm1` is undone at the next evaluation. So `banana-hwd` moves the trip points bound to the fan, the method
+write to `pwm1` is undone at the next evaluation. So `hypnos-hwd` moves the trip points bound to the fan, the method
 and safety rules of thor-features' `fanctl` (Apache-2.0): profiles `stock`, `quiet` (the default: only `usb-therm`'s
 43 °C trip, which spun the fan at idle while charging, moved to 60 °C), `moderate` (-5 °C), `aggressive` (-10 °C),
 `max` (from 40 °C). Never above a boot value, never a trip removed. No "off" and no fixed speed on this kernel: those
@@ -195,7 +195,7 @@ curve editor is `FAN CURVE` (mode `custom`; docs/gaming-lineage/parity.md).
 
 ## Stick lights (THOR-OS.md, `handheld leds`)
 
-Off, battery colour, the system's colour, one colour, three levels, breathing: all in `banana-hwd` (`LEDS ...`), on
+Off, battery colour, the system's colour, one colour, three levels, breathing: all in `hypnos-hwd` (`LEDS ...`), on
 AYN's nodes `left:stick:0`-`3` and `right:stick:0`-`3` (`multi_intensity` "R G B", from LineageOS's hardware/ayn), with
 SELinux through the attribute hardware/ayn exports for its own AynParts. **done here**; on a Thor **unverified**.
 
@@ -210,7 +210,7 @@ charging only, which doesn't conflict.
 ## Performance modes (THOR-OS.md, `banana-perf`)
 
 Per-system and per-game profiles (`ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic`):
-`PERF SET` and `GAME START <system> <profile>` in `banana-hwd`. On AYN's kernel every cluster stays on `walt`; only
+`PERF SET` and `GAME START <system> <profile>` in `hypnos-hwd`. On AYN's kernel every cluster stays on `walt`; only
 limits, floors and top-app's `uclamp.min` move, never under the vendor's floors (docs/gaming-lineage/perf.md is the
 specification). **done here**. Qualcomm's power HAL also moves these limits for its boosts; whether it undoes the caps during a game:
 **unverified** (if it does: **needs ROM**, its `perfconfigstore.xml`/boost hints). The GPU boost row: offered only if
@@ -223,8 +223,8 @@ the kernel's table has the higher clock (AYN's kgsl table not read here): **unve
 | the menu on both panels through KMS | the launcher as HOME on the top display and SECONDARY_HOME on the bottom one (ROM overlay) | **needs launcher** / ROM agent's overlay |
 | RetroArch on one panel, the menu's game panel (save/load/companions) on the other | RetroArch on the top display; the launcher's game panel on the bottom display while the game runs (two apps resumed at once: Android's multi-resume) | **needs launcher**; RetroArch's commands from our panel (save/load state) need RetroArch's network command interface (UDP 55355, `network_cmd_enable` in the config we pass): **unverified** |
 | a "second screen" window (melonDS, Azahar) to the bottom panel | each app's own handling of a second display (Azahar and melonDS have dual-screen options; none was tried on two displays) | **unverified** |
-| a PC game's bottom screen switched off | the device state `TOP_SCREEN_ONLY` (device/ayn/odin2thor's device_state_configuration.xml), requested by ThorMenu; touch alone off with `banana-hwd TOUCH bottom off` | **needs ThorMenu** (docs/gaming-lineage/parity.md, "Screens") |
-| both panels' brightness separately | Android's per-display brightness: the device tree no longer leads the bottom panel's brightness from the top one (no `leadDisplayAddress`). `banana-hwd BACKLIGHT` is off on LineageOS (SELinux keeps the backlight nodes from it) | **needs ThorMenu** |
+| a PC game's bottom screen switched off | the device state `TOP_SCREEN_ONLY` (device/ayn/odin2thor's device_state_configuration.xml), requested by ThorMenu; touch alone off with `hypnos-hwd TOUCH bottom off` | **needs ThorMenu** (docs/gaming-lineage/parity.md, "Screens") |
+| both panels' brightness separately | Android's per-display brightness: the device tree no longer leads the bottom panel's brightness from the top one (no `leadDisplayAddress`). `hypnos-hwd BACKLIGHT` is off on LineageOS (SELinux keeps the backlight nodes from it) | **needs ThorMenu** |
 
 ## Web browser (THOR-OS.md "The web browser")
 
@@ -266,7 +266,7 @@ Updater app is removed by the ROM (it would offer LineageOS's builds). Applying 
 
 | Linux | Android | State |
 |---|---|---|
-| on by default, no password; network card (ssh), serial console, adb | adb over USB, on at boot: `persist.sys.usb.config=mtp,adb` (`props/banana.prop`; the ROM's `banana.mk` sets it already) | **done here** |
+| on by default, no password; network card (ssh), serial console, adb | adb over USB, on at boot: `persist.sys.usb.config=mtp,adb` (`props/banana.prop`; the ROM's `hypnos.mk` sets it already) | **done here** |
 | no password | `ro.adb.secure=0`: build with `WITH_ADB_INSECURE=true` (LineageOS's switch). The ROM keeps authorization by default (the computer's key accepted once on screen). `banana.prop` explains the trade-off: anyone with a cable gets a shell, root on userdebug | **needs ROM** (a build-time choice) |
 | network card over USB, ssh | `adb forward`/`adb shell`; RNDIS tethering exists in Android's USB menu | as Android |
 | serial root shell | none | **not possible** |
@@ -276,7 +276,7 @@ Updater app is removed by the ROM (it would offer LineageOS's builds). Applying 
 | Linux | Android | State |
 |---|---|---|
 | themes (Thor OLED default, the others selectable) | the launcher's own rendering of the same themes | **needs launcher** |
-| first-time setup: language, Wi-Fi, time zone, name, RetroAchievements, home server, Steam, fan and lights, box art | the launcher's setup, using Android's settings intents for Wi-Fi/time zone/language (no setup wizard: the ROM removes it), `banana-hwd` for fan and lights, GameNative's own screen for Steam | **needs launcher**; Steam step: in GameNative |
+| first-time setup: language, Wi-Fi, time zone, name, RetroAchievements, home server, Steam, fan and lights, box art | the launcher's setup, using Android's settings intents for Wi-Fi/time zone/language (no setup wizard: the ROM removes it), `hypnos-hwd` for fan and lights, GameNative's own screen for Steam | **needs launcher**; Steam step: in GameNative |
 | permissions an emulator asks for at its first start (all-files access) | **needs ROM**: pre-grant at first boot (`MANAGE_EXTERNAL_STORAGE` app-op for RetroArch, Azahar, Vita3K and the launcher; runtime permissions through `default-permissions` XML), else each emulator asks once | **needs ROM** / **needs launcher** (a privileged launcher with `MANAGE_APP_OPS_MODES` can set the app-op itself) |
 
 ## Sound, Wi-Fi, Bluetooth, memory, tuning
@@ -300,7 +300,7 @@ Checked on a PC:
   of `systems.conf`;
 - RetroArch's Android cores: every core `launch.conf` names was listed on buildbot's arm64-v8a nightly;
 - DepotDownloader 3.4.0 `linux-arm64`: its ELF interpreter and libraries (glibc), so it can't run on bionic;
-- `banana-hwd` and `banana-hwc`: built with GCC and Clang (`-Wall -Wextra -Werror`) for the host and cross-compiled
+- `hypnos-hwd` and `hypnos-hwc`: built with GCC and Clang (`-Wall -Wextra -Werror`) for the host and cross-compiled
   for aarch64 (glibc); `tests/hwd-test.sh` (82 checks) against two made-up kernels' `/sys` (AYN's vendor kernel and
   mainline), with AddressSanitizer and UBSan clean; the Home button through a pipe standing in for the input device.
 

@@ -1,0 +1,21 @@
+# HypnOS: stop QTI vendor services that do nothing useful on the AYN Thor once the system has booted.
+# Installed to /product/etc/init only with HYPNOS_STRIP_VENDOR=true (android/product/gaming/strip.mk; off by default).
+# Inventory of every vendor service and why only these are listed: docs/gaming-lineage/vendor-services.md.
+#
+# Why this works from /product (system/core init, lineage-24.0):
+#  * init reads /product/etc/init after /vendor and /odm (init/README.md, "Directories = [... /product/etc/init]").
+#  * Only /vendor and /odm scripts run in the vendor_init subcontext (init/subcontext.cpp); a /product script runs in
+#    init itself, so sys.boot_completed is a valid trigger for it (action_parser.cpp IsActionableProperty).
+#  * "stop" is never run in a subcontext (builtins.cpp: {"stop", {1, 1, {false, do_stop}}}) and finds the service by
+#    name whichever partition defined it. Service::Stop() sets SVC_DISABLED, so it does not restart.
+#  * SELinux: init may kill any domain (system/sepolicy private/init.te: allow init domain:process { getpgid sigkill
+#    signal }). No policy change is needed.
+#
+# To get a service back for debugging (QXDM logs, ...): adb root; adb shell start vendor.diag-router.
+
+on property:sys.boot_completed=1
+    # QTI diagnostics router (QXDM/QPST logging over USB or to file). Started at early-boot by
+    # vendor/etc/init/vendor.qti.diag.rc and resident for the life of the system. Nothing in normal use depends on
+    # it: clients that log to diag just lose their log channel. Not a declared HAL (absent from the VINTF manifest),
+    # so no client waits on it.
+    stop vendor.diag-router

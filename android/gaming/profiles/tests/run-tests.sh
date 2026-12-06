@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the per-game profiles with the host's compiler (warnings as errors, AddressSanitizer and UBSan where the
-# compiler has them) and runs both tests: the logic (gameprof-test.c) and the glue to banana-hwd against stand-ins
-# for banana-hwd's hardware functions (gameprof-hwd-test.c). No Thor, no Android tree needed.
+# compiler has them) and runs both tests: the logic (gameprof-test.c) and the glue to hypnos-hwd against stand-ins
+# for hypnos-hwd's hardware functions (gameprof-hwd-test.c). No Thor, no Android tree needed.
 #   sh android/gaming/profiles/tests/run-tests.sh
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)

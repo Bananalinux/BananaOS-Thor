@@ -161,7 +161,7 @@ action; both panels' frames are measured in each), and the menu opening over a r
   IntendedVsync; janky = completed after FrameDeadline, or over one vsync period on releases without it; missed
   vsyncs = vsyncs each frame overran) and SurfaceFlinger's present times (intervals between presents; janky =
   an interval over 1.5 periods; missed vsyncs = round(interval / period) − 1). Each window and layer is put on its
-  panel by its activity's class name (`.HomeActivity` top, `.BottomActivity` bottom for BananaLauncher, whatever
+  panel by its activity's class name (`.HomeActivity` top, `.BottomActivity` bottom for HypnosLauncher, whatever
   `SECONDARY_HOME` resolves to elsewhere) and judged against that panel's period. With `perfetto = yes` the
   harness also records SurfaceFlinger's frame timeline (`configs/perfetto-frametimeline.pbtxt`) and, when
   `trace_processor_shell` is on the PC, adds `frames.*.ft.*` from its jank and present types (on Android 14+
@@ -224,7 +224,7 @@ Single parts: `ram`, `timing --only home,resume`, `frames --only scroll,scroll_b
 `configs/common.ini` holds what both sides share (the game and its intent, the second app, the panels' periods,
 run counts, durations); `configs/stock.ini` and `configs/ours.ini` hold the differences: the launcher (`auto`:
 resolved on the device for `HOME` and `SECONDARY_HOME`; a component may be given), the Thor menu's package (ours:
-`org.bananaos.thormenu`; stock: AYN's, to find with `discover`), regexes naming the input devices, and the
+`org.hypnos.thormenu`; stock: AYN's, to find with `discover`), regexes naming the input devices, and the
 **actions**: one-line recipes, e.g.
 
 ```

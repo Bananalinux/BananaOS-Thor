@@ -11,20 +11,20 @@ What this part adds (all under `android/homeboot/`, pulled in by `android/produc
 
 | Module | What |
 |---|---|
-| `BananaHomeBootFrameworksOverlay` | no keyguard from the framework side; don't wait for the wallpaper at boot |
-| `BananaHomeBootSettingsProviderOverlay` | rotation locked to landscape (provisioning is the strip's `BananaProvisionOverlay`) |
-| `BananaHomeBootLineageSDKOverlay` | Home key: hold = last app, double tap = nothing; the pad's Home/Back keys declared |
-| `BananaHomeBootLineageSettingsOverlay` | LineageOS stats off (nobody is asked, there is no wizard) |
-| `banana-bootanimation.zip` + `ro.product.bootanim.file` | a boot animation that stops within 100 ms of the system being ready |
+| `HypnosHomeBootFrameworksOverlay` | no keyguard from the framework side; don't wait for the wallpaper at boot |
+| `HypnosHomeBootSettingsProviderOverlay` | rotation locked to landscape (provisioning is the strip's `HypnosProvisionOverlay`) |
+| `HypnosHomeBootLineageSDKOverlay` | Home key: hold = last app, double tap = nothing; the pad's Home/Back keys declared |
+| `HypnosHomeBootLineageSettingsOverlay` | LineageOS stats off (nobody is asked, there is no wizard) |
+| `hypnos-bootanimation.zip` + `ro.product.bootanim.file` | a boot animation that stops within 100 ms of the system being ready |
 | `release/` (release-config contribution) | `enable_home_delay` pinned off, read-only: Home never waits for SystemUI's theme |
-| `BANANA_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), the launcher's secondary home appears on it |
-| `init.banana-homeboot.rc` + `sepolicy/private` | `persist.banana.navbar`: the top screen's navigation bar, hidden by default |
-| `BananaFirstRun` (only with `BANANA_FIRSTRUN=true`, default off) | the platform half of the lean first run the launcher draws: locale, time zone, Wi-Fi, card format (section 1, "Optional lean first run") |
+| `HYPNOS_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), the launcher's secondary home appears on it |
+| `init.hypnos-homeboot.rc` + `sepolicy/private` | `persist.hypnos.navbar`: the top screen's navigation bar, hidden by default |
+| `HypnosFirstRun` (only with `HYPNOS_FIRSTRUN=true`, default off) | the platform half of the lean first run the launcher draws: locale, time zone, Wi-Fi, card format (section 1, "Optional lean first run") |
 | `tools/boot-markers.sh` | prints the boot's milestones from a Thor's logs (for the measurements) |
 | `tests/test-homeboot.sh` | host tests for the above |
 
-"The launcher" below is whichever HOME app the build has (`BANANA_LAUNCHER`, lineage_banana_thor.mk): BananaLauncher
-(`org.bananaos.launcher`, the default, gaming/launcher.mk) or Cocoon (`rip.moth.cocoonshell`, gaming/cocoon.mk).
+"The launcher" below is whichever HOME app the build has (`HYPNOS_LAUNCHER`, lineage_hypnos_thor.mk): HypnosLauncher
+(`org.hypnos.launcher`, the default, gaming/launcher.mk) or Cocoon (`rip.moth.cocoonshell`, gaming/cocoon.mk).
 Nothing in this part depends on which.
 
 ## 1. The boot path
@@ -36,48 +36,48 @@ What happens from power-on to the launcher, and what each step needs:
    until then Settings' `FallbackHome` (a blank, direct-boot-aware HOME of priority -1000) is shown for a moment
    unless the launcher itself is direct-boot aware (the launcher module's call).
 3. `DEVICE_PROVISIONED` and `USER_SETUP_COMPLETE` are already 1 (seeded into the fresh settings database by
-   `BananaProvisionOverlay`), so nothing setup-related runs.
+   `HypnosProvisionOverlay`), so nothing setup-related runs.
 4. The launcher is the only HOME left: it opens on the top display with no chooser. The bottom display, which supports a HOME
    (`isHomeSupported="true"` in odin2thor `configs/display/display_settings.xml`), gets the launcher's `SECONDARY_HOME`.
 5. WindowManager waits for the windows to draw, asks the boot animation to stop, enables the screen and input
    (`wm_boot_animation_done`), then ActivityManager sets `sys.boot_completed`.
 
-### Boot-path audit of the merged product (every step BananaOS adds or removes)
+### Boot-path audit of the merged product (every step HypnOS adds or removes)
 
-Read from the merged tree (banana.mk inherits gaming/{launcher,cocoon,navkeys,strip,home-boot,thormenu,parity,perf,
+Read from the merged tree (hypnos.mk inherits gaming/{launcher,cocoon,navkeys,strip,home-boot,thormenu,parity,perf,
 gamemode,bench}.mk). "Critical" = between init and the launcher's first frame on the top panel (and the bottom panel's
 SECONDARY_HOME, which starts in the same `startHomeOnAllDisplays` pass).
 
 | # | Step | Where | When it runs | Critical? |
 |---|---|---|---|---|
-| 1 | `on property:persist.banana.navbar=*` -> `setprop qemu.hw.mainkeys` | init.banana-homeboot.rc | when init queues property triggers (late-init) and when the value changes; before zygote | on the path, ~0 ms (one setprop) |
-| 2 | `on boot`: zram `comp_algorithm` from `ro.banana.perf.zram_comp`; MGLRU on `persist.banana.perf.mglru` | android/perf/init/init.banana.perf.rc | `boot` trigger | on the path, ~0 ms. Ordering risk (perf area): `comp_algorithm` can only be written before the zram device is sized; if the vendor's `swapon_all` ran earlier the write fails harmlessly and lz4 is not applied. **Unverified** |
-| 3 | `banana-hwd` (class main, priority -4) | android/system/hwd/banana-hwd.rc | `class_start main`, in parallel with zygote | not waited for by anything; competes for CPU only (small) |
-| 4 | `stop vendor.diag-router` | android/product/strip/vendor (only with `BANANA_STRIP_VENDOR`) | `sys.boot_completed=1` | after Home: no |
+| 1 | `on property:persist.hypnos.navbar=*` -> `setprop qemu.hw.mainkeys` | init.hypnos-homeboot.rc | when init queues property triggers (late-init) and when the value changes; before zygote | on the path, ~0 ms (one setprop) |
+| 2 | `on boot`: zram `comp_algorithm` from `ro.hypnos.perf.zram_comp`; MGLRU on `persist.hypnos.perf.mglru` | android/perf/init/init.hypnos.perf.rc | `boot` trigger | on the path, ~0 ms. Ordering risk (perf area): `comp_algorithm` can only be written before the zram device is sized; if the vendor's `swapon_all` ran earlier the write fails harmlessly and lz4 is not applied. **Unverified** |
+| 3 | `hypnos-hwd` (class main, priority -4) | android/system/hwd/hypnos-hwd.rc | `class_start main`, in parallel with zygote | not waited for by anything; competes for CPU only (small) |
+| 4 | `stop vendor.diag-router` | android/product/strip/vendor (only with `HYPNOS_STRIP_VENDOR`) | `sys.boot_completed=1` | after Home: no |
 | 5 | Removed: LineageSetupWizard, Launcher3*, Provision (strip) | strip | - | removes the wizard and the chooser from the path |
-| 6 | Provisioned by default (`BananaProvisionOverlay`) | strip | settings DB creation on first boot | removes the "setup in progress" block on Home |
-| 7 | Boot animation `banana-bootanimation.zip` | homeboot | from SurfaceFlinger start until WM asks it to stop | on the path; stops within one 100 ms frame instead of LineageOS's ~3.5 s `c` part |
+| 6 | Provisioned by default (`HypnosProvisionOverlay`) | strip | settings DB creation on first boot | removes the "setup in progress" block on Home |
+| 7 | Boot animation `hypnos-bootanimation.zip` | homeboot | from SurfaceFlinger start until WM asks it to stop | on the path; stops within one 100 ms frame instead of LineageOS's ~3.5 s `c` part |
 | 8 | `enable_home_delay` DISABLED, READ_ONLY (release config) | homeboot/release | build time | removes a possible 15 s hold before the first Home |
 | 9 | `config_checkWallpaperAtBoot` false, no keyguard | homeboot overlays | screen enable | removes two waits |
 | 10 | FallbackHome (Settings) until user 0 unlocks | AOSP | first HOME start | on the path for one or two frames: neither launcher is `directBootAware`; with no credential the unlock follows at once |
-| 11 | The launcher starts (process + first frame of both activities) | launcher / cocoon | after unlock | **the** critical step. BananaLauncher is `android:persistent="true"` (privileged, so honoured), which also makes AMS start its process at unlock; it is not dexpreopted (`dex_preopt: enabled: false` in its Android.bp) and mostly native. Cocoon is speed-compiled (cocoon.mk and `BANANA_PERF_SPEED_APPS`) |
+| 11 | The launcher starts (process + first frame of both activities) | launcher / cocoon | after unlock | **the** critical step. HypnosLauncher is `android:persistent="true"` (privileged, so honoured), which also makes AMS start its process at unlock; it is not dexpreopted (`dex_preopt: enabled: false` in its Android.bp) and mostly native. Cocoon is speed-compiled (cocoon.mk and `HYPNOS_PERF_SPEED_APPS`) |
 | 12 | `CocoonSetup` grants (Cocoon mode only) | android/cocoon/setup | `LOCKED_BOOT_COMPLETED`, again at `BOOT_COMPLETED` | after Home: both broadcasts are sent from `finishBooting` / unlock, after the boot animation has stopped. The first Cocoon frame can therefore run before its grants on the very first boot (Cocoon's area; its receiver comment says so) |
-| 13 | `BananaGameSetup` emulator installs | android/gaming/setup | `BOOT_COMPLETED` -> a low-priority job a minute later | after Home: no. On the first boot it installs and dexopts APKs in the background for a while, which competes with the first game launch (and with the optional first run) |
+| 13 | `HypnosGameSetup` emulator installs | android/gaming/setup | `BOOT_COMPLETED` -> a low-priority job a minute later | after Home: no. On the first boot it installs and dexopts APKs in the background for a while, which competes with the first game launch (and with the optional first run) |
 | 14 | PinnerService pins the HOME app's APK (60 MB, `config_pinnerHomePinBytes`) and ThorMenu / SystemUI (perf overlay) | AOSP + perf | async on PinnerService's thread at start / unlock | not waited for; some I/O during boot |
 | 15 | ThorMenu, navkeys overlays, parity/bench | thormenu, navkeys, parity, bench | ThorMenu has no boot receiver; RROs are resolved at package scan | no |
 
-**Blocking finding (not my area: launcher / integration).** The default `BANANA_LAUNCHER=banana` installs no HOME
+**Blocking finding (not my area: launcher / integration).** The default `HYPNOS_LAUNCHER=hypnos` installs no HOME
 app at all in the merged tree: `gaming/launcher.mk` is still the empty placeholder, and `android/launcher/Android.bp`
 is renamed `Android.bp.disabled` (its README still says Cocoon is the ROM's only launcher). With Launcher3 and the
 wizard stripped, a default build would boot to Settings' FallbackHome and stay there (a blank screen that waits for a
-real HOME). Until launcher.mk adds `BananaLauncher` (with its Android.bp re-enabled and the APK in `prebuilt/`), only
-`BANANA_LAUNCHER=cocoon` boots to a launcher. `tools/gaming-lineage/check-product.sh` reports this as
-"BANANA_LAUNCHER=banana needs the HOME app BananaLauncher installed".
+real HOME). Until launcher.mk adds `HypnosLauncher` (with its Android.bp re-enabled and the APK in `prebuilt/`), only
+`HYPNOS_LAUNCHER=cocoon` boots to a launcher. `tools/gaming-lineage/check-product.sh` reports this as
+"HYPNOS_LAUNCHER=hypnos needs the HOME app HypnosLauncher installed".
 
 ### First run: none, and why
 
 Decision: **no first-run screens.** The device is provisioned from the first boot by exactly one mechanism,
-the strip's `BananaProvisionOverlay` (`android/product/strip/provision`: `def_device_provisioned`,
+the strip's `HypnosProvisionOverlay` (`android/product/strip/provision`: `def_device_provisioned`,
 `def_user_setup_complete` = true, fwb `packages/SettingsProvider/res/values/defaults.xml`, loaded by
 `DatabaseHelper.loadGlobalSettings` / `loadSecureSettings`). LineageSetupWizard is removed, and AOSP's Provision does
 not come back with it (the build collects overrides from the unfiltered package list, so the wizard's
@@ -93,13 +93,13 @@ not come back with it (the build collects overrides from the unfiltered package 
   (the launcher and Thor-menu parts). LineageOS's stats default is switched back off because nobody would be asked
   (`vendor/lineage` sets `def_stats_collection` true, its wizard asks; `SetupWizardUtils.handleEnableMetrics`).
 - Stock parity: AYN's firmware has a first run (Google's). On the **full** edition, Google's setup wizard may come with
-  the GApps package set; with `ro.setupwizard.mode=DISABLED` (banana.mk) and the device already provisioned it should
+  the GApps package set; with `ro.setupwizard.mode=DISABLED` (hypnos.mk) and the device already provisioned it should
   step aside, and the account is added from Settings > Accounts or Play Store. **Unverified** until a full-edition
   build boots. If the owner wants a guided first run back, the switch is to keep LineageSetupWizard (drop it from
-  the strip) and drop `BananaProvisionOverlay`: the wizard
+  the strip) and drop `HypnosProvisionOverlay`: the wizard
   (HOME priority 9, `packages/apps/SetupWizard/app/src/main/AndroidManifest.xml`) then runs first and ends in the launcher.
 
-### Optional lean first run (`BANANA_FIRSTRUN=true`, default off)
+### Optional lean first run (`HYPNOS_FIRSTRUN=true`, default off)
 
 For the owner's question "can we have a first run without a wizard". Off by default; the default stays "none".
 
@@ -108,29 +108,29 @@ For the owner's question "can we have a first run without a wizard". Off by defa
   Wi-Fi, time zone, storage card. Then it is the normal launcher. Boot time is unchanged; the helper process only
   starts on the launcher's first call.
 - **Split.** The launcher owns the UI and the order. The settings writes that need platform permissions are in a
-  tiny helper, `BananaFirstRun` (`android/homeboot/firstrun`): a platform-signed, call()-only ContentProvider on
-  /system_ext, with no activity, no boot receiver and no UI. `BANANA_FIRSTRUN=true` only adds that module
+  tiny helper, `HypnosFirstRun` (`android/homeboot/firstrun`): a platform-signed, call()-only ContentProvider on
+  /system_ext, with no activity, no boot receiver and no UI. `HYPNOS_FIRSTRUN=true` only adds that module
   (home-boot.mk). The launcher needs no build switch of its own: the helper's presence is the switch.
 - **Why a helper, not the launcher itself.** Changing the system locale (`CHANGE_CONFIGURATION`), the time settings
   (`WRITE_SECURE_SETTINGS`) and formatting a card (`MOUNT_FORMAT_FILESYSTEMS`) are signature/privileged
   permissions, and the locale needs the hidden `LocalePicker`. Keeping them in a 300-line helper keeps them out of a
   launcher that also runs a native core and parses files from the card, and lets Cocoon use the same flow.
 
-#### The interface BananaLauncher calls
+#### The interface HypnosLauncher calls
 
-All calls are `ContentResolver.call(Uri.parse("content://org.bananaos.firstrun"), method, arg, extras)` from a
+All calls are `ContentResolver.call(Uri.parse("content://org.hypnos.firstrun"), method, arg, extras)` from a
 background thread (they are binder calls; `formatCard` and `wifiScan` return at once). Every result Bundle has
-`ok` (boolean) and, if false, `error` (String). The caller needs the permission `org.bananaos.permission.FIRSTRUN`
-(`signature|privileged`): add `<uses-permission android:name="org.bananaos.permission.FIRSTRUN"/>` to the launcher's
-manifest. BananaLauncher gets it from its platform signature; Cocoon would get it as a privileged app (add it to its
-privapp-permissions file). For package visibility add `<queries><provider android:authorities="org.bananaos.firstrun"/></queries>`
-(BananaLauncher already has `QUERY_ALL_PACKAGES`).
+`ok` (boolean) and, if false, `error` (String). The caller needs the permission `org.hypnos.permission.FIRSTRUN`
+(`signature|privileged`): add `<uses-permission android:name="org.hypnos.permission.FIRSTRUN"/>` to the launcher's
+manifest. HypnosLauncher gets it from its platform signature; Cocoon would get it as a privileged app (add it to its
+privapp-permissions file). For package visibility add `<queries><provider android:authorities="org.hypnos.firstrun"/></queries>`
+(HypnosLauncher already has `QUERY_ALL_PACKAGES`).
 
 | Method | arg / extras | Returns | Notes |
 |---|---|---|---|
 | `state` | - | `version` (int, 1), `done` (boolean) | Call on first start. If `acquireUnstableContentProviderClient` returns null (helper not built) or `done` is true: no first run |
 | `locales` | - | `locales` (String[], BCP 47 tags the build ships), `current` (String) | The system's own list (`LocalePicker.getSupportedLocales`). Show names with `Locale.forLanguageTag(t).getDisplayName(locale)` |
-| `setLocale` | arg = tag, e.g. `de-DE` | - | System locale for every app. The launcher's activity gets a configuration change (`locale` is not in BananaLauncher's `configChanges`, so it is recreated: save the page index in `onSaveInstanceState`, or add `locale\|layoutDirection` to `configChanges` and reload strings) |
+| `setLocale` | arg = tag, e.g. `de-DE` | - | System locale for every app. The launcher's activity gets a configuration change (`locale` is not in HypnosLauncher's `configChanges`, so it is recreated: save the page index in `onSaveInstanceState`, or add `locale\|layoutDirection` to `configChanges` and reload strings) |
 | `wifiState` | - | `enabled` (boolean), `ssid` (String, "" if none) | Poll every 1-2 s on the Wi-Fi page to show "connected" |
 | `setWifiEnabled` | arg = `true`/`false` | - | |
 | `wifiScan` | - | `ssid` (String[]), `security` (String[]: `open`, `psk`, `sae`, `eap`, `wep`), `level` (int[], 0-4) | Starts a scan and returns the last results; call every ~5 s. Works with location off. Results may repeat an SSID (one per access point): group by SSID, keep the best level |
@@ -147,8 +147,8 @@ Order the launcher should use: `state` -> language (`locales`, `setLocale`) -> W
 throws (helper updated away, permission missing), skip the first run rather than block the launcher.
 
 Testing without the launcher: on a userdebug build, `adb root`, then `adb shell content call --uri
-content://org.bananaos.firstrun --method state` (and `--method card`, `--method setTimeZone --arg Europe/Berlin`).
-Start the first run again: `adb shell pm clear org.bananaos.firstrun`.
+content://org.hypnos.firstrun --method state` (and `--method card`, `--method setTimeZone --arg Europe/Berlin`).
+Start the first run again: `adb shell pm clear org.hypnos.firstrun`.
 
 **Unverified:** the helper was written against lineage-24.0's APIs and never compiled (`LocalePicker`,
 `StorageManager.getDisks/getVolumes/partitionPublic`, `DiskInfo`/`VolumeInfo` hidden fields, `WifiManager.connect`).
@@ -158,7 +158,7 @@ or vfat is vold's choice.
 ### No launcher chooser, ever
 
 The chooser (ResolverActivity) only appears when two HOME activities tie for best match with no default. In this
-image: the launcher (BananaLauncher's HOME has priority 2, Cocoon's 0) and Settings' FallbackHome (-1000). Launcher3, Launcher3QuickStep, Launcher3QuickStepGo,
+image: the launcher (HypnosLauncher's HOME has priority 2, Cocoon's 0) and Settings' FallbackHome (-1000). Launcher3, Launcher3QuickStep, Launcher3QuickStepGo,
 LineageSetupWizard and Provision are not installed (the strip, gaming/strip.mk). The launcher's HOME role default
 is the launcher module's. Risk: any app the user installs later that declares HOME brings the chooser back, as on stock Android.
 
@@ -187,10 +187,10 @@ the few portrait apps (some launchers' settings, phone-style apps) people expect
 
 The controller has Home (102) and Back (158) keys (hardware/ayn `configs/keylayout/Vendor_045e_Product_028e_Version_1234.kl`),
 and Android's gesture navigation needs Launcher3QuickStep, which is removed; so the 3-button bar on the top screen only
-costs pixels. `persist.banana.navbar=hidden` (default) makes init set `qemu.hw.mainkeys=1` before system_server
+costs pixels. `persist.hypnos.navbar=hidden` (default) makes init set `qemu.hw.mainkeys=1` before system_server
 starts, and `DisplayPolicy` then gives the default display no navigation bar (fwb `DisplayPolicy.java`, constructor:
 `config_showNavigationBar`, overridden by `qemu.hw.mainkeys`). `shown` brings it back at the next boot:
-`adb shell setprop persist.banana.navbar shown && adb reboot` (the Thor menu may offer it: the property is settable by
+`adb shell setprop persist.hypnos.navbar shown && adb reboot` (the Thor menu may offer it: the property is settable by
 `platform_app`). The status bar is untouched and the immersive-mode hint is already off (vendor/lineage
 `def_immersive_mode_confirmations`). The bottom screen keeps its bar (a secondary display with system decorations
 always has one).
@@ -209,7 +209,7 @@ default display, so the same switch applies to it.
 | Button | Linux key | Android keycode | Who handles it |
 |---|---|---|---|
 | Home on the controller | `KEY_HOME` (102) | `HOME` (hardware/ayn keylayout) | PhoneWindowManager: goes home (below). Apps never see it |
-| AYN key under the bottom screen | `KEY_F24` (194) on `gpio-keys` | `F24` (fwb `data/keyboards/Generic.kl:216`; no device-specific `gpio-keys.kl` exists in odin2thor, qcs8550-common or hardware/ayn) | not intercepted by PhoneWindowManager: delivered to the focused app; banana-hwd reads the device in parallel and opens the Thor menu (the Thor menu, `android/system/hwd/PROTOCOL.md`) |
+| AYN key under the bottom screen | `KEY_F24` (194) on `gpio-keys` | `F24` (fwb `data/keyboards/Generic.kl:216`; no device-specific `gpio-keys.kl` exists in odin2thor, qcs8550-common or hardware/ayn) | not intercepted by PhoneWindowManager: delivered to the focused app; hypnos-hwd reads the device in parallel and opens the Thor menu (the Thor menu, `android/system/hwd/PROTOCOL.md`) |
 | Mode/guide on the controller | `BTN_MODE` (316) | `BUTTON_MODE` (hardware/ayn keylayout) | delivered to the game; free for an emulator's menu hotkey (RetroArch's menu toggle, the emulator defaults) |
 | Back on the controller | `KEY_BACK` (158) | `BACK` | Android's Back |
 | also mapped | 580 / 583 / 591 / 99 | `APP_SWITCH` / `ASSIST` / `DO_NOT_DISTURB` / `SYSRQ` (screenshot) | **unverified** whether physical buttons send these |
@@ -291,7 +291,7 @@ numbers at the commit read on 2026-12-06):
    `shouldDelayHomeLaunch` (false: flag pinned off), `ActivityStartController.startHomeActivity` (:167):
    `ACTIVITY_TYPE_HOME`, fullscreen, `FLAG_ACTIVITY_NEW_TASK`. The launcher's task already exists (singleTask), so this
    is a **move to front plus `onNewIntent`**, a `TRANSIT_TO_FRONT` shell transition, not a new activity.
-5. **Pause and resume.** The game's activity is paused, then stopped. BananaLauncher's HomeActivity has
+5. **Pause and resume.** The game's activity is paused, then stopped. HypnosLauncher's HomeActivity has
    `resumeWhilePausing="true"`, so it resumes without waiting for the game's `onPause` (otherwise up to
    `PAUSE_TIMEOUT` = 500 ms, ActivityRecord.java:411, behind a slow game). Then `onRestart`/`onStart`/`onNewIntent`/
    `onResume` in the launcher's process, which is already running (warm).
@@ -306,11 +306,11 @@ Our settings on this path:
 | Setting | Where | Effect on Home |
 |---|---|---|
 | Double tap on Home = nothing | homeboot LineageSDK overlay | removes a 300 ms wait on every press |
-| `def_window_transition_scale` = 50% (AOSP 100%), `def_window_animation_scale` = 50% | android/product/overlay/BananaSettingsProvider | the slide-in takes 250 ms instead of 500 ms. Scale 0 (Developer options) removes it: the launcher is shown settled in its first frame |
-| `config_enableAppLaunchBlur` = false | perf overlay (BananaPerfFrameworks) | no blur rendered during app launches. Expected 0 ms on Home: the Home return is a plain task-to-front transition, not an app-launch animation. Its gain is GPU headroom while launching a game. Where exactly the flag is read was not traced (**unverified**) |
+| `def_window_transition_scale` = 50% (AOSP 100%), `def_window_animation_scale` = 50% | android/product/overlay/HypnosSettingsProvider | the slide-in takes 250 ms instead of 500 ms. Scale 0 (Developer options) removes it: the launcher is shown settled in its first frame |
+| `config_enableAppLaunchBlur` = false | perf overlay (HypnosPerfFrameworks) | no blur rendered during app launches. Expected 0 ms on Home: the Home return is a plain task-to-front transition, not an app-launch animation. Its gain is GPU headroom while launching a game. Where exactly the flag is read was not traced (**unverified**) |
 | `persist.sysui.disableBlur=true` | perf.mk | no blur behind the shade; only matters if the shade is open when Home is pressed (`sendCloseSystemWindows` collapses it) |
-| Launcher kept alive | BananaLauncher `android:persistent="true"` (privileged app); Cocoon: HOME adj, never cached | the launcher is always warm; a cold start (process killed) would add 300-800 ms |
-| PinnerService pins the HOME APK (`config_pinnerHomePinBytes`, 60 MB, default) | AOSP, kept by the perf overlay | its pages never leave RAM; BananaLauncher's `libbanana.so` is mapped from the APK (`extractNativeLibs=false`), so the native core is pinned too |
+| Launcher kept alive | HypnosLauncher `android:persistent="true"` (privileged app); Cocoon: HOME adj, never cached | the launcher is always warm; a cold start (process killed) would add 300-800 ms |
+| PinnerService pins the HOME APK (`config_pinnerHomePinBytes`, 60 MB, default) | AOSP, kept by the perf overlay | its pages never leave RAM; HypnosLauncher's `libhypnos.so` is mapped from the APK (`extractNativeLibs=false`), so the native core is pinned too |
 | `ThemeHomeDelay` off | homeboot release config | affects only the first Home after boot (holds of up to 15 s), not later returns |
 | `config_perDisplayFocusEnabled` / AynParts display focus | hardware/ayn, AynParts | which display's Home runs; no latency effect |
 
@@ -343,8 +343,8 @@ default.
 
 | Change | Effect |
 |---|---|
-| Boot animation: one looping `p` part at 10 fps (`ro.product.bootanim.file=banana-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
-| `BANANA_BOOTANIMATION=none` | `debug.sf.nobootanimation=1`: bootanimation exits at once (`BootAnimationUtil.cpp bootAnimationDisabled`); black screens until the launcher draws. Saves the animation's own CPU/GPU time (small) |
+| Boot animation: one looping `p` part at 10 fps (`ro.product.bootanim.file=hypnos-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
+| `HYPNOS_BOOTANIMATION=none` | `debug.sf.nobootanimation=1`: bootanimation exits at once (`BootAnimationUtil.cpp bootAnimationDisabled`); black screens until the launcher draws. Saves the animation's own CPU/GPU time (small) |
 | `config_checkWallpaperAtBoot` = false (config.xml:2052) | WindowManager doesn't hold the first frame for a wallpaper window (`DisplayContent.shouldWaitForSystemDecorWindowsOnBoot`) |
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
 | No keyguard | no keyguard window to draw before the screen is enabled |
@@ -378,7 +378,7 @@ Android 17 can hold the first Home launch until SystemUI has applied its colour 
 - **A trap in that path.** `reevaluateSystemTheme(forceReload=false)` returns early when the seed colour equals the previous one.
   - The previous colour starts as `Color.TRANSPARENT`, and with no wallpaper colours (null) the seed is also `TRANSPARENT`.
   - `forceReload` is only true on the first boot of a new build (`shouldForceReloadForVersion`: `ro.build.date.utc` vs the stored palette version).
-  - So with the wallpaper service off (`BananaFrameworksAggressive`: `config_enableWallpaperService` = false) and the delay on,
+  - So with the wallpaper service off (`HypnosFrameworksAggressive`: `config_enableWallpaperService` = false) and the delay on,
     every later boot would never report ready and **Home would wait the full 15 s**.
 - **The flag's value at lineage-24.0.**
   - The flag is declared in frameworks/libs/systemui `aconfig/systemui.aconfig` (container "system", not fixed read-only).
@@ -412,7 +412,7 @@ build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
      SystemUI's connected-display prompt.
    - It skips the prompt only if the display is enabled in the device-state layout, or with
      `persist.sys.display.enable_on_connect.external=true` on userdebug and eng builds (`shouldAutoEnable`).
-   - The property is the opt-in `BANANA_DOCK_HOME=true` in home-boot.mk.
+   - The property is the opt-in `HYPNOS_DOCK_HOME=true` in home-boot.mk.
 2. **Extended, not mirrored, by default.**
    - `enable_display_content_mode_management` is ENABLED and READ_ONLY in cp1a, inherited by cp2a.
    - `LocalDisplayAdapter` gives a public external display `FLAG_ALLOWS_CONTENT_MODE_SWITCH`.
@@ -449,7 +449,7 @@ build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
 
 ### Measuring the boot (for the measurement harness)
 
-`android/homeboot/tools/boot-markers.sh [-s SERIAL] --home <launcher package: org.bananaos.launcher or rip.moth.cocoonshell>` right after a boot prints, in ms since
+`android/homeboot/tools/boot-markers.sh [-s SERIAL] --home <launcher package: org.hypnos.launcher or rip.moth.cocoonshell>` right after a boot prints, in ms since
 the kernel started:
 
 | Marker | Source |
@@ -471,7 +471,7 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
 - `boot-markers.sh` on a synthetic capture in the upstream log formats (`tests/fixture-boot`; not from a Thor).
 - The boot animation: `desc.txt` grammar, no play-to-completion part, frames present, and a stored zip with
   `desc.txt` at its root (made with `zip -0`, standing in for the build's `soong_zip -L 0`).
-- `persist.banana.navbar`'s policy uses `system_internal_prop` / `set_prop` as defined in system/sepolicy
+- `persist.hypnos.navbar`'s policy uses `system_internal_prop` / `set_prop` as defined in system/sepolicy
   `public/te_macros`; `qemu.hw.mainkeys` is labelled in `private/property_contexts`; no neverallow forbids
   `platform_app` (only untrusted apps are barred from setting properties).
 
@@ -483,21 +483,21 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
 - On a Thor: no keyguard after power off/on; the launcher first with no chooser; the bottom panel's secondary home; Home
   hold = last app; the navigation bar switch; the animation's orientation (and whether the bottom panel shows it); the boot-time saving.
 - Which controller buttons physically send 580/583/591/99.
-- `BananaFirstRun`: not compiled; its hidden-API calls and permissions are as read at lineage-24.0.
+- `HypnosFirstRun`: not compiled; its hidden-API calls and permissions are as read at lineage-24.0.
 - The Home-return budget: estimates from the code path, no trace from a device.
 - The full edition's Google setup wizard stepping aside on a provisioned device.
 
 ## Agreements with other parts
 
-- The launcher (BananaLauncher or Cocoon, its module): `SECONDARY_HOME` activity in its own package and
-  `config_secondaryHomePackage` set by its own overlay (CocoonFrameworksOverlay does this for Cocoon; BananaLauncher
+- The launcher (HypnosLauncher or Cocoon, its module): `SECONDARY_HOME` activity in its own package and
+  `config_secondaryHomePackage` set by its own overlay (CocoonFrameworksOverlay does this for Cocoon; HypnosLauncher
   still needs one, and gaming/launcher.mk is still empty: see the boot-path audit); relaunch running games by bringing
   their task forward; launch on the top display from the bottom screen; keep `onNewIntent`/`onResume` light (Home
-  budget); optionally `directBootAware` to skip FallbackHome; with `BANANA_FIRSTRUN=true`, the first run through
-  `org.bananaos.firstrun` (interface above), otherwise links to Settings' language / Wi-Fi / date screens.
+  budget); optionally `directBootAware` to skip FallbackHome; with `HYPNOS_FIRSTRUN=true`, the first run through
+  `org.hypnos.firstrun` (interface above), otherwise links to Settings' language / Wi-Fi / date screens.
 - Thor menu: the AYN key (`F24`) is never intercepted by the system; the menu may offer
-  `persist.banana.navbar` (needs `platform_app` signing) and the display-focus choice.
-- Strip (gaming/strip.mk): owns provisioning (`BananaProvisionOverlay`, the only mechanism); keep AynParts (display focus);
+  `persist.hypnos.navbar` (needs `platform_app` signing) and the display-focus choice.
+- Strip (gaming/strip.mk): owns provisioning (`HypnosProvisionOverlay`, the only mechanism); keep AynParts (display focus);
   LineageSetupWizard stays removed unless the guided first run is wanted.
 - Measurements: the boot markers above (`boot-markers.sh`); the Home-return budget and targets in section 2.
 - RetroArch defaults: bind the menu toggle to `BUTTON_MODE` (or `F24`), never to Home.

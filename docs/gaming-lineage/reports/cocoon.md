@@ -2,8 +2,8 @@
 
 ## Outcome
 
-Cocoon is an **owner-supplied launcher option**, `BANANA_LAUNCHER=cocoon`. This follows the owner's decision after
-the research showed that Cocoon has no licence. The default build uses BananaOS's own launcher and contains nothing
+Cocoon is an **owner-supplied launcher option**, `HYPNOS_LAUNCHER=cocoon`. This follows the owner's decision after
+the research showed that Cocoon has no licence. The default build uses HypnOS's own launcher and contains nothing
 of Cocoon. The design, with upstream citations, is in `docs/gaming-lineage/cocoon.md`; the how-to is in
 `android/cocoon/README.md`.
 
@@ -15,12 +15,12 @@ of Cocoon. The design, with upstream citations, is in `docs/gaming-lineage/cocoo
 | `android/cocoon/fetch.sh` | pinned 3.12 download (SHA-256 + signer pinned) or `--apk FILE`, then `apkcheck.py check` |
 | `android/cocoon/apkcheck.py` | stdlib-only reader of binary AndroidManifest.xml and the v2/v3 signing block; refuses a wrong package, wrong signer, no HOME, an unusable SECONDARY_HOME, no arm64, or a privileged permission missing from the privapp xml (which would stop the boot) |
 | `android/cocoon/permissions/` | privapp (PACKAGE_USAGE_STATS, BIND_APPWIDGET) and default runtime permissions (POST_NOTIFICATIONS, BLUETOOTH_CONNECT) |
-| `android/cocoon/setup/` | CocoonSetup: platform-signed, no UI. Sets Cocoon's app-ops (all files, overlay, write settings, usage, install updates) once per install, only for the pinned signer; off with `persist.banana.cocoon.autogrant=false` |
+| `android/cocoon/setup/` | CocoonSetup: platform-signed, no UI. Sets Cocoon's app-ops (all files, overlay, write settings, usage, install updates) once per install, only for the pinned signer; off with `persist.hypnos.cocoon.autogrant=false` |
 | `android/cocoon/overlay/CocoonFrameworks` | `config_secondaryHomePackage=rip.moth.cocoonshell`, `config_useSystemProvidedLauncherForSecondary=true` |
-| `android/navkeys/` + `android/product/gaming/navkeys.mk` | launcher-neutral, both modes: `BananaNoRecentsSystemUIOverlay` (nav bar without the dead Recents button), `BananaAppSwitchLineageSDKOverlay` (long-pressing the pad's app-switch key runs LAST_APP); priority 930, resource names disjoint from home-boot's (910) |
+| `android/navkeys/` + `android/product/gaming/navkeys.mk` | launcher-neutral, both modes: `HypnosNoRecentsSystemUIOverlay` (nav bar without the dead Recents button), `HypnosAppSwitchLineageSDKOverlay` (long-pressing the pad's app-switch key runs LAST_APP); priority 930, resource names disjoint from home-boot's (910) |
 | `android/cocoon/tests/` | `test_apkcheck.py` (12 tests), `cocoon_mk_test.sh` (6 make cases) |
-| `android/product/gaming/cocoon.mk` | everything gated on `BANANA_LAUNCHER=cocoon`; stops the build with an error if the APK is missing in that mode (unless `BANANA_COCOON_ALLOW_MISSING=true`) |
-| `android/product/overlay/BananaFrameworks` | the secondary-HOME values removed (each launcher's own overlay sets them) |
+| `android/product/gaming/cocoon.mk` | everything gated on `HYPNOS_LAUNCHER=cocoon`; stops the build with an error if the APK is missing in that mode (unless `HYPNOS_COCOON_ALLOW_MISSING=true`) |
+| `android/product/overlay/HypnosFrameworks` | the secondary-HOME values removed (each launcher's own overlay sets them) |
 
 ## Key findings
 
@@ -49,7 +49,7 @@ of Cocoon. The design, with upstream citations, is in `docs/gaming-lineage/cocoo
 - `fetch.sh` paths were run.
 - CocoonSetup was compiled with javac (API 37 + stubs) and its manifest linked with aapt2.
 - The overlays were compiled with `overlay-compile.sh`.
-- `check-product.sh` in Cocoon mode: 0 errors. Default mode's only error is the missing BananaLauncher (agent 6).
+- `check-product.sh` in Cocoon mode: 0 errors. Default mode's only error is the missing HypnosLauncher (agent 6).
 
 ## Unverified / needs the owner's PC and a Thor
 
@@ -60,11 +60,11 @@ of Cocoon. The design, with upstream citations, is in `docs/gaming-lineage/cocoo
 - Cocoon on a docked display, and Cocoon's resume and launch-display behaviour.
 - RAM and timing measurements.
 
-## Addendum: BananaLauncher's app list and switcher models (commit e277ac3)
+## Addendum: HypnosLauncher's app list and switcher models (commit e277ac3)
 
 These were written for agent 6's launcher. Agent 6 merges them into the launcher branch.
 
-- **New files** in `android/launcher/src/main/java/org/bananaos/launcher/`:
+- **New files** in `android/launcher/src/main/java/org/hypnos/launcher/`:
   - `Apps.java` lists apps through LauncherApps.
     - It provides adaptive-icon drawables, and bitmaps in the system shape or a mask of our own.
     - The list is kept fresh by package-change callbacks.

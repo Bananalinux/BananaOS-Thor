@@ -1,9 +1,9 @@
-// banana-hwd: BananaOS's hardware daemon for the AYN Thor (PROTOCOL.md). In the Android tree this repository is
-// vendor/banana, so this is vendor/banana/android/system/hwd. The product (android/product/banana.mk) adds
-// "banana-hwd"; its init script, configuration and command-line client come with it.
+// hypnos-hwd: HypnOS's hardware daemon for the AYN Thor (PROTOCOL.md). In the Android tree this repository is
+// vendor/hypnos, so this is vendor/hypnos/android/system/hwd. The product (android/product/hypnos.mk) adds
+// "hypnos-hwd"; its init script, configuration and command-line client come with it.
 
 cc_defaults {
-    name: "banana-hwd-defaults",
+    name: "hypnos-hwd-defaults",
     system_ext_specific: true,
     c_std: "gnu11",
     cflags: [
@@ -15,10 +15,10 @@ cc_defaults {
 }
 
 cc_binary {
-    name: "banana-hwd",
-    defaults: ["banana-hwd-defaults"],
+    name: "hypnos-hwd",
+    defaults: ["hypnos-hwd-defaults"],
     srcs: [
-        "banana-hwd.c",
+        "hypnos-hwd.c",
         "hw.c",
         "pad.c",
         "padff.c",
@@ -26,25 +26,25 @@ cc_binary {
         "parity.c",
     ],
     // the per-game profiles (PROFILE): android/gaming/Android.bp
-    static_libs: ["libbanana-gameprof"],
-    init_rc: ["banana-hwd.rc"],
+    static_libs: ["libhypnos-gameprof"],
+    init_rc: ["hypnos-hwd.rc"],
     required: [
-        "banana-hwd.conf",
-        "banana-hwc",
+        "hypnos-hwd.conf",
+        "hypnos-hwc",
     ],
 }
 
-// adb shell banana-hwc STATS (and the launcher's developers' friend)
+// adb shell hypnos-hwc STATS (and the launcher's developers' friend)
 cc_binary {
-    name: "banana-hwc",
-    defaults: ["banana-hwd-defaults"],
-    srcs: ["banana-hwc.c"],
+    name: "hypnos-hwc",
+    defaults: ["hypnos-hwd-defaults"],
+    srcs: ["hypnos-hwc.c"],
 }
 
 prebuilt_etc {
-    name: "banana-hwd.conf",
+    name: "hypnos-hwd.conf",
     system_ext_specific: true,
     src: "hwd.conf",
     filename: "hwd.conf",
-    relative_install_path: "banana",
+    relative_install_path: "hypnos",
 }

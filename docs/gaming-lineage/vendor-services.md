@@ -75,12 +75,12 @@ These have a `service` block that init would start, but no binary in `proprietar
 `chre`, `esepmdaemon` (eSE power manager: no eSE), `loc_launcher` and `mlid` (GNSS: no GPS), `nqnfcinfo` (NFC),
 `qseeproxydaemon`, `qvop-daemon` (voice print), `ssgqmigd` (modem QMI gateway), `ptt_socket_app` (Wi-Fi factory test),
 `wfdhdcphalservice`, `wfdvndservice`. init logs "cannot find" once per boot, and nothing runs. Removing the
-blocks would only tidy logs, and that is the device tree's business, not BananaOS's.
+blocks would only tidy logs, and that is the device tree's business, not HypnOS's.
 
-## The opt-in mechanism: `BANANA_STRIP_VENDOR=true`
+## The opt-in mechanism: `HYPNOS_STRIP_VENDOR=true`
 
-`android/product/strip/vendor/init.banana.strip-vendor.rc`, installed to `/product/etc/init` by
-`android/product/gaming/strip.mk` only when `BANANA_STRIP_VENDOR=true`. **It is off by default.** It stops
+`android/product/strip/vendor/init.hypnos.strip-vendor.rc`, installed to `/product/etc/init` by
+`android/product/gaming/strip.mk` only when `HYPNOS_STRIP_VENDOR=true`. **It is off by default.** It stops
 `vendor.diag-router` on `property:sys.boot_completed=1`.
 
 Why a /product script may stop a vendor service (system/core `init/`, lineage-24.0):
@@ -111,4 +111,4 @@ Expected gain: small. `diag-router` is a few MB at most. The large items on this
 that actually runs.** The modem services are either not shipped or `disabled`.
 
 To verify on a Thor: `adb shell ps -A -o rss,name | sort -n` before and after building with
-`BANANA_STRIP_VENDOR=true`. `adb shell getprop init.svc.vendor.diag-router` should read `stopped`.
+`HYPNOS_STRIP_VENDOR=true`. `adb shell getprop init.svc.vendor.diag-router` should read `stopped`.

@@ -14,8 +14,8 @@
  *   - Home only after a hold (stock's "prevent accidental Home press")
  *   - mouse mode: a key combination toggles it; the right stick moves a pointer, R1 and L1 click
  */
-#ifndef BANANA_PADMAP_H
-#define BANANA_PADMAP_H
+#ifndef HYPNOS_PADMAP_H
+#define HYPNOS_PADMAP_H
 
 #include <linux/input.h>
 #include <stddef.h>

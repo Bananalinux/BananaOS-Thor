@@ -9,10 +9,10 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 fails=0
 
-# a made-up tree: vendor/banana/.../apks with RetroArch and Dolphin fetched
-mkdir -p "$WORK/vendor/banana/android/system/emulators/apks"
-touch "$WORK/vendor/banana/android/system/emulators/apks/RetroArch_aarch64.apk" \
-      "$WORK/vendor/banana/android/system/emulators/apks/dolphin-2609b.apk"
+# a made-up tree: vendor/hypnos/.../apks with RetroArch and Dolphin fetched
+mkdir -p "$WORK/vendor/hypnos/android/system/emulators/apks"
+touch "$WORK/vendor/hypnos/android/system/emulators/apks/RetroArch_aarch64.apk" \
+      "$WORK/vendor/hypnos/android/system/emulators/apks/dolphin-2609b.apk"
 cat >"$WORK/harness.mk" <<EOF
 TARGET_COPY_OUT_PRODUCT := product
 SOONG :=
@@ -37,23 +37,23 @@ run() {   # run <name> <expect-regex-in-output> [VAR=value ...]
     fi
 }
 
-run "default is core"            'PACKAGES=.*banana_emulators_core'
-run "core: installer"            'PACKAGES=.*BananaGameSetup'
+run "default is core"            'PACKAGES=.*hypnos_emulators_core'
+run "core: installer"            'PACKAGES=.*HypnosGameSetup'
 run "exfat tools always"         'PACKAGES=.*fsck.exfat.*mkfs.exfat'
-run "fetched apks enabled"       'SOONG=banana_apks.dolphin=true banana_apks.retroarch=true$'
-run "missing wanted apk warns"   'gamemode.mk.*vita3k-4539-android.apk not fetched' BANANA_EMULATORS=all
-run "all: phonies"               'PACKAGES=.*banana_emulators .*banana_emulators_extra' BANANA_EMULATORS=all
-run "none: no installer"         'PACKAGES=banana-emulator-settings banana-game-profiles.conf banana-retroarch.cfg banana-seed-retroarch.sh fsck.exfat mkfs.exfat$' BANANA_EMULATORS=none
-run "none: no warning"           '^PACKAGES' BANANA_EMULATORS=none
-run "bad value fails"            'want core, all or none' BANANA_EMULATORS=everything
-run "aurora on request"          'PACKAGES=.*banana_aurora_store' BANANA_AURORA_STORE=true
-run "aurora missing warns"       'com.aurora.store_76.apk not fetched' BANANA_AURORA_STORE=true
-run "aurora alone: installer"    'PACKAGES=.*BananaGameSetup' BANANA_EMULATORS=none BANANA_AURORA_STORE=true
+run "fetched apks enabled"       'SOONG=hypnos_apks.dolphin=true hypnos_apks.retroarch=true$'
+run "missing wanted apk warns"   'gamemode.mk.*vita3k-4539-android.apk not fetched' HYPNOS_EMULATORS=all
+run "all: phonies"               'PACKAGES=.*hypnos_emulators .*hypnos_emulators_extra' HYPNOS_EMULATORS=all
+run "none: no installer"         'PACKAGES=fsck.exfat hypnos-emulator-settings hypnos-game-profiles.conf hypnos-retroarch.cfg hypnos-seed-retroarch.sh mkfs.exfat$' HYPNOS_EMULATORS=none
+run "none: no warning"           '^PACKAGES' HYPNOS_EMULATORS=none
+run "bad value fails"            'want core, all or none' HYPNOS_EMULATORS=everything
+run "aurora on request"          'PACKAGES=.*hypnos_aurora_store' HYPNOS_AURORA_STORE=true
+run "aurora missing warns"       'com.aurora.store_76.apk not fetched' HYPNOS_AURORA_STORE=true
+run "aurora alone: installer"    'PACKAGES=.*HypnosGameSetup' HYPNOS_EMULATORS=none HYPNOS_AURORA_STORE=true
 run "vulkan off by default"      '^COPY=$'
-run "vulkan 1.3 on request"      'COPY=frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:product/etc/permissions/' BANANA_VULKAN_1_3=true
+run "vulkan 1.3 on request"      'COPY=frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:product/etc/permissions/' HYPNOS_VULKAN_1_3=true
 
 # "none" must not warn about anything
-if (cd "$WORK" && BANANA_EMULATORS=none make -s -f harness.mk 2>&1) | grep -q "not fetched"; then
+if (cd "$WORK" && HYPNOS_EMULATORS=none make -s -f harness.mk 2>&1) | grep -q "not fetched"; then
     echo "FAIL none warned"; fails=$((fails + 1))
 else
     echo "ok   none is quiet"

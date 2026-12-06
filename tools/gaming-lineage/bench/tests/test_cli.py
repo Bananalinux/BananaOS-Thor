@@ -41,15 +41,15 @@ class Cli(unittest.TestCase):
         rc, out = bench("doctor", "--profile", os.path.join(BENCH, "configs", "ours.ini"))
         self.assertIn("ok   adb sees a device", out)
         self.assertIn("ok   wall/monotonic clock offset", out)
-        self.assertIn("org.bananaos.launcher/.HomeActivity", out)
+        self.assertIn("org.hypnos.launcher/.HomeActivity", out)
         self.assertIn("ok   packages.menu installed", out)
         self.assertEqual(rc, 0, out)
 
     def test_discover(self):
         rc, out = bench("discover")
         self.assertEqual(rc, 0, out)
-        self.assertIn("launcher = org.bananaos.launcher/.HomeActivity", out)
-        self.assertIn("launcher_bottom = org.bananaos.launcher/.BottomActivity", out)
+        self.assertIn("launcher = org.hypnos.launcher/.HomeActivity", out)
+        self.assertIn("launcher_bottom = org.hypnos.launcher/.BottomActivity", out)
         self.assertIn("KEY_F24 (AYN key)", out)
         self.assertIn("touchscreen", out)
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ThorMenu's runtime permissions, granted at first boot (/system_ext/etc/default-permissions, read by
+     DefaultPermissionGrantPolicy). POST_NOTIFICATIONS: the "Recording the screen" notification with its Stop button,
+     ThorMenu's own indicator while it records (Recorder.java; no system privacy chip shows for this capture path). -->
+<exceptions>
+    <exception package="org.hypnos.thormenu">
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="true" />
+    </exception>
+</exceptions>

@@ -1,8 +1,8 @@
 #
-# BananaOS on LineageOS: what is taken out of the image.
+# HypnOS on LineageOS: what is taken out of the image.
 #
 # Which of these modules are installed is decided by android/product/gaming/strip.mk (the edition switch
-# BANANA_EDITION=lite|full and the opt-in switches). The full inventory with a KEEP/REMOVE/ASK-OWNER verdict for
+# HYPNOS_EDITION=lite|full and the opt-in switches). The full inventory with a KEEP/REMOVE/ASK-OWNER verdict for
 # every package, and the RAM each removal is expected to save, is docs/gaming-lineage/strip.md.
 #
 # How the removal works. Each module below installs nothing (LOCAL_UNINSTALLABLE_MODULE) and only lists packages in
@@ -16,8 +16,8 @@
 # Two consequences of that code worth knowing (they are why some entries below are as they are):
 #  * Overrides are computed over the UNFILTERED list, so removing a module does NOT undo what it overrode. Removing
 #    LineageSetupWizard (overrides "Provision") does not bring AOSP Provision back: nothing would mark the device
-#    set up. That is why strip/provision/ ships BananaProvisionOverlay (device_provisioned / user_setup_complete
-#    default to 1), installed whenever BananaStrip is. (An earlier version of this file said Provision returned;
+#    set up. That is why strip/provision/ ships HypnosProvisionOverlay (device_provisioned / user_setup_complete
+#    default to 1), installed whenever HypnosStrip is. (An earlier version of this file said Provision returned;
 #    it does not.)
 #  * A name that no makefile defines is simply ignored, so listing a module that a given configuration does not
 #    build is harmless. android/product/strip/check-overrides.sh lists names nothing defines in a synced tree.
@@ -26,22 +26,22 @@
 LOCAL_PATH := $(call my-dir)
 
 # ---------------------------------------------------------------------------------------------------------------
-# BananaStrip: always installed (both editions). Nothing left in the image depends on these.
+# HypnosStrip: always installed (both editions). Nothing left in the image depends on these.
 # ---------------------------------------------------------------------------------------------------------------
 include $(CLEAR_VARS)
-LOCAL_MODULE := BananaStrip
+LOCAL_MODULE := HypnosStrip
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_SRC_FILES := /dev/null
-# Removing LineageSetupWizard (below) also removes Provision (see the header), so whatever installs BananaStrip must
-# install BananaProvisionOverlay too, or the device is never marked set up. REQUIRED makes that hold even where a
-# product lists BananaStrip without gaming/strip.mk (as banana.mk does): base_rules.mk records LOCAL_REQUIRED_MODULES
+# Removing LineageSetupWizard (below) also removes Provision (see the header), so whatever installs HypnosStrip must
+# install HypnosProvisionOverlay too, or the device is never marked set up. REQUIRED makes that hold even where a
+# product lists HypnosStrip without gaming/strip.mk (as hypnos.mk does): base_rules.mk records LOCAL_REQUIRED_MODULES
 # for uninstallable modules as well, and main.mk's expand-required-modules installs them. Product module, like the
 # overlay it requires, so no cross-partition requirement.
 LOCAL_PRODUCT_MODULE := true
-LOCAL_REQUIRED_MODULES := BananaProvisionOverlay
+LOCAL_REQUIRED_MODULES := HypnosProvisionOverlay
 LOCAL_OVERRIDES_PACKAGES := \
     Launcher3QuickStep \
     Launcher3 \
@@ -86,7 +86,7 @@ LOCAL_OVERRIDES_PACKAGES := \
 #                         com.android.launcher3 (vendor/lineage overlay/rro_packages; hardware/ayn overlay/lineage
 #                         and overlay/dualscreen, the latter inherited by device/ayn/odin2thor device.mk). With no
 #                         launcher3 they overlay nothing; dropping them saves idmap work at boot.
-#   LineageSetupWizard    first-run wizard (common.mk). Boot goes straight to Cocoon; BananaProvisionOverlay marks
+#   LineageSetupWizard    first-run wizard (common.mk). Boot goes straight to Cocoon; HypnosProvisionOverlay marks
 #                         the device set up (see the header). Language / Wi-Fi / accounts are set in Settings.
 #                         ASK-OWNER: the stock Thor shows a first-run wizard; keeping one is a one-line change.
 #   EmergencyInfo         emergency contacts/medical info (wifionly.mk): a phone feature, no modem to call with.
@@ -95,7 +95,7 @@ LOCAL_OVERRIDES_PACKAGES := \
 #                         LineageBlackTheme (pure black for the AMOLED panels) is kept.
 #   QuickAccessWallet     the wallet tile/screen (common_mobile.mk): needs NFC payments; the Thor has no NFC.
 #   BasicDreams, PhotoTable  screensavers (handheld_system.mk, full_base.mk); dreams are switched off by
-#                         overlay/BananaFrameworks.
+#                         overlay/HypnosFrameworks.
 #   WAPPushManager, SimAppDialog  SMS/WAP push and SIM dialogs (full_base.mk, handheld_system.mk): no modem.
 #   SecureElement         OMAPI service, a PERSISTENT process (com.android.se: android:persistent="true",
 #                         unconditionally, AOSP packages/apps/SecureElement AndroidManifest.xml). The Thor has no
@@ -106,7 +106,7 @@ LOCAL_OVERRIDES_PACKAGES := \
 #   MusicFX               the AOSP equalizer panel players open (handheld_system.mk); AudioFX is also excluded
 #                         below. Not resident; ASK-OWNER if the stock Thor had an equalizer.
 #   AudioFX               LineageOS's equalizer, only in LineageOS's "full" config (common_mobile_full.mk); listed
-#                         so a switch back to it does not bring it in (TARGET_EXCLUDES_AUDIOFX set from banana.mk or
+#                         so a switch back to it does not bring it in (TARGET_EXCLUDES_AUDIOFX set from hypnos.mk or
 #                         a fragment is read too late, see gaming/strip.mk).
 #   PrintRecommendationService, BuiltInPrintService  printer discovery and the Mopria-style default print service
 #                         (handheld_system.mk). BuiltInPrintService starts discovery when the print UI opens.
@@ -115,14 +115,14 @@ LOCAL_OVERRIDES_PACKAGES := \
 include $(BUILD_PREBUILT)
 
 # ---------------------------------------------------------------------------------------------------------------
-# BananaStripUpdater: installed unless BANANA_OTA_URI is set (gaming/strip.mk). LineageOS's Updater would offer
+# HypnosStripUpdater: installed unless HYPNOS_OTA_URI is set (gaming/strip.mk). LineageOS's Updater would offer
 # LineageOS's own odin2thor builds (default server download.lineageos.org/api/v2/devices/{device}/builds), which
-# are not BananaOS. With BANANA_OTA_URI set, Updater stays and reads BananaOS's feed instead (sysprop
+# are not HypnOS. With HYPNOS_OTA_URI set, Updater stays and reads HypnOS's feed instead (sysprop
 # lineage.updater.uri, packages/apps/Updater DeviceInfoUtils.kt; HTTPS only, UpdatesNetworkDataSource.kt): that is
 # parity with the stock Thor's OTA updater. Not resident either way (a daily WorkManager job).
 # ---------------------------------------------------------------------------------------------------------------
 include $(CLEAR_VARS)
-LOCAL_MODULE := BananaStripUpdater
+LOCAL_MODULE := HypnosStripUpdater
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true
@@ -133,12 +133,12 @@ LOCAL_OVERRIDES_PACKAGES := \
 include $(BUILD_PREBUILT)
 
 # ---------------------------------------------------------------------------------------------------------------
-# BananaStripExtras: only with BANANA_STRIP_EXTRAS=true (off by default in both editions). Everyday apps a stock
+# HypnosStripExtras: only with HYPNOS_STRIP_EXTRAS=true (off by default in both editions). Everyday apps a stock
 # handheld also offers. None runs at idle (no persistent process, no bound service), so removing them saves storage
 # and first-boot dexopt time, not RAM. They are kept by default for parity; ASK-OWNER which ones the stock Thor has.
 # ---------------------------------------------------------------------------------------------------------------
 include $(CLEAR_VARS)
-LOCAL_MODULE := BananaStripExtras
+LOCAL_MODULE := HypnosStripExtras
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true
@@ -157,13 +157,13 @@ LOCAL_OVERRIDES_PACKAGES := \
 include $(BUILD_PREBUILT)
 
 # ---------------------------------------------------------------------------------------------------------------
-# BananaStripAggressive: only with BANANA_STRIP_AGGRESSIVE=true. Lighter at idle (TeleService is a persistent
+# HypnosStripAggressive: only with HYPNOS_STRIP_AGGRESSIVE=true. Lighter at idle (TeleService is a persistent
 # process, the "phone" process, started at boot even without a modem), but each of these is something parts of the
 # framework or Settings look for. Untested on the Thor: try it once the default build boots, and check Settings
 # (Network & internet, Accounts, Users, Printing, Accessibility), the status bar, and a few emulators for crashes.
 # ---------------------------------------------------------------------------------------------------------------
 include $(CLEAR_VARS)
-LOCAL_MODULE := BananaStripAggressive
+LOCAL_MODULE := HypnosStripAggressive
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true
@@ -194,7 +194,7 @@ LOCAL_OVERRIDES_PACKAGES := \
 #   AvatarPicker          profile photo picker (Settings > Users).
 #   AccessibilityMenu     the large accessibility menu; other accessibility services stay.
 #   WallpaperCropper      used when an app sets a wallpaper; goes with the wallpaper service being off
-#                         (overlay/BananaFrameworksAggressive).
+#                         (overlay/HypnosFrameworksAggressive).
 #   DeviceDiagnostics     diagnostics UI.
 #   cameraserver          native daemon started by init at boot (handheld_system.mk), with no camera HAL on the
 #                         Thor. Apps asking CameraManager for cameras should get an empty list; an app that insists
@@ -202,11 +202,11 @@ LOCAL_OVERRIDES_PACKAGES := \
 include $(BUILD_PREBUILT)
 
 # ---------------------------------------------------------------------------------------------------------------
-# BananaStripAggressiveLite: only lite edition AND BANANA_STRIP_AGGRESSIVE=true. Things the full edition's Google
+# HypnosStripAggressiveLite: only lite edition AND HYPNOS_STRIP_AGGRESSIVE=true. Things the full edition's Google
 # sync adapters need (MindTheGapps' GoogleCalendarSyncAdapter writes to CalendarProvider).
 # ---------------------------------------------------------------------------------------------------------------
 include $(CLEAR_VARS)
-LOCAL_MODULE := BananaStripAggressiveLite
+LOCAL_MODULE := HypnosStripAggressiveLite
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true
@@ -219,13 +219,13 @@ LOCAL_OVERRIDES_PACKAGES := \
 include $(BUILD_PREBUILT)
 
 # ---------------------------------------------------------------------------------------------------------------
-# BananaStripGapps: full edition only (gaming/strip.mk). Parts of MindTheGapps (vendor/gapps, branch cinnamonbun,
+# HypnosStripGapps: full edition only (gaming/strip.mk). Parts of MindTheGapps (vendor/gapps, branch cinnamonbun,
 # arm64/arm64-vendor.mk and common/common-vendor.mk) that a game handheld does not need and that cost RAM.
 # Google Play, Play Services, the Google setup wizard, TTS (SpeechServicesByGoogle), TalkBack, Digital Wellbeing
 # and Family Link stay: they are part of a stock Google Android device and some games/apps expect them.
 # ---------------------------------------------------------------------------------------------------------------
 include $(CLEAR_VARS)
-LOCAL_MODULE := BananaStripGapps
+LOCAL_MODULE := HypnosStripGapps
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_UNINSTALLABLE_MODULE := true

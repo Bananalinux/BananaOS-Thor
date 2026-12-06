@@ -1,9 +1,9 @@
 /*
- * Per-game performance profiles for banana-hwd (docs/gaming-lineage/gaming.md, "Per-game profiles").
+ * Per-game performance profiles for hypnos-hwd (docs/gaming-lineage/gaming.md, "Per-game profiles").
  *
  * A profile is keyed by an Android package name and says what the Thor's hardware should do while that package is
  * in the foreground: the clock profile (PERF), the GPU's raised clock (GPUBOOST), the fan profile, the stick lights'
- * system colour; plus two keys banana-hwd only stores and reports, for the Thor menu to apply in the framework
+ * system colour; plus two keys hypnos-hwd only stores and reports, for the Thor menu to apply in the framework
  * (frame rate, Do Not Disturb). When the package leaves the foreground, what the owner had set before (the
  * "baseline") comes back, after a short delay so that a quick trip to the menu and back costs nothing.
  *
@@ -11,11 +11,11 @@
  * changes and sends "PROFILE FOREGROUND <pkg> [<pkg>...]" (event-driven, no polling). A fallback poller of the
  * top-app cpuset (topapp.c) exists for bring-up and is off unless poll_ms is set.
  *
- * This file and gameprof.c know nothing of banana-hwd's internals: the hardware is reached through struct gp_ops,
- * so the logic is tested on a PC (tests/gameprof-test.c). gameprof_hwd.c is the glue to banana-hwd.
+ * This file and gameprof.c know nothing of hypnos-hwd's internals: the hardware is reached through struct gp_ops,
+ * so the logic is tested on a PC (tests/gameprof-test.c). gameprof_hwd.c is the glue to hypnos-hwd.
  */
-#ifndef BANANA_GAMEPROF_H
-#define BANANA_GAMEPROF_H
+#ifndef HYPNOS_GAMEPROF_H
+#define HYPNOS_GAMEPROF_H
 
 #include <stddef.h>
 
@@ -35,7 +35,7 @@ struct gp_profile {
     int dnd;                  /* client key: Do Not Disturb while playing, 1 on, 0 off, -1 unset */
 };
 
-/* what banana-hwd has now (read before a profile is applied, to be put back after) */
+/* what hypnos-hwd has now (read before a profile is applied, to be put back after) */
 struct gp_hw {
     char perf[16];
     int gpuboost;
@@ -58,8 +58,8 @@ struct gp_ops {
 struct gameprof {
     struct gp_profile p[GP_MAX_PROFILES];
     int n;
-    char sys_file[GP_PATH];   /* shipped defaults, read only: /system_ext/etc/banana/game-profiles.conf */
-    char user_file[GP_PATH];  /* the owner's, written: /data/misc/banana/game-profiles.conf */
+    char sys_file[GP_PATH];   /* shipped defaults, read only: /system_ext/etc/hypnos/game-profiles.conf */
+    char user_file[GP_PATH];  /* the owner's, written: /data/misc/hypnos/game-profiles.conf */
     int poll_ms;              /* the fallback poller's period; 0: off (the default) */
     int restore_delay_ms;     /* how long after a game leaves the foreground the baseline returns (1500) */
 

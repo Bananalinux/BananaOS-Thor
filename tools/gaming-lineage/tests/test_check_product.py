@@ -2,8 +2,8 @@
 """Tests for tools/gaming-lineage/check_product.py.
 
 Builds a tiny fake LineageOS tree (build/make, device/ayn/odin2thor, vendor/lineage) in a temporary directory and a
-fake BananaOS repository holding a COPY of this repository's real android/product (so the real banana.mk,
-lineage_banana_thor.mk and gaming fragments are what gets evaluated), then breaks things one at a time.
+fake HypnOS repository holding a COPY of this repository's real android/product (so the real hypnos.mk,
+lineage_hypnos_thor.mk and gaming fragments are what gets evaluated), then breaks things one at a time.
 
     python3 -I tools/gaming-lineage/tests/test_check_product.py
 """
@@ -58,8 +58,8 @@ class Fixture:
     def __init__(self):
         self.dir = tempfile.mkdtemp(prefix="check-product-test-")
         self.top = os.path.join(self.dir, "top")
-        self.banana = os.path.join(self.dir, "banana")
-        t, b = self.top, self.banana
+        self.hypnos = os.path.join(self.dir, "hypnos")
+        t, b = self.top, self.hypnos
         write(f"{t}/build/make/target/product/core_64_bit_only.mk", "PRODUCT_VENDOR_PROPERTIES += ro.zygote=zygote64\n")
         write(f"{t}/build/make/target/product/full_base.mk", "PRODUCT_PACKAGES += Settings\n")
         write(f"{t}/build/make/core/envsetup.mk", "ART_APEX_JARS := com.android.art:core-oj\n")
@@ -85,32 +85,32 @@ class Fixture:
         write(f"{t}/vendor/lineage/config/common_full_tablet_wifionly.mk", "PRODUCT_PACKAGES += Etar\n")
         write(f"{t}/packages/apps/Launcher3/Android.bp",
               'android_app {\n    name: "Launcher3QuickStep",\n    overrides: ["Launcher3"],\n}\n')
-        # The fake BananaOS repository: the real product files, plus stand-ins for modules other areas define.
+        # The fake HypnOS repository: the real product files, plus stand-ins for modules other areas define.
         shutil.copytree(os.path.join(REPO, "android"), f"{b}/android")   # all areas' real modules and fragments
         # Stand-ins for the two HOME apps and their gated fragments, until the owners' versions are merged.
-        write(f"{b}/android/launcher-standin/Android.bp", 'android_app {\n    name: "BananaLauncher",\n}\n')
-        for frag, value, module in (("launcher.mk", "banana", "BananaLauncher"), ("cocoon.mk", "cocoon", "Cocoon")):
+        write(f"{b}/android/launcher-standin/Android.bp", 'android_app {\n    name: "HypnosLauncher",\n}\n')
+        for frag, value, module in (("launcher.mk", "hypnos", "HypnosLauncher"), ("cocoon.mk", "cocoon", "Cocoon")):
             with open(f"{b}/android/product/gaming/{frag}") as f:
-                gated = "BANANA_LAUNCHER" in "".join(l for l in f if not l.startswith("#"))
+                gated = "HYPNOS_LAUNCHER" in "".join(l for l in f if not l.startswith("#"))
             if not gated:   # still the placeholder
                 with open(f"{b}/android/product/gaming/{frag}", "a") as f:
-                    f.write(f"ifeq ($(BANANA_LAUNCHER),{value})\nPRODUCT_PACKAGES += {module}\nendif\n")
+                    f.write(f"ifeq ($(HYPNOS_LAUNCHER),{value})\nPRODUCT_PACKAGES += {module}\nendif\n")
         if not os.path.exists(f"{b}/android/cocoon"):   # until the Cocoon area's module is merged
             write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
             write(f"{b}/android/cocoon/Cocoon.apk", "")
 
     def run(self, *extra, manifest=False):
-        argv = ["--top", self.top, "--banana", self.banana,
+        argv = ["--top", self.top, "--hypnos", self.hypnos,
                 "--forbid", "Launcher3,Launcher3QuickStep", "-v"]
         if manifest:
-            argv += ["--manifest", f"{self.banana}/android/manifest/banana.xml"]
+            argv += ["--manifest", f"{self.hypnos}/android/manifest/hypnos.xml"]
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = check_product.main(argv + list(extra))
         return rc, buf.getvalue()
 
     def append(self, rel, text):
-        with open(os.path.join(self.banana, rel), "a") as f:
+        with open(os.path.join(self.hypnos, rel), "a") as f:
             f.write(textwrap.dedent(text))
 
     def cleanup(self):
@@ -131,42 +131,42 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run()
         self.assertEqual(self.errors(out), [], out)
         self.assertEqual(rc, 0)
-        # BananaStrip and (in banana mode) BananaLauncher both override it; the checker names the first it finds
-        self.assertRegex(out, r"Launcher3QuickStep is overridden by (BananaStrip|BananaLauncher)")
-        # gamemode.mk's $(or $(BANANA_EMULATORS),core) is evaluated, so no $(error) and core = RetroArch;
-        # its APK is not fetched, but banana-apk-retroarch has an enabled: guard, so that is no warning.
+        # HypnosStrip and (in hypnos mode) HypnosLauncher both override it; the checker names the first it finds
+        self.assertRegex(out, r"Launcher3QuickStep is overridden by (HypnosStrip|HypnosLauncher)")
+        # gamemode.mk's $(or $(HYPNOS_EMULATORS),core) is evaluated, so no $(error) and core = RetroArch;
+        # its APK is not fetched, but hypnos-apk-retroarch has an enabled: guard, so that is no warning.
         self.assertNotIn("APK not fetched", out)
         # exfatprogs is not cloned, but it is a known lineage-24.0 project.
         self.assertIn("INFO  known upstream module: fsck.exfat", out)
 
     def test_missing_non_apk_source_is_a_different_warning(self):
-        write(f"{self.fx.banana}/android/system/etc/Android.bp",
-              'prebuilt_etc {\n    name: "banana-thing.conf",\n    src: "thing.conf",\n}\n')
+        write(f"{self.fx.hypnos}/android/system/etc/Android.bp",
+              'prebuilt_etc {\n    name: "hypnos-thing.conf",\n    src: "thing.conf",\n}\n')
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)
-        self.assertIn("WARN  missing module source: banana-thing.conf", out)
+        self.assertIn("WARN  missing module source: hypnos-thing.conf", out)
         self.assertIn("not installed (Soong still parses it)", out)
 
     def test_guarded_module_without_source_is_only_info(self):
-        write(f"{self.fx.banana}/android/system/etc/Android.bp",
-              'android_app_import {\n    name: "banana-guarded",\n    apk: "x.apk",\n'
-              '    enabled: select(soong_config_variable("banana", "have"), {\n        true: true,\n'
+        write(f"{self.fx.hypnos}/android/system/etc/Android.bp",
+              'android_app_import {\n    name: "hypnos-guarded",\n    apk: "x.apk",\n'
+              '    enabled: select(soong_config_variable("hypnos", "have"), {\n        true: true,\n'
               '        default: false,\n    }),\n}\n')
         rc, out = self.fx.run()
-        self.assertNotIn("WARN  APK not fetched: banana-guarded", out)
-        self.assertIn("INFO  guarded module: banana-guarded", out)
+        self.assertNotIn("WARN  APK not fetched: hypnos-guarded", out)
+        self.assertIn("INFO  guarded module: hypnos-guarded", out)
 
     def test_board_variable_in_a_fragment(self):
-        self.fx.append("android/product/gaming/perf.mk", "PRODUCT_PRIVATE_SEPOLICY_DIRS += vendor/banana/x\n")
+        self.fx.append("android/product/gaming/perf.mk", "PRODUCT_PRIVATE_SEPOLICY_DIRS += vendor/hypnos/x\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
         self.assertIn("ERROR board variable in a product makefile", out)
 
     def test_find_ignore_prunes_like_soong(self):
-        write(f"{self.fx.banana}/tools/x/fixtures/bad/Android.bp", 'cc_binary {\n    name: "fx",\n    srcs: ["no.c"],\n}\n')
+        write(f"{self.fx.hypnos}/tools/x/fixtures/bad/Android.bp", 'cc_binary {\n    name: "fx",\n    srcs: ["no.c"],\n}\n')
         rc, out = self.fx.run()
         self.assertIn("missing module source: fx", out)
-        write(f"{self.fx.banana}/tools/x/fixtures/.find-ignore", "")
+        write(f"{self.fx.hypnos}/tools/x/fixtures/.find-ignore", "")
         rc, out = self.fx.run()
         self.assertNotIn("missing module source: fx", out)
 
@@ -177,15 +177,15 @@ class CheckProductTest(unittest.TestCase):
         self.assertEqual(frags, sorted(frags))
         self.assertEqual(len(frags), 11)
         self.assertLess(order.index("device/ayn/odin2thor/device.mk"),
-                        order.index("vendor/banana/android/product/banana.mk"))
-        self.assertLess(order.index("vendor/banana/android/product/banana.mk"),
+                        order.index("vendor/hypnos/android/product/hypnos.mk"))
+        self.assertLess(order.index("vendor/hypnos/android/product/hypnos.mk"),
                         order.index("vendor/lineage/config/common_mini_tablet_wifionly.mk"))
 
     def test_missing_fragment_is_an_error(self):
-        os.remove(f"{self.fx.banana}/android/product/gaming/perf.mk")
+        os.remove(f"{self.fx.hypnos}/android/product/gaming/perf.mk")
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
-        self.assertIn("inherit-product vendor/banana/android/product/gaming/perf.mk does not exist", out)
+        self.assertIn("inherit-product vendor/hypnos/android/product/gaming/perf.mk does not exist", out)
 
     def test_missing_upstream_makefile_in_a_present_repo_is_an_error(self):
         os.remove(f"{self.fx.top}/hardware/ayn/overlay/dualscreen/dualscreen.mk")
@@ -201,67 +201,67 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("INFO  not in the clones", out)
 
     def test_undefined_own_module(self):
-        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += BananaTestApp\n")
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += HypnosTestApp\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
-        self.assertIn("ERROR undefined module: BananaTestApp", out)
-        rc, out = self.fx.run("--expect-external", "BananaTestApp")
+        self.assertIn("ERROR undefined module: HypnosTestApp", out)
+        rc, out = self.fx.run("--expect-external", "HypnosTestApp")
         self.assertEqual(rc, 0, out)
 
-    def test_launcher_default_is_banana(self):
+    def test_launcher_default_is_hypnos(self):
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)
-        self.assertIn("BANANA_LAUNCHER=banana: BananaLauncher installed", out)
+        self.assertIn("HYPNOS_LAUNCHER=hypnos: HypnosLauncher installed", out)
 
     def test_launcher_cocoon(self):
-        write(f"{self.fx.banana}/android/cocoon/prebuilt/Cocoon.apk", "")   # what fetch.sh puts there
-        rc, out = self.fx.run("-D", "BANANA_LAUNCHER=cocoon")
+        write(f"{self.fx.hypnos}/android/cocoon/prebuilt/Cocoon.apk", "")   # what fetch.sh puts there
+        rc, out = self.fx.run("-D", "HYPNOS_LAUNCHER=cocoon")
         self.assertEqual(rc, 0, out)
-        self.assertIn("BANANA_LAUNCHER=cocoon: Cocoon installed", out)
-        shutil.rmtree(f"{self.fx.banana}/android/cocoon")
-        rc, out = self.fx.run("-D", "BANANA_LAUNCHER=cocoon")
+        self.assertIn("HYPNOS_LAUNCHER=cocoon: Cocoon installed", out)
+        shutil.rmtree(f"{self.fx.hypnos}/android/cocoon")
+        rc, out = self.fx.run("-D", "HYPNOS_LAUNCHER=cocoon")
         self.assertEqual(rc, 1)
         self.assertIn("Cocoon", "".join(l for l in out.splitlines() if l.startswith("ERROR")))
 
     def test_launcher_bad_value(self):
-        rc, out = self.fx.run("-D", "BANANA_LAUNCHER=launcher3")
+        rc, out = self.fx.run("-D", "HYPNOS_LAUNCHER=launcher3")
         self.assertEqual(rc, 1)
-        self.assertIn("BANANA_LAUNCHER must be banana or cocoon", out)
+        self.assertIn("HYPNOS_LAUNCHER must be hypnos or cocoon", out)
 
     def test_two_home_apps(self):
         self.fx.append("android/product/gaming/gamemode.mk", "PRODUCT_PACKAGES += Cocoon\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
-        self.assertIn("Cocoon is installed although BANANA_LAUNCHER=banana", out)
+        self.assertIn("Cocoon is installed although HYPNOS_LAUNCHER=hypnos", out)
 
     def test_launcher_not_installed(self):
-        p = f"{self.fx.banana}/android/product/gaming/launcher.mk"
+        p = f"{self.fx.hypnos}/android/product/gaming/launcher.mk"
         with open(p, "w") as f:
             f.write("# empty\n")
         rc, out = self.fx.run()
-        self.assertIn("needs the HOME app BananaLauncher installed (defined but not in PRODUCT_PACKAGES)", out)
+        self.assertIn("needs the HOME app HypnosLauncher installed (defined but not in PRODUCT_PACKAGES)", out)
 
     def test_comment_markers_inside_strings(self):
         # "/*" in a glob, "//" in a URL and `/*` in a raw string are not comments: the module after them is seen.
-        write(f"{self.fx.banana}/android/testapp/Android.bp",
-              'filegroup {\n    name: "banana-test-frames",\n    srcs: ["part0/*.png", `part1/*.png`],\n'
+        write(f"{self.fx.hypnos}/android/testapp/Android.bp",
+              'filegroup {\n    name: "hypnos-test-frames",\n    srcs: ["part0/*.png", `part1/*.png`],\n'
               '    // a real comment\n    url: "https://example.org/x",\n}\n'
-              'android_app {\n    name: "BananaTestApp",\n}\n'
-              'filegroup {\n    name: "banana-test-more",\n    srcs: ["part2/*/frame.png"],\n}\n'
+              'android_app {\n    name: "HypnosTestApp",\n}\n'
+              'filegroup {\n    name: "hypnos-test-more",\n    srcs: ["part2/*/frame.png"],\n}\n'
               '/* a real\n   block comment */\n')
-        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += BananaTestApp\n")
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += HypnosTestApp\n")
         rc, out = self.fx.run()
-        self.assertNotIn("undefined module: BananaTestApp", out)
+        self.assertNotIn("undefined module: HypnosTestApp", out)
         self.assertEqual(rc, 0, out)
 
     def test_soong_namespace_must_be_listed(self):
-        write(f"{self.fx.banana}/android/testapp/Android.bp",
-              'soong_namespace {}\nandroid_app {\n    name: "BananaTestApp",\n}\n')
-        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += BananaTestApp\n")
+        write(f"{self.fx.hypnos}/android/testapp/Android.bp",
+              'soong_namespace {}\nandroid_app {\n    name: "HypnosTestApp",\n}\n')
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += HypnosTestApp\n")
         rc, out = self.fx.run()
-        self.assertIn("ERROR namespace: BananaTestApp", out)
+        self.assertIn("ERROR namespace: HypnosTestApp", out)
         self.fx.append("android/product/gaming/thormenu.mk",
-                       "PRODUCT_SOONG_NAMESPACES += vendor/banana/android/testapp\n")
+                       "PRODUCT_SOONG_NAMESPACES += vendor/hypnos/android/testapp\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)
 
@@ -274,9 +274,9 @@ class CheckProductTest(unittest.TestCase):
     def test_same_value_or_optional_sysprop_is_fine(self):
         self.fx.append("android/product/gaming/perf.mk", """\
             PRODUCT_PRODUCT_PROPERTIES += ro.lmk.kill_heaviest_task=true
-            PRODUCT_PRODUCT_PROPERTIES += ro.banana.thing?=1
+            PRODUCT_PRODUCT_PROPERTIES += ro.hypnos.thing?=1
             """)
-        self.fx.append("android/product/gaming/parity.mk", "PRODUCT_PRODUCT_PROPERTIES += ro.banana.thing=2\n")
+        self.fx.append("android/product/gaming/parity.mk", "PRODUCT_PRODUCT_PROPERTIES += ro.hypnos.thing=2\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)
 
@@ -287,29 +287,29 @@ class CheckProductTest(unittest.TestCase):
 
     def test_edition_switch(self):
         self.fx.append("android/product/gaming/strip.mk", """\
-            ifeq ($(BANANA_EDITION),full)
+            ifeq ($(HYPNOS_EDITION),full)
             PRODUCT_PACKAGES += GmsCore
             endif
             """)
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)   # lite: GmsCore not added, so not reported
-        rc, out = self.fx.run("-D", "BANANA_EDITION=full")
-        self.assertIn("needs MindTheGapps at vendor/gapps", out)          # banana-gapps.xml not synced
+        rc, out = self.fx.run("-D", "HYPNOS_EDITION=full")
+        self.assertIn("needs MindTheGapps at vendor/gapps", out)          # hypnos-gapps.xml not synced
         write(f"{self.fx.top}/vendor/gapps/arm64/arm64-vendor.mk", "PRODUCT_PACKAGES += Phonesky\n")
-        rc, out = self.fx.run("-D", "BANANA_EDITION=full")
+        rc, out = self.fx.run("-D", "HYPNOS_EDITION=full")
         self.assertNotIn("needs MindTheGapps at vendor/gapps", out)
         self.assertIn("ERROR undefined module: GmsCore", out)
-        rc, out = self.fx.run("-D", "BANANA_EDITION=bogus")
-        self.assertIn("BANANA_EDITION must be lite or full", out)
+        rc, out = self.fx.run("-D", "HYPNOS_EDITION=bogus")
+        self.assertIn("HYPNOS_EDITION must be lite or full", out)
 
-    def test_fragment_sees_banana_mk_variables_but_not_a_later_fragment(self):
+    def test_fragment_sees_hypnos_mk_variables_but_not_a_later_fragment(self):
         # strip.mk is read after cocoon.mk (alphabetical), so cocoon.mk can't see a variable strip.mk sets.
-        self.fx.append("android/product/gaming/strip.mk", "BANANA_FROM_STRIP := yes\n")
+        self.fx.append("android/product/gaming/strip.mk", "HYPNOS_FROM_STRIP := yes\n")
         self.fx.append("android/product/gaming/cocoon.mk", """\
-            ifeq ($(BANANA_FROM_STRIP),yes)
+            ifeq ($(HYPNOS_FROM_STRIP),yes)
             PRODUCT_PACKAGES += SeenTooEarly
             endif
-            ifeq ($(BANANA_EDITION),full)
+            ifeq ($(HYPNOS_EDITION),full)
             PRODUCT_PACKAGES += SeenEditionFull
             endif
             """)
@@ -317,17 +317,17 @@ class CheckProductTest(unittest.TestCase):
         self.assertNotIn("SeenTooEarly", out)
         self.assertNotIn("SeenEditionFull", out)
         write(f"{self.fx.top}/vendor/gapps/arm64/arm64-vendor.mk", "PRODUCT_PACKAGES += Phonesky\n")
-        rc, out = self.fx.run("-D", "BANANA_EDITION=full")
+        rc, out = self.fx.run("-D", "HYPNOS_EDITION=full")
         self.assertIn("ERROR undefined module: SeenEditionFull", out)
 
     def test_stock_launcher_without_override_is_forbidden(self):
-        p = f"{self.fx.banana}/android/product/gaming/strip.mk"
+        p = f"{self.fx.hypnos}/android/product/gaming/strip.mk"
         with open(p) as f:
             text = f.read()
         with open(p, "w") as f:
-            f.write(text.replace("    BananaStrip\n", "    BananaProvisionOverlay\n"))
-        # BananaLauncher overrides the stock launchers too; take that away as well so nothing removes them
-        bp = f"{self.fx.banana}/android/launcher/Android.bp"
+            f.write(text.replace("    HypnosStrip\n", "    HypnosProvisionOverlay\n"))
+        # HypnosLauncher overrides the stock launchers too; take that away as well so nothing removes them
+        bp = f"{self.fx.hypnos}/android/launcher/Android.bp"
         with open(bp) as f:
             text = f.read()
         with open(bp, "w") as f:
@@ -353,7 +353,7 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run(manifest=True)
         self.assertIn("ERROR manifest: device/ayn/odin2thor: clone is at", out)
         self.assertIn("WARN  manifest: kernel/ayn/qcs8550", out)   # no clone: not checked, not an error
-        self.assertNotIn("linkfile src android/product/BoardConfigBanana.mk missing", out)
+        self.assertNotIn("linkfile src android/product/BoardConfigHypnos.mk missing", out)
 
 
 if __name__ == "__main__":

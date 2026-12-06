@@ -24,23 +24,23 @@ android_app {
     },
 
     required: [
-        "privapp-permissions-org.bananaos.thormenu.xml",
-        "default-permissions-org.bananaos.thormenu.xml",
+        "privapp-permissions-org.hypnos.thormenu.xml",
+        "default-permissions-org.hypnos.thormenu.xml",
         "ThorMenuLineageOverlay",
         "ThorMenuFrameworkOverlay",
     ],
 }
 
 prebuilt_etc {
-    name: "privapp-permissions-org.bananaos.thormenu.xml",
-    src: "privapp-permissions-org.bananaos.thormenu.xml",
+    name: "privapp-permissions-org.hypnos.thormenu.xml",
+    src: "privapp-permissions-org.hypnos.thormenu.xml",
     sub_dir: "permissions",
     system_ext_specific: true,
 }
 
 prebuilt_etc {
-    name: "default-permissions-org.bananaos.thormenu.xml",
-    src: "default-permissions-org.bananaos.thormenu.xml",
+    name: "default-permissions-org.hypnos.thormenu.xml",
+    src: "default-permissions-org.hypnos.thormenu.xml",
     sub_dir: "default-permissions",
     system_ext_specific: true,
 }

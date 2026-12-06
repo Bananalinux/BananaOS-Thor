@@ -1,4 +1,4 @@
-// BananaLauncher with Gradle, for a sideloaded copy (the ROM builds it with Soong: Android.bp). Plain Java, no native
+// HypnosLauncher with Gradle, for a sideloaded copy (the ROM builds it with Soong: Android.bp). Plain Java, no native
 // code, no libraries. Its two data files (the Thor's systems list, the launch table) are copied to the assets' top,
 // where Core.reload reads them. See docs/gaming-lineage/launcher.md.
 plugins {
@@ -6,18 +6,18 @@ plugins {
 }
 
 def repo = file('../..')
-def bananaVersion = new File(repo, 'VERSION').text.trim()
+def hypnosVersion = new File(repo, 'VERSION').text.trim()
 
 android {
-    namespace 'org.bananaos.launcher'
+    namespace 'org.hypnos.launcher'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'org.bananaos.launcher'
+        applicationId 'org.hypnos.launcher'
         minSdk 31
         targetSdk 35
         versionCode 1
-        versionName bananaVersion
+        versionName hypnosVersion
     }
 
     buildTypes {
@@ -32,13 +32,13 @@ android {
     }
 
     sourceSets {
-        main { assets.srcDirs += layout.buildDirectory.dir('generated/banana-assets') }
+        main { assets.srcDirs += layout.buildDirectory.dir('generated/hypnos-assets') }
     }
 }
 
-def bananaAssets = tasks.register('bananaAssets', Sync) {
-    into layout.buildDirectory.dir('generated/banana-assets')
+def hypnosAssets = tasks.register('hypnosAssets', Sync) {
+    into layout.buildDirectory.dir('generated/hypnos-assets')
     from(new File(repo, 'buildroot/board/thor/systems.conf'))
     from(new File(repo, 'android/system')) { include 'launch.conf' }
 }
-tasks.named('preBuild') { dependsOn bananaAssets }
+tasks.named('preBuild') { dependsOn hypnosAssets }

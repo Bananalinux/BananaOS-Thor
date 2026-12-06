@@ -12,7 +12,7 @@
         <item>/system_ext/priv-app/LineageParts/LineageParts.apk</item>
     </string-array>
     <string-array name="config_deviceKeyHandlerClasses" translatable="false">
-        <item>org.bananaos.thormenu.KeyHandler</item>
+        <item>org.hypnos.thormenu.KeyHandler</item>
         <item>org.lineageos.lineageparts.gestures.KeyHandler</item>
     </string-array>
 </resources>

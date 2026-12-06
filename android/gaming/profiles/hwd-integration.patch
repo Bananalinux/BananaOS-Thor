@@ -1,7 +1,7 @@
---- a/android/system/hwd/banana-hwd.c	2026-12-06 19:17:03.418143431 +0000
-+++ b/android/system/hwd/banana-hwd.c	2026-12-06 19:42:09.988609650 +0000
+--- a/android/system/hwd/hypnos-hwd.c	2026-12-06 19:17:03.418143431 +0000
++++ b/android/system/hwd/hypnos-hwd.c	2026-12-06 19:42:09.988609650 +0000
 @@ -10,6 +10,7 @@
-  * BANANA_SYS, BANANA_PROC, BANANA_DEV, BANANA_HWD_STATE.
+  * HYPNOS_SYS, HYPNOS_PROC, HYPNOS_DEV, HYPNOS_HWD_STATE.
   */
  #include "hw.h"
 +#include "gameprof_hwd.h"
@@ -68,12 +68,12 @@
  put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
  
  F="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-format-truncation"
--$CC $F -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" || { echo "FAIL build"; exit 1; }
+-$CC $F -o "$T/hypnos-hwd" "$HERE/hypnos-hwd.c" "$HERE/hw.c" || { echo "FAIL build"; exit 1; }
 +GP=$HERE/../../gaming/profiles
-+$CC $F -I"$GP" -I"$HERE" -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" || { echo "FAIL build"; exit 1; }
++$CC $F -I"$GP" -I"$HERE" -o "$T/hypnos-hwd" "$HERE/hypnos-hwd.c" "$HERE/hw.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" || { echo "FAIL build"; exit 1; }
 +printf "[@settings]\nrestore_delay_ms = 0\n[com.armsx2]\nperf = performance\nfan = max\nsystem = ps2\n" > "$T/gp-sys.conf"
-+export BANANA_GAMEPROF_SYS=$T/gp-sys.conf BANANA_GAMEPROF_USER=$T/gp-user.conf
- $CC $F -o "$T/banana-hwc" "$HERE/banana-hwc.c" || { echo "FAIL build"; exit 1; }
++export HYPNOS_GAMEPROF_SYS=$T/gp-sys.conf HYPNOS_GAMEPROF_USER=$T/gp-user.conf
+ $CC $F -o "$T/hypnos-hwc" "$HERE/hypnos-hwc.c" || { echo "FAIL build"; exit 1; }
  ok "builds with $CC -Werror"
  
 @@ -252,6 +255,19 @@

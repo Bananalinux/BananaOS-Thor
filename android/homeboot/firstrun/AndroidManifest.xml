@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BananaFirstRun: the platform half of the optional lean first run (BANANA_FIRSTRUN=true, default off;
+<!-- HypnosFirstRun: the platform half of the optional lean first run (HYPNOS_FIRSTRUN=true, default off;
      docs/gaming-lineage/home-boot.md, "Optional lean first run"). No activity, no UI, no boot receiver: the launcher
      draws the first run itself and calls this provider (ContentResolver.call) for the settings writes a launcher
      should not hold the permissions for. Nothing here runs at boot; the process starts on the launcher's first call.
 
      Signed with the platform key (Android.bp), which grants the signature permissions below. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bananaos.firstrun">
+    package="org.hypnos.firstrun">
 
-    <!-- Who may call: the HOME app. signature = platform-signed (BananaLauncher); privileged = a privileged app on
+    <!-- Who may call: the HOME app. signature = platform-signed (HypnosLauncher); privileged = a privileged app on
          an allowlist (Cocoon, if it ever adopts the same flow). The provider checks it in call() itself, because
          the framework does not enforce a provider's permission on call(). -->
     <permission
-        android:name="org.bananaos.permission.FIRSTRUN"
+        android:name="org.hypnos.permission.FIRSTRUN"
         android:protectionLevel="signature|privileged" />
 
     <!-- setLocale: LocalePicker.updateLocales -> ActivityManager.updatePersistentConfiguration -->
@@ -35,8 +35,8 @@
         android:persistent="false">
         <provider
             android:name=".FirstRunProvider"
-            android:authorities="org.bananaos.firstrun"
+            android:authorities="org.hypnos.firstrun"
             android:exported="true"
-            android:permission="org.bananaos.permission.FIRSTRUN" />
+            android:permission="org.hypnos.permission.FIRSTRUN" />
     </application>
 </manifest>

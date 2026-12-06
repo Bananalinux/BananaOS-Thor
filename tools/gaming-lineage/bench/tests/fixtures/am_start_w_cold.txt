@@ -1,4 +1,4 @@
-Starting: Intent { act=android.intent.action.VIEW dat=content://org.bananaos.files/... cmp=org.ppsspp.ppsspp/.PpssppActivity }
+Starting: Intent { act=android.intent.action.VIEW dat=content://org.hypnos.files/... cmp=org.ppsspp.ppsspp/.PpssppActivity }
 Status: ok
 LaunchState: COLD
 Activity: org.ppsspp.ppsspp/.PpssppActivity

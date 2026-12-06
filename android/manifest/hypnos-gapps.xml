@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  HypnOS on LineageOS for the AYN Thor: the OPTIONAL local manifest for the "full" edition (Google apps).
+
+  Only the full edition (HYPNOS_EDITION=full) uses it; the lite edition (the default and the one every
+  measurement is taken on) never inherits these files, so syncing them changes nothing for lite. A local manifest
+  can't be conditional, which is why this is a separate file: copy it next to hypnos.xml only on a machine that
+  builds the full edition.
+
+      cp <this repository>/android/manifest/hypnos-gapps.xml .repo/local_manifests/
+      repo sync -c vendor/gapps
+      HYPNOS_EDITION=full breakfast hypnos_thor && m bacon
+
+  MindTheGapps' vendor tree: the Google apps (Play Store, Play Services, Google's SetupWizard, ...) as prebuilt
+  modules, included with vendor/gapps/arm64/arm64-vendor.mk (its README, "Build inline with Android"). Branch
+  cinnamonbun is MindTheGapps' Android 17 branch (baklava is Android 16); pinned to its tip of 2026-12-06,
+  68db0aa ("Add `unzip -t` check", 2026-11-27), checked with git ls-remote and a shallow clone (arm64/arm64-vendor.mk
+  exists there). The tree has no .gitattributes: its .apk files are plain git objects, not Git LFS pointers.
+-->
+<manifest>
+
+  <project path="vendor/gapps" name="MindTheGapps/vendor_gapps" remote="github"
+           revision="68db0aa20f6f5304f1c0689f447a9f76842f9f5d" upstream="cinnamonbun" clone-depth="1" />
+
+</manifest>

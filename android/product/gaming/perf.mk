@@ -1,40 +1,40 @@
 #
-# BananaOS gaming LineageOS: memory and responsiveness tuning for the AYN Thor (owner: agent 6).
+# HypnOS gaming LineageOS: memory and responsiveness tuning for the AYN Thor (owner: agent 6).
 #
 # Included by: the integration agent / lead adds
-#     $(call inherit-product, vendor/banana/android/product/gaming/perf.mk)
-# to android/product/banana.mk (this fragment edits nothing else). Full rationale, expected effect, how each item
+#     $(call inherit-product, vendor/hypnos/android/product/gaming/perf.mk)
+# to android/product/hypnos.mk (this fragment edits nothing else). Full rationale, expected effect, how each item
 # is measured and its risk: docs/gaming-lineage/perf.md.
 #
 # Rules kept here:
 #   * every line has a one-line reason, every upstream claim names the repo and path it was read from;
-#   * nothing here duplicates a value already set upstream or in banana.mk (a property defined twice in one
+#   * nothing here duplicates a value already set upstream or in hypnos.mk (a property defined twice in one
 #     partition fails the build in build/make/tools/post_process_props.py). Already set elsewhere, so NOT here:
-#       ro.lmk.kill_heaviest_task=true, ro.config.low_ram=false           (android/product/banana.mk)
+#       ro.lmk.kill_heaviest_task=true, ro.config.low_ram=false           (android/product/hypnos.mk)
 #       PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI,
 #       dalvik.vm.systemuicompilerfilter=speed                            (vendor/lineage config/common.mk, lineage-24.0)
 #       window/transition animation scale 50 %, no lock screen, no dreams  (android/product/overlay/)
 #       dalvik heap: phone-xhdpi-6144-dalvik-heap.mk                       (device/ayn/qcs8550-common common.mk)
-#   * anything that could hurt games or stability is behind a BANANA_PERF_* switch and off by default.
+#   * anything that could hurt games or stability is behind a HYPNOS_PERF_* switch and off by default.
 #
-# Switches (set in the environment before "breakfast", like BANANA_STRIP_AGGRESSIVE):
-#   BANANA_PERF_ZRAM_COMP    zram compressor written before the vendor script initialises zram0. Default lz4.
+# Switches (set in the environment before "breakfast", like HYPNOS_STRIP_AGGRESSIVE):
+#   HYPNOS_PERF_ZRAM_COMP    zram compressor written before the vendor script initialises zram0. Default lz4.
 #                            Set to "none" to leave the kernel's default.
-#   BANANA_PERF_MGLRU=true   turn on the kernel's multi-generational LRU (built in, off at boot). Default off.
-#   BANANA_PERF_USAP=true    keep a pool of pre-forked app processes (faster cold starts, a few MB each). Default off.
-#   BANANA_PERF_KEEP_BLUR=true  keep SystemUI's window blurs. Default: blurs off.
-#   BANANA_PERF_LMKD_STOCK=true  leave lmkd on AOSP's defaults (only kill_heaviest_task from banana.mk). Default:
+#   HYPNOS_PERF_MGLRU=true   turn on the kernel's multi-generational LRU (built in, off at boot). Default off.
+#   HYPNOS_PERF_USAP=true    keep a pool of pre-forked app processes (faster cold starts, a few MB each). Default off.
+#   HYPNOS_PERF_KEEP_BLUR=true  keep SystemUI's window blurs. Default: blurs off.
+#   HYPNOS_PERF_LMKD_STOCK=true  leave lmkd on AOSP's defaults (only kill_heaviest_task from hypnos.mk). Default:
 #                            the gaming values below.
-#   BANANA_PERF_SPEED_APPS   module names compiled with "speed" at build time. Default: the HOME app of the
-#                            BANANA_LAUNCHER mode (BananaLauncher or Cocoon) and ThorMenu.
+#   HYPNOS_PERF_SPEED_APPS   module names compiled with "speed" at build time. Default: the HOME app of the
+#                            HYPNOS_LAUNCHER mode (HypnosLauncher or Cocoon) and ThorMenu.
 #
 
 # --- What this adds to the image ------------------------------------------------------------------------------------
 
 # android/perf/Android.bp
 PRODUCT_PACKAGES += \
-    init.banana.perf.rc \
-    BananaPerfFrameworksOverlay
+    init.hypnos.perf.rc \
+    HypnosPerfFrameworksOverlay
 
 # --- Memory: zram ---------------------------------------------------------------------------------------------------
 #
@@ -42,18 +42,18 @@ PRODUCT_PACKAGES += \
 # /vendor/bin/init.kernel.post_boot.sh (TheMuppets proprietary_vendor_ayn_qcs8550-common, started by
 # init.qti.kernel.rc), with zram.ko from system_dlkm (qcs8550-common modules/modules.load.system_dlkm). So no fstab
 # line is added and qcs8550-common is not forked. The size is kept: 4 GB is 50 % of an 8 GB Thor, 25 % of a 16 GB
-# one. Only the compressor is chosen (android/perf/init/init.banana.perf.rc).
-BANANA_PERF_ZRAM_COMP ?= lz4
-ifneq ($(BANANA_PERF_ZRAM_COMP),none)
+# one. Only the compressor is chosen (android/perf/init/init.hypnos.perf.rc).
+HYPNOS_PERF_ZRAM_COMP ?= lz4
+ifneq ($(HYPNOS_PERF_ZRAM_COMP),none)
 # Reason: lz4 swaps pages back in faster than the kernel's default lzo-rle; that speeds up resuming a game or the launcher.
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.banana.perf.zram_comp=$(BANANA_PERF_ZRAM_COMP)
+    ro.hypnos.perf.zram_comp=$(HYPNOS_PERF_ZRAM_COMP)
 endif
 
-ifeq ($(BANANA_PERF_MGLRU),true)
+ifeq ($(HYPNOS_PERF_MGLRU),true)
 # Reason: cheaper reclaim and better working-set protection; off by default until measured on a Thor.
 PRODUCT_PRODUCT_PROPERTIES += \
-    persist.banana.perf.mglru=1
+    persist.hypnos.perf.mglru=1
 endif
 
 # --- Memory: lmkd ---------------------------------------------------------------------------------------------------
@@ -64,7 +64,7 @@ endif
 # The game is the foreground app (adj 0) and the launcher is HOME (adj 600). lmkd kills from the highest adj down, and
 # none of the kill reasons below goes under adj 201 unless memory is critical. So these values bring the kills of
 # cached apps forward and leave the game and the launcher where they were.
-ifneq ($(BANANA_PERF_LMKD_STOCK),true)
+ifneq ($(HYPNOS_PERF_LMKD_STOCK),true)
 # Reason: kill cached apps once the page cache thrashes at 50 % of the file LRU, not 100 %. A game streaming assets
 # stutters while its file pages are evicted and read back, long before free memory runs out. (Default 100; 30 on
 # low-RAM devices.)
@@ -78,7 +78,7 @@ endif
 
 # --- Memory: SystemUI ----------------------------------------------------------------------------------------------
 
-ifneq ($(BANANA_PERF_KEEP_BLUR),true)
+ifneq ($(HYPNOS_PERF_KEEP_BLUR),true)
 # Reason: SystemUI blurs whatever is behind the shade on every frame (BlurUtils.kt in LineageOS frameworks_base
 # reads this property; the device enables blur with ro.surface_flinger.supports_background_blur=1). Over a running
 # game that is a full-screen GPU pass at 120 Hz. persist: a user can turn blurs back on with
@@ -107,17 +107,17 @@ PRODUCT_PRODUCT_PROPERTIES += \
 # On-device dexopt keeps a "speed" odex: ART service only replaces compiled code that is worse than its target, and
 # its target for the HOME app is speed-profile (art libartservice Dexopter.java, adjustCompilerFilter).
 # If the launcher is updated from outside the image, Android compiles the update with speed-profile (still good).
-# The HOME app follows BANANA_LAUNCHER (lineage_banana_thor.mk, read before this file): BananaLauncher (banana, the
+# The HOME app follows HYPNOS_LAUNCHER (lineage_hypnos_thor.mk, read before this file): HypnosLauncher (hypnos, the
 # default; android/launcher) or Cocoon (cocoon; android/cocoon). ThorMenu is the quick menu over games, both modes.
-ifeq ($(BANANA_LAUNCHER),cocoon)
-BANANA_PERF_SPEED_APPS ?= Cocoon ThorMenu
+ifeq ($(HYPNOS_LAUNCHER),cocoon)
+HYPNOS_PERF_SPEED_APPS ?= Cocoon ThorMenu
 else
-BANANA_PERF_SPEED_APPS ?= BananaLauncher ThorMenu
+HYPNOS_PERF_SPEED_APPS ?= HypnosLauncher ThorMenu
 endif
 PRODUCT_DEXPREOPT_SPEED_APPS += \
-    $(BANANA_PERF_SPEED_APPS)
+    $(HYPNOS_PERF_SPEED_APPS)
 
-ifeq ($(BANANA_PERF_USAP),true)
+ifeq ($(HYPNOS_PERF_USAP),true)
 # Reason: Zygote keeps a few pre-forked app processes ready (ZygoteConfig.java: USAP_POOL_ENABLED, read from
 # dalvik.vm.usap_pool_enabled), saving the fork on each cold app start. Costs a few MB of RAM per pooled process at
 # idle, so it is off by default; it is worth measuring on the 12 and 16 GB models.

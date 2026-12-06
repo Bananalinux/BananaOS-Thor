@@ -27,7 +27,7 @@ Event Hub State:
 X
 EOF
 chmod +x "$T/bin/dumpsys"
-run() { PATH="$T/bin:$PATH" BANANA_STORAGE="$T/sd" TMPDIR="$T/tmp" BANANA_RA_DIR="$T/sd/Android/data/com.retroarch.aarch64/files" ${SEED_SHELL:-sh} "$EMU/seed-emulators.sh" "$@"; }
+run() { PATH="$T/bin:$PATH" HYPNOS_STORAGE="$T/sd" TMPDIR="$T/tmp" HYPNOS_RA_DIR="$T/sd/Android/data/com.retroarch.aarch64/files" ${SEED_SHELL:-sh} "$EMU/seed-emulators.sh" "$@"; }
 
 # Azahar: a user folder the owner picked
 mkdir -p "$T/sd/Azahar/config" "$T/sd/Azahar/sdmc"
@@ -56,7 +56,7 @@ check 'grep -qx "Save State = 10-110:10-103" "$P/controls.ini"'
 check 'grep -qx "Pause = 10-104" "$P/controls.ini"'
 check 'grep -qx "Load State = 10-110:10-102" "$P/controls.ini"'
 check '[ $(grep -c "^Save State" "$P/controls.ini") -eq 1 ]'
-check '[ -f "$P/controls.ini.before-banana" ]'
+check '[ -f "$P/controls.ini.before-hypnos" ]'
 A=$T/sd/Azahar/config/config.ini
 check 'grep -qx "layout_option = 2" "$A"'
 check 'grep -qx "secondary_display_layout = 4" "$A"'
@@ -71,8 +71,8 @@ rm -rf "$T/sd/Android/data/org.dolphinemu.dolphinemu"
 printf '#!/bin/sh\necho none\n' >"$T/bin/dumpsys"
 run dolphin >"$T/out4" 2>&1
 check '[ ! -f "$D/GCPadNew.ini" ] && [ -f "$D/GFX.ini" ]'
-check 'grep -q "BANANA_PAD_NAME" "$T/out4"'
-BANANA_PAD_NAME="Thor Pad" run dolphin >/dev/null 2>&1
+check 'grep -q "HYPNOS_PAD_NAME" "$T/out4"'
+HYPNOS_PAD_NAME="Thor Pad" run dolphin >/dev/null 2>&1
 check 'grep -qx "Device = Android/0/Thor Pad" "$D/GCPadNew.ini"'
 
 echo "seed-emulators: $checks checks, $fails failed"

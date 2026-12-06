@@ -3,8 +3,8 @@
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 
-     BananaOS: device/ayn/odin2thor configs/display/device_state_configuration.xml (lineage-24.0, ebbd45d) with a
-     fourth state, DOCKED. Installed to /system_ext/etc/banana/ and copied at boot to
+     HypnOS: device/ayn/odin2thor configs/display/device_state_configuration.xml (lineage-24.0, ebbd45d) with a
+     fourth state, DOCKED. Installed to /system_ext/etc/hypnos/ and copied at boot to
      /data/system/devicestate/, which DeviceStateProviderImpl reads before /vendor/etc/devicestate/.
      DOCKED's layout (display_layout_configuration.xml beside this file): top panel on as the default display, bottom
      off, the external display extended. Its property is only read with the optional

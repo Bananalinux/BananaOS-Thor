@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BananaOS home/boot: LineageOS settings defaults (target: org.lineageos.lineagesettings). -->
+<!-- HypnOS home/boot: LineageOS settings defaults (target: org.lineageos.lineagesettings). -->
 <resources>
     <!-- LineageSettings.Secure.STATS_COLLECTION. lineage-sdk's own default is false, but vendor/lineage
          overlay/common/lineage-sdk/packages/LineageSettingsProvider sets true, because LineageOS's setup wizard asks

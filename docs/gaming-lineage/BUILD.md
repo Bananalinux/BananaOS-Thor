@@ -1,7 +1,7 @@
 # Building the gaming LineageOS for the AYN Thor
 
 These are the owner's steps, on their own Linux PC, to go from this repository to a signed, flashable zip:
-`lineage_banana_thor`, LineageOS 24.0 (Android 17) for `odin2thor`.
+`lineage_hypnos_thor`, LineageOS 24.0 (Android 17) for `odin2thor`.
 
 **Status.** Nothing here has been built. A LineageOS tree does not fit where this repository is developed. What
 *is* checked on every push is listed under [What CI checks, and what it cannot](#what-ci-checks-and-what-it-cannot).
@@ -21,29 +21,29 @@ page wins, because the product has gained fragments, editions and signing since 
 - sync with retries and the LFS firmware check
 - the APK fetches
 - your release keys, made once from LineageOS's lineage-priv template and backed up to `--keys`
-- `breakfast banana_thor` and `m bacon`
+- `breakfast hypnos_thor` and `m bacon`
 
 ```
 tools/gaming-lineage/build-rom.sh --help           # every option
 tools/gaming-lineage/build-rom.sh --dry-run        # prints each command, runs none: read it first
-tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher banana|cocoon [--cocoon-apk FILE]] \
-    [--emulators core|all|none] [--aurora-store] [--set BANANA_X=V] [--dir DIR]
+tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoon [--cocoon-apk FILE]] \
+    [--emulators core|all|none] [--aurora-store] [--set HYPNOS_X=V] [--dir DIR]
 ```
 
 - **Where things go.**
-  - The tree goes in `DIR`, default `~/android/banana-thor`. Give it the 300 GB and 32 GB of RAM from section 1.
-  - The result goes in `DIR/banana-dist/<build>/`:
+  - The tree goes in `DIR`, default `~/android/hypnos-thor`. Give it the 300 GB and 32 GB of RAM from section 1.
+  - The result goes in `DIR/hypnos-dist/<build>/`:
     - the signed OTA zip
     - `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`, `recovery.img`
     - `SHA256SUMS`
   - At the end it prints the fastboot and sideload steps.
 - **Resuming.** It resumes where it stopped. `--force` runs every step again.
-- **Keys.** The key backup (default `~/.banana-thor-keys`) is the one thing you must keep (section 4).
+- **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4).
 - **Tests.** Its host tests are `tools/gaming-lineage/tests/test-build-rom.sh`.
 - **Unverified.** Like everything here, the script has not run a real sync, build or flash.
 
 The manual sections below are what the script does, step by step. Use them to understand a failure, or to do one
-step by hand. Section 6's renaming (the `bananaos-thor-lineage-<version>-lite.zip` release name) is not done by the
+step by hand. Section 6's renaming (the `hypnos-thor-lineage-<version>-lite.zip` release name) is not done by the
 script. Do it when the build becomes a release ([RELEASE.md](RELEASE.md)).
 
 ## Contents
@@ -80,23 +80,23 @@ Google's platform-tools (adb/fastboot 35+).
 ## 2. Sync
 
 ```
-mkdir -p ~/android/banana && cd ~/android/banana
+mkdir -p ~/android/hypnos && cd ~/android/hypnos
 repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs --no-clone-bundle
 mkdir -p .repo/local_manifests
-cp /path/to/this/repo/android/manifest/banana.xml .repo/local_manifests/
+cp /path/to/this/repo/android/manifest/hypnos.xml .repo/local_manifests/
 #  full edition only (Google Play), see 5.:
-cp /path/to/this/repo/android/manifest/banana-gapps.xml .repo/local_manifests/
+cp /path/to/this/repo/android/manifest/hypnos-gapps.xml .repo/local_manifests/
 repo sync -c -j8 --force-sync --no-tags
 ```
 
-`banana.xml` adds three things on top of LineageOS's own manifest:
+`hypnos.xml` adds three things on top of LineageOS's own manifest:
 
 - the Thor's device, kernel and hardware trees, pinned
 - TheMuppets' proprietary trees
-- this repository at `vendor/banana`, with `vendor/extra/BoardConfigExtra.mk` linked to
-  `android/product/BoardConfigBanana.mk`
+- this repository at `vendor/hypnos`, with `vendor/extra/BoardConfigExtra.mk` linked to
+  `android/product/BoardConfigHypnos.mk`
 
-For a release, pin `vendor/banana` to a tag. See [RELEASE.md](RELEASE.md).
+For a release, pin `vendor/hypnos` to a tag. See [RELEASE.md](RELEASE.md).
 
 Then check that the firmware images are real files, not 130-byte LFS pointers:
 
@@ -107,10 +107,10 @@ ls -l vendor/ayn/odin2thor/radio/ | head          # several MB each
 
 ## 3. Before the first build
 
-Run these from `vendor/banana`, which is this repository:
+Run these from `vendor/hypnos`, which is this repository:
 
 ```
-cd vendor/banana
+cd vendor/hypnos
 android/system/emulators/fetch.sh            # the emulator APKs, pinned and SHA-256-checked (not in git)
 tools/gaming-lineage/validate/run.sh         # the same checks CI runs; must end with every check PASS
 cd ../..
@@ -120,7 +120,7 @@ cd ../..
 Google's SDK build tools into `~/.cache`. Its failures name a file and line in this repository. Fix those before
 spending hours on a build.
 
-BananaLauncher is built from source by the tree (`android/launcher/Android.bp`). If your checkout still has the
+HypnosLauncher is built from source by the tree (`android/launcher/Android.bp`). If your checkout still has the
 prebuilt variant, follow `android/launcher/README.md` to build the APK first.
 
 ## 4. Your own release keys
@@ -128,7 +128,7 @@ prebuilt variant, follow `android/launcher/README.md` to build the APK first.
 **Do not ship a test-key build.** A build signed with AOSP's public test keys has two problems:
 
 - Its privileged, platform-signed apps can be impersonated by anything else signed with those public keys:
-  BananaLauncher, ThorMenu, the game setup app.
+  HypnosLauncher, ThorMenu, the game setup app.
 - Its recovery accepts any test-signed zip.
 
 Use LineageOS's key template. Every key, APEX keys included, is generated once, and the build then signs with
@@ -137,13 +137,13 @@ script" (read from the wiki's source, github.com/LineageOS/lineage_wiki). The ho
 `vendor/lineage/config/common.mk:305`, `-include vendor/lineage-priv/keys/keys.mk`.
 
 ```
-cd ~/android/banana
+cd ~/android/hypnos
 mkdir -p vendor/lineage-priv
 cp -r lineage/scripts/lineage-priv-template vendor/lineage-priv/keys
 cd vendor/lineage-priv/keys
 #  optional: edit the certificate subject in make_key.sh first
 ./keys.sh
-croot      # or cd ~/android/banana
+croot      # or cd ~/android/hypnos
 ```
 
 - **Back up `vendor/lineage-priv/keys`** offline, in two places. The keys have no password.
@@ -167,24 +167,24 @@ stay signed by Google (`presigned`), which is correct.
 ## 5. Build
 
 ```
-cd ~/android/banana
+cd ~/android/hypnos
 source build/envsetup.sh
 #  switches: set before breakfast, all optional
-#    BANANA_EDITION=lite|full   lite (default): no Google, the RAM-minimum build every measurement uses.
-#                               full: + Google Play / Play Services (MindTheGapps, needs banana-gapps.xml synced;
+#    HYPNOS_EDITION=lite|full   lite (default): no Google, the RAM-minimum build every measurement uses.
+#                               full: + Google Play / Play Services (MindTheGapps, needs hypnos-gapps.xml synced;
 #                               also export WITH_GMS=true). Never publish a full zip (Google's apps aren't ours
 #                               to redistribute).
-#    BANANA_STRIP_AGGRESSIVE=true, BANANA_STRIP_EXTRAS=true, BANANA_BOOTANIMATION=..., BANANA_NAVBAR=...,
-#    BANANA_PERF_*: see the switch list at the top of android/product/lineage_banana_thor.mk.
-breakfast banana_thor
-m bacon -j$(nproc)          # same as: brunch banana_thor
+#    HYPNOS_STRIP_AGGRESSIVE=true, HYPNOS_STRIP_EXTRAS=true, HYPNOS_BOOTANIMATION=..., HYPNOS_NAVBAR=...,
+#    HYPNOS_PERF_*: see the switch list at the top of android/product/lineage_hypnos_thor.mk.
+breakfast hypnos_thor
+m bacon -j$(nproc)          # same as: brunch hypnos_thor
 ```
 
-- **`breakfast banana_thor`** lunches `lineage_banana_thor-<release>-userdebug`. `<release>` is LineageOS's (see
+- **`breakfast hypnos_thor`** lunches `lineage_hypnos_thor-<release>-userdebug`. `<release>` is LineageOS's (see
   `vendor/lineage/vars/aosp_target_release`).
-- **A `user` build** (no root shell, `ro.debuggable=0`): `lunch lineage_banana_thor-<release>-user`.
+- **A `user` build** (no root shell, `ro.debuggable=0`): `lunch lineage_hypnos_thor-<release>-user`.
 - **Output:** `out/target/product/odin2thor/`.
-  - The install zip is `lineage-24.0-<date>-UNOFFICIAL-banana_thor.zip`. It is signed with your keys, through the
+  - The install zip is `lineage-24.0-<date>-UNOFFICIAL-hypnos_thor.zip`. It is signed with your keys, through the
     template.
   - The boot stack: `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`, `recovery.img`.
 - **When it fails,** read the first error, not the last:
@@ -199,7 +199,7 @@ m bacon -j$(nproc)          # same as: brunch banana_thor
     AYN + ours, so this should not happen)
   - a Soong namespace
 
-  Fix it in `vendor/banana`, run `tools/gaming-lineage/validate/run.sh` again, and rebuild with `m bacon`.
+  Fix it in `vendor/hypnos`, run `tools/gaming-lineage/validate/run.sh` again, and rebuild with `m bacon`.
 
 **SELinux on the first boot.** The policy is compiled by the validator but has never run. Run this on the device:
 
@@ -215,9 +215,9 @@ The release is one file: the install zip built in step 5 with your keys. Rename 
 
 ```
 cd out/target/product/odin2thor
-v=$(cat ~/android/banana/vendor/banana/VERSION)     # see RELEASE.md, Versioning
-cp lineage-24.0-*-UNOFFICIAL-banana_thor.zip bananaos-thor-lineage-$v-lite.zip
-sha256sum bananaos-thor-lineage-$v-lite.zip > bananaos-thor-lineage-$v-lite.zip.sha256
+v=$(cat ~/android/hypnos/vendor/hypnos/VERSION)     # see RELEASE.md, Versioning
+cp lineage-24.0-*-UNOFFICIAL-hypnos_thor.zip hypnos-thor-lineage-$v-lite.zip
+sha256sum hypnos-thor-lineage-$v-lite.zip > hypnos-thor-lineage-$v-lite.zip.sha256
 #  the boot stack, which the first install needs (see RELEASE.md, Flashing)
 mkdir -p bootstack-$v && cp boot.img dtbo.img vbmeta.img vendor_boot.img recovery.img bootstack-$v/
 ```
@@ -233,9 +233,9 @@ signed target files directly.
 
 ## 7. Updating
 
-- **A new BananaOS version:**
+- **A new HypnOS version:**
   ```
-  repo sync vendor/banana          # or: cd vendor/banana && git checkout <tag>
+  repo sync vendor/hypnos          # or: cd vendor/hypnos && git checkout <tag>
   ```
   Then `breakfast` and `m bacon`.
 - **Following LineageOS:** see [THOR-LINEAGE.md, Moving the pins](../THOR-LINEAGE.md#moving-the-pins). After any
@@ -261,7 +261,7 @@ What the validator does (details in `tools/gaming-lineage/validate/README.md`):
 | props | the product's inherit chain into vendor/lineage, build/make and the device trees | a property set twice with different values in one partition (the build's `post_process_props.py` stops on it), our fragments disagreeing |
 | overlays | lineage-24.0 frameworks/base (core/res, SystemUI, SettingsProvider), Settings, lineage-sdk, LineageSettingsProvider, Wi-Fi resources; plus aapt2 compile and link | overlaid names that don't exist, wrong resource types |
 | initrc | lineage-24.0 system/core/init (builtins, service options), android_filesystem_config.h | unknown commands and options, argument counts, unknown users, groups and capabilities, duplicate services |
-| sepolicy | AOSP + LineageOS + Qualcomm sm8550 + AYN + qcs8550-common + ours, compiled whole with checkpolicy 3.7, user and userdebug | syntax, undeclared types, every neverallow, unlabelled service binaries, unwired policy directories, BananaOS properties without contexts |
+| sepolicy | AOSP + LineageOS + Qualcomm sm8550 + AYN + qcs8550-common + ours, compiled whole with checkpolicy 3.7, user and userdebug | syntax, undeclared types, every neverallow, unlabelled service binaries, unwired policy directories, HypnOS properties without contexts |
 | xml, scripts, names | | XML that doesn't parse, privapp/default-permission entries, shell/Python syntax, forbidden names |
 | tests | every host test under `android/` and `tools/gaming-lineage/`, plus the validator's own self-test (a tree of known mistakes) | |
 

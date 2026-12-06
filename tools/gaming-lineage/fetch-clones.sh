@@ -3,7 +3,7 @@
 #
 #   tools/gaming-lineage/fetch-clones.sh TOP [MANIFEST]
 #
-# For every <project> of the local manifest (default android/manifest/banana.xml) except vendor/banana, it fetches
+# For every <project> of the local manifest (default android/manifest/hypnos.xml) except vendor/hypnos, it fetches
 # the pinned commit (one commit, no history) into TOP/<path>. Kernel trees get only their top-level files and
 # TheMuppets' vendor trees only their makefiles (their firmware images are Git LFS and hundreds of MB). It also
 # fetches the LineageOS repositories the product's makefiles inherit from: build/make, vendor/lineage and
@@ -15,7 +15,7 @@ set -euo pipefail
 TOP=${1:?usage: fetch-clones.sh TOP [MANIFEST]}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
-MANIFEST=${2:-$REPO/android/manifest/banana.xml}
+MANIFEST=${2:-$REPO/android/manifest/hypnos.xml}
 BRANCH=${BRANCH:-lineage-24.0}
 GITHUB=${GITHUB:-https://github.com}
 mkdir -p "$TOP"
@@ -41,7 +41,7 @@ fetch() {
 python3 -I - "$MANIFEST" <<'EOF' > "$TOP/.projects"
 import sys, xml.etree.ElementTree as ET
 for p in ET.parse(sys.argv[1]).getroot().findall("project"):
-    if p.get("path") == "vendor/banana":
+    if p.get("path") == "vendor/hypnos":
         continue
     print(p.get("path"), p.get("name"), p.get("revision") or "")
 EOF

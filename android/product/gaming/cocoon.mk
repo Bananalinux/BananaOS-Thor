@@ -1,32 +1,32 @@
 #
 # Cocoon as the ROM's launcher: an OWNER-SUPPLIED OPTION (android/cocoon, docs/gaming-lineage/cocoon.md).
-# Included by android/product/banana.mk (after launcher.mk). Does anything only with BANANA_LAUNCHER=cocoon
-# (lineage_banana_thor.mk: BANANA_LAUNCHER ?= banana; set it in the environment or on the command line).
-# The default (BANANA_LAUNCHER unset or "banana") is BananaOS's own launcher: then this file adds nothing, and a
+# Included by android/product/hypnos.mk (after launcher.mk). Does anything only with HYPNOS_LAUNCHER=cocoon
+# (lineage_hypnos_thor.mk: HYPNOS_LAUNCHER ?= hypnos; set it in the environment or on the command line).
+# The default (HYPNOS_LAUNCHER unset or "hypnos") is HypnOS's own launcher: then this file adds nothing, and a
 # missing Cocoon APK is not an error. It reads no variable set by another fragment except that switch.
 #
 # Why an option and not the default: Cocoon has no licence, so it cannot be in a public release. The APK is not in
-# git: vendor/banana/android/cocoon/fetch.sh puts it at vendor/banana/android/cocoon/prebuilt/Cocoon.apk on the
+# git: vendor/hypnos/android/cocoon/fetch.sh puts it at vendor/hypnos/android/cocoon/prebuilt/Cocoon.apk on the
 # owner's machine, for the owner's own image.
 #
-# With BANANA_LAUNCHER=cocoon and no APK the build stops here: Cocoon's module removes every other launcher
-# (including BananaLauncher), so an image without it would boot to Settings' blank "FallbackHome". To build that
-# mode anyway (tree checks), also set BANANA_COCOON_ALLOW_MISSING=true.
+# With HYPNOS_LAUNCHER=cocoon and no APK the build stops here: Cocoon's module removes every other launcher
+# (including HypnosLauncher), so an image without it would boot to Settings' blank "FallbackHome". To build that
+# mode anyway (tree checks), also set HYPNOS_COCOON_ALLOW_MISSING=true.
 #
 
-ifeq ($(BANANA_LAUNCHER),cocoon)
+ifeq ($(HYPNOS_LAUNCHER),cocoon)
 
-BANANA_COCOON_DIR := vendor/banana/android/cocoon
+HYPNOS_COCOON_DIR := vendor/hypnos/android/cocoon
 
-ifneq ($(wildcard $(BANANA_COCOON_DIR)/prebuilt/Cocoon.apk),)
+ifneq ($(wildcard $(HYPNOS_COCOON_DIR)/prebuilt/Cocoon.apk),)
 
 # Enables the Cocoon module (android/cocoon/Android.bp: enabled only with this, so the tree parses without the APK).
-$(call soong_config_set_bool,banana_cocoon,have_apk,true)
+$(call soong_config_set_bool,hypnos_cocoon,have_apk,true)
 
-# The other launchers are removed by BananaStrip (strip.mk) and launcher.mk is off in this mode. Cocoon's permission
+# The other launchers are removed by HypnosStrip (strip.mk) and launcher.mk is off in this mode. Cocoon's permission
 # xmls and CocoonSetup come in through its "required"; listed here too so the package list says what ships.
 #   CocoonFrameworksOverlay   Cocoon is the HOME of the bottom screen as well (config_secondaryHomePackage; priority
-#                             950 wins over BananaFrameworksOverlay's org.bananaos.launcher)
+#                             950 wins over HypnosFrameworksOverlay's org.hypnos.launcher)
 # The Recents button and the app-switch key are handled for both launchers by navkeys.mk.
 PRODUCT_PACKAGES += \
     Cocoon \
@@ -40,13 +40,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_DEXPREOPT_SPEED_APPS += \
     Cocoon
 
-else ifeq ($(BANANA_COCOON_ALLOW_MISSING),true)
+else ifeq ($(HYPNOS_COCOON_ALLOW_MISSING),true)
 
-$(warning BananaOS: BANANA_LAUNCHER=cocoon but no $(BANANA_COCOON_DIR)/prebuilt/Cocoon.apk; building WITHOUT Cocoon (BANANA_COCOON_ALLOW_MISSING=true).)
+$(warning HypnOS: HYPNOS_LAUNCHER=cocoon but no $(HYPNOS_COCOON_DIR)/prebuilt/Cocoon.apk; building WITHOUT Cocoon (HYPNOS_COCOON_ALLOW_MISSING=true).)
 
 else
 
-$(error BananaOS: BANANA_LAUNCHER=cocoon and $(BANANA_COCOON_DIR)/prebuilt/Cocoon.apk is missing. Run "sh $(BANANA_COCOON_DIR)/fetch.sh" (the pinned release) or "sh $(BANANA_COCOON_DIR)/fetch.sh --apk FILE" (your own copy) first, or build without BANANA_LAUNCHER=cocoon; see $(BANANA_COCOON_DIR)/README.md)
+$(error HypnOS: HYPNOS_LAUNCHER=cocoon and $(HYPNOS_COCOON_DIR)/prebuilt/Cocoon.apk is missing. Run "sh $(HYPNOS_COCOON_DIR)/fetch.sh" (the pinned release) or "sh $(HYPNOS_COCOON_DIR)/fetch.sh --apk FILE" (your own copy) first, or build without HYPNOS_LAUNCHER=cocoon; see $(HYPNOS_COCOON_DIR)/README.md)
 
 endif
 

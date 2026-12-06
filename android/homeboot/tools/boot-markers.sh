@@ -1,12 +1,12 @@
 #!/bin/sh
-# BananaOS home/boot: the boot's milestones on a Thor, in milliseconds since the kernel started, from the logs
+# HypnOS home/boot: the boot's milestones on a Thor, in milliseconds since the kernel started, from the logs
 # Android already writes (docs/gaming-lineage/home-boot.md, "Measuring the boot"). Run it on the computer:
 #
 #   boot-markers.sh [-s SERIAL] [--home PACKAGE]   capture from a Thor that has just booted (adb), then print
 #   boot-markers.sh --from DIR [--home PACKAGE]    print from a capture made earlier (DIR/events.log, DIR/main.log,
 #                                                  DIR/bootstat.txt; the live mode saves exactly these, in ./boot-<time>)
 #
-# PACKAGE is the HOME app (org.bananaos.launcher for BananaLauncher, rip.moth.cocoonshell for Cocoon) whose first
+# PACKAGE is the HOME app (org.hypnos.launcher for HypnosLauncher, rip.moth.cocoonshell for Cocoon) whose first
 # "Displayed" line marks "the launcher on screen". Without --home the first "Displayed" line of any app is printed.
 #
 # Sources (frameworks/base at lineage-24.0):

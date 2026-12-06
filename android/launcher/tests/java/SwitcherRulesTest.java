@@ -1,4 +1,4 @@
-package org.bananaos.launcher;
+package org.hypnos.launcher;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -50,12 +50,12 @@ public final class SwitcherRulesTest {
 
     static void hide() {
         int std = TaskRules.TYPE_STANDARD, none = TaskRules.TYPE_UNDEFINED;
-        check(!TaskRules.hide("com.game", "com.game.Main", "org.bananaos.launcher", std), "a game shows");
+        check(!TaskRules.hide("com.game", "com.game.Main", "org.hypnos.launcher", std), "a game shows");
         check(!TaskRules.hide("com.game", "com.game.Main", null, none), "unknown home, unknown type: shows");
         check(TaskRules.hide(null, null, null, std), "no base intent: hidden");
         check(TaskRules.hide("", null, null, std), "empty package: hidden");
-        check(TaskRules.hide("org.bananaos.launcher", "x.Home", "rip.other", std), "the launcher's own tasks: hidden");
-        check(TaskRules.hide("org.bananaos.thormenu", "x.Menu", null, std), "ThorMenu: hidden");
+        check(TaskRules.hide("org.hypnos.launcher", "x.Home", "rip.other", std), "the launcher's own tasks: hidden");
+        check(TaskRules.hide("org.hypnos.thormenu", "x.Menu", null, std), "ThorMenu: hidden");
         check(TaskRules.hide("com.android.systemui", "x.Y", null, std), "SystemUI: hidden");
         check(TaskRules.hide("com.other.home", "x.Home", "com.other.home", std), "whatever HOME is: hidden");
         check(TaskRules.hide("com.android.settings", "com.android.settings.FallbackHome", null, none), "FallbackHome: hidden");

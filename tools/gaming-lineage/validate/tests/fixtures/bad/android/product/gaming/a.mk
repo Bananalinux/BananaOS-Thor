@@ -6,7 +6,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 
 PRODUCT_PACKAGES += \
-    BananaNotAModule
+    HypnosNotAModule
 
 ifeq ($(FIXTURE),true)
 PRODUCT_PRODUCT_PROPERTIES += persist.fixture.branch=1

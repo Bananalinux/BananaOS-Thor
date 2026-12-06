@@ -1,15 +1,15 @@
-# banana-hwd's protocol
+# hypnos-hwd's protocol
 
-`banana-hwd` owns the AYN Thor's own hardware on Android: the fan, the stick lights, the CPU and GPU clock profiles,
+`hypnos-hwd` owns the AYN Thor's own hardware on Android: the fan, the stick lights, the CPU and GPU clock profiles,
 both panels' backlights, the Home (AYN) button and the statistics the quick menu shows. It does what BananaOS's Linux
 tools did (`usr/libexec/banana/handheld`, `sysstat`, `usr/bin/banana-perf`, the menu's Home button handling), in one
 small native process. The launcher (`android/launcher`) is its client.
 
 ## Connecting
 
-- A Unix stream socket, `/dev/socket/banana-hwd` (made by init, `banana-hwd.rc`). From Java/Kotlin:
-  `LocalSocket` with `LocalSocketAddress("banana-hwd", LocalSocketAddress.Namespace.RESERVED)`.
-- Who may connect is SELinux's decision (`sepolicy/private/banana_hwd.te`): `platform_app`, `priv_app`,
+- A Unix stream socket, `/dev/socket/hypnos-hwd` (made by init, `hypnos-hwd.rc`). From Java/Kotlin:
+  `LocalSocket` with `LocalSocketAddress("hypnos-hwd", LocalSocketAddress.Namespace.RESERVED)`.
+- Who may connect is SELinux's decision (`sepolicy/private/hypnos_hwd.te`): `platform_app`, `priv_app`,
   `system_app` and `shell`. The launcher must be a privileged or platform-signed app; an ordinary app is refused.
 - Up to 16 clients at once. A client that stops reading is dropped, never waited for.
 
@@ -57,14 +57,14 @@ requests.
 | `FAN CURVE <t:p,...>` | `OK` | stock's "Smart" curve editor: 2-8 points `°C:%`, 30-100 °C rising, 0-100 % never falling (`40:0,55:30,70:60,85:100`). Mode becomes `custom`; kept. On `fan_pwm` the daemon follows the curve; on `fan_trips` a zone's k-th of n fan trips goes where the curve reaches k/n (never later than at boot, never under 40 °C; usb-therm as in `quiet`) |
 | `FAN SET <0-100>` | `OK` | a fixed speed (`fan_pwm` only: `ERR unsupported` on `fan_trips`). Mode becomes `manual` |
 | `FAN TRIPS` | `OK <zone>:<trip>=<now>/<boot> ...` | the trips bound to the fan (`fan_trips`): for a details page and for debugging |
-| `LEDS` (or `LEDS GET`) | `OK mode=system color=ffbe00 level=140 effect=none system=psx rings=8` | |
+| `LEDS` (or `LEDS GET`) | `OK mode=system color=8a58ea level=140 effect=none system=psx rings=8` | |
 | `LEDS MODE <mode>` | `OK` | `off`, `battery` (green; amber while charging; red under 20 %), `system` (the playing system's colour, below), `color`, `screen` (the colour `LEDS SCREEN` last gave) |
 | `LEDS SCREEN <rrggbb>` | `OK` | the screen's colour, sampled by the launcher or ThorMenu (for example the average of a downscaled frame, a few times a second); shown in mode `screen`; not kept |
 | `LEDS FOLLOW <0-255>\|off` | `OK` | the lights' brightness follows the screen's: the screen brightness the caller last sent scales the lights' level (never under 8); `off` stops. The daemon reads no backlight node for this (SELinux keeps them from it): the caller sends the value when brightness changes. Kept (on/off) |
-| `LEDS COLOR <c>` | `OK` | `rrggbb` (or `#rrggbb`) or a name: yellow red green blue purple pink cyan white amber. Sets mode `color` |
+| `LEDS COLOR <c>` | `OK` | `rrggbb` (or `#rrggbb`) or a name: violet yellow red green blue purple pink cyan white amber. Sets mode `color` |
 | `LEDS LEVEL <l>` | `OK` | `low` (64), `medium` (140), `high` (255) or 0-255 |
 | `LEDS EFFECT <e>` | `OK` | `none` or `breathe` (a 2 s pulse, done by the daemon) |
-| `LEDS SYSTEM <id>` | `OK` | the system now playing, by its `systems.conf` id: its maker's colour when mode is `system` (Nintendo red, Sega blue, Sony cyan, NEC purple, arcade pink, the rest the banana's yellow) |
+| `LEDS SYSTEM <id>` | `OK` | the system now playing, by its `systems.conf` id: its maker's colour when mode is `system` (Nintendo red, Sega blue, Sony cyan, NEC purple, arcade pink, the rest HypnOS violet) |
 | `PERF` (or `PERF GET`) | `OK profile=balanced gpu_boost=0 policy0=walt:2016/2016 policy3=..` | each cluster's governor and max/top clock in MHz |
 | `PERF SET <profile>` | `OK` | `ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic` (below). Kept across boots |
 | `GPUBOOST` | `OK off available=0` | |
@@ -78,12 +78,12 @@ requests.
 
 ### Stock parity (parity.c)
 
-The stock Thor ROM's own settings LineageOS leaves out or leaves to AynParts. banana-hwd is the **only writer** of
+The stock Thor ROM's own settings LineageOS leaves out or leaves to AynParts. hypnos-hwd is the **only writer** of
 these nodes: ThorMenu and the launcher go through it. AynParts (hardware/ayn) writes the same nodes from its pages
-and restores its own values at boot. banana-hwd watches the nodes (inotify) and writes a setting it keeps back as soon
+and restores its own values at boot. hypnos-hwd watches the nodes (inotify) and writes a setting it keeps back as soon
 as another writer changes it. A new valid `calibration` (AynParts' wizard) is the exception: it is taken in and kept.
 It also re-checks the nodes and re-applies the lights at `reassert_ms` after start (docs/gaming-lineage/parity.md,
-"One writer"). Kept in `/data/misc/banana/hwd.state.parity` and written again at every start.
+"One writer"). Kept in `/data/misc/hypnos/hwd.state.parity` and written again at every start.
 Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on this kernel), `ERR failed <what>`.
 
 | Request | Reply | What it does |
@@ -96,7 +96,7 @@ Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on th
 | `PAD IGNORE <mask>` | `OK` | stock's "Ban on use": `none all buttons triggers sticks triggers_sticks` or the driver's hex mask (bits 0-15 buttons, 16-17 triggers, 18-19 sticks) |
 | `PAD CALIBRATION <20 ints a:b:...>` | `OK` | the driver's stick calibration, as AynParts' wizard writes it |
 | `PAD REMAP` | `OK on\|off active=0\|1 mouse=0\|1 <words>` | the remap layer's settings |
-| `PAD REMAP SET <words>` | `OK` or `OK waiting` | merged into the kept words: `deadzone=0-50` (radial, %), `outer=50-100` (radius read as full), `curve=50-300` (exponent x100), `invert=lx,ly,rx,ry`, `dpad=none\|swap\|to_stick\|from_stick`, `abxy=0\|1` (A/B and X/Y swapped in software), `remap=<from>:<to>,...` (Linux key codes; to 0 drops), `home_guard=<ms>` (Home only after a hold: stock's "prevent accidental Home"), `mouse=0\|1`, `mouse_combo=<codes>` (held together: mouse mode on/off), `mouse_speed=<px/s>`. With anything set, the daemon grabs the pad (EVIOCGRAB) and sends through a uinput pad "Banana Pad" with the same ids (045e:028e v1234, so the same key layout) and, with `mouse=1`, a "Banana Pad Mouse" (right stick moves, R1 left click, L1 right click). Where the real pad has force feedback, "Banana Pad" offers the same effects and passes them through (padff.c); AYN's built-in pad has none: the Thor's rumble is the system vibrator. Words that change nothing: the pad is let go |
+| `PAD REMAP SET <words>` | `OK` or `OK waiting` | merged into the kept words: `deadzone=0-50` (radial, %), `outer=50-100` (radius read as full), `curve=50-300` (exponent x100), `invert=lx,ly,rx,ry`, `dpad=none\|swap\|to_stick\|from_stick`, `abxy=0\|1` (A/B and X/Y swapped in software), `remap=<from>:<to>,...` (Linux key codes; to 0 drops), `home_guard=<ms>` (Home only after a hold: stock's "prevent accidental Home"), `mouse=0\|1`, `mouse_combo=<codes>` (held together: mouse mode on/off), `mouse_speed=<px/s>`. With anything set, the daemon grabs the pad (EVIOCGRAB) and sends through a uinput pad "Hypnos Pad" with the same ids (045e:028e v1234, so the same key layout) and, with `mouse=1`, a "Hypnos Pad Mouse" (right stick moves, R1 left click, L1 right click). Where the real pad has force feedback, "Hypnos Pad" offers the same effects and passes them through (padff.c); AYN's built-in pad has none: the Thor's rumble is the system vibrator. Words that change nothing: the pad is let go |
 | `PAD REMAP OFF\|RESET` | `OK` | the layer off, the words cleared |
 | `PAD MOUSE [on\|off]` | `OK` | mouse mode now (the combination does the same); `ERR unsupported` unless the layer runs with `mouse=1` |
 | `TOUCH` | `OK top=on\|off\|none bottom=..` | each digitiser (`fts_ts` top, `fts_ts_secondary` bottom) |
@@ -126,7 +126,7 @@ brings the launcher to the front by itself, and its `BTN_MODE` (316) is `KEYCODE
 
 ### STATS keys
 
-As BananaOS's `sysstat`:
+As HypnOS's `sysstat`:
 
 | Key | Meaning |
 |---|---|
@@ -142,7 +142,7 @@ As BananaOS's `sysstat`:
 | `fan_pct` | the fan's drive, 0-100 |
 
 On LineageOS a key is missing wherever SELinux keeps the daemon from a node whose vendor label isn't granted yet
-(`sepolicy/vendor/banana_hwd.te` says which and how to add them): until the first boot's denials are read, expect no
+(`sepolicy/vendor/hypnos_hwd.te` says which and how to add them): until the first boot's denials are read, expect no
 `gpu`/`gpu_mhz`. The launcher can always take the battery from `BatteryManager` (`BATTERY_PROPERTY_CAPACITY`,
 `BATTERY_PROPERTY_CURRENT_NOW` and the sticky `ACTION_BATTERY_CHANGED`'s voltage) and memory from
 `ActivityManager.getMemoryInfo()`, which need no permission.
@@ -158,7 +158,7 @@ On LineageOS a key is missing wherever SELinux keeps the daemon from a node whos
   is only ever lowered from its boot value and never under 40 °C, and `usb-therm`'s first fan trip (43 °C at boot,
   inherited from Qualcomm's reference design: the fan ran at idle while charging) goes to 60 °C within 35-70 °C.
   Every trip is written and read back on each change, which also makes each zone evaluate again (they don't poll).
-  The boot values are recorded once per boot (`/data/misc/banana/hwd.state.trips`, keyed by the boot id), so a
+  The boot values are recorded once per boot (`/data/misc/hypnos/hwd.state.trips`, keyed by the boot id), so a
   restarted daemon doesn't mistake its own moved trips for them. No `off` and no fixed speed: the kernel keeps the
   fan, and every trip stays.
 
@@ -201,7 +201,7 @@ clock in the cluster's own table at or under the share:
 
 No profile goes under the vendor's floors (`hwd.conf` `cpu_floor_khz`: 556800 / 537600 / 748800 kHz, from Qualcomm's
 `init.kernel.post_boot-kalama_default_3_4_1.sh`). That script runs at boot and sets `vendor.post_boot.parsed=1` when
-done; `banana-hwd.rc` restarts the daemon then, so its profile is the one in force.
+done; `hypnos-hwd.rc` restarts the daemon then, so its profile is the one in force.
 
 On a Qualcomm Android build the vendor power HAL (`vendor.qti.hardware.perf`) also moves these limits for its boosts
 (app launch, touch). The daemon's caps are what it sets last; a boost may lift them for its duration.
@@ -216,7 +216,7 @@ the Android way (the `Settings.System.SCREEN_BRIGHTNESS` of the default display,
 the bottom panel.
 
 On LineageOS `hwd.conf` sets both to `none`: the backlight nodes are `sysfs_leds`, which SELinux keeps from
-banana-hwd's core domain (android/system/sepolicy/README.md), and `BACKLIGHT` answers `ERR unsupported`.
+hypnos-hwd's core domain (android/system/sepolicy/README.md), and `BACKLIGHT` answers `ERR unsupported`.
 
 ### Sleep
 
@@ -226,18 +226,18 @@ Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` 
 
 | Path | What |
 |---|---|
-| `/system_ext/bin/banana-hwd` | the daemon |
-| `/system_ext/bin/banana-hwc` | a command-line client: `adb shell banana-hwc STATS`, `banana-hwc -e 4` prints 4 events |
-| `/system_ext/etc/banana/hwd.conf` | node overrides (`hwd.conf` here lists every node, measured or not) |
-| `/data/misc/banana/hwd.state` | the settings kept across boots |
-| `/data/misc/banana/hwd.state.trips` | the fan trips' boot values, for this boot |
-| `/data/misc/banana/hwd.state.parity` | the stock-parity settings (PAD, BYPASS) |
-| `/dev/socket/banana-hwd` | the socket |
+| `/system_ext/bin/hypnos-hwd` | the daemon |
+| `/system_ext/bin/hypnos-hwc` | a command-line client: `adb shell hypnos-hwc STATS`, `hypnos-hwc -e 4` prints 4 events |
+| `/system_ext/etc/hypnos/hwd.conf` | node overrides (`hwd.conf` here lists every node, measured or not) |
+| `/data/misc/hypnos/hwd.state` | the settings kept across boots |
+| `/data/misc/hypnos/hwd.state.trips` | the fan trips' boot values, for this boot |
+| `/data/misc/hypnos/hwd.state.parity` | the stock-parity settings (PAD, BYPASS) |
+| `/dev/socket/hypnos-hwd` | the socket |
 
 ## Testing without a Thor
 
 `sh android/system/hwd/tests/hwd-test.sh` builds the daemon and the client with the host's compiler and runs every
 command above against two made-up `/sys` trees (AYN's kernel and mainline) and a pipe standing in for the button's
 input device, the stock-parity commands on made-up pad, charger and digitiser nodes, and `tests/padmap-test.c`
-(the remap transform, under ASan and UBSan). `BANANA_SYS`, `BANANA_PROC`, `BANANA_DEV` and `BANANA_HWD_STATE` move the roots, as BananaOS's shell
+(the remap transform, under ASan and UBSan). `HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell
 tools' tests do.

@@ -1,5 +1,5 @@
 /*
- * The stock Thor's features LineageOS 24.0 lacks or scatters, behind banana-hwd's socket (PROTOCOL.md, "Stock
+ * The stock Thor's features LineageOS 24.0 lacks or scatters, behind hypnos-hwd's socket (PROTOCOL.md, "Stock
  * parity"; docs/gaming-lineage/parity.md is the checklist):
  *   PAD     the pad's own settings on AYN's moorechip driver (layout, trigger mode and threshold, M1/M2, "ban on
  *           use" ignore mask, calibration), kept and put back at every start; the remap layer (padmap.h)
@@ -9,8 +9,8 @@
  * android/system/sepolicy/README.md), which ThorMenu drives.
  * Kept in <state_file>.parity, apart from hw.c's settings.
  */
-#ifndef BANANA_HWD_PARITY_H
-#define BANANA_HWD_PARITY_H
+#ifndef HYPNOS_HWD_PARITY_H
+#define HYPNOS_HWD_PARITY_H
 
 #include "hw.h"
 #include "padff.h"
@@ -57,7 +57,7 @@ struct parity {
 void parity_init(struct parity *p, struct hwd *h, const char *conf);
 void parity_apply(struct parity *p, struct hwd *h);
 int parity_save(const struct parity *p);
-/* a command line (argv as split by banana-hwd.c, raw the whole line): 1 if it was one of parity's, with the
+/* a command line (argv as split by hypnos-hwd.c, raw the whole line): 1 if it was one of parity's, with the
  * reply in out */
 int parity_command(struct parity *p, struct hwd *h, int argc, char **argv, const char *raw, char *out, size_t n);
 /* the timers: the bypass floor, a remap waiting for its pad; returns the ms until it wants to run again */
@@ -65,7 +65,7 @@ int parity_tick(struct parity *p, struct hwd *h, long long now_ms);
 void parity_caps(struct parity *p, struct hwd *h, char *out, size_t n);
 void parity_stop(struct parity *p);   /* touch given back, the pad released */
 /* another writer of the pad's nodes: kept settings written back, a new calibration taken in. Returns how many
- * nodes it changed. parity_watch_read drains the inotify fd (P.watch_fd, polled by banana-hwd.c) and runs it. */
+ * nodes it changed. parity_watch_read drains the inotify fd (P.watch_fd, polled by hypnos-hwd.c) and runs it. */
 int parity_reconcile(struct parity *p, struct hwd *h);
 void parity_watch_read(struct parity *p, struct hwd *h);
 

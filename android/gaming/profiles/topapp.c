@@ -6,7 +6,7 @@
  *
  * What it needs on the device (docs/gaming-lineage/gaming.md, "Integration"): read access to /dev/cpuset (SELinux
  * type cgroup) and to apps' /proc/<pid>/cmdline (proc is mounted hidepid=invisible, gid=readproc, so the daemon
- * needs the readproc group; SELinux: r_dir_file(banana_hwd, appdomain)).
+ * needs the readproc group; SELinux: r_dir_file(hypnos_hwd, appdomain)).
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE

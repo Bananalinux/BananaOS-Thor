@@ -1,8 +1,8 @@
 #
-# BananaOS gaming fragment: the HypnOS brand in the ROM. docs/gaming-lineage/NAMING.md; android/branding holds the
+# HypnOS gaming fragment: the HypnOS brand in the ROM. docs/gaming-lineage/NAMING.md; android/branding holds the
 # module, branding/hypnos the logo's sources.
 #
-# Included by: android/product/banana.mk, with the other gaming fragments. Reads no variable from another fragment
+# Included by: android/product/hypnos.mk, with the other gaming fragments. Reads no variable from another fragment
 # and has no switch. (The boot animation carries the logo too; it belongs to gaming/home-boot.mk.)
 #
 # --- Default wallpaper, and through it the default colours -----------------------------------------------------------
@@ -16,8 +16,8 @@
 # in eight configurations (drawable-nodpi, -xxhdpi, -sw600dp-nodpi, ...): an overlay would have to repeat the
 # picture in each of them to win, where the property needs one file.
 #
-# Not with BANANA_STRIP_AGGRESSIVE=true: that edition turns the wallpaper service off
-# (BananaFrameworksOverlayAggressive), so there are no wallpaper colours and the palette is SystemUI's built-in one.
+# Not with HYPNOS_STRIP_AGGRESSIVE=true: that edition turns the wallpaper service off
+# (HypnosFrameworksOverlayAggressive), so there are no wallpaper colours and the palette is SystemUI's built-in one.
 PRODUCT_PACKAGES += \
     hypnos-wallpaper.png
 

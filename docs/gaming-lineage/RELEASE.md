@@ -21,16 +21,16 @@ guides, and is marked where it is unverified.
 
 ## 1. Versioning
 
-- **The version** is the content of `VERSION` at the repository root, the same number BananaOS uses everywhere,
+- **The version** is the content of `VERSION` at the repository root, the same number HypnOS uses everywhere,
   for example `0.5.3.4`. Bump it in the release commit. Never reuse a number for a different build.
 - **Tag** the release commit `thor-lineage-v<VERSION>`, for example `thor-lineage-v0.5.3.4`.
 - **Pin the tree.** For a reproducible release, the release build must not use `revision="main"` for
-  `vendor/banana`:
-  - Set the `vendor/banana` project in `android/manifest/banana.xml` to `revision="refs/tags/thor-lineage-v<VERSION>"`, on a release branch or in your local copy in `.repo/local_manifests/`.
+  `vendor/hypnos`:
+  - Set the `vendor/hypnos` project in `android/manifest/hypnos.xml` to `revision="refs/tags/thor-lineage-v<VERSION>"`, on a release branch or in your local copy in `.repo/local_manifests/`.
   - Every other project in that file is already pinned to a commit.
-  - With `build-rom.sh`'s default `--banana-from local`, check out the tag in your clone instead.
-- **The zip name** is `bananaos-thor-lineage-<VERSION>-lite.zip`. It comes from BUILD.md section 6 and has
-  a `.sha256` next to it. The LineageOS name inside the zip (`lineage-24.0-<date>-UNOFFICIAL-banana_thor`) stays as
+  - With `build-rom.sh`'s default `--hypnos-from local`, check out the tag in your clone instead.
+- **The zip name** is `hypnos-thor-lineage-<VERSION>-lite.zip`. It comes from BUILD.md section 6 and has
+  a `.sha256` next to it. The LineageOS name inside the zip (`lineage-24.0-<date>-UNOFFICIAL-hypnos_thor`) stays as
   the build made it.
 - **Record** these in the release notes:
   - the LineageOS pins as synced: `repo manifest -r -o pinned.xml` in the tree
@@ -44,11 +44,11 @@ A build is a release only when every box is ticked. Keep the evidence (logs, the
 - [ ] `tools/gaming-lineage/validate/run.sh` passes on the tagged commit, and the GitHub Actions run of
       `.github/workflows/gaming-lineage.yml` for that commit is green. No new WARNs are left unexplained.
 - [ ] `git grep` finds no `TODO(release)` and no test or debug switch left on in `android/product/`.
-- [ ] `VERSION` is bumped. The tag is made. `banana.xml` (or your local copy) pins `vendor/banana` to the tag.
+- [ ] `VERSION` is bumped. The tag is made. `hypnos.xml` (or your local copy) pins `vendor/hypnos` to the tag.
 
 **Build**
 - [ ] It is built from a clean `out/` (`m installclean` at least) after `repo sync` to the pins.
-- [ ] Its edition is **lite** (`BANANA_EDITION` unset or `lite`). See [section 6](#6-editions-and-what-may-be-published).
+- [ ] Its edition is **lite** (`HYPNOS_EDITION` unset or `lite`). See [section 6](#6-editions-and-what-may-be-published).
 - [ ] It is signed with **your own** release keys (BUILD.md section 4). Check this two ways:
   - LineageOS's `check_keys.py` reports no test-key-signed APK or APEX.
   - `unzip -p <zip> META-INF/com/android/otacert | openssl x509 -noout -subject` shows your subject, not
@@ -108,8 +108,8 @@ They are summarised here so the release notes can link one page:
 5. **Recovery:** choose *Recovery Mode*, then *Factory reset* › *Format data / factory reset*.
 6. **Install:** *Apply update* › *Apply from ADB*, then:
    ```
-   sha256sum -c bananaos-thor-lineage-<VERSION>-lite.zip.sha256
-   adb sideload bananaos-thor-lineage-<VERSION>-lite.zip
+   sha256sum -c hypnos-thor-lineage-<VERSION>-lite.zip.sha256
+   adb sideload hypnos-thor-lineage-<VERSION>-lite.zip
    ```
 7. **Reboot.** The first boot takes several minutes.
 
@@ -123,7 +123,7 @@ add it to their own device.
   it was built with. A build with other keys needs the first-install path, including the format.
 - **Downgrading.** Going back to an older release is not supported without a format. Android refuses data from a
   newer build.
-- **Over-the-air updates.** These exist only when the build sets `BANANA_OTA_URI`. Otherwise LineageOS's Updater is
+- **Over-the-air updates.** These exist only when the build sets `HYPNOS_OTA_URI`. Otherwise LineageOS's Updater is
   removed (THOR-LINEAGE.md, Flashing).
 
 ## 5. Going back to AYN's stock Android 13
@@ -169,8 +169,8 @@ on a backup you make yourself, or on a community copy of AYN's update. Read all 
 ## 6. Editions and what may be published
 
 - **lite** (default) has no Google apps. It is the edition that is measured, released and published.
-- **full** (`BANANA_EDITION=full` with `WITH_GMS=true`) adds Google Play through MindTheGapps
-  (`android/manifest/banana-gapps.xml`, [strip.md](strip.md)). The owner builds it for their own device. **Never
+- **full** (`HYPNOS_EDITION=full` with `WITH_GMS=true`) adds Google Play through MindTheGapps
+  (`android/manifest/hypnos-gapps.xml`, [strip.md](strip.md)). The owner builds it for their own device. **Never
   publish a full zip.** Google's apps are not ours to redistribute.
 - **Measuring full.** Release-criteria targets for full are reported for information only. A release is judged on
   lite.

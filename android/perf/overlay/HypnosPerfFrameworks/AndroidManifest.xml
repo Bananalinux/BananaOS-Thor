@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS: memory and responsiveness tuning of the framework (target: android). docs/gaming-lineage/perf.md.
+     Priority 902: above HypnosFrameworksOverlay (900) and its aggressive twin (901), which set none of these
+     values; it wins over the device's vendor overlays by being on /product. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.frameworks.perf">
+    <overlay android:targetPackage="android"
+             android:isStatic="true"
+             android:priority="902" />
+</manifest>

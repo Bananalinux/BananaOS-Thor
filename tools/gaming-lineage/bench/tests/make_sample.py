@@ -50,8 +50,8 @@ SIDES = {
     "stock": ("com.android.launcher3", "com.android.launcher3.uioverlays.QuickstepLauncher",
               "com.android.launcher3.SecondaryDisplayLauncher", "stock.thor.menu", "dumpsys_meminfo_a13.txt",
               "proc_meminfo_stock.txt", 1.0),
-    "ours": ("org.bananaos.launcher", "org.bananaos.launcher.HomeActivity", "org.bananaos.launcher.BottomActivity",
-             "org.bananaos.thormenu", "dumpsys_meminfo_a17.txt", "proc_meminfo_ours.txt", 0.85),
+    "ours": ("org.hypnos.launcher", "org.hypnos.launcher.HomeActivity", "org.hypnos.launcher.BottomActivity",
+             "org.hypnos.thormenu", "dumpsys_meminfo_a17.txt", "proc_meminfo_ours.txt", 0.85),
 }
 
 TIMINGS = {  # metric: (stock median, ours median, spread) in ms; MADE UP for the sample
@@ -71,7 +71,7 @@ def side(outdir, name, rng):
     a.add(r"resolve-activity .*category\.HOME$", "x\n%s/%s\n" % (lpkg, top))
     a.add(r"resolve-activity .*SECONDARY_HOME$", "x\n%s/%s\n" % (lpkg, bottom))
     a.add(r"^getprop$", fx("getprop.txt") if name == "stock" else
-          "[ro.build.fingerprint]: [SAMPLE/lineage_banana_thor/odin2thor:17/SAMPLE:userdebug/test-keys]\n")
+          "[ro.build.fingerprint]: [SAMPLE/lineage_hypnos_thor/odin2thor:17/SAMPLE:userdebug/test-keys]\n")
     a.add(r"dumpsys display", "mScreenState=ON\nmScreenState=ON\n")
     a.add(r"cat /proc/meminfo", fx(procfx))
     mem = fx(memfx).replace("cocoon.placeholder", lpkg)

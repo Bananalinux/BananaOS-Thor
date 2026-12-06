@@ -182,7 +182,7 @@ static void test_foreground(void)
     /* the menu over the game and back again (the game leaves the resumed set for a moment): no write at all */
     LOG[0] = 0;
     NEVENTS = 0;
-    fg[0] = "org.bananaos.thormenu";
+    fg[0] = "org.hypnos.thormenu";
     gp_foreground(&g, &OPS, fg, 1, 2000);
     CHECK(gp_deadline(&g) == 3500);
     CHECK(gp_tick(&g, &OPS, 3000) == 3500);   /* not yet */

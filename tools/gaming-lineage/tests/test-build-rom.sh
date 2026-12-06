@@ -27,29 +27,29 @@ has() { grep -qF -- "$1" "$WORK/out" && ok || bad "$CASE: output lacks: $1"; }
 hasnt() { grep -qF -- "$1" "$WORK/out" && bad "$CASE: output has: $1" || ok; }
 status() { [ "$RC" = "$1" ] && ok || { bad "$CASE: exit $RC, want $1"; sed 's/^/    /' "$WORK/out" | tail -5; }; }
 
-# --- defaults: lite, banana launcher, core emulators --------------------------------------------------------------
+# --- defaults: lite, hypnos launcher, core emulators --------------------------------------------------------------
 CASE=defaults
 dry
 status 0
 has "repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs --no-clone-bundle"
-has "local_manifests/banana.xml"
-has "if p.get('path') == 'vendor/banana':"          # vendor/banana filtered out: it is this checkout
-has "ln -sfn $(cd "$HERE/../../.." && pwd) $TREE/vendor/banana"
+has "local_manifests/hypnos.xml"
+has "if p.get('path') == 'vendor/hypnos':"          # vendor/hypnos filtered out: it is this checkout
+has "ln -sfn $(cd "$HERE/../../.." && pwd) $TREE/vendor/hypnos"
 has "BoardConfigExtra.mk"
-hasnt "android/manifest/banana-gapps.xml"   # not copied for lite
+hasnt "android/manifest/hypnos-gapps.xml"   # not copied for lite
 has "repo sync -c -j4"
 has "git lfs ls-files"
-has "sh vendor/banana/android/system/emulators/fetch.sh retroarch"
+has "sh vendor/hypnos/android/system/emulators/fetch.sh retroarch"
 hasnt "aurorastore"
 hasnt "cocoon/fetch.sh"
 has "lineage/scripts/lineage-priv-template"
 has "./keys.sh"
-has "export BANANA_EDITION=lite"
-has "export BANANA_LAUNCHER=banana"
-has "export BANANA_EMULATORS=core"
-hasnt "BANANA_STRIP_AGGRESSIVE"
+has "export HYPNOS_EDITION=lite"
+has "export HYPNOS_LAUNCHER=hypnos"
+has "export HYPNOS_EMULATORS=core"
+hasnt "HYPNOS_STRIP_AGGRESSIVE"
 has "source build/envsetup.sh"
-has "breakfast banana_thor userdebug"
+has "breakfast hypnos_thor userdebug"
 has "m -j4 bacon"
 for img in boot dtbo vbmeta vendor_boot recovery; do
     has "out/target/product/odin2thor/$img.img"
@@ -67,27 +67,27 @@ CASE=full-cocoon
 touch "$WORK/Cocoon.apk"
 dry --edition full --launcher cocoon --cocoon-apk "$WORK/Cocoon.apk" --emulators all --aurora-store \
     --strip-aggressive --strip-extras --ota-uri https://ota.example.org/thor.json --variant user \
-    --set BANANA_PERF_MGLRU=true --set BANANA_NAVBAR=false
+    --set HYPNOS_PERF_MGLRU=true --set HYPNOS_NAVBAR=false
 status 0
-has "android/manifest/banana-gapps.xml"
-has "export BANANA_EDITION=full"
-has "export BANANA_LAUNCHER=cocoon"
-has "export BANANA_EMULATORS=all"
-has "export BANANA_AURORA_STORE=true"
-has "export BANANA_STRIP_AGGRESSIVE=true"
-has "export BANANA_STRIP_EXTRAS=true"
-has "export BANANA_OTA_URI=https://ota.example.org/thor.json"
-has "export BANANA_PERF_MGLRU=true"
-has "export BANANA_NAVBAR=false"
-has "breakfast banana_thor user"
+has "android/manifest/hypnos-gapps.xml"
+has "export HYPNOS_EDITION=full"
+has "export HYPNOS_LAUNCHER=cocoon"
+has "export HYPNOS_EMULATORS=all"
+has "export HYPNOS_AURORA_STORE=true"
+has "export HYPNOS_STRIP_AGGRESSIVE=true"
+has "export HYPNOS_STRIP_EXTRAS=true"
+has "export HYPNOS_OTA_URI=https://ota.example.org/thor.json"
+has "export HYPNOS_PERF_MGLRU=true"
+has "export HYPNOS_NAVBAR=false"
+has "breakfast hypnos_thor user"
 has "aurorastore"
 has "dolphin"
-has "sh vendor/banana/android/cocoon/fetch.sh --apk $WORK/Cocoon.apk"
+has "sh vendor/hypnos/android/cocoon/fetch.sh --apk $WORK/Cocoon.apk"
 
 CASE=cocoon-pinned
 dry --launcher cocoon
 status 0
-has "sh vendor/banana/android/cocoon/fetch.sh"
+has "sh vendor/hypnos/android/cocoon/fetch.sh"
 hasnt "--apk"
 
 CASE=emulators-none
@@ -95,15 +95,15 @@ dry --emulators none
 status 0
 hasnt "emulators/fetch.sh"
 
-CASE=banana-from-github
-dry --banana-from github
+CASE=hypnos-from-github
+dry --hypnos-from github
 status 0
-hasnt "if p.get('path') == 'vendor/banana':"
-hasnt "$TREE/vendor/banana"
+hasnt "if p.get('path') == 'vendor/hypnos':"
+hasnt "$TREE/vendor/hypnos"
 
 # --- bad options: exit 2 ------------------------------------------------------------------------------------------
 for args in "--edition gold" "--launcher trebuchet" "--emulators some" "--variant eng" "--jobs 0" "--jobs x" \
-            "--ota-uri http://x/y.json" "--set FOO=1" "--set BANANA_X" "--banana-from gitlab" "--cocoon-apk /x.apk" \
+            "--ota-uri http://x/y.json" "--set FOO=1" "--set HYPNOS_X" "--hypnos-from gitlab" "--cocoon-apk /x.apk" \
             "--launcher" "--bogus" "positional"; do
     CASE="bad: $args"
     # shellcheck disable=SC2086
@@ -124,8 +124,8 @@ has "--dry-run"
 
 # --- stamps: a finished step is skipped on a re-run, and run again with --force -----------------------------------
 CASE=stamps
-mkdir -p "$TREE/.repo/manifests" "$TREE/.banana-build"
-printf '%s' "https://github.com/LineageOS/android.git lineage-24.0 lfs" > "$TREE/.banana-build/init"
+mkdir -p "$TREE/.repo/manifests" "$TREE/.hypnos-build"
+printf '%s' "https://github.com/LineageOS/android.git lineage-24.0 lfs" > "$TREE/.hypnos-build/init"
 dry
 status 0
 has "done before; skipped"
@@ -135,7 +135,7 @@ dry --force
 status 0
 has "repo init -u"
 CASE=stamps-other-key
-printf '%s' "something else" > "$TREE/.banana-build/init"
+printf '%s' "something else" > "$TREE/.hypnos-build/init"
 dry
 has "repo init -u"
 

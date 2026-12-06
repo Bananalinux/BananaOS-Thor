@@ -63,7 +63,7 @@ class Session:
     def meta(self):
         props = P.parse_getprop(self.sh("getprop"))
         keep = {k: v for k, v in props.items() if k.startswith(("ro.build.", "ro.product.", "ro.lineage.",
-                                                                 "ro.banana.", "ro.surface_flinger.",
+                                                                 "ro.hypnos.", "ro.surface_flinger.",
                                                                  "ro.config.", "persist.sys.", "ro.boot.hardware"))}
         m = {"profile": self.p.label, "profile_path": self.p.path, "edition": self.p.get("device", "edition"),
              "props": keep, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -84,7 +84,7 @@ class Session:
         """{'top': (pkg, component), 'bottom': (pkg, component)}: the HOME activity (display 0) and the
         SECONDARY_HOME activity (the bottom panel), each from the profile's [packages] launcher /
         launcher_bottom, or with 'auto' resolved on the device (cmd package resolve-activity). Ours by default:
-        BananaLauncher (.HomeActivity top, .BottomActivity bottom); stock: AYN's launcher."""
+        HypnosLauncher (.HomeActivity top, .BottomActivity bottom); stock: AYN's launcher."""
         if self._launcher:
             return self._launcher
         res = {}
@@ -297,7 +297,7 @@ class Session:
             "systemui": [self.p.get("processes", "systemui")],
             "surfaceflinger": [self.p.get("processes", "surfaceflinger")],
             "hals": self.p.getlist("processes", "hals"),
-            # the launcher's process(es) on both panels (one package for BananaLauncher, maybe two elsewhere)
+            # the launcher's process(es) on both panels (one package for HypnosLauncher, maybe two elsewhere)
             "launcher": sorted({re.escape(p) + "(:.*)?" for p, _ in self.launchers().values() if p}),
             "menu": [re.escape(self.p.get("packages", "menu"))] if self.p.get("packages", "menu") else [],
         }

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""check_product.py: a cheap stand-in for `lunch` on BananaOS's LineageOS product, without a LineageOS tree.
+"""check_product.py: a cheap stand-in for `lunch` on HypnOS's LineageOS product, without a LineageOS tree.
 
 It reads the product's makefiles the way build/make/core/node_fns.mk does (a file in full, then the files it
 inherits, depth-first, once each, alphabetically by path; PRODUCT_* lists assembled in inherit-product line order)
 through a directory laid out like a LineageOS checkout (shallow clones of only the repositories you have, at their
-tree paths: device/ayn/odin2thor, vendor/lineage, build/make, ...). BananaOS itself is taken from this repository
-and mapped to vendor/banana. Then it reports:
+tree paths: device/ayn/odin2thor, vendor/lineage, build/make, ...). HypnOS itself is taken from this repository
+and mapped to vendor/hypnos. Then it reports:
 
   ERROR  a makefile our product (or anything it inherits) requires that is missing from a repository you have
-  ERROR  a module that BananaOS's own makefiles add to PRODUCT_PACKAGES that no Android.bp/Android.mk defines
+  ERROR  a module that HypnOS's own makefiles add to PRODUCT_PACKAGES that no Android.bp/Android.mk defines
   ERROR  a module defined only in a Soong namespace (soong_namespace {}) the product doesn't list
   ERROR  the same sysprop assigned twice with "=" and different values in one partition (a build error)
   ERROR  an $(error ...) reached in an active branch
-  ERROR  a board variable (BOARD_*, *_SEPOLICY_DIRS, TARGET_KERNEL_*) set in one of BananaOS's product makefiles
-  ERROR  a device line of lineage_banana_thor.mk that differs from lineage_odin2thor.mk
+  ERROR  a board variable (BOARD_*, *_SEPOLICY_DIRS, TARGET_KERNEL_*) set in one of HypnOS's product makefiles
+  ERROR  a device line of lineage_hypnos_thor.mk that differs from lineage_odin2thor.mk
   ERROR  a manifest project whose clone is at a different commit than the pin, or a missing linkfile source
   WARN   "APK not fetched": our own android_app_import whose prebuilt .apk isn't there (fetched by a script)
   WARN   our own module whose other source file (src:, srcs:, LOCAL_SRC_FILES) is missing
@@ -355,11 +355,11 @@ class Node:
 
 
 class Product:
-    def __init__(self, top, report, variables, banana_prefix="vendor/banana"):
+    def __init__(self, top, report, variables, hypnos_prefix="vendor/hypnos"):
         self.top = top
         self.report = report
         self.make = Make(top, variables)
-        self.banana_prefix = banana_prefix
+        self.hypnos_prefix = hypnos_prefix
         self.nodes = {}
         self.seen = set()
         self.order = []           # read order
@@ -381,7 +381,7 @@ class Product:
         return False
 
     def is_ours(self, rel):
-        return rel.startswith(self.banana_prefix + "/")
+        return rel.startswith(self.hypnos_prefix + "/")
 
     # Read one file "in full" (the part of _import-node that includes it).
     def read_file(self, rel):
@@ -515,7 +515,7 @@ class Product:
             if self.is_ours(rel) and BOARD_ONLY_RE.match(name):
                 self.report.add("ERROR", "board variable in a product makefile",
                                 f"{where}: {name} is read at board level (BoardConfig), not from product config; "
-                                f"set it in android/product/BoardConfigBanana.mk")
+                                f"set it in android/product/BoardConfigHypnos.mk")
             if PRODUCT_VAR_RE.match(name):
                 words = m.expand(value).split()
                 if op in (":=", "::=", "="):
@@ -686,8 +686,8 @@ class ModuleIndex:
 # --- the checks ---------------------------------------------------------------------------------------------------
 
 def check_device_lines(top, ours_rel, upstream_rel, report):
-    """lineage_banana_thor.mk must keep lineage_odin2thor.mk's device lines (everything but the LineageOS config and
-    the product name and banana.mk)."""
+    """lineage_hypnos_thor.mk must keep lineage_odin2thor.mk's device lines (everything but the LineageOS config and
+    the product name and hypnos.mk)."""
     up = os.path.join(top, upstream_rel)
     if not os.path.exists(up):
         report.add("INFO", "device lines", f"{upstream_rel} not present; not compared")
@@ -697,8 +697,8 @@ def check_device_lines(top, ours_rel, upstream_rel, report):
         for _, line in logical_lines(path):
             line = " ".join(line.split())
             if not (line.startswith("PRODUCT_") or line.startswith("$(call inherit-product")):
-                continue   # BananaOS's own switches and conditionals are not device lines
-            if "vendor/lineage/config/common" in line or "vendor/banana/" in line or line.startswith("PRODUCT_NAME"):
+                continue   # HypnOS's own switches and conditionals are not device lines
+            if "vendor/lineage/config/common" in line or "vendor/hypnos/" in line or line.startswith("PRODUCT_NAME"):
                 continue
             out.add(line)
         return out
@@ -709,7 +709,7 @@ def check_device_lines(top, ours_rel, upstream_rel, report):
         report.add("ERROR", "device lines", f"{ours_rel} has \"{line}\", {upstream_rel} does not")
 
 
-def check_manifest(top, manifest, banana_root, report):
+def check_manifest(top, manifest, hypnos_root, report):
     try:
         root = ET.parse(manifest).getroot()
     except (OSError, ET.ParseError) as ex:
@@ -718,9 +718,9 @@ def check_manifest(top, manifest, banana_root, report):
     for p in root.findall("project"):
         path, rev = p.get("path"), p.get("revision", "")
         d = os.path.join(top, path)
-        if path == "vendor/banana":
+        if path == "vendor/hypnos":
             for lf in p.findall("linkfile"):
-                if not os.path.exists(os.path.join(banana_root, lf.get("src"))):
+                if not os.path.exists(os.path.join(hypnos_root, lf.get("src"))):
                     report.add("ERROR", "manifest", f"linkfile src {lf.get('src')} missing in this repository")
             continue
         if not os.path.isdir(d):
@@ -825,7 +825,7 @@ def check_packages(prod, index, report, expect_external):
             installed.add(mod)
             todo += sorted(index.required.get(mod, ()))
     for module, bpfile, src in index.sources:
-        if not bpfile.startswith(prod.banana_prefix + "/") or os.path.exists(os.path.join(prod.top, src)):
+        if not bpfile.startswith(prod.hypnos_prefix + "/") or os.path.exists(os.path.join(prod.top, src)):
             continue
         state = "installed" if module in installed else "not installed (Soong still parses it)"
         if module not in installed and module in index.guarded:
@@ -844,26 +844,26 @@ def check_packages(prod, index, report, expect_external):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--top", required=True, help="directory laid out like a LineageOS checkout (shallow clones)")
-    ap.add_argument("--banana", required=True, help="this repository's root (mapped to vendor/banana)")
-    ap.add_argument("--product-mk", default="vendor/banana/android/product/lineage_banana_thor.mk")
+    ap.add_argument("--hypnos", required=True, help="this repository's root (mapped to vendor/hypnos)")
+    ap.add_argument("--product-mk", default="vendor/hypnos/android/product/lineage_hypnos_thor.mk")
     ap.add_argument("--upstream-mk", default="device/ayn/odin2thor/lineage_odin2thor.mk")
     ap.add_argument("--manifest", default=None, help="local manifest to compare with the clones")
     ap.add_argument("--expect-external", default="", help="comma-separated modules allowed to be undefined")
     ap.add_argument("--require", default="", help="comma-separated modules the product must install")
     ap.add_argument("--forbid", default="", help="comma-separated modules the product must not install")
-    ap.add_argument("--launchers", default="banana=BananaLauncher,cocoon=Cocoon",
-                    help="BANANA_LAUNCHER value=HOME module pairs: exactly the chosen one must be installed")
-    ap.add_argument("-D", action="append", default=[], help="NAME=VALUE make variable (e.g. BANANA_EDITION=full)")
+    ap.add_argument("--launchers", default="hypnos=HypnosLauncher,cocoon=Cocoon",
+                    help="HYPNOS_LAUNCHER value=HOME module pairs: exactly the chosen one must be installed")
+    ap.add_argument("-D", action="append", default=[], help="NAME=VALUE make variable (e.g. HYPNOS_EDITION=full)")
     ap.add_argument("-v", action="store_true", help="also print informational lines")
     args = ap.parse_args(argv)
 
     top = os.path.abspath(args.top)
-    banana = os.path.abspath(args.banana)
-    link = os.path.join(top, "vendor", "banana")
+    hypnos = os.path.abspath(args.hypnos)
+    link = os.path.join(top, "vendor", "hypnos")
     if not os.path.exists(link):
         os.makedirs(os.path.dirname(link), exist_ok=True)
-        os.symlink(banana, link)
-    elif os.path.realpath(link) != os.path.realpath(banana):
+        os.symlink(hypnos, link)
+    elif os.path.realpath(link) != os.path.realpath(hypnos):
         print(f"check-product: {link} exists and is not this repository", file=sys.stderr)
         return 2
 
@@ -873,8 +873,8 @@ def main(argv=None):
     for d in args.D:
         k, _, v = d.partition("=")
         variables[k] = v
-    for k, v in os.environ.items():   # BananaOS's switches come from the environment, as with "breakfast"
-        if k.startswith("BANANA_") and k not in variables:
+    for k, v in os.environ.items():   # HypnOS's switches come from the environment, as with "breakfast"
+        if k.startswith("HYPNOS_") and k not in variables:
             variables[k] = v
 
     # Variables build/make/core/envsetup.mk defines before product config (ART_APEX_JARS, ...): its plain literal
@@ -901,7 +901,7 @@ def main(argv=None):
     check_props(prod, report)
     check_device_lines(top, args.product_mk, args.upstream_mk, report)
     if args.manifest:
-        check_manifest(top, args.manifest, banana, report)
+        check_manifest(top, args.manifest, hypnos, report)
 
     # What ends up installed: PRODUCT_PACKAGES, plus "required:" closures, minus what installed modules override
     # (build/make/core/main.mk, module-overrides). Approximate: Android.mk "required" and overrides chains of
@@ -929,21 +929,21 @@ def main(argv=None):
         elif mod in overridden:
             report.add("INFO", "forbidden module", f"{mod} is overridden by {overridden[mod]}")
 
-    # The HOME app: exactly the one BANANA_LAUNCHER chooses (value after the product's own ?= default).
+    # The HOME app: exactly the one HYPNOS_LAUNCHER chooses (value after the product's own ?= default).
     launchers = dict(p.split("=", 1) for p in args.launchers.split(",") if "=" in p)
     if launchers:
-        chosen = prod.make.get("BANANA_LAUNCHER").strip()
+        chosen = prod.make.get("HYPNOS_LAUNCHER").strip()
         if chosen not in launchers:
-            report.add("ERROR", "launcher", f"BANANA_LAUNCHER is \"{chosen}\"; expected one of {', '.join(launchers)}")
+            report.add("ERROR", "launcher", f"HYPNOS_LAUNCHER is \"{chosen}\"; expected one of {', '.join(launchers)}")
         for value, module in sorted(launchers.items()):
             if value == chosen and module not in installed:
                 why = "not defined anywhere" if module not in index.defs else "defined but not in PRODUCT_PACKAGES"
-                report.add("ERROR", "launcher", f"BANANA_LAUNCHER={chosen} needs the HOME app {module} installed ({why})")
+                report.add("ERROR", "launcher", f"HYPNOS_LAUNCHER={chosen} needs the HOME app {module} installed ({why})")
             elif value != chosen and module in installed:
-                report.add("ERROR", "launcher", f"{module} is installed although BANANA_LAUNCHER={chosen}: two HOME "
+                report.add("ERROR", "launcher", f"{module} is installed although HYPNOS_LAUNCHER={chosen}: two HOME "
                                                 f"apps bring back the launcher chooser")
             elif value == chosen:
-                report.add("INFO", "launcher", f"BANANA_LAUNCHER={chosen}: {module} installed")
+                report.add("INFO", "launcher", f"HYPNOS_LAUNCHER={chosen}: {module} installed")
 
     report.add("INFO", "read order", " -> ".join(prod.order))
     report.print()

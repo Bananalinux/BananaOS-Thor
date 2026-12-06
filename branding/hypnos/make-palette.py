@@ -47,10 +47,10 @@ def main():
     s = scheme()
     if sys.argv[1:] == ["--check"]:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-        tokens = open(os.path.join(root, "android/launcher/src/main/java/org/bananaos/launcher/Tokens.java")).read()
+        tokens = open(os.path.join(root, "android/launcher/src/main/java/org/hypnos/launcher/Tokens.java")).read()
         fallback = tokens[tokens.index("public static Tokens fallback()"):]
         bad = [r for r in ROLES if not re.search(r"t\.%s = %s;" % (camel(r), s[r]), fallback)]
-        theme = open(os.path.join(root, "android/thormenu/src/org/bananaos/thormenu/Theme17.java")).read()
+        theme = open(os.path.join(root, "android/thormenu/src/org/hypnos/thormenu/Theme17.java")).read()
         block = theme[theme.index("int[] FALLBACK = {"):]
         if re.findall(r"0xFF[0-9A-F]{6}", block[:block.index("};")]) != [s[r] for r in ROLES]:
             bad.append("Theme17.FALLBACK")

@@ -1,5 +1,5 @@
 /*
- * The per-game profiles inside banana-hwd (gameprof_hwd.h): struct gp_ops on banana-hwd's own functions (hw.h),
+ * The per-game profiles inside hypnos-hwd (gameprof_hwd.h): struct gp_ops on hypnos-hwd's own functions (hw.h),
  * the fallback poller's timer, and keeping the owner's settings (never a game's) across boots.
  */
 #ifndef _GNU_SOURCE
@@ -66,14 +66,14 @@ static struct gp_ops OPS = {
 
 void gameprof_hwd_init(struct hwd *h, void (*broadcast)(const char *line))
 {
-    const char *sys = getenv("BANANA_GAMEPROF_SYS"), *user = getenv("BANANA_GAMEPROF_USER");
+    const char *sys = getenv("HYPNOS_GAMEPROF_SYS"), *user = getenv("HYPNOS_GAMEPROF_USER");
     HW = h;
     BROADCAST = broadcast;
     OPS.ctx = h;
     gp_init(&G, sys ? sys : GAMEPROF_SYS_FILE, user ? user : GAMEPROF_USER_FILE);
     int bad = gp_load(&G);
     if (bad)
-        fprintf(stderr, "banana-hwd: game-profiles: %d line(s) skipped\n", bad);
+        fprintf(stderr, "hypnos-hwd: game-profiles: %d line(s) skipped\n", bad);
     next_poll = 0;
 }
 

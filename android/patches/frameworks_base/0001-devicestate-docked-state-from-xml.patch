@@ -1,4 +1,4 @@
-From: BananaOS <noreply@banana.invalid>
+From: HypnOS <noreply@hypnos.invalid>
 Subject: [PATCH] devicestate: a DOCKED state from the XML config, with every internal panel off
 
 DeviceStateProviderImpl did not parse PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED from

@@ -22,8 +22,8 @@ find "$here/src" -name '*.java' > "$OUT/src.list"
 javac -Xlint:all,-deprecation,-options -Werror --release 17 -d "$OUT/classes" -cp "$OUT/stubs:$ANDROID_JAR" @"$OUT/src.list"
 
 echo "== host tests"
-javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$here/tests/host/org/bananaos/thormenu/HostTests.java"
-java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.bananaos.thormenu.HostTests
+javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$here/tests/host/org/hypnos/thormenu/HostTests.java"
+java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.HostTests
 
 echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android classes it draws with)"
 # onDraw must allocate nothing while its springs move: counted per frame with -Xint (no JIT escape analysis), and a
@@ -31,13 +31,13 @@ echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android c
 # FONT_MEDIUM: Roboto files) it also renders the preview PNGs there.
 mkdir -p "$OUT/preview"
 javac -nowarn --release 17 -d "$OUT/preview" $(find "$here/tests/preview" -name '*.java') \
-    "$here/src/org/bananaos/thormenu/MenuView.java" "$here/src/org/bananaos/thormenu/Row.java" \
-    "$here/src/org/bananaos/thormenu/Options.java" "$here/src/org/bananaos/thormenu/Theme17.java" 2>&1 | grep -v '^Note:' || true
-java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.bananaos.thormenu.Preview alloc
-java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.bananaos.thormenu.Preview control
+    "$here/src/org/hypnos/thormenu/MenuView.java" "$here/src/org/hypnos/thormenu/Row.java" \
+    "$here/src/org/hypnos/thormenu/Options.java" "$here/src/org/hypnos/thormenu/Theme17.java" 2>&1 | grep -v '^Note:' || true
+java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview alloc
+java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview control
 if [ -n "${PREVIEW_OUT:-}" ]; then
     java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
-        -cp "$OUT/preview" org.bananaos.thormenu.Preview render "$PREVIEW_OUT"
+        -cp "$OUT/preview" org.hypnos.thormenu.Preview render "$PREVIEW_OUT"
 fi
 
 [ -n "${BUILD_TOOLS:-}" ] || { echo "(no BUILD_TOOLS: not packaged)"; exit 0; }

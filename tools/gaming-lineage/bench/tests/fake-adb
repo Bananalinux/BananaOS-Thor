@@ -24,12 +24,12 @@ case "$cmd" in
 	"dumpsys SurfaceFlinger --display-id") printf 'Display 4630946441858561667 (HWC display 0)\nDisplay 4630946482288158084 (HWC display 1)\n' ;;
 	"dumpsys alarm"*) grep nowRTC "$fx/dumpsys_alarm_head.txt" ;;
 	"command -v perfetto") echo /system/bin/perfetto ;;
-	*"category.HOME") printf 'priority=0\norg.bananaos.launcher/.HomeActivity\n' ;;
-	*"category.SECONDARY_HOME") printf 'priority=0\norg.bananaos.launcher/.BottomActivity\n' ;;
+	*"category.HOME") printf 'priority=0\norg.hypnos.launcher/.HomeActivity\n' ;;
+	*"category.SECONDARY_HOME") printf 'priority=0\norg.hypnos.launcher/.BottomActivity\n' ;;
 	"pm list packages org.ppsspp.ppsspp") echo package:org.ppsspp.ppsspp ;;
-	"pm list packages org.bananaos.thormenu") echo package:org.bananaos.thormenu ;;
-	"pm list packages") printf 'package:org.bananaos.launcher\npackage:org.bananaos.thormenu\npackage:org.ppsspp.ppsspp\n' ;;
-	"pm path org.bananaos.thormenu") echo package:/system_ext/priv-app/ThorMenu/ThorMenu.apk ;;
+	"pm list packages org.hypnos.thormenu") echo package:org.hypnos.thormenu ;;
+	"pm list packages") printf 'package:org.hypnos.launcher\npackage:org.hypnos.thormenu\npackage:org.ppsspp.ppsspp\n' ;;
+	"pm path org.hypnos.thormenu") echo package:/system_ext/priv-app/ThorMenu/ThorMenu.apk ;;
 	"pm path com.android.launcher3"*) exit 1 ;;
 	"cmd wifi status") echo "Wifi is enabled" ;;
 	"getprop sys.usb.config") echo mtp,adb ;;

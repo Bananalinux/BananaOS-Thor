@@ -1,6 +1,6 @@
 //
-// BananaOS on LineageOS: boot straight into the launcher, the Home button, the first run (docs/gaming-lineage/home-boot.md).
-// In the Android tree this repository is vendor/banana, so this is vendor/banana/android/homeboot. The product adds
+// HypnOS on LineageOS: boot straight into the launcher, the Home button, the first run (docs/gaming-lineage/home-boot.md).
+// In the Android tree this repository is vendor/hypnos, so this is vendor/hypnos/android/homeboot. The product adds
 // these modules through android/product/gaming/home-boot.mk.
 //
 // Static resource overlays on /product: on the same target they take precedence over the device's and
@@ -10,7 +10,7 @@
 
 // target "android" (frameworks/base core/res/res/values/config.xml)
 runtime_resource_overlay {
-    name: "BananaHomeBootFrameworksOverlay",
+    name: "HypnosHomeBootFrameworksOverlay",
     product_specific: true,
     resource_dirs: ["overlay/Frameworks/res"],
     manifest: "overlay/Frameworks/AndroidManifest.xml",
@@ -18,7 +18,7 @@ runtime_resource_overlay {
 
 // target "com.android.providers.settings" (frameworks/base packages/SettingsProvider/res/values/defaults.xml)
 runtime_resource_overlay {
-    name: "BananaHomeBootSettingsProviderOverlay",
+    name: "HypnosHomeBootSettingsProviderOverlay",
     product_specific: true,
     resource_dirs: ["overlay/SettingsProvider/res"],
     manifest: "overlay/SettingsProvider/AndroidManifest.xml",
@@ -27,7 +27,7 @@ runtime_resource_overlay {
 // target "lineageos.platform" (lineage-sdk lineage/res/res/values/config.xml): the Home key's long press and
 // double tap are read from here by PhoneWindowManager on LineageOS, not from frameworks/base.
 runtime_resource_overlay {
-    name: "BananaHomeBootLineageSDKOverlay",
+    name: "HypnosHomeBootLineageSDKOverlay",
     product_specific: true,
     resource_dirs: ["overlay/LineageSDK/res"],
     manifest: "overlay/LineageSDK/AndroidManifest.xml",
@@ -35,7 +35,7 @@ runtime_resource_overlay {
 
 // target "org.lineageos.lineagesettings" (lineage-sdk packages/LineageSettingsProvider/res/values/defaults.xml)
 runtime_resource_overlay {
-    name: "BananaHomeBootLineageSettingsOverlay",
+    name: "HypnosHomeBootLineageSettingsOverlay",
     product_specific: true,
     resource_dirs: ["overlay/LineageSettingsProvider/res"],
     manifest: "overlay/LineageSettingsProvider/AndroidManifest.xml",
@@ -45,44 +45,44 @@ runtime_resource_overlay {
 // make-bootanimation.py says why). Stored, not compressed (cmds/bootanimation/FORMAT.md requires it), the same way
 // vendor/lineage/bootanimation/gen-bootanimation.sh zips LineageOS's (soong_zip -L 0).
 genrule {
-    name: "gen-banana-bootanimation.zip",
+    name: "gen-hypnos-bootanimation.zip",
     tools: ["soong_zip"],
     tool_files: [
         "bootanimation/zip/desc.txt",
         "bootanimation/zip/part0/0*.png",
     ],
-    out: ["banana-bootanimation.zip"],
+    out: ["hypnos-bootanimation.zip"],
     cmd: "d=$$(dirname $(location bootanimation/zip/desc.txt)) && " +
         "$(location soong_zip) -L 0 -o $(out) -C $$d -f $$d/desc.txt -D $$d/part0",
 }
 
 // Installed beside LineageOS's /product/media/bootanimation.zip (which stays, for a build without this fragment);
-// ro.product.bootanim.file=banana-bootanimation.zip (home-boot.mk) makes bootanimation pick this one
+// ro.product.bootanim.file=hypnos-bootanimation.zip (home-boot.mk) makes bootanimation pick this one
 // (frameworks/base cmds/bootanimation/BootAnimation.cpp findBootAnimationFile: PRODUCT_BOOTANIMATION_DIR
 // "/product/media/" + ro.product.bootanim.file).
 prebuilt_media {
-    name: "banana-bootanimation.zip",
-    src: ":gen-banana-bootanimation.zip",
-    filename: "banana-bootanimation.zip",
+    name: "hypnos-bootanimation.zip",
+    src: ":gen-hypnos-bootanimation.zip",
+    filename: "hypnos-bootanimation.zip",
     product_specific: true,
 }
 
 // Boot-time switches (the navigation bar on the top screen); see the file.
 prebuilt_etc {
-    name: "init.banana-homeboot.rc",
-    src: "init/init.banana-homeboot.rc",
+    name: "init.hypnos-homeboot.rc",
+    src: "init/init.hypnos-homeboot.rc",
     sub_dir: "init",
     product_specific: true,
 }
 
-// The platform half of the optional lean first run (BANANA_FIRSTRUN=true; docs/gaming-lineage/home-boot.md,
+// The platform half of the optional lean first run (HYPNOS_FIRSTRUN=true; docs/gaming-lineage/home-boot.md,
 // "Optional lean first run"). A call()-only ContentProvider, no UI and nothing at boot. Platform-signed for its
 // signature permissions (locale, time zone, Wi-Fi connect, card format); hidden APIs (LocalePicker, DiskInfo,
 // VolumeInfo, partitionPublic), so platform_apis on /system_ext, like CocoonSetup. Not privileged: every permission
 // it uses is granted by the platform signature.
 android_app {
-    name: "BananaFirstRun",
-    srcs: ["firstrun/src/org/bananaos/firstrun/FirstRunProvider.java"],
+    name: "HypnosFirstRun",
+    srcs: ["firstrun/src/org/hypnos/firstrun/FirstRunProvider.java"],
     manifest: "firstrun/AndroidManifest.xml",
     certificate: "platform",
     platform_apis: true,

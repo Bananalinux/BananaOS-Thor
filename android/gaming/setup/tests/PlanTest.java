@@ -1,8 +1,8 @@
 /*
- * Host test of BananaGameSetup's decisions (Plan.java): what happens to each shipped APK, and who gets all-files
+ * Host test of HypnosGameSetup's decisions (Plan.java): what happens to each shipped APK, and who gets all-files
  * access. Plain Java: run by tests/run-tests.sh.
  */
-package org.bananaos.gamesetup;
+package org.hypnos.gamesetup;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -78,7 +78,7 @@ public class PlanTest {
             check(shipped.allows("com.retroarch.aarch64", Collections.singleton(d1)), "shipped RetroArch");
         }
 
-        System.out.println("BananaGameSetup Plan: " + checks + " checks, " + fails + " failed");
+        System.out.println("HypnosGameSetup Plan: " + checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
     }
 }

@@ -117,7 +117,7 @@ def cmd_discover(args):
     print("launcher_bottom = %s" % (bottom or "auto"))
     pk = adb.shell("pm list packages").split()
     cands = sorted(p[8:] for p in pk if any(w in p.lower() for w in ("ayn", "odin", "thor", "menu", "cocoon",
-                                                                      "launcher", "banana", "game")))
+                                                                      "launcher", "hypnos", "game")))
     print("; candidates (menu, launchers, AYN apps): " + " ".join(cands))
     print()
     print("[input]")

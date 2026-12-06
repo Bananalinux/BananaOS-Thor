@@ -1,10 +1,10 @@
-# BananaOS home/boot: persist.banana.navbar (init/init.banana-homeboot.rc). Product private policy
-# (PRODUCT_PRIVATE_SEPOLICY_DIRS, a board variable, in android/product/BoardConfigBanana.mk). UNVERIFIED: not compiled (needs the full
+# HypnOS home/boot: persist.hypnos.navbar (init/init.hypnos-homeboot.rc). Product private policy
+# (PRODUCT_PRIVATE_SEPOLICY_DIRS, a board variable, in android/product/BoardConfigHypnos.mk). UNVERIFIED: not compiled (needs the full
 # LineageOS tree); check with "m selinux_policy" and, on the Thor, "adb shell dmesg | grep avc".
-system_internal_prop(banana_homeboot_prop)
+system_internal_prop(hypnos_homeboot_prop)
 
 # adb (shell) may switch it; init reads it to set qemu.hw.mainkeys (init may read and set every property).
-set_prop(shell, banana_homeboot_prop)
+set_prop(shell, hypnos_homeboot_prop)
 
 # The Thor menu (ThorMenu) runs as a platform-signed app; it may offer the switch too.
-set_prop(platform_app, banana_homeboot_prop)
+set_prop(platform_app, hypnos_homeboot_prop)

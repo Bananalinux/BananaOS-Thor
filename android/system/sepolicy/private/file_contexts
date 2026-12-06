@@ -1,5 +1,5 @@
-/system_ext/bin/banana-hwd          u:object_r:banana_hwd_exec:s0
-/dev/socket/banana-hwd              u:object_r:banana_hwd_socket:s0
-/data/misc/banana(/.*)?             u:object_r:banana_hwd_data_file:s0
-/data/system/devicestate(/.*)?      u:object_r:banana_parity_data_file:s0
-/data/system/displayconfig(/.*)?    u:object_r:banana_parity_data_file:s0
+/system_ext/bin/hypnos-hwd          u:object_r:hypnos_hwd_exec:s0
+/dev/socket/hypnos-hwd              u:object_r:hypnos_hwd_socket:s0
+/data/misc/hypnos(/.*)?             u:object_r:hypnos_hwd_data_file:s0
+/data/system/devicestate(/.*)?      u:object_r:hypnos_parity_data_file:s0
+/data/system/displayconfig(/.*)?    u:object_r:hypnos_parity_data_file:s0

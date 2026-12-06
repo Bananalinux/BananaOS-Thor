@@ -1,4 +1,4 @@
-// BananaLauncher (README.md): Gradle 8.13 or newer and the Android SDK (platform 35) in local.properties or ANDROID_HOME
+// HypnosLauncher (README.md): Gradle 8.13 or newer and the Android SDK (platform 35) in local.properties or ANDROID_HOME
 pluginManagement {
     repositories {
         google()
@@ -13,4 +13,4 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = 'BananaLauncher'
+rootProject.name = 'HypnosLauncher'

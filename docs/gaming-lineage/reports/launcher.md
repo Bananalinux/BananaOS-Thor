@@ -1,11 +1,11 @@
-# Report: BananaLauncher (agent 6)
+# Report: HypnosLauncher (agent 6)
 
 The design is in [../launcher.md](../launcher.md). This report covers what was made, what was checked and how, and
 what still needs a Thor. Agent 6 also did the memory and responsiveness tuning ([perf.md](perf.md)).
 
 ## What was made
 
-- `android/launcher/`: BananaLauncher rewritten as plain Java views in the style of Android 17. Dynamic color
+- `android/launcher/`: HypnosLauncher rewritten as plain Java views in the style of Android 17. Dynamic color
   roles, 28dp containers, pills, a spring-driven focus ring and shape morph, dark by default.
   - Top screen: "Jump back in", one shelf per system, and a dock of pinned apps.
   - Bottom screen: Apps (a search pill and an alphabetical grid of round icons) and Running (task cards with close
@@ -16,10 +16,10 @@ what still needs a Thor. Agent 6 also did the memory and responsiveness tuning (
 - Agent 3's apps and switcher models (`Apps`, `Switcher`, `Lru`, `TaskRules`) merged and wired in. Their tests run
   from `android/launcher/tests/run.sh`.
 - Soong from source:
-  - `android/launcher/Android.bp`: the app, the manifest genrule, the privapp xml and `BananaLauncherFrameworksOverlay`
+  - `android/launcher/Android.bp`: the app, the manifest genrule, the privapp xml and `HypnosLauncherFrameworksOverlay`
     (SECONDARY_HOME).
   - Two filegroups in the root `Android.bp` that put the data files into the assets.
-  - `android/product/gaming/launcher.mk` behind `BANANA_LAUNCHER=banana`.
+  - `android/product/gaming/launcher.mk` behind `HYPNOS_LAUNCHER=hypnos`.
   - `perf.mk`'s speed-compiled apps follow the switch.
 
 ### Removed, each for one reason
@@ -60,10 +60,10 @@ what still needs a Thor. Agent 6 also did the memory and responsiveness tuning (
 
 ## Open
 
-- The first-run hook (agent 8's `content://org.bananaos.firstrun`, `state`) is optional and not read.
-- `SUSPEND`/`RESUME` to banana-hwd for the lights are not sent (`parity.md` lists them).
+- The first-run hook (agent 8's `content://org.hypnos.firstrun`, `state`) is optional and not read.
+- `SUSPEND`/`RESUME` to hypnos-hwd for the lights are not sent (`parity.md` lists them).
 - Validator errors outside the launcher, for their owners:
   - `android/homeboot/sepolicy/private/property_contexts:1` has a malformed context.
   - `tools/gaming-lineage/tests/test_check_product.py` fails (11 of 24). Every case first hits `gamemode.mk`'s
-    `BANANA_EMULATORS` `$(error)`: `$(or $(BANANA_EMULATORS),core)` is apparently not evaluated by the checker's
+    `HYPNOS_EMULATORS` `$(error)`: `$(or $(HYPNOS_EMULATORS),core)` is apparently not evaluated by the checker's
     make reader (unconfirmed). The undefined `fsck.exfat`/`mkfs.exfat` errors come from the same file.

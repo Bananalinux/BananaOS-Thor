@@ -20,13 +20,13 @@ def fx(name):
 
 
 OFFSET_MS = 1765048800123 - 701000  # wall - monotonic, from the alarm and header fixtures
-HOME = "org.bananaos.launcher"
+HOME = "org.hypnos.launcher"
 
 PROFILE = """
 [packages]
 launcher = auto
 launcher_bottom = auto
-menu = org.bananaos.thormenu
+menu = org.hypnos.thormenu
 [input]
 pad = Odin Controller
 gpio = gpio-keys
@@ -242,7 +242,7 @@ class Frames(Base):
         g13 = fx("gfxinfo_framestats_a13.txt").split("---PROFILEDATA---")
         bottom_block = "Window: %s/%s.BottomActivity\n\n---PROFILEDATA---%s---PROFILEDATA---\n" % (HOME, HOME,
                                                                                                     g13[1])
-        a.add(r"dumpsys gfxinfo org\.bananaos\.launcher framestats", g + bottom_block)
+        a.add(r"dumpsys gfxinfo org\.hypnos\.launcher framestats", g + bottom_block)
         a.add(r"SurfaceFlinger --list", "%s/%s.HomeActivity#10\n" % (HOME, HOME))
         _, recs = None, ["%d\t%d\t%d" % (t, t, t) for t in range(900000000000, 900100000000, 8333333)]
         a.add(r"--latency ", "8333333\n" + "\n".join(recs) + "\n")
@@ -316,8 +316,8 @@ class Helpers(unittest.TestCase):
     def test_boot_markers_table(self):
         out = ("        ms  marker\n      4012  boot_progress_start\n      9876  boot_progress_enable_screen\n"
                "     10234  wm_boot_animation_done (screen + input on)\n"
-               "     10500  home first frame (org.bananaos.launcher/.HomeActivity)\n"
-               "     11000  home first frame (org.bananaos.launcher/.BottomActivity)\n"
+               "     10500  home first frame (org.hypnos.launcher/.HomeActivity)\n"
+               "     11000  home first frame (org.hypnos.launcher/.BottomActivity)\n"
                "     12000  sys.boot_completed (bootstat, s resolution)\n")
         self.assertEqual(measure.parse_boot_markers(out), {
             "boot_progress_start": 4012, "boot_progress_enable_screen": 9876, "wm_boot_animation_done": 10234,
@@ -339,14 +339,14 @@ class Helpers(unittest.TestCase):
         rows = measure.parse_tp_csv(fx("tp_frametimeline.csv"))
         L = measure.layers_from_frametimeline(rows)
         sv = "SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302"
-        self.assertEqual(sorted(L), sorted(["org.bananaos.launcher/org.bananaos.launcher.HomeActivity#245", sv]))
+        self.assertEqual(sorted(L), sorted(["org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245", sv]))
         self.assertEqual(len(L[sv]), 7)  # 8 frames, one dropped
         self.assertEqual(L[sv][0][1], 1000180000000)
 
     def test_frametimeline_rows(self):
         rows = measure.parse_tp_csv('"ts","dur","layer_name","jank_type","present_type"\n'
-                                    '1,8000000,"TX - org.bananaos.launcher/x#1","None","On-time Present"\n'
-                                    '2,20000000,"TX - org.bananaos.launcher/x#1","App Deadline Missed","Late Present"\n')
+                                    '1,8000000,"TX - org.hypnos.launcher/x#1","None","On-time Present"\n'
+                                    '2,20000000,"TX - org.hypnos.launcher/x#1","App Deadline Missed","Late Present"\n')
         m = measure.frametimeline_metrics(rows, HOME)
         self.assertEqual((m["frames"], m["janky_pct"], m["late_present_pct"]), (2, 50.0, 50.0))
 

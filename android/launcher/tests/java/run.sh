@@ -5,12 +5,12 @@
 # (compile only: they need a device to run).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-src=$here/../../src/main/java/org/bananaos/launcher
-out=${TMPDIR:-/tmp}/banana-launcher-java-tests
+src=$here/../../src/main/java/org/hypnos/launcher
+out=${TMPDIR:-/tmp}/hypnos-launcher-java-tests
 rm -rf "$out"
 mkdir -p "$out"
 javac --release 17 -Xlint:all -Werror -d "$out" "$src/Lru.java" "$src/TaskRules.java" "$here/SwitcherRulesTest.java"
-java -cp "$out" org.bananaos.launcher.SwitcherRulesTest
+java -cp "$out" org.hypnos.launcher.SwitcherRulesTest
 if [ -n "$ANDROID_JAR" ]; then
 	mkdir -p "$out/android"
 	javac --release 17 -Xlint:all -Xlint:-options -Werror -cp "$ANDROID_JAR" -d "$out/android" \

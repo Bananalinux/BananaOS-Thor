@@ -1,0 +1,9 @@
+# hypnos-hwd's domain, public (system_ext public policy is visible to vendor policy) so that the device side can
+# hand it the vendor-labelled sysfs nodes it needs. See README.md here for the design.
+type hypnos_hwd, domain;
+
+# Vendor sysfs types hypnos-hwd may use. Vendor policy (../vendor) puts a type in one of these; system_ext policy
+# (../private/hypnos_hwd.te) grants hypnos-hwd the attribute. The same split hardware/ayn uses for AynParts
+# (vendor_sysfs_ayn_leds_type, vendor_sysfs_joystick_type): no rule in vendor policy names a core domain.
+attribute hypnos_hwd_sysfs_r;
+attribute hypnos_hwd_sysfs_rw;

@@ -100,7 +100,7 @@ def gen_meminfo():
     procs17 = [
         ("system (pid 1402)", 301234), ("com.android.systemui (pid 1980 / activities)", 160321),
         ("cocoon.placeholder (pid 2210 / activities)", 120000), ("surfaceflinger (pid 760)", 90123),
-        ("org.bananaos.thormenu (pid 2011)", 30111),
+        ("org.hypnos.thormenu (pid 2011)", 30111),
         ("vendor.qti.hardware.display.composer-service (pid 745)", 21000),
         ("android.hardware.audio.service (pid 690)", 16000), ("zygote64 (pid 610)", 40000),
     ]
@@ -108,7 +108,7 @@ def gen_meminfo():
         ("Native", 210000, [("surfaceflinger (pid 760)", 90123), ("zygote64 (pid 610)", 40000)]),
         ("System", 301234, [("system (pid 1402)", 301234)]),
         ("Persistent", 190432, [("com.android.systemui (pid 1980 / activities)", 160321),
-                                ("org.bananaos.thormenu (pid 2011)", 30111)]),
+                                ("org.hypnos.thormenu (pid 2011)", 30111)]),
         ("Foreground", 120000, [("cocoon.placeholder (pid 2210 / activities)", 120000)]),
         ("Cached", 80000, []),
     ]
@@ -235,7 +235,7 @@ def gen_sf():
     # presenting 180 ms after 1,000,000,000,000 ns; the launcher's window presented before and after.
     ft = ['"ts","dur","layer_name","jank_type","present_type","on_time_finish","gpu_composition"']
     lay = "TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302"
-    home = "TX - org.bananaos.launcher/org.bananaos.launcher.HomeActivity#245"
+    home = "TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245"
     for i in range(6):
         ft.append('%d,%d,"%s","None","On-time Present",1,0' % (999700000000 + i * 8333333, 12000000, home))
     for i, (j, pt) in enumerate([("None", "On-time Present")] * 5 + [("App Deadline Missed", "Late Present"),
@@ -261,7 +261,7 @@ def gen_sf():
 
 def gen_misc():
     write("am_start_w_cold.txt", "\n".join([
-        "Starting: Intent { act=android.intent.action.VIEW dat=content://org.bananaos.files/... "
+        "Starting: Intent { act=android.intent.action.VIEW dat=content://org.hypnos.files/... "
         "cmp=org.ppsspp.ppsspp/.PpssppActivity }",
         "Status: ok", "LaunchState: COLD", "Activity: org.ppsspp.ppsspp/.PpssppActivity", "TotalTime: 812",
         "WaitTime: 830", "Complete"]) + "\n")

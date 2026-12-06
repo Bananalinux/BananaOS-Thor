@@ -1,8 +1,8 @@
 #
-# BananaOS gaming product fragment: bench.mk
+# HypnOS gaming product fragment: bench.mk
 # Area: measurement: the on-device side of the stock-versus-ours release criteria (tools/gaming-lineage/bench).
 #
-# Included by android/product/banana.mk, in this fixed order:
+# Included by android/product/hypnos.mk, in this fixed order:
 #   cocoon.mk, strip.mk, home-boot.mk, thormenu.mk, parity.mk, perf.mk, gamemode.mk, bench.mk
 #
 # Intentionally empty: the harness needs nothing in the image. It drives the Thor from a PC over adb with tools

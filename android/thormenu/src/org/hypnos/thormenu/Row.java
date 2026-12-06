@@ -1,0 +1,113 @@
+package org.hypnos.thormenu;
+
+/**
+ * One line of the menu: a slider, a choice, a switch or an action. Plain data the view draws; the text it shows
+ * (valueText) is made when the value changes, never while drawing (no allocations per frame). Pure Java: the
+ * stepping rules are tested on the host.
+ */
+public final class Row {
+    public static final int SLIDER = 0, CHOICE = 1, TOGGLE = 2, ACTION = 3;
+
+    /** applies the row's new value (called on the worker thread); false: it didn't take */
+    public interface Apply { boolean apply(Row r); }
+
+    public final int kind;
+    public final String key, label;
+    public String[] choices;
+    public int index = -1;          // CHOICE
+    public float value = -1, step = 0.05f; // SLIDER: 0..1, -1 unknown
+    public boolean on;              // TOGGLE
+    public boolean enabled = true;
+    public String valueText = "", hint = "";
+    public Apply apply;
+    public Object tag;              // (the task of a switcher row)
+
+    public Row(int kind, String key, String label) {
+        this.kind = kind;
+        this.key = key;
+        this.label = label;
+    }
+
+    public static Row slider(String key, String label, float value, float step) {
+        Row r = new Row(SLIDER, key, label);
+        r.value = value;
+        r.step = step;
+        r.enabled = value >= 0;
+        r.text();
+        return r;
+    }
+
+    public static Row choice(String key, String label, String[] choices, int index) {
+        Row r = new Row(CHOICE, key, label);
+        r.choices = choices;
+        r.index = index;
+        r.enabled = choices.length > 0;
+        r.text();
+        return r;
+    }
+
+    public static Row toggle(String key, String label, Boolean on) {
+        Row r = new Row(TOGGLE, key, label);
+        r.on = on != null && on;
+        r.enabled = on != null;
+        r.text();
+        return r;
+    }
+
+    public static Row action(String key, String label, String valueText) {
+        Row r = new Row(ACTION, key, label);
+        r.valueText = valueText == null ? "" : valueText;
+        return r;
+    }
+
+    /** left (-1) or right (+1); returns whether the value changed */
+    public boolean nudge(int dir) {
+        if (!enabled) return false;
+        switch (kind) {
+            case SLIDER: {
+                float v = value < 0 ? 0.5f : value;
+                float n = Math.max(0f, Math.min(1f, Math.round((v + dir * step) / step) * step));
+                if (n == value) return false;
+                value = n;
+                break;
+            }
+            case CHOICE: {
+                int n = Options.step(index, dir, choices.length);
+                if (n == index) return false;
+                index = n;
+                break;
+            }
+            case TOGGLE:
+                on = !on;
+                break;
+            default:
+                return false;
+        }
+        text();
+        return true;
+    }
+
+    /** A pressed: a choice moves on, a switch flips, an action runs (the caller runs it); true if the value changed */
+    public boolean press() {
+        return kind == CHOICE || kind == TOGGLE ? nudge(1) : false;
+    }
+
+    /** a slider set by touch: x as 0..1 of its track */
+    public boolean setFraction(float f) {
+        if (kind != SLIDER || !enabled) return false;
+        float n = Math.max(0f, Math.min(1f, Math.round(f / step) * step));
+        if (n == value) return false;
+        value = n;
+        text();
+        return true;
+    }
+
+    public void text() {
+        switch (kind) {
+            case SLIDER: valueText = value < 0 ? "—" : Options.pct(value) + "%"; break;
+            case CHOICE: valueText = index >= 0 && index < choices.length ? choices[index] : "—"; break;
+            case TOGGLE: valueText = !enabled ? "—" : on ? "On" : "Off"; break;
+            default: break;
+        }
+    }
+}

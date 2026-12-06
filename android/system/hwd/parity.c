@@ -271,10 +271,10 @@ static void pad_apply(struct parity *p, struct hwd *h)
  * gamepad_ignore_mask), from its calibration wizard (CalibrationPersistence), and at every boot from its
  * BootCompletedReceiver (LOCKED_BOOT_COMPLETED), which writes back what it keeps in its own preferences
  * (/data/user_de/0/org.lineageos.settings.ayn/shared_prefs/org.lineageos.settings.ayn_preferences.xml: each key and
- * "<key>:node", and joystick_calibration). That restore races banana-hwd's start. So banana-hwd answers any other
+ * "<key>:node", and joystick_calibration). That restore races hypnos-hwd's start. So hypnos-hwd answers any other
  * write: a setting it keeps is written back (it stays the one writer; ThorMenu is where the owner changes them),
  * except the calibration, which AynParts' wizard is the tool for: a new valid calibration is taken in and kept.
- * Settings banana-hwd never set are left to whoever sets them. */
+ * Settings hypnos-hwd never set are left to whoever sets them. */
 static const struct { const char *attr; size_t off, size; } KEPT[] = {
     {"layout", offsetof(struct parity_state, layout), sizeof ((struct parity_state *)0)->layout},
     {"triggers", offsetof(struct parity_state, triggers), sizeof ((struct parity_state *)0)->triggers},
@@ -336,7 +336,7 @@ void parity_watch_read(struct parity *p, struct hwd *h)
     while (read(p->watch_fd, b, sizeof b) > 0) {}
     /* (its own writes come back here too: they match what is kept, so nothing is written again) */
     if (parity_reconcile(p, h) > 0)
-        fprintf(stderr, "banana-hwd: the pad's settings were changed by another writer: kept ones put back\n");
+        fprintf(stderr, "hypnos-hwd: the pad's settings were changed by another writer: kept ones put back\n");
 }
 
 static void pad_get(struct parity *p, struct hwd *h, char *out, size_t n)

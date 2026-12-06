@@ -1,1 +1,1 @@
-persist.banana.navbar    u:object_r:banana_homeboot_prop:s0 exact enum hidden shown
+persist.hypnos.navbar    u:object_r:hypnos_homeboot_prop:s0 exact enum hidden shown

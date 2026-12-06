@@ -154,19 +154,19 @@ class Parity(unittest.TestCase):
             "menu.installed\tparity\tmenu\tmenu app\tadb\tpm path ${packages.menu}\tcontains:package:\t",
             "net.wifi\tparity\tnet\twifi\tadb\tcmd wifi status\tregex:Wifi is enabled\t",
             "audio.spk\tparity\taudio\tspeakers\tmanual\t\t\t",
-            "home.x\tinfo\thome\tx\tadb\techo ${launcher}\tcontains:org.bananaos.launcher\t",
+            "home.x\tinfo\thome\tx\tadb\techo ${launcher}\tcontains:org.hypnos.launcher\t",
             "add.y\taddition\tx\ty\tmanual\t\t\t"]) + "\n"
         rows = PY.load_parity(text, is_text=True)
-        prof = Profile(text="[packages]\nmenu = org.bananaos.thormenu\n")
+        prof = Profile(text="[packages]\nmenu = org.hypnos.thormenu\n")
         v = prof.vars()
-        v["launcher"] = "org.bananaos.launcher"
-        ours = FakeAdb([(r"pm path org\.bananaos\.thormenu", "FAIL"), (r"cmd wifi status", "Wifi is enabled\n"),
-                        (r"echo org.bananaos.launcher", "org.bananaos.launcher\n")])
+        v["launcher"] = "org.hypnos.launcher"
+        ours = FakeAdb([(r"pm path org\.hypnos\.thormenu", "FAIL"), (r"cmd wifi status", "Wifi is enabled\n"),
+                        (r"echo org.hypnos.launcher", "org.hypnos.launcher\n")])
         res_o = PY.run_parity(rows, ours, v, ask=lambda r, o: "pass", log=lambda s: None)
         st = {r["id"]: r["status"] for r in res_o}
         self.assertEqual(st, {"menu.installed": "fail", "net.wifi": "pass", "audio.spk": "pass", "home.x": "pass",
                               "add.y": "pass"})
-        self.assertIn("pm path org.bananaos.thormenu", ours.calls)
+        self.assertIn("pm path org.hypnos.thormenu", ours.calls)
         stock = FakeAdb([(r"pm path", "package:/system/app/M/M.apk\n"), (r"cmd wifi status", "Wifi is enabled\n")])
         res_s = PY.run_parity(rows, stock, v, ask=None, log=lambda s: None)  # non-interactive
         self.assertEqual({r["id"]: r["status"] for r in res_s}["audio.spk"], "pending")

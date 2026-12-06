@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BananaOS home/boot: first-boot settings (target: com.android.providers.settings). Names from frameworks/base
+<!-- HypnOS home/boot: first-boot settings (target: com.android.providers.settings). Names from frameworks/base
      packages/SettingsProvider/res/values/defaults.xml at lineage-24.0; DatabaseHelper.java loads them into a fresh
      /data only. Set elsewhere and not repeated here: the lock screen, animation and timeout defaults
-     (android/product/overlay/BananaSettingsProvider) and provisioning, def_device_provisioned /
-     def_user_setup_complete (android/product/strip/provision, BananaProvisionOverlay: the one provisioning
+     (android/product/overlay/HypnosSettingsProvider) and provisioning, def_device_provisioned /
+     def_user_setup_complete (android/product/strip/provision, HypnosProvisionOverlay: the one provisioning
      mechanism; without it PhoneWindowManager.startDockOrHome() refuses Home while setup is "in progress"). -->
 <resources>
     <!-- Rotation locked, at rotation 0, which on the Thor is landscape: both panels are portrait panels turned by

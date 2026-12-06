@@ -1,6 +1,6 @@
-# BananaLauncher: the gaming ROM's own launcher
+# HypnosLauncher: the gaming ROM's own launcher
 
-`android/launcher`, package `org.bananaos.launcher`. HOME on the top screen (`.HomeActivity`, display 0, 1920x1080),
+`android/launcher`, package `org.hypnos.launcher`. HOME on the top screen (`.HomeActivity`, display 0, 1920x1080),
 SECONDARY_HOME on the bottom screen (`.BottomActivity`, display 1, 1240x1080) and on a TV when one is plugged in.
 Plain Java views drawn in the style of Android 17 (Material 3 Expressive). There is no native code and there are no
 libraries. It is built from source by Soong (`android/launcher/Android.bp`), and the same sources build with Gradle
@@ -11,9 +11,9 @@ The checks that were made are listed under "Verified" below.
 
 ## Switch
 
-`BANANA_LAUNCHER` in `lineage_banana_thor.mk` (`?= banana`, the default) picks it. `android/product/gaming/launcher.mk`
-installs `BananaLauncher`, its privapp xml and `BananaLauncherFrameworksOverlay`, and compiles it with `speed`.
-`BANANA_LAUNCHER=cocoon` installs Cocoon instead (`cocoon.md`); then nothing of BananaLauncher is built.
+`HYPNOS_LAUNCHER` in `lineage_hypnos_thor.mk` (`?= hypnos`, the default) picks it. `android/product/gaming/launcher.mk`
+installs `HypnosLauncher`, its privapp xml and `HypnosLauncherFrameworksOverlay`, and compiles it with `speed`.
+`HYPNOS_LAUNCHER=cocoon` installs Cocoon instead (`cocoon.md`); then nothing of HypnosLauncher is built.
 `perf.mk`'s speed-compiled app list follows the same switch. The product needs nothing more than that one line.
 
 ## Look
@@ -117,8 +117,8 @@ The rules the two views follow. The values are in `Tokens.java`; the drawing is 
 | Fast start | It is compiled with `speed` (`PRODUCT_DEXPREOPT_SPEED_APPS`) and not shrunk (a few dozen classes). |
 
 Target: idle PSS at most 150 MB for both panels together. **Not measured** (no device). On a device:
-`adb shell dumpsys meminfo org.bananaos.launcher` after a minute at the home screen. Check for idle frames with
-`adb shell dumpsys gfxinfo org.bananaos.launcher reset`, wait 10 s, run it again: the frame count should not move.
+`adb shell dumpsys meminfo org.hypnos.launcher` after a minute at the home screen. Check for idle frames with
+`adb shell dumpsys gfxinfo org.hypnos.launcher reset`, wait 10 s, run it again: the frame count should not move.
 
 ## Why the native core was dropped
 
@@ -136,7 +136,7 @@ launcher "heavily inspired by the look of Android 17":
 
 What was kept of it: the launch table format (`android/system/launch.conf`, its expansion rules ported to
 `LaunchTable.java` with the same tests), the systems list (`buildroot/board/thor/systems.conf`), the card layout
-(`settings.conf`, `playstats.tsv`, `media/box`) and the banana-hwd protocol. `ui/` itself is untouched.
+(`settings.conf`, `playstats.tsv`, `media/box`) and the hypnos-hwd protocol. `ui/` itself is untouched.
 
 ## How a game starts
 
@@ -144,16 +144,16 @@ What was kept of it: the launch table format (`android/system/launch.conf`, its 
 `videos` and `manuals` are skipped). `LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets
 one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and `%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and
 flags) and starts it with `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is
-still running it is resumed instead. It then sends `GAME START <package>` to banana-hwd and records the play in
+still running it is resumed instead. It then sends `GAME START <package>` to hypnos-hwd and records the play in
 `playstats.tsv` (the play time is added when the launcher comes back). The table is read from the APK's assets,
-then `/vendor/etc` and `/system_ext/etc` if present, then `banana/launch.conf` on the card, with later entries
+then `/vendor/etc` and `/system_ext/etc` if present, then `hypnos/launch.conf` on the card, with later entries
 winning.
 
 ## Dock duties (`parity.md`)
 
-- SECONDARY_HOME on the bottom screen and on an external display: `BananaLauncherFrameworksOverlay` sets
+- SECONDARY_HOME on the bottom screen and on an external display: `HypnosLauncherFrameworksOverlay` sets
   `config_secondaryHomePackage` to this package and `config_useSystemProvidedLauncherForSecondary` to true. It is
-  installed only with BananaLauncher (its `required`), so in Cocoon mode only Cocoon's overlay exists.
+  installed only with HypnosLauncher (its `required`), so in Cocoon mode only Cocoon's overlay exists.
   `config_recentsComponentName` is not set: recents stay with the system.
 - Games are launched on the display they were picked on.
 - Stick lights: on focus change, `LEDS SCREEN <rrggbb>` with the focused card's average art color, at most every
@@ -162,7 +162,7 @@ winning.
 - The Home key: a tap brings the launcher back (`HomeButton`). A hold and APP_SWITCH are ThorMenu's.
 - `SUSPEND`/`RESUME` for the lights: **not done**. They are not sent by the launcher.
 
-No SELinux change is needed: it runs as `platform_app` and talks to banana-hwd through the socket that
+No SELinux change is needed: it runs as `platform_app` and talks to hypnos-hwd through the socket that
 ThorMenu already uses (agent 5's policy).
 
 ## Permissions
@@ -171,7 +171,7 @@ The manifest asks for `MANAGE_EXTERNAL_STORAGE` (the card's roms; asked for at t
 `READ_EXTERNAL_STORAGE` (up to API 32), `QUERY_ALL_PACKAGES`, `REAL_GET_TASKS`, `START_TASKS_FROM_RECENTS`,
 `REORDER_TASKS`, `REMOVE_TASKS`, `READ_FRAME_BUFFER` (task snapshots), `START_ACTIVITIES_FROM_BACKGROUND`,
 `ACCESS_NETWORK_STATE` and `ACCESS_WIFI_STATE`. The platform certificate grants the signature ones. The privileged
-ones are allowed in `privapp-permissions-org.bananaos.launcher.xml`. `NETWORK_SETTINGS` and
+ones are allowed in `privapp-permissions-org.hypnos.launcher.xml`. `NETWORK_SETTINGS` and
 `CONTROL_DISPLAY_BRIGHTNESS` were removed, because the launcher changes neither.
 
 ## Not done or not checked
@@ -181,7 +181,7 @@ ones are allowed in `privapp-permissions-org.bananaos.launcher.xml`. `NETWORK_SE
 - Never run. The hidden APIs reached by reflection (`ActivityTaskManager.startActivityFromRecents`, `removeTask`,
   task snapshots) may have moved in Android 17. They fail soft: the Running tab falls back to the label and icon.
 - PSS, frame times and the start time have not been measured.
-- The first-run hook (agent 8's `content://org.bananaos.firstrun`, method `state`) is not read yet. It is optional.
+- The first-run hook (agent 8's `content://org.hypnos.firstrun`, method `state`) is not read yet. It is optional.
 - The screenshots below are not from a device. See the next section.
 - The new look has not been seen on a Thor: the hero tint's gradients on the real panels (banding), the sizes at
   arm's length and on a TV, and frame times with the two extra full-width gradient passes are all unmeasured.
@@ -194,7 +194,7 @@ ones are allowed in `privapp-permissions-org.bananaos.launcher.xml`. `NETWORK_SE
 `launcher-design-*.png` are made on a PC by `android/launcher/tests/preview.sh` with `PREVIEW_OUT` set. The
 launcher's real `TopView` and `BottomView` (their `onDraw`, key handling and springs) are compiled against small
 Java2D stand-ins for `android.graphics`, `android.view` and a few more (`tests/preview/shim`, never packaged), and a
-driver (`tests/preview/org/bananaos/launcher/Preview.java`) presses keys and saves frames at the panels' sizes,
+driver (`tests/preview/org/hypnos/launcher/Preview.java`) presses keys and saves frames at the panels' sizes,
 density 2. The palettes are the fallback (no wallpaper colors) and one made-up blue "system palette" read through
 `Tokens.from`. The games and apps are made up and their pictures are generated. The font is Roboto from the PC, for
 the renders only. Android's own text rendering and antialiasing differ: these are previews, not device screenshots.

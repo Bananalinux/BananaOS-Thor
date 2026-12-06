@@ -1,17 +1,17 @@
 #!/bin/sh
 # Downloads the APKs that android/system/emulators/Android.bp puts in the image (as files, installed at first boot
-# by BananaGameSetup), each from its project's own release page, at a pinned version, and checks each against the
+# by HypnosGameSetup), each from its project's own release page, at a pinned version, and checks each against the
 # SHA-256 recorded here (every one was downloaded and hashed to write this list: on 2026-11-14, the newer releases
 # and Aurora Store on 2026-12-06). Only what was fetched goes in the image (android/product/gaming/gamemode.mk).
 # Run it once before building the ROM:
-#   sh vendor/banana/android/system/emulators/fetch.sh            all of them, into apks/ beside this script
-#   sh vendor/banana/android/system/emulators/fetch.sh retroarch  one (or several) by name (RetroArch alone is
-#                                                                  the default image: BANANA_EMULATORS=core)
+#   sh vendor/hypnos/android/system/emulators/fetch.sh            all of them, into apks/ beside this script
+#   sh vendor/hypnos/android/system/emulators/fetch.sh retroarch  one (or several) by name (RetroArch alone is
+#                                                                  the default image: HYPNOS_EMULATORS=core)
 # A file already there with the right hash is kept; a wrong hash is deleted and the script fails.
 # Only open-source apps whose licences allow redistribution are listed (docs/THOR-LINEAGE-PARITY.md has the rest).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=${BANANA_APKS:-$HERE/apks}
+OUT=${HYPNOS_APKS:-$HERE/apks}
 mkdir -p "$OUT"
 
 # name | file | url | sha256 | package, version, licence

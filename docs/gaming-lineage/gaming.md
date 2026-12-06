@@ -14,7 +14,7 @@ lists what still needs a Thor.
 |---|---|---|---|
 | Game mode (GameManager) | AOSP's | AOSP's GameManagerService, untouched: a `CATEGORY_GAME` app on top sets the power HAL's `Mode.GAME`, and games get a 120 Hz default frame rate | already there |
 | Game Dashboard | none (Google's lives in Play Games on Pixels) | none in AOSP: `config_systemGameService` is empty (frameworks/base core/res/res/values/config.xml). The Thor menu (agent 4) is the in-game overlay | nothing to add |
-| Per-game performance | AYN's per-app settings | per-game profiles in banana-hwd (below) | **done here**, host-tested |
+| Per-game performance | AYN's per-app settings | per-game profiles in hypnos-hwd (below) | **done here**, host-tested |
 | GPU driver | Qualcomm's Adreno blobs | the same blobs (LineageOS extracts them); emulators load Turnip themselves | already there |
 | Vulkan | Adreno 740 | declared 1.1 by the device; 1.3 on request (below) | switch, **unverified** |
 | Pads over USB and Bluetooth | yes | kernel drivers and key layouts present (below) | already there |
@@ -51,7 +51,7 @@ Vita3K, GameNative, Winlator) load it themselves through their own driver picker
 
 device/ayn/qcs8550-common `common.mk` declares `android.hardware.vulkan.version-1_1`, `level-1`, `compute-0` and
 dEQP level 2020-03-01. The Adreno 740 is a Vulkan 1.3 GPU. Some games check the declared feature rather than the
-driver. `BANANA_VULKAN_1_3=true` copies `frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml` to
+driver. `HYPNOS_VULKAN_1_3=true` copies `frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml` to
 `/product/etc/permissions/`; frameworks/base `SystemConfig.java` (`addFeature`: keeps the highest version) and its
 product permission flags allow that. It is off by default because a declaration the driver doesn't back breaks the
 games that trust it: first check on a Thor running this build that `adb shell cmd gpu vkjson` reports an
@@ -86,8 +86,8 @@ change (the parity work on vold's fsck), not repeated here.
   `Environment.isExternalStorageManager` falls back to the grant when the app-op is default. Cocoon, if preinstalled
   (agent 3), is covered by this.
 - The emulators are installed at first boot as ordinary apps (next section), so they are not "preinstalled".
-  BananaGameSetup gives all-files access (app-op `android:manage_external_storage`, MODE_ALLOWED) and, where an app
-  still asks for them, `READ/WRITE_EXTERNAL_STORAGE`, to the apps in `/product/etc/banana/gaming/storage-allowlist.conf`
+  HypnosGameSetup gives all-files access (app-op `android:manage_external_storage`, MODE_ALLOWED) and, where an app
+  still asks for them, `READ/WRITE_EXTERNAL_STORAGE`, to the apps in `/product/etc/hypnos/gaming/storage-allowlist.conf`
   only, and only when the installed app is signed by a certificate listed there (SHA-256 of each pinned APK's signer,
   read 2026-12-06). Another app taking a listed package name gets nothing. Emulators the owner installs from elsewhere
   ask once, as on any phone.
@@ -101,10 +101,10 @@ change (the parity work on vold's fsck), not repeated here.
   duplicate property.
 - Wi-Fi low latency: Android enables it for an app holding a `WIFI_MODE_FULL_LOW_LATENCY` lock while it is in front
   (netplay emulators and streaming apps do). Nothing for the ROM to do.
-- Do Not Disturb during play: a per-game profile can carry `dnd=on`; banana-hwd passes it on in `EVENT profile`, the
+- Do Not Disturb during play: a per-game profile can carry `dnd=on`; hypnos-hwd passes it on in `EVENT profile`, the
   Thor menu (agent 4) applies it with `NotificationManager.setInterruptionFilter` and restores it on `EVENT profile
   none`. The `dnd` tile is in the default tiles.
-- Screen recording: SystemUI's Screen record tile. The default tiles (`overlay/BananaSystemUI`, not owned here) are
+- Screen recording: SystemUI's Screen record tile. The default tiles (`overlay/HypnosSystemUI`, not owned here) are
   `internet,bt,dnd,rotation,battery`; adding `screenrecord` there is recommended to its owner. The tile is always
   available from the tile editor.
 
@@ -117,15 +117,15 @@ usually with Obtainium). Cocoon starts installed emulators; its player lists (Co
 one pinned here: RetroArch (`com.retroarch.aarch64`, all its cores), Dolphin, PPSSPP, Flycast, Azahar
 (`org.azahar_emu.azahar`), melonDS, Vita3K, ARMSX2, ScummVM, GameNative and Winlator.
 
-`BANANA_EMULATORS` (environment, before `breakfast`):
+`HYPNOS_EMULATORS` (environment, before `breakfast`):
 
 | Value | In the image | Space (on /product, and again on /data once installed) |
 |---|---|---|
-| `core` (default) | RetroArch, with BananaOS's settings | about 0.18 GB |
+| `core` (default) | RetroArch, with HypnOS's settings | about 0.18 GB |
 | `all` | the eleven below | about 1.3 GB |
 | `none` | nothing (as the stock Thor) | 0 |
 
-`BANANA_AURORA_STORE=true` adds Aurora Store (for the lite edition, which has no Play Store).
+`HYPNOS_AURORA_STORE=true` adds Aurora Store (for the lite edition, which has no Play Store).
 
 ### Why not system apps
 
@@ -138,7 +138,7 @@ build can store them uncompressed only by rewriting the zip (build/soong `java/a
 `X-Android-APK-Signed: 2`, so the stripped APK is rejected. `preprocessed: true` copies the APK untouched, libraries
 still compressed (and build/soong `scripts/check_prebuilt_presigned_apk.py` refuses it).
 
-So the image carries the APK files (`/product/etc/banana/apks/<name>.apk`, prebuilt_etc) and **BananaGameSetup**
+So the image carries the APK files (`/product/etc/hypnos/apks/<name>.apk`, prebuilt_etc) and **HypnosGameSetup**
 (`android/gaming/setup`, platform-signed, not privileged) installs them as ordinary apps:
 
 - when: a JobScheduler job, low priority, at least 60 s after `BOOT_COMPLETED` (Home and the first launcher frames
@@ -150,10 +150,10 @@ So the image carries the APK files (`/product/etc/banana/apks/<name>.apk`, prebu
   else. A reboot part way is fine: the decision needs only what is installed.
 - how: a PackageInstaller session (`INSTALL_REASON_DEVICE_SETUP`, no user action, restricted permissions
   allowlisted as a store would), then the storage grants above.
-- progress for the launcher and the menu: `content://org.bananaos.gamesetup.status` (rows `package, state`:
+- progress for the launcher and the menu: `content://org.hypnos.gamesetup.status` (rows `package, state`:
   `installing`, `installed`, `failed`, `owner_removed`, `foreign_signer`; row `@running` 1/0) and the broadcast
-  `org.bananaos.gamesetup.STATUS` (extras `package`, `state`; `state=done` at the end), both behind the signature
-  permission `org.bananaos.gamesetup.permission.READ_STATUS`. A frontend starting a game whose emulator is
+  `org.hypnos.gamesetup.STATUS` (extras `package`, `state`; `state=done` at the end), both behind the signature
+  permission `org.hypnos.gamesetup.permission.READ_STATUS`. A frontend starting a game whose emulator is
   `installing` waits for `installed` or says "installing".
 - its permissions, all from the platform certificate (no privapp-permissions entry, as it is not privileged; SELinux
   domain `platform_app`): `INSTALL_PACKAGES` (signature|privileged), `MANAGE_APP_OPS_MODES`
@@ -167,14 +167,14 @@ The APKs are not in git (`android/system/emulators/fetch.sh` fetches and checks 
 source file at analysis (build/soong `android/paths.go`, "module source path ... does not exist") for every module,
 installed or not; `ALLOW_MISSING_DEPENDENCIES` would hide it but is a global switch, not used. Instead each
 `prebuilt_etc` in `android/system/emulators/Android.bp` has `enabled:` and `src:` chosen by a soong config bool
-(namespace `banana_apks`, one per APK) that gamemode.mk sets only when the file is there (`$(wildcard)`), and the
-phonies (`banana_emulators`, `banana_emulators_core`, `banana_emulators_extra`, `banana_aurora_store`) require only
+(namespace `hypnos_apks`, one per APK) that gamemode.mk sets only when the file is there (`$(wildcard)`), and the
+phonies (`hypnos_emulators`, `hypnos_emulators_core`, `hypnos_emulators_extra`, `hypnos_aurora_store`) require only
 the enabled ones (`select(...) + select(...)`; the syntax is the one in build/soong `android/selects_test.go`). A
 wanted APK that was not fetched is a build warning naming the fetch command. `gen-android-bp.py` writes Android.bp;
 its list and fetch.sh's must match.
 
-**For the integration owner**: banana.mk lists `banana_emulators` in PRODUCT_PACKAGES. That line should go:
-gamemode.mk picks the set (`BANANA_EMULATORS`). Left in, every fetched APK ships.
+**For the integration owner**: hypnos.mk lists `hypnos_emulators` in PRODUCT_PACKAGES. That line should go:
+gamemode.mk picks the set (`HYPNOS_EMULATORS`). Left in, every fetched APK ships.
 
 ### Pins (re-checked 2026-12-06)
 
@@ -200,7 +200,7 @@ file deleted afterwards. Releases were found with `git ls-remote --tags` and the
 
 ## RetroArch's settings
 
-`android/gaming/retroarch/retroarch-banana.cfg`, installed as `/product/etc/banana/retroarch/retroarch-banana.cfg`.
+`android/gaming/retroarch/retroarch-hypnos.cfg`, installed as `/product/etc/hypnos/retroarch/retroarch-hypnos.cfg`.
 Only these keys; RetroArch fills in the rest. Every key name was checked in RetroArch v1.22.2's `configuration.c`
 (and the combo numbers in `input/input_defines.h`).
 
@@ -224,7 +224,7 @@ SAVE_STATE/QUIT), not yet in a stable release.
 Putting it in place: RetroArch reads the file the frontend names (Cocoon and launch.conf pass
 `/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.cfg`), in RetroArch's private Android/data,
 which no app can write. So once, from a PC:
-`adb shell sh /product/etc/banana/retroarch/seed-retroarch.sh` (copies it if RetroArch has no settings yet;
+`adb shell sh /product/etc/hypnos/retroarch/seed-retroarch.sh` (copies it if RetroArch has no settings yet;
 `--merge` adds the missing keys to existing ones and keeps a backup). Unverified: that the Thor pad reports MODE as
 110 under Android (check with `getevent -l` and RetroArch's input test).
 
@@ -247,7 +247,7 @@ The face buttons are mapped by position everywhere: the bottom button confirms, 
 
 | Emulator | Set up | How | Pad | MODE hotkeys | Picture |
 |---|---|---|---|---|---|
-| RetroArch | yes | `retroarch/retroarch-banana.cfg` | autoconfig | see above | as RetroArch |
+| RetroArch | yes | `retroarch/retroarch-hypnos.cfg` | autoconfig | see above | as RetroArch |
 | PPSSPP | yes | `emulators/ppsspp/controls.ini`, `ppsspp.ini` | all buttons, sticks, hat | MODE+R1 save, MODE+L1 load, MODE+Select screenshot, MODE+Start quit; L2 or L3+R3 menu, R2 fast-forward | Vulkan, 4x (1920x1088), no touch buttons |
 | Dolphin | yes | `emulators/dolphin/GCPadNew.ini`, `Dolphin.ini`, `GFX.ini` | GameCube pad on port 1 | none: Dolphin's Android build has no hotkeys (its menu is the Back key) | Vulkan, 3x, asynchronous ubershaders |
 | Flycast | yes | `emulators/flycast/emu.cfg` | Flycast's own default (any Android pad; Select opens its menu) | none (Flycast has none on Android) | Vulkan, 1440 lines, state saved on exit and loaded on start |
@@ -267,11 +267,11 @@ Notes on the choices, read in each emulator's source at the pinned version:
   - MODE alone is not bound, so a MODE combo doesn't also open the menu.
   - Unverified: whether R1 also reaches the game for a moment during MODE+R1.
   - PPSSPP asks where its memory stick is at first start (Android 11 and later, `UI/NativeApp.cpp`). Choose its app
-    storage; the script writes there, or to `/sdcard/PSP` if that exists, or to `BANANA_PPSSPP_DIR`.
+    storage; the script writes there, or to `/sdcard/PSP` if that exists, or to `HYPNOS_PPSSPP_DIR`.
 - **Dolphin:**
   - Its controller device is "Android/0/<the pad's name>". The pad's input name comes from the kernel driver and
     isn't in the device tree.
-  - The script reads it from `dumpsys input` (the device with vendor 045e, product 028e) or from `BANANA_PAD_NAME`.
+  - The script reads it from `dumpsys input` (the device with vendor 045e, product 028e) or from `HYPNOS_PAD_NAME`.
     If it finds neither, it skips the pad file and says so.
   - Dolphin's Android build has no hotkeys at all (no HotkeyManager in `Source/Android`). Save states are in its
     menu, which the Back key opens.
@@ -279,9 +279,9 @@ Notes on the choices, read in each emulator's source at the pinned version:
   - With `hotkey_enable` bound, a hotkey's button goes to the game unless MODE is held
     (`features/input/GamepadEventHandler.kt`).
   - Its user folder is the one the owner picks at first start. The script finds it by its `config/config.ini` next
-    to `sdmc` or `nand`, or uses `BANANA_AZAHAR_DIR`.
+    to `sdmc` or `nand`, or uses `HYPNOS_AZAHAR_DIR`.
 - **Merging:** with `--merge` the script adds our keys to an existing file and fills keys that exist but are empty.
-  It never changes a value the owner set, and it keeps a copy of the old file (`<file>.before-banana`).
+  It never changes a value the owner set, and it keeps a copy of the old file (`<file>.before-hypnos`).
 - **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 24 checks, under dash and under mksh (Android's
   shell, `SEED_SHELL=mksh`).
 - **Unverified:** that adb's shell may still write to Android/data on Android 17, as it has since Android 11.
@@ -323,14 +323,14 @@ pacing is as even as at 60 Hz. A late frame then waits 8.3 ms instead of 16.7 ms
 
 ## Per-game hardware profiles
 
-A profile is keyed by package and says what the Thor's hardware does while that app is in front. banana-hwd applies
+A profile is keyed by package and says what the Thor's hardware does while that app is in front. hypnos-hwd applies
 it and puts the owner's own settings back when the app leaves. Code: `android/gaming/profiles` (C, no Android
-dependency), linked into banana-hwd.
+dependency), linked into hypnos-hwd.
 
 ### File
 
-`/system_ext/etc/banana/game-profiles.conf` (shipped, `android/gaming/profiles/game-profiles.conf`), then
-`/data/misc/banana/game-profiles.conf` (the owner's, written by banana-hwd from the first change on; from then on it
+`/system_ext/etc/hypnos/game-profiles.conf` (shipped, `android/gaming/profiles/game-profiles.conf`), then
+`/data/misc/hypnos/game-profiles.conf` (the owner's, written by hypnos-hwd from the first change on; from then on it
 is the whole list):
 
 ```
@@ -350,7 +350,7 @@ dnd = on                    # Do Not Disturb while playing (the menu applies it)
 A key left out leaves that piece of hardware as the owner set it. A bad line is skipped and logged, never fatal. The
 shipped values are starting points (heavy emulators `performance`), **not measured**.
 
-### Protocol (banana-hwd's socket, PROTOCOL.md's line format)
+### Protocol (hypnos-hwd's socket, PROTOCOL.md's line format)
 
 | Request | Reply |
 |---|---|
@@ -376,18 +376,18 @@ the UsageStats event stream) and sends `PROFILE FOREGROUND` with the resumed pac
 behaviour: while a profiled game is active, its performance control edits that game's profile
 (`PROFILE SET <active> perf=...`); otherwise it is the global `PERF SET`. "Save for this game" is `PROFILE SET`.
 
-The fallback, `poll_ms > 0` (off by default): banana-hwd reads `/dev/cpuset/top-app/cgroup.procs` and each pid's
+The fallback, `poll_ms > 0` (off by default): hypnos-hwd reads `/dev/cpuset/top-app/cgroup.procs` and each pid's
 `/proc/<pid>/cmdline` (never while the screens are off). For bring-up and builds without the menu. It needs, besides
-the integration below: `group ... readproc` in banana-hwd.rc (proc is mounted hidepid with gid readproc), and in
-sepolicy `allow banana_hwd cgroup:dir r_dir_perms; allow banana_hwd cgroup:file r_file_perms;` and
-`r_dir_file(banana_hwd, appdomain)` (system/sepolicy grants the same to surfaceflinger).
+the integration below: `group ... readproc` in hypnos-hwd.rc (proc is mounted hidepid with gid readproc), and in
+sepolicy `allow hypnos_hwd cgroup:dir r_dir_perms; allow hypnos_hwd cgroup:file r_file_perms;` and
+`r_dir_file(hypnos_hwd, appdomain)` (system/sepolicy grants the same to surfaceflinger).
 
-### Integration into banana-hwd (agent 5)
+### Integration into hypnos-hwd (agent 5)
 
 `android/gaming/profiles/hwd-integration.patch` (applies cleanly to android/system/hwd as of this branch): one include,
 `PROFILE` in `command()`, the timer in the poll loop, `gameprof_hwd_state_save` in `save()`,
 `gameprof_hwd_init` after `hwd_apply_all`, `gameprof_hwd_restore_now` at exit; and 15 PROFILE checks in
-`tests/hwd-test.sh`. In Android.bp: `static_libs: ["libbanana-gameprof"]` on `banana-hwd` (the library is in
+`tests/hwd-test.sh`. In Android.bp: `static_libs: ["libhypnos-gameprof"]` on `hypnos-hwd` (the library is in
 `android/gaming/Android.bp`). With the patch applied on a copy, `sh android/system/hwd/tests/hwd-test.sh` passes
 95 of 95 checks (80 existing + 15 new).
 
@@ -395,32 +395,32 @@ sepolicy `allow banana_hwd cgroup:dir r_dir_perms; allow banana_hwd cgroup:file 
 
 - `sh android/gaming/profiles/tests/run-tests.sh`: the logic (143 checks) and the glue against stand-ins for hw.c
   (34), with AddressSanitizer and UBSan, gcc and clang; and the shipped file parses without a skipped line.
-- `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: BananaGameSetup compiled against the Android 37 SDK
+- `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: HypnosGameSetup compiled against the Android 37 SDK
   (system calls stood in), and its decisions and the shipped allowlist (26 checks).
 - `sh android/product/gaming/tests/gamemode-test.sh`: gamemode.mk evaluated by GNU make for each switch (15 checks).
 
 ## Build switches (for the integration owner)
 
-All read from the environment by gamemode.mk only: `BANANA_EMULATORS` (core|all|none), `BANANA_AURORA_STORE`
-(true), `BANANA_VULKAN_1_3` (true). No `TARGET_*`/`WITH_*` switch is needed. No system property is set by
+All read from the environment by gamemode.mk only: `HYPNOS_EMULATORS` (core|all|none), `HYPNOS_AURORA_STORE`
+(true), `HYPNOS_VULKAN_1_3` (true). No `TARGET_*`/`WITH_*` switch is needed. No system property is set by
 gamemode.mk.
 
 ## Measuring (with a Thor)
 
-- profiles: `adb shell banana-hwc PROFILE ACTIVE` while playing; `PERF` shows the clocks; compare frame pacing
+- profiles: `adb shell hypnos-hwc PROFILE ACTIVE` while playing; `PERF` shows the clocks; compare frame pacing
   (`dumpsys gfxinfo <pkg> framestats` or the emulators' own counters) per profile, then fix the shipped values.
-- first boot: `adb logcat -s BananaGameSetup` (one line per APK) and `adb shell pm list packages -3` (the installed
+- first boot: `adb logcat -s HypnosGameSetup` (one line per APK) and `adb shell pm list packages -3` (the installed
   emulators); the status provider needs its signature permission, which the shell does not hold, so the log is the
   tool from a PC.
-- RAM: BananaGameSetup runs only as a job and exits; nothing gaming-related is a persistent process.
+- RAM: HypnosGameSetup runs only as a job and exits; nothing gaming-related is a persistent process.
 
 ## Needs a Thor (unverified)
 
 - The whole Android build: Android.bp files (selects, `enabled:` select, include_dirs) were not parsed by Soong here,
   and gamemode.mk was evaluated by GNU make with stand-ins, not by the build's Kati.
-- BananaGameSetup at runtime: session installs, grants, the job's timing, the status provider.
-- Vulkan 1.3 from the vendor driver (before `BANANA_VULKAN_1_3=true`).
+- HypnosGameSetup at runtime: session installs, grants, the job's timing, the status provider.
+- Vulkan 1.3 from the vendor driver (before `HYPNOS_VULKAN_1_3=true`).
 - The pad's MODE button as keycode 110 in RetroArch; RetroArch's hotkeys.
 - exFAT mounts with the tools in place (and agent 5's fsck change).
-- That `Mode.GAME` and banana-hwd's clock caps don't fight (Qualcomm's power HAL boosts vs PERF profiles).
+- That `Mode.GAME` and hypnos-hwd's clock caps don't fight (Qualcomm's power HAL boosts vs PERF profiles).
 - The shipped per-game values.

@@ -3,9 +3,9 @@
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 
-     BananaOS: device/ayn/odin2thor configs/display/display_layout_configuration.xml (lineage-24.0, ebbd45d) with a
+     HypnOS: device/ayn/odin2thor configs/display/display_layout_configuration.xml (lineage-24.0, ebbd45d) with a
      layout for the fourth device state, DOCKED (device_state_configuration.xml beside this file). Installed to
-     /system_ext/etc/banana/ and copied at boot to /data/system/displayconfig/, which DisplayManager's
+     /system_ext/etc/hypnos/ and copied at boot to /data/system/displayconfig/, which DisplayManager's
      DeviceStateToLayoutMap reads before /vendor/etc/displayconfig/. Keep layouts 0-2 identical to the device tree's
      file (check after every sync).
 

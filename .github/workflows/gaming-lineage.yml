@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 45
     env:
       GL_CACHE: ${{ github.workspace }}/../gl-cache
-      BANANA_SDK_DIR: ${{ github.workspace }}/../gl-cache/sdk
+      HYPNOS_SDK_DIR: ${{ github.workspace }}/../gl-cache/sdk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

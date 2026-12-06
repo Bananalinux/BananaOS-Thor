@@ -1,0 +1,570 @@
+package org.hypnos.launcher;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.View;
+
+import java.awt.Color;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * TopView and BottomView on a PC, through the Java2D stand-ins in tests/preview/shim (never packaged): the views'
+ * real onDraw, key handling and springs, with made-up games and apps and generated pictures (no real box art, names
+ * or logos).
+ *   render <dir> [<media>]
+ *                  preview PNGs at the panels' sizes (top 1920x1080, bottom 1240x1080), density 2 (320 dpi), in the
+ *                  host fallback palette (HypnOS violet) and one made-up "system palette" (a blue seed) read through
+ *                  Tokens.from as on a device. Fonts: the font.regular and font.medium properties (Roboto files).
+ *                  These are previews, not device screenshots: Android's text and antialiasing differ.
+ *                  With <media> (a folder <System>/<Title>.png of box art, <Title>.snap.png screenshots) the games
+ *                  come from it and the files are named -media; nothing from such a folder belongs in the repository.
+ *   alloc          the allocation check: onDraw run for hundreds of frames while the springs move, on a canvas that
+ *                  only counts calls; the bytes the thread allocates must be 0, and a settled view must stop asking
+ *                  for frames. Run it with -Xint (no JIT: no escape analysis hides an allocation).
+ *   control        the same with Java2D's text measuring on (it allocates): shows the check sees allocations.
+ *   contrast       the text and surface pairs the views draw, in both palettes: each must be 4.5:1 or more.
+ */
+public final class Preview {
+    static final int TOP_W = 1920, TOP_H = 1080, BOTTOM_W = 1240, BOTTOM_H = 1080;
+    static final float DENSITY = 2f;
+    static final long FRAME = 8_333_333L;	// 120 Hz
+
+    /** a dark scheme from a blue seed, in android.R.color.system_*_dark's order (the shim's ids): our own values */
+    static final int[] BLUE = {
+        0xFF9ECAFF, 0xFF003258, 0xFF00497D, 0xFFD1E4FF, 0xFFBBC7DB, 0xFF3B4858, 0xFFD7E3F7, 0xFFD6BEE4, 0xFF523F5F,
+        0xFFF2DAFF, 0xFF101418, 0xFF101418, 0xFF0B0E13, 0xFF191C20, 0xFF1D2024, 0xFF272A2F, 0xFF32353A, 0xFFE1E2E8,
+        0xFFC3C7CF, 0xFF8D9199, 0xFF43474E, 0xFFFFB4AB, 0xFF000000 };
+
+    static Tokens tokens(int[] palette) {
+        Context c = new Context();
+        c.palette = palette;	// (null: Tokens.from falls back, as on a device without the dynamic palette)
+        return Tokens.from(c);
+    }
+
+    // ---- made-up content ------------------------------------------------------------------------------------------
+    static final String[][] RECENT = {
+        { "Mango Kart Turbo", "Pocket Dual", "12 h played" }, { "Monkey Puzzle League", "Super 16", "3 h played" },
+        { "Peel Quest: The Golden Bunch", "Disc Station", "41 h played" }, { "Starfruit Racer", "Disc Station", "25 min played" },
+        { "Canopy Tactics", "Pocket Dual", "7 h played" }, { "Moonlit Mangrove", "Super 16", "Played once" } };
+    static final String[] SYSTEMS = { "Pocket Dual", "Super 16", "Disc Station" };
+    static final String[][] GAMES = {
+        { "Mango Kart Turbo", "Peel Quest Pocket", "Orchard Story: Friends of Mineral Grove", "Moon Monkey Mayhem", "Tiny Tropics",
+          "Pocket Grove", "Skyvine", "Canopy Tactics", "Coconut Courier", "Plantain Panic 2" },
+        { "Monkey Puzzle League", "Moonlit Mangrove", "Jungle Jam Session", "Super Sprout Brothers Deluxe", "Vine Runner",
+          "Melon Kingdom", "Rootbound" },
+        { "Peel Quest: The Golden Bunch", "Starfruit Racer", "Lagoon Drift", "Kiwi Knights", "Papaya Protocol", "Guava Garden",
+          "Thunder Thicket", "Palm Reader", "Dragonfruit Dynasty", "Fig & Fury", "Nectar Nights", "Lychee Lane" } };
+    /** games without a cover (they get the tonal plate) */
+    static final String[] NO_ART = { "Skyvine", "Coconut Courier", "Rootbound", "Kiwi Knights", "Moonlit Mangrove" };
+    static final String[] DOCK = { "Settings", "Files", "Camera", "Music", "Store", "Arcade Core" };
+    static final String[] APPS = { "Arcade Core", "Browser", "Calculator", "Calendar", "Camera", "Clock", "Contacts", "Disc Player",
+        "Dual Screen Player", "Files", "Gallery", "Game Streaming", "Mail", "Maps", "Music", "Notes", "Recorder", "Settings",
+        "Store", "Translate", "Videos", "Weather" };
+    static final String[] APPS_NO_ICON = { "Camera", "Notes", "Translate" };
+    static final String[] RUNNING = { "Mango Kart Turbo", "Peel Quest: The Golden Bunch", "Files", "Browser" };
+
+    static boolean in(String[] list, String s) { for (String x : list) if (x.equals(s)) return true; return false; }
+
+    /** a generated cover: a two-color diagonal, a far "hill" band, a few soft shapes; seeded by the title */
+    static Bitmap art(String title, int w, int h) {
+        Random r = new Random(title.hashCode() * 31L + 7);
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        float hue = r.nextFloat(), hue2 = hue + 0.06f + r.nextFloat() * 0.1f;
+        Color a = Color.getHSBColor(hue, 0.70f, 0.82f), b = Color.getHSBColor(hue2, 0.85f, 0.34f);
+        g.setPaint(new GradientPaint(0, 0, a, w, h, b));
+        g.fillRect(0, 0, w, h);
+        int scene = r.nextInt(3);
+        if (scene == 0) {
+            // a big "sun" and two bands of "hills"
+            g.setColor(new Color(1f, 1f, 1f, 0.22f));
+            float sr = Math.min(w, h) * (0.28f + r.nextFloat() * 0.14f), sx = w * (0.2f + r.nextFloat() * 0.6f), sy = h * (0.22f + r.nextFloat() * 0.2f);
+            g.fill(new Ellipse2D.Float(sx - sr, sy - sr, 2 * sr, 2 * sr));
+            g.setColor(new Color(1f, 1f, 1f, 0.16f));
+            g.fill(new Ellipse2D.Float(sx - sr * 0.62f, sy - sr * 0.62f, sr * 1.24f, sr * 1.24f));
+            for (int i = 0; i < 2; i++) {
+                Color hill = Color.getHSBColor(hue2 + 0.02f * i, 0.8f, 0.30f - 0.1f * i);
+                g.setColor(new Color(hill.getRed(), hill.getGreen(), hill.getBlue(), 190));
+                float hw = w * (0.9f + r.nextFloat() * 0.6f), hx = -w * 0.3f + r.nextFloat() * w * 0.5f, top = h * (0.55f + 0.14f * i + r.nextFloat() * 0.06f);
+                g.fill(new Ellipse2D.Float(hx, top, hw, h * 0.9f));
+                g.fill(new Ellipse2D.Float(hx + hw * 0.55f, top + h * 0.06f, hw, h * 0.9f));
+            }
+        } else if (scene == 1) {
+            // slanted "speed" bands and a disc
+            java.awt.geom.AffineTransform at = g.getTransform();
+            g.rotate(-0.5, w / 2.0, h / 2.0);
+            for (int i = 0; i < 6; i++) {
+                g.setColor(new Color(1f, 1f, 1f, 0.05f + r.nextFloat() * 0.13f));
+                float bh = h * (0.04f + r.nextFloat() * 0.1f);
+                g.fill(new RoundRectangle2D.Float(-w * 0.5f + r.nextFloat() * w * 0.6f, h * (0.05f + 0.16f * i), w * (0.9f + r.nextFloat()), bh, bh, bh));
+            }
+            g.setTransform(at);
+            Color disc = Color.getHSBColor(hue + 0.5f, 0.55f, 0.95f);
+            g.setColor(new Color(disc.getRed(), disc.getGreen(), disc.getBlue(), 215));
+            float dr = Math.min(w, h) * (0.16f + r.nextFloat() * 0.08f), dx = w * (0.3f + r.nextFloat() * 0.4f), dy = h * (0.3f + r.nextFloat() * 0.2f);
+            g.fill(new Ellipse2D.Float(dx - dr, dy - dr, 2 * dr, 2 * dr));
+        } else {
+            // a "skyline" of rounded blocks under a moon
+            g.setColor(new Color(1f, 1f, 1f, 0.3f));
+            float mr = Math.min(w, h) * 0.1f, mx = w * (0.2f + r.nextFloat() * 0.6f);
+            g.fill(new Ellipse2D.Float(mx - mr, h * 0.16f, 2 * mr, 2 * mr));
+            int n = 5 + r.nextInt(3);
+            for (int i = 0; i < n; i++) {
+                Color block = Color.getHSBColor(hue2 + 0.03f * (i % 3), 0.75f, 0.18f + 0.07f * (i % 3));
+                g.setColor(new Color(block.getRed(), block.getGreen(), block.getBlue(), 225));
+                float bw = w / (float) n * 1.15f, bh = h * (0.25f + r.nextFloat() * 0.4f);
+                g.fill(new RoundRectangle2D.Float(i * w / (float) n - bw * 0.05f, h - bh, bw, bh + 40, bw * 0.35f, bw * 0.35f));
+            }
+        }
+        g.setColor(new Color(1f, 1f, 1f, 0.5f));
+        for (int i = 0; i < 5; i++) {
+            float s = 2 + r.nextFloat() * 4;
+            g.fill(new Ellipse2D.Float(r.nextFloat() * w, r.nextFloat() * h * 0.45f, s, s));
+        }
+        g.dispose();
+        return new Bitmap(img);
+    }
+
+    /** a generated app icon: a gradient disc's square with a plain white shape; seeded by the label */
+    static Bitmap icon(String label, int s) {
+        Random r = new Random(label.hashCode() * 17L + 3);
+        BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        float hue = r.nextFloat();
+        g.setPaint(new GradientPaint(0, 0, Color.getHSBColor(hue, 0.55f, 0.92f), s, s, Color.getHSBColor(hue + 0.08f, 0.75f, 0.58f)));
+        g.fillRect(0, 0, s, s);
+        g.setColor(new Color(1f, 1f, 1f, 0.94f));
+        float u = s / 4f, c = s / 2f;
+        g.setStroke(new java.awt.BasicStroke(u * 0.32f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+        switch ((label.hashCode() & 0x7fffffff) % 8) {
+            case 0:	// a ring with a dot
+                g.draw(new Ellipse2D.Float(c - u * 0.75f, c - u * 0.75f, u * 1.5f, u * 1.5f));
+                g.fill(new Ellipse2D.Float(c - u * 0.25f, c - u * 0.25f, u * 0.5f, u * 0.5f)); break;
+            case 1:	// a folder
+                g.fill(new RoundRectangle2D.Float(c - u, c - u * 0.5f, u * 2f, u * 1.3f, u * 0.4f, u * 0.4f));
+                g.fill(new RoundRectangle2D.Float(c - u, c - u * 0.8f, u * 0.9f, u * 0.7f, u * 0.3f, u * 0.3f)); break;
+            case 2:	// a play triangle
+                java.awt.geom.Path2D.Float tri = new java.awt.geom.Path2D.Float();
+                tri.moveTo(c - u * 0.55f, c - u * 0.8f); tri.lineTo(c + u * 0.85f, c); tri.lineTo(c - u * 0.55f, c + u * 0.8f); tri.closePath();
+                g.fill(tri); g.draw(tri); break;
+            case 3:	// three bars
+                for (int i = -1; i <= 1; i++) g.draw(new java.awt.geom.Line2D.Float(c - u * 0.8f, c + i * u * 0.6f, c + u * 0.8f - Math.abs(i) * u * 0.4f, c + i * u * 0.6f));
+                break;
+            case 4:	// a pad: a pill with two dots cut out
+                g.fill(new RoundRectangle2D.Float(c - u * 1.1f, c - u * 0.6f, u * 2.2f, u * 1.2f, u * 1.2f, u * 1.2f));
+                g.setColor(new Color(0, 0, 0, 90));
+                g.fill(new Ellipse2D.Float(c - u * 0.75f, c - u * 0.2f, u * 0.4f, u * 0.4f));
+                g.fill(new Ellipse2D.Float(c + u * 0.35f, c - u * 0.2f, u * 0.4f, u * 0.4f)); break;
+            case 5:	// a card with a corner dot
+                g.draw(new RoundRectangle2D.Float(c - u * 0.8f, c - u * 0.8f, u * 1.6f, u * 1.6f, u * 0.6f, u * 0.6f));
+                g.fill(new Ellipse2D.Float(c + u * 0.1f, c - u * 0.5f, u * 0.4f, u * 0.4f)); break;
+            case 6:	// a plus
+                g.draw(new java.awt.geom.Line2D.Float(c - u * 0.8f, c, c + u * 0.8f, c));
+                g.draw(new java.awt.geom.Line2D.Float(c, c - u * 0.8f, c, c + u * 0.8f)); break;
+            default:	// a half disc
+                g.fill(new java.awt.geom.Arc2D.Float(c - u * 0.9f, c - u * 0.9f, u * 1.8f, u * 1.8f, 45, 180, java.awt.geom.Arc2D.CHORD));
+                g.draw(new Ellipse2D.Float(c - u * 0.9f, c - u * 0.9f, u * 1.8f, u * 1.8f));
+        }
+        g.dispose();
+        return new Bitmap(img);
+    }
+
+    /** as Art.average: a 4x4 grid of samples */
+    static int average(Bitmap b) {
+        long r = 0, g = 0, bl = 0;
+        int n = 0, w = b.getWidth(), h = b.getHeight();
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+            int c = b.getPixel((2 * x + 1) * w / 8, (2 * y + 1) * h / 8);
+            r += (c >> 16) & 0xff; g += (c >> 8) & 0xff; bl += c & 0xff; n++;
+        }
+        return 0xff000000 | (int) (r / n) << 16 | (int) (g / n) << 8 | (int) (bl / n);
+    }
+
+    static Tile game(String title, String system, String meta, int w, int h, boolean pictures) {
+        Tile t = new Tile(title, system, null);
+        t.meta = meta;
+        t.tone = (system.hashCode() & 0x7fffffff) % 3;	// (as HomeActivity.tile)
+        // (covers come in every proportion: some of the made-up ones are square, as many real boxes are)
+        if (pictures && !in(NO_ART, title) && title.length() % 4 != 1) t.payload = "snap";	// (most games have a screenshot)
+        if (pictures && !in(NO_ART, title)) { t.image = art(title, (title.length() % 5 == 0) ? h : w, h); t.average = average(t.image); }
+        return t;
+    }
+
+    static Tile app(String label, int size, boolean pictures) {
+        Tile t = new Tile(label, null, null);
+        if (pictures && !in(APPS_NO_ICON, label)) { t.image = icon(label, size); t.average = average(t.image); }
+        return t;
+    }
+
+    // ---- pictures from a folder instead (render <dir> <media>): <media>/<System>/<Title>.png is a game's box art,
+    // <Title>.snap.png beside it a screenshot (a running task's picture). Nothing of it is in the repository.
+    static File media;
+
+    static Bitmap load(File f, int w, int h) {
+        try {
+            BufferedImage src = javax.imageio.ImageIO.read(f);
+            // (as Art.cover: decoded to about the size it is drawn at, never smaller)
+            double s = Math.max(w / (double) src.getWidth(), h / (double) src.getHeight());
+            int ow = Math.max(1, (int) Math.ceil(src.getWidth() * s)), oh = Math.max(1, (int) Math.ceil(src.getHeight() * s));
+            BufferedImage img = new BufferedImage(ow, oh, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = img.createGraphics();
+            g.drawImage(src.getScaledInstance(ow, oh, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
+            g.dispose();
+            return new Bitmap(img);
+        } catch (Exception e) { throw new RuntimeException(f + ": " + e); }
+    }
+
+    static String[] sorted(File dir, boolean dirs) {
+        List<String> l = new ArrayList<>();
+        File[] fs = dir.listFiles();
+        if (fs != null) for (File f : fs) {
+            String n = f.getName();
+            if (dirs ? f.isDirectory() && !n.startsWith(".") && !n.startsWith("_") : n.endsWith(".png") && !n.endsWith(".snap.png")) l.add(dirs ? n : n.substring(0, n.length() - 4));
+        }
+        java.util.Collections.sort(l);
+        return l.toArray(new String[0]);
+    }
+
+    static Tile mediaGame(String system, String title, int i, int w, int h, boolean recent) {
+        Tile t = new Tile(title, system, null);
+        // (a game in the recent row has been played: only shelf games may say "Not played yet")
+        t.meta = recent ? (3 + 4 * i) + " h played" : i % 3 == 0 ? (2 + 3 * i) + " h played" : i % 3 == 1 ? "Not played yet" : (10 + 7 * i) + " min played";
+        t.tone = (system.hashCode() & 0x7fffffff) % 3;
+        t.image = load(new File(new File(media, system), title + ".png"), w, h);
+        t.average = average(t.image);
+        File snap = new File(new File(media, system), title + ".snap.png");
+        if (snap.isFile()) t.payload = snap;
+        return t;
+    }
+
+    /**
+     * What HomeActivity does once the focus has rested (Tokens.BACKDROP_DELAY_MS): the focused game's screenshot to
+     * the view, or none. Here it is a generated picture, or the game's .snap.png from the media folder.
+     */
+    static void backdrop(View view) {
+        if (!(view instanceof TopView)) return;
+        TopView v = (TopView) view;
+        Tile t = v.focusedTile();
+        Bitmap b = null;
+        if (t != null && t.payload instanceof File) b = load((File) t.payload, 320, 240);
+        else if (t != null && t.payload != null) b = art(t.title + " snap", 640, 360);
+        v.setBackdrop(b);
+    }
+
+    static List<TopView.Row> mediaRows() {
+        List<TopView.Row> rows = new ArrayList<>();
+        List<Tile> recent = new ArrayList<>();
+        String[] systems = sorted(media, true);
+        // the games played last: one from each system in turn (the launcher shows a game's box art here too)
+        for (int k = 0; recent.size() < 6 && k < 3; k++)
+            for (String s : systems) {
+                String[] games = sorted(new File(media, s), false);
+                int i = (k * 3 + 1) % Math.max(1, games.length);
+                if (games.length > k && recent.size() < 6) recent.add(mediaGame(s, games[i], i, 512, 256, true));
+            }
+        rows.add(new TopView.Row("Jump back in", true, recent));
+        for (String s : systems) {
+            List<Tile> l = new ArrayList<>();
+            String[] games = sorted(new File(media, s), false);
+            for (int i = 0; i < games.length; i++) l.add(mediaGame(s, games[i], i, 192, 256, (i - 1) % 3 == 0 && i < 9));
+            if (!l.isEmpty()) rows.add(new TopView.Row(s, false, l));
+        }
+        return rows;
+    }
+
+    static TopView top(Tokens tk, boolean pictures, boolean games) {
+        TopView v = new TopView(new Context(), tk, DENSITY);
+        List<TopView.Row> rows = new ArrayList<>();
+        if (games && media != null) rows = mediaRows();
+        else if (games) {
+            List<Tile> recent = new ArrayList<>();
+            for (String[] g : RECENT) recent.add(game(g[0], g[1], g[2], 512, 256, pictures));
+            rows.add(new TopView.Row("Jump back in", true, recent));
+            for (int s = 0; s < SYSTEMS.length; s++) {
+                List<Tile> l = new ArrayList<>();
+                for (int i = 0; i < GAMES[s].length; i++)
+                    l.add(game(GAMES[s][i], SYSTEMS[s], i % 3 == 0 ? (2 + i) + " h played" : i % 3 == 1 ? "Not played yet" : (10 + 7 * i) + " min played", 192, 256, pictures));
+                rows.add(new TopView.Row(SYSTEMS[s], false, l));
+            }
+        }
+        List<Tile> dock = new ArrayList<>();
+        for (String a : DOCK) dock.add(app(a, 88, pictures));
+        v.setData(rows, dock);
+        v.setStatus("9:41", "Sunday, December 6", 82, false, 3);
+        v.hostLayout(TOP_W, TOP_H);
+        return v;
+    }
+
+    static BottomView bottom(Tokens tk, boolean pictures, boolean running) {
+        BottomView v = new BottomView(new Context(), tk, DENSITY);
+        List<Tile> apps = new ArrayList<>();
+        for (String a : APPS) apps.add(app(a, 128, pictures));
+        v.setApps(apps);
+        List<Tile> run = new ArrayList<>();
+        if (running && media != null) {
+            // running tasks: three games with their screenshots (on the device: the task's last picture), and an app
+            for (String s : sorted(media, true)) {
+                for (String g : sorted(new File(media, s), false)) {
+                    File snap = new File(new File(media, s), g + ".snap.png");
+                    if (!snap.isFile() || run.size() >= 3) continue;
+                    Tile t = new Tile(g, null, null);
+                    t.image = load(snap, 496, 288);
+                    run.add(t);
+                    break;
+                }
+            }
+            run.add(new Tile("Files", null, null));
+        } else if (running) for (int i = 0; i < RUNNING.length; i++) {
+            Tile t = new Tile(RUNNING[i], null, null);
+            if (pictures && i != 2) t.image = art(RUNNING[i], 592, 320);
+            run.add(t);
+        }
+        v.setRunning(run);
+        v.setStatus("9:41", 82, false, 3);
+        v.hostLayout(BOTTOM_W, BOTTOM_H);
+        return v;
+    }
+
+    // ---- driving a view -------------------------------------------------------------------------------------------
+    static void key(View v, int code) { v.onKeyDown(code, null); }
+
+    /** frames at 120 Hz on a canvas that draws nothing, until the view stops asking for more (at most 3 s) */
+    static void settle(View v) {
+        still(v);
+        backdrop(v);
+        still(v);
+    }
+
+    static void still(View v) {
+        Canvas none = new Canvas(null, 0, 0);
+        for (int i = 0; i < 360; i++) {
+            int before = v.animationFrames;
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            if (v.animationFrames == before) return;
+        }
+        throw new IllegalStateException("the view never settles");
+    }
+
+    /** frames for ms milliseconds (a moment in the middle of the motion) */
+    static void run(View v, int ms) {
+        Canvas none = new Canvas(null, 0, 0);
+        for (long t = 0; t < ms * 1_000_000L; t += FRAME) { SystemClock.now += FRAME; v.hostDraw(none); }
+    }
+
+    static void save(View v, int w, int h, String dir, String name) throws Exception {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        SystemClock.now += FRAME;
+        v.hostDraw(new Canvas(g, w, h));
+        g.dispose();
+        File f = new File(dir, "launcher-design-" + name + (media != null ? "-media" : "") + ".png");
+        javax.imageio.ImageIO.write(img, "png", f);
+        System.out.println(f);
+    }
+
+    public static void main(String[] a) throws Exception {
+        SystemClock.now = 1_000_000_000L;
+        String mode = a.length > 0 ? a[0] : "alloc";
+        if (mode.equals("render")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); render(a[1]); }
+        else if (mode.equals("contrast")) contrast();
+        else if (mode.equals("compose")) compose(a[1], a[2], a[3]);
+        else alloc(mode.equals("control"));
+    }
+
+    static void render(String dir) throws Exception {
+        new File(dir).mkdirs();
+        Tokens violet = tokens(null), blue = tokens(BLUE);
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN;
+
+        // the top screen as it comes up: the last game played is focused and fills the hero
+        TopView v = top(violet, true, true);
+        settle(v);
+        save(v, TOP_W, TOP_H, dir, "top");
+        // focus on a shelf card (two rows down, a long title: the hero has it whole, the card on two lines)
+        key(v, D); settle(v); key(v, R); settle(v); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-focus");
+        // 70 ms into the next move: the ring between cards, the card growing, the hero's text and tint changing
+        key(v, R);
+        run(v, 70);
+        save(v, TOP_W, TOP_H, dir, "top-motion");
+        settle(v);
+        // a card without a cover: the tonal plate, focused
+        key(v, R); settle(v); key(v, R); settle(v); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-plate");
+        // the dock
+        key(v, KeyEvent.KEYCODE_BUTTON_R1); settle(v); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-dock");
+
+        // the same in a blue "system palette" (Tokens.from reading android.R.color.system_*_dark)
+        v = top(blue, true, true);
+        settle(v);
+        key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-blue");
+        // no covers at all, and no games at all
+        v = top(violet, false, true);
+        settle(v); key(v, D); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-no-art");
+        v = top(violet, true, false);
+        settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-empty");
+
+        BottomView b = bottom(violet, true, true);
+        settle(b); key(b, R); settle(b); key(b, D); settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps");
+        key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running");
+        b = bottom(blue, true, true);
+        settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b); key(b, R); settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-blue");
+        b = bottom(violet, true, false);
+        settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-empty");
+    }
+
+    /** two PNGs side by side (before, after), each under its caption */
+    static void compose(String before, String after, String out) throws Exception {
+        BufferedImage x = javax.imageio.ImageIO.read(new File(before)), y = javax.imageio.ImageIO.read(new File(after));
+        int gap = 24, cap = 56, w = x.getWidth() + y.getWidth() + 3 * gap, h = Math.max(x.getHeight(), y.getHeight()) + cap + gap;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setColor(new Color(0x2A2A2A));
+        g.fillRect(0, 0, w, h);
+        g.setColor(Color.WHITE);
+        g.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 28));
+        g.drawString("Before", gap, 40);
+        g.drawString("After", 2 * gap + x.getWidth(), 40);
+        g.drawImage(x, gap, cap, null);
+        g.drawImage(y, 2 * gap + x.getWidth(), cap, null);
+        g.dispose();
+        javax.imageio.ImageIO.write(img, "png", new File(out));
+        System.out.println(out);
+    }
+
+    // ---- the checks -----------------------------------------------------------------------------------------------
+    static boolean bad;
+
+    static void pair(String what, int fg, int bg) {
+        float c = Draw.contrast(fg | 0xFF000000, bg | 0xFF000000);
+        System.out.printf("  %-58s %5.2f:1%s%n", what, c, c < 4.5f ? "  FAIL" : "");
+        if (c < 4.5f) bad = true;
+    }
+
+    /** the text and surface pairs the views draw. A translucent layer is flattened onto what is under it first. */
+    static void contrast() {
+        String[] names = { "fallback (violet)", "blue" };
+        Tokens[] sets = { tokens(null), tokens(BLUE) };
+        for (int i = 0; i < sets.length; i++) {
+            Tokens t = sets[i];
+            System.out.println(names[i]);
+            pair("onSurface / surface", t.onSurface, t.surface);
+            pair("onSurfaceVariant / surface", t.onSurfaceVariant, t.surface);
+            pair("onSurfaceVariant / surfaceContainerLowest", t.onSurfaceVariant, t.surfaceContainerLowest);
+            pair("onSurface / surfaceContainerHigh", t.onSurface, t.surfaceContainerHigh);
+            pair("onSurfaceVariant / surfaceContainerHigh", t.onSurfaceVariant, t.surfaceContainerHigh);
+            pair("onSurfaceVariant / surfaceContainerHighest", t.onSurfaceVariant, t.surfaceContainerHighest);
+            pair("onPrimary / primary (the action pill, the badge)", t.onPrimary, t.primary);
+            pair("onSecondaryContainer / secondaryContainer", t.onSecondaryContainer, t.secondaryContainer);
+            pair("onPrimaryContainer / primaryContainer (plate)", t.onPrimaryContainer, t.primaryContainer);
+            pair("onTertiaryContainer / tertiaryContainer (plate)", t.onTertiaryContainer, t.tertiaryContainer);
+            // the hero over its tint, for the brightest and the most saturated pictures; the chip is 12% onSurface on it
+            int[] pictures = { 0xFFFFFFFF, 0xFFFFE000, 0xFF00FF60, 0xFFFF2020, 0xFF3060FF, 0xFF808080 };
+            float worst = 99, worstChip = 99, worstVariant = 99;
+            for (int p : pictures) {
+                int tint = Draw.tint(t.surface, p);
+                worst = Math.min(worst, Draw.contrast(t.onSurface, tint));
+                worstVariant = Math.min(worstVariant, Draw.contrast(t.onSurfaceVariant, tint));
+                worstChip = Math.min(worstChip, Draw.contrast(t.onSurface, Draw.mix(tint, t.onSurface, 0.12f)));
+            }
+            System.out.printf("  %-58s %5.2f:1%s%n", "onSurface / hero tint (worst of 6 pictures)", worst, worst < 4.5f ? "  FAIL" : "");
+            System.out.printf("  %-58s %5.2f:1%s%n", "onSurfaceVariant / hero tint (the date)", worstVariant, worstVariant < 4.5f ? "  FAIL" : "");
+            System.out.printf("  %-58s %5.2f:1%s%n", "onSurface / chip on hero tint", worstChip, worstChip < 4.5f ? "  FAIL" : "");
+            if (worst < 4.5f || worstChip < 4.5f || worstVariant < 4.5f) bad = true;
+            // the hero's picture backdrop, were the screenshot all white: the name over it at its most opaque, and the place counter there, lower, where the downward fade has put half the surface back
+            int name = Draw.mix(t.surface, 0xFFFFFFFF, Tokens.BACKDROP_ALPHA);
+            int place = Draw.mix(t.surface, 0xFFFFFFFF, Tokens.BACKDROP_ALPHA * 0.55f);
+            pair("onSurface / white screenshot backdrop, right edge", t.onSurface, name);
+            pair("onSurfaceVariant / white backdrop at the counter", t.onSurfaceVariant, place);
+            // white on the art scrim's foot, over a white picture (the worst case); the subtitle is 85% white
+            int foot = Draw.mix(0xFFFFFFFF, 0xFF000000, Tokens.ART_SCRIM);
+            pair("white / scrim foot over a white picture", 0xFFFFFFFF, foot);
+        }
+        if (bad) { System.out.println("FAIL: contrast under 4.5:1"); System.exit(1); }
+    }
+
+    /**
+     * onDraw allocates nothing while the springs move, and a settled view asks for no frame. The keys are run once
+     * first: a tile's title is cut the first time it is drawn (kept in the tile), which is not a per-frame cost.
+     */
+    static void alloc(boolean control) {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1;
+        Tokens t = tokens(null);
+        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, D, R, R, D, L, R1, R, L1, L, L, D, D, D, U, U, U }, control);
+        ok &= measure("BottomView", bottom(t, true, true), new int[] { D, R, D, D, D, D, U, U, U, U, R1, R, R, D, U, L, L, L1 }, control);
+        if (!control && !ok) { System.out.println("FAIL: allocation check"); System.exit(1); }
+    }
+
+    static boolean measure(String name, View v, int[] codes, boolean control) {
+        Canvas counting = new Canvas(null, 0, 0);
+        com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long id = Thread.currentThread().getId();
+        Paint.realMetrics = false;
+        // warm up: every key once (class loading, the tiles' titles cut and kept)
+        for (int pass = 0; pass < 2; pass++)
+            for (int code : codes) { key(v, code); backdrop(v); for (int f = 0; f < 40; f++) { SystemClock.now += FRAME; v.hostDraw(counting); } }
+        settle(v);
+        Paint.realMetrics = !control ? false : true;
+        long b0 = mx.getThreadAllocatedBytes(id), b1 = mx.getThreadAllocatedBytes(id), probe = b1 - b0;
+        int frames = 0, animated = 0;
+        long total = 0, worst = 0;
+        counting.calls = 0;
+        for (int code : codes) {
+            key(v, code);	// (a key: outside the measured frames, as on the device)
+            backdrop(v);	// (and a decoded screenshot arriving: the crossfade is in the measured frames)
+            for (int f = 0; f < 40; f++) {	// 40 frames at 120 Hz, the springs moving through most of them
+                SystemClock.now += FRAME;
+                int before = v.animationFrames;
+                long s = mx.getThreadAllocatedBytes(id);
+                v.hostDraw(counting);
+                long e = mx.getThreadAllocatedBytes(id);
+                long d = Math.max(0, e - s - probe);
+                total += d;
+                worst = Math.max(worst, d);
+                frames++;
+                if (v.animationFrames > before) animated++;
+            }
+        }
+        Paint.realMetrics = false;
+        settle(v);
+        int before = v.animationFrames;
+        SystemClock.now += 2_000_000_000L;
+        v.hostDraw(counting);
+        boolean stops = v.animationFrames == before;
+        System.out.println(name + ".onDraw: " + frames + " frames (" + animated + " mid-animation), " + counting.calls + " draw calls, "
+            + total + " bytes allocated (worst frame " + worst + "), stops asking for frames once settled: " + stops);
+        if (control) {
+            if (total == 0) { System.out.println("FAIL: the control saw no allocation: the check is blind"); System.exit(1); }
+            System.out.println("(control: allocations are seen when there are some)");
+            return true;
+        }
+        return total == 0 && animated > 0 && stops;
+    }
+}

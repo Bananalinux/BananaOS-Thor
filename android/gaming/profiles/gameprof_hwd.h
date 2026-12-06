@@ -1,5 +1,5 @@
 /*
- * The glue between the per-game profiles (gameprof.h) and banana-hwd (android/system/hwd). banana-hwd's owner wires
+ * The glue between the per-game profiles (gameprof.h) and hypnos-hwd (android/system/hwd). hypnos-hwd's owner wires
  * it in with five calls; docs/gaming-lineage/gaming.md ("Integration") has the exact patch:
  *
  *   gameprof_hwd_init(&H, broadcast)              in main(), after hwd_apply_all()
@@ -11,16 +11,16 @@
  *   gameprof_hwd_restore_now()                    before the daemon exits (optional: the next start re-reads the
  *                                                 kept baseline anyway)
  */
-#ifndef BANANA_GAMEPROF_HWD_H
-#define BANANA_GAMEPROF_HWD_H
+#ifndef HYPNOS_GAMEPROF_HWD_H
+#define HYPNOS_GAMEPROF_HWD_H
 
 #include "gameprof.h"
 
 struct hwd;
 
-/* where the lists are (BANANA_GAMEPROF_SYS / BANANA_GAMEPROF_USER override them, for the tests) */
-#define GAMEPROF_SYS_FILE "/system_ext/etc/banana/game-profiles.conf"
-#define GAMEPROF_USER_FILE "/data/misc/banana/game-profiles.conf"
+/* where the lists are (HYPNOS_GAMEPROF_SYS / HYPNOS_GAMEPROF_USER override them, for the tests) */
+#define GAMEPROF_SYS_FILE "/system_ext/etc/hypnos/game-profiles.conf"
+#define GAMEPROF_USER_FILE "/data/misc/hypnos/game-profiles.conf"
 
 void gameprof_hwd_init(struct hwd *h, void (*broadcast)(const char *line));
 int gameprof_hwd_command(int argc, char **argv, char *out, size_t n, long long now_ms);

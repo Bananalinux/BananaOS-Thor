@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- CocoonSetup: no UI, one boot receiver (src/org/bananaos/cocoonsetup/Grants.java says what it does and why).
+<!-- CocoonSetup: no UI, one boot receiver (src/org/hypnos/cocoonsetup/Grants.java says what it does and why).
      Signed with the platform key for MANAGE_APP_OPS_MODES (protectionLevel signature|installer|verifier|role in
      lineage-24.0 frameworks/base core/res/AndroidManifest.xml); not privileged. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          package="org.bananaos.cocoonsetup">
+          package="org.hypnos.cocoonsetup">
 
     <uses-permission android:name="android.permission.MANAGE_APP_OPS_MODES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

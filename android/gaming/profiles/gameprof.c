@@ -14,7 +14,7 @@
 #include <strings.h>
 #include <unistd.h>
 
-/* the clock profiles the Thor menu offers (agreed with the menu and the perf backend); banana-hwd itself also
+/* the clock profiles the Thor menu offers (agreed with the menu and the perf backend); hypnos-hwd itself also
  * knows ui and steady, which a per-game profile does not use */
 static const char *const PERFS[] = {"balanced", "performance", "superdrastic", "powersave", NULL};
 /* the fan profiles that are a profile, not a fixed speed (manual and off stay the owner's own choice) */
@@ -220,7 +220,7 @@ static char *trim(char *s)
 /*
  * The format (game-profiles.conf):
  *   # a comment
- *   [@settings]            banana-hwd's own: poll_ms, restore_delay_ms
+ *   [@settings]            hypnos-hwd's own: poll_ms, restore_delay_ms
  *   [<package>]            one section per package
  *   perf = performance     key = value, as PROFILE SET takes them
  * A bad line is skipped (and counted in the return value), never fatal: a hand-edited file can't stop the daemon.
@@ -342,7 +342,7 @@ int gp_save(const struct gameprof *g)
     FILE *f = fopen(tmp, "we");
     if (!f)
         return -1;
-    fprintf(f, "# Per-game profiles, written by banana-hwd (PROFILE SET/CLEAR). Format: "
+    fprintf(f, "# Per-game profiles, written by hypnos-hwd (PROFILE SET/CLEAR). Format: "
                "docs/gaming-lineage/gaming.md\n");
     fprintf(f, "[@settings]\npoll_ms = %d\nrestore_delay_ms = %d\n", g->poll_ms, g->restore_delay_ms);
     for (int i = 0; i < g->n; i++) {

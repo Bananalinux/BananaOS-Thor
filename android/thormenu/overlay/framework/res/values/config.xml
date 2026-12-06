@@ -3,5 +3,5 @@
      (agent 9's per-game profiles). AOSP's default (frameworks/base lineage-24.0 core/res/res/values/config.xml:
      com.android.camera2) is kept: this replaces the whole string. -->
 <resources>
-    <string name="config_defaultDndAccessPackages" translatable="false">com.android.camera2:org.bananaos.thormenu</string>
+    <string name="config_defaultDndAccessPackages" translatable="false">com.android.camera2:org.hypnos.thormenu</string>
 </resources>

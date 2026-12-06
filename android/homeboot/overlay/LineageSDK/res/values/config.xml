@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BananaOS home/boot: the Home key (target: lineageos.platform). Names and values from lineage-sdk
+<!-- HypnOS home/boot: the Home key (target: lineageos.platform). Names and values from lineage-sdk
      lineage/res/res/values/config.xml at lineage-24.0; the values are the ordinals of
      sdk/src/java/org/lineageos/internal/util/DeviceKeysConstants.java Action (0 NOTHING, 1 MENU, 2 APP_SWITCH,
      3 SEARCH, 4 VOICE_SEARCH, 5 IN_APP_SEARCH, 6 LAUNCH_CAMERA, 7 SLEEP, 8 LAST_APP, 9 SPLIT_SCREEN, 10 KILL_APP, ...).

@@ -1,12 +1,12 @@
 /*
- * banana-hwd: the AYN Thor's own hardware (fan, stick lights, clocks, panels' backlights, statistics) behind one
- * line-based socket. The hardware layer; the socket and the Home button are in banana-hwd.c.
+ * hypnos-hwd: the AYN Thor's own hardware (fan, stick lights, clocks, panels' backlights, statistics) behind one
+ * line-based socket. The hardware layer; the socket and the Home button are in hypnos-hwd.c.
  *
- * Every path is under a root (BANANA_SYS for /sys, BANANA_PROC for /proc, BANANA_DEV for /dev), so the same code
- * runs on the handheld and against a made-up tree on a PC (tests/hwd-test.sh), as BananaOS's shell tools do.
+ * Every path is under a root (HYPNOS_SYS for /sys, HYPNOS_PROC for /proc, HYPNOS_DEV for /dev), so the same code
+ * runs on the handheld and against a made-up tree on a PC (tests/hwd-test.sh), as HypnOS's shell tools do.
  */
-#ifndef BANANA_HWD_HW_H
-#define BANANA_HWD_HW_H
+#ifndef HYPNOS_HWD_HW_H
+#define HYPNOS_HWD_HW_H
 
 #include <stddef.h>
 

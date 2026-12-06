@@ -3,17 +3,17 @@
 ## Made
 
 - `android/product/gaming/perf.mk`: the fragment (not yet included; add
-  `$(call inherit-product, vendor/banana/android/product/gaming/perf.mk)` to `banana.mk`).
-- `android/perf/Android.bp`, `android/perf/init/init.banana.perf.rc`, and
-  `android/perf/overlay/BananaPerfFrameworks/`.
+  `$(call inherit-product, vendor/hypnos/android/product/gaming/perf.mk)` to `hypnos.mk`).
+- `android/perf/Android.bp`, `android/perf/init/init.hypnos.perf.rc`, and
+  `android/perf/overlay/HypnosPerfFrameworks/`.
 - `docs/gaming-lineage/perf.md`: each change, its expected effect, how it is measured and its risk; what was left
-  alone and why; the SM8550 spec for banana-hwd's profiles; the deep-sleep design.
+  alone and why; the SM8550 spec for hypnos-hwd's profiles; the deep-sleep design.
 
 On by default: zram lz4; lmkd `thrashing_limit=50` and `swap_free_low_percentage=15`; at most 32 cached processes;
 SystemUI and ThorMenu code pinned; Cocoon and ThorMenu compiled with `speed`; no SystemUI or launch blur; phantom
 process killer off.
-Off, behind switches: MGLRU, USAP pool. Revert switches: `BANANA_PERF_LMKD_STOCK`, `BANANA_PERF_KEEP_BLUR`,
-`BANANA_PERF_ZRAM_COMP=none`.
+Off, behind switches: MGLRU, USAP pool. Revert switches: `HYPNOS_PERF_LMKD_STOCK`, `HYPNOS_PERF_KEEP_BLUR`,
+`HYPNOS_PERF_ZRAM_COMP=none`.
 
 ## Key findings
 
@@ -24,7 +24,7 @@ Off, behind switches: MGLRU, USAP pool. Revert switches: `BANANA_PERF_LMKD_STOCK
   compaction all exist already. Nothing was duplicated.
 - LineageOS already compiles SystemUI with `speed`. A second definition of `dalvik.vm.systemuicompilerfilter`
   would break the build.
-- In banana-hwd (`android/system/hwd/hw.c`, agent 5): `balanced` switches the CPU governor from WALT to schedutil,
+- In hypnos-hwd (`android/system/hwd/hw.c`, agent 5): `balanced` switches the CPU governor from WALT to schedutil,
   and every profile resets the vendor's frequency floors. `perf.md` describes the fix.
 
 ## Verified, and how

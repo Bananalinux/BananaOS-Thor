@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from benchlib import parse as P  # noqa: E402
-from benchlib.adb import Adb  # noqa: E402
+from benchlib.adb import Adb, AdbError  # noqa: E402
 from benchlib.config import Profile, load_targets  # noqa: E402
 from benchlib import htmlreport, measure, parity, report  # noqa: E402
 
@@ -267,7 +267,11 @@ def main(argv=None):
     p.add_argument("checklist", nargs="?", default=os.path.join(HERE, "parity.tsv"))
     p.set_defaults(fn=cmd_check_parity)
     args = ap.parse_args(argv)
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except AdbError as e:  # the device went away, or adb timed out: say so without a traceback
+        print("bench: adb: %s" % e, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

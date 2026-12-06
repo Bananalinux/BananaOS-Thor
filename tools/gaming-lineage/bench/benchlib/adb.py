@@ -11,6 +11,9 @@ class AdbError(RuntimeError):
     pass
 
 
+_BOOT_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
 class Adb:
     def __init__(self, serial=None, adb=None, log=None):
         self.serial = serial or os.environ.get("ANDROID_SERIAL") or None
@@ -58,25 +61,49 @@ class Adb:
     def getprop(self, name):
         return self.shell("getprop " + shlex.quote(name)).strip()
 
-    def wait_boot(self, timeout=300):
-        self.run(["wait-for-device"], timeout=timeout)
+    def boot_id(self):
+        """This boot's id (/proc/sys/kernel/random/boot_id, new on every boot), or "" when it can't be read (no
+        device, an error message instead of the id)."""
+        try:
+            out = self.shell("cat /proc/sys/kernel/random/boot_id", timeout=30).strip()
+        except AdbError:
+            return ""
+        return out if _BOOT_ID.match(out) else ""
+
+    def wait_boot(self, timeout=300, not_boot_id=None):
+        """Wait until the device is up with sys.boot_completed=1 and, given not_boot_id, on a boot other than
+        that one. adb errors and timeouts while it is down are waited out, not raised, until `timeout`."""
         end = time.time() + timeout
         while time.time() < end:
-            if self.getprop("sys.boot_completed") == "1":
-                return True
+            try:
+                self.run(["wait-for-device"], timeout=max(1, int(end - time.time())))
+                if not_boot_id and self.boot_id() in ("", not_boot_id):
+                    pass  # still the old boot (adb reboot returns before the device goes down), or not up yet
+                elif self.getprop("sys.boot_completed") == "1":
+                    return True
+            except AdbError:
+                pass
             time.sleep(2)
         raise AdbError("boot did not complete in %ss" % timeout)
 
     def reboot(self, timeout=300):
+        """Reboot and wait for the NEW boot to complete. Without the boot id check, the old boot can still answer
+        sys.boot_completed=1 for a few seconds after `adb reboot` returns, and a measurement would start on a
+        device that is about to go down."""
+        before = self.boot_id()
         self.run(["reboot"], timeout=60)
         time.sleep(5)
-        return self.wait_boot(timeout)
+        return self.wait_boot(timeout, not_boot_id=before or None)
 
     def pull(self, remote, local):
         return self.run(["pull", remote, local], timeout=300)
 
     def devices(self):
-        out = subprocess.run([self.adb, "devices"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        try:
+            out = subprocess.run([self.adb, "devices"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 timeout=60).stdout
+        except subprocess.TimeoutExpired:
+            raise AdbError("timed out after 60s: %s devices (is the adb server stuck? adb kill-server)" % self.adb)
         return [l.split()[0] for l in out.decode().splitlines()[1:] if re.search(r"\tdevice$", l)]
 
 

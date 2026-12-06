@@ -52,7 +52,50 @@ def policy_dirs(variant):
                 continue  # SEPolicy.mk adds the test dirs on userdebug/eng only
             base = repo_root() if tree == "repo" else upstream(tree)
             dirs.append((part, tree, os.path.normpath(os.path.join(base, path))))
+    known = {d for _, _, d in dirs}
+    for part, d in wired_repo_dirs():
+        if d not in known:
+            dirs.append((part, "repo", d))
+            known.add(d)
     return dirs
+
+
+SEPOLICY_VARS = re.compile(r"^(SYSTEM_EXT|PRODUCT)_(PUBLIC|PRIVATE)_SEPOLICY_DIRS$|^BOARD_(VENDOR|ODM)_SEPOLICY_DIRS$")
+
+
+def wired_repo_dirs():
+    """Policy directories of this repository that its makefiles add (e.g. PRODUCT_PRIVATE_SEPOLICY_DIRS in a
+    gaming/*.mk fragment), with simple variables of the same file substituted. sepolicy-dirs.txt carries the ones
+    BoardConfigBanana.mk adds through its own variable."""
+    import mk
+    out = []
+    for f in files_named(lambda p: p.endswith(".mk")):
+        assigns, _ = mk.parse(f)
+        env = {a.var: a.value for a in assigns if a.op in (":=", "=", "?=")}
+        for a in assigns:
+            m = SEPOLICY_VARS.match(a.var)
+            if not m:
+                continue
+            part = "public" if m.group(2) == "PUBLIC" else "private" if m.group(2) == "PRIVATE" else "vendor"
+            for w in a.words():
+                for _ in range(3):
+                    w = re.sub(r"\$\(([A-Za-z0-9_]+)\)", lambda x: env.get(x.group(1), x.group(0)), w)
+                if w.startswith("vendor/banana/"):
+                    out.append((part, os.path.normpath(os.path.join(repo_root(), w[len("vendor/banana/"):]))))
+    return out
+
+
+def unwired_dirs(dirs):
+    """A policy directory under android/ that no makefile adds is silently left out of the build."""
+    wired = {d for _, tree, d in dirs if tree == "repo"}
+    found = set()
+    for f in files_named(lambda p: "/sepolicy/" in p and not p.endswith(".md")):
+        d = os.path.dirname(f)
+        if os.path.basename(d) in ("public", "private", "vendor") or "/sepolicy/" in d + "/":
+            found.add(d)
+    for d in sorted(found - wired):
+        error(CHECK, rel(d), 0, "policy directory no makefile adds (BoardConfigBanana.mk, or a *_SEPOLICY_DIRS line "
+              "in a product fragment): the build ignores it")
 
 
 def se_flags():
@@ -190,7 +233,9 @@ def check_contexts(types):
             if not line:
                 continue
             parts = line.split()
-            ctx = parts[-1]
+            # file_contexts: <path> [<file type>] <context>; the others: <name> <context> [...]
+            # genfs_contexts: genfscon <fs> <path> <context>
+            ctx = parts[-1] if kind in ("file_contexts", "genfs_contexts") else (parts[1] if len(parts) > 1 else "")
             m = CTX.match(ctx)
             if not m:
                 error(CHECK, rel(f), n, "malformed context %r" % ctx)
@@ -209,12 +254,14 @@ def check_contexts(types):
                     error(CHECK, rel(f), n, "path regex does not compile: %s" % e)
                 labels[path] = (m.group(1), rel(f), n)
             elif kind == "property_contexts":
-                if len(parts) not in (2, 4):
+                # <name> <context> [exact|prefix <string|bool|int|uint|double|enum v1 v2 ...>]
+                if len(parts) == 3 or len(parts) > 4 and parts[3] != "enum":
                     error(CHECK, rel(f), n, "property_contexts lines are '<name> <context> [exact|prefix <type>]'")
-                elif len(parts) == 4 and (parts[2] not in ("exact", "prefix") or
+                elif len(parts) >= 4 and (parts[2] not in ("exact", "prefix") or
                                           parts[3] not in ("string", "bool", "int", "uint", "double", "enum")):
-                    if not (parts[3] == "enum"):
-                        error(CHECK, rel(f), n, "property type must be exact|prefix + string|bool|int|uint|double|enum")
+                    error(CHECK, rel(f), n, "property type must be exact|prefix + string|bool|int|uint|double|enum")
+                elif len(parts) >= 4 and parts[3] == "enum" and len(parts) == 4:
+                    error(CHECK, rel(f), n, "enum with no values")
     return labels
 
 
@@ -247,6 +294,33 @@ def check_services(labels, transitions):
                       "init_daemon_domain() for it (no type_transition init %s:process)" % (name, path, t, f, ln, t))
 
 
+OWN_PROP = re.compile(r"\b((?:ro|persist|sys|vendor|debug)\.(?:banana|thor|bananaos)\.[A-Za-z0-9_.\-]*[A-Za-z0-9_])")
+
+
+def check_own_properties():
+    """Every BananaOS property the repository sets or reads (makefiles, .prop, .rc, Java, C) has a
+    property_contexts entry here; otherwise it is default_prop and the apps that read it get nothing."""
+    entries = []
+    for f in files_named(lambda p: os.path.basename(p) == "property_contexts"):
+        for raw in open(f, errors="replace"):
+            parts = raw.split("#", 1)[0].split()
+            if len(parts) >= 2:
+                kind = parts[2] if len(parts) >= 3 else "prefix"
+                entries.append((parts[0], kind))
+    seen = {}
+    for f in files_named(lambda p: p.endswith((".mk", ".prop", ".rc", ".java", ".kt", ".c", ".cpp", ".h"))):
+        if "/validate/tests/" in f:
+            continue
+        for n, line in enumerate(open(f, errors="replace"), 1):
+            for name in OWN_PROP.findall(line):
+                seen.setdefault(name, (rel(f), n))
+    for name, (f, n) in sorted(seen.items()):
+        ok = any((kind == "exact" and name == e) or (kind != "exact" and name.startswith(e)) for e, kind in entries)
+        if not ok:
+            error(CHECK, f, n, "property %s has no property_contexts entry in this repository: it would be "
+                  "default_prop, which apps cannot read (android/system/sepolicy/private/property_contexts)" % name)
+
+
 def main():
     for tool in ("m4", "checkpolicy"):
         if not shutil.which(tool):
@@ -258,6 +332,8 @@ def main():
     outdir = os.path.join(os.environ["GL_OUT"], "sepolicy")
     os.makedirs(outdir, exist_ok=True)
     types = None
+    unwired_dirs(policy_dirs("userdebug"))
+    check_own_properties()
     for variant in ("userdebug", "user"):
         conf = build_conf(variant, outdir)
         if conf and checkpolicy(conf, variant, outdir) and variant == "userdebug":

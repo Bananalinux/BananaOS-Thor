@@ -31,6 +31,11 @@ allow banana_hwd banana_hwd_data_file:file create_file_perms;
 allow banana_hwd input_device:dir r_dir_perms;
 allow banana_hwd input_device:chr_file r_file_perms;
 
+# the button-remap layer: a virtual pad through /dev/uinput, labelled uhid_device (system/sepolicy
+# private/file_contexts:216). No neverallow names uhid_device (shell, bluetooth and system_server hold the same
+# rule). The node is 0660 uhid:uhid (ueventd.rc), so banana-hwd.rc needs "uhid" in its group line.
+allow banana_hwd uhid_device:chr_file rw_file_perms;
+
 # CPU clusters (scaling_min/max_freq, scaling_governor) and their statistics
 allow banana_hwd sysfs_devices_system_cpu:dir r_dir_perms;
 allow banana_hwd sysfs_devices_system_cpu:file rw_file_perms;

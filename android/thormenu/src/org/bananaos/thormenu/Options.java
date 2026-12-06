@@ -156,6 +156,18 @@ public final class Options {
         return dockState >= 0 && (external || state == dockState);
     }
 
+    /** a recording's size: the screen's, scaled so its long side is at most maxLong, both even (H.264) */
+    public static int[] recordSize(int w, int h, int maxLong) {
+        float f = Math.min(1f, (float) maxLong / Math.max(w, h));
+        return new int[] { Math.max(2, Math.round(w * f) & ~1), Math.max(2, Math.round(h * f) & ~1) };
+    }
+
+    /** a recording's bit rate: about 0.12 bit per pixel at 60 fps, 4 to 20 Mbit/s */
+    public static int recordBitrate(int w, int h) {
+        long b = (long) (w * (long) h * 60 * 0.12);
+        return (int) Math.max(4_000_000, Math.min(20_000_000, b));
+    }
+
     public static int indexOf(Choice[] cs, String value) {
         if (value == null) return -1;
         for (int i = 0; i < cs.length; i++) if (cs[i].value.equals(value)) return i;

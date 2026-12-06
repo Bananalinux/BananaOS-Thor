@@ -67,6 +67,7 @@ public final class Preview {
         rows[0].add(Row.slider("top", "Top screen brightness", 0.65f, 0.05f));
         rows[0].add(Row.slider("bottom", "Bottom screen brightness", 0.40f, 0.05f));
         rows[0].add(Row.slider("volume", "Volume", 0.5f, 1f / 15));
+        rows[0].add(Row.action("record", "Screen recording", "Start"));
         for (String[] t : TASKS) rows[1].add(Row.action("task", t[0], t[1]));
         rows[1].add(Row.action("clean", "Clean memory", "Closes every app but the game"));
         List<Row> s = rows[2];
@@ -86,6 +87,9 @@ public final class Preview {
         s.add(Row.toggle("wifi", "Wi-Fi", true));
         s.add(Row.toggle("bt", "Bluetooth", true));
         s.add(Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, 0));
+        Row deep = Row.toggle("deepsleep", "Deep sleep", false);
+        deep.hint = "Risky: messages and downloads wait until wake";
+        s.add(deep);
         s.add(Row.action("clean", "Clean memory", ""));
         return rows;
     }
@@ -122,7 +126,7 @@ public final class Preview {
         shot(out, "task", 1, icons, 0, 0, 1000);
         shot(out, "settings", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 6, 1000);
         shot(out, "settings-end", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 14, 1000);
-        shot(out, "footer", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 4, 1000);
+        shot(out, "footer", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 6, 1000);
         // and one mid-move: the highlight 60 ms into a focus move (spatial fast), shape morphing and color fading
         shot(out, "focus-move", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 2, 60);
     }

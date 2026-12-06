@@ -4,7 +4,7 @@
 // Platform-signed and privileged on /system_ext: the platform key grants its signature permissions (device states,
 // per-display brightness, input association, task management, injecting the screenshot key), and system_server loads
 // its KeyHandler class from this APK's path (overlay/lineage), so the path below must not change:
-// /system_ext/priv-app/ThorMenu/ThorMenu.apk. No libraries: the menu is one canvas-drawn view (APK about 45 KB
+// /system_ext/priv-app/ThorMenu/ThorMenu.apk. No libraries: the menu is one canvas-drawn view (APK about 58 KB
 // unshrunk, measured by tests/build.sh with the SDK's build tools).
 android_app {
     name: "ThorMenu",
@@ -25,6 +25,7 @@ android_app {
 
     required: [
         "privapp-permissions-org.bananaos.thormenu.xml",
+        "default-permissions-org.bananaos.thormenu.xml",
         "ThorMenuLineageOverlay",
         "ThorMenuFrameworkOverlay",
     ],
@@ -34,6 +35,13 @@ prebuilt_etc {
     name: "privapp-permissions-org.bananaos.thormenu.xml",
     src: "privapp-permissions-org.bananaos.thormenu.xml",
     sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.bananaos.thormenu.xml",
+    src: "default-permissions-org.bananaos.thormenu.xml",
+    sub_dir: "default-permissions",
     system_ext_specific: true,
 }
 

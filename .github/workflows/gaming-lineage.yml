@@ -1,0 +1,51 @@
+# The gaming LineageOS route (android/, tools/gaming-lineage/): tools/gaming-lineage/validate/run.sh on every push.
+#
+# This does NOT build the ROM. A LineageOS 24.0 sync is about 150 GB and the build needs 32 GB of RAM; a hosted
+# runner has about 14 GB of free disk and 16 GB of RAM. The validator checks what can be checked without the tree:
+# Blueprint and Make syntax, module types, system property clashes against vendor/lineage, overlays against
+# lineage-24.0's resources (and aapt2 compile + link), init scripts, the whole SELinux policy with every
+# neverallow, and the host tests. The ROM itself is built on the owner's PC: docs/gaming-lineage/BUILD.md.
+name: Gaming LineageOS
+on:
+  push:
+    paths:
+      - "android/**"
+      - "tools/gaming-lineage/**"
+      - "docs/gaming-lineage/**"
+      - ".github/workflows/gaming-lineage.yml"
+      - "ui/src/android_*"
+  pull_request:
+    paths:
+      - "android/**"
+      - "tools/gaming-lineage/**"
+      - "docs/gaming-lineage/**"
+      - ".github/workflows/gaming-lineage.yml"
+      - "ui/src/android_*"
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GL_CACHE: ${{ github.workspace }}/../gl-cache
+      BANANA_SDK_DIR: ${{ github.workspace }}/../gl-cache/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y m4 flex bison make gcc g++ unzip libxml2-utils
+      # The sparse upstream clones (~450 MB), the tools built from them, and the SDK's aapt2 + android.jar.
+      # Keyed on the pins and on the tool sources, so a change to either refetches/rebuilds.
+      - name: Cache the upstream trees and tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../gl-cache
+          key: gl-validate-${{ hashFiles('tools/gaming-lineage/validate/upstream.lock', 'tools/gaming-lineage/validate/bpcheck/main.go', 'tools/gaming-lineage/validate/build-tools.sh') }}
+          restore-keys: gl-validate-
+      # (its host tests include tests/validate-test.sh: the validator must also catch a tree of known mistakes)
+      - name: Validate
+        run: bash tools/gaming-lineage/validate/run.sh

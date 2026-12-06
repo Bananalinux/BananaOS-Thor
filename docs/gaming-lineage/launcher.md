@@ -188,15 +188,16 @@ What was kept of it: the launch table format (`android/system/launch.conf`, its 
 ## How a game starts
 
 `Library` reads the systems list and the card's roms folders (depth 2 unless a system is flat; `media`, `images`,
-`videos` and `manuals` are skipped), on a worker thread, together with the card's `settings.conf`. The storage is picked
-again (and everything read again) when a volume is mounted or removed, since the persistent launcher often starts
-before the card is mounted, and when all-files access is granted after the first start. `LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets
-one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and `%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and
-flags) and starts it with `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is
-still running it is resumed instead. It then sends `GAME START <package>` to hypnos-hwd and records the play in
-`playstats.tsv` (the play time is added when the launcher comes back). The table is read from the APK's assets,
-then `/vendor/etc` and `/system_ext/etc` if present, then `banana/launch.conf` on the card, with later entries
-winning.
+`videos` and `manuals` are skipped), on a worker thread, together with the card's `settings.conf`. The storage is
+picked again (and everything read again) when a volume is mounted or removed, since the persistent launcher often
+starts before the card is mounted, and when all-files access is granted after the first start. `LaunchTable` finds
+the system's entry (with a variant, if `settings.conf` sets one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and
+`%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and flags) and starts it with
+`ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed
+instead. It then sends `GAME START <system> <perf>` (the system's `perf` from systems.conf, else `balanced`) to
+hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the monotonic clock, is added when
+the launcher comes back). The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if
+present, then `banana/launch.conf` on the card, with later entries winning.
 
 ## Dock duties (`parity.md`)
 

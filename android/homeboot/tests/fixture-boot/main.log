@@ -1,0 +1,5 @@
+--------- beginning of main
+   13.400  1290  1316 D ActivityManager: ThemeHomeDelay: userId 0 notified ThemeOverlayController completeness
+   14.120  1290  1340 I ActivityTaskManager: Displayed com.android.settings/.FallbackHome for user 0: +402ms
+   14.874  1290  1340 I ActivityTaskManager: Displayed com.cocoon.shell/.MainActivity for user 0: +612ms
+   15.900  1290  1340 I ActivityTaskManager: Displayed com.cocoon.shell/.SecondaryHomeActivity for user 0: +310ms

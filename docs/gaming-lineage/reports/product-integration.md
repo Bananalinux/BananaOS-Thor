@@ -10,8 +10,8 @@ Thor. Everything below was checked against shallow clones of the pinned reposito
 |------|------|
 | `android/manifest/banana.xml` | Every Thor tree re-pinned to its `lineage-24.0` tip of 2026-12-06; `vendor/banana` now syncs `JorreFog/BananaOS-Thor` |
 | `android/manifest/banana-gapps.xml` | New, optional: MindTheGapps `vendor_gapps` (`cinnamonbun`, 68db0aa) for the full edition only |
-| `android/product/lineage_banana_thor.mk` | The switches block before the inherits: `BANANA_EDITION` (lite default, full), checked; full sets `WITH_GMS := true` and stops if `vendor/gapps` is missing |
-| `android/product/banana.mk` | Cocoon replaces BananaLauncher as the only launcher; `ro.banana.edition`; BananaStrip lines moved out (strip.mk owns removals); a dead `TARGET_EXCLUDES_AUDIOFX` removed; inherits the 8 gaming fragments, in literal lines |
+| `android/product/lineage_banana_thor.mk` | The switches block before the inherits: lists every `BANANA_*` switch; full edition sets `WITH_GMS := true` |
+| `android/product/banana.mk` | Cocoon replaces BananaLauncher as the only launcher; BananaStrip lines and `ro.banana.edition` moved out (strip.mk owns removals); a dead `TARGET_EXCLUDES_AUDIOFX` removed; inherits the 8 gaming fragments, in literal lines |
 | `android/product/gaming/{cocoon,strip,home-boot,thormenu,parity,perf,gamemode,bench}.mk` | Placeholders naming their area; the owners replace them |
 | `android/product/gaming/README.md` | The fragment rules |
 | `android/product/AndroidProducts.mk` | Comments: how the product is found, `breakfast` = `lunch lineage_banana_thor-cp2a-userdebug`, naming |
@@ -62,9 +62,23 @@ hardware pin: the build would stop) and relies on the new vendor tree for the MC
 - `ro.lmk.kill_heaviest_task` exists in lmkd (AOSP `system/memory/lmkd` main, `lmkd.cpp`); not checked on LineageOS's branch.
 - MindTheGapps `cinnamonbun` exists (ls-remote) and has `arm64/arm64-vendor.mk` (shallow treeless clone at 68db0aa).
 
-Current checker result on the real clones: **1 error until the Cocoon module lands** (`Cocoon` undefined) and
-**1 error until strip.mk adds BananaStrip** (Launcher3QuickStep would be installed: added by AOSP's
-`handheld_system_ext.mk` and LineageOS's `common_mobile.mk`). Warnings: the 11 emulator APKs not fetched.
+Current checker result on the real clones, after merging the lead branch (agent 2's strip.mk, agent 6's perf.mk,
+agent 8's home-boot.mk), with default switches and with the aggressive/extras/bootanimation/perf switches on:
+**1 error, `Cocoon` undefined**, until the Cocoon area's module is merged. Launcher3, Launcher3QuickStep and
+DualScreenLauncher3ResCommon are overridden by strip.mk's BananaStrip. No duplicate sysprops: `ro.banana.edition` is
+set only by strip.mk. Warnings: the 11 emulator APKs not fetched.
+
+## After the merge
+
+- `BANANA_EDITION` has one source, `gaming/strip.mk` (checks the value, sets `ro.banana.edition`, inherits
+  vendor/gapps). `lineage_banana_thor.mk` lists every `BANANA_*` switch and only derives `WITH_GMS := true` for
+  full, because `vendor/lineage/config/BoardConfigReservedSize.mk` reads it (without it /product keeps 1188036608
+  bytes empty under Virtual A/B). strip.mk's header still tells users to set WITH_GMS in the environment, which is
+  no longer needed (harmless).
+- The aggressive strip: `BananaStripAggressive` from strip.mk, `BananaFrameworksOverlayAggressive` from banana.mk
+  (both under `BANANA_STRIP_AGGRESSIVE=true`).
+- Fragments test the edition with `ifeq ($(BANANA_EDITION),full)`: unset means lite, and nothing sets a default
+  outside strip.mk.
 
 ## Unverified
 
@@ -96,10 +110,8 @@ Current checker result on the real clones: **1 error until the Cocoon module lan
 - **Stale secondary-HOME overlay.** `android/product/overlay/BananaFrameworks` still sets
   `config_secondaryHomePackage` to `org.bananaos.launcher`, which is no longer installed. It must be changed to
   Cocoon's package by the overlay's owner (Cocoon / home-boot area).
-- **DualScreenLauncher3ResCommon** (new in hardware/ayn, added by the device tree) is a static overlay for
-  `com.android.launcher3`. With Launcher3 gone it is inert but installed; strip may override it.
-- **Google SetupWizard** comes with MindTheGapps' full set; `ro.setupwizard.mode=DISABLED` (banana.mk) should make it
-  skip, which is unverified.
+- **Google SetupWizard** comes with MindTheGapps' full set; strip.mk's BananaProvisionOverlay and
+  `ro.setupwizard.mode=DISABLED` (banana.mk) should make it skip, which is unverified.
 - **Prebuilt APKs**: Soong parses every Android.bp. A module whose APK isn't fetched can fail the parse even if not
   installed, so the emulator and Cocoon imports must be guarded by their areas.
 

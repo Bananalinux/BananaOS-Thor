@@ -23,19 +23,22 @@
 # --- Switches (before the inherits) --------------------------------------------------------------------------------
 # Everything that steers an inherited makefile is set here, each with its reason.
 
-# Edition. lite: no Google apps; the RAM-minimum build every measurement against stock is taken on (default).
-# full: Google apps from MindTheGapps (android/manifest/banana-gapps.xml, inherited by gaming/strip.mk), because the
-# stock Thor ships Google Play and the release promises parity. Choose with BANANA_EDITION=full in the environment.
-BANANA_EDITION ?= lite
-ifeq ($(filter lite full,$(BANANA_EDITION)),)
-$(error BANANA_EDITION must be lite or full, not "$(BANANA_EDITION)")
-endif
+# BananaOS's switches, all optional, from the environment before "breakfast" (each is read only by the fragment
+# named; defaults live there; listed here so one file names them all):
+#   BANANA_EDITION=lite|full        gaming/strip.mk: lite (default, no Google, the edition RAM is measured on) or
+#                                   full (MindTheGapps: also sync android/manifest/banana-gapps.xml). strip.mk
+#                                   checks the value, inherits vendor/gapps and sets ro.banana.edition.
+#   BANANA_STRIP_AGGRESSIVE=true    gaming/strip.mk (+ banana.mk's aggressive overlay): telephony, print, ... too
+#   BANANA_STRIP_EXTRAS=true        gaming/strip.mk: calculator, clock, gallery, image editor too
+#   BANANA_OTA_URI=https://...      gaming/strip.mk: keep LineageOS's Updater, pointed at BananaOS's feed
+#   BANANA_BOOTANIMATION=short|lineage|none, BANANA_NAVBAR=hidden|shown   gaming/home-boot.mk
+#   BANANA_PERF_*                   gaming/perf.mk (zram compressor, MGLRU, USAP, blur, lmkd, speed-compiled apps)
+#   BANANA_COCOON_ALLOW_MISSING     gaming/cocoon.mk: build without Cocoon's APK (a tree that hasn't fetched it)
+
+# LineageOS's GMS switch, for the full edition. It must be set here, not in strip.mk: it is also read by
+# vendor/lineage/config/BoardConfigReservedSize.mk (without it, /product keeps 1188036608 bytes, ~1.1 GB, empty for a GApps zip,
+# the Virtual A/B value; with the apps built in that space is waste) and telephony.mk; partner_gms.mk only acts on a vendor/partner_gms tree, absent here.
 ifeq ($(BANANA_EDITION),full)
-ifeq ($(wildcard vendor/gapps/arm64/arm64-vendor.mk),)
-$(error BANANA_EDITION=full needs vendor/gapps: add android/manifest/banana-gapps.xml to .repo/local_manifests and sync)
-endif
-# LineageOS's GMS switch: also read by vendor/lineage/config/BoardConfigReservedSize.mk (no reserved partition
-# space with Google apps) and telephony.mk; partner_gms.mk only acts on a vendor/partner_gms tree, absent here.
 WITH_GMS := true
 endif
 

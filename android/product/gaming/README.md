@@ -42,14 +42,15 @@ Each file's header names its area. The area that owns a fragment is the only one
   all of `banana.mk` and `lineage_banana_thor.mk`. Shared values are defined in `lineage_banana_thor.mk`.
 - **Switches go in `lineage_banana_thor.mk`, before its inherits.** Anything that steers an inherited makefile
   (LineageOS's `TARGET_EXCLUDES_*`, `WITH_GMS`, `WITH_*`, a device or AOSP switch, and BananaOS's own
-  `BANANA_EDITION` and `BANANA_STRIP_AGGRESSIVE`) is set there: it is the only file read before every other one.
+  `BANANA_*` switches are listed there) is set there: it is the only file read before every other one.
   Set in `banana.mk` or a fragment it is too late for `build/make/*` and `device/ayn/*`, which are read earlier. A
   fragment that needs a new switch asks for it there, with its reason.
 - **Editions**: `BANANA_EDITION` is `lite` (default: no Google apps; the build every measurement is taken on) or
-  `full` (Google apps from MindTheGapps for parity with the stock Thor's Play Store). `lineage_banana_thor.mk`
-  checks the value, sets `WITH_GMS := true` for full and stops if `vendor/gapps` is missing (the optional manifest
-  `android/manifest/banana-gapps.xml` syncs it). Fragments test it with `ifeq ($(BANANA_EDITION),full)`; `strip.mk`
-  inherits `vendor/gapps/arm64/arm64-vendor.mk` for full.
+  `full` (Google apps from MindTheGapps for parity with the stock Thor's Play Store). `strip.mk` is its one source:
+  it checks the value, sets `ro.banana.edition`, stops if `vendor/gapps` is missing (the optional manifest
+  `android/manifest/banana-gapps.xml` syncs it) and inherits `vendor/gapps/arm64/arm64-vendor.mk`.
+  `lineage_banana_thor.mk` only derives LineageOS's `WITH_GMS := true` from it. Other fragments test it with
+  `ifeq ($(BANANA_EDITION),full)` and never set it.
 - Every package, removal and property gets a one-line reason next to it.
 
 ## Checking without a LineageOS tree

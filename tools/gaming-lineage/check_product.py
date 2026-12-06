@@ -626,7 +626,8 @@ class ModuleIndex:
                         self.required.setdefault(name, set()).update(re.findall(r"\"([^\"]+)\"", rm.group(1)))
                     for key in ("apk", "src"):
                         for sm in re.finditer(r"^\s*" + key + r"\s*:\s*\"([^\"]+)\"", body, re.M):
-                            self.sources.append((name, rel, os.path.join(reldir, sm.group(1))))
+                            if not sm.group(1).startswith(":"):   # ":module" is another module's output
+                                self.sources.append((name, rel, os.path.join(reldir, sm.group(1))))
                     for sm in re.finditer(r"^\s*srcs\s*:\s*\[([^\]]*)\]", body, re.M):
                         for s in re.findall(r"\"([^\"]+)\"", sm.group(1)):
                             if not s.startswith(":") and "*" not in s:

@@ -25,12 +25,6 @@
 
 BANANA_PRODUCT_DIR := vendor/banana/android/product
 
-# --- Edition -------------------------------------------------------------------------------------------------------
-# BANANA_EDITION (lite or full) is chosen and checked in lineage_banana_thor.mk, which every file sees; gaming/strip.mk
-# adds what "full" means. Recorded on the device for bug reports and the bench tools:
-PRODUCT_PRODUCT_PROPERTIES += \
-    ro.banana.edition=$(BANANA_EDITION)
-
 # --- The launcher --------------------------------------------------------------------------------------------------
 # Cocoon is the ONLY launcher: once Launcher3/Trebuchet/QuickStep are overridden away (strip), it is the only HOME
 # activity, so Android makes it the default HOME without asking. The module is defined in this repository by the
@@ -47,8 +41,13 @@ PRODUCT_PACKAGES += \
     banana-hwd \
     banana_emulators
 
-# What is removed (strip/Android.mk's override modules, BananaStrip and BananaStripAggressive) is added by
-# gaming/strip.mk, the one place that decides removals.
+# What is removed (strip/Android.mk's override modules) and the edition (ro.banana.edition) come from
+# gaming/strip.mk, the one place for both. The aggressive strip's framework overlay is a resource overlay, so it is
+# listed here with the other overlays; gaming/strip.mk adds the matching BananaStripAggressive.
+ifeq ($(BANANA_STRIP_AGGRESSIVE),true)
+PRODUCT_PACKAGES += \
+    BananaFrameworksOverlayAggressive
+endif
 
 # Resource overlays (overlay/): secondary-display HOME, no screensavers, no lock screen by default, shorter
 # animations, a short quick settings panel.

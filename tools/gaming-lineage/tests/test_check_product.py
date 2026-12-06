@@ -86,15 +86,10 @@ class Fixture:
         write(f"{t}/packages/apps/Launcher3/Android.bp",
               'android_app {\n    name: "Launcher3QuickStep",\n    overrides: ["Launcher3"],\n}\n')
         # The fake BananaOS repository: the real product files, plus stand-ins for modules other areas define.
-        shutil.copytree(os.path.join(REPO, "android", "product"), f"{b}/android/product")
-        shutil.copytree(os.path.join(REPO, "android", "manifest"), f"{b}/android/manifest")
-        with open(f"{b}/android/product/gaming/strip.mk", "a") as f:   # what the strip area's fragment adds
-            f.write("PRODUCT_PACKAGES += BananaStrip\n")
-        write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
-        write(f"{b}/android/cocoon/Cocoon.apk", "")
-        write(f"{b}/android/system/Android.bp", 'cc_binary {\n    name: "banana-hwd",\n}\n'
-              'phony {\n    name: "banana_emulators",\n    required: ["banana-retroarch"],\n}\n'
-              'android_app_import {\n    name: "banana-retroarch",\n    apk: "apks/RetroArch.apk",\n}\n')
+        shutil.copytree(os.path.join(REPO, "android"), f"{b}/android")   # all areas' real modules and fragments
+        if not os.path.exists(f"{b}/android/cocoon"):   # until the Cocoon area's module is merged
+            write(f"{b}/android/cocoon/Android.bp", 'android_app_import {\n    name: "Cocoon",\n    apk: "Cocoon.apk",\n}\n')
+            write(f"{b}/android/cocoon/Cocoon.apk", "")
 
     def run(self, *extra, manifest=False):
         argv = ["--top", self.top, "--banana", self.banana, "--require", "Cocoon",
@@ -223,10 +218,10 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)   # lite: GmsCore not added, so not reported
         rc, out = self.fx.run("-D", "BANANA_EDITION=full")
-        self.assertIn("needs vendor/gapps", out)          # banana-gapps.xml not synced
+        self.assertIn("needs MindTheGapps at vendor/gapps", out)          # banana-gapps.xml not synced
         write(f"{self.fx.top}/vendor/gapps/arm64/arm64-vendor.mk", "PRODUCT_PACKAGES += Phonesky\n")
         rc, out = self.fx.run("-D", "BANANA_EDITION=full")
-        self.assertNotIn("needs vendor/gapps", out)
+        self.assertNotIn("needs MindTheGapps at vendor/gapps", out)
         self.assertIn("ERROR undefined module: GmsCore", out)
         rc, out = self.fx.run("-D", "BANANA_EDITION=bogus")
         self.assertIn("BANANA_EDITION must be lite or full", out)
@@ -238,20 +233,23 @@ class CheckProductTest(unittest.TestCase):
             ifeq ($(BANANA_FROM_STRIP),yes)
             PRODUCT_PACKAGES += SeenTooEarly
             endif
-            ifeq ($(BANANA_EDITION),lite)
-            PRODUCT_PACKAGES += SeenEditionLite
+            ifeq ($(BANANA_EDITION),full)
+            PRODUCT_PACKAGES += SeenEditionFull
             endif
             """)
         rc, out = self.fx.run()
         self.assertNotIn("SeenTooEarly", out)
-        self.assertIn("ERROR undefined module: SeenEditionLite", out)
+        self.assertNotIn("SeenEditionFull", out)
+        write(f"{self.fx.top}/vendor/gapps/arm64/arm64-vendor.mk", "PRODUCT_PACKAGES += Phonesky\n")
+        rc, out = self.fx.run("-D", "BANANA_EDITION=full")
+        self.assertIn("ERROR undefined module: SeenEditionFull", out)
 
     def test_stock_launcher_without_override_is_forbidden(self):
         p = f"{self.fx.banana}/android/product/gaming/strip.mk"
         with open(p) as f:
             text = f.read()
         with open(p, "w") as f:
-            f.write(text.replace("PRODUCT_PACKAGES += BananaStrip\n", ""))
+            f.write(text.replace("    BananaStrip\n", "    BananaProvisionOverlay\n"))
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
         self.assertIn("ERROR forbidden module: Launcher3QuickStep would be installed", out)

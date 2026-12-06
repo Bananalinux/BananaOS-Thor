@@ -1,0 +1,76 @@
+//
+// BananaOS on LineageOS: boot straight into Cocoon, the Home button, the first run (docs/gaming-lineage/home-boot.md).
+// In the Android tree this repository is vendor/banana, so this is vendor/banana/android/homeboot. The product adds
+// these modules through android/product/gaming/home-boot.mk.
+//
+// Static resource overlays on /product: on the same target they take precedence over the device's and
+// hardware/ayn's overlays on /vendor and over LineageOS's build-time overlays (vendor/lineage/overlay/common).
+// None of them sets a value that android/product/overlay already sets.
+//
+
+// target "android" (frameworks/base core/res/res/values/config.xml)
+runtime_resource_overlay {
+    name: "BananaHomeBootFrameworksOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/Frameworks/res"],
+    manifest: "overlay/Frameworks/AndroidManifest.xml",
+}
+
+// target "com.android.providers.settings" (frameworks/base packages/SettingsProvider/res/values/defaults.xml)
+runtime_resource_overlay {
+    name: "BananaHomeBootSettingsProviderOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/SettingsProvider/res"],
+    manifest: "overlay/SettingsProvider/AndroidManifest.xml",
+}
+
+// target "lineageos.platform" (lineage-sdk lineage/res/res/values/config.xml): the Home key's long press and
+// double tap are read from here by PhoneWindowManager on LineageOS, not from frameworks/base.
+runtime_resource_overlay {
+    name: "BananaHomeBootLineageSDKOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/LineageSDK/res"],
+    manifest: "overlay/LineageSDK/AndroidManifest.xml",
+}
+
+// target "org.lineageos.lineagesettings" (lineage-sdk packages/LineageSettingsProvider/res/values/defaults.xml)
+runtime_resource_overlay {
+    name: "BananaHomeBootLineageSettingsOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/LineageSettingsProvider/res"],
+    manifest: "overlay/LineageSettingsProvider/AndroidManifest.xml",
+}
+
+// The boot animation: one looping "p" part that stops within a frame of boot completing (bootanimation/
+// make-bootanimation.py says why). Stored, not compressed (cmds/bootanimation/FORMAT.md requires it), the same way
+// vendor/lineage/bootanimation/gen-bootanimation.sh zips LineageOS's (soong_zip -L 0).
+genrule {
+    name: "gen-banana-bootanimation.zip",
+    tools: ["soong_zip"],
+    tool_files: [
+        "bootanimation/zip/desc.txt",
+        "bootanimation/zip/part0/*.png",
+    ],
+    out: ["banana-bootanimation.zip"],
+    cmd: "d=$$(dirname $(location bootanimation/zip/desc.txt)) && " +
+        "$(location soong_zip) -L 0 -o $(out) -C $$d -f $$d/desc.txt -D $$d/part0",
+}
+
+// Installed beside LineageOS's /product/media/bootanimation.zip (which stays, for a build without this fragment);
+// ro.product.bootanim.file=banana-bootanimation.zip (home-boot.mk) makes bootanimation pick this one
+// (frameworks/base cmds/bootanimation/BootAnimation.cpp findBootAnimationFile: PRODUCT_BOOTANIMATION_DIR
+// "/product/media/" + ro.product.bootanim.file).
+prebuilt_media {
+    name: "banana-bootanimation.zip",
+    src: ":gen-banana-bootanimation.zip",
+    filename: "banana-bootanimation.zip",
+    product_specific: true,
+}
+
+// Boot-time switches (the navigation bar on the top screen); see the file.
+prebuilt_etc {
+    name: "init.banana-homeboot.rc",
+    src: "init/init.banana-homeboot.rc",
+    sub_dir: "init",
+    product_specific: true,
+}

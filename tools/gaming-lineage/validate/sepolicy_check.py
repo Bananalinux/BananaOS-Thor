@@ -156,9 +156,19 @@ def build_conf(variant, outdir):
     return conf
 
 
-def checkpolicy(conf, variant, outdir):
+def checkpolicy_start(conf, variant, outdir):
+    """Start checkpolicy on one variant's policy.conf (it takes ~13 s; the variants compile side by side)."""
     out = os.path.join(outdir, "policy.%s.bin" % variant)
-    r = subprocess.run(["checkpolicy", "-M", "-c", "30", "-o", out, conf], capture_output=True, text=True)
+    return subprocess.Popen(["checkpolicy", "-M", "-c", "30", "-o", out, conf], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+
+
+def checkpolicy(conf, variant, outdir, proc=None):
+    """Wait for (or run) checkpolicy on conf and report its errors; True when the policy compiled."""
+    proc = proc or checkpolicy_start(conf, variant, outdir)
+    stdout, stderr = proc.communicate()
+    r = subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
+    out = os.path.join(outdir, "policy.%s.bin" % variant)
     if r.returncode == 0:
         print("[%s] %s: checkpolicy compiled the whole policy (%d KB)" % (CHECK, variant, os.path.getsize(out) // 1024))
         return True
@@ -334,14 +344,14 @@ def main():
     types = None
     unwired_dirs(policy_dirs("userdebug"))
     check_own_properties()
-    for variant in ("userdebug", "user"):
-        conf = build_conf(variant, outdir)
-        if conf:
-            checkpolicy(conf, variant, outdir)
-            # the contexts and services are checked against the declarations m4 produced even when checkpolicy
-            # failed (a neverallow), so one error does not hide the others
-            if variant == "userdebug":
-                types, attrs, trans = declared(conf)
+    confs = [(variant, build_conf(variant, outdir)) for variant in ("userdebug", "user")]
+    running = [(variant, conf, checkpolicy_start(conf, variant, outdir)) for variant, conf in confs if conf]
+    for variant, conf, proc in running:   # reported in order, userdebug first
+        checkpolicy(conf, variant, outdir, proc)
+        # the contexts and services are checked against the declarations m4 produced even when checkpolicy
+        # failed (a neverallow), so one error does not hide the others
+        if variant == "userdebug":
+            types, attrs, trans = declared(conf)
     if types is not None:
         labels = check_contexts(types | attrs)
         check_services(labels, trans)

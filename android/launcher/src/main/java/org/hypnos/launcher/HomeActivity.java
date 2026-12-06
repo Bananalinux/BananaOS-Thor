@@ -326,6 +326,7 @@ public class HomeActivity extends Activity {
         Core.storageCheck();
         // (the hint for Select, only where there is a bottom screen to go to)
         view.setOther(Core.bottomDisplay(getSystemService(DisplayManager.class)) != null);
+        Games.earlyExitCheck(this);
         Games.launcherBack();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }

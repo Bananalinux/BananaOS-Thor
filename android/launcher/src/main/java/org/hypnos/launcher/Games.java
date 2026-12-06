@@ -22,9 +22,11 @@ import java.lang.reflect.Field;
  * Picking a game that is still running brings its task back instead of starting it again.
  */
 final class Games {
-    private static String pkg, rom, statKey;
+    private static String pkg, rom, statKey, title;
     private static long started;
     private static boolean told;
+    /** the launcher back this soon after a start, with the game's task gone: the game closed as it started */
+    static final long EARLY_EXIT_MS = 5000;
 
     static boolean running() { return pkg != null; }
 
@@ -37,6 +39,10 @@ final class Games {
         LaunchTable.Entry e = t.find(sys.id, Core.setting("launch." + sys.id));
         if (e == null) return fail(c, "No emulator is set up for " + sys.name + " (launch.conf)");
         String romPath = g.file.getPath();
+        if (!g.file.isFile()) {
+            Core.reload();	// (the card went, or the file was moved: the library is read again)
+            return fail(c, g.title + ": the game's file isn't there any more (" + romPath + ")");
+        }
         // the same game, still running: back into it
         if (e.pkg.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) return null;
         if (e.page().equals("browser")) {
@@ -81,11 +87,15 @@ final class Games {
         }
         try {
             c.startActivity(i, on(displayId).toBundle());
+        } catch (android.content.ActivityNotFoundException ex) {
+            return fail(c, installed(c, p) ? sys.name + ": " + p + " has no screen that takes this game (launch.conf)"
+                    : sys.name + " needs its emulator, " + p + ", which isn't installed");
         } catch (Exception ex) {
             return fail(c, "The emulator for " + sys.name + " (" + p + ") didn't start: " + ex.getMessage());
         }
         pkg = p;
         rom = romPath;
+        title = g.title;
         statKey = sys.id + "/" + g.rel;
         started = SystemClock.elapsedRealtime();	// (a duration: not the wall clock, which a network time sync moves)
         told = false;
@@ -97,6 +107,24 @@ final class Games {
             Hwd.request("GAME START " + sys.id + " " + (sys.perf.isEmpty() ? "balanced" : sys.perf));
         }, "hypnos-play").start();
         return null;
+    }
+
+    private static boolean installed(Context c, String p) {
+        try { c.getPackageManager().getPackageInfo(p, 0); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    /**
+     * the launcher is back (onResume): a game started moments ago whose task no longer runs closed as it started (a
+     * ROM the emulator refused, a missing BIOS, a crash). The emulator may have said why; if it didn't, nothing else
+     * would, so the launcher says so. Only in that short window, so the task list is read once per start at most.
+     */
+    static void earlyExitCheck(Context c) {
+        if (pkg == null || told || SystemClock.elapsedRealtime() - started > EARLY_EXIT_MS) return;
+        for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(pkg) && t.running) return;
+        fail(c, title + " closed as it started: the emulator (" + pkg + ") may need its BIOS or another core");
+        pkg = null;
+        told = true;	// (no play time to record)
     }
 
     /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */

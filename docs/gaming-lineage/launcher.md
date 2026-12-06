@@ -199,6 +199,11 @@ hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on t
 the launcher comes back). The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if
 present, then `banana/launch.conf` on the card, with later entries winning.
 
+A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is
+read again), the emulator not installed, or installed without a screen that takes the game. A game whose task is
+gone when the launcher comes back within 5 s of the start (`Games.earlyExitCheck`: a refused ROM, a missing BIOS,
+a crash) is reported as closed as it started, since the emulator may have said nothing. Unverified on device.
+
 ## Dock duties (`parity.md`)
 
 - SECONDARY_HOME on the bottom screen and on an external display: `HypnosLauncherFrameworksOverlay` sets

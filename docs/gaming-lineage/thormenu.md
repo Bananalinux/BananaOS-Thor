@@ -93,10 +93,10 @@ app's rate (not checked).
   Backend reads and writes run on a worker thread; a dragged slider's writes are coalesced (only the last is
   applied). Statistics: one hwd round trip a second, only while the menu is open.
 - **No allocation per frame, checked**: `tests/build.sh` runs the unchanged `onDraw` on the host (`tests/preview`,
-  Java2D stand-ins for Canvas/Paint/Path) for 730 frames covering every kind of motion (the entrance, focus moves, a
+  Java2D stand-ins for Canvas/Paint/Path) for 890 frames covering every kind of motion (the entrance, focus moves, a
   press, tab changes, a choice and its wait, a switch's morph, a slider, the loading indicators, a page loading in,
   the exit), under `-Xint` so no JIT escape analysis can hide an allocation, and counts the thread's allocated bytes
-  per frame: **0**. A control run with an allocating text measure reports about 1.5 MB, so the count isn't blind. It
+  per frame: **0**. A control run with an allocating text measure reports about 2.6 MB, so the count isn't blind. It
   also checks that the view stops asking for frames once everything is at rest.
 - **Motion**: below ("Motion"). Keys act on the model from the first frame; closing gives the game its focus back
   first (the overlay is made `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, or the game's task comes to the front), then
@@ -318,11 +318,12 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  153 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources and their echoes, the backend name
-  tables, hwd replies, rows, profile events, the PROFILE FOREGROUND line, the stats line, touch per screen state,
-  the menu's display per state, the panels by address, dock offering, recording sizes); runs the no-allocation
-  and motion checks of `onDraw` (above, and "Motion"); packages a real APK with aapt2, d8, zipalign and apksigner (build-tools 37); links both
-  overlays.
+  167 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources and
+  their echoes, the backend name tables, hwd replies, rows, a dimmed row's reason, profile events, the PROFILE
+  FOREGROUND line, the stats line, touch per screen state, the menu's display per state, the panels by address,
+  dock offering, recording sizes); runs the no-allocation and motion checks of `onDraw` (above, and "Motion"; 17
+  checks, with X on an app's row and a held button's repeats); packages a real APK with aapt2, d8, zipalign and
+  apksigner (build-tools 37); links both overlays.
 - Every framework call, permission and protection level was read in frameworks/base lineage-24.0; the device
   states, keylayout and AynParts in device/ayn and hardware/ayn; hwd's commands in agent 5's and agent 9's code.
 

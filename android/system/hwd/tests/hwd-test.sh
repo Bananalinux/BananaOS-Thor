@@ -161,7 +161,8 @@ stop() { kill "$DPID"; wait "$DPID" 2>/dev/null; DPID=; rm -f "$SOCK"; }
 # ---------------------------------------------------------------- vendor kernel (LineageOS)
 vendor_tree
 R=$T/vendor
-printf '# test\nhome_devices =\nhome_hold_ms = 300\n' > "$R/hwd.conf"
+# (reassert_ms far off: no timer rewrites the lights in the middle of the checks below)
+printf '# test\nhome_devices =\nhome_hold_ms = 300\nreassert_ms = 600000\n' > "$R/hwd.conf"
 start "$R" "$R/hwd.conf"
 check "ping" "OK pong 1" PING
 check "caps" "fan fan_trips leds perf backlight_top backlight_bottom temps home" CAPS
@@ -246,6 +247,13 @@ ino=$(fid "$R/data/hwd.state")
 "$T/hypnos-hwc" -s "$SOCK" LEDS SCREEN 0000ff >/dev/null; "$T/hypnos-hwc" -s "$SOCK" LEDS SCREEN 00ff00 >/dev/null
 [ "$(fid "$R/data/hwd.state")" = "$ino" ] && ok "leds screen: state file not rewritten" \
     || no "leds screen: state file not rewritten"
+# and the same colour again is not written to the lights (on the Thor each write is an I2C transfer)
+put "$R/sys/class/leds/left:stick:0/multi_intensity" "1 2 3"
+check "leds screen: same colour" "OK" LEDS SCREEN 00ff00
+file_is "leds screen: same colour not rewritten" "$R/sys/class/leds/left:stick:0/multi_intensity" "1 2 3"
+check "leds screen: new colour" "OK" LEDS SCREEN 0000ff
+file_is "leds screen: new colour written" "$R/sys/class/leds/left:stick:0/multi_intensity" "0 0 255"
+check "leds screen: back" "OK" LEDS SCREEN 00ff00
 file_is "leds: the screen's colour" "$R/sys/class/leds/left:stick:0/multi_intensity" "0 255 0"
 check "leds follow" "OK" LEDS FOLLOW 128
 file_is "leds: half the screen's brightness" "$R/sys/class/leds/left:stick:0/brightness" 128

@@ -1136,15 +1136,15 @@ int hwd_leds_system(struct hwd *h, const char *system)
  * second; this switches to mode screen. The colour itself is never written to the state (no flash wear). */
 int hwd_leds_screen(struct hwd *h, const char *spec)
 {
-    unsigned rgb;
+    unsigned rgb, before = h->st.leds_screen_rgb;
     if (hwd_parse_color(spec, &rgb))
         return -1;
     h->st.leds_screen_rgb = rgb;
     if (strcmp(h->st.leds_mode, "screen")) {
         copy(h->st.leds_mode, sizeof h->st.leds_mode, "screen");
         hwd_leds_apply(h);
-    } else if (h->nrings && !h->st.suspended)
-        rings(h, effective_level(h), rgb);
+    } else if (rgb != before && h->nrings && !h->st.suspended)
+        rings(h, effective_level(h), rgb);   /* (the same colour again, on a still screen: the lights have it) */
     return 0;
 }
 

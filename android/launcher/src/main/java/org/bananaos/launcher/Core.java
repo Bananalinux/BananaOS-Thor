@@ -94,7 +94,21 @@ public final class Core {
         return null;
     }
 
-    /** the APK's root/ unpacked to <files>/root once per install or update (run/ and sys/ are the app's own) */
+    /**
+     * Where each top-level name of the APK's assets goes under <files>/root (the image's /usr/share/banana and
+     * /etc/banana). The same flat layout comes from Soong (the Android.bp filegroups at the top of this source tree,
+     * whose "path" strips their folders) and from Gradle (build.gradle's bananaAssets). Anything else among the
+     * assets (the framework's own images/, webkit/) is not ours and stays put.
+     */
+    private static final String[][] ASSET_ROOTS = {
+        {"rnds", "share/banana/rnds"}, {"splash", "share/banana/splash"}, {"banana", "share/banana/banana"},
+        {"lang", "share/banana/lang"}, {"speaker-eq", "share/banana/speaker-eq"}, {"themes", "share/banana/themes"},
+        {"tiles", "share/banana/apps"}, {"etc", "etc"},
+        {"systems.conf", "etc/banana/systems.conf"}, {"launch.conf", "etc/banana/launch.conf"},
+        {"VERSION", "etc/banana/version"},
+    };
+
+    /** the APK's assets unpacked to <files>/root once per install or update (run/ and sys/ are the app's own) */
     private static void unpack() {
         long stamp;
         try {
@@ -105,7 +119,11 @@ public final class Core {
         String want = Long.toString(stamp);
         if (want.equals(read(mark))) return;
         long t0 = System.currentTimeMillis();
-        try { copyTree(app.getAssets(), "root", root); } catch (IOException e) { Log.e(TAG, "unpacking the assets", e); }
+        AssetManager am = app.getAssets();
+        for (String[] r : ASSET_ROOTS) {
+            try { copyTree(am, r[0], new File(root, r[1])); }
+            catch (IOException e) { Log.e(TAG, "unpacking the assets: " + r[0], e); }
+        }
         write(mark, want);
         Log.i(TAG, "assets unpacked in " + (System.currentTimeMillis() - t0) + " ms");
     }

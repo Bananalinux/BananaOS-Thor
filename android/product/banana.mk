@@ -1,31 +1,55 @@
 #
-# BananaOS's layer on LineageOS: what it adds, what it takes out, and how it is tuned.
+# BananaOS's gaming layer on LineageOS for the AYN Thor: what it adds, what it takes out, and how it is tuned.
 # Inherited by lineage_banana_thor.mk after the device and LineageOS's common configuration.
+#
+# This file holds what the whole product depends on (the launcher choice, the hardware daemon, the edition switch)
+# and then inherits the gaming fragments in android/product/gaming/, one per area, in a FIXED order (see below and
+# android/product/gaming/README.md). Each area owns its fragment; this file only wires them in.
 #
 # How things are taken out. PRODUCT_PACKAGES only ever grows as products inherit each other, so a package added by
 # AOSP's handheld_*.mk or LineageOS's common*.mk can't be filtered out here. Instead the build's own mechanism is
 # used: a module that "overrides" another stops the other from being installed (build/make/core/main.mk,
-# product-installed-modules / module-overrides). strip/Android.mk defines two such modules, BananaStrip and
-# BananaStripAggressive, that install nothing and only override. Every removal and why it is safe is listed there.
+# product-installed-modules / module-overrides). strip/Android.mk defines such modules (BananaStrip,
+# BananaStripAggressive) that install nothing and only override; gaming/strip.mk owns the removal policy.
+#
+# Variables that steer LineageOS's or AOSP's own makefiles (TARGET_EXCLUDES_AUDIOFX, PRODUCT_NO_CAMERA, ...) do
+# nothing here: those makefiles were inherited, and their ifeq's evaluated, before this file. Such switches belong in
+# lineage_banana_thor.mk, above the inherit-product lines.
 #
 
 BANANA_PRODUCT_DIR := vendor/banana/android/product
 
-# --- BananaOS ------------------------------------------------------------------------------------------------------
+# --- Edition -------------------------------------------------------------------------------------------------------
+# lite: no Google apps; the RAM-minimum build and the one every measurement against stock is taken on.
+# full: adds a Google apps package set (Play Store, Play Services), because the stock Thor ships Google Play and the
+#       release promises feature parity. gaming/strip.mk and the build tooling decide what "full" adds.
+# Set BANANA_EDITION=full in the environment before "breakfast" for the full edition.
+BANANA_EDITION ?= lite
+ifeq ($(filter lite full,$(BANANA_EDITION)),)
+$(error BANANA_EDITION must be lite or full, not "$(BANANA_EDITION)")
+endif
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.banana.edition=$(BANANA_EDITION)
 
-# Defined by the other parts of this repository (android/launcher and android/system):
-#   BananaLauncher    the menu as an Android app (android_app_import, privileged). It is the only HOME activity
-#                     left once BananaStrip removes Launcher3, so Android makes it the default HOME without asking,
-#                     and it is the secondary-display HOME (overlay/BananaFrameworks).
+# --- The launcher --------------------------------------------------------------------------------------------------
+# Cocoon is the ONLY launcher: once Launcher3/Trebuchet/QuickStep are overridden away (strip), it is the only HOME
+# activity, so Android makes it the default HOME without asking. The module is defined in this repository by the
+# Cocoon area (gaming/cocoon.mk adds what goes with it). BananaLauncher, the earlier menu-as-an-app, is no longer
+# installed: two HOME apps would bring back the "choose a launcher" dialog on first boot.
+PRODUCT_PACKAGES += \
+    Cocoon
+
+# --- BananaOS ------------------------------------------------------------------------------------------------------
+# Defined in android/system:
 #   banana-hwd        the hardware daemon (fan, stick lights, the AYN button, sleep), with its init .rc
 #   banana_emulators  phony: the emulator APKs
 PRODUCT_PACKAGES += \
-    BananaLauncher \
     banana-hwd \
     banana_emulators
 
-# What is removed (strip/Android.mk). Set BANANA_STRIP_AGGRESSIVE=true in the environment before "breakfast" for
-# the second list too (telephony stack, print spooler, ...): lighter, less tested. See docs/THOR-LINEAGE.md.
+# What is removed (strip/Android.mk). BananaStrip is the baseline; gaming/strip.mk owns the policy from here on and
+# may add to or replace this. Set BANANA_STRIP_AGGRESSIVE=true in the environment before "breakfast" for the second
+# list too (telephony stack, print spooler, ...): lighter, less tested. See docs/THOR-LINEAGE.md.
 PRODUCT_PACKAGES += \
     BananaStrip
 
@@ -42,9 +66,6 @@ PRODUCT_PACKAGES += \
     BananaSettingsProviderOverlay \
     BananaSystemUIOverlay
 
-# AudioFX is only added by LineageOS's "full" configuration; say so anyway in case that changes.
-TARGET_EXCLUDES_AUDIOFX := true
-
 # --- System properties ---------------------------------------------------------------------------------------------
 
 PRODUCT_PRODUCT_PROPERTIES += \
@@ -58,7 +79,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
 # Low-memory killer. lmkd stays on PSI (Android's default); the one change: when it has to kill, it kills the
 # largest killable process of the lowest priority rather than the least recently used one, so one kill frees enough
 # and a running game (foreground, never killable before cached apps) is less likely to stall behind several small
-# kills. Everything else is left on LineageOS's defaults until measured on a Thor (docs/THOR-LINEAGE.md, "Memory").
+# kills. Further memory tuning belongs to gaming/perf.mk, measured on a Thor (docs/THOR-LINEAGE.md, "Memory").
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.lmk.kill_heaviest_task=true
 
@@ -74,4 +95,26 @@ PRODUCT_SYSTEM_PROPERTIES += \
     persist.sys.usb.config=mtp,adb
 
 # The device's dalvik heap (phone-xhdpi-6144-dalvik-heap.mk from qcs8550-common) is kept: it is a per-app ceiling,
-# not a reservation, and the emulators' Java front ends and the launcher may need it.
+# not a reservation, and the emulators' Java front ends and Cocoon may need it.
+#
+# (TARGET_EXCLUDES_AUDIOFX was set here before: it was dead, because LineageOS reads it in common_mobile_full.mk,
+# which this product does not inherit and which would have been evaluated before this file anyway.)
+
+# --- Gaming fragments ----------------------------------------------------------------------------------------------
+# Fixed order; each one is owned by one area (header of each file). inherit-product, not include: a fragment may
+# itself inherit products, and the build stops with "does not exist" on a missing fragment instead of skipping it.
+# The lines are literal (no $(foreach)) so that grep, LineageOS's tools and tools/gaming-lineage/check-product.sh
+# can follow them. Values are expanded in this order.
+#
+# Properties: two fragments (or a fragment and LineageOS/the device) assigning the same property in the same
+# partition with "=" and different values is a BUILD ERROR ("found duplicate sysprop assignments",
+# build/make/tools/post_process_props.py; LineageOS does not set BUILD_BROKEN_DUP_SYSPROP). Use "prop?=value" for a
+# default another layer may override; check-product.sh reports such clashes.
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/cocoon.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/strip.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/home-boot.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/thormenu.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/parity.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/perf.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/gamemode.mk)
+$(call inherit-product, $(BANANA_PRODUCT_DIR)/gaming/bench.mk)

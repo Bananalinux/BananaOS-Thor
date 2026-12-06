@@ -1,15 +1,22 @@
 #
-# BananaOS for the AYN Thor, on LineageOS 24.0 (Android 17).
+# BananaOS gaming LineageOS for the AYN Thor, on LineageOS 24.0 (Android 17).
 #
-# This is LineageOS's own product for the Thor (device/ayn/odin2thor/lineage_odin2thor.mk) with two changes:
-#   1. LineageOS's "mini" wifi-only tablet configuration instead of the "full" one: the full one adds Etar
-#      (calendar), Twelve (music), Recorder, Camelot (PDF), Seedvault (backup), Profiles and AudioFX, none of which
-#      this handheld runs. The mini one keeps everything LineageOS's framework, Settings and SystemUI need.
-#   2. BananaOS on top (banana.mk): the launcher, the hardware daemon, the emulators, and the removal of what is
-#      left that a game handheld doesn't need.
+# This is LineageOS's own product for the Thor (device/ayn/odin2thor/lineage_odin2thor.mk at ebbd45d) with two
+# changes:
+#   1. LineageOS's "mini" wifi-only tablet configuration instead of the "full" one: the full one
+#      (vendor/lineage/config/common_mobile_full.mk) adds Camelot (PDF), Etar (calendar), Profiles, Recorder,
+#      Seedvault (backup), Twelve (music), AudioFX and the Google Sans Flex font, none of which this handheld
+#      needs. The mini one (common_mobile_mini.mk -> common_mobile.mk) keeps everything LineageOS's framework,
+#      Settings and SystemUI need; tablet.mk and wifionly.mk are inherited by both.
+#   2. BananaOS's gaming layer on top (banana.mk): Cocoon as the only launcher, the hardware daemon, the emulators,
+#      the strip, and the gaming fragments in android/product/gaming/.
 #
-# Keep the device lines identical to lineage_odin2thor.mk (check it after every sync): the device tree, the
-# proprietary files and LineageOS's updater all key on PRODUCT_DEVICE odin2thor.
+# Keep the device lines identical to lineage_odin2thor.mk (check it after every sync; tools/gaming-lineage/
+# check-product.sh compares them): the device tree, the proprietary files and LineageOS's updater all key on
+# PRODUCT_DEVICE odin2thor.
+#
+# Switches that steer LineageOS's or AOSP's makefiles must be set ABOVE the inherit-product lines below, because
+# those makefiles evaluate their ifeq's when inherited (banana.mk comes last and is too late for them).
 #
 
 # Inherit from those products. Most specific first. (As lineage_odin2thor.mk.)

@@ -523,6 +523,7 @@ int main(int argc, char **argv)
     char dir[HWD_PATH];
     int opt;
     long long next_fan = 0, next_breathe = 0, next_battery = 0, last_pad_tick = 0;
+    int pad_ticking = 0;
 
     if (!conf || !*conf)
         conf = "/system_ext/etc/hypnos/hwd.conf";
@@ -623,7 +624,9 @@ int main(int argc, char **argv)
             long long pt = t + parity_tick(&P, &H, t);
             if (pt < deadline)
                 deadline = pt;
-            if (pad_remap_tick(&P, t, last_pad_tick ? (int)(t - last_pad_tick) : 0) && t + 10 < deadline)
+            /* (no elapsed time after a rest: the wait that ended it is not pointer travel) */
+            pad_ticking = pad_remap_tick(&P, t, pad_ticking ? (int)(t - last_pad_tick) : 0);
+            if (pad_ticking && t + 10 < deadline)
                 deadline = t + 10;
             last_pad_tick = t;
         }

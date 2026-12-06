@@ -72,7 +72,9 @@ int padmap_cfg_is_identity(const struct padmap_cfg *c);
 void padmap_init(struct padmap *m, const struct padmap_cfg *c);
 void padmap_set_range(struct padmap *m, int code, int min, int max);
 void padmap_event(struct padmap *m, long long now_ms, int type, int code, int value);
-/* every 10 ms or so: the pointer moves, a guarded Home goes through; returns 1 while it wants to be ticked */
+/* every 10 ms or so: the pointer moves by elapsed_ms at the stick's deflection, a guarded Home goes through;
+ * returns 1 while it wants to be ticked (a held guarded Home, the pointer moving). The caller passes 0 elapsed on
+ * the first tick after one that returned 0, so a long idle wait is not taken for pointer travel. */
 int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms);
 
 #endif

@@ -175,6 +175,33 @@ int main(void)
     padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
     CHECK(m.mouse == 0, "combo turns it off");
 
+    /* a resting pointer wants no ticks; a moving one does */
+    setup(&m, "mouse=1 mouse_combo=314,318 deadzone=10");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 0);
+    CHECK(m.mouse == 1 && padmap_tick(&m, 10, 10) == 0, "mouse mode at rest: no ticks wanted");
+    stick(&m, ABS_RX, 32767, ABS_RY, 0);
+    CHECK(padmap_tick(&m, 20, 0) == 1, "stick off centre: ticks wanted");
+    stick(&m, ABS_RX, 1000, ABS_RY, 0);   /* back inside the dead zone */
+    CHECK(padmap_tick(&m, 30, 10) == 0, "back at rest: no more ticks");
+
+    /* R1 held across a switch into or out of mouse mode is let go where it was pressed: nothing stays down */
+    setup(&m, "mouse=1 mouse_combo=314,318");
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 1 && last(PADMAP_PAD, EV_KEY, BTN_TR, -1) == 0, "pad's R1 released on entering mouse mode");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
+    CHECK(last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 1, "R1 clicks in mouse mode");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 0 && last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 0, "mouse button released on leaving mouse mode");
+
     /* mouse mode is off unless enabled: the combination is then only keys */
     setup(&m, "abxy=1");
     padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);

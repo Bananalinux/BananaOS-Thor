@@ -320,6 +320,28 @@ static int combo_complete(const struct padmap *m)
     return 1;
 }
 
+/* R1 or L1 held across a switch of mouse mode: let go where it was pressed (the mouse's button, or the pad's key),
+ * or it stays down there for good, since its release goes to the other side */
+static void release_clicks(struct padmap *m, int was_mouse)
+{
+    static const int clicks[] = {BTN_TR, BTN_TL};
+    int sent = 0;
+    for (int i = 0; i < 2; i++) {
+        int out;
+        if (!is_down(m, clicks[i]))
+            continue;
+        if (was_mouse) {
+            emit(m, PADMAP_MOUSE, EV_KEY, clicks[i] == BTN_TR ? BTN_LEFT : BTN_RIGHT, 0);
+            emit(m, PADMAP_MOUSE, EV_SYN, SYN_REPORT, 0);
+        } else if ((out = map_key(&m->cfg, clicks[i]))) {
+            emit(m, PADMAP_PAD, EV_KEY, out, 0);
+            sent = 1;
+        }
+    }
+    if (sent)
+        emit(m, PADMAP_PAD, EV_SYN, SYN_REPORT, 0);
+}
+
 static void key(struct padmap *m, long long now, int code, int value)
 {
     int out;
@@ -329,6 +351,7 @@ static void key(struct padmap *m, long long now, int code, int value)
     if (combo_complete(m)) {
         if (!m->combo_latched) {
             m->combo_latched = 1;
+            release_clicks(m, m->mouse);
             m->mouse = !m->mouse;
             m->mouse_dx = m->mouse_dy = 0;
             if (!m->mouse)
@@ -412,7 +435,10 @@ int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms)
             emit(m, PADMAP_MOUSE, EV_REL, REL_Y, dy);
         if (dx || dy)
             emit(m, PADMAP_MOUSE, EV_SYN, SYN_REPORT, 0);
-        want = 1;
+        /* ticks only while the stick is off centre: a resting pointer costs no 10 ms wakeups (the first tick after
+         * a rest is given no elapsed time by the caller, hypnos-hwd.c) */
+        if (m->mouse_dx != 0 || m->mouse_dy != 0)
+            want = 1;
     }
     return want;
 }

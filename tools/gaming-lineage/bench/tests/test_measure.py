@@ -124,6 +124,19 @@ class Ram(Base):
         self.assertEqual(m["ram.play.game_killed"][0]["info"]["kill_log_lines"], 1)
         self.assertIn("am start -W -S -n org.ppsspp.ppsspp/.PpssppActivity", a.calls)
 
+    def test_game_that_never_started_is_not_a_kill(self):
+        a = base_device()
+        a.add(r"cat /proc/meminfo", fx("proc_meminfo_ours.txt"))
+        a.add(r"^dumpsys meminfo$", fx("dumpsys_meminfo_a17.txt"))
+        a.add(r"^pidof ", "")
+        a.add(r"^date \+%s%N$", "1765048800000000000\n")
+        s = self.session(a)
+        s.ram_play(1, 0)
+        s.close()
+        r = self.metrics()["ram.play.game_killed"][0]
+        self.assertIsNone(r["value"])
+        self.assertIn("not running", r["info"]["why"])
+
 
 class Timed(Base):
     def test_home_first_frame_from_getevent(self):

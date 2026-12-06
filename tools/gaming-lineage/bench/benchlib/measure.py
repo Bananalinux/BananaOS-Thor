@@ -350,12 +350,14 @@ class Session:
         if "used_ram_kb" in dm:
             self.record("ram.play.system_overhead_kb", dm["used_ram_kb"] - game_kb if game_kb else None, "kB", run,
                         why="" if game_kb else "the game's process was not in dumpsys meminfo")
-        killed = 1 if (not pid_before or pid_before != pid_after) else 0
+        killed = 1 if pid_before != pid_after else 0
         logs = self.sh("logcat -d -b main -b system -b events -v epoch -t %.3f" % since,
                        "play-run%d-logcat.txt" % run)
         kill_lines = count_kill_lines(logs, game, pid_before)
-        self.record("ram.play.game_killed", max(killed, 1 if kill_lines else 0), "count", run,
-                    pid_before=pid_before, pid_after=pid_after, kill_log_lines=kill_lines)
+        # a game that was not running after its start was never played: no verdict on kills, not a kill
+        self.record("ram.play.game_killed", max(killed, 1 if kill_lines else 0) if pid_before else None, "count",
+                    run, pid_before=pid_before, pid_after=pid_after, kill_log_lines=kill_lines,
+                    why="" if pid_before else "the game was not running 3 s after am start (pidof found nothing)")
         self.sh("am force-stop " + shlex.quote(game))
         self.go_home()
 

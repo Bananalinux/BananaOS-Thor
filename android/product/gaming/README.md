@@ -14,7 +14,7 @@ fragment per area from this directory, always in this order:
 | 3 | `home-boot.mk` | Boot straight into the launcher, the Home key on both screens, immersive and rotation defaults |
 | 4 | `thormenu.mk` | The Thor button menu (AYN's quick menu): in-game, back to play; its Quick Settings tiles |
 | 5 | `parity.mk` | Every capability of the stock Thor: controller, sticks, fan, lights, both screens, docking |
-| 6 | `perf.mk` | Performance profiles (Max / Normal / Power save) and their backends, memory tuning |
+| 6 | `perf.mk` | Memory and responsiveness tuning: zram compressor, lmkd, cached-process limit, pinned and speed-compiled apps (the clock profiles themselves are hypnos-hwd's `PERF SET`) |
 | 7 | `gamemode.mk` | What changes while a game runs; emulator and RetroArch defaults, storage access for ROMs |
 | 8 | `bench.mk` | On-device measurement tools for the stock-versus-ours release criteria |
 | 9 | `branding.mk` | The HypnOS brand: the default wallpaper, which also makes the system colours violet |

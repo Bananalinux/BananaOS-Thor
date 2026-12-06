@@ -267,8 +267,11 @@ to the dock and along it, back up; the bottom screen's grid, its Running tab and
 and the loading indicator for about 1.5 s). Only frames the views ask for are drawn, as on a device. It uses
 `PREVIEW_MEDIA`'s games when set. No video is made, and the frames stay outside the repository.
 
-The same script runs two checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
-asks for no frame once they settle, and the contrast of every text and surface pair is 4.5:1 or more.
+The same script runs three checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
+asks for no frame once they settle; the contrast of every text and surface pair is 4.5:1 or more; and the focus
+check: when the lists change under it (a reload reorders the games played last or adds their row, a task comes
+forward or is closed, an app is uninstalled) the focus stays on its game, app or task, every key and the dock's
+handle work with no games at all, and a tap opens an app while a long press pins it.
 
 ## Verified
 

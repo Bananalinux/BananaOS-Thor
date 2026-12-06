@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BananaLauncher's framework settings, installed only with it (BANANA_LAUNCHER=banana). Priority 950, above
+     BananaFrameworksOverlay (900), like Cocoon's overlay in the other mode (never both: each comes with its launcher). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.bananaos.overlay.launcher.frameworks">
+    <overlay android:targetPackage="android"
+             android:isStatic="true"
+             android:priority="950" />
+</manifest>

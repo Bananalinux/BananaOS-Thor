@@ -227,8 +227,10 @@ signature|installer|verifier|role, so it needs the platform key, not privileged)
 
 - Only if Cocoon is signed by Cocoon's release key (`PackageManager.hasSigningCertificate`, SHA-256 pinned in
   Grants.java and fetch.sh), so another app installed under that name gets nothing.
-- Once per install (keyed by Cocoon's firstInstallTime, in device-protected storage). If the user turns an access
-  off, it stays off, across reboots and Cocoon updates (app-op modes survive updates).
+- Each access once per install (keyed by Cocoon's firstInstallTime and the app-op, in device-protected storage). If
+  the user turns an access off, it stays off, across reboots and Cocoon updates (app-op modes survive updates). One
+  that could not be set (the app-op service not ready at LOCKED_BOOT_COMPLETED) is tried again at BOOT_COMPLETED or
+  the next boot, alone.
 - Off with `persist.hypnos.cocoon.autogrant=false`.
 - Covers a Cocoon the owner installs by hand too, at the next boot.
 

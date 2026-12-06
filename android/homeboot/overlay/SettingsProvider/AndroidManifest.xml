@@ -5,5 +5,5 @@
           package="org.bananaos.overlay.homeboot.settingsprovider">
     <overlay android:targetPackage="com.android.providers.settings"
              android:isStatic="true"
-             android:priority="910" />
+             android:priority="920" />
 </manifest>

@@ -1,19 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- BananaOS home/boot: first-boot settings (target: com.android.providers.settings). Names from frameworks/base
      packages/SettingsProvider/res/values/defaults.xml at lineage-24.0; DatabaseHelper.java loads them into a fresh
-     /data only. android/product/overlay/BananaSettingsProvider sets the lock screen, animation and timeout defaults;
-     none of those is repeated here. -->
+     /data only. Set elsewhere and not repeated here: the lock screen, animation and timeout defaults
+     (android/product/overlay/BananaSettingsProvider) and provisioning, def_device_provisioned /
+     def_user_setup_complete (android/product/strip/provision, BananaProvisionOverlay: the one provisioning
+     mechanism; without it PhoneWindowManager.startDockOrHome() refuses Home while setup is "in progress"). -->
 <resources>
-    <!-- No setup wizard: the device is set up from the first boot (Settings.Global.DEVICE_PROVISIONED, loaded by
-         DatabaseHelper.loadGlobalSettings). Without it PhoneWindowManager.startDockOrHome() refuses the Home key
-         ("Not going home because user setup is in progress") and SystemUI keeps the status bar and quick settings
-         restricted. AOSP's Provision (back once LineageSetupWizard is removed) still runs once on the first boot
-         and sets the same two values; these make the result independent of it. -->
-    <bool name="def_device_provisioned">true</bool>
-
-    <!-- Settings.Secure.USER_SETUP_COMPLETE for the owner (DatabaseHelper.loadSecureSettings). -->
-    <bool name="def_user_setup_complete">true</bool>
-
     <!-- Rotation locked, at rotation 0, which on the Thor is landscape: both panels are portrait panels turned by
          SurfaceFlinger (device/ayn/odin2thor properties/vendor.prop: ro.surface_flinger.primary_display_orientation
          and secondary_display_orientation = ORIENTATION_90), so the logical natural orientation is landscape.

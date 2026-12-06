@@ -6,5 +6,5 @@ system_internal_prop(banana_homeboot_prop)
 # adb (shell) may switch it; init reads it to set qemu.hw.mainkeys (init may read and set every property).
 set_prop(shell, banana_homeboot_prop)
 
-# The Thor menu (android ThorMenu, agent 4) runs as a platform-signed app; it may offer the switch too.
+# The Thor menu (ThorMenu) runs as a platform-signed app; it may offer the switch too.
 set_prop(platform_app, banana_homeboot_prop)

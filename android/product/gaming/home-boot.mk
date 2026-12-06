@@ -8,10 +8,13 @@
 #
 # Depends on (owned elsewhere, not set here):
 #   - Cocoon as the only HOME and the bottom panel's SECONDARY_HOME, config_secondaryHomePackage pointing at it
-#     (agent 3: Cocoon's module and role defaults; today android/product/overlay/BananaFrameworks).
-#   - Launcher3*, LineageSetupWizard and Updater removed (android/product/strip, BananaStrip). With the wizard gone,
-#     AOSP's Provision is installed again (LineageSetupWizard "overrides: Provision" in
-#     packages/apps/SetupWizard/app/Android.bp); it is kept on purpose (see below).
+#     (the Cocoon module: Cocoon's module and role defaults; today android/product/overlay/BananaFrameworks).
+#   - Launcher3* and LineageSetupWizard removed (android/product/strip). Provision does NOT come back: main.mk
+#     collects overrides from the unfiltered package list, so LineageSetupWizard's "overrides: Provision"
+#     (packages/apps/SetupWizard/app/Android.bp) still applies (found by the strip work).
+#   - Provisioning: BananaProvisionOverlay (android/product/strip/provision, installed by gaming/strip.mk in both
+#     editions) sets def_device_provisioned / def_user_setup_complete = true. It is the ONLY provisioning mechanism;
+#     this fragment doesn't repeat it.
 #   - No lock screen, half-length animations (android/product/overlay/BananaSettingsProvider).
 #
 # Switches (set in the environment before "breakfast", like BANANA_STRIP_AGGRESSIVE):
@@ -22,11 +25,11 @@
 BANANA_HOMEBOOT_DIR := vendor/banana/android/homeboot
 
 # --- First run: none. Provisioned from the first boot -----------------------------------------------------------
-# def_device_provisioned / def_user_setup_complete = true (overlay/SettingsProvider): the first activity after boot is
-# Cocoon. Language, Wi-Fi, time zone and (full edition) the Google account are reached from Cocoon or the Thor menu
-# through Settings' own screens. Provision (AOSP, ~100 KB, HOME priority 1) still runs ONCE on the first boot,
-# writes the same two settings and disables itself: kept as a safety net in case an overlay doesn't apply. It never
-# runs again (its component is disabled), so it costs one activity start on the very first boot only.
+# With BananaProvisionOverlay (above) and no wizard or Provision installed, the first HOME after boot is Cocoon
+# (after Settings' FallbackHome for the moment user 0's storage takes to unlock). Language, Wi-Fi, time zone and (full
+# edition) the Google account are reached from Cocoon or the Thor menu through Settings' own screens. Our overlays:
+# no keyguard and no wallpaper wait (Frameworks), rotation (SettingsProvider), Home key (LineageSDK), stats off
+# (LineageSettingsProvider: LineageOS turns them on because its wizard asks; nobody asks here).
 PRODUCT_PACKAGES += \
     BananaHomeBootFrameworksOverlay \
     BananaHomeBootSettingsProviderOverlay \
@@ -67,5 +70,5 @@ PRODUCT_PRIVATE_SEPOLICY_DIRS += \
 # and stopped, not finished. These make sure nothing turns that into a kill:
 #   - "Don't keep activities" off (Settings.Global.ALWAYS_FINISH_ACTIVITIES; AOSP default 0, not changed).
 #   - lmkd: ro.lmk.kill_heaviest_task (banana.mk); the PREVIOUS app adj protects the game just left. Further lmkd
-#     tuning belongs to the memory/performance fragments (agents 2 and 6).
+#     tuning belongs to the memory/performance fragments (the strip and performance fragments).
 # Nothing to set here.

@@ -29,6 +29,8 @@
          change the long press above. Not added: 8 (assist, 583) and 16 (app switch, 580), mapped in the same file
          but not seen as physical buttons on the Thor (UNVERIFIED: check with getevent on a Thor; add them here if
          the pad really sends them). Wake keys (config_deviceHardwareWakeKeys) are left at LineageOS's 64: no pad key
-         wakes the Thor from sleep, only power (and the AYN key, a wakeup gpio in the device tree). -->
+         wakes the screen, only power does. (The AYN key's gpio can wake the SoC, but frameworks/base
+         data/keyboards/Generic.kl maps it as "key 194 F24" without the WAKE flag, so Android doesn't turn the screen
+         on for it; a pad key in a bag can't either.) -->
     <integer name="config_deviceHardwareKeys">67</integer>
 </resources>

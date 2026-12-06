@@ -87,21 +87,32 @@ public class HomeActivity extends Activity {
         Library lib = Core.library;
         List<TopView.Row> rows = new ArrayList<>();
         List<Tile> recent = new ArrayList<>();
-        for (Library.Game g : lib.recent(10)) recent.add(tile(g, g.sys.name, (int) (228 * dp), (int) (128 * dp), v));
+        for (Library.Game g : lib.recent(10)) recent.add(tile(g, (int) (256 * dp), (int) (128 * dp), v));
         rows.add(new TopView.Row("Jump back in", true, recent));
         for (Library.Sys s : lib.systems) {
             if (s.games.isEmpty()) continue;
             List<Tile> l = new ArrayList<>();
-            for (Library.Game g : s.games) l.add(tile(g, null, (int) (96 * dp), (int) (128 * dp), v));
+            for (Library.Game g : s.games) l.add(tile(g, (int) (96 * dp), (int) (128 * dp), v));
             rows.add(new TopView.Row(s.name, false, l));
         }
         v.setData(rows, dock(a, (int) (44 * dp), v));
     }
 
-    private static Tile tile(Library.Game g, String sub, int w, int h, TopView v) {
-        Tile t = new Tile(g.title, sub, g);
+    /** a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone */
+    private static Tile tile(Library.Game g, int w, int h, TopView v) {
+        Tile t = new Tile(g.title, g.sys.name, g);
+        // (a game with a last-played time was played, whatever its counters say: never "Not played yet" in the recent row)
+        t.meta = played(g.seconds, Math.max(g.plays, g.last > 0 ? 1 : 0));
+        if (g.sys.name != null) t.tone = (g.sys.name.hashCode() & 0x7fffffff) % 3;
         Art.cover(t, g.cover, w, h, v::invalidate);
         return t;
+    }
+
+    /** "12 h played", "40 min played", "Played once", or "Not played yet" */
+    static String played(long seconds, int plays) {
+        if (seconds >= 3600) return seconds / 3600 + " h played";
+        if (seconds >= 60) return seconds / 60 + " min played";
+        return plays > 1 ? "Played " + plays + " times" : plays == 1 ? "Played once" : "Not played yet";
     }
 
     // ---- the dock: pinned apps (BottomActivity's Apps tab pins and unpins with X or a long press) -----------------

@@ -139,7 +139,7 @@ public class BottomActivity extends Activity {
     /** the drawer's list (on start and when packages change); icons come in as they are made */
     void appsChanged() {
         if (view == null) return;
-        int icon = (int) (60 * getResources().getDisplayMetrics().density);
+        int icon = (int) (64 * getResources().getDisplayMetrics().density);
         List<Tile> tiles = new ArrayList<>();
         for (Apps.Entry e : Apps.list()) {
             if (e.pkg.equals(getPackageName())) continue;

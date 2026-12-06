@@ -55,7 +55,7 @@ public final class Theme17 {
     public static final float FOCUS_SCALE = 1.06f, FOCUS_OUTLINE = 3, FOCUS_GAP = 3;
 
     // ---- type scale (sp); weight 500 is "sans-serif-medium", 400 is Typeface.DEFAULT ----------------------------
-    public static final float DISPLAY_SMALL = 36, HEADLINE_LARGE = 32, HEADLINE_MEDIUM = 28, HEADLINE_SMALL = 24,
+    public static final float DISPLAY_MEDIUM = 45, DISPLAY_SMALL = 36, HEADLINE_LARGE = 32, HEADLINE_MEDIUM = 28, HEADLINE_SMALL = 24,
         TITLE_LARGE = 22, TITLE_MEDIUM = 16, TITLE_SMALL = 14, BODY_LARGE = 16, BODY_MEDIUM = 14,
         LABEL_LARGE = 14, LABEL_MEDIUM = 12, LABEL_SMALL = 11;
     /** medium weight (500): titleMedium, titleSmall, labelLarge/Medium/Small */

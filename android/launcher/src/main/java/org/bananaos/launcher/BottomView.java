@@ -2,6 +2,8 @@ package org.bananaos.launcher;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -52,11 +54,13 @@ public class BottomView extends View {
     private int battery = -1, wifi = -1;
     private boolean charging;
     private String pct = "";	// (made when the status changes, not per frame)
-    private final String[] runningLabel = new String[1];
+    private String runCount;	// (how many are running, for the tab's badge: made when the list changes)
+    private final Paint fade;	// (the background from clear to solid: the grid's ends)
 
     public BottomView(Context c, Tokens t, float density) {
         super(c);
         d = new Draw(t, density, 1f);
+        fade = Draw.gradient(0, 1, new int[] { Draw.withAlpha(t.surfaceContainerLowest, 0f), t.surfaceContainerLowest }, new float[] { 0f, 1f });
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
@@ -72,7 +76,7 @@ public class BottomView extends View {
     public void setRunning(List<Tile> list) {
         running.clear();
         running.addAll(list);
-        runningLabel[0] = null;
+        runCount = running.isEmpty() ? null : String.valueOf(running.size());
         if (tab == RUNNING) clampFocus();
         invalidate();
     }
@@ -108,9 +112,10 @@ public class BottomView extends View {
     }
 
     // ---- geometry (dp) -------------------------------------------------------------------------------------------
-    private static final float SIDE = 24, STATUS = 44, TABS_TOP = 52, TABS_H = 44, SEARCH_TOP = 112, SEARCH_H = 52,
-            GRID_TOP = 184, CELL_H = 108, ICON = 60, RUN_TOP = 128, RUN_W = 248, RUN_THUMB = 140, RUN_H = 140 + 52,
-            CLEAR_H = 44;
+    // (on the 8dp grid; a running card: 8 around its picture, the picture, a foot with the name and the close button)
+    private static final float SIDE = 24, TABS_TOP = 52, TABS_H = 44, SEARCH_TOP = 112, SEARCH_H = 52,
+            GRID_TOP = 200, CELL_H = 112, ICON = 64, RUN_TOP = 104, RUN_W = 264, RUN_THUMB = 144, RUN_FOOT = 56,
+            RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 44;
 
     private int cols() { return Math.max(3, (int) ((getWidth() / d.dp - 2 * SIDE) / 112)); }
     private float cellW() { return (getWidth() - 2 * SIDE * d.dp) / cols(); }
@@ -285,8 +290,8 @@ public class BottomView extends View {
             int i = (int) ((x - SIDE * dp + runScroll.value) / ((RUN_W + 16) * dp));
             if (i < 0 || i >= running.size() || listener == null) return true;
             float cardX = SIDE * dp + i * (RUN_W + 16) * dp - runScroll.value;
-            // the close button in the card's corner
-            if (x > cardX + (RUN_W - 52) * dp && y < top + 52 * dp) listener.close(running.get(i));
+            // the close button at the right of the card's foot
+            if (x > cardX + (RUN_W - 60) * dp && y > top + (RUN_H - RUN_FOOT) * dp) listener.close(running.get(i));
             else listener.resume(running.get(i));
             return true;
         }
@@ -302,22 +307,25 @@ public class BottomView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        long now = System.nanoTime();
+        long now = SystemClock.elapsedRealtimeNanos();
         float dt = lastFrame == 0 ? 0f : (now - lastFrame) / 1e9f;
         lastFrame = now;
         boolean moving = scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
                 | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | ringAlpha.step(dt);
         Tokens t = d.t;
-        float dp = d.dp, W = getWidth();
+        float dp = d.dp, W = getWidth(), H = getHeight();
         c.drawColor(t.surfaceContainerLowest);
 
         if (tab == APPS) drawApps(c); else drawRunning(c);
 
-        // status row and tabs over the content (drawn last: the grid scrolls under them)
-        c.save();
-        c.clipRect(0, 0, W, (tab == APPS ? SEARCH_TOP + SEARCH_H + 12 : RUN_TOP) * dp);
-        c.drawColor(t.surfaceContainerLowest);
-        c.restore();
+        // status row and tabs over the content (drawn last: the grid scrolls under them and fades out at both ends)
+        if (tab == APPS) {
+            float edge = (SEARCH_TOP + SEARCH_H + 12) * dp;
+            d.fill.setColor(t.surfaceContainerLowest);
+            c.drawRect(0, 0, W, edge, d.fill);
+            d.unit(c, fade, 0, edge + 12 * dp, W, edge);
+            d.unit(c, fade, 0, H - 24 * dp, W, H);
+        }
         d.label(c, time, SIDE * dp, 30 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
         String pct = this.pct;
         float pw = d.width(pct, Tokens.LABEL_LARGE, d.medium);
@@ -344,102 +352,138 @@ public class BottomView extends View {
     private void drawTabs(Canvas c) {
         Tokens t = d.t;
         float dp = d.dp, x = tabsLeft(), y = TABS_TOP * dp, w = tabW(), h = TABS_H * dp;
-        // a connected button group: the selected one filled (secondary container), the other outlined in tone
+        // a connected button group: the selected button a full pill in the secondary container, the other squarer
+        // on the side they meet (the shape follows the selection on a spring)
         float sel = tabPos.value;
         for (int i = 0; i < 2; i++) {
             float bx = x + i * (w + 4 * dp);
-            float on = 1f - Math.min(1f, Math.abs(sel - i));
-            d.round(c, bx, y, bx + w, y + h, Tokens.PILL, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
-            if (runningLabel[0] == null) runningLabel[0] = running.isEmpty() ? "Running" : "Running \u00b7 " + running.size();
-            String l = i == 0 ? "Apps" : runningLabel[0];
-            float lw = d.width(l, Tokens.LABEL_LARGE, d.medium);
-            d.label(c, l, bx + (w - lw) / 2, y + h / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium,
-                    Draw.mix(t.onSurfaceVariant, t.onSecondaryContainer, on));
+            float on = Math.max(0f, 1f - Math.abs(sel - i));
+            float inner = (Tokens.CORNER_SMALL + (TABS_H / 2 - Tokens.CORNER_SMALL) * Math.min(1f, on)) * dp;
+            d.round(c, bx, y, bx + w, y + h, i == 0 ? h / 2 : inner, i == 0 ? inner : h / 2,
+                    Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
+            String l = i == 0 ? "Apps" : "Running";
+            String n = i == 1 ? runCount : null;
+            float lw = d.width(l, Tokens.LABEL_LARGE, d.medium), badge = n == null ? 0 : 28 * dp;
+            float lx = bx + (w - lw - badge) / 2;
+            d.label(c, l, lx, y + h / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, Draw.mix(t.onSurfaceVariant, t.onSecondaryContainer, on));
+            if (n != null) {
+                // how many are running: a badge after the label
+                float nw = d.width(n, Tokens.LABEL_MEDIUM, d.medium), bw = Math.max(20 * dp, nw + 12 * dp);
+                d.round(c, lx + lw + 8 * dp, y + h / 2 - 10 * dp, lx + lw + 8 * dp + bw, y + h / 2 + 10 * dp, Tokens.PILL,
+                        Draw.mix(t.surfaceContainerHighest, t.primary, on));
+                d.label(c, n, lx + lw + 8 * dp + (bw - nw) / 2, y + h / 2 + 4.3f * dp, Tokens.LABEL_MEDIUM, d.medium,
+                        Draw.mix(t.onSurface, t.onPrimary, on));
+            }
         }
+        // the shoulder buttons that switch the tabs, beside the group
+        d.button(c, "L1", x - 44 * dp, y + h / 2, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
+        d.button(c, "R1", x + 2 * w + 4 * dp + 14 * dp, y + h / 2, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
     }
 
     private void drawSearch(Canvas c) {
         Tokens t = d.t;
-        float dp = d.dp, y = SEARCH_TOP * dp, h = SEARCH_H * dp;
-        d.round(c, SIDE * dp, y, getWidth() - SIDE * dp, y + h, Tokens.PILL, t.surfaceContainerHigh);
+        float dp = d.dp, y = SEARCH_TOP * dp, h = SEARCH_H * dp, W = getWidth();
+        d.round(c, SIDE * dp, y, W - SIDE * dp, y + h, Tokens.PILL, t.surfaceContainerHigh);
         d.search(c, SIDE * dp + 30 * dp, y + h / 2, 20 * dp, t.onSurfaceVariant);
         String s = query.isEmpty() ? "Search apps" : query;
         d.label(c, s, SIDE * dp + 56 * dp, y + h / 2 + 6 * dp, Tokens.BODY_LARGE, d.regular, query.isEmpty() ? t.onSurfaceVariant : t.onSurface);
+        d.button(c, "Y", W - SIDE * dp - 40 * dp, y + h / 2, 24 * dp, t.surfaceContainerHighest, t.onSurfaceVariant);
     }
 
     private void drawApps(Canvas c) {
         Tokens t = d.t;
-        float dp = d.dp, top = GRID_TOP * dp, cw = cellW();
+        float dp = d.dp, top = GRID_TOP * dp, cw = cellW(), W = getWidth(), H = getHeight();
         int cols = cols();
         int first = Math.max(0, (int) (scroll.value / (CELL_H * dp)) * cols - cols);
-        int save = c.save();
-        c.clipRect(0, (SEARCH_TOP + SEARCH_H + 8) * dp, getWidth(), getHeight());
         if (shown.isEmpty()) {
-            String s = apps.isEmpty() ? "Loading apps…" : "No apps match";
-            float w = d.width(s, Tokens.BODY_LARGE, d.regular);
-            d.label(c, s, (getWidth() - w) / 2, top + 48 * dp, Tokens.BODY_LARGE, d.regular, t.onSurfaceVariant);
+            // nothing to show: say why, with the stack glyph on a tonal disc
+            boolean loading = apps.isEmpty();
+            String a = loading ? "Loading apps…" : "No apps match", b = loading ? "One moment" : "Try another name, or clear the search";
+            float cy = top + 72 * dp;
+            d.fill.setColor(t.surfaceContainerHigh);
+            c.drawCircle(W / 2, cy, 40 * dp, d.fill);
+            d.search(c, W / 2, cy, 32 * dp, t.primary);
+            d.label(c, a, (W - d.width(a, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
+            d.label(c, b, (W - d.width(b, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
+            return;
+        }
+        boolean lit = area == ITEMS && ringAlpha.target > 0;
+        if (lit && ringPlaced) {
+            // the focused cell's plate: it glides with the ring, under the icons
+            float cx = ringX.value + ringW.value / 2, y = ringY.value + scroll.target - scroll.value;
+            d.round(c, cx - cw / 2 + 4 * dp, y - 12 * dp, cx + cw / 2 - 4 * dp, y + (CELL_H - 12) * dp, Tokens.CONTAINER * dp,
+                    Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value));
         }
         for (int i = first; i < shown.size(); i++) {
             int col = i % cols, row = i / cols;
             float y = top + row * CELL_H * dp - scroll.value;
-            if (y > getHeight()) break;
+            if (y > H) break;
             Tile tile = shown.get(i);
             float cx = SIDE * dp + col * cw + cw / 2, s = ICON * dp;
-            boolean focused = area == ITEMS && index == i && ringAlpha.target > 0;
+            boolean focused = lit && index == i;
             float g = focused ? grow.value : 0, grown = s * (1 + (Tokens.FOCUS_SCALE - 1) * g), off = (grown - s) / 2;
-            if (tile.image != null) d.card(c, tile, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, grown / 2, false);
-            else {
-                int bg = tile.tone == 0 ? t.primaryContainer : tile.tone == 1 ? t.secondaryContainer : t.tertiaryContainer;
-                int fg = tile.tone == 0 ? t.onPrimaryContainer : tile.tone == 1 ? t.onSecondaryContainer : t.onTertiaryContainer;
-                d.round(c, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, Tokens.PILL, bg);
-                String l = tile.initial;
-                float lw = d.width(l, Tokens.HEADLINE_SMALL, d.medium);
-                d.label(c, l, cx - lw / 2, y + s / 2 + 9 * dp, Tokens.HEADLINE_SMALL, d.medium, fg);
-            }
-            d.text.setTypeface(d.regular);
-            d.text.setTextSize(Tokens.LABEL_MEDIUM * d.sp);
+            if (tile.image != null) d.art(c, tile, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, grown / 2, 0);
+            else d.plate(c, tile, cx - s / 2 - off, y - off, cx + s / 2 + off, y + s + off, grown / 2, cx, y + s / 2, grown);
+            // the label, centered on up to two lines: broken for the medium weight (the wider), drawn medium when focused
+            float lw = cw - 16 * dp;
+            d.text.setTypeface(d.medium);
+            d.text.setTextSize(Tokens.LABEL_LARGE * d.sp);
+            d.lines(tile, lw);
+            if (!focused) d.text.setTypeface(d.regular);
             d.text.setColor(focused ? t.onSurface : t.onSurfaceVariant);
-            float lw = Math.min(cw - 8 * dp, d.text.measureText(tile.cut != null && tile.cutFor == cw - 8 * dp ? tile.cut : d.cut(tile.title, cw - 8 * dp)));
-            d.textIn(c, tile, cx - lw / 2, y + s + 22 * dp, cw - 8 * dp);
+            c.drawText(tile.line1, cx - d.text.measureText(tile.line1) / 2, y + s + 22 * dp, d.text);
+            if (tile.line2 != null) c.drawText(tile.line2, cx - d.text.measureText(tile.line2) / 2, y + s + 40 * dp, d.text);
         }
-        c.restoreToCount(save);
     }
 
     private void drawRunning(Canvas c) {
         Tokens t = d.t;
-        float dp = d.dp, top = (RUN_TOP + 16) * dp;
+        float dp = d.dp, top = (RUN_TOP + 16) * dp, W = getWidth(), H = getHeight();
         if (running.isEmpty()) {
-            String a = "Nothing running", b = "Games and apps you open show up here";
-            float wa = d.width(a, Tokens.TITLE_LARGE, d.regular), wb = d.width(b, Tokens.BODY_MEDIUM, d.regular);
-            d.label(c, a, (getWidth() - wa) / 2, top + 96 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
-            d.label(c, b, (getWidth() - wb) / 2, top + 124 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
+            String a = "Nothing running", b = "Games and apps you open show up here, ready to go back to";
+            float cy = top + 88 * dp;
+            d.fill.setColor(t.surfaceContainerHigh);
+            c.drawCircle(W / 2, cy, 40 * dp, d.fill);
+            d.stack(c, W / 2, cy, 52 * dp, t.primary);
+            d.label(c, a, (W - d.width(a, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
+            d.label(c, b, (W - d.width(b, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
             return;
         }
         for (int i = 0; i < running.size(); i++) {
             Tile tile = running.get(i);
             float x = SIDE * dp + i * (RUN_W + 16) * dp - runScroll.value;
-            if (x > getWidth() || x + RUN_W * dp < 0) continue;
+            if (x > W || x + RUN_W * dp < 0) continue;
             boolean focused = area == ITEMS && index == i && ringAlpha.target > 0;
             float g = focused ? grow.value : 0, k = 1 + (Tokens.FOCUS_SCALE - 1) * g;
             float w = RUN_W * dp * k, h = RUN_H * dp * k, cx = x + RUN_W * dp / 2, cy = top + RUN_H * dp / 2;
             float l = cx - w / 2, tp = cy - h / 2, rad = (Tokens.CORNER_LARGE + (Tokens.CONTAINER - Tokens.CORNER_LARGE) * g) * dp;
+            d.shadow(c, l, tp, l + w, tp + h, rad, g);
             d.round(c, l, tp, l + w, tp + h, rad, focused ? t.secondaryContainer : t.surfaceContainerHigh);
-            float pad = 8 * dp * k, thumbH = RUN_THUMB * dp * k;
-            d.card(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH - pad, rad - pad, false);
+            // the task's last picture (or its plate), then a foot with its name and the close button
+            float pad = 8 * dp * k, thumbH = RUN_THUMB * dp * k, foot = tp + pad + thumbH + RUN_FOOT * dp * k / 2;
+            if (tile.image != null) d.art(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, 0);
+            else d.plate(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, cx, tp + pad + thumbH / 2, 72 * dp);
             d.text.setTypeface(d.medium);
             d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
             d.text.setColor(focused ? t.onSecondaryContainer : t.onSurface);
-            d.textIn(c, tile, l + 16 * dp, tp + thumbH + 34 * dp * k, w - 32 * dp);
-            // close: a small tonal circle in the corner
-            float bx = l + w - 30 * dp, by = tp + 30 * dp;
-            d.fill.setColor(Draw.withAlpha(t.surfaceContainerHighest, 0.92f));
+            d.textIn(c, tile, l + 20 * dp, foot + 2 * dp, RUN_W * dp - 84 * dp);
+            float bx = l + w - 32 * dp * k, by = foot - 4 * dp;
+            d.fill.setColor(focused ? Draw.withAlpha(t.onSecondaryContainer, 0.14f) : t.surfaceContainerHighest);
             c.drawCircle(bx, by, 16 * dp, d.fill);
-            d.cross(c, bx, by, 10 * dp, t.onSurface);
+            d.cross(c, bx, by, 10 * dp, focused ? t.onSecondaryContainer : t.onSurface);
         }
         // Close all: a tonal pill under the cards
-        float w = 136 * dp, x = (getWidth() - w) / 2f, y = top + RUN_H * dp + 28 * dp;
+        float w = 136 * dp, x = (W - w) / 2f, y = top + RUN_H * dp + 28 * dp;
         d.round(c, x, y, x + w, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
         float lw = d.width("Close all", Tokens.LABEL_LARGE, d.medium);
         d.label(c, "Close all", x + (w - lw) / 2, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
+        // what the buttons do here, at the foot
+        float hy = H - 36 * dp, wa = d.width("Go back to it", Tokens.LABEL_LARGE, d.regular), wx = d.width("Close", Tokens.LABEL_LARGE, d.regular);
+        float hx = (W - (24 + 8 + 24 + 24 + 8) * dp - wa - wx) / 2;
+        d.button(c, "A", hx, hy, 24 * dp, t.surfaceContainerHighest, t.onSurface);
+        d.label(c, "Go back to it", hx + 32 * dp, hy + 5 * dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
+        hx += 32 * dp + wa + 24 * dp;
+        d.button(c, "X", hx, hy, 24 * dp, t.surfaceContainerHighest, t.onSurface);
+        d.label(c, "Close", hx + 32 * dp, hy + 5 * dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
     }
 }

@@ -13,6 +13,7 @@
 #define BANANA_HWD_PARITY_H
 
 #include "hw.h"
+#include "padff.h"
 #include "padmap.h"
 
 struct parity_config {
@@ -43,6 +44,8 @@ struct parity {
     int touch_fd[2];             /* top, bottom: the grabbed digitiser (touch off), or -1 (not kept across starts) */
     struct padmap map;
     int pad_fd, ui_pad_fd, ui_mouse_fd;   /* the grabbed pad, the virtual pad and mouse (uinput) */
+    int ff_on;                   /* the real pad has force feedback, passed through (padff.h) */
+    struct padff ff;
     char pad_path[HWD_PATH];
     long long next_bypass, next_remap;
 };
@@ -62,6 +65,7 @@ void parity_stop(struct parity *p);   /* touch given back, the pad released */
 int pad_remap_start(struct parity *p, struct hwd *h);   /* 0, or -1 if the pad or uinput isn't there */
 void pad_remap_stop(struct parity *p);
 void pad_remap_read(struct parity *p, long long now_ms);
+void pad_remap_ui_read(struct parity *p);   /* the virtual pad's fd (poll it while ff_on): a game's rumble */
 int pad_remap_tick(struct parity *p, long long now_ms, int elapsed_ms);   /* 1 while it wants ticks */
 int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n);   /* an fd, or -1 */
 

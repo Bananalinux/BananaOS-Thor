@@ -86,7 +86,7 @@ fails on two things that are not mine:
 
 - DC dimming, OLED protection and app auto-launch: gaps, with proposals in parity.md. No overlay was added; nothing
   was verified that would justify one.
-- Rumble is lost while the remap layer runs: the uinput pad has no force feedback.
+- Rumble and the remap layer: the built-in pad has no force feedback (moorechip-joystick.c registers no EV_FF); the Thor's rumble is the system vibrator, which the layer doesn't touch. For a pad with force feedback, the uinput pad now passes effects through (padff.c, follow-up below).
 - Whether games list both the grabbed original pad and "Banana Pad" is unverified.
 - AynParts conflicts with banana-hwd: it writes the same nodes and restores its own at boot. Remove it or leave it
   unused.

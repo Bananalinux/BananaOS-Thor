@@ -76,7 +76,7 @@ to be checked on a stock Thor.
 | input.home_key | The pad's Home goes Home | yes | upstream .kl `102 HOME` | press in a game | upstream |
 | input.ayn_key | AYN key: short press opens the panel, long press turns the bottom screen off | yes | `banana-hwd` reports `EVENT home tap/hold` (KEY_F24 on gpio-keys); ThorMenu opens on tap. Long press: ThorMenu requests `TOP_SCREEN_ONLY` | press; hold | ThorMenu |
 | input.gyro | Gyroscope | yes | upstream sensor HAL | `adb shell dumpsys sensorservice \| grep -i gyro` | upstream |
-| input.rumble | Rumble | yes | upstream (how it is wired is unverified: the pad's force feedback or the vibrator HAL). **While the remap layer runs, rumble sent to the pad is lost**: the uinput pad has no force feedback | a rumble test with and without `PAD REMAP` | upstream; remap caveat |
+| input.rumble | Rumble | yes | upstream: the system vibrator. The built-in pad has no force feedback (kernel/ayn common-modules `moorechip-joystick.c` at lineage-24.0 `1a6f0aa` registers no EV_FF), so the remap layer doesn't touch rumble. For a pad that has force feedback, the remap layer's uinput pad offers the same effects and passes uploads, erases and plays to it (padff.c; tests/padff-test.c) | a rumble test in a game with and without `PAD REMAP`; `adb shell dumpsys vibrator_manager` | upstream |
 | (new) input.follow_touch | Input goes to the panel last touched | yes | upstream: per-display focus (odin2thor overlay) | touch the bottom panel, press A | upstream |
 | input.bt_controller | Bluetooth controllers | yes | upstream | pair one | upstream |
 

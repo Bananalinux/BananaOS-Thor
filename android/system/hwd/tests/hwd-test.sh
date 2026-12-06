@@ -37,17 +37,19 @@ put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
 F="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-format-truncation"
 GP=$HERE/../../gaming/profiles
 $CC $F -I"$GP" -I"$HERE" -o "$T/banana-hwd" "$HERE/banana-hwd.c" "$HERE/hw.c" "$HERE/parity.c" "$HERE/pad.c" \
-    "$HERE/padmap.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" -lm || { echo "FAIL build"; exit 1; }
+    "$HERE/padff.c" "$HERE/padmap.c" "$GP/gameprof.c" "$GP/topapp.c" "$GP/gameprof_hwd.c" -lm || { echo "FAIL build"; exit 1; }
 printf "[@settings]\nrestore_delay_ms = 0\n[com.armsx2]\nperf = performance\nfan = max\nsystem = ps2\n" > "$T/gp-sys.conf"
 export BANANA_GAMEPROF_SYS=$T/gp-sys.conf BANANA_GAMEPROF_USER=$T/gp-user.conf
 $CC $F -o "$T/banana-hwc" "$HERE/banana-hwc.c" || { echo "FAIL build"; exit 1; }
 # (with ASan and UBSan where the compiler has their runtimes, else plain)
 SAN="ASan, UBSan"
-$CC $F -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/padmap-test" "$HERE/tests/padmap-test.c" \
-    "$HERE/padmap.c" -lm 2>/dev/null || { SAN="no sanitizers here"
-    $CC $F -o "$T/padmap-test" "$HERE/tests/padmap-test.c" "$HERE/padmap.c" -lm || { echo "FAIL build padmap-test"; exit 1; }; }
+SANF="-fsanitize=address,undefined -fno-sanitize-recover=all"
+$CC $F $SANF -o "$T/padmap-test" "$HERE/tests/padmap-test.c" "$HERE/padmap.c" -lm 2>/dev/null || { SAN="no sanitizers here"; SANF=; }
+$CC $F $SANF -o "$T/padmap-test" "$HERE/tests/padmap-test.c" "$HERE/padmap.c" -lm || { echo "FAIL build padmap-test"; exit 1; }
+$CC $F $SANF -o "$T/padff-test" "$HERE/tests/padff-test.c" "$HERE/padff.c" || { echo "FAIL build padff-test"; exit 1; }
 ok "builds with $CC -Werror"
 "$T/padmap-test" && ok "padmap-test ($SAN)" || no "padmap-test"
+"$T/padff-test" && ok "padff-test: rumble through the remap layer ($SAN)" || no "padff-test"
 
 common_tree() {   # common_tree <root>: CPUs, memory, battery
     R=$1

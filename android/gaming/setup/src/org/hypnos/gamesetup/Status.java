@@ -27,6 +27,18 @@ final class Status {
         mPrefs.edit().putBoolean(KEY_RUNNING, true).commit();
     }
 
+    /**
+     * At boot, before the job (which waits a minute or more): no run is going on, and an install the last boot
+     * didn't finish (the device turned off part way) is not "installing" any more; the job decides it again.
+     */
+    static void afterBoot(Context c) {
+        SharedPreferences p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        SharedPreferences.Editor e = p.edit().putBoolean(KEY_RUNNING, false);
+        for (java.util.Map.Entry<String, ?> x : p.getAll().entrySet())
+            if (INSTALLING.equals(x.getValue())) e.remove(x.getKey());
+        e.apply();
+    }
+
     void set(String pkg, String state) {
         mPrefs.edit().putString(pkg, state).commit();
         send(pkg, state);

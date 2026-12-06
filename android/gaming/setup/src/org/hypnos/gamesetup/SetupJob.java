@@ -94,9 +94,20 @@ public class SetupJob extends JobService {
         return true;
     }
 
-    /** @return whether to run again (stopped part way) */
+    /**
+     * @return whether to run again (stopped part way). The status says the run is over however it ends (done,
+     * stopped part way, or an exception): a frontend never waits on a run that isn't happening.
+     */
     boolean run() {
         Status status = new Status(this);
+        try {
+            return installAll(status);
+        } finally {
+            status.done();
+        }
+    }
+
+    private boolean installAll(Status status) {
         File[] apks = APK_DIR.listFiles((d, n) -> n.endsWith(".apk"));
         if (apks == null) apks = new File[0];
         Arrays.sort(apks);
@@ -131,7 +142,6 @@ public class SetupJob extends JobService {
             }
         }
         grantStorage();
-        status.done();
         return false;
     }
 

@@ -227,6 +227,7 @@ public class BottomActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (Keys.repeat(e)) return true;
         if (search != null && search.getVisibility() == View.VISIBLE && e.getAction() == KeyEvent.ACTION_DOWN
                 && (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B || e.getKeyCode() == KeyEvent.KEYCODE_BACK)) {
             closeSearch(true);

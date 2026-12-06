@@ -368,7 +368,7 @@ public class HomeActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         // (B after the views: they have no use for it today, but one that does, a sheet or a page, comes first)
-        return Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e) || Keys.back(e);
+        return Keys.repeat(e) || Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e) || Keys.back(e);
     }
 
     // (Back: Activity's own key handling ends here; B is Keys.back's, which takes it before Android makes it a Back)

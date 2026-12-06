@@ -56,7 +56,9 @@ violet scheme (`branding/hypnos/make-palette.py`). On the device the default wal
 - With no games at all, a panel where the shelves would be says where games go; games copied there appear on their
   own (the folders are looked at every 5 s while Home shows no games).
 - Keys: the D-pad moves (the left stick too, through the framework's joystick-to-D-pad translation), L1 jumps to the
-  first row and R1 to the dock, A opens. Touch: tap, and swipe a shelf sideways or the page up and down.
+  first row and R1 to the dock, A opens. A held D-pad repeats; a held pad button acts once (`Keys.repeat`, both
+  screens: a held A no longer starts a game twice, a held X no longer pins and unpins). Touch: tap, and swipe a
+  shelf sideways or the page up and down.
 
 ### Bottom screen (BottomActivity, `BottomView`)
 

@@ -416,6 +416,13 @@ public final class Preview {
         host.closedRow = null;
         key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
         check(host.closedRow == null && host.footers == 1, "X on the game's row is Close game (it asks)");
+        // a held X repeats: the repeats never answer Close game's question (nor a held A flip a switch to and fro)
+        for (int i = 1; i <= 10; i++) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_X, i));
+        v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_X));
+        check(host.footers == 1, "a held X's repeats do nothing (" + host.footers + " presses)");
+        for (int i = 1; i <= 3; i++) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, i));
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        check(host.closedRow != null && host.closedRow.label.equals("Chrome"), "a held d-pad's repeats still move (" + (host.closedRow == null ? null : host.closedRow.label) + ")");
 
         System.out.println("motion: " + checks + " checks, " + failed + " failed");
         if (failed > 0) System.exit(1);

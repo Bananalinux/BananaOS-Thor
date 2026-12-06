@@ -764,6 +764,9 @@ final class MenuView extends View {
             if (isPress(code)) release();
             return isOurs(code) || super.dispatchKeyEvent(e);
         }
+        // a held button repeats: only the d-pad's repeats move (rows, a slider); A, B, X, Y, L1 and R1 act once per
+        // press, or a held X would answer Close game's question itself, a held A flip a switch back and forth
+        if (e.getRepeatCount() > 0 && !isDirection(code)) return isOurs(code) || super.dispatchKeyEvent(e);
         final int n = nRows();
         final int was = sel;
         switch (code) {
@@ -822,6 +825,11 @@ final class MenuView extends View {
     private static boolean isPress(int code) {
         return code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
             || code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_Y;
+    }
+
+    private static boolean isDirection(int code) {
+        return code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT
+            || code == KeyEvent.KEYCODE_DPAD_RIGHT;
     }
 
     private static boolean isOurs(int code) {

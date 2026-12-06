@@ -20,7 +20,13 @@ cc_binary {
     srcs: [
         "banana-hwd.c",
         "hw.c",
+        "pad.c",
+        "padmap.c",
+        "parity.c",
     ],
+    // The per-game profiles (android/gaming/profiles, PROFILE) are wired in banana-hwd.c behind BANANA_GAMEPROF.
+    // When that directory has a filegroup for its sources (gameprof.c, gameprof_hwd.c, topapp.c), add it here with
+    // its include directory and cflags: ["-DBANANA_GAMEPROF"].
     init_rc: ["banana-hwd.rc"],
     required: [
         "banana-hwd.conf",

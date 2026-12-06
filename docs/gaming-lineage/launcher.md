@@ -63,7 +63,8 @@ violet scheme (`branding/hypnos/make-palette.py`). On the device the default wal
   labels on up to two lines. The focused cell gets a plate as well as the ring.
 - Running: one card per task with its snapshot, and a foot with its label and a close button. X closes, and
   "Close all" is under the cards. A on a card brings the task back on the display it was on. The list is polled
-  every 3 s, but only while the tab is visible. With nothing running, a glyph and two lines say so.
+  every 3 s, but only while the tab is visible; a poll asks for snapshots only for new cards (the others keep theirs,
+  and get fresh ones when the launcher comes back or the tab is opened). With nothing running, a glyph and two lines say so.
 - L1/R1 switch the tabs. The buttons that do things are drawn where they apply (L1, R1, Y, A, X).
 - On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead.
 

@@ -17,7 +17,9 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * SECONDARY_HOME: the bottom screen (display 1) as the companion (BottomView: the app drawer, the running-games
@@ -30,7 +32,7 @@ public class BottomActivity extends Activity {
     private TopView tv;
     private EditText search;
     private final Runnable statusChanged = this::status, libraryChanged = this::fillTv;
-    private final Runnable poll = this::pollTasks;
+    private final Runnable poll = () -> { tasksChanged(false); pollTasks(); };
     private boolean resumed;
 
     @Override
@@ -109,12 +111,12 @@ public class BottomActivity extends Activity {
             }
         }
         @Override public void close(Tile t) {
-            if (t.payload instanceof Switcher.Task) { Switcher.close(((Switcher.Task) t.payload).taskId); tasksChanged(); }
+            if (t.payload instanceof Switcher.Task) { Switcher.close(((Switcher.Task) t.payload).taskId); tasksChanged(false); }
         }
         @Override public void closeAll() {
             new Thread(() -> {
                 for (Switcher.Task task : Switcher.list(32)) Switcher.close(task.taskId);
-                Core.ui.post(BottomActivity.this::tasksChanged);
+                Core.ui.post(() -> tasksChanged(false));
             }, "hypnos-close").start();
         }
         @Override public void search() {
@@ -130,7 +132,7 @@ public class BottomActivity extends Activity {
             Toast.makeText(BottomActivity.this, e.label + (pinned ? " pinned to the dock" : " taken off the dock"), Toast.LENGTH_SHORT).show();
             HomeActivity.refresh();
         }
-        @Override public void tabChanged(int tab) { if (tab == BottomView.RUNNING) pollTasks(); }
+        @Override public void tabChanged(int tab) { if (tab == BottomView.RUNNING) { tasksChanged(); pollTasks(); } }
     };
 
     private void closeSearch(boolean clear) {
@@ -155,28 +157,49 @@ public class BottomActivity extends Activity {
         view.setApps(tiles);
     }
 
-    /** the running tasks again (a game started or ended, the tab opened); thumbnails come in as they are made */
-    void tasksChanged() {
+    /** the running tasks again (a game started or ended, the tab opened); fresh thumbnails come in as they are made */
+    void tasksChanged() { tasksChanged(true); }
+
+    // the cards shown now, by task id: a list made again keeps each card's picture until its new one comes, so the
+    // Running tab never flashes back to the plates; listing: a list on its way (another ask waits for it, once)
+    private final Map<Integer, Tile> taskTiles = new HashMap<>();
+    private boolean listing, again, againPictures;
+
+    /**
+     * pictures: snapshots asked for again (the launcher came back: the tasks were drawn since); false (the 3 s poll,
+     * while nothing in the background draws new snapshots): only for cards that have none yet.
+     */
+    private void tasksChanged(boolean pictures) {
         if (view == null) return;
+        if (listing) { again = true; againPictures |= pictures; return; }
+        listing = true;
         new Thread(() -> {
             List<Switcher.Task> tasks = Switcher.list(12);
             Core.ui.post(() -> {
+                Map<Integer, Tile> before = new HashMap<>(taskTiles);
+                taskTiles.clear();
                 List<Tile> tiles = new ArrayList<>();
                 for (Switcher.Task task : tasks) {
-                    Tile t = new Tile(task.label, null, task);
-                    Art.later(t, task::thumbnail, view::invalidate);
+                    Tile t = new Tile(task.label, null, task), old = before.get(task.taskId);
+                    if (old != null) { t.image = old.image; t.average = old.average; }
+                    if (pictures || t.image == null) Art.later(t, task::thumbnail, view::invalidate);
+                    taskTiles.put(task.taskId, t);
                     tiles.add(t);
                 }
                 view.setRunning(tiles);
+                listing = false;
+                if (again) { boolean p = againPictures; again = againPictures = false; tasksChanged(p); }
             });
         }, "hypnos-tasks").start();
     }
 
-    /** while the Running tab shows and this screen is up: the list every 3 s (tasks end without telling anyone) */
+    /**
+     * While the Running tab shows and this screen is up (a game on the top screen too: both displays' activities are
+     * resumed): the list again in 3 s, and every 3 s after (tasks end without telling anyone). Otherwise no poll.
+     */
     private void pollTasks() {
         Core.ui.removeCallbacks(poll);
         if (!resumed || view == null || view.tab() != BottomView.RUNNING) return;
-        tasksChanged();
         Core.ui.postDelayed(poll, 3000);
     }
 

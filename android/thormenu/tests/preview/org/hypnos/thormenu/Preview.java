@@ -53,8 +53,8 @@ public final class Preview {
         return s;
     }
 
-    static final String[] TABS = { "Mode", "Task", "Settings" };
-    static final String STATS = "CPU 23% 48°C · GPU 61% · RAM 5.2/16 GB · Fan 40% · -6.8 W · 82%"; // (Menu.statsLine's form)
+    static final String[] TABS = { "Quick", "Apps", "Device" };
+    static final String STATS = "CPU 23% 48°C · GPU 61% · RAM 5.2/16 GB · Fan 40% · -6.8 W · Battery 82%"; // (Menu.statsLine's form)
     static final String[][] TASKS = {
         { "Dolphin", "Playing · Top screen" }, { "RetroArch", "Top screen" }, { "Cocoon", "Bottom screen" },
         { "Chrome", "" }, { "Files", "" } };
@@ -63,36 +63,45 @@ public final class Preview {
     @SuppressWarnings("unchecked")
     static List<Row>[] model() {
         List<Row>[] rows = new List[] { new ArrayList<Row>(), new ArrayList<Row>(), new ArrayList<Row>() };
-        rows[0].add(Row.choice("screen", "Screens", Options.screenChoices(false), 0));
+        // (the rows, their order, groups and help as Menu.buildRows makes them)
+        Row perf = help(Row.choice("perf", "Performance", labels(Options.PERF), 2), "More speed uses more battery and fan");
+        perf.hint = noGame ? "" : "this game only";
+        rows[0].add(perf);
         rows[0].add(Row.slider("top", "Top screen brightness", 0.65f, 0.05f));
         rows[0].add(Row.slider("bottom", "Bottom screen brightness", 0.40f, 0.05f));
         rows[0].add(Row.slider("volume", "Volume", 0.5f, 1f / 15));
-        rows[0].add(Row.action("record", "Screen recording", "Start"));
-        for (String[] t : TASKS) rows[1].add(Row.action("task", t[0], t[1]));
-        rows[1].add(Row.action("clean", "Clean memory", "Closes every app but the game"));
+        rows[0].add(help(Row.choice("fan", "Fan", labels(Options.FAN), 1), "Quiet runs warmer; Max is loud"));
+        rows[0].add(help(Row.choice("screen", "Screens", Options.screenChoices(false), 0), "Hold the Thor button to turn the bottom screen off or on"));
+        rows[0].add(help(Row.action("record", "Screen recording", "Start"), "Video only, saved to Movies/ThorMenu"));
+        for (String[] t : TASKS) rows[1].add(help(Row.action("task", t[0], t[1]), "Go to this app, on the screen it is on"));
+        rows[1].get(0).section = "Running";
+        Row all = help(Row.action("clean", "Close all other apps", ""), "Frees memory; the game keeps running");
+        all.section = "Memory";
+        rows[1].add(all);
         List<Row> s = rows[2];
-        Row perf = Row.choice("perf", "Performance mode", labels(Options.PERF), 2);
-        perf.hint = "Dolphin";
-        s.add(perf);
-        s.add(Row.choice("fan", "Fan", labels(Options.FAN), 1));
-        s.add(Row.choice("pad", "Handle style", labels(Options.PAD_STYLE), 0));
-        s.add(Row.choice("triggers", "L2/R2 mode", labels(Options.TRIGGERS), 0));
-        s.add(Row.choice("autolock", "Auto-lock (controller screen)", labels(Options.AUTO_LOCK), 1));
-        s.add(Row.toggle("bypass", "Direct power supply", false));
+        s.add(section("Controller", help(Row.choice("pad", "Face buttons", new String[] { Options.PAD_STYLE[0].label, Options.PAD_STYLE[1].label }, 0), "Where A and B, X and Y sit")));
+        s.add(help(Row.choice("triggers", "Triggers (L2/R2)", labels(Options.TRIGGERS), 0), "Analog for racing games, digital for old systems"));
+        s.add(help(Row.choice("autolock", "Controller plays on", labels(Options.AUTO_LOCK), 1), "The screen the buttons act on"));
+        s.add(Row.choice("leds", "Stick lights", labels(Options.LEDS), 1));
+        s.add(Row.choice("ledlevel", "Stick light brightness", new String[] { "Low", "Medium", "High" }, 1));
         s.add(Row.toggle("haptics", "Vibration", true));
-        s.add(Row.choice("leds", "Ambient LED", labels(Options.LEDS), 1));
-        s.add(Row.choice("ledlevel", "LED brightness", new String[] { "Low", "Medium", "High" }, 1));
-        s.add(Row.toggle("landscape", "Force landscape", false));
-        s.add(Row.choice("rate", "Frame rate (top screen)", new String[] { "60 Hz", "90 Hz", "120 Hz" }, 2));
-        s.add(Row.toggle("wifi", "Wi-Fi", true));
+        s.add(help(Row.toggle("padlock", "Lock controller", false), "Buttons and sticks do nothing. Touch this switch to unlock"));
+        s.add(section("Display", help(Row.choice("rate", "Refresh rate (top screen)", new String[] { "60 Hz", "90 Hz", "120 Hz" }, 2), "Higher is smoother and uses more battery")));
+        s.add(help(Row.toggle("landscape", "Force landscape", false), "For apps that insist on portrait"));
+        s.add(section("Power", help(Row.toggle("bypass", "Charge bypass", false), "Plugged in, the charger runs the Thor and the battery rests")));
+        Row deep = help(Row.toggle("deepsleep", "Deep sleep", false), "Risky: messages and downloads wait until wake");
+        deep.hint = "Risky";
+        s.add(deep);
+        s.add(section("Connections", Row.toggle("wifi", "Wi-Fi", true)));
         s.add(Row.toggle("bt", "Bluetooth", true));
         s.add(Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, 0));
-        Row deep = Row.toggle("deepsleep", "Deep sleep", false);
-        deep.hint = "Risky: messages and downloads wait until wake";
-        s.add(deep);
-        s.add(Row.action("clean", "Clean memory", ""));
+        s.add(section("System", help(Row.action("clean", "Close background apps", ""), "Frees memory; the game keeps running")));
+        s.add(help(Row.action("settings", "All settings", "Open"), "Language, accounts, storage, updates: Android's Settings"));
         return rows;
     }
+
+    static Row help(Row r, String help) { r.help = help; return r; }
+    static Row section(String name, Row r) { r.section = name; return r; }
 
     /** MenuView's host, as Menu: a changed switch or choice waits on its backend (busy) for WAIT_MS */
     static final class Host implements MenuView.Callbacks {
@@ -103,7 +112,7 @@ public final class Preview {
         long closedAt = -1;
         public void changed(Row r) { if (r.kind != Row.SLIDER) { r.busyAt = SystemClock.now; r.idleAt = -1; waiting = r; } }
         public void action(Row r) {}
-        public void footer(int i) {}
+        public void footer(int i) { if (i == MenuView.CLOSE_GAME) v.setConfirm(true); } // (Close game asks, as Menu.closeGame)
         public void tab(int i) {}
         public void close() { v.animateOut(() -> { closed = true; closedAt = SystemClock.now; }); }
         /** (each frame) the backend answers */
@@ -122,9 +131,13 @@ public final class Preview {
         v.setTab(tab);
         v.setIcons(icons);
         v.setStats(STATS);
-        v.setTitle("Dolphin");
+        v.setTitle(noGame ? "No game running" : "Dolphin");
+        v.setGame(!noGame);
         return v;
     }
+
+    /** the next views are a menu opened with no game behind it (from Home) */
+    static boolean noGame;
 
     static void key(MenuView v, int code, int times) {
         for (int i = 0; i < times; i++) {
@@ -148,8 +161,12 @@ public final class Preview {
         shot(out, "mode", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 1, 1000);
         shot(out, "task", 1, icons, 0, 0, 1000);
         shot(out, "settings", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 6, 1000);
-        shot(out, "settings-end", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 14, 1000);
-        shot(out, "footer", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 6, 1000);
+        shot(out, "settings-end", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 15, 1000);
+        shot(out, "footer", 0, null, KeyEvent.KEYCODE_DPAD_UP, 1, 1000);      // (up from the first row: the bar)
+        shot(out, "close-asks", 0, null, KeyEvent.KEYCODE_BUTTON_X, 1, 1000); // (X: Close game asks on its button)
+        noGame = true;
+        shot(out, "no-game", 0, null, 0, 0, 1000);                           // (opened from Home: nothing to resume)
+        noGame = false;
         // and one mid-move: the highlight 60 ms into a focus move (spatial fast), shape morphing and color fading
         shot(out, "focus-move", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 2, 60);
     }
@@ -202,15 +219,18 @@ public final class Preview {
     static void scenario(MenuView v, Host host, List<Row>[] rows, Canvas canvas, Meter m) {
         int[][] steps = { // { key (0: none), frames }; negative keys: model events below
             { 0, 60 },                                                      // the entrance
-            { KeyEvent.KEYCODE_DPAD_DOWN, 30 }, { KeyEvent.KEYCODE_DPAD_DOWN, 30 }, // focus moves (Mode tab)
+            { KeyEvent.KEYCODE_DPAD_DOWN, 30 }, { KeyEvent.KEYCODE_DPAD_DOWN, 30 }, // focus moves (Quick tab)
             { KeyEvent.KEYCODE_DPAD_RIGHT, 40 },                            // a slider's handle springs on
             { KeyEvent.KEYCODE_BUTTON_A, 30 },                              // a press (squeeze)
-            { KeyEvent.KEYCODE_BUTTON_R1, 30 },                             // the Task tab
-            { KeyEvent.KEYCODE_BUTTON_R1, 40 },                             // the Settings tab: its page staggers in
-            { KeyEvent.KEYCODE_DPAD_RIGHT, 90 },                            // perf: a choice, and its wait (loading)
+            { KeyEvent.KEYCODE_BUTTON_R1, 30 },                             // the Apps tab
+            { KeyEvent.KEYCODE_BUTTON_R1, 40 },                             // the Device tab: its page staggers in
+            { KeyEvent.KEYCODE_DPAD_RIGHT, 90 },                            // a choice, and its wait (loading)
             { KeyEvent.KEYCODE_DPAD_DOWN, 10 }, { KeyEvent.KEYCODE_DPAD_DOWN, 10 }, { KeyEvent.KEYCODE_DPAD_DOWN, 10 },
             { KeyEvent.KEYCODE_DPAD_DOWN, 10 }, { KeyEvent.KEYCODE_DPAD_DOWN, 30 },
             { KeyEvent.KEYCODE_BUTTON_A, 100 },                             // the switch turns on: thumb morphs; wait
+            { KeyEvent.KEYCODE_BUTTON_X, 30 },                              // Close game asks (its button squeezed, in error)
+            { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 20 },
+            { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 30 }, // round to the bar
             { -1, 40 },                                                     // statistics awaited: loading indicator
             { -2, 30 },                                                     // statistics arrive: the chip fades in
             { -3, 40 },                                                     // the Task tab, empty: loading indicator
@@ -345,7 +365,7 @@ public final class Preview {
         SystemClock.now += 2000;
         frame(v);
         key(v, KeyEvent.KEYCODE_DPAD_UP, 5);
-        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1); // (perf: a choice; the host waits WAIT_MS)
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1); // (a choice; the host waits WAIT_MS)
         long wait = runs(v, host);
         check(wait >= Host.WAIT_MS && wait < Host.WAIT_MS + 600, "wait: frames while waiting, then the fade (" + wait + " ms)");
 
@@ -467,7 +487,7 @@ public final class Preview {
             SystemClock.now = pressed + ms;
             BufferedImage img = grab(v);
             if (ms == 110) save(img, out, "thormenu-motion-switch-morph");
-            save(zoom(img, 1000, 770, 240, 110, 4), out, String.format("thormenu-motion-switch-zoom-%03dms", ms));
+            save(zoom(img, 1000, 777, 240, 110, 4), out, String.format("thormenu-motion-switch-zoom-%03dms", ms));
         }
         // waits: the statistics on their way and the switcher's list loading (Task tab, empty), 900 ms in
         SystemClock.now = 1_000_000;
@@ -487,13 +507,13 @@ public final class Preview {
         SystemClock.now += 400;
         BufferedImage busy = grab(v);
         save(busy, out, "thormenu-motion-busy");
-        save(zoom(busy, 780, 210, 460, 110, 3), out, "thormenu-motion-busy-zoom");
+        save(zoom(busy, 780, 270, 460, 110, 3), out, "thormenu-motion-busy-zoom");
         // a press, 45 ms in: the bar's Home button squeezed
         SystemClock.now = 1_000_000;
         v = opened(0, new Host());
         SystemClock.now += 2000;
         grab(v);
-        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 6);
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
         key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
         SystemClock.now += 1000;
         grab(v);

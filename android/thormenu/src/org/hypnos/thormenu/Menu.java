@@ -45,7 +45,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     static final String TAG = "ThorMenu";
     static final long HOLD_MS = 2000; // (stock's long press time isn't published; thor-features measured users' liking)
     static final long APP_SWITCH_HOLD_MS = 500; // (Android's own long press is 400-500 ms)
-    private static final String[] TABS = { "Mode", "Task", "Settings" };
+    // The tabs, by what a player comes for (docs/gaming-lineage/structure.md): Quick (TAB_MODE) is what changes in
+    // the middle of a game, Apps (TAB_TASK) is what is running, Device (TAB_SETTINGS) is everything set once, in
+    // groups. Stock's names were Mode, Task and Settings.
+    private static final String[] TABS = { "Quick", "Apps", "Device" };
     private static final int TAB_MODE = 0, TAB_TASK = 1, TAB_SETTINGS = 2;
 
     final Context app;
@@ -254,7 +257,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         v.setModel(TABS, rows);
         v.setTab(firstTab);
         if (firstTab == TAB_TASK) loadTasks();
-        v.setTitle(game == null ? "" : game.label);
+        v.setTitle(game == null ? "No game running" : game.label);
+        v.setGame(game != null);
         v.setStats("");
         // (the view draws its own entrance on springs from its first frame, and takes keys from it)
     }
@@ -269,7 +273,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (!shown) return;
         shown = false;
         ui.removeCallbacks(tick);
-        closeArmedAt = 0;
+        disarm.run();
         final MenuView v = view;
         final WindowManager wm = overlayWm;
         final MenuActivity a = activity;
@@ -337,7 +341,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         }
         if ((v = m.get("fan_pct")) != null) sep(b).append("Fan ").append(v).append('%');
         if (!Double.isNaN(mw)) sep(b).append(String.format(java.util.Locale.ROOT, "%+.1f W", mw / 1000.0));
-        if ((v = m.get("battery")) != null) sep(b).append(v).append('%');
+        if ((v = m.get("battery")) != null) sep(b).append("Battery ").append(v).append('%');
         return b.toString();
     }
 
@@ -356,38 +360,71 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         return s;
     }
 
+    /**
+     * The rows, in the order of how often they are wanted (structure.md, "Thor menu"). Quick: the performance mode
+     * first (it has the focus when the menu opens: one press changes it), then both brightnesses, the volume, the
+     * fan and the screens; six fit without scrolling, the recording is the seventh. Device: grouped under headings.
+     */
     private void buildRows() {
         List<Row> m = rows[TAB_MODE];
-        m.add(Row.choice("screen", "Screens", Options.SCREEN_MODE, 0));
-        m.add(Row.slider("top", "Top screen brightness", -1, 0.05f));
-        m.add(Row.slider("bottom", "Bottom screen brightness", -1, 0.05f));
-        m.add(Row.slider("volume", "Volume", -1, 0.1f));
-        m.get(0).apply = r -> applyScreen(r.index < 3 ? r.index : snap.dock);
-        m.get(1).apply = r -> controls.setBrightness(controls.topDisplay(), r.value);
-        m.get(2).apply = r -> controls.setBrightness(controls.bottomDisplay(), r.value);
-        m.get(3).apply = r -> { controls.setVolume(r.value); return true; };
-        m.add(Row.action("record", "Screen recording", "Start"));
+        add(m, help(Row.choice("perf", "Performance", labels(Options.PERF), -1), "More speed uses more battery and fan"),
+            r -> controls.setPerf(r.index, profiles.active()));
+        add(m, Row.slider("top", "Top screen brightness", -1, 0.05f), r -> controls.setBrightness(controls.topDisplay(), r.value));
+        add(m, Row.slider("bottom", "Bottom screen brightness", -1, 0.05f), r -> controls.setBrightness(controls.bottomDisplay(), r.value));
+        add(m, Row.slider("volume", "Volume", -1, 0.1f), r -> { controls.setVolume(r.value); return true; });
+        add(m, help(Row.choice("fan", "Fan", labels(Options.FAN), -1), "Quiet runs warmer; Max is loud"), r -> controls.setFan(r.index));
+        add(m, help(Row.choice("screen", "Screens", Options.SCREEN_MODE, 0), "Hold the Thor button to turn the bottom screen off or on"),
+            r -> applyScreen(r.index < 3 ? r.index : snap.dock));
+        m.add(help(Row.action("record", "Screen recording", "Start"), "Video only, saved to Movies/ThorMenu"));
 
         List<Row> s = rows[TAB_SETTINGS];
-        add(s, Row.choice("perf", "Performance mode", labels(Options.PERF), -1), r -> controls.setPerf(r.index, profiles.active()));
-        add(s, Row.choice("fan", "Fan", labels(Options.FAN), -1), r -> controls.setFan(r.index));
-        add(s, Row.choice("pad", "Handle style", labels(Options.PAD_STYLE), -1), r -> controls.setPadStyle(r.index));
-        add(s, Row.choice("triggers", "L2/R2 mode", labels(Options.TRIGGERS), -1), r -> controls.setTriggers(r.index));
-        add(s, Row.choice("autolock", "Auto-lock (controller screen)", labels(Options.AUTO_LOCK), 0), r -> controls.setAutoLock(r.index));
-        add(s, Row.toggle("bypass", "Direct power supply", null), r -> controls.setBypass(snap.caps, r.on));
+        Row pad = help(Row.choice("pad", "Face buttons", layouts(), -1), "Where A and B, X and Y sit");
+        pad.section = "Controller";
+        add(s, pad, r -> controls.setPadLayout(r.index));
+        add(s, help(Row.choice("triggers", "Triggers (L2/R2)", labels(Options.TRIGGERS), -1), "Analog for racing games, digital for old systems"),
+            r -> controls.setTriggers(r.index));
+        add(s, help(Row.choice("autolock", "Controller plays on", labels(Options.AUTO_LOCK), 0), "The screen the buttons act on"),
+            r -> controls.setAutoLock(r.index));
+        add(s, Row.choice("leds", "Stick lights", labels(Options.LEDS), -1), r -> controls.setLeds(r.index));
+        add(s, Row.choice("ledlevel", "Stick light brightness", Controls.LED_LEVELS, -1), r -> controls.setLedLevel(r.index));
         add(s, Row.toggle("haptics", "Vibration", null), r -> controls.setHaptics(r.on));
-        add(s, Row.choice("leds", "Ambient LED", labels(Options.LEDS), -1), r -> controls.setLeds(r.index));
-        add(s, Row.choice("ledlevel", "LED brightness", Controls.LED_LEVELS, -1), r -> controls.setLedLevel(r.index));
-        add(s, Row.toggle("landscape", "Force landscape", null), r -> controls.setLandscape(r.on));
-        add(s, Row.choice("rate", "Frame rate (top screen)", new String[0], -1), r -> { profiles.ownRate(snap.rates[r.index]); return controls.setRate(snap.rates[r.index]); });
-        add(s, Row.toggle("wifi", "Wi-Fi", null), r -> controls.setWifi(r.on));
+        add(s, help(Row.toggle("padlock", "Lock controller", null), "Buttons and sticks do nothing. Touch this switch to unlock"),
+            r -> controls.setPadLock(r.on));
+
+        Row rate = help(Row.choice("rate", "Refresh rate (top screen)", new String[0], -1), "Higher is smoother and uses more battery");
+        rate.section = "Display";
+        add(s, rate, r -> { profiles.ownRate(snap.rates[r.index]); return controls.setRate(snap.rates[r.index]); });
+        add(s, help(Row.toggle("landscape", "Force landscape", null), "For apps that insist on portrait"), r -> controls.setLandscape(r.on));
+
+        Row bypass = help(Row.toggle("bypass", "Charge bypass", null), "Plugged in, the charger runs the Thor and the battery rests");
+        bypass.section = "Power";
+        add(s, bypass, r -> controls.setBypass(snap.caps, r.on));
+        Row deep = help(Row.toggle("deepsleep", "Deep sleep", deepSleep.enabled()), "Risky: messages and downloads wait until wake");
+        deep.hint = "Risky";
+        add(s, deep, r -> deepSleep.setEnabled(r.on));
+
+        Row wifi = Row.toggle("wifi", "Wi-Fi", null);
+        wifi.section = "Connections";
+        add(s, wifi, r -> controls.setWifi(r.on));
         add(s, Row.toggle("bt", "Bluetooth", null), r -> controls.setBluetooth(r.on));
         add(s, Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, -1), r -> controls.setUsb(r.index));
-        Row deep = Row.toggle("deepsleep", "Deep sleep", deepSleep.enabled());
-        deep.hint = "Risky: messages and downloads wait until wake";
-        add(s, deep, r -> deepSleep.setEnabled(r.on));
-        Row clean = Row.action("clean", "Clean memory", "");
+
+        Row clean = help(Row.action("clean", "Close background apps", ""), "Frees memory; the game keeps running");
+        clean.section = "System";
         s.add(clean);
+        s.add(help(Row.action("settings", "All settings", "Open"), "Language, accounts, storage, updates: Android's Settings"));
+    }
+
+    private static Row help(Row r, String help) {
+        r.help = help;
+        return r;
+    }
+
+    /** the Face buttons row's choices: the pad's layouts, without the lock (its own switch) */
+    private static String[] layouts() {
+        String[] s = new String[Options.PAD_LAYOUTS];
+        for (int i = 0; i < s.length; i++) s[i] = Options.PAD_STYLE[i].label;
+        return s;
     }
 
     private static void add(List<Row> l, Row r, Row.Apply a) {
@@ -408,16 +445,18 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         r.choices = Options.screenChoices(Options.dockOffered(s.dock, s.external, s.screen));
         r.index = Options.screenIndex(s.screen, s.dock);
         r.text();
-        r = find(TAB_SETTINGS, "perf");
-        r.hint = s.profiled == null ? "" : s.profiled;
+        r = find(TAB_MODE, "perf");
+        // (a profiled game in front: the row edits that game's own profile; say so, not its package name)
+        r.hint = s.profiled == null ? "" : "this game only";
         set(find(TAB_MODE, "top"), s.top);
         set(find(TAB_MODE, "bottom"), s.bottom);
         set(find(TAB_MODE, "volume"), s.volume);
         find(TAB_MODE, "volume").step = controls.volumeStep();
-        choose(find(TAB_SETTINGS, "perf"), s.perf, true);
-        r = find(TAB_SETTINGS, "fan"); choose(r, s.fan, true);
+        choose(find(TAB_MODE, "perf"), s.perf, true);
+        r = find(TAB_MODE, "fan"); choose(r, s.fan, true);
         if (s.fan < 0 && s.fanRaw != null) r.valueText = s.fanRaw;
-        choose(find(TAB_SETTINGS, "pad"), s.padStyle, s.padStyle >= 0 || Options.hasCap(s.caps, "pad"));
+        choose(find(TAB_SETTINGS, "pad"), s.padLayout, s.padLayout >= 0 || Options.hasCap(s.caps, "pad"));
+        flag(find(TAB_SETTINGS, "padlock"), s.padLocked);
         choose(find(TAB_SETTINGS, "triggers"), s.triggers, s.triggers >= 0);
         choose(find(TAB_SETTINGS, "autolock"), s.autoLock, true);
         flag(find(TAB_SETTINGS, "bypass"), s.bypass);
@@ -456,12 +495,14 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 Tasks.Entry e = es.get(i);
                 String where = where(e.displayId);
                 if (game != null && e.taskId == game.taskId) where = where.isEmpty() ? "Playing" : "Playing · " + where;
-                Row r = Row.action("task", e.label, where);
+                Row r = help(Row.action("task", e.label, where), "Go to this app, on the screen it is on");
+                if (i == 0) r.section = "Running";
                 r.tag = e;
                 rs.add(r);
                 icons[i] = icon(e.packageName);
             }
-            Row clean = Row.action("clean", "Clean memory", "Closes every app but the game");
+            Row clean = help(Row.action("clean", "Close all other apps", ""), game != null ? "Frees memory; the game keeps running" : "Frees memory");
+            if (!rs.isEmpty()) clean.section = "Memory";
             rs.add(clean);
             ui.post(() -> {
                 rows[TAB_TASK].clear();
@@ -533,8 +574,19 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                     if (!recorder.start(d)) Log.w(TAG, "recording did not start");
                 });
             }
+        } else if (r.key.equals("settings")) {
+            // Android's Settings on the menu's own screen (the touch screen, as a rule): the game stays where it is
+            final int target = controls.menuDisplay().getDisplayId();
+            dismiss(false);
+            worker.post(() -> {
+                ActivityOptions o = ActivityOptions.makeBasic();
+                o.setLaunchDisplayId(target);
+                try {
+                    app.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), o.toBundle());
+                } catch (RuntimeException e) { Log.w(TAG, "settings", e); }
+            });
         } else if (r.key.equals("clean")) {
-            r.valueText = "Cleaning…";
+            r.valueText = "Closing…";
             r.busyAt = SystemClock.uptimeMillis();
             if (view != null) view.invalidate();
             final Tasks.Entry keep = game;
@@ -574,13 +626,19 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         }, 400);
     }
 
-    /** Close game: asks once (a second press within 3 s), then the game's task is removed and Home shown */
+    /**
+     * Close game: asks once (a second press within 3 s), then the game's task is removed and Home shown. The
+     * question is on the button itself ("Press again": MenuView.setConfirm), where the thumb and the eye already
+     * are, and goes away by itself after the 3 s. With no game behind the menu the button is off.
+     */
     private void closeGame() {
-        if (game == null) { if (view != null) view.setTitle("No game is running"); return; }
+        if (game == null) return;
         long now = SystemClock.uptimeMillis();
-        if (now - closeArmedAt > 3000) {
+        if (closeArmedAt == 0 || now - closeArmedAt > CLOSE_ARMED_MS) {
             closeArmedAt = now;
-            if (view != null) view.setTitle("Press Close game again to close " + game.label);
+            if (view != null) view.setConfirm(true);
+            ui.removeCallbacks(disarm);
+            ui.postDelayed(disarm, CLOSE_ARMED_MS);
             return;
         }
         final Tasks.Entry g = game;
@@ -588,6 +646,16 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         dismiss(false);
         worker.post(() -> { tasks.close(g); tasks.home(); });
     }
+
+    static final long CLOSE_ARMED_MS = 3000;
+    /** Close game's question is withdrawn (3 s passed, or the menu closed) */
+    private final Runnable disarm = new Runnable() {
+        @Override public void run() {
+            ui.removeCallbacks(this);
+            closeArmedAt = 0;
+            if (view != null) view.setConfirm(false);
+        }
+    };
 
     /** for MenuActivity: the key events its window gets that are the Thor key itself (when no key handler ran) */
     boolean thorKey(KeyEvent e) {

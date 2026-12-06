@@ -19,39 +19,47 @@ public final class Options {
     }
 
     // ---- performance mode: stock "Standard / Medium / High"; "Power saving" is ours (the lead's four profile names,
-    // shared with agent 6's hwd profiles and agent 9's per-game profiles). hwd: PERF SET <profile>, GPUBOOST on|off
+    // shared with agent 6's hwd profiles and agent 9's per-game profiles). hwd: PERF SET <profile>, GPUBOOST on|off.
+    // On screen they are named for what they do, in rising order (docs/gaming-lineage/structure.md, finding T4):
+    // stock's "Standard, Medium, High" reads as if Medium were the lowest.
     public static final Choice[] PERF = {
         new Choice("Power saving", "powersave", false),
-        new Choice("Standard", "balanced", false),
-        new Choice("Medium", "performance", false),
-        new Choice("High", "superdrastic", true),
+        new Choice("Balanced", "balanced", false),
+        new Choice("High", "performance", false),
+        new Choice("Max", "superdrastic", true),
     };
 
     // ---- fan: stock "Quiet / Smart / Sports"; "Max" stands for stock's custom mode at full speed (firmware
     // 1.0.0.293). hwd: FAN MODE <profile>. "Smart" is the kernel's own curve (hwd's "stock")
+    // On screen: Quiet, Auto, Strong, Max (stock's "Smart" and "Sports" say nothing about how loud each is).
     public static final Choice[] FAN = {
         new Choice("Quiet", "quiet", false),
-        new Choice("Smart", "stock", false),
-        new Choice("Sports", "aggressive", false),
+        new Choice("Auto", "stock", false),
+        new Choice("Strong", "aggressive", false),
         new Choice("Max", "max", false),
     };
 
     // ---- stick lights: stock "Ambient LED" (on/off); on is a colour, plus hwd's battery and game-system modes
     public static final Choice[] LEDS = {
         new Choice("Off", "off", false),
-        new Choice("On", "color", false),
-        new Choice("Battery", "battery", false),
+        new Choice("One colour", "color", false),
+        new Choice("Battery level", "battery", false),
         new Choice("Game system", "system", false),
     };
 
     // ---- controller ("Handle style"): stock "Xbox layout / Standard layout / Ban on use". The moorechip driver's
     // layouts are xbox and nintendo (hardware/ayn AynParts arrays.xml); "Ban on use" is the driver's ignore mask
     // with every input ignored (fffff, AynParts' "all"). hwd: PAD LAYOUT <l>, PAD IGNORE <mask>
+    // On screen the two layouts are one row, named by where A is, and "Ban on use" is a switch of its own ("Lock
+    // controller"): as a third choice in the same row, stepping left from the first layout turned the pad off under
+    // the thumb that was pressing it (structure.md, finding T1).
     public static final Choice[] PAD_STYLE = {
-        new Choice("Xbox layout", "xbox", false),
-        new Choice("Standard layout", "nintendo", false),
-        new Choice("Ban on use", "ban", false),
+        new Choice("A at the bottom", "xbox", false),
+        new Choice("A on the right", "nintendo", false),
+        new Choice("Locked", "ban", false),
     };
+    /** the layouts a player picks between: PAD_STYLE without the lock */
+    public static final int PAD_LAYOUTS = 2;
     public static final String PAD_IGNORE_ALL = "fffff", PAD_IGNORE_NONE = "0";
 
     // ---- triggers (Thor Settings > Controller: L2/R2 mode). hwd: PAD TRIGGERS <m>
@@ -63,7 +71,7 @@ public final class Options {
 
     // ---- "Auto-lock": which screen the controller is tied to (AynParts' gamepad display focus values)
     public static final Choice[] AUTO_LOCK = {
-        new Choice("Off (follows touch)", "free", false),
+        new Choice("Last touched screen", "free", false),
         new Choice("Top screen", "primary", false),
         new Choice("Bottom screen", "secondary", false),
     };
@@ -71,9 +79,9 @@ public final class Options {
     // ---- screen mode: stock's Mode tab, in stock's words; the values are device/ayn/odin2thor's device states
     // (configs/display/device_state_configuration.xml: 0 DUAL_SCREEN, 1 TOP_SCREEN_ONLY, 2 BOTTOM_SCREEN_ONLY)
     public static final int STATE_DUAL = 0, STATE_TOP_ONLY = 1, STATE_BOTTOM_ONLY = 2;
-    public static final String[] SCREEN_MODE = { "Dual-screen display", "Only top screen", "Only bottom screen" };
+    public static final String[] SCREEN_MODE = { "Both screens", "Top screen only", "Bottom screen only" };
 
-    public static final String DOCKED_LABEL = "Docked (external display only)";
+    public static final String DOCKED_LABEL = "TV only (docked)";
     private static final String[] SCREEN_MODE_DOCK = { SCREEN_MODE[0], SCREEN_MODE[1], SCREEN_MODE[2], DOCKED_LABEL };
 
     /** the Screens row's choices: stock's three, and dock mode where the ROM has a DOCKED device state */
@@ -186,6 +194,17 @@ public final class Options {
         String mask = pad.containsKey("ignore") ? pad.get("ignore") : pad.get("ignore_mask"); // (hwd's PAD says "ignore")
         if (mask != null && mask.equalsIgnoreCase(PAD_IGNORE_ALL)) return indexOf(PAD_STYLE, "ban");
         return indexOf(PAD_STYLE, pad.get("layout"));
+    }
+
+    /** the PAD reply's layout as an index of PAD_STYLE (below PAD_LAYOUTS), whatever the ignore mask; -1 unknown */
+    public static int padLayoutIndex(Map<String, String> pad) {
+        int i = indexOf(PAD_STYLE, pad.get("layout"));
+        return i < PAD_LAYOUTS ? i : -1;
+    }
+
+    /** the PAD reply: is every input ignored ("Lock controller" on) */
+    public static boolean padLocked(Map<String, String> pad) {
+        return padStyleIndex(pad) == indexOf(PAD_STYLE, "ban");
     }
 
     /** a step left (-1) or right (+1) through n choices, wrapping; from "unknown" (-1) right is the first */

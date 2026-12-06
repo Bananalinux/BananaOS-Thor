@@ -120,6 +120,18 @@ public final class HostTests {
         eq(1, Options.indexOf(Options.FAN, "stock"), "Smart is the kernel's own curve");
         eq(2, Options.padStyleIndex(Options.kv("layout=xbox ignore_mask=fffff")), "everything ignored is Ban on use");
         eq(1, Options.padStyleIndex(Options.kv("layout=nintendo ignore_mask=0")), "nintendo is Standard layout");
+        // the lock is a switch of its own: the layout row never holds it, and a locked pad still shows its layout
+        eq(2, Options.PAD_LAYOUTS, "two layouts to pick between");
+        eq(0, Options.padLayoutIndex(Options.kv("layout=xbox ignore=fffff")), "a locked pad's layout is still its layout");
+        eq(1, Options.padLayoutIndex(Options.kv("layout=nintendo ignore=0")), "nintendo layout");
+        eq(-1, Options.padLayoutIndex(Options.kv("ignore=0")), "no layout: unknown");
+        check(Options.padLocked(Options.kv("layout=xbox ignore=fffff")), "everything ignored: locked");
+        check(!Options.padLocked(Options.kv("layout=xbox ignore=0")), "nothing ignored: not locked");
+        // a row's group heading and help are data (drawn by MenuView); stepping a two-choice row never reaches a third
+        Row faces = Row.choice("pad", "Face buttons", new String[] { Options.PAD_STYLE[0].label, Options.PAD_STYLE[1].label }, 0);
+        faces.nudge(-1);
+        eq(1, faces.index, "left from the first layout is the second, not the lock");
+        eq("", faces.section, "no heading unless given");
         check(Options.hasCap("fan fan_trips leds perf home", "leds") && !Options.hasCap("fan_trips", "fan") && !Options.hasCap(null, "x"), "caps");
         eq(0, Options.step(-1, 1, 4), "unknown, right: first");
         eq(3, Options.step(-1, -1, 4), "unknown, left: last");
@@ -183,9 +195,9 @@ public final class HostTests {
 
     static void stats() {
         Map<String, String> m = Options.kv("cpu=34 cpu_mhz=2016 cpu_c=52 gpu=20 mem_used_mb=3174 mem_total_mb=11873 fan_pct=30 power_mw=-6200 battery=82");
-        eq("CPU 34% 52°C · GPU 20% · RAM 3.1/12 GB · Fan 30% · -6.2 W · 82%", Menu.statsLine(m), "stats line");
+        eq("CPU 34% 52°C · GPU 20% · RAM 3.1/12 GB · Fan 30% · -6.2 W · Battery 82%", Menu.statsLine(m), "stats line");
         eq("", Menu.statsLine(new HashMap<>()), "no stats");
-        eq("82%", Menu.statsLine(Options.kv("battery=82")), "battery only");
+        eq("Battery 82%", Menu.statsLine(Options.kv("battery=82")), "battery only");
         eq("Fan 3%", Menu.statsLine(Options.kv("mem_used_mb=lots power_mw=? fan_pct=3")), "garbage numbers left out");
     }
 

@@ -1,0 +1,55 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 612345 Realtime: 612345
+
+
+
+Total PSS by process:
+    412,345K: system (pid 1523)
+    251,234K: com.android.systemui (pid 2101 / activities)
+    141,200K: com.android.launcher3 (pid 2890 / activities)
+     98,123K: surfaceflinger (pid 801)
+     61,234K: stock.thor.menu (pid 2456)
+    120,456K: com.google.android.gms.persistent (pid 2345)
+     22,345K: vendor.qti.hardware.display.composer-service (pid 790)
+     17,890K: android.hardware.audio.service (pid 702)
+      9,876K: android.hardware.sensors-service.multihal (pid 712)
+      8,765K: vendor.qti.hardware.perf2-hal-service (pid 731)
+     45,678K: zygote64 (pid 630)
+     99,999K: com.google.android.gms (pid 3120)
+
+Total PSS by OOM adjustment:
+    250,123K: Native
+         98,123K: surfaceflinger (pid 801)
+         45,678K: zygote64 (pid 630)
+         22,345K: vendor.qti.hardware.display.composer-service (pid 790)
+    412,345K: System
+        412,345K: system (pid 1523)
+    432,924K: Persistent
+        251,234K: com.android.systemui (pid 2101 / activities)
+        120,456K: com.google.android.gms.persistent (pid 2345)
+         61,234K: stock.thor.menu (pid 2456)
+    141,200K: Foreground
+        141,200K: com.android.launcher3 (pid 2890 / activities)
+    380,456K: Cached
+         99,999K: com.google.android.gms (pid 3120)
+
+Total PSS by category:
+    401,234K: Native
+    301,234K: Dalvik
+     99,876K: Unknown
+    150,123K: .so mmap
+     61,234K: GL mtrack
+
+Global Mapped Bitmaps:
+  Mapped: 0 bitmaps,         0K
+
+Total RAM: 11,633,384K (status normal)
+ Free RAM: 7,791,567K (  380,456K cached pss + 6,900,000K cached kernel +   511,111K free)
+DMA-BUF:   345,678K (  210,000K mapped +   135,678K unmapped)
+DMA-BUF Heaps:   345,678K
+DMA-BUF Heaps pool:   102,400K
+      GPU:    80,000K (   60,000K dmabuf +    20,000K private)
+ Used RAM: 2,057,592K (1,236,592K used pss +   821,000K kernel)
+ Lost RAM:   189,000K
+     ZRAM:    12,000K physical used for    48,000K in swap (4,194,300K total swap)
+   Tuning: 256 (large 512), oom   322,560K, restore limit   107,520K (high-end-gfx)

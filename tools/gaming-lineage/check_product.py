@@ -12,6 +12,7 @@ and mapped to vendor/banana. Then it reports:
   ERROR  a module defined only in a Soong namespace (soong_namespace {}) the product doesn't list
   ERROR  the same sysprop assigned twice with "=" and different values in one partition (a build error)
   ERROR  an $(error ...) reached in an active branch
+  ERROR  a board variable (BOARD_*, *_SEPOLICY_DIRS, TARGET_KERNEL_*) set in one of BananaOS's product makefiles
   ERROR  a device line of lineage_banana_thor.mk that differs from lineage_odin2thor.mk
   ERROR  a manifest project whose clone is at a different commit than the pin, or a missing linkfile source
   WARN   "APK not fetched": our own android_app_import whose prebuilt .apk isn't there (fetched by a script)
@@ -65,6 +66,9 @@ class Report:
 # --- a small model of GNU make, enough for product makefiles ------------------------------------------------------
 
 PRODUCT_VAR_RE = re.compile(r"^PRODUCT_[A-Z0-9_]+$")
+# Board variables, some named PRODUCT_*: build/make core/product.mk doesn't declare them; core/soong_config.mk and
+# core/product_validation_checks.mk (known_board_variables) read them after BoardConfig.
+BOARD_ONLY_RE = re.compile(r"^(BOARD_[A-Z0-9_]+|(PRODUCT|SYSTEM_EXT)_(PUBLIC|PRIVATE)_SEPOLICY_DIRS|TARGET_KERNEL_[A-Z0-9_]+)$")
 ASSIGN_RE = re.compile(r"^(?:override\s+|export\s+)?([A-Za-z0-9_.\-]+(?:\$\([A-Za-z0-9_]+\))?[A-Za-z0-9_.\-]*)\s*(:=|::=|\?=|\+=|=)\s*(.*)$")
 
 # Variables LineageOS's build defines before product config runs, with the values our product gets.
@@ -495,6 +499,10 @@ class Product:
                 continue   # export, .KATI_READONLY, rules
             name = m.expand(mm.group(1)).strip()
             op, value = mm.group(2), mm.group(3)
+            if self.is_ours(rel) and BOARD_ONLY_RE.match(name):
+                self.report.add("ERROR", "board variable in a product makefile",
+                                f"{where}: {name} is read at board level (BoardConfig), not from product config; "
+                                f"set it in android/product/BoardConfigBanana.mk")
             if PRODUCT_VAR_RE.match(name):
                 words = m.expand(value).split()
                 if op in (":=", "::=", "="):
@@ -577,6 +585,10 @@ class ModuleIndex:
         for root in roots:
             for dirpath, dirnames, filenames in os.walk(os.path.join(self.top, root), followlinks=True):
                 dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in ("out",)]
+                if ".find-ignore" in filenames or ".out-dir" in filenames:
+                    # soong_ui's finder prunes a directory holding either marker (build/soong ui/build/finder.go)
+                    dirnames[:] = []
+                    continue
                 if "Android.bp" in filenames:
                     self._bp(os.path.join(dirpath, "Android.bp"))
                 if "Android.mk" in filenames:

@@ -27,4 +27,14 @@ ifneq ($(wildcard $(BANANA_SEPOLICY)/*.te $(BANANA_SEPOLICY)/file_contexts),)
 BOARD_VENDOR_SEPOLICY_DIRS += $(BANANA_SEPOLICY)
 endif
 
+# Home/boot (android/homeboot, set by gaming/home-boot.mk until 2026-12-06): the property context of
+# persist.banana.navbar, read by init.banana-homeboot.rc on /product. PRODUCT_PRIVATE_SEPOLICY_DIRS is a BOARD
+# variable on lineage-24.0, despite its name: build/make/core/product.mk doesn't declare it, core/soong_config.mk
+# exports it (ProductPrivateSepolicyDirs) and core/product_validation_checks.mk lists it among the board variables.
+# Set from a product fragment it only worked by leaking out of product config; here it is where the build reads it.
+BANANA_HOMEBOOT_SEPOLICY := vendor/banana/android/homeboot/sepolicy
+ifneq ($(wildcard $(BANANA_HOMEBOOT_SEPOLICY)/private/*.te $(BANANA_HOMEBOOT_SEPOLICY)/private/property_contexts),)
+PRODUCT_PRIVATE_SEPOLICY_DIRS += $(BANANA_HOMEBOOT_SEPOLICY)/private
+endif
+
 endif

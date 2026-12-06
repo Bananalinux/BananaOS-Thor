@@ -1,0 +1,6 @@
+RequestedLayerState{Display 0 name="Built-in Screen"#1}
+RequestedLayerState{cocoon.placeholder/cocoon.placeholder.MainActivity#245 parentId=244}
+RequestedLayerState{SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity]#301 parentId=300 z=-2}
+RequestedLayerState{SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302 parentId=301}
+RequestedLayerState{org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity#299 parentId=298 !handle}
+RequestedLayerState{StatusBar#88 parentId=87 layerStack=1}

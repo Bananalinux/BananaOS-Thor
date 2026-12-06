@@ -237,6 +237,19 @@ class Make:
             if cond:
                 return e(args[1]) if len(args) > 1 else ""
             return e(",".join(args[2:])) if len(args) > 2 else ""
+        if fn == "or":   # the first argument that expands to non-blank, else empty
+            for a in split_args(rest):
+                v = e(a).strip()
+                if v:
+                    return v
+            return ""
+        if fn == "and":  # empty if any argument expands to blank, else the last one
+            v = ""
+            for a in split_args(rest):
+                v = e(a).strip()
+                if not v:
+                    return ""
+            return v
         if fn == "subst":
             a, b, c = split_args(rest)[:3]
             return e(c).replace(e(a), e(b))
@@ -760,6 +773,13 @@ def check_props(prod, report):
             report.add("ERROR", "duplicate sysprop", f"[{part}] {where}")
 
 
+# Modules our fragments add that upstream defines in projects fetch-clones.sh does not clone (module: project @ pin).
+KNOWN_UPSTREAM = {
+    "fsck.exfat": "external/exfatprogs @ lineage-24.0 40f9699",
+    "mkfs.exfat": "external/exfatprogs @ lineage-24.0 40f9699",
+}
+
+
 def check_packages(prod, index, report, expect_external):
     namespaces = set(os.path.normpath(n) for n in prod.expand_list(prod.order[0], "PRODUCT_SOONG_NAMESPACES"))
     ours = [m for m, origins in prod.packages.items() if any(prod.is_ours(o) for o, _ in origins)]
@@ -771,7 +791,10 @@ def check_packages(prod, index, report, expect_external):
         where = ", ".join(sorted({o for o, _ in origins}))
         defs = index.defs.get(module)
         if not defs:
-            if mine and module not in expect_external:
+            if mine and module in KNOWN_UPSTREAM:
+                report.add("INFO", "known upstream module",
+                           f"{module} (added by {where}) is defined by {KNOWN_UPSTREAM[module]}, not cloned here")
+            elif mine and module not in expect_external:
                 report.add("ERROR", "undefined module",
                            f"{module} (added by {where}{', conditionally' if cond else ''}) is not defined by any "
                            f"Android.bp/Android.mk in the tree")

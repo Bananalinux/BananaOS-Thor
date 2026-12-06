@@ -132,8 +132,11 @@ class CheckProductTest(unittest.TestCase):
         self.assertEqual(self.errors(out), [], out)
         self.assertEqual(rc, 0)
         self.assertIn("Launcher3QuickStep is overridden by BananaStrip", out)
-        # banana_emulators' required: pulls banana-retroarch in, whose apk is missing.
-        self.assertIn("WARN  APK not fetched: banana-retroarch", out)
+        # gamemode.mk's $(or $(BANANA_EMULATORS),core) is evaluated, so no $(error) and core = RetroArch;
+        # its APK is not fetched, but banana-apk-retroarch has an enabled: guard, so that is no warning.
+        self.assertNotIn("APK not fetched", out)
+        # exfatprogs is not cloned, but it is a known lineage-24.0 project.
+        self.assertIn("INFO  known upstream module: fsck.exfat", out)
 
     def test_missing_non_apk_source_is_a_different_warning(self):
         write(f"{self.fx.banana}/android/system/etc/Android.bp",
@@ -197,11 +200,11 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("INFO  not in the clones", out)
 
     def test_undefined_own_module(self):
-        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += ThorMenu\n")
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += BananaTestApp\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
-        self.assertIn("ERROR undefined module: ThorMenu", out)
-        rc, out = self.fx.run("--expect-external", "ThorMenu")
+        self.assertIn("ERROR undefined module: BananaTestApp", out)
+        rc, out = self.fx.run("--expect-external", "BananaTestApp")
         self.assertEqual(rc, 0, out)
 
     def test_launcher_default_is_banana(self):
@@ -238,13 +241,13 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("needs the HOME app BananaLauncher installed (defined but not in PRODUCT_PACKAGES)", out)
 
     def test_soong_namespace_must_be_listed(self):
-        write(f"{self.fx.banana}/android/menu/Android.bp",
-              'soong_namespace {}\nandroid_app {\n    name: "ThorMenu",\n}\n')
-        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += ThorMenu\n")
+        write(f"{self.fx.banana}/android/testapp/Android.bp",
+              'soong_namespace {}\nandroid_app {\n    name: "BananaTestApp",\n}\n')
+        self.fx.append("android/product/gaming/thormenu.mk", "PRODUCT_PACKAGES += BananaTestApp\n")
         rc, out = self.fx.run()
-        self.assertIn("ERROR namespace: ThorMenu", out)
+        self.assertIn("ERROR namespace: BananaTestApp", out)
         self.fx.append("android/product/gaming/thormenu.mk",
-                       "PRODUCT_SOONG_NAMESPACES += vendor/banana/android/menu\n")
+                       "PRODUCT_SOONG_NAMESPACES += vendor/banana/android/testapp\n")
         rc, out = self.fx.run()
         self.assertEqual(rc, 0, out)
 

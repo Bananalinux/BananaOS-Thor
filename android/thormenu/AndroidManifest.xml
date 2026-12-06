@@ -40,6 +40,11 @@
     <uses-permission android:name="android.permission.MANAGE_USB" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="lineageos.permission.WRITE_SETTINGS" />
+    <!-- screen recording without a prompt (Recorder.java: an auto-mirroring virtual display), its notification -->
+    <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- opt-in deep sleep: deviceidle force-idle/unforce (DeepSleep.java) -->
+    <uses-permission android:name="android.permission.DEVICE_POWER" />
 
     <!-- persistent: started at boot, restarted if it dies, so the key never waits for a process (App.java).
          directBootAware: it is up before the first unlock (the key works on the lock screen's side too). -->
@@ -64,6 +69,17 @@
             android:resizeableActivity="true"
             android:screenOrientation="unspecified"
             android:directBootAware="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <!-- dock mode's dark top panel (Dock.java) -->
+        <activity
+            android:name=".DockActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:taskAffinity="org.bananaos.thormenu.dock"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
         <!-- the performance mode as a Quick Settings tile (the same backend as the menu's row) -->

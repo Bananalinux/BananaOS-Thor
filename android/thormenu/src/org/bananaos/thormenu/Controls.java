@@ -46,6 +46,7 @@ final class Controls {
         int perf = -1, fan = -1, leds = -1, ledLevel = -1, padStyle = -1, triggers = -1, autoLock = 0, usb = -1;
         String fanRaw, profiled;   // profiled: the game whose profile holds (agent 9), or null
         int dock = -1;             // the DOCKED device state's id, where the ROM has one (agent 5), or -1
+        boolean external;          // an external display (USB-C DisplayPort) is connected and lit
         Boolean bypass, haptics, wifi, bluetooth, landscape;
         int[] rates = new int[0];
         int rate = -1;
@@ -189,6 +190,24 @@ final class Controls {
         try { return dm.getBrightness(d.getDisplayId(), DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE) / 100f; } catch (Throwable e) { return -1; }
     }
 
+    /** a lit external display (USB-C DisplayPort, HDMI), or null */
+    Display externalDisplay() {
+        for (Display d : dm.getDisplays()) if (Sys.isExternal(d) && isLit(d.getState())) return d;
+        return null;
+    }
+
+    /** brightness 0..1 with no floor (dock mode's dark top panel); the menu's sliders keep 1% (setBrightness) */
+    boolean setBrightnessRaw(Display d, float v) {
+        if (d == null) return false;
+        try {
+            dm.setBrightness(d.getDisplayId(), Math.max(0f, v) * 100f, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
+            return true;
+        } catch (Throwable e) {
+            Log.w(TAG, "brightness", e);
+            return false;
+        }
+    }
+
     boolean setBrightness(Display d, float v) {
         if (d == null) return false;
         try {
@@ -249,6 +268,7 @@ final class Controls {
         s.perf = s.profiled != null && active.containsKey("perf") ? Options.indexOf(Options.PERF, active.get("perf"))
             : Options.perfIndex(Options.kv(Hwd.request("PERF")));
         s.dock = dockState();
+        s.external = externalDisplay() != null;
         Map<String, String> fan = Options.kv(Hwd.request("FAN"));
         s.fanRaw = fan.get("mode");
         s.fan = Options.indexOf(Options.FAN, s.fanRaw);

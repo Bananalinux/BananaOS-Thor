@@ -64,10 +64,11 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 | Home | (Android's Home) | | "Home" | HOME intent on the top display: Cocoon |
 | Close the game | (Clean memory, the task list) | S8 (BananaOS's "Quit game") | "Close game" (asks once: press again within 3 s) | `removeTask` |
 | Screenshot | not in stock's menu (an AynParts button mapping: S6) | S6 | "Screenshot" | the menu closes, then `KEYCODE_SYSRQ` injected (the framework's screenshot key) |
-| Screen recording | not found in stock's menu | | not done | |
+| Screen recording | not found in stock's menu | | Mode: Screen recording (ours): Start, or the time and Stop; a notification with Stop while recording | an auto-mirroring virtual display (CAPTURE_VIDEO_OUTPUT) into `MediaRecorder`; below |
 | Wi-Fi, Bluetooth | not found in stock's menu (Android's shade) | | Settings: Wi-Fi, Bluetooth (ours) | `WifiManager`, `BluetoothAdapter` |
 | USB: charging only / file transfer | no | | Settings: USB (ours) | `UsbManager.setCurrentFunctions` |
-| Dock mode (internal screens off, external only) | no (stock has DP output when docked: S4) | | Mode: a fourth Screens choice, only where the ROM has a device state named `DOCKED` (agent 5) | device state |
+| Dock mode (the game on the TV, panels dark) | no (stock has DP output when docked: S4) | | Mode: a fourth Screens choice, while the ROM has a device state named `DOCKED` (agent 5) and a TV is connected | device state 3 + dark top panel + SECONDARY_HOME on the TV; below |
+| Deep sleep (forced Doze with the screen off) | no | | Settings: Deep sleep (ours), **off by default, marked risky** | `deviceidle force-idle deep` / `unforce`; below |
 
 **FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (thor-features reads its frame timestamps
 with root, S5). A platform app has no public or hidden API for another app's frame times short of `dumpsys
@@ -82,15 +83,51 @@ app's rate (not checked).
   change tab. The sticks and the hat arrive as d-pad keys (ViewRootImpl's joystick-to-d-pad synthesis).
 - **Touch**: tap a tab, a row, a button; drag a slider.
 - **Light**: no libraries. The menu is one canvas-drawn view (`MenuView`): nothing is inflated or laid out when it
-  opens; every string is made when its value changes, never in `onDraw` (which allocates nothing). The process is
-  persistent (always warm). The slide-in runs on a hardware layer (`withLayer()`), so the 120 ms animation moves a
-  texture rather than redrawing. Backend reads and writes run on a worker thread; a dragged slider's writes are
-  coalesced (only the last is applied). Statistics: one hwd round trip a second, only while the menu is open.
-- **Size**: 49.6 KB APK (78.4 KB `classes.dex`) built here with d8, unshrunk; the ROM's build runs R8 on it
+  opens; every string is made when its value changes, never in `onDraw`. The process is persistent (always warm).
+  Backend reads and writes run on a worker thread; a dragged slider's writes are coalesced (only the last is
+  applied). Statistics: one hwd round trip a second, only while the menu is open.
+- **No allocation per frame, checked**: `tests/build.sh` runs the unchanged `onDraw` on the host (`tests/preview`,
+  Java2D stand-ins for Canvas/Paint/Path) for 320 frames while every spring moves (open, tab change, focus moves),
+  under `-Xint` so no JIT escape analysis can hide an allocation, and counts the thread's allocated bytes per frame:
+  **0**. A control run with an allocating text measure reports about 700 KB, so the count isn't blind. It also checks
+  that the view stops asking for frames once its springs settle.
+- **Motion**: springs (Theme17), closed-form, so no state or allocation per frame; time is divided by the animator
+  duration scale (0: straight to the end). Opening starts half-way (the first frame already shows the menu), and
+  keys act on the model from that first frame. Closing gives the game its focus back first (the overlay is made
+  `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, or the game's task comes to the front), then springs out. Not measured:
+  the time from the key to the first frame; the bottom-screen activity path pays an activity start.
+- **The game's window is never relaid out**: the overlay is `MATCH_PARENT`, provides no insets
+  (`setFitInsetsTypes(0)`), `FLAG_ALT_FOCUSABLE_IM` with `SOFT_INPUT_STATE_ALWAYS_HIDDEN | SOFT_INPUT_ADJUST_NOTHING`
+  (no input method, no resize), hardware-accelerated in its own surface. It is only added when the menu opens, and it
+  must be focusable then (the pad has to reach it); the game's window only loses focus.
+- **Size**: 65.9 KB APK (108 KB `classes.dex`) built here with d8, unshrunk; the ROM's build runs R8 on it
   (`Android.bp`), which only shrinks it.
 - **The game keeps running**: on another screen, Android resumes the top activity of every display (multi-resume),
   so the game is neither paused nor stopped while the menu is up. On the same screen, the menu is an overlay window:
   the game's activity keeps running; only its window loses key focus (an app that pauses itself on focus loss will).
+
+## The look: Material 3 (Android 17), the launcher's tokens
+
+The menu matches the launcher (agent 6), which follows Material 3 Expressive as AOSP Android 17 ships it; nothing
+comes from Pixel assets or fonts. Every value is in **`android/thormenu/src/org/bananaos/thormenu/Theme17.java`**, a
+small pure-Java class with the same values as the launcher's `android/launcher/src/main/java/org/bananaos/launcher/Tokens.java`:
+
+- **Color**: the Material 3 dark roles from `android.R.color.system_<role>_dark` (API 34+: primary, secondary and
+  tertiary with their containers and on-colors, surface, surface_dim, the five surface containers, on_surface,
+  on_surface_variant, outline, outline_variant, error, scrim), so the menu follows the wallpaper or theme colors.
+  Always dark. Read by `Palette.java` when the menu opens and on a configuration change (a theme change is one),
+  never per frame. Host fallback: the launcher's warm yellow seed (primary `F0C048`).
+- **Shape**: corners 4/8/12/16/20/28/32 dp; the rows' container 28; full-pill buttons and chips; rows are 16 dp
+  tonal cards (surfaceContainerHigh) that morph to 28 when focused; tabs are a segmented button whose selection
+  slides; Material 3 sliders (16 dp track, rounded active part, 4 dp handle, stop dot) and switches.
+- **Focus** (the pad): one highlight that springs between items. The focused item scales to 1.06, fills with
+  secondaryContainer, its text becomes onSecondaryContainer, and a 3 dp primary outline sits 3 dp outside it.
+- **Type**: the M3 type scale in sp, `Typeface.DEFAULT` (400) and `sans-serif-medium` (500).
+- **Motion**: springs {damping, stiffness}: spatial fast {0.6, 800} for focus moves, spatial default {0.8, 380} for
+  tab changes and opening, effects fast {1, 3800} for the backdrop, effects default {1, 1600} for color fades.
+
+Previews: `tests/build.sh` with `PREVIEW_OUT` (and Roboto files in `FONT_REGULAR`/`FONT_MEDIUM`) renders the menu at
+1240x1080 with the host fallback colors. They are host renders of the real `onDraw`, not device screenshots.
 
 ## How the key reaches ThorMenu
 
@@ -115,7 +152,11 @@ app's rate (not checked).
 
 ## Where the menu is drawn
 
-The bottom screen (the top when the bottom is off). Game on the other screen (the usual case): `MenuActivity`, a
+Always on a lit display, chosen from the device state and each display's power state (`Options.menuDisplay`, 18
+host checks): the bottom panel (stock), the top panel when the bottom one is off, the TV when docked, else whatever
+is lit. The panels are told apart by their physical addresses (odin2thor `configs/display`: top
+`4630946441858561667`, bottom `4630946482288158084`), not by display id: in "Only bottom screen" the bottom panel is
+logical display 0 (`display_layout_configuration.xml`). Game on the other screen (the usual case): `MenuActivity`, a
 translucent activity on the bottom display: launching it moves key focus to that display, so the pad drives the
 menu; leaving brings the game's task to the front, which moves focus back. Game on the same screen: a
 `TYPE_APPLICATION_OVERLAY` window over it, which takes that display's focus while up.
@@ -146,12 +187,54 @@ permissions it uses (levels read in frameworks/base `core/res/AndroidManifest.xm
 CONTROL_DISPLAY_BRIGHTNESS, ASSOCIATE_INPUT_DEVICE_TO_DISPLAY, INJECT_EVENTS, SET_ORIENTATION, MANAGE_ACTIVITY_TASKS,
 REMOVE_TASKS, NETWORK_SETTINGS; privileged ones are in `privapp-permissions-org.bananaos.thormenu.xml`.
 
-## Dock mode needs a device state
+## Dock mode
 
 The Thor's device states (device/ayn/odin2thor `configs/display/device_state_configuration.xml`) are 0 DUAL_SCREEN,
-1 TOP_SCREEN_ONLY, 2 BOTTOM_SCREEN_ONLY. Dock mode needs a fourth, named `DOCKED`, whose layout in
-`display_layout_configuration.xml` disables both internal displays (agent 5 delivers it). ThorMenu looks the state up
-by name and only then offers it.
+1 TOP_SCREEN_ONLY, 2 BOTTOM_SCREEN_ONLY; agent 5 adds 3 `DOCKED` (docs/gaming-lineage/parity.md, "Dock": the bottom
+panel off, the top panel kept as the default display, the TV extended). ThorMenu's part (`Dock.java`):
+
+1. Offered while the ROM has a state named `DOCKED` and an external display is connected and lit
+   (`Options.dockOffered`; `Display.getType() == TYPE_EXTERNAL`, a hidden getter).
+2. The state is requested (a base-state override, held by the persistent process) and the previous one requested
+   again on leaving, or when the TV goes away (a `DisplayListener`).
+3. The top panel is made dark: brightness 0, a full-screen black `DockActivity` (OLED), hwd `TOUCH top OFF`
+   (`Options.touchFor`); all undone on leaving.
+4. The launcher's SECONDARY_HOME is started on the TV; the menu's Home button goes there while docked. The menu
+   opens on the TV.
+5. The switcher brings apps back onto the TV (`startActivityFromRecents` with the TV as the launch display: that it
+   moves an existing task there is AOSP's behaviour as read, not seen on a device).
+
+The Thor key held while docked goes back to both screens (stock's hold: the way out of dock without a menu).
+
+## Screen recording
+
+No prompt and no MediaProjection: ThorMenu is platform-signed, so it holds `CAPTURE_VIDEO_OUTPUT` (protection level
+`signature`), and DisplayManagerService lets it create an auto-mirroring virtual display
+(`createVirtualDisplayInternal`: "Requires ADD_MIRROR_DISPLAY, CAPTURE_VIDEO_OUTPUT or ... MediaProjection",
+frameworks/base lineage-24.0 `services/core/java/com/android/server/display/DisplayManagerService.java`). Its surface
+is a `MediaRecorder`'s: H.264 in MP4, the screen's size with the long side at most 1920, 60 fps, about 15 Mbit/s at
+1080p, saved to `Movies/ThorMenu` through MediaStore. The game's screen is mirrored
+(`VirtualDisplayConfig.Builder.setDisplayIdToMirror`, hidden, by reflection; else the default display). The menu
+closes first. Recording stops when the screen goes off.
+
+- **Video only.** Game audio needs `AudioPlaybackCaptureConfiguration`, which needs a MediaProjection, plus a
+  MediaCodec/MediaMuxer pipeline. Not done. (`REMOTE_SUBMIX` with CAPTURE_AUDIO_OUTPUT was not used: it can divert
+  the speaker's audio.)
+- **Indicator**: no system privacy chip shows for this path, so ThorMenu posts an ongoing "Recording the screen"
+  notification with Stop (`POST_NOTIFICATIONS`, granted by `default-permissions-org.bananaos.thormenu.xml`).
+- Windows marked `FLAG_SECURE` record black, as in any capture.
+
+## Deep sleep (opt-in, risky)
+
+Agent 6's design (docs/gaming-lineage/perf.md, "Deep sleep"). A Settings switch, **off by default**, its hint "Risky:
+messages and downloads wait until wake". With it on, the screen going off forces Doze into deep idle at once; the
+screen coming on (or ThorMenu restarting) unforces it. `DeepSleep.java` sends `force-idle deep` / `unforce` to the
+`deviceidle` binder as a shell-command transaction (`'_CMD'`, the parcel `Binder.onTransact` reads), the same as
+`cmd deviceidle ...` without a shell. DeviceIdleController checks only `DEVICE_POWER` (`signature|role`) for both
+(`apex/jobscheduler/service/java/com/android/server/DeviceIdleController.java`). Deep idle must be enabled:
+vendor/lineage's overlay sets `config_enableAutoPowerModes` true. **Unchecked**: SELinux must let system_server use
+ThorMenu's pipe (`fd use`, `fifo_file write` on `platform_app`); if not, the command fails and is logged, nothing
+else changes.
 
 ## Checked here, and not
 
@@ -159,9 +242,11 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  83 host checks (`tests/host`: the tap/hold machine with both key sources and their echoes, the backend name
-  tables, hwd replies, rows, profile events, the PROFILE FOREGROUND line, the stats line, touch per screen state);
-  packages a real APK with aapt2, d8, zipalign and apksigner (build-tools 37); links both overlays.
+  111 host checks (`tests/host`: the tap/hold machine with both key sources and their echoes, the backend name
+  tables, hwd replies, rows, profile events, the PROFILE FOREGROUND line, the stats line, touch per screen state,
+  the menu's display per state, the panels by address, dock offering, recording sizes); runs the no-allocation
+  check of `onDraw` (above); packages a real APK with aapt2, d8, zipalign and apksigner (build-tools 37); links both
+  overlays.
 - Every framework call, permission and protection level was read in frameworks/base lineage-24.0; the device
   states, keylayout and AynParts in device/ayn and hardware/ayn; hwd's commands in agent 5's and agent 9's code.
 
@@ -176,9 +261,11 @@ Not checked (needs the ROM build and a Thor):
 - Per-display brightness really being independent per panel (thor-features needed a module to decouple them on an
   older LineageOS: S5).
 - Force landscape's rotation choice (the top panel is portrait-native: `ROTATION_90` unless already landscape).
-- The menu's look on the panel itself. A host preview exists: the unchanged `MenuView.onDraw` drawn through Java2D
-  stand-ins for Canvas/Paint at 1240x1080, density 2 (320 dpi, odin2thor `configs/display`), Liberation Sans in
-  place of Roboto, sample values. It is not a device screenshot. It found three overlaps that are now fixed: the
-  statistics ran into the tabs (they now have their own line), "Return to game" overflowed its button, and the
-  longest slider label touched its track.
+- The menu's look on the panel itself (host previews only, above), and the system palette's real colors.
+- The time from the key press to the menu's first frame, on either path.
+- Dock mode end to end (needs agent 5's state, a TV, and SECONDARY_HOME from the launcher); that
+  `startActivityFromRecents` with a launch display moves the task to the TV.
+- Recording: that the auto-mirror display mirrors the game's display (the hidden setter) and the encoder takes the
+  panel's sizes; the file in Movies/ThorMenu.
+- Deep sleep: the SELinux rule above, and Doze's effect on the Thor's sleep.
 - Stock details only reviews give: "Standard layout" = `nintendo`; per-screen volume; the long-press time.

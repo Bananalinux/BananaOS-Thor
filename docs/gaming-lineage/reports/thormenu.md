@@ -31,6 +31,22 @@ Thor.
   - `Profiles.java`: applies per-game fps and DND, and restores the user's own values afterwards.
   - `PerfTile.java`: a Quick Settings tile for the performance mode.
   - `overlay/framework`: grants DND access at first boot.
+- Follow-up work (second round):
+  - **Look**: restyled to the launcher's Material 3 (Android 17) style. All tokens (dark color roles from
+    `android.R.color.system_*_dark`, shapes, focus, type, springs) are in
+    **`android/thormenu/src/org/bananaos/thormenu/Theme17.java`**, with the same values as agent 6's `Tokens.java`;
+    `Palette.java` reads the colors on open and on a configuration change.
+  - **Where it opens**: always a lit display (`Options.menuDisplay`): the top panel when the bottom one is off, the
+    TV when docked. The panels are identified by physical address, because in "Only bottom screen" the bottom panel
+    is display 0. Before this, brightness and the switcher's labels would have used the wrong panel in that state.
+  - **Dock** (parity.md's list, `Dock.java`, `DockActivity.java`): the DOCKED state; the top panel darkened
+    (brightness 0, a black activity, touch off); SECONDARY_HOME and games on the TV; undone on leaving or unplug.
+  - **Screen recording** (`Recorder.java`): no prompt, through CAPTURE_VIDEO_OUTPUT and an auto-mirroring virtual
+    display into MediaRecorder; video only; an ongoing notification with Stop.
+  - **Deep sleep** (`DeepSleep.java`): opt-in, off by default, marked risky; deviceidle force-idle/unforce at
+    screen off/on through a binder shell-command transaction.
+  - **Frame pacing**: an allocation check of `onDraw` in the build, overlay window flags that can't move the game's
+    window, and the focus handed back to the game before the close animation.
 - `android/product/gaming/thormenu.mk`: `PRODUCT_PACKAGES += ThorMenu`.
 - `docs/gaming-lineage/thormenu.md`: the stock menu (sources S1–S8), the control → backend table, key capture,
   frame pacing, hwd commands, permissions, the dock state, and a checked/unchecked list.
@@ -40,16 +56,21 @@ Thor.
 - `android/thormenu/tests/build.sh`, run against the API 37 SDK `android.jar` and build-tools 37:
   - Every source compiles with `javac -Xlint:all -Werror`. Hidden classes are compile-only stubs in `tests/stubs`
     and are never packaged.
-  - **83/83 host checks pass** (`tests/host`).
-  - An APK is built with aapt2, d8, zipalign and apksigner (throwaway key): **49,565 bytes**, `classes.dex` 78,448
+  - **111/111 host checks pass** (`tests/host`).
+  - **`onDraw` allocates 0 bytes** over 320 frames with every spring moving, counted per frame under `-Xint`
+    (`tests/preview`, Java2D stand-ins). A control run with allocating text measuring reports ~700 KB, so the check
+    does see allocations. The view also stops asking for frames once its springs settle.
+  - An APK is built with aapt2, d8, zipalign and apksigner (throwaway key): **65,949 bytes**, `classes.dex` 108,172
     bytes, unshrunk.
   - Both RROs link.
-- Host preview of the real `MenuView.onDraw`:
-  - Drawn through Java2D stand-ins for Canvas/Paint at 1240x1080, density 2 (320 dpi, from odin2thor's display
-    config).
-  - Liberation Sans in place of Roboto; sample values.
-  - It is **not a device screenshot**. The PNGs are outside the repo (scratchpad `shots/thormenu-*.png`).
-  - It found three overlaps (stats over tabs, footer label overflow, slider label vs track), all fixed.
+- Host preview renders of the real `MenuView.onDraw` (`tests/build.sh` with `PREVIEW_OUT`):
+  - 1240x1080, density 2 (320 dpi, from odin2thor's display config).
+  - Theme17's host fallback colors (the launcher's warm yellow seed); Roboto from Debian's fonts-roboto-unhinted
+    (host only); sample values.
+  - They are **not device screenshots**. The PNGs are outside the repo (scratchpad `shots/thormenu17-*.png`; the
+    older `thormenu-*.png` show the first style).
+  - The first round's previews found three overlaps (stats over tabs, footer label overflow, slider label vs
+    track), all fixed.
 - Sources read for every API, permission and protection level:
   - frameworks/base lineage-24.0, lineage-sdk and LineageParts
   - device/ayn/odin2thor and qcs8550-common (device states, display configs, keylayout)
@@ -70,9 +91,15 @@ Thor.
 - The menu as it really looks on the panel.
 - The hold time and the stock details that only reviews give (marked S7 in the doc).
 - The DOCKED device state: it only appears once agent 5's state exists. ThorMenu looks it up by name.
-- Frame pacing under load: designed for (persistent process, no inflation, hardware-layer slide-in, worker thread,
-  coalesced writes, stats only while open) but never measured. Measure it with `dumpsys gfxinfo
-  org.bananaos.thormenu` and the game's frame times while the menu is open.
+- Frame pacing under load on the device: no allocation per frame is checked on the host, but frame times aren't
+  measured. Measure with `dumpsys gfxinfo org.bananaos.thormenu` and the game's frame times while the menu is open,
+  plus the time from the key press to the first frame (the bottom-screen activity path pays an activity start).
+- The system palette's real colors on the menu.
+- Dock end to end (agent 5's state, a TV, the launcher's SECONDARY_HOME); that `startActivityFromRecents` with a
+  launch display moves a task to the TV.
+- Recording: that the hidden `setDisplayIdToMirror` takes, and the file plays.
+- Deep sleep: SELinux must allow system_server `fd use` and `fifo_file write` on `platform_app` (ThorMenu's pipe).
+  If it doesn't, the command fails and is logged. Asked of agent 10.
 
 ## Open risks
 
@@ -85,6 +112,12 @@ Thor.
   An older LineageOS needed a module for this (S5).
 - **Bypass fallback**: when hwd has no BYPASS, LineageOS charging control is used instead. That is not true
   bypass: it stops charging at a limit.
+- **Recording has no system privacy indicator** (the CAPTURE_VIDEO_OUTPUT path isn't MediaProjection). ThorMenu's
+  own ongoing notification is the indicator; recording only starts from the menu, by the user.
+- **Deep sleep** holds messages, alarms and downloads of non-exempt apps while the screen is off. That is why it is
+  off by default and labelled risky.
+- **Dock without agent 5's optional framework patch**: the top panel stays logically on (dark, black activity). Apps
+  that pick the default display may still open there.
 
 ## Needs the owner's PC or Thor
 
@@ -94,4 +127,5 @@ Thor.
   - Press, hold and APP_SWITCH while a game runs on the top screen.
   - Every row once.
   - `dumpsys gfxinfo` for frame pacing.
-  - A screenshot of each tab to replace the preview.
+  - A screenshot of each tab to replace the previews.
+  - Dock with a TV; a recording; deep sleep on, screen off for a while, then `dumpsys deviceidle`.

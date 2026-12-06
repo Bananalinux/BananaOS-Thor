@@ -212,6 +212,17 @@ public final class HostTests {
         eq(B, Options.panelKind("local:4630946482288158084"), "the bottom panel by its physical address (display 0 in bottom-only)");
         eq(-1, Options.panelKind("local:1234"), "another display");
         eq(-1, Options.panelKind(null), "no unique id");
+        check(Options.dockOffered(3, true, 0), "dock offered: the state and a TV");
+        check(!Options.dockOffered(3, false, 0), "no TV: no dock");
+        check(Options.dockOffered(3, false, 3), "docked, the TV gone a moment: still shown (to leave)");
+        check(!Options.dockOffered(-1, true, 0), "no DOCKED state in the ROM: no dock");
+        eq("[1080, 1920]", Arrays.toString(Options.recordSize(1080, 1920, 1920)), "record: the top panel as it is");
+        eq("[1920, 1080]", Arrays.toString(Options.recordSize(3840, 2160, 1920)), "record: a 4K TV scaled to 1080p");
+        eq("[1240, 1080]", Arrays.toString(Options.recordSize(1240, 1080, 1920)), "record: the bottom panel");
+        int[] odd = Options.recordSize(1921, 1083, 960);
+        check(odd[0] % 2 == 0 && odd[1] % 2 == 0, "record: sizes stay even (" + Arrays.toString(odd) + ")");
+        eq(14929920, Options.recordBitrate(1920, 1080), "record: 1080p60 about 15 Mbit/s");
+        eq(20000000, Options.recordBitrate(3840, 2160), "record: capped at 20 Mbit/s");
     }
 
     public static void main(String[] args) {

@@ -55,6 +55,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     final Tasks tasks;
     final Foreground foreground;
     final Profiles profiles;
+    final Dock dock;
+    final Recorder recorder;
+    final DeepSleep deepSleep;
     final ThorKey key;
     final ThorKey appSwitch;        // the pad's APP_SWITCH (cocoon mode): tap the switcher, hold the last app
 
@@ -83,6 +86,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         tasks = new Tasks(app);
         foreground = new Foreground(tasks, worker);
         profiles = new Profiles(app);
+        dock = new Dock(app, controls, tasks, worker);
+        recorder = new Recorder(app);
+        deepSleep = new DeepSleep(app.createDeviceProtectedStorageContext().getSharedPreferences("thormenu", Context.MODE_PRIVATE));
         key = new ThorKey(new ThorKey.Scheduler() {
             @Override public void schedule(Runnable r, long ms) { ui.postDelayed(r, ms); }
             @Override public void cancel(Runnable r) { ui.removeCallbacks(r); }
@@ -114,10 +120,22 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             if (pe != null) worker.post(() -> profiles.apply(pe));
             else ui.post(() -> key.hwdLine(line));
         }, foreground::resend);
-        // the screen going off: the menu goes too
+        // the screen going off: the menu goes, a recording stops (a dark screen), deep sleep (if chosen) begins;
+        // on again: Doze back to its own rules
+        IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screen.addAction(Intent.ACTION_SCREEN_ON);
         app.registerReceiver(new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { if (shown) dismiss(false); }
-        }, new IntentFilter(Intent.ACTION_SCREEN_OFF), null, ui, Context.RECEIVER_NOT_EXPORTED);
+            @Override public void onReceive(Context c, Intent i) {
+                if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) { worker.post(deepSleep::unforce); return; }
+                if (shown) dismiss(false);
+                worker.post(() -> { recorder.stop(); deepSleep.screenOff(); });
+            }
+        }, screen, null, ui, Context.RECEIVER_NOT_EXPORTED);
+        // the recording notification's Stop (our own PendingIntent, so a receiver closed to others)
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { worker.post(() -> { recorder.stop(); ui.post(Menu.this::recordRow); }); }
+        }, new IntentFilter(Recorder.ACTION_STOP), null, ui, Context.RECEIVER_NOT_EXPORTED);
+        worker.post(deepSleep::unforce); // (a forced idle left by a ThorMenu that died while the screen was off)
         foreground.start();
         // a theme or wallpaper color change arrives as a configuration change: the open menu takes the new colors
         app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
@@ -144,7 +162,14 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         final int next = Options.stateAfterHold(controls.screenState());
         Log.i(TAG, "Thor key held: screen state " + controls.screenState() + " -> " + next);
         if (shown) dismiss(false);
-        worker.post(() -> controls.setScreenState(next));
+        worker.post(() -> applyScreen(next));
+    }
+
+    /** (worker) a screen state from the Screens row or the held key: dock mode in and out through Dock */
+    private boolean applyScreen(int state) {
+        final int d = controls.dockState();
+        if (d >= 0 && state == d) return dock.enter();
+        return dock.leave(state);
     }
 
     // ---- open and close ----------------------------------------------------------------------------------------------
@@ -286,7 +311,16 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             String s = statsLine(controls.stats());
             ui.post(() -> { if (view != null) view.setStats(s); });
         });
+        recordRow();
         ui.postDelayed(tick, 1000);
+    }
+
+    /** the Screen recording row's text: Start, or the time so far and Stop */
+    private void recordRow() {
+        Row r = find(TAB_MODE, "record");
+        long s = recorder.seconds();
+        String t = s < 0 ? "Start" : String.format(java.util.Locale.ROOT, "%d:%02d · Stop", s / 60, s % 60);
+        if (!t.equals(r.valueText)) { r.valueText = t; if (view != null) view.invalidate(); }
     }
 
     static String statsLine(Map<String, String> m) {
@@ -328,10 +362,11 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         m.add(Row.slider("top", "Top screen brightness", -1, 0.05f));
         m.add(Row.slider("bottom", "Bottom screen brightness", -1, 0.05f));
         m.add(Row.slider("volume", "Volume", -1, 0.1f));
-        m.get(0).apply = r -> controls.setScreenState(r.index < 3 ? r.index : snap.dock);
+        m.get(0).apply = r -> applyScreen(r.index < 3 ? r.index : snap.dock);
         m.get(1).apply = r -> controls.setBrightness(controls.topDisplay(), r.value);
         m.get(2).apply = r -> controls.setBrightness(controls.bottomDisplay(), r.value);
         m.get(3).apply = r -> { controls.setVolume(r.value); return true; };
+        m.add(Row.action("record", "Screen recording", "Start"));
 
         List<Row> s = rows[TAB_SETTINGS];
         add(s, Row.choice("perf", "Performance mode", labels(Options.PERF), -1), r -> controls.setPerf(r.index, profiles.active()));
@@ -348,6 +383,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         add(s, Row.toggle("wifi", "Wi-Fi", null), r -> controls.setWifi(r.on));
         add(s, Row.toggle("bt", "Bluetooth", null), r -> controls.setBluetooth(r.on));
         add(s, Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, -1), r -> controls.setUsb(r.index));
+        Row deep = Row.toggle("deepsleep", "Deep sleep", deepSleep.enabled());
+        deep.hint = "Risky: messages and downloads wait until wake";
+        add(s, deep, r -> deepSleep.setEnabled(r.on));
         Row clean = Row.action("clean", "Clean memory", "");
         s.add(clean);
     }
@@ -367,7 +405,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         snap = s;
         Row r;
         r = find(TAB_MODE, "screen");
-        r.choices = Options.screenChoices(s.dock >= 0);
+        r.choices = Options.screenChoices(Options.dockOffered(s.dock, s.external, s.screen));
         r.index = Options.screenIndex(s.screen, s.dock);
         r.text();
         r = find(TAB_SETTINGS, "perf");
@@ -472,6 +510,18 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             Tasks.Entry e = (Tasks.Entry) r.tag;
             dismiss(false);
             worker.post(() -> tasks.switchTo(e));
+        } else if (r.key.equals("record")) {
+            if (recorder.recording()) {
+                worker.post(() -> { recorder.stop(); ui.post(this::recordRow); });
+            } else {
+                // the game's screen, without the menu over it: the menu goes first
+                final int target = game != null && game.displayId >= 0 ? game.displayId : android.view.Display.DEFAULT_DISPLAY;
+                dismiss(true);
+                worker.post(() -> {
+                    Display d = app.getSystemService(DisplayManager.class).getDisplay(target);
+                    if (!recorder.start(d)) Log.w(TAG, "recording did not start");
+                });
+            }
         } else if (r.key.equals("clean")) {
             r.valueText = "Cleaning…";
             if (view != null) view.invalidate();
@@ -489,7 +539,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     @Override public void footer(int i) {
         switch (i) {
             case 0: dismiss(true); break;                                   // Return to game
-            case 1: dismiss(false); worker.post(tasks::home); break;        // Home (Cocoon)
+            case 1: dismiss(false); worker.post(() -> { if (dock.active()) dock.home(); else tasks.home(); }); break;        // Home (Cocoon)
             case 2: screenshot(); break;
             case 3: closeGame(); break;
             default: break;

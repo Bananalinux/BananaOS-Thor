@@ -44,10 +44,10 @@ android_app_import {
     },
 }
 
-// ScummVM 2026.3.0 (org.scummvm.scummvm), GPL-3.0-or-later
+// ScummVM 2026.4.1 (release 2026.4.0's Android build) (org.scummvm.scummvm), GPL-3.0-or-later
 android_app_import {
     name: "banana-scummvm",
-    apk: "apks/scummvm-2026.3.0-android-arm64-v8a.apk",
+    apk: "apks/scummvm-2026.4.1-android-arm64-v8a.apk",
     presigned: true,
     product_specific: true,
     dex_preopt: {
@@ -66,10 +66,10 @@ android_app_import {
     },
 }
 
-// Azahar 2126.2 (org.azahar_emu.azahar), GPL-2.0-or-later
+// Azahar 2127.1 (org.azahar_emu.azahar), GPL-2.0-or-later
 android_app_import {
     name: "banana-azahar",
-    apk: "apks/azahar-android-vanilla-2126.2.apk",
+    apk: "apks/azahar-android-vanilla-2127.1.apk",
     presigned: true,
     product_specific: true,
     dex_preopt: {
@@ -88,10 +88,10 @@ android_app_import {
     },
 }
 
-// Vita3K build 4338 (org.vita3k.emulator), GPL-2.0
+// Vita3K build 4539 (org.vita3k.emulator), GPL-2.0
 android_app_import {
     name: "banana-vita3k",
-    apk: "apks/vita3k-4338-android.apk",
+    apk: "apks/vita3k-4539-android.apk",
     presigned: true,
     product_specific: true,
     dex_preopt: {
@@ -99,10 +99,10 @@ android_app_import {
     },
 }
 
-// ARMSX2 2.9.3 (com.armsx2), GPL-3.0-or-later
+// ARMSX2 3.0.2 (com.armsx2), GPL-3.0-or-later
 android_app_import {
     name: "banana-armsx2",
-    apk: "apks/ARMSX2-2.9.3-a15-armv8.2-sdk35.apk",
+    apk: "apks/ARMSX2-3.0.2-a15-armv8.2-sdk35.apk",
     presigned: true,
     product_specific: true,
     dex_preopt: {
@@ -110,10 +110,10 @@ android_app_import {
     },
 }
 
-// GameNative 1.4.0 (app.gamenative), GPL-3.0; 571 MB
+// GameNative 1.4.1 (app.gamenative), GPL-3.0; 576 MB
 android_app_import {
     name: "banana-gamenative",
-    apk: "apks/gamenative-v1.4.0.apk",
+    apk: "apks/gamenative-v1.4.1.apk",
     presigned: true,
     product_specific: true,
     dex_preopt: {

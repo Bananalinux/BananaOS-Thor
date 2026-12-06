@@ -56,6 +56,7 @@ public final class KeyHandler implements DeviceKeyHandler {
 
     @Override
     public KeyEvent handleKeyEvent(KeyEvent event) {
+        if (chordTaken(event)) return null; // (window chords: gestures.md, below)
         if (event.getKeyCode() == KeyEvent.KEYCODE_APP_SWITCH) return appSwitch(event);
         if (!isThorKey(event)) return event;
         final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
@@ -107,6 +108,42 @@ public final class KeyHandler implements DeviceKeyHandler {
                 .invoke(power, SystemClock.uptimeMillis(), WAKE_REASON_WAKE_KEY, "org.hypnos.thormenu:THOR_KEY");
         } catch (Throwable t) {
             Log.w(TAG, "couldn't wake", t);
+        }
+    }
+
+    // ---- window chords (docs/gaming-lineage/gestures.md, "Pad"; the logic is Chords.java) -----------------------------
+    /** the key ThorMenu is told when a Thor press made a chord: its tap and hold are cancelled (ThorKey.cancel) */
+    static final String KEY_THOR_CANCEL = "thor_cancel";
+    /** the launcher does the window work: one broadcast per chord, receivable only from INJECT_EVENTS holders */
+    static final String LAUNCHER = "org.hypnos.launcher", ACTION_WINDOW = "org.hypnos.launcher.action.WINDOW",
+            EXTRA_DO = "do";
+
+    private final Chords chords = new Chords(new Chords.Out() {
+        @Override public void action(String what) { handler.post(() -> window(what)); }
+        @Override public void cancelThor() {
+            final long time = SystemClock.uptimeMillis();
+            handler.post(() -> send(KEY_THOR_CANCEL, false, time));
+        }
+    });
+
+    /** true: the key is part of a chord and is consumed (never reaches a window); the Thor key itself passes on */
+    private boolean chordTaken(KeyEvent e) {
+        if (power != null && !power.isInteractive()) { chords.reset(); return false; }
+        int a = e.getAction();
+        if (a != KeyEvent.ACTION_DOWN && a != KeyEvent.ACTION_UP) return false;
+        return chords.key(isThorKey(e), e.getKeyCode(), a == KeyEvent.ACTION_DOWN, e.getRepeatCount(),
+                (e.getFlags() & KeyEvent.FLAG_LONG_PRESS) != 0);
+    }
+
+    private void window(String what) {
+        try {
+            Intent i = new Intent(ACTION_WINDOW)
+                .setPackage(LAUNCHER)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra(EXTRA_DO, what);
+            context.sendBroadcastAsUser(i, Process.myUserHandle());
+        } catch (Throwable t) {
+            Log.w(TAG, "couldn't tell the launcher", t);
         }
     }
 }

@@ -22,8 +22,11 @@ find "$here/src" -name '*.java' > "$OUT/src.list"
 javac -Xlint:all,-deprecation,-options -Werror --release 17 -d "$OUT/classes" -cp "$OUT/stubs:$ANDROID_JAR" @"$OUT/src.list"
 
 echo "== host tests"
-javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$here/tests/host/org/hypnos/thormenu/HostTests.java"
+javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$here/tests/host/org/hypnos/thormenu/HostTests.java" \
+    "$here/tests/host/org/hypnos/thormenu/ChordsTest.java"
 java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.HostTests
+# the pad's window chords (Chords.java, docs/gaming-lineage/gestures.md)
+java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.ChordsTest
 
 echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android classes it draws with)"
 # onDraw must allocate nothing while it moves (the entrance, focus, presses, tabs, a switch's morph, a slider, the

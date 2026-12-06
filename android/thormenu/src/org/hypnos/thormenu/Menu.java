@@ -109,6 +109,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 boolean down = i.getBooleanExtra(KeyHandler.EXTRA_DOWN, false);
+                if (KeyHandler.KEY_THOR_CANCEL.equals(i.getStringExtra(KeyHandler.EXTRA_KEY))) { key.cancel(); return; } // (a window chord: gestures.md)
                 if (KeyHandler.KEY_APP_SWITCH.equals(i.getStringExtra(KeyHandler.EXTRA_KEY))) appSwitch.edge(down, ThorKey.KEY_HANDLER);
                 else key.edge(down, ThorKey.KEY_HANDLER);
             }

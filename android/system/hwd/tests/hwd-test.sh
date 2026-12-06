@@ -444,8 +444,12 @@ check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST
 stop
 # LineageOS's hwd.conf: the backlights are the framework's ("none")
 printf 'backlight_top = none\nbacklight_bottom = none\n' > "$R/hwd.conf"
+# and a damaged state file: values no daemon writes fall back to the defaults
+printf 'perf=turbo\nleds_mode=disco\nleds_effect=wobble\n' > "$R/data/hwd.state"
 start "$R" "$R/hwd.conf"
 check "backlight none" "ERR unsupported" BACKLIGHT top
+check "damaged state: perf balanced" "profile=balanced" PERF
+check "damaged state: lights' defaults" "mode=system color=8a58ea level=140 effect=none" LEDS
 stop
 
 # the line parser fuzzed (tests/hwd-fuzz.py): random bytes and random protocol words at a sanitizer build on the

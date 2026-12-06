@@ -491,6 +491,13 @@ int hwd_state_load(struct hwd *h)
         else if (!strcmp(line, "leds_follow")) s->leds_follow = atoi(v) ? 1 : 0;
     }
     fclose(f);
+    /* a value no version of this daemon writes (a damaged or hand-edited file): the default, rather than a mode
+     * that every check of the lights then treats as none of the known ones */
+    if (strcmp(s->leds_mode, "off") && strcmp(s->leds_mode, "battery") && strcmp(s->leds_mode, "system") &&
+        strcmp(s->leds_mode, "color") && strcmp(s->leds_mode, "screen"))
+        copy(s->leds_mode, sizeof s->leds_mode, "system");
+    if (strcmp(s->leds_effect, "none") && strcmp(s->leds_effect, "breathe"))
+        copy(s->leds_effect, sizeof s->leds_effect, "none");
     return 0;
 }
 
@@ -519,12 +526,16 @@ int hwd_state_save(const struct hwd *h)
 
 void hwd_apply_all(struct hwd *h)
 {
-    char fan[16];
+    char fan[16], perf[16];
+    /* (copies: hwd_fan_mode and hwd_perf write the name they are given into h->st, and snprintf from a buffer
+     * into itself is undefined) */
     copy(fan, sizeof fan, h->st.fan_mode);
     if (hwd_fan_mode(h, fan))
         hwd_fan_mode(h, "quiet");
     hwd_leds_apply(h);
-    hwd_perf(h, h->st.perf);
+    copy(perf, sizeof perf, h->st.perf);
+    if (hwd_perf(h, perf))
+        hwd_perf(h, "balanced");   /* a profile the state file names but this daemon doesn't have */
     if (h->st.gpu_boost)
         hwd_gpu_boost(h, 1);
 }

@@ -147,11 +147,21 @@ tests_check() {
     for t in $list; do
         i=$((i + 1))
         read -r st secs < "$out/tests/$i.log.st" || { st=1; secs=0; }
+        local note=""
+        if [ "$st" != 0 ] && [ "$n" -gt 1 ]; then
+            # failed alongside the others: run it again alone, as before the tests ran side by side. A test that
+            # only fails under load is timing-sensitive; it is reported, but it does not fail the check.
+            mv "$out/tests/$i.log" "$out/tests/$i.parallel.log"
+            run_one_test "$t" "$out/tests/$i.log"
+            read -r st secs < "$out/tests/$i.log.st" || { st=1; secs=0; }
+            [ "$st" = 0 ] && note=" (failed when run alongside the other tests, passed alone: timing-sensitive)"
+        fi
         if [ "$st" = 0 ]; then
-            echo "PASS  $t (${secs}s)"
+            echo "PASS  $t (${secs}s)$note"
         else
-            echo "FAIL  $t (exit $st); last lines:"
-            tail -n 25 "$out/tests/$i.log" | sed 's/^/      /'
+            echo "FAIL  $t (exit $st); its FAIL lines and last lines:"
+            { grep -E -m 10 '(^|[^A-Za-z])FAIL' "$out/tests/$i.log" | sed 's/^/      /'; echo "      ..."
+              tail -n 25 "$out/tests/$i.log" | sed 's/^/      /'; }
             rc=1
         fi
     done

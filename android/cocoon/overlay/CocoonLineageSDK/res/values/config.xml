@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Holding the pad's app-switch key (hardware/ayn configs/keylayout/Vendor_045e_Product_028e_Version_1234.kl:
+         "key 580 APP_SWITCH") switches straight back to the previous app or game: 8 = Action.LAST_APP
+         (lineage-sdk DeviceKeysConstants.Action; PhoneWindowManager.performKeyAction -> ActionUtils.switchToLastApp,
+         which reads ActivityManager's recent tasks and moveTaskToFront()s the newest one that is neither the HOME
+         package nor SystemUI). It runs in system_server and needs no launcher, unlike the default (0, nothing) and
+         unlike 2 (Overview), which does nothing without Launcher3QuickStep.
+         Only the long press is configurable from a resource: PhoneWindowManager reads the short press from
+         LineageSettings only when config_deviceHardwareKeys has the app-switch bit, which the Thor's does not, so a
+         short press stays "Recents" (a no-op here). The short press is meant for the Thor menu's switcher, read by
+         banana-hwd from the input device (docs/gaming-lineage/cocoon.md, "Recents and app switching"). -->
+    <integer name="config_longPressOnAppSwitchBehavior">8</integer>
+</resources>

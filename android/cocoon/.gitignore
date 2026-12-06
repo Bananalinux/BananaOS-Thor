@@ -1,0 +1,3 @@
+# The Cocoon APK is never committed: it is not redistributable (README.md). fetch.sh puts it here.
+prebuilt/*.apk
+prebuilt/*.part

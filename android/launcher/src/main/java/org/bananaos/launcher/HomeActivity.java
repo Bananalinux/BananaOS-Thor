@@ -2,7 +2,9 @@ package org.bananaos.launcher;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -11,47 +13,138 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.view.WindowManager;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
- * The HOME activity, on display 0: the top screen. It also starts the bottom screen's activity on display 1 (which the
- * system starts by itself too where display 1 shows system decorations: SECONDARY_HOME).
- *
- * The Home intent (the system's HOME key, or the button mapped to it) brings this forward over a running game; when it
- * comes while this is already in front and a game is running behind it, the game goes back to the front instead.
+ * HOME, on display 0 (the top screen): TopView with the games. It also starts the bottom screen's activity on display
+ * 1 (which the system starts by itself too, as SECONDARY_HOME). The Home intent while this is already in front with a
+ * game behind it takes the player back to the game.
  */
 public class HomeActivity extends Activity {
     static HomeActivity current;
     private boolean stopped = true;
+    private TopView view;
+    private final Runnable libraryChanged = this::fill, statusChanged = this::status;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Core.start(this);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(new ScreenView(this, Core.SLOT_TOP, 0));
-        immersive();
+        view = new TopView(this, Core.tokens, getResources().getDisplayMetrics().density);
+        view.setListener(listener(this, view));
+        setContentView(view);
+        view.requestFocus();
+        immersive(this);
+        fill();
+        Core.listen(libraryChanged);
+        Apps.setListener(() -> { fill(); if (BottomActivity.current != null) BottomActivity.current.appsChanged(); });
         startBottom();
         askFilesAccess();
     }
 
-    private void immersive() {
-        getWindow().setDecorFitsSystemWindows(false);
-        WindowInsetsController c = getWindow().getInsetsController();
+    static void immersive(Activity a) {
+        a.getWindow().setDecorFitsSystemWindows(false);
+        WindowInsetsController c = a.getWindow().getInsetsController();
         if (c != null) {
             c.hide(WindowInsets.Type.systemBars());
             c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
     }
 
+    /** what pressing a tile on a TopView does: games and apps start on the display the view is on */
+    static TopView.Listener listener(Activity a, TopView v) {
+        return new TopView.Listener() {
+            private long lastLeds;
+            @Override public void open(Tile t, int row) {
+                int display = a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
+                if (t.payload instanceof Library.Game) Games.launch(a, (Library.Game) t.payload, display);
+                else if (t.payload instanceof Apps.Entry) Games.app(a, (Apps.Entry) t.payload, display);
+            }
+            @Override public void focused(Tile t) {
+                // the stick lights in mode "screen": the focused picture's colour, at most 4 times a second
+                long now = System.currentTimeMillis();
+                if (t.average == 0 || now - lastLeds < 250) return;
+                lastLeds = now;
+                final String rgb = String.format("%06x", t.average & 0xffffff);
+                new Thread(() -> Hwd.request("LEDS SCREEN " + rgb), "banana-leds").start();
+            }
+        };
+    }
+
+    /** the rows: the games played last, then each system with games; the dock: the pinned apps */
+    private void fill() { fill(this, view); }
+
+    /** the dock or the library changed outside this activity (a pin from the bottom screen) */
+    static void refresh() { if (current != null) current.fill(); }
+
+    static void fill(Activity a, TopView v) {
+        float dp = a.getResources().getDisplayMetrics().density;
+        Library lib = Core.library;
+        List<TopView.Row> rows = new ArrayList<>();
+        List<Tile> recent = new ArrayList<>();
+        for (Library.Game g : lib.recent(10)) recent.add(tile(g, g.sys.name, (int) (228 * dp), (int) (128 * dp), v));
+        rows.add(new TopView.Row("Jump back in", true, recent));
+        for (Library.Sys s : lib.systems) {
+            if (s.games.isEmpty()) continue;
+            List<Tile> l = new ArrayList<>();
+            for (Library.Game g : s.games) l.add(tile(g, null, (int) (96 * dp), (int) (128 * dp), v));
+            rows.add(new TopView.Row(s.name, false, l));
+        }
+        v.setData(rows, dock(a, (int) (44 * dp), v));
+    }
+
+    private static Tile tile(Library.Game g, String sub, int w, int h, TopView v) {
+        Tile t = new Tile(g.title, sub, g);
+        Art.cover(t, g.cover, w, h, v::invalidate);
+        return t;
+    }
+
+    // ---- the dock: pinned apps (BottomActivity's Apps tab pins and unpins with X or a long press) -----------------
+    static final String[] DEFAULT_DOCK = { "com.android.settings", "com.android.documentsui", "org.lineageos.aperture",
+            "com.android.camera2", "org.lineageos.eleven", "com.android.vending", "com.retroarch.aarch64" };
+
+    static List<String> pins(Context c) {
+        SharedPreferences p = c.getSharedPreferences("banana", MODE_PRIVATE);
+        String s = p.getString("dock", null);
+        if (s == null) return new ArrayList<>(Arrays.asList(DEFAULT_DOCK));
+        List<String> l = new ArrayList<>();
+        for (String x : s.split("\n")) if (!x.isEmpty()) l.add(x);
+        return l;
+    }
+
+    static void togglePin(Context c, String pkg) {
+        List<String> l = pins(c);
+        if (!l.remove(pkg)) l.add(pkg);
+        c.getSharedPreferences("banana", MODE_PRIVATE).edit().putString("dock", String.join("\n", l)).apply();
+    }
+
+    private static List<Tile> dock(Context c, int iconPx, TopView v) {
+        List<Tile> out = new ArrayList<>();
+        List<String> pins = pins(c);
+        for (String p : pins) {
+            for (Apps.Entry e : Apps.list()) {
+                if (!e.pkg.equals(p)) continue;
+                Tile t = new Tile(e.label, null, e);
+                Art.later(t, () -> e.icon(iconPx), v::invalidate);
+                out.add(t);
+                break;
+            }
+            if (out.size() == 6) break;
+        }
+        return out;
+    }
+
+    private void status() { view.setStatus(Status.time, Status.date, Status.battery, Status.charging, Status.wifi); }
+
     /** the bottom screen's activity on the second display, if there is one */
     private void startBottom() {
         Display d = Core.bottomDisplay(getSystemService(DisplayManager.class));
-        if (d == null) { Log.i(Core.TAG, "one display only: the bottom screen isn't shown"); return; }
-        if (BottomActivity.current != null) return;
+        if (d == null || BottomActivity.current != null) return;
         try {
             ActivityOptions o = ActivityOptions.makeBasic().setLaunchDisplayId(d.getDisplayId());
             startActivity(new Intent(this, BottomActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), o.toBundle());
@@ -60,11 +153,12 @@ public class HomeActivity extends Activity {
         }
     }
 
-    /** a sideloaded APK (the ROM grants it: README.md): the system's page for all-files access, once */
+    /** a sideloaded APK (the ROM's platform signature grants it): the system's page for all-files access, once */
     private void askFilesAccess() {
         if (Environment.isExternalStorageManager()) return;
-        if (getSharedPreferences("banana", MODE_PRIVATE).getBoolean("askedFiles", false)) return;
-        getSharedPreferences("banana", MODE_PRIVATE).edit().putBoolean("askedFiles", true).apply();
+        SharedPreferences p = getSharedPreferences("banana", MODE_PRIVATE);
+        if (p.getBoolean("askedFiles", false)) return;
+        p.edit().putBoolean("askedFiles", true).apply();
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
         } catch (Exception e) { Log.w(Core.TAG, "no all-files access page", e); }
@@ -73,32 +167,32 @@ public class HomeActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        // HOME again while the menu was already in front (paused for the intent, never stopped): back to the game
+        // HOME again while already in front (never stopped): back to the game
         if (Intent.ACTION_MAIN.equals(i.getAction()) && i.hasCategory(Intent.CATEGORY_HOME) && !stopped && Games.running())
             Games.backToGame(this);
     }
 
-    @Override protected void onStart() { super.onStart(); stopped = false; current = this; }
+    @Override protected void onStart() { super.onStart(); stopped = false; current = this; Status.listen(this, statusChanged); }
 
     @Override
     protected void onResume() {
         super.onResume();
-        immersive();
+        immersive(this);
         startBottom();
         Games.launcherBack();
+        if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }
 
-    @Override protected void onStop() { super.onStop(); stopped = true; }
+    @Override protected void onStop() { super.onStop(); stopped = true; Status.unlisten(this, statusChanged); }
 
-    @Override protected void onDestroy() { if (current == this) current = null; super.onDestroy(); }
+    @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
 
-    /** the menu is what the player sees on the top screen now */
+    /** the launcher is what the player sees on the top screen now */
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) { return Keys.key(e) || super.dispatchKeyEvent(e); }
-    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return Keys.motion(e) || super.dispatchGenericMotionEvent(e); }
 
-    // (BACK is the menu's own key: B)
+    // (HOME has nowhere to go back to)
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() { }
 }

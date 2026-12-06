@@ -1,97 +1,48 @@
 //
-// BananaLauncher, BananaOS's own launcher (org.bananaos.launcher), built from source in the ROM: the Java shell in
-// src/main/java and the menu's C++ core (ui/) as libbanana.so. Installed by android/product/gaming/launcher.mk, and
-// only with BANANA_LAUNCHER=banana (the default; lineage_banana_thor.mk). docs/gaming-lineage/launcher.md.
-// The same app also builds with Gradle (build.gradle, native/CMakeLists.txt) for a sideloaded copy; the two builds
-// share the sources, the asset layout (Core.java's ASSET_ROOTS) and the manifest.
+// BananaLauncher, BananaOS's own launcher (org.bananaos.launcher), built from source in the ROM: plain Java views in
+// the style of Android 17 (src/main/java), no native code, no libraries. Installed by
+// android/product/gaming/launcher.mk, and only with BANANA_LAUNCHER=banana (the default; lineage_banana_thor.mk).
+// docs/gaming-lineage/launcher.md. The same sources also build with Gradle (build.gradle) for a sideloaded copy.
 //
-// Files outside this directory (the core's sources, its fonts and themes, the Thor's systems.conf, launch.conf,
-// VERSION) come from filegroups in the Android.bp at the top of this source tree: a Soong module can't name them.
+// Its two data files come from outside this directory (filegroups in the Android.bp at the top of this source tree:
+// a Soong module can't name files above its own folder): the Thor's systems list and the launch table.
 //
 
-// ---- the core ----------------------------------------------------------------------------------------------------
-
-cc_defaults {
-    name: "banana_launcher_core_defaults",
+android_app {
+    name: "BananaLauncher",
+    srcs: ["src/main/java/**/*.java"],
+    manifest: ":BananaLauncher_manifest",
+    resource_dirs: ["src/main/res"],
+    // systems.conf and launch.conf, at the assets' top (Core.reload reads them there)
+    assets: [
+        ":banana_launcher_assets_systems",
+        ":banana_launcher_assets_launch",
+    ],
+    // hidden APIs (ActivityTaskManager's recents, TaskSnapshotManager) are reached by reflection, so the sources also
+    // build against the public SDK (Gradle); platform_apis lets the platform build allow them
+    platform_apis: true,
+    // the platform key grants its signature permissions (REMOVE_TASKS, READ_FRAME_BUFFER, MANAGE_EXTERNAL_STORAGE)
+    certificate: "platform",
+    // the privileged ones are allowed by name in privapp-permissions-org.bananaos.launcher.xml
+    privileged: true,
     system_ext_specific: true,
-    header_libs: ["banana_ui_headers"],
-    cflags: [
-        // the core's Linux paths are taken by the --wrap'ed calls below (ui/src/android_tools.cpp); FORTIFY's inline
-        // open() would go around them
-        "-U_FORTIFY_SOURCE",
-        "-D_FORTIFY_SOURCE=0",
-        // the shared core's style (ui/Makefile builds it with -Wall only); the same list as native/CMakeLists.txt
-        "-Wall",
-        "-Wno-unused-function",
-        "-Wno-unused-variable",
-        "-Wno-unused-but-set-variable",
-        "-Wno-sign-compare",
-        "-Wno-deprecated-declarations",
-        "-Wno-missing-braces",
-        "-Wno-unused-private-field",
-        "-Wno-unused-lambda-capture",
-        "-Wno-format-truncation",
-        "-Wno-unused-parameter",
+    // no shrinking: nothing to gain for a few dozen classes, and reflection names stay as written
+    optimize: {
+        enabled: false,
+    },
+    // the stock launchers go (strip.mk removes them too, in both launcher modes); this keeps them out if a product
+    // adds one back while BananaLauncher is installed
+    overrides: [
+        "Launcher3",
+        "Launcher3QuickStep",
+        "Trebuchet",
+        "TrebuchetQuickStep",
     ],
-    // the core uses exceptions (std::stoi and its own try blocks: settings.cpp, nds/logic.h) and dynamic_cast
-    // (layout.cpp, main.cpp, nds/rom.cpp, gba/*), both off by default in the platform build
-    cppflags: ["-fexceptions"],
-    rtti: true,
-    cpp_std: "gnu++17",
-}
-
-// main.cpp with its main() renamed: the app runs banana_main() on a thread of its own (Core.nativeStart)
-cc_library_static {
-    name: "libbanana_launcher_main",
-    defaults: ["banana_launcher_core_defaults"],
-    srcs: [":banana_ui_main_src"],
-    cflags: ["-Dmain=banana_main"],
-}
-
-// libbanana.so (System.loadLibrary("banana")). Linked against the NDK's stable libraries only (libandroid, liblog,
-// libz) and FreeType statically (libft2.nodep: external/freetype's variant without libpng and zlib, which the core's
-// TTF fonts don't need), so the app's classloader namespace never has to reach a private platform library.
-cc_library_shared {
-    name: "libbanana",
-    defaults: ["banana_launcher_core_defaults"],
-    srcs: [":banana_ui_core_srcs"],
-    whole_static_libs: ["libbanana_launcher_main"],
-    static_libs: ["libft2.nodep"],
-    shared_libs: [
-        "libandroid",
-        "liblog",
-        "libz",
+    required: [
+        "privapp-permissions-org.bananaos.launcher.xml",
+        "BananaLauncherFrameworksOverlay",
     ],
-    // the core's /etc, /usr/share, /run and /sys paths and its shell tools, taken where they leave it
-    // (ui/src/android_tools.cpp: __wrap_<name>); the same list as native/CMakeLists.txt's WRAP
-    ldflags: [
-        "-Wl,--wrap=fopen",
-        "-Wl,--wrap=fclose",
-        "-Wl,--wrap=open",
-        "-Wl,--wrap=opendir",
-        "-Wl,--wrap=access",
-        "-Wl,--wrap=stat",
-        "-Wl,--wrap=lstat",
-        "-Wl,--wrap=unlink",
-        "-Wl,--wrap=rename",
-        "-Wl,--wrap=mkdir",
-        "-Wl,--wrap=rmdir",
-        "-Wl,--wrap=mkfifo",
-        "-Wl,--wrap=chmod",
-        "-Wl,--wrap=truncate",
-        "-Wl,--wrap=inotify_add_watch",
-        "-Wl,--wrap=utimensat",
-        "-Wl,--wrap=realpath",
-        "-Wl,--wrap=popen",
-        "-Wl,--wrap=pclose",
-        "-Wl,--wrap=system",
-        "-Wl,--wrap=execv",
-        "-Wl,--wrap=execl",
-    ],
-    allow_undefined_symbols: false,
 }
-
-// ---- the app -----------------------------------------------------------------------------------------------------
 
 // The manifest is Gradle's (no package attribute: Gradle's namespace gives it); aapt2 in Soong needs the attribute.
 genrule {
@@ -103,79 +54,10 @@ genrule {
         "$(in) > $(out) && grep -q 'package=\"org.bananaos.launcher\"' $(out)",
 }
 
-// the board's identity files (etc/banana/board, hw.conf), as the asset tree's etc/
-filegroup {
-    name: "banana_launcher_assets_board",
-    srcs: ["root/**/*"],
-    path: "root",
-}
-
-// the Files tile, as the asset tree's tiles/ (share/banana/apps)
-filegroup {
-    name: "banana_launcher_assets_tiles",
-    srcs: ["src/tiles/**/*"],
-    path: "src",
-}
-
-android_app {
-    name: "BananaLauncher",
-    srcs: ["src/main/java/**/*.java"],
-    manifest: ":BananaLauncher_manifest",
-    resource_dirs: ["src/main/res"],
-    assets: [
-        ":banana_launcher_assets_ui",
-        ":banana_launcher_assets_themes",
-        ":banana_launcher_assets_etc",
-        ":banana_launcher_assets_systems",
-        ":banana_launcher_assets_launch",
-        ":banana_version_file",
-        ":banana_launcher_assets_board",
-        ":banana_launcher_assets_tiles",
-    ],
-    // hidden APIs (ActivityTaskManager's recents, per-display brightness) are reached by reflection, so the same
-    // sources also build against the public SDK (Gradle); platform_apis lets the platform build allow them
-    platform_apis: true,
-    // the platform key grants its signature permissions (SYSTEM_ALERT_WINDOW for the quick sheet,
-    // MANAGE_EXTERNAL_STORAGE for the card, CONTROL_DISPLAY_BRIGHTNESS, NETWORK_SETTINGS, REMOVE_TASKS...)
-    certificate: "platform",
-    // the privileged ones are allowed by name in privapp-permissions-org.bananaos.launcher.xml
-    privileged: true,
-    system_ext_specific: true,
-    jni_libs: ["libbanana"],
-    // libbanana.so stays in the APK, stored and page-aligned, mapped from there (android:extractNativeLibs="false"):
-    // no unpacked copy on /data, no compression to undo at start
-    use_embedded_native_libs: true,
-    // the core calls back into Java by name (android_jni.cpp: Platform, Games, Core...): no shrinking or renaming
-    optimize: {
-        enabled: false,
-    },
-    // the stock launchers go (strip.mk removes them too, for both launcher modes); this keeps them out if a
-    // product adds one back while BananaLauncher is installed
-    overrides: [
-        "Launcher3",
-        "Launcher3QuickStep",
-        "Trebuchet",
-        "TrebuchetQuickStep",
-    ],
-    required: [
-        "privapp-permissions-org.bananaos.launcher.xml",
-        "default-permissions-org.bananaos.launcher.xml",
-        "BananaLauncherFrameworksOverlay",
-    ],
-}
-
 prebuilt_etc {
     name: "privapp-permissions-org.bananaos.launcher.xml",
     src: "privapp-permissions-org.bananaos.launcher.xml",
     sub_dir: "permissions",
-    system_ext_specific: true,
-}
-
-// the runtime permissions it is given at the first boot (Wi-Fi's scan needs the location; Bluetooth's devices)
-prebuilt_etc {
-    name: "default-permissions-org.bananaos.launcher.xml",
-    src: "default-permissions-org.bananaos.launcher.xml",
-    sub_dir: "default-permissions",
     system_ext_specific: true,
 }
 

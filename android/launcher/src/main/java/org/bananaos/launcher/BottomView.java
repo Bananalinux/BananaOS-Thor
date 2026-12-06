@@ -26,6 +26,8 @@ public class BottomView extends View {
         void close(Tile t);
         void closeAll();
         void search();
+        /** X on an app: pinned to the top screen's dock, or taken off it */
+        void pin(Tile t);
         void tabChanged(int tab);
     }
 
@@ -223,6 +225,7 @@ public class BottomView extends View {
             case KeyEvent.KEYCODE_BUTTON_Y: if (tab == APPS && listener != null) listener.search(); return true;
             case KeyEvent.KEYCODE_BUTTON_X:
                 if (tab == RUNNING && area == ITEMS && index < running.size() && listener != null) listener.close(running.get(index));
+                if (tab == APPS && area == ITEMS && index < shown.size() && listener != null) listener.pin(shown.get(index));
                 return true;
             case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER:
                 press();
@@ -285,9 +288,9 @@ public class BottomView extends View {
             else listener.resume(running.get(i));
             return true;
         }
-        focusRect();
-        index = 0; area = CLEAR;
-        if (focusRect() && x >= fr[0] && x <= fr[2] && y >= fr[1] && y <= fr[3] && !running.isEmpty()) listener.closeAll();
+        // Close all, under the cards
+        float w = 136 * dp, cx = (getWidth() - w) / 2f, cy = top + RUN_H * dp + 28 * dp;
+        if (x >= cx && x <= cx + w && y >= cy && y <= cy + CLEAR_H * dp && !running.isEmpty() && listener != null) listener.closeAll();
         return true;
     }
 

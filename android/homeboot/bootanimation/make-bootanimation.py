@@ -1,23 +1,29 @@
 #!/usr/bin/env python3
-"""The boot animation for the Thor: the HypnOS mark (branding/hypnos) on black, playful.
+"""The boot animation for the Thor: the HypnOS mark (branding/hypnos) on black, moving the way Android 17 moves.
 
-Two parts, both of type "p" (frameworks/base cmds/bootanimation/FORMAT.md), so the animation stops within one frame
-of the system asking it to (service.bootanim.exit=1, set by WindowManagerService.performEnableScreen):
-BootAnimation::shouldStopPlayingPart is checked before every frame of a "p" part, whatever its count (lineage-24.0).
+Its motion follows Material 3 Expressive, as Compose Material 3 implements it (androidx compose/material3, tokens/
+ExpressiveMotionTokens.kt, StandardMotionTokens.kt and LoadingIndicator.kt):
+  - springs, not durations: "spatial" springs (position, size, rotation, shape) may overshoot a little; "effects"
+    springs (opacity) never do. The {damping ratio, stiffness} pairs are the tokens the launcher uses (Tokens.java).
+  - shape morphing, the way the M3 loading indicator moves: the cookie morphs to the next Material shape every 650 ms
+    on a bouncy spring (0.6, 200), turning a quarter turn with each morph while the whole mark turns slowly.
 
-  part0, played once (1.6 s): the cookie pops in with squash and stretch, the spiral whips round as it draws itself,
-         the pupil pops, and the letters of "HypnOS" hop in one after another.
-  part1, looped (2 s): the cookie crouches, hops (its shadow shrinks under it), flips its spiral round in the air,
-         lands with a squash and a jelly wobble of its scallops, and a ripple runs along the wordmark. The scallops
-         also roll a ninth of a turn a loop, so every loop ends exactly where the next starts.
+  part0, played once (1 s): the mark pops in on the fast spatial spring (0.6, 800) and turns into place on the
+         default one (0.8, 380), its outline settling from a soft burst into the cookie; the spiral draws itself
+         (emphasized decelerate), the pupil pops, and the wordmark fades in and rises, letter after letter.
+  part1, looped (3.25 s): cookie -> soft burst -> pentagon -> sunny -> 4-sided cookie -> cookie, five morphs. Five
+         quarter turns and a slow 270-degree turn make two whole turns a loop, so each loop ends where the next starts.
 
-LineageOS's default animation instead ends with a "c" part (play to completion) 210 frames long at 60 fps
-(vendor/lineage/bootanimation/desc.txt and bootanimation.tar): 3.5 s during which input is not dispatched and
-sys.boot_completed is not yet set.
+Both parts stop at the next frame once the system asks the animation to (service.bootanim.exit=1, set by
+WindowManagerService.performEnableScreen): BootAnimation::shouldStopPlayingPart is checked before every frame of a
+"p" or "f" part, whatever its count (lineage-24.0). The loop is an "f" part: it fades out over 4 frames (133 ms)
+instead of cutting to black. LineageOS's default animation instead ends with a "c" part (play to completion) 210
+frames long at 60 fps: 3.5 s during which input is not dispatched and sys.boot_completed is not yet set.
 
-Cost: 20 frames per second on a 320x320 canvas, 16-colour palette PNGs of a few KB each. The looped part's 40 frames
-stay as GPU textures until the animation ends (BootAnimation keeps a looping part's textures: some 16 MB, freed
-before Home draws); the once-only part's are freed frame by frame.
+Cost: 30 frames per second on a 320x320 canvas, 16-colour palette PNGs. Each part has a trim.txt
+(cmds/bootanimation/FORMAT.md), so every frame is stored and uploaded only as large as what it draws: BootAnimation
+keeps a looping part's textures until it ends: about 17 MB for the loop's 98 trimmed frames (40 MB untrimmed),
+freed before Home draws.
 
 The frames are committed (part0, part1, desc.txt), so the build needs no Python: Android.bp zips them with
 soong_zip. Run this again only to change the look:
@@ -36,25 +42,35 @@ import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAKE_LOGO = os.path.join(HERE, "..", "..", "..", "branding", "hypnos", "make-logo.py")
 
 # --hypnos
-H_FPS = 20
-H_INTRO = 32                   # part0: 1.6 s, once
-H_LOOP = 40                    # part1: 2 s, looped
+H_FPS = 30
+H_INTRO = 30                   # part0: 1 s, once
+H_MORPH_S = 0.65               # one morph (LoadingIndicator.kt MorphIntervalMillis)
+H_SHAPES = ("cookie9", "softburst", "pentagon", "sunny", "cookie4")   # the loop, back to the cookie
+H_LOOP = int(round(len(H_SHAPES) * H_MORPH_S * H_FPS))               # part1: 3.25 s, 98 frames
+H_LOOP_TURN = 270.0            # the slow turn a loop, on top of a quarter turn a morph: 720 degrees in all
+H_FADE = 4                     # frames the loop fades over when boot completes
 H_SIZE = 320                   # canvas, square; bootanimation centres it on each display
-H_R = 84                       # the cookie's radius at its tips, px
-H_CY = 130                     # the cookie's centre at rest
-H_HOP = 26                     # how high it hops
-H_SHADOW_Y = 228
+H_R = 84                       # the shapes' radius, px
+H_CY = 134                     # the mark's centre
 H_WORD_CAP = 22                # the wordmark's cap height
-H_WORD_BASE = 296              # ... and its baseline
+H_WORD_BASE = 290              # ... and its baseline
 H_SS = 3                       # supersampling
 H_COLOURS = 16
-SHADOW = (38, 28, 60)          # a dark violet under the cookie
+H_N = 720                      # outline samples
+
+# Material 3 Expressive springs, {damping ratio, stiffness} (ExpressiveMotionTokens.kt, StandardMotionTokens.kt)
+SPATIAL_FAST = (0.6, 800.0)
+SPATIAL_DEFAULT = (0.8, 380.0)
+STANDARD_SPATIAL_DEFAULT = (0.9, 700.0)
+EFFECTS_DEFAULT = (1.0, 1600.0)
+MORPH = (0.6, 200.0)           # LoadingIndicator.kt's morph spring
 
 # the bar
 FPS = 10
@@ -78,7 +94,7 @@ def write_desc(out_dir, width, height, fps):
 def part_dir(out_dir):
     part = os.path.join(out_dir, "part0")
     os.makedirs(part, exist_ok=True)
-    for old in glob.glob(os.path.join(out_dir, "part*", "*.png")):   # the modes differ in their parts and frames
+    for old in glob.glob(os.path.join(out_dir, "part*", "*")):      # the modes differ in their parts and frames
         os.remove(old)
     for d in glob.glob(os.path.join(out_dir, "part*")):
         if d != part and not os.listdir(d):
@@ -86,131 +102,166 @@ def part_dir(out_dir):
     return part
 
 
-def _spring(t, freq=2.6, damp=0.42):
-    """A damped spring from 0 to 1 starting at t = 0 (s): overshoots, then settles."""
+def _spring(t, spec):
+    """A unit-mass spring {damping ratio, stiffness} released at t = 0 (s) from 0 towards 1, at rest."""
     if t <= 0:
         return 0.0
-    w = 2 * math.pi * freq
-    wd = w * math.sqrt(1 - damp * damp)
-    return 1 - math.exp(-damp * w * t) * (math.cos(wd * t) + damp * w / wd * math.sin(wd * t))
+    z, k = spec
+    w = math.sqrt(k)
+    if z >= 1:                                     # critically damped
+        return 1 - math.exp(-w * t) * (1 + w * t)
+    wd = w * math.sqrt(1 - z * z)
+    return 1 - math.exp(-z * w * t) * (math.cos(wd * t) + z * w / wd * math.sin(wd * t))
 
 
-def _ease_in_out(x):
-    x = min(max(x, 0.0), 1.0)
-    return x * x * (3 - 2 * x)
+def _bezier(x1, y1, x2, y2):
+    """A CSS-style cubic-bezier easing."""
+    def f(x):
+        x = min(max(x, 0.0), 1.0)
+        lo, hi = 0.0, 1.0
+        for _ in range(40):
+            u = (lo + hi) / 2
+            bx = 3 * (1 - u) ** 2 * u * x1 + 3 * (1 - u) * u * u * x2 + u ** 3
+            lo, hi = (u, hi) if bx < x else (lo, u)
+        u = (lo + hi) / 2
+        return 3 * (1 - u) ** 2 * u * y1 + 3 * (1 - u) * u * u * y2 + u ** 3
+    return f
 
 
-def _bump(x, a, b):
-    """0 outside [a, b], a smooth hump of height 1 inside."""
-    if x <= a or x >= b:
-        return 0.0
-    return math.sin(math.pi * (x - a) / (b - a)) ** 2
+EMPHASIZED_DECELERATE = _bezier(0.05, 0.7, 0.1, 1.0)   # MotionTokens.kt
 
 
-def _pose_intro(t):
-    """t in seconds from 0 to the intro's end: the pose (see _draw), at rest at the end."""
-    s = _spring(t, 2.0, 0.5)                       # overshoots by about 16 %
-    v = (_spring(t + 0.01, 2.0, 0.5) - _spring(t - 0.01, 2.0, 0.5)) / 0.02 if t > 0.01 else 6.0
-    stretch = max(-0.14, min(0.14, v * 0.04))
-    reveal = _ease_in_out((t - 0.12) / 0.55)
-    spin = -540 * (1 - _spring(t - 0.12, 1.4, 0.55))
-    letters = []
-    for i in range(6):
-        k = _spring(t - 0.42 - 0.06 * i, 3.0, 0.5)
-        letters.append((-28 * (1 - k), max(0.0, min(1.0, (t - 0.42 - 0.06 * i) * 10)), 0.6 + 0.4 * k))
-    pose = dict(scale=s, sx=1 - 0.6 * stretch, sy=1 + stretch, rot=-40 * (1 - s), lift=0.0, spin=spin,
-                reveal=reveal, dot=_spring(t - 0.5, 3.0, 0.45), wobble=0.0, roll=0.0, letters=letters)
-    # the last 0.25 s settle exactly into the loop's first pose, so nothing jumps when part1 starts
-    return _blend(pose, _pose_loop(0.0), _ease_in_out((t - (H_INTRO - 1) / H_FPS + 0.25) / 0.25))
-
-
-def _blend(a, b, w):
-    if w <= 0:
-        return a
-    out = {}
-    for key, x in a.items():
-        y = b[key]
-        if key == "letters":
-            out[key] = [tuple(p + (q - p) * w for p, q in zip(u, v)) for u, v in zip(x, y)]
-        else:
-            out[key] = x + (y - x) * w
+# ---- the shapes: each an outline radius r(theta) on H_N angles, its largest radius 1 ----------------------------
+def _radial(inside):
+    """The outline of a star-shaped region (inside(x, y) -> bool) as its radius at each angle."""
+    out = np.empty(H_N)
+    for i in range(H_N):
+        th = 2 * math.pi * i / H_N
+        lo, hi = 0.0, 2.0
+        for _ in range(30):
+            m = (lo + hi) / 2
+            lo, hi = (m, hi) if inside(m * math.cos(th), m * math.sin(th)) else (lo, m)
+        out[i] = lo
     return out
 
 
-def _pose_loop(p):
-    """p in [0, 1): the loop's pose; the same at p = 0 and p = 1."""
-    lift = 0.0
-    sy = 1.0
-    if p < 0.10:                                   # crouch
-        sy = 1 - 0.12 * _bump(p, 0.0, 0.20)
-    elif p < 0.34:                                 # in the air: up and down, stretched
-        x = (p - 0.10) / 0.24
-        lift = H_HOP * 4 * x * (1 - x)
-        sy = 1 + 0.09 * math.sin(math.pi * x) ** 0.5 * (1 - x)
-    else:                                          # landing: squash, then spring back
-        x = (p - 0.34) * 2.0
-        sy = 1 - 0.16 * math.exp(-6 * x) * math.cos(14 * x)
-    spin = 360 * _ease_in_out((p - 0.10) / 0.30)    # a flip in the air
-    wob_t = max(0.0, p - 0.34)
-    wobble = 0.05 * math.exp(-7 * wob_t) * math.sin(30 * wob_t) if p >= 0.34 else 0.0
-    dot = 1 + 0.35 * _bump(p, 0.33, 0.50)
-    letters = []
+def _round(r, width):
+    """Corners rounded: the radius smoothed along the outline (a circular Gaussian of `width` radians)."""
+    if width <= 0:
+        return r
+    th = np.arange(H_N) * 2 * math.pi / H_N
+    d = np.minimum(th, 2 * math.pi - th)
+    k = np.exp(-0.5 * (d / width) ** 2)
+    k /= k.sum()
+    return np.real(np.fft.ifft(np.fft.fft(r) * np.fft.fft(k)))
+
+
+def _polygon(n, inner=None, rot=-90.0):
+    """A regular polygon (or, with inner, a star with 2n points alternating 1 and inner) as an inside test."""
+    pts = []
+    for i in range(n * (2 if inner else 1)):
+        a = math.radians(rot) + math.pi * i / n * (1 if inner else 2)
+        r = (inner if inner and i % 2 else 1.0)
+        pts.append((r * math.cos(a), r * math.sin(a)))
+
+    def inside(x, y):
+        c = False
+        j = len(pts) - 1
+        for i in range(len(pts)):
+            (xi, yi), (xj, yj) = pts[i], pts[j]
+            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                c = not c
+            j = i
+        return c
+    return inside
+
+
+def _shapes(logo):
+    th = np.arange(H_N) * 2 * math.pi / H_N
+    lobes = lambda n, depth, valley: 1 - depth * (1 - np.sqrt((np.cos(n * (th + math.pi / 2) / 2) ** 2 + valley)
+                                                              / (1 + valley)))
+    raw = {
+        "cookie9": np.array([logo.cookie_radius(t) for t in th]),          # the mark's own cookie
+        "softburst": _round(_radial(_polygon(10, inner=0.78)), 0.10),
+        "pentagon": _round(_radial(_polygon(5)), 0.16),
+        "sunny": _round(_radial(_polygon(8, inner=0.86)), 0.05),
+        "cookie4": lobes(4, 0.17, 0.10),
+    }
+    return {k: v / v.max() for k, v in raw.items()}
+
+
+# ---- poses --------------------------------------------------------------------------------------------------------
+def _pose(**kw):
+    p = dict(scale=1.0, rot=0.0, a="cookie9", b="cookie9", morph=1.0, reveal=1.0, dot=1.0, words=[(1.0, 0.0)] * 6)
+    p.update(kw)
+    return p
+
+
+def _pose_intro(t):
+    words = []
     for i in range(6):
-        h = _bump(p, 0.36 + 0.055 * i, 0.52 + 0.055 * i)
-        letters.append((-8 * h, 1.0, 1 + 0.12 * h))
-    return dict(scale=1.0, sx=1 / math.sqrt(sy) if sy > 0 else 1, sy=sy, rot=0.0, lift=lift, spin=spin,
-                reveal=1.0, dot=dot, wobble=wobble, roll=40.0 * p, letters=letters)
+        u = t - 0.30 - 0.035 * i
+        words.append((_spring(u, EFFECTS_DEFAULT), 14 * (1 - _spring(u, STANDARD_SPATIAL_DEFAULT))))
+    pose = _pose(scale=_spring(t, SPATIAL_FAST), rot=-90 * (1 - _spring(t, SPATIAL_DEFAULT)),
+                 a="softburst", b="cookie9", morph=_spring(t - 0.05, MORPH),
+                 reveal=EMPHASIZED_DECELERATE((t - 0.08) / 0.5), dot=_spring(t - 0.32, SPATIAL_FAST), words=words)
+    # the last frames settle exactly on the loop's first pose (the springs are within 1e-3 of rest by then)
+    w = max(0.0, min(1.0, (t - (H_INTRO - 4) / H_FPS) / (3 / H_FPS)))
+    if w > 0:
+        rest = _pose()
+        for key in ("scale", "rot", "morph", "reveal", "dot"):
+            pose[key] += (rest[key] - pose[key]) * w
+        pose["words"] = [(a + (1 - a) * w, y * (1 - w)) for a, y in pose["words"]]
+    return pose
 
 
-def _draw(logo, glyphs, pose):
+def _pose_loop(i):
+    t = i / H_FPS
+    m = int(t // H_MORPH_S)                         # the morph under way
+    u = t - m * H_MORPH_S
+    p = _spring(u, MORPH)
+    if m == len(H_SHAPES) - 1:                      # the loop's last morph ends exactly at rest
+        p += (1 - _spring(H_MORPH_S, MORPH)) * (u / H_MORPH_S)
+    rot = 90 * (m + p) + H_LOOP_TURN * i / H_LOOP
+    pupil = 1 + 0.18 * math.exp(-SPATIAL_FAST[0] * math.sqrt(SPATIAL_FAST[1]) * u) * math.sin(
+        math.sqrt(SPATIAL_FAST[1]) * math.sqrt(1 - SPATIAL_FAST[0] ** 2) * u)
+    return _pose(rot=rot, a=H_SHAPES[m], b=H_SHAPES[(m + 1) % len(H_SHAPES)], morph=p, dot=pupil)
+
+
+# ---- drawing ------------------------------------------------------------------------------------------------------
+def _draw(logo, shapes, glyphs, pose):
     n = H_SIZE * H_SS
     k = H_R * H_SS * pose["scale"]
-    frame = Image.new("RGB", (n, n), (0, 0, 0))
-    d = ImageDraw.Draw(frame)
-    # the shadow: smaller and fainter the higher the cookie is
-    air = pose["lift"] / H_HOP
-    sw = H_R * H_SS * pose["scale"] * (0.85 - 0.35 * air) * pose["sx"]
-    sh = 9 * H_SS * (1 - 0.4 * air) * pose["scale"]
-    shade = tuple(int(c * (1 - 0.55 * air)) for c in SHADOW)
-    sy0 = H_SHADOW_Y * H_SS
-    d.ellipse([n / 2 - sw, sy0 - sh, n / 2 + sw, sy0 + sh], fill=shade)
-    # the cookie is squashed about its bottom, so it stays on the ground while it squashes
-    bottom = (H_CY + H_R) * H_SS - pose["lift"] * H_SS
-    cy = bottom - k * pose["sy"]
+    cx, cy = n / 2, H_CY * H_SS
     rot = math.radians(pose["rot"])
-    cr, sr = math.cos(rot), math.sin(rot)
-
-    def at(x, y):
-        x, y = x * cr - y * sr, x * sr + y * cr
-        return (n / 2 + x * k * pose["sx"], cy + y * k * pose["sy"])
-
-    pts = []
-    for i in range(720):
-        th = 2 * math.pi * i / 720
-        r = logo.cookie_radius(th - math.radians(pose["roll"])) * (1 + pose["wobble"] * math.sin(3 * th + 1.0))
-        pts.append(at(r * math.cos(th), r * math.sin(th)))
-    cookie_c, spiral_c, word_c, accent_c = logo.VARIANTS["dark"][:4]
-    d.polygon(pts, fill=logo.rgb(cookie_c))
-    sp = logo.spiral_points(n=540, rot=pose["spin"])
-    keep = int(round(len(sp) * pose["reveal"]))
-    rx, ry = logo.SPIRAL_W / 2 * k * pose["sx"], logo.SPIRAL_W / 2 * k * pose["sy"]
-    for x, y in sp[len(sp) - keep:]:               # drawn from the outer end inwards
-        X, Y = at(x, y)
-        d.ellipse([X - rx, Y - ry, X + rx, Y + ry], fill=logo.rgb(spiral_c))
-    dr = logo.DOT_R * pose["dot"]
-    if dr > 0.005:
-        X, Y = at(0, 0)
-        d.ellipse([X - dr * k * pose["sx"], Y - dr * k * pose["sy"], X + dr * k * pose["sx"], Y + dr * k * pose["sy"]],
-                  fill=logo.rgb(spiral_c))
-    # the letters, each on its own: dy (px), alpha, scale about its baseline centre
-    for (img, x0, colour), (dy, alpha, sc) in zip(glyphs, pose["letters"]):
-        if alpha <= 0 or sc <= 0.05:
+    cookie_c, spiral_c = logo.VARIANTS["dark"][:2]
+    frame = Image.new("RGB", (n, n), (0, 0, 0))
+    if k > 0.5:
+        # the outline: the two shapes' radii mixed by the morph's progress (past 1 when the spring overshoots),
+        # in the shape's own frame, then turned
+        r = shapes[pose["a"]] + (shapes[pose["b"]] - shapes[pose["a"]]) * pose["morph"]
+        th = np.arange(H_N) * 2 * math.pi / H_N + rot
+        outline = list(zip((cx + k * r * np.cos(th)).tolist(), (cy + k * r * np.sin(th)).tolist()))
+        body = Image.new("L", (n, n), 0)
+        ImageDraw.Draw(body).polygon(outline, fill=255)
+        ink = Image.new("L", (n, n), 0)
+        d = ImageDraw.Draw(ink)
+        sp = logo.spiral_points(n=540, rot=pose["rot"])
+        keep = int(round(len(sp) * pose["reveal"]))
+        rr = logo.SPIRAL_W / 2 * k
+        for x, y in sp[len(sp) - keep:]:            # drawn from its outer end inwards
+            d.ellipse([cx + x * k - rr, cy + y * k - rr, cx + x * k + rr, cy + y * k + rr], fill=255)
+        dr = logo.DOT_R * pose["dot"] * k
+        if dr > 0.5:
+            d.ellipse([cx - dr, cy - dr, cx + dr, cy + dr], fill=255)
+        frame.paste(logo.rgb(cookie_c), (0, 0), body)
+        frame.paste(logo.rgb(spiral_c), (0, 0), ImageChops.multiply(ink, body))
+    for (img, x0, colour), (alpha, dy) in zip(glyphs, pose["words"]):
+        if alpha <= 0.002:
             continue
-        g = img.resize((max(1, int(img.width * sc)), max(1, int(img.height * sc))), Image.LANCZOS)
-        mask = g.split()[3].point(lambda a: int(a * alpha))
-        x = int(x0 + (img.width - g.width) / 2)
-        y = int(H_WORD_BASE * H_SS + dy * H_SS - img.info["baseline"] * sc)
-        frame.paste(Image.new("RGB", g.size, colour), (x, y), mask)
+        mask = img.split()[3].point(lambda a: int(a * min(alpha, 1.0)))
+        frame.paste(Image.new("RGB", img.size, colour),
+                    (x0, int(round(H_WORD_BASE * H_SS + dy * H_SS - img.info["baseline"]))), mask)
     return frame.resize((H_SIZE, H_SIZE), Image.LANCZOS)
 
 
@@ -223,37 +274,40 @@ def _glyphs(logo):
     v = logo.VARIANTS["dark"]
     out = []
     for i, ch in enumerate(logo.WORD):
-        w = int(math.ceil(font.getlength(ch))) + 4 * H_SS
-        h = int(em * 1.3)
-        base = int(em)
-        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(img).text((2 * H_SS, base), ch, font=font, fill=(255, 255, 255, 255), anchor="ls")
-        img.info["baseline"] = base
+        img = Image.new("RGBA", (int(math.ceil(font.getlength(ch))) + 4 * H_SS, int(em * 1.3)), (0, 0, 0, 0))
+        ImageDraw.Draw(img).text((2 * H_SS, int(em)), ch, font=font, fill=(255, 255, 255, 255), anchor="ls")
+        img.info["baseline"] = int(em)
         out.append((img, int(left + xs[i] - 2 * H_SS), logo.rgb(v[3] if i >= logo.ACCENT_FROM else v[2])))
     return out
+
+
+def _save_trimmed(frame, path):
+    """The frame cut to what it draws (its non-black box, never empty); returns trim.txt's line, WxH+X+Y."""
+    box = frame.getbbox() or (0, 0, 1, 1)
+    frame.crop(box).quantize(colors=H_COLOURS, dither=Image.Dither.NONE).save(path, optimize=True)
+    return "%dx%d+%d+%d" % (box[2] - box[0], box[3] - box[1], box[0], box[1])
 
 
 def hypnos(out_dir):
     spec = importlib.util.spec_from_file_location("make_logo", MAKE_LOGO)
     logo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(logo)
+    shapes = _shapes(logo)
     glyphs = _glyphs(logo)
-    parts = (("part0", H_INTRO, lambda i: _pose_intro(i / H_FPS)),
-             ("part1", H_LOOP, lambda i: _pose_loop(i / H_LOOP)))
-    for name, count, pose in parts:
+    for d in glob.glob(os.path.join(out_dir, "part*")):
+        for old in glob.glob(os.path.join(d, "*")):
+            os.remove(old)
+    for name, count, pose in (("part0", H_INTRO, lambda i: _pose_intro(i / H_FPS)), ("part1", H_LOOP, _pose_loop)):
         part = os.path.join(out_dir, name)
         os.makedirs(part, exist_ok=True)
-        for old in glob.glob(os.path.join(part, "*.png")):
-            os.remove(old)
-        for i in range(count):
-            # few colours: a palette PNG is a few KB and decodes fast. No dithering: flat shapes stay flat
-            _draw(logo, glyphs, pose(i)).quantize(colors=H_COLOURS, dither=Image.Dither.NONE).save(
-                os.path.join(part, "%03d.png" % i), optimize=True)
+        trim = [_save_trimmed(_draw(logo, shapes, glyphs, pose(i)), os.path.join(part, "%03d.png" % i))
+                for i in range(count)]
+        with open(os.path.join(part, "trim.txt"), "w") as f:
+            f.write("\n".join(trim) + "\n")
     with open(os.path.join(out_dir, "desc.txt"), "w") as f:
         f.write("%d %d %d\n" % (H_SIZE, H_SIZE, H_FPS))
-        # p <count> <pause> <dir>: "p" parts stop at the next frame once exit is requested, whatever their count
-        f.write("p 1 0 part0\n")
-        f.write("p 0 0 part1\n")
+        f.write("p 1 0 part0\n")                           # once; stops at the next frame on exit
+        f.write("f 0 0 part1 %d\n" % H_FADE)                # looped; fades out over H_FADE frames on exit
 
 
 def bar(out_dir, logo):

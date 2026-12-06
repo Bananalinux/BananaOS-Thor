@@ -56,6 +56,13 @@ set -- $last
 parts=$(tail -n +2 "$z/desc.txt" | awk '{print $4}')
 n=$(cat $(for d in $parts; do echo "$z/$d"/*.png; done) 2>/dev/null | wc -c)
 [ "$n" -gt 0 ] && ok "$(ls $(for d in $parts; do echo "$z/$d"/*.png; done) | wc -l) frames" || bad "frames"
+for d in $parts; do
+    [ -f "$z/$d/trim.txt" ] || continue
+    [ "$(grep -c . "$z/$d/trim.txt")" = "$(ls "$z/$d"/*.png | wc -l)" ] && ok "$d: a trim.txt line per frame" \
+        || bad "$d: a trim.txt line per frame"
+    grep -vqE '^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$' "$z/$d/trim.txt" && bad "$d: trim.txt lines are WxH+X+Y" \
+        || ok "$d: trim.txt lines are WxH+X+Y"
+done
 if command -v zip >/dev/null && command -v unzip >/dev/null; then
     tmp=$(mktemp -d)
     (cd "$z" && zip -0 -q -r "$tmp/b.zip" desc.txt $parts)

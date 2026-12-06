@@ -343,25 +343,28 @@ default.
 
 | Change | Effect |
 |---|---|
-| Boot animation: `p` parts only, an intro played once then a loop, at 20 fps (`ro.product.bootanim.file=hypnos-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
+| Boot animation: an intro `p` part played once, then a looping `f` part that fades out over 4 frames, at 30 fps (`ro.product.bootanim.file=hypnos-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
 | `HYPNOS_BOOTANIMATION=none` | `debug.sf.nobootanimation=1`: bootanimation exits at once (`BootAnimationUtil.cpp bootAnimationDisabled`); black screens until the launcher draws. Saves the animation's own CPU/GPU time (small) |
 | `config_checkWallpaperAtBoot` = false (config.xml:2052) | WindowManager doesn't hold the first frame for a wallpaper window (`DisplayContent.shouldWaitForSystemDecorWindowsOnBoot`) |
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
 | No keyguard | no keyguard window to draw before the screen is enabled |
 
-The animation itself is playful: the HypnOS mark on black with the wordmark under it, in two parts.
-- `part0`, once, 1.6 s: the cookie pops in with squash and stretch, the spiral whips round as it draws itself, the
-  pupil pops and the letters hop in one by one; its last frames settle into the loop's first pose.
-- `part1`, looped, 2 s: the cookie crouches, hops over its shrinking shadow, flips its spiral in the air, lands with
-  a squash and a wobble of its scallops, and a ripple runs along the wordmark.
+The animation itself moves the way Android 17 does: Material 3 Expressive springs (the same {damping ratio,
+stiffness} tokens as the launcher) and the shape morphing of Material 3's loading indicator (Compose Material 3
+`LoadingIndicator.kt`: a morph every 650 ms on a (0.6, 200) spring, a quarter turn per morph, a slow turn overall).
+- `part0`, once, 1 s: the mark pops in on the fast spatial spring and turns into place, its outline settling from a
+  soft burst into the cookie; the spiral draws itself, the pupil pops, and the wordmark fades in and rises.
+- `part1`, looped, 3.25 s: the cookie morphs through soft burst, pentagon, sunny and 4-sided cookie back to itself,
+  the spiral turning with it; two whole turns a loop, so the loop has no seam.
 
-Both parts are `p`, so the animation still stops at the next frame (50 ms at 20 fps) once boot completes: lineage-24.0's
-`BootAnimation::shouldStopPlayingPart` is checked before every frame of a `p` part, whatever its count. 320x320, 72
-frames, 16-colour palette PNGs of 3 to 6 KB, about 370 KB in all, one read from /product. BootAnimation keeps a looping
-part's frames as GPU textures until it ends (the 40 loop frames: about 16 MB, freed before Home draws). Decoding a
-frame stays well under a millisecond. `android/homeboot/bootanimation/make-bootanimation.py --hypnos` regenerates the
-frames from `branding/hypnos/make-logo.py`; without `--hypnos` it still draws the plain bar (violet), and `--logo FILE`
-puts a picture above it.
+Both parts stop at the next frame once boot completes (lineage-24.0's `BootAnimation::shouldStopPlayingPart` is
+checked before every frame of a `p` or `f` part, whatever its count); the loop then fades out over 4 frames (133 ms)
+instead of cutting to black. 320x320 at 30 fps, 128 frames, 16-colour palette PNGs, about 620 KB, one read from
+/product. Each part has a `trim.txt`, so each frame is stored and uploaded only as large as what it draws: the loop's
+textures, which BootAnimation keeps until it ends, come to about 17 MB (40 MB untrimmed), freed before Home draws.
+`android/homeboot/bootanimation/make-bootanimation.py --hypnos` regenerates the frames from
+`branding/hypnos/make-logo.py`; without `--hypnos` it still draws the plain bar (violet), and `--logo FILE` puts a
+picture above it.
 
 Orientation follows SurfaceFlinger's panel rotation (as LineageOS's landscape-shaped animation does). Whether it also
 shows on the bottom panel depends on `com.android.graphics.bootanimation.flags.multidisplay`, which LineageOS enables

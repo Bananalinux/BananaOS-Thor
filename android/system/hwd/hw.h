@@ -151,6 +151,7 @@ int hwd_read_long(const char *path, long *v);
 int hwd_read_line(const char *path, char *buf, size_t n);
 int hwd_write_str(const char *path, const char *s);
 int hwd_write_long(const char *path, long v);
+int hwd_write_file_atomic(const char *file, const char *text);   /* <file>.new, fsync, rename */
 void hwd_join(char *out, size_t n, const char *root, const char *rel);
 
 #endif

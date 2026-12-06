@@ -140,20 +140,14 @@ static void state_load(struct parity *p)
 
 int parity_save(const struct parity *p)
 {
-    char tmp[sizeof p->state_file + 8], thr[16] = "";
+    char text[1200], thr[16] = "";
     const struct parity_state *s = &p->st;
-    FILE *f;
-    snprintf(tmp, sizeof tmp, "%s.new", p->state_file);
     if (s->threshold >= 0)
         snprintf(thr, sizeof thr, "%d", s->threshold);
-    if (!(f = fopen(tmp, "we")))
-        return -1;
-    fprintf(f, "pad_layout=%s\npad_triggers=%s\npad_threshold=%s\npad_m1=%s\npad_m2=%s\npad_ignore=%s\n"
-               "pad_calibration=%s\npad_remap=%s\nbypass=%d\n",
-            s->layout, s->triggers, thr, s->m1, s->m2, s->ignore, s->calibration, s->remap, s->bypass);
-    if (fclose(f))
-        return -1;
-    return rename(tmp, p->state_file);
+    snprintf(text, sizeof text, "pad_layout=%s\npad_triggers=%s\npad_threshold=%s\npad_m1=%s\npad_m2=%s\n"
+             "pad_ignore=%s\npad_calibration=%s\npad_remap=%s\nbypass=%d\n",
+             s->layout, s->triggers, thr, s->m1, s->m2, s->ignore, s->calibration, s->remap, s->bypass);
+    return hwd_write_file_atomic(p->state_file, text);
 }
 
 /* ---- the pad's own settings (moorechip sysfs) -------------------------------------------------------------- */

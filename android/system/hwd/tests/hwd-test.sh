@@ -240,6 +240,12 @@ check "fan mode max back" "OK" FAN MODE max
 # the lights follow the screen: its sampled colour, and its brightness
 check "leds screen colour" "OK" LEDS SCREEN 00ff00
 check "leds mode screen" "OK" LEDS MODE screen
+# the sampled colour, a few times a second, is never written to the state: the file is not even rewritten
+fid() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_ino, s.st_mtime_ns)' "$1"; }
+ino=$(fid "$R/data/hwd.state")
+"$T/hypnos-hwc" -s "$SOCK" LEDS SCREEN 0000ff >/dev/null; "$T/hypnos-hwc" -s "$SOCK" LEDS SCREEN 00ff00 >/dev/null
+[ "$(fid "$R/data/hwd.state")" = "$ino" ] && ok "leds screen: state file not rewritten" \
+    || no "leds screen: state file not rewritten"
 file_is "leds: the screen's colour" "$R/sys/class/leds/left:stick:0/multi_intensity" "0 255 0"
 check "leds follow" "OK" LEDS FOLLOW 128
 file_is "leds: half the screen's brightness" "$R/sys/class/leds/left:stick:0/brightness" 128

@@ -283,11 +283,17 @@ static void trips_originals(struct hwd *h)
         if (same)
             return;
     }
-    if ((f = fopen(p, "we"))) {
-        fprintf(f, "boot %s\n", bootid);
-        for (int i = 0; i < h->ntrips; i++)
-            fprintf(f, "%s %ld\n", h->trip_path[i], h->trip_orig[i]);
-        fclose(f);
+    {   /* atomically: a daemon killed mid-write must not leave a short list that a restart in the same boot takes
+         * for the boot values (the missing trips would then take their moved values as the originals) */
+        size_t cap = (size_t)h->ntrips * (HWD_PATH + 32) + 128, o;
+        char *text = malloc(cap);
+        if (!text)
+            return;
+        o = (size_t)snprintf(text, cap, "boot %s\n", bootid);
+        for (int i = 0; i < h->ntrips && o < cap; i++)
+            o += (size_t)snprintf(text + o, cap - o, "%s %ld\n", h->trip_path[i], h->trip_orig[i]);
+        hwd_write_file_atomic(p, text);
+        free(text);
     }
 }
 
@@ -545,27 +551,50 @@ int hwd_state_load(struct hwd *h)
     return 0;
 }
 
+/* written to <file>.new, flushed to storage, then renamed over <file>: a power cut leaves the old file or the new
+ * one, never an empty one. 0, or -1 with errno */
+int hwd_write_file_atomic(const char *file, const char *text)
+{
+    char tmp[HWD_PATH + 16];
+    FILE *f;
+    int bad;
+    snprintf(tmp, sizeof tmp, "%s.new", file);
+    if (!(f = fopen(tmp, "we")))
+        return -1;
+    bad = fputs(text, f) < 0;
+    bad |= fflush(f) != 0;
+    bad |= fsync(fileno(f)) != 0;
+    bad |= fclose(f) != 0;
+    if (bad || rename(tmp, file)) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
 int hwd_state_save(const struct hwd *h)
 {
-    char tmp[HWD_PATH + 8], dir[HWD_PATH];
+    /* what was last written: an unchanged state is not written again ("LEDS SCREEN" comes a few times a second
+     * and changes nothing kept; every command that succeeds asks for a save) */
+    static char last[1024];
+    char text[1024], dir[HWD_PATH];
     const struct hwd_state *s = &h->st;
-    FILE *f;
     char *slash;
+    snprintf(text, sizeof text, "fan_mode=%s\nfan_manual_pct=%d\nleds_mode=%s\nleds_rgb=%06x\nleds_level=%d\n"
+             "leds_effect=%s\nperf=%s\ngpu_boost=%d\nfan_curve=%s\nleds_follow=%d\n",
+             s->fan_mode, s->fan_manual_pct, s->leds_mode, s->leds_rgb, s->leds_level, s->leds_effect, s->perf,
+             s->gpu_boost, s->fan_curve, s->leds_follow);
+    if (!strcmp(text, last))
+        return 0;
     copy(dir, sizeof dir, h->cfg.state_file);
     if ((slash = strrchr(dir, '/'))) {
         *slash = 0;
         mkdir(dir, 0770);
     }
-    snprintf(tmp, sizeof tmp, "%s.new", h->cfg.state_file);
-    if (!(f = fopen(tmp, "we")))
+    if (hwd_write_file_atomic(h->cfg.state_file, text))
         return -1;
-    fprintf(f, "fan_mode=%s\nfan_manual_pct=%d\nleds_mode=%s\nleds_rgb=%06x\nleds_level=%d\nleds_effect=%s\n"
-               "perf=%s\ngpu_boost=%d\nfan_curve=%s\nleds_follow=%d\n",
-            s->fan_mode, s->fan_manual_pct, s->leds_mode, s->leds_rgb, s->leds_level, s->leds_effect, s->perf,
-            s->gpu_boost, s->fan_curve, s->leds_follow);
-    if (fclose(f))
-        return -1;
-    return rename(tmp, h->cfg.state_file);
+    copy(last, sizeof last, text);
+    return 0;
 }
 
 void hwd_apply_all(struct hwd *h)

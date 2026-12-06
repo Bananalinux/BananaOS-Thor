@@ -23,7 +23,7 @@
 # "on boot" is long before sys.boot_completed. lz4, lzo and zstd are all built in (kernel/ayn/qcs8550
 # arch/arm64/configs/gki_defconfig: CONFIG_CRYPTO_LZ4=y, CONFIG_CRYPTO_LZO=y, CONFIG_CRYPTO_ZSTD=y).
 # Reason: lz4 decompresses several times faster than lzo-rle at a slightly worse ratio; a page swapped back in while
-# a game or Cocoon is resumed costs less. A compressor the kernel doesn't know makes this write fail (logged by
+# a game or the launcher is resumed costs less. A compressor the kernel doesn't know makes this write fail (logged by
 # init) and the default stays: nothing breaks.
 on boot && property:ro.banana.perf.zram_comp=*
     write /sys/block/zram0/comp_algorithm ${ro.banana.perf.zram_comp}

@@ -70,6 +70,24 @@ are merged. Launcher3, Launcher3QuickStep and DualScreenLauncher3ResCommon are o
 BananaStrip. No duplicate sysprops: `ro.banana.edition` is set only by strip.mk. Warnings: the 11 emulator APKs
 not fetched.
 
+## Sepolicy dirs are board variables; Soong must skip test fixtures (lead branch at 30b0aec)
+
+- `PRODUCT_PRIVATE_SEPOLICY_DIRS` is a board variable on lineage-24.0: not declared in build/make
+  core/product.mk, exported by core/soong_config.mk:249, listed in core/product_validation_checks.mk's
+  known_board_variables. The home/boot property policy (android/homeboot/sepolicy/private) moved from
+  gaming/home-boot.mk to android/product/BoardConfigBanana.mk. No other fragment sets a sepolicy dir.
+  check-product now fails on BOARD_*, *_SEPOLICY_DIRS or TARGET_KERNEL_* set in our product makefiles.
+- The whole repository is synced to vendor/banana, so Soong parses every Android.bp in it, including agent 10's
+  deliberately broken fixtures under tools/gaming-lineage/validate/tests/fixtures/. Added a `.find-ignore` there:
+  soong_ui's finder prunes a directory holding it (build/soong ui/build/finder.go, pruneFiles, lineage-24.0
+  e25cd8c). check-product prunes the same way.
+- validate/run.sh (agent 10, offline cache): names, scripts, xml, bp, mk, props, overlays, aapt2, tests pass.
+  initrc fails on banana-hwd.rc's DAC_OVERRIDE (hwd area). sepolicy fails on
+  android/homeboot/sepolicy/private/property_contexts:1 "malformed context 'shown'": a validator bug, it takes the
+  LAST field as the context, but property_contexts lines are `name context [exact|prefix] [type [values...]]`
+  (`exact enum hidden shown` is valid). The homeboot dir also needs a `private repo android/homeboot/sepolicy/private`
+  line in validate/sepolicy-dirs.txt so its type is compiled with the rest.
+
 ## navkeys.mk and Cocoon merged (lead branch at bfd1a3a)
 
 - `gaming/navkeys.mk` (Cocoon area, launcher-neutral: nav bar without recents, long-press APP_SWITCH = last app):

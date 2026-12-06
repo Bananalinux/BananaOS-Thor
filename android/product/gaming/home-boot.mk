@@ -62,8 +62,8 @@ PRODUCT_PACKAGES += \
     init.banana-homeboot.rc
 PRODUCT_PRODUCT_PROPERTIES += \
     persist.banana.navbar=$(BANANA_NAVBAR)
-PRODUCT_PRIVATE_SEPOLICY_DIRS += \
-    $(BANANA_HOMEBOOT_DIR)/sepolicy/private
+# Its property context (sepolicy/private) is added in android/product/BoardConfigBanana.mk: the sepolicy dirs are
+# board variables, not product variables.
 
 # --- No "ThemeHomeDelay" before the first Home --------------------------------------------------------------------
 # com.android.systemui.shared.enable_home_delay pinned DISABLED and READ_ONLY (android/homeboot/release). It is

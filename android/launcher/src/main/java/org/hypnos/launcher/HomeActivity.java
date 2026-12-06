@@ -348,7 +348,6 @@ public class HomeActivity extends Activity {
 
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
 
-    /** the launcher is what the player sees on the top screen now */
     // no games yet: the folders looked at again every few seconds while Home is in front, so games copied over USB
     // appear without leaving Home (a stat per folder: roms/ and each system's folder)
     private final Runnable emptyTick = this::emptyCheck;
@@ -363,6 +362,7 @@ public class HomeActivity extends Activity {
         return true;
     }
 
+    /** the launcher is what the player sees on the top screen now */
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }
 
     @Override
@@ -371,7 +371,7 @@ public class HomeActivity extends Activity {
         return Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e) || Keys.back(e);
     }
 
-    // (B and Back are Keys.back's; this is only reached by a Back the window didn't send through dispatchKeyEvent)
+    // (Back: Activity's own key handling ends here; B is Keys.back's, which takes it before Android makes it a Back)
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() { if (Games.running()) Games.backToGame(this); }
 }

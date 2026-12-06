@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.widget.Toast;
@@ -86,7 +87,7 @@ final class Games {
         pkg = p;
         rom = romPath;
         statKey = sys.id + "/" + g.rel;
-        started = System.currentTimeMillis();
+        started = SystemClock.elapsedRealtime();	// (a duration: not the wall clock, which a network time sync moves)
         told = false;
         Log.i(Core.TAG, "game on display " + displayId + ": " + i);
         // the play recorded on the card (the Linux image's menu reads the same file), the clock profile and lights
@@ -133,7 +134,7 @@ final class Games {
         if (pkg == null || told || statKey == null) return;
         told = true;
         final String key = statKey;
-        final long secs = (System.currentTimeMillis() - started) / 1000;
+        final long secs = (SystemClock.elapsedRealtime() - started) / 1000;
         new Thread(() -> {
             Library.record(new File(Core.data, "playstats.tsv"), key, 0, secs, System.currentTimeMillis() / 1000);
             Core.reload();

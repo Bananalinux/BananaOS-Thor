@@ -206,11 +206,15 @@ final class Library {
     /**
      * A play recorded: plays + 1 and last = now at the start, seconds added when the launcher comes back. Rewrites the
      * file whole through a temporary (as the menu's writeAtomic), keeping the columns this doesn't know (achievements).
+     * One writer at a time (a game's start and the previous one's play time can be recorded from two threads at once,
+     * through the same temporary); a file that exists but cannot be read whole (the card going away) is left as it is
+     * rather than rewritten with what was read of it. Negative seconds (a clock that went back) count as none.
      */
-    static void record(File f, String key, int addPlays, long addSeconds, long now) {
+    static synchronized void record(File f, String key, int addPlays, long addSeconds, long now) {
+        if (addSeconds < 0) addSeconds = 0;
         List<String> out = new ArrayList<>();
         boolean found = false;
-        try (BufferedReader in = new BufferedReader(new FileReader(f))) {
+        if (f.exists()) try (BufferedReader in = new BufferedReader(new FileReader(f))) {
             for (String l; (l = in.readLine()) != null;) {
                 String[] c = l.split("\t", -1);
                 if (c.length >= 4 && c[0].equals(key)) {
@@ -224,7 +228,7 @@ final class Library {
                 }
                 out.add(l);
             }
-        } catch (IOException ignored) { }
+        } catch (IOException e) { return; }
         if (!found) out.add(key + "\t" + addPlays + "\t" + addSeconds + "\t" + now);
         File tmp = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {

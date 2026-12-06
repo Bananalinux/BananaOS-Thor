@@ -102,6 +102,26 @@ public final class ModelTest {
         String stats = new String(Files.readAllBytes(new File(data, "playstats.tsv").toPath()));
         check(stats.contains("gba/Monkey Puzzle League (USA).gba\t4\t600\t1800000000\t1\t9"), "a play recorded; the achievements columns kept");
         check(stats.contains("psp/Peel Quest.iso\t1\t120\t1800000001"), "a new game's line; its play time added later");
+        Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, -5000, 1800000200L);
+        stats = new String(Files.readAllBytes(new File(data, "playstats.tsv").toPath()));
+        check(stats.contains("psp/Peel Quest.iso\t1\t120\t1800000001"), "negative seconds (a clock gone back) add nothing");
+        // two threads recording at once (a start and the last game's play time): every play counted, no line lost
+        File race = new File(data, "race.tsv");
+        Thread[] ws = new Thread[4];
+        for (int i = 0; i < ws.length; i++) {
+            final String key = "gba/game" + i + ".gba";
+            ws[i] = new Thread(() -> { for (int n = 0; n < 25; n++) Library.record(race, key, 1, 10, 1800000000L + n); });
+            ws[i].start();
+        }
+        for (Thread w : ws) w.join();
+        String rs = new String(Files.readAllBytes(race.toPath()));
+        boolean all = true;
+        for (int i = 0; i < ws.length; i++) all &= rs.contains("gba/game" + i + ".gba\t25\t250\t");
+        check(all && rs.split("\n").length == ws.length, "records from four threads at once: none lost");
+        File unreadable = new File(data, "dir.tsv");
+        unreadable.mkdirs();
+        Library.record(unreadable, "gba/x.gba", 1, 0, 1L);
+        check(unreadable.isDirectory() && !new File(data, "dir.tsv.tmp").exists(), "a file that can't be read is not rewritten");
 
         // ---- the repository's real files ----
         LaunchTable real = new LaunchTable();

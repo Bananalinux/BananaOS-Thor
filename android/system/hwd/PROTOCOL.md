@@ -241,5 +241,6 @@ Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` 
 command above against two made-up `/sys` trees (AYN's kernel and mainline) and a pipe standing in for the button's
 input device, the stock-parity commands on made-up pad, charger and digitiser nodes, `tests/padmap-test.c` and
 `tests/padff-test.c` (the remap transform and its rumble, under ASan and UBSan), and `tests/hwd-fuzz.py` (the line
-parser fuzzed against a sanitizer build: every sub-command with every extreme argument, then random lines).
+parser fuzzed against a sanitizer build: every sub-command with every extreme argument, then random lines; then
+the files it reads at start, damaged, one set per start).
 `HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell tools' tests do.

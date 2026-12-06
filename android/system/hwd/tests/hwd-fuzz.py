@@ -1,6 +1,11 @@
 """Fuzz hypnos-hwd's line parser over its socket (run by tests/hwd-test.sh against a sanitizer build).
 
     python3 -I hwd-fuzz.py <socket> [iterations] [seed]
+    python3 -I hwd-fuzz.py --state <state file> <game-profiles file> [seed]
+
+The second form writes damaged files the daemon reads at start instead (its state, the pad's state, the boot trips,
+the owner's game profiles): its own keys with random, extreme, over-long and binary values, random lines, no final
+newline. hwd-test.sh starts the sanitizer build on each set.
 
 Sends each command and sub-command with each extreme argument (the same every run), then random lines: random
 bytes (NULs, CRs, high bytes, over-long lines), each command with one of its sub-commands and random, extreme and
@@ -30,7 +35,17 @@ ARGS = [
     ":".join(["7"] * 21), "deadzone=8", "remap=158:304,309:0", "remap=" + ",".join("%d:%d" % (i, i) for i in range(1, 40)),
     "invert=lx,ly,rx,ry", "mouse=1", "mouse_combo=1,2,3,4,5", "dpad=swap", "abxy=1", "home_guard=3001", "a=b=c",
     "perf=performance", "fan=max", "com.example.game", "x" * 300,
+    # valid but too long to keep whole: refused, never kept cut short
+    "0" * 120 + "30:0,40:100", ":".join(["000000009"] * 20), "invert=" + "lx," * 21 + "ry",
+    "mouse_combo=" + "0" * 253 + "310", "fps=" + "0" * 121 + "600",
 ]
+
+# the keys of the files read at start (hw.c hwd_state_load, parity.c state_load, gameprof.c gp_parse)
+STATE_KEYS = ["fan_mode", "fan_manual_pct", "leds_mode", "leds_rgb", "leds_level", "leds_effect", "perf", "gpu_boost",
+              "fan_curve", "leds_follow"]
+PARITY_KEYS = ["pad_layout", "pad_triggers", "pad_threshold", "pad_m1", "pad_m2", "pad_ignore", "pad_calibration",
+               "pad_remap", "bypass"]
+PROFILE_KEYS = ["perf", "gpuboost", "fan", "system", "fps", "dnd", "poll_ms", "restore_delay_ms"]
 
 
 # each command with its sub-commands, so that most structured lines reach the argument parsing
@@ -97,7 +112,45 @@ def drain(s):
     s.settimeout(2)
 
 
+def rand_value(rng):
+    r = rng.random()
+    if r < 0.5:
+        return rng.choice(ARGS + WORDS)
+    if r < 0.7:
+        return rng.choice(ARGS + WORDS) * rng.randrange(2, 40)
+    return "".join(chr(rng.randrange(1, 256)) for _ in range(rng.choice([1, 20, 300, 1500]))).replace("\n", "")
+
+
+def rand_file(rng, keys, sections=False):
+    lines = []
+    for _ in range(rng.randrange(0, 40)):
+        r = rng.random()
+        if sections and r < 0.15:
+            lines.append("[%s]" % rng.choice(["@settings", "com.example.game", "", "x" * 300, rand_value(rng)]))
+        elif r < 0.75:
+            lines.append("%s%s=%s" % (rng.choice(keys), rng.choice(["", " ", " \t"]), rand_value(rng)))
+        else:
+            lines.append(rand_value(rng))
+    text = "\n".join(lines)
+    return (text + ("\n" if rng.random() < 0.7 else "")).encode("latin-1")
+
+
+def write_state(state, profiles, seed):
+    rng = random.Random(seed)
+    with open(state, "wb") as f:
+        f.write(rand_file(rng, STATE_KEYS))
+    with open(state + ".parity", "wb") as f:
+        f.write(rand_file(rng, PARITY_KEYS))
+    with open(state + ".trips", "wb") as f:   # "boot <id>", then "<path> <value>" lines
+        f.write(rand_file(rng, ["boot ", "/sys/class/thermal/thermal_zone1/trip_point_2_temp "]))
+    with open(profiles, "wb") as f:
+        f.write(rand_file(rng, PROFILE_KEYS, sections=True))
+    return 0
+
+
 def main():
+    if sys.argv[1] == "--state":
+        return write_state(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 1)
     path = sys.argv[1]
     iters = int(sys.argv[2]) if len(sys.argv) > 2 else 2000
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1

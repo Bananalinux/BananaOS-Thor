@@ -11,6 +11,9 @@ class AdbError(RuntimeError):
     pass
 
 
+# adb's own errors (not the device command's): the device is gone, so whatever the command printed is not data
+_ADB_LOST = re.compile(r"^(?:error|adb): (?:no devices/emulators found|device '.*' not found|device offline|"
+                       r"device unauthorized|device still authorizing|closed|more than one device)", re.M)
 _BOOT_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -35,8 +38,13 @@ class Adb:
         except subprocess.TimeoutExpired:
             raise AdbError("timed out after %ss: %s" % (timeout, " ".join(cmd)))
         out = p.stdout.decode("utf-8", "replace")
-        if check and p.returncode != 0:
-            raise AdbError("exit %d: %s\n%s" % (p.returncode, " ".join(cmd), out[-2000:]))
+        if p.returncode != 0:
+            lost = _ADB_LOST.search(out[:500])
+            if lost:
+                # without this a USB hiccup in a multi-hour run is parsed as empty dumps, run after run
+                raise AdbError("%s (%s)" % (lost.group(0), " ".join(cmd)))
+            if check:
+                raise AdbError("exit %d: %s\n%s" % (p.returncode, " ".join(cmd), out[-2000:]))
         return out
 
     def shell(self, command, timeout=120):

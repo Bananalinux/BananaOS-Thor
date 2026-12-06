@@ -87,6 +87,22 @@ class Reboot(unittest.TestCase):
         a = self.adb(Device([], before=(None, "")))
         self.assertEqual(a.boot_id(), "")
 
+    def test_lost_device_raises_but_a_failing_command_does_not(self):
+        def run_with(rc, text):
+            def run(cmd, stdout=None, stderr=None, timeout=None):
+                return subprocess.CompletedProcess(cmd, rc, stdout=text.encode())
+            adbmod.subprocess.run = run
+            return Adb(serial="S", adb="adb")
+        for text in ("error: no devices/emulators found\n", "adb: device 'S' not found\n", "error: device offline\n",
+                     "error: closed\n", "adb: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set\n"):
+            with self.subTest(text=text), self.assertRaises(AdbError):
+                run_with(1, text).shell("dumpsys meminfo")
+        # the device command's own failure (grep found nothing, am's "Error: ...") is output, not an adb error
+        self.assertEqual(run_with(1, "").shell("dumpsys meminfo | grep nothing"), "")
+        self.assertIn("Error: Activity", run_with(1, "Error: Activity not started\n").shell("am start x/.Y"))
+        # status 0 never raises, whatever the text
+        self.assertIn("error: closed", run_with(0, "error: closed\n").shell("cat /sdcard/log.txt"))
+
     def test_devices_lists_only_ready_ones(self):
         def run(cmd, stdout=None, stderr=None, timeout=None):
             return subprocess.CompletedProcess(cmd, 0, stdout=b"List of devices attached\r\nAAA\tdevice\r\n"

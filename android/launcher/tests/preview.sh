@@ -12,6 +12,15 @@
 #     to see the launcher with a real collection's box art: <dir>/<System name>/<Game title>.png is a game's cover,
 #     <Game title>.snap.png beside it a screenshot (used as a running task's picture). The folder is yours: keep it
 #     outside the repository. No cover, list of titles or render made from one is committed, and none is in the APK.
+#   - with PREVIEW_FILM=<dir>: the motion as a film, numbered PNGs at 60 fps (frame-NNNN.png) of both screens as the
+#     Thor is held (the top screen above the bottom one at their real sizes, a thin dark hinge between), and
+#     screens.txt (sizes, positions, fps, frame count, the entrance's first frame). A scripted ~16 s: the entrance from
+#     black as after a boot, a rest, moves along and between the shelves and the dock, the bottom screen's grid and
+#     tabs, then a game chosen (its press and the loading indicator). PREVIEW_MEDIA's games if it is set. No video is
+#     made; keep the frames outside the repository (renders of your media folder never belong in it).
+#
+#   The allocation check also runs the new motion: the entrance, a press (the squeeze) and, on the top screen, the
+#   loading indicator.
 #
 #   sh android/launcher/tests/preview.sh
 #   PREVIEW_OUT=/tmp/shots sh android/launcher/tests/preview.sh
@@ -22,13 +31,19 @@ out=${TMPDIR:-/tmp}/hypnos-launcher-preview
 rm -rf "$out"
 mkdir -p "$out"
 javac --release 17 -nowarn -d "$out" $(find "$here/preview" -name '*.java') \
-	"$src/TopView.java" "$src/BottomView.java" "$src/Draw.java" "$src/Tokens.java" "$src/Spring.java" "$src/Tile.java"
+	"$src/TopView.java" "$src/BottomView.java" "$src/Draw.java" "$src/Tokens.java" "$src/Spring.java" "$src/Tile.java" \
+	"$src/Shapes.java" "$src/Entrance.java"
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview control
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview contrast
+roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
+[ -f "$roboto/Roboto-Regular.ttf" ] || roboto=
+if [ -n "${PREVIEW_FILM:-}" ]; then
+	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
+		-cp "$out" org.hypnos.launcher.Preview film "$PREVIEW_FILM" "${PREVIEW_MEDIA:-}"
+fi
 if [ -n "${PREVIEW_OUT:-}" ]; then
-	roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
-	[ -f "$roboto/Roboto-Regular.ttf" ] || roboto=
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
 		-cp "$out" org.hypnos.launcher.Preview render "$PREVIEW_OUT"

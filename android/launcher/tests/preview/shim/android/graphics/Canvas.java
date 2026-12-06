@@ -24,6 +24,9 @@ public class Canvas {
     private boolean paint(Paint p) {
         calls++;
         if (g == null) return false;
+        // (as on Android, a shader is modulated by the paint's alpha)
+        int a = p.color >>> 24;
+        g.setComposite(p.shader != null && a < 255 ? AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a / 255f) : AlphaComposite.SrcOver);
         if (p.shader != null) g.setPaint(p.shader.paint); else g.setColor(new Color(p.color, true));
         if (p.style == Paint.Style.STROKE) {
             boolean round = p.cap == Paint.Cap.ROUND;

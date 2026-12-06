@@ -25,9 +25,24 @@ final class Draw {
     final Paint scrim;
     final Typeface regular, medium;
     private final Path path = new Path();
+    /** the outline of a morphing shape (Shapes.morph refills it: one Path for every shape drawn) */
+    private final Path shape = new Path();
     private final RectF r = new RectF();
     private final Rect src = new Rect();
     private final float[] radii = new float[8];
+
+    /**
+     * The opacity everything drawn is multiplied by, 1 by default: a view sets it around a group of things that fade
+     * together (the entrance's staggered items, a tab's content crossfading) and puts it back to 1. A multiplier and
+     * not a layer: no offscreen buffer, nothing allocated.
+     */
+    float fade = 1f;
+
+    /** a color with the current fade applied */
+    int f(int color) { return fade >= 1f ? color : withAlpha(color, fade); }
+
+    /** the image paint's opacity for the current fade times a */
+    private int imageAlpha(float a) { return Math.round(255 * Math.max(0f, Math.min(1f, a * fade))); }
 
     Draw(Tokens t, float density, float fontScale) {
         this.t = t;
@@ -62,7 +77,7 @@ final class Draw {
     void round(Canvas c, float l, float tp, float rt, float b, float radius, int color) {
         r.set(l, tp, rt, b);
         float rad = radius < 0 ? (b - tp) / 2f : radius;
-        fill.setColor(color);
+        fill.setColor(f(color));
         c.drawRoundRect(r, rad, rad, fill);
     }
 
@@ -71,7 +86,7 @@ final class Draw {
         r.set(l + width / 2, tp + width / 2, rt - width / 2, b - width / 2);
         float rad = radius < 0 ? (b - tp) / 2f : radius;
         line.setStrokeWidth(width);
-        line.setColor(color);
+        line.setColor(f(color));
         c.drawRoundRect(r, rad, rad, line);
     }
 
@@ -82,7 +97,7 @@ final class Draw {
         radii[2] = radii[3] = radii[4] = radii[5] = right;
         path.reset();
         path.addRoundRect(r, radii, Path.Direction.CW);
-        fill.setColor(color);
+        fill.setColor(f(color));
         c.drawPath(path, fill);
     }
 
@@ -93,7 +108,7 @@ final class Draw {
         r.set(l - g - w / 2, tp - g - w / 2, rt + g + w / 2, b + g + w / 2);
         float rad = radius < 0 ? (r.bottom - r.top) / 2f : radius + g + w / 2;
         line.setStrokeWidth(w);
-        line.setColor(withAlpha(t.primary, alpha));
+        line.setColor(f(withAlpha(t.primary, alpha)));
         c.drawRoundRect(r, rad, rad, line);
     }
 
@@ -120,8 +135,14 @@ final class Draw {
         path.addRoundRect(r, radius, radius, Path.Direction.CW);
         int save = c.save();
         c.clipPath(path);
+        image.setAlpha(imageAlpha(1f));
         c.drawBitmap(bm, src, r, image);
-        if (scrimH > 0) unit(c, scrim, l, b - scrimH, rt, b);
+        image.setAlpha(255);
+        if (scrimH > 0) {
+            scrim.setAlpha(imageAlpha(1f));
+            unit(c, scrim, l, b - scrimH, rt, b);
+            scrim.setAlpha(255);
+        }
         c.restoreToCount(save);
     }
 
@@ -132,6 +153,7 @@ final class Draw {
      * nothing allocated.
      */
     void picture(Canvas c, Bitmap bm, float l, float tp, float rt, float b, float alpha, float ramp) {
+        alpha *= fade;
         if (alpha <= 0.004f) return;
         float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
         float s = Math.max(w / bw, h / bh);
@@ -170,7 +192,9 @@ final class Draw {
         int save = c.save();
         c.clipPath(path);
         r.set(l + (w - iw) / 2, tp + (h - ih) / 2, l + (w + iw) / 2, tp + (h + ih) / 2);
+        image.setAlpha(imageAlpha(1f));
         c.drawBitmap(bm, src, r, image);
+        image.setAlpha(255);
         c.restoreToCount(save);
     }
 
@@ -185,15 +209,70 @@ final class Draw {
      * title's first letter), so a missing cover reads as a design and not as a hole. (cx, cy): the emblem's center.
      */
     void plate(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius, float cx, float cy, float emblem) {
-        int bg = container(tile), fg = onContainer(tile);
-        round(c, l, tp, rt, b, radius, bg);
-        fill.setColor(withAlpha(fg, 0.12f));
+        round(c, l, tp, rt, b, radius, container(tile));
+        emblem(c, tile, cx, cy, emblem);
+    }
+
+    /** a plate's emblem: a disc a tone lighter and the title's first letter */
+    private void emblem(Canvas c, Tile tile, float cx, float cy, float emblem) {
+        int fg = onContainer(tile);
+        fill.setColor(f(withAlpha(fg, 0.12f)));
         c.drawCircle(cx, cy, emblem / 2, fill);
         float size = emblem * 0.5f;
         text.setTypeface(medium);
         text.setTextSize(size);
-        text.setColor(fg);
+        text.setColor(f(fg));
         c.drawText(tile.initial, cx - text.measureText(tile.initial) / 2, cy + size * 0.36f, text);
+    }
+
+    // ---- morphing shapes (Shapes) ------------------------------------------------------------------------------------
+
+    /**
+     * A tile's picture, center-cropped, or its plate, inside a shape morphing from a to b at p (Shapes.morph): the
+     * dock's and the drawer's icons, which go from a circle to the 9-sided cookie when focused.
+     */
+    void shaped(Canvas c, Tile tile, float cx, float cy, float radius, float[] a, float[] b, float p, float rot) {
+        Shapes.morph(shape, a, b, p, cx, cy, radius, rot);
+        Bitmap bm = tile.image;
+        if (bm == null) {
+            fill.setColor(f(container(tile)));
+            c.drawPath(shape, fill);
+            emblem(c, tile, cx, cy, radius * 1.5f);
+            return;
+        }
+        int side = Math.min(bm.getWidth(), bm.getHeight()), x = (bm.getWidth() - side) / 2, y = (bm.getHeight() - side) / 2;
+        src.set(x, y, x + side, y + side);
+        r.set(cx - radius, cy - radius, cx + radius, cy + radius);
+        int save = c.save();
+        c.clipPath(shape);
+        image.setAlpha(imageAlpha(1f));
+        c.drawBitmap(bm, src, r, image);
+        image.setAlpha(255);
+        c.restoreToCount(save);
+    }
+
+    /** the last shape drawn by shaped(), filled again in a color (a scrim over an icon) */
+    void fillShape(Canvas c, int color) {
+        fill.setColor(f(color));
+        c.drawPath(shape, fill);
+    }
+
+    /** the focus ring around a morphing shape (shaped()): the same outline, the focus gap further out */
+    void shapeRing(Canvas c, float cx, float cy, float radius, float[] a, float[] b, float p, float rot, float alpha) {
+        if (alpha <= 0.01f) return;
+        float g = Tokens.FOCUS_GAP * dp, w = Tokens.FOCUS_OUTLINE * dp;
+        Shapes.morph(shape, a, b, p, cx, cy, radius + g + w / 2, rot);
+        line.setStrokeWidth(w);
+        line.setColor(f(withAlpha(t.primary, alpha)));
+        c.drawPath(shape, line);
+    }
+
+    /** Material 3's loading indicator (Shapes.loading, t seconds in) in color, its shapes' largest radius `radius` */
+    void loading(Canvas c, float t, float cx, float cy, float radius, int color) {
+        if (radius <= 0.5f) return;
+        Shapes.loading(shape, t, cx, cy, radius);
+        fill.setColor(f(color));
+        c.drawPath(shape, fill);
     }
 
     int container(Tile tile) { return tile.tone == 0 ? t.primaryContainer : tile.tone == 1 ? t.secondaryContainer : t.tertiaryContainer; }
@@ -236,7 +315,7 @@ final class Draw {
     void label(Canvas c, String s, float x, float baseline, float size, Typeface tf, int color) {
         text.setTypeface(tf);
         text.setTextSize(size * sp);
-        text.setColor(color);
+        text.setColor(f(color));
         c.drawText(s, x, baseline, text);
     }
 
@@ -269,7 +348,7 @@ final class Draw {
     void battery(Canvas c, float x, float cy, float h, int percent, boolean charging, int color) {
         float w = h * 1.9f;
         line.setStrokeWidth(Math.max(1f, 1.4f * dp));
-        line.setColor(color);
+        line.setColor(f(color));
         r.set(x, cy - h / 2, x + w, cy + h / 2);
         c.drawRoundRect(r, h * 0.25f, h * 0.25f, line);
         round(c, x + w + dp, cy - h * 0.2f, x + w + 2.6f * dp, cy + h * 0.2f, dp, color);
@@ -281,20 +360,20 @@ final class Draw {
     /** Wi-Fi: a dot and three arcs, its level's solid and the rest faint (level 0..3; -1: off, all faint) */
     void wifi(Canvas c, float cx, float bottom, float size, int level, int color) {
         float sw = size * 0.14f;
-        fill.setColor(level >= 0 ? color : withAlpha(color, 0.3f));
+        fill.setColor(f(level >= 0 ? color : withAlpha(color, 0.3f)));
         c.drawCircle(cx, bottom - sw * 0.6f, sw * 0.75f, fill);
         line.setStrokeWidth(sw);
         for (int i = 1; i <= 3; i++) {
             float rad = (size - sw) * i / 3f;
             r.set(cx - rad, bottom - sw * 0.6f - rad, cx + rad, bottom - sw * 0.6f + rad);
-            line.setColor(i <= level ? color : withAlpha(color, 0.3f));
+            line.setColor(f(i <= level ? color : withAlpha(color, 0.3f)));
             c.drawArc(r, 225, 90, false, line);
         }
     }
 
     /** a magnifier: ring and handle */
     void search(Canvas c, float cx, float cy, float size, int color) {
-        line.setColor(color);
+        line.setColor(f(color));
         line.setStrokeWidth(2 * dp);
         float rad = size * 0.32f;
         c.drawCircle(cx - size * 0.08f, cy - size * 0.08f, rad, line);
@@ -303,7 +382,7 @@ final class Draw {
 
     /** a close cross */
     void cross(Canvas c, float cx, float cy, float size, int color) {
-        line.setColor(color);
+        line.setColor(f(color));
         line.setStrokeWidth(2 * dp);
         float h = size / 2;
         c.drawLine(cx - h, cy - h, cx + h, cy + h, line);

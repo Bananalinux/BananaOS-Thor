@@ -45,6 +45,8 @@ public class BottomActivity extends Activity {
             tv.setListener(HomeActivity.listener(this, tv));
             setContentView(tv);
             tv.requestFocus();
+            HomeActivity.motionScale();
+            if (HomeActivity.firstAppearance(this)) { tv.enterWait(); HomeActivity.afterBootAnimation(tv::enterPlay); }
             fillTv();
             Core.listen(libraryChanged);
             return;
@@ -76,6 +78,9 @@ public class BottomActivity extends Activity {
         search.setOnEditorActionListener((v, id, ev) -> { closeSearch(false); return true; });
         setContentView(root);
         view.requestFocus();
+        // the first appearance after the process starts: the entrance, with the top screen's (the same wait)
+        HomeActivity.motionScale();
+        if (HomeActivity.firstAppearance(this)) { view.enterWait(); HomeActivity.afterBootAnimation(view::enterPlay); }
         appsChanged();
     }
 
@@ -181,9 +186,9 @@ public class BottomActivity extends Activity {
     }
 
     @Override protected void onStart() { super.onStart(); Status.listen(this, statusChanged); }
-    @Override protected void onResume() { super.onResume(); resumed = true; tasksChanged(); pollTasks(); }
+    @Override protected void onResume() { super.onResume(); HomeActivity.motionScale(); resumed = true; tasksChanged(); pollTasks(); }
     @Override protected void onPause() { super.onPause(); resumed = false; Core.ui.removeCallbacks(poll); }
-    @Override protected void onStop() { super.onStop(); Status.unlisten(this, statusChanged); }
+    @Override protected void onStop() { super.onStop(); Status.unlisten(this, statusChanged); if (tv != null) tv.loaded(false); }
 
     @Override
     protected void onDestroy() {

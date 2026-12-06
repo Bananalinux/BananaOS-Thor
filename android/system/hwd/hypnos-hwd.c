@@ -455,15 +455,18 @@ static void client_accept(void)
         return;
     for (int i = 0; i < MAX_CLIENTS; i++)
         if (clients[i].fd < 0) {
-            struct ucred cr;
-            socklen_t l = sizeof cr;
+            /* (no log line per connection: the menu opens one per request, STATS once a second) */
             clients[i].fd = fd;
             clients[i].subscribed = 0;
             clients[i].inlen = 0;
-            if (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &l))
-                hwd_log("client uid %d pid %d", (int)cr.uid, (int)cr.pid);
             return;
         }
+    {   /* all taken: worth a line, with who was turned away */
+        struct ucred cr;
+        socklen_t l = sizeof cr;
+        if (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &l))
+            hwd_log("busy: %d clients, uid %d pid %d turned away", MAX_CLIENTS, (int)cr.uid, (int)cr.pid);
+    }
     send(fd, "ERR busy\n", 9, MSG_NOSIGNAL);
     close(fd);
 }

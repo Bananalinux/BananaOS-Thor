@@ -104,6 +104,53 @@ public final class Options {
         return state != STATE_TOP_ONLY;
     }
 
+    /**
+     * The two panels' physical display ids (device/ayn/odin2thor configs/display: display_id_<id>.xml and
+     * display_layout_configuration.xml): the top 6" panel and the bottom 3.92" one (its density file is 1080x1240).
+     * Logical display 0 is whichever panel the device state makes default: the bottom one in "Only bottom screen".
+     */
+    public static final String TOP_PANEL = "4630946441858561667", BOTTOM_PANEL = "4630946482288158084";
+
+    /** a display's unique id ("local:<physical id>") as SCREEN_TOP, SCREEN_BOTTOM, or -1 (not one of the panels) */
+    public static int panelKind(String uniqueId) {
+        if (uniqueId == null) return -1;
+        if (uniqueId.equals("local:" + TOP_PANEL)) return SCREEN_TOP;
+        if (uniqueId.equals("local:" + BOTTOM_PANEL)) return SCREEN_BOTTOM;
+        return -1;
+    }
+
+    /** a display's place, for menuDisplay: the top panel, the bottom panel, or an external one (USB-C/HDMI) */
+    public static final int SCREEN_TOP = 0, SCREEN_BOTTOM = 1, SCREEN_EXTERNAL = 2;
+
+    /**
+     * The display the menu opens on: one that is lit, never a dark panel.
+     *   - docked (the dock state, both panels off): the first lit external display;
+     *   - otherwise the bottom panel when the state keeps it on and it is lit (stock), else the top panel when lit;
+     *   - else whatever is lit, external first (a state the menu doesn't know, a panel still powering up);
+     *   - nothing lit at all: the top panel (the default display; the key wakes the screen before the menu opens).
+     * kinds[i] and on[i] describe ids[i] (SCREEN_* and "its power state is on"). Returns a display id.
+     */
+    public static int menuDisplay(int state, int dockState, int[] ids, int[] kinds, boolean[] on) {
+        final boolean docked = dockState >= 0 && state == dockState;
+        int top = -1, bottom = -1, external = -1, any = -1;
+        for (int i = 0; i < ids.length; i++) {
+            if (!on[i]) continue;
+            if (kinds[i] == SCREEN_TOP && top < 0) top = ids[i];
+            else if (kinds[i] == SCREEN_BOTTOM && bottom < 0) bottom = ids[i];
+            else if (kinds[i] == SCREEN_EXTERNAL && external < 0) external = ids[i];
+            if (any < 0) any = ids[i];
+        }
+        if (docked && external >= 0) return external;
+        if (!docked) {
+            if (menuOnBottom(state) && bottom >= 0) return bottom;
+            if (state != STATE_BOTTOM_ONLY && top >= 0) return top;
+            if (bottom >= 0) return bottom;
+            if (top >= 0) return top;
+        }
+        if (external >= 0) return external;
+        return any >= 0 ? any : 0;
+    }
+
     public static int indexOf(Choice[] cs, String value) {
         if (value == null) return -1;
         for (int i = 0; i < cs.length; i++) if (cs[i].value.equals(value)) return i;

@@ -134,6 +134,20 @@ final class Sys {
         }
     }
 
+    /**
+     * An external display (USB-C DisplayPort, HDMI): Display.getType() == TYPE_EXTERNAL (2), a hidden getter. Without
+     * it: a public display that is neither private nor the default one and can show presentations.
+     */
+    static boolean isExternal(android.view.Display d) {
+        try {
+            return (Integer) android.view.Display.class.getMethod("getType").invoke(d) == 2;
+        } catch (Throwable e) {
+            int f = d.getFlags();
+            return d.getDisplayId() != android.view.Display.DEFAULT_DISPLAY
+                && (f & android.view.Display.FLAG_PRIVATE) == 0 && (f & android.view.Display.FLAG_PRESENTATION) != 0;
+        }
+    }
+
     /** a method by name, or null (for capability checks) */
     static Method method(Class<?> c, String name, Class<?>... args) {
         try { return c.getMethod(name, args); } catch (Throwable e) { return null; }

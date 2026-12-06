@@ -80,10 +80,59 @@ final class Controls {
 
     // ---- displays ----------------------------------------------------------------------------------------------
 
-    /** the bottom screen: the built-in display that isn't the default one (or null: off, or a single screen) */
-    Display bottomDisplay() {
-        for (Display d : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_BUILT_IN_DISPLAYS)) if (d.getDisplayId() != Display.DEFAULT_DISPLAY) return d;
+    /**
+     * A panel by its physical address (Options.TOP_PANEL/BOTTOM_PANEL), or null while it is disabled (its device
+     * state turns it off: a disabled display leaves the list). Logical ids don't say which panel is which: in "Only
+     * bottom screen" the bottom panel is display 0. Where the unique ids can't be read (not a Thor, or the hidden
+     * getter gone): the default display as the top and the other built-in one as the bottom.
+     */
+    Display panel(int kind) {
+        Display[] builtIn = dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_BUILT_IN_DISPLAYS);
+        boolean known = false;
+        for (Display d : builtIn) {
+            int k = Options.panelKind(uniqueId(d));
+            if (k == kind) return d;
+            known |= k >= 0;
+        }
+        if (known) return null;
+        for (Display d : builtIn) if ((d.getDisplayId() == Display.DEFAULT_DISPLAY) == (kind == Options.SCREEN_TOP)) return d;
         return null;
+    }
+
+    Display topDisplay() { return panel(Options.SCREEN_TOP); }
+    Display bottomDisplay() { return panel(Options.SCREEN_BOTTOM); }
+
+    /**
+     * The display the menu opens on (Options.menuDisplay): a lit one, from the device state and each display's power
+     * state. Docked: the external display; the bottom panel off: the top one. Never null.
+     */
+    Display menuDisplay() {
+        Display[] all = dm.getDisplays();
+        int[] ids = new int[all.length], kinds = new int[all.length];
+        boolean[] on = new boolean[all.length];
+        int n = 0;
+        for (Display d : all) {
+            int k = Options.panelKind(uniqueId(d));
+            if (k < 0) k = Sys.isExternal(d) ? Options.SCREEN_EXTERNAL : -1;
+            if (k < 0) continue; // (virtual displays: a recording, a cast)
+            ids[n] = d.getDisplayId();
+            kinds[n] = k;
+            on[n] = isLit(d.getState());
+            n++;
+        }
+        if (n > 0 && Options.panelKind(uniqueId(all[0])) < 0 && kinds[0] != Options.SCREEN_EXTERNAL) {
+            // (no panel ids readable: the old rule, the default display as the top)
+            for (int i = 0; i < n; i++) if (ids[i] == Display.DEFAULT_DISPLAY) kinds[i] = Options.SCREEN_TOP;
+        }
+        int id = Options.menuDisplay(screenState, dockState(),
+            java.util.Arrays.copyOf(ids, n), java.util.Arrays.copyOf(kinds, n), java.util.Arrays.copyOf(on, n));
+        Display d = dm.getDisplay(id);
+        return d != null ? d : dm.getDisplay(Display.DEFAULT_DISPLAY);
+    }
+
+    /** a display power state that shows a picture (on, VR, on while the CPU sleeps) */
+    static boolean isLit(int state) {
+        return state == Display.STATE_ON || state == Display.STATE_VR || state == Display.STATE_ON_SUSPEND;
     }
 
     int screenState() { return screenState; }
@@ -191,7 +240,7 @@ final class Controls {
         String caps = Hwd.request("CAPS");
         s.caps = caps == null ? "" : caps;
         s.screen = screenState;
-        s.top = brightness(dm.getDisplay(Display.DEFAULT_DISPLAY));
+        s.top = brightness(topDisplay());
         s.bottom = brightness(bottomDisplay());
         s.volume = volume();
 
@@ -296,13 +345,13 @@ final class Controls {
     boolean applyAutoLock() {
         String v = prefs.getString("auto_lock", "free");
         String id = null;
-        if (v.equals("primary")) id = uniqueId(dm.getDisplay(Display.DEFAULT_DISPLAY));
+        if (v.equals("primary")) id = uniqueId(topDisplay());
         else if (v.equals("secondary")) id = uniqueId(bottomDisplay());
         if (!v.equals("free") && id == null) return false;
         return Sys.associateInput(c, PAD_DESCRIPTOR, id);
     }
 
-    private static String uniqueId(Display d) {
+    static String uniqueId(Display d) {
         if (d == null) return null;
         try { return (String) Display.class.getMethod("getUniqueId").invoke(d); } catch (Throwable e) { return null; }
     }

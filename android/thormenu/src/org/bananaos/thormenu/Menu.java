@@ -147,9 +147,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (shown) return;
         shown = true;
         game = tasks.game();
-        DisplayManager dm = app.getSystemService(DisplayManager.class);
-        Display bottom = controls.bottomDisplay();
-        Display target = Options.menuOnBottom(controls.screenState()) && bottom != null ? bottom : dm.getDisplay(Display.DEFAULT_DISPLAY);
+        Display target = controls.menuDisplay();
         boolean sameScreen = game != null && (game.displayId == target.getDisplayId() || game.displayId < 0);
         this.firstTab = firstTab;
         refresh(firstTab);
@@ -297,7 +295,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         m.add(Row.slider("bottom", "Bottom screen brightness", -1, 0.05f));
         m.add(Row.slider("volume", "Volume", -1, 0.1f));
         m.get(0).apply = r -> controls.setScreenState(r.index < 3 ? r.index : snap.dock);
-        m.get(1).apply = r -> controls.setBrightness(app.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY), r.value);
+        m.get(1).apply = r -> controls.setBrightness(controls.topDisplay(), r.value);
         m.get(2).apply = r -> controls.setBrightness(controls.bottomDisplay(), r.value);
         m.get(3).apply = r -> { controls.setVolume(r.value); return true; };
 
@@ -384,7 +382,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             final List<Row> rs = new ArrayList<>();
             for (int i = 0; i < es.size(); i++) {
                 Tasks.Entry e = es.get(i);
-                String where = e.displayId == Display.DEFAULT_DISPLAY ? "Top screen" : e.displayId > 0 ? "Bottom screen" : "";
+                String where = where(e.displayId);
                 if (game != null && e.taskId == game.taskId) where = where.isEmpty() ? "Playing" : "Playing · " + where;
                 Row r = Row.action("task", e.label, where);
                 r.tag = e;
@@ -399,6 +397,15 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 if (view != null) { view.setModel(TABS, rows); if (view.tab() == TAB_TASK) view.setIcons(icons); }
             });
         });
+    }
+
+    /** which screen a task is on, for the switcher: by the panel's physical address, not its logical id */
+    private String where(int displayId) {
+        if (displayId < 0) return "";
+        Display t = controls.topDisplay(), b = controls.bottomDisplay();
+        if (t != null && t.getDisplayId() == displayId) return "Top screen";
+        if (b != null && b.getDisplayId() == displayId) return "Bottom screen";
+        return "External display";
     }
 
     private Drawable icon(String pkg) {

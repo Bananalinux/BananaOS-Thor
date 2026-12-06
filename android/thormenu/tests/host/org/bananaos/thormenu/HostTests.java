@@ -189,9 +189,35 @@ public final class HostTests {
         eq("Fan 3%", Menu.statsLine(Options.kv("mem_used_mb=lots power_mw=? fan_pct=3")), "garbage numbers left out");
     }
 
+    /** where the menu opens: never on a dark panel (top 0, bottom 2, external 5; dock state 3) */
+    static void displays() {
+        final int T = Options.SCREEN_TOP, B = Options.SCREEN_BOTTOM, E = Options.SCREEN_EXTERNAL;
+        int[] ids = { 0, 2 }, kinds = { T, B };
+        eq(2, Options.menuDisplay(Options.STATE_DUAL, -1, ids, kinds, new boolean[] { true, true }), "dual: the bottom (stock)");
+        eq(0, Options.menuDisplay(Options.STATE_TOP_ONLY, -1, ids, kinds, new boolean[] { true, false }), "top only: the top");
+        eq(0, Options.menuDisplay(Options.STATE_TOP_ONLY, -1, new int[] { 0 }, new int[] { T }, new boolean[] { true }), "top only, the bottom display gone from the list: the top");
+        eq(0, Options.menuDisplay(Options.STATE_TOP_ONLY, -1, ids, kinds, new boolean[] { true, true }), "top only while the bottom still powers down: the top");
+        eq(2, Options.menuDisplay(Options.STATE_BOTTOM_ONLY, -1, ids, kinds, new boolean[] { false, true }), "bottom only: the bottom");
+        eq(0, Options.menuDisplay(Options.STATE_DUAL, -1, ids, kinds, new boolean[] { true, false }), "dual, the bottom panel dark anyway: the top");
+        eq(2, Options.menuDisplay(Options.STATE_BOTTOM_ONLY, -1, ids, kinds, new boolean[] { false, true }), "bottom only, top dark: the bottom");
+        int[] ids3 = { 0, 2, 5 }, kinds3 = { T, B, E };
+        eq(5, Options.menuDisplay(3, 3, ids3, kinds3, new boolean[] { false, false, true }), "docked: the external display");
+        eq(5, Options.menuDisplay(3, 3, new int[] { 5 }, new int[] { E }, new boolean[] { true }), "docked, panels gone from the list: the external display");
+        eq(0, Options.menuDisplay(3, 3, ids3, kinds3, new boolean[] { true, false, false }), "docked but no external lit (unplugged): a lit panel");
+        eq(2, Options.menuDisplay(Options.STATE_DUAL, -1, ids3, kinds3, new boolean[] { true, true, true }), "not docked, a monitor attached: still the bottom");
+        eq(5, Options.menuDisplay(Options.STATE_DUAL, -1, ids3, kinds3, new boolean[] { false, false, true }), "both panels dark, a monitor lit: the monitor");
+        eq(0, Options.menuDisplay(Options.STATE_DUAL, -1, ids3, kinds3, new boolean[] { false, false, false }), "nothing lit: the default display");
+        eq(0, Options.menuDisplay(9, -1, ids, kinds, new boolean[] { true, false }), "unknown state, bottom dark: the top");
+        eq(T, Options.panelKind("local:4630946441858561667"), "the top panel by its physical address");
+        eq(B, Options.panelKind("local:4630946482288158084"), "the bottom panel by its physical address (display 0 in bottom-only)");
+        eq(-1, Options.panelKind("local:1234"), "another display");
+        eq(-1, Options.panelKind(null), "no unique id");
+    }
+
     public static void main(String[] args) {
         thorKey();
         options();
+        displays();
         rows();
         profiles();
         stats();

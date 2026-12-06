@@ -108,10 +108,11 @@ which screen, so they can be pulled up again with one move. That list is the **t
 
 | Part | Where | Why |
 |---|---|---|
-| Touch strips, recognition, feedback, the tray, the window moves | **the launcher** (`android/launcher`, `org.hypnos.launcher`): `Gestures.java`, `EdgeGesture.java`, `GestureView.java`, `Tray.java`, `Windows.java` | It is already platform-signed, privileged and persistent (always warm, no extra process), owns both screens' homes, already lists and resumes tasks (`Switcher`), and has the motion system (springs, shapes, tokens) the feedback is drawn with |
+| Touch strips, recognition, feedback, the tray, the window moves | **the launcher** (`android/launcher`, `org.hypnos.launcher`): `Gestures.java`, `EdgeGesture.java`, `GestureView.java`, `Tray.java`, `Moves.java` | It is already platform-signed, privileged and persistent (always warm, no extra process), owns both screens' homes, already lists and resumes tasks (`Switcher`), and has the motion system (springs, shapes, tokens) the feedback is drawn with |
 | Pad chords | **ThorMenu's key handler in system_server** (`android/thormenu`, `Chords.java` + a marked hook in `KeyHandler.java`) | It is the only place that sees every key before any window and can *consume* one (return null), so the D-pad of a chord never reaches the game. hypnos-hwd reads the Thor key too, but only beside the game (it never grabs the pad), so it could not keep the D-pad from the game: hwd is unchanged |
 | The chord's action | sent from the key handler to the launcher as a broadcast (`org.hypnos.launcher.action.WINDOW`, extra `do`), receivable only from a sender holding `INJECT_EVENTS` (system_server) | The launcher does all window work in one place, for touch and pad alike |
 | ThorMenu's tap/hold cancelled by a chord | `ThorKey.cancel()`, sent as the key `thor_cancel` | the press that made a chord must not also open the menu or turn a screen off |
+| The launcher's own Thor tap cancelled by a chord | the broadcast with `do=thor_chord`; `HomeButton.tap()` asks `Gestures.takeChordTap()` (a marked one-line hook) | the launcher also hears the Thor key through hypnos-hwd (a tap brings it forward over a game); a press that made a chord is not a tap |
 
 Nothing new runs at idle: the strips are windows that receive a touch only when a finger lands in them (no input
 monitor of the whole display), the feedback windows exist only during a gesture, the chord logic is a few fields in
@@ -142,7 +143,7 @@ All springs from `Tokens`; the drawing allocates nothing per frame (checked on t
   the focus style: 1.06x, secondaryContainer fill, a 3dp primary ring 3dp out.
 - Animator duration scale divides every spring's time; at 0 nothing moves (the moves happen at once).
 
-## The window moves (Windows.java)
+## The window moves (Moves.java)
 
 | Move | First choice | Fallback |
 |---|---|---|
@@ -180,6 +181,9 @@ frameworks/base `core/res/AndroidManifest.xml` at the pinned revision. No SELinu
 | Not seen working | If it fails | Fallback built in |
 |---|---|---|
 | Spy windows from an app process (`INPUT_FEATURE_SPY` + `MONITOR_INPUT`, set by reflection on the hidden field) | `addView` throws `SecurityException` or the field is missing | the strips are added as ordinary touchable windows: the gesture works, but the game loses touches in the 20dp/16dp strips |
+| That a spy window must also be a trusted overlay (from memory of the native input dispatcher, which rejects an untrusted spy window; not read at the pinned revision) | the spy strip is refused, or worse | `Gestures` sets the spy feature only when both `MONITOR_INPUT` and `INTERNAL_SYSTEM_WINDOW` are granted (`checkSelfPermission`), and always marks the strips trusted then; otherwise ordinary strips |
+| `getRunningTasks` lists each display's tasks front to back, so the first one on a display is the app in front there | the wrong app is picked up or minimized | none built in. If it is wrong on a device, `TaskInfo.isVisible` or `getFocusedRootTaskInfo` per display would be the next things to try |
+| `HomeActivity`/`BottomActivity` started with `REORDER_TO_FRONT` on a display come forward over the app there (minimize) | the app stays in front | none built in. The tray still lists it, and Home does the same thing |
 | `pilferPointers` by reflection | the game also receives the drag that became a gesture | logged; the gesture still works |
 | `setTrustedOverlay()` (hidden) | an untrusted overlay over the game: the game's touches under the feedback window would be blocked while it shows | the feedback window is `FLAG_NOT_TOUCHABLE` and up only during a gesture; still works |
 | `moveRootTaskToDisplay` on the Thor's displays (and that the game keeps its surface: emulators may restart on a display change unless they declare `configChanges` for it) | the task restarts or does not move | `startActivityFromRecents` with a launch display |

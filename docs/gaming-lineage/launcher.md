@@ -220,6 +220,10 @@ The manifest asks for `MANAGE_EXTERNAL_STORAGE` (the card's roms; asked for at t
 ones are allowed in `privapp-permissions-org.hypnos.launcher.xml`. `NETWORK_SETTINGS` and
 `CONTROL_DISPLAY_BRIGHTNESS` were removed, because the launcher changes neither.
 
+The window gestures add `SYSTEM_ALERT_WINDOW`, `INTERNAL_SYSTEM_WINDOW`, `MONITOR_INPUT` and `MANAGE_ACTIVITY_TASKS`.
+All four are signature-level, so they need no privapp entry. Why each one is needed, and its fallback, is in
+gestures.md, "APIs and permissions".
+
 ## Not done or not checked
 
 - Never built in a LineageOS 24 tree. The Soong module was checked by reading against Soong's sources (`assets` with

@@ -140,6 +140,10 @@ CASE=help
 RC=$?
 status 0
 has "--dry-run"
+# every option the script parses is in --help
+for opt in $(grep -oE '^ +--[a-z-]+\)' "$SCRIPT" | tr -d ' )'); do
+    has "$opt "
+done
 
 # --- stamps: a finished step is skipped on a re-run, and run again with --force -----------------------------------
 CASE=stamps

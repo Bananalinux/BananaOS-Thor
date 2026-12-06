@@ -18,6 +18,11 @@ for args in "--repo $e/missing" "--repo $e" "--jobs 0" "--jobs x" "--repo" "--bo
 done
 rm -rf "$e"
 echo "ok   bad run.sh options stop with status 2"
+help=$(bash "$v/run.sh" --help)
+for opt in $(grep -oE '^ +--[a-z-]+(\|--[a-z-]+)*\)' "$v/run.sh" | tr -d ' )' | tr '|' ' '); do
+    case "$help" in *"$opt"*) ;; *) echo "FAIL run.sh --help does not mention $opt"; exit 1 ;; esac
+done
+echo "ok   run.sh --help lists every option"
 
 if [ ! -d "$cache/src/system_sepolicy" ] || [ ! -x "$cache/bin/bpcheck" ]; then
     echo "SKIP validator self-test: no validator cache at $cache (run tools/gaming-lineage/validate/run.sh first)"

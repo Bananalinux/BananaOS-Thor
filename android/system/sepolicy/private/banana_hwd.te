@@ -7,9 +7,12 @@ type banana_hwd_data_file, file_type, data_file_type, core_data_file_type;
 
 init_daemon_domain(banana_hwd)
 
-# root with DAC_OVERRIDE only (banana-hwd.rc): the backlights are system's 0644 after init.qcom.rc's chown
-typeattribute banana_hwd dac_override_allowed;
-allow banana_hwd self:global_capability_class_set dac_override;
+# No dac_override: system/sepolicy private/domain.te has "neverallow ~dac_override_allowed self:... dac_override",
+# and dac_override_allowed is an m4 list of platform domains, not an attribute a device can join (the earlier
+# "typeattribute banana_hwd dac_override_allowed" did not even parse; found by tools/gaming-lineage/validate).
+# banana-hwd runs as root in group system without capabilities: the root-owned thermal trips are writable as their
+# owner. Anything system-owned it must write gets group write from an "on boot" chmod in banana-hwd.rc, as AOSP
+# recommends ("add the domain to a Unix group or change the permissions of a file").
 
 # its socket, created by init; the clients that may use it: the launcher (a privileged app, or platform-signed),
 # system apps, and adb shell (banana-hwc)
@@ -39,21 +42,24 @@ allow banana_hwd sysfs_thermal:lnk_file read;
 
 # the stick lights: LineageOS's hardware/ayn labels their nodes vendor_sysfs_ayn_leds and exports the attribute
 # vendor_sysfs_ayn_leds_type to system_ext policy for its own AynParts (hardware/ayn sepolicy/qti/public/attributes,
-# private/aynparts_app.te), the same two rules here. /sys/class/leds itself, and the backlights where the device's
-# policy labels them as AOSP does, are sysfs_leds
+# private/aynparts_app.te), the same rule here. /sys/class/leds itself is sysfs_leds: its directories and links may
+# be walked, its files not (system/sepolicy private/coredomain.te: neverallow coredomain sysfs_leds:file *, for every
+# core domain but init, ueventd, vold, apexd). So the panels' backlights, where the device labels them sysfs_leds,
+# stay the framework's (DisplayManager), not banana-hwd's.
 allow banana_hwd sysfs_leds:dir r_dir_perms;
-allow banana_hwd sysfs_leds:file rw_file_perms;
 allow banana_hwd sysfs_leds:lnk_file read;
 rw_dir_file(banana_hwd, vendor_sysfs_ayn_leds_type)
 
-# the battery (power_supply) where it is labelled as AOSP does; Qualcomm's policy labels it
-# vendor_sysfs_battery_supply, granted in ../vendor/banana_hwd.te
+# The battery: not read here. system/sepolicy private/domain.te forbids core domains sysfs_batteryinfo:file
+# { open read } ("Platform must not have access to sysfs_batteryinfo, but should do it via health HAL"); the
+# launcher and the menu read BatteryManager instead. (On kalama the node is vendor_sysfs_battery_supply, see
+# ../vendor/banana_hwd.te.)
 allow banana_hwd sysfs_batteryinfo:dir r_dir_perms;
-allow banana_hwd sysfs_batteryinfo:file r_file_perms;
 
-# unlabelled sysfs (hwmon's pwm1, class/ links), read only
+# Unlabelled sysfs: directories and links only. Files are neverallowed for core domains (coredomain.te,
+# "Core domains are not permitted to use kernel interfaces which are not explicitly labeled"), so hwmon's pwm1
+# needs a label from the device's vendor policy before banana-hwd can read it.
 allow banana_hwd sysfs:dir r_dir_perms;
-allow banana_hwd sysfs:file r_file_perms;
 allow banana_hwd sysfs:lnk_file read;
 
 # /proc/stat, /proc/meminfo, and the boot id (the trips' boot values are recorded once per boot)

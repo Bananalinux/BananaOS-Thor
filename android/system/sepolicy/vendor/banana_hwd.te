@@ -3,11 +3,15 @@
 #   vendor_sysfs_battery_supply   /sys/class/power_supply/battery (hardware/ayn's charger_rgb.te reads it)
 r_dir_file(banana_hwd, vendor_sysfs_battery_supply)
 
-# Not granted yet, because their vendor types' names were not read in the device's policy here: the GPU's kgsl
-# nodes (busy %, clock, governor), the panels' backlights if not sysfs_leds, and hwmon's pwm1. On the first boot:
+# The GPU: /sys/class/kgsl and /sys/devices/virtual/kgsl are vendor_sysfs_kgsl (device/qcom/sepolicy_vndr
+# lineage-24.0-caf-sm8550, generic/vendor/common/genfs_contexts:154-155): busy %, clock, governor, min/max clock.
+rw_dir_file(banana_hwd, vendor_sysfs_kgsl)
+
+# Not granted yet, because their vendor types' names were not read in the device's policy here: the panels'
+# backlights if not sysfs_leds, and hwmon's pwm1. On the first boot:
 #   adb shell dmesg | grep 'avc:.*banana_hwd'
 # names each denied node's type (tcontext=u:object_r:<type>); add a line here for each, e.g.
-#   rw_dir_file(banana_hwd, <kgsl type>)
-#   rw_dir_file(banana_hwd, <backlight type>)
-# Until then STATS has no gpu/gpu_mhz, and BACKLIGHT answers "ERR unsupported" (the framework still sets
-# brightness its own way).
+#   rw_dir_file(banana_hwd, <type>)
+# and run tools/gaming-lineage/validate/run.sh: the whole policy is compiled with every neverallow, and a core
+# domain may not touch some sysfs types at all (sysfs_leds and unlabelled sysfs files, sysfs_batteryinfo).
+# Until then BACKLIGHT answers "ERR unsupported" (the framework sets brightness its own way).

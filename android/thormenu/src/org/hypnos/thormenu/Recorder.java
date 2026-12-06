@@ -87,6 +87,14 @@ final class Recorder {
             rec.setVideoFrameRate(60);
             rec.setVideoEncodingBitRate(Options.recordBitrate(w, h));
             rec.setOutputFile(pfd.getFileDescriptor());
+            // the recorder giving up by itself (the encoder failing, the storage full): stopped and its file closed, as
+            // the Stop button would, so the menu and the notification don't go on saying "recording". (These come on
+            // the worker, whose looper made the recorder; the menu's row follows recording() at its next tick.)
+            rec.setOnErrorListener((r, what, extra) -> { Log.w(TAG, "record: error " + what + "/" + extra); later(); });
+            rec.setOnInfoListener((r, what, extra) -> {
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED
+                        || what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) { Log.i(TAG, "record: limit " + what); later(); }
+            });
             rec.prepare();
             VirtualDisplayConfig.Builder b = new VirtualDisplayConfig.Builder("ThorMenu recording", w, h,
                     c.getResources().getConfiguration().densityDpi)
@@ -109,6 +117,9 @@ final class Recorder {
             return false;
         }
     }
+
+    /** stop on the worker's next turn, outside the recorder's own callback */
+    private void later() { new android.os.Handler(android.os.Looper.myLooper()).post(this::stop); }
 
     /** (worker) stop and keep the file; false: nothing was recorded */
     boolean stop() {

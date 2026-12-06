@@ -291,7 +291,9 @@ frameworks/base lineage-24.0 `services/core/java/com/android/server/display/Disp
 is a `MediaRecorder`'s: H.264 in MP4, the screen's size with the long side at most 1920, 60 fps, about 15 Mbit/s at
 1080p, saved to `Movies/ThorMenu` through MediaStore. The game's screen is mirrored
 (`VirtualDisplayConfig.Builder.setDisplayIdToMirror`, hidden, by reflection; else the default display). The menu
-closes first. Recording stops when the screen goes off.
+closes first. Recording stops when the screen goes off, and when the recorder gives up by itself (an encoder error,
+the storage full: `MediaRecorder`'s error and info listeners), so the row and the notification never go on saying it
+records. Unverified on device.
 
 - **Video only.** Game audio needs `AudioPlaybackCaptureConfiguration`, which needs a MediaProjection, plus a
   MediaCodec/MediaMuxer pipeline. Not done. (`REMOTE_SUBMIX` with CAPTURE_AUDIO_OUTPUT was not used: it can divert

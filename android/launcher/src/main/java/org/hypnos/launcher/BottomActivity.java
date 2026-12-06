@@ -237,11 +237,11 @@ public class BottomActivity extends Activity {
         return Keys.key(e) || (tv == null && Keys.select(this, e)) || super.dispatchKeyEvent(e);
     }
 
-    // B: the search closes; with none open, back to the game behind Home, as on the top screen (Keys.back). Not on a
-    // TV: the game is resumed on the built-in display, which would take it off the TV
+    // B: the search closes; with none open, back to the game behind Home, as on the top screen (Keys.back), on the
+    // display the game is on (a TV's game stays on the TV)
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (search != null && search.getVisibility() == View.VISIBLE) closeSearch(true);
-        else if (tv == null && Games.running()) Games.backToGame(this);
+        else if (Games.running()) Games.backToGame(this);
     }
 }

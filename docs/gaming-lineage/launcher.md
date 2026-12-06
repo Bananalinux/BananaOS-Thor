@@ -225,11 +225,11 @@ a crash) is reported as closed as it started, since the emulator may have said n
   ThorMenu's, since the launcher never changes brightness.
 - The buttons: the pad's Home key is Android's HOME (the launcher comes forward; pressed again at Home, back to the
   game). B at Home's root goes back to the running game too, and does nothing without one (`Keys.back`; on the bottom
-  screen once its search is closed, not on a TV). The Thor button (the AYN key, `KEY_F24`; hwd's `EVENT home`) is
-  ThorMenu's: with ThorMenu installed the launcher neither takes the key nor subscribes to hwd, so one tap never both
-  opens the menu and brings the launcher over the game. Only without ThorMenu does `ThorButton` act on it (a tap: the
-  launcher, or back to the game); the pad's mode button does the same while the launcher has the focus. A hold and
-  APP_SWITCH are ThorMenu's. Unverified on device.
+  screen once its search is closed; the game comes back on the display it is on, so a TV's game stays on the TV). The
+  Thor button (the AYN key, `KEY_F24`; hwd's `EVENT home`) is ThorMenu's: with ThorMenu installed the launcher neither
+  takes the key nor subscribes to hwd, so one tap never both opens the menu and brings the launcher over the game.
+  Only without ThorMenu does `ThorButton` act on it (a tap: the launcher, or back to the game); the pad's mode button
+  does the same while the launcher has the focus. A hold and APP_SWITCH are ThorMenu's. Unverified on device.
 - `SUSPEND`/`RESUME` for the lights: **not done**. They are not sent by the launcher.
 
 No SELinux change is needed: it runs as `platform_app` and talks to hypnos-hwd through the socket that

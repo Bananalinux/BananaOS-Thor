@@ -145,9 +145,10 @@ final class Games {
         return false;
     }
 
-    /** the running game's task to the front again (the Home button's tap in the launcher) */
+    /** the running game's task to the front again (Home pressed again at Home, B at Home's root) */
     static void backToGame(Context c) {
-        if (pkg != null && !resumePackage(c, pkg, Display.DEFAULT_DISPLAY)) pkg = null;
+        // (-1: on the display it is on: the top screen, or the TV it was started on when docked; never moved)
+        if (pkg != null && !resumePackage(c, pkg, -1)) pkg = null;
     }
 
     /** the launcher over whatever is in front (the Home button's tap over a game) */

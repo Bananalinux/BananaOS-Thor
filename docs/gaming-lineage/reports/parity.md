@@ -105,3 +105,30 @@ fails on two things that are not mine:
 ## Memory
 
 No memory facts were used.
+
+## Follow-up (after the first merge)
+
+1. **AynParts and one writer** (commit 4936e8e). AynParts, at hardware/ayn lineage-24.0 `3f7b4c7`, keeps its values in
+   device-protected preferences:
+   `/data/user_de/0/org.lineageos.settings.ayn/shared_prefs/org.lineageos.settings.ayn_preferences.xml`. It holds
+   `<key>` plus `<key>:node` for each pad page, `joystick_calibration`, and the RGB settings. Its
+   `LOCKED_BOOT_COMPLETED` receiver writes them back at boot, which races banana-hwd's start. What banana-hwd does now:
+   - It watches the pad nodes with inotify and writes back at once any setting it keeps that another writer changed.
+   - A new valid calibration from AynParts' wizard is taken in and kept instead.
+   - At `reassert_ms` after start (10, 30, 60 and 120 s) it re-checks the pad and re-applies the lights. This covers
+     the restore race and the case where sysfs inotify does not fire on a Thor (unverified).
+   - Host tests cover it: another writer's layout and threshold put back, a calibration kept, a malformed one
+     ignored, and the lights restored.
+2. **Force feedback through the remap layer** (commit aeb1ddd). `padff.c` maps the virtual pad's effect ids to the real
+   pad's. `pad.c` copies the real pad's EV_FF bits and effect count onto the uinput pad. It answers
+   `UI_FF_UPLOAD`/`UI_FF_ERASE` with uinput's begin/end handshake and forwards EV_FF plays, gain and autocentre.
+   `tests/padff-test.c` covers it on a PC; this machine has no `/dev/uinput`, so the uinput glue itself is untested.
+   - **Finding:** AYN's built-in pad has no force feedback. `moorechip-joystick.c` at common-modules lineage-24.0
+     `1a6f0aa` registers no EV_FF, so the Thor's rumble is the system vibrator, and the remap layer never affected it.
+     The earlier "rumble is lost" note was wrong and has been corrected.
+   - For a pad that does have force feedback, the real pad is opened read-write. That needs `input_device` write
+     access from agent 10's policy.
+3. **gameprof `_GNU_SOURCE`.** Already fixed on the lead branch: agent 9 guards each `#define _GNU_SOURCE` with
+   `#ifndef`. All three files build with gcc and clang, `-Werror`, with and without `-D_GNU_SOURCE`. No change needed.
+
+Host suite: 207 checks plus padmap-test and padff-test, with gcc, clang, and gcc under ASan/UBSan (no reports).

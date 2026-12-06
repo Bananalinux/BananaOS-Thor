@@ -204,7 +204,10 @@ the system's entry (with a variant, if `settings.conf` sets one) and expands `%R
 `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed
 instead. It then sends `GAME START <system> <perf>` (the system's `perf` from systems.conf, else `balanced`) to
 hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the monotonic clock, is added when
-the launcher comes back). The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if
+the launcher comes back, and again for each stretch after the game is brought back with B, Home or its card). When
+the launcher comes back and the game's task is gone (closed from the Thor menu, quit from the emulator, killed),
+`Games.endCheck` sends `GAME END`, so the clock profile returns to the menu's instead of staying at the game's
+(hwd keeps it across reboots). Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if
 present, then `banana/launch.conf` on the card, with later entries winning.
 
 A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is

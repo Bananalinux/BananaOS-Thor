@@ -333,6 +333,7 @@ public class HomeActivity extends Activity {
         view.setOther(Core.bottomDisplay(getSystemService(DisplayManager.class)) != null);
         Games.earlyExitCheck(this);
         Games.launcherBack();
+        Games.endCheck();
         Core.rescan();
         emptyCheck();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();

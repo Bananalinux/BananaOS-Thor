@@ -24,7 +24,10 @@ import java.lang.reflect.Field;
 final class Games {
     private static String pkg, rom, statKey, title;
     private static long started;
-    private static boolean told;
+    /** told: this stretch of play is recorded; fresh: the game was started (not brought back), for earlyExitCheck */
+    private static boolean told, fresh;
+    /** counts the starts (main thread): a check made for one start never ends the next */
+    private static int starts;
     /** the launcher back this soon after a start, with the game's task gone: the game closed as it started */
     static final long EARLY_EXIT_MS = 5000;
 
@@ -44,7 +47,7 @@ final class Games {
             return fail(c, g.title + ": the game's file isn't there any more (" + romPath + ")");
         }
         // the same game, still running: back into it
-        if (e.pkg.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) return null;
+        if (e.pkg.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) { playing(); return null; }
         if (e.page().equals("browser")) {
             try {
                 c.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
@@ -99,6 +102,8 @@ final class Games {
         statKey = sys.id + "/" + g.rel;
         started = SystemClock.elapsedRealtime();	// (a duration: not the wall clock, which a network time sync moves)
         told = false;
+        fresh = true;
+        starts++;
         Log.i(Core.TAG, "game on display " + displayId + ": " + i);
         // the play recorded on the card (the Linux image's menu reads the same file), the clock profile and lights
         final String key = statKey;
@@ -120,11 +125,39 @@ final class Games {
      * would, so the launcher says so. Only in that short window, so the task list is read once per start at most.
      */
     static void earlyExitCheck(Context c) {
-        if (pkg == null || told || SystemClock.elapsedRealtime() - started > EARLY_EXIT_MS) return;
+        if (pkg == null || told || !fresh || SystemClock.elapsedRealtime() - started > EARLY_EXIT_MS) return;
         for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(pkg) && t.running) return;
         fail(c, title + " closed as it started: the emulator (" + pkg + ") may need its BIOS or another core");
         pkg = null;
         told = true;	// (no play time to record)
+        ended();
+    }
+
+    /**
+     * the launcher is back (onResume, after launcherBack): if the game's task is gone (closed from the Thor menu, quit
+     * from the emulator's own menu, killed), the game is over: hypnos-hwd is told (GAME END: the menu's clock profile
+     * again; GAME START's profile was kept across reboots otherwise) and B or Home no longer look for it. The task list
+     * is read on a thread of its own.
+     */
+    static void endCheck() {
+        final String p = pkg;
+        final int n = starts;
+        if (p == null) return;
+        new Thread(() -> {
+            for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(p) && t.running) return;
+            Core.ui.post(() -> { if (n == starts && p.equals(pkg)) { pkg = null; ended(); } });
+        }, "hypnos-end").start();
+    }
+
+    private static void ended() {
+        new Thread(() -> Hwd.request("GAME END"), "hypnos-play").start();
+    }
+
+    /** the game brought back (not started): a new stretch of play, recorded when the launcher is back again */
+    private static void playing() {
+        started = SystemClock.elapsedRealtime();
+        told = false;
+        fresh = false;
     }
 
     /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */
@@ -148,7 +181,9 @@ final class Games {
     /** the running game's task to the front again (Home pressed again at Home, B at Home's root) */
     static void backToGame(Context c) {
         // (-1: on the display it is on: the top screen, or the TV it was started on when docked; never moved)
-        if (pkg != null && !resumePackage(c, pkg, -1)) pkg = null;
+        if (pkg == null) return;
+        if (resumePackage(c, pkg, -1)) playing();
+        else { pkg = null; ended(); }
     }
 
     /** the launcher over whatever is in front (the Home button's tap over a game) */

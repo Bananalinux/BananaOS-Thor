@@ -25,6 +25,21 @@ echo "== host tests"
 javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$here/tests/host/org/bananaos/thormenu/HostTests.java"
 java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.bananaos.thormenu.HostTests
 
+echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android classes it draws with)"
+# onDraw must allocate nothing while its springs move: counted per frame with -Xint (no JIT escape analysis), and a
+# control run with an allocating text measure proves the count isn't blind. With PREVIEW_OUT (and FONT_REGULAR,
+# FONT_MEDIUM: Roboto files) it also renders the preview PNGs there.
+mkdir -p "$OUT/preview"
+javac -nowarn --release 17 -d "$OUT/preview" $(find "$here/tests/preview" -name '*.java') \
+    "$here/src/org/bananaos/thormenu/MenuView.java" "$here/src/org/bananaos/thormenu/Row.java" \
+    "$here/src/org/bananaos/thormenu/Options.java" "$here/src/org/bananaos/thormenu/Theme17.java" 2>&1 | grep -v '^Note:' || true
+java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.bananaos.thormenu.Preview alloc
+java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.bananaos.thormenu.Preview control
+if [ -n "${PREVIEW_OUT:-}" ]; then
+    java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
+        -cp "$OUT/preview" org.bananaos.thormenu.Preview render "$PREVIEW_OUT"
+fi
+
 [ -n "${BUILD_TOOLS:-}" ] || { echo "(no BUILD_TOOLS: not packaged)"; exit 0; }
 
 echo "== aapt2 + d8 + zipalign + apksigner"

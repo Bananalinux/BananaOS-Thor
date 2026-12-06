@@ -20,7 +20,7 @@ public final class MenuActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         Menu m = App.menu();
-        view = new MenuView(this, m);
+        view = new MenuView(this, m, Palette.read(this));
         setContentView(view);
         view.requestFocus();
         m.attached(this, view);

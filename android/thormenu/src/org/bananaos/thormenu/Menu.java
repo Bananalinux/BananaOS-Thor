@@ -72,6 +72,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     private long closeArmedAt;
     private int firstTab;
     private final Runnable tick = this::tick;
+    private Runnable closing;        // the last menu's window, still springing out
 
     Menu(Context app) {
         this.app = app;
@@ -118,6 +119,13 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             @Override public void onReceive(Context c, Intent i) { if (shown) dismiss(false); }
         }, new IntentFilter(Intent.ACTION_SCREEN_OFF), null, ui, Context.RECEIVER_NOT_EXPORTED);
         foreground.start();
+        // a theme or wallpaper color change arrives as a configuration change: the open menu takes the new colors
+        app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
+            @Override public void onConfigurationChanged(android.content.res.Configuration cfg) {
+                if (view != null) view.setTheme(Palette.read(app));
+            }
+            @Override public void onLowMemory() { }
+        });
         worker.post(() -> {
             controls.applyAutoLock();
             if (controls.load().landscape == Boolean.TRUE) controls.applyLandscape();
@@ -145,6 +153,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     /** open on a tab (the Task tab for the pad's APP_SWITCH) */
     void open(int firstTab) {
         if (shown) return;
+        if (closing != null) closing.run(); // (still springing out: gone now)
         shown = true;
         game = tasks.game();
         Display target = controls.menuDisplay();
@@ -160,7 +169,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     private void showOverlay(Display d) {
         Context c = app.createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
         overlayWm = c.getSystemService(WindowManager.class);
-        MenuView v = new MenuView(c, this);
+        MenuView v = new MenuView(c, this, Palette.read(app));
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -170,6 +179,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         lp.setTitle("ThorMenu");
         lp.setFitInsetsTypes(0);
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        // nothing about this window may move the game's: it provides no insets, never touches the input method (no
+        // resize, no keyboard), and is drawn into its own hardware-accelerated surface over the game's
+        lp.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
         try {
             overlayWm.addView(v, lp);
         } catch (RuntimeException e) {
@@ -218,29 +231,50 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (firstTab == TAB_TASK) loadTasks();
         v.setTitle(game == null ? "" : game.label);
         v.setStats("");
-        v.setAlpha(0f);
-        v.setTranslationY(24 * app.getResources().getDisplayMetrics().density);
-        // (the slide-in on a hardware layer: the view is drawn once into it, then only the layer moves)
-        v.animate().alpha(1f).translationY(0).setDuration(120).withLayer().start();
+        // (the view springs itself in; it takes keys from its first frame)
     }
 
-    /** close the menu; toGame: and give the key focus back to the game (its task to the front where it is) */
+    /**
+     * Close the menu; toGame: and give the key focus back to the game (its task to the front where it is). The
+     * focus goes back first, at once: the overlay stops taking keys and touches (FLAG_NOT_FOCUSABLE |
+     * FLAG_NOT_TOUCHABLE) and the game's task comes to the front; only then does the menu spring out, and its
+     * window goes when the spring settles. Input never waits on the animation.
+     */
     void dismiss(boolean toGame) {
         if (!shown) return;
         shown = false;
         ui.removeCallbacks(tick);
         closeArmedAt = 0;
-        if (view != null && overlayWm != null) {
-            try { overlayWm.removeView(view); } catch (RuntimeException e) { Log.w(TAG, "overlay", e); }
-        }
+        final MenuView v = view;
+        final WindowManager wm = overlayWm;
+        final MenuActivity a = activity;
         overlayWm = null;
         view = null;
-        boolean wasActivity = activity != null;
-        if (activity != null) { activity.finishQuietly(); activity = null; }
-        if (toGame && wasActivity && game != null) {
+        activity = null;
+        if (v != null && wm != null) {
+            try {
+                WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
+                lp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                wm.updateViewLayout(v, lp);
+            } catch (RuntimeException e) { Log.w(TAG, "overlay", e); }
+        }
+        if (toGame && a != null && game != null) {
             final int id = game.taskId;
             try { app.getSystemService(ActivityManager.class).moveTaskToFront(id, 0); } catch (RuntimeException e) { Log.w(TAG, "back to game", e); }
         }
+        closing = new Runnable() {
+            private boolean done;
+            @Override public void run() {
+                if (done) return;
+                done = true;
+                if (v != null && wm != null) {
+                    try { wm.removeView(v); } catch (RuntimeException e) { Log.w(TAG, "overlay", e); }
+                }
+                if (a != null) a.finishQuietly();
+                if (closing == this) closing = null;
+            }
+        };
+        if (v != null) v.animateOut(closing); else closing.run();
     }
 
     boolean shown() { return shown; }

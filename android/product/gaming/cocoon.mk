@@ -1,7 +1,7 @@
 #
 # Cocoon as the ROM's launcher: an OWNER-SUPPLIED OPTION (android/cocoon, docs/gaming-lineage/cocoon.md).
-# Included by the product (wired by the integration lead). Does anything only with BANANA_LAUNCHER=cocoon, a plain
-# make variable (or environment variable) set in lineage_banana_thor.mk before its inherits, or on the command line.
+# Included by android/product/banana.mk (after launcher.mk). Does anything only with BANANA_LAUNCHER=cocoon
+# (lineage_banana_thor.mk: BANANA_LAUNCHER ?= banana; set it in the environment or on the command line).
 # The default (BANANA_LAUNCHER unset or "banana") is BananaOS's own launcher: then this file adds nothing, and a
 # missing Cocoon APK is not an error. It reads no variable set by another fragment except that switch.
 #
@@ -23,7 +23,7 @@ ifneq ($(wildcard $(BANANA_COCOON_DIR)/prebuilt/Cocoon.apk),)
 # Enables the Cocoon module (android/cocoon/Android.bp: enabled only with this, so the tree parses without the APK).
 $(call soong_config_set_bool,banana_cocoon,have_apk,true)
 
-# Cocoon overrides Launcher3, Launcher3QuickStep (and Go variants), their overlays and BananaLauncher. Its permission
+# The other launchers are removed by BananaStrip (strip.mk) and launcher.mk is off in this mode. Cocoon's permission
 # xmls and CocoonSetup come in through its "required"; listed here too so the package list says what ships.
 #   CocoonFrameworksOverlay   Cocoon is the HOME of the bottom screen as well (config_secondaryHomePackage; priority
 #                             950 wins over BananaFrameworksOverlay's org.bananaos.launcher)

@@ -68,11 +68,12 @@ permission only to an app that asks for it, so the ROM cannot give Cocoon more t
   uncompressing it would change the signed file. Cost: the dex is extracted at preopt time instead of mapped from
   the APK. If the product ever sets `DONT_UNCOMPRESS_PRIV_APPS_DEXS=true`, remove this property: the script then
   finds no issue and refuses a pointless skip.
-- `overrides`: Launcher3, Launcher3QuickStep, Launcher3Go, Launcher3QuickStepGo (the only launcher modules in
-  packages/apps/Launcher3's Android.bp on lineage-24.0; there is **no Trebuchet module** on this branch, and
-  vendor/lineage `config/common_mobile.mk` adds `Launcher3QuickStep`), the launcher-only overlays Launcher3Overlay
-  (vendor/lineage), Launcher3ResCommon and DualScreenLauncher3ResCommon (hardware/ayn), and BananaLauncher (this
-  repository's earlier launcher).
+- No `overrides`. BananaStrip (android/product/strip/Android.mk) removes the stock launchers in both launcher
+  modes: Launcher3, Launcher3QuickStep, Launcher3Go and Launcher3QuickStepGo, which are the only launcher modules
+  in packages/apps/Launcher3's Android.bp on lineage-24.0. There is **no Trebuchet module** on this branch, and
+  vendor/lineage `config/common_mobile.mk` adds `Launcher3QuickStep`. BananaStrip also removes the launcher-only
+  overlays Launcher3Overlay, Launcher3ResCommon and DualScreenLauncher3ResCommon. BananaLauncher is installed only
+  in the default mode (gaming/launcher.mk).
 - `enabled` only when the soong config variable `banana_cocoon.have_apk` is true, which
   `android/product/gaming/cocoon.mk` sets only when `prebuilt/Cocoon.apk` exists. A missing prebuilt source is an
   error for an *enabled* module only (build/soong `android/prebuilt.go` `SingleSourcePathFromSupplier`, reached from
@@ -88,7 +89,7 @@ Android 17 picks the HOME through the HOME role. The role has no `defaultHolders
 `res/xml/roles.xml:455-475`). When it has no holder, `RoleControllerServiceImpl.grantDefaultRoles` (lines 149-200)
 asks `HomeRoleBehavior.getFallbackHolderAsUser` (HomeRoleBehavior.java:82-116). That method takes the single
 highest-priority MAIN/HOME activity that is not Settings' FallbackHome, and none if two tie. So the rule is
-simply **one HOME app in the image**. Cocoon's `overrides` remove all the others. A holder that stops qualifying
+simply **one HOME app in the image**: in Cocoon mode BananaStrip and the launcher switch leave only Cocoon (agent 1's product checker fails the build if two HOME apps are installed). A holder that stops qualifying
 is removed and the fallback chosen again (lines 149-170). So AOSP's Provision, whose HOME has a higher priority,
 can hold the role during setup, and Cocoon takes over once Provision disables itself. Agent 8 owns provisioning.
 
@@ -104,9 +105,8 @@ looks for a SECONDARY_HOME activity **in the primary HOME's package first**. Tha
 singleTask and singleInstance). `ActivityTaskManagerService.getSecondaryHomeIntent` (lines 6263-6280) uses
 `config_secondaryHomePackage` instead whenever `config_useSystemProvidedLauncherForSecondary` is true. The Cocoon
 overlay sets both: `rip.moth.cocoonshell` and true. The bottom screen is then Cocoon's even if a user picks another
-primary HOME, and never Launcher3's (the framework default is `com.android.launcher3`, config.xml:5722). BananaFrameworksOverlay
-(priority 900) sets the same two values to BananaLauncher's package for the default mode; the Cocoon overlay has
-priority 950, and static overlays on one target apply in priority order, so Cocoon's values win in Cocoon mode.
+primary HOME, and never Launcher3's (the framework default is `com.android.launcher3`, config.xml:5722). The shared
+BananaFrameworksOverlay no longer sets them: each launcher's own overlay does, installed only in its mode.
 
 hardware/ayn's dual-screen overlay (`overlay/dualscreen`, inherited by the device) sets per-display focus, no
 mirroring of the default display, and presentations allowed on internal displays. This is what Cocoon's
@@ -257,12 +257,11 @@ Notification access, the microphone and accessibility are never granted.
 - `fetch.sh --apk` with the real APK accepted it and installed it; a non-APK was refused; the "already here" path ran.
 - CocoonSetup compiled with javac against the API 37 android.jar, with stubs for the two @SystemApi methods and
   SystemProperties. The manifest was linked with aapt2.
-- The three overlays and BananaFrameworks compiled and linked with tools/gaming-lineage/overlay-compile.sh. The
+- The three overlays and BananaFrameworks were compiled and linked with tools/gaming-lineage/overlay-compile.sh. The
   framework names were checked against android.jar. The SystemUI and lineage-sdk names were checked by reading
   their `res/values/config.xml`.
 
 **Not verified (needs the owner's PC with a lineage-24.0 tree, and a Thor):** that Soong accepts the module as
-written (`select` on `enabled`, `skip_preprocessed_apk_checks`, `optional_uses_libs`, overrides of
-modules from another soong namespace); boot into Cocoon on both screens; the HOME role at first boot; CocoonSetup's
+written (`select` on `enabled`, `skip_preprocessed_apk_checks`, `optional_uses_libs`); boot into Cocoon on both screens; the HOME role at first boot; CocoonSetup's
 grants landing before Cocoon's first-run screen asks for them; the app-switch key; the dock display; RAM and
 launch-time measurements.

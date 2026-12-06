@@ -1,5 +1,5 @@
 //
-// Cocoon (rip.moth.cocoonshell), the ROM's only launcher, and what it needs around it. README.md explains the
+// Cocoon (rip.moth.cocoonshell), the owner-supplied launcher option (BANANA_LAUNCHER=cocoon), and what it needs. README.md explains the
 // design; android/product/gaming/cocoon.mk adds these modules to the product.
 //
 // The APK is not in git (it is not redistributable): fetch.sh puts it at prebuilt/Cocoon.apk. cocoon.mk sets the
@@ -16,12 +16,10 @@
 //  - skip_preprocessed_apk_checks: a privileged prebuilt must normally carry uncompressed dex
 //    (--uncompress-priv-app-dex in that script); Cocoon's classes*.dex are deflated, and uncompressing them would
 //    change the signed APK. Its native libraries are stored and page-aligned (16 KiB) as required (checked).
-//  - overrides: removes every stock launcher, and the overlays that only style one, so Cocoon is the only HOME
-//    (two would leave HomeRoleBehavior.getFallbackHolderAsUser with no single highest-priority HOME, i.e. a chooser).
-//    Names checked at lineage-24.0: packages/apps/Launcher3 Android.bp (Launcher3, Launcher3QuickStep, Launcher3Go,
-//    Launcher3QuickStepGo; there is no Trebuchet module on this branch), vendor/lineage overlay/rro_packages
-//    (Launcher3Overlay), hardware/ayn overlay/lineage and overlay/dualscreen (Launcher3ResCommon,
-//    DualScreenLauncher3ResCommon), and this repository's earlier launcher (BananaLauncher).
+//  - no overrides: the stock launchers and their overlays are removed in both launcher modes by BananaStrip
+//    (android/product/strip/Android.mk), and BananaLauncher is installed only with BANANA_LAUNCHER=banana
+//    (android/product/gaming/launcher.mk), so Cocoon is the only HOME in Cocoon mode. Two HOMEs would leave
+//    HomeRoleBehavior.getFallbackHolderAsUser with no single highest-priority HOME, i.e. a chooser.
 android_app_import {
     name: "Cocoon",
     apk: "prebuilt/Cocoon.apk",
@@ -34,16 +32,6 @@ android_app_import {
     skip_preprocessed_apk_checks: true,
     privileged: true,
     product_specific: true,
-    overrides: [
-        "Launcher3",
-        "Launcher3QuickStep",
-        "Launcher3Go",
-        "Launcher3QuickStepGo",
-        "Launcher3Overlay",
-        "Launcher3ResCommon",
-        "DualScreenLauncher3ResCommon",
-        "BananaLauncher",
-    ],
     // Cocoon's manifest names these two as optional (android:required="false"); listing them keeps the build's
     // uses-library check (enforce_uses_libs) and dexpreopt's class loader context in step with the manifest.
     optional_uses_libs: [

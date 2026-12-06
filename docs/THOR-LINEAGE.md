@@ -9,6 +9,12 @@ ROCKNIX with Banana's menu ([`THOR-ROCKNIX.md`](THOR-ROCKNIX.md)).
 either: a LineageOS tree needs about 300 GB and a strong PC. What *was* checked is listed under
 [What was checked](#what-was-checked). Everything else is marked as unproven.
 
+**The gaming build.** The current design (Cocoon as the only launcher, the Thor quick menu, the lite/full editions,
+the stripped base, performance profiles) is documented under [`gaming-lineage/`](gaming-lineage/). What is removed
+from the image, and why, is [`gaming-lineage/strip.md`](gaming-lineage/strip.md). Idle vendor daemons are covered in
+[`gaming-lineage/vendor-services.md`](gaming-lineage/vendor-services.md). Where this page still says
+BananaLauncher, the gaming build uses Cocoon instead.
+
 ## Contents
 
 - [What exists already](#what-exists-already)
@@ -83,7 +89,10 @@ LineageOS 24.0 tree (repo)
 | `android/product/AndroidProducts.mk` | declares `lineage_banana_thor` (`breakfast banana_thor`) |
 | `android/product/lineage_banana_thor.mk` | LineageOS's own Thor product, but on LineageOS's *mini* wifi-only tablet config, plus `banana.mk` |
 | `android/product/banana.mk` | adds BananaLauncher, banana-hwd, banana_emulators, the overlays, the strip modules; properties |
-| `android/product/strip/Android.mk` | `BananaStrip` and `BananaStripAggressive`: modules that install nothing and *override* what is removed, each removal with its reason |
+| `android/product/gaming/strip.mk` | the edition switch (`BANANA_EDITION=lite\|full`) and which strip modules are installed; see [`gaming-lineage/strip.md`](gaming-lineage/strip.md) |
+| `android/product/strip/Android.mk` | `BananaStrip`, `BananaStripUpdater`, `BananaStripExtras`, `BananaStripAggressive`, `BananaStripAggressiveLite`, `BananaStripGapps`: modules that install nothing and *override* what is removed, each removal with its reason |
+| `android/product/strip/provision/` | `BananaProvisionOverlay`: the device starts already set up, because the setup wizard and AOSP's Provision are both gone |
+| `android/product/strip/vendor/` | opt-in (`BANANA_STRIP_VENDOR=true`) init script that stops idle QTI vendor daemons after boot |
 | `android/product/overlay/` | resource overlays: the bottom panel's HOME, no screensavers, no lock screen, half-length animations, short quick settings |
 | `android/product/BoardConfigBanana.mk` | board-level: picks up `android/system/sepolicy` in whichever layout it has. Reached through LineageOS's `vendor/extra/BoardConfigExtra.mk` hook (a linkfile in the manifest) |
 
@@ -172,7 +181,13 @@ own:
 source build/envsetup.sh
 breakfast banana_thor             # lunch lineage_banana_thor-<release>-userdebug; <release> is LineageOS's
                                   # (vendor/lineage/vars/aosp_target_release, cp2a on 2026-11-14)
-#   optional, lighter and riskier:  export BANANA_STRIP_AGGRESSIVE=true   (before breakfast)
+#   switches, all optional, exported before breakfast (gaming-lineage/strip.md):
+#     BANANA_EDITION=lite|full        lite (default) has no Google; full adds Google Play (MindTheGapps at
+#                                     vendor/gapps), and then also export WITH_GMS=true
+#     BANANA_STRIP_AGGRESSIVE=true    lighter, riskier: telephony stack, print spooler, cameraserver, ...
+#     BANANA_STRIP_EXTRAS=true        also calculator, clock, gallery, image editor (storage only)
+#     BANANA_STRIP_VENDOR=true        stop idle QTI vendor daemons after boot (gaming-lineage/vendor-services.md)
+#     BANANA_OTA_URI=https://...      keep LineageOS's Updater, pointed at BananaOS's own OTA feed
 m bacon -j$(nproc)                # or: mka bacon
 ```
 
@@ -219,11 +234,12 @@ fastboot getvar unlocked          # expect "yes"; if "no": fastboot flashing unl
    adb sideload lineage-24.0-<date>-UNOFFICIAL-banana_thor.zip
    ```
    The zip also writes the firmware partitions on both slots: abl, xbl, tz, modem, dsp and the rest.
-7. **Reboot.** The first boot takes a few minutes. Provision completes setup silently, and BananaLauncher comes up as
-   HOME.
+7. **Reboot.** The first boot takes a few minutes. There is no setup wizard: `BananaProvisionOverlay` marks the
+   device set up, and the launcher comes up as HOME.
 
-**Updates** are the same zip, sideloaded from the recovery (step 6, no format). LineageOS's Updater app is removed:
-it would offer LineageOS's own odin2thor builds.
+**Updates** are the same zip, sideloaded from the recovery (step 6, no format). LineageOS's Updater app is removed
+unless the build sets `BANANA_OTA_URI`: by default it would offer LineageOS's own odin2thor builds. With the switch
+set, it reads BananaOS's feed instead.
 
 **Going back to stock** is outside this page. It needs AYN's stock image, which wasn't found (above).
 
@@ -236,14 +252,25 @@ footprint: the framework is the price of running Android's emulator APKs and the
 Thor. Measure with `adb shell cat /proc/meminfo` and `adb shell dumpsys meminfo` at idle on the launcher, after 5
 minutes.
 
-| | Buildroot image | LineageOS, stock config | LineageOS, `BananaStrip` | with `BananaStripAggressive` |
+| | Buildroot image | LineageOS, stock config | BananaOS lite (`BananaStrip`) | lite + `BANANA_STRIP_AGGRESSIVE` |
 |---|---|---|---|---|
 | Userspace at idle on the menu | ~150 MB (estimated, `THOR-OS.md`) | ~2.0-2.5 GB used | ~1.4-1.9 GB used | ~1.3-1.7 GB used |
-| Biggest pieces | banana-ui, PipeWire | system_server, SystemUI, surfaceflinger (two displays), zygote64, the HALs, the launcher, Trebuchet, cached apps | the same minus Trebuchet, the removed apps' cached processes, dreams | minus the phone process and the wallpaper |
+| Biggest pieces | banana-ui, PipeWire | system_server, SystemUI, surfaceflinger (two displays), zygote64, the HALs, Trebuchet, cached apps | the same with Cocoon instead of Trebuchet, minus SecureElement (persistent), the removed apps' cached processes, dreams | also minus the phone process, cameraserver, the print spooler and the wallpaper |
+
+The full edition adds the Google stack (Play Services, Play Store, Services Framework), estimated at several
+hundred MB more at idle. Measure on the lite edition. The per-process table is in
+[`gaming-lineage/strip.md`](gaming-lineage/strip.md#ram-which-resident-processes-go-away).
 
 What the Android route does for memory:
 
-- **Fewer packages.** Every removed app is one fewer process Android may start or keep cached (`strip/Android.mk`).
+- **Fewer packages.** Every removed app is one fewer process Android may start or keep cached (`strip/Android.mk`,
+  [`gaming-lineage/strip.md`](gaming-lineage/strip.md)). Only a few were resident at idle: the launcher and
+  SecureElement always, plus TeleService with the aggressive switch.
+- **zram swap.** The Thor *does* have zram. The fstab has no zram line, but the vendor script
+  `init.kernel.post_boot.sh` (TheMuppets' qcs8550-common blobs, started by `init.qti.kernel.rc` on
+  `sys.boot_completed=1`) sizes `/dev/block/zram0` at half the RAM, capped at 4 GB, runs `mkswap`/`swapon`, and
+  sets `vm.swappiness` to 100. So the 8 GB Base gets 4 GB of compressed swap, and the 12/16 GB models get 4 GB
+  too.
 - **One zygote.** The device is already `core_64_bit_only`, so no 32-bit zygote runs.
 - **No screensavers.** With no dreams, nothing runs in a lit idle.
 - **No lock screen.** Keyguard still exists, it just doesn't show.
@@ -260,10 +287,12 @@ What was **not** done, and why:
   declared in the vendor's VINTF manifest, and removing one breaks the build's compatibility check or leaves init
   waiting for it. Measure first (`dumpsys meminfo` by process), then drop them in a device-tree fork if one is worth
   it.
-- **Swap.** The Thor's LineageOS fstab (`qcs8550-common/init/fstab.default`) has **no zram line**, so there is no swap
-  at all. The Buildroot image used zram at half the RAM. Adding it means one line in the device tree's fstab, for
-  example `/dev/block/zram0 none swap defaults zramsize=50%,max_comp_streams=8`, which is a fork of qcs8550-common.
-  It is left out until measurements say the 8 GB Base needs it.
+- **zram size and swappiness** are left as the vendor script sets them (above) until measured. A larger zram, or
+  a different swappiness for games, is a tuning question for the performance work in
+  [`gaming-lineage/`](gaming-lineage/).
+- **Idle vendor daemons.** Almost none of the modem-related QTI services runs on the Thor. They are either not
+  shipped or `disabled`. The one that can safely be stopped (`vendor.diag-router`) is behind
+  `BANANA_STRIP_VENDOR=true` ([`gaming-lineage/vendor-services.md`](gaming-lineage/vendor-services.md)).
 - **Dalvik heap sizes** stay as the device sets them (`phone-xhdpi-6144-dalvik-heap.mk`). They are per-app ceilings,
   not reservations.
 
@@ -293,7 +322,10 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
   `lineage_odin2thor.mk` line for line apart from the LineageOS config it inherits.
 - **Module names in the strip lists** were taken from the lineage-24.0 makefiles that add them: AOSP's
   `handheld_*.mk`, `full_base.mk`, LineageOS's `common*.mk` and `wifionly.mk`. The override chains were read from
-  `packages/apps/Launcher3/Android.bp` and `packages/apps/SetupWizard/app/Android.bp`.
+  `packages/apps/Launcher3/Android.bp` and `packages/apps/SetupWizard/app/Android.bp`. `build/make/core/main.mk`
+  collects overrides from the unfiltered package list, so removing the setup wizard does not bring back the
+  Provision it overrides. Hence `BananaProvisionOverlay`, whose names and types were checked against
+  SettingsProvider's resources with aapt2 ([`gaming-lineage/strip.md`](gaming-lineage/strip.md)).
 - **Overlay names** exist in lineage-24.0's `frameworks/base` (`core/res`, `SettingsProvider`, `SystemUI`):
   - `config_secondaryHomePackage`, `config_useSystemProvidedLauncherForSecondary`, `config_dreams*`,
     `config_enableWallpaperService`
@@ -310,7 +342,7 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
   - the BoardConfigExtra linkfile
 - **No boot.** Several behaviours are expected, not seen:
   - BananaLauncher becoming HOME by being the only one
-  - Provision finishing setup
+  - `BananaProvisionOverlay` marking the device set up on the first boot
   - the bottom panel getting BananaLauncher's `SECONDARY_HOME`
   - `persist.sys.usb.config=mtp,adb` enabling adb on the first boot
 - **The overlay's package name for the bottom panel's HOME** (`org.bananaos.launcher`) is a placeholder until
@@ -329,8 +361,9 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
   OpenABL. To keep both, re-flash OpenABL after each install. Whether OpenABL then still boots this LineageOS is
   unknown; its README says Volume Up boots Android.
 - **No recents provider.** Removing Launcher3QuickStep leaves `config_recentsComponentName` pointing at a missing
-  package. Overview and gesture-navigation swipe-up do nothing, and SystemUI logs the failed bind. Keep 3-button
-  navigation, or make BananaLauncher the recents component later.
+  package, and Android 17's SystemUI has no recents screen of its own. Overview and gesture-navigation swipe-up do
+  nothing, and SystemUI logs the failed bind. App switching has to come from Cocoon or the Thor menu
+  ([`gaming-lineage/`](gaming-lineage/)).
 - **64-bit only.** The device is `core_64_bit_only` (LineageOS's choice; the kernel has `allow_mismatched_32bit_el0`).
   32-bit-only APKs, some older emulators and games, won't install. Changing this costs a second zygote, about
   100-150 MB at idle.

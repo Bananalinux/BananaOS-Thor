@@ -9,6 +9,7 @@ fragment per area from this directory, always in this order:
 |---|----------|------|
 | 1a | `launcher.mk` | BananaOS's own launcher (`BananaLauncher`), the default HOME on both screens, when `BANANA_LAUNCHER=banana` (default) |
 | 1b | `cocoon.mk` | Cocoon as the HOME app when `BANANA_LAUNCHER=cocoon` (an option: not shipped by default, no licence) |
+| 1c | `navkeys.mk` | Navigation keys for either launcher: a nav bar without the recents button, long-press APP_SWITCH = last app |
 | 2 | `strip.mk` | What is removed from the LineageOS base (override modules), the lite/full edition package sets |
 | 3 | `home-boot.mk` | Boot straight into the launcher, the Home key on both screens, immersive and rotation defaults |
 | 4 | `thormenu.mk` | The Thor button menu (AYN's quick menu): in-game, back to play; its Quick Settings tiles |
@@ -39,7 +40,8 @@ Each file's header names its area. The area that owns a fragment is the only one
   having been read first. Reason: the build reads a product makefile in full, then the files it inherits,
   depth-first, each once, **alphabetically by path** (`build/make/core/node_fns.mk`, `_import-node` and
   `get-inherited-nodes`), not in `inherit-product` line order; only the `PRODUCT_*` lists are assembled in line
-  order. The fragments are therefore read bench, cocoon, gamemode, home-boot, launcher, parity, perf, strip, thormenu, after
+  order. The fragments are therefore read bench, cocoon, gamemode, home-boot, launcher, navkeys, parity, perf, strip,
+  thormenu, after
   all of `banana.mk` and `lineage_banana_thor.mk`. Shared values are defined in `lineage_banana_thor.mk`.
 - **Switches go in `lineage_banana_thor.mk`, before its inherits.** Anything that steers an inherited makefile
   (LineageOS's `TARGET_EXCLUDES_*`, `WITH_GMS`, `WITH_*`, a device or AOSP switch, and BananaOS's own

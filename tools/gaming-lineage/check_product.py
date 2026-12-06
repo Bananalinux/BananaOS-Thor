@@ -570,6 +570,7 @@ class ModuleIndex:
         self.namespaces = set()
         self.sources = []      # (module, file, path relative to tree) for our own source checks
         self.required = {}     # module -> modules its "required:" installs with it
+        self.guarded = set()   # modules with a top-level "enabled:" (Soong skips their sources when disabled)
         self.overrides = {}    # module -> modules it keeps from being installed (overrides:, LOCAL_OVERRIDES_PACKAGES)
 
     def scan(self, roots):
@@ -620,6 +621,8 @@ class ModuleIndex:
                     depth += line.count("{") + line.count("[") - line.count("}") - line.count("]")
                 if name and mtype not in ("soong_namespace", "package", "license", "license_kind"):
                     self.defs.setdefault(name, []).append((rel, ns, mtype))
+                    if re.search(r"^    enabled\s*:", body, re.M):   # enabled: false / select(...): guarded
+                        self.guarded.add(name)
                     for om in re.finditer(r"^\s*overrides\s*:\s*\[([^\]]*)\]", body, re.M):
                         self.overrides.setdefault(name, set()).update(re.findall(r"\"([^\"]+)\"", om.group(1)))
                     for rm in re.finditer(r"^\s*required\s*:\s*\[([^\]]*)\]", body, re.M):
@@ -782,6 +785,9 @@ def check_packages(prod, index, report, expect_external):
         if not bpfile.startswith(prod.banana_prefix + "/") or os.path.exists(os.path.join(prod.top, src)):
             continue
         state = "installed" if module in installed else "not installed (Soong still parses it)"
+        if module not in installed and module in index.guarded:
+            report.add("INFO", "guarded module", f"{module} ({bpfile}) lacks {src} but has an enabled: guard")
+            continue
         if src.endswith(".apk"):
             # A prebuilt APK fetched by a script, not kept in git: expected on a fresh clone. The module must be
             # guarded so that a tree without it still parses; a build that installs it needs it fetched first.

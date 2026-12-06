@@ -380,7 +380,7 @@ static void test_topapp(void)
     snprintf(p, sizeof p, "%s/cpuset/top-app", dev);
     mkdir(p, 0755);
     snprintf(p, sizeof p, "%s/cpuset/top-app/cgroup.procs", dev);
-    write_file(p, "100\n101\n102\n103\n104\n");
+    write_file(p, "100\n101\n102\n103\n104\n105\n");
     mkdir(proc, 0755);
     struct { const char *pid, *cmdline; size_t len; } procs[] = {
         {"100", "com.armsx2\0", 11},
@@ -388,6 +388,9 @@ static void test_topapp(void)
         {"102", "rip.moth.cocoonshell\0--flag\0", 28},
         {"103", "/system/bin/surfaceflinger\0", 27},   /* not an app */
         /* 104 has already gone */
+        /* a name longer than any kept: not read as the package its first 127 bytes would name */
+        {"105", "com.example.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0", 162},
     };
     for (unsigned i = 0; i < sizeof procs / sizeof procs[0]; i++) {
         snprintf(p, sizeof p, "%s/%s", proc, procs[i].pid);

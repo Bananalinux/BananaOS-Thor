@@ -26,6 +26,9 @@ static int read_name(const char *proc_root, long pid, char *out, size_t n)
         return -1;
     size_t r = fread(out, 1, n - 1, f);
     fclose(f);
+    /* a name that doesn't fit (no end and no ":" in what was read): cut short it could be another package's */
+    if (r == n - 1 && !memchr(out, 0, r) && !memchr(out, ':', r))
+        return -1;
     out[r] = 0;                     /* cmdline is NUL-separated: the first word is the process name */
     out[strcspn(out, ":")] = 0;     /* "com.example.game:remote" belongs to com.example.game */
     return gp_valid_pkg(out) && strchr(out, '.') ? 0 : -1;   /* app processes are named after their package */

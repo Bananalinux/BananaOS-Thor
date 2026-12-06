@@ -50,6 +50,15 @@ allow banana_hwd sysfs_leds:dir r_dir_perms;
 allow banana_hwd sysfs_leds:lnk_file read;
 rw_dir_file(banana_hwd, vendor_sysfs_ayn_leds_type)
 
+# the pad's controller (/sys/class/moorechip-joystick/joystick: layout, deadzones, triggers, calibration, m0/m1
+# functions): hardware/ayn labels it vendor_sysfs_joystick and exports vendor_sysfs_joystick_type the same way
+rw_dir_file(banana_hwd, vendor_sysfs_joystick_type)
+
+# the vendor sysfs nodes ../vendor puts in banana-hwd's two attributes (README.md): the GPU (kgsl), the charger's
+# controls (bypass charging), the fan's hwmon
+r_dir_file(banana_hwd, banana_hwd_sysfs_r)
+rw_dir_file(banana_hwd, banana_hwd_sysfs_rw)
+
 # The battery: not read here. system/sepolicy private/domain.te forbids core domains sysfs_batteryinfo:file
 # { open read } ("Platform must not have access to sysfs_batteryinfo, but should do it via health HAL"); the
 # launcher and the menu read BatteryManager instead. (On kalama the node is vendor_sysfs_battery_supply, see

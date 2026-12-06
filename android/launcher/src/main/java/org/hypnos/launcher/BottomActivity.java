@@ -28,6 +28,8 @@ import java.util.Map;
  */
 public class BottomActivity extends Activity {
     static BottomActivity current;
+    /** the one on a TV (docked), which isn't current: Select and the bottom screen's start leave it alone */
+    static BottomActivity onTv;
     private BottomView view;
     private TopView tv;
     private EditText search;
@@ -51,6 +53,7 @@ public class BottomActivity extends Activity {
             if (HomeActivity.firstAppearance(this)) { tv.enterWait(); HomeActivity.afterBootAnimation(tv::enterPlay); }
             fillTv();
             Core.listen(libraryChanged);
+            onTv = this;
             return;
         }
         current = this;
@@ -222,6 +225,7 @@ public class BottomActivity extends Activity {
     protected void onDestroy() {
         Core.unlisten(libraryChanged);
         if (current == this) current = null;
+        if (onTv == this) onTv = null;
         super.onDestroy();
     }
 

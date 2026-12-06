@@ -194,6 +194,7 @@ public class HomeActivity extends Activity {
     private static void appsChanged() {
         refresh();
         if (BottomActivity.current != null) BottomActivity.current.appsChanged();
+        if (BottomActivity.onTv != null) BottomActivity.onTv.appsChanged();
     }
 
     /** the rows: the games played last, then each system with games; the dock: the pinned apps */

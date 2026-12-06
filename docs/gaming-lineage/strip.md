@@ -10,6 +10,7 @@ Files:
 | `android/product/strip/Android.mk` | the removal modules (`BananaStrip`, `BananaStripUpdater`, `BananaStripExtras`, `BananaStripAggressive`, `BananaStripAggressiveLite`, `BananaStripGapps`), one reason per removed package |
 | `android/product/strip/provision/` | `BananaProvisionOverlay`: the device starts already set up (needed because the setup wizard goes, see below) |
 | `android/product/strip/check-overrides.sh` | run after each sync: lists override names no makefile defines (a renamed module would quietly come back) |
+| `android/product/strip/vendor/` | opt-in (`BANANA_STRIP_VENDOR=true`) init script stopping idle QTI vendor daemons; see [`vendor-services.md`](vendor-services.md) |
 | `android/product/gaming/strip.mk` | the product fragment: the edition switch and which removal modules are installed. Inherited by `banana.mk` |
 
 **Nothing here has been built or run.** The inventory comes from reading the lineage-24.0 makefiles (listed
@@ -66,7 +67,9 @@ REQUIRED dependencies. The filter works on names, so it removes apps, RROs and n
    quick settings in "setup" mode. The previous `strip/Android.mk` said Provision would return. It would not have.
    Fix: `BananaProvisionOverlay` sets SettingsProvider's `def_device_provisioned` and `def_user_setup_complete`
    to true. `DatabaseHelper` loads both when the settings database is first created (frameworks/base
-   `packages/SettingsProvider`).
+   `packages/SettingsProvider`). Compiled and linked with aapt2 (tools/gaming-lineage/overlay-compile.sh, from the
+   performance work). Both names exist as bools in SettingsProvider's lineage-24.0 resources: checked against a stand-in APK
+   built from `packages/SettingsProvider/res/values`. A misspelt copy fails the same check.
 2. **Plain variables set in an inherited fragment are read too late.** `inherit-product` only records the
    inherited file. `node_fns.mk` includes it later, depth first, after the parent and its earlier siblings. So
    `TARGET_EXCLUDES_AUDIOFX := true` in `banana.mk` takes effect only after `common_mobile_full.mk` has already

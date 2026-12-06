@@ -236,6 +236,10 @@ check "fan get: custom" "mode=custom" FAN
 check "fan get: the curve" "curve=30:0,40:50,44:100" FAN
 check "curve must rise" "ERR badarg" FAN CURVE 40:50,30:60
 check "curve needs two points" "ERR badarg" FAN CURVE 40:50
+# zero-padded points, each one valid, too long to keep whole: refused, the curve kept
+p0=000000000000; long="${p0}30:${p0}0,${p0}40:${p0}50,${p0}44:${p0}100,${p0}50:${p0}100,${p0}60:${p0}100"
+check "curve too long to keep" "ERR badarg" FAN CURVE "$long"
+check "curve too long: old one kept" "curve=30:0,40:50,44:100" FAN
 check "fan modes stock names" "OK" FAN MODE smart
 check "fan mode max back" "OK" FAN MODE max
 # the lights follow the screen: its sampled colour, and its brightness
@@ -462,11 +466,13 @@ stop
 # LineageOS's hwd.conf: the backlights are the framework's ("none")
 printf 'backlight_top = none\nbacklight_bottom = none\n' > "$R/hwd.conf"
 # and a damaged state file: values no daemon writes fall back to the defaults
-printf 'perf=turbo\nleds_mode=disco\nleds_effect=wobble\n' > "$R/data/hwd.state"
+printf 'perf=turbo\nleds_mode=disco\nleds_effect=wobble\nfan_mode=custom\nfan_curve=40:50,85:\n' > "$R/data/hwd.state"
 start "$R" "$R/hwd.conf"
 check "backlight none" "ERR unsupported" BACKLIGHT top
 check "damaged state: perf balanced" "profile=balanced" PERF
 check "damaged state: lights' defaults" "mode=system color=8a58ea level=140 effect=none" LEDS
+check "damaged state: custom without a curve is moderate" "mode=moderate " FAN
+check "damaged state: the bad curve dropped" "curve=-" FAN
 stop
 
 # the line parser fuzzed (tests/hwd-fuzz.py): random bytes and random protocol words at a sanitizer build on the

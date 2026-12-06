@@ -548,6 +548,11 @@ int hwd_state_load(struct hwd *h)
         copy(s->leds_mode, sizeof s->leds_mode, "system");
     if (strcmp(s->leds_effect, "none") && strcmp(s->leds_effect, "breathe"))
         copy(s->leds_effect, sizeof s->leds_effect, "none");
+    {   /* a curve FAN CURVE would refuse: none (custom is then moderate), never a fan held at 0 on the pwm backend */
+        int tc[8], pc[8];
+        if (s->fan_curve[0] && hwd_fan_curve_parse(s->fan_curve, tc, pc, 8) < 0)
+            s->fan_curve[0] = 0;
+    }
     return 0;
 }
 
@@ -676,6 +681,8 @@ int hwd_fan_curve_parse(const char *spec, int *temp_c, int *pct, int max)
 {
     char buf[160], *save = NULL;
     int n = 0;
+    if (strlen(spec) >= sizeof buf)   /* (cut short, its last point could still parse, as another number) */
+        return -1;
     snprintf(buf, sizeof buf, "%s", spec);
     for (char *t = strtok_r(buf, ",", &save); t; t = strtok_r(NULL, ",", &save)) {
         int a, b;
@@ -895,7 +902,9 @@ int hwd_fan_mode(struct hwd *h, const char *mode)
 int hwd_fan_curve(struct hwd *h, const char *spec)
 {
     int tc[8], pc[8];
-    if (hwd_fan_curve_parse(spec, tc, pc, 8) < 0)
+    /* one that doesn't fit would be kept cut short: a curve other than the one checked, or none (no fan at all on
+     * the pwm backend) */
+    if (strlen(spec) >= sizeof h->st.fan_curve || hwd_fan_curve_parse(spec, tc, pc, 8) < 0)
         return -1;
     copy(h->st.fan_curve, sizeof h->st.fan_curve, spec);
     return hwd_fan_mode(h, "custom");

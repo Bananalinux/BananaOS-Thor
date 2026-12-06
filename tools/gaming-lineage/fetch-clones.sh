@@ -27,8 +27,15 @@ fetch() {
     if [ ! -d "$dir/.git" ]; then
         git -C "$dir" init -q
         git -C "$dir" remote add origin "$GITHUB/$name"
+    else
+        git -C "$dir" remote set-url origin "$GITHUB/$name"   # the manifest may have renamed the project
     fi
-    git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$rev"
+    local try
+    for try in 1 2 3; do
+        git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$rev" && break
+        [ "$try" = 3 ] && { echo "fetch-clones.sh: could not fetch $name $rev into $path" >&2; return 1; }
+        sleep $((try * 5))
+    done
     case $mode in
         top) git -C "$dir" sparse-checkout set --no-cone '/*' '!/*/' ;;
         mk)  git -C "$dir" sparse-checkout set --no-cone '/*.mk' '/Android.bp' '/*.txt' ;;

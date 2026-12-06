@@ -125,6 +125,9 @@ class Session:
         """Screens on and staying on, keyguard gone, on Home: the state every scenario starts from."""
         self.run_steps(self.p.get("actions", "wake"))
         self.sh("svc power stayon true")
+        if self.p.getbool("protocol", "radios_on", True):
+            # Wi-Fi and Bluetooth on, as both firmwares ship (docs/gaming-lineage/ram-budget.md, Method)
+            self.sh("svc wifi enable; svc bluetooth enable 2>/dev/null || cmd bluetooth_manager enable; true")
         self.go_home()
 
     def go_home(self):
@@ -296,7 +299,7 @@ class Session:
             time.sleep(settle)
             if kill_all:
                 self.sh("am kill-all")
-                time.sleep(self.p.getfloat("protocol", "kill_all_settle_s", 5))
+                time.sleep(self.p.getfloat("protocol", "kill_all_settle_s", 30))
             self.ram_snapshot("idle", run)
             if game:
                 self.ram_play(run, play)

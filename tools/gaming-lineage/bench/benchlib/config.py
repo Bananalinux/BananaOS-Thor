@@ -38,7 +38,7 @@ DEFAULTS = {
         "menu_display": "bottom",
     },
     "protocol": {
-        "ram_runs": "3", "idle_settle_min": "5", "kill_all_before_idle": "yes", "kill_all_settle_s": "5", "play_min": "10", "reboot_between_ram_runs": "yes",
+        "ram_runs": "3", "idle_settle_min": "5", "kill_all_before_idle": "yes", "kill_all_settle_s": "30", "radios_on": "yes", "play_min": "10", "reboot_between_ram_runs": "yes",
         "timing_runs": "10", "frame_runs": "5", "first_frame_timeout_s": "20", "after_action_s": "3",
         "poll_interval_s": "0.3", "perfetto": "no",
     },

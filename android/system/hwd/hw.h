@@ -15,6 +15,7 @@
 #define HWD_MAX_POLICIES 8
 #define HWD_LED_RINGS 16
 #define HWD_MAX_TRIPS 96
+#define HWD_MAX_STAT_ZONES 256
 
 struct hwd_config {
     char sys[HWD_PATH];          /* /sys */
@@ -75,6 +76,11 @@ struct hwd {
     long trip_orig[HWD_MAX_TRIPS];         /* as the kernel had them at boot */
     int ntrips;
     char fan_cdev[HWD_PATH];               /* thermal/cooling_deviceN of type pwm-fan */
+    /* STATS' zones, found once at start (their types never change, and reading every zone's temperature on each
+     * call would wake slow ADC-backed sensors for nothing): thermal_zone numbers, and which kind each one is */
+    int stat_zone[HWD_MAX_STAT_ZONES];
+    char stat_zone_gpu[HWD_MAX_STAT_ZONES];   /* 0 a CPU zone, 1 a GPU zone */
+    int nstat_zones;
     /* running */
     int fan_last;
     int breathe_step;

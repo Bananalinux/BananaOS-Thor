@@ -316,6 +316,29 @@ static void probe_zones(struct hwd *h)
     }
 }
 
+/* the zones STATS reports (the hottest CPU and GPU one): a type starting with cpu/gpu, or with -cpu/-gpu in it */
+static void probe_stat_zones(struct hwd *h)
+{
+    char dir[HWD_PATH], z[HWD_MAX_STAT_ZONES][HWD_PATH], p[HWD_PATH + 16], type[64];
+    int n;
+    sysp(h, dir, sizeof dir, "class/thermal");
+    n = list_dir(dir, "thermal_zone[0-9]*", z, HWD_MAX_STAT_ZONES);
+    h->nstat_zones = 0;
+    for (int i = 0; i < n; i++) {
+        const char *num = strrchr(z[i], '/') + 1 + strlen("thermal_zone");
+        snprintf(p, sizeof p, "%s/type", z[i]);
+        if (hwd_read_line(p, type, sizeof type))
+            continue;
+        if (!strncasecmp(type, "cpu", 3) || strstr(type, "-cpu"))
+            h->stat_zone_gpu[h->nstat_zones] = 0;
+        else if (!strncasecmp(type, "gpu", 3) || strstr(type, "-gpu"))
+            h->stat_zone_gpu[h->nstat_zones] = 1;
+        else
+            continue;
+        h->stat_zone[h->nstat_zones++] = atoi(num);
+    }
+}
+
 static void probe_gpu(struct hwd *h)
 {
     char dir[HWD_PATH], d[16][HWD_PATH];
@@ -408,6 +431,7 @@ void hwd_probe(struct hwd *h)
     if (!strcmp(h->fan_backend, "trips"))
         trips_originals(h);
     probe_zones(h);
+    probe_stat_zones(h);
     probe_gpu(h);
     probe_rings(h);
     sysp(h, dir, sizeof dir, "devices/system/cpu/cpufreq");
@@ -1425,7 +1449,7 @@ static void add(char *out, size_t n, const char *fmt, long v)
 
 void hwd_stats(struct hwd *h, char *out, size_t n)
 {
-    char p[HWD_PATH + 48], line[512], dir[HWD_PATH], ent[128][HWD_PATH];
+    char p[HWD_PATH + 48], line[512], dir[HWD_PATH], ent[32][HWD_PATH];
     unsigned long long u, ni, s, i, w, q, sq, st;
     long v, m;
     FILE *f;
@@ -1458,24 +1482,19 @@ void hwd_stats(struct hwd *h, char *out, size_t n)
     }
     if (m > 0)
         add(out, n, "cpu_mhz=%ld ", m / 1000);
-    /* the hottest zone of each kind */
+    /* the hottest zone of each kind (the zones found at start: only theirs are read) */
     {
         long ct = 0, gt = 0;
-        int nz;
-        char type[64];
-        sysp(h, dir, sizeof dir, "class/thermal");
-        nz = list_dir(dir, "thermal_zone*", ent, 128);
-        for (int k = 0; k < nz; k++) {
-            snprintf(p, sizeof p, "%s/temp", ent[k]);
+        char rel[64];
+        for (int k = 0; k < h->nstat_zones; k++) {
+            snprintf(rel, sizeof rel, "class/thermal/thermal_zone%d/temp", h->stat_zone[k]);
+            sysp(h, p, sizeof p, rel);
             if (hwd_read_long(p, &v))
                 continue;
-            snprintf(p, sizeof p, "%s/type", ent[k]);
-            if (hwd_read_line(p, type, sizeof type))
-                continue;
-            if (!strncasecmp(type, "cpu", 3) || strstr(type, "-cpu"))
-                ct = v > ct ? v : ct;
-            else if (!strncasecmp(type, "gpu", 3) || strstr(type, "-gpu"))
+            if (h->stat_zone_gpu[k])
                 gt = v > gt ? v : gt;
+            else
+                ct = v > ct ? v : ct;
         }
         if (ct > 0)
             add(out, n, "cpu_c=%ld ", ct / 1000);

@@ -50,7 +50,7 @@ violet scheme (`branding/hypnos/make-palette.py`). On the device the default wal
 - A dock of pinned apps, in a pill. It waits below the bottom edge (a small handle shows where) and comes up when
   the focus goes to it: R1, down from the last shelf, or a tap on the handle. Defaults: Settings, Files, the camera
   (Aperture or Camera2), music, the store and RetroArch, whichever are installed, at most six. X or a long press on
-  an app in the bottom screen's Apps grid pins or unpins it.
+  an app in the bottom screen's Apps grid (held 0.4 s, taking effect when let go) pins or unpins it.
 - With no games at all, a panel where the shelves would be says where games go.
 - Keys: the D-pad moves (the left stick too, through the framework's joystick-to-D-pad translation), L1 jumps to the
   first row and R1 to the dock, A opens. Touch: tap, and swipe a shelf sideways or the page up and down.

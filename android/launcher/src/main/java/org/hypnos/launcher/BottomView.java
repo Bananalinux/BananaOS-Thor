@@ -312,11 +312,14 @@ public class BottomView extends View {
     }
 
     private float downX, downY;
+    private long downAt;
+    /** a touch held this long on an app is a long press (ViewConfiguration's default long-press timeout) */
+    static final long LONG_PRESS_NS = 400_000_000L;
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float dp = d.dp;
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); return true; }
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); downAt = SystemClock.elapsedRealtimeNanos(); return true; }
         if (e.getActionMasked() != MotionEvent.ACTION_UP) return true;
         float x = e.getX(), y = e.getY(), dx = x - downX, dy = y - downY;
         ringAlpha.to(0);	// (touch: no focus ring until a key comes)
@@ -343,7 +346,11 @@ public class BottomView extends View {
             if (y >= GRID_TOP * dp) {
                 int c = (int) ((x - SIDE * dp) / cellW()), r = (int) ((y - GRID_TOP * dp + scroll.value) / (CELL_H * dp));
                 int i = r * cols() + c;
-                if (c >= 0 && c < cols() && i >= 0 && i < shown.size() && listener != null) listener.openApp(shown.get(i));
+                if (c >= 0 && c < cols() && i >= 0 && i < shown.size() && listener != null) {
+                    // held: pinned to the top screen's dock or taken off it (as X), else opened
+                    if (SystemClock.elapsedRealtimeNanos() - downAt >= LONG_PRESS_NS) listener.pin(shown.get(i));
+                    else listener.openApp(shown.get(i));
+                }
             }
             return true;
         }

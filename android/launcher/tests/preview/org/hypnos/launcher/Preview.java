@@ -508,6 +508,29 @@ public final class Preview {
         b.setApps(fewer);	// (an app before it uninstalled)
         check(app != null && app.title.equals(b.focusedItem().title), "Apps: one uninstalled before it: the focus stays on its app");
         settle(b);
+
+        // a tap on an app opens it; a long press pins it (as X)
+        final String[] did = new String[1];
+        b.setListener(new BottomView.Listener() {
+            @Override public void openApp(Tile t) { did[0] = "open " + t.title; }
+            @Override public void resume(Tile t) { }
+            @Override public void close(Tile t) { }
+            @Override public void closeAll() { }
+            @Override public void search() { }
+            @Override public void pin(Tile t) { did[0] = "pin " + t.title; }
+            @Override public void tabChanged(int tab) { }
+        });
+        float cx = (24 + 56) * DENSITY, cy = (200 + 30) * DENSITY;	// (the first cell: SIDE + half a cell, GRID_TOP + the icon)
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, cx, cy));
+        SystemClock.now += 100_000_000L;
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, cx, cy));
+        String tapped = did[0];
+        check(tapped != null && tapped.startsWith("open "), "Apps: a tap opens the app (" + tapped + ")");
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, cx, cy));
+        SystemClock.now += 600_000_000L;
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, cx, cy));
+        check(tapped != null && ("pin " + tapped.substring(5)).equals(did[0]), "Apps: a long press pins it (" + did[0] + ")");
+        settle(b);
         System.out.println("focus: " + focusFailed + " failed");
         if (focusFailed > 0) System.exit(1);
     }

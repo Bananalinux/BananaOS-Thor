@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- fixture: a default grant of a permission the framework does not declare -->
+<exceptions>
+    <exception package="org.hypnos.fixture">
+        <permission name="android.permission.FIXTURE_NOT_DECLARED" fixed="false"/>
+    </exception>
+</exceptions>

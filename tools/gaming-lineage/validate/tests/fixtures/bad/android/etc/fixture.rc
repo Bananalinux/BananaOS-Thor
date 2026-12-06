@@ -6,3 +6,14 @@ service hypnos-fixture /system_ext/bin/hypnos-fixture
     class main
     usr root
     capabilities SYS_NICER
+
+# fixture: a second service of the same name, a relative binary, a group with no AID, too few arguments, and an
+# 'on' with no trigger
+service hypnos-fixture /system_ext/bin/hypnos-fixture
+    class main
+
+service fixture-relative bin/fixture
+    group nosuchgroup
+
+on
+    chmod 0664

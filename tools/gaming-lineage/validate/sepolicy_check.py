@@ -336,8 +336,12 @@ def main():
     check_own_properties()
     for variant in ("userdebug", "user"):
         conf = build_conf(variant, outdir)
-        if conf and checkpolicy(conf, variant, outdir) and variant == "userdebug":
-            types, attrs, trans = declared(conf)
+        if conf:
+            checkpolicy(conf, variant, outdir)
+            # the contexts and services are checked against the declarations m4 produced even when checkpolicy
+            # failed (a neverallow), so one error does not hide the others
+            if variant == "userdebug":
+                types, attrs, trans = declared(conf)
     if types is not None:
         labels = check_contexts(types | attrs)
         check_services(labels, trans)

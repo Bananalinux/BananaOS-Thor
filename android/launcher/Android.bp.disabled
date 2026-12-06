@@ -1,4 +1,6 @@
-// BananaLauncher in the ROM (android/product/banana.mk adds the module): the APK built with Gradle (README.md) put at
+// DISABLED: Soong only reads files named Android.bp. Cocoon is the gaming LineageOS ROM's only launcher, so this
+// module stays out of the tree's parse (its prebuilt APK would otherwise be required); README.md says how to re-enable.
+// BananaLauncher in a ROM (when enabled): the APK built with Gradle (README.md) put at
 // prebuilt/BananaLauncher.apk, re-signed with the platform key, installed as a privileged app on /system_ext and in
 // place of the stock launchers. The platform signature is what grants its signature permissions: the overlay window of
 // the quick sheet (SYSTEM_ALERT_WINDOW), all-files access to the card (MANAGE_EXTERNAL_STORAGE), the per-display

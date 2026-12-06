@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cocoon's privileged permissions (/product/etc/permissions). Cocoon is installed as a privileged app
+     (android/cocoon/Android.bp), so every permission it asks for whose protectionLevel includes "privileged" must be
+     named here, granted or denied; one left out stops the boot (ro.control_privapp_permissions=enforce).
+     Checked against Cocoon 3.12's manifest and lineage-24.0 frameworks/base core/res/AndroidManifest.xml by
+     android/cocoon/apkcheck.py (fetch.sh runs it on every APK put in the image). -->
+<permissions>
+    <privapp-permissions package="rip.moth.cocoonshell">
+        <!-- signature|privileged|development|appop|retailDemo: playtime per game (Activity Log, session tracking,
+             "Now Playing") without the usage-access screen. Its app-op stays at its default, which then follows
+             this grant (UsageStatsService); CocoonSetup also sets the app-op to allow. -->
+        <permission name="android.permission.PACKAGE_USAGE_STATS" />
+        <!-- signature|privileged: putting Android widgets on Cocoon's home without the "allow widget" dialog
+             (AppWidgetManager.bindAppWidgetIdIfAllowed) -->
+        <permission name="android.permission.BIND_APPWIDGET" />
+    </privapp-permissions>
+</permissions>

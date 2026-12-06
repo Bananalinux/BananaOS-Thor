@@ -29,8 +29,11 @@ check() {
     case $got in *"$want"*) ok "$n" ;; *) no "$n" "$got" ;; esac
 }
 # file <name> <path> <expected content>
+# (read again once after a moment: the daemon's own timers, the battery colour's for one, may be rewriting the
+# file, and a plain file, unlike a sysfs node, is empty between the truncation on open and the write)
 file_is() {
     got=$(cat "$2" 2>/dev/null)
+    [ "$got" = "$3" ] || { sleep 0.2; got=$(cat "$2" 2>/dev/null); }
     [ "$got" = "$3" ] && ok "$1" || no "$1" "$got (wanted $3)"
 }
 put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }

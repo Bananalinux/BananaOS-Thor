@@ -1,0 +1,186 @@
+/*
+ * padmap's transform on a PC (no pad, no uinput): events in, the events it emits recorded and checked.
+ * Built and run by tests/hwd-test.sh with ASan and UBSan.
+ */
+#include "../padmap.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+struct rec { int dev, type, code, value; };
+static struct rec R[256];
+static int nr;
+
+static void cb(void *ctx, int dev, int type, int code, int value)
+{
+    (void)ctx;
+    if (nr < 256)
+        R[nr++] = (struct rec){dev, type, code, value};
+}
+
+/* the last value emitted for (dev, type, code), or def */
+static int last(int dev, int type, int code, int def)
+{
+    for (int i = nr - 1; i >= 0; i--)
+        if (R[i].dev == dev && R[i].type == type && R[i].code == code)
+            return R[i].value;
+    return def;
+}
+
+static int count(int dev, int type, int code)
+{
+    int n = 0;
+    for (int i = 0; i < nr; i++)
+        n += R[i].dev == dev && R[i].type == type && R[i].code == code;
+    return n;
+}
+
+static void setup(struct padmap *m, const char *spec)
+{
+    struct padmap_cfg c;
+    padmap_cfg_defaults(&c);
+    if (padmap_cfg_parse(&c, spec)) {
+        fails++;
+        printf("FAIL parse %s\n", spec);
+    }
+    padmap_init(m, &c);
+    for (int a = ABS_X; a <= ABS_RZ; a++)
+        padmap_set_range(m, a, -32767, 32767);
+    padmap_set_range(m, ABS_Z, 0, 255);
+    padmap_set_range(m, ABS_RZ, 0, 255);
+    padmap_set_range(m, ABS_HAT0X, -1, 1);
+    padmap_set_range(m, ABS_HAT0Y, -1, 1);
+    m->emit = cb;
+    m->ctx = NULL;
+    nr = 0;
+}
+
+static void stick(struct padmap *m, int cx, int x, int cy, int y)
+{
+    padmap_event(m, 0, EV_ABS, cx, x);
+    padmap_event(m, 0, EV_ABS, cy, y);
+    padmap_event(m, 0, EV_SYN, SYN_REPORT, 0);
+}
+
+int main(void)
+{
+    struct padmap m;
+    struct padmap_cfg c;
+    char buf[512];
+
+    /* identity: the defaults change nothing; any word makes it not identity */
+    padmap_cfg_defaults(&c);
+    CHECK(padmap_cfg_is_identity(&c), "defaults are identity");
+    CHECK(padmap_cfg_parse(&c, "abxy=1") == 0 && !padmap_cfg_is_identity(&c), "abxy is not identity");
+    CHECK(padmap_cfg_parse(&c, "frob=1") == -1, "unknown word refused");
+    CHECK(padmap_cfg_parse(&c, "deadzone=90") == -1, "deadzone out of range refused");
+
+    /* format, then parse what it wrote: the same configuration */
+    padmap_cfg_defaults(&c);
+    padmap_cfg_parse(&c, "deadzone=8 invert=ly,ry dpad=swap remap=158:304,309:0 home_guard=300 mouse=1");
+    padmap_cfg_format(&c, buf, sizeof buf);
+    {
+        struct padmap_cfg d;
+        padmap_cfg_defaults(&d);
+        CHECK(padmap_cfg_parse(&d, buf) == 0 && d.deadzone_pct == 8 && d.invert_ly && d.invert_ry && !d.invert_lx &&
+              d.dpad == PADMAP_DPAD_SWAP && d.nremap == 2 && d.remap_to[1] == 0 && d.home_guard_ms == 300 &&
+              d.mouse_enabled, "format/parse round trip: %s", buf);
+    }
+
+    /* a radial dead zone: inside it the stick is centred, outside it scaled from its edge */
+    setup(&m, "deadzone=10");
+    stick(&m, ABS_X, 2000, ABS_Y, 2000);
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) == 0 && last(PADMAP_PAD, EV_ABS, ABS_Y, 0) == 0, "inside the dead zone");
+    stick(&m, ABS_X, 32767, ABS_Y, 0);
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) >= 32000, "full deflection stays full: %d", last(PADMAP_PAD, EV_ABS, ABS_X, 0));
+    stick(&m, ABS_X, 16384, ABS_Y, 0);
+    {
+        int x = last(PADMAP_PAD, EV_ABS, ABS_X, 0);
+        CHECK(x > 12000 && x < 16384, "half deflection scaled from the dead zone's edge: %d", x);
+    }
+    CHECK(count(PADMAP_PAD, EV_SYN, SYN_REPORT) == 3, "a report per frame");
+
+    /* the outer radius: a diagonal short of the gate's corner reaches full scale */
+    setup(&m, "outer=80");
+    stick(&m, ABS_X, 20000, ABS_Y, 20000);   /* radius ~0.86 of full */
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) > 22000, "diagonal saturates: %d", last(PADMAP_PAD, EV_ABS, ABS_X, 0));
+
+    /* inversion */
+    setup(&m, "invert=ly");
+    stick(&m, ABS_X, 10000, ABS_Y, 10000);
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) == 10000 && last(PADMAP_PAD, EV_ABS, ABS_Y, 0) == -10000, "ly inverted only");
+
+    /* the triggers pass as they come */
+    setup(&m, "abxy=1");
+    padmap_event(&m, 0, EV_ABS, ABS_Z, 200);
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_Z, -1) == 200, "trigger passed");
+
+    /* A/B swapped, X/Y swapped */
+    padmap_event(&m, 0, EV_KEY, BTN_A, 1);
+    CHECK(last(PADMAP_PAD, EV_KEY, BTN_B, -1) == 1 && last(PADMAP_PAD, EV_KEY, BTN_A, -1) == -1, "A comes out as B");
+    padmap_event(&m, 0, EV_KEY, BTN_X, 1);
+    CHECK(last(PADMAP_PAD, EV_KEY, BTN_Y, -1) == 1, "X comes out as Y");
+
+    /* remap: BACK to A, BTN_TL2 dropped; autorepeat dropped */
+    setup(&m, "remap=158:304,312:0");
+    padmap_event(&m, 0, EV_KEY, KEY_BACK, 1);
+    padmap_event(&m, 0, EV_KEY, KEY_BACK, 2);
+    CHECK(last(PADMAP_PAD, EV_KEY, BTN_A, -1) == 1 && count(PADMAP_PAD, EV_KEY, BTN_A) == 1, "BACK is A, no repeat");
+    padmap_event(&m, 0, EV_KEY, BTN_TL2, 1);
+    CHECK(count(PADMAP_PAD, EV_KEY, BTN_TL2) == 0, "dropped key not sent");
+
+    /* the D-pad and the left stick swapped */
+    setup(&m, "dpad=swap");
+    padmap_event(&m, 0, EV_ABS, ABS_HAT0X, 1);
+    padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0);
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) > 30000, "D-pad right is the stick right: %d", last(PADMAP_PAD, EV_ABS, ABS_X, 0));
+    stick(&m, ABS_X, 0, ABS_Y, -32767);
+    padmap_event(&m, 0, EV_ABS, ABS_HAT0X, 0);
+    padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0);
+    CHECK(last(PADMAP_PAD, EV_ABS, ABS_HAT0Y, 0) == -1, "stick up is D-pad up");
+
+    /* Home only after a hold */
+    setup(&m, "home_guard=300");
+    padmap_event(&m, 1000, EV_KEY, KEY_HOME, 1);
+    padmap_tick(&m, 1100, 100);
+    padmap_event(&m, 1150, EV_KEY, KEY_HOME, 0);
+    CHECK(count(PADMAP_PAD, EV_KEY, KEY_HOME) == 0, "a brush of Home sends nothing");
+    padmap_event(&m, 2000, EV_KEY, KEY_HOME, 1);
+    CHECK(padmap_tick(&m, 2100, 100) == 1, "wants ticks while held");
+    padmap_tick(&m, 2310, 210);
+    CHECK(last(PADMAP_PAD, EV_KEY, KEY_HOME, -1) == 1, "held Home goes through");
+    padmap_event(&m, 2400, EV_KEY, KEY_HOME, 0);
+    CHECK(last(PADMAP_PAD, EV_KEY, KEY_HOME, -1) == 0, "and is released");
+
+    /* mouse mode: the combination toggles it, the right stick moves, R1 clicks */
+    setup(&m, "mouse=1 mouse_combo=314,318 mouse_speed=1000");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 1, "combo turns mouse mode on");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 0);
+    stick(&m, ABS_RX, 32767, ABS_RY, 0);
+    nr = 0;
+    padmap_tick(&m, 100, 100);
+    CHECK(last(PADMAP_MOUSE, EV_REL, REL_X, 0) >= 90, "pointer moves right: %d", last(PADMAP_MOUSE, EV_REL, REL_X, 0));
+    CHECK(count(PADMAP_PAD, EV_ABS, ABS_RX) == 0, "the right stick isn't the game's in mouse mode");
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
+    CHECK(last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 1 && count(PADMAP_PAD, EV_KEY, BTN_TR) == 0, "R1 is a left click");
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 0, "combo turns it off");
+
+    /* mouse mode is off unless enabled: the combination is then only keys */
+    setup(&m, "abxy=1");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 0, "no mouse mode unless asked for");
+
+    printf("padmap-test: %s\n", fails ? "FAILED" : "all passed");
+    return fails ? 1 : 0;
+}

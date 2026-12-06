@@ -20,7 +20,12 @@ cc_binary {
     srcs: [
         "banana-hwd.c",
         "hw.c",
+        "pad.c",
+        "padmap.c",
+        "parity.c",
     ],
+    // the per-game profiles (PROFILE): android/gaming/Android.bp
+    static_libs: ["libbanana-gameprof"],
     init_rc: ["banana-hwd.rc"],
     required: [
         "banana-hwd.conf",

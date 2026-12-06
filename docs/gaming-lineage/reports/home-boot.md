@@ -57,3 +57,16 @@ Design and every upstream citation: [../home-boot.md](../home-boot.md). Nothing 
 - A build (`m BananaHomeBoot*Overlay banana-bootanimation.zip selinux_policy`), then on the Thor:
   `getevent -lt` for the buttons, `boot-markers.sh --home <cocoon pkg>` on stock vs ours, power off/on into a game,
   hold Home from Cocoon.
+
+## Follow-up (ThemeHomeDelay, dock)
+
+- ThemeHomeDelay is already off at lineage-24.0: `com.android.systemui.shared.enable_home_delay` has no value in any
+  release, so it defaults to DISABLED. But the flag is READ_WRITE, so a runtime device_config value could turn on a 15 s hold.
+  `android/homeboot/release` pins it DISABLED/READ_ONLY, wired from home-boot.mk with `PRODUCT_RELEASE_CONFIG_MAPS`. Not built.
+  - A trap if the flag is ever on: with no wallpaper colours (aggressive strip), SystemUI never reports ready after the
+    first boot of a build, so Home waits 15 s on every boot.
+- Dock: external displays are extended by default, and Cocoon's SECONDARY_HOME starts there once the display is enabled.
+  `BANANA_DOCK_HOME=true` skips the consent prompt, on userdebug/eng only.
+  - The Home key on an external display is rejected.
+  - A device-state layout can't make an arbitrary TV the default display.
+  - Details are in home-boot.md, "Dock".

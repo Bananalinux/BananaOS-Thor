@@ -65,6 +65,26 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PRIVATE_SEPOLICY_DIRS += \
     $(BANANA_HOMEBOOT_DIR)/sepolicy/private
 
+# --- No "ThemeHomeDelay" before the first Home --------------------------------------------------------------------
+# com.android.systemui.shared.enable_home_delay pinned DISABLED and READ_ONLY (android/homeboot/release). It is
+# already off in LineageOS 24.0's release, but read-write, so a runtime device_config value could make Home wait up to
+# 15 s for SystemUI's theme on every boot. A release-config contribution, the only way a product can set an aconfig
+# value (build/make core/release_config.mk: PRODUCT_RELEASE_CONFIG_MAPS).
+PRODUCT_RELEASE_CONFIG_MAPS += \
+    $(BANANA_HOMEBOOT_DIR)/release/release_config_map.textproto
+
+# --- Docking to a TV or monitor: opt-in ---------------------------------------------------------------------------
+# BANANA_DOCK_HOME=true. On Android 17 an external display stays OFF after it is plugged in until the user accepts
+# SystemUI's "connected display" prompt (ExternalDisplayPolicy.handleExternalDisplayConnectedLocked). This property
+# skips the prompt, but only on userdebug and eng builds (ExternalDisplayPolicy.shouldAutoEnable). Once on, the
+# display is "extended" by default (Settings.Secure.mirror_built_in_display = 0), so WindowManager gives it system
+# decorations and starts the secondary home on it: Cocoon's SECONDARY_HOME (docs/gaming-lineage/home-boot.md, "Dock").
+BANANA_DOCK_HOME ?= false
+ifeq ($(BANANA_DOCK_HOME),true)
+PRODUCT_SYSTEM_PROPERTIES += \
+    persist.sys.display.enable_on_connect.external=true
+endif
+
 # --- Keeping a game alive behind Cocoon -------------------------------------------------------------------------
 # Home only moves Cocoon's task to the front (RootWindowContainer.startHomeOnTaskDisplayArea); the game is paused
 # and stopped, not finished. These make sure nothing turns that into a kill:

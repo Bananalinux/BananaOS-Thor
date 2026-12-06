@@ -16,6 +16,8 @@ What this part adds (all under `android/homeboot/`, pulled in by `android/produc
 | `BananaHomeBootLineageSDKOverlay` | Home key: hold = last app, double tap = nothing; the pad's Home/Back keys declared |
 | `BananaHomeBootLineageSettingsOverlay` | LineageOS stats off (nobody is asked, there is no wizard) |
 | `banana-bootanimation.zip` + `ro.product.bootanim.file` | a boot animation that stops within 100 ms of the system being ready |
+| `release/` (release-config contribution) | `enable_home_delay` pinned off, read-only: Home never waits for SystemUI's theme |
+| `BANANA_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), Cocoon's secondary home appears on it |
 | `init.banana-homeboot.rc` + `sepolicy/private` | `persist.banana.navbar`: the top screen's navigation bar, hidden by default |
 | `tools/boot-markers.sh` | prints the boot's milestones from a Thor's logs (for the measurements) |
 | `tests/test-homeboot.sh` | host tests for the above |
@@ -142,8 +144,8 @@ Keep AynParts in the image (the strip) for this; Cocoon can also point users to 
 
 Home in the bottom screen's own navigation bar always acts on the bottom screen.
 
-On an external (HDMI/DP) display Android 17 refuses Home (`startDockOrHome`: `TYPE_EXTERNAL` ->
-`KEY_GESTURE_TYPE_REJECT_HOME_ON_EXTERNAL_DISPLAY`); the dock mode (the Cocoon and dock-mode parts) has to account for that.
+On an external (HDMI/DP) display the Home **key** doesn't go home: `startDockOrHome` hands it to the key-gesture
+controller as `KEY_GESTURE_TYPE_REJECT_HOME_ON_EXTERNAL_DISPLAY` instead of `startHomeOnDisplay`. See "Dock" below.
 
 ### Hold and double tap
 
@@ -185,13 +187,99 @@ apps. Resume is instant when Cocoon brings the game's task back instead of start
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
 | No keyguard | no keyguard window to draw before the screen is enabled |
 
-Not changeable by configuration, worth knowing when reading a boot trace: Android 17 delays the first HOME launch until
-SystemUI's theme is ready (`ActivityManagerService` "ThemeHomeDelay", an aconfig flag, 15 s timeout).
-
 The animation itself: the BANANAOS wordmark (`ui/assets/overrides/logo@1.6x.png`, scaled 3x) with a sweeping bar,
-720x160, 10 frames, 10 KB in all (`android/homeboot/bootanimation/make-bootanimation.py` regenerates them). It is drawn
-on both panels; orientation follows SurfaceFlinger's panel rotation (as LineageOS's landscape-shaped animation does).
-**Unverified** on the Thor: if it appears sideways, set `ro.bootanim.set_orientation_<display id>`.
+720x160, 10 frames, 10 KB in all (`android/homeboot/bootanimation/make-bootanimation.py` regenerates them).
+Orientation follows SurfaceFlinger's panel rotation (as LineageOS's landscape-shaped animation does). Whether it also
+shows on the bottom panel depends on `com.android.graphics.bootanimation.flags.multidisplay`, which LineageOS enables
+only when the device sets the Soong variable `bootanimation.multidisplay` (vendor/lineage
+`release/aconfig/cp2a/com.android.graphics.bootanimation.flags/Android.bp`); odin2thor's `device.mk` doesn't, so expect
+the top panel only. **Unverified** on the Thor: if it appears sideways, set `ro.bootanim.set_orientation_<display id>`.
+
+### ThemeHomeDelay: what it waits for, and why it is pinned off
+
+Android 17 can hold the first Home launch until SystemUI has applied its colour theme:
+
+- **The hold.** `RootWindowContainer.startHomeOnTaskDisplayArea` returns without starting Home while
+  `ActivityManagerInternal.shouldDelayHomeLaunch(userId)` is true. That is the case while `isHomeLaunchDelayable()` and
+  the user isn't in `mThemeOverlayReadyUsers` (fwb `ActivityManagerService`).
+  - `isHomeLaunchDelayable()` = `com.android.systemui.shared.enable_home_delay`, and not `android.server.enable_theme_service`,
+    and not automotive, TV or watch.
+  - `scheduleHomeTimeout()` releases it after `HOME_LAUNCH_TIMEOUT_MS` = 15000 ms.
+- **The release.** SystemUI's `ThemeOverlayController.start()` reads the wallpaper colours on a background thread.
+  - It then runs `reevaluateSystemTheme()`, then `updateThemeOverlays()`, then `ThemeOverlayApplier.applyCurrentUserOverlays()`.
+  - That commits an `OverlayManager` transaction (the Monet palettes, accent, the LineageOS black theme).
+  - Its completion callback calls `ActivityManager.setThemeOverlayReady(user)`, which starts Home on all displays.
+- **A trap in that path.** `reevaluateSystemTheme(forceReload=false)` returns early when the seed colour equals the previous one.
+  - The previous colour starts as `Color.TRANSPARENT`, and with no wallpaper colours (null) the seed is also `TRANSPARENT`.
+  - `forceReload` is only true on the first boot of a new build (`shouldForceReloadForVersion`: `ro.build.date.utc` vs the stored palette version).
+  - So with the wallpaper service off (`BananaFrameworksAggressive`: `config_enableWallpaperService` = false) and the delay on,
+    every later boot would never report ready and **Home would wait the full 15 s**.
+- **The flag's value at lineage-24.0.**
+  - The flag is declared in frameworks/libs/systemui `aconfig/systemui.aconfig` (container "system", not fixed read-only).
+  - No release sets a value for it: neither build/release at `android-17.0.0_r1` (the AOSP tag in LineageOS's manifest), in any
+    release directory, nor `vendor/lineage/release/aconfig/cp2a`. LineageOS builds release `cp2a` (`vendor/lineage/vars/aosp_target_release`).
+  - So the flag is DISABLED but READ_WRITE: off at build time, but a device_config value in namespace `systemui` (for example
+    from Google services on the full edition) could switch it on at runtime.
+  - `android.server.enable_theme_service`, the replacement that skips the hold, is ENABLED only in `trunk_staging`, not in cp2a.
+- **The fix (least invasive).**
+  - Pin `enable_home_delay` to DISABLED, READ_ONLY, through a release-config contribution: `android/homeboot/release`,
+    registered with `PRODUCT_RELEASE_CONFIG_MAPS` in home-boot.mk.
+  - This is the mechanism `build/make/core/release_config.mk` offers products. It is the same layout as
+    `vendor/lineage/release`, which pins other SystemUI flags the same way.
+  - Effect: `isHomeLaunchDelayable()` is a constant false, Home starts as soon as the system is ready, and no runtime
+    value can bring the 15 s hold back.
+  - SystemUI still applies its theme, just not on Home's critical path.
+  - A fixed preset colour (`THEME_CUSTOMIZATION_OVERLAY_PACKAGES`) would only shorten the hold, not remove it, and is
+    not needed with the flag off.
+- **Unverified.** The release-config tool must accept this contribution (two maps naming "cp2a"; LineageOS's own map
+  does the same on top of AOSP's), and the build must merge the value set into `RELEASE_ACONFIG_VALUE_SETS`. Confirm
+  with `printflags | grep enable_home_delay` on a build. On the Thor, `boot-markers.sh` must print
+  "ThemeHomeDelay off".
+
+### Dock (HDMI/DP): what puts Cocoon on the external display
+
+Read at lineage-24.0 (fwb `services/core/java/com/android/server/display` and `.../wm`). Release values come from
+build/release at android-17.0.0_r1, cp1a, which cp2a inherits.
+
+1. **The external display starts disabled.**
+   - `ExternalDisplayPolicy.handleExternalDisplayConnectedLocked` turns it off and waits for the user to accept
+     SystemUI's connected-display prompt.
+   - It skips the prompt only if the display is enabled in the device-state layout, or with
+     `persist.sys.display.enable_on_connect.external=true` on userdebug and eng builds (`shouldAutoEnable`).
+   - The property is the opt-in `BANANA_DOCK_HOME=true` in home-boot.mk.
+2. **Extended, not mirrored, by default.**
+   - `enable_display_content_mode_management` is ENABLED and READ_ONLY in cp1a, inherited by cp2a.
+   - `LocalDisplayAdapter` gives a public external display `FLAG_ALLOWS_CONTENT_MODE_SWITCH`.
+     `config_localDisplaysMirrorContent` (config.xml:3543; false on the Thor through hardware/ayn) applies to internal
+     displays only (`shouldOwnContentOnly`).
+   - The content mode follows `Settings.Secure.mirror_built_in_display`: 0, the default, means extended
+     (`DisplayManagerService`, `setCanHostTasksLocked(!mMirrorBuiltInDisplay)`).
+   - `DisplayContent.updateContentMode` then calls `DisplayWindowSettings.setShouldShowSystemDecorsLocked(true)`.
+     That starts system decorations and the secondary home on the display, through
+     `RootWindowContainer.startSystemDecorations`.
+   - The home comes from `resolveSecondaryHomeActivity`, i.e. Cocoon's `SECONDARY_HOME`, so Cocoon appears on the TV
+     with no overlay at all.
+   - `mirror_built_in_display` has no SettingsProvider default: it is `@SuppressLint("NoSettingsProvider")` in
+     `Settings.java`, and 0 when unset.
+3. **Settings that do NOT matter here.**
+   - `config_supportsSystemDecorsOnSecondaryDisplays` (config.xml:4893, true) is not read by WindowManager's sources
+     at this tag.
+   - The developer option `Settings.Global.DEVELOPMENT_FORCE_DESKTOP_MODE_ON_EXTERNAL_DISPLAYS` (force desktop mode) is
+     ignored while content-mode management is on (`DisplayContent.isPublicSecondaryDisplayWithDesktopModeForceEnabled`
+     returns false).
+   - `display_settings.xml` entries (`shouldShowSystemDecors`, `isHomeSupported`) are keyed by display unique id (EDID)
+     or by port. A product copy at `/product/etc/display_settings.xml` replaces the vendor one entirely
+     (`DisplayWindowSettingsProvider.getVendorSettingsFile`), so it isn't needed for this and isn't shipped.
+4. **The Home key on the external display.** It is rejected (see "Short press"). In dock mode, "Home" has to be Cocoon's
+   own button, or the Thor menu starting Cocoon's `SECONDARY_HOME` with `ActivityOptions.setLaunchDisplayId(<external id>)`.
+5. **Making the TV the main display with the internal panels off.** A device-state layout can't name an arbitrary TV.
+   - Layout `<display>` entries take an `<address>`, a physical display id that includes the monitor's EDID, or a
+     `<port>`. For a port alone, `DeviceStateToLayoutMap` builds an address from the port number only, which its own
+     comment says should not match real displays.
+   - So a DOCKED state can't reliably make the external display the default display, and every layout must keep one
+     internal panel as `defaultDisplay`.
+   - Practical design: in DOCKED, keep the top panel as the (logical) default display but powered down, or let the
+     external display be extended with Cocoon's secondary home and launch games there.
 
 ### Measuring the boot (for the measurement harness)
 
@@ -201,7 +289,7 @@ the kernel started:
 | Marker | Source |
 |---|---|
 | `boot_progress_start`, `_preload_*`, `_system_run`, `_pms_*`, `_ams_ready`, `_enable_screen` | events log (`logcat -b events`); value is uptime ms |
-| `ThemeHomeDelay ...` | main log, ActivityManagerService |
+| `ThemeHomeDelay off / released / TIMEOUT` | main log: ActivityManagerService "not delayable" (expected with the pinned flag), SystemUI "ThemeOverlayController ready", or "not responding" (the 15 s hold happened) |
 | `home first frame (<cocoon>/...)` | main log `ActivityTaskManager: Displayed <component> for user 0: +...` (`ActivityMetricsLogger.logAppDisplayed`); the line's uptime stamp; the secondary home's line follows |
 | `wm_boot_animation_done` | events log 31007: animation stopped, screen and input enabled. **This is "usable"** |
 | `sys.boot_completed` | `bootstat -p` `boot_complete` (seconds) |
@@ -227,7 +315,7 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
   product sepolicy (types declared in `PRODUCT_PRIVATE_SEPOLICY_DIRS`) have not been through Soong or the policy
   compiler. aapt2 was not run.
 - On a Thor: no keyguard after power off/on; Cocoon first with no chooser; the bottom panel's secondary home; Home
-  hold = last app; the navigation bar switch; the animation's orientation on both panels; the boot-time saving.
+  hold = last app; the navigation bar switch; the animation's orientation (and whether the bottom panel shows it); the boot-time saving.
 - Which controller buttons physically send 580/583/591/99.
 - The full edition's Google setup wizard stepping aside on a provisioned device.
 

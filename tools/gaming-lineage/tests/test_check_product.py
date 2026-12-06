@@ -325,6 +325,12 @@ class CheckProductTest(unittest.TestCase):
             text = f.read()
         with open(p, "w") as f:
             f.write(text.replace("    BananaStrip\n", "    BananaProvisionOverlay\n"))
+        # BananaLauncher overrides the stock launchers too; take that away as well so nothing removes them
+        bp = f"{self.fx.banana}/android/launcher/Android.bp"
+        with open(bp) as f:
+            text = f.read()
+        with open(bp, "w") as f:
+            f.write(text.replace('        "Launcher3QuickStep",\n', ""))
         rc, out = self.fx.run()
         self.assertEqual(rc, 1)
         self.assertIn("ERROR forbidden module: Launcher3QuickStep would be installed", out)

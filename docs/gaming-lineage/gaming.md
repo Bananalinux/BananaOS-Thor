@@ -382,14 +382,13 @@ the integration below: `group ... readproc` in hypnos-hwd.rc (proc is mounted hi
 sepolicy `allow hypnos_hwd cgroup:dir r_dir_perms; allow hypnos_hwd cgroup:file r_file_perms;` and
 `r_dir_file(hypnos_hwd, appdomain)` (system/sepolicy grants the same to surfaceflinger).
 
-### Integration into hypnos-hwd (agent 5)
+### Integration into hypnos-hwd
 
-`android/gaming/profiles/hwd-integration.patch` (applies cleanly to android/system/hwd as of this branch): one include,
-`PROFILE` in `command()`, the timer in the poll loop, `gameprof_hwd_state_save` in `save()`,
-`gameprof_hwd_init` after `hwd_apply_all`, `gameprof_hwd_restore_now` at exit; and 15 PROFILE checks in
-`tests/hwd-test.sh`. In Android.bp: `static_libs: ["libhypnos-gameprof"]` on `hypnos-hwd` (the library is in
-`android/gaming/Android.bp`). With the patch applied on a copy, `sh android/system/hwd/tests/hwd-test.sh` passes
-95 of 95 checks (80 existing + 15 new).
+Done in android/system/hwd (the former `hwd-integration.patch`, now removed): `hypnos-hwd.c` includes
+`gameprof_hwd.h`, answers `PROFILE` in `command()`, runs the timer in its poll loop, keeps the owner's settings
+through `gameprof_hwd_state_save` in `save()`, calls `gameprof_hwd_init` after `hwd_apply_all` and
+`gameprof_hwd_restore_now` at exit. `hypnos-hwd` links `libhypnos-gameprof` (`android/gaming/Android.bp`).
+`tests/hwd-test.sh` has the PROFILE checks, and its fuzzer (`tests/hwd-fuzz.py`) sends every PROFILE sub-command.
 
 ### Tests
 

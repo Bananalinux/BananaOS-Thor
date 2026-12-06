@@ -320,6 +320,11 @@ put "$R/sys/class/power_supply/battery/capacity" 15
 "$T/hypnos-hwc" -s "$SOCK" STATS >/dev/null
 printf 'cpu  1500 0 1500 8500 0 0 0 0 0 0\n' > "$R/proc/stat"
 check "stats" "OK cpu=67 cpu_mhz=1600 cpu_c=52 gpu_c=48 gpu_mhz=680 gpu=37 mem_used_mb=1953 mem_total_mb=7812 mem_pct=25 power_state=Discharging battery=15 power_mw=-2000 fan_pct=23" STATS
+# iowait going backwards (proc(5) allows it): clamped, never wrapped into a huge busy figure
+printf 'cpu  1600 0 1600 8500 50 0 0 0 0 0\n' > "$R/proc/stat"
+"$T/hypnos-hwc" -s "$SOCK" STATS >/dev/null
+printf 'cpu  1700 0 1700 8500 0 0 0 0 0 0\n' > "$R/proc/stat"
+check "stats: iowait going backwards" "OK cpu=100 " STATS
 # sleep: lights off, back after
 check "suspend" "OK" SUSPEND
 file_is "asleep: lights off" "$R/sys/class/leds/left:stick:0/brightness" 0

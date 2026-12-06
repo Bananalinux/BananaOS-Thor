@@ -1426,7 +1426,11 @@ void hwd_stats(struct hwd *h, char *out, size_t n)
             sscanf(line, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &u, &ni, &s, &i, &w, &q, &sq, &st) == 8) {
             unsigned long long tot = u + ni + s + i + w + q + sq + st, idle = i + w;
             if (h->stat_total && tot > h->stat_total) {
-                unsigned long long dt = tot - h->stat_total, di = idle - h->stat_idle;
+                /* iowait may go backwards (proc(5)): an idle that fell, or rose by more than the total, is clamped
+                 * rather than wrapped into a busy figure in the billions */
+                unsigned long long dt = tot - h->stat_total, di = idle > h->stat_idle ? idle - h->stat_idle : 0;
+                if (di > dt)
+                    di = dt;
                 add(out, n, "cpu=%ld ", (long)((100 * (dt - di) + dt / 2) / dt));
             }
             h->stat_total = tot;

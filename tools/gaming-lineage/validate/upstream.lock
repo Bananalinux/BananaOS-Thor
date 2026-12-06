@@ -20,3 +20,5 @@ hardware_ayn     https://github.com/LineageOS/android_hardware_ayn.git          
 qcs8550_common   https://github.com/LineageOS/android_device_ayn_qcs8550-common.git lineage-24.0
 odin2thor        https://github.com/LineageOS/android_device_ayn_odin2thor.git      lineage-24.0
 selinux          https://github.com/LineageOS/android_external_selinux.git          lineage-24.0  libsepol checkpolicy secilc
+vendor_lineage   https://github.com/LineageOS/android_vendor_lineage.git            lineage-24.0  config build/tasks overlay
+build_make       https://github.com/LineageOS/android_build.git                     lineage-24.0  tools/post_process_props.py core/sysprop.mk core/product.mk core/board_config.mk core/config.mk target/product

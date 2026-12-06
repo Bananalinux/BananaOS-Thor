@@ -66,8 +66,8 @@ def tracked_files():
 
 
 def files_named(pred, top="android"):
-    base = os.path.join(repo_root(), top)
-    return [f for f in tracked_files() if f.startswith(base + os.sep) and pred(f)]
+    base = os.path.join(repo_root(), top).rstrip(os.sep) + os.sep
+    return [f for f in tracked_files() if f.startswith(base) and pred(f)]
 
 
 def is_ignored(path):

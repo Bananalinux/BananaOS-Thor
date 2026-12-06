@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# The validator's own test: runs it over fixtures/bad (a made-up tree in which every file is wrong in one known way)
+# and checks that each mistake is reported, then checks that the run fails. Uses the same cache as run.sh; offline
+# (run run.sh once first so the cache exists).
+#   bash tools/gaming-lineage/validate/tests/validate-test.sh
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+v=$here/..
+cache=${GL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gaming-lineage-validate}
+if [ ! -d "$cache/src/system_sepolicy" ] || [ ! -x "$cache/bin/bpcheck" ]; then
+    echo "SKIP validator self-test: no validator cache at $cache (run tools/gaming-lineage/validate/run.sh first)"
+    exit 0
+fi
+t=$(mktemp -d "${TMPDIR:-/tmp}/gl-selftest.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+cp -r "$here/fixtures/bad/." "$t/"
+# the forbidden-name fixture is assembled here, so that no file in the repository contains it
+printf '# a %s%s %s\n' "Gam" "ma" "OS mention" > "$t/android/etc/names.txt"
+
+out=$t/.out
+GL_CACHE=$cache bash "$v/run.sh" --repo "$t" --cache "$cache" --offline --skip tests,aapt2 > "$out" 2>&1
+st=$?
+
+pass=0
+fail=0
+expect() {   # description, fixed string expected in the output
+    if grep -qF -- "$2" "$out"; then
+        pass=$((pass + 1)); echo "ok   $1"
+    else
+        fail=$((fail + 1)); echo "FAIL $1 (expected: $2)"
+    fi
+}
+expect "run fails"                    "FAIL  bp"
+expect "Blueprint parse error"        "android/broken/Android.bp:4: Blueprint parser"
+expect "unknown module type"          "module type 'cc_bianry' is not registered"
+expect "missing source file"          "srcs: does-not-exist.c does not exist"
+expect "duplicate module"             "module 'fixture-dup' is also defined"
+expect "unresolved own module"        "required: 'banana-not-defined-anywhere' looks like ours"
+expect "duplicate prop vs LineageOS"  "dalvik.vm.systemuicompilerfilter=everything, but <lineage-24.0>/vendor_lineage/config/common.mk"
+expect "our fragments disagree"       "persist.fixture.both"
+expect "speed app already listed"     "PRODUCT_DEXPREOPT_SPEED_APPS SystemUI is already listed"
+expect "exclusive branches are fine"  "[props]"
+expect "unclosed ifeq"                "conditional(s) not closed by endif"
+expect "missing inherited makefile"   "gaming/missing.mk: no such file in this repository"
+expect "missing PRODUCT_PACKAGES"     "PRODUCT_PACKAGES 'BananaNotAModule'"
+expect "overlay name not upstream"    "bool android/config_fixtureDoesNotExist does not exist"
+expect "overlay type mismatch"        "config_dreamsSupported is a <bool> in android but a <integer> here"
+expect "unknown init command"         "unknown init command 'chmood'"
+expect "unknown service option"       "unknown service option 'usr'"
+expect "unknown capability"           "unknown capability SYS_NICER"
+expect "XML parse error"              "android/etc/broken.xml: does not parse"
+expect "shell parse error"            "android/etc/broken.sh: sh -n"
+expect "forbidden name"               "android/etc/names.txt:1: forbidden name"
+expect "SELinux neverallow"           "violated by: allow fixture_daemon sysfs_leds:file"
+if grep -q "persist.fixture.branch" "$out"; then
+    fail=$((fail + 1)); echo "FAIL values in two branches of one ifeq were compared"
+else
+    pass=$((pass + 1)); echo "ok   values in two branches of one ifeq are not compared"
+fi
+if [ $st = 0 ]; then
+    fail=$((fail + 1)); echo "FAIL run.sh exited 0 on the bad tree"
+fi
+echo "validator self-test: $pass passed, $fail failed"
+[ $fail = 0 ] || { echo "--- validator output:"; cat "$out"; exit 1; }

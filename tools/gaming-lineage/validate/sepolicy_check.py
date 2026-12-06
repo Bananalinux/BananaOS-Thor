@@ -119,10 +119,11 @@ def checkpolicy(conf, variant, outdir):
     if r.returncode == 0:
         print("[%s] %s: checkpolicy compiled the whole policy (%d KB)" % (CHECK, variant, os.path.getsize(out) // 1024))
         return True
-    for line in (r.stderr + r.stdout).strip().splitlines():
-        line = line.strip()
-        if not line or "WARNING" in line or line.startswith("checkpolicy:  loading") or "configuration loaded" in line:
-            continue
+    lines = [x.strip() for x in (r.stderr + r.stdout).strip().splitlines()]
+    specific = [x for x in lines if re.match(r"/[^:]+:\d+:ERROR", x) or "violated by" in x]
+    if not specific:
+        specific = [x for x in lines if x and "WARNING" not in x][-6:]
+    for line in specific:
         # checkpolicy 3.7 follows m4's #line markers: "<source>:<line>:ERROR '...' at token ..."
         m = re.match(r"(/[^:]+):(\d+):(ERROR.*)", line)
         # neverallow failures: "neverallow on line N of <source> (or line M of policy.conf) violated by allow ..."

@@ -83,7 +83,7 @@ public class TopView extends View {
     // the hero's picture: the focused game's screenshot and the one it replaces, crossfading (never more than two)
     private Bitmap backNow, backPrev;
     private final Spring backIn = new Spring(1, Tokens.EFFECTS_SLOW);
-    private boolean ringPlaced;
+    private boolean ringPlaced, touchHid;	// (touchHid: a swipe hid the ring, until a key or a tap shows it)
     private long lastFrame;
 
     // status, set by the activity (once a minute, and on battery or Wi-Fi changes)
@@ -137,22 +137,19 @@ public class TopView extends View {
             if (l != null) {
                 row = r;
                 // (where it was first: two games of a system can have the same title)
-                if (col >= l.size() || !same(l.get(col), was))
-                    for (int i = 0; i < l.size(); i++) if (same(l.get(i), was)) { col = i; break; }
+                if (col >= l.size() || !Tile.same(l.get(col), was))
+                    for (int i = 0; i < l.size(); i++) if (Tile.same(l.get(i), was)) { col = i; break; }
             }
         }
         clampFocus();
         if (!ringPlaced) { invalidate(); return; }	// (not laid out yet: onSizeChanged places everything)
         // the same game under the focus (a new Tile of the reload): the hero stays as it is, with the new tile's facts
         Tile now = focusedTile();
-        if (now != null && heroTile != null && same(now, heroTile)) heroTile = now;
+        if (now != null && heroTile != null && Tile.same(now, heroTile)) heroTile = now;
         focusChanged(true);
+        if (touchHid) ringAlpha.to(0);	// (a reload does not bring back a ring a swipe hid)
     }
 
-    /** the same game or app in two lists (each reload makes new tiles) */
-    private static boolean same(Tile a, Tile b) {
-        return a == b || (a.title != null && a.title.equals(b.title) && java.util.Objects.equals(a.subtitle, b.subtitle));
-    }
 
     /**
      * The hero's picture: the focused game's screenshot, decoded by the activity once the focus has rested (null:
@@ -328,6 +325,7 @@ public class TopView extends View {
     // ---- input -------------------------------------------------------------------------------------------------
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        touchHid = false;
         int n = rows.size();
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT: if (col > 0) { col--; focusChanged(true); } return true;
@@ -382,6 +380,7 @@ public class TopView extends View {
                 int[] hit = hit(e.getX(), e.getY());
                 if (hit != null) {
                     row = hit[0]; col = hit[1];
+                    touchHid = false;
                     focusChanged(true);
                     Tile t = focusedTile();
                     if (t != null) squeeze();
@@ -404,6 +403,7 @@ public class TopView extends View {
             rowScroll[h[0]].to(Math.max(0, Math.min(max, rowScroll[h[0]].target - dx)));
         }
         ringAlpha.to(0);	// (touch: no focus ring until a key moves it again)
+        touchHid = true;
         invalidate();
     }
 

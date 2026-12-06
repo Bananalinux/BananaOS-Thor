@@ -58,7 +58,7 @@ public class BottomView extends View {
     private final Spring tabIn = new Spring(1, Tokens.EFFECTS_DEFAULT), tabSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
     private int tabBefore = -1;
     private final Entrance in = new Entrance();
-    private boolean ringPlaced;
+    private boolean ringPlaced, touchHid;	// (touchHid: a touch hid the ring, until a key shows it)
     private long lastFrame;
     private String time = "";
     private int battery = -1, wifi = -1;
@@ -78,22 +78,24 @@ public class BottomView extends View {
     public void setListener(Listener l) { listener = l; }
 
     public void setApps(List<Tile> list) {
+        Tile was = tab == APPS ? focusedItem() : null;
         apps.clear();
         apps.addAll(list);
-        filter();
+        filter(was);
     }
 
     public void setRunning(List<Tile> list) {
+        Tile was = tab == RUNNING ? focusedItem() : null;
         running.clear();
         running.addAll(list);
         runCount = running.isEmpty() ? null : String.valueOf(running.size());
-        if (tab == RUNNING) clampFocus();
-        invalidate();
+        if (tab == RUNNING) refocus(was);
+        else invalidate();
     }
 
     public void setQuery(String q) {
         query = q == null ? "" : q;
-        filter();
+        filter(null);
     }
 
     public void setStatus(String time, int battery, boolean charging, int wifi) {
@@ -118,12 +120,31 @@ public class BottomView extends View {
 
     public int tab() { return tab; }
 
-    private void filter() {
+    private void filter(Tile was) {
         shown.clear();
         String q = query.trim().toLowerCase(Locale.ROOT);
         for (Tile t : apps) if (q.isEmpty() || (t.title != null && t.title.toLowerCase(Locale.ROOT).contains(q))) shown.add(t);
-        clampFocus();
-        invalidate();
+        refocus(was);
+    }
+
+    /** the focused app or card, or null (the focus elsewhere) */
+    Tile focusedItem() {
+        List<Tile> l = tab == APPS ? shown : running;
+        return area == ITEMS && index < l.size() ? l.get(index) : null;
+    }
+
+    /**
+     * The list under the focus changed (a package, a task ended or came forward, a search): the focus stays on what
+     * it was on (was; where it was first) if it is still there, else where it was, and the ring follows it there (or
+     * to the search bar or the tabs when the list is empty now), never left over a card that is gone.
+     */
+    private void refocus(Tile was) {
+        List<Tile> l = tab == APPS ? shown : running;
+        if (was != null && area == ITEMS && (index >= l.size() || !Tile.same(l.get(index), was)))
+            for (int i = 0; i < l.size(); i++) if (Tile.same(l.get(i), was)) { index = i; break; }
+        if (!ringPlaced) { clampFocus(); invalidate(); return; }
+        focusChanged(true);
+        if (touchHid) ringAlpha.to(0);	// (a list made again does not bring back a ring a touch hid)
     }
 
     // ---- geometry (dp) -------------------------------------------------------------------------------------------
@@ -240,6 +261,7 @@ public class BottomView extends View {
     // ---- input -------------------------------------------------------------------------------------------------
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        touchHid = false;
         int cols = tab == APPS && area == ITEMS ? cols() : 1;
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -298,6 +320,7 @@ public class BottomView extends View {
         if (e.getActionMasked() != MotionEvent.ACTION_UP) return true;
         float x = e.getX(), y = e.getY(), dx = x - downX, dy = y - downY;
         ringAlpha.to(0);	// (touch: no focus ring until a key comes)
+        touchHid = true;
         if (Math.abs(dx) > 16 * dp || Math.abs(dy) > 16 * dp) {
             if (tab == APPS) {
                 int rows = (shown.size() + cols() - 1) / cols();

@@ -424,6 +424,12 @@ public final class Preview {
         return dock;
     }
 
+    static List<Tile> running(int rotate) {
+        List<Tile> l = new ArrayList<>();
+        for (int i = 0; i < RUNNING.length; i++) l.add(new Tile(RUNNING[(i + rotate) % RUNNING.length], null, null));
+        return l;
+    }
+
     /** a reload (new tiles, the games played last reordered, a row added) keeps the focus on what it was on */
     static void focus() {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN, R1 = KeyEvent.KEYCODE_BUTTON_R1;
@@ -477,6 +483,31 @@ public final class Preview {
             v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, TOP_W / 2f, TOP_H - 4));
             check(true, "no games, the dock: a tap on its handle");
         } catch (RuntimeException e) { check(false, "no games, the dock: a tap on its handle: " + e); }
+
+        // the bottom screen: the Running tab's list made again (newest first: a task brought back moves to the front)
+        BottomView b = new BottomView(new Context(), tokens(null), DENSITY);
+        List<Tile> apps = new ArrayList<>();
+        for (String a : APPS) apps.add(app(a, 128, false));
+        b.setApps(apps);
+        b.setRunning(running(0));
+        b.hostLayout(BOTTOM_W, BOTTOM_H);
+        key(b, R1); key(b, R); key(b, R);
+        String card = b.focusedItem().title;
+        b.setRunning(running(2));
+        check(card.equals(b.focusedItem().title), "Running: the list reordered, the focus stays on its task");
+        b.setRunning(running(2).subList(0, 1));
+        check(b.focusedItem() != null && b.focusedItem().title.equals(RUNNING[2]), "Running: its task still there, the others gone: on it");
+        b.setRunning(new ArrayList<>());
+        check(b.focusedItem() == null, "Running: everything closed: the focus leaves the cards");
+        key(b, D); key(b, D); key(b, KeyEvent.KEYCODE_BUTTON_A); key(b, KeyEvent.KEYCODE_BUTTON_X);
+        check(true, "Running: keys with nothing running (no crash)");
+        key(b, KeyEvent.KEYCODE_BUTTON_L1); key(b, D); key(b, D); key(b, D); key(b, R);
+        Tile app = b.focusedItem();
+        List<Tile> fewer = new ArrayList<>();
+        for (String a : APPS) if (!a.equals(APPS[0])) fewer.add(app(a, 128, false));
+        b.setApps(fewer);	// (an app before it uninstalled)
+        check(app != null && app.title.equals(b.focusedItem().title), "Apps: one uninstalled before it: the focus stays on its app");
+        settle(b);
         System.out.println("focus: " + focusFailed + " failed");
         if (focusFailed > 0) System.exit(1);
     }

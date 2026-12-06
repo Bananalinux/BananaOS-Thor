@@ -90,6 +90,14 @@ public final class Tokens {
      * (Draw.tint lowers the mix for bright pictures).
      */
     public static final float HERO_TINT = 0.5f, HERO_TINT_MAX_LUMINANCE = 0.085f;
+    /**
+     * The hero's picture backdrop (the focused game's screenshot, when it has one): the most opaque it is drawn
+     * (a white screenshot at this over the surface still leaves on-surface text 4.5:1), where its left edge is as
+     * a part of the width, and how much of its own width it takes to rise from nothing to that.
+     */
+    public static final float BACKDROP_ALPHA = 0.32f, BACKDROP_LEFT = 0.3f, BACKDROP_RAMP = 0.5f;
+    /** how long the focus must rest before a backdrop is decoded (ms): fast D-pad scrolling decodes nothing */
+    public static final int BACKDROP_DELAY_MS = 140;
     /** the scrim at the foot of a picture with white text on it (black, this opaque where the text is) */
     public static final float ART_SCRIM = 0.80f;
 

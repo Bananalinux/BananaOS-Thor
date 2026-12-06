@@ -10,4 +10,6 @@ public class Bitmap {
     public int getHeight() { return img.getHeight(); }
     public int getPixel(int x, int y) { return img.getRGB(x, y); }
     public Config getConfig() { return Config.ARGB_8888; }
+    public boolean recycled;
+    public void recycle() { recycled = true; }
 }

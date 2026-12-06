@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * The games on the card, as BananaOS's menu sees them: the Thor's systems.conf (buildroot/board/thor/systems.conf,
  * the APK's copy) with the card's banana/systems.conf merged over it per key, each system's games found in
- * roms/<folder> by extension, covers in <folder>/media/box/<name>.png|jpg, and play history from the card's
+ * roms/<folder> by extension, covers in <folder>/media/box/<name>.png|jpg (screenshots in media/snap, title screens in media/title), and play history from the card's
  * banana/playstats.tsv (the same file the Linux image's menu keeps: "<system>/<rel>\tplays\tseconds\tlast").
  * Plain Java (no Android classes): scanned on a worker thread, tested on a PC (tests/java).
  */
@@ -152,6 +152,20 @@ final class Library {
         }
         String t = b.toString().replaceAll("\\s+", " ").trim();
         return t.isEmpty() ? stem : t;
+    }
+
+    /**
+     * The game's screenshot for the hero's backdrop, or null: media/snap/<name> beside its file (where media/box has
+     * its cover), else media/title/<name> (its title screen). Looked for when the game is focused, not at the scan:
+     * a library of thousands pays nothing for it. Off the main thread.
+     */
+    static File snap(Game g) {
+        File dir = g.file.getParentFile();
+        String n = g.file.getName();
+        int dot = n.lastIndexOf('.');
+        String stem = dot > 0 ? n.substring(0, dot) : n;
+        File f = cover(new File(dir, "media/snap"), stem);
+        return f != null ? f : cover(new File(dir, "media/title"), stem);
     }
 
     private static File cover(File box, String stem) {

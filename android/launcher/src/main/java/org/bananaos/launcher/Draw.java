@@ -126,6 +126,34 @@ final class Draw {
     }
 
     /**
+     * A picture center-cropped into a rectangle at an opacity that rises from nothing at its left edge over the
+     * first `ramp` of its width (the hero's backdrop: it comes out of whatever is under it, with no edge). The rise
+     * is 24 whole-pixel strips of the same picture through a clip, each a step more opaque: no shader per picture,
+     * nothing allocated.
+     */
+    void picture(Canvas c, Bitmap bm, float l, float tp, float rt, float b, float alpha, float ramp) {
+        if (alpha <= 0.004f) return;
+        float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
+        float s = Math.max(w / bw, h / bh);
+        int cw = Math.max(1, (int) (w / s)), ch = Math.max(1, (int) (h / s));
+        int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
+        src.set(x, y, x + cw, y + ch);
+        r.set(l, tp, rt, b);
+        final int steps = 24;
+        float edge = Math.round(l);
+        for (int i = 0; i <= steps; i++) {
+            float next = i == steps ? rt : Math.round(l + w * ramp * (i + 1) / steps);
+            image.setAlpha(Math.round(255 * Math.min(1f, alpha) * (i == steps ? 1f : (i + 0.5f) / steps)));
+            int save = c.save();
+            c.clipRect(edge, tp, next, b);
+            c.drawBitmap(bm, src, r, image);
+            c.restoreToCount(save);
+            edge = next;
+        }
+        image.setAlpha(255);
+    }
+
+    /**
      * A cover in a card of another shape. Box art comes in every proportion (tall cases, square ones, wide boxes):
      * one within 15% of the card's is cropped to it; any other is shown whole, centered, on its own dark tone.
      */

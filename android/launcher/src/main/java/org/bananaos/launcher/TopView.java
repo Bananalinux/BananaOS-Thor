@@ -1,6 +1,7 @@
 package org.bananaos.launcher;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.os.SystemClock;
@@ -58,6 +59,9 @@ public class TopView extends View {
     private float actionRight;	// (the action pill's right edge, for a tap)
     private String place = "";	// ("3 / 12": where the focus is in its row; made when it moves, not per frame)
     private final Paint glowAcross, glowDown, fadeDown;
+    // the hero's picture: the focused game's screenshot and the one it replaces, crossfading (never more than two)
+    private Bitmap backNow, backPrev;
+    private final Spring backIn = new Spring(1, Tokens.EFFECTS_SLOW);
     private boolean ringPlaced;
     private long lastFrame;
 
@@ -99,6 +103,21 @@ public class TopView extends View {
         invalidate();
     }
 
+    /**
+     * The hero's picture: the focused game's screenshot, decoded by the activity once the focus has rested (null:
+     * none, the color tint alone). It fades in over the one before, which is recycled once it is out: the view
+     * owns the bitmaps it is given, at most two at a time.
+     */
+    public void setBackdrop(Bitmap b) {
+        if (b == backNow) return;
+        if (backPrev != null) backPrev.recycle();
+        backPrev = backNow;
+        backNow = b;
+        backIn.snap(0);
+        backIn.to(1);
+        invalidate();
+    }
+
     public void setStatus(String time, String date, int battery, boolean charging, int wifi) {
         this.time = time; this.date = date; this.battery = battery; this.charging = charging; this.wifi = wifi;
         pct = battery >= 0 ? battery + "%" : "";
@@ -108,8 +127,10 @@ public class TopView extends View {
     // ---- geometry (dp, on the 8dp grid) ----------------------------------------------------------------------------
     // the header: the clock's baseline, the status pill; the hero: its title's baseline, the action row; the rows
     // (at rest the hero, the row of games played last and one whole shelf of covers fit the 540dp of the panel)
+    /** the hero's height for a backdrop, in dp: the activity decodes a screenshot no larger than the view by this */
+    public static final float BACKDROP_H = 320;
     private static final float SIDE = 48, CLOCK_BASE = 44, PILL_TOP = 16, PILL_H = 40, HERO_BASE = 112, ACTION_TOP = 128,
-            ACTION_H = 40, CHIP_H = 32, HEADER = 176, GLOW_H = 320, ROW_TITLE = 44, ROW_BASE = 27, BIG_W = 256, BIG_H = 128,
+            ACTION_H = 40, CHIP_H = 32, HEADER = 176, GLOW_H = BACKDROP_H, ROW_TITLE = 44, ROW_BASE = 27, BIG_W = 256, BIG_H = 128,
             BIG_FOOT = 12, SHELF_W = 96, SHELF_H = 128, SHELF_FOOT = 56, GAP = 16, DOCK_H = 64, DOCK_ICON = 44,
             DOCK_BOTTOM = 16;
 
@@ -309,19 +330,27 @@ public class TopView extends View {
         boolean moving = scrollY.step(dt);
         for (Spring s : rowScroll) moving |= s.step(dt);
         moving |= ringX.step(dt) | ringY.step(dt) | ringW.step(dt) | ringH.step(dt) | grow.step(dt) | ringAlpha.step(dt)
-                | heroIn.step(dt) | tint.step(dt) | dockUp.step(dt);
+                | heroIn.step(dt) | tint.step(dt) | dockUp.step(dt) | backIn.step(dt);
 
         Tokens t = d.t;
         float W = getWidth(), H = getHeight(), dp = d.dp;
         c.drawColor(t.surface);
-        // the backdrop: the focused picture's color behind the hero, fading into the surface (gradients, no blur)
+        // the backdrop: the focused picture's color behind the hero, fading into the surface (gradients, no blur),
+        // and over it on the right the game's screenshot when it has one, rising out of the tint from its left edge
         int glow = Draw.mix(tintFrom, tintTo, tint.value);
+        boolean pictures = backNow != null || backPrev != null;
         if (glow != t.surface) {
             d.fill.setColor(glow);
             c.drawRect(0, 0, W, GLOW_H * dp, d.fill);
             d.unit(c, glowAcross, 0, 0, W, GLOW_H * dp);
-            d.unit(c, glowDown, 0, 0, W, GLOW_H * dp);
         }
+        if (pictures) {
+            float l = W * Tokens.BACKDROP_LEFT, b = GLOW_H * dp, v = backIn.value;
+            if (backPrev != null) d.picture(c, backPrev, l, 0, W, b, (1 - v) * Tokens.BACKDROP_ALPHA, Tokens.BACKDROP_RAMP);
+            if (backNow != null) d.picture(c, backNow, l, 0, W, b, v * Tokens.BACKDROP_ALPHA, Tokens.BACKDROP_RAMP);
+            if (backPrev != null && !backIn.moving()) { backPrev.recycle(); backPrev = null; }
+        }
+        if (glow != t.surface || pictures) d.unit(c, glowDown, 0, 0, W, GLOW_H * dp);
 
         // rows (clipped under the hero)
         float rowsBottom = H;

@@ -38,7 +38,10 @@ primary is used.
 - A header with the time and date on the left and a status pill on the right (battery, Wi-Fi).
 - A hero under it for whatever is focused: its name in the display size, a filled pill that says what A does
   ("Play" for a game, "Open" for an app; a tap on it does the same), chips with the system and the play time, and
-  the focus's place in its row ("3 / 12"). The area behind it is tinted with the focused picture's color.
+  the focus's place in its row ("3 / 12"). The area behind it is tinted with the focused picture's color. A game
+  that has a screenshot (`media/snap/<name>.png|jpg` beside its file, where `media/box` has its cover, else its
+  title screen in `media/title`) also gets it there, dim, on the right, once the focus has rested on it. A game
+  without one looks as before: the layout does not change.
 - "Jump back in": the most recently played games as large 16:9 cards. A wide picture fills the card under a scrim
   with the title and the system. Box art is shown whole at the left, with the title and the system beside it.
 - One shelf per system that has games, with the number of games in its header: 3:4 cards with the title under them
@@ -83,6 +86,13 @@ The rules the two views follow. The values are in `Tokens.java`; the drawing is 
   surface to the right and downwards by two fixed gradients. A bright picture gets less, so the tint's luminance
   stays under 0.085 and the text on it keeps its contrast. The color is worked out once when the focus moves and
   crossfaded by an effects spring. Nothing reads a bitmap while drawing, and there is no blur.
+- Screenshot backdrop: over the tint, from 30% of the width (`BACKDROP_LEFT`) to the right edge, center-cropped, at
+  no more than 32% opacity (`BACKDROP_ALPHA`: an all-white screenshot at that still leaves the hero's text 4.5:1, and
+  `contrast` checks it). Its opacity rises from nothing over the first half of its width, so it has no left edge, and
+  the downward gradient returns it to the surface before the rows. It is asked for 140 ms after the focus stops
+  (`BACKDROP_DELAY_MS`; scrolling through a shelf decodes nothing), decoded on the art thread and crossfaded by an
+  effects spring. No blur. Off with the preference `backdrop` = false, or `backdrop = off` in the card's
+  `settings.conf`.
 - Focus, visible without color: a 3dp primary ring with a 3dp gap, a 1.06x scale, corners going from 16dp to 28dp,
   a stepped shadow under the card, the name under it in medium weight, and the hero changing to it. On the bottom
   screen's grid a plate also sits behind the focused cell.
@@ -102,7 +112,7 @@ The rules the two views follow. The values are in `Tokens.java`; the drawing is 
 | No allocation per frame | `onDraw` uses only fields: cached `Paint`, `Path` and `RectF`. Titles are cut to width once and cached on the `Tile` (`cut`/`cutFor`). The clock, battery percentage and tab labels are strings built when they change, not when drawn. Springs are plain floats. |
 | Nothing drawn at idle | `postInvalidateOnAnimation()` is called only while a spring moves. In the host render the springs settle in 7 to 42 frames, then no frame is asked for. The clock changes on `TIME_TICK`, once a minute. |
 | No work at idle | There is no timer except the Running tab's 3 s poll, and that only while the tab is shown. Status comes from broadcasts and a network callback. |
-| Bounded memory | Covers are decoded with `inSampleSize` to the card size, on one background-priority thread, into a 24 MB `LruCache`. Icons are held by agent 3's `Apps` model. No WebView, no Compose, no AndroidX. |
+| Bounded memory | Covers are decoded with `inSampleSize` to the card size, on one background-priority thread, into a 24 MB `LruCache`. Icons are held by agent 3's `Apps` model. The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 320dp, so 1920 x 640 x 2 bytes = 2.4 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.9 MB at worst), and recycles the rest. No WebView, no Compose, no AndroidX. |
 | Fast start | It is compiled with `speed` (`PRODUCT_DEXPREOPT_SPEED_APPS`) and not shrunk (a few dozen classes). |
 
 Target: idle PSS at most 150 MB for both panels together. **Not measured** (no device). On a device:
@@ -174,6 +184,9 @@ ones are allowed in `privapp-permissions-org.bananaos.launcher.xml`. `NETWORK_SE
 - The screenshots below are not from a device. See the next section.
 - The new look has not been seen on a Thor: the hero tint's gradients on the real panels (banding), the sizes at
   arm's length and on a TV, and frame times with the two extra full-width gradient passes are all unmeasured.
+- The screenshot backdrop has not run on a device: how long a decode takes from the card, the memory figures above
+  (they are arithmetic, not a measurement), and the cost of its opacity rise, which draws the picture through 25
+  clipped strips each frame it is shown or fading.
 
 ## Screenshots
 
@@ -186,7 +199,7 @@ density 2. The palettes are the fallback (no wallpaper colors) and one made-up b
 the renders only. Android's own text rendering and antialiasing differ: these are previews, not device screenshots.
 
 With `PREVIEW_MEDIA=<dir>` the script renders a second set (`-media`) whose games come from a folder of your own
-(`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the running cards), to see the launcher with
+(`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the hero's backdrop and the running cards), to see the launcher with
 a real collection. Such a folder, and anything rendered from it, stays outside the repository.
 
 The same script runs two checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
@@ -196,8 +209,9 @@ asks for no frame once they settle, and the contrast of every text and surface p
 
 - `android/launcher/tests/preview.sh`: both views allocate 0 bytes per frame over 720 frames each with their springs
   moving (counted under `-Xint`; a control run with an allocating text measure shows the count is not blind), ask
-  for no frame once settled, and pass the contrast check.
-- `android/launcher/tests/run.sh`: the launch-table checks ported from the C++ tests, library fixtures, and the real
+  for no frame once settled, and pass the contrast check. The measured frames include screenshot backdrops arriving
+  and crossfading.
+- `android/launcher/tests/run.sh`: the launch-table checks ported from the C++ tests, library fixtures (the backdrop's `media/snap`, `media/title` and none among them), and the real
   `launch.conf` against the real `systems.conf` (55 systems). Then agent 3's model tests (`tests/java/run.sh`), then,
   if `ANDROID_JAR` is set, all sources compiled against `android.jar` (platform 37.2). All pass.
 - The manifest was linked with aapt2 37. The overlay's names were checked against `android` with

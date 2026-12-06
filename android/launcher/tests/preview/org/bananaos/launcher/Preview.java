@@ -201,6 +201,7 @@ public final class Preview {
         t.meta = meta;
         t.tone = (system.hashCode() & 0x7fffffff) % 3;	// (as HomeActivity.tile)
         // (covers come in every proportion: some of the made-up ones are square, as many real boxes are)
+        if (pictures && !in(NO_ART, title) && title.length() % 4 != 1) t.payload = "snap";	// (most games have a screenshot)
         if (pictures && !in(NO_ART, title)) { t.image = art(title, (title.length() % 5 == 0) ? h : w, h); t.average = average(t.image); }
         return t;
     }
@@ -247,7 +248,23 @@ public final class Preview {
         t.tone = (system.hashCode() & 0x7fffffff) % 3;
         t.image = load(new File(new File(media, system), title + ".png"), w, h);
         t.average = average(t.image);
+        File snap = new File(new File(media, system), title + ".snap.png");
+        if (snap.isFile()) t.payload = snap;
         return t;
+    }
+
+    /**
+     * What HomeActivity does once the focus has rested (Tokens.BACKDROP_DELAY_MS): the focused game's screenshot to
+     * the view, or none. Here it is a generated picture, or the game's .snap.png from the media folder.
+     */
+    static void backdrop(View view) {
+        if (!(view instanceof TopView)) return;
+        TopView v = (TopView) view;
+        Tile t = v.focusedTile();
+        Bitmap b = null;
+        if (t != null && t.payload instanceof File) b = load((File) t.payload, 320, 240);
+        else if (t != null && t.payload != null) b = art(t.title + " snap", 640, 360);
+        v.setBackdrop(b);
     }
 
     static List<TopView.Row> mediaRows() {
@@ -329,6 +346,12 @@ public final class Preview {
 
     /** frames at 120 Hz on a canvas that draws nothing, until the view stops asking for more (at most 3 s) */
     static void settle(View v) {
+        still(v);
+        backdrop(v);
+        still(v);
+    }
+
+    static void still(View v) {
         Canvas none = new Canvas(null, 0, 0);
         for (int i = 0; i < 360; i++) {
             int before = v.animationFrames;
@@ -474,6 +497,11 @@ public final class Preview {
             System.out.printf("  %-58s %5.2f:1%s%n", "onSurfaceVariant / hero tint (the date)", worstVariant, worstVariant < 4.5f ? "  FAIL" : "");
             System.out.printf("  %-58s %5.2f:1%s%n", "onSurface / chip on hero tint", worstChip, worstChip < 4.5f ? "  FAIL" : "");
             if (worst < 4.5f || worstChip < 4.5f || worstVariant < 4.5f) bad = true;
+            // the hero's picture backdrop, were the screenshot all white: the name over it at its most opaque, and the place counter there, lower, where the downward fade has put half the surface back
+            int name = Draw.mix(t.surface, 0xFFFFFFFF, Tokens.BACKDROP_ALPHA);
+            int place = Draw.mix(t.surface, 0xFFFFFFFF, Tokens.BACKDROP_ALPHA * 0.55f);
+            pair("onSurface / white screenshot backdrop, right edge", t.onSurface, name);
+            pair("onSurfaceVariant / white backdrop at the counter", t.onSurfaceVariant, place);
             // white on the art scrim's foot, over a white picture (the worst case); the subtitle is 85% white
             int foot = Draw.mix(0xFFFFFFFF, 0xFF000000, Tokens.ART_SCRIM);
             pair("white / scrim foot over a white picture", 0xFFFFFFFF, foot);
@@ -501,7 +529,7 @@ public final class Preview {
         Paint.realMetrics = false;
         // warm up: every key once (class loading, the tiles' titles cut and kept)
         for (int pass = 0; pass < 2; pass++)
-            for (int code : codes) { key(v, code); for (int f = 0; f < 40; f++) { SystemClock.now += FRAME; v.hostDraw(counting); } }
+            for (int code : codes) { key(v, code); backdrop(v); for (int f = 0; f < 40; f++) { SystemClock.now += FRAME; v.hostDraw(counting); } }
         settle(v);
         Paint.realMetrics = !control ? false : true;
         long b0 = mx.getThreadAllocatedBytes(id), b1 = mx.getThreadAllocatedBytes(id), probe = b1 - b0;
@@ -510,6 +538,7 @@ public final class Preview {
         counting.calls = 0;
         for (int code : codes) {
             key(v, code);	// (a key: outside the measured frames, as on the device)
+            backdrop(v);	// (and a decoded screenshot arriving: the crossfade is in the measured frames)
             for (int f = 0; f < 40; f++) {	// 40 frames at 120 Hz, the springs moving through most of them
                 SystemClock.now += FRAME;
                 int before = v.animationFrames;

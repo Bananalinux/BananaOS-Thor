@@ -72,6 +72,9 @@ public final class ModelTest {
         write(new File(roms, "gba/sub/Fruit Fighters [!].gba"), "x");
         write(new File(roms, "gba/readme.txt"), "x");
         write(new File(roms, "gba/media/box/Monkey Puzzle League (USA).png"), "x");
+        write(new File(roms, "gba/media/snap/Monkey Puzzle League (USA).jpg"), "x");
+        write(new File(roms, "gba/media/title/Monkey Puzzle League (USA).png"), "x");
+        write(new File(roms, "gba/sub/media/title/Fruit Fighters [!].png"), "x");
         write(new File(roms, "psp/Peel Quest.iso"), "x");
         write(new File(data, "systems.conf"), "[psp]\nname = PSP (card)\n[gba]\next = gba\n");
         write(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba\t3\t600\t1700000000\t1\t9\n");
@@ -89,6 +92,10 @@ public final class ModelTest {
         check(g.games.get(0).title.equals("Fruit Fighters") && g.games.get(1).title.equals("Monkey Puzzle League"), "titles without tags, sorted");
         check(g.games.get(1).cover != null && g.games.get(0).cover == null, "the box art in media/box by the file's name");
         check(l.recent(5).size() == 1 && l.recent(5).get(0).plays == 3, "the recent games from playstats.tsv");
+        File snap = Library.snap(g.games.get(1)), title = Library.snap(g.games.get(0));
+        check(snap != null && snap.getPath().endsWith("gba/media/snap/Monkey Puzzle League (USA).jpg"), "the backdrop: media/snap by the file's name, before media/title");
+        check(title != null && title.getPath().endsWith("gba/sub/media/title/Fruit Fighters [!].png"), "the backdrop: media/title when there is no snap");
+        check(Library.snap(l.system("psp").games.get(0)) == null, "the backdrop: none (the color tint alone)");
         Library.record(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba", 1, 0, 1800000000L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 0, 1800000001L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, 120, 1800000100L);

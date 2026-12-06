@@ -84,7 +84,8 @@ is not settled on both sides (pending, skipped, error) keeps the verdict at INCO
 
 **PASS** when every limit holds and there is no feature regression; **FAIL** when a limit fails or a feature
 regresses; **INCOMPLETE** when a limit has no data on a side or a parity row is open. The report also lists goals
-not met, limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05),
+not met, limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05; tied
+values keep their mid-ranks and the exact p counts every split of the pooled runs),
 and metrics with too few runs to detect any difference.
 
 ### Runs and statistics
@@ -114,11 +115,12 @@ Ours is measured in the **lite** edition (no Google apps), the RAM-minimum build
 second run of the **full** edition (`label = ours-full`, `edition = full`) is the one comparable with stock's
 Google Play, and has its own RAM targets.
 
-**RAM** (`bench ram`), per run: reboot; wait for `sys.boot_completed`; wake, dismiss the keyguard, keep the
-screens on (`svc power stayon true`), Wi-Fi and Bluetooth on; Home; 5 minutes on Home; `am kill-all`
-(drops cached background apps so neither side is judged by its app cache), 30 s; then `/proc/meminfo` and
-`dumpsys meminfo`. Then the game (cold start), 10 minutes, the same two dumps, and whether the game's process
-survived (same pid, no lmkd or ActivityManager kill line naming it in logcat). 5 runs, median.
+**RAM** (`bench ram`), per run: reboot; wait until the new boot (a new kernel boot id) reports `sys.boot_completed`;
+wake, dismiss the keyguard, keep the screens on (`svc power stayon true`), Wi-Fi and Bluetooth on; Home; 5 minutes on
+Home; `am kill-all` (drops cached background apps so neither side is judged by its app cache), 30 s; then
+`/proc/meminfo` and `dumpsys meminfo`. Then the game (cold start), 10 minutes, the same two dumps, and whether the
+game's process survived (same pid, no lmkd or ActivityManager kill line naming it in logcat; a game that was not
+running 3 s after its start gives no value, so the report says INCOMPLETE rather than "killed"). 5 runs, median.
 
 **Timings** (`bench timing`), 10 runs each:
 
@@ -273,10 +275,12 @@ Checked on a PC (no Thor):
   summary apart from lines not parsed (13: ION; 17: Global Mapped Bitmaps, Kernel CMA); `--list` a bare
   `name#seq` per line on 13; `--latency` as in "Frame sources". The comparison caught one fixture error (the
   13 framestats column order, which had been written from memory);
-- 73 host tests (`bench test`): the parsers against fixtures in those formats (`tests/gen_fixtures.py` makes
-  them; they are synthesized, not recorded), the statistics, the action compiler (generated device scripts pass
-  `dash -n`), the parity runner, targets and report, the protocol steps against a scripted device (`FakeAdb`),
-  and the command line end to end through the sh entry point with `tests/fake-adb`;
+- 81 host tests (`bench test`, a few seconds: the protocol runs on a virtual clock): the parsers against fixtures in
+  those formats (`tests/gen_fixtures.py` makes them; they are synthesized, not recorded), the statistics (the exact
+  rank test against a brute-force enumeration), the real `Adb` class's reboot wait against a scripted adb, the action
+  compiler (generated device scripts pass `dash -n`), the parity runner, targets and report, the protocol steps
+  against a scripted device (`FakeAdb`), and the command line end to end through the sh entry point with
+  `tests/fake-adb`;
 - `boot-markers.sh` run on sample logs, and its output parsed.
 
 Not checked (needs a Thor, on both firmwares):

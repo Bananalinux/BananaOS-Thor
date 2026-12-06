@@ -103,9 +103,25 @@ fi
 if [ -n "$COCOON_APK" ] && ! $DRY && [ ! -f "$COCOON_APK" ]; then
     die_usage "--cocoon-apk $COCOON_APK: no such file"
 fi
-case "$TOP" in /*) ;; *) TOP="$PWD/$TOP" ;; esac
+# Every path absolute: steps run from other directories (run_script cds into the tree or the dist folder).
+abs() { case "$1" in /*) printf '%s' "${1%/}" ;; *) printf '%s' "$PWD/${1%/}" ;; esac; }
+TOP=$(abs "$TOP")
 [ -n "$DIST" ] || DIST="$TOP/hypnos-dist"
-case "$COCOON_APK" in ""|/*) ;; *) COCOON_APK="$PWD/$COCOON_APK" ;; esac
+DIST=$(abs "$DIST")
+KEYS=$(abs "$KEYS")
+[ -z "$COCOON_APK" ] || COCOON_APK=$(abs "$COCOON_APK")
+under() { case "$1/" in "$2"/*) return 0 ;; esac; return 1; }   # under PATH DIR: PATH is DIR or inside it
+# The tree must not be inside this checkout (vendor/hypnos links back to it: Soong would walk the tree twice), and
+# the key backup must not be where git could pick it up.
+if under "$TOP" "$REPO" || under "$REPO" "$TOP"; then
+    die_usage "--dir $TOP and this checkout ($REPO) must not contain each other"
+fi
+if under "$KEYS" "$REPO"; then
+    die_usage "--keys $KEYS is inside this git checkout; keep the signing keys outside any repository"
+fi
+if under "$KEYS" "$TOP/vendor/lineage-priv"; then
+    die_usage "--keys $KEYS is inside the tree's own key folder; the backup must be somewhere else"
+fi
 STAMPS="$TOP/.hypnos-build"
 OUT_DIR="$TOP/out/target/product/$DEVICE"
 
@@ -236,7 +252,7 @@ step_manifests() {
     if [ "$HYPNOS_FROM" = local ]; then
         # The same manifest without its vendor/hypnos project: vendor/hypnos is this checkout (step links).
         note "vendor/hypnos = this checkout ($REPO), linked after the sync"
-        run_script "$TOP" "python3 -I - '$REPO/android/manifest/hypnos.xml' '$lm/hypnos.xml' <<'PY'
+        run_script "$TOP" "python3 -I - $(printf '%q %q' "$REPO/android/manifest/hypnos.xml" "$lm/hypnos.xml") <<'PY'
 import sys, xml.etree.ElementTree as ET
 src, dst = sys.argv[1], sys.argv[2]
 tree = ET.parse(src)
@@ -267,6 +283,7 @@ step_sync() {
             stamp_set sync "$key"
             return
         fi
+        [ "$try" = 3 ] && break
         note "repo sync failed (try $try of 3); retrying in 60 s with fewer jobs"
         $DRY || sleep 60
         JOBS=$(( JOBS > 4 ? JOBS / 2 : JOBS ))
@@ -295,7 +312,7 @@ step_links() {
 
 lfs_pointers() {   # lfs_pointers DIR: print the LFS-tracked files of DIR that are still pointer files
     local dir=$1 f
-    git -C "$dir" lfs ls-files -n 2>/dev/null | while read -r f; do
+    { git -C "$dir" lfs ls-files -n 2>/dev/null || true; } | while IFS= read -r f; do
         if [ ! -s "$dir/$f" ] || head -c 64 "$dir/$f" | grep -q '^version https://git-lfs'; then
             echo "$f"
         fi
@@ -360,13 +377,24 @@ step_keys() {
     elif [ -f "$KEYS/testkey.pk8" ] && [ -f "$KEYS/keys.mk" ]; then
         note "restoring your keys from $KEYS"
         run mkdir -p "$TOP/vendor/lineage-priv"
-        run rsync -a "$KEYS/" "$tk/"
+        run mkdir -p "$tk"
+        run cp -a "$KEYS/." "$tk/"
     else
         note "no keys yet: generating them with LineageOS's template (lineage/scripts/lineage-priv-template, keys.sh)"
         note "they have NO password; keep $KEYS private and backed up"
         [ -d "$TOP/lineage/scripts/lineage-priv-template" ] || $DRY || fail "lineage/scripts/lineage-priv-template is missing: the sync did not finish"
         run mkdir -p "$TOP/vendor/lineage-priv"
-        run rm -rf "$tk"
+        if [ -d "$tk" ] && ! $DRY; then
+            # never delete a private key: an earlier, unfinished generation is moved aside, not removed
+            if ls "$tk"/*.pk8 >/dev/null 2>&1; then
+                local aside
+                aside="$tk.unfinished-$(date +%Y%m%d-%H%M%S)"
+                note "$tk has keys but no complete set; moved to $aside (delete it once you are sure it is not needed)"
+                run mv "$tk" "$aside"
+            else
+                run rm -rf "$tk"
+            fi
+        fi
         run cp -r "$TOP/lineage/scripts/lineage-priv-template" "$tk"
         run_script "$tk" "./keys.sh"
     fi
@@ -374,9 +402,10 @@ step_keys() {
     if [ -f "$KEYS/testkey.x509.pem" ] && ! $DRY && ! cmp -s "$KEYS/testkey.x509.pem" "$tk/testkey.x509.pem"; then
         fail "$KEYS holds different keys from $tk; decide which to keep (see LineageOS's \"Changing keys\") and remove the other"
     fi
-    run mkdir -p "$KEYS"
-    run chmod 700 "$KEYS"
-    run rsync -a "$tk/" "$KEYS/"
+    run mkdir -p -m 700 "$KEYS"
+    run cp -a "$tk/." "$KEYS/"
+    # after the copy: cp -a gives the backup folder the tree folder's mode (usually 755)
+    run chmod -R go-rwx "$KEYS"
 }
 
 # --- build --------------------------------------------------------------------------------------------------------
@@ -392,7 +421,9 @@ source_key() {   # what the build depends on: the synced revisions, this checkou
     } | sha
 }
 
-newest_zip() { ls -t "$OUT_DIR"/lineage-*-"$PRODUCT".zip 2>/dev/null | head -1; }
+# The newest install zip, or nothing (never a failure: under set -e a failed $(...) assignment would end the script
+# silently instead of reaching the step's own message).
+newest_zip() { { ls -t "$OUT_DIR"/lineage-*-"$PRODUCT".zip 2>/dev/null || true; } | head -n 1; }
 
 step_build() {
     say "build: breakfast $PRODUCT $VARIANT, m bacon"
@@ -486,6 +517,9 @@ EOF
 }
 
 # --- main ---------------------------------------------------------------------------------------------------------
+
+# Sourced (the host tests call the steps one by one): define everything, run nothing.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 echo "build-rom.sh: HypnOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
 echo "  tree: $TOP   dist: $DIST   keys: $KEYS$($DRY && echo '   (dry run: nothing is executed)')"

@@ -139,5 +139,108 @@ printf '%s' "something else" > "$TREE/.hypnos-build/init"
 dry
 has "repo init -u"
 
+# --- options that would put the tree or the keys somewhere dangerous: exit 2 ---------------------------------------
+REPO_DIR=$(cd "$HERE/../../.." && pwd)
+for args in "--dir $REPO_DIR/tree" "--dir $REPO_DIR" "--dir $(dirname "$REPO_DIR")" "--keys $REPO_DIR/keys" \
+            "--keys $TREE/vendor/lineage-priv/keys"; do
+    CASE="unsafe: $args"
+    # shellcheck disable=SC2086
+    "$SCRIPT" --dry-run --dir "$TREE" --keys "$KEYS" $args > "$WORK/out" 2>&1
+    RC=$?
+    status 2
+done
+
+# --- the real (not dry) key and collect steps, run one by one from the sourced script ------------------------------
+# step OPTIONS... -- FUNCTION...: source build-rom.sh with OPTIONS in a subshell and call the functions; output in
+# $WORK/out, status in $RC.
+step() {
+    local opts=()
+    while [ "$1" != -- ]; do opts+=("$1"); shift; done
+    shift
+    (
+        cd "$WORK" || exit 9
+        # shellcheck disable=SC1090
+        . "$SCRIPT" --dir "$TREE" --keys "$KEYS" "${opts[@]}"
+        for f in "$@"; do "$f"; done
+    ) > "$WORK/out" 2>&1
+    RC=$?
+}
+rm -rf "$TREE" "$KEYS"
+tk="$TREE/vendor/lineage-priv/keys"
+mkdir -p "$TREE/lineage/scripts/lineage-priv-template"
+cat > "$TREE/lineage/scripts/lineage-priv-template/keys.sh" <<'SH'
+#!/bin/sh
+# stand-in for LineageOS's keys.sh: a new, different "key" on every run
+for k in releasekey platform testkey; do
+    od -An -N16 -tx1 /dev/urandom > "$k.pk8"
+    cat "$k.pk8" > "$k.x509.pem"
+done
+SH
+chmod +x "$TREE/lineage/scripts/lineage-priv-template/keys.sh"
+echo '# keys.mk' > "$TREE/lineage/scripts/lineage-priv-template/keys.mk"
+
+CASE=keys-generate
+step -- step_keys
+status 0
+has "no keys yet"
+[ -f "$tk/testkey.pk8" ] && ok || bad "$CASE: no testkey.pk8 in the tree"
+cmp -s "$tk/testkey.pk8" "$KEYS/testkey.pk8" && ok || bad "$CASE: the backup is not a copy of the tree's keys"
+[ "$(stat -c %a "$KEYS")" = 700 ] && ok || bad "$CASE: $KEYS is not mode 700"
+[ "$(stat -c %a "$KEYS/testkey.pk8")" = 600 ] && ok || bad "$CASE: the backed-up private key is readable by others"
+grep -qF -- "$(cat "$tk/testkey.pk8")" "$WORK/out" && bad "$CASE: a private key was printed" || ok
+
+CASE=keys-present
+first=$(cat "$tk/testkey.pk8")
+step -- step_keys
+status 0
+has "keys present in the tree"
+[ "$(cat "$tk/testkey.pk8")" = "$first" ] && ok || bad "$CASE: the keys changed on a re-run"
+
+CASE=keys-restore
+rm -rf "$tk"
+step -- step_keys
+status 0
+has "restoring your keys"
+[ "$(cat "$tk/testkey.pk8")" = "$first" ] && ok || bad "$CASE: the restored key is not the backed-up one"
+
+CASE=keys-conflict
+echo other > "$KEYS/testkey.x509.pem"
+step -- step_keys
+status 1
+has "holds different keys"
+[ "$(cat "$KEYS/testkey.x509.pem")" = other ] && ok || bad "$CASE: the differing backup was overwritten"
+
+CASE=keys-unfinished
+rm -rf "$KEYS" "$tk"
+mkdir -p "$tk"
+echo half > "$tk/releasekey.pk8"
+step -- step_keys
+status 0
+has "moved to"
+ls -d "$tk".unfinished-* >/dev/null 2>&1 && ok || bad "$CASE: the unfinished key folder was not kept"
+[ "$(cat "$tk".unfinished-*/releasekey.pk8 2>/dev/null)" = half ] && ok || bad "$CASE: the unfinished key was lost"
+
+CASE=collect-no-zip
+out="$TREE/out/target/product/odin2thor"
+mkdir -p "$out"
+step -- step_collect
+status 1
+has "no OTA zip in"
+
+CASE=collect-missing-image
+echo zip > "$out/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor.zip"
+step -- step_collect
+status 1
+has "boot.img is missing"
+
+CASE=collect-relative-dist
+for img in boot dtbo vbmeta vendor_boot recovery; do echo "$img" > "$out/$img.img"; done
+step --dist reldist -- step_collect print_flashing
+status 0
+d="$WORK/reldist/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor"
+[ -f "$d/SHA256SUMS" ] && (cd "$d" && sha256sum -c --quiet SHA256SUMS) && ok || bad "$CASE: no valid SHA256SUMS in $d"
+[ "$(wc -l < "$d/SHA256SUMS" 2>/dev/null)" = 6 ] && ok || bad "$CASE: SHA256SUMS does not list the zip and 5 images"
+has "adb sideload $d/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor.zip"
+
 printf 'test-build-rom: %d passed, %d failed\n' "$PASS" "$FAILS"
 [ "$FAILS" = 0 ]

@@ -2,10 +2,11 @@
 
     python3 -I hwd-fuzz.py <socket> [iterations] [seed]
 
-Sends random lines: random bytes (NULs, CRs, high bytes, over-long lines), and random sequences of the protocol's
-own words with random, extreme and malformed arguments; also more connections at once than the daemon takes.
-Replies are drained, not checked: the test is that the daemon is still there and answers PING at the end (and,
-under ASan/UBSan, that it never reported an error, which kills it). The seed makes a failure repeatable.
+Sends each command and sub-command with each extreme argument (the same every run), then random lines: random
+bytes (NULs, CRs, high bytes, over-long lines), each command with one of its sub-commands and random, extreme and
+malformed arguments, and random sequences of the protocol's own words; also more connections at once than the
+daemon takes. Replies are drained, not checked: the test is that the daemon is still there and answers PING at the
+end (and, under ASan/UBSan, that it never reported an error, which kills it). The seed makes a failure repeatable.
 """
 import random
 import socket
@@ -30,6 +31,27 @@ ARGS = [
     "invert=lx,ly,rx,ry", "mouse=1", "mouse_combo=1,2,3,4,5", "dpad=swap", "abxy=1", "home_guard=3001", "a=b=c",
     "perf=performance", "fan=max", "com.example.game", "x" * 300,
 ]
+
+
+# each command with its sub-commands, so that most structured lines reach the argument parsing
+SUBS = {
+    "FAN": ["GET", "MODE", "SET", "CURVE", "TRIPS"],
+    "LEDS": ["GET", "MODE", "COLOR", "LEVEL", "EFFECT", "SYSTEM", "SCREEN", "FOLLOW"],
+    "PERF": ["GET", "SET"], "GPUBOOST": ["ON", "OFF"], "BACKLIGHT": ["top", "bottom"], "GAME": ["START", "END"],
+    "PAD": ["GET", "REMAP", "MOUSE", "LAYOUT", "TRIGGERS", "THRESHOLD", "M1", "M2", "IGNORE", "CALIBRATION"],
+    "TOUCH": ["GET", "RESTORE", "top", "bottom"], "BYPASS": ["GET", "ON", "OFF"],
+    "PROFILE": ["FOREGROUND", "FG", "ACTIVE", "GET", "SET", "CLEAR", "LIST"],
+}
+
+
+def rand_command(rng):
+    cmd = rng.choice(sorted(SUBS))
+    words = [cmd, rng.choice(SUBS[cmd])]
+    if cmd == "PAD" and words[1] == "REMAP":
+        words.append(rng.choice(["SET", "OFF", "RESET", "GET"]))
+    for _ in range(rng.randrange(0, 4)):
+        words.append(rng.choice(ARGS) if rng.random() < 0.8 else rng.choice(WORDS))
+    return " ".join(words).encode()
 
 
 def rand_bytes(rng):
@@ -81,11 +103,22 @@ def main():
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1
     rng = random.Random(seed)
     s = connect(path)
+    # first a sweep, the same every run: each command and sub-command with each extreme argument once
+    for cmd in sorted(SUBS):
+        for sub in SUBS[cmd]:
+            for arg in ARGS:
+                try:
+                    s.sendall(("%s %s %s\n" % (cmd, sub, arg)).encode())
+                    drain(s)
+                except OSError:
+                    s.close()
+                    s = connect(path)
     for i in range(iters):
         if rng.random() < 0.02:   # a fresh connection now and then (the old one may have been dropped)
             s.close()
             s = connect(path)
-        line = rand_bytes(rng) if rng.random() < 0.3 else rand_words(rng)
+        r = rng.random()
+        line = rand_bytes(rng) if r < 0.2 else rand_command(rng) if r < 0.6 else rand_words(rng)
         if b"QUIT" in line.upper():
             line = line.upper().replace(b"QUIT", b"QUIZ")
         end = rng.choice([b"\n", b"\r\n", b"\n\n"])

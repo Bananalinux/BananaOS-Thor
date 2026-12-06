@@ -43,17 +43,22 @@ rm -rf "$empty"
 # 2 ---------------------------------------------------------------------------------------------------------------
 z="$top/bootanimation/zip"
 head -1 "$z/desc.txt" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' && ok "desc.txt header" || bad "desc.txt header"
-# every part line: TYPE COUNT PAUSE PATH, and no "c" part (it would play to completion after boot)
+# every part line: TYPE COUNT PAUSE PATH. No "c" part (it would play to completion after boot): every part is "p" or
+# "f", which BootAnimation stops at the next frame once exit is requested, whatever its count. The last part loops.
+last=$(tail -n 1 "$z/desc.txt")
 tail -n +2 "$z/desc.txt" | while read -r t c p d rest; do
     case "$t" in p|f) ;; *) echo "FAIL part type $t"; exit 1 ;; esac
-    [ "$c" = 0 ] || { echo "FAIL part $d must loop (count 0)"; exit 1; }
+    case "$c" in ''|*[!0-9]*) echo "FAIL part $d count $c"; exit 1 ;; esac
     ls "$z/$d"/*.png >/dev/null 2>&1 || { echo "FAIL no frames in $d"; exit 1; }
-done && ok "parts loop, no play-to-completion part" || fail=1
-n=$(ls "$z/part0"/*.png | wc -l)
-[ "$n" -ge 1 ] && ok "$n frames" || bad "frames"
+done && ok "parts stop at once, no play-to-completion part" || fail=1
+set -- $last
+[ "$2" = 0 ] && ok "the last part loops" || bad "the last part loops (count 0)"
+parts=$(tail -n +2 "$z/desc.txt" | awk '{print $4}')
+n=$(cat $(for d in $parts; do echo "$z/$d"/*.png; done) 2>/dev/null | wc -c)
+[ "$n" -gt 0 ] && ok "$(ls $(for d in $parts; do echo "$z/$d"/*.png; done) | wc -l) frames" || bad "frames"
 if command -v zip >/dev/null && command -v unzip >/dev/null; then
     tmp=$(mktemp -d)
-    (cd "$z" && zip -0 -q -r "$tmp/b.zip" desc.txt part0)
+    (cd "$z" && zip -0 -q -r "$tmp/b.zip" desc.txt $parts)
     unzip -v "$tmp/b.zip" | awk 'NR>3 && $2 ~ /^(Stored|Defl)/ {print $2}' | sort -u | grep -qx Stored \
         && ok "zip entries stored" || bad "zip entries stored"
     unzip -l "$tmp/b.zip" | grep -q ' desc.txt$' && ok "desc.txt at zip root" || bad "desc.txt at zip root"

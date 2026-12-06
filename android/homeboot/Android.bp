@@ -41,8 +41,8 @@ runtime_resource_overlay {
     manifest: "overlay/LineageSettingsProvider/AndroidManifest.xml",
 }
 
-// The boot animation: one looping "p" part that stops within a frame of boot completing (bootanimation/
-// make-bootanimation.py says why). Stored, not compressed (cmds/bootanimation/FORMAT.md requires it), the same way
+// The boot animation: a "p" part played once, then a looping one; both stop within a frame of boot completing
+// (bootanimation/make-bootanimation.py says why). Stored, not compressed (cmds/bootanimation/FORMAT.md requires it), the same way
 // vendor/lineage/bootanimation/gen-bootanimation.sh zips LineageOS's (soong_zip -L 0).
 genrule {
     name: "gen-hypnos-bootanimation.zip",
@@ -50,10 +50,11 @@ genrule {
     tool_files: [
         "bootanimation/zip/desc.txt",
         "bootanimation/zip/part0/0*.png",
+        "bootanimation/zip/part1/0*.png",
     ],
     out: ["hypnos-bootanimation.zip"],
     cmd: "d=$$(dirname $(location bootanimation/zip/desc.txt)) && " +
-        "$(location soong_zip) -L 0 -o $(out) -C $$d -f $$d/desc.txt -D $$d/part0",
+        "$(location soong_zip) -L 0 -o $(out) -C $$d -f $$d/desc.txt -D $$d/part0 -D $$d/part1",
 }
 
 // Installed beside LineageOS's /product/media/bootanimation.zip (which stays, for a build without this fragment);

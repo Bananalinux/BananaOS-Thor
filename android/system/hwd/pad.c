@@ -7,9 +7,12 @@
  * and games see the same controller. The remap layer only runs when PAD REMAP holds something other than the
  * identity: with nothing to change, the pad is never grabbed.
  *
+ * Force feedback: where the real pad has it, the virtual pad offers the same effects and passes uploads, erases and
+ * plays through (padff.h). AYN's built-in pad has none (moorechip-joystick.c registers no EV_FF): the Thor's rumble is
+ * the system vibrator, which this layer doesn't touch.
+ *
  * Not on a Thor yet: whether the grabbed original still shows in Android's input device list (it sends nothing
- * while grabbed), and rumble: the virtual pad has no force feedback, so a game's rumble on the pad is lost while the
- * layer runs (docs/gaming-lineage/parity.md).
+ * while grabbed).
  */
 #include "parity.h"
 
@@ -78,6 +81,32 @@ static void emit_cb(void *ctx, int dev, int type, int code, int value)
     if (write(fd, &ev, sizeof ev) < 0) {}   /* a full queue drops the event, as the kernel would */
 }
 
+/* the real pad's side of padff */
+static int ff_upload(void *ctx, struct ff_effect *e)
+{
+    struct parity *p = ctx;
+    return ioctl(p->pad_fd, EVIOCSFF, e) < 0 ? -errno : 0;
+}
+
+static int ff_erase(void *ctx, int id)
+{
+    struct parity *p = ctx;
+    return ioctl(p->pad_fd, EVIOCRMFF, id) < 0 ? -errno : 0;
+}
+
+static void ff_event(void *ctx, int code, int value)
+{
+    struct parity *p = ctx;
+    struct input_event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = EV_FF;
+    ev.code = (unsigned short)code;
+    ev.value = value;
+    if (write(p->pad_fd, &ev, sizeof ev) < 0) {}
+}
+
+static const struct padff_ops FF_OPS = {ff_upload, ff_erase, ff_event};
+
 static int uinput_open(struct hwd *h)
 {
     char path[HWD_PATH];
@@ -112,7 +141,8 @@ static int make_mouse(struct hwd *h)
 
 int pad_remap_start(struct parity *p, struct hwd *h)
 {
-    unsigned long evbits[NLONGS(EV_CNT)], keybits[NLONGS(KEY_CNT)], absbits[NLONGS(ABS_CNT)];
+    unsigned long evbits[NLONGS(EV_CNT)], keybits[NLONGS(KEY_CNT)], absbits[NLONGS(ABS_CNT)], ffbits[NLONGS(FF_CNT)];
+    int neffects = 0;
     struct input_id id;
     struct uinput_setup us;
     struct padmap_cfg c;
@@ -134,6 +164,21 @@ int pad_remap_start(struct parity *p, struct hwd *h)
     }
     ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keybits), keybits);
     ioctl(fd, EVIOCGBIT(EV_ABS, sizeof absbits), absbits);
+    memset(ffbits, 0, sizeof ffbits);
+    if (TEST_BIT(EV_FF, evbits)) {
+        /* force feedback: the effects go to the real pad, which needs it open for writing */
+        int rw = open(p->pad_path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (rw >= 0 && ioctl(rw, EVIOCGBIT(EV_FF, sizeof ffbits), ffbits) >= 0 &&
+            ioctl(rw, EVIOCGEFFECTS, &neffects) >= 0 && neffects > 0) {
+            close(fd);
+            fd = rw;
+        } else {
+            if (rw >= 0)
+                close(rw);
+            memset(ffbits, 0, sizeof ffbits);
+            neffects = 0;
+        }
+    }
     if ((ui = uinput_open(h)) < 0) {
         close(fd);
         return -1;
@@ -163,8 +208,15 @@ int pad_remap_start(struct parity *p, struct hwd *h)
             p->map.raw[a] = p->map.out[a] = ai.value;
         }
     }
+    if (neffects > 0) {
+        ioctl(ui, UI_SET_EVBIT, EV_FF);
+        for (int b = 0; b < FF_CNT; b++)
+            if (TEST_BIT(b, ffbits))
+                ioctl(ui, UI_SET_FFBIT, b);
+    }
     memset(&us, 0, sizeof us);
     us.id = id;      /* the same ids: the same .kl and the same controller to a game */
+    us.ff_effects_max = (unsigned)(neffects > PADFF_MAX ? PADFF_MAX : neffects);
     snprintf(us.name, sizeof us.name, "Banana Pad");
     if (ioctl(ui, UI_DEV_SETUP, &us) < 0 || ioctl(ui, UI_DEV_CREATE) < 0) {
         close(ui);
@@ -179,6 +231,8 @@ int pad_remap_start(struct parity *p, struct hwd *h)
     }
     p->pad_fd = fd;
     p->ui_pad_fd = ui;
+    p->ff_on = neffects > 0;
+    padff_init(&p->ff, &FF_OPS, p);
     p->ui_mouse_fd = c.mouse_enabled ? make_mouse(h) : -1;
     p->map.emit = emit_cb;
     p->map.ctx = p;
@@ -187,6 +241,9 @@ int pad_remap_start(struct parity *p, struct hwd *h)
 
 void pad_remap_stop(struct parity *p)
 {
+    if (p->ff_on && p->pad_fd >= 0)
+        padff_clear(&p->ff);   /* nothing left playing on the real pad */
+    p->ff_on = 0;
     if (p->pad_fd >= 0) {
         ioctl(p->pad_fd, EVIOCGRAB, 0);
         close(p->pad_fd);
@@ -218,6 +275,40 @@ void pad_remap_read(struct parity *p, long long now_ms)
         }
         for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++)
             padmap_event(&p->map, now_ms, ev[i].type, ev[i].code, ev[i].value);
+    }
+}
+
+/* the virtual pad's side: a game's uploads and erases (answered through uinput's begin/end handshake) and plays */
+void pad_remap_ui_read(struct parity *p)
+{
+    struct input_event ev[16];
+    for (;;) {
+        ssize_t r = read(p->ui_pad_fd, ev, sizeof ev);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            return;
+        for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++) {
+            if (ev[i].type == EV_UINPUT && ev[i].code == UI_FF_UPLOAD) {
+                struct uinput_ff_upload up;
+                memset(&up, 0, sizeof up);
+                up.request_id = (unsigned)ev[i].value;
+                if (ioctl(p->ui_pad_fd, UI_BEGIN_FF_UPLOAD, &up) < 0)
+                    continue;
+                up.retval = padff_upload(&p->ff, &up.effect);
+                ioctl(p->ui_pad_fd, UI_END_FF_UPLOAD, &up);
+            } else if (ev[i].type == EV_UINPUT && ev[i].code == UI_FF_ERASE) {
+                struct uinput_ff_erase er;
+                memset(&er, 0, sizeof er);
+                er.request_id = (unsigned)ev[i].value;
+                if (ioctl(p->ui_pad_fd, UI_BEGIN_FF_ERASE, &er) < 0)
+                    continue;
+                er.retval = padff_erase(&p->ff, (int)er.effect_id);
+                ioctl(p->ui_pad_fd, UI_END_FF_ERASE, &er);
+            } else if (ev[i].type == EV_FF) {
+                padff_event(&p->ff, ev[i].code, ev[i].value);
+            }
+        }
     }
 }
 

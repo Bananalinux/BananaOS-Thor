@@ -584,8 +584,8 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
 
     while (!quit) {
-        struct pollfd pf[3 + MAX_CLIENTS + MAX_INPUTS];
-        int kind[3 + MAX_CLIENTS + MAX_INPUTS], idx[3 + MAX_CLIENTS + MAX_INPUTS], n = 0;
+        struct pollfd pf[5 + MAX_CLIENTS + MAX_INPUTS];
+        int kind[5 + MAX_CLIENTS + MAX_INPUTS], idx[5 + MAX_CLIENTS + MAX_INPUTS], n = 0;
         long long t = now_ms(), deadline = t + 60000;
         int timeout;
 
@@ -652,6 +652,14 @@ int main(int argc, char **argv)
             pf[n] = (struct pollfd){.fd = P.pad_fd, .events = POLLIN};
             kind[n++] = 4;
         }
+        if (P.watch_fd >= 0) {   /* another writer of the pad's nodes (AynParts) */
+            pf[n] = (struct pollfd){.fd = P.watch_fd, .events = POLLIN};
+            kind[n++] = 6;
+        }
+        if (P.ff_on && P.ui_pad_fd >= 0) {   /* a game's rumble on the virtual pad */
+            pf[n] = (struct pollfd){.fd = P.ui_pad_fd, .events = POLLIN};
+            kind[n++] = 5;
+        }
         for (int i = 0; i < MAX_INPUTS; i++)
             if (inputs[i].fd >= 0) {
                 pf[n] = (struct pollfd){.fd = inputs[i].fd, .events = POLLIN};
@@ -686,6 +694,13 @@ int main(int argc, char **argv)
                 break;
             case 4:
                 pad_remap_read(&P, now_ms());
+                break;
+            case 5:
+                if (P.ui_pad_fd >= 0)
+                    pad_remap_ui_read(&P);
+                break;
+            case 6:
+                parity_watch_read(&P, &H);
                 break;
             }
         }

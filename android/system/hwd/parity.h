@@ -13,6 +13,7 @@
 #define BANANA_HWD_PARITY_H
 
 #include "hw.h"
+#include "padff.h"
 #include "padmap.h"
 
 struct parity_config {
@@ -24,6 +25,7 @@ struct parity_config {
     char pad_name[128];          /* the built-in pad's input name: "Xbox Wireless Controller" */
     int bypass_floor_pct;        /* under this, bypass gives way and the battery charges (15) */
     int bypass_resume_pct;       /* and bypass comes back at this (20) */
+    char reassert_ms[64];        /* after start, when the pad and lights are checked and put back ("10000,30000,...") */
 };
 
 struct parity_state {
@@ -43,8 +45,13 @@ struct parity {
     int touch_fd[2];             /* top, bottom: the grabbed digitiser (touch off), or -1 (not kept across starts) */
     struct padmap map;
     int pad_fd, ui_pad_fd, ui_mouse_fd;   /* the grabbed pad, the virtual pad and mouse (uinput) */
+    int ff_on;                   /* the real pad has force feedback, passed through (padff.h) */
+    struct padff ff;
     char pad_path[HWD_PATH];
     long long next_bypass, next_remap;
+    int watch_fd;                /* inotify on the pad's nodes: another writer (AynParts) is answered at once */
+    long long started_ms;        /* for reassert_ms */
+    int reassert_done;           /* how many of reassert_ms have run */
 };
 
 void parity_init(struct parity *p, struct hwd *h, const char *conf);
@@ -57,11 +64,16 @@ int parity_command(struct parity *p, struct hwd *h, int argc, char **argv, const
 int parity_tick(struct parity *p, struct hwd *h, long long now_ms);
 void parity_caps(struct parity *p, struct hwd *h, char *out, size_t n);
 void parity_stop(struct parity *p);   /* touch given back, the pad released */
+/* another writer of the pad's nodes: kept settings written back, a new calibration taken in. Returns how many
+ * nodes it changed. parity_watch_read drains the inotify fd (P.watch_fd, polled by banana-hwd.c) and runs it. */
+int parity_reconcile(struct parity *p, struct hwd *h);
+void parity_watch_read(struct parity *p, struct hwd *h);
 
 /* the device side (pad.c): the remap layer's grab and uinput devices; the digitisers' grab */
 int pad_remap_start(struct parity *p, struct hwd *h);   /* 0, or -1 if the pad or uinput isn't there */
 void pad_remap_stop(struct parity *p);
 void pad_remap_read(struct parity *p, long long now_ms);
+void pad_remap_ui_read(struct parity *p);   /* the virtual pad's fd (poll it while ff_on): a game's rumble */
 int pad_remap_tick(struct parity *p, long long now_ms, int elapsed_ms);   /* 1 while it wants ticks */
 int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n);   /* an fd, or -1 */
 

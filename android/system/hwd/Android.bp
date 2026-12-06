@@ -21,6 +21,7 @@ cc_binary {
         "banana-hwd.c",
         "hw.c",
         "pad.c",
+        "padff.c",
         "padmap.c",
         "parity.c",
     ],

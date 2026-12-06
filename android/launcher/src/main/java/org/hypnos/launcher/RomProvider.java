@@ -24,14 +24,17 @@ public class RomProvider extends ContentProvider {
         return new Uri.Builder().scheme("content").authority(AUTHORITY).encodedPath(Uri.encode(path, "/")).build();
     }
 
+    /** the game's file: its canonical path, which was checked (the path asked for may go through a link) */
     private static File fileOf(Uri u) throws FileNotFoundException {
-        File f = new File(u.getPath());
+        String path = u.getPath();
+        if (path == null) throw new FileNotFoundException("no path: " + u);
         try {
-            String canon = f.getCanonicalPath();
-            String roms = Core.roms != null ? Core.roms.getCanonicalPath() : null;
-            if (roms == null || !canon.startsWith(roms + "/")) throw new FileNotFoundException("not a game: " + u);
+            String canon = new File(path).getCanonicalPath();
+            File roms = Core.roms;
+            String base = roms != null ? roms.getCanonicalPath() : null;
+            if (base == null || !canon.startsWith(base + "/")) throw new FileNotFoundException("not a game: " + u);
+            return new File(canon);
         } catch (java.io.IOException e) { throw new FileNotFoundException(e.getMessage()); }
-        return f;
     }
 
     @Override public boolean onCreate() { return true; }

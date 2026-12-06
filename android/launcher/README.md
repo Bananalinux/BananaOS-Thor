@@ -21,7 +21,7 @@ and there are no libraries. Design, performance rules, permissions and what is n
 | `src/main/java/org/bananaos/launcher/` | `HomeActivity`/`TopView` (top), `BottomActivity`/`BottomView` (bottom), `Tokens`/`Spring`/`Draw` (the look), `Core`/`Library`/`LaunchTable`/`Games`/`Art` (games), `Apps`/`Switcher`/`Lru`/`TaskRules` (apps and running tasks), `Hwd`/`Status`/`Keys`/`HomeButton` |
 | `overlay/Frameworks/` | the runtime resource overlay on `android` |
 | `privapp-permissions-org.bananaos.launcher.xml` | its privileged permissions |
-| `tests/` | `run.sh`: the launch-table and library tests (`java/ModelTest.java`), the apps and switcher tests (`java/run.sh`), and, with `ANDROID_JAR` set, a compile of every source |
+| `tests/` | `run.sh`: the launch-table and library tests (`java/ModelTest.java`), the apps and switcher tests (`java/run.sh`), and, with `ANDROID_JAR` set, a compile of every source. `preview.sh`: the two views on a PC through Java2D stand-ins (`preview/`): the per-frame allocation check, the contrast check and, with `PREVIEW_OUT=<dir>`, preview PNGs |
 
 ## Building
 
@@ -34,4 +34,6 @@ data files into its assets first.
 ```
 android/launcher/tests/run.sh
 ANDROID_JAR=/path/to/android.jar android/launcher/tests/run.sh   # also compiles the app
+android/launcher/tests/preview.sh                                # onDraw allocates nothing; contrast
+PREVIEW_OUT=/tmp/shots android/launcher/tests/preview.sh         # and renders the previews
 ```

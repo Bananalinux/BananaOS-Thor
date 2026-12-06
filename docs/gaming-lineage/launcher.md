@@ -24,9 +24,9 @@ Material 3 roles: primary, on-primary, primary/secondary/tertiary containers, su
 levels, on-surface, on-surface-variant, outline. On a PC, or with no palette, a fixed fallback with a banana-yellow
 primary is used.
 
-- Shapes: 28dp containers, full pills for buttons, tabs and the search field. Cards are 16dp and grow to 28dp when
-  focused (the expressive "shape morph").
-- Type: one scale (display, headline, title, label, body) in the system font.
+- Shapes: 28dp containers, full pills for buttons, the dock and the search field, 8dp chips. Cards are 16dp and grow
+  to 28dp when focused (the expressive "shape morph").
+- Type: one scale (display, headline, title, label, body) in the system font. See "Visual design" below.
 - Motion: springs, not curves. Spatial specs fast {damping 0.6, stiffness 800}, default {0.8, 380}, slow {0.8, 200};
   effects specs are critically damped. The developer option "animator duration scale" is respected. At 0 nothing
   animates, and at 2x the motion is twice as slow.
@@ -36,25 +36,64 @@ primary is used.
 ### Top screen (HomeActivity, `TopView`)
 
 - A header with the time and date on the left and a status pill on the right (battery, Wi-Fi).
-- "Jump back in": the most recently played games as large 16:9 cards with the art, the title and the system on a
-  scrim strip.
-- One shelf per system that has games: 3:4 box-art cards. A card without art gets a tonal plate (primary, secondary or
-  tertiary container) with its title.
-- A dock of pinned apps at the bottom, in a pill. Defaults: Settings, Files, the camera (Aperture or Camera2),
-  music, the store and RetroArch, whichever are installed, at most six. X or a long press on an app in the bottom
-  screen's Apps grid pins or unpins it.
-- Keys: the D-pad moves (the left stick too, through the framework's joystick-to-D-pad translation), L1/R1 jump a
-  row, A opens. Touch: tap, and swipe a shelf sideways or the page up and down.
+- A hero under it for whatever is focused: its name in the display size, a filled pill that says what A does
+  ("Play" for a game, "Open" for an app; a tap on it does the same), chips with the system and the play time, and
+  the focus's place in its row ("3 / 12"). The area behind it is tinted with the focused picture's color.
+- "Jump back in": the most recently played games as large 16:9 cards. A wide picture fills the card under a scrim
+  with the title and the system. Box art is shown whole at the left, with the title and the system beside it.
+- One shelf per system that has games, with the number of games in its header: 3:4 cards with the title under them
+  on up to two lines. The focused row sits right under the hero; at rest the hero, "Jump back in" and one whole
+  shelf of covers are on screen.
+- A dock of pinned apps, in a pill. It waits below the bottom edge (a small handle shows where) and comes up when
+  the focus goes to it: R1, down from the last shelf, or a tap on the handle. Defaults: Settings, Files, the camera
+  (Aperture or Camera2), music, the store and RetroArch, whichever are installed, at most six. X or a long press on
+  an app in the bottom screen's Apps grid pins or unpins it.
+- With no games at all, a panel where the shelves would be says where games go.
+- Keys: the D-pad moves (the left stick too, through the framework's joystick-to-D-pad translation), L1 jumps to the
+  first row and R1 to the dock, A opens. Touch: tap, and swipe a shelf sideways or the page up and down.
 
 ### Bottom screen (BottomActivity, `BottomView`)
 
-- A button group with two tabs, Apps and Running, and the time and battery.
-- Apps: a search pill on top (Y, or a tap, opens the keyboard) and an alphabetical grid of round icons, five per row.
-- Running: one card per task with its snapshot, label and a close button. X closes, and "Close all" is at the end.
-  A on a card brings the task back on the display it was on. The list is polled every 3 s, but only while the tab is
-  visible.
-- L1/R1 switch the tabs.
+- A button group with two tabs, Apps and Running (with a badge for how many), the time and battery. The selected
+  tab is a full pill; the other is squarer on the side where they meet, and the shape follows the selection.
+- Apps: a search pill on top (Y, or a tap, opens the keyboard) and an alphabetical grid of round icons, five per row,
+  labels on up to two lines. The focused cell gets a plate as well as the ring.
+- Running: one card per task with its snapshot, and a foot with its label and a close button. X closes, and
+  "Close all" is under the cards. A on a card brings the task back on the display it was on. The list is polled
+  every 3 s, but only while the tab is visible. With nothing running, a glyph and two lines say so.
+- L1/R1 switch the tabs. The buttons that do things are drawn where they apply (L1, R1, Y, A, X).
 - On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead.
+
+## Visual design
+
+The rules the two views follow. The values are in `Tokens.java`; the drawing is in `Draw.java`.
+
+- Grid: everything sits on 8dp, with 4dp steps inside a component. Side margins are 48dp on the top screen and 24dp
+  on the bottom one. Cards in a row are 16dp apart.
+- Type ramp (the system font; medium weight where marked): display medium 45sp medium for the hero's name (headline
+  large 32sp when the name is too long, then an ellipsis); headline small 24sp medium for the clock; title large
+  22sp for row headers and empty states; title medium 16sp medium for card titles and the action; label large 14sp
+  for names under cards, chips, counts and tabs; label medium 12sp medium for a card's system and button badges.
+- Titles are never cut in the middle of the screen's main line: names under cards and icons break between words
+  onto two lines and only the second line may end in an ellipsis; the hero shows the whole name.
+- Color: only the Material 3 roles from the system's dynamic palette. Text is on-surface or on-surface-variant on a
+  surface level, or the "on" role of the container it is on. Every pair the views draw is 4.5:1 or more; the
+  preview's `contrast` mode checks them in two palettes.
+- Hero: the backdrop is `HERO_TINT` (50%) of the focused picture's average color over the surface, faded into the
+  surface to the right and downwards by two fixed gradients. A bright picture gets less, so the tint's luminance
+  stays under 0.085 and the text on it keeps its contrast. The color is worked out once when the focus moves and
+  crossfaded by an effects spring. Nothing reads a bitmap while drawing, and there is no blur.
+- Focus, visible without color: a 3dp primary ring with a 3dp gap, a 1.06x scale, corners going from 16dp to 28dp,
+  a stepped shadow under the card, the name under it in medium weight, and the hero changing to it. On the bottom
+  screen's grid a plate also sits behind the focused cell.
+- Covers: box art comes in every proportion. One within 15% of its card's shape is cropped to it; any other is shown
+  whole, centered, on a dark tone of its own color.
+- Placeholders: a tile without a picture is a plate in a tonal container (primary, secondary or tertiary; a game's
+  follows its system, so a shelf without covers is one color) with an emblem: a disc a tone lighter and the first
+  letter of the title.
+- Scrims and edges: white text on a picture sits on a black gradient that reaches 80% at the foot. Content that
+  scrolls under something fades into the background with a gradient instead of ending at a hard edge.
+- Motion: spatial springs for position, size and corners; effects springs (no overshoot) for color and opacity.
 
 ## Performance
 
@@ -133,17 +172,31 @@ ones are allowed in `privapp-permissions-org.bananaos.launcher.xml`. `NETWORK_SE
 - PSS, frame times and the start time have not been measured.
 - The first-run hook (agent 8's `content://org.bananaos.firstrun`, method `state`) is not read yet. It is optional.
 - The screenshots below are not from a device. See the next section.
+- The new look has not been seen on a Thor: the hero tint's gradients on the real panels (banding), the sizes at
+  arm's length and on a TV, and frame times with the two extra full-width gradient passes are all unmeasured.
 
 ## Screenshots
 
-`launcher17-top.png`, `-top-focus.png`, `-top-motion.png`, `-bottom-apps.png` and `-bottom-running.png` were made
-on a PC. The launcher's real `TopView` and `BottomView` `onDraw` code was run on small Java2D stand-ins for
-`android.graphics` (Canvas, Paint, Path, Bitmap), with the fallback palette (no wallpaper colors), density 2 and
-made-up games and apps with generated art. Android's own text rendering and antialiasing differ. The stand-ins are
-not in the repository.
+`launcher-design-*.png` are made on a PC by `android/launcher/tests/preview.sh` with `PREVIEW_OUT` set. The
+launcher's real `TopView` and `BottomView` (their `onDraw`, key handling and springs) are compiled against small
+Java2D stand-ins for `android.graphics`, `android.view` and a few more (`tests/preview/shim`, never packaged), and a
+driver (`tests/preview/org/bananaos/launcher/Preview.java`) presses keys and saves frames at the panels' sizes,
+density 2. The palettes are the fallback (no wallpaper colors) and one made-up blue "system palette" read through
+`Tokens.from`. The games and apps are made up and their pictures are generated. The font is Roboto from the PC, for
+the renders only. Android's own text rendering and antialiasing differ: these are previews, not device screenshots.
+
+With `PREVIEW_MEDIA=<dir>` the script renders a second set (`-media`) whose games come from a folder of your own
+(`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the running cards), to see the launcher with
+a real collection. Such a folder, and anything rendered from it, stays outside the repository.
+
+The same script runs two checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
+asks for no frame once they settle, and the contrast of every text and surface pair is 4.5:1 or more.
 
 ## Verified
 
+- `android/launcher/tests/preview.sh`: both views allocate 0 bytes per frame over 720 frames each with their springs
+  moving (counted under `-Xint`; a control run with an allocating text measure shows the count is not blind), ask
+  for no frame once settled, and pass the contrast check.
 - `android/launcher/tests/run.sh`: the launch-table checks ported from the C++ tests, library fixtures, and the real
   `launch.conf` against the real `systems.conf` (55 systems). Then agent 3's model tests (`tests/java/run.sh`), then,
   if `ANDROID_JAR` is set, all sources compiled against `android.jar` (platform 37.2). All pass.

@@ -115,8 +115,8 @@ not fetched.
 - `HYPNOS_EDITION` has one source, `gaming/strip.mk` (checks the value, sets `ro.hypnos.edition`, inherits
   vendor/gapps). `lineage_hypnos_thor.mk` lists every `HYPNOS_*` switch and only derives `WITH_GMS := true` for
   full, because `vendor/lineage/config/BoardConfigReservedSize.mk` reads it (without it /product keeps 1188036608
-  bytes empty under Virtual A/B). strip.mk's header still tells users to set WITH_GMS in the environment, which is
-  no longer needed (harmless).
+  bytes empty under Virtual A/B). strip.mk's header says so (it used to ask for WITH_GMS in the
+  environment; build-rom.sh still exports it for the full edition, harmless).
 - The aggressive strip: `HypnosStripAggressive` from strip.mk, `HypnosFrameworksOverlayAggressive` from hypnos.mk
   (both under `HYPNOS_STRIP_AGGRESSIVE=true`).
 - Fragments test the edition with `ifeq ($(HYPNOS_EDITION),full)`: unset means lite, and nothing sets a default

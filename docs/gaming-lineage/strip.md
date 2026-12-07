@@ -23,7 +23,7 @@ quotes them.
 | Switch | Default | Effect |
 |---|---|---|
 | `HYPNOS_EDITION=lite` | yes | No Google. The lightest image. **Idle RAM and in-game RAM are measured on this edition.** |
-| `HYPNOS_EDITION=full` | | Adds Google Play and Play Services (MindTheGapps, see below), as on the stock Thor, which ships Google Play. Also set `WITH_GMS=true` so LineageOS does not reserve ~1.9 GB of empty /product space for a GApps zip |
+| `HYPNOS_EDITION=full` | | Adds Google Play and Play Services (MindTheGapps, see below), as on the stock Thor, which ships Google Play. `lineage_hypnos_thor.mk` then sets `WITH_GMS := true` itself (and `build-rom.sh --edition full` exports it), so LineageOS does not reserve empty /product space for a GApps zip |
 | `HYPNOS_STRIP_AGGRESSIVE=true` | off | Also removes the telephony stack (the persistent `com.android.phone`), print spooler, cameraserver, work-profile setup, ... Lighter, untested |
 | `HYPNOS_STRIP_EXTRAS=true` | off | Also removes calculator, clock, gallery, image editor. Saves storage only: none of them runs at idle |
 | `HYPNOS_OTA_URI=https://...` | unset | Keeps LineageOS's Updater and points it at HypnOS's OTA feed (`lineage.updater.uri`). Unset: Updater is removed |

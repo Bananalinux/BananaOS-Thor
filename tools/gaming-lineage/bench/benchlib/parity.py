@@ -19,8 +19,9 @@ non-comment line is the header and names the columns, so columns can be added la
            lines>=N | not:<one of the others>. Empty = rc0.
   note     what to look at for a manual check, or why the check is what it is
 
-Statuses written: pass, fail, error (the check could not run), skip (the person skipped it, or the row has
-nothing to check on this side), pending (manual, not answered: --non-interactive).
+Statuses written: pass, fail, error (the check could not run), skip (the person skipped it, the row has
+nothing to check on this side, or the check names a profile value that is unset or empty: detail "no value in
+the profile for ${section.key}", and compare() lists such a stock row as unknown rather than settled), pending (manual, not answered: --non-interactive).
 """
 
 import csv
@@ -113,12 +114,17 @@ def judge(expect, rc, out):
     raise ValueError(expect)
 
 
+NO_VALUE = "no value in the profile for "
+
+
 def expand(check, variables):
+    """Substitutes ${section.key}. A key the profile lacks, or leaves empty (stock.ini's "menu =" until someone
+    finds AYN's package), raises KeyError: "pm path " with nothing after it must not run and decide the row."""
     def rep(m):
         k = m.group(1)
-        if k not in variables:
+        if k not in variables or not str(variables[k] or "").strip():
             raise KeyError(k)
-        return variables[k]
+        return str(variables[k]).strip()
     return re.sub(r"\$\{([A-Za-z0-9_.]+)\}", rep, check)
 
 
@@ -135,7 +141,7 @@ def run_parity(rows, adb, variables, ask=None, log=None, only=None):
                 cmd = expand(r["check"], variables)
             except KeyError as k:
                 cmd = None
-                status, detail = "skip", "profile has no value for %s" % k
+                status, detail = "skip", NO_VALUE + "${%s}" % k.args[0]
             if cmd is not None:
                 if re.search(r"\$\{", cmd):
                     status, detail = "error", "unexpanded placeholder"
@@ -155,7 +161,8 @@ def run_parity(rows, adb, variables, ask=None, log=None, only=None):
                 if r["mode"] == "both" and status == "fail" and answer == "pass":
                     detail += " (check failed, person says it works)"
                 status = answer
-        log("  %-8s %-28s %s" % (status, r["id"], r["feature"]))
+        log("  %-8s %-28s %s%s" % (status, r["id"], r["feature"],
+                                   " (%s)" % detail if detail.startswith(NO_VALUE) else ""))
         results.append({"id": r["id"], "scope": r["scope"], "area": r["area"], "feature": r["feature"],
                         "status": status, "detail": detail})
     return results
@@ -204,6 +211,11 @@ def read_results(path):
         return list(csv.DictReader(f, delimiter="\t"))
 
 
+def _no_value(r):
+    """A row skipped because the profile had no value for its check: not established, not a choice to skip."""
+    return bool(r) and r["status"] == "skip" and (r.get("detail") or "").startswith(NO_VALUE)
+
+
 def compare(stock, ours):
     """Rows by id with both sides' status, and the regressions: scope parity, passing on stock, not passing on
     ours. 'unknown' collects parity rows whose ours status is pending/error/missing (they block a release until
@@ -224,6 +236,6 @@ def compare(stock, ours):
             regressions.append(rid)
         elif sa == "pass" and sb != "pass":
             unknown.append(rid)  # pending, error, skip, missing on ours
-        elif sa not in ("pass", "fail", "skip") and sb != "pass":
+        elif (sa not in ("pass", "fail", "skip") or _no_value(a)) and sb != "pass":
             unknown.append(rid)  # stock not established and ours not passing: someone has to look
     return rows, regressions, unknown

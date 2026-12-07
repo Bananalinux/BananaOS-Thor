@@ -162,7 +162,7 @@ SWITCHES=(
     "HYPNOS_EMULATORS=$EMULATORS"
 )
 # LineageOS's own switch for a build with Google apps. lineage_hypnos_thor.mk sets it too for the full edition; the
-# environment has it as well, for anything that reads it before the product makefile (strip.mk's header asks for it)
+# environment has it as well, for anything that reads it before the product makefile
 [ "$EDITION" = full ] && SWITCHES+=("WITH_GMS=true")
 $AURORA && SWITCHES+=("HYPNOS_AURORA_STORE=true")
 $STRIP_AGGRESSIVE && SWITCHES+=("HYPNOS_STRIP_AGGRESSIVE=true")

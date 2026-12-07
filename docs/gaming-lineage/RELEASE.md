@@ -170,7 +170,7 @@ on a backup you make yourself, or on a community copy of AYN's update. Read all 
 ## 6. Editions and what may be published
 
 - **lite** (default) has no Google apps. It is the edition that is measured, released and published.
-- **full** (`HYPNOS_EDITION=full` with `WITH_GMS=true`) adds Google Play through MindTheGapps
+- **full** (`HYPNOS_EDITION=full`; `lineage_hypnos_thor.mk` derives `WITH_GMS=true` from it) adds Google Play through MindTheGapps
   (`android/manifest/hypnos-gapps.xml`, [strip.md](strip.md)). The owner builds it for their own device. **Never
   publish a full zip.** Google's apps are not ours to redistribute.
 - **Measuring full.** Release-criteria targets for full are reported for information only. A release is judged on

@@ -231,6 +231,12 @@ check "perf steady" "OK" PERF SET steady
 file_is "steady: 55 % floor" "$R/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq" 1000000
 check "game end" "OK" GAME END
 check "perf get" "profile=ui" PERF
+# a policy whose cap can't be read shows 0, not the policy before it's
+pm=$R/sys/devices/system/cpu/cpufreq/policy3/scaling_max_freq
+mv "$pm" "$pm.away"
+got=$("$T/hypnos-hwc" -s "$SOCK" PERF); case $got in *" policy3="*":0/2000"*) ok "perf get: unreadable cap is 0" ;;
+    *) no "perf get: unreadable cap" "$got" ;; esac
+mv "$pm.away" "$pm"
 check "no gpu boost here" "ERR unsupported" GPUBOOST on
 # the custom fan curve: on the trips backend the k-th of a zone's n fan trips goes where the curve reaches k/n
 check "fan curve" "OK" FAN CURVE 30:0,40:50,44:100

@@ -1413,10 +1413,13 @@ void hwd_perf_get(struct hwd *h, char *out, size_t n)
         snprintf(p, sizeof p, "%s/scaling_governor", h->policies[i]);
         if (hwd_read_line(p, gov, sizeof gov))
             copy(gov, sizeof gov, "-");
+        /* (a node that can't be read shows 0, not the previous policy's value) */
         snprintf(p, sizeof p, "%s/scaling_max_freq", h->policies[i]);
-        hwd_read_long(p, &mx);
+        if (hwd_read_long(p, &mx))
+            mx = 0;
         snprintf(p, sizeof p, "%s/cpuinfo_max_freq", h->policies[i]);
-        hwd_read_long(p, &top);
+        if (hwd_read_long(p, &top))
+            top = 0;
         len = strlen(out);
         snprintf(out + len, n - len, " %s=%s:%ld/%ld", strrchr(h->policies[i], '/') + 1, gov, mx / 1000, top / 1000);
     }

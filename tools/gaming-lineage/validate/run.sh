@@ -14,7 +14,7 @@
 #     --no-tests       same as --skip tests
 #     --jobs N         run the host tests N at a time (default: the number of CPUs)
 #
-# Exit status 0 = every check passed (warnings allowed), 1 = at least one check failed.
+# Exit status 0 = every check passed (warnings allowed), 1 = at least one check failed, 2 = bad options.
 # Needs: git, go, a C compiler, make, flex, bison, m4, python3, curl, unzip (Ubuntu: see .github/workflows/gaming-lineage.yml).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
                 shift 2 ;;
         --cache) cache=$2; shift 2 ;;
         --offline) offline=1; shift ;;
-        --only) only=",$2,"; shift 2 ;;
+        --only) only="$only,$2,"; shift 2 ;;   # given twice: both lists
         --skip) skip="$skip,$2,"; shift 2 ;;
         --no-tests) skip="$skip,tests,"; shift ;;
         --jobs) case "${2:-}" in ''|*[!0-9]*|0) echo "run.sh: --jobs takes a positive number" >&2; exit 2 ;; esac

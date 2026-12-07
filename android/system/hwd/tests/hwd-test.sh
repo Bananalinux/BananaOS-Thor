@@ -289,7 +289,11 @@ check "pad layout bad" "ERR badarg" PAD LAYOUT sega
 check "pad triggers" "OK" PAD TRIGGERS digital
 check "pad threshold by name" "OK" PAD THRESHOLD three_quarters
 file_is "pad: threshold 189" "$j/digital_trigger_threshold" 189
+# the pad's settings can't be kept (a directory where the temporary file goes): the change is made, and logged
+mkdir "$R/data/hwd.state.parity.new"
 check "pad M1" "OK" PAD M1 screenshot
+grep -q "could not keep the pad's settings" "$R/hwd.log" && ok "pad: a failed save is logged" || no "pad: failed save logged"
+rmdir "$R/data/hwd.state.parity.new"
 file_is "pad: m0_function" "$j/m0_function" screenshot
 check "pad M2 bad" "ERR badarg" PAD M2 fly
 check "pad ignore (ban on use) triggers" "OK" PAD IGNORE triggers

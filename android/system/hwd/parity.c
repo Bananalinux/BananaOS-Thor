@@ -147,7 +147,12 @@ int parity_save(const struct parity *p)
     snprintf(text, sizeof text, "pad_layout=%s\npad_triggers=%s\npad_threshold=%s\npad_m1=%s\npad_m2=%s\n"
              "pad_ignore=%s\npad_calibration=%s\npad_remap=%s\nbypass=%d\n",
              s->layout, s->triggers, thr, s->m1, s->m2, s->ignore, s->calibration, s->remap, s->bypass);
-    return hwd_write_file_atomic(p->state_file, text);
+    if (hwd_write_file_atomic(p->state_file, text)) {
+        /* (the change is on the pad already; only the next boot loses it) */
+        hwd_log("could not keep the pad's settings in %s: %s", p->state_file, strerror(errno));
+        return -1;
+    }
+    return 0;
 }
 
 /* ---- the pad's own settings (moorechip sysfs) -------------------------------------------------------------- */

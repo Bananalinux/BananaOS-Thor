@@ -25,46 +25,71 @@ levels, on-surface, on-surface-variant, outline. On a PC, or with no palette, a 
 violet scheme (`branding/hypnos/make-palette.py`). On the device the default wallpaper gives the same violet
 (`android/product/gaming/branding.mk`).
 
-- Shapes: 28dp containers, full pills for buttons, the dock and the search field, 8dp chips. Cards are 16dp and grow
-  to 28dp when focused (the expressive "shape morph").
+- Shapes: 28dp containers and sheets, full pills for buttons, tabs, chips of the bar and the search field, 8dp
+  chips and system badges. Tiles are 16dp and grow to 24dp when focused.
 - Type: one scale (display, headline, title, label, body) in the system font. See "Visual design" below.
 - Motion: Material 3 Expressive, as Compose Material 3 implements it, the same as the boot animation and the Thor
   menu. See "Motion" below.
-- Focus: a 3dp primary ring with a 3dp gap, plus a 1.06x scale. The ring springs from card to card. It is the same
-  for gamepad and touch (a tap moves it, then opens).
+- Focus: the focused thing is much bigger than its neighbours, with a 3dp primary ring, a 3dp gap and a soft glow
+  in the primary color. It is the same for gamepad and touch (a tap moves it, then opens).
+- System glyphs and colors (`Systems.java`): each system has a short code ("GBA"), one of twelve small glyphs drawn
+  as paths (handheld, disc, cube, dual screen, console, arcade, computer and the tabs' own) and one of six pastel
+  accents (`Tokens.ACCENTS`). They mark its tab, its badge in the hero and its tiles without art.
 
-### Top screen (HomeActivity, `TopView`)
+### Top screen (HomeActivity, `TopView`): the spotlight carousel
 
-- A header with the time and date on the left and a status pill on the right (battery, Wi-Fi).
-- A hero under it for whatever is focused: its name in the display size, a filled pill that says what A does
-  ("Play" for a game, "Open" for an app; a tap on it does the same), chips with the system and the play time, and
-  the focus's place in its row ("3 / 12"). The area behind it is tinted with the focused picture's color. A game
-  that has a screenshot (`media/snap/<name>.png|jpg` beside its file, where `media/box` has its cover, else its
-  title screen in `media/title`) also gets it there, dim, on the right, once the focus has rested on it. A game
-  without one looks as before: the layout does not change.
-- "Jump back in": the most recently played games as large 16:9 cards. A wide picture fills the card under a scrim
-  with the title and the system. Box art is shown whole at the left, with the title and the system beside it.
-- One shelf per system that has games, with the number of games in its header: 3:4 cards with the title under them
-  on up to two lines. The focused row sits right under the hero; at rest the hero, "Jump back in" and one whole
-  shelf of covers are on screen.
-- A dock of pinned apps, in a pill. It waits below the bottom edge (a small handle shows where) and comes up when
-  the focus goes to it: R1, down from the last shelf, or a tap on the handle. Defaults: Settings, Files, the camera
-  (Aperture or Camera2), music, the store and RetroArch, whichever are installed, at most six. X or a long press on
-  an app in the bottom screen's Apps grid pins or unpins it.
-- With no games at all, a panel where the shelves would be says where games go.
-- Keys: the D-pad moves (the left stick too, through the framework's joystick-to-D-pad translation), L1 jumps to the
-  first row and R1 to the dock, A opens. Touch: tap, and swipe a shelf sideways or the page up and down.
+The focused game's picture is the whole scene. Over it, from the top:
+
+- The bar: the HypnOS mark, then a strip of tabs between L1 and R1 badges, and at the right the clock, Wi-Fi, the
+  battery and the player's avatar (a letter in a ring). The tabs are "Jump back in" (the ten games played last),
+  "Favourites" (only when there are some), one tab per system that has games, and "Dock" (the pinned apps). The
+  shown tab is an open pill with its glyph and name; the others are round, with their glyph alone. L1 and R1 move
+  to the tab before and after, and go round at the ends. A long strip scrolls to keep the shown tab in view; a tab
+  part past its end fades out.
+- The hero: the system's badge and name, the game's name in the display size (57sp, smaller when long, then two
+  lines), a filled pill that says what A does ("Resume" in Jump back in, "Play" in a system's tab, "Open" for an
+  app; a tap on it does the same), then chips: the focus's place in the row ("3 / 12"), the play time, and a star
+  when it is a favourite.
+- The row: the shown tab's games as one row of box art, 112dp tall, the focused one 184dp with the ring and glow. A
+  cover keeps its proportion. A game without art is a plate in its system's tone with the system's glyph and the
+  game's name on up to two lines. A favourite has a small star on its tile.
+- The foot: what the buttons do where the focus is: A Resume / Play / Open, X Details, Y Favourite (or
+  Unfavourite), START Options; at the right, SELECT Apps and L1 R1 System.
+- The scene behind: the focused game's screenshot (`media/snap/<name>.png|jpg` beside its file, where `media/box`
+  has its cover, else its title screen in `media/title`) over the whole screen, once the focus has rested on it;
+  a game without one gets its cover stretched over the scene instead, softer. Scrims at the left, top and foot
+  keep the words readable (see "Visual design").
+- X on a game opens its details as a sheet at the right: the cover, name, system and facts, then two rows, the
+  action (Resume or Play) and "Add to favourites" / "Remove from favourites". Y marks a favourite directly.
+  Favourites are kept in the preference `favourites` (`<system>/<file>` each).
+- START opens the options as the same kind of sheet: the date, then "Rescan games" (reads the library again),
+  "Game backdrops: On / Off" (the preference `backdrop`) and "Android settings". B or a tap beside a sheet closes
+  it.
+- The dock's tab: the pinned apps as round icons, the focused one bigger and morphed into the 9-sided cookie.
+  Defaults: Settings, Files, the camera (Aperture or Camera2), music, the store and RetroArch, whichever are
+  installed, at most six. X or a long press on an app in the bottom screen's Apps grid pins or unpins it.
+- With no games at all, a panel says where games go; START Options (with "Rescan games") is still there, and the
+  dock's tab if apps are pinned.
+- Keys: left and right move along the row (the left stick too, through the framework's joystick-to-D-pad
+  translation), L1 and R1 change the tab, A opens, X details, Y favourite, START (or Menu) options, SELECT goes to
+  the bottom screen. Up and down do nothing on this screen (there is one row). B closes a sheet; at the root it is
+  not taken, so the activity decides. Touch: tap a tile, a tab or the action pill; swipe along the row to move,
+  and above the row to change the tab.
 
 ### Bottom screen (BottomActivity, `BottomView`)
 
-- A button group with two tabs, Apps and Running (with a badge for how many), the time and battery. The selected
-  tab is a full pill; the other is squarer on the side where they meet, and the shape follows the selection.
+- A status row with the HypnOS mark, the time, Wi-Fi and the battery; under it two tab pills with glyphs, Apps and
+  Running (with a badge for how many), between L1 and R1 badges. The selected tab is filled.
 - Apps: a search pill on top (Y, or a tap, opens the keyboard) and an alphabetical grid of round icons, five per row,
-  labels on up to two lines. The focused cell gets a plate as well as the ring.
-- Running: one card per task with its snapshot, and a foot with its label and a close button. X closes, and
-  "Close all" is under the cards. A on a card brings the task back on the display it was on. The list is polled
-  every 3 s, but only while the tab is visible. With nothing running, a glyph and two lines say so.
-- L1/R1 switch the tabs. The buttons that do things are drawn where they apply (L1, R1, Y, A, X).
+  labels on up to two lines. The focused icon morphs into the 9-sided cookie on a plate, with the ring and glow.
+- Running: the newest task as one large card, "NOW PLAYING" when it is the game started from the launcher (then
+  with the game's name, its system's badge and its play time), "LAST OPENED" for anything else: its snapshot
+  under a scrim, the title, and a filled "A Resume" pill. Under it "Also running": the other tasks as small cards
+  with their snapshot, label and a close X, and a "Close all" pill beside the header. A brings a task back on the
+  display it was on; X closes the focused one; START closes all. The list is polled every 3 s, but only while the
+  tab is visible. With nothing running, a glyph and two lines say so.
+- The foot names the buttons: A Open, X Pin to dock, Y Search on Apps; A Resume, X Close, START Close all on
+  Running; SELECT Games at the right. L1/R1 switch the tabs.
 - On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead.
 
 ## Visual design
@@ -73,34 +98,39 @@ The rules the two views follow. The values are in `Tokens.java`; the drawing is 
 
 - Grid: everything sits on 8dp, with 4dp steps inside a component. Side margins are 48dp on the top screen and 24dp
   on the bottom one. Cards in a row are 16dp apart.
-- Type ramp (the system font; medium weight where marked): display medium 45sp medium for the hero's name (headline
-  large 32sp when the name is too long, then an ellipsis); headline small 24sp medium for the clock; title large
-  22sp for row headers and empty states; title medium 16sp medium for card titles and the action; label large 14sp
-  for names under cards, chips, counts and tabs; label medium 12sp medium for a card's system and button badges.
-- Titles are never cut in the middle of the screen's main line: names under cards and icons break between words
+- Type ramp (the system font; medium weight where marked): display large 57sp medium for the hero's name (display
+  medium 45sp, then display small 36sp when it is too long, then two lines of the headline size); headline small
+  24sp medium for the bottom screen's large card; title large 22sp for sheets and empty states; title medium 16sp
+  medium for the system's name, the action and the clock; label large 14sp for tabs, chips, hints and names under
+  icons; label medium 12sp medium for badges and button names.
+- Titles are never cut in the middle of the screen's main line: names on tiles without art and under icons break between words
   onto two lines and only the second line may end in an ellipsis; the hero shows the whole name.
 - Color: only the Material 3 roles from the system's dynamic palette. Text is on-surface or on-surface-variant on a
   surface level, or the "on" role of the container it is on. Every pair the views draw is 4.5:1 or more; the
   preview's `contrast` mode checks them in two palettes.
-- Hero: the backdrop is `HERO_TINT` (50%) of the focused picture's average color over the surface, faded into the
-  surface to the right and downwards by two fixed gradients. A bright picture gets less, so the tint's luminance
-  stays under 0.085 and the text on it keeps its contrast. The color is worked out once when the focus moves and
-  crossfaded by an effects spring. Nothing reads a bitmap while drawing, and there is no blur.
-- Screenshot backdrop: over the tint, from 30% of the width (`BACKDROP_LEFT`) to the right edge, center-cropped, at
-  no more than 32% opacity (`BACKDROP_ALPHA`: an all-white screenshot at that still leaves the hero's text 4.5:1, and
-  `contrast` checks it). Its opacity rises from nothing over the first half of its width, so it has no left edge, and
-  the downward gradient returns it to the surface before the rows. It is asked for 140 ms after the focus stops
-  (`BACKDROP_DELAY_MS`; scrolling through a shelf decodes nothing), decoded on the art thread and crossfaded by an
-  effects spring. No blur. Off with the preference `backdrop` = false, or `backdrop = off` in the card's
-  `settings.conf`.
-- Focus, visible without color: a 3dp primary ring with a 3dp gap, a 1.06x scale, corners going from 16dp to 28dp,
-  a stepped shadow under the card, the name under it in medium weight, and the hero changing to it. On the bottom
-  screen's grid a plate also sits behind the focused cell.
-- Covers: box art comes in every proportion. One within 15% of its card's shape is cropped to it; any other is shown
-  whole, centered, on a dark tone of its own color.
+- The scene (top screen): the surface, tinted with `HERO_TINT` of the focused picture's average color (a bright
+  picture gets less), then the picture over the whole screen at `SCENE_ALPHA` (55%; a cover standing in for a
+  missing screenshot at `SCENE_SOFT_ALPHA`, 40%), then three scrims in the surface color: from the left
+  (`SCENE_SCRIM` 84% held over the first 36% of the width, falling to nothing at 86%), from the top (72%, behind
+  the bar) and from the foot (88%, behind the row's base and the hints). Text is drawn only where the scrims
+  leave it 4.5:1 or more over an all-white picture; `contrast` checks the hero's words, the chips, the bar and the
+  foot against that worst case. The tint is worked out once when the focus moves. Nothing reads a bitmap while
+  drawing, and there is no blur.
+- The screenshot is asked for 140 ms after the focus stops (`BACKDROP_DELAY_MS`; scrolling through a row decodes
+  nothing), decoded on the art thread to at most the view's width by 270dp, and crossfaded by an effects spring.
+  Off with the preference `backdrop` = false (the options sheet's switch), or `backdrop = off` in the card's
+  `settings.conf`; the cover then stands in.
+- Tiles that are not focused are dimmed by `TILE_DIM` (30% of the surface over them), so the focused one is the
+  brightest thing in the row.
+- Focus, visible without color: the focused tile is 1.64 times its neighbours (184dp against 112dp), with a 3dp
+  primary ring, a 3dp gap, a glow, corners going from 16dp to 24dp, and the hero and the scene changing to it. On
+  the bottom screen's grid a plate also sits behind the focused cell, and the Running cards take the same ring.
+- Covers: box art comes in every proportion. A row's tiles take the proportion of its covers (between 0.72 and 1 wide for 1 tall; square in a tab that mixes
+  systems). A cover within 15% of its tile's shape is cropped to it; any other is shown whole, centered, on a dark
+  tone of its own color.
 - Placeholders: a tile without a picture is a plate in a tonal container (primary, secondary or tertiary; a game's
-  follows its system, so a shelf without covers is one color) with an emblem: a disc a tone lighter and the first
-  letter of the title.
+  follows its system, so a row without covers is one color) with its system's glyph on a disc a tone lighter and
+  the game's name under it on up to two lines.
 - Scrims and edges: white text on a picture sits on a black gradient that reaches 80% at the foot. Content that
   scrolls under something fades into the background with a gradient instead of ending at a hard edge.
 - Motion: spatial springs for position, size and corners; effects springs (no overshoot) for color and opacity.
@@ -115,7 +145,7 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
   size, scale, corners and shape, which may overshoot a little; standard spatial {0.9, 1400 / 700 / 300} for calmer
   movement (content rising into place); effects {1.0, 3800 / 1600 / 800} for opacity and color, which never
   overshoot. Text and content fade (effects) and rise (standard spatial); they never hop or bounce. Groups of things
-  that each need their own spring released at a different time (a shelf's cards at the entrance, the loading
+  that each need their own spring released at a different time (a row's tiles at the entrance, the loading
   indicator's morphs) use the closed form of the same spring (`Spring.at`): no object per item.
 - **Shape morphing** (`Shapes.java`): Material 3's shapes as outline radii r(theta) on 180 angles, largest radius 1,
   computed once: the 9-sided cookie (the HypnOS mark, `branding/hypnos/make-logo.py`'s `cookie_radius`), soft burst,
@@ -123,29 +153,38 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
   Two shapes morph radially, `r = a + (b - a) * p`, with p from a spring, so it may pass 1 and the outline goes a
   little beyond the target and back. A morph refills one Path the caller keeps: nothing is allocated per frame.
   - The loading indicator: from the moment a game or app is chosen until the launcher is hidden (`onStop`), its
-    start fails, or 10 s pass, its card (or dock icon) dims under a scrim and Material 3's loading indicator morphs
+    start fails, or 10 s pass, its tile (or dock icon) dims under a scrim and Material 3's loading indicator morphs
     on it in the primary color: soft burst, cookie, pentagon, pill, sunny, 4-sided cookie, oval, a new shape every
     650 ms on the {0.6, 200} spring, a quarter turn per morph, one slow turn every 4666 ms on top. It pops in on a
     spatial spring and fades on an effects one.
   - Focus on small round things: a dock icon and a drawer icon morph from a circle into the 9-sided cookie (turning a
-    lobe's width as they do) on the focus's spatial spring, and back when the focus leaves; the dock's focus ring
-    follows the same outline. The bottom screen's tabs change their corners with the selection.
-- **Focus.** The ring glides on spatial fast springs; the focused card grows to 1.06x and rounds its corners from
-  16dp to 28dp, and the card the focus left shrinks back on its own spring (no cut). Row headers, names and card
-  colors follow the focus through mixes on springs.
-- **Press.** A (or a tap) squeezes the focused card or icon to 0.94 on the spatial fast spring, which springs back
+    lobe's width as they do) on the focus's spatial spring, and back when the focus leaves; the focus ring
+    follows the same outline.
+- **Focus (top screen).** The row is laid out from one spatial spring, the focus's place along it: as it goes from
+  one tile to the next, the tile left gives its size to the next one, so the row's length never changes and the
+  row scrolls with the same value (the focused tile stays about a third of the way in). The focused tile's own
+  size rides a second, bouncier spring (spatial fast), so it pops a little past its size and settles. The ring and
+  glow travel with it.
+- **Focus (bottom screen).** The ring glides on spatial fast springs; the focused cell or card grows and the one the
+  focus left shrinks back on its own spring (no cut).
+- **Press.** A (or a tap) squeezes the focused tile or icon to 0.94 on the spatial fast spring, which springs back
   as soon as it is nearly there: one short squeeze, not a bounce animation.
-- **The hero.** A new name fades in (effects) and rises 12dp into place (standard spatial) while the one before
-  fades out; the backdrop's tint and screenshot crossfade on effects springs.
+- **The hero and the scene.** A new name fades in (effects) and rises 12dp into place (standard spatial) while the
+  one before fades out; the scene's tint and picture crossfade on slow effects springs.
+- **Tabs (top screen).** The shown tab's pill opens to its name on a spatial fast spring as the one before closes
+  to a circle; the strip scrolls on a spatial spring. The new tab's row fades in and slides in from the side it
+  came from; the row before fades out where it was.
+- **Sheets (top screen).** Details and options slide in from the right on a spatial spring over a scrim that fades
+  in; the chosen row's highlight glides between rows.
 - **Tabs (bottom screen).** The new tab's content fades in and slides 32dp in from its side; the one before fades out
   at twice the rate.
 - **The entrance** (`Entrance.java`): only at the launcher's first appearance after its process starts (after a
   boot, or a restart), never when coming back Home. At a boot the first window is drawn black under the boot
   animation, which then fades to black over 133 ms; the launcher waits for it to be gone (`service.bootanim.completed`,
   `init.svc.bootanim`, else `sys.boot_completed`, polled every 50 ms for 8 s at most, asking for no frame meanwhile),
-  then, each group on its own springs: the background out of black (slow effects), the hero at 60 ms (fading in,
-  its text rising 16dp), the shelves from 140 ms row by row (70 ms apart) and card by card (35 ms apart, rising
-  32dp), the dock and the status last at 420 ms. Settled at 870 ms. The bottom screen does the same: the search,
+  then, each group on its own springs: the scene out of black (slow effects), the hero at 60 ms (fading in,
+  its text rising 16dp), the row's tiles from 140 ms one by one (40 ms apart, rising 32dp), the bar and the hints
+  last at 420 ms. Settled at 870 ms. The bottom screen does the same: the search,
   the grid row by row and icon by icon, the tabs and status last. It costs only multiplied alphas and offsets (no
   layers): `Draw.fade` scales the opacity of everything drawn.
 - **Animator duration scale** (Developer options) is read in `onResume` (`ValueAnimator.getDurationScale()`) and
@@ -156,10 +195,10 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
 
 | Rule | How it is met |
 |---|---|
-| No allocation per frame | `onDraw` uses only fields: cached `Paint`, `Path` and `RectF`. Titles are cut to width once and cached on the `Tile` (`cut`/`cutFor`). The clock, battery percentage and tab labels are strings built when they change, not when drawn. Springs are plain floats. |
+| No allocation per frame | `onDraw` uses only fields: cached `Paint`, `Path` and `RectF`. Titles are cut to width once and cached on the `Tile` (`cut`/`cutFor`), as are the hero's lines, a tile's system code, glyph and accent (worked out in `setData`), the hints and a sheet's rows. The clock, battery percentage, place in the row and tab labels are strings built when they change, not when drawn. Springs are plain floats. |
 | Nothing drawn at idle | `postInvalidateOnAnimation()` is called only while a spring moves (and while the loading indicator shows, at most 10 s). In the host render the springs settle in 7 to 42 frames, the entrance in 0.87 s, then no frame is asked for. While the entrance waits for the boot animation no frame is asked for either. The clock changes on `TIME_TICK`, once a minute. |
 | No work at idle | There is no timer except the Running tab's 3 s poll, and that only while the tab is shown. Status comes from broadcasts and a network callback. |
-| Bounded memory | Covers are decoded with `inSampleSize` to the card size, on one background-priority thread, into a 24 MB `LruCache`. Icons are held by agent 3's `Apps` model. The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 320dp, so 1920 x 640 x 2 bytes = 2.4 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.9 MB at worst), and recycles the rest. No WebView, no Compose, no AndroidX. |
+| Bounded memory | Covers are decoded with `inSampleSize` to the focused tile's size (184dp), on one background-priority thread, into a 24 MB `LruCache`. Icons are held by agent 3's `Apps` model. The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 270dp (`TopView.BACKDROP_H`), so 1920 x 540 x 2 bytes = 2.1 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.1 MB at worst), and recycles the rest. A cover standing in for a missing screenshot is the tile's own bitmap: no second copy. No WebView, no Compose, no AndroidX. |
 | Fast start | It is compiled with `speed` (`PRODUCT_DEXPREOPT_SPEED_APPS`) and not shrunk (a few dozen classes). |
 
 Target: idle PSS at most 150 MB for both panels together. **Not measured** (no device). On a device:
@@ -229,16 +268,20 @@ ones are allowed in `privapp-permissions-org.hypnos.launcher.xml`. `NETWORK_SETT
 - PSS, frame times and the start time have not been measured.
 - The first-run hook (agent 8's `content://org.hypnos.firstrun`, method `state`) is not read yet. It is optional.
 - The screenshots below are not from a device. See the next section.
-- The new look has not been seen on a Thor: the hero tint's gradients on the real panels (banding), the sizes at
-  arm's length and on a TV, and frame times with the two extra full-width gradient passes are all unmeasured.
+- The spotlight look has not been seen on a Thor: the scrims' gradients on the real panels (banding), the sizes at
+  arm's length and on a TV, and frame times with a full-screen picture and three full-width gradient passes are
+  all unmeasured.
+- The player's avatar is a letter ("P"): nothing sets a player's name yet (`TopView.setPlayer`). The date is shown
+  only in the options sheet. Up and down are unused on the top screen. A system's row is one long row (L2/R2 to
+  jump a screenful is not written). The options sheet has three rows; HypnOS's other options are still elsewhere.
 - The motion has been seen only in the host film. On a device: whether the boot animation's system properties are
   readable from `platform_app` (if not, the entrance waits for `sys.boot_completed`, or 8 s), that the entrance
   follows the boot animation's fade without a gap or overlap, the cost of a 180-point Path per morphing shape, and
   whether `onStop` comes soon enough after a game starts to end the loading indicator. A Running card closed, or
   apps filtered by the search, still leave or arrive without motion.
-- The screenshot backdrop has not run on a device: how long a decode takes from the card, the memory figures above
-  (they are arithmetic, not a measurement), and the cost of its opacity rise, which draws the picture through 25
-  clipped strips each frame it is shown or fading.
+- The scene's picture has not run on a device: how long a decode takes from the card, the memory figures above
+  (they are arithmetic, not a measurement), and the cost of drawing it scaled over the whole screen each frame
+  something moves.
 
 ## Screenshots
 
@@ -251,28 +294,33 @@ density 2. The palettes are the fallback (no wallpaper colors) and one made-up b
 the renders only. Android's own text rendering and antialiasing differ: these are previews, not device screenshots.
 
 With `PREVIEW_MEDIA=<dir>` the script renders a second set (`-media`) whose games come from a folder of your own
-(`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the hero's backdrop and the running cards), to see the launcher with
+(`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the scene and the running cards), to see the launcher with
 a real collection. Such a folder, and anything rendered from it, stays outside the repository.
 
-With `PREVIEW_FILM=<dir>` it renders the motion as a film: about 16 s at 60 fps as numbered PNGs of both screens
+With `PREVIEW_FILM=<dir>` it renders the motion as a film: about 17 s at 60 fps as numbered PNGs of both screens
 composed as the Thor is held (the top screen above the bottom one at their real sizes, a 24 px dark hinge between),
 and a `screens.txt` with the sizes, positions, frame count and the entrance's first frame. The script: 12 frames of
-black (the boot animation's end), the entrance, a rest, moves along "Jump back in", down and along two shelves, R1
-to the dock and along it, back up; the bottom screen's grid, its Running tab and back; then a game chosen (the press
-and the loading indicator for about 1.5 s). Only frames the views ask for are drawn, as on a device. It uses
-`PREVIEW_MEDIA`'s games when set. No video is made, and the frames stay outside the repository.
+black (the boot animation's end), the entrance, a rest, moves right and left along "Jump back in", R1 through the
+tabs and along a system's row, a game's details opened and closed, another tab, L1 back; the bottom screen's
+grid, its Running tab and back; then a game chosen (the press and the loading indicator). Only frames the views ask
+for are drawn, as on a device. It uses `PREVIEW_MEDIA`'s games when set. No video is made by the script, and the
+frames stay outside the repository.
 
-The same script runs two checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
-asks for no frame once they settle, and the contrast of every text and surface pair is 4.5:1 or more.
+The same script runs three checks without rendering: the views driven with the pad (`checks`: the tab strip and
+its order, L1 and R1 with their wrap, left and right with their ends, the focused tile's size against its
+neighbours', the hint bar's words in each place, details, favourites, options, the bottom screen's tabs, large card
+and close actions, and that everything settles); `onDraw` allocates 0 bytes per frame while the springs move and
+asks for no frame once they settle; and the contrast of every text and surface pair is 4.5:1 or more.
 
 ## Verified
 
-- `android/launcher/tests/preview.sh`: both views allocate 0 bytes per frame over 920 frames each with their springs
-  moving (counted under `-Xint`; a control run with an allocating text measure shows the count is not blind), ask
-  for no frame while the entrance waits or once settled, and pass the contrast check. The measured frames include
-  the entrance, screenshot backdrops arriving and crossfading, focus moves with the shrink of the card left and the
-  dock's and drawer's circle-to-cookie morph, the tab crossfade, presses (the squeeze) and the loading indicator
-  morphing and fading out.
+- `android/launcher/tests/preview.sh`: 88 checks of the views driven with the pad pass; both views allocate 0 bytes per frame
+  (1960 frames of the top view, 1040 of the bottom one) with their springs moving (counted under `-Xint`; a control run with an
+  allocating text measure shows the count is not blind), ask for no frame while the entrance waits or once
+  settled, and pass the contrast check (the lowest pairs: a chip on the scene 4.73:1, the playing card's title 5.25:1). The measured frames include the
+  entrance, scene pictures arriving and crossfading, focus moves along the row, tab changes, the details and
+  options sheets, a favourite marked, the dock's and drawer's circle-to-cookie morph, the bottom screen's tab
+  crossfade, presses (the squeeze) and the loading indicator morphing and fading out.
 - `android/launcher/tests/run.sh`: the launch-table checks ported from the C++ tests, library fixtures (the backdrop's `media/snap`, `media/title` and none among them), and the real
   `launch.conf` against the real `systems.conf` (55 systems). Then agent 3's model tests (`tests/java/run.sh`), then,
   if `ANDROID_JAR` is set, all sources compiled against `android.jar` (platform 37.2). All pass.

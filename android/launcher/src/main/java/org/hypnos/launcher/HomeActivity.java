@@ -346,6 +346,7 @@ public class HomeActivity extends Activity {
         stopped = true;
         Status.unlisten(this, statusChanged);
         view.loaded(false);	// (what was starting is in front now: no indicator when Home comes back)
+        Games.launcherLeft(this);
     }
 
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
@@ -363,6 +364,9 @@ public class HomeActivity extends Activity {
         for (Library.Sys s : Core.library.systems) if (!s.games.isEmpty()) return false;
         return true;
     }
+
+    /** Home is on the top screen (started, not stopped), focused or not */
+    static boolean shown() { return current != null && !current.stopped; }
 
     /** the launcher is what the player sees on the top screen now */
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }

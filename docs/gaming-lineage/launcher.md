@@ -206,12 +206,13 @@ flags) and starts it with `ActivityOptions.setLaunchDisplayId` on the panel it w
 still running it is resumed instead. It then sends `GAME START <system> <perf>` (the system's `perf` from
 systems.conf, else `balanced`) to hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the
 monotonic clock, is added when the launcher comes back, and again for each stretch after the game is brought back with
-B, Home or its card; `PlayClock`, host-tested). The file is rewritten through a temporary that is synced to the card
-before it replaces the old one, so a battery pulled mid-write never leaves it empty. When the launcher comes back and
-the game's task is gone (closed from the Thor menu, quit from the emulator, killed), `Games.endCheck` sends `GAME
-END`, so the clock profile returns to the menu's instead of staying at the game's (hwd keeps it across reboots).
-Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
-then `banana/launch.conf` on the card, with later entries winning.
+B, Home or its card, or past the launcher from ThorMenu's switcher, seen as Home leaves the top screen with the game's
+task visible: `Games.launcherLeft`; `PlayClock`, host-tested). The file is rewritten through a temporary that is
+synced to the card before it replaces the old one, so a battery pulled mid-write never leaves it empty. When the
+launcher comes back and the game's task is gone (closed from the Thor menu, quit from the emulator, killed),
+`Games.endCheck` sends `GAME END`, so the clock profile returns to the menu's instead of staying at the game's (hwd
+keeps it across reboots). Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and
+`/system_ext/etc` if present, then `banana/launch.conf` on the card, with later entries winning.
 
 A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is
 read again), the emulator not installed, or installed without a screen that takes the game. A game whose task is
